@@ -10,6 +10,8 @@ const THEME_LAYERS = {
   buildings:new Set(['building','building_part']),
   transportation:new Set(['segment']),
   base:new Set(['land','land_use','land_cover','water','infrastructure']),
+  places:new Set(['place']),
+  addresses:new Set(['address']),
 };
 const OPEN_LAYERS = new Set(['building','transportation','water','waterway','park','landuse','landcover','place']);
 

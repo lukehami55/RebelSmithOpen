@@ -4,6 +4,7 @@ import {extent,overlaps,toWorld} from './geography.js';
 import {selectBuildings,bindWaterTowerFootprints} from './building-footprints.js';
 import {discoverLandmarks} from './landmarks.js';
 import {cropTag} from './crop-data.js';
+import {readAddresses,readPlaces} from './places.js';
 
 const parse=value=>{
   if (!value) return {};
@@ -125,11 +126,11 @@ const POINT_LISTS={crossing:'crossings',stop:'stops',give_way:'stops',traffic_si
 /** Features overlapping `padded`. `buildings`, `landmarks` and `trees` are owned
  *  by `owned` (centre inside), so adjoining tiles never build one twice. */
 export async function loadVectors(source,owned,padded,origin,geoBox,context) {
-  const themes=['buildings','transportation','base','open'];
+  const themes=['buildings','transportation','base','open','places','addresses'];
   const fetched=await Promise.allSettled(themes.map(t=>source.theme(t,geoBox,context)));
   context.signal.throwIfAborted();
   const errors=fetched.flatMap((f,i)=>f.status==='rejected'?[`${themes[i]}: ${f.reason.message}`]:f.value.errors);
-  if (fetched.every(f=>f.status==='rejected')) throw new Error(errors[0]);
+  if (fetched.slice(0,4).every(f=>f.status==='rejected')) throw new Error(errors[0]);
   const layers=fetched.map(f=>f.status==='fulfilled'?f.value.tiles:[]);
   const read=polygonReader(origin,padded);
   const out={...readRoads(layers[1],origin,padded),water:[],streams:[],woods:[],land:[],zones:[],parking:[],pitches:[],pools:[],
@@ -187,6 +188,9 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   out.nearBuildings=selectBuildings(layers[0],layers[3],padded,origin).buildings;
   const {features,trees}=discoverLandmarks(layers[2],layers[3],owned,origin);
   bindWaterTowerFootprints(features,out.buildings,owned);
+  // Business and address points, shared by every kit that needs a name or a frontage.
+  out.places=readPlaces(layers[4],padded,origin);
+  out.addresses=readAddresses(layers[5],padded,origin);
   out.landmarks=features;
   out.trees=trees;
   return out;
