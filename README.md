@@ -21,6 +21,12 @@ Nothing already in view changes. Tiles arrive complete beyond the visible detail
 only, shadows are texel-stable, and quality is fixed at launch. `npm run steady` checks this by reprojecting each frame
 onto the next.
 
+## Check it
+
+`node tools/look/verify.mjs --sites culvers,lake --out work/verify` compares generated places with USDA photos from straight above,
+with openly licensed street photos from the ground, and counts rule violations (solids in lanes, seams, trees on pavement, houses
+without drives) with a close view of each. See `tools/look/verify-sites.json`.
+
 ## Run it
 
 ```sh
