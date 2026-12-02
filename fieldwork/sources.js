@@ -229,9 +229,11 @@ export class MapSource {
     function rail(f,source) {
       const t=f.tags,tags=readTags(t.source_tags);
       const kind=tags.railway ?? t.subclass ?? t.class;
+      const flags=String(t.rail_flags ?? t.road_flags ?? '');
       if (source==='Overture' ? t.subtype!=='rail' : t.class!=='rail' && t.class!=='transit') return;
       if (!/^(rail|railway|light_rail|tram|narrow_gauge|main|branch|siding|spur)$/.test(kind ?? 'rail') ||
-          /tunnel|bridge/.test(t.brunnel ?? '') || tags.tunnel==='yes' || tags.bridge==='yes' || Number(tags.layer ?? t.layer)<0 ||
+          /tunnel|bridge/.test(t.brunnel ?? '') || /is_(tunnel|bridge)/.test(flags) ||
+          tags.tunnel==='yes' || tags.bridge==='yes' || Number(tags.layer ?? t.layer)<0 ||
           (t.subtype==='rail' && /subway|underground/.test(t.class ?? ''))) return;
       const gauge=Number(tags.gauge ?? t.gauge);
       const gaugeMapped=Number.isFinite(gauge) && gauge>=760 && gauge<=1750;

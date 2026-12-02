@@ -910,7 +910,7 @@ function batchTrees(positions,data,assets,woods) {
       return {
         matrix:treeTransform.matrix.toArray(),
         bounds:(asset.qualityBounds ?? asset.bounds).clone().applyMatrix4(treeTransform.matrix),
-        leaves,bark,artistLeaves,
+        leaves,bark,artistLeaves,kitBark:style===1?bark:bark.map(channel=>channel*.68),
       };
     });
     return treeDetailGroup(asset,placements,{fittedCrownShapes:fitted,observedCrownTones:toned,

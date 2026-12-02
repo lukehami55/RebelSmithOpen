@@ -77,6 +77,14 @@ test('EZ-Tree prototypes fit the same crown dimensions with finite decreasing de
     assert.ok(totals[0]>totals[1] && totals[1]>totals[2]);
     const crown=tiers[0][1].position;
     assert.ok(crown.some((y,i)=>i%3===1 && Math.abs(y-13)<.00001));
+    for (const [,foliage] of tiers.slice(1)) {
+      const values=[...foliage.position];
+      for (const [axis,min,max] of [[0,-4,4],[1,0,13],[2,-3,3]]) {
+        const samples=values.filter((_,i)=>i%3===axis);
+        assert.ok(Math.max(...samples)<=max+1e-5 && Math.min(...samples)>=min-1e-5);
+      }
+      assert.ok(values.some((y,i)=>i%3===1 && y>11));
+    }
   }
 });
 

@@ -20,7 +20,7 @@ export function assembleTreeForms(models,forms) {
         .setIndex(new THREE.BufferAttribute(indices,1));
       geometry.computeBoundingBox();
       treeBounds.union(geometry.boundingBox);
-      return {geometry,material,tint:isCrown?'leaves':'bark',crown:isCrown};
+      return {geometry,material,tint:isCrown?'leaves':'kitBark',crown:isCrown};
     }));
     return {index,tiers,treeBounds};
   });
