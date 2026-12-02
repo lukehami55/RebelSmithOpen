@@ -1,4 +1,4 @@
-Third-party code bundled in Fieldwork 3D
+Third-party code bundled in RebelSmith OpenWorld
 
 clipper-lib 6.4.2 (BSL)
 =======================

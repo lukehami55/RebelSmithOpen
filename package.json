@@ -1,5 +1,5 @@
 {
-  "name": "fieldwork-3d",
+  "name": "rebelsmith-openworld",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -17,6 +17,7 @@
     "geotiff": "3.0.5",
     "laz-perf": "0.0.7",
     "lerc": "3.0.0",
+    "maplibre-gl": "5.6.0",
     "n8ao": "2.1.0",
     "pmtiles": "4.5.0",
     "postprocessing": "6.39.6",

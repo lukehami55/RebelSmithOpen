@@ -1,4 +1,4 @@
-Fieldwork 3D: data, code and asset credits
+RebelSmith OpenWorld: data, code and asset credits
 
 DATA (read live in the browser)
 Overture Maps Foundation, base, buildings and transportation themes (ODbL 1.0), which include

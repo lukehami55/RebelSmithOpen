@@ -8,10 +8,8 @@ export function wrapLongitude(longitude) {
 // Coarse coverage for U.S. states and populated territories. This is a data-loading envelope.
 export function withinUsCoverage(lat,lon) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon<-180 || lon>180) return false;
-  return lat>=17 && lat<=73 && lon<=-59 ||
-    lat>=49 && lat<=57 && lon>=170 ||
-    lat>=12 && lat<=22 && lon>=143 && lon<=147 ||
-    lat>=-16 && lat<=-10 && lon>=-172 && lon<=-168;
+  // The sources cover the lower 48 states.
+  return lat>=24.2 && lat<=49.6 && lon>=-125.5 && lon<=-66.4;
 }
 
 export const toWorld = (lat, lon, origin) => [

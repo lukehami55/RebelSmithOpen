@@ -21,6 +21,7 @@ import {World} from './world/world.js';
 import {Horizon} from './world/horizon.js';
 import {createGame} from './game/index.js';
 import {createShell} from './ui/shell.js';
+import {createBuildScene} from './ui/build-scene.js';
 import {loadSettings,saveSetting,SETTINGS,TIERS} from './settings.js';
 
 const base=import.meta.env.BASE_URL,params=new URLSearchParams(location.search),qa=params.has('qa');
@@ -29,6 +30,7 @@ const canvas=document.getElementById('scene');
 const view=createView(canvas,settings,tier);
 const {renderer,scene,camera}=view,time={value:0};
 
+const model=createBuildScene();
 let origin=null,place=null,state='start',startedAt=0,last=0,game=null,opened=0;
 const shell=createShell({
   settings:SETTINGS.map(s=>({...s,get:()=>settings[s.key]})),
@@ -91,6 +93,8 @@ function open(next) {
   startedAt=performance.now();
   game.setPaused(true);
   shell.loading(next);
+  model.clear();
+  document.title=`${next.name} | RebelSmith OpenWorld`;
   world.open(origin);
   horizon.open();
   const url=new URL(location.href);
@@ -110,6 +114,7 @@ function startPoint() {
 }
 
 function play() {
+  model.clear();
   const p=startPoint();
   game.spawn(p.x,p.z,p.yaw);
   resume();
@@ -133,23 +138,15 @@ addEventListener('keydown',event=>{
 addEventListener('blur',()=>{if (!qa) pause();});
 
 // --- loading -----------------------------------------------------------------
-function loadingCells() {
-  const cells=new Map();
-  cells.lines=new Map();
-  for (const key of world.pending.keys()) cells.set(key,'busy');
-  for (const [key,tile] of world.tiles) {
-    cells.set(key,'done');
-    cells.lines.set(key,tile.meta.lanes.filter(l=>!l.minor).map(l=>l.points.map(p=>[p[0],p[2]])));
-  }
-  return cells;
-}
 function updateLoading(now) {
   const need=world.needed(0,0),done=[...need].filter(k=>world.tiles.has(k)).length;
   const far=horizon.needed(0,0,2400),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
   const elapsed=(now-startedAt)/1000;
   const stuck=[...need].filter(k=>(world.failed.get(k)?.count ?? 0)>3).length;
-  shell.progress({fraction:(done/need.size)*.75+(far.size?farDone/far.size:0)*.2+(modelsReady?.05:0),ground:`${done} of ${need.size} tiles`,distance:`${farDone} of ${far.size}`,
-    models:modelsReady?'ready':'loading',note:stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':elapsed>25?'Survey services are slow right now. Still building.':''});
+  shell.progress({fraction:(done/need.size)*.75+(far.size?farDone/far.size:0)*.2+(modelsReady?.05:0),
+    ground:{text:`${done} of ${need.size} tiles`,done:done>=need.size,busy:done<need.size},distance:{text:`${farDone} of ${far.size}`,done:farDone>=far.size,busy:farDone>0},
+    models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
+    note:stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':elapsed>25?'Survey services are slow right now. Still building.':''});
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6;
   if (modelsReady && world.tiles.size && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !horizon.queue.length && !instancer.dirty.size) play();
 }
@@ -180,7 +177,7 @@ function step(now) {
     horizon.update(at.x,at.z);
     instancer.update(camera);
   }
-  if (state==='loading' || state==='start') shell.draw(state==='loading'?loadingCells():null);
+  if (state==='loading' && !free.on) model.draw(renderer,world,dt,shell.inset);
   if (state==='play' || state==='pause' || free.on) draw();
 }
 function draw() {

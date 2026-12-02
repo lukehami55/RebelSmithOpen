@@ -1,87 +1,171 @@
-// Start, loading and pause screens.
+// Launch, loading and pause screens.
 import './shell.css';
-import {searchAddress} from '../data/geography.js';
+import {searchAddress,withinUsCoverage} from '../data/geography.js';
+import {addressAt,suggest} from './places.js';
 
 export const PLACES=[
   ['Plymouth, MN',45.03628,-93.41506],['Chandler, AZ',33.3062,-111.8413],['San Francisco, CA',37.7610,-122.4350],
   ['Boulder, CO',40.0150,-105.2797],['Boston, MA',42.3300,-71.0700],['Miami Beach, FL',25.7900,-80.1400],
 ];
+const BASE=import.meta.env.BASE_URL;
 const el=(tag,props={},...children)=>{
   const node=Object.assign(document.createElement(tag),props);
   for (const [k,v] of Object.entries(props)) if (k.includes('-') || k==='role') node.setAttribute(k,v);
   node.append(...children.filter(Boolean));
   return node;
 };
+const brand=()=>el('div',{className:'brand'},el('img',{src:`${BASE}brand/rebelsmith.svg`,alt:'RebelSmith',width:214,height:44}),el('span',{textContent:'OpenWorld'}));
+const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function createShell({onOpen,onResume,onSetting,settings,controls:listed=[]}) {
-  let controls=listed;
-  const sheet=el('section',{className:'sheet'}),main=el('div',{className:'sheet-main'}),plot=el('div',{className:'sheet-plot'}),canvas=el('canvas',{'aria-hidden':'true'});
-  plot.append(canvas);
-  sheet.append(main,plot);
+  let controls=listed,mode='start',progress=null,map=null,mapWanted=null,abort=null,chosen=null;
+  const sheet=el('section',{className:'sheet'}),main=el('div',{className:'sheet-main'}),side=el('div',{className:'sheet-side'});
+  const mapBox=el('div',{className:'map','aria-label':'Map. Click to drop a pin.'}),mapNote=el('p',{className:'map-note',textContent:'Click the map to drop a pin, then launch there.'});
+  side.append(mapBox,mapNote);
+  sheet.append(main,side);
   document.body.append(sheet,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));
-  let mode='start',progress=null,abort=null;
 
-  function finder(compact) {
-    const input=el('input',{type:'search',id:'address',placeholder:'Street address, city, or lat, lon',autocomplete:'off','aria-label':'U.S. address'});
-    const go=el('button',{type:'submit',className:'btn primary',textContent:'Go there'}),status=el('p',{className:'status',role:'status'}),results=el('div',{className:'results',hidden:true});
-    const form=el('form',{className:'find'},input,go);
+  function openMap(onPin) {
+    mapWanted=onPin;
+    if (map) {map.resize();return;}
+    if (mapBox.dataset.loading) return;
+    mapBox.dataset.loading='1';
+    import('./map.js').then(m=>m.createMap({container:mapBox,onPin:(lat,lon)=>mapWanted?.(lat,lon)})).then(made=>{
+      map=made;
+      if (mode==='play' || mode==='loading') closeMap();
+      else if (chosen) map.show(chosen,{fly:false});
+    },error=>{mapNote.textContent='The map could not load. Type an address instead.';console.warn(error);}).finally(()=>{delete mapBox.dataset.loading;});
+  }
+  // The map holds a graphics context of its own; give it back while playing.
+  function closeMap() {map?.dispose();map=null;mapBox.replaceChildren();}
+
+  function finder() {
+    const input=el('input',{type:'text',id:'address',placeholder:'Address, place or lat, lon',autocomplete:'off',spellcheck:false,'aria-label':'U.S. address',role:'combobox','aria-expanded':'false','aria-controls':'suggestions','aria-autocomplete':'list'});
+    const clear=el('button',{type:'button',className:'clear',textContent:'×','aria-label':'Clear',hidden:true});
+    const go=el('button',{type:'submit',className:'btn primary'},el('span',{textContent:'Launch'}));
+    const list=el('ul',{className:'suggest',id:'suggestions',role:'listbox',hidden:true}),status=el('p',{className:'status',role:'status'});
+    const form=el('form',{className:'find'},el('div',{className:'field'},input,clear,list),go);
+    let items=[],at=-1,timer=0,query=null,pinning=null;
     const say=(text,bad=false)=>{status.textContent=text;status.className='status'+(bad?' bad':'');};
+    const close=()=>{list.hidden=true;at=-1;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');};
+    const mark=k=>{
+      at=k;
+      [...list.children].forEach((n,i)=>n.setAttribute('aria-selected',String(i===k)));
+      if (k>=0) {input.setAttribute('aria-activedescendant',`s${k}`);list.children[k].scrollIntoView({block:'nearest'});}
+    };
+    const choose=(place,{fly=true,text=true}={})=>{
+      chosen=place;
+      if (text) {input.value=place.name;clear.hidden=false;}
+      close();
+      map?.show(place,{fly,zoom:place.exact || !place.kind || place.kind==='house'?16:place.kind==='street'?15:12.5});
+      say(place.exact===false && place.kind && place.kind!=='house'?'Ready to launch. Drag the pin to fine-tune the spot.':'Ready to launch.');
+      mapNote.textContent=place.name;
+    };
+    const show=found=>{
+      items=found;
+      list.replaceChildren(...found.map((p,i)=>el('li',{id:`s${i}`,role:'option',onmousedown(e) {e.preventDefault();choose(p);},onmouseenter:()=>mark(i)},el('b',{textContent:p.title}),el('small',{textContent:p.detail}))));
+      list.hidden=!found.length;
+      input.setAttribute('aria-expanded',String(found.length>0));
+      at=-1;
+    };
+    const look=()=>{
+      const q=input.value.trim();
+      query?.abort();
+      if (q.length<3 || /^[-\d.,\s]+$/.test(q)) {close();return;}
+      const mine=query=new AbortController(),c=map?.centre();
+      suggest(q,{signal:mine.signal,near:c && c.zoom>5?c:null}).then(found=>{if (!mine.signal.aborted && document.activeElement===input) show(found);},error=>{if (!mine.signal.aborted) {close();say(error.message,true);}});
+    };
+    input.oninput=()=>{
+      chosen=null;
+      clear.hidden=!input.value;
+      say('');
+      clearTimeout(timer);
+      timer=setTimeout(look,180);
+    };
+    input.onfocus=()=>{if (items.length && !chosen) show(items);};
+    input.onblur=()=>setTimeout(close,120);
+    input.onkeydown=event=>{
+      if (event.key==='ArrowDown' || event.key==='ArrowUp') {
+        event.preventDefault();
+        if (list.hidden && items.length) show(items);
+        if (items.length) mark((at+(event.key==='ArrowDown'?1:-1)+items.length+(at<0 && event.key==='ArrowUp'?1:0))%items.length);
+      } else if (event.key==='Escape' && !list.hidden) {event.preventDefault();event.stopPropagation();close();}
+      else if (event.key==='Enter' && at>=0 && !list.hidden) {event.preventDefault();choose(items[at]);}
+    };
+    clear.onclick=()=>{input.value='';chosen=null;items=[];clear.hidden=true;say('');close();input.focus();};
     form.onsubmit=async event=>{
       event.preventDefault();
-      const query=input.value.trim();
-      if (!query) return;
-      abort?.abort();
+      if (chosen) {onOpen(chosen);return;}
+      const text=input.value.trim();
+      if (!text) {input.focus();say('Type an address or drop a pin on the map.');return;}
+      abort?.abort();query?.abort();clearTimeout(timer);
       const mine=abort=new AbortController();
-      go.disabled=true;results.hidden=true;say('Looking it up');
+      go.disabled=true;say('Looking it up');
       try {
         // One door can hold several businesses: same name within a block is one place.
-        const matches=(await searchAddress(query,mine.signal)).filter((m,i,all)=>all.findIndex(o=>o.name===m.name && Math.hypot(o.lat-m.lat,o.lon-m.lon)<.002)===i);
+        const matches=(await searchAddress(text,mine.signal)).filter((m,i,all)=>withinUsCoverage(m.lat,m.lon) && all.findIndex(o=>o.name===m.name && Math.hypot(o.lat-m.lat,o.lon-m.lon)<.002)===i);
         if (mine.signal.aborted) return;
         if (matches.length===1 && !matches[0].approximate) {onOpen(matches[0]);return;}
-        say(matches.length?(matches[0].approximate?'No exact match. Pick the nearest one.':'Pick one'):'Nothing found in the U.S. Add the city and state, or enter coordinates.',!matches.length);
-        results.replaceChildren(...matches.map(place=>el('button',{type:'button',textContent:place.name,onclick:()=>onOpen(place)})));
-        results.hidden=!matches.length;
+        say(matches.length?(matches[0].approximate?'No exact match. Pick the nearest one.':'Pick one.'):'Nothing found in the lower 48 states. Add the city and state, or drop a pin.',!matches.length);
+        if (matches.length) {input.focus();show(matches.map(m=>{const [title,...rest]=m.name.split(', ');return {...m,title,detail:rest.join(', ')};}));}
       } catch (error) {if (!mine.signal.aborted) say(error.message,true);}
       finally {go.disabled=false;}
     };
     const quick=el('div',{className:'places'},...PLACES.map(([name,lat,lon])=>el('button',{type:'button',textContent:name,onclick:()=>onOpen({name,lat,lon})})));
-    if (!compact) setTimeout(()=>input.focus(),60);
-    return [form,status,results,quick];
+    openMap(async (lat,lon)=>{
+      pinning?.abort();
+      const mine=pinning=new AbortController();
+      if (!withinUsCoverage(lat,lon)) {chosen=null;say('That spot is outside the lower 48 states.',true);return;}
+      chosen={lat,lon,name:`${lat.toFixed(5)}, ${lon.toFixed(5)}`};
+      input.value=chosen.name;clear.hidden=false;
+      say('Finding the address');
+      const place=await addressAt(lat,lon,mine.signal).catch(()=>null);
+      if (mine.signal.aborted || !place) return;
+      choose(place,{fly:false});
+    });
+    if (chosen) {input.value=chosen.name;clear.hidden=false;}
+    if (mode==='start' && !matchMedia('(pointer: coarse)').matches) setTimeout(()=>input.focus(),60);
+    return [form,status,el('p',{className:'or',textContent:'Or start from'}),quick];
   }
 
   function start() {
     mode='start';
-    sheet.hidden=false;sheet.classList.remove('over');
-    main.replaceChildren(el('p',{className:'brand'},document.createTextNode('Fieldwork 3D')),
-      el('h1',{textContent:'Drive any street in the United States'}),
-      el('p',{textContent:'Type an address. The ground, roads, buildings and trees around it are built from national survey data while you wait, then you drive, walk or fly.'}),
-      ...finder(false),el('p',{className:'credit',textContent:'Built live from USGS elevation and LiDAR, USDA aerial imagery and Overture / OpenStreetMap data.'}));
+    document.body.classList.remove('playing');
+    sheet.hidden=false;sheet.className='sheet';side.hidden=false;
+    main.replaceChildren(brand(),
+      el('h1',{},el('span',{textContent:'Any address.'}),el('span',{className:'neon',textContent:'Your open world.'})),
+      el('p',{className:'lead',textContent:'Pick a spot anywhere in the lower 48. Its streets, homes, trees and water are rebuilt in 3D from national survey data, then you drive, walk or fly it.'}),
+      ...finder(),
+      el('p',{className:'credit',textContent:'Built live from USGS elevation and LiDAR, USDA aerial imagery and Overture / OpenStreetMap data.'}));
   }
 
+  const STAGES=[['ground','Ground and streets'],['distance','Distant country'],['models','Vehicles and people']];
   function loading(place) {
     mode='loading';
-    sheet.hidden=false;sheet.classList.remove('over');
-    const bar=el('i'),list=el('dl',{className:'steps'});
-    const rows={ground:el('dd'),distance:el('dd'),models:el('dd')};
-    for (const [label,key] of [['Nearby ground and streets','ground'],['Distant country','distance'],['Vehicles and people','models']]) list.append(el('dt',{textContent:label}),rows[key]);
-    const note=el('p',{className:'status',role:'status'});
-    main.replaceChildren(el('p',{className:'brand'},document.createTextNode('Fieldwork 3D')),el('h1',{textContent:place.name}),
-      el('div',{className:'bar'},bar),list,note,
-      el('div',{className:'row'},el('button',{className:'btn',textContent:'Choose another place',onclick:start})));
-    progress={bar,rows,note};
+    document.body.classList.remove('playing');
+    closeMap();
+    sheet.hidden=false;sheet.className='sheet loading';side.hidden=true;
+    const bar=el('i'),count=el('b',{textContent:'0'}),rows={},list=el('ul',{className:'stages'});
+    for (const [key,label] of STAGES) {rows[key]={row:el('li'),value:el('em')};rows[key].row.append(el('span',{textContent:label}),rows[key].value);list.append(rows[key].row);}
+    const note=el('p',{className:'status',role:'status'}),[title,...rest]=/^[-\d., ]+$/.test(place.name)?[place.name]:place.name.split(', ');
+    main.replaceChildren(brand(),
+      el('div',{className:'load-place'},el('p',{className:'load-kicker',textContent:'Building'}),el('h1',{textContent:title}),el('p',{className:'lead',textContent:rest.join(', ')})),
+      el('div',{className:'load-meter'},el('div',{className:'load-count','aria-live':'off'},count,el('small',{textContent:'%'})),el('div',{className:'bar',role:'progressbar','aria-label':'World progress'},bar),list,note),
+      el('button',{className:'btn quiet',onclick:start},el('span',{textContent:'Choose another place'})));
+    progress={bar,count,rows,note,shown:0};
   }
 
   function pause(place,canResume=true) {
     mode='pause';
-    sheet.hidden=false;sheet.classList.add('over');
+    sheet.hidden=false;sheet.className='sheet over';side.hidden=false;
     const panels={
-      Place:()=>finder(true),
+      Place:()=>finder(),
       Settings:()=>settings.map(s=>{
-        const id=`set-${s.key}`;
+        const id=`set-${s.key}`,value=el('output',{htmlFor:id,textContent:s.format?s.format(Number(s.get())):''});
         const input=s.options?el('select',{id,onchange:()=>onSetting(s.key,input.value)},...s.options.map(([v,t])=>el('option',{value:v,textContent:t}))):
-          el('input',{id,type:'range',min:s.min,max:s.max,step:s.step,oninput:()=>onSetting(s.key,Number(input.value))});
+          el('input',{id,type:'range',min:s.min,max:s.max,step:s.step,oninput() {onSetting(s.key,Number(input.value));if (s.format) value.textContent=s.format(Number(input.value));}});
         input.value=s.get();
-        return el('div',{className:'setting'},el('label',{htmlFor:id},document.createTextNode(s.label),s.note?el('small',{textContent:s.note}):null),input);
+        return el('div',{className:'setting'},el('label',{htmlFor:id},document.createTextNode(s.label),s.note?el('small',{textContent:s.note}):null),el('span',{},s.format?value:null,input));
       }),
       Controls:()=>{
         const body=el('tbody');
@@ -91,56 +175,45 @@ export function createShell({onOpen,onResume,onSetting,settings,controls:listed=
     };
     const panel=el('div',{className:'panel',role:'tabpanel'}),tabs=el('div',{className:'tabs',role:'tablist'});
     const show=name=>{
+      side.classList.toggle('off',name!=='Place');
       panel.replaceChildren(...panels[name]());
       for (const b of tabs.children) b.setAttribute('aria-selected',String(b.textContent===name));
     };
     for (const name of Object.keys(panels)) tabs.append(el('button',{type:'button',role:'tab',textContent:name,onclick:()=>show(name)}));
-    main.replaceChildren(el('p',{className:'brand'},document.createTextNode('Fieldwork 3D'),el('small',{textContent:'Paused'})),el('h1',{textContent:place.name}),
-      canResume?el('div',{className:'row'},el('button',{className:'btn primary',textContent:'Resume',onclick:onResume})):null,tabs,panel);
+    main.replaceChildren(brand(),el('div',{},el('p',{className:'load-kicker',textContent:'Paused'}),el('h1',{className:'small',textContent:place.name})),
+      canResume?el('div',{className:'row'},el('button',{className:'btn primary',onclick:onResume},el('span',{textContent:'Resume'}))):null,tabs,panel);
+    chosen=null;
     show('Place');
   }
 
-  // The index sheet: one cell per tile, filling as it is surveyed.
-  const ctx=canvas.getContext('2d');
-  function draw(cells) {
-    if (sheet.hidden) return;
-    const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,devicePixelRatio);
-    if (!w || !h) return;
-    if (canvas.width!==Math.round(w*dpr) || canvas.height!==Math.round(h*dpr)) {canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
-    ctx.setTransform(dpr,0,0,dpr,0,0);
-    ctx.clearRect(0,0,w,h);
-    const s=Math.min(w,h)/9.5,cx=w/2,cy=h/2,t=performance.now()/1000;
-    for (let j=-8;j<8;j++) for (let i=-12;i<12;i++) {
-      const x=cx+i*s,y=cy+j*s,state=cells?.get(`${i},${j}`);
-      ctx.strokeStyle='#1d3a40';ctx.lineWidth=1;ctx.strokeRect(x+.5,y+.5,s,s);
-      if (!state) continue;
-      ctx.fillStyle=state==='done'?'rgb(255 95 127 / .78)':`rgb(255 95 127 / ${.12+.1*Math.sin(t*4+i+j)})`;
-      ctx.fillRect(x+3,y+3,s-5,s-5);
-      if (state==='done') {
-        // A hint of the ground each tile holds: its street lines.
-        ctx.save();ctx.beginPath();ctx.rect(x+3,y+3,s-5,s-5);ctx.clip();ctx.strokeStyle='#2a0710';ctx.lineWidth=1.4;
-        for (const line of cells.lines?.get(`${i},${j}`) ?? []) {
-          ctx.beginPath();line.forEach(([u,v],k)=>k?ctx.lineTo(cx+u/256*s,cy+v/256*s):ctx.moveTo(cx+u/256*s,cy+v/256*s));ctx.stroke();
-        }
-        ctx.restore();
-      }
-    }
-    ctx.fillStyle='#e9f1ee';ctx.beginPath();ctx.arc(cx,cy,4,0,7);ctx.fill();
-    ctx.strokeStyle='#e9f1ee';ctx.beginPath();ctx.moveTo(cx-14,cy);ctx.lineTo(cx-7,cy);ctx.moveTo(cx+7,cy);ctx.lineTo(cx+14,cy);ctx.moveTo(cx,cy-14);ctx.lineTo(cx,cy-7);ctx.moveTo(cx,cy+7);ctx.lineTo(cx,cy+14);ctx.stroke();
-  }
-
   return {
-    start,loading,pause,draw,
+    start,loading,pause,
     setControls(list) {controls=list;},
-    hide() {mode='play';sheet.hidden=true;},
+    /** Leaves the screen; from loading it dissolves into the world. */
+    hide() {
+      const fading=mode==='loading' && !reduced();
+      mode='play';
+      document.body.classList.add('playing');
+      closeMap();
+      if (!fading) {sheet.hidden=true;return;}
+      sheet.classList.add('leaving');
+      setTimeout(()=>{if (mode==='play') sheet.hidden=true;},900);
+    },
     get mode() {return mode;},
     get hidden() {return sheet.hidden;},
+    /** Width in CSS pixels the loading panel covers, so the model can be centred in the rest. */
+    get inset() {return innerWidth>900?main.getBoundingClientRect().width:0;},
     progress(p) {
       if (!progress) return;
-      progress.bar.style.width=`${Math.round(p.fraction*100)}%`;
-      progress.rows.ground.textContent=p.ground;
-      progress.rows.distance.textContent=p.distance;
-      progress.rows.models.textContent=p.models;
+      progress.shown=Math.max(progress.shown,p.fraction);
+      const whole=Math.round(progress.shown*100);
+      progress.bar.style.transform=`scaleX(${progress.shown})`;
+      progress.bar.parentElement.setAttribute('aria-valuenow',String(whole));
+      progress.count.textContent=String(whole);
+      for (const [key] of STAGES) {
+        progress.rows[key].value.textContent=p[key].text;
+        progress.rows[key].row.className=p[key].done?'done':p[key].busy?'busy':'';
+      }
       progress.note.textContent=p.note ?? '';
     },
   };

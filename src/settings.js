@@ -24,7 +24,7 @@ function guess() {
 
 export function loadSettings(params) {
   let saved={};
-  try {saved=JSON.parse(localStorage.getItem('fieldwork') ?? '{}');} catch {/* private window */}
+  try {saved=JSON.parse(localStorage.getItem('rebelsmith-openworld') ?? '{}');} catch {/* private window */}
   const out={...DEFAULTS,quality:saved.quality ?? guess(),...saved};
   if (TIERS[params.get('quality')]) out.quality=params.get('quality');
   if (!TIERS[out.quality]) out.quality='balanced';
@@ -32,7 +32,7 @@ export function loadSettings(params) {
 }
 export function saveSetting(key,value) {
   try {
-    const saved=JSON.parse(localStorage.getItem('fieldwork') ?? '{}');
-    localStorage.setItem('fieldwork',JSON.stringify({...saved,[key]:value}));
+    const saved=JSON.parse(localStorage.getItem('rebelsmith-openworld') ?? '{}');
+    localStorage.setItem('rebelsmith-openworld',JSON.stringify({...saved,[key]:value}));
   } catch {/* private window */}
 }
