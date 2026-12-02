@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.js';
-import {contains, insidePolygon, overlaps, surfaceHeight} from './geography.js';
+import {contains, extent, insidePolygon, overlaps, surfaceHeight} from './geography.js';
 import {concreteSurface,crossDirection,isGroundPath,isGroundRoad,paintsCenterline,pavementLift,roadPaintMode,roadPoint,roadSection} from './roads.js';
 import {adaptiveTerrainIndexBands} from './terrain-detail.js';
 import {mappedShoreEdges,plannedWater,waterSurfaceParts} from './water-geometry.js';

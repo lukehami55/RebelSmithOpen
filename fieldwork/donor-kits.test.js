@@ -3,7 +3,8 @@ import {test} from 'node:test';
 import {appendCorridorPaint} from './corridor-paint.js';
 import {buildTreeForms} from './ez-tree-forms.js';
 import {extent,surfaceHeight} from './geography.js';
-import {MeshBuffer} from './mesh.js';
+import {treeAssets} from './materials.js';
+import {inferredTreeMeshes,MeshBuffer} from './mesh.js';
 import {prepareRoads} from './roads.js';
 import {buildBridgeSpans,buildRailTracks} from './transport-structures.js';
 
@@ -77,4 +78,11 @@ test('EZ-Tree prototypes fit the same crown dimensions with finite decreasing de
     const crown=tiers[0][1].position;
     assert.ok(crown.some((y,i)=>i%3===1 && Math.abs(y-13)<.00001));
   }
+});
+
+test('mapped rail alignment keeps the aerial canopy pass clear of the track',()=>{
+  const points=[[-12,0],[12,0]],terrain={bounds:[-14,-12,14,12],side:2,heights:[3,3,3,3]};
+  const vectors={rails:[{points,box:extent(points)}],roads:[],water:[],parking:[],courts:[],buildings:[],woods:[]};
+  const trees=inferredTreeMeshes(vectors,terrain,treeAssets(),[[0,1,4,12,.85],[0,7,4,12,.85]]);
+  assert.equal(trees.reduce((count,tree)=>count+tree.userData.treeCount,0),1);
 });
