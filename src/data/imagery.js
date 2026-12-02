@@ -10,16 +10,25 @@ export const BLOCK=512, BLOCK_PAD=16;
 
 // The export service slows sharply under parallel load, so requests wait their turn.
 const LIMIT=5;
-let active=0;
+let active=0,focus=[0,0];
 const waiting=[];
-async function turn(signal,work) {
+/** Where the player is: the nearest block in the queue goes next. */
+export const setImageryFocus=(x,z)=>{focus=[x,z];};
+const away=([w,n,e,s])=>Math.hypot(Math.max(w-focus[0],0,focus[0]-e),Math.max(n-focus[1],0,focus[1]-s));
+async function turn(signal,bounds,work) {
   if (active>=LIMIT) await new Promise((resolve,reject)=>{
-    waiting.push(resolve);
-    signal.addEventListener('abort',()=>{const i=waiting.indexOf(resolve);if (i>=0) {waiting.splice(i,1);reject(signal.reason);}},{once:true});
+    const entry={resolve,bounds};
+    waiting.push(entry);
+    signal.addEventListener('abort',()=>{const i=waiting.indexOf(entry);if (i>=0) {waiting.splice(i,1);reject(signal.reason);}},{once:true});
   });
   active++;
   try {return await work();}
-  finally {active--;waiting.shift()?.();}
+  finally {
+    active--;
+    let best=-1,least=Infinity;
+    waiting.forEach((w,i)=>{const d=away(w.bounds);if (d<least) {least=d;best=i;}});
+    if (best>=0) waiting.splice(best,1)[0].resolve();
+  }
 }
 
 async function request(bounds,origin,size,bands,signal) {
@@ -30,7 +39,7 @@ async function request(bounds,origin,size,bands,signal) {
   let last;
   for (let attempt=0;attempt<3;attempt++) {
     try {
-      return await turn(signal,async()=>{
+      return await turn(signal,bounds,async()=>{
         const response=await fetch(`${ROOT}?${query}`,{signal:AbortSignal.any([signal,AbortSignal.timeout(14000+attempt*8000)])});
         if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error(`NAIP HTTP ${response.status}`);
         return response.blob();

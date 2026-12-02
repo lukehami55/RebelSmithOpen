@@ -35,6 +35,7 @@ export class Horizon {
     this.shared=[0,1].map(level=>({ribbon:this.plain(level,'shade'),block:this.plain(level,'color'),water:this.still(level)}));
     world.onTile(()=>{this.dirty=true;});
     world.onHorizon=data=>this.queue.push(data);
+    world.distant=this;
   }
   open() {
     for (const key of [...this.patches.keys()]) this.drop(key);
@@ -73,6 +74,17 @@ export class Horizon {
     material.customProgramCacheKey=()=>`far:ground:${level}`;
     return material;
   }
+  /** Height of the far terrain, or null where no patch has arrived. */
+  heightAt(x,z) {
+    for (const level of [0,1]) {
+      const size=PATCH[level],p=this.patches.get(`${level}:${Math.floor(x/size)},${Math.floor(z/size)}`);
+      if (!p) continue;
+      const {side,position}=p.ground,u=Math.min(side-1.0001,(x-p.bounds[0])/size*(side-1)),v=Math.min(side-1.0001,(z-p.bounds[1])/size*(side-1)),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*side+i;
+      const y=k=>position[k*3+1];
+      return (y(o)*(1-a)+y(o+1)*a)*(1-b)+(y(o+side)*(1-a)+y(o+side+1)*a)*b;
+    }
+    return null;
+  }
   /** Keys of near-ring patches within a distance. */
   needed(x,z,radius) {
     const keys=new Set(),size=PATCH[0];
@@ -81,14 +93,16 @@ export class Horizon {
     }
     return keys;
   }
-  update(x,z) {
-    const wanted=[];
+  /** vx,vz: travel in metres per second; patches ahead come first. */
+  update(x,z,vx=0,vz=0) {
+    const wanted=[],speed=Math.hypot(vx,vz),ahead=speed>3?Math.min(1800,speed*18):0,ax=ahead?vx/speed:0,az=ahead?vz/speed:0;
     RINGS.forEach((radius,level)=>{
       const size=PATCH[level];
       for (let pz=Math.floor((z-radius)/size);pz<=Math.floor((z+radius)/size);pz++) for (let px=Math.floor((x-radius)/size);px<=Math.floor((x+radius)/size);px++) {
         const gap=Math.hypot(Math.max(px*size-x,0,x-(px+1)*size),Math.max(pz*size-z,0,z-(pz+1)*size)),key=`${level}:${px},${pz}`;
         if (gap>radius || this.patches.has(key) || this.pending.has(key) || (this.failed.get(key) ?? 0)>2) continue;
-        wanted.push({key,level,px,pz,order:gap+(level?-400:0)});
+        const along=((px+.5)*size-x)*ax+((pz+.5)*size-z)*az;
+        wanted.push({key,level,px,pz,order:gap+(level?-400:0)-Math.max(-ahead,Math.min(ahead,along))*.6});
       }
     });
     wanted.sort((a,b)=>a.order-b.order);
@@ -151,7 +165,7 @@ export class Horizon {
       return {mesh,key:`${b.tx},${b.tz}`};
     });
     const [px,pz]=data.key.split(':')[1].split(',').map(Number);
-    this.patches.set(data.key,{key:data.key,level,px,pz,group,texture,own,bounds,parts});
+    this.patches.set(data.key,{key:data.key,level,px,pz,group,texture,own,bounds,parts,ground:{position:terrain.position,side:[73,65][level]}});
     if (trees?.length) this.trees?.addTile(data.key,trees);
     this.root.add(group);
     this.dirty=true;

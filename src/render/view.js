@@ -53,7 +53,8 @@ export function createView(canvas,settings,tier) {
     renderer,scene,camera,
     light(sky) {
       scene.environmentIntensity=.8;
-      sky.probe.intensity=.86;
+      sky.probe.intensity=.86*sky.ambient;
+      renderer.toneMappingExposure=EXPOSURE*sky.exposure;
     },
     apply(key,value) {if (key==='fov') {camera.fov=value;camera.updateProjectionMatrix();}},
     render() {

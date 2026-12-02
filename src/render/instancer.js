@@ -138,5 +138,24 @@ export class Instancer {
     }
     return false;
   }
+  /** Hides fittings standing inside a fallen building. */
+  hideWithin(key,{ring,y0,y1}) {
+    let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+    for (const [x,z] of ring) {x0=Math.min(x0,x);z0=Math.min(z0,z);x1=Math.max(x1,x);z1=Math.max(z1,z);}
+    const pad=.7;
+    for (const p of this.tiles.get(key) ?? []) for (let k=0;k<p.count;k++) {
+      const o=k*STRIDE,x=p.data[o],y=p.data[o+1],z=p.data[o+2];
+      if (x<x0-pad || x>x1+pad || z<z0-pad || z>z1+pad || y<y0-1 || y>y1+6 || !p.data[o+5]) continue;
+      let inside=false,near=Infinity;
+      for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+        const [ax,az]=ring[j],[bx,bz]=ring[i],ux=bx-ax,uz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*ux+(z-az)*uz)/(ux*ux+uz*uz || 1)));
+        if ((az>z)!==(bz>z) && x<(bx-ax)*(z-az)/(bz-az)+ax) inside=!inside;
+        near=Math.min(near,Math.hypot(x-ax-ux*t,z-az-uz*t));
+      }
+      if (!inside && near>pad) continue;
+      p.data[o+4]=p.data[o+5]=p.data[o+6]=0;
+      this.dirty.add(p.kind);
+    }
+  }
   stats() {return Object.fromEntries([...this.kinds].map(([k,m])=>[k,m.count]));}
 }

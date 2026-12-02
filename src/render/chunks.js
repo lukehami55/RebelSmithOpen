@@ -3,9 +3,6 @@
 //  - haze in linear light whose colour follows the sky in that direction
 import {ShaderChunk} from 'three';
 
-const float=v=>Number(v).toFixed(4);
-const vec3=c=>`vec3(${c.map(float).join(',')})`;
-
 const CASCADES=/* glsl */`
 #if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
   {
@@ -51,8 +48,11 @@ const CASCADE_PARS=/* glsl */`
 #endif
 `;
 
-/** sky: {horizonSun:[r,g,b], horizonAway:[r,g,b], zenith, sunDirection:[x,y,z]} in scene radiance. */
-export function installChunks({sun,horizonSun,horizonAway}) {
+/**
+ * Haze colours are per frame, not compiled in: fogColor is the horizon away from the sun, and the
+ * ambient light uniform, which lights nothing here, carries the horizon toward it.
+ */
+export function installChunks() {
   if (ShaderChunk.userInstalled) return;
   ShaderChunk.userInstalled=true;
   const lights=ShaderChunk.lights_fragment_begin,start=lights.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
@@ -63,6 +63,8 @@ export function installChunks({sun,horizonSun,horizonAway}) {
 
   // Ambient diffuse comes from one spherical-harmonics probe; the environment map
   // is only for reflections. Cheaper, smooth, and identical for every material.
+  ShaderChunk.lights_fragment_begin=ShaderChunk.lights_fragment_begin.replace('vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );','vec3 irradiance = vec3( 0.0 );');
+  ShaderChunk.lights_pars_begin+='\n#define HAS_SUN\n';
   ShaderChunk.lights_fragment_maps=ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );','');
 
   ShaderChunk.fog_pars_vertex='\n#ifdef USE_FOG\n varying vec3 vHaze;\n#endif\n';
@@ -72,20 +74,28 @@ export function installChunks({sun,horizonSun,horizonAway}) {
   varying vec3 vHaze;
   uniform vec3 fogColor;
   uniform float fogDensity;
-  vec3 applyHaze( vec3 colour ) {
+  vec3 hazeOver( vec3 colour, vec3 toward, vec2 sun ) {
     float d = length( vHaze );
     vec3 dir = ( vec4( vHaze / max( d, 1e-4 ), 0.0 ) * viewMatrix ).xyz;
     // Extinction thins with height above the viewer, so flights look out over it.
     float climb = dir.y * d;
     float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 420.0 ) ) * 420.0 / climb );
     float amount = 1.0 - exp( -max( 0.0, thick ) );
-    float toward = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( ${vec3(sun)}.xz ) );
-    vec3 haze = mix( ${vec3(horizonAway)}, ${vec3(horizonSun)}, toward * toward );
+    float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
+    vec3 haze = mix( fogColor, toward, facing * facing );
     // Distance takes blue first, then pales.
     return mix( colour, haze * mix( vec3( .74, .86, 1.0 ), vec3( 1.0 ), amount ), amount );
   }
 #endif
 `;
   ShaderChunk.fog_fragment='';
-  ShaderChunk.opaque_fragment+='\n#ifdef USE_FOG\n gl_FragColor.rgb = applyHaze( gl_FragColor.rgb );\n#endif\n';
+  ShaderChunk.opaque_fragment+=`
+#ifdef USE_FOG
+  #if defined( HAS_SUN ) && NUM_DIR_LIGHTS > 0
+    gl_FragColor.rgb = hazeOver( gl_FragColor.rgb, ambientLightColor, ( vec4( directionalLights[ 0 ].direction, 0.0 ) * viewMatrix ).xz );
+  #else
+    gl_FragColor.rgb = hazeOver( gl_FragColor.rgb, fogColor, vec2( 1.0, 0.0 ) );
+  #endif
+#endif
+`;
 }

@@ -3,12 +3,13 @@
 import * as THREE from 'three';
 import {coverTexture} from '../render/textures.js';
 import {sampleSurface} from './surface-index.js';
+import {createWaterQuery} from './water-query.js';
 
 export const TILE=256;
 const GROUND=new Set(['ground','street','deck','lot','driveAsphalt','driveConcrete','sidewalk','gutter','curb','trail','bed','concrete']);
 
 // What the player feels underfoot, from the material drawn there.
-const SURFACE={street:'road',deck:'road',gutter:'road',lot:'parking',driveAsphalt:'driveway',driveConcrete:'driveway',trail:'path',bed:'water',curb:'sidewalk',recSurface:'sidewalk'};
+const SURFACE={street:'road',deck:'road',gutter:'road',lot:'parking',driveAsphalt:'driveway',driveConcrete:'driveway',trail:'path',bed:'water',poolShell:'water',waterDock:'path',curb:'sidewalk',recSurface:'sidewalk'};
 
 // Hit points of things that can be knocked down.
 const TOUGHNESS={'sign.stop':30,'sign.street':30,'sign.speed':30,'sign.bus':30,mailbox:25,hydrant:60,'lamp.residential':90,bin:20,bench:40};
@@ -40,6 +41,9 @@ export class World {
     this.distance=spawn();
     this.queue=[];
     this.castersDirty=false;
+    this.water=createWaterQuery(this);
+    this.destroyed=new Set(); // ids of things the player has brought down
+    this.told=null;
   }
 
   open(origin) {
@@ -52,6 +56,7 @@ export class World {
     this.pending.clear();
     this.failed.clear();
     this.queue.length=0;
+    this.destroyed.clear();
   }
 
   workerFor(tx,tz) {
@@ -64,6 +69,10 @@ export class World {
   /** Request tiles nearest first, leaning along the direction of travel. */
   update(x,z,vx=0,vz=0) {
     this.focus=[x,z];
+    if (!this.told || Math.hypot(x-this.told[0],z-this.told[1])>40) {
+      this.told=[x,z];
+      for (const worker of this.workers) worker.postMessage({type:'focus',x,z});
+    }
     // The disc around the player, plus a corridor as long as the services are slow:
     // a tile must be finished before it comes within the visible detail range.
     const r=this.radius,keep=r+TILE*1.2,speed=Math.hypot(vx,vz),reach=speed>3?Math.min(1500,speed*(this.latency+3)):0;
@@ -85,6 +94,18 @@ export class World {
       wanted.push({key,tx,tz,order});
     }
     wanted.sort((a,b)=>a.order-b.order);
+    // A tile that is wanted sooner takes the place of one under way far off.
+    if (wanted.length && this.pending.size>=this.workers.length*5) {
+      let worst=null;
+      for (const p of this.pending.values()) {
+        const gap=gapTo(x,z,p.tx,p.tz);
+        if (!worst || gap>worst.gap) worst={p,gap};
+      }
+      if (worst.gap>gapTo(x,z,wanted[0].tx,wanted[0].tz)+TILE*1.5) {
+        this.pending.delete(worst.p.key);
+        this.workerFor(worst.p.tx,worst.p.tz).postMessage({type:'cancel',key:worst.p.key});
+      }
+    }
     while (wanted.length && this.pending.size<this.workers.length*5) {
       const next=wanted.shift();
       next.at=performance.now();
@@ -141,6 +162,7 @@ export class World {
     // Additive close detail has dithered away by fade[1]; skip it beyond that.
     const fading=group.children.filter(m=>m.userData.packet.fade);
     const tile={...data,packets:data.meshes,group,source,fading};
+    for (const id of this.destroyed) this.raze(tile,id);
     this.tiles.set(data.key,tile);
     this.root.add(group);
     this.instancer?.add(data.key,data.instances,tile);
@@ -232,13 +254,56 @@ export class World {
     return keys;
   }
 
+  /** Water here: {y, depth, kind, flowX, flowZ, pool} or null. */
+  waterAt(x,z) {return this.water.waterAt(x,z);}
   tileAt(x,z) {return this.tiles.get(`${Math.floor(x/TILE)},${Math.floor(z/TILE)}`) ?? null;}
-  ready(x,z) {return Boolean(this.tileAt(x,z));}
+  /** Something to stand on is known here, whether or not its tile is finished. */
+  ready(x,z) {return Boolean(this.tileAt(x,z) || this.distant?.heightAt(x,z)!=null);}
   groundAt(x,z,yHint) {
     const tile=this.tileAt(x,z);
-    const hit=tile?sampleSurface(tile,x,z,yHint):null;
+    if (!tile) return this.distantGround(x,z);
+    const hit=sampleSurface(tile,x,z,yHint);
     if (hit) hit.surface=SURFACE[hit.surface] ?? hit.surface;
     return hit;
+  }
+  /** The far terrain, where the tile is still being made. */
+  distantGround(x,z) {
+    const y=this.distant?.heightAt(x,z);
+    if (y==null) return null;
+    const a=this.distant.heightAt(x+4,z) ?? y,b=this.distant.heightAt(x,z+4) ?? y,l=Math.hypot(a-y,4,b-y);
+    return {y,nx:(y-a)/l,ny:4/l,nz:(y-b)/l,surface:'ground',provisional:true};
+  }
+
+  /** Takes a destructible thing out of the world: its triangles, colliders and fittings. */
+  destroy(id) {
+    if (!id || this.destroyed.has(id)) return false;
+    this.destroyed.add(id);
+    let hit=false;
+    for (const tile of this.tiles.values()) hit=this.raze(tile,id) || hit;
+    this.castersDirty=true;
+    return hit;
+  }
+  raze(tile,id) {
+    if (!tile.parts) {
+      tile.parts=new Map();
+      const add=(key,item)=>{if (!tile.parts.has(key)) tile.parts.set(key,[]);tile.parts.get(key).push(item);};
+      for (const packet of tile.packets) for (const p of packet.parts ?? []) add(p.id,{packet,start:p.start,count:p.count});
+      for (const collider of tile.colliders) if (collider.id) add(collider.id,{collider});
+    }
+    const list=tile.parts.get(id);
+    if (!list) return false;
+    const meshes=new Map(tile.group.children.map(m=>[m.userData.packet,m]));
+    for (const {packet,start,count,collider} of list) {
+      if (collider) {
+        collider.gone=true;
+        if (collider.type==='prism') this.instancer?.hideWithin(tile.key,collider);
+        continue;
+      }
+      packet.index.fill(packet.index[start],start,start+count);
+      const attribute=meshes.get(packet)?.geometry.index;
+      if (attribute) {attribute.addUpdateRange(start,count);attribute.needsUpdate=true;}
+    }
+    return true;
   }
 
   /** What grows at a point: {tint:[r,g,b] linear, class} in the grass kit's classes, or null off open ground. */

@@ -11,10 +11,9 @@ let lidar=null;
 export const kits=[
   {name:'lidar',
     reset(assetBase) {lidar=new LidarSource({assetBase});},
-    async evidence(tile,signal) {
-      tile.lidar=await lidar.load(tile.bounds,tile.origin,{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),
-        buildings:tile.vectors.nearBuildings,groundHeight:tile.rawHeight});
-    }},
+    early:(tile,signal)=>lidar.load(tile.bounds,tile.origin,{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),
+      buildings:tile.vectors.nearBuildings,groundHeight:tile.rawHeight}),
+    async evidence(tile,signal,started) {tile.lidar=await (started ?? this.early(tile,signal));}},
   {name:'buildings',plan(tile) {tile.buildingPlan=planBuildings(tile);},generate:generateBuildings},
   {name:'props',generate:generateProps},
   {name:'recreation',generate:generateRecreation},

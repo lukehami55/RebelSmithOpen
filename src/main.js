@@ -1,7 +1,7 @@
 // Boot: renderer, sky, kits, world, game and menus.
 import * as THREE from 'three';
 import {computeWorldOrigin,toGeo,toWorld,withinUsCoverage} from './data/geography.js';
-import {createSky} from './render/sky.js';
+import {createSky,DEFAULT_HOUR} from './render/sky.js';
 import {createSun} from './render/sun.js';
 import {loadGroundTextures} from './render/textures.js';
 import {createGroundMaterials} from './render/ground-materials.js';
@@ -17,6 +17,7 @@ import {createYardPrototypes} from './gen/yards/pieces.js';
 import {createVegetationPrototypes} from './gen/vegetation/prototypes.js';
 import {VegetationLod} from './gen/vegetation/lod.js';
 import {createGrass} from './gen/vegetation/grass.js';
+import {env} from './render/environment.js';
 import {World} from './world/world.js';
 import {Horizon} from './world/horizon.js';
 import {createGame} from './game/index.js';
@@ -41,19 +42,18 @@ const shell=createShell({
     settings[key]=value;
     saveSetting(key,value);
     view.apply(key,value);
+    if (key==='hour') {hourTo=null;setHour(value);}
     if (key==='sound' && game) {if (game.audio.muted!==(value==='off')) game.audio.toggleMute();}
   },
 });
 shell.start();
 
 const sky=await createSky(renderer,scene,{url:`${base}assets/sky/daylight.hdr`});
-const sun=createSun(scene,sky.sun,tier.shadows);
-view.light(sky);
+const sun=createSun(scene,sky.light.direction,tier.shadows);
 const ground=createGroundMaterials(await loadGroundTextures(renderer,`${base}assets/ground/`));
-const materials={water:createWaterMaterial(time),...createBuildingMaterials(),...createRecreationMaterials({uniforms:{uTime:time}})};
+const materials={water:createWaterMaterial(time),...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
 const props=createProps(),pieces=pieceFactories();
 const plants=new VegetationLod({scene,prototypes:await createVegetationPrototypes({renderer,quality:settings.quality,base:`${base}assets/vegetation/`})});
-plants.setSun(sky.sun);
 plants.setHorizon(tier.radius-150,tier.radius-10);
 plants.setFarLimit(2300,2900);
 // Foliage is lit by the same sky probe as everything else.
@@ -61,6 +61,37 @@ plants.measureSky=function() {
   this.environment=scene.environment;this.intensity=scene.environmentIntensity;
   [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].forEach((n,i)=>sky.probe.sh.getIrradianceAt(new THREE.Vector3(...n),this.prototypes.uniforms.uSky.value[i]).multiplyScalar(sky.probe.intensity));
 };
+// --- the hour ----------------------------------------------------------------
+const minAmbient=plants.prototypes.uniforms.uMinAmbient.value.clone();
+let hourAt=0,hourTo=null;
+function setHour(hour) {
+  sky.setHour(hour,origin?.centerLat ?? 40);
+  sun.set(sky.light.direction,sky.light.colour,sky.light.intensity);
+  view.light(sky);
+  plants.setSun(sky.light.direction);
+  plants.prototypes.uniforms.uMinAmbient.value.copy(minAmbient).multiplyScalar(1-sky.night*.9);
+  plants.measureSky();
+  settings.hour=sky.hour;
+}
+setHour(Number(params.get('hour')) || settings.hour || DEFAULT_HOUR);
+const HOURS=[['Morning',DEFAULT_HOUR],['Midday',13],['Golden hour',19],['Dusk',20.15],['Night',22.5]];
+/** The next named time of day, reached over a couple of seconds. */
+function nextHour() {
+  const at=hourTo ?? sky.hour,next=HOURS.find(([,h])=>h>at+.05) ?? HOURS[0];
+  hourTo=next[1];
+  shell.toast(next[0]);
+}
+function turnHour(dt,now) {
+  if (hourTo===null) return;
+  let d=hourTo-sky.hour;
+  if (d<-.01) d+=24;
+  if (d<.02) {setHour(hourTo);saveSetting('hour',hourTo);hourTo=null;return;}
+  hourAt+=dt;
+  if (hourAt<.05) return;
+  setHour(sky.hour+Math.min(d,Math.max(.03,d*hourAt*2.2)));
+  hourAt=0;
+}
+addEventListener('keydown',event=>{if (event.code==='KeyT' && state==='play' && !event.repeat && !/INPUT|SELECT/.test(event.target.tagName)) nextHour();});
 const parked=new Map();
 const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(materials),...createRecreationPrototypes(pieces),...createYardPrototypes(pieces)},{
   'car.parked':{
@@ -80,7 +111,7 @@ scene.add(grass.object);
 world.onTile((kind,tile)=>{if (camera.position.x>tile.bounds[0]-80 && camera.position.x<tile.bounds[2]+80 && camera.position.z>tile.bounds[1]-80 && camera.position.z<tile.bounds[3]+80) grass.invalidate();});
 game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,container:document.getElementById('hud'),assetBase:`${base}assets/game/`,fov:settings.fov,
   units:'imperial',onPause:pause}});
-shell.setControls(game.controls.map(([action,controller,keyboard])=>({action,controller,keyboard})));
+shell.setControls([...game.controls.map(([action,controller,keyboard])=>({action,controller,keyboard})),{action:'Time of day',controller:'',keyboard:'T'}]);
 if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();
 let modelsReady=false;
 game.ready.then(()=>{modelsReady=true;},error=>{console.error(error);modelsReady=true;});
@@ -89,6 +120,7 @@ function open(next) {
   place=next;
   opened++;
   origin=computeWorldOrigin(next.lat,next.lon,next.name);
+  setHour(sky.hour);
   state='loading';
   startedAt=performance.now();
   game.setPaused(true);
@@ -158,6 +190,8 @@ function step(now) {
   const dt=Math.min(.1,Math.max(.001,(now-last)/1000));
   last=now;
   time.value=window.freezeTime ?? now/1000;
+  env.uTime.value=time.value;
+  turnHour(dt,now);
   props.clock.value=time.value;
   if (state==='loading') updateLoading(now);
   if (state==='play' || state==='pause') game.update(dt,time.value);
@@ -174,7 +208,7 @@ function step(now) {
     if (Math.hypot(vx,vz)>200) vx=vz=0;
     world.eye=camera.position;
     world.update(at.x,at.z,vx,vz);
-    horizon.update(at.x,at.z);
+    horizon.update(at.x,at.z,vx,vz);
     instancer.update(camera);
   }
   if (state==='loading' && !free.on) model.draw(renderer,world,dt,shell.inset);
@@ -204,7 +238,7 @@ const at=params.get('at')?.split(',').map(Number);
 if (at?.length===2 && withinUsCoverage(...at)) open({name:params.get('name') || `${at[0].toFixed(4)}, ${at[1].toFixed(4)}`,lat:at[0],lon:at[1]});
 
 if (qa) window.rebel={world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,
-  draw,
+  draw,setHour,
   begin() {free.on=true;free.y=200;document.getElementById('hud').hidden=true;},
   release() {free.on=false;document.getElementById('hud').hidden=false;},
   look(from,to,h,th) {

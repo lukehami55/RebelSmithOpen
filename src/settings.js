@@ -4,12 +4,14 @@ export const TIERS={
   balanced:{shadows:'balanced',radius:640,ratio:1,post:false,antialias:true},
   high:{shadows:'high',radius:768,ratio:1.5,post:true,antialias:false},
 };
+const clock=h=>{const m=Math.round(h*60)%1440,q=Math.floor(m/60);return `${(q+11)%12+1}:${String(m%60).padStart(2,'0')} ${q<12?'AM':'PM'}`;};
 export const SETTINGS=[
+  {key:'hour',label:'Time of day',note:'T steps through the day while you play',min:0,max:23.75,step:.25,format:clock},
   {key:'quality',label:'Quality',note:'Takes effect after a reload',options:[['low','Low'],['balanced','Balanced'],['high','High']]},
   {key:'fov',label:'Field of view',min:50,max:85,step:1},
   {key:'sound',label:'Sound',options:[['on','On'],['off','Off']]},
 ];
-const DEFAULTS={quality:'balanced',fov:60,sound:'on'};
+const DEFAULTS={quality:'balanced',fov:60,sound:'on',hour:10.2};
 
 // A discrete card gets the high tier unless the player has chosen.
 function guess() {

@@ -11,9 +11,13 @@ const LEVELS={
 
 export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],intensity=3.4) {
   const levels=LEVELS[quality] ?? LEVELS.balanced;
-  const up=Math.abs(direction.y)>.99?new THREE.Vector3(0,0,1):new THREE.Vector3(0,1,0);
-  const right=new THREE.Vector3().crossVectors(up,direction).normalize();
-  const top=new THREE.Vector3().crossVectors(direction,right).normalize();
+  direction=direction.clone();
+  const right=new THREE.Vector3(),top=new THREE.Vector3();
+  const aim=()=>{
+    right.crossVectors(Math.abs(direction.y)>.99?new THREE.Vector3(0,0,1):new THREE.Vector3(0,1,0),direction).normalize();
+    top.crossVectors(direction,right).normalize();
+  };
+  aim();
   const cascades=levels.map(([half,size],i)=>{
     const light=new THREE.DirectionalLight(new THREE.Color(...color),i===0?intensity:1e-6);
     light.castShadow=true;
@@ -31,6 +35,16 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
   const p=new THREE.Vector3();
   return {
     cascades,direction,
+    /** A new hour: aim, colour and strength. */
+    set(next,colour,strength) {
+      direction.copy(next);
+      aim();
+      for (const [i,c] of cascades.entries()) {
+        c.light.color.copy(colour);
+        if (i===0) c.light.intensity=strength;
+        c.x=c.y=c.w=NaN;
+      }
+    },
     /** Focus is the player; casters changed forces a redraw of every map. */
     update(focus,forward,dirty=false) {
       cascades.forEach((c,i)=>{

@@ -186,8 +186,12 @@ export function createShell({onOpen,onResume,onSetting,settings,controls:listed=
     show('Place');
   }
 
+  const toastBox=el('div',{className:'toast',role:'status'});
+  document.body.append(toastBox);
+  let toastTimer=0;
   return {
     start,loading,pause,
+    toast(text) {toastBox.textContent=text;toastBox.classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>toastBox.classList.remove('on'),1600);},
     setControls(list) {controls=list;},
     /** Leaves the screen; from loading it dissolves into the world. */
     hide() {

@@ -130,3 +130,5 @@ button,input,select{font:inherit;color:inherit}
 @media (prefers-reduced-motion:reduce){.bar i,.sheet.loading{transition:none}.pin.drop svg,.stages .busy::before{animation:none}}
 body:not(.playing) #hud{visibility:hidden}
 #hud{position:fixed;inset:0;z-index:4;pointer-events:none}
+.toast{position:fixed;left:50%;top:5.2rem;z-index:20;transform:translate(-50%,-.4rem) skewX(-14deg);padding:.45rem 1.6rem;background:rgb(11 12 14 / .86);color:var(--ice);font:italic 800 1.35rem/1.1 var(--display);text-transform:uppercase;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none}
+.toast.on{opacity:1;transform:translate(-50%,0) skewX(-14deg)}
