@@ -34,7 +34,8 @@ export function createShell({onOpen,onResume,onSetting,settings,controls:listed=
       const mine=abort=new AbortController();
       go.disabled=true;results.hidden=true;say('Looking it up');
       try {
-        const matches=await searchAddress(query,mine.signal);
+        // One door can hold several businesses: same name within a block is one place.
+        const matches=(await searchAddress(query,mine.signal)).filter((m,i,all)=>all.findIndex(o=>o.name===m.name && Math.hypot(o.lat-m.lat,o.lon-m.lon)<.002)===i);
         if (mine.signal.aborted) return;
         if (matches.length===1 && !matches[0].approximate) {onOpen(matches[0]);return;}
         say(matches.length?(matches[0].approximate?'No exact match. Pick the nearest one.':'Pick one'):'Nothing found in the U.S. Add the city and state, or enter coordinates.',!matches.length);
