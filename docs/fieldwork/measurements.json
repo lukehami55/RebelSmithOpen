@@ -1,0 +1,431 @@
+{
+  "environment": {
+    "viewport": [
+      1280,
+      760
+    ],
+    "deviceScaleFactor": 1,
+    "softwareRendering": true
+  },
+  "locations": {
+    "plymouth": {
+      "baseline": {
+        "location": "Plymouth Creek Playfield",
+        "coordinates": [
+          45.0228345,
+          -93.4638345
+        ],
+        "activeChunks": 9,
+        "completedChunks": 9,
+        "mapped": {
+          "roads": 567,
+          "parking": 0,
+          "courts": 16,
+          "water": 22,
+          "woods": 2,
+          "trees": 0
+        },
+        "elevation": "1 m",
+        "elevationMissing": 0,
+        "footprintsReturned": 582,
+        "footprintsRendered": 581,
+        "sources": [
+          "buildings",
+          "transportation",
+          "base",
+          "open"
+        ],
+        "firstFlyableMs": 5707.400000000023,
+        "firstRefinementMs": 7043.699999999953,
+        "sourceBytes": 18291304,
+        "bytes": {
+          "vector": 1348560,
+          "elevation": 16174813,
+          "aerial": 767931
+        },
+        "frameP95Ms": 1183.199999999999,
+        "longFrames": 28,
+        "maxFrameMs": 2166.5999999999985,
+        "chunkInsertions": 8,
+        "issues": [],
+        "refinedRoads": 50,
+        "refinedEdges": 236,
+        "meanConfidence": 0.7211344422325051,
+        "meanEdgeShiftM": 2.092995093387385,
+        "maxEdgeShiftM": 3.4,
+        "aerialInterpreted": 9,
+        "aerialUnavailable": 0
+      },
+      "settledMs": 21204,
+      "buildBytes": 751193,
+      "picked": {
+        "point": [
+          191.63729646330833,
+          219.9565171572699
+        ],
+        "next": [
+          191.60084821873753,
+          223.1460635975596
+        ],
+        "name": "Fernbrook Lane North",
+        "kind": "tertiary",
+        "edgeConfidence": [
+          0.655,
+          null
+        ],
+        "shift": 3.4
+      },
+      "poses": {
+        "overhead": {
+          "x": 191.63729646330833,
+          "z": 219.9565171572699,
+          "agl": 64,
+          "heading": 0,
+          "pitch": -89.9
+        },
+        "eye": {
+          "x": 197.60831771274644,
+          "z": 205.02377108567413,
+          "agl": 1.72,
+          "heading": -158.30777529387234,
+          "pitch": -2.7
+        }
+      },
+      "traversal": {
+        "from": {
+          "x": 242,
+          "z": 0,
+          "y": 368.7955322265625,
+          "yaw": -1.5707963267948966,
+          "pitch": -0.41887902047863906
+        },
+        "to": {
+          "x": 306.0390000000003,
+          "z": -1.1102230246251565e-14,
+          "y": 368.7955322265625,
+          "yaw": -1.5707963267948966,
+          "pitch": -0.41887902047863906
+        },
+        "elapsedMs": 4607,
+        "during": {
+          "location": "Plymouth Creek Playfield",
+          "coordinates": [
+            45.0228345,
+            -93.4638345
+          ],
+          "activeChunks": 9,
+          "completedChunks": 8,
+          "mapped": {
+            "roads": 624,
+            "parking": 0,
+            "courts": 14,
+            "water": 15,
+            "woods": 2,
+            "trees": 0
+          },
+          "elevation": "1 m",
+          "elevationMissing": 0,
+          "footprintsReturned": 587,
+          "footprintsRendered": 586,
+          "sources": [
+            "buildings",
+            "transportation",
+            "base",
+            "open"
+          ],
+          "firstFlyableMs": 5707.400000000023,
+          "firstRefinementMs": 7043.699999999953,
+          "sourceBytes": 22229577,
+          "bytes": {
+            "vector": 1704143,
+            "elevation": 19508077,
+            "aerial": 1017357
+          },
+          "frameP95Ms": 600,
+          "longFrames": 12,
+          "maxFrameMs": 866.5999999999985,
+          "chunkInsertions": 3,
+          "issues": [],
+          "refinedRoads": 51,
+          "refinedEdges": 251,
+          "meanConfidence": 0.7151072171797956,
+          "meanEdgeShiftM": 2.163100900548693,
+          "maxEdgeShiftM": 3.4,
+          "aerialInterpreted": 9,
+          "aerialUnavailable": 0
+        },
+        "afterStreaming": {
+          "location": "Plymouth Creek Playfield",
+          "coordinates": [
+            45.0228345,
+            -93.4638345
+          ],
+          "activeChunks": 9,
+          "completedChunks": 9,
+          "mapped": {
+            "roads": 624,
+            "parking": 0,
+            "courts": 14,
+            "water": 15,
+            "woods": 2,
+            "trees": 0
+          },
+          "elevation": "1 m",
+          "elevationMissing": 0,
+          "footprintsReturned": 587,
+          "footprintsRendered": 586,
+          "sources": [
+            "buildings",
+            "transportation",
+            "base",
+            "open"
+          ],
+          "firstFlyableMs": 5707.400000000023,
+          "firstRefinementMs": 7043.699999999953,
+          "sourceBytes": 22229577,
+          "bytes": {
+            "vector": 1704143,
+            "elevation": 19508077,
+            "aerial": 1017357
+          },
+          "frameP95Ms": 866.5999999999985,
+          "longFrames": 15,
+          "maxFrameMs": 1300,
+          "chunkInsertions": 3,
+          "issues": [],
+          "refinedRoads": 53,
+          "refinedEdges": 257,
+          "meanConfidence": 0.7145145193467507,
+          "meanEdgeShiftM": 2.130048377402761,
+          "maxEdgeShiftM": 3.4,
+          "aerialInterpreted": 9,
+          "aerialUnavailable": 0
+        }
+      },
+      "errors": []
+    },
+    "tulsa": {
+      "baseline": {
+        "location": "Kendall-Whittier Park",
+        "coordinates": [
+          36.1538925,
+          -95.9536921
+        ],
+        "activeChunks": 9,
+        "completedChunks": 9,
+        "mapped": {
+          "roads": 1753,
+          "parking": 0,
+          "courts": 35,
+          "water": 4,
+          "woods": 0,
+          "trees": 0
+        },
+        "elevation": "≈10 m",
+        "elevationMissing": 0,
+        "footprintsReturned": 1911,
+        "footprintsRendered": 1906,
+        "sources": [
+          "buildings",
+          "transportation",
+          "base",
+          "open"
+        ],
+        "firstFlyableMs": 17191.800000000047,
+        "firstRefinementMs": 17305.900000000023,
+        "sourceBytes": 13371370,
+        "bytes": {
+          "vector": 4826558,
+          "elevation": 7960221,
+          "aerial": 584591
+        },
+        "frameP95Ms": 533.2999999999993,
+        "longFrames": 38,
+        "maxFrameMs": 1183.4000000000015,
+        "chunkInsertions": 6,
+        "issues": [
+          "1 m: signal timed out",
+          "NAIP: Failed to fetch",
+          "≈10 m: Failed to fetch",
+          "≈30 m: Failed to fetch",
+          "1 m: Failed to fetch"
+        ],
+        "refinedRoads": 47,
+        "refinedEdges": 365,
+        "meanConfidence": 0.7185186114905731,
+        "meanEdgeShiftM": 1.7000211093851754,
+        "maxEdgeShiftM": 3.4,
+        "aerialInterpreted": 7,
+        "aerialUnavailable": 2
+      },
+      "settledMs": 32437,
+      "buildBytes": 751193,
+      "picked": {
+        "point": [
+          226.98378575054443,
+          236.71315024122882
+        ],
+        "next": [
+          223.8191915615242,
+          236.72077937501007
+        ],
+        "name": "East 6th Street South",
+        "kind": "tertiary",
+        "edgeConfidence": [
+          null,
+          0.692
+        ],
+        "shift": 2.6700000000000004
+      },
+      "poses": {
+        "overhead": {
+          "x": 226.98378575054443,
+          "z": 236.71315024122882,
+          "agl": 64,
+          "heading": 0,
+          "pitch": -89.9
+        },
+        "eye": {
+          "x": 241.99772463313408,
+          "z": 242.47697182329247,
+          "agl": 1.72,
+          "heading": -69.10061610686772,
+          "pitch": -2.7
+        }
+      },
+      "traversal": {
+        "from": {
+          "x": 242,
+          "z": 0,
+          "y": 298.4239501953125,
+          "yaw": -1.5707963267948966,
+          "pitch": -0.41887902047863906
+        },
+        "to": {
+          "x": 304.62800000000044,
+          "z": -1.0880185641326534e-14,
+          "y": 298.4239501953125,
+          "yaw": -1.5707963267948966,
+          "pitch": -0.41887902047863906
+        },
+        "elapsedMs": 4883,
+        "during": {
+          "location": "Kendall-Whittier Park",
+          "coordinates": [
+            36.1538925,
+            -95.9536921
+          ],
+          "activeChunks": 9,
+          "completedChunks": 8,
+          "mapped": {
+            "roads": 1835,
+            "parking": 0,
+            "courts": 52,
+            "water": 4,
+            "woods": 0,
+            "trees": 0
+          },
+          "elevation": "≈10 m",
+          "elevationMissing": 0,
+          "footprintsReturned": 1620,
+          "footprintsRendered": 1616,
+          "sources": [
+            "buildings",
+            "transportation",
+            "base",
+            "open"
+          ],
+          "firstFlyableMs": 17191.800000000047,
+          "firstRefinementMs": 17305.900000000023,
+          "sourceBytes": 13371370,
+          "bytes": {
+            "vector": 4826558,
+            "elevation": 7960221,
+            "aerial": 584591
+          },
+          "frameP95Ms": 416.6999999999971,
+          "longFrames": 12,
+          "maxFrameMs": 633.1999999999971,
+          "chunkInsertions": 3,
+          "issues": [
+            "1 m: signal timed out",
+            "NAIP: Failed to fetch",
+            "≈10 m: Failed to fetch",
+            "≈30 m: Failed to fetch",
+            "1 m: Failed to fetch"
+          ],
+          "refinedRoads": 50,
+          "refinedEdges": 380,
+          "meanConfidence": 0.7194885619140436,
+          "meanEdgeShiftM": 1.6703540671317516,
+          "maxEdgeShiftM": 3.4,
+          "aerialInterpreted": 6,
+          "aerialUnavailable": 3
+        },
+        "afterStreaming": {
+          "location": "Kendall-Whittier Park",
+          "coordinates": [
+            36.1538925,
+            -95.9536921
+          ],
+          "activeChunks": 9,
+          "completedChunks": 9,
+          "mapped": {
+            "roads": 1835,
+            "parking": 0,
+            "courts": 52,
+            "water": 4,
+            "woods": 0,
+            "trees": 0
+          },
+          "elevation": "≈10 m",
+          "elevationMissing": 0,
+          "footprintsReturned": 1620,
+          "footprintsRendered": 1616,
+          "sources": [
+            "buildings",
+            "transportation",
+            "base",
+            "open"
+          ],
+          "firstFlyableMs": 17191.800000000047,
+          "firstRefinementMs": 17305.900000000023,
+          "sourceBytes": 13371370,
+          "bytes": {
+            "vector": 4826558,
+            "elevation": 7960221,
+            "aerial": 584591
+          },
+          "frameP95Ms": 633.1999999999971,
+          "longFrames": 16,
+          "maxFrameMs": 833.4000000000015,
+          "chunkInsertions": 3,
+          "issues": [
+            "1 m: signal timed out",
+            "NAIP: Failed to fetch",
+            "≈10 m: Failed to fetch",
+            "≈30 m: Failed to fetch",
+            "1 m: Failed to fetch"
+          ],
+          "refinedRoads": 50,
+          "refinedEdges": 380,
+          "meanConfidence": 0.7194885619140436,
+          "meanEdgeShiftM": 1.6703540671317516,
+          "maxEdgeShiftM": 3.4,
+          "aerialInterpreted": 6,
+          "aerialUnavailable": 3
+        }
+      },
+      "errors": []
+    }
+  },
+  "search": {
+    "address": "111 South Michigan Avenue, Chicago, Illinois",
+    "fallbackAddress": "3400, Plymouth Boulevard, Plymouth, Hennepin County, Minnesota, 55447, United States",
+    "coordinate": "36.15389, −95.95369"
+  },
+  "mouseLook": {
+    "yawChangeRadians": -0.23200000000000004,
+    "pitchChangeRadians": -0.10400000000000004
+  }
+}
