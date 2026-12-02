@@ -1,5 +1,7 @@
 # Fieldwork 3D
 
+[Play Fieldwork 3D in your browser](https://lukehami55.github.io/RebelSmithOpen/)
+
 An editable U.S. terrain flight prototype based on [World Explorer](https://github.com/axieyangb/world-explorer) at `c224d1f05ffc6b5a32343c2ecace2f6d5db36e7d`. The original [MIT notice](LICENSE) is retained. The viewer ships as a static site.
 
 ## Run and edit
