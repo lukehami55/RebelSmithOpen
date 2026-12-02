@@ -18,6 +18,7 @@ import {createVegetationPrototypes} from './gen/vegetation/prototypes.js';
 import {VegetationLod} from './gen/vegetation/lod.js';
 import {createGrass} from './gen/vegetation/grass.js';
 import {env} from './render/environment.js';
+import {createLamps} from './render/lamps.js';
 import {World} from './world/world.js';
 import {Horizon} from './world/horizon.js';
 import {createGame} from './game/index.js';
@@ -102,6 +103,7 @@ const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(mater
 });
 const world=new World({scene,renderer,ground,materials,instancer,radius:Number(params.get('radius')) || tier.radius});
 const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
+const lamps=createLamps({scene,instancer,world});
 const grass=createGrass({quality:settings.quality,world:{
   heightAt:(x,z)=>world.groundAt(x,z)?.y ?? 0,
   tintAt:(x,z)=>{const c=world.coverAt(x,z);return c?[...c.tint,c.class]:[.1,.14,.05,0];},
@@ -185,10 +187,11 @@ function updateLoading(now) {
 
 // --- frame -------------------------------------------------------------------
 const forward=new THREE.Vector3(),focus=new THREE.Vector3(),free={on:false,x:0,y:120,z:0,yaw:0,pitch:-.3};
-let vx=0,vz=0,px=0,pz=0;
+let vx=0,vz=0,px=0,pz=0,frameTime=0;
 function step(now) {
   const dt=Math.min(.1,Math.max(.001,(now-last)/1000));
   last=now;
+  frameTime=dt;
   time.value=window.freezeTime ?? now/1000;
   env.uTime.value=time.value;
   turnHour(dt,now);
@@ -224,6 +227,7 @@ function draw() {
   sun.update(focus,forward,world.castersDirty || instancer.changed);
   world.castersDirty=instancer.changed=false;
   sky.dome.position.copy(camera.position);
+  lamps.update(camera,frameTime);
   plants.update(camera,time.value);
   grass.update(camera,time.value);
   view.render();

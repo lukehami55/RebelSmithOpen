@@ -193,7 +193,7 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
       sky.night=night;
       // Eyes adapt: the picture opens up, and open shade is read more brightly than it measures.
       sky.exposure=1+.75*(1-smooth(-9,6,e));
-      sky.ambient=1+.75*(1-smooth(0,22,e))+1.9*night;
+      sky.ambient=1+.75*(1-smooth(0,22,e))+2.6*night;
       env.uNight.value=1-smooth(-5,4,e);
       env.uSun.value.copy(sky.light.direction);
       env.uSunColor.value.copy(sky.light.colour);
