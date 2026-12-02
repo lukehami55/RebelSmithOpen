@@ -105,12 +105,12 @@ export function mergePackets(list) {
 }
 
 /** Vertical skirt below a region's outline, hiding sub-centimetre seams. */
-export function skirtPacket(region,bounds,cell,material,field,{depth=.35,roadway=false,color=null}={}) {
-  const position=[],normal=[],index=[];
+export function skirtPacket(region,bounds,cell,material,field,{depth=.35,roadway=false,color=null,rim=false}={}) {
+  const position=[],normal=[],index=[],[w,n0,e,s0]=bounds.map(v=>Math.round(v*SCALE));
   for (const ring of region) for (let i=0;i<ring.length;i++) {
     const a=ring[i],b=ring[(i+1)%ring.length];
     const ax=a.X/SCALE,az=a.Y/SCALE,bx=b.X/SCALE,bz=b.Y/SCALE,l=Math.hypot(bx-ax,bz-az);
-    if (l<.01) continue;
+    if (l<.01 || rim && !(a.X===b.X && (a.X===w || a.X===e) || a.Y===b.Y && (a.Y===n0 || a.Y===s0))) continue;
     const steps=Math.max(1,Math.ceil(l/cell)),nx=(bz-az)/l,nz=-(bx-ax)/l;
     for (let k=0;k<steps;k++) {
       const p=[ax+(bx-ax)*k/steps,az+(bz-az)*k/steps],q=[ax+(bx-ax)*(k+1)/steps,az+(bz-az)*(k+1)/steps];

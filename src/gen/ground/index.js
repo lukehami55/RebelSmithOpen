@@ -129,6 +129,8 @@ export function generateGround(tile) {
     push(packet);
     triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
     if (material==='ground' || material==='street' && !level) push(skirtPacket(local,bounds,cell,'ground',field,{depth:material==='ground'?.4:.25}));
+    // Two tiles can read slightly different surveys: their shared edge is closed from below.
+    else push(skirtPacket(local,bounds,cell,material,field,{depth:.6,roadway:level,rim:true}));
   }
   // Courts, play surfaces, pool decks and patios: one mesh, a finish per region.
   const flats=[];
