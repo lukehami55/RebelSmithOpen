@@ -1,0 +1,159 @@
+// Claddings, all at true scale. Codes match WALL in style.js.
+import {surfaceMaterial} from './common.js';
+
+const PARS=/* glsl */`
+varying vec2 vUV2;
+varying vec2 vWallA;
+// Masonry cell: x id, returns (mortar coverage, cell id.xy, shade)
+vec4 masonry(vec2 p,vec2 size,float joint,vec2 fw) {
+  float row=floor(p.y/size.y);
+  vec2 q=vec2(p.x+size.x*.5*mod(row,2.),p.y)/size;
+  vec2 id=floor(q),f=q-id;
+  vec2 t=joint/size;
+  float mx=bLine(q.x,t.x,fw.x*1.7/size.x),my=bLine(q.y,t.y,fw.y*1.7/size.y);
+  return vec4(1.-(1.-mx)*(1.-my),id,0.);
+}
+vec2 masonryBevel(vec2 p,vec2 size,float joint) {
+  float row=floor(p.y/size.y);
+  vec2 f=fract(vec2(p.x+size.x*.5*mod(row,2.),p.y)/size)*size;
+  vec2 d=min(f,size-f),s=sign(f-size*.5);
+  return s*smoothstep(joint*1.1,joint*.35,d);
+}
+`;
+const SURFACE=/* glsl */`
+{
+  float pk=floor(vWallA.y+.5),code=floor(pk/256.),seed=(pk-code*256.)/255.;
+  vec2 p=vUV2;
+  vec2 fw=max(fwidth(p),vec2(1e-4));
+  float px=max(fw.x,fw.y);
+  // Joints are about a centimetre: their bevels vanish before they are thinner than a pixel.
+  float joint=1.-smoothstep(.003,.0095,px);
+  vec3 base=vTone;
+  float large=bNoise(p*.23+seed*57.)*.6+(px<.25?bNoise(p*.9+seed*31.):.5)*.4;
+  float fine=px<.03?bNoise(p*38.):.5;
+  float tone=1.+(large-.5)*.08;
+  gRough=.82;
+  if (code<.5) {                                   // lap siding
+    float e=seed<.45?.115:seed<.8?.15:.19;
+    float y=p.y/e,f=fract(y),w=fw.y/e,keep=1.-smoothstep(.14,.45,w);
+    float row=floor(y);
+    float shadow=bStripe(y,.85,.985,w);
+    tone*=1.-shadow*.42;
+    tone*=1.+(bHash(vec2(row,seed*91.))-.5)*.035*keep;
+    // Butt joints every few metres, staggered by course.
+    float jx=(p.x+bHash(vec2(row,seed*17.))*3.66)/3.66;
+    tone*=1.-bLine(jx,.0009,fw.x/3.66)*.22*keep*(1.-smoothstep(.004,.02,fw.x));
+    gNm.y=keep*(.09-shadow*.3);
+    tone*=1.+(fine-.5)*.03+(px<.02?(bNoise(vec2(p.x*3.,p.y*90.))-.5)*.035:0.);
+    gRough=.62;
+  } else if (code<1.5) {                           // brick
+    vec2 size=vec2(.213,.0762);
+    vec4 m=masonry(p,size,.0105,fw);
+    float keep=1.-smoothstep(.16,.5,fw.y/size.y),kx=1.-smoothstep(.13,.45,max(fw.x/size.x,fw.y/size.y));
+    float h=bHash(m.yz+seed*13.),h2=bHash(m.yz*1.7+4.+seed*9.);
+    vec3 brick=base*(1.+(h-.5)*.5*kx)*mix(vec3(1.),vec3(1.08,.95,.88),(h2-.5)*kx);
+    brick*=mix(1.,.62,step(.93,h2)*kx);
+    brick*=1.+(fine-.5)*.22;
+    vec3 mortar=mix(vec3(.36,.34,.31),base,.3);
+    diffuseColor.rgb=mix(brick*.94,mortar*(.92+.16*fine),m.x*.78);
+    vec2 bev=masonryBevel(p,size,.0105);
+    gNm.xy=bev*.5*joint+vec2(0.,(fine-.5)*.12*keep);
+    tone*=1.-m.x*.12*keep;
+    base=diffuseColor.rgb;
+    gRough=.9;
+  } else if (code<2.5) {                           // stucco
+    float k1=1.-smoothstep(.008,.022,px),k2=1.-smoothstep(.004,.011,px);
+    float n1=k1>0.?bNoise(p*47.):.5,n2=k2>0.?bNoise(p*104.):.5;
+    tone*=1.+(large-.5)*.06+((n1-.5)*k1+(n2-.5)*k2)*.05;
+    gNm.xy=vec2(n1-bNoise(p*47.+vec2(.4,0.)),n1-bNoise(p*47.+vec2(0.,.4)))*.3*k1+vec2(n2-.5,.5-n2)*.1*k2;
+    gRough=.94;
+  } else if (code<3.5) {                           // board and batten
+    float e=.406,x=p.x/e,w=fw.x/e,keep=1.-smoothstep(.14,.45,w),f=fract(x);
+    float bat=bBand(f,.43,.57,w);
+    float edge=bBand(f,.57,.61,w)+bBand(f,.39,.43,w)*.35;
+    tone*=1.-edge*.28*keep+bat*.03;
+    gNm.x=keep*(bBand(f,.565,.59,w)-bBand(f,.41,.435,w))*.7;
+    tone*=1.+(bHash(vec2(floor(x),seed*31.))-.5)*.03*keep;
+    gRough=.68;
+  } else if (code<4.5) {                           // ledge stone
+    // Four course heights repeat, stones of differing length in each.
+    float cy=fract(p.y/.56)*.56,base4=floor(p.y/.56)*4.;
+    vec2 cr=cy<.1?vec2(0.,.1):cy<.27?vec2(.1,.17):cy<.4?vec2(.27,.13):vec2(.4,.16);
+    float r0=base4+(cy<.1?0.:cy<.27?1.:cy<.4?2.:3.);
+    vec2 size=vec2(.2+.22*bHash(vec2(r0,seed*7.)),cr.y);
+    vec2 sp=vec2(p.x+bHash(vec2(r0,3.+seed))*3.,cy-cr.x);
+    float qx=sp.x/size.x;
+    vec4 m=vec4(1.-(1.-bLine(qx,.014/size.x,fw.x*1.7/size.x))*(1.-bLine(sp.y/size.y,.014/size.y,fw.y*1.7/size.y)),floor(qx),r0,0.);
+    float h=bHash(m.yz+seed*3.),h2=bHash(m.yz*2.3+1.7),kx=1.-smoothstep(.16,.5,max(fw.x/size.x,fw.y/size.y)),keep=1.-smoothstep(.16,.5,fw.y/size.y);
+    vec3 st=base*(1.+(h-.5)*.5*kx)*mix(vec3(.94,.98,1.06),vec3(1.1,1.,.86),mix(.5,h2,kx));
+    st*=1.+((px<.04?bNoise(p*17.+m.yz*3.):.5)-.5)*.28;
+    diffuseColor.rgb=mix(st,base*.5,m.x*.85);
+    vec2 sf=vec2(fract(qx)*size.x,sp.y),sd=min(sf,size-sf);
+    gNm.xy=sign(sf-size*.5)*smoothstep(.022,.006,sd)*.6*joint+((px<.04?vec2(bNoise(p*14.),bNoise(p*14.+7.)):vec2(.5))-.5)*.4;
+    base=diffuseColor.rgb;
+    gRough=.92;
+  } else if (code<5.5) {                           // shakes
+    float e=.178,y=p.y/e,row=floor(y),f=fract(y),w=fw.y/e,keep=1.-smoothstep(.14,.45,w);
+    float x=(p.x+bHash(vec2(row,3.+seed*5.))*.7)/.16,id=floor(x),kx=1.-smoothstep(.16,.5,max(fw.x/.16,w));
+    float h=bHash(vec2(id,row)+seed*23.);
+    tone*=1.+(h-.5)*.16*kx;
+    tone*=1.-bStripe(y,.84,.98,w)*.5;
+    tone*=1.-bLine(x,.05,fw.x/.16)*.35*keep;
+    gNm.y=.1*keep;
+    gRough=.85;
+  } else if (code<6.5) {                           // EIFS with reveals
+    float n1=px<.04?bNoise(p*55.):.5;
+    float ry=bLine(p.y/1.22+.06,.018/1.22,fw.y/1.22),rx=bLine(p.x/3.05,.018/3.05,fw.x/3.05);
+    float r=max(ry,rx);
+    tone*=(1.+(n1-.5)*.07)*(1.-r*.42);
+    gNm.xy=vec2(n1-.5,.5-n1)*.2;
+    gRough=.92;
+  } else if (code<7.5) {                           // ribbed metal
+    float x=p.x/.305,w=fw.x/.305,f=fract(x),keep=1.-smoothstep(.25,.7,w);
+    float up=bBand(f,.06,.12,w),down=bBand(f,.26,.32,w);
+    float minor=bBand(f,.5,.53,w)+bBand(f,.75,.78,w);
+    gNm.x=keep*(down-up)*.75;
+    tone*=1.-keep*(down*.1+minor*.07)-.015;
+    float lap=bLine(p.y/6.1,.004,fw.y/6.1);
+    tone*=1.-lap*.2;
+    tone*=1.+(bNoise(vec2(p.x*.5,p.y*.1))-.5)*.05;
+    gRough=.42;
+  } else if (code<8.5) {                           // tilt-up concrete
+    float jx=bLine(p.x/7.6,.02/7.6,fw.x/7.6),jy=bLine(p.y/2.9+.02,.02/2.9,fw.y/2.9);
+    tone*=1.-jx*.55-jy*.2;
+    tone*=1.+(bNoise(p*1.3+seed*9.)-.5)*.09+(fine-.5)*.04;
+    gRough=.9;
+  } else if (code<9.5) {                           // painted block
+    vec2 size=vec2(.406,.203);
+    vec4 m=masonry(p,size,.011,fw);
+    float keep=1.-smoothstep(.25,.75,fw.y/size.y);
+    tone*=1.-m.x*.22*keep-.02;
+    tone*=1.+(bHash(m.yz)-.5)*.05*keep+(fine-.5)*.08;
+    gNm.xy=masonryBevel(p,size,.013)*.4*joint;
+    gRough=.88;
+  } else if (code<10.5) {                          // cast concrete
+    tone*=1.+(bNoise(p*2.1+seed*9.)-.5)*.14+(fine-.5)*.1;
+    tone*=1.-bLine(p.x/2.44,.004,fw.x/2.44)*.2;
+    gRough=.93;
+  } else {                                         // fibre-cement panels
+    vec2 size=vec2(1.22,2.44);
+    vec2 q=p/size;
+    float j=max(bLine(q.x+floor(q.y)*.5,.012/size.x,fw.x/size.x),bLine(q.y,.012/size.y,fw.y/size.y));
+    tone*=1.-j*.5;
+    tone*=1.+(bHash(floor(vec2(q.x+floor(q.y)*.5,q.y))+seed*5.)-.5)*.04;
+    gRough=.6;
+  }
+  // Weather: rain streaks, splash above the foundation, soft shade tucked under the roof.
+  float streak=bNoise(vec2(p.x*1.9,p.y*.11+seed*43.));
+  tone*=1.-smoothstep(.6,.95,streak)*.05;
+  tone*=1.-(1.-smoothstep(-.1,.55,p.y))*.07;
+  float under=exp(-vWallA.x*2.6);
+  gAO=1.-.5*under;
+  tone*=1.-.1*under;
+  diffuseColor.rgb=base*tone;
+  gNm=normalize(gNm);
+}
+`;
+export const wallMaterial=uniforms=>surfaceMaterial('wall',{uniforms,
+  vertexPars:'attribute vec2 aWall;\nvarying vec2 vWallA;\nvarying vec2 vUV2;\n',
+  vertexMain:'vWallA=aWall;vUV2=uv;\n',pars:PARS,surface:SURFACE});

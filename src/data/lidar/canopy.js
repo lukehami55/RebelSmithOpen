@@ -1,0 +1,289 @@
+// Canopy height model and individual crowns.
+const LOW=2,HIGH=45;
+
+/** Which points are tree returns. `roofTop(index)` is a building's height above ground, NaN when unknown. */
+export function treePoints(points,profile,footprints,roofTop) {
+  const picked=[],bridge=bridgeDecks(points);
+  for (let i=0;i<points.n;i++) {
+    const h=points.hag[i],c=points.cls[i];
+    if (h<LOW || h>HIGH) continue;
+    const green=c>=3 && c<=5;
+    if (profile.vegetation?!green:!(green || c<=1 || c===12 || c>=23 && c<40 || c>=64)) continue;
+    if (bridge && points.hag[i]<bridge(points.x[i],points.z[i])+4.5) continue; // rails and traffic on a deck
+    const building=footprints.near(points.x[i],points.z[i]);
+    // Branches over a roof count only when they clearly clear it.
+    if (building>=0 && !(h>roofTop(building)+1.5)) continue;
+    picked.push(i);
+  }
+  return dropLinear(points,picked,footprints);
+}
+
+/**
+ * Remove wires, and wall or eave returns that miss their footprint: within 2.5 m all their neighbours lie along one
+ * line, and (away from buildings) nothing hangs near the ground. Crowns and hedges are wider than that.
+ */
+export function dropLinear(points,picked,footprints) {
+  if (picked.length<6) return picked;
+  let w=Infinity,n=Infinity,e=-Infinity,s=-Infinity;
+  for (const i of picked) {
+    w=Math.min(w,points.x[i]);e=Math.max(e,points.x[i]);
+    n=Math.min(n,points.z[i]);s=Math.max(s,points.z[i]);
+  }
+  const cols=Math.floor(e-w)+1,rows=Math.floor(s-n)+1;
+  if (cols*rows>4e6) return picked;
+  // Per 1 m cell: count, x, z, xx, zz, xz, h, hh. Coordinates are relative to the box, so sums stay small.
+  const FIELDS=8,sums=new Float64Array(cols*rows*FIELDS),cellOf=i=>Math.floor(points.z[i]-n)*cols+Math.floor(points.x[i]-w);
+  for (const i of picked) {
+    const c=cellOf(i)*FIELDS,x=points.x[i]-w,z=points.z[i]-n,h=points.hag[i];
+    sums[c]++;sums[c+1]+=x;sums[c+2]+=z;sums[c+3]+=x*x;sums[c+4]+=z*z;sums[c+5]+=x*z;sums[c+6]+=h;sums[c+7]+=h*h;
+  }
+  const linear=new Uint8Array(cols*rows),t=new Float64Array(FIELDS);
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+    if (!sums[(j*cols+i)*FIELDS]) continue;
+    t.fill(0);
+    for (let b=Math.max(0,j-2);b<=Math.min(rows-1,j+2);b++) for (let a=Math.max(0,i-2);a<=Math.min(cols-1,i+2);a++) {
+      const c=(b*cols+a)*FIELDS;
+      if (sums[c]) for (let k=0;k<FIELDS;k++) t[k]+=sums[c+k];
+    }
+    const count=t[0];
+    if (count<5) continue;
+    const mx=t[1]/count,mz=t[2]/count,xx=t[3]/count-mx*mx,zz=t[4]/count-mz*mz,xz=t[5]/count-mx*mz;
+    const root=Math.sqrt(((xx-zz)/2)**2+xz*xz),thin=Math.sqrt(Math.max(0,(xx+zz)/2-root)),wide=Math.sqrt((xx+zz)/2+root);
+    if (thin>.42 || wide<1 || wide<2.6*thin) continue;
+    const h=t[6]/count,vary=Math.sqrt(Math.max(0,t[7]/count-h*h));
+    if (h>4 && vary<2.2 && h-2*vary>3 || footprints?.beside(w+mx,n+mz)>=0) linear[j*cols+i]=1;
+  }
+  return picked.filter(i=>!linear[cellOf(i)]);
+}
+
+/** Deck height above the bare earth near class 17 returns: the ground model runs underneath. */
+function bridgeDecks(points) {
+  const decks=new Map(),key=(x,z)=>Math.floor(x/2)*65537+Math.floor(z/2);
+  for (let i=0;i<points.n;i++) if (points.cls[i]===17) {
+    for (let a=-2;a<3;a++) for (let b=-2;b<3;b++) {
+      const k=key(points.x[i]+a*2,points.z[i]+b*2);
+      if (!(decks.get(k)>=points.hag[i])) decks.set(k,points.hag[i]);
+    }
+  }
+  return decks.size?(x,z)=>decks.get(key(x,z)) ?? -99:null;
+}
+
+export const cellFor=density=>density>=4?.5:density>=1.4?.75:1;
+
+/** {cols,rows,cell,box,height,hits}: highest return per cell, each return spread over a footprint-sized disc. */
+export function canopyModel(points,picked,box,cell) {
+  const cols=Math.ceil((box[2]-box[0])/cell),rows=Math.ceil((box[3]-box[1])/cell);
+  const raw=new Float32Array(cols*rows),hits=new Uint16Array(cols*rows);
+  const spreadRadius=.32,offsets=[[0,0],[1,0],[-1,0],[0,1],[0,-1]];
+  for (const i of picked) {
+    const h=points.hag[i];
+    for (let q=0;q<5;q++) {
+      const a=Math.floor((points.x[i]+offsets[q][0]*spreadRadius-box[0])/cell),b=Math.floor((points.z[i]+offsets[q][1]*spreadRadius-box[1])/cell);
+      if (a<0 || b<0 || a>=cols || b>=rows) continue;
+      const c=b*cols+a;
+      if (h>raw[c]) raw[c]=h;
+      if (!q) hits[c]++;
+    }
+  }
+  return {cols,rows,cell,box,height:fillPits(raw,cols,rows),hits};
+}
+
+/** Close single-cell gaps and replace returns that fell deep through a crown. */
+export function fillPits(source,cols,rows,passes=2) {
+  let height=source;
+  const around=new Float32Array(8);
+  for (let pass=0;pass<passes;pass++) {
+    const next=height.slice();
+    for (let j=1;j<rows-1;j++) for (let i=1;i<cols-1;i++) {
+      const c=j*cols+i;
+      let n=0;
+      for (let b=-cols;b<=cols;b+=cols) for (let a=-1;a<2;a++) {
+        if ((a || b) && height[c+a+b]>0) around[n++]=height[c+a+b];
+      }
+      if (n<5) continue;
+      const list=around.subarray(0,n).sort(),mid=list[n>>1];
+      if (height[c]<mid*.62) next[c]=mid;
+    }
+    height=next;
+  }
+  return height;
+}
+
+export function smooth(source,cols,rows,passes) {
+  let a=source.slice(),b=new Float32Array(a.length);
+  for (let pass=0;pass<passes;pass++) {
+    for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+      const c=j*cols+i;
+      b[c]=.5*a[c]+.25*((i?a[c-1]:0)+(i<cols-1?a[c+1]:0));
+    }
+    for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+      const c=j*cols+i;
+      a[c]=.5*b[c]+.25*((j?b[c-cols]:0)+(j<rows-1?b[c+cols]:0));
+    }
+  }
+  return a;
+}
+
+// Crown sizes for open-grown and forest trees of either leaf type. Radius in metres for a height in metres.
+export const searchRadius=h=>Math.min(4.2,1+.085*h);
+export const crownLimit=h=>Math.min(9.5,1.6+.32*h);
+
+class Heap {
+  constructor() {this.key=[];this.value=[];}
+  get size() {return this.key.length;}
+  push(key,value) {
+    let i=this.key.length;
+    this.key.push(key);
+    this.value.push(value);
+    for (;i;) {
+      const p=i-1>>1;
+      if (this.key[p]>=key) break;
+      this.key[i]=this.key[p];
+      this.value[i]=this.value[p];
+      i=p;
+    }
+    this.key[i]=key;
+    this.value[i]=value;
+  }
+  pop() {
+    const top=this.value[0],key=this.key.pop(),value=this.value.pop(),n=this.key.length;
+    if (n) {
+      let i=0;
+      for (;;) {
+        let child=2*i+1;
+        if (child>=n) break;
+        if (child+1<n && this.key[child+1]>this.key[child]) child++;
+        if (this.key[child]<=key) break;
+        this.key[i]=this.key[child];
+        this.value[i]=this.value[child];
+        i=child;
+      }
+      this.key[i]=key;
+      this.value[i]=value;
+    }
+    return top;
+  }
+}
+
+/** Label crowns: local maxima in a height-dependent window, flooded downhill, shallow saddles merged. */
+export function segmentCrowns({cols,rows,cell,height}) {
+  const soft=smooth(height,cols,rows,Math.max(1,Math.round(1/(cell*cell)))),label=new Int32Array(cols*rows).fill(-1);
+  const seeds=[];
+  for (let j=1;j<rows-1;j++) for (let i=1;i<cols-1;i++) {
+    const c=j*cols+i,h=soft[c];
+    if (h<2.2 || height[c]<=0) continue;
+    const radius=searchRadius(height[c])/cell,reach=Math.ceil(radius);
+    let top=true;
+    for (let b=Math.max(0,j-reach);top && b<=Math.min(rows-1,j+reach);b++) for (let a=Math.max(0,i-reach);a<=Math.min(cols-1,i+reach);a++) {
+      if ((a-i)**2+(b-j)**2>radius*radius) continue;
+      const q=b*cols+a;
+      if (soft[q]>h || soft[q]===h && q<c) {top=false;break;}
+    }
+    if (top) {label[c]=seeds.length;seeds.push({c,i,j,h:height[c],soft:h});}
+  }
+  const heap=new Heap(),saddle=new Map();
+  for (const seed of seeds) heap.push(seed.soft,seed.c);
+  while (heap.size) {
+    const c=heap.pop(),own=label[c],seed=seeds[own],i=c%cols,j=(c-i)/cols;
+    const limit=crownLimit(seed.h)/cell,floor=Math.max(LOW-.4,seed.h*.28);
+    for (const [a,b] of [[i-1,j],[i+1,j],[i,j-1],[i,j+1]]) {
+      if (a<0 || b<0 || a>=cols || b>=rows) continue;
+      const q=b*cols+a;
+      if (label[q]>=0) {
+        if (label[q]!==own) {
+          const key=own<label[q]?own*1e6+label[q]:label[q]*1e6+own,low=Math.min(soft[c],soft[q]);
+          if (low>(saddle.get(key) ?? 0)) saddle.set(key,low);
+        }
+        continue;
+      }
+      if (height[q]<floor || soft[q]>soft[c]+.35 || (a-seed.i)**2+(b-seed.j)**2>limit*limit) continue;
+      label[q]=own;
+      heap.push(soft[q],q);
+    }
+  }
+  // Two tops with almost no dip between them are one broad crown.
+  const parent=seeds.map((_,k)=>k),find=k=>{while (parent[k]!==k) k=parent[k]=parent[parent[k]];return k;};
+  const size=new Float64Array(seeds.length);
+  for (const k of label) if (k>=0) size[k]++;
+  for (const [key,low] of [...saddle].sort((a,b)=>b[1]-a[1] || a[0]-b[0])) {
+    let p=find(Math.floor(key/1e6)),q=find(key%1e6);
+    if (p===q) continue;
+    if (seeds[p].soft<seeds[q].soft) [p,q]=[q,p];
+    const apart=Math.hypot(seeds[p].i-seeds[q].i,seeds[p].j-seeds[q].j)*cell;
+    const limit=crownLimit(seeds[p].h);
+    if (low<.93*seeds[q].soft || apart>limit*.8 || (size[p]+size[q])*cell*cell>Math.PI*limit*limit*.8) continue;
+    parent[q]=p;
+    size[p]+=size[q];
+  }
+  for (let c=0;c<label.length;c++) if (label[c]>=0) label[c]=find(label[c]);
+  return {label,seeds};
+}
+
+/**
+ * Crowns as [{x,z,height,radius,density,area}] (x,z is the crown's weighted centre). Rejects poles, wires, vehicles
+ * and, where the project leaves buildings unclassified, smooth single-return surfaces (sheds, missing footprints).
+ */
+export function measureCrowns(model,segments,points,picked,footprints) {
+  const {cols,rows,cell,box,height,hits}=model,{label,seeds}=segments;
+  const crowns=new Map();
+  const of=k=>{
+    let crown=crowns.get(k);
+    if (!crown) crowns.set(k,crown={k,cells:0,weight:0,x:0,z:0,xx:0,zz:0,xz:0,top:0,points:0,multi:0,hag:[],gap:0,onRoof:0,beside:0,rough:0,pairs:0});
+    return crown;
+  };
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+    const c=j*cols+i,k=label[c];
+    if (k<0) continue;
+    const crown=of(k),h=height[c],x=box[0]+(i+.5)*cell,z=box[1]+(j+.5)*cell,w=Math.max(0,h-.25*seeds[k].h);
+    crown.cells++;
+    crown.gap+=Number(!hits[c]);
+    if (footprints) {
+      crown.onRoof+=Number(footprints.at(x,z)>=0);
+      crown.beside+=Number(footprints.beside(x,z)>=0);
+    }
+    crown.weight+=w;
+    crown.x+=w*x;crown.z+=w*z;
+    crown.xx+=x*x;crown.zz+=z*z;crown.xz+=x*z;
+    crown.mx=(crown.mx ?? 0)+x;crown.mz=(crown.mz ?? 0)+z;
+    crown.top=Math.max(crown.top,h);
+    // Second differences are near zero on a roof and large on foliage.
+    if (i && i<cols-1 && label[c-1]===k && label[c+1]===k) {crown.rough+=Math.abs(height[c-1]+height[c+1]-2*h);crown.pairs++;}
+    if (j && j<rows-1 && label[c-cols]===k && label[c+cols]===k) {crown.rough+=Math.abs(height[c-cols]+height[c+cols]-2*h);crown.pairs++;}
+  }
+  for (const i of picked) {
+    const a=Math.floor((points.x[i]-box[0])/cell),b=Math.floor((points.z[i]-box[1])/cell);
+    if (a<0 || b<0 || a>=cols || b>=rows) continue;
+    const k=label[b*cols+a];
+    if (k<0) continue;
+    const crown=of(k);
+    crown.points++;
+    crown.multi+=Number(points.nr[i]>1);
+    crown.hag.push(points.hag[i]);
+  }
+  const out=[];
+  for (const crown of crowns.values()) {
+    const area=crown.cells*cell*cell;
+    if (!crown.weight || area<3 || crown.points<4) continue;
+    const n=crown.cells,mx=crown.mx/n,mz=crown.mz/n;
+    const a=crown.xx/n-mx*mx,b=crown.zz/n-mz*mz,c=crown.xz/n-mx*mz,root=Math.sqrt(((a-b)/2)**2+c*c);
+    const wide=Math.sqrt(Math.max(0,(a+b)/2+root)),thin=Math.sqrt(Math.max(0,(a+b)/2-root));
+    if (wide>3.2*Math.max(thin,.3) && thin<1) continue; // wires, fences, rails
+    crown.hag.sort((p,q)=>p-q);
+    const top=crown.hag[Math.max(0,crown.hag.length-1-Math.floor(crown.hag.length*.01))];
+    const multi=crown.multi/crown.points,roughness=crown.pairs?crown.rough/crown.pairs:1;
+    if (top<2.5 || top>HIGH) continue;
+    if (multi<.12 && roughness<.28 && area>9) continue; // a hard surface
+    if (top>5 && area<6 && multi<.3) continue; // masts and lamp posts
+    const deep=crown.hag[Math.floor(crown.hag.length*.9)]-crown.hag[Math.floor(crown.hag.length*.1)];
+    if (area<12 && top>4 && deep<Math.min(1.3,top*.16)) continue; // a wire: nothing hangs below it
+    if (area<14 && crown.beside>crown.cells*.4 && multi<.34) continue; // eaves, railings, walls
+    if (crown.onRoof>crown.cells*.7 || crown.onRoof>crown.cells*.4 && multi<.45) continue; // rooftop plant
+    if (top<4.2 && multi<.12 && roughness<.45 && area<32) continue; // vans, sheds, awnings
+    if (area<6 && multi<.1 && roughness<1) continue; // vehicles, signs
+    const low=crown.hag[Math.floor(crown.hag.length*.05)];
+    out.push({x:crown.x/crown.weight,z:crown.z/crown.weight,height:top,radius:Math.sqrt(area/Math.PI),
+      density:Math.min(1,Math.max(.15,.35*(1-crown.gap/crown.cells)+.65*Math.min(1,crown.points/area/1.6))),
+      crownBase:Math.min(top*.7,low),area});
+  }
+  return out;
+}

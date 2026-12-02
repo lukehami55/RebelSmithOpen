@@ -1,0 +1,247 @@
+// Design of one house relative to its own floor (y=0): wings, roof pieces, garage
+// and entry. Needs no terrain. Measured roofs choose the pieces where they are trusted.
+import {solid,ridgeOf,SIDE,within} from './roof.js';
+import {decompose} from './wings.js';
+import {wallFaces,runs} from './faces.js';
+import {nearestOnLine} from './poly.js';
+import {fitRoofs} from './rooffit.js';
+import {addFrontGable,addPorch,addBrow} from './entryplan.js';
+
+export const STOREY=2.74;
+export const eaveFor=storeys=>storeys===1?2.74:storeys===1.5?4.08:storeys===2.5?6.3:storeys*STOREY+.14;
+export const storeysFor=(eave,slab=false)=>eave<(slab?4.7:3.5)?1:eave<4.75?1.5:eave<6.75?2:eave<7.7?2.5:Math.min(4,Math.round((eave-.1)/2.85));
+/** Height of a finished floor over its own door grade. */
+export const floorLift=slab=>slab?.14:.34;
+
+export function floorsFor(storeys) {
+  if (storeys===1.5) return [{y:0,sill:.45,head:1.2,short:true},{y:1.3,sill:.95,head:2.25}];
+  const out=[];
+  for (let k=0;k<Math.floor(storeys);k++) out.push({y:k*STOREY,sill:.78,head:2.1});
+  return out;
+}
+
+/** Facade runs on the street side, outermost first: {side,u0,v0 (left end),ru,rv,nu,nv,len,reach,solid,rot}. */
+export function frontRuns(flat,front) {
+  const out=[];
+  for (const face of wallFaces(flat)) {
+    if (face.side!==front) continue;
+    const l=face.line,[fu,fv]=SIDE[front];
+    for (const r of runs(face)) {
+      if (r.s1-r.s0<1.2) continue;
+      const mid=(r.s0+r.s1)/2;
+      out.push({side:front,solid:face.solid,u0:l.u+l.ru*r.s0,v0:l.v+l.rv*r.s0,ru:l.ru,rv:l.rv,nu:l.nu,nv:l.nv,len:r.s1-r.s0,
+        reach:(l.u+l.ru*mid)*fu+(l.v+l.rv*mid)*fv,rot:flat[face.solid].rot});
+    }
+  }
+  return out.sort((a,b)=>b.reach-a.reach);
+}
+
+/** 0..1: how much the ground in front of a stretch of wall looks like a driveway. */
+function pavedInFront(tile,f,run,s0,s1,drives) {
+  let n=0,hard=0,known=0;
+  for (let o=1.5;o<11;o+=1.6) for (let k=0;k<4;k++) {
+    const s=s0+(s1-s0)*(k+.5)/4,[x,z]=f.world(run.u0+run.ru*s+run.nu*o,run.v0+run.rv*s+run.nv*o);
+    n++;
+    if (drives.some(d=>{const h=nearestOnLine(x,z,d.points);return h && h.d<2.2;})) {hard++;known++;continue;}
+    const v=tile.imagery?.ndvi(x,z);
+    if (v===null || v===undefined) continue;
+    known++;
+    if (v<.06) hard++;
+  }
+  return known>n*.5?hard/known:.35;
+}
+
+export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random}) {
+  if (area<(old?185:112) || hasDetached && area<230) return null;
+  let best=null;
+  const reachMax=list[0]?.reach ?? 0,total=list.reduce((s,r)=>s+r.len,0);
+  for (const run of list) {
+    if (run.len<3.5) continue;
+    const two=run.len>=6 && area>138,three=run.len>=10.2 && area>265 && total>run.len+3.5;
+    const split=two && random()<.16,doors=three?[4.88,2.6]:split?[2.6,2.6]:two?[4.88]:[2.74],w=doors.reduce((s,d)=>s+d,0)+(doors.length-1)*.5;
+    const wing=run.len<w+3.4;
+    for (const end of wing?[.5]:[0,1]) {
+      const c=wing?run.len/2:end?run.len-.75-w/2:.75+w/2;
+      if (total-w<2.2 || run.len<w+.8) continue;
+      const paved=pavedInFront(tile,f,run,c-w/2,c+w/2,drives);
+      const score=paved*3+(wing && reachMax-run.reach<3?1.1:0)+(reachMax-run.reach<.5?.35:-.1*(reachMax-run.reach))+(two?.4:0)+random()*.3;
+      if (!best || score>best.score) best={score,run,s:c,w,doors,paved,wing};
+    }
+  }
+  if (!best || best.paved<.22 && best.score<1.6) return null;
+  return best;
+}
+
+export function chooseDoor(list,garage,{old,symmetric,random}) {
+  let best=null;
+  for (const run of list) {
+    const parts=garage && garage.run===run?[[.3,garage.s-garage.w/2-.55],[garage.s+garage.w/2+.55,run.len-.3]]:[[.3,run.len-.3]];
+    for (const [a,b] of parts) {
+      const len=b-a;
+      if (len<1.5) continue;
+      // The entry sits beside the garage, or in the middle of a symmetric front.
+      const beside=garage?[a+.9+Math.min(.5,len*.1),b-.9-Math.min(.5,len*.1)]:[a+1.2,b-1.2,(a+b)/2];
+      for (const s of symmetric || len<3.4?[(a+b)/2]:[...beside,(a+b)/2]) {
+        if (s<a+.65 || s>b-.65) continue;
+        let score=Math.min(len,7)*.12+random()*.12-(run.rot?.2:0);
+        if (garage) {
+          const gx=garage.run.u0+garage.run.ru*garage.s,gz=garage.run.v0+garage.run.rv*garage.s;
+          const d=Math.hypot(run.u0+run.ru*s-gx,run.v0+run.rv*s-gz);
+          score-=Math.abs(d-(garage.w/2+2.2))*.09;
+        } else score-=Math.abs(s-run.len/2)*(symmetric?.2:old?.02:.06)+.08*((list[0].reach-run.reach)>4);
+        if (!best || score>best.score) best={score,run,s,free:[a,b]};
+      }
+    }
+  }
+  return best;
+}
+export const anchor=(run,s)=>({side:run.side,u:run.u0+run.ru*s,v:run.v0+run.rv*s,nu:run.nu,nv:run.nv});
+
+/**
+ * o: {reg, f (frame), front, massing, district, model, style, area, random, tile, old, hasDetached, drives, obs, lift, skew}
+ * -> design, or null when the outline gives no wings.
+ */
+export function designHouse(o) {
+  const {reg,front,massing,district,random,area,old,obs}=o;
+  const dec=o.skew ?? (reg.orthogonal?decompose(reg.local):null);
+  if (!dec || dec.coverage<(o.skew?.88:.95)) return null;
+  const {wings}=dec,flat=wings.map(w=>solid({rect:w.rect,rot:w.rot,eave:3,type:'flat'}));
+  const list=frontRuns(flat,front);
+  if (!list.length) return null;
+  const garage=o.noGarage?null:chooseGarage(list,{...o});
+  // Heights over the floor rather than over the ground.
+  const seen=obs?.good?{...obs,eave:obs.eave-o.lift,ridge:obs.ridge-o.lift,planes:obs.planes.map(p=>({...p,c:p.c-o.lift}))}:null;
+  let {storeys}=massing;
+  const m=wings[0].rect,W=m[2]-m[0],D=m[3]-m[1],short=Math.min(W,D),ratio=Math.max(W,D)/short;
+  const alongFront=front%2===1?'u':'v',across=alongFront==='u'?'v':'u',longAxis=W>=D?'u':'v';
+  const axis=seen?.axis ?? (ratio>1.16?longAxis:old && area<150?across:alongFront);
+  const hipped=random()<district.hip && !(storeys===1.5);
+  let slope=district.pitch*(.94+Math.round(random()*3)*.05);
+  const maxRise=storeys<=1?3.1:3.5;
+  slope=Math.min(slope,maxRise/(short/2));
+  if (o.style.roofCode===1) slope=Math.min(slope,.42);
+  if (seen && seen.pitch>7) slope=Math.max(.1,Math.min(1.5,Math.round(Math.tan(seen.pitch*Math.PI/180)*24)/24));
+  let eave=eaveFor(storeys);
+  if (seen) eave=Math.max(2.2,seen.eave+slope*district.over*.5);
+  else if (massing.mapped) {
+    const now=eave+slope*short/2*.45;
+    eave+=Math.max(-.12,Math.min(.35,(massing.mapped-now)*.5));
+  }
+  const ov=district.over,rake=hipped?ov:Math.min(ov,.32);
+  const solids=[finish(solid({rect:m.slice(),rot:wings[0].rot,eave,slope,axis,type:'gable',hip:hipped?[true,true]:[false,false],hipped,storeys,main:true}))];
+  function finish(s) {
+    // Overhangs follow the piece: eaves overhang more than rakes; ends buried in a parent have none.
+    const r=s.hipped?ov:Math.min(ov,.32),over=s.type==='shed'?[ov,ov,ov,ov]:s.type==='flat'?[.2,.2,.2,.2]:s.axis==='u'?[r,ov,r,ov]:[ov,r,ov,r];
+    if (s.type!=='shed' && s.hip) {
+      const [a,b]=s.axis==='u'?[2,0]:[3,1];
+      if (s.hip[0]) over[a]=ov;if (s.hip[1]) over[b]=ov;
+    }
+    if (s.buried!==undefined && s.buried!==null) over[s.buried]=0;
+    if (s.type==='shed' && s.buried!==undefined && s.buried!==null) for (const q of [(s.buried+1)%4,(s.buried+3)%4]) over[q]=Math.min(.25,ov);
+    return solid({...s,over});
+  }
+  const gWing=garage?garage.run.solid:-1;
+  wings.slice(1).forEach((w,i)=>{
+    const k=i+1,p=w.parent>=0?solids[w.parent]:null;
+    if (w.rot || p?.rot) {
+      const cw=w.rect[2]-w.rect[0],cd=w.rect[3]-w.rect[1],st=p?.storeys ?? storeys,span=Math.min(cw,cd);
+      solids.push(finish(solid({rect:w.rect.slice(),rot:w.rot,eave:p?.eave ?? eave,slope:Math.min(slope,(ridgeOf(solids[0])-eave)/(span/2)),axis:cw>=cd?'u':'v',type:'gable',
+        hip:hipped?[true,true]:[false,false],hipped,storeys:st,parent:w.parent,side:w.side,buried:p?(w.side+2)%4:null})));
+      return;
+    }
+    const c=w.core,cw=c[2]-c[0],cd=c[3]-c[1],share=cw*cd/area;
+    const side=w.side ?? 0,normalU=side%2===0,depth=normalU?cw:cd,width=normalU?cd:cw;
+    let low=false;
+    if (p && p.storeys>=1.5) low=p.storeys>2 && share<.4 || k===gWing && random()<.82 || share<.16 && (side+2)%4===front || share<.09 || p.low;
+    if (p && p.low) low=true;
+    const st=low?1:p?p.storeys:storeys,e=low?Math.min(eaveFor(1),p?p.eave:9):p?p.eave:eave;
+    let rect=c.slice(),s=slope,ax,type='gable',hip=false,rise=null;
+    if (!p) {ax=cw>=cd?'u':'v';hip=hipped;}
+    else {
+      const cross=p.axis==='u'?!normalU:normalU,parentRise=ridgeOf(p)-p.eave;
+      if (cross) {
+        ax=normalU?'u':'v';
+        const rises=s*width/2;
+        if (low && (depth<2.6 || width>depth*2.4 && width>7) || !low && depth<1.1 && width>7.5) {
+          type='shed';rise=(side+2)%4;
+          s=low?Math.min(.3,(p.eave-e-.35)/Math.max(.8,depth)):Math.min(slope,.5/depth);
+        } else {
+          hip=hipped && random()<.7 || p.hipped && k===gWing;
+          if (!low && rises>parentRise*.97) s=Math.max(slope*.62,parentRise*.97/(width/2));
+          if (low) s=Math.min(s,Math.max(.22,(p.eave-e+parentRise*.3)/(width/2)));
+        }
+      } else {
+        ax=p.axis;
+        hip=p.hipped || hipped;
+        if (!low && s*width/2>parentRise) s=parentRise/(width/2);
+        if (depth<1.2 && width<6) {type='shed';rise=(side+2)%4;s=.3;}
+      }
+      const ext=low || type==='shed'?.02:cross?(normalU?p.rect[2]-p.rect[0]:p.rect[3]-p.rect[1])/2:p.hipped?width/2+.1:.02;
+      const back=(side+2)%4;
+      if (back===0) rect[2]=Math.min(p.rect[2],rect[2]+ext);
+      else if (back===1) rect[3]=Math.min(p.rect[3],rect[3]+ext);
+      else if (back===2) rect[0]=Math.max(p.rect[0],rect[0]-ext);
+      else rect[1]=Math.max(p.rect[1],rect[1]-ext);
+    }
+    const hips=hip && type==='gable'?[true,true]:[false,false];
+    if (hip && p) {
+      // The end buried in the parent stays a plain ridge.
+      const back=(side+2)%4;
+      if (ax==='u' && back%2===0 || ax==='v' && back%2===1) hips[back===0 || back===1?1:0]=false;
+    }
+    solids.push(finish(solid({rect,eave:e,slope:s,axis:ax,type,hip:hips,hipped:hip,rise,storeys:st,low,parent:w.parent,side,buried:p?(side+2)%4:null})));
+  });
+  let pieces=solids,fit=null;
+  if (seen && seen.planes.length) {
+    fit=fitRoofs(solids,seen,finish);
+    if (fit) {
+      pieces=fit.solids;
+      for (const [i,s] of pieces.entries()) {
+        const st=s.dormer?s.storeys:storeysFor(s.eave,o.slab);
+        pieces[i]=solid({...s,storeys:st,low:i>0 && !s.decor && st<storeysFor(pieces[0].eave,o.slab)});
+      }
+      storeys=pieces[0].storeys;eave=pieces[0].eave;slope=pieces[0].slope;
+    }
+  }
+  const main=pieces[0],symmetric=!garage && storeys>=2 && random()<.6;
+  const door=chooseDoor(list,garage,{old,symmetric,random,area});
+  const plan={solids:pieces,eave,slope,front,storeys,axis:main.axis,hipped:main.hipped,symmetric,ov,measured:Boolean(fit),fit:fit && {before:fit.before,after:fit.after},
+    garage:garage?{...anchor(garage.run,garage.s),w:garage.w,doors:garage.doors,solid:garage.run.solid,run:garage.run.len}:null,
+    door:door?{...anchor(door.run,door.s),free:door.free,runLen:door.run.len,s:door.s,solid:door.run.solid}:null};
+  if (!fit) addFrontGable(plan,o,list,garage,door);
+  addPorch(plan,o,door);
+  addBrow(plan,o,garage);
+  return plan;
+}
+
+/** A row of attached units behind one roof: door and garage per unit, cross gables in rhythm. */
+export function designTownhouse(o) {
+  const plan=designHouse({...o,noGarage:true,old:false,massing:{...o.massing,mapped:0}});
+  if (!plan) return null;
+  plan.solids=plan.solids.filter(s=>(!s.decor || plan.measured) && !s.porch);
+  plan.porch=null;plan.doors=[];plan.garages=[];
+  const {random,district,front}=o,main=plan.solids[0],flat=plan.solids.filter(s=>s.walls && !s.decor).map(s=>solid({rect:s.rect,rot:s.rot,eave:3,type:'flat'}));
+  const list=frontRuns(flat,front).filter(r=>r.len>4.6),two=random()<.5 && district.era!=='old',withGarage=random()<.72;
+  const alongFront=front%2===1?'u':'v',depth=(alongFront==='u'?main.rect[3]-main.rect[1]:main.rect[2]-main.rect[0])/2;
+  let k=0;
+  for (const run of list) {
+    const n=Math.max(1,Math.round(run.len/7.2)),w=run.len/n;
+    for (let i=0;i<n;i++,k++) {
+      const flip=i%2===1,gw=two && w>7.6?4.88:2.74,s0=w*i,beside=Math.max(.8,(w-gw-.45)/2);
+      const gs=flip?s0+w-.45-gw/2:s0+.45+gw/2,ds=withGarage?(flip?s0+beside:s0+w-beside):s0+(flip?w-1.3:1.3);
+      if (withGarage && w>gw+1.9) plan.garages.push({...anchor(run,gs),w:gw,doors:[gw],solid:run.solid,run:w});
+      plan.doors.push({...anchor(run,ds),free:[s0,s0+w],runLen:2,s:ds,solid:run.solid});
+      if (!plan.measured && run.solid===0 && main.axis===alongFront && (i+k)%2===0 && plan.storeys>1) {
+        const gable=Math.min(w*.86,5.2),c=s0+w/2,slope=Math.min(plan.slope*1.1,plan.slope*depth*.9/(gable/2));
+        const a=[run.u0+run.ru*(c-gable/2),run.v0+run.rv*(c-gable/2)],b=[run.u0+run.ru*(c+gable/2)-run.nu*depth,run.v0+run.rv*(c+gable/2)-run.nv*depth];
+        const over=[.3,.3,.3,.3];
+        over[(front+2)%4]=0;
+        plan.solids.push(solid({rect:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])],eave:main.eave,slope,
+          axis:front%2?'v':'u',type:'gable',over,storeys:main.storeys,decor:true,parent:0,side:front}));
+      }
+    }
+  }
+  plan.door=plan.doors[0] ?? null;plan.garage=plan.garages[0] ?? null;
+  return plan;
+}
+export {SIDE,within};

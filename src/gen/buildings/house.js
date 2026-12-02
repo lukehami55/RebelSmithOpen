@@ -1,0 +1,216 @@
+// Builds one designed house on its ground.
+import {placement,emitShell,cornerBoards,houseBands,FADE} from './shell.js';
+import {floorsFor,SIDE} from './houseplan.js';
+import {layoutWindows,pane,casing,shutters,OPEN,MUNTIN} from './openings.js';
+import {houseFloor,neighbourClearance} from './site.js';
+import {WALL,FINISH,ROOF,scale,mix,rgb} from './style.js';
+import {polygon,box} from './mesh.js';
+import {heightAt,ridgeOf,solid} from './roof.js';
+import {frontPorch,rearDeck,steps} from './porch.js';
+import {isSlab} from './plan.js';
+import {chimney,roofVents,downspouts,yardUnits} from './houseparts.js';
+
+
+export function buildHouse(sink,p,tile,ctx) {
+  const {style,random,reg,seed}=p,slab=isSlab(tile.region),site=houseFloor(tile,reg.ring,p.door,slab);
+  const {floor,design:d}=settle(p,site);
+  const place=placement(reg.frame,floor),base=site.lo-floor-.5;
+  const masonry=style.code===WALL.brick || style.code===WALL.stone,stucco=style.code===WALL.stucco;
+  const reveal=masonry?.11:stucco?.12:.055;
+  const {faces,edges}=emitShell(sink,{place,solids:d.solids,style,base,seed,fascia:.18,gutters:!['desert'].includes(p.district.group) || random()<.4,
+    bandsFor:(face,s)=>houseBands(style,{front:d.front,face,solid:s,floorLow:slab?-.06:-.14})});
+  const grade=(face,s,o=.3)=>{
+    const l=face.line,[x,z]=reg.frame.world(l.u+l.ru*s+l.nu*o,l.v+l.rv*s+l.nv*o);
+    return tile.height(x,z)-floor;
+  };
+  const trimKind=masonry?'sill':stucco?(random()<.4?'board':'sill'):'board';
+  const trimColour=masonry?scale(style.wall,1.05):stucco && trimKind==='board'?mix(style.wall,[1,1,1],.35):stucco?style.wall:style.trim;
+
+  const anchors=[];
+  const faceFor=a=>faces.find(f=>f.side===a.side && Math.abs((a.u-f.line.u)*f.line.nu+(a.v-f.line.v)*f.line.nv)<.12 &&
+    f.spans.some(q=>{const s=(a.u-f.line.u)*f.line.ru+(a.v-f.line.v)*f.line.rv;return q.ground && s>q.s0-.02 && s<q.s1+.02;}));
+  const along=(f,a)=>(a.u-f.line.u)*f.line.ru+(a.v-f.line.v)*f.line.rv;
+
+  const garageStyle=(p.model.garage===1 || p.model.garage===3?OPEN.garageLite:OPEN.garage)+32*p.model.garage;
+  for (const G of d.garages ?? (d.garage?[d.garage]:[])) {
+    const f=faceFor(G);
+    if (f) {
+      const F=place.face(f.line),s=along(f,G);
+      let left=s-G.w/2;
+      const g=Math.max(grade(f,s-G.w/3),grade(f,s+G.w/3),grade(f,s)),y=g+.015;
+      const solidTop=Math.min(...[-.5,0,.5].map(k=>topOf(f,s+G.w*k)));
+      const h=Math.max(1.95,Math.min(2.16,solidTop-y-.3));
+      const style2=garageStyle;
+      anchors.push({...G,w:G.w+.3,top:y+h+.15});
+      G.doors.forEach((w,i)=>{
+        const c=left+w/2;
+        pane(sink,F,c,y,w,h,style2,style.garage,seed,.16);
+        casing(sink,F,c,y,w,h,{kind:trimKind==='sill'?'none':'board',colour:trimColour,width:.12,door:true});
+        if (masonry) lintel(sink,F,c,y+h,w,style);
+        left+=w+.5;
+      });
+      for (const k of [-1,1]) if (random()<.75) lamp(sink,place,f,s+k*(G.w/2+.36),y+1.78);
+    }
+  }
+  for (const [di,D] of (d.doors ?? (d.door?[d.door]:[])).entries()) {
+    const f=faceFor(D);
+    if (f) {
+      const F=place.face(f.line),s=along(f,D),room=Math.min(...[s-(f.spans[0]?.s0 ?? 0),9]);
+      const y=d.storeys===1.5?Math.max(0,Math.min(.75,grade(f,s)+.35)):0,h=2.08;
+      const side=random(),lite=side<.28 && D.runLen>3?OPEN.sidelite:random()<.5?OPEN.doorLite:OPEN.door,w=lite===OPEN.sidelite?1.55:.96;
+      pane(sink,F,s,y,w,h,lite,style.door,seed,.1);
+      casing(sink,F,s,y,w,h,{kind:trimKind==='sill'?'none':'board',colour:style.trim,width:.11,door:true});
+      anchors.push({...D,w:w+.5,top:y+h+.3});
+      if (d.storeys===1.5 && d.solids[0].eave>3.5 && !(d.porch?.roofed && di===0)) {
+        // Split entry: tall glass over the door lights the stair.
+        pane(sink,F,s,y+h+.22,1.2,Math.max(.5,Math.min(1,topOf(f,s)-y-h-.5)),OPEN.small,style.frame,seed,reveal);
+        anchors.at(-1).top=9;
+      }
+      lamp(sink,place,f,s+w/2+.3,y+1.75);
+      hardware(sink,F,s+(lite===OPEN.sidelite?.02:.36),y);
+      entry({porch:di===0,sink,p,place,tile,face:f,F,s,y,w,site,room,floor,style,grade,faces,reveal});
+    }
+  }
+  // Rear slider and deck or patio.
+  const rear=(d.front+2)%4;
+  let deck=null;
+  const rearFace=faces.filter(f=>f.side===rear && f.solid===0).concat(faces.filter(f=>f.side===rear)).find(f=>f.spans.some(q=>q.ground && q.s1-q.s0>3.4));
+  if (rearFace) {
+    const q=rearFace.spans.filter(v=>v.ground).sort((a,b)=>b.s1-b.s0-(a.s1-a.s0))[0];
+    const len=q.s1-q.s0,s=q.s0+Math.max(1.4,Math.min(len-1.4,len*(.3+random()*.4))),w=len>5?2.4:1.8,l=rearFace.line;
+    const g=grade(rearFace,s,1),py=d.storeys===1.5?1.3:0,head=py+2.06;
+    if (Math.min(q.t0,q.t1)>head+.15 && g<py+.25) {
+      const F=place.face(l);
+      pane(sink,F,s,py+.02,w,2.04,OPEN.patio,style.frame,seed,reveal);
+      casing(sink,F,s,py+.02,w,2.04,{kind:trimKind,colour:trimColour,door:true});
+      anchors.push({side:rear,u:l.u+l.ru*s,v:l.v+l.rv*s,w:w+.3,top:head});
+      deck={face:rearFace,s,y:py,g,w};
+      rearDeck(sink,{place,tile,face:rearFace,s,y:py,floor,grade,style,random,region:tile.region,q,id:p.id,ctx});
+    }
+  }
+  const floors=floorsFor(d.storeys),low=floorsFor(1);
+  const floorsOf=s=>s.dormer?[{y:0,sill:s.eave-1.15,head:s.eave-.06,dormer:true}]:s.low?low:s.storeys===d.storeys?floors:floorsFor(s.storeys);
+  const muntin=style.muntins?MUNTIN:0;
+  // A porch roof takes its strip of wall.
+  const zones=[],brow=d.brow && d.solids.find(s=>s.brow),roof=d.porch?.roofed && d.solids.find(s=>s.porch);
+  if (roof) {
+    const [u0,v0,u1,v1]=d.porch.rect,[nu,nv]=SIDE[d.porch.side];
+    zones.push({side:d.porch.side,u:(u0+u1)/2-nu*(u1-u0)/2,v:(v0+v1)/2-nv*(v1-v0)/2,w:d.porch.w+.6,y0:roof.eave-.25,y1:roof.eave+roof.slope*(d.porch.gable?d.porch.w/2:d.porch.depth)+.22});
+  }
+  if (brow && d.garage) {
+    zones.push({side:d.front,u:d.garage.u,v:d.garage.v,w:d.garage.w+1.2,y0:2.3,y1:3.1});
+    const f=faceFor(d.garage),t=sink.near('bldgTrim',FADE.trim);
+    if (f) for (const k of [-1,1]) box(t,place.face(f.line),along(f,d.garage)+k*(d.garage.w/2+.3)-.05,along(f,d.garage)+k*(d.garage.w/2+.3)+.05,2.1,2.6,0,.45,style.trim,[FINISH.paint,FADE.trim],'b');
+  }
+  const windows=layoutWindows({zones,faces,solids:d.solids,front:d.front,random,old:p.era==='old',floorsOf,anchors,groundAt:grade,
+    clearance:(face,s)=>{
+      const l=face.line,[x,z]=reg.frame.world(l.u+l.ru*s,l.v+l.rv*s),[dx,dz]=reg.frame.dir(l.nu,l.nv);
+      return neighbourClearance(ctx,p.id,x,z,dx,dz,2.2);
+    }});
+  for (const w of windows) {
+    const F=place.face(w.face.line),louver=w.style===OPEN.louver;
+    pane(sink,F,w.s,w.y,w.w,w.h,louver?OPEN.louver:w.style+(w.style===OPEN.patio?0:muntin),louver?style.trim:style.frame,(seed*7+windows.indexOf(w)*37)&255,louver?.02:reveal);
+    casing(sink,F,w.s,w.y,w.w,w.h,{kind:trimKind,colour:trimColour});
+    if (masonry && !louver) lintel(sink,F,w.s,w.y+w.h,w.w,style);
+    if (style.shutters && w.role==='front' && (w.style===OPEN.hung || w.style===OPEN.pair) && !w.gable) {
+      const gap=windows.filter(q=>q!==w && q.face===w.face && q.floor===w.floor).every(q=>Math.abs(q.s-w.s)>(q.w+w.w)/2+.95);
+      if (gap && w.s-w.w/2>.6) shutters(sink,F,w,style.shutters,seed);
+    }
+  }
+  const sites=[];
+  walkout(sink,{sites,faces,place,grade,base,style,seed,reveal,floorLow:-.3,random,trimKind,trimColour,anchors});
+  if (!masonry && !stucco) cornerBoards(sink,place,faces,d.solids,style,{base:slab?-.05:-.12});
+  if (style.wainscot) wainscotCap(sink,place,faces,d,style,[...anchors,...windows.filter(w=>w.y<style.wainscot.height+.06 && w.floor===0).map(w=>({side:w.face.side,u:w.face.line.u+w.face.line.ru*w.s,v:w.face.line.v+w.face.line.rv*w.s,w:w.w+.22}))]);
+  chimney(sink,{p,place,d,style,random,base,seed,old:p.era==='old'});
+  roofVents(sink,{place,d,random,seed});
+  downspouts(sink,{place,faces,d,style,grade,random});
+  yardUnits(sink,{place,faces,d,grade,random,anchors:[...anchors,...sites],windows,tile});
+  const top=Math.max(...d.solids.map(ridgeOf));
+  sink.colliders.push({type:'prism',ring:reg.ring.map(q=>q.slice()),y0:site.lo-1,y1:floor+Math.max(d.eave,top*.8),kind:'building'});
+  return {floor,site,faces,edges};
+
+  function topOf(f,s) {
+    const q=f.spans.find(v=>v.ground && s>=v.s0-.01 && s<=v.s1+.01) ?? f.spans[0];
+    return q.t0+(q.t1-q.t0)*(s-q.s0)/Math.max(.01,q.s1-q.s0);
+  }
+}
+
+/** Keeps a measured eave where it was measured: the floor shifts a little, the wall takes the rest. */
+export function settle(p,site) {
+  let {design,floor}={design:p.design,floor:site.floor};
+  if (!design.measured) return {design,floor};
+  const want=p.obs.ground+p.lift;
+  floor=Math.max(site.doorGrade+.12,Math.min(site.floor+.45,Math.max(site.floor-.3,want)));
+  const d=Math.max(-1.1,Math.min(1.1,want-floor));
+  if (Math.abs(d)>.01) design={...design,eave:design.eave+d,solids:design.solids.map(s=>s.porch || s.brow?s:raise(s,d))};
+  return {design,floor};
+}
+export const raise=(s,d)=>solid({...s,eave:s.eave+d});
+
+function lintel(sink,F,s,y,w,style) {
+  box(sink.near('bldgTrim',FADE.fine),F,s-w/2-.16,s+w/2+.16,y,y+.2,-.01,.016,scale(style.wall,.86),[FINISH.concrete,FADE.fine],'b');
+}
+export function lamp(sink,place,face,s,y) {
+  const l=face.line,[x,z]=place.frame.world(l.u+l.ru*s+l.nu*.02,l.v+l.rv*s+l.nv*.02),[dx,dz]=place.frame.dir(l.nu,l.nv);
+  sink.instance('bldgLamp',x,place.floorY+y,z,Math.atan2(dx,dz));
+}
+function hardware(sink,F,s,y) {
+  const b=sink.near('bldgTrim',FADE.fine),x=[FINISH.bare,60],c=[.16,.13,.09];
+  box(b,F,s-.02,s+.02,y+.9,y+1.12,.015,.05,c,x,'b');
+  box(b,F,s-.03,s+.03,y+.98,y+1.04,.05,.09,c,x,'b');
+}
+
+function entry(o) {
+  const {sink,p,place,face,F,s,y,w,style,grade,floor,tile}=o,d=p.design;
+  const g=grade(face,s,1.1);
+  if (d.porch && o.porch) return frontPorch(sink,{...o,g});
+  // Stoop: a landing and steps down to the walk.
+  const drop=y-g;
+  if (drop<.1) return;
+  const b=sink.buf('bldgTrim'),x=[FINISH.concrete,0],c=scale(style.foundation,1.12);
+  const depth=drop>.75?1.35:1.05,half=Math.max(.85,w/2+.3);
+  box(b,F,s-half,s+half,g-.8,y-.03,0,depth,c,x,'bd');
+  steps(sink,{F,s,half:Math.min(half,.8),from:y-.03,to:(o2)=>grade(face,s,o2),start:depth,colour:c,rail:drop>.65});
+}
+
+// Doors and windows in an exposed lower storey on sloping sites.
+function walkout(sink,{sites,faces,place,grade,style,seed,reveal,trimKind,trimColour,random,anchors}) {
+  for (const face of faces) for (const q of face.spans) {
+    if (!q.ground || q.s1-q.s0<3) continue;
+    const n=Math.max(1,Math.round((q.s1-q.s0)/3.6)),F=place.face(face.line),l=face.line;
+    for (let i=0;i<n;i++) {
+      const s=q.s0+(q.s1-q.s0)*(i+.5)/n,g=Math.max(grade(face,s-.6),grade(face,s+.6));
+      if (g>-1.35) continue;
+      const full=g<-2.15,y=full?Math.max(g+.05,-2.5):Math.max(g+.45,-1.25),top=-.38,h=full?Math.min(2.02,top-y):top-y;
+      if (h<.4) continue;
+      if (anchors.some(a=>a.side===face.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-s)<a.w/2+.9 && (a.top ?? 0)<1)) continue;
+      const slider=full && i===Math.floor(n/2),w=slider?1.8:full?1:.85,hh=slider?h:Math.min(h,full?1.15:.7),yy=slider?y:y+h-hh;
+      sites.push({side:face.side,u:l.u+l.ru*s,v:l.v+l.rv*s,w,top:-.3});
+      pane(sink,F,s,yy,w,hh,slider?OPEN.patio:full?OPEN.hung:OPEN.slider,style.frame,seed,reveal);
+      casing(sink,F,s,yy,w,hh,{kind:trimKind,colour:trimColour,door:slider});
+    }
+  }
+}
+
+function wainscotCap(sink,place,faces,d,style,anchors) {
+  const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.concrete,FADE.trim],h=style.wainscot.height;
+  if (h>1.6) return;
+  for (const face of faces) {
+    if (face.side!==d.front) continue;
+    const F=place.face(face.line),l=face.line;
+    for (const q of face.spans) {
+      if (!q.ground) continue;
+      const cuts=anchors.filter(a=>a.side===face.side && Math.abs((a.u-l.u)*l.nu+(a.v-l.v)*l.nv)<.12).map(a=>{
+        const c=(a.u-l.u)*l.ru+(a.v-l.v)*l.rv;
+        return [c-a.w/2+.02,c+a.w/2-.02];
+      }).sort((m,n)=>m[0]-n[0]);
+      let from=q.s0;
+      for (const [m,n] of [...cuts,[q.s1,q.s1]]) {
+        const to=Math.min(m,q.s1);
+        if (to-from>.2) box(b,F,from,to,h-.02,h+.045,0,.05,scale(style.wainscot.colour,1.25).map(v=>Math.min(.7,v+.05)),x,'bd');
+        from=Math.max(from,n);
+      }
+    }
+  }
+}
+export {SIDE,ROOF,rgb,heightAt,polygon};

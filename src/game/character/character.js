@@ -1,0 +1,194 @@
+// The player's body: skinned mesh, procedural motion, rifle in hand.
+import * as THREE from 'three';
+import {Poser} from './pose.js';
+import {bakedGeometry} from '../assets.js';
+import {clamp,damp,dampAngle,lerp,smoothstep,wrap} from '../core/math.js';
+
+/** Bones of one person in people.glb as [{name,parent,at}], plus its meshes by LOD. */
+export function readPerson(gltf,name) {
+  const root=gltf.scene.getObjectByName(name),bones=[],meshes=[];
+  root.updateMatrixWorld(true);
+  const visit=(o,parent)=>{
+    if (o.isBone) {
+      const short=o.name.slice(name.length).replace(/^[^a-zA-Z]+/,''),p=new THREE.Vector3();
+      o.getWorldPosition(p);
+      bones.push({name:short,parent,at:p.toArray(),node:o});
+      for (const c of o.children) visit(c,short);
+    } else {
+      if (o.isSkinnedMesh) meshes.push(o);
+      for (const c of o.children) visit(c,null);
+    }
+  };
+  visit(root,null);
+  meshes.sort((a,b)=>a.name<b.name?-1:1);
+  // Skin indices follow the skeleton's own order.
+  const order=new Map(meshes[0].skeleton.bones.map((b,i)=>[b,i]));
+  bones.sort((a,b)=>order.get(a.node)-order.get(b.node));
+  return {root,bones,meshes};
+}
+
+/** The rifle split out of the first-person asset: {group, muzzle} in metres, barrel along -z. */
+export function worldRifle(gltf) {
+  const group=new THREE.Group();
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse(o=>{
+    if (!o.isMesh || /FPS[ _]/i.test(o.name)) return;
+    const m=new THREE.Mesh(bakedGeometry(o,o.matrixWorld),o.material.clone());
+    m.castShadow=true;m.name=o.name;
+    group.add(m);
+  });
+  return group;
+}
+
+export const MUZZLE=new THREE.Vector3(-.00076,.028,-.542);
+const UP=new THREE.Vector3(0,1,0);
+
+export function createCharacter(scene,assets) {
+  const group=new THREE.Group();
+  group.name='Player character';
+  scene.add(group);
+  let ghost=false,poser=null,nodes=null,rifle=null,height=1.8;
+  const st={phase:0,speed:0,face:0,lean:0,dir:0,jump:0,drawn:0,aim:0,pitch:0,recoil:0,reload:0,lastYaw:0,land:0,steps:0};
+  const rifleHolder=new THREE.Group();
+  group.add(rifleHolder);
+  rifleHolder.visible=false;
+  const prev=[],tmpQ=new THREE.Quaternion(),aimQ=new THREE.Quaternion(),handQ=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ'),grip=new THREE.Vector3(),fore=new THREE.Vector3(),stock=new THREE.Vector3(),pole=new THREE.Vector3(),dir=new THREE.Vector3(),palm=new THREE.Vector3(),origin=new THREE.Vector3(),muzzle=new THREE.Vector3();
+  const FLIP=new THREE.Quaternion().setFromAxisAngle(UP,Math.PI);
+  const loading=Promise.all([assets.load('people.glb'),assets.load('fps-m4a1-arms.glb')]).then(([people,gun])=>{
+    if (people) {
+      const p=readPerson(people,'player');
+      poser=new Poser(p.bones);
+      nodes=p.bones.map(b=>b.node);
+      for (const m of p.meshes) {
+        m.castShadow=true;m.receiveShadow=true;m.frustumCulled=false;
+        m.material.roughness=.8;m.material.envMapIntensity=.7;
+        m.material.side=THREE.DoubleSide;m.material.alphaToCoverage=false;m.material.shadowSide=THREE.DoubleSide;
+      }
+      group.add(p.root);
+      p.bones.forEach(()=>prev.push(new THREE.Quaternion()));
+      height=1.81;
+    }
+    if (gun) {
+      rifle=worldRifle(gun);
+      rifleHolder.add(rifle);
+    }
+    return true;
+  });
+
+  function rifleHold(st) {
+    // Rifle pose in model space: shouldered when aiming or firing, low-ready otherwise.
+    const k=st.aimBlend;
+    const shoulderR=poser.wp[poser.index.get('upperarmR')];
+    e.set(lerp(.6,-st.pitchUp,k)-st.recoil*.1,lerp(.5,0,k),lerp(.2,0,k));
+    aimQ.setFromEuler(e);
+    // Stock pocket just inside the right shoulder.
+    stock.copy(shoulderR);
+    stock.x+=lerp(.1,.075,k);stock.y+=lerp(-.16,.055,k);stock.z+=lerp(.03,.1,k)-st.recoil*.045;
+    rifleHolder.quaternion.copy(aimQ).multiply(FLIP); // barrel along +z in model space
+    rifleHolder.position.copy(stock).sub(origin.set(0,-.03,.32).applyQuaternion(rifleHolder.quaternion));
+    const toModel=(x,y,z,out)=>out.set(x,y,z).applyQuaternion(rifleHolder.quaternion).add(rifleHolder.position);
+    const rl=Math.sin(Math.PI*clamp(st.reloadT,0,1));
+    // Pistol grip: knuckles forward, palm against its right side.
+    dir.set(.12,-.12,1).applyQuaternion(aimQ);palm.set(1,0,-.1).applyQuaternion(aimQ);
+    poser.handFacing('R',dir,palm,handQ);
+    toModel(0,-.085,.1,grip).addScaledVector(dir.normalize(),-.085).addScaledVector(palm.normalize(),-.035);
+    poser.reach('R',grip,pole.set(-.8,-.7,-.2),handQ);
+    // Handguard: palm up from below, fingers across; the hand drops to the magazine to reload.
+    dir.set(-.6,.25,.8).applyQuaternion(aimQ);palm.set(-.35,1,0).applyQuaternion(aimQ);
+    poser.handFacing('L',dir,palm,handQ);
+    toModel(0,-.012-rl*.17,-.21+rl*.15,fore).addScaledVector(dir.normalize(),-.085).addScaledVector(palm.normalize(),-.03);
+    poser.reach('L',fore,pole.set(.45,-.9,.1),handQ);
+    poser.curl('R',1.25);poser.curl('L',.95);
+  }
+
+  /**
+   * walker: {x,y,z,vx,vz,vy,grounded,airTime,sprinting}; facing yaw; weapon {drawn,aiming,firing,recoil,reload 0..1}; pitch of the view.
+   */
+  function update(dt,w,{facing,pitch=0,weapon=null,strafe=false}) {
+    if (!poser) return;
+    const speed=Math.hypot(w.vx,w.vz),travel=Math.atan2(w.vx,w.vz);
+    st.speed=damp(st.speed,speed,12,dt);
+    let want=strafe?facing:speed>.25?travel:st.face;
+    const turn=wrap(want-st.face);
+    st.face=dampAngle(st.face,want,strafe?16:9,dt);
+    const yawRate=wrap(st.face-st.lastYaw)/Math.max(dt,1e-3);
+    st.lastYaw=st.face;
+    st.lean=damp(st.lean,clamp(yawRate*speed*.012,-.16,.16),6,dt);
+    void turn;
+    // Walking backwards or sideways while facing the aim: legs follow the movement.
+    let dir=0,back=false;
+    if (strafe && speed>.25) {
+      dir=wrap(travel-st.face);
+      if (Math.abs(dir)>1.75) {back=true;dir=wrap(dir+Math.PI);}
+      dir=clamp(dir,-1.1,1.1);
+    }
+    st.dir=dampAngle(st.dir,dir,9,dt);
+    st.phase=w.phase;
+    st.jump=damp(st.jump,w.grounded || w.airTime<.12?0:1,w.grounded?14:9,dt);
+    st.drawn=damp(st.drawn,weapon?.drawn?1:0,9,dt);
+    st.aimBlend=damp(st.aimBlend ?? 0,weapon?.drawn && (weapon.aiming || weapon.hot)?1:0,12,dt);
+    st.pitchUp=-pitch;
+    st.recoil=damp(st.recoil,weapon?.recoil ?? 0,30,dt);
+    st.reloadT=weapon?.reload ?? 0;
+    const armed=st.drawn>.5;
+    poser.locomotion({speed:st.speed,phase:st.phase,sway:w.time,lean:st.lean,dir:st.dir,back,armsFree:1});
+    if (armed) {
+      // Upper body turns and pitches with the aim.
+      const k=st.aimBlend;
+      e.set(-st.pitchUp*.28*k+.05,-.2*k,0);
+      poser.get('spine').multiply(tmpQ.setFromEuler(e));
+      e.set(-st.pitchUp*.3*k+.05*k,-.24*k,0);
+      poser.get('chest').multiply(tmpQ.setFromEuler(e));
+      e.set(-st.pitchUp*.25*k+.14*k,.4*k,-.1*k);
+      poser.get('head').multiply(tmpQ.setFromEuler(e));
+      poser.solve();
+    }
+    if (armed) rifleHold(st);
+    rifleHolder.visible=armed && !!rifle;
+    if (st.jump>.02) {
+      const save=poser.q.map((q,i)=>prev[i].copy(q)),rootY=poser.root.y;
+      poser.jump(1,clamp(w.vy/4,-1,1));
+      for (let i=0;i<save.length;i++) {
+        const name=poser.bones[i].name,upper=armed && /arm|hand|fingers|clavicle|chest|head|neck|spine/.test(name);
+        const k=upper?0:st.jump;
+        poser.q[i].slerpQuaternions(save[i],poser.q[i],k);
+      }
+      poser.root.y=lerp(rootY,poser.root.y,st.jump);
+      poser.root.x*=1-st.jump;
+    }
+    st.land=damp(st.land,w.landing ?? 0,16,dt);
+    if (st.land>.01) { // absorb a landing
+      for (const s of 'LR') {poser.get('thigh'+s).multiply(tmpQ.setFromEuler(e.set(-.55*st.land,0,0)));poser.get('shin'+s).multiply(tmpQ.setFromEuler(e.set(1.1*st.land,0,0)));poser.get('foot'+s).multiply(tmpQ.setFromEuler(e.set(-.55*st.land,0,0)));}
+      poser.root.y-=.13*st.land;
+    }
+    for (let i=0;i<nodes.length;i++) {
+      nodes[i].quaternion.copy(poser.q[i]);
+      if (poser.parent[i]<0) nodes[i].position.copy(poser.offset[i]).add(poser.root);
+    }
+    group.position.set(w.x,w.y,w.z);
+    group.rotation.y=st.face;
+    group.updateMatrixWorld(true);
+  }
+  return {
+    group,loading,update,
+    get ready() {return !!poser;},
+    get facing() {return st.face;},
+    set facing(v) {st.face=st.lastYaw=v;},
+    setVisible(v) {group.visible=v;},
+    /** Seen from inside: keep the shadow, draw nothing. */
+    setGhost(v) {
+      if (ghost===v) return;
+      ghost=v;
+      group.traverse(o=>{if (o.isMesh) {o.material.colorWrite=!v;o.material.depthWrite=!v;}});
+    },
+    /** Muzzle in world space (third person). */
+    muzzle(out) {
+      if (!rifle || !rifleHolder.visible) return null;
+      muzzle.copy(MUZZLE).applyQuaternion(rifleHolder.quaternion).add(rifleHolder.position);
+      return out.copy(group.localToWorld(muzzle));
+    },
+    height:()=>height,
+    smoothstep,
+    dispose() {scene.remove(group);group.traverse(o=>{if (o.isMesh) {o.geometry.dispose();}});},
+  };
+}

@@ -1,0 +1,205 @@
+// Roof as the upper envelope of simple solids. Each solid is a rectangle in the
+// building frame with a concave roof (minimum of a few planes). Valleys, ridges
+// and dying gables come out of exact polygon clipping.
+import {area,clip,rectPlanes,rectPoly,subtract} from './poly.js';
+
+// Sides everywhere: 0 +u, 1 +v, 2 -u, 3 -v.
+export const SIDE=[[1,0],[0,1],[-1,0],[0,-1]];
+
+/**
+ * solid({rect, rot (rectangle turned about the frame origin), eave, slope, axis:'u'|'v', type:'gable'|'hip'|'shed'|'flat', hip:[loEnd,hiEnd], rise:side,
+ *        over:[4 overhangs by side], walls:boolean, ...})
+ */
+export function solid(o) {
+  const [u0,v0,u1,v1]=o.rect,s=o.slope ?? 0,e=o.eave;
+  const U0=[s,0,e-s*u0],U1=[-s,0,e+s*u1],V0=[0,s,e-s*v0],V1=[0,-s,e+s*v1];
+  let planes;
+  if (o.type==='flat') planes=[[0,0,e]];
+  else if (o.type==='shed') {
+    // Rises towards side `rise`.
+    planes=[[U0,V0,U1,V1][o.rise===0?0:o.rise===1?1:o.rise===2?2:3]];
+  } else {
+    const along=o.axis==='u',hip=o.type==='hip'?[true,true]:o.hip ?? [false,false];
+    planes=along?[V0,V1]:[U0,U1];
+    if (hip[0]) planes.push(along?U0:V0);
+    if (hip[1]) planes.push(along?U1:V1);
+  }
+  const over=o.over ?? [0,0,0,0];
+  const domain=[u0-over[2],v0-over[3],u1+over[0],v1+over[1]],rot=o.rot ?? 0,c=Math.cos(rot),n=Math.sin(rot);
+  const turnPlane=([a,b,k])=>rot?[a*c-b*n,a*n+b*c,k]:[a,b,k],turnPoint=([p,q])=>rot?[p*c-q*n,p*n+q*c]:[p,q];
+  const poly=rectPoly(o.rect).map(turnPoint),grown=rectPoly(domain).map(turnPoint);
+  // Half planes in the order of rectPlanes: sides 2, 0, 3, 1.
+  return {walls:true,...o,rot,cos:c,sin:n,planes:planes.map(turnPlane),over,domain,poly,grown,
+    wall:rectPlanes(o.rect).map(turnPlane),edge:rectPlanes(domain).map(turnPlane),
+    box:[Math.min(...poly.map(p=>p[0])),Math.min(...poly.map(p=>p[1])),Math.max(...poly.map(p=>p[0])),Math.max(...poly.map(p=>p[1]))]};
+}
+export const HALF_SIDE=[2,0,3,1];
+export function within(s,u,v,e=0) {
+  for (const p of s.wall) if (p[0]*u+p[1]*v+p[2]<-e) return false;
+  return true;
+}
+/** Outward normal of a side in the building frame. */
+export const sideNormal=(s,side)=>{const [a,b]=SIDE[side];return [a*s.cos-b*s.sin,a*s.sin+b*s.cos];};
+export const planeAt=(p,u,v)=>p[0]*u+p[1]*v+p[2];
+export function heightAt(s,u,v) {
+  let h=Infinity;
+  for (const p of s.planes) h=Math.min(h,planeAt(p,u,v));
+  return h;
+}
+export function ridgeOf(s) {
+  let top=-Infinity;
+  const [a,b,c,d]=s.poly,mid=(p,q)=>[(p[0]+q[0])/2,(p[1]+q[1])/2];
+  for (const p of [a,c,mid(a,c),mid(a,b),mid(b,c),mid(c,d),mid(d,a)]) top=Math.max(top,heightAt(s,p[0],p[1]));
+  return top;
+}
+
+const coplanar=(p,q)=>Math.abs(p[0]-q[0])<1e-4 && Math.abs(p[1]-q[1])<1e-4 && Math.abs(p[2]-q[2])<.008;
+
+/** -> pieces [{solid, plane, poly:[[u,v]...]}], convex, non-overlapping where visible. */
+export function envelope(solids) {
+  const out=[];
+  solids.forEach((s,i)=>{
+    s.planes.forEach((p,k)=>{
+      let poly=s.grown;
+      s.planes.forEach((q,m)=>{
+        if (m===k || poly.length<3) return;
+        const e=m<k?-1e-6:0;
+        poly=clip(poly,q[0]-p[0],q[1]-p[1],q[2]-p[2]+e);
+      });
+      let parts=poly.length>2 && Math.abs(area(poly))>1e-3?[poly]:[];
+      solids.forEach((t,j)=>{
+        if (j===i || !parts.length) return;
+        const same=j<i && t.planes.some(q=>coplanar(p,q)) || Math.abs(s.eave-t.eave)<.4 && s.walls && t.walls && i!==j;
+        const e=j<i?1e-4:-1e-4;
+        const cut=[...(same?t.edge:t.wall),...t.planes.map(q=>[q[0]-p[0],q[1]-p[1],q[2]-p[2]+e])];
+        parts=parts.flatMap(part=>subtract(part,cut));
+      });
+      for (const part of parts) if (Math.abs(area(part))>.002) out.push({solid:i,plane:p,poly:area(part)<0?part.slice().reverse():part});
+    });
+  });
+  return out;
+}
+
+const Q=400;
+const key=(u,y,v)=>Math.round(u*Q)+','+Math.round(y*Q)+','+Math.round(v*Q);
+
+/**
+ * Welds pieces into facets that share every vertex along common edges.
+ * -> {facets:[{solid,plane,points:[[u,y,v]...],extra:boolean}], edges:[{a,b,solid,side|-1}] (boundary)}
+ */
+export function weld(pieces,solids,free=false) {
+  const verts=new Map();
+  const facets=pieces.map(p=>{
+    const pts=[];
+    for (const [u,v] of p.poly) {
+      const y=planeAt(p.plane,u,v),k=key(u,y,v);
+      if (!verts.has(k)) verts.set(k,[u,y,v]);
+      const w=verts.get(k);
+      if (pts.at(-1)!==w && pts[0]!==w) pts.push(w);
+    }
+    return {solid:p.solid,plane:p.plane,points:pts,extra:false};
+  }).filter(f=>f.points.length>2);
+  const all=[...verts.values()];
+  for (const f of facets) {
+    const out=[];
+    for (let i=0;i<f.points.length;i++) {
+      const a=f.points[i],b=f.points[(i+1)%f.points.length];
+      out.push(a);
+      const d=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],l2=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];
+      const on=[];
+      for (const w of all) {
+        if (w===a || w===b) continue;
+        const e=[w[0]-a[0],w[1]-a[1],w[2]-a[2]],t=(e[0]*d[0]+e[1]*d[1]+e[2]*d[2])/l2;
+        if (t<=1e-4 || t>=1-1e-4) continue;
+        if (Math.hypot(e[0]-d[0]*t,e[1]-d[1]*t,e[2]-d[2]*t)<.005) on.push([t,w]);
+      }
+      if (on.length) {
+        on.sort((p,q)=>p[0]-q[0]);
+        for (const [,w] of on) out.push(w);
+        f.extra=true;
+      }
+    }
+    f.points=out;
+  }
+  const seen=new Map();
+  for (const f of facets) f.points.forEach((a,i)=>{
+    const b=f.points[(i+1)%f.points.length],ka=key(...a),kb=key(...b);
+    if (ka===kb) return;
+    const k=ka<kb?ka+'|'+kb:kb+'|'+ka;
+    const e=seen.get(k);
+    if (e) {e.count++;e.plane2=f.plane;}
+    else seen.set(k,{count:1,a,b,solid:f.solid,plane:f.plane});
+  });
+  const edges=[],ridges=[];
+  for (const e of seen.values()) {
+    if (e.count===2 && e.plane2 && !coplanar(e.plane,e.plane2)) {
+      // Convex where each plane is the lower one on its own side.
+      const mx=(e.a[0]+e.b[0])/2,mz=(e.a[2]+e.b[2])/2,du=e.b[0]-e.a[0],dv=e.b[2]-e.a[2],l=Math.hypot(du,dv) || 1;
+      const iu=mx-dv/l*.2,iv=mz+du/l*.2;
+      if (l>.25 && planeAt(e.plane,iu,iv)<planeAt(e.plane2,iu,iv)-.01) ridges.push({a:e.a,b:e.b,planes:[e.plane,e.plane2],inward:[-dv/l,du/l]});
+    }
+    if (e.count!==1) continue;
+    let side=free?4:-1;
+    if (!free) solids[e.solid].edge.forEach((p,k)=>{
+      if (Math.abs(p[0]*e.a[0]+p[1]*e.a[2]+p[2])<.01 && Math.abs(p[0]*e.b[0]+p[1]*e.b[2]+p[2])<.01) side=HALF_SIDE[k];
+    });
+    edges.push({a:e.a,b:e.b,solid:e.solid,plane:e.plane,side});
+  }
+  return {facets,edges,ridges};
+}
+
+/** Triangles of a facet (index triples into points; a centre is appended when needed). */
+export function facetTriangles(f) {
+  const n=f.points.length,tris=[],points=f.points.slice();
+  if (!f.extra) {
+    for (let i=1;i<n-1;i++) tris.push([0,i,i+1]);
+  } else {
+    const c=[0,0,0];
+    for (const p of f.points) for (let k=0;k<3;k++) c[k]+=p[k]/n;
+    points.push(c);
+    for (let i=0;i<n;i++) tris.push([n,i,(i+1)%n]);
+  }
+  return {points,tris};
+}
+
+/** Highest roof over a point, optionally ignoring one solid. -Infinity when none. */
+export function topAt(solids,u,v,skip=-1,walledOnly=true) {
+  let h=-Infinity;
+  solids.forEach((s,i)=>{
+    if (i===skip || walledOnly && !s.walls || !within(s,u,v,1e-3)) return;
+    h=Math.max(h,heightAt(s,u,v));
+  });
+  return h;
+}
+
+/** Hip roof over any polygon (u,v): planes rise from the convex hull edges; clipped to the ring grown by `over`. */
+export function polygonRoof(ring,eave,slope,over,triangulate,grow) {
+  const hull=convexHull(ring),planes=[];
+  for (let i=0;i<hull.length;i++) {
+    const a=hull[i],b=hull[(i+1)%hull.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    if (l<.5) continue;
+    // Inward normal of a positive-area ring.
+    const nu=-(b[1]-a[1])/l,nv=(b[0]-a[0])/l;
+    planes.push([nu*slope,nv*slope,eave-slope*(nu*a[0]+nv*a[1])]);
+  }
+  const pieces=[];
+  for (const t of triangulate(grow(ring,over))) planes.forEach((p,k)=>{
+    let poly=area(t)<0?t.slice().reverse():t;
+    planes.forEach((q,m)=>{if (m!==k && poly.length>2) poly=clip(poly,q[0]-p[0],q[1]-p[1],q[2]-p[2]+(m<k?-1e-6:0));});
+    if (poly.length>2 && Math.abs(area(poly))>.002) pieces.push({solid:0,plane:p,poly});
+  });
+  return {planes,pieces,over:[over,over,over,over],domain:[0,0,0,0],rect:[0,0,0,0]};
+}
+export function convexHull(ring) {
+  const pts=ring.slice().sort((a,b)=>a[0]-b[0] || a[1]-b[1]),cross=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+  const half=list=>{
+    const out=[];
+    for (const p of list) {
+      while (out.length>1 && cross(out.at(-2),out.at(-1),p)<=1e-9) out.pop();
+      out.push(p);
+    }
+    out.pop();
+    return out;
+  };
+  return [...half(pts),...half(pts.slice().reverse())];
+}

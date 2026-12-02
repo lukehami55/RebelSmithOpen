@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LiDAR bench</title>
+<style>
+body{margin:0;background:#111;color:#ddd;font:13px/1.4 ui-monospace,monospace}
+#views{display:flex;gap:6px}
+#info{padding:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<div id="views"><canvas id="plain" width="1024" height="1024"></canvas><canvas id="overlay" width="1024" height="1024"></canvas></div>
+<div id="info">loading</div>
+<script type="module" src="./lidar.js"></script>
+</body>
+</html>

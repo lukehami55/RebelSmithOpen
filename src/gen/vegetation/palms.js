@@ -1,0 +1,126 @@
+// Palms, saguaro and the small plants.
+import {rng} from '../../core/rng.js';
+import {Shape,add,clamp,cross,jitter,lerp,norm,smooth} from './shape.js';
+import {LAYER} from './layers.js';
+
+function palmTrunk(shape,spec,sides,rows) {
+  const {H,trunk,seed,crownY}=spec,random=rng(seed+5),bend=.018*H,phase=random()*6.28,pts=[],radii=[];
+  for (let i=0;i<=rows;i++) {
+    const t=i/rows,s=t*t;
+    pts.push([Math.cos(phase)*bend*s,t?crownY*t:-.3,Math.sin(phase)*bend*s]);
+    radii.push(trunk*(t<.08?1.4:1-.22*t)*(t>.93?1.2:1));
+  }
+  shape.tube(pts,radii,sides,LAYER.barkPalm,{tile:1.2,flex:t=>t*t*.2,ao:t=>t>.9?.6:1});
+  return pts.at(-1);
+}
+
+/** detail: 2 near, 1 mid, 0 far. */
+export function featherPalm(spec,detail) {
+  const {H,R,fronds,seed}=spec,shape=new Shape(),random=rng(seed),top=palmTrunk(shape,spec,[4,6,9][detail],[3,5,10][detail]);
+  const n=[Math.round(fronds*.62),fronds,fronds][detail],segments=[2,4,7][detail],wide=[1.35,1,1][detail]*(spec.fill[detail] ?? 1);
+  for (let k=0;k<n;k++) {
+    const t=(k+.5)/n,a=k*2.39996,rise=1.3-1.75*t,l=R*(1.2-.1*t)*(.92+.16*random()),out=[Math.cos(a),0,Math.sin(a)],side=[-out[2],0,out[0]];
+    // Each frond arches over: two half-width strips folded along the midrib.
+    const pts=[];
+    for (let i=0;i<=segments;i++) {
+      const s=i/segments,bend=rise-1.55*s*s*(.6+.4*t),h=l*s*Math.max(.25,Math.cos(bend*.55)),y=l*(Math.sin(rise)*s-(.38+.42*t)*s*s);
+      pts.push([top[0]+out[0]*h,top[1]+y,top[2]+out[2]*h]);
+    }
+    const w=l*.135*wide,light=q=>({normal:norm([(q[0]-top[0])/R,.75,(q[2]-top[2])/R]),ao:(.5+.5*smooth(.05,.5,Math.hypot(q[0]-top[0],q[2]-top[2])/R))*(1-.16*t)});
+    for (const s of [-1,1]) {
+      const rows=pts.map((p,i)=>{
+        const v=i/segments,edge=add(add(p,side,s*w),[0,-w*(.25+.3*t),0]);
+        const A=light(p),B=light(edge);
+        return [shape.vertex(p,A.normal,.5,1-v*.97,LAYER.frond,A.ao,.3+.6*v,1),shape.vertex(edge,norm(add(B.normal,side,s*.3)),s<0?.02:.98,1-v*.97,LAYER.frond,B.ao,.35+.6*v,1)];
+      });
+      for (let i=0;i<segments;i++) shape.quadIndex(rows[i][0],rows[i][1],rows[i+1][1],rows[i+1][0]);
+    }
+  }
+  return shape.arrays();
+}
+
+export function fanPalm(spec,detail) {
+  const {H,R,fronds,seed}=spec,shape=new Shape(),random=rng(seed),top=palmTrunk(shape,spec,[4,6,9][detail],[3,5,10][detail]);
+  const n=[Math.round(fronds*.6),fronds,fronds][detail],wide=[1.22,1.05,1][detail]*(spec.fill[detail] ?? 1);
+  for (let k=0;k<n;k++) {
+    const t=(k+.5)/n,a=k*2.39996,rise=1.35-2.55*t**.85,l=R*(1+.22*random())*(1-.1*t),dir=norm([Math.cos(a)*Math.cos(rise),Math.sin(rise),Math.sin(a)*Math.cos(rise)]);
+    const right=norm(add(norm(cross(dir,[0,1,.01])),[0,(random()-.5)*.9,0])),dead=t>.84;
+    const shade=q=>({normal:norm([(q[0]-top[0])/R,(q[1]-top[1])/R*.6+.5,(q[2]-top[2])/R]),ao:dead?.46:(.42+.58*smooth(.2,.85,Math.hypot(q[0]-top[0],q[1]-top[1],q[2]-top[2])/R))*(1-.2*t)});
+    shape.card(add(top,[0,R*.25*(1-t),0]),dir,right,l,l*.8*wide,LAYER.fan,shade,{segments:detail===2?3:detail?2:1,bend:.2+.3*t,flex:.3+.3*random()});
+  }
+  return shape.arrays();
+}
+
+export function saguaro(spec,detail) {
+  const {H,seed}=spec,shape=new Shape(),random=rng(seed),sides=[6,10,16][detail],rows=[3,5,8][detail];
+  const fat=spec.fill[detail] ?? 1,column=(pts,r)=>shape.tube(pts,pts.map((_,i)=>r*fat*(i===0?.8:i===pts.length-1?.5:1)),sides,LAYER.solid,{tile:1.4,flute:detail?.07:0,cap:true,leaf:1,ao:t=>.75+.25*t});
+  column(Array.from({length:rows+1},(_,i)=>[0,i?H*i/rows:-.2,0]),.26);
+  for (let k=0;k<3;k++) {
+    const a=k*2.2+random(),y=H*(.3+.13*k),o=.62+.1*random(),d=[Math.cos(a),0,Math.sin(a)],l=H*(.22+.14*random());
+    const pts=[[d[0]*.1,y,d[2]*.1],[d[0]*o*.8,y+.12,d[2]*o*.8],[d[0]*o,y+.55,d[2]*o],[d[0]*o,y+.55+l*.6,d[2]*o],[d[0]*o,y+.55+l,d[2]*o]];
+    column(detail?pts:pts.filter((_,i)=>i!==2),.18);
+  }
+  return shape.arrays();
+}
+
+/** Rounded leafy mass: boxwood, shrubs, juniper mats, hedge blocks, saplings. */
+export function bush({rx,ry,rz,y,seed,layer,size,box=0,stems=0,lumpy=0},cards) {
+  const shape=new Shape(),random=rng(seed),id=LAYER[layer];
+  const shade=q=>{
+    const d=[q[0]/rx,(q[1]-y)/ry,q[2]/rz],l=Math.hypot(...d);
+    return {normal:norm(add(norm([d[0]/rx,d[1]/ry+.22,d[2]/rz]),[0,.1,0])),ao:(.36+.64*smooth(.3,1,l))*(.74+.26*smooth(-.9,.4,d[1]))};
+  };
+  for (let k=0;k<stems;k++) {
+    const a=k*2.4,e=[Math.cos(a)*rx*.5,y,Math.sin(a)*rz*.5];
+    shape.tube([[Math.cos(a)*.05,-.1,Math.sin(a)*.05],lerp([0,0,0],e,.6),e],[.028,.02,.01],3,LAYER.barkRough,{tile:.6,ao:()=>.5,flex:t=>.2*t});
+  }
+  for (let k=0;k<cards;k++) {
+    const v=1-2*(k+.5)/cards,a=k*2.39996,s=Math.sqrt(1-v*v);
+    let d=[Math.cos(a)*s,v,Math.sin(a)*s];
+    if (box) d=d.map(c=>Math.sign(c)*Math.abs(c)**(1-box*.62));
+    if (d[1]<-.6) d[1]=-.6;
+    const lump=1+lumpy*(.6*Math.sin(a*2.2+seed)*Math.cos(v*3+seed)+.4*Math.sin(a*3.7-v*4)),k1=(.66+.2*random())*lump,p=[d[0]*rx*k1,y+d[1]*ry*k1,d[2]*rz*k1];
+    const facing=norm(add(add(norm([d[0]/rx,d[1]/ry+.15,d[2]/rz]),jitter(random,.55)),[0,.05,0])),right=norm(cross(facing,norm(jitter(random,1)))),up=norm(cross(facing,right));
+    const l=size*(.8+.4*random());
+    shape.card(p,up,right,l,l,id,shade,{anchor:.5,flex:.25+.2*random()});
+  }
+  return shape.arrays();
+}
+
+/** Upright cards from the ground: grasses, flowers, ferns. */
+export function tuft({r,h,seed,layer,cards,lean=.35,wide=1,segments=2}) {
+  const shape=new Shape(),random=rng(seed);
+  const shade=q=>({normal:norm([q[0]/r*.5,.9,q[2]/r*.5]),ao:.42+.58*smooth(0,.6,q[1]/h)});
+  for (let k=0;k<cards;k++) {
+    const a=k*2.39996,o=r*.35*Math.sqrt(k/cards),d=norm([Math.cos(a)*lean,1,Math.sin(a)*lean]);
+    shape.card([Math.cos(a)*o,-.04,Math.sin(a)*o],d,norm([-Math.sin(a),(random()-.5)*.3,Math.cos(a)]),h*(.85+.3*random()),r*1.5*wide,LAYER[layer],shade,{segments,bend:.14,flex:.55});
+  }
+  return shape.arrays();
+}
+
+/** Rosette of stiff blades: agave, yucca. */
+export function rosette({r,h,seed,blades,width,up=.2,stem=0}) {
+  const shape=new Shape(),random=rng(seed);
+  if (stem) shape.tube([[0,-.1,0],[0,stem,0]],[.12,.1],6,LAYER.barkPalm,{tile:.5});
+  for (let k=0;k<blades;k++) {
+    const t=(k+.5)/blades,a=k*2.39996,rise=up+1.2*(1-t),d=norm([Math.cos(a)*Math.cos(rise),Math.sin(rise),Math.sin(a)*Math.cos(rise)]);
+    const shade=q=>({normal:norm([q[0]/r*.7,.8,q[2]/r*.7]),ao:.5+.5*smooth(.05,.7,Math.hypot(q[0],q[1]-stem,q[2])/r)});
+    shape.card([0,stem+.02,0],d,[-Math.sin(a),0,Math.cos(a)],Math.max(r,h)*(.85+.25*random()),width,LAYER.blade,shade,{segments:2,bend:-.1+.22*t,flex:.1,leaf:.4});
+  }
+  return shape.arrays();
+}
+
+export function lump({r,h,seed,rough=.2,ribs=0,leaf=0},rows,cols) {
+  const shape=new Shape(),random=rng(seed),off=Array.from({length:5},()=>random()*6.28),ids=[];
+  for (let j=0;j<=rows;j++) {
+    const row=[],p=j/rows*Math.PI*.62;
+    for (let i=0;i<=cols;i++) {
+      const a=i/cols*Math.PI*2,k=1+rough*(.5*Math.sin(a*2+off[0]+p*2)+.3*Math.sin(a*3+off[1]-p*3)+.2*Math.sin(a*5+off[2]+p*5))+(ribs?.09*Math.cos(a*ribs):0);
+      const d=[Math.cos(a)*Math.sin(p),Math.cos(p),Math.sin(a)*Math.sin(p)];
+      row.push(shape.vertex([d[0]*r*k,d[1]*h*k,d[2]*r*k],norm([d[0]/r,d[1]/h,d[2]/r]),i/cols*2,j/rows,leaf?LAYER.solid:LAYER.barkSmooth,.6+.4*clamp(d[1]+.4,0,1),0,leaf));
+    }
+    ids.push(row);
+  }
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) shape.quadIndex(ids[j][i],ids[j][i+1],ids[j+1][i+1],ids[j+1][i]);
+  return shape.arrays();
+}

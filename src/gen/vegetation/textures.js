@@ -1,0 +1,109 @@
+// Leaf, needle, frond and bark textures, painted at startup into two texture
+// arrays: albedo+alpha (sRGB) and surface (normal.xy, transmission). No downloads
+// except one CC0 bark photo. Main thread only.
+import * as THREE from 'three';
+import {rng} from '../../core/rng.js';
+import {PAINTERS} from './paint.js';
+import {LAYER,LAYERS,OPAQUE} from './layers.js';
+export {LAYER,LAYERS};
+
+const mipCount=size=>Math.log2(size)+1;
+
+/** Alpha-weighted box halving: colour never bleeds in from transparent texels. */
+function halve(src,size) {
+  const half=size/2,out=new Uint8ClampedArray(half*half*4);
+  for (let y=0;y<half;y++) for (let x=0;x<half;x++) {
+    let r=0,g=0,b=0,a=0,R=0,G=0,B=0;
+    for (let k=0;k<4;k++) {
+      const o=((y*2+(k>>1))*size+x*2+(k&1))*4,w=src[o+3];
+      r+=src[o]*w;g+=src[o+1]*w;b+=src[o+2]*w;a+=w;R+=src[o];G+=src[o+1];B+=src[o+2];
+    }
+    const o=(y*half+x)*4;
+    if (a>0) {out[o]=r/a;out[o+1]=g/a;out[o+2]=b/a;}
+    else {out[o]=R/4;out[o+1]=G/4;out[o+2]=B/4;}
+    out[o+3]=a/4;
+  }
+  return out;
+}
+
+function coverage(data,scale) {
+  let n=0;
+  for (let k=3;k<data.length;k+=4) if (data[k]*scale>=127.5) n++;
+  return n/(data.length/4);
+}
+
+/** Scale each mip's alpha so as many texels pass the alpha test as in the full image: leaves keep their density far away. */
+function keepCoverage(data,target) {
+  let lo=.25,hi=8;
+  for (let i=0;i<12;i++) {
+    const mid=(lo+hi)/2;
+    if (coverage(data,mid)<target) lo=mid;else hi=mid;
+  }
+  const out=new Uint8ClampedArray(data),s=(lo+hi)/2;
+  for (let k=3;k<out.length;k+=4) out[k]=data[k]*s;
+  return out;
+}
+
+function arrayTexture(size,depth,srgb) {
+  const levels=mipCount(size),mips=[];
+  for (let l=0;l<levels;l++) {const s=size>>l;mips.push({data:new Uint8Array(s*s*4*depth),width:s,height:s,depth});}
+  // The compressed array type with a plain format is the one whose mip levels three uploads as given.
+  const texture=new THREE.CompressedArrayTexture(mips,size,size,depth,THREE.RGBAFormat,THREE.UnsignedByteType);
+  texture.colorSpace=srgb?THREE.SRGBColorSpace:THREE.NoColorSpace;
+  texture.minFilter=THREE.LinearMipmapLinearFilter;
+  texture.magFilter=THREE.LinearFilter;
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  texture.generateMipmaps=false;
+  texture.anisotropy=1;
+  return {texture,mips};
+}
+
+function bleed(data,fallback) {
+  // Fill fully clear texels with the sprite's mean colour so filtering has no dark rim.
+  let r=0,g=0,b=0,n=0;
+  for (let k=0;k<data.length;k+=4) if (data[k+3]>200) {r+=data[k];g+=data[k+1];b+=data[k+2];n++;}
+  const m=n?[r/n,g/n,b/n]:fallback;
+  for (let k=0;k<data.length;k+=4) if (data[k+3]<24) {data[k]=m[0];data[k+1]=m[1];data[k+2]=m[2];}
+  return m;
+}
+
+async function photo(url) {
+  try {
+    const response=await fetch(url);
+    if (!response.ok) return null;
+    return await createImageBitmap(await response.blob());
+  } catch {return null;}
+}
+
+/** Returns {albedo, surface, means} texture arrays shared by every vegetation material. */
+export async function createVegetationTextures({size=512,base='assets/vegetation/'}={}) {
+  const surfaceSize=size/2,depth=LAYERS.length,albedo=arrayTexture(size,depth,true),surface=arrayTexture(surfaceSize,depth,false);
+  const canvas=()=>{const c=new OffscreenCanvas(size,size);return c.getContext('2d',{willReadFrequently:true});};
+  const small=new OffscreenCanvas(surfaceSize,surfaceSize).getContext('2d',{willReadFrequently:true});
+  const [bark,barkNormal]=await Promise.all([photo(base+'bark-color.jpg'),photo(base+'bark-normal.jpg')]);
+  const means={};
+  LAYERS.forEach((name,layer)=>{
+    const a=canvas(),n=canvas();
+    PAINTERS[name]({a,n,size,random:rng(layer*7919+13),bark,barkNormal});
+    const opaque=OPAQUE.has(name);
+    let data=a.getImageData(0,0,size,size).data;
+    means[name]=bleed(data,[90,110,60]);
+    const target=opaque?1:coverage(data,1);
+    for (let l=0;l<albedo.mips.length;l++) {
+      const s=size>>l,kept=l && !opaque?keepCoverage(data,target):data;
+      albedo.mips[l].data.set(kept,layer*s*s*4);
+      if (s>1) data=halve(data,s);
+    }
+    small.globalCompositeOperation='copy';
+    small.drawImage(n.canvas,0,0,surfaceSize,surfaceSize);
+    let sdata=small.getImageData(0,0,surfaceSize,surfaceSize).data;
+    bleed(sdata,[128,128,160]);
+    for (let l=0;l<surface.mips.length;l++) {
+      const s=surfaceSize>>l;
+      surface.mips[l].data.set(sdata,layer*s*s*4);
+      if (s>1) sdata=halve(sdata,s);
+    }
+  });
+  albedo.texture.needsUpdate=surface.texture.needsUpdate=true;
+  return {albedo:albedo.texture,surface:surface.texture,means};
+}

@@ -1,0 +1,152 @@
+// What a footprint is. Pure: takes a feature record built in plan.js, so it can be tested alone.
+const HOUSE=/^(house|detached|bungalow|cabin|farm|residential_house|villa|static_caravan|ger|stilt_house)$/;
+const ROW=/^(semidetached_house|terrace|terraced|semi|duplex|townhouse)$/;
+const APARTMENT=/^(apartments|dormitory|residential_apartments|condominium)$/;
+const GARAGE=/^(garage|garages|carport)$/;
+const SHED=/^(shed|hut|outbuilding|greenhouse|sty|stable|boathouse|allotment_house|kiosk|shelter|toilets|service|transformer_tower|guardhouse|bunker)$/;
+const CHURCH=/^(church|cathedral|chapel|mosque|synagogue|temple|religious|shrine|monastery|presbytery)$/;
+const SCHOOL=/^(school|university|college|kindergarten|education|library)$/;
+const CIVIC=/^(civic|government|public|fire_station|post_office|hospital|medical|museum|transportation|train_station|military|entertainment|sports_hall|sports_centre|stadium|grandstand|pavilion)$/;
+const INDUSTRIAL=/^(industrial|warehouse|factory|manufacture|hangar|agricultural|barn|farm_auxiliary|silo|storage_tank|cowshed|slurry_tank)$/;
+const RETAIL=/^(retail|shop|supermarket|mall|store)$/;
+const COMMERCIAL=/^(commercial|hotel|motel|office)$/;
+
+export const FAMILY={house:'house',garage:'outbuilding',shed:'outbuilding',rowhouse:'row',tripledecker:'row',townhouse:'row',
+  mobilehome:'house',apartment:'multi',midrise:'facade',tower:'facade',office:'facade',hotel:'facade',parking:'deck',
+  strip:'retail',retail:'retail',bigbox:'retail',pad:'retail',canopy:'canopy',mainstreet:'retail',
+  warehouse:'industrial',barn:'industrial',school:'civic',civic:'civic',church:'church',tank:'tank'};
+
+/**
+ * f: {area, len, wid, fill, verts, height (0 unknown), levels, kind, part, round,
+ *  zone:{residential,commercial,retail,industrial,education,religious,medical},
+ *  near:{count, medianArea, bigger (a building >=1.6x within 25 m), gap (m to nearest), touching, houses},
+ *  lot:{parking (0..1 share of perimeter on a lot), aisles}, road:{cls, dist}, alley:boolean,
+ *  dense:boolean, downtown:boolean, region:{biome,...}}
+ */
+export function classify(f) {
+  const {area,len,wid,kind,zone,near,lot,road,region}=f,ratio=len/Math.max(1,wid);
+  const floors=f.levels || (f.height?Math.max(1,Math.round(f.height/3.4)):0);
+  const homely=zone.residential || (!zone.commercial && !zone.retail && !zone.industrial && !zone.education &&
+    /residential|living_street|unclassified|tertiary|unknown|track|driveway|alley/.test(road.cls));
+  if (f.round && area>10 && (/tank|silo/.test(kind) || !kind && !zone.residential && !zone.commercial && !zone.retail && !zone.education && (zone.industrial || near.count<6 && lot.parking===0 && (f.height>5 || area>400)))) return 'tank';
+  if (/^(roof|canopy)$/.test(kind)) return area>700?'canopy':'canopy';
+  if (kind==='parking') return 'parking';
+  if (GARAGE.test(kind)) return area>140?'strip-garage':'garage';
+  if (SHED.test(kind)) return area>200?'retail':'shed';
+  if (CHURCH.test(kind)) return area<45?'shed':'church';
+  if (SCHOOL.test(kind)) return floors>5?'office':'school';
+  if (CIVIC.test(kind)) return floors>5?'office':'civic';
+  if (INDUSTRIAL.test(kind)) return /barn|farm|cowshed|agri/.test(kind)?'barn':'warehouse';
+  if (APARTMENT.test(kind)) return floors>=8?'tower':floors>=5?'midrise':f.area<170 && f.dense?'tripledecker':'apartment';
+  if (kind==='hotel' || kind==='motel') return floors>=12?'tower':'hotel';
+  if (kind==='office') return floors>=12?'tower':'office';
+  if (ROW.test(kind)) return len>26 && near.touching===0?'townhouse':'rowhouse';
+  if (HOUSE.test(kind)) return f.mobile?'mobilehome':near.touching>=1 && wid<8.5 && area<190?'rowhouse':'house';
+  if (f.part && (floors>=6 || f.tall)) return f.tall>=40 || floors>=12?'tower':'midrise';
+
+  if (area<11) return 'shed';
+  if (floors>=12 || f.height>=38) return 'tower';
+  if (RETAIL.test(kind)) return retail(f,ratio);
+  if (COMMERCIAL.test(kind)) return floors>=3?'office':retail(f,ratio);
+  if (zone.religious && area>240 && homely!==true) return 'church';
+  if (zone.education && area>420) return 'school';
+  if (zone.medical && area>700) return 'office';
+  if (f.downtown && !zone.residential && area>120) return floors>=5?(hashy(f)<.55?'office':'midrise'):'mainstreet';
+
+  if (homely || kind==='residential') {
+    if (area<64) {
+      if (near.bigger) return area<24?'shed':'garage';
+      return area<26?'shed':near.touching && wid<8?'rowhouse':'house';
+    }
+    if (f.mobile) return 'mobilehome';
+    if (area<150 && len<14.5 && near.bigger && near.medianArea>0 && area<near.medianArea*.42) return 'garage';
+    if (f.dense && area<190 && near.medianArea<190) {
+      if (region.biome==='northeast' && (f.height>=8 && (!f.seen?.good || f.seen.flat)) && area<150 && wid>6 && near.touching===0) return 'tripledecker';
+      if (near.touching>=1 && wid<9) return 'rowhouse';
+    }
+    if (near.touching>=1 && area<130 && wid<8.2) return 'rowhouse';
+    if (area>400) {
+      if (floors>=5) return 'midrise';
+      if (wid<18.5 && len>27 && ratio>1.75) return f.height>8.6 || lot.parking>.1 || len>75 || wid>15.5?'apartment':'townhouse';
+      if (lot.parking>.12 || near.medianArea>430 && area>560) return area>3200 && ratio<2?'school':zone.residential?'apartment':retail(f,ratio);
+      if (area>900) return zone.residential?(f.height>6?'apartment':'civic'):area>2600?'warehouse':f.height>7.6?'office':f.dense?'warehouse':'civic';
+      if (area>640 && !zone.residential) return f.dense?'mainstreet':'civic';
+    }
+    return 'house';
+  }
+  if (zone.industrial) return area<110?'shed':area<320 && lot.parking>.1?'retail':'warehouse';
+  if (zone.education) return area<110?'shed':'school';
+  if (zone.commercial || zone.retail || lot.parking>.08 || lot.aisles) {
+    if (area<55) return 'shed';
+    return retail(f,ratio);
+  }
+  if (area<64) return near.bigger?'garage':'shed';
+  if (area<430) return 'house';
+  // Big sheds stand alone in the country; in town the same outline is a workshop or a shop.
+  if (near.count>7) return f.dense || lot.parking>.05?retail(f,ratio):'warehouse';
+  return area<1400?'barn':'warehouse';
+}
+
+function retail(f,ratio) {
+  const {area,wid,lot,zone,height,levels}=f;
+  if ((height>=11 || levels>=3) && area>240) return 'office';
+  if (area>3000 && wid>38) return lot.parking>.06 || lot.aisles || zone.retail?'bigbox':'warehouse';
+  if (f.dense && area<700 && lot.parking<.05) return 'mainstreet';
+  if (area<620 && ratio<2.3) return area<75?'shed':'pad';
+  if (ratio>2 && wid<36 && area>420 && area<9000) return zone.industrial?'warehouse':'strip';
+  if (area<=3000) return hashy(f)<.3 && height>6.5?'office':'retail';
+  return 'bigbox';
+}
+const hashy=f=>((f.seed ?? 0)%997)/997;
+
+const HOUSE_DEFAULT={florida:3.9,desert:3.8,california:4.3,hawaii:4,texas:4.4,southeast:4.6,south:4.8};
+/** Plausible storeys and height. typical: {scale} corrects neighbourhoods whose mapped heights are unusable. */
+export function massing(kind,f,random,lift=.2,storeysOf=null) {
+  const {area,levels,region,seen}=f,mapped=f.height;
+  // A measured eave settles the storeys of anything domestic.
+  if (seen?.good && storeysOf && ['house','rowhouse','tripledecker','townhouse'].includes(kind)) {
+    const e=seen.eave-lift+(seen.flat?-.3:.15);
+    return {storeys:kind==='house' && !seen.flat?Math.min(3,storeysOf(e)):Math.max(1,Math.min(5,Math.round(e/2.95))),mapped:0,seen:true};
+  }
+  const warm=HOUSE_DEFAULT[region.biome];
+  if (kind==='house') {
+    if (levels) return {storeys:Math.min(3,levels),mapped};
+    let h=mapped;
+    if (!h || h<2.4 || h>12.5) {
+      h=area<120?(f.dense?6.6:4.2):warm?(random()<(region.biome==='florida' || region.arid?.16:.35)?6.4:warm):random()<.5?6.3:4.4;
+    }
+    let storeys=h<4.45?1:h<5.35?1.5:h<8.1?2:f.dense?2.5:2;
+    if (warm && storeys===1.5) storeys=h>5.1 && area<190?2:1;
+    if (storeys===1.5 && (area>255 || area<90)) storeys=area<90?2:1;
+    else if (storeys===1.5 && random()<.42) storeys=h<4.85?1:2;
+    return {storeys,mapped:h};
+  }
+  if (kind==='tripledecker') return {storeys:levels || (f.height>0 && f.height<7?2:3),mapped};
+  if (kind==='rowhouse') return {storeys:Math.min(4,levels || (f.height>3?Math.max(1,Math.min(4,Math.round(f.height/3.2))):f.rowStoreys ?? 2)),mapped};
+  if (kind==='townhouse') return {storeys:levels || (f.height>8.4?3:f.height && f.height<4.2?1:2),mapped};
+  if (kind==='apartment' && seen) {
+    const e=seen.good && !seen.flat && seen.ridge-seen.eave<5?seen.eave-.2:seen.flat?f.height-.6:seen.ridge-1.6;
+    return {storeys:Math.max(1,Math.min(7,Math.round(e/2.95))),mapped,seen:true};
+  }
+  if (kind==='apartment') return {storeys:Math.max(2,Math.min(5,levels || (f.height>4?Math.round((f.height-.6)/3):area>900?3:2))),mapped};
+  if (kind==='mobilehome' || kind==='shed' || kind==='garage' || kind==='strip-garage') return {storeys:1,mapped:Math.min(mapped || 0,5)};
+  if (kind==='tower' || kind==='midrise' || kind==='office' || kind==='hotel') {
+    const per=kind==='office' || kind==='tower' && !f.residentialTower?3.8:3.15;
+    let storeys=levels || (f.height?Math.max(1,Math.round(f.height/per)):0);
+    if (!storeys) storeys=kind==='tower'?14:kind==='midrise'?6:area<500?2:f.downtown?4+Math.floor(random()*4):2+Math.floor(random()*2);
+    const height=f.height>storeys*2.5 && f.height<storeys*5.5?f.height:storeys*per+1;
+    return {storeys,mapped:height,height};
+  }
+  if (kind==='parking') return {storeys:levels || (f.height>3?Math.max(1,Math.round(f.height/3.2)):area>2500?4:2),mapped};
+  if (kind==='mainstreet') {
+    const s=levels || (f.height?Math.max(1,Math.min(5,Math.round(f.height/3.8))):1+Math.floor(random()*2.6));
+    return {storeys:s,mapped,height:f.height>3 && f.height<s*5.5 && f.height>s*3?f.height:s*3.8+.9};
+  }
+  const base={strip:5.4,retail:5.4,bigbox:8.2,pad:4.9,warehouse:area>2500?9.5:6.2,barn:6,school:area>2500?6.2:4.8,civic:5.6,church:7,canopy:5.2}[kind] ?? 5;
+  let h=levels?Math.max(base,levels*3.9+.8):f.height;
+  const top={strip:8.5,retail:10.5,bigbox:13,pad:7.2,warehouse:16,barn:11,school:15,civic:22,church:20,canopy:7.5}[kind] ?? 12;
+  const low={strip:4.4,retail:4.4,bigbox:6.8,pad:4.2,warehouse:4.6,barn:4.2,school:4.2,civic:4.2,church:5,canopy:4.6}[kind] ?? 3;
+  if (seen && h>2.4) return {storeys:kind==='school' || kind==='civic'?Math.max(1,Math.round((seen.flat?h:seen.eave)/4.4)):1,mapped,height:Math.max(2.8,Math.min(40,h)),seen:true};
+  if (!h || h>top*1.6) h=base;
+  return {storeys:kind==='school' || kind==='civic'?Math.max(1,Math.round(h/4.4)):1,mapped,height:Math.max(low,Math.min(top,h))};
+}

@@ -1,0 +1,15 @@
+{
+  "comment": "Matched real-world camera poses inside the reference game's finished area. from/to are lat,lon; h is eye height above ground. These are comparison cameras only. World code must never read this file.",
+  "area": "plymouth-dev-strip",
+  "center": [45.0345, -93.4150],
+  "poses": {
+    "residential": {"from": [45.036277, -93.415063], "to": [45.036900, -93.415063], "h": 1.7, "th": 1.6},
+    "arterial": {"from": [45.033340, -93.412600], "to": [45.033330, -93.410600], "h": 1.7, "th": 1.5},
+    "junction": {"from": [45.033050, -93.420900], "to": [45.033420, -93.420300], "h": 2.4, "th": 1.0},
+    "junctionAir": {"from": [45.032900, -93.421300], "to": [45.033420, -93.420560], "h": 38, "th": 0},
+    "neighborhood": {"from": [45.037000, -93.418100], "to": [45.038000, -93.417100], "h": 26, "th": 2},
+    "drone": {"from": [45.031900, -93.417500], "to": [45.035000, -93.414500], "h": 110, "th": 0},
+    "housefront": {"from": [45.037500, -93.417176], "to": [45.037700, -93.417500], "h": 1.9, "th": 2.2},
+    "retail": {"from": [45.034300, -93.409000], "to": [45.033800, -93.410200], "h": 9, "th": 1.5}
+  }
+}

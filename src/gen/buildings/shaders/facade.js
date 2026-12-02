@@ -1,0 +1,183 @@
+// Mid- and high-rise walls: bays fitted per wall, windows and rooms in the fragment.
+// Interior mapping and the fitted window grid follow jeantimex/tokyo (MIT); the
+// window families, cladding and relief here are our own.
+// uv: x = bay coordinate (integers at bay edges), y = metres above the facade base.
+// aFacade: floor height, facade height, bay width (m), style*256+seed.
+// Styles: 0 punched (residential), 1 punched pair (office), 2 ribbon, 3 curtain wall,
+// 4 vertical piers with glass, 5 loft (big industrial sash), 6 parking deck, 7 hotel with grille,
+// 8 balcony door. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
+import {surfaceMaterial,SUN_LOCAL} from './common.js';
+
+const PARS=/* glsl */`
+varying vec2 vUV2;
+varying vec4 vFac;
+${SUN_LOCAL}
+`;
+const SURFACE=/* glsl */`
+{
+  float floorH=vFac.x,height=vFac.y,bay=vFac.z;
+  float pk=floor(vFac.w+.5),code=floor(pk/256.),sid=pk-code*256.,seed=sid/255.;
+  float clad=floor(code/16.),style=code-clad*16.;
+  float u=vUV2.x,v=vUV2.y;
+  vec2 st=vec2(u*bay,v);
+  vec2 fw=max(fwidth(st),vec2(1e-4));
+  float px=max(fw.x,fw.y);
+  // Wall surface.
+  vec3 wall=vTone;
+  float large=bNoise(st*.11+seed*57.)*.6+bNoise(st*.5+seed*31.)*.4;
+  float tone=1.+(large-.5)*.1;
+  gRough=.85;
+  if (clad>.5 && clad<1.5) {
+    vec2 size=vec2(.213,.0762),q=st/size;
+    q.x+=.5*mod(floor(q.y),2.);
+    float keep=1.-smoothstep(.25,.75,fw.y/size.y),m=max(bLine(q.x,.05,fw.x/size.x),bLine(q.y,.14,fw.y/size.y));
+    tone*=1.+(bHash(floor(q)+seed)-.5)*.34*keep;
+    wall=mix(wall,vec3(.42,.4,.37),m*.6);
+    gRough=.92;
+  } else if (clad>1.5 && clad<2.5) {
+    vec2 q=st/vec2(max(1.2,bay),floorH);
+    float m=max(bLine(q.x,.014,fw.x/max(1.2,bay)),bLine(q.y,.012,fw.y/floorH));
+    tone*=1.-m*.4;
+    tone*=1.+(bHash(floor(q)+seed*3.)-.5)*.06;
+    gRough=.5;gMetal=.1;
+  } else if (clad>2.5) {
+    vec2 q=st/vec2(bay*.5,floorH*.5);
+    float m=max(bLine(q.x,.012,fw.x/(bay*.5)),bLine(q.y,.014,fw.y/(floorH*.5)));
+    tone*=1.-m*.25;
+    tone*=1.+(bHash(floor(q)+seed*3.)-.5)*.07+(bNoise(st*2.)-.5)*.06;
+    gRough=.8;
+  }
+  float streak=bNoise(vec2(st.x*1.7,v*.08+seed*40.));
+  tone*=1.-smoothstep(.55,.95,streak)*.08-smoothstep(height-3.,height,v)*streak*.1;
+  diffuseColor.rgb=wall*tone;
+
+  float fy0=v/floorH,row=floor(fy0),col=floor(u);
+  float rows=floor(height/floorH+.02);
+  float fx=fract(u),fy=fract(fy0);
+  // Window rectangle in metres within one bay.
+  vec4 r=vec4(.22*bay,.78*bay,.85,2.25);
+  float reveal=.14;
+  float mullions=1.;
+  bool glassSpandrel=false;
+  if (style<.5) {r=vec4(bay*.5-.62,bay*.5+.62,.82,2.3);if (bay>3.4) {r.x=bay*.5-.95;r.y=bay*.5+.95;mullions=2.;}}
+  else if (style<1.5) {r=vec4(bay*.14,bay*.86,.86,min(2.65,floorH-.5));mullions=max(1.,floor(bay*.72/1.2+.5));reveal=.18;}
+  else if (style<2.5) {r=vec4(-.01,bay+.01,.92,min(2.75,floorH-.55));mullions=max(1.,floor(bay/1.5+.5));reveal=.1;}
+  else if (style<3.5) {r=vec4(0.,bay,0.,floorH);mullions=1.;reveal=.0;glassSpandrel=true;}
+  else if (style<4.5) {r=vec4(.2,bay-.2,0.,floorH);mullions=max(1.,floor((bay-.4)/1.4+.5));reveal=.28;glassSpandrel=true;}
+  else if (style<5.5) {r=vec4(bay*.09,bay*.91,.75,floorH-.45);mullions=max(2.,floor(bay/1.1+.5));reveal=.2;}
+  else if (style<6.5) {r=vec4(.16,bay-.16,1.08,floorH-.55);reveal=0.;}
+  else if (style<7.5) {r=vec4(bay*.5-.85,bay*.5+.85,.62,2.2);mullions=2.;}
+  else {r=vec4(bay*.5-.95,bay*.5+.95,.03,2.25);mullions=2.;}
+  r.w=min(r.w,floorH-.12);
+  float valid=step(0.,v)*step(row,rows-.5);
+  vec2 pm=vec2(fx*bay,fy*floorH);
+  // Pixel filtered coverage of the opening.
+  float inside=bBand(pm.x,r.x,r.y,fw.x)*bBand(pm.y,r.z,r.w,fw.y)*valid;
+  if (style>1.5 && style<2.5) inside=bBand(pm.y,r.z,r.w,fw.y)*valid;
+  if (glassSpandrel) inside=(style>3.5?bBand(pm.x,r.x,r.y,fw.x):1.)*valid;
+  float far=smoothstep(.12,.45,px/min(bay,floorH)*1.6);
+  vec3 V=normalize(vWPos-cameraPosition);
+  vec3 rd=vec3(dot(V,gT),dot(V,gB),min(dot(V,gN),-.05));
+  vec3 sun=sunLocal();
+  if (style>5.5 && style<6.5) {
+    // Open deck: spandrel walls, dark slots, cars' roofs lost in shade, columns at bay lines.
+    float slot=inside;
+    float back=.05+.05*bNoise(vec2(st.x*.7,row*3.));
+    float slab=bBand(pm.y,0.,.3,fw.y);
+    diffuseColor.rgb=mix(diffuseColor.rgb*(1.-slab*.12),vec3(back)*vec3(1.,.98,.94),slot*.93);
+    gAO=1.-.35*slot;
+    gRough=.92;
+    gEmissive=slot*uNight*vec3(.35,.33,.28)*.4;
+  } else if (inside>.001) {
+    vec2 room=vec2(col+mod(sid,61.)*17.,row+mod(sid,53.)*13.);
+    float d=reveal*(1.-smoothstep(.015,.08,px));
+    vec2 p=pm+rd.xy/(-rd.z)*d;
+    vec2 lo=r.xz,hi=r.yw;
+    if (style>1.5 && style<2.5) {lo.x=-1e3;hi.x=1e3;}
+    bool jamb=d>.001 && (p.x<lo.x || p.x>hi.x || (!glassSpandrel && (p.y<lo.y || p.y>hi.y)));
+    float gsun=1.;
+    if (reveal>.01 && sun.z>.02) {
+      vec2 s=pm+rd.xy/(-rd.z)*d+sun.xy/sun.z*reveal;
+      float e=min(s.x-lo.x,hi.x-s.x);
+      if (!glassSpandrel) e=min(e,min(s.y-lo.y,hi.y-s.y));
+      gsun=mix(clamp(e/max(px,.02)+.5,0.,1.),.75,smoothstep(.04,.12,px));
+    }
+    if (jamb) {
+      vec2 o=p-clamp(p,lo,hi);
+      vec3 side=abs(o.x)>abs(o.y)?vec3(-sign(o.x),0.,0.):vec3(0.,-sign(o.y),0.);
+      gNm=normalize(side+vec3(0.,0.,.2));
+      diffuseColor.rgb*=side.y<-.5?.6:.88;
+      gAO=.75;
+    } else {
+      p=clamp(p,lo,hi);
+      vec2 span=hi-lo;
+      if (style>1.5 && style<2.5) {lo.x=0.;span.x=bay;p.x=clamp(p.x,0.,bay);}
+      float mx=(p.x-lo.x)/span.x*mullions;
+      float frame=0.;
+      float ft=.035;
+      if (style>2.5 && style<3.5) {
+        frame=max(bLine(u,.07/bay,fw.x/bay),bLine(fy0,.07/floorH,fw.y/floorH));
+        frame=max(frame,bBand(pm.y,.94,1.,fw.y));
+      } else {
+        float e=min(p.y-lo.y,hi.y-p.y);
+        if (!(style>1.5 && style<2.5)) e=min(e,min(p.x-lo.x,hi.x-p.x));
+        frame=1.-clamp((e-.055)/max(px,1e-4)+.5,0.,1.);
+        frame=max(frame,bLine(mx,ft*2.*mullions/span.x,fw.x*mullions/span.x)*step(.4,mx)*step(mx,mullions-.4));
+        if (style>1.5 && style<2.5) frame=max(frame,bLine(mx,ft*2.*mullions/span.x,fw.x*mullions/span.x));
+        if (style>4.5 && style<5.5) {float my=(p.y-lo.y)/span.y*4.;frame=max(frame,bLine(my,.1,fw.y*4./span.y));}
+        if (style<.5 || style>6.5) frame=max(frame,style>7.5?0.:bBand(p.y,lo.y+span.y*.5-.025,lo.y+span.y*.5+.025,fw.y));
+      }
+      float spandrel=0.;
+      if (glassSpandrel) spandrel=style>3.5?bBand(pm.y,0.,.85,fw.y)+bBand(pm.y,floorH-.35,floorH+1.,fw.y):bBand(pm.y,-1.,.94,fw.y)+0.*pm.x;
+      spandrel=clamp(spandrel,0.,1.);
+      float glass=inside*(1.-frame);
+      // Room box.
+      float roomW=style>1.5 && style<4.5?bay*2.:bay;
+      float ux=style>1.5 && style<4.5?fract(u*.5)*2.*bay:pm.x;
+      vec3 ro=vec3(ux,pm.y,0.),rdir=rd+vec3(1e-5);
+      vec3 b0=vec3(0.,0.,-5.5),b1=vec3(roomW,floorH-.35,0.);
+      vec3 t3=(mix(b0,b1,step(vec3(0.),rdir))-ro)/rdir;
+      float th=min(min(t3.x,t3.y),t3.z);
+      vec3 hit=ro+rdir*th;
+      float fall=exp(hit.z*.28);
+      float r1=bHash(room),r2=bHash(room+7.7),r3=bHash(room+3.1);
+      vec3 wc=mix(vec3(.6,.56,.48),vec3(.5,.54,.58),r1);
+      vec3 inr=wc*.15;
+      if (th==t3.y) inr=rdir.y>0.?vec3(.22)*(.85+.3*step(.5,fract(hit.x*.8))):vec3(.10,.095,.09);
+      else if (th==t3.z) inr=mix(wc*.14,vec3(.06),step(hit.y,.8+.4*step(.5,bHash(vec2(floor(hit.x*1.3),row)))));
+      inr*=.2+.8*fall;
+      float blindOn=style<.5 || style>6.5?step(.45,r2):step(.62,r2);
+      float drop=blindOn*(style<.5 || style>6.5?mix(.25,1.,r3):mix(.1,.55,r3));
+      float wy=(pm.y-lo.y)/max(.1,span.y);
+      vec3 cloth=mix(vec3(.6,.58,.53),vec3(.48,.49,.5),r1);
+      inr=mix(inr,cloth*.38,step(1.-drop,wy)*(1.-spandrel));
+      inr=mix(inr,vec3(.085),far);
+      vec3 glassTint=style>1.5 && style<4.5?mix(vec3(.55,.68,.74),mix(vec3(.6,.66,.66),vec3(.5,.6,.72),step(.6,fract(seed*7.3))),fract(seed*3.7)):vec3(.95,1.,.98);
+      vec3 frameCol=fract(seed*3.3)<.55?vec3(.045,.045,.045):vec3(.42,.42,.41);
+      if (style<.5) frameCol=fract(seed*5.1)<.6?vec3(.66,.65,.62):vec3(.09,.08,.07);
+      vec3 spCol=mix(vec3(.03,.04,.045),vTone*.35,fract(seed*11.)*.6);
+      inr=mix(inr,spCol,spandrel);
+      vec3 paneCol=inr*glassTint;
+      diffuseColor.rgb=mix(diffuseColor.rgb,frameCol,inside*frame);
+      diffuseColor.rgb=mix(diffuseColor.rgb,paneCol,glass);
+      gRough=mix(gRough,.4,inside*frame);
+      gRough=mix(gRough,mix(.07,.16,far),glass);
+      // Coated glass mirrors more of the sky than clear glass.
+      float f0=style>1.5 && style<4.5?mix(.16,.34,fract(seed*9.1)):.085;
+      gF0=mix(.04,f0,glass);
+      gSun=mix(1.,gsun,inside);
+      gAO=1.-inside*(reveal>.01?.25*(1.-smoothstep(0.,.35,hi.y-p.y)):0.);
+      vec2 pane=vec2(floor(mx)+col*7.,row+seed*91.);
+      vec2 tilt=(vec2(bHash(pane),bHash(pane+5.))-.5)*.016+(vec2(bNoise(st*.8),bNoise(st*.8+31.))-.5)*.01;
+      gNm=normalize(mix(vec3(0.,0.,1.),vec3(tilt*(1.-far*.6),1.),glass));
+      float rate=style<.5 || style>6.5?.3:mix(.08,.7,step(.55,bHash(vec2(row*3.+sid,5.))));
+      float lit=step(1.-rate,bHash(room+23.))*uNight*(1.-spandrel);
+      vec3 lamp=style<.5 || style>6.5?mix(vec3(1.,.62,.32),vec3(1.,.85,.62),r3):mix(vec3(1.,.86,.66),vec3(.9,.93,.95),step(.7,fract(seed*6.1)));
+      gEmissive=glass*lit*lamp*(.2+.4*fall)*(.35+.6*r1);
+    }
+  }
+}
+`;
+export const facadeMaterial=uniforms=>surfaceMaterial('facade',{uniforms,
+  vertexPars:'attribute vec4 aFacade;\nvarying vec4 vFac;\nvarying vec2 vUV2;\n',
+  vertexMain:'vFac=aFacade;vUV2=uv;\n',pars:PARS,surface:SURFACE});

@@ -1,0 +1,158 @@
+// Plan: a playground as puzzle pieces. Blobs become slots where they exist; the rest is an
+// ordinary arrangement for the area. Use zones never overlap and stay inside the border.
+import {hashPoint,rng} from '../../core/rng.js';
+import {boundsOf,boxInside,boxesOverlap,cut,depthInside,grow,insideShape,makeFrame,yawX,yawZ,areaOf} from './geometry.js';
+import {schemeFor} from './read-playground.js';
+import {planStructure,structurePieces} from './plan-structure.js';
+
+/** Stand-alone pieces: half sizes of the body and the clear use zone round it. */
+export const PLAY={
+  swing:{hu:1.75,hv:1.1,zone:[.9,2.4]},monkeyBars:{hu:.55,hv:1.6,zone:[1.4,1.4]},dome:{hu:1.8,hv:1.8,zone:[1.5,1.5]},netTower:{hu:2.1,hv:2.1,zone:[1.4,1.4]},
+  spinner:{hu:1.1,hv:1.1,zone:[1.6,1.6]},springRider:{hu:.4,hv:.6,zone:[1,1]},seesaw:{hu:.35,hv:1.65,zone:[1.1,1.1]},balanceBeam:{hu:.2,hv:1.3,zone:[1,1]},
+  sandbox:{hu:1.6,hv:1.6,zone:[.7,.7]},playHouse:{hu:1.0,hv:.95,zone:[.9,.9]},
+};
+
+/** Ordinary contents by free area. */
+export function program(area,random) {
+  const list=[];
+  if (area<110) list.push(['structure',random()<.5?2:3],['springRider'],['swing',1]);
+  else if (area<260) list.push(['structure',4],['swing',1],['springRider'],['spinner'],['springRider']);
+  else if (area<520) list.push(['structure',5],['swing',2],['structure',2,true],['dome'],['spinner'],['springRider'],['seesaw'],['springRider']);
+  else list.push(['structure',6],['swing',2],['structure',3,true],['netTower'],['monkeyBars'],['spinner'],['dome'],['seesaw'],['sandbox'],['springRider'],['springRider'],['playHouse'],['swing',1],['balanceBeam']);
+  return list;
+}
+
+/** What a blob of this size and shape most likely is. */
+export function slotFor(blob,random) {
+  const ratio=blob.long/Math.max(.5,blob.short);
+  if (blob.area>15 || blob.long>7 && blob.short>3) return ['structure',Math.max(2,Math.min(7,Math.round(blob.area/8)))];
+  if (ratio>1.9 && blob.long>5) return ['swing',Math.max(1,Math.min(3,Math.round((blob.long-1.5)/3.4)))];
+  if (ratio>1.8 && blob.long>2.8) return [random()<.6?'monkeyBars':'balanceBeam'];
+  if (blob.area>8) return [['dome','netTower','structure'][Math.floor(random()*3)],2];
+  if (blob.area>3.4) return [['spinner','playHouse','dome'][Math.floor(random()*3)]];
+  return [['springRider','springRider','seesaw'][Math.floor(random()*3)]];
+}
+
+const MAPPED={swing:['swing',1],slide:['structure',2],climbingframe:['dome'],seesaw:['seesaw'],springy:['springRider']};
+
+export function planPlayground(obs) {
+  const {shape,frame,area}=obs,random=rng(hashPoint(frame.x,frame.z,61)),scheme=schemeFor(obs.hues,random());
+  const plants=obs.zones.filter(z=>!z.finish).map(z=>z.shape),slabs=obs.zones.filter(z=>z.finish==='concrete').map(z=>z.shape),open=plants.length?cut(shape,...plants).filter(s=>areaOf(s)>25):[shape];
+  const room=(open.length?open:[shape]).slice().sort((a,b)=>areaOf(b)-areaOf(a)),safe=room.flatMap(s=>slabs.length?cut(s,...slabs):[s]).flatMap(s=>grow(s,-.55)).filter(s=>areaOf(s)>12);
+  const pieces=[],placed=[],used=safe.reduce((s,q)=>s+areaOf(q),0),warm=obs.region.arid || ['florida','california','texas','hawaii'].includes(obs.region.biome),shade=warm && random()<.6;
+
+  const fits=(body,zone)=>safe.some(s=>boxInside(body,s,.15)) && placed.every(p=>!boxesOverlap({...body,hu:body.hu+zone[0],hv:body.hv+zone[1]},{...p,hu:p.hu+.1,hv:p.hv+.1}) && !boxesOverlap({...p,hu:p.hu+p.zone[0],hv:p.hv+p.zone[1]},{...body,hu:body.hu+.1,hv:body.hv+.1}));
+  const snap=(ux,uz)=>{
+    // To the pad's own axes unless the blob is clearly skewed from both.
+    const a=Math.atan2(uz,ux)-Math.atan2(frame.uz,frame.ux),q=Math.round(a/(Math.PI/2))*(Math.PI/2),t=Math.atan2(frame.uz,frame.ux)+(Math.abs(a-q)<.5?q:a);
+    return [Math.cos(t),Math.sin(t)];
+  };
+  // Candidate spots, nearest the wish first; the wish is a blob or an open part of the pad.
+  const spots=wish=>{
+    const out=[],[x0,z0,x1,z1]=boundsOf(shape.outer),step=Math.max(.7,Math.sqrt(area)/13);
+    for (let z=z0+.6;z<z1;z+=step) for (let x=x0+.6;x<x1;x+=step) {
+      if (!safe.some(s=>insideShape(x,z,s))) continue;
+      const away=placed.reduce((d,p)=>Math.min(d,Math.hypot(p.x-x,p.z-z)),18);
+      out.push([x,z,wish?Math.hypot(x-wish.x,z-wish.z):-away*.55+Math.hypot(x-frame.x,z-frame.z)*.18+random()*2]);
+    }
+    if (wish) out.push([wish.x,wish.z,-1]);
+    return out.sort((a,b)=>a[2]-b[2]).slice(0,wish?60:150);
+  };
+  const attempt=(make,wish,axes,reach=Infinity)=>{
+    for (const [x,z,d] of spots(wish)) {
+      if (d>reach) break;
+      for (const [ux,uz] of axes) {
+        const b=make(x,z,ux,uz);
+        if (fits(b.body,b.zone)) {placed.push({...b.body,zone:b.zone});pieces.push(...b.pieces());return true;}
+      }
+    }
+    return false;
+  };
+  const axesOf=blob=>{
+    const base=blob?.ux!==undefined?snap(blob.ux,blob.uz):[frame.ux,frame.uz];
+    return [base,[-base[1],base[0]]];
+  };
+  function place(slot,wish=null,reach=Infinity) {
+    const [kind,n=1,toddler=false]=slot,axes=axesOf(wish);
+    if (kind==='structure') {
+      for (let size=n,tries=0;size>=2;tries++,size-=tries%3?0:1) {
+        const seed=Math.floor(random()*1e9);
+        const s=planStructure({decks:size,aspect:wish?.long?Math.max(1,Math.min(3,wish.long/wish.short)):1.7,toddler,shaded:shade,random:rng(seed),limit:wish?.long && n>3?[Math.max(2.6,wish.long*.6),Math.max(2.6,wish.short*.7)]:null});
+        const cu=(s.box.u0+s.box.u1)/2,cv=(s.box.v0+s.box.v1)/2,hu=(s.box.u1-s.box.u0)/2,hv=(s.box.v1-s.box.v0)/2;
+        const ok=attempt((x,z,ux,uz)=>{
+          const f=makeFrame(x,z,ux,uz).shift(-cu,-cv);
+          return {body:{x,z,ux,uz,hu,hv,structure:true},zone:[1.1,1.1],pieces:()=>structurePieces(s,f,scheme)};
+        },wish,axes,reach);
+        if (ok) return true;
+      }
+      return false;
+    }
+    if (kind==='swing') {
+      for (let bays=n;bays>=1;bays--) {
+        const spec=PLAY.swing,hu=spec.hu*bays+.05;
+        if (attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu,hv:spec.hv},zone:spec.zone,pieces:()=>Array.from({length:bays},(_,k)=>{
+          const [px,pz]=makeFrame(x,z,ux,uz).at((k-(bays-1)/2)*3.4,0);
+          return {kind:'play.swingBay',x:px,z:pz,yaw:yawX(ux,uz),variant:scheme,box:[1.7,.2],h:2.4,open:true};
+        })}),wish,axes,reach)) return true;
+      }
+      return false;
+    }
+    const spec=PLAY[kind],k=kind==='sandbox'?3.2:1;
+    return attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu:spec.hu,hv:spec.hv},zone:spec.zone,pieces:()=>[{kind:'play.'+kind,x,z,yaw:yawX(ux,uz),variant:scheme,sx:k,sz:k,box:[spec.hu*.8,spec.hv*.8],h:1.4,open:kind!=='spinner'}]}),wish,axes,reach);
+  }
+
+  const counts={};
+  const note=kind=>{counts[kind]=(counts[kind] ?? 0)+1;};
+  const most={structure:area>520?3:area>240?2:1,swing:area>400?2:1,springRider:3,spinner:1,dome:1,netTower:1,playHouse:1,seesaw:2,monkeyBars:1,balanceBeam:1};
+  for (const m of obs.mapped) {const slot=MAPPED[m.equipment];if (slot && place(slot,m,4)) note(slot[0]);}
+  // On a small pad the structure is the playground: it goes down before anything can crowd it out.
+  if (!counts.structure && area<170 && (place(['structure',3],obs.blobs[0] ?? null) || place(['structure',2]))) note('structure');
+  if (!obs.mapped.length) for (const b of obs.blobs) {
+    const slot=slotFor(b,random);
+    // Over-large dark blobs are tree shade, not equipment.
+    if (b.area>area*.45 || b.dark>.85 && b.area>30) continue;
+    if ((counts[slot[0]] ?? 0)>=(most[slot[0]] ?? 1)) continue;
+    if (place(slot,b,3.2)) note(slot[0]);
+  }
+  const crowded=()=>placed.reduce((s,p)=>s+(p.hu*2+p.zone[0])*(p.hv*2+p.zone[1]),0)>used*.62;
+  for (const slot of program(used,random)) {
+    const have=counts[slot[0]] ?? 0,want=program(used,()=>.4).filter(s=>s[0]===slot[0]).length;
+    if (have>=want || crowded() && have) continue;
+    if (place(slot)) note(slot[0]);
+  }
+  if (shade) {
+    const s=placed.find(p=>p.structure);
+    if (s) pieces.push({kind:'play.shadeSail',x:s.x,z:s.z,yaw:yawX(s.ux,s.uz),variant:scheme,h:3,r:0});
+  }
+
+  // Benches just inside the border look at the middle.
+  const bench=Math.min(4,1+Math.floor(area/220)),ring=room[0].outer;
+  let made=0;
+  for (let k=0;k<ring.length*3 && made<bench;k++) {
+    const i=k%ring.length,a=ring[i],b=ring[(i+1)%ring.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    if (l<3) continue;
+    const t=.3+.4*random(),dx=(b[0]-a[0])/l,dz=(b[1]-a[1])/l;
+    for (const [nx,nz] of [[-dz,dx],[dz,-dx]]) {
+      const x=a[0]+(b[0]-a[0])*t+nx*.95,z=a[1]+(b[1]-a[1])*t+nz*.95;
+      if (depthInside(x,z,room[0])<.6) continue;
+      const body={x,z,ux:dx,uz:dz,hu:1,hv:.4};
+      if (!placed.every(p=>!boxesOverlap(body,{...p,hu:p.hu+.7,hv:p.hv+.7}))) continue;
+      placed.push({...body,zone:[.2,.2]});
+      pieces.push({kind:'site.bench',x,z,yaw:yawZ(nx,nz),variant:8+Math.floor(random()*3),box:[.9,.3],h:.9});
+      made++;
+      break;
+    }
+  }
+  // Zones in order, each minus those before it, so the surfaces are a partition.
+  const regions=[],zones=[];
+  for (const z of obs.zones) {
+    if (!z.finish) continue;
+    const others=[...plants,...zones];
+    for (const q of others.length?cut(z.shape,...others):[z.shape]) {if (areaOf(q)>3) regions.push({kind:'playground',...q,finish:z.finish});}
+    zones.push(z.shape);
+  }
+  for (const s of room) for (const q of zones.length?cut(s,...zones):[s]) regions.push({kind:'playground',...q,finish:obs.finish});
+  const loose=/chips|sand|gravel/.test(obs.finish);
+  return {kind:'playground',id:obs.id,regions,paint:[],pieces,fences:[],borders:loose?room.map(s=>({ring:s.outer,style:'timber'})):room.map(s=>({ring:s.outer,style:'curb'})),
+    scheme,placed,counts,level:true,outline:shape};
+}

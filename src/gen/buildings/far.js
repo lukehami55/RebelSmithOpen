@@ -1,0 +1,252 @@
+// Far shells: the recipe's own massing and finishes with nothing that is under a pixel
+// beyond 600 m. Same roofs, eaves, walls and colours as the near shell.
+import {Sink,polygon} from './mesh.js';
+import {createContext} from './context.js';
+import {planBuildings,hydrate,isSlab} from './plan.js';
+import {floorsFor,SIDE} from './houseplan.js';
+import {placement} from './shell.js';
+import {envelope,planeAt,polygonRoof} from './roof.js';
+import {wallFaces} from './faces.js';
+import {gradeAlong,houseFloor} from './site.js';
+import {settle} from './house.js';
+import {ringEdges,facadeQuad,cap} from './flat.js';
+import {groundAtFront} from './retail.js';
+import {measuredPitch,pitchedSolids,roofLevels,wallTop} from './massroof.js';
+import {WALL,ROOF,scale,mix} from './style.js';
+import {apartmentSolids} from './apartment.js';
+import {penthouse} from './highrise.js';
+import {area,offset,cleanRing,segmentDistance} from './poly.js';
+import earcut from 'earcut';
+
+// What each covering averages to once its courses are below a pixel (see shaders/wall.js and roof.js).
+const MORTAR=[.36,.34,.31];
+export function farWall(code,c) {
+  if (code===WALL.brick) return c.map((v,k)=>(v*.94*.86+(MORTAR[k]*.7+v*.3)*.14)*.975);
+  const k={[WALL.lap]:.92,[WALL.stucco]:.97,[WALL.batten]:.965,[WALL.stone]:.9,[WALL.shake]:.9,[WALL.eifs]:.95,[WALL.metal]:.93,[WALL.tilt]:.95,[WALL.block]:.93,[WALL.concrete]:.95,[WALL.panel]:.95}[code] ?? .95;
+  return scale(c,k);
+}
+export function farRoof(code,c) {
+  return scale(c,{[ROOF.shingle]:.945,[ROOF.tile]:.83,[ROOF.seam]:.95,[ROOF.membrane]:.965,[ROOF.gravel]:.98}[code] ?? .95);
+}
+const byte=v=>Math.max(0,Math.min(255,Math.round(v*255)));
+const PLAIN=[0,0,0,0],ROOFED=[0,0,0,2],PANEL=[0,0,0,3];
+
+function wall(sink,F,pts,colour,win,su,sv,u0=0) {
+  polygon(sink.buf('bldgFar','far',false),pts.map(([s,y])=>F(s,y)),colour,(_,i)=>[(pts[i][0]-u0)*su,pts[i][1]*sv],win);
+}
+function roofFacets(sink,place,pieces,colour) {
+  const b=sink.buf('bldgFar','far',false);
+  for (const q of pieces) {
+    if (Math.abs(area(q.poly))<.8) continue;
+    const pts=q.poly.map(([u,v])=>place.at(u,v,planeAt(q.plane,u,v)));
+    // Positive plan area is clockwise from above.
+    polygon(b,pts.reverse(),colour,null,ROOFED);
+  }
+}
+/** Walls and roof of solids. o: {place, solids, base, role(side), colours:{wall,upper,split}, floors(solid), fh, spacing(role)} */
+function shell(sink,o) {
+  const {place,solids,base}=o;
+  for (const face of wallFaces(solids)) {
+    const F=place.face(face.line),s=solids[face.solid],role=o.role(face.side),n=o.floors(s),fh=o.fh;
+    for (const q of face.spans) {
+      const b0=q.ground?base:q.b0-.05,b1=q.ground?base:q.b1-.05,len=q.s1-q.s0,level=Math.abs(q.t0-q.t1)<.05;
+      const colour=o.colour(role,s),low=Math.min(q.t0,q.t1),top=Math.min(low,n*fh+.3);
+      const spacing=o.spacing(role),bays=Math.max(1,Math.round((len-Math.min(1.5,len*.28)-.4)/spacing)),bay=len/bays;
+      const width=o.window(role),win=q.ground && len>2 && n>0?[byte(Math.min(.8,width/bay)),byte(1.45/fh),byte(.72/fh),1]:PLAIN;
+      if (q.ground && top>.9) {
+        const cut=o.split && o.split<top?o.split:null;
+        if (cut) {
+          wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,cut],[q.s0,cut]],colour,win,bays/len,1/fh,q.s0);
+          wall(sink,F,[[q.s0,cut],[q.s1,cut],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],o.above,win,bays/len,1/fh,q.s0);
+        } else wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],colour,win,bays/len,1/fh,q.s0);
+        if (!level) wall(sink,F,[[q.s0,top],[q.s1,top],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),o.gable?.(s) ?? colour,PLAIN,0,0);
+      } else wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),o.gable?.(s) ?? colour,PLAIN,0,0);
+    }
+  }
+}
+
+function farHouse(sink,p,tile) {
+  const {style}=p,slab=isSlab(tile.region),site=houseFloor(tile,p.reg.ring,p.door,slab),{floor,design:d}=settle(p,site);
+  const place=placement(p.reg.frame,floor),solids=d.solids.filter((s,i)=>i===0 || !s.brow && !s.dormer && (s.porch?d.porch?.full:(s.box[2]-s.box[0])*(s.box[3]-s.box[1])>(s.decor?26:9))),old=p.era==='old',walls=farWall(style.code,style.wall);
+  // Bands of the near wall, mixed by the height they cover.
+  const wains=style.wainscot?farWall(style.wainscot.code,style.wainscot.colour):null,upper=style.accent?farWall(style.accent.code,style.accent.colour):null,gable=style.gable?farWall(style.gable.code,style.gable.colour):upper;
+  shell(sink,{place,solids,base:site.lo-floor-.4,fh:2.74,floors:s=>s.dormer?0:Math.max(1,Math.floor(s.storeys)),
+    role:side=>side===d.front?'front':side===(d.front+2)%4?'rear':'side',
+    colour:(role,s)=>{
+      let c=upper && s.eave>3.6?mix(walls,upper,.5):walls;
+      if (wains && role==='front') c=mix(c,wains,Math.min(1,style.wainscot.height/Math.max(2.6,s.eave)));
+      return c;
+    },
+    gable:s=>s.eave>3.6 && upper?upper:gable ?? walls,spacing:role=>role==='front'?(old?2.5:3.1):role==='rear'?3:(old?3.4:4.6),window:role=>role==='front'?1.45:role==='rear'?1.45:.72});
+  roofFacets(sink,place,envelope(solids),farRoof(style.roofCode,style.roof));
+  for (const G of d.garages ?? (d.garage?[d.garage]:[])) {
+    const [x,z]=p.reg.frame.world(G.u,G.v),y=tile.height(x,z)+.02,[nx,nz]=p.reg.frame.dir(G.nu,G.nv),rx=nz,rz=-nx,o=.06,h=G.w/2;
+    polygon(sink.buf('bldgFar','far',false),[[x-rx*h+nx*o,y,z-rz*h+nz*o],[x+rx*h+nx*o,y,z+rz*h+nz*o],[x+rx*h+nx*o,y+2.15,z+rz*h+nz*o],[x-rx*h+nx*o,y+2.15,z-rz*h+nz*o]],scale(style.garage,.92),null,PANEL);
+  }
+}
+
+const triangulate=ring=>{
+  const t=earcut(ring.flat(),null,2),out=[];
+  for (let i=0;i<t.length;i+=3) out.push([ring[t[i]],ring[t[i+1]],ring[t[i+2]]]);
+  return out;
+};
+/** Drops corners that move an outline less than `eps`. */
+function coarse(ring,eps) {
+  let out=cleanRing(ring,.05);
+  for (;;) {
+    if (out.length<=4) return out;
+    let k=-1,least=eps;
+    out.forEach((q,i)=>{
+      const d=segmentDistance(q[0],q[1],out[(i+out.length-1)%out.length],out[(i+1)%out.length]);
+      if (d<least) {least=d;k=i;}
+    });
+    if (k<0) return out;
+    out.splice(k,1);
+  }
+}
+
+/** Ring block: walls with a window grid and a flat or polygon roof. */
+function block(sink,p,o) {
+  const ring=coarse(p.reg.ring,o.eps ?? .45),edges=ringEdges(ring,p),b=sink.buf('bldgFar','far',false);
+  for (const e of edges) {
+    const w=o.windows?.(e),colour=o.colour(e);
+    const F=(s,y)=>e.F(s,y);
+    if (!w || e.len<2) {wall(sink,F,[[0,o.base],[e.len,o.base],[e.len,o.top],[0,o.top]],colour,PLAIN,0,0);continue;}
+    const n=Math.max(1,Math.round(e.len/w.bay)),bay=e.len/n,top=Math.min(o.top,o.floor+w.rows*w.fh+.02);
+    const cuts=o.split && o.floor+o.split<top?[[o.base,o.floor+o.split,colour],[o.floor+o.split,top,o.above]]:[[o.base,top,colour]];
+    for (const [y0,y1,c] of cuts) polygon(b,[F(0,y0),F(e.len,y0),F(e.len,y1),F(0,y1)],c,(_,i)=>[i%3?n:0,((i<2?y0:y1)-o.floor)/w.fh],[byte(Math.min(.94,w.w/bay)),byte(Math.min(.94,w.h/w.fh)),byte(w.sill/w.fh),w.bare?4:1]);
+    if (o.top-top>.1) wall(sink,F,[[0,top],[e.len,top],[e.len,o.top],[0,o.top]],o.upper?.(e) ?? colour,PLAIN,0,0);
+  }
+  if (o.roofY!==undefined) cap(b,ring,[],o.roofY,o.roof,ROOFED,true,p.reg.frame);
+  return {ring,edges};
+}
+function decks(sink,p,o) {
+  for (const r of roofLevels(p)?.raised ?? []) {
+    const top=p.obs.ground+r.y+.4;
+    if (top<o.y0+1.4) continue;
+    const ring=[[r.u-r.w/2,r.v-r.d/2],[r.u+r.w/2,r.v-r.d/2],[r.u+r.w/2,r.v+r.d/2],[r.u-r.w/2,r.v+r.d/2]].map(q=>p.reg.frame.world(...q));
+    for (const e of ringEdges(ring)) {
+      if (o.facade && top-o.y0>5 && r.w*r.d>110) facadeQuad(sink,e,0,e.len,o.y0,top,{floorH:(top-o.y0)/Math.max(1,Math.round((top-o.y0)/o.facade.floorH)),bay:o.facade.bay,style:o.facade.style,colour:o.facade.colour,seed:p.seed},'far');
+      else wall(sink,(s,y)=>e.F(s,y),[[0,o.y0],[e.len,o.y0],[e.len,top],[0,top]],o.colour,PLAIN,0,0);
+    }
+    cap(sink.buf('bldgFar','far',false),ring,[],top-.3,o.roof,ROOFED,true,p.reg.frame);
+  }
+}
+
+function farBlock(sink,p,tile,plan) {
+  const {kind,finish,style,reg}=p,g=gradeAlong(tile,reg.ring),edges=ringEdges(reg.ring,p),base=g.lo-.4;
+  const roof=finish.roof?farRoof(finish.roof.code,finish.roof.colour):[.2,.2,.2],front=groundAtFront(tile,edges,g);
+  switch (kind) {
+    case 'tower': case 'midrise': case 'office': case 'hotel': {
+      const s=finish,parent=p.b.part?plan.byId.get(p.b.parentId):null,gg=parent?gradeAlong(tile,parent.reg.ring):g,floor=Math.max(p.b.part?Math.max(front,gg.hi-1.5):front+.05,gg.hi-1.5);
+      const y0=floor+(p.b.minHeight || 0),top=Math.max(y0+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,height:p.massing.height ?? 12,seen:Boolean(p.f.seen)}},floor)),h=top-floor;
+      const ground=(p.b.minHeight || 0)<1.5,podium=ground && h>9?Math.min(5.2,h*.4):0,parapet=h>30?1.2:.9,body=top-parapet-.1,fs=s.style+s.clad*16;
+      const levels=Math.max(1,Math.round((body-y0-podium)/s.floorH)),fh=(body-y0-podium)/levels,ring=coarse(reg.ring,h>40?.35:.6);
+      for (const e of ringEdges(ring,p)) {
+        if (ground) {
+          const n=Math.max(1,Math.round(e.len/4.8)),c=farWall(s.baseCode,s.baseColour);
+          if (podium) polygon(sink.buf('bldgFar','far',false),[e.F(0,base),e.F(e.len,base),e.F(e.len,y0+podium),e.F(0,y0+podium)],c,(_,i)=>[i%3?n:0,((i<2?base:y0+podium)-y0)/podium],[byte(.74),byte((podium-1.1)/podium),byte(.03),e.role==='rear'?0:4]);
+          else wall(sink,(q,y)=>e.F(q,y),[[0,base],[e.len,base],[e.len,y0],[0,y0]],farWall(WALL.concrete,[.25,.24,.22]),PLAIN,0,0);
+        }
+        facadeQuad(sink,e,0,e.len,y0+podium,top,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed:p.seed},'far',body-y0-podium);
+      }
+      cap(sink.buf('bldgFar','far',false),ring,[],top-parapet,roof,ROOFED,true,reg.frame);
+      const plant=p.b.part || roofLevels(p)?.raised.length?null:penthouse(p,h);
+      if (plant) {
+        const r=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>reg.frame.world(plant.u+a*plant.w/2,plant.v+b*plant.d/2));
+        for (const e of ringEdges(r)) wall(sink,(q,y)=>e.F(q,y),[[0,top-parapet],[e.len,top-parapet],[e.len,top+plant.rise],[0,top+plant.rise]],farWall(plant.code,plant.colour),PLAIN,0,0);
+        cap(sink.buf('bldgFar','far',false),r,[],top+plant.rise,scale(roof,.9),ROOFED,true,reg.frame);
+      }
+      if (!p.b.part) decks(sink,p,{y0:top-parapet,colour:farWall(s.code,s.colour),roof,facade:{floorH:s.floorH,bay:s.bay,style:fs,colour:s.colour}});
+      return;
+    }
+    case 'apartment': {
+      const floor=Math.max(front+.16,g.hi-.9),{solids,eave,ST,top,storeys}=apartmentSolids(p),{lower,upper}=finish.pal;
+      const c0=farWall(lower.code,lower.colour),c1=farWall(upper.code,upper.colour),split=lower===upper?Infinity:ST*Math.max(1,storeys>3?storeys-1:1);
+      if (solids) {
+        const place=placement(reg.frame,floor);
+        shell(sink,{place,solids,base:base-floor,fh:ST,floors:()=>storeys,role:side=>side===p.front?'front':side===(p.front+2)%4?'rear':'side',colour:()=>c0,split,above:c1,spacing:()=>3.95,window:()=>1.55,gable:()=>c1});
+        roofFacets(sink,place,envelope(solids),farRoof(style.roofCode,style.roof));
+      } else block(sink,p,{base,floor,top:floor+top,roofY:floor+eave,roof,colour:()=>c0,split,above:c1,upper:()=>split<Infinity?c1:c0,windows:e=>e.len>3?{bay:3.95,fh:ST,rows:storeys,w:1.55,h:1.5,sill:.7}:null});
+      return;
+    }
+    case 'parking': {
+      const floor=g.mean,levels=Math.max(1,p.massing.storeys),seen=p.obs?.good?p.obs.ground+p.f.height-floor:0,fh=seen>2.5?seen/levels:3.2,top=floor+levels*fh+1.05,c=farWall(WALL.concrete,finish.colour);
+      block(sink,p,{base,floor,top,roofY:top-1.05,roof,colour:()=>c,windows:()=>({bay:8.4,fh,rows:levels,w:7.6,h:fh-1.63,sill:1.08,bare:true})});
+      return;
+    }
+    case 'strip': case 'retail': case 'pad': case 'bigbox': case 'mainstreet': case 'warehouse': case 'school': case 'civic': case 'church': case 'barn': {
+      const floor=kind==='barn'?g.hi+.05:kind==='church'?Math.max(g.mean+.3,g.hi-.5):Math.max(front+.06,g.hi-1.1);
+      const code=kind==='church'?finish.church.code:finish.pal?.code ?? finish.code,colour=kind==='church'?finish.church.colour:finish.pal?.wall ?? finish.colour,c=farWall(code,colour);
+      const pitch=kind==='mainstreet'?null:kind==='church'?measuredPitch(p,floor,{over:.4,least:3}) ?? steep(p,kind):kind==='barn'?steep(p,kind):measuredPitch(p,floor);
+      const top=pitch?floor+pitch.eave:wallTop(p,floor,3.2),shop=['strip','retail','pad','mainstreet'].includes(kind),parapet=kind==='bigbox'?1:.7;
+      const windows=e=>shop && e.role==='front' && e.len>4?{bay:kind==='strip'?8.5:7.2,fh:Math.max(3.6,top-floor),rows:1,w:kind==='strip'?7:6,h:2.6,sill:.15,bare:true}:
+        (kind==='school' || kind==='civic') && e.len>5?{bay:3.6,fh:(top-floor-.8)/Math.max(1,p.massing.storeys),rows:Math.max(1,p.massing.storeys),w:2.1,h:1.6,sill:.95,bare:true}:null;
+      block(sink,p,{base,floor,top,roofY:pitch?undefined:top-parapet,roof,colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5});
+      if (pitch) {
+        const place=placement(reg.frame,floor),seam=kind==='barn' || kind==='warehouse';
+        roofFacets(sink,place,envelope(pitch.solids),seam?farRoof(ROOF.seam,finish.seam):farRoof(style.roofCode,style.roof));
+        for (const face of wallFaces(pitch.solids)) for (const q of face.spans) {
+          if (!q.ground || Math.abs(q.t0-q.t1)<.05) continue;
+          wall(sink,place.face(face.line),[[q.s0,pitch.eave-.02],[q.s1,pitch.eave-.02],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);
+        }
+      } else decks(sink,p,{y0:top-parapet,colour:c,roof});
+      return;
+    }
+    case 'canopy': {
+      const y=g.hi+(p.fuel?5:3.4);
+      block(sink,p,{base:y-(p.fuel?.95:.3),floor:y,top:y,roofY:y,roof,colour:()=>p.fuel?[.75,.74,.7]:[.25,.23,.2]});
+      return;
+    }
+    case 'tank': {
+      const h=Math.max(3,Math.min(26,p.f.height || Math.sqrt(p.f.area/Math.PI)*1.3));
+      block(sink,p,{base,floor:g.lo,top:g.lo+h,roofY:g.lo+h,roof:[.5,.49,.46],colour:()=>[.5,.49,.46],eps:.7});
+      return;
+    }
+    case 'garage': case 'shed': case 'strip-garage': {
+      const floor=g.hi+.04,h=kind==='shed'?2.2:2.6,W=p.reg.box[2]-p.reg.box[0],D=p.reg.box[3]-p.reg.box[1],solids=pitchedSolids(p,{eave:h,slope:Math.min(p.district.pitch,2.4/(Math.min(W,D)/2)),over:.25,cover:.9});
+      const c=farWall(style.code,style.wall);
+      if (solids) {
+        const place=placement(reg.frame,floor);
+        shell(sink,{place,solids,base:base-floor,fh:2.7,floors:()=>0,role:()=>'side',colour:()=>c,spacing:()=>3,window:()=>0});
+        roofFacets(sink,place,envelope(solids),farRoof(style.roofCode,style.roof));
+        return;
+      }
+      block(sink,p,{base,floor,top:floor+h,roofY:floor+h,roof:farRoof(style.roofCode,style.roof),colour:()=>c});
+      return;
+    }
+    default: {
+      // Ring houses, rows and triple-deckers.
+      const slab=isSlab(tile.region) && kind!=='rowhouse',site=houseFloor(tile,reg.ring,p.door,slab),floor=site.floor,n=Math.max(1,Math.round(p.massing.storeys)),flat=p.flat || kind==='rowhouse' || kind==='tripledecker';
+      const measured=p.obs?.good?p.obs.eave-p.lift:0,fh=p.obs?.good && p.obs.flat?Math.max(2.5,(measured-.05)/n):kind==='house'?2.74:2.95,top=flat && measured>2.6?measured+.3:n*fh+(flat?.35:.02),c=farWall(finish.code,finish.colour);
+      const {ring}=block(sink,p,{base:site.lo-.4,floor,top:floor+top,roofY:flat?floor+top-.4:undefined,roof,colour:()=>c,windows:e=>e.len>2 && e.role!=='side'?{bay:kind==='house'?3:1.9,fh,rows:n,w:1.1,h:1.5,sill:.7}:null});
+      if (!flat) {
+        const local=ring.map(q=>reg.frame.local(...q)),span=Math.min(reg.box[2]-reg.box[0],reg.box[3]-reg.box[1]),r=polygonRoof(local,top,Math.min(p.district.pitch,3.1/(span/2)),p.district.over,triangulate,offset);
+        roofFacets(sink,placement(reg.frame,floor),r.pieces,farRoof(style.roofCode,style.roof));
+      }
+    }
+  }
+}
+function steep(p,kind) {
+  const eave=kind==='church'?Math.max(4.2,Math.min(8,p.massing.height*.62)):Math.max(3.6,p.massing.height*.68);
+  const solids=pitchedSolids(p,{eave,slope:kind==='church'?.85:.42,over:.35,cover:.9,maxRise:kind==='church'?7:5});
+  return solids && {solids,eave:Math.min(...solids.map(s=>s.eave))};
+}
+
+/** Distant shells of the tile's own buildings. `tile` needs vectors, region and height (or rawHeight). */
+export function generateFarBuildings(input) {
+  const tile=input.height?input:{...input,height:input.rawHeight,buildingPlan:input.buildingPlan};
+  const plan=input.buildingPlan ?? planBuildings(input),sink=new Sink(),classes={},errors=[];
+  for (const recipe of plan.buildings) {
+    if (!recipe.owned || recipe.kind==='shed' && recipe.f.area<14) continue;
+    const before=sink.counts().far,p=hydrate(recipe);
+    try {
+      if (p.design) farHouse(sink,p,tile);else farBlock(sink,p,tile,plan);
+    } catch (error) {errors.push(`far ${p.id} ${p.kind}: ${error.stack ?? error}`);}
+    const c=classes[p.kind] ??= {count:0,far:0};
+    c.count++;c.far+=sink.counts().far-before;
+  }
+  const {meshes}=sink.output();
+  return {meshes,instances:[],colliders:[],meta:{classes,errors}};
+}
+export {createContext,SIDE,floorsFor,area};

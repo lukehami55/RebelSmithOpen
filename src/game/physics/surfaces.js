@@ -1,0 +1,21 @@
+// What each ground surface does to tyres, feet and sound.
+//   grip   tyre friction relative to dry asphalt      drag  extra rolling deceleration, m/s2 per m/s up to 12 m/s
+//   rough  suspension shake 0..1                      step  footstep family
+const table={
+  road:{grip:1,drag:0,rough:0,step:'hard',dust:0},
+  parking:{grip:1,drag:0,rough:.02,step:'hard',dust:0},
+  driveway:{grip:.98,drag:0,rough:.04,step:'hard',dust:0},
+  curb:{grip:.95,drag:0,rough:.05,step:'hard',dust:0},
+  sidewalk:{grip:.96,drag:0,rough:.05,step:'hard',dust:0},
+  path:{grip:.86,drag:.02,rough:.12,step:'hard',dust:.1},
+  deck:{grip:.9,drag:0,rough:.1,step:'wood',dust:0},
+  gravel:{grip:.66,drag:.12,rough:.4,step:'gravel',dust:1},
+  sand:{grip:.5,drag:.2,rough:.25,step:'gravel',dust:.8},
+  dirt:{grip:.64,drag:.14,rough:.35,step:'gravel',dust:.9},
+  ground:{grip:.6,drag:.28,rough:.35,step:'grass',dust:.35},
+  grass:{grip:.6,drag:.28,rough:.35,step:'grass',dust:.3},
+  water:{grip:.4,drag:.6,rough:.2,step:'water',dust:0},
+  building:{grip:.95,drag:0,rough:0,step:'hard',dust:0},
+};
+export const surfaceOf=name=>table[name] ?? table.ground;
+export const isPaved=name=>{const s=table[name];return !!s && s.grip>=.94;};

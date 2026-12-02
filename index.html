@@ -2,140 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#121914">
-  <meta name="description" content="Fly through reconstructed U.S. landscapes.">
-  <title>Fieldwork 3D · Terrain viewer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Drive, walk or fly any address in the United States, built live from national survey data.">
+  <title>Fieldwork 3D</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/fieldwork/style.css">
 </head>
 <body>
-  <main id="app">
-    <div id="viewport">
-      <canvas id="scene" aria-label="Interactive landscape. Drag to look around." tabindex="0"></canvas>
-      <button id="flight-menu-button" class="icon-button flight-menu-button" type="button" aria-label="Open flight menu" aria-haspopup="dialog" aria-controls="menu" aria-expanded="false" title="Flight menu (Esc / Xbox Menu)">
-        <span class="menu-glyph" aria-hidden="true"></span>
-      </button>
-      <div class="touch-controls" aria-label="Touch flight controls">
-        <div class="touch-row">
-          <button data-move="a" aria-label="Fly left">←</button><button data-move="w" aria-label="Fly forward">↑</button>
-          <button data-move="s" aria-label="Fly backward">↓</button><button data-move="d" aria-label="Fly right">→</button>
-        </div>
-        <div class="touch-row">
-          <button data-move="shift" aria-label="Descend">−</button><button data-move=" " aria-label="Ascend">+</button>
-        </div>
-      </div>
-      <section id="world-gate" class="world-gate" data-phase="building" aria-labelledby="gate-title">
-        <div class="gate-content">
-          <span class="terrain-mark gate-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-          <div class="gate-status" role="status" aria-live="polite">
-            <h1 id="gate-title">Building your location…</h1>
-            <p id="gate-detail">Preparing terrain and aerial detail.</p>
-          </div>
-          <div id="gate-progress" class="gate-progress" aria-hidden="true"></div>
-          <div class="gate-actions">
-            <button id="open-map-only" type="button" class="primary" hidden>Open map-only view</button>
-            <button id="gate-location" type="button" class="quiet">Choose another location</button>
-          </div>
-        </div>
-      </section>
-    </div>
-    <dialog id="menu" aria-labelledby="menu-title">
-      <header class="menu-header">
-        <span class="terrain-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-        <div><h2 id="menu-title">Fieldwork<span>.</span></h2><p id="location">Plymouth Creek Playfield</p></div>
-        <button id="close-menu" type="button" class="icon-button close-button" aria-label="Close flight menu" title="Close menu">×</button>
-      </header>
-      <div class="tabs" role="tablist" aria-label="Flight menu">
-        <button id="tab-location" data-tab="location" role="tab" aria-selected="true" aria-controls="panel-location" type="button">Location</button>
-        <button id="tab-flight" data-tab="flight" role="tab" aria-selected="false" aria-controls="panel-flight" tabindex="-1" type="button">Flight</button>
-        <button id="tab-controls" data-tab="controls" role="tab" aria-selected="false" aria-controls="panel-controls" tabindex="-1" type="button">Controls</button>
-        <button id="tab-diagnostics" data-tab="diagnostics" role="tab" aria-selected="false" aria-controls="panel-diagnostics" tabindex="-1" type="button">Diagnostics</button>
-      </div>
-      <section class="menu-panel" id="panel-location" role="tabpanel" aria-labelledby="tab-location">
-        <form id="search" autocomplete="off">
-          <label for="query">U.S. address or coordinates</label>
-          <div class="search-row">
-            <input id="query" name="location" type="search" placeholder="Enter an address or lat, lon" required>
-            <button type="submit" class="primary">Go</button>
-          </div>
-          <p id="search-status" class="note" role="status"></p>
-          <div id="results" hidden></div>
-        </form>
-        <button id="show-pin-map" class="pin-toggle" type="button" aria-controls="pin-panel" aria-expanded="false">Drop a pin</button>
-        <div id="pin-panel" hidden>
-          <canvas aria-label="Location map. Click to place a pin or use arrow keys to move the center." tabindex="0"></canvas>
-          <div class="pin-actions">
-            <button type="button" data-map-out aria-label="Zoom out">−</button>
-            <button type="button" data-map-in aria-label="Zoom in">+</button>
-            <output aria-live="polite"></output>
-            <button type="button" class="primary" data-map-confirm>Fly here</button>
-          </div>
-          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
-        </div>
-        <div class="destinations">
-          <h3>Quick locations</h3>
-          <div class="presets" aria-label="Sample locations">
-            <button type="button" data-place="zachary" aria-pressed="false">Zachary Playfield</button>
-            <button type="button" data-place="plymouth" aria-pressed="true">Plymouth, MN</button>
-            <button type="button" data-place="tulsa" aria-pressed="false">Tulsa, OK</button>
-          </div>
-          <p id="coords" class="coordinates">45.02283, −93.46383</p>
-        </div>
-      </section>
-      <section class="menu-panel" id="panel-flight" role="tabpanel" aria-labelledby="tab-flight" hidden>
-        <div class="speed-label"><label for="speed">Flight speed</label><output id="speed-label" for="speed">24 m/s</output></div>
-        <input id="speed" type="range" min="2" max="85" step="1" value="24">
-        <h3>Camera view</h3>
-        <div class="segments" aria-label="Camera view">
-          <button id="flyover" type="button" aria-pressed="true">Flyover</button>
-          <button id="eye" type="button" aria-pressed="false">Eye level</button>
-          <button id="overhead" type="button" aria-pressed="false">Overhead</button>
-        </div>
-        <button id="fullscreen" type="button" class="fullscreen-button">Enter fullscreen</button>
-      </section>
-      <section class="menu-panel" id="panel-controls" role="tabpanel" aria-labelledby="tab-controls" hidden>
-        <div class="control-guides">
-          <div>
-            <h3>Xbox controller</h3>
-            <dl><dt>Left stick</dt><dd>Fly</dd><dt>Right stick</dt><dd>Look</dd>
-              <dt>LT / RT</dt><dd>Descend / ascend</dd><dt>Hold LB</dt><dd>Drone sprint</dd>
-              <dt>Menu (☰)</dt><dd>Open / close menu</dd><dt>D-pad / A / B</dt><dd>Navigate / select / close</dd></dl>
-          </div>
-          <div>
-            <h3>Mouse and keyboard</h3>
-            <dl><dt>WASD / arrows</dt><dd>Fly</dd><dt>Mouse drag</dt><dd>Look</dd>
-              <dt>Shift / Space</dt><dd>Descend / ascend</dd>
-              <dt>E</dt><dd>Eye level</dd><dt>Esc</dt><dd>Open / close menu</dd></dl>
-          </div>
-        </div>
-      </section>
-      <section class="menu-panel" id="panel-diagnostics" role="tabpanel" aria-labelledby="tab-diagnostics" hidden>
-        <h3>Geometry comparison</h3>
-        <div class="segments" aria-label="Geometry mode">
-          <button type="button" data-layer="base" aria-pressed="false">Base only</button>
-          <button type="button" data-layer="refined" aria-pressed="true">Image-refined</button>
-        </div>
-        <p id="refinement" class="note">Checking nearby aerial imagery.</p>
-        <label class="check"><input id="highlight" type="checkbox" disabled> Highlight inferred pavement</label>
-        <label class="check"><input id="show-landmarks" type="checkbox" checked> Show reconstructed map landmarks</label>
-        <details>
-          <summary>Landmark sources and coverage</summary>
-          <p class="note">Locations and outlines come from Overture and OpenFreeMap. Models may use estimated dimensions, representative materials, or example playground equipment inside a mapped boundary.</p>
-          <p id="landmark-types" class="note"></p>
-          <p id="landmark-pending" class="note"></p>
-        </details>
-        <dl id="stats" class="stats"></dl>
-        <p id="source-issues" class="note"></p>
-        <div class="diagnostic-actions">
-          <button id="copy-stats" type="button">Copy diagnostics</button>
-          <button id="capture-audit" type="button">Save visual audit</button>
-          <button id="copy-view" type="button">Copy view link</button>
-          <a href="./ATTRIBUTION.txt" target="_blank" rel="noopener">Data and attribution</a>
-        </div>
-      </section>
-    </dialog>
-  </main>
-  <script type="module" src="/fieldwork/app.js"></script>
+  <canvas id="scene" tabindex="0" aria-label="World view"></canvas>
+  <div id="hud"></div>
+  <script type="module" src="/src/main.js"></script>
 </body>
 </html>

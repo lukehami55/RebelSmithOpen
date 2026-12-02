@@ -1,0 +1,43 @@
+// Recreation kit: courts, diamonds, fields, tracks, playgrounds, pools, golf, docks and park furniture.
+//
+//   recreationRegions(tile)   flat surfaces the ground stage owns, a partition: [{kind, outer, holes, finish}]
+//                             kind 'pool' is a hole: the kit draws water, walls and coping there itself
+//   recreationPads(tile)      [{outline, plane, ease}] for grade.applyPads, so built surfaces are level
+//   generateRecreation(tile)  {meshes, instances, colliders, meta}, after the ground stage
+import {overlaps} from '../../data/geography.js';
+import {boundsOf} from './geometry.js';
+import {readRecreation} from './read.js';
+import {planFurniture,planRecreation} from './plan.js';
+import {assemble} from './assemble.js';
+import {planeOf} from './grade.js';
+
+const cache=new WeakMap();
+export function recreationPlan(tile) {
+  if (!cache.has(tile)) cache.set(tile,planRecreation(readRecreation(tile),tile));
+  return cache.get(tile);
+}
+
+export function recreationRegions(tile) {
+  return recreationPlan(tile).recipes.flatMap(r=>r.regions).filter(g=>overlaps(boundsOf(g.outer),tile.padded));
+}
+
+export function recreationPads(tile) {
+  return recreationPlan(tile).recipes.filter(r=>r.level).flatMap(r=>{
+    if (r.kind==='pool') return [{outline:r.outline,plane:planeOf(tile.rawHeight,r.outline.outer,0),ease:3.5}];
+    if (r.kind==='playground') return [{outline:r.outline,plane:planeOf(tile.rawHeight,r.outline.outer,.03),ease:4}];
+    // A pad's regions share one outline: the largest.
+    const g=r.regions.reduce((a,b)=>!a || size(b)>size(a)?b:a,null);
+    return g?[{outline:{outer:g.outer,holes:[]},plane:planeOf(tile.rawHeight,g.outer,.015),ease:3.5}]:[];
+  });
+}
+const size=g=>{const b=boundsOf(g.outer);return (b[2]-b[0])*(b[3]-b[1]);};
+
+export function generateRecreation(tile) {
+  const plan=recreationPlan(tile),furniture=planFurniture(tile,plan),near=plan.recipes.filter(r=>touches(r,tile.bounds));
+  return assemble([...near,furniture],tile);
+}
+function touches(r,bounds) {
+  if (r.dock || r.pools) return true;
+  const points=[...r.regions.flatMap(g=>g.outer),...r.pieces.map(p=>[p.x,p.z]),...r.paint.flatMap(p=>p.points ?? p.shape),...r.fences.flatMap(f=>f.posts)];
+  return points.length>0 && overlaps(boundsOf(points),bounds,2);
+}

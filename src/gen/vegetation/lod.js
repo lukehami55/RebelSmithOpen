@@ -1,0 +1,274 @@
+// Draws all resident vegetation. Distance alone decides what is drawn: ranges are
+// fixed, buffers grow instead of capping, and the shader cross-fades every tier.
+// Impostors are static per tile; only the close tiers are refilled each frame.
+import * as THREE from 'three';
+import {STRIDE} from '../../core/packets.js';
+import {measureAmbient} from './ambient.js';
+import {FAR_KIND} from './far-trees.js';
+import {TREES} from './species.js';
+
+const CELL=32;
+const BUCKETS=24;
+const SHRUB_SHADOW=70;
+
+// Prototype attributes are shared by many instanced geometries: detach them before
+// disposing one, or three deletes GL buffers the others still use.
+function release(geometry) {
+  for (const key of ['position','normal','uv','vegData']) geometry.deleteAttribute(key);
+  geometry.setIndex(null);
+  geometry.dispose();
+}
+
+/** Growable instanced mesh fed from packet rows. */
+class Pool {
+  constructor(parent,geometry,material,{shadow=null,prepass=null,name=''}={}) {
+    this.base=geometry;
+    this.count=0;
+    this.mesh=new THREE.Mesh(new THREE.InstancedBufferGeometry(),material);
+    Object.assign(this.mesh,{frustumCulled:false,matrixAutoUpdate:false,name,castShadow:!!shadow,receiveShadow:!shadow,renderOrder:2});
+    if (prepass) {
+      this.first=new THREE.Mesh(this.mesh.geometry,prepass);
+      Object.assign(this.first,{frustumCulled:false,matrixAutoUpdate:false,name:name+':depth',renderOrder:1});
+      parent.add(this.first);
+    }
+    this.allocate(128);
+    if (shadow) {
+      // Present only in shadow maps: the main pass draws no instances of it.
+      this.mesh.customDepthMaterial=shadow;
+      this.mesh.onBeforeShadow=()=>{this.mesh.geometry.instanceCount=this.count;};
+      this.mesh.onBeforeRender=()=>{this.mesh.geometry.instanceCount=0;};
+    }
+    parent.add(this.mesh);
+  }
+  allocate(capacity) {
+    const old=this.data,g=new THREE.InstancedBufferGeometry();
+    this.capacity=capacity;
+    this.data=new Float32Array(capacity*STRIDE);
+    if (old) this.data.set(old);
+    for (const key of ['position','normal','uv','vegData']) g.setAttribute(key,this.base.getAttribute(key));
+    g.setIndex(this.base.index);
+    this.buffer=new THREE.InstancedInterleavedBuffer(this.data,STRIDE,1);
+    this.buffer.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('iPlace',new THREE.InterleavedBufferAttribute(this.buffer,4,0));
+    g.setAttribute('iScale',new THREE.InterleavedBufferAttribute(this.buffer,4,4));
+    g.setAttribute('iTint',new THREE.InterleavedBufferAttribute(this.buffer,4,8));
+    g.instanceCount=0;
+    release(this.mesh.geometry);
+    this.mesh.geometry=g;
+    if (this.first) this.first.geometry=g;
+  }
+  push(source,o) {
+    if (this.count===this.capacity) this.allocate(this.capacity*2);
+    const d=this.data,q=this.count++*STRIDE;
+    for (let k=0;k<STRIDE;k++) d[q+k]=source[o+k];
+  }
+  flush(visibleInMain) {
+    const g=this.mesh.geometry;
+    this.mesh.visible=this.count>0;
+    if (this.first) this.first.visible=this.mesh.visible;
+    g.instanceCount=visibleInMain?this.count:0;
+    if (!this.count) return;
+    this.buffer.clearUpdateRanges();
+    this.buffer.addUpdateRange(0,this.count*STRIDE);
+    this.buffer.needsUpdate=true;
+  }
+}
+
+export class VegetationLod {
+  constructor({scene,prototypes,shadows=true}) {
+    this.prototypes=prototypes;
+    this.scene=scene;
+    this.shadows=shadows;
+    this.environment=null;
+    this.group=new THREE.Group();
+    this.group.name='vegetation';
+    scene.add(this.group);
+    this.tiles=new Map();
+    this.arriving=new Map();
+    this.cells=[];
+    this.frustum=new THREE.Frustum();
+    this.matrix=new THREE.Matrix4();
+    this.sphere=new THREE.Sphere();
+    this.buckets=Array.from({length:BUCKETS},()=>[]);
+    this.kinds={};
+    for (const form of Object.values(prototypes.forms)) {
+      const last=form.tiers.at(-1);
+      this.kinds[form.name]={form,reach:last.range.w,
+        pools:form.tiers.map(t=>new Pool(this.group,t.geometry,t.material,{prepass:t.prepass,name:`veg:${form.name}:${t.name}`})),
+        shadow:shadows && form.shadow?new Pool(this.group,form.shadow.geometry,last.material,{shadow:form.shadow.depth,name:`veg:${form.name}:shadow`}):null};
+    }
+    this.quad=new THREE.PlaneGeometry(1,1);
+    this.stats={cells:0,instances:0,ms:0};
+  }
+
+  /** packets: InstancePacket[] from generateVegetation for one tile. Unknown kinds are ignored. */
+  addTile(key,packets) {
+    this.removeTile(key);
+    const cells=new Map(),trees=[],distant=[];
+    for (const {kind:named,count,data} of packets) {
+      if (named===FAR_KIND) {
+        for (let i=0;i<count;i++) distant.push([this.prototypes.impostor.index[TREES[data[i*STRIDE+7]]],data.subarray(i*STRIDE,i*STRIDE+STRIDE)]);
+        continue;
+      }
+      const kind=named.replace(/^veg:/,''),k=this.kinds[kind];
+      if (!k) continue;
+      const tint=k.form.tint;
+      for (let i=0;i<count;i++) {
+        const o=i*STRIDE,id=`${kind}:${Math.floor(data[o]/CELL)},${Math.floor(data[o+2]/CELL)}`;
+        let cell=cells.get(id);
+        if (!cell) cells.set(id,cell={kind:k,rows:[]});
+        const row=data.slice(o,o+STRIDE);
+        if (tint) for (let c=0;c<3;c++) row[8+c]*=tint[c];
+        cell.rows.push(row);
+        if (k.form.group==='tree') trees.push([this.prototypes.impostor.index[kind],row]);
+      }
+    }
+    const list=[];
+    for (const {kind,rows} of cells.values()) {
+      const data=new Float32Array(rows.length*STRIDE);
+      const box=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+      let tall=0,stretch=0;
+      rows.forEach((row,i)=>{
+        data.set(row,i*STRIDE);
+        const h=kind.form.height*row[5],w=h*.8+2;
+        for (let a=0;a<3;a++) {box[a]=Math.min(box[a],row[a]-(a===1?1:w));box[a+3]=Math.max(box[a+3],row[a]+(a===1?h+1:w));}
+        tall=Math.max(tall,h);
+        stretch=Math.max(stretch,this.stretch(kind.form,row[5]));
+      });
+      const x=(box[0]+box[3])/2,y=(box[1]+box[4])/2,z=(box[2]+box[5])/2;
+      list.push({tile:key,kind,data,count:rows.length,x,y,z,r:Math.hypot(box[3]-x,box[4]-y,box[5]-z),reach:kind.reach*stretch});
+    }
+    this.cells.push(...list);
+    const meshes=[];
+    if (trees.length) meshes.push(this.impostors(key,trees,this.prototypes.impostor.material));
+    if (distant.length) meshes.push(this.impostors(key,distant,this.prototypes.impostor.farMaterial));
+    this.tiles.set(key,{meshes});
+  }
+
+  stretch(form,scaleY) {return Math.min(1.3,Math.max(.5,form.height*scaleY/form.reference));}
+
+  /** Adapter for render/instancer.js `external`: {'veg:': lod.external()} */
+  external() {
+    return {add:(key,packet)=>{
+      const list=this.arriving.get(key);
+      if (list) list.push(packet);else this.arriving.set(key,[packet]);
+    },remove:key=>{this.arriving.delete(key);this.removeTile(key);}};
+  }
+
+  impostors(key,trees,material) {
+    const g=new THREE.InstancedBufferGeometry(),data=new Float32Array(trees.length*STRIDE),index=new Float32Array(trees.length);
+    const box=new THREE.Box3(),p=new THREE.Vector3();
+    // Coarse order along a diagonal keeps overdraw even from any side.
+    trees.forEach(([form,row],i)=>{
+      data.set(row,i*STRIDE);
+      index[i]=form;
+      box.expandByPoint(p.set(row[0],row[1],row[2]));
+      box.expandByPoint(p.set(row[0],row[1]+40,row[2]));
+    });
+    g.setIndex(this.quad.index);
+    g.setAttribute('position',this.quad.getAttribute('position'));
+    g.setAttribute('normal',this.quad.getAttribute('normal'));
+    g.setAttribute('uv',this.quad.getAttribute('uv'));
+    const buffer=new THREE.InstancedInterleavedBuffer(data,STRIDE,1);
+    g.setAttribute('iPlace',new THREE.InterleavedBufferAttribute(buffer,4,0));
+    g.setAttribute('iScale',new THREE.InterleavedBufferAttribute(buffer,4,4));
+    g.setAttribute('iTint',new THREE.InterleavedBufferAttribute(buffer,4,8));
+    g.setAttribute('iForm',new THREE.InstancedBufferAttribute(index,1));
+    g.instanceCount=trees.length;
+    g.boundingBox=box.expandByScalar(12);
+    g.boundingSphere=box.getBoundingSphere(new THREE.Sphere());
+    const mesh=new THREE.Mesh(g,material);
+    Object.assign(mesh,{matrixAutoUpdate:false,receiveShadow:true,castShadow:this.shadows && material===this.prototypes.impostor.material,renderOrder:3,name:`veg:impostor:${key}`});
+    mesh.customDepthMaterial=this.prototypes.impostor.shadow;
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  removeTile(key) {
+    const tile=this.tiles.get(key);
+    if (!tile) return;
+    for (const mesh of tile.meshes) {
+      this.group.remove(mesh);
+      release(mesh.geometry);
+    }
+    this.tiles.delete(key);
+    this.cells=this.cells.filter(c=>c.tile!==key);
+  }
+
+  /** Trees fade out between start and end metres. Tiles must be installed beyond `end` to arrive unseen. */
+  setHorizon(start,end) {this.prototypes.uniforms.uHorizon.value.set(start,end);}
+  /** Far trees (farTrees packets) appear where near trees leave and fade out between start and end metres. */
+  setFarLimit(start,end) {this.prototypes.uniforms.uFarLimit.value.set(start,end);}
+  /** Direction toward the sun: tree shadows are cast by cards that face it. */
+  setSun(direction) {this.prototypes.uniforms.uSun.value.copy(direction).normalize();}
+  /** Called by update() whenever scene.environment or its intensity changes. */
+  measureSky() {
+    const {scene,prototypes:{renderer,uniforms}}=this;
+    this.environment=scene.environment;this.intensity=scene.environmentIntensity;
+    if (scene.environment) measureAmbient(renderer,scene,uniforms);
+  }
+
+  /** Call once per frame with the rendering camera, before rendering. `time` in seconds drives wind only. */
+  update(camera,time=0) {
+    for (const [key,packets] of this.arriving) this.addTile(key,packets);
+    this.arriving.clear();
+    if (this.scene.environment!==this.environment || this.scene.environmentIntensity!==this.intensity) this.measureSky();
+    const started=performance.now(),{uniforms}=this.prototypes,eye=uniforms.uEye.value;
+    camera.updateMatrixWorld();
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    uniforms.uTime.value=time%3600;
+    this.matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.matrix,camera.coordinateSystem,camera.reversedDepth);
+    const {sphere,frustum,buckets}=this,kinds=Object.values(this.kinds);
+    for (const k of kinds) {
+      for (const p of k.pools) p.count=0;
+      if (k.shadow) k.shadow.count=0;
+    }
+    for (const b of buckets) b.length=0;
+    let instances=0,seen=0;
+    for (const c of this.cells) {
+      const dx=c.x-eye.x,dy=c.y-eye.y,dz=c.z-eye.z,far=Math.sqrt(dx*dx+dy*dy+dz*dz)-c.r;
+      if (c.kind.shadow && far<SHRUB_SHADOW) this.castFrom(c,eye);
+      if (far>c.reach) continue;
+      sphere.center.set(c.x,c.y,c.z);
+      sphere.radius=c.r;
+      if (!frustum.intersectsSphere(sphere)) continue;
+      buckets[Math.min(BUCKETS-1,Math.max(0,far/14|0))].push(c);
+    }
+    // Nearest cells first: their leaves hide what would otherwise be shaded behind.
+    for (const bucket of buckets) for (const c of bucket) {
+      const {data,count,kind:{form,pools}}=c,tiers=form.tiers;
+      seen++;
+      for (let i=0,o=0;i<count;i++,o+=STRIDE) {
+        const dx=data[o]-eye.x,dy=data[o+1]-eye.y,dz=data[o+2]-eye.z;
+        const s=form.height*data[o+5]/form.reference,d=Math.sqrt(dx*dx+dy*dy+dz*dz)/(s<.5?.5:s>1.3?1.3:s);
+        for (let t=0;t<tiers.length;t++) {
+          const r=tiers[t].range;
+          if (d>=r.x && d<=r.w) {pools[t].push(data,o);instances++;}
+        }
+      }
+    }
+    for (const k of kinds) {
+      for (const p of k.pools) p.flush(true);
+      k.shadow?.flush(false);
+    }
+    this.stats.cells=seen;
+    this.stats.instances=instances;
+    this.stats.ms=performance.now()-started;
+  }
+
+  castFrom(c,eye) {
+    const {data,count,kind}=c;
+    for (let i=0,o=0;i<count;i++,o+=STRIDE) {
+      const dx=data[o]-eye.x,dy=data[o+1]-eye.y,dz=data[o+2]-eye.z;
+      if (dx*dx+dy*dy+dz*dz<SHRUB_SHADOW*SHRUB_SHADOW) kind.shadow.push(data,o);
+    }
+  }
+
+  dispose() {
+    for (const key of [...this.tiles.keys()]) this.removeTile(key);
+    for (const k of Object.values(this.kinds)) for (const p of [...k.pools,k.shadow]) if (p) release(p.mesh.geometry);
+    this.quad.dispose();
+    this.group.removeFromParent();
+  }
+}

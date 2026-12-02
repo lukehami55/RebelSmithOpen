@@ -1,0 +1,97 @@
+// Plan: swimming pools, public and private. Also used by the yard kit for pools found in imagery.
+import {hashPoint,rng} from '../../core/rng.js';
+import {areaOf,boxCorners,boxesOverlap,cut,depthInside,grow,insideShape,makeFrame,rectFrame,ringArea,yawZ} from './geometry.js';
+import {runFence} from './fence.js';
+import {thin} from './read-playground.js';
+
+/** Round a coarse free-form outline. Rectangles keep their corners. */
+export function poolOutline(ring) {
+  const f=rectFrame(ring),fill=Math.abs(ringArea(ring))/(f.hu*f.hv*4);
+  let r=ring.slice();
+  if (fill>.9 || ring.length<5) return {ring:fill>.82?f.rect(-f.hu,-f.hv,f.hu,f.hv):r,frame:f,box:fill>.82};
+  for (let pass=0;pass<2 && r.length<60;pass++) r=r.flatMap((p,i)=>{const q=r[(i+1)%r.length];return [[p[0]*.75+q[0]*.25,p[1]*.75+q[1]*.25],[p[0]*.25+q[0]*.75,p[1]*.25+q[1]*.75]];});
+  return {ring:thin(r,.02),frame:f,box:false};
+}
+
+/** Read: how wide is the paved apron round a pool, and what tone? */
+export function readApron(tile,ring,limit=7) {
+  const out={width:null,l:150,cls:'grey'};
+  if (!tile.imagery) return out;
+  const shape={outer:ring,holes:[]},c=[0,0,0];
+  let width=0;
+  const tones=[];
+  for (let d=.8;d<=limit;d+=.6) {
+    const edge=grow(shape,d)[0]?.outer;
+    if (!edge) break;
+    let paved=0,n=0;
+    for (let i=0;i<edge.length;i++) {
+      const a=edge[i],b=edge[(i+1)%edge.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]),k=Math.max(1,Math.round(l/1.2));
+      for (let j=0;j<k;j++) {
+        const x=a[0]+(b[0]-a[0])*j/k,z=a[1]+(b[1]-a[1])*j/k,v=tile.imagery.ndvi(x,z);
+        if (v==null || !tile.imagery.color(x,z,c)) continue;
+        n++;
+        if (v<.1) {paved++;if (d<3) tones.push(c[0]*.21+c[1]*.72+c[2]*.07);}
+      }
+    }
+    if (!n || paved/n<.6) break;
+    width=d;
+  }
+  out.width=width;
+  if (tones.length) out.l=tones.sort((a,b)=>a-b)[tones.length>>1];
+  return out;
+}
+
+/** input: {id, ring, public, apron:{width,l}, avoid:[shapes], region, cage} */
+export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=true,furnish=true}) {
+  const {ring,frame:f,box}=poolOutline(source),shape={outer:ring,holes:[]},area=areaOf(shape),random=rng(hashPoint(f.x,f.z,71)),pieces=[],paint=[],fences=[];
+  const width=Math.max(isPublic?2.4:1.1,Math.min(isPublic?7:2.6,apron?.width ?? (isPublic?3.5:1.8)));
+  const tone=apron?.l ?? 150,finish=isPublic?'concrete':tone>172?'cooldeck':random()<(region?.warm?.5:.3)?'pavers':'concrete';
+  let deckShape=grow(shape,width,{round:!box})[0] ?? shape;
+  if (isPublic && !box) deckShape={outer:boxCorners(f,width),holes:[]};
+  const decks=cut(deckShape,shape,...avoid).filter(s=>areaOf(s)>1.5);
+  const regions=[{kind:'pool',outer:ring,holes:[],finish:'pool'},...decks.map(s=>({kind:'poolDeck',...s,finish}))];
+  const onDeck=(x,z,m=.3)=>decks.some(s=>depthInside(x,z,s)>m);
+  const edgeAt=(u,v)=>{
+    // Walk outward from inside the pool to its edge.
+    let last=0;
+    for (let t=0;t<=1.3;t+=.02) {const [x,z]=f.at(u*f.hu*t,v*f.hv*t);if (insideShape(x,z,shape)) last=t;}
+    return f.at(u*f.hu*last,v*f.hv*last);
+  };
+  const toward=(x,z,px,pz)=>{const l=Math.hypot(px-x,pz-z) || 1;return yawZ((px-x)/l,(pz-z)/l);};
+  const ladder=(u,v,kind='site.poolLadder')=>{const [x,z]=edgeAt(u,v),[cx,cz]=f.at(u*f.hu*.4,0);void cx;void cz;const yaw=toward(x,z,...f.at(u*f.hu*.75,v*f.hv*.2));pieces.push({kind,x,z,yaw,r:0});};
+  if (area>18) {
+    ladder(.62,1);
+    if (isPublic && f.hu>8) {ladder(-.62,1);ladder(.62,-1);}
+    else ladder(-.9,.15,'site.handRail');
+  }
+  // Lap lanes: tiles on the floor, floats on top.
+  const lanes=isPublic && box && f.hu>10.5 && f.hv>4.5?Math.floor(f.hv*2/2.2):0;
+  const lap=[];
+  for (let k=0;k<lanes;k++) lap.push({points:[f.at(-f.hu+1.6,-f.hv+(k+.5)*f.hv*2/lanes),f.at(f.hu-1.6,-f.hv+(k+.5)*f.hv*2/lanes)],width:.25,color:'blue'});
+  if (!isPublic && box && f.hu>5 && random()<.22) {const [x,z]=f.at(-f.hu-1.1,0);if (onDeck(x,z,.1)) pieces.push({kind:'site.diveBoard',x,z,yaw:yawZ(f.ux,f.uz),r:.3,h:.7});}
+  else if (f.hu>4.5 && random()<(isPublic?.45:.1)) {const [x,z]=f.at(f.hu*.2,-f.hv-.9);if (onDeck(x,z,.1)) pieces.push({kind:'site.poolSlide',x,z,yaw:toward(x,z,...f.at(f.hu*.2,0)),r:.5,h:2});}
+  if (furnish) {
+    // Loungers along the deck look at the water; an umbrella and a table break the row.
+    const spots=[],placed=[],want=isPublic?Math.min(18,Math.round(area/14)):2+Math.floor(random()*2);
+    for (const s of [1,-1]) for (let u=-f.hu*.85;u<=f.hu*.85;u+=isPublic?1.25:1.1) spots.push([u,s]);
+    for (const [u,s] of spots) {
+      if (placed.length>=want) break;
+      const back=Math.min(width-1,2.4),[x,z]=f.at(u,s*(f.hv+back));
+      if (!onDeck(x,z,.35) || back<.9) continue;
+      const body={x,z,ux:f.ux,uz:f.uz,hu:.4,hv:1.1};
+      if (depthInside(x,z,shape)>-1.1 || placed.some(p=>boxesOverlap(p,body))) continue;
+      placed.push(body);
+      const k=placed.length;
+      if (k%5===3) pieces.push({kind:'site.umbrella',x,z,yaw:random()*6,variant:pickScheme(f),r:.1,h:2.4});
+      else if (k%5===0 && isPublic) pieces.push({kind:'site.table',x,z,yaw:random()*6,variant:pickScheme(f),r:.6,h:.75});
+      else pieces.push({kind:'site.lounger',x,z,yaw:toward(x,z,...f.at(u,0))+Math.PI+Math.PI,variant:pickScheme(f),box:[.35,.95],h:.5,open:true});
+    }
+    if (isPublic && f.hu>8) for (const s of [-1,1]) {const [x,z]=f.at(0,s*(f.hv+1.2));if (onDeck(x,z,.2)) {pieces.push({kind:'site.guardChair',x,z,yaw:toward(x,z,...f.at(0,0)),r:.5,h:2});break;}}
+  }
+  if (isPublic && fence) {
+    const g=makeFrame(f.x,f.z,f.ux,f.uz,f.hu+width+.2,f.hv+width+.2),r=g.rect(-g.hu,-g.hv,g.hu,g.hv),skips=avoid.flatMap(a=>grow(a,.3));
+    for (let k=0;k<4;k++) fences.push(runFence({points:[r[k],r[(k+1)%4]],style:'iron',height:1.5,colour:'black',gate:k===0?{at:.5,width:1.2}:null,skip:(x,z)=>skips.some(a=>insideShape(x,z,a))}));
+  }
+  return {kind:'pool',id:String(id),regions,paint,pieces,fences:fences.filter(Boolean),pools:[{ring,depth:isPublic?1.7:1.5,lap}],level:true,outline:deckShape,deckFinish:finish};
+}
+const pickScheme=f=>[0,2,6,7][hashPoint(f.x,f.z,9)%4];

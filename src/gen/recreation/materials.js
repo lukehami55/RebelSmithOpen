@@ -1,0 +1,315 @@
+// Main thread. Materials for the recreation and yard kits:
+//   recPiece    instanced equipment (palette slots, finish classes)
+//   recFabric   instanced and meshed netting: chain link, sport nets, screens
+//   recBuild    generated walls, fences, coping and timber that follow an outline
+//   recSurface  flat regions the ground stage cuts (courts, infields, play surfaces, decks)
+//   recPaint    lines, draped a hair above a surface
+//   recPool     pool water with a tiled floor seen through it
+import * as THREE from 'three';
+import {SCHEMES,linear} from './palette.js';
+
+const NOISE=/* glsl */`
+float rHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float rNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(rHash(i),rHash(i+vec2(1,0)),f.x),mix(rHash(i+vec2(0,1)),rHash(i+vec2(1,1)),f.x),f.y);}
+float rFbm(vec2 p){return rNoise(p)*.55+rNoise(p*2.17+5.2)*.3+rNoise(p*4.6+1.7)*.15;}
+float rBand(float x,float a,float b,float w){w=max(w,1e-5);return clamp((x-a)/w+.5,0.,1.)-clamp((x-b)/w+.5,0.,1.);}
+// Filtered line of relative width t at each integer; fades to its mean when too small to see.
+float rLine(float x,float t,float w){float s=fract(x+.5)-.5;return mix(rBand(s,-t*.5,t*.5,w),t,smoothstep(.35,.8,w));}
+// Fine grain that disappears before it can shimmer.
+float rFine(vec2 p,float px){return px>.5?.5:mix(rNoise(p),.5,smoothstep(.22,.5,px));}
+`;
+const palette=()=>{
+  const out=[];
+  for (const scheme of SCHEMES) for (const c of scheme) out.push(new THREE.Vector3(...linear(c)));
+  return out;
+};
+
+function inject(m,key,{vertexPars='',vertex='',pars='',color='',rough='',uniforms={}}) {
+  m.onBeforeCompile=p=>{
+    Object.assign(p.uniforms,uniforms);
+    p.vertexShader=p.vertexShader.replace('#include <common>',`#include <common>\n${vertexPars}`)
+      .replace('#include <begin_vertex>',`#include <begin_vertex>\n${vertex}`);
+    p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\n${NOISE}\n${pars}\nfloat gRough=.8,gMetal=0.;vec3 gBump=vec3(0.);`)
+      .replace('#include <color_fragment>',color)
+      .replace('#include <roughnessmap_fragment>','float roughnessFactor=gRough;')
+      .replace('#include <metalnessmap_fragment>','float metalnessFactor=gMetal;')
+      .replace('#include <normal_fragment_maps>','normal=normalize(normal+(viewMatrix*vec4(gBump,0.)).xyz);');
+  };
+  m.customProgramCacheKey=()=>'rec-'+key;
+  m.name=key;
+  return m;
+}
+
+/** Instanced equipment. aVariant.x picks the colour scheme. */
+export function pieceMaterial() {
+  const uniforms={uScheme:{value:palette()}};
+  return inject(new THREE.MeshStandardMaterial({vertexColors:true}),'piece',{uniforms,
+    vertexPars:`attribute vec2 aVariant;uniform vec3 uScheme[${SCHEMES.length*6}];varying vec3 vTone;varying float vClass;varying vec3 vLocal;`,
+    vertex:/* glsl */`
+      vTone=color;vClass=uv.y;vLocal=position;
+      if (uv.x>.5) vTone=uScheme[int(clamp(aVariant.x,0.,${SCHEMES.length-1}.)+.5)*6+int(uv.x-.5)];
+      #ifdef USE_INSTANCING_COLOR
+      vTone*=instanceColor;
+      #endif`,
+    pars:'varying vec3 vTone;varying float vClass;varying vec3 vLocal;',
+    color:/* glsl */`
+      {
+        float px=fwidth(vLocal.x)+fwidth(vLocal.y)+fwidth(vLocal.z);
+        float broad=rNoise(vLocal.xz*2.1+vLocal.y*1.7);
+        vec3 c=mix(vTone,vec3(dot(vTone,vec3(.3,.6,.1))),.12)*(.93+.14*broad)*.74;
+        if (vClass<.5) {gRough=.62;}
+        else if (vClass<1.5) {gRough=.42;gMetal=.35;}
+        else if (vClass<2.5) {gRough=.36;c*=.97+.06*broad;}
+        else if (vClass<3.5) {
+          float g=rFine(vec2((vLocal.x+vLocal.z)*3.,vLocal.y*70.+vLocal.x*40.*step(abs(vLocal.y),-1.)),px*40.);
+          float b=rFine(vec2(vLocal.x*55.,vLocal.z*55.+vLocal.y*3.),px*40.);
+          c*=.84+.18*g+.14*b;gRough=.86;
+        }
+        else if (vClass<4.5) {gRough=.9;}
+        else if (vClass<5.5) {c*=.86+.28*rFine(vLocal.xz*31.+vLocal.y*23.,px*22.);gRough=.94;}
+        else {gRough=.8;}
+        // Contact grime just above the ground.
+        c*=mix(.72,1.,smoothstep(-.02,.22,vLocal.y));
+        diffuseColor.rgb=c;
+      }`});
+}
+
+/**
+ * Netting. uv is in metres; pattern in aPattern/aVariant: 0 chain link, 1 sport net, 2 goal net, 3 screen, 4 black link, 5 windscreen, 6 iron pickets.
+ * Blended, so threads melt to an even veil with distance instead of shimmering.
+ */
+export function fabricMaterial({instanced=false}={}) {
+  const m=new THREE.MeshStandardMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,vertexColors:false});
+  return inject(m,instanced?'fabric-i':'fabric',{
+    vertexPars:instanced?'attribute vec2 aVariant;varying vec3 vNet;':'attribute float aPattern;varying vec3 vNet;varying float vFar;',
+    vertex:instanced?/* glsl */`
+      { vec3 sx=vec3(instanceMatrix[0].xyz),sy=vec3(instanceMatrix[1].xyz);
+        vNet=vec3(uv.x*length(sx),uv.y*length(sy),floor(aVariant.x+.5)); }`:'vNet=vec3(uv,aPattern);vFar=1.-smoothstep(255.,355.,distance((modelMatrix*vec4(position,1.)).xyz,cameraPosition));',
+    pars:'varying vec3 vNet;'+(instanced?'':'varying float vFar;'),
+    color:/* glsl */`
+      {
+        float kind=floor(vNet.z+.5);
+        vec2 p=vNet.xy;
+        float cell=kind<.5?.055:kind<1.5?.045:kind<2.5?.12:kind<3.5?.018:kind<4.5?.06:kind<5.5?.02:.115;
+        float wire=kind<.5?.1:kind<1.5?.16:kind<2.5?.045:kind<3.5?.2:kind<4.5?.08:kind<5.5?.5:.15;
+        vec2 q=kind<.5?vec2(p.x+p.y,p.x-p.y)*.7071/cell:p/cell;
+        vec2 w=fwidth(q);
+        float a=1.-(1.-rLine(q.x,wire,w.x))*(1.-rLine(q.y,wire,w.y));
+        vec3 tone=kind<.5?vec3(.42,.44,.45):kind<1.5?vec3(.02):kind<2.5?vec3(.85):kind<3.5?vec3(.025):kind<4.5?vec3(.03):kind<5.5?vec3(.02,.07,.045):vec3(.012);
+        if (kind>5.5) a=rLine(q.x,wire,w.x); else if (kind>4.5) a=.9;
+        gRough=.55;gMetal=kind<.5?.4:0.;
+        diffuseColor=vec4(tone,a${instanced?'':'*vFar'});
+      }`});
+}
+
+/** Walls, fences, coping, timber: uv metres, color gamma 2, aBuild=(pattern, fade end). */
+export function buildMaterial() {
+  return inject(new THREE.MeshStandardMaterial({vertexColors:true}),'build',{
+    vertexPars:'attribute vec2 aBuild;varying vec3 vTone;varying vec2 vUvM,vBuild;varying vec3 vAt;',
+    vertex:'vTone=color*color;vUvM=uv;vBuild=aBuild;vAt=(modelMatrix*vec4(position,1.)).xyz;',
+    pars:'varying vec3 vTone;varying vec2 vUvM,vBuild;varying vec3 vAt;',
+    color:/* glsl */`
+      {
+        if (vBuild.y>0.) {
+          float k=1.-smoothstep(vBuild.y*.72,vBuild.y,distance(vAt,cameraPosition));
+          if (k<1. && k<=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))) discard;
+        }
+        float code=floor(vBuild.x+.5);
+        vec2 p=vUvM;
+        float px=max(fwidth(p.x),fwidth(p.y));
+        vec3 c=vTone*(.94+.12*rNoise(p*.8+vAt.xz*.21));
+        gRough=.7;
+        if (code<.5) {}
+        else if (code<1.5) {                               // vertical boards
+          float b=p.x/.14;
+          float id=floor(b),gap=rLine(b,.07,fwidth(b));
+          c*=.82+.3*rHash(vec2(id,7.));
+          c*=.88+.24*rFine(vec2(p.x*60.,p.y*2.2),px*45.);
+          c*=1.-.62*gap;
+          c*=mix(.72,1.,smoothstep(0.,.35,p.y));
+          gRough=.9;
+        } else if (code<2.5) {                             // concrete block
+          vec2 q=p/vec2(.4,.2);
+          q.x+=.5*mod(floor(q.y),2.);
+          vec2 w=fwidth(q);
+          float joint=max(rLine(q.x,.03,w.x),rLine(q.y,.06,w.y));
+          c*=.93+.14*rHash(floor(q));
+          c*=.93+.14*rFine(p*34.,px*28.);
+          c*=1.-.3*joint;
+          gRough=.95;
+        } else if (code<3.5) {                             // vinyl: wide boards, smooth
+          float b=p.x/.19;
+          c*=1.-.28*rLine(b,.05,fwidth(b));
+          gRough=.42;
+        } else if (code<4.5) {gRough=.4;gMetal=.45;}       // galvanised
+        else if (code<5.5) {                               // stone or concrete edge
+          c*=.86+.28*rFine(p*26.,px*22.);
+          c*=1.-.3*rLine(p.x/.6,.02,fwidth(p.x/.6));
+          gRough=.85;
+        } else if (code<6.5) {                             // planks running along uv.y, joints along x
+          float b=p.x/.145;
+          c*=.8+.34*rHash(vec2(floor(b),3.));
+          c*=.88+.24*rFine(vec2(p.x*55.,p.y*2.4),px*40.);
+          c*=1.-.7*rLine(b,.06,fwidth(b));
+          gRough=.85;
+        } else if (code<7.5) {                             // waterline tile
+          vec2 q=p/.15,w=fwidth(q);
+          c*=.8+.4*rHash(floor(q));
+          c=mix(c,vec3(.55,.6,.6),max(rLine(q.x,.06,w.x),rLine(q.y,.06,w.y))*.7);
+          gRough=.2;
+        } else if (code<8.5) {                             // rough timber
+          c*=.8+.35*rFine(vec2(p.x*3.,p.y*60.),px*45.);
+          gRough=.92;
+        } else {                                           // stucco
+          c*=.93+.14*rFine(p*24.,px*20.);
+          gRough=.95;
+        }
+        diffuseColor.rgb=c;
+      }`});
+}
+
+/** Flat regions. color gamma 2, uv=(pattern code, seed). World position drives the pattern. */
+export function surfaceMaterial() {
+  return inject(new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}),'surface',{
+    vertexPars:'varying vec3 vTone,vAt;varying vec2 vKind;',
+    vertex:'vTone=color*color;vKind=uv;vAt=(modelMatrix*vec4(position,1.)).xyz;',
+    pars:'varying vec3 vTone,vAt;varying vec2 vKind;',
+    color:/* glsl */`
+      {
+        vec2 w=vAt.xz;
+        float px=max(sqrt(length(dFdx(w))*length(dFdy(w)))*1.3,1e-4),code=floor(vKind.x+.5);
+        float broad=rFbm(w*.13+vKind.y),mid=rFbm(w*.9+vKind.y);
+        vec3 c=vTone;
+        gRough=.9;
+        if (code<.5) {                                    // acrylic court
+          c*=.92+.14*broad;c*=.95+.1*rFine(w*46.,px*46.);
+          c*=1.-.1*smoothstep(.62,.8,mid)*broad;
+          gRough=.82;
+        } else if (code<1.5) {                            // asphalt
+          c*=.84+.26*broad;c*=.8+.4*rFine(w*55.,px*55.);
+          float crack=smoothstep(.02,.0,abs(rFbm(w*.23+9.)-.5))*smoothstep(.3,.02,px);
+          c*=1.-.35*crack;
+        } else if (code<2.5) {                            // concrete, 1.5 m joints
+          vec2 q=w/1.5,f=fwidth(q);
+          c*=.9+.16*broad;c*=.95+.1*rFine(w*38.,px*38.);
+          c*=1.-.35*max(rLine(q.x,.012,f.x),rLine(q.y,.012,f.y));
+        } else if (code<3.5) {                            // pavers
+          vec2 q=w/vec2(.3,.15);q.x+=.5*mod(floor(q.y),2.);
+          vec2 f=fwidth(q);float fade=smoothstep(.9,.3,max(f.x,f.y));
+          c*=mix(1.,.82+.36*rHash(floor(q)),fade);
+          c*=1.-.45*max(rLine(q.x,.05,f.x),rLine(q.y,.08,f.y));
+          c*=.92+.14*broad;
+        } else if (code<4.5) {                            // brick
+          vec2 q=w/vec2(.21,.105);q.x+=.5*mod(floor(q.y),2.);
+          vec2 f=fwidth(q);float fade=smoothstep(.9,.3,max(f.x,f.y));
+          c*=mix(1.,.78+.44*rHash(floor(q)),fade);
+          c=mix(c,vec3(.3,.28,.25),max(rLine(q.x,.06,f.x),rLine(q.y,.1,f.y))*.7);
+        } else if (code<5.5) {                            // flagstone
+          vec2 q=w*1.35,id=floor(q),best=vec2(9.);vec2 pick=id;
+          for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) {
+            vec2 g=id+vec2(float(i),float(j)),o=g+.15+.7*vec2(rHash(g),rHash(g+17.3));
+            float d=distance(q,o);
+            if (d<best.x) {best.y=best.x;best.x=d;pick=g;} else best.y=min(best.y,d);
+          }
+          float far=smoothstep(.12,.5,px);
+          c*=mix(.8+.4*rHash(pick),1.,far);
+          c*=1.-.5*(1.-smoothstep(.03,.07,best.y-best.x))*(1.-far);
+        } else if (code<6.5) {                            // raked soil
+          c*=.88+.2*broad;c*=.9+.2*mid;c*=.86+.28*rFine(w*42.,px*42.);c*=.93+.14*rFine(w*8.,px*8.);
+          gRough=.97;
+        } else if (code<7.5) {                            // wood chips
+          mat2 m=mat2(.82,-.57,.57,.82);
+          float a=rFine(w*vec2(44.,15.),px*40.),b=rFine(m*w*vec2(14.,41.),px*38.),d=rFine(m*m*w*vec2(36.,17.)+7.,px*34.),e=rFine(w*6.3,px*7.);
+          float top=max(a,max(b,d));
+          c*=.42+.78*top+.22*e;c*=.84+.3*mid;
+          gRough=1.;gBump=vec3(a-b,0.,b-d)*.55*smoothstep(.05,.008,px);
+        } else if (code<8.5) {                            // poured rubber
+          float s=rFine(w*95.,px*95.);
+          c*=.9+.12*broad;c*=.84+.32*s;c*=.94+.1*rFine(w*7.,px*7.);
+          gRough=.92;
+        } else if (code<9.5) {                            // sand
+          c*=.9+.16*broad;c*=.9+.2*rFine(w*52.,px*52.);c*=.92+.14*rFine(w*9.,px*9.);
+          gBump=vec3(rFbm(w*4.)-.5,0.,rFbm(w*4.+31.)-.5)*.35*smoothstep(.12,.02,px);
+          gRough=1.;
+        } else if (code<10.5) {                           // synthetic turf
+          c*=.9+.16*mid;c*=.7+.6*rFine(w*70.,px*70.);c*=.9+.2*rFine(w*13.,px*13.);
+        } else if (code<11.5) {                           // mown grass
+          c*=.88+.2*broad;c*=.8+.4*rFine(w*34.,px*34.);c*=.92+.14*mid;
+        } else if (code<12.5) {                           // gravel
+          float s=rFine(w*30.,px*30.);
+          c*=.68+.6*s;c*=.9+.16*broad;gRough=1.;
+        } else if (code<13.5) {                           // deck boards
+          float b=(w.x*.0+w.y)/.145;
+          c*=.82+.32*rHash(vec2(floor(b),3.))*smoothstep(1.,.3,fwidth(b))+.16*smoothstep(.3,1.,fwidth(b));
+          c*=1.-.6*rLine(b,.06,fwidth(b));
+        } else {c*=.95+.1*mid;gRough=.3;}
+        diffuseColor.rgb=c;
+      }`});
+}
+
+export function paintMaterial() {
+  return inject(new THREE.MeshStandardMaterial({vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6}),'paint',{
+    vertexPars:'attribute vec3 aSide;varying vec3 vTone,vAt;varying float vWear,vCover;',
+    // A line never gets thinner than a pixel: it widens and pales instead, so it cannot crawl or blink out.
+    vertex:/* glsl */`
+      vTone=color*color;vWear=uv.x;vAt=(modelMatrix*vec4(position,1.)).xyz;vCover=1.;
+      float hw=abs(aSide.z);
+      if (hw>0.) {
+        float d=distance(vAt,cameraPosition);
+        vec3 v=(vAt-cameraPosition)/max(d,.01),s=vec3(aSide.x,0.,aSide.y);
+        float seen=length(s-dot(s,v)*v),need=.62*d/(projectionMatrix[1][1]*540.)/max(.07,seen),e=min(max(hw,need),hw*9.);
+        transformed+=s*sign(aSide.z)*(e-hw);
+        vCover=hw/e*(1.-smoothstep(420.,700.,d));
+      }`,
+    pars:'varying vec3 vTone,vAt;varying float vWear,vCover;',
+    color:/* glsl */`
+      {
+        float px=length(fwidth(vAt.xz));
+        float n=rFbm(vAt.xz*1.7)*.6+rFine(vAt.xz*37.,px*37.)*.4;
+        // Chalk on grass breaks up; court paint barely does. A fixed world pattern, fading to its mean.
+        float keep=vWear<=0.?1.:mix(smoothstep(vWear-.25,vWear+.1,n),1.-vWear*.35,smoothstep(.1,.5,px));
+        if (vWear>0. && keep<.3) discard;
+        diffuseColor=vec4(vTone*(.94+.1*n),vCover);
+        gRough=.85;
+      }`});
+}
+
+/** uv=(distance from the edge, depth). Opaque: the floor is found by following the refracted view ray. */
+export function poolMaterial(uniforms={}) {
+  const u={uTime:uniforms.uTime ?? uniforms.time ?? {value:0}};
+  return inject(new THREE.MeshStandardMaterial({roughness:.06,metalness:0}),'pool',{uniforms:u,
+    vertexPars:'varying vec3 vAt;varying vec2 vPool;',
+    vertex:'vAt=(modelMatrix*vec4(position,1.)).xyz;vPool=uv;',
+    pars:'varying vec3 vAt;varying vec2 vPool;uniform float uTime;',
+    color:/* glsl */`
+      {
+        vec2 w=vAt.xz;
+        float t=uTime*.35,px=length(fwidth(w));
+        vec2 s=vec2(rNoise(w*1.9+t)+rNoise(w*4.3-t*1.3)*.5,rNoise(w*1.9+37.-t)+rNoise(w*4.3+11.+t*1.2)*.5)-.75;
+        s*=smoothstep(.5,.04,px);
+        vec3 eye=normalize(vAt-cameraPosition);
+        vec3 down=refract(eye,normalize(vec3(s.x*.05,1.,s.y*.05)),.75);
+        float depth=mix(.5,vPool.y,smoothstep(0.,3.2,vPool.x));
+        vec2 f=w+down.xz/max(.18,-down.y)*depth;
+        vec2 q=f/.3,g=fwidth(q);
+        float grout=max(rLine(q.x,.05,g.x),rLine(q.y,.05,g.y));
+        vec3 tile=vec3(.50,.70,.74)*(.96+.08*rHash(floor(q))*smoothstep(1.,.3,max(g.x,g.y)));
+        tile=mix(tile,vec3(.62,.78,.8),grout*.5);
+        float path=depth/max(.2,-down.y)+depth;
+        vec3 c=tile*exp(-vec3(.62,.115,.055)*path*1.25);
+        // Sun through ripples
+        vec2 bend=vec2(rNoise(f*1.3+3.),rNoise(f*1.3+21.))*1.4;
+        float k1=abs(rNoise(f*3.1+bend+t)-.5),k2=abs(rNoise(f*3.7-bend-t*1.1+9.)-.5);
+        float web=smoothstep(.16,.0,k1)*.6+smoothstep(.13,.0,k2)*.5;
+        c*=.96+.17*web*smoothstep(.25,.03,px);
+        c*=mix(.62,1.,smoothstep(0.,.35,vPool.x));
+        diffuseColor.rgb=c*.95;
+        gRough=.07;
+        gBump=vec3(s.x,0.,s.y)*.045;
+      }`});
+}
+
+export function createRecreationMaterials({uniforms={}}={}) {
+  return {recSurface:surfaceMaterial(),recPaint:paintMaterial(),recBuild:buildMaterial(),recFabric:fabricMaterial(),recPool:poolMaterial(uniforms)};
+}

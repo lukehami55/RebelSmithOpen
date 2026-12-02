@@ -1,101 +1,30 @@
-Fieldwork 3D data and source attribution
+Fieldwork 3D: data, code and asset credits
 
-World Explorer, Jerry Xie (MIT), pinned at c224d1f05ffc6b5a32343c2ecace2f6d5db36e7d.
-https://github.com/axieyangb/world-explorer
-The complete upstream notice is available in World-Explorer-LICENSE.txt.
+DATA (read live in the browser)
+Overture Maps Foundation, base, buildings and transportation themes (ODbL 1.0), which include
+(c) OpenStreetMap contributors, Microsoft ML Buildings and other sources.
+https://docs.overturemaps.org/attribution/   https://www.openstreetmap.org/copyright
+OpenFreeMap / OpenMapTiles, (c) OpenStreetMap contributors (ODbL).
+USGS 3D Elevation Program: elevation and LiDAR point clouds (public domain). LiDAR is served by the
+USGS / Hobu Entwine archive on AWS Open Data.
+USDA National Agriculture Imagery Program via USGS The National Map, and the USGS Imagery basemap
+(public domain). Imagery is analysed as evidence; it is not displayed.
+Terrain Tiles on AWS (Mapzen / Tilezen Joerd; sources listed at https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
+Address search by Photon and Nominatim, (c) OpenStreetMap contributors.
 
-Folded grass blade shape, wind, field cover and corn row layout adapted from
-AskAlice/threejs-worldgen (Apache-2.0), pinned at a179054f90e714dea7bdb647176996c31ec657eb.
-https://github.com/AskAlice/threejs-worldgen/tree/a179054f90e714dea7bdb647176996c31ec657eb
-These are modified WebGL adaptations. The license is in Threejs-Worldgen-LICENSE.txt.
+CODE
+World Explorer, Jerry Xie (MIT): vector tile decoding and the local metre projection are adapted.
+See World-Explorer-LICENSE.txt. Project PLATEAU Tokyo demo by Yong Su (MIT) informed facade and light design.
+three.js, postprocessing, n8ao, clipper-lib, earcut, geotiff, pmtiles, proj4, lerc and laz-perf are bundled;
+see Third-Party-Licenses.txt.
 
-Citygen, hxtnv (MIT), pinned at 4a3391de7ff913b75f506447eef221a54e24ac49.
-https://github.com/hxtnv/citygen/tree/4a3391de7ff913b75f506447eef221a54e24ac49
-Road offsets, tangent arcs, and lot layout routines are adapted to mapped networks
-and USGS terrain. The complete upstream notice is in Citygen-LICENSE.txt.
-
-three-roads, alightinastorm (MIT), pinned at d0d21b82b68564bf6c1e4675eeb45e7a8ade274d.
-https://github.com/vibe-stack/three-roads/tree/d0d21b82b68564bf6c1e4675eeb45e7a8ade274d
-Stripe placement and dash interval functions are adapted from the mesher.
-See Three-Roads-LICENSE.txt.
-
-Roamwright, Enes Taylan (MIT), pinned at faef855bd2c13f9c57b1598190882567ea68df84.
-https://github.com/enestaylan/roamwright/tree/faef855bd2c13f9c57b1598190882567ea68df84
-The bridge frame planner is adapted to mapped endpoints and surveyed ground.
-See Roamwright-LICENSE.txt.
-
-EZ-Tree, Daniel Greenheck (MIT), pinned at dcf309bd86bd521083d9c70f01f2de45fdc7c457.
-https://github.com/dgreenheck/ez-tree/tree/dcf309bd86bd521083d9c70f01f2de45fdc7c457
-The branch, foliage geometry and preset code is used with Fieldwork materials.
-See EZ-Tree-LICENSE.txt.
-
-Tokyo, Yong Su (MIT), pinned at 1984760653e4800adeadcb3505b1e92347415dc3.
-https://github.com/jeantimex/tokyo/tree/1984760653e4800adeadcb3505b1e92347415dc3
-Carriageway width checks and rail centerline sampling are adapted to Fieldwork
-data. See Tokyo-LICENSE.txt.
-
-Three.js r161, Three.js Authors (MIT).
-https://github.com/mrdoob/three.js
-The Three.js HDR loader was retained from the Quality Kit with its import adapted.
-Bundled library licenses are in Third-Party-Licenses.txt.
-
-Overture Maps Foundation, release 2026-11-18.0.
-https://docs.overturemaps.org/attribution/
-The base, buildings and transportation themes are licensed under ODbL 1.0.
-The Overture release includes © OpenStreetMap contributors and other sources, including Microsoft ML Buildings. See the release attribution for contributor and source-specific terms.
-https://opendatacommons.org/licenses/odbl/1-0/
-
-OpenFreeMap and OpenMapTiles data © OpenStreetMap contributors (ODbL).
-https://openfreemap.org/
-https://www.openstreetmap.org/copyright
-
-Elevations from U.S. Geological Survey 3D Elevation Program (public domain), including the 3DEP Elevation ImageServer where needed.
-https://www.usgs.gov/3d-elevation-program/about-3dep-products-services
-
-USDA National Agriculture Imagery Program via USGS The National Map (public domain). The NAIP Imagery service is separate from the mixed NAIP Plus service. The viewer analyzes its georeferenced crops in a worker to reconstruct pavement edges, tree canopies, and recreation surfaces. Broad image color evidence can also guide representative roof finishes.
-https://catalog.data.gov/dataset/national-agriculture-imagery-program-naip-imagery
-
-2025 Cropland Data Layer, USDA National Agricultural Statistics Service (public domain).
-https://www.nass.usda.gov/Research_and_Science/Cropland/metadata/metadata_CDL25_FGDC-STD-001-1998.htm
-An unavailable crop classification can leave representative corn in vegetation-supported
-mapped farmland. Field density, row direction, and growth stage are illustrative.
-
-U.S. address search via Photon and Nominatim, using OpenStreetMap data.
-https://photon.komoot.io/
-https://nominatim.org/
-
-Compound roof massing, lawn appearance and lake ripple shading adapted from GoAnywhere Quality Kit, Twin Cities
-prototype contributors (MIT). See GoAnywhere-Quality-Kit-LICENSE.txt.
-Fieldwork surface and vegetation assets adapted from GoAnywhere Quality Kit.
-The licensed source assets below are compressed and scaled for Fieldwork.
-The source models are representative broadleaf forms placed at measured or
-estimated tree positions. Scans supply local surface response and tile detail.
-
-Grass Ground, Charlotte Baglioni / Poly Haven, CC0 1.0.
-The Quality Kit's diffuse, normal and roughness scans are repacked as WebP.
-https://polyhaven.com/a/grass_ground
-
-Concrete 034, Lennart Demes / ambientCG, CC0 1.0.
-https://ambientcg.com/a/Concrete034
-https://docs.ambientcg.com/license/
-
-Clean Asphalt and Weathered Plank Siding, Dimitrios Savva / Poly Haven, CC0 1.0.
-https://polyhaven.com/a/clean_asphalt
-https://polyhaven.com/a/weathered_plank_siding
-
-Dry Mud Field 001, Rob Tuytel and Rico Cilliers / Poly Haven, CC0 1.0.
-https://polyhaven.com/a/dry_mud_field_001
-
-Jacaranda Tree and Island Tree 02, Rob Tuytel and Rico Cilliers / Poly Haven.
-Tree Small 02, Rico Cilliers / Poly Haven. All CC0 1.0.
-https://polyhaven.com/a/jacaranda_tree
-https://polyhaven.com/a/island_tree_02
-https://polyhaven.com/a/tree_small_02
-https://polyhaven.com/license
-
-Table Mountain 1 (Pure Sky), Greg Zaal and Jarod Guest / Poly Haven, CC0 1.0.
-The original late-afternoon HDR from the Quality Kit drives the sky backdrop and prefiltered reflections.
-The late-afternoon light settings and the lake's physical material are adapted from the Quality Kit.
-https://polyhaven.com/a/table_mountain_1_puresky
-
-Other Fieldwork landscape materials and tree meshes are generated in code.
+ASSETS
+Sky: Kloofendal 48d Partly Cloudy (Pure Sky), Greg Zaal and Jarod Guest / Poly Haven, CC0.
+Ground scans: Poly Haven (grass_ground, clean_asphalt, sand_01 and others) and ambientCG (Grass004,
+Concrete034 and others), CC0.
+Vegetation, building and recreation assets: see assets/*/SOURCES.md.
+Player car: Car Concept, Eric Chadwick / Darmstadt Graphics Group GmbH, 2024, CC BY 4.0 (normalised and rigged).
+Drone: CesiumDrone, (c) 2017, 2018 Analytical Graphics, Inc., mesh and textures by Ed Mackey, CC BY 4.0.
+Carbine and arms: M4A1 by nisu / 3DModelsCC0 and FPS arms by para (MakeHuman), CC0.
+People: built from MakeHuman CC0 assets.
+Full game asset notes and licence texts: assets/game/SOURCES.md.

@@ -1,0 +1,163 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {WALLS,ROOFS,nearestIndex} from './palette.js';
+import {solid,heightAt,topAt,ridgeOf,within} from './roof.js';
+import {fitRoofs} from './rooffit.js';
+import {readRoof} from './read.js';
+import {decomposeSkew} from './skew.js';
+import {frame,inside} from './poly.js';
+import {generateBuildings,generateFarBuildings,planBuildings} from './index.js';
+import {regionAt} from '../../core/region.js';
+
+const turn=(ring,a,x=0,z=0)=>ring.map(([u,v])=>[x+u*Math.cos(a)-v*Math.sin(a),z+u*Math.sin(a)+v*Math.cos(a)]);
+const B=(id,outer,extra={})=>{
+  const xs=outer.map(p=>p[0]),zs=outer.map(p=>p[1]);
+  let s=0;
+  outer.forEach((p,i)=>{const q=outer[(i+1)%outer.length];s+=p[0]*q[1]-q[0]*p[1];});
+  return {id,outer,holes:[],box:[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)],area:Math.abs(s)/2,part:false,height:5,minHeight:0,levels:0,kind:'',...extra};
+};
+function tile(buildings,{lat=45,lon=-93,lidar=null,slope=.03}={}) {
+  const zero={};
+  for (const k of ['paths','rails','water','streams','woods','land','zones','parking','pitches','pools','playgrounds','farmland','wetland','sand','golf','crossings','stops','signals','treeRows','landmarks','trees']) zero[k]=[];
+  const line=z=>({id:'r'+z,cls:'residential',service:'',points:[[-64,z],[320,z]],box:[-64,z,320,z],bridge:false,level:0}),height=(x,z)=>100+x*slope;
+  return {key:'0,0',tx:0,tz:0,bounds:[0,0,256,256],padded:[-64,-64,320,320],origin:{},seed:1,region:regionAt(lat,lon),
+    vectors:{...zero,buildings,nearBuildings:buildings,roads:[line(0),line(64),line(128),line(192)]},imagery:null,rawHeight:height,height,lidar};
+}
+const L=[[0,0],[16,0],[16,9],[10,9],[10,14],[0,14]];
+const street=()=>Array.from({length:12},(_,i)=>B('h'+i,turn(L,(i%3)*.02,8+(i%6)*38,i<6?14:84),{height:4+i%3}));
+
+// Planes as the LiDAR stage reports them, cut from known solids.
+function scan(solids,f,ground) {
+  const planes=[];
+  solids.forEach(s=>s.planes.forEach(p=>{
+    let poly=[];
+    const [u0,v0,u1,v1]=s.box;
+    const pts=[];
+    for (let u=u0+.25;u<u1;u+=.4) for (let v=v0+.25;v<v1;v+=.4) if (within(s,u,v) && Math.abs(heightAt(s,u,v)-(p[0]*u+p[1]*v+p[2]))<1e-6 && topAt(solids,u,v)<heightAt(s,u,v)+1e-6) pts.push([u,v]);
+    if (pts.length<8) return;
+    poly=hull(pts);
+    // World plane y = a x + b z + c.
+    const a=p[0]*f.c-p[1]*f.s,b=p[0]*f.s+p[1]*f.c,c=p[2]-a*f.cx-b*f.cz+ground;
+    planes.push({a,b,c,area:pts.length*.16,pitch:Math.atan(Math.hypot(p[0],p[1]))*180/Math.PI,azimuth:0,polygon:poly.map(q=>f.world(...q)),points:pts.length});
+  }));
+  const eave=Math.min(...solids.map(s=>s.eave)),ridge=Math.max(...solids.map(ridgeOf)),flat=planes.every(p=>p.pitch<9);
+  return {ground,eave,ridge,p95:ridge,eaveY:ground+eave,ridgeY:ground+ridge,shape:flat?'flat':'pitched',flat,axis:flat?null:f.angle,pitch:planes[0].pitch,planes,confidence:.8,points:400,treeCover:0};
+}
+function hull(list) {
+  const s=[...list].sort((p,q)=>p[0]-q[0] || p[1]-q[1]),half=input=>{
+    const out=[];
+    for (const p of input) {
+      while (out.length>1 && (out.at(-1)[0]-out.at(-2)[0])*(p[1]-out.at(-2)[1])-(out.at(-1)[1]-out.at(-2)[1])*(p[0]-out.at(-2)[0])<=0) out.pop();
+      out.push(p);
+    }
+    out.pop();
+    return out;
+  };
+  return [...half(s),...half(s.reverse())];
+}
+
+test('a fitted roof recovers axis, hips, pitch and eave',()=>{
+  const f=frame(40,-30,.5),id=s=>s;
+  for (const [axis,hip,slope,eave] of [['u',[true,true],.5,5.4],['v',[false,false],.75,2.9],['u',[false,true],10/24,3.2]]) {
+    const truth=[solid({rect:[0,0,14,10],eave,slope,axis,type:'gable',hip})],obs=readRoof(scan(truth,f,100),f,140);
+    const fit=fitRoofs([solid({rect:[0,0,14,10],eave:2.7,slope:.42,axis:axis==='u'?'v':'u',type:'gable',hip:[false,false]})],obs,id),s=fit.solids[0];
+    assert.equal(s.axis,axis);
+    assert.deepEqual(s.hip,hip);
+    assert.ok(Math.abs(s.slope-slope)<.03 && Math.abs(s.eave-eave)<.15,`${s.slope} ${s.eave}`);
+    assert.ok(fit.after<.1);
+  }
+});
+
+test('a plain rectangle is cut where a tall body meets a low garage',()=>{
+  const f=frame(0,0,0),truth=[solid({rect:[0,0,11,9],eave:5.5,slope:.5,axis:'u',type:'gable'}),solid({rect:[11,0,18,9],eave:2.8,slope:.5,axis:'u',type:'gable'})];
+  const fit=fitRoofs([solid({rect:[0,0,18,9],eave:5.5,slope:.5,axis:'u',type:'gable'})],readRoof(scan(truth,f,50),f,162),s=>s);
+  const e=fit.solids.map(s=>s.eave).sort((a,b)=>a-b);
+  assert.ok(fit.solids.length>=2 && Math.abs(e[0]-2.8)<.3 && Math.abs(e.at(-1)-5.5)<.3,JSON.stringify(e));
+  assert.ok(fit.after<fit.before*.35);
+});
+
+test('low confidence planes are ignored',()=>{
+  const f=frame(0,0,0),truth=[solid({rect:[0,0,14,10],eave:5,slope:.5,axis:'u',type:'gable'})],r={...scan(truth,f,0),confidence:.3};
+  const obs=readRoof(r,f,140);
+  assert.equal(obs.good,false);
+  assert.equal(obs.planes.length,0);
+});
+
+test('a bent plan becomes wings at their own angles',()=>{
+  const ring=[[0,0],[14,0],[14+9*Math.cos(.7),9*Math.sin(.7)],[14+9*Math.cos(.7)-8*Math.sin(.7),9*Math.sin(.7)+8*Math.cos(.7)],[14-3.1,8],[0,8]];
+  const d=decomposeSkew(ring);
+  assert.ok(d && d.wings.length>=2 && d.coverage>.88,JSON.stringify(d && d.coverage));
+  assert.ok(Math.abs(Math.abs(d.wings[0].rot-d.wings[1].rot)-.7)<.1 || Math.abs(Math.abs(d.wings[0].rot-d.wings[1].rot)-(Math.PI/2-.7))<.1);
+  const main=solid({rect:d.wings[0].rect,rot:d.wings[0].rot,eave:3,slope:.4,axis:'u',type:'gable'});
+  assert.ok(inside(main.poly.reduce((s,p)=>s+p[0],0)/4,main.poly.reduce((s,p)=>s+p[1],0)/4,ring));
+});
+
+const has=(list,c)=>list.some(e=>e.every((v,k)=>Math.abs(v-c[k])<1e-9));
+test('every wall and roof colour is a palette entry',()=>{
+  const walls=[...Object.values(WALLS).flat()],roofs=Object.values(ROOFS).flat();
+  for (const [lat,lon] of [[45,-93],[33.3,-111.8],[28,-82.5],[42.3,-71],[30,-97],[34,-118.3]]) {
+    const kinds=['','','retail','office','industrial','school','church','apartments','parking','terrace','barn','hotel'];
+    const t=tile(kinds.map((kind,i)=>B('k'+i+lat,turn([[0,0],[18+i,0],[18+i,11+i%4],[0,11+i%4]],.1*i,10+(i%4)*55,14+Math.floor(i/4)*64),{kind,height:5+i})),{lat,lon});
+    // A bright red roof in the photo may only choose among what roofs come in.
+    t.imagery={color:()=>[200,40,40],ndvi:()=>-.1};
+    for (const p of planBuildings(t).buildings) {
+      const s=p.style,f=p.finish;
+      for (const c of [s.wall,s.wainscot?.colour,s.gable?.colour,s.accent?.colour,f.pal?.wall,f.pal?.lower?.colour,f.pal?.upper?.colour,f.pal?.base?.colour].filter(Boolean)) assert.ok(has(walls,c),p.kind);
+      for (const c of [s.roof,f.roof?.colour,f.seam].filter(Boolean)) assert.ok(has(roofs,c) || has(Object.values(ROOFS).flat(),c),p.kind);
+      if (f.colour && p.kind!=='barn') assert.ok(has(walls,f.colour) || has([s.wall],f.colour),p.kind+' facade');
+    }
+  }
+  assert.equal(nearestIndex(ROOFS.membrane,[.7,.7,.68]),0);
+});
+
+test('recipes are plain data, and finishes do not depend on evidence that may be missing',()=>{
+  const a=planBuildings(tile(street())),b=tile(street());
+  structuredClone(a.buildings);
+  // Same houses, but with measured roofs: shapes may change, finishes may not.
+  const f=frame(0,0,0);
+  b.lidar={canopies:[],roofs:Object.fromEntries(b.vectors.buildings.map(h=>[h.id,scan([solid({rect:[h.box[0],h.box[1],h.box[2],h.box[3]],eave:5.6,slope:.5,axis:'u',type:'gable'})],f,100)])),stats:{absentBuildings:[]}};
+  const c=planBuildings(b);
+  a.buildings.forEach((p,i)=>{
+    assert.deepEqual(p.style.wall,c.buildings[i].style.wall);
+    assert.deepEqual(p.style.roof,c.buildings[i].style.roof);
+    assert.equal(p.model.tone,c.buildings[i].model.tone);
+  });
+});
+
+test('absent buildings are dropped',()=>{
+  const t=tile(street());
+  t.lidar={canopies:[],roofs:{},stats:{absentBuildings:['h3']}};
+  assert.ok(!planBuildings(t).byId.has('h3'));
+});
+
+test('next-door houses never share a model',()=>{
+  const ps=planBuildings(tile(street())).buildings;
+  let same=0,pairs=0;
+  for (const a of ps) for (const b of ps) if (a!==b && Math.hypot(a.center[0]-b.center[0],a.center[1]-b.center[1])<34) {pairs++;same+=Number(a.model.tone===b.model.tone);}
+  assert.ok(same<=pairs*.12,`${same}/${pairs}`);
+});
+
+test('far shells are cheap, in place and the right height',()=>{
+  const t=tile([...street(),B('r',[[20,150],[60,150],[60,172],[20,172]],{kind:'retail',height:6}),B('o',[[90,150],[120,150],[120,172],[90,172]],{kind:'office',height:22})]);
+  const far=generateFarBuildings(t),near=generateBuildings(t);
+  assert.deepEqual(far.meta.errors,[]);
+  for (const [k,c] of Object.entries(far.meta.classes)) assert.ok(c.far/c.count<=(k==='house'?70:120),`${k} ${c.far/c.count}`);
+  const top=out=>Math.max(...out.meshes.filter(m=>m.material!=='bldgDetail').map(m=>m.bounds[4]));
+  assert.ok(Math.abs(top(far)-top(near))<3.5);
+  for (const m of far.meshes) {
+    assert.equal(m.lod,'far');
+    for (let i=0;i<m.index.length;i+=3) {
+      const P=m.position,N=m.normal,[a,b,c]=[m.index[i]*3,m.index[i+1]*3,m.index[i+2]*3];
+      const u=[P[b]-P[a],P[b+1]-P[a+1],P[b+2]-P[a+2]],v=[P[c]-P[a],P[c+1]-P[a+1],P[c+2]-P[a+2]],n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...n);
+      if (l>1e-4) assert.ok((n[0]*N[a]+n[1]*N[a+1]+n[2]*N[a+2])/(l*32767)>.4);
+    }
+  }
+});
+
+test('frontage tells the ground stage where walks begin',()=>{
+  for (const s of planBuildings(tile(street())).frontage) {
+    assert.ok(s.door.lift>0 && s.door.walk.width>0);
+    const d=Math.hypot(s.door.walk.x-s.door.x,s.door.walk.z-s.door.z);
+    assert.ok(Math.abs(d-s.door.stoop.reach)<1e-6);
+  }
+});

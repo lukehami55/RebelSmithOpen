@@ -1,0 +1,294 @@
+// Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
+// every building its regular footprint, class, massing, finishes, pieces and frontage.
+// Recipes are plain data; hydrate() adds the frame and random stream for assembly.
+import {hashString,hashPoint,rng} from '../../core/rng.js';
+import {area as ringArea,inside,centroid,edgeDistance,orientedBox,frame as makeFrame} from './poly.js';
+import {regularize,extentOf} from './regularize.js';
+import {decomposeSkew} from './skew.js';
+import {classify,massing,FAMILY} from './classify.js';
+import {createContext,lotSides} from './context.js';
+import {districtStyle,roofSample,MODELS} from './style.js';
+import {finishOf} from './finishes.js';
+import {designHouse,designTownhouse,floorLift,storeysFor} from './houseplan.js';
+import {readRoof} from './read.js';
+import {SIDE} from './roof.js';
+
+export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
+const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
+export const isSlab=region=>SLAB.has(region.biome);
+const REACH_ROAD=44;
+const median=list=>{if (!list.length) return 0;const s=list.slice().sort((a,b)=>a-b);return s[s.length>>1];};
+const boxGap=(a,b)=>Math.max(0,Math.max(a[0]-b[2],b[0]-a[2]),Math.max(a[1]-b[3],b[1]-a[3]));
+const key=b=>`${b.part?'p':''}${b.id}:${Math.round(b.box[0]*2)},${Math.round(b.box[1]*2)},${b.minHeight}`;
+const round=b=>{
+  if (b.outer.length<8) return false;
+  const w=b.box[2]-b.box[0],d=b.box[3]-b.box[1];
+  return Math.abs(w-d)<.2*Math.max(w,d) && Math.abs(b.area/(w*d)-.785)<.06;
+};
+const measure=b=>{
+  const o=orientedBox(b.outer);
+  return {len:o.w,wid:o.d,fill:b.area/Math.max(1,o.w*o.d)};
+};
+
+function features(b,ctx,shape,tile) {
+  const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2,m=shape.get(b);
+  let touching=0,bigger=false,gap=40,count=0;
+  const areas=[];
+  for (const n of ctx.nearBuildings(x,z,40)) {
+    if (n===b || n.id===b.id) continue;
+    const nx=(n.box[0]+n.box[2])/2,nz=(n.box[1]+n.box[3])/2;
+    if (Math.hypot(nx-x,nz-z)>46) continue;
+    count++;
+    if (n.area>48) areas.push(n.area);
+    const g=boxGap(b.box,n.box);
+    if (n.area>=b.area*1.5 && g<13 && n.area>55) bigger=true;
+    if (g<3 && n.area>30) {
+      let close=Infinity;
+      for (const p of n.outer) close=Math.min(close,edgeDistance(p[0],p[1],b.outer));
+      for (const p of b.outer) close=Math.min(close,edgeDistance(p[0],p[1],n.outer));
+      gap=Math.min(gap,close);
+      if (close<.7) touching++;
+    }
+  }
+  const roads=ctx.roadsNear(x,z,REACH_ROAD+Math.max(m.len,10)/2);
+  const main=roads.filter(r=>r.weight>=.35).sort((a,b2)=>a.d/a.weight-b2.d/b2.weight)[0];
+  const aisles=ctx.aislesNear(b.box,20),zone=ctx.zoneAt(x,z),medianArea=median(areas);
+  const f={id:b.id,area:b.area,...m,verts:b.outer.length,height:b.height,levels:Math.round(b.levels || 0),kind:b.kind,part:b.part,
+    round:round(b),zone,near:{count,medianArea,bigger,gap,touching},
+    lot:{parking:0,aisles:aisles.length},road:{cls:main?.road.cls==='service'?main.road.service || 'service':main?.road.cls ?? '',dist:main?.d ?? 99},
+    alley:roads.some(r=>r.road.service==='alley' && r.d<30),dense:count>=7 && medianArea<165,region:tile.region,x,z,seed:hashString(String(b.id))};
+  let perimeter=0;
+  for (let i=0;i<24;i++) {
+    const a=i/24*Math.PI*2,rx=x+Math.cos(a)*((b.box[2]-b.box[0])/2+9),rz=z+Math.sin(a)*((b.box[3]-b.box[1])/2+9);
+    perimeter+=Number(ctx.inParking(rx,rz));
+  }
+  f.lot.parking=perimeter/24;
+  return {f,roads,aisles};
+}
+
+/** Which of the four sides faces the street (or lot). */
+function streetSide(kind,reg,box,roads,lots) {
+  const f=reg.frame,[u0,v0,u1,v1]=box,[cx,cz]=f.world((u0+u1)/2,(v0+v1)/2),score=[0,0,0,0];
+  for (const r of roads) {
+    if (!r.weight) continue;
+    const dx=r.x-cx,dz=r.z-cz,l=Math.hypot(dx,dz) || 1,[du,dv]=f.localDir(dx/l,dz/l);
+    const half=[(u1-u0)/2,(v1-v0)/2,(u1-u0)/2,(v1-v0)/2];
+    SIDE.forEach(([nu,nv],i)=>{
+      const dot=du*nu+dv*nv;
+      if (dot>.35) score[i]+=r.weight*dot*dot*Math.exp(-Math.max(0,l-half[i])/(RESIDENTIAL.has(kind)?13:22));
+    });
+  }
+  if (lots) lots.forEach((s,i)=>{score[i]+=s*(RESIDENTIAL.has(kind)?.12:1.15);});
+  // A row of shops opens along its length, never at an end.
+  if (kind==='strip' || kind==='bigbox') {
+    const len=[v1-v0,u1-u0,v1-v0,u1-u0],most=Math.max(...len);
+    len.forEach((l,i)=>{score[i]*=(l/most)**(kind==='strip'?1.6:.8);});
+  }
+  let best=0;
+  for (let i=1;i<4;i++) if (score[i]>score[best]) best=i;
+  return {side:best,score};
+}
+
+const cache=new WeakMap();
+
+/** -> {buildings:[recipe], frontage:[...], byId:Map} */
+export function planBuildings(tile) {
+  if (tile.buildingPlan) return tile.buildingPlan;
+  if (cache.has(tile)) return cache.get(tile);
+  const ctx=createContext(tile),owned=new Set(tile.vectors.buildings.map(key)),absent=new Set(tile.lidar?.stats?.absentBuildings ?? []);
+  const list=[...(tile.vectors.nearBuildings ?? tile.vectors.buildings)],have=new Set(list.map(key));
+  for (const b of tile.vectors.buildings) if (!have.has(key(b))) list.push(b);
+  const shape=new Map(list.map(b=>[b,measure(b)]));
+  const downtown=list.filter(b=>b.height>26 || b.levels>=8 || b.part && b.height>20).length>=4;
+  const records=[];
+  for (const b of list) {
+    // Gone since it was mapped.
+    if (b.towerReplacement || b.area<5.5 || b.outer.length<3 || absent.has(b.id)) continue;
+    const r=features(b,ctx,shape,tile);
+    r.b=b;r.f.downtown=downtown;
+    r.reg=regularize(b.outer);
+    if (r.reg.ring.length<3 || Math.abs(ringArea(r.reg.ring))<4) continue;
+    if (!r.reg.orthogonal && b.area>70 && b.area<1400) skewed(r);
+    r.reg.box=extentOf(r.reg.local);
+    r.obs=b.part?null:readRoof(tile.lidar?.roofs?.[b.id],r.reg.frame,b.area);
+    if (r.obs) {
+      // A flat roof is as high as its main deck; what stands on it is added as pieces.
+      const deck=r.obs.levels?.find(l=>l.area>b.area*.18);
+      r.f.height=deck?deck.y+.5:r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,b.area<480?9:4.5);r.f.seen={eave:r.obs.eave,ridge:r.obs.ridge,flat:r.obs.flat,good:r.obs.good};
+      // Storeys counted on a mast or a spire are worthless; storeys that fit the roof are kept.
+      if (r.f.levels && Math.abs(r.f.levels*3.3-r.obs.ridge)>r.obs.ridge*.6) r.f.levels=0;
+    }
+    r.f.tall=r.f.height || b.levels*3.6;
+    records.push(r);
+  }
+  markMobileHomes(records);
+  // Some sources report heights far above any house. Trust the pattern, not the number.
+  const small=records.filter(r=>!r.obs && r.f.height>0 && !r.f.levels && r.f.area>85 && r.f.area<480 && r.f.near.count>3 && !r.f.zone.commercial && !r.f.zone.industrial).map(r=>r.f.height);
+  const dense=records.some(r=>r.f.dense),typical=median(small);
+  const expect=({florida:4.6,desert:4.6,california:5,hawaii:4.6,texas:5.2})[tile.region.biome] ?? 5.6;
+  const scale=small.length>5 && typical>(dense?10.4:7.6)?expect/typical:1;
+  if (scale<1) for (const r of records) if (!r.obs && r.f.height<30 && !r.f.levels) r.f.height*=scale;
+  for (const r of records) {
+    r.f.rowStoreys=rng(hashPoint(Math.floor(r.f.x/60),Math.floor(r.f.z/60),5))()<.3?3:2;
+    r.kind=classify(r.f);
+    r.raw=hashString('m'+r.b.id)%MODELS;
+  }
+  const plans=records.map(r=>planOne(r,tile,ctx,records,owned)).filter(Boolean);
+  const result={buildings:plans,frontage:plans.map(frontage),byId:new Map(plans.map(p=>[p.id,p]))};
+  for (const p of plans) strip(p);
+  cache.set(tile,result);
+  return result;
+}
+
+// Parts at different angles: take the main part's direction as the building's own.
+function skewed(r) {
+  const first=decomposeSkew(r.reg.local);
+  if (!first || first.coverage<.88) return;
+  const turn=first.wings[0].rot,f=makeFrame(r.reg.frame.cx,r.reg.frame.cz,r.reg.frame.angle+turn);
+  r.reg={...r.reg,frame:f,local:r.reg.ring.map(q=>f.local(...q))};
+  r.skew={...first,wings:first.wings.map(w=>({...w,rot:w.rot-turn}))};
+}
+
+function markMobileHomes(records) {
+  const slim=records.filter(r=>/static_caravan|trailer|mobile/.test(r.f.kind) || r.f.wid>3.2 && r.f.wid<8.8 && r.f.len/r.f.wid>1.9 && r.f.area>48 && r.f.area<190 && r.f.fill>.6 && r.f.near.touching===0 && r.f.near.gap>1.4 &&
+    (r.f.height===0 && r.f.kind!=='house' || r.f.height>0 && r.f.height<5));
+  for (const r of slim) {
+    let n=0;
+    for (const o of slim) if (o!==r && Math.hypot(o.f.x-r.f.x,o.f.z-r.f.z)<40) n++;
+    r.f.mobile=/static_caravan|trailer|mobile/.test(r.f.kind) || n>=4 && n>=r.f.near.count*.4 && (/service|driveway|unknown|^$/.test(r.f.road.cls) || Boolean(r.obs?.ridge<4.9));
+  }
+}
+
+function eraOf(f) {
+  const m=f.near.medianArea || f.area;
+  if (f.dense && m<150) return 'old';
+  if (m>210) return 'new';
+  return m<165?'mid':hashString(Math.floor(f.x/240)+','+Math.floor(f.z/240))%2?'mid':'new';
+}
+const sizeClass=a=>a<130?0:a<180?1:a<240?2:3;
+
+// Neighbours never repeat a model: of two alike within 34 m, the lesser hash moves on.
+function modelIndex(r,records) {
+  let k=r.raw,clash=0;
+  for (const o of records) {
+    if (o===r || o.raw!==r.raw || sizeClass(o.f.area)!==sizeClass(r.f.area) || Math.hypot(o.f.x-r.f.x,o.f.z-r.f.z)>34) continue;
+    if (o.f.seed<r.f.seed) clash++;
+  }
+  if (clash) k=(k+1+(clash-1)*2+r.f.seed%2)%MODELS;
+  return k;
+}
+
+function planOne(r,tile,ctx,records,owned) {
+  const {b,f,roads,aisles,kind,reg,obs,skew}=r,random=rng((f.seed^0x51ab)>>>0);
+  const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(kind));
+  const {side,score}=streetSide(kind,reg,reg.box,roads,lots);
+  const lift=floorLift(isSlab(tile.region) && kind!=='rowhouse');
+  const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),era=eraOf(f),district=districtStyle(f.x,f.z,tile.region,era,sizeClass(f.area));
+  const mine=owned.has(key(b));
+  const seen=mine?roofSample(tile,reg.ring,(x,z)=>inside(x,z,reg.ring) && edgeDistance(x,z,reg.ring)>.5,b.box):null;
+  const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
+    random,seen,obs,era,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
+  p.flat=kind==='house' && (obs?.good?obs.flat && (district.group==='desert' || district.group==='california' || b.area>150 || f.dense):random()<district.flat);
+  p.fuel=kind==='canopy' && b.area>110 && f.wid>8 && f.near.gap>2.5 && f.len/f.wid<4;
+  Object.assign(p,finishOf(p));
+  if (['house','mobilehome','rowhouse','townhouse','tripledecker'].includes(kind)) {
+    const hasDetached=records.some(o=>o.kind==='garage' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<24);
+    const drives=roads.filter(q=>q.road.service==='driveway' && q.d<26).map(q=>q.road);
+    const o={reg,f:reg.frame,front:side,massing:mass,district,model:p.model,style:p.style,area:b.area,random,tile,old:era==='old',hasDetached,drives,obs,lift,skew,slab:isSlab(tile.region)};
+    if (kind==='townhouse') p.design=designTownhouse(o);
+    else if (kind==='mobilehome') {
+      Object.assign(p.style,{main:'lap',code:0,accent:null,wainscot:null,gable:null,roofCode:0,shutters:null});
+      p.design=designHouse({...o,noGarage:true,model:{...p.model,porch:'stoop',front:'none',brow:false},massing:{storeys:1,mapped:0},district:{...district,pitch:.22,over:.15,hip:0}});
+    } else if (kind==='rowhouse') {
+      // Rows of touching houses share flat roofs and a cornice; free-standing narrow houses have gables.
+      const flat=obs?.good?obs.flat:f.near.touching && random()<(district.group==='northeast'?.8:.5);
+      if (!flat) p.design=designHouse({...o,old:true,noGarage:true,massing:{...mass,mapped:0}});
+    } else if (kind==='tripledecker') {
+      if (obs?.good && !obs.flat) p.design=designHouse({...o,old:true,noGarage:true,massing:{...mass,mapped:0}});
+    } else if (!p.flat) p.design=designHouse(o);
+    if (kind==='house' && !p.design) ringEntry(p,random);
+    else if ((kind==='rowhouse' || kind==='tripledecker') && !p.design) {
+      // Door at one end of the street wall, as residential.js builds it.
+      const a=sideAnchor(p,side),s=Math.max(0,a.run/2-(kind==='rowhouse'?1.05:1.2))*(p.seed&1?1:-1);
+      p.ringDoor={x:a.x+a.dirZ*s,z:a.z-a.dirX*s,dirX:a.dirX,dirZ:a.dirZ};
+    }
+  }
+  p.door=doorOf(p);p.garage=garageOf(p);
+  return p;
+}
+
+function worldAnchor(p,a) {
+  const f=p.reg.frame,[x,z]=f.world(a.u,a.v),[dx,dz]=f.dir(a.nu,a.nv);
+  return {x,z,dirX:dx,dirZ:dz};
+}
+function garageOf(p) {
+  if (p.ringGarage) return p.ringGarage;
+  if (p.design?.garage && p.kind!=='mobilehome') return {...worldAnchor(p,p.design.garage),width:p.design.garage.w};
+  if (p.kind==='garage') {
+    // Detached: doors on the side that faces the nearest drive or street.
+    const a=sideAnchor(p,p.front),w=Math.min(4.9,(p.front%2?p.reg.box[2]-p.reg.box[0]:p.reg.box[3]-p.reg.box[1])-.9);
+    return w>2.2?{...a,width:w>4.2?4.88:Math.min(w,2.74)}:null;
+  }
+  return null;
+}
+/** Middle of a side of the footprint, on the wall itself. */
+export function sideAnchor(p,side) {
+  const [u0,v0,u1,v1]=p.reg.box,f=p.reg.frame,[nu,nv]=SIDE[side],mu=(u0+u1)/2,mv=(v0+v1)/2,ring=p.reg.local;
+  let best=null;
+  for (let i=0;i<ring.length;i++) {
+    const a=ring[i],c=ring[(i+1)%ring.length],l=Math.hypot(c[0]-a[0],c[1]-a[1]);
+    if (l<1.4) continue;
+    const dot=((c[1]-a[1])*nu-(c[0]-a[0])*nv)/l;
+    if (dot<.85) continue;
+    const m=[(a[0]+c[0])/2,(a[1]+c[1])/2],off=Math.abs((m[0]-mu)*nv)+Math.abs((m[1]-mv)*nu);
+    const s=l*.5-off*.35+(m[0]*nu+m[1]*nv)*.25;
+    if (!best || s>best.s) best={s,m,n:[(c[1]-a[1])/l,-(c[0]-a[0])/l],l};
+  }
+  if (!best) best={m:[mu+nu*(u1-u0)/2,mv+nv*(v1-v0)/2],n:[nu,nv],l:2};
+  const [x,z]=f.world(...best.m),[dx,dz]=f.dir(...best.n);
+  return {x,z,dirX:dx,dirZ:dz,run:best.l};
+}
+/** Door and garage of a house without wings: both on its main street wall. */
+function ringEntry(p,random) {
+  const a=sideAnchor(p,p.front),rx=a.dirZ,rz=-a.dirX,flip=random()<.5?1:-1;
+  const at=s=>({x:a.x+rx*s,z:a.z+rz*s,dirX:a.dirX,dirZ:a.dirZ});
+  if (p.f.area>125 && a.run>8.6 && p.era!=='old') {
+    p.ringGarage={...at(flip*(a.run/2-3.15)),width:4.88};
+    p.ringDoor=at(-flip*Math.min(a.run*.14,2.2)+flip*(a.run<10?-.6:0));
+  } else p.ringDoor=at(flip*a.run*.12);
+}
+function doorOf(p) {
+  if (p.ringDoor) return p.ringDoor;
+  if (p.design?.door) return worldAnchor(p,p.design.door);
+  if (['shed','garage','canopy','tank','parking','strip-garage'].includes(p.kind)) return null;
+  const {x,z,dirX,dirZ}=sideAnchor(p,p.front);
+  return {x,z,dirX,dirZ};
+}
+const RISE=.175,TREAD=.29;
+/**
+ * Frontage for the ground stage: doors carry `lift` (nominal threshold over the grade in front), `stoop` (how far
+ * the landing and steps reach from the wall) and `walk` {x,z,dirX,dirZ,width}: where a front walk should begin.
+ */
+function frontage(p) {
+  const many=(list,f)=>list?.length>1?list.map(f):undefined;
+  const withWalk=(d,porch)=>{
+    if (!d) return null;
+    const home=RESIDENTIAL.has(p.kind) && p.kind!=='apartment',lift=home?p.lift:p.kind==='apartment'?.16:.06;
+    const landing=home?(porch?porch.depth:lift>.75?1.35:lift>.1?1.05:0):0,steps=home?Math.max(0,Math.ceil((lift-.04)/RISE)-1):0,reach=landing+steps*TREAD;
+    return {...d,lift,stoop:{depth:landing,steps,reach},walk:{x:d.x+d.dirX*reach,z:d.z+d.dirZ*reach,dirX:d.dirX,dirZ:d.dirZ,width:home?1.1:1.8}};
+  };
+  const apron=g=>g && {...g,lift:.015};
+  return {id:p.id,kind:p.kind,garage:apron(p.garage),door:withWalk(p.door,p.design?.porch),axis:p.reg.frame.angle,front:p.front,
+    garages:many(p.design?.garages,g=>apron({...worldAnchor(p,g),width:g.w})),doors:many(p.design?.doors,d=>withWalk(worldAnchor(p,d),null))};
+}
+
+// Recipes travel as plain data.
+function strip(p) {
+  const {cx,cz,angle}=p.reg.frame;
+  p.reg={ring:p.reg.ring,local:p.reg.local,box:p.reg.box,orthogonal:p.reg.orthogonal,moved:p.reg.moved,cx,cz,angle};
+  delete p.random;
+}
+/** A recipe ready for assembly. */
+export function hydrate(p) {
+  return {...p,reg:{...p.reg,frame:makeFrame(p.reg.cx,p.reg.cz,p.reg.angle)},random:rng((p.f.seed^0x9e3d)>>>0)};
+}

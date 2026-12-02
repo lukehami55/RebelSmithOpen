@@ -1,0 +1,242 @@
+// Finds tree crowns in aerial imagery. Trees are vegetation that is darker and
+// rougher than mown grass and throws shadow; lawn and crops are smooth.
+import {boxBlur,distanceInside,makeGrid,otsu} from './raster.js';
+
+const STEP=.5;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const ramp=(v,a,b)=>clamp((v-a)/(b-a),0,1);
+
+/** Read imagery into float layers over `box`. Cells with no photo have valid=0. */
+export function sampleImagery(imagery,box,step=STEP) {
+  const grid=makeGrid(box,step),{size,width,height}=grid;
+  const out={grid,luma:new Float32Array(size),veg:new Float32Array(size),nir:new Float32Array(size),
+    warm:new Float32Array(size),rgb:new Uint8Array(size*3),valid:new Uint8Array(size),infrared:false};
+  const c=[0,0,0];
+  for (let j=0,k=0;j<height;j++) for (let i=0;i<width;i++,k++) {
+    const x=grid.x(i),z=grid.z(j);
+    if (!imagery.color(x,z,c)) continue;
+    const [r,g,b]=c,sum=r+g+b+1;
+    out.valid[k]=1;
+    out.rgb[k*3]=r;out.rgb[k*3+1]=g;out.rgb[k*3+2]=b;
+    out.luma[k]=.3*r+.59*g+.11*b;
+    out.warm[k]=(r-b)/sum;
+    const ndvi=imagery.ndvi(x,z);
+    // Excess green stands in for NDVI where the infrared image failed.
+    if (ndvi!=null) {out.veg[k]=ndvi;out.nir[k]=imagery.nir(x,z);out.infrared=true;}
+    else {out.veg[k]=(2*g-r-b)/sum*2.2;out.nir[k]=g;}
+  }
+  return out;
+}
+
+/** Per-cell tree score (0..1) and the tree mask. `farm` marks crop cells, `block` marks roofs/water/pavement (2 = never). */
+export function segmentCanopy(layers,{farm=null,block=null}={}) {
+  const {grid,luma,veg,nir,valid,rgb}=layers,{width,height,size}=grid;
+  const blur=(a,r)=>boxBlur(a,width,height,r);
+  const vegMean=blur(veg,1),nirMean=blur(nir,2);
+  // Vegetation floor: split this photo's own NDVI histogram, inside sane limits.
+  const floor=clamp(otsu(veg,-.35,.6).threshold,.07,.2);
+  const green=new Float32Array(size),lumaGreen=new Float32Array(size),squareGreen=new Float32Array(size),vigour=[];
+  let photo=0,count=0;
+  for (let k=0;k<size;k++) if (valid[k]) {
+    photo+=luma[k];count++;
+    if (vegMean[k]>floor*.7 && rgb[k*3+1]>=rgb[k*3]*.84) {
+      green[k]=1;lumaGreen[k]=luma[k];squareGreen[k]=luma[k]*luma[k];
+      if (!(k%5)) vigour.push(nirMean[k]);
+    }
+  }
+  const empty={mask:new Uint8Array(size),score:new Float32Array(size),floor,count,vegMean,rough:new Float32Array(size),lawn:120,bright:120};
+  if (!count || vigour.length<20) return empty;
+  photo/=count;
+  vigour.sort((a,b)=>a-b);
+  const bright=vigour[Math.floor(vigour.length*.7)];
+  // Roughness among vegetation only, so a kerb or wall beside a lawn does not count.
+  const n=blur(green,3),m=blur(lumaGreen,3),q=blur(squareGreen,3),rough=new Float32Array(size),mean=new Float32Array(size),soft=[];
+  for (let k=0;k<size;k++) if (n[k]>.04) {
+    mean[k]=m[k]/n[k];
+    rough[k]=Math.sqrt(Math.max(0,q[k]/n[k]-mean[k]*mean[k]))/(mean[k]+18);
+    if (green[k] && rough[k]<.05 && !(k%3)) soft.push(mean[k]);
+  }
+  // What lawn looks like here: the smooth part of the vegetation.
+  soft.sort((a,b)=>a-b);
+  const lawn=soft.length>size*.0015?clamp(soft[Math.floor(soft.length*.5)],Math.max(88,photo*.75),165):clamp(photo*.95,90,150);
+  const shade=new Float32Array(size),dark=Math.min(58,photo*.46);
+  for (let k=0;k<size;k++) shade[k]=valid[k] && (luma[k]<dark || nir[k]<bright*.34)?1:0;
+  const cast=blur(shade,7),score=new Float32Array(size);
+  for (let k=0;k<size;k++) {
+    if (!green[k] || block?.[k]===2) continue;
+    const alive=ramp(vegMean[k],floor*.8,floor+.08),sunlit=ramp(nirMean[k]/bright,.31,.47);
+    const texture=ramp(rough[k],.042,.088),darker=ramp(1-mean[k]/lawn,-.05,.38);
+    let s=alive*sunlit*(.62*texture+.34*darker+.22*ramp(cast[k],.02,.2));
+    if (rough[k]<.045) s*=.5;
+    if (mean[k]>lawn*1.2) s*=.6;
+    if (farm?.[k]) s*=.45;
+    score[k]=s;
+  }
+  const smooth=blur(score,2),mask=new Uint8Array(size);
+  // Trim the blur's fringe: lit lawn beside a crown, and the shadow it throws.
+  const fine=blur(luma,1),fineNir=blur(nir,1),fine2=new Float32Array(size);
+  for (let k=0;k<size;k++) fine2[k]=luma[k]*luma[k];
+  blur(fine2,1).forEach((v,k)=>{fine2[k]=Math.sqrt(Math.max(0,v-fine[k]*fine[k]))/(fine[k]+18);});
+  const flat=blur(fine2,1),shadow=new Float32Array(size);
+  for (let k=0;k<size;k++) shadow[k]=valid[k] && nir[k]<bright*.34?1:0;
+  const rim=blur(shadow,2);
+  for (let k=0;k<size;k++) {
+    const fringe=fine[k]>lawn*.9 && flat[k]<.034 || fineNir[k]<bright*.34 || rim[k]>.1 && (fine[k]>lawn*.8 || fineNir[k]<bright*.5);
+    mask[k]=smooth[k]>.4 && green[k] && !fringe?1:0;
+  }
+  tidyMask(mask,width,height);
+  return {mask,score:smooth,floor,lawn,bright,count,vegMean,rough};
+}
+
+// Majority vote removes speckle and closes pinholes without moving edges much.
+function tidyMask(mask,width,height) {
+  for (let pass=0;pass<2;pass++) {
+    const m=boxBlur(mask,width,height,1);
+    for (let k=0;k<mask.length;k++) mask[k]=m[k]>.5?1:0;
+  }
+}
+
+/**
+ * Split the mask into crowns: [{x,z,radius,area,vigor,nir,luma,rgb,solitary,edge}].
+ * Markers are local maxima of a relief mixing distance to the blob edge and
+ * sunlit brightness; a priority flood then gives every cell to one crown.
+ */
+export function splitCrowns(layers,mask,{minRadius=1,typical=4,bright=0}={}) {
+  const {grid,luma,veg,nir,rgb}=layers,{width,height,size,step}=grid;
+  const inside=distanceInside(mask,width,height,step,30);
+  const lit=boxBlur(boxBlur(nir,width,height,2),width,height,2),wide=boxBlur(boxBlur(nir,width,height,8),width,height,4);
+  const relief=new Float32Array(size);
+  for (let k=0;k<size;k++) if (mask[k]) {
+    const contrast=clamp((lit[k]-wide[k])/Math.max(18,wide[k]*.22),-1.2,1.2);
+    relief[k]=Math.min(inside[k],typical)+contrast*typical*.42;
+  }
+  const seeds=[];
+  for (let j=1;j<height-1;j++) for (let i=1;i<width-1;i++) {
+    const k=j*width+i;
+    if (!mask[k] || inside[k]<minRadius*.55) continue;
+    // Isolated crowns need one seed; closed canopy is split at its usual spacing.
+    const window=clamp(inside[k]*.7,1.5,typical*.75),r=Math.ceil(window/step);
+    let top=true;
+    for (let b=-r;b<=r && top;b++) for (let a=-r;a<=r;a++) {
+      if (a*a+b*b>r*r) continue;
+      const y=j+b,x=i+a;
+      if (x<0 || y<0 || x>=width || y>=height) continue;
+      const q=y*width+x;
+      if (relief[q]>relief[k] || (relief[q]===relief[k] && q<k)) {top=false;break;}
+    }
+    if (top) seeds.push(k);
+  }
+  const label=new Int32Array(size).fill(-1),heap=new MaxHeap(size);
+  seeds.forEach((k,s)=>{label[k]=s;heap.push(k,relief[k]);});
+  while (heap.length) {
+    const k=heap.pop(),s=label[k],home=seeds[s],hx=home%width,hy=(home-hx)/width,i=k%width,j=(k-i)/width;
+    for (const q of [i?k-1:-1,i<width-1?k+1:-1,j?k-width:-1,j<height-1?k+width:-1]) {
+      if (q<0 || !mask[q] || label[q]>=0) continue;
+      const x=q%width,y=(q-x)/width,far=Math.hypot(x-hx,y-hy)*step;
+      if (far>typical*2.6) continue;
+      label[q]=s;
+      heap.push(q,relief[q]-far*.12);
+    }
+  }
+  absorbSlivers(label,seeds.length,width,height,1.5/step);
+  const acc=seeds.map(()=>({n:0,x:0,z:0,veg:0,nir:0,luma:0,r:0,g:0,b:0,w:0,open:0,rim:0,edge:false}));
+  for (let k=0;k<size;k++) {
+    const s=label[k];
+    if (s<0) continue;
+    const a=acc[s],i=k%width,j=(k-i)/width,w=.25+Math.max(0,luma[k])/60;
+    a.n++;a.x+=i;a.z+=j;a.veg+=veg[k];a.nir+=nir[k];a.luma+=luma[k];
+    a.r+=rgb[k*3]*w;a.g+=rgb[k*3+1]*w;a.b+=rgb[k*3+2]*w;a.w+=w;
+    if (!i || !j || i===width-1 || j===height-1) {a.edge=true;continue;}
+    for (const q of [k-1,k+1,k-width,k+width]) if (label[q]!==s) {a.rim++;if (!mask[q]) a.open++;}
+  }
+  const crowns=[];
+  for (const a of acc) {
+    if (!a.n) continue;
+    const area=a.n*step*step,radius=Math.sqrt(area/Math.PI);
+    if (radius<minRadius) continue;
+    // Building shade beside a lawn: dark in infrared, with no lit crown anywhere.
+    if (bright && a.nir/a.n<bright*.56 && a.luma/a.n<62 && radius<3) continue;
+    crowns.push({x:grid.w+(a.x/a.n+.5)*step,z:grid.n+(a.z/a.n+.5)*step,radius,area,vigor:a.veg/a.n,nir:a.nir/a.n,luma:a.luma/a.n,
+      rgb:[a.r/a.w,a.g/a.w,a.b/a.w],solitary:a.rim?a.open/a.rim:1,edge:a.edge});
+  }
+  return {crowns,label,depth:inside};
+}
+
+// Give fragments too small to be a tree of their own to the crown they touch most.
+function absorbSlivers(label,count,width,height,minCells) {
+  const area=new Int32Array(count),limit=Math.PI*minCells*minCells;
+  for (const s of label) if (s>=0) area[s]++;
+  const touch=new Map();
+  for (let j=1;j<height;j++) for (let i=1;i<width;i++) {
+    const k=j*width+i,s=label[k];
+    if (s<0) continue;
+    for (const q of [k-1,k-width]) {
+      const t=label[q];
+      if (t<0 || t===s) continue;
+      for (const [a,b] of [[s,t],[t,s]]) if (area[a]<limit) {
+        const m=touch.get(a) ?? new Map();
+        m.set(b,(m.get(b) ?? 0)+1);
+        touch.set(a,m);
+      }
+    }
+  }
+  const into=Int32Array.from({length:count},(_,i)=>i);
+  for (const [a,m] of [...touch].sort((x,y)=>area[x[0]]-area[y[0]])) {
+    let best=-1,most=0;
+    for (const [b,n] of m) if (n>most && b!==a) {most=n;best=b;}
+    if (best<0) continue;
+    let root=best;
+    while (into[root]!==root) root=into[root];
+    if (root===a || area[a]>=limit) continue;
+    into[a]=root;area[root]+=area[a];
+  }
+  for (let k=0;k<label.length;k++) {
+    let s=label[k];
+    if (s<0) continue;
+    while (into[s]!==s) s=into[s];
+    label[k]=s;
+  }
+}
+
+class MaxHeap {
+  constructor(capacity) {this.keys=new Int32Array(capacity*2+16);this.rank=new Float32Array(capacity*2+16);this.length=0;}
+  push(key,rank) {
+    let i=this.length++;
+    const {keys,rank:r}=this;
+    while (i) {
+      const p=(i-1)>>1;
+      if (r[p]>=rank) break;
+      keys[i]=keys[p];r[i]=r[p];i=p;
+    }
+    keys[i]=key;r[i]=rank;
+  }
+  pop() {
+    const {keys,rank:r}=this,top=keys[0],key=keys[--this.length],rank=r[this.length],n=this.length;
+    let i=0;
+    for (;;) {
+      let c=2*i+1;
+      if (c>=n) break;
+      if (c+1<n && r[c+1]>r[c]) c++;
+      if (r[c]<=rank) break;
+      keys[i]=keys[c];r[i]=r[c];i=c;
+    }
+    keys[i]=key;r[i]=rank;
+    return top;
+  }
+}
+
+/** Conifers reflect clearly less infrared and are darker and narrower than their broadleaf neighbours. 0..1. */
+export function coniferLikelihood(crown,stats) {
+  const nir=(stats.nir-crown.nir)/Math.max(12,stats.nirSpread),dark=(stats.luma-crown.luma)/Math.max(8,stats.lumaSpread);
+  const [r,g,b]=crown.rgb,blue=clamp((b/(g+1)-.72)*3,-.5,.8);
+  return clamp(.5+.28*nir+.14*dark+.2*blue-clamp((crown.radius-3.6)*.16,-.15,.5),0,1);
+}
+
+export function crownStats(crowns) {
+  const spread=key=>{
+    const v=crowns.map(c=>c[key]).sort((a,b)=>a-b),at=p=>v[Math.min(v.length-1,Math.floor(v.length*p))] ?? 0;
+    return [at(.5),(at(.84)-at(.16))/2];
+  };
+  const [nir,nirSpread]=spread('nir'),[luma,lumaSpread]=spread('luma');
+  return {nir,nirSpread,luma,lumaSpread};
+}

@@ -1,0 +1,101 @@
+// Plan: baseball and softball diamonds. Local frame: u from home plate toward second base, v square to it.
+import {circleRing,cut,grow,insideRing,join,makeFrame,meet,yawX,yawZ} from './geometry.js';
+import {hashPoint,rng} from '../../core/rng.js';
+import {runFence} from './fence.js';
+
+export const FOOT_BASES=[18.29,21.34,27.43];
+export const HOME_CIRCLE=3.96;
+export const rubberOf=base=>base*Math.SQRT2*.5*(base>26?.952:.97);
+
+/** 1 soil, 0 turf near the infield, -1 outside the area worth comparing. (x,y) from home: x toward second base. */
+export function infieldTemplate(x,y,{base,arc:radius,foul,grass}) {
+  const rubber=rubberOf(base),r=Math.hypot(x-rubber,y);
+  if (r>radius+8) return -1;
+  const home=Math.hypot(x,y)<HOME_CIRCLE,wedge=Math.abs(y)<=x+foul*Math.SQRT2;
+  if (home) return 1;
+  if (!wedge || r>radius) return 0;
+  if (grass) {
+    const half=base*Math.SQRT2/2;
+    if (Math.abs(x-half)+Math.abs(y)<half-1.5 && r>2.75) return 0;
+  }
+  return 1;
+}
+
+const SOIL={tan:'infield-tan',white:'infield-tan',grey:'infield-tan',yellow:'infield-tan',orange:'infield-red',red:'infield-red',brown:'infield-brown',dark:'infield-brown',black:'infield-brown'};
+
+/** obs from read-diamond; pitch {id, outer}. */
+export function planDiamond(obs,pitch) {
+  const {home,bx,bz,base,foul,grass}=obs,f=makeFrame(home[0],home[1],bx,bz),random=rng(hashPoint(home[0],home[1],11));
+  const radius=Math.max(obs.arc,base*Math.SQRT2*.5*.75),half=base*Math.SQRT2/2,rubber=rubberOf(base),angle=Math.atan2(bz,bx);
+  const field={outer:pitch.outer,holes:[]},wide=grow(field,3.2);
+  // Skinned area: a disc about the rubber, kept between the foul lines plus a margin, joined to the plate circle.
+  const reach=radius+rubber+4,apex=-foul*Math.SQRT2,wedge={outer:[f.at(apex,0),f.at(reach,-(reach-apex)),f.at(reach,reach-apex)],holes:[]};
+  const disc={outer:circleRing(...f.at(rubber,0),radius,52),holes:[]},plate={outer:circleRing(...home,HOME_CIRCLE,28),holes:[]};
+  let skin=join([...meet(disc,wedge),plate]);
+  skin=skin.flatMap(s=>meet(s,wide.length?wide:[field]));
+  const soil=SOIL[obs.tone?.cls] ?? (random()<.75?'infield-tan':'infield-red');
+  const regions=[];
+  if (grass) {
+    const square={outer:[f.at(1.2,0),f.at(half,-(half-1.2)),f.at(2*half-1.2,0),f.at(half,half-1.2)],holes:[]};
+    const cutouts=[f.at(0,0),f.at(half,-half),f.at(2*half,0),f.at(half,half)].map(([x,z],k)=>({outer:circleRing(x,z,k?base*.145:HOME_CIRCLE,24),holes:[]}));
+    const mound={outer:circleRing(...f.at(rubber,0),2.74,26),holes:[]},lawn=cut(square,...cutouts,mound);
+    for (const s of skin) for (const q of cut(s,...lawn)) regions.push({kind:'infield',...q,finish:soil});
+  } else for (const q of skin) regions.push({kind:'infield',...q,finish:soil});
+
+  const paint=[],pieces=[],fences=[],side=s=>[(bx-bz*s)/Math.SQRT2,(bz+bx*s)/Math.SQRT2];
+  const line=(points,width=.08,wear=.28)=>paint.push({points,width,color:'chalk',wear});
+  // Foul lines stop at the fence or the mapped edge.
+  for (const s of [-1,1]) {
+    const [dx,dz]=side(s);
+    let far=base;
+    for (let r=base;r<130;r+=1) {if (!insideRing(home[0]+dx*r+bx*.6,home[1]+dz*r+bz*.6,pitch.outer)) break;far=r;}
+    line([[home[0]+dx*1.4,home[1]+dz*1.4],[home[0]+dx*Math.max(base+6,far-1),home[1]+dz*Math.max(base+6,far-1)]],.09,.22);
+  }
+  for (const s of [-1,1]) {
+    // Batter's boxes, 1.2 x 1.8 m beside the plate.
+    const a=.15+.22,b=a+1.22,c=-.9,d=.92;
+    line([f.at(c,s*a),f.at(d,s*a),f.at(d,s*b),f.at(c,s*b),f.at(c,s*a)],.07,.12);
+  }
+  line([f.at(-.9,-.55),f.at(-2.4,-.55),f.at(-2.4,.55),f.at(-.9,.55)],.07,.12);
+  paint.push({shape:[f.at(.0,0),f.at(.215,.215),f.at(.43,.215),f.at(.43,-.215),f.at(.215,-.215)],color:'white'});
+  for (const [u,v] of [[half,-half],[2*half,0],[half,half]]) {const [x,z]=f.at(u,v);pieces.push({kind:'sport.base',x,z,yaw:yawX(bx,bz)+Math.PI/4});}
+  const [rx,rz]=f.at(rubber,0);
+  if (grass || base>26) pieces.push({kind:'sport.mound',x:rx,z:rz,yaw:yawZ(bx,bz),tint:soil});
+  else paint.push({shape:[[-.305,-.075],[.305,-.075],[.305,.075],[-.305,.075]].map(([v,u])=>f.at(rubber+u,v)),color:'white'});
+
+  // Backstop and its wings, then lower fence past the dugouts to first and third.
+  const S=base>26?9:base>20?7.5:6,lane=Math.max(foul+2.2,base>26?9:6.2),tall=base>26?7:5.5;
+  const at=(s,along,out)=>{const [dx,dz]=side(s);return [home[0]+dx*along-dz*s*out,home[1]+dz*along+dx*s*out];};
+  const stop=[at(-1,3.2,lane),f.at(-S*.92,-S*.62),f.at(-S*.92,S*.62),at(1,3.2,lane)];
+  fences.push(runFence({points:stop,style:'backstop',height:tall,colour:'galv'}));
+  const dug=base*.5+1.5,end=base+(base>26?9:5);
+  for (const s of [-1,1]) {
+    const gap=[dug-3.9,dug+3.9];
+    if (gap[0]>4.4) fences.push(runFence({points:[at(s,3.2,lane),at(s,gap[0],lane)],style:'chain',height:2.4}));
+    fences.push(runFence({points:[at(s,gap[1],lane),at(s,end,lane)],style:'chain',height:2.4}));
+    const [x,z]=at(s,dug,lane+1.2),[ix,iz]=at(s,dug,0),l=Math.hypot(ix-x,iz-z),yaw=yawZ((ix-x)/l,(iz-z)/l);
+    pieces.push({kind:'sport.dugout',x,z,yaw,variant:pitchScheme(pitch),box:[3.7,1.3],h:2.6,loose:true},{kind:'sport.dugoutNet',x,z,yaw,variant:0,follows:true});
+  }
+  // Bleachers look at the plate from behind the wings on bigger fields.
+  const stands=base>26?2:obs.reach>48?1:0;
+  for (const s of [-1,1]) for (let k=0;k<stands;k++) {
+    const [x,z]=at(s,-1.5-k*4.9,lane+4.6);
+    const [tx,tz]=at(s,-1.5-k*4.9,0),m=Math.hypot(tx-x,tz-z);
+    pieces.push({kind:'sport.bleacher',x,z,yaw:yawZ((tx-x)/m,(tz-z)/m),variant:11,box:[2.4,1.7],h:2,loose:true});
+  }
+  const out=obs.outfield;
+  if (out?.fence) {
+    fences.push(runFence({points:out.points,style:'chain',height:base>26?2.4:1.8}));
+    for (const s of [-1,1]) {
+      const a=at(s,end,lane),b=out.points[s<0?0:out.points.length-1],far=Math.hypot(b[0]-home[0],b[1]-home[1]);
+      if (far>end+12) fences.push(runFence({points:[a,at(s,far*.8,lane*.75),b],style:'chain',height:1.5,gate:{at:.35,width:3}}));
+      if (base>26) pieces.push({kind:'sport.foulPole',x:b[0],z:b[1],yaw:angle});
+    }
+  }
+  if (obs.reach>80 && random()<.6) {
+    const a=angle+(random()<.5?.35:-.35),r=out?.points?.length?Math.hypot(out.points[13][0]-home[0],out.points[13][1]-home[1])+5:obs.reach+8;
+    pieces.push({kind:'sport.scoreboard',x:home[0]+Math.cos(a)*r,z:home[1]+Math.sin(a)*r,yaw:yawZ(-Math.cos(a),-Math.sin(a)),variant:pitchScheme(pitch),box:[2.8,.3],h:5,open:true,loose:true});
+  }
+  return {kind:'diamond',id:String(pitch.id),sport:'baseball',regions,paint,pieces,fences:fences.filter(Boolean),home,base,grass,sure:obs.sure,soft:true};
+}
+const pitchScheme=p=>[0,4,5,6][hashPoint(p.outer[0][0],p.outer[0][1],2)%4];

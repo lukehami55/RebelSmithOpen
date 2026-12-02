@@ -1,0 +1,154 @@
+// Windows and doors. The pane itself (frame, sash, muntins, glass, reveal, room)
+// is one shaded quad drawn at every distance; casings and sills are near trim.
+import {polygon,box} from './mesh.js';
+import {FADE} from './shell.js';
+import {FINISH,scale,mix} from './style.js';
+import {runs} from './faces.js';
+
+export const OPEN={hung:0,pair:1,triple:2,slider:3,small:4,patio:5,door:6,doorLite:7,garage:8,garageLite:9,store:10,service:11,dock:12,
+  punched:13,entrance:14,louver:15,sidelite:16,casement:17,lobby:18};
+export const MUNTIN=32;
+
+export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014) {
+  const b=sink.buf('bldgOpening','all',false),e=[w,h,style*256+seed,depth];
+  const base=b.count;
+  polygon(b,[F(s-w/2,y,o),F(s+w/2,y,o),F(s+w/2,y+h,o),F(s-w/2,y+h,o)],colour,(_,i)=>[[0,0],[w,0],[w,h],[0,h]][i],e);
+  if (b.count===base+4) sink.lastPane={b,base,F,s,y,w,h,o};
+}
+
+// The pane's own quad also paints the casing, so it looks the same once the near trim has faded.
+function paintCasing(sink,F,s,y,w,h,{kind,colour,width,door}) {
+  const q=sink.lastPane;
+  if (!q || q.s!==s || q.y!==y || q.w!==w || q.h!==h) return;
+  const board=kind==='board',side=board?width:.06,top=board?width+.015:0,low=door?0:board?.075:.085,{b,base}=q;
+  const pts=[[-side,-low],[w+side,-low],[w+side,h+top],[-side,h+top]];
+  const c=colour.map(v=>Math.round(Math.sqrt(Math.max(0,Math.min(1,v)))*255)),packed=c[0]*65536+c[1]*256+c[2];
+  pts.forEach(([u,v],i)=>{
+    const P=F(s-w/2+u,y+v,q.o),k=(base+i)*3;
+    b.p[k]=P[0];b.p[k+1]=P[1];b.p[k+2]=P[2];
+    b.t[(base+i)*2]=u;b.t[(base+i)*2+1]=v;
+    b.y[(base+i)*2]=packed;b.y[(base+i)*2+1]=board?width:2+width;
+  });
+  sink.lastPane=null;
+}
+
+/** Casing around an opening. kind: 'board' (siding), 'sill' (masonry), 'none'. */
+export function casing(sink,F,s,y,w,h,{kind='board',colour,width=.095,proud=.034,door=false}) {
+  if (kind==='none') return;
+  if (!(kind!=='board' && door)) paintCasing(sink,F,s,y,w,h,{kind,colour,width,door});
+  const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.paint,FADE.trim],l=s-w/2,r=s+w/2;
+  if (kind==='board') {
+    box(b,F,l-width,l,door?y:y-.03,y+h,0,proud,colour,x,'bd');
+    box(b,F,r,r+width,door?y:y-.03,y+h,0,proud,colour,x,'bd');
+    box(b,F,l-width-.015,r+width+.015,y+h,y+h+width+.015,0,proud+.012,colour,x,'b');
+    if (!door) box(b,F,l-width-.03,r+width+.03,y-.075,y-.03,0,proud+.035,colour,x,'b');
+  } else if (!door) {
+    box(b,F,l-.06,r+.06,y-.085,y,0,.055,colour,[FINISH.concrete,FADE.trim],'b');
+  }
+}
+
+/** Positions along a run, kept clear of blocked stretches. */
+function columns(a,b,spacing,blocked,minGap=.7) {
+  const len=b-a;
+  if (len<1.3) return [];
+  const n=Math.max(1,Math.round((len-.4)/spacing)),out=[];
+  for (let i=0;i<n;i++) {
+    const s=a+len*(i+.5)/n;
+    if (blocked.every(([p,q])=>s<p-minGap || s>q+minGap)) out.push(s);
+  }
+  if (!out.length && blocked.length) {
+    // One window in the widest free stretch.
+    let best=null,from=a;
+    for (const [p,q] of [...blocked.slice().sort((x,y)=>x[0]-y[0]),[b,b]]) {
+      if (!best || p-from>best[1]-best[0]) best=[from,p];
+      from=Math.max(from,q);
+    }
+    if (best[1]-best[0]>1.9) out.push((best[0]+best[1])/2);
+  }
+  return out;
+}
+
+/**
+ * Lays windows out on all wall faces of a house.
+ * o: {faces, solids, front, old, random, groundAt(F,s)->relative ground height, anchors:[{side,u,v,w,top}], clearance(face,s)->m to neighbour}
+ * -> [{face,s,y,w,h,style,role}]
+ */
+export function layoutWindows(o) {
+  const {faces,solids,front,random,old,floorsOf,anchors}=o,out=[];
+  const wide=[.92,1.02,1.12][Math.floor(random()*3)],upperKind=random()<.55?OPEN.hung:random()<.5?OPEN.slider:OPEN.casement;
+  const livingKind=random()<.5?OPEN.triple:OPEN.pair;
+  for (const face of faces) {
+    const s=solids[face.solid],role=face.side===front?'front':face.side===(front+2)%4?'rear':'side';
+    for (const ground of [true,false]) for (const r of runs(face,ground)) {
+      const len=r.s1-r.s0;
+      if (len<1.5) continue;
+      const l=face.line,blocked=anchors.filter(a=>a.side===face.side && Math.abs((a.u-l.u)*l.nu+(a.v-l.v)*l.nv)<.12).map(a=>{
+        const c=(a.u-l.u)*l.ru+(a.v-l.v)*l.rv;
+        return [c-a.w/2,c+a.w/2,a.top ?? 2.6,a.floor ?? 0];
+      });
+      const spacing=role==='front'?(old?2.5:3.1):role==='rear'?(old?2.9:3.1):(old?3.4:4.6);
+      const margin=Math.min(.75,len*.14),floors=floorsOf(s),living=Math.floor(random()*8);
+      floors.forEach((fl,k)=>{
+        if (fl.low && !ground) return;
+        const here=blocked.filter(b=>b[2]>fl.y+fl.sill-.1);
+        const cols=columns(r.s0+margin,r.s1-margin,spacing,here);
+        cols.forEach((c,i)=>{
+          if (o.clearance(face,c)<1.35) return;
+          if (role==='side' && random()<(k?.18:.3)) return;
+          let w=wide,y0=fl.y+fl.sill,y1=fl.y+fl.head,style=k?upperKind:OPEN.hung;
+          const room=Math.min(...[[c-r.s0],[r.s1-c]].flat())*2-.5;
+          if (fl.short) {style=OPEN.slider;w=1.35;}
+          else if (role==='front' && k===0 && (i===living%Math.max(1,cols.length)) && len>3.6) {style=livingKind;w=style===OPEN.triple?2.35:1.85;y0=fl.y+.55;}
+          else if (role==='rear' && k===0 && random()<.3) {style=OPEN.pair;w=1.8;}
+          else if (role==='rear' && random()<.2) {style=OPEN.small;w=.75;y0=y1-.7;}
+          else if (role==='side' && random()<.25) {style=OPEN.small;w=.6;y0=y1-.75;}
+          else if (style===OPEN.slider) {w=1.45;y0=fl.y+.95;}
+          else if (style===OPEN.casement) {w=1.25;y0=fl.y+.9;}
+          else if (role==='front' && k>0 && len>5 && random()<.3) {style=OPEN.pair;w=1.75;}
+          w=Math.min(w,room);
+          if (w<.5) return;
+          if (w<1.1 && (style===OPEN.pair || style===OPEN.triple || style===OPEN.casement)) style=OPEN.hung;
+          if (here.some(b=>c+w/2+.16>b[0] && c-w/2-.16<b[1])) return;
+          const roof=Math.min(r.topAt(c-w/2-.1),r.topAt(c+w/2+.1)),bot=ground?o.groundAt(face,c):Math.max(r.botAt(c-w/2),r.botAt(c+w/2));
+          // Under a level eave the soffit hangs below the roof line at the wall.
+          const level=Math.abs(r.topAt(c-w/2-.1)-r.topAt(c+w/2+.1))<.02,limit=roof-(level?.1+s.slope*s.over[face.local]+.18:.22);
+          if (y1>limit) {y0=Math.min(y0,Math.max(fl.y+.45,y0-(y1-limit)));y1=limit;}
+          if (y0<bot+.32) y0=bot+.32;
+          for (const z of o.zones ?? []) {
+            if (z.side!==face.side || Math.abs((z.u-l.u)*l.nu+(z.v-l.v)*l.nv)>.4) continue;
+            const zc=(z.u-l.u)*l.ru+(z.v-l.v)*l.rv;
+            if (c+w/2+.15>zc-z.w/2 && c-w/2-.15<zc+z.w/2 && y1>z.y0 && y0<z.y1) {
+              if (y1-.3<z.y1 && y0<z.y0) y1=Math.min(y1,z.y0);else y0=Math.max(y0,z.y1);
+            }
+          }
+          if (y1-y0<(fl.short || style===OPEN.small?.5:.78)) return;
+          out.push({face,s:c,y:y0,w,h:y1-y0,style,role,floor:k});
+        });
+      });
+      // A vent or small window high in a gable.
+      const peak=peakOf(r),last=floors.at(-1),free=peak && peak.y-(last.y+last.head);
+      if (peak && free>1.15 && peak.s>r.s0+.8 && peak.s<r.s1-.8) {
+        const big=free>2.5 && s.storeys>=2 && old,h=big?1.05:.62,w=big?.75:.46;
+        const y=big?last.y+last.head+.75:peak.y-.55-h-w*.35;
+        if (y>last.y+last.head+.25) out.push({face,s:peak.s,y,w,h,style:big?OPEN.hung:OPEN.louver,role,gable:true});
+      }
+    }
+  }
+  return out;
+}
+function peakOf(r) {
+  let best=null;
+  for (const p of r.parts) for (const [s,y] of [[p.s0,p.t0],[p.s1,p.t1]]) if (!best || y>best.y) best={s,y};
+  const edge=Math.min(r.topAt(r.s0+.01),r.topAt(r.s1-.01));
+  return best && best.y>edge+.8?best:null;
+}
+
+export function shutters(sink,F,win,colour,seed) {
+  const w=Math.min(.36,win.w*.32);
+  for (const k of [-1,1]) {
+    const s=win.s+k*(win.w/2+.105+w/2);
+    pane(sink,F,s,win.y-.02,w,win.h+.05,OPEN.louver,colour,seed,0,.05);
+    box(sink.near('bldgTrim',FADE.fine),F,s-w/2,s+w/2,win.y-.02,win.y+win.h+.03,0,.048,scale(colour,.8),[FINISH.paint,FADE.fine],'fb');
+  }
+}
+export {mix};

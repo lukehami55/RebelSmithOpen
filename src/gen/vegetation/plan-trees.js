@@ -1,0 +1,119 @@
+// Plan: observations -> tree pieces. Priority: LiDAR crowns, mapped trees and rows,
+// crowns found in the photo, then the region's ordinary habit where nothing is known.
+import {hashPoint,rng} from '../../core/rng.js';
+import {lengthOf,samples} from '../../core/line.js';
+import {Near,vegetated} from './read.js';
+import {chooseSpecies,paletteFor,sizeOf,SPECIES} from './species.js';
+import {FREE} from './site.js';
+
+const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
+const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
+const PURPLE=new Set(['maple','redmaple','pear','crabapple','cherry']);
+
+/** [{piece:'tree', x,z,yaw,seed, species,form,finish, height,radius,scaleY,scaleXZ, source,wooded}] */
+export function planTrees(tile,{site,canopy,crowns,measured}) {
+  const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near();
+  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5})=>{
+    const random=rng(hashPoint(x,z,11));
+    species??=chooseSpecies(palette,{conifer,wooded,radius,random});
+    // Purple foliage exists on a few species only; on anything else it was an autumn or dry crown.
+    if (finish==='purple' && !PURPLE.has(species)) finish='drought';
+    if (species==='crimson') finish='mid';
+    if (finish==='blue' && SPECIES[species][0]==='spruce') {species='bluespruce';finish='mid';}
+    const size=sizeOf(species,radius,height,random),wall=Math.min(3.2,.9+size.radius*.3);
+    const at=site.settle(x,z,reach,.55,wall) ?? site.settle(x,z,reach,.4,.9);
+    if (!at || !inside(bounds,at[0],at[1])) return;
+    // Two trunks may not share a spot after settling around an obstacle.
+    if (index.some(at[0],at[1],(t,d)=>d<Math.max(.9,.28*(t.radius+size.radius)))) return;
+    // A crown may brush a wall or eave, not bury it.
+    const room=site.roofAt(at[0],at[1])+Math.min(1.6,size.radius*.3);
+    if (size.radius>room && size.height<14) {
+      const k=Math.max(.62,room/size.radius);
+      size.radius*=k;size.scaleXZ*=k;size.scaleY*=(1+k)/2;size.height*=(1+k)/2;
+    }
+    const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded};
+    trees.push(tree);
+    index.add(tree);
+  };
+  const halo=(x,z,r)=>x>bounds[0]-r && x<bounds[2]+r && z>bounds[1]-r && z<bounds[3]+r;
+
+  if (measured) for (const c of crowns) if (inside(bounds,c.x,c.z)) {
+    push(c.x,c.z,{...c,wooded:c.solitary<.3,reach:Math.max(1.5,c.radius*.8)});
+  }
+  for (const [x,z,t] of tile.vectors.trees ?? []) {
+    if (!inside(bounds,x,z) || index.some(x,z,(o,d)=>d<2.2)) continue;
+    const random=rng(hashPoint(x,z,5)),near=canopy?.index.nearest(x,z,3);
+    push(x,z,{radius:t.radius ?? near?.radius ?? 2.2+random()*1.8,height:t.height ?? null,finish:near?.finish,
+      conifer:/needle/.test(t.leafType ?? '')?1:t.leafType?0:near?.conifer ?? .2,source:'mapped',reach:2.5});
+  }
+  for (const row of tile.vectors.treeRows ?? []) {
+    if (!row.some(([x,z])=>halo(x,z,60)) || lengthOf(row)<6) continue;
+    const species=chooseSpecies(palette,{radius:3,conifer:null,random:rng(hashPoint(row[0][0],row[0][1],21))});
+    for (const p of samples(row,7.5)) {
+      if (!inside(bounds,p.x,p.z)) continue;
+      // A row is a hint: the photo shows where its trees really stand.
+      if (canopy && !vegetated(canopy,p.x,p.z,2.5)) continue;
+      const near=canopy?.index.nearest(p.x,p.z,4);
+      if (near && Math.hypot(near.x-p.x,near.z-p.z)<near.radius) continue;
+      if (!index.some(p.x,p.z,(o,d)=>d<3.5)) push(p.x,p.z,{radius:2.4+hash01(p.x,p.z,3)*1.2,species,source:'row',reach:2});
+    }
+  }
+  if (!measured) for (const c of crowns) {
+    if (c.radius<1.45 || !halo(c.x,c.z,4)) continue;
+    if (index.some(c.x,c.z,(t,d)=>d<(t.radius+c.radius)*.45)) continue;
+    const open=site.kindAt(c.x,c.z)===FREE;
+    push(c.x,c.z,{...c,radius:Math.min(c.radius*(c.solitary>.5?.96:1.1),8.5),wooded:c.solitary<.22,
+      reach:open?1.6:Math.max(1.6,Math.min(5,c.radius*.95))});
+  }
+  if (!canopy && !measured) ordinary(tile,push,index);
+  return trees;
+}
+
+/** Global jittered lattice so neighbouring tiles agree. */
+export function lattice([w,n,e,s],step,salt,visit) {
+  for (let j=Math.floor(n/step);j*step<s;j++) for (let i=Math.floor(w/step);i*step<e;i++) {
+    const random=rng(hashPoint(i*step,j*step,salt)),x=(i+.1+.8*random())*step,z=(j+.1+.8*random())*step;
+    if (inside([w,n,e,s],x,z)) visit(x,z,random);
+  }
+}
+
+function within(polygon,x,z) {
+  const [w,n,e,s]=polygon.box ?? [-1e9,-1e9,1e9,1e9];
+  if (x<w || x>e || z<n || z>s) return false;
+  let odd=false;
+  for (const ring of [polygon.outer,...(polygon.holes ?? [])]) for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+    const [ax,az]=ring[j],[bx,bz]=ring[i];
+    if ((az>z)!==(bz>z) && x<ax+(z-az)/(bz-az)*(bx-ax)) odd=!odd;
+  }
+  return odd;
+}
+
+function ordinary(tile,push,index) {
+  const {vectors:v,region,bounds}=tile;
+  lattice(bounds,5.6,31,(x,z,random)=>{
+    const wood=v.woods?.find(p=>within(p,x,z));
+    if (!wood || random()<(region.arid?.7:.1)) return;
+    const leaf=wood.leafType ?? '';
+    push(x,z,{radius:2+random()*2.4,conifer:/needle/.test(leaf)?1:/broad/.test(leaf)?0:null,wooded:true,source:'woods'});
+  });
+  // Yard trees: one or two per house, fewer in dry country.
+  for (const b of v.buildings ?? []) {
+    if (!b.box || b.area<50 || b.area>900) continue;
+    const cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2,reach=Math.max(b.box[2]-b.box[0],b.box[3]-b.box[1])/2;
+    const random=rng(hashPoint(cx,cz,41)),n=random()<(region.arid?.55:.8)?1+(random()<.45?1:0):0;
+    for (let i=0;i<n;i++) {
+      const a=random()*Math.PI*2,r=reach+3+random()*6,x=cx+Math.cos(a)*r,z=cz+Math.sin(a)*r;
+      if (!index.some(x,z,(t,d)=>d<4)) push(x,z,{radius:1.8+random()*2.4,source:'yard'});
+    }
+  }
+  // Street trees along ordinary residential streets.
+  if (region.arid) return;
+  for (const r of v.roads ?? []) {
+    if (r.cls!=='residential') continue;
+    for (const p of samples(r.points,16)) for (const side of [-1,1]) {
+      const x=p.x-p.dz*7.2*side,z=p.z+p.dx*7.2*side;
+      if (!inside(bounds,x,z) || hash01(x,z,43)<.45 || index.some(x,z,(t,d)=>d<7)) continue;
+      push(x,z,{radius:2.2+hash01(x,z,44)*1.6,conifer:0,source:'street',reach:1.5});
+    }
+  }
+}

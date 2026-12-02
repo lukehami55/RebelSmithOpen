@@ -1,0 +1,177 @@
+// Court and field equipment prototypes, true size. +z faces play (the way a hoop, goal or bench looks).
+import * as THREE from 'three';
+import {Model,METAL,PLASTIC,WOOD,CLOTH,STONE,MATTE} from './model.js';
+
+const FRAME={s:1,m:METAL},GALV={c:'#a5abae',m:METAL},DARK={c:'#25282b',m:METAL},WHITE={c:'#e8e8e4',m:PLASTIC},ORANGE={c:'#d2541c',m:METAL},ALU={c:'#b9bec1',m:METAL};
+const GREEN={c:'#1f3a2c',m:METAL},CONC={c:'#a29d93',m:STONE},SOIL={c:'#a98a64',m:STONE},YELLOW={c:'#e0b01c',m:METAL},WOODEN={c:'#7d6146',m:WOOD};
+
+const pieces={
+  // Post at x=0, unit tall; scaled for tennis, pickleball and volleyball.
+  netPost(m) {m.post(0,0,0,1.07,.045,GREEN,9);m.ball(0,1.07,0,.047,GREEN,8,5);m.box(.09,.14,.07,.0,.62,.05,DARK);},
+  netPostTall(m) {m.post(0,0,0,2.5,.05,FRAME,9);m.ball(0,2.5,0,.052,FRAME,8,5);m.post(0,0,0,1.7,.09,{c:'#26456b',m:CLOTH},10);},
+  // White band across a net, one metre long along x.
+  netBand(m) {m.box(1,.065,.012,0,0,0,WHITE);},
+  centreStrap(m) {m.box(.05,.9,.014,0,.45,0,WHITE);},
+  hoop(m) {
+    // Gooseneck pole behind the baseline; rim centre 1.2 m in front of the board line.
+    m.tube([[0,0,-1.25],[0,2.1,-1.25],[0,2.9,-1.1],[0,3.2,-.5],[0,3.2,-.06]],.07,FRAME,{n:9,steps:18});
+    m.bar([0,2.75,-1.14],[0,3.5,-.05],.03,FRAME,6);
+    const w=.915,h=.535,y=3.425;
+    m.box(w*2,h*2,.03,0,y,0,{c:'#eceeee',m:PLASTIC});
+    const line=(x0,y0,x1,y1)=>{m.box(Math.abs(x1-x0)+.05,Math.abs(y1-y0)+.05,.034,(x0+x1)/2,y+(y0+y1)/2,0,{c:'#b0302a',m:PLASTIC});};
+    line(-w+.03,h-.03,w-.03,h-.03);line(-w+.03,-h+.03,w-.03,-h+.03);line(-w+.03,-h+.03,-w+.03,h-.03);line(w-.03,-h+.03,w-.03,h-.03);
+    line(-.3,-.36,.3,-.36);line(-.3,.1,.3,.1);line(-.3,-.36,-.3,.1);line(.3,-.36,.3,.1);
+    m.torus(0,3.05,.38,.2286,.014,ORANGE,{n:5,m:18});
+    m.box(.16,.1,.18,0,3.04,.08,ORANGE);
+    // Net: an open cone of cords.
+    for (let k=0;k<9;k++) {const a=k/9*Math.PI*2,b=(k+.5)/9*Math.PI*2,p=[Math.cos(a)*.22,3.04,.38+Math.sin(a)*.22],q=[Math.cos(b)*.15,2.82,.38+Math.sin(b)*.15],r=[Math.cos(a)*.12,2.62,.38+Math.sin(a)*.12];
+      m.bar(p,q,.006,WHITE,3).bar(q,r,.006,WHITE,3);m.bar([Math.cos((k+1)/9*Math.PI*2)*.22,3.04,.38+Math.sin((k+1)/9*Math.PI*2)*.22],q,.006,WHITE,3);}
+  },
+  soccerGoal(m) {
+    const w=3.66,h=2.44,r=.06;
+    for (const s of [-1,1]) {m.post(s*w,0,0,h+r,r,WHITE,9);m.bar([s*w,h,0],[s*w,h,-.9],.03,WHITE,6);m.bar([s*w,h,-.9],[s*w,.03,-2],.03,WHITE,6);m.bar([s*w,.03,0],[s*w,.03,-2],.03,WHITE,6);}
+    m.bar([-w,h,0],[w,h,0],r,WHITE,9);m.bar([-w,.03,-2],[w,.03,-2],.03,WHITE,6);
+  },
+  footballGoal(m) {
+    // High-school posts: 7.1 m between uprights, crossbar at 3.05 m, gooseneck.
+    m.tube([[0,0,-1.9],[0,1.7,-1.9],[0,2.6,-1.6],[0,3.0,-.8],[0,3.05,0]],.09,YELLOW,{n:9,steps:16});
+    m.bar([-3.55,3.05,0],[3.55,3.05,0],.07,YELLOW,9,true);
+    for (const s of [-1,1]) m.post(s*3.55,3.0,0,6.1,.05,YELLOW,8);
+    m.post(0,0,-1.9,1.8,.26,{c:'#2a4a7a',m:CLOTH},12);
+  },
+  lacrosseGoal(m) {
+    const w=.915;
+    for (const s of [-1,1]) {m.post(s*w,0,0,1.83,.025,ORANGE,7);m.bar([s*w,1.83,0],[0,.03,-2.1],.012,WHITE,5);m.bar([s*w,.03,0],[0,.03,-2.1],.02,ORANGE,6);}
+    m.bar([-w,1.83,0],[w,1.83,0],.025,ORANGE,7,true);
+  },
+  teamBench(m) {
+    m.box(4.5,.045,.28,0,.46,0,ALU);m.box(4.5,.22,.04,0,.78,-.2,ALU);
+    for (const x of [-2,-.67,.67,2]) {m.bar([x,0,.12],[x,.46,.02],.025,GALV,6);m.bar([x,0,-.2],[x,.9,-.22],.025,GALV,6);m.bar([x,.44,-.2],[x,.44,.13],.02,GALV,5);}
+  },
+  // Covered bench for a diamond: 7 m long, open toward +z.
+  dugout(m) {
+    const L=3.5;
+    m.box(7,.1,2.3,0,.03,0,CONC);
+    for (const x of [-L,0,L]) {m.post(x,0,-1.05,2.35,.04,FRAME,8);m.post(x,0,1.05,2.6,.04,FRAME,8);m.bar([x,2.35,-1.05],[x,2.6,1.05],.03,FRAME,6);}
+    m.add(m.place(new THREE.BoxGeometry(7.5,.06,2.75),0,2.53,0,-.118),{s:4,m:METAL});
+    m.box(7.5,.18,.05,0,2.68,1.36,{s:4,m:METAL});
+    m.box(6.8,.05,.32,0,.5,-.75,ALU);m.box(6.8,.24,.04,0,.82,-.98,ALU);
+    for (const x of [-3.1,-1,1,3.1]) m.box(.06,.48,.3,x,.26,-.75,GALV);
+    m.box(7,.95,.05,0,.55,-1.09,{s:1,m:METAL});
+    for (const s of [-1,1]) {m.box(.05,.95,2.1,s*L,.55,0,{s:1,m:METAL});m.bar([s*L,1.6,-1.05],[s*L,1.6,1.05],.02,FRAME,5);}
+    m.bar([-L,1.15,1.05],[-.7,1.15,1.05],.025,FRAME,6);m.bar([.7,1.15,1.05],[L,1.15,1.05],.025,FRAME,6);
+  },
+  // Five rows, 4.5 m long.
+  bleacher(m) {
+    for (let k=0;k<5;k++) {
+      const y=.42+k*.3,z=-k*.62;
+      m.box(4.5,.05,.25,0,y,z,ALU);
+      if (k) m.box(4.5,.045,.28,0,y-.3,z+.32,ALU);
+    }
+    for (const x of [-2,0,2]) {
+      m.bar([x,.04,.2],[x,.04,-2.75],.03,GALV,5);m.bar([x,.06,.1],[x,1.6,-2.6],.03,GALV,5);m.bar([x,.04,-2.6],[x,2.55,-2.75],.03,GALV,5);m.bar([x,.04,-1.3],[x,1.02,-1.3],.025,GALV,5);
+      m.bar([x,.04,-2.4],[x,1.0,-1.25],.02,GALV,4);
+    }
+    for (const y of [1.95,2.25,2.55]) m.bar([-2.25,y,-2.72],[2.25,y,-2.72],.022,GALV,5);
+    for (const s of [-1,1]) {m.bar([s*2.25,2.55,-2.72],[s*2.25,1.5,-.9],.022,GALV,5);m.bar([s*2.25,1.5,-.9],[s*2.25,.6,-.9],.022,GALV,5);}
+  },
+  base(m) {m.box(.38,.07,.38,0,.035,0,{c:'#f0efe9',m:CLOTH});},
+  mound(m) {m.lathe([[2.75,-.05],[2.6,.015],[1.9,.08],[1.1,.17],[.5,.245],[0,.25]],SOIL,22);m.box(.61,.03,.15,0,.262,0,{c:'#f0efe9',m:PLASTIC});},
+  foulPole(m) {m.post(0,0,0,6.1,.06,YELLOW,8);m.box(.45,3.4,.02,.24,4.2,0,YELLOW);},
+  scoreboard(m) {
+    for (const x of [-2.2,2.2]) m.box(.2,4.6,.2,x,2.3,-.12,FRAME);
+    m.box(5.6,2.3,.22,0,3.9,0,{s:4,m:MATTE});
+    m.box(5.2,.42,.02,0,4.72,.12,WHITE);
+    for (let r=0;r<2;r++) for (let k=0;k<8;k++) m.box(.4,.46,.02,-1.7+k*.56,4.15-r*.62,.12,{c:'#121315',m:PLASTIC});
+    for (let r=0;r<2;r++) m.box(.7,.3,.02,-2.35,4.15-r*.62,.12,WHITE);
+    for (let k=0;k<3;k++) m.box(.62,.3,.02,-1.4+k*1.4,3.02,.12,{c:'#c9962a',m:PLASTIC});
+  },
+  umpireChair(m) {
+    for (const x of [-.4,.4]) for (const z of [-.55,.45]) m.bar([x,0,z],[x*.6,1.85,z*.35],.028,GREEN,6);
+    for (const y of [.4,.8,1.2,1.6]) m.bar([-.36+y*.06,y,.45-y*.15],[.36-y*.06,y,.45-y*.15],.02,GREEN,5);
+    m.box(.55,.05,.45,0,1.88,-.05,WHITE);m.box(.55,.5,.04,0,2.16,-.27,WHITE);m.box(.6,.04,.4,0,1.7,.12,GREEN);
+  },
+  gate(m) {
+    // Swing gate leaf, 1.2 m, standing ajar from its hinge at x=0.
+    for (const [a,b] of [[[0,.1,0],[0,1.9,0]],[[0,1.9,0],[1.12,1.9,0]],[[1.12,1.9,0],[1.12,.1,0]],[[1.12,.1,0],[0,.1,0]]]) m.bar(a,b,.022,FRAME,6,true);
+    m.bar([0,1.05,0],[1.12,1.05,0],.018,FRAME,6);
+    m.box(.05,.14,.06,1.08,1.1,0,DARK);
+  },
+  flag(m) {
+    m.post(0,0,0,2.15,.012,{c:'#e9e6da',m:PLASTIC},6);
+    const rows=[];
+    for (let i=0;i<=4;i++) {const t=i/4;rows.push([[t*.5,2.1-t*.05,Math.sin(t*5)*.05],[t*.5,1.78+t*.04,Math.sin(t*5+.4)*.05]]);}
+    m.sheet(rows,.004,{s:6,m:CLOTH});
+    m.disc(0,.012,0,.055,{c:'#101010',m:MATTE},12);
+  },
+  teeMarker(m) {m.ball(0,.07,0,.08,{s:6,m:PLASTIC},8,6);},
+  skateQuarter(m) {
+    // Quarter pipe 3.6 m wide, 1.2 m tall, riding face toward +z.
+    const rows=[];
+    for (let i=0;i<=7;i++) {const a=i/7*1.2,R=1.95;rows.push([[1.8,R-Math.cos(a)*R,1.82-Math.sin(a)*R],[-1.8,R-Math.cos(a)*R,1.82-Math.sin(a)*R]]);}
+    m.sheet(rows.reverse(),.03,CONC);
+    m.box(3.6,.06,.9,0,1.22,-.45,CONC);m.bar([-1.8,1.25,.0],[1.8,1.25,.0],.03,GALV,7,true);
+    m.box(3.6,1.2,.06,0,.6,-.9,CONC);
+    for (const s of [-1,1]) {m.plate([[-.9,0],[1.82,0],[1.2,.1],[.6,.42],[.2,.85],[0,1.22],[-.9,1.22]],.05,s*1.8,0,0,CONC,{ry:-Math.PI/2});m.bar([s*1.75,1.25,-.88],[s*1.75,2.2,-.88],.02,GALV,5);}
+    m.bar([-1.75,2.2,-.88],[1.75,2.2,-.88],.02,GALV,5);
+  },
+  skateBox(m) {m.box(3.2,.42,1.1,0,.21,0,CONC);for (const s of [-1,1]) m.bar([-1.6,.42,s*.55],[1.6,.42,s*.55],.028,GALV,6,true);},
+  skateRail(m) {m.bar([-1.6,.42,0],[1.6,.42,0],.03,GALV,8,true);for (const x of [-1.3,1.3]) {m.bar([x,0,0],[x,.42,0],.025,GALV,6);m.box(.2,.01,.2,x,.006,0,GALV);}},
+};
+
+const RANGE={netPost:150,netPostTall:180,netBand:170,centreStrap:90,hoop:230,soccerGoal:280,footballGoal:420,lacrosseGoal:200,teamBench:170,dugout:320,bleacher:280,base:110,mound:160,
+  foulPole:320,scoreboard:420,umpireChair:150,gate:110,flag:220,teeMarker:60,skateQuarter:240,skateBox:170,skateRail:130};
+const NOSHADOW=new Set(['netBand','centreStrap','base','mound','teeMarker','gate']);
+
+/** Netting, drawn with the fabric material. uv in metres before instance scale; the third axis is unused. */
+const nets={
+  // One metre square standing in the xy plane, base at y=0. Scale x and y to size.
+  net(add) {add([[-.5,0,0],[.5,0,0],[.5,1,0],[-.5,1,0]],[[0,0],[1,0],[1,1],[0,1]]);},
+  soccerNet(add) {
+    const w=3.66,h=2.44;
+    add([[-w,.02,-2],[w,.02,-2],[w,h,-.9],[-w,h,-.9]],[[0,0],[7.3,0],[7.3,2.7],[0,2.7]]);
+    add([[-w,h,-.9],[w,h,-.9],[w,h,0],[-w,h,0]],[[0,0],[7.3,0],[7.3,.9],[0,.9]]);
+    for (const s of [-1,1]) {add([[s*w,0,0],[s*w,0,-2],[s*w,h,-.9],[s*w,h,0]],[[0,0],[2,0],[.9,2.44],[0,2.44]]);}
+  },
+  lacrosseNet(add) {
+    const w=.915;
+    for (const s of [-1,1]) add([[s*w,0,0],[0,0,-2.1],[0,.01,-2.1],[s*w,1.83,0]],[[0,0],[2.2,0],[2.2,.01],[0,1.83]]);
+    add([[-w,1.83,0],[w,1.83,0],[0,.02,-2.1],[0,.02,-2.1]],[[0,0],[1.8,0],[.9,2.7],[.9,2.7]]);
+  },
+  dugoutNet(add) {
+    const L=3.5;
+    for (const [a,b] of [[-L,-.7],[.7,L]]) add([[a,1.15,1.05],[b,1.15,1.05],[b,2.55,1.05],[a,2.55,1.05]],[[0,0],[2.8,0],[2.8,1.4],[0,1.4]]);
+    for (const s of [-1,1]) add([[s*L,1.0,-1.05],[s*L,1.0,1.05],[s*L,2.55,1.05],[s*L,2.35,-1.05]],[[0,0],[2.1,0],[2.1,1.5],[0,1.3]]);
+    for (const [a,b] of [[-L,-.7],[.7,L]]) add([[a,.1,1.05],[b,.1,1.05],[b,1.15,1.05],[a,1.15,1.05]],[[0,0],[2.8,0],[2.8,1.05],[0,1.05]]);
+  },
+  gateNet(add) {add([[.02,.1,0],[1.1,.1,0],[1.1,1.9,0],[.02,1.9,0]],[[0,0],[1.08,0],[1.08,1.8],[0,1.8]]);},
+};
+const NET_RANGE={net:260,soccerNet:230,lacrosseNet:150,dugoutNet:220,gateNet:100};
+
+function sheetGeometry(build) {
+  const p=[],n=[],uv=[],idx=[];
+  build((c,t)=>{
+    const a=new THREE.Vector3(...c[0]),b=new THREE.Vector3(...c[1]),d=new THREE.Vector3(...c[3]),q=new THREE.Vector3().crossVectors(b.sub(a),d.sub(a)).normalize(),o=p.length/3;
+    c.forEach((v,k)=>{p.push(...v);n.push(q.x,q.y,q.z);uv.push(...t[k]);});
+    idx.push(o,o+1,o+2,o,o+2,o+3);
+  });
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  g.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(p.length).fill(1),3));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
+  return g;
+}
+
+export function sportPieces(make,makeNet) {
+  const out={};
+  for (const [name,build] of Object.entries(pieces)) {
+    const m=new Model();
+    build(m);
+    out['sport.'+name]=make(m.build(),RANGE[name],!NOSHADOW.has(name));
+  }
+  for (const [name,build] of Object.entries(nets)) out['sport.'+name]=makeNet(sheetGeometry(build),NET_RANGE[name]);
+  return out;
+}

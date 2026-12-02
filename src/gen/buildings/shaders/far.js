@@ -1,0 +1,36 @@
+// Distant shells. Colours arrive already multiplied by what the near materials average
+// to at range; windows are a filtered grid so a wall keeps its brightness as it shrinks.
+// uv: x bays, y storeys (below 0 is foundation). aFar: window width, height, sill as
+// fractions of the bay and storey (0..1); w: kind/255 (0 plain, 1 windows in light casings, 2 roof, 3 panel, 4 windows in dark frames).
+import * as THREE from 'three';
+import {surfaceMaterial} from './common.js';
+
+const PARS=/* glsl */`
+varying vec2 vUV2;
+varying vec4 vFar;
+`;
+const SURFACE=/* glsl */`
+{
+  float kind=floor(vFar.w*255.+.5);
+  gRough=kind>1.5 && kind<2.5?.93:.8;
+  if (kind>.5 && kind<1.5 || kind>3.5) {
+    vec2 w=max(fwidth(vUV2),vec2(1e-4)),f=fract(vUV2);
+    vec2 size=vFar.xy,lo=vec2((1.-size.x)*.5,vFar.z);
+    vec2 c0=vec2(bStripe(vUV2.x,lo.x,lo.x+size.x,w.x),bStripe(vUV2.y,lo.y,lo.y+size.y,w.y));
+    float inside=c0.x*c0.y*step(0.,vUV2.y);
+    // Casing and frame take about a third of the opening.
+    vec2 s2=kind>3.5?size*.96:size*vec2(.78,.84),l2=lo+(size-s2)*.5;
+    float glass=bStripe(vUV2.x,l2.x,l2.x+s2.x,w.x)*bStripe(vUV2.y,l2.y,l2.y+s2.y,w.y)*step(0.,vUV2.y);
+    diffuseColor.rgb=mix(diffuseColor.rgb,kind>3.5?vec3(.08):vec3(.5),inside*.55);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.075,.078,.08),glass);
+    gF0=mix(.04,.085,glass);
+    gRough=mix(gRough,.2,glass*.8);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.26,.25,.235),step(vUV2.y,-.02));
+    float lit=step(.7,bHash(floor(vUV2)+floor(vWPos.xz*.05)));
+    gEmissive=glass*lit*uNight*vec3(.5,.36,.2);
+  }
+}
+`;
+export const farMaterial=uniforms=>surfaceMaterial('far',{uniforms,options:{side:THREE.DoubleSide},
+  vertexPars:'attribute vec4 aFar;\nvarying vec4 vFar;\nvarying vec2 vUV2;\n',
+  vertexMain:'vFar=aFar;vUV2=uv;\n',pars:PARS,surface:SURFACE});

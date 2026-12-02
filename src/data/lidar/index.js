@@ -1,0 +1,207 @@
+// Measured trees and roofs for one tile, from the public USGS 3DEP point clouds. Runs in a worker.
+//
+//   const lidar=new LidarSource({assetBase});            // URL of the app's assets/ directory
+//   const result=await lidar.load(bounds,origin,{signal,buildings,groundHeight,maxBytes});
+//   result: null where no project covers the tile, otherwise {project,year,canopies,roofs,stats}
+import {sharedRead} from '../requests.js';
+import {decodeIndex,projectsAt} from './coverage.js';
+import {mercatorFrame,grow} from './frame.js';
+import {HierarchyCache,readOptional,selectNodes,walkHierarchy} from './ept.js';
+import {loadLaz} from './laz.js';
+import {applyDatum,classProfile,gatherPoints} from './points.js';
+import {rasterFootprints} from './footprints.js';
+import {canopyModel,cellFor,measureCrowns,segmentCrowns,treePoints} from './canopy.js';
+import {measureRoof} from './roofs.js';
+
+/** Crowns whose centre lies in the tile are kept; this margin lets edge crowns be seen whole. */
+const CANOPY_PAD=10;
+/** Roof returns are used this far out when the nodes already hold them. */
+const ROOF_PAD=48;
+const CONCURRENCY=6;
+const SOFT_BYTES=2.8e6;
+const CACHE_POINTS=5e6;
+const FEET=.3048006;
+
+export class LidarSource {
+  constructor({assetBase='/assets/',decoder}={}) {
+    const href=globalThis.location?.href;
+    this.base=new URL('lidar/',new URL(assetBase.replace(/\/?$/,'/'),href)).href;
+    this.index=null;
+    this.decoder=decoder ?? null;
+    this.hierarchy=new HierarchyCache();
+    this.nodes=new Map(); // url -> decoded node, oldest first
+    this.nodePoints=0;
+    this.pending=new Map();
+    this.units=new Map(); // project -> metres per file unit, once a tile settled it
+  }
+
+  ready() {
+    this.indexJob??=fetch(this.base+'index.bin').then(async response=>{
+      if (!response.ok) throw new Error(`LiDAR index HTTP ${response.status}`);
+      return this.index=decodeIndex(await response.arrayBuffer());
+    }).catch(error=>{this.indexJob=null;throw error;});
+    return this.indexJob;
+  }
+
+  decoding() {
+    this.decodeJob??=Promise.resolve(this.decoder ?? loadLaz(()=>import('laz-perf/lib/worker/laz-perf.js'),this.base+'laz-perf.wasm'))
+      .catch(error=>{this.decodeJob=null;throw error;});
+    return this.decodeJob;
+  }
+
+  async load(bounds,origin,{signal=new AbortController().signal,buildings=[],groundHeight=null,maxBytes=6e6,debug=false}={}) {
+    const stats={ms:{},bytes:0,hierarchyBytes:0,requests:0,nodes:0,cached:0,points:0,tried:[]},began=performance.now();
+    const since=from=>Math.round(performance.now()-from);
+    const index=this.index ?? await this.ready();
+    signal.throwIfAborted();
+    const frame=mercatorFrame(bounds,origin),candidates=projectsAt(index,...frame.center);
+    if (!candidates.length) return null;
+    const decoding=this.decoding();
+    decoding.catch(()=>{});
+    // Try the best projects until one really has points here: the coverage cells are coarse at a survey's edge.
+    let plan=null;
+    for (const project of candidates.slice(0,4)) {
+      const t=performance.now();
+      let next=null;
+      try {next=await this.plan(project,bounds,frame,groundHeight,signal,stats,maxBytes);} catch (error) {
+        signal.throwIfAborted();
+        stats.tried.push(`${project.name}: ${error.message}`);
+      }
+      stats.ms.hierarchy=(stats.ms.hierarchy ?? 0)+since(t);
+      if (next) {
+        stats.tried.push(`${project.name}: ${next.density.toFixed(2)} pts/m2, ${(next.coverage*100).toFixed(0)}% of tile`);
+        if (!plan || next.coverage>plan.coverage+.15) plan=next;
+        if (plan.coverage>.85 && plan.density>.5) break;
+      }
+    }
+    if (!plan || !plan.chosen.length || plan.coverage<.1) return null;
+    const {project}=plan;
+    let t=performance.now();
+    stats.ms.decode=0;
+    const decoded=await this.fetchNodes(project,plan.chosen,await decoding,signal,stats,maxBytes);
+    stats.ms.nodes=since(t);
+    if (!decoded.length) return null;
+    t=performance.now();
+    const result=this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug);
+    stats.ms.interpret=since(t);
+    stats.ms.total=since(began);
+    return result;
+  }
+
+  async plan(project,bounds,frame,groundHeight,signal,stats,maxBytes) {
+    const box=frame.box(grow(bounds,CANOPY_PAD));
+    const base=groundHeight?groundHeight((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2):NaN;
+    const unit=this.units.get(project.name);
+    const zRange=Number.isFinite(base)?(unit?[unit]:[1,FEET]).map(u=>[(base-25)/u,(base+80)/u]):null;
+    const nodes=await walkHierarchy(project,box,frame.kx,key=>this.hierarchy.read(project,key,signal,bytes=>{
+      stats.hierarchyBytes+=bytes;
+      stats.requests++;
+    }),{zRange});
+    const ground=groundHeight && ((mx,my)=>groundHeight(frame.toX(mx),frame.toZ(my))/(unit ?? 1));
+    return {project,...selectNodes(nodes,box,frame.kx,{ground,maxBytes:Math.min(SOFT_BYTES,maxBytes*.9)})};
+  }
+
+  /** Decoded nodes, most useful first; stops early rather than pass the byte budget. */
+  async fetchNodes(project,chosen,decode,signal,stats,maxBytes) {
+    const out=[],queue=chosen.slice();
+    let failure=null,flying=0;
+    const worker=async ()=>{
+      for (let node;(node=queue.shift());) {
+        const url=nodeUrl(project,node.key),kept=this.nodes.get(url);
+        if (kept) {
+          this.nodes.delete(url);
+          this.nodes.set(url,kept);
+          out.push(kept);
+          stats.cached++;
+          continue;
+        }
+        const expected=node.count*5;
+        if (stats.bytes+flying+expected>maxBytes) continue;
+        flying+=expected;
+        try {
+          const fresh=await sharedRead(this.pending,url,signal,async shared=>{
+            const buffer=await readOptional(url,shared,response=>this.body(response,maxBytes-stats.bytes));
+            if (!buffer) return null;
+            const t=performance.now(),points=decode(buffer);
+            const value={...points,bytes:buffer.byteLength};
+            stats.ms.decode+=performance.now()-t;
+            this.keep(url,value);
+            return value;
+          });
+          if (!fresh) continue;
+          stats.bytes+=fresh.bytes;
+          stats.requests++;
+          out.push(fresh);
+        } catch (error) {
+          signal.throwIfAborted();
+          failure=error;
+        } finally {flying-=expected;}
+      }
+    };
+    await Promise.all(Array.from({length:CONCURRENCY},worker));
+    if (!out.length && failure) throw failure;
+    stats.nodes=out.length;
+    stats.ms.decode=Math.round(stats.ms.decode);
+    // A stable order makes the result independent of network timing.
+    return out.sort((a,b)=>a.x0-b.x0 || a.y0-b.y0 || a.count-b.count);
+  }
+
+  /** The file, or null when it would pass the budget (some sizes are only guessed beforehand). */
+  async body(response,limit) {
+    if (!(Number(response.headers.get('content-length'))>limit)) return response.arrayBuffer();
+    await response.body?.cancel();
+    return null;
+  }
+
+  keep(url,node) {
+    this.nodes.set(url,node);
+    this.nodePoints+=node.count;
+    for (const [old,value] of this.nodes) {
+      if (this.nodePoints<=CACHE_POINTS || old===url) break;
+      this.nodes.delete(old);
+      this.nodePoints-=value.count;
+    }
+  }
+
+  interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug) {
+    const roofBox=grow(bounds,ROOF_PAD),canopyBox=grow(bounds,CANOPY_PAD);
+    const points=gatherPoints(decoded,frame,roofBox);
+    if (points.n<60) return null;
+    const datum=applyDatum(points,roofBox,groundHeight,this.units.get(project.name));
+    if (datum.decisive) this.units.set(project.name,datum.unit);
+    const footprints=rasterFootprints(buildings,roofBox);
+    const profile=classProfile(points,footprints.at);
+
+    const members=buildings.map(()=>[]);
+    for (let i=0;i<points.n;i++) {
+      const at=footprints.at(points.x[i],points.z[i]);
+      if (at>=0) members[at].push(i);
+    }
+    const roofs={},tops=new Float64Array(buildings.length).fill(NaN),absent=[];
+    buildings.forEach((building,k)=>{
+      const [w,n,e,s]=building.box,cx=(w+e)/2,cz=(n+s)/2;
+      const roof=measureRoof(points,members[k],building,datum.base(cx,cz),profile);
+      if (roof?.absent) absent.push(building.id);
+      else if (roof) {
+        tops[k]=Math.max(roof.p95,roof.ridge);
+        if (cx>=bounds[0] && cx<bounds[2] && cz>=bounds[1] && cz<bounds[3]) roofs[building.id]=roof;
+      }
+    });
+
+    let inside=0;
+    for (let i=0;i<points.n;i++) inside+=Number(points.x[i]>=bounds[0] && points.x[i]<bounds[2] && points.z[i]>=bounds[1] && points.z[i]<bounds[3]);
+    const density=inside/((bounds[2]-bounds[0])*(bounds[3]-bounds[1])),cell=cellFor(density);
+    const picked=treePoints(points,profile,footprints,k=>tops[k]);
+    const model=canopyModel(points,picked,canopyBox,cell);
+    const canopies=measureCrowns(model,segmentCrowns(model),points,picked,footprints)
+      .filter(c=>c.x>=bounds[0] && c.x<bounds[2] && c.z>=bounds[1] && c.z<bounds[3])
+      .map(c=>({...c,ground:datum.base(c.x,c.z)}))
+      .sort((a,b)=>a.x-b.x || a.z-b.z);
+    Object.assign(stats,{points:points.n,density:+density.toFixed(2),cell,classes:profile.histogram,
+      trusted:{vegetation:profile.vegetation,buildings:profile.buildings},absentBuildings:absent,
+      datum:{mode:datum.mode,unit:datum.unit,offset:datum.offset,mad:datum.mad,groundClassified:datum.classified}});
+    return {project:project.name,year:project.year || null,canopies,roofs,stats,...(debug?{model,points}:{})};
+  }
+}
+
+const nodeUrl=(project,key)=>`${project.url}ept-data/${key}.laz`;

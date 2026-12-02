@@ -1,0 +1,64 @@
+// Right of way at each junction: signal, stop or none, and where each arm stops.
+import {heading,isJunction,isMinor} from './network.js';
+import {hashPoint} from '../../core/rng.js';
+
+/** Map node.key -> {type:'signal'|'stop'|'none', arms:[{edge,out,end,control,phase,trim,crosswalk}]} */
+// Nodes joined by short links inside one physical intersection.
+function clusters(network) {
+  const parent=new Map(),find=k=>{while (parent.get(k)!==k) {parent.set(k,parent.get(parent.get(k)));k=parent.get(k);}return k;};
+  for (const node of network.nodes.values()) if (node.edges.filter(({edge})=>!isMinor(edge)).length>=3) parent.set(node.key,node.key);
+  for (const edge of network.edges) {
+    if (isMinor(edge) || edge.a===edge.b || !parent.has(edge.a.key) || !parent.has(edge.b.key)) continue;
+    const dual=[edge.a,edge.b].every(n=>n.edges.some(({edge:o})=>o.oneway || o.link));
+    if (edge.length<(dual?34:13)) parent.set(find(edge.a.key),find(edge.b.key));
+  }
+  return key=>parent.has(key)?find(key):null;
+}
+
+export function planControls(network,vectors) {
+  const plans=new Map(),{signals=[],stops=[],paths=[],crossings=[]}=vectors;
+  const cluster=clusters(network),members=new Map();
+  for (const key of network.nodes.keys()) {
+    const c=cluster(key);
+    if (!c) continue;
+    if (!members.has(c)) members.set(c,[]);
+    members.get(c).push(network.nodes.get(key));
+  }
+  const inner=edge=>edge.a!==edge.b && cluster(edge.a.key) && cluster(edge.a.key)===cluster(edge.b.key);
+  for (const node of network.nodes.values()) {
+    if (!isJunction(node)) continue;
+    const streets=node.edges.filter(({edge})=>!isMinor(edge) && !edge.bridge);
+    if (streets.length<3) continue;
+    const near=(list,r)=>list.some(s=>Math.hypot((s.point ?? s)[0]-node.x,(s.point ?? s)[1]-node.z)<r);
+    const group=members.get(cluster(node.key)) ?? [node];
+    const top=Math.max(...group.flatMap(n=>n.edges.map(s=>s.edge.rank)));
+    const signal=top>=5 && signals.some(s=>group.some(n=>Math.hypot(s.point[0]-n.x,s.point[1]-n.z)<26));
+    const walkable=near(crossings,26) || paths.some(p=>p.box[0]<node.x+22 && p.box[2]>node.x-22 && p.box[1]<node.z+22 && p.box[3]>node.z-22 &&
+      p.points.some(([x,z])=>Math.hypot(x-node.x,z-node.z)<22));
+    const arms=streets.map(({edge,out})=>({edge,out,end:out?'a':'b',dir:heading(edge,out?'a':'b'),trim:out?edge.trimA:edge.trimB,
+      enters:!edge.oneway || !out,leaves:!edge.oneway || out,inner:inner(edge),control:'none',phase:0,crosswalk:false}));
+    const through=arm=>arms.some(o=>o!==arm && o.dir[0]*arm.dir[0]+o.dir[1]*arm.dir[1]<-.82);
+    if (signal) {
+      // Phase 0 is the axis of the highest-ranked arm, phase 1 everything across it.
+      const main=arms.reduce((a,b)=>b.edge.rank>a.edge.rank?b:a);
+      for (const arm of arms) {
+        if (arm.inner) continue;
+        arm.control='signal';
+        arm.phase=Math.abs(arm.dir[0]*main.dir[0]+arm.dir[1]*main.dir[1])>.7?0:1;
+        arm.crosswalk=walkable || arm.edge.density>2;
+      }
+    } else {
+      const low=Math.min(...arms.map(a=>a.edge.rank));
+      const mapped=near(stops,22);
+      for (const arm of arms) {
+        const minor=low<top?arm.edge.rank<top && !(arm.edge.link && arm.edge.rank===top):arms.length===3?!through(arm):
+          mapped || top>=5?true:(Math.abs(arm.dir[0])>.7)===(hashPoint(node.x,node.z,3)%2===0);
+        if (arm.inner) continue;
+        if (minor) arm.control='stop';
+        arm.crosswalk=walkable && arm.edge.density>2.4 && top>=4 && arm.edge.rank>=4 && near(crossings,24);
+      }
+    }
+    plans.set(node.key,{node,type:signal?'signal':'stop',arms,top,cluster:cluster(node.key) ?? node.key});
+  }
+  return plans;
+}

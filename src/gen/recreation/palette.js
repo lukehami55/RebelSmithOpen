@@ -1,0 +1,77 @@
+// Kit palettes and colour classes. Observed colours only ever pick an entry here.
+
+// Playground and equipment schemes: [posts, deck, slide, roof, panel, accent]. A vertex slot of 1..6 reads these.
+export const SCHEMES=[
+  ['#1f4e8c','#4c5157','#c8281e','#1f4e8c','#f0b323','#c8281e'],   // 0 primary blue / red / yellow
+  ['#5b4636','#4a4d4c','#2f6b3c','#2f6b3c','#c9b48a','#8a5a33'],   // 1 natural brown / green / tan
+  ['#3d4348','#54585c','#1b87a8','#35a0bd','#8fc442','#e07b24'],   // 2 grey / teal / lime
+  ['#e8e6e0','#565b61','#6b3fa0','#6b3fa0','#36a6a0','#f2c230'],   // 3 white / purple / teal
+  ['#20573a','#4c5157','#d4a11e','#c2532a','#d4a11e','#20573a'],   // 4 green / yellow / orange
+  ['#9a1f2b','#4a4d52','#23478f','#9a1f2b','#e3ded2','#23478f'],   // 5 red / navy / cream
+  ['#29568f','#50555a','#3f9ad0','#29568f','#66b245','#f0b323'],   // 6 blue / sky / green
+  ['#b4a58c','#5a5750','#a9552f','#7d8f63','#b4a58c','#5f7a86'],   // 7 desert tan / rust / sage
+  // Site furniture
+  ['#22262a','#22262a','#22262a','#22262a','#22262a','#22262a'],   // 8 black
+  ['#1d4a36','#1d4a36','#1d4a36','#1d4a36','#1d4a36','#1d4a36'],   // 9 park green
+  ['#5d4a38','#5d4a38','#5d4a38','#5d4a38','#5d4a38','#5d4a38'],   // 10 brown
+  ['#8e959a','#9aa0a4','#a7adb0','#b9bec0','#9aa0a4','#8e959a'],   // 11 galvanised
+];
+export const SCHEME={black:8,green:9,brown:10,steel:11};
+
+/** Hue class of an sRGB colour (0..255). Survey imagery is hazy, so thresholds sit low. */
+export function colourClass([r,g,b]) {
+  const max=Math.max(r,g,b),min=Math.min(r,g,b),sat=(max-min)/(max+1),l=r*.21+g*.72+b*.07;
+  if (l<42) return 'dark';
+  if (sat<.085) return l>185?'white':l<88?'black':'grey';
+  const h=hueOf(r,g,b);
+  if (h<20 || h>=330) return sat>.14?'red':'brown';
+  if (h<48) return sat>.42 && l>120?'orange':'tan';
+  if (h<68) return sat>.3?'yellow':'tan';
+  if (h<165) return 'green';
+  if (h<198) return 'teal';
+  if (h<255) return 'blue';
+  return 'purple';
+}
+export function hueOf(r,g,b) {
+  const max=Math.max(r,g,b),d=max-Math.min(r,g,b);
+  if (!d) return 0;
+  const h=max===r?((g-b)/d)%6:max===g?(b-r)/d+2:(r-g)/d+4;
+  return (h*60+360)%360;
+}
+export const lightness=c=>c[0]*.21+c[1]*.72+c[2]*.07;
+
+// --- Ground finishes -------------------------------------------------------
+// code picks a pattern in the surface material; rgb is linear reflectance.
+const hex=h=>[1,3,5].map(i=>{const v=parseInt(h.slice(i,i+2),16)/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
+export const PATTERN={acrylic:0,asphalt:1,concrete:2,pavers:3,brick:4,flagstone:5,soil:6,chips:7,rubber:8,sand:9,turf:10,mown:11,gravel:12,wood:13,tile:14};
+// Swatches are picked by eye on a lit screen; ground in full sun reflects rather less, and weather greys it.
+const F=(h,p)=>{
+  const c=hex(h),l=c[0]*.21+c[1]*.72+c[2]*.07,k=.5+.22*Math.min(1,Math.max(0,(.16-l)/.14)),grey=p==='acrylic' || p==='rubber'?.16:.06;
+  return {rgb:c.map(v=>(v+(l-v)*grey)*k),code:PATTERN[p]};
+};
+export const FINISHES={
+  'acrylic-green':F('#4e7a5c','acrylic'),'acrylic-darkgreen':F('#33553f','acrylic'),'acrylic-blue':F('#3d62a0','acrylic'),
+  'acrylic-lightblue':F('#5f8fb4','acrylic'),'acrylic-red':F('#94463c','acrylic'),'acrylic-purple':F('#5d5387','acrylic'),
+  'acrylic-teal':F('#3f7f80','acrylic'),'acrylic-grey':F('#80837f','acrylic'),'acrylic-tan':F('#a58e6b','acrylic'),
+  asphalt:F('#56575a','asphalt'),concrete:F('#a9a59b','concrete'),cooldeck:F('#c2b59c','concrete'),pavers:F('#9a8570','pavers'),
+  brick:F('#8b5443','brick'),flagstone:F('#9c9080','flagstone'),gravel:F('#9a9080','gravel'),woodDeck:F('#8a6a4a','wood'),
+  'clay-green':F('#5c7263','soil'),'clay-red':F('#a2573a','soil'),
+  'infield-tan':F('#bda681','soil'),'infield-red':F('#a4694a','soil'),'infield-brown':F('#8c6b4f','soil'),
+  woodchips:F('#8a6a48','chips'),'woodchips-pale':F('#b59a76','chips'),playsand:F('#c8b48e','sand'),peagravel:F('#a8998a','gravel'),
+  'rubber-black':F('#34363a','rubber'),'rubber-blue':F('#3c6aa0','rubber'),'rubber-green':F('#4c7a50','rubber'),
+  'rubber-red':F('#8e4338','rubber'),'rubber-tan':F('#a88f6c','rubber'),'rubber-teal':F('#3f8484','rubber'),
+  'turf-green':F('#3d6a34','turf'),'turf-dark':F('#2f5530','turf'),
+  'track-red':F('#97503f','rubber'),'track-black':F('#3a3b3e','rubber'),'track-blue':F('#40618f','rubber'),'track-cinder':F('#8a7158','soil'),
+  bunker:F('#d8c9a3','sand'),'beach-court':F('#d3bd92','sand'),
+  green:F('#4d7a35','mown'),fairway:F('#567a38','mown'),tee:F('#4f7936','mown'),
+  pool:F('#7fc4cf','tile'),bed:F('#4d3c2c','soil'),mulch:F('#5a3f2c','chips'),rink:F('#8f9498','concrete'),
+};
+
+/** Court acrylic from a colour class and lightness. */
+export function courtFinish(cls,l,fallback='acrylic-green') {
+  return {green:l<95?'acrylic-darkgreen':'acrylic-green',blue:l>165?'acrylic-lightblue':'acrylic-blue',teal:'acrylic-teal',purple:'acrylic-purple',red:'acrylic-red',
+    brown:'acrylic-red',orange:'acrylic-red',tan:'acrylic-tan',yellow:'acrylic-tan',grey:'acrylic-grey',black:'asphalt',white:'concrete',dark:'asphalt'}[cls] ?? fallback;
+}
+export const linear=hex;
+export const PAINT={white:[.62,.62,.6],chalk:[.56,.57,.53],yellow:[.85,.6,.1],blue:[.1,.2,.5],black:[.03,.03,.035],orange:[.75,.25,.05],green:[.1,.3,.15],lime:[.45,.62,.12],
+  red:[.5,.07,.05],grey:[.25,.25,.25],hole:[.01,.01,.01]};

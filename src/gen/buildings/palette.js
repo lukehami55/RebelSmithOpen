@@ -1,0 +1,50 @@
+// Every colour a wall or roof can have. Observations only choose an entry.
+export const linear=v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
+export const rgb=hex=>[1,3,5].map(i=>linear(parseInt(hex.slice(i,i+2),16)/255));
+const list=text=>text.trim().split(/\s+/).map(rgb);
+
+export const WALLS={
+  // Lap, shake, batten and panel siding: whites and creams, greys, taupes, greens, blues, deep tones.
+  siding:list('#e3e0d8 #d9d4c7 #d6cdb8 #cfcabd #c8bfa9 #bfb39a #b9b4a6 #b8bdb9 #a9a89f #a69a86 #9aa39b #93a0a3 #8f9290 #8a8478 #7f8b8f #6f7678'),
+  sidingDeep:list('#5d6a70 #57604f #6e4f43 #74695a #4e5a63 #7c8a80 #8c7a63'),
+  stucco:list('#e6dccd #e2d6c1 #dfd3c3 #d9c8ab #d8c7b5 #d1bfa6 #cdb994 #c9b8a0 #c4ae8f #bda98d'),
+  stuccoLight:list('#efe6d6 #e9dfcb #e6d9c6 #e4d3b0 #e3cdb3 #dccdb5 #d8cbb6 #cfd0c4'),
+  brick:list('#7a4f42 #855848 #6c463b #8f6552 #75564a #805546 #94705e #674c43'),
+  brickTan:list('#927c66 #8a7562 #9a8570 #7f7162'),
+  stone:list('#8f877a #9a8d7b #7d776d #a3998a #85807a'),
+  commercial:list('#c9c0ae #b9ad98 #d6cfc1 #a89c88 #bdb6a8 #9f9a92 #d9d2c4 #b3a48b'),
+  metal:list('#b9b6ab #9fa5a4 #c8c2b2 #7f8b91 #a8a08f #8d4a3c #6f7c73 #c9c4b6'),
+  barn:list('#7a3a30 #8b8478 #d9d4c7'),
+  panel:list('#8e9294 #5c6064 #b4b5b1 #44484c #9c978c'),
+  glass:list('#3d4c57 #4f5a5e #5f6f78 #35414a #6f7a78'),
+  concrete:list('#b3ada2 #a7a39b #b8b2a6'),
+  foundation:list('#8d8a84 #9a968e #7f7d79'),
+};
+export const ROOFS={
+  shingle:list('#3a393a #454140 #4a4744 #4d4640 #54504c #575049 #5e564d #66594c #6a6158 #54585c #5f5a58 #4f4238'),
+  tile:list('#a2674a #9a6b50 #8c5a44 #ab7a5c #95705a #8f8274 #9b8069 #8a7a6c #a58a70 #7e776f'),
+  seam:list('#8f9391 #6c7072 #4a4f50 #a5a59d #7a3f34 #3f5a4c #55626b #b5b2a6'),
+  membrane:list('#d8d6d0 #c9c7c1 #b5b2ab #a9a7a0 #94918a'),
+  gravel:list('#8f8a82 #7f7d79 #6b6963 #a39a8b #56544f'),
+};
+export const TRIM=list('#f0eee8 #ebe8e0 #e6e2d8 #f3f2ee');
+export const TRIM_DARK=list('#4b4640 #5a4f45 #3c3f42 #6a5f50');
+export const DOORS=list('#5e2a27 #2c3a4a #3b463c #3a322b #553a2a #1f2326 #6a4030 #3b5057 #4a2d2a #d9d5cb');
+export const SHUTTERS=list('#26302f #2d3a48 #4a2b28 #3a3f3a #2a2a2c');
+export const ACCENT=list('#7a2e26 #2e4a62 #3d5a44 #8a5a2b #3a3d42 #6a4a5a #a0702e #2f5f66');
+
+const perceived=c=>c.map(v=>Math.sqrt(Math.max(0,v)));
+/** Index of the entry nearest to an observed linear colour. Lightness counts, tint counts more. */
+export function nearestIndex(entries,seen,allowed=null) {
+  const s=perceived(seen),sl=(s[0]+s[1]+s[2])/3;
+  let best=-1,least=Infinity;
+  entries.forEach((e,i)=>{
+    if (allowed && !allowed.includes(i)) return;
+    const p=perceived(e),l=(p[0]+p[1]+p[2])/3;
+    let d=.8*(l-sl)**2;
+    for (let k=0;k<3;k++) d+=((p[k]-l)-(s[k]-sl))**2*1.4;
+    if (d<least) {least=d;best=i;}
+  });
+  return best;
+}
+export const nearest=(entries,seen,allowed=null)=>entries[nearestIndex(entries,seen,allowed)];

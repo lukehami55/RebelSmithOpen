@@ -1,0 +1,276 @@
+// Pedestrians: walk the sidewalks, turn corners, dodge cars, flee gunfire, get knocked down.
+import {createCrowd,clipRow,PEOPLE} from './character/crowd.js';
+import {strideOf} from './character/pose.js';
+import {discOverlap} from './physics/shapes.js';
+import {rng} from '../core/rng.js';
+import {clamp,damp,dampAngle,wrap} from './core/math.js';
+
+const SHIRTS=[[.85,.85,.85],[.18,.2,.24],[.1,.16,.34],[.42,.09,.08],[.12,.25,.16],[.6,.5,.34],[.34,.4,.5],[.75,.62,.2],[.35,.2,.32],[.05,.05,.06]];
+const HAIRS=[[1,1,1],[.75,.7,.65],[.55,.5,.45],[1.1,1,.85],[.4,.38,.36]];
+const hit={depth:0,nx:0,nz:0,px:0,pz:0},pt={x:0,y:0,z:0,dx:0,dz:0,i:0};
+
+export function createPeople({scene,world,assets,effects,events,camera,traffic,density=1}) {
+  const crowd=createCrowd(scene,assets),people=[],R=rng(777),paths=new Map();
+  let seeded=false,id=0,frame=0;
+  const target=()=>Math.round(26*density);
+
+  /** The walk beside a lane: {points,cum,length,lane} or null. */
+  function pathFor(lane) {
+    if (paths.has(lane.id)) return paths.get(lane.id);
+    let out=null;
+    if (!lane.isLink && !lane.right && lane.speed<19 && lane.length>18 && !lane.minor) {
+      const n=Math.max(2,Math.ceil(lane.length/9)),mid=[.2,.5,.8].map(k=>traffic.index.at(lane,lane.length*k,{}));
+      let best=null,score=0;
+      for (let o=lane.width/2+.9;o<lane.width/2+7;o+=.45) {
+        let k=0;
+        for (const p of mid) {const g=world.groundAt(p.x-p.dz*o,p.z+p.dx*o,p.y+1);if (g && (g.surface==='sidewalk' || g.surface==='path')) k++;}
+        if (k>score) {score=k;best=o;}
+      }
+      if (score>=2) {
+        // Centre on the walk.
+        let wide=best;
+        for (let o=best;o<best+3;o+=.3) {const p=mid[1],g=world.groundAt(p.x-p.dz*o,p.z+p.dx*o,p.y+1);if (g && (g.surface==='sidewalk' || g.surface==='path')) wide=o; else break;}
+        const offset=(best+wide)/2,points=[];
+        for (let i=0;i<=n;i++) {traffic.index.at(lane,lane.length*i/n,pt);points.push([pt.x-pt.dz*offset,pt.y,pt.z+pt.dx*offset]);}
+        out=measure(points,lane);
+      }
+    }
+    paths.set(lane.id,out);
+    return out;
+  }
+  function measure(points,lane=null) {
+    const cum=[0];
+    for (let i=1;i<points.length;i++) cum.push(cum[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][2]-points[i-1][2]));
+    return {points,cum,length:cum.at(-1),lane};
+  }
+  function along(path,s,out) {
+    const {cum,points}=path;
+    let i=1;
+    while (i<cum.length-1 && cum[i]<s) i++;
+    const a=points[i-1],b=points[i],d=cum[i]-cum[i-1] || 1,t=clamp((s-cum[i-1])/d,0,1);
+    out.x=a[0]+(b[0]-a[0])*t;out.y=a[1]+(b[1]-a[1])*t;out.z=a[2]+(b[2]-a[2])*t;out.dx=(b[0]-a[0])/d;out.dz=(b[2]-a[2])/d;
+    return out;
+  }
+  let walkList=null,walkSource=null;
+  const mapped=()=>{
+    const w=world.network?.walks;
+    if (!w?.length) return null;
+    if (w!==walkSource || walkList.length!==w.length) {walkSource=w;walkList=w.filter(q=>q.points?.length>1).map(q=>measure(q.points));}
+    return walkList;
+  };
+  let near=[],nearAt=-1;
+  function randomPath() {
+    const walks=mapped();
+    if (walks && R()<.6) return walks[Math.floor(R()*walks.length)];
+    return near.length?pathFor(near[Math.floor(R()*near.length)]):null;
+  }
+  function make(path,s) {
+    const jog=R()<.07,p={id:++id,type:PEOPLE[Math.floor(R()*PEOPLE.length)],path,s,dir:R()<.5?1:-1,pace:jog?3.1+R()*.6:1.12+R()*.4,speed:0,state:'walk',t:R()*10,phase:R(),side:(R()-.5)*.8,
+      x:0,y:0,z:0,yaw:0,vx:0,vz:0,scale:.95+R()*.1,shirt:SHIRTS[Math.floor(R()*SHIRTS.length)],hair:HAIRS[Math.floor(R()*HAIRS.length)],anim:[0,0,0,0],clip:'walk',prev:'walk',prevPhase:0,fade:1,timer:0,r:.32,down:false,fallT:0,joint:null,hp:2,fear:0,pause:0,gender:0};
+    along(path,s,pt);
+    p.x=pt.x-pt.dz*p.side;p.z=pt.z+pt.dx*p.side;p.y=world.groundAt(p.x,p.z,pt.y+1)?.y ?? pt.y;
+    p.yaw=Math.atan2(pt.dx*p.dir,pt.dz*p.dir);p.speed=p.pace;
+    people.push(p);
+    return p;
+  }
+  function trySpawn(cx,cz,free) {
+    const path=randomPath();
+    if (!path) return;
+    const s=R()*path.length;
+    along(path,s,pt);
+    const d=Math.hypot(pt.x-cx,pt.z-cz);
+    if (d<(free?9:26) || d>(free?170:205) || !(world.ready?.(pt.x,pt.z) ?? true)) return;
+    if (!free && traffic.visible(pt.x,pt.y,pt.z)) return;
+    if (people.some(o=>Math.hypot(o.x-pt.x,o.z-pt.z)<2.5)) return;
+    make(path,s);
+  }
+  function nextPath(p) {
+    const lane=p.path.lane,end=p.dir>0?p.path.points.at(-1):p.path.points[0];
+    const options=[];
+    if (lane) {
+      const around=p.dir>0?lane.nextLanes.filter(l=>l.turn==='r').flatMap(l=>l.nextLanes):lane.prevLanes.filter(l=>l.turn==='r').flatMap(l=>l.prevLanes);
+      for (const l of around) {const q=pathFor(l);if (q) options.push(q);}
+    } else for (const q of mapped() ?? []) if (q!==p.path) options.push(q);
+    for (const q of options) {
+      const a=q.points[0],b=q.points.at(-1),da=Math.hypot(a[0]-end[0],a[2]-end[2]),db=Math.hypot(b[0]-end[0],b[2]-end[2]),near=Math.min(da,db);
+      if (near>(lane?16:4)) continue;
+      const start=da<=db?a:b;
+      p.joint=near>.6?{x:start[0],z:start[2]}:null;
+      p.path=q;p.dir=da<=db?1:-1;p.s=da<=db?0:q.length;
+      return;
+    }
+    p.dir=-p.dir;
+  }
+  function setClip(p,clip) {
+    if (p.clip===clip) return;
+    p.prev=p.clip;p.prevPhase=p.clipPhase ?? 0;p.clip=clip;p.fade=0;
+  }
+  function knock(p,vx,vz,power) {
+    if (p.state==='down') return;
+    p.state='down';p.down=true;p.fallT=0;p.timer=0;p.vx=vx;p.vz=vz;p.hp-=power;p.fear=10;
+    // Fall backwards, away from the push.
+    p.yaw=Math.atan2(-vx,-vz);
+    setClip(p,'fall');
+    events.emit('person',{x:p.x,y:p.y,z:p.z,power});
+  }
+  function flee(p,x,z,t=9) {
+    if (p.state==='down') return;
+    p.fear=Math.max(p.fear,t);p.fromX=x;p.fromZ=z;
+    if (p.state!=='cower') p.state=R()<.14?'cower':'flee';
+    p.delay=R()*.35;
+  }
+  function moveFree(p,dt,speed,wantYaw) {
+    p.yaw=dampAngle(p.yaw,wantYaw,7,dt);
+    p.speed=damp(p.speed,speed,6,dt);
+    p.x+=Math.sin(p.yaw)*p.speed*dt;p.z+=Math.cos(p.yaw)*p.speed*dt;
+    for (const c of world.colliders(p.x,p.z,1) ?? []) {
+      if (c.gone || c.y1<p.y+.4 || c.y0>p.y+1.7 || !discOverlap(c,p.x,p.z,.3,hit)) continue;
+      p.x+=hit.nx*hit.depth;p.z+=hit.nz*hit.depth;
+      // Slide along the wall.
+      const t=Math.atan2(-hit.nz,hit.nx);
+      p.yaw=dampAngle(p.yaw,Math.abs(wrap(t-p.yaw))<Math.PI/2?t:t+Math.PI,6,dt);
+      p.bend=(p.bend ?? 0)+dt;
+    }
+  }
+
+  function update(dt,{vehicles,walker,playerDriving}) {
+    frame++;
+    const cx=camera.position.x,cz=camera.position.z;
+    if (frame-nearAt>40 || nearAt<0 || !seeded) {nearAt=frame;near=[...traffic.index.nearby(cx,cz,190)].filter(l=>!l.isLink);}
+    if (!seeded && traffic.index.list.length) {seeded=true;for (let k=0;k<700 && people.length<target();k++) trySpawn(cx,cz,true);}
+    for (let k=0;k<2 && people.length<target();k++) trySpawn(cx,cz,false);
+    for (let i=people.length-1;i>=0;i--) {
+      const p=people[i],d=Math.hypot(p.x-cx,p.z-cz);
+      p.t+=dt;p.fade=Math.min(1,p.fade+dt/.28);
+      if (d>225 || frame%12===i%12 && d>(p.state==='down'?60:130) && !traffic.visible(p.x,p.y,p.z) || !(world.ready?.(p.x,p.z) ?? true)) {people.splice(i,1);continue;}
+      threats(p,vehicles,dt);
+      if (p.state==='walk') walk(p,dt,walker);
+      else if (p.state==='flee') {
+        p.fear-=dt;
+        if (p.delay>0) p.delay-=dt;
+        else moveFree(p,dt,4.6+(p.id%5)*.22,Math.atan2(p.x-p.fromX,p.z-p.fromZ)+Math.sin(p.t*.7+p.id)*.3);
+        if (p.fear<=0) settle(p);
+      } else if (p.state==='cower') {p.speed=damp(p.speed,0,9,dt);p.fear-=dt;if (p.fear<=0) settle(p);}
+      else if (p.state==='dodge') {p.timer-=dt;moveFree(p,dt,4.8,p.dodgeYaw);if (p.timer<=0) {flee(p,p.fromX,p.fromZ,3);}}
+      else if (p.state==='return') {
+        along(p.path,p.s,pt);
+        const dx=pt.x-p.x,dz=pt.z-p.z;
+        moveFree(p,dt,p.pace,Math.atan2(dx,dz));
+        p.timer-=dt;
+        if (Math.hypot(dx,dz)<1) p.state='walk';
+        else if (p.timer<0) {p.s=clamp(p.s+3,0,p.path.length);p.timer=8;}
+      } else if (p.state==='down') {
+        p.fallT=Math.min(1,p.fallT+dt*(p.rising?-1.1:2.1));
+        const k=Math.exp(-3.4*dt);
+        p.vx*=k;p.vz*=k;p.x+=p.vx*dt;p.z+=p.vz*dt;
+        for (const c of world.colliders(p.x,p.z,1) ?? []) if (!c.gone && c.y1>p.y+.3 && c.y0<p.y+1 && discOverlap(c,p.x,p.z,.35,hit)) {p.x+=hit.nx*hit.depth;p.z+=hit.nz*hit.depth;p.vx*=.3;p.vz*=.3;}
+        p.timer+=dt;
+        if (p.hp>0 && p.timer>3.4 && !p.rising) p.rising=true;
+        if (p.rising && p.fallT<=0) {p.rising=false;p.down=false;p.fallT=0;flee(p,p.x-Math.sin(p.yaw),p.z-Math.cos(p.yaw),8);}
+      }
+      if (d<70 || frame%4===i%4) {const g=world.groundAt(p.x,p.z,p.y+.8);if (g) p.gy=g.y;}
+      p.y=damp(p.y,p.gy ?? p.y,12,dt);
+      animate(p,dt);
+    }
+    crowd.draw(people,camera);
+    void playerDriving;
+  }
+  function settle(p) {p.state='return';p.timer=9;p.fear=0;nearestOnPath(p);}
+  function nearestOnPath(p) {
+    let best=Infinity;
+    for (let k=0;k<=16;k++) {const s=p.path.length*k/16;along(p.path,s,pt);const d=Math.hypot(pt.x-p.x,pt.z-p.z);if (d<best) {best=d;p.s=s;}}
+  }
+  function threats(p,vehicles,dt) {
+    if (p.state==='down') return;
+    for (const v of vehicles) {
+      const dx=p.x-v.x,dz=p.z-v.z,d2=dx*dx+dz*dz;
+      if (d2>20*20) continue;
+      const sp=Math.hypot(v.vx,v.vz),c=Math.cos(v.yaw),s=Math.sin(v.yaw),lx=dx*c-dz*s,lz=dx*s+dz*c;
+      if (Math.abs(lx)<v.width/2+.28 && Math.abs(lz)<v.length/2+.25 && Math.abs(v.y-p.y)<1.5) {
+        if (sp>2.6) {
+          knock(p,v.vx*.75+(lx>0?c:-c)*1.2,v.vz*.75,sp>13?3:1);
+          if (v.isPlayer) events.emit('bump',{x:p.x,y:p.y,z:p.z,speed:sp});
+        } else { // nudged aside
+          const out=v.width/2+.3-Math.abs(lx),g=lx>0?1:-1;
+          p.x+=c*g*out;p.z+=-s*g*out;
+        }
+        return;
+      }
+      // Coming this way fast?
+      if (sp>5 && p.state!=='dodge') {
+        const t=((p.x-v.x)*v.vx+(p.z-v.z)*v.vz)/(sp*sp);
+        if (t>.05 && t<1.5) {
+          const mx=p.x-v.x-v.vx*t,mz=p.z-v.z-v.vz*t;
+          if (mx*mx+mz*mz<2.1*2.1) {
+            p.state='dodge';p.timer=.9;p.fromX=v.x;p.fromZ=v.z;p.fear=3;
+            p.dodgeYaw=mx*mx+mz*mz<.01?Math.atan2(-v.vz,v.vx):Math.atan2(mx,mz);
+          }
+        }
+      }
+    }
+    void dt;
+  }
+  function walk(p,dt,walker) {
+    if (p.joint) {
+      const dx=p.joint.x-p.x,dz=p.joint.z-p.z,d=Math.hypot(dx,dz);
+      p.yaw=dampAngle(p.yaw,Math.atan2(dx,dz),5,dt);
+      p.speed=damp(p.speed,p.pace*.9,4,dt);
+      p.x+=Math.sin(p.yaw)*p.speed*dt;p.z+=Math.cos(p.yaw)*p.speed*dt;
+      if (d<.9) p.joint=null;
+      return;
+    }
+    let want=p.pace;
+    if (p.pause>0) {p.pause-=dt;want=0;} else if (R()<dt*.004) p.pause=2+R()*5;
+    let side=p.side;
+    // Give way to the player and to each other.
+    const near=o=>{
+      const dx=o.x-p.x,dz=o.z-p.z,f=Math.sin(p.yaw)*dx+Math.cos(p.yaw)*dz,r=-Math.cos(p.yaw)*dx+Math.sin(p.yaw)*dz;
+      if (f>-.2 && f<2.4 && Math.abs(r)<.75) {side+=(r>0?-1:1)*.75*p.dir;if (f<.7 && Math.abs(r)<.45) want=Math.min(want,.35);}
+    };
+    if (walker) near(walker);
+    for (const o of people) if (o!==p && Math.abs(o.x-p.x)<3 && Math.abs(o.z-p.z)<3) near(o);
+    p.speed=damp(p.speed,want,4,dt);
+    p.s+=p.dir*p.speed*dt;
+    if (p.s>p.path.length || p.s<0) {p.s=clamp(p.s,0,p.path.length);nextPath(p);return;}
+    along(p.path,p.s,pt);
+    p.off=damp(p.off ?? p.side,side,2.4,dt);
+    const x=pt.x-pt.dz*p.off,z=pt.z+pt.dx*p.off,mx=x-p.x,mz=z-p.z;
+    p.x=damp(p.x,x,9,dt);p.z=damp(p.z,z,9,dt);
+    const face=p.speed>.15?Math.atan2(pt.dx*p.dir+mx*.4,pt.dz*p.dir+mz*.4):p.yaw;
+    p.yaw=dampAngle(p.yaw,face,6,dt);
+  }
+  function animate(p,dt) {
+    const s=p.speed;
+    if (p.state==='down') setClip(p,'fall');
+    else if (p.state==='cower' && s<.6) setClip(p,'cower');
+    else if (s<.3) setClip(p,p.id%4===0?'talk':'idle');
+    else setClip(p,s>2.4?'run':'walk');
+    const clip=p.clip;
+    let phase;
+    if (clip==='walk' || clip==='run') {
+      p.phase+=s*dt/(strideOf(clip==='run'?5:1.35)*clamp(s/(clip==='run'?5:1.35),.7,1.25));
+      phase=p.phase-Math.floor(p.phase);
+    } else if (clip==='fall') phase=p.fallT;
+    else phase=(p.t/({idle:4.6,talk:5,cower:1.4}[clip]))%1;
+    p.clipPhase=phase;
+    const [a,b,k]=clipRow(clip,phase);
+    if (p.fade<1) {const [o]=clipRow(p.prev,p.prevPhase);p.anim[0]=o;p.anim[1]=a;p.anim[2]=p.fade*p.fade*(3-2*p.fade);}
+    else {p.anim[0]=a;p.anim[1]=b;p.anim[2]=k;}
+  }
+  return {
+    people,update,knock,
+    hit(p,{dx,dz,power}) {
+      knock(p,dx*(1.2+power),dz*(1.2+power),power>1?3:2);
+      for (const o of people) if (o!==p && Math.hypot(o.x-p.x,o.z-p.z)<45) flee(o,p.x,p.z,10);
+    },
+    scare(x,z,r,t=9) {for (const p of people) if (Math.hypot(p.x-x,p.z-z)<r) flee(p,x,z,t+R()*3);},
+    /** People off the sidewalk, for traffic to avoid. */
+    onRoad:()=>people.filter(p=>p.state!=='walk' || p.joint),
+    near:(x,z,r)=>people.filter(p=>(p.x-x)**2+(p.z-z)**2<r*r),
+    reset() {people.length=0;seeded=false;paths.clear();},
+    clearPaths() {paths.clear();},
+    set density(v) {density=v;},
+    get ready() {return crowd.ready;},
+    dispose() {crowd.dispose();people.length=0;},
+  };
+}

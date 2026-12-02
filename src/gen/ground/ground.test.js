@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateGround} from './index.js';
+import {buildNetwork} from '../roads/network.js';
+import {planControls} from '../roads/control.js';
+import {buildLanes} from '../roads/lanes.js';
+import {latticeSampler,TILE,HALO,DEM_STEP} from '../../data/tile-source.js';
+import {areaOf,polygonRegion,intersect} from './clip.js';
+
+const road=(id,points,extra={})=>({id,points,cls:'residential',service:'',link:false,oneway:0,bridge:false,level:0,surface:'',name:'',
+  box:[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))],...extra});
+const house=(x,z)=>({id:`h${x},${z}`,outer:[[x,z],[x+12,z],[x+12,z+9],[x,z+9]],holes:[],box:[x,z,x+12,z+9],area:108,height:5,minHeight:0});
+
+function tile(tx,tz,{roads=[],paths=[],parking=[],water=[],buildings=[],slope=.02}={}) {
+  const bounds=[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE],padded=[bounds[0]-HALO,bounds[1]-HALO,bounds[2]+HALO,bounds[3]+HALO];
+  const side=(TILE+2*HALO)/DEM_STEP+1,heights=new Float32Array(side*side);
+  for (let j=0;j<side;j++) for (let i=0;i<side;i++) heights[j*side+i]=100+(padded[0]+i*DEM_STEP)*slope+Math.sin((padded[1]+j*DEM_STEP)/60)*2;
+  const dem={bounds:padded,side,step:DEM_STEP,heights};
+  const empty=['streams','woods','land','zones','pitches','pools','playgrounds','farmland','wetland','sand','golf','crossings','stops','signals','treeRows','landmarks','trees','rails'];
+  return {key:`${tx},${tz}`,tx,tz,bounds,padded,seed:1,region:{biome:'midwest',arid:false},dem,rawHeight:latticeSampler(dem),imagery:null,
+    vectors:{roads,paths,parking,water,buildings,nearBuildings:buildings,built:buildings.map(b=>({box:b.box,area:b.area})),...Object.fromEntries(empty.map(k=>[k,[]]))}};
+}
+const cross=[road('a',[[-300,128],[128,128],[600,128]],{cls:'secondary',name:'Main'}),road('b',[[128,-300],[128,128],[128,600]],{name:'Elm'})];
+const houses=[];
+for (let i=0;i<12;i++) houses.push(house(10+i*20,100),house(10+i*20,150));
+
+test('regions partition the tile exactly once',()=>{
+  const t=tile(0,0,{roads:cross,buildings:houses});
+  generateGround(t);
+  const r=t.regions,rect=polygonRegion([{outer:[[0,0],[256,0],[256,256],[0,256]]}]);
+  const parts=[r.street,r.road,r.lots,[...r.drives.asphalt,...r.drives.concrete],r.walk,r.trail,r.water,r.flat,r.ground].map(p=>areaOf(intersect(p,rect)));
+  assert.ok(Math.abs(parts.reduce((a,b)=>a+b,0)-256*256)<1,`covered ${parts.reduce((a,b)=>a+b,0)}`);
+});
+
+test('meshes are finite, wind upward and never overlap in area',()=>{
+  const t=tile(0,0,{roads:cross,buildings:houses});
+  const out=generateGround(t);
+  let area=0;
+  for (const m of out.meshes) {
+    assert.ok(m.position.every(Number.isFinite),m.material);
+    if (!['ground','street','gutter','lot','sidewalk','trail','driveAsphalt','driveConcrete','recSurface'].includes(m.material)) continue;
+    for (let i=0;i<m.index.length;i+=3) {
+      const [a,b,c]=[0,1,2].map(k=>m.index[i+k]*3),p=m.position;
+      const up=(p[b+2]-p[a+2])*(p[c]-p[a])-(p[b]-p[a])*(p[c+2]-p[a+2]);
+      if (Math.abs(up)<1e-4) continue; // skirts
+      assert.ok(up>0,`${m.material} faces down`);
+      area+=up/2;
+    }
+  }
+  assert.ok(Math.abs(area-256*256)<3,`mesh area ${area}`);
+});
+
+test('neighbouring tiles agree on heights and street edges along their shared border',()=>{
+  const a=tile(0,0,{roads:cross,buildings:houses}),b=tile(1,0,{roads:cross,buildings:houses});
+  generateGround(a);generateGround(b);
+  for (let z=4;z<256;z+=3) {
+    assert.ok(Math.abs(a.height(255.99,z)-b.height(256.01,z))<.03,`height at ${z}: ${a.height(255.99,z)} ${b.height(256.01,z)}`);
+    assert.equal(a.surfaceAt(255.7,z),b.surfaceAt(256.3,z),`surface at ${z}`);
+  }
+});
+
+test('curbs stand at streets and drop to nothing at a driveway',()=>{
+  const t=tile(0,0,{roads:cross,buildings:houses});
+  t.buildingPlan={frontage:[{id:'x',garage:{x:60,z:146,dirX:0,dirZ:-1,width:5},door:null}]};
+  generateGround(t);
+  const half=t.network.edges.find(e=>e.name==='Main').half;
+  const step=(x)=>t.field.curbStep(x,128+half+.1);
+  assert.ok(step(30)>.13,`curb ${step(30)}`);
+  assert.ok(step(60)<.03,`drive ${step(60)}`);
+});
+
+test('a crossing yields four arms, lanes that connect and no dangling links',()=>{
+  const net=buildNetwork(cross,null,houses.map(h=>({box:h.box,area:h.area})));
+  const controls=planControls(net,{signals:[{point:[128,128]}],stops:[],paths:[],crossings:[]});
+  assert.equal(controls.size,1);
+  const [plan]=controls.values();
+  assert.equal(plan.type,'signal');
+  assert.equal(plan.arms.length,4);
+  assert.equal(new Set(plan.arms.map(a=>a.phase)).size,2);
+  const {lanes,links}=buildLanes(net,controls,[-400,-400,700,700]),ids=new Set(lanes.map(l=>l.id));
+  assert.ok(links.length>=12);
+  for (const l of links) assert.ok(ids.has(l.from) && ids.has(l.to));
+  for (const l of lanes) if (l.control==='signal') assert.ok(l.stopAt<=l.length);
+});
+
+test('minor drives do not interrupt a street, and a cross-section does not depend on the window',()=>{
+  const drive=road('d',[[60,128],[60,170]],{cls:'service',service:'driveway'});
+  const main=road('m',[[-200,128],[60,128],[400,128]],{name:'Main',cls:'tertiary'});
+  const net=buildNetwork([main,drive],null,[]);
+  for (const e of net.edges) if (e.cls==='tertiary') assert.equal(e.trimA+e.trimB,0);
+  const again=buildNetwork([main],null,[]);
+  assert.equal(net.edges.find(e=>e.cls==='tertiary').half,again.edges.find(e=>e.cls==='tertiary').half);
+});
+
+test('parking lots get stalls inside the lot only',()=>{
+  const lot={id:'p',kind:'parking',outer:[[40,40],[110,40],[110,100],[40,100]],holes:[],box:[40,40,110,100]};
+  const t=tile(0,0,{roads:cross,parking:[lot],buildings:[]});
+  const out=generateGround(t);
+  assert.ok(out.meta.stalls>60,`stalls ${out.meta.stalls}`);
+  for (const p of t.parking.stalls) assert.ok(p.x>40 && p.x<110 && p.z>40 && p.z<100);
+});

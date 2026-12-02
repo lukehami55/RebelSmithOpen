@@ -1,0 +1,102 @@
+// Plan: observations to recipes. Pure data in, pure data out; nothing needs heights.
+import {overlaps} from '../../data/geography.js';
+import {areaOf,boundsOf,boxesOverlap,cut,insideShape,lineDistance,makeFrame,rectFrame,segmentDistance} from './geometry.js';
+import {planCourt} from './plan-court.js';
+import {planDiamond} from './plan-diamond.js';
+import {planField,planGolf,planRink,planSkate,planTrack} from './plan-field.js';
+import {planPlayground} from './plan-playground.js';
+import {planPool} from './plan-pool.js';
+import {planDocks,planParks} from './plan-park.js';
+import {runFence} from './fence.js';
+
+export function planRecreation(obs,tile) {
+  const recipes=[],buildings=tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2);
+  const around=box=>buildings.filter(b=>overlaps(b.box,box,1)).map(b=>({outer:b.outer,holes:[]}));
+  for (const pad of obs.pads) recipes.push(planCourt(pad));
+  for (const {obs:o,pitch} of obs.diamonds) recipes.push(planDiamond(o,pitch));
+  for (const t of obs.tracks) recipes.push(planTrack(t,obs.fields.find(f=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25)));
+  for (const f of obs.fields) recipes.push(planField(f,{inTrack:obs.tracks.some(t=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25)}));
+  const grounds=obs.playgrounds.map(planPlayground);
+  recipes.push(...grounds);
+  for (const p of obs.pools) recipes.push(planPool({...p,avoid:around(boundsOf(p.ring).map((v,i)=>i<2?v-9:v+9)),region:tile.region}));
+  for (const p of obs.golf) {const g=planGolf(p);if (g) recipes.push(g);}
+  for (const p of obs.rinks) recipes.push(planRink(p));
+  for (const p of obs.skates) recipes.push(planSkate(p));
+  recipes.push(...planDocks(tile),...mappedFences(tile));
+  settle(recipes);
+  tidy(recipes,tile,buildings);
+  return {recipes,grounds};
+}
+
+/** Regions from different recipes must not overlap: earlier kinds keep the ground. */
+function settle(recipes) {
+  const rank={pool:0,court:1,rink:1,skate:1,playground:2,diamond:3,track:4,field:5,golf:6},kept=[];
+  const golf={bunker:0,green:1,tee:2,fairway:3};
+  const list=recipes.flatMap(r=>r.regions.map(g=>({r,g,box:boundsOf(g.outer)}))).sort((a,b)=>(rank[a.r.kind] ?? 9)-(rank[b.r.kind] ?? 9) || (golf[a.g.finish] ?? 0)-(golf[b.g.finish] ?? 0));
+  for (const r of recipes) r.regions=[];
+  for (const {r,g,box} of list) {
+    // Parts of one recipe are already a partition.
+    const blockers=kept.filter(k=>k.r!==r && overlaps(k.box,box) && (g.kind!=='pool')),parts=blockers.length?cut(g,...blockers.map(k=>k.g)).filter(p=>areaOf(p)>.4):[{outer:g.outer,holes:g.holes ?? []}];
+    for (const p of parts) {const q={...g,outer:p.outer,holes:p.holes};r.regions.push(q);kept.push({r,g:q,box:boundsOf(p.outer)});}
+  }
+}
+
+/** Loose equipment and fence panels give way to other recipes, buildings and streets. */
+function tidy(recipes,tile,buildings) {
+  const solid=recipes.map(r=>({r,list:r.regions.filter(g=>g.kind!=='field' && g.kind!=='green').map(g=>({outer:g.outer,holes:g.holes ?? [],box:boundsOf(g.outer)}))})),placed=[];
+  const inOther=(r,x,z)=>solid.some(q=>q.r!==r && q.list.some(s=>x>s.box[0] && x<s.box[2] && z>s.box[1] && z<s.box[3] && insideShape(x,z,s)));
+  const inList=(list,x,z,m=0)=>list.some(b=>x>b.box[0]-m && x<b.box[2]+m && z>b.box[1]-m && z<b.box[3]+m && insideShape(x,z,b));
+  const onRoad=(x,z)=>tile.vectors.roads.some(w=>!w.bridge && x>w.box[0]-5 && x<w.box[2]+5 && z>w.box[1]-5 && z<w.box[3]+5 && lineDistance(x,z,w.points)<3.4);
+  const bad=(r,x,z)=>inOther(r,x,z) || inList(buildings,x,z,.5) || inList(tile.vectors.parking,x,z) || inList(tile.vectors.water,x,z) || onRoad(x,z);
+  const runs=[];
+  for (const r of recipes) {
+    let dropped=false;
+    r.pieces=r.pieces.filter(p=>{
+      if (p.follows && dropped) {dropped=false;return false;}
+      if (!p.loose) return true;
+      const f=makeFrame(p.x,p.z,Math.cos(p.yaw),-Math.sin(p.yaw),p.box[0],p.box[1]);
+      const ok=f.rect(-f.hu,-f.hv,f.hu,f.hv).concat([[p.x,p.z]]).every(([x,z])=>!bad(r,x,z)) && placed.every(q=>!boxesOverlap(f,q,.4));
+      dropped=!ok;
+      if (ok) placed.push(f);
+      return ok;
+    });
+    if (r.kind!=='diamond' && r.kind!=='court') continue;
+    r.fences=r.fences.map(run=>trim(run,(a,b)=>{
+      const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2,l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1;
+      if (r.kind==='diamond' && (bad(r,x,z) || placed.some(q=>{const [u,v]=q.local(x,z);return Math.abs(u)<q.hu && Math.abs(v)<q.hv;}))) return false;
+      return !runs.some(o=>o.r!==r && Math.abs((b[0]-a[0])/l*o.dx+(b[1]-a[1])/l*o.dz)>.9 && segmentDistance(x,z,o.a,o.b)<1.6);
+    })).filter(Boolean);
+    for (const run of r.fences) for (const {a,b} of run.spans) {const l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1;runs.push({r,a,b,dx:(b[0]-a[0])/l,dz:(b[1]-a[1])/l});}
+  }
+}
+function trim(run,keep) {
+  const spans=run.spans.filter(s=>keep(s.a,s.b));
+  if (!spans.length) return null;
+  const on=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<.02;
+  return {...run,spans,posts:run.posts.filter(p=>spans.some(s=>on(s.a,p) || on(s.b,p)))};
+}
+
+const STYLE=t=>/wood|privacy/.test(t)?'wood':/picket/.test(t)?'picket':/rail|split/.test(t)?'rail':/iron|metal_bars|wrought/.test(t)?'iron':/vinyl|pvc/.test(t)?'vinyl':'chain';
+function mappedFences(tile) {
+  const out=[];
+  for (const f of tile.vectors.landmarks) {
+    if (f.kind!=='fence' || !f.points || f.points.length<2) continue;
+    const style=STYLE(String(f.fenceType ?? '').toLowerCase()),height=Math.min(4,f.height ?? (style==='chain'?1.8:style==='wood'?1.83:1.2));
+    const run=runFence({points:f.points,style,height});
+    if (run) out.push({kind:'fence',id:String(f.id),regions:[],paint:[],pieces:[],fences:[run]});
+  }
+  return out;
+}
+
+/** Furniture, planned last because it must know what else is standing. */
+export function planFurniture(tile,plan) {
+  const solid=plan.recipes.flatMap(r=>r.regions.map(g=>({outer:g.outer,holes:[],box:boundsOf(g.outer)}))),taken=plan.recipes.flatMap(r=>r.pieces.map(p=>({x:p.x,z:p.z,ux:1,uz:0,hu:p.box?.[0] ?? .5,hv:p.box?.[1] ?? .5})));
+  const buildings=tile.vectors.nearBuildings,pitches=tile.vectors.pitches;
+  const hit=(list,x,z,m)=>list.some(p=>x>p.box[0]-m && x<p.box[2]+m && z>p.box[1]-m && z<p.box[3]+m && insideShape(x,z,p));
+  const open=(x,z)=>{
+    if (tile.surfaceAt && tile.surfaceAt(x,z)!=='ground') return false;
+    if (tile.clearance && tile.clearance(x,z)<.3) return false;
+    return !hit(solid,x,z,0) && !hit(buildings,x,z,0) && !hit(pitches,x,z,0) && !hit(tile.vectors.water,x,z,0) && !hit(tile.vectors.parking,x,z,0);
+  };
+  return planParks(tile,{open,taken,playgrounds:plan.grounds.map(g=>({frame:rectFrame(g.outline.outer),scheme:g.scheme}))});
+}

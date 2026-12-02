@@ -1,21 +1,27 @@
 {
   "name": "fieldwork-3d",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node --test fieldwork/*.test.js",
-    "test:browser": "node scripts/browser-proof.mjs",
-    "test:immersive": "node scripts/immersive-proof.mjs"
+    "test": "node --test \"src/**/*.test.js\"",
+    "look": "node tools/look/shoot-new.mjs --sites",
+    "steady": "node tools/look/steady.mjs"
   },
   "dependencies": {
+    "clipper-lib": "6.4.2",
+    "earcut": "3.0.2",
     "geotiff": "3.0.5",
+    "laz-perf": "0.0.7",
     "lerc": "3.0.0",
+    "n8ao": "2.1.0",
     "pmtiles": "4.5.0",
-    "proj4": "2.20.2"
+    "postprocessing": "6.39.6",
+    "proj4": "2.20.2",
+    "three": "0.186.1"
   },
   "devDependencies": {
     "playwright": "1.57.0",

@@ -1,0 +1,41 @@
+{
+  "asset": "fps-m4a1-arms.glb",
+  "license": "CC0-1.0",
+  "generated": "2026-10-24",
+  "bytes": 6114636,
+  "sha256": "bbaf738b4253c45b1415668c8b73e5ebcfb82f32efb25910e85d152c934e22d8",
+  "triangles": 17388,
+  "meshes": 15,
+  "embeddedImages": 4,
+  "sources": [
+    {
+      "title": "M4A1 Assault Rifle",
+      "author": "nisu / 3DModelsCC0",
+      "page": "https://opengameart.org/content/m4a1-assault-rifle",
+      "download": "https://opengameart.org/sites/default/files/m4a1_0.zip",
+      "archiveSha256": "ed5779ec82718861964227e2aad2a900978ea087081154365d6d86246be62f0d",
+      "license": "CC0-1.0",
+      "used": "Original metric FBX geometry, base color, normal, roughness and metallic maps."
+    },
+    {
+      "title": "FPS arms (rigged only)",
+      "author": "para; MakeHuman base mesh and texture",
+      "page": "https://opengameart.org/content/fps-arms-rigged-only",
+      "download": "https://opengameart.org/sites/default/files/fps%20arms.7z",
+      "archiveSha256": "31f6c7bd5caea8856c4aafca8461f38a3c8bfdd3d8f05c898e403b9475e54562",
+      "license": "CC0-1.0",
+      "used": "Original rigged anatomy, UVs and 1024-pixel skin atlas. Hand/arm pose adapted locally for this rifle."
+    }
+  ],
+  "conversion": {
+    "tool": "tools/prepare-first-person-assets.py",
+    "blender": "4.5.2 LTS",
+    "changes": [
+      "Reposed source wrists, palms and finger controls around rifle using the original IK rig.",
+      "Baked two separate authored arm meshes, preserving source skin atlas and UV coordinates.",
+      "Applied source FBX world transforms; converted metres and Y-up GLTF coordinates.",
+      "Packed original textures into embedded PBR channels; no runtime third-party fetches.",
+      "No skeletal animation clips are shipped: bounded draw, recoil, ADS, magazine and support-arm reload movements are driven by local code."
+    ]
+  }
+}

@@ -1,0 +1,56 @@
+// Exact ground lookups on the rendered triangles, bucketed on a 4 m grid.
+const CELL=4;
+export const WALKABLE=new Set(['street','deck','gutter','lot','driveAsphalt','driveConcrete','sidewalk','trail','ground','curb','bed','recSurface']);
+
+/** Worker side: compressed rows of triangle references per cell. */
+export function buildSurfaceIndex(meshes,bounds) {
+  const [w,n,e,s]=bounds,cols=Math.ceil((e-w)/CELL),rows=Math.ceil((s-n)/CELL);
+  const counts=new Uint32Array(cols*rows+1),refs=[];
+  const visit=emit=>meshes.forEach((mesh,m)=>{
+    if (!WALKABLE.has(mesh.material)) return;
+    const {position:p,index}=mesh;
+    for (let t=0;t<index.length;t+=3) {
+      const a=index[t]*3,b=index[t+1]*3,c=index[t+2]*3;
+      const x0=Math.min(p[a],p[b],p[c]),x1=Math.max(p[a],p[b],p[c]),z0=Math.min(p[a+2],p[b+2],p[c+2]),z1=Math.max(p[a+2],p[b+2],p[c+2]);
+      const area=(p[b]-p[a])*(p[c+2]-p[a+2])-(p[b+2]-p[a+2])*(p[c]-p[a]);
+      if (Math.abs(area)<1e-5) continue; // vertical faces
+      const c0=Math.max(0,Math.floor((x0-w)/CELL)),c1=Math.min(cols-1,Math.floor((x1-w)/CELL));
+      const r0=Math.max(0,Math.floor((z0-n)/CELL)),r1=Math.min(rows-1,Math.floor((z1-n)/CELL));
+      for (let r=r0;r<=r1;r++) for (let k=c0;k<=c1;k++) emit(r*cols+k,m,t/3);
+    }
+  });
+  visit(cell=>{counts[cell+1]++;});
+  for (let i=1;i<counts.length;i++) counts[i]+=counts[i-1];
+  const fill=counts.slice(),data=new Uint32Array(counts.at(-1));
+  // mesh number in the top 6 bits
+  visit((cell,m,t)=>{data[fill[cell]++]=(m<<26|t)>>>0;});
+  return {cols,rows,starts:counts,data,refs};
+}
+
+/** Main side: highest surface at or below yHint + step (or the highest of all). */
+export function sampleSurface(tile,x,z,yHint=Infinity,step=.6,skip=null) {
+  const {index,packets,bounds:[w,n]}=tile,{cols,rows,starts,data}=index;
+  const c=Math.floor((x-w)/CELL),r=Math.floor((z-n)/CELL);
+  if (c<0 || r<0 || c>=cols || r>=rows) return null;
+  const cell=r*cols+c;
+  let best=null,lowest=null;
+  for (let k=starts[cell];k<starts[cell+1];k++) {
+    const ref=data[k],mesh=packets[ref>>>26];
+    if (mesh.material===skip) continue;
+    const t=(ref&0x3ffffff)*3,{position:p,index:ix}=mesh;
+    const a=ix[t]*3,b=ix[t+1]*3,d=ix[t+2]*3;
+    const ax=p[a],az=p[a+2],ux=p[b]-ax,uz=p[b+2]-az,vx=p[d]-ax,vz=p[d+2]-az,den=ux*vz-uz*vx;
+    const qx=x-ax,qz=z-az,s=(qx*vz-qz*vx)/den,q=(ux*qz-uz*qx)/den;
+    if (s<-1e-4 || q<-1e-4 || s+q>1.0002) continue;
+    const uy=p[b+1]-p[a+1],vy=p[d+1]-p[a+1],y=p[a+1]+s*uy+q*vy;
+    if (y<=yHint+step) {
+      if (!best || y>best.y) best={y,ux,uy,uz,vx,vy,vz,surface:mesh.material};
+    } else if (!lowest || y<lowest.y) lowest={y,ux,uy,uz,vx,vy,vz,surface:mesh.material};
+  }
+  const hit=best ?? lowest;
+  if (!hit) return null;
+  let nx=hit.uy*hit.vz-hit.uz*hit.vy,ny=hit.uz*hit.vx-hit.ux*hit.vz,nz=hit.ux*hit.vy-hit.uy*hit.vx;
+  if (ny<0) {nx=-nx;ny=-ny;nz=-nz;}
+  const l=Math.hypot(nx,ny,nz) || 1;
+  return {y:hit.y,nx:nx/l,ny:ny/l,nz:nz/l,surface:hit.surface};
+}

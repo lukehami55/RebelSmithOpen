@@ -1,0 +1,134 @@
+// Regional finishes. A neighbourhood's builders share a small catalogue of models;
+// each house is one of them. All colours are palette entries.
+import {pick,weighted,hashPoint,rng} from '../../core/rng.js';
+import {WALLS,ROOFS,TRIM,TRIM_DARK,DOORS,SHUTTERS,ACCENT,rgb,linear,nearest} from './palette.js';
+
+export const WALL={lap:0,brick:1,stucco:2,batten:3,stone:4,shake:5,eifs:6,metal:7,tilt:8,block:9,concrete:10,panel:11};
+export const ROOF={shingle:0,tile:1,seam:2,membrane:3,gravel:4};
+export const ROOF_SET=[ROOFS.shingle,ROOFS.tile,ROOFS.seam,ROOFS.membrane,ROOFS.gravel];
+export const FINISH={paint:0,metal:1,bare:2,concrete:3,wood:4,dark:5,glass:6,lamp:7,balusters:8};
+export {rgb,linear};
+export const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+export const scale=(a,k)=>a.map(v=>v*k);
+export const luminance=c=>c[0]*.2126+c[1]*.7152+c[2]*.0722;
+
+export function biomeGroup(b) {
+  if (b==='florida' || b==='hawaii') return 'florida';
+  if (b==='desert' || b==='highdesert') return 'desert';
+  if (b==='california') return 'california';
+  if (b==='texas') return 'texas';
+  if (b==='southeast' || b==='south') return 'south';
+  if (b==='northeast') return 'northeast';
+  if (b==='northwest' || b==='alaska') return 'northwest';
+  return 'midwest';
+}
+const CLADDING=(g,era)=>({
+  florida:[['stucco',9],['lap',.8],['brick',.3]],
+  desert:[['stucco',10],['block',.4]],
+  california:[['stucco',7],['lap',2],['batten',.6]],
+  texas:[['brick',6],['lap',1.6],['stucco',1]],
+  south:[['brick',era==='old'?2:4.5],['lap',4],['stucco',.3]],
+  northeast:[['lap',5],['brick',era==='old'?3.5:1.4],['shake',1]],
+  northwest:[['lap',6],['batten',1],['shake',1]],
+  midwest:[['lap',6],['brick',era==='old'?1.8:1.1],['stucco',era==='old'?.9:.25]],
+})[g];
+const several=(random,n,from)=>{
+  const left=from.map((_,i)=>i),out=[];
+  while (out.length<n && left.length) out.push(left.splice(Math.floor(random()*left.length),1)[0]);
+  return out;
+};
+export const MODELS=7;
+
+/**
+ * Shared look of a neighbourhood: stable over a 240 m cell and one class of house size.
+ * `models` are its builders' elevations.
+ */
+export function districtStyle(x,z,region,era,size=0) {
+  const random=rng(hashPoint(Math.floor(x/240),Math.floor(z/240),91)),g=biomeGroup(region.biome);
+  const d={group:g,era,
+    roofs:several(random,4,ROOFS.shingle),tiles:several(random,3,ROOFS.tile),
+    siding:several(random,6,WALLS.siding),stucco:several(random,5,g==='florida'?WALLS.stuccoLight:WALLS.stucco),brick:several(random,3,WALLS.brick),
+    tileRoof:g==='florida'?(era==='new'?.5:.22):g==='desert'?(era==='old'?.25:.72):g==='california'?.4:g==='texas'?.03:0,
+    flat:g==='desert'?(region.biome==='highdesert'?.5:.1):0,
+    hip:{florida:.8,desert:.55,california:.45,texas:.65,south:.35,northeast:.14,northwest:.2,midwest:.22}[g],
+    pitch:{florida:.4,desert:.36,california:.36,texas:.62,south:.55,northeast:era==='old'?.8:.62,northwest:.48,midwest:era==='old'?.75:era==='mid'?.42:.58}[g],
+    over:{florida:.55,desert:.5,california:.6,texas:.42,south:.4,northeast:.3,northwest:.5,midwest:era==='mid'?.6:.4}[g]};
+  // Elevations differ by size class: a block of similar footprints was one builder's work.
+  const r=rng(hashPoint(Math.floor(x/240)+size*977,Math.floor(z/240),37)),muntins={northeast:.75,south:.65,midwest:.5,northwest:.35,texas:.6,florida:.35,desert:.25,california:.3}[g];
+  const porches=era==='old'?['full','full','gable','stoop','hip','full','stoop']:
+    g==='florida' || g==='desert'?['arch','stoop','shed','arch','gable','stoop','hip']:
+    g==='california' || g==='texas'?['shed','stoop','arch','gable','hip','stoop','full']:['gable','stoop','shed','hip','full','stoop','gable'];
+  const turn=Math.floor(r()*porches.length),base=weighted(r,CLADDING(g,era));
+  d.models=Array.from({length:MODELS},(_,i)=>{
+    const clad=r()<.62?base:weighted(r,CLADDING(g,era));
+    const wains=clad==='lap' && g!=='northwest'?(r()<(era==='old'?.05:.45)?(r()<.5?'brick':'stone'):null):clad==='stucco' && g!=='florida' && r()<.28?'stone':null;
+    return {clad,wainscot:wains,high:wains!==null && r()<.22,porch:porches[(i+turn)%porches.length],
+      post:era==='old'?(r()<.5?'craftsman':'turned'):['square','brick','square','craftsman'][(i+turn)%4],
+      gableClad:clad==='brick'?(r()<.6?'lap':null):clad==='lap'?['batten','shake',null,null][(i+turn)%4]:null,
+      upper:clad==='brick' && g!=='texas' && era!=='old' && r()<.45,
+      garage:(i+turn)%5,lintel:r()<.3,brow:r()<.25,front:['gable','none','gable','double','none'][(i*2+turn)%5],
+      shutters:clad!=='stucco' && r()<({northeast:.45,south:.4,midwest:era==='old'?.12:.3}[g] ?? .05),
+      muntins:r()<muntins,upperWindow:['hung','slider','casement','hung'][i%4],living:i%2?'pair':'triple',
+      deep:r()<.18,tile:r()<d.tileRoof,seam:r()<(g==='florida' || g==='northwest'?.05:.012),
+      darkTrim:(g==='midwest' && era==='mid' || g==='northwest' || g==='desert') && r()<.3,tone:i};
+  });
+  return d;
+}
+
+/** Finishes of one house. `random` must be its finish stream: nothing else may draw from it. */
+export function houseStyle(district,model,random,{storeys=1,roofSeen=null}={}) {
+  const g=district.group,m=model,main=m.clad,i=m.tone;
+  const siding=k=>WALLS.siding[district.siding[(k+i)%district.siding.length]];
+  const brick=k=>g==='texas' && k%2?WALLS.brickTan[(k+i)%WALLS.brickTan.length]:WALLS.brick[district.brick[(k+i)%district.brick.length]];
+  const stuccos=g==='florida'?WALLS.stuccoLight:WALLS.stucco;
+  const shift=Math.floor(random()*3);
+  const wall=main==='brick'?brick(shift):main==='stucco' || main==='block'?stuccos[district.stucco[(shift+i)%district.stucco.length]]:
+    m.deep?WALLS.sidingDeep[(i+shift)%WALLS.sidingDeep.length]:siding(shift);
+  const stone=WALLS.stone[(i+shift)%WALLS.stone.length];
+  const wainscot=m.wainscot?{code:WALL[m.wainscot],colour:m.wainscot==='brick'?brick(shift+1):stone,height:storeys===1.5?1.24:m.high?2.62:.95}:null;
+  const gable=m.gableClad?{code:WALL[m.gableClad],colour:main==='brick'?siding(shift+2):wall}:null;
+  const accent=m.upper && storeys>=2?{code:WALL.lap,colour:siding(shift+3),from:1}:null;
+  const roofCode=m.tile?ROOF.tile:m.seam?ROOF.seam:ROOF.shingle;
+  const allowed=roofCode===ROOF.shingle?district.roofs:roofCode===ROOF.tile?district.tiles:null,entries=ROOF_SET[roofCode];
+  const roof=roofSeen?nearest(entries,roofSeen,allowed):entries[allowed?allowed[(i+shift)%allowed.length]:(i+shift)%entries.length];
+  const trim=m.darkTrim?TRIM_DARK[(i+shift)%TRIM_DARK.length]:TRIM[i%TRIM.length];
+  const frame=m.darkTrim && i%2?trim:random()<.12?rgb('#3a3733'):g==='desert' && i%3===0?rgb('#8d7f6d'):TRIM[(i+1)%TRIM.length];
+  const garage=luminance(wall)>.45 || random()<.7?TRIM[(i+2)%TRIM.length]:wall;
+  return {main,code:WALL[main],wall,accent,wainscot,gable,roofCode,roof,trim,frame,door:DOORS[Math.floor(random()*DOORS.length)],garage,
+    shutters:m.shutters?SHUTTERS[(i+shift)%SHUTTERS.length]:null,foundation:WALLS.foundation[i%3],muntins:m.muntins,
+    metalGutter:mix(trim,rgb('#d9d6cf'),.3),stone,model:m};
+}
+
+/** Palette entry nearest to what imagery shows of a roof. */
+export const fitRoof=(seen,code)=>nearest(ROOF_SET[code],seen);
+
+/** Robust roof tone (linear) from imagery, skipping overhanging trees. Evidence only. */
+export function roofSample(tile,ring,insideFn,box) {
+  const im=tile.imagery;
+  if (!im) return null;
+  const step=Math.max(1.1,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/160)),found=[];
+  let seen=0;
+  for (let z=box[1]+step/2;z<box[3];z+=step) for (let x=box[0]+step/2;x<box[2];x+=step) {
+    if (!insideFn(x,z)) continue;
+    seen++;
+    const n=im.ndvi(x,z);
+    if (n!==null && n>.14) continue;
+    const c=im.color(x,z);
+    if (!c) continue;
+    if (n===null && c[1]>c[0]*1.06 && c[1]>c[2]*1.12) continue;
+    found.push([c[0],c[1],c[2],c[0]*.3+c[1]*.59+c[2]*.11]);
+  }
+  if (found.length<6 || found.length<seen*.12) return null;
+  found.sort((a,b)=>a[3]-b[3]);
+  const band=found.slice(Math.floor(found.length*.4),Math.ceil(found.length*.8)),sum=[0,0,0];
+  for (const c of band) for (let k=0;k<3;k++) sum[k]+=linear(c[k]/255)/band.length;
+  return sum.map(v=>Math.max(.006,(v-.012)*.62));
+}
+
+const from=(random,entries)=>pick(random,entries);
+export const commercialWall=random=>from(random,WALLS.commercial);
+export const brickColour=random=>from(random,random()<.75?WALLS.brick:WALLS.brickTan);
+export const stoneColour=random=>from(random,WALLS.stone);
+export const stuccoColour=random=>from(random,WALLS.stucco);
+export const sidingColour=random=>from(random,WALLS.siding);
+export const accentColour=random=>from(random,ACCENT);

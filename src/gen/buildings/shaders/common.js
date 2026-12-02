@@ -1,0 +1,115 @@
+// Shared shader scaffolding. Each material is a MeshStandardMaterial whose surface
+// is computed in metres, so lights, shadows, fog and environment stay three's own.
+import * as THREE from 'three';
+
+export const NOISE=/* glsl */`
+float bHash(vec2 p) {
+  vec3 q=fract(vec3(p.xyx)*.1031);
+  q+=dot(q,q.yzx+33.33);
+  return fract((q.x+q.y)*q.z);
+}
+// Value noise from one bilinear fetch of a table of random bytes.
+uniform sampler2D uBldgNoise;
+float bNoise(vec2 p) {
+  vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);
+  return textureLod(uBldgNoise,(i+f+.5)/256.,0.).r;
+}
+// Box filtered band [a,b].
+float bBand(float x,float a,float b,float w) {
+  w=max(w,1e-5);
+  return clamp((x-a)/w+.5,0.,1.)-clamp((x-b)/w+.5,0.,1.);
+}
+// Filtered periodic line: 1 inside width t of each integer boundary.
+float bLine(float x,float t,float w) {
+  float s=fract(x+.5)-.5;
+  return mix(bBand(s,-t*.5,t*.5,w),t,smoothstep(.35,.75,w));
+}
+// Filtered band [a,b] of a unit period; stays alias free while it fades to its mean.
+float bStripe(float x,float a,float b,float w) {
+  float f=fract(x);
+  float c=bBand(f,a,b,w)+bBand(f,a-1.,b-1.,w)+bBand(f,a+1.,b+1.,w);
+  return mix(c,b-a,smoothstep(.35,.8,w));
+}
+// Stable per-pixel threshold for distance dithering.
+float bDither(vec2 p) {return fract(52.9829189*fract(dot(floor(p),vec2(.06711056,.00583715))));}
+`;
+
+const VERT_PARS='varying vec3 vWPos;\nvarying vec3 vWNrm;\nvarying vec3 vTone;\n';
+const VERT_SET='vWPos=(modelMatrix*vec4(transformed,1.)).xyz;\nvWNrm=normalize(mat3(modelMatrix)*objectNormal);\nvTone=color*color;\n';
+
+let noise=null;
+function noiseTable() {
+  if (noise) return noise;
+  const data=new Uint8Array(256*256);
+  let s=0x9e3779b9;
+  for (let i=0;i<data.length;i++) {s=Math.imul(s^s>>>15,0x2c1b3c6d);s=Math.imul(s^s>>>12,0x297a2d39)+0x6d2b79f5|0;data[i]=(s^s>>>15)>>>0&255;}
+  noise=new THREE.DataTexture(data,256,256,THREE.RedFormat);
+  noise.wrapS=noise.wrapT=THREE.RepeatWrapping;noise.magFilter=noise.minFilter=THREE.LinearFilter;noise.needsUpdate=true;
+  return noise;
+}
+
+/** layout: {vertexPars, vertexMain, pars, surface, lit} GLSL pieces. `surface` sets the g* globals. */
+export function surfaceMaterial(name,{vertexPars='',vertexMain='',pars='',surface,afterLights='',options={},uniforms={}}) {
+  const m=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,...options});
+  m.name=name;
+  m.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,uniforms,{uBldgNoise:{value:noiseTable()}});
+    shader.vertexShader=shader.vertexShader
+      .replace('#include <common>','#include <common>\n'+VERT_PARS+vertexPars)
+      .replace('#include <color_vertex>','')
+      .replace('#include <color_pars_vertex>','')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\n'+VERT_SET+vertexMain);
+    // three declares the colour attribute in its prefix when vertexColors is on.
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <color_pars_fragment>',`varying vec3 vWPos;\nvarying vec3 vWNrm;\nvarying vec3 vTone;
+float gRough,gMetal,gAO,gSun,gF0;
+vec3 gEmissive,gT,gB,gN,gNm;
+uniform float uNight;
+${NOISE}`)
+      .replace('#include <lights_pars_begin>',`#include <lights_pars_begin>
+${pars}`)
+      .replace('#include <color_fragment>',`
+gRough=.8;gMetal=0.;gAO=1.;gSun=1.;gF0=.04;gEmissive=vec3(0.);gNm=vec3(0.,0.,1.);
+gN=normalize(vWNrm);
+#ifdef DOUBLE_SIDED
+if (!gl_FrontFacing) gN=-gN;
+#endif
+gT=abs(gN.y)>.97?vec3(1.,0.,0.):normalize(cross(vec3(0.,1.,0.),gN));
+gB=cross(gN,gT);
+diffuseColor.rgb=vTone;
+${surface}`)
+      .replace('#include <roughnessmap_fragment>','float roughnessFactor=gRough;')
+      .replace('#include <metalnessmap_fragment>','float metalnessFactor=gMetal;')
+      .replace('#include <normal_fragment_maps>','normal=normalize((viewMatrix*vec4(normalize(gT*gNm.x+gB*gNm.y+gN*gNm.z),0.)).xyz);')
+      .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=gEmissive;')
+      .replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
+material.specularColor=vec3(gF0);
+material.specularColorBlended=mix(vec3(gF0),diffuseColor.rgb,metalnessFactor);`)
+      // Rough surfaces take the probe's light as their reflection; only glass, metal and paint look at the sky map.
+      .replace('#include <lights_fragment_maps>',`if (gRough>.45 && gMetal<.3) {
+#if defined( RE_IndirectSpecular )
+  radiance+=irradiance*RECIPROCAL_PI;
+#endif
+} else {
+#include <lights_fragment_maps>
+}`)
+      .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+reflectedLight.directDiffuse*=gSun;reflectedLight.directSpecular*=gSun;
+reflectedLight.indirectDiffuse*=gAO;reflectedLight.indirectSpecular*=gAO;
+${afterLights}`);
+  };
+  const key='bldg-'+name+'-5';
+  m.customProgramCacheKey=()=>key;
+  return m;
+}
+export const SUN_LOCAL=/* glsl */`
+// Direction to the sun in the wall's frame, or straight out when there is none.
+vec3 sunLocal() {
+#if NUM_DIR_LIGHTS > 0
+  vec3 l=normalize((vec4(directionalLights[0].direction,0.)*viewMatrix).xyz);
+  return vec3(dot(l,gT),dot(l,gB),dot(l,gN));
+#else
+  return vec3(0.,0.,1.);
+#endif
+}
+`;

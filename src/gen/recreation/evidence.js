@@ -1,0 +1,110 @@
+// Read: shared imagery measurements. Nothing here knows about pieces.
+import {colourClass,lightness} from './palette.js';
+
+const median=list=>{
+  if (!list.length) return 0;
+  const s=list.slice().sort((a,b)=>a-b);
+  return s[s.length>>1];
+};
+export {median};
+
+/** Samples imagery on a local grid: rgb, lightness and ndvi per cell. Null without imagery. */
+export function patch(tile,frame,hu,hv,step=.5) {
+  if (!tile.imagery) return null;
+  const cols=Math.max(1,Math.round(hu*2/step)),rows=Math.max(1,Math.round(hv*2/step)),n=cols*rows;
+  const rgb=new Float32Array(n*3),lum=new Float32Array(n),ndvi=new Float32Array(n),c=[0,0,0];
+  let seen=0;
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+    const [x,z]=frame.at(-hu+(i+.5)*step,-hv+(j+.5)*step),o=j*cols+i;
+    if (!tile.imagery.color(x,z,c)) {lum[o]=NaN;ndvi[o]=0;continue;}
+    seen++;
+    rgb[o*3]=c[0];rgb[o*3+1]=c[1];rgb[o*3+2]=c[2];
+    lum[o]=lightness(c);
+    ndvi[o]=tile.imagery.ndvi(x,z) ?? 0;
+  }
+  if (seen<n*.9) return null;
+  const cell=(u,v)=>{
+    const i=Math.floor((u+hu)/step),j=Math.floor((v+hv)/step);
+    return i<0 || j<0 || i>=cols || j>=rows?-1:j*cols+i;
+  };
+  return {frame,hu,hv,step,cols,rows,n,rgb,lum,ndvi,cell,
+    u:i=>-hu+(i+.5)*step,v:j=>-hv+(j+.5)*step,
+    /** Median colour, lightness and ndvi over cells passing test(u,v,index). */
+    tone(test) {
+      const r=[],g=[],b=[],l=[],v=[];
+      for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+        const o=j*cols+i;
+        if (!test(-hu+(i+.5)*step,-hv+(j+.5)*step,o) || Number.isNaN(lum[o])) continue;
+        r.push(rgb[o*3]);g.push(rgb[o*3+1]);b.push(rgb[o*3+2]);l.push(lum[o]);v.push(ndvi[o]);
+      }
+      if (!r.length) return null;
+      const c=[median(r),median(g),median(b)];
+      return {rgb:c,cls:colourClass(c),l:median(l),ndvi:median(v),n:r.length};
+    }};
+}
+
+/** Median tone of a rectangle in a frame, straight from the tile. */
+export function rectTone(tile,frame,u0,v0,u1,v1,step=.8) {
+  const p=patch(tile,frame.shift((u0+u1)/2,(v0+v1)/2),(u1-u0)/2,(v1-v0)/2,step);
+  return p && p.tone(()=>true);
+}
+
+const lumAt=(tile,x,z,c=[0,0,0])=>tile.imagery.color(x,z,c)?lightness(c):NaN;
+
+/** How much brighter a segment is than both its sides, in grey levels. A 5 cm line reads about 3..12. */
+export function ridge(tile,a,b,{side=1.15,step=.8,trim=0}={}) {
+  if (!tile.imagery) return 0;
+  const l=Math.hypot(b[0]-a[0],b[1]-a[1]),dx=(b[0]-a[0])/l,dz=(b[1]-a[1])/l,n=Math.max(3,Math.round((l-2*trim)/step));
+  let sum=0,count=0;
+  for (let k=0;k<n;k++) {
+    const t=trim+(l-2*trim)*(k+.5)/n,x=a[0]+dx*t,z=a[1]+dz*t;
+    const m=lumAt(tile,x,z),p=lumAt(tile,x-dz*side,z+dx*side),q=lumAt(tile,x+dz*side,z-dx*side);
+    if (Number.isNaN(m+p+q)) continue;
+    sum+=Math.max(-14,Math.min(14,m-(p+q)/2));count++;
+  }
+  return count?sum/count:0;
+}
+
+/** Colour difference between two tones, 0 = same. */
+export const contrast=(a,b)=>a && b?Math.hypot(a.rgb[0]-b.rgb[0],a.rgb[1]-b.rgb[1],a.rgb[2]-b.rgb[2]):0;
+
+/** Connected cells of a boolean grid: [{cells, area, u, v, ux, uz, long, short, fill}] largest first. */
+export function components(mask,cols,rows,step,{min=4,diagonal=true,origin=[0,0]}={}) {
+  const seen=new Uint8Array(mask.length),out=[],stack=[];
+  for (let s=0;s<mask.length;s++) {
+    if (!mask[s] || seen[s]) continue;
+    const cells=[];
+    stack.push(s);seen[s]=1;
+    while (stack.length) {
+      const o=stack.pop(),i=o%cols,j=(o-i)/cols;
+      cells.push(o);
+      for (let dj=-1;dj<=1;dj++) for (let di=-1;di<=1;di++) {
+        if (!di && !dj || !diagonal && di && dj) continue;
+        const a=i+di,b=j+dj;
+        if (a<0 || b<0 || a>=cols || b>=rows) continue;
+        const q=b*cols+a;
+        if (mask[q] && !seen[q]) {seen[q]=1;stack.push(q);}
+      }
+    }
+    if (cells.length<min) continue;
+    out.push(describe(cells,cols,step,origin));
+  }
+  return out.sort((a,b)=>b.area-a.area);
+}
+export function describe(cells,cols,step,origin=[0,0]) {
+  let u=0,v=0,uu=0,vv=0,uv=0;
+  const at=o=>[origin[0]+(o%cols+.5)*step,origin[1]+(Math.floor(o/cols)+.5)*step];
+  for (const o of cells) {const [a,b]=at(o);u+=a;v+=b;}
+  u/=cells.length;v/=cells.length;
+  for (const o of cells) {const [a,b]=at(o);uu+=(a-u)**2;vv+=(b-v)**2;uv+=(a-u)*(b-v);}
+  const t=.5*Math.atan2(2*uv,uu-vv),ux=Math.cos(t),uz=Math.sin(t);
+  let l0=Infinity,l1=-Infinity,s0=Infinity,s1=-Infinity;
+  for (const o of cells) {
+    const [a,b]=at(o),p=(a-u)*ux+(b-v)*uz,q=(b-v)*ux-(a-u)*uz;
+    l0=Math.min(l0,p);l1=Math.max(l1,p);s0=Math.min(s0,q);s1=Math.max(s1,q);
+  }
+  const long=l1-l0+step,short=s1-s0+step,area=cells.length*step*step;
+  // Recentre on the box: an irregular blob's bounding box is what a piece must match.
+  const cl=(l0+l1)/2,cs=(s0+s1)/2;
+  return {cells,area,u:u+ux*cl-uz*cs,v:v+uz*cl+ux*cs,ux,uz,long,short,fill:area/(long*short)};
+}

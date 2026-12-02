@@ -1,0 +1,58 @@
+// Plays the game with keys and captures what a player sees.
+// node tools/look/play.mjs --at lat,lon --out DIR [--gpu] [--quality]
+import {chromium} from 'playwright';
+import {build,preview} from 'vite';
+import {resolve} from 'node:path';
+import {mkdir} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];},flag=n=>process.argv.includes('--'+n);
+const out=resolve(arg('out','work/play'));
+await mkdir(out,{recursive:true});
+const adapters=JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'}));
+const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[arg('gpu','nvidia')]) && !a.software);
+const outDir=resolve(arg('dist','work/dist-look'));
+let url=arg('url',''),server;
+if (!url) {
+  if (!flag('nobuild')) await build({logLevel:'error',build:{outDir,emptyOutDir:true}});
+  server=await preview({logLevel:'error',build:{outDir},preview:{port:0,host:'127.0.0.1'}});
+  url=`http://127.0.0.1:${server.httpServer.address().port}/index.html`;
+}
+const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist','--use-angle=d3d11',...(adapter?[`--use-adapter-luid=${adapter.argument}`]:[])]});
+const page=await browser.newPage({viewport:{width:1600,height:900}});
+const logs=new Set();
+page.on('console',m=>{if (m.type()==='error') logs.add(m.text().slice(0,400));});
+page.on('pageerror',e=>logs.add('pageerror '+String(e.stack).slice(0,500)));
+const name=arg('name','play');
+await page.goto(`${url}?qa=1&at=${arg('at','45.0345,-93.4150')}&quality=${arg('quality','balanced')}`);
+await page.waitForTimeout(6000);
+await page.screenshot({path:resolve(out,`${name}-0-loading.png`)});
+await page.waitForFunction(()=>window.rebel?.state==='play',null,{timeout:150000,polling:500});
+console.log('loaded',await page.evaluate(()=>window.rebel.stats().ms));
+await page.waitForTimeout(2500);
+await page.screenshot({path:resolve(out,`${name}-1-start.png`)});
+const stats=()=>page.evaluate(()=>{const s=window.rebel.game.state();return {mode:s.mode,speed:s.speed.toFixed(1),traffic:s.traffic,people:s.people,y:s.focus.y.toFixed(1),calls:window.rebel.renderer.info.render.calls,tris:window.rebel.renderer.info.render.triangles};});
+await page.keyboard.down('w');
+await page.waitForTimeout(3500);
+await page.screenshot({path:resolve(out,`${name}-2-drive.png`)});
+console.log(JSON.stringify(await stats()));
+await page.waitForTimeout(2500);
+await page.keyboard.up('w');
+await page.keyboard.down('s');await page.waitForTimeout(2200);await page.keyboard.up('s');
+await page.keyboard.press('v');await page.waitForTimeout(1200);
+await page.screenshot({path:resolve(out,`${name}-3-hood.png`)});
+await page.keyboard.press('v');await page.waitForTimeout(800);
+await page.keyboard.press('2');await page.waitForTimeout(2500);
+await page.keyboard.down('w');await page.waitForTimeout(1200);
+await page.screenshot({path:resolve(out,`${name}-4-walk.png`)});
+await page.keyboard.up('w');
+console.log(JSON.stringify(await stats()));
+await page.keyboard.press('3');await page.waitForTimeout(1500);
+await page.keyboard.down(' ');await page.waitForTimeout(3500);await page.keyboard.up(' ');
+await page.keyboard.down('w');await page.waitForTimeout(1500);
+await page.screenshot({path:resolve(out,`${name}-5-drone.png`)});
+await page.keyboard.up('w');
+console.log(JSON.stringify(await stats()));
+await page.keyboard.press('Escape');await page.waitForTimeout(600);
+await page.screenshot({path:resolve(out,`${name}-6-pause.png`)});
+for (const l of logs) console.log('LOG',l);
+await browser.close();await server?.close();process.exit(0);

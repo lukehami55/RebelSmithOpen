@@ -1,0 +1,67 @@
+// Plan: sparse park furniture and mapped docks. Mapped objects win; the rest is rule-based.
+import {hashPoint,hashString,rng} from '../../core/rng.js';
+import {samples,lengthOf} from '../../core/line.js';
+import {overlaps} from '../../data/geography.js';
+import {areaOf,boxesOverlap,depthInside,insideShape,makeFrame,yawX,yawZ} from './geometry.js';
+
+const PARK=/^(park|recreation_ground|garden|village_green)$/;
+
+/**
+ * site: {open(x,z,r) -> true where furniture may stand, canopy(x,z) -> true under trees}
+ * taken: boxes already used by other recipes; playgrounds: recipes to gather round.
+ */
+export function planParks(tile,{open,taken,playgrounds}) {
+  const pieces=[],bounds=tile.bounds,parks=tile.vectors.land.filter(p=>PARK.test(p.kind) && areaOf(p)>2500 && overlaps(p.box,bounds));
+  const own=(x,z)=>x>=bounds[0] && x<bounds[2] && z>=bounds[1] && z<bounds[3],used=taken.slice();
+  const free=b=>used.every(p=>!boxesOverlap(b,p,.8));
+  const stand=(kind,x,z,yaw,hu,hv,o={})=>{
+    const b={x,z,ux:Math.cos(yaw),uz:-Math.sin(yaw),hu,hv};
+    if (!own(x,z) || !free(b)) return false;
+    for (const [a,c] of [[0,0],[hu,hv],[-hu,hv],[hu,-hv],[-hu,-hv]]) {const p=makeFrame(x,z,b.ux,b.uz).at(a,c);if (!open(p[0],p[1],.3)) return false;}
+    used.push(b);
+    pieces.push({kind,x,z,yaw,box:[hu*.9,hv*.9],h:.9,...o});
+    return true;
+  };
+  // Mapped furniture. Benches and bins already drawn by the street kit are not repeated here.
+  const inPark=(x,z)=>parks.find(p=>insideShape(x,z,p));
+  const near=(list,x,z,r)=>list.some(p=>Math.hypot(p.x-x,p.z-z)<r);
+  const benches=[];
+  for (const path of tile.vectors.paths) {
+    if (path.sidewalk || path.crosswalk || path.bridge || !overlaps(path.box,bounds) || lengthOf(path.points)<30) continue;
+    const random=rng(hashString(String(path.id))),spacing=85,offset=random()*spacing;
+    for (const s of samples(path.points,5)) {
+      if ((s.s+offset)%spacing>=5) continue;
+      const side=random()<.5?-1:1,x=s.x-s.dz*side*1.75,z=s.z+s.dx*side*1.75;
+      if (!inPark(x,z) || near(benches,x,z,45)) continue;
+      const yaw=yawZ(s.dz*side,-s.dx*side);
+      if (!stand('site.bench',x,z,yaw,.95,.4,{variant:8+hashPoint(path.points[0][0],path.points[0][1])%3})) continue;
+      benches.push({x,z});
+      if (random()<.45) {const b=[x+s.dx*1.7,z+s.dz*1.7];stand('site.bin',b[0],b[1],yaw,.3,.3,{variant:8+Math.floor(random()*2)});}
+    }
+  }
+  // Picnic ground beside each playground: a shelter in larger parks, tables, a grill, a rack, a sign.
+  for (const g of playgrounds) {
+    const random=rng(hashPoint(g.frame.x,g.frame.z,81)),reach=Math.max(g.frame.hu,g.frame.hv),park=inPark(g.frame.x,g.frame.z),big=park && areaOf(park)>15000;
+    const ring=(min,max,tries,use)=>{for (let k=0;k<tries;k++) {const a=random()*Math.PI*2,r=reach+min+random()*(max-min);if (use(g.frame.x+Math.cos(a)*r,g.frame.z+Math.sin(a)*r,a)) return true;}return false;};
+    const axis=yawX(g.frame.ux,g.frame.uz);
+    if (big && random()<.55) ring(9,24,26,(x,z)=>depthInside(x,z,park)>8 && stand('site.shelter',x,z,axis,4.4,3.4,{variant:[0,1,4,9][Math.floor(random()*4)],h:2.6,open:true}) && [-1.9,1.9].every(u=>{const p=makeFrame(x,z,g.frame.ux,g.frame.uz).at(u,0);pieces.push({kind:'site.picnicTable',x:p[0],z:p[1],yaw:axis+Math.PI/2,dy:.07,variant:9,box:[.9,.75],h:.75});return true;}));
+    for (let k=0;k<(big?3:1);k++) ring(4,15,16,(x,z)=>(!park || depthInside(x,z,park)>3) && stand('site.picnicTable',x,z,axis+(random()-.5)*.5,1,.9,{variant:8+Math.floor(random()*3),h:.75}) && (random()<.4?stand('site.grill',x+2.2,z+.6,axis,.3,.3,{h:1}):true));
+    ring(1.6,3.5,24,(x,z,a)=>stand('play.ruleSign',x,z,yawZ(Math.cos(a),Math.sin(a)),.5,.1,{variant:g.scheme,h:1.7}));
+    if (random()<.5) ring(2,6,18,(x,z)=>stand('site.bikeRack',x,z,axis,1.6,.5,{variant:11}));
+    ring(1.5,5,20,(x,z)=>stand('site.bin',x,z,axis,.3,.3,{variant:9}));
+  }
+  return {kind:'park',id:`park ${tile.key}`,regions:[],paint:[],pieces,fences:[]};
+}
+
+/** Docks and piers along mapped water. */
+export function planDocks(tile) {
+  const out=[];
+  for (const f of tile.vectors.landmarks) {
+    if (f.profile!=='deck' || f.kind==='footbridge' || f.type===1) continue;
+    const width=f.width ?? (f.kind==='boardwalk'?2.2:f.kind==='pier'?2.4:1.5);
+    const wet=(f.points ?? f.outer).some(([x,z])=>tile.vectors.water.some(w=>x>w.box[0]-3 && x<w.box[2]+3 && z>w.box[1]-3 && z<w.box[3]+3));
+    if (!wet && f.kind!=='boardwalk') continue;
+    out.push({kind:'dock',id:String(f.id),regions:[],paint:[],pieces:[],fences:[],dock:{points:f.points ?? null,outer:f.outer ?? null,holes:f.holes ?? [],width,floating:Boolean(f.floating)}});
+  }
+  return out;
+}

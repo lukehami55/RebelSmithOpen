@@ -1,0 +1,227 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {encodeIndex,parseYear,polygonCells} from '../../../tools/lidar/index-format.mjs';
+import {decodeIndex,projectsAt} from './coverage.js';
+import {selectNodes,subtreeGuesses,walkHierarchy} from './ept.js';
+import {canopyModel,dropLinear,fillPits,measureCrowns,segmentCrowns,treePoints} from './canopy.js';
+import {fitPlane,measureRoof,segmentPlanes} from './roofs.js';
+import {applyDatum,classProfile} from './points.js';
+import {rasterFootprints} from './footprints.js';
+import {mercatorFrame} from './frame.js';
+import {computeWorldOrigin,toGeo} from '../geography.js';
+import {rng} from '../../core/rng.js';
+
+function cloud(list) {
+  const n=list.length,out={n,x:new Float32Array(n),z:new Float32Array(n),y:new Float32Array(n),hag:new Float32Array(n),
+    cls:new Uint8Array(n),rn:new Uint8Array(n).fill(1),nr:new Uint8Array(n).fill(1)};
+  list.forEach((p,i)=>{
+    out.x[i]=p.x;out.z[i]=p.z;out.y[i]=out.hag[i]=p.y;
+    out.cls[i]=p.cls ?? 1;out.rn[i]=p.rn ?? 1;out.nr[i]=p.nr ?? 1;
+  });
+  return out;
+}
+const none=rasterFootprints([],[0,0,60,60]);
+function tree(random,cx,cz,height,radius,count) {
+  return Array.from({length:count},()=>{
+    const r=radius*Math.sqrt(random()),t=random()*2*Math.PI;
+    return {x:cx+r*Math.cos(t),z:cz+r*Math.sin(t),y:height-.5*height*(r/radius)**2-random()*.6,nr:2};
+  });
+}
+function crowns(list,footprints=none,cell=.5) {
+  const points=cloud(list),picked=treePoints(points,{vegetation:false},footprints,()=>NaN);
+  const model=canopyModel(points,picked,[0,0,60,60],cell);
+  return measureCrowns(model,segmentCrowns(model),points,picked,footprints);
+}
+
+test('coverage index round trips and ranks projects',()=>{
+  const square=(w,s,e,n)=>[[[[w,s],[e,s],[e,n],[w,n],[w,s]]]];
+  const make=(name,density,polygon)=>({name,year:parseYear(name),density,cube:[-100,200,-5,4096],span:128,step:6,rows:polygonCells(polygon).rows});
+  const index=decodeIndex(encodeIndex([make('A_2010',1,square(-94,44,-92,46)),make('B_1_B22',12.5,square(-93.5,44.5,-92,46))]));
+  assert.deepEqual(projectsAt(index,45,-93).map(p=>p.name),['B_1_B22','A_2010']);
+  assert.deepEqual(projectsAt(index,44.2,-93.9).map(p=>p.name),['A_2010']);
+  assert.deepEqual(projectsAt(index,10,-60),[]);
+  assert.deepEqual(index.projects[1].cube,[-100,200,-5,4096]);
+  assert.equal(index.projects[1].density,12.5);
+});
+
+test('project years',()=>{
+  assert.equal(parseYear('USGS_LPC_MN_Phase4_Metro_F_2011_LAS_2016'),2011);
+  assert.equal(parseYear('MN_CentralMissRiver_4_B22'),2022);
+  assert.equal(parseYear('MN_FullState'),0);
+});
+
+test('local frame matches Web Mercator',()=>{
+  const origin=computeWorldOrigin(45,-93),frame=mercatorFrame([256,-512,512,-256],origin);
+  const [lat,lon]=toGeo(300,-300,origin),R=6378137;
+  const mx=lon*Math.PI/180*R,my=Math.log(Math.tan(Math.PI/4+lat*Math.PI/360))*R;
+  assert.ok(Math.abs(frame.toX(mx)-300)<.005);
+  assert.ok(Math.abs(frame.toZ(my)+300)<.005);
+});
+
+test('hierarchy starts at the step and crosses into continued subtrees',async ()=>{
+  const project={cube:[0,0,0,102400],step:6};
+  const files={'6-1-1-0':{'6-1-1-0':900,'7-2-2-0':800,'8-4-4-0':700,'9-8-8-0':-1},'9-8-8-0':{'9-8-8-0':650,'10-16-16-0':50}};
+  const read=[];
+  const nodes=await walkHierarchy(project,[1610,1610,1640,1640],1,async key=>{read.push(key);return files[key] ?? null;},{zRange:[[0,60]]});
+  assert.deepEqual(read,['6-1-1-0','9-8-8-0']);
+  assert.deepEqual(nodes.map(n=>n.key),['7-2-2-0','8-4-4-0','9-8-8-0','10-16-16-0']);
+  assert.equal(nodes[2].count,650);
+});
+
+test('hierarchy falls back to the root and reports emptiness',async ()=>{
+  const read=[];
+  const nodes=await walkHierarchy({cube:[0,0,0,102400],step:6},[1,1,50,50],1,async key=>{read.push(key);return null;},{zRange:[[0,10]]});
+  assert.deepEqual(nodes,[]);
+  assert.equal(read.at(-1),'0-0-0-0');
+  assert.deepEqual(subtreeGuesses({cube:[0,0,0,64],step:6},[-5,-5,.5,.5],[[0,.5]]),['6-0-0-0']);
+});
+
+test('node selection respects the budget, covers the tile and stops early',()=>{
+  const nodes=[{key:'coarse',count:30000,depth:8,box:[-100,-100,400,400]}];
+  for (let j=0;j<4;j++) for (let i=0;i<4;i++) nodes.push({key:`f${i}${j}`,count:40000,depth:10,box:[i*64,j*64,(i+1)*64,(j+1)*64]});
+  const box=[0,0,256,256];
+  const wide=selectNodes(nodes,box,1,{maxBytes:8e6});
+  assert.ok(wide.bytes<=8e6 && wide.coverage>.99 && wide.chosen.length>6);
+  const tight=selectNodes(nodes,box,1,{maxBytes:5e5});
+  assert.ok(tight.bytes<=5e5 && tight.chosen.length>=1);
+  // A dense project must not be read to exhaustion.
+  assert.ok(wide.chosen.length<nodes.length || wide.density<14);
+});
+
+test('on a slope, stacked nodes each cover their own part',()=>{
+  const box=[0,0,256,256],low={key:'low',count:100000,box,z:[0,64]},high={key:'high',count:40000,box,z:[64,128]};
+  const ground=x=>x/2; // the western half is in the low node, the eastern half in the high one
+  const both=selectNodes([low,high],box,1,{maxBytes:8e6,ground});
+  assert.equal(both.chosen.length,2);
+  const one=selectNodes([low],box,1,{maxBytes:8e6,ground});
+  assert.ok(one.coverage<.6 && both.coverage>.99);
+});
+
+test('pits close without growing the crown',()=>{
+  const height=new Float32Array(25);
+  for (let j=1;j<4;j++) for (let i=1;i<4;i++) height[j*5+i]=10;
+  height[12]=1;
+  const filled=fillPits(height,5,5);
+  assert.equal(filled[12],10);
+  assert.equal(filled[0],0);
+});
+
+test('separate and touching trees are found at their centres',()=>{
+  const random=rng(5);
+  const found=crowns([...tree(random,15,15,14,4,300),...tree(random,22,15,12,3.5,240),...tree(random,45,40,6,2,80)]).sort((a,b)=>a.x-b.x);
+  assert.equal(found.length,3);
+  [[15,15,14,4],[22,15,12,3.5],[45,40,6,2]].forEach(([x,z,h,r],i)=>{
+    assert.ok(Math.hypot(found[i].x-x,found[i].z-z)<1,`centre ${i}`);
+    assert.ok(Math.abs(found[i].height-h)<1.2,`height ${i}`);
+    assert.ok(Math.abs(found[i].radius-r)<1,`radius ${i}`);
+  });
+});
+
+test('sparse returns still give one crown',()=>{
+  const found=crowns(tree(rng(9),30,30,15,4.5,70),none,1);
+  assert.equal(found.length,1);
+  assert.ok(Math.hypot(found[0].x-30,found[0].z-30)<1.5);
+});
+
+test('wires, sheds, roofs and rooftop plant are not trees',()=>{
+  const random=rng(3),wire=[],shed=[],plant=[];
+  for (let i=0;i<220;i++) wire.push({x:5+random()*50,z:10+random()*.3,y:random()<.5?9:11});
+  for (let i=0;i<200;i++) shed.push({x:30+random()*6,z:30+random()*6,y:3+random()*.04});
+  for (let i=0;i<80;i++) plant.push({x:12+random()*4,z:42+random()*4,y:9+random()*.3,nr:2});
+  const building={outer:[[8,38],[20,38],[20,50],[8,50]],holes:[],box:[8,38,20,50]};
+  const footprints=rasterFootprints([building],[0,0,60,60]);
+  const points=cloud([...wire,...shed,...plant]),picked=treePoints(points,{vegetation:false},footprints,()=>6);
+  const model=canopyModel(points,picked,[0,0,60,60],.5);
+  assert.deepEqual(measureCrowns(model,segmentCrowns(model),points,picked,footprints),[]);
+});
+
+test('a wire beside a tree leaves the tree whole',()=>{
+  const random=rng(4),list=tree(random,30,30,12,4,260),wire=[];
+  for (let i=0;i<100;i++) wire.push({x:5+random()*18,z:30,y:9+random()*.2});
+  const points=cloud([...list,...wire]),kept=dropLinear(points,points.x.length?[...points.x.keys()]:[],none);
+  assert.ok(kept.filter(i=>i<list.length).length>list.length*.93);
+  assert.ok(kept.filter(i=>i>=list.length).length<45);
+});
+
+test('traffic on a bridge deck is ignored',()=>{
+  const random=rng(6),list=[];
+  for (let i=0;i<300;i++) list.push({x:20+random()*10,z:20+random()*10,y:6,cls:17},{x:20+random()*10,z:20+random()*10,y:8+random()*.5,nr:2});
+  assert.deepEqual(treePoints(cloud(list),{vegetation:false},none,()=>NaN),[]);
+});
+
+test('plane fit is exact on a plane and refuses a line',()=>{
+  const x=[0,1,0,1,.5],z=[0,0,1,1,.3],y=x.map((v,i)=>.4*v-.2*z[i]+7);
+  const {a,b,c}=fitPlane(x,z,y,[0,1,2,3,4]);
+  assert.ok(Math.abs(a-.4)<1e-9 && Math.abs(b+.2)<1e-9 && Math.abs(c-7)<1e-9);
+  assert.equal(fitPlane([0,1,2],[0,1,2],[0,1,2],[0,1,2]),null);
+});
+
+// A gable 12 m by 8 m, ridge along x at z=4, eave 3 m, ridge 5 m, over ground at `ground`.
+function gable(random,{count=240,ground=100,noise=.04}={}) {
+  return Array.from({length:count},()=>{
+    const x=random()*12,z=random()*8;
+    return {x,z,y:ground+5-.5*Math.abs(z-4)+(random()-.5)*noise};
+  });
+}
+const house={outer:[[0,0],[12,0],[12,8],[0,8]],holes:[],box:[0,0,12,8],area:96,id:'h'};
+function measured(list,ground=100) {
+  const points=cloud(list);
+  for (let i=0;i<points.n;i++) points.hag[i]=points.y[i]-ground;
+  return measureRoof(points,[...points.x.keys()],house,ground,{buildings:false});
+}
+
+test('a gable gives two planes, its ridge axis and heights',()=>{
+  const roof=measured(gable(rng(8)));
+  assert.equal(roof.shape,'pitched');
+  assert.equal(roof.planes.length,2);
+  assert.ok(Math.abs(roof.ridge-5)<.2 && Math.abs(roof.eave-3)<.3);
+  assert.ok(Math.min(roof.axis,Math.PI-roof.axis)<.05);
+  assert.deepEqual(roof.planes.map(p=>Math.round(p.azimuth/90)%4).sort(),[0,2]);
+  for (const p of roof.planes) {
+    assert.ok(Math.abs(p.pitch-26.6)<1.5);
+    assert.ok(Math.abs(p.area-48)<8);
+    assert.ok(p.polygon.length>=4);
+  }
+  assert.ok(roof.confidence>.7);
+});
+
+test('a flat roof is flat; a missing building is reported; foliage is not trusted',()=>{
+  const random=rng(2);
+  const flat=measured(Array.from({length:150},()=>({x:random()*12,z:random()*8,y:104+random()*.05})));
+  assert.ok(flat.flat && flat.axis===null && Math.abs(flat.eave-4)<.1);
+  assert.deepEqual(measured(Array.from({length:60},()=>({x:random()*12,z:random()*8,y:100+random()*.1}))),{absent:true});
+  const leafy=measured(Array.from({length:200},()=>({x:random()*12,z:random()*8,y:103+random()*9,nr:3,rn:random()<.5?3:1})));
+  assert.ok(!leafy || leafy.confidence<.45);
+});
+
+test('planes are deterministic',()=>{
+  const list=gable(rng(8)),run=()=>segmentPlanes(list.map(p=>p.x),list.map(p=>p.z),list.map(p=>p.y),{seed:4}).map(({a,b,c})=>[a,b,c]);
+  assert.deepEqual(run(),run());
+});
+
+test('datum shift, feet and a foreign datum',()=>{
+  const ground=(x,z)=>200+.05*x-.02*z,box=[0,0,60,60];
+  const build=convert=>{
+    const random=rng(7),list=[];
+    for (let i=0;i<900;i++) {
+      const x=random()*60,z=random()*60;
+      list.push({x,z,y:convert(ground(x,z)+(i%3?0:8)),cls:i%3?2:1});
+    }
+    return cloud(list);
+  };
+  const shifted=build(v=>v+.4),a=applyDatum(shifted,box,ground);
+  assert.equal(a.mode,'dem');
+  assert.ok(Math.abs(a.offset-.4)<.01 && Math.abs(shifted.hag[0]-8)<.02);
+  const feet=build(v=>v/.3048006),b=applyDatum(feet,box,ground);
+  assert.ok(b.unit<.31 && b.decisive && Math.abs(feet.hag[0]-8)<.05);
+  const foreign=build(v=>v+30),c=applyDatum(foreign,box,ground);
+  assert.equal(c.mode,'lidar');
+  assert.ok(Math.abs(foreign.hag[0]-8)<.4);
+  assert.ok(Math.abs(foreign.y[0]-ground(foreign.x[0],foreign.z[0])-8)<.4);
+});
+
+test('class trust needs real use of the classes',()=>{
+  const random=rng(1),list=Array.from({length:400},()=>({x:random()*60,z:random()*60,y:8,cls:5}));
+  assert.equal(classProfile(cloud(list),none.at).vegetation,true);
+  assert.equal(classProfile(cloud(list.map(p=>({...p,cls:1}))),none.at).vegetation,false);
+});

@@ -1,0 +1,188 @@
+// Homes whose plan is not a set of wings: odd outlines, flat-roofed desert houses,
+// row houses and triple-deckers. Walls follow the footprint ring.
+import earcut from 'earcut';
+import {ringEdges,flatRoof,copingEdge,roofSpots,segmentDistance} from './flat.js';
+import {placement,emitRoof,wallPolygon,FADE} from './shell.js';
+import {polygonRoof,planeAt} from './roof.js';
+import {pane,casing,OPEN,MUNTIN} from './openings.js';
+import {houseFloor,gradeAlong,neighbourClearance} from './site.js';
+import {lamp} from './house.js';
+import {isSlab} from './plan.js';
+import {steps,railing} from './porch.js';
+import {box,polygon} from './mesh.js';
+import {offset,area} from './poly.js';
+import {WALL,ROOF,FINISH,rgb,scale,mix} from './style.js';
+import {STOREY} from './houseplan.js';
+
+const triangulate=ring=>{
+  const t=earcut(ring.flat(),null,2),out=[];
+  for (let i=0;i<t.length;i+=3) out.push([ring[t[i]],ring[t[i+1]],ring[t[i+2]]]);
+  return out;
+};
+
+/** Windows of one ring edge, floor by floor. */
+export function edgeWindows(sink,e,o) {
+  const {floor,floors,style,seed,random,topAt,grade,spacing,blocked=[],reveal,trim,trimColour,width=.95,muntin=0,kinds=[OPEN.hung],tall=1.35,skip=0}=o;
+  if (e.len<1.6) return;
+  const m=Math.min(.8,e.len*.16),n=Math.max(1,Math.round((e.len-2*m+.6)/spacing));
+  for (let k=0;k<floors;k++) for (let i=0;i<n;i++) {
+    const s=n===1?e.len/2:m+(e.len-2*m)*(i+.5)/n,kind=kinds[(i+k*3)%kinds.length];
+    if (random()<skip) continue;
+    const w=Math.min(e.len-.7,kind===OPEN.pair?1.8:kind===OPEN.triple?2.3:kind===OPEN.small?.65:width),h=kind===OPEN.small?.7:tall;
+    const y=floor+k*o.storey+(2.1-h),top=Math.min(topAt(s-w/2),topAt(s+w/2))-.25;
+    if (blocked.some(b=>k>=b.k0 && k<=b.k1 && s+w/2+.12>b.s0 && s-w/2-.12<b.s1)) continue;
+    if (y+h>top || y<grade(s)+.3) continue;
+    pane(sink,e.F,s,y,w,h,kind+(kind===OPEN.louver?0:muntin),style.frame,(seed+i*31+k*53)&255,reveal);
+    casing(sink,e.F,s,y,w,h,{kind:trim,colour:trimColour});
+  }
+}
+
+export function ringGrade(tile,e) {return (s,o=.35)=>{const [x,z]=e.at(s,o);return tile.height(x,z);};}
+
+/** kind: 'poly' (hip over any outline), 'flat' (parapet). */
+export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
+  const {reg,style,random,seed,district}=p,ring=reg.ring,slab=isSlab(tile.region),row=p.kind==='rowhouse',deck3=p.kind==='tripledecker';
+  const site=houseFloor(tile,ring,p.door,slab && !row),floor=site.floor,storeys=Math.max(1,Math.round(p.massing.storeys)),storey=p.obs?.good && p.obs.flat?Math.max(2.5,(p.obs.eave-p.lift-.05)/Math.max(1,Math.round(p.massing.storeys))):row || deck3?2.95:STOREY;
+  const measured=p.obs?.good?p.obs.eave-p.lift:0,eaveRel=mode==='flat' && measured>2.6?measured+.3:storeys*storey+(mode==='flat'?.35:.02),base=site.lo-.5,edges=ringEdges(ring,p);
+  const {code,colour,rowTrim}=p.finish;
+  const masonry=code===WALL.brick || code===WALL.stone,stucco=code===WALL.stucco,reveal=masonry?.11:stucco?.13:.055;
+  const trim=masonry?'sill':stucco?'none':'board',trimColour=masonry?[.5,.47,.42]:style.trim;
+  const loc=ring.map(q=>reg.frame.local(...q));
+  let roof=null;
+  if (mode==='poly') {
+    const span=Math.min(reg.box[2]-reg.box[0],reg.box[3]-reg.box[1]),slope=Math.min(district.pitch,3.1/(span/2));
+    roof=polygonRoof(loc,eaveRel,slope,district.over,triangulate,offset);
+    emitRoof(sink,{place:placement(reg.frame,floor),solids:[roof],pieces:roof.pieces,style,seed,fascia:.18});
+  }
+  const heightOn=e=>s=>{
+    if (!roof) return floor+eaveRel;
+    const [x,z]=e.at(s),[u,v]=reg.frame.local(x,z);
+    return floor+Math.min(...roof.planes.map(q=>planeAt(q,u,v)));
+  };
+  const onEdge=e=>p.door?segmentDistance(p.door.x,p.door.z,e.a,e.b):9;
+  const front=edges.filter(e=>onEdge(e)<.05 && e.len>2).sort((a,b)=>b.len-a.len)[0] ?? edges.filter(e=>e.role==='front').sort((a,b)=>b.len-a.len)[0] ?? edges.slice().sort((a,b)=>b.len-a.len)[0];
+  const parapet=row?.45:deck3?.25:.5;
+  if (mode==='flat') {
+    const c=p.finish.roof.colour;
+    flatRoof(sink,{ring,y:floor+eaveRel-parapet,parapet,thick:.22,code:p.finish.roof.code,colour:c,coping:stucco?mix(colour,[.5,.45,.4],.15):rgb('#57524b'),seed,frame:reg.frame,inner:scale(colour,.85)});
+    for (const q of roofSpots(ring,reg.frame,random,{count:3,margin:1.6})) {const [x,z]=reg.frame.world(q.u,q.v);sink.instance('bldgPipe',x,floor+eaveRel-parapet,z,0,1.2,1.6,1.2);}
+  }
+  for (const e of edges) {
+    const topAt=heightOn(e),grade=ringGrade(tile,e);
+    // Piecewise top along the edge.
+    const cuts=[0,e.len];
+    if (roof) for (let i=0;i<roof.planes.length;i++) for (let j=i+1;j<roof.planes.length;j++) {
+      const [ax,az]=e.at(0),[bx,bz]=e.at(e.len),a=reg.frame.local(ax,az),b=reg.frame.local(bx,bz);
+      const d0=planeAt(roof.planes[i],...a)-planeAt(roof.planes[j],...a),d1=planeAt(roof.planes[i],...b)-planeAt(roof.planes[j],...b);
+      if (d0*d1<0) cuts.push(e.len*d0/(d0-d1));
+    }
+    cuts.sort((a,b)=>a-b);
+    const bands=[{to:floor-.12,code:WALL.concrete,colour:style.foundation},{code,colour}];
+    for (let i=1;i<cuts.length;i++) {
+      const a=cuts[i-1],b=cuts[i];
+      if (b-a<.005) continue;
+      const ta=topAt(a+1e-4),tb=topAt(b-1e-4);
+      wallPolygon(sink,(s,y)=>e.F(s,y),[[a,base],[b,base],[b,tb-.012],[a,ta-.012]],s=>ta+(tb-ta)*(s-a)/(b-a),bands.map(q=>({...q})),seed,0);
+    }
+    const mid=e.at(e.len/2,0),gap=neighbourClearance(ctx,p.id,mid[0],mid[1],e.nx,e.nz,3);
+    if (gap<.9) continue;
+    const blocked=[];
+    if (e===front && p.ringGarage) {
+      const G=p.ringGarage,s=(G.x-e.b[0])*e.rx+(G.z-e.b[1])*e.rz,y=Math.max(grade(s),grade(s-2),grade(s+2))+.015;
+      pane(sink,e.F,s,y,G.width,2.14,OPEN.garage+32*p.model.garage,style.garage,seed,.2);
+      blocked.push({s0:s-G.width/2-.2,s1:s+G.width/2+.2,k0:0,k1:0});
+      for (const k of [-1,1]) {const [lx,lz]=e.at(s+k*(G.width/2+.36),.02);sink.instance('bldgLamp',lx,y+1.8,lz,Math.atan2(e.nx,e.nz));}
+    }
+    if (e===front && e.len>2) frontDoor({sink,p,e,floor,storeys,storey,style,grade,seed,blocked,row,deck3,random,masonry,trimColour,topAt,code,colour});
+    else if (e.role==='rear' && e.len>3.5 && !row) {
+      const s=e.len*(.3+.4*random()),g=grade(s,1);
+      if (g<floor+.2 && floor-g<1.2) {
+        pane(sink,e.F,s,floor+.02,1.8,2.04,OPEN.patio,style.frame,seed,reveal);
+        casing(sink,e.F,s,floor+.02,1.8,2.04,{kind:trim,colour:trimColour,door:true});
+        blocked.push({s0:s-1,s1:s+1,k0:0,k1:0});
+        if (floor-g>.25) steps(sink,{F:e.F,s,half:.9,from:floor-.05,to:o=>grade(s,o),start:.02,colour:style.foundation});
+      }
+    }
+    edgeWindows(sink,e,{floor,floors:storeys,storey,style,seed,random,topAt,grade,spacing:row || deck3?(e===front?1.75:2.6):e===front?2.8:3.6,blocked,reveal,trim,trimColour,
+      width:row?.92:1,tall:row?1.55:1.35,kinds:row?[OPEN.hung]:e===front?[OPEN.hung,OPEN.pair]:[OPEN.hung,OPEN.small,OPEN.hung],skip:e===front?0:.15,muntin:style.muntins?MUNTIN:0});
+    if (mode==='flat') {
+      if (row || deck3) cornice(sink,e,floor+eaveRel,e===front,rowTrim?scale(style.trim,.8):scale(colour,.62));
+      else copingEdge(sink,e,floor+eaveRel,scale(colour,.92),{h:.1,o:.02});
+    }
+  }
+  sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:site.lo-1,y1:floor+eaveRel+(roof?.6:0),kind:'building'});
+}
+
+export function cornice(sink,e,top,main,colour) {
+  const b=sink.buf('bldgTrim','all',false),x=[FINISH.paint,0],o=main?.38:.16;
+  box(b,e.F,-(main?o*.4:0),e.len+(main?o*.4:0),top-.2,top+.015,0,o,colour,x,'b');
+  box(b,e.F,0,e.len,top-.52,top-.2,0,o*.35,scale(colour,.92),x,'b');
+  if (!main) return;
+  const f=sink.near('bldgTrim',FADE.fine),n=Math.max(2,Math.round(e.len/.62));
+  for (let i=0;i<n;i++) {const s=(i+.5)*e.len/n;box(f,e.F,s-.06,s+.06,top-.45,top-.2,0,o*.85,colour,[FINISH.paint,FADE.fine],'bu');}
+}
+
+function frontDoor(o) {
+  const {sink,p,e,floor,storeys,storey,style,grade,seed,blocked,row,deck3,random,masonry,trimColour,colour,code}=o;
+  const flip=p.seed&1,s=row?(flip?e.len-1.05:1.05):deck3?(flip?e.len-1.2:1.2):p.ringDoor?Math.max(.8,Math.min(e.len-.8,(p.ringDoor.x-e.b[0])*e.rx+(p.ringDoor.z-e.b[1])*e.rz)):e.len*(.35+.3*random()),w=.96;
+  pane(sink,e.F,s,floor,w,2.1,row && random()<.4?OPEN.door:OPEN.doorLite,style.door,seed,.14);
+  if (row && e.len>3) pane(sink,e.F,s,floor+2.16,w,.4,OPEN.small,style.frame,seed,.1);
+  casing(sink,e.F,s,floor,w,2.1,{kind:masonry?'none':'board',colour:style.trim,door:true,width:.12});
+  if (masonry) box(sink.near('bldgTrim',FADE.trim),e.F,s-.75,s+.75,floor+(row?2.62:2.16),floor+(row?2.82:2.36),0,.06,trimColour,[FINISH.concrete,FADE.trim],'b');
+  blocked.push({s0:s-.75,s1:s+.75,k0:0,k1:0});
+  const g=grade(s,1.2),drop=floor-g;
+  if (deck3) return stackedPorch(o,s);
+  if (row && random()<.35 && storeys>=2 && e.len>4) {
+    // Full-width porch on brick piers, the Pittsburgh and Baltimore habit.
+    const d=1.9,b=sink.buf('bldgTrim'),lo=Math.min(grade(.3,d),grade(e.len-.3,d),grade(e.len/2,d))-.5,ey=floor+2.6;
+    box(b,e.F,.05,e.len-.05,lo,floor-.05,0,d,style.foundation,[FINISH.concrete,0],'bd');
+    for (const c of [.28,e.len-.28]) {
+      const W=sink.buf('bldgWall');
+      for (const [a0,a1,oo] of [[c-.2,c+.2,d-.08]]) {
+        polygon(W,[e.F(a0,floor-.05,oo),e.F(a1,floor-.05,oo),e.F(a1,floor+.95,oo),e.F(a0,floor+.95,oo)],colour,(_,i)=>[i%3?.4:0,i<2?0:1],[1,code*256+seed]);
+        polygon(W,[e.F(a0,floor-.05,oo-.4),e.F(a0,floor-.05,oo),e.F(a0,floor+.95,oo),e.F(a0,floor+.95,oo-.4)],colour,(_,i)=>[i%3?.4:0,i<2?0:1],[1,code*256+seed]);
+        polygon(W,[e.F(a1,floor-.05,oo),e.F(a1,floor-.05,oo-.4),e.F(a1,floor+.95,oo-.4),e.F(a1,floor+.95,oo)],colour,(_,i)=>[i%3?.4:0,i<2?0:1],[1,code*256+seed]);
+      }
+      box(b,e.F,c-.11,c+.11,floor+.9,ey-.15,d-.4,d-.16,style.trim,[FINISH.paint,0],'d');
+    }
+    const rf=sink.buf('bldgRoof'),x=[style.roofCode*256+seed];
+    polygon(rf,[e.F(-.05,ey,d+.25),e.F(e.len+.05,ey,d+.25),e.F(e.len+.05,ey+.6,0),e.F(-.05,ey+.6,0)],style.roof,(_,i)=>[i%3?e.len:0,i<2?0:d],x);
+    box(b,e.F,0,e.len,ey-.2,ey-.02,0,d+.2,style.trim,[FINISH.paint,0],'b');
+    railing(sink,e.F,.5,d-.1,Math.max(.6,s-.8),d-.1,floor-.05,{colour:style.trim});
+    railing(sink,e.F,Math.min(e.len-.6,s+.8),d-.1,e.len-.5,d-.1,floor-.05,{colour:style.trim});
+    blocked.push({s0:-1,s1:99,k0:9,k1:9});
+    steps(sink,{F:e.F,s,half:.65,from:floor-.05,to:t=>grade(s,t),start:d,colour:scale(style.foundation,1.1),rail:drop>.7});
+    sink.colliders.push({type:'prism',ring:[[0,0],[e.len,0],[e.len,d],[0,d]].map(([a,t])=>e.at(a,t)),y0:lo,y1:floor-.05,kind:'porch'});
+    return;
+  }
+  if (drop>.1) {
+    const depth=.95;
+    box(sink.buf('bldgTrim'),e.F,s-.85,s+.85,g-.6,floor-.04,0,depth,scale(style.foundation,1.1),[FINISH.concrete,0],'bd');
+    steps(sink,{F:e.F,s,half:.8,from:floor-.04,to:t=>grade(s,t),start:depth,colour:scale(style.foundation,1.1),rail:drop>.6});
+  }
+  const [lx,lz]=e.at(s+.75,.02);
+  sink.instance('bldgLamp',lx,floor+1.8,lz,Math.atan2(e.nx,e.nz));
+}
+
+// Three floors of wooden porches on the street front.
+function stackedPorch({sink,e,floor,storeys,storey,style,grade,blocked,random,seed,p},s) {
+  const d=1.9,w=Math.min(e.len-.3,Math.max(2.8,e.len*.62)),flip=s>e.len/2,a=flip?e.len-w-.1:.1,b=a+w,B=sink.buf('bldgTrim');
+  const g=grade((a+b)/2,d),trim=style.trim,lo=Math.min(grade(a,d),grade(b,d))-.5;
+  for (let k=0;k<storeys;k++) {
+    const y=floor+k*storey-.05;
+    box(B,e.F,a,b,y-.22,y,0,d,k?scale(trim,.95):rgb('#8f8a82'),[FINISH.paint,0],'b');
+    railing(sink,e.F,a+.08,d-.1,k?b-.08:(flip?s-.65:a+.08),d-.1,y,{colour:trim});
+    if (!k) railing(sink,e.F,flip?s+.65:s+.65,d-.1,b-.08,d-.1,y,{colour:trim});
+    railing(sink,e.F,a+.08,.05,a+.08,d-.1,y,{colour:trim,posts:false});railing(sink,e.F,b-.08,d-.1,b-.08,.05,y,{colour:trim,posts:false});
+    if (k) pane(sink,e.F,s,floor+k*storey,.9,2.05,OPEN.doorLite,style.door,seed+k,.1);
+    blocked.push({s0:s-.75,s1:s+.75,k0:k,k1:k});
+  }
+  const top=floor+storeys*storey-.1;
+  box(B,e.F,a-.2,b+.2,top-.2,top,0,d+.25,trim,[FINISH.paint,0],'b');
+  polygon(sink.buf('bldgRoof'),[e.F(a-.2,top+.01,d+.25),e.F(b+.2,top+.01,d+.25),e.F(b+.2,top+.12,0),e.F(a-.2,top+.12,0)],[.1,.1,.1],(_,i)=>[i%3?w:0,i<2?0:d],[ROOF.membrane*256+seed]);
+  for (const c of [a+.12,b-.12,...(w>4?[(a+b)/2]:[])]) box(B,e.F,c-.08,c+.08,lo,top-.2,d-.2,d-.04,trim,[FINISH.paint,0],'ud');
+  box(B,e.F,a+.05,b-.05,lo,floor-.27,.05,d-.15,scale(trim,.5),[FINISH.wood,0],'bud');
+  steps(sink,{F:e.F,s,half:.6,from:floor-.05,to:t=>grade(s,t),start:d,colour:rgb('#9a958c'),finish:FINISH.wood,rail:floor-g>.5});
+  sink.colliders.push({type:'prism',ring:[[a,0],[b,0],[b,d],[a,d]].map(([q,t])=>e.at(q,t)),y0:lo,y1:floor-.05,kind:'porch'});
+}
+export {area,gradeAlong,lamp};

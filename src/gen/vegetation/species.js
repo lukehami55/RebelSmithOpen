@@ -1,0 +1,178 @@
+// What grows where. Every species is one prototype form plus a leaf tint and an
+// allometry (height from crown radius). Forms are built in forms.js.
+import {weighted} from '../../core/rng.js';
+
+// Nominal size of each prototype: total height and crown radius in metres.
+export const FORM_SIZE={
+  maple:[13,5],oak:[14,6.2],elm:[15,6],linden:[12,3.9],birch:[11,3],cottonwood:[19,6],ornamental:[6,2.8],liveoak:[11,8],
+  eucalyptus:[18,5],mesquite:[6,3.8],
+  spruce:[14,2.9],pine:[17,3.8],fir:[26,3.8],cypress:[9,1.3],
+  fanpalm:[12,1.7],featherpalm:[9,3],saguaro:[6,1.1],
+  boxwood:[1,.6],shrub:[1.7,1],juniper:[.6,1.1],hedge:[1.2,.62],bunchgrass:[1,.55],flowers:[.45,.4],fern:[.7,.6],sapling:[3.4,1.1],
+  agave:[.8,.8],mulch:[.1,1],creosote:[1.5,1],barrel:[.6,.3],rock:[.6,.7],yucca:[1.6,.7],
+};
+// Order is part of the far-tree packet format: append only.
+export const TREES=['maple','oak','elm','linden','birch','cottonwood','ornamental','liveoak','eucalyptus','mesquite','spruce','pine','fir',
+  'cypress','fanpalm','featherpalm','saguaro'];
+export const SHRUBS=['boxwood','shrub','juniper','hedge','bunchgrass','flowers','fern','sapling','agave','creosote','barrel','rock','yucca','mulch'];
+export const PALMS=new Set(['fanpalm','featherpalm']);
+export const CONIFERS=new Set(['spruce','pine','fir','cypress']);
+
+// name: [form, tint (linear multiplier on the form's own leaf colour), height = a + b*radius, min, max]
+export const SPECIES={
+  maple:['maple',[1,1,1],[3.6,1.9],4,23],
+  redmaple:['maple',[1.02,.94,.82],[3.6,1.95],4,21],
+  crimson:['maple',[.82,.27,1.05],[3.2,1.8],4,15],
+  ash:['linden',[.95,1.02,.9],[3.8,2.2],4,21],
+  linden:['linden',[.92,1,.82],[3.6,2.1],4,20],
+  pear:['linden',[.98,1.06,.8],[3,2],3.5,12],
+  sweetgum:['linden',[1,1.03,.85],[4,2.4],5,24],
+  tulip:['cottonwood',[1.02,1.05,.82],[6,2.5],7,29],
+  oak:['oak',[.94,.95,.85],[4,1.75],5,24],
+  redoak:['oak',[.9,.92,.8],[4.6,1.85],5,25],
+  hickory:['oak',[1.05,1.04,.8],[5,2.1],6,25],
+  elm:['elm',[.98,1,.9],[4,2],5,23],
+  locust:['elm',[1.12,1.12,.82],[3.6,1.9],4.5,18],
+  hackberry:['elm',[1.04,1.05,.86],[4,2],5,20],
+  birch:['birch',[1.04,1.07,.86],[3.4,2.6],4,17],
+  aspen:['birch',[1.08,1.12,.88],[4.2,3.2],5,19],
+  alder:['birch',[.86,.94,.8],[4.5,3],5,22],
+  cottonwood:['cottonwood',[1.03,1.05,.92],[6,2.2],7,28],
+  sycamore:['cottonwood',[1.06,1.06,.85],[5.5,2.1],7,27],
+  bigleaf:['maple',[.96,1.02,.78],[6,2.2],7,25],
+  crabapple:['ornamental',[.95,.97,.9],[1.6,1.5],2.2,7],
+  cherry:['ornamental',[1.02,.96,.86],[1.8,1.7],2.5,9],
+  crepe:['ornamental',[1.05,1,.82],[1.8,1.7],2.5,8],
+  olive:['ornamental',[1.05,1.05,1.3],[1.6,1.5],2.5,8],
+  citrus:['ornamental',[.82,.9,.62],[1.4,1.3],2,5.5],
+  liveoak:['liveoak',[.86,.88,.8],[3.6,.95],5,16],
+  coastoak:['liveoak',[.82,.86,.84],[3.2,1],4.5,14],
+  gumbo:['liveoak',[1.06,1.1,.8],[4,1.05],5,15],
+  magnolia:['linden',[.7,.8,.66],[3.6,2.3],5,20],
+  ficus:['maple',[.82,.92,.72],[3.4,1.5],5,17],
+  mango:['maple',[.72,.82,.62],[3.4,1.5],4,15],
+  jacaranda:['elm',[1.1,1,1.12],[3.2,1.6],5,14],
+  pepper:['elm',[1.04,1.06,.86],[2.8,1.4],4,12],
+  carob:['ornamental',[.82,.88,.76],[2.2,1.6],3,10],
+  eucalyptus:['eucalyptus',[1,1,1.05],[6,2.6],8,38],
+  mesquite:['mesquite',[1,1,1],[2,1.05],2.6,9],
+  paloverde:['mesquite',[1.28,1.22,.72],[2.1,1.1],2.6,9],
+  ironwood:['mesquite',[.86,.9,1.02],[2,1.1],2.6,9],
+  sissoo:['elm',[.98,1.05,.78],[3.4,1.9],4,15],
+  spruce:['spruce',[1,1,1],[2.4,3.8],3,28],
+  bluespruce:['spruce',[1.08,1.16,1.5],[2.2,3.6],3,22],
+  balsam:['spruce',[.9,1,.92],[2.4,4.2],3,24],
+  hemlock:['fir',[1,1.02,.9],[4,4.6],5,38],
+  whitepine:['pine',[1.02,1.06,1.06],[4,3.3],5,30],
+  redpine:['pine',[.96,.98,.86],[4.5,3.3],5,26],
+  ponderosa:['pine',[1.02,1.02,.86],[5,3.5],6,32],
+  loblolly:['pine',[1.1,1.08,.82],[7,3.6],7,31],
+  slash:['pine',[1.06,1.06,.9],[7,3.4],7,27],
+  aleppo:['pine',[1.02,1.04,.88],[3.4,2.4],4.5,17],
+  pinyon:['ornamental',[.7,.78,.72],[1.6,1.7],2,8],
+  douglas:['fir',[1,1,1],[6,5],7,48],
+  redwood:['fir',[1.04,.98,.86],[7,5.4],8,52],
+  redcedar:['fir',[1.06,1.08,.82],[4,4.4],5,38],
+  juniperus:['cypress',[.96,.98,.92],[1.6,3.2],2,11],
+  arborvitae:['cypress',[1.02,1.06,.8],[1.2,3.6],2,9],
+  italian:['cypress',[.82,.9,.82],[2.5,6.5],4,14],
+  fan:['fanpalm',[1,1,1],[0,0],5,18],
+  sabal:['fanpalm',[.98,1.02,.95],[0,0],4.5,12],
+  queen:['featherpalm',[1,1,1],[0,0],5,12],
+  royal:['featherpalm',[.94,1,.9],[0,0],8,19],
+  date:['featherpalm',[.96,1,1.15],[0,0],5,13],
+  coconut:['featherpalm',[1.08,1.05,.8],[0,0],7,15],
+  saguaro:['saguaro',[1,1,1],[4,0],2.5,9],
+};
+
+const W=(...list)=>list;
+// broad / conifer / small: yard & street mixes; woods: forest mixes; palm: share of small round crowns that are palms.
+const north={broad:W(['maple',22],['redmaple',8],['crimson',3],['ash',16],['linden',14],['oak',12],['elm',9],['locust',12],['birch',8],['hackberry',5],['cottonwood',3]),
+  conifer:W(['spruce',44],['bluespruce',22],['whitepine',14],['redpine',8],['balsam',8],['arborvitae',4]),
+  small:W(['crabapple',6],['birch',2],['pear',3],['arborvitae',2],['cherry',1]),
+  woods:W(['maple',20],['oak',20],['ash',10],['elm',12],['linden',14],['birch',12],['cottonwood',8],['aspen',8],['redoak',8]),conifers:.16,palm:0};
+const PALETTE={
+  midwest:north,
+  northeast:{...north,broad:W(['maple',22],['redmaple',14],['oak',18],['redoak',8],['ash',8],['linden',8],['elm',8],['locust',8],['birch',6],['sycamore',5],['pear',4]),
+    woods:W(['redmaple',20],['oak',18],['redoak',14],['maple',14],['birch',12],['hickory',8],['ash',6],['tulip',6]),
+    conifer:W(['whitepine',36],['spruce',24],['hemlock',18],['bluespruce',10],['balsam',6],['arborvitae',6]),conifers:.2},
+  plains:{...north,broad:W(['cottonwood',12],['elm',18],['hackberry',16],['ash',18],['locust',14],['maple',10],['oak',8],['pear',6]),
+    woods:W(['cottonwood',26],['elm',20],['hackberry',20],['ash',18],['oak',16]),
+    conifer:W(['juniperus',30],['ponderosa',28],['spruce',20],['bluespruce',16],['redpine',6]),conifers:.14},
+  south:{...north,broad:W(['oak',20],['redoak',10],['maple',10],['redmaple',8],['sweetgum',10],['hickory',8],['elm',8],['pear',10],['tulip',6],['magnolia',4],['sycamore',6]),
+    woods:W(['oak',24],['hickory',18],['redoak',16],['tulip',12],['sweetgum',12],['redmaple',10],['elm',8]),
+    conifer:W(['loblolly',34],['juniperus',26],['whitepine',22],['spruce',10],['arborvitae',8]),small:W(['crepe',5],['crabapple',3],['cherry',3],['juniperus',2]),conifers:.14},
+  southeast:{...north,broad:W(['oak',16],['redoak',10],['liveoak',12],['redmaple',10],['sweetgum',10],['tulip',8],['magnolia',8],['pear',8],['elm',8],['hickory',6],['sycamore',4]),
+    woods:W(['oak',20],['tulip',16],['hickory',16],['sweetgum',14],['redmaple',14],['redoak',14],['birch',6]),
+    conifer:W(['loblolly',56],['whitepine',20],['juniperus',14],['hemlock',6],['arborvitae',4]),small:W(['crepe',7],['cherry',3],['crabapple',1],['juniperus',1]),conifers:.24},
+  florida:{...north,broad:W(['liveoak',34],['gumbo',16],['ficus',14],['mango',10],['magnolia',6],['sycamore',4],['sweetgum',4]),
+    woods:W(['liveoak',40],['gumbo',20],['sweetgum',10],['redmaple',10],['ficus',20]),
+    conifer:W(['slash',78],['italian',8],['juniperus',14]),small:W(['crepe',4],['citrus',3],['gumbo',3]),
+    palms:W(['sabal',30],['queen',26],['royal',18],['coconut',18],['date',8]),conifers:.1,palm:.52},
+  texas:{...north,broad:W(['liveoak',34],['elm',18],['oak',12],['redoak',8],['pear',5],['hackberry',8],['crepe',6],['mesquite',6]),
+    woods:W(['liveoak',34],['elm',18],['hackberry',16],['oak',18],['mesquite',14]),conifer:W(['juniperus',54],['loblolly',28],['italian',10],['aleppo',8]),
+    small:W(['crepe',8],['citrus',1],['mesquite',3]),palms:W(['sabal',6],['fan',4]),conifers:.12,palm:.04},
+  desert:{...north,broad:W(['mesquite',26],['paloverde',22],['sissoo',12],['ironwood',8],['elm',5],['ficus',4],['olive',8],['eucalyptus',4],['ash',6]),
+    woods:W(['mesquite',44],['paloverde',28],['ironwood',18],['cottonwood',10]),conifer:W(['aleppo',60],['italian',30],['juniperus',10]),
+    small:W(['citrus',5],['olive',4],['paloverde',4],['mesquite',3]),palms:W(['fan',62],['date',22],['queen',16]),conifers:.05,palm:.4},
+  highdesert:{...north,broad:W(['elm',22],['cottonwood',20],['locust',14],['ash',14],['mesquite',10],['pear',8]),
+    woods:W(['pinyon',44],['juniperus',34],['cottonwood',12],['ponderosa',10]),conifer:W(['pinyon',34],['juniperus',26],['ponderosa',22],['bluespruce',10],['italian',8]),
+    small:W(['pinyon',4],['juniperus',2],['crabapple',2]),conifers:.3,palm:0},
+  california:{...north,broad:W(['coastoak',20],['eucalyptus',12],['jacaranda',10],['sycamore',12],['ficus',10],['pepper',10],['carob',6],['sweetgum',10],['magnolia',5],['elm',5]),
+    woods:W(['coastoak',50],['eucalyptus',22],['sycamore',12],['bigleaf',10],['pepper',6]),conifer:W(['redwood',26],['aleppo',30],['italian',26],['ponderosa',10],['juniperus',8]),
+    small:W(['olive',5],['citrus',4],['crepe',4],['carob',2]),palms:W(['fan',52],['queen',34],['date',14]),conifers:.16,palm:.22},
+  northwest:{...north,broad:W(['bigleaf',24],['maple',14],['redmaple',8],['alder',14],['birch',8],['cherry',10],['oak',8],['linden',6],['pear',5]),
+    woods:W(['bigleaf',42],['alder',40],['cottonwood',18]),conifer:W(['douglas',56],['redcedar',20],['hemlock',12],['spruce',6],['arborvitae',6]),
+    small:W(['cherry',5],['crabapple',3],['arborvitae',3]),conifers:.5,palm:0},
+  mountain:{...north,broad:W(['cottonwood',18],['aspen',20],['ash',16],['elm',12],['locust',14],['maple',10],['linden',6]),
+    woods:W(['aspen',54],['cottonwood',24],['birch',12],['alder',10]),conifer:W(['ponderosa',34],['bluespruce',22],['spruce',20],['douglas',14],['juniperus',10]),
+    small:W(['crabapple',5],['aspen',3],['juniperus',2]),conifers:.42,palm:0},
+  alaska:{...north,broad:W(['birch',50],['aspen',30],['cottonwood',20]),woods:W(['birch',50],['aspen',30],['cottonwood',20]),conifer:W(['spruce',80],['hemlock',20]),
+    small:W(['birch',1]),conifers:.6,palm:0},
+  hawaii:{...north,broad:W(['ficus',30],['mango',30],['gumbo',24],['jacaranda',16]),woods:W(['ficus',40],['gumbo',30],['eucalyptus',30]),
+    conifer:W(['aleppo',40],['italian',10],['slash',50]),small:W(['citrus',3],['crepe',2]),palms:W(['coconut',50],['royal',20],['queen',30]),conifers:.06,palm:.5},
+};
+export function paletteFor(region) {
+  const p=PALETTE[region.biome] ?? PALETTE.midwest;
+  // Live oaks stop well short of the upland South.
+  if (region.biome!=='southeast' || region.lat<33.6) return p;
+  const hardy=list=>list.filter(([s])=>s!=='liveoak' && s!=='magnolia');
+  return {...p,broad:hardy(p.broad),woods:hardy(p.woods)};
+}
+
+/** Species for a crown. context: {conifer 0..1 likelihood, wooded, radius, solitary, random} */
+export function chooseSpecies(palette,{conifer=null,wooded=false,radius=3,random}) {
+  if (palette.palm && !wooded && radius<3.1 && random()<palette.palm*(radius<2.4?1:.55)) return weighted(random,palette.palms);
+  // Imagery decides between leaf types, with the region's usual share as prior.
+  const prior=palette.conifers;
+  const p=conifer==null?prior:Math.max(0,Math.min(.97,prior+(conifer-.5)*1.6*Math.sqrt(prior*4+.06)-(radius>4.6?.35:0)));
+  if (radius<4.9 && random()<p) return weighted(random,palette.conifer);
+  if (wooded) return weighted(random,palette.woods);
+  if (radius<2.2 && random()<.75) return weighted(random,palette.small);
+  const species=weighted(random,palette.broad);
+  // Wide low crowns are not narrow species.
+  if (radius<2.6 && SPECIES[species][0]==='liveoak') return weighted(random,palette.small);
+  return species;
+}
+
+/** Full instance sizing from species and measured radius/height. */
+export function sizeOf(species,radius,height,random) {
+  const [form,,[a,b],lo,hi]=SPECIES[species],[H,R]=FORM_SIZE[form];
+  let r=radius,h=height;
+  if (PALMS.has(form)) {
+    h=h ?? lo+(hi-lo)*random()**1.3;
+    r=R*(.85+.3*random());
+  } else if (form==='saguaro') {
+    h=h ?? lo+(hi-lo)*random()**1.6;
+    r=R*(.8+.4*random());
+  } else {
+    // Conifers are narrow: a wide crown means a tall tree only up to a point.
+    if (CONIFERS.has(form)) r=Math.min(r,form==='cypress'?1.8:form==='pine'?5.2:4.6);
+    h=h ?? Math.max(lo,Math.min(hi,(a+b*r)*(.88+.24*random())));
+    // Keep proportions near the modelled form so branches never look stretched.
+    const shape=(r/R)/(h/H);
+    if (shape>1.5) h=Math.min(hi,r/R*H/1.5);
+    if (shape<.62) r=h/H*R*.62;
+  }
+  return {form,height:h,radius:r,scaleY:h/H,scaleXZ:r/R};
+}
