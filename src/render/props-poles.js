@@ -1,0 +1,124 @@
+import * as THREE from 'three';
+import {C,at,box,cyl,disc,rod,tube,turned,slab,clipped,tint} from './props-shapes.js';
+import {blade,panel} from './props-signs.js';
+
+function base(radius,color,compact=false) {
+  return [cyl(radius*1.2,radius*1.14,.37,C.concrete,0,-.29,0,8),
+    box(radius*1.72,.05,radius*1.72,color,0,.103,0),
+    ...[-1,1].flatMap(i=>[-1,1].map(j=>compact?
+      disc(.023,C.iron,0,0,0,6).rotateX(-Math.PI/2).translate(i*radius*.68,.13,j*radius*.68):
+      cyl(.021,.021,.035,C.iron,i*radius*.68,.125,j*radius*.68,5))),
+    turned([[radius*.72,.126],[radius*.69,.48],[radius*.49,.56]],color,8),
+    box(radius*.64,.19,.022,C.steel,0,.31,radius*.66)];
+}
+function serviceHead(y,z,scale) {
+  const hood=turned([[.13,0],[.18,.046],[.12,.12]],C.steel,6,0,'top').scale(1,1,1.85);
+  const lens=turned([[.075,-.065],[.14,0]],C.lens,6,0,'both').scale(1,1,1.55);
+  return [hood,lens].map(g=>g.scale(scale,scale,scale).translate(0,y,z));
+}
+function cobra(y,z,scale=1,lit=true) {
+  const shell=turned([[.16,0],[.215,.045],[.21,.105],[.145,.17],[.05,.185]],C.steel,10).scale(.94,1,1.82);
+  const lens=turned([[.065,-.075],[.144,-.048],[.17,0]],C.lens,10,lit?5:0).scale(.94,1,1.46);
+  return [shell,lens].map(g=>g.scale(scale,scale,scale).translate(0,y+.035,z));
+}
+function armLamp(y,z,led=false) {
+  const h=y-.55;
+  const pieces=[...base(.235,C.galv),cyl(.114,.069,h-.43,C.galv,0,.48,0,10,0,true),
+    tube([[0,h-.03,0],[0,h+.19,.14],[0,y+.08,z*.61],[0,y+.09,z-.12]],.054,C.galv,5,7)];
+  if (!led) return [...pieces,...cobra(y,z)];
+  return [...pieces,slab(clipped(.38,.12,.034),.82,C.steel,0,y+.075,z),
+    box(.31,.035,.62,C.lens,0,y+.002,z,0,5),...[-.19,0,.19].map(d=>box(.38,.021,.035,C.dark,0,y+.135,z+d))];
+}
+function lantern() {
+  const y=5.15;
+  return [...base(.16,C.dark),cyl(.073,.046,4.42,C.dark,0,.49,0,8,0,true),
+    turned([[.05,4.86],[.13,4.94],[.15,4.98]],C.dark,6),
+    cyl(.123,.19,.36,C.lens,0,y-.18,0,6,5),
+    ...Array.from({length:6},(_,i)=>{const a=i*Math.PI/3,s=Math.sin(a),c=Math.cos(a);
+      return rod([s*.124,4.97,c*.124],[s*.19,5.33,c*.19],.014,C.dark,4);}),
+    turned([[.219,5.328],[.228,5.356],[.083,5.495],[.035,5.51],[.016,5.56]],C.dark,6)];
+}
+function lotLamp() {
+  const pieces=[cyl(.31,.295,1.12,C.concrete,0,-.36,0,12),box(.28,.045,.28,C.steel,0,.783,0),
+    box(.16,7.13,.16,C.dark,0,4.356,0),box(.077,.24,.013,C.steel,0,1.08,.081),box(1.63,.095,.093,C.dark,0,7.916,0)];
+  for(const x of [-.78,.78]) pieces.push(slab(clipped(.44,.15,.03),.55,C.dark,x,7.89,0),box(.36,.035,.45,C.lens,x,7.81,0,0,5),
+    ...[-.13,0,.13].map(z=>box(.39,.023,.025,C.steel,x,7.974,z)));
+  return pieces;
+}
+function flood() {
+  const pieces=[...base(.32,C.galv),cyl(.19,.116,15.25,C.galv,0,.47,0,10,0,true),box(3.14,.13,.16,C.steel,0,15.64,0)];
+  for(const x of [-1.21,-.61,0,.61,1.21]) {
+    pieces.push(rod([x,15.64,0],[x,15.81,.045],.046,C.iron,5),
+      at(box(.52,.41,.18,C.dark),x,15.838,.114,.41),
+      at(box(.445,.325,.015,C.lens,0,0,.094,0,5),x,15.838,.114,.41));
+  }
+  return pieces;
+}
+function signalMast() {
+  // Only the arm has unit length. The instance reach stretches its x coordinates; head hangers span the rise.
+  // Extrude perpendicular sections with a fixed radius in metres even at a 24 m reach.
+  const sections=[[0,5.73,.101],[.13,5.944,.09],[.34,5.97,.078],[.68,6.01,.06],[1,5.98,.047]];
+  const sweep=new THREE.CylinderGeometry(1,1,1,7,sections.length-1,true).rotateZ(Math.PI/2);
+  const pos=sweep.attributes.position;
+  for(let i=0;i<pos.count;i++) {
+    const [t,h,r]=sections[Math.round((.5-pos.getX(i))*(sections.length-1))];
+    pos.setXYZ(i,-t,h+pos.getY(i)*r,pos.getZ(i)*r);
+  }
+  sweep.computeVertexNormals();
+  const shaped=tint(sweep,C.galv,9);
+  return [...base(.29,C.galv,true),cyl(.153,.095,5.66,C.galv,0,.47,0,10,0,true),shaped,
+    cyl(.13,.128,.25,C.steel,0,5.61,0,8),blade(1.05,.205,4.51).translate(-.52,0,.115),
+    rod([0,5.99,0],[0,6.74,.70],.046,C.galv,6),rod([0,6.74,.70],[0,6.85,1.34],.04,C.galv,6),
+    ...serviceHead(6.79,1.38,.79),
+    box(.43,.45,.26,C.dark,.20,2.94,.13),panel(.355,.365,21,.20,2.94,.265),
+    box(.43,.045,.18,C.black,.2,3.167,.31),box(.12,.23,.065,C.yellow,0,1.06,.15),
+    disc(.036,C.edge,0,1.045,.185),box(.40,.83,.27,C.steel,-.12,1.8,-.16),
+    box(.35,.74,.02,C.galv,-.12,1.8,-.306)];
+}
+function signalHead() {
+  const pieces=[slab(clipped(.635,1.345,.082),.026,'#353c3b',0,0,-.11),
+    slab(clipped(.372,1.108,.053),.245,'#67552d'),rod([0,.50,0],[0,.72,0],.047,C.steel,6),
+    box(.15,.07,.14,C.galv,0,.696,0)];
+  for(const [y,code] of [[.35,1],[0,2],[-.35,3]]) {
+    pieces.push(disc(.162,C.black,0,y,.125,12),disc(.14,'#252b2b',0,y,.135,14,code));
+    // Open-bottom visor. Its angle spans the crown and both cheeks in the xy plane.
+    const hood=new THREE.CylinderGeometry(.159,.164,1,7,1,true,Math.PI*.37,Math.PI*1.26).rotateX(Math.PI/2);
+    const p=hood.attributes.position;
+    for(let i=0;i<p.count;i++) p.setZ(i,p.getZ(i)>0?.115+.18*(p.getY(i)/.164+1)*.5:0);
+    hood.computeVertexNormals();
+    const outer=tint(hood,C.black),inner=outer.clone().scale(-1,1,1);
+    pieces.push(outer.translate(0,y,.131),inner.translate(0,y,.131));
+  }
+  return pieces;
+}
+function utility() {
+  const pieces=[cyl(.174,.103,10.62,C.wood,0,-.52,0,9),box(2.52,.14,.145,'#806446',0,9.105,0),
+    ...[-1,1].map(s=>rod([0,8.53,.04],[s*.83,9.10,.045],.022,C.steel,4)),
+    turned([[.194,7.47],[.222,7.50],[.216,8.17],[.237,8.2],[.225,8.24]],'#9fa69d',7,0,'top').translate(.32,0,0),
+    box(.18,.55,.1,C.steel,.15,7.87,0),cyl(.04,.032,.16,C.iron,.32,8.23,0,6),
+    rod([-.13,-.2,0],[-.13,7.52,0],.028,C.steel,5),rod([0,8.7,0],[.1,-.17,-2.03],.011,C.steel,4),
+    rod([.072,2.18,-1.5],[.10,.14,-1.96],.025,'#c6a854',5),
+    tube([[0,7.06,0],[-.25,7.32,0],[-.90,7.57,0],[-1.25,7.58,0]],.037,C.galv,4,5),
+    ...serviceHead(7.52,0,.64).map(g=>g.rotateY(-Math.PI/2).translate(-1.31,0,0))];
+  for(const x of [-1.1,-.45,.45,1.1]) pieces.push(turned([[.044,9.17],[.067,9.215],[.041,9.242],[.051,9.266],[.037,9.303]],'#8a9c90',4,0,'top').translate(x,0,0));
+  return pieces;
+}
+function pylon() {
+  const pieces=[];
+  for(const x of [-1,1]) for(const z of [-1,1]) pieces.push(box(.42,.56,.42,C.concrete,x*2.4,-.14,z*2.4),rod([x*2.4,.08,z*2.4],[x*.34,27,z*.34],.11,C.galv,5));
+  for(const [y,top] of [[.1,5],[5,10],[10,15],[15,20],[20,25]]) {
+    const a=2.4-2.06*y/27,b=2.4-2.06*top/27;
+    for(const [x,z,u,v] of [[-1,-1,1,-1],[1,-1,1,1],[1,1,-1,1],[-1,1,-1,-1]]) pieces.push(rod([x*a,y,z*a],[u*b,top,v*b],.068,C.galv,4));
+  }
+  for(const [y,half] of [[21,5.5],[25,4]]) {
+    pieces.push(box(half*2,.16,.20,C.galv,0,y,0));
+    for(const s of [-1,1]) pieces.push(rod([s*.64,y-1.56,0],[s*half,y,0],.084,C.galv,4),cyl(.094,.08,.63,C.iron,s*(half-.12),y-.64,0,6));
+  }
+  return pieces;
+}
+export function poleKinds(make) {
+  return {'lamp.street':make(armLamp(8.75,2.2),420),'lamp.highway':make(armLamp(11.9,3,true),520),
+    'lamp.residential':make(lantern(),260),'lamp.lot':make(lotLamp(),380),'lamp.flood':make(flood(),600),
+    'signal.mast':make(signalMast(),420),'signal.head':make(signalHead(),420),
+    'pole.utility':make(utility(),430),pylon:make(pylon(),1200)};
+}

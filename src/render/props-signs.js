@@ -1,0 +1,44 @@
+import * as THREE from 'three';
+import {C,at,box,clipped,slab,merge,tint} from './props-shapes.js';
+import {cols,rows} from './props-atlas.js';
+
+const rectangle=(w,h)=>[[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]];
+const octagon=clipped(.762,.762,.762/(2+Math.sqrt(2)));
+const diamond=[[0,-.539],[.539,0],[0,.539],[-.539,0]];
+const yieldShape=[[-.4572,.264],[.4572,.264],[0,-.528]];
+
+export function sheet(outline,cell,x,y,z) {
+  const shape=new THREE.Shape(outline.map(([u,v])=>new THREE.Vector2(u,v)));
+  const g=tint(new THREE.ShapeGeometry(shape),'#ffffff'),p=g.attributes.position,uv=g.attributes.uv;
+  g.computeBoundingBox();const {min,max}=g.boundingBox;
+  for(let i=0;i<p.count;i++){
+    const u=(p.getX(i)-min.x)/(max.x-min.x),v=(max.y-p.getY(i))/(max.y-min.y);
+    uv.setXY(i,(cell%cols+.009+.982*u)/cols,(Math.floor(cell/cols)+.009+.982*v)/rows);
+  }
+  return g.translate(x,y,z);
+}
+export const panel=(w,h,cell,x,y,z)=>sheet(rectangle(w,h),cell,x,y,z);
+// The negative UV band describes the holes in metres, shared by all punched steel posts.
+export function post(h,square=false) {
+  const web=box(.05,h+.28,square?.05:.008,C.galv,0,(h-.28)/2,-.03);
+  const p=web.attributes.position,uv=web.attributes.uv;
+  for(let i=0;i<p.count;i++) uv.setXY(i,-3+p.getX(i),p.getY(i));
+  const lips=square?[]:[-.022,.022].map(x=>box(.008,h+.28,.026,C.steel,x,(h-.28)/2,-.042));
+  return merge([web,...lips,box(.065,.28,.065,C.steel,0,-.095,-.03)]).translate(0,0,square?.003:.025);
+}
+export function blade(w,h,y,angle=0) {
+  const shape=clipped(w,h,.018);
+  return at(merge([slab(shape,.021,C.edge),sheet(shape,8,0,0,.011),
+    sheet(shape,8,0,0,.011).rotateY(Math.PI)]),0,y,0,0,angle);
+}
+export function signKinds(make) {
+  const sign=(shape,cell,y,h,range,square=false)=>make([post(h,square),slab(shape,.012,C.galv,0,y,.005),sheet(shape,cell,0,y,.012)],range);
+  return {
+    'sign.stop':sign(octagon,0,2.2,2.46,150),'sign.bus':sign(clipped(.40,.55,.026),9,2.25,2.43,130,true),
+    'sign.speed':sign(clipped(.61,.762,.035),2,2.15,2.42,140),
+    'sign.street':make([post(2.62,true),blade(.84,.18,2.70,Math.PI/2),blade(.84,.18,2.90),box(.07,.22,.07,C.steel,0,2.79,0)],130),
+    'sign.yield':sign(yieldShape,16,2.29,2.47,150),'sign.crossing':sign(diamond,17,2.26,2.56,150),
+    'sign.oneway':sign(clipped(.9144,.3048,.024),18,2.3,2.38,140,true),
+    'sign.parking':sign(clipped(.305,.457,.02),19,2.15,2.3,120,true)
+  };
+}
