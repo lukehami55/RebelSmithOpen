@@ -2,7 +2,7 @@ import {sitesOf} from '../../data/sites.js';
 import {overlaps} from '../../data/geography.js';
 import {insideShape,rectFrame,areaOf} from '../recreation/geometry.js';
 import {readStacks,sedimentFence} from './materials-yard.js';
-import {photographedPiles} from './photo-piles.js';
+import {photographedPiles,palePadPiles} from './photo-piles.js';
 import {coveredTanks,workEquipment,readProcessRacks,processTanks} from './read-works.js';
 import {blobs} from './blobs.js';
 
@@ -30,6 +30,15 @@ function surveyedPiles(tile,site,box) {
     if (!insideShape(x,z,site) || (im.ndvi?.(x,z) ?? 0)>.21) continue;
     const c=im.color(x,z);
     if (!c || Math.max(...c)-Math.min(...c)>76 || lum(c)<35) continue;
+    // A tree-covered berm can have the same elevation profile as a stockpile.
+    // Blue-green canopy against the pale pit floor remains visible in RGB
+    // when the near-infrared mosaic is missing or has a different survey date.
+    let leafy=0;
+    for (const [u,v] of [[0,0],[-4,0],[4,0],[0,-4],[0,4]]) {
+      const rgb=im.color(x+u,z+v);
+      if (rgb && rgb[1]>rgb[0]+7 && rgb[2]>rgb[0]+6 && rgb[1]>rgb[2]*.93) leafy++;
+    }
+    if (leafy>=3) continue;
     let best;
     for (const r of [6,10,16,22]) {
       const drops=Array.from({length:8},(_,i)=>y-ground(x+r*Math.cos(i*Math.PI/4),z+r*Math.sin(i*Math.PI/4)));
@@ -37,7 +46,8 @@ function surveyedPiles(tile,site,box) {
       const sorted=drops.toSorted((a,b)=>a-b),h=sorted[4];
       if (sorted[1]<r*.13 || h<1.9 || h>r*.88 || sorted[7]>h*2.25) continue;
       const weak=drops.indexOf(Math.min(...drops)),linear=sorted[0]<h*.47 && drops[(weak+4)%8]<h*.72;
-      best={key:linear?'windrow':'pile',x,z,l:2*r*(linear?1.55:1),w:2*r,h,y:y-h,yaw:Math.PI/2-weak*Math.PI/4,
+      const width=Math.min(2*r,Math.max(2*h/.72,1.45*r));
+      best={key:linear?'windrow':'pile',x,z,l:width*(linear?1.65:1),w:width,h:width*.5*Math.tan(36*Math.PI/180),y:y-h,yaw:Math.PI/2-weak*Math.PI/4,
         colour:lum(c)>209?'salt':lum(c)<61?'coal':c[0]>c[2]*1.24?lum(c)>145?'sand':lum(c)>85?'soil':'mulch':'gravel',confidence:.89};
     }
     if (best) out.push(best);
@@ -66,10 +76,22 @@ export function readSites(tile) {
       if (f.hv<4 || area>150000) continue;
       const towers=(tile.vectors.landmarks ?? []).filter(t=>t.point && t.kind==='transmission_tower' && Math.hypot(t.point[0]-f.x,t.point[1]-f.z)<130)
         .sort((a,b)=>Math.hypot(a.point[0]-f.x,a.point[1]-f.z)-Math.hypot(b.point[0]-f.x,b.point[1]-f.z));
+      const incoming=towers.find(t=>!insideShape(...t.point,q)),tower=tile.uprightPlans?.get(incoming?.id)?.recipe;
       obs.push({key:'substation',site:q,frame:f,voltage:parseInt(raw.voltage) || towers[0]?.voltage || 69000,
-        incoming:inBox(tile.bounds,q.box[0]-12,q.box[1]-12) && inBox(tile.bounds,q.box[2]+12,q.box[3]+12)?towers[0]?.point:null,
+        incoming:incoming?.point,attachment:(tower?.height ?? incoming?.height ?? 23)*.86,
         units:mapped.filter(m=>insideShape(...m.point,q)).map(m=>m.point),confidence:1});
     } else if (q.kind==='wastewater') {
+      if (raw.man_made==='clarifier' || raw.man_made==='oxidation_ditch') {
+        const f=rectFrame(q.outer),round=raw.man_made==='clarifier';
+        if (round && (f.hu/f.hv>1.32 || f.hv<4)) continue;
+        const n=round?1:Math.max(1,Math.ceil(f.hu*2/140));
+        for (let i=0;i<n;i++) {
+          const [x,z]=f.at(((i+.5)/n*2-1)*f.hu,0);
+          obs.push({key:round?'clarifier':'aeration',x,z,w:f.hv*2,l:f.hu*2/n,yaw:Math.atan2(f.ux,f.uz),basin:q,confidence:1});
+        }
+        continue;
+      }
+      if (sites.some(b=>b!==q && b.kind==='wastewater' && /clarifier|oxidation_ditch/.test(b.raw?.man_made ?? '') && overlaps(b.box,box))) continue;
       const mapped=processTanks(tile,q);
       obs.push(...mapped,...basins(tile,q,box).filter(b=>!mapped.some(m=>Math.hypot(b.x-m.x,b.z-m.z)<m.w*.55)),
         ...coveredTanks(tile,q,box),...readProcessRacks(tile,q,box));
@@ -79,7 +101,7 @@ export function readSites(tile) {
     } else if (q.kind==='quarry' || q.kind==='construction' && !/brownfield|greenfield/.test(cls) ||
       /aggregate|lumber|timber|building.material|pipe yard|stockpile/.test((q.name+' '+raw.industrial).toLowerCase())) {
       const piles=surveyedPiles(tile,q,box);
-      const photo=piles.length?[]:photographedPiles(tile,q,box);
+      const photo=[...(piles.length?[]:photographedPiles(tile,q,box)),...palePadPiles(tile,q,box)];
       piles.push(...photo.filter(b=>!piles.some(a=>Math.hypot(a.x-b.x,a.z-b.z)<(a.w+b.w)*.45)));
       const equipment=workEquipment(tile,q,box);
       obs.push(...equipment,...readStacks(tile,q,box));
@@ -111,9 +133,9 @@ export function readSites(tile) {
       if (lanes.length<2) continue;
       // The cut between adjacent channels is a service deck, including where a broad
       // reservoir polygon in the map has grouped their dividing walls into the water.
-      const lo=lanes[0][0]-.55,hi=lanes.at(-1)[1]+.55,[cx,cz]=f.at(u,(lo+hi)/2);
-      obs.push({key:'basinDeck',x:cx,z:cz,yaw,w:hi-lo,l,confidence:.88});
-      for (const [a,b] of lanes) {const [x,z]=f.at(u,(a+b)/2);obs.push({key:'aeration',x,z,yaw,w:b-a,l,confidence:.88});}
+
+      // The concrete service apron is the ground surface between channels.
+      for (const [a,b] of lanes) {const [x,z]=f.at(u,(a+b)/2);obs.push({key:'aeration',x,z,yaw,w:b-a,l,basin:site,confidence:.88});}
     }
   }
   return obs;

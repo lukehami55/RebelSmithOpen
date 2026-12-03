@@ -77,7 +77,7 @@ export function processTanks(tile,site) {
     const c=tile.imagery?.color(f.x,f.z);
     if (!c || lum(c)>125 || (tile.imagery.ndvi?.(f.x,f.z) ?? 0)>.18) continue;
     const round=f.hu/f.hv<1.18 && q.outer.length>11;
-    if (round || f.hu/f.hv>1.7) out.push({key:round?'clarifier':'aeration',x:f.x,z:f.z,l:2*f.hu,w:2*f.hv,yaw:Math.atan2(f.ux,f.uz),confidence:.96});
+    if (round || f.hu/f.hv>1.7) out.push({key:round?'clarifier':'aeration',basin:q,x:f.x,z:f.z,l:2*f.hu,w:2*f.hv,yaw:Math.atan2(f.ux,f.uz),confidence:.96});
   }
   return out;
 }

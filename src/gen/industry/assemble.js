@@ -1,3 +1,4 @@
+import {Build,COLOURS,PATTERN} from '../recreation/builder.js';
 import {contains} from '../../data/geography.js';
 import {Sink} from '../buildings/mesh.js';
 import {lettering} from '../buildings/signs.js';
@@ -5,6 +6,8 @@ import {assemble} from '../recreation/assemble.js';
 import {at,ringOf} from './recipe.js';
 
 function clear(tile,p) {
+  if (p.key==='dropLine') return true;
+  if (p.key==='rtg') return ringOf(p).every(([x,z])=>!['water','building'].includes(tile.surfaceAt?.(x,z)));
   const [[ax,az],[bx,bz]]=[at(p.x,p.z,p.yaw,0,-p.l*.45),at(p.x,p.z,p.yaw,0,p.l*.45)];
   const deck=p.key==='platform' || p.key==='island' || p.key==='ramp';
   const footprint=deck?[[ax,az],[p.x,p.z],[bx,bz]]:[[ax,az],[p.x,p.z],[bx,bz],...ringOf(p)];
@@ -21,6 +24,31 @@ function solid(sink,p,y) {
     const [x,z]=at(p.x,p.z,p.yaw,u,v);
     sink.colliders.push({type:'prism',kind:p.kind,material:p.station?'concrete':'metal',ring:ringOf({...p,x,z,w,l}),y0:y+b,y1:y+t});
   };
+  if (p.key==='pile' || p.key==='windrow') {
+    for (let i=0;i<5;i++) {
+      const r=(1-i/5)*.50,c=p.key==='windrow'?.6:1;
+      const ring=Array.from({length:12},(_,j)=>{const a=j*Math.PI/6;return at(p.x,p.z,p.yaw,p.w*r*Math.cos(a),
+        p.l*(r*c*Math.sin(a)+(1-c)*Math.sign(Math.sin(a))*.5));});
+      sink.colliders.push({type:'prism',kind:p.kind,ring,y0:y+p.h*i/5-.2,y1:y+p.h*(i+1)/5,material:'stone'});
+    }
+    return;
+  }
+  if (p.key==='rtg') {
+    for (const u of [-.45,.45]) for (const v of [-.46,.46]) block(u*p.w,v*p.l,2,4,-.18,p.h);
+    return;
+  }
+  if (p.key==='aeration') {
+    for (const side of [-1,1]) {block(side*p.w*.486,0,p.w*.025,p.l,-2.3,.4);block(0,side*p.l*.494,p.w,.33,-2.3,.4);}
+    for (const v of [-.25,0,.25]) block(0,p.l*v,p.w,.4,.25,.52);
+    return;
+  }
+  if (p.key==='clarifier') {
+    for (let i=0;i<24;i++) {
+      const a=2*Math.PI*i/24,b=a+2*Math.PI/24,ring=[[a,.5],[b,.5],[b,.477],[a,.477]].map(([t,r])=>at(p.x,p.z,p.yaw,Math.sin(t)*p.w*r,Math.cos(t)*p.l*r));
+      sink.colliders.push({type:'prism',kind:p.kind,ring,y0:y-2,y1:y+.39,material:'concrete'});
+    }
+    block(0,p.l*.24,1,p.l*.5,1.42,1.64);return;
+  }
   if (p.key==='basinDeck') return block(0,0,p.w,p.l,-1.8,p.h);
   if (p.key==='canopy' || p.key==='pipeRack') {
     for (const v of [-.34,.34]) block(0,p.l*v,.23,.27,-.08,p.h-.25);
@@ -28,7 +56,7 @@ function solid(sink,p,y) {
   } else if (p.key==='portal' || p.key==='busBay') {
     for (const u of [-.45,.45]) for (const v of p.key==='portal'?[0]:[-.42,.42]) block(p.w*u,p.l*v,.34,.34,-.18,p.h);
   } else if (p.key==='crane') block(0,0,2,2,-.3,p.h);
-  else if (p.key==='clarifier' || p.key==='digester') sink.colliders.push({type:'cylinder',kind:p.kind,material:'concrete',x:p.x,z:p.z,r:p.w*.5,y0:y-.5,y1:y+p.h});
+  else if (p.key==='digester') sink.colliders.push({type:'cylinder',kind:p.kind,material:'concrete',x:p.x,z:p.z,r:p.w*.5,y0:y-.5,y1:y+p.h});
   else if (p.key==='ramp') {
     for (let i=0;i<6;i++) block(0,p.l*((i+.5)/6-.5),p.w,p.l/6,-.25,p.h*(i+1)/6);
   } else if (p.key==='shelter') {
@@ -54,6 +82,10 @@ export function assembleIndustry(tile,parts,fences=[]) {
       const v=(p.x-owner.x)*Math.sin(owner.yaw)+(p.z-owner.z)*Math.cos(owner.yaw);
       base=(a+b)/2+v*slope;if (p.graded) sy=slope*p.sz;
     }
+    if (p.key==='dropLine' && p.from) {
+      const a=height(...p.from)+p.rim,b=height(...p.to)+p.attachment;
+      base=(a+b)/2;sy=(b-a)/36;
+    }
     const y=(p.y ?? base)+(p.dy ?? 0);
     if (!Number.isFinite(y)) continue;
     sink.instance(p.kind,p.x,y,p.z,p.yaw,p.sx,sy,p.sz,p.variant,p.tint);
@@ -66,6 +98,17 @@ export function assembleIndustry(tile,parts,fences=[]) {
   const out=sink.output();
   if (fences.length) {
     const fence=assemble([{id:'switchyard',kind:'industry',fences,paint:[],pieces:[]}],tile);
+    const wire=new Build(220);
+    for (const f of fences) for (const {a,b} of f.spans) {
+      const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;
+      if (!contains(tile.bounds,x,z) || /road|driveway/.test(tile.surfaceAt?.(x,z) ?? '')) continue;
+      const len=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=(a[1]-b[1])/len,nz=(b[0]-a[0])/len;
+      const end=(q,t)=>[q[0]+nx*t*.24,height(...q)+f.height+t*.31,q[1]+nz*t*.24];
+      wire.bar(end(a,0),end(a,1.1),.021,COLOURS.galv,PATTERN.metal);
+      for (const t of [.35,.68,1]) wire.bar(end(a,t),end(b,t),.012,COLOURS.galv,PATTERN.metal);
+      const mid=end([x,z],.7);wire.bar([mid[0]-.055,mid[1]-.065,mid[2]],[mid[0]+.055,mid[1]+.065,mid[2]],.012,COLOURS.galv,PATTERN.metal);
+    }
+    const strands=wire.packet('recBuild');if (strands) out.meshes.push(strands);
     out.meshes.push(...fence.meshes);out.instances.push(...fence.instances);out.colliders.push(...fence.colliders);
   }
   return {...out,meta:{counts}};

@@ -15,8 +15,6 @@ function van(m,cold=false) {
   m.box(2.59,.1,l,0,4.06,0,steel).box(2.59,.15,l,0,1.44,0,steel);
   for (const s of [-1,1]) for (let z=-6.9;z<7.8;z+=2.14) m.box(.026,2.39,.035,s*1.284,2.78,z,steel);
   if (cold) {
-    m.box(1.95,1.73,.59,0,2.99,l/2+.18,body);
-    for (let i=0;i<4;i++) m.box(1.36,.1,.03,0,2.7+i*.2,l/2+.49,frame);
     m.bar([-.91,.81,2.15],[.91,.81,2.15],.29,steel,8,true);
   }
 }
@@ -33,8 +31,16 @@ function roadBody(m,l,w,h,school=false,camper=false,short=false) {
   for (const s of [-1,1]) {
     const n=camper?3:short?1:8,span=short?1.15:back*.91/n;
     for (let i=0;i<n;i++) m.box(.034,.71,span*.88,s*w/2,shoulder+.41,short?nose-.65:-l/2+back*.044+(i+.5)*span,glass);
-    m.box(.035,school?.12:.19,back*.97,s*w/2,1.35,-cab/2,school?frame:stripe);
+    m.box(.035,school?.21:.24,back*.97,s*w/2,1.35,-cab/2,stripe);
     m.box(.27,.18,.06,s*w*.35,1.09,l/2-.07,light);
+  }
+  if (camper) {
+    for (const side of [-1,1]) {
+      m.box(.13,.16,back*.66,side*w*.51,h-.20,-.4,body);
+      for (const z of [-2.3,-.7,.9]) m.box(.04,.46,1.35,side*w*.5,.95,z,steel);
+    }
+    m.box(w*.91,.89,.11,0,h*.73,nose+.06,glass,{rx:-.10});
+    m.box(1.18,.28,1.36,0,h+.14,2.2,body);
   }
   if (!school) m.box(w*.52,.22,l*.23,0,h+.08,-.8,steel);
   if (school) {
@@ -52,6 +58,13 @@ export const fleetModels={
   flatbed(m) {trailer(m,16.15);m.box(2.59,.21,16.15,0,1.4,0,wood);},
   chassis(m) {trailer(m,16.15,true);for (const z of [-7.92,-2.35,5,7.92]) m.box(2.43,.15,.22,0,1.31,z,steel);},
   tanker(m) {trailer(m,16.15);vessel(m,2.49,15.75,1.18);m.box(.57,.13,9.8,0,3.66,0,steel);for (const z of [-3,2.9]) m.post(0,3.62,z,.18,.29,frame,8);},
+  reeferUnit(m) {m.box(1.95,1.78,.59,0,.90,0,body);
+    for (let i=0;i<5;i++) m.box(1.4,.11,.045,0,.45+i*.21,.3,frame);
+  },
+  rollDoor(m) {m.box(2.46,2.64,.08,0,1.33,0,body);
+    for (let i=0;i<9;i++) m.box(2.35,.034,.05,0,.2+i*.28,-.044,steel);
+    m.box(.48,.12,.09,0,.42,-.064,frame);
+  },
   doors(m) {for (const s of [-1,1]) {m.box(1.21,2.61,.07,s*.62,1.35,0,body);m.box(.043,2.5,.09,s*.59,1.35,-.042,steel);m.box(.3,.06,.10,s*.49,.71,-.07,frame);}},
   container(m) {
     m.box(2.41,2.52,12.15,0,1.295,0,body);

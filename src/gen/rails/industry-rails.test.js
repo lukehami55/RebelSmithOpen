@@ -25,6 +25,9 @@ test('bare ballast, the main line, passenger track and a crossing inside the bod
   assert.deepEqual(readStock(tile,[rail]),[]);
   rail.service='yard';rail.list.find(p=>p.z===6).cross=1;assert.deepEqual(readStock(tile,[rail]),[]);
   rail.list.forEach(p=>p.cross=0);tile.imagery.color=()=>[142,142,139];assert.deepEqual(readStock(tile,[rail]),[]);
+  // Paired sunlit stripes on a pale yard bed, with the same ballast beyond them.
+  tile.imagery.color=x=>Math.abs(Math.abs(x)-2.2)<.35?[206,199,183]:[169,160,145];
+  assert.deepEqual(readStock(tile,[rail]),[]);
   const other=yard();other.rail.streetTags={usage:'main'};assert.deepEqual(readStock(other.tile,[other.rail]),[]);
 });
 test('mapped narrow platform follows the passenger track and rejects a bus stop or a distant strip',()=>{
@@ -34,4 +37,14 @@ test('mapped narrow platform follows the passenger track and rejects a bus stop 
   const p=readPlatforms(tile);assert.equal(p.length,5);assert(p.every(q=>q.w===4 && q.l===12));
   assert(p.flatMap(platformParts).some(q=>q.key==='stationSign' && q.name==='Station'));
   s.raw.bus='yes';assert(!readPlatforms(tile).length);delete s.raw.bus;tile.vectors.rails=[track(26)];assert(!readPlatforms(tile).length);
+});
+
+test('successive roofs form a coupled cut and the adjacent empty siding stays clear',()=>{
+  const {tile,rail}=yard(),bare={...track(5),service:'siding'};
+  tile.vectors.rails.push(bare);
+  tile.imagery.color=(x,z)=>Math.abs(x-.9)<1.5 && Math.abs(z)<48 && Math.abs((z+110)%20-10)>1?
+    [163,Math.floor((z+50)/20)%2?103:127,91]:[89,87,83];
+  const parts=readStock(tile,[rail,bare]);
+  assert(parts.length>=3);assert(parts.every(p=>Math.abs(p.x)<.01));
+  assert(parts.some((p,i)=>i>0 && Math.abs((p.s-parts[i-1].s)-(p.length+.24))<.7));
 });

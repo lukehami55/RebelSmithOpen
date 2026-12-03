@@ -1,6 +1,6 @@
 // Flood components on a world-aligned grid. Coarse seeds start finer walks only on possible bodies.
 // Reject clipped components: an edge of a roof or of the survey cannot masquerade as a vehicle.
-export function blobs(im,box,step,seedStep,classify,{min=8,max=160}={}) {
+export function blobs(im,box,step,seedStep,classify,{min=8,max=160,active=null}={}) {
   if (!im) return [];
   const w=Math.floor(box[0]/step),n=Math.floor(box[1]/step),cols=Math.ceil(box[2]/step)-w+1,rows=Math.ceil(box[3]/step)-n+1;
   if (cols<3 || rows<3) return [];
@@ -12,6 +12,7 @@ export function blobs(im,box,step,seedStep,classify,{min=8,max=160}={}) {
     return seen[at]=c?1+classify(c,x,z):1;
   };
   for (let j=(seedStep-n%seedStep)%seedStep;j<rows;j+=seedStep) for (let i=(seedStep-w%seedStep)%seedStep;i<cols;i+=seedStep) {
+    if (active && !active((w+i)*step,(n+j)*step)) continue;
     const type=sample(i,j);
     if (type<2 || type===255) continue;
     let head=0,tail=1,edge=false,xx=0,zz=0,xz=0,sx=0,sz=0;

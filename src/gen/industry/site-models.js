@@ -1,27 +1,40 @@
 import {body,frame,glass,hut,light,steel,stone,stripe,water,wood} from './model.js';
 
+const zinc={c:'#dce1e2',m:1};
 const porcelain={c:'#b3ada2',m:2};
 function bushing(m,x,y,z,h) {
   m.post(x,y,z,h,.15,porcelain,6);
   for (const t of [.32,.77]) m.post(x,y+t*h,z,.09,.25,porcelain,6);
 }
 export const utilityModels={
+  mast(m) {m.post(0,-.35,0,15.35,.25,zinc,8,.055);},
+  dropLine(m) {for (const x of [-3,0,3]) {
+    const points=Array.from({length:7},(_,i)=>{const t=i/6;return [x,-1.5*4*t*(1-t),(t-.5)*36];});
+    for (let i=1;i<points.length;i++) m.bar(points[i-1],points[i],.065,frame,5);
+  }},
+  switchBank(m) {m.box(5.8,.20,1.4,0,.04,0,stone);
+    for (const x of [-2,0,2]) {
+      m.post(x,.1,0,1.65,.13,zinc,6);m.box(.28,.22,1.4,x,1.8,0,zinc);
+      for (const z of [-.54,.54]) bushing(m,x,1.91,z,1.1);
+      m.beam([x,3,-.54],[x,3.68,.39],.11,.12,zinc);
+    }
+  },
   portal(m) {
     for (const x of [-5,5]) {
-      for (const d of [-.47,.47]) m.beam([x+d,-.21,0],[x+d*.51,7.9,0],.12,.15,steel);
-      for (let i=0;i<5;i++) m.beam([x+(i%2?.36:-.36),i*1.52,0],[x+(i%2?-.36:.36),(i+1)*1.52,0],.08,.09,frame);
+      for (const d of [-.47,.47]) m.beam([x+d,-.21,0],[x+d*.51,7.9,0],.12,.15,zinc);
+      for (let i=0;i<5;i++) m.beam([x+(i%2?.36:-.36),i*1.52,0],[x+(i%2?-.36:.36),(i+1)*1.52,0],.08,.09,zinc);
     }
-    for (const y of [7.15,7.95]) m.box(10.9,.15,.39,0,y,0,steel);
+    for (const y of [7.15,7.95]) m.box(10.9,.15,.39,0,y,0,zinc);
     for (const x of [-3.1,0,3.1]) bushing(m,x,6.14,0,1);
   },
   busBay(m) {
     for (const z of [-3,3]) {
-      for (const x of [-4.5,4.5]) m.box(.18,3.9,.21,x,1.84,z,steel);
-      m.box(9.55,.22,.30,0,3.8,z,steel);
-      for (const side of [-1,1]) m.beam([side*4.5,2.52,z],[side*3.05,3.76,z],.09,.12,steel);
+      for (const x of [-4.5,4.5]) m.box(.18,3.9,.21,x,1.84,z,zinc);
+      m.box(9.55,.22,.30,0,3.8,z,zinc);
+      for (const side of [-1,1]) m.beam([side*4.5,2.52,z],[side*3.05,3.76,z],.09,.12,zinc);
       for (const x of [-3,0,3]) bushing(m,x,3.89,z,1.22);
     }
-    for (const x of [-3,0,3]) m.bar([x,5.16,-3.47],[x,5.16,3.47],.086,steel,8,true);
+    for (const x of [-3,0,3]) m.bar([x,5.16,-3.47],[x,5.16,3.47],.086,zinc,8,true);
   },
   transformer(m) {
     m.box(5.4,.33,5.75,0,.06,0,stone).box(3.3,2.9,4.3,0,1.7,0,body);
@@ -38,19 +51,19 @@ export const utilityModels={
   controlHouse:m=>hut(m,4.9,3.18,8.85),padGear(m) {m.box(1.6,.19,1.25,0,.04,0,stone).box(1.47,1.36,1.12,0,.8,0,body);m.box(.022,1.24,.04,.05,.81,.563,frame);},
   basinDeck(m) {m.box(24,2.8,32,0,-.99,0,stone);},
   clarifier(m) {
-    m.lathe([[12,-.65],[12,1.04],[11.58,1.04],[11.58,.58]],stone,40);
-    m.disc(0,.67,0,11.65,water,40).post(0,.65,0,.85,.9,steel,12);
+    m.lathe([[12,-2.5],[12,.38],[11.58,.38],[11.58,.08]],stone,40);
+    m.disc(0,.12,0,11.65,water,40).post(0,.10,0,1.40,.9,steel,12);
     m.box(1.02,.18,11.95,0,1.53,5.77,steel);
     for (const x of [-.46,.46]) {m.bar([x,2.36,-.2],[x,2.36,11.8],.034,steel,5);for (let i=0;i<=4;i++) m.post(x,1.61,2.89*i,.76,.038,steel,5);}
   },
   aeration(m) {
-    m.box(12.52,.13,27.51,0,.53,0,water);
+    m.box(12.52,.13,27.51,0,.10,0,water);
     for (const s of [-1,1]) {
-      m.box(.32,1.67,28,s*6.34,.215,0,stone);
-      m.box(12.45,1.67,.32,0,.215,s*13.84,stone);
+      m.box(.32,2.76,28,s*6.34,-1.00,0,stone);
+      m.box(12.45,2.76,.32,0,-1.00,s*13.84,stone);
     }
-    for (const z of [-7,0,7]) m.box(12.62,.26,.34,0,.94,z,stone);
-    for (const x of [-4,0,4]) m.box(.16,.07,26.7,x,.62,0,steel);
+    for (const z of [-7,0,7]) m.box(12.62,.26,.44,0,.40,z,stone);
+    for (const x of [-4,0,4]) m.box(.16,.07,26.7,x,.21,0,steel);
   },
   digester(m) {m.post(0,-.55,0,5.55,9,stone,32);m.lathe([[9,5],[8.6,5.5],[5.5,6.51],[1.2,7],[0,7.05]],body,32);
     m.post(0,7,0,.52,.24,steel,8);},

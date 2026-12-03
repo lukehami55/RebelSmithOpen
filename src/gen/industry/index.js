@@ -1,3 +1,4 @@
+import {terminals,readGantries,containerRows,terminalSlots} from './terminal.js';
 import {readRows} from './read-rows.js';
 import {rowBays,rowAprons} from './rows.js';
 import {readSites} from './read-sites.js';
@@ -8,9 +9,11 @@ import {assembleIndustry} from './assemble.js';
 
 export function planIndustry(tile) {
   if (tile.industryPlan) return tile.industryPlan;
-  const plan=sitePlan(tile,readSites(tile));
-  const slots=readRows(tile);
-  plan.rows=rowBays(slots);plan.surfaces.push(...rowAprons(tile,plan.rows));
+  const pads=terminals(tile),plan=sitePlan(tile,[...readSites(tile),...(pads.length?readGantries(tile,pads):[])]);
+  tile.industryTerminals=pads;
+  const slots=pads.length?terminalSlots(tile,pads):readRows(tile);
+  if (pads.length) containerRows(tile.imagery,slots);
+  plan.rows=pads.length?[]:rowBays(slots);if (!pads.length) plan.surfaces.push(...rowAprons(tile,plan.rows));
   plan.parts.push(...planSlots(slots,tile.rawHeight),...readPlatforms(tile).flatMap(platformParts));
   reserve(tile,plan);
   return tile.industryPlan=plan;

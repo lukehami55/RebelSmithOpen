@@ -18,6 +18,7 @@ export function extendRow(im,seed,{min,max},accept) {
     for (let offset=2.7;offset<=17;offset+=.67) {
       if (offset-last<2.6) continue;
       const v=offset*side;
+      if (!accept(x-dz*v,z+dx*v)) continue;
       let best=null;
       for (const center of [-5,0,5]) {
         if (!profile(center,v) || !profile(center-2,v) || !profile(center+2,v)) continue;

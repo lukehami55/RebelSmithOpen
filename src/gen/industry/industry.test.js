@@ -86,7 +86,7 @@ test('catalogue builds every kind with finite transforms within the per-piece ge
   const kinds=createIndustryPrototypes({make:geometry=>({geometry})});
   for (const [kind,{geometry}] of Object.entries(kinds)) {
     assert(geometry.index.count/3<=700,kind);
-    assert(industry.some(q=>q.id===kind));
+    assert(industry.some(q=>q.kinds.includes(kind)),kind);
     for (const v of geometry.attributes.position.array) assert(Number.isFinite(v),kind);
   }
   for (const e of industry) {
@@ -94,4 +94,27 @@ test('catalogue builds every kind with finite transforms within the per-piece ge
     assert(p.instances.length || p.meshes.length,e.id);
     for (const q of p.instances) {assert(kinds[q.kind],q.kind);assert([q.x,q.y,q.z,...q.scale,...q.tint].every(Number.isFinite),e.id);}
   }
+});
+
+test('a mapped clarifier takes over only its water polygon and uses surveyed rim grade',()=>{
+  const t=lot(),circle=Array.from({length:24},(_,i)=>[12*Math.cos(i*Math.PI/12),12*Math.sin(i*Math.PI/12)]);
+  const tank=site('wastewater',circle,{man_made:'clarifier'}),pond=site('pond',rectangle(25,25,5,5));
+  const original=[{...tank,kind:'wastewater'},pond];
+  t.vectors={...t.vectors,sites:[tank],water:original};t.rawHeight=()=>14;
+  const p=planIndustry(t).parts.find(p=>p.key==='clarifier');
+  assert.equal(p.y,14);assert.equal(original.length,2);assert.deepEqual(t.vectors.water,[pond]);
+  assert(t.kitPads.some(q=>q.outline===tank && q.plane.y===14));
+});
+test('short and long wheelbases use separate prototypes with equal wheel radii',()=>{
+  const kinds=createIndustryPrototypes({make:geometry=>({geometry})});
+  const rims=p=>{
+    const g=kinds[p.kind].geometry,pos=g.attributes.position,uv=g.attributes.uv,z=[];
+    for (let i=0;i<pos.count;i++) if (uv.getY(i)===6 && pos.getX(i)>1 && pos.getZ(i)>0) z.push(pos.getZ(i));
+    return Math.max(...z)-Math.min(...z);
+  };
+  const a=piece('schoolBus',0,0,0,{l:8.4}),b=piece('schoolBus',0,0,0,{l:11.6});
+  assert.notEqual(a.kind,b.kind);assert.equal(a.sz,1);assert.equal(b.sz,1);
+  assert(Math.abs(rims(a)-rims(b))<.00001);
+  assert(vehicleSlot('reefer',0,0,0,{doorStyle:'roll'}).some(p=>p.key==='reeferUnit'));
+  assert(vehicleSlot('dryVan',0,0,0,{doorStyle:'roll'}).some(p=>p.key==='rollDoor'));
 });

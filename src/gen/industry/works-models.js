@@ -4,9 +4,9 @@ function heap(m,linear) {
   // Uneven toe and shoulder, with a short ridge where a loader windrows material.
   const rows=[];
   for (let i=0;i<=18;i++) {
-    const a=2*Math.PI*(i%18)/18,c=Math.cos(a),s=Math.sin(a),r=5.55+.28*Math.sin(3*a)+.14*Math.cos(7*a);
+    const a=2*Math.PI*(i%18)/18,c=Math.cos(a),s=Math.sin(a),r=(linear?5:6)+.18*Math.sin(3*a)+.14*Math.cos(7*a);
     const end=linear?Math.sign(s)*5:0,h=linear?3.3:4;
-    rows.push([[c*r,-.45,s*r+end],[c*r*.72,h*.25,s*r*.71+end],[c*r*.33-.27,h*.68,s*r*.33+end*.92],[c*.22-.47,h+.09*Math.cos(a),s*.26+end*.77]]);
+    rows.push([[c*r,-.12,s*r+end],[c*r*.72,h*.28,s*r*.71+end],[c*r*.33-.27,h*.67,s*r*.33+end*.92],[c*.22-.47,h+.09*Math.cos(a),s*.26+end*.77]]);
   }
   m.sheet(rows,.02,{c:'#eee9db',m:5});
   if (linear) m.box(.45,.095,7.9,-.46,3.26,0,body);
@@ -22,6 +22,7 @@ export const worksModels={
       for (const z of [-4,1,6]) {const h=.8+(z+7.4)*.26;m.beam([x,-.17,z-.91],[x,h,z],.11,.13,frame);m.beam([x,-.17,z+.91],[x,h,z],.11,.13,frame);}
     }
     m.beam([0,.81,-7.4],[0,4.65,7.4],1.19,.17,tyre);
+    axle(m,.85,.94,.42);
     m.plate([[-.89,1.79],[.89,1.79],[.49,.89],[-.49,.89]],1.44,0,0,-6.3,body);
   },
   bin(m) {
@@ -60,6 +61,22 @@ export const worksModels={
     const x=(i-(2-row)/2)*.79,y=.42+row*.65;m.bar([x,y,-3],[x,y,3],.40,steel,10);
     m.bar([x,y,-2.95],[x,y,2.95],.358,frame,10,true);
   }},
+  rtg(m) {
+    const yellow={c:'#f5bf47',m:1},blue={c:'#468ab2',m:1};
+    for (const x of [-8.6,8.6]) {
+      m.box(.9,1.24,76,x,15.9,0,yellow);
+      for (const z of [-36,36]) {
+        m.beam([x,1,z],[x,15.5,z*.96],.64,.78,blue);
+        m.beam([x,7.2,z],[x,15.3,z*.82],.36,.44,yellow);
+        m.box(2.05,.95,4,x,1.3,z,blue);
+        for (const v of [-1.23,1.23]) m.bar([x-.85,.74,z+v],[x+.85,.74,z+v],.74,tyre,10,true);
+      }
+    }
+    for (const z of [-35,0,35]) m.box(18.3,.94,.92,0,15.72,z,yellow);
+    m.box(18.6,1.18,4.7,0,16.55,2.1,blue).box(2.1,2.5,2.7,7.4,14.2,2.2,glass);
+    for (const x of [-5.7,5.7]) for (const z of [.9,3.3]) m.post(x,8.1,z,7.55,.055,frame,5);
+    m.box(12.1,.45,2.5,0,8.08,2.1,yellow);
+  },
   crane(m) {
     for (const x of [-.83,.83]) for (const z of [-.83,.83]) m.box(.14,29,.14,x,14.38,z,body);
     for (let i=0;i<6;i++) for (const s of [-1,1]) {
