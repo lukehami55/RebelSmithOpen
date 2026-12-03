@@ -146,13 +146,29 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
       if (paint) {flag(mesh.geometry.attributes.aPaint,3);flag(mesh.geometry.attributes.aLights,4);flag(mesh.geometry.attributes.aWear,4);}
     },
     get count() {return n;},
-    get mesh() {return mesh;},
+    /** Many at once, without paint: matrices end to end. */
+    fill(matrices) {
+      while (n+matrices.length/16>cap) {mesh.count=n;make(cap*2);}
+      mesh.instanceMatrix.array.set(matrices,n*16);
+      n+=matrices.length/16;
+    },
     dispose() {parent.remove(mesh);mesh.dispose();mesh.geometry.dispose();geometry.dispose();},
   };
 }
 
 // A car and how far a shadow map may move before it is drawn.
 const REACH=26,listsOf=t=>[t.near,t.mid,t.low,t.shadow];
+/** Matrices of the cars of a cell, end to end, by type. */
+function blocksOf(list) {
+  const by={};
+  for (const car of list) if (!car.hidden) (by[car.type] ??=[]).push(car);
+  for (const type in by) {
+    const cars=by[type],out=new Float32Array(cars.length*16);
+    cars.forEach((car,k)=>out.set(car.matrix,k*16));
+    by[type]=out;
+  }
+  return by;
+}
 function contactTexture() {
   const n=64,data=new Uint8Array(n*n*4);
   for (let y=0;y<n;y++) for (let x=0;x<n;x++) {
@@ -186,7 +202,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const low=g('low'),proxy=low.clone();
       proxy.scale(.95,.965,.975);proxy.translate(0,.02,0);
       tiers[type]={near:instanced(group,g('near'),materials.near,24),mid:instanced(group,g('mid'),materials.mid,48),low:instanced(group,low,materials.low,128),
-        shadow:instanced(group,proxy,proxyMaterial,64,{paint:false,castShadow:true,receiveShadow:false}),cast:[[],[],[],[]]};
+        shadow:instanced(group,proxy,proxyMaterial,64,{paint:false,castShadow:true,receiveShadow:false}),cast:[[],[],[]],blocks:[[],[],[]]};
     }
     const styleOf={};
     for (const type of TYPES) styleOf[SPECS[type].wheel]??=type;
@@ -231,7 +247,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     const cell=car.cell;
     if (cell) {
       const i=cell.list.indexOf(car);
-      if (i>=0) {cell.list.splice(i,1);changes++;}
+      if (i>=0) {cell.list.splice(i,1);cell.blocks=null;changes++;}
       if (!cell.list.length) cells.delete(cell.key);
       car.cell=null;
     }
@@ -249,6 +265,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     cell.y=(cell.y0+cell.y1)/2;
     cell.r=Math.hypot(SIZE*.7072+4,(cell.y1-cell.y0)/2+2);
     cell.list.push(car);
+    cell.blocks=null;
     car.cell=cell;
     moving.delete(car);
     changes++;
@@ -297,7 +314,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     uniforms.uViewer.value.set(vx,vy,vz);
     const cone=coneOf(camera);
     uniforms.uTime.value=time%1000;
-    for (const t of Object.values(tiers)) {for (const l of listsOf(t)) l.begin();for (const c of t.cast) c.length=0;}
+    for (const t of Object.values(tiers)) {for (const l of listsOf(t)) l.begin();for (const c of t.cast) c.length=0;for (const c of t.blocks) c.length=0;}
     for (const l of Object.values(wheels)) l.begin();
     for (const o of opened.values()) {o.body.begin();o.door.begin();}
     contact.begin();
@@ -305,7 +322,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     /** One car at distance d from the eye. map: the innermost shadow map that reaches it. seen: may it be in the picture? */
     const show=(car,d,map,seen)=>{
       const t=tiers[car.type];
-      t.cast[map].push(car);
+      if (map<3) t.cast[map].push(car);
       if (!seen) return;
       if (d<bands.near[3]) {
         if (car.door>.005) {
@@ -344,17 +361,27 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (d-cell.r>end) continue;
       // A cell is in the picture unless all of it lies outside the cone about the view.
       const seen=!cone || inCone(cone,dx,dy,dz,d,cell.r),map=innermost(cell.x,cell.y,cell.z,cell.r+REACH);
+      const whole=d+cell.r<=end;
+      if (map<3 && whole) {
+        // The shadows of a cell that lies within reach as a whole are one copy.
+        cell.blocks ??= blocksOf(cell.list);
+        for (const type in cell.blocks) tiers[type].blocks[map].push(cell.blocks[type]);
+      }
+      if (!seen && (whole || map>2)) continue;
       const plain=d-cell.r>full && d+cell.r<end;
       for (const car of cell.list) {
         if (car.hidden) continue;
         const q=plain?d:Math.hypot(car.x-vx,car.y-vy,car.z-vz);
-        if (q<=end) show(car,q,map,seen && (plain || !cone || inCone(cone,car.x-vx,car.y-vy,car.z-vz,q,6)));
+        if (q<=end) show(car,q,whole?3:map,seen && (plain || !cone || inCone(cone,car.x-vx,car.y-vy,car.z-vz,q,6)));
       }
     }
     for (const t of Object.values(tiers)) {
-      const [a,b,c]=t.cast,{counts}=t.shadow.sorting;
-      for (const list of t.cast) for (const car of list) t.shadow.push(car.matrix,car);
-      counts[0]=a.length;counts[1]=a.length+b.length;counts[2]=a.length+b.length+c.length;
+      const {counts}=t.shadow.sorting;
+      for (let k=0;k<3;k++) {
+        for (const car of t.cast[k]) t.shadow.push(car.matrix,car);
+        for (const block of t.blocks[k]) t.shadow.fill(block);
+        counts[k]=t.shadow.count;
+      }
       cascadesNow(t.shadow.sorting.at);
       for (const l of listsOf(t)) l.end();
     }
