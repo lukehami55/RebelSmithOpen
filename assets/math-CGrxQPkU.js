@@ -1,0 +1,1 @@
+const o=(t,s,a)=>t<s?s:t>a?a:t,h=(t,s,a)=>t+(s-t)*a,p=(t,s,a,n)=>t+(s-t)*(1-Math.exp(-a*n)),M=(t,s,a)=>{const n=o((a-t)/(s-t),0,1);return n*n*(3-2*n)},c=t=>(t=(t+Math.PI)%(Math.PI*2),t<0?t+Math.PI:t-Math.PI),r=(t,s,a,n)=>t+c(s-t)*(1-Math.exp(-a*n)),e=(t,s,a)=>t<s?Math.min(s,t+a):Math.max(s,t-a),m=2.236936;export{m as M,r as a,e as b,o as c,p as d,h as l,M as s,c as w};
