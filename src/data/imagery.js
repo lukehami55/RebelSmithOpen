@@ -4,7 +4,14 @@
 import {geoBounds} from './geography.js';
 import {sharedRead,abortableDelay} from './requests.js';
 
-const ROOT='https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage';
+// Two services carry the same photographs. One can hang while the other answers, so each worker
+// remembers which is down and goes straight past it for a while.
+const SERVERS=['USGSNAIPImagery','USGSNAIPPlus'].map(name=>({url:`https://imagery.nationalmap.gov/arcgis/rest/services/${name}/ImageServer/exportImage`,strikes:0,until:0}));
+const REST=120000;
+const usable=now=>SERVERS.filter(s=>s.until<=now);
+function struck(server) {
+  if (++server.strikes>=2) {server.until=Date.now()+REST;server.strikes=1;}
+}
 const TILES='https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile';
 export const BLOCK=512, BLOCK_PAD=16;
 
@@ -36,18 +43,30 @@ async function request(bounds,origin,size,bands,signal) {
   const query=new URLSearchParams({bbox:bbox.join(','),bboxSR:'4326',imageSR:'4326',size:`${size},${size}`,
     format:'jpg',adjustAspectRatio:'false',interpolation:'RSP_BilinearInterpolation',f:'image',compressionQuality:'82'});
   if (bands) query.set('bandIds',bands);
-  let last;
+  let last=new Error('No NAIP service is answering');
   for (let attempt=0;attempt<3;attempt++) {
+    const server=usable(Date.now())[0];
+    if (!server) break;
     try {
       return await turn(signal,bounds,async()=>{
-        const response=await fetch(`${ROOT}?${query}`,{signal:AbortSignal.any([signal,AbortSignal.timeout(14000+attempt*8000)])});
-        if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error(`NAIP HTTP ${response.status}`);
-        return response.blob();
+        // The wait for a turn may have outlived the server.
+        if (server.until>Date.now()) throw new Error('NAIP service went down');
+        const limit=AbortSignal.timeout(11000+attempt*5000);
+        try {
+          const response=await fetch(`${server.url}?${query}`,{signal:AbortSignal.any([signal,limit])});
+          if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error(`NAIP HTTP ${response.status}`);
+          const blob=await response.blob();
+          server.strikes=0;
+          return blob;
+        } catch (error) {
+          if (!signal.aborted) struck(server);
+          throw error;
+        }
       });
     } catch (error) {
       signal.throwIfAborted();
       last=error;
-      await abortableDelay(500*(attempt+1),signal);
+      await abortableDelay(250*(attempt+1),signal);
     }
   }
   throw last;
