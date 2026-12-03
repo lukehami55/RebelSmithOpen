@@ -51,13 +51,14 @@ export const utilityModels={
   controlHouse:m=>hut(m,4.9,3.18,8.85),padGear(m) {m.box(1.6,.19,1.25,0,.04,0,stone).box(1.47,1.36,1.12,0,.8,0,body);m.box(.022,1.24,.04,.05,.81,.563,frame);},
   basinDeck(m) {m.box(24,2.8,32,0,-.99,0,stone);},
   clarifier(m) {
-    m.lathe([[12,-2.5],[12,.38],[11.58,.38],[11.58,.08]],stone,40);
-    m.disc(0,.12,0,11.65,water,40).post(0,.10,0,1.40,.9,steel,12);
+    m.lathe([[12,-2.5],[12,.38],[11.58,.38],[11.58,.2]],stone,40);
+    // Water stands near the rim: pavement laid up to a tank's foot never shows through it.
+    m.disc(0,.29,0,11.65,water,40).post(0,.10,0,1.40,.9,steel,12);
     m.box(1.02,.18,11.95,0,1.53,5.77,steel);
     for (const x of [-.46,.46]) {m.bar([x,2.36,-.2],[x,2.36,11.8],.034,steel,5);for (let i=0;i<=4;i++) m.post(x,1.61,2.89*i,.76,.038,steel,5);}
   },
   aeration(m) {
-    m.box(12.52,.13,27.51,0,.10,0,water);
+    m.box(12.52,.13,27.51,0,.2,0,water);
     for (const s of [-1,1]) {
       m.box(.32,2.76,28,s*6.34,-1.00,0,stone);
       m.box(12.45,2.76,.32,0,-1.00,s*13.84,stone);
