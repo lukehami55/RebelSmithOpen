@@ -26,6 +26,8 @@ export function buildLip(source,{build,tile,own}) {
     const a=line[i],b=line[(i+1)%n];
     at+=Math.hypot(b[2][0]-a[2][0],b[2][2]-a[2][2]);
     if (!own((a[2][0]+b[2][0])/2,(a[2][2]+b[2][2])/2)) continue;
+    // No lip over pavement or water.
+    if (tile.surfaceAt && [0,2,4].some(k=>/road|parking|driveway|path|sidewalk|water|curb/.test(tile.surfaceAt((a[k][0]+b[k][0])/2,(a[k][2]+b[k][2])/2)))) continue;
     const l=Math.hypot(b[2][0]-a[2][0],b[2][2]-a[2][2]);
     for (let k=1;k<SECTION.length;k++) {
       const q=[a[k-1],b[k-1],b[k],a[k]],up=cross(q)>=0?q:[q[1],q[0],q[3],q[2]];

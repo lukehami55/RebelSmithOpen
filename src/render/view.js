@@ -56,6 +56,13 @@ export function createView(canvas,settings,tier) {
       sky.probe.intensity=.86*sky.ambient;
       renderer.toneMappingExposure=EXPOSURE*sky.exposure;
     },
+    /** High tier: one more full-screen effect before the last pass. Returns its pass (switch with .enabled), or null. */
+    addEffect(effect) {
+      if (!composer || !effect) return null;
+      const pass=new EffectPass(camera,effect);
+      composer.addPass(pass,composer.passes.length-1);
+      return pass;
+    },
     apply(key,value) {if (key==='fov') {camera.fov=value;camera.updateProjectionMatrix();}},
     render() {
       renderer.info.reset();

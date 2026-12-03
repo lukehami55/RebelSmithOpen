@@ -58,7 +58,7 @@ export function createPatches(world) {
       if (any) p.mesh.geometry.attributes.position.needsUpdate=true;
     }
   }
-  return {append,strip,forget(key) {for (const [k,p] of patches) if (p.tile===key) patches.delete(k);}};
+  return {append,strip,reset() {patches.clear();},forget(key) {for (const [k,p] of patches) if (p.tile===key) patches.delete(k);}};
 }
 
 /** Cut a hole. Returns {planes, outline, u, v, n, fallen:[pieces], tone} or null when nothing was there. */
@@ -180,12 +180,13 @@ export function buildMound({ring,base,height,material,seed=1,groundAt,id},shared
   let top=base;
   for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
     const x=box[0]-M+i*step+(random()-.5)*step*.5,z=box[1]-M+j*step+(random()-.5)*step*.5,g=gapIn(x,z),t=Math.max(0,Math.min(1,(g+M)/(M+Math.min(w,d)*.3))),s=t*t*(3-2*t);
-    const gy=groundAt(x,z)?.y ?? base,y=g<-M?gy-.4:gy-.12+s*height*(.55+.45*cell(x,z))+(random()-.5)*.28*s*2;
+    const gy=groundAt(x,z)?.y ?? base,y=g<-M?gy-.4:gy-.12+s*height*(.55+.45*cell(x,z))+(random()-.5)*.5*s*Math.min(2,height);
     keep[j*cols+i]=g>-M?1:0;
     top=Math.max(top,y);
     P.push(x,y,z);
     const k=random(),c=mix(k<.3?edge:k<.6?inner:[.2,.19,.175],[.1,.097,.092],.35+random()*.45);
-    C.push(...c.map(v=>v*(.55+.5*random())));
+    const tone=.55+.5*random();
+    C.push(...c.map(v=>v*tone));
   }
   for (let j=0;j<rows-1;j++) for (let i=0;i<cols-1;i++) {
     const a=j*cols+i,b=a+1,c=a+cols,e=c+1;
@@ -194,7 +195,8 @@ export function buildMound({ring,base,height,material,seed=1,groundAt,id},shared
   }
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('color',new THREE.Float32BufferAttribute(C,3));g.setIndex(I);
-  const flat=g.toNonIndexed();
+  const flat=g.toNonIndexed(),fc=flat.attributes.color;
+  for (let t=0;t<fc.count;t+=3) for (let k=1;k<3;k++) fc.setXYZ(t+k,fc.getX(t),fc.getY(t),fc.getZ(t)); // one tone a facet
   flat.computeVertexNormals();
   g.dispose();
   const mesh=new THREE.Mesh(flat,shared);

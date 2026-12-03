@@ -57,6 +57,7 @@ export function createBoats({scene,world,effects,events,kit=DRY}) {
         if (boat.collider) Object.assign(boat.collider,{x:b.x,z:b.z,y0:b.y-.4,y1:b.y+.8,box:[b.x-boat.collider.r,b.z-boat.collider.r,b.x+boat.collider.r,b.z+boat.collider.r]});
       },
       right() {},
+      remove() {for (const mesh of look.meshes) {scene.remove(mesh);mesh.geometry.dispose();mesh.dispose();}},
     };
     boat.step(0,{},false);
     boats.push(boat);
@@ -93,6 +94,7 @@ export function createBoats({scene,world,effects,events,kit=DRY}) {
     },
     leave() {active=null;},
     update(dt,input,on) {for (const b of boats) if (b===active || b.state.speed>.05) b.step(dt,input,on && b===active); else b.step(dt,{},false);},
-    dispose() {},
+    reset() {active=null;for (const b of boats) b.remove();boats.length=0;},
+    dispose() {for (const b of boats) b.remove();},
   };
 }

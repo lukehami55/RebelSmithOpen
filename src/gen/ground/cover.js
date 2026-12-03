@@ -110,6 +110,11 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
     else if (warm[i]>.14 && l>70) data[i]=v>.1 || warm[i]<.3?CLASS.dry:CLASS.soil;
     else data[i]=v>.16?CLASS.dry:l>cal.bright*1.35?CLASS.gravel:CLASS.soil;
   }
+  // Behind a beach bare ground is dune, whatever the region's soil.
+  if (vectors.sand.some(p=>overlaps(p.box,bounds))) {
+    const r=Math.max(1,Math.round(24/step)),coast=box(box(Float32Array.from(beach.data),cols,rows,r),cols,rows,r);
+    for (let i=0;i<data.length;i++) if (coast[i]>.002 && (data[i]===CLASS.soil || data[i]===CLASS.gravel)) data[i]=CLASS.sand;
+  }
   margins(grid,region.arid);
   settle(grid,condition);
   inherit(grid,woods,base);

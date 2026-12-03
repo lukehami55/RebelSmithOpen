@@ -115,7 +115,7 @@ export function planIslands(tile,site,observations,put,beds) {
     for (let d=-half;d<=half;d+=.95+.3*random()) {
       if (random()<.22) continue;
       const px=x+fx*d+(random()-.5)*.25,pz=z+fz*d+(random()-.5)*.25;
-      if (!site.free(px,pz,.45,1)) continue;
+      if (!site.free(px,pz,.65,1)) continue;
       const q=.55+.3*random();
       put(kind[Math.floor(random()*kind.length)],px,pz,{yaw:random()*6.28,sx:q,sy:q*(.8+.3*random()),sz:q});
     }

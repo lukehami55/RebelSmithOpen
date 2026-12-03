@@ -60,7 +60,7 @@ const classes=(page,{x,z,half,n})=>page.evaluate(({x,z,half,n,forms})=>{
     if (w.colliders(px,pz,.1).some(c=>c.kind==='building' && inside(c,px,pz))) {out.push('b');continue;}
     if (crowns.some(c=>(c[0]-px)**2+(c[1]-pz)**2<c[2]*c[2])) {out.push('t');continue;}
     const g=w.groundAt(px,pz),s=g?.surface ?? '';
-    out.push(/road|parking|driveway|sidewalk|path/.test(s)?'r':s==='water' || w.waterAt?.(px,pz)?'w':g?'g':'?');
+    out.push(/road|parking|driveway|sidewalk|path|dirt|sand|gravel/.test(s)?'r':s==='water' || w.waterAt?.(px,pz)?'w':g?'g':'?');
   }
   return out.join('');
   function inside(c,x,z) {

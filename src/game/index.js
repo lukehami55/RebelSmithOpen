@@ -9,6 +9,7 @@ import {createAssets} from './assets.js';
 import {createInput,controls} from './input.js';
 import {createEffects} from './fx/effects.js';
 import {createBeams} from './fx/beams.js';
+import {createHaze} from './fx/haze.js';
 import {createGarage} from './garage.js';
 import {createBurner} from './vehicles/burn.js';
 import {createDestruction} from './destruction/index.js';
@@ -66,7 +67,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const traffic=createTraffic({world,fleet,effects,events,camera,burner,density:tier.traffic});
   const people=createPeople({scene,world,assets,effects,events,camera,traffic,density:tier.people});
   const garage=createGarage({scene,world,assets,effects,events,fleet,traffic,burner}),boats=createBoats({scene,world,effects,events,kit:waterKit,destruct});
-  const firstPerson=createFirstPerson(scene,assets);
+  const firstPerson=createFirstPerson(scene,assets),haze=tier.lights?createHaze():null;
   const focus={x:0,y:0,z:0},reach=[],marks={car:null,person:null,drone:null,target:null,radius:23},overlap={depth:0,nx:0,nz:0,px:0,pz:0},dirV=new THREE.Vector3();
   let mode='drive',paused=false,person='car',droneOut=false,prompt='',lookX=0,lookY=0,busy=null,time=0,lastSteps=0,frameState=null,spawned=false,found=null,stroke=0;
   const fade=document.createElement('div');
@@ -97,6 +98,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const transit=createTransit({garage,walker,character,rig,audio,events});
   wireSounds({events,audio,rig,people,traffic,focus});
 
+  events.on('reset',()=>{garage.reset();boats.reset();transit.stop();traffic.clear();people.reset();fleet.forget();effects.clear();chain.length=0;});
   // --- chain reactions ---------------------------------------------------------
   const chain=[];
   events.on('wreck',e=>chain.push({t:.06,x:e.x,y:e.y,z:e.z,spec:{radius:8.5,power:165}}));
@@ -393,6 +395,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     fleet.update(camera,dt,time);
     beams.update(lampList(),camera,world);
     effects.update(dt,camera);
+    if (haze?.pass) haze.update(haze.pass,camera,effects.glow.hot);
     waterFx?.update(dt,camera);
     prompt=found?`<kbd>E</kbd>${found.moving?'Wait for it to stop':found.boat?'Take the boat':found.name?`Drive ${found.name==='suv'?'SUV':found.name}`:'Drive'}`:'';
     if (driving && !boats.active && garage.active.fire.lit>.25 && !garage.active.wrecked) prompt='<kbd>E</kbd>Fire, get out';
@@ -427,7 +430,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       combat:cs,marks,traffic:traffic.cars.length,people:people.people.length,particles:effects.particles.live,ruins:destruct.state()};
   }
   return {
-    update,spawn,travel,state,focus,fleet,events,assets,waterFx,traffic,people,audio,controls,walker,drone,rig,combat,effects,hud,garage,boats,destruct,world,burner,
+    update,spawn,travel,state,focus,fleet,events,assets,waterFx,traffic,people,audio,controls,walker,drone,rig,combat,effects,hud,haze,garage,boats,destruct,world,burner,
     get vehicle() {return ride();},
     get mode() {return mode;},
     get person() {return person;},

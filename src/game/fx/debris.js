@@ -71,6 +71,7 @@ export function createDebris(scene,groundAt,{detail=1,onTrail=null,onHit=null}={
     add(x,y,z,vx,vy,vz,size,c,life=5,random=Math.random) {
       piece(random()<.5?'chunk':'brick',{x,y,z,vx,vy,vz,size:[size*(.6+random()),size*(.4+random()*.6),size*(.5+random()*.8)],color:c,life},random);
     },
+    clear() {for (const set of Object.values(sets)) {for (const d of set.parts) d.on=false;set.top=0;set.mesh.count=0;}},
     update(dt) {
       for (const set of Object.values(sets)) {
         if (!set.top) {set.mesh.count=0;continue;}

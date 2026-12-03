@@ -99,3 +99,27 @@ test('parking lots get stalls inside the lot only',()=>{
   assert.ok(out.meta.stalls>60,`stalls ${out.meta.stalls}`);
   for (const p of t.parking.stalls) assert.ok(p.x>40 && p.x<110 && p.z>40 && p.z<100);
 });
+
+test('rough ground, skewed streets, lots and tracks leave no step on a seam',()=>{
+  const line=(id,points,extra)=>road(id,points,extra),rail={id:'t',kind:'standard_gauge',points:[[-300,30],[256,70],[800,75]],bridge:false,level:0,box:[-300,30,800,75]};
+  const roads=[line('a',[[-300,120],[180,150],[256,171],[600,190]],{cls:'secondary',name:'Main'}),line('b',[[230,-300],[262,120],[266,177],[300,600]],{name:'Elm'}),
+    line('c',[[0,230],[500,222]],{cls:'service'})];
+  const lot={id:'p',kind:'parking',outer:[[200,190],[330,192],[326,240],[204,236]],holes:[],box:[200,190,330,240]};
+  const [p,q]=[0,1].map(k=>{
+    const t=tile(k,0,{roads,parking:[lot],buildings:houses});
+    t.vectors.rails=[rail];
+    for (let i=0;i<t.dem.heights.length;i++) {
+      const x=t.padded[0]+(i%t.dem.side)*DEM_STEP,z=t.padded[1]+Math.floor(i/t.dem.side)*DEM_STEP;
+      t.dem.heights[i]+=((Math.sin(x*12.9898+z*78.233)*43758.5453)%1)*.14+Math.sin(x/17)*.6;
+    }
+    const at=t.rawHeight;
+    t.far=(x,z)=>x>t.padded[0] && x<t.padded[2] && z>t.padded[1] && z<t.padded[3]?at(x,z):null;
+    generateGround(t);
+    return t;
+  });
+  for (let z=3;z<254;z+=.7) {
+    const step=Math.abs(p.height(256,z)-q.height(256,z));
+    assert.ok(step<.02 || p.surfaceAt(255.7,z)!==p.surfaceAt(256.3,z) || p.surfaceAt(255.7,z)!==q.surfaceAt(255.7,z),`z ${z}: ${step} ${p.surfaceAt(255.9,z)} ${q.surfaceAt(256.1,z)}`);
+    assert.ok(Math.abs(p.field.base(256,z)-q.field.base(256,z))<.01,`base at ${z}`);
+  }
+});

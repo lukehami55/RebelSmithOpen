@@ -140,14 +140,15 @@ export function createTopple(scene,world,{effects,events,onDirty=()=>{}}) {
   function takeTree(x,z,reach=.35) {
     const lod=lodOf();
     if (!lod) return null;
+    const home=`${Math.floor(x/256)},${Math.floor(z/256)}`;
     let found=null;
     for (const c of lod.cells) {
-      if (c.kind.form.group!=='tree' || Math.abs(c.x-x)>c.r+2 || Math.abs(c.z-z)>c.r+2) continue;
+      if (c.tile!==home || c.kind.form.group!=='tree' || Math.abs(c.x-x)>c.r+2 || Math.abs(c.z-z)>c.r+2) continue;
       for (let o=0;o<c.count*STRIDE;o+=STRIDE) if (c.data[o+4] && Math.hypot(c.data[o]-x,c.data[o+2]-z)<reach) {found={kind:c.kind,row:c.data.slice(o,o+STRIDE)};c.data[o+4]=c.data[o+5]=c.data[o+6]=0;break;}
       if (found) break;
     }
     if (!found) return null;
-    for (const tile of lod.tiles.values()) for (const mesh of tile.meshes) {
+    for (const mesh of lod.tiles.get(home)?.meshes ?? []) {
       const b=mesh.geometry.getAttribute('iPlace')?.data;
       if (!b) continue;
       for (let o=0;o<b.array.length;o+=b.stride) if (Math.hypot(b.array[o]-x,b.array[o+2]-z)<reach && b.array[o+4]) {b.array[o+4]=b.array[o+5]=b.array[o+6]=0;b.needsUpdate=true;}
@@ -213,6 +214,11 @@ export function createTopple(scene,world,{effects,events,onDirty=()=>{}}) {
       }
     },
     get trees() {return trees;},
+    reset() {
+      trees.forEach(drop);trees.length=bodies.length=0;
+      m.makeScale(0,0,0);
+      for (const e of pools.values()) {e.used.fill(null);e.head=0;for (const mesh of e.meshes) {for (let k=0;k<EACH;k++) mesh.setMatrixAt(k,m);mesh.instanceMatrix.needsUpdate=true;}}
+    },
     dispose() {for (const e of pools.values()) for (const mesh of e.meshes) {scene.remove(mesh);mesh.geometry.dispose();mesh.dispose();}trees.forEach(drop);},
   };
 }

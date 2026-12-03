@@ -1,6 +1,6 @@
 // Track kit: ballast, ties and rails along a plan; level crossings; rail bridges.
 import {MeshBuilder} from '../../core/packets.js';
-import {pointAt,project} from '../../core/line.js';
+import {lengthOf,pointAt,project} from '../../core/line.js';
 import {isMinor} from '../roads/network.js';
 import {laneOffsets} from '../roads/offsets.js';
 import {hashPoint} from '../../core/rng.js';
@@ -126,16 +126,33 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
 }
 const nearBounds=(p,[w,n,e,s],pad)=>p.x>w-pad && p.x<e+pad && p.z>n-pad && p.z<s+pad;
 
+// The street through a crossing, carried on past the lot entrances that divide it. `at` is where the edge begins on it.
+function streetLine(edge,reach=60) {
+  let points=edge.points,at=0;
+  for (const ahead of [true,false]) {
+    let last=edge,node=ahead?edge.b:edge.a,gone=0;
+    for (let k=0;k<5 && gone<reach;k++) {
+      const on=node.edges.filter(({edge:o})=>o!==last && o.cls===edge.cls && o.oneway===edge.oneway && !o.bridge);
+      if (on.length!==1) break;
+      const more=(on[0].out?on[0].edge.points:on[0].edge.points.toReversed()).slice(1);
+      if (ahead) points=[...points,...more];
+      else {points=[...more.toReversed(),...points];at+=on[0].edge.length;}
+      gone+=on[0].edge.length;last=on[0].edge;node=on[0].out?last.b:last.a;
+    }
+  }
+  return {points,at};
+}
+
 /** Stop line, and the X and bars ahead of it, on each approach of a level crossing. */
 export function paintCrossings(paint,rails,white) {
   for (const {edge,from,to,at} of rails?.crossings ?? []) {
     if (isMinor(edge) || edge.half<2.6 || at[0].track.kind==='tram') continue;
-    const {forward,backward,width}=laneOffsets(edge);
+    const {forward,backward,width}=laneOffsets(edge),street=streetLine(edge),total=lengthOf(street.points);
     for (const [s0,sign,lanes] of [[from,1,forward],[to,-1,edge.oneway?[]:backward]]) {
       if (!lanes.length) continue;
       const c=sign>0?at[0]:at.at(-1),stop=s0-sign*4.6/Math.max(.45,c.sin),put=(s,shape,r=0)=>{
-        if (s<1 || s>edge.length-1) return;
-        const p=pointAt(edge.points,s),dx=p.dx*sign,dz=p.dz*sign;
+        if (s+street.at<1 || s+street.at>total-1) return;
+        const p=pointAt(street.points,s+street.at),dx=p.dx*sign,dz=p.dz*sign;
         paint.polygon([p.x-dz*r,p.z+dx*r],dx,dz,shape,white);
       };
       const lo=Math.min(...lanes)-width/2,hi=Math.max(...lanes)+width/2;

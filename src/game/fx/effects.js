@@ -10,7 +10,7 @@ import {clamp,smoothstep} from '../core/math.js';
 import {rng} from '../../core/rng.js';
 
 const DUST={grass:[.2,.22,.11],ground:[.24,.21,.14],gravel:[.46,.42,.36],dirt:[.36,.28,.2],sand:[.6,.52,.38],water:[.75,.82,.88],wood:[.42,.35,.26],brick:[.46,.3,.24],concrete:[.5,.49,.47],plaster:[.66,.64,.6]};
-const CHIPS={wood:[.28,.2,.12],tree:[.22,.16,.1],metal:[.3,.31,.33],vehicle:[.2,.2,.22],building:[.5,.47,.42],brick:[.3,.12,.08],concrete:[.36,.35,.33],ground:[.16,.13,.09],person:[.2,.2,.2],glass:[.6,.7,.75],fence:[.3,.22,.14]};
+const CHIPS={wood:[.28,.2,.12],tree:[.22,.16,.1],metal:[.3,.31,.33],vehicle:[.2,.2,.22],building:[.5,.47,.42],brick:[.22,.11,.085],concrete:[.36,.35,.33],ground:[.16,.13,.09],person:[.2,.2,.2],glass:[.6,.7,.75],fence:[.3,.22,.14]};
 export const dustColor=name=>DUST[name] ?? [.55,.54,.52];
 
 export function createEffects(scene,world,{detail=1,lights=false}={}) {
@@ -204,6 +204,7 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
     /** Old name kept for small fires. */
     burn(x,y,z,size,k=1) {tongue(x+r(-.4,.4)*size,y,z+r(-.4,.4)*size,size*1.3,k,0,1.4,0,.6);if (R()<.4) puff({x,y:y+.6*size,z,vy:r(1.4,2.4),size:size*.45,sizeEnd:size*r(1.5,2.3),r:.05,g:.048,b:.046,r2:.2,g2:.2,b2:.2,alpha:.4*k,life:r(2,3.6),drag:.5,lift:.3,spin:r(-.6,.6),fadeIn:.12,weak:true});},
     splash(x,y,z,k) {drops(x,y+.05,z,k);},
+    clear() {particles.clear();debris.clear();decals.clear(()=>true);emitters.clear();},
     update(dt,camera) {
       eye.setFromMatrixPosition(camera.matrixWorld);
       for (const [key,e] of emitters) {e.idle+=dt;if (e.idle>4) emitters.delete(key);}

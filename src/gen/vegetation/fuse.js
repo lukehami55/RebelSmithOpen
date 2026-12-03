@@ -18,6 +18,19 @@ export function support({grid,seg,layers},x,z,r) {
   return all && known>all*.3?green/known:null;
 }
 
+/** Share of a disc the crown reading gives any credit to. */
+function leafy({grid,seg},x,z,r) {
+  let hit=0,all=0;
+  for (let dz=-r;dz<=r;dz+=.5) for (let dx=-r;dx<=r;dx+=.5) {
+    if (dx*dx+dz*dz>r*r) continue;
+    const k=grid.index(x+dx,z+dz);
+    if (k<0) continue;
+    all++;
+    hit+=Number((seg.score?.[k] ?? seg.mask[k])>.36);
+  }
+  return all?hit/all:1;
+}
+
 /** How far the photo's crowns stand from the surveyed ones (relief displacement and registration), in metres. */
 export function registration({grid,seg},crowns) {
   const list=crowns.filter(c=>c.radius>1.4 && c.height>4);
@@ -50,6 +63,8 @@ export function fuseCrowns(tile,canopy,lidar) {
     if (alive!=null && alive<(c.height<4.5?.4:.24)) continue;
     if (slim>5 && c.radius<1.6 && (alive ?? 0)<.6) continue;
     const near=canopy.index.nearest(c.x+sx,c.z+sz,Math.max(3,c.radius));
+    // Light masts, goals and backstops stand on turf as green as any crown: ask for something crown-like there.
+    if (!near && leafy(canopy,c.x+sx,c.z+sz,Math.max(1.8,c.radius))<.12 && (slim>4 || c.height<4 || c.radius<1.7)) continue;
     crowns.push({x:c.x,z:c.z,radius:Math.max(.8,c.radius),height:c.height,conifer:lean(near?.conifer ?? null,slim),finish:near?.finish ?? 'mid',
       solitary:near?.solitary ?? 1,source:'lidar',confidence:alive ?? .5,measured:c.radius});
   }

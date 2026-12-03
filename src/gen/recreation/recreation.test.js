@@ -16,7 +16,7 @@ import {HANGERS,planStructure,structurePieces} from './plan-structure.js';
 import {planPool,poolOutline} from './plan-pool.js';
 import {runFence} from './fence.js';
 import {applyPads,planeOf} from './grade.js';
-import {planRecreation} from './plan.js';
+import {planRecreation,poolyards} from './plan.js';
 import {assemble} from './assemble.js';
 import {colourClass,FINISHES} from './palette.js';
 import {STRIDE} from '../../core/packets.js';
@@ -301,4 +301,12 @@ test('pitches only the open map holds are added once and only once',()=>{
   const known=[{box:[-20,-12,20,12]}],list=openPitches([{landuse:[feature(0,0),feature(100,0)]},{landuse:[feature(100,.1)]}],known,[-200,-200,200,200],origin);
   assert.equal(list.length,1);
   assert.ok(Math.abs(list[0].box[0]-80)<.5);
+});
+
+test('pools that share a deck share one fence, and none crosses a pool',()=>{
+  const region={biome:'desert',arid:true},a=planPool({id:'a',ring:rect(turn(8,0,0),7,4),isPublic:true,apron:{width:3,l:150},region}),b=planPool({id:'b',ring:rect(turn(40,17,3),4,3),isPublic:true,apron:{width:3,l:150},region}),far=planPool({id:'c',ring:rect(turn(0,90,0),5,3),isPublic:true,apron:{width:3,l:150},region}),list=[a,b,far];
+  poolyards(list,()=>false);
+  assert.equal(a.fences.length+b.fences.length,1);
+  assert.ok(far.fences.length>1);
+  for (const r of list) for (const f of r.fences) for (const s of f.spans) for (const p of list) assert.ok(depthInside((s.a[0]+s.b[0])/2,(s.a[1]+s.b[1])/2,{outer:p.pools[0].ring,holes:[]})<0);
 });

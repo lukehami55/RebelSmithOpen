@@ -14,6 +14,7 @@ export const HALO=20;
  */
 export function readVegetation(tile) {
   const {site,canopy}=evidenceOf(tile),crowns=[];
+  if (tile.playOutlines?.length) site.addPlay(tile.playOutlines);
   if (canopy) {
     const stats=crownStats(canopy.crowns),tone=toneOf(canopy.crowns);
     for (const c of canopy.crowns) {

@@ -37,7 +37,7 @@ export function buildLanes(network,controls,bounds,ground={}) {
     ends.get(node.key)[kind].push(lane);
   };
   for (const edge of network.edges) {
-    if (edge.service==='driveway' || edge.cls==='track' || edge.cls==='unknown' || edge.length<(edge.bridge?.8:4)) continue;
+    if (edge.service==='driveway' || edge.cls==='track' || edge.cls==='unknown' || edge.length<.8) continue;
     const {forward,backward,width}=laneOffsets(edge);
     for (const [dir,list] of [['f',forward],['b',backward]]) {
       const base=dir==='f'?edge.points:edge.points.toReversed();
@@ -46,7 +46,7 @@ export function buildLanes(network,controls,bounds,ground={}) {
       // A lane turns back within the pavement of a dead end, not beyond it.
       const turn=n=>n.edges.length===1?Math.min(edge.cls==='residential'?2.5:4.2,edge.length*.3):0;
       const trimmed=slice(base,Math.max(t0,turn(from)),edge.length-Math.max(t1,turn(to)));
-      if (trimmed.length<2 || lengthOf(trimmed)<(edge.bridge?.6:1.5)) continue;
+      if (trimmed.length<2 || lengthOf(trimmed)<.6) continue;
       const group=list.map((offset,i)=>({id:`${edge.id}/${dir}${i}`,points:settleLine(offsetLine(trimmed,offset),ground,onDeck(edge)),speed:edge.speed,width,cls:edge.cls,
         edge:edge.id,name:edge.name,index:i,count:list.length,level:edge.bridge?edge.level || 1:0,left:null,right:null,next:[],control:'none',stopAt:0,signal:null,
         rank:edge.rank,minor:isMinor(edge)}));

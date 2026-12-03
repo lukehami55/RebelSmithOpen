@@ -91,9 +91,10 @@ export function buildRegions(tile,network,frontage=null,site={recreation:[],yard
   const planned=polygonRegion([...site.recreation,...site.yards]);
   // Under a deck or along a freeway the picture shows the structure or its gravel, not a lot.
   const spans=edges.filter(e=>(e.bridge || e.freeway || e.link) && overlaps(e.box,padded,e.half+9)).map(e=>corridor(e.points,e.half+(e.bridge?1.5:8)));
-  const blocked=fill([all,water,footprints,planned,...spans],createGrid(padded,1,Uint8Array));
+  const track=site.rails?.length?subtract(intersect(site.rails,window),all,...streets.lots):[];
+  const blocked=fill([all,water,footprints,planned,track,...spans],createGrid(padded,1,Uint8Array));
   const seen=detectPavement(tile,blocked,fill([mapped],createGrid(padded,1,Uint8Array)),fill([all],createGrid(padded,1,Uint8Array)));
-  const lots=dropSmall(subtract(clean(fillet(union(mapped,offset(seen,.3)),1.8)),all,water),2);
+  const lots=dropSmall(subtract(clean(fillet(union(mapped,offset(seen,.3)),1.8)),all,water,track),2);
   const drives=dropSmall(subtract(intersect(union(...streets.drives,...garageDrives(tile,edges)),window),
     all,lots,water,offset(footprints,-.15)),2);
   const decks=edges.filter(e=>e.bridge && overlaps(e.box,padded));

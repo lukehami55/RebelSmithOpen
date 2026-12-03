@@ -45,13 +45,13 @@ export function sampleSurface(tile,x,z,yHint=Infinity,step=.6,skip=null) {
     const uy=p[b+1]-p[a+1],vy=p[d+1]-p[a+1],y=p[a+1]+s*uy+q*vy;
     // Inside a slab means on it: nothing that fits beneath a deck comes this close to its surface.
     if (y<=yHint+(mesh.material==='deck'?Math.max(step,SLAB):step)) {
-      if (!best || y>best.y) best={y,ux,uy,uz,vx,vy,vz,surface:mesh.material};
-    } else if (!lowest || y<lowest.y) lowest={y,ux,uy,uz,vx,vy,vz,surface:mesh.material};
+      if (!best || y>best.y) best={y,ux,uy,uz,vx,vy,vz,surface:mesh.material,mesh,at:a/3};
+    } else if (!lowest || y<lowest.y) lowest={y,ux,uy,uz,vx,vy,vz,surface:mesh.material,mesh,at:a/3};
   }
   const hit=best ?? lowest;
   if (!hit) return null;
   let nx=hit.uy*hit.vz-hit.uz*hit.vy,ny=hit.uz*hit.vx-hit.ux*hit.vz,nz=hit.ux*hit.vy-hit.uy*hit.vx;
   if (ny<0) {nx=-nx;ny=-ny;nz=-nz;}
   const l=Math.hypot(nx,ny,nz) || 1;
-  return {y:hit.y,nx:nx/l,ny:ny/l,nz:nz/l,surface:hit.surface};
+  return {y:hit.y,nx:nx/l,ny:ny/l,nz:nz/l,surface:hit.surface,finish:hit.surface==='recSurface' && hit.mesh.uv?hit.mesh.uv[hit.at*2]:undefined};
 }

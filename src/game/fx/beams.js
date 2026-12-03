@@ -12,7 +12,10 @@ export function createBeams(scene) {
   const aBeam=look(BEAMS),aSpot=look(SPOTS);
   plane.setAttribute('aLook',aBeam);
   const beamMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-6,
-    vertexShader:'attribute vec4 aLook;varying vec2 vQ;varying vec4 vLook;void main(){vQ=vec2(uv.x*2.-1.,1.-uv.y);vLook=aLook;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}',
+    vertexShader:`attribute vec4 aLook;varying vec2 vQ;varying vec4 vLook;void main(){vQ=vec2(uv.x*2.-1.,1.-uv.y);vLook=aLook;
+      vec4 mv=viewMatrix*instanceMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;
+      // Depth a little nearer, so a flat card lights ground that is not quite flat.
+      vec4 f=projectionMatrix*vec4(mv.xyz*max(.5,1.-.55/max(length(mv.xyz),.5)),1.);if(f.w>0.)gl_Position.z=f.z/f.w*gl_Position.w;}`,
     // Two overlapping lobes, brightest a few metres out, with the dipped cut-off.
     fragmentShader:`varying vec2 vQ;varying vec4 vLook;void main(){
       float d=vQ.y,a=0.;
@@ -51,7 +54,7 @@ export function createBeams(scene) {
             // The card lies from the bumper forward; uv.y=1 is its near edge.
             m.compose(p.set(x,g0.y+(g1.y-g0.y)/12*(length/2-2)+.07,z),yaw.multiply(q.setFromAxisAngle(UP,Math.PI)),s.set(13,1,length));
             beams.setMatrixAt(b,m);
-            aBeam.setXYZW(b,.42,.39,.33,night*v.head*near*Math.min(1,(170-d)/40));b++;
+            aBeam.setXYZW(b,.15,.14,.118,night*v.head*near*Math.min(1,(170-d)/40));b++;
           }
         }
         const c=Math.cos(v.yaw),sn=Math.sin(v.yaw);

@@ -1,6 +1,6 @@
 // Plan: observations to recipes. Pure data in, pure data out; nothing needs heights.
 import {overlaps} from '../../data/geography.js';
-import {areaOf,boundsOf,boxesOverlap,cut,insideShape,lineDistance,makeFrame,rectFrame,segmentDistance} from './geometry.js';
+import {areaOf,boundsOf,boxesOverlap,cut,grow,insideShape,join,lineDistance,makeFrame,rectFrame,segmentDistance} from './geometry.js';
 import {patch} from './evidence.js';
 import {planCourt} from './plan-court.js';
 import {planDiamond} from './plan-diamond.js';
@@ -32,9 +32,25 @@ export function planRecreation(input,tile) {
   recipes.push(...planDocks(tile),...mappedFences(tile));
   const off=site(tile,buildings);
   for (const p of obs.dogParks) {const r=planDogPark(p,off);if (r) recipes.push(r);}
+  poolyards(recipes,off);
   settle(recipes);
   tidy(recipes,tile,buildings);
   return {recipes,grounds};
+}
+
+/** Pools that share a deck share one fence round it all. */
+export function poolyards(recipes,off) {
+  const pools=recipes.filter(r=>r.kind==='pool' && r.fences.length).sort((a,b)=>a.id<b.id?-1:1),reach=3.4;
+  if (pools.length<2) return;
+  for (const yard of join(pools.flatMap(r=>grow(r.outline,reach,{round:false})))) {
+    const shape={outer:yard.outer,holes:[]},inside=pools.filter(r=>insideShape(...r.outline.outer[0],shape));
+    if (inside.length<2) continue;
+    const ring=grow(shape,-reach+.5,{round:false}).sort((a,b)=>areaOf(b)-areaOf(a))[0]?.outer;
+    for (const r of inside) r.fences=[];
+    if (!ring) continue;
+    const run=runFence({points:[...ring,ring[0]],style:'iron',height:1.5,colour:'black',gate:{at:.12,width:1.4},skip:off});
+    if (run) inside[0].fences=[run];
+  }
 }
 
 /** Regions from different recipes must not overlap: earlier kinds keep the ground. */

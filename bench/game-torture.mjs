@@ -10,7 +10,7 @@ const session=await launch({dist:arg('dist','work/game/dist')}),report={};
 
 /** Runs in the page. */
 async function torture(runs) {
-  const {rebel}=window,g=rebel.game,w=rebel.world,view=g.world,d=g.drone,fs=d.state,out={drone:{runs:0,cross:0,inside:0,under:0,recovered:0},car:{runs:0,cross:0,inside:0,under:0,recovered:0,deckFalls:0,stopped:0},bad:[]};
+  const {rebel}=window,g=rebel.game,w=rebel.world,view=g.world ?? {damage:null,raycast:()=>null,solids:{update() {},pending:0,indexed:()=>true,deckAt:(x,z)=>{const q=w.groundAt(x,z);return q?.surface==='road' && q.y-(w.groundAt(x,z,q.y-3)?.y ?? q.y)>2?q.y:null;}}},d=g.drone,fs=d.state,out={drone:{runs:0,cross:0,inside:0,under:0,recovered:0},car:{runs:0,cross:0,inside:0,under:0,recovered:0,deckFalls:0,stopped:0},bad:[]};
   g.setPaused(true);
   const keep=view.damage;
   view.damage=()=>false; // walls must hold here
@@ -115,7 +115,7 @@ async function torture(runs) {
     if (performance.now()-breath>1500) {await new Promise(r=>setTimeout(r,0));breath=performance.now();}
   }
   // --- cars ---
-  const hero=g.garage.hero,s=hero.state,STRUCT=/^(bldg(?!Detail|Sign|Far|Trim)|concrete|deck)/;
+  const hero=g.garage?.hero ?? g.vehicle,s=hero.state,STRUCT=/^(bldg(?!Detail|Sign|Far|Trim)|concrete|deck)/;
   async function car(label,seconds,control,{deck=null}={}) {
     out.car.runs++;
     const r0=s.recovered,reach=95;
@@ -150,6 +150,7 @@ async function torture(runs) {
     if (!w.ready(sx,sz) || !gy || gy.surface==='water' || insideOf(sx,gy.y+.6,sz,-1.6) || view.raycast(sx,gy.y+.8,sz,0,1,0,14,{ground:false,posts:false})) continue;
     const v=pick([8,18,30,45,62]);
     hero.place(sx,sz,Math.atan2(Math.cos(a),Math.sin(a)));
+    if (w.damage && !g.garage) w.damage=()=>false;
     s.vx=Math.cos(a)*v;s.vz=Math.sin(a)*v;
     await car(`into ${t.kind} ${v}`,2.2,()=>({throttle:1,boost:v>40}));
   }
@@ -158,7 +159,7 @@ async function torture(runs) {
     const t=pick(decks),lane=g.traffic.index.nearest(t.x,t.z,9,l=>!l.isLink && Math.abs((l.points[0][1] ?? 0)-t.y)<6);
     const yaw=lane?Math.atan2(lane.dx,lane.dz)+(n%3===0?1.1:0):R()*6.28,v=pick([6,20,35,55]);
     if (w.colliders(t.x,t.z,3).some(c=>!c.gone && c.y1>t.y+.2 && c.y0<t.y+1 && (c.ring?inRing(c.ring,t.x,t.z) || edge(c.ring,t.x,t.z)<1.6:Math.hypot(c.x-t.x,c.z-t.z)<c.r+1.6))) continue; // on its parapet to begin with
-    hero.place(t.x,t.z,yaw,t.y+.3);
+    hero.place(t.x,t.z,yaw,t.y+.3);if (!g.garage) s.y=t.y+.6;
     if (n%4===1) s.y+=6+R()*25;
     s.vx=Math.sin(yaw)*v;s.vz=Math.cos(yaw)*v;
     await car(`deck ${v}`,3,(q,st)=>({throttle:.7,steer:lane && n%3?Math.max(-1,Math.min(1,-2*Math.atan2(Math.sin(yaw-hero.heading()),Math.cos(yaw-hero.heading())))):0}),{deck:{on:true}});

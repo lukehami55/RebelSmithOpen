@@ -18,7 +18,8 @@ const PIECE_TINT={boxwood:[.9,.96,.84],hedge:[.9,.96,.84]};
 /** observations -> recipe: plain data, {trees:[piece], planting:[piece], beds:[outline], cover} */
 export function planVegetation(tile,observations) {
   const trees=planTrees(tile,observations),beds=[],planting=planPlanting(tile,observations,trees,beds);
-  return {trees,planting,beds,cover:planCover(tile,observations)};
+  // The ground kit already knows the cover where it has run.
+  return {trees,planting,beds,cover:tile.cover?null:planCover(tile,observations)};
 }
 
 /** Commercial ground: shops, offices, schools and lots keep their trees in mulch. */

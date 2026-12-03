@@ -23,7 +23,7 @@ const PROPS=[
 ];
 const ruleOf=kind=>PROPS.find(([re])=>re.test(kind))?.[1] ?? {car:5.5,hp:60,act:'fly'};
 const SOFT=/^(veg:|car\.|water|bird|fish|butterfly|squirrel|animal)/;
-const CORE={wood:[[.34,.25,.16],[.4,.37,.33]],brick:[[.34,.15,.1],[.46,.44,.41]],concrete:[[.36,.35,.34],[.3,.29,.28]],metal:[[.3,.3,.31],[.4,.36,.3]],glass:[[.33,.33,.34],[.25,.25,.26]]};
+const CORE={wood:[[.34,.25,.16],[.4,.37,.33]],brick:[[.25,.13,.1],[.38,.36,.33]],concrete:[[.36,.35,.34],[.3,.29,.28]],metal:[[.3,.3,.31],[.4,.36,.3]],glass:[[.33,.33,.34],[.25,.25,.26]]};
 const HOLES=60,FIRES=9,FALLEN=10;
 
 export function createDestruction({scene,world,effects,events,renderer,camera,detail=1}) {
@@ -273,11 +273,23 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       fallen[i].handle.remove();fallen.splice(i--,1);
     }
   }
+  const reaches=new WeakMap();
+  function reachOf(packet) { // where a packet's instances stand, once
+    let b=reaches.get(packet);
+    if (!b) {
+      b=[Infinity,Infinity,-Infinity,-Infinity];
+      for (let k=0;k<packet.count;k++) {const x=packet.data[k*STRIDE],z=packet.data[k*STRIDE+2];if (x<b[0]) b[0]=x;if (z<b[1]) b[1]=z;if (x>b[2]) b[2]=x;if (z>b[3]) b[3]=z;}
+      reaches.set(packet,b);
+    }
+    return b;
+  }
   /** Hide instances standing in a ring. Returns [{kind,row}]. */
   function hideInside(tile,ring,margin,y0,y1) {
     const out=[],box=ring.reduce((o,[x,z])=>[Math.min(o[0],x),Math.min(o[1],z),Math.max(o[2],x),Math.max(o[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
     for (const packet of tile.instances ?? []) {
       if (SOFT.test(packet.kind) || packet.kind==='wire') continue;
+      const b=reachOf(packet);
+      if (b[0]>box[2]+margin || b[2]<box[0]-margin || b[1]>box[3]+margin || b[3]<box[1]-margin) continue;
       for (let k=0;k<packet.count;k++) {
         const o=k*STRIDE,d=packet.data,x=d[o],z=d[o+2];
         if (x<box[0]-margin || x>box[2]+margin || z<box[1]-margin || z>box[3]+margin || d[o+1]<y0 || d[o+1]>y1 || !d[o+5] && !d[o+4]) continue;
@@ -303,8 +315,8 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   function breakProp(tile,c,rule,{dx,dz,speed,weapon}) {
     const [x,z]=centreOf(c),kind=propKind(tile,c),entry={type:'prop',tile:tile.key,hide:[],ring:c.ring ?? null};
     dropCollider(tile,c);
-    record.add(keyOf(c),entry);
-    if (c.id) for (const q of tile.colliders) if (q.id===c.id) dropCollider(tile,q);
+    record.add(c.id?.startsWith('b:')?`${keyOf(c)}#${centreOf(c).map(v=>v.toFixed(1))}`:keyOf(c),entry);
+    if (c.id && !c.id.startsWith('b:')) for (const q of tile.colliders) if (q.id===c.id) dropCollider(tile,q);
     const row=kind && takeInstance(source.instancer,tile,kind,x,z,.45);
     const y=row?row[1]:c.y0;
     if (row) {
@@ -317,7 +329,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
         if (Math.hypot(ex,ez)<row[7]+1 && along<.6 && d[o+5]) {const head=takeInstance(source.instancer,tile,'signal.head',d[o],d[o+2],.05);if (head) {entry.hide.push(['signal.head',head[0],head[2]]);topple.fall('signal.head',head,{dx,dz,speed:2,mode:'fly',up:.5,dark:true});}}
       }
       if (rule.wires) cutWires(tile,row[0],row[2],entry,y);
-    } else if (c.ring || c.material) wreckThing(tile,c,{dx,dz,speed},entry);
+    } else if (c.ring || c.material) wreckThing(tile,c.id?.startsWith('b:')?{...c,id:null}:c,{dx,dz,speed},entry);
     if (rule.jet) jets.push({x,y:y+.1,z,t:0,life:45});
     if (rule.act==='pump') pump(x,y,z);
     if (!row) effects.crash(x,c.y0+.6,z,dx,dz,.8,c.material ?? 'metal');
@@ -346,7 +358,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   }
   /** Parts or triangles of a labelled thing (fence panel, dock, boat, playground piece) come apart. */
   function wreckThing(tile,c,{dx=0,dz=0,speed=4},entry) {
-    const [cx,cz]=centreOf(c),ring=c.ring ?? Array.from({length:8},(_,k)=>[c.x+Math.cos(k*.785)*(c.r+.15),c.z+Math.sin(k*.785)*(c.r+.15)]),pieces=[];
+    const [cx,cz]=centreOf(c),round=c.ring?0:c.r+(c.kind==='pump'?.25:.15),ring=c.ring ?? Array.from({length:8},(_,k)=>[c.x+Math.cos(k*.785)*round,c.z+Math.sin(k*.785)*round]),pieces=[];
     const box=ring.reduce((o,[x,z])=>[Math.min(o[0],x-.4),o[1],Math.min(o[2],z-.4),Math.max(o[3],x+.4),o[4],Math.max(o[5],z+.4)],[Infinity,c.y0-.6,Infinity,-Infinity,c.y1+.9,-Infinity]);
     for (const packet of tile.packets ?? []) {
       if (!/^(rec|yard|dock|boat|water\w|bldgTrim|prop)/.test(packet.material) || /Paint|Surface/.test(packet.material)) continue;
@@ -554,7 +566,20 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     const pocket=buildPocket(hole,b.material,{depth:Math.min(Math.abs(h.ny)>.6?1.5:b.height>9?2.2:1.5,Math.sqrt(b.area)*.3),floors:storeys(b),seed:h.seed},ruin);
     groupOf(b.tile.key).add(pocket);b.pockets.push(pocket);
   }
+  /** Another place: nothing that was broken here belongs there. */
+  function reset() {
+    record.clear();state.clear();
+    for (const g of groups.values()) {g.traverse(o=>o.geometry?.dispose());scene.remove(g);}
+    groups.clear();
+    fires.length=dusts.length=timers.length=jets.length=0;
+    for (const f of fallen) f.handle.remove();
+    fallen.length=0;holes=0;stumpAt=stumps.count=0;
+    topple.reset();patches.reset();
+    events.emit('reset',{});
+  }
+  let epoch=source.epoch;
   const off=source.onTile?.((kind,tile)=>{
+    if (source.epoch!==epoch) {epoch=source.epoch;reset();}
     if (kind==='add') reapply(tile);
     else if (kind==='remove') {
       patches.forget(tile.key);

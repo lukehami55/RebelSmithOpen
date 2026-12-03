@@ -53,6 +53,13 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
   }
   return {meshes:[...meshes,concrete.packet()].filter(Boolean),colliders};
 
+  // What is solid is looked up tile by tile, so each side of a seam holds a piece that lies across it.
+  function solid(c) {
+    const xs=c.ring.map(p=>p[0]),zs=c.ring.map(p=>p[1]);
+    if (Math.max(...xs)>w && Math.min(...xs)<e && Math.max(...zs)>n && Math.min(...zs)<s) colliders.push(c);
+  }
+  function onto(p,q) {return Math.min(p[0],q[0])<e+.5 && Math.max(p[0],q[0])>w-.5 && Math.min(p[1],q[1])<s+.5 && Math.max(p[1],q[1])>n-.5;}
+
   function outline(edge,region) {
     for (const ring of region) for (let i=0;i<ring.length;i++) {
       const a=[ring[i].X/clip.SCALE,ring[i].Y/clip.SCALE],q=ring[(i+1)%ring.length],b=[q.X/clip.SCALE,q.Y/clip.SCALE],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
@@ -60,10 +67,13 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
       const nx=(b[1]-a[1])/l,nz=-(b[0]-a[0])/l,steps=Math.max(1,Math.ceil(l/3));
       for (let k=0;k<steps;k++) {
         const p=[a[0]+(b[0]-a[0])*k/steps,a[1]+(b[1]-a[1])*k/steps],r=[a[0]+(b[0]-a[0])*(k+1)/steps,a[1]+(b[1]-a[1])*(k+1)/steps],mx=(p[0]+r[0])/2,mz=(p[1]+r[1])/2;
-        if (!inside(mx,mz)) continue;
-        const y=structures.height(edge,mx,mz);
+        if (!onto(p,r)) continue;
+        const mine=inside(mx,mz),y=structures.height(edge,mx,mz);
         if (open(edge,mx,mz,nx,nz,y)) continue;
         const yp=structures.height(edge,...p),yr=structures.height(edge,...r);
+        solid({type:'prism',kind:'wall',material:'concrete',y0:Math.min(yp,yr)-DEPTH,y1:Math.max(yp,yr)+RAIL,
+          ring:[[p[0],p[1]],[r[0],r[1]],[r[0]+nx*LIP,r[1]+nz*LIP],[p[0]+nx*LIP,p[1]+nz*LIP]]});
+        if (!mine) continue;
         // Inner face stands a little inside the edge, so the pavement always meets it.
         const at=(u,d,h)=>[u[0]+nx*d,(u===p?yp:yr)+h,u[1]+nz*d];
         concrete.quad(at(p,-.02,-.02),at(r,-.02,-.02),at(r,.04,RAIL),at(p,.04,RAIL));
@@ -71,8 +81,6 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
         concrete.quad(at(p,LIP,RAIL),at(r,LIP,RAIL),at(r,LIP,-DEPTH),at(p,LIP,-DEPTH));
         concrete.quad(at(p,LIP,-DEPTH),at(r,LIP,-DEPTH),at(r,-.3,-DEPTH),at(p,-.3,-DEPTH));
         concrete.quad(at(p,-.3,-DEPTH),at(r,-.3,-DEPTH),at(r,-.3,-SLAB),at(p,-.3,-SLAB));
-        colliders.push({type:'prism',kind:'wall',material:'concrete',y0:Math.min(yp,yr)-DEPTH,y1:Math.max(yp,yr)+RAIL,
-          ring:[[p[0],p[1]],[r[0],r[1]],[r[0]+nx*LIP,r[1]+nz*LIP],[p[0]+nx*LIP,p[1]+nz*LIP]]});
       }
     }
   }
@@ -96,17 +104,16 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
     const count=Math.max(2,Math.round(edge.half*2/2.7)),list=samples(edge.points,6),spread=edge.half-.9;
     for (let i=1;i<list.length;i++) {
       const a=list[i-1],b=list[i],mx=(a.x+b.x)/2,mz=(a.z+b.z)/2;
+      const ya=structures.yAt(edge,a.s),yb=structures.yAt(edge,b.s),low=Math.min(ya,yb),r=edge.half+.1;
+      solid({type:'prism',kind:'deck',material:'concrete',y0:low-DEPTH,y1:low-.22,
+        ring:[[a,-r],[b,-r],[b,r],[a,r]].map(([p,o])=>[p.x-p.dz*o,p.z+p.dx*o])});
       if (!inside(mx,mz)) continue;
-      const ya=structures.yAt(edge,a.s),yb=structures.yAt(edge,b.s),low=Math.min(ya,yb);
       for (let k=0;k<count;k++) {
         const o=count>1?-spread+spread*2*k/(count-1):0,g=.22,t=-SLAB+.02,d=-DEPTH;
         concrete.quad(lift(a,o+g,ya+t),lift(a,o+g,ya+d),lift(b,o+g,yb+d),lift(b,o+g,yb+t));
         concrete.quad(lift(b,o-g,yb+t),lift(b,o-g,yb+d),lift(a,o-g,ya+d),lift(a,o-g,ya+t));
         concrete.quad(lift(a,o+g,ya+d),lift(a,o-g,ya+d),lift(b,o-g,yb+d),lift(b,o+g,yb+d));
       }
-      const r=edge.half+.1;
-      colliders.push({type:'prism',kind:'deck',material:'concrete',y0:low-DEPTH,y1:low-.22,
-        ring:[-r,r].flatMap((o,j)=>{const u=lift(j?b:a,j?r:-r,0),v=lift(j?a:b,j?r:-r,0);return [[u[0],u[2]],[v[0],v[2]]];})});
     }
   }
   function abutment(edge,end) {

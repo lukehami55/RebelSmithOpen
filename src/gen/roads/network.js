@@ -54,7 +54,7 @@ export function measureHalfWidth(points,imagery,min,max,blocked=null) {
 
 const DEFAULTS={
   // half width, min, max, speed m/s
-  motorway:[7.6,5.2,12.5,29],trunk:[6.2,4.4,11,24],primary:[6.6,4.4,11,18],secondary:[6,4.2,10.5,18],tertiary:[5.4,4,8.5,15],
+  motorway:[7.6,5.2,15,29],trunk:[6.2,4.4,11,24],primary:[6.6,4.4,11,18],secondary:[6,4.2,10.5,18],tertiary:[5.4,4,8.5,15],
   unclassified:[4.2,3,7,14],residential:[4.5,3.2,6.2,11],living_street:[3.6,2.6,5.5,7],unknown:[2.6,1.8,4.5,7],
   service:[3,2,5.5,6],track:[1.7,1.3,3,6],
 };
@@ -82,7 +82,7 @@ function crossSection(edge,imagery,density,beside) {
   if (oneway) lanes=[Math.max(1,Math.min(6,Math.round((pavement-(freeway?3.6:major?1.2:1.2))/laneWidth))),0];
   else {
     // Three, five or seven lanes: the odd one in the middle is shared by left turns.
-    const fit=major?Math.max(2,Math.min(7,Math.round((pavement-.9)/laneWidth-.12))):2,turning=fit>2 && fit%2===1 && (fit>3 || RANK[cls]>=6 || density>2);
+    const fit=major?Math.max(2,Math.min(7,Math.round((pavement-.9)/laneWidth-.12))):2,turning=fit>2 && fit%2===1 && (fit>3 || RANK[cls]>=6);
     if (turning) centre=Math.min(4.2,pavement-.9-(fit-1)*Math.min(laneWidth,(pavement-4.4)/(fit-1)));
     const each=major?Math.max(1,fit>>1):1;
     lanes=[each,each];
@@ -146,6 +146,8 @@ function besides(road,stretch,roads) {
 // connectors (tests, other providers) meet where their vertices coincide.
 const nameAt=(road,i)=>road.joints?.find(j=>j.i===i)?.key ?? (road.joints?.length?`${key(road.points[i])}:${road.segment ?? road.id}`:key(road.points[i]));
 
+const radiusOf=piece=>piece.service==='driveway'?5:piece.cls==='service'?8:piece.cls==='residential'?22:60;
+
 /** roads: loaded with a generous window. Returns {nodes:Map, edges:[]} */
 export function buildNetwork(roads,imagery,buildings=[],box=null) {
   const usable=dropShadows(roads).map(road=>({...road,section:null}));
@@ -186,47 +188,49 @@ export function buildNetwork(roads,imagery,buildings=[],box=null) {
       }
     }
   }
-  // Rejoin pieces that continue the same street through a place nothing else uses.
+  // Pieces stay as mapped, so every tile names them alike; only the corner where one
+  // continues another is rounded, half on each.
   const at=new Map();
   for (const piece of pieces) for (const k of [piece.from,piece.to]) {
     if (!at.has(k)) at.set(k,[]);
     at.get(k).push(piece);
   }
-  const dead=new Set();
   for (const k of [...at.keys()].sort()) {
-    const list=at.get(k),live=[...new Set(list.filter(p=>!dead.has(p)))];
-    if (live.length!==2 || list.length!==2) continue;
-    const [a,b]=live;
-    if (a===b || a.cls!==b.cls || a.link!==b.link || a.oneway!==b.oneway || a.bridge || b.bridge || a.service!==b.service ||
-        Math.abs(a.section.half-b.section.half)>.05 || a.section.curbed!==b.section.curbed) continue;
-    let joined=null,from=a.from,to=b.to;
-    if (a.to===b.from) joined=[...a.points,...b.points.slice(1)];
-    else if (b.to===a.from) {joined=[...b.points,...a.points.slice(1)];from=b.from;to=a.to;}
-    else if (!a.oneway && a.to===b.to) {joined=[...a.points,...b.points.toReversed().slice(1)];to=b.from;}
-    else if (!a.oneway && a.from===b.from) {joined=[...a.points.toReversed(),...b.points.slice(1)];from=a.to;}
-    if (!joined || lengthOf(joined)>900) continue;
-    dead.add(b);
-    Object.assign(a,{points:joined,from,to});
-    for (const other of at.values()) for (let i=0;i<other.length;i++) if (other[i]===b) other[i]=a;
+    const list=at.get(k),[a,b]=list;
+    if (list.length!==2 || a===b || a.cls!==b.cls || a.link!==b.link || a.service!==b.service || a.bridge!==b.bridge) continue;
+    const P=a.to===k?a.points:a.points.toReversed(),Q=b.from===k?b.points:b.points.toReversed();
+    const bend=roundCorners([P.at(-2),P.at(-1),Q[1]],radiusOf(a));
+    if (bend.length<5) continue;
+    const m=bend.length>>1,first=[...P.slice(0,-1),...bend.slice(1,m+1)],second=[...bend.slice(m,-1),...Q.slice(1)];
+    a.points=a.to===k?first:first.reverse();
+    b.points=b.from===k?second:second.reverse();
+    places.set(k,{id:'',p:bend[m]});
   }
-  pieces=pieces.filter(p=>!dead.has(p));
-  const edges=[];
+  const edges=[],named=new Set();
   for (const piece of pieces) {
     const flip=piece.oneway===-1;
     let points=flip?piece.points.toReversed():piece.points;
     if (piece.from===piece.to && lengthOf(points)<8) continue;
     const a=node(flip?piece.to:piece.from),b=node(flip?piece.from:piece.to);
     points=tidy(points,.28);
-    const radius=piece.service==='driveway'?5:piece.cls==='service'?8:piece.cls==='residential'?22:60;
-    points=roundCorners(points,radius);
-    const edge={id:`${a.key}>${b.key}:${piece.cls}${piece.service ?? ''}${piece.bridge?'^':''}`,a,b,cls:piece.cls,service:piece.service ?? '',link:Boolean(piece.link),
+    points=roundCorners(points,radiusOf(piece));
+    const edge={id:`${a.key}>${b.key}:${piece.cls}${piece.service ?? ''}${piece.bridge?'^':''}`+(named.has(`${a.key}>${b.key}`)?`~${piece.id}`:''),a,b,cls:piece.cls,service:piece.service ?? '',link:Boolean(piece.link),
       name:piece.name,oneway:Boolean(piece.oneway),bridge:Boolean(piece.bridge),level:piece.level ?? 0,surface:piece.surface,width:piece.width,osm:piece.osm,
       points,length:lengthOf(points),box:boxOf(points)};
     Object.assign(edge,piece.section);
     if (piece.speed) edge.speed=Math.max(2.5,Math.min(34,piece.speed));
     edges.push(edge);
+    named.add(`${a.key}>${b.key}`);
     a.edges.push({edge,out:true});
     b.edges.push({edge,out:false});
+  }
+  // A deck carries the street that runs onto it: the wider of the two it joins.
+  for (const edge of edges) {
+    if (!edge.bridge) continue;
+    const on=[edge.a,edge.b].flatMap(n=>n.edges).map(q=>q.edge).filter(o=>!o.bridge && o.cls===edge.cls && o.link===edge.link && o.oneway===edge.oneway);
+    if (!on.length) continue;
+    const {half,lanes,centre,laneWidth,curbed,freeway}=on.reduce((p,q)=>q.half>p.half?q:p);
+    Object.assign(edge,{half,lanes,centre,laneWidth,curbed,freeway});
   }
   alignGores(nodes);
   for (const edge of edges) for (const end of ['a','b']) edge[end==='a'?'trimA':'trimB']=trim(edge,end);

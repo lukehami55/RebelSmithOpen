@@ -58,6 +58,9 @@ export function auditPage(radius=420) {
       const a=w.groundAt(ax,az),b=w.groundAt(bx,bz);
       totals.seamMetres+=2;
       if (!a || !b) {add('seam-hole',ax,az);continue;}
+      // A curb that runs along the seam is a curb.
+      const along_=Math.abs(a.y-b.y)<.2 && a.surface!==b.surface && [0,1,-1].some(d=>curbAt.has(cell(ax+d,az)) || curbAt.has(cell(ax,az+d)));
+      if (along_) continue;
       if (Math.abs(a.y-b.y)>.04) add('seam-step',ax,az,`${(a.y-b.y).toFixed(2)} m ${a.surface}/${b.surface}`,a.y);
       else if (a.surface!==b.surface && /road/.test(a.surface+b.surface)) add('seam-surface',ax,az,`${a.surface}/${b.surface}`,a.y);
     }

@@ -37,6 +37,12 @@ export function planControls(network,vectors) {
       p.points.some(([x,z])=>Math.hypot(x-node.x,z-node.z)<22));
     const arms=streets.map(({edge,out})=>({edge,out,end:out?'a':'b',dir:heading(edge,out?'a':'b'),trim:out?edge.trimA:edge.trimB,
       enters:!edge.oneway || !out,leaves:!edge.oneway || out,inner:inner(edge),control:'none',phase:0,crosswalk:false}));
+    // A crossing is painted on the arm it is mapped on.
+    const spots=[...crossings.map(c=>c.point ?? c),...paths.filter(p=>p.crosswalk).map(p=>p.points[p.points.length>>1])].filter(p=>Math.hypot(p[0]-node.x,p[1]-node.z)<34);
+    const mappedHere=spots.length>0,crossed=arm=>{
+      const x=node.x+arm.dir[0]*(arm.trim+2.6),z=node.z+arm.dir[1]*(arm.trim+2.6);
+      return spots.some(p=>Math.hypot(p[0]-x,p[1]-z)<Math.max(6,arm.edge.half+2.5));
+    };
     const through=arm=>arms.some(o=>o!==arm && o.dir[0]*arm.dir[0]+o.dir[1]*arm.dir[1]<-.82);
     if (signal) {
       // Phase 0 is the axis of the highest-ranked arm, phase 1 everything across it.
@@ -45,7 +51,7 @@ export function planControls(network,vectors) {
         if (arm.inner) continue;
         arm.control='signal';
         arm.phase=Math.abs(arm.dir[0]*main.dir[0]+arm.dir[1]*main.dir[1])>.7?0:1;
-        arm.crosswalk=walkable || arm.edge.density>2;
+        arm.crosswalk=mappedHere?crossed(arm):arm.edge.density>3;
       }
     } else {
       const low=Math.min(...arms.map(a=>a.edge.rank));
@@ -55,7 +61,7 @@ export function planControls(network,vectors) {
           mapped || top>=5?true:(Math.abs(arm.dir[0])>.7)===(hashPoint(node.x,node.z,3)%2===0);
         if (arm.inner) continue;
         if (minor) arm.control='stop';
-        arm.crosswalk=walkable && arm.edge.density>2.4 && top>=4 && arm.edge.rank>=4 && near(crossings,24);
+        arm.crosswalk=walkable && arm.edge.density>2.4 && top>=4 && arm.edge.rank>=4 && crossed(arm);
       }
     }
     plans.set(node.key,{node,type:signal?'signal':'stop',arms,top,cluster:cluster(node.key) ?? node.key});

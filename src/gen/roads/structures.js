@@ -109,7 +109,7 @@ export function planStructures(network,far,{rails=[]}={},box=null) {
     nodeVar.set(node.key,id);
     for (const run of runs) {
       let last=id;
-      run.vars=[id];
+      run.vars=[id];run.node=node.key;
       for (let k=1;k<run.line.length;k++) {
         const v=variable(run.line[k].y,true);
         join(last,v,SPACING);
@@ -125,6 +125,18 @@ export function planStructures(network,far,{rails=[]}={},box=null) {
     const list=samples(edge.points,SPACING),vars=list.map((p,i)=>i===0?nodeOf(edge.a):i===list.length-1?nodeOf(edge.b):variable(far(p.x,p.z)));
     for (let i=1;i<vars.length;i++) join(vars[i-1],vars[i],list[i].s-list[i-1].s);
     profiles.set(edge,{list,vars});
+  }
+  // Abutments side by side are one abutment: a notch under one of them is not a step between them.
+  const ends=bridges.flatMap(e=>[[e,e.a],[e,e.b]]).filter(([,n])=>fixed[nodeVar.get(n.key)]);
+  for (let i=0;i<ends.length;i++) for (let j=i+1;j<ends.length;j++) {
+    const [[e,n],[o,m]]=[ends[i],ends[j]],u=nodeVar.get(n.key),v=nodeVar.get(m.key);
+    if (u===v || Math.hypot(n.x-m.x,n.z-m.z)>nominal(e)+nominal(o) || (e.level || 1)!==(o.level || 1) || Math.abs(y[u]-y[v])>2.6) continue;
+    const top=Math.max(y[u],y[v]);
+    for (const [at,key] of [[u,n.key],[v,m.key]]) for (const run of approaches) if (run.node===key) run.line.forEach((p,k)=>{
+      const id=run.vars[k];
+      if (k) y[id]=p.y=Math.max(p.y,p.y+(top-y[at])*Math.max(0,1-p.s/24));
+    });
+    y[u]=y[v]=top;
   }
   // Ground the survey shows beneath must stay beneath.
   for (const {list,vars} of profiles.values()) {
@@ -211,7 +223,7 @@ export function planStructures(network,far,{rails=[]}={},box=null) {
     return y[vars[i]]+(y[vars[i+1]]-y[vars[i]])*(u-i);
   };
   // Start every free run from its fixed ends, not from the river bed.
-  const ends=[...nodeVar.values()].filter(i=>fixed[i]).map(i=>y[i]),mean=ends.length?ends.reduce((a,b)=>a+b,0)/ends.length:0;
+  const known=[...nodeVar.values()].filter(i=>fixed[i]).map(i=>y[i]),mean=known.length?known.reduce((a,b)=>a+b,0)/known.length:0;
   for (const i of free) y[i]=Math.max(mean,low[i]);
   relax();
   for (let round=0;round<4 && overDeck.length;round++) {
@@ -282,14 +294,15 @@ export function gradeApproaches(out,lattice,approaches,box,edges=[]) {
     if (a.line.length<2) continue;
     const f=a.line[0],list=[{x:f.x-f.dx*7,z:f.z-f.dz*7,s:-7,y:f.y-.7},...a.line],reach=a.line.at(-1).s;
     if (!list.some(p=>p.x>box[0] && p.x<box[2] && p.z>box[1] && p.z<box[3])) continue;
-    const kin=o=>o===a.edge || o.a===a.edge.a || o.a===a.edge.b || o.b===a.edge.a || o.b===a.edge.b;
+    const beside=new Set(approaches.filter(q=>q!==a && Math.hypot(q.line[0].x-f.x,q.line[0].z-f.z)<26 && Math.abs(q.line[0].y-f.y)<1.5).map(q=>q.edge));
+    const kin=o=>beside.has(o) || o===a.edge || o.a===a.edge.a || o.a===a.edge.b || o.b===a.edge.a || o.b===a.edge.b;
     const strangers=edges.filter(o=>!o.bridge && !kin(o) && list.some(p=>p.x>o.box[0]-o.half-12 && p.x<o.box[2]+o.half+12 && p.z>o.box[1]-o.half-12 && p.z<o.box[3]+o.half+12));
     alongRibbon(list,a.half+7.5,lattice,(o,x,z,d,s,u)=>{
       let k=(1-smooth(a.half+1.5,a.half+7.5,d))*(s<0?1-smooth(2.5,7,-s):1-smooth(Math.min(10,reach*.4),Math.max(6,reach),s));
       if (k<=0) return;
       const target=blend(list,u);
       // A street running below keeps its own grade.
-      if (strangers.some(q=>project(q.points,x,z).distance<q.half+2)) k*=1-smooth(.3,1.2,Math.abs(target-out[o]));
+      if (strangers.length && Math.abs(target-out[o])>.3 && strangers.some(q=>x>q.box[0]-q.half-2 && x<q.box[2]+q.half+2 && z>q.box[1]-q.half-2 && z<q.box[3]+q.half+2 && project(q.points,x,z).distance<q.half+2)) k*=1-smooth(.3,1.2,Math.abs(target-out[o]));
       const held=sums.get(o) ?? [0,0,0];
       held[0]+=target*k;held[1]+=k;held[2]=Math.max(held[2],k);
       sums.set(o,held);

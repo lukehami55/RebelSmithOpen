@@ -83,7 +83,10 @@ export function generateGround(tile) {
   const toCurbed=distanceTo(curbed,v=>v===1),toPlain=distanceTo(plain,v=>v===1),either=createGrid(area,1,Uint8Array);
   for (let i=0;i<either.data.length;i++) either.data[i]=curbed.data[i] || plain.data[i];
   // Where uncurbed road runs into curbed pavement the curb tapers away along the outline.
-  const kerbed=sampler(toCurbed),plainly=sampler(toPlain),kerb=(x,z)=>Math.max(0,Math.min(1,(plainly(x,z)-kerbed(x,z)+.4)/2.4));
+  const kerbed=sampler(toCurbed),plainly=sampler(toPlain),decked=createGrid(area,1,Uint8Array);
+  for (const e of structures.edges) if (overlaps(e.box,area,e.half+2)) fill(clip.corridor(e.points,e.half+.6,{cap:'square'}),decked,1);
+  // No curb runs on beneath a deck.
+  const under=cellAt(decked),kerb=(x,z)=>under(x,z)?0:Math.max(0,Math.min(1,(plainly(x,z)-kerbed(x,z)+.4)/2.4));
   const outside=sampler(distanceTo(either,v=>v===1)),inside=sampler(distanceTo(either,v=>v===0)),open=sampler(distanceTo(openings,v=>v===1));
   const near=(x,z)=>{const o=outside(x,z);return o>1.2?o-.5:o-inside(x,z);};
   const signed=signedDistance(regions.pavement,area,4,near);

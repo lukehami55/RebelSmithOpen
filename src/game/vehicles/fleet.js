@@ -310,7 +310,7 @@ export function createFleet(scene,{scale=1}={}) {
     }
     return list;
   }
-  return {group,add,remove,update,addPacket,pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),
+  return {group,add,remove,update,addPacket,pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
     removePacket(list) {list.forEach(remove);},
     counts() {return Object.fromEntries(Object.entries(tiers).map(([k,t])=>[k,[t.near.count,t.mid.count,t.low.count]]));},
     /** Blacken and wreck a vehicle for good. */

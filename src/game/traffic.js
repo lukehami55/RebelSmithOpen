@@ -393,6 +393,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     explode,flee,ghost,
     scare(x,z,t=8) {alarm=t;alarmX=x;alarmZ=z;},
     reset() {for (const c of [...cars]) if (c.lane && !c.kept) drop(c);seeded=false;},
+    /** Another place: nobody left here follows. */
+    clear() {for (const c of [...cars]) drop(c);seeded=false;},
     /** A tile came back: cars that left it must not leave their colliders behind. */
     tileAdded(tile) {for (const c of tile.colliders ?? []) if (c.kind==='car' && c.ring) {const x=c.ring.reduce((s,p)=>s+p[0],0)/c.ring.length,z=c.ring.reduce((s,p)=>s+p[1],0)/c.ring.length;if (fleet.taken(x,z)) c.gone=true;}},
     setEnabled(v) {enabled=v;},

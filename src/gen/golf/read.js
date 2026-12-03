@@ -84,15 +84,18 @@ function look(tile,course,out) {
       if (out.bunkers.some(p=>inBox(p.box,x,z,6) && ringDistance(x,z,p.outer)<8+Math.sqrt(k.area)*.4)) continue;
       // A crisp rim: two metres out it is already grass.
       const set=new Set(k.cells);
-      let rim=0,crisp=0,leaf=0;
+      let rim=0,crisp=0,leaf=0,own=0,around=0,drab=0;
       for (const o of k.cells) for (const [a,b] of [[2,0],[-2,0],[0,2],[0,-2]]) {
         const i=o%cols+a,j=Math.floor(o/cols)+b,q=j*cols+i;
         if (i<0 || j<0 || i>=cols || j>=rows || set.has(q) || Number.isNaN(lum[q])) continue;
-        rim++;
+        rim++;own+=lum[o];around+=lum[q];
         if (lum[o]-lum[q]>15) crisp++;
         if (veg[q]>veg[o]+.06) leaf++;
       }
-      if (rim<8 || crisp<rim*.58 || leaf<rim*.55) continue;
+      for (const o of k.cells) drab+=grey[o];
+      // Parched turf is tan and fades out; sand is pale and stops.
+      const gain=(own-around)/Math.max(1,rim),sharp=crisp/Math.max(1,rim),pale=k.cells.reduce((q,o)=>q+lum[o],0)/k.cells.length>195;
+      if (rim<8 || leaf<rim*.55 || drab/k.cells.length>.32 || !(sharp>.78 && gain>33 || pale && sharp>.72 && gain>24)) continue;
       // A beach is not a bunker.
       if ([...v.water,...out.water].some(p=>inBox(p.box,x,z,12) && (insideShape(x,z,p) || ringDistance(x,z,p.outer)<Math.sqrt(k.area)*.5+3))) continue;
       // Path and road crossings are bright too.

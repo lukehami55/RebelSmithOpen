@@ -11,6 +11,9 @@ const GROUND=new Set(['ground','street','deck','lot','driveAsphalt','driveConcre
 // What the player feels underfoot, from the material drawn there.
 const SURFACE={street:'road',deck:'road',gutter:'road',lot:'parking',driveAsphalt:'driveway',driveConcrete:'driveway',trail:'path',bed:'water',bedDeep:'water',poolShell:'water',waterDock:'path',curb:'sidewalk',recSurface:'sidewalk'};
 
+// Courts, infields and turf by the pattern code their surface carries (recreation/palette.js).
+const FINISH={6:'dirt',7:'dirt',9:'sand',10:'grass',11:'grass',12:'gravel',13:'deck',15:'grass',16:'grass',17:'grass'};
+
 // Hit points of things that can be knocked down.
 const TOUGHNESS={'sign.stop':30,'sign.street':30,'sign.speed':30,'sign.bus':30,mailbox:25,hydrant:60,'lamp.residential':90,bin:20,bench:40};
 
@@ -263,7 +266,7 @@ export class World {
     const tile=this.tileAt(x,z);
     if (!tile) return this.distantGround(x,z);
     const hit=sampleSurface(tile,x,z,yHint);
-    if (hit) hit.surface=SURFACE[hit.surface] ?? hit.surface;
+    if (hit) hit.surface=FINISH[Math.round(hit.finish)] ?? SURFACE[hit.surface] ?? hit.surface;
     return hit;
   }
   /** The far terrain, where the tile is still being made. */

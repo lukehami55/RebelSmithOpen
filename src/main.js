@@ -122,6 +122,7 @@ shell.setControls([...game.controls.map(([action,controller,keyboard])=>({action
 if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();
 const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
 const life=createWaterLife({scene,world,camera,assets:game.assets,fx:game.waterFx,time});
+if (game.haze) game.haze.pass=view.addEffect(game.haze.effect);
 let modelsReady=false;
 game.ready.then(()=>{modelsReady=true;},error=>{console.error(error);modelsReady=true;});
 

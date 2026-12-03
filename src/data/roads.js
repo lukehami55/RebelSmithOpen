@@ -105,6 +105,11 @@ function gather(tiles,origin,near) {
 }
 
 const flagged=(tags,name)=>[...list(tags.road_flags),...list(tags.rail_flags)].filter(r=>r.values?.includes(name)).map(r=>r.between ?? [0,1]);
+// The stretches of a segment that are bridges, or all of it while it is still cut.
+function spanLines(e) {
+  return e.lines??=(e.whole?e.tags.spans.map(([a,b])=>{const l=lengthOf(e.chains[0].points);return slice(e.chains[0].points,a*l,b*l);}):e.chains.map(c=>c.points))
+    .filter(p=>p.length>1).map(points=>({points,box:extent(points)}));
+}
 const joints=new WeakMap();
 const connectorsOf=tags=>{let c=joints.get(tags);if (!c) joints.set(tags,c=list(tags.connectors).map(c=>({id:c.connector_id,at:Number(c.at)})));return c;};
 
@@ -131,7 +136,7 @@ export async function loadSegments(source,padded,origin,geoBox,context,{whole=tr
         for (const o of at.get(c.id) ?? []) if (o.e!==e && overlaps(o.e.box,reach) &&
           o.e.tags.spans.some(([p,q])=>o.at>=p-1e-6 && o.at<=q+1e-6)) add(o.e);
       }
-      if (spans.has(e)) for (const o of spans) if (!need.has(o.id) && overlaps(o.box,e.box,12) && overlaps(o.box,reach) && e.chains.some(a=>o.chains.some(b=>bears(a.points,b.points)))) add(o);
+      if (spans.has(e)) for (const o of spans) if (!need.has(o.id) && overlaps(o.box,e.box,12) && overlaps(o.box,reach) && spanLines(e).some(a=>spanLines(o).some(b=>overlaps(a.box,b.box,12) && bears(a.points,b.points)))) add(o);
     }
     if (!wanted.size) break;
     let grew=false;

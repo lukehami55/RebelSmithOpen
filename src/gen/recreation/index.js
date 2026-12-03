@@ -37,7 +37,7 @@ export function generateRecreation(tile) {
   const plan=recreationPlan(tile),furniture=planFurniture(tile,plan),near=plan.recipes.filter(r=>touches(r,tile.bounds)).map(r=>offPavement(r,tile));
   // Where later kits must not plant: playing surfaces, mapped or found.
   tile.playOutlines=plan.recipes.filter(r=>/field|golf|diamond|track/.test(r.kind)).flatMap(r=>[...(r.kind==='field' && r.outline?[r.outline]:[]),...r.regions.map(g=>({outer:g.outer,holes:g.holes ?? []}))])
-    .concat(plan.recipes.filter(r=>r.kind==='disc').flatMap(r=>r.pieces.map(p=>({outer:circleRing(p.x,p.z,p.kind==='golf.discTee'?2.6:2,12),holes:[]})))).map(p=>({...p,box:boundsOf(p.outer)}));
+    .concat(plan.recipes.filter(r=>r.kind==='disc').flatMap(r=>r.pieces.map(p=>({outer:circleRing(p.x,p.z,p.kind==='golf.discTee'?4.4:3.8,14),holes:[]})))).map(p=>({...p,box:boundsOf(p.outer)}));
   const out=assemble([...near,furniture],tile);
   out.meta.pitches=auditPitches(tile,plan);
   return out;
@@ -46,7 +46,7 @@ export function generateRecreation(tile) {
 function offPavement(r,tile) {
   if (!tile.surfaceAt || !r.fences.length || r.kind==='fence') return r;
   const fences=r.fences.map(run=>{
-    const spans=run.spans.map((s,k)=>({...s,k})).filter(({a,b})=>[0,.5,1].every(t=>!/road|parking|driveway|water/.test(tile.surfaceAt(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t))));
+    const spans=run.spans.map((s,k)=>({...s,k})).filter(({a,b})=>[0,.5,1].every(t=>!/road|parking|driveway|water|pool/.test(tile.surfaceAt(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t))));
     const on=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<.02;
     return spans.length===run.spans.length?run:{...run,spans,posts:run.posts.filter(p=>spans.some(s=>on(s.a,p) || on(s.b,p)))};
   }).filter(run=>run.spans.length);

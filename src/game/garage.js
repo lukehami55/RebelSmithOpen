@@ -94,7 +94,7 @@ export function createGarage({scene,world,assets,effects,events,fleet,traffic,bu
       const [w,n,e,s]=tile.bounds;
       for (const v of live) if (v.state.x>w-4 && v.state.x<e+4 && v.state.z>n-4 && v.state.z<s+4) v.settle(()=>rescue(v.state.x,v.state.z));
     },
-    reset() {for (const v of [...live]) if (!v.hero) release(v);active=hero;},
+    reset() {for (const v of [...live]) if (!v.hero) release(v);active=hero;hero.door=0;},
     dispose() {live.forEach(v=>v.dispose());},
   };
 }

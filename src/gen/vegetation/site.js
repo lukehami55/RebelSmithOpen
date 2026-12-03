@@ -57,6 +57,12 @@ export function buildSite(tile) {
     kindAt(x,z) {const k=grid.index(x,z);return k<0?FREE:kind[k];},
     cropAt(x,z) {const k=grid.index(x,z);return k>=0 && crop[k]===1;},
     roofAt(x,z) {const k=grid.index(x,z);return k<0?16:roofDistance[k];},
+    /** Playing surfaces found after the ground was read: {outer,holes,box}. Roofs, water and rails keep their own code. */
+    addPlay(list) {
+      const mark=new Uint8Array(grid.size);
+      for (const p of list) if (p.outer?.length>2 && touches(p.box)) fillPolygon(grid,mark,rings(p),1);
+      for (let k=0;k<mark.length;k++) if (mark[k] && kind[k]<PLAY) kind[k]=PLAY;
+    },
     /** Is this point open ground at all? */
     open(x,z) {
       const k=grid.index(x,z);

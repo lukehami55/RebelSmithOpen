@@ -19,6 +19,12 @@ function radial() {
 export function createGlow(scene,{light=false}={}) {
   const map=radial(),geometry=new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
   const material=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-5,polygonOffsetUnits:-5});
+  material.onBeforeCompile=s=>{ // depth a little nearer, so a flat card lights ground that is not quite flat
+    s.vertexShader=s.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+    vec4 nearer=projectionMatrix*vec4(mvPosition.xyz*max(.5,1.-.8/max(length(mvPosition.xyz),.5)),1.);
+    if (nearer.w>0.) gl_Position.z=nearer.z/nearer.w*gl_Position.w;`);
+  };
+  material.customProgramCacheKey=()=>'game-glow';
   const pools=new THREE.InstancedMesh(geometry,material,POOLS);
   pools.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(POOLS*3),3);
   Object.assign(pools,{frustumCulled:false,count:0,renderOrder:4,name:'fire light'});
@@ -42,6 +48,8 @@ export function createGlow(scene,{light=false}={}) {
     },
     flash(x,y,z,radius,life,rgb,power=1) {flashes.push({x,y,z,radius,life,t:0,rgb,power});if (flashes.length>10) flashes.shift();},
     shock(x,y,z,size) {waves.push({x,y,z,size,t:0});if (waves.length>SHELLS) waves.shift();},
+    /** What burns now, for the haze. */
+    get hot() {return fires.values();},
     update(dt,camera,world) {
       clock+=dt;
       const night=env.uNight.value;
@@ -61,7 +69,7 @@ export function createGlow(scene,{light=false}={}) {
         f.k+=((f.seen>.2?0:f.want)-f.k)*Math.min(1,dt*3);
         if (f.seen>2 && f.k<.02) {fires.delete(key);continue;}
         const fl=.78+.14*Math.sin(clock*11+f.seed)+.1*Math.sin(clock*23.7+f.seed*2)+.07*Math.sin(clock*41+f.seed*5),k=f.k*fl*(.1+.9*night);
-        put(f.x+Math.sin(clock*7+f.seed)*.12,f.y,f.z+Math.cos(clock*9+f.seed)*.12,f.radius*(1+.5*night),.62*k,.25*k,.07*k);
+        put(f.x+Math.sin(clock*7+f.seed)*.12,f.y,f.z+Math.cos(clock*9+f.seed)*.12,f.radius*(1+.5*night),.26*k,.1*k,.026*k);
         const near=k*f.radius/(8+camera.position.distanceTo(p.set(f.x,f.y,f.z)));
         if (near>top) {top=near;best.set(f.x,f.y+.6,f.z);if (lamp) lamp.userData.k=f.k*fl*f.radius*(.35+.65*night);}
       }
@@ -71,7 +79,7 @@ export function createGlow(scene,{light=false}={}) {
         f.t+=dt;
         const u=f.t/f.life;
         if (u>=1) {flashes.splice(i,1);continue;}
-        const k=(1-u)*(1-u)*f.power*(.1+.9*night);
+        const k=(1-u)*(1-u)*f.power*(.1+.35*night);
         put(f.x,f.y,f.z,f.radius,f.rgb[0]*k,f.rgb[1]*k,f.rgb[2]*k);
         if (k*f.radius>flash) {flash=k*f.radius;if (lamp && flash>(lamp.userData.k ?? 0)) best.set(f.x,f.y+.5,f.z);}
       }
@@ -90,7 +98,7 @@ export function createGlow(scene,{light=false}={}) {
       shells.count=w;
       if (w) {shells.instanceMatrix.needsUpdate=true;aFade.needsUpdate=true;}
       if (lamp) {
-        const want=Math.max(top>0?(lamp.userData.k ?? 0)*6:0,flash*14);
+        const want=Math.max(top>0?(lamp.userData.k ?? 0)*(3-2*night):0,flash*(9-6*night));
         lamp.position.lerp(best,Math.min(1,dt*(want>lamp.intensity?30:8)));
         lamp.intensity+=(want-lamp.intensity)*Math.min(1,dt*18);
         lamp.userData.k=0;

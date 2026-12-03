@@ -1,6 +1,6 @@
 // WebAudio: layered engine, tyres, wind, rotors, footsteps, weapons, crashes and ambience.
 // Everything is synthesised locally. Starts on the first user gesture.
-import {engineLoop,hornLoop,oneShot,pink,rotorLoop} from './audio/synth.js';
+import {KINDS,engineLoop,hornLoop,oneShot,pink,rotorLoop} from './audio/synth.js';
 import {clamp,lerp,smoothstep} from './core/math.js';
 
 const GAIN={magOut:.5,magIn:.62,tap:.4,bolt:.62,draw:.34,holster:.32,door_open:.5,glass:.6,crumble:1.25,crackle:.5,thump:.8,timber:.7,zap:.5,rustle:.4,splash:.75,stroke:.4,shot:.62,dry:.4,reload:.42,rocket:.75,boom:1.15,incoming:.5,crash:.8,wood:.7,pole:.6,wall:.8,land:.75,ping:.3,thud:.3,stone:.35,hard:.34,grass:.36,gravel:.36,step_wood:.36,water:.4,door:.55,ignition:.6,body:.6,honk:.5,bump:.5,hiss:.3,tick:.3,confirm:.4,chirp1:.1,chirp2:.09,chirp3:.09};
@@ -58,17 +58,29 @@ export function createAudio({enabled=true,master=.8}={}) {
   }
   const set=(param,v,t=.06)=>param.setTargetAtTime(v,ctx.currentTime,t);
   function apply() {if (N) {set(N.out.gain,muted?0:level*level*1.25,.05);set(N.game.gain,paused?0:1,.05);}}
+  // Long sounds take tens of milliseconds to render: a worker makes them all before they are needed.
+  let worker=null;
+  function render() {
+    try {
+      worker=new Worker(new URL('./audio/synth-worker.js',import.meta.url),{type:'module'});
+      worker.onmessage=({data:{key,data}})=>{if (!ctx) return;const b=ctx.createBuffer(1,data.length,ctx.sampleRate);b.getChannelData(0).set(data);buffers.set(key,b);};
+      const first=['shot','boom','crash','crumble','glass','timber','crackle','splash'];
+      worker.postMessage({rate:ctx.sampleRate,kinds:[...first,...KINDS.filter(k=>!first.includes(k) && k in GAIN)]});
+    } catch {worker=null;}
+  }
   function unlock() {
     try {
-      if (!ctx) {const C=globalThis.AudioContext ?? globalThis.webkitAudioContext;if (!C) return;ctx=new C();build();}
+      if (!ctx) {const C=globalThis.AudioContext ?? globalThis.webkitAudioContext;if (!C) return;ctx=new C();build();render();}
       if (ctx.state==='suspended') ctx.resume().catch(()=>{});
     } catch {ctx=null;}
   }
   /** Play a one-shot; with x,y,z it is placed in the world. */
   function play(kind,{gain=1,rate=1,x=null,y=0,z=0}={}) {
     if (!ctx || ctx.state!=='running' || muted || paused || voices.size>26 || !(kind in GAIN)) return;
+    const variant=Math.random()*3|0,key=kind+variant;
+    if (worker && !buffers.has(key)) return; // still being rendered
     const s=ctx.createBufferSource();
-    s.buffer=buffer(kind+(Math.random()*3|0),()=>oneShot(kind,ctx.sampleRate,Math.random()*3|0));
+    s.buffer=buffer(key,()=>oneShot(kind,ctx.sampleRate,variant));
     s.playbackRate.value=rate*(.96+Math.random()*.08);
     const g=ctx.createGain();
     let v=GAIN[kind]*gain,tail=g;
@@ -138,6 +150,6 @@ export function createAudio({enabled=true,master=.8}={}) {
     setPaused(v) {paused=v;apply();},
     setLevel(v) {level=clamp(v,0,1);apply();},
     get running() {return ctx?.state==='running';},
-    dispose() {ctx?.close().catch(()=>{});ctx=null;N=null;},
+    dispose() {worker?.terminate();ctx?.close().catch(()=>{});ctx=null;N=null;},
   };
 }

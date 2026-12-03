@@ -30,7 +30,7 @@ export function createBurner({effects,events}) {
       if (b.hp<=0) this.ignite(f,r(1.6,5));
       else if (b.hp<16 && !f.lit) {f.slow=(f.slow ?? 0)+dt;if (f.slow>4) {f.slow=0;if (R()<.5) this.ignite(f,r(7,11));}}
       if (b.hp<58) { // smoke from the bonnet: grey steam first, then black
-        const d=1-b.hp/58;
+        const d=clamp(1-b.hp/58,0,1);
         f.wisp+=dt;
         const every=.16-.09*d;
         while (f.wisp>every) {

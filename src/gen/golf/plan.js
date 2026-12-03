@@ -30,7 +30,8 @@ export function planGolf(obs,tile) {
   for (const p of obs.tees) if (near(p)) out.push(...tee(p));
   for (const p of obs.fairways) if (near(p)) {
     const outer=soften(p.outer,p.seen?0:2,-.2),shape={outer,holes:(p.holes ?? []).map(h=>soften(h,1))},f=rectFrame(outer);
-    const r=base('golf',p.id,{part:'fairway',regions:[{kind:'green',...shape,finish:`fairway@${along(f)}`}]});
+    const r=base('golf',p.id,{part:'fairway',regions:[{kind:'green',...shape,finish:`fairway@${p.seen?45:along(f)}`}]});
+    // A fairway read from the picture is cut off where a tile stops looking, so its stripes may not follow its outline.
     for (const s of grow({outer,holes:[]},1.5)) r.regions.push({kind:'green',...s,finish:'semi'});
     out.push(r);
   }
