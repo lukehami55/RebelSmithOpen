@@ -139,6 +139,7 @@ function open(next) {
   origin=computeWorldOrigin(next.lat,next.lon,next.name);
   setHour(sky.hour);
   state='loading';
+  warmed=null;
   startedAt=performance.now();
   game.setPaused(true);
   shell.loading(next);
@@ -189,7 +190,15 @@ addEventListener('keydown',event=>{
 addEventListener('blur',()=>{if (!qa) pause();});
 
 // --- loading -----------------------------------------------------------------
+// Shaders compile in the background while the place is built, then once more when all of it stands.
+let warming=null,warmedAt=0,warmed=null;
+function warm(now) {
+  if (warming || now-warmedAt<2500 || world.tiles.size<3) return;
+  warmedAt=now;
+  warming=view.warm().catch(error=>console.warn('compile',error)).finally(()=>{warming=null;});
+}
 function updateLoading(now) {
+  warm(now);
   const need=world.needed(0,0),done=[...need].filter(k=>world.tiles.has(k)).length;
   const far=horizon.needed(0,0,2400),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
   const elapsed=(now-startedAt)/1000;
@@ -199,7 +208,11 @@ function updateLoading(now) {
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
     note:stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':elapsed>25?'Survey services are slow right now. Still building.':''});
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6;
-  if (modelsReady && world.tiles.size && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !horizon.queue.length && !instancer.dirty.size) play();
+  if (modelsReady && world.tiles.size && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !horizon.queue.length && !instancer.dirty.size) {
+    if (!warmed) warmed={at:now,done:false,key:opened,job:Promise.resolve(warming).then(()=>view.warm()).catch(()=>{}).then(()=>{if (warmed) warmed.done=true;})};
+    // A driver that never reports must not keep the player waiting.
+    if (warmed.done || now-warmed.at>25000) {warmed=null;play();}
+  }
 }
 
 // --- frame -------------------------------------------------------------------

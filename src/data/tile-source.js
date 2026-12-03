@@ -52,7 +52,7 @@ export class TileSource {
     for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
     early?.({bounds,origin,vectors,rawHeight:latticeSampler({bounds:padded,side,step:DEM_STEP,heights:terrain.heights})});
     // A deck is graded from abutment to abutment, so the ground under the whole of it is read.
-    const spans=[padded,...structureBoxes([...vectors.roads,...vectors.rails],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];
+    const spans=[padded,...structureBoxes([...vectors.roads,...vectors.rails,...vectors.paths],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];
     const far=blockSampler([...new Set((await Promise.all(spans.map(box=>this.elevation.cover(box,origin,signal)))).flat())]);
     const images=await Promise.all(blocks.values());
     const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing};
