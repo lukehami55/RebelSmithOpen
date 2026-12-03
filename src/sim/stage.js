@@ -1,0 +1,152 @@
+// The same world the game draws (renderer, sky, kits, streaming), without its player, traffic or combat.
+import * as THREE from 'three';
+import {computeWorldOrigin} from '../data/geography.js';
+import {regionAt} from '../core/region.js';
+import {createSky,DEFAULT_HOUR} from '../render/sky.js';
+import {createSun} from '../render/sun.js';
+import {loadGroundTextures} from '../render/textures.js';
+import {createGroundMaterials} from '../render/ground-materials.js';
+import {createWaterMaterial} from '../render/water.js';
+import {createWaterMirror} from '../render/water-mirror.js';
+import {createWaterMaterials,createWaterPrototypes} from '../gen/water/prototypes.js';
+import {createView} from '../render/view.js';
+import {Instancer} from '../render/instancer.js';
+import {createProps} from '../render/props.js';
+import {createBuildingMaterials} from '../gen/buildings/materials.js';
+import {createBuildingKinds} from '../gen/buildings/prototypes.js';
+import {createRecreationMaterials} from '../gen/recreation/materials.js';
+import {pieceFactories} from '../gen/recreation/pieces.js';
+import {createRailKinds,createRailMaterials} from '../gen/rails/materials.js';
+import {createVegetationPrototypes} from '../gen/vegetation/prototypes.js';
+import {VegetationLod} from '../gen/vegetation/lod.js';
+import {createGrass} from '../gen/vegetation/grass.js';
+import {env} from '../render/environment.js';
+import {createLamps} from '../render/lamps.js';
+import {createFleet} from '../game/vehicles/fleet.js';
+import {TILE,World} from '../world/world.js';
+import {Horizon} from '../world/horizon.js';
+
+// Every kit of pieces there is: one added to src/gen appears here without being named.
+const KITS=import.meta.glob('../gen/*/pieces.js',{eager:true});
+const piecesOf=factories=>Object.assign({},...Object.values(KITS).flatMap(kit=>Object.entries(kit).filter(([name,f])=>/^create\w+Prototypes$/.test(name) && typeof f==='function').map(([,f])=>f(factories))));
+
+/** Is a tile about the start, the target or the way between them? */
+function onLine(key,{x,z}) {
+  const [tx,tz]=key.split(',').map(Number);
+  for (let i=0;i<=24;i++) {
+    const px=x*i/24,pz=z*i/24;
+    if (Math.hypot(Math.max(tx*TILE-px,0,px-(tx+1)*TILE),Math.max(tz*TILE-pz,0,pz-(tz+1)*TILE))<90) return true;
+  }
+  return false;
+}
+
+export async function createStage({canvas,settings,tier,base,radius=0}) {
+  const view=createView(canvas,settings,tier),{renderer,scene,camera}=view,time={value:0};
+  const sky=await createSky(renderer,scene,{url:`${base}assets/sky/daylight.hdr`});
+  const sun=createSun(scene,sky.light.direction,tier.shadows);
+  const ground=createGroundMaterials(await loadGroundTextures(renderer,`${base}assets/ground/`));
+  const reflects=settings.quality==='high';
+  const materials={...createRailMaterials(),water:createWaterMaterial(time,{mirror:reflects}),...createWaterMaterials(time,{mirror:reflects}),
+    ...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
+  const props=createProps(),factories=pieceFactories();
+  const plants=new VegetationLod({scene,prototypes:await createVegetationPrototypes({renderer,quality:settings.quality,base:`${base}assets/vegetation/`})});
+  plants.setHorizon(tier.radius-150,tier.radius-10);
+  plants.setFarLimit(2300,2900);
+  plants.measureSky=function() {
+    this.environment=scene.environment;this.intensity=scene.environmentIntensity;
+    [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].forEach((n,i)=>sky.probe.sh.getIrradianceAt(new THREE.Vector3(...n),this.prototypes.uniforms.uSky.value[i]).multiplyScalar(sky.probe.intensity));
+  };
+  const minAmbient=plants.prototypes.uniforms.uMinAmbient.value.clone();
+  let origin=null,vx=0,vz=0,px=0,pz=0;
+  function setHour(hour) {
+    sky.setHour(hour,origin?.centerLat ?? 40);
+    sun.set(sky.light.direction,sky.light.colour,sky.light.intensity);
+    view.light(sky);
+    plants.setSun(sky.light.direction);
+    plants.prototypes.uniforms.uMinAmbient.value.copy(minAmbient).multiplyScalar(1-sky.night*.9);
+    plants.measureSky();
+  }
+  setHour(settings.hour || DEFAULT_HOUR);
+
+  const fleet=createFleet(scene),parked=new Map();
+  const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(materials),...piecesOf(factories),...createRailKinds(),...createWaterPrototypes(time)},{
+    'car.parked':{
+      add(key,packet) {if (!parked.has(key)) parked.set(key,[]);parked.get(key).push(fleet.addPacket(packet));},
+      remove(key) {for (const group of parked.get(key) ?? []) fleet.removePacket(group);parked.delete(key);},
+    },
+    'veg:':plants.external(),
+  });
+  const world=new World({scene,renderer,ground,materials,instancer,radius:radius || tier.radius});
+  const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
+  const lamps=createLamps({scene,instancer,world,renderer});
+  const grass=createGrass({quality:settings.quality,world:{
+    heightAt:(x,z)=>world.groundAt(x,z)?.y ?? 0,
+    tintAt:(x,z)=>{const c=world.coverAt(x,z);return c?[...c.tint,c.class]:[.1,.14,.05,0];},
+    clearanceAt:(x,z)=>world.groundAt(x,z)?.surface==='ground'?1:0,
+  }});
+  scene.add(grass.object);
+  world.onTile((kind,tile)=>{const p=camera.position,b=tile.bounds;if (p.x>b[0]-80 && p.x<b[2]+80 && p.z>b[1]-80 && p.z<b[3]+80) grass.invalidate();});
+  const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
+  world.plants=plants;
+
+  // Shaders compile in the background while the place is built, then once more when all of it stands.
+  let warming=null,warmedAt=0,warmed=null,startedAt=0;
+  const forward=new THREE.Vector3(),focus=new THREE.Vector3();
+  return {
+    view,renderer,scene,camera,world,horizon,time,sky,
+    get origin() {return origin;},
+    open(place) {
+      origin=computeWorldOrigin(place.lat,place.lon,place.name);
+      view.air?.(regionAt(origin.centerLat,origin.centerLon));
+      setHour(sky.hour);
+      warmed=null;startedAt=performance.now();
+      vx=vz=px=pz=0;
+      plants.resetFelled?.();
+      world.open(origin);
+      horizon.open();
+    },
+    /** {fraction, note, ready}: how much of the place around the origin stands. Slow services may leave gaps, but never along the line to the target. */
+    loading(now,target) {
+      if (!warming && now-warmedAt>=2500 && world.tiles.size>=3) {warmedAt=now;warming=view.warm().catch(error=>console.warn('compile',error)).finally(()=>{warming=null;});}
+      const need=world.needed(0,0),done=[...need].filter(k=>world.tiles.has(k)).length,stuck=[...need].filter(k=>(world.failed.get(k)?.count ?? 0)>3).length;
+      const far=horizon.needed(0,0,2400),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
+      const elapsed=(now-startedAt)/1000,dead=stuck>need.size*.6;
+      const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6 && [...need].every(k=>world.tiles.has(k) || (world.failed.get(k)?.count ?? 0)>3 || !onLine(k,target));
+      let ready=false;
+      if (world.tiles.size && (complete || enough) && !dead && !world.queue.length && !world.near?.wanted && !horizon.queue.length && !instancer.dirty.size) {
+        if (!warmed) {const mine=warmed={at:now,done:false};Promise.resolve(warming).then(()=>view.warm()).catch(()=>{}).then(()=>{mine.done=true;});}
+        // A driver that never reports must not keep the player waiting.
+        ready=warmed.done || now-warmed.at>25000;
+      }
+      return {fraction:done/need.size*.8+(far.size?farDone/far.size:1)*.2,ready,dead,
+        note:dead?'The survey services are not answering for this place. Try again shortly or choose another.':elapsed>25?'Survey services are slow right now. Still building.':`${done} of ${need.size} tiles`};
+    },
+    /** Streams around a point that may be moving fast (a ball in the air). */
+    update(at,dt,quick=false) {
+      vx+=((at.x-px)/dt-vx)*Math.min(1,dt*2);vz+=((at.z-pz)/dt-vz)*Math.min(1,dt*2);
+      px=at.x;pz=at.z;
+      if (Math.hypot(vx,vz)>200) vx=vz=0;
+      world.eye=camera.position;world.view=camera;world.quick=quick;
+      world.update(at.x,at.z,vx,vz);
+      horizon.update(at.x,at.z,vx,vz);
+      instancer.update(camera);
+    },
+    tick(now) {time.value=now/1000;env.uTime.value=time.value;props.clock.value=time.value;},
+    draw(dt) {
+      camera.getWorldDirection(forward);
+      forward.y=0;forward.normalize();
+      focus.copy(camera.position);
+      const g=world.groundAt(focus.x,focus.z);
+      if (g) focus.y=g.y+Math.min(30,Math.max(0,camera.position.y-g.y));
+      sun.update(focus,forward,world.castersDirty || instancer.changed);
+      world.castersDirty=instancer.changed=false;
+      sky.dome.position.copy(camera.position);
+      fleet.update(camera,dt,time.value);
+      lamps.update(camera,dt);
+      plants.update(camera,time.value);
+      grass.update(camera,time.value);
+      if (sun.cascades.every(c=>c.light.shadow.map)) mirror?.update();
+      view.render();
+    },
+  };
+}
