@@ -2,9 +2,12 @@
 // ?at=lat,lon&r=1 (tile radius)&lidar=0&lod=all|far&night=0..1&quality=balanced&frontage
 // Scripts drive it through window.bench.
 import * as THREE from 'three';
+import {settle} from '../src/gen/buildings/house.js';
+import {hydrate,isSlab} from '../src/gen/buildings/plan.js';
 import {TileSource,computeWorldOrigin} from '../src/data/tile-source.js';
 import {LidarSource} from '../src/data/lidar/index.js';
 import {createSky} from '../src/render/sky.js';
+import {env} from '../src/render/environment.js';
 import {createSun} from '../src/render/sun.js';
 import {generateGround} from '../src/gen/ground/index.js';
 import * as kit from '../src/gen/buildings/index.js';
@@ -149,7 +152,112 @@ function frame(shadows=true) {
   sky.dome.position.copy(camera.position);
   renderer.render(scene,camera);
 }
-window.bench={ready:true,marks,stats,plans,tiles,groups,heightAt,THREE,scene,camera,renderer,uniforms,materials,origin,only,frame,
+// Cameras are reconstructed from the generated porch and its actual grade.
+function jointViews() {
+  const sites=[];
+  for (const recipe of plans) {
+    if (!recipe.design?.porch?.roofed) continue;
+    const p=hydrate(recipe),q=p.design.porch,door=p.door;
+    if (!q?.roofed || q.arch || !door) continue;
+    const [cx,cz]=p.center,tile=tiles.find(t=>cx>=t.bounds[0] && cx<t.bounds[2] && cz>=t.bounds[1] && cz<t.bounds[3]);
+    if (!tile) continue;
+    const site=kit.houseFloor(tile,p.reg.ring,door,isSlab(tile.region)),{floor,design}=settle(p,site);
+    const [x0,z0,x1,z1]=q.rect,[x,z]=p.reg.frame.world((x0+x1)/2,(z0+z1)/2);
+    const nx=door.dirX,nz=door.dirZ,along=(door.x-x)*nz-(door.z-z)*nx;
+    const point=(s,o,y)=>[x+nz*s+nx*(o-q.depth/2),y,z-nx*s+nz*(o-q.depth/2)];
+    const grade=(s,o)=>{const [x,,z]=point(s,o,0);return tile.height(x,z);};
+    const y=design.storeys===1.5?Math.max(0,Math.min(.75,grade(along,.3)-floor+.35)):0;
+    const landing=floor+y-.04,gate=THREE.MathUtils.clamp(along,-q.w/2+.8,q.w/2-.8);
+    const drop=landing-grade(gate,q.depth+.3);
+    if (drop<.19 || !(q.railed || y+floor-grade(along,1.1)>.55)) continue;
+    const grades=p.reg.ring.map(([x,z])=>tile.height(x,z));
+    const slope=(Math.max(...grades)-Math.min(...grades))/Math.sqrt(p.f.area);
+    const w=q.style==='square'?.16:q.style==='brick'?.34:q.style==='craftsman'?.2:.13;
+    const inset=q.style==='craftsman'?.255:w/2+.06,edge=(gate>0?-1:1)*(q.w/2-inset);
+    const joint=(tag,s,o,h,dx,dy,dz,fov)=>({tag,id:p.id,hour:10.2,target:point(s,o,h),eye:point(s+dx,o+dz,h+dy),fov});
+    const shots=[joint('column-beam',edge,q.depth-inset,floor+q.eave-.22,1.05,-.44,2.2,41),
+      joint('rail-column',edge,q.depth-inset,landing+.91,1.25,.30,2,43)];
+    let n=0;
+    for(let i=0;i<4;i++) n=Math.min(16,Math.max(0,Math.ceil((landing-grade(gate,q.depth+n*.29))/.175)-1));
+    const toe=q.depth+n*.29;
+    shots.push(joint('stair-grade',gate,toe,grade(gate,toe)+.12,1.15,.74,2.26,44));
+    const id='b:'+p.id;
+    // Pick a long, horizontal metal bottom on this house's fitted gutter.
+    let best=null;
+    for (const g of groups) for (const m of g.children) {
+      const pkt=m.userData.packet;
+      if (pkt?.material!=='bldgDetail' || pkt.fade?.[1]!==110) continue;
+      const part=pkt.parts?.find(v=>v.id===id);
+      if (!part) continue;
+      for (let i=part.start;i<part.start+part.count;i+=3) {
+        const [a,b,c]=pkt.index.subarray(i,i+3),pos=pkt.position;
+        if (pkt.extra.aTrim.array[a*2]!==1 || Math.abs(pkt.normal[a*3+1])<32500) continue;
+        const A=[...pos.subarray(a*3,a*3+3)],B=[...pos.subarray(b*3,b*3+3)];
+        const length=Math.hypot(A[0]-B[0],A[2]-B[2]);
+        const tab=Math.abs(length-.032)<.001 && Math.abs(Math.hypot(pos[c*3]-B[0],pos[c*3+2]-B[2])-.108)<.002;
+        if (A[1]<floor+2 || (!tab && length<1.4)) continue;
+        const target=A.map((v,k)=>v*.84+B[k]*.16),score=Math.hypot(target[0]-door.x,target[2]-door.z)-(tab?1000:0);
+        if (!best || score<best.score) {
+          const dir=new THREE.Vector2(B[2]-A[2],A[0]-B[0]).normalize();
+          if (dir.x*(target[0]-cx)+dir.y*(target[2]-cz)<0) dir.negate();
+          best={score,tag:'gutter-fascia',id:p.id,hour:10.2,target,eye:[target[0]+dir.x*1.48+dir.y*.82,target[1]+(tab?.45:-.52),target[2]+dir.y*1.48-dir.x*.82],fov:40};
+        }
+      }
+    }
+    if (best) shots.push(best);
+    sites.push({id:p.id,slope,drop,lastRise:(landing-grade(gate,toe))/(n+1),shots});
+  }
+  sites.sort((a,b)=>a.slope-b.slope);
+  return sites.length?[sites[0],sites.at(-1)]:[];
+}
+// Track the same positions on front-facing glazing as the camera translates.
+function glassSamples(id) {
+  const out={},pos=new THREE.Vector3(),axis=new THREE.Vector3(),normal=new THREE.Vector3(),view=new THREE.Vector3();
+  for (const g of groups) for (const m of g.children) {
+    const p=m.userData.packet,part=p?.material==='bldgOpening' && p.parts?.find(q=>q.id==='b:'+id);
+    if (!part) continue;
+    for (let i=part.start;i<part.start+part.count;i+=6) {
+      const k=p.index[i],d=p.extra.aOpen.array,w=d[k*4],h=d[k*4+1],type=Math.floor(d[k*4+2]/256)%32;
+      if (type>5 && type!==17) continue;
+      pos.fromArray(p.position,k*3);
+      normal.fromArray(p.normal,k*3).normalize();
+      if (view.copy(camera.position).sub(pos).normalize().dot(normal)<.25) continue;
+      axis.set(normal.z,0,-normal.x);
+      for(let y=1;y<=5;y++) for(let x=1;x<=7;x++) {
+        const pt=pos.clone().addScaledVector(axis,(x-.32)*w/7-p.uv[k*2]);
+        pt.y+=(y-.31)*h/5-p.uv[k*2+1];
+        pt.project(camera);
+        if(Math.abs(pt.x)<.98 && Math.abs(pt.y)<.98 && pt.z<1 && pt.z>0) out[[k,x,y]]=[(pt.x*.5+.5)*innerWidth,(.5-pt.y*.5)*innerHeight];
+      }
+    }
+  }
+  return out;
+}
+window.bench={glassSamples,jointViews,ready:true,marks,stats,plans,tiles,groups,heightAt,THREE,scene,camera,renderer,uniforms,materials,origin,only,frame,
+  hour(h) {
+    sky.setHour(h,at[0]);
+    sun.set(sky.light.direction,sky.light.colour,sky.light.intensity);
+    scene.environmentIntensity=.8;
+    sky.probe.intensity=.7*sky.ambient;
+    renderer.toneMappingExposure=.78*sky.exposure;
+    uniforms.uNight.value=env.uNight.value;
+  },
+  profile() {
+    const tile=tiles.find(t=>t.tx===0 && t.tz===0);
+    const samples=[];
+    for (let i=0;i<20;i++) {
+      const start=performance.now(),result=kit.generateBuildings(tile);
+      if (result.meta.errors.length) throw Error(result.meta.errors[0]);
+      if (i>=5) samples.push(performance.now()-start);
+    }
+    const ids=new Set(tile.buildingPlan.buildings.filter(p=>p.owned && p.kind==='house' && p.design?.storeys===2).map(p=>'b:'+p.id));
+    const houses=Object.fromEntries([...ids].map(id=>[id,{all:0,near:0}]));
+    for (const m of groups.find(g=>g.userData.kind==='near' && g.children.some(m=>m.userData.packet?.parts?.some(part=>ids.has(part.id))))?.children ?? []) {
+      const p=m.userData.packet;
+      for (const part of p.parts ?? []) if (ids.has(part.id)) houses[part.id][p.lod]+=part.count/3;
+    }
+    return {tx:tile.tx,tz:tile.tz,samples,houses};
+  },
   get genMs() {return genMs;},
   show(kind) {for (const g of groups) if (g.userData.kind!=='ground') g.visible=kind==='none'?false:g.userData.kind===kind;},
   look({eye,target,fov=58}) {camera.fov=fov;camera.updateProjectionMatrix();camera.position.set(...eye);camera.lookAt(...target);frame();},

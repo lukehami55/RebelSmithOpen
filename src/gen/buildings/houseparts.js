@@ -2,6 +2,8 @@
 import {polygon,box} from './mesh.js';
 import {FADE} from './shell.js';
 import {WALL,FINISH,rgb,scale} from './style.js';
+import {edgeBoards,finishHouseTrim,recordDetail} from './house-edges.js';
+import {well,fitDoorNumber} from './house-joinery.js';
 import {heightAt,topAt} from './roof.js';
 
 export function chimney(sink,{p,place,d,style,random,base,seed,old}) {
@@ -32,10 +34,22 @@ export function chimney(sink,{p,place,d,style,random,base,seed,old}) {
   const hu=along?t:w,hv=along?w:t,ridge=Math.max(heightAt(m,cu,cv),heightAt(m,(u0+u1)/2,(v0+v1)/2)),top=ridge+.75;
   const low=outside?base:topAt(d.solids,cu,cv)-1;
   stack(sink,place,cu,cv,hu,hv,low,top,colour,code,seed);
+  if (outside && brick && !m.rot) {
+    // Corbel from a wider exterior breast into the shaft below the eaves.
+    const shoulder=Math.min(top-.85,m.eave-.2),b=sink.near('bldgTrim',FADE.fine);
+    const F=(s,y,o)=>place.at(cu+s,cv+o,y);
+    const stretch=along?[.035,.16]:[.16,.035];
+    const G=(s,y,o)=>{
+      const blend=Math.min(1,Math.max(0,(shoulder+.32-y)/.32));
+      return F(s*(hu+stretch[0]*blend),y,o*(hv+stretch[1]*blend));
+    };
+    box(b,G,-1,1,low,shoulder,-1,1,colour,[FINISH.concrete,FADE.fine],'ud');
+    box(b,G,-1,1,shoulder,shoulder+.32,-1,1,colour,[FINISH.concrete,FADE.fine],'ud');
+  }
   if (!brick) box2(sink,place,cu,cv,hu+.05,hv+.05,top,top+.08,scale(style.trim,.5),[FINISH.metal,0]);
   else {
     box2(sink,place,cu,cv,hu+.06,hv+.06,top,top+.1,[.36,.34,.31],[FINISH.concrete,0]);
-    box2(sink,place,cu,cv,.13,.13,top+.1,top+.36,[.3,.13,.08],[FINISH.concrete,0]);
+    box2(sink,place,cu,cv,.13,.13,top+.1,top+.36,[.3,.13,.08],[FINISH.concrete,FADE.eave],sink.near('bldgTrim',FADE.eave));
   }
 }
 export function stack(sink,place,cu,cv,hu,hv,y0,y1,colour,code,seed) {
@@ -48,7 +62,7 @@ export function stack(sink,place,cu,cv,hu,hv,y0,y1,colour,code,seed) {
   }
 }
 export function box2(sink,place,cu,cv,hu,hv,y0,y1,colour,extra,buf=sink.buf('bldgTrim')) {
-  const F=(s,y,o)=>place.at(cu+s,cv-hv*0+o,y);
+  const F=(s,y,o)=>place.at(cu+s,cv+o,y);
   // s=+u, o=+v: right-handed as seen from +v.
   box(buf,F,-hu,hu,y0,y1,-hv,hv,colour,extra,'d');
 }
@@ -70,37 +84,88 @@ export function roofVents(sink,{place,d,random}) {
   }
 }
 
+// The shell may suppress gutters or clip an eave against a higher wing. Test the
+// actual downward-facing metal at the outlet inside this house's existing part range.
+function gutterBottom(b) {
+  const part=b.parts.at(-1),tri=[];
+  if (!part || part.id!==b.sink.owner) return tri;
+  for (let k=part.start;k<part.start+part.count;k+=3) {
+    const a=b.i[k],i=a*3;
+    if (b.x[a*2]!==FINISH.metal || Math.abs(b.n[i+1])<32500) continue;
+    const j=b.i[k+1]*3,l=b.i[k+2]*3;
+    tri.push([b.p[i],b.p[i+2],b.p[j],b.p[j+2],b.p[l],b.p[l+2],b.p[i+1]]);
+  }
+  return tri;
+}
+function outletHeight(tri,x,y,z) {
+  for (const [ax,az,bx,bz,cx,cz,h] of tri) {
+    if (Math.abs(h-y)>.11) continue;
+    const ab=(bx-ax)*(z-az)-(bz-az)*(x-ax),bc=(cx-bx)*(z-bz)-(cz-bz)*(x-bx),ca=(ax-cx)*(z-cz)-(az-cz)*(x-cx);
+    if (Math.min(ab,bc,ca)>=-.0001 || Math.max(ab,bc,ca)<=.0001) return h;
+  }
+  return null;
+}
 /** Downspouts at the ends of eave walls. */
 export function downspouts(sink,{place,faces,d,style,grade,random}) {
+  edgeBoards(sink,place,faces,d,style);
   const b=sink.near('bldgTrim',FADE.fine),x=[FINISH.metal,FADE.fine],c=style.metalGutter;
+  const bottoms=gutterBottom(b);
   let n=0;
   for (const face of faces) {
     const s=d.solids[face.solid];
     if (s.over[face.local]<.1) continue;
     for (const q of face.spans) {
       if (!q.ground || Math.abs(q.t0-q.t1)>.05 || q.s1-q.s0<2.2 || n>=6) continue;
-      const F=place.face(face.line),end=random()<.5,at=end?q.s1-.22:q.s0+.22,top=q.t0-.2,g=grade(face,at,.2),over=s.over[face.local];
-      if (top-g<1.5) continue;
+      const F=place.face(face.line),end=random()<.5,at=end?q.s1-.22:q.s0+.22,over=s.over[face.local];
+      const l=face.line,u=l.u+l.ru*at+l.nu*(over+.055),v=l.v+l.rv*at+l.nv*(over+.055);
+      const estimate=heightAt(s,u,v)-.135,g=grade(face,at,.36);
+      // Preserve the model's random stream, including the nominal six-spout limit.
+      if (q.t0-.2-grade(face,at,.2)<1.5) continue;
       n++;
-      box(b,F,at-.04,at+.04,g+.08,top-.25,.02,.085,c,x,'bud');
-      // Offset elbow from gutter back to the wall, and the kick at the bottom.
-      const oy=top-.02-over*.42;
-      slant(b,F,at,.04,[over+.02,oy+.12],[.02,top-.25-over*.15],c,x);
-      slant(b,F,at,.04,[.32,g+.04],[.02,g+.18],c,x);
+      const [wx,wy,wz]=F(at,estimate,over+.045),contact=outletHeight(bottoms,wx,wy,wz);
+      if (contact===null) continue;
+      const top=contact-place.floorY,index=b.indices,vertex=b.count;
+      // The hanger bridges the fascia face and locks over the rolled lip.
+      const tab=(s,o,h)=>F(at+s,top+h,over+o);
+      polygon(b,[tab(-.016,.116,.118),tab(.016,.116,.118),tab(.016,.008,.119),tab(-.016,.008,.119)],c,null,x);
+      polygon(b,[tab(-.016,.121,.090),tab(.016,.121,.090),tab(.016,.116,.118),tab(-.016,.116,.118)],c,null,x);
+      // A continuous folded rectangular tube; horizontal cross sections meet at each bend.
+      const stations=[[over+.045,top+.004],[over+.045,top-.12],[.031,top-.19-over*.56],
+        [.031,g+.25],[.34,g+.09]];
+      let prev=null;
+      for (const [o,y] of stations) {
+        const ring=[F(at-.04,y,o+.031),F(at+.04,y,o+.031),F(at+.04,y,o-.031),F(at-.04,y,o-.031)];
+        if (prev) for (let i=0;i<4;i++) {
+          if (i===2 && o===.031 && y===g+.25) continue; // against the siding
+          polygon(b,[ring[i],ring[(i+1)%4],prev[(i+1)%4],prev[i]],c,null,x);
+        }
+        prev=ring;
+      }
+      const base=grade(face,at,.51);
+      box(b,F,at-.13,at+.13,Math.min(g,base)-.13,base+.027,.19,.76,[.32,.31,.285],[FINISH.concrete,FADE.fine],'d');
+      if (n>2 && face.side!==d.front) recordDetail(sink,b,index,vertex,F,at,g);
     }
   }
 }
-function slant(b,F,s,w,[o0,y0],[o1,y1],c,x) {
-  const t=.065;
-  polygon(b,[F(s-w,y0-t,o0),F(s+w,y0-t,o0),F(s+w,y0,o0),F(s-w,y0,o0)],c,null,x);
-  polygon(b,[F(s-w,y0,o0),F(s+w,y0,o0),F(s+w,y1,o1+.065),F(s-w,y1,o1+.065)],c,null,x);
-  polygon(b,[F(s+w,y0-t,o0),F(s-w,y0-t,o0),F(s-w,y1-t,o1),F(s+w,y1-t,o1)],c,null,x);
-  polygon(b,[F(s+w,y0-t,o0),F(s+w,y1-t,o1),F(s+w,y1,o1+.065),F(s+w,y0,o0)],c,null,x);
-  polygon(b,[F(s-w,y1-t,o1),F(s-w,y0-t,o0),F(s-w,y0,o0),F(s-w,y1,o1+.065)],c,null,x);
-}
 
 /** Condenser, meter and hose-bib side: the quiet side or the rear. */
-export function yardUnits(sink,{place,faces,d,grade,random,tile,anchors}) {
+export function yardUnits(sink,options) {
+  furnishYard(sink,options);
+  finishHouseTrim(sink);
+}
+
+function furnishYard(sink,{place,faces,d,grade,random,tile,anchors,windows=[]}) {
+  fitDoorNumber(sink);
+  for (const a of anchors) {
+    if (a.top!==-.3 || a.w>1.1) continue;
+    const f=faces.find(f=>f.side===a.side && Math.abs((a.u-f.line.u)*f.line.nu+(a.v-f.line.v)*f.line.nv)<.02 &&
+      f.spans.some(q=>{const t=(a.u-f.line.u)*f.line.ru+(a.v-f.line.v)*f.line.rv;return q.ground && t>q.s0 && t<q.s1;}));
+    if (!f) continue;
+    const s=(a.u-f.line.u)*f.line.ru+(a.v-f.line.v)*f.line.rv;
+    const g=grade(f,s,.5);
+    if (g< -2.1 || g> -1.25) continue;
+    well(sink,place.face(f.line),s,a.w,(t,o)=>grade(f,t,o));
+  }
   const sides=faces.filter(f=>f.side!==d.front && f.spans.some(q=>q.ground && q.s1-q.s0>2.5));
   if (!sides.length) return;
   // Out of sight of the street: the rear, or the back half of a side.
@@ -110,7 +175,8 @@ export function yardUnits(sink,{place,faces,d,grade,random,tile,anchors}) {
   const yaw=s=>{const [dx,dz]=place.frame.dir(l.nu,l.nv);return Math.atan2(dx,dz);};
   if (tile.region.biome!=='northwest' || random()<.4) {
     const s=q.s0+.9+random()*Math.max(0,q.s1-q.s0-1.8);
-    const clash=anchors.some(a=>a.side===f.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-s)<a.w/2+1.2);
+    const clash=anchors.some(a=>a.side===f.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-s)<a.w/2+1.2) ||
+      windows.some(w=>w.face===f && Math.abs(w.s-s)<w.w/2+.48 && w.y<grade(f,s,.75)+.85);
     if (!clash) {
       const g=grade(f,s,.75),[x,z]=place.frame.world(l.u+l.ru*s+l.nu*.75,l.v+l.rv*s+l.nv*.75);
       sink.instance('bldgCondenser',x,place.floorY+g-.02,z,yaw(),1,1,1,0,[1,1,1]);
@@ -118,5 +184,12 @@ export function yardUnits(sink,{place,faces,d,grade,random,tile,anchors}) {
     }
   }
   const s=q.s1-.75,g=grade(f,s,.2),[x,z]=place.frame.world(l.u+l.ru*s+l.nu*.01,l.v+l.rv*s+l.nv*.01);
-  if (!anchors.some(a=>a.side===f.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-s)<a.w/2+.4)) sink.instance('bldgMeter',x,place.floorY+g+1.35,z,yaw());
+  if (!anchors.some(a=>a.side===f.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-s)<a.w/2+.4)) {
+    sink.instance('bldgMeter',x,place.floorY+g+1.35,z,yaw());
+    const b=sink.near('bldgTrim',FADE.fine),F=place.face(l),tap=s-.33,y=grade(f,tap,.18)+.54;
+    const brass=[.29,.195,.079],metal=[FINISH.bare,FADE.fine];
+    box(b,F,tap-.027,tap+.027,y-.022,y+.023,.012,.135,brass,metal,'b');
+    box(b,F,tap-.026,tap+.026,y-.065,y-.019,.088,.137,brass,metal,'u');
+    box(b,F,tap-.046,tap+.046,y+.024,y+.048,.065,.09,[.20,.055,.035],metal,'d');
+  }
 }

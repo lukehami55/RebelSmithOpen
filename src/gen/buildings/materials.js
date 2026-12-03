@@ -5,7 +5,7 @@ import {wallMaterial} from './shaders/wall.js';
 import {roofMaterial} from './shaders/roof.js';
 import {openingMaterial} from './shaders/opening.js';
 import {facadeMaterial} from './shaders/facade.js';
-import {trimMaterial,detailMaterial,propMaterial} from './shaders/trim.js';
+import {trimMaterial,detailMaterial,propMaterial,porchLit} from './shaders/trim.js';
 import {farMaterial} from './shaders/far.js';
 import {surfaceMaterial} from './shaders/common.js';
 import {GLYPHS,ATLAS} from './glyphs.js';
@@ -44,8 +44,8 @@ function signMaterial(uniforms) {
 
 export function createBuildingMaterials({uniforms={}}={}) {
   const u={uNight:uniforms.uNight ?? env.uNight};
-  return {bldgWall:wallMaterial(u),bldgRoof:roofMaterial(u),bldgOpening:openingMaterial(u),bldgFacade:facadeMaterial(u),
-    bldgTrim:trimMaterial(u),bldgDetail:detailMaterial(u),bldgSign:signMaterial(u),bldgFar:farMaterial(u),
+  return {bldgWall:porchLit(wallMaterial(u)),bldgRoof:roofMaterial(u),bldgOpening:porchLit(openingMaterial(u)),bldgFacade:facadeMaterial(u),
+    bldgTrim:porchLit(trimMaterial(u)),bldgDetail:porchLit(detailMaterial(u)),bldgSign:signMaterial(u),bldgFar:farMaterial(u),
     bldgPropFine:propMaterial('fine',u,120),bldgPropLarge:propMaterial('large',u,520)};
 }
 export const createBuildingsMaterials=createBuildingMaterials;

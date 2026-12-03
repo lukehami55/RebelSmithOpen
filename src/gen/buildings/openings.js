@@ -3,6 +3,8 @@
 import {polygon,box} from './mesh.js';
 import {FADE} from './shell.js';
 import {FINISH,scale,mix} from './style.js';
+import {bay,entryFittings} from './house-joinery.js';
+import {recordDetail} from './house-edges.js';
 import {runs} from './faces.js';
 
 export const OPEN={hung:0,pair:1,triple:2,slider:3,small:4,patio:5,door:6,doorLite:7,garage:8,garageLite:9,store:10,service:11,dock:12,
@@ -14,6 +16,8 @@ export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014) {
   const base=b.count;
   polygon(b,[F(s-w/2,y,o),F(s+w/2,y,o),F(s+w/2,y+h,o),F(s-w/2,y+h,o)],colour,(_,i)=>[[0,0],[w,0],[w,h],[0,h]][i],e);
   if (b.count===base+4) sink.lastPane={b,base,F,s,y,w,h,o};
+  const type=style%32;
+  if (type===OPEN.door || type===OPEN.doorLite || type===OPEN.sidelite) entryFittings(sink,F,s,y,w,type===OPEN.sidelite);
   // Where glass can break: a few positions per building are enough.
   if (sink.panes && sink.panes.length<48*3 && w*h>.5 && style%32<15) sink.panes.push(...F(s,y+h/2,0));
 }
@@ -21,32 +25,58 @@ export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014) {
 // The pane's own quad also paints the casing, so it looks the same once the near trim has faded.
 function paintCasing(sink,F,s,y,w,h,{kind,colour,width,door}) {
   const q=sink.lastPane;
-  if (!q || q.s!==s || q.y!==y || q.w!==w || q.h!==h) return;
+  if (!q || q.F!==F || q.s!==s || q.y!==y || q.w!==w || q.h!==h) return;
   const board=kind==='board',side=board?width:.06,top=board?width+.015:0,low=door?0:board?.075:.085,{b,base}=q;
   const pts=[[-side,-low],[w+side,-low],[w+side,h+top],[-side,h+top]];
   const c=colour.map(v=>Math.round(Math.sqrt(Math.max(0,Math.min(1,v)))*255)),packed=c[0]*65536+c[1]*256+c[2];
+  const offset=board && !door?.039:q.o;
   pts.forEach(([u,v],i)=>{
-    const P=F(s-w/2+u,y+v,q.o),k=(base+i)*3;
+    const P=F(s-w/2+u,y+v,offset),k=(base+i)*3;
     b.p[k]=P[0];b.p[k+1]=P[1];b.p[k+2]=P[2];
     b.t[(base+i)*2]=u;b.t[(base+i)*2+1]=v;
+    b.x[(base+i)*4+3]+=offset-q.o;
     b.y[(base+i)*2]=packed;b.y[(base+i)*2+1]=board?width:2+width;
   });
+  q.o=offset;
   sink.lastPane=null;
+  return true;
 }
 
 /** Casing around an opening. kind: 'board' (siding), 'sill' (masonry), 'none'. */
 export function casing(sink,F,s,y,w,h,{kind='board',colour,width=.095,proud=.034,door=false}) {
-  if (kind==='none') return;
-  if (!(kind!=='board' && door)) paintCasing(sink,F,s,y,w,h,{kind,colour,width,door});
-  const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.paint,FADE.trim],l=s-w/2,r=s+w/2;
-  if (kind==='board') {
-    box(b,F,l-width,l,door?y:y-.03,y+h,0,proud,colour,x,'bd');
-    box(b,F,r,r+width,door?y:y-.03,y+h,0,proud,colour,x,'bd');
-    box(b,F,l-width-.015,r+width+.015,y+h,y+h+width+.015,0,proud+.012,colour,x,'b');
-    if (!door) box(b,F,l-width-.03,r+width+.03,y-.075,y-.03,0,proud+.035,colour,x,'b');
-  } else if (!door) {
-    box(b,F,l-.06,r+.06,y-.085,y,0,.055,colour,[FINISH.concrete,FADE.trim],'b');
+  const pane=sink.lastPane;
+  const address=sink.numberDoor;
+  if (door && address?.F===F && address.s===s && address.y===y) address.headDepth=kind==='board'?proud+.049:0;
+  if (pane?.F===F && pane.s===s && pane.y===y && pane.w===w && pane.h===h) {
+    const packed=pane.b.x[pane.base*4+2],type=Math.floor(packed/256)%32;
+    if (type===OPEN.triple && kind==='board' && w>2 && Math.floor(packed/8192)===0 && packed%2===0) bay(sink,F,s,y,w,h,colour);
   }
+  if (kind==='none') return;
+  const painted=(kind==='board' || !door) && paintCasing(sink,F,s,y,w,h,{kind,colour,width,door});
+  const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.paint,FADE.trim],l=s-w/2,r=s+w/2;
+  const index=b.indices,vertex=b.count;
+  if (kind==='board') {
+    const foot=door?y:y-.013;
+    // The all-distance pane already owns the two painted faces. Only their
+    // outside returns need polygons. The inside returns are the opening reveal.
+    const skin=painted?pane.o:proud;
+    if (!painted) {
+      box(b,F,l-width,l,foot,y+h,0,proud,colour,x,'lbud');
+      box(b,F,r,r+width,foot,y+h,0,proud,colour,x,'rbud');
+    }
+    polygon(b,[F(l-width,foot,0),F(l-width,foot,skin),F(l-width,y+h,skin),F(l-width,y+h,0)],colour,null,x);
+    polygon(b,[F(r+width,foot,skin),F(r+width,foot,0),F(r+width,y+h,0),F(r+width,y+h,skin)],colour,null,x);
+    box(b,F,l-width-.015,r+width+.015,y+h,y+h+width+.015,0,proud+.049,colour,x,'b');
+    if (!door) {
+      // Sill slopes to the projecting drip nose, directly under both legs.
+      const left=l-width-.045,right=r+width+.045,nose=proud+.095;
+      const G=(s,h,o)=>F(s,h-.015*o/nose,o);
+      box(b,G,left,right,y-.079,y-.002,0,nose,colour,x,'b');
+    }
+  } else if (!door) {
+    box(b,F,l-.06,r+.06,y-.09,y,0,.10,colour,[FINISH.concrete,FADE.trim],'b');
+  }
+  if (!door && painted) recordDetail(sink,b,index,vertex,F,s,y);
 }
 
 /** Positions along a run, kept clear of blocked stretches. */
@@ -98,7 +128,7 @@ export function layoutWindows(o) {
           if (o.clearance(face,c)<1.35) return;
           if (role==='side' && random()<(k?.18:.3)) return;
           let w=wide,y0=fl.y+fl.sill,y1=fl.y+fl.head,style=k?upperKind:OPEN.hung;
-          const room=Math.min(...[[c-r.s0],[r.s1-c]].flat())*2-.5;
+          const room=Math.min(c-r.s0,r.s1-c)*2-.5;
           if (fl.short) {style=OPEN.slider;w=1.35;}
           else if (role==='front' && k===0 && (i===living%Math.max(1,cols.length)) && len>3.6) {style=livingKind;w=style===OPEN.triple?2.35:1.85;y0=fl.y+.55;}
           else if (role==='rear' && k===0 && random()<.3) {style=OPEN.pair;w=1.8;}
@@ -124,7 +154,16 @@ export function layoutWindows(o) {
             }
           }
           if (y1-y0<(fl.short || style===OPEN.small?.5:.78)) return;
-          out.push({face,s:c,y:y0,w,h:y1-y0,style,role,floor:k});
+          // Stock shutters need both pockets, including the head/sill returns.
+          // Anchors already include casing. Reserve extra room for the lantern
+          // and lettering alongside entries and garage openings.
+          const gap=Math.min(c-r.s0,r.s1-c)-w/2-.18;
+          let shutterRoom=gap;
+          for (const [a,b,top,bottom] of blocked) {
+            if (bottom>y1+.08 || top<y0-.08) continue;
+            shutterRoom=Math.min(shutterRoom,Math.max(a-c,c-b)-w/2-.38);
+          }
+          out.push({face,s:c,y:y0,w,h:y1-y0,style,role,floor:k,shutterRoom});
         });
       });
       // A vent or small window high in a gable.
@@ -134,6 +173,13 @@ export function layoutWindows(o) {
         const y=big?last.y+last.head+.75:peak.y-.55-h-w*.35;
         if (y>last.y+last.head+.25) out.push({face,s:peak.s,y,w,h,style:big?OPEN.hung:OPEN.louver,role,gable:true});
       }
+    }
+  }
+  for (const w of out) {
+    if (w.role!=='front' || w.shutterRoom===undefined) continue;
+    for (const q of out) {
+      if (q===w || q.face!==w.face || q.y>w.y+w.h+.1 || w.y>q.y+q.h+.1) continue;
+      w.shutterRoom=Math.min(w.shutterRoom,(Math.abs(q.s-w.s)-(q.w+w.w)/2)/2-.035);
     }
   }
   return out;
@@ -146,11 +192,14 @@ function peakOf(r) {
 }
 
 export function shutters(sink,F,win,colour,seed) {
-  const w=Math.min(.36,win.w*.32);
+  const gap=.15,w=Math.min(.46,win.w*.46,win.shutterRoom-gap);
+  if (!(w>=Math.min(.29,win.w*.34))) return;
+  const b=sink.near('bldgTrim',FADE.fine),x=[FINISH.paint,FADE.fine];
   for (const k of [-1,1]) {
-    const s=win.s+k*(win.w/2+.105+w/2);
-    pane(sink,F,s,win.y-.02,w,win.h+.05,OPEN.louver,colour,seed,0,.05);
-    box(sink.near('bldgTrim',FADE.fine),F,s-w/2,s+w/2,win.y-.02,win.y+win.h+.03,0,.048,scale(colour,.8),[FINISH.paint,FADE.fine],'fb');
+    const s=win.s+k*(win.w/2+gap+w/2);
+    pane(sink,F,s,win.y-.02,w,win.h+.05,OPEN.louver,colour,seed,0,.058);
+    box(b,F,s-w/2,s+w/2,win.y-.02,win.y+win.h+.03,0,.055,scale(colour,.80),x,'fb');
+    box(b,F,s-w/2,s+w/2,win.y+win.h*.48,win.y+win.h*.52,.057,.066,colour,x,'blru');
   }
 }
 export {mix};

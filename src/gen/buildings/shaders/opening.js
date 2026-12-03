@@ -3,11 +3,27 @@
 // into a room box behind it. Interior mapping after jeantimex/tokyo (MIT).
 import {surfaceMaterial,SUN_LOCAL} from './common.js';
 
+// Directional daylight is shared by sash glass, canted returns and transoms.
+export const GLASS_OUTSIDE=/* glsl */`
+vec3 glassOutside(vec3 ray,vec2 lateral,float elevation) {
+  vec2 horizon=normalize(ray.xz+lateral+vec2(.00001));
+  float crown=-.03+.085*bNoise(horizon*17.)+.027*bNoise(horizon*67.);
+  float canopy=1.-smoothstep(crown-.012,crown+.012,ray.y+elevation);
+  vec3 radiance=vec3(.12,.18,.23)*(1.-.98*uNight);
+  #ifdef ENVMAP_TYPE_CUBE_UV
+  radiance=textureCubeUV(envMap,envMapRotation*ray,.10).rgb*envMapIntensity;
+  #endif
+  return radiance*mix(vec3(1.),vec3(.24,.31,.26),canopy);
+}
+`;
+
 const PARS=/* glsl */`
 varying vec2 vUV2;
 varying vec4 vOpen;
 varying vec2 vCase;
+float roomCoverage;
 ${SUN_LOCAL}
+${GLASS_OUTSIDE}
 // Bars of half width t centred on k equal divisions of [0,1].
 float bars(float x,float n,float t,float w) {
   float q=x*n,s=(q-floor(q+.5))/n;
@@ -30,9 +46,13 @@ vec3 raised(vec2 p,vec2 a,vec2 b,float t,float px) {
 
 const SURFACE=/* glsl */`
 {
+  roomCoverage=0.;
   float w=vOpen.x,h=vOpen.y,depth=vOpen.w;
   float pk=floor(vOpen.z+.5),code=floor(pk/256.),seedI=pk-code*256.,seed=seedI/255.;
   float style=mod(code,32.),muntin=floor(code/32.);
+  float closeUp=1.-smoothstep(38.,96.,distance(vWPos,cameraPosition));
+  bool windowStyle=style<5.5 || style==17.;
+  bool entry=style==6. || style==7. || style==16.;
   vec2 p0=vUV2;
   float px=max(max(fwidth(p0.x),fwidth(p0.y)),1e-4);
   float out0=min(min(p0.x,w-p0.x),min(p0.y,h-p0.y));
@@ -40,7 +60,14 @@ const SURFACE=/* glsl */`
     // Painted casing or masonry sill.
     float kind=floor(vCase.y*.5),pc=floor(vCase.x+.5);
     vec3 cc=vec3(floor(pc/65536.),floor(mod(pc,65536.)/256.),mod(pc,256.))/255.;
-    diffuseColor.rgb=cc*cc*(.96+.08*bNoise(p0*2.));
+    float underHead=bBand(p0.y,h-.007,h+.014,px);
+    float leg=min(abs(p0.x),abs(p0.x-w));
+    diffuseColor.rgb=cc*cc*(.95+.08*bNoise(p0*2.))*(1.-.35*underHead-.23*bBand(leg,0.,.014,px));
+    if (kind==0. && closeUp>0.) {
+      float jamb=max(-p0.x,p0.x-w),width=vCase.y;
+      float bead=bBand(jamb,width-.020,width-.013,px)*step(0.,p0.y)*step(p0.y,h);
+      diffuseColor.rgb*=1.-.13*bead*closeUp;
+    }
     gRough=kind<.5?.58:.92;
   } else {
   vec3 V=normalize(vWPos-cameraPosition);
@@ -49,14 +76,14 @@ const SURFACE=/* glsl */`
   vec3 frameTone=vTone;
   // Follow the ray into the reveal.
   float near=1.-smoothstep(.02,.12,px);
-  float d=depth*near;
+  float d=(depth+(windowStyle?.035:0.)*closeUp)*near;
   vec2 p=p0+rd.xy/(-rd.z)*d;
   bool jamb=d>1e-4 && (p.x<0. || p.y<0. || p.x>w || p.y>h);
   vec3 sun=sunLocal();
   float glass=0.;
   vec3 tone=frameTone;
   float rough=.5;
-  vec2 nrm=vec2(0.);
+  vec2 nrm=vec2(0.),paneIndex=vec2(0.);
   float shade=1.;
   bool deepRoom=false,dark=false;
   if (jamb) {
@@ -78,19 +105,21 @@ const SURFACE=/* glsl */`
     if (style<5.5 || style>16.5 && style<17.5) {                               // windows
       f=rim(p,vec2(0.),vec2(w,h),fr,px);
       float mun=0.,mx=2.,my=2.;
-      float m2=max(.011,px*.35);
+      float m2=.014;
+      vec2 divisions=vec2(1.);
       if (style<.5) {                                            // double hung
         float mid=bBand(q.y,.5-.022/h,.5+.026/h,wq.y);
         f=max(f,mid);
         sashLine=bBand(q.y,.5-.05/h,.5-.022/h,wq.y)*.5;
         mx=w>.85?3.:2.;my=2.;
+        divisions=muntin>.5?vec2(mx,4.):vec2(1.,2.);
         float half2=fract(q.y*2.);
         mun=max(bars(q.x,mx,m2/w,wq.x),1.-clamp((abs(half2-.5)*.5-m2/h)/wq.y+.5,0.,1.));
-        if (seed<.35) mun*=step(.5,q.y);
       } else if (style<1.5) {                                    // mulled pair
         f=max(f,bBand(q.x,.5-.05/w,.5+.05/w,wq.x));
         f=max(f,bBand(q.y,.5-.022/h,.5+.026/h,wq.y));
         sashLine=bBand(q.y,.5-.05/h,.5-.022/h,wq.y)*.5;
+        divisions=muntin>.5?vec2(4.):vec2(2.);
         mun=max(bars(q.x,4.,m2/w,wq.x),1.-clamp((abs(fract(q.y*2.)-.5)*.5-m2/h)/wq.y+.5,0.,1.));
       } else if (style<2.5) {                                    // picture with flankers
         float a=.24;
@@ -99,23 +128,38 @@ const SURFACE=/* glsl */`
         f=max(f,outer*bBand(q.y,.5-.022/h,.5+.026/h,wq.y));
         float ax=q.x<a?q.x/a:q.x>1.-a?(q.x-1.+a)/a:(q.x-a)/(1.-2.*a);
         float nx=outer>.5?2.:4.,ow=outer>.5?a:1.-2.*a;
+        paneIndex=vec2(q.x<a?0.:q.x>1.-a?8.:3.,0.);
+        paneIndex+=floor(vec2(ax,q.y)*(muntin>.5?vec2(nx,4.):vec2(1.,outer>.5?2.:1.)));
         mun=max(bars(ax,nx,m2/(w*ow),wq.x/ow),outer>.5?1.-clamp((abs(fract(q.y*2.)-.5)*.5-m2/h)/wq.y+.5,0.,1.):bars(q.y,4.,m2/h,wq.y));
       } else if (style<3.5) {                                    // slider
         f=max(f,bBand(q.x,.5-.03/w,.5+.03/w,wq.x));
         sashLine=bBand(q.x,.5+.03/w,.5+.055/w,wq.x)*.5;
+        divisions=muntin>.5?vec2(4.,2.):vec2(2.,1.);
         mun=max(bars(q.x,4.,m2/w,wq.x),bars(q.y,2.,m2/h,wq.y));
       } else if (style<4.5) {                                    // small fixed
+        divisions=vec2(muntin>.5?2.:1.);
         mun=max(bars(q.x,2.,m2/w,wq.x),bars(q.y,2.,m2/h,wq.y));
       } else if (style<5.5) {                                    // patio slider
         f=max(f,rim(p,vec2(0.),vec2(w,h),.075,px));
         f=max(f,bBand(q.x,.5-.05/w,.5+.05/w,wq.x));
+        divisions=vec2(2.,1.);
         mun=0.;
         deepRoom=true;
       } else {                                                   // casements
         f=max(f,bBand(q.x,.5-.055/w,.5+.055/w,wq.x));
+        divisions=muntin>.5?vec2(4.,3.):vec2(2.,1.);
         mun=max(bars(q.x,4.,m2/w,wq.x),bars(q.y,3.,m2/h,wq.y));
       }
+      paneIndex+=floor(q*divisions);
+      // The inner sash sits behind its stop. Its bevel and the rubber glazing bead
+      // follow the rail, including a narrow shadow below the meeting rail.
+      float edgeDist=min(min(p.x,w-p.x),min(p.y,h-p.y));
+      float sash=rim(p,vec2(0.),vec2(w,h),fr+.028,px);
+      float bead=bBand(edgeDist,fr+.023,fr+.032,px);
+      f=mix(f,max(f,sash),closeUp);
       glass=1.-max(f,muntin*mun*.95);
+      tone*=1.-closeUp*(.17*bBand(edgeDist,fr-.004,fr+.007,px)+.48*bead);
+      nrm.y+=closeUp*.32*bBand(p.y,.5*h-.025,.5*h-.012,px)*step(style,1.);
       shade=1.-sashLine*(1.-smoothstep(.01,.05,px));
       // Frame profile.
       float e=min(min(p.x,w-p.x),min(p.y,h-p.y));
@@ -124,11 +168,15 @@ const SURFACE=/* glsl */`
       vec2 a=vec2(0.),b=vec2(w,h);
       bool sideLight=style>15.5;
       if (sideLight) {
-        float lite=.32;
+        float lite=min(.565,w*.365);
         float in0=step(w-lite,p.x);
         vec3 tr=vec3(.82);
         float g=in0*(1.-rim(p,vec2(w-lite,.0),vec2(w,h),.06,px))*step(.35,p.y);
-        glass=g;tone=mix(tone,tr,in0);
+        float transomBar=bBand(p.y,h-.32,h-.285,px);
+        glass=g*(1.-transomBar);tone=mix(tone,tr,in0);
+        float divider=bBand(p.x,w-lite-.032,w-lite+.006,px);
+        glass*=1.-divider;
+        tone=mix(tone,frameTone*.58,divider*closeUp);
         b.x=w-lite-.04;
       }
       if (p.x<b.x) {
@@ -141,18 +189,41 @@ const SURFACE=/* glsl */`
             float y0=j==0?.12:j==1?.42:.80,y1=j==0?.37:j==1?.76:.93;
             vec2 pa=vec2(a.x+dw*(i==0?.13:.55),h*y0),pb=vec2(a.x+dw*(i==0?.45:.87),h*y1);
             n3+=raised(p,pa,pb,.03,px);
+            n3-=raised(p,pa+.035,pb-.035,.014,px)*(.65*closeUp);
+            shade*=1.-.16*closeUp*rim(p,pa+.028,pb-.028,.008,px);
           }
         } else {
           vec2 ga=vec2(a.x+dw*.17,h*.46),gb=vec2(b.x-dw*.17,h*.93);
           float g=step(ga.x,p.x)*step(p.x,gb.x)*step(ga.y,p.y)*step(p.y,gb.y);
           float rr=rim(p,ga,gb,.03,px);
           vec2 gq=(p-ga)/(gb-ga);
+          if (seed<.5) paneIndex=floor(gq*3.);
           float mb=seed<.5?max(bars(gq.x,3.,.012/(gb.x-ga.x),px/(gb.x-ga.x)),bars(gq.y,3.,.012/(gb.y-ga.y),px/(gb.y-ga.y))):0.;
           glass=max(glass,g*(1.-rr)*(1.-mb));
           n3+=raised(p,vec2(a.x+dw*.15,h*.1),vec2(b.x-dw*.15,h*.38),.035,px);
         }
-        nrm=n3.xy*.55*near;
+        // A moulded panel has a field, a recessed groove and a lit bevel.
+        tone*=1.-.15*n3.z*closeUp;
+        nrm=n3.xy*(.55+.35*closeUp)*near;
         shade*=1.-.28*n3.z*near;
+      }
+      // Subtle vertical grain in the stiles; horizontal grain on the rails.
+      float onRail=1.-step(.065,min(abs(p.y-.79),abs(p.y-1.62)));
+      vec2 grain=mix(p,p.yx,onRail)*vec2(170.,2.3);
+      tone*=1.+closeUp*(bNoise(grain)-.5)*.065*(1.-smoothstep(.003,.012,px));
+      // A glazed storm leaf in front of the painted door.
+      if (style==6. && mod(seedI,3.)<1. && closeUp>0.) {
+        vec2 face=p0;
+        float metal=max(rim(face,vec2(0.),vec2(w,h),.044,px),
+                        bBand(face.y,.76,.795,px));
+        float sheen=.045+.09*pow(1.-clamp(-rd.z,0.,1.),2.);
+        tone=mix(tone,vec3(.30,.39,.46),closeUp*sheen*(1.-metal));
+        tone=mix(tone,mix(frameTone,vec3(.64,.63,.58),.56),metal*closeUp);
+        #ifdef ENVMAP_TYPE_CUBE_UV
+        vec3 skyRay=reflect(V,gN);
+        gEmissive+=min(textureCubeUV(envMap,envMapRotation*skyRay,.18).rgb,vec3(2.))*envMapIntensity*sheen*closeUp*(1.-metal);
+        #endif
+        nrm*=1.-metal*closeUp;
       }
       float gap=rim(p,vec2(0.),vec2(w,h),.01,px);
       shade*=1.-.6*gap;
@@ -160,6 +231,11 @@ const SURFACE=/* glsl */`
     } else if (style<9.5) {                                      // sectional garage door
       // Forms: 0 and 1 short raised panels, 2 long panels, 3 carriage boards, 4 flush with a column of lites.
       float form=muntin;
+      if (vCase.y>0.) {
+        float pc=floor(vCase.x+.5);
+        vec3 cc=vec3(floor(pc/65536.),floor(mod(pc,65536.)/256.),mod(pc,256.))/255.;
+        tone=mix(tone,cc*cc,.17*closeUp);
+      }
       float rows=4.,y=q.y*rows,row=floor(y),fy=fract(y);
       float cols=form>1.5 && form<2.5?max(1.,floor(w/1.22+.5)):form>2.5 && form<3.5?max(2.,floor(w/1.2+.5)):max(2.,floor(w/.62+.5)),x=q.x*cols,fx=fract(x);
       vec2 cell=vec2(w/cols,h/rows),cp=vec2(fx,fy)*cell;
@@ -169,8 +245,12 @@ const SURFACE=/* glsl */`
         vec2 gl=form>3.5?vec2(p.x-.35,cp.y):cp,gc=form>3.5?vec2(.6,cell.y):cell;
         float g=step(.07,gl.x)*step(gl.x,gc.x-.07)*step(.1,gl.y)*step(gl.y,gc.y-.1);
         float r2=rim(gl,vec2(.07,.1),gc-vec2(.07,.1),.025,px);
-        glass=g*(1.-r2);
+        float gasket=rim(gl,vec2(.092,.122),gc-vec2(.092,.122),.013,px);
+        float grid=form==3.?bBand(gl.x,gc.x*.5-.012,gc.x*.5+.012,px):0.;
+        glass=g*(1.-max(r2,max(gasket,grid)*closeUp));
+        tone=mix(tone,vec3(.056,.059,.06),gasket*closeUp);
         shade*=1.-.2*r2*near;
+        paneIndex=vec2(floor(x),row);
         dark=true;
       } else if (form>3.5) {
         shade*=1.;
@@ -184,6 +264,14 @@ const SURFACE=/* glsl */`
       }
       shade*=1.-.55*seam*step(.4,y)*step(y,rows-.4);
       shade*=1.-.35*(1.-smoothstep(0.,.05,p.y));
+      // Compressible jamb and bottom seal, and the recessed lift grip.
+      float jambSeal=bBand(min(p.x,w-p.x),0.,.027,px);
+      float bottom=bBand(p.y,0.,.036,px);
+      vec2 handle=vec2(p.x-w*.5,p.y-h*.255);
+      float grip=bBand(abs(handle.x),0.,.086,px)*bBand(abs(handle.y),0.,.022,px);
+      float lowerLip=bBand(abs(handle.x),0.,.077,px)*bBand(handle.y,-.02,-.009,px);
+      float gasket=max(max(jambSeal,bottom),grip);
+      tone=mix(tone,mix(vec3(.036,.032,.029),vec3(.20),lowerLip),closeUp*gasket);
       rough=.45;
     } else if (style<10.5 || style>17.5) {                       // shopfront and lobby glazing
       float bay=max(1.,floor(w/1.45+.5)),x=q.x*bay;
@@ -244,9 +332,10 @@ const SURFACE=/* glsl */`
       // One room per pane, however wide: its corner names it, the same from everywhere.
       vec3 corner=floor((vWPos-gT*vUV2.x-gB*vUV2.y)*2.+.5);
       float id=seedI+mod(corner.x*7.+corner.z*13.+corner.y*5.,977.);
+      if (windowStyle || entry || dark) id=seedI+style*83.;
       float r1=bHash(vec2(id,3.1)),r2b=bHash(vec2(id,7.7)),r3=bHash(vec2(id,13.3));
       bool shop=style>9.5 && style<15. || style>17.5;
-      float roomH=max(2.5,h+.6),floorY=shop || style>4.5 && style<5.5?0.:-.85;
+      float roomH=max(2.5,h+.6),floorY=shop || entry || style>4.5 && style<5.5?0.:-.85;
       vec3 lo=vec3(-.9-r1,floorY,-(shop?9.:3.6+2.*r3)),hi=vec3(w+.9+r2b,floorY+roomH,0.);
       bool deep=px<.07;
       vec3 ro=vec3(p,0.),rdir=rd+vec3(1e-5);
@@ -256,7 +345,7 @@ const SURFACE=/* glsl */`
       float fall=exp(hit.z*(shop?.12:.36));
       vec3 wallCol=mix(vec3(.62,.58,.5),vec3(.5,.55,.58),r2b);
       vec3 room=wallCol*.16;
-      if (!deep) {room=vec3(.07);fall=.6;}
+      if (!deep && !(windowStyle || entry || dark)) {room=vec3(.07);fall=.6;}
       else if (th==t3.y) room=rdir.y>0.?vec3(.2):mix(vec3(.16,.11,.07),vec3(.13,.125,.12),r1);
       else if (th==t3.z) {
         // A dark suggestion of furniture against the back wall.
@@ -269,6 +358,17 @@ const SURFACE=/* glsl */`
         }
       }
       room*=.18+.82*fall;
+      if (entry) {
+        // See the edge of the hall opening through the lite. A jamb behind the
+        // glass moves against the sash when the viewer crosses the doorstep.
+        float inset=1.2+.6*r2b;
+        vec2 hall=p+rd.xy/max(.04,-rd.z)*inset;
+        vec2 jamb=vec2(abs(hall.x-(w*.54+.14*(r3-.5)))-.39,hall.y-2.03);
+        float edge=max(jamb.x,jamb.y),aa=max(px,.009);
+        float outside=smoothstep(-aa,aa,edge),casing=1.-smoothstep(.025-aa,.047+aa,abs(edge));
+        vec3 foyer=mix(room*.40,vec3(.065,.054,.041),outside);
+        room=mix(room,mix(foyer,vec3(.105,.080,.055),casing),smoothstep(.0,.3,th*(-rd.z)-inset));
+      }
       if (dark) room=vec3(.012);
       // Blinds and curtains hang just inside.
       vec2 c=p+rd.xy/(-rd.z)*.07*near;
@@ -276,27 +376,43 @@ const SURFACE=/* glsl */`
       vec3 cloth=mix(vec3(.62,.6,.55),vec3(.52,.5,.46),r3);
       if (!shop && !dark && style>-.5 && (style<5.5 || style>16.5)) {
         if (r1<.42) {                                            // blinds
-          float drop=r2b<.35?1.:r2b<.7?.45+.3*r3:.16;
-          float k=1.-smoothstep(.3,.9,px/.028);
-          cover=step(h*(1.-drop),c.y);
-          cloth*=1.-.28*k*step(.55,fract(c.y/.028));
+          float drop=.14+.66*r2b;
+          float slat=bStripe(c.y/.035,.14,.82,px/.035);
+          cover=smoothstep(-px,px,c.y-h*(1.-drop))*(.28+.72*slat);
         } else if (r1<.8) {                                      // drapes
           float side=.13+.16*r2b+.015*sin(c.y*3.);
           float fromEdge=min(c.x,w-c.x)/w;
-          cover=1.-smoothstep(side-.006,side+.006,fromEdge);
+          cover=1.-smoothstep(side-px/w,side+px/w,fromEdge);
           cloth*=.8+.22*sin(c.x*46.+sin(c.y*2.)*.8)*(1.-smoothstep(.01,.05,px));
           cloth*=mix(vec3(1.),vec3(.8,.84,.9),step(.6,r3));
         }
       }
-      vec3 behind=mix(room,cloth*.42,cover);
-      float lit=step(shop?.25:.62,bHash(vec2(id,21.)))*uNight;
-      gEmissive+=glass*lit*mix(vec3(1.,.72,.42),vec3(1.,.9,.75),r2b)*(shop?.9:mix(.55,.35,cover))*(.4+fall)*(cover>.5?cloth:wallCol*(shop?.45+4.*clamp(dot(room,vec3(.33)),0.,.22):1.));
-      diffuseColor.rgb=mix(diffuseColor.rgb,behind*vec3(.94,1.,.98),glass);
-      gRough=mix(gRough,.06,step(.5,glass));
-      gF0=mix(.04,.085,glass);
-      // Float glass is never quite flat.
-      vec2 wob=(deep?vec2(bNoise(p*1.7+id)-.5,bNoise(p*1.7+id+31.)-.5)*.012:vec2(0.))+(vec2(r1,r3)-.5)*.012;
-      gNm=normalize(mix(gNm,vec3(wob*near,1.),glass));
+      if (windowStyle || entry || dark) {
+        // Transmitted room light and the reflected environment share the glass
+        // interface. The sash receives the exterior sun and probe directly.
+        roomCoverage=glass;
+        if (glass>.999) gRough=.8;
+        vec2 tilt=vec2(bHash(paneIndex+id),bHash(paneIndex+id+37.))-.5;
+        vec2 bow=vec2(bNoise(p*1.2+id),bNoise(p*.9+id+31.))-.5;
+        vec3 normal=normalize(gN+gT*(tilt.x*.012+bow.x*.008)+gB*(tilt.y*.012+bow.y*.008));
+        float fresnel=.082+.85*pow(1.-clamp(-dot(V,normal),0.,1.),5.);
+        vec3 radiance=glassOutside(reflect(V,normal),gT.xz*(p.x-w*.5)/18.,(p.y-h*.50)/18.);
+        vec3 daylight=room*.58+vec3(.009,.013,.016)*(.65+.7*r2b);
+        vec3 inside=mix(daylight,cloth*.30,cover)*(1.-.98*uNight);
+        float occupied=dark ? 1.-step(1.,mod(seedI,8.)) : step(.57,bHash(vec2(id,21.)));
+        vec3 warmth=mix(vec3(1.,.54,.26),vec3(1.,.82,.57),r2b);
+        inside+=occupied*uNight*warmth*mix(.06+fall*.21+room*.80,cloth*.66,cover)*(dark?.48:1.);
+        gEmissive+=glass*mix(inside,radiance,fresnel);
+      } else {
+        vec3 behind=mix(room,cloth*.42,cover);
+        float lit=step(shop?.25:.62,bHash(vec2(id,21.)))*uNight;
+        gEmissive+=glass*lit*mix(vec3(1.,.72,.42),vec3(1.,.9,.75),r2b)*(shop?.9:.55)*(.4+fall)*wallCol*(.45+4.*clamp(dot(room,vec3(.33)),0.,.22));
+        diffuseColor.rgb=mix(diffuseColor.rgb,behind*vec3(.94,1.,.98),glass);
+        gRough=mix(gRough,.06,step(.5,glass));
+        gF0=mix(.04,.085,glass);
+        vec2 wob=(deep?vec2(bNoise(p*1.7+id)-.5,bNoise(p*1.7+id+31.)-.5)*.012:vec2(0.))+(vec2(r1,r3)-.5)*.012;
+        gNm=normalize(mix(gNm,vec3(wob*near,1.),glass));
+      }
     }
   }
   }
@@ -305,4 +421,7 @@ const SURFACE=/* glsl */`
 export const openingMaterial=uniforms=>surfaceMaterial('opening',{uniforms,
   options:{polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:-5},
   vertexPars:'attribute vec4 aOpen;\nattribute vec2 aCase;\nvarying vec4 vOpen;\nvarying vec2 vCase;\nvarying vec2 vUV2;\n',
-  vertexMain:'vOpen=aOpen;vCase=aCase;vUV2=uv;\n',pars:PARS,surface:SURFACE});
+  vertexMain:'vOpen=aOpen;vCase=aCase;vUV2=uv;\n',pars:PARS,surface:SURFACE,
+  afterLights:`float sashCoverage=1.-roomCoverage;
+reflectedLight.directDiffuse*=sashCoverage;reflectedLight.directSpecular*=sashCoverage;
+reflectedLight.indirectDiffuse*=sashCoverage;reflectedLight.indirectSpecular*=sashCoverage;`});

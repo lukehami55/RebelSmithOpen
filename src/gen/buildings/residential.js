@@ -1,5 +1,6 @@
 // Homes whose plan is not a set of wings: odd outlines, flat-roofed desert houses,
 // row houses and triple-deckers. Walls follow the footprint ring.
+import {fitDoorNumber} from './house-joinery.js';
 import earcut from 'earcut';
 import {ringEdges,flatRoof,copingEdge,roofSpots,segmentDistance} from './flat.js';
 import {placement,emitRoof,wallPolygon,FADE} from './shell.js';
@@ -164,6 +165,7 @@ function frontDoor(o) {
   const [lx,lz]=e.at(s+.75,.02);
   sink.instance('bldgLamp',lx,floor+1.8,lz,Math.atan2(e.nx,e.nz));
   if (p.number) lettering(sink,e.F,s+.75,floor+1.42,.13,p.number,luminance(colour)>.2?[.03,.03,.03]:[.8,.79,.75],.5,.02,.06);
+  fitDoorNumber(sink);
 }
 
 // Three floors of wooden porches on the street front.

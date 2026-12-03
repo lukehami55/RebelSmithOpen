@@ -4,6 +4,7 @@ import {Sink} from './mesh.js';
 import {createContext} from './context.js';
 import {planBuildings} from './plan.js';
 import {buildBlock} from './blocks.js';
+import {bindPorchLamps} from './porch-light.js';
 import {generateFarBuildings} from './far.js';
 import {structureOf,materialOf} from './structure.js';
 import {buildLandmarks} from '../landmarks/index.js';
@@ -30,6 +31,7 @@ export function generateBuildings(tile) {
   let landmarks=[];
   try {landmarks=buildLandmarks(sink,tile,structures);} catch (error) {errors.push(`landmarks: ${error.stack ?? error}`);}
   const out=sink.output();
+  bindPorchLamps(out.meshes,out.instances);
   // near packets hold only additive detail that dithers out in the shader over packet.fade; nothing is ever swapped.
   return {...out,meta:{frontage:plan.frontage,covers:plan.covers,structures,landmarks,classes,errors,lod:{near:'additive',fade:'shader dither over packet.fade [start,end]'}}};
 }

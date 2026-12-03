@@ -1,6 +1,7 @@
 // Painted, metal, concrete and timber parts. aTrim = (finish, distance at which the
 // piece has dithered away). The shell's trim never discards, so it keeps early depth;
 // detail trim is the same surface with the dither.
+import {GLASS_OUTSIDE} from './opening.js';
 import {surfaceMaterial} from './common.js';
 
 const FADE=/* glsl */`
@@ -13,6 +14,10 @@ const BALUSTERS=/* glsl */`
   if (code>7.5 && code<8.5) {                      // 13 cm apart, cut out of a panel
     float s=st.x/.13;
     if (bStripe(s,.375,.625,fwidth(s))<=bDither(gl_FragCoord.xy+17.)) discard;
+    // A spindle has a light-facing edge and a narrow return toward the rail.
+    float phase=fract(s),resolved=1.-smoothstep(.12,.48,fwidth(s));
+    tone*=1.-resolved*.22*bBand(phase,.58,.625,fwidth(s));
+    gNm.x=resolved*.28*(bBand(phase,.375,.41,fwidth(s))-bBand(phase,.59,.625,fwidth(s)));
     gRough=.6;
   } else
 `;
@@ -37,8 +42,21 @@ const surface=dithered=>/* glsl */`
     tone*=1.+(bHash(vec2(floor(b),3.))-.5)*.2;
     tone*=1.+((px<.02?bNoise(vec2(dot(vWPos,vec3(1.,1.,.7))*2.,x*60.)):.5)-.5)*.2;
     gRough=.85;
-  } else if (code<5.5) {gRough=.8;}
-  else if (code<6.5) {gRough=.1;gF0=.08;}
+  } else if (code<5.5) {
+    gRough=.8;
+    if (vTrim.y==110. && gN.y>.96 && px<.035) {
+      vec2 fibre=vec2(st.x*155.+st.y*57.,st.y*88.);
+      float coarse=bNoise(st*48.),fine=bNoise(fibre);
+      tone*=1.+.65*(coarse-.5)+.95*(fine-.5)*(1.-smoothstep(.004,.025,px));
+      gRough=.97;
+    }
+  }
+  else if (code<6.5) {
+    vec3 viewRay=normalize(vWPos-cameraPosition);
+    float fresnel=.082+.85*pow(1.-clamp(-dot(viewRay,gN),0.,1.),5.);
+    gEmissive=glassOutside(reflect(viewRay,gN),vec2(0.),0.)*fresnel+vTone*.06*(1.-uNight);
+    tone=0.;gF0=0.;gRough=.82;
+  }
   else if (code<7.5) {gEmissive=vTone*uNight*2.2;gRough=.4;}
   else if (code>8.5) {gEmissive=vTone*uNight*.85;gRough=.4;}   // sign cabinet
   // Undersides are lit by the ground in front of them, which no probe here records.
@@ -46,14 +64,14 @@ const surface=dithered=>/* glsl */`
 }
 `;
 const make=(name,dithered)=>uniforms=>surfaceMaterial(name,{uniforms,options:{polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:-5},
-  vertexPars:'attribute vec2 aTrim;\nvarying vec2 vTrim;\n',vertexMain:'vTrim=aTrim;\n',surface:surface(dithered),pars:'varying vec2 vTrim;\n'});
+  vertexPars:'attribute vec2 aTrim;\nvarying vec2 vTrim;\n',vertexMain:'vTrim=aTrim;\n',surface:surface(dithered),pars:'varying vec2 vTrim;\n'+GLASS_OUTSIDE});
 export const trimMaterial=make('trim',false);
 export const detailMaterial=make('detail',true);
 
 /** Instanced parts: per-vertex colour times instance tint, dithered by size and collapsed once gone. */
 export function propMaterial(name,uniforms,fade) {
-  return surfaceMaterial('prop-'+name,{uniforms:{...uniforms,uFade:{value:fade}},pars:'uniform float uFade;\n',vertexPars:'uniform float uFade;\n',
-    vertexMain:`#ifdef USE_INSTANCING
+  return surfaceMaterial('prop-'+name,{uniforms:{...uniforms,uFade:{value:fade}},pars:'uniform float uFade;\nvarying vec3 vPartPos;\n',vertexPars:'uniform float uFade;\nvarying vec3 vPartPos;\n',
+    vertexMain:`vPartPos=position;\n#ifdef USE_INSTANCING
 vWPos=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
 vWNrm=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*objectNormal);
 // Every vertex of an instance takes the same decision.
@@ -71,5 +89,35 @@ vTone*=instanceColor;
   diffuseColor.rgb=vTone*(.95+.1*n);
   gRough=.5;gMetal=.1;
   gEmissive=step(1.2,vTone.r+vTone.g)*step(vTone.b,vTone.g*.86)*vTone*uNight*2.;
+  if (uFade<=120. && vTone.r+vTone.g>1.2 && vTone.b<vTone.g*.86) {
+    float across=abs(vPartPos.x)>.062?vPartPos.z-.1075:vPartPos.x;
+    float bulb=exp(-dot(vec2(across*29.,(vPartPos.y+.022)*15.),vec2(across*29.,(vPartPos.y+.022)*15.)));
+    float socket=smoothstep(.044,.059,vPartPos.y);
+    diffuseColor.rgb*=.72+.27*bulb-.18*socket;
+    gEmissive=vTone*vec3(1.,.81,.55)*uNight*(.65+2.15*bulb);
+    gRough=.23;
+  }
 }`});
+}
+
+/** Entrance light on a material whose packets may carry aPorchBulb (see ../porch-light.js). Applied once, at creation. */
+export function porchLit(material) {
+  const previous=material.onBeforeCompile,oldKey=material.customProgramCacheKey.bind(material);
+  material.defaultAttributeValues={...material.defaultAttributeValues,aPorchBulb:[0,0,0]};
+  material.customProgramCacheKey=()=>oldKey()+'-porch';
+  material.onBeforeCompile=(shader,renderer)=>{
+    previous.call(material,shader,renderer);
+    shader.vertexShader='attribute vec3 aPorchBulb; varying vec3 vPorchBulb;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvPorchBulb=aPorchBulb;');
+    shader.fragmentShader='varying vec3 vPorchBulb;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+      if (uNight>.001 && any(notEqual(vPorchBulb,vec3(0.)))) {
+        vec3 delta=vPorchBulb-vWPos;
+        float r2=dot(delta,delta);
+        float face=max(0.,dot(gN,delta)+.14)*inversesqrt(.14+r2);
+        float pool=(1.-smoothstep(3.,10.,r2))*face/(.31+r2);
+        reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(1.,.66,.37)*(.68*uNight*pool);
+      }`);
+  };
+  return material;
 }
