@@ -2,9 +2,7 @@
 // pieces: terrain under cover-class materials, streets as ribbons, buildings as
 // blocks with palette finishes, and canopy points for far trees.
 // Near ring patches are 1024 m; the far ring is 4096 m of terrain and massing.
-import {ruralEvidence} from '../data/crop-data.js';
-import {readSites} from '../data/sites.js';
-import {readFields} from './rural/read-field.js';
+import {groundOf,readFields} from './rural/read-field.js';
 import {massesOf} from './buildings/parts-horizon.js';
 import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geography.js';
 import {terrariumHeights} from '../data/terrarium.js';
@@ -42,22 +40,24 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     coords[(r*n+c)*2]=wrapLongitude(lon);coords[(r*n+c)*2+1]=lat;
   }
   const imageSize=Math.round(size/STEP[level])*2;
-  const [heights,image,vectors,coarse]=await Promise.all([
+  // Fields take the crop their tiles will give them; the far ring only says what the map and the picture do.
+  const [heights,image,[vectors,crops],coarse]=await Promise.all([
     terrariumHeights(coords,level===0?14:12,signal),
     basemap(bounds,origin,imageSize,ZOOM[level],signal).catch(spare(null)),
-    level===0?loadVectors(source.map,bounds,bounds,origin,geo,context).catch(spare(null)):far(source,geo,bounds,origin,context),
+    level===0?loadVectors(source.map,bounds,bounds,origin,geo,context).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal)]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
     // The near field judges open ground by the same mosaic, so a lawn keeps its tone when its tile arrives.
     level===0?source.features.start(bounds,origin,signal).catch(spare(new Map())):new Map(),
   ]);
   const held=level===0 && vectors?await source.features.gather({vectors,padded:bounds,origin,started:coarse,signal,kinds:['water']}).catch(spare({coarse,shapes:new Map()})):{coarse,shapes:new Map()};
   const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
-  const region=regionAt(lat,lon),survey={origin,bounds,vectors,region,horizon:true};
-  if (vectors) {
-    [survey.cdl,survey.cropBoundaries]=await ruralEvidence(survey,signal);
-    const {out,lanes}=readFields(survey);
-    survey.ruralCrops=out.reverse().concat(lanes.map(shape=>({shape,crop:shape.bare?'bare':'vegetable'})));
+  const region=regionAt(lat,lon);
+  let fields=null;
+  if (vectors && crops) {
+    for (const [k,b] of crops.coarse) if (!held.coarse.has(k)) held.coarse.set(k,b);
+    const survey={origin,bounds,vectors,region,horizon:true,cdl:crops.cdl,cropBoundaries:crops.boundaries,wholeFields:crops.whole,evidence:createEvidence({imagery:null,height:null,...held})};
+    fields=groundOf(readFields(survey));
   }
-  return build(level,bounds,heights,n,image,imageSize,vectors,region,survey.ruralCrops,held);
+  return build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held);
 }
 
 // The far ring needs only water and tall buildings.
@@ -66,7 +66,6 @@ async function far(source,geo,bounds,origin,context) {
   if (base.status!=='fulfilled' && !context.allow) throw base.reason;
   const empty={water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
   if (base.status!=='fulfilled') return empty;
-  empty.sites=readSites(base.value.tiles,bounds,origin).filter(p=>['farm','vineyard','orchard'].includes(p.kind));
   for (const tile of base.value.tiles) for (const [list,target] of [[tile.water,'water'],[tile.land,'woods']]) for (const f of list ?? []) {
     if (f.type!==3 || target==='woods' && !/^(wood|forest)$/.test(f.tags.class)) continue;
     for (const p of f.geom) {
@@ -129,10 +128,10 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
     water:wet.sheet,blocks:blocks(v.buildings,heightAt),trees:crowns?farTrees(crowns,region):[]};
 }
 
-export function packCover({a,b,condition,size},age=null,open=null,shore=null) {
+export function packCover({a,b,condition,lie=null,size},age=null,open=null,shore=null) {
   const out=new Uint8Array(size*size*4*3);
   out.set(a,0);out.set(b,size*size*4);
-  for (let i=0;i<size*size;i++) {const o=size*size*8+i*4;out[o]=condition[i];out[o+1]=age?age[i]:120;out[o+2]=open?open[i]:255;out[o+3]=shore?shore[i]:255;}
+  for (let i=0;i<size*size;i++) {const o=size*size*8+i*4;out[o]=condition[i];out[o+1]=lie && b[i*4+3]>100?lie[i]:age?age[i]:120;out[o+2]=open?open[i]:255;out[o+3]=shore?shore[i]:255;}
   return {data:out,size};
 }
 

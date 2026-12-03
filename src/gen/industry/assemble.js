@@ -5,6 +5,7 @@ import {boundsOf,insideShape,ringDistance} from '../recreation/geometry.js';
 import {Sink} from '../buildings/mesh.js';
 import {lettering} from '../buildings/signs.js';
 import {assemble} from '../recreation/assemble.js';
+import {spaceOf} from '../../world/clearance.js';
 import {at,ringOf} from './recipe.js';
 
 // A yard's service lanes are often drawn across pavement the kit fills: nothing is stood in one.
@@ -19,9 +20,13 @@ function inLane(tile,p) {
   }
   return false;
 }
-function clear(tile,p) {
+// What stands on the yard is on record before anything later is put there; parts of one yard were fitted to each other.
+const YARD='industry',LOOSE=/^(dropLine|rtg|crane|conveyor|platform|island|ramp|canopy|shelter|basinDeck|clarifier|aeration|digester|pile|windrow)$/;
+const footOf=p=>({x:p.x,z:p.z,ux:Math.sin(p.yaw),uz:Math.cos(p.yaw),hu:p.l/2,hv:p.w/2});
+function clear(tile,p,space) {
   if (p.key==='dropLine') return true;
-  if (p.slot && inLane(tile,p)) return false;
+  if ((p.slot || /^(busBay|breaker|switchBank|portal|transformer|controlHouse|mast|padGear)$/.test(p.key)) && inLane(tile,p)) return false;
+  if (!p.rail && !p.station && !LOOSE.test(p.key) && space.blocker(p.slot?'stand':'equipment',footOf(p),{owner:YARD,y1:p.h,...(p.slot?{}:{road:.3,soft:0,on:['court','ground','hard','gravel','dirt']})})) return false;
   if (p.key==='rtg') return ringOf(p).every(([x,z])=>!['water','building'].includes(tile.surfaceAt?.(x,z)));
   const [[ax,az],[bx,bz]]=[at(p.x,p.z,p.yaw,0,-p.l*.45),at(p.x,p.z,p.yaw,0,p.l*.45)];
   const deck=p.key==='platform' || p.key==='island' || p.key==='ramp';
@@ -34,7 +39,8 @@ function clear(tile,p) {
   return true;
 }
 function solid(sink,p,y) {
-  if (p.detail) return;
+  // Every box of a stack has a body of its own.
+  if (p.detail && p.key!=='container') return;
   const block=(u,v,w,l,b,t)=>{
     const [x,z]=at(p.x,p.z,p.yaw,u,v);
     sink.colliders.push({type:'prism',kind:p.kind,material:p.station?'concrete':'metal',ring:ringOf({...p,x,z,w,l}),y0:y+b,y1:y+t});
@@ -79,15 +85,22 @@ function solid(sink,p,y) {
   } else if (p.key==='stationSign') {
     for (const v of [-.38,.38]) block(0,p.l*v,.1,.1,-.16,p.h);
     block(0,0,p.w,p.l,p.h-.56,p.h);
-  } else if (p.key!=='truck') block(0,0,p.w,p.l,p.rail?1.05:-.12,p.h*(p.stack ?? 1));
+  } else if (p.key!=='truck') block(0,0,p.w,p.l,p.rail?p.key==='container'?0:1.05:p.dy?0:-.12,p.h);
 }
 export function assembleIndustry(tile,parts,fences=[]) {
-  const sink=new Sink(),height=tile.height ?? tile.rawHeight,counts={},clearance=new Map();
+  const sink=new Sink(),height=tile.height ?? tile.rawHeight,counts={},clearance=new Map(),space=spaceOf(tile);
   for (const p of parts) {
-    if (!contains(tile.bounds,p.x,p.z)) continue;
     const owner=p.basePart ?? p;
-    if (!clearance.has(owner)) clearance.set(owner,clear(tile,owner));
-    if (!clearance.get(owner)) continue;
+    if (!contains(tile.bounds,p.x,p.z) && !space.known(owner.x,owner.z)) continue;
+    if (!clearance.has(owner)) {
+      const free=clear(tile,owner,space);
+      clearance.set(owner,free);
+      if (free && !owner.rail && !owner.detail) {
+        if (owner.key==='rtg') {for (const u of [-.45,.45]) for (const v of [-.46,.46]) {const [x,z]=at(owner.x,owner.z,owner.yaw,u*owner.w,v*owner.l);space.claim('equipment',{x,z,r:2.1},{id:'rtg',owner:YARD,y1:owner.h});}}
+        else space.claim(owner.slot?'stand':owner.station?'equipment':'equipment',owner.key==='crane'?{x:owner.x,z:owner.z,r:1.6}:footOf(owner),{id:owner.key,owner:YARD,y1:owner.key==='canopy'?1:owner.h});
+      }
+    }
+    if (!contains(tile.bounds,p.x,p.z) || !clearance.get(owner)) continue;
     const water=p.water && tile.surfaceAt?.(p.x,p.z)==='water'?tile.waterLevel?.(p.x,p.z):null;
     let base=Number.isFinite(water)?water-.31:height(p.x,p.z),sy=p.sy;
     if (owner.graded) {
@@ -104,7 +117,11 @@ export function assembleIndustry(tile,parts,fences=[]) {
     const y=(p.y ?? base)+(p.dy ?? 0);
     if (!Number.isFinite(y)) continue;
     sink.instance(p.kind,p.x,y,p.z,p.yaw,p.sx,sy,p.sz,p.variant,p.tint);
-    solid(sink,p,y);counts[p.key]=(counts[p.key] ?? 0)+1;
+    const from=sink.colliders.length;
+    solid(sink,p,y);
+    // What falls together has one name.
+    for (const c of sink.colliders.slice(from)) c.id=`i:${owner.key}:${Math.round(owner.x*10)},${Math.round(owner.z*10)}${p.key==='container' && p.dy?`,${Math.round(p.dy)}`:''}`;
+    counts[p.key]=(counts[p.key] ?? 0)+1;
     if (p.key==='stationSign' && p.name) for (const s of [-1,1]) {
       const face=(u,h,d)=>{const [x,z]=at(p.x,p.z,p.yaw,s*(.082+d),-s*u);return [x,y+h,z];};
       lettering(sink,face,0,1.99,.24,p.name,[.83,.84,.81],2.31,.002,.059);
@@ -112,6 +129,7 @@ export function assembleIndustry(tile,parts,fences=[]) {
   }
   const out=sink.output();
   if (fences.length) {
+    for (const f of fences) f.spans=f.spans.filter(({a,b})=>{const l=Math.hypot(b[0]-a[0],b[1]-a[1]);return l>.05 && !space.blocker('fence',{x:(a[0]+b[0])/2,z:(a[1]+b[1])/2,ux:(b[0]-a[0])/l,uz:(b[1]-a[1])/l,hu:l/2,hv:.06},{owner:YARD});});
     const fence=assemble([{id:'switchyard',kind:'industry',fences,paint:[],pieces:[]}],tile);
     const wire=new Build(220);
     for (const f of fences) for (const {a,b} of f.spans) {

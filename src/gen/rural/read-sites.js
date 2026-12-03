@@ -2,27 +2,26 @@ import {farmObjects} from './read-farm.js';
 import {beachFurniture} from './read-coast.js';
 import {centroid} from '../recreation/geometry.js';
 import {sitesOf} from '../../data/sites.js';
-import {axis,at,inside,sampleLight,subset,touches,unit} from './layout.js';
+import {axis,at,inside,owns,sampleLight,subset,touches,unit} from './layout.js';
 
 const daylight=(l,x,z)=>[l(x,z),l(x+1,z),l(x-1,z),l(x,z+1),l(x,z-1)].reduce((a,b)=>a+b,0)/5;
 // Harvested bales have similarly sized, isolated straw-coloured dots repeated in one line.
 export function baleDots(photo,shape,box) {
   if (!photo) return [];
-  const light=sampleLight(photo),out=[];
-  for (let z=Math.ceil(box[1]/1.75)*1.75;z<box[3];z+=1.75) for (let x=Math.ceil(box[0]/1.75)*1.75;x<box[2];x+=1.75) {
-    const rgb=photo.color(x,z);if (!rgb || rgb[0]<132 || rgb[0]-rgb[2]<23 || !inside(shape,x,z)) continue;
-    const c=light(x,z);if ([[-2,0],[2,0],[0,2],[0,-2]].some(([u,v])=>!(light(x+u,z+v)<c-16))) continue;
-    out.push([x,z]);if (out.length>90) return [];
+  // Read past the tile, so that a line of bales across its edge is one line in both.
+  const light=sampleLight(photo),step=1.75,reach=40,dots=[],rgb=[0,0,0],[w,n,e,s]=box.map((v,k)=>k<2?Math.max(v-reach,shape.box[k]):Math.min(v+reach,shape.box[k]));
+  for (let z=Math.ceil(n/step)*step;z<s;z+=step) for (let x=Math.ceil(w/step)*step;x<e;x+=step) {
+    const c=photo.color(x,z,rgb);
+    if (!c || c[0]<132 || c[0]-c[2]<23) continue;
+    const l=light(x,z);
+    if ([[-2,0],[2,0],[0,2],[0,-2]].some(([u,v])=>!(light(x+u,z+v)<l-16)) || !inside(shape,x,z)) continue;
+    dots.push([x,z]);
+    if (dots.length>1500) return []; // speckle, not bales
   }
-  // Bale centres lie on the 1.75 m sampling lattice. Check the reflected
-  // third centre and its four neighbours directly instead of a third scan.
-  const key=(x,z)=>x+','+z,points=new Set(out.map(([x,z])=>key(x,z))),step=1.75;
-  return out.filter(([x,z])=>out.some(([a,b])=>{
-    const dx=a-x,dz=b-z,d2=dx*dx+dz*dz;
-    if(d2<25 || d2>=784)return false;
-    const u=x-dx,v=z-dz;
-    return points.has(key(u,v))||points.has(key(u-step,v))||points.has(key(u+step,v))||
-      points.has(key(u,v-step))||points.has(key(u,v+step));
+  const near=(x,z,r)=>dots.filter(([a,b])=>Math.abs(a-x)<r && Math.abs(b-z)<r);
+  return dots.filter(([x,z])=>owns(box,x,z) && near(x,z,9).length<4 && near(x,z,28).some(([a,b])=>{
+    const dx=a-x,dz=b-z,d=dx*dx+dz*dz;
+    return d>=25 && d<784 && dots.some(([p,q])=>Math.hypot(p-x+dx,q-z+dz)<step*1.1);
   }));
 }
 export function readMinor(tile) {

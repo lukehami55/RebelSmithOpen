@@ -47,6 +47,7 @@ for (const [name,at] of Object.entries(picked)) {
       await kinds('/src/gen/recreation/pieces.js',m=>m.createRecreationPrototypes());
       await kinds('/src/gen/yards/pieces.js',m=>m.createYardPrototypes());
       await kinds('/src/gen/water/prototypes.js',m=>m.createWaterPrototypes({value:0}));
+      for (const k of ['Rooftop','Industry','Rural','Streetscape']) await kinds(`/src/gen/${k.toLowerCase()}/pieces.js`,m=>m[`create${k}Prototypes`]({make:g=>({parts:[{geometry:g}]}),makeNet:g=>({parts:[{geometry:g}]})}));
       sizes['car.parked']=[-.92,0,-2.3,.92,1.5,2.3];
       const origin=computeWorldOrigin(at[0],at[1],''),keys=[];
       for (let tz=-reach;tz<reach;tz++) for (let tx=-reach;tx<reach;tx++) keys.push([tx,tz]);

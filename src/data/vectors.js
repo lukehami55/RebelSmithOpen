@@ -3,7 +3,8 @@
 import {extent,geoBounds,overlaps,reaches,toWorld} from './geography.js';
 import {selectBuildings,bindWaterTowerFootprints} from './building-footprints.js';
 import {discoverLandmarks} from './landmarks.js';
-import {cropTag} from './crop-data.js';
+import {cropTag} from './crop-tags.js';
+import {airwayOf,wholeAirways} from './airways.js';
 import {readAddresses,readPlaces} from './places.js';
 import {loadSegments,readWays} from './roads.js';
 import {openPitches,recreationTags} from './recreation-data.js';
@@ -57,7 +58,7 @@ function workOrField(out,f,tags,read,origin,padded) {
     if (f.type===3) read(out.paved,f,cls,{surface:f.tags.surface ?? tags.surface});
     else if (f.type===2) for (const line of f.geom) {
       const points=line.map(([lat,lon])=>toWorld(lat,lon,origin)),box=extent(points);
-      if (overlaps(box,padded,40)) out.airways.push({id:f.tags.id ?? f.id,kind:cls,points,box,width:parseFloat(tags.width) || 0,surface:f.tags.surface ?? tags.surface ?? '',ref:tags.ref ?? ''});
+      if (overlaps(box,padded,40)) out.airways.push(airwayOf(f,cls,tags,points,box));
     }
   } else if (/^(dam|weir|lock_gate|breakwater|groyne|seawall|quay)$/.test(cls)) {
     if (f.type===3) read(out.works,f,cls,{area:true});
@@ -152,6 +153,8 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   const wide=discoverLandmarks(layers[2],[],grow(SITE_REACH),origin).features;
   out.barriers=wide.filter(f=>f.kind==='fence' && f.points);
   out.floodlights=wide.filter(f=>f.kind==='floodlight' && f.point).map(f=>f.point);
+  out.pylons=wide.filter(f=>f.point && f.kind==='transmission_tower');
+  out.busStops=wide.filter(f=>f.point && /^(bus_stop|bus_shelter)$/.test(f.kind));
   // So are piers and docks, stretch by stretch.
   out.decks=wide.filter(f=>f.profile==='deck' && f.type!==1 && overlaps(f.box ?? extent(f.points ?? f.outer),padded,8));
   const {features,trees}=discoverLandmarks(layers[2],layers[3],owned,origin);
@@ -162,6 +165,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   // A disc golf course is one named point; its park reaches far past a tile.
   out.discGolf=readPlaces(layers[4],grow(GOLF_REACH),origin,t=>/disc_golf_course/.test(`${t.basic_category ?? ''}${typeof t.taxonomy==='string'?t.taxonomy:JSON.stringify(t.taxonomy ?? '')}`)).filter(p=>p.category==='disc_golf_course');
   out.landmarks=features;
+  out.airways=await wholeAirways(source,out.airways,padded,origin,context);
   out.sites=readSites(layers[2],padded,origin);
   out.trees=trees;
   return out;

@@ -24,12 +24,24 @@ function bundle(name,h,space,rows,length,far) {
   const mesh=new Shape(),random=rng(731+name.length),layer=LAYER['crop_'+name];
   const stalk=name==='corn'||name==='sorghum';
   const fullRows=CROP_BEDS[name][2];
-  const count=far?Math.max(1,Math.round(8/fullRows)):(stalk?7:Math.max(8,Math.round(78/fullRows)));
+  const count=far?Math.max(1,Math.round(8/fullRows)):(stalk?26:name==='vegetable'?24:Math.max(8,Math.round(78/fullRows)));
   const step=length/count,tall=name==='corn'||name==='sorghum',vine=name==='vineyard';
   const width=vine?.78:name==='hay'?1.4:space*(tall?1.25:1.03);
   for (let i=0;i<rows;i++) for (let j=0;j<count;j++) {
     const x=(i-(rows-1)/2)*space,z=-length/2+(j+.5)*step;
     const drift=(random()-.5)*width*.18,height=h*(.88+.12*random());
+    if (far && stalk) {
+      // From further off a row of tall plants is a wall with a ragged top, and a roof of leaves seen from above.
+      for (const [low,normal,points] of [[.5,norm([.2,.95,0]),[[x,-.04,z-step*.505],[x,-.04,z+step*.505],[x,h*.97,z+step*.505],[x,h*.97,z-step*.505]]],
+        [.95,[0,1,0],[[x-space*.62,h*.7,z-step*.505],[x-space*.62,h*.7,z+step*.505],[x+space*.62,h*.76,z+step*.505],[x+space*.62,h*.76,z-step*.505]]]]) {
+        const top=low>.6,layer=LAYER[(top?'cropMass_':'crop_')+name],n=top?Math.max(1,Math.round(step/.9)):Math.max(1,Math.round(step/1.1));
+        const at=(k,u,v)=>mesh.vertex(points[k],normal,u*n,v,layer,v>.5?low:1,.1,1,[x,-.06,points[k][2]],1);
+        const [p,q,r,s]=[at(0,0,.98),at(1,1,.98),at(2,1,.02),at(3,0,.02)];
+        mesh.quadIndex(p,q,r,s);
+        if (!top) mesh.quadIndex(p,s,r,q);
+      }
+      continue;
+    }
     if(far){
       const span=step*1.01,side=width*.44;
       for(const sign of [-1,1]){
@@ -37,42 +49,43 @@ function bundle(name,h,space,rows,length,far) {
         const points=[[x+sign*.11*width,-.035],[x+sign*side,height*.70],[x,height*.91]];
         for(let k=0;k<2;k++){
           const layer=LAYER[(k?'cropMass_':'crop_')+name],normal=norm([sign*(k?.36:.67),k?.94:.68,0]);
-          const v=(end,top)=>{const [px,py]=points[k+top];return mesh.vertex([px,py,end?right:left],normal,end*Math.max(1,Math.round(span/.9)),top?.02:.98,layer,top||k?.98:.63,.1,1);};
+          const v=(end,top)=>{const [px,py]=points[k+top];return mesh.vertex([px,py,end?right:left],normal,end*Math.max(1,Math.round(span/.9)),top?.02:.98,layer,top||k?.98:.63,.1,1,[x,-.06,end?right:left],1);};
           const a=v(0,0),b=v(1,0),c=v(1,1),d=v(0,1);
           if(sign<0)mesh.quadIndex(a,b,c,d);else mesh.quadIndex(d,c,b,a);
         }
       }
       continue;
     }
-    for (const sign of stalk?[(i+j)%2?1:-1]:[-1,1]) {
+    if (stalk) {
+      // Whole painted plants, two cards crossed, as close as they grow: a wall of leaves from the headland.
+      const turn=random()*Math.PI,w=.44+random()*.2,py=height;
+      for (const a of [turn,turn+Math.PI/2]) {
+        const dx=Math.cos(a)*w,dz=Math.sin(a)*w,px=x+drift*.6,pz=z+(random()-.5)*step*.5,normal=norm([-dz*.35,.9,dx*.35]);
+        const v=(side,top)=>mesh.vertex([px+dx*side,top?py:-.04,pz+dz*side],normal,.5+side*.48,top?.015:.985,layer,top?1:.42,top?.85:.06,1,[px,-.06,pz],1);
+        mesh.quadIndex(v(-1,false),v(1,false),v(1,true),v(-1,true));
+      }
+      continue;
+    }
+    if (name==='vegetable') {
+      // Heads of leaves, each a plant of its own.
+      const turn=random()*Math.PI,r=.24+random()*.07,px=x+drift*.6,pz=z+(random()-.5)*step*.2;
+      for (const a of [turn,turn+Math.PI/2]) {
+        const dx=Math.cos(a)*r,dz=Math.sin(a)*r,normal=norm([-dz*.4,.9,dx*.4]);
+        const v=(side,top)=>mesh.vertex([px+dx*side,top?height:-.03,pz+dz*side],normal,.5+side*.22,top?.3:.985,layer,top?1:.55,top?.5:.05,1,[px,-.06,pz],1);
+        mesh.quadIndex(v(-1,false),v(1,false),v(1,true),v(-1,true));
+      }
+      continue;
+    }
+    for (const sign of [-1,1]) {
       // Stagger crowns and tip their faces across each other. From overhead
       // the plant has depth, and from inside the row there are gaps at its feet.
-      const theta=sign*(far?.06: .46+random()*.50),dx=Math.sin(theta),dz=Math.cos(theta);
-      const depth=width*(tall?.25:.57);
-      const y0=vine?h*.30:-.04,span=stalk?Math.min(.95,step*1.18):Math.max(width*.93,step*1.28);
-      const extent=stalk?span*.28:span;
-      const x0=x+drift-sign*depth*.14,x1=x+drift+sign*depth,z1=z+(far?0:(random()-.5)*step*.32);
+      const theta=sign*(.46+random()*.50),dx=Math.sin(theta),dz=Math.cos(theta),depth=width*.57;
+      const y0=vine?h*.30:-.04,span=Math.max(width*.93,step*1.28);
+      const x0=x+drift-sign*depth*.14,x1=x+drift+sign*depth,z1=z+(random()-.5)*step*.32;
       const normal=norm([sign*.57,.85,-dx*.3]);
-      const v=(side,top)=>{
-        const y=top?height:y0;
-        return mesh.vertex([(top?x1:x0)+side*extent*dx,y,(top?z1:z)+side*extent*dz],normal,
-          stalk?.475+side*.28:side+.5,top?.015:.985,layer,top?.99:.59,top?.82:.06,1);
-      };
+      const v=(side,top)=>mesh.vertex([(top?x1:x0)+side*span*dx,top?height:y0,(top?z1:z)+side*span*dz],normal,
+        side+.5,top?.015:.985,layer,top?.99:.59,top?.82:.06,1,[x+drift,-.06,z],1);
       mesh.quadIndex(v(-.5,false),v(.5,false),v(.5,true),v(-.5,true));
-      if(stalk) {
-        const azimuth=random()*Math.PI*2;
-        for(let l=0;l<3;l++){
-          const angle=azimuth+l*2.4,ux=Math.cos(angle),uz=Math.sin(angle),base=h*(.27+l*.21),reach=.85-l*.10;
-          const normal=norm([-ux*.18,1,-uz*.18]);
-          const blade=(t,side,u,v)=>{
-            const width=(t<.7?.095:.035)*side,r=t*reach,cy=base+h*(.71*t-.67*t*t);
-            return mesh.vertex([x+drift+ux*r-uz*width,cy,z+uz*r+ux*width],normal,u,v,LAYER.cropLeaf,.80+t*.18,.2+.75*t,1);
-          };
-          const root=blade(0,0,.5,.93),left=blade(.46,-1,.20,.52),right=blade(.46,1,.80,.52);
-          mesh.i.push(root,right,left);
-          mesh.quadIndex(left,right,blade(1,1,.62,.05),blade(1,-1,.48,.05));
-        }
-      }
     }
   }
   return mesh.arrays();

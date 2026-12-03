@@ -12,4 +12,9 @@ export const PLACES={
   topeka:[39.0823,-95.7270],        // travel stop
   tucson:[32.2360,-110.8780],       // strip mall
   marietta:[39.4135,-81.4550],      // river town
+  ames:[41.98,-93.65],              // research fields
+  intermodal:[38.7905,-94.9578],    // container terminal
+  airfield:[44.8295,-93.457],       // light aircraft
+  solarlots:[33.4262,-111.9295],    // arrays over parking
+  rounds:[39.97835,-86.11846],      // roundabouts
 };

@@ -1,7 +1,7 @@
 // A card carries complete stems, their branching leaves, and clear air between
 // them. Coordinates are in a 256 px drawing frame independent of atlas size.
 const foliage={
-  corn:['#456e3a','#668448','#89a052'],sorghum:['#607e43','#77944e','#91a961'],
+  corn:['#3f6a34','#5c8244','#7d9c52'],sorghum:['#607e43','#77944e','#91a961'],
   soybean:['#436739','#658743','#85a453'],cotton:['#516b3d','#748546','#92a061'],
   vegetable:['#487654','#70a072','#a2bd82'],vineyard:['#566b35','#74883e','#91a154'],
   grain:['#928e4b','#b5ab68','#cec17c'],hay:['#948251','#bba26a','#d7be82'],
@@ -26,9 +26,9 @@ function paint(kind,{a,n,size,random}) {
     a.beginPath();a.ellipse(x,y,w,h,angle,0,Math.PI*2);a.fillStyle=c;a.fill();
   }
   if (kind==='corn'||kind==='sorghum') {
-    for (const base of [121]) {
-      const top=12+random()*20,tip=base+random()*18-9;
-      stroke(base,259,base-3,130,tip,top,4,colors[0]);
+    for (const base of [128]) {
+      const top=26+random()*12,tip=base+random()*12-6;
+      stroke(base,259,base-2,130,tip,top,2.6,'#5d7a45');
       for(let i=0;i<8;i++) {
         const y=227-i*23,dir=(i%2?1:-1),len=(1-i*.065)*(82+random()*42);
         leaf(base+(tip-base)*(256-y)/256,y,dir*len,-9+random()*26,3.8+random()*2.6,colour(),21+random()*19);
@@ -36,10 +36,10 @@ function paint(kind,{a,n,size,random}) {
       if(kind==='sorghum') {
         for(let k=0;k<64;k++){const t=random(),w=Math.sin(Math.PI*t)**.7*9;oval(tip+(random()-.5)*w*2,top+23*t,2.3,2.8,0,k%3?'#8c5434':'#a26b3e');}
       } else {
-        stroke(tip,top+26,tip-1,top+2,tip+1,top-10,1.8,'#9a8d52');
-        for(let k=0;k<17;k++){
-          const side=k%2?1:-1,y=top+19-k*.85,reach=side*(5+random()*14);
-          stroke(tip,y,tip+reach*.7,y-3,tip+reach,y-6-random()*11,1.1,'#ab9759');
+        stroke(tip,top+16,tip-1,top+2,tip+1,top-12,1.1,'#8f8a58');
+        for(let k=0;k<9;k++){
+          const side=k%2?1:-1,y=top+10-k*1.1,reach=side*(3+random()*7);
+          stroke(tip,y,tip+reach*.7,y-3,tip+reach,y-5-random()*8,.8,'#97905f');
         }
       }
     }

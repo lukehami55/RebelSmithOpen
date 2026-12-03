@@ -1,6 +1,6 @@
 import {terminals,readGantries,containerRows,terminalSlots} from './terminal.js';
 import {readRows} from './read-rows.js';
-import {rowBays,rowAprons} from './rows.js';
+import {rowBays} from './rows.js';
 import {readSites} from './read-sites.js';
 import {planSlots,sitePlan,reserve} from './plan.js';
 import {readPlatforms,platformParts} from '../rails/platforms.js';
@@ -13,7 +13,7 @@ export function planIndustry(tile) {
   tile.industryTerminals=pads;
   const slots=pads.length?terminalSlots(tile,pads):readRows(tile);
   if (pads.length) containerRows(tile.imagery,slots);
-  plan.rows=pads.length?[]:rowBays(slots);if (!pads.length) plan.surfaces.push(...rowAprons(tile,plan.rows));
+  plan.rows=pads.length?[]:rowBays(slots);
   plan.parts.push(...planSlots(slots,tile.rawHeight),...readPlatforms(tile).flatMap(platformParts));
   reserve(tile,plan);
   return tile.industryPlan=plan;

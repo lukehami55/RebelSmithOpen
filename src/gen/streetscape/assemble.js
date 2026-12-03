@@ -1,3 +1,4 @@
+import {spaceOf} from '../../world/clearance.js';
 import {grow,cut,rectFrame,insideShape,makeFrame} from '../recreation/geometry.js';
 import {assemble} from '../recreation/assemble.js';
 import {pointAt,project} from '../../core/line.js';
@@ -108,16 +109,28 @@ function calms(tile,paint,relief) {
 }
 
 export function assembleStreet(tile,plan) {
-  const pieces=[],relief=[],meta={},paint=new Paint(tile.bounds,tile.field);
+  const pieces=[],relief=[],meta={},paint=new Paint(tile.bounds,tile.field),space=spaceOf(tile);
+  paint.off=(x,z)=>!paint.over && !/^(road|parking|driveway|hard|gravel|dirt|curb|court)$/.test(tile.surfaceAt(x,z));
   for (const o of plan.shade) {
     const f=makeFrame(o.x,o.z,o.ux,o.uz,o.width/2,o.depth/2);
+    const shape={x:o.x,z:o.z,ux:o.ux,uz:o.uz,hu:f.hu,hv:f.hv},owner=`shade:${Math.round(o.x)},${Math.round(o.z)}`;
     if (!o.buildingId && f.rect(-f.hu,-f.hv,f.hu,f.hv).some(q=>['road','parking','water','building','driveway'].includes(tile.surfaceAt(...q)))) continue;
+    // Equipment may stand in its shade; its posts may not stand in anything.
+    if (!o.buildingId && space.standing('shelter',shape,{gap:0,ignore:['play','furniture','field']})) continue;
+    space.claim('shelter',shape,{id:owner,owner,y0:2.2,y1:5});
     pieces.push(...shadePieces(o,tile.height(o.x,o.z),tile.height));
   }
-  for (const o of plan.stands) pieces.push(...standPieces(o));
+  for (const o of plan.stands) {
+    const shape={x:o.x,z:o.z,ux:o.ux,uz:o.uz,hu:o.width/2,hv:o.depth/2};
+    if (!o.buildingId && space.blocker('play',shape,{on:['ground','court','hard','gravel','dirt','path','sidewalk'],road:.5})) continue;
+    space.claim('play',shape,{id:'stand',owner:'stand'});
+    pieces.push(...standPieces(o));
+  }
   for (const p of tile.vectors.landmarks ?? []) if (p.kind==='information_board' && p.point) {
     const [x,z]=p.point;
-    if (['road','water','building','parking','driveway'].includes(tile.surfaceAt(x,z))) continue;
+    const board={x,z,r:.5};
+    if (space.blocker('siteSign',board,{road:.3,soft:0,on:['ground','hard','gravel','dirt','path','sidewalk']})) continue;
+    space.claim('siteSign',board,{id:'noticeboard'});
     const path=(tile.vectors.paths ?? []).filter(w=>overlaps(w.box,[x,z,x,z],8)).map(w=>project(w.points,x,z)).filter(Boolean).sort((a,b)=>a.distance-b.distance)[0];
     const yaw=Number.isFinite(p.orientation)?Math.PI-p.orientation*Math.PI/180:path?Math.atan2(path.x-x,path.z-z):0;
     pieces.push({kind:'street.noticeboard',x,z,yaw,box:[.95,.12],h:2});

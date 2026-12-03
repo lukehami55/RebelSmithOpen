@@ -15,10 +15,10 @@ import {fileURLToPath} from 'node:url';
 
 // Object stores speak HTTP/1.1 only (six connections a host); the rest speak HTTP/2.
 const PLAIN=['s3.amazonaws.com','*.s3.amazonaws.com','*.s3.us-west-2.amazonaws.com','s3.us-west-2.amazonaws.com','s3-us-west-2.amazonaws.com'];
-const MODERN=['*.nationalmap.gov','*.overturemaps.org','*.openfreemap.org'];
+const MODERN=['*.nationalmap.gov','*.overturemaps.org','*.openfreemap.org','*.scinet.usda.gov','*.source.coop'];
 // Thinking time in ms where none was recorded: [median, p90], measured from the live services.
 const THINK=[[/imagery\.nationalmap.*bandIds/,[1200,3000]],[/imagery\.nationalmap/,[1500,4000]],[/elevation\.nationalmap/,[2000,6000]],[/basemap/,[60,130]],
-  [/tnmaccess/,[700,1500]],[/overturemaps\.org|openfreemap/,[100,220]],[/amazonaws/,[150,400]],[/./,[80,200]]];
+  [/tnmaccess/,[700,1500]],[/overturemaps\.org|openfreemap/,[100,220]],[/amazonaws/,[150,400]],[/scinet\.usda/,[450,900]],[/source\.coop/,[200,450]],[/./,[80,200]]];
 
 export async function serve(options={}) {
   const child=fork(fileURLToPath(import.meta.url),[],{env:{...process.env,SURVEY_SERVER:JSON.stringify(options)},stdio:['ignore','inherit','inherit','ipc']});

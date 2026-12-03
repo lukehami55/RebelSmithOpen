@@ -39,18 +39,18 @@ export function sampleBands(im,p,side,half,bike=true,bus=true) {
 }
 
 // An occupied parking lane has repeated car-sized breaks in colour or brightness.
-export function clearShoulder(im,e,side,width) {
+export function clearShoulder(im,e,side,width,from=0,length=e.length) {
   if (!im) return false;
-  const n=Math.min(64,Math.floor(e.length/2.5)),tones=[];
+  const n=Math.min(64,Math.floor(length/2.5)),tones=[];
   const delta=(a,b)=>Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
   let known=0,breaks=0,last=null;
   for(let k=0;k<n;k++){
-    const p=pointAt(e.points,e.length*(k+.5)/n),r=(e.half-width/2)*side,x=p.x-p.dz*r,z=p.z+p.dx*r,c=im.color(x,z);
+    const p=pointAt(e.points,from+length*(k+.5)/n),r=(e.half-width/2)*side,x=p.x-p.dz*r,z=p.z+p.dx*r,c=im.color(x,z);
     if(!c){tones.length=0;continue;}
     known++;
     tones.push(c);
     if (tones.length>6) tones.shift();
-    for (let gap=2;gap<tones.length && (gap-1)*e.length/n<8;gap++) {
+    for (let gap=2;gap<tones.length && (gap-1)*length/n<8;gap++) {
       const before=tones.at(-1-gap);
       if (delta(before,c)<17 && tones.slice(-gap,-1).every(mid=>delta(before,mid)>43)) return false;
     }

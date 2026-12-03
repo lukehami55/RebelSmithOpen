@@ -19,6 +19,13 @@ export const MATTER={
 };
 
 const NAMED=[
+  // Pieces whose names say less, or something else, than they are. What people ride in burns: seats, tyres, trim.
+  [/^industry\.(schoolBus|transitBus|rv|cargoVan|boat|dryVan|reefer(?!Unit)|siteTrailer|excavator|loader|dumpTruck|locomotive)|^rural\.(airliner|businessJet|twin|highWing|lowWing|tractor|planter|motorhome|trailer)/,'plastic'],
+  [/^roof\.table|^roof\.(ridgeLight|flatLight|dome|gable|gothic|tunnel|endDoor)/,'glass'],
+  [/^shade\.(post|pavilion)$|^industry\.(portal|platform\w*Sign|stationSign)/,'steel'],[/^shade\.(timberPost|gazebo|pergola|bandshell)|^industry\.(lumber|bench)|^rural\.(vine|windmill|launchSign)|^roof\.terrace/,'wood'],
+  [/^industry\.(bin|basinDeck|platform|island|ramp|clarifier|aeration|digester)|^rural\.(columbarium|mausoleum|cap|bollard)|^roof\.(curb|pool|helipad)/,'concrete'],
+  [/^industry\.(pile|windrow)|^rural\.(rubble|armour|obelisk|cross|slant|marker)/,'stone'],[/^industry\.(toilet|siltFence)|^rural\.wrapped/,'plastic'],
+  [/^rural\.(roundBale|squareStack|bare|plasticulture)|^roof\.planting/,'leaf'],
   [/slide|play\.(panel|beadPanel|roof|climbWall|playHouse|tunnel|spring|podSteps|balanceBeam|music|basket)|\.bin$|\bbin|cart|trash|cone|flexPost|kayak|paddleboard|jetski|lounger|lawnChair|poolSlide|separator|chevron|delineat|barrel|portable|porta|newspaper|buoy/i,'plastic'],
   [/net(?!Post)|chain|fabric|Band|Strap|backstop/,'net'],
   [/flag|umbrella|shadeSail|shade\.|awning|banner|canvas|tarp|trampolineNet|windsock|tent/i,'cloth'],
@@ -56,6 +63,10 @@ const SPECIAL=[
   [/^signal\.mast/,{hp:190,car:12,act:'hinge',dark:true}],[/^signal/,{hp:60,car:12,act:'fly',dark:true}],
   [/^pole/,{hp:170,car:13,act:'hinge',wires:true}],[/^pylon/,{hp:900,car:60,act:'hinge',wires:true}],[/utility\.transformer|cabinet/,{hp:120,car:9,act:'fly',spark:true}],
   [/goal|hoop|netPost|foulPole|flagPole|windsock|mast/i,{act:'hinge'}],[/boat\./,{hp:130,car:7,act:'break'}],[/^wire$/,{hp:1e9,car:1e9,act:'none'}],
+  // What carries fuel goes up when it breaks.
+  [/^industry\.(schoolBus|transitBus|rv|cargoVan|tanker|tankCar|locomotive|dumpTruck|excavator|loader)|^rural\.(airliner|businessJet|twin|highWing|lowWing|tractor|motorhome)/,{hp:170,car:11,act:'break',fuel:true}],
+  [/^industry\.(dryVan|reefer(?!Unit)|siteTrailer|boat)|^rural\.(wagon|planter|trailer)/,{hp:140,car:10,act:'break'}],
+  [/^industry\.dropLine|^roof\.(helipad|pool)|^industry\.(pile|windrow)|^rural\.(bare|plasticulture)/,{hp:1e9,car:1e9,act:'none'}],
   [/utility\.cover|lot\.(accessible|arrow|marking)|\.base$|mound|teeMarker|hatch|rumble/,{hp:1e9,car:1e9,act:'none'}],
 ];
 

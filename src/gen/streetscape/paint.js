@@ -60,6 +60,9 @@ export function crosswalk(paint,p,half,{style='continental',width=2.75,pitch=1.2
     const n=Math.floor(2*room/pitch),shift=style==='zebra' || skew?pitch*.35:0;
     for (let i=0;i<n;i++) {
       const r=(i-(n-1)/2)*pitch,w=pitch*.245;
+      // A bar that would lie on the corner's grass or walk is left out.
+      const f=width/2,x=p.x+p.dx*f-p.dz*r,z=p.z+p.dz*f+p.dx*r;
+      if (paint.off?.(x,z) || paint.off?.(p.x+p.dx*.2-p.dz*r,p.z+p.dz*.2+p.dx*r)) continue;
       poly([[0,r-w-shift/2],[width,r-w+shift/2],[width,r+w+shift/2],[0,r+w-shift/2]]);
     }
   }

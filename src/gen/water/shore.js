@@ -114,8 +114,8 @@ export function readShores(tile,{distance,kindAt,hard=()=>0,surf=()=>1,fetch=()=
   const sand=grid(vectors.sand,ring(9)),marsh=grid(vectors.wetland,ring(8));
   const walls=(vectors.landmarks ?? []).filter(f=>/seawall|retaining_wall|breakwater/.test(f.kind) && (f.points || f.outer));
   const homes=vectors.nearBuildings,figures=imagery?groundToneOf(imagery):null,tone={};
-  const launches=grid((tile.ruralPlan ?? []).flatMap(r=>r.ramp?r.flats.map(f=>f.shape):[]),ring(4));
-  const rocks=grid(tile.ruralShoreOutlines ?? [],[[0,0]]);
+  // Boat ramps (the rural kit's): nothing of the bank grows or lies on one.
+  const ramps=(tile.ruralPlan ?? []).flatMap(r=>r.ramp?r.flats.map(f=>f.shape):[]),launches=ramps.length?grid(ramps,ring(4)):null;
   for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
     const x=w+c*CELL,z=n+r*CELL,d=distance(x,z);
     if (d>13 || d<-26) continue;
@@ -141,7 +141,7 @@ export function readShores(tile,{distance,kindAt,hard=()=>0,surf=()=>1,fetch=()=
   for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
     const o=r*cols+c;
     // Bank furniture samples this lattice directly and scatters within 4 m.
-    if (launches(w+c*CELL,n+r*CELL)) {data[o]=S.none;continue;}
+    if (launches?.(w+c*CELL,n+r*CELL)) {data[o]=S.none;continue;}
     if (!raw[o]) continue;
     votes.fill(0);kinds.fill(0);
     let sum=0,total=0;
@@ -157,8 +157,7 @@ export function readShores(tile,{distance,kindAt,hard=()=>0,surf=()=>1,fetch=()=
     data[o]=best;width[o]=sum/total;cover[o]=kind;
   }
   const at=(x,z)=>{
-    if (launches(x,z)) return S.none;
-    if (rocks(x,z)) return S.rock;
+    if (launches?.(x,z)) return S.none;
     const c=Math.round((x-w)/CELL),r=Math.round((z-n)/CELL);
     if (c<0 || r<0 || c>=cols || r>=rows) return 0;
     return data[r*cols+c];

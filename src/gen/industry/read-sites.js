@@ -5,6 +5,7 @@ import {readStacks,sedimentFence} from './materials-yard.js';
 import {photographedPiles,palePadPiles} from './photo-piles.js';
 import {coveredTanks,workEquipment,readProcessRacks,processTanks} from './read-works.js';
 import {blobs} from './blobs.js';
+import {FINE_SPAN,decide,evidenceOf} from '../../world/feature-evidence.js';
 
 const inBox=(b,x,z)=>x>=b[0] && z>=b[1] && x<=b[2] && z<=b[3];
 const crop=(a,b)=>a.map((v,i)=>i<2?Math.max(v,b[i]):Math.min(v,b[i]));
@@ -74,11 +75,12 @@ export function readSites(tile) {
     if (q.kind==='substation') {
       const f=rectFrame(q.outer);
       if (f.hv<4 || area>150000) continue;
-      const towers=(tile.vectors.landmarks ?? []).filter(t=>t.point && t.kind==='transmission_tower' && Math.hypot(t.point[0]-f.x,t.point[1]-f.z)<130)
+      // Lines are followed only to a yard small enough that every tile it touches knows the same towers round it.
+      const towers=f.hu>64?[]:(tile.vectors.pylons ?? []).filter(t=>Math.hypot(t.point[0]-f.x,t.point[1]-f.z)<110)
         .sort((a,b)=>Math.hypot(a.point[0]-f.x,a.point[1]-f.z)-Math.hypot(b.point[0]-f.x,b.point[1]-f.z));
-      const incoming=towers.find(t=>!insideShape(...t.point,q)),tower=tile.uprightPlans?.get(incoming?.id)?.recipe;
+      const incoming=towers.find(t=>!insideShape(...t.point,q));
       obs.push({key:'substation',site:q,frame:f,voltage:parseInt(raw.voltage) || towers[0]?.voltage || 69000,
-        incoming:incoming?.point,attachment:(tower?.height ?? incoming?.height ?? 23)*.86,
+        incoming:incoming?.point,attachment:(incoming?.height || 23)*.86,
         units:mapped.filter(m=>insideShape(...m.point,q)).map(m=>m.point),confidence:1});
     } else if (q.kind==='wastewater') {
       if (raw.man_made==='clarifier' || raw.man_made==='oxidation_ditch') {
@@ -113,24 +115,31 @@ export function readSites(tile) {
   }
   // A treatment works may lack a land-use polygon. Its mapped parallel rectangular reservoirs
   // and repeated lanes of dark water and light dividers provide independent evidence.
-  const tanks=(tile.vectors.water ?? []).filter(p=>p.kind==='reservoir' && overlaps(p.box,view,135) && p.outer.length<=32)
+  // Whole: from the water far past the tile, and from the photograph (or, of a long basin, the mosaic) over all of it.
+  const ev=evidenceOf(tile),around=ev.around?.water ?? tile.vectors.water ?? [];
+  const tanks=around.filter(p=>(p.kind ?? p.cls)==='reservoir' && overlaps(p.box,view,500) && p.outer.length<=32)
     .map(site=>({site,f:rectFrame(site.outer)})).filter(({site,f})=>f.hu>25 && f.hv>8 && areaOf(site)>3.66*f.hu*f.hv);
   for (const {site,f} of tanks) {
     if (!tile.imagery || !overlaps(site.box,view) || tanks.filter(o=>o.site!==site && Math.abs(o.f.ux*f.ux+o.f.uz*f.uz)>.99 &&
       Math.abs(o.f.hu-f.hu)<f.hu*.23 && Math.hypot(o.f.x-f.x,o.f.z-f.z)<f.hv*6+100).length<2) continue;
-    const yaw=Math.atan2(f.ux,f.uz),n=Math.ceil(2*f.hu/40),l=2*f.hu/n;
+    const yaw=Math.atan2(f.ux,f.uz),n=Math.ceil(2*f.hu/40),l=2*f.hu/n,fine=Math.max(site.box[2]-site.box[0],site.box[3]-site.box[1])<=FINE_SPAN;
+    const colour=(x,z)=>fine?tile.imagery.color(x,z):ev.coarseColor(x,z),read=[];
     for (let i=0;i<n;i++) {
       const u=-f.hu+l*(i+.5),point=f.at(u,0);
-      if (!inBox(nearBox(view,f.hv),...point)) continue;
       let start=null,lanes=[];
       for (let v=-f.hv;v<=f.hv;v+=1.25) {
-        const cs=[-.42,-.21,0,.21,.42].map(a=>tile.imagery.color(...f.at(u+a*l,v)));
+        const cs=[-.42,-.21,0,.21,.42].map(a=>colour(...f.at(u+a*l,v)));
         if (cs.filter(c=>c && lum(c)<121).length>=3) {start??=v;continue;}
         if (start!=null && v-start>=4.8 && v-start<=27) lanes.push([start,v]);
         start=null;
       }
       if (start!=null && f.hv-start>=4.8 && f.hv-start<=27) lanes.push([start,f.hv]);
-      if (lanes.length<2) continue;
+      read.push({u,lanes});
+    }
+    const found=read.filter(q=>q.lanes.length>1);
+    decide(tile,'basin',site.box.map(Math.round).join(),found.map(q=>q.lanes.length).join());
+    if (found.length<read.length*.6) continue;
+    for (const {u,lanes} of found) {
       // The cut between adjacent channels is a service deck, including where a broad
       // reservoir polygon in the map has grouped their dividing walls into the water.
 

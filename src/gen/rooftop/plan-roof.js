@@ -95,8 +95,7 @@ export function roofPieces(tile,p,decks=null) {
     const seed=Math.abs(Math.round(q.x*3+q.z*5)+p.seed);
     const parts=cabinets.includes(name) || lights.includes(name) || name==='stack'
       ?equipment(name,q.x,q.z,q.w,h,q.d,q.angle,{y,curb:q.bump>.85?.28:.08,
-        fans:size>10?2:1,housing:q.bright?'cream':seed%3?'galvanized':'charcoal',
-        age:!q.bright && seed%5===0?'oxidized':'clean',hood:seed%2?'cap':'gooseneck',lens:q.pearl?'smoke':'clear'})
+        fans:size>10?2:1,housing:q.bright || seed%4===0?'cream':'galvanized',age:'clean',hood:seed%2?'cap':'gooseneck',lens:q.pearl?'smoke':'clear'})
       :[piece(name,q.x,q.z,q.w,h,q.d,q.angle,{y,variant})];
     if (out.length+parts.length>limit) continue;
     used.add(parts[0]);out.push(...parts);if (q.type==='hvac') units.push({q:parts[0],d});

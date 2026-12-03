@@ -137,11 +137,10 @@ test('a uniform slab cannot change a dugout footprint and a measured roof scales
   assert.equal(fitted.pieces[0].sx,fitted.pieces[1].sx);
 });
 
-test('only a bounded red pavement band with a bus stop or a long continuous run gets bus markings',()=>{
+test('only a long continuous bounded red pavement band gets bus markings',()=>{
   const e={points:[[-30,0],[30,0]],box:[-30,0,30,0],rank:5,half:7,length:60,oneway:false};
-  const red=[162,113,110],asphalt=[90,90,90],stop={kind:'bus_stop',point:[0,9]};
+  const red=[162,113,110],asphalt=[90,90,90];
   const sample=(end,full=false)=>survey((x,z)=>x<end && (full || z>3.6 && z<6.8)?red:asphalt);
-  assert.equal(readRoad({...tile,vectors:{landmarks:[stop]},imagery:sample(-3)},e)[0].kind,'bus');
   assert.deepEqual(readRoad({...tile,imagery:sample(-3)},e),[]);
   assert.equal(readRoad({...tile,imagery:sample(40)},e)[0].kind,'bus');
   assert.deepEqual(readRoad({...tile,imagery:sample(40,true)},e),[]);

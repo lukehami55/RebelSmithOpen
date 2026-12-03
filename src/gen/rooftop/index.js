@@ -2,7 +2,7 @@ import {sitesOf} from '../../data/sites.js';
 import {hydrate} from '../buildings/plan.js';
 import {frame,centroid} from '../buildings/poly.js';
 import {contains,fits,bounds,rectangle,clamp,overlapsRect,photographed} from './geometry.js';
-import {readRoofObjects} from './read.js';
+import {readRoofObjects,sunny} from './read.js';
 import {parkingArrays} from './parking.js';
 import {skylightGrid} from './skylights.js';
 import {readSolarBlocks} from './logistics.js';
@@ -12,7 +12,6 @@ import {roofPieces} from './plan-roof.js';
 import {planSites,glassBays,nurseryRoof} from './sites.js';
 import {assembleRooftop,groundPieces} from './assemble.js';
 import {greenhouse} from './recipe.js';
-import {planeOf} from '../recreation/grade.js';
 
 const photoCache=new WeakMap(),blockIds=new WeakMap();
 let serial=0;
@@ -78,6 +77,14 @@ function terrace(tile,p,obs) {
   }
   return null;
 }
+// On a house the shadow of a higher part, a chimney or a tree is as dark and as straight as a small array. Where roofs are low and
+// the sun is the rule (or the map says so) the reading stands; elsewhere only what is plainly blue and lighter than shade.
+function shaded(tile,p,q) {
+  if (!p.design && !p.flat || sunny(tile)) return false;
+  if (!q.blue) return true;
+  const c=tile.imagery?.color(q.x,q.z);
+  return !c || c[0]*.3+c[1]*.59+c[2]*.11<60;
+}
 export function planRooftop(tile) {
   if (tile.rooftopPlan) return tile.rooftopPlan;
   const air=sitesOf(tile,'air').filter(q=>q.cls==='helipad' || q.raw?.aeroway==='helipad'),solar=sitesOf(tile,'solar');
@@ -94,7 +101,7 @@ export function planRooftop(tile) {
       }
       for (const o of p.glassBays) {
         const outer=rectangle(o.x,o.z,o.width*o.bays,o.length,o.angle),s={outer,holes:[],box:bounds(outer)};
-        (tile.kitOutlines ??=[]).push(s);(tile.kitPads ??=[]).push({outline:s,plane:planeOf(tile.rawHeight,outer,0),ease:1});
+        (tile.kitOutlines ??=[]).push(s);
       }
       continue;
     }
@@ -121,7 +128,7 @@ export function planRooftop(tile) {
         if (entry) Object.assign(entry,{objects,survey});
       }
       const amenities=p.kind==='hotel' || p.kind==='apartment' || p.kind==='parking' || p.b.kind==='apartments' || p.finish.residential;
-      observed.push(...objects.filter(q=>q.type!=='pool' || amenities));
+      observed.push(...objects.filter(q=>(q.type!=='pool' || amenities) && (q.type!=='solar' || !shaded(tile,p,q))));
     }
     if (!observed.some(q=>q.type==='helipad')) {const mark=hospitalMark(tile,p);if (mark) observed.push(mark);}
     const patio=terrace(tile,p,observed);if (patio) observed.push(patio);
@@ -137,7 +144,11 @@ export function generateRooftop(tile) {
     if (p.owned===false) continue;
     const start=pieces.length;
     if (p.panelBays) pieces.push(...canopyPieces(tile,p.panelBays,p.panelTop));
-    if (p.glassBays?.length) for (const o of p.glassBays) pieces.push(...greenhouse(o.x,o.z,o));
+    // Its ground is left as it lies (only this tile knows the house): the frame stands on the lowest corner.
+    if (p.glassBays?.length) for (const o of p.glassBays) {
+      const y=Math.min(...rectangle(o.x,o.z,o.width*o.bays,o.length,o.angle).map(q=>tile.height(...q)));
+      pieces.push(...greenhouse(o.x,o.z,o).map(q=>({...q,y:y+(q.lift ?? 0)})));
+    }
     if (p.roofObjects) pieces.push(...(p.roofPieces ?? roofPieces(tile,hydrate(p))));
     for (let i=start;i<pieces.length;i++) pieces[i].owner='b:'+p.id;
   }

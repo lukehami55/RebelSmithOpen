@@ -12,8 +12,8 @@ import {samples} from '../core/line.js';
 import {baseClaims} from './clearance-base.js';
 
 /** Precedence: higher stays, lower yields. Equal ranks: the first to claim stays. */
-export const RANK={deck:96,track:95,building:90,door:88,queue:86,field:84,court:84,pool:84,median:82,stall:80,dock:78,gate:77,tower:76,wall:74,
-  fence:70,play:68,barrier:66,signal:64,pole:62,lamp:60,sign:58,cabinet:56,hydrant:55,siteSign:54,shelter:52,furniture:50,mailbox:48,lotFixture:46,boat:44,car:42,tree:36,hedge:30,plant:20,bed:10};
+export const RANK={deck:96,track:95,building:90,door:88,queue:86,field:84,court:84,pool:84,island:83,median:82,stall:80,stand:79,panel:79,dock:78,gate:77,tower:76,wall:74,aircraft:73,
+  equipment:71,fence:70,play:68,barrier:66,signal:64,pole:62,lamp:60,sign:58,cabinet:56,hydrant:55,siteSign:54,shelter:52,furniture:50,mailbox:48,lotFixture:46,boat:44,car:42,grave:40,tree:36,hedge:30,plant:20,crop:12,bed:10};
 
 const YARD=['hard','gravel','dirt'],OPEN=['ground'],WALKS=['ground','sidewalk','path',...YARD],FIRM=['ground',...YARD];
 /** on: surfaces it may stand on. road, soft: metres kept from travelled pavement and from walks. tall: metres above the ground it reaches. */
@@ -24,6 +24,9 @@ export const RULES={
   tree:{on:OPEN,road:.5,soft:.4,tall:4},hedge:{on:OPEN,road:.3,soft:.2,tall:1.4},plant:{on:OPEN,road:.25,soft:.15,tall:1},bed:{on:OPEN,road:.15,tall:.1},
   play:{on:[...OPEN,'court'],road:1,tall:3},tower:{on:FIRM,road:1,tall:40},boat:{on:['water'],tall:1.5},dock:{on:['water','ground'],road:1,tall:1},car:{on:['parking','driveway','road'],tall:1.6},
   lotFixture:{on:['parking',...FIRM],tall:1.2},
+  // Working places: what stands on a yard, an apron, a burial ground or a field, and the posts of roofs over stalls.
+  stand:{on:['parking',...FIRM],road:0,soft:.35,tall:4.2},aircraft:{on:['parking',...FIRM],road:.6,tall:5},equipment:{on:['parking','court',...FIRM],road:.6,soft:.2,tall:4},
+  grave:{on:OPEN,road:.8,soft:.6,tall:1},crop:{on:OPEN,road:.6,soft:.4,tall:2},panel:{on:['parking','court',...WALKS],road:.2,tall:3.2},
 };
 const TRAVEL=/^(road|parking|driveway)$/,CELL=12,RIM=15;
 

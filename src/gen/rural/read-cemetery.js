@@ -1,4 +1,5 @@
 import {segmentDistance} from '../recreation/geometry.js';
+import {decide} from '../../world/feature-evidence.js';
 import {inside,sampleLight,subset} from './layout.js';
 
 // Isolated pale peaks on turf, then a repeated displacement. Pavement, mottled tree
@@ -47,7 +48,7 @@ export function stoneGrid(light,x,z) {
   return {...best,dots:dots.length,bright,relative,grid,cross:cross?.pairs/dots.length || 0,confidence:best.score};
 }
 export function readCemetery(tile,p) {
-  const win=subset(p.box,tile.bounds),out=[],light=sampleLight(tile.imagery);
+  const win=subset(p.box,tile.bounds.map((v,k)=>v+(k<2?-12:12))),out=[],light=sampleLight(tile.imagery);
   const military=/national cemetery|veterans|military/i.test(p.name ?? '') || p.raw?.cemetery==='military';
   const paths=[...(tile.vectors.paths ?? []),...(tile.vectors.roads ?? []).filter(r=>r.cls==='service')];
   const near=[];
@@ -75,7 +76,7 @@ export function readCemetery(tile,p) {
     if(levels.length>=6 && (!military && levels.at(-2)-levels[1]<6 || levels.at(-2)<45 || green.length && green.at(-2)<.045))continue;
     const grid=tile.imagery && military?stoneGrid(light,cx,cz):{confidence:0,dots:0};
 
-    let yaw=0,nearest=90;
+    let yaw=0,nearest=60;
     for (const {a,b,box,yaw:turn} of near) {
       if (cx<box[0]-nearest || cx>box[2]+nearest || cz<box[1]-nearest || cz>box[3]+nearest) continue;
       const d=segmentDistance(cx,cz,a,b);
@@ -85,6 +86,7 @@ export function readCemetery(tile,p) {
     const coherent=grid.grid && grid.grid.score>(military?.18:.33) && grid.relative>.58;
     const veteran=military && (grid.dots>=4 || levels.length===0) || grid.confidence>.32 && grid.cross>.20 && grid.bright>.44 && grid.dots>=8 || coherent && (military || grid.bright>.42);
     if (veteran && coherent) yaw=grid.grid.yaw;
+    decide(tile,'burials',`${p.id}|${x},${z}`,`${veteran} ${yaw.toFixed(2)}`);
     out.push({id:p.id,shape:p,box:section,interior,yaw,veteran,plot:veteran?Math.max(2.35,Math.min(3,coherent?grid.grid.plot:2.35)):3.25,row:veteran?Math.max(3.2,Math.min(4,coherent?grid.grid.row:3.2)):5.4,confidence:Math.max(.5,grid.confidence),era:p.raw?.start_date?.slice(0,4),density:veteran?.98:.72});
   }
   return out;

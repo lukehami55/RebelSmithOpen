@@ -55,8 +55,9 @@ const HIDE='#include <project_vertex>\nif (vegF.x<=0. || vegF.y<=0.) gl_Position
  * One foliage material per (form,tier): they differ only in uniforms, so they share one program.
  * `spread` is the crown radius of trees whose shadow is a sun-facing card (0 = no card).
  */
-export function createFoliageMaterial({textures,uniforms,size,range,wind=true,gain=[1,1,1],prepass=false,spread=0}) {
-  const material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,color:0xffffff,depthWrite:!prepass,...COVERAGE});
+export function createFoliageMaterial({textures,uniforms,size,range,wind=true,gain=[1,1,1],prepass=false,spread=0,field=false}) {
+  // Rows of a field cover most of a view of it: drawn one-sided and cut, at half of what leaves cost.
+  const material=new THREE.MeshLambertMaterial({side:field?THREE.FrontSide:THREE.DoubleSide,color:0xffffff,depthWrite:!prepass,...(field?{alphaTest:.5}:COVERAGE)});
   material.name='vegetation-foliage';
   const own={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uRange:{value:range},uSize:{value:size},
     uAnimate:{value:wind?1:0},uSpread:{value:spread},uGain:{value:new THREE.Vector3(...gain)}};
@@ -122,7 +123,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-3';
+  material.customProgramCacheKey=()=>'vegetation-foliage-3'+(field?'-field':'');
   return material;
 }
 
@@ -178,42 +179,5 @@ vLeafUv=vec3(uv,mod(vegData.x,128.));`,
     });
   };
   material.customProgramCacheKey=()=>'vegetation-depth-2';
-  return material;
-}
-
-// Row crops occupy most pixels in a field view. Interpolate the sun and sky
-// light over each blade and use one shared atlas lookup per surviving fragment.
-export function createCropMaterial({textures,uniforms,size,range,wind}) {
-  const material=new THREE.MeshBasicMaterial({side:wind?THREE.DoubleSide:THREE.FrontSide});
-  const own={uAlbedo:{value:textures.albedo},uSize:{value:size},uRange:{value:range},uAnimate:{value:wind?1:0}};
-  material.userData.uniforms=own;
-  material.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,uniforms,own);
-    shader.vertexShader=patch(shader.vertexShader,{
-      '#include <common>':`#include <common>
-${INSTANCE}${FADE_VERTEX}${SWAY}${AMBIENT}
-attribute vec4 vegData;
-uniform float uAnimate;
-uniform vec3 uSun;
-varying vec3 vLeafUv,vFadeSeed,vLight;`,
-      '#include <begin_vertex>':PLACE+STAND+`
-vec3 n=normal;n.xz=vegTurn*n.xz;
-float lit=.45+.55*max(0.,dot(normalize(n),uSun));
-vLight=iTint.rgb*(.30+.55*lit+.17*min(vegSky(n),vec3(1.6)))*mix(.57,1.,vegData.y/255.);`,
-      '#include <project_vertex>':HIDE,
-    });
-    shader.fragmentShader=patch(shader.fragmentShader,{
-      '#include <common>':`#include <common>
-precision highp sampler2DArray;
-uniform sampler2DArray uAlbedo;
-varying vec3 vLeafUv,vFadeSeed,vLight;
-${DITHER}${FADE_FRAGMENT}`,
-      '#include <map_fragment>':`vegDither(vFadeSeed.xy,vFadeSeed.z);
-vec4 plant=texture(uAlbedo,vLeafUv);
-if(plant.a<.5)discard;
-diffuseColor.rgb=plant.rgb*vLight;`,
-    });
-  };
-  material.customProgramCacheKey=()=>'vegetation-crop';
   return material;
 }

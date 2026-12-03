@@ -31,7 +31,7 @@ import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/ind
 import {signedDistance} from './distance.js';
 import {readCover,weightMaps} from './cover.js';
 import {chooseDrives,chooseLots} from './finish.js';
-import {paintAirfield} from './airfield.js';
+import {paintAirfield} from '../rural/paint-air.js';
 import {pavementAge} from './age.js';
 import {packCover} from '../horizon.js';
 import {fitKerbs,kerbStalls,paintKerbs} from '../streets/kerbs.js';

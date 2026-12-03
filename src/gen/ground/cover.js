@@ -26,9 +26,9 @@ export function lushness(turf,arid) {
 export function readCover(tile,bounds,step,{taken,isRoad}) {
   const {imagery,vectors,region}=tile;
   const grid=createGrid(bounds,step,Uint8Array),{cols,rows,data}=grid,[w,n]=bounds;
-  const condition=new Uint8Array(cols*rows).fill(region.arid?90:150);
+  const condition=new Uint8Array(cols*rows).fill(region.arid?90:150),lie=new Uint8Array(cols*rows).fill(255);
   const base=region.arid?CLASS.gravel:CLASS.lawn;
-  if (!imagery) {data.fill(base);mapped(tile,grid,base,condition);return {grid,condition};}
+  if (!imagery) {data.fill(base);mapped(tile,grid,base,condition,lie);return {grid,condition,lie};}
   // Figures drift with position (world/evidence-ground.js): one lawn is never two colours across a tile edge.
   const near=step<=1.01,ground=near?groundToneOf(imagery):tile.groundTone ?? null,wide=evidenceOf(tile).tone,cal={...FAR},mean={};
   const blank=()=>new Float32Array(cols*rows),paved=blank(),span=blank(),bright=blank(),cast=blank(),usual=blank(),lush=blank();
@@ -69,11 +69,8 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
   const fill=(list,target,value=1)=>{for (const p of list) if (overlaps(p.box,bounds)) fillPolygon(target,[p.outer,...p.holes],value);};
   fill(vectors.woods,woods);fill(vectors.farmland,fields);if (tile.ruralFarmland) fill(tile.ruralFarmland,fields);fill(vectors.wetland,marsh);fill(vectors.sand,beach);
   fill(vectors.zones.filter(p=>/residential|commercial|education|medical|recreation|park/.test(p.subtype)),homes);
-  // Agricultural cover uses the existing leaf, stubble and soil finishes. The stock
-  // crop finish imposes a compass-aligned 12 m tramline on every field.
-  for (const o of tile.ruralCrops??[]) {
-    fillPolygon(fields,[o.shape.outer,...(o.shape.holes??[])],fieldCode(o));
-  }
+  // What is grown decides the finish, how green the whole field is its depth, and its rows how they lie.
+  const finishes=plantedFields(tile,fields);
   for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
     const i=r*cols+k,x=w+(k+.5)*step,z=n+(r+.5)*step;
     if (taken(x,z)) {data[i]=UNKNOWN;continue;}
@@ -84,12 +81,7 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
     condition[i]=Math.round(Math.max(region.arid?.02:.16,Math.min(.96,lush[i]+apart))*255);
     if (beach.data[i]) {data[i]=CLASS.sand;continue;}
     if (marsh.data[i] && v>.2) {data[i]=CLASS.marsh;continue;}
-    if (fields.data[i]) {
-      const code=fields.data[i];
-      data[i]=code===1?(v>.22?CLASS.lawn:CLASS.soil):fieldClass(code);
-      if(code>=2)condition[i]=fieldCondition[code];
-      continue;
-    }
+    if (fields.data[i]>1) {const f=finishes[fields.data[i]];data[i]=f.cls;condition[i]=f.depth;lie[i]=f.lie;continue;}
     // Crowns hide what is under them; dark non-green cells are shade.
     if (canopy) {
       const q=canopy.grid.index(x,z);
@@ -98,6 +90,7 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
       if (q>=0 && (canopy.seg.score[q]>.36 || rim(canopy,x,z))) {data[i]=SHADE;continue;}
     } else if (v>.5 && l<glow*.74 && (texture[i]>.1 || l<glow*.6)) {data[i]=CANOPY;continue;}
     if (l<glow*.45) {data[i]=SHADE;continue;}
+    if (fields.data[i]) {data[i]=v>.3?CLASS.crop:CLASS.soil;continue;}
     // In dry country only watered ground is lawn; a greyish green yard is stone with brush.
     if (v>(region.arid?.3:.24) && !(region.arid && (v<.4 || fresh[i]<.012))) data[i]=texture[i]>.15 && !homes.data[i] && (!yard || yard(x,z)>16)?CLASS.rough:CLASS.lawn;
     else if (region.arid) data[i]=v>.17?CLASS.dry:warm[i]>.3?CLASS.soil:l>glow*1.25 && warm[i]>.2?CLASS.sand:CLASS.gravel;
@@ -115,7 +108,7 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
   settle(grid,condition,lush);
   inherit(grid,woods,base);
   majority(grid);
-  return {grid,condition};
+  return {grid,condition,lie};
 }
 
 const RIMX=[1.6,-1.6,0,0,1.1,-1.1,1.1,-1.1],RIMZ=[0,0,1.6,-1.6,1.1,1.1,-1.1,-1.1];
@@ -193,20 +186,26 @@ function box(src,cols,rows,r) {
 }
 
 // Where no imagery answered, maps still say something.
-const fieldCondition=[0,0,218,65,40,111];
-const fieldClass=code=>code===3?CLASS.soil:code===4?CLASS.dry:CLASS.lawn;
-function fieldCode({crop,dormant}){
-  if(crop==='bare' || crop==='vineyard' && dormant)return 3;
-  if(crop==='grain' || crop==='hay')return 4;
-  return crop==='cotton' || crop==='sorghum'?5:2;
+/** Finish of one planted field: class, how deep its green, and how its rows lie (0..250 for half a turn; 255: farmed, nobody knows with what). */
+export function fieldFinish({crop,dormant,yaw=0,depth=.6}) {
+  const cls=crop==='bare' || crop==='vineyard' && dormant?CLASS.soil:crop==='grain' || crop==='hay' || dormant?CLASS.dry:crop==='orchard'?CLASS.lawn:CLASS.crop;
+  return {cls,depth:Math.round(255*(cls===CLASS.crop?depth:cls===CLASS.dry?.2:.55)),lie:Math.round((yaw/Math.PI%1+1)%1*250)};
 }
-function mapped(tile,grid,base,condition) {
-  const set=(list,value)=>{for (const p of list) if (overlaps(p.box,grid.bounds)) fillPolygon(grid,[p.outer,...p.holes],value);};
-  set(tile.vectors.woods,CLASS.forest);set(tile.vectors.farmland,CLASS.lawn);if (tile.ruralFarmland) set(tile.ruralFarmland,CLASS.lawn);const fields=createGrid(grid.bounds,grid.step,Uint8Array);
-  for(const o of tile.ruralCrops??[])fillPolygon(fields,[o.shape.outer,...(o.shape.holes??[])],fieldCode(o));
-  for(let i=0;i<fields.data.length;i++)if(fields.data[i]){
-    const code=fields.data[i];grid.data[i]=fieldClass(code);condition[i]=fieldCondition[code];
+function plantedFields(tile,fields) {
+  const list=[null,null];
+  for (const o of tile.ruralCrops ?? []) {
+    const f=fieldFinish(o);
+    let code=list.findIndex(q=>q && q.cls===f.cls && q.depth===f.depth && q.lie===f.lie);
+    if (code<0) {if (list.length>250) continue;code=list.push(f)-1;}
+    fillPolygon(fields,[o.shape.outer,...(o.shape.holes ?? [])],code);
   }
+  return list;
+}
+function mapped(tile,grid,base,condition,lie) {
+  const set=(list,value)=>{for (const p of list) if (overlaps(p.box,grid.bounds)) fillPolygon(grid,[p.outer,...p.holes],value);};
+  set(tile.vectors.woods,CLASS.forest);set(tile.vectors.farmland,CLASS.crop);
+  const fields=createGrid(grid.bounds,grid.step,Uint8Array),finishes=plantedFields(tile,fields);
+  for (let i=0;i<fields.data.length;i++) if (fields.data[i]>1) {const f=finishes[fields.data[i]];grid.data[i]=f.cls;condition[i]=f.depth;lie[i]=f.lie;}
   set(tile.vectors.wetland,CLASS.marsh);set(tile.vectors.sand,CLASS.sand);
 }
 
@@ -255,8 +254,8 @@ function majority(grid) {
 
 // Two RGBA weight maps plus condition, softened by a small blur so kits blend.
 // A: lawn, dry, rough, forest.  B: soil, gravel, sand, crop.  Mulch and marsh fold into soil/forest+rough.
-export function weightMaps({grid,condition},bounds,size) {
-  const {bounds:[w,n],step,cols,rows,data}=grid,a=new Uint8Array(size*size*4),b=new Uint8Array(size*size*4),v=new Uint8Array(size*size);
+export function weightMaps({grid,condition,lie},bounds,size) {
+  const {bounds:[w,n],step,cols,rows,data}=grid,a=new Uint8Array(size*size*4),b=new Uint8Array(size*size*4),v=new Uint8Array(size*size),turn=new Uint8Array(size*size).fill(255);
   const cell=(bounds[2]-bounds[0])/size,channels=new Float32Array(8),R=2;
   const weight=[1,4,6,4,1];
   for (let r=0;r<size;r++) for (let k=0;k<size;k++) {
@@ -278,6 +277,7 @@ export function weightMaps({grid,condition},bounds,size) {
     if (!total) {a[o]=255;total=0;}
     for (let t=0;t<4;t++) {if (total) {a[o+t]=Math.round(channels[t]/total*255);b[o+t]=Math.round(channels[t+4]/total*255);}}
     v[r*size+k]=wt?Math.round(wet/wt):150;
+    if (lie && ci>=0 && cj>=0 && ci<cols && cj<rows) turn[r*size+k]=lie[cj*cols+ci];
   }
-  return {a,b,condition:v,size};
+  return {a,b,condition:v,lie:turn,size};
 }

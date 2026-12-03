@@ -65,6 +65,8 @@ export function parkingArrays(tile,solar,covered=[]) {
   };
   for (const p of stalls.slice().sort((a,b)=>a.x-b.x || a.z-b.z)) {
     const pitch=p.pitch || 2.65,angle=Math.atan2(p.uz ?? -p.fx,p.ux ?? p.fz),w=pitch*3-.12,d=Math.min(5.4,p.depth || 5.15),f=frame(p.x,p.z,angle);
+    // Bays of three counted from the world's origin along the row: a row across a tile's edge is divided once.
+    if (Math.round((p.x*Math.cos(angle)+p.z*Math.sin(angle))/pitch)%3) continue;
     if (covered.some(q=>contains(q.outer,q.holes ?? [],p.x,p.z)) || taken.has(p) || p.angled || /corral|hatch/.test(p.kind)) continue;
     // Cheap centre test before the neighbour and fifteen-sample confirmation.
     const mapped=solar.some(s=>s.outer && contains(s.outer,s.holes ?? [],p.x,p.z));

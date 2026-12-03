@@ -1,13 +1,15 @@
 import {gradeAlong} from '../buildings/site.js';
-import {drapeRunway,runwayHeight} from './runway-paint.js';
-import {Paint} from '../recreation/builder.js';
+import {Bins} from '../ground/lots/stalls.js';
+import {spaceOf} from '../../world/clearance.js';
 import {MeshBuilder} from '../../core/packets.js';
 import {assemble,surfaceAttributes} from '../recreation/assemble.js';
 import {at,owns,rect} from './layout.js';
 
-
 const plotPoint=(p,u)=>p.kind==='rural.veteranRow'?at(p.x,p.z,p.yaw,0,u):at(p.x,p.z,p.yaw,u,0);
-function prepare(tile,p,trees) {
+const LOW=/edge(Light|Blue|Amber)|thresholdLight|tieDown|duneFence/,AFLOAT=/rubble|armour|\.cap$|jettyLight/;
+const boxOf=p=>{const c=Math.cos(p.yaw ?? 0),s=Math.sin(p.yaw ?? 0),[hu,hv]=p.foot?[p.foot[0]/2,p.foot[1]/2]:p.box ?? [p.r ?? .2,p.r ?? .2];return {x:p.x,z:p.z,ux:c,uz:-s,hu,hv};};
+/** Asks before it places: ground of the right kind, nothing that ranks above in the way, no step or slope it cannot take. */
+function prepare(tile,p,trees,space) {
   if (!owns(tile.bounds,p.x,p.z)) return false;
   const ground=tile.height ?? tile.rawHeight;
   if (p.binRing) p.y=gradeAlong(tile,p.binRing).lo;
@@ -15,39 +17,57 @@ function prepare(tile,p,trees) {
     const water=tile.water?.level(p.x,p.z);
     p.y=Number.isFinite(water)?Math.max(ground(p.x,p.z)-(p.h ?? .4)*.4,water):ground(p.x,p.z);
   }
-  if (p.margin || p.aircraft) {
-    const pts=p.burial?p.burial.map(u=>plotPoint(p,u)):p.foot?[...rect(p.x,p.z,p.yaw,...p.foot),[p.x,p.z]]:[[p.x,p.z]];
-    for (const [x,z] of pts) {
-      const surface=tile.surfaceAt?.(x,z) ?? 'ground';
-      if (p.aircraft || p.onPad) {if (!['court','ground','parking'].includes(surface)) return false;}
-      else if (surface!=='ground' || (tile.clearance?.(x,z) ?? 20)<p.margin) return false;
-    }
-    if (p.burial) {
-      if (pts.some(([x,z])=>trees.some(t=>Math.abs(t.x-x)<Math.max(.32,t.radius*.12) && Math.hypot(t.x-x,t.z-z)<Math.max(.32,t.radius*.12)))) return false;
-      const h=pts.map(q=>ground(...q));
-      if (h.length>1) {
-        const rise=h.at(-1)-h[0];
-        if (h.some((y,i)=>Math.abs(y-h[0]-rise*i/(h.length-1))>.12)) return false;
-        p.sy=rise/((h.length-1)*2.35);p.y=h[0]+rise/2;
-      } else p.y=h[0];
-    }
-    if (p.foot && !p.aircraft && !p.onPad) {
-      const heights=pts.map(([x,z])=>ground(x,z)),spread=Math.max(...heights)-Math.min(...heights);
-      if (p.trellisRows || !p.open) {if (spread>Math.max(.75,p.sy ?? .65)*1.5) return false;}
-      p.y=ground(p.x,p.z);
-      if (p.rowBundle) {
-        for (const v of [-.5,.5]) if (!['ground',undefined].includes(tile.surfaceAt?.(...at(p.x,p.z,p.yaw,0,p.sz*v)))) return false;
-        const a=ground(...at(p.x,p.z,p.yaw,0,-p.sz/2)),b=ground(...at(p.x,p.z,p.yaw,0,p.sz/2));
-        p.y=(a+b)/2;p.extra=(b-a)/Math.max(.01,p.sy);
-      }
-    }
+  if (p.kind.startsWith('veg:') || p.rowBundle || p.trellisRows) return row(tile,p,space,ground,trees);
+  if (p.burial) {
+    const pts=p.burial.map(u=>plotPoint(p,u)),h=pts.map(q=>ground(...q));
+    if (pts.some(([x,z])=>{for (const t of trees.near(x,z,4)) if (Math.hypot(t.x-x,t.z-z)<Math.max(.32,t.radius*.12)) return true;return false;})) return false;
+    if (pts.some(([x,z])=>space.blocker('grave',{x,z,r:.34}))) return false;
+    if (h.length>1) {
+      const rise=h.at(-1)-h[0];
+      if (h.some((y,i)=>Math.abs(y-h[0]-rise*i/(h.length-1))>.12)) return false;
+      p.sy=rise/((h.length-1)*2.35);p.y=h[0]+rise/2;
+    } else p.y=h[0];
+    for (const [x,z] of pts) space.claim('grave',{x,z,r:.34},{id:p.kind});
+    return true;
   }
+  if (AFLOAT.test(p.kind) || p.binRing) return true;
   if (p.bridgeLength) {
-    const a=at(p.x,p.z,p.yaw,0,-p.bridgeLength/2),b=at(p.x,p.z,p.yaw,0,p.bridgeLength/2);
-    const first=ground(...a),last=ground(...b);
+    const a=at(p.x,p.z,p.yaw,0,-p.bridgeLength/2),b=at(p.x,p.z,p.yaw,0,p.bridgeLength/2),first=ground(...a),last=ground(...b);
     p.y=(first+last)/2+(p.sy-1)*3.8;
     p.sy=(last-first)/48;
+    return true;
   }
+  const kind=p.aircraft?'aircraft':'equipment',shape=p.ring?{ring:p.ring}:boxOf(p),tall=Math.max(.3,p.h ?? 1),low=LOW.test(p.kind);
+  if (space.blocker(kind,shape,{owner:p.owner ?? '',y1:tall,...(low?{on:[...FIRM,'road'],road:0,soft:0}:p.onPad?{on:['court','ground'],road:.4,soft:.1}:{})})) return false;
+  if (p.foot && !p.aircraft && !p.onPad) {
+    const heights=[...rect(p.x,p.z,p.yaw,...p.foot),[p.x,p.z]].map(([x,z])=>ground(x,z));
+    if (!p.open && Math.max(...heights)-Math.min(...heights)>Math.max(.75,p.sy ?? .65)*1.5) return false;
+    p.y=ground(p.x,p.z);
+  }
+  if (!p.open) space.claim(kind,shape,{id:p.kind,owner:p.owner ?? '',y1:tall});
+  return true;
+}
+const FIRM=['ground','hard','gravel','dirt','parking','court'];
+// Rows are many: their ends, corners and middle are asked, and whatever is on record there.
+function row(tile,p,space,ground,trees) {
+  const [w,l]=p.foot ?? [p.r*2,p.r*2];
+  for (const [u,v] of [[0,0],[-.5,-.5],[.5,-.5],[-.5,.5],[.5,.5],[0,-.5],[0,.5]]) {
+    const [x,z]=at(p.x,p.z,p.yaw,u*w,v*l);
+    if ((tile.surfaceAt?.(x,z) ?? 'ground')!=='ground' || (tile.clearance?.(x,z) ?? 20)<.6) return false;
+  }
+  if (space.standing('crop',boxOf(p))) return false;
+  for (const t of trees.near(p.x,p.z,12)) {
+    const dx=t.x-p.x,dz=t.z-p.z,c=Math.cos(p.yaw),s=Math.sin(p.yaw);
+    if (Math.hypot(Math.max(0,Math.abs(dx*c-dz*s)-w/2),Math.max(0,Math.abs(dx*s+dz*c)-l/2))<t.radius*.75) return false;
+  }
+  if (!p.foot) return true;
+  const a=ground(...at(p.x,p.z,p.yaw,0,-l/2)),b=ground(...at(p.x,p.z,p.yaw,0,l/2)),side=ground(...at(p.x,p.z,p.yaw,w/2,0))-ground(...at(p.x,p.z,p.yaw,-w/2,0));
+  if (Math.abs(side)>Math.max(.3,w*.16)) return false;
+  p.y=(a+b)/2;
+  if (p.rowBundle) p.extra=(b-a)/Math.max(.01,p.sy);
+  // A bed of plants lies level: on a slope it is let down to its lower end and stands that much deeper at the other.
+  else if (Math.abs(b-a)>Math.max(.45,(p.h ?? 1)*.5)) return false;
+  else p.y-=Math.abs(b-a)*.35;
   return true;
 }
 function rampSurface(tile,r) {
@@ -78,41 +98,40 @@ function rampSurface(tile,r) {
   for (const i of grooves) for (let k=i*3;k<(i+4)*3;k++) packet.color[k]*=.72;
   return packet;
 }
+const AIR=/^(runway|taxiway|taxilane|helipad|apron)$/;
 export function assembleRural(tile,recipes) {
-  const trees=(tile.lidar?.canopies ?? []).filter(t=>t.radius>1.6);
-  const runway=tile.field?new Paint({...tile,height:(x,z)=>runwayHeight(tile,x,z)},.035):null;
+  const trees=new Bins(12),space=spaceOf(tile);
+  for (const t of tile.lidar?.canopies ?? []) if (t.radius>1.6) trees.add(t);
   const ramps=[],kept=recipes.map(r=>{
     const pieces=[];
     for (const original of r.pieces) {
       const p={...original};
-      if (prepare(tile,p,trees)) pieces.push(p);
+      if (prepare(tile,p,trees,space)) pieces.push(p);
       else if (p.kind==='rural.veteranRow') for (const u of p.burial) {
         const [x,z]=plotPoint(p,u),stone={...p,x,z,yaw:p.yaw+Math.PI/2,kind:'rural.veteranTablet',sx:1,sy:1,sz:1,burial:[0]};
-        if (prepare(tile,stone,trees)) pieces.push(stone);
+        if (prepare(tile,stone,trees,space)) pieces.push(stone);
       }
     }
-    const q={...r,pieces};
-    if(runway && r.kind==='runway'){for(const item of drapeRunway(r.paint,tile))runway.add(item);q.paint=[];}
+    // Airfields are painted with the streets (paint-air.js).
+    const q={...r,pieces,...(AIR.test(r.kind)?{paint:[]}:{})};
+    if (r.dock) {
+      const [a,b]=r.dock.points,l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,shape={x:(a[0]+b[0])/2,z:(a[1]+b[1])/2,ux:(b[0]-a[0])/l,uz:(b[1]-a[1])/l,hu:l/2,hv:r.dock.width/2};
+      if (space.standing('dock',shape,{gap:.6,y0:-2})) delete q.dock;else space.claim('dock',shape,{id:r.dock.id,owner:r.dock.id,y0:-3,y1:2.5});
+    }
     if (r.ramp) {const mesh=rampSurface(tile,r);if (mesh) ramps.push(mesh);}
     return q;
   });
-  const out=assemble(kept,tile),ink=runway?.packet();if(ink)out.meshes.push(ink);
-  // Wide airport markings already span many pixels. Preserve their surveyed
-  // width in both orthographic overhead views and perspective cockpit views.
-  for (const mesh of out.meshes) if (mesh.material==='recPaint') {
-    const side=mesh.extra.aSide.array;
-    for (let i=2;i<side.length;i+=3) if (Math.abs(side[i])>=.2) side[i]=0;
-  }
+  const out=assemble(kept,tile);
   for (const r of kept) for (const p of r.pieces) {
     if (p.burial) for (const u of p.burial) {
       const [x,z]=plotPoint(p,u),row=p.kind==='rural.veteranRow',y=row?p.y+u*p.sy/p.sz:p.y;
-      out.colliders.push({type:'prism',kind:p.kind,material:'stone',ring:rect(x,z,p.yaw+(row?Math.PI/2:0),p.kind==='rural.family'?1.4:p.kind.includes('veteran')?.33:.68,p.kind.includes('veteran')?.10:.36),y0:y-.14,y1:y+p.h});
+      out.colliders.push({type:'prism',kind:p.kind,id:`r:grave:${Math.round(x*10)},${Math.round(z*10)}`,material:'stone',ring:rect(x,z,p.yaw+(row?Math.PI/2:0),p.kind==='rural.family'?1.4:p.kind.includes('veteran')?.33:.68,p.kind.includes('veteran')?.10:.36),y0:y-.14,y1:y+p.h});
     }
     if (p.trellisRows) for (const u of p.trellisRows===1?[0]:[-4.5,-1.5,1.5,4.5]) {
       const [x,z]=at(p.x,p.z,p.yaw,u*p.sx,0),y=p.y ?? tile.height(x,z);
-      out.colliders.push({type:'prism',kind:'trellis',material:'wood',ring:rect(x,z,p.yaw,.35,p.sz),y0:y-.15,y1:y+p.sy});
+      out.colliders.push({type:'prism',kind:'trellis',id:`r:trellis:${Math.round(x*10)},${Math.round(z*10)}`,material:'wood',ring:rect(x,z,p.yaw,.35,p.sz),y0:y-.15,y1:y+p.sy});
     }
-    if (p.bridgeLength) out.colliders.push({type:'prism',kind:'irrigation',material:'metal',ring:rect(p.x,p.z,p.yaw,.85,p.bridgeLength),y0:p.y+2.75-Math.abs(p.sy)*24,y1:p.y+3.92+Math.abs(p.sy)*24});
+    if (p.bridgeLength) out.colliders.push({type:'prism',kind:'irrigation',id:`r:pivot:${Math.round(p.x*10)},${Math.round(p.z*10)}`,material:'metal',ring:rect(p.x,p.z,p.yaw,.85,p.bridgeLength),y0:p.y+2.75-Math.abs(p.sy)*24,y1:p.y+3.92+Math.abs(p.sy)*24});
   }
   out.meshes.push(...ramps);return out;
 }

@@ -80,7 +80,7 @@ export function auditPage(radius=420,clashText='',forms={}) {
     if (g && Math.abs(g.y-d[o+1])>.7) add('tree-off-ground',x,z,`${(d[o+1]-g.y).toFixed(2)} m`,d[o+1]);
     for (const c of w.colliders(x,z,.2)) if (c.kind==='building' && c.type==='prism' && ringNear(c.ring,x,z,0)) {add('tree-in-building',x,z,kind,d[o+1]);break;}
   };
-  instances(/^veg:(?!.*(shrub|bush|flower|hedge|grass))/);
+  instances(/^veg:(?!.*(shrub|bush|flower|hedge|grass|corn|soybean|sorghum|grain|cotton|vegetable|vineyard|hay))/);
   totals.plants=totals.trees;
   // 8. Props on travelled pavement.
   totals.props=0;
@@ -152,7 +152,7 @@ export function auditPage(radius=420,clashText='',forms={}) {
   const covers=tiles.flatMap(t=>t.meta.buildings?.covers ?? []);
   totals.covers=covers.length;totals.structures=0;totals.named=0;
   yieldTo=(kind,d,o)=>{if (covers.some(c=>ringInside(c.outer,d[o],d[o+2]))) add('plant-under-cover',d[o],d[o+2],kind,d[o+1]);};
-  if (covers.length) instances(/^veg:/);
+  if (covers.length) instances(/^veg:(?!corn|soybean|sorghum|grain|cotton|vegetable|vineyard|hay)/);
   for (const t of tiles) {
     const parts=new Set();
     for (const m of t.packets) for (const q of m.parts ?? []) parts.add(q.id);

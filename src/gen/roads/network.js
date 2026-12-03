@@ -262,7 +262,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null) {
     points=tidy(points,.28);
     points=roundCorners(points,radiusOf(piece));
     const edge={id:`${a.key}>${b.key}:${piece.cls}${piece.service ?? ''}${piece.bridge?'^':''}`+(named.has(`${a.key}>${b.key}`)?`~${piece.id}`:''),a,b,cls:piece.cls,service:piece.service ?? '',link:Boolean(piece.link),
-      streetTags:piece.streetTags ?? {},streetReverse:flip,cycleDesignated:piece.cycleDesignated,busDesignated:piece.busDesignated,name:piece.name,oneway:Boolean(piece.oneway),bridge:Boolean(piece.bridge),level:piece.level ?? 0,surface:piece.surface,width:piece.width,osm:piece.osm,
+      reading:readingStretch(piece.read ?? piece.points),streetTags:piece.streetTags ?? {},streetReverse:flip,cycleDesignated:piece.cycleDesignated,busDesignated:piece.busDesignated,name:piece.name,oneway:Boolean(piece.oneway),bridge:Boolean(piece.bridge),level:piece.level ?? 0,surface:piece.surface,width:piece.width,osm:piece.osm,
       points,length:lengthOf(points),box:boxOf(points)};
     if (piece.passage) edge.passage=true;
     if (piece.routes) Object.assign(edge,{routes:piece.routes,leads:piece.leads});

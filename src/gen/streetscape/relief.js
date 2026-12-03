@@ -14,8 +14,8 @@ export function reliefMesh(tile,shape,finish,offset,cell=1,available=null,base=t
   const grid=box.map((v,i)=>(i<2?Math.floor(v/cell):Math.ceil(v/cell))*cell);
   const height=(x,z)=>base(x,z)+offset(x,z);
   const field={height,normal(x,z,n) {
-    const dx=height(x+.12,z)-height(x-.12,z),dz=height(x,z+.12)-height(x,z-.12),l=Math.hypot(dx,.24,dz);
-    n[0]=-dx/l;n[1]=.24/l;n[2]=-dz/l;
+    const y=height(x,z),dx=height(x+.12,z)-y,dz=height(x,z+.12)-y,l=Math.hypot(dx,.12,dz);
+    n[0]=-dx/l;n[1]=.12/l;n[2]=-dz/l;
   }};
   const mesh=surfacePacket(meshRegion(intersect(region,rectRegion(box)),grid,cell),'recSurface',field);
   return mesh && Object.assign(mesh,surfaceAttributes(finish,mesh.position.length/3));

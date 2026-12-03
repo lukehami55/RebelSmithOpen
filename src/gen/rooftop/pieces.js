@@ -72,8 +72,10 @@ const builds={
   ridgeVent(m) {m.box(1,.55,1,0,.275,0,rubber);m.box(1.14,.19,1.03,0,.8,0,alloy,{rz:.24});},
 };
 for (const [r,c] of TABLES) for (const blue of [false,true]) builds[tableName(r,c,blue)]=m=>panel(m,r,c,blue);
+// Low fittings seen from above or not at all: no shadow worth three maps.
+const SMALL=/^(dome|flatLight|stack|hoodStack|duct|walkway|curb|endDoor|ridgeVent|helipad|inverter)$/;
 export function createRooftopPrototypes({make}) {
   const out={};
-  for (const [name,build] of Object.entries(builds)) {const m=new Model();build(m);out['roof.'+name]=make(m.build(),name.startsWith('table') || ['gable','gothic','tunnel'].includes(name)?850:400,true);}
+  for (const [name,build] of Object.entries(builds)) {const m=new Model();build(m);const small=SMALL.test(name);out['roof.'+name]=make(m.build(),name.startsWith('table') || ['gable','gothic','tunnel'].includes(name)?850:small?280:400,!small);}
   return out;
 }

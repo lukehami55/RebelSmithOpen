@@ -10,6 +10,7 @@ import {structureBoxes} from '../gen/roads/structures.js';
 import {computeWorldOrigin,geoBounds,toGeo} from './geography.js';
 import {regionAt} from '../core/region.js';
 import {hashPoint} from '../core/rng.js';
+import {CropSource} from './crop-data.js';
 import {FeatureSource,createEvidence} from '../world/feature-evidence.js';
 import {loadExposure} from '../gen/water/exposure.js';
 import {loadStill} from '../gen/water/still.js';
@@ -32,6 +33,7 @@ export class TileSource {
     this.elevation=new ElevationBlocks(new ElevationSource(onBytes));
     this.imagery=new ImagerySource();
     this.features=new FeatureSource(this.map,this.imagery);
+    this.crops=new CropSource(this.map,this.imagery,this.features);
   }
 
   /** early(partial): called once streets and ground are known, while pictures are still on the way. */
@@ -60,7 +62,7 @@ export class TileSource {
     for (const {box:[w,n,e,s]} of vectors.buildings) for (let bz=Math.floor(n/BLOCK);bz<=Math.floor(s/BLOCK);bz++) for (let bx=Math.floor(w/BLOCK);bx<=Math.floor(e/BLOCK);bx++) want(bx,bz);
     // Streets are read at their middle, which can lie in the next block.
     for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
-    early?.({bounds,origin,vectors,rawHeight:latticeSampler({bounds:padded,side,step:DEM_STEP,heights:terrain.heights})});
+    early?.({bounds,origin,vectors,crops:this.crops,rawHeight:latticeSampler({bounds:padded,side,step:DEM_STEP,heights:terrain.heights})});
     const exposure=loadExposure(vectors,bounds,origin,signal).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return null;});
     exposure.catch(()=>{});
     const gathering=this.features.gather({vectors,padded,origin,started,signal}).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return {coarse:new Map(),shapes:new Map(),around:null};});
@@ -77,7 +79,7 @@ export class TileSource {
     // What was made without a source that did not answer: it is made again, out of sight, when the source does.
     const degraded=[...vectors.errors,...(terrain.late?['elevation in a hurry']:[]),...(images.some(b=>!b || b.degraded)?['photographs']:[])];
     return {key:`${tx},${tz}`,tx,tz,took,degraded,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint(tx*64,tz*64,7),region:regionAt(lat,lon),
-      vectors,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
+      vectors,crops:this.crops,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
       imageBlocks:images,imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:await still};
   }
 }

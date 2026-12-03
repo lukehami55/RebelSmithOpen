@@ -22,5 +22,5 @@ export function metalTint(finish='galvanized',age='clean') {
 }
 export function serviceTint(x,z) {
   const k=Math.abs(Math.round(x*3+z*5));
-  return metalTint(['galvanized','cream','charcoal'][k%3],k%7===0?'oxidized':'clean');
+  return metalTint(['galvanized','cream'][k%2]);
 }

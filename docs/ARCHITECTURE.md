@@ -122,6 +122,17 @@ Shader injections use `onBeforeCompile` with a stable `customProgramCacheKey`.
 - Measure with `node tools/look/route.mjs` (real sockets, an emulated line, cold caches). Numbers to keep: no route tile late at 58 m/s, half of
   the tiles standing 600 m ahead.
 
+## Working places (kits merged in the third pass)
+
+- Crops (`data/crop-data.js`): an extra. Labels and whole-field boundaries are settled once per block for all workers and the visit; what has not
+  answered within about 3 s is unknown, and unknown fields are ground without rows. A field is one decision (`read-field.js`): its crop from the labels
+  under the whole of it, its season from the mosaic over the whole of it. Near and far ground take the same finish (`groundOf`); the turn of the rows
+  travels in the cover's age channel (255: farmed, crop unknown).
+- Airfields: pavement is `ground/airfield.js`, paint `rural/paint-air.js`, lights, signs and aircraft `rural/`. Runways are whole lines (`data/airways.js`).
+- Breakwaters, groynes and jetties are the water kit's. Boat ramps are the rural kit's, and only where mapped or named.
+- Paved yards are the hard ground reader's; the industry kit stands things on them (`stand`, `equipment` in `clearance.js`) and lays only switchyard gravel and basins.
+- Street bands and lanes are read along `edge.reading`, the stretch of the street every tile has the photograph of.
+
 ## Memory and frames
 
 - A worker's caches are bounded by weight (`data/keep.js`); what the map says stays in the map tile's bytes until asked for (`data/mvt-tags.js`).

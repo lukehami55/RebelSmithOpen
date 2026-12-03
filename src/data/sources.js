@@ -37,7 +37,7 @@ class MeteredPMTilesSource extends FetchSource {
   }
   async getBytes(offset, length, signal, etag) {
     const place=places.get(signal) ?? {};
-    const response=await netFetch(this.url,{signal,limit:8000,headers:{range:`bytes=${offset}-${offset+length-1}`},geo:place.geo ?? null,rank:place.rank ?? RANK.streets,keep:true,elsewhere:this.url.startsWith(OVERTURE+'/')});
+    const response=await netFetch(this.url,{signal,limit:8000,headers:{range:`bytes=${offset}-${offset+length-1}`},geo:place.geo ?? null,rank:place.rank ?? RANK.streets,keep:true,sent:place.sent ?? null,elsewhere:place.extra || this.url.startsWith(OVERTURE+'/')});
     if (response.status!==206 && !(response.status===200 && Number(response.headers.get('content-length'))<=length)) throw new Error(`HTTP ${response.status}`);
     const data=await response.arrayBuffer();
     this.count('vector',data.byteLength);
@@ -95,6 +95,15 @@ export class MapSource {
   archive(url) {
     if (!this.archives.has(url)) this.archives.set(url,new PMTiles(new MeteredPMTilesSource(url,this.count)));
     return this.archives.get(url);
+  }
+
+  /** One raw tile of any archive, for extras that are settled elsewhere: {data} or undefined where it holds none. */
+  async range(url,z,x,y,{signal,rank=RANK.points,sent=null}) {
+    places.set(signal,{geo:tileGeo(z,x,y),rank,sent,extra:true});
+    try {return await this.archive(url).getZxy(z,x,y,signal);} catch (error) {
+      this.archives.delete(url);
+      throw error;
+    }
   }
 
   // Cache only completed, decoded tiles. A cancelled read can be retried by a new chunk.

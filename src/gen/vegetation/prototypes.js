@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import {createVegetationTextures} from './textures.js';
 import {CROP_BEDS} from './crop-forms.js';
-import {createCropMaterial,createFoliageDepth,createFoliageMaterial,createFoliagePrepass,createVegetationUniforms} from './materials.js';
+import {createFoliageDepth,createFoliageMaterial,createFoliagePrepass,createVegetationUniforms} from './materials.js';
 import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
 import {bakeImpostors} from './atlas.js';
 import {FORM_TINT,buildForm} from './forms.js';
@@ -60,7 +60,7 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
         if(tier==='far'){range.set(8,14,103,135);}
       }
       list.push({name:tier,range,geometry:toGeometry(built[tier]),triangles:built[tier].triangles,
-        material:(crop?createCropMaterial:createFoliageMaterial)({textures,uniforms,size,range,wind,prepass,gain:gainOf(name,tier),spread:group==='tree'?FORM_SIZE[name][1]:0}),
+        material:createFoliageMaterial({textures,uniforms,size,range,wind,prepass,field:crop && tier==='far',gain:gainOf(name,tier),spread:group==='tree'?FORM_SIZE[name][1]:0}),
         prepass:prepass?createFoliagePrepass({textures,uniforms,size,range,wind}):null});
     }
     stats.triangles[name]=Object.fromEntries(list.map(t=>[t.name,t.triangles]));

@@ -20,6 +20,9 @@ export function planParking(tile,network,blocked,paved) {
     return {x:f.door.x+f.door.dirX*8,z:f.door.z+f.door.dirZ*8,reach:area>2500?60:38,large:area>2500};
   }).sort((a,b)=>a.x-b.x || a.z-b.z);
   planAccessible(plan,doors);
+  // Nobody parks where a post of the roof over the row stands.
+  const posts=(tile.buildingPlan?.covers ?? []).flatMap(c=>c.posts ?? []);
+  if (posts.length) for (const p of plan.stalls) if (p.occupied && posts.some(([x,z])=>{const dx=x-p.x,dz=z-p.z;return Math.abs(dx*p.fx+dz*p.fz)<2.75 && Math.abs(dz*p.fx-dx*p.fz)<1.2;})) p.occupied=false;
   const big=(tile.buildingPlan?.buildings ?? []).filter(b=>b.kind==='bigbox'),retail=tile.vectors.zones.filter(z=>/retail/.test(z.kind));
   planCorrals(plan,(x,z)=>big.some(b=>Math.hypot((b.b.box[0]+b.b.box[2])/2-x,(b.b.box[1]+b.b.box[3])/2-z)<190) || retail.some(z0=>x>z0.box[0] && x<z0.box[2] && z>z0.box[1] && z<z0.box[3]));
   const lamps=planLamps(plan);

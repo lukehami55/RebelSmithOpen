@@ -124,7 +124,7 @@ function indexOf(tile,origin) {
       for (const [lat,lon] of p.outer) for (const [i,j,out] of [[-1,0,lon<w],[1,0,lon>e],[0,-1,lat>n],[0,1,lat<s]]) if (out) beyond.set(`${i},${j}`,[i,j]);
       const outer=p.outer.map(([a,b])=>toWorld(a,b,origin));
       if (!index.has(id)) index.set(id,[]);
-      const piece={outer,holes:p.holes.map(h=>h.map(([a,b])=>toWorld(a,b,origin))),box:extent(outer),beyond:[...beyond.values()]};
+      const piece={outer,holes:p.holes.map(h=>h.map(([a,b])=>toWorld(a,b,origin))),box:extent(outer),cls:f.tags.class ?? '',beyond:[...beyond.values()]};
       index.get(id).push(piece);
       list?.push(piece);
     }
@@ -229,6 +229,8 @@ export function createEvidence({imagery,coarse,height,shapes,around=null}) {
   };
   const memo=(key,make)=>{if (!cache.has(key)) cache.set(key,make());return cache.get(key);};
   return {
+    /** More of the mosaic, for features a kit gathered for itself. */
+    hold(blocks) {for (const [k,b] of blocks) if (!coarse.has(k)) coarse.set(k,b);},
     shape:shapeOf,samples,coarseColor,around,height:(x,z)=>height?.(x,z) ?? null,tone,
     /** Robust figures over a whole polygon, or null where too little of it is known. */
     polygon(feature,options={}) {

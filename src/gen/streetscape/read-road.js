@@ -1,27 +1,40 @@
 import {overlaps} from '../../data/geography.js';
-import {pointAt,project} from '../../core/line.js';
+import {lengthOf,pointAt,project} from '../../core/line.js';
+import {decide} from '../../world/feature-evidence.js';
 import {laneOffsets} from '../roads/offsets.js';
 
 import {sampleBands,clearShoulder} from './read-band.js';
 
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
 
+/** [from, length] of the part of an edge that every tile holding its street has the photograph of. */
+function readable(edge) {
+  if (!edge.reading || lengthOf(edge.reading)<239.5) return [0,edge.length];
+  let from=Infinity,to=-Infinity;
+  for (let s=0;s<=edge.length;s+=5) {
+    const p=pointAt(edge.points,s);
+    if (project(edge.reading,p.x,p.z).distance<3) {from=Math.min(from,s);to=Math.max(to,s);}
+  }
+  return to>from?[from,to-from]:[0,0];
+}
 // A repeat across and along the shoulder excludes trees, painted cars and entire coloured streets.
 export function readRoad(tile,edge,tags={},reverse=false) {
-  const bands=[],{half,length}=edge;
+  const bands=[],{half}=edge;
   if (!tile.imagery && !Object.keys(tags).length) return bands;
+  let span=null;
   for (const side of [-1,1]) {
     const key=side*(reverse?-1:1)>0?'right':'left',bike=tags['cycleway:'+key] ?? tags['cycleway:both'] ?? (side>0 || !edge.oneway?tags.cycleway:'');
     const busTag=tags['busway:'+key] ?? (side>0?tags.busway:null);
     const busLanes=String(tags['bus:lanes:'+(key==='right'?'forward':'backward')] ?? (side>0?tags['bus:lanes']:'') ?? '').split('|');
     const mappedBus=/^(lane|opposite_lane|designated)$/.test(busTag) || busLanes.at(-1)==='designated';
     const mappedBike=/^(lane|opposite_lane|track|opposite_track|shared_lane)$/.test(bike);
-    if (edge.roundabout || edge.roundApproach || edge.freeway || edge.link || half<(bike==='shared_lane'?2.1:3.3) || length<8 || !mappedBus && !mappedBike && edge.rank<5) continue;
-    const stop=!mappedBike && !mappedBus && (tile.vectors?.landmarks ?? []).some(l=>/^(bus_stop|bus_shelter)$/.test(l.kind) && l.point && overlaps(edge.box,[...l.point,...l.point],half+7) && project(edge.points,...l.point).distance<half+7);
+    if (edge.roundabout || edge.roundApproach || edge.freeway || edge.link || half<(bike==='shared_lane'?2.1:3.3) || edge.length<8 || !mappedBus && !mappedBike && edge.rank<5) continue;
+    const [from,length]=span ??= readable(edge);
+    if (length<8) continue;
     const count=Math.max(2,Math.min(64,Math.ceil(length/4))),samples=new Array(count);
-    const canBus=!mappedBike && (side>0 || !edge.oneway || mappedBus || edge.busDesignated || stop && !edge.divided) && (mappedBus || stop || edge.rank>=5 && half>=6);
+    const canBus=!mappedBike && (side>0 || !edge.oneway || mappedBus || edge.busDesignated) && (mappedBus || edge.rank>=5 && half>=6);
     const sample=i=>{
-      const s=length*(i+.5)/count,p=pointAt(edge.points,s);
+      const s=from+length*(i+.5)/count,p=pointAt(edge.points,s);
       const [stripe,busStripe]=sampleBands(tile.imagery,p,side,half,!mappedBus,canBus);
       return {s,stripe,busStripe};
     };
@@ -31,12 +44,12 @@ export function readRoad(tile,edge,tags={},reverse=false) {
     const coherent=(p,q,k)=>p?.[k] && q?.[k] && Math.abs(p[k].centre-q[k].centre)<1.4;
     const repeat=(p,i,k)=>coherent(p,samples[i-1],k) || coherent(p,samples[i+1],k);
     const repeated=k=>samples.filter((p,i)=>repeat(p,i,k)).length;
-    const bus=mappedBus || repeated('busStripe')>=(stop || edge.busDesignated?4:Math.max(6,Math.ceil(samples.length*.61)));
+    const bus=mappedBus || repeated('busStripe')>=(edge.busDesignated?4:Math.max(6,Math.ceil(samples.length*.61)));
     if (!bus && !mappedBike && repeated('stripe')<Math.max(4,Math.ceil(samples.length*.3))) {
       if (!edge.rural && edge.rank>=5 && (edge.measured || edge.width) && edge.lanes && (!edge.oneway || side>0)) {
         const offsets=laneOffsets(edge),outer=side>0 || !edge.oneway?(side>0?offsets.forward:offsets.backward).at(-1):-offsets.forward[0];
         const width=half-outer-offsets.width/2;
-        if (width>=1.3 && width<=2.6 && clearShoulder(tile.imagery,edge,side,width))
+        if (width>=1.3 && width<=2.6 && clearShoulder(tile.imagery,edge,side,width,from,length))
           bands.push({kind:'shoulder',side,width,inset:0,buffer:0,ranges:[],symbol:edge.density>=9 || tile.vectors?.grounds?.some(g=>/college|university/.test(g.kind) && overlaps(g.box,edge.box,15)),confidence:.72});
       }
       continue;
@@ -50,9 +63,11 @@ export function readRoad(tile,edge,tags={},reverse=false) {
     const direction=edge.oneway && !String(bike ?? busTag).includes('opposite')?1:side;
     const ranges=[];
     for (const [i,p] of samples.entries()) if (repeat(p,i,bus?'busStripe':'stripe')) {
-      const a=Math.max(0,p.s-length/count/2),b=Math.min(length,p.s+length/count/2),last=ranges.at(-1);
+      const a=Math.max(0,p.s-length/count/2),b=Math.min(edge.length,p.s+length/count/2),last=ranges.at(-1);
       if (last && a-last[1]<=(bus?6:3.5)) last[1]=b;else ranges.push([a,b]);
     }
+    // Painted along most of what is read of a longer street: painted along it.
+    if (length<edge.length-8 && ranges.reduce((n,[a,b])=>n+b-a,0)>length*.6) ranges.splice(0,ranges.length,[0,edge.length]);
     bands.push({kind,side,direction,width,inset,buffer,separator,colour:kind==='bus'?'red':'green',ranges,confidence:mappedBus || mappedBike?1:repeated(bus?'busStripe':'stripe')/samples.length});
   }
   return bands;
@@ -76,6 +91,7 @@ export function fitStreetLanes(tile,network) {
       room[side>0?1:0]=Math.max(room[side>0?1:0],e.half-h.distance+(p.width ?? 1.9)/2+.2);
     }
     if (bands.length) e.streetBands=bands;
+    if (bands.length) decide(tile,'bands',e.id,bands.map(b=>`${b.kind} ${b.side} ${b.width.toFixed(2)} ${b.inset.toFixed(2)} ${b.ranges.flat().map(v=>v.toFixed(0)).join()}`).join(';'));
     for (const b of bands) if (b.kind==='bike' || b.kind==='bus') {
       const side=b.side>0?1:0;
       room[side]=Math.max(room[side],b.width+b.buffer+b.inset+.12);

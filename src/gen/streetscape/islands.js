@@ -58,7 +58,8 @@ export function planIslands(tile,network,pavement) {
     const outer=fromRing(path),area=-ringArea(outer),shape={outer,holes:[]};
     if (area<4 || area>3300) continue;
     const box=boundsOf(outer);
-    if (!overlaps(box,tile.bounds,4) || box.some((v,i)=>i<2?v<tile.padded[i]+2:v>tile.padded[i]-2)) continue;
+    // Small enough that every tile it touches holds the whole of it and its photograph.
+    if (!overlaps(box,tile.bounds,4) || box[2]-box[0]>58 || box[3]-box[1]>58) continue;
     const f=rectFrame(outer),[x,z]=centroid(outer),map=mapped.find(p=>insideShape(x,z,p));
     const near=network.edges.filter(e=>!e.bridge && overlaps(e.box,box,e.half+2) && e.oneway && project(e.points,x,z).distance<f.hu+e.half+3);
     if (!near.length || f.hu>90 || [...tile.vectors.nearBuildings,...tile.vectors.parking,...tile.vectors.water].some(p=>overlaps(p.box,box) && (insideShape(x,z,p) || p.outer.some(q=>insideShape(...q,shape))))) continue;

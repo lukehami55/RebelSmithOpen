@@ -1,4 +1,5 @@
 import {owns,rectangle} from './geometry.js';
+import {spaceOf} from '../../world/clearance.js';
 import {greenhouse,mounted} from './recipe.js';
 
 const excluded=new Set(['road','curb','parking','driveway','path','water','building','sidewalk','court','pool']);
@@ -21,10 +22,24 @@ export function groundPieces(tile,sites) {
   for (const p of sites.equipment) if (open(tile,rectangle(p.x,p.z,p.w,p.d,p.angle),p.kind==='roof.inverter')) out.push(p);
   return out;
 }
+/** Posts of a roof over stalls stand between the cars: moved along the row to the next line, or left out. */
+function footing(p,space) {
+  const c=Math.cos(p.angle),s=Math.sin(p.angle),r=Math.max(.12,p.w*.5);
+  for (let k=0;k<=9;k++) for (const side of k?[1,-1]:[1]) {
+    const d=side*k*.3,x=p.x+c*d,z=p.z+s*d;
+    if (!space.blocker('panel',{x,z,r},{gap:.02,y0:0,y1:2.4,owner:'solar'})) return {x,z};
+  }
+  return null;
+}
 export function assembleRooftop(tile,pieces) {
-  const kinds=new Map(),colliders=[],counts={};
-  for (const p of pieces) {
+  const kinds=new Map(),colliders=[],counts={},space=tile.surfaceAt?spaceOf(tile):null;
+  for (let p of pieces) {
     if (!p.owner && !owns(tile.bounds,p.x,p.z)) continue;
+    if (space && p.post && p.groundMounted) {
+      const at=footing(p,space);
+      if (!at) continue;
+      p={...p,...at};
+    }
     const t=p.tint ?? [1,1,1],ground=p.y==null || p.post && p.groundMounted?tile.height(p.x,p.z):p.y,name=p.kind.slice(5);
     let y=p.y ?? ground+(p.lift ?? 0),h=p.h;
     if (p.post && p.groundMounted) {h+=y-ground;y=ground;}

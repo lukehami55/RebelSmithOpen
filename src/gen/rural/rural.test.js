@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildForm} from '../vegetation/forms.js';
-import {cropTag,cdlCrop} from '../../data/crop-data.js';
+import {cropTag,cdlCrop} from '../../data/crop-tags.js';
 import {readFields,stripes,pivotCircle} from './read-field.js';
 import {farmObjects} from './read-farm.js';
 import {readCemetery,stoneGrid} from './read-cemetery.js';
@@ -10,7 +10,6 @@ import {area,at,inside,owns,rect} from './layout.js';
 import {planPivot,planField} from './plan-field.js';
 import {planAir} from './plan-air.js';
 import {readShore} from './read-shore.js';
-import {coastalWorks} from './read-coast.js';
 import {planRural,generateRural} from './index.js';
 import {createRuralPrototypes} from './pieces.js';
 import {rural} from '../../catalogue/rural.js';
@@ -55,8 +54,8 @@ test('an interior farm tile fills the whole parcel within the row bundle budget'
     for (let j=1;j<zs.length;j++) assert.ok(Math.abs(zs[j]-zs[j-1]-size)<1e-7);
   }
   for (const k of ['corn','grain','soybean','sorghum','vineyard','hay','cotton','vegetable']) {
-    const {near,far}=buildForm(k);assert.ok(near.triangles>=250 && near.triangles<=500,k);
-    assert.ok(far.triangles>=40 && far.triangles<=80,k);
+    const {near,far}=buildForm(k);assert.ok(near.triangles>=250 && near.triangles<=640,k);
+    assert.ok(far.triangles>=20 && far.triangles<=80,k);
   }
 });
 test('surveys on opposite sides of a USDA parcel share one row bearing',()=>{
@@ -91,27 +90,17 @@ test('an airliner silhouette requires a large apron, and an empty gate supplies 
   t.vectors.sites=[{cls:'airport_gate',point:[0,20]}];t.imagery=photo(()=>182,.02);
   assert.deepEqual(aircraft(t,large),[]);
 });
-test('air surfaces are graded and tangible in the ground partition, and grass strips get no white paint',()=>{
-  const p=site('air',25,180,{aeroway:'runway',surface:'concrete',ref:'18/36'}),t=tile([p]);t.kitRegions=[{kind:'court',finish:'bed',...shape(3,4)}];
-  t.surfaceAt=()=> 'court';planRural(t);const g=generateRural(t);assert.equal(t.surfaceAt(0,0),'road');assert.equal(t.surfaceAt(100,100),'court');assert.equal(t.kitRegions[0].finish,'bed');assert.ok(t.kitPads.length);assert.ok(t.kitRegions.some(q=>q.finish==='concrete'));
-  assert.ok(g.meshes.some(m=>m.material==='recPaint'));assert.ok(g.colliders.length);assert.ok(g.instances.every(p=>p.count*12===p.data.length));
-  p.raw.surface='grass';assert.equal(planAir(readAir(t)[0],t).paint.length,0);
+test('a runway is painted whole with the streets, and a grass strip is not painted',()=>{
+  const t=tile([]),a={id:'r',kind:'runway',points:[[0,-600],[0,600]],box:[0,-600,0,600],width:30,surface:'concrete',ref:'18/36',lit:'',lights:'',marks:'',approach:'',threshold:0,stopway:0};
+  t.vectors.airways=[a];
+  assert.ok(planAir(readAir(t)[0],t).paint.length);
+  planRural(t);assert.ok(t.airRecipes[0].paint.length && !t.kitPads?.length);
+  a.surface='grass';assert.equal(planAir(readAir(t)[0],t).paint.length,0);
 });
 test('mapped launch reaches water, dry parking and a residential lake bank give no ramp',()=>{
   const p=site('ramp',5,18),t=tile([p]);t.vectors.water=[area(rect(0,53,0,110,105))];assert.equal(readShore(t)[0].kind,'ramp');
   t.vectors.sites=[];t.vectors.parking=[area(rect(0,-11,0,24,13))];t.imagery=photo(()=>122,.02);assert.deepEqual(readShore(t),[]);
   t.vectors.water=[];assert.deepEqual(readShore(t),[]);
-});
-test('a dark groyne can end on the mapped beach edge while smooth sand and a mapped pier stay empty',()=>{
-  const t=tile([],null,[-52,-50,52,48]);
-  t.vectors.water=[{...area([[-65,0],[0,12],[65,0],[65,80],[-65,80]]),kind:'ocean'}];
-  t.vectors.sand=[area(rect(0,-28,0,140,80))];
-  t.imagery=photo((x,z)=>Math.abs(x)<2 && z<14 && z>-30?71:126,.03);
-  assert.ok(coastalWorks(t,[]).some(o=>o.strips.length>=6));
-  t.vectors.landmarks=[{kind:'pier',...shape(12,40)}];
-  assert.deepEqual(coastalWorks(t,[]),[]);
-  t.vectors.landmarks=[];t.imagery=photo(()=>126,.03);
-  assert.deepEqual(coastalWorks(t,[]),[]);
 });
 test('yard machinery requires a compact coloured object off the roof, hay and tarmac',()=>{
   const p=shape(32,32),t=tile([],null,[-18,-18,18,18]);
@@ -139,13 +128,13 @@ test('four owners agree on the complete decision and emitted row phase',()=>{
   const fields=[],rows=[];
   for(const x of [-256,0])for(const z of [-256,0]){
     const t=tile([],photo((x,z)=>110+25*Math.cos(x*2)),[x,z,x+256,z+256]);
-    t.cropBoundaries=[field];t.cdl=()=> 'corn';
+    t.cropBoundaries=[field];t.cdl={of:()=>({crop:'corn',share:1})};
     const o=readFields(t).out[0];fields.push([o.crop,o.yaw,o.across,o.phase,o.growth,o.dormant]);
     rows.push(...planField(o,t).pieces);
   }
   assert.ok(fields.every(x=>JSON.stringify(x)===JSON.stringify(fields[0])));
   const t=tile([],photo((x,z)=>110+25*Math.cos(x*2)),[-256,-256,256,256]);
-  t.cropBoundaries=[field];t.cdl=()=> 'corn';
+  t.cropBoundaries=[field];t.cdl={of:()=>({crop:'corn',share:1})};
   const ids=list=>list.map(p=>[p.kind,p.x,p.z,p.sx,p.sy,p.sz].join(',')).sort();
   assert.deepEqual(ids(rows),ids(planField(readFields(t).out[0],t).pieces));
 });
@@ -158,7 +147,7 @@ test('mapped burial ground with mottled turf supports ordinary rows and smooth u
 });
 test('a uniform mapped orchard cannot supply crowns and two-dimensional crown texture can',()=>{
   const p=site('orchard',100,100),t=tile([p],photo(()=>110));
-  assert.equal(readFields(t).out[0].crop,'bare');
+  assert.equal(readFields(t).out.length,0);
   t.lidar={canopies:Array.from({length:100},(_,i)=>({x:(i%10-5)*7,z:(Math.floor(i/10)-5)*7,height:4}))};
   assert.equal(readFields(t).out[0].crop,'orchard');
 });

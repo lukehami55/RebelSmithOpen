@@ -9,7 +9,10 @@ export function planField(obs,tile,options={}) {
   const orchard=crop==='orchard',vine=crop==='vineyard',across=options.across ?? obs.across;
   const n=orchard?1:vine?4:ROWS[crop] ?? 6;
   const along=orchard?(options.along ?? obs.along):vine?(options.along ?? 12):Math.max(8,49/(across*n));
-  const r=recipe(crop,obs.id),gap=options.gaps ?? (orchard?.015:0),stage=options.growth ?? obs.growth;
+  const r=recipe(crop,obs.id);
+  // Bare ground is drawn as ground.
+  if (crop==='bare' && !options.crop) return r;
+  const gap=options.gaps ?? (orchard?.015:0),stage=options.growth ?? obs.growth;
   const fields=obs.other ?? [],v=tile.vectors;
   const obstacles=[...(v.woods ?? []),...(v.nearBuildings ?? []),...(v.water ?? []),...(v.golf ?? []),...(v.parking ?? [])].filter(p=>p.box[0]<box[2]+12 && p.box[2]>box[0]-12 && p.box[1]<box[3]+12 && p.box[3]>box[1]-12);
   for (const road of [...(v.roads ?? []),...(v.paths ?? [])]) {

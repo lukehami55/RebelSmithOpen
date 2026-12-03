@@ -12,7 +12,7 @@ export function busBays(tile,edges) {
     const tag=e.streetTags?.bus_bay;
     if (e.bridge || e.freeway || e.rank<4 || !overlaps(e.box,tile.padded,9)) continue;
     const tagged=/^(right|left|both|yes)$/.test(tag);
-    const stops=(tile.vectors.landmarks ?? []).filter(p=>p.point && /^(bus_stop|bus_shelter)$/.test(p.kind) && overlaps(e.box,[...p.point,...p.point],e.half+7))
+    const stops=(tile.vectors.busStops ?? tile.vectors.landmarks ?? []).filter(p=>p.point && /^(bus_stop|bus_shelter)$/.test(p.kind) && overlaps(e.box,[...p.point,...p.point],e.half+7))
       .map(p=>project(e.points,...p.point)).filter(q=>q.distance>e.half-1 && q.distance<e.half+7);
     for (const side of tagged?(tag==='both'?[-1,1]:[tag==='left'?-1:1]):new Set(stops.map(q=>q.side))) {
       let run=[];

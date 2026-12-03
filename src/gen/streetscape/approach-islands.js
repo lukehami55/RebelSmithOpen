@@ -56,7 +56,7 @@ export function approachIslands(tile,network) {
         .sort((b,c)=>Math.cos(c.bearing-a.bearing)-Math.cos(b.bearing-a.bearing))[0];
       if (!other) continue;
       const left=[],right=[];
-      for (let d=2;d<Math.min(140,a.e.length-1);d+=1.5) {
+      for (let d=2;d<Math.min(54,a.e.length-1);d+=1.5) {
         const p=pointAt(a.points,d),q=project(other.points,p.x,p.z);
         if(q.distance>22 || q.s>=other.e.length-.5 || q.distance<2.5) break;
         left.push([p.x,p.z]);right.push([q.x,q.z]);

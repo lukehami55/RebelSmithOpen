@@ -14,8 +14,8 @@ export function clashes({tiles,ground,sizes,forms,box}) {
   const things=[];
   const CLASS=[[/^car\.parked/,'car'],[/^sign\./,'sign'],[/^lamp\./,'lamp'],[/^signal\.mast/,'signal'],[/^pole\.|^pylon/,'pole'],[/^hydrant/,'hydrant'],[/^mailbox/,'mailbox'],[/^utility\.cabinet/,'cabinet'],
     [/^(bench|bin|planter|newspaper|shelter|bikerack)/,'furniture'],[/^lot\.(?!stop)|^fuel/,'lotthing'],[/^boat\./,'boat'],[/^water\.(lift|raft|canopy)/,'float'],
-    [/^play\./,'play'],[/^sport\./,'sport'],[/^golf\./,'golf'],[/^site\./,'site'],[/^yard\./,'yard'],[/^street\./,'street'],[/^(industry|rural|freight|roof)\./,'site']];
-  const SKIP=/wire|signal\.head|utility\.cover|water\.(pile|reeds|stone|lily|cordgrass|buoy)|rail\.|Wire|netBand|base$|mound|\.net$|gateNet|soccerNet|lacrosseNet|lampGlow|bldg|porchLamp|puttFlag|rake|teeMarker|veg:(bunchgrass|flowers|fern|mulch)/;
+    [/^play\./,'play'],[/^sport\./,'sport'],[/^golf\./,'golf'],[/^site\./,'site'],[/^yard\./,'yard'],[/^street\./,'street'],[/^industry\.(dryVan|reefer|reeferUnit|flatbed|tanker|chassis|container|doors|rollDoor|schoolBus|transitBus|rv|boat|cargoVan)/,'stand'],[/^(industry|rural|freight|roof)\./,'site']];
+  const SKIP=/wire|signal\.head|utility\.cover|water\.(pile|reeds|stone|lily|cordgrass|buoy)|rail\.|Wire|netBand|base$|mound|\.net$|gateNet|soccerNet|lacrosseNet|lampGlow|bldg|porchLamp|puttFlag|rake|teeMarker|veg:(bunchgrass|flowers|fern|mulch|corn|soybean|sorghum|grain|cotton|vegetable|vineyard|hay)|^roof\.|^industry\.(rtg|crane|dropLine|\w*Car|truck|locomotive|boxcar|gondola|\w*Hopper|autorack|hopperBay|bulkLoad|wearPatch)/;
   for (const t of tiles) for (const p of t.instances ?? []) {
     if (SKIP.test(p.kind)) continue;
     const veg=p.kind.startsWith('veg:')?p.kind.slice(4):null,size=sizes[p.kind],cls=veg?(/shrub|boxwood|hedge|juniper|sapling|agave|creosote|barrel|rock|yucca/.test(veg)?'shrub':'tree'):CLASS.find(([r])=>r.test(p.kind))?.[1];

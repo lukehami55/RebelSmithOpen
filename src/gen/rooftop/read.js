@@ -47,11 +47,15 @@ export function components(mask,nx,nz) {
   return out;
 }
 
+/** Where most arrays are and roofs are low: a dark straight patch on a house is more likely an array than shade. */
+export const sunny=tile=>/^(desert|highdesert|california)$/.test(tile.region?.biome ?? '');
 export function readRoofObjects(tile,p,grid=null) {
   let im=tile.imagery;if (!im) return [];
   const {cx,cz,angle,local,box}=p.reg,f=frame(cx,cz,angle),holes=(p.b.holes ?? []).map(h=>h.map(q=>f.local(...q)));
   const house=Boolean(p.design || p.flat),scratch=[0,0,0],lums=[];
   const infrared=house && im.ndvi?.(cx,cz)!=null;
+  // Away from the sunny south-west only plainly blue arrays are believed on a house (index.js), so only blue is looked for.
+  const wide=house && sunny(tile);
   let pv=0,colourful=0;
   const coarse=clamp(Math.sqrt(p.b.area)/10,1.8,6);
   const rings=[local,...holes],start=box[0]+1;
@@ -61,7 +65,7 @@ export function readRoofObjects(tile,p,grid=null) {
       const first=Math.max(0,Math.ceil((spans[k-1]-start)/coarse));
       for (let i=first,u=start+i*coarse;u<spans[k];u=start+(++i)*coarse) {
         const x=x0+u*f.c,z=z0+u*f.s,c=im.color(x,z,scratch);if (!c) continue;
-        lums.push(light(c));if (blue(c) || house && (mono(c) || slate(c,infrared))) pv++;
+        lums.push(light(c));if (blue(c) || wide && (mono(c) || slate(c,infrared))) pv++;
         if (!house && (water(c) || c[1]>c[2]+7 || (im.ndvi?.(x,z) ?? 0)>.19)) colourful++;
       }
     }
@@ -153,7 +157,11 @@ export function readRoofObjects(tile,p,grid=null) {
       .map(q=>refineBlueEdges(q,im,f,solarBg,local,holes));
   }
   const solar=out.filter(q=>q.type==='solar');
-  return classifyFixtures(out.filter(q=>q.type!=='solar' || q.repeated || solar.some(o=>o!==q && Math.min(Math.abs(o.u-q.u),Math.abs(o.v-q.v))<1.5 && Math.abs(o.w-q.w)<2 && Math.abs(o.d-q.d)<2)),im,f,local,holes);
+  const found=classifyFixtures(out.filter(q=>q.type!=='solar' || q.repeated || solar.some(o=>o!==q && Math.min(Math.abs(o.u-q.u),Math.abs(o.v-q.v))<1.5 && Math.abs(o.w-q.w)<2 && Math.abs(o.d-q.d)<2)),im,f,local,holes);
+  // Without the survey's word for it a roof has only so many machines; many more marks than that are its own texture.
+  const most=Math.max(4,Math.min(26,Math.round(p.b.area/420))),loose=found.filter(q=>q.type==='hvac' && !q.bump).sort((a,b)=>b.w*b.d-a.w*a.d || a.x-b.x);
+  const gone=new Set(loose.length>most*2.5?loose:loose.slice(most));
+  return found.filter(q=>!gone.has(q));
 }
 
 function classifyFixtures(all,im,f,local,holes) {

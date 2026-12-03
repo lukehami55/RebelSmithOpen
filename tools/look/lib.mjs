@@ -10,7 +10,7 @@ import {execFileSync} from 'node:child_process';
 
 export const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];};
 export const flag=n=>process.argv.includes('--'+n);
-const SOURCES=/nationalmap\.gov|overturemaps|openfreemap|elevation-tiles-prod|prd-tnm|usgs-lidar|entwine|panoramax/;
+const SOURCES=/nationalmap\.gov|overturemaps|openfreemap|elevation-tiles-prod|prd-tnm|usgs-lidar|entwine|panoramax|scinet\.usda|source\.coop/;
 
 /** Answers survey requests from disk, filling it as they come. Keyed by address and byte range. */
 export async function cache(context,dir=resolve('work/http-cache')) {

@@ -78,11 +78,10 @@ const KINDS={
     vec3 cLawn=turf*mix(.88,1.12,macro)*mix(.94,1.06,broad),cDry=dryTurf*mix(.86,1.1,macro);
     vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet))*mix(.72,1.2,clump)*mix(.92,1.08,broad);
     vec3 cForest=mix(mix(pal[3],pal[2],.22)*1.2,pal[2]*.86,.12+.62*smoothstep(.4,.72,clump))*mix(.82,1.16,patchy);
-    vec3 cSoil=pal[4]*mix(.82,1.14,patchy),cGravel=pal[5]*mix(.88,1.1,patchy)*mix(.95,1.05,macro),cSand=pal[6]*mix(.9,1.07,macro),cCrop=pal[7]*mix(.85,1.15,macro);
-    // Crop rows run with the section lines of the country.
+    vec3 cSoil=pal[4]*mix(.82,1.14,patchy),cGravel=pal[5]*mix(.88,1.1,patchy)*mix(.95,1.05,macro),cSand=pal[6]*mix(.9,1.07,macro),cCrop=pal[7]*mix(.85,1.15,macro)*mix(vec3(1.24,1.12,1.),vec3(.76,.9,.98),wet);
+    // Rows lie as the field does: its turn is kept where pavement keeps its age.
     if (B.w>.02) {
-      vec2 field=floor(w/402.);
-      float along=gHash(field+3.)<.5?w.x:w.y,fine=max(abs(gDx.x)+abs(gDy.x),abs(gDx.y)+abs(gDy.y));
+      float turn=C.g*3.2044,along=w.x*cos(turn)-w.y*sin(turn),fine=max(abs(gDx.x)+abs(gDy.x),abs(gDx.y)+abs(gDy.y));
       cCrop=mix(cCrop,pal[4],(.5+.5*sin(along*8.27))*.55*(1.-smoothstep(.12,.34,fine)))*(1.-.16*smoothstep(.93,.99,sin(along*.5236))*(1.-smoothstep(.6,2.,fine)));
     }
     // Mowing leaves faint stripes; each lawn its own way.
@@ -316,7 +315,7 @@ export function createGroundMaterials(textures) {
       const {data,size,bounds}=cover,cell=(bounds[2]-bounds[0])/size;
       const i=Math.max(0,Math.min(size-1,Math.floor((x-bounds[0])/cell))),j=Math.max(0,Math.min(size-1,Math.floor((z-bounds[1])/cell)));
       const a=(j*size+i)*4,b=a+size*size*4,c=b+size*size*4;
-      if (data[c+2]<128) return null;
+      if (data[c+2]<128 || data[b+3]>127 && data[c+1]<253) return null; // rows stand there, not grass
       let best=0,at=-1;
       for (let k=0;k<4;k++) {
         if (data[a+k]>best) {best=data[a+k];at=k;}

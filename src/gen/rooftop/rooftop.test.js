@@ -88,11 +88,11 @@ test('three consecutive stalls support a high canopy on their boundaries',()=>{
   assert.equal(output.filter(q=>q.post).length,2);assert.ok(output[0].y-output[0].h/2>2.7);
   t.imagery=survey(()=>[47,49,53]);assert.deepEqual(parkingArrays(t,[]),[]);
 });
-test('mapped greenhouses produce glass bays, end doors and colliders on the graded pad',()=>{
+test('mapped greenhouses produce glass bays, end doors and colliders on the ground as it lies',()=>{
   const t=tile(),p=building(30,12);p.kind='greenhouse';p.b.kind='greenhouse';t.buildingPlan.buildings=[p];
   planRooftop(t);const result=generateRooftop(t);
   assert.equal(result.meta.counts.gable,2);assert.equal(result.meta.counts.endDoor,2);
-  assert.equal(result.colliders.filter(c=>c.kind==='roof.gable').length,2);assert.ok(t.kitPads.length);
+  assert.equal(result.colliders.filter(c=>c.kind==='roof.gable').length,2);assert.ok(!t.kitPads?.length);
   assert.ok(result.colliders.filter(q=>q.kind==='roof.gable').every(q=>q.y0<=0 && q.y1>2));
 });
 test('a chlorophyll-positive bed, turquoise pool and adjacent apartment paving produce distinct observations',()=>{

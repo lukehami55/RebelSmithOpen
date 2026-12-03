@@ -12,7 +12,6 @@ import {generateWater} from '../gen/water/generate.js';
 import {spaceOf} from './clearance.js';
 import {planRooftop,generateRooftop} from '../gen/rooftop/index.js';
 import {planIndustry,generateIndustry} from '../gen/industry/index.js';
-import {ruralEvidence} from '../data/crop-data.js';
 import {planRural,generateRural} from '../gen/rural/index.js';
 import {planStreetscape,generateStreetscape} from '../gen/streetscape/index.js';
 
@@ -29,7 +28,11 @@ const list=[
   // plan() runs before the ground stage, so a kit can ask it for flats (tile.flats), pads and blocked land.
   {name:'rooftop',plan:planRooftop,generate:generateRooftop},
   {name:'industry',plan:planIndustry,generate:generateIndustry},
-  {name:'rural',early:ruralEvidence,async evidence(tile,signal,started) {[tile.cdl,tile.cropBoundaries]=await (started ?? ruralEvidence(tile,signal));},plan:planRural,generate:generateRural},
+  {name:'rural',early:(tile,signal)=>tile.crops.evidence(tile,signal),async evidence(tile,signal,started) {
+    const {cdl,boundaries,whole,coarse}=await (started ?? this.early(tile,signal));
+    Object.assign(tile,{cdl,cropBoundaries:boundaries,wholeFields:whole});
+    tile.evidence.hold(coarse);
+  },plan:planRural,generate:generateRural},
   {name:'streetscape',plan:planStreetscape,generate:generateStreetscape},
   // Grounds and lot lines before what lines the street, plants last: see RANK in clearance.js.
   {name:'recreation',generate:generateRecreation},
