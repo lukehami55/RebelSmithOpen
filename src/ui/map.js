@@ -8,7 +8,7 @@ const label=(id,layer,filter,size,color,min,max=24,font='Noto Sans Regular')=>({
   layout:{'text-field':['coalesce',['get','name:en'],['get','name']],'text-font':[font],'text-size':size,'text-max-width':8},paint:{'text-color':color,'text-halo-color':C.black,'text-halo-width':1.4}});
 const cls=(...v)=>['in',['get','class'],['literal',v]];
 
-function style() {
+export function style() {
   return {version:8,glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     sources:{open:{type:'vector',url:'https://tiles.openfreemap.org/planet'}},
     layers:[

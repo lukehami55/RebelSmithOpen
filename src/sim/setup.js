@@ -1,0 +1,132 @@
+// The first screen: find a place, drop the two pins, play.
+import {searchAddress,withinUsCoverage} from '../data/geography.js';
+import {addressAt,suggest} from '../ui/places.js';
+import {FARTHEST,NEAREST,distanceText} from './rules.js';
+import {brand,el} from './dom.js';
+
+const metres=(a,b)=>Math.hypot((a.lat-b.lat)*111320,(a.lon-b.lon)*111320*Math.cos(a.lat*Math.PI/180));
+const ROWS=[['start','Start','Where you hit from'],['target','Target','What you aim at']];
+
+export function createSetup({ball,onPlay}) {
+  const pins={start:null,target:null},rows={},lookups={};
+  let active='start',map=null,results=[],at=-1,timer=0,query=null,lookup=null;
+  const status=el('p',{className:'status',role:'status'}),play=el('button',{type:'button',className:'btn primary play',disabled:true},el('span',{textContent:'Play'}));
+  const input=el('input',{type:'text',id:'place',placeholder:'Golf course, stadium, park, address',autocomplete:'off',spellcheck:false,'aria-label':'Search for a place',role:'combobox','aria-expanded':'false','aria-controls':'found','aria-autocomplete':'list'});
+  const list=el('ul',{className:'suggest',id:'found',role:'listbox',hidden:true}),go=el('button',{type:'submit',className:'btn'},el('span',{textContent:'Find'}));
+  const form=el('form',{className:'find'},el('div',{className:'field'},input,list),go);
+  const mapBox=el('div',{className:'map','aria-label':'Map. Click to drop the pins.'}),note=el('p',{className:'map-note'});
+  const say=(text,bad=false)=>{status.textContent=text;status.className='status'+(bad?' bad':'');};
+
+  // --- pins ---
+  function refresh() {
+    for (const [which] of ROWS) {
+      const r=rows[which],p=pins[which];
+      r.row.setAttribute('aria-pressed',String(active===which));
+      r.row.classList.toggle('set',Boolean(p));
+      r.value.textContent=p?p.name ?? `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`:active===which?'Click the map to drop this pin':'Not set';
+      map?.put(which,p);
+    }
+    map?.link(pins.start,pins.target);
+    const both=pins.start && pins.target,d=both?metres(pins.start,pins.target):0,close=d<NEAREST,far=d>FARTHEST;
+    play.disabled=!both || close || far;
+    if (both) say(close?'The target is too close. Move one of the pins.':far?`The target is ${distanceText(d)} away. Keep it within ${distanceText(FARTHEST)}.`:`${distanceText(d)} to the target.`,close || far);
+    note.textContent=`Click the map to ${pins[active]?'move':'drop'} the ${active} pin. Drag either pin to adjust it.`;
+  }
+  function set(which,lat,lon) {
+    if (!withinUsCoverage(lat,lon)) {refresh();say('That spot is outside the lower 48 states.',true);return;}
+    lookups[which]?.abort();
+    const mine=lookups[which]=new AbortController(),pin=pins[which]={lat,lon,name:null};
+    if (which==='start' && !pins.target) active='target';
+    refresh();
+    if (!pins.target) say('Now drop the target pin.');
+    addressAt(lat,lon,mine.signal).then(p=>{
+      if (mine.signal.aborted || pins[which]!==pin || !p?.name) return;
+      pin.name=p.name;
+      rows[which].value.textContent=p.name;
+    },()=>{});
+  }
+  for (const [which,label,hint] of ROWS) {
+    const value=el('small'),row=el('button',{type:'button',className:`pinrow ${which}`,title:hint,onclick() {active=which;refresh();if (pins[which]) map?.fly(pins[which],Math.max(15,map.centre().zoom));}},el('i'),el('span',{},el('b',{textContent:label}),value));
+    rows[which]={row,value};
+  }
+
+  // --- search ---
+  const close=()=>{list.hidden=true;at=-1;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');};
+  const mark=k=>{
+    at=k;
+    [...list.children].forEach((n,i)=>n.setAttribute('aria-selected',String(i===k)));
+    if (k>=0) {input.setAttribute('aria-activedescendant',`f${k}`);list.children[k].scrollIntoView({block:'nearest'});}
+  };
+  const choose=p=>{
+    input.value=p.name;close();
+    map?.fly(p,p.exact || !p.kind || p.kind==='house' || p.kind==='other'?16.2:p.kind==='street'?15.5:p.kind==='city' || p.kind==='locality'?13.4:14.5);
+    say(`Click the map to drop the ${active} pin.`);
+  };
+  const show=found=>{
+    results=found;
+    list.replaceChildren(...found.map((p,i)=>el('li',{id:`f${i}`,role:'option',onmousedown(e) {e.preventDefault();choose(p);},onmouseenter:()=>mark(i)},el('b',{textContent:p.title}),el('small',{textContent:p.detail}))));
+    list.hidden=!found.length;at=-1;
+    input.setAttribute('aria-expanded',String(found.length>0));
+  };
+  input.oninput=()=>{
+    clearTimeout(timer);query?.abort();lookup?.abort();
+    const text=input.value.trim();
+    results=[];
+    if (text.length<3 || /^[-\d.,\s]+$/.test(text)) {close();return;}
+    timer=setTimeout(()=>{
+      const mine=query=new AbortController(),c=map?.centre();
+      suggest(text,{signal:mine.signal,near:c && c.zoom>6?c:null}).then(found=>{if (!mine.signal.aborted && document.activeElement===input) show(found);},error=>{if (!mine.signal.aborted) {close();say(error.message,true);}});
+    },200);
+  };
+  input.onblur=()=>setTimeout(close,120);
+  input.onkeydown=event=>{
+    if (event.key==='ArrowDown' || event.key==='ArrowUp') {
+      event.preventDefault();
+      if (list.hidden && results.length) show(results);
+      if (results.length) mark((at+(event.key==='ArrowDown'?1:-1)+results.length+(at<0 && event.key==='ArrowUp'?1:0))%results.length);
+    } else if (event.key==='Escape') close();
+    else if (event.key==='Enter' && at>=0 && !list.hidden) {event.preventDefault();choose(results[at]);}
+  };
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const text=input.value.trim();
+    if (!text) {input.focus();return;}
+    clearTimeout(timer);query?.abort();lookup?.abort();
+    const mine=lookup=new AbortController();
+    go.disabled=true;say('Looking it up');
+    try {
+      const found=(await searchAddress(text,mine.signal)).filter((m,i,all)=>withinUsCoverage(m.lat,m.lon) && all.findIndex(o=>o.name===m.name && Math.hypot(o.lat-m.lat,o.lon-m.lon)<.002)===i);
+      if (mine.signal.aborted) return;
+      if (found.length===1) choose(found[0]);
+      else {
+        say(found.length?'Pick one.':'Nothing found in the lower 48 states. Add the city and state.',!found.length);
+        show(found.map(m=>{const [title,...rest]=m.name.split(', ');return {...m,title,detail:rest.join(', ')};}));
+        input.focus();
+      }
+    } catch (error) {if (!mine.signal.aborted) say(error.message,true);}
+    finally {if (lookup===mine) go.disabled=false;}
+  };
+  play.onclick=()=>{if (!play.disabled) onPlay({start:{...pins.start},target:{...pins.target}});};
+
+  const root=el('section',{className:'sheet setup'},
+    el('div',{className:'sheet-main'},brand(),
+      el('div',{},el('p',{className:'kicker',textContent:ball.name}),el('h1',{textContent:'Pick your shot'})),
+      form,el('div',{className:'pins',role:'group','aria-label':'Pins'},...ROWS.map(([which])=>rows[which].row)),status,play),
+    el('div',{className:'sheet-side'},mapBox,note));
+  document.body.append(root);
+  import('./setup-map.js').then(m=>m.createSetupMap({container:mapBox,onPick:(lat,lon)=>set(active,lat,lon),onMove:set,onNear:()=>say(`Zooming in. Click again to drop the ${active} pin.`)})).then(made=>{map=made;refresh();},
+    error=>{note.textContent='The map could not load. Check the connection and reload.';console.warn(error);});
+  refresh();
+  say('Find a place, then drop the start pin and the target pin.');
+  return {
+    show(on) {
+      root.hidden=!on;
+      if (!on) return;
+      requestAnimationFrame(()=>map?.resize());
+      refresh();
+    },
+    say,
+    get map() {return map;},
+    get pins() {return pins;},
+  };
+}

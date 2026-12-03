@@ -21,6 +21,10 @@ Nothing already in view changes. Tiles arrive complete beyond the visible detail
 only, shadows are texel-stable, and quality is fixed at launch. `npm run steady` checks this by reprojecting each frame
 onto the next.
 
+## Simulator
+
+`simulator.html` plays real shots from a projector-room ball tracker into the same world. See [docs/SIMULATOR.md](docs/SIMULATOR.md).
+
 ## Check it
 
 `node tools/look/verify.mjs --sites culvers,lake --out work/verify` compares generated places with USDA photos from straight above,
@@ -45,6 +49,7 @@ Node 22.12 or later. The build in `dist/` is a static site.
 | `src/gen` | pure generators that run in workers: ground, roads, buildings, vegetation, props, recreation, yards, horizon |
 | `src/world` | tile streaming, installation, physics queries |
 | `src/render` | sky, sun and shadows, materials, instancing |
+| `src/sim` | simulator sports: shots, ball flight, setup |
 | `src/game` | vehicle, walking, drone, traffic, people, combat, HUD, audio |
 | `tools/look` | repeatable captures, play-throughs, frame cost, steadiness |
 
