@@ -14,7 +14,7 @@ let lidar=null;
 export const kits=[
   {name:'lidar',
     reset(assetBase) {lidar=new LidarSource({assetBase});},
-    early:(tile,signal)=>lidar.load(tile.bounds,tile.origin,{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),
+    early:(tile,signal)=>lidar.load(tile.bounds,tile.origin,{signal:AbortSignal.any([signal,AbortSignal.timeout(28000)]),
       buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),groundHeight:tile.rawHeight}),
     async evidence(tile,signal,started) {tile.lidar=await (started ?? this.early(tile,signal));}},
   // Where drives arrive, read from the picture before any garage is planned.

@@ -52,6 +52,23 @@ export function createLamps({scene,instancer,world}) {
         pools.push(mx,g.y,mz,kind.r);toneB.push(...kind.c.map(v=>v*kind.k),1);ups.push(g.nx,g.ny,g.nz);
       }
     }
+    // Lit canopies: one pool per stretch of soffit. Neighbouring tiles list the same canopy.
+    const seen=new Set();
+    for (const tile of world.tiles.values()) for (const c of tile.meta.buildings?.covers ?? []) {
+      const id=c.outer[0].map(Math.round).join();
+      if (c.kind!=='fuel' || seen.has(id)) continue;
+      seen.add(id);
+      let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+      for (const [a,b] of c.outer) {x0=Math.min(x0,a);z0=Math.min(z0,b);x1=Math.max(x1,a);z1=Math.max(z1,b);}
+      const mx=(x0+x1)/2,mz=(z0+z1)/2;
+      if (Math.hypot(mx-x,mz-z)>REACH) continue;
+      const nx=Math.max(1,Math.round((x1-x0)/9)),nz=Math.max(1,Math.round((z1-z0)/9));
+      for (let j=0;j<nz;j++) for (let i=0;i<nx;i++) {
+        const px=x0+(x1-x0)*(i+.5)/nx,pz=z0+(z1-z0)*(j+.5)/nz,g=world.groundAt(px,pz,c.y-2);
+        if (!g) continue;
+        pools.push(px,g.y,pz,9.5);toneB.push(...WHITE.map(v=>v*.8),1);ups.push(g.nx,g.ny,g.nz);
+      }
+    }
     const set=(mesh,place,tone,up)=>{
       const g=mesh.geometry;
       g.setAttribute('place',new THREE.InstancedBufferAttribute(new Float32Array(place),4));
