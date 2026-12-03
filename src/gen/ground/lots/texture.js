@@ -62,7 +62,7 @@ function kernel(theta,wave,halfV=HALF_V,sigmaV=SIGMA_V,lean=0,span=SPAN,stepV=.7
     total+=g;mr+=g*Math.cos(a);mi+=g*Math.sin(a);
   }
   for (let i=0;i<re.length;i++) {re[i]=(re[i]-weight[i]*mr/total)/total;im[i]=(im[i]-weight[i]*mi/total)/total;}
-  const out={du:Int32Array.from(du),dv:Int32Array.from(dv),re:Float32Array.from(re),im:Float32Array.from(im),n:re.length};
+  const out={du:Int32Array.from(du),dv:Int32Array.from(dv),re:Float32Array.from(re),im:Float32Array.from(im),n:re.length,margin:Math.max(...du.map(Math.abs),...dv.map(Math.abs)),cols:0,flat:null};
   if (kernels.size>6000) kernels.clear();
   kernels.set(key,out);
   return out;
@@ -70,15 +70,25 @@ function kernel(theta,wave,halfV=HALF_V,sigmaV=SIGMA_V,lean=0,span=SPAN,stepV=.7
 
 /** Response {re,im,a} of a comb at raster cell (q,r). Lines are bright where the phase is zero. */
 export function respond(raster,q,r,k) {
-  const {cols,rows,data}=raster;
+  const {cols,rows,data}=raster,m=k.margin,n=k.n,kr=k.re,ki=k.im;
   let re=0,im=0;
-  for (let i=0;i<k.n;i++) {
+  // Away from the edges every sample is inside: walk flat offsets.
+  if (q>=m && r>=m && q<cols-m && r<rows-m) {
+    if (k.cols!==cols) {k.cols=cols;k.flat=Int32Array.from(k.du,(d,i)=>d+k.dv[i]*cols);}
+    const flat=k.flat,base=r*cols+q;
+    for (let i=0;i<n;i++) {
+      const v=data[base+flat[i]];
+      re+=v*kr[i];im+=v*ki[i];
+    }
+    return {re,im,a:Math.sqrt(re*re+im*im)};
+  }
+  for (let i=0;i<n;i++) {
     const x=q+k.du[i],y=r+k.dv[i];
     if (x<0 || y<0 || x>=cols || y>=rows) continue;
     const v=data[y*cols+x];
-    re+=v*k.re[i];im+=v*k.im[i];
+    re+=v*kr[i];im+=v*ki[i];
   }
-  return {re,im,a:Math.hypot(re,im)};
+  return {re,im,a:Math.sqrt(re*re+im*im)};
 }
 export const cellOf=(raster,x,z)=>[Math.round((x-raster.bounds[0])/STEP-.5),Math.round((z-raster.bounds[1])/STEP-.5)];
 export const pointOf=(raster,q,r)=>[raster.bounds[0]+(q+.5)*STEP,raster.bounds[1]+(r+.5)*STEP];

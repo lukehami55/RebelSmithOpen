@@ -141,15 +141,15 @@ const KINDS={
     }`},
   street:{range:[90,300],body:/* glsl */`
     float age=coverAt(w,2.).g,drift=gFbm(w*.035);
-    float tone=mix(.05,.125,smoothstep(.1,.9,age))*mix(.92,1.08,drift);
-    flatColor=vec3(1.,.985,.955)*tone;
+    float tone=mix(.058,.2,smoothstep(.1,.9,age))*mix(.92,1.08,drift);
+    flatColor=mix(vec3(1.,.985,.955),vec3(1.,.972,.925),smoothstep(.6,.9,age))*tone;
     if (f<1.) {
       near=flatColor*detail(w,1.15,5.)*mix(.92,1.08,gFbm(w*2.3))*mix(.93,1.05,gFbm(w*.31+11.));
       slope=detailSlope(w,1.15,5.)*vec3(.55,.55,1.);
     }`},
   lot:{range:[90,300],body:/* glsl */`
     float age=coverAt(w,2.).g,drift=gFbm(w*.045+5.);
-    float tone=mix(.058,.15,smoothstep(.1,.9,age))*mix(.9,1.1,drift);
+    float tone=mix(.064,.19,smoothstep(.1,.9,age))*mix(.9,1.1,drift);
     flatColor=vec3(1.,.985,.96)*tone;
     if (f<1.) {
       near=flatColor*detail(w,1.2,5.)*mix(.88,1.08,smoothstep(.25,.75,gFbm(w*.27+3.)));
