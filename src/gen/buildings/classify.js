@@ -3,7 +3,7 @@ const HOUSE=/^(house|detached|bungalow|cabin|farm|residential_house|villa|static
 const ROW=/^(semidetached_house|terrace|terraced|semi|duplex|townhouse)$/;
 const APARTMENT=/^(apartments|dormitory|residential_apartments|condominium)$/;
 const GARAGE=/^(garage|garages|carport)$/;
-const SHED=/^(shed|hut|outbuilding|greenhouse|sty|stable|boathouse|allotment_house|kiosk|shelter|toilets|service|transformer_tower|guardhouse|bunker)$/;
+const SHED=/^(shed|hut|outbuilding|sty|stable|boathouse|allotment_house|kiosk|shelter|toilets|service|transformer_tower|guardhouse|bunker)$/;
 const CHURCH=/^(church|cathedral|chapel|mosque|synagogue|temple|religious|shrine|monastery|presbytery)$/;
 const SCHOOL=/^(school|university|college|kindergarten|education|library)$/;
 const CIVIC=/^(civic|government|public|fire_station|post_office|hospital|medical|museum|transportation|train_station|military|entertainment|sports_hall|sports_centre|stadium|grandstand|pavilion)$/;
@@ -11,7 +11,7 @@ const INDUSTRIAL=/^(industrial|warehouse|factory|manufacture|hangar|agricultural
 const RETAIL=/^(retail|shop|supermarket|mall|store)$/;
 const COMMERCIAL=/^(commercial|hotel|motel|office)$/;
 
-export const FAMILY={house:'house',garage:'outbuilding',shed:'outbuilding',rowhouse:'row',tripledecker:'row',townhouse:'row',
+export const FAMILY={greenhouse:'outbuilding',house:'house',garage:'outbuilding',shed:'outbuilding',rowhouse:'row',tripledecker:'row',townhouse:'row',
   mobilehome:'house',apartment:'multi',midrise:'facade',tower:'facade',office:'facade',hotel:'facade',parking:'deck',
   strip:'retail',retail:'retail',bigbox:'retail',pad:'retail',canopy:'canopy',mainstreet:'retail',
   warehouse:'industrial',barn:'industrial',school:'civic',civic:'civic',church:'church',tank:'tank'};
@@ -31,6 +31,7 @@ export function classify(f) {
   if (f.round && area>10 && (/tank|silo/.test(kind) || !kind && !zone.residential && !zone.commercial && !zone.retail && !zone.education && (zone.industrial || near.count<6 && lot.parking===0 && (f.height>5 || area>400)))) return 'tank';
   if (/^(roof|canopy)$/.test(kind)) return area>700?'canopy':'canopy';
   if (kind==='parking') return 'parking';
+  if (kind==='greenhouse' || kind==='glasshouse') return 'greenhouse';
   if (GARAGE.test(kind)) return area>140?'strip-garage':'garage';
   if (SHED.test(kind)) return area>200?'retail':'shed';
   if (CHURCH.test(kind)) return area<45?'shed':'church';

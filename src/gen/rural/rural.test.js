@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {cropTag,cdlCrop} from '../../data/crop-data.js';
+import {stripes,pivotCircle} from './read-field.js';
+import {farmObjects} from './read-farm.js';
+import {readCemetery,stoneGrid} from './read-cemetery.js';
+import {aircraft,readAir} from './read-air.js';
+import {area,at,owns,rect} from './layout.js';
+import {planPivot,planField} from './plan-field.js';
+import {planAir} from './plan-air.js';
+import {readShore} from './read-shore.js';
+import {planRural,generateRural} from './index.js';
+import {createRuralPrototypes} from './pieces.js';
+import {rural} from '../../catalogue/rural.js';
+
+const shape=(w,l)=>area(rect(0,0,0,w,l));
+const tile=(sites=[],im=null,bounds=[-128,-128,128,128])=>({vectors:{sites},bounds,padded:bounds,imagery:im,rawHeight:(x,z)=>8+x*.005+z*.01,height:(x,z)=>8+x*.005+z*.01,surfaceAt:()=> 'ground',region:{}});
+const photo=(l,ndvi=.35)=>({color:(x,z)=>{const v=l(x,z);return [v,v,v];},ndvi:()=>ndvi});
+const site=(kind,w,l,raw={})=>({...shape(w,l),id:'example',kind,type:'area',cls:kind,raw});
+test('CDL identifies grapes, triticale and orchards and rejects developed land',()=>{
+  assert.equal(cdlCrop(69),'vineyard');assert.equal(cdlCrop(205),'grain');assert.equal(cdlCrop(75),'orchard');assert.equal(cdlCrop(122),null);
+  assert.equal(cropTag({class:'farmland'},{crop:'soybeans'}),'soybean');assert.equal(cropTag({class:'cemetery'}),null);
+});
+test('rotated canopy rows have a measurable period, isolated boundaries and flat turf do not',()=>{
+  const yaw=.54,L=(x,z)=>116+40*Math.cos((x*Math.cos(yaw)-z*Math.sin(yaw))*2*Math.PI/4);
+  const p=stripes(L,0,0,0,2,8);assert.ok(p.confidence>.85);assert.ok(Math.abs(p.yaw-yaw)<.09);assert.equal(p.across,4);
+  assert.equal(stripes(()=>105,0,0,.4,2,6).across,null);assert.equal(stripes(x=>x>0?160:60,0,0,0,2,8).across,null);
+});
+test('full and three-quarter circles build a continuous apparatus and a rectangular field has none',()=>{
+  const arc=Array.from({length:53},(_,i)=>[40+145*Math.cos(i/52*Math.PI*1.5),-3+145*Math.sin(i/52*Math.PI*1.5)]);
+  const c=pivotCircle([...arc,[40,-3]]);assert.ok(c);assert.ok(Math.abs(c.r-145)<.01);
+  assert.equal(pivotCircle(rect(0,0,.77,300,470)),null);
+  const r=planPivot({...c,id:'x',shape:area([...arc,[40,-3]])});assert.equal(r.pieces.filter(p=>p.kind==='rural.pivotSpan').length,3);assert.equal(r.pieces.at(-1).kind,'rural.endGun');
+});
+test('a tilled field uses stable rows, observes holes, and adjacent owners keep different centres',()=>{
+  const p=site('farm',260,230,{crop:'corn'});p.holes=[rect(0,0,0,20,32)];
+  const o={id:p.id,shape:p,box:p.box,crop:'corn',yaw:0,across:.76,along:4,growth:1};
+  const t=tile(),r=planField(o,t);assert.ok(r.pieces.length>6);
+  assert.ok(r.pieces.every(q=>!owns([-10,-16,10,16],q.x,q.z)));
+  for (const sign of [-1,1]) {
+    const box=sign<0?[-130,-115,0,115]:[0,-115,130,115],half=planField({...o,box},t);
+    assert.deepEqual(half.pieces,r.pieces.filter(p=>owns(box,p.x,p.z)));
+  }
+});
+test('repeated white dots support a burial grid; featureless turf and a single stripe do not',()=>{
+  const grid=(x,z)=>Math.hypot(x-Math.round(x/2.1)*2.1,z-Math.round(z/2.8)*2.8)<.41?210:84;
+  const g=stoneGrid(grid,0,0);assert.ok(g.confidence>.4);assert.ok(g.cross>.3);assert.equal(g.bright,1);
+  const cemetery=site('cemetery',80,80);cemetery.raw={cemetery:'military'};
+  const dim=(x,z)=>Math.hypot(x-Math.round(x/2.1)*2.1,z-Math.round(z/2.8)*2.8)<.55?122:72;
+  const plots=readCemetery(tile([cemetery],photo(dim)),cemetery);assert.ok(plots.some(p=>p.veteran));
+  assert.equal(stoneGrid(()=>120,0,0).confidence,0);assert.equal(stoneGrid(x=>Math.abs(x)<1?180:84,0,0).confidence,0);
+});
+test('a bright cross on an apron qualifies, a marking stripe, roof rectangle and plain apron do not',()=>{
+  const p=site('air',60,60),base=80;
+  for (const [L,hit] of [[(x,z)=>Math.abs(x)<.7 && Math.abs(z)<4.1 || Math.abs(z)<.8 && Math.abs(x)<4.5,true],[(x,z)=>Math.abs(x)<1 && Math.abs(z)<20,false],[(x,z)=>Math.abs(x)<5 && Math.abs(z)<5,false],[()=>false,false]]) {
+    const t=tile([],photo((x,z)=>L(x,z)?210:base,.02),[-25,-25,25,25]);
+    const planes=aircraft(t,p);assert.equal(planes.length>0,hit);
+    if (hit) assert.deepEqual(planes,[...aircraft({...t,bounds:[-25,-25,0,25]},p),...aircraft({...t,bounds:[0,-25,25,25]},p)]);
+  }
+});
+test('an airliner silhouette requires a large apron, and an empty gate supplies no aircraft',()=>{
+  const large=site('air',220,220),small=site('air',65,65),t=tile([],photo((x,z)=>Math.abs(x)<1.5 && Math.abs(z)<17 || Math.abs(z)<1.5 && Math.abs(x)<17?213:108,.01),[-58,-58,58,58]);
+  assert.ok(aircraft(t,large).some(p=>p.span>=26));
+  assert.deepEqual(aircraft(t,small),[]);
+  t.vectors.sites=[{cls:'airport_gate',point:[0,20]}];t.imagery=photo(()=>182,.02);
+  assert.deepEqual(aircraft(t,large),[]);
+});
+test('air surfaces are graded and tangible in the ground partition, and grass strips get no white paint',()=>{
+  const p=site('air',25,180,{aeroway:'runway',surface:'concrete',ref:'18/36'}),t=tile([p]);t.kitRegions=[{kind:'court',finish:'bed',...shape(3,4)}];
+  t.surfaceAt=()=> 'court';planRural(t);const g=generateRural(t);assert.equal(t.surfaceAt(0,0),'road');assert.equal(t.surfaceAt(100,100),'court');assert.equal(t.kitRegions[0].finish,'bed');assert.ok(t.kitPads.length);assert.ok(t.kitRegions.some(q=>q.finish==='concrete'));
+  assert.ok(g.meshes.some(m=>m.material==='recPaint'));assert.ok(g.colliders.length);assert.ok(g.instances.every(p=>p.count*12===p.data.length));
+  p.raw.surface='grass';assert.equal(planAir(readAir(t)[0],t).paint.length,0);
+});
+test('mapped launch reaches water, dry parking and a residential lake bank give no ramp',()=>{
+  const p=site('ramp',5,18),t=tile([p]);t.vectors.water=[area(rect(0,53,0,110,105))];assert.equal(readShore(t)[0].kind,'ramp');
+  t.vectors.sites=[];t.vectors.parking=[area(rect(0,-11,0,24,13))];t.imagery=photo(()=>122,.02);assert.deepEqual(readShore(t),[]);
+  t.vectors.water=[];assert.deepEqual(readShore(t),[]);
+});
+test('yard machinery requires a compact coloured object off the roof, hay and tarmac',()=>{
+  const p=shape(32,32),t=tile([],null,[-18,-18,18,18]);
+  t.imagery={color:(x,z)=>Math.abs(x-.62)<1.1 && Math.abs(z)<2.1?[172,84,57]:[65,65,65],ndvi:()=>.04};
+  assert.equal(farmObjects(t,p,false)[0]?.form,'tractor');
+  t.vectors.nearBuildings=[shape(8,9)];assert.deepEqual(farmObjects(t,p,false),[]);
+  t.vectors.nearBuildings=[];t.imagery=photo(()=>110,.02);assert.deepEqual(farmObjects(t,p,false),[]);
+});
+test('ordinary non-rural sites remain empty, all catalogue previews use finite geometry and registered kinds',()=>{
+  const t=tile([site('platform',20,14),site('construction',70,70)],photo(()=>112));
+  planRural(t);const g=generateRural(t);assert.equal(g.meshes.length+g.colliders.length+g.instances.length,0);
+  const protos=createRuralPrototypes({make:g=>({geometry:g})}),ids=new Set(rural.map(e=>e.id));
+  assert.equal(ids.size,rural.length);
+  for (const [k,p] of Object.entries(protos)) {assert.ok(ids.has(k),k);assert.ok(p.geometry.index.count/3<=700,k+' triangle limit');}
+  for (const e of rural) {
+    const o=Object.fromEntries(e.options.map(q=>[q.key,q.default])),out=e.preview(o);
+    assert.ok(out.meshes?.length || out.instances?.length,e.id);
+    for (const i of out.instances ?? []) {if (i.kind.startsWith('rural.')) assert.ok(protos[i.kind],i.kind);assert.ok(!i.data || i.data.every(Number.isFinite),e.id);}
+    assert.ok((out.meshes ?? []).every(m=>m.position.every(Number.isFinite)),e.id);
+  }
+});

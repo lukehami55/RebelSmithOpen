@@ -60,6 +60,15 @@ export function planLots(tile,network,blocked,paved) {
     set.settle(4);
   }
   bridge(context);
+  // Reserve only the observed heavy-vehicle footprints, including their reach across a tile edge.
+  if (tile.industryStands?.length) {
+    const stands=new Bins(20);
+    let reach=12;
+    for (const q of tile.industryStands) {stands.add(q);reach=Math.max(reach,Math.hypot(q.box[2]-q.box[0],q.box[3]-q.box[1])/2+4);}
+    for (const p of set.list()) for (const q of stands.near(p.x,p.z,reach)) {
+      if (collide(p.ring,q.outer)) {p.gone=true;break;}
+    }
+  }
   clearAisles(set,open);
   const stalls=set.list();
   const islands=planIslands(set,stalls,open,nearEdges,evidence);

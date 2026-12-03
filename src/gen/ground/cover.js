@@ -84,7 +84,7 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
   const canopy=step<=1.01 && tile.surfaceAt?canopyOf(tile):null,yard=tile.buildingDistance ?? null;
   const woods=createGrid(bounds,step,Uint8Array),fields=createGrid(bounds,step,Uint8Array),marsh=createGrid(bounds,step,Uint8Array),beach=createGrid(bounds,step,Uint8Array),homes=createGrid(bounds,step,Uint8Array);
   const fill=(list,target,value=1)=>{for (const p of list) if (overlaps(p.box,bounds)) fillPolygon(target,[p.outer,...p.holes],value);};
-  fill(vectors.woods,woods);fill(vectors.farmland,fields);fill(vectors.wetland,marsh);fill(vectors.sand,beach);
+  fill(vectors.woods,woods);fill(vectors.farmland,fields);if (tile.ruralFarmland) fill(tile.ruralFarmland,fields);fill(vectors.wetland,marsh);fill(vectors.sand,beach);
   fill(vectors.zones.filter(p=>/residential|commercial|education|medical|recreation|park/.test(p.subtype)),homes);
   for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
     const i=r*cols+k,x=w+(k+.5)*step,z=n+(r+.5)*step;
@@ -174,7 +174,7 @@ function box(src,cols,rows,r) {
 // Where no imagery answered, maps still say something.
 function mapped(tile,grid,base) {
   const set=(list,value)=>{for (const p of list) if (overlaps(p.box,grid.bounds)) fillPolygon(grid,[p.outer,...p.holes],value);};
-  set(tile.vectors.woods,CLASS.forest);set(tile.vectors.farmland,CLASS.crop);set(tile.vectors.wetland,CLASS.marsh);set(tile.vectors.sand,CLASS.sand);
+  set(tile.vectors.woods,CLASS.forest);set(tile.vectors.farmland,CLASS.crop);if (tile.ruralFarmland) set(tile.ruralFarmland,CLASS.crop);set(tile.vectors.wetland,CLASS.marsh);set(tile.vectors.sand,CLASS.sand);
 }
 
 // Ground under crowns and in shade takes the class around it; deep canopy is forest floor.

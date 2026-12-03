@@ -349,7 +349,7 @@ function ringEntry(p,random) {
 function doorOf(p) {
   if (p.ringDoor) return p.ringDoor;
   if (p.design?.door) return worldAnchor(p,p.design.door);
-  if (['shed','garage','canopy','tank','parking','strip-garage'].includes(p.kind)) return null;
+  if (['shed','garage','canopy','tank','parking','strip-garage','greenhouse'].includes(p.kind)) return null;
   const {x,z,dirX,dirZ}=sideAnchor(p,p.front);
   return {x,z,dirX,dirZ};
 }

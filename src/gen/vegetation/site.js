@@ -25,6 +25,7 @@ export function buildSite(tile) {
   };
   const crop=new Uint8Array(grid.size);
   for (const p of v.farmland ?? []) if (touches(p.box)) fillPolygon(grid,crop,rings(p),1);
+  for (const p of tile.ruralFarmland ?? []) if (touches(p.box)) fillPolygon(grid,crop,rings(p),1);
   lines(v.paths?.filter(p=>!p.bridge),p=>(p.width ?? 2)/2+.5,PAVED);
   lines(v.roads?.filter(r=>!r.bridge && !r.tunnel),r=>(r.width?r.width/2:HALF_WIDTH[r.cls] ?? 4)+.6,PAVED);
   polygons(v.parking,PAVED);
