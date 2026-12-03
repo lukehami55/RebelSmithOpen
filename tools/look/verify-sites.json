@@ -39,6 +39,19 @@
   "discgolf2":{"at":[45.02312,-93.46519],"half":250,"tags":["recreation","golf"],"note":"Plymouth Creek disc golf, a named point in a park"},
   "golf3":{"at":[33.5708,-111.9162],"half":250,"tags":["recreation","golf"],"note":"Gainey Ranch AZ; greens and bunkers unmapped"},
   "golf4":{"at":[35.0990,-80.8144],"half":250,"tags":["recreation","golf"],"note":"Carmel Country Club NC; nothing but the outline mapped"},
-  "pond":{"at":[44.9700,-93.2845],"half":150,"tags":["water"],"note":"Loring Pond, small city pond"}
+  "pond":{"at":[44.9700,-93.2845],"half":150,"tags":["water"],"note":"Loring Pond, small city pond"},
+  "capitolco":{"at":[39.7392,-104.9847],"half":130,"reach":200,"tags":["parts"],"views":[[-100,6,1.8,-90,3],[-14,120,1.8,0,6],[-125,95,30,-50,-6],[30,-120,60,160,-18]],"note":"Colorado State Capitol, about 40 mapped parts"},
+  "capitolmn":{"at":[44.9553,-93.1022],"half":130,"reach":200,"tags":["parts"],"views":[[-6,120,1.8,0,5],[70,110,26,-32,-5],[-110,-70,60,120,-18]],"note":"Minnesota State Capitol, dome parts over a mapped outline"},
+  "capitoltx":{"at":[30.2747,-97.7404],"half":140,"reach":200,"tags":["parts"],"views":[[-28,115,1.8,-16,6],[110,120,30,-40,-5],[-130,-100,70,125,-18]],"note":"Texas State Capitol"},
+  "uscapitol":{"at":[38.8899,-77.0091],"half":190,"reach":240,"tags":["parts"],"views":[[150,15,1.8,-90,4],[-150,60,3,75,5],[170,150,45,-48,-8]],"note":"United States Capitol, stacked drums, porticos and steps"},
+  "church":{"at":[42.3499,-71.0754],"half":110,"reach":140,"tags":["parts"],"views":[[-85,20,1.8,75,9],[70,60,20,-50,0],[-60,-80,55,140,-25]],"note":"Trinity Church Boston, towers and gables as parts"},
+  "cathedral":{"at":[40.7585,-73.9760],"half":110,"reach":140,"tags":["parts"],"views":[[-92,-40,1.8,62,14],[50,60,40,-50,-5]],"note":"St Patrick's Cathedral, spires"},
+  "stadium":{"at":[41.8623,-87.6167],"half":220,"reach":260,"tags":["parts"],"views":[[-150,0,1.8,-90,3],[130,140,60,-45,-18],[0,0,80,0,-35]],"note":"Soldier Field"},
+  "skyscraper":{"at":[40.7484,-73.9857],"half":130,"reach":160,"tags":["parts"],"views":[[-120,90,1.8,-50,22],[-160,160,120,-45,0],[90,-60,260,-120,-30]],"note":"Empire State Building, setbacks"},
+  "needle":{"at":[47.6205,-122.3493],"half":130,"reach":160,"tags":["parts"],"views":[[70,90,1.8,-38,30],[90,110,110,-40,8],[0,0,230,0,-60]],"note":"Space Needle, raised discs on legs"},
+  "hall":{"at":[30.2861,-97.7394],"half":130,"reach":160,"tags":["parts"],"views":[[2,130,1.8,0,14],[100,100,50,-45,-6],[-90,80,25,50,0]],"note":"UT Austin Main Building and tower"},
+  "cityhall":{"at":[39.1000,-94.5779],"half":120,"reach":140,"tags":["parts"],"views":[[-60,80,1.8,-38,16],[130,120,70,-45,-6]],"note":"Kansas City downtown: city hall and courthouse setbacks"},
+  "subparts":{"at":[47.6738,-122.1236],"half":170,"reach":160,"tags":["parts"],"views":[[-60,50,1.8,-50,4],[90,100,45,-42,-16]],"note":"Redmond apartments and shops with mapped parts"},
+  "campus":{"at":[40.0094,-105.2668],"half":240,"reach":200,"tags":["parts"],"views":[[-120,-40,1.8,-100,3],[150,160,70,-45,-18]],"note":"Boulder: stadium bowl, gymnasium and halls drawn as many sloped parts"}
  }
 }

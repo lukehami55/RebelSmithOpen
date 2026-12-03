@@ -283,6 +283,8 @@ export class World {
     this.destroyed.add(id);
     let hit=false;
     for (const tile of this.tiles.values()) hit=this.raze(tile,id) || hit;
+    // A felled tree may already be falling: hiding what is gone changes nothing.
+    if (id.startsWith('t:')) hit=this.plants?.hide(id) || hit;
     this.castersDirty=true;
     return hit;
   }

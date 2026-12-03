@@ -23,6 +23,7 @@ import {createGrass} from './gen/vegetation/grass.js';
 import {env} from './render/environment.js';
 import {createLamps} from './render/lamps.js';
 import {createWaterLife} from './game/water/life.js';
+import {createWildlife} from './game/wildlife/index.js';
 import {World} from './world/world.js';
 import {Horizon} from './world/horizon.js';
 import {createGame} from './game/index.js';
@@ -123,6 +124,8 @@ if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();
 const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
 const life=createWaterLife({scene,world,camera,assets:game.assets,fx:game.waterFx,time});
 if (game.haze) game.haze.pass=view.addEffect(game.haze.effect);
+const wildlife=createWildlife({scene,world,env,quality:settings.quality});
+world.plants=plants;
 let modelsReady=false;
 game.ready.then(()=>{modelsReady=true;},error=>{console.error(error);modelsReady=true;});
 
@@ -137,6 +140,7 @@ function open(next) {
   shell.loading(next);
   model.clear();
   life.reset();
+  plants.resetFelled();
   document.title=`${next.name} | RebelSmith OpenWorld`;
   world.open(origin);
   horizon.open();
@@ -240,6 +244,7 @@ function draw() {
   lamps.update(camera,frameTime);
   plants.update(camera,time.value);
   grass.update(camera,time.value);
+  wildlife.update(frameTime,time.value,camera,game.events);
   mirror?.update();
   view.render();
 }
@@ -252,7 +257,7 @@ requestAnimationFrame(frame);
 const at=params.get('at')?.split(',').map(Number);
 if (at?.length===2 && withinUsCoverage(...at)) open({name:params.get('name') || `${at[0].toFixed(4)}, ${at[1].toFixed(4)}`,lat:at[0],lon:at[1]});
 
-if (qa) window.rebel={world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,
+if (qa) window.rebel={wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,
   draw,setHour,
   begin() {free.on=true;free.y=200;document.getElementById('hud').hidden=true;},
   release() {free.on=false;document.getElementById('hud').hidden=false;},
