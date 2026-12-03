@@ -4,9 +4,9 @@ import {ElevationSource} from './elevation.js';
 import {ImagerySource,imagerySampler,BLOCK} from './imagery.js';
 import {ElevationBlocks,blockSampler} from './elevation-blocks.js';
 import {loadVectors} from './vectors.js';
-import {readingStretch} from '../gen/roads/network.js';
+import {readRoads,readingStretch} from '../gen/roads/network.js';
 import {structureBoxes} from '../gen/roads/structures.js';
-import {computeWorldOrigin,geoBounds,overlaps,toGeo} from './geography.js';
+import {computeWorldOrigin,geoBounds,toGeo} from './geography.js';
 import {regionAt} from '../core/region.js';
 import {hashPoint} from '../core/rng.js';
 
@@ -48,7 +48,7 @@ export class TileSource {
       this.elevation.window(padded,origin,side,signal),
     ]);
     // Streets are read at their middle, which can lie in the next block.
-    for (const road of vectors.roads) if (overlaps(road.box,padded) && road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
+    for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
     early?.({bounds,origin,vectors,rawHeight:latticeSampler({bounds:padded,side,step:DEM_STEP,heights:terrain.heights})});
     // A deck is graded from abutment to abutment, so the ground under the whole of it is read.
     const spans=[padded,...structureBoxes([...vectors.roads,...vectors.rails],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];

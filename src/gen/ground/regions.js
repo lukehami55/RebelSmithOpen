@@ -91,6 +91,7 @@ export function buildRegions(tile,network,frontage=null,site={recreation:[],yard
   const planned=polygonRegion([...site.recreation,...site.yards]);
   // Under a deck or along a freeway the picture shows the structure or its gravel, not a lot.
   const spans=edges.filter(e=>(e.bridge || e.freeway || e.link) && overlaps(e.box,padded,e.half+9)).map(e=>corridor(e.points,e.half+(e.bridge?1.5:8)));
+  for (const r of vectors.rails ?? []) if (r.bridge && overlaps(r.box,padded,5)) spans.push(corridor(r.points,4));
   const track=site.rails?.length?subtract(intersect(site.rails,window),all,...streets.lots):[];
   const blocked=fill([all,water,footprints,planned,track,...spans],createGrid(padded,1,Uint8Array));
   const seen=detectPavement(tile,blocked,fill([mapped],createGrid(padded,1,Uint8Array)),fill([all],createGrid(padded,1,Uint8Array)));

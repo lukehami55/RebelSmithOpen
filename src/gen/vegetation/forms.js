@@ -78,7 +78,7 @@ const BUILD={
   rock:(H,R)=>two(lump({r:R,h:H*.8,seed:29,rough:.42},6,12),lump({r:R*scaleOf('rock','far'),h:H*.8,seed:29,rough:.42},3,7)),
 };
 /** Linear multipliers for forms drawn with the neutral texture. */
-export const FORM_TINT={saguaro:[.3,.42,.2],barrel:[.34,.44,.2],rock:[.7,.66,.62],mulch:[.15,.088,.05]};
+export const FORM_TINT={saguaro:[.3,.42,.2],barrel:[.34,.44,.2],rock:[.7,.66,.62],mulch:[.15,.088,.05],flowers:[.62,.62,.62],bunchgrass:[.72,.74,.66]};
 
 /** {near, mid?, far} vertex arrays for one form. */
 export function buildForm(name) {

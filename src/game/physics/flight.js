@@ -89,6 +89,7 @@ export function createFlight(world) {
     s.pitch=damp(s.pitch,clamp(along*.028+cruise*.17,-.5,.5)+Math.sin(s.time*31)*s.rattle*.35,9,dt);
     s.roll=damp(s.roll,clamp(side*.028+drift*.15,-.5,.5)+Math.cos(s.time*27)*s.rattle*.4,9,dt);
     collide(dt,px,py,pz);
+    s.trace?.push(s.x,s.y,s.z);
   }
   function bounce(nx,ny,nz,depth,kind='wall',give=1.35) {
     s.x+=nx*depth;s.y+=ny*depth;s.z+=nz*depth;
@@ -140,12 +141,13 @@ export function createFlight(world) {
       s.vx*=k;s.vy*=k;s.vz*=k;
       if (speed>1.2) {s.brush=Math.max(s.brush,clamp(speed/14,0,1)*(1-e*.5));s.rattle=Math.min(.5,s.rattle+dt*speed*.08);}
     }
-    const g=ground(s.x,s.z,s.y+.5);
+    // Only what is under the body: a deck's road just above a drone beneath it is not its floor.
+    const g=ground(s.x,s.z,s.y-.35);
     if (!g) return;
     const low=s.y-R*.7;
     if (low<g.y) {
       const deep=g.y-low;
-      if (deep<1.3) bounce(g.nx,g.ny,g.nz,deep*Math.max(.3,g.ny)+.001,'ground');
+      if (deep<.6) bounce(g.nx,g.ny,g.nz,deep*Math.max(.3,g.ny)+.001,'ground');
       else {s.y=g.y+R+.1;s.vy=Math.max(0,s.vy);s.recovered++;} // under every surface: come back up
     }
     if (world.water?.droneInWater) return;
@@ -155,7 +157,7 @@ export function createFlight(world) {
   return {state:s,place,update,
     /** The ground here was replaced: leave whatever stands where the drone is. */
     settle() {
-      const g=world.groundAt(s.x,s.z,s.y+.5);
+      const g=world.groundAt(s.x,s.z,s.y-.35);
       if (g && s.y-R<g.y) {s.y=g.y+R+.05;s.vy=Math.max(0,s.vy);}
     }};
 }

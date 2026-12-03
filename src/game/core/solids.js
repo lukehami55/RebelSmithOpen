@@ -30,7 +30,7 @@ function shapeOf(proto) {
   return proto.gameShape=tris.length && !thin?{p:new Float32Array(tris),stretch:stretch.some(Boolean)?new Uint8Array(stretch):null,box,count:tris.length/9}:null;
 }
 
-export function createSolids(source) {
+export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,r) ?? []) {
   const tiles=new Map(),waiting=new Map();
   const protos=()=>source.instancer?.prototypes ?? {};
 
@@ -79,9 +79,11 @@ export function createSolids(source) {
   }
   const around=(x0,z0,x1,z1)=>{
     const out=[];
-    for (let tz=Math.floor((z0-CELL)/TILE);tz<=Math.floor((z1+CELL)/TILE);tz++) for (let tx=Math.floor((x0-CELL)/TILE);tx<=Math.floor((x1+CELL)/TILE);tx++) {
+    for (let tz=Math.floor(z0/TILE)-1;tz<=Math.floor(z1/TILE)+1;tz++) for (let tx=Math.floor(x0/TILE)-1;tx<=Math.floor(x1/TILE)+1;tx++) {
       const e=tiles.get(`${tx},${tz}`);
-      if (e) out.push(e);
+      if (!e) continue;
+      const i=e.index,b=e.tile.bounds;
+      if (i?i.w<=x1 && i.e>=x0 && i.n<=z1 && i.s>=z0:b[0]-CELL<=x1 && b[2]+CELL>=x0 && b[1]-CELL<=z1 && b[3]+CELL>=z0) out.push(e);
     }
     return out;
   };
@@ -188,7 +190,7 @@ export function createSolids(source) {
     const seen=new Set();
     for (let d=0;d<best;d+=24) {
       const m=Math.min(best,d+12);
-      for (const c of source.colliders?.(ox+dx*m,oz+dz*m,14) ?? []) {
+      for (const c of collidersAt(ox+dx*m,oz+dz*m,14)) {
         if (seen.has(c) || c.gone || ignore?.has?.(c)) continue;
         seen.add(c);
         if (!posts && (c.type!=='prism' || c.kind==='fence')) continue;
@@ -239,7 +241,7 @@ export function createSolids(source) {
   /** The collider that stands for a point found on a drawn surface. */
   function colliderAt(x,y,z,kind=null) {
     let best=null,gap=1.6;
-    for (const c of source.colliders?.(x,z,2) ?? []) {
+    for (const c of collidersAt(x,z,2)) {
       if (c.gone || c.kind==='car') continue;
       if (kind && c.instance && c.instance.kind!==kind) continue;
       const over=Math.max(0,y-c.y1,c.y0-y);

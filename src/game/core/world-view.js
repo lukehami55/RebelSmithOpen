@@ -1,13 +1,36 @@
 // The game's own view of World: the same calls, safe to hold several results at once and
 // complete even when optional hooks are missing. Adds rays, water, floors that never end.
 import {createSolids} from './solids.js';
+import {boxOf} from '../physics/shapes.js';
 import {createWaterQuery} from '../../world/water-query.js';
 
 const EDGE=6; // metres from a tile seam where a neighbour's deck may reach over
 const TILE=256;
 
+/** A tile's colliders that reach past its edge: the world's own lookup misses them from next door. */
+function overhanging(tile) {
+  if (tile.overhang && tile.overhangOf===tile.colliders.length) return tile.overhang;
+  const [w,n,e,s]=tile.bounds;
+  tile.overhangOf=tile.colliders.length;
+  return tile.overhang=tile.colliders.filter(c=>{const b=boxOf(c);return b[0]<w || b[1]<n || b[2]>e || b[3]>s;});
+}
+
 export function worldView(world) {
-  const ring=Array.from({length:128},()=>({y:0,nx:0,ny:1,nz:0,surface:'ground',provisional:false})),solids=createSolids(world),deck={nx:0,ny:1,nz:0};
+  function colliders(x,z,r) {
+    const list=world.colliders?.(x,z,r) ?? [];
+    if (!world.tiles) return list;
+    const tx=Math.floor(x/TILE),tz=Math.floor(z/TILE);
+    for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) {
+      const tile=world.tiles.get(`${tx+i},${tz+j}`);
+      if (!tile) continue;
+      for (const c of overhanging(tile)) {
+        const b=boxOf(c);
+        if (b[0]<x+r && b[2]>x-r && b[1]<z+r && b[3]>z-r && !list.includes(c)) list.push(c);
+      }
+    }
+    return list;
+  }
+  const ring=Array.from({length:128},()=>({y:0,nx:0,ny:1,nz:0,surface:'ground',provisional:false})),solids=createSolids(world,colliders),deck={nx:0,ny:1,nz:0};
   let at=0,calls=0,lastY=null;
   const next=()=>ring[at=(at+1)&127];
   function fill(g) {
@@ -53,7 +76,7 @@ export function worldView(world) {
   const query=world.waterAt?null:world.tileAt?createWaterQuery(world):null;
   const view={
     source:world,solids,groundAt,floorAt,
-    colliders:(x,z,r)=>world.colliders?.(x,z,r) ?? [],
+    colliders,
     raycast:(ox,oy,oz,dx,dy,dz,max,options)=>solids.raycast(ox,oy,oz,dx,dy,dz,max,options),
     /** Open water over a point: {y,depth,kind} or null. */
     waterAt:(x,z)=>world.waterAt?world.waterAt(x,z):query?query.waterAt(x,z):null,

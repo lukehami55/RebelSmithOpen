@@ -78,6 +78,11 @@ export function planRails(tile,network) {
       }
       const track={kind:c.kind,points:run,list,gauge:/narrow/.test(c.kind ?? '')?GAUGE.narrow:GAUGE.standard,box:run.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};
       profile(track,far);
+      // A mapped bridge that hardly leaves the ground, with no street beneath, is a filled trestle.
+      for (const span of stretches(list,p=>p.bridge)) {
+        const high=Math.max(...span.map(p=>p.y-(far(p.x,p.z) ?? p.y)));
+        if (high<2.2 && !streets.some(e=>span.some(p=>p.x>e.box[0]-e.half && p.x<e.box[2]+e.half && p.z>e.box[1]-e.half && p.z<e.box[3]+e.half && project(e.points,p.x,p.z).distance<e.half+1))) for (const p of span) p.bridge=false;
+      }
       for (const edge of streets) {
         if (!overlaps(edge.box,track.box,edge.half)) continue;
         for (const m of meet(edge.points,run)) {

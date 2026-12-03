@@ -25,11 +25,13 @@ export function medianBarriers(network,tile,field) {
   const ways=network.edges.filter(o=>o.freeway && o.oneway && !o.bridge && !o.link);
   for (const edge of ways) {
     if (!overlaps(edge.box,bounds,20)) continue;
-    const twins=ways.filter(o=>o!==edge && overlaps(o.box,edge.box,34)),list=samples(edge.points,STEP).map(p=>{
+    const others=network.edges.filter(o=>!o.bridge && (o.link || !o.freeway) && overlaps(o.box,edge.box,34)),twins=ways.filter(o=>o!==edge && overlaps(o.box,edge.box,34)),list=samples(edge.points,STEP).map(p=>{
       // Each barrier belongs to one of its two carriageways, told by heading.
       if (p.dx<0 || p.dx===0 && p.dz<0) return null;
       const m=medianAt(p,edge,twins);
-      return m && {x:m.x,z:m.z,dx:p.dx,dz:p.dz};
+      // A ramp between the carriageways has the middle to itself.
+      if (!m || others.some(o=>m.x>o.box[0]-o.half-1 && m.x<o.box[2]+o.half+1 && m.z>o.box[1]-o.half-1 && m.z<o.box[3]+o.half+1 && project(o.points,m.x,m.z).distance<o.half+.5)) return null;
+      return {x:m.x,z:m.z,dx:p.dx,dz:p.dz};
     });
     for (let i=1;i<list.length;i++) {
       const a=list[i-1],b=list[i];

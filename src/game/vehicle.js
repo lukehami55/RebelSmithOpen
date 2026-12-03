@@ -93,7 +93,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
   /** A wall, deck or roof crossed by the middle of the car this frame sends it back. */
   function sweep(x,y,z) {
     const dx=s.x-x,dy=s.y-y,dz=s.z-z,d=Math.hypot(dx,dy,dz);
-    if (d<.05 || d>12) return;
+    if (d<.003 || d>12) return;
     const t=world.raycast?.(x,y,z,dx/d,dy/d,dz/d,d,{posts:false,ground:false,only:STRUCTURE});
     if (!t || !t.triangle) return;
     const vn=s.vx*t.nx+s.vy*t.ny+s.vz*t.nz;

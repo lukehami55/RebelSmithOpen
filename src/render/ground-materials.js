@@ -53,14 +53,23 @@ vec3 detailSlope(vec2 w,float scale,float layer){return gNear>0.?textureGrad(det
 const KINDS={
   ground:{range:[70,240],body:/* glsl */`
     // Break class outlines with blade-scale noise so kits interlock instead of blurring.
-    vec2 j=w+(vec2(gNoise(w*1.7),gNoise(w*1.7+31.))-.5)*1.1*mix(1.,0.,f);
+    vec2 j=w;
+    if (f<1.) j+=(vec2(gNoise(w*1.7),gNoise(w*1.7+31.))-.5)*1.1*(1.-f);
     vec4 A=coverAt(j,0.),B=coverAt(j,1.),C=coverAt(w,2.);
-    float macro=gFbm(w*.06),patchy=gFbm(w*.31+5.),broad=gFbm(w*.013+17.);
+    float macro=gFbm(w*.06),patchy=gNoise(w*.31+5.)*.66+gNoise(w*.71+12.)*.34,broad=gNoise(w*.017+17.);
+    float total=max(.001,dot(A,vec4(1.))+dot(B,vec4(1.)));
+    A/=total;B/=total;
     // Dry patches: the read condition shifted by noise at three scales, so their edges wander like real ones.
     float wet=clamp(C.r*1.1-.03+(patchy-.5)*.3+(macro-.5)*.2,0.,1.);
     vec3 turf=mix(pal[1],mix(mix(pal[1],pal[0],.62)*vec3(1.04,1.,.9),pal[0],smoothstep(.42,.8,wet)),smoothstep(.12,.5,wet));
     vec3 dryTurf=mix(pal[1],turf,.3);
-    float strawy=smoothstep(.45,.75,gFbm(w*.19+9.)),clump=gFbm(w*.8+2.);
+    // Finer grain only where something uses it.
+    float clump=.5,strawy=0.;
+    if (A.z+A.w>.02 || coverMarks>0. && range<150.) {
+      clump=gNoise(w*.8+2.)*.64+gNoise(w*1.9+9.)*.36;
+      clump=mix(.5,clump,max(1.-smoothstep(105.,150.,range),smoothstep(.02,.08,A.z+A.w)));
+    }
+    if (A.z>.02) strawy=smoothstep(.45,.75,gNoise(w*.19+9.)*.62+gNoise(w*.44+3.)*.38);
     vec3 cLawn=turf*mix(.88,1.12,macro)*mix(.94,1.06,broad),cDry=dryTurf*mix(.86,1.1,macro);
     vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet))*mix(.72,1.2,clump)*mix(.92,1.08,broad);
     vec3 cForest=mix(pal[3],mix(pal[3],pal[2],.6),smoothstep(.52,.74,clump)*.75)*mix(.72,1.2,patchy);
@@ -71,8 +80,6 @@ const KINDS={
       float along=gHash(field+3.)<.5?w.x:w.y,fine=max(abs(gDx.x)+abs(gDy.x),abs(gDx.y)+abs(gDy.y));
       cCrop=mix(cCrop,pal[4],(.5+.5*sin(along*8.27))*.55*(1.-smoothstep(.12,.34,fine)))*(1.-.16*smoothstep(.93,.99,sin(along*.5236))*(1.-smoothstep(.6,2.,fine)));
     }
-    float total=max(.001,dot(A,vec4(1.))+dot(B,vec4(1.)));
-    A/=total;B/=total;
     // Mowing leaves faint stripes; each lawn its own way.
     if (A.x>.3 && range<70.) {
       vec2 lawn=w/38.,id=floor(lawn),at=fract(lawn);
@@ -84,12 +91,13 @@ const KINDS={
     if (coverMarks>0.) {
       float px=max(length(gDx),length(gDy)),edgeD=(C.b*255.-128.)/32.;
       // Planting beds: mulch with a cut edge.
-      float bd=coverAt(w,3.).a*3.-1.5+(gNoise(w*3.1)-.5)*.14;
+      float bd=coverAt(w,3.).a*3.-1.5;
+      if (bd>-.6 && range<150.) bd+=(gNoise(w*3.1)-.5)*.14;
       bed=smoothstep(-max(.035,px*.7),max(.035,px*.7),bd);
       if (range<150.) {
         float close=1.-smoothstep(105.,150.,range);
         // Along curbs and walks: a thin trodden line, then turf that leans over it.
-        bare=smoothstep(.3,.02,edgeD+(gNoise(w*5.3)-.5)*.2)*(A.x+A.y+A.z*.6)*close*.42;
+        if (edgeD<.45) bare=smoothstep(.3,.02,edgeD+(gNoise(w*5.3)-.5)*.2)*(A.x+A.y+A.z*.6)*close*.42;
         // Round every trunk: what falls there, what is spread there, and the shade at its foot.
         vec2 tx=(w-coverBox.xy)*coverBox.zw*coverMarks;
         ivec2 ij=ivec2(clamp(floor(tx),vec2(0.),vec2(coverMarks-1.)));
@@ -278,7 +286,8 @@ export function createGroundMaterials(textures) {
       const tint=this.turf(data[c]/255,at);
       let cls=[1,6,2,3,0,arid?4:0,0,5][at] ?? 0;
       const {bed,trunk,edge}=marksAt(cover,x,z);
-      if (bed>-.05) cls=0;
+      // A cover cell is half a metre: one that reaches the curb grows nothing, its neighbours lean over.
+      if (bed>-.05 || edge<.16) cls=0;
       else if (trunk) {
         const bare=[0,.12,.8,.5,.75,.97][trunk.kind]*trunk.r;
         if (trunk.d<bare) cls=0;

@@ -1,7 +1,7 @@
 // Triangle soup of one tile on a flat grid: rays, spheres and floors against what is drawn.
 // Pure and allocation-free in queries. Degenerate triangles (destroyed parts) never hit.
 export const CELL=8;
-const MARGIN=1; // cells beyond the tile: decks and eaves hang over its edge
+const FAR=120; // metres beyond the tile: a building or a deck belongs to one tile but may reach into the next
 
 /** Materials with no body. Ground has its own finer index. */
 export const HOLLOW=new Set(['water','paint','recPaint','bldgSign','bldgFar','ground','street','gutter','lot','driveAsphalt','driveConcrete','sidewalk','curb','trail','bed']);
@@ -10,8 +10,13 @@ export const SHEER=new Set(['recFabric']);
 
 /** Resumable: step(ms) returns the index when finished, else null. */
 export function solidBuilder(packets,bounds) {
-  const w=bounds[0]-MARGIN*CELL,n=bounds[1]-MARGIN*CELL,cols=Math.ceil((bounds[2]-bounds[0])/CELL)+2*MARGIN,rows=Math.ceil((bounds[3]-bounds[1])/CELL)+2*MARGIN;
-  const meshes=packets.filter(m=>m && m.index && m.position && !HOLLOW.has(m.material) && !m.fade).slice(0,250);
+  const meshes=packets.filter(m=>m && m.index && m.position && !HOLLOW.has(m.material) && !m.fade).slice(0,250),box=[...bounds];
+  for (const {position:p,bounds:b} of meshes) {
+    if (b) {box[0]=Math.min(box[0],b[0]);box[1]=Math.min(box[1],b[2]);box[2]=Math.max(box[2],b[3]);box[3]=Math.max(box[3],b[5]);}
+    else for (let k=0;k<p.length;k+=3) {box[0]=Math.min(box[0],p[k]);box[1]=Math.min(box[1],p[k+2]);box[2]=Math.max(box[2],p[k]);box[3]=Math.max(box[3],p[k+2]);}
+  }
+  const low=(v,edge)=>edge-Math.ceil(Math.min(FAR,Math.max(0,edge-v))/CELL)*CELL,high=(v,edge)=>edge+Math.ceil(Math.min(FAR,Math.max(0,v-edge))/CELL)*CELL;
+  const w=low(box[0],bounds[0]),n=low(box[1],bounds[1]),cols=Math.round((high(box[2],bounds[2])-w)/CELL),rows=Math.round((high(box[3],bounds[3])-n)/CELL);
   const counts=new Uint32Array(cols*rows+1);
   let fill=null,data=null,pass=0,mesh=0,tri=0,index=null;
   const work=function* () {
@@ -35,7 +40,7 @@ export function solidBuilder(packets,bounds) {
         }
       }
     }
-    index={w,n,cols,rows,starts:counts,data,meshes,extra:[]};
+    index={w,n,e:w+cols*CELL,s:n+rows*CELL,cols,rows,starts:counts,data,meshes,extra:[]};
   }();
   return {
     step(ms=Infinity,now=()=>performance.now()) {

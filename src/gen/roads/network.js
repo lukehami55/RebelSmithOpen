@@ -87,7 +87,7 @@ function crossSection(edge,imagery,density,beside) {
     const each=major?Math.max(1,fit>>1):1;
     lanes=[each,each];
   }
-  if (isMinor(edge) || cls==='living_street') lanes=oneway?[1,0]:[1,1];
+  if (isMinor(edge) || cls==='living_street' || oneway && RANK[cls]<=4 && half<4.4) lanes=oneway?[1,0]:[1,1];
   return {half,density,measured:Boolean(measured),divided:Boolean(beside?.gap),curbed,rural,freeway,lanes,centre,laneWidth,speed,rank:RANK[cls] ?? 1};
 }
 
@@ -114,6 +114,15 @@ export function readingStretch(points) {
 function sectionFor(road,imagery,buildings,roads=[]) {
   const stretch=readingStretch(road.read ?? road.points);
   return crossSection({...road,points:stretch},imagery,densityAlong(stretch,buildings),besides(road,stretch,roads));
+}
+
+/** Roads a window reads widths for: those over it, and those a deck over it carries on from. */
+export function readRoads(roads,box) {
+  if (!box) return new Set(roads);
+  const near=r=>r.box[0]<box[2]+40 && r.box[2]>box[0]-40 && r.box[1]<box[3]+40 && r.box[3]>box[1]-40,out=new Set(roads.filter(near)),spans=new Set();
+  for (const r of out) if (r.bridge) for (const j of r.joints ?? []) spans.add(j.key);
+  if (spans.size) for (const r of roads) if (r.joints?.some(j=>spans.has(j.key))) out.add(r);
+  return out;
 }
 
 /** What runs beside a road: where its reading must stop, and how far off its twin carriageway is. */
@@ -151,9 +160,10 @@ const radiusOf=piece=>piece.service==='driveway'?5:piece.cls==='service'?8:piece
 /** roads: loaded with a generous window. Returns {nodes:Map, edges:[]} */
 export function buildNetwork(roads,imagery,buildings=[],box=null) {
   const usable=dropShadows(roads).map(road=>({...road,section:null}));
+  const read=readRoads(usable,box);
   for (const road of usable) {
     // Widths are read where they can be seen from here; further roads only shape the network.
-    const seen=!box || road.box[0]<box[2]+40 && road.box[2]>box[0]-40 && road.box[1]<box[3]+40 && road.box[3]>box[1]-40;
+    const seen=read.has(road);
     road.section=sectionFor(road,seen?imagery:null,seen?buildings:[],seen?usable:[]);
   }
   const uses=new Map(),places=new Map();

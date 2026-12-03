@@ -485,7 +485,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   }
   /** A blast: every thing in reach once. spec {radius,power}; hit: what the round struck, if anything. */
   function blast(x,y,z,spec,weapon,hit=null) {
-    const list=(source.colliders?.(x,z,spec.radius+4) ?? []).filter(c=>!c.gone && c.kind!=='car' && c.kind!=='rubble').map(c=>({c,d:gapTo(c,x,y,z)})).filter(o=>o.d<spec.radius).sort((a,b)=>a.d-b.d);
+    const list=(world.colliders(x,z,spec.radius+4) ?? []).filter(c=>!c.gone && c.kind!=='car' && c.kind!=='rubble').map(c=>({c,d:gapTo(c,x,y,z)})).filter(o=>o.d<spec.radius).sort((a,b)=>a.d-b.d);
     const seen=new Set(),big=spec.power>400,struck=hit?.collider && BUILDING.test(hit.collider.kind ?? 'building')?keyOf(hit.collider):null;
     let down=0;
     for (const {c,d} of list) {

@@ -215,6 +215,6 @@ function slab(region,bounds,height) {
   const Index=count>65535?Uint32Array:Uint16Array,flip=[];
   for (let k=0;k<surface.i.length;k+=3) flip.push(surface.i[k],surface.i[k+2],surface.i[k+1]);
   const common={uv:null,color:null,receiveShadow:true,lod:'all'};
-  return [{...common,material:'deck',position,normal,index:new Index(surface.i),castShadow:true,bounds:box},
-    {...common,material:'bridge',position:under,normal:down,index:new Index(flip),castShadow:false,bounds:[box[0],box[1]-SLAB,box[2],box[3],box[4]-SLAB,box[5]]}];
+  return [{...common,material:'deck',position,normal,index:new Index(surface.i),castShadow:false,bounds:box},
+    {...common,material:'bridge',position:under,normal:down,index:new Index(flip),castShadow:true,bounds:[box[0],box[1]-SLAB,box[2],box[3],box[4]-SLAB,box[5]]}];
 }

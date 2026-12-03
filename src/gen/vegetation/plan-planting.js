@@ -43,8 +43,8 @@ function trunkFeet(tile,{site,canopy},trees,put) {
       const a=random()*6.28,r=foot+.15+random()*.55,x=t.x+Math.cos(a)*r,z=t.z+Math.sin(a)*r;
       if (!site.free(x,z,.5,.8)) continue;
       const deep=canopy && canopy.grid.index(x,z)>=0 && canopy.depth[canopy.grid.index(x,z)]>5;
-      const piece=deep?(random()<.7?'fern':'bunchgrass'):weighted(random,[['bunchgrass',6],['fern',2],['flowers',.5]]),s=.34+.34*random();
-      put(piece,x,z,{yaw:random()*6.28,sx:s*1.1,sy:s*(.8+.5*random()),sz:s*1.1,shade:.95});
+      const piece=!wild?'flowers':deep?(random()<.7?'fern':'bunchgrass'):weighted(random,[['bunchgrass',6],['fern',2],['flowers',.5]]),s=.34+.34*random();
+      put(piece,x,z,{yaw:random()*6.28,sx:s*1.1,sy:s*(.8+.5*random()),sz:s*1.1,shade:piece==='bunchgrass'?.5:.95});
     }
   }
 }

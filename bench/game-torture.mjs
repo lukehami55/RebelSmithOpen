@@ -92,7 +92,7 @@ async function torture(runs) {
     const sky=view.raycast(sx,sy,sz,0,1,0,40,{ground:false});
     if (sky && t.kind!=='bridge' && t.kind!=='tree') continue; // inside something to begin with
     d.place(sx,sy,sz,Math.atan2(ux,uz));
-    Object.assign(fs,{vx:ux*speed,vy:uy*speed,vz:uz*speed,recovered:0});
+    Object.assign(fs,{vx:ux*speed,vy:uy*speed,vz:uz*speed,recovered:0,trace:g.world?[]:null});
     const reach=speed*1.6+12,list=near(sx-reach,sy-reach,sz-reach,sx+reach,sy+reach,sz+reach);
     out.drone.runs++;
     let cross=null,inside=null,low=0;
@@ -100,8 +100,10 @@ async function torture(runs) {
     for (let k=0;k<fps*1.6;k++) {
       const px=fs.x,py=fs.y,pz=fs.z;
       d.update(1/fps,{moveY:1,rise:uy>.2?1:uy<-.2?-1:0,boost:speed>30},yaw,{vehicles:[]});
-      // At the frame's ends the straight chord may pass a corner the path went round: look at the steps' own ends only.
-      const m=Math.hypot(fs.x-px,fs.y-py,fs.z-pz)<1.2?crossed(list,px,py,pz,fs.x,fs.y,fs.z):null;
+      // Every step's own chord where the flight reports them; the frame's where an older build does not.
+      let m=null;
+      if (fs.trace?.length) {let ax=px,ay=py,az=pz;for (let q=0;q<fs.trace.length && !m;q+=3) {m=crossed(list,ax,ay,az,fs.trace[q],fs.trace[q+1],fs.trace[q+2]);ax=fs.trace[q];ay=fs.trace[q+1];az=fs.trace[q+2];}fs.trace.length=0;}
+      else if (Math.hypot(fs.x-px,fs.y-py,fs.z-pz)<1.2) m=crossed(list,px,py,pz,fs.x,fs.y,fs.z);
       if (m && !cross) {const back=view.raycast(px,py,pz,(fs.x-px)/Math.hypot(fs.x-px,fs.y-py,fs.z-pz),(fs.y-py)/Math.hypot(fs.x-px,fs.y-py,fs.z-pz),(fs.z-pz)/Math.hypot(fs.x-px,fs.y-py,fs.z-pz),3,{ground:false});cross={m,at:[fs.x,fs.y,fs.z].map(v=>+v.toFixed(2)),hit:back?.kind};}
       inside ??=insideOf(fs.x,fs.y,fs.z,.15,drawnSkip);
       low=Math.max(low,under(fs.x,fs.y,fs.z));
@@ -171,7 +173,7 @@ async function torture(runs) {
     hero.place(p[0],p[2],Math.atan2(q[0]-p[0],q[2]-p[2]),p[1]+.5);
     await car('soak',14,(t,st)=>({throttle:st.speed<32?1:.2,steer:Math.sin(t*1.3+n)*.7,handbrake:t%5<.4}));
   }
-  view.damage=keep;
+  view.damage=keep;fs.trace=null;
   const h=g.traffic.index.nearest(c0.x,c0.z,200,l=>!l.isLink);
   if (h) g.spawn(h.x,h.z,Math.atan2(h.dx,h.dz));
   g.setPaused(false);
