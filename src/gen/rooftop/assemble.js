@@ -31,8 +31,8 @@ export function assembleRooftop(tile,pieces) {
     if (!kinds.has(p.kind)) kinds.set(p.kind,[]);
     kinds.get(p.kind).push(p.x,y,p.z,-p.angle,p.w,h,p.d,p.variant ?? 11,...t,0);
     counts[name]=(counts[name] ?? 0)+1;
-    if (['ridgeVent','endDoor','walkway','helipad'].includes(name)) continue;
-    const id='roof:'+name+':'+Math.round(p.x*10)+','+Math.round(p.z*10);
+    if (!p.owner && ['ridgeVent','endDoor','walkway','helipad'].includes(name)) continue;
+    const id=p.owner ?? 'roof:'+name+':'+Math.round(p.x*10)+','+Math.round(p.z*10);
     const r=p.post?rectangle(p.x,p.z,p.w*1.1,p.w*1.1,p.angle):rectangle(p.x,p.z,p.w,p.d,p.angle);
     colliders.push({type:'prism',ring:r,y0:p.table?y-h/2:y-(p.base || p.post ? .18 : 0),y1:p.table?y+h/2+.06:y+h,kind:p.kind,id,material:p.glazing?'glass':'metal'});
   }

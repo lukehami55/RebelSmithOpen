@@ -19,15 +19,16 @@ function bent(m,car) {
   m.box(1,1.08,car?.037:.028,0,.46,0,alloy);
   m.box(car?1.55:1.25,.075,.07,0,.015,0,curb);
   m.box(1.35,.033,.055,0,.986,0,alloy);
-  m.beam([0,.82,0],[0,.974,car?-.045:.04],.48,.025,alloy);
+  m.beam([0,.99,car?-.77:-.47],[0,.91,car?.20:.47],.55,.045,alloy);
+  m.beam([0,.44,0],[0,.96,car?-.54:.39],.48,.035,alloy);
 }
-function housing(m,tower) {
-  m.box(.94,.11,.92,0,.055,0,curb);
-  m.box(1,.76,1,0,.49,0,tower?alloy:shell);
+function housing(m,tower,twin=tower) {
+  m.box(.94,.13,.92,0,.065,0,curb);
+  m.box(1,.76,1,0,.49,0,{s:1,m:METAL});
   m.box(1.025,.065,1.025,0,.9,0,alloy);
   for (let i=0;i<5;i++) m.box(.58,.035,.018,-.14,.3+i*.086,.502,rubber);
-  for (const x of (tower?[-.24,.24]:[-.20])) {
-    const rad=tower?.22:.24;
+  for (const x of (twin?[-.24,.24]:[0])) {
+    const rad=twin?.22:.34;
     m.post(x,.925,0,.09,rad,alloy,12);
     m.disc(x,1.017,0,rad*.85,rubber,12);
     for (let k=0;k<3;k++) m.box(rad*1.67,.012,.034,x,1.022,0,curb,{ry:k*Math.PI/3});
@@ -37,7 +38,7 @@ function house(m,form) {
   const profile=form==='gable'?[[-.5,0],[-.5,.62],[0,1],[.5,.62],[.5,0]]:
     form==='gothic'?[[-.5,0],[-.49,.39],[-.37,.69],[-.17,.9],[0,1],[.17,.9],[.37,.69],[.49,.39],[.5,0]]:
     Array.from({length:11},(_,i)=>[-Math.cos(i*Math.PI/10)*.5,Math.sin(i*Math.PI/10)]);
-  m.plate(profile,1,0,-.012,0,shell);
+  m.plate(profile,1,0,-.012,0,{s:1,m:PLASTIC});
   for (const z of [-.5,-.25,0,.25,.5]) for (let i=1;i<profile.length;i++) {
     const [a,b]=profile[i-1],[c,d]=profile[i];m.beam([a,b,z],[c,d,z],.009,.009,frame);
   }
@@ -49,10 +50,12 @@ const builds={
   inverter(m) {m.box(1,.12,1,0,.06,0,'#b2aba0');m.box(.82,.8,.8,0,.52,0,shell);m.box(.87,.08,.87,0,.95,0,alloy);for (let i=0;i<4;i++) m.box(.55,.033,.015,0,.42+i*.09,.405,rubber);},
   fence(m) {for (const x of [-.49,0]) m.box(.012,1.06,.5,x,.47,0,alloy);for (const y of [.12,.51,.92]) m.box(1,.018,.16,0,y,0,alloy);
     for (let i=0;i<8;i++) {const x=-.5+i/8; m.beam([x,.12,0],[x+.125,.51,0],.003,.009,alloy);m.beam([x,.51,0],[x+.125,.12,0],.003,.009,alloy);}},
-  hvac:m=>housing(m,false),coolingCell:m=>housing(m,true),
+  hvac:m=>housing(m,false),hvacTwin:m=>housing(m,false,true),coolingCell:m=>housing(m,true),coolingSingle:m=>housing(m,true,false),
   duct(m) {m.box(1,.68,.84,0,.61,0,alloy);for (const x of [-.43,0,.43]) {m.box(.023,.73,.91,x,.61,0,curb);m.box(.063,.23,1,x,.115,0,rubber);}},
   walkway(m) {for (const x of [-.375,-.125,.125,.375]) m.box(.236,.98,1,x,.5,0,'#a29f93');},
   stack(m) {m.box(1,.08,1,0,.04,0,curb);m.post(0,.06,0,.8,.24,alloy,10);m.post(0,.87,0,.11,.4,curb,10,.25);m.disc(0,.985,0,.2,rubber,10);},
+  curb(m) {m.box(1,1,1,0,.5,0,curb);m.box(1.05,.15,1.05,0,.08,0,rubber);},
+  hoodStack(m) {m.box(1,.08,1,0,.04,0,curb);m.post(-.16,.06,0,.72,.23,alloy,10);m.box(.75,.3,.54,.02,.81,0,alloy);m.box(.37,.38,.56,.23,.68,0,curb);},
   dome(m) {m.box(1,.27,1,0,.135,0,curb);m.box(.96,.1,.96,0,.31,0,alloy);m.ball(0,.34,0,.47,lens,10,5,1.3);},
   flatLight(m) {m.box(1,.66,1,0,.33,0,curb);m.box(.91,.25,.91,0,.77,0,lens);m.box(.024,.05,.93,0,.91,0,alloy);},
   ridgeLight(m) {m.box(1,.23,1,0,.115,0,curb);m.plate([[-.48,.23],[0,1],[.48,.23]],.94,0,0,0,lens);m.box(.026,.05,1,0,.985,0,alloy);},
@@ -65,8 +68,8 @@ const builds={
   helipad(m) {m.post(0,0,0,.5,.5,'#747979',36);m.torus(0,.58,0,.431,.009,'#e3c75c',{m:36,n:3});
     for (const x of [-.095,.095]) m.box(.045,.08,.32,x,.63,0,white);m.box(.17,.08,.045,0,.63,0,white);},
   gable:m=>house(m,'gable'),gothic:m=>house(m,'gothic'),tunnel:m=>house(m,'tunnel'),
-  endDoor(m) {m.box(1,1,1,0,.5,0,alloy);for (const x of [-.24,.24]) m.box(.44,.89,.2,x,.47,.54,'#8daca8');m.box(.04,.14,.16,.07,.46,.69,rubber);},
-  ridgeVent(m) {m.box(1,.73,1,0,.365,0,curb);m.box(1.05,.16,1.01,0,.85,0,shell,{rz:.09});},
+  endDoor(m) {m.box(1,1,1,0,.5,0,rubber);for (const x of [-.24,.24]) m.box(.44,.89,.2,x,.47,.54,'#557777');m.box(.04,.14,.16,.07,.46,.69,rubber);},
+  ridgeVent(m) {m.box(1,.55,1,0,.275,0,rubber);m.box(1.14,.19,1.03,0,.8,0,alloy,{rz:.24});},
 };
 for (const [r,c] of TABLES) for (const blue of [false,true]) builds[tableName(r,c,blue)]=m=>panel(m,r,c,blue);
 export function createRooftopPrototypes({make}) {

@@ -2,6 +2,7 @@ import {sitesOf} from '../../data/sites.js';
 import {frame,orientedBox,inside} from '../buildings/poly.js';
 import {decompose} from '../buildings/wings.js';
 import {clamp,hits,bounds,crosses,rectangle,fits,contains,owns,overlapsRect} from './geometry.js';
+import {serviceTint} from './equipment.js';
 import {piece} from './recipe.js';
 import {pale} from './read.js';
 import {directions,readBands,bandLength} from './read-rows.js';
@@ -82,7 +83,7 @@ export function planSites(tile) {
   const panels=[],glass=[],equipment=[],fieldKeys=new Set();
   const ground=(x,z,o)=>{panels.push({x,z,...o});};
   const inverter=(x,z,angle)=>{
-    equipment.push(piece('inverter',x,z,3.6,2,2.3,angle,{base:true}));
+    equipment.push(piece('inverter',x,z,3.6,2,2.3,angle,{base:true,tint:serviceTint(x,z)}));
     const outer=rectangle(x,z,4,3,angle);claim(tile,outer,true);
     (tile.kitRegions ??=[]).push({kind:'court',outer,holes:[],finish:'concrete'});
   };

@@ -1,11 +1,16 @@
 // Read aligned connected components. Comparing with a collar on the same roof excludes
 // whole shingle slopes, parapets and roof-edge shadows without using a roof colour as a finish.
-import {frame,inside} from '../buildings/poly.js';
+import {reflectanceArrays} from './reflectance.js';
+import {edgeArrays,refineBlueEdges} from './house-arrays.js';
+import {completeGrid} from './fixture-grid.js';
+import {gardenShapes} from './gardens.js';
+import {convexHull} from '../recreation/geometry.js';
+import {frame,inside,orientedBox} from '../buildings/poly.js';
 import {clamp,contains,fits} from './geometry.js';
 
 const light=([r,g,b])=>.24*r+.62*g+.14*b;
 export const blue=([r,g,b])=>r<113 && g<123 && b<166 && b-r>7 && b>g+2 && g>r-8 && b-r<76;
-const slate=([r,g,b])=>r<157 && g<163 && b<174 && b-r>1 && b>=g-3 && g>=r-5;
+const slate=([r,g,b],infrared)=>r<194 && g<199 && b<212 && (b-r>-4 && b>=g-4 && g>=r-8 || infrared && b-r>-20 && b>=g-7 && g>=r-22);
 const mono=([r,g,b])=>Math.max(r,g,b)<109 && Math.max(r,g,b)-Math.min(r,g,b)<32 && b>r-22 && g-r<21;
 const water=([r,g,b])=>g-r>25 && b-r>30 && g>96 && b>100 && Math.abs(g-b)<54;
 const pale=([r,g,b])=>Math.min(r,g,b)>143 && Math.max(r,g,b)-Math.min(r,g,b)<40;
@@ -49,7 +54,7 @@ export function components(mask,nx,nz) {
         queue[n++]=s;seen[s]=1;
       }
     }
-    if (n>=2) out.push({cls,n,x0,x1,z0,z1,fill:n/((1+x1-x0)*(1+z1-z0))});
+    if (n>=2 || cls===2 || cls===3) out.push({cls,n,x0,x1,z0,z1,waterCells:cls===4?queue.slice(0,n):undefined,fill:n/((1+x1-x0)*(1+z1-z0))});
   }
   return out;
 }
@@ -57,13 +62,14 @@ export function components(mask,nx,nz) {
 export function readRoofObjects(tile,p) {
   const im=tile.imagery;if (!im) return [];
   const {cx,cz,angle,local,box}=p.reg,f=frame(cx,cz,angle),holes=(p.b.holes ?? []).map(h=>h.map(q=>f.local(...q)));
-  const house=Boolean(p.design),scratch=[0,0,0],lums=[];
+  const house=Boolean(p.design || p.flat),scratch=[0,0,0],lums=[];
+  const infrared=house && im.ndvi?.(cx,cz)!=null;
   let pv=0,colourful=0;
   const coarse=clamp(Math.sqrt(p.b.area)/10,1.8,6);
   for (let v=box[1]+1;v<box[3];v+=coarse) for (let u=box[0]+1;u<box[2];u+=coarse) {
     if (!contains(local,holes,u,v)) continue;
     const [x,z]=f.world(u,v),c=im.color(x,z,scratch);if (!c) continue;
-    lums.push(light(c));if (blue(c) || house && (mono(c) || slate(c))) pv++;if (water(c) || c[1]>c[0]+5) colourful++;
+    lums.push(light(c));if (blue(c) || house && (mono(c) || slate(c,infrared))) pv++;if (water(c) || c[1]>c[2]+7 || (im.ndvi?.(x,z) ?? 0)>.19) colourful++;
   }
   const bg=median(lums);
   if (!lums.length || house && (!pv || bg<53 || lums.at(-1)-lums[0]<23) || !house && !pv && !colourful && lums.at(-1)-lums[0]<13) return [];
@@ -80,21 +86,22 @@ export function readRoofObjects(tile,p) {
         const u=box[0]+(i+.5)*step,x=ox+u*f.c,z=oz+u*f.s,c=im.color(x,z,scratch);if (!c) continue;
         const l=light(c);
         let cls=0;
-        if ((blue(c) || house && (mono(c) || slate(c))) && l<solarBg-(blue(c)?11:26) && (im.ndvi?.(x,z) ?? 0)<.16) cls=1;
+        if (!house && c[1]>c[0]*.89 && im.ndvi?.(x,z)>.29) cls=5;
+        else if (!house && water(c) && (im.ndvi?.(x,z) ?? 0)<.09) cls=4;
+        else if ((blue(c) || house && (mono(c) || slate(c,infrared))) && l<solarBg-(blue(c)?11:house?18:26) && (im.ndvi?.(x,z) ?? 0)<.16) cls=1;
         else if (!house) {
           if (mono(c) && l<solarBg-40 && (im.ndvi?.(x,z) ?? 0)<.12) cls=6;
-          else if (water(c) && (im.ndvi?.(x,z) ?? 0)<.09) cls=4;
-          else if (c[1]>c[0]*1.07 && c[1]>c[2]*1.14 && im.ndvi?.(x,z)>.11) cls=5;
+          else if (c[1]>c[2]+3 && (im.ndvi?.(x,z)>.19 || (c[1]>c[0]+5 && c[1]>c[2]+7 || c[1]>c[0]*.94 && c[1]-c[2]>19) && im.ndvi?.(x,z)>.075)) cls=5;
           else if (Math.max(c[0],c[1],c[2])-Math.min(c[0],c[1],c[2])<42) {
-            if (l>bg+18 && l>120) cls=2;
-            else if (bg>115 && l<bg-(bg>190?13:24) && l>40) cls=3;
+            if (l>bg+14 && l>110) cls=2;
+            else if (bg>115 && l<bg-(bg>190?8:21) && l>40) cls=3;
           }
         }
         mask[j*nx+i]=cls;
       }
     }
   }
-  const out=[];
+  const out=house?[]:gardenShapes(mask,nx,nz,box,step,f);
   const blobs=components(mask,nx,nz);
   if (house) for (const b of blobs.slice()) if (b.cls===1 && b.fill<.84 && b.fill>.45 && b.n>12) {
     // L-shaped arrays are often two rectangular tables meeting at the ridge end.
@@ -112,11 +119,21 @@ export function readRoofObjects(tile,p) {
   }
   for (const b of blobs) {
     const [u,v]=at((b.x0+b.x1)/2,(b.z0+b.z1)/2),w=(b.x1-b.x0+1)*step,d=(b.z1-b.z0+1)*step,A=w*d;
+    if (b.cls===4) {
+      if (b.n*step*step<12 || b.n*step*step>1600) continue;
+      const hull=convexHull(Array.from(b.waterCells,k=>at(k%nx,Math.floor(k/nx))));
+      if (hull.length<3) continue;
+      const r=orientedBox(hull),[x,z]=f.world(r.cx,r.cz),w=r.w+step*.5,d=r.d+step*.5;
+      if (d>2.3 && b.n*step*step/(w*d)>.75 && fits(r.cx,r.cz,w,d,r.angle,local,holes,.55))
+        out.push({x,z,w,d,angle:angle+r.angle,type:'pool',confidence:.89});
+      continue;
+    }
     const neutral=b.cls===6;
     if (neutral) b.cls=Math.max(w,d)>=7.5 && Math.min(w,d)>1.7 && b.fill>.80?1:3;
     if (b.cls===1 && (A<4.3 || b.fill<.77) || b.cls>1 && b.cls<4 && (A>40 || A<1.1 || b.fill<.57)) continue;
-    if (b.cls!==5 && !fits(u,v,w,d,0,local,holes,house?.32:1)) continue;
+    if (!house && b.cls!==5 && !fits(u,v,w,d,0,local,holes,house?.32:1)) continue;
     const [x,z]=f.world(u,v),obs={x,z,u,v,w,d,angle,confidence:.8};
+    if (house && !contains(local,holes,u,v)) continue;
     if (b.cls===1 && A>=4.3 && Math.min(w,d)>1.1 && b.fill>.77) {
       let bright=0,valid=0;const chroma=[],l=[],collar=[[],[],[],[]];
       const surround=b.parent ?? b,[su,sv]=at((surround.x0+surround.x1)/2,(surround.z0+surround.z1)/2),sw=(surround.x1-surround.x0+1)*step,sd=(surround.z1-surround.z0+1)*step;
@@ -129,8 +146,12 @@ export function readRoofObjects(tile,p) {
           const c=im.color(...f.world(u+w*t,v+d*q),scratch);if (c) {chroma.push(c[2]-c[0]);l.push(light(c));}
         }
       }
-      const core=median(l),strong=median(chroma)>7,wrapped=collar.filter(side=>side.length>=2 && median(side)>core+(strong?12:25)).length>=(b.partial?3:4);
-      if (Math.max(w,d)>3.25 && A>(strong?5.2:7) && valid>=8 && wrapped && bright/valid>core+(strong?20:38) && Math.max(...chroma)-Math.min(...chroma)<27) {
+      const core=median(l),strong=median(chroma)>7;
+      const sides=collar.filter(side=>side.length>=2 && median(side)>core+(strong?10:18)).length;
+      const edge=collar.some(side=>side.length<2);
+      const wrapped=sides>=(house && (edge || b.partial || strong && b.fill>.85)?3:4);
+
+      if (Math.max(w,d)>3.25 && A>(strong?5.2:7) && valid>=(house?6:8) && wrapped && bright/valid>core+(strong?16:house?25:38) && Math.max(...chroma)-Math.min(...chroma)<27) {
         let repeated=false;
         if (Math.max(w,d)>11) for (const axis of [0,1]) {
           const n=Math.floor((axis?d:w)/.54),line=[];
@@ -143,46 +164,34 @@ export function readRoofObjects(tile,p) {
         }
         out.push({...obs,type:'solar',blue:median(chroma)>22,repeated});
       }
-    } else if (b.cls===4 && b.fill>.77 && A>10 && Math.min(w,d)>2 && A<800) out.push({...obs,type:'pool'});
-    else if (b.cls===5 && b.fill>.32 && A>14 && Math.min(w,d)>2.5 && !(p.obs?.tree>.35)) {
-      // Inscribe planted beds within the mask; leave non-vegetated roof exposed.
-      for (let j=b.z0;j<=b.z1;) {
-        const rows=Math.min(b.z1-j+1,Math.max(2,Math.round(3.5/step)));
-        let start=-1;
-        for (let i=b.x0;i<=b.x1+1;i++) {
-          let green=i<=b.x1;
-          for (let k=0;k<rows && green;k++) green=mask[(j+k)*nx+i]===5;
-          if (green && start<0) start=i;
-          if (!green && start>=0) {
-            if ((i-start)*rows*step*step>5) {
-              const [gu,gv]=at((start+i-1)/2,j+(rows-1)/2),[gx,gz]=f.world(gu,gv);
-              const gw=(i-start)*step-.1,gd=rows*step-.1;
-              if (fits(gu,gv,gw,gd,0,local,holes,.65)) out.push({...obs,x:gx,z:gz,u:gu,v:gv,w:gw,d:gd,type:'green'});
-            }
-            start=-1;
-          }
-        }
-        j+=rows;
-      }
     } else if ((b.cls===2 || b.cls===3) && b.fill>.57 && A<40 && Math.max(w,d)<8.5 && Math.min(w,d)>.7) {
       const bump=p.obs?.planes?.find(q=>q.pitch<14 && q.area<60 && inside(u,v,q.poly) && q.a*u+q.b*v+q.c>p.obs.eave+.45);
       if (!bump && im.ndvi?.(x,z)>.22) continue;
       out.push({...obs,type:'fixture',bright:b.cls===2,pearl:bg>190 && light(im.color(x,z,scratch) ?? [0,0,0])>153,bump:bump?clamp(bump.a*u+bump.b*v+bump.c-p.obs.eave,.45,3.5):0});
     }
   }
+  if (house) out.push(...edgeArrays(im,f,local,holes,box,step,mask,nx,blobs.filter(b=>!b.partial),out));
+  if (house) out.push(...reflectanceArrays(im,f,box,step,nx,nz,mask,local,holes,out));
+  if (house) {
+    // A car-sized patch alone is ambiguous on a very large footprint without IR.
+    // Keep small domestic arrays and larger commercial arrays at full resolution.
+    return out.filter(q=>p.b.area<800 || q.w*q.d>=12 || im.ndvi?.(q.x,q.z)!=null)
+      .map(q=>refineBlueEdges(q,im,f,solarBg,local,holes));
+  }
   const solar=out.filter(q=>q.type==='solar');
-  return classifyFixtures(out.filter(q=>q.type!=='solar' || house || q.repeated || solar.some(o=>o!==q && Math.min(Math.abs(o.u-q.u),Math.abs(o.v-q.v))<1.5 && Math.abs(o.w-q.w)<2 && Math.abs(o.d-q.d)<2)));
+  return classifyFixtures(out.filter(q=>q.type!=='solar' || q.repeated || solar.some(o=>o!==q && Math.min(Math.abs(o.u-q.u),Math.abs(o.v-q.v))<1.5 && Math.abs(o.w-q.w)<2 && Math.abs(o.d-q.d)<2)),im,f,local,holes);
 }
 
-function classifyFixtures(all) {
+function classifyFixtures(all,im,f,local,holes) {
   const fixtures=all.filter(q=>q.type==='fixture'),out=all.filter(q=>q.type!=='fixture');
   for (const q of fixtures) {
     const same=fixtures.filter(p=>p!==q && p.bright===q.bright && Math.abs(p.w-q.w)<1.55 && Math.abs(p.d-q.d)<1.55);
-    const repeats=same.filter(p=>Math.hypot(p.u-q.u,p.v-q.v)<37 && (Math.abs(p.u-q.u)<1.4 || Math.abs(p.v-q.v)<1.4));
+    const repeats=same.filter(p=>Math.hypot(p.u-q.u,p.v-q.v)<37 && (Math.abs(p.u-q.u)<2 || Math.abs(p.v-q.v)<2));
     if ((q.bright || q.pearl) && !q.bump && q.w*q.d<=11 && repeats.length>=2) out.push({...q,type:'skylight'});
     else if ((q.bump || repeats.length && same.length>=2) && q.w*q.d>=3.3) out.push({...q,type:'hvac'});
     else if (q.bump && q.w*q.d<3.3) out.push({...q,type:'stack'});
   }
+  completeGrid(fixtures,out,im,f,local,holes);
   return out;
 }
 export {pale};

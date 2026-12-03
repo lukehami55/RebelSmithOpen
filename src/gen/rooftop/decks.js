@@ -1,3 +1,5 @@
+import {join} from '../recreation/geometry.js';
+import {STOREY} from '../buildings/houseplan.js';
 import {area} from '../buildings/poly.js';
 import {schoolGym} from '../buildings/civic.js';
 import {rng} from '../../core/rng.js';
@@ -6,7 +8,7 @@ import {isSlab} from '../buildings/plan.js';
 import {settle} from '../buildings/house.js';
 import {envelope} from '../buildings/roof.js';
 import {apartmentSolids} from '../buildings/apartment.js';
-import {ringEdges} from '../buildings/flat.js';
+import {roofSpots,ringEdges} from '../buildings/flat.js';
 import {groundAtFront} from '../buildings/retail.js';
 import {baseGround,penthouse} from '../buildings/highrise.js';
 import {roofLevels,wallTop,measuredPitch,tintedPitch} from '../buildings/massroof.js';
@@ -32,14 +34,35 @@ export function decksOf(p,tile) {
     const [u0,v0,u1,v1]=m.rect,along=m.axis==='u';
     // Chimney shafts lie in the middle 40% of the main ridge, slightly on its +v/+u side.
     const stack=along?rectangle((u0+u1)/2,(v0+v1)/2+.7,(u1-u0)*.4+.85,1.55):rectangle((u0+u1)/2+.7,(v0+v1)/2,1.55,(v1-v0)*.4+.85);
-    return envelope(design.solids).flatMap(q=>{
-      const s=design.solids[q.solid];if (!s.walls || s.decor || s.dormer || s.porch || s.brow) return [];
+    const planes=new Map();
+    for (const q of envelope(design.solids)) {
+      const s=design.solids[q.solid];if (!s.walls || s.decor || s.dormer || s.porch || s.brow) continue;
+      const key=[q.solid,...q.plane].join(',');
+      if (!planes.has(key)) planes.set(key,{plane:q.plane,solid:q.solid,patches:[]});
+      planes.get(key).patches.push({outer:q.poly,holes:[]});
+    }
+    return [...planes.values()].flatMap(q=>{
       const [a,b,k]=q.plane,[gx,gz]=f.dir(a,b),slope=Math.hypot(a,b);
-      return [{outer:q.poly.map(v=>f.world(...v)),holes:q.solid===0?[...holes,stack.map(v=>f.world(...v))]:holes,
-        slope,angle:slope?Math.atan2(gx,-gz):f.angle,y:floor+k,cx:f.cx,cz:f.cz,gx,gz}];
+      const toWorld=r=>r.map(v=>f.world(...v)),voids=q.solid===0?[...holes,toWorld(stack)]:holes;
+      const faces=q.patches.length===1?q.patches:join(q.patches);
+      return faces.map(face=>({outer:toWorld(face.outer),holes:[...voids,...face.holes.map(toWorld)],
+        slope,angle:slope?Math.atan2(gx,-gz):f.angle,y:floor+k,cx:f.cx,cz:f.cz,gx,gz}));
     });
   }
+  if (p.flat && p.kind==='house') {
+    const {floor}=houseFloor(tile,ring,p.door,isSlab(tile.region)),n=Math.max(1,Math.round(p.massing.storeys));
+    const measured=p.obs?.good?p.obs.eave-p.lift:0;
+    const storey=p.obs?.good && p.obs.flat?Math.max(2.5,(measured-.05)/n):STOREY;
+    return [deck(floor+(measured>2.6?measured+.3:n*storey+.35)-.5)];
+  }
   const tower=['tower','midrise','office','hotel'].includes(p.kind),g=tower?baseGround(p,tile,tile.buildingPlan):gradeAlong(tile,ring);
+  if (p.kind==='parking') {
+    const seen=p.obs?.good?p.obs.ground+p.f.height-g.mean:0;
+    const y=g.mean+(seen>2.5?seen:Math.max(1,p.massing.storeys)*3.2);
+    const voids=roofSpots(ring,f,rng((p.f.seed^0x9e3d)>>>0),{count:2,margin:4}).map(q=>rectangle(q.u,q.v,5,4).map(a=>f.world(...a)));
+    for (const other of tile.buildingPlan?.buildings ?? []) if (other.id!==p.id && other.b.box[0]<p.b.box[2] && other.b.box[2]>p.b.box[0] && other.b.box[1]<p.b.box[3] && other.b.box[3]>p.b.box[1] && other.f.height>p.f.height+1) voids.push(other.reg.ring);
+    return [deck(y,ring,[...holes,...voids])];
+  }
   const front=groundAtFront(tile,ringEdges(ring,p),g),raised=roofLevels(p)?.raised ?? [];
   let y;
   if (p.kind==='canopy' && !p.fuel) return [deck(g.hi+(p.f.area>60?3.1:2.6)+.32)];

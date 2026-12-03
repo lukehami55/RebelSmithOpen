@@ -117,7 +117,7 @@ export function rooftopUnits(sink,p,ring,y,random,{per=260,max=14,min=1,size=1,a
   if (A<55) return;
   const frame=p.reg.frame,count=Math.min(max,Math.max(min,Math.round(A/per)));
   const observed=p.roofPieces?.filter(q=>Math.abs((q.y ?? Infinity)-y)<2 && inside(q.x,q.z,ring)) ?? [];
-  const replaced=observed.some(q=>q.kind==='roof.hvac' || q.kind==='roof.coolingCell');
+  const replaced=observed.some(q=>/^roof\.(hvac|cooling)/.test(q.kind));
   const emit=(kind,x,y,z,...args)=>{
     const b=p.roofPieceBounds,covered=!b || x>=b[0] && x<b[2] && z>=b[1] && z<b[3];
     if (covered && (replaced || observed.some(q=>{

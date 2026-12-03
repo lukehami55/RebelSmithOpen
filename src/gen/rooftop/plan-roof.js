@@ -1,8 +1,11 @@
+import {equipment,cabinets,lights,serviceTint} from './equipment.js';
+import {flushRows} from './flush.js';
 import {decksOf,level,onDeck} from './decks.js';
 import {clamp,overlapsRect,fits,rectangle} from './geometry.js';
 import {TABLES,piece,mounted} from './recipe.js';
 
 function panels(q,d,limit,used) {
+  if (d.slope) return flushRows(q,d,used,limit);
   const angle=d.slope?d.angle:q.angle+(Math.cos(q.angle)<0?Math.PI:0),c=Math.cos(angle),s=Math.sin(angle);
   const ru=Math.abs(Math.cos(angle-q.angle)),swap=ru<.7,W=swap?q.d:q.w,D=swap?q.w:q.d;
   const tilt=d.slope?Math.atan(d.slope)*180/Math.PI:12,co=Math.cos(tilt*Math.PI/180);
@@ -35,11 +38,21 @@ function panels(q,d,limit,used) {
 export function roofPieces(tile,p) {
   const observations=p.roofObjects ?? [];if (!observations.length) return [];
   const decks=decksOf(p,tile),out=[],used=[],units=[];
+  const limit=p.b.area>20000 && observations.some(q=>q.type==='solar')?895:185;
   const rank={helipad:0,pool:1,solar:2,hvac:3,stack:3,skylight:4,green:5,terrace:6};
   for (const q of observations.slice().sort((a,b)=>rank[a.type]-rank[b.type])) {
-    if (out.length>=185) break;
+    if (out.length>=limit) break;
+    if (q.shape && q.type==='green') continue;
+    if (q.block) {
+      const d=decks.find(d=>!d.slope && onDeck(q,d,.65));
+      if (d && out.length+3<=limit) {
+        const parts=mounted(q.x,q.z,{...q,rows:2,tilt:7,height:.48,mount:'rack',y:d.y});
+        used.push(parts[0]);out.push(...parts);
+      }
+      continue;
+    }
     if (q.type==='solar') {
-      for (const d of decks) for (const part of panels(q,d,185-out.length,used)) {if (part.table) used.push(part);out.push(part);}
+      for (const d of decks) for (const part of panels(q,d,limit-out.length,used)) {if (part.table) used.push(part);out.push(part);}
       continue;
     }
     const d=decks.find(d=>!d.slope && onDeck(q,d));
@@ -56,8 +69,14 @@ export function roofPieces(tile,p) {
       case 'helipad':name='helipad';h=.12;break;
       default:continue;
     }
-    const placed=piece(name,q.x,q.z,q.w,h,q.d,q.angle,{y,variant,tint:q.type==='hvac' && !q.bright?[.68,.72,.73]:q.type==='skylight' && q.pearl?[.66,.72,.76]:[1,1,1]});
-    used.push(placed);out.push(placed);if (q.type==='hvac') units.push({q:placed,d});
+    const seed=Math.abs(Math.round(q.x*3+q.z*5)+p.seed);
+    const parts=cabinets.includes(name) || lights.includes(name) || name==='stack'
+      ?equipment(name,q.x,q.z,q.w,h,q.d,q.angle,{y,curb:q.bump>.85?.28:.08,
+        fans:size>10?2:1,housing:q.bright?'cream':seed%3?'galvanized':'charcoal',
+        age:!q.bright && seed%5===0?'oxidized':'clean',hood:seed%2?'cap':'gooseneck',lens:q.pearl?'smoke':'clear'})
+      :[piece(name,q.x,q.z,q.w,h,q.d,q.angle,{y,variant})];
+    if (out.length+parts.length>limit) continue;
+    used.push(parts[0]);out.push(...parts);if (q.type==='hvac') units.push({q:parts[0],d});
   }
   // A short service connection between neighbouring cabinets on the same deck.
   const paired=new Set();
@@ -71,7 +90,7 @@ export function roofPieces(tile,p) {
     if (gap<.7 || gap>6.5) continue;
     const x=q.x+dx*(r+gap/2)/l,z=q.z+dz*(r+gap/2)/l;
     for (const [name,offset,h,w] of [['duct',0,.52,.65],['walkway',1.15,.08,.67]]) {
-      const part=piece(name,x-dz/l*offset,z+dx/l*offset,gap,h,w,a,{y:q.y});
+      const part=piece(name,x-dz/l*offset,z+dx/l*offset,gap,h,w,a,{y:q.y,tint:name==='duct'?serviceTint(x,z):undefined});
       if (onDeck(part,d) && !used.some(v=>v!==q && v!==p && overlapsRect(v,part))) {out.push(part);used.push(part);}
     }
     paired.add(q);paired.add(p);

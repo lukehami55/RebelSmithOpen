@@ -29,7 +29,7 @@ export function classify(f) {
   const homely=zone.residential || (!zone.commercial && !zone.retail && !zone.industrial && !zone.education &&
     /residential|living_street|unclassified|tertiary|unknown|track|driveway|alley/.test(road.cls));
   if (f.round && area>10 && (/tank|silo/.test(kind) || !kind && !zone.residential && !zone.commercial && !zone.retail && !zone.education && (zone.industrial || near.count<6 && lot.parking===0 && (f.height>5 || area>400)))) return 'tank';
-  if (/^(roof|canopy)$/.test(kind)) return area>700?'canopy':'canopy';
+  if (/^(roof|canopy|carport)$/.test(kind)) return 'canopy';
   if (kind==='parking') return 'parking';
   if (kind==='greenhouse' || kind==='glasshouse') return 'greenhouse';
   if (GARAGE.test(kind)) return area>140?'strip-garage':'garage';

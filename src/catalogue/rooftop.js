@@ -1,4 +1,5 @@
 import {piece,mounted,greenhouse,TABLES,tableName,table} from '../gen/rooftop/recipe.js';
+import {equipment as onCurb,cabinets,lights,metalTint} from '../gen/rooftop/equipment.js';
 import {previewPieces} from '../gen/rooftop/assemble.js';
 
 const range=(key,label,min,max,step,value,unit='m',set='observed')=>({key,label,type:'range',min,max,step,unit,default:value,set});
@@ -20,12 +21,12 @@ const kit=(id,name,what,kinds,options,draw,evidence,source)=>{
 };
 const entries=[];
 const modules=TABLES.flatMap(([r,c])=>[tableName(r,c,false),tableName(r,c,true)]);
-for (const [rows,cols] of TABLES) for (const blue of [false,true]) {
-  const n=tableName(rows,cols,blue);
-  entries.push(kit(n,(blue?'Blue':'Black')+' '+rows+' × '+cols+' module table','One framed photovoltaic table with individually divided laminates.',[n],
-    [frame,angle,range('tilt','Tilt',0,55,1,15,'°'),choose('layout','Module orientation',[['portrait','Portrait'],['landscape','Landscape']],'portrait')],
+for (const [rows,cols] of TABLES) {
+  const n='table'+rows+'x'+cols;
+  entries.push(kit(n,rows+' × '+cols+' module table','One framed photovoltaic table with individually divided laminates.',[tableName(rows,cols,false),tableName(rows,cols,true)],
+    [moduleColor,frame,angle,range('tilt','Tilt',0,55,1,15,'°'),choose('layout','Module orientation',[['portrait','Portrait'],['landscape','Landscape']],'portrait')],
     o=>{const port=o.layout==='portrait',d=rows*(port?1.76:1.08)*Math.cos(o.tilt*Math.PI/180);
-      return [table(0,0,{w:cols*(port?1.08:1.76),d,y:d*Math.tan(o.tilt*Math.PI/180)/2,angle:o.heading*Math.PI/180,tilt:o.tilt,rows,cols,blue,frame:o.frame})];},sun,'recipe.js'));
+      return [table(0,0,{w:cols*(port?1.08:1.76),d,y:d*Math.tan(o.tilt*Math.PI/180)/2,angle:o.heading*Math.PI/180,tilt:o.tilt,rows,cols,blue:o.module==='poly',frame:o.frame})];},sun,'recipe.js'));
 }
 const mounts=[['flush','Flush roof rails'],['rack','Ballasted or ground rack'],['carport','Parking canopy']];
 for (const [id,title,mount] of [['roofArray','Flat-roof array','rack'],['houseArray','Pitched-roof array','flush'],['carport','Solar parking canopy','carport'],['solarField','Ground-mounted solar field','rack']]) {
@@ -39,7 +40,7 @@ for (const [id,title,mount] of [['roofArray','Flat-roof array','rack'],['houseAr
       const world=(u,v)=>[u*Math.cos(a)-v*Math.sin(a),u*Math.sin(a)+v*Math.cos(a)];
       for (let j=0;j<o.rows;j++) for (let i=0;i<o.columns;i++) {
         const v=(j-(o.rows-1)/2)*(depth+o.gap),[x,z]=world((i-(o.columns-1)/2)*(w+.12),v),slope=Math.tan(o.tilt*Math.PI/180);
-        parts.push(...mounted(x,z,{w,d:depth,rows:r,cols:c,angle:a,height:o.height+depth*slope/2,mount:o.mount,tilt:o.tilt,blue:o.module==='poly',frame:o.frame,y:o.mount==='flush'?((o.rows-1)/2*(depth+o.gap)-v)*slope:0}));
+        parts.push(...mounted(x,z,{w,d:depth,rows:r,cols:c,angle:a,height:(o.mount==='carport'?Math.max(2.8,o.height):o.mount==='flush'?Math.min(.15,o.height):o.height)+depth*slope/2,mount:o.mount,tilt:o.tilt,blue:o.module==='poly',frame:o.frame,y:o.mount==='flush'?((o.rows-1)/2*(depth+o.gap)-v)*slope:0}));
       }
       if (field) {
         const W=o.columns*(w+.12)+4,D=o.rows*(depth+o.gap)+5;
@@ -68,6 +69,28 @@ for (const [id,name,w,h,d] of singles) {
   const evidence=id==='planting'?['Contiguous vegetation inside a flat roof in near infrared']:id==='pool'?['Bright turquoise water within an exposed roof deck']:
     id==='terrace'?['Warm paving beside planting or a pool on a large apartment roof']:id==='helipad'?['Mapped helipad inside a building footprint or an H and perimeter ring on a hospital roof']:
     ['endDoor','ridgeVent'].includes(id)?farm:['rackBent','carportBent','fence','inverter'].includes(id)?sun:equipment;
+  if (cabinets.includes(id) || lights.includes(id) || id==='stack') {
+    const opts=[...size(w,h,d),range('curb','Curb height',0,.7,.05,.12)];
+    const kinds=[id,'curb'];
+    if (cabinets.includes(id)) {
+      opts.push(choose('housing','Housing finish',[['galvanized','Galvanized steel'],['cream','Painted cream'],['charcoal','Charcoal']],'galvanized'),
+        choose('age','Weathering',[['clean','Clean'],['oxidized','Rust-stained']],'clean'),
+        choose('fans','Fan count',[[1,'Single fan'],[2,'Twin fans']],id==='hvac'?1:2));
+      kinds.push(id==='hvac'?'hvacTwin':'coolingSingle');
+    } else if (id==='stack') {
+      opts.push(choose('hood','Hood form',[['cap','Rain cap'],['gooseneck','Turned-down hood']],'cap'));kinds.push('hoodStack');
+    } else opts.push(choose('lens','Lens finish',[['clear','Clear'],['smoke','Smoked']],'clear'));
+    entries.push(kit(id,name,name+' on a flashed roof curb.',kinds,opts,
+      o=>onCurb(id,0,0,o.width,o.height,o.depth,0,o),evidence,'equipment.js'));
+    continue;
+  }
+  if (id==='inverter' || id==='duct') {
+    const opts=[...size(w,h,d),choose('housing','Metal finish',[['galvanized','Galvanized'],['cream','Painted cream'],['charcoal','Charcoal']],'galvanized'),
+      choose('age','Weathering',[['clean','Clean'],['oxidized','Oxidized']],'clean')];
+    entries.push(kit(id,name,name+' fitted to the observed dimensions.',[id],opts,
+      o=>[piece(id,0,0,o.width,o.height,o.depth,0,{tint:metalTint(o.housing,o.age)})],evidence,'equipment.js'));
+    continue;
+  }
   entries.push(kit(id,name,name+' fitted to the observed dimensions.',[id],size(w,h,d),o=>[piece(id,0,0,o.width,o.height,o.depth,0)],evidence,'pieces.js'));
 }
 for (const [id,name] of [['gable','Gabled glasshouse bay'],['gothic','Gothic hoop house'],['tunnel','Round poly tunnel'],['glassRange','Gutter-connected greenhouse range'],['coldFrame','Low cold frame']]) {

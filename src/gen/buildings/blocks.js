@@ -4,6 +4,8 @@ import {buildHighrise,buildParking} from './highrise.js';
 import {buildApartment} from './apartment.js';
 import {buildRingHouse} from './residential.js';
 import {buildHouse} from './house.js';
+import {exposedTables} from '../rooftop/flush.js';
+import {buildGarden} from '../rooftop/gardens.js';
 import {roofPieces} from '../rooftop/plan-roof.js';
 import {hydrate} from './plan.js';
 import {buildParts} from './parts.js';
@@ -11,7 +13,16 @@ import {buildWarehouse,buildCivic,buildChurch,buildBarn,buildCanopy,buildTank,bu
 
 export function buildBlock(sink,recipe,tile,ctx,plan) {
   const p=hydrate(recipe);
-  if (p.glassBays?.length) return;
+  if (p.panelBays || p.glassBays?.length) {
+    // Give the destructible structure its real overhead surface. The supports
+    // and every fitting also carry the same building id in their resident tile.
+    if (p.panelBays) sink.colliders.push({type:'prism',ring:p.reg.ring,y0:p.panelTop-.32,y1:p.panelTop,kind:'building'});
+    else {
+      const q=p.glassBays[0],y=tile.height(q.x,q.z);
+      sink.colliders.push({type:'prism',ring:p.reg.ring,y0:y+q.height-.15,y1:y+q.height,kind:'building'});
+    }
+    return;
+  }
   if (p.kind==='greenhouse') {
     const shed={...p,kind:'shed'};
     return buildOutbuilding(sink,shed,tile)===false?buildRingHouse(sink,shed,tile,ctx,'poly'):undefined;
@@ -19,6 +30,13 @@ export function buildBlock(sink,recipe,tile,ctx,plan) {
   if (p.roofObjects) {
     recipe.roofPieces=p.roofPieces=roofPieces(tile,p);
     p.roofPieceBounds=tile.bounds;
+    buildGarden(sink,p,tile);
+  }
+  if (p.design && !p.parts && p.roofPieces?.some(q=>q.flush)) {
+    const roof=sink.buf('bldgRoof'),start=roof.indices;
+    buildHouse(sink,p,tile,ctx);
+    recipe.roofPieces=exposedTables(p.roofPieces,roof,start);
+    return;
   }
   if (p.parts) return buildParts(sink,p,tile,ctx);
   switch (p.kind) {

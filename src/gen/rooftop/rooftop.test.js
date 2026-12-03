@@ -1,3 +1,4 @@
+import {exposedTables} from './flush.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {frame} from '../buildings/poly.js';
@@ -7,6 +8,9 @@ import {readBands} from './read-rows.js';
 import {fits,rectangle,bounds} from './geometry.js';
 import {roofPieces} from './plan-roof.js';
 import {planSites} from './sites.js';
+import {readCanopy,canopyPieces} from './canopies.js';
+import {skylightGrid} from './skylights.js';
+import {Instancer} from '../../render/instancer.js';
 import {parkingArrays} from './parking.js';
 import {planRooftop,generateRooftop} from './index.js';
 import {assembleRooftop,groundPieces} from './assemble.js';
@@ -86,7 +90,7 @@ test('mapped greenhouses produce glass bays, end doors and colliders on the grad
   planRooftop(t);const result=generateRooftop(t);
   assert.equal(result.meta.counts.gable,2);assert.equal(result.meta.counts.endDoor,2);
   assert.equal(result.colliders.filter(c=>c.kind==='roof.gable').length,2);assert.ok(t.kitPads.length);
-  assert.ok(result.colliders.every(q=>q.y0<=0 && q.y1>2));
+  assert.ok(result.colliders.filter(q=>q.kind==='roof.gable').every(q=>q.y0<=0 && q.y1>2));
 });
 test('a chlorophyll-positive bed, turquoise pool and adjacent apartment paving produce distinct observations',()=>{
   const p=building(50,40);p.kind='apartment';p.b.kind='apartments';p.finish={residential:true};
@@ -121,8 +125,51 @@ test('overlapping survey fragments for one solar site emit each table only once'
 test('all catalogue entries preview registered, budgeted geometry without Three in the worker recipe',()=>{
   const kinds=createRooftopPrototypes({make:g=>g.index.count/3}),cover=new Set();
   for (const e of rooftop) {
-    const {instances}=e.preview({});assert.ok(instances.length,e.id);
+    const instances=[...e.preview({}).instances,...e.options.filter(o=>o.key==='curb').flatMap(o=>e.preview({curb:o.max}).instances),...e.options.filter(o=>o.type==='choice').flatMap(o=>o.choices.flatMap(c=>e.preview({[o.key]:c.value}).instances))];assert.ok(instances.length,e.id);
     for (const p of instances) {assert.ok(kinds[p.kind]>0 && kinds[p.kind]<=700,p.kind);cover.add(p.kind);assert.ok([p.x,p.y,p.z,p.yaw,...p.scale].every(Number.isFinite));}
   }
   assert.deepEqual([...cover].sort(),Object.keys(kinds).sort());assert.equal(new Set(rooftop.map(p=>p.id)).size,rooftop.length);
+});
+
+test('mapped carports replace their whole cover, including the sections on the neighbouring tile',()=>{
+  const p=building(46,11);p.kind='canopy';p.id='cover';
+  const t=tile(survey((x,z)=>Math.abs(z)<5.5?[52,65,87]:[169,167,161]));
+  const rows=readCanopy(t,p,[]);assert.ok(rows.length>5);
+  assert.ok(rows.reduce((a,q)=>a+q.w*q.d,0)>46*11*.90);
+  for (const q of canopyPieces(t,rows,6.2).filter(p=>p.table)) assert.ok(Math.abs(q.y+q.h/2-6.2)<1e-6);
+  const parts=canopyPieces(t,rows,6.2).map(q=>({...q,owner:'b:cover'}));
+  for (const bounds of [[-64,-64,0,64],[0,-64,64,64]]) {
+    const out=assembleRooftop({...t,bounds},parts);
+    assert.ok(out.instances.length);assert.ok(out.colliders.every(c=>c.id==='b:cover'));
+    const inst={tiles:new Map([['tile',out.instances]]),dirty:new Set(),fresh:new Set()};
+    for(const c of out.colliders) Instancer.prototype.hideWithin.call(inst,'tile',c);
+    for(const p of out.instances) for(let i=0;i<p.count;i++) assert.equal(p.data[i*12+5],0);
+  }
+  assert.deepEqual(readCanopy(tile(survey(()=>[119,118,116])),p,[]),[]);
+});
+
+test('a sedum outline retains a bare service path through its middle',()=>{
+  const p=building(54,36),garden=(x,z)=>Math.abs(x)<21 && Math.abs(z)<12 && Math.abs(x)>1.2;
+  const t=tile(survey((x,z)=>garden(x,z)?[152,154,119]:[189,184,180],(x,z)=>garden(x,z)?.14:.02));
+  const beds=readRoofObjects(t,p).filter(q=>q.type==='green');
+  assert.equal(beds.length,2);assert.ok(beds.every(b=>Math.abs(b.x)>8));
+});
+test('a two-dimensional skylight grid admits weak peaks and rejects a smooth membrane',()=>{
+  const p=building(112,86);p.kind='warehouse';
+  const t=tile(survey((x,z)=>{const light=Math.abs(x/10-Math.round(x/10))<.08 && Math.abs(z/11-Math.round(z/11))<.12?157:141;return [light,light,light];}));
+  assert.ok(skylightGrid(t,p,[]).length>45);
+  assert.deepEqual(skylightGrid(tile(survey(()=>[157,157,157])),p,[]),[]);
+});
+
+test('flush arrays yield to a higher detail roof inside the planned plane',()=>{
+  const p={flush:true,x:0,z:0,w:2,d:2,h:1,y:4.09,angle:0};
+  const buf={p:[-2,5,-2, 2,5,-2, 2,3,2, -2,3,2, .25,5,.25, .35,5,.25, .35,5,.35],
+    i:[0,1,2,0,2,3,4,5,6],indices:6};
+  assert.deepEqual(exposedTables([p],buf,0),[p]);
+  buf.indices=9;
+  assert.deepEqual(exposedTables([p],buf,0),[]);
+  const row={...p,w:3,cols:3,kind:'roof.table1x3Mono'};
+  const cells=exposedTables([row],buf,0);
+  assert.equal(cells.length,2);
+  assert.ok(cells.every(q=>q.kind==='roof.table1x1Mono' && Math.abs(q.x)===1));
 });
