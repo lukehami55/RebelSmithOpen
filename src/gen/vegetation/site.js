@@ -26,6 +26,7 @@ export function buildSite(tile) {
   };
   const crop=new Uint8Array(grid.size);
   for (const p of v.farmland ?? []) if (touches(p.box)) fillPolygon(grid,crop,rings(p),1);
+  for (const p of tile.ruralFarmland ?? []) if (touches(p.box)) fillPolygon(grid,crop,rings(p),1);
   lines(v.paths?.filter(p=>!p.bridge),p=>(p.width ?? 2)/2+.5,PAVED);
   lines(v.roads?.filter(r=>!r.bridge && !r.tunnel),r=>(r.width?r.width/2:HALF_WIDTH[r.cls] ?? 4)+.6,PAVED);
   polygons(v.parking,PAVED);
@@ -37,6 +38,7 @@ export function buildSite(tile) {
   polygons((tile.playOutlines ?? []).filter(p=>touches(p.box)),PLAY);
   lines(v.streams,l=>/river|canal/.test(l.kind)?4:1.2,WATER);
   polygons(v.water,WATER);
+  polygons(tile.ruralShoreOutlines,WATER);
   polygons(v.pools,WATER);
   // Ballast and the swept way beside it.
   lines(v.rails?.filter(r=>!r.bridge && !r.tunnel && !/subway|monorail/.test(r.kind ?? '')),()=>3.4,RAIL);

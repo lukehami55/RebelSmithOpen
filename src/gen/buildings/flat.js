@@ -40,6 +40,7 @@ export const CLAD_WALL=[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete];
 
 /** Horizontal polygon with holes. up=false makes a ceiling. */
 export function cap(b,ring,holes,y,colour,extra,up=true,frame=null) {
+  if (up && b.readDecks) b.readDecks.push({outer:ring,holes,y,slope:0,angle:frame?.angle ?? 0});
   const flat=[],starts=[];
   for (const p of ring) flat.push(p[0],p[1]);
   for (const h of holes) {starts.push(flat.length/2);for (const p of h) flat.push(p[0],p[1]);}
@@ -112,20 +113,41 @@ export function roofSpots(ring,frame,random,{count,margin=3,avoid=[],holes=[]}) 
   }
   return out;
 }
+const occupiedDecks=new WeakMap();
+export function coveredByRoofPiece(pieces,ring,y,x,z) {
+  if (!pieces?.length) return false;
+  let rings=occupiedDecks.get(pieces);
+  if (!rings) occupiedDecks.set(pieces,rings=new WeakMap());
+  let deck=rings.get(ring);
+  if (!deck || deck.y!==y) {
+    const observed=pieces.filter(q=>Math.abs((q.y ?? Infinity)-y)<2 && inside(q.x,q.z,ring));
+    deck={y,observed,replaced:observed.some(q=>/^roof\.(hvac|cooling)/.test(q.kind))};
+    rings.set(ring,deck);
+  }
+  return deck.replaced || deck.observed.some(q=>{
+    const c=Math.cos(q.angle),s=Math.sin(q.angle),dx=x-q.x,dz=z-q.z;
+    return Math.abs(dx*c+dz*s)<q.w/2+1.25 && Math.abs(dz*c-dx*s)<q.d/2+1.25;
+  });
+}
 export function rooftopUnits(sink,p,ring,y,random,{per=260,max=14,min=1,size=1,avoid=[]}={}) {
   const A=Math.abs(area(ring));
   if (A<55) return;
   const frame=p.reg.frame,count=Math.min(max,Math.max(min,Math.round(A/per)));
+  const emit=(kind,x,y,z,...args)=>{
+    if (p.roofPhoto && !p.roofPhoto.color(x,z)) return;
+    if (p.deferredUnits) p.deferredUnits.push({kind,x,y,z,args,ring});
+    else if (!coveredByRoofPiece(p.roofPieces,ring,y,x,z)) sink.instance(kind,x,y,z,...args);
+  };
   const margin=Math.min(3.2,Math.sqrt(A)*.16),spots=roofSpots(ring,frame,random,{count,margin,avoid,holes:p.b.holes ?? []});
   const yaw=-frame.angle+(random()<.5?0:Math.PI/2);
   const tint=.85+random()*.3;
   for (const s of spots) {
     const [x,z]=frame.world(s.u,s.v),k=size*(.8+random()*.5);
-    if (random()<.82) sink.instance('bldgRTU',x,y,z,yaw+(random()<.15?Math.PI:0),2.2*k,1.25*k,1.5*k,0,[tint,tint,tint]);
-    else sink.instance('bldgFan',x,y,z,0,k,k,k);
+    if (random()<.82) emit('bldgRTU',x,y,z,yaw+(random()<.15?Math.PI:0),2.2*k,1.25*k,1.5*k,0,[tint,tint,tint]);
+    else emit('bldgFan',x,y,z,0,k,k,k);
   }
   const loc=roofSpots(ring,frame,random,{count:Math.min(10,Math.round(A/140)),margin:1.4,avoid,holes:p.b.holes ?? []});
-  for (const s of loc) {const [x,z]=frame.world(s.u,s.v);sink.instance(random()<.75?'bldgPipe':'bldgFan',x,y,z,0,1.3,1.6,1.3);}
+  for (const s of loc) {const [x,z]=frame.world(s.u,s.v);emit(random()<.75?'bldgPipe':'bldgFan',x,y,z,0,1.3,1.6,1.3);}
 }
 /** Simple box on a roof (penthouse, stair), in the building frame. */
 export function roofBox(sink,p,u,v,w,d,y0,y1,code,colour,roofColour,roofCode,seed) {

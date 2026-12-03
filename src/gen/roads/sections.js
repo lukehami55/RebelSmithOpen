@@ -107,11 +107,11 @@ const blend=(own,a,b,j,s,length)=>{
 };
 
 /** A lane's line where its piece changes toward its neighbours. points: a trimmed stretch that begins `from` along the edge, in the lane's direction. */
-export function easedLane(edge,points,offset,dir,index,from,plain) {
+export function easedLane(edge,points,offset,dir,index,from,plain,flare=null) {
   const j=joins(edge),list=dir==='f'?'forward':'backward',a=j.a?.lanes?.[list][index] ?? null,b=j.b?.lanes?.[list][index] ?? null;
   if (!(j.a?.reach && a!==null) && !(j.b?.reach && b!==null)) return plain(points,offset);
   return samples(points,2).map(p=>{
-    const s=dir==='f'?from+p.s:edge.length-from-p.s,o=blend(offset,a,b,j,s,edge.length);
+    const s=dir==='f'?from+p.s:edge.length-from-p.s,o=blend(offset,a,b,j,s,edge.length)+(flare?Math.sign(offset)*flare(edge,s):0);
     return [p.x-p.dz*o,p.z+p.dx*o];
   });
 }

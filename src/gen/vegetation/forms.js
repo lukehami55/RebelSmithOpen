@@ -1,3 +1,4 @@
+import {cropForms} from './crop-forms.js';
 // Every plant form and its geometry tiers (pure). FORM_SIZE in species.js holds
 // the nominal sizes; instances scale from them.
 import {FORM_SIZE} from './species.js';
@@ -46,6 +47,7 @@ function conifer(name) {
 const two=(near,far)=>({near,far});
 
 const BUILD={
+  ...Object.fromEntries(Object.entries(cropForms()).map(([k,v])=>[k,v.build])),
   cypress(H,R) {
     const s={H,R,seed:163,bark:'barkRough'};
     return {near:columnar(s,150,.19,'twigCedar'),mid:columnar(s,60,.25,'clumpCedar'),far:columnar(s,22,.38,'clumpCedar')};

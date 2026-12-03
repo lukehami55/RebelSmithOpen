@@ -309,7 +309,9 @@ function solid(p) {
 const G={maple:[90,114,56],oak:[86,106,56],oval:[88,112,58],fine:[100,122,60],birch:[104,126,62],narrow:[100,120,82],spruce:[78,106,72],pine:[92,116,68],
   cedar:[80,108,56],pinnate:[116,134,74],shrub:[84,114,50]};
 
+import {cropPainters} from './crop-paint.js';
 export const PAINTERS={
+  ...cropPainters,
   twigMaple:twig({shape:'maple',length:40,width:23,colour:G.maple,shoots:13,per:13}),
   twigOak:twig({shape:'oak',length:40,width:17,colour:G.oak,shoots:13,per:14}),
   twigOval:twig({shape:'oval',length:36,width:14,colour:G.oval,shoots:13,per:14}),

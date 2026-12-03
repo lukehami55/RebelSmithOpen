@@ -136,6 +136,12 @@ export function planSplash(obs) {
   const swirl={outer:circleRing(...f.at(f.hu*.2,0),Math.min(f.hu,f.hv)*.38,24),holes:[]};
   if (centre && area>90) {const q=r.regions.shift();r.regions.unshift(...cut(q,swirl).map(s=>({...q,...s})),{...q,...swirl,finish:main==='splash-blue'?'splash-sand':'splash-blue'});}
   const kinds=['play.sprayArch','play.sprayPost','play.sprayFlower','play.sprayBucket'],want=Math.max(3,Math.min(9,Math.round(area/26))),placed=[];
+  for (const blob of obs.blobs ?? []) {
+    if (placed.length>=want || !blob.hue || blob.area>14 || depthInside(blob.x,blob.z,shape)<1.4 ||
+      placed.some(q=>Math.hypot(q[0]-blob.x,q[1]-blob.z)<2.6)) continue;
+    placed.push([blob.x,blob.z]);
+    r.pieces.push({kind:blob.long>2.2?'play.sprayArch':'play.sprayFlower',x:blob.x,z:blob.z,yaw:yawX(blob.ux,blob.uz),variant:r.scheme,r:.2,h:2.2});
+  }
   for (let k=0;k<80 && placed.length<want;k++) {
     const [x,z]=f.at((random()*2-1)*f.hu,(random()*2-1)*f.hv);
     if (depthInside(x,z,shape)<2 || placed.some(q=>Math.hypot(q[0]-x,q[1]-z)<2.6)) continue;

@@ -4,6 +4,7 @@ import * as clip from '../ground/clip.js';
 import {PLAY_SCHEMES,SCHEMES,colourClass} from './palette.js';
 import {lineDistance} from './geometry.js';
 import {samples} from '../../core/line.js';
+import {readExposed,blobHue} from './read-play-pieces.js';
 import {components,patch} from './evidence.js';
 
 const STEP=.5;
@@ -52,7 +53,7 @@ export function readPlayground(tile,p) {
   const shape={outer:p.outer,holes:p.holes ?? []},frame=rectFrame(p.outer),area=areaOf(shape);
   const mapped=tile.vectors.landmarks.filter(f=>f.profile==='play-equipment' && f.point && insideShape(...f.point,shape))
     .map(f=>({x:f.point[0],z:f.point[1],equipment:f.equipment}));
-  const base={id:String(p.id),shape,frame,area,finish:finishOf('none',null,tile.region),zones:[],blobs:[],hues:{},mapped,region:tile.region,seen:false,...approach(tile,frame,shape)};
+  const base={id:String(p.id),shape,frame,area,finish:finishOf('none',null,tile.region),zones:[],blobs:[],hues:{},mapped,region:tile.region,seen:false,canopy:tile.streetPlan?.shade.some(c=>insideShape(c.x,c.z,shape)),...approach(tile,frame,shape)};
   if (frame.hu<3 || frame.hv<2 || area<30) return null;
   const look=patch(tile,frame,frame.hu,frame.hv,STEP);
   if (!look) return base;
@@ -105,11 +106,12 @@ export function readPlayground(tile,p) {
     const rgb=[look.rgb[o*3],look.rgb[o*3+1],look.rgb[o*3+2]],sat=(Math.max(...rgb)-Math.min(...rgb))/(Math.max(...rgb)+1),cls=colourClass(rgb);
     if (look.lum[o]>46 && (LOUD.has(cls) && sat>(cls==='red' || cls==='orange'?.34:cls==='yellow'?.4:.2) || cls==='green' && sat>.26 && look.ndvi[o]<.04)) base.hues[cls]=(base.hues[cls] ?? 0)+1;
   }
+  base.slides=readExposed(look,mask,frame);
   base.blobs=components(mask,cols,rows,STEP,{min:5,origin:[-frame.hu,-frame.hv]}).filter(b=>b.fill>.3 || b.area<40).slice(0,14).map(b=>{
     const [x,z]=frame.at(b.u,b.v);
     let dark=0;
     for (const o of b.cells) if (look.lum[o]<70) dark++;
-    return {x,z,ux:frame.ux*b.ux-frame.uz*b.uz,uz:frame.uz*b.ux+frame.ux*b.uz,long:b.long,short:b.short,area:b.area,dark:dark/b.cells.length};
+    return {x,z,hue:blobHue(look,b.cells),confidence:b.fill*(1-dark/b.cells.length),ux:frame.ux*b.ux-frame.uz*b.uz,uz:frame.uz*b.ux+frame.ux*b.uz,long:b.long,short:b.short,area:b.area,dark:dark/b.cells.length};
   });
   return base;
 }

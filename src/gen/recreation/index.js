@@ -8,6 +8,8 @@ import {overlaps} from '../../data/geography.js';
 import {boundsOf,circleRing} from './geometry.js';
 import {readRecreation} from './read.js';
 import {planFurniture,planRecreation} from './plan.js';
+import {ridingMeshes} from './skate.js';
+import {mergePackets} from '../ground/mesh.js';
 import {assemble} from './assemble.js';
 import {planeOf} from './grade.js';
 
@@ -37,8 +39,12 @@ export function generateRecreation(tile) {
   const plan=recreationPlan(tile),furniture=planFurniture(tile,plan),near=plan.recipes.filter(r=>touches(r,tile.bounds)).map(r=>offPavement(r,tile));
   // Where later kits must not plant: playing surfaces, mapped or found.
   tile.playOutlines=plan.recipes.filter(r=>/field|golf|diamond|track/.test(r.kind)).flatMap(r=>[...(r.kind==='field' && r.outline?[r.outline]:[]),...r.regions.map(g=>({outer:g.outer,holes:g.holes ?? []}))])
-    .concat(plan.recipes.filter(r=>r.kind==='disc').flatMap(r=>r.pieces.map(p=>({outer:circleRing(p.x,p.z,p.kind==='golf.discTee'?4.4:3.8,14),holes:[]})))).map(p=>({...p,box:boundsOf(p.outer)}));
+    .concat(plan.recipes.filter(r=>r.kind==='disc').flatMap(r=>r.pieces.map(p=>({outer:circleRing(p.x,p.z,p.kind==='golf.discTee'?4.4:3.8,14),holes:[]})))).map(p=>({...p,box:boundsOf(p.outer)})).concat(tile.kitOutlines ?? []);
   const out=assemble([...near,furniture],tile);
+  const riding=near.flatMap(r=>ridingMeshes(r,tile));
+  if (riding.length) out.meshes.push(mergePackets(riding));
+  out.meta.observedLapLanes=near.flatMap(r=>r.pools ?? []).reduce((n,p)=>n+(p.observed?.count ?? 0),0);
+  out.meta.bowls=near.reduce((n,r)=>n+(r.bowls?.length ?? 0),0);
   out.meta.pitches=auditPitches(tile,plan);
   return out;
 }

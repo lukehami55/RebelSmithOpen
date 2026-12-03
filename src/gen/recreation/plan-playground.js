@@ -2,6 +2,7 @@
 // ordinary arrangement for the area. Use zones never overlap and stay inside the border.
 import {hashPoint,rng} from '../../core/rng.js';
 import {boundsOf,boxInside,boxesOverlap,cut,depthInside,grow,insideShape,makeFrame,yawX,yawZ,areaOf} from './geometry.js';
+import {schemeSlot} from './read-play-pieces.js';
 import {schemeFor} from './read-playground.js';
 import {runFence} from './fence.js';
 import {planStructure,structurePieces} from './plan-structure.js';
@@ -88,14 +89,15 @@ export function planPlayground(obs) {
   };
   function place(slot,wish=null,reach=Infinity) {
     const [kind,n=1,toddler=false]=slot,axes=axesOf(wish);
+    const localScheme=wish?.hue?schemeSlot(wish.hue,kind==='swing'?0:2,scheme):scheme;
     if (kind==='structure') {
       for (let size=n,tries=0;size>=2;tries++,size-=tries%3?0:1) {
         const seed=Math.floor(random()*1e9);
-        const s=planStructure({decks:size,aspect:wish?.long?Math.max(1,Math.min(3,wish.long/wish.short)):1.7,toddler,shaded:shade,random:rng(seed),limit:wish?.long && n>3?[Math.max(2.6,wish.long*.6),Math.max(2.6,wish.short*.7)]:null});
+        const s=planStructure({observed:Boolean(wish?.hue),decks:size,aspect:wish?.long?Math.max(1,Math.min(3,wish.long/wish.short)):1.7,toddler,shaded:shade,random:rng(seed),limit:wish?.long && n>3?[Math.max(2.6,wish.long*.6),Math.max(2.6,wish.short*.7)]:null});
         const cu=(s.box.u0+s.box.u1)/2,cv=(s.box.v0+s.box.v1)/2,hu=(s.box.u1-s.box.u0)/2,hv=(s.box.v1-s.box.v0)/2;
         const ok=attempt((x,z,ux,uz)=>{
           const f=makeFrame(x,z,ux,uz).shift(-cu,-cv);
-          return {body:{x,z,ux,uz,hu,hv,structure:true},zone:[1.1,1.1],pieces:()=>structurePieces(s,f,scheme)};
+          return {body:{x,z,ux,uz,hu,hv,structure:true},zone:[1.1,1.1],pieces:()=>structurePieces(s,f,localScheme)};
         },wish,axes,reach);
         if (ok) return true;
       }
@@ -103,21 +105,38 @@ export function planPlayground(obs) {
     }
     if (kind==='swing') {
       for (let bays=n;bays>=1;bays--) {
-        const spec=PLAY.swing,hu=spec.hu*bays+.05;
-        if (attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu,hv:spec.hv},zone:spec.zone,pieces:()=>Array.from({length:bays},(_,k)=>{
-          const [px,pz]=makeFrame(x,z,ux,uz).at((k-(bays-1)/2)*3.4,0);
-          return {kind:bays>1 && k===bays-1?'play.swingToddler':'play.swingBay',x:px,z:pz,yaw:yawX(ux,uz),variant:scheme,box:[1.7,.2],h:2.4,open:true};
+        const spec=PLAY.swing,sx=wish?.long?Math.max(.82,Math.min(1.3,wish.long/(3.4*bays))):1;
+        const sz=wish?.short?Math.max(.8,Math.min(1.3,wish.short/2.2)):1,hu=spec.hu*bays*sx+.05;
+        if (attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu,hv:spec.hv*sz},zone:spec.zone,pieces:()=>Array.from({length:bays},(_,k)=>{
+          const [px,pz]=makeFrame(x,z,ux,uz).at((k-(bays-1)/2)*3.4*sx,0);
+          return {kind:bays>1 && k===bays-1?'play.swingToddler':'play.swingBay',x:px,z:pz,yaw:yawX(ux,uz),variant:localScheme,sx,sz,box:[1.7*sx,.2*sz],h:2.4,open:true};
         })}),wish,axes,reach)) return true;
       }
       return false;
     }
-    const spec=PLAY[kind],k=kind==='sandbox'?3.2:1;
-    return attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu:spec.hu,hv:spec.hv},zone:spec.zone,pieces:()=>[{kind:'play.'+kind,x,z,yaw:yawX(ux,uz),variant:scheme,sx:k,sz:k,box:[spec.hu*.8,spec.hv*.8],h:kind==='boulder'?1.1:1.4,open:!/spinner|boulder|playHouse/.test(kind),r:/springRider|seesaw/.test(kind)?.35:0}]}),wish,axes,reach);
+    const spec=PLAY[kind],k=kind==='sandbox'?3.2:1,observed=wish?.long && /monkeyBars|dome|netTower|balanceBeam/.test(kind);
+    const longZ=spec.hv>spec.hu,sx=observed?Math.max(.78,Math.min(1.35,(longZ?wish.short:wish.long)/(spec.hu*2))):1;
+    const sz=observed?Math.max(.78,Math.min(1.35,(longZ?wish.long:wish.short)/(spec.hv*2))):1;
+    if (observed && longZ) axes.reverse();
+    return attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu:spec.hu*sx,hv:spec.hv*sz},zone:spec.zone,pieces:()=>[{kind:'play.'+kind,x,z,yaw:yawX(ux,uz),variant:localScheme,sx:k*sx,sz:k*sz,box:[spec.hu*.8*sx,spec.hv*.8*sz],h:kind==='boulder'?1.1:1.4,open:!/spinner|boulder|playHouse/.test(kind),r:/springRider|seesaw/.test(kind)?.35:0}]}),wish,axes,reach);
   }
 
   const counts={};
   const note=kind=>{counts[kind]=(counts[kind] ?? 0)+1;};
   const most={structure:area>520?3:area>240?2:1,swing:area>400?2:1,springRider:3,spinner:1,dome:1,basketSwing:1,boulder:2,music:1,netTower:1,playHouse:1,seesaw:2,monkeyBars:1,balanceBeam:1};
+  for (const slide of obs.slides ?? []) {
+    const {length,width,ux,uz,hue}=slide,height=Math.min(2.2,Math.max(.9,length*.42));
+    const body={x:slide.x-ux*.85,z:slide.z-uz*.85,ux,uz,hu:length/2+1.87,hv:Math.max(.69,width/2)*(length>4.7 && width<=1.05?1.18:1)};
+    if (!fits(body,[1.2,1])) continue;
+    placed.push({...body,zone:[1.2,1]});
+    const x=slide.x-ux*(length/2+.6),z=slide.z-uz*(length/2+.6),yaw=yawZ(ux,uz),variant=schemeSlot(hue,2,scheme),id='slide'+placed.length;
+    const chute=width>1.05?'slideDouble':length>4.7?'slideBanked':length>3.6?'slideWave':'slideStraight';
+    pieces.push({kind:'play.posts',x,z,yaw,sy:height+1,variant,id},{kind:'play.deck',x,z,yaw,dy:height,box:[.6,.6],h:height,id,variant},
+      {kind:'play.'+chute,x:x+ux*.6,z:z+uz*.6,yaw,sx:width/(chute==='slideDouble'?1.3:chute==='slideBanked'?.94:.72),sz:length/2.5,sy:height/1.2,variant,id},
+      {kind:'play.stairs',x:x-ux*.6,z:z-uz*.6,yaw:yaw+Math.PI,sz:1,sy:height/1.2,variant,id});
+    for (const s of [-1,1]) pieces.push({kind:'play.rail',x:x-uz*s*.6,z:z+ux*s*.6,yaw:yaw+s*Math.PI/2,dy:height,id,variant});
+    note('structure');
+  }
   for (const m of obs.mapped) {const slot=MAPPED[m.equipment];if (slot && place(slot,m,4)) note(slot[0]);}
   // On a small pad the structure is the playground: it goes down before anything can crowd it out.
   if (!counts.structure && area<170 && (place(['structure',3],obs.blobs[0] ?? null) || place(['structure',2]))) note('structure');
@@ -134,7 +153,7 @@ export function planPlayground(obs) {
     if (have>=want || crowded() && have) continue;
     if (place(slot)) note(slot[0]);
   }
-  if (shade) {
+  if (shade && !obs.canopy) {
     const s=placed.find(p=>p.structure);
     if (s) pieces.push({kind:'play.shadeSail',x:s.x,z:s.z,yaw:yawX(s.ux,s.uz),variant:scheme,h:3,r:0});
   }

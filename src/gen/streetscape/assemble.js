@@ -1,0 +1,152 @@
+import {grow,cut,rectFrame,insideShape,makeFrame} from '../recreation/geometry.js';
+import {assemble} from '../recreation/assemble.js';
+import {pointAt,project} from '../../core/line.js';
+import {overlaps} from '../../data/geography.js';
+import {sitesOf} from '../../data/sites.js';
+import {neighbours} from '../roads/gores.js';
+import {laneOffsets} from '../roads/offsets.js';
+import {paintGores} from '../roads/gore-paint.js';
+import {Paint,WHITE,YELLOW} from '../roads/markings.js';
+import {cycleTracks,paintTracks} from './cycle-tracks.js';
+import {schoolLegend} from './paint.js';
+import {reliefMesh} from './relief.js';
+import {islandHeight} from './islands.js';
+import {shadePieces,standPieces} from './forms.js';
+import {mergePackets} from '../ground/mesh.js';
+import {polygonRegion,intersect,fromRing} from '../ground/clip.js';
+import {lightness} from '../recreation/palette.js';
+
+export function assembleIsland(i,tile,paint,relief,pieces) {
+  const f=rectFrame(i.outer),at=(x,z)=>islandHeight(i,x,z),base=tile.field?.base ?? tile.height;
+  const room=tile.regions?.flats?.find(g=>g.kind==='island' && g.finish===i.fill)?.region ?? (tile.regions?[]:null);
+  const inner=i.apron && !i.paint?grow(i,-i.apron):[],top=inner.length?inner:[i];
+  const push=(s,finish)=>{const m=reliefMesh(tile,s,finish,at,1,room,base);if (m) relief.push(m);};
+  if (!i.paint) for (const s of top) push(s,i.fill);
+  if (inner.length) for (const s of cut(i,...inner)) push(s,i.apronFinish ?? (i.form==='roundabout'?'pavers':'concrete'));
+  if (i.paint) {
+    const region=polygonRegion([i]);
+    for (let u=-f.hu-f.hv;u<f.hu+f.hv;u+=i.pitch) {
+      const stripe={outer:[[u-f.hv,-f.hv],[u-f.hv+.26,-f.hv],[u+f.hv+.26,f.hv],[u+f.hv,f.hv]].map(q=>f.at(...q))};
+      for (const path of intersect(region,polygonRegion([stripe]))) {
+        const pts=fromRing(path),c=pts[0];
+        paint.polygon(c,1,0,pts.map(([x,z])=>[x-c[0],z-c[1]]),(i.colour ?? (i.form==='median'?'yellow':'white'))==='yellow'?YELLOW:WHITE);
+      }
+    }
+  }
+  if (i.form==='roundabout' && !i.paint && f.hv>3) {
+    const arms=new Set();
+    for (const e of tile.network?.edges ?? []) if (!e.roundabout && (!e.oneway || e.b?.edges.some(a=>a.edge?.roundabout))) for (const n of e.oneway?[e.b]:[e.a,e.b]) {
+      const d=Math.hypot(n.x-i.x,n.z-i.z);
+      if (arms.has(n.key) || tile.regions && !n.edges.some(a=>a.edge.roundabout) || n.edges.length<3 || d>f.hu+18 || d<f.hv) continue;
+      arms.add(n.key);
+      const dx=(n.x-i.x)/d,dz=(n.z-i.z)/d;
+      for (let r=d;r>1;r-=.5) {
+        const x=i.x+dx*r,z=i.z+dz*r;
+        if (!inner.some(s=>insideShape(x,z,s))) continue;
+        pieces.push({kind:'street.chevron',x,z,y:base(x,z)+at(x,z),yaw:Math.atan2(dx,dz),r:.07,h:1.8});break;
+      }
+    }
+  }
+  const count=i.form==='roundabout'?5:Math.floor(f.hu*2/3.5);
+  if (i.planting && f.hv>1.1) for (let k=0;k<count;k++) {
+    const p=i.form==='roundabout'?f.at(f.hu*.37*Math.cos(k*2.4),f.hv*.37*Math.sin(k*2.4)):f.at(((k+.5)/count-.5)*f.hu*1.65,0);
+    const c=tile.imagery?.color(...p);
+    if (c && lightness(c)<92 && insideShape(...p,i)) pieces.push({kind:'street.shrub',x:p[0],z:p[1],y:base(...p)+at(...p),r:.3,h:.68});
+  }
+}
+export function calmingSurface(tile,paint,relief,q,{tag,length,width,height}) {
+  const f=makeFrame(q.x,q.z,q.dx,q.dz),hu=length/2,hv=width/2,shape={outer:f.rect(-hu,-hv,hu,hv),holes:[]};
+  const table=/table|crossing/.test(tag);
+  const offset=(x,z)=>{
+    const t=Math.min(1,Math.abs(f.local(x,z)[0])/hu);
+    return .012+height*(table?Math.min(1,(1-t)/.6):.5+.5*Math.cos(t*Math.PI));
+  };
+  const m=reliefMesh(tile,shape,'asphalt',offset,Math.min(.5,hu/3));
+  if (m) relief.push(m);
+  paint.over=(x,z)=>tile.height(x,z)+offset(x,z);
+  for (let r=-hv+.55;r<hv-.3;r+=1.1) {
+    const stripe=tag==='raised_crossing'?[[-hu*.4,r-.29],[hu*.4,r-.29],[hu*.4,r+.29],[-hu*.4,r+.29]]:[[0,r-.28],[hu*.76,r],[0,r+.28]];
+    paint.polygon([q.x,q.z],q.dx,q.dz,stripe,WHITE);
+  }
+  paint.over=null;
+}
+export function shoulderRumbles(paint,e,pitch=1.15) {
+  const offsets=e.lanes?laneOffsets(e):null;
+  const lanes=offsets?[...offsets.forward,...offsets.backward.map(o=>-o)]:[];
+  for (const side of offsets?[-1,1]:[1]) {
+    const r=(e.half-.42)*side;
+    if (offsets && Math.max(...lanes.map(o=>side*o))+offsets.width/2>e.half-.68) continue;
+    for (let s=e.trimA+2;s<e.length-e.trimB;s+=pitch) {
+      const p=pointAt(e.points,s);
+      if (paint.covered?.(p.x-p.dz*r,p.z+p.dx*r,p.dx,p.dz,true)) continue;
+      paint.polygon([p.x,p.z],p.dx,p.dz,[[-.09,r-.15],[.09,r-.15],[.09,r+.15],[-.09,r+.15]],[.13,.13,.13]);
+    }
+  }
+}
+
+function calms(tile,paint,relief) {
+  const calms=[];
+  for (const s of sitesOf(tile,'street')) {
+    const p=s.point ?? (s.outer && [rectFrame(s.outer).x,rectFrame(s.outer).z]) ?? s.points?.[0];
+    if (p) calms.push({p,tag:s.raw?.traffic_calming ?? s.cls});
+  }
+  for (const e of tile.network.edges) if (e.streetTags?.traffic_calming || e.streetTags?.['crossing:raised']==='yes') {
+    const p=pointAt(e.points,e.length/2);
+    calms.push({p:[p.x,p.z],tag:e.streetTags['crossing:raised']==='yes'?'raised_crossing':e.streetTags.traffic_calming});
+  }
+  const existing=[];
+  for (const {p,tag} of calms) {
+    if (!/^(speed_)?(table|hump|bump|raised_crossing|cushion)$/.test(tag)) continue;
+    const hit=tile.network.edges.filter(e=>!e.bridge && overlaps(e.box,[...p,...p],e.half+1)).map(e=>({e,q:project(e.points,...p)})).filter(({e,q})=>q && q.distance<e.half && !e.freeway).sort((a,b)=>a.q.distance-b.q.distance)[0];
+    if (!hit || existing.some(q=>Math.hypot(q.x-hit.q.x,q.z-hit.q.z)<4)) continue;
+    const {e,q}=hit;
+    const length=/table|crossing/.test(tag)?6.8:tag.includes('bump')?1:3.6;
+    calmingSurface(tile,paint,relief,q,{tag,length,width:2*e.half-.6,height:.11});
+    existing.push(q);
+  }
+  return existing.length;
+}
+
+export function assembleStreet(tile,plan) {
+  const pieces=[],relief=[],meta={},paint=new Paint(tile.bounds,tile.field);
+  for (const o of plan.shade) {
+    const f=makeFrame(o.x,o.z,o.ux,o.uz,o.width/2,o.depth/2);
+    if (!o.buildingId && f.rect(-f.hu,-f.hv,f.hu,f.hv).some(q=>['road','parking','water','building','driveway'].includes(tile.surfaceAt(...q)))) continue;
+    pieces.push(...shadePieces(o,tile.height(o.x,o.z),tile.height));
+  }
+  for (const o of plan.stands) pieces.push(...standPieces(o));
+  for (const p of tile.vectors.landmarks ?? []) if (p.kind==='information_board' && p.point) {
+    const [x,z]=p.point;
+    if (['road','water','building','parking','driveway'].includes(tile.surfaceAt(x,z))) continue;
+    const path=(tile.vectors.paths ?? []).filter(w=>overlaps(w.box,[x,z,x,z],8)).map(w=>project(w.points,x,z)).filter(Boolean).sort((a,b)=>a.distance-b.distance)[0];
+    const yaw=Number.isFinite(p.orientation)?Math.PI-p.orientation*Math.PI/180:path?Math.atan2(path.x-x,path.z-z):0;
+    pieces.push({kind:'street.noticeboard',x,z,yaw,box:[.95,.12],h:2});
+  }
+  for (const i of tile.streetIslands ?? []) {assembleIsland(i,tile,paint,relief,pieces);meta[i.form]=(meta[i.form] ?? 0)+1;}
+  for (const e of tile.network.edges) {
+    if (!overlaps(e.box,tile.bounds,e.half+4)) continue;
+    for (const band of e.streetBands ?? []) if (band.separator) {
+      const curb=/kerb|curb|barrier/.test(band.separator),o=(e.half-(band.inset ?? .12)-band.width-band.buffer/2)*band.side;
+      for (let s=e.trimA+3;s<e.length-e.trimB-3;s+=curb?3.1:6) {
+        const p=pointAt(e.points,s),x=p.x-p.dz*o,z=p.z+p.dx*o;
+        if (tile.surfaceAt(x,z)==='road') pieces.push({kind:curb?'street.separator':'street.flexPost',variant:3,x,z,yaw:Math.atan2(-p.dz,p.dx),box:curb?[1,.15]:[.06,.06],h:curb?.14:.84});
+      }
+    }
+    if (e.streetTags?.school_zone==='yes' && e.length>35) {
+      const p=pointAt(e.points,e.length*.35),o=e.oneway?0:e.half*.5;
+      schoolLegend(paint,{...p,x:p.x-p.dz*o,z:p.z+p.dx*o});
+    }
+    if (!e.bridge && !e.link && (e.streetTags?.rumble_strip==='yes' || e.freeway || e.rural && e.rank>=6 && e.measured && e.half>5)) {
+      paint.covered=neighbours(e,tile.network.edges);shoulderRumbles(paint,e);paint.covered=null;
+    }
+  }
+  for (const strip of tile.streetTransit ?? []) paint.ribbon(strip.points,0,strip.width,[.50,.13,.09]);
+  const tracks=cycleTracks(tile);paintTracks(paint,tracks,tile);
+  meta.cycleTrackMarks=tracks.filter(p=>paint.inside(p.x,p.z)).length;
+  meta.goreStripes=paintGores(tile,paint);meta.calming=calms(tile,paint,relief);
+  const out=assemble([{kind:'streetscape',id:tile.key,pieces,paint:[],fences:[]}],tile),marks=paint.packet();
+  if (relief.length) out.meshes.push(mergePackets(relief));
+  if (marks) out.meshes.push(marks);
+  out.meta={...meta,shade:plan.shade.length,stands:plan.stands.length,bands:tile.network.edges.reduce((n,e)=>n+(e.streetBands?.length ?? 0),0)};
+  return out;
+}

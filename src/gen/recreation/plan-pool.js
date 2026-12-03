@@ -42,7 +42,7 @@ export function readApron(tile,ring,limit=7) {
 }
 
 /** input: {id, ring, public, apron:{width,l}, avoid:[shapes], region, cage} */
-export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=true,furnish=true}) {
+export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=true,furnish=true,swim={}}) {
   const {ring,frame:f,box}=poolOutline(source),shape={outer:ring,holes:[]},area=areaOf(shape),random=rng(hashPoint(f.x,f.z,71)),pieces=[],paint=[],fences=[];
   const width=Math.max(isPublic?2.4:1.1,Math.min(isPublic?7:2.6,apron?.width ?? (isPublic?3.5:1.8)));
   const tone=apron?.l ?? 150,finish=isPublic?'concrete':tone>172?'cooldeck':random()<(region?.warm?.5:.3)?'pavers':'concrete';
@@ -65,11 +65,23 @@ export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=tr
     else ladder(-.9,.15,'site.handRail');
   }
   // Lap lanes: tiles on the floor, floats on top.
-  const lanes=isPublic && box && f.hu>10.5 && f.hv>4.5?Math.floor(f.hv*2/2.2):0;
+  const observed=swim.lanes,g=observed?makeFrame(observed.x,observed.z,observed.ux,observed.uz,observed.hu,observed.hv):f;
+  const lanes=observed?.count ?? (isPublic && box && f.hu>10.5 && f.hv>4.5?Math.floor(f.hv*2/2.2):0);
   const lap=[];
-  for (let k=0;k<lanes;k++) lap.push({points:[f.at(-f.hu+1.6,-f.hv+(k+.5)*f.hv*2/lanes),f.at(f.hu-1.6,-f.hv+(k+.5)*f.hv*2/lanes)],width:.25,color:'blue'});
-  if (!isPublic && box && f.hu>5 && random()<.22) {const [x,z]=f.at(-f.hu-1.1,0);if (onDeck(x,z,.1)) pieces.push({kind:'site.diveBoard',x,z,yaw:yawZ(f.ux,f.uz),r:.3,h:.7});}
-  else if (f.hu>4.5 && random()<(isPublic?.45:.1)) {const [x,z]=f.at(f.hu*.2,-f.hv-.9);if (onDeck(x,z,.1)) pieces.push({kind:'site.poolSlide',x,z,yaw:toward(x,z,...f.at(f.hu*.2,0)),r:.5,h:2});}
+  for (let k=0;k<lanes;k++) {
+    const v=observed?observed.first+k*observed.pitch:-g.hv+(k+.5)*g.hv*2/lanes;
+    lap.push({points:[g.at(-g.hu+1.6,v),g.at(g.hu-1.6,v)],width:observed?.width ?? .25,color:observed?'black':'blue'});
+  }
+  for (const block of swim.blocks ?? []) if (onDeck(block.x,block.z,.2)) pieces.push({...block,kind:'aquatic.block',box:[.34,.36],h:.6});
+  for (const board of swim.boards ?? []) if (onDeck(board.x,board.z,.1)) pieces.push({...board,kind:'site.diveBoard',r:.3,h:.7});
+  for (const q of swim.slides ?? []) {
+    if (avoid.some(s=>insideShape(q.x,q.z,s))) continue;
+    pieces.push({...q,kind:'aquatic.'+q.form,sx:q.width/1.32,sy:q.height/4.5,sz:q.length/10,r:.13,h:q.height},
+      {...q,x:q.x-Math.sin(q.yaw)*.9,z:q.z-Math.cos(q.yaw)*.9,kind:'aquatic.tower',sy:q.height/4.5,box:[.93,.93],h:q.height});
+  }
+  const freeRim=!swim.slides?.length && !swim.boards?.length;
+  if (freeRim && !isPublic && box && f.hu>5 && random()<.22) {const [x,z]=f.at(-f.hu-1.1,0);if (onDeck(x,z,.1)) pieces.push({kind:'site.diveBoard',x,z,yaw:yawZ(f.ux,f.uz),r:.3,h:.7});}
+  else if (freeRim && f.hu>4.5 && random()<(isPublic?.45:.1)) {const [x,z]=f.at(f.hu*.2,-f.hv-.9);if (onDeck(x,z,.1)) pieces.push({kind:'site.poolSlide',x,z,yaw:toward(x,z,...f.at(f.hu*.2,0)),r:.5,h:2});}
   if (furnish) {
     // Loungers along the deck look at the water; an umbrella and a table break the row.
     const spots=[],placed=[],want=isPublic?Math.min(18,Math.round(area/14)):2+Math.floor(random()*2);
@@ -92,6 +104,6 @@ export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=tr
     const g=makeFrame(f.x,f.z,f.ux,f.uz,f.hu+width+.2,f.hv+width+.2),r=g.rect(-g.hu,-g.hv,g.hu,g.hv),skips=avoid.flatMap(a=>grow(a,.3));
     for (let k=0;k<4;k++) fences.push(runFence({points:[r[k],r[(k+1)%4]],style:'iron',height:1.5,colour:'black',gate:k===0?{at:.5,width:1.2}:null,skip:(x,z)=>skips.some(a=>insideShape(x,z,a))}));
   }
-  return {kind:'pool',id:String(id),regions,paint,pieces,fences:fences.filter(Boolean),pools:[{ring,depth:isPublic?1.7:1.5,lap}],level:true,outline:deckShape,deckFinish:finish};
+  return {kind:'pool',id:String(id),regions,paint,pieces,fences:fences.filter(Boolean),pools:[{ring,depth:swim.boards?.length?3.6:observed?2:isPublic?1.7:1.5,lap,observed}],level:true,outline:deckShape,deckFinish:finish};
 }
 const pickScheme=f=>[0,2,6,7][hashPoint(f.x,f.z,9)%4];

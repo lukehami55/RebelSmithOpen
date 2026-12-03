@@ -1,0 +1,80 @@
+import {pointAt} from '../../core/line.js';
+import {paintWords,paintArrow} from '../ground/lots/lettering.js';
+
+const WHITE=[.86,.86,.83],GREEN=[.125,.41,.225],RED=[.50,.13,.09];
+const rect=(a,b,l,r)=>[[a,l],[b,l],[b,r],[a,r]];
+
+export function bikeSymbol(paint,p) {
+  const part=s=>paint.polygon([p.x,p.z],p.dx,p.dz,s,WHITE);
+  for (const r of [-.32,.32]) for (let i=0;i<10;i++) {
+    const a=i*Math.PI/5,b=(i+1)*Math.PI/5;
+    part([[.26*Math.sin(a),r+.2*Math.cos(a)],[.26*Math.sin(b),r+.2*Math.cos(b)],[.16*Math.sin(b),r+.12*Math.cos(b)],[.16*Math.sin(a),r+.12*Math.cos(a)]]);
+  }
+  part([[0,-.32],[.34,-.12],[.34,-.04],[0,-.22]]);
+  part([[0,-.02],[.28,-.16],[.33,-.09],[.07,.04]]);
+  part([[0,.32],[.4,.12],[.43,.18],[0,.39]]);
+  part([[.02,-.06],[.31,.13],[.37,.11],[.09,-.13]]);
+  part(rect(.30,.38,-.26,-.07));part(rect(.39,.46,.02,.19));
+}
+
+export function paintBands(paint,e,a,b) {
+  if (b-a<3) return;
+  for (const band of e.streetBands ?? []) {
+    const {width,side,kind,buffer}=band,boundary=side*(e.half-(band.inset ?? .12)-width),o=boundary+side*width*.5;
+    paint.lift=-.006;
+    for (const [from,to] of band.ranges) if (Math.min(b,to)>Math.max(a,from)) paint.ribbon(e.points,o,width,kind==='bus'?RED:GREEN,Math.max(a,from),Math.min(b,to));
+    paint.lift=0;
+    if (kind!=='sharrow') paint.ribbon(e.points,boundary,.14,WHITE,a,b);
+    if (buffer>.2) paint.ribbon(e.points,boundary-side*buffer,.12,WHITE,a,b);
+    if (kind==='shoulder' && !band.symbol) continue;
+    for (let s=a+Math.min(9,(b-a)/2);s<b-2;s+=42) {
+      const q=pointAt(e.points,s),offset=kind==='sharrow'?side*Math.max(1,e.half-2.3):o;
+      const p={x:q.x-q.dz*offset,z:q.z+q.dx*offset,dx:q.dx*(band.direction ?? side),dz:q.dz*(band.direction ?? side)};
+      if (kind==='bus') paintWords(paint,{...p,lines:['BUS'],size:.85},WHITE);
+      else {
+        bikeSymbol(paint,p);
+        if (kind==='sharrow') for (const f of [.9,1.45]) {
+          for (const s of [-1,1]) paint.polygon([p.x,p.z],p.dx,p.dz,[[f,s*.5],[f+.38,0],[f+.38,-s*.13],[f-.12,s*.45]],WHITE);
+        }
+        else paintArrow(paint,{...p,x:p.x+p.dx*2.2,z:p.z+p.dz*2.2},WHITE);
+      }
+    }
+  }
+}
+
+export function crosswalk(paint,p,half,{style='continental',width=2.75,pitch=1.22,colour='white',rainbow=false,skew=false}={}) {
+  const ink=colour==='yellow'?[.87,.62,.11]:WHITE,poly=(s,c=ink)=>paint.polygon([p.x,p.z],p.dx,p.dz,s,c),room=half-.3;
+  // Long transverse bars cross the road crown. Sample the grade between the kerbs.
+  const panel=(a,b,l,r,c=ink)=>{
+    const nx=Math.ceil((b-a)/1.4),nz=Math.ceil((r-l)/1.4);
+    for (let i=0;i<nx;i++) for (let j=0;j<nz;j++)
+      poly(rect(a+(b-a)*i/nx,a+(b-a)*(i+1)/nx,l+(r-l)*j/nz,l+(r-l)*(j+1)/nz),c);
+  };
+  if (rainbow) {
+    const colours=[[.61,.095,.09],[.76,.28,.06],[.8,.62,.09],[.12,.42,.18],[.085,.26,.53],[.37,.14,.48]];
+    colours.forEach((c,i)=>panel(width*i/6,width*(i+1)/6,-room,room,c));
+  } else if (style==='brick' || style==='decorative') {
+    panel(0,width,-room,room,style==='brick'?[.39,.18,.115]:[.15,.28,.39]);
+    for (let v=-room+.4;v<room-.2;v+=pitch/2) poly([[.12,v-.06],[width-.12,v+.08],[width-.12,v+.18],[.12,v+.04]],[.56,.5,.39]);
+  } else if (style!=='lines') {
+    const n=Math.floor(2*room/pitch),shift=style==='zebra' || skew?pitch*.35:0;
+    for (let i=0;i<n;i++) {
+      const r=(i-(n-1)/2)*pitch,w=pitch*.245;
+      poly([[0,r-w-shift/2],[width,r-w+shift/2],[width,r+w+shift/2],[0,r+w-shift/2]]);
+    }
+  }
+  if (style==='lines' || style==='ladder' || style==='brick' || style==='decorative') for (const d of [0,width]) panel(d-.1,d+.1,-room,room);
+}
+
+export function schoolLegend(paint,p,width=2.7) {
+  const strokes={polygon:(origin,dx,dz,shape,ink)=>paint.polygon(origin,dx,dz,shape.map(([f,r])=>[f*2.2,r]),ink)};
+  paintWords(strokes,{...p,lines:['SCHOOL'],size:width/6.75},WHITE);
+}
+
+export function yieldTeeth(paint,p,left,right,pitch=.85) {
+  const count=Math.floor((right-left)/pitch);
+  for (let i=0;i<count;i++) {
+    const r=(left+right)/2+(i-(count-1)/2)*pitch;
+    paint.polygon([p.x,p.z],p.dx,p.dz,[[0,r-.28],[0,r+.28],[.75,r]],WHITE);
+  }
+}

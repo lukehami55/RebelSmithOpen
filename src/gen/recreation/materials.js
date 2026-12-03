@@ -298,9 +298,9 @@ export function paintMaterial() {
 export function poolMaterial(uniforms={}) {
   const u={uTime:uniforms.uTime ?? uniforms.time ?? {value:0}};
   return inject(new THREE.MeshStandardMaterial({roughness:.06,metalness:0}),'pool',{uniforms:u,
-    vertexPars:'varying vec3 vAt;varying vec2 vPool;',
-    vertex:'vAt=(modelMatrix*vec4(position,1.)).xyz;vPool=uv;',
-    pars:'varying vec3 vAt;varying vec2 vPool;uniform float uTime;',
+    vertexPars:'attribute vec4 aLaneFrame;attribute vec4 aLaneSize;varying vec4 vLane;varying vec4 vLaneSize;varying vec3 vAt;varying vec2 vPool;',
+    vertex:'vAt=(modelMatrix*vec4(position,1.)).xyz;vPool=uv;vLane=aLaneFrame;vLaneSize=aLaneSize;',
+    pars:'varying vec3 vAt;varying vec2 vPool;varying vec4 vLane;varying vec4 vLaneSize;uniform float uTime;',
     color:/* glsl */`
       {
         vec2 w=vAt.xz;
@@ -315,6 +315,16 @@ export function poolMaterial(uniforms={}) {
         float grout=max(rLine(q.x,.05,g.x),rLine(q.y,.05,g.y));
         vec3 tile=vec3(.50,.70,.74)*(.96+.08*rHash(floor(q))*smoothstep(1.,.3,max(g.x,g.y)));
         tile=mix(tile,vec3(.62,.78,.8),grout*.5);
+        vec2 axis=vLaneSize.zw,delta=f-w;
+        vec2 lane=vLane.xy+vec2(dot(delta,axis),dot(delta,vec2(-axis.y,axis.x))/max(1.,vLaneSize.y));
+        if(vLane.w>0. && lane.y>-.48 && lane.y<vLane.w-.52){
+          float across=abs(fract(lane.y+.5)-.5);
+          float end=vLaneSize.x-abs(lane.x);
+          float aa=max(.012,fwidth(lane.y)*.55);
+          float stripe=1.-smoothstep(vLane.z*.5-aa,vLane.z*.5+aa,across);
+          float tee=(1.-smoothstep(.085,.165,abs(end-1.8)))*(1.-smoothstep(.44,.55,across*vLaneSize.y));
+          tile=mix(tile,vec3(.080,.18,.24),.78*max(stripe*smoothstep(1.7,1.9,end),tee));
+        }
         float path=depth/max(.2,-down.y)+depth;
         vec3 c=tile*exp(-vec3(.62,.115,.055)*path*1.25);
         // Sun through ripples

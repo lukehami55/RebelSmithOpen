@@ -26,8 +26,9 @@ export function planControls(network,vectors) {
   }
   const inner=edge=>edge.a!==edge.b && cluster(edge.a.key) && cluster(edge.a.key)===cluster(edge.b.key);
   for (const node of network.nodes.values()) {
-    if (!isJunction(node)) continue;
-    const streets=node.edges.filter(({edge})=>!isMinor(edge) && !edge.bridge);
+    const ring=node.edges.some(({edge})=>edge.roundabout);
+    if (!ring && !isJunction(node)) continue;
+    const streets=node.edges.filter(({edge})=>(ring || !isMinor(edge)) && !edge.bridge);
     if (streets.length<3) continue;
     const near=(list,r)=>list.some(s=>Math.hypot((s.point ?? s)[0]-node.x,(s.point ?? s)[1]-node.z)<r);
     const group=members.get(cluster(node.key)) ?? [node];
@@ -44,6 +45,14 @@ export function planControls(network,vectors) {
       return spots.some(p=>Math.hypot(p[0]-x,p[1]-z)<Math.max(6,arm.edge.half+2.5));
     };
     const through=arm=>arms.some(o=>o!==arm && o.dir[0]*arm.dir[0]+o.dir[1]*arm.dir[1]<-.82);
+    if (arms.some(a=>a.edge.roundabout)) {
+      for (const arm of arms) {
+        arm.control=arm.edge.roundabout || !arm.enters?'none':'yield';
+        arm.crosswalk=!arm.edge.roundabout && crossed(arm);
+      }
+      plans.set(node.key,{node,type:'yield',arms,top,cluster:node.key});
+      continue;
+    }
     if (signal) {
       // Phase 0 is the axis of the highest-ranked arm, phase 1 everything across it.
       const main=arms.reduce((a,b)=>b.edge.rank>a.edge.rank?b:a);
@@ -56,11 +65,15 @@ export function planControls(network,vectors) {
     } else {
       const low=Math.min(...arms.map(a=>a.edge.rank));
       const mapped=near(stops,22);
+      for (const s of stops) if (s.kind==='give_way' && Math.hypot(s.point[0]-node.x,s.point[1]-node.z)<22) {
+        const q=arms.filter(a=>a.enters && !a.inner).map(a=>({a,d:Math.hypot(node.x+a.dir[0]*(a.trim+2)-s.point[0],node.z+a.dir[1]*(a.trim+2)-s.point[1])})).sort((a,b)=>a.d-b.d)[0];
+        if (q && q.d<q.a.edge.half+5) q.a.control='yield';
+      }
       for (const arm of arms) {
         const minor=low<top?arm.edge.rank<top && !(arm.edge.link && arm.edge.rank===top):arms.length===3?!through(arm):
           mapped || top>=5?true:(Math.abs(arm.dir[0])>.7)===(hashPoint(node.x,node.z,3)%2===0);
         if (arm.inner) continue;
-        if (minor) arm.control='stop';
+        if (minor && arm.control!=='yield') arm.control='stop';
         arm.crosswalk=walkable && arm.edge.density>2.4 && top>=4 && arm.edge.rank>=4 && crossed(arm);
       }
     }

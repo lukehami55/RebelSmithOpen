@@ -17,6 +17,10 @@ import {createBuildingKinds} from './gen/buildings/prototypes.js';
 import {createRecreationMaterials} from './gen/recreation/materials.js';
 import {createRecreationPrototypes,pieceFactories} from './gen/recreation/pieces.js';
 import {createYardPrototypes} from './gen/yards/pieces.js';
+import {createRooftopPrototypes} from './gen/rooftop/pieces.js';
+import {createIndustryPrototypes} from './gen/industry/pieces.js';
+import {createRuralPrototypes} from './gen/rural/pieces.js';
+import {createStreetscapePrototypes} from './gen/streetscape/pieces.js';
 import {createRailKinds,createRailMaterials} from './gen/rails/materials.js';
 import {createVegetationPrototypes} from './gen/vegetation/prototypes.js';
 import {VegetationLod} from './gen/vegetation/lod.js';
@@ -128,7 +132,7 @@ function turnHour(dt,now) {
 addEventListener('keydown',event=>{if (event.code==='KeyT' && state==='play' && !event.repeat && !game.hud.mapOpen && !event.ctrlKey && !event.altKey && !event.metaKey && !/INPUT|SELECT/.test(event.target.tagName)) nextHour();});
 const glide=createGlide({colliders:(x,z,r)=>world.colliders(x,z,r),ground:(x,z)=>world.groundAt(x,z)?.y});
 const parked=new Map();
-const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(materials),...createRecreationPrototypes(pieces),...createYardPrototypes(pieces),...createRailKinds(),...createWaterPrototypes(time)},{
+const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(materials),...createRecreationPrototypes(pieces),...createYardPrototypes(pieces),...createRooftopPrototypes(pieces),...createIndustryPrototypes(pieces),...createRuralPrototypes(pieces),...createStreetscapePrototypes(pieces),...createRailKinds(),...createWaterPrototypes(time)},{
   'car.parked':{
     add(key,packet) {if (!parked.has(key)) parked.set(key,[]);parked.get(key).push(game.fleet.addPacket(packet));},
     remove(key) {for (const group of parked.get(key) ?? []) game.fleet.removePacket(group);parked.delete(key);},

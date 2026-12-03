@@ -1,0 +1,205 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {makeFrame,rectFrame} from '../recreation/geometry.js';
+import {mappedFrames} from './read-mapped.js';
+import {readRoad} from './read-road.js';
+import {readIsland} from './islands.js';
+import {readSwimming} from '../recreation/read-swimming.js';
+import {readPlaza} from '../recreation/plaza.js';
+import {bowlOutline,readPump} from '../recreation/read-skate.js';
+import {ridingMeshes} from '../recreation/skate.js';
+import {buildSurfaceIndex,sampleSurface} from '../../world/surface-index.js';
+import {shadePieces,standPieces} from './forms.js';
+import {streetscape} from '../../catalogue/streetscape.js';
+import {planStructure,structurePieces} from '../recreation/plan-structure.js';
+import {rng} from '../../core/rng.js';
+
+import {fitRoundabouts} from './roundabouts.js';
+import {flareAt,laneLine} from '../roads/flare.js';
+import {goreSections} from '../roads/gore-paint.js';
+import {cycleTracks} from './cycle-tracks.js';
+import {readCrossing} from './read-crossing.js';
+import {fitDiamondFixtures} from '../recreation/fixtures.js';
+import {shadowBowls} from '../recreation/read-transition.js';
+
+const rectangle=(w,d)=>({outer:makeFrame(0,0,1,0).rect(-w/2,-d/2,w/2,d/2),holes:[],box:[-w/2,-d/2,w/2,d/2]});
+const survey=(color,ndvi=()=>0)=>({ndvi,color(x,z,target=[]) {const c=color(x,z);if (!c) return null;target[0]=c[0];target[1]=c[1];target[2]=c[2];return target;}});
+const tile={bounds:[-24,-24,24,24],height:()=>0,vectors:{},rawHeight:()=>0};
+
+test('a narrow green shoulder needs repeated road paint and rejects foliage and broad colour',()=>{
+  const edge={points:[[-24,0],[24,0]],rank:5,half:6,length:48,oneway:false};
+  const paint=(x,z)=>z>4.2 && z<6?[24,130,85]:[90,90,90];
+  assert.equal(readRoad({...tile,imagery:survey(paint)},edge)[0].side,1);
+  assert.deepEqual(readRoad({...tile,imagery:survey(paint,()=>.55)},edge),[]);
+  assert.deepEqual(readRoad({...tile,imagery:survey(()=>[24,130,85])},edge),[]);
+  const [lane]=readRoad(tile,edge,{'cycleway:left':'shared_lane'},true);
+  assert.deepEqual([lane.kind,lane.side],['sharrow',1]);
+});
+
+test('competition lanes survive missing stripe pixels, plain water produces no equipment',()=>{
+  const pool=rectangle(48,20),water=[70,175,195],floor=[32,81,93];
+  const bands=Array.from({length:8},(_,i)=>i*2.5-8.75);
+  const image=survey((x,z)=>Math.abs(x)<23 && bands.some(v=>Math.abs(z-v)<.23)?floor:water);
+  const q=readSwimming({...tile,imagery:image},pool);
+  assert.equal(q.lanes.width,.25);assert.equal(q.lanes.count,8);assert.ok(Math.abs(q.lanes.pitch-2.5)<.1);
+  const blank=readSwimming({...tile,imagery:survey(()=>water)},pool);
+  assert.ok(!blank.lanes);assert.deepEqual([...blank.blocks,...blank.slides,...blank.boards],[]);
+});
+
+test('islands distinguish green fill, painted stripes, uniform asphalt and missing imagery',()=>{
+  const p=rectangle(12,8);
+  assert.equal(readIsland({...tile,imagery:survey(()=>[113,145,82],()=>.46)},p).fill,'semi');
+  assert.equal(readIsland({...tile,imagery:survey((x,z)=>Math.abs(x)<2?[224,224,224]:[80,80,80])},p)?.paint,true);
+  assert.equal(readIsland({...tile,imagery:survey(()=>[80,80,80])},p),null);
+  assert.equal(readIsland(tile,p,true).fill,'concrete');
+});
+
+test('only a mapped open structure within park grounds is claimed and its posts meet sloping grade',()=>{
+  const roof={...rectangle(9,7),id:'p',kind:'pavilion'},park={...rectangle(80,60),kind:'park'};
+  const v={nearBuildings:[roof,{...roof,kind:'house',id:'h'},{...roof,id:'b',hasParts:true}],grounds:[park]};
+  const obs=mappedFrames({...tile,vectors:v});assert.deepEqual(obs.shade.map(q=>q.buildingId),['p']);
+  assert.equal(mappedFrames({...tile,vectors:{...v,grounds:[]}}).shade.length,0);
+  const pieces=shadePieces(obs.shade[0],0,(x,z)=>x*.05);
+  assert.equal(pieces.length,5);assert.ok(pieces.slice(1).every(q=>Math.abs(q.y-(q.x*.05-.2))<.001));
+  assert.equal(standPieces({width:24,depth:4,rows:5,x:0,z:0,ramp:true,pressBox:true}).length,6);
+});
+
+test('a bowl removes the grade lid and has identical riding height across a tile seam',()=>{
+  const bowl={outer:bowlOutline(0,0,1,0,12,18,'kidney'),holes:[],depth:2,transition:2.8,coping:true,fill:'concrete'};
+  function surface(bounds,x,z) {
+    const packets=ridingMeshes({bowls:[bowl]},{...tile,bounds});
+    return sampleSurface({bounds,packets,index:buildSurfaceIndex(packets,bounds)},x,z);
+  }
+  const left=surface([-24,-24,0,24],-.01,0),right=surface([0,-24,24,24],.01,0);
+  assert.ok(left.y<-1.95 && Math.abs(left.y-right.y)<.005);
+  assert.equal(surface([-24,-24,24,24],13,0),null);
+  const seam=1.37;
+  assert.ok(Math.abs(surface([-17,-19,seam,18],seam-.001,0).y-surface([seam,-19,18,18],seam+.001,0).y)<.01);
+  const blocked={...tile,regions:{flats:[]}};
+  assert.deepEqual(ridingMeshes({bowls:[bowl]},blocked),[]);
+});
+
+test('BMX loops need a closed on-site riding line, stairs need a skate plaza',()=>{
+  const site=rectangle(40,30),points=bowlOutline(0,0,1,0,12,24,'oval');
+  const loop={points:[...points,points[0]],cls:'cycleway',surface:'dirt'};
+  assert.equal(readPump({...tile,vectors:{paths:[loop]}},site,['bmx']).fill,'infield-brown');
+  assert.equal(readPump({...tile,vectors:{paths:[{...loop,points:points.slice(0,12)}]}},site,['bmx']),null);
+  assert.deepEqual(readPlaza(tile,site,[]),[]);
+  const stairs=readPlaza({...tile,vectors:{paths:[{cls:'steps',points:[[0,0],[0,3]]}]}},site,[]);
+  assert.equal(stairs[0].form,'stairs');assert.equal(stairs[0].treads,8);
+});
+
+test('an independent playground slide length scales geometry and clearance together',()=>{
+  const s=planStructure({decks:3,random:rng(36),slideLength:6.2,slideWidth:.83,slideScheme:4,observed:true});
+  const f=makeFrame(0,0,1,0),p=structurePieces(s,f,0).filter(p=>p.kind.startsWith('play.slide'));
+  assert.ok(p.length);
+  for (const q of p) {
+    const end=[q.x+Math.sin(q.yaw)*6.2,q.z+Math.cos(q.yaw)*6.2];
+    assert.equal(q.variant,4);assert.ok(q.sz>2);
+    assert.ok(end[0]>=s.box.u0-.001 && end[0]<=s.box.u1+.001 && end[1]>=s.box.v0-.001 && end[1]<=s.box.v1+.001);
+  }
+});
+
+test('each streetscape catalogue entry emits finite geometry or placed instances',()=>{
+  for (const e of streetscape) {
+    const p=e.preview({});assert.ok(p.instances.length+p.meshes.length>0,e.id);
+    for (const m of p.meshes) assert.ok(m.index.length && m.position.every(Number.isFinite),e.id);
+  }
+});
+
+test('a bright line beyond a skatepark cannot hide the in-park return lip',()=>{
+  const b=[-20,-12,20,12],step=.5,nx=81,nz=49,site=rectangle(24,20);
+  const at=(x,z)=>Math.abs(z)<5 && Math.abs(x+8)<1?56:Math.abs(x+15)<.55?225:Math.abs(x+1.5)<.6?183:150;
+  const lum=Float32Array.from({length:nx*nz},(_,i)=>at(b[0]+i%nx*step,b[1]+Math.floor(i/nx)*step));
+  const bowls=shadowBowls({b,nx,nz,step,lum,at},site,tile);
+  assert.equal(bowls.length,1);
+  assert.ok(bowls[0].x>-8 && bowls[0].outer.every(([x])=>x>-12 && x<12));
+  assert.deepEqual(shadowBowls({b,nx,nz,step,lum:new Float32Array(nx*nz).fill(150),at:()=>150},site,tile),[]);
+});
+
+test('a crosswalk honours the mapped style and measures yellow bars',()=>{
+  const p={x:0,z:0,dx:1,dz:0};
+  assert.equal(readCrossing(null,p,6,{'crossing:markings':'zebra:double'}).style,'zebra');
+  assert.equal(readCrossing(null,p,6,{'crossing:markings':'ladder:skewed'}).skew,true);
+  assert.equal(readCrossing(null,p,6,{'crossing:markings':'lines',colour:'rainbow'}).style,'decorative');
+  const im=survey((x,z)=>x>=0 && x<3 && Math.abs(z-Math.round(z/1.25)*1.25)<.3?[244,200,65]:[73,72,69]);
+  assert.equal(readCrossing(im,p,6).colour,'yellow');
+  assert.equal(readCrossing(survey(()=>[90,90,90]),p,6).style,'continental');
+});
+
+test('a uniform slab cannot change a dugout footprint and a measured roof scales the net with it',()=>{
+  const recipe=()=>({pieces:[{kind:'sport.dugout',x:0,z:0,yaw:0,variant:1},{kind:'sport.dugoutNet'}]});
+  const plain=fitDiamondFixtures(recipe(),{...tile,imagery:survey(()=>[150,150,150])});
+  assert.equal(plain.pieces[0].sx,undefined);
+  const im=survey((x,z)=>Math.abs(x)<5 && Math.abs(z)<1.3?[57,102,165]:Math.abs(x)<5 && z>=1.3 && z<3?[49,50,48]:[135,138,132]);
+  const fitted=fitDiamondFixtures(recipe(),{...tile,imagery:im});
+  assert.ok(fitted.pieces[0].sx>1.2);
+  assert.equal(fitted.pieces[0].sx,fitted.pieces[1].sx);
+});
+
+test('only a bounded red pavement band with a bus stop or a long continuous run gets bus markings',()=>{
+  const e={points:[[-30,0],[30,0]],box:[-30,0,30,0],rank:5,half:7,length:60,oneway:false};
+  const red=[162,113,110],asphalt=[90,90,90],stop={kind:'bus_stop',point:[0,9]};
+  const sample=(end,full=false)=>survey((x,z)=>x<end && (full || z>3.6 && z<6.8)?red:asphalt);
+  assert.equal(readRoad({...tile,vectors:{landmarks:[stop]},imagery:sample(-3)},e)[0].kind,'bus');
+  assert.deepEqual(readRoad({...tile,imagery:sample(-3)},e),[]);
+  assert.equal(readRoad({...tile,imagery:sample(40)},e)[0].kind,'bus');
+  assert.deepEqual(readRoad({...tile,imagery:sample(40,true)},e),[]);
+});
+
+test('mapped roadside cycleways follow the path bearing and skip perpendicular crossings',()=>{
+  const edge={points:[[-40,0],[40,0]],box:[-40,0,40,0],rank:5,half:5},path={cls:'cycleway',oneway:1,points:[[-30,7],[30,7]],box:[-30,7,30,7]};
+  const tracks=p=>cycleTracks({...tile,surfaceAt:()=>'path',network:{edges:[edge]},vectors:{paths:[p]}});
+  assert.ok(tracks(path).every(p=>p.z===7 && p.dx>0));assert.ok(tracks(path).length);
+  assert.deepEqual(tracks({...path,oneway:0}),[],'a shared two-way path keeps its own finish');
+  assert.deepEqual(tracks({...path,points:[[0,-20],[0,20]],box:[0,-20,0,20]}),[]);
+  assert.deepEqual(tracks({...path,points:[[-30,24],[30,24]],box:[-30,24,30,24]}),[]);
+});
+
+test('a measured unoccupied urban shoulder gets a line and dense streets get the stencil',()=>{
+  const edge={points:[[-32,0],[32,0]],box:[-32,0,32,0],half:5.8,length:64,rank:5,lanes:[1,1],laneWidth:3.3,centre:0,measured:true};
+  const plain={...tile,imagery:survey(()=>[86,88,88])};
+  assert.deepEqual(readRoad(plain,edge).map(b=>b.kind),['shoulder','shoulder']);
+  assert.ok(readRoad(plain,{...edge,density:12}).every(b=>b.symbol));
+  assert.ok(readRoad(plain,edge).every(b=>!b.symbol));
+  const parked={...tile,imagery:survey((x,z)=>Math.abs(z)>3.8 && Math.floor(x/3)%2===0?[190,190,190]:[75,76,76])};
+  assert.deepEqual(readRoad(parked,edge),[]);
+  const oneCar={...tile,imagery:survey((x,z)=>Math.abs(z)>3.8 && x>1 && x<6?[202,200,190]:[75,76,76])};
+  assert.deepEqual(readRoad(oneCar,edge),[]);
+  assert.deepEqual(readRoad(plain,{...edge,rural:true}),[]);
+});
+
+test('a ramp nose starts between parted travel lanes without a photograph',()=>{
+  const edge=(y,link)=>({points:[[0,0],[100,y]],length:Math.hypot(100,y),lanes:[link?1:2,0],oneway:true,laneWidth:3.4,half:link?4.2:6,freeway:true,link});
+  const main=edge(0,false),ramp=edge(26,true),trunk=edge(0,false);
+  const nose={gore:true,edges:[{out:false,edge:trunk},{out:true,edge:main},{out:true,edge:ramp}]};
+  const rows=goreSections(nose);
+  assert.ok(rows.length>2 && rows[0].s>10 && rows.at(-1).gap>rows[0].gap);
+  assert.ok(rows.every(r=>r.b[1]>r.a[1] && !r.yellow));
+  assert.deepEqual(goreSections({...nose,gore:false}),[]);
+  for (const arm of nose.edges) {arm.out=!arm.out;arm.edge.points.reverse();}
+  const entrance=goreSections(nose);
+  assert.ok(entrance.length>2 && entrance.every(r=>r.yellow && !r.exit));
+});
+
+test('the closed mapped ring sets its width and flares only the entry throat',()=>{
+  const nodes=Array.from({length:8},(_,i)=>({key:i,x:15*Math.cos(i*Math.PI/4),z:-15*Math.sin(i*Math.PI/4),edges:[]}));
+  const edges=nodes.map((a,i)=>{
+    const b=nodes[(i+1)%8],e={a,b,oneway:true,osm:'ring',length:Math.hypot(b.x-a.x,b.z-a.z),points:[[a.x,a.z],[b.x,b.z]]};
+    a.edges.push({edge:e,out:true});b.edges.push({edge:e,out:false});return e;
+  });
+  const arms=nodes.filter((_,i)=>i%2===0).map(n=>{
+    const e={a:n,b:{edges:[]},length:40,half:4,lanes:[1,1],points:[[n.x,n.z],[n.x+40,n.z]]};
+    n.edges.push({edge:e,out:true});return e;
+  });
+  assert.deepEqual(fitRoundabouts(edges.slice(1)),[]);
+  const [r]=fitRoundabouts([...edges,...arms]);
+  assert.ok(r.width>=4.5 && r.width<=6 && edges.every(e=>e.roundabout && e.half===r.width/2));
+  assert.ok(arms.every(e=>e.flareA && flareAt(e,0)>1 && flareAt(e,30)===0));
+  const line=laneLine(arms[0],arms[0].points,2);
+  assert.ok(line[0][1]>3 && line.at(-1)[1]===2);
+  for (const e of edges) {e.points=e.points.map(([x,z])=>[2*x,2*z]);e.length*=2;}
+  for (const a of arms) Object.assign(a,{half:8,lanes:[2,2]});
+  const [wide]=fitRoundabouts([...edges,...arms]);
+  assert.ok(wide.width>=8 && wide.width<=9.5 && edges.every(e=>e.lanes[0]===2));
+});

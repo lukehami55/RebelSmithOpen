@@ -1,10 +1,11 @@
 // Ground stage: street network, regions, height field, surface meshes, curbs,
 // markings, lots and decks. Adds height/surfaceAt/clearance/network to the tile.
+import {fitStreetLanes} from '../streetscape/read-road.js';
 import {buildNetwork} from '../roads/network.js';
 import {planControls} from '../roads/control.js';
 import {fitToBuildings} from '../roads/indoors.js';
 import {buildLanes} from '../roads/lanes.js';
-import {buildMarkings,WHITE,YELLOW} from '../roads/markings.js';
+import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
 import {footbridges} from '../roads/footbridges.js';
 import {medianBarriers} from '../roads/barriers.js';
@@ -60,7 +61,7 @@ export function* groundSteps(tile) {
   const network=buildNetwork(vectors.roads,imagery,vectors.built,padded);
   fitToBuildings(network,tile);
   fitKerbs(network,tile);
-  const controls=planControls(network,vectors);
+  fitStreetLanes(tile,network);
   tile.medians=planMedians(network,padded);
   markDeckWalks(vectors.paths,network.edges);
   const structures=planStructures({edges:[...network.edges,...footbridges(vectors.paths,network.edges,padded,(vectors.decks ?? []).filter(d=>d.kind==='pier'))]},tile.far ?? tile.rawHeight,vectors,padded);
@@ -68,9 +69,10 @@ export function* groundSteps(tile) {
   structures.joints=joints;
   tile.spanPlan=planSpans(structures,vectors.bridges);
   const spans=tile.deckRegions=deckRegions(structures,padded,medianDecks(tile.medians,(edge,end)=>{const j=joints.get(edge)?.[end];return 1.4+(j?Math.abs(j.k)*reachOf(edge)*1.3:0);}),joints);
-  const site={recreation:recreationRegions(tile),yards:yardRegions(tile),rails:rails?.region};
+  const site={recreation:[...recreationRegions(tile),...(tile.kitRegions ?? [])],yards:yardRegions(tile),rails:rails?.region};
   yield;
   const regions=yield* regionSteps(tile,network,tile.buildingPlan?.frontage ?? null,site);
+  const controls=planControls(network,vectors);
   yield;
   const standing=createGrid(padded,2,Uint8Array);
   for (const region of [regions.street,regions.road,regions.lots,regions.footprints,regions.hard ?? []]) if (region.length) fillRegion(standing,region,1);
@@ -131,7 +133,7 @@ export function* groundSteps(tile) {
   const coarse=createGrid(padded,1,Uint8Array);
   for (const region of [regions.street,regions.road,regions.lots,regions.hard]) fill(region,coarse,1);
   const roadDistance=sampler(distanceTo(coarse,1));
-  const base=buildBase(tile.dem,roadDistance,water,[...recreationPads(tile),...yardPads(tile)],(out,lattice)=>{
+  const base=buildBase(tile.dem,roadDistance,water,[...recreationPads(tile),...yardPads(tile),...(tile.kitPads ?? [])],(out,lattice)=>{
     rails?.grade(out,lattice);
     gradeApproaches(out,lattice,structures.approaches,padded,network.edges);
   });
@@ -182,20 +184,21 @@ export function* groundSteps(tile) {
   // Courts, play surfaces, pool decks and patios: one mesh, a finish per region.
   const flats=[];
   for (const g of regions.flats) {
-    if (g.kind==='pool') continue;
+    if (g.kind!=='flat') continue;
     const packet=surfacePacket(meshRegion(within(g.region),bounds,4),'recSurface',field);
     if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4)));
   }
   if (flats.length) push(mergePackets(flats));
   if (water) meshes.push(...waterMeshes(tile,water,field));
   push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water));
-  const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures);
+  const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures,imagery);
   paintStalls(paint,parking,tile);
   const atKerb=(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road;
   paintKerbs(paint,network.edges,bounds,atKerb,WHITE);
   paintCrossings(paint,rails,WHITE);
   paintPads(paint,ramps,vectors.paths,surfaceAt);
   paintAirfield(paint,tile);
+  railLetters(paint,rails);
   push(paint.packet());
   const decks=buildDecks(tile,structures,field,{roads:network.edges.filter(e=>!e.bridge && overlaps(e.box,padded,e.half)),rails:(vectors.rails ?? []).filter(r=>!r.bridge),water:water?(x,z)=>water.distance(x,z):null});
   meshes.push(...decks.meshes);

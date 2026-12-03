@@ -24,7 +24,7 @@ export function buildBorder({ring,style},{build,tile}) {
 }
 
 /** Coping, tiled walls and water of one pool. Owned by the tile holding its centre. */
-export function buildPool({ring:source,depth,lap=[]},{build,tile,level}) {
+export function buildPool({ring:source,depth,lap=[],observed},{build,tile,level}) {
   const ring=clockwise(source),n=ring.length,own=owner(tile),cx=ring.reduce((s,p)=>s+p[0],0)/n,cz=ring.reduce((s,p)=>s+p[1],0)/n;
   if (!own(cx,cz)) return null;
   const top=level+.035,water=level-.11,out=.32,normal=i=>{
@@ -76,7 +76,13 @@ export function buildPool({ring:source,depth,lap=[]},{build,tile,level}) {
     const l=1.5;
     build.bar([q.x-q.dx*l/2,water+.02,q.z-q.dz*l/2],[q.x+q.dx*l/2,water+.02,q.z+q.dz*l/2],.04,i%2?[.5,.05,.04]:[.75,.75,.72],PATTERN.plain,180);
   }
-  return {material:'recPool',position:P,normal:N,uv:new Float32Array(uv),color:null,index:new Uint32Array(index),castShadow:false,receiveShadow:true,lod:'all',bounds:boundsOf(P)};
+  const laneFrame=new Float32Array(P.length/3*4),laneSize=new Float32Array(P.length/3*4);
+  if (observed) for (let i=0;i<P.length/3;i++) {
+    const dx=P[i*3]-observed.x,dz=P[i*3+2]-observed.z;
+    laneFrame.set([dx*observed.ux+dz*observed.uz,(dz*observed.ux-dx*observed.uz-observed.first)/observed.pitch,observed.width/observed.pitch,observed.count],i*4);
+    laneSize.set([observed.hu,observed.pitch,observed.ux,observed.uz],i*4);
+  }
+  return {extra:{aLaneFrame:{array:laneFrame,itemSize:4},aLaneSize:{array:laneSize,itemSize:4}},material:'recPool',position:P,normal:N,uv:new Float32Array(uv),color:null,index:new Uint32Array(index),castShadow:false,receiveShadow:true,lod:'all',bounds:boundsOf(P)};
 }
 // Quad turned to face up or away from the pool as needed: both candidates tested against the wanted side.
 function facing(build,a,b,c,d,uv,colour,pattern,fade) {

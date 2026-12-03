@@ -2,7 +2,8 @@
 // impostor atlas. Main thread.
 import * as THREE from 'three';
 import {createVegetationTextures} from './textures.js';
-import {createFoliageDepth,createFoliageMaterial,createFoliagePrepass,createVegetationUniforms} from './materials.js';
+import {CROP_BEDS} from './crop-forms.js';
+import {createCropMaterial,createFoliageDepth,createFoliageMaterial,createFoliagePrepass,createVegetationUniforms} from './materials.js';
 import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
 import {bakeImpostors} from './atlas.js';
 import {FORM_TINT,buildForm} from './forms.js';
@@ -48,18 +49,23 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
   const started=performance.now(),textures=await createVegetationTextures({size:textureSize,base}),painted=performance.now();
   const forms={},bake=[],stats={triangles:{}};
   for (const name of [...TREES,...SHRUBS]) {
-    const group=TREES.includes(name)?'tree':'shrub',built=buildForm(name),[height]=FORM_SIZE[name],reference=REFERENCE[group];
-    const size=new THREE.Vector2(height,reference),list=[];
+    const group=TREES.includes(name)?'tree':'shrub',built=buildForm(name),[height]=FORM_SIZE[name];
+    const crop=Object.hasOwn(CROP_BEDS,name.replace(/End$/,''));
+    const reference=crop?height:REFERENCE[group],size=new THREE.Vector2(height,reference),list=[];
     for (const tier of ['near','mid','far']) {
       if (!built[tier] || !tiers[group][tier]) continue;
       const range=new THREE.Vector4(...tiers[group][tier]),wind=tier!=='far',prepass=group==='tree';
+      if(crop && quality==='balanced'){
+        if(tier==='near'){range.z=8;range.w=14;}
+        if(tier==='far'){range.set(8,14,103,135);}
+      }
       list.push({name:tier,range,geometry:toGeometry(built[tier]),triangles:built[tier].triangles,
-        material:createFoliageMaterial({textures,uniforms,size,range,wind,prepass,gain:gainOf(name,tier),spread:group==='tree'?FORM_SIZE[name][1]:0}),
+        material:(crop?createCropMaterial:createFoliageMaterial)({textures,uniforms,size,range,wind,prepass,gain:gainOf(name,tier),spread:group==='tree'?FORM_SIZE[name][1]:0}),
         prepass:prepass?createFoliagePrepass({textures,uniforms,size,range,wind}):null});
     }
     stats.triangles[name]=Object.fromEntries(list.map(t=>[t.name,t.triangles]));
     forms[name]={name,group,height,radius:FORM_SIZE[name][1],reference,tiers:list,tint:FORM_TINT[name] ?? null,
-      shadow:group==='shrub'?{geometry:list.at(-1).geometry,depth:createFoliageDepth({textures,uniforms})}:null};
+      shadow:group==='shrub' && !crop?{geometry:list.at(-1).geometry,depth:createFoliageDepth({textures,uniforms})}:null};
     if (group==='tree') {
       const {r,h}=extent(built.near);
       bake.push({name,height:h,radius:r,reference:reference*h/height,geometry:list[0].geometry,gain:gainOf(name,'impostor')});

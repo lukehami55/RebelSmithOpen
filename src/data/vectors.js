@@ -7,6 +7,7 @@ import {cropTag} from './crop-data.js';
 import {readAddresses,readPlaces} from './places.js';
 import {loadSegments,readWays} from './roads.js';
 import {openPitches,recreationTags} from './recreation-data.js';
+import {readSites} from './sites.js';
 
 const parse=value=>{
   if (!value) return {};
@@ -161,6 +162,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   // A disc golf course is one named point; its park reaches far past a tile.
   out.discGolf=readPlaces(layers[4],grow(GOLF_REACH),origin,t=>/disc_golf_course/.test(`${t.basic_category ?? ''}${typeof t.taxonomy==='string'?t.taxonomy:JSON.stringify(t.taxonomy ?? '')}`)).filter(p=>p.category==='disc_golf_course');
   out.landmarks=features;
+  out.sites=readSites(layers[2],padded,origin);
   out.trees=trees;
   return out;
 }

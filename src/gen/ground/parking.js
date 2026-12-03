@@ -10,7 +10,10 @@ const SHOP=/^(strip|retail|bigbox|pad|mainstreet|hotel|civic|church|school|offic
 
 /** Plans one window. blocked(x,z) is true on through roads, buildings and water; paved(x,z) on lots. */
 export function planParking(tile,network,blocked,paved) {
-  const plan=planLots(tile,network,blocked,paved);
+  const terminals=tile.industryTerminals ?? [];
+  const passengerPaving=terminals.length?(x,z)=>paved(x,z) && !terminals.some(q=>x>=q.box[0] && z>=q.box[1] &&
+    x<=q.box[2] && z<=q.box[3] && insidePolygon(x,z,q)):paved;
+  const plan=planLots(tile,network,blocked,passengerPaving);
   const kinds=new Map((tile.buildingPlan?.buildings ?? []).map(b=>[b.id,b]));
   const doors=(tile.buildingPlan?.frontage ?? []).filter(f=>f.door && SHOP.test(f.kind)).map(f=>{
     const area=kinds.get(f.id)?.f?.area ?? 500;

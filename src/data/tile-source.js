@@ -57,6 +57,7 @@ export class TileSource {
       lap('maps',loadVectors(this.map,bounds,padded,origin,geoBounds(padded,origin),context)),
       lap('elevation',this.elevation.window(padded,origin,side,signal,allow)),
     ]);
+    for (const {box:[w,n,e,s]} of vectors.buildings) for (let bz=Math.floor(n/BLOCK);bz<=Math.floor(s/BLOCK);bz++) for (let bx=Math.floor(w/BLOCK);bx<=Math.floor(e/BLOCK);bx++) want(bx,bz);
     // Streets are read at their middle, which can lie in the next block.
     for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
     early?.({bounds,origin,vectors,rawHeight:latticeSampler({bounds:padded,side,step:DEM_STEP,heights:terrain.heights})});
@@ -77,7 +78,7 @@ export class TileSource {
     const degraded=[...vectors.errors,...(terrain.late?['elevation in a hurry']:[]),...(images.some(b=>!b || b.degraded)?['photographs']:[])];
     return {key:`${tx},${tz}`,tx,tz,took,degraded,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint(tx*64,tz*64,7),region:regionAt(lat,lon),
       vectors,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
-      imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:await still};
+      imageBlocks:images,imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:await still};
   }
 }
 

@@ -1,0 +1,97 @@
+import {overlaps} from '../../data/geography.js';
+import {pointAt,project} from '../../core/line.js';
+import {laneOffsets} from '../roads/offsets.js';
+
+import {sampleBands,clearShoulder} from './read-band.js';
+
+const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
+
+// A repeat across and along the shoulder excludes trees, painted cars and entire coloured streets.
+export function readRoad(tile,edge,tags={},reverse=false) {
+  const bands=[],{half,length}=edge;
+  if (!tile.imagery && !Object.keys(tags).length) return bands;
+  for (const side of [-1,1]) {
+    const key=side*(reverse?-1:1)>0?'right':'left',bike=tags['cycleway:'+key] ?? tags['cycleway:both'] ?? (side>0 || !edge.oneway?tags.cycleway:'');
+    const busTag=tags['busway:'+key] ?? (side>0?tags.busway:null);
+    const busLanes=String(tags['bus:lanes:'+(key==='right'?'forward':'backward')] ?? (side>0?tags['bus:lanes']:'') ?? '').split('|');
+    const mappedBus=/^(lane|opposite_lane|designated)$/.test(busTag) || busLanes.at(-1)==='designated';
+    const mappedBike=/^(lane|opposite_lane|track|opposite_track|shared_lane)$/.test(bike);
+    if (edge.roundabout || edge.roundApproach || edge.freeway || edge.link || half<(bike==='shared_lane'?2.1:3.3) || length<8 || !mappedBus && !mappedBike && edge.rank<5) continue;
+    const stop=!mappedBike && !mappedBus && (tile.vectors?.landmarks ?? []).some(l=>/^(bus_stop|bus_shelter)$/.test(l.kind) && l.point && overlaps(edge.box,[...l.point,...l.point],half+7) && project(edge.points,...l.point).distance<half+7);
+    const count=Math.max(2,Math.min(64,Math.ceil(length/4))),samples=new Array(count);
+    const canBus=!mappedBike && (side>0 || !edge.oneway || mappedBus || edge.busDesignated || stop && !edge.divided) && (mappedBus || stop || edge.rank>=5 && half>=6);
+    const sample=i=>{
+      const s=length*(i+.5)/count,p=pointAt(edge.points,s);
+      const [stripe,busStripe]=sampleBands(tile.imagery,p,side,half,!mappedBus,canBus);
+      return {s,stripe,busStripe};
+    };
+    // Every qualifying pair contains an even sample. Only read the intervening pixels on candidates.
+    for (let i=0;i<count;i+=2) samples[i]=sample(i);
+    if (samples.some(p=>p.stripe || p.busStripe)) for (let i=1;i<count;i+=2) samples[i]=sample(i);
+    const coherent=(p,q,k)=>p?.[k] && q?.[k] && Math.abs(p[k].centre-q[k].centre)<1.4;
+    const repeat=(p,i,k)=>coherent(p,samples[i-1],k) || coherent(p,samples[i+1],k);
+    const repeated=k=>samples.filter((p,i)=>repeat(p,i,k)).length;
+    const bus=mappedBus || repeated('busStripe')>=(stop || edge.busDesignated?4:Math.max(6,Math.ceil(samples.length*.61)));
+    if (!bus && !mappedBike && repeated('stripe')<Math.max(4,Math.ceil(samples.length*.3))) {
+      if (!edge.rural && edge.rank>=5 && (edge.measured || edge.width) && edge.lanes && (!edge.oneway || side>0)) {
+        const offsets=laneOffsets(edge),outer=side>0 || !edge.oneway?(side>0?offsets.forward:offsets.backward).at(-1):-offsets.forward[0];
+        const width=half-outer-offsets.width/2;
+        if (width>=1.3 && width<=2.6 && clearShoulder(tile.imagery,edge,side,width))
+          bands.push({kind:'shoulder',side,width,inset:0,buffer:0,ranges:[],symbol:edge.density>=9 || tile.vectors?.grounds?.some(g=>/college|university/.test(g.kind) && overlaps(g.box,edge.box,15)),confidence:.72});
+      }
+      continue;
+    }
+    const kind=bus?'bus':bike==='shared_lane'?'sharrow':'bike';
+    const strips=samples.map(p=>bus?p.busStripe:p.stripe).filter(Boolean),middle=key=>strips.map(o=>o[key]).sort((a,b)=>a-b)[strips.length>>1];
+    const inset=strips.length>=3?Math.max(0,middle('inset')):.12;
+    const width=clamp(parseFloat(tags['cycleway:'+key+':width'] ?? tags['cycleway:width']) || (strips.length>=3?middle('width'):kind==='bus'?3:1.55),kind==='bus'?2.6:1,kind==='bus'?3.6:2.4);
+    const buffer=clamp(parseFloat(tags['cycleway:'+key+':buffer'] ?? tags['cycleway:buffer']) || (bike?.includes('track')?.5:0),0,1.6);
+    const separator=tags['cycleway:'+key+':separation'] ?? tags['separation:'+key] ?? (bike?.includes('track')?'bollard':'');
+    const direction=edge.oneway && !String(bike ?? busTag).includes('opposite')?1:side;
+    const ranges=[];
+    for (const [i,p] of samples.entries()) if (repeat(p,i,bus?'busStripe':'stripe')) {
+      const a=Math.max(0,p.s-length/count/2),b=Math.min(length,p.s+length/count/2),last=ranges.at(-1);
+      if (last && a-last[1]<=(bus?6:3.5)) last[1]=b;else ranges.push([a,b]);
+    }
+    bands.push({kind,side,direction,width,inset,buffer,separator,colour:kind==='bus'?'red':'green',ranges,confidence:mappedBus || mappedBike?1:repeated(bus?'busStripe':'stripe')/samples.length});
+  }
+  return bands;
+}
+
+// Reserve the observed curbside space before traffic lanes and junction links are built.
+export function fitStreetLanes(tile,network) {
+  const tracks=(tile.vectors.paths ?? []).filter(p=>p.cls==='cycleway' && !p.crosswalk && !p.bridge && overlaps(p.box,tile.bounds,75));
+  for (const e of network.edges) {
+    if (e.bridge || e.indoor || !overlaps(e.box,tile.bounds,55)) continue;
+    const bands=readRoad(tile,e,e.streetTags,e.streetReverse);
+    const room=[0,0];
+    // Some source widths include the separately mapped cycle track. Reserve its
+    // actual lateral position before constructing traffic lanes and lane markings.
+    const mid=pointAt(e.points,e.length*.5);
+    if (!e.freeway && !e.roundabout && e.rank>=4) for (const p of tracks) {
+      if (!overlaps(p.box,e.box,e.half+2)) continue;
+      const h=project(p.points,mid.x,mid.z);
+      if (!h || h.s<.1 || h.distance<Math.max(2.6,e.half-4) || h.distance>e.half+1 || Math.abs(h.dx*mid.dx+h.dz*mid.dz)<.94) continue;
+      const side=(h.x-mid.x)*-mid.dz+(h.z-mid.z)*mid.dx>0?1:-1;
+      room[side>0?1:0]=Math.max(room[side>0?1:0],e.half-h.distance+(p.width ?? 1.9)/2+.2);
+    }
+    if (bands.length) e.streetBands=bands;
+    for (const b of bands) if (b.kind==='bike' || b.kind==='bus') {
+      const side=b.side>0?1:0;
+      room[side]=Math.max(room[side],b.width+b.buffer+b.inset+.12);
+    }
+    if (!room.some(Boolean)) continue;
+    if (e.oneway) {
+      const available=2*e.half-room[0]-room[1];
+      if (available<2.4) continue;
+      e.lanes=[Math.min(e.lanes[0],Math.max(1,Math.floor(available/2.85))),0];
+      e.travelShift=(room[0]-room[1])/2;
+      e.laneWidth=Math.min(e.laneWidth,(available-.3)/e.lanes[0]-.15);
+    } else {
+      if (e.centre && e.half-Math.max(...room)-e.centre/2<2.7) e.centre=0;
+      const available=[room[1],room[0]].map(r=>Math.max(2.4,e.half-r-e.centre/2-.15));
+      e.lanes=e.lanes.map((n,i)=>Math.min(n,Math.max(1,Math.floor(available[i]/2.8))));
+      e.laneWidth=Math.min(e.laneWidth,...available.map((w,i)=>w/e.lanes[i]-.3));
+    }
+  }
+}

@@ -3,8 +3,12 @@ import {overlaps} from '../../data/geography.js';
 import {areaOf,boundsOf,boxesOverlap,cut,grow,insideShape,join,lineDistance,makeFrame,rectFrame,segmentDistance} from './geometry.js';
 import {patch} from './evidence.js';
 import {planCourt} from './plan-court.js';
+import {fitDiamondFixtures} from './fixtures.js';
 import {planDiamond} from './plan-diamond.js';
 import {planField} from './plan-field.js';
+import {readBowls,readPump} from './read-skate.js';
+import {readPlaza} from './plaza.js';
+import {withBowls,withPump} from './skate.js';
 import {planRink,planSkate,planTrack} from './plan-ground.js';
 import {planDogPark,planMinor,planSplash} from './plan-minor.js';
 import {planGolf} from '../golf/plan.js';
@@ -21,16 +25,28 @@ export function planRecreation(input,tile) {
   const recipes=[],buildings=tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2);
   const around=box=>buildings.filter(b=>overlaps(b.box,box,1)).map(b=>({outer:b.outer,holes:[]}));
   for (const pad of obs.pads) recipes.push(planCourt(pad));
-  for (const {obs:o,pitch} of obs.diamonds) recipes.push(planDiamond(o,pitch));
+  for (const {obs:o,pitch} of obs.diamonds) recipes.push(fitDiamondFixtures(planDiamond(o,pitch),tile));
   for (const t of obs.tracks) recipes.push(planTrack(t,obs.fields.find(f=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25)));
   for (const f of obs.fields) recipes.push(planField(f,{inTrack:obs.tracks.some(t=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25)}));
   const grounds=obs.playgrounds.map(planPlayground);
   recipes.push(...grounds);
   for (const p of obs.pools) recipes.push(planPool({...p,avoid:around(boundsOf(p.ring).map((v,i)=>i<2?v-9:v+9)),region:tile.region}));
   recipes.push(...planGolf(obs.golf,tile),...obs.splash.map(planSplash),...planDisc(obs.disc,tile));
-  for (const {pitch,tags} of obs.minor) {const r=planMinor(pitch,tags);if (r) recipes.push(r);}
+  for (const {pitch,tags} of obs.minor) {const r=withPump(planMinor(pitch,tags),readPump(tile,pitch,tags));if (r) recipes.push(r);}
   for (const p of obs.rinks) if (!roofed(p,buildings)) {const f=rectFrame(p.outer);recipes.push(planRink(p,tile.imagery?patch(tile,f,f.hu*.75,f.hv*.75,1)?.tone(()=>true):null));}
-  for (const p of obs.skates) recipes.push(planSkate(p,tile.imagery?patch(tile,rectFrame(p.outer),rectFrame(p.outer).hu*.8,rectFrame(p.outer).hv*.8,1)?.tone(()=>true):null));
+  for (const p of obs.skates) {
+    const f=rectFrame(p.outer),bowls=readBowls(tile,p);
+    const recipe=withBowls(planSkate(p,tile.imagery?patch(tile,f,f.hu*.8,f.hv*.8,1)?.tone(()=>true):null),bowls);
+    recipe.plaza=readPlaza(tile,p,bowls);
+    recipe.plazaFinish=recipe.regions.find(g=>g.kind==='court')?.finish;
+    recipe.pieces=recipe.pieces.filter(o=>recipe.plaza.every(s=>!boxesOverlap({x:o.x,z:o.z,ux:Math.cos(o.yaw),uz:-Math.sin(o.yaw),hu:o.box[0],hv:o.box[1]},s.frame,.3)));
+    if (bowls.length || recipe.plaza.length) for (const q of recipe.pieces) if (q.kind==='sport.skateQuarter') {
+      q.rideQuarter=true;q.open=true;q.r=0;
+      const f=makeFrame(q.x,q.z,Math.cos(q.yaw),-Math.sin(q.yaw));
+      (recipe.solids ??= []).push({ring:f.rect(-1.8,-.94,1.8,-.87),h:1.25,material:'concrete',id:'back'+recipe.solids.length});
+    }
+    recipes.push(recipe);
+  }
   recipes.push(...planDocks(tile),...mappedFences(tile));
   const off=site(tile,buildings);
   for (const p of obs.dogParks) {const r=planDogPark(p,off);if (r) recipes.push(r);}
@@ -84,6 +100,7 @@ function tidy(recipes,tile,buildings) {
     let dropped=false;
     r.pieces=r.pieces.filter(p=>{
       if (p.follows && dropped) {dropped=false;return false;}
+      if (p.kind==='sport.bleacher' && tile.streetPlan?.stands.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<s.width*.55+12)) return false;
       if (!p.loose) return true;
       const f=makeFrame(p.x,p.z,Math.cos(p.yaw),-Math.sin(p.yaw),p.box[0],p.box[1]);
       // Mapped masts light a field: no kit adds its own; and neighbours share one between them.
@@ -132,6 +149,7 @@ function mappedFences(tile) {
 /** Furniture, planned last because it must know what else is standing. */
 export function planFurniture(tile,plan) {
   const solid=plan.recipes.flatMap(r=>r.regions.map(g=>({outer:g.outer,holes:[],box:boundsOf(g.outer)}))),taken=plan.recipes.flatMap(r=>r.pieces.map(p=>({x:p.x,z:p.z,ux:1,uz:0,hu:p.box?.[0] ?? .5,hv:p.box?.[1] ?? .5})));
+  for (const o of [...tile.streetPlan?.stands ?? [],...tile.streetPlan?.shade ?? []]) taken.push({x:o.x,z:o.z,ux:o.ux,uz:o.uz,hu:o.width/2,hv:o.depth/2});
   const buildings=tile.vectors.nearBuildings,pitches=tile.vectors.pitches;
   const hit=(list,x,z,m)=>list.some(p=>x>p.box[0]-m && x<p.box[2]+m && z>p.box[1]-m && z<p.box[3]+m && insideShape(x,z,p));
   const open=(x,z)=>{

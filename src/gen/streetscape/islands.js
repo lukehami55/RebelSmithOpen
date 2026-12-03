@@ -1,0 +1,123 @@
+import {sitesOf} from '../../data/sites.js';
+import {overlaps} from '../../data/geography.js';
+import {project} from '../../core/line.js';
+import {areaOf,boundsOf,centroid,depthInside,insideShape,rectFrame,ringArea} from '../recreation/geometry.js';
+import {colourClass,lightness} from '../recreation/palette.js';
+import {fromRing} from '../ground/clip.js';
+
+function opposed(a,b,x,z) {
+  const p=project(a.points,x,z),q=project(b.points,x,z);
+  return p.side<0 && q.side<0 && p.dx*q.dx+p.dz*q.dz<-.75;
+}
+
+export function readIsland(tile,shape,mapped=false) {
+  if (!tile.imagery) return mapped?{fill:'concrete',confidence:1}:null;
+  const f=rectFrame(shape.outer),votes={},levels=[],c=[];
+  const verge=[];
+  for (const u of [-.55,0,.55]) for (const sign of [-1,1]) {
+    const v=tile.imagery.ndvi(...f.at(u*f.hu,sign*(f.hv+2.7)));
+    if (v!=null) verge.push(v);
+  }
+  const road=verge.sort((a,b)=>a-b)[verge.length>>1] ?? .08;
+  let n=0,veg=0,white=0,dormant=0;
+  for (let i=-3;i<=3;i++) for (let j=-2;j<=2;j++) {
+    const p=f.at(f.hu*i/3.6,f.hv*j/2.6);
+    if (!insideShape(...p,shape) || !tile.imagery.color(...p,c)) continue;
+    n++;const v=tile.imagery.ndvi(...p),cls=colourClass(c),l=lightness(c);
+    dormant+=v>.08 && c[0]>=c[1]*.92 && c[1]>c[2]*1.12;
+    veg+=v>.18 || v>.045 && v>road+.095 && c[1]>=c[0]*.97;white+=l>181 && Math.max(...c)-Math.min(...c)<32;
+    votes[cls]=(votes[cls] ?? 0)+1;levels.push(l);
+  }
+  if (n<6) return mapped?{fill:'concrete',confidence:1}:null;
+  const hue=Object.keys(votes).sort((a,b)=>votes[b]-votes[a])[0],median=levels.sort((a,b)=>a-b)[n>>1];
+  if (veg/n>.48 || dormant/n>.62 && levels.at(-1)-levels[0]>27) return {fill:'semi',planting:veg/n>.72,confidence:veg/n};
+  if (/red|brown|orange|tan/.test(hue) && votes[hue]/n>.55) return {fill:median<110?'mulch':hue==='tan'?'infield-tan':'pavers',confidence:votes[hue]/n};
+  if (!mapped && white/n>.16 && white/n<.65 && levels.at(-1)-levels[0]>65) return {fill:'asphalt',paint:true,confidence:.72};
+  return mapped || median>153 && levels[Math.floor(n*.2)]>125?{fill:'concrete',confidence:mapped?1:.73}:null;
+}
+
+/** Pale concrete is told from pale asphalt only by the pavement right beside it. */
+export function standsOut(tile,shape,by=20) {
+  if (!tile.imagery) return false;
+  const f=rectFrame(shape.outer),inner=[],outer=[];
+  for (let i=-4;i<=4;i++) for (let j=-4;j<=4;j++) {
+    const p=f.at((f.hu+4)*i/4,(f.hv+4)*j/4),c=tile.imagery.color(...p);
+    if (!c) continue;
+    if (insideShape(...p,shape)) inner.push(lightness(c));
+    else if ((tile.imagery.ndvi(...p) ?? 0)<.1) outer.push(lightness(c));
+  }
+  const mid=a=>a.sort((x,y)=>x-y)[a.length>>1];
+  return inner.length>2 && outer.length>5 && mid(inner)-mid(outer)>by;
+}
+
+// These negative rings are the spaces LEFT by the final, filleted street corridors.
+export function planIslands(tile,network,pavement) {
+  const mapped=sitesOf(tile,'street').filter(s=>s.outer && /island|roundabout/.test([s.cls,s.raw?.highway,s.raw?.traffic_calming].join(' ')));
+  const out=[];
+  for (const path of pavement) {
+    const outer=fromRing(path),area=-ringArea(outer),shape={outer,holes:[]};
+    if (area<4 || area>3300) continue;
+    const box=boundsOf(outer);
+    if (!overlaps(box,tile.bounds,4) || box.some((v,i)=>i<2?v<tile.padded[i]+2:v>tile.padded[i]-2)) continue;
+    const f=rectFrame(outer),[x,z]=centroid(outer),map=mapped.find(p=>insideShape(x,z,p));
+    const near=network.edges.filter(e=>!e.bridge && overlaps(e.box,box,e.half+2) && e.oneway && project(e.points,x,z).distance<f.hu+e.half+3);
+    if (!near.length || f.hu>90 || [...tile.vectors.nearBuildings,...tile.vectors.parking,...tile.vectors.water].some(p=>overlaps(p.box,box) && (insideShape(x,z,p) || p.outer.some(q=>insideShape(...q,shape))))) continue;
+    const round=f.hv>3 && f.hv/f.hu>.66 && area/(4*f.hu*f.hv)>.65 && (near.some(e=>e.streetTags?.junction==='roundabout') || near.length>=3 && near.every(e=>!e.freeway) && near.filter(e=>e.a.edges.length>=3 || e.b.edges.length>=3).length>=3);
+    const narrow=f.hv<4 && f.hu>f.hv*2.2,slip=f.hu<25 && f.hv>1.2 && near.some(e=>e.link) && area<520;
+    if (!map && !round && !narrow && !slip) continue;
+    if (narrow && !slip && !near.some(e=>near.some(o=>o!==e && e.oneway && o.oneway && opposed(e,o,x,z)))) continue;
+    const obs=readIsland(tile,shape,Boolean(map));
+    if (!obs) continue;
+    const form=round?'roundabout':slip?'channelising':f.hu>12?'median':'splitter';
+    // Open ground between carriageways is turf already; only a different fill is worth laying.
+    if (form==='median' && !map && (obs.fill==='semi' || obs.paint)) continue;
+    if (form==='channelising' && !map && obs.fill==='concrete' && !standsOut(tile,shape)) continue;
+    out.push({...shape,...obs,box,x,z,form,apron:round?Math.min(2,f.hv*.18):.16,curb:obs.paint?0:round?.105:.15,
+      mound:obs.fill==='semi' && form!=='median'?Math.min(round?.85:.32,f.hv*.065):0,curbForm:round?'mountable':'barrier',pitch:2});
+  }
+  return out;
+}
+
+// Four separately mapped carriageways can leave a small hole in the middle of a junction.
+export function junctionPavement(tile,network,pavement) {
+  if (!tile.imagery) return [];
+  const out=[];
+  for (const path of pavement) {
+    const outer=fromRing(path),area=-ringArea(outer);
+    if (area<1 || area>80) continue;
+    const box=boundsOf(outer);
+    if (!overlaps(box,tile.bounds,8)) continue;
+    const [x,z]=centroid(outer),f=rectFrame(outer);
+    if (f.hu>8 || f.hv/f.hu<.38) continue;
+    const arms=network.edges.filter(e=>e.oneway && !e.roundabout && !e.roundApproach && !e.link && e.rank>=5 && !e.bridge && overlaps(e.box,box,e.half+8))
+      .map(e=>project(e.points,x,z)).filter(q=>q && q.distance<17);
+    if (arms.length<4 || !arms.some(p=>arms.some(q=>Math.abs(p.dx*q.dx+p.dz*q.dz)<.38))) continue;
+    const c=tile.imagery.color(x,z),v=tile.imagery.ndvi(x,z);
+    if (!c || v==null || v>.15) continue;
+    const similar=arms.filter(q=>{
+      const other=tile.imagery.color(q.x,q.z);
+      return other && Math.abs(lightness(c)-lightness(other))<26 && Math.abs(c[0]-c[2]-other[0]+other[2])<13;
+    });
+    // A single car can hide the entire road sample in a narrow intersection hole.
+    const tiny=area<14 && arms.length>=4 && outer.filter(p=>(tile.imagery.ndvi(...p) ?? 1)<.13).length>=outer.length*.8;
+    if (similar.length>=2 || tiny) out.push({outer,holes:[]});
+  }
+  return out;
+}
+
+// Surveyed refuge polygons can occupy a mapped crossing within a wide street.
+export function mappedRefuges(tile,network) {
+  const out=[];
+  for (const s of sitesOf(tile,'street')) {
+    if (!s.outer || !/island/.test([s.cls,s.raw?.traffic_calming,s.raw?.highway].join(' ')) || areaOf(s)>650) continue;
+    const [x,z]=centroid(s.outer),near=network.edges.filter(e=>!e.bridge && overlaps(e.box,s.box,e.half+2));
+    if (!near.length) continue;
+    out.push({...s,...readIsland(tile,s,true),x,z,form:'refuge',curb:.15,mound:0,apron:.16,pitch:1.8});
+  }
+  return out;
+}
+
+export function islandHeight(i,x,z) {
+  const d=Math.max(0,depthInside(x,z,i));
+  return Math.min(1,d/(i.curbForm==='mountable'?.65:.22))*i.curb+i.mound*Math.min(1,Math.max(0,(d-i.apron)/4));
+}

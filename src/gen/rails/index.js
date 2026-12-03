@@ -15,6 +15,7 @@ const DEEP=1.5;
 export function generateRails(tile,rails,field,standing={roads:[]}) {
   const none={meshes:[],instances:[],colliders:[]};
   if (!rails) return none;
+  tile.industryTracks=rails.tracks;
   const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s;
   const bed=new MeshBuilder('ballast'),steel=new MeshBuilder('railSteel'),panel=new MeshBuilder('railPanel'),girder=new MeshBuilder('bridge',{castShadow:true});
   const rows=new Map(),colliders=[],add=(kind,...v)=>{if (!rows.has(kind)) rows.set(kind,[]);rows.get(kind).push(...v);};

@@ -67,6 +67,12 @@ function officeCorner(sink,e,{floor,top,random,seed,pal,p}) {
   if (p.number) lettering(sink,e.F,left?Math.min(e.len-1,s0+w+1):Math.max(1,s0-1),floor+2.4,.3,p.number,ink,1.8,.06);
 }
 
+export function schoolGym(p,random) {
+  const dec=p.reg.orthogonal?decompose(p.reg.local):null,r=dec?.wings[0]?.rect;
+  if (!r || Math.min(r[2]-r[0],r[3]-r[1])<=16) return null;
+  return {w:Math.min(30,(r[2]-r[0])*.45),d:Math.min(24,(r[3]-r[1])*.7),u:r[0]+(r[2]-r[0])*(random()<.5?.27:.73),v:(r[1]+r[3])/2};
+}
+
 /** Schools and civic blocks: brick, ribbon or punched windows, a taller gym or hall, marked entry. */
 export function buildCivic(sink,p,tile,ctx) {
   const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=Math.max(groundAtFront(tile,edges,g)+.12,g.hi-.8);
@@ -78,9 +84,9 @@ export function buildCivic(sink,p,tile,ctx) {
   const avoid=pitch?[]:raisedDecks(sink,p,{y0:top-.7,code,colour:scale(colour,.97),roof});
   if (A>1800 && p.kind==='school' && !p.obs?.good && !pitch) {
     // The gym rises out of the block.
-    const dec=reg.orthogonal?decompose(reg.local):null,r=dec?.wings[0].rect;
-    if (r && Math.min(r[2]-r[0],r[3]-r[1])>16) {
-      const w=Math.min(30,(r[2]-r[0])*.45),d=Math.min(24,(r[3]-r[1])*.7),u=r[0]+(r[2]-r[0])*(random()<.5?.27:.73),v=(r[1]+r[3])/2;
+    const gym=schoolGym(p,random);
+    if (gym) {
+      const {u,v,w,d}=gym;
       roofBox(sink,p,u,v,w,d,top-.7,top+3.4,code,scale(colour,.95),roof.colour,roof.code,seed);
       avoid.push([u,v,Math.hypot(w,d)/2+1]);
     }

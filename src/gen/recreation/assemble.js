@@ -45,7 +45,9 @@ export function assemble(recipes,tile) {
       return;
     }
     if (p.kind.startsWith('play.') && p.kind!=='play.deck' && HOLLOW.test(p.kind) || HOLLOW.test(p.kind)) return;
-    if (p.box && !p.open) {
+    if (p.colliderRing) {
+      colliders.push({type:'prism',kind:p.kind,id,material,ring:p.colliderRing,y0:y+p.clearBelow,y1:y+p.h});
+    } else if (p.box && !p.open) {
       const f=makeFrame(p.x,p.z,Math.cos(p.yaw ?? 0),-Math.sin(p.yaw ?? 0));
       colliders.push({type:'prism',kind:p.kind,id,material,ring:f.rect(-p.box[0],-p.box[1],p.box[0],p.box[1]),y0:ground-.3,y1:ground+(p.h ?? 1)});
     } else {
