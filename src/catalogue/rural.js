@@ -1,3 +1,4 @@
+import {applyTraits,TRAITS} from '../gen/rural/traits.js';
 import {MeshBuilder} from '../core/packets.js';
 import {surfaceAttributes} from '../gen/recreation/assemble.js';
 import {linear} from '../gen/recreation/palette.js';
@@ -51,7 +52,7 @@ const gardens=['Mapped allotment boundary or individual campsite','Aerial spacin
 const crops=Object.keys(HEIGHT),stones=['tablet','slant','marker','cross','obelisk','family'],planes=['highWing','lowWing','twin','businessJet','airliner'];
 const title={
   corn:'Corn',soybean:'Soybeans',grain:'Small grain',cotton:'Cotton',vegetable:'Vegetables',sorghum:'Sorghum',plasticulture:'Plastic mulch beds',bare:'Tilled furrows',hay:'Mown hay windrows',
-  tablet:'Upright tablet',slant:'Slant headstone',marker:'Flat grave marker',cross:'Stone cross',obelisk:'Obelisk',family:'Family monument',
+  veteranRow:'Six government uprights',veteranTablet:'Government upright',tablet:'Upright tablet',slant:'Slant headstone',marker:'Flat grave marker',cross:'Stone cross',obelisk:'Obelisk',family:'Family monument',
   highWing:'High-wing single',lowWing:'Low-wing single',twin:'Twin-engine aircraft',businessJet:'Business jet',airliner:'Airliner',
   vineBlock:'Four trellis rows',vineDoubleBlock:'Four divided-canopy rows',vine:'Single-curtain trellis',vineDouble:'Double-curtain trellis',pivotHead:'Pivot and riser',pivotTower:'Wheel tower',pivotSpan:'Trussed irrigation span',endGun:'End sprinkler',
   edgeAmber:'Amber runway light',edgeBlue:'Blue taxiway light',edgeLight:'White runway light',thresholdLight:'Green threshold light',airSign:'Airfield sign',papi:'Approach slope indicator',windsock:'Windsock',tieDown:'Aircraft tie-down',beacon:'Rotating airport beacon',
@@ -61,13 +62,17 @@ const title={
 };
 for (const k of stones) title[k+'Row']=title[k]+' row';
 const evid=k=>crops.includes(k) || /vine|pivot|endGun/.test(k)?farm:stones.includes(k.replace(/Row$/,'')) || /flag|mausoleum|columbarium/.test(k)?burial:planes.includes(k)?lightAircraft:/edge|threshold|papi|windsock|airSign|tieDown|beacon/.test(k)?flight:/bollard|aunch|jetty|armour|rubble|cap|lifeguard|dune/.test(k)?shore:/tent|motorhome|trailer|hookup/.test(k)?gardens:yard;
-const lengthOpt=range('length','Segment length',4,32,1,18,'m');
+const lengthOpt=range('length','Segment length',4,32,1,9,'m');
 const pieces=Object.entries(title).map(([k,name])=>{
-  const crop=crops.includes(k),vine=k.startsWith('vine'),stone=stones.includes(k.replace(/Row$/,'')),plane=planes.includes(k);
-  const options=crop?[range('spacing','Row spacing',.3,5,.1,SPACING[k],'m'),lengthOpt,range('height','Crop height',.08,2.8,.05,HEIGHT[k],'m')]:vine?[lengthOpt,range('height','Canopy height',.8,2.4,.1,1.65,'m')]:stone?[stoneChoice,scale]:plane?[angle,range('livery','Paint scheme',0,7,1,0,'','seeded')]:[scale];
-  return entry(k,name,crop?'A bundle of parallel planted or harvested rows.':vine?'One trellis bay with posts, wire and trained vines.':name+' at its working scale.',[k],evid(k),crop || vine || /pivot|endGun/.test(k)?'models-field.js':plane || evid(k)===flight?'models-air.js':'models-site.js',options,o=>{
+  const crop=crops.includes(k),vine=k.startsWith('vine'),stone=k.startsWith('veteran') || stones.includes(k.replace(/Row$/,'')),plane=planes.includes(k);
+  const options=crop?[choice('stand','Row bundle',['full','alternate','single'],'full','seeded'),range('spacing','Row spacing',.3,5,.1,SPACING[k],'m'),lengthOpt,range('height','Crop height',.08,2.8,.05,HEIGHT[k],'m')]:vine?[lengthOpt,range('height','Canopy height',.8,2.4,.1,1.65,'m')]:stone?[stoneChoice,scale]:plane?[angle,range('livery','Paint scheme',0,7,1,0,'','seeded')]:[scale,...(TRAITS[k] ?? [])];
+  return entry(k,name,crop?'A bundle of parallel planted or harvested rows.':vine?'One trellis bay with posts, wire and trained vines.':name+' at its working scale.',crop?[k,k+'B',k+'End']:k==='airSign'?[k,'locationSign']:[k],evid(k),crop || vine || /pivot|endGun/.test(k)?'models-field.js':plane || evid(k)===flight?'models-air.js':'models-site.js',options,o=>{
     const size=o.size ?? 1;
-    return {instances:[{kind:'rural.'+k,x:0,y:0,z:0,yaw:plane?rad(o):0,scale:crop || vine?[o.spacing ?? 1,o.height,o.length]:k==='pivotSpan'?[1,0,size]:k==='binFittings'?[4*size,5*size,4*size]:[size,size,size],variant:o.livery ?? 0,tint:colors[o.stone] ?? [1,1,1]}],meshes:[]};
+    const dims=crop || vine?[o.spacing ?? 1,o.height,o.length]:k==='pivotSpan' || k==='veteranRow'?[1,0,size]:k==='binFittings'?[4*size,5*size,4*size]:[size,size,size];
+    const p={kind:'rural.'+k+(crop?({alternate:'B',single:'End'}[o.stand] ?? ''):''),x:0,z:0,yaw:plane?rad(o):0,
+      sx:dims[0],sy:dims[1],sz:dims[2],variant:o.livery ?? 0,tint:colors[o.stone] ?? [1,1,1]};
+    if (TRAITS[k]) applyTraits(k,p,o);
+    return {instances:[{...p,y:0,scale:[p.sx,p.sy,p.sz]}],meshes:[]};
   });
 });
 const plot=shape(48,68);
@@ -81,14 +86,14 @@ const assemblies=[
   entry('orchard','Orchard block','Pruned fruit or nut trees at measured grid intervals.',['veg:ornamental','veg:linden'],farm,'plan-field.js',[choice('form','Tree form',['ornamental','linden']),angle,range('across','Row spacing',3,10,.5,6,'m'),range('along','Tree spacing',2,9,.5,5,'m'),range('height','Tree height',2,6,.25,4,'m'),gaps],o=>field(o,'orchard')),
   entry('vineyard','Vineyard block','Parallel rows of wire-trained vines.',['vineBlock','vineDoubleBlock'],farm,'plan-field.js',[choice('trellis','Trellis',['single','double']),angle,range('across','Row spacing',2,5,.25,3,'m'),range('along','Bay length',4,12,.5,8,'m'),range('height','Vine height',1,2.2,.1,1.7,'m'),gaps],o=>field(o,'vineyard')),
   entry('pivot','Centre-pivot irrigator','A fixed riser feeds repeated truss spans on wheeled towers.',['pivotHead','pivotSpan','pivotTower','endGun'],farm,'plan-field.js',[angle,range('count','Spans',1,12,1,4),range('length','Span length',23,62,1,44,'m'),range('height','Pipe height',2.7,5,.1,3.8,'m')],o=>packets(planPivot({id:'preview',x:0,z:0,r:o.count*o.length+4},{...o,yaw:rad(o)}))),
-  entry('burialSection','Cemetery section','Rows follow a path or a measured plot grid.',stones.map(s=>s+'Row'),burial,'plan-cemetery.js',[choice('form','Form mix',['mixed',...stones]),stoneChoice,angle,range('row','Row spacing',2.2,5,.2,3.4,'m'),range('plot','Plot spacing',1.2,3.5,.1,2.2,'m'),range('density','Occupancy',.15,1,.05,.72),choice('era','Era',['mixed','historic'],'mixed','context')],o=>{
+  entry('burialSection','Cemetery section','Rows follow a path or a measured plot grid.',[...stones,'veteranRow','veteranTablet'],burial,'plan-cemetery.js',[choice('form','Form mix',['mixed',...stones]),stoneChoice,angle,range('row','Row spacing',2.2,5,.2,3.4,'m'),range('plot','Plot spacing',1.2,3.5,.1,2.2,'m'),range('density','Occupancy',.15,1,.05,.72),choice('era','Era',['mixed','historic'],'mixed','context')],o=>{
     const p=shape(22,26);return packets(planCemetery({id:'preview',shape:p,box:p.box,yaw:rad(o),density:o.density,row:o.row,plot:o.plot},o));
   }),
 ];
 for (const kind of ['runway','taxiway','helipad','apron']) {
   const rw=kind==='runway',pad=kind==='helipad',apron=kind==='apron';
-  const opts=[range('width','Width',pad?8:6,pad?38:75,1,pad?18:rw?30:apron?65:12,'m','map'),range('length','Length',pad?8:apron?45:50,pad?38:rw?2800:450,pad?1:10,pad?18:rw?900:apron?88:160,'m','map'),angle,choice('surface','Surface',['asphalt','concrete','fairway','gravel'])];
-  if (rw) opts.push(choice('marking','Markings',['visual','non-precision','precision'],'non-precision'),choice('lightColor','Edge light colour',['white','amber','blue'],'white','map'),{key:'lights',label:'Lights',type:'toggle',default:true,set:'map'});
+  const opts=[range('width','Width',pad?8:6,pad?38:75,1,pad?18:rw?30:apron?65:12,'m','map'),range('length','Length',pad?8:apron?45:50,pad?38:rw?2800:450,pad?1:10,pad?18:rw?265:apron?88:160,'m','map'),angle,choice('surface','Surface',['asphalt','concrete','fairway','gravel'])];
+  if (rw) opts.push(choice('marking','Markings',['visual','non-precision','precision'],'non-precision'));
   if (apron) opts.push(choice('aircraft','Parked aircraft',planes),range('livery','Livery',0,7,1,0,'','seeded'));
   assemblies.push(entry(kind,{runway:'Runway',taxiway:'Taxiway',helipad:'Ground helipad',apron:'Aircraft apron'}[kind],'Graded surface with the markings and fittings for its role.',rw?['papi','edgeLight','thresholdLight']:apron?planes:pad?[]:['edgeBlue','airSign'],flight,'plan-air.js',opts,o=>{
     const yaw=rad(o),p=shape(o.width,o.length,yaw),obj={id:'preview',kind,x:0,z:0,yaw,length:o.length,width:o.width,points:[at(0,0,yaw,0,-o.length/2),at(0,0,yaw,0,o.length/2)],shapes:[p],marking:o.marking ?? 'visual',lights:o.lights ?? true,ref:'',lightColor:o.lightColor,planes:apron?[{x:0,z:0,yaw,span:({airliner:35,businessJet:15,twin:13}[o.aircraft] ?? 10),type:o.aircraft,variant:o.livery}]:[]};
@@ -99,7 +104,7 @@ assemblies.push(
   entry('launch','Boat launch','Grooved sloping lanes beside a floating courtesy dock.',['bollard','launchSign','water.pile'],shore,'plan-shore.js',[range('lanes','Lanes',1,4,1,2),range('width','Overall width',3,22,.5,9,'m'),range('slope','Ramp gradient',.07,.19,.01,.13),angle],o=>{
     const r=planShore({id:'preview',kind:'ramp',x:0,z:0,yaw:rad(o),length:24,width:o.width,slope:o.slope},o);return packets(r);
   }),
-  entry('breakwater','Rock breakwater','Sloping armour rock protects a narrow crest.',['armour','armourFine','rubble','cap','jettyLight'],shore,'plan-shore.js',[range('crest','Crest width',1,5,.25,2.5,'m'),range('height','Height',.8,3.2,.1,1.7,'m'),choice('stone','Rock size',['coarse','fine'],'coarse','observed'),{key:'color',label:'Rock tint',type:'color',default:'#e3e3da',set:'observed'},{key:'cap',label:'Concrete cap',type:'toggle',default:true,set:'map'}],o=>packets(planShore({id:'preview',kind:'jetty',strips:[-10,-5,0,5,10].map(z=>({x:0,z,yaw:0,width:9,length:5}))},{...o,rock:o.stone==='fine'?.75:1.2,tint:linear(o.color)}))),
+  entry('breakwater','Rock breakwater','Sloping armour rock protects a narrow crest.',['armour','armourFine','rubble','cap','jettyLight'],shore,'plan-shore.js',[range('crest','Crest width',1,5,.25,2.5,'m'),range('height','Height',.8,3.2,.1,1.7,'m'),choice('stone','Rock size',['coarse','fine'],'coarse','observed'),{key:'color',label:'Rock tint',type:'choice',default:'#e3e3da',set:'observed',choices:[{value:'#e3e3da',label:'Pale granite'},{value:'#928c82',label:'Weathered granite'},{value:'#776d60',label:'Brownstone'}]},{key:'cap',label:'Concrete cap',type:'toggle',default:true,set:'map'}],o=>packets(planShore({id:'preview',kind:'jetty',strips:[-10,-5,0,5,10].map(z=>({x:0,z,yaw:0,width:9,length:5}))},{...o,rock:o.stone==='fine'?.75:1.2,tint:linear(o.color)}))),
   entry('corral','Cattle corral','A panel enclosure with an access opening.',['panel'],yard,'plan-sites.js',[range('width','Width',8,48,1,22,'m'),range('length','Length',8,54,1,33,'m'),angle],o=>packets(planMinor({kind:'corral',id:'preview',shape:shape(o.width,o.length,rad(o)),yaw:rad(o)},ground))),
   entry('baleRow','Wrapped bale row','Film-wrapped bales stored end to end.',['wrappedBale'],yard,'plan-sites.js',[range('count','Bales',2,12,1,7),angle],o=>packets(planMinor({kind:'farmyard',id:'preview',slots:[{form:'wrappedRow',x:0,z:0,yaw:rad(o),length:o.count*1.38}]},ground))),
   entry('farmstead','Farmyard equipment','Equipment and bale storage at their observed yard positions.',['tractor','wagon','planter','squareStack','feedBunk','trough','silage'],yard,'plan-sites.js',[choice('implement','Implement',['tractor','wagon','planter']),choice('storage','Storage',['squareStack','feedBunk','trough','silage']),range('separation','Separation',5,24,1,11,'m'),angle],o=>{

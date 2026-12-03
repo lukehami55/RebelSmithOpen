@@ -27,7 +27,7 @@ export function stoneGrid(light,x,z) {
   // Rows of pale marble often mix into a dark lawn in half-metre pixels. Find a
   // coherent phase along both axes, allowing sub-pixel error in the displacement vote.
   let grid=null;
-  if (dots.length>=12 && best.pairs>=3) for (const q of peaks.slice(0,5)) for (const turn of [-.09,0,.09]) {
+  if (dots.length>=12 && best.pairs>=3) for (const q of peaks.slice(0,3)) for (const turn of [0]) {
     const yaw=q.yaw+turn,s=Math.sin(yaw),c=Math.cos(yaw);
     const fit=(u,v)=>{
       const samples=dots.map(p=>p[0]*u+p[1]*v);
@@ -67,11 +67,11 @@ export function readCemetery(tile,p) {
       const d=segmentDistance(cx,cz,a,b);
       if (d<nearest) {nearest=d;yaw=Math.atan2(b[0]-a[0],b[1]-a[1]);}
     }
-    if (grid.confidence>.27) yaw=grid.yaw;
+    if (grid.confidence>.43 && grid.cross>.22) yaw=grid.yaw;
     const coherent=grid.grid && grid.grid.score>(military?.18:.33) && grid.relative>.58;
-    const veteran=grid.confidence>.32 && grid.cross>.20 && grid.bright>.44 && grid.dots>=8 || coherent && (military || grid.bright>.42);
+    const veteran=military && grid.dots>=4 || grid.confidence>.32 && grid.cross>.20 && grid.bright>.44 && grid.dots>=8 || coherent && (military || grid.bright>.42);
     if (veteran && coherent) yaw=grid.grid.yaw;
-    out.push({id:p.id,shape:p,box:section,interior,yaw,veteran,plot:veteran && coherent?grid.grid.plot:grid.confidence>.32?grid.spacing:2.35,row:veteran && coherent?grid.grid.row:veteran?3.2:3.8,confidence:Math.max(.5,grid.confidence),era:p.raw?.start_date?.slice(0,4),density:tile.imagery?Math.min(.95,.22+grid.dots*.036):.4});
+    out.push({id:p.id,shape:p,box:section,interior,yaw,veteran,plot:veteran?Math.max(2.35,Math.min(3,coherent?grid.grid.plot:2.35)):3.25,row:veteran?Math.max(3.2,Math.min(4,coherent?grid.grid.row:3.2)):5.4,confidence:Math.max(.5,grid.confidence),era:p.raw?.start_date?.slice(0,4),density:veteran?.98:tile.imagery?Math.min(.48,.08+grid.dots*.020):.24});
   }
   return out;
 }

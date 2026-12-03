@@ -48,6 +48,31 @@ function nearestBank(water,x,z) {
   }
   return best;
 }
+// A named launch POI may sit on the lot or the lawn beside it. A service spur
+// ending at the shore fixes the trailer's direction and the concrete centre.
+function approach(tile,wet,x,z,radius) {
+  let best;
+  for (const road of tile.vectors.roads ?? []) {
+    if (road.cls!=='service' || road.bridge || road.service==='driveway') continue;
+    for (const reverse of [true,false]) {
+      const end=reverse?road.points[0]:road.points.at(-1),prev=reverse?road.points[1]:road.points.at(-2);
+      if (!prev || Math.hypot(end[0]-x,end[1]-z)>radius) continue;
+      const bank=nearestBank(wet,...end);if (!bank || bank.d>9) continue;
+      const yaw=Math.atan2(end[0]-prev[0],end[1]-prev[1]);
+      if (Math.cos(yaw-bank.yaw)<.56) continue;
+      const score=bank.d+Math.hypot(bank.x-x,bank.z-z)*.33;
+      if (!best || score<best.score) best={...bank,yaw,score,road};
+    }
+  }
+  return best;
+}
+function rampWidth(photo,b) {
+  if (!photo) return 4.7;
+  const L=sampleLight(photo),p=(u,v)=>at(b.x,b.z,b.yaw,u,v);
+  const paved=u=>[-6,-9,-13].filter(v=>L(...p(u,v))>66 && (photo.ndvi(...p(u,v)) ?? 0)<.20).length>=2;
+  let width=0;for (const sign of [-1,1]) {let edge=2;while(edge<9 && paved(sign*(edge+1))) edge++;width+=edge;}
+  return width;
+}
 export function readShore(tile) {
   const out=[],bound=tile.padded ?? tile.bounds,wet=tile.vectors.water ?? [],mapped=sitesOf(tile,'ramp','jetty');
   if (!wet.length && !mapped.length && !tile.vectors.landmarks?.some(f=>f.kind==='breakwater')) return out;
@@ -64,9 +89,9 @@ export function readShore(tile) {
     }
     if (p.kind!=='ramp') continue;
     const f=p.outer?axis(p):null,a=p.points?.[0],b=p.points?.at(-1),cx=f?.x ?? p.point?.[0] ?? (a[0]+b[0])/2,cz=f?.z ?? p.point?.[1] ?? (a[1]+b[1])/2;
-    const bank=nearestBank(wet,cx,cz);
+    const bank=approach(tile,wet,cx,cz,32) ?? nearestBank(wet,cx,cz);
     if (!bank) continue;
-    out.push({...bank,id:p.id,kind:'ramp',existingDock:(tile.vectors.landmarks ?? []).some(q=>q.kind==='pier' && touches(q.box,[bank.x,bank.z,bank.x,bank.z],18)),length:clamp(f?.length || (a && Math.hypot(b[0]-a[0],b[1]-a[1])) || 22,13,55),width:clamp(parseFloat(raw.width) || f?.width || 4.7,3,24),slope:clamp(parseFloat(raw.incline)/100 || .13,.07,.20),confidence:1});
+    out.push({...bank,id:p.id,kind:'ramp',existingDock:(tile.vectors.landmarks ?? []).some(q=>q.kind==='pier' && touches(q.box,[bank.x,bank.z,bank.x,bank.z],18)),length:clamp(f?.length || (a && Math.hypot(b[0]-a[0],b[1]-a[1])) || (bank.road?32:22),13,55),width:clamp(parseFloat(raw.width) || f?.width || rampWidth(tile.imagery,bank),3,24),slope:clamp(parseFloat(raw.incline)/100 || .13,.07,.20),confidence:1});
   }
   out.push(...coastalWorks(tile,mapped));
   // Only search at an access road or parking edge within one boat length of a mapped bank.
@@ -82,6 +107,14 @@ export function readShore(tile) {
     if (!owns(bound,x,z) || !wet.some(p=>touches(p.box,[x,z,x,z],30)) || wet.some(p=>inside(p,x,z))) continue;
     const b=nearestBank(wet,x,z);if (!b || b.d>29 || seen.some(q=>Math.hypot(q.x-b.x,q.z-b.z)<3)) continue;
     seen.push(b);
+    const spur=approach(tile,wet,b.x,b.z,8);
+    if (spur && !out.some(q=>q.kind==='ramp' && Math.hypot(q.x-spur.x,q.z-spur.z)<26)) {
+      const adjacent=(tile.vectors.parking ?? []).some(p=>touches(p.box,[spur.x,spur.z,spur.x,spur.z],55));
+      const L=(u,v)=>light(...at(spur.x,spur.z,spur.yaw,u,v));
+      if (adjacent && [-1.4,0,1.4].every(u=>L(u,-7)>70 && L(u,-7)>L(u,8)+22 && (tile.imagery.ndvi(...at(spur.x,spur.z,spur.yaw,u,-7)) ?? 0)<.16)) {
+        out.push({...spur,kind:'ramp',id:'launch-'+spur.road.id,width:rampWidth(tile.imagery,spur),length:30,slope:.13,confidence:.9});continue;
+      }
+    }
     const sample=(u,v)=>at(b.x,b.z,b.yaw,u,v),lum=(u,v)=>light(...sample(u,v)),veg=(u,v)=>tile.imagery.ndvi(...sample(u,v)) ?? 0;
     if ([-8,-4,-1,2].some(v=>[-1.4,0,1.4].some(u=>!(lum(u,v)>86) || veg(u,v)>.12))) continue;
     const wetEdge=Math.max(lum(-7,3),lum(7,3)),tongue=lum(0,3);

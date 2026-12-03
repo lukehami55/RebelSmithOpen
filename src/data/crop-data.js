@@ -31,7 +31,7 @@ export async function readCdl(tile,signal) {
   const {bounds,origin}=tile;
   const box=bounds.map((v,i)=>v+(i<2?-64:64)),cols=Math.ceil((box[2]-box[0])/12),rows=Math.ceil((box[3]-box[1])/12);
   const query=new URLSearchParams({bbox:geoBounds(box,origin).join(','),bboxSR:'4326',imageSR:'4326',size:cols+','+rows,adjustAspectRatio:'false',format:'tiff',pixelType:'U8',interpolation:'RSP_NearestNeighbor',f:'image'});
-  const deadline=AbortSignal.any([signal,AbortSignal.timeout(1900)]);
+  const deadline=AbortSignal.any([signal,AbortSignal.timeout(7000)]);
   try {
     const [response,{fromArrayBuffer}]=await Promise.all([fetch(CDL+'?'+query,{signal:deadline}),import('geotiff')]);
     if (!response.ok) return null;
@@ -52,7 +52,7 @@ const fieldTiles=new Map(),layer='us_usda_cropland',Z=10;
 async function fieldTile(i,j) {
   const key=i+','+j;
   if (fieldTiles.has(key)) return fieldTiles.get(key);
-  const task=archive.getZxy(Z,i,j,AbortSignal.timeout(2400)).then(t=>{
+  const task=archive.getZxy(Z,i,j,AbortSignal.timeout(7500)).then(t=>{
     if (!t) return [];
     const features=decodeMvtTile(t.data,Z,i,j,new Set([layer]))[layer] ?? [];
     return features.flatMap(f=>f.geom.map(p=>({id:f.tags.id,crop:cdlCrop(Number(f.tags['crop:code'])),...p,box:extent(p.outer)})));
@@ -76,7 +76,7 @@ export async function fieldBoundaries(tile,signal) {
 export async function ruralEvidence(tile,signal) {
   // Do not delay the game for a stalled PMTiles header (separate from the tile read).
   let timer;
-  const deadline=new Promise(r=>{timer=setTimeout(()=>r([]),2100);});
+  const deadline=new Promise(r=>{timer=setTimeout(()=>r([]),7800);});
   try {return await Promise.all([readCdl(tile,signal),Promise.race([fieldBoundaries(tile,signal),deadline])]);}
   finally {clearTimeout(timer);}
 }

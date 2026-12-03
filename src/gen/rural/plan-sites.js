@@ -32,7 +32,7 @@ export function planMinor(o,tile) {
       }
       const dims={trough:[1.6,1.6,.67],feedBunk:[1,4.2,.86],silage:[6.6,11,1.85],roundBale:[1.42,1.44,1.4],squareStack:[3.1,2.1,2.1],wrappedBale:[1.4,1.4,1.4],tractor:[2.2,3,2.8],wagon:[2.4,5.1,1.84],planter:[5.8,1.8,1.44],panel:[.12,3.3,1.54]}[form];
       if (form==='panel') for (let j=0;j<5;j++) item(form,...at(x,z,yaw,0,j*3.3),yaw,...dims);
-      else item(form,x,z,yaw,...dims);
+      else item(form,x,z,yaw,...dims,{traits:s.paint?{paint:s.paint}:undefined});
     }
   } else if (o.kind==='binFittings') put(r,'binFittings',o.x,o.z,0,{sx:o.r,sy:o.h,sz:o.r,open:true,binRing:o.ring});
   else if (o.kind==='bin') item('grainBin',o.x,o.z,0,o.r*2,o.r*2,7.4,{sx:o.r/2.7,sz:o.r/2.7});

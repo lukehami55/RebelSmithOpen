@@ -5,7 +5,7 @@ export function planShore(o,options={}) {
     const height=options.height ?? o.height;
     for (const q of o.strips) {
       const crest=clamp(options.crest ?? q.width*.33,.6,q.width*.85),rock=options.rock ?? 1;
-      const wing=(q.width-crest)/2,common={sy:height,sz:q.length*1.015,waterBase:true,h:height,tint:options.tint ?? [.94,.97,1]};
+      const wing=(q.width-crest)/2,common={sy:height,sz:q.length*1.015,waterBase:true,h:height,tint:options.tint ?? (o.wetStone?[.48,.52,.49]:[.94,.97,1])};
       put(r,'rubble',q.x,q.z,q.yaw,{...common,sx:crest,box:[crest/2,q.length/2]});
       for (const sign of [-1,1]) put(r,rock<.9?'armourFine':'armour',...at(q.x,q.z,q.yaw,sign*(crest+wing)/2,0),q.yaw+(sign<0?Math.PI:0),{...common,sx:wing,box:[wing/2,q.length/2]});
       if (options.cap ?? o.cap) put(r,'cap',q.x,q.z,q.yaw,{sx:crest,sy:.25,sz:q.length,waterBase:true,dy:height-.07,open:true});

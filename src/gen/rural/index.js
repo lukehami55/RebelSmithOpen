@@ -1,7 +1,7 @@
 import {sitesOf} from '../../data/sites.js';
-import {area,boxRing,inside,owns,put,recipe,stableLimit,touches,unit} from './layout.js';
+import {area,boxRing,inside,owns,put,rect,touches} from './layout.js';
 import {readFields} from './read-field.js';
-import {limitFields,planField,planPivot} from './plan-field.js';
+import {planField,planPivot} from './plan-field.js';
 import {readCemetery} from './read-cemetery.js';
 import {planCemetery} from './plan-cemetery.js';
 import {readAir} from './read-air.js';
@@ -25,20 +25,22 @@ export function planRural(tile) {
     return r;
   });
   if (fields.length) {
+    tile.ruralCrops=fields;
     const ids=new Set((tile.vectors.farmland ?? []).map(p=>p.id));
     tile.ruralFarmland=[...blocked].filter(p=>!ids.has(p.id)).concat(fields.filter(o=>o.cdlOnly).map(o=>area(boxRing(o.box))));
   }
-  limitFields(planted);recipes.push(...planted,...pivots.map(p=>planPivot(p)));
+  recipes.push(...planted,...pivots.map(p=>planPivot(p)));
   const graves=[];
   for (const p of sitesOf(tile,'cemetery')) if (p.outer && touches(p.box,tile.bounds)) for (const o of readCemetery(tile,p)) graves.push(planCemetery(o));
-  if (graves.length) {
-    const keep=new Set(stableLimit(graves.flatMap(r=>r.pieces),192,50));
-    for (const r of graves) {r.pieces=r.pieces.filter(p=>keep.has(p));recipes.push(r);}
-  }
+  recipes.push(...graves);
   tile.ruralAircraftMs=0;
   const air=readAir(tile);if (air.length) airGround(tile,air);
   for (const o of air) recipes.push(planAir(o,tile,air));
-  for (const o of readShore(tile)) {const r=planShore(o);minorGround(tile,r);recipes.push(r);}
+  for (const o of readShore(tile)) {
+    const r=planShore(o);minorGround(tile,r);recipes.push(r);
+    if (o.kind==='jetty') for (const q of o.strips) (tile.ruralShoreOutlines ??=[]).push(area(rect(q.x,q.z,q.yaw,q.width+2,q.length+1)));
+    if (r.ramp) (tile.ruralShoreOutlines ??=[]).push(...r.flats.map(f=>f.shape));
+  }
   for (const o of readMinor(tile)) {const r=planMinor(o,tile);minorGround(tile,r);recipes.push(r);}
   tile.ruralPlan=recipes.filter(r=>r.pieces.length || r.paint.length || r.ramp || r.flats.length);
   tile.ruralPlanMs=performance.now()-start;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cropTag,cdlCrop} from '../../data/crop-data.js';
-import {stripes,pivotCircle} from './read-field.js';
+import {readFields,stripes,pivotCircle} from './read-field.js';
 import {farmObjects} from './read-farm.js';
 import {readCemetery,stoneGrid} from './read-cemetery.js';
 import {aircraft,readAir} from './read-air.js';
@@ -9,6 +9,7 @@ import {area,at,owns,rect} from './layout.js';
 import {planPivot,planField} from './plan-field.js';
 import {planAir} from './plan-air.js';
 import {readShore} from './read-shore.js';
+import {coastalWorks} from './read-coast.js';
 import {planRural,generateRural} from './index.js';
 import {createRuralPrototypes} from './pieces.js';
 import {rural} from '../../catalogue/rural.js';
@@ -41,6 +42,29 @@ test('a tilled field uses stable rows, observes holes, and adjacent owners keep 
     const box=sign<0?[-130,-115,0,115]:[0,-115,130,115],half=planField({...o,box},t);
     assert.deepEqual(half.pieces,r.pieces.filter(p=>owns(box,p.x,p.z)));
   }
+});
+test('an interior farm tile fills the whole parcel within the row bundle budget',()=>{
+  const t=tile(),o={id:'parcel',shape:shape(600,600),box:t.bounds,crop:'corn',yaw:0,across:.76,growth:1};
+  const r=planField(o,t),size=r.pieces[0].sz;
+  assert.ok(r.pieces.length>=1250 && r.pieces.length<=1450);
+  const rows=new Map();
+  for (const p of r.pieces) {if (!rows.has(p.x)) rows.set(p.x,[]);rows.get(p.x).push(p.z);}
+  for (const zs of rows.values()) {
+    zs.sort((a,b)=>a-b);assert.ok(zs[0]<-118 && zs.at(-1)>118);
+    for (let j=1;j<zs.length;j++) assert.ok(Math.abs(zs[j]-zs[j-1]-size)<1e-7);
+  }
+  const protos=createRuralPrototypes({make:geometry=>({geometry})});
+  for (const k of ['corn','grain','soybean','sorghum','vineBlock','vineDoubleBlock'])
+    assert.ok((protos['rural.'+k].parts ?? [protos['rural.'+k]]).reduce((n,p)=>n+p.geometry.index.count/3,0)<=220,k);
+});
+test('surveys on opposite sides of a USDA parcel share one row bearing',()=>{
+  const field={...shape(600,540),id:'csb-field',csb:true,kind:'farm',cls:'grain'};
+  const im=photo((x,z)=>125+35*Math.cos((x<0?x:z)*1.7));
+  const bearings=[[-256,-256,0,0],[0,0,256,256]].map(box=>{
+    const t=tile([],im,box);t.cropBoundaries=[field];
+    return new Set(readFields(t).out.map(o=>o.yaw));
+  });
+  assert.equal(bearings[0].size,1);assert.deepEqual(bearings[0],bearings[1]);
 });
 test('repeated white dots support a burial grid; featureless turf and a single stripe do not',()=>{
   const grid=(x,z)=>Math.hypot(x-Math.round(x/2.1)*2.1,z-Math.round(z/2.8)*2.8)<.41?210:84;
@@ -76,6 +100,17 @@ test('mapped launch reaches water, dry parking and a residential lake bank give 
   t.vectors.sites=[];t.vectors.parking=[area(rect(0,-11,0,24,13))];t.imagery=photo(()=>122,.02);assert.deepEqual(readShore(t),[]);
   t.vectors.water=[];assert.deepEqual(readShore(t),[]);
 });
+test('a dark groyne can end on the mapped beach edge while smooth sand and a mapped pier stay empty',()=>{
+  const t=tile([],null,[-52,-50,52,48]);
+  t.vectors.water=[{...area([[-65,0],[0,12],[65,0],[65,80],[-65,80]]),kind:'ocean'}];
+  t.vectors.sand=[area(rect(0,-28,0,140,80))];
+  t.imagery=photo((x,z)=>Math.abs(x)<2 && z<14 && z>-30?71:126,.03);
+  assert.ok(coastalWorks(t,[]).some(o=>o.strips.length>=6));
+  t.vectors.landmarks=[{kind:'pier',...shape(12,40)}];
+  assert.deepEqual(coastalWorks(t,[]),[]);
+  t.vectors.landmarks=[];t.imagery=photo(()=>126,.03);
+  assert.deepEqual(coastalWorks(t,[]),[]);
+});
 test('yard machinery requires a compact coloured object off the roof, hay and tarmac',()=>{
   const p=shape(32,32),t=tile([],null,[-18,-18,18,18]);
   t.imagery={color:(x,z)=>Math.abs(x-.62)<1.1 && Math.abs(z)<2.1?[172,84,57]:[65,65,65],ndvi:()=>.04};
@@ -88,7 +123,7 @@ test('ordinary non-rural sites remain empty, all catalogue previews use finite g
   planRural(t);const g=generateRural(t);assert.equal(g.meshes.length+g.colliders.length+g.instances.length,0);
   const protos=createRuralPrototypes({make:g=>({geometry:g})}),ids=new Set(rural.map(e=>e.id));
   assert.equal(ids.size,rural.length);
-  for (const [k,p] of Object.entries(protos)) {assert.ok(ids.has(k),k);assert.ok(p.geometry.index.count/3<=700,k+' triangle limit');}
+  for (const [k,p] of Object.entries(protos)) {assert.ok(rural.some(e=>e.kinds.includes(k)),k);assert.ok(p.geometry.index.count/3<=700,k+' triangle limit');}
   for (const e of rural) {
     const o=Object.fromEntries(e.options.map(q=>[q.key,q.default])),out=e.preview(o);
     assert.ok(out.meshes?.length || out.instances?.length,e.id);

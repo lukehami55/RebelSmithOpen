@@ -58,8 +58,14 @@ for (const [name,c] of Object.entries({edgeBlue:'#315fb4',edgeAmber:'#e6b455',ed
 };
 Object.assign(airModels,{
   papi(m){m.box(.9,.35,.67,0,.48,0,white);m.box(.73,.17,.04,0,.49,.34,{s:1,m:7});for (const x of [-.32,.32]) m.post(x,-.06,0,.46,.05,steel,6);},
-  windsock(m){m.post(0,-.15,0,5.6,.075,steel,8);for (let i=0;i<5;i++) {const z=.2+i*.52;m.bar([0,5.44-z*.25,z],[0,5.44-(z+.53)*.25,z+.53],.34-i*.045,i%2?white:'#d56335',8);}},
+  windsock(m){m.post(0,-.15,0,5.6,.075,steel,8);for (let i=0;i<5;i++) {const z=.2+i*.52;m.bar([0,5.44-z*.25,z],[0,5.44-(z+.53)*.25,z+.53],.34-i*.045,i%2?white:accent,8);}},
   airSign(m){m.box(1.65,.62,.27,0,.45,0,'#4e4640');m.box(1.52,.47,.28,0,.46,0,'#ad372c');for (const x of [-.5,.48]) {m.post(x,-.07,0,.29,.054,steel,6);m.box(.19,.28,.29,x,.46,0,white);}},
+  locationSign(m){
+    m.box(1.65,.62,.27,0,.45,0,'#d4aa43');m.box(1.54,.50,.28,0,.45,0,'#272a29');
+    for (const x of [-.5,.48]) m.post(x,-.07,0,.29,.054,steel,6);
+    for (const x of [-.11,.11]) m.box(.045,.30,.29,x,.46,0,'#ecc149',{rz:x*2});
+    m.box(.20,.045,.30,0,.44,0,'#ecc149');
+  },
   tieDown(m){m.disc(0,.018,0,.24,'#9c9789',10);m.torus(0,.034,0,.10,.023,steel,{flat:false,n:4,m:8});},
   beacon(m){m.post(0,-.15,0,9,.13,steel,8);m.box(1.1,.38,.48,0,8.95,0,'#747d73');for (const s of [-1,1]) m.box(.13,.26,.36,s*.54,8.96,0,s<0?'#a3c9aa':white);},
 });

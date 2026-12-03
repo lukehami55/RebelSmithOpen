@@ -37,6 +37,7 @@ export function buildSite(tile) {
   polygons((tile.playOutlines ?? []).filter(p=>touches(p.box)),PLAY);
   lines(v.streams,l=>/river|canal/.test(l.kind)?4:1.2,WATER);
   polygons(v.water,WATER);
+  polygons(tile.ruralShoreOutlines,WATER);
   polygons(v.pools,WATER);
   // Ballast and the swept way beside it.
   lines(v.rails?.filter(r=>!r.bridge && !r.tunnel && !/subway|monorail/.test(r.kind ?? '')),()=>3.4,RAIL);

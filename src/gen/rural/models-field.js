@@ -4,72 +4,76 @@ export const steel={c:'#a6aaa7',m:1},wood={c:'#807052',m:3},rubber={c:'#302e29',
 export const tyre=(m,x,y,z,r,w)=>m.bar([x-w/2,y,z],[x+w/2,y,z],r,rubber,10,true);
 const greens={corn:['#486835','#789249'],soybean:['#4f7035','#819143'],grain:['#bca25d','#ccb976'],cotton:['#596d3e','#e7dfcb'],vegetable:['#4a743e','#7d954d'],sorghum:['#5e753a','#927141'],plasticulture:['#44423b','#687447'],bare:['#81684c','#906b49'],hay:['#b4a15e','#c0a65c']};
 export const fieldModels={};
-for (const [kind,[leaf,top]] of Object.entries(greens)) fieldModels[kind]=m=>{
-  const p=[],colors=[],normals=[],rows=ROWS[kind] ?? 12;
-  const base=new THREE.Color(leaf),tip=new THREE.Color(top);
-  const vert=(v,k,tone)=>{
-    p.push(...v);normals.push(.12,.96,.04);
-    const col=base.clone().lerp(tip,k);colors.push(col.r*tone,col.g*tone,col.b*tone);
-  };
-  const tri=(a,b,c,ka,kb,kc,shade)=>{vert(a,ka,shade);vert(b,kb,shade);vert(c,kc,shade);};
+// One closed canopy runs from end to end. Section endpoints share their silhouette
+// across seeds so neighbouring lengths meet. Only the interior blades vary.
+export function cropBundle(m,kind,seed=0,detail=true,single=false) {
+  const positions=[],colors=[],rows=single?1:ROWS[kind] ?? 6;
+  const [lo,hi]=greens[kind].map(c=>new THREE.Color(c)),tall=kind==='corn' || kind==='sorghum';
+  const grain=kind==='grain',hay=kind==='hay',tipColour=new THREE.Color(kind==='sorghum'?'#946940':'#c0b37d');
+  const emit=(v,t)=>{positions.push(...v);colors.push(lo.r+(hi.r-lo.r)*t,lo.g+(hi.g-lo.g)*t,lo.b+(hi.b-lo.b)*t);};
+  const face=(a,b,c,t)=>{emit(a,t*.69);emit(b,t);emit(c,t*.9);};
   for (let i=0;i<rows;i++) {
-    const x=i-(rows-1)/2,raised=['bare','hay','plasticulture'].includes(kind);
-    if (raised) {
-      let last=null;
-      for (let j=0;j<=5;j++) {
-        const z=j/5-.5,h=.84+.16*Math.sin(i*11+j*2),w=kind==='hay'?.12:.39;
-        const row=[[x-w,-.16,z],[x-w*.27,h,z],[x+w*.28,h*.91,z],[x+w,-.16,z]];
-        if (last) for (let k=0;k<3;k++) {
-          tri(last[k],row[k],last[k+1],.03,.06,.25,.86);tri(last[k+1],row[k],row[k+1],.25,.06,.32,.96);
-        }
-        last=row;
+    const x=i-(rows-1)/2,noise=(j,k)=>.5+.5*Math.sin(i*19.3+j*9.9+seed*43.7+k*2.73);
+    if (tall && detail) {
+      // Repeated stalks have offset crowns. Each broad, folded leaf also fills some
+      // space behind its neighbour so the stand reads as foliage from road height.
+      const count=5;
+      for (let j=0;j<count;j++) {
+        const z=(j+.22+.45*noise(j,3))/count-.5,h=.88+.12*noise(j,2),d=(j+i)%2?1:-1;
+        const base=[x,-.13,z],mid=[x,.54*h,z],peak=[x+d*.19,.85*h,z+.025];
+        const left=[x-d*.54,.71*h,z-.09],right=[x+d*.57,.57*h,z+.055];
+        face(base,[x-d*.23,.45*h,z-.071],peak,.33);
+        face(mid,[x-d*.31,.84*h,z-.053],left,.68);
+        face(mid,peak,right,.85);
+        face([x-d*.25,.46*h,z+.078],mid,[x+d*.39,.73*h,z+.104],.60);
+        face([x-.055,.65*h,z],[x,.99*h,z+.01],[x+.07,.82*h,z+.012],.88);
+        const tone=tipColour;
+        const baseIndex=colors.length;
+        face([x-.115,.92*h,z-.009],[x+.08,1.035*h,z+.004],[x+.025,.89*h,z+.014],1);
+        for (let k=baseIndex;k<colors.length;k+=3) {colors[k]=tone.r;colors[k+1]=tone.g;colors[k+2]=tone.b;}
       }
       continue;
     }
-    const tall=kind==='corn' || kind==='sorghum',grain=kind==='grain',groups=tall?6:grain?4:10;
-    if (tall || grain) {
-      let previous=null;
-      for (let j=0;j<=4;j++) {
-        const z=j/4-.5,drift=Math.sin(i*11+j)*.06,h=.39+.08*Math.sin(i*3-j*4),w=tall?.47:.33;
-        const mid=[x+drift,h,z],left=[x-w,.07,z],right=[x+w,.07,z];
-        if (previous) {
-          const [a,b,c]=previous;
-          tri(a,left,b,.06,.09,.33,.84);tri(b,left,mid,.33,.09,.39,.89);
-          tri(b,mid,c,.35,.4,.11,.97);tri(c,mid,right,.11,.40,.14,.94);
-        }
-        previous=[left,mid,right];
+    if (!detail) {
+      const width=hay?.115:kind==='bare'?.34:.37,crest=tall?.61:hay?.73:.84;
+      for (const d of [-1,1]) {
+        const a=[x+d*width,-.16,-.5],b=[x,crest,-.5],c=[x,crest,.5],e=[x+d*width,-.16,.5];
+        if (d<0) {face(a,e,b,.20);face(b,e,c,.36);} else {face(a,b,e,.26);face(e,b,c,.44);}
       }
+      continue;
     }
-    for (let j=0;j<groups;j++) {
-      const seed=Math.sin(i*17.1+j*64),z=(j+.5+seed*.16)/groups-.5,w=.39+.07*seed,h=.84+.15*Math.cos(i*9+j*4);
-      const shade=.88+.10*seed;
-      if (tall || grain) {
-        // An open stalk and arching blades. Their narrow roots let the soil show through.
-        const joint=[x+.06,h*.58,z+.002],head=[x+.04,h,z+.002];
-        tri([x-.065,-.06,z],joint,[x+.065,-.06,z+.002],.03,.40,.02,shade);
-        tri([x-.052,h*.48,z],head,[x+.075,h*.49,z+.001],.2,grain?.96:.71,.38,shade);
-        const sides=grain?1:2;
-        for (let n=0;n<sides;n++) {
-          const sign=(i+j+n)%2?1:-1,d=sign*.021;
-          const peak=[x+sign*w*.64,h*.84,z+d*.7],end=[x+sign*w,h*.64,z+d];
-          const fold=[x+sign*w*.49,h*.62,z+d*.58+.011];
-          if (sign>0) {tri(joint,fold,peak,.20,.39,.65,shade);tri(peak,fold,end,.65,.39,.35,shade);}
-          else {tri(joint,peak,fold,.20,.65,.39,shade);tri(peak,end,fold,.65,.35,.39,shade);}
-        }
-        if (kind==='sorghum') tri([x-.11,h*.94,z], [x+.04,h*1.11,z+.001],[x+.14,h*.94,z+.004],1,1,1,shade);
-      } else {
-        // Overlapping rounded plants with distinct heads, instead of a continuous vertical sheet.
-        const reach=.48/groups,peak=[x+seed*.09,h,z+.01],a=[x-w,.04,z],b=[x,.12,z+reach],c=[x+w,.04,z],d=[x,.10,z-reach];
-        tri(a,b,peak,.05,.17,.59,shade);tri(b,c,peak,.17,.05,.53,shade);tri(c,d,peak,.05,.14,.47,shade);tri(d,a,peak,.14,.05,.56,shade);
-        if (kind==='cotton' && j%2===0) tri([x-.09,h,z+.009],[x+.06,h+.07,z+.014],[x+.15,h,z+.008],1,1,1,.95);
+    const w=hay?.14:kind==='bare'?.37:.48,peak=tall?.73:grain?.92:.98;
+    let prev;
+    const segments=detail?(grain?2:3):1;
+    for (let j=0;j<=segments;j++) {
+      const end=j===0 || j===segments,z=j/segments-.5,h=peak*(end?.96:.88+.12*noise(j,0));
+      const drift=end?0:(noise(j,1)-.5)*.10;
+      const section=[[x-w,-.10,z],[x-w*.58+drift,h*.85,z],[x+drift,h,z],[x+w*.62+drift,h*.8,z],[x+w,-.10,z]];
+      if (prev) for (let k=0;k<4;k++) {
+        const t=(grain || hay?.73:.48)+(noise(j,k)-.5)*.34;
+        face(prev[k],section[k],prev[k+1],t);face(prev[k+1],section[k],section[k+1],t);
       }
+      prev=section;
+    }
+    if (!detail) continue;
+    if (grain) for (let j=0;j<2;j++) {
+      const z=(j+.16+.62*noise(j,2))/2-.5,h=.88+.13*noise(j,4),s=noise(j,3)>.5?1:-1;
+      // Broad folded blades break the silhouette in both the row and cross-row directions.
+      const root=[x,.63,z],tip=[x+s*.70,h*.72,z+.038],crest=[x+s*.38,h*.94,z+.026];
+      face(root,[x+s*.30,h*.80,z-.032],crest,.65);face(crest,[x+s*.30,h*.80,z-.032],tip,.72);
+      face([x-.08,h*.86,z-.009],[x+.02,h+.045,z],[x+.11,h*.88,z+.015],1);
     }
   }
   const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
-  g.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  g.computeVertexNormals();
   m.add(g,'#ffffff');g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-};
+}
+for (const kind of Object.keys(greens)) {
+  fieldModels[kind]=m=>cropBundle(m,kind);
+  fieldModels[kind+'B']=m=>cropBundle(m,kind,7);
+  fieldModels[kind+'End']=m=>cropBundle(m,kind,0,true,true);
+}
 function vine(m,double) {
   for (const z of [-.49,0,.49]) m.box(.10,1.05,.009,0,.48,z,wood);
   for (const x of double?[-.22,.22]:[0]) {
@@ -82,15 +86,34 @@ function vine(m,double) {
   }
 }
 function vineBlock(m,double) {
+  // The canopy hides the rear faces of the trellis. Two posts, an exposed
+  // crosswire and open-bottom foliage keep four complete rows in a single draw.
+  const verts=[],colors=[];
+  const tri=(a,b,c,color)=>{
+    const tint=new THREE.Color(color);verts.push(...a,...b,...c);
+    for (let i=0;i<3;i++) colors.push(tint.r,tint.g,tint.b);
+  };
   for (const x of [-4.5,-1.5,1.5,4.5]) {
-    for (const z of [-.493,-.166,.166,.493]) m.box(.11,1.06,.006,x,.46,z,wood);
+    for (const z of [-.25,.25]) m.box(.105,1.08,.008,x,.48,z,wood);
     for (const u of double?[-.24,.24]:[0]) {
-      for (const h of [.41,.82]) m.beam([x+u,h,-.5],[x+u,h,.5],.02,.014,steel);
-      for (let k=0;k<3;k++) {
-        const z=(k-1)/3;m.box(double?.33:.63,.54,.326,x+u,.69,z,k===1?'#627749':'#53693b',{rz:k*.025-.025});
+      const n=double?2:4,w=double?.19:.36;
+      let prev;
+      for (let k=0;k<=n;k++) {
+        const z=k/n-.5,h=k%n===0?.93:.89+.085*Math.sin(k*3.7+x);
+        const cur=[[x+u-w,h-.4,z],[x+u-w*.76,h-.035,z],[x+u+w*.62,h,z],[x+u+w,h-.42,z]];
+        if (prev) for (let j=0;j<3;j++) {
+          const color=j===1?(k%2?'#6c8049':'#788755'):j===0?'#54683d':'#5d7043';
+          tri(prev[j],cur[j],prev[j+1],color);tri(prev[j+1],cur[j],cur[j+1],color);
+        }
+        prev=cur;
       }
     }
+    tri([x,.41,-.5],[x,.43,-.5],[x,.41,.5],'#858877');
+    tri([x,.43,-.5],[x,.43,.5],[x,.41,.5],'#858877');
   }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));g.computeVertexNormals();
+  m.add(g,'#ffffff');g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
 }
 Object.assign(fieldModels,{
   vine:m=>vine(m,false),vineDouble:m=>vine(m,true),

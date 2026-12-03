@@ -3,7 +3,7 @@ import {sitesOf} from '../../data/sites.js';
 import {axis,boxRing,clamp,inside,sampleLight,subset,touches} from './layout.js';
 
 export const HEIGHT={corn:2.15,soybean:.65,grain:.8,cotton:.95,vegetable:.32,sorghum:1.65,plasticulture:.18,bare:.10,hay:.32};
-export const ROWS={grain:20,hay:4,bare:12};
+export const ROWS={grain:8,hay:3,bare:6};
 export const SPACING={corn:.78,soybean:.64,grain:.38,cotton:.95,vegetable:.8,sorghum:.76,plasticulture:1.55,bare:.66,hay:4.8,orchard:6.5,vineyard:2.9};
 
 // A structure tensor votes on the stripe normal. Two separated transects must repeat before
@@ -94,7 +94,16 @@ export function readFields(tile) {
     const mapped=p.cdlOnly?null:cropTag(p.tags,p.raw),f=p.cdlOnly?{yaw:0}:axis(p);
     const circle=!p.cdlOnly && p.kind==='farm' && pivotCircle(p.outer,p.csb);
     if (circle) pivots.push({...circle,shape:p,id:p.id});
-    const win=subset(p.box,bound);
+    const win=subset(p.box,bound),first=out.length;
+    let axisVote=0,cosVote=0,sinVote=0;
+    if (!p.cdlOnly) {
+      // Prefer an actual straight field edge to the diagonal of an enclosing rectangle.
+      let longest=0;
+      for (let i=0;i<p.outer.length;i++) {
+        const a=p.outer[i],b=p.outer[(i+1)%p.outer.length],dx=b[0]-a[0],dz=b[1]-a[1],len=dx*dx+dz*dz;
+        if (len>longest) {longest=len;f.yaw=Math.atan2(dx,dz);}
+      }
+    }
     for (let z=Math.floor(win[1]/64)*64;z<win[3];z+=64) for (let x=Math.floor(win[0]/64)*64;x<win[2];x+=64) {
       const box=subset([x,z,x+64,z+64],win),cx=(box[0]+box[2])/2,cz=(box[1]+box[3])/2;
       let probe=null;
@@ -104,7 +113,7 @@ export function readFields(tile) {
       }
       if (!probe) continue;
       const [a,b]=probe,cdl=tile.cdl?.(a,b),ndvi=tile.imagery?.ndvi(a,b);
-      if (p.cdlOnly && (!cdl || ![[12,0],[-12,0],[0,12],[0,-12]].every(([u,v])=>tile.cdl(a+u,b+v)===cdl))) continue;
+      if (p.cdlOnly && !cdl) continue;
       let crop=p.kind==='orchard' || p.kind==='vineyard'?p.kind:cdl ?? (mapped==='farmland'?null:mapped) ?? (SPACING[p.cls]?p.cls:null);
       if (p.cls==='meadow' && crop!=='hay') continue;
       crop??=ndvi!=null && ndvi<.13?'bare':tile.region?.arid?'grain':'corn';
@@ -116,19 +125,38 @@ export function readFields(tile) {
         const c=Math.cos(measured.yaw),s=Math.sin(measured.yaw),samples=Array.from({length:18},(_,i)=>light(a+(i-9)*.5*c,b-(i-9)*.5*s)).sort((u,v)=>u-v);
         if (samples[14]>164 && samples[14]-samples[3]>48) crop='plasticulture';
       }
-      if (crop==='hay' && ndvi>.45 && !measured.across) continue;
-      if (!woody && ndvi!=null && ndvi<.10 && rgb && rgb[0]>=rgb[1]*1.015 && crop!=='plasticulture' && crop!=='hay') crop='bare';
+      if (!cdl && !mapped && crop==='hay' && ndvi>.45 && !measured.across) continue;
+      if (!cdl && !mapped && !SPACING[p.cls] && !woody && ndvi!=null && ndvi<.10 && rgb && rgb[0]>=rgb[1]*1.015 && crop!=='plasticulture' && crop!=='hay') crop='bare';
       const tag=parseFloat(p.raw?.direction);
       // The furrows normally run along one of the headland axes. Snap a noisy gradient
       // near those axes, but retain a clear diagonal repeat inside a divided field.
       const quarter=Math.PI/2,axisYaw=f.yaw+Math.round((measured.yaw-f.yaw)/quarter)*quarter;
+      if (crop==='vineyard' && measured.confidence>.44) {
+        const weight=measured.confidence**2;cosVote+=weight*Math.cos(2*measured.yaw);sinVote+=weight*Math.sin(2*measured.yaw);
+      }
+      axisVote+=Math.cos(2*(measured.yaw-f.yaw))*measured.confidence**2;
       const observed=Math.abs(measured.yaw-axisYaw)<(measured.across ? .09 : .24)?axisYaw:Math.round(measured.yaw*36/Math.PI)*Math.PI/36;
-      const yaw=Number.isFinite(tag)?Math.PI-tag*Math.PI/180:observed;
-      const across=clamp(Number(p.raw?.row_spacing) || measured.across || SPACING[crop],.28,12),along=Number(p.raw?.plant_spacing) || measured.along || (crop==='orchard'?5:2);
+      const yaw=Number.isFinite(tag)?Math.PI-tag*Math.PI/180:p.cdlOnly?observed:axisYaw;
+      const across=clamp(Number(p.raw?.row_spacing) || (crop==='orchard'?measured.across:null) || SPACING[crop],.28,12),along=Number(p.raw?.plant_spacing) || measured.along || (crop==='orchard'?5:2);
       const growth=clamp(.55+(ndvi ?? .32)*.95,.45,1.13);
-      const phase=woody?crownPhase(tile.imagery,a,b,yaw,across,along):[0,0];
+      const phase=crop==='orchard'?crownPhase(tile.imagery,a,b,yaw,across,along):[0,0];
       const heights=crop==='orchard'?(tile.lidar?.canopies ?? []).filter(q=>q.height>=1.8 && q.height<=8 && ownsPatch(box,q)).map(q=>q.height).sort((a,b)=>a-b):[];
-      out.push({id:p.id,shape:p,box,phase,height:heights.length>2?heights[Math.floor(heights.length/2)]:null,crop,yaw,across,along,growth,ndvi,luminance:light(a,b),x:cx,z:cz,confidence:cdl ? .9 :Math.max(.58,measured.confidence),cdlOnly:p.cdlOnly,other:p.cdlOnly?plots:[]});
+      out.push({id:p.id,shape:p,box,phase,cdl,height:heights.length>2?heights[Math.floor(heights.length/2)]:null,crop,yaw,across,along,growth,ndvi,luminance:light(a,b),x:cx,z:cz,confidence:cdl ? .9 :Math.max(.58,measured.confidence),cdlOnly:p.cdlOnly,other:p.cdlOnly?plots:[]});
+    }
+    if (!p.cdlOnly && !Number.isFinite(parseFloat(p.raw?.direction))) {
+      // A circular parcel has no preferred long axis. Its clipped aerial survey
+      // sees different arcs in each tile; use the common full parcel edge there.
+      const yaw=Math.hypot(cosVote,sinVote)>.4?Math.round(Math.atan2(sinVote,cosVote)*18/Math.PI)*Math.PI/36:f.yaw+(!circle && !p.csb && axisVote<-.2?Math.PI/2:0);
+      for (let i=first;i<out.length;i++) if (out[i].crop!=='orchard') out[i].yaw=Math.round(yaw*180/Math.PI)*Math.PI/180;
+    }
+    if (!p.cdlOnly && (!mapped || mapped==='farmland') && !SPACING[p.cls]) {
+      const samples=out.slice(first).filter(o=>!o.cdl);
+      if (samples.length && samples.some(o=>o.crop==='bare')) {
+        const counts=new Map();
+        for (const o of samples) counts.set(o.crop,(counts.get(o.crop) ?? 0)+1);
+        const dominant=[...counts].sort((a,b)=>b[1]-a[1])[0][0];
+        for (const o of samples) {o.crop=dominant;o.across=SPACING[dominant];}
+      }
     }
   }
   return {out,pivots};

@@ -39,35 +39,80 @@ function silhouette(cells) {
   return best;
 }
 
-// On a commercial stand the wings can be much darker than the white fuselage.
-// Look for bilateral swept wings along a connected bright body with a narrow nose and tail.
-function airliner(cells,lux) {
-  if (cells.length<34 || cells.length>850) return null;
-  let x=0,z=0;for (const p of cells) {x+=p[0];z+=p[1];}x/=cells.length;z/=cells.length;
-  let xx=0,zz=0,xz=0;for (const p of cells) {xx+=(p[0]-x)**2;zz+=(p[1]-z)**2;xz+=(p[0]-x)*(p[1]-z);}
-  const axis=Math.atan2(2*xz,zz-xx)/2;
-  let best=null;
-  for (const turn of [0,Math.PI/2]) for (const delta of [-.17,0,.17]) {
-    const yaw=axis+turn+delta,c=Math.cos(yaw),s=Math.sin(yaw);
-    for (const shift of [-4,0,4]) for (const r of [14,18,22]) {
-      const cx=x+s*shift,cz=z+c*shift,L=(u,v)=>lux(cx+c*u+s*v,cz-s*u+c*v);
-      const axial=[-.69,-.41,-.17,.17,.41,.69].map(v=>L(0,r*v)-Math.max(L(-3.5,r*v),L(3.5,r*v))).sort((a,b)=>a-b);
-      if (axial[2]<15 || axial[4]<28) continue;
-      for (const sign of [-1,1]) {
-        let hits=0,total=0;
-        for (const side of [-1,1]) for (const u of [.39,.59,.78]) {
-          const v=-sign*(u-.23)*r*.55;
-          const centre=Math.max(L(side*u*r,v-1.1),L(side*u*r,v),L(side*u*r,v+1.1));
-          const edge=(L(side*u*r,v-4.4)+L(side*u*r,v+4.4))/2;
-          if (centre-edge>13) {hits++;total+=centre-edge;}
-        }
-        if (hits<5) continue;
-        const score=(Math.min(axial[3],65)+total/6)/100;
-        if (score>.38 && (!best || score>best.score)) best={x:cx,z:cz,span:r*2,yaw:yaw+(sign<0?Math.PI:0),score,confidence:Math.min(.98,score)};
+// The terminal end of a mapped stand supplies the nose direction, never occupancy.
+// Search for a long bright spine with pavement on both sides and two swept wings.
+// This still works when the jet bridge connects the fuselage to a much larger blob.
+const turns=72,offsetCache=new Map();
+function standOffsets(cols) {
+  if (offsetCache.has(cols)) return offsetCache.get(cols);
+  // Integer sample offsets are the same at every stand. Avoid trigonometry and
+  // transformed sample arrays in the inner loop of the matcher.
+  const templates=Array.from({length:turns},(_,i)=>{
+    const yaw=i*2*Math.PI/turns,c=Math.cos(yaw),s=Math.sin(yaw);
+    const at=(u,v)=>Math.round(c*u+s*v)+cols*Math.round(-s*u+c*v);
+    const spine=[-11,-7,6,10].map(v=>[-.8,.8,-4.4,4.4].map(u=>at(u,v)));
+    const wings=[13,17,21].map(r=>[-1,1].flatMap(sign=>[.42,.64,.83].map(t=>{
+      const u=r*t*sign,v=-(t-.27)*r*.60;
+      return [-1.4,0,1.4,-5,5].map(q=>at(u,v+q));
+    })));
+    const body=Array.from({length:11},(_,j)=>[-1.3,0,1.3].map(u=>at(u,(j-5)*2.3)));
+    const coarse=[-6,6].map(v=>[-2.7,0,2.7].map(u=>at(u,v)));
+    return {yaw,spine,wings,body,coarse};
+  });
+  if (offsetCache.size>=16) offsetCache.clear();
+  offsetCache.set(cols,templates);return templates;
+}
+function standPlanes(gates,P,cols,x0,z0,onApron,box) {
+  const templates=standOffsets(cols);
+  const stride=3,xMin=Math.ceil(box[0]/stride)*stride,zMin=Math.ceil(box[1]/stride)*stride;
+  const width=Math.floor((box[2]-xMin)/stride)+1,height=Math.floor((box[3]-zMin)/stride)+1;
+  const nearest=new Int16Array(width*height).fill(-1),distance=new Float32Array(width*height).fill(78**2);
+  const peaks=new Array(gates.length);
+  gates.forEach(({point:[gx,gz]},g)=>{
+    const left=Math.max(0,Math.ceil((gx-78-xMin)/stride)),right=Math.min(width-1,Math.floor((gx+78-xMin)/stride));
+    for (let j=Math.max(0,Math.ceil((gz-78-zMin)/stride));j<=Math.min(height-1,Math.floor((gz+78-zMin)/stride));j++) {
+      const dz=(zMin+j*stride-gz)**2;
+      for (let i=left;i<=right;i++) {
+        const t=j*width+i,d=dz+(xMin+i*stride-gx)**2;
+        if (d<distance[t]) {distance[t]=d;nearest[t]=g;}
       }
     }
+  });
+  for (let j=0;j<height;j++) {
+    const z=zMin+j*stride;
+    for (let i=0;i<width;i++) {
+      const q=j*width+i,g=nearest[q],x=xMin+i*stride,t=(z-z0)*cols+x-x0;
+      if (g<0 || distance[q]<400 || P(t)<178 || P(t)-Math.min(P(t-5),P(t+5),P(t-5*cols),P(t+5*cols))<9 || !onApron(x,z)) continue;
+      const [gx,gz]=gates[g].point;
+      let best=peaks[g];
+      const heading=Math.round(Math.atan2(gx-x,gz-z)*turns/(2*Math.PI))+turns;
+      const [fore,aft]=templates[heading%turns].coarse;
+      if (Math.max(P(t+fore[0]),P(t+fore[1]),P(t+fore[2]))<163 ||
+          Math.max(P(t+aft[0]),P(t+aft[1]),P(t+aft[2]))<163) continue;
+      for (const offset of [0,-2,2,-5,5]) {
+        const {yaw,spine,wings,body}=templates[(heading+offset)%turns];
+        let sum=0,along=0,misses=0;
+        for (const a of spine) {
+          const edge=Math.max(P(t+a[2]),P(t+a[3])),diff=Math.max(P(t+a[0]),P(t+a[1]))-edge;
+          if (edge && diff>13) {along++;sum+=Math.min(65,diff);} else if (++misses===2) break;
+        }
+        if (along<3 || sum<86) continue;
+        let bright=0,mean=0;
+        for (const a of body) {const L=Math.max(P(t+a[0]),P(t+a[1]),P(t+a[2]));mean+=L;if (L>=166) bright++;}
+        if (bright<9 || mean<body.length*186 || ![-12,12].every(d=>onApron(x+Math.sin(yaw)*d,Math.round(z+Math.cos(yaw)*d)))) continue;
+        for (let k=0;k<wings.length;k++) {
+          let score=sum/4,wingCount=0;
+          for (const a of wings[k]) {
+            const edge=(P(t+a[3])+P(t+a[4]))/2,diff=Math.max(P(t+a[0]),P(t+a[1]),P(t+a[2]))-edge;
+            if (edge>45 && diff>9) {wingCount++;score+=Math.min(60,diff)/5;}
+          }
+          if (wingCount>=5 && score>=48 && (!best || score>best.score)) best={x,z,span:26+k*8,yaw,score,confidence:.85,type:'airliner'};
+        }
+      }
+      peaks[g]=best;
+    }
   }
-  return best;
+  return peaks.filter(Boolean);
 }
 
 export function aircraft(tile,shape) {
@@ -77,6 +122,12 @@ export function aircraft(tile,shape) {
   const halo=subset(shape.box,tile.bounds.map((v,i)=>v+(i<2?-32:32)));
   const x0=Math.floor((halo[0]-12)/16)*16,z0=Math.floor((halo[1]-12)/16)*16;
   const cols=Math.ceil(halo[2])-x0+13,rows=Math.ceil(halo[3])-z0+13,light=sampleLight(tile.imagery);
+  const block=tile.imageryBlock,scale=block?block.size/(block.bounds[2]-block.bounds[0]):0;
+  const sample=block?(x,z)=>{
+    const i=Math.floor((x-block.bounds[0])*scale),j=Math.floor((z-block.bounds[1])*scale);
+    if (i<0 || j<0 || i>=block.size || j>=block.size) return light(x,z);
+    const k=(j*block.size+i)*4,p=block.rgb;return .27*p[k]+.58*p[k+1]+.15*p[k+2];
+  }:light;
   const pixels=new Uint8Array(cols*rows),mask=new Uint8Array(pixels.length),large=areaOf(shape)>30000;
   const rowsOfCuts=new Map(),rings=[shape.outer,...(shape.holes ?? [])];
   const onApron=(x,z)=>{
@@ -91,55 +142,61 @@ export function aircraft(tile,shape) {
     for (let i=1;i<cuts.length;i+=2) if (x>=cuts[i-1] && x<cuts[i]) return true;
     return false;
   };
-  const bw=Math.ceil(cols/16),bh=Math.ceil(rows/16),refine=new Uint8Array(bw*bh),needed=new Uint8Array(bw*bh);
-  // Survey 4 m samples first. Flat concrete and blocks off the apron never need a fine scan.
-  for (let j=0;j<bh;j++) for (let i=0;i<bw;i++) {
-    const x=x0+i*16,z=z0+j*16;
-    if (!onApron(x+8,z+8) && !onApron(x+1,z+1) && !onApron(x+15,z+1) && !onApron(x+1,z+15) && !onApron(x+15,z+15)) continue;
-    let lo=255,hi=0;
-    for (let v=0;v<16;v+=4) for (let u=0;u<16;u+=4) {const q=light(x+u,z+v);if (q>0) {lo=Math.min(lo,q);hi=Math.max(hi,q);}}
-    if (hi<143 || hi-lo<17) continue;
-    refine[j*bw+i]=1;
-    for (let v=Math.max(0,j-1);v<=Math.min(bh-1,j+1);v++) for (let u=Math.max(0,i-1);u<=Math.min(bw-1,i+1);u++) needed[v*bw+u]=1;
-  }
-  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) if (needed[(j>>4)*bw+(i>>4)]) pixels[j*cols+i]=light(x0+i,z0+j) || 0;
-  // Neutral pavement around each candidate supplies a local reference even on concrete.
-  const darker=(value,limit)=>value>0 && value<limit?1:0;
-  for (let j=10;j<rows-10;j++) for (let i=10;i<cols-10;i++) {
-    const t=j*cols+i,v=pixels[t];if(v<143 || !refine[(j>>4)*bw+(i>>4)]) continue;
-    const limit=v-22,m=8*cols,d=6*cols+6,b=6*cols-6;
-    const diagonal=darker(pixels[t-d],limit)+darker(pixels[t+d],limit)+darker(pixels[t-b],limit)+darker(pixels[t+b],limit);
-    if (diagonal+darker(pixels[t-8],limit)+darker(pixels[t+8],limit)+darker(pixels[t-m],limit)+darker(pixels[t+m],limit)>=4) mask[t]=1;
-  }
   const gates=(tile.vectors.sites ?? []).filter(p=>p.cls==='airport_gate' && p.point);
-  const lux=(x,z)=>pixels[(Math.round(z)-z0)*cols+Math.round(x)-x0] ?? 0;
-  const out=[],step=[-1,1,-cols,cols,1-cols,cols-1,-cols-1,cols+1];
-  for (let t=0;t<mask.length;t++) {
-    if (!mask[t]) continue;
-    const queue=[t],cells=[];mask[t]=0;
-    for (let i=0;i<queue.length;i++) {
-      const a=queue[i];if (i<1000) cells.push([a%cols+x0,Math.floor(a/cols)+z0]);
-      for(const d of step) if(mask[a+d]) {mask[a+d]=0;queue.push(a+d);}
+  const nearby=gates.filter(g=>g.point[0]>w-110 && g.point[0]<e+110 && g.point[1]>n-110 && g.point[1]<s+110);
+  let out=[];
+  if (large && nearby.length) {
+    // Most concrete is featureless. Read one 3 m lattice first and fetch additional
+    // one-metre samples only as a candidate passes the spine and wing tests.
+    const P=i=>{
+      if (i<0 || i>=pixels.length) return 0;
+      return pixels[i] || (pixels[i]=sample(x0+i%cols,z0+Math.floor(i/cols)) || 1);
+    };
+    out=standPlanes(nearby,P,cols,x0,z0,onApron,halo);
+  } else {
+    const step=[-1,1,-cols,cols,1-cols,cols-1,-cols-1,cols+1];
+    const bw=Math.ceil(cols/16),bh=Math.ceil(rows/16),refine=new Uint8Array(bw*bh),needed=new Uint8Array(bw*bh);
+    // Survey 4 m samples first. Flat concrete and blocks off the apron never need a fine scan.
+    for (let j=0;j<bh;j++) for (let i=0;i<bw;i++) {
+      const x=x0+i*16,z=z0+j*16;
+      if (!onApron(x+8,z+8) && !onApron(x+1,z+1) && !onApron(x+15,z+1) && !onApron(x+1,z+15) && !onApron(x+15,z+15)) continue;
+      let lo=255,hi=0;
+      for (let v=0;v<16;v+=4) for (let u=0;u<16;u+=4) {const q=sample(x+u,z+v);if (q>0) {lo=Math.min(lo,q);hi=Math.max(hi,q);}}
+      if (hi<143 || hi-lo<17) continue;
+      refine[j*bw+i]=1;
+      for (let v=Math.max(0,j-1);v<=Math.min(bh-1,j+1);v++) for (let u=Math.max(0,i-1);u<=Math.min(bw-1,i+1);u++) needed[v*bw+u]=1;
     }
-    if (queue.length<13 || queue.length>900) continue;
-    const [px,pz]=cells[0];if(!onApron(px,pz)) continue;
-    const stand=large && gates.some(g=>Math.hypot(px-g.point[0],pz-g.point[1])<78);
-    let extent=0;for (const q of cells) extent=Math.max(extent,Math.abs(q[0]-px),Math.abs(q[1]-pz));
-    if (extent<(stand?9:4)) continue;
-    let p=stand?airliner(cells,lux):null;
-    if (!p && (!stand || extent>=19)) p=silhouette(cells);
-    if (stand && p && p.span<26) continue;
-    if (!p || p.x<w || p.x>=e || p.z<n || p.z>=s || p.span>=26 && !large) continue;
-    if ((tile.imagery.ndvi(p.x,p.z) ?? 0)>.16 || rect(p.x,p.z,p.yaw,p.span*.86,p.span*.75).some(q=>!inside(shape,...q))) continue;
-    if (tile.vectors.nearBuildings?.some(b=>inside(b,p.x,p.z))) continue;
-    if (stand) {
-      const gate=gates.reduce((best,g)=>Math.hypot(p.x-g.point[0],p.z-g.point[1])<Math.hypot(p.x-best.point[0],p.z-best.point[1])?g:best);
-      const bearing=Math.atan2(gate.point[0]-p.x,gate.point[1]-p.z);
-      p.yaw+=Math.round((bearing-p.yaw)/(Math.PI/2))*Math.PI/2;
+    for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) if (needed[(j>>4)*bw+(i>>4)]) pixels[j*cols+i]=sample(x0+i,z0+j) || 0;
+    // Neutral pavement around each candidate supplies a local reference even on concrete.
+    const darker=(value,limit)=>value>0 && value<limit?1:0;
+    for (let j=10;j<rows-10;j++) for (let i=10;i<cols-10;i++) {
+      const t=j*cols+i,v=pixels[t];if(v<143 || !refine[(j>>4)*bw+(i>>4)]) continue;
+      const limit=v-22,m=8*cols,d=6*cols+6,b=6*cols-6;
+      const diagonal=darker(pixels[t-d],limit)+darker(pixels[t+d],limit)+darker(pixels[t-b],limit)+darker(pixels[t+b],limit);
+      if (diagonal+darker(pixels[t-8],limit)+darker(pixels[t+8],limit)+darker(pixels[t-m],limit)+darker(pixels[t+m],limit)>=4) mask[t]=1;
     }
-    out.push(p);
+    for (let t=0;t<mask.length;t++) {
+      if (!mask[t]) continue;
+      const queue=[t],cells=[];mask[t]=0;
+      for (let i=0;i<queue.length;i++) {
+        const a=queue[i];if (i<1000) cells.push([a%cols+x0,Math.floor(a/cols)+z0]);
+        for(const d of step) if(mask[a+d]) {mask[a+d]=0;queue.push(a+d);}
+      }
+      if (queue.length<13 || queue.length>900) continue;
+      const [px,pz]=cells[0];if(!onApron(px,pz)) continue;
+      const stand=large && gates.some(g=>Math.hypot(px-g.point[0],pz-g.point[1])<78);
+      let extent=0;for (const q of cells) extent=Math.max(extent,Math.abs(q[0]-px),Math.abs(q[1]-pz));
+      if (extent<(stand?9:4)) continue;
+      if (stand) continue;
+      const p=silhouette(cells);
+      if (!p || p.x<w || p.x>=e || p.z<n || p.z>=s || p.span>=26 && !large) continue;
+      if ((tile.imagery.ndvi(p.x,p.z) ?? 0)>.16 || rect(p.x,p.z,p.yaw,p.span*.86,p.span*.75).some(q=>!inside(shape,...q))) continue;
+      if (tile.vectors.nearBuildings?.some(b=>inside(b,p.x,p.z))) continue;
+      out.push(p);
+    }
   }
   const kept=[];
   for (const p of out.sort((a,b)=>b.score-a.score)) if (!kept.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<Math.max(q.span,p.span)*.7)) kept.push(p);
-  return kept.slice(0,12);
+  return kept.filter(p=>p.x>=w && p.x<e && p.z>=n && p.z<s && (tile.imagery.ndvi(p.x,p.z) ?? 0)<.16 &&
+    !tile.vectors.nearBuildings?.some(b=>inside(b,p.x,p.z))).slice(0,24);
 }

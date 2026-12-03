@@ -1,19 +1,24 @@
-import {at,inside,owns,sampleLight,subset,touches} from './layout.js';
+import {at,owns,sampleLight,subset,touches} from './layout.js';
+import {fillPolygon} from '../ground/raster.js';
 
 // A yard establishes the use. The nearby picture still has to supply an object of the
 // right colour, footprint and contrast before an implement or bale occupies a slot.
 export function farmObjects(tile,p,livestock) {
   if (!tile.imagery) return [];
-  const photo=tile.imagery,light=sampleLight(photo),box=subset(tile.padded ?? tile.bounds,p.box);
-  const step=Math.min(2.5,Math.max(1.25,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/12000)));
+  const photo=tile.imagery,light=sampleLight(photo),box=subset(tile.bounds.map((v,i)=>v+(i<2?-20:20)),p.box);
+  const step=Math.min(2.5,Math.max(1.25,Math.sqrt((p.box[2]-p.box[0])*(p.box[3]-p.box[1])/12000)));
   const w=Math.floor(box[0]/step)*step,n=Math.floor(box[1]/step)*step,cols=Math.ceil((box[2]-w)/step),rows=Math.ceil((box[3]-n)/step);
   if (cols<1 || rows<1) return [];
   const mask=new Uint8Array(cols*rows),built=(tile.vectors.nearBuildings ?? []).filter(b=>touches(b.box,box)),scratch=[];
+  const valid=new Uint8Array(mask.length),grid={cols,rows,step,bounds:[w-step/2,n-step/2],data:valid};
+  fillPolygon(grid,[p.outer,...(p.holes ?? [])],1);
+  for (const b of built) fillPolygon(grid,[b.outer,...(b.holes ?? [])],0);
   for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+    if (!valid[j*cols+i]) continue;
     const x=w+i*step,z=n+j*step,c=photo.color(x,z,scratch);if (!c) continue;
     const [r,g,b]=c,max=Math.max(r,g,b),chroma=max-Math.min(r,g,b);
     const kind=max>75 && (r-g>26 && r-b>30 || g-r>14 && g-b>28)?1:r>133 && g>110 && r-b>35 && r-g>5?2:Math.min(r,g,b)>158 && chroma<34?3:0;
-    if (!kind || (photo.ndvi(x,z) ?? 0)>.19 || !inside(p,x,z) || built.some(q=>inside(q,x,z))) continue;
+    if (!kind || (photo.ndvi(x,z) ?? 0)>.19) continue;
     mask[j*cols+i]=kind;
   }
   const slots=[];
@@ -42,7 +47,7 @@ export function farmObjects(tile,p,livestock) {
       else if (livestock && width<2.6 && length>3) form=type===3?'feedBunk':'trough';
       else if (livestock && width>4 && length>8 && length/width>1.65) form='silage';
     }
-    if (form) slots.push({x,z,yaw,form,length});
+    if (form) {const rgb=photo.color(x,z);slots.push({x,z,yaw,form,length,paint:type===1 && rgb?(rgb[0]>rgb[1]?'red':'green'):undefined});}
   }
   return slots.sort((a,b)=>a.z-b.z || a.x-b.x).slice(0,24);
 }

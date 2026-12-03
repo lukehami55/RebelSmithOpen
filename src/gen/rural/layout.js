@@ -1,3 +1,4 @@
+import {applyTraits,TRAITS} from './traits.js';
 import {hashPoint} from '../../core/rng.js';
 import {boundsOf,insideShape,makeFrame,rectFrame} from '../recreation/geometry.js';
 
@@ -8,7 +9,10 @@ export const touches=(a,b,p=0)=>a[0]<b[2]+p && a[2]>b[0]-p && a[1]<b[3]+p && a[3
 export const boxRing=([w,n,e,s])=>[[w,n],[e,n],[e,s],[w,s]];
 export const subset=(a,b)=>[Math.max(a[0],b[0]),Math.max(a[1],b[1]),Math.min(a[2],b[2]),Math.min(a[3],b[3])];
 export const recipe=(kind,id)=>({kind,id,pieces:[],paint:[],fences:[],flats:[]});
-export const put=(r,name,x,z,yaw=0,options={})=>r.pieces.push({kind:name.includes('.') || name.startsWith('veg:')?name:'rural.'+name,x,z,yaw,...options});
+export function put(r,name,x,z,yaw=0,options={}) {
+  const p={kind:name.includes('.') || name.startsWith('veg:')?name:'rural.'+name,x,z,yaw,...options};
+  r.pieces.push(TRAITS[name]?applyTraits(name,p,options.traits):p);
+}
 export const at=(x,z,yaw,u,v)=>[x+Math.cos(yaw)*u+Math.sin(yaw)*v,z-Math.sin(yaw)*u+Math.cos(yaw)*v];
 export const rect=(x,z,yaw,width,length)=>makeFrame(x,z,Math.cos(yaw),-Math.sin(yaw)).rect(-width/2,-length/2,width/2,length/2);
 export function axis(site) {

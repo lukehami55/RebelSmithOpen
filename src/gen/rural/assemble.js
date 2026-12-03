@@ -4,6 +4,7 @@ import {assemble,surfaceAttributes} from '../recreation/assemble.js';
 import {at,owns,rect} from './layout.js';
 
 
+const plotPoint=(p,u)=>p.kind==='rural.veteranRow'?at(p.x,p.z,p.yaw,0,u):at(p.x,p.z,p.yaw,u,0);
 function prepare(tile,p,trees) {
   if (!owns(tile.bounds,p.x,p.z)) return false;
   const ground=tile.height ?? tile.rawHeight;
@@ -13,21 +14,29 @@ function prepare(tile,p,trees) {
     p.y=Number.isFinite(water)?Math.max(ground(p.x,p.z)-(p.h ?? .4)*.4,water):ground(p.x,p.z);
   }
   if (p.margin || p.aircraft) {
-    const pts=p.burial?[-p.burial,0,p.burial].map(u=>at(p.x,p.z,p.yaw,u,0)):p.foot?[...rect(p.x,p.z,p.yaw,...p.foot),[p.x,p.z]]:[[p.x,p.z]];
+    const pts=p.burial?p.burial.map(u=>plotPoint(p,u)):p.foot?[...rect(p.x,p.z,p.yaw,...p.foot),[p.x,p.z]]:[[p.x,p.z]];
     for (const [x,z] of pts) {
       const surface=tile.surfaceAt?.(x,z) ?? 'ground';
       if (p.aircraft || p.onPad) {if (!['court','ground','parking'].includes(surface)) return false;}
       else if (surface!=='ground' || (tile.clearance?.(x,z) ?? 20)<p.margin) return false;
     }
     if (p.burial) {
-      if (pts.some(([x,z])=>trees.some(t=>Math.abs(t.x-x)<t.radius*.8 && Math.hypot(t.x-x,t.z-z)<t.radius*.8))) return false;
-      const h=pts.map(q=>ground(...q));if (Math.max(...h)-Math.min(...h)>(p.kind==='rural.markerRow'?.10:.22)) return false;
-      p.y=Math.min(...h);
+      if (pts.some(([x,z])=>trees.some(t=>Math.abs(t.x-x)<Math.max(.32,t.radius*.12) && Math.hypot(t.x-x,t.z-z)<Math.max(.32,t.radius*.12)))) return false;
+      const h=pts.map(q=>ground(...q));
+      if (h.length>1) {
+        const rise=h.at(-1)-h[0];
+        if (h.some((y,i)=>Math.abs(y-h[0]-rise*i/(h.length-1))>.12)) return false;
+        p.sy=rise/((h.length-1)*2.35);p.y=h[0]+rise/2;
+      } else p.y=h[0];
     }
     if (p.foot && !p.aircraft && !p.onPad) {
       const heights=pts.map(([x,z])=>ground(x,z)),spread=Math.max(...heights)-Math.min(...heights);
-      if (spread>Math.max(.45,p.sy ?? .65)*1.15) return false;
-      p.y=Math.min(ground(p.x,p.z),Math.min(...heights)+.09);
+      if (p.trellisRows || !p.open) {if (spread>Math.max(.75,p.sy ?? .65)*1.5) return false;}
+      p.y=ground(p.x,p.z);
+      if (p.rowBundle) {
+        const a=ground(...at(p.x,p.z,p.yaw,0,-p.sz/2)),b=ground(...at(p.x,p.z,p.yaw,0,p.sz/2));
+        p.y=(a+b)/2;p.extra=(b-a)/Math.max(.01,p.sy);
+      }
     }
   }
   if (p.bridgeLength) {
@@ -41,7 +50,13 @@ function prepare(tile,p,trees) {
 function rampSurface(tile,r) {
   const {x,z,yaw,l,w,slope,lanes}=r.ramp,g=tile.height;
   const water=tile.water?.level(x,z),level=Number.isFinite(water)?water:g(x,z);
-  const floor=(u,v)=>{const [a,b]=at(x,z,yaw,u,v);return Math.max(g(a,b)+.034,level+.09-v*slope);};
+  // The launch is a walkable slab in the surface index. Bring its approach
+  // flush with the lot, then carry the concrete over the lot's perimeter kerb
+  // and below the waterline. The upper and lower joins taper over three metres.
+  const floor=(u,v)=>{
+    const [a,b]=at(x,z,yaw,u,v),dry=Math.max(0,Math.min(1,(v+.66*l)/3,(3-v)/3));
+    return Math.max(g(a,b)+.034+.23*dry,level+.09-v*slope);
+  };
   const mesh=new MeshBuilder('recSurface'),n=Math.ceil(l/.72),grooves=[];
   const vtx=(u,v)=>{const p=at(x,z,yaw,u,v);return [p[0],floor(u,v),p[1]];};
   for (let i=0;i<n;i++) {
@@ -63,14 +78,32 @@ function rampSurface(tile,r) {
 export function assembleRural(tile,recipes) {
   const trees=(tile.lidar?.canopies ?? []).filter(t=>t.radius>1.6);
   const ramps=[],kept=recipes.map(r=>{
-    const q={...r,pieces:r.pieces.map(p=>({...p})).filter(p=>prepare(tile,p,trees))};
+    const pieces=[];
+    for (const original of r.pieces) {
+      const p={...original};
+      if (prepare(tile,p,trees)) pieces.push(p);
+      else if (p.kind==='rural.veteranRow') for (const u of p.burial) {
+        const [x,z]=plotPoint(p,u),stone={...p,x,z,yaw:p.yaw+Math.PI/2,kind:'rural.veteranTablet',sx:1,sy:1,sz:1,burial:[0]};
+        if (prepare(tile,stone,trees)) pieces.push(stone);
+      }
+    }
+    const q={...r,pieces};
     if (r.ramp) {const mesh=rampSurface(tile,r);if (mesh) ramps.push(mesh);}
     return q;
   });
   const out=assemble(kept,tile);
+  // Wide airport markings already span many pixels. Preserve their surveyed
+  // width in both orthographic overhead views and perspective cockpit views.
+  for (const mesh of out.meshes) if (mesh.material==='recPaint') {
+    const side=mesh.extra.aSide.array;
+    for (let i=2;i<side.length;i+=3) if (Math.abs(side[i])>=.2) side[i]=0;
+  }
   for (const r of kept) for (const p of r.pieces) {
-    if (p.burial) for (const u of [-p.burial,0,p.burial]) {const [x,z]=at(p.x,p.z,p.yaw,u,0);out.colliders.push({type:'prism',kind:p.kind,material:'stone',ring:rect(x,z,p.yaw,p.kind==='rural.familyRow'?1.4:.68,.36),y0:p.y-.14,y1:p.y+p.h});}
-    if (p.trellisRows) for (const u of [-4.5,-1.5,1.5,4.5]) {
+    if (p.burial) for (const u of p.burial) {
+      const [x,z]=plotPoint(p,u),row=p.kind==='rural.veteranRow',y=row?p.y+u*p.sy/p.sz:p.y;
+      out.colliders.push({type:'prism',kind:p.kind,material:'stone',ring:rect(x,z,p.yaw+(row?Math.PI/2:0),p.kind==='rural.family'?1.4:p.kind.includes('veteran')?.33:.68,p.kind.includes('veteran')?.10:.36),y0:y-.14,y1:y+p.h});
+    }
+    if (p.trellisRows) for (const u of p.trellisRows===1?[0]:[-4.5,-1.5,1.5,4.5]) {
       const [x,z]=at(p.x,p.z,p.yaw,u*p.sx,0),y=p.y ?? tile.height(x,z);
       out.colliders.push({type:'prism',kind:'trellis',material:'wood',ring:rect(x,z,p.yaw,.35,p.sz),y0:y-.15,y1:y+p.sy});
     }

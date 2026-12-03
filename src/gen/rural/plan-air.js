@@ -28,11 +28,14 @@ export function planAir(o,tile,others=[]) {
   const stroke=(u,v,q,t,width,color)=>line(local(u,v),local(q,t),width,color);
   const obj=(name,u,v,extra={})=>{const [a,b]=local(u,v);if (owns(tile.bounds,a,b)) put(r,name,a,b,yaw,extra);};
   const mark=(text,u,v,sign)=>{
-    const size=clamp(w*.13,1.4,4),chars=[...text];
-    chars.forEach((ch,i)=>{for (const k of (glyph[ch] ?? []).join('')) {
-      const [a,b,c,d]=strokes[k],offset=(i-(chars.length-1)/2)*size*1.5;
-      stroke(u-sign*(offset+a*size),v+sign*b*size*2,u-sign*(offset+c*size),v+sign*d*size*2,size*.20);
-    }});
+    const size=clamp(w*.15,1.6,4.5),digits=text.match(/^\d+/)?.[0] ?? '',suffix=text.slice(digits.length);
+    function letters(chars,base,scale) {
+      [...chars].forEach((ch,i)=>{for (const k of (glyph[ch] ?? []).join('')) {
+        const [a,b,c,d]=strokes[k],offset=(i-(chars.length-1)/2)*scale*1.5;
+        stroke(u-sign*(offset+a*scale),base+sign*b*scale*2,u-sign*(offset+c*scale),base+sign*d*scale*2,scale*.24);
+      }});
+    }
+    letters(digits,v,size);if (suffix) letters(suffix,v-sign*size*4.5,size*.70);
   };
   if (o.kind==='helipad') {
     const h=Math.min(w,l)*.25;
@@ -45,13 +48,17 @@ export function planAir(o,tile,others=[]) {
       const a=o.points[i-1],b=o.points[i],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz);
       if (!l || !touches(boundsOf([a,b]),box,16)) continue;
       const n=Math.ceil(l/8),turn=Math.atan2(dx,dz);
-      for (let j=0;j<n;j++) {
+      const clipped=clipLine(a,b,box.map((v,k)=>v+(k<2?-18:18)));
+      if (!clipped) continue;
+      const from=Math.max(0,Math.floor(Math.hypot(clipped[0][0]-a[0],clipped[0][1]-a[1])*n/l)-1);
+      const to=Math.min(n,Math.ceil(Math.hypot(clipped[1][0]-a[0],clipped[1][1]-a[1])*n/l)+1);
+      for (let j=from;j<to;j++) {
         const p=[a[0]+dx*j/n,a[1]+dz*j/n],q=[p[0]+dx/n,p[1]+dz/n],mid=[(p[0]+q[0])/2,(p[1]+q[1])/2];
         if (!onRun(mid)) line(p,q,.18,'yellow');
         if (onRun(q)!==onRun(p)) {
           const sign=onRun(q)?-1:1,bx=mid[0]+sign*dx/l*12,bz=mid[1]+sign*dz/l*12;
           for (let k=0;k<4;k++) for (let t=-w*.46;t<w*.46;t+=k<2?w:1.4) line(at(bx,bz,turn,t,k*.48),at(bx,bz,turn,Math.min(w*.46,t+(k<2?w:.8)),k*.48),.23,'yellow');
-          put(r,'airSign',...at(bx,bz,turn,w*.65,0),turn,{box:[.85,.16],h:.65});
+          put(r,'airSign',...at(bx,bz,turn,w*.65,0),turn,{box:[.85,.16],h:.65,traits:{face:'holding'}});
         }
         if (o.lights && j%6===2 && !onRun(mid)) for (const side of [-1,1]) put(r,'edgeBlue',...at(...mid,turn,side*(w*.5+.8),0),turn,{r:.09,h:.34});
       }
@@ -61,7 +68,7 @@ export function planAir(o,tile,others=[]) {
     for (const sign of [-1,1]) {
       const side=sign*(w*.5-.65),end=-sign*l/2,after=s=>end+sign*s;
       if (o.marking!=='none') {
-        stroke(side,-l/2,side,l/2,.34);
+        stroke(side,-l/2,side,l/2,clamp(w*.026,.45,.92));
         const heading=Math.atan2(sign*Math.sin(yaw),-sign*Math.cos(yaw))*180/Math.PI;
         const inset=clamp(o.threshold ?? 0,0,l*.28);
         mark(designation(o.ref,heading),0,after(inset+Math.min(56,l*.10)),sign);

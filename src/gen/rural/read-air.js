@@ -33,7 +33,11 @@ export function readAir(tile) {
     const raw=p.raw ?? {},kind=raw.aeroway ?? p.cls;
     if (kind==='windsock') {if (p.point) out.push({kind,x:p.point[0],z:p.point[1],id:p.id});continue;}
     if (!['runway','taxiway','taxilane','apron','helipad','heliport'].includes(kind) || raw.location==='roof' || raw.ele && raw['building:levels'] || +raw.level>0) continue;
-    let f=p.outer?axis(p):null,points=p.points;
+    let f=null,points=p.points;
+    if (p.outer && kind==='apron') {
+      const [w,n,e,s]=p.box;
+      f={x:(w+e)/2,z:(n+s)/2,yaw:0,width:e-w,length:s-n};
+    } else if (p.outer) f=axis(p);
     if (!points && !f && p.point && kind==='helipad') f={x:p.point[0],z:p.point[1],yaw:0,width:18,length:18};
     if (!points && !f) continue;
     if (!points) points=[at(f.x,f.z,f.yaw,0,-f.length/2),at(f.x,f.z,f.yaw,0,f.length/2)];
@@ -48,6 +52,7 @@ export function readAir(tile) {
     const shapes=p.outer?[area(p.outer,p.holes)]:[];
     if (!shapes.length) for (let i=1;i<points.length;i++) {
       const a=points[i-1],b=points[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      if (!touches([Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])],padded,width)) continue;
       if (l>.25) shapes.push(area(rect((a[0]+b[0])/2,(a[1]+b[1])/2,Math.atan2(b[0]-a[0],b[1]-a[1]),width,l)));
     }
     const marking=raw.markings==='no' || ['fairway','gravel','infield-brown'].includes(finish)?'none':raw.approach==='precision' || length>1950?'precision':length>900?'non-precision':'visual';
@@ -59,5 +64,7 @@ export function readAir(tile) {
     out.push(obj);
   }
   // An area and its centreline sometimes describe the very same runway.
-  return out.filter((o,i)=>!out.slice(0,i).some(q=>q.kind===o.kind && Math.hypot(q.x-o.x,q.z-o.z)<1.5 && Math.abs(q.length-o.length)<3));
+  const kept=[];
+  for (const o of out) if (!kept.some(q=>q.kind===o.kind && Math.abs(q.length-o.length)<3 && (q.x-o.x)**2+(q.z-o.z)**2<2.25)) kept.push(o);
+  return kept;
 }

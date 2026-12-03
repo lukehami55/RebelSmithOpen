@@ -54,6 +54,8 @@ export function readShores(tile,{distance,kindAt}) {
   const sand=grid(vectors.sand,ring(9)),marsh=grid(vectors.wetland,ring(8));
   const walls=(vectors.landmarks ?? []).filter(f=>/seawall|retaining_wall|breakwater/.test(f.kind) && (f.points || f.outer));
   const homes=vectors.nearBuildings;
+  const launches=grid((tile.ruralPlan ?? []).flatMap(r=>r.ramp?r.flats.map(f=>f.shape):[]),ring(4));
+  const rocks=grid(tile.ruralShoreOutlines ?? [],[[0,0]]);
   for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
     const x=w+c*CELL,z=n+r*CELL,d=distance(x,z);
     if (d>13 || d<-26) continue;
@@ -71,6 +73,8 @@ export function readShores(tile,{distance,kindAt}) {
   const src=data.slice();
   for (let r=1;r<rows-1;r++) for (let c=1;c<cols-1;c++) {
     const o=r*cols+c;
+    // Bank furniture samples this lattice directly and scatters within 4 m.
+    if (launches(w+c*CELL,n+r*CELL)) {data[o]=S.none;continue;}
     if (!src[o]) continue;
     const votes=new Map();
     for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) {const v=src[o+j*cols+i];if (v) votes.set(v,(votes.get(v) ?? 0)+(i || j?1:1.5));}
@@ -79,6 +83,8 @@ export function readShores(tile,{distance,kindAt}) {
     data[o]=best;
   }
   const at=(x,z)=>{
+    if (launches(x,z)) return S.none;
+    if (rocks(x,z)) return S.rock;
     const c=Math.round((x-w)/CELL),r=Math.round((z-n)/CELL);
     if (c<0 || r<0 || c>=cols || r>=rows) return 0;
     return data[r*cols+c];
