@@ -74,7 +74,7 @@ vec3 skyColour(vec3 d){
   float a=atan(d.z,d.x)+turn,up=max(d.y,.004);
   vec2 uv=vec2(fract(a*.15915494+.5),asin(clamp(up,-1.,1.))*.31830989+.5);
   vec3 p=min(texture2D(map,uv).rgb,vec3(limit));
-  float t=.5+.5*dot(normalize(d.xz+1e-5),normalize(sun.xz+1e-5));
+  float t=clamp(.5+.5*dot(normalize(d.xz+1e-5),normalize(sun.xz+1e-5)),0.,1.);
   // Where the photograph is white rather than blue there is cloud.
   float cloud=(1.-smoothstep(1.02,1.75,p.b/max(p.r,.01)))*smoothstep(.02,.16,d.y),body=clamp(dot(min(p,vec3(1.6)),vec3(.333)),0.,1.6);
   float rise=pow(clamp(1.-up,0.,1.),3.2),near=t*t*t;
@@ -108,17 +108,17 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
       if (night>.02) {
         // Stars sit on a fixed lattice of directions; their size never falls under a pixel, so they hold still.
         vec3 q=d*58.,id=floor(q),f=fract(q)-.5;
-        float h=sHash(id),px=length(fwidth(q));
+        float h=sHash(id),px=max(length(fwidth(q)),1e-4);
         vec3 o=vec3(sHash(id+7.1),sHash(id+13.7),sHash(id+3.3))-.5;
         float r=length(f-o*.6),size=max(.035,px*.75);
         float star=step(.9,h)*smoothstep(size,size*.25,r)*(.25+.75*fract(h*91.7))*min(1.,.035/px*1.6);
         c+=vec3(.85,.92,1.)*star*.5*night*smoothstep(.03,.3,d.y);
-        float m=dot(d,moon),edge=fwidth(m);
+        float m=dot(d,moon),edge=max(fwidth(m),1e-6);
         float face=smoothstep(.99992-edge,.99992+edge,m);
         c=mix(c,vec3(.95,.97,1.)*(.75+.25*sHash(floor(d*900.))),face*night);
         c+=vec3(.25,.32,.45)*pow(max(0.,m),900.)*.25*night;
       }
-      float glow=dot(d,sun),rim=fwidth(glow);
+      float glow=dot(d,sun),rim=max(fwidth(glow),1e-6);
       c+=toward*9.*smoothstep(.99988-rim,.99988+rim,glow)*dusk*step(0.,sun.y+.03);
       gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
@@ -160,7 +160,7 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
       let rgb;
       if (cell.e<0) rgb=[.2,.21,.17].map((g,k)=>g*(state.day+(1-state.day)*(state.away[k]*.5+state.zenith[k])*.9));
       else {
-        const t=.5+.5*(Math.cos(a)*sx+Math.sin(a)*sz)/sl,rise=Math.pow(1-d.y,3.2);
+        const t=Math.max(0,Math.min(1,.5+.5*(Math.cos(a)*sx+Math.sin(a)*sz)/sl)),rise=Math.pow(Math.max(0,1-d.y),3.2);
         const cloud=(1-smooth(1.02,1.75,cell.p[2]/Math.max(cell.p[0],.01)))*smooth(.02,.16,d.y),body=Math.min(1.6,(cell.p[0]+cell.p[1]+cell.p[2])/3);
         const air=mix(state.zenith,mix(state.away,state.toward,t*t*t*.85),rise),lit=mix(state.away.map(w=>w*1.05),state.toward.map(w=>w*1.25),Math.pow(t,1.5)).map(w=>w*(.42+.5*body));
         rgb=mix(mix(air,lit,cloud*.82),cell.p,state.day);

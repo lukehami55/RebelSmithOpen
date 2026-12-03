@@ -184,7 +184,7 @@ const LIGHT=/* glsl */`
     vec3 l=directionalLights[0].direction,h=normalize(l+geometryViewDir);
     sunColor=directionalLights[0].color;
     float nl=saturate(dot(geometryNormal,l)),nh=saturate(dot(geometryNormal,h)),lh=saturate(dot(l,h)),a=roughnessFactor*roughnessFactor,a2=a*a,d=nh*nh*(a2-1.)+1.;
-    float f=.02+.98*pow(1.-lh,5.);
+    float f=.02+.98*pow(clamp(1.-lh,0.,1.),5.);
     // GGX with the Karis visibility approximation.
     reflectedLight.directSpecular=sunColor*(nl*f*a2*RECIPROCAL_PI/(d*d)/(4.*max(.1,lh*lh)*(a+.5)));
     reflectedLight.directDiffuse=sunColor*diffuseColor.rgb*(nl*RECIPROCAL_PI);
