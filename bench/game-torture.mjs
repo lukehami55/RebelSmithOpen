@@ -62,7 +62,7 @@ async function torture(runs) {
     }
     return null;
   }
-  const drawnSkip=c=>c.type==='prism' && view.solids.indexed(x0(c),z0(c));
+  const drawnSkip=c=>c.type==='prism' && (view.solids.indexed(x0(c),z0(c)) || view.solids.indexed(fs.x,fs.z));
   const x0=c=>c.ring?c.ring[0][0]:c.x,z0=c=>c.ring?c.ring[0][1]:c.z;
   const targets=[];
   const add=(kind,x,y,z,extra={})=>targets.push({kind,x,y,z,...extra});
@@ -82,7 +82,7 @@ async function torture(runs) {
   for (const t of targets) {if (!byKind.has(t.kind)) byKind.set(t.kind,[]);byKind.get(t.kind).push(t);}
   out.kinds=Object.fromEntries([...byKind].map(([k,l])=>[k,l.length]));
   const kinds=[...byKind.keys()];
-  const under=(x,y,z)=>{const q=w.groundAt(x,z,y+.4);return q && q.y>y+.25?q.y-y:0;};
+  const under=(x,y,z)=>{const q=(view.floorAt ?? w.groundAt.bind(w))(x,z,y-.6);return q && q.y>y+.25?q.y-y:0;}; // nothing beneath, ground above
   // --- drone ---
   let breath=performance.now();
   for (let n=0;n<runs;n++) {
@@ -130,11 +130,11 @@ async function torture(runs) {
       if (Math.hypot(s.x-lx,s.z-lz)>50) {lx=s.x;lz=s.z;list=near(s.x-reach,s.y-30,s.z-reach,s.x+reach,s.y+40,s.z+reach,STRUCT);}
       if (Math.hypot(s.x-px,s.y-py,s.z-pz)<6) {const m=crossed(list,px,py,pz,s.x,s.y,s.z);if (m && !cross) cross={m,at:[s.x,s.y,s.z].map(v=>+v.toFixed(1)),v:+s.speed.toFixed(1)};}
       inside ??=insideOf(s.x,s.y,s.z,.35,c=>c.kind==='tree' && c.r<.4);
-      const q=w.groundAt(s.x,s.z,s.y+.4);
-      if (q) low=Math.max(low,q.y-(s.y-.1)>.5 && q.y>s.y+.7?q.y-s.y:0);
+      if (w.tileAt(s.x,s.z)) low=Math.max(low,under(s.x,s.y,s.z)); // on stand-in terrain the car keeps the road's height a while
       if (deck) { // it must still be on the deck it was put on while over it
         const dk=view.solids.deckAt(s.x,s.z,1e9,{});
-        if (dk!==null && deck.on && s.y<dk-.6 && s.y>dk-9) fell++;
+        if (dk!==null && deck.last!=null && Math.abs(dk-deck.last)<.5 && py>dk-.5 && s.y<dk-.6) fell+=9; // through it, from above
+        deck.last=dk;
       }
       if (!Number.isFinite(s.x+s.y+s.z)) {low=999;break;}
     }
@@ -171,6 +171,7 @@ async function torture(runs) {
     if (!lane) break;
     const p=lane.points[Math.floor(lane.points.length/2)],q=lane.points[Math.floor(lane.points.length/2)+1] ?? lane.points[0];
     hero.place(p[0],p[2],Math.atan2(q[0]-p[0],q[2]-p[2]),p[1]+.5);
+    if (insideOf(p[0],p[1]+.6,p[2],0)) continue; // a lane under a building
     await car('soak',14,(t,st)=>({throttle:st.speed<32?1:.2,steer:Math.sin(t*1.3+n)*.7,handbrake:t%5<.4}));
   }
   view.damage=keep;fs.trace=null;

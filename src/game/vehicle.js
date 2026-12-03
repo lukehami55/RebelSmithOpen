@@ -16,7 +16,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
   const broken=new Set(),previous={},view={state:Object.create(s),spec,axes:car.axes,attach:car.attach,heading:()=>heading};
   const wheels=view.state.wheels=s.wheels.map(w=>Object.create(w));
   const wear=new Float32Array(4),fire=burner.state(),tops=[];
-  let accumulator=0,heading=0,health=100,lights=false,smokeClock=0,exhaustClock=0,lastSurface='road',shake=0,nearby=[],placed=false,lift=0,liftV=0,wasProvisional=false,lastGround=null,wrecked=false,lost=0,door=0,doorTarget=0,wet=0;
+  let accumulator=0,heading=0,health=100,lights=false,smokeClock=0,exhaustClock=0,lastSurface='road',shake=0,nearby=[],placed=false,lift=0,liftV=0,wasProvisional=false,lastGround=null,bridge=null,away=0,wrecked=false,lost=0,door=0,doorTarget=0,wet=0;
   const contactGround={y:0,nx:0,ny:1,nz:0};
   let onGround=false;
   const snapshot=()=>{for (const k of KEYS) previous[k]=s[k];s.wheels.forEach((w,i)=>{(previous.wheels ??=[])[i]={len:w.len,angle:w.angle,steer:w.steer};});};
@@ -25,6 +25,11 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
   const scratch={y:0,nx:0,ny:1,nz:0,surface:'building'};
   function ground(x,z,y) {
     const g=(world.floorAt ?? world.groundAt)(x,z,y);
+    // Stand-in terrain meets the finished road where the car leaves it, and eases to its own height.
+    if (g?.provisional && lastGround!==null) {
+      if (bridge===null) bridge=lastGround-g.y;
+      if (Math.abs(bridge)<40) g.y+=bridge*Math.max(0,1-away/140);
+    }
     if (!tops.length) return g;
     let best=g;
     for (const c of tops) {
@@ -41,7 +46,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     else car.place(x,z,yaw,(gx,gz)=>ground(gx,gz,y));
     accumulator=0;lift=liftV=0;snapshot();broken.clear();
     placed=!!world.groundAt(x,z,y);
-    wasProvisional=false;lastGround=null;
+    wasProvisional=false;lastGround=null;bridge=null;away=0;
     for (let k=0;k<4;k++) effects.skids.lift(name+k);
   }
   /** Crush the side that was hit. */
@@ -97,9 +102,8 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     const t=world.raycast?.(x,y,z,dx/d,dy/d,dz/d,d,{posts:false,ground:false,only:STRUCTURE});
     if (!t || !t.triangle) return;
     const vn=s.vx*t.nx+s.vy*t.ny+s.vz*t.nz;
-    if (vn>=0) return;
-    s.x=x;s.z=z;s.y=Math.abs(t.ny)>.5?y:Math.max(y,s.y);
-    s.vx-=vn*1.15*t.nx;s.vy-=vn*1.15*t.ny;s.vz-=vn*1.15*t.nz;
+    s.x=x;s.y=y;s.z=z;
+    if (vn<0) {s.vx-=vn*1.15*t.nx;s.vy-=vn*1.15*t.ny;s.vz-=vn*1.15*t.nz;}
     s.stopped=(s.stopped ?? 0)+1;
     if (-vn>3) hit({speed:-vn,x:t.x,y:t.y,z:t.z,nx:t.nx,nz:t.nz,collider:t.collider ?? null});
     snapshot();
@@ -141,6 +145,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     }
     heading=Math.atan2(2*(v.qx*v.qz+v.qy*v.qw),1-2*(v.qx*v.qx+v.qy*v.qy));
     const g=world.groundAt(v.x,v.z,v.y);
+    if (g?.provisional) {away+=s.speed*dt;if (bridge!==null && Math.abs(bridge)<40) g.y+=bridge*Math.max(0,1-away/140);} else {bridge=null;away=0;}
     onGround=!!g;
     if (g) {
       // The finished tile replaced the stand-in ground: ride up or down with it, unseen.

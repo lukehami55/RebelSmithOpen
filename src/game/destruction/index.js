@@ -107,7 +107,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     if (!quiet) {
       fling(b,hole,nx,ny,nz,push);
       effects.masonry(x,y,z,nx,ny,nz,size,b.material,hole.tone && hole.tone.map((v,k)=>v*.55+(CORE[b.material] ?? CORE.concrete)[0][k]*.45),Math.round((8+size*7)*detail));
-      for (let k=0;k<4;k++) {const a=R()*6.283,d=Math.max(rx,ry)*r(1,1.5),u=hole.u,v=hole.v;effects.decals.add('chip',x+u[0]*Math.cos(a)*d+v[0]*Math.sin(a)*d,y+u[1]*Math.cos(a)*d+v[1]*Math.sin(a)*d,z+u[2]*Math.cos(a)*d+v[2]*Math.sin(a)*d,nx,ny,nz,r(.5,1.1)*Math.min(1.6,size*.6),R()*6.3);}
+      for (let k=0;k<(b.material==='wood'?1:4);k++) {const a=R()*6.283,d=Math.max(rx,ry)*r(1,1.5),u=hole.u,v=hole.v;effects.decals.add('chip',x+u[0]*Math.cos(a)*d+v[0]*Math.sin(a)*d,y+u[1]*Math.cos(a)*d+v[1]*Math.sin(a)*d,z+u[2]*Math.cos(a)*d+v[2]*Math.sin(a)*d,nx,ny,nz,r(.5,1.1)*Math.min(1.6,size*.6),R()*6.3);}
       if (!flat) effects.decals.add('soot',x+nx*.02,y+ry*1.4,z+nz*.02,nx,ny,nz,rx*2.6,0,{upright:true,tall:1.35,lift:.035});
     }
     dirty();
@@ -200,7 +200,8 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       if (!quiet) pieces.push(lift(packet,triangles));
       erase(tile,packet,triangles);
     }
-    patches.strip(tile,(px,py,pz)=>py>b.box[1]-1 && ringGap(b.ring,px,pz)<1.4);
+    const patched=patches.strip(tile,(px,py,pz)=>py>b.box[1]-1 && ringGap(b.ring,px,pz)<1.4);
+    if (!quiet) pieces.push(...patched);
     for (const p of b.pockets) {p.parent?.remove(p);p.geometry.dispose();}
     holes=Math.max(0,holes-b.holes.length);
     b.pockets.length=b.holes.length=0;

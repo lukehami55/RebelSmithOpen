@@ -88,7 +88,7 @@ export function createDecals(scene,{detail=1}={}) {
     broken:[60,splat(128,(u,v)=>{ // a pane gone, teeth left in the frame
       const a=Math.atan2(v,u),b=Math.max(Math.abs(u),Math.abs(v)),t=.62+.26*Math.abs(((a*2.7+hash(Math.floor(a*2.7),3))%1+1)%1-.5)*2*hash(Math.floor(a*2.7),7);
       return b<t?[.006,.007,.008,.97]:b<.94?[.5,.56,.58,.16]:[0,0,0,0];})],
-    chip:[70,splat(128,(u,v)=>{const r=Math.hypot(u,v)*(1+wob(u,v)*2.2)+(fbm(u*5+9,v*5)-.5)*.5,n=fbm(u*9,v*9+4),edge=Math.max(0,1-Math.abs(r-.72)*9),s=.2+.24*n-.12*edge;return [s*1.05,s*.96,s*.88,r<.8?Math.min(1,(.8-r)*8)*.96:0];})],
+    chip:[70,splat(128,(u,v)=>{const r=Math.hypot(u,v)*(1+wob(u,v)*.6)+(fbm(u*4+9,v*4)-.5)*.75,n=fbm(u*9,v*9+4),edge=Math.max(0,1-Math.abs(r-.72)*9),s=.36+.34*n-.2*edge;return [s*1.05,s*.96,s*.88,r<.8?Math.min(1,(.8-r)*8)*.96:0];})],
     scorch:[34,splat(160,(u,v)=>{const r=Math.hypot(u,v)*(1+wob(u,v)*1.3),n=fbm(u*6+3,v*6),ray=Math.pow(Math.max(0,Math.sin(Math.atan2(v,u)*17+n*5)),3)*.2,a=Math.pow(Math.max(0,1-r+ray*(1-r)+(n-.5)*.35),.85);return [.012+.05*Math.max(0,.28-r),.011+.045*Math.max(0,.28-r),.011+.04*Math.max(0,.28-r),Math.min(.9,a*1.1)*Math.min(1,Math.max(0,(1-Math.hypot(u,v))*5))];})],
     soot:[46,splat(160,(u,v)=>{ // smoke licking up a wall; +v is up
       const w=.42+.3*(v+1)*.5+(fbm(u*3,v*2.2+5)-.5)*.5,a=Math.max(0,1-Math.abs(u)/w)*Math.min(1,(v+1.02)*2.4)*Math.pow(Math.max(0,1-(v+1)*.5),.7),n=fbm(u*5,v*3.1);return [.016,.015,.014,Math.min(.88,a*(.5+n)*1.15)*Math.min(1,(1-Math.abs(u))*4)];})],

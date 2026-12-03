@@ -140,7 +140,7 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
       const at=()=>{const a=(R()-.5)*length,b=(R()-.5)*width;return [x+ax*a+az*b,y+R()*height,z+az*a-ax*b,1-Math.abs(a)/length];};
       while (e.flame>1) {
         e.flame--;
-        const [px,py,pz,mid]=at(),size=(.3+.75*R()*R()+.5*mid*area*.5)*(.5+.6*k)*(1+(1-t)*.7);
+        const [px,py,pz,mid]=at(),size=(.3+.75*R()*R()+.22*mid*Math.min(area,2.6))*(.5+.6*k)*(1+(1-t)*.7);
         tongue(px,py-.1,pz,size*1.5,r(.85,1.25),vx*.4+r(-.3,.3),r(.8,2.2)*Math.sqrt(size),vz*.4+r(-.3,.3),.32+.24*size);
       }
       while (e.smoke>1) {

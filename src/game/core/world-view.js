@@ -56,7 +56,7 @@ export function worldView(world) {
   /** Like groundAt, but holes are bridged from what lies around them. Never null once any ground was seen. */
   function floorAt(x,z,y) {
     const g=groundAt(x,z,y),above=g && y!==undefined && g.y>y+1.2;
-    if (g && !above) return g;
+    if (g && (!above || g.provisional)) return g;
     let low=null;
     for (const r of [2,5,11]) {
       for (let k=0;k<8;k++) {
@@ -70,7 +70,7 @@ export function worldView(world) {
     if (low===null) low=lastY;
     if (low===null) return null;
     const o=next();
-    o.y=low;o.nx=0;o.ny=1;o.nz=0;o.surface='ground';o.provisional=true;
+    o.y=low;o.nx=0;o.ny=1;o.nz=0;o.surface='ground';o.provisional=false;
     return o;
   }
   const query=world.waterAt?null:world.tileAt?createWaterQuery(world):null;

@@ -39,24 +39,29 @@ export function createPatches(world) {
       g.attributes[a.name].needsUpdate=true;
       at+=a.size;
     }
+    p.look={material:piece.material,layout:piece.layout,stride:S};
     p.count+=piece.count;
     p.solid.count=p.count;
     g.setDrawRange(0,p.count);
   }
   /** Drop kept wall inside a test, as when its building falls. Returns loose pieces. */
   function strip(tile,test) {
+    const out=[];
     for (const p of patches.values()) {
       if (p.tile!==tile.key || !p.mesh) continue;
       const a=p.mesh.geometry.attributes.position.array;
-      let any=false;
+      const taken=[],list=p.look.layout.map(q=>[p.mesh.geometry.attributes[q.name].array,q.size]);
       for (let v=0;v<p.count;v+=3) {
         const o=v*3,x=(a[o]+a[o+3]+a[o+6])/3,y=(a[o+1]+a[o+4]+a[o+7])/3,z=(a[o+2]+a[o+5]+a[o+8])/3;
-        if (!test(x,y,z)) continue;
+        if (a[o]===a[o+3] && a[o+1]===a[o+4] && a[o+2]===a[o+5] || !test(x,y,z)) continue;
+        for (let c=0;c<3;c++) for (const [array,size] of list) for (let k=0;k<size;k++) taken.push(array[(v+c)*size+k]);
         for (let k=3;k<9;k+=3) {a[o+k]=a[o];a[o+k+1]=a[o+1];a[o+k+2]=a[o+2];}
-        any=true;
       }
-      if (any) p.mesh.geometry.attributes.position.needsUpdate=true;
+      if (!taken.length) continue;
+      p.mesh.geometry.attributes.position.needsUpdate=true;
+      out.push({...p.look,data:Float32Array.from(taken),count:taken.length/p.look.stride});
     }
+    return out;
   }
   return {append,strip,reset() {patches.clear();},forget(key) {for (const [k,p] of patches) if (p.tile===key) patches.delete(k);}};
 }
