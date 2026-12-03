@@ -38,7 +38,7 @@ export function generateProps(tile) {
   };
 
   // Mast arm on the far right corner of the whole junction, one head per lane.
-  const centres=new Map();
+  const centres=new Map(),cabinets=new Set();
   for (const plan of controls.values()) {
     const c=centres.get(plan.cluster) ?? {x:0,z:0,n:0};
     c.x+=plan.node.x;c.z+=plan.node.z;c.n++;
@@ -59,6 +59,11 @@ export function generateProps(tile) {
     const yaw=Math.atan2(p.dx,p.dz),inner=Math.min(...lanes),reach=corner[2]-inner+.4;
     if (reach>24) return;
     place('signal.mast',corner.slice(0,2),yaw,{variant:reach,extra:arm.phase},.16,6);
+    // One controller cabinet for the junction, behind its first mast.
+    if (!cabinets.has(plan.cluster)) {
+      const spot=settle(corner[0]+rx*1.6+ex*1.2,corner[1]+rz*1.6+ez*1.2,rx,rz,.5,4);
+      if (spot && clear(spot[0],spot[1],1.1) && place('utility.cabinet',spot,yaw,{},.45,1.5)) cabinets.add(plan.cluster);
+    }
     const offset=hashString(plan.cluster)%1000/1000*42.4,y=tile.height(corner[0],corner[1])+5.35;
     for (const lane of lanes.slice(0,4)) {
       const d=corner[2]-lane;
@@ -83,6 +88,16 @@ export function generateProps(tile) {
       }
       if (arm.control==='signal') signal(plan,arm,at);
     }
+    // One-way signs where a one-way street leaves a crossing.
+    for (const arm of arms) {
+      const {edge}=arm;
+      if (arm.inner || !edge.oneway || edge.link || edge.freeway || edge.rank<2 || edge.density<.6) continue;
+      const points=arm.out?edge.points:edge.points.toReversed(),p=pointAt(points,Math.min(edge.length,arm.trim+2.5));
+      const down=arm.enters?-1:1,side=arm.enters?-1:1,rx=-p.dz*side,rz=p.dx*side;
+      const spot=settle(p.x+rx*(edge.half+.7),p.z+rz*(edge.half+.7),rx,rz,.4,2.4);
+      // The plate faces the cross street; its arrow runs to the reader's right.
+      if (spot && clear(spot[0],spot[1],1.2)) place('sign.oneway',spot,Math.atan2(-p.dz*down,p.dx*down),{},.04,2.4);
+    }
     if (type==='stop' || type==='signal') {
       const named=[...new Set(arms.map(a=>a.edge.name).filter(Boolean))];
       const a=arms[0],points=a.out?a.edge.points:a.edge.points.toReversed(),p=pointAt(points,a.trim+1);
@@ -101,6 +116,26 @@ export function generateProps(tile) {
     }
     return best;
   };
+  // Give-way points, and crossings of busy streets that no signal guards.
+  for (const s of vectors.stops) if (s.kind==='give_way') {
+    const [x,z]=s.point,road=nearestRoad(x,z,9);
+    if (!road || !own(x,z)) continue;
+    const c=[...controls.values()].map(q=>({q,d:Math.hypot(q.node.x-x,q.node.z-z)})).sort((a,b)=>a.d-b.d)[0];
+    if (!c || c.d>40) continue;
+    const dx=(c.q.node.x-x)/(c.d || 1),dz=(c.q.node.z-z)/(c.d || 1),rx=-dz,rz=dx,spot=settle(x+rx*(road.edge.half+.6),z+rz*(road.edge.half+.6),rx,rz,.4,3);
+    if (spot && clear(spot[0],spot[1],2)) place('sign.yield',spot,Math.atan2(-dx,-dz),{},.05,2.3);
+  }
+  for (const q of vectors.paths) {
+    if (!q.crosswalk || q.points.length<2) continue;
+    const a=q.points[0],b=q.points.at(-1),mx=(a[0]+b[0])/2,mz=(a[1]+b[1])/2,road=nearestRoad(mx,mz,8);
+    if (!road || road.edge.rank<4 || road.edge.freeway || isMinor(road.edge)) continue;
+    if ([...controls.values()].some(c=>c.type!=='none' && Math.hypot(c.node.x-mx,c.node.z-mz)<32)) continue;
+    const p=road.edge.points,hit=project(p,mx,mz),l=samples(p,4).reduce((best,s)=>Math.hypot(s.x-hit.x,s.z-hit.z)<Math.hypot(best.x-hit.x,best.z-hit.z)?s:best);
+    for (const side of road.edge.oneway?[1]:[1,-1]) {
+      const rx=-l.dz*side,rz=l.dx*side,spot=settle(mx-l.dx*side*2.6+rx*(road.edge.half+.8),mz-l.dz*side*2.6+rz*(road.edge.half+.8),rx,rz,.4,2.6);
+      if (spot && clear(spot[0],spot[1],2)) place('sign.crossing',spot,Math.atan2(-l.dx*side,-l.dz*side),{},.05,2.4);
+    }
+  }
   let mappedLamps=0;
   for (const f of vectors.landmarks) {
     if (!f.point) continue;
@@ -144,6 +179,21 @@ export function generateProps(tile) {
       const spot=settle(p.x+rx*(edge.half+.7),p.z+rz*(edge.half+.7),rx,rz,.4,2);
       if (spot && clear(spot[0],spot[1],2.5)) place('hydrant',spot,Math.atan2(-rx,-rz),{},.16,.8);
     });
+    // Covers in the roadway, and what stands on a downtown sidewalk.
+    if (urban && !edge.freeway) along(74,(seed%53)/100+.2,p=>{
+      const o=edge.half*(seed%2?.3:-.3),x=p.x-p.dz*o,z=p.z+p.dx*o;
+      if (own(x,z) && tile.surfaceAt(x,z)==='road') rows.add('utility.cover',x,tile.height(x,z)+.004,z,0);
+    });
+    if (edge.density>3 && edge.curbed && !edge.freeway) {
+      let k=0;
+      along(23,.37,p=>{
+        const side=k%2?1:-1,kind=['bin','newspaper','bikerack','planter'][(seed+k)%4];
+        k++;
+        const rx=-p.dz*side,rz=p.dx*side,x=p.x+rx*(edge.half+.85),z=p.z+rz*(edge.half+.85);
+        if (!['sidewalk','ground'].includes(tile.surfaceAt(x,z)) || !clear(x,z,2.4)) return;
+        place(kind,[x,z],Math.atan2(-rx,-rz),{},kind==='bikerack'?.2:.3,1);
+      });
+    }
     // Utility poles along one side, away from newer buried-service streets.
     const overhead=['northeast','south','southeast','texas','plains'].includes(region.biome)?.75:['midwest','california','northwest'].includes(region.biome)?.3:.15;
     if (!edge.freeway && (seed%1000)/1000<overhead && edge.length>70 && !edge.oneway) {
@@ -180,6 +230,12 @@ export function generateProps(tile) {
       const s=Math.abs(shift)*k,spot=settle(m.x+m.dirX*.2-m.dirZ*s,m.z+m.dirZ*.2+m.dirX*s,-m.dirX,-m.dirZ,.3,1.4);
       if (spot && clear(spot[0],spot[1],.8)) {place('mailbox',spot,Math.atan2(m.dirX,m.dirZ),{variant:Math.floor(random()*3)},.08,1.2);break;}
     }
+  }
+  // Apartments collect their mail in one place.
+  for (const f of tile.buildingPlan?.frontage ?? []) {
+    if (f.kind!=='apartment' || !f.door) continue;
+    const {x,z,dirX,dirZ}=f.door,spot=settle(x+dirX*3-dirZ*2.6,z+dirZ*3+dirX*2.6,-dirZ,dirX,.5,4);
+    if (spot && clear(spot[0],spot[1],1.5)) place('mailbox.cluster',spot,Math.atan2(dirX,dirZ),{},.35,1.4);
   }
   for (const lamp of tile.parking.lamps) if (own(lamp.x,lamp.z)) {
     rows.add('lamp.lot',lamp.x,tile.height(lamp.x,lamp.z),lamp.z,lamp.yaw);
