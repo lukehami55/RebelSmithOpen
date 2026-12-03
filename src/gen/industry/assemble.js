@@ -1,12 +1,27 @@
 import {Build,COLOURS,PATTERN} from '../recreation/builder.js';
-import {contains} from '../../data/geography.js';
+import {contains,overlaps} from '../../data/geography.js';
+import {samples} from '../../core/line.js';
+import {boundsOf,insideShape,ringDistance} from '../recreation/geometry.js';
 import {Sink} from '../buildings/mesh.js';
 import {lettering} from '../buildings/signs.js';
 import {assemble} from '../recreation/assemble.js';
 import {at,ringOf} from './recipe.js';
 
+// A yard's service lanes are often drawn across pavement the kit fills: nothing is stood in one.
+function inLane(tile,p) {
+  const ring=ringOf(p),box=boundsOf(ring),shape={outer:ring,holes:[]};
+  for (const e of tile.network?.edges ?? []) {
+    if (e.bridge || !overlaps(e.box,box,2)) continue;
+    for (const q of samples(e.points,1.6)) {
+      if (q.x<box[0]-1.2 || q.x>box[2]+1.2 || q.z<box[1]-1.2 || q.z>box[3]+1.2) continue;
+      if (insideShape(q.x,q.z,shape) || ringDistance(q.x,q.z,ring)<1.1) return true;
+    }
+  }
+  return false;
+}
 function clear(tile,p) {
   if (p.key==='dropLine') return true;
+  if (p.slot && inLane(tile,p)) return false;
   if (p.key==='rtg') return ringOf(p).every(([x,z])=>!['water','building'].includes(tile.surfaceAt?.(x,z)));
   const [[ax,az],[bx,bz]]=[at(p.x,p.z,p.yaw,0,-p.l*.45),at(p.x,p.z,p.yaw,0,p.l*.45)];
   const deck=p.key==='platform' || p.key==='island' || p.key==='ramp';

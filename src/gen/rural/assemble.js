@@ -36,6 +36,7 @@ function prepare(tile,p,trees) {
       if (p.trellisRows || !p.open) {if (spread>Math.max(.75,p.sy ?? .65)*1.5) return false;}
       p.y=ground(p.x,p.z);
       if (p.rowBundle) {
+        for (const v of [-.5,.5]) if (!['ground',undefined].includes(tile.surfaceAt?.(...at(p.x,p.z,p.yaw,0,p.sz*v)))) return false;
         const a=ground(...at(p.x,p.z,p.yaw,0,-p.sz/2)),b=ground(...at(p.x,p.z,p.yaw,0,p.sz/2));
         p.y=(a+b)/2;p.extra=(b-a)/Math.max(.01,p.sy);
       }

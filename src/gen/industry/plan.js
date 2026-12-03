@@ -1,6 +1,7 @@
 import {FINISHES,linear} from '../recreation/palette.js';
 import {hashPoint} from '../../core/rng.js';
 import {contains,extent,overlaps} from '../../data/geography.js';
+import {project} from '../../core/line.js';
 import {insideShape,rectFrame} from '../recreation/geometry.js';
 import {runFence} from '../recreation/fence.js';
 import {at,piece,ringOf,vehicleSlot} from './recipe.js';
@@ -106,7 +107,7 @@ export function sitePlan(tile,observations) {
       surfaces.push({outer:o.site.outer,holes:o.site.holes ?? [],kind:'court',finish:stationGravel});
       const mapped=(tile.vectors.landmarks ?? []).filter(q=>q.kind==='fence' && q.points);
       const fence=runFence({points:[...o.site.outer,o.site.outer[0]],style:'chain',height:2.48,gate:{at:.12,width:5.7},
-        skip:(x,z)=>mapped.some(q=>q.box && contains(q.box,x,z) && q.points.some(p=>Math.hypot(x-p[0],z-p[1])<4))});
+        skip:(x,z)=>mapped.some(q=>overlaps(q.box ?? extent(q.points),[x,z,x,z],4) && project(q.points,x,z)?.distance<4)});
       if (fence) fences.push(fence);
     } else if (o.key==='worksite') parts.push(...worksiteParts(tile,o));
     else if (o.key==='buildingSite') {

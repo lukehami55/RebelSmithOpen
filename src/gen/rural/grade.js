@@ -15,7 +15,7 @@ export function airGround(tile,air) {
   }
   const raw=tile.rawHeight;
   for(const [x,z,parts] of cached.cells){
-    const px=x+48,pz=z+48,k=32;
+    const px=x+32,pz=z+32,k=30;
     const plane={x:px,z:pz,y:raw(px,pz),sx:clamp((raw(px+k,pz)-raw(px-k,pz))/(2*k),-.018,.018),sz:clamp((raw(px,pz+k)-raw(px,pz-k))/(2*k),-.018,.018)};
     for(const outline of parts)(tile.kitPads??=[]).push({outline,plane,ease:5});
   }
@@ -23,13 +23,14 @@ export function airGround(tile,air) {
 function pavementGeometry(bounds,air) {
   const surfaces=partitionPavement(bounds,air),cells=new Map();
   const metres=q=>area(clip.fromRing(q.outer),q.holes.map(clip.fromRing));
+  // Cells end on tile edges and are read inside the halo, so neighbours lay the same plane.
   // All adjoining pavement shares a DEM plane within a survey cell, independently of finish.
   for (const {shape:local} of surfaces) {
     const [w,n,e,s]=local.box;let region;
-    for (let z=Math.floor(n/96)*96;z<s;z+=96) for (let x=Math.floor(w/96)*96;x<e;x+=96) {
-      const box=[x,z,x+96,z+96],key=x+','+z;
+    for (let z=Math.floor(n/64)*64;z<s;z+=64) for (let x=Math.floor(w/64)*64;x<e;x+=64) {
+      const box=[x,z,x+64,z+64],key=x+','+z;
       let parts;
-      if (w>=x && e<=x+96 && n>=z && s<=z+96) parts=[local];
+      if (w>=x && e<=x+64 && n>=z && s<=z+64) parts=[local];
       else {
         const ring=local.holes.length?null:clipSimple(local.outer,box);
         parts=ring?(ring.length>=3?[area(ring)]:[]):clip.toPolygons(clip.intersect(region??=clip.polygonRegion([local]),clip.rectRegion(box))).map(metres);
@@ -39,7 +40,8 @@ function pavementGeometry(bounds,air) {
       cells.get(key)[2].push(...parts);
     }
   }
-  return {surfaces,cells:[...cells.values()]};
+  // Where two cells reach one lattice point the first wins, so every tile lays them in one order.
+  return {surfaces,cells:[...cells.values()].sort((a,b)=>a[1]-b[1] || a[0]-b[0])};
 }
 
 // A single crossing pair leaves one connected ring. A concave ring that may split
