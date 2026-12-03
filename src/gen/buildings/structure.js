@@ -5,6 +5,7 @@ const WOODEN=new Set(['house','mobilehome','tripledecker','townhouse','garage','
 /** 'wood'|'brick'|'metal'|'concrete'|'glass': what most of its walls are made of. */
 export function materialOf(p) {
   const f=p.finish ?? {},code=f.pal?.code ?? f.code ?? p.style?.code;
+  if (p.parts) return p.parts.finish.brick?'brick':p.parts.tower?.style===3?'glass':'concrete';
   if (p.kind==='canopy' || p.kind==='tank') return 'metal';
   if (p.kind==='parking') return 'concrete';
   if (['tower','midrise','office','hotel'].includes(p.kind)) return f.style===3?'glass':f.clad===1?'brick':'concrete';
@@ -28,6 +29,8 @@ export function structureOf(p,id,material,colliders,panes) {
     for (const [x,z] of c.ring ?? [[c.x-c.r,c.z-c.r],[c.x+c.r,c.z+c.r]]) {w=Math.min(w,x);e=Math.max(e,x);n=Math.min(n,z);s=Math.max(s,z);}
   }
   const base=Math.min(y1-1,y0+1),f=p.finish ?? {},ring=p.reg.ring;
+  // A dome does not stand for the walls around it.
+  if (p.parts) y1=Math.min(y1,base+Math.max(3,p.parts.body));
   return {id,kind:p.kind,name:p.biz?.anchor?.text ?? '',material,height:y1-base,floors:Math.max(1,Math.round(p.massing?.storeys ?? 1)),
     centre:[(w+e)/2,(base+y1)/2,(n+s)/2],box:[w,y0,n,e,y1,s],ring,base,roof:y1,
     colours:{wall:f.pal?.wall ?? f.colour ?? p.style?.wall ?? [.5,.5,.5],roof:f.roof?.colour && !p.design?f.roof.colour:p.style?.roof ?? [.2,.2,.2]},

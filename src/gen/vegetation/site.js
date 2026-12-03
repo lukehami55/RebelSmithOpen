@@ -46,7 +46,7 @@ export function buildSite(tile) {
   // Roofs on posts and roofs of parts that start above the ground count as roofs: nothing grows beneath.
   polygons((tile.buildingPlan?.covers ?? []).filter(c=>c.outer),ROOF);
   polygons(v.buildings,ROOF);
-  polygons(v.nearBuildings,ROOF);
+  polygons((v.nearBuildings ?? []).flatMap(b=>[b,...(b.grounds ?? [])]),ROOF);
   // Walls as they will be built, where that differs from the map's outline.
   polygons((tile.buildingPlan?.buildings ?? []).filter(b=>b.reg?.ring?.length>2).map(b=>({outer:b.reg.ring})),ROOF);
   const open=new Uint8Array(grid.size);

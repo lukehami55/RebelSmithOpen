@@ -5,6 +5,7 @@ import {overlaps,insidePolygon} from '../../data/geography.js';
 import {heading,isMinor} from '../roads/network.js';
 import {tapers} from '../roads/gores.js';
 import * as clip from './clip.js';
+import {openRuns} from '../roads/indoors.js';
 import {createGrid,fillPolygon} from './raster.js';
 import {detectPavement} from './pavement.js';
 import {doorWalks,garageDrives} from './drives.js';
@@ -38,7 +39,8 @@ function streetCorridors(edges,nodes,imagery,box) {
   for (const edge of edges) {
     if (!overlaps(edge.box,box,20) || edge.bridge) continue;
     const target=edge.service==='driveway' || edge.cls==='unknown'?drives:isMinor(edge)?lots:edge.curbed?curbed:open;
-    target.push(corridor(edge.points,edge.half,{cap:target===drives || target===lots?'butt':'round'}));
+    // Nothing is paved where it runs on inside a building.
+    for (const [a,b] of openRuns(edge,0,edge.length)) target.push(corridor(edge.indoor?slice(edge.points,a,b):edge.points,edge.half,{cap:target===drives || target===lots?'butt':'round'}));
   }
   for (const node of nodes.values()) {
     if (node.x<box[0]-20 || node.x>box[2]+20 || node.z<box[1]-20 || node.z>box[3]+20) continue;
@@ -83,7 +85,7 @@ export function buildRegions(tile,network,frontage=null,site={recreation:[],yard
   const parking=polygonRegion(vectors.parking.filter(p=>overlaps(p.box,padded)));
   // Roofs on posts shelter pavement: they are no walls.
   const covers=new Set((tile.buildingPlan?.covers ?? []).map(c=>c.id));
-  const footprints=polygonRegion(vectors.nearBuildings.filter(b=>b.minHeight<2 && !covers.has(b.id)));
+  const footprints=polygonRegion(vectors.nearBuildings.filter(b=>b.minHeight<2 && !covers.has(b.id)).flatMap(b=>b.grounds ?? [b]));
   const all=union(streets.curbed,streets.open);
   // Aisles and lot streets share one pavement with the lots they serve, mapped or seen.
   const mapped=union(parking,...streets.lots);

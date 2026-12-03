@@ -18,6 +18,8 @@ import {recipeById} from '../brands/catalogue.js';
 import {brandFinish} from '../brands/finish.js';
 import {roofTint} from './roofcolour.js';
 import {coversOf} from './covers.js';
+import {partsOf,planParts,wantsParts} from './parts.js';
+import {settleFootprints} from './giveway.js';
 
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
@@ -95,35 +97,51 @@ function streetSide(kind,reg,box,roads,lots) {
   return {side:best,score};
 }
 
+/** An unnamed ring of building round a full-size field is a stadium. */
+function bowl(b,tile) {
+  if (b.kind || b.area<5000) return false;
+  const found=(tile.vectors.pitches ?? []).some(p=>p.box[0]>b.box[0] && p.box[2]<b.box[2] && p.box[1]>b.box[1] && p.box[3]<b.box[3] && Math.abs(ringArea(p.outer))>3800 && inside((p.box[0]+p.box[2])/2,(p.box[1]+p.box[3])/2,b.outer));
+  if (found) b.kind='stadium';
+  return found;
+}
 const cache=new WeakMap();
 
 /** -> {buildings:[recipe], frontage:[...], byId:Map} */
 export function planBuildings(tile) {
   if (tile.buildingPlan) return tile.buildingPlan;
   if (cache.has(tile)) return cache.get(tile);
-  const ctx=createContext(tile),owned=new Set(tile.vectors.buildings.map(key)),absent=new Set(tile.lidar?.stats?.absentBuildings ?? []);
+  const gone=settleFootprints(tile),ctx=createContext(tile),owned=new Set(tile.vectors.buildings.map(key)),absent=new Set(tile.lidar?.stats?.absentBuildings ?? []);
   planLandmarks(tile);
+  // Stands, and buildings that start above the ground, are drawn by the parts kit whether or not anyone drew them as parts.
+  for (const list of [tile.vectors.buildings,tile.vectors.nearBuildings ?? []]) for (const b of list) if (b.minHeight>2.2 && !/^(roof|canopy)$/.test(b.kind) && b.height>b.minHeight+1 && !b.parts) b.parts=[{...b,part:true,parentId:b.id}];
+    else if ((/^(stadium|grandstand)$/.test(b.kind) || bowl(b,tile)) && !b.parts && b.area>700) b.parts=[{...b,part:true,parentId:b.id,height:b.height || (b.levels?b.levels*3.8:13)}];
   const list=[...(tile.vectors.nearBuildings ?? tile.vectors.buildings)],have=new Set(list.map(key));
   for (const b of tile.vectors.buildings) if (!have.has(key(b))) list.push(b);
   const shape=new Map(list.map(b=>[b,measure(b)]));
-  const downtown=list.filter(b=>b.height>26 || b.levels>=8 || b.part && b.height>20).length>=4;
+  const downtown=list.filter(b=>b.height>26 || b.levels>=8 || b.parts?.some(q=>q.height>26)).length>=4;
   const records=[];
   for (const b of list) {
     // Gone since it was mapped.
-    if (b.towerReplacement || b.area<5.5 || b.outer.length<3 || absent.has(b.id) || tile.uprightBuildings?.has(b.id)) continue;
+    if (gone.has(b) || b.towerReplacement || b.area<5.5 || b.outer.length<3 || absent.has(b.id) && !b.parts || tile.uprightBuildings?.has(b.id)) continue;
     const r=features(b,ctx,shape,tile);
     r.b=b;r.f.downtown=downtown;
     r.reg=regularize(b.outer);
     if (r.reg.ring.length<3 || Math.abs(ringArea(r.reg.ring))<4) continue;
     if (!r.reg.orthogonal && b.area>70 && b.area<1400) skewed(r);
     r.reg.box=extentOf(r.reg.local);
-    r.obs=b.part?null:readRoof(tile.lidar?.roofs?.[b.id],r.reg.frame,b.area);
+    r.obs=readRoof(tile.lidar?.roofs?.[b.id],r.reg.frame,b.area);
+    r.parts=partsOf(b,r.reg.frame,r.obs);
     if (r.obs) {
       // A flat roof is as high as its main deck; what stands on it is added as pieces.
       const deck=r.obs.levels?.find(l=>l.area>b.area*.18);
       r.f.height=deck?deck.y+.5:r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,b.area<480?9:4.5);r.f.seen={eave:r.obs.eave,ridge:r.obs.ridge,flat:r.obs.flat,good:r.obs.good};
       // Storeys counted on a mast or a spire are worthless; storeys that fit the roof are kept.
       if (r.f.levels && Math.abs(r.f.levels*3.3-r.obs.ridge)>r.obs.ridge*.6) r.f.levels=0;
+    }
+    if (r.parts) {
+      // The largest masses say how tall it is, not its spire.
+      r.f.height=Math.max(r.parts.body,...r.parts.solids.filter(s=>s.area>b.area*.22).map(s=>s.y1));
+      r.f.levels=0;
     }
     r.f.tall=r.f.height || b.levels*3.6;
     records.push(r);
@@ -138,6 +156,11 @@ export function planBuildings(tile) {
   for (const r of records) {
     r.f.rowStoreys=rng(hashPoint(Math.floor(r.f.x/60),Math.floor(r.f.z/60),5))()<.3?3:2;
     r.kind=classify(r.f);
+    if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
+      // One mass: its height is the building's, unless the survey saw it.
+      if (r.obs) r.f.height=r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5);
+      r.parts=null;
+    } else if (r.parts && ['house','mobilehome','townhouse','rowhouse','tripledecker','garage','shed','strip-garage','barn'].includes(r.kind)) r.kind='civic';
     r.raw=hashString('m'+r.b.id)%MODELS;
   }
   trade(records,tile.vectors.places ?? []);
@@ -158,6 +181,7 @@ function skewed(r) {
 }
 
 const vivid=c=>{const m=Math.max(...c);return m>.02 && (m-Math.min(...c))/m>.3;};
+const PUBLIC=/^(public|government|civic|capitol|courthouse|townhall|museum|library|church|cathedral|university|college|school|stadium)$/;
 const SHOPS=new Set(['strip','retail','bigbox','pad']);
 const COUNTER=/restaurant|eatery|fuel|gas_station|convenience|bank|coffee|grocery|pharmacy|auto_parts/;
 /** Business records settle what a building is where its outline cannot: one restaurant is no row of shops. */
@@ -175,7 +199,8 @@ function trade(records,places) {
     if (!biz) continue;
     r.biz=biz;
     // An inn with a restaurant and an agency in it is still an inn.
-    const inn=r.f.area>350 && ['retail','office','apartment','strip','bigbox','civic','midrise','tower'].includes(r.kind)?biz.tenants.find(t=>recipeById(t.brand)?.hotel || /^(hotel|motel|resort|lodging|bed_and_breakfast|inn)/.test(t.place.category ?? '')):null;
+    // What the map calls public is no hotel, whoever lists rooms at its address.
+    const inn=r.f.area>350 && !PUBLIC.test(r.b.kind) && ['retail','office','apartment','strip','bigbox','civic','midrise','tower'].includes(r.kind)?biz.tenants.find(t=>recipeById(t.brand)?.hotel || /^(hotel|motel|resort|lodging|bed_and_breakfast|inn)/.test(t.place.category ?? '')):null;
     if (inn) {biz.anchor=inn;biz.tenants=[inn];if (r.kind!=='tower') r.kind='hotel';}
     const brand=biz.anchor?.brand?recipeById(biz.anchor.brand):null;
     if (inn) continue;
@@ -243,7 +268,7 @@ function planOne(r,tile,ctx,records,owned) {
   const seen=mine?roofSample(tile,reg.ring,(x,z)=>inside(x,z,reg.ring) && edgeDistance(x,z,reg.ring)>.5,b.box):null;
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
     random,seen,obs,era,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
-  p.biz=r.biz ?? null;
+  p.biz=r.parts && PUBLIC.test(b.kind) && b.name?null:r.biz ?? null;
   const brand=p.biz?.anchor?.brand?recipeById(p.biz.anchor.brand):null;
   p.brand=brand && SHOPS.has(kind) && b.area>=brand.fit?.[0] && b.area<=brand.fit?.[1] || brand?.hotel && kind==='hotel' || brand && kind==='canopy'?brand.id:'';
   if (mine && (SHOPS.has(kind) || kind==='canopy' || b.area>260 && !RESIDENTIAL.has(kind) || seen && vivid(seen))) p.tint=roofTint(tile,reg.ring,b.box);
@@ -274,6 +299,7 @@ function planOne(r,tile,ctx,records,owned) {
       p.ringDoor={x:a.x+a.dirZ*s,z:a.z-a.dirX*s,dirX:a.dirX,dirZ:a.dirZ};
     }
   }
+  if (r.parts) p.parts=planParts(p,r.parts,tile,mine);
   p.door=doorOf(p);p.garage=garageOf(p);
   p.number=addressOf(p,tile);
   p.driveThrough=driveSide(p);

@@ -145,4 +145,4 @@ export function buildParking(sink,p,tile) {
     sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:roofY,kind:'building'});
   }
 }
-export {offset};
+export {offset,streetLevel,towerBalconies,piers};

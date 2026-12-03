@@ -1,0 +1,132 @@
+// Surfaces of solids: wall panels, window grids, roofs, domes and steps. y is absolute unless a floor is given.
+import {polygon,box,post} from './mesh.js';
+import {clip} from './poly.js';
+import {FINISH,scale} from './style.js';
+
+export const STONE=100; // wall code of dressed stone: drawn by the facade material, without its windows
+const COURSE=.62,BLOCK=1.18;
+const dedupe=pts=>pts.filter((p,i)=>{const q=pts[(i+pts.length-1)%pts.length];return Math.hypot(p[0]-q[0],p[1]-q[1])>.015;});
+
+/** Wall between (s0,b0)-(s1,b1) below and (s1,t1)-(s0,t0) above. */
+export function panel(sink,e,s0,s1,b0,b1,t0,t1,wall,{floor,seed,o=0}) {
+  const pts=dedupe([[s0,b0],[s1,b1],[s1,t1],[s0,t0]]);
+  if (pts.length<3 || s1-s0<.01) return;
+  const top=Math.max(t0,t1);
+  if (wall.code===STONE) {
+    // Below zero the facade draws cladding alone.
+    polygon(sink.buf('bldgFacade'),pts.map(([s,y])=>e.F(s,y,o)),wall.colour,(_,i)=>[pts[i][0]/(BLOCK*2),pts[i][1]-floor-COURSE*400],[COURSE*2,top-floor,BLOCK*2,48*256+seed]);
+    return;
+  }
+  polygon(sink.buf('bldgWall'),pts.map(([s,y])=>e.F(s,y,o)),wall.colour,(_,i)=>[pts[i][0],pts[i][1]-floor],(_,i)=>[Math.max(0,top-pts[i][1]),wall.code*256+seed]);
+}
+/** Window grid. u: bay coordinates at both ends; rows start at `base`. */
+export function grid(sink,e,s0,s1,y0,y1,{floorH,bay,style,colour,seed,u0=0,u1=null,base=y0,height=y1-y0}) {
+  const len=s1-s0,n=u1===null?Math.max(1,Math.round(len/bay)):0,a=u1===null?0:u0,b=u1===null?n:u1;
+  polygon(sink.buf('bldgFacade'),[e.F(s0,y0),e.F(s1,y0),e.F(s1,y1),e.F(s0,y1)],colour,(_,i)=>[i===0 || i===3?a:b,(i<2?y0:y1)-base],[floorH,height,u1===null?len/n:bay,style*256+seed]);
+}
+export function trim(sink,e,s0,s1,y0,y1,o0,o1,colour,{skip='b',shadow=false,finish=FINISH.concrete}={}) {
+  box(sink.buf('bldgTrim','all',shadow),e.F,s0,s1,y0,y1,o0,o1,colour,[finish,0],skip);
+}
+/** Frame on a circle of radius r: s along the tangent at angle a, o outward. */
+export function around(c,a,r=c.r) {
+  const ca=Math.cos(a),sa=Math.sin(a);
+  return (s,y,o=0)=>[c.x+ca*(r+o)+sa*s,y,c.z+sa*(r+o)-ca*s];
+}
+
+/** Sloped facets of a roof, y relative to floor. */
+export function facets(sink,roof,floor,cover,seed,frame) {
+  const b=sink.buf('bldgRoof'),x=[cover.code*256+seed];
+  for (const q of roof.pieces()) {
+    const pts=q.poly.map(([px,pz])=>[px,floor+q.at(px,pz),pz]).reverse();
+    // uv: along the eave and up the slope.
+    const [p0,p1,p2]=pts,ux=p1[0]-p0[0],uy=p1[1]-p0[1],uz=p1[2]-p0[2],vx=p2[0]-p0[0],vy=p2[1]-p0[1],vz=p2[2]-p0[2];
+    let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+    const l=Math.hypot(nx,ny,nz) || 1;
+    nx/=l;ny/=l;nz/=l;
+    const h=Math.hypot(nx,nz),tx=h>.01?-nz/h:frame.c,tz=h>.01?nx/h:frame.s,wx=ny*-tz,wy=nx*tz-nz*tx,wz=ny*tx;
+    polygon(b,pts,cover.colour,p=>[p[0]*tx+p[2]*tz,p[0]*wx+p[1]*wy+p[2]*wz],x);
+  }
+}
+/** Dome, onion or cone over a ring. `smooth`: round outlines are shaded as one surface. */
+export function loft(sink,s,roof,floor,cover,seed,lod='all') {
+  const far=lod==='far',b=far?sink.buf('bldgFar','far',false):cover.metal || !cover.smoothStone?sink.buf('bldgRoof'):sink.buf('bldgTrim'),trimmed=!far && b.material==='bldgTrim';
+  const ring=s.ring,n=ring.length,[cx,cz]=roof.centre,smooth=Boolean(s.round),R=s.round?.r ?? s.span/2;
+  const extra=far?[0,0,0,2]:trimmed?[FINISH.concrete,0]:[cover.code*256+seed],P=(i,[k,y])=>[cx+(ring[i%n][0]-cx)*k,floor+roof.eave+s.rh*y,cz+(ring[i%n][1]-cz)*k];
+  const prof=roof.profile;
+  if (!smooth) {
+    for (let i=0;i<n;i++) for (let k=1;k<prof.length;k++) {
+      const pts=[P(i+1,prof[k-1]),P(i,prof[k-1]),P(i,prof[k]),P(i+1,prof[k])],q=prof[k][0]<.01?pts.slice(0,3):pts;
+      polygon(b,q,cover.colour,(p,m)=>[m===0 || m===3?0:Math.hypot(ring[i][0]-ring[(i+1)%n][0],ring[i][1]-ring[(i+1)%n][1]),p[1]-floor],extra);
+    }
+    return;
+  }
+  // Normals of the profile, per row.
+  const normal=prof.map(([k,y],j)=>{
+    const a=prof[Math.max(0,j-1)],c=prof[Math.min(prof.length-1,j+1)],dr=(c[0]-a[0])*R,dy=(c[1]-a[1])*s.rh,l=Math.hypot(dr,dy) || 1;
+    return [dy/l,-dr/l];
+  });
+  const base=b.count;
+  prof.forEach((q,j)=>{
+    for (let i=0;i<=n;i++) {
+      const p=P(i,q),ox=(ring[i%n][0]-cx)/R,oz=(ring[i%n][1]-cz)/R,[nr,ny]=normal[j];
+      b.vertex(p[0],p[1],p[2],ox*nr,Math.max(-1,Math.min(1,ny)),oz*nr,i/n*Math.max(8,Math.round(R*2.2))*.82,q[1]*s.rh,cover.colour,extra);
+    }
+  });
+  for (let j=1;j<prof.length;j++) for (let i=0;i<n;i++) {
+    const a=base+(j-1)*(n+1)+i,c=a+n+1;
+    b.tri(a,c,a+1);
+    if (prof[j][0]>.005) b.tri(c,c+1,a+1);
+  }
+}
+/** Ribs that follow a round dome from eave to crown. */
+export function ribs(sink,s,roof,floor,colour,metal) {
+  const R=s.round.r,n=R>9?20:R>5.5?16:12,b=sink.buf('bldgTrim','all',false),x=[metal?FINISH.metal:FINISH.concrete,0],prof=roof.profile;
+  for (let i=0;i<n;i++) {
+    const a=i/n*Math.PI*2,c=Math.cos(a),q=Math.sin(a),at=(k,side,o)=>{
+      const [r,y]=prof[k],w=(.1+.16*r)*Math.min(1,R/9)*side,d=r*R+o;
+      return [s.round.x+c*d+q*w,floor+roof.eave+s.rh*y+o*.5*y,s.round.z+q*d-c*w];
+    };
+    for (let k=1;k<prof.length;k++) {
+      polygon(b,[at(k-1,-1,.16),at(k-1,1,.16),at(k,1,.16),at(k,-1,.16)],colour,null,x);
+    }
+  }
+}
+/** Round column with base and capital. */
+export function column(sink,x,z,y0,y1,r,colour,n=10) {
+  const b=sink.buf('bldgTrim'),x0=[FINISH.concrete,0];
+  post(b,x,z,y0+.34*r*2,y1-.3*r*2,r,r*.85,n,colour,x0,false);
+  const F=(s,y,o)=>[x+s,y,z+o],t=sink.buf('bldgTrim','all',false),q=r*1.28;
+  box(t,F,-q,q,y0,y0+.36*r*2,-q,q,colour,x0,'d');
+  box(t,F,-q,q,y1-.32*r*2,y1,-q,q,colour,x0,'u');
+}
+/** Vertical taper: statues, finials, flagpoles. */
+export function finial(sink,x,z,y0,y1,r,colour,metal=true) {
+  post(sink.buf('bldgTrim'),x,z,y0,y1,r,Math.max(.04,r*.25),6,colour,[metal?FINISH.metal:FINISH.concrete,0],true);
+}
+
+/** Flight of stairs where a wedge was drawn: treads fall towards d. Returns collider slabs. */
+export function stairs(sink,s,floor,ground,colour) {
+  const plane=s.top.planes[0];
+  const gx=plane[0],gz=plane[1],g=Math.hypot(gx,gz) || 1,d=[-gx/g,-gz/g];
+  let lo=Infinity,hi=-Infinity;
+  for (const [x,z] of s.ring) {const t=x*d[0]+z*d[1];lo=Math.min(lo,t);hi=Math.max(hi,t);}
+  const yTop=floor+s.y1,mouth=s.ring.filter(([x,z])=>x*d[0]+z*d[1]>hi-.6),yLow=Math.min(floor+s.top.eave,...mouth.map(([x,z])=>ground(x+d[0]*.4,z+d[1]*.4)));
+  const run=hi-lo,rise=yTop-Math.max(yLow,floor+s.top.eave-3),n=Math.max(2,Math.min(64,Math.round(rise/.168))),out=[];
+  const b=sink.buf('bldgTrim'),x=[FINISH.concrete,0];
+  for (let k=0;k<n;k++) {
+    const t0=lo+run*k/n,t1=lo+run*(k+1)/n,y=yTop-rise*(k+1)/n+(k===0?rise/n:0);
+    let poly=clip(clip(s.ring,d[0],d[1],-t0),-d[0],-d[1],t1);
+    if (poly.length<3) continue;
+    polygon(b,poly.map(([a,c])=>[a,y,c]).reverse(),colour,null,x);
+    const edge=poly.filter(([a,c])=>Math.abs(a*d[0]+c*d[1]-t1)<1e-4);
+    if (edge.length>=2) {
+      const side=[-d[1],d[0]],e=edge.slice().sort((p,q)=>(p[0]*side[0]+p[1]*side[1])-(q[0]*side[0]+q[1]*side[1])),a=e[0],c=e.at(-1),yn=y-rise/n;
+      // Seen from below only the risers show: the shadow under each nosing keeps them apart.
+      const ys=y-rise/n*.3;
+      polygon(b,[[c[0],yn,c[1]],[a[0],yn,a[1]],[a[0],ys,a[1]],[c[0],ys,c[1]]],scale(colour,.8),null,x);
+      polygon(b,[[c[0],ys,c[1]],[a[0],ys,a[1]],[a[0],y,a[1]],[c[0],y,c[1]]],scale(colour,.4),null,x);
+    }
+    if (k%2===0) out.push({ring:clip(clip(s.ring,d[0],d[1],-t0),-d[0],-d[1],Math.min(hi,t1+run/n)),y});
+  }
+  return out.filter(q=>q.ring.length>2);
+}

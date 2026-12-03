@@ -1,4 +1,5 @@
 import {contains,extent,insidePolygon,overlaps,toWorld} from './geography.js';
+import {open,polygonRegion,subtract,toPolygons,fromRing,union} from '../gen/ground/clip.js';
 
 const flag=value=>value===true || value===1 || /^(true|yes|1)$/i.test(value ?? '');
 const metres=value=>{
@@ -10,18 +11,22 @@ const footprintArea=ring=>Math.abs(ring.reduce((sum,[x,z],i)=>{
   const [a,b]=ring[(i+1)%ring.length];
   return sum+x*b-a*z;
 },0))*.5;
+/** Built area: courts are open. */
+const netArea=f=>Math.max(.25,f.area-(f.holes ?? []).reduce((s,h)=>s+footprintArea(h),0));
 const centerOf=([w,n,e,s])=>[(w+e)*.5,(n+s)*.5];
 
 function sharedArea(a,b) {
   const w=Math.max(a.box[0],b.box[0]), n=Math.max(a.box[1],b.box[1]);
   const e=Math.min(a.box[2],b.box[2]), s=Math.min(a.box[3],b.box[3]);
-  if (w>=e || n>=s || (e-w)*(s-n)<Math.min(a.area,b.area)*.56) return 0;
+  if (w>=e || n>=s || (e-w)*(s-n)<Math.min(netArea(a),netArea(b))*.56) return 0;
   let both=0;
-  for (let j=0;j<7;j++) for (let i=0;i<7;i++) {
-    const x=w+(i+.5)*(e-w)/7, z=n+(j+.5)*(s-n)/7;
+  // A ring round a court is thin: look closer where the outline leaves most of its box empty.
+  const K=a.area>1500 && a.holes?.length || a.area<.5*(a.box[2]-a.box[0])*(a.box[3]-a.box[1])?19:7;
+  for (let j=0;j<K;j++) for (let i=0;i<K;i++) {
+    const x=w+(i+.5)*(e-w)/K, z=n+(j+.5)*(s-n)/K;
     both+=Number(insidePolygon(x,z,a) && insidePolygon(x,z,b));
   }
-  return both*(e-w)*(s-n)/49;
+  return both*(e-w)*(s-n)/(K*K);
 }
 
 // Infrastructure points and building footprints can name the same tank.
@@ -68,6 +73,7 @@ export function bindWaterTowerFootprints(landmarks,buildings,bounds) {
   }
 }
 
+const PART_REACH=260;
 // Winner-first buckets keep overlap checks local even in a dense neighborhood.
 function footprintIndex() {
   const grid=new Map();
@@ -112,6 +118,8 @@ function tileFootprints(tiles,layer,source,bounds,origin) {
         roofShape:t.roof_shape,
         roofHeight:metres(t.roof_height),
         roofOrientation:t.roof_orientation,
+        roofDirection:t.roof_direction==null || t.roof_direction===''?null:Number(t.roof_direction),
+        minLevel:metres(t.min_floor),
         facadeColor:paint(t.facade_color),
         roofColor:paint(t.roof_color),
         facadeMaterial:t.facade_material,
@@ -123,61 +131,125 @@ function tileFootprints(tiles,layer,source,bounds,origin) {
   return footprints;
 }
 
-function coveredByGroundParts(parent,parts) {
-  const ground=parts.filter(part=>part.minHeight<.25);
-  if (!ground.length) return false;
-  const [w,n,e,s]=parent.box;
-  let inside=0, covered=0;
-  for (let j=0;j<9;j++) for (let i=0;i<9;i++) {
-    const x=w+(i+.5)*(e-w)/9, z=n+(j+.5)*(s-n)/9;
-    if (!insidePolygon(x,z,parent)) continue;
-    inside++;
-    covered+=Number(ground.some(p=>contains(p.box,x,z) && insidePolygon(x,z,p)));
+// A map tile cuts whatever crosses its edge. Pieces of one outline overlap in the tiles' shared rim,
+// on one grid of points, so their union is the outline as it was drawn.
+export function joinPieces(list) {
+  const groups=new Map(),out=[];
+  for (const f of list) {
+    if (f.id==null) {out.push(f);continue;}
+    const key=f.id+(f.part?'p':'');
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(f);
   }
-  return inside>5 && covered/inside>=.92;
+  for (const group of groups.values()) {
+    if (group.length===1) {out.push(group[0]);continue;}
+    const kept=[];
+    for (const f of group) {
+      const name=f.outer.map(p=>`${Math.round(p[0]*10)},${Math.round(p[1]*10)}`).sort().join(' ');
+      if (!kept.some(k=>k.name===name)) kept.push({name,f});
+    }
+    if (kept.length===1 || !kept.some((a,i)=>kept.some((b,j)=>j>i && overlaps(a.f.box,b.f.box)))) {out.push(...kept.map(k=>k.f));continue;}
+    for (const p of toPolygons(union(...kept.map(k=>polygonRegion([k.f]))))) {
+      const outer=fromRing(p.outer),area=footprintArea(outer);
+      if (area>=.25) out.push({...kept[0].f,outer,holes:p.holes.map(fromRing),box:extent(outer),area});
+    }
+  }
+  return out;
+}
+
+const SHAPED=/dome|onion|gabled|hipped|pyramid|skillion|round|mansard|gambrel|cone|saltbox|spher/;
+/** Drawn as a volume of the building. A part with no height and no shape is a room on an indoor plan. */
+export const isVolume=p=>p.height>0 || p.levels>0 || p.minHeight>0 || SHAPED.test(p.roofShape ?? '');
+export const LEVEL=3.5;
+/** Lowest height of a part, metres above the building's own ground. */
+export const footOf=p=>p.minHeight || (p.minLevel || 0)*LEVEL;
+
+/**
+ * Parts belong to the building they were drawn for: `parts`, and `grounds`, the outlines that stand
+ * on the ground where they differ from the building's own (raised wings, steps outside it).
+ */
+function attachParts(primary,parts,window) {
+  const byId=new Map(),groups=new Map();
+  for (const b of primary) if (!byId.has(b.id) || byId.get(b.id).area<b.area) byId.set(b.id,b);
+  for (const p of parts) {
+    if (p.parentId==null || !isVolume(p)) continue;
+    if (!groups.has(p.parentId)) groups.set(p.parentId,[]);
+    groups.get(p.parentId).push(p);
+  }
+  // A dome or a wing mapped as a building of its own, inside the outline of the whole.
+  const big=primary.filter(b=>b.hasParts || groups.has(b.id)).sort((a,b)=>b.area-a.area),gone=new Set();
+  for (const b of big) {
+    const host=big.find(a=>a!==b && a.id!==b.id && !gone.has(a) && a.area>b.area*1.6 && overlaps(a.box,b.box) && sharedArea(a,b)>netArea(b)*.85);
+    if (!host) continue;
+    gone.add(b);
+    const own=groups.get(b.id) ?? [];
+    groups.delete(b.id);
+    if (!groups.has(host.id)) groups.set(host.id,[]);
+    groups.get(host.id).push(...own);
+    if (b.height>0) groups.get(host.id).push({...b,part:true,parentId:host.id});
+  }
+  const extra=[];
+  for (const [id,list] of groups) {
+    let parent=byId.get(id);
+    if (!parent) {
+      // Drawn as parts only: together they are the building.
+      const [whole]=toPolygons(union(...list.map(p=>polygonRegion([p])))).sort((a,b)=>b.outer.length-a.outer.length);
+      if (!whole) continue;
+      const outer=fromRing(whole.outer),biggest=list.reduce((m,p)=>p.area>m.area?p:m);
+      parent={...biggest,id,part:false,parentId:undefined,hasParts:true,outer,holes:[],box:extent(outer),area:footprintArea(outer),height:0,levels:0,minHeight:0,minLevel:0,roofShape:undefined};
+      if (!overlaps(parent.box,window,35)) continue;
+      extra.push(parent);
+    }
+    parent.parts=list.sort((a,b)=>footOf(a)-footOf(b) || b.area-a.area || (a.id<b.id?-1:1));
+    const low=list.filter(p=>footOf(p)<2.6),raised=list.filter(p=>footOf(p)>=2.6);
+    const out=low.filter(p=>p.outer.some(([x,z])=>!insidePolygon(x,z,parent)));
+    if (!raised.length && !out.length) continue;
+    // Open below: raised parts with nothing under them.
+    const under=raised.length?subtract(union(...raised.map(p=>polygonRegion([p]))),...low.map(p=>polygonRegion([p]))):[];
+    const region=open(union(subtract(polygonRegion([parent]),...passages(under,parent,low)),...low.map(p=>polygonRegion([p]))),.3);
+    parent.grounds=toPolygons(region).map(p=>{const outer=fromRing(p.outer);return {outer,holes:p.holes.map(fromRing),box:extent(outer),area:footprintArea(outer)};}).filter(p=>p.area>1);
+  }
+  return [...primary.filter(b=>!gone.has(b)),...extra];
+}
+// A raised part is open below where the rest of the building is drawn as parts too; else the plain body runs beneath it.
+function passages(under,parent,low) {
+  if (!under.length) return [];
+  const covered=low.reduce((n,p)=>n+p.area,0),raised=toPolygons(under).reduce((n,p)=>n+footprintArea(fromRing(p.outer)),0);
+  return covered+raised>parent.area*.55?[under]:[];
 }
 
 /** touching: every footprint that reaches into bounds, however far its centre; else those whose centre lies inside. */
 export function selectBuildings(overture,open,bounds,origin,{touching=false}={}) {
-  const primary=tileFootprints(overture,'building','Overture',bounds,origin);
-  const parts=tileFootprints(overture,'building_part','Overture',bounds,origin);
+  // A building's parts are read as far as they go, wherever its tile ends.
+  const wide=bounds.map((v,i)=>i<2?v-PART_REACH:v+PART_REACH);
+  const parts=joinPieces(tileFootprints(overture,'building_part','Overture',wide,origin));
+  const primary=attachParts(joinPieces(tileFootprints(overture,'building','Overture',wide,origin)).filter(b=>overlaps(b.box,bounds,35)),parts,bounds);
   const fallback=tileFootprints(open,'building','OpenFreeMap',bounds,origin);
   const index=footprintIndex(), selected=[];
   const owned=feature=>touching?overlaps(feature.box,bounds):contains(bounds,...centerOf(feature.box));
   let merged=0;
-  for (const candidates of [primary,parts,fallback]) {
+  for (const candidates of [primary,fallback]) {
     for (const feature of candidates.sort((a,b)=>b.area-a.area)) {
       const duplicate=[...index.near(feature.box)].some(other=>{
-        // Separate 3D parts may deliberately overlap their building or sit above each other.
-        if (feature.part!==other.part && feature.source==='Overture') return false;
-        if (feature.part && (other.id!==feature.id || Math.abs(other.minHeight-feature.minHeight)>.2)) return false;
         if (feature.source==='Overture' && other.id!==feature.id) return false;
         if (!overlaps(feature.box,other.box)) return false;
         const shared=sharedArea(feature,other);
-        return shared>=Math.min(feature.area,other.area)*(feature.source==='OpenFreeMap' ? .69 : .81);
+        return shared>=Math.min(netArea(feature),netArea(other))*(feature.source==='OpenFreeMap' ? .69 : .81);
       });
       if (duplicate) {merged+=Number(owned(feature));continue;}
       index.add(feature);
       selected.push(feature);
     }
   }
-
-  const byParent=new Map();
-  for (const p of selected) if (p.part && p.parentId!=null) {
-    if (!byParent.has(p.parentId)) byParent.set(p.parentId,[]);
-    byParent.get(p.parentId).push(p);
-  }
-  const local=selected.filter(owned);
-  const buildings=local.filter(b=>b.part || !coveredByGroundParts(b,byParent.get(b.id) ?? []));
+  const buildings=selected.filter(owned);
   return {
     buildings,
-    returned:local.length,
+    returned:buildings.length,
     coverage:{
-      overture:buildings.filter(b=>b.source==='Overture' && !b.part).length,
-      parts:buildings.filter(b=>b.part).length,
+      overture:buildings.filter(b=>b.source==='Overture').length,
+      parts:buildings.reduce((n,b)=>n+(b.parts?.length ?? 0),0),
       supplemental:buildings.filter(b=>b.source==='OpenFreeMap').length,
       merged,
-      replacedParents:local.length-buildings.length,
     },
   };
 }

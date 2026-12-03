@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {area,frame} from './poly.js';
+import {readParts,roundOf,weld,shapely} from './parts-read.js';
+import {raise,settleParts,exposedWalls,openDeck} from './parts-walls.js';
+import {roofOf} from './parts-roof.js';
+import {partsOf,wantsParts} from './parts.js';
+import {settleFootprints} from './giveway.js';
+import {joinPieces} from '../../data/building-footprints.js';
+import {fitToBuildings,openRuns,wallIndex} from '../roads/indoors.js';
+
+const rect=(x,z,w,d)=>[[x,z],[x+w,z],[x+w,z+d],[x,z+d]],F=frame(0,0,0);
+const boxOf=r=>[Math.min(...r.map(p=>p[0])),Math.min(...r.map(p=>p[1])),Math.max(...r.map(p=>p[0])),Math.max(...r.map(p=>p[1]))];
+const part=(id,outer,o={})=>({id,outer,holes:[],box:boxOf(outer),area:Math.abs(area(outer)),height:0,minHeight:0,levels:0,minLevel:0,roofShape:undefined,roofHeight:0,roofDirection:null,kind:'',facadeColor:'',roofColor:'',...o});
+const building=(outer,parts,o={})=>({...part('b',outer),kind:'government',hasParts:true,parts,...o});
+const round=(x,z,r,n=16)=>Array.from({length:n},(_,i)=>[x+Math.cos(i/n*Math.PI*2)*r,z+Math.sin(i/n*Math.PI*2)*r]);
+const ready=b=>{const r=readParts(b,F);return {...r,list:settleParts(raise(r.solids))};};
+
+test('pieces of one outline from two map tiles are one outline',()=>{
+  const a={id:'x',part:false,outer:rect(0,0,12,10),holes:[]},b={id:'x',part:false,outer:rect(10,0,20,10),holes:[]};
+  for (const q of [a,b]) Object.assign(q,{box:boxOf(q.outer),area:Math.abs(area(q.outer))});
+  const out=joinPieces([a,{...a},b]);
+  assert.equal(out.length,1);
+  assert.ok(Math.abs(out[0].area-300)<.5);
+});
+test('rooms are ignored, the uncovered outline keeps a body, circles are circles',()=>{
+  const b=building(rect(0,0,60,40),[part('room',rect(5,5,6,6)),part('hall',rect(0,0,40,40),{height:20}),part('drum',round(20,20,8),{height:34}),part('dome',round(20.3,20.2,6),{height:44,roofShape:'dome'})]);
+  const {solids}=readParts(b,F);
+  assert.ok(!solids.some(s=>s.id==='room'));
+  const body=solids.find(s=>s.rest);
+  assert.ok(body && Math.abs(body.area-800)<40,`${body?.area}`);
+  const drum=solids.find(s=>s.id==='drum'),dome=solids.find(s=>s.id==='dome');
+  assert.ok(drum.round && dome.round);
+  assert.ok(Math.hypot(drum.round.x-dome.round.x,drum.round.z-dome.round.z)<1e-6,'concentric');
+  assert.ok(Math.abs(dome.rh-6)<.3);
+  assert.equal(roundOf(rect(0,0,5,5)),null);
+});
+test('welding keeps shared walls shared and squares the grid steps',()=>{
+  const a=[[0,0],[10,.4],[10,20.1],[0,19.8]],b=[[10,.4],[22,0],[22,20],[10,20.1]],[x,y]=weld([a,b],F);
+  const right=x.filter(p=>p[0]>5).map(p=>p[0]),left=y.filter(p=>p[0]<15).map(p=>p[0]);
+  for (const u of [...right,...left]) assert.ok(Math.abs(u-right[0])<1e-6);
+});
+test('hidden walls are dropped and what shows is the whole height',()=>{
+  const {list}=ready(building(rect(0,0,40,40),[part('low',rect(0,0,40,40),{height:10}),part('high',rect(10,10,20,20),{height:30})]));
+  const walls=exposedWalls(list),high=list.findIndex(s=>s.id==='high');
+  for (const w of walls.filter(w=>w.solid===high)) for (const q of w.spans) {assert.ok(Math.abs(q.b0-10)<.01);assert.ok(Math.abs(q.t0-30)<.01);}
+  assert.equal(walls.filter(w=>w.solid===high).length,4);
+  const deck=openDeck(list,list.findIndex(s=>s.id==='low')),open=deck.reduce((t,q)=>t+Math.abs(area(q.outer))-q.holes.reduce((u,h)=>u+Math.abs(area(h)),0),0);
+  assert.ok(Math.abs(open-1200)<6);
+});
+test('abutting parts hide their shared wall up to the lower roof',()=>{
+  const {list}=ready(building(rect(0,0,40,20),[part('a',rect(0,0,20,20),{height:12}),part('b',rect(20,0,20,20),{height:8})]));
+  const a=list.findIndex(s=>s.id==='a'),b=list.findIndex(s=>s.id==='b'),walls=exposedWalls(list);
+  const shared=walls.filter(w=>w.solid===a && w.edge.nx>.9).flatMap(w=>w.spans);
+  assert.equal(shared.length,1);
+  assert.ok(Math.abs(shared[0].b0-8)<.01 && Math.abs(shared[0].t0-12)<.01);
+  assert.equal(walls.filter(w=>w.solid===b && w.edge.nx<-.9).length,0);
+});
+test('a raised part with nothing beneath stands on posts; on a roof it stands on the roof; a lantern meets its dome',()=>{
+  const {list}=ready(building(rect(0,0,40,20),[part('hall',rect(0,0,20,20),{height:12}),part('porch',rect(24,0,16,20),{height:8,minHeight:6}),part('top',rect(4,4,8,8),{height:18,minHeight:12}),
+    part('dome',round(10,10,5),{height:30,roofShape:'dome'}),part('lantern',round(10,10,1.5,8),{height:36,minHeight:30})],{outer:rect(0,0,20,20)}));
+  const at=id=>list.find(s=>s.id===id);
+  assert.equal(at('porch').posts,true);
+  assert.ok(!at('top').posts && Math.abs(at('top').foot-12)<.2);
+  assert.ok(at('lantern').foot<30 && at('lantern').foot>27);
+});
+test('roof shapes: ridge, slope direction, apex',()=>{
+  const base={ring:rect(0,0,20,10),holes:[],round:null,across:false,dir:null,y0:0,y1:12,rh:4,span:10,length:20,box:[0,0,20,10],area:200};
+  const g=roofOf({...base,shape:'gabled'});
+  assert.ok(Math.abs(g.at(10,5)-12)<.01 && Math.abs(g.at(10,.01)-8)<.05 && Math.abs(g.at(0,5)-12)<.01);
+  const s=roofOf({...base,shape:'skillion',dir:270});
+  assert.ok(s.at(1,5)<s.at(19,5),'falls west');
+  const h=roofOf({...base,shape:'hipped'});
+  assert.ok(Math.abs(h.at(10,5)-12)<.01 && h.at(.1,5)<8.3);
+  const p=roofOf({...base,shape:'pyramidal'});
+  assert.ok(Math.abs(p.at(10,5)-12)<.01);
+  for (const shape of ['gabled','hipped','halfhip','gambrel','mansard','round','pyramidal','skillion']) {
+    const r=roofOf({...base,shape});
+    let sum=0;
+    for (const q of r.pieces()) {sum+=Math.abs(area(q.poly));for (const [x,z] of q.poly) {const y=q.at(x,z);assert.ok(y>7.4 && y<12.6,`${shape} ${y}`);}}
+    assert.ok(Math.abs(sum-200)<1,`${shape} covers ${sum}`);
+  }
+  const d=roofOf({...base,ring:round(0,0,5,24),round:{x:0,z:0,r:5},shape:'dome',rh:5});
+  assert.ok(Math.abs(d.at(0,0)-12)<.01 && Math.abs(d.at(5,0)-7)<.01);
+});
+test('plain repeats of the outline and homes keep their own kits',()=>{
+  const one=building(rect(0,0,30,20),[part('p',rect(0,0,30,20),{levels:5})],{kind:'apartments'});
+  assert.equal(wantsParts(partsOf(one,F,null),one,'apartment'),false);
+  const home=building(rect(0,0,14,10),[part('p',rect(0,0,8,10),{height:8,roofShape:'gabled'}),part('q',rect(8,0,6,10),{height:4})],{kind:'house'});
+  assert.equal(wantsParts(partsOf(home,F,null),home,'house'),false);
+  const capitol=building(rect(0,0,80,40),[part('p',rect(0,0,80,40),{height:20}),part('d',round(40,20,10),{height:50,roofShape:'dome'})]);
+  assert.ok(shapely(readParts(capitol,F),capitol).crown && wantsParts(partsOf(capitol,F,null),capitol,'civic'));
+});
+test('a passage opens the ground floor; an outline over a street gives way',()=>{
+  const line=(points,o)=>({points,box:boxOf(points),cls:'service',service:'alley',level:0,...o});
+  const block={...part('k',rect(0,0,40,20),{height:18}),minHeight:0},edge={...part('e',rect(60,0,20,20),{height:8}),minHeight:0};
+  const tile={vectors:{roads:[line([[20,-10],[20,30]],{passage:true}),line([[78,-40],[78,60]],{cls:'residential',service:''})],buildings:[block,edge],nearBuildings:[block,edge]}};
+  settleFootprints(tile);
+  assert.equal(block.grounds.length,2);
+  const read=readParts(block,F);
+  assert.ok(read.solids.every(s=>s.y0>=4.5 || !(s.box[0]<19 && s.box[2]>21)),'nothing solid in the way');
+  assert.ok(read.solids.some(s=>s.y0>=4.5 && s.y1>17));
+  assert.ok(Math.max(...edge.outer.map(p=>p[0]))<75);
+});
+test('a drive moves off a wall and carries no lane inside a building',()=>{
+  const ring=rect(-20,0,40,30),wall=wallIndex([ring]);
+  assert.ok(Math.abs(wall(0,-2).d-2)<1e-6 && wall(0,5).d<0);
+  const node=(key,x,z)=>({key,x,z,edges:[]}),make=(id,points)=>{
+    const a=node(id+'a',...points[0]),b=node(id+'b',...points.at(-1)),e={id,a,b,cls:'service',service:'alley',half:2.4,lanes:[1,1],laneWidth:3.2,level:0,points,box:boxOf(points)};
+    e.length=points.slice(1).reduce((s,p,i)=>s+Math.hypot(p[0]-points[i][0],p[1]-points[i][1]),0);
+    a.edges.push({edge:e,out:true});b.edges.push({edge:e,out:false});
+    return e;
+  };
+  const along=make('p',[[-60,-.8],[60,-.8]]),into=make('q',[[0,-40],[0,20]]);
+  const network={edges:[along,into],nodes:new Map([along,into].flatMap(e=>[[e.a.key,e.a],[e.b.key,e.b]]))};
+  fitToBuildings(network,{padded:[-100,-100,100,100],buildingPlan:{buildings:[{kind:'retail',b:{minHeight:0},reg:{ring}}]},vectors:{}});
+  const mid=along.points.filter(p=>Math.abs(p[0])<15);
+  for (const p of mid) assert.ok(p[1]<-1.7,`${p}`);
+  const open=openRuns(into,0,into.length);
+  assert.equal(open.length,1);
+  assert.ok(open[0][1]<40 && open[0][1]>36);
+});

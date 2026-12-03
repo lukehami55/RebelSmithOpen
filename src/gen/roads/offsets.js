@@ -2,6 +2,8 @@
 /** Lateral offsets (metres right of the centreline) of forward and backward lanes. */
 export function laneOffsets(edge) {
   const [f,b]=edge.lanes;
+  // Between two walls both directions share the middle.
+  if (edge.single && !edge.oneway) return {width:Math.min(2.8,edge.half*1.6),forward:[0],backward:[0]};
   if (edge.oneway) {
     const inner=edge.half*2-(edge.freeway?3.4:1.1),w=Math.min(edge.laneWidth+.15,inner/f);
     return {width:w,forward:Array.from({length:f},(_,i)=>(i-(f-1)/2)*w+(edge.freeway?-.5:0)),backward:[]};

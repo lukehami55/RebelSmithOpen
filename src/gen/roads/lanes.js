@@ -1,7 +1,8 @@
 // Drivable lanes with connections. Points are [x,z], with a height on decks; World adds the rest.
-import {offsetLine,slice,lengthOf,pointAt,project,samples} from '../../core/line.js';
+import {offsetLine,slice,lengthOf,pointAt,project,samples,tidy} from '../../core/line.js';
 import {isMinor} from './network.js';
 import {laneOffsets} from './offsets.js';
+import {openRuns} from './indoors.js';
 export {laneOffsets};
 
 /** Enough points that straight lines between them stay on the road; decks carry their own height. */
@@ -30,6 +31,8 @@ export function settleLine(points,{field,padded,structures}={},deck=null) {
 export function buildLanes(network,controls,bounds,ground={}) {
   const {structures}=ground,onDeck=edge=>edge.bridge && structures?.has(edge)?edge:null,deckOf=new Map();
   const lanes=[],links=[];
+  // Round a corner a lane swings wider than its street: keep it off the walls there.
+  const offWalls=(points,edge)=>network.clear && isMinor(edge) && !edge.bridge?tidy(samples(points,1.6).map((p,i,l)=>i && i<l.length-1?network.clear(p.x,p.z):[p.x,p.z]),.06):points;
   const inside=(x,z)=>x>=bounds[0] && x<bounds[2] && z>=bounds[1] && z<bounds[3];
   const ends=new Map(); // node.key -> {in:[lane], out:[lane]}
   const register=(node,kind,lane)=>{
@@ -45,9 +48,12 @@ export function buildLanes(network,controls,bounds,ground={}) {
       const [t0,t1]=dir==='f'?[edge.trimA,edge.trimB]:[edge.trimB,edge.trimA];
       // A lane turns back within the pavement of a dead end, not beyond it.
       const turn=n=>n.edges.length===1?Math.min(edge.cls==='residential'?2.5:4.2,edge.length*.3):0;
-      const trimmed=slice(base,Math.max(t0,turn(from)),edge.length-Math.max(t1,turn(to)));
+      // What runs on inside a building carries no lane there: a lane ends at the wall and another may start beyond it.
+      const s0=Math.max(t0,turn(from)),s1=edge.length-Math.max(t1,turn(to)),open=openRuns(dir==='f' || !edge.indoor?edge:{indoor:edge.indoor.map(([a,b])=>[edge.length-b,edge.length-a]).reverse()},s0,s1);
+      for (const [k,[o0,o1]] of open.entries()) {
+      const trimmed=slice(base,o0,o1),starts=o0===s0,ends=o1===s1;
       if (trimmed.length<2 || lengthOf(trimmed)<.6) continue;
-      const group=list.map((offset,i)=>({id:`${edge.id}/${dir}${i}`,points:settleLine(offsetLine(trimmed,offset),ground,onDeck(edge)),speed:edge.speed,width,cls:edge.cls,
+      const group=list.map((offset,i)=>({id:`${edge.id}/${dir}${i}${starts?'':`~${k}`}`,points:settleLine(offWalls(offsetLine(trimmed,offset),edge),ground,onDeck(edge)),speed:edge.speed,width,cls:edge.cls,
         edge:edge.id,name:edge.name,index:i,count:list.length,level:edge.bridge?edge.level || 1:0,left:null,right:null,next:[],control:'none',stopAt:0,signal:null,
         rank:edge.rank,minor:isMinor(edge)}));
       group.forEach((lane,i)=>{
@@ -55,17 +61,18 @@ export function buildLanes(network,controls,bounds,ground={}) {
         lane.right=group[i+1]?.id ?? null;
         lane.length=lengthOf(lane.points);
         const arm=controls.get(to.key)?.arms.find(a=>a.edge===edge && a.end===(dir==='f'?'b':'a'));
-        if (arm?.control==='stop' || arm?.control==='signal') {
+        if (ends && (arm?.control==='stop' || arm?.control==='signal')) {
           lane.control=arm.control;
           lane.stopAt=Math.max(1,lane.length-(arm.crosswalk?4.6:1.4));
           if (arm.control==='signal') lane.signal={node:controls.get(to.key).cluster,phase:arm.phase,x:to.x,z:to.z};
         }
         deckOf.set(lane.id,onDeck(edge));
-        register(from,'out',lane);
-        register(to,'in',lane);
+        if (starts) register(from,'out',lane);
+        if (ends) register(to,'in',lane);
       });
       const mid=pointAt(edge.points,edge.length/2);
       if (inside(mid.x,mid.z)) lanes.push(...group);
+      }
     }
   }
   for (const {node,in:incoming,out} of ends.values()) {
@@ -97,7 +104,8 @@ export function buildLanes(network,controls,bounds,ground={}) {
         for (let i=0;i<=steps;i++) {
           const t=i/steps,q=1-t;
           const c1=[end[0]+dx*k,end[1]+dz*k],c2=[s[0]-pickOne.ex*k,s[1]-pickOne.ez*k];
-          points.push([0,1].map(j=>end[j]*q*q*q+3*c1[j]*q*q*t+3*c2[j]*q*t*t+s[j]*t*t*t));
+          const at=[0,1].map(j=>end[j]*q*q*q+3*c1[j]*q*q*t+3*c2[j]*q*t*t+s[j]*t*t*t);
+          points.push(a.minor && i && i<steps && network.clear?network.clear(...at):at);
         }
         // A link on or onto a deck rides it.
         const decks=[deckOf.get(a.id),deckOf.get(pickOne.b.id)].filter(Boolean);

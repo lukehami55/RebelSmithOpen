@@ -5,14 +5,12 @@ import {buildApartment} from './apartment.js';
 import {buildRingHouse} from './residential.js';
 import {buildHouse} from './house.js';
 import {hydrate} from './plan.js';
+import {buildParts} from './parts.js';
 import {buildWarehouse,buildCivic,buildChurch,buildBarn,buildCanopy,buildTank,buildOutbuilding} from './civic.js';
 
 export function buildBlock(sink,recipe,tile,ctx,plan) {
   const p=hydrate(recipe);
-  if (p.b.part && !['tower','midrise','office','hotel','parking','canopy','church'].includes(p.kind)) {
-    // Parts without a clear class still follow their mapped heights.
-    if ((p.b.height || p.b.levels) && p.f.area>25) return buildHighrise(sink,p,tile,plan,ctx);
-  }
+  if (p.parts) return buildParts(sink,p,tile,ctx);
   switch (p.kind) {
     case 'house': case 'mobilehome': return p.design?buildHouse(sink,p,tile,ctx):buildRingHouse(sink,p,tile,ctx,p.flat?'flat':'poly');
     case 'rowhouse': case 'townhouse': return p.design?buildHouse(sink,p,tile,ctx):buildRingHouse(sink,p,tile,ctx,'flat');

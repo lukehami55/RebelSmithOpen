@@ -4,6 +4,7 @@
 import {dist,lengthOf,project,roundCorners,samples,slice,tidy} from '../../core/line.js';
 
 import {alignGores} from './gores.js';
+import {wallRoom} from './walls.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 const key=([x,z])=>`${Math.round(x*4)},${Math.round(z*4)}`;
@@ -59,7 +60,7 @@ const DEFAULTS={
   service:[3,2,5.5,6],track:[1.7,1.3,3,6],
 };
 
-function crossSection(edge,imagery,density,beside) {
+function crossSection(edge,imagery,density,beside,room=Infinity) {
   const {cls,service,link,oneway}=edge;
   let [half,min,max,speed]=DEFAULTS[cls] ?? DEFAULTS.service;
   if (link) {half=3.6;min=2.8;max=6.5;speed=Math.min(speed,16);}
@@ -73,6 +74,8 @@ function crossSection(edge,imagery,density,beside) {
   else if (measured) half=Math.max(min,Math.min(max,Math.round(measured*2)/2));
   // A carriageway never reaches past the middle of its median.
   if (beside?.gap) half=Math.max(min*.8,Math.min(half,beside.gap/2-.6));
+  // Nor into the walls along it.
+  if (room<half) half=Math.max(min*.7,room);
   const pavement=half*2,rural=density<(cls==='residential' || cls==='living_street'?.35:.6);
   const major=RANK[cls]>=5 && !link;
   const freeway=cls==='motorway' || (cls==='trunk' && rural);
@@ -113,8 +116,11 @@ export function readingStretch(points) {
 // different workers, in any order, agree about it.
 function sectionFor(road,imagery,buildings,roads=[]) {
   const stretch=readingStretch(road.read ?? road.points);
-  return crossSection({...road,points:stretch},imagery,densityAlong(stretch,buildings),besides(road,stretch,roads));
+  return crossSection({...road,points:stretch},imagery,densityAlong(stretch,buildings),besides(road,stretch,roads),RANK[road.cls]>=3 && !road.bridge && !(road.level>0) && known(road)?wallRoom(stretch,buildings):Infinity);
 }
+
+// Every tile that meets a short street holds all the walls along it; of a long one each may know a different stretch.
+const known=road=>(!road.read || road.read===road.points) && lengthOf(road.points)<=200;
 
 /** Roads a window reads widths for: those over it, and those a deck over it carries on from. */
 export function readRoads(roads,box) {
@@ -227,6 +233,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null) {
     const edge={id:`${a.key}>${b.key}:${piece.cls}${piece.service ?? ''}${piece.bridge?'^':''}`+(named.has(`${a.key}>${b.key}`)?`~${piece.id}`:''),a,b,cls:piece.cls,service:piece.service ?? '',link:Boolean(piece.link),
       name:piece.name,oneway:Boolean(piece.oneway),bridge:Boolean(piece.bridge),level:piece.level ?? 0,surface:piece.surface,width:piece.width,osm:piece.osm,
       points,length:lengthOf(points),box:boxOf(points)};
+    if (piece.passage) edge.passage=true;
     Object.assign(edge,piece.section);
     if (piece.speed) edge.speed=Math.max(2.5,Math.min(34,piece.speed));
     edges.push(edge);

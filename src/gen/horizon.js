@@ -2,6 +2,7 @@
 // pieces: terrain under cover-class materials, streets as ribbons, buildings as
 // blocks with palette finishes, and canopy points for far trees.
 // Near ring patches are 1024 m; the far ring is 4096 m of terrain and massing.
+import {massesOf} from './buildings/parts-horizon.js';
 import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geography.js';
 import {terrariumHeights} from '../data/terrarium.js';
 import {basemap,pseudoInfrared} from '../data/imagery.js';
@@ -185,7 +186,7 @@ const WALLS=[[.42,.39,.34],[.5,.48,.44],[.3,.2,.15],[.36,.35,.34],[.28,.3,.32],[
 // One part per 256 m tile, flat shaded, so whole tiles can be skipped.
 function blocks(buildings,heightAt) {
   const parts=new Map();
-  for (const b of buildings) {
+  for (const b of buildings.flatMap(massesOf)) {
     if (b.area<45 || b.minHeight>2) continue;
     let best=0,ax=1,az=0;
     b.outer.forEach(([x,z],i)=>{const [p,q]=b.outer[(i+1)%b.outer.length],l=Math.hypot(p-x,q-z);if (l>best) {best=l;ax=(p-x)/l;az=(q-z)/l;}});
@@ -195,7 +196,7 @@ function blocks(buildings,heightAt) {
     let hu=(u1-u0)/2*f,hv=(v1-v0)/2*f;
     const cx=cu*ax-cv*az,cz=cu*az+cv*ax,tx=Math.floor((b.box[0]+b.box[2])/512),tz=Math.floor((b.box[1]+b.box[3])/512),key=`${tx},${tz}`;
     if (!parts.has(key)) parts.set(key,{tx,tz,position:[],normal:[],color:[]});
-    const {position,normal,color}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(cx,cz,3),house=b.area<420 && (b.height || 5)<10;
+    const {position,normal,color}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...(b.at ?? [cx,cz]),3),house=b.area<420 && (b.height || 5)<10 && !b.foot;
     const h=Math.max(house?2.8:4,Math.min(320,(b.height || 5.4)-(house?1.6:0))),wall=WALLS[seed%WALLS.length],roof=house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length];
     const at=(s,t,up)=>[cx+s*hu*ax-t*hv*az,y+up,cz+s*hu*az+t*hv*ax];
     const face=(list,c)=>{
@@ -206,7 +207,7 @@ function blocks(buildings,heightAt) {
       for (let i=2;i<list.length;i++) for (const v of [list[0],list[i-1],list[i]]) {position.push(v[0],v[1],v[2]);normal.push(nx,ny,nz,0);color.push(c[0]*255,c[1]*255,c[2]*255,255);}
     };
     const ring=[[-1,-1],[1,-1],[1,1],[-1,1]];
-    ring.forEach(([s,t],i)=>{const [p,q]=ring[(i+1)%4];face([at(s,t,-2),at(s,t,h),at(p,q,h),at(p,q,-2)],wall);});
+    ring.forEach(([s,t],i)=>{const [p,q]=ring[(i+1)%4];face([at(s,t,b.foot || -2),at(s,t,h),at(p,q,h),at(p,q,b.foot || -2)],wall);});
     if (house) {
       const ridge=h+Math.min(hu,hv)*.62,long=hu>=hv;
       if (long) {face([at(-1,-1,h),at(-1,0,ridge),at(1,0,ridge),at(1,-1,h)],roof);face([at(1,1,h),at(1,0,ridge),at(-1,0,ridge),at(-1,1,h)],roof);

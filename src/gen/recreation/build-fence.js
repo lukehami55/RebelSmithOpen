@@ -1,11 +1,26 @@
 // Assemble: fence runs to geometry. Tiles own each panel and post by position.
 import {COLOURS,PATTERN} from './builder.js';
+import {laneNear} from '../roads/indoors.js';
 
 const FADE={chain:360,backstop:480,cage:300,wood:420,vinyl:420,picket:240,block:520,iron:260,rail:300};
 const rand=(x,z)=>{const s=Math.sin(x*12.9898+z*78.233)*43758.5453;return s-Math.floor(s);};
 
+const lanes=new WeakMap();
+/** No fence of any kind crosses a lane or a drive, whoever planned it. */
+function clearOfLanes(run,tile) {
+  if (!tile.network) return run;
+  if (!lanes.has(tile.network)) lanes.set(tile.network,laneNear(tile.network,tile.bounds));
+  const lane=lanes.get(tile.network),spans=run.spans.map((s,k)=>({...s,k:s.k ?? k})).filter(({a,b})=>![.04,.28,.5,.72,.96].some(t=>{
+    const x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;
+    return lane(x,z) || /road|driveway/.test(tile.surfaceAt?.(x,z) ?? '');
+  }));
+  if (spans.length===run.spans.length) return run;
+  const on=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<.02;
+  return {...run,spans,posts:run.posts.filter(p=>spans.some(s=>on(s.a,p) || on(s.b,p)))};
+}
 /** run from fence.js. collide(ring,y0,y1) is called per panel. */
-export function buildFence(run,{build,fabric,tile,collide=()=>{},heightAt=tile.height,id=''}) {
+export function buildFence(whole,{build,fabric,tile,collide=()=>{},heightAt=tile.height,id=''}) {
+  const run=clearOfLanes(whole,tile);
   const {style,height:H,colour}=run,fade=FADE[style] ?? 300,[w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s;
   const paint=COLOURS[colour] ?? COLOURS.galv,y=(x,z)=>heightAt(x,z);
   const chain=style==='chain' || style==='backstop' || style==='cage';

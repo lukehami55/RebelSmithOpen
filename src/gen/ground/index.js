@@ -2,6 +2,7 @@
 // markings, lots and decks. Adds height/surfaceAt/clearance/network to the tile.
 import {buildNetwork} from '../roads/network.js';
 import {planControls} from '../roads/control.js';
+import {fitToBuildings} from '../roads/indoors.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures,sinkUnderDecks} from '../roads/structures.js';
@@ -42,6 +43,7 @@ function ownedWalks(paths,[w,n,e,s]) {
 export function generateGround(tile) {
   const {bounds,padded,vectors,imagery}=tile;
   const network=buildNetwork(vectors.roads,imagery,vectors.built,padded);
+  fitToBuildings(network,tile);
   const controls=planControls(network,vectors);
   const structures=planStructures(network,tile.far ?? tile.rawHeight,vectors,padded);
   const rails=planRails(tile,network);

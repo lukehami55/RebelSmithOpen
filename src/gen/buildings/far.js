@@ -16,6 +16,7 @@ import {WALL,ROOF,scale,mix} from './style.js';
 import {apartmentSolids} from './apartment.js';
 import {penthouse} from './highrise.js';
 import {area,offset,cleanRing,segmentDistance} from './poly.js';
+import {farParts} from './parts.js';
 import earcut from 'earcut';
 
 // What each covering averages to once its courses are below a pixel (see shaders/wall.js and roof.js).
@@ -241,7 +242,7 @@ export function generateFarBuildings(input) {
     if (!recipe.owned || recipe.kind==='shed' && recipe.f.area<14) continue;
     const before=sink.counts().far,p=hydrate(recipe);
     try {
-      if (p.design) farHouse(sink,p,tile);else farBlock(sink,p,tile,plan);
+      if (p.parts) farParts(sink,p,tile,{farWall,farRoof});else if (p.design) farHouse(sink,p,tile);else farBlock(sink,p,tile,plan);
     } catch (error) {errors.push(`far ${p.id} ${p.kind}: ${error.stack ?? error}`);}
     const c=classes[p.kind] ??= {count:0,far:0};
     c.count++;c.far+=sink.counts().far-before;

@@ -104,8 +104,9 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   // Centres and sizes over a wider reach decide how built-up a street is.
   out.built=[];
   for (const tile of layers[0]) for (const f of tile.building ?? []) if (f.type===3) for (const p of f.geom) {
-    const box=extent(p.outer.map(([lat,lon])=>toWorld(lat,lon,origin)));
-    if (overlaps(box,padded,BUILT_REACH)) out.built.push({box,area:(box[2]-box[0])*(box[3]-box[1])*.75});
+    const outer=p.outer.map(([lat,lon])=>toWorld(lat,lon,origin)),box=extent(outer);
+    // `solid`: something a street must keep clear of, however far off it stands.
+    if (overlaps(box,padded,BUILT_REACH)) out.built.push({box,area:(box[2]-box[0])*(box[3]-box[1])*.75,outer,solid:!(f.tags.min_height>2) && !/^(roof|canopy|shelter|kiosk)$/.test(f.tags.class ?? '') && !/^(true|1)$/.test(String(f.tags.is_underground ?? '')) && (box[2]-box[0])*(box[3]-box[1])>90});
   }
   Object.assign(out,selectBuildings(layers[0],layers[3],owned,origin));
   // Footprints just outside the window still shape driveways, lots and clearances.

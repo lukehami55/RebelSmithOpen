@@ -167,13 +167,13 @@ function attributesAt(tags,rules,t) {
   const width=Number(ruleAt(rules.width,t,0)),limit=ruleAt(rules.speed.map(r=>({between:r.between,value:r.max_speed})),t,null);
   return {osm:source?Number(source.record_id.slice(1).split('@')[0]):0,surface:String(ruleAt(rules.surface,t,'') ?? ''),
     bridge:flags.has('is_bridge'),tunnel:flags.has('is_tunnel'),level:Number(ruleAt(rules.level,t,0)) || 0,
-    construction:flags.has('is_under_construction'),disused:flags.has('is_disused') || flags.has('is_abandoned'),
+    covered:flags.has('is_covered'),indoor:flags.has('is_indoor'),construction:flags.has('is_under_construction'),disused:flags.has('is_disused') || flags.has('is_abandoned'),
     width:width>1.5 && width<40?width:undefined,
     speed:limit?.value?limit.value*(limit.unit==='km/h'?1/3.6:.44704):undefined,
     sub:String(ruleAt(rules.sub,t,tags.subclass ?? '') ?? ''),link:flags.has('is_link'),
     oneway:heading?(heading.when.heading==='backward'?1:-1):0};
 }
-const KEYS=['osm','surface','bridge','tunnel','level','construction','disused','width','speed','sub','link','oneway'];
+const KEYS=['osm','surface','bridge','tunnel','covered','indoor','level','construction','disused','width','speed','sub','link','oneway'];
 
 /** Divides one whole segment where its attributes change: [{from,to,points,joints,...attributes}]. */
 export function dividePieces(id,tags,points) {
@@ -250,9 +250,11 @@ export function readWays(segments,origin,bounds) {
       const {points,joints,sub,...rest}=piece,pbox=extent(points);
       const item={...common,...rest,id:part || k?`${id}#${part}.${k}`:id,points,joints,box:pbox,read:readFrom(pieces,k)};
       if (rail) {if (!item.tunnel && !item.disused && !/subway|monorail|funicular/.test(t.class ?? '')) rails.push({...item,kind:t.class});return;}
-      if (DRIVE.has(t.class)) roads.push({...item,cls:t.class,link:sub==='link' || piece.link,service:t.class==='service'?sub:''});
+      // A short way at street level beneath a building: an arcade, a lane through a block, a porte-cochere.
+      const passage=(item.tunnel || item.covered) && !item.bridge && item.level===0 && /^(service|residential|unclassified|living_street|tertiary)$/.test(t.class) && lengthOf(points)<90;
+      if (DRIVE.has(t.class)) roads.push({...item,passage,tunnel:item.tunnel && !passage,cls:t.class,link:sub==='link' || piece.link,service:t.class==='service'?sub:''});
       else if (WALK.has(t.class)) paths.push({...item,cls:t.class,sidewalk:sub==='sidewalk',crosswalk:sub==='crosswalk' || sub==='cycle_crossing'});
     }));
   }
-  return {roads:roads.filter(r=>!r.construction && !r.tunnel),paths:paths.filter(p=>!p.tunnel),rails};
+  return {roads:roads.filter(r=>!r.construction && !r.tunnel && !r.indoor),paths:paths.filter(p=>!p.tunnel),rails};
 }

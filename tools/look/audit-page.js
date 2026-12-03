@@ -232,6 +232,17 @@ export function auditPage(radius=420) {
     if (g && /road|parking/.test(g.surface)) add('track-on-road',x,z,'',d[o+1]);
   };
   instances(/^rail\.ties/);
+  // P1. Nothing of a building hangs in the air: what starts above the ground rests on something, or hangs from a wall beside it.
+  totals.raisedParts=0;
+  const solids=tiles.flatMap(t=>t.colliders.filter(c=>/building|post|porch|pier/.test(c.kind ?? ''))).map(c=>({c,box:c.type==='cylinder'?[c.x-c.r,c.z-c.r,c.x+c.r,c.z+c.r]:c.ring.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity])}));
+  for (const t of tiles) for (const c of t.colliders) if (c.kind==='building' && c.type==='prism' && c.ring) {
+    const x=c.ring.reduce((q,p)=>q+p[0],0)/c.ring.length,z=c.ring.reduce((q,p)=>q+p[1],0)/c.ring.length,g=near(x,z) && w.groundAt(x,z);
+    if (!g || c.y0<g.y+2.5) continue;
+    totals.raisedParts++;
+    const spots=[[x,z],...c.ring],held=spots.some(([a,b])=>solids.some(({c:q,box})=>a>box[0]-1.2 && a<box[2]+1.2 && b>box[1]-1.2 && b<box[3]+1.2 && q!==c && q.y0<c.y0-.3 && q.y1>c.y0-1.6 && (q.type==='cylinder' || ringNear(q.ring,a,b,1.2)))) ||
+      solids.some(({c:q,box})=>q!==c && q.y0<c.y0-.3 && q.y1>c.y0-1.6 && (q.type==='cylinder'?ringNear(c.ring,q.x,q.z,.5):q.ring.some(([a,b])=>ringNear(c.ring,a,b,.5)) || ringNear(c.ring,(box[0]+box[2])/2,(box[1]+box[3])/2,0)));
+    if (!held) add('part-floats',x,z,`${(c.y0-g.y).toFixed(1)} m ${c.id ?? ''}`,c.y0);
+  }
   const counts={};
   for (const f of faults) counts[f.rule]=(counts[f.rule] ?? 0)+1;
   return {counts,totals,faults};
