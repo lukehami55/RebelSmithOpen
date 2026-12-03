@@ -27,7 +27,23 @@ export function withDissolve(material,range) {
 }
 
 // Packets this far past the point where their pieces have dissolved are left out.
-const ENTER=80,LEAVE=140;
+const ENTER=75,LEAVE=125,CELL=64;
+
+/** One packet per 64 m cell, so a near tile does not draw its far props. */
+function cells(packet) {
+  if (packet.count<4) return [packet];
+  const map=new Map();
+  for (let k=0;k<packet.count;k++) {
+    const id=Math.floor(packet.data[k*STRIDE]/CELL)*8192+Math.floor(packet.data[k*STRIDE+2]/CELL);
+    if (!map.has(id)) map.set(id,[]);
+    map.get(id).push(k);
+  }
+  return [...map.values()].map(list=>{
+    const data=new Float32Array(list.length*STRIDE);
+    list.forEach((k,i)=>data.set(packet.data.subarray(k*STRIDE,(k+1)*STRIDE),i*STRIDE));
+    return {...packet,count:list.length,data};
+  });
+}
 
 export class Instancer {
   /** prototypes: {[kind]: {geometry, material, range, castShadow}} */
@@ -39,6 +55,7 @@ export class Instancer {
     this.kinds=new Map();
     this.missing=new Set();
     this.dirty=new Set();
+    this.fresh=new Set(); // kinds whose instances really changed, so their shadows must be redrawn
     this.eye=null;
   }
   add(key,packets,tile) {
@@ -50,20 +67,24 @@ export class Instancer {
         if (!this.missing.has(packet.kind)) {this.missing.add(packet.kind);console.warn('No prototype for',packet.kind);}
         continue;
       }
-      const box=[Infinity,Infinity,-Infinity,-Infinity];
-      for (let k=0;k<packet.count;k++) {
-        const x=packet.data[k*STRIDE],z=packet.data[k*STRIDE+2];
-        box[0]=Math.min(box[0],x);box[1]=Math.min(box[1],z);box[2]=Math.max(box[2],x);box[3]=Math.max(box[3],z);
+      const range=this.prototypes[packet.kind].range;
+      for (const part of range && range<600?cells(packet):[packet]) {
+        const box=[Infinity,Infinity,-Infinity,-Infinity];
+        for (let k=0;k<part.count;k++) {
+          const x=part.data[k*STRIDE],z=part.data[k*STRIDE+2];
+          box[0]=Math.min(box[0],x);box[1]=Math.min(box[1],z);box[2]=Math.max(box[2],x);box[3]=Math.max(box[3],z);
+        }
+        const p={...part,box,near:true};
+        if (this.eye) p.near=this.reach(p)<ENTER;
+        kept.push(p);
       }
-      const p={...packet,box,near:true};
-      if (this.eye) p.near=this.reach(p)<ENTER;
-      kept.push(p);
       this.dirty.add(packet.kind);
+      this.fresh.add(packet.kind);
     }
     this.tiles.set(key,kept);
   }
   remove(key) {
-    for (const p of this.tiles.get(key) ?? []) this.dirty.add(p.kind);
+    for (const p of this.tiles.get(key) ?? []) {this.dirty.add(p.kind);this.fresh.add(p.kind);}
     this.tiles.delete(key);
     for (const owner of new Set(Object.values(this.external))) owner.remove(key);
   }
@@ -83,8 +104,8 @@ export class Instancer {
         if (near!==p.near) {p.near=near;this.dirty.add(p.kind);}
       }
     }
-    // At most two kinds per frame: rebuilding is a buffer copy, but be gentle.
-    let budget=3;
+    // A few kinds per frame: rebuilding is a buffer copy, but be gentle.
+    let budget=5;
     for (const kind of this.dirty) {
       if (!budget--) break;
       this.dirty.delete(kind);
@@ -126,7 +147,7 @@ export class Instancer {
       v[i*2]=data[o+7];v[i*2+1]=data[o+11];
     }
     pool.count=count;
-    this.changed=true;
+    if (this.fresh.delete(kind)) this.changed=true;
     for (const mesh of pool.meshes) mesh.count=count;
     pool.matrix.needsUpdate=pool.color.needsUpdate=pool.variant.needsUpdate=true;
   }
@@ -134,7 +155,7 @@ export class Instancer {
   hide(kind,x,z) {
     for (const list of this.tiles.values()) for (const p of list) if (p.kind===kind) for (let k=0;k<p.count;k++) {
       const o=k*STRIDE;
-      if (Math.abs(p.data[o]-x)<.02 && Math.abs(p.data[o+2]-z)<.02) {p.data[o+4]=p.data[o+5]=p.data[o+6]=0;this.dirty.add(kind);return true;}
+      if (Math.abs(p.data[o]-x)<.02 && Math.abs(p.data[o+2]-z)<.02) {p.data[o+4]=p.data[o+5]=p.data[o+6]=0;this.dirty.add(kind);this.fresh.add(kind);return true;}
     }
     return false;
   }
@@ -154,7 +175,7 @@ export class Instancer {
       }
       if (!inside && near>pad) continue;
       p.data[o+4]=p.data[o+5]=p.data[o+6]=0;
-      this.dirty.add(p.kind);
+      this.dirty.add(p.kind);this.fresh.add(p.kind);
     }
   }
   stats() {return Object.fromEntries([...this.kinds].map(([k,m])=>[k,m.count]));}

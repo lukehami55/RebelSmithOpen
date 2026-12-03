@@ -28,7 +28,8 @@ export const rectRegion=([w,n,e,s])=>[[{X:Math.round(w*SCALE),Y:Math.round(n*SCA
 function run(type,subject,clip) {
   if (!subject.length && type!==ClipType.ctUnion) return [];
   const c=new Clipper();
-  c.StrictlySimple=true;
+  // Rings that touch at a point stay joined: separating them costs more than the cutting itself,
+  // and the mesher unions each cell again before it triangulates.
   if (subject.length) c.AddPaths(subject,PolyType.ptSubject,true);
   if (clip?.length) c.AddPaths(clip,PolyType.ptClip,true);
   const out=[];

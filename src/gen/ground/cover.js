@@ -23,7 +23,7 @@ function calibrate(imagery,bounds,isRoad,known=null) {
     const l=c[0]*.3+c[1]*.59+c[2]*.11;
     if (isRoad?.(x,z)) paving(x,z,v,l);else {open.push(v);lum.push(l);}
   }
-  const q=(list,f,fallback)=>list.length>30?list.toSorted((a,b)=>a-b)[Math.floor(list.length*f)]:fallback;
+  const q=(list,f,fallback)=>list.length>30?Float64Array.from(list).sort()[Math.floor(list.length*f)]:fallback;
   const paved=q(road,.35,-.02),green=Math.max(paved+.16,q(open,.9,.25));
   // Roads are grey: their tint is the photo's own cast.
   return {paved,green,bright:q(lum,.6,125),cast:Math.max(-.06,Math.min(.06,q(cast,.5,0)))};

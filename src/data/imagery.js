@@ -139,13 +139,25 @@ export function imagerySampler(blocks) {
   const usable=blocks.filter(Boolean);
   if (!usable.length) return null;
   const byKey=new Map(usable.map(b=>[b.key,b]));
+  // Reads come in runs: the block of the last one nearly always holds the next.
+  let bx=NaN,bz=NaN,block=null,west=0,north=0,ku=0,kv=0,size=0;
+  const find=(x,z)=>{
+    const cx=Math.floor(x/BLOCK),cz=Math.floor(z/BLOCK);
+    if (cx===bx && cz===bz) return;
+    bx=cx;bz=cz;
+    block=byKey.get(`${cx},${cz}`) ?? null;
+    if (!block) return;
+    const [w,n,e,s]=block.bounds;
+    size=block.size;west=w;north=n;ku=size/(e-w);kv=size/(s-n);
+  };
   const at=(band,x,z,out)=>{
-    const block=byKey.get(`${Math.floor(x/BLOCK)},${Math.floor(z/BLOCK)}`),data=block?.[band];
+    find(x,z);
+    const data=block && block[band];
     if (!data) return null;
-    const {bounds:[w,n,e,s],size}=block;
-    const u=(x-w)/(e-w)*size-.5,v=(z-n)/(s-n)*size-.5;
-    const i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=(j*size+i)*4,q=o+size*4;
-    for (let k=0;k<3;k++) out[k]=(data[o+k]*(1-a)+data[o+4+k]*a)*(1-b)+(data[q+k]*(1-a)+data[q+4+k]*a)*b;
+    const u=(x-west)*ku-.5,v=(z-north)*kv-.5,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=(j*size+i)*4,q=o+size*4,c=1-a,d=1-b;
+    out[0]=(data[o]*c+data[o+4]*a)*d+(data[q]*c+data[q+4]*a)*b;
+    out[1]=(data[o+1]*c+data[o+5]*a)*d+(data[q+1]*c+data[q+5]*a)*b;
+    out[2]=(data[o+2]*c+data[o+6]*a)*d+(data[q+2]*c+data[q+6]*a)*b;
     return out;
   };
   const scratch=[0,0,0];

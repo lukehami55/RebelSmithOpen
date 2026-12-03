@@ -127,7 +127,17 @@ export class Horizon {
     for (const t of this.world.tiles.values()) mark(t.tx-ox,t.tz-oz,0);
     for (const p of this.patches.values()) if (p.level===0) for (let j=0;j<4;j++) for (let i=0;i<4;i++) mark(p.px*4+i-ox,p.pz*4+j-oz,1);
     this.coverTexture.needsUpdate=true;
-    for (const p of this.patches.values()) for (const {mesh,key} of p.parts) mesh.visible=!this.world.tiles.has(key);
+    for (const p of this.patches.values()) for (const part of p.parts) {
+      const open=part.ranges.filter(r=>!this.world.tiles.has(r.key)),shown=open.map(r=>r.key).join(' ');
+      if (shown===part.shown) continue;
+      part.shown=shown;
+      part.mesh.visible=open.length>0;
+      const index=part.mesh.geometry.index;
+      let at=0;
+      for (const r of open) for (let k=0;k<r.count;k++) index.array[at++]=r.start+k;
+      part.mesh.geometry.setDrawRange(0,at);
+      index.needsUpdate=true;
+    }
     this.uniforms.coverOrigin.value.set(ox*TILE,oz*TILE);
   }
   install(data) {
@@ -154,15 +164,31 @@ export class Horizon {
     if (ground) ground.renderOrder=4+level;
     add(ribbons,shared.ribbon,{shade:[ribbons.shade,1]});
     add(water,shared.water,{aTone:[water.tone,4]});
-    const parts=blocks.map(b=>{
+    // Buildings share one mesh per 512 m; its index leaves out tiles that are finished.
+    const groups=new Map();
+    for (const b of blocks) {
+      const k=`${Math.floor(b.tx/2)},${Math.floor(b.tz/2)}`;
+      if (!groups.has(k)) groups.set(k,[]);
+      groups.get(k).push(b);
+    }
+    const parts=[...groups.values()].map(list=>{
+      const total=list.reduce((n,b)=>n+b.position.length/3,0),position=new Float32Array(total*3),normal=new Int8Array(total*4),color=new Uint8Array(total*4),ranges=[];
+      let at=0;
+      for (const b of list) {
+        const n=b.position.length/3;
+        position.set(b.position,at*3);normal.set(b.normal,at*4);color.set(b.color,at*4);
+        ranges.push({key:`${b.tx},${b.tz}`,start:at,count:n});
+        at+=n;
+      }
       const g=new THREE.BufferGeometry();
-      g.setAttribute('position',new THREE.BufferAttribute(b.position,3));
-      g.setAttribute('normal',new THREE.BufferAttribute(b.normal,4,true));
-      g.setAttribute('color',new THREE.BufferAttribute(b.color,4,true));
+      g.setAttribute('position',new THREE.BufferAttribute(position,3));
+      g.setAttribute('normal',new THREE.BufferAttribute(normal,4,true));
+      g.setAttribute('color',new THREE.BufferAttribute(color,4,true));
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(total),1));
       const mesh=new THREE.Mesh(g,shared.block);
       mesh.matrixAutoUpdate=false;
       group.add(mesh);
-      return {mesh,key:`${b.tx},${b.tz}`};
+      return {mesh,ranges,shown:null};
     });
     const [px,pz]=data.key.split(':')[1].split(',').map(Number);
     this.patches.set(data.key,{key:data.key,level,px,pz,group,texture,own,bounds,parts,ground:{position:terrain.position,side:[73,65][level]}});

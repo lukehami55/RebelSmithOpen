@@ -47,6 +47,7 @@ export class World {
     this.water=createWaterQuery(this);
     this.destroyed=new Set(); // ids of things the player has brought down
     this.told=null;
+    this.spill=new Map(); // tile key -> colliders of other tiles that reach into it
   }
 
   open(origin) {
@@ -167,6 +168,7 @@ export class World {
     const tile={...data,packets:data.meshes,group,source,fading};
     for (const id of this.destroyed) this.raze(tile,id);
     this.tiles.set(data.key,tile);
+    this.spillOver(tile,true);
     this.root.add(group);
     this.instancer?.add(data.key,data.instances,tile);
     this.mergeLanes(tile);
@@ -205,6 +207,7 @@ export class World {
     const tile=this.tiles.get(key);
     if (!tile) return;
     this.tiles.delete(key);
+    this.spillOver(tile,false);
     this.root.remove(tile.group);
     tile.group.traverse(o=>o.geometry?.dispose());
     this.instancer?.remove(key);
@@ -318,10 +321,22 @@ export class World {
     return this.ground.coverAt(tile.cover,x,z,this.region?.arid);
   }
 
+  /** Colliders that overhang their tile are known to every tile they reach. */
+  spillOver(tile,add) {
+    const [w,n,e,s]=tile.bounds;
+    tile.over ??=tile.colliders.filter(c=>{const b=c.box ??=boxOf(c);return b[0]<w || b[1]<n || b[2]>e || b[3]>s;});
+    for (const c of tile.over) for (let tz=Math.floor(c.box[1]/TILE);tz<=Math.floor(c.box[3]/TILE);tz++) for (let tx=Math.floor(c.box[0]/TILE);tx<=Math.floor(c.box[2]/TILE);tx++) {
+      if (tx===tile.tx && tz===tile.tz) continue;
+      const key=`${tx},${tz}`,set=this.spill.get(key);
+      if (add) {if (set) set.add(c);else this.spill.set(key,new Set([c]));}
+      else if (set) {set.delete(c);if (!set.size) this.spill.delete(key);}
+    }
+  }
   colliders(x,z,r) {
     const out=[];
     for (let tz=Math.floor((z-r)/TILE);tz<=Math.floor((z+r)/TILE);tz++) for (let tx=Math.floor((x-r)/TILE);tx<=Math.floor((x+r)/TILE);tx++) {
       const tile=this.tiles.get(`${tx},${tz}`);
+      for (const c of this.spill.get(`${tx},${tz}`) ?? []) if (c.box[0]<x+r && c.box[2]>x-r && c.box[1]<z+r && c.box[3]>z-r && !out.includes(c)) out.push(c);
       if (!tile) continue;
       tile.grid ??=colliderGrid(tile.colliders,tile.bounds);
       const [w,n]=tile.bounds;
@@ -359,10 +374,11 @@ export class World {
 function gapTo(x,z,tx,tz) {
   return Math.hypot(Math.max(tx*TILE-x,0,x-(tx+1)*TILE),Math.max(tz*TILE-z,0,z-(tz+1)*TILE));
 }
+const boxOf=c=>c.type==='cylinder'?[c.x-c.r,c.z-c.r,c.x+c.r,c.z+c.r]:c.ring.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
 function colliderGrid(colliders,[w,n]) {
   const grid=Array.from({length:256},()=>[]);
   for (const c of colliders) {
-    c.box=c.type==='cylinder'?[c.x-c.r,c.z-c.r,c.x+c.r,c.z+c.r]:c.ring.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
+    c.box ??=boxOf(c);
     const clamp=v=>Math.max(0,Math.min(15,Math.floor(v/16)));
     for (let j=clamp(c.box[1]-n);j<=clamp(c.box[3]-n);j++) for (let i=clamp(c.box[0]-w);i<=clamp(c.box[2]-w);i++) grid[j*16+i].push(c);
   }
