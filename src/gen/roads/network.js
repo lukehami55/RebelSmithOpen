@@ -1,7 +1,9 @@
 // Turns mapped centrelines into a connected street network: nodes, edges with a
 // cross-section, and junction trims. Purely local: an edge depends on its own
 // vertices, the roads touching it and the pixels beside it.
-import {dist,lengthOf,roundCorners,samples,slice,tidy} from '../../core/line.js';
+import {dist,lengthOf,project,roundCorners,samples,slice,tidy} from '../../core/line.js';
+
+import {alignGores} from './gores.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 const key=([x,z])=>`${Math.round(x*4)},${Math.round(z*4)}`;
@@ -25,7 +27,7 @@ function segmentDistance(x,z,[ax,az],[bx,bz]) {
 }
 
 /** Half width to the visible pavement edge, from infrared contrast. Null when unclear. */
-export function measureHalfWidth(points,imagery,min,max) {
+export function measureHalfWidth(points,imagery,min,max,blocked=null) {
   if (!imagery) return null;
   const reach=[[],[]];
   for (const p of samples(points,7).slice(1,-1)) {
@@ -33,7 +35,9 @@ export function measureHalfWidth(points,imagery,min,max) {
     if (centre.some(v=>v==null) || Math.min(...centre)>.08) continue;
     const base=Math.min(.06,median(centre));
     for (const [side,list] of [[-1,reach[0]],[1,reach[1]]]) {
-      for (let d=Math.max(1.5,min-.8);d<=max+1.5;d+=.25) {
+      // Pavement that belongs to a neighbouring road says nothing about this one.
+      const limit=blocked?blocked(p,side):Infinity;
+      for (let d=Math.max(1.5,min-.8);d<=Math.min(limit,max+1.5);d+=.25) {
         const v=imagery.ndvi(p.x-p.dz*d*side,p.z+p.dx*d*side);
         if (v==null) break;
         if (v-base>.13) {list.push(d-.2);break;}
@@ -55,7 +59,7 @@ const DEFAULTS={
   service:[3,2,5.5,6],track:[1.7,1.3,3,6],
 };
 
-function crossSection(edge,imagery,density) {
+function crossSection(edge,imagery,density,beside) {
   const {cls,service,link,oneway}=edge;
   let [half,min,max,speed]=DEFAULTS[cls] ?? DEFAULTS.service;
   if (link) {half=3.6;min=2.8;max=6.5;speed=Math.min(speed,16);}
@@ -63,23 +67,28 @@ function crossSection(edge,imagery,density) {
   else if (service==='parking_aisle') {half=3.3;min=2.8;max=3.9;}
   else if (service==='alley') {half=2.4;min=1.9;max=3.4;}
   if (oneway && cls==='residential') half=3.4;
-  const measured=service==='parking_aisle'?null:measureHalfWidth(edge.points,imagery,min,max);
+  const measured=service==='parking_aisle'?null:measureHalfWidth(edge.points,imagery,min,max,beside?.blocked);
   if (edge.width) half=Math.max(min,Math.min(max,edge.width/2));
   // Snap to half metres so one street keeps one width from block to block.
   else if (measured) half=Math.max(min,Math.min(max,Math.round(measured*2)/2));
+  // A carriageway never reaches past the middle of its median.
+  if (beside?.gap) half=Math.max(min*.8,Math.min(half,beside.gap/2-.6));
   const pavement=half*2,rural=density<(cls==='residential' || cls==='living_street'?.35:.6);
   const major=RANK[cls]>=5 && !link;
   const freeway=cls==='motorway' || (cls==='trunk' && rural);
   const curbed=!freeway && !(link && rural) && cls!=='track' && (cls==='service'?false:!rural && cls!=='unknown');
-  let lanes;
+  let lanes,centre=0;
   const laneWidth=freeway?3.65:major?3.45:3.2;
   if (oneway) lanes=[Math.max(1,Math.min(6,Math.round((pavement-(freeway?3.6:major?1.2:1.2))/laneWidth))),0];
   else {
-    const each=major?Math.max(1,Math.min(3,Math.floor((pavement-.8)/2/laneWidth))):1;
+    // Three, five or seven lanes: the odd one in the middle is shared by left turns.
+    const fit=major?Math.max(2,Math.min(7,Math.round((pavement-.9)/laneWidth-.12))):2,turning=fit>2 && fit%2===1 && (fit>3 || RANK[cls]>=6 || density>2);
+    if (turning) centre=Math.min(4.2,pavement-.9-(fit-1)*Math.min(laneWidth,(pavement-4.4)/(fit-1)));
+    const each=major?Math.max(1,fit>>1):1;
     lanes=[each,each];
   }
   if (isMinor(edge) || cls==='living_street') lanes=oneway?[1,0]:[1,1];
-  return {half,density,measured:Boolean(measured),curbed,rural,freeway,lanes,laneWidth,speed,rank:RANK[cls] ?? 1};
+  return {half,density,measured:Boolean(measured),divided:Boolean(beside?.gap),curbed,rural,freeway,lanes,centre,laneWidth,speed,rank:RANK[cls] ?? 1};
 }
 
 function densityAlong(points,buildings) {
@@ -102,89 +111,124 @@ export function readingStretch(points) {
 
 // A segment's cross-section depends on the segment alone, so tiles built by
 // different workers, in any order, agree about it.
-function sectionFor(road,imagery,buildings) {
-  const stretch=readingStretch(road.points);
-  return crossSection({...road,points:stretch},imagery,densityAlong(stretch,buildings));
+function sectionFor(road,imagery,buildings,roads=[]) {
+  const stretch=readingStretch(road.read ?? road.points);
+  return crossSection({...road,points:stretch},imagery,densityAlong(stretch,buildings),besides(road,stretch,roads));
 }
 
+/** What runs beside a road: where its reading must stop, and how far off its twin carriageway is. */
+function besides(road,stretch,roads) {
+  const box=boxOf(stretch),near=roads.filter(o=>o.box[0]<box[2]+34 && o.box[2]>box[0]-34 && o.box[1]<box[3]+34 && o.box[3]>box[1]-34 && o.id!==road.id && !(o.bridge && !road.bridge) &&
+    (o.service!=='driveway' && o.cls!=='track'));
+  if (!near.length) return null;
+  const DH=o=>(DEFAULTS[o.cls] ?? DEFAULTS.service)[0]*(o.link?.55:1);
+  const look=(p,side)=>{
+    let limit=Infinity,twin=Infinity;
+    for (const o of near) {
+      if (p.x<o.box[0]-30 || p.x>o.box[2]+30 || p.z<o.box[1]-30 || p.z>o.box[3]+30) continue;
+      const q=project(o.points,p.x,p.z);
+      if (!q || q.distance>30 || q.distance<1) continue;
+      const lateral=((q.x-p.x)*-p.dz+(q.z-p.z)*p.dx)*side,ahead=Math.abs((q.x-p.x)*p.dx+(q.z-p.z)*p.dz);
+      if (lateral<=0 || ahead>lateral) continue;
+      limit=Math.min(limit,lateral-DH(o)*.8);
+      const dot=q.dx*p.dx+q.dz*p.dz;
+      if (road.oneway && o.oneway && o.cls===road.cls && !o.link && !road.link && lateral<26 && dot*Math.sign(road.oneway)*Math.sign(o.oneway)<-.9) twin=Math.min(twin,lateral);
+    }
+    return {limit,twin};
+  };
+  const gaps=[];
+  for (const p of samples(stretch,14)) {const g=Math.min(look(p,-1).twin,look(p,1).twin);if (g<Infinity) gaps.push(g);}
+  gaps.sort((a,b)=>a-b);
+  return {blocked:(p,side)=>look(p,side).limit,gap:gaps.length>2?gaps[Math.floor(gaps.length*.2)]:0};
+}
+
+// The name of a meeting place: a mapped connector where there is one. Ways without
+// connectors (tests, other providers) meet where their vertices coincide.
+const nameAt=(road,i)=>road.joints?.find(j=>j.i===i)?.key ?? (road.joints?.length?`${key(road.points[i])}:${road.segment ?? road.id}`:key(road.points[i]));
+
 /** roads: loaded with a generous window. Returns {nodes:Map, edges:[]} */
-export function buildNetwork(roads,imagery,buildings=[]) {
-  const usable=dropShadows(roads).map(road=>({...road,section:sectionFor(road,imagery,buildings)}));
-  const counts=new Map();
+export function buildNetwork(roads,imagery,buildings=[],box=null) {
+  const usable=dropShadows(roads).map(road=>({...road,section:null}));
   for (const road of usable) {
-    const seen=new Set();
-    road.points.forEach((p,i)=>{
-      const k=key(p);
-      if (seen.has(k) && i!==road.points.length-1) return;
+    // Widths are read where they can be seen from here; further roads only shape the network.
+    const seen=!box || road.box[0]<box[2]+40 && road.box[2]>box[0]-40 && road.box[1]<box[3]+40 && road.box[3]>box[1]-40;
+    road.section=sectionFor(road,seen?imagery:null,seen?buildings:[],seen?usable:[]);
+  }
+  const uses=new Map(),places=new Map();
+  for (const road of usable) {
+    const seen=new Set(),last=road.points.length-1;
+    road.names=road.points.map((p,i)=>road.joints?.length && i && i<last && !road.joints.some(j=>j.i===i)?null:nameAt(road,i));
+    road.names.forEach((k,i)=>{
+      if (!k || seen.has(k) && i!==last) return;
       seen.add(k);
-      const entry=counts.get(k) ?? {p,uses:0,ends:0,ranks:[]};
-      entry.uses++;
-      if (i===0 || i===road.points.length-1) entry.ends++;
-      entry.ranks.push(RANK[road.cls] ?? 1);
-      counts.set(k,entry);
+      uses.set(k,(uses.get(k) ?? 0)+1);
+      // Quantised tiles place one connector a little differently on each way: settle on one spot.
+      const held=places.get(k);
+      if (!held || road.id<held.id) places.set(k,{id:road.id,p:road.points[i]});
     });
   }
   const nodes=new Map();
-  const node=p=>{
-    const k=key(p);
-    if (!nodes.has(k)) nodes.set(k,{key:k,x:p[0],z:p[1],edges:[]});
+  const node=k=>{
+    const [x,z]=places.get(k).p;
+    if (!nodes.has(k)) nodes.set(k,{key:k,x,z,edges:[]});
     return nodes.get(k);
   };
-  // Split at every vertex another road also uses.
+  // Split at every place another road also uses.
   let pieces=[];
   for (const road of usable) {
-    let run=[road.points[0]];
-    for (let i=1;i<road.points.length;i++) {
-      run.push(road.points[i]);
-      const shared=counts.get(key(road.points[i]));
-      if (i===road.points.length-1 || shared.uses>1) {
-        if (lengthOf(run)>.3) pieces.push({...road,points:run});
-        run=[road.points[i]];
+    const at=i=>road.names[i]?places.get(road.names[i]).p:road.points[i],last=road.points.length-1;
+    let run=[at(0)],from=road.names[0];
+    for (let i=1;i<=last;i++) {
+      run.push(at(i));
+      if (i===last || road.names[i] && uses.get(road.names[i])>1) {
+        if (lengthOf(run)>.3) pieces.push({...road,points:run,from,to:road.names[i]});
+        run=[at(i)];from=road.names[i];
       }
     }
   }
-  // Rejoin pieces that continue the same street through a vertex nothing else uses.
+  // Rejoin pieces that continue the same street through a place nothing else uses.
   const at=new Map();
-  for (const piece of pieces) for (const p of [piece.points[0],piece.points.at(-1)]) {
-    const k=key(p);
+  for (const piece of pieces) for (const k of [piece.from,piece.to]) {
     if (!at.has(k)) at.set(k,[]);
     at.get(k).push(piece);
   }
   const dead=new Set();
-  for (const list of at.values()) {
-    const live=[...new Set(list.filter(p=>!dead.has(p)))];
+  for (const k of [...at.keys()].sort()) {
+    const list=at.get(k),live=[...new Set(list.filter(p=>!dead.has(p)))];
     if (live.length!==2 || list.length!==2) continue;
     const [a,b]=live;
-    if (a===b || a.cls!==b.cls || a.link!==b.link || a.oneway!==b.oneway || a.bridge!==b.bridge || a.service!==b.service ||
+    if (a===b || a.cls!==b.cls || a.link!==b.link || a.oneway!==b.oneway || a.bridge || b.bridge || a.service!==b.service ||
         Math.abs(a.section.half-b.section.half)>.05 || a.section.curbed!==b.section.curbed) continue;
-    const ka=key(a.points.at(-1)),kb=key(b.points[0]),la=key(a.points[0]),lb=key(b.points.at(-1));
-    let joined=null;
-    if (ka===kb) joined=[...a.points,...b.points.slice(1)];
-    else if (lb===la) joined=[...b.points,...a.points.slice(1)];
-    else if (!a.oneway && ka===lb) joined=[...a.points,...b.points.toReversed().slice(1)];
-    else if (!a.oneway && la===kb) joined=[...a.points.toReversed(),...b.points.slice(1)];
+    let joined=null,from=a.from,to=b.to;
+    if (a.to===b.from) joined=[...a.points,...b.points.slice(1)];
+    else if (b.to===a.from) {joined=[...b.points,...a.points.slice(1)];from=b.from;to=a.to;}
+    else if (!a.oneway && a.to===b.to) {joined=[...a.points,...b.points.toReversed().slice(1)];to=b.from;}
+    else if (!a.oneway && a.from===b.from) {joined=[...a.points.toReversed(),...b.points.slice(1)];from=a.to;}
     if (!joined || lengthOf(joined)>900) continue;
     dead.add(b);
-    a.points=joined;
+    Object.assign(a,{points:joined,from,to});
     for (const other of at.values()) for (let i=0;i<other.length;i++) if (other[i]===b) other[i]=a;
   }
   pieces=pieces.filter(p=>!dead.has(p));
   const edges=[];
   for (const piece of pieces) {
-    let points=piece.oneway===-1?piece.points.toReversed():piece.points;
-    const a=node(points[0]),b=node(points.at(-1));
-    if (a===b && lengthOf(points)<8) continue;
+    const flip=piece.oneway===-1;
+    let points=flip?piece.points.toReversed():piece.points;
+    if (piece.from===piece.to && lengthOf(points)<8) continue;
+    const a=node(flip?piece.to:piece.from),b=node(flip?piece.from:piece.to);
     points=tidy(points,.28);
     const radius=piece.service==='driveway'?5:piece.cls==='service'?8:piece.cls==='residential'?22:60;
     points=roundCorners(points,radius);
-    const edge={id:`${a.key}>${b.key}:${piece.cls}${piece.service ?? ''}`,a,b,cls:piece.cls,service:piece.service ?? '',link:Boolean(piece.link),
-      name:piece.name,oneway:Boolean(piece.oneway),bridge:piece.bridge,level:piece.level,surface:piece.surface,width:piece.width,osm:piece.osm,
+    const edge={id:`${a.key}>${b.key}:${piece.cls}${piece.service ?? ''}${piece.bridge?'^':''}`,a,b,cls:piece.cls,service:piece.service ?? '',link:Boolean(piece.link),
+      name:piece.name,oneway:Boolean(piece.oneway),bridge:Boolean(piece.bridge),level:piece.level ?? 0,surface:piece.surface,width:piece.width,osm:piece.osm,
       points,length:lengthOf(points),box:boxOf(points)};
     Object.assign(edge,piece.section);
+    if (piece.speed) edge.speed=Math.max(2.5,Math.min(34,piece.speed));
     edges.push(edge);
     a.edges.push({edge,out:true});
     b.edges.push({edge,out:false});
   }
+  alignGores(nodes);
   for (const edge of edges) for (const end of ['a','b']) edge[end==='a'?'trimA':'trimB']=trim(edge,end);
   return {nodes,edges};
 }
@@ -203,7 +247,7 @@ export function heading(edge,end) {
 // Distance from the node at which this edge's own cross-section clears the junction.
 function trim(edge,end) {
   const node=edge[end];
-  if (node.edges.length<2) return 0;
+  if (node.edges.length<2 || node.gore) return 0;
   const [ux,uz]=heading(edge,end);
   let result=0;
   for (const {edge:other,out} of node.edges) {
@@ -221,6 +265,7 @@ function trim(edge,end) {
 
 /** True when the node interrupts markings and needs right-of-way rules. */
 export function isJunction(node) {
+  if (node.gore) return false;
   const streets=node.edges.filter(({edge})=>!isMinor(edge));
   return streets.length>=3;
 }

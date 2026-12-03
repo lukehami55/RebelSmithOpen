@@ -139,5 +139,9 @@ export function planCourt(pad) {
     for (let k=0;k<4;k++) fences.push(runFence({points:[ring[k],ring[(k+1)%4]],style:'chain',height:spec.fence,colour:pad.fenceColour ?? 'black',
       gate:gates.includes(k)?{at:.5,width:1.3}:null,skip:pad.skip}));
   }
+  if (pad.lit) for (const s of [-1,1]) for (const u of frame.hu>13?[-.6,.6]:[0]) {
+    const [x,z]=frame.at(u*frame.hu,s*(frame.hv+.6));
+    pieces.push({kind:'sport.courtLight',x,z,yaw:yawZ(frame.uz*s,-frame.ux*s),box:[.15,.15],h:7,loose:true});
+  }
   return {kind:'court',id:pad.id,sport,regions,paint,pieces,fences:fences.filter(Boolean),level:true};
 }

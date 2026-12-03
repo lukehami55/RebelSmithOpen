@@ -33,7 +33,7 @@ export function planDiamond(obs,pitch) {
   const disc={outer:circleRing(...f.at(rubber,0),radius,52),holes:[]},plate={outer:circleRing(...home,HOME_CIRCLE,28),holes:[]};
   let skin=join([...meet(disc,wedge),plate]);
   skin=skin.flatMap(s=>meet(s,wide.length?wide:[field]));
-  const soil=SOIL[obs.tone?.cls] ?? (random()<.75?'infield-tan':'infield-red');
+  const pale=obs.tone && obs.tone.l>172 && /tan|white|grey|yellow/.test(obs.tone.cls),soil=pale?'infield-pale':SOIL[obs.tone?.cls] ?? (random()<.75?'infield-tan':'infield-red');
   const regions=[];
   if (grass) {
     const square={outer:[f.at(1.2,0),f.at(half,-(half-1.2)),f.at(2*half-1.2,0),f.at(half,half-1.2)],holes:[]};
@@ -95,6 +95,10 @@ export function planDiamond(obs,pitch) {
   if (obs.reach>80 && random()<.6) {
     const a=angle+(random()<.5?.35:-.35),r=out?.points?.length?Math.hypot(out.points[13][0]-home[0],out.points[13][1]-home[1])+5:obs.reach+8;
     pieces.push({kind:'sport.scoreboard',x:home[0]+Math.cos(a)*r,z:home[1]+Math.sin(a)*r,yaw:yawZ(-Math.cos(a),-Math.sin(a)),variant:pitchScheme(pitch),box:[2.8,.3],h:5,open:true,loose:true});
+  }
+  if (pitch.lit) for (const s of [-1,1]) for (const along of [base*.35,base*2.1]) {
+    const [x,z]=at(s,along,lane+6),l=Math.hypot(home[0]+bx*base-x,home[1]+bz*base-z);
+    pieces.push({kind:'sport.lightPole',x,z,yaw:yawZ((home[0]+bx*base-x)/l,(home[1]+bz*base-z)/l),box:[.3,.3],h:18,loose:true});
   }
   return {kind:'diamond',id:String(pitch.id),sport:'baseball',regions,paint,pieces,fences:fences.filter(Boolean),home,base,grass,sure:obs.sure,soft:true};
 }

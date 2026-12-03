@@ -1,16 +1,18 @@
 // Assemble: fence runs to geometry. Tiles own each panel and post by position.
 import {COLOURS,PATTERN} from './builder.js';
 
-const FADE={chain:360,backstop:480,wood:420,vinyl:420,picket:240,block:520,iron:260,rail:300};
+const FADE={chain:360,backstop:480,cage:300,wood:420,vinyl:420,picket:240,block:520,iron:260,rail:300};
 const rand=(x,z)=>{const s=Math.sin(x*12.9898+z*78.233)*43758.5453;return s-Math.floor(s);};
 
 /** run from fence.js. collide(ring,y0,y1) is called per panel. */
-export function buildFence(run,{build,fabric,tile,collide=()=>{},heightAt=tile.height}) {
+export function buildFence(run,{build,fabric,tile,collide=()=>{},heightAt=tile.height,id=''}) {
   const {style,height:H,colour}=run,fade=FADE[style] ?? 300,[w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s;
   const paint=COLOURS[colour] ?? COLOURS.galv,y=(x,z)=>heightAt(x,z);
-  const chain=style==='chain' || style==='backstop';
+  const chain=style==='chain' || style==='backstop' || style==='cage';
+  const spanAt=(x,z)=>{const k=run.spans.findIndex(q=>Math.hypot(q.a[0]-x,q.a[1]-z)<.03);const q=k<0?run.spans.findIndex(s=>Math.hypot(s.b[0]-x,s.b[1]-z)<.03):k;return run.spans[q]?.k ?? q;};
   for (const [x,z,terminal] of run.posts) {
     if (!own(x,z)) continue;
+    if (id) build.mark(`${id}:${spanAt(x,z)}`);
     const g=y(x,z);
     if (chain) post(build,x,z,g-.2,g+H+.06,terminal?.042:.03,paint,fade);
     else if (style==='wood') {if (terminal) build.box(x,z,1,0,.06,.06,g-.2,g+H+.03,COLOURS.brown,PATTERN.timber,{fade});}
@@ -20,15 +22,17 @@ export function buildFence(run,{build,fabric,tile,collide=()=>{},heightAt=tile.h
     else if (style==='rail') build.box(x,z,1,0,.07,.07,g-.2,g+H,COLOURS.weathered,PATTERN.timber,{fade});
     else if (style==='block' && terminal) build.box(x,z,1,0,.16,.16,g-.3,g+H+.12,paint,PATTERN.block,{fade});
   }
-  for (const {a,b,s:along} of run.spans) {
+  for (const [order,{a,b,s:along,k}] of run.spans.entries()) {
+    const index=k ?? order;
     const mx=(a[0]+b[0])/2,mz=(a[1]+b[1])/2;
     if (!own(mx,mz)) continue;
+    if (id) {build.mark(`${id}:${index}`);fabric.mark(`${id}:${index}`);}
     const l=Math.hypot(b[0]-a[0],b[1]-a[1]),ux=(b[0]-a[0])/l,uz=(b[1]-a[1])/l,ya=y(...a),yb=y(...b),A=h=>[a[0],ya+h,a[1]],B=h=>[b[0],yb+h,b[1]];
     if (chain) {
       build.bar(A(H),B(H),.024,paint,PATTERN.metal,fade);
       if (H>2.8) build.bar(A(H*.5),B(H*.5),.02,paint,PATTERN.metal,fade*.8);
       if (H>2) build.bar(A(.08),B(.08),.018,paint,PATTERN.metal,fade*.6);
-      fabric.quad(A(.04),B(.04),B(H),A(H),[[along,0],[along+l,0],[along+l,H],[along,H]],colour==='black'?4:0);
+      fabric.quad(A(.04),B(.04),B(H),A(H),[[along,0],[along+l,0],[along+l,H],[along,H]],style==='cage'?3:colour==='black'?4:0);
     } else if (style==='wood' || style==='vinyl') {
       // Panels step: level across each span, sitting just off the higher end.
       const g=Math.max(ya,yb)-Math.min(.12,Math.abs(ya-yb)),low=Math.min(ya,yb)-.12,tone=style==='wood'?shade(COLOURS[colour] ?? COLOURS.cedar,.86+.28*rand(Math.round(mx),Math.round(mz))):COLOURS.white,code=style==='wood'?PATTERN.boards:PATTERN.vinyl;
@@ -55,8 +59,9 @@ export function buildFence(run,{build,fabric,tile,collide=()=>{},heightAt=tile.h
       build.slab(mx,mz,ux,uz,l/2+.02,.13,g+H,g+H+.07,shade(paint,.92),PATTERN.plain,fade);
     }
     const t=chain?.04:.08,ring=[[a[0]-uz*t,a[1]+ux*t],[b[0]-uz*t,b[1]+ux*t],[b[0]+uz*t,b[1]-ux*t],[a[0]+uz*t,a[1]-ux*t]];
-    collide(ring,Math.min(ya,yb)-.3,Math.max(ya,yb)+H);
+    collide(ring,Math.min(ya,yb)-.3,Math.max(ya,yb)+H,id?`${id}:${index}`:undefined);
   }
+  if (id) {build.mark(null);fabric.mark(null);}
 }
 const shade=(c,k)=>c.map(v=>v*k);
 

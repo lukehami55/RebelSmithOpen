@@ -22,7 +22,7 @@ export function splineSampler({bounds:[w,n],side,step,heights}) {
 }
 
 /** dem -> base lattice. roadDistance(x,z) is metres outside pavement (0 inside). */
-export function buildBase(dem,roadDistance,water,pads=[]) {
+export function buildBase(dem,roadDistance,water,pads=[],grade=null) {
   const {bounds:[w,n],side,step,heights}=dem;
   const fine=blur(heights,side,.6),eased=blur(heights,side,2.1);
   const out=new Float32Array(heights.length);
@@ -30,18 +30,13 @@ export function buildBase(dem,roadDistance,water,pads=[]) {
     const o=j*side+i,x=w+i*step,z=n+j*step,d=roadDistance(x,z);
     const t=1-smooth(1.5,9,d);
     let y=fine[o]*(1-t)+eased[o]*t;
-    for (const body of water) {
-      const near=body.distance(x,z);
-      if (near>=9) continue;
-      // Banks meet the water a little above its level; the bed falls away inside.
-      const bank=body.level+.12+Math.max(0,near)*.16;
-      const k=near<=0?1:1-smooth(0,9,near);
-      const target=near<=0?body.level-.35-Math.min(1.4,-near*.18):Math.min(Math.max(y,bank),y*.4+bank*.6+1.2);
-      y=y*(1-k)+target*k;
-    }
+    // Banks and beds: gen/water/plan.js.
+    if (water) y=water.carve(x,z,y,d);
     out[o]=y;
   }
   levelPads(out,dem,roadDistance,pads);
+  // Streets meet their bridges, tracks keep their bed.
+  grade?.(out,dem);
   return {...dem,heights:out};
 }
 
@@ -67,7 +62,8 @@ function levelPads(out,{bounds:[w,n],side,step},roadDistance,pads) {
 }
 
 /**
- * distances: {curb(x,z): metres outside curbed roadway (<=0 inside), open(x,z): metres from a lowered opening}
+ * distances: {curb(x,z): metres outside the pavement (<=0 inside), open(x,z): metres from a lowered opening,
+ *   kerb(x,z): 0..1, whether the nearest pavement is a curbed one}
  * Returns {base, step, height(x,z,inRoad)}.
  */
 export function createField(base,distances) {
@@ -75,7 +71,7 @@ export function createField(base,distances) {
   const curbStep=(x,z)=>{
     const d=distances.curb(x,z);
     if (d<=-.4 || d>10) return 0;
-    const reach=1-smooth(3.2,9.5,d);
+    const reach=(1-smooth(3.2,9.5,d))*(distances.kerb?distances.kerb(x,z):1);
     if (reach<=0) return 0;
     const o=distances.open(x,z);
     if (o>1.5) return CURB*reach;

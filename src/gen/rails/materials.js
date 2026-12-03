@@ -1,0 +1,76 @@
+// Main thread. Materials for structures and track, and the instanced track pieces.
+import * as THREE from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {withDissolve} from '../../render/instancer.js';
+
+const NOISE=/* glsl */`
+varying vec3 vPlace;varying vec3 vFace;
+float bHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float bNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(bHash(i),bHash(i+vec2(1,0)),f.x),mix(bHash(i+vec2(0,1)),bHash(i+vec2(1,1)),f.x),f.y);}
+`;
+function worldly(material,key,body) {
+  material.onBeforeCompile=p=>{
+    p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vPlace;varying vec3 vFace;')
+      .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvPlace=(modelMatrix*vec4(transformed,1.)).xyz;vFace=objectNormal;');
+    p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\n${NOISE}`).replace('#include <color_fragment>',`#include <color_fragment>\n{${body}}`);
+  };
+  material.customProgramCacheKey=()=>key;
+  return material;
+}
+
+export function createRailMaterials() {
+  return {
+    // Cast concrete: pour joints on tall faces, stains that run down from the top edge.
+    bridge:worldly(new THREE.MeshLambertMaterial({color:'#b4afa4'}),'bridge',/* glsl */`
+      vec3 f=abs(vFace);
+      vec2 w=f.y>.7?vPlace.xz:f.x>f.z?vPlace.zy:vPlace.xy;
+      float far=smoothstep(60.,220.,length(vViewPosition));
+      float grain=bNoise(w*9.)*.5+bNoise(w*3.1)*.5,broad=bNoise(w*.35+3.);
+      float run=bNoise(vec2(w.x*1.3,w.y*.12))*step(f.y,.7);
+      diffuseColor.rgb*=mix(mix(.9,1.06,grain)*mix(.9,1.04,broad)*mix(1.,.86,run*run),.93,far);`),
+    railSteel:new THREE.MeshStandardMaterial({color:'#6f6a64',roughness:.42,metalness:.6}),
+    railPanel:worldly(new THREE.MeshLambertMaterial({color:'#6d6a66',polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4}),'railPanel',/* glsl */`
+      diffuseColor.rgb*=mix(.85,1.08,bNoise(vPlace.xz*5.))*mix(.9,1.05,bNoise(vPlace.xz*.8));`),
+  };
+}
+
+const paint=(g,color)=>{
+  g=g.index?g.toNonIndexed():g;
+  const c=new THREE.Color(color),n=g.attributes.position.count,data=new Float32Array(n*3);
+  for (let i=0;i<n;i++) data.set([c.r,c.g,c.b],i*3);
+  g.setAttribute('color',new THREE.BufferAttribute(data,3));
+  g.deleteAttribute('uv');
+  return g;
+};
+const move=(g,x,y,z,rx=0,ry=0,rz=0)=>g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz)),new THREE.Vector3(1,1,1)));
+const box=(w,h,d,color,x=0,y=0,z=0,rx=0,ry=0,rz=0)=>move(paint(new THREE.BoxGeometry(w,h,d),color),x,y,z,rx,ry,rz);
+const post=(r,h,color,x=0,y=0,z=0,n=10)=>move(paint(new THREE.CylinderGeometry(r,r,h,n),color),x,y+h/2,z);
+
+// A tie's underside is never seen.
+function tie(z) {
+  const g=new THREE.BoxGeometry(2.6,.14,.23),index=[...g.index.array];
+  index.splice(18,6);
+  g.setIndex(index);
+  return move(paint(g,'#4f4136'),0,-.035,z);
+}
+const buck=y=>[1,-1].flatMap(s=>[box(1.22,.23,.025,'#efeee8',0,y,.07,0,0,s*.785),box(1.22,.03,.027,'#a6161c',0,y,.071,0,0,s*.785)]);
+
+/** Kinds for render/instancer.js. +z faces the driver. */
+export function createRailKinds() {
+  const material=range=>withDissolve(new THREE.MeshLambertMaterial({vertexColors:true}),range);
+  const make=(parts,range,castShadow=true)=>{
+    const geometry=mergeGeometries(parts);
+    geometry.computeBoundingSphere();
+    return {geometry,material:material(range),range,castShadow};
+  };
+  const stripes=[];
+  for (let k=0;k<9;k++) stripes.push(box(.11,.5,.03,k%2?'#efeee8':'#b3161d',.32,1.6+k*.5,-.02,0,0,-.03));
+  const lamps=[-.42,.42].flatMap(x=>[move(paint(new THREE.CylinderGeometry(.21,.21,.03,18),'#111214'),x,2.35,.1,Math.PI/2),move(paint(new THREE.CylinderGeometry(.1,.1,.06,14),'#5a0f12'),x,2.35,.13,Math.PI/2)]);
+  return {
+    'rail.ties':make([0,1,2,3].map(k=>tie((k-1.5)*.56)),230,false),
+    'rail.crossbuck':make([post(.045,3.1,'#9ba0a2'),...buck(2.75)],170),
+    'rail.gate':make([post(.3,.32,'#8f8d87',0,-.05),post(.075,3.5,'#a9adad'),...buck(3.15),box(1.05,.08,.08,'#222427',0,2.35,.02),...lamps,
+      box(.34,.62,.3,'#b9bcbc',.2,1.05,0),...stripes,box(.5,.2,.04,'#efeee8',0,2.78,.07)],320),
+  };
+}

@@ -1,0 +1,149 @@
+// What plants do to the ground they stand in, written into the tile's cover texture:
+// a ring round every trunk, planting beds, and the distance to the nearest paving.
+// The ground shader (render/ground-materials.js) and the grass read it back.
+// Layer 3: RG offset to the nearest trunk (1/32 m), B ring (kind*51 + radius in 5 cm steps, 0 = none), A signed distance into a bed.
+import {hashPoint} from '../../core/rng.js';
+
+const PAD_FADE=.8;              // rings fade out this close to the tile edge, so neighbours always meet
+export const RING={grass:1,dirt:2,litter:3,needles:4,mulch:5};
+export const BED_REACH=1.5;     // metres of signed distance kept either side of a bed's edge
+
+const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
+
+/** The ring a tree wears, from its kind and place: {kind,r} in metres. */
+export function ringOf(tree,{managed,commercial,cramped,wood,arid,conifer}) {
+  const h=hash01(tree.x,tree.z,83),trunk=.12+tree.height*.014;
+  if (tree.form==='saguaro') return {kind:'grass',r:.3};
+  if (arid) return {kind:'dirt',r:Math.min(1.5,.5+trunk*2+.4*h)};
+  if (wood) return {kind:conifer?'needles':'litter',r:conifer?Math.min(2.5,tree.radius*.65):.7+trunk+.5*h};
+  if (cramped || commercial) return {kind:'mulch',r:Math.min(1.25,.62+trunk+.35*h)};
+  if (conifer && tree.radius>1.2) return {kind:h<.3 && managed?'mulch':'needles',r:Math.min(2.4,tree.radius*(h<.3?.7:.6))};
+  if (managed) return h<.46?{kind:'mulch',r:Math.min(1.3,.5+trunk*1.2+.4*hash01(tree.x,tree.z,89))}:h<.72?{kind:'dirt',r:.28+trunk*1.5}:{kind:'grass',r:.3+trunk};
+  return {kind:h<.3?'litter':'grass',r:.35+trunk*1.6};
+}
+
+/** Adds the fourth layer (trunks) and the bed and edge channels to tile.cover, in place. */
+export function markGround(tile,{trees,beds=[],rings=[]},site) {
+  const cover=tile.cover;
+  if (!cover?.data) return;
+  const {size,bounds:[w,n,e]}=cover,cell=(e-w)/size,plane=size*size*4;
+  const data=new Uint8Array(plane*4);
+  data.set(cover.data.subarray(0,plane*3));
+  edges(tile,data.subarray(plane*2,plane*3),{size,w,n,cell},site);
+  paintBeds(beds,data.subarray(plane*3),{size,w,n,cell});
+  paintRings(trees,rings,data.subarray(plane*3),{size,w,n,cell});
+  verge(tile,data,plane,{size,w,n,cell},site);
+  cover.data=data;
+}
+
+function edges(tile,layer,{size,w,n,cell},site) {
+  const clearance=tile.clearance;
+  if (!clearance) return;
+  for (let r=0,o=0;r<size;r++) for (let k=0;k<size;k++,o+=4) {
+    const x=w+(k+.5)*cell,z=n+(r+.5)*cell;
+    if (layer[o+2]<128) {layer[o+2]=112;continue;}
+    const d=Math.min(clearance(x,z),site?site.roofAt(x,z)-.1:9);
+    layer[o+2]=Math.max(128,Math.min(255,Math.round(128+d*32)));
+  }
+}
+
+/** beds: {ax,az,bx,bz,r} a strip with round ends, or {ring} an outline (shrunk by `inset`). Kept as signed distance. */
+function paintBeds(beds,layer,{size,w,n,cell}) {
+  const put=(box,distance)=>{
+    const k0=Math.max(0,Math.floor((box[0]-BED_REACH-w)/cell)),k1=Math.min(size-1,Math.ceil((box[2]+BED_REACH-w)/cell));
+    const r0=Math.max(0,Math.floor((box[1]-BED_REACH-n)/cell)),r1=Math.min(size-1,Math.ceil((box[3]+BED_REACH-n)/cell));
+    for (let r=r0;r<=r1;r++) for (let k=k0;k<=k1;k++) {
+      const d=distance(w+(k+.5)*cell,n+(r+.5)*cell),o=(r*size+k)*4+3;
+      const v=Math.round(Math.max(0,Math.min(1,(d+BED_REACH)/(2*BED_REACH)))*255);
+      if (v>layer[o]) layer[o]=v;
+    }
+  };
+  for (const b of beds) {
+    if (b.ring) {
+      const box=[Infinity,Infinity,-Infinity,-Infinity];
+      for (const [x,z] of b.ring) {box[0]=Math.min(box[0],x);box[1]=Math.min(box[1],z);box[2]=Math.max(box[2],x);box[3]=Math.max(box[3],z);}
+      put(box,(x,z)=>ringDistance(b.ring,x,z)-(b.inset ?? 0));
+    } else {
+      const dx=b.bx-b.ax,dz=b.bz-b.az,l=dx*dx+dz*dz || 1e-9;
+      put([Math.min(b.ax,b.bx)-b.r,Math.min(b.az,b.bz)-b.r,Math.max(b.ax,b.bx)+b.r,Math.max(b.az,b.bz)+b.r],(x,z)=>{
+        const t=Math.max(0,Math.min(1,((x-b.ax)*dx+(z-b.az)*dz)/l));
+        return b.r-Math.hypot(x-b.ax-dx*t,z-b.az-dz*t);
+      });
+    }
+  }
+}
+
+/** Signed distance to an outline, positive inside. */
+export function ringDistance(ring,x,z) {
+  let best=Infinity,inside=false;
+  for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+    const [ax,az]=ring[j],[bx,bz]=ring[i],dx=bx-ax,dz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1e-9)));
+    best=Math.min(best,Math.hypot(x-ax-dx*t,z-az-dz*t));
+    if ((az>z)!==(bz>z) && x<ax+(z-az)/(bz-az)*dx) inside=!inside;
+  }
+  return inside?best:-best;
+}
+
+// Each texel holds the offset to its nearest trunk, so the shader can draw exact circles.
+function paintRings(trees,rings,layer,{size,w,n,cell}) {
+  const nearest=new Float32Array(size*size).fill(Infinity);
+  trees.forEach((t,i)=>{
+    const ring=rings[i];
+    if (!ring) return;
+    const reach=Math.min(3.8,ring.r+1.6);
+    for (let r=Math.max(0,Math.floor((t.z-reach-n)/cell));r<=Math.min(size-1,Math.floor((t.z+reach-n)/cell));r++)
+      for (let k=Math.max(0,Math.floor((t.x-reach-w)/cell));k<=Math.min(size-1,Math.floor((t.x+reach-w)/cell));k++) {
+        const x=w+(k+.5)*cell,z=n+(r+.5)*cell,dx=t.x-x,dz=t.z-z,d=Math.hypot(dx,dz),q=r*size+k;
+        // Weighted by size, so a small tree does not cut a large ring off.
+        if (d>reach || d-ring.r*.6>=nearest[q]) continue;
+        nearest[q]=d-ring.r*.6;
+        layer[q*4]=Math.max(0,Math.min(255,Math.round(128+dx*32)));
+        layer[q*4+1]=Math.max(0,Math.min(255,Math.round(128+dz*32)));
+        layer[q*4+2]=(RING[ring.kind]-1)*51+Math.max(1,Math.min(50,Math.round(ring.r*20)));
+      }
+  });
+}
+
+// Beside a road with no curb the turf gives way to a ragged gravel edge.
+function verge(tile,data,plane,{size,w,n,cell},site) {
+  const edges=tile.network?.edges?.filter(x=>x.curbed===false && !x.bridge && x.half>2 && x.service!=='driveway');
+  if (!edges?.length || !tile.surfaceAt) return;
+  const bounds=[w,n,w+size*cell,n+size*cell];
+  for (const edge of edges) {
+    if (edge.box && (edge.box[2]<bounds[0]-8 || edge.box[0]>bounds[2]+8 || edge.box[3]<bounds[1]-8 || edge.box[1]>bounds[3]+8)) continue;
+    const reach=edge.half+1.5;
+    for (let i=1;i<edge.points.length;i++) {
+      const [ax,az]=edge.points[i-1],[bx,bz]=edge.points[i],dx=bx-ax,dz=bz-az,l=dx*dx+dz*dz || 1e-9;
+      const k0=Math.max(0,Math.floor((Math.min(ax,bx)-reach-w)/cell)),k1=Math.min(size-1,Math.ceil((Math.max(ax,bx)+reach-w)/cell));
+      const r0=Math.max(0,Math.floor((Math.min(az,bz)-reach-n)/cell)),r1=Math.min(size-1,Math.ceil((Math.max(az,bz)+reach-n)/cell));
+      for (let r=r0;r<=r1;r++) for (let k=k0;k<=k1;k++) {
+        const x=w+(k+.5)*cell,z=n+(r+.5)*cell,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/l)),d=Math.hypot(x-ax-dx*t,z-az-dz*t)-edge.half;
+        if (d>1.5 || d<-.6) continue;
+        const o=(r*size+k)*4,amount=Math.round(170*(1-Math.max(0,d)/1.5)*(.55+.45*hash01(x,z,97)));
+        if (data[plane*2+o+2]<128) continue;
+        data[plane+o+1]=Math.max(data[plane+o+1],amount);
+        data[o]=Math.round(data[o]*(1-amount/255));
+      }
+    }
+  }
+}
+
+/** Reads a tile's cover at a point (main thread): {bed, trunk:{d,r,kind}|null, edge}. */
+export function marksAt({data,size,bounds},x,z) {
+  const cell=(bounds[2]-bounds[0])/size,u=(x-bounds[0])/cell,v=(z-bounds[1])/cell,i=Math.max(0,Math.min(size-1,Math.floor(u))),j=Math.max(0,Math.min(size-1,Math.floor(v)));
+  const plane=size*size*4,o=(j*size+i)*4;
+  if (data.length<plane*4) return {bed:-BED_REACH,trunk:null,edge:4};
+  const bilinear=channel=>{
+    const a=Math.max(0,Math.min(size-2,Math.floor(u-.5))),b=Math.max(0,Math.min(size-2,Math.floor(v-.5))),s=Math.max(0,Math.min(1,u-.5-a)),t=Math.max(0,Math.min(1,v-.5-b));
+    const at=(p,q)=>data[channel+(q*size+p)*4];
+    return (at(a,b)*(1-s)+at(a+1,b)*s)*(1-t)+(at(a,b+1)*(1-s)+at(a+1,b+1)*s)*t;
+  };
+  const m=plane*3+o,code=data[m+2];
+  let trunk=null;
+  if (code>0) {
+    const tx=bounds[0]+(i+.5)*cell+(data[m]-128)/32,tz=bounds[1]+(j+.5)*cell+(data[m+1]-128)/32;
+    trunk={d:Math.hypot(x-tx,z-tz),r:((code-1)%51+1)/20,kind:Math.floor((code-1)/51)+1};
+  }
+  return {bed:bilinear(plane*3+3)/255*2*BED_REACH-BED_REACH,trunk,edge:(bilinear(plane*2+2)-128)/32};
+}
+export const EDGE_FADE=PAD_FADE;

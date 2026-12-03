@@ -107,7 +107,9 @@ test('the ground stage surface is obeyed',()=>{
 test('LiDAR crowns win over the photo and keep measured height',()=>{
   const canopies=[{x:50,z:50,ground:10,height:17,radius:4},{x:90,z:80,ground:10,height:9,radius:2.5}];
   const out=generateVegetation(tile({imagery:photo([{x:200,z:200,r:4}]),lidar:{canopies,roofs:{}}}));
-  assert.equal(out.meta.trees,2);
+  // The two measured ones, and the crown only the photo shows, kept small: the survey saw nothing there.
+  assert.equal(out.meta.trees,3);
+  assert.ok(out.meta.list.filter(t=>t.source==='photo').every(t=>t.h<=17));
   assert.equal(out.meta.evidence,'lidar');
   assert.ok(trunks(out).some(t=>Math.abs(t.h-17)<.01));
 });

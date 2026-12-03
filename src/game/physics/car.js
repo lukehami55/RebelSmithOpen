@@ -14,6 +14,7 @@ export const CAR={
   half:[.94,.62,2.22], // body half extents, centred .12 above the centre of mass
   spring:33000,bump:2900,rebound:3900,antiRoll:3500,droop:.115,travel:.1,stop:260000,
   grip:1.32,drag:.92,downforce:1.1,nitro:8600,brake:1.2,maxSteer:.6,frontDrive:.38,
+  k:1,cgz:0,bottom:-.3,top:.74,zc:0,maxLoad:32000,low:-.36,high:.85,voice:'eight',length:4.5,width:1.95,height:1.35,
 };
 
 // Sample offsets along the wheel (fractions of its radius) that make a round tyre climb a step.
@@ -23,12 +24,12 @@ const RIM=[0,.4,.72,.92];
 export function slipCurve(angle) {return Math.sin(1.42*Math.atan(11.5*angle-.35*(11.5*angle-Math.atan(11.5*angle))));}
 
 export function createCar(spec=CAR) {
-  const gearbox=createGearbox(undefined,spec.radius);
+  const gearbox=createGearbox(spec.engine,spec.radius),K=spec.k ?? 1;
   const s={
     x:0,y:1,z:0,vx:0,vy:0,vz:0,qx:0,qy:0,qz:0,qw:1,wx:0,wy:0,wz:0,
     steer:0,throttle:0,brake:0,handbrake:false,boosting:false,nitro:1,reverse:false,hold:0,
-    speed:0,forward:0,lateral:0,rpm:850,gear:1,grounded:0,airTime:0,upY:1,rearGrip:1,landed:0,flipped:0,holding:false,
-    wheels:spec.wheels.map(()=>({len:.26,comp:0,load:0,contact:false,slide:0,spin:0,angle:0,steer:0,surface:'road',px:0,py:0,pz:0,nx:0,ny:1,nz:0,groundY:0,known:false})),
+    speed:0,forward:0,lateral:0,rpm:850,gear:1,grounded:0,airTime:0,upY:1,rearGrip:1,landed:0,flipped:0,recovered:0,
+    wheels:spec.wheels.map(()=>({len:.26,comp:0,load:0,contact:false,slide:0,spin:0,angle:0,steer:0,surface:'road',px:0,py:0,pz:0,nx:0,ny:1,nz:0,groundY:0,known:false,hub:NaN})),
     accel:[0,0,0],
   };
   // Static strut length puts the hub at wheel radius above the ground.
@@ -51,7 +52,7 @@ export function createCar(spec=CAR) {
   function place(x,z,yaw,ground) {
     const g=ground(x,z,undefined);
     Object.assign(s,{x,z,y:(g?g.y:0)+spec.cg+.02,vx:0,vy:0,vz:0,wx:0,wy:0,wz:0,qx:0,qz:0,qy:Math.sin(yaw/2),qw:Math.cos(yaw/2),steer:0,flipped:0,airTime:0,rearGrip:1,hold:0,reverse:false,forward:0,lateral:0,speed:0,throttle:0,brake:0});
-    for (const w of s.wheels) {w.len=staticLen;w.known=false;w.spin=0;}
+    for (const w of s.wheels) {w.len=staticLen;w.known=false;w.spin=0;w.hub=NaN;}
     if (g && g.ny>.5) {
       // Tilt to the slope so it does not drop a wheel on arrival.
       const ax=g.nz,az=-g.nx,sn=Math.hypot(ax,az);
@@ -116,10 +117,15 @@ export function createCar(spec=CAR) {
     const cs=Math.cos(w.steer),sn=Math.sin(w.steer);
     let dx=a[6]*cs+a[0]*sn,dz=a[8]*cs+a[2]*sn;
     const dl=Math.hypot(dx,dz) || 1;dx/=dl;dz/=dl;
+    // Look from where the hub was as well: a hard landing must not sink through a deck between steps.
+    let hint=hy;
+    if (w.hub>hint) hint=Math.min(w.hub,hy+1.2);
+    if (w.contact && w.groundY+R*.3>hint) hint=Math.min(w.groundY+R*.3,hy+1.2);
+    w.hub=hy;
     let top=-Infinity,at=0,hit=null,centre=null;
     const n=moving?RIM.length:2;
     for (let k=0;k<n;k++) for (let side=k?-1:1;side<=1;side+=2) {
-      const o=RIM[k]*R*side,g=ground(hx+dx*o,hz+dz*o,hy);
+      const o=RIM[k]*R*side,g=ground(hx+dx*o,hz+dz*o,hint);
       if (!g) continue;
       if (k===0) centre=g;
       const rise=g.y-R+Math.sqrt(R*R-o*o);
@@ -154,17 +160,16 @@ export function createCar(spec=CAR) {
     const dt=STEP,a=axes;
     updateAxes();
     driver(dt,input);
-    const here=ground(s.x,s.z,s.y);
-    if (!here) {s.holding=true;return false;}
-    s.holding=false;
-    if (s.y<here.y-1.2) {s.y=here.y+spec.cg;s.vy=Math.max(0,s.vy);} // never left under the world
+    const here=ground(s.x,s.z,s.y+.3);
+    if (!here) return false;
+    if (s.y<here.y-.95) {s.y=here.y+spec.cg;s.vy=Math.max(0,s.vy);s.recovered++;for (const w of s.wheels) w.hub=NaN;} // never left under the world
     f[0]=0;f[1]=-spec.mass*G;f[2]=0;t[0]=t[1]=t[2]=0;
     const fwd=s.forward=s.vx*a[6]+s.vy*a[7]+s.vz*a[8];
     s.lateral=s.vx*a[0]+s.vy*a[1]+s.vz*a[2];
     s.speed=Math.hypot(s.vx,s.vy,s.vz);
     const moving=s.speed>.4;
     // Suspension.
-    let grounded=0;
+    let grounded=0,sunk=0,snx=0,sny=1,snz=0;
     const lens=[0,0,0,0];
     for (let i=0;i<4;i++) {
       const w=s.wheels[i];
@@ -172,7 +177,9 @@ export function createCar(spec=CAR) {
       const len=wheelContact(i,ground,moving);
       if (len===null) {w.load=0;lens[i]=NaN;continue;}
       const before=w.contact?w.len:Math.min(free,w.len);
-      lens[i]=clamp(len,staticLen-spec.travel-.12,free);
+      const least=staticLen-spec.travel-.12;
+      if (least-len>sunk) {sunk=least-len;snx=w.nx;sny=w.ny;snz=w.nz;}
+      lens[i]=clamp(len,least,free);
       w.rate=clamp((before-lens[i])/dt,-4,4);
       if (!w.contact && s.airTime>.12) s.landed=Math.max(s.landed,-s.vy);
       w.len=lens[i];w.contact=true;
@@ -184,7 +191,7 @@ export function createCar(spec=CAR) {
       if (!w.contact) continue;
       const mate=s.wheels[i^1],roll=mate.contact?w.comp-mate.comp:w.comp*.5;
       const over=Math.max(0,staticLen-spec.travel-w.len);
-      w.load=clamp(spec.spring*w.comp+w.rate*(w.rate>0?spec.bump:spec.rebound)+spec.antiRoll*roll+spec.stop*over,0,32000);
+      w.load=clamp(spec.spring*w.comp+w.rate*(w.rate>0?spec.bump:spec.rebound)+spec.antiRoll*roll+spec.stop*over,0,spec.maxLoad);
     }
     const wasAir=s.airTime>0;
     s.airTime=grounded?0:s.airTime+dt;
@@ -246,7 +253,7 @@ export function createCar(spec=CAR) {
         const stop=-vt*hold;
         if (Math.abs(ft)>Math.abs(stop)) ft=stop;
         const slip=smoothstep(.16,.4,Math.abs(angle))*smoothstep(3,8,v);
-        w.slide=Math.max(slip,driven?smoothstep(.12,.9,spinning)*.85:0,s.brake>.85?smoothstep(24,36,Math.abs(vl))*.7:0)*smoothstep(400,1800,load);
+        w.slide=Math.max(slip,driven?smoothstep(.12,.9,spinning)*.85:0,s.brake>.85?smoothstep(24,36,Math.abs(vl))*.7:0)*smoothstep(400*K,1800*K,load);
       }
       // Spring along the contact normal, tyre force applied above the road so corners roll the body without tipping it.
       force(w.nx*load,w.ny*load,w.nz*load,rx,ry,rz);
@@ -254,7 +261,7 @@ export function createCar(spec=CAR) {
       const tx=dx*fl+lx*ft,ty=dy*fl+ly*ft,tz=dz*fl+lz*ft;
       force(tx,ty,tz,rx+a[3]*raise,ry+a[4]*raise,rz+a[5]*raise);
       if (surf.rough) { // uneven ground shakes the strut; seeded by position so it repeats exactly
-        const bump=Math.sin(w.px*5.1+w.pz*3.7)*Math.sin(w.pz*6.3-w.px*2.2)*surf.rough*Math.min(1,Math.abs(vl)/7)*1100;
+        const bump=Math.sin(w.px*5.1+w.pz*3.7)*Math.sin(w.pz*6.3-w.px*2.2)*surf.rough*Math.min(1,Math.abs(vl)/7)*1100*K;
         force(0,bump,0,rx,ry,rz);
       }
     }
@@ -263,10 +270,11 @@ export function createCar(spec=CAR) {
     f[0]-=s.vx*q;f[1]-=s.vy*q*.6;f[2]-=s.vz*q;
     if (grounded>1) {const d=spec.downforce*fwd*fwd;f[0]-=a[3]*d;f[1]-=a[4]*d;f[2]-=a[5]*d;}
     const bx=s.wx*a[0]+s.wy*a[1]+s.wz*a[2],by=s.wx*a[3]+s.wy*a[4]+s.wz*a[5],bz=s.wx*a[6]+s.wy*a[7]+s.wz*a[8];
-    const yawDamp=(grounded?900+120*s.speed:350)*(s.handbrake?.35:1);
-    let ty=-by*yawDamp,tx=-bx*(grounded?0:700),tz=-bz*(grounded?0:500);
+    const yawDamp=(grounded?900+120*s.speed:350)*(s.handbrake?.35:1)*spec.inertia[1]/2650;
+    const air=spec.inertia[1]/2650;
+    let ty=-by*yawDamp,tx=-bx*(grounded?0:700*air),tz=-bz*(grounded?0:500*air);
     if (!grounded && s.airTime>.1) { // settle toward level in flight
-      tx+=a[7]*2600-bx*1400;tz-=a[1]*1500+bz*500;
+      tx+=(a[7]*2600-bx*1400)*air;tz-=(a[1]*1500+bz*500)*air;
     }
     t[0]+=a[0]*tx+a[3]*ty+a[6]*tz;t[1]+=a[1]*tx+a[4]*ty+a[7]*tz;t[2]+=a[2]*tx+a[5]*ty+a[8]*tz;
     bodyContact(ground,grounded);
@@ -279,6 +287,13 @@ export function createCar(spec=CAR) {
     if (wl>7) {s.wx*=7/wl;s.wy*=7/wl;s.wz*=7/wl;}
     // Static friction: a stopped, braked car stays put, also on a hill.
     if (grounded===4 && s.speed<.14 && s.throttle<.02 && s.brake>.1 && wl<.15) {s.vx=0;s.vz=0;s.wy=0;}
+    // Bottomed out: the ground stops the body, whatever the speed of the fall.
+    if (sunk>0) {
+      const vn=s.vx*snx+s.vy*sny+s.vz*snz;
+      if (vn<0) {const j=vn*Math.min(1,.35+sunk*2);s.vx-=j*snx;s.vy-=j*sny;s.vz-=j*snz;}
+      s.y+=Math.min(sunk*.7,.3);
+    }
+    if (s.vy<-58) s.vy=-58;
     s.x+=s.vx*dt;s.y+=s.vy*dt;s.z+=s.vz*dt;
     const ha=wl*dt/2;
     if (wl>1e-7) {const k=Math.sin(ha)/wl;mul(s.wx*k,s.wy*k,s.wz*k,Math.cos(ha));}
@@ -299,17 +314,17 @@ export function createCar(spec=CAR) {
     for (let i=0;i<8;i++) {
       const top=i>=4;
       if (flat && top) break;
-      const ox=(i&1?1:-1)*hx*(top?.7:.92),oz=(i&2?1:-1)*hz*(top?.45:1),oy=top?.12+hy:-.3;
+      const ox=(i&1?1:-1)*hx*(top?.7:.92),oz=spec.zc+(i&2?1:-1)*hz*(top?.45:1),oy=top?spec.top:spec.bottom;
       const rx=a[0]*ox+a[3]*oy+a[6]*oz,ry=a[1]*ox+a[4]*oy+a[7]*oz,rz=a[2]*ox+a[5]*oy+a[8]*oz;
       const px=s.x+rx,py=s.y+ry,pz=s.z+rz,g=ground(px,pz,py+.5);
       if (!g) continue;
       const depth=g.y-py;
       if (depth<=0 || depth>1.2) continue;
       const vx=s.vx+s.wy*rz-s.wz*ry,vy=s.vy+s.wz*rx-s.wx*rz,vz=s.vz+s.wx*ry-s.wy*rx,vn=vx*g.nx+vy*g.ny+vz*g.nz;
-      const n=clamp(depth*70000-vn*5200,0,45000),tx=vx-vn*g.nx,ty=vy-vn*g.ny,tz=vz-vn*g.nz,vt=Math.hypot(tx,ty,tz);
+      const n=clamp(depth*70000*K-vn*5200*K,0,45000*K),tx=vx-vn*g.nx,ty=vy-vn*g.ny,tz=vz-vn*g.nz,vt=Math.hypot(tx,ty,tz);
       const fr=Math.min(n*.42,vt*spec.mass*.25/STEP*.2)/Math.max(vt,1e-4);
       force(g.nx*n-tx*fr,g.ny*n-ty*fr,g.nz*n-tz*fr,rx,ry,rz);
-      s.scrape=Math.max(s.scrape ?? 0,vt*Math.min(1,n/6000));
+      s.scrape=Math.max(s.scrape ?? 0,vt*Math.min(1,n/(6000*K)));
       s.scrapeX=px;s.scrapeY=g.y;s.scrapeZ=pz;
     }
   }

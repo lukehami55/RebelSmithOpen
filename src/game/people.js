@@ -84,6 +84,14 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     if (people.some(o=>Math.hypot(o.x-pt.x,o.z-pt.z)<2.5)) return;
     make(path,s);
   }
+  /** A driver leaves a car at (x,z) and runs from (fromX,fromZ). */
+  function eject(x,y,z,yaw,fromX,fromZ) {
+    const g=world.groundAt(x,z,y+1),p=make({points:[[x,y,z],[x+Math.sin(yaw)*4,y,z+Math.cos(yaw)*4]],cum:[0,4],length:4,lane:null,brief:true},0);
+    Object.assign(p,{x,z,y:g?g.y:y,yaw,speed:.4,hp:2});
+    flee(p,fromX,fromZ,14);
+    p.state='flee';p.delay=.45;
+    return p;
+  }
   function nextPath(p) {
     const lane=p.path.lane,end=p.dir>0?p.path.points.at(-1):p.path.points[0];
     const options=[];
@@ -175,7 +183,13 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     crowd.draw(people,camera);
     void playerDriving;
   }
-  function settle(p) {p.state='return';p.timer=9;p.fear=0;nearestOnPath(p);}
+  function settle(p) {
+    if (p.path.brief) { // no walk of their own: join the nearest one
+      let best=null,d=90;
+      for (const q of mapped() ?? []) {const m=q.points[q.points.length>>1],e=Math.hypot(m[0]-p.x,m[2]-p.z);if (e<d) {d=e;best=q;}}
+      if (best) p.path=best; else {p.fear=6;p.fromX=p.x-Math.sin(p.yaw);p.fromZ=p.z-Math.cos(p.yaw);return;}
+    }
+    p.state='return';p.timer=9;p.fear=0;nearestOnPath(p);}
   function nearestOnPath(p) {
     let best=Infinity;
     for (let k=0;k<=16;k++) {const s=p.path.length*k/16;along(p.path,s,pt);const d=Math.hypot(pt.x-p.x,pt.z-p.z);if (d<best) {best=d;p.s=s;}}
@@ -258,7 +272,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     else {p.anim[0]=a;p.anim[1]=b;p.anim[2]=k;}
   }
   return {
-    people,update,knock,
+    people,update,knock,eject,
     hit(p,{dx,dz,power}) {
       knock(p,dx*(1.2+power),dz*(1.2+power),power>1?3:2);
       for (const o of people) if (o!==p && Math.hypot(o.x-p.x,o.z-p.z)<45) flee(o,p.x,p.z,10);

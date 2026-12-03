@@ -1,6 +1,6 @@
 // Exact ground lookups on the rendered triangles, bucketed on a 4 m grid.
-const CELL=4;
-export const WALKABLE=new Set(['street','deck','gutter','lot','driveAsphalt','driveConcrete','sidewalk','trail','ground','curb','bed','recSurface']);
+const CELL=4,SLAB=.95;
+export const WALKABLE=new Set(['street','deck','gutter','lot','driveAsphalt','driveConcrete','sidewalk','trail','ground','curb','bed','ballast','bedDeep','waterDock','poolShell','recSurface']);
 
 /** Worker side: compressed rows of triangle references per cell. */
 export function buildSurfaceIndex(meshes,bounds) {
@@ -43,7 +43,8 @@ export function sampleSurface(tile,x,z,yHint=Infinity,step=.6,skip=null) {
     const qx=x-ax,qz=z-az,s=(qx*vz-qz*vx)/den,q=(ux*qz-uz*qx)/den;
     if (s<-1e-4 || q<-1e-4 || s+q>1.0002) continue;
     const uy=p[b+1]-p[a+1],vy=p[d+1]-p[a+1],y=p[a+1]+s*uy+q*vy;
-    if (y<=yHint+step) {
+    // Inside a slab means on it: nothing that fits beneath a deck comes this close to its surface.
+    if (y<=yHint+(mesh.material==='deck'?Math.max(step,SLAB):step)) {
       if (!best || y>best.y) best={y,ux,uy,uz,vx,vy,vz,surface:mesh.material};
     } else if (!lowest || y<lowest.y) lowest={y,ux,uy,uz,vx,vy,vz,surface:mesh.material};
   }

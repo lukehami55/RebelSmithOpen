@@ -1,6 +1,6 @@
 // Court and field equipment prototypes, true size. +z faces play (the way a hoop, goal or bench looks).
 import * as THREE from 'three';
-import {Model,METAL,PLASTIC,WOOD,CLOTH,STONE,MATTE} from './model.js';
+import {Model,METAL,PLASTIC,WOOD,CLOTH,STONE,MATTE,LAMP} from './model.js';
 
 const FRAME={s:1,m:METAL},GALV={c:'#a5abae',m:METAL},DARK={c:'#25282b',m:METAL},WHITE={c:'#e8e8e4',m:PLASTIC},ORANGE={c:'#d2541c',m:METAL},ALU={c:'#b9bec1',m:METAL};
 const GREEN={c:'#1f3a2c',m:METAL},CONC={c:'#a29d93',m:STONE},SOIL={c:'#a98a64',m:STONE},YELLOW={c:'#e0b01c',m:METAL},WOODEN={c:'#7d6146',m:WOOD};
@@ -82,7 +82,7 @@ const pieces={
     for (const x of [-2.2,2.2]) m.box(.2,4.6,.2,x,2.3,-.12,FRAME);
     m.box(5.6,2.3,.22,0,3.9,0,{s:4,m:MATTE});
     m.box(5.2,.42,.02,0,4.72,.12,WHITE);
-    for (let r=0;r<2;r++) for (let k=0;k<8;k++) m.box(.4,.46,.02,-1.7+k*.56,4.15-r*.62,.12,{c:'#121315',m:PLASTIC});
+    for (let r=0;r<2;r++) for (let k=0;k<8;k++) {m.box(.4,.46,.02,-1.7+k*.56,4.15-r*.62,.12,{c:'#121315',m:PLASTIC});m.box(.2,.05,.022,-1.7+k*.56,4.3-r*.62,.122,{c:'#7c2a12',m:LAMP});m.box(.2,.05,.022,-1.7+k*.56,4.0-r*.62,.122,{c:'#7c2a12',m:LAMP});for (const s of [-1,1]) m.box(.05,.3,.022,-1.7+k*.56+s*.1,4.15-r*.62,.122,{c:'#7c2a12',m:LAMP});}
     for (let r=0;r<2;r++) m.box(.7,.3,.02,-2.35,4.15-r*.62,.12,WHITE);
     for (let k=0;k<3;k++) m.box(.62,.3,.02,-1.4+k*1.4,3.02,.12,{c:'#c9962a',m:PLASTIC});
   },
@@ -104,7 +104,46 @@ const pieces={
     m.sheet(rows,.004,{s:6,m:CLOTH});
     m.disc(0,.012,0,.055,{c:'#101010',m:MATTE},12);
   },
-  teeMarker(m) {m.ball(0,.07,0,.08,{s:6,m:PLASTIC},8,6);},
+  cornerFlag(m) {
+    m.post(0,0,0,1.5,.014,{c:'#e6c32a',m:PLASTIC},7);
+    const rows=[];
+    for (let i=0;i<=3;i++) {const t=i/3;rows.push([[t*.36,1.49-t*.02,Math.sin(t*4)*.035],[t*.34,1.2+t*.03,Math.sin(t*4+.5)*.035]]);}
+    m.sheet(rows,.004,{s:3,m:CLOTH});
+  },
+  pylon(m) {m.box(.1,.46,.1,0,.23,0,{c:'#e2571c',m:PLASTIC});},
+  rugbyGoal(m) {
+    for (const s of [-1,1]) {m.post(s*2.8,0,0,7.5,.055,WHITE,9);m.post(s*2.8,0,0,1.8,.2,{c:'#24508a',m:CLOTH},12);}
+    m.bar([-2.8,3,0],[2.8,3,0],.05,WHITE,9);
+  },
+  wicket(m) {for (const x of [-.1,0,.1]) m.post(x,0,0,.71,.018,WOODEN,7);m.box(.24,.02,.025,0,.72,0,WOODEN);},
+  // L screen a pitcher stands behind.
+  pitchScreen(m) {for (const [a,b] of [[[-1,0,0],[-1,2.1,0]],[[-1,2.1,0],[.1,2.1,0]],[[.1,2.1,0],[.1,1.2,0]],[[.1,1.2,0],[1,1.2,0]],[[1,1.2,0],[1,0,0]],[[-1,.02,0],[1,.02,0]]]) m.bar(a,b,.024,GALV,7,true);for (const x of [-1,1]) m.bar([x,.02,-.5],[x,.02,.5],.024,GALV,6);},
+  stake(m) {m.post(0,0,0,.38,.014,GALV,7);m.box(1.1,.06,.06,0,.03,-.6,WOODEN);},
+  archeryTarget(m) {
+    for (const s of [-1,1]) m.bar([s*.55,0,.1],[s*.2,1.75,-.1],.03,WOODEN,6);
+    m.bar([0,0,-.7],[0,1.6,-.12],.03,WOODEN,6);
+    const tilt=-.12,rings=[['#e8e6df',.61],['#1d1f22',.49],['#2f78b8',.37],['#c2302a',.25],['#e2c02c',.13]];
+    m.box(1.3,1.3,.2,0,1.12,0,{c:'#b89a5c',m:WOOD},{rx:tilt});
+    rings.forEach(([c,r],k)=>m.add(m.place(new THREE.CircleGeometry(r,24),0,1.12+.012*k*0,.104+k*.003,tilt),{c,m:MATTE}));
+  },
+  tableTennis(m) {
+    m.box(2.74,.06,1.525,0,.73,0,{c:'#1f5a86',m:PLASTIC});m.box(2.74,.064,.02,0,.732,0,WHITE);
+    for (const s of [-1,1]) {m.box(.03,.066,1.525,s*1.355,.731,0,WHITE);m.box(2.74,.066,.02,0,.731,s*.752,WHITE);m.box(.16,.7,1.1,s*.85,.35,0,CONC);}
+    m.box(.02,.15,1.6,0,.83,0,{c:'#70767a',m:METAL});
+  },
+  // Eighteen metre mast with a rack of lamps looking along +z.
+  lightPole(m) {
+    m.post(0,0,0,1.1,.34,CONC,12,.32);m.post(0,1.0,0,17,.2,GALV,10,.11);
+    for (const y of [17.2,18]) {
+      m.box(3.4,.12,.12,0,y,0,GALV);
+      for (const x of [-1.4,-.47,.47,1.4]) {m.box(.56,.46,.3,x,y+.06,.2,DARK,{rx:.42});m.add(m.place(new THREE.PlaneGeometry(.48,.38),x,y,.37,.42),{c:'#f4f0e2',m:LAMP});}
+    }
+    m.box(.5,.8,.3,0,2.2,-.3,DARK);
+  },
+  courtLight(m) {
+    m.post(0,0,0,.6,.22,CONC,10);m.post(0,.5,0,6.6,.09,DARK,9,.06);m.bar([0,7,0],[0,7.15,1.1],.04,DARK,6);
+    m.box(.62,.12,.5,0,7.12,1.25,DARK);m.add(m.place(new THREE.PlaneGeometry(.54,.42),0,7.055,1.25,Math.PI/2),{c:'#f4f0e2',m:LAMP});
+  },
   skateQuarter(m) {
     // Quarter pipe 3.6 m wide, 1.2 m tall, riding face toward +z.
     const rows=[];
@@ -120,8 +159,8 @@ const pieces={
 };
 
 const RANGE={netPost:150,netPostTall:180,netBand:170,centreStrap:90,hoop:230,soccerGoal:280,footballGoal:420,lacrosseGoal:200,teamBench:170,dugout:320,bleacher:280,base:110,mound:160,
-  foulPole:320,scoreboard:420,umpireChair:150,gate:110,flag:220,teeMarker:60,skateQuarter:240,skateBox:170,skateRail:130};
-const NOSHADOW=new Set(['netBand','centreStrap','base','mound','teeMarker','gate']);
+  foulPole:320,scoreboard:420,umpireChair:150,gate:110,flag:220,cornerFlag:140,pylon:120,rugbyGoal:420,wicket:100,pitchScreen:140,stake:80,archeryTarget:170,tableTennis:150,lightPole:700,courtLight:340,skateQuarter:240,skateBox:170,skateRail:130};
+const NOSHADOW=new Set(['netBand','centreStrap','base','mound','pylon','stake','gate']);
 
 /** Netting, drawn with the fabric material. uv in metres before instance scale; the third axis is unused. */
 const nets={

@@ -34,6 +34,11 @@
   "suburb4":{"at":[35.8700,-78.8400],"half":150,"tags":["homes"],"note":"Cary NC"},
   "oldcity":{"at":[42.3300,-71.0700],"half":150,"tags":["homes"],"note":"Boston row streets"},
   "tulsa":{"at":[36.1538925,-95.9536921],"half":160,"tags":["homes","roads"],"note":"Grid neighbourhood"},
-  "denver":{"at":[39.5400,-104.8900],"half":220,"tags":["roads","parking"],"note":"Interchange and offices"}
+  "denver":{"at":[39.5400,-104.8900],"half":220,"tags":["roads","parking"],"note":"Interchange and offices"},
+  "beach":{"at":[32.6535,-79.9385],"half":240,"tags":["water"],"note":"Folly Beach, ocean beach and pier"},
+  "discgolf2":{"at":[45.02312,-93.46519],"half":250,"tags":["recreation","golf"],"note":"Plymouth Creek disc golf, a named point in a park"},
+  "golf3":{"at":[33.5708,-111.9162],"half":250,"tags":["recreation","golf"],"note":"Gainey Ranch AZ; greens and bunkers unmapped"},
+  "golf4":{"at":[35.0990,-80.8144],"half":250,"tags":["recreation","golf"],"note":"Carmel Country Club NC; nothing but the outline mapped"},
+  "pond":{"at":[44.9700,-93.2845],"half":150,"tags":["water"],"note":"Loring Pond, small city pond"}
  }
 }

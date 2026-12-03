@@ -6,7 +6,7 @@ import {heightAt,topAt} from './roof.js';
 
 export function chimney(sink,{p,place,d,style,random,base,seed,old}) {
   const g=p.district.group;
-  const chance=old?.75:{florida:.04,desert:.14,california:.4,texas:.5,south:.4,northeast:.5,northwest:.45,midwest:.42}[g];
+  const chance=old?.75:{florida:.04,desert:.14,california:.4,texas:.5,south:.4,northeast:.5,northwest:.45,midwest:.34}[g];
   if (p.kind==='mobilehome' || random()>chance) return;
   const m=d.solids[0],[u0,v0,u1,v1]=m.rect,along=m.axis==='u',w=.5+random()*.22,t=.34+random()*.08;
   const brick=old || style.code===WALL.brick || random()<.4;
@@ -20,6 +20,9 @@ export function chimney(sink,{p,place,d,style,random,base,seed,old}) {
   if (outside) {
     if (along) {cu=end?u1+t*.8:u0-t*.8;cv=(v0+v1)/2+(v1-v0)*.12*(back===1?-1:1);}
     else {cv=end?v1+t*.8:v0-t*.8;cu=(u0+u1)/2+(u1-u0)*.12*(back===0?-1:1);}
+    // Never up the face of the house: the street end keeps its door, garage and windows.
+    const side=along?(end?0:2):end?1:3;
+    if (side===d.front) return;
     const inner=d.solids.some((s,i)=>i && s.walls && cu>s.rect[0]-t && cu<s.rect[2]+t && cv>s.rect[1]-t && cv<s.rect[3]+t);
     if (inner) return;
   } else {

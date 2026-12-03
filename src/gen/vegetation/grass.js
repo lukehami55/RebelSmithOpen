@@ -55,6 +55,8 @@ else if (grassKind==3) {grassTall=grassPatchy>.45?mix(.1,.3,grassRand):0.;grassT
 else if (grassKind==4) {grassTall=grassPatchy>.9 && grassRand>.35?mix(.12,.32,grassRand):0.;grassThick=1.3;}
 else if (grassKind==6) grassTall=grassRand>.3?mix(.035,.075,grassRand):0.;
 else if (grassKind==5) {grassTall=mix(.12,.3,grassRand);grassThick=1.5;}
+else if (grassKind==7) {grassTall=mix(.1,.26,grassRand)*mix(.75,1.15,grassPatchy);grassThick=1.25;}
+else if (grassKind==8) grassTall=mix(.06,.12,grassRand);
 float grassFar=distance(uEye,vec3(grassXZ.x,grassGround,grassXZ.y));
 // Blades leave one by one with distance; each shrinks over a metre or more, never all at once.
 float grassLimit=uReach.y*(1.-.6*blade.z),grassKeep=1.-smoothstep(grassLimit*.72,grassLimit,grassFar);

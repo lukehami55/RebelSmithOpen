@@ -5,7 +5,25 @@ const surfaces = new Set(['playground','beach','plaza','track']);
 const decks = new Set(['pier','dock','boardwalk','footbridge']);
 const barriers = new Set(['fence','retaining_wall','wall','guard_rail','seawall','breakwater']);
 const fixtures = new Set(['street_lamp','bench','fire_hydrant','water_tower','bollard','bus_shelter',
-  'power_tower','power_pole','waste_basket','drinking_water','fountain','bicycle_parking','bus_stop','stop','traffic_signals','floodlight']);
+  'power_pole','waste_basket','drinking_water','fountain','bicycle_parking','bus_stop','stop','traffic_signals','floodlight']);
+// Tall things with a kit of their own (gen/landmarks).
+function uprightKind(t,raw,type) {
+  if (type===2) return null;
+  const made=raw.man_made ?? '',kind=t.class ?? '';
+  if (made==='water_tower' || kind==='water_tower') return 'water_tower';
+  if (raw.power==='tower' || kind==='power_tower') return type===1?'transmission_tower':null;
+  if (raw['generator:source']==='wind' || kind==='wind_turbine') return 'wind_turbine';
+  if (made==='chimney' || kind==='chimney') return 'chimney';
+  if (made==='silo' || kind==='silo') return 'silo';
+  if (/^(storage_tank|gasometer)$/.test(made) || kind==='storage_tank') return 'storage_tank';
+  if (raw['tower:type']==='cooling' || kind==='cooling') return 'cooling_tower';
+  if (made==='flagpole' || kind==='flagpole') return type===1?'flagpole':null;
+  if (raw.advertising==='billboard' || kind==='billboard') return 'billboard';
+  if (raw['tower:type']==='lighting') return null;
+  if (/^(mobile_phone_tower|communication_tower|communication_mast)$/.test(kind)) return type===1?kind:null;
+  if (made==='mast' || made==='communications_tower' || made==='tower' && raw['tower:type']==='communication') return type===1?'communication_tower':null;
+  return null;
+}
 const tagsToCheck = ['playground','man_made','barrier','leisure','highway','amenity','natural'];
 const footRoute = /^(footway|pedestrian|path|cycleway|steps|bridleway)$/;
 
@@ -22,6 +40,8 @@ function metres(value,min,max) {
 }
 
 function classify(tags,raw,type) {
+  const upright=uprightKind(tags,raw,type);
+  if (upright) return [upright,'upright'];
   if (type===2 && (tags.subtype==='bridge' || tags.brunnel==='bridge')) {
     if (decks.has(tags.class)) return [tags.class,'deck'];
     if (footRoute.test(raw.highway ?? '')) return ['footbridge','deck'];
@@ -33,7 +53,7 @@ function classify(tags,raw,type) {
   if (type===1 && (raw.man_made==='lighting' || ['mast','tower'].includes(raw.man_made) && raw['tower:type']==='lighting')) {
     return ['floodlight','fixture'];
   }
-  const power=raw.power==='tower' ? 'power_tower' : raw.power==='pole' ? 'power_pole' : null;
+  const power=raw.power==='pole' ? 'power_pole' : null;
   for (const kind of [tags.class,...tagsToCheck.map(key=>raw[key]),tags.subtype,power]) {
     if (type===3 && surfaces.has(kind)) return [kind,'surface'];
     if (type!==1 && decks.has(kind)) return [kind,'deck'];
@@ -133,10 +153,41 @@ const discoveryLayers={
   OpenFreeMap:['landuse','landcover','park','transportation'],
 };
 
+const UPRIGHT=['tower:type','tower:construction','structure','design','material','colour','operator','content','communication:mobile_phone','diameter','building:levels','seamark:type','voltage'];
+const uprightTags=raw=>Object.fromEntries(UPRIGHT.filter(k=>raw[k]!==undefined).map(k=>[k,String(raw[k])]));
+
+/** The line a tower carries and the next towers along it: {voltage, spans:[[x,z]...] towards towers that follow}. */
+export function spansOf([x,z],towers,lines) {
+  const spans=[];
+  let voltage=0;
+  for (const l of lines) {
+    // Where on this line each tower stands.
+    const at=[];
+    let run=0;
+    for (let i=1;i<l.points.length;i++) {
+      const [ax,az]=l.points[i-1],[bx,bz]=l.points[i],dx=bx-ax,dz=bz-az,n=Math.hypot(dx,dz);
+      if (n<.5) continue;
+      for (const t of towers) {
+        const s=((t[0]-ax)*dx+(t[1]-az)*dz)/n;
+        if (s<-4 || s>n+4 || Math.abs((t[0]-ax)*dz-(t[1]-az)*dx)/n>7) continue;
+        if (!at.some(q=>q.t===t)) at.push({t,s:run+s});
+      }
+      run+=n;
+    }
+    at.sort((a,b)=>a.s-b.s);
+    const k=at.findIndex(q=>Math.hypot(q.t[0]-x,q.t[1]-z)<.5);
+    if (k<0) continue;
+    voltage=Math.max(voltage,l.voltage);
+    for (const o of [at[k-1],at[k+1]]) if (o && Math.abs(o.s-at[k].s)<650 && !spans.some(q=>Math.hypot(q[0]-o.t[0],q[1]-o.t[1])<1)) spans.push(o.t.slice());
+  }
+  return {voltage,spans};
+}
+
 export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
   const features=[], dedup=new Set(), primaryByKind=new Map(), unmodeled=new Map(), trees=[], seenTrees=new Set();
-  const utilityAlignments=[];
+  const utilityAlignments=[],towers=[],lines=[];
   let duplicateDockLines=0;
+  const near=[bounds[0]-40,bounds[1]-40,bounds[2]+40,bounds[3]+40];
   const pads=[bounds[0]-9,bounds[1]-9,bounds[2]+9,bounds[3]+9];
   const project=([lat,lon])=>toWorld(lat,lon,origin);
   const scan=(tiles,source)=>{
@@ -169,7 +220,10 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
       for (const geometry of parts) {
         const {point,points,outer}=geometry;
         const box=extent(point ? [point] : points ?? outer);
-        if (point ? !contains(bounds,...point) : !overlaps(box,profile ? pads : bounds)) continue;
+        if (point && model?.[0]==='transmission_tower' && source==='Overture') towers.push(point);
+        if (points?.length>1 && (kind==='power_line' || raw.power==='line')) lines.push({points,voltage:Number(String(raw.voltage ?? '').split(';')[0]) || 0,cables:Number(raw.cables) || 0,id});
+        // A tower on a tile's edge owns footprints and crowns in the next tile: neighbours must know of it too.
+        if (point ? !contains(profile==='upright'?near:bounds,...point) : !overlaps(box,profile ? pads : bounds)) continue;
         if (points && points.length<2 || outer && outer.length<3) continue;
         const identity=`${source}/${kind}/${id}/${box.map(n=>Math.round(n*2)).join(',')}`;
         if (dedup.has(identity)) continue;
@@ -188,7 +242,8 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
         };
         if (equipment) feature.equipment=equipment;
         if (profile==='deck') feature.floating=(t.floating ?? raw.floating)==='yes' || (t.floating ?? raw.floating)===true;
-        if (kind==='power_tower' || kind==='power_pole' || kind==='water_tower') {
+        if (profile==='upright') feature.tags=uprightTags(raw);
+        if (kind==='transmission_tower' || kind==='power_pole' || kind==='water_tower') {
           feature.structure=t.structure ?? raw.structure ?? '';
           feature.design=t.design ?? raw.design ?? '';
         }
@@ -214,7 +269,8 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
   scan(baseTiles,'Overture');
   scan(openTiles,'OpenFreeMap');
   for (const feature of features) {
-    if (!(feature.kind==='power_tower' || feature.kind==='power_pole') || Number.isFinite(feature.orientation)) continue;
+    if (feature.kind==='transmission_tower') Object.assign(feature,spansOf(feature.point,towers,lines));
+    if (!(feature.kind==='transmission_tower' || feature.kind==='power_pole') || Number.isFinite(feature.orientation)) continue;
     const orientation=utilityOrientation(feature.point,utilityAlignments);
     if (orientation===undefined) continue;
     feature.orientation=orientation;

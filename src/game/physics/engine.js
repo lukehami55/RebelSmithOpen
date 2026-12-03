@@ -18,6 +18,7 @@ export function torqueAt(rpm,engine=ENGINE) {
 }
 
 export function createGearbox(engine=ENGINE,radius=.36) {
+  const top=engine.redline/7000; // shift points follow the engine's own range
   const state={gear:1,rpm:engine.idle,shift:0,reverse:false};
   const rpmIn=(speed,gear)=>Math.abs(speed)/radius*(gear<0?engine.reverse:engine.ratios[gear-1])*engine.final*9.5493;
   return {
@@ -30,17 +31,17 @@ export function createGearbox(engine=ENGINE,radius=.36) {
       const gear=reverse?-1:state.gear;
       if (!reverse && state.shift===0) {
         // Shift by load: late at full throttle, early when cruising.
-        const now=rpmIn(speed,state.gear),up=2900+3700*throttle,down=1250+1700*throttle;
+        const now=rpmIn(speed,state.gear),up=(2900+3700*throttle)*top,down=(1250+1700*throttle)*top;
         if (state.gear<engine.ratios.length && now>up && slip<3) {state.gear++;state.shift=.2;}
-        else if (state.gear>1 && rpmIn(speed,state.gear-1)<up-900 && now<down) {state.gear--;state.shift=.14;}
+        else if (state.gear>1 && rpmIn(speed,state.gear-1)<up-900*top && now<down) {state.gear--;state.shift=.14;}
       }
       const wheel=rpmIn(Math.abs(speed)+slip,gear);
       // The clutch slips at a standstill so the engine can make launch torque.
-      const launch=engine.idle+throttle*2300,target=clamp(Math.max(wheel,launch*(1-Math.min(1,Math.abs(speed)/9))),engine.idle,engine.redline+250);
-      state.rpm=damp(state.rpm,state.shift>.06?target*.86:target,state.shift>0?22:16,dt);
-      if (state.rpm>engine.redline && wheel>engine.redline) state.rpm=engine.redline-140;
+      const launch=engine.idle+throttle*2300*top,target=clamp(Math.max(wheel,launch*(1-Math.min(1,Math.abs(speed)/9))),engine.idle,engine.redline+250*top);
+      state.rpm=damp(state.rpm,state.shift>.06?target*.86:target,(state.shift>0?22:16)*(engine.lively ?? 1),dt);
+      if (state.rpm>engine.redline && wheel>engine.redline) state.rpm=engine.redline-140*top;
       const cut=state.shift>.05?.25:1,ratio=gear<0?engine.reverse:engine.ratios[gear-1];
-      const torque=wheel>engine.redline+200?0:torqueAt(Math.max(state.rpm,1400))*throttle*cut;
+      const torque=wheel>engine.redline+200*top?0:torqueAt(Math.max(state.rpm,1400*top),engine)*throttle*cut;
       return torque*ratio*engine.final*engine.efficiency/radius*(reverse?-.62:1);
     },
   };

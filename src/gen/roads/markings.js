@@ -1,6 +1,8 @@
 // Painted lines, bars and arrows, draped a hair above the pavement.
 import {lengthOf,offsetLine,pointAt,samples,slice} from '../../core/line.js';
+import {overlaps} from '../../data/geography.js';
 import {isMinor} from './network.js';
+import {neighbours} from './gores.js';
 import {laneOffsets} from './lanes.js';
 
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11];
@@ -12,29 +14,36 @@ export class Paint {
   }
   inside(x,z) {const [w,n,e,s]=this.bounds;return x>=w && x<e && z>=n && z<s;}
   vertex(x,z,c) {
-    this.position.push(x,this.level==='walk'?this.field.height(x,z)+.006:this.field.base(x,z)+LIFT,z);
-    this.field.normal(x,z,this.n);
+    if (this.over) {
+      this.position.push(x,this.over(x,z)+LIFT+.015,z);
+      this.n[0]=this.n[2]=0;this.n[1]=1;
+    } else {
+      this.position.push(x,this.level==='walk'?this.field.height(x,z)+.006:this.field.base(x,z)+LIFT,z);
+      this.field.normal(x,z,this.n);
+    }
     this.normal.push(...this.n);
     this.color.push(...c);
     return this.position.length/3-1;
   }
   /** Ribbon along a line at a lateral offset. Tiles own quads by midpoint. */
-  ribbon(points,offset,width,color,s0=0,s1=Infinity) {
+  ribbon(points,offset,width,color,s0=0,s1=Infinity,shared=true) {
     const line=slice(points,s0,Math.min(s1,lengthOf(points)));
     if (line.length<2) return;
     const list=samples(line,1.6);
     for (let i=1;i<list.length;i++) {
       const a=list[i-1],b=list[i];
-      if (!this.inside((a.x+b.x)/2-(a.dz+b.dz)/2*offset,(a.z+b.z)/2+(a.dx+b.dx)/2*offset)) continue;
+      const mx=(a.x+b.x)/2-(a.dz+b.dz)/2*offset,mz=(a.z+b.z)/2+(a.dx+b.dx)/2*offset;
+      if (!this.inside(mx,mz) || this.covered?.(mx,mz,a.dx,a.dz,shared)) continue;
       const v=[];
       for (const p of [a,b]) for (const o of [offset-width/2,offset+width/2]) v.push(this.vertex(p.x-p.dz*o,p.z+p.dx*o,color));
       this.index.push(v[0],v[1],v[2],v[1],v[3],v[2]);
     }
   }
   dashes(points,offset,width,color,on,off,s0=0,s1=Infinity) {
+    // Lane lines give way only to the senior road; edge lines break wherever pavement is shared.
     const end=Math.min(s1,lengthOf(points));
     const period=on+off,count=Math.max(1,Math.floor((end-s0+off)/period)),start=s0+(end-s0-(count*period-off))/2;
-    for (let k=0;k<count;k++) this.ribbon(points,offset,width,color,start+k*period,start+k*period+on);
+    for (let k=0;k<count;k++) this.ribbon(points,offset,width,color,start+k*period,start+k*period+on,false);
   }
   /** Convex polygon in a local frame: forward f, right r. */
   polygon(origin,dx,dz,shape,color) {
@@ -80,7 +89,18 @@ function edgeLines(paint,edge,s0,s1) {
   }
   const quiet=edge.cls==='residential' || edge.cls==='living_street' || edge.cls==='unclassified' && !edge.rural;
   if (quiet || edge.half<2.9) return;
-  if (edge.rural && edge.rank<=5) paint.dashes(pts,0,.11,YELLOW,3.05,9.15,s0,s1);
+  if (edge.centre) {
+    // Shared turn lane: solid outside, broken inside, arrows facing both ways.
+    const c=edge.centre/2,end=Math.min(s1,edge.length);
+    for (const side of [-1,1]) {
+      paint.ribbon(pts,side*c,.11,YELLOW,s0,s1);
+      paint.dashes(pts,side*(c-.22),.11,YELLOW,3.05,9.15,s0,s1);
+    }
+    for (let d=s0+46;d<end-46;d+=92) for (const sign of [1,-1]) {
+      const p=pointAt(pts,d+sign*3.4);
+      arrow(paint,[p.x,p.z],p.dx*sign,p.dz*sign,'l');
+    }
+  } else if (edge.rural && edge.rank<=5) paint.dashes(pts,0,.11,YELLOW,3.05,9.15,s0,s1);
   else for (const o of [-.13,.13]) paint.ribbon(pts,o,.11,YELLOW,s0,s1);
   for (const [list,sign] of [[forward,1],[backward,-1]]) {
     for (let i=1;i<list.length;i++) paint.dashes(pts,sign*(list[i]-width/2),.11,WHITE,3.05,9.15,s0,s1);
@@ -89,10 +109,12 @@ function edgeLines(paint,edge,s0,s1) {
   }
 }
 
-export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt) {
+export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures=null) {
   const paint=new Paint(bounds,field);
   for (const edge of network.edges) {
-    if (isMinor(edge) || edge.bridge || edge.unpaved) continue;
+    if (isMinor(edge) || edge.bridge && !structures?.has(edge) || edge.unpaved || !overlaps(edge.box,bounds,edge.half+2)) continue;
+    paint.covered=edge.oneway?neighbours(edge,network.edges):null;
+    paint.over=edge.bridge?(x,z)=>structures.height(edge,x,z):null;
     const armAt=(node,end)=>controls.get(node.key)?.arms.find(a=>a.edge===edge && a.end===end);
     const A=armAt(edge.a,'a'),B=armAt(edge.b,'b');
     if (A?.inner || B?.inner) continue;
@@ -113,18 +135,24 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt) {
       }
       if (entering.length && (arm.control==='signal' || arm.control==='stop' && edge.rank>=5)) {
         const p=at(arm.trim+(arm.crosswalk?4.9:1.3));
-        const lo=Math.min(...entering)-width/2,hi=Math.max(...entering)+width/2;
+        const lo=Math.min(...entering)-width/2,hi=Math.max(...entering)+width/2+(edge.centre && arm.control==='signal'?edge.centre*.8:0);
         paint.polygon([p.x,p.z],p.dx,p.dz,[[0,lo],[.5,lo],[.5,hi],[0,hi]],WHITE);
+      }
+      // The shared lane becomes a left-turn bay at a signal.
+      if (edge.centre && arm.control==='signal' && edge.length>arm.trim+45) for (const d of [10,24]) {
+        const p=at(arm.trim+d);
+        arrow(paint,[p.x,p.z],-p.dx,-p.dz,'l');
       }
       if (arm.control==='signal' && entering.length>1 && edge.length>arm.trim+40) {
         for (const d of [12,30]) entering.forEach((r,i)=>{
           const p=at(arm.trim+d);
-          const turns=i===0?(entering.length>2 || edge.oneway?'l':'ls'):i===entering.length-1?'sr':'s';
+          const turns=i===0 && !edge.centre?(entering.length>2 || edge.oneway?'l':'ls'):i===entering.length-1?'sr':'s';
           arrow(paint,[p.x-p.dz*r,p.z+p.dx*r],-p.dx,-p.dz,turns);
         });
       }
     }
   }
+  paint.over=paint.covered=null;
   // Tooled joints in mapped concrete walks.
   paint.level='walk';
   for (const path of vectors.paths) {

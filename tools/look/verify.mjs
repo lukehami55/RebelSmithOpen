@@ -12,6 +12,7 @@ import {resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {arg,flag,launch,openGame} from './lib.mjs';
 import {auditPage} from './audit-page.js';
+import {FORM_SIZE} from '../../src/gen/vegetation/species.js';
 
 const out=resolve(arg('out','work/verify'));
 await mkdir(out,{recursive:true});
@@ -48,11 +49,11 @@ const above=(page,{x,z,half,bare,size})=>page.evaluate(async ({x,z,half,bare,siz
 },{x,z,half,bare,size});
 
 // What the world says is there, on a grid: r road/lot/drive/walk, b building, w water, t tree crown, g open ground.
-const classes=(page,{x,z,half,n})=>page.evaluate(({x,z,half,n})=>{
+const classes=(page,{x,z,half,n})=>page.evaluate(({x,z,half,n,forms})=>{
   const r=window.rebel,w=r.world,out=[],crowns=[];
   for (const t of w.tiles.values()) for (const p of t.instances ?? []) if (/^veg:/.test(p.kind) && !/shrub|bush|hedge|flower/.test(p.kind)) for (let k=0;k<p.count;k++) {
     const q=p.data[k*12],v=p.data[k*12+2],s=p.data[k*12+5];
-    if (Math.abs(q-x)<half+8 && Math.abs(v-z)<half+8) crowns.push([q,v,Math.max(1.4,Math.min(6,p.data[k*12+4]*(s>3?.35:4)))]);
+    if (Math.abs(q-x)<half+8 && Math.abs(v-z)<half+8) crowns.push([q,v,(p.data[k*12+4]+p.data[k*12+6])/2*(forms[p.kind.slice(4)]?.[1] ?? 1)]);
   }
   for (let j=0;j<n;j++) for (let i=0;i<n;i++) {
     const px=x-half+(i+.5)*half*2/n,pz=z-half+(j+.5)*half*2/n;
@@ -68,7 +69,7 @@ const classes=(page,{x,z,half,n})=>page.evaluate(({x,z,half,n})=>{
     for (let i=0,j=ring.length-1;i<ring.length;j=i++) if ((ring[i][1]>z)!==(ring[j][1]>z) && x<(ring[j][0]-ring[i][0])*(z-ring[i][1])/(ring[j][1]-ring[i][1])+ring[i][0]) v=!v;
     return v;
   }
-},{x,z,half,n});
+},{x,z,half,n,forms:FORM_SIZE});
 
 async function naip(page,[lat,lon],half,bands='') {
   const dLat=half/111320,dLon=half/(111320*Math.cos(lat*Math.PI/180));

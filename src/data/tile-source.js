@@ -2,10 +2,11 @@
 import {MapSource} from './sources.js';
 import {ElevationSource} from './elevation.js';
 import {ImagerySource,imagerySampler,BLOCK} from './imagery.js';
-import {terrariumHeights} from './terrarium.js';
+import {ElevationBlocks,blockSampler} from './elevation-blocks.js';
 import {loadVectors} from './vectors.js';
 import {readingStretch} from '../gen/roads/network.js';
-import {computeWorldOrigin,geoBounds,overlaps,toGeo,wrapLongitude} from './geography.js';
+import {structureBoxes} from '../gen/roads/structures.js';
+import {computeWorldOrigin,geoBounds,overlaps,toGeo} from './geography.js';
 import {regionAt} from '../core/region.js';
 import {hashPoint} from '../core/rng.js';
 
@@ -24,11 +25,12 @@ export function latticeSampler({bounds:[w,n],side,step,heights}) {
 export class TileSource {
   constructor({onBytes=()=>{}}={}) {
     this.map=new MapSource(onBytes);
-    this.elevation=new ElevationSource(onBytes);
+    this.elevation=new ElevationBlocks(new ElevationSource(onBytes));
     this.imagery=new ImagerySource();
   }
 
-  async load(tx,tz,origin,signal) {
+  /** early(partial): called once streets and ground are known, while pictures are still on the way. */
+  async load(tx,tz,origin,signal,{early=null}={}) {
     const bounds=tileBounds(tx,tz),padded=[bounds[0]-HALO,bounds[1]-HALO,bounds[2]+HALO,bounds[3]+HALO];
     const context={signal,count(){}};
     const side=(TILE+2*HALO)/DEM_STEP+1;
@@ -43,32 +45,21 @@ export class TileSource {
       for (let bx=Math.floor(padded[0]/BLOCK);bx<=Math.floor((padded[2]-.01)/BLOCK);bx++) want(bx,bz);
     const [vectors,terrain]=await Promise.all([
       loadVectors(this.map,bounds,padded,origin,geoBounds(padded,origin),context),
-      this.elevation.load(padded,origin,context,side),
+      this.elevation.window(padded,origin,side,signal),
     ]);
     // Streets are read at their middle, which can lie in the next block.
-    for (const road of vectors.roads) if (overlaps(road.box,padded) && road.cls!=='service') for (const [x,z] of readingStretch(road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
+    for (const road of vectors.roads) if (overlaps(road.box,padded) && road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
+    early?.({bounds,origin,vectors,rawHeight:latticeSampler({bounds:padded,side,step:DEM_STEP,heights:terrain.heights})});
+    // A deck is graded from abutment to abutment, so the ground under the whole of it is read.
+    const spans=[padded,...structureBoxes([...vectors.roads,...vectors.rails],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];
+    const far=blockSampler([...new Set((await Promise.all(spans.map(box=>this.elevation.cover(box,origin,signal)))).flat())]);
     const images=await Promise.all(blocks.values());
-    if (terrain.missing===terrain.heights.length) await coarseTerrain(terrain,padded,side,origin,signal);
-    const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.elevation,errors:terrain.errors,missing:terrain.missing};
+    const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing};
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
     return {key:`${tx},${tz}`,tx,tz,bounds,padded,origin,seed:hashPoint(tx*64,tz*64,7),region:regionAt(lat,lon),
-      vectors,dem,rawHeight:latticeSampler(dem),imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
+      vectors,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
       imagery:imagerySampler(images)};
   }
-}
-
-// The survey can be down or absent. A coarse real hill beats a flat guess.
-async function coarseTerrain(terrain,[w,n],side,origin,signal) {
-  const coords=new Float64Array(side*side*2);
-  for (let r=0;r<side;r++) for (let c=0;c<side;c++) {
-    const [lat,lon]=toGeo(w+c*DEM_STEP,n+r*DEM_STEP,origin);
-    coords[(r*side+c)*2]=wrapLongitude(lon);coords[(r*side+c)*2+1]=lat;
-  }
-  try {
-    terrain.heights.set(await terrariumHeights(coords,14,signal));
-    terrain.elevation='coarse worldwide terrain';
-    terrain.missing=0;
-  } catch {signal.throwIfAborted();}
 }
 
 export {computeWorldOrigin};

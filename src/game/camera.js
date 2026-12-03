@@ -7,9 +7,13 @@ import {segmentHit,groundHit} from './physics/shapes.js';
 const DRIVE_VIEWS=['chase','hood','cockpit'];
 const normal={nx:0,ny:0,nz:0};
 
-/** How far along a -> b the camera may go (0..1). Buildings and ground block; trunks and posts do not. */
+/** How far along a -> b the camera may go (0..1). Buildings, decks and ground block; trunks and posts do not. */
 export function clearFraction(world,a,b,radius=.3) {
   const length=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z) || 1;
+  if (world.raycast && world.solids.indexed(a.x,a.z)) {
+    const h=world.raycast(a.x,a.y,a.z,(b.x-a.x)/length,(b.y-a.y)/length,(b.z-a.z)/length,length+radius,{posts:false,sheer:false});
+    return h?Math.max(.06,Math.min(1,(h.t-radius)/length)):1;
+  }
   let t=1;
   for (const c of world.colliders((a.x+b.x)/2,(a.z+b.z)/2,length/2+1) ?? []) {
     if (c.type!=='prism' || c.kind==='fence') continue;
@@ -63,16 +67,18 @@ export function createCameraRig(camera,world) {
     const yaw=followYaw+look.orbit;
     const acc=clamp((s.accel[0]*Math.sin(head)+s.accel[2]*Math.cos(head)),-14,14);
     lastAccel=damp(lastAccel,acc,4,dt);
-    dist=damp(dist,(5.9+1.0*smoothstep(8,50,speed)+lastAccel*.035)*zoom,5,dt);
+    const big=(car.spec?.length ?? 4.5)/4.5;
+    dist=damp(dist,(5.9*Math.pow(big,.9)+1.0*smoothstep(8,50,speed)+lastAccel*.035)*zoom,5,dt);
     ySmooth=ySmooth===null?s.y:damp(ySmooth,s.y,s.airTime>.1?5:11,dt);
     ySmooth=clamp(ySmooth,s.y-.45,s.y+.45);
-    pivot.set(s.x,ySmooth+1.0,s.z);
+    const tall=Math.max(0,(car.spec?.height ?? 1.4)-1.5);
+    pivot.set(s.x,ySmooth+1.0+tall*.55,s.z);
     const p=look.pitch,cp=Math.cos(p);
     want.set(pivot.x-Math.sin(yaw)*cp*dist,pivot.y+Math.sin(p)*dist+.12,pivot.z-Math.cos(yaw)*cp*dist);
     const free=clearFraction(world,pivot,want,.32);
     boom=free<boom?damp(boom,free,26,dt):damp(boom,free,2.6,dt);
     pos.lerpVectors(pivot,want,boom);
-    target.set(s.x+Math.sin(head)*.5,ySmooth+.72+.1*(1-boom),s.z+Math.cos(head)*.5);
+    target.set(s.x+Math.sin(head)*.5,ySmooth+.72+tall*.4+.1*(1-boom),s.z+Math.cos(head)*.5);
     m.lookAt(pos,target,up);
     quat.setFromRotationMatrix(m);
     fov=damp(fov,baseFov-2+13*smoothstep(8,62,speed),3,dt);
@@ -80,7 +86,7 @@ export function createCameraRig(camera,world) {
   }
   function inCar(dt,car) {
     const s=car.view,cock=driveView==='cockpit',A=car.car.axes;
-    const x=cock?car.model.eye.x:0,y=cock?car.model.eye.y:.44,z=cock?car.model.eye.z:1.22;
+    const hood=car.model.hood,x=cock?car.model.eye.x:hood?.x ?? 0,y=cock?car.model.eye.y:hood?.y ?? .44,z=cock?car.model.eye.z:hood?.z ?? 1.22;
     pos.set(s.x+A[0]*x+A[3]*y+A[6]*z,s.y+A[1]*x+A[4]*y+A[7]*z,s.z+A[2]*x+A[5]*y+A[8]*z);
     carQ.set(s.qx,s.qy,s.qz,s.qw).multiply(flip);
     q.setFromEuler(e.set(-look.pitch+(cock?-.02:-.06),look.orbit,0,'YXZ'));

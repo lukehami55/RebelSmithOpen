@@ -52,6 +52,10 @@ export function growSides(tile,f,{ends,sides}) {
 
 /** Guess what an unlabelled small paved pitch is. */
 function guessSport(tile,p,f) {
+  const long=f.hu*2,wide=f.hv*2;
+  // Painted lines traced alone give their game away by size.
+  if (Math.abs(long-13.41)<1.1 && Math.abs(wide-6.1)<.8) return 'pickleball';
+  if (Math.abs(long-23.77)<1.6 && Math.abs(wide-10.97)<1.5) return 'tennis';
   if (!tile.imagery) return null;
   const look=patch(tile,f,f.hu*.8,f.hv*.8,1)?.tone(()=>true),L=f.hu*2,W=f.hv*2;
   if (!look || look.ndvi>.12) return null;
@@ -69,7 +73,7 @@ function readPad(tile,p) {
   if (sport==='tennis' && f.hu*2<17) sport='pickleball';
   if (sport==='volleyball' && (/sand/.test(p.surface) || sandy(tile,f))) sport='beachvolleyball';
   const overlay=sport==='tennis' && tags.includes('pickleball')?'pickleball':null;
-  return {id:String(p.id),p,f,sport,overlay,surface:/sand/.test(p.surface)?'sand':/clay/.test(p.surface)?'clay':/asphalt/.test(p.surface)?'asphalt':'',bare:isBare(sport,f)};
+  return {id:String(p.id),p,f,sport,overlay,lit:Boolean(p.lit),surface:/sand/.test(p.surface)?'sand':/clay/.test(p.surface)?'clay':/asphalt/.test(p.surface)?'asphalt':'',bare:isBare(sport,f)};
 }
 function sandy(tile,f) {
   const t=tile.imagery && patch(tile,f,f.hu*.7,f.hv*.7,.8)?.tone(()=>true);
@@ -122,7 +126,7 @@ export function readCourts(tile,pitches) {
     const min=item.sport==='basketball'?.9:c.side*.7,e=item.sport==='basketball'?[.9,3]:[c.end*.75,c.end*1.2],s=[min,Math.max(min,c.side*1.4)];
     const clamp=(x,[a,b])=>Math.max(a,Math.min(b,x)),side=[clamp(g[0],e),clamp(g[1],e),clamp(g[2],s),clamp(g[3],s)];
     const frame=core.shift((side[1]-side[0])/2,(side[3]-side[2])/2,core.hu+(side[0]+side[1])/2,core.hv+(side[2]+side[3])/2);
-    pads.push({id:item.id,sport:item.sport,frame,courts,surface:item.surface,overlay:item.overlay});
+    pads.push({id:item.id,sport:item.sport,frame,courts,surface:item.surface,overlay:item.overlay,lit:group.some(g=>g.lit)});
   }
   for (const item of items) {
     if (item.bare) continue;
@@ -133,7 +137,7 @@ export function readCourts(tile,pitches) {
       if (!best || score>best.score) best={layout,frames,score};
     }
     const tight=areaOf({outer:item.p.outer,holes:[]})/(f.hu*f.hv*4)<.93;
-    pads.push({id:item.id,sport,frame:f,outline:tight?item.p.outer:null,courts:best.frames.map(frame=>({frame,sport})),surface:item.surface,overlay:item.overlay});
+    pads.push({id:item.id,sport,frame:f,outline:tight?item.p.outer:null,courts:best.frames.map(frame=>({frame,sport})),surface:item.surface,overlay:item.overlay,lit:item.lit});
   }
   const done=[];
   for (const pad of pads) {

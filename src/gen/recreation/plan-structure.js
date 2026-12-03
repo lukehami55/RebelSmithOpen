@@ -6,8 +6,8 @@ export const PITCH=1.2;
 const DIRS=[[0,1],[1,0],[0,-1],[-1,0]];
 /** Plan reach beyond a deck edge and half width of what hangs there (for a 1.2 m deck). */
 export const HANGERS={
-  slideStraight:{reach:2.5,half:.3,down:true,low:.6},slideDouble:{reach:2.5,half:.6,down:true,low:.6},slideSpiral:{reach:1.85,half:1.1,down:true,low:1.15},slideTube:{reach:2.55,half:.42,down:true,low:1.15},
-  stairs:{reach:1.5,half:.5,up:true,low:.4},climbWall:{reach:.5,half:.5,up:true,low:.7},climbNet:{reach:1.05,half:.5,up:true,low:.7},climbArch:{reach:1.3,half:.4,up:true,low:.7},firePole:{reach:.75,half:.3,up:true,low:1.1},
+  slideStraight:{reach:2.5,half:.36,down:true,low:.6},slideWave:{reach:2.5,half:.36,down:true,low:.9},slideDouble:{reach:2.5,half:.66,down:true,low:.6},slideSpiral:{reach:1.98,half:1.16,down:true,low:1.15},slideTube:{reach:2.6,half:.46,down:true,low:1.15},
+  stairs:{reach:1.5,half:.5,up:true,low:.4},climbWall:{reach:.5,half:.5,up:true,low:.7},climbNet:{reach:1.05,half:.5,up:true,low:.7},climbArch:{reach:1.3,half:.44,up:true,low:.7},podSteps:{reach:1.75,half:.55,up:true,low:.9},firePole:{reach:.9,half:.34,up:true,low:1.1},
 };
 const key=(i,j)=>`${i},${j}`;
 
@@ -37,7 +37,7 @@ function draw({decks:count,aspect=1.6,toddler=false,shaded=false,random,limit=nu
     const deck={i,j,h:Math.round(h*10)/10};
     decks.push(deck);
     at.set(key(i,j),deck);
-    if (hop===2) {taken.add(key(from.i+di,from.j+dj));bridges.push({i:from.i+di,j:from.j+dj,dir:DIRS.findIndex(d=>d[0]===di && d[1]===dj),h:from.h});}
+    if (hop===2) {taken.add(key(from.i+di,from.j+dj));bridges.push({i:from.i+di,j:from.j+dj,dir:DIRS.findIndex(d=>d[0]===di && d[1]===dj),h:from.h,tunnel:random()<.3});}
   }
   const bridged=(d,k)=>bridges.some(b=>(b.dir%2===k%2) && d.i+DIRS[k][0]===b.i && d.j+DIRS[k][1]===b.j && b.h===d.h);
   const free=[];
@@ -73,14 +73,16 @@ function draw({decks:count,aspect=1.6,toddler=false,shaded=false,random,limit=nu
   };
   const low=shuffled.slice().sort((a,b)=>a.h-b.h),high=shuffled.slice().sort((a,b)=>b.h-a.h);
   give(['stairs'],low);
-  give(toddler?['slideStraight','slideDouble']:random()<.5?['slideSpiral','slideStraight']:['slideTube','slideDouble','slideStraight'],high);
-  const ups=toddler?['climbArch','climbWall']:['climbWall','climbNet','climbArch','firePole'],downs=toddler?['slideStraight']:['slideStraight','slideDouble','slideSpiral','slideTube'];
+  give(toddler?['slideStraight','slideDouble']:random()<.5?['slideSpiral','slideStraight']:['slideTube','slideDouble','slideWave','slideStraight'],high);
+  const ups=toddler?['climbArch','climbWall']:['climbWall','climbNet','climbArch','podSteps','firePole'],downs=toddler?['slideStraight']:['slideWave','slideStraight','slideDouble','slideSpiral','slideTube'];
   for (let k=1;k<count;k++) {
     if (k%2) give([ups[Math.floor(random()*ups.length)],...ups],shuffled);
     else give([downs[Math.floor(random()*downs.length)],...downs],high);
   }
-  for (const e of free) e.piece ??= random()<.34?'panel':'rail';
-  if (!shaded) decks.forEach((d,k)=>{d.roof=random()<(k===0?.8:.35)?(random()<.6?'roofPeak':'roofBarrel'):null;});
+  for (const e of free) e.piece ??= random()<.3?'panel':random()<.12?'beadPanel':'rail';
+  // One set carries one kind of roof.
+  const roof=['roofPeak','roofPeak','roofBarrel','roofLeaf'][Math.floor(random()*4)];
+  if (!shaded) decks.forEach((d,k)=>{d.roof=random()<(k===0?.85:.4)?roof:null;});
   const box={u0:Infinity,v0:Infinity,u1:-Infinity,v1:-Infinity};
   const extend=(x0,y0,x1,y1)=>{box.u0=Math.min(box.u0,x0);box.v0=Math.min(box.v0,y0);box.u1=Math.max(box.u1,x1);box.v1=Math.max(box.v1,y1);};
   for (const [i,j] of cells) extend(i*PITCH-.66,j*PITCH-.66,i*PITCH+.66,j*PITCH+.66);
@@ -96,12 +98,12 @@ export function structurePieces(s,f,scheme) {
     out.push({kind:'play.posts',x,z,yaw,sy:d.roof?d.h+2.05:d.h+1.12,variant:scheme},{kind:'play.deck',x,z,yaw,dy:d.h,variant:scheme,box:[.62,.62],h:d.h+1});
     if (d.roof) out.push({kind:'play.'+d.roof,x,z,yaw:dirYaw(0),dy:d.h+2.05,variant:scheme});
   }
-  for (const b of s.bridges) {const [x,z]=f.at(b.i*PITCH,b.j*PITCH);out.push({kind:'play.bridge',x,z,yaw:dirYaw(b.dir),dy:b.h,variant:scheme});}
+  for (const b of s.bridges) {const [x,z]=f.at(b.i*PITCH,b.j*PITCH);out.push({kind:b.tunnel?'play.tunnel':'play.bridge',x,z,yaw:dirYaw(b.dir),dy:b.h,variant:scheme});}
   for (const e of s.edges) {
     const [a,b]=DIRS[e.dir],[x,z]=f.at((e.i+a/2)*PITCH,(e.j+b/2)*PITCH),yaw=dirYaw(e.dir),hang=HANGERS[e.piece],k=e.h/1.2;
     if (hang) {
       out.push({kind:'play.'+e.piece,x,z,yaw,sy:k,sz:hang.down || e.piece==='stairs'?k:1,variant:scheme});
-      if (hang.down || e.piece!=='stairs') out.push({kind:'play.arch',x,z,yaw,dy:e.h,variant:scheme});
+      if (!hang.down && /climbNet|climbArch|firePole/.test(e.piece)) out.push({kind:'play.arch',x,z,yaw,dy:e.h,variant:scheme});
     } else out.push({kind:'play.'+e.piece,x,z,yaw,dy:e.h,variant:scheme});
   }
   return out;

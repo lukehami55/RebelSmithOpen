@@ -6,6 +6,7 @@ import {createSun} from './render/sun.js';
 import {loadGroundTextures} from './render/textures.js';
 import {createGroundMaterials} from './render/ground-materials.js';
 import {createWaterMaterial} from './render/water.js';
+import {createWaterMaterials,createWaterPrototypes} from './gen/water/prototypes.js';
 import {createView} from './render/view.js';
 import {Instancer} from './render/instancer.js';
 import {createProps} from './render/props.js';
@@ -14,11 +15,13 @@ import {createBuildingKinds} from './gen/buildings/prototypes.js';
 import {createRecreationMaterials} from './gen/recreation/materials.js';
 import {createRecreationPrototypes,pieceFactories} from './gen/recreation/pieces.js';
 import {createYardPrototypes} from './gen/yards/pieces.js';
+import {createRailKinds,createRailMaterials} from './gen/rails/materials.js';
 import {createVegetationPrototypes} from './gen/vegetation/prototypes.js';
 import {VegetationLod} from './gen/vegetation/lod.js';
 import {createGrass} from './gen/vegetation/grass.js';
 import {env} from './render/environment.js';
 import {createLamps} from './render/lamps.js';
+import {createWaterLife} from './game/water/life.js';
 import {World} from './world/world.js';
 import {Horizon} from './world/horizon.js';
 import {createGame} from './game/index.js';
@@ -52,7 +55,7 @@ shell.start();
 const sky=await createSky(renderer,scene,{url:`${base}assets/sky/daylight.hdr`});
 const sun=createSun(scene,sky.light.direction,tier.shadows);
 const ground=createGroundMaterials(await loadGroundTextures(renderer,`${base}assets/ground/`));
-const materials={water:createWaterMaterial(time),...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
+const materials={...createRailMaterials(),water:createWaterMaterial(time),...createWaterMaterials(time),...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
 const props=createProps(),pieces=pieceFactories();
 const plants=new VegetationLod({scene,prototypes:await createVegetationPrototypes({renderer,quality:settings.quality,base:`${base}assets/vegetation/`})});
 plants.setHorizon(tier.radius-150,tier.radius-10);
@@ -94,7 +97,7 @@ function turnHour(dt,now) {
 }
 addEventListener('keydown',event=>{if (event.code==='KeyT' && state==='play' && !event.repeat && !/INPUT|SELECT/.test(event.target.tagName)) nextHour();});
 const parked=new Map();
-const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(materials),...createRecreationPrototypes(pieces),...createYardPrototypes(pieces)},{
+const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(materials),...createRecreationPrototypes(pieces),...createYardPrototypes(pieces),...createRailKinds(),...createWaterPrototypes(time)},{
   'car.parked':{
     add(key,packet) {if (!parked.has(key)) parked.set(key,[]);parked.get(key).push(game.fleet.addPacket(packet));},
     remove(key) {for (const group of parked.get(key) ?? []) game.fleet.removePacket(group);parked.delete(key);},
@@ -115,6 +118,7 @@ game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:setting
   units:'imperial',onPause:pause}});
 shell.setControls([...game.controls.map(([action,controller,keyboard])=>({action,controller,keyboard})),{action:'Time of day',controller:'',keyboard:'T'}]);
 if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();
+const life=createWaterLife({scene,world,camera,assets:game.assets,fx:game.waterFx,time});
 let modelsReady=false;
 game.ready.then(()=>{modelsReady=true;},error=>{console.error(error);modelsReady=true;});
 
@@ -128,6 +132,7 @@ function open(next) {
   game.setPaused(true);
   shell.loading(next);
   model.clear();
+  life.reset();
   document.title=`${next.name} | RebelSmith OpenWorld`;
   world.open(origin);
   horizon.open();
@@ -227,6 +232,7 @@ function draw() {
   sun.update(focus,forward,world.castersDirty || instancer.changed);
   world.castersDirty=instancer.changed=false;
   sky.dome.position.copy(camera.position);
+  life.update(frameTime);
   lamps.update(camera,frameTime);
   plants.update(camera,time.value);
   grass.update(camera,time.value);

@@ -11,8 +11,11 @@
 import * as THREE from 'three';
 import {buildBody,SPECS,TYPES} from './bodies.js';
 import {buildWheel} from './wheel.js';
+import {splitDoor} from './doors.js';
+import {WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
+import {env} from '../../render/environment.js';
 import {STRIDE} from '../../core/packets.js';
-import {clamp,damp} from '../core/math.js';
+import {clamp,damp,smoothstep} from '../core/math.js';
 
 export {TYPES,SPECS};
 // in start, in end, out start, out end (metres from the camera)
@@ -32,8 +35,13 @@ export function randomType(random) {
   return r<.34?'sedan':r<.64?'suv':r<.8?'pickup':r<.92?'hatch':r<.97?'van':'truck';
 }
 
-function geometryOf(shell) {
-  const g=new THREE.BufferGeometry(),a=shell.arrays();
+function geometryOf(shell,spec=null) {
+  const g=new THREE.BufferGeometry(),a=shell.arrays(),edge=new Int8Array(a.position.length/3*2);
+  if (spec) for (let k=0;k<edge.length/2;k++) {
+    const x=a.position[k*3],z=a.position[k*3+2],back=spec.cargo?spec.cargo[0]:spec.rear;
+    edge[k*2]=Math.round(clamp(z>0?z/spec.front:-z/back,-1,1)*127);edge[k*2+1]=Math.round(clamp(x/(spec.width/2),-1,1)*127);
+  }
+  g.setAttribute('aEdge',new THREE.BufferAttribute(edge,2,true));
   g.setAttribute('position',new THREE.BufferAttribute(a.position,3));
   g.setAttribute('normal',new THREE.BufferAttribute(a.normal,3,true));
   g.setAttribute('aColor',new THREE.BufferAttribute(a.color,4,true));
@@ -43,35 +51,51 @@ function geometryOf(shell) {
 }
 
 /** Vehicle surface material. `uniforms` {uViewer, uTime} are shared by every tier. */
-export function vehicleMaterial(uniforms,band) {
+export function vehicleMaterial(uniforms,band,{wheel=false}={}) {
   const m=new THREE.MeshStandardMaterial({roughness:1,metalness:1,envMapIntensity:1});
+  if (wheel) m.defines={...m.defines,WHEEL:1};
   const uBand={value:new THREE.Vector4(...band)};
   m.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,uniforms,{uBand});
+    Object.assign(shader.uniforms,uniforms,{uBand,uNight:env.uNight});
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
-      attribute vec4 aColor;attribute vec3 aSurf;attribute vec3 aPaint;attribute vec4 aLights;
+      attribute vec4 aColor;attribute vec3 aSurf;attribute vec3 aPaint;attribute vec4 aLights;attribute vec4 aWear;attribute vec2 aEdge;
       uniform vec3 uViewer;uniform float uTime;
-      varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;`)
+      varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;varying vec4 vWear;varying vec3 vAt;varying vec2 vEdge;
+      ${WEAR_VERTEX}`)
       .replace('#include <begin_vertex>',`#include <begin_vertex>
-      vBody=aColor;vPaint=aPaint;vSurf=aSurf.xy/255.;
+      vBody=aColor;vPaint=aPaint;vSurf=aSurf.xy/255.;vWear=aWear;vAt=position;vEdge=aEdge;
+      #ifndef WHEEL
+      transformed=wearCrush(transformed,aEdge,aWear);
+      #endif
       vDist=distance((modelMatrix*instanceMatrix)[3].xyz,uViewer);
       float kind=aSurf.z,blink=smoothstep(-.25,.25,sin(uTime*8.6));
       float left=step(aLights.z,-.5)+step(1.5,aLights.z),right=step(.5,aLights.z);
       vGlow=kind<.5?vec3(0.):kind<1.5?vec3(1.,.93,.82)*5.*aLights.x:kind<2.5?vec3(1.,.008,.006)*(.3*aLights.x+1.15*aLights.y):
         kind<3.5?vec3(1.,.3,.01)*1.7*blink*left:kind<4.5?vec3(1.,.3,.01)*1.7*blink*right:vec3(1.,.97,.92)*2.2*aLights.w;`);
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
-      uniform vec4 uBand;
-      varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;`)
+      uniform vec4 uBand;uniform float uNight;
+      varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;varying vec4 vWear;varying vec3 vAt;varying vec2 vEdge;
+      ${WEAR_FRAGMENT}`)
       .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
       float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
       if (dither>=clamp((vDist-uBand.x)/(uBand.y-uBand.x),0.,1.) || dither<clamp((vDist-uBand.z)/(uBand.w-uBand.z),0.,1.)) discard;`)
       .replace('#include <color_fragment>',`vec3 base=vBody.rgb*vBody.rgb;
-      diffuseColor.rgb=mix(base,vPaint*base,vBody.a);`)
-      .replace('#include <roughnessmap_fragment>','float roughnessFactor=vSurf.x;')
-      .replace('#include <metalnessmap_fragment>','float metalnessFactor=vSurf.y;')
-      .replace('#include <emissivemap_fragment>','totalEmissiveRadiance=vGlow;');
+      diffuseColor.rgb=mix(base,vPaint*base,vBody.a);
+      float bodyRough=vSurf.x,bodyMetal=vSurf.y;
+      #ifdef WHEEL
+      // Spokes smear into a disc before they can strobe.
+      float rim=1.-smoothstep(.6,.69,length(vAt.yz));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.108,.112),rim*vWear.x);
+      bodyRough=mix(bodyRough,.55,rim*vWear.x);bodyMetal*=1.-.6*rim*vWear.x;
+      if (vWear.w>.001) {float m=0.;wearSurface(vAt*.4,vec2(0.),vec4(0.,0.,0.,vWear.w),false,diffuseColor.rgb,bodyRough,m);}
+      #else
+      if (dot(vWear,vWear)>1e-6) wearSurface(vAt,vEdge,vWear,vBody.a<.01 && vSurf.x<.09 && vBody.r<.2,diffuseColor.rgb,bodyRough,bodyMetal);
+      #endif`)
+      .replace('#include <roughnessmap_fragment>','float roughnessFactor=bodyRough;')
+      .replace('#include <metalnessmap_fragment>','float metalnessFactor=bodyMetal;')
+      .replace('#include <emissivemap_fragment>','totalEmissiveRadiance=vGlow*(1.-smoothstep(.2,.5,vWear.w))*(1.+uNight*.8);');
   };
-  m.customProgramCacheKey=()=>'game-vehicle';
+  m.customProgramCacheKey=()=>'game-vehicle-2'+(wheel?'w':'');
   return m;
 }
 
@@ -83,6 +107,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     if (paint) {
       g.setAttribute('aPaint',new THREE.InstancedBufferAttribute(new Float32Array(n*3),3));
       g.setAttribute('aLights',new THREE.InstancedBufferAttribute(new Float32Array(n*4),4));
+      g.setAttribute('aWear',new THREE.InstancedBufferAttribute(new Float32Array(n*4),4));
     }
     mesh=new THREE.InstancedMesh(g,material,n);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -91,7 +116,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     cap=n;
     if (old) {
       mesh.instanceMatrix.array.set(old.instanceMatrix.array);
-      if (paint) for (const k of ['aPaint','aLights']) g.attributes[k].array.set(old.geometry.attributes[k].array);
+      if (paint) for (const k of ['aPaint','aLights','aWear']) g.attributes[k].array.set(old.geometry.attributes[k].array);
       mesh.count=old.count;
       parent.remove(old);old.dispose();old.geometry.dispose();
     }
@@ -101,12 +126,13 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
   let n=0;
   return {
     begin() {n=0;},
-    push(matrix,car) {
+    push(matrix,car,wear=car.wear) {
       if (n>=cap) {mesh.count=n;make(cap*2);}
       mesh.instanceMatrix.array.set(matrix,n*16);
       if (paint) {
         mesh.geometry.attributes.aPaint.array.set(car.paint,n*3);
         mesh.geometry.attributes.aLights.array.set(car.lamps,n*4);
+        mesh.geometry.attributes.aWear.array.set(wear,n*4);
       }
       n++;
     },
@@ -115,7 +141,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
       if (!n) return;
       const flag=(a,size)=>{a.clearUpdateRanges();a.addUpdateRange(0,n*size);a.needsUpdate=true;};
       flag(mesh.instanceMatrix,16);
-      if (paint) {flag(mesh.geometry.attributes.aPaint,3);flag(mesh.geometry.attributes.aLights,4);}
+      if (paint) {flag(mesh.geometry.attributes.aPaint,3);flag(mesh.geometry.attributes.aLights,4);flag(mesh.geometry.attributes.aWear,4);}
     },
     get count() {return n;},
     dispose() {parent.remove(mesh);mesh.dispose();mesh.geometry.dispose();geometry.dispose();},
@@ -143,13 +169,14 @@ export function createFleet(scene,{scale=1}={}) {
   const uniforms={uViewer:{value:new THREE.Vector3()},uTime:{value:0}};
   const bands=Object.fromEntries(Object.entries(BANDS).map(([k,b])=>[k,b.map((v,i)=>k==='low' && i>1?v:v<0?v:v*scale)]));
   const materials=Object.fromEntries(Object.entries(bands).map(([k,b])=>[k,vehicleMaterial(uniforms,b)]));
+  const wheelMaterial=vehicleMaterial(uniforms,bands.near,{wheel:true});
   const proxyMaterial=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false});
   const tiers={},wheels={};
   let built=false;
   function build() {
     built=true;
     for (const type of TYPES) {
-      const g=d=>geometryOf(buildBody(type,d));
+      const g=d=>geometryOf(buildBody(type,d),SPECS[type]);
       const low=g('low'),proxy=low.clone();
       proxy.scale(.95,.965,.975);proxy.translate(0,.02,0);
       tiers[type]={near:instanced(group,g('near'),materials.near,24),mid:instanced(group,g('mid'),materials.mid,48),low:instanced(group,low,materials.low,128),
@@ -159,7 +186,7 @@ export function createFleet(scene,{scale=1}={}) {
     for (const type of TYPES) styleOf[SPECS[type].wheel]??=type;
     for (const style of FRONT_STYLES) if (styleOf[style]) {
       const shell=buildWheel({...SPECS[styleOf[style]],radius:1});
-      wheels[style]=instanced(group,geometryOf(shell),materials.near,96);
+      wheels[style]=instanced(group,geometryOf(shell),wheelMaterial,96);
     }
   }
   const contactMaterial=new THREE.MeshBasicMaterial({map:contactTexture(),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
@@ -172,31 +199,52 @@ export function createFleet(scene,{scale=1}={}) {
   const contact=instanced(group,new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),contactMaterial,96,{paint:false,receiveShadow:false});
   const cars=new Set();
 
+  const opened=new Map(),spins=new Float32Array(4);
+  /** Parts for a vehicle whose door is open: body without it, the door, and where it hangs. */
+  function parts(type) {
+    if (!opened.has(type)) {
+      const {body,door,hinge}=splitDoor(type);
+      opened.set(type,{body:instanced(group,geometryOf(body,SPECS[type]),materials.near,2),door:instanced(group,geometryOf(door),materials.near,2),hinge});
+    }
+    return opened.get(type);
+  }
   function pose(car) {
-    E.set(car.pitch || 0,car.yaw || 0,car.roll || 0);
-    M4.compose(V.set(car.x,car.y,car.z),Q.setFromEuler(E),ONE);
+    if (car.q) Q.set(car.q[0],car.q[1],car.q[2],car.q[3]); else Q.setFromEuler(E.set(car.pitch || 0,car.yaw || 0,car.roll || 0));
+    M4.compose(V.set(car.x,car.y,car.z),Q,ONE);
     M4.toArray(car.matrix);
   }
   function add({type='sedan',x=0,y=0,z=0,yaw=0,pitch=0,roll=0,paint=[.5,.5,.5],fixed=false}) {
     if (!SPECS[type]) type='sedan';
-    const car={type,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wheelAngle:0,steer:0,hidden:false,char:0,basePaint:paint};
+    const car={type,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,char:0,basePaint:paint};
     pose(car);
     cars.add(car);
     return car;
   }
   const remove=car=>cars.delete(car);
+  const taken=new Set(),spot=(x,z)=>`${Math.round(x*4)},${Math.round(z*4)}`;
+  /** Make a parked car its own: it leaves its packet for good and does not come back with its tile. */
+  function take(car) {
+    if (!car.parked) return car;
+    taken.add(spot(car.x,car.z));
+    const own=add({...car,fixed:false});
+    own.wear.set(car.wear);own.home=[car.x,car.z];own.steer=car.steer;
+    remove(car);
+    return own;
+  }
 
   /** Wheels for one vehicle near the camera. */
   function pushWheels(car) {
     const {spec}=car,list=wheels[spec.wheel],m=car.matrix;
+    spins[0]=smoothstep(16,42,Math.abs(car.spin));spins[3]=car.wear[3];
     for (let k=0;k<4;k++) {
+      if (car.lost>>k&1) continue;
       const front=k<2,side=k%2?-1:1,a=spec.axles[front?0:1];
       E.set(0,0,0);
       // Axle along x; the right-hand wheel is turned to face out, so it spins the other way.
       Q.setFromEuler(E.set(side>0?car.wheelAngle:-car.wheelAngle,(front?car.steer:0)+(side>0?0:Math.PI),0,'YXZ'));
-      W.compose(V.set(side*spec.track/2,spec.radius,a),Q,S3.setScalar(spec.radius));
+      W.compose(V.set(side*spec.track/2,car.hubs?car.hubs[k]:spec.radius,a),Q,S3.setScalar(spec.radius));
       M4.fromArray(m).multiply(W);
-      list.push(M4.elements,car);
+      list.push(M4.elements,car,spins);
     }
   }
   function update(camera,dt,time=0) {
@@ -210,6 +258,7 @@ export function createFleet(scene,{scale=1}={}) {
     uniforms.uTime.value=time%1000;
     for (const t of Object.values(tiers)) for (const l of Object.values(t)) l.begin();
     for (const l of Object.values(wheels)) l.begin();
+    for (const o of opened.values()) {o.body.begin();o.door.begin();}
     contact.begin();
     const end=bands.low[3];
     for (const car of cars) {
@@ -222,7 +271,15 @@ export function createFleet(scene,{scale=1}={}) {
         p[0]=damp(p[0],l.head,6,dt);p[1]=damp(p[1],l.brake,18,dt);p[2]=l.turn;p[3]=damp(p[3],l.reverse,10,dt);
       }
       const t=tiers[car.type];
-      if (d<bands.near[3]) {t.near.push(car.matrix,car);if (!car.noWheels) pushWheels(car);}
+      if (d<bands.near[3]) {
+        if (car.door>.005) {
+          const o=parts(car.type),h=o.hinge;
+          o.body.push(car.matrix,car);
+          M4.fromArray(car.matrix).multiply(W.makeRotationY(-car.door).setPosition(h[0],h[1],h[2]));
+          o.door.push(M4.elements,car);
+        } else t.near.push(car.matrix,car);
+        pushWheels(car);
+      }
       if (d>bands.mid[0] && d<bands.mid[3]) t.mid.push(car.matrix,car);
       if (d>bands.low[0]) t.low.push(car.matrix,car);
       t.shadow.push(car.matrix,car);
@@ -237,12 +294,15 @@ export function createFleet(scene,{scale=1}={}) {
     }
     for (const t of Object.values(tiers)) for (const l of Object.values(t)) l.end();
     for (const l of Object.values(wheels)) l.end();
+    for (const o of opened.values()) {o.body.end();o.door.end();}
     contact.end();
   }
   function addPacket(packet) {
     const list=[];
     for (let k=0;k<packet.count;k++) {
-      const o=k*STRIDE,d=packet.data,car=add({type:TYPES[Math.round(d[o+7])] ?? 'sedan',x:d[o],y:d[o+1],z:d[o+2],yaw:d[o+3],paint:[d[o+8],d[o+9],d[o+10]],fixed:true});
+      const o=k*STRIDE,d=packet.data;
+      if (taken.has(spot(d[o],d[o+2]))) continue;
+      const car=add({type:TYPES[Math.round(d[o+7])] ?? 'sedan',x:d[o],y:d[o+1],z:d[o+2],yaw:d[o+3],paint:[d[o+8],d[o+9],d[o+10]],fixed:true});
       // `extra` carries ground pitch in radians when the packet has it.
       if (d[o+11]) {car.pitch=d[o+11];pose(car);}
       car.parked=true;
@@ -250,14 +310,16 @@ export function createFleet(scene,{scale=1}={}) {
     }
     return list;
   }
-  return {group,add,remove,update,addPacket,pose,cars,bands,
+  return {group,add,remove,update,addPacket,pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),
     removePacket(list) {list.forEach(remove);},
     counts() {return Object.fromEntries(Object.entries(tiers).map(([k,t])=>[k,[t.near.count,t.mid.count,t.low.count]]));},
     /** Blacken and wreck a vehicle for good. */
-    wreck(car) {car.paint=[.02,.018,.017];car.lights.head=car.lights.brake=car.lights.turn=car.lights.reverse=0;car.lamps.fill(0);car.wrecked=true;},
+    wreck(car) {car.wear[3]=1;car.wear[0]=Math.max(car.wear[0],.45);car.wear[1]=Math.max(car.wear[1],.5);car.lights.head=car.lights.brake=car.lights.turn=car.lights.reverse=0;car.lamps.fill(0);car.wrecked=true;},
     dispose() {
       for (const t of Object.values(tiers)) for (const l of Object.values(t)) l.dispose();
       for (const l of Object.values(wheels)) l.dispose();
+      for (const o of opened.values()) {o.body.dispose();o.door.dispose();}
+      wheelMaterial.dispose();
       contact.dispose();scene.remove(group);
       Object.values(materials).forEach(m=>m.dispose());proxyMaterial.dispose();
     }};

@@ -45,7 +45,7 @@ export async function loadGroundTextures(renderer,base) {
   return {color:arrayTexture(color,SIZE,COLOR.length,{anisotropy}),normal:arrayTexture(normal,SIZE,NORMAL.length,{anisotropy})};
 }
 
-/** Cover classes of one tile or patch as a three-layer weight texture. */
+/** Cover of one tile (four layers) or distant patch (three): see gen/ground/cover.js and gen/vegetation/ground-marks.js. */
 export function coverTexture(data,size) {
-  return arrayTexture(data,size,3,{wrap:THREE.ClampToEdgeWrapping,anisotropy:2});
+  return arrayTexture(data,size,Math.round(data.length/(size*size*4)),{wrap:THREE.ClampToEdgeWrapping,anisotropy:2});
 }

@@ -3,8 +3,9 @@
 import {engineLoop,hornLoop,oneShot,pink,rotorLoop} from './audio/synth.js';
 import {clamp,lerp,smoothstep} from './core/math.js';
 
-const GAIN={shot:.62,dry:.4,reload:.42,rocket:.75,boom:1.15,incoming:.5,crash:.8,wood:.7,pole:.6,wall:.8,land:.75,ping:.3,thud:.3,stone:.35,hard:.34,grass:.36,gravel:.36,step_wood:.36,water:.4,door:.55,ignition:.6,body:.6,honk:.5,bump:.5,hiss:.3,tick:.3,confirm:.4,chirp1:.1,chirp2:.09,chirp3:.09};
-const REACH={shot:260,boom:900,rocket:320,incoming:700,crash:190,wood:150,pole:150,wall:170,honk:130,ping:70,thud:60,stone:60,body:60};
+const GAIN={magOut:.5,magIn:.62,tap:.4,bolt:.62,draw:.34,holster:.32,door_open:.5,glass:.6,crumble:1.25,crackle:.5,thump:.8,timber:.7,zap:.5,rustle:.4,splash:.75,stroke:.4,shot:.62,dry:.4,reload:.42,rocket:.75,boom:1.15,incoming:.5,crash:.8,wood:.7,pole:.6,wall:.8,land:.75,ping:.3,thud:.3,stone:.35,hard:.34,grass:.36,gravel:.36,step_wood:.36,water:.4,door:.55,ignition:.6,body:.6,honk:.5,bump:.5,hiss:.3,tick:.3,confirm:.4,chirp1:.1,chirp2:.09,chirp3:.09};
+const VOICE={four:[1.5,.62,.8],six:[1.22,.72,.9],eight:[1,1,1],diesel:[.52,.95,.55]}; // pitch, level, brightness
+const REACH={glass:170,crumble:950,crackle:75,thump:190,timber:150,zap:90,rustle:40,splash:130,door_open:30,shot:260,boom:900,rocket:320,incoming:700,crash:190,wood:150,pole:150,wall:170,honk:130,ping:70,thud:60,stone:60,body:60};
 
 export function createAudio({enabled=true,master=.8}={}) {
   let ctx=null,N=null,muted=!enabled,paused=false,level=master;
@@ -94,12 +95,12 @@ export function createAudio({enabled=true,master=.8}={}) {
     if (drive && !engineOn) {engineOn=true;startUp=st.quickStart?1:0;}
     if (!drive) engineOn=false;
     startUp=Math.min(1,startUp+dt/1.1);
-    const rpm=st.rpm,fire=rpm/60*4,k=fire/80,load=clamp(st.throttle+(st.boosting?.4:0),0,1),near=st.carDistance<40?1-st.carDistance/40:0,run=(drive?1:near*.0)*smoothstep(.4,1,startUp);
+    const [pitch,loud,bright]=VOICE[st.voice] ?? VOICE.eight,rpm=st.rpm,fire=rpm/60*4*pitch,k=fire/80,load=clamp(st.throttle+(st.boosting?.4:0),0,1),near=st.carDistance<40?1-st.carDistance/40:0,run=(drive && !st.dead?1:near*.0)*smoothstep(.4,1,startUp);
     const inside=st.inCar?.75:1,revs=clamp((rpm-800)/6000,0,1);
     set(N.on.s.playbackRate,k,.03);set(N.off.s.playbackRate,k,.03);
-    set(N.on.g.gain,run*inside*(.05+.3*load)*(.55+.55*revs));
-    set(N.off.g.gain,run*inside*(.22-.12*load)*(.6+.35*revs));
-    set(N.tone.frequency,(260+revs*2300+load*900)*(st.inCar?.5:1));
+    set(N.on.g.gain,run*loud*inside*(.05+.3*load)*(.55+.55*revs));
+    set(N.off.g.gain,run*loud*inside*(.22-.12*load)*(.6+.35*revs));
+    set(N.tone.frequency,(260+revs*2300+load*900)*(st.inCar?.5:1)*bright);
     set(N.intakeSrc.g.gain,run*load*revs*.28);set(N.intakeF.frequency,260+revs*900);
     set(N.whistle.g.gain,run*load*smoothstep(.3,.9,revs)*.35);set(N.whistleF.frequency,1500+revs*3600);
     const paved=st.paved?1:.35,contact=st.grounded?1:0;

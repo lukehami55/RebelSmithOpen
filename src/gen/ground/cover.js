@@ -3,23 +3,52 @@
 // No pixel colour leaves this module.
 import {createGrid,fillPolygon,distanceTo} from './raster.js';
 import {overlaps} from '../../data/geography.js';
+import {canopyOf} from '../vegetation/read.js';
 
 export const COVER=['lawn','dry','rough','forest','soil','gravel','sand','crop','mulch','marsh'];
 export const CLASS=Object.fromEntries(COVER.map((name,i)=>[name,i+1]));
 const UNKNOWN=0,SHADE=254,CANOPY=255;
 
 /** Per-tile calibration against surfaces the map already identifies. */
-function calibrate(imagery,bounds,isRoad) {
-  const road=[],open=[],lum=[],c=[0,0,0],[w,n,e,s]=bounds;
-  for (let z=n+2;z<s;z+=5) for (let x=w+2;x<e;x+=5) {
+function calibrate(imagery,bounds,isRoad,known=null) {
+  const road=[],open=[],lum=[],cast=[],c=[0,0,0],[w,n,e,s]=bounds;
+  const paving=(x,z,v,l)=>{road.push(v);if (l>60) cast.push((c[1]-c[0])/Math.max(40,c[0],c[1]));};
+  for (const [x,z] of known ?? []) {
+    const v=imagery.ndvi(x,z);
+    if (v!=null && imagery.color(x,z,c)) paving(x,z,v,c[0]*.3+c[1]*.59+c[2]*.11);
+  }
+  for (let z=n+2;z<s;z+=known?4:5) for (let x=w+2;x<e;x+=known?4:5) {
     const v=imagery.ndvi(x,z);
     if (v==null || !imagery.color(x,z,c)) continue;
     const l=c[0]*.3+c[1]*.59+c[2]*.11;
-    if (isRoad(x,z)) road.push(v);else {open.push(v);lum.push(l);}
+    if (isRoad?.(x,z)) paving(x,z,v,l);else {open.push(v);lum.push(l);}
   }
   const q=(list,f,fallback)=>list.length>30?list.toSorted((a,b)=>a-b)[Math.floor(list.length*f)]:fallback;
   const paved=q(road,.35,-.02),green=Math.max(paved+.16,q(open,.9,.25));
-  return {paved,green,bright:q(lum,.6,125)};
+  // Roads are grey: their tint is the photo's own cast.
+  return {paved,green,bright:q(lum,.6,125),cast:Math.max(-.06,Math.min(.06,q(cast,.5,0)))};
+}
+
+/**
+ * Calibration that neighbouring tiles share: read in a 128 m window round each tile corner (inside every
+ * neighbour's halo) and blended between corners, so one lawn is never two colours across a tile edge.
+ */
+function cornerCalibration(tile,[w,n,e,s]) {
+  const roads=[],{imagery,vectors}=tile,near=(x,z)=>x>w-70 && x<e+70 && z>n-70 && z<s+70;
+  for (const r of vectors.roads ?? []) {
+    if (r.bridge || r.tunnel || !r.points) continue;
+    for (let i=1;i<r.points.length;i++) {
+      const [ax,az]=r.points[i-1],[bx,bz]=r.points[i],l=Math.hypot(bx-ax,bz-az),k=Math.max(1,Math.ceil(l/4));
+      for (let q=0;q<k;q++) {const x=ax+(bx-ax)*q/k,z=az+(bz-az)*q/k;if (near(x,z)) roads.push([x,z]);}
+    }
+  }
+  const window=(cx,cz)=>calibrate(imagery,[cx-62,cz-62,cx+62,cz+62],null,roads.filter(([x,z])=>Math.abs(x-cx)<62 && Math.abs(z-cz)<62));
+  const c=[window(w,n),window(e,n),window(w,s),window(e,s)],keys=Object.keys(c[0]),out={};
+  return (x,z)=>{
+    const a=Math.max(0,Math.min(1,(x-w)/(e-w))),b=Math.max(0,Math.min(1,(z-n)/(s-n)));
+    for (const k of keys) out[k]=(c[0][k]*(1-a)+c[1][k]*a)*(1-b)+(c[2][k]*(1-a)+c[3][k]*a)*b;
+    return out;
+  };
 }
 
 /**
@@ -32,16 +61,17 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
   const condition=new Uint8Array(cols*rows).fill(region.arid?90:150);
   const base=region.arid?CLASS.gravel:CLASS.lawn;
   if (!imagery) {data.fill(base);mapped(tile,grid,base);return {grid,condition};}
-  const cal=calibrate(imagery,bounds,isRoad);
-  const lum=new Float32Array(cols*rows),veg=new Float32Array(cols*rows),warm=new Float32Array(cols*rows),chroma=new Float32Array(cols*rows),c=[0,0,0];
+  const inner=tile.bounds,shared=step<=1.01 && inner?cornerCalibration(tile,inner):null,whole=shared?null:calibrate(imagery,bounds,isRoad);
+  const calAt=shared ?? (()=>whole);
+  const lum=new Float32Array(cols*rows),veg=new Float32Array(cols*rows),warm=new Float32Array(cols*rows),fresh=new Float32Array(cols*rows),c=[0,0,0];
   for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
     const i=r*cols+k,x=w+(k+.5)*step,z=n+(r+.5)*step,v=imagery.ndvi(x,z);
     if (v==null || !imagery.color(x,z,c)) {veg[i]=NaN;continue;}
-    const max=Math.max(c[0],c[1],c[2]),min=Math.min(c[0],c[1],c[2]);
+    const max=Math.max(c[0],c[1],c[2]),cal=calAt(x,z);
     lum[i]=c[0]*.3+c[1]*.59+c[2]*.11;
     veg[i]=(v-cal.paved)/(cal.green-cal.paved);
     warm[i]=(c[0]-c[2])/Math.max(30,max);
-    chroma[i]=(max-min)/Math.max(30,max);
+    fresh[i]=(c[1]-c[0])/Math.max(40,max)-cal.cast;
   }
   // Local roughness separates mown turf from crowns and meadow.
   const texture=new Float32Array(cols*rows),reach=Math.max(1,Math.round(1.5/step));
@@ -50,30 +80,90 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
     for (let j=-reach;j<=reach;j++) for (let i=-reach;i<=reach;i++) {const l=lum[(r+j)*cols+k+i];m+=l;q+=l*l;t++;}
     texture[r*cols+k]=Math.sqrt(Math.max(0,q/t-(m/t)**2))/Math.max(40,m/t);
   }
+  // Near tiles share the plant kit's crown reading; the coarse far field judges by tone alone.
+  const canopy=step<=1.01 && tile.surfaceAt?canopyOf(tile):null,yard=tile.buildingDistance ?? null;
   const woods=createGrid(bounds,step,Uint8Array),fields=createGrid(bounds,step,Uint8Array),marsh=createGrid(bounds,step,Uint8Array),beach=createGrid(bounds,step,Uint8Array),homes=createGrid(bounds,step,Uint8Array);
   const fill=(list,target,value=1)=>{for (const p of list) if (overlaps(p.box,bounds)) fillPolygon(target,[p.outer,...p.holes],value);};
   fill(vectors.woods,woods);fill(vectors.farmland,fields);fill(vectors.wetland,marsh);fill(vectors.sand,beach);
-  fill(vectors.zones.filter(p=>p.subtype==='residential'),homes);
+  fill(vectors.zones.filter(p=>/residential|commercial|education|medical|recreation|park/.test(p.subtype)),homes);
   for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
     const i=r*cols+k,x=w+(k+.5)*step,z=n+(r+.5)*step;
     if (taken(x,z)) {data[i]=UNKNOWN;continue;}
-    const v=veg[i],l=lum[i];
+    const v=veg[i],l=lum[i],cal=calAt(x,z);
     if (Number.isNaN(v)) {data[i]=base;continue;}
-    condition[i]=Math.round(Math.max(0,Math.min(1,(v-.12)/.75))*255);
+    // Watered turf is both leafy in infrared and greener than it is red; straw is neither.
+    condition[i]=Math.round(Math.max(0,Math.min(1,.5*ramp(v,.3,.82)+.5*ramp(fresh[i],-.07,.075)))*255);
     if (beach.data[i]) {data[i]=CLASS.sand;continue;}
     if (marsh.data[i] && v>.2) {data[i]=CLASS.marsh;continue;}
     // Crowns hide what is under them; dark non-green cells are shade.
-    if (v>.5 && l<cal.bright*.74 && (texture[i]>.1 || l<cal.bright*.6)) {data[i]=CANOPY;continue;}
+    if (canopy) {
+      const q=canopy.grid.index(x,z);
+      if (q>=0 && canopy.seg.mask[q]) {data[i]=CANOPY;continue;}
+      // The rim of a crown and the shade it throws tell nothing of the turf.
+      if (q>=0 && (canopy.seg.score[q]>.36 || rim(canopy,x,z))) {data[i]=SHADE;continue;}
+    } else if (v>.5 && l<cal.bright*.74 && (texture[i]>.1 || l<cal.bright*.6)) {data[i]=CANOPY;continue;}
     if (l<cal.bright*.45) {data[i]=SHADE;continue;}
     if (fields.data[i]) {data[i]=v>.3?CLASS.crop:CLASS.soil;continue;}
-    if (v>.3) data[i]=texture[i]>.17 && !homes.data[i]?CLASS.rough:CLASS.lawn;
+    // In dry country only watered ground is lawn; a greyish green yard is stone with brush.
+    if (v>.3 && !(region.arid && (v<.36 || condition[i]<58))) data[i]=texture[i]>.15 && !homes.data[i] && (!yard || yard(x,z)>24)?CLASS.rough:CLASS.lawn;
     else if (region.arid) data[i]=v>.17?CLASS.dry:warm[i]>.3?CLASS.soil:l>cal.bright*1.25 && warm[i]>.2?CLASS.sand:CLASS.gravel;
     else if (warm[i]>.14 && l>70) data[i]=v>.1 || warm[i]<.3?CLASS.dry:CLASS.soil;
     else data[i]=v>.16?CLASS.dry:l>cal.bright*1.35?CLASS.gravel:CLASS.soil;
   }
+  margins(grid,region.arid);
+  settle(grid,condition);
   inherit(grid,woods,base);
   majority(grid);
   return {grid,condition};
+}
+
+function rim({grid,seg},x,z) {
+  for (const [a,b] of [[1.6,0],[-1.6,0],[0,1.6],[0,-1.6],[1.1,1.1],[-1.1,1.1],[1.1,-1.1],[-1.1,-1.1]]) {const q=grid.index(x+a,z+b);if (q>=0 && seg.mask[q]) return true;}
+  return false;
+}
+const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
+
+// Pixels beside walls and paving mix both: bare readings there are not believed unless they go on.
+function margins({data,cols,rows,step},arid) {
+  if (arid || step>1.01) return;
+  const src=data.slice(),R=2;
+  for (let r=R;r<rows-R;r++) for (let k=R;k<cols-R;k++) {
+    const i=r*cols+k,v=src[i];
+    if (v!==CLASS.soil && v!==CLASS.gravel && v!==CLASS.dry && v!==CLASS.sand) continue;
+    let edge=false,same=0;
+    for (let j=-R;j<=R;j++) for (let q=-R;q<=R;q++) {const t=src[i+j*cols+q];if (!t) edge=true;else if (t>=CLASS.dry && t!==CLASS.rough && t!==CLASS.forest && t<SHADE) same++;}
+    if (edge && same<17) data[i]=SHADE;
+  }
+}
+
+// Condition is read only where the turf itself is in the light; under crowns, in shade and on
+// paving it continues from around. A patch then has soft, natural edges instead of the photo's.
+function settle({data,cols,rows,step},condition) {
+  const R=Math.max(1,Math.round(2.4/step)),n=cols*rows;
+  let sum=new Float32Array(n),w=new Float32Array(n);
+  for (let i=0;i<n;i++) if (data[i]>0 && data[i]<SHADE) {sum[i]=condition[i];w[i]=1;}
+  const first=[box(sum,cols,rows,R),box(w,cols,rows,R)],far=[box(box(sum,cols,rows,R*4),cols,rows,R*4),box(box(w,cols,rows,R*4),cols,rows,R*4)];
+  for (let i=0;i<n;i++) {
+    const a=first[1][i],b=far[1][i],k=Math.min(1,a*3);
+    const near=a>.001?first[0][i]/a:0,wide=b>.0005?far[0][i]/b:140;
+    condition[i]=Math.round(near*k+wide*(1-k));
+  }
+  for (let pass=0;pass<1;pass++) box(Float32Array.from(condition),cols,rows,Math.max(1,R-1)).forEach((v,i)=>{condition[i]=v;});
+}
+function box(src,cols,rows,r) {
+  const tmp=new Float32Array(src.length),out=new Float32Array(src.length),n=2*r+1;
+  for (let j=0;j<rows;j++) {
+    const o=j*cols;
+    let s=0;
+    for (let k=-r;k<=r;k++) s+=src[o+Math.min(cols-1,Math.max(0,k))];
+    for (let i=0;i<cols;i++) {tmp[o+i]=s/n;s+=src[o+Math.min(cols-1,i+r+1)]-src[o+Math.max(0,i-r)];}
+  }
+  for (let i=0;i<cols;i++) {
+    let s=0;
+    for (let k=-r;k<=r;k++) s+=tmp[Math.min(rows-1,Math.max(0,k))*cols+i];
+    for (let j=0;j<rows;j++) {out[j*cols+i]=s/n;s+=tmp[Math.min(rows-1,j+r+1)*cols+i]-tmp[Math.max(0,j-r)*cols+i];}
+  }
+  return out;
 }
 
 // Where no imagery answered, maps still say something.
@@ -96,7 +186,7 @@ function inherit(grid,woods,base) {
       const x=i%cols;
       for (const j of [x>0?i-1:-1,x<cols-1?i+1:-1,i-cols,i+cols]) {
         if (j<0 || j>=data.length || data[j]<SHADE) continue;
-        data[j]=data[j]===CANOPY && (woods.data[j] && depth[j]>2 || depth[j]>5.5)?CLASS.forest:data[i];
+        data[j]=data[j]===CANOPY && (woods.data[j] && depth[j]>2 || depth[j]>3.6)?CLASS.forest:data[i];
         next.push(j);
       }
     }

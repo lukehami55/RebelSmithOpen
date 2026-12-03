@@ -6,8 +6,8 @@
 //   generateYards(tile)  {meshes, instances, colliders, meta}
 // Uses tile.buildingPlan.frontage when present (plan buildings before asking for regions).
 import {overlaps} from '../../data/geography.js';
-import {areaOf,boundsOf,cut,depthInside,insideShape} from '../recreation/geometry.js';
-import {recreationRegions} from '../recreation/index.js';
+import {areaOf,boundsOf,cut,depthInside,grow,insideShape,ringDistance,segmentDistance} from '../recreation/geometry.js';
+import {recreationPlan,recreationRegions} from '../recreation/index.js';
 import {readApron} from '../recreation/plan-pool.js';
 import {planeOf} from '../recreation/grade.js';
 import {blockerIndex,detectPools,lineEvidence,readHouses,readLots,readYard} from './read.js';
@@ -15,7 +15,7 @@ import {planFences} from './fences.js';
 import {planYard} from './plan.js';
 import {assembleYards} from './assemble.js';
 
-const cache=new WeakMap();
+const PAVED=new Set(['road','parking','driveway','sidewalk','path','water','court','pool']),cache=new WeakMap();
 export function yardPlan(tile) {
   if (!cache.has(tile)) cache.set(tile,make(tile));
   return cache.get(tile);
@@ -50,11 +50,21 @@ function make(tile) {
     const others=[...recBoxes,...kept].filter(k=>overlaps(k.box,box)).map(k=>k.g),parts=others.length && g.kind!=='pool'?cut(g,...others):[{outer:g.outer,holes:g.holes ?? []}];
     for (const p of parts) if (areaOf(p)>.8) {const q={kind:g.kind,outer:p.outer,holes:p.holes,finish:g.finish};kept.push({g:q,box:boundsOf(p.outer)});regions.push(q);}
   }
+  // Shared grounds have their own fence: no lot line runs through one, beside one or round one a second time.
+  const shared=recreationPlan(tile).recipes.filter(r=>r.kind==='pool' || r.kind==='court' || r.kind==='diamond' || r.kind==='fence' || r.kind==='dogPark' || r.kind==='arena' || r.kind==='cage');
+  const standing=shared.flatMap(r=>r.fences.flatMap(f=>f.spans.map(s=>({...s,box:boundsOf([s.a,s.b])}))));
+  const commons=recreationPlan(tile).recipes.filter(r=>r.kind==='pool' && r.outline).flatMap(r=>grow({outer:r.outline.outer,holes:[]},4)).map(g=>({...g,box:boundsOf(g.outer)}));
+  const doubled=(x,z)=>standing.some(s=>x>s.box[0]-2.6 && x<s.box[2]+2.6 && z>s.box[1]-2.6 && z<s.box[3]+2.6 && segmentDistance(x,z,s.a,s.b)<2.6) ||
+    commons.some(g=>x>g.box[0] && x<g.box[2] && z>g.box[1] && z<g.box[3] && insideShape(x,z,g));
+  // A building whose ground holds a shared pool is not a house with a back yard.
+  for (const h of houses) if (commons.some(g=>ringDistance(h.frame.x,h.frame.z,g.outer)<22)) h.shared=true;
   const hard=regions.filter(g=>g.kind!=='patio').map(g=>({...g,box:boundsOf(g.outer)}));
   const skip=(x,z)=>{
     const e=blocked(x,z);
     if (e && e.kind!=='path') return true;
-    if (tile.surfaceAt && ['road','parking','driveway','sidewalk','path','water'].includes(tile.surfaceAt(x,z))) return true;
+    if (doubled(x,z)) return true;
+    // A panel reaches a little either side of its middle.
+    if (tile.surfaceAt) for (const [a,b] of [[0,0],[.95,0],[-.95,0],[0,.95],[0,-.95]]) if (PAVED.has(tile.surfaceAt(x+a,z+b))) return true;
     return hard.some(g=>x>g.box[0] && x<g.box[2] && z>g.box[1] && z<g.box[3] && insideShape(x,z,g));
   };
   const fences=()=>planFences(houses,tile.region,{evidence:(a,b)=>lineEvidence(tile,a,b),skip});
@@ -80,7 +90,7 @@ export function generateYards(tile) {
     const s=tile.surfaceAt(p.x,p.z);
     return p.kind==='yard.driveHoop'?s==='ground':p.kind==='yard.cart'?s!=='road' && s!=='sidewalk':!['road','parking','driveway','sidewalk','path','water'].includes(s);
   });
-  const out=assembleYards([...plan.recipes,{kind:'fences',regions:[],paint:[],pieces:[],fences}],tile);
+  const out=assembleYards([...plan.recipes,{kind:'fences',id:tile.key,regions:[],paint:[],pieces:[],fences}],tile);
   out.meta={...out.meta,...plan.summary,fenced:plan.houses.filter(h=>h.fenced).length};
   return out;
 }

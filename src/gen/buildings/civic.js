@@ -6,12 +6,14 @@ import {solid,ridgeOf} from './roof.js';
 import {decompose} from './wings.js';
 import {gradeAlong} from './site.js';
 import {box,polygon,post} from './mesh.js';
-import {WALL,ROOF,FINISH,rgb,scale,mix} from './style.js';
+import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {groundAtFront,mainFront,docks,plinth} from './retail.js';
-import {signName,lettering} from './signs.js';
-import {area,centroid,orientedBox,frame as makeFrame} from './poly.js';
+import {lettering,ownName} from './signs.js';
+import {coverFrame,CLEAR} from './covers.js';
+import {placeSiteSign} from '../brands/site-sign.js';
+import {area,centroid} from './poly.js';
 import {stack} from './houseparts.js';
-import {emitPitch,measuredPitch,pitchedSolids,raisedDecks,wallTop} from './massroof.js';
+import {emitPitch,tintedPitch,measuredPitch,pitchedSolids,raisedDecks,wallTop} from './massroof.js';
 
 export function buildWarehouse(sink,p,tile) {
   const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=Math.max(groundAtFront(tile,edges,g)+.08,g.hi-.8);
@@ -59,17 +61,19 @@ function officeCorner(sink,e,{floor,top,random,seed,pal,p}) {
     else pane(sink,e.F,s,floor+.95+k*3.4,1.7,1.5,OPEN.punched,pal.frame,seed+i&255,.12);
   }
   box(sink.buf('bldgTrim'),e.F,s0+w/n*.5-1.5,s0+w/n*.5+1.5,floor+2.65,floor+2.85,0,1.2,scale(pal.wall,.4),[FINISH.metal,0],'b');
-  if (top-floor>4.6) lettering(sink,e.F,e.len/2,top-1.5,.7,signName(random,'co',p.b.name),[.06,.07,.08],e.len*.45,.06);
+  const ink=luminance(p.finish.colour)>.2?[.06,.07,.08]:[.8,.79,.75];
+  if (top-floor>4.6) lettering(sink,e.F,e.len/2,top-1.5,.7,ownName(p),ink,e.len*.45,.06);
+  if (p.number) lettering(sink,e.F,left?Math.min(e.len-1,s0+w+1):Math.max(1,s0-1),floor+2.4,.3,p.number,ink,1.8,.06);
 }
 
 /** Schools and civic blocks: brick, ribbon or punched windows, a taller gym or hall, marked entry. */
-export function buildCivic(sink,p,tile) {
+export function buildCivic(sink,p,tile,ctx) {
   const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=Math.max(groundAtFront(tile,edges,g)+.12,g.hi-.8);
-  const pitch=measuredPitch(p,floor),top=pitch?floor+pitch.eave:wallTop(p,floor),h=top-floor,A=Math.abs(area(ring)),{code,colour,trim,roof}=p.finish;
+  const full=wallTop(p,floor),pitch=measuredPitch(p,floor) ?? tintedPitch(p,full-floor),top=pitch?floor+pitch.eave:full,h=top-floor,A=Math.abs(area(ring)),{code,colour,trim,painted}=p.finish,roof=painted?{colour:painted,code:p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam}:p.finish.roof;
   const floors=Math.max(1,Math.min(p.massing.storeys,Math.round(h/3.2))),fh=(h-(pitch?.3:1))/floors;
-  if (pitch) emitPitch(sink,p,floor,pitch,{style:p.style,code,colour,seed});
+  if (pitch) emitPitch(sink,p,floor,pitch,{style:painted?{...p.style,roof:painted,roofCode:ROOF.seam}:p.style,code,colour,seed});
   else flatRoof(sink,{ring,holes:b.holes ?? [],y:top-.7,parapet:.7,code:roof.code,colour:roof.colour,coping:scale(trim,.75),seed,frame:reg.frame,inner:scale(colour,.8)});
-  if (!pitch) courtyards(sink,b.holes,{y0:g.lo-.4,floor,top:top-.7,code,colour,seed,facade:{floorH:fh,bay:2.8,style:7+(code===WALL.brick?16:0)}});
+  if (!pitch || pitch.partial) courtyards(sink,b.holes,{y0:g.lo-.4,floor,top:top-.7,code,colour,seed,facade:{floorH:fh,bay:2.8,style:7+(code===WALL.brick?16:0)}});
   const avoid=pitch?[]:raisedDecks(sink,p,{y0:top-.7,code,colour:scale(colour,.97),roof});
   if (A>1800 && p.kind==='school' && !p.obs?.good && !pitch) {
     // The gym rises out of the block.
@@ -96,8 +100,8 @@ export function buildCivic(sink,p,tile) {
         const hw=Math.min(w*.95,4.2),bt=sink.buf('bldgTrim');
         box(bt,e.F,s-hw,s+hw,floor+3.05,floor+3.5,0,3,trim,[FINISH.concrete,0],'b');
         for (const q of [-1,1]) box(bt,e.F,s+q*(hw-.4)-.22,s+q*(hw-.4)+.22,floor-.6,floor+3.06,2.3,2.75,colour,[FINISH.concrete,0],'ud');
-        const name=p.b.name || (p.kind==='school'?'SCHOOL':'');
-        if (name && h>4.6) lettering(sink,e.F,s,floor+3.75,.55,signName(random,'office',name),[.75,.73,.68],Math.min(e.len*.7,16),.07);
+        const name=ownName(p);
+        if (name && h>4.6) lettering(sink,e.F,s,floor+3.75,.55,name,[.75,.73,.68],Math.min(e.len*.7,16),.07);
         continue;
       }
       if ((p.kind==='school' && i%5===4) || random()<.04) continue;
@@ -113,10 +117,10 @@ export function buildCivic(sink,p,tile) {
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
 }
 
-export function buildChurch(sink,p,tile) {
+export function buildChurch(sink,p,tile,ctx) {
   const {reg,random,seed}=p;
   const dec=reg.orthogonal?decompose(reg.local):null;
-  if (!dec || dec.coverage<.9 || p.f.area>2200) return buildCivic(sink,p,tile);
+  if (!dec || dec.coverage<.9 || p.f.area>2200) return buildCivic(sink,p,tile,ctx);
   const g=gradeAlong(tile,reg.ring),floor=Math.max(g.mean+.3,g.hi-.5),place=placement(reg.frame,floor);
   const {code,colour}=p.finish.church;
   const style={...p.style,wall:colour,code,trim:rgb('#e6e2d8')};
@@ -188,38 +192,58 @@ export function buildBarn(sink,p,tile) {
   sink.colliders.push({type:'prism',ring:reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:floor+h+1,kind:'building'});
 }
 
-/** Open roofs: fuel canopies, carports, shelters. */
+/** Open roofs: fuel canopies, carports, shelters. Posts and islands come from covers.js, as the ground knows them. */
 export function buildCanopy(sink,p,tile) {
-  const {reg,random,seed}=p,ring=reg.ring,g=gradeAlong(tile,ring),A=Math.abs(area(ring)),fuel=p.fuel;
-  const h=p.massing.height,clear=fuel?Math.min(5,Math.max(4.5,h-.7)):A>60?3.3:2.6,y0=g.hi+clear-(fuel?.2:0),y1=y0+(fuel?.95:.32);
-  const colour=fuel?rgb('#e4e2dc'):rgb('#8a8378'),band=fuel?p.finish.band:colour;
-  const b=sink.buf('bldgTrim'),x=[FINISH.metal,0];
-  cap(sink.buf('bldgRoof'),ring,[],y1,p.finish.roof.colour,[p.finish.roof.code*256+seed],true,reg.frame);
-  cap(b,ring,[],y0,[.72,.72,.7],x,false);
-  for (const e of ringEdges(ring)) {
-    polygon(b,[e.F(0,y0,0),e.F(e.len,y0,0),e.F(e.len,y1,0),e.F(0,y1,0)],colour,null,x);
-    if (fuel) box(sink.buf('bldgTrim','all',false),e.F,0,e.len,y0+.28,y0+.62,0,.02,band,[FINISH.metal,0],'b');
+  const {reg}=p,ring=reg.ring,g=gradeAlong(tile,ring),A=Math.abs(area(ring)),fuel=p.fuel,look=p.finish.fuel,kind=fuel?'fuel':A>60?'shelter':'carport';
+  const h=p.massing.height,clear=fuel?Math.min(5,Math.max(4.5,h-.9)):CLEAR[kind],y0=g.hi+clear,y1=y0+(fuel?.95:.32);
+  const plain=rgb('#8a8378'),colour=fuel?look?.fascia ?? rgb('#e4e2dc'):plain,band=fuel?look?.stripe ?? p.finish.band:plain;
+  const b=sink.buf('bldgTrim'),x=[FINISH.metal,0],thin=sink.buf('bldgTrim','all',false),edges=ringEdges(ring);
+  cap(sink.buf('bldgRoof'),ring,[],fuel?y1-.14:y1,p.finish.roof.colour,[p.finish.roof.code*256+p.seed],true,reg.frame);
+  // The soffit is lit by its own lamps.
+  cap(b,ring,[],y0,fuel?[.5,.5,.48]:[.72,.72,.7],fuel?[FINISH.sign,0]:x,false);
+  for (const e of edges) {
+    polygon(b,[e.F(0,y0,0),e.F(e.len,y0,0),e.F(e.len,y1,0),e.F(0,y1,0)],colour,null,fuel?[FINISH.sign,0]:x);
+    if (!fuel) continue;
+    polygon(b,[e.F(e.len,y1-.14,-.02),e.F(0,y1-.14,-.02),e.F(0,y1,-.02),e.F(e.len,y1,-.02)],scale(colour,.7),null,x);
+    box(thin,e.F,0,e.len,y0+.04,y0+.34,0,.025,band,[FINISH.sign,0],'b');
+    if (look?.second) box(thin,e.F,0,e.len,y0+.36,y0+.48,0,.025,look.second,[FINISH.sign,0],'b');
   }
-  const o=orientedBox(ring),f=makeFrame(o.cx,o.cz,o.angle),cols=Math.max(fuel?2:2,Math.round(o.w/(fuel?8.5:5))),rows=o.d>(fuel?13:4)?2:1;
-  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
-    const u=o.w*((i+.5)/cols-.5)*(cols>1?1.02:1),v=rows===1?0:o.d*(j?.27:-.27),[px,pz]=f.world(u,v),gy=tile.height(px,pz);
-    const F=(s,y,q)=>{const [X,Z]=f.world(u+s,v+q);return [X,y,Z];},t=fuel?.24:.07;
-    box(b,F,-t,t,gy-.3,y0,-t,t,fuel?rgb('#d5d3cc'):colour,[FINISH.metal,0],'ud');
-    if (fuel) {
-      // Island with two dispensers.
-      box(b,F,-2.6,2.6,gy-.2,gy+.16,-.6,.6,rgb('#a7a39b'),[FINISH.concrete,0],'d');
-      for (const k of [-1.5,1.5]) {
-        box(b,F,k-.4,k+.4,gy+.16,gy+1.95,-.28,.28,rgb('#e6e4de'),[FINISH.paint,0],'d');
-        box(b,F,k-.4,k+.4,gy+1.1,gy+1.6,.28,.3,[.03,.03,.035],[FINISH.glass,0],'b');
-        box(b,F,k-.4,k+.4,gy+1.1,gy+1.6,-.3,-.28,[.03,.03,.035],[FINISH.glass,0],'f');
-        box(b,F,k-.4,k+.4,gy+1.65,gy+1.93,.28,.31,band,[FINISH.paint,0],'b');
-        box(b,F,k-.4,k+.4,gy+1.65,gy+1.93,-.31,-.28,band,[FINISH.paint,0],'f');
-        sink.colliders.push({type:'cylinder',x:f.world(u+k,v)[0],z:f.world(u+k,v)[1],r:.5,y0:gy,y1:gy+2,kind:'prop'});
-      }
-    }
+  const {f,posts,islands}=coverFrame(p),t=fuel?.22:.07;
+  for (const [px,pz] of posts) {
+    const [u,v]=f.local(px,pz),gy=tile.height(px,pz),F=(s,y,q)=>{const [X,Z]=f.world(u+s,v+q);return [X,y,Z];};
+    box(b,F,-t,t,gy-.3,y0,-t,t,fuel?rgb('#d5d3cc'):plain,x,'ud');
+    if (fuel) box(b,F,-t-.03,t+.03,gy-.1,gy+1.05,-t-.03,t+.03,scale(band,.8),x,'d');
     sink.colliders.push({type:'cylinder',x:px,z:pz,r:t*1.4,y0:gy-.3,y1:y0,kind:'post'});
   }
-  if (fuel) lettering(sink,ringEdges(ring).sort((m,n)=>n.len-m.len)[0].F,ringEdges(ring).sort((m,n)=>n.len-m.len)[0].len/2,y0+.24,.42,'FUEL',[.92,.91,.88],4,.05);
+  if (!fuel) return;
+  // Lamps in the soffit, and the name on the long sides.
+  const o=coverFrame(p).o,nu=Math.max(2,Math.round(o.w/4.6)),nv=Math.max(2,Math.round(o.d/4.6));
+  for (let j=0;j<nv;j++) for (let i=0;i<nu;i++) {
+    const u=o.w*((i+.5)/nu-.5),v=o.d*((j+.5)/nv-.5),P=(s,q)=>{const [X,Z]=f.world(u+s,v+q);return [X,y0-.02,Z];};
+    polygon(thin,[P(-.3,-.3),P(.3,-.3),P(.3,.3),P(-.3,.3)],[.95,.93,.86],null,[FINISH.lamp,0]);
+  }
+  if (look?.text) for (const e of edges.filter(q=>q.len>6)) lettering(sink,e.F,e.len/2,y0+.46,.36,look.text,contrastOn(look.fascia,look),e.len*.4,.04);
+  // Pumps stand between the posts, each a thing of its own.
+  islands.forEach((i,k)=>pumps(sink,i,tile,band,`b:${p.id}:p${k}`));
+  sink.own('');
+}
+const contrastOn=(fascia,look)=>Math.abs(Math.sqrt(luminance(fascia))-Math.sqrt(luminance(look.ink)))>.2?look.ink:look.panel ?? look.stripe;
+function pumps(sink,i,tile,band,id) {
+  const c=Math.cos(i.angle),s=Math.sin(i.angle),gy=tile.height(i.x,i.z),b=sink.buf('bldgTrim'),F=(u,y,v)=>[i.x+c*u-s*v,y,i.z+s*u+c*v];
+  box(b,F,-i.length/2,i.length/2,gy-.2,gy+.16,-i.width/2,i.width/2,rgb('#a7a39b'),[FINISH.concrete,0],'d');
+  const n=Math.max(1,Math.floor(i.length/3));
+  for (let k=0;k<n;k++) {
+    sink.own(`${id}${k}`,'metal');
+    const u=n===1?0:i.length*((k+.5)/n-.5)*.72;
+    box(b,F,u-.4,u+.4,gy+.16,gy+1.95,-.28,.28,rgb('#e6e4de'),[FINISH.paint,0],'d');
+    for (const q of [-1,1]) {
+      box(b,F,u-.36,u+.36,gy+1.12,gy+1.58,q>0?.28:-.3,q>0?.3:-.28,[.03,.03,.035],[FINISH.glass,0],q>0?'b':'f');
+      box(b,F,u-.4,u+.4,gy+1.65,gy+1.93,q>0?.28:-.31,q>0?.31:-.28,band,[FINISH.sign,0],q>0?'b':'f');
+      box(b,F,u-.05,u+.05,gy+.5,gy+1.05,q>0?.28:-.36,q>0?.36:-.28,[.02,.02,.02],[FINISH.dark,0],q>0?'b':'f');
+    }
+    const [x,,z]=F(u,0,0);
+    sink.colliders.push({type:'cylinder',x,z,r:.5,y0:gy,y1:gy+2,kind:'pump'});
+  }
 }
 
 export function buildTank(sink,p,tile) {

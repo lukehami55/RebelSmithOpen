@@ -13,6 +13,8 @@ import {createGrid,fillPolygon} from './ground/raster.js';
 import {corridor,fromRing,polygonRegion} from './ground/clip.js';
 import {samples} from '../core/line.js';
 import {farTrees} from './vegetation/index.js';
+import {kindOf} from './water/kinds.js';
+import {toneOfBody} from './water/tone.js';
 
 export const PATCH=[1024,4096];
 const ZOOM=[16,14],STEP=[4,16],CELLS=[72,64],COVER=[256,256];
@@ -80,13 +82,13 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region) {
   // Forest reads as massing in the far ring.
   const relief=level===1?(x,z)=>{const i=Math.floor((x-w)/STEP[1]),j=Math.floor((z-nz)/STEP[1]),q=cover.grid.data[j*cover.grid.cols+i];return q===CLASS.forest?9:0;}:()=>0;
   return {level,bounds,cover:packCover(maps),terrain:terrain(level,bounds,heightAt,relief),ribbons:ribbons(v,bounds,heightAt),
-    water:water(v.water,bounds,heightAt),blocks:blocks(v.buildings,heightAt),trees:crowns?farTrees(crowns,region):[]};
+    water:water(v.water,bounds,heightAt,tile.imagery),blocks:blocks(v.buildings,heightAt),trees:crowns?farTrees(crowns,region):[]};
 }
 
-export function packCover({a,b,condition,size},age=null,open=null) {
+export function packCover({a,b,condition,size},age=null,open=null,shore=null) {
   const out=new Uint8Array(size*size*4*3);
   out.set(a,0);out.set(b,size*size*4);
-  for (let i=0;i<size*size;i++) {const o=size*size*8+i*4;out[o]=condition[i];out[o+1]=age?age[i]:120;out[o+2]=open?open[i]:255;out[o+3]=255;}
+  for (let i=0;i<size*size;i++) {const o=size*size*8+i*4;out[o]=condition[i];out[o+1]=age?age[i]:120;out[o+2]=open?open[i]:255;out[o+3]=shore?shore[i]:255;}
   return {data:out,size};
 }
 
@@ -142,14 +144,17 @@ function ribbons(v,[w,n,e,s],heightAt) {
   return {position:new Float32Array(position),shade:new Float32Array(shade),index:new Uint32Array(index)};
 }
 
-function water(list,[w,n,e,s],heightAt) {
-  const position=[],index=[];
+function water(list,[w,n,e,s],heightAt,imagery) {
+  const position=[],index=[],tone=[];
   for (const p of list) {
     const grid=createGrid([w,n,e,s],16,Uint8Array);
     fillPolygon(grid,[p.outer,...p.holes],1);
     const values=[];
     for (let i=0;i<grid.data.length;i++) if (grid.data[i]) values.push(heightAt(w+(i%grid.cols+.5)*16,n+(Math.floor(i/grid.cols)+.5)*16));
     if (!values.length) continue;
+    const spots=[],stride=Math.max(1,Math.floor(values.length/120));
+    for (let i=0,k=0;i<grid.data.length;i++) if (grid.data[i] && k++%stride===0) spots.push([w+(i%grid.cols+.5)*16,n+(Math.floor(i/grid.cols)+.5)*16]);
+    const [hue,pale]=toneOfBody(imagery,spots,kindOf(p));
     values.sort((a,b)=>a-b);
     // The elevation source carries sea floors: uneven water that mostly reads below zero is the sea.
     const at=f=>values[Math.floor(values.length*f)],level=at(.75)-at(.1)<3,sea=!level && at(.4)<-1;
@@ -169,10 +174,11 @@ function water(list,[w,n,e,s],heightAt) {
       }
       const x=w+c*16,z=n+r*16,o=position.length/3;
       for (const [a,b] of [[0,0],[across*16,0],[0,down*16],[across*16,down*16]]) position.push(x+a,steady?flat:heightAt(x+a,z+b)+.4,z+b);
+      for (let q=0;q<4;q++) tone.push(Math.round(hue*127.5),Math.round(pale*255),0,255);
       index.push(o,o+2,o+1,o+1,o+2,o+3);
     }
   }
-  return {position:new Float32Array(position),index:new Uint32Array(index)};
+  return {position:new Float32Array(position),index:new Uint32Array(index),tone:new Uint8Array(tone)};
 }
 
 const WALLS=[[.42,.39,.34],[.5,.48,.44],[.3,.2,.15],[.36,.35,.34],[.28,.3,.32],[.46,.4,.31]],ROOFS=[[.075,.07,.066],[.11,.1,.095],[.13,.1,.08],[.06,.062,.066]],FLAT=[[.42,.41,.39],[.2,.2,.2],[.3,.29,.27]];

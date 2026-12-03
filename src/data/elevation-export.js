@@ -31,7 +31,7 @@ export function fillExportWindow(raster,bbox,coordinates,heights) {
   return filled;
 }
 
-export async function readElevationExport(boxes,coordinates,heights,side,context) {
+export async function readElevationExport(boxes,coordinates,heights,side,context,budget=5500) {
   const {default:Lerc}=await import('lerc');
   const errors=[];
   let filled=0;
@@ -43,7 +43,7 @@ export async function readElevationExport(boxes,coordinates,heights,side,context
     const query=new URLSearchParams({bbox:bbox.join(','),bboxSR:'4326',imageSR:'4326',
       size:`${side},${side}`,format:'lerc',pixelType:'F32',adjustAspectRatio:'false',
       interpolation:'RSP_BilinearInterpolation',f:'image'});
-    const bytes=await elevationBytes(`${endpoint}?${query}`,context,5500);
+    const bytes=await elevationBytes(`${endpoint}?${query}`,context,budget);
     const signature=new TextDecoder().decode(bytes.slice(0,9));
     if (signature!=='CntZImage' && !signature.startsWith('Lerc2')) {
       throw new Error('The elevation service did not return a LERC raster');

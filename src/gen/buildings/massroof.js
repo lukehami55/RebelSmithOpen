@@ -1,12 +1,13 @@
 // Roof pieces for buildings other than houses, from measured planes where there are any.
 import {decompose} from './wings.js';
+import {decomposeSkew} from './skew.js';
 import {solid,ridgeOf} from './roof.js';
 import {fitRoofs} from './rooffit.js';
 import {inside,area,clip} from './poly.js';
 import {wallFaces} from './faces.js';
 import {emitRoof,placement,wallPolygon} from './shell.js';
-import {ringEdges,wallQuad,facadeQuad,flatRoof,copingEdge} from './flat.js';
-import {scale} from './style.js';
+import {ringEdges,wallQuad,facadeQuad,flatRoof,copingEdge,cap} from './flat.js';
+import {scale,ROOF} from './style.js';
 
 /**
  * Pitched solids over a rectilinear plan, floor-relative, or null.
@@ -14,7 +15,7 @@ import {scale} from './style.js';
  */
 export function pitchedSolids(p,{eave,slope,hip=false,over=.45,maxWings=10,cover=.97,maxRise=4.2}) {
   const {reg,obs}=p;
-  if (!reg.orthogonal) return null;
+  if (!reg.orthogonal) return turnedSolids(p,{eave,slope,hip,over,maxRise});
   const dec=decompose(reg.local,{maxWings});
   if (!dec || dec.coverage<cover) return null;
   const finish=s=>solid({...s,over:[over,over,over,over]}),solids=[];
@@ -67,11 +68,39 @@ export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
   const solids=pitchedSolids({...p,lift:floor-obs.ground},{eave:Math.max(least,obs.ground+obs.eave-floor+.2),slope:Math.tan(Math.min(50,obs.pitch)*Math.PI/180),over,cover:.94,maxRise:14});
   if (!solids) return null;
   const tall=solids.map(s=>s.eave<least?solid({...s,eave:least}):s);
-  return {solids:tall,eave:Math.min(...tall.map(s=>s.eave))};
+  return {solids:tall,partial:solids.partial,eave:Math.min(...tall.map(s=>s.eave))};
+}
+/** Wings at several angles, as of a fan of classrooms. What lies between them stays a low deck (`partial`). */
+function turnedSolids(p,{eave,slope,hip,over,maxRise}) {
+  const {reg,obs}=p,A=Math.abs(area(reg.ring));
+  if (A<500 || A>14000 || !(p.finish.painted || obs?.good && !obs.flat)) return null;
+  const dec=decomposeSkew(reg.local,{cell:Math.max(.6,Math.sqrt(A)/70),maxWings:8}),gaps=(p.b.holes ?? []).map(h=>h.map(q=>reg.frame.local(...q)));
+  if (!dec || dec.coverage<.88) return null;
+  const solids=[];
+  for (const w of dec.wings) {
+    const [a,b,c,d]=w.rect,W=c-a,D=d-b,short=Math.min(W,D),cos=Math.cos(w.rot),sin=Math.sin(w.rot);
+    if (short<5) continue;
+    let open=0;
+    for (let i=0;i<8;i++) for (let j=0;j<8;j++) {
+      const u=a+W*(i+.5)/8,v=b+D*(j+.5)/8,x=u*cos-v*sin,z=u*sin+v*cos;
+      open+=Number(gaps.some(h=>inside(x,z,h)));
+    }
+    if (open>1) continue;
+    solids.push(solid({rect:w.rect.slice(),rot:w.rot,eave,slope:Math.min(slope,maxRise/(short/2)),axis:W>=D?'u':'v',type:'gable',hip:hip?[true,true]:[false,false],hipped:hip,storeys:p.massing.storeys,over:[over,over,over,over]}));
+  }
+  return solids.length===dec.wings.length?Object.assign(solids,{partial:true}):null;
+}
+
+/** A sloped metal roof read from its colour alone, where the survey is silent: {solids, eave} or null. */
+export function tintedPitch(p,height) {
+  if (p.obs?.good || !p.finish.painted) return null;
+  const eave=Math.max(3,height*.82),solids=pitchedSolids(p,{eave,slope:.3,hip:true,over:.6,cover:.93,maxRise:4.5});
+  return solids && {solids,partial:solids.partial,eave};
 }
 /** Roof of a measuredPitch and the gable walls above `eave`. */
 export function emitPitch(sink,p,floor,pitch,{style,code,colour,seed}) {
   const place=placement(p.reg.frame,floor);
+  if (pitch.solids.partial || pitch.partial) cap(sink.buf('bldgRoof'),p.reg.ring,p.b.holes ?? [],floor+pitch.eave-.04,[.4,.39,.37],[ROOF.membrane*256+seed],true,p.reg.frame);
   emitRoof(sink,{place,solids:pitch.solids,style,seed,fascia:.22});
   for (const face of wallFaces(pitch.solids)) {
     const F=place.face(face.line);

@@ -17,6 +17,8 @@ export function readHouses(tile) {
     if (!overlaps(b.box,box) || (b.minHeight ?? 0)>1 || b.part) continue;
     const area=b.area ?? areaOf({outer:b.outer,holes:[]}),f=front.get(b.id);
     if (area<55 || area>520) continue;
+    // Flats and offices have grounds, not back yards.
+    if ((b.levels ?? 1)>3 || /apartments|commercial|retail|office|school|church|industrial|hotel|dormitory/.test(b.class ?? b.kind ?? '')) continue;
     if (f?.kind && !HOUSE.test(f.kind)) continue;
     const r=rectFrame(b.outer),road=nearestRoad(tile,r.x,r.z);
     let dir=f?.door?[f.door.dirX,f.door.dirZ]:f?.garage?[f.garage.dirX,f.garage.dirZ]:null;

@@ -1,0 +1,141 @@
+// Settles what LiDAR measured with what the photo shows. LiDAR gives heights and
+// stems; the photo says which of its "crowns" are alive, how wide they are now, and
+// which trees the survey never saw.
+import {Near} from './near.js';
+
+const RECENT=2018;
+
+/** Share of a disc that reads as vegetation, ignoring cells in shade; null where nothing can be told. */
+export function support({grid,seg,layers},x,z,r) {
+  let green=0,known=0,all=0;
+  for (let dz=-r;dz<=r;dz+=.5) for (let dx=-r;dx<=r;dx+=.5) {
+    if (dx*dx+dz*dz>r*r) continue;
+    const k=grid.index(x+dx,z+dz);
+    if (k<0 || !layers.valid[k]) continue;
+    all++;
+    if (seg.mask[k] || seg.vegMean[k]>seg.floor*.6) {green++;known++;} else if (layers.luma[k]>46) known++;
+  }
+  return all && known>all*.3?green/known:null;
+}
+
+/** How far the photo's crowns stand from the surveyed ones (relief displacement and registration), in metres. */
+export function registration({grid,seg},crowns) {
+  const list=crowns.filter(c=>c.radius>1.4 && c.height>4);
+  if (list.length<25) return [0,0];
+  const score=(dx,dz)=>{
+    let n=0;
+    for (const c of list) for (const [a,b] of [[0,0],[.5,0],[-.5,0],[0,.5],[0,-.5]]) {
+      const k=grid.index(c.x+dx+a*c.radius,c.z+dz+b*c.radius);
+      if (k>=0) n+=seg.mask[k];
+    }
+    return n;
+  };
+  let best=[0,0],most=score(0,0)*1.04;
+  for (let dz=-4;dz<=4;dz++) for (let dx=-4;dx<=4;dx++) {
+    if (dx*dx+dz*dz>18) continue;
+    const n=score(dx,dz)-Math.hypot(dx,dz)*list.length*.02;
+    if (n>most) {most=n;best=[dx,dz];}
+  }
+  return best;
+}
+
+/** -> crowns [{x,z,radius,height,conifer,finish,solitary,source,confidence}] */
+export function fuseCrowns(tile,canopy,lidar) {
+  const read=lidar.filter(c=>c.height>=1.8);
+  if (!canopy) return read.map(c=>shape({x:c.x,z:c.z,radius:c.radius,height:c.height,conifer:null,finish:'mid',solitary:1,source:'lidar',confidence:1})).filter(Boolean);
+  const [sx,sz]=registration(canopy,read),crowns=[];
+  for (const c of read) {
+    const alive=support(canopy,c.x+sx,c.z+sz,Math.max(1.5,c.radius+.5)),slim=c.height/Math.max(.5,c.radius);
+    // Vehicles, poles, roofs and felled trees: nothing green stands there.
+    if (alive!=null && alive<(c.height<4.5?.4:.24)) continue;
+    if (slim>5 && c.radius<1.6 && (alive ?? 0)<.6) continue;
+    const near=canopy.index.nearest(c.x+sx,c.z+sz,Math.max(3,c.radius));
+    crowns.push({x:c.x,z:c.z,radius:Math.max(.8,c.radius),height:c.height,conifer:lean(near?.conifer ?? null,slim),finish:near?.finish ?? 'mid',
+      solitary:near?.solitary ?? 1,source:'lidar',confidence:alive ?? .5,measured:c.radius});
+  }
+  join(canopy,crowns,sx,sz);
+  const seen=grow(canopy,crowns,sx,sz);
+  // What the survey missed: planted since, or leafless and sparse when it flew.
+  const ratio=heightRatio(crowns),trusted=seen>.55 && (tile.lidar?.year ?? 0)>=RECENT;
+  const index=new Near(crowns);
+  for (const c of canopy.crowns) {
+    const x=c.x-sx,z=c.z-sz;
+    const held=covered(index,x,z,c.radius);
+    if (held>(c.radius>=2.6?.4:c.radius>=1.45?.16:.05)) continue;
+    // The ragged rim of a crown already standing is not another tree.
+    if (c.radius<2.2 && index.some(x,z,(t,d)=>d<t.radius+c.radius*.75+(trusted?.4:0))) continue;
+    const crown={x,z,radius:c.radius,height:null,conifer:c.conifer,finish:c.finish,solitary:c.solitary,source:'photo',
+      confidence:Math.min(1,.4+c.radius*.15),young:trusted,ratio:trusted?ratio:Math.max(.85,ratio)};
+    crowns.push(crown);
+    index.add(crown);
+  }
+  return crowns.map(shape).filter(Boolean);
+}
+
+// Slim measured crowns lean conifer, wide low ones broadleaf.
+const lean=(conifer,slim)=>conifer==null?null:Math.max(0,Math.min(1,conifer+(slim>4.2?.07:slim<2.2?-.22:0)));
+
+function covered(index,x,z,r) {
+  let n=0,hit=0;
+  for (let a=0;a<13;a++) {
+    const q=a?r*(a<7?.45:.85):0,t=a*Math.PI/3+(a<7?0:.5),px=x+Math.cos(t)*q,pz=z+Math.sin(t)*q;
+    n++;
+    hit+=Number(index.some(px,pz,(c,d)=>d<c.radius));
+  }
+  return hit/n;
+}
+
+/** Several measured tops inside one lone crown of the photo are one broad tree. */
+function join(canopy,crowns,sx,sz) {
+  const index=new Near(crowns),gone=new Set();
+  for (const p of canopy.crowns) {
+    if (p.solitary<.5 || p.radius<2.2) continue;
+    const x=p.x-sx,z=p.z-sz,list=[];
+    index.some(x,z,(c,d)=>{if (!gone.has(c) && d<p.radius*.95 && c.radius<p.radius*1.15) list.push(c);return false;});
+    if (list.length<2) continue;
+    list.sort((a,b)=>b.height-a.height);
+    const [top,...rest]=list;
+    if (list.length>4 || rest.some(c=>c.height<top.height*.45)) continue;
+    let w=0,mx=0,mz=0;
+    for (const c of list) {const k=c.radius*c.radius;w+=k;mx+=c.x*k;mz+=c.z*k;}
+    Object.assign(top,{x:mx/w,z:mz/w,radius:Math.min(p.radius,1.6+.5*top.height),solitary:p.solitary,conifer:p.conifer,finish:p.finish});
+    for (const c of rest) gone.add(c);
+  }
+  if (gone.size) crowns.splice(0,crowns.length,...crowns.filter(c=>!gone.has(c)));
+}
+
+/** Widens measured crowns to the canopy the photo shows around them. Returns the share of photo canopy they cover. */
+function grow({grid,seg},crowns,sx,sz) {
+  const index=new Near(crowns),area=new Map();
+  let all=0,held=0;
+  for (let j=0,k=0;j<grid.height;j++) for (let i=0;i<grid.width;i++,k++) {
+    if (!seg.mask[k] || (i+j)&1) continue;
+    const x=grid.x(i)-sx,z=grid.z(j)-sz;
+    let best=null,gap=Infinity;
+    index.some(x,z,(c,d)=>{const g=d-c.radius;if (g<gap) {gap=g;best=c;}return false;});
+    all++;
+    if (gap<=0) held++;
+    if (best && gap<Math.min(2.6,.4+best.radius*.6)) area.set(best,(area.get(best) ?? 0)+.5);
+  }
+  for (const [c,a] of area) {
+    const wide=Math.sqrt(a/Math.PI),most=Math.min(9,1.4+.46*c.height);
+    if (wide>c.radius) c.radius=Math.max(c.radius,Math.min(most,wide,c.radius*1.7+.5));
+    else if (wide>c.radius*.6 && c.solitary>.5) c.radius=c.radius*.6+wide*.4;
+  }
+  return all?held/all:1;
+}
+
+/** Measured height over the height its crown would suggest, the middle of the tile. */
+function heightRatio(crowns) {
+  const list=crowns.filter(c=>c.radius>1.6).map(c=>c.height/(3.6+1.95*c.radius)).sort((a,b)=>a-b);
+  return list.length>14?Math.max(.6,Math.min(1.25,list[list.length>>1])):1;
+}
+
+// A crown far thinner than any tree of its height is part of one: give it a tree's breadth.
+function shape(c) {
+  if (c.height && c.height>6 && c.height/c.radius>5) {
+    if (c.radius<.9 && c.solitary>.6) return null;
+    c.radius=c.height/5;
+  }
+  return c;
+}

@@ -1,0 +1,150 @@
+// Track kit: ballast, ties and rails along a plan; level crossings; rail bridges.
+import {MeshBuilder} from '../../core/packets.js';
+import {pointAt,project} from '../../core/line.js';
+import {isMinor} from '../roads/network.js';
+import {laneOffsets} from '../roads/offsets.js';
+import {hashPoint} from '../../core/rng.js';
+import {BED,HEAD,TOE,stretches} from './plan.js';
+
+export {planRails} from './plan.js';
+const TIE=.56,PANEL=4; // tie spacing, ties in one instanced panel
+const DEEP=1.5;
+
+export function generateRails(tile,rails,field,standing={roads:[]}) {
+  const none={meshes:[],instances:[],colliders:[]};
+  if (!rails) return none;
+  const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s;
+  const bed=new MeshBuilder('ballast'),steel=new MeshBuilder('railSteel'),panel=new MeshBuilder('railPanel'),girder=new MeshBuilder('bridge',{castShadow:true});
+  const rows=new Map(),colliders=[],add=(kind,...v)=>{if (!rows.has(kind)) rows.set(kind,[]);rows.get(kind).push(...v);};
+  const paved=(x,z)=>/road|parking|driveway|sidewalk|path/.test(tile.surfaceAt(x,z));
+  const at=(p,o,y)=>[p.x-p.dz*o,y,p.z+p.dx*o];
+  const drawn=[];
+  for (const track of rails.tracks) {
+    const {list,gauge}=track;
+    const sunk=list.map(p=>own(p.x,p.z) || nearBounds(p,tile.bounds,4)?p.street || !p.bridge && paved(p.x,p.z):false);
+    const railY=(p,k)=>sunk[k]?Math.max(field.base(p.x,p.z)+.012,p.street?-Infinity:p.y+HEAD-.06):p.y+HEAD;
+    for (let i=1;i<list.length;i++) {
+      const a=list[i-1],b=list[i],mx=(a.x+b.x)/2,mz=(a.z+b.z)/2,l=b.s-a.s;
+      const buried=sunk[i-1] && sunk[i];
+      // The bed is walked on, so each side of a seam holds the piece that lies across it.
+      if (own(mx,mz) || nearBounds({x:mx,z:mz},tile.bounds,TOE+l)) {
+        if (!sunk[i-1] || !sunk[i]) {
+          const over=a.bridge || b.bridge,low=over?.06:BED;
+          const section=[[-TOE,-low],[-1.62,0],[1.62,0],[TOE,-low]];
+          for (let k=1;k<4;k++) {
+            const [o0,y0]=section[k-1],[o1,y1]=section[k];
+            bed.quad(at(a,o0,a.y+y0),at(a,o1,a.y+y1),at(b,o1,b.y+y1),at(b,o0,b.y+y0));
+          }
+        }
+      }
+      if (own(mx,mz)) {
+        for (const side of [-1,1]) {
+          const c=side*gauge/2,ya=railY(a,i-1),yb=railY(b,i),h=.036,foot=buried?.01:HEAD;
+          steel.quad(at(a,c-h,ya),at(a,c+h,ya),at(b,c+h,yb),at(b,c-h,yb));
+          if (!buried) {
+            steel.quad(at(a,c+h,ya),at(a,c+h,ya-foot),at(b,c+h,yb-foot),at(b,c+h,yb));
+            steel.quad(at(b,c-h,yb),at(b,c-h,yb-foot),at(a,c-h,ya-foot),at(a,c-h,ya));
+          }
+        }
+        if (buried && !a.street) for (const [o0,o1] of [[-1.5,-gauge/2-.1],[-gauge/2+.1,gauge/2-.1],[gauge/2+.1,1.5]]) {
+          const lift=.022,y=(p,o)=>{const q=at(p,o,0);return field.base(q[0],q[2])+lift;};
+          panel.quad(at(a,o0,y(a,o0)),at(a,o1,y(a,o1)),at(b,o1,y(b,o1)),at(b,o0,y(b,o0)));
+        }
+      }
+      // Ties in panels of four.
+      for (let d=TIE*PANEL*Math.ceil(a.s/(TIE*PANEL));d<b.s;d+=TIE*PANEL) {
+        const t=(d-a.s)/(l || 1),x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;
+        if (!own(x,z) || a.street || paved(x,z) || paved(x+a.dx*1.4,z+a.dz*1.4) || paved(x-a.dx*1.4,z-a.dz*1.4)) continue;
+        if (drawn.some(o=>x>o.box[0]-2 && x<o.box[2]+2 && z>o.box[1]-2 && z<o.box[3]+2 && project(o.points,x,z).distance<1.3)) continue;
+        const y=a.y+(b.y-a.y)*t;
+        const old=hashPoint(x,z,3)%100/100;
+        add('rail.ties',x,y,z,Math.atan2(a.dx+(b.dx-a.dx)*t,a.dz+(b.dz-a.dz)*t),1,1,1,0,.85+old*.3,.85+old*.26,.85+old*.24,0);
+      }
+    }
+    for (const run of stretches(list,p=>p.bridge)) railBridge(run);
+    drawn.push(track);
+  }
+  for (const crossing of rails.crossings) furnish(crossing);
+  return {meshes:[bed,steel,panel,girder].map(m=>m.packet()).filter(Boolean),colliders,
+    instances:[...rows].map(([kind,d])=>({kind,count:d.length/12,data:new Float32Array(d)}))};
+
+  function railBridge(run) {
+    for (let i=1;i<run.length;i++) {
+      const a=run[i-1],b=run[i];
+      if (!own((a.x+b.x)/2,(a.z+b.z)/2)) continue;
+      const r=TOE+.15,t=.3;
+      for (const side of [-1,1]) {
+        const o=side*r,q=side*(r+t),face=(p1,p2,p3,p4)=>side>0?girder.quad(p1,p2,p3,p4):girder.quad(p4,p3,p2,p1);
+        face(at(a,o,a.y-.1),at(a,o,a.y+.55),at(b,o,b.y+.55),at(b,o,b.y-.1));
+        face(at(a,o,a.y+.55),at(a,q,a.y+.55),at(b,q,b.y+.55),at(b,o,b.y+.55));
+        face(at(a,q,a.y+.55),at(a,q,a.y-DEEP),at(b,q,b.y-DEEP),at(b,q,b.y+.55));
+        colliders.push({type:'prism',kind:'wall',material:'metal',y0:Math.min(a.y,b.y)-DEEP,y1:Math.max(a.y,b.y)+.55,
+          ring:[[a.x-a.dz*o,a.z+a.dx*o],[b.x-b.dz*o,b.z+b.dx*o],[b.x-b.dz*q,b.z+b.dx*q],[a.x-a.dz*q,a.z+a.dx*q]]});
+      }
+      girder.quad(at(a,r+t,a.y-DEEP),at(a,-r-t,a.y-DEEP),at(b,-r-t,b.y-DEEP),at(b,r+t,b.y-DEEP));
+      colliders.push({type:'prism',kind:'deck',material:'metal',y0:Math.min(a.y,b.y)-DEEP,y1:Math.min(a.y,b.y)-.2,
+        ring:[[a.x+a.dz*r,a.z-a.dx*r],[b.x+b.dz*r,b.z-b.dx*r],[b.x-b.dz*r,b.z+b.dx*r],[a.x-a.dz*r,a.z+a.dx*r]]});
+    }
+    // Solid abutments, and a pier wall where the span is long.
+    const stands=[[run[0],1],[run.at(-1),-1]],total=run.at(-1).s-run[0].s,piers=Math.floor(total/26);
+    for (let k=1;k<=piers;k++) {
+      const want=run[0].s+total*k/(piers+1);
+      for (const shift of [0,3,-3,6,-6,9,-9]) {
+        const p=run.reduce((u,v)=>Math.abs(v.s-want-shift)<Math.abs(u.s-want-shift)?v:u);
+        if (p.y-DEEP-field.base(p.x,p.z)<2 || standing.roads.some(o=>project(o.points,p.x,p.z).distance<o.half+3.4)) continue;
+        stands.push([p,0]);
+        break;
+      }
+    }
+    for (const [p,sign] of stands) {
+      if (!own(p.x,p.z)) continue;
+      const t=.55,r=TOE+.4,top=p.y-DEEP+(sign?DEEP-.5:.02),q={...p,x:p.x+p.dx*sign*-.4,z:p.z+p.dz*sign*-.4};
+      const base=Math.min(...[-r,0,r].flatMap(o=>[-2,2].map(f=>{const c=at(q,o,0);return field.base(c[0]+q.dx*f,c[2]+q.dz*f);})))-.8;
+      if (top-base<.8) continue;
+      const c=(f,o,y)=>[q.x+q.dx*f-q.dz*o,y,q.z+q.dz*f+q.dx*o];
+      for (const [A,B] of [[[-t,-r],[-t,r]],[[t,r],[t,-r]],[[-t,r],[t,r]],[[t,-r],[-t,-r]]]) girder.quad(c(...A,top),c(...A,base),c(...B,base),c(...B,top));
+      girder.quad(c(-t,r,top),c(t,r,top),c(t,-r,top),c(-t,-r,top));
+      colliders.push({type:'prism',kind:'pier',material:'concrete',y0:base,y1:top,ring:[c(-t,-r,0),c(t,-r,0),c(t,r,0),c(-t,r,0)].map(v=>[v[0],v[2]])});
+    }
+  }
+  // Signals or crossbucks to the right of each approach, clear of the curb.
+  function furnish({edge,from,to,at:list}) {
+    if (edge.cls==='track' || list[0].track.kind==='tram') return;
+    const major=edge.rank>=4;
+    for (const [s0,sign] of [[from,1],[to,-1]]) {
+      if (edge.oneway && sign<0) continue;
+      const c=sign>0?list[0]:list.at(-1),back=4.2/Math.max(.45,c.sin),p=pointAt(edge.points,Math.max(0,Math.min(edge.length,s0-sign*back)));
+      const rx=-p.dz*sign,rz=p.dx*sign;
+      let spot=null;
+      for (let o=edge.half+.9;o<edge.half+4 && !spot;o+=.3) {const x=p.x+rx*o,z=p.z+rz*o;if (!/road|parking|driveway/.test(tile.surfaceAt(x,z))) spot=[x,z];}
+      if (!spot || !own(...spot)) continue;
+      const y=tile.height(...spot),yaw=Math.atan2(-p.dx*sign,-p.dz*sign);
+      add(major?'rail.gate':'rail.crossbuck',spot[0],y,spot[1],yaw,1,1,1,0,1,1,1,0);
+      colliders.push({type:'cylinder',kind:'pole',material:'metal',x:spot[0],z:spot[1],r:major?.3:.08,y0:y-.2,y1:y+3.4});
+    }
+  }
+}
+const nearBounds=(p,[w,n,e,s],pad)=>p.x>w-pad && p.x<e+pad && p.z>n-pad && p.z<s+pad;
+
+/** Stop line, and the X and bars ahead of it, on each approach of a level crossing. */
+export function paintCrossings(paint,rails,white) {
+  for (const {edge,from,to,at} of rails?.crossings ?? []) {
+    if (isMinor(edge) || edge.half<2.6 || at[0].track.kind==='tram') continue;
+    const {forward,backward,width}=laneOffsets(edge);
+    for (const [s0,sign,lanes] of [[from,1,forward],[to,-1,edge.oneway?[]:backward]]) {
+      if (!lanes.length) continue;
+      const c=sign>0?at[0]:at.at(-1),stop=s0-sign*4.6/Math.max(.45,c.sin),put=(s,shape,r=0)=>{
+        if (s<1 || s>edge.length-1) return;
+        const p=pointAt(edge.points,s),dx=p.dx*sign,dz=p.dz*sign;
+        paint.polygon([p.x-dz*r,p.z+dx*r],dx,dz,shape,white);
+      };
+      const lo=Math.min(...lanes)-width/2,hi=Math.max(...lanes)+width/2;
+      put(stop,[[-.6,lo],[0,lo],[0,hi],[-.6,hi]]);
+      for (const o of lanes) {
+        const k=Math.min(1.1,width*.36),m=stop-sign*24;
+        for (const q of [-1,1]) put(m,[[-2.4,q*k-.17],[-2.4,q*k+.17],[2.4,-q*k+.17],[2.4,-q*k-.17]],o);
+        for (const f of [-4.4,4]) put(m+sign*f,[[0,-k-.2],[.5,-k-.2],[.5,k+.2],[0,k+.2]],o);
+      }
+    }
+  }
+}

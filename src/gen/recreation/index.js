@@ -5,7 +5,7 @@
 //   recreationPads(tile)      [{outline, plane, ease}] for grade.applyPads, so built surfaces are level
 //   generateRecreation(tile)  {meshes, instances, colliders, meta}, after the ground stage
 import {overlaps} from '../../data/geography.js';
-import {boundsOf} from './geometry.js';
+import {boundsOf,circleRing} from './geometry.js';
 import {readRecreation} from './read.js';
 import {planFurniture,planRecreation} from './plan.js';
 import {assemble} from './assemble.js';
@@ -22,22 +22,51 @@ export function recreationRegions(tile) {
 }
 
 export function recreationPads(tile) {
-  return recreationPlan(tile).recipes.filter(r=>r.level).flatMap(r=>{
+  const own=recreationPlan(tile).recipes.flatMap(r=>(r.pads ?? []).map(p=>{const plane=planeOf(tile.rawHeight,p.outline.outer,p.maxSlope);return {outline:p.outline,plane:{...plane,y:plane.y+p.lift},ease:p.ease};}));
+  return own.concat(recreationPlan(tile).recipes.filter(r=>r.level).flatMap(r=>{
     if (r.kind==='pool') return [{outline:r.outline,plane:planeOf(tile.rawHeight,r.outline.outer,0),ease:3.5}];
     if (r.kind==='playground') return [{outline:r.outline,plane:planeOf(tile.rawHeight,r.outline.outer,.03),ease:4}];
     // A pad's regions share one outline: the largest.
     const g=r.regions.reduce((a,b)=>!a || size(b)>size(a)?b:a,null);
     return g?[{outline:{outer:g.outer,holes:[]},plane:planeOf(tile.rawHeight,g.outer,.015),ease:3.5}]:[];
-  });
+  }));
 }
 const size=g=>{const b=boundsOf(g.outer);return (b[2]-b[0])*(b[3]-b[1]);};
 
 export function generateRecreation(tile) {
-  const plan=recreationPlan(tile),furniture=planFurniture(tile,plan),near=plan.recipes.filter(r=>touches(r,tile.bounds));
-  return assemble([...near,furniture],tile);
+  const plan=recreationPlan(tile),furniture=planFurniture(tile,plan),near=plan.recipes.filter(r=>touches(r,tile.bounds)).map(r=>offPavement(r,tile));
+  // Where later kits must not plant: playing surfaces, mapped or found.
+  tile.playOutlines=plan.recipes.filter(r=>/field|golf|diamond|track/.test(r.kind)).flatMap(r=>[...(r.kind==='field' && r.outline?[r.outline]:[]),...r.regions.map(g=>({outer:g.outer,holes:g.holes ?? []}))])
+    .concat(plan.recipes.filter(r=>r.kind==='disc').flatMap(r=>r.pieces.map(p=>({outer:circleRing(p.x,p.z,p.kind==='golf.discTee'?2.6:2,12),holes:[]})))).map(p=>({...p,box:boundsOf(p.outer)}));
+  const out=assemble([...near,furniture],tile);
+  out.meta.pitches=auditPitches(tile,plan);
+  return out;
+}
+/** The finished ground decides last: no fence of ours stands in a street, a lot or a drive. */
+function offPavement(r,tile) {
+  if (!tile.surfaceAt || !r.fences.length || r.kind==='fence') return r;
+  const fences=r.fences.map(run=>{
+    const spans=run.spans.map((s,k)=>({...s,k})).filter(({a,b})=>[0,.5,1].every(t=>!/road|parking|driveway|water/.test(tile.surfaceAt(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t))));
+    const on=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<.02;
+    return spans.length===run.spans.length?run:{...run,spans,posts:run.posts.filter(p=>spans.some(s=>on(s.a,p) || on(s.b,p)))};
+  }).filter(run=>run.spans.length);
+  return {...r,fences};
+}
+
+/** Every mapped pitch whose middle this tile owns, and whether something was built on it. For tools/look. */
+export function auditPitches(tile,plan) {
+  const [w,n,e,s]=tile.bounds,built=plan.recipes.filter(r=>/court|diamond|track|field|rink|skate|cage|lawn|lane|range|arena|tables|pad/.test(r.kind)).flatMap(r=>[...r.regions.map(g=>boundsOf(g.outer)),...r.paint.filter(p=>p.points).map(p=>boundsOf(p.points)),...r.fences.flatMap(f=>f.spans.map(q=>boundsOf([q.a,q.b])))]);
+  const seen=new Set(),out=[];
+  for (const p of tile.vectors.pitches) {
+    const x=(p.box[0]+p.box[2])/2,z=(p.box[1]+p.box[3])/2;
+    if (x<w || x>=e || z<n || z>=s || seen.has(p.id)) continue;
+    seen.add(p.id);
+    out.push({x,z,sport:p.sport || p.kind,source:p.source ?? 'map',built:built.some(b=>overlaps(b,[x-3,z-3,x+3,z+3],Math.min(p.box[2]-p.box[0],p.box[3]-p.box[1])*.3))});
+  }
+  return out;
 }
 function touches(r,bounds) {
-  if (r.dock || r.pools) return true;
-  const points=[...r.regions.flatMap(g=>g.outer),...r.pieces.map(p=>[p.x,p.z]),...r.paint.flatMap(p=>p.points ?? p.shape),...r.fences.flatMap(f=>f.posts)];
+  if (r.dock || r.pools || r.build || r.solids) return true;
+  const points=[...r.regions.flatMap(g=>g.outer),...r.pieces.map(p=>[p.x,p.z]),...r.paint.flatMap(p=>p.points ?? p.shape ?? [[p.worn.x,p.worn.z]]),...r.fences.flatMap(f=>f.posts)];
   return points.length>0 && overlaps(boundsOf(points),bounds,2);
 }

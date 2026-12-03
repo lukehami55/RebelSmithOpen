@@ -85,14 +85,16 @@ function shader(plant,clump,{self=.5}={}) {
 function wood(shape,plant,{trunkSides,limbSides,steps,minRadius=0,flare=1.55}) {
   const {spec,nodes,trunk,limbs,crownShade}=plant,layer=LAYER[spec.bark],tile=spec.barkTile ?? 1.1,H=spec.H;
   const ao=q=>.5+.5*smooth(.1,1,crownShade(q).depth);
-  const pts=[],radii=[];
-  for (let i=0;i<trunk.length;i++) {
-    pts.push(nodes[i].p);radii.push(nodes[i].r);
-    if (i===0) {pts.push(lerp(nodes[0].p,nodes[1].p,.16));radii.push(nodes[1].r*1.1);radii[0]=nodes[1].r*flare;}
-  }
-  const thin=trunkSides<5?pts.filter((_,i)=>i===0 || i===1 || i===4 || i===pts.length-1):pts,tr=trunkSides<5?radii.filter((_,i)=>i===0 || i===1 || i===4 || i===pts.length-1):radii;
-  thin[0]=[thin[0][0],-.35,thin[0][2]];
-  shape.tube(thin,tr,trunkSides,layer,{tile,flex:t=>t*t*.12,ao:t=>t<.12?.72:.98});
+  const r0=nodes[1].r,foot=nodes[0].p,at=y=>[foot[0],y,foot[2]],pts=[],radii=[];
+  // The foot spreads into the ground: steps in metres, so every size of tree stands the same way.
+  const foots=trunkSides>=8?[[-.4,flare*1.25],[0,flare],[r0*.55,flare*.8],[r0*1.6,1.12],[r0*3.4,1.02]]:trunkSides>=5?[[-.4,flare*1.1],[r0*.6,flare*.78],[r0*2.6,1.04]]:[[-.4,flare],[r0*2,1.05]];
+  for (const [y,k] of foots) {pts.push(at(y));radii.push(r0*k);}
+  const rest=trunkSides<5?[3,trunk.length-1]:trunk.map((_,i)=>i).slice(1);
+  for (const i of rest) if (nodes[i].p[1]>pts.at(-1)[1]+.05) {pts.push(nodes[i].p);radii.push(nodes[i].r);}
+  const ground=foots.length-1;
+  shape.tube(pts,radii,trunkSides,layer,{tile,flex:t=>t*t*.12,ao:t=>t<.05?.55:t<.2?.78:.98,
+    lobes:trunkSides>=8?k=>k<ground?[5,.2*(1-k/ground),spec.seed]:null:null});
+  if (trunkSides>=8 && spec.roots!==0) surfaceRoots(shape,r0*flare,layer,tile,rng(spec.seed+7));
   if (!limbSides) return;
   for (const {ids} of limbs) {
     if (nodes[ids[2]].r<minRadius) continue;
@@ -102,10 +104,20 @@ function wood(shape,plant,{trunkSides,limbSides,steps,minRadius=0,flare=1.55}) {
   }
 }
 
+/** A few roots run out of the foot and dive: seen only close by. */
+export function surfaceRoots(shape,r,layer,tile,random,count=5) {
+  for (let k=0;k<count;k++) {
+    const a=(k+.25+.5*random())/count*Math.PI*2,l=r*(1.7+1.5*random()),turn=a+(random()-.5)*.8,w=r*(.2+.1*random()),end=r*1.05+l;
+    const mid=turn*.5+a*.5,at=(b,d,y)=>[Math.cos(b)*d,y,Math.sin(b)*d];
+    // Flat backs that barely break the surface, gone under before they end.
+    shape.tube([at(a,r*.5,r*.34),at(a,r*1.02,w*.2),at(mid,r*1.02+l*.45,-w*.42),at(turn,end,-.12-w*1.6)],[w*1.9,w*1.25,w*.85,w*.5],5,layer,{tile,ao:t=>.5+.12*t});
+  }
+}
+
 /** Near: real limbs, side twigs and leaf-spray cards. */
 export function broadleafNear(plant) {
   const {spec,clumps,nodes,limbs,flat}=plant,shape=new Shape(),random=rng(spec.seed+1),twig=LAYER[spec.twig],mass=LAYER[spec.clump];
-  wood(shape,plant,{trunkSides:8,limbSides:4,steps:5});
+  wood(shape,plant,{trunkSides:11,limbSides:4,steps:5});
   const total=clumps.reduce((s,c)=>s+c.size**2,0);
   for (const {ids,clump:c} of limbs) {
     const shade=shader(plant,c),n=Math.max(8,Math.round(spec.leaves*c.size**2/total)),end=nodes[ids.at(-1)];

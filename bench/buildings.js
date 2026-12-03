@@ -9,6 +9,7 @@ import {createSun} from '../src/render/sun.js';
 import {generateGround} from '../src/gen/ground/index.js';
 import * as kit from '../src/gen/buildings/index.js';
 import {createBuildingMaterials} from '../src/gen/buildings/materials.js';
+import {uprights,landmarkEvidence} from '../src/gen/landmarks/index.js';
 import {createBuildingPrototypes} from '../src/gen/buildings/prototypes.js';
 
 const q=new URLSearchParams(location.search),at=(q.get('at') ?? '45.0369,-93.4172').split(',').map(Number),R=Number(q.get('r') ?? 1);
@@ -72,7 +73,8 @@ function install(out,kind,tile) {
       const m=new THREE.InstancedMesh(part.geometry,materials[part.material],p.count),o=new THREE.Object3D(),c=new THREE.Color();
       for (let i=0;i<p.count;i++) {
         const d=p.data.subarray(i*12,i*12+12);
-        o.position.set(d[0],d[1],d[2]);o.rotation.set(0,d[3],0);o.scale.set(d[4],d[5],d[6]);o.updateMatrix();
+        o.position.set(d[0],d[1],d[2]);o.rotation.set(0,d[3],0);o.scale.set(d[4],proto.wire?1:d[5],d[6]);o.updateMatrix();
+        if (proto.wire) o.matrix.elements[9]=d[5];
         m.setMatrixAt(i,o.matrix);m.setColorAt(i,c.setRGB(d[8],d[9],d[10]));
       }
       m.computeBoundingSphere();
@@ -88,13 +90,15 @@ function install(out,kind,tile) {
 const jobs=[],far=q.get('lod')==='far';
 for (let tz=-R;tz<(q.has('odd')?R+1:R);tz++) for (let tx=-R;tx<(q.has('odd')?R+1:R);tx++) jobs.push([tx,tz]);
 let done=0,genMs=0;
+const marks=[];
 const time=(name,f)=>{const t=performance.now(),v=f();(stats.timing[name] ??=[]).push(performance.now()-t);return v;};
 async function one([tx,tz]) {
   for (let attempt=0;attempt<3;attempt++) try {
     const tile=await source.load(tx,tz,origin,AbortSignal.timeout(60000));
     tile.lidar=null;
-    if (q.get('lidar')!=='0') tile.lidar=await lidar.load(tile.bounds,origin,{signal:AbortSignal.timeout(40000),buildings:tile.vectors.nearBuildings,groundHeight:tile.rawHeight}).catch(e=>{stats.errors.push('lidar '+e.message);return null;});
+    if (q.get('lidar')!=='0') tile.lidar=await lidar.load(tile.bounds,origin,{signal:AbortSignal.timeout(40000),buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),groundHeight:tile.rawHeight}).catch(e=>{stats.errors.push('lidar '+e.message);return null;});
     stats.lidar+=tile.lidar?Object.values(tile.lidar.roofs).filter(r=>r.confidence>.45).length:0;
+    await landmarkEvidence(tile,AbortSignal.timeout(20000)).catch(()=>{});
     tile.buildingPlan=time('plan',()=>kit.planBuildings(tile));
     let g=null;
     if (q.get('ground')!=='0') try {g=generateGround(tile,registry);} catch (e) {stats.errors.push('ground '+e.stack);}
@@ -107,6 +111,7 @@ async function one([tx,tz]) {
     plans.push(...tile.buildingPlan.buildings.filter(p=>p.owned));
     for (const [k,v] of Object.entries(out.meta.classes)) {const c=stats.classes[k] ??= {count:0,all:0,near:0};for (const x in v) c[x]+=v[x];}
     stats.errors.push(...out.meta.errors);
+    marks.push(...out.meta.landmarks);
     const near=install(out,'near',tile);
     near.visible=!far;
     if (kit.generateFarBuildings) {
@@ -144,7 +149,7 @@ function frame(shadows=true) {
   sky.dome.position.copy(camera.position);
   renderer.render(scene,camera);
 }
-window.bench={ready:true,stats,plans,tiles,groups,heightAt,THREE,scene,camera,renderer,uniforms,materials,origin,only,frame,
+window.bench={ready:true,marks,stats,plans,tiles,groups,heightAt,THREE,scene,camera,renderer,uniforms,materials,origin,only,frame,
   get genMs() {return genMs;},
   show(kind) {for (const g of groups) if (g.userData.kind!=='ground') g.visible=kind==='none'?false:g.userData.kind===kind;},
   look({eye,target,fov=58}) {camera.fov=fov;camera.updateProjectionMatrix();camera.position.set(...eye);camera.lookAt(...target);frame();},

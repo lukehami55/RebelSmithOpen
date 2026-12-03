@@ -1,125 +1,110 @@
-// Finds unmapped lots: paved-looking ground that can be reached from a mapped
-// service road or aisle without leaving pavement. Support is under the 64 m
-// halo, so adjoining tiles find the same outline.
-import {createGrid,distanceTo} from './raster.js';
+// Finds unmapped lots: paved-looking ground that can be reached from a mapped service road or
+// aisle without leaving pavement, and everything rows of stalls are seen to stand on. Support is
+// under the 64 m halo and thresholds belong to imagery blocks, so adjoining tiles find one outline.
+import {cellAt,createGrid,distanceTo} from './raster.js';
+import {readEvidence} from './evidence.js';
+import {contour,regionOfMask} from './contour.js';
+import {contrastRaster,readRows} from './lots/texture.js';
+import {halves,joinRows,layStalls,settleFacing} from './lots/rows.js';
+import {StallSet} from './lots/stalls.js';
+import {planService} from './lots/service.js';
 import * as clip from './clip.js';
 
-const REACH=52;
-
-/** Pavement statistics from the streets this tile knows about. */
-function calibrate(imagery,streets,codes) {
-  const ndvi=[],c=[0,0,0],lum=[];
-  const {bounds:[w,n],step,cols,rows}=codes;
-  for (let r=2;r<rows;r+=3) for (let k=2;k<cols;k+=3) {
-    if (!streets[r*cols+k]) continue;
-    const x=w+(k+.5)*step,z=n+(r+.5)*step,v=imagery.ndvi(x,z);
-    if (v==null || !imagery.color(x,z,c)) continue;
-    ndvi.push(v);lum.push((c[0]+c[1]+c[2])/3);
-  }
-  if (ndvi.length<40) return {ndvi:.0,spread:.06,lum:135};
-  ndvi.sort((a,b)=>a-b);lum.sort((a,b)=>a-b);
-  // Crowns hang over streets, so read the low side of the distribution.
-  return {ndvi:ndvi[Math.floor(ndvi.length*.35)],spread:.06,lum:lum[Math.floor(lum.length/2)]};
-}
+const REACH=46,ZONE=7;
 
 /**
  * blocked: Uint8 grid (1 m) of streets, buildings and water; seeds: Uint8 grid of service pavement.
- * Returns a region (rings) or [].
+ * Returns a region (rings) or []. Leaves tile.lotRead = {stalls, solid(x,z)} for the lot planner.
  */
-export function detectPavement(tile,blocked,seeds,streets) {
-  const {imagery}=tile;
-  if (!imagery) return [];
-  const {cols,rows,step,bounds:[w,n]}=blocked,c=[0,0,0];
-  const cal=calibrate(imagery,streets.data,streets);
-  const paved=new Uint8Array(cols*rows);
+export function detectPavement(tile,blocked,seeds) {
+  tile.lotRead={stalls:[],raw:()=>1};
+  const evidence=readEvidence(tile),service=planService(tile);
+  const sure=clip.union(...service.lanes.map(l=>clip.corridor(l.points,l.half+.2,{cap:'round'})),clip.polygonRegion(service.forecourts));
+  if (!evidence) return sure;
+  const {imagery}=tile,{cols,rows,step,bounds:[w,n]}=blocked,size=cols*rows;
+  const paved=new Uint8Array(size),raw=new Uint8Array(size);
   for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
-    const i=r*cols+k;
-    if (blocked.data[i]) continue;
-    const x=w+(k+.5)*step,z=n+(r+.5)*step,v=imagery.ndvi(x,z);
-    if (v==null || !imagery.color(x,z,c)) continue;
-    const max=Math.max(c[0],c[1],c[2]),min=Math.min(c[0],c[1],c[2]);
-    const chroma=(max-min)/Math.max(30,max),warm=(c[0]-c[2])/Math.max(30,max);
-    const grey=v<cal.ndvi+.075 && chroma<.2 && warm<.17;
+    const i=r*cols+k,x=w+(k+.5)*step,z=n+(r+.5)*step,v=evidence.veg(x,z);
+    const tone=v==null?null:evidence.tone(x,z);
+    if (!tone) continue;
+    const {chroma,warm}=tone;
+    const grey=v<.17 && chroma<.2 && warm<.17;
     // Painted stalls and cars are bright or coloured; let them through when infrared is low.
-    const car=v<cal.ndvi+.02 && warm<.12;
-    if (grey || car) paved[i]=1;
+    const car=v<.06 && warm<.12;
+    if (grey || car) {raw[i]=1;if (!blocked.data[i]) paved[i]=1;}
   }
+  const grid={...blocked,data:paved},grow=(source,value)=>distanceTo({...grid,data:source},v=>v===value).data;
   // Close car-sized holes, then remove thin strips.
-  const grid={...blocked,data:paved};
-  const grow=(source,radius,value)=>{
-    const d=distanceTo({...grid,data:source},v=>v===value);
-    return d.data;
-  };
-  let d=grow(paved,1.6,1);
+  let d=grow(paved,1);
   const closed=Uint8Array.from(d,(v,i)=>v<=1.5 && !blocked.data[i]?1:0);
-  d=grow(closed,1,0);
-  let core=Uint8Array.from(d,v=>v>2.4?1:0);
-  // Geodesic flood from service pavement through the core.
+  d=grow(closed,0);
+  const core=Uint8Array.from(d,v=>v>2.4?1:0),wide=Uint8Array.from(d,v=>v>4.6?1:0);
+
+  // Rows of stalls wherever a lot could be: along what is reached, and on any broad pavement.
+  let reached=flood(core,seeds.data,cols,rows,REACH/step);
+  const near=grow(Uint8Array.from(reached,(v,i)=>v || seeds.data[i]?1:0),1),broad=grow(wide,1);
+  const zone=createGrid(blocked.bounds,step,Uint8Array);
+  for (let i=0;i<size;i++) zone.data[i]=(near[i]<=ZONE || broad[i]<=ZONE+4) && !blocked.data[i]?1:0;
+  const raster=contrastRaster(imagery,zone),rawAt=cellAt({...blocked,data:raw}),blockedAt=cellAt(blocked);
+  const solid=distanceTo(blocked,v=>v===1),wall=cellAt(solid);
+  const nodes=joinRows(halves(readRows(raster),raster));
+  settleFacing(nodes,(x,z)=>blockedAt(x,z)?0:rawAt(x,z));
+  const set=new StallSet();
+  layStalls(nodes,raster,stall=>{
+    let hit=0,hard=0,total=0;
+    for (const f of [-.42,-.15,.15,.42]) for (const r of [-.35,0,.35]) {
+      const x=stall.x+stall.fx*stall.depth*f+stall.ux*stall.pitch*r,z=stall.z+stall.fz*stall.depth*f+stall.uz*stall.pitch*r;
+      total++;
+      hit+=rawAt(x,z);
+      // Roofs lean in the picture, so a stall may brush a footprint but not stand in it.
+      if (blockedAt(x,z) && Math.abs(f)<.2) hard++;
+      else if (blockedAt(x,z)) hard+=.4;
+    }
+    if (hit>=total*.5 && hard<2.2 && near_(evidence,stall)<.42) set.offer(stall);
+  });
+  const stalls=set.settle(4);
+  tile.lotRead={stalls,raw:rawAt,wall,raster,nodes};
+  // Their ground, and the aisle each is entered from, is pavement too.
+  const extra=new Uint8Array(size);
+  for (const p of stalls) {
+    for (let f=-p.depth/2-5.2;f<=p.depth/2+.3;f+=.45) for (let r=-p.pitch/2-.3;r<=p.pitch/2+.3;r+=.45) {
+      const x=p.x+p.fx*f+p.ux*r,z=p.z+p.fz*f+p.uz*r,k=Math.floor((x-w)/step),j=Math.floor((z-n)/step);
+      if (k<0 || j<0 || k>=cols || j>=rows) continue;
+      const i=j*cols+k;
+      if (!blocked.data[i] && (f>=-p.depth/2-.3 || evidence.veg(x,z)<.5)) extra[i]=1;
+    }
+  }
+  // Where rows stand on pavement no service road reaches, the flood starts from them.
+  const starts=Uint8Array.from(seeds.data,(v,i)=>v || extra[i]?1:0),open=Uint8Array.from(core,(v,i)=>v || extra[i]?1:0);
+  reached=flood(open,starts,cols,rows,REACH/step);
+  for (let i=0;i<size;i++) reached[i]=(reached[i] || extra[i]) && !seeds.data[i]?1:0;
+  d=grow(reached,1);
+  const mask=Float32Array.from(d,(v,i)=>v<=2.6 && closed[i] || extra[i]?1:0);
+  // Nothing to gain from tiny leftovers.
+  return clip.union(clip.dropSmall(regionOfMask(contour(mask,cols,rows,w,n,step)),110),sure);
+}
+function near_(evidence,stall) {
+  let sum=0,count=0;
+  for (const f of [-.3,0,.3]) {const v=evidence.veg(stall.x+stall.fx*stall.depth*f,stall.z+stall.fz*stall.depth*f);if (v!=null) {sum+=v;count++;}}
+  return count?sum/count:0;
+}
+
+/** Geodesic flood through open cells from the starts. */
+function flood(open,starts,cols,rows,steps) {
   const dist=new Float32Array(cols*rows).fill(Infinity);
   let front=[];
-  for (let i=0;i<dist.length;i++) if (seeds.data[i]) {dist[i]=0;front.push(i);}
-  for (let s=1;s<=REACH/step && front.length;s++) {
+  for (let i=0;i<dist.length;i++) if (starts[i]) {dist[i]=0;front.push(i);}
+  for (let s=1;s<=steps && front.length;s++) {
     const next=[];
     for (const i of front) {
       const x=i%cols;
       for (const j of [x>0?i-1:-1,x<cols-1?i+1:-1,i-cols,i+cols]) {
-        if (j<0 || j>=dist.length || dist[j]!==Infinity || !(core[j] || seeds.data[j])) continue;
+        if (j<0 || j>=dist.length || dist[j]!==Infinity || !(open[j] || starts[j])) continue;
         dist[j]=s;
         next.push(j);
       }
     }
     front=next;
   }
-  const reached=Uint8Array.from(core,(v,i)=>v && dist[i]<Infinity && !seeds.data[i]?1:0);
-  d=grow(reached,2.4,1);
-  const mask=Float32Array.from(d,(v,i)=>v<=2.6 && closed[i]?1:0);
-  // Nothing to gain from tiny leftovers.
-  return clip.dropSmall(contour(mask,cols,rows,w,n,step),120);
-}
-
-/** Marching squares on a blurred mask, returned as a clean region. */
-function contour(mask,cols,rows,w,n,step) {
-  const soft=new Float32Array(mask.length);
-  for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
-    let s=0,t=0;
-    for (let j=-2;j<=2;j++) for (let i=-2;i<=2;i++) {
-      const x=k+i,y=r+j,g=[6,4,1][Math.abs(i)]*[6,4,1][Math.abs(j)];
-      t+=g;
-      if (x>=0 && y>=0 && x<cols && y<rows) s+=mask[y*cols+x]*g;
-    }
-    soft[r*cols+k]=s/t;
-  }
-  const at=(k,r)=>k<0 || r<0 || k>=cols || r>=rows?0:soft[r*cols+k];
-  const next=new Map(),points=new Map();
-  const id=(k,r,h)=>(r+1)*(cols+3)*2+(k+1)*2+h;
-  const node=(k,r,horizontal)=>{
-    const key=id(k,r,horizontal);
-    if (!points.has(key)) {
-      const a=at(k,r),b=horizontal?at(k+1,r):at(k,r+1),t=(.5-a)/(b-a);
-      points.set(key,[w+(k+.5+(horizontal?t:0))*step,n+(r+.5+(horizontal?0:t))*step]);
-    }
-    return key;
-  };
-  const link=(a,b)=>next.set(a,b);
-  for (let r=-1;r<rows;r++) for (let k=-1;k<cols;k++) {
-    const a=at(k,r)>.5,b=at(k+1,r)>.5,c=at(k+1,r+1)>.5,d=at(k,r+1)>.5,code=(a?1:0)|(b?2:0)|(c?4:0)|(d?8:0);
-    if (!code || code===15) continue;
-    const T=()=>node(k,r,1),B=()=>node(k,r+1,1),L=()=>node(k,r,0),R=()=>node(k+1,r,0);
-    switch (code) {
-      case 1:link(L(),T());break;case 2:link(T(),R());break;case 3:link(L(),R());break;case 4:link(R(),B());break;
-      case 5:link(L(),T());link(R(),B());break;case 6:link(T(),B());break;case 7:link(L(),B());break;case 8:link(B(),L());break;
-      case 9:link(B(),T());break;case 10:link(T(),R());link(B(),L());break;case 11:link(B(),R());break;case 12:link(R(),L());break;
-      case 13:link(R(),T());break;case 14:link(T(),L());break;
-    }
-  }
-  const rings=[],used=new Set();
-  for (const start of next.keys()) {
-    if (used.has(start)) continue;
-    const ring=[];
-    for (let key=start;key!==undefined && !used.has(key);key=next.get(key)) {used.add(key);ring.push(points.get(key));}
-    if (ring.length>5) rings.push(clip.toRing(ring));
-  }
-  // Holes wind opposite, so non-zero union keeps them; then straighten the stairs.
-  const region=clip.union(rings);
-  return clip.clean(clip.offset(clip.offset(clip.clean(region,.45),-.8),.8),.35);
+  return Uint8Array.from(dist,(v,i)=>v<Infinity && open[i]?1:0);
 }

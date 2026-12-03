@@ -24,7 +24,7 @@ const BROAD={
   birch:{base:.24,profile:slim,clumps:28,clumpSize:.36,trunkRadius:.12,bark:'barkBirch',twig:'twigBirch',clump:'clumpBirch',leaves:1050,twigSize:.88,massEvery:4,droop:-.35,seed:53,fork:.86,barkTile:.7},
   cottonwood:{base:.24,profile:tall,clumps:38,clumpSize:.3,trunkRadius:.38,bark:'barkRough',twig:'twigBirch',clump:'clumpBirch',leaves:1120,twigSize:1.35,massEvery:3,seed:61,fork:.6,barkTile:1.5},
   ornamental:{base:.18,profile:round,clumps:24,clumpSize:.36,trunkRadius:.1,bark:'barkSmooth',twig:'twigOval',clump:'clumpOval',leaves:950,twigSize:.72,massEvery:3,seed:71,fork:.45,barkTile:.6},
-  liveoak:{base:.2,profile:spread,clumps:42,clumpSize:.25,trunkRadius:.38,bark:'barkRough',twig:'twigOval',clump:'clumpOval',leaves:1180,twigSize:1.42,massEvery:3,seed:83,fork:.3,flat:.7,lean:.04},
+  liveoak:{base:.2,profile:spread,clumps:42,clumpSize:.25,trunkRadius:.38,bark:'barkRough',twig:'twigOval',clump:'clumpOval',leaves:1140,twigSize:1.42,massEvery:3,seed:83,fork:.3,flat:.7,lean:.04},
   eucalyptus:{base:.3,profile:tall,clumps:30,clumpSize:.27,trunkRadius:.27,bark:'barkSmooth',twig:'twigNarrow',clump:'clumpNarrow',leaves:1250,twigSize:1.35,massEvery:3,droop:-.5,seed:97,fork:.6,flat:.85,lean:.035},
   mesquite:{base:.2,profile:spread,clumps:28,clumpSize:.3,trunkRadius:.13,bark:'barkRough',twig:'twigPinnate',clump:'clumpPinnate',leaves:1000,twigSize:.95,massEvery:2,droop:-.15,seed:101,fork:.22,flat:.62,lean:.08,barkTile:.7},
   pine:{base:.3,profile:ragged,clumps:36,clumpSize:.31,trunkRadius:.23,bark:'barkPine',twig:'twigPine',clump:'clumpPine',leaves:1150,twigSize:1.08,massEvery:3,droop:.12,seed:113,fork:.96,flat:.56,lean:.012,tier:9},

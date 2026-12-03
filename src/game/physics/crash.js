@@ -11,11 +11,12 @@ const hit={depth:0,nx:0,nz:0,px:0,pz:0};
  * when the collider breaks, which lets the car through with a speed loss.
  */
 export function collideWorld(car,colliders,onHit,broken) {
-  const s=car.state,a=car.axes,low=s.y-.36,high=s.y+.85;
+  const s=car.state,a=car.axes,low=s.y+(car.spec.low ?? -.36),high=s.y+(car.spec.high ?? .85),discs=car.spec.discs ?? DISCS,foot=s.y-car.spec.cg;
   let worst=0;
   for (const c of colliders) {
-    if (c.y0>high || c.y1<low || broken?.has(c)) continue;
-    for (const [ox,oz,r] of DISCS) {
+    if (c.gone || c.kind==='car' || c.y0>high || c.y1<low || broken?.has(c)) continue;
+    if (c.kind==='rubble' && c.y1<foot+.5) continue; // driven over
+    for (const [ox,oz,r] of discs) {
       const cx=s.x+a[0]*ox+a[6]*oz,cz=s.z+a[2]*ox+a[8]*oz;
       if (!discOverlap(c,cx,cz,r,hit)) continue;
       const rx=hit.px-s.x,rz=hit.pz-s.z,py=Math.min(s.y+.05,c.y1);
@@ -63,13 +64,13 @@ const pseudo={type:'cylinder',x:0,z:0,r:0,y0:0,y1:0};
  * Returns the closing speed, or 0.
  */
 export function collideVehicle(car,o,onHit) {
-  const s=car.state,a=car.axes;
-  if (Math.hypot(s.x-o.x,s.z-o.z)>(o.length+5)/2+.5 || Math.abs(s.y-o.y-.5)>2) return 0;
+  const s=car.state,a=car.axes,discs=car.spec.discs ?? DISCS;
+  if (Math.hypot(s.x-o.x,s.z-o.z)>(o.length+(car.spec.length ?? 4.5))/2+1 || s.y+(car.spec.high ?? .85)<o.y+.1 || s.y+(car.spec.low ?? -.36)>o.y+(o.height ?? 1.5)) return 0;
   const fx=Math.sin(o.yaw),fz=Math.cos(o.yaw),n=Math.max(3,Math.round(o.length/1.4)),or=o.width/2*.96;
   let worst=0;
   for (let k=0;k<n;k++) {
     const along=(k/(n-1)-.5)*(o.length-or*2);
-    for (const [ox,oz,r] of DISCS) {
+    for (const [ox,oz,r] of discs) {
       pseudo.x=o.x+fx*along;pseudo.z=o.z+fz*along;pseudo.r=or;
       const cx=s.x+a[0]*ox+a[6]*oz,cz=s.z+a[2]*ox+a[8]*oz,dx=cx-pseudo.x,dz=cz-pseudo.z,d=Math.hypot(dx,dz),reach=r+or;
       if (d>=reach || d<1e-5) continue;

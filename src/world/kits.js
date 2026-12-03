@@ -2,21 +2,27 @@
 // before the ground exists, and generate packets after it.
 import {LidarSource} from '../data/lidar/index.js';
 import {planBuildings,generateBuildings} from '../gen/buildings/index.js';
+import {uprights,readLineGround,landmarkEvidence} from '../gen/landmarks/index.js';
+import {driveHints} from '../gen/ground/drives/hints.js';
 import {generateProps} from '../gen/props/index.js';
 import {generateRecreation} from '../gen/recreation/index.js';
 import {generateYards} from '../gen/yards/index.js';
 import {generateVegetation} from '../gen/vegetation/index.js';
+import {generateWater} from '../gen/water/generate.js';
 
 let lidar=null;
 export const kits=[
   {name:'lidar',
     reset(assetBase) {lidar=new LidarSource({assetBase});},
     early:(tile,signal)=>lidar.load(tile.bounds,tile.origin,{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),
-      buildings:tile.vectors.nearBuildings,groundHeight:tile.rawHeight}),
+      buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),groundHeight:tile.rawHeight}),
     async evidence(tile,signal,started) {tile.lidar=await (started ?? this.early(tile,signal));}},
-  {name:'buildings',plan(tile) {tile.buildingPlan=planBuildings(tile);},generate:generateBuildings},
+  // Where drives arrive, read from the picture before any garage is planned.
+  {name:'drives',plan(tile) {tile.driveHints=driveHints(tile);}},
+  {name:'buildings',early:readLineGround,evidence:landmarkEvidence,plan(tile) {tile.buildingPlan=planBuildings(tile);},generate:generateBuildings},
   {name:'props',generate:generateProps},
   {name:'recreation',generate:generateRecreation},
   {name:'yards',generate:generateYards},
+  {name:'water',generate:generateWater},
   {name:'vegetation',generate:generateVegetation},
 ];

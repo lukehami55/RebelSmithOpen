@@ -22,7 +22,7 @@ export class Shape {
   quadIndex(a,b,c,d) {this.i.push(a,b,c,a,c,d);}
 
   /** Tapered tube through points with radii. v runs along the length in metres so bark keeps its scale. */
-  tube(points,radii,sides,layer,{tile=1,flex=()=>0,ao=()=>1,flute=0,leaf=0,cap=false}={}) {
+  tube(points,radii,sides,layer,{tile=1,flex=()=>0,ao=()=>1,flute=0,leaf=0,cap=false,lobes=null}={}) {
     let ref=Math.abs(norm(sub(points[1],points[0]))[1])>.9?[1,0,0]:[0,1,0],start=-1,along=0;
     const around=Math.max(1,Math.round(2*Math.PI*radii[0]/tile*1.2));
     for (let k=0;k<points.length;k++) {
@@ -30,9 +30,9 @@ export class Shape {
       const b=norm(cross(t,ref)),c=norm(cross(b,t));
       ref=c;
       if (k) along+=len(sub(points[k],points[k-1]));
-      const row=this.p.length/3;
+      const row=this.p.length/3,lobe=lobes?.(k);
       for (let s=0;s<=sides;s++) {
-        const a=s/sides*Math.PI*2,r=radii[k]*(1+flute*Math.cos(a*Math.floor(sides/2))),dir=add([b[0]*Math.cos(a),b[1]*Math.cos(a),b[2]*Math.cos(a)],c,Math.sin(a));
+        const a=s/sides*Math.PI*2,r=radii[k]*(1+flute*Math.cos(a*Math.floor(sides/2))+(lobe?lobe[1]*Math.cos(a*lobe[0]+lobe[2]):0)),dir=add([b[0]*Math.cos(a),b[1]*Math.cos(a),b[2]*Math.cos(a)],c,Math.sin(a));
         this.vertex(add(points[k],dir,r),dir,s/sides*around,along/tile,layer,ao(k/(points.length-1)),flex(k/(points.length-1)),leaf);
       }
       if (start>=0) for (let s=0;s<sides;s++) this.i.push(start+s,row+s,row+s+1,start+s,row+s+1,start+s+1);

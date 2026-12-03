@@ -4,6 +4,7 @@ import {fabricMaterial,pieceMaterial} from './materials.js';
 import {playPieces} from './pieces-play.js';
 import {sportPieces} from './pieces-sport.js';
 import {sitePieces} from './pieces-site.js';
+import {golfPieces} from '../golf/pieces.js';
 
 /** Piece factories. Kinds with the same range share one material, so a kit needs a handful in all. */
 export function pieceFactories() {
@@ -22,5 +23,5 @@ export function pieceFactories() {
 
 export function createRecreationPrototypes(factories=pieceFactories()) {
   const {make,makeNet}=factories;
-  return {...playPieces(make),...sportPieces(make,makeNet),...sitePieces(make)};
+  return {...playPieces(make),...sportPieces(make,makeNet),...sitePieces(make),...golfPieces(make)};
 }

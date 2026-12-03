@@ -1,0 +1,86 @@
+// Where one-way roads part or come together at a shallow angle. Maps run a ramp's line into the
+// middle of the carriageway; on the road it runs alongside the outer lane. Also the tapers where
+// one street meets a wider or narrower stretch of itself.
+import {dist,lengthOf,pointAt,project,samples,slice} from '../../core/line.js';
+import {laneOffsets} from './offsets.js';
+
+const REACH=150,STEP=3;
+const boxOf=points=>points.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
+const bearing=(points,out)=>{
+  const line=out?points:points.toReversed(),p=pointAt(line,Math.min(25,lengthOf(line)*.6));
+  const l=Math.hypot(p.x-line[0][0],p.z-line[0][1]) || 1;
+  return [(p.x-line[0][0])/l,(p.z-line[0][1])/l];
+};
+const senior=(a,b)=>Number(a.link)-Number(b.link) || b.rank-a.rank || b.half-a.half || (a.id<b.id?-1:1);
+
+/** Marks gore nodes and moves the junior branch of each beside the senior's outer lane. */
+export function alignGores(nodes) {
+  for (const node of [...nodes.values()].sort((a,b)=>a.key<b.key?-1:1)) {
+    const list=node.edges.filter(({edge})=>edge.cls!=='track' && edge.service!=='driveway');
+    if (list.length!==3 || list.some(({edge})=>!edge.oneway || edge.rank<4) || node.edges.length!==3) continue;
+    const starts=list.filter(q=>q.out),ends=list.filter(q=>!q.out);
+    if (!starts.length || !ends.length) continue;
+    const diverge=starts.length===2,trunk=(diverge?ends:starts)[0],branches=(diverge?starts:ends).map(q=>({...q,dir:bearing(q.edge.points,q.out)}));
+    const back=bearing(trunk.edge.points,trunk.out);
+    if (branches.some(b=>b.dir[0]*back[0]+b.dir[1]*back[1]>-.72)) continue;
+    node.gore=true;
+    branches.sort((a,b)=>senior(a.edge,b.edge));
+    const [main,ramp]=branches;
+    // The senior line through the node, in the direction of travel.
+    const first=diverge?trunk.edge.points:main.edge.points,second=diverge?main.edge.points:trunk.edge.points,through=[...first,...second.slice(1)];
+    const line=ramp.out?ramp.edge.points:ramp.edge.points.toReversed(),total=ramp.edge.length,reach=Math.min(REACH,total*.6);
+    let side=0;
+    for (let s=STEP;s<=reach && !side;s+=STEP) {const p=pointAt(line,s),q=project(through,p.x,p.z);if (q.distance>1.6) side=q.side;}
+    if (!side) continue;
+    const outer=e=>{const f=laneOffsets(e).forward;return side>0?f.at(-1):-f[0];};
+    const want=Math.min(Math.max(0,trunk.edge.half-ramp.edge.half*.7),Math.max(0,Math.max(outer(trunk.edge),outer(main.edge))-outer(ramp.edge)));
+    if (want<.4) continue;
+    const moved=[];
+    let met=false,s=0;
+    for (;s<=reach;s+=STEP) {
+      const p=pointAt(line,Math.max(.001,s)),q=project(through,p.x,p.z),lat=q.side===side?q.distance:-q.distance;
+      const k=1.6,h=Math.max(0,Math.min(1,.5+.5*(lat-want)/k)),next=want+(lat-want)*h+k*h*(1-h);
+      // Follow the senior line where the ramp would cross it, and itself once it is clear.
+      moved.push(h>=1?[p.x,p.z]:[q.x-q.dz*side*next,q.z+q.dx*side*next]);
+      if (h>=1) {met=true;break;}
+    }
+    if (!met) continue;
+    const rest=slice(line,s+STEP*.5,total),points=[...moved,...rest].filter((p,i,all)=>!i || dist(p,all[i-1])>.3);
+    ramp.edge.points=ramp.out?points:points.reverse();
+    ramp.edge.length=lengthOf(ramp.edge.points);
+    ramp.edge.box=boxOf(ramp.edge.points);
+  }
+}
+
+/** Widening strips: [{edge, ring}] along the narrower of two stretches that continue one another. */
+export function tapers(nodes) {
+  const out=[];
+  for (const node of nodes.values()) {
+    const list=node.edges.filter(({edge})=>edge.rank>=4 && !edge.link);
+    if (list.length<2 || list.length>3 || list.length===3 && !node.gore) continue;
+    const [a,b]=list.map(q=>({...q,dir:bearing(q.edge.points,q.out)})),gap=a.edge.half-b.edge.half;
+    if (Math.abs(gap)<.3 || a.edge.oneway!==b.edge.oneway || a.dir[0]*b.dir[0]+a.dir[1]*b.dir[1]>-.85) continue;
+    const thin=gap>0?b:a,wide=gap>0?a:b,edge=thin.edge;
+    if (edge.bridge!==wide.edge.bridge && wide.edge.bridge) continue;
+    const reach=Math.min(edge.length*.8,8+Math.abs(gap)*12),line=slice(thin.out?edge.points:edge.points.toReversed(),0,reach);
+    if (line.length<2) continue;
+    const left=[],right=[];
+    for (const p of samples(line,3)) {
+      const t=p.s/reach,h=wide.edge.half+(edge.half-wide.edge.half)*t*t*(3-2*t);
+      left.push([p.x+p.dz*h,p.z-p.dx*h]);right.push([p.x-p.dz*h,p.z+p.dx*h]);
+    }
+    out.push({edge,ring:[...left,...right.reverse()]});
+  }
+  return out;
+}
+
+/** inside(x,z,any): whether a neighbour running the same way covers a point of this edge's paint. */
+export function neighbours(edge,edges) {
+  const box=edge.box,near=edges.filter(o=>o!==edge && o.rank>=4 && o.oneway && edge.oneway && o.bridge===edge.bridge && o.box[0]-o.half<box[2]+edge.half && o.box[2]+o.half>box[0]-edge.half && o.box[1]-o.half<box[3]+edge.half && o.box[3]+o.half>box[1]-edge.half);
+  if (!near.length) return null;
+  return (x,z,dx,dz,any)=>near.some(o=>{
+    if (x<o.box[0]-o.half || x>o.box[2]+o.half || z<o.box[1]-o.half || z>o.box[3]+o.half || !any && senior(edge,o)<0) return false;
+    const q=project(o.points,x,z);
+    return q.distance<o.half-.4 && q.s>.05 && q.s<o.length-.05 && q.dx*dx+q.dz*dz>.82;
+  });
+}

@@ -7,6 +7,7 @@
 //   recPool     pool water with a tiled floor seen through it
 import * as THREE from 'three';
 import {SCHEMES,linear} from './palette.js';
+import {env} from '../../render/environment.js';
 
 const NOISE=/* glsl */`
 float rHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -30,9 +31,10 @@ function inject(m,key,{vertexPars='',vertex='',pars='',color='',rough='',uniform
     Object.assign(p.uniforms,uniforms);
     p.vertexShader=p.vertexShader.replace('#include <common>',`#include <common>\n${vertexPars}`)
       .replace('#include <begin_vertex>',`#include <begin_vertex>\n${vertex}`);
-    p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\n${NOISE}\n${pars}\nfloat gRough=.8,gMetal=0.;vec3 gBump=vec3(0.);`)
+    p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\n${NOISE}\n${pars}\nfloat gRough=.8,gMetal=0.;vec3 gBump=vec3(0.),gGlow=vec3(0.);`)
       .replace('#include <color_fragment>',color)
       .replace('#include <roughnessmap_fragment>','float roughnessFactor=gRough;')
+      .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=gGlow;')
       .replace('#include <metalnessmap_fragment>','float metalnessFactor=gMetal;')
       .replace('#include <normal_fragment_maps>','normal=normalize(normal+(viewMatrix*vec4(gBump,0.)).xyz);');
   };
@@ -43,7 +45,7 @@ function inject(m,key,{vertexPars='',vertex='',pars='',color='',rough='',uniform
 
 /** Instanced equipment. aVariant.x picks the colour scheme. */
 export function pieceMaterial() {
-  const uniforms={uScheme:{value:palette()}};
+  const uniforms={uScheme:{value:palette()},uNight:env.uNight};
   return inject(new THREE.MeshStandardMaterial({vertexColors:true}),'piece',{uniforms,
     vertexPars:`attribute vec2 aVariant;uniform vec3 uScheme[${SCHEMES.length*6}];varying vec3 vTone;varying float vClass;varying vec3 vLocal;`,
     vertex:/* glsl */`
@@ -52,7 +54,7 @@ export function pieceMaterial() {
       #ifdef USE_INSTANCING_COLOR
       vTone*=instanceColor;
       #endif`,
-    pars:'varying vec3 vTone;varying float vClass;varying vec3 vLocal;',
+    pars:'varying vec3 vTone;varying float vClass;varying vec3 vLocal;uniform float uNight;',
     color:/* glsl */`
       {
         float px=fwidth(vLocal.x)+fwidth(vLocal.y)+fwidth(vLocal.z);
@@ -68,7 +70,8 @@ export function pieceMaterial() {
         }
         else if (vClass<4.5) {gRough=.9;}
         else if (vClass<5.5) {c*=.86+.28*rFine(vLocal.xz*31.+vLocal.y*23.,px*22.);gRough=.94;}
-        else {gRough=.8;}
+        else if (vClass<6.5) {gRough=.8;}
+        else {gRough=.25;gGlow=vTone*uNight*vec3(3.4,3.2,2.8);}                // lamp glass
         // Contact grime just above the ground.
         c*=mix(.72,1.,smoothstep(-.02,.22,vLocal.y));
         diffuseColor.rgb=c;
@@ -161,6 +164,9 @@ export function buildMaterial() {
         } else if (code<8.5) {                             // rough timber
           c*=.8+.35*rFine(vec2(p.x*3.,p.y*60.),px*45.);
           gRough=.92;
+        } else if (code>9.5) {                             // clipped turf
+          c*=.72+.5*rFine(vAt.xz*38.,px*38.);c*=.82+.34*rFbm(vAt.xz*1.6);
+          gRough=.97;
         } else {                                           // stucco
           c*=.93+.14*rFine(p*24.,px*20.);
           gRough=.95;
@@ -243,17 +249,27 @@ export function surfaceMaterial() {
           float b=(w.x*.0+w.y)/.145;
           c*=.82+.32*rHash(vec2(floor(b),3.))*smoothstep(1.,.3,fwidth(b))+.16*smoothstep(.3,1.,fwidth(b));
           c*=1.-.6*rLine(b,.06,fwidth(b));
-        } else {c*=.95+.1*mid;gRough=.3;}
+        } else if (code<14.5) {c*=.95+.1*mid;gRough=.3;}
+        else {                                            // close-mown turf, striped along its own direction
+          vec2 dir=vec2(cos(vKind.y),sin(vKind.y)),across=vec2(-dir.y,dir.x);
+          float width=code<15.5?5.2:code<16.5?1.5:2.1,u=dot(w,across)/width,fade=smoothstep(.9,.25,fwidth(u));
+          float s=smoothstep(-.12,.12,abs(fract(u)-.5)-.25)*2.-1.;
+          if (code>15.5 && code<16.5) {float t=dot(w,dir)/width;s=(s+(smoothstep(-.12,.12,abs(fract(t)-.5)-.25)*2.-1.))*.5;}
+          c*=1.+s*fade*(code<15.5?.085:.06);
+          float blade=rFine(w*(code<15.5?46.:88.),px*(code<15.5?46.:88.));
+          c*=.9+.2*blade;c*=.91+.12*broad;c*=.95+.1*mid;
+          gRough=.95;
+        }
         diffuseColor.rgb=c;
       }`});
 }
 
 export function paintMaterial() {
   return inject(new THREE.MeshStandardMaterial({vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6}),'paint',{
-    vertexPars:'attribute vec3 aSide;varying vec3 vTone,vAt;varying float vWear,vCover;',
+    vertexPars:'attribute vec3 aSide;varying vec3 vTone,vAt;varying float vWear,vCover,vSoft;',
     // A line never gets thinner than a pixel: it widens and pales instead, so it cannot crawl or blink out.
     vertex:/* glsl */`
-      vTone=color*color;vWear=uv.x;vAt=(modelMatrix*vec4(position,1.)).xyz;vCover=1.;
+      vTone=color*color;vWear=uv.x;vAt=(modelMatrix*vec4(position,1.)).xyz;vCover=1.;vSoft=uv.y;
       float hw=abs(aSide.z);
       if (hw>0.) {
         float d=distance(vAt,cameraPosition);
@@ -262,7 +278,7 @@ export function paintMaterial() {
         transformed+=s*sign(aSide.z)*(e-hw);
         vCover=hw/e*(1.-smoothstep(420.,700.,d));
       }`,
-    pars:'varying vec3 vTone,vAt;varying float vWear,vCover;',
+    pars:'varying vec3 vTone,vAt;varying float vWear,vCover,vSoft;',
     color:/* glsl */`
       {
         float px=length(fwidth(vAt.xz));
@@ -271,6 +287,8 @@ export function paintMaterial() {
         float keep=vWear<=0.?1.:mix(smoothstep(vWear-.25,vWear+.1,n),1.-vWear*.35,smoothstep(.1,.5,px));
         if (vWear>0. && keep<.3) discard;
         diffuseColor=vec4(vTone*(.94+.1*n),vCover);
+        // Trodden patches thin out raggedly toward their rim.
+        if (vSoft>.001) {float m=rFbm(vAt.xz*2.3);diffuseColor=vec4(vTone*(.8+.4*rFine(vAt.xz*23.,px*23.)),clamp((1.-vSoft)*(.55+.9*m),0.,1.)*(1.-smoothstep(300.,480.,distance(vAt,cameraPosition))));}
         gRough=.85;
       }`});
 }

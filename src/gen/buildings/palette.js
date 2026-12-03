@@ -21,9 +21,10 @@ export const WALLS={
   foundation:list('#8d8a84 #9a968e #7f7d79'),
 };
 export const ROOFS={
-  shingle:list('#3a393a #454140 #4a4744 #4d4640 #54504c #575049 #5e564d #66594c #6a6158 #54585c #5f5a58 #4f4238'),
-  tile:list('#a2674a #9a6b50 #8c5a44 #ab7a5c #95705a #8f8274 #9b8069 #8a7a6c #a58a70 #7e776f'),
-  seam:list('#8f9391 #6c7072 #4a4f50 #a5a59d #7a3f34 #3f5a4c #55626b #b5b2a6'),
+  shingle:list('#3a393a #454140 #4a4744 #4d4640 #54504c #575049 #5e564d #66594c #6a6158 #54585c #5f5a58 #4f4238 #746d64 #7f7870 #6d5f50 #424b54 #3f4a43 #633f37'),
+  tile:list('#a2674a #9a6b50 #8c5a44 #ab7a5c #95705a #8f8274 #9b8069 #8a7a6c #a58a70 #7e776f #c9a994 #c2a08a #d0b8a4 #b99a86 #b3a394 #5f4638 #6f5140'),
+  // Painted metal: greys first, then the reds, greens and blues that stand out from above.
+  seam:list('#8f9391 #6c7072 #4a4f50 #a5a59d #7a3f34 #3f5a4c #55626b #b5b2a6 #34599c #8c3a34 #4a6f9c #2f6b4a #6d4a38 #b0a48a'),
   membrane:list('#d8d6d0 #c9c7c1 #b5b2ab #a9a7a0 #94918a'),
   gravel:list('#8f8a82 #7f7d79 #6b6963 #a39a8b #56544f'),
 };

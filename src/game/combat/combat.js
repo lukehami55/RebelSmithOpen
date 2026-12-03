@@ -7,7 +7,15 @@ import {createBeacon} from './beacon.js';
 import {clamp} from '../core/math.js';
 import {rng} from '../../core/rng.js';
 
-const IMPACT={building:'building',tree:'tree',vehicle:'vehicle',person:'person',ground:'ground',sign:'metal',pole:'metal',signal:'metal',hydrant:'metal',fence:'wood',bench:'wood'};
+const IMPACT={building:'building',tree:'tree',vehicle:'vehicle',person:'person',ground:'ground',fence:'wood',bench:'wood'};
+/** What a shot sounds and looks like on something. */
+function impactKind(hit) {
+  if (hit.kind in IMPACT && hit.kind!=='building') return IMPACT[hit.kind];
+  if (hit.material==='bldgOpening') return 'glass';
+  if (/^(sign|pole|signal|hydrant|lamp|pylon|mailbox|bin|bikerack|post)/.test(hit.kind)) return 'metal';
+  if (/^(play|sport|site|yard|dock|boat)/.test(hit.kind)) return hit.collider?.material ?? 'metal';
+  return hit.collider?.material ?? 'building';
+}
 
 export function createCombat({scene,world,effects,events,camera,cameraRig,targets}) {
   const carbine=createCarbine(),R=rng(91),beacon=createBeacon(scene,world,STRIKE.radius);
@@ -34,15 +42,20 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
     blocked=0;
     if (s.drawn) {
       aimPoint(1.1);
-      const start=walker.x*0;
       eye.set(walker.x,walker.y+1.5,walker.z);
       far.copy(eye).addScaledVector(dir,1.05);
       const wall=trace(world,eye.x,eye.y,eye.z,far.x,far.y,far.z,{ground:false});
       if (wall) blocked=clamp(1.25-wall.t*1.25+.1,0,1);
-      void start;
     }
-    const fired=carbine.update(dt,input,{blocked:blocked>.75,moving:clamp(Math.hypot(walker.vx,walker.vz)/5,0,1)});
+    const fired=carbine.update(dt,input,{blocked:blocked>.75,moving:clamp(Math.hypot(walker.vx,walker.vz)/5,0,1),sprinting:!!walker.sprinting && Math.hypot(walker.vx,walker.vz)>4.5});
     if (s.dry) events.emit('dry',{});
+    for (const e of s.events) {
+      events.emit('weapon',{stage:e,empty:s.empty,x:walker.x,y:walker.y+1.3,z:walker.z});
+      if (e==='magOut' && getMuzzle(muzzle)) { // the old magazine falls where the rifle is
+        aimPoint(1);
+        effects.debris.piece('mag',{x:muzzle.x-dir.x*.5,y:muzzle.y-.16,z:muzzle.z-dir.z*.5,vx:walker.vx-dir.z*.3,vy:-.4,vz:walker.vz+dir.x*.3,size:1,color:[.05,.052,.055],life:40,spin:3,bounce:.18},R);
+      }
+    }
     if (!fired) return;
     fire(walker,getMuzzle,view);
   }
@@ -60,14 +73,17 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
     eye.addScaledVector(dir,ahead);
     far.copy(eye).addScaledVector(dir,CARBINE.range);
     const o=scope();
-    const seen=trace(world,eye.x,eye.y,eye.z,far.x,far.y,far.z,o);
-    const aim=seen?tmp.set(seen.x,seen.y,seen.z):tmp.copy(far);
+    const seen=trace(world,eye.x,eye.y,eye.z,far.x,far.y,far.z,{...o,sheer:false});
+    const aim=seen ?? {x:far.x,y:far.y,z:far.z};
     if (!getMuzzle(muzzle)) muzzle.copy(eye).addScaledVector(dir,.6);
     // A clear line from the real muzzle is required too.
     const mx=aim.x-muzzle.x,my=aim.y-muzzle.y,mz=aim.z-muzzle.z,ml=Math.hypot(mx,my,mz) || 1;
-    const from=trace(world,muzzle.x,muzzle.y,muzzle.z,aim.x+mx/ml*.05,aim.y+my/ml*.05,aim.z+mz/ml*.05,o);
+    const from=trace(world,muzzle.x,muzzle.y,muzzle.z,aim.x+mx/ml*.05,aim.y+my/ml*.05,aim.z+mz/ml*.05,{...o,sheer:false});
     const hit=from ?? seen;
-    effects.muzzle(muzzle.x,muzzle.y,muzzle.z,mx/ml,my/ml,mz/ml,view==='first'?.7:1);
+    effects.muzzle(muzzle.x,muzzle.y,muzzle.z,mx/ml,my/ml,mz/ml,view==='first'?.62:1);
+    // The case leaves to the right of the bore, from the port behind the muzzle.
+    tmp.set(1,0,0).applyQuaternion(camera.quaternion);
+    effects.casing(muzzle.x-mx/ml*.4+tmp.x*.05,muzzle.y-my/ml*.4,muzzle.z-mz/ml*.4+tmp.z*.05,tmp.x,.55,tmp.z,walker.vx,walker.vz);
     const end=hit ?? {x:aim.x,y:aim.y,z:aim.z};
     if (carbine.state.shots%2===0 || !hit) effects.tracer(muzzle.x+mx/ml*1.5,muzzle.y+my/ml*1.5,muzzle.z+mz/ml*1.5,end.x,end.y,end.z);
     if (hit) strikeBullet(hit,mx/ml,my/ml,mz/ml);
@@ -76,20 +92,21 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
     events.emit('shot',{x:muzzle.x,y:muzzle.y,z:muzzle.z,hit});
   }
   function strikeBullet(hit,dx,dy,dz) {
-    const kind=IMPACT[hit.kind] ?? 'building';
+    const kind=impactKind(hit);
     effects.impact(kind,hit.x,hit.y,hit.z,hit.nx,hit.ny,hit.nz,hit.surface);
     events.emit('impact',{x:hit.x,y:hit.y,z:hit.z,kind,surface:hit.surface});
     if (hit.vehicle) {targets.damageVehicle(hit.vehicle,CARBINE.power*.5,{x:hit.x,y:hit.y,z:hit.z,dx,dz,force:500});hitMark=.16;}
     if (hit.person) {targets.hitPerson(hit.person,{dx,dz,power:1});hitMark=.16;}
     if (hit.collider) {
-      const broke=world.damage?.({weapon:'bullet',collider:hit.collider,x:hit.x,y:hit.y,z:hit.z,amount:CARBINE.power,dx,dy,dz});
+      const broke=world.damage?.({weapon:'bullet',collider:hit.collider,x:hit.x,y:hit.y,z:hit.z,nx:hit.nx,ny:hit.ny,nz:hit.nz,material:hit.material,amount:CARBINE.power,dx,dy,dz});
       if (broke) hitMark=.2;
     }
     if (hit.kind==='ground') world.damage?.({weapon:'bullet',collider:null,x:hit.x,y:hit.y,z:hit.z,amount:CARBINE.power,surface:hit.surface,dx,dy,dz});
   }
 
   /** Blast everything in a radius once. */
-  function blast(x,y,z,spec,weapon,{maxCollapse=Infinity}={}) {
+  function blast(x,y,z,spec,weapon,{maxCollapse=Infinity,hit=null}={}) {
+    if (world.blast) {world.blast(x,y,z,spec,weapon,hit);hitBodies(x,y,z,spec);return;}
     let collapsed=0;
     const list=(world.colliders(x,z,spec.radius+3) ?? []).map(c=>{
       const bx=c.type==='cylinder'?c.x:c.ring.reduce((s,p)=>s+p[0],0)/c.ring.length,bz=c.type==='cylinder'?c.z:c.ring.reduce((s,p)=>s+p[1],0)/c.ring.length;
@@ -106,6 +123,11 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
       if (world.damage?.({weapon,collider:c,x,y,z,amount,radius:spec.radius}) && building) collapsed++;
     }
     world.damage?.({weapon,collider:null,x,y,z,amount:spec.power,radius:spec.radius});
+    hitBodies(x,y,z,spec);
+  }
+  /** Vehicles, people, the camera. */
+  function hitBodies(x,y,z,spec) {
+    const weapon=spec.weapon ?? 'blast';
     for (const v of targets.vehicles()) {
       const dx=v.x-x,dz=v.z-z,d=Math.max(0,Math.hypot(dx,v.y+.6-y,dz)-1.4);
       const k=blastFalloff(d,spec.radius);
@@ -149,7 +171,6 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
     events.emit('target',{});
   }
   function setTarget(x,z) {
-    if (!(world.ready?.(x,z) ?? true)) return false;
     const g=world.groundAt(x,z);
     if (!g) return false;
     target.x=x;target.z=z;target.y=g.y;
@@ -177,12 +198,12 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
   function detonate(r,x,y,z,hit) {
     r.on=false;
     const big=r.kind==='strike';
-    effects.explosion(x,y,z,big?9:5,hit?.kind==='building'?'building':'ground',hit?.surface);
+    effects.explosion(x,y,z,big?9:5,{kind:hit && hit.kind!=='ground' && hit.kind!=='vehicle' && hit.kind!=='person'?'building':'ground',surface:hit?.surface,nx:hit?.nx ?? 0,ny:hit?.ny ?? 1,nz:hit?.nz ?? 0});
     events.emit('boom',{x,y,z,big});
     if (big) {
-      if (!r.share.done) {r.share.done=true;blast(strike?.x ?? x,(strike?.y ?? y)+.5,strike?.z ?? z,STRIKE,'strike',{maxCollapse:2});}
-      else cameraRig.shake(.5);
-    } else blast(x,y,z,ROCKET,'rocket');
+      if (!r.share.done) {r.share.done=true;blast(x,y,z,STRIKE,'strike',{maxCollapse:2,hit});}
+      else {cameraRig.shake(.5);blast(x,y,z,{radius:11,power:190},'strike',{hit});}
+    } else blast(x,y,z,ROCKET,'rocket',{hit});
   }
   function updateRockets(dt) {
     let n=0;
@@ -196,7 +217,7 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
       const l=r.v.length(),dx=r.v.x/l,dy=r.v.y/l,dz=r.v.z/l;
       for (let k=0;k<3;k++) effects.rocketTrail(ax+(r.p.x-ax)*k/3,ay+(r.p.y-ay)*k/3,az+(r.p.z-az)*k/3,dx,dy,dz);
       if (hit) {detonate(r,hit.x+hit.nx*.1,hit.y+hit.ny*.1,hit.z+hit.nz*.1,hit);continue;}
-      if (r.age>(r.life ?? ROCKET.life) || !(world.ready?.(r.p.x,r.p.z) ?? true)) {if (r.p.y<(world.groundAt(r.p.x,r.p.z)?.y ?? -1e9)+3 || r.age>ROCKET.life) {detonate(r,r.p.x,r.p.y,r.p.z,null);continue;}}
+      if (r.age>(r.life ?? ROCKET.life)) {if (r.p.y<(world.groundAt(r.p.x,r.p.z)?.y ?? -1e9)+3 || r.age>ROCKET.life) {detonate(r,r.p.x,r.p.y,r.p.z,null);continue;}}
       q.setFromUnitVectors(Z,dir.set(dx,dy,dz));
       m4.compose(r.p,q,r.kind==='strike'?tmp.set(2.2,2.2,2.6):one);
       rocketMesh.setMatrixAt(n,m4);noseMesh.setMatrixAt(n,m4);n++;
@@ -217,7 +238,7 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
       updateStrike(dt);updateRockets(dt);
       beacon.update(dt,time,targeting?target:strike?strike:null,!!strike);
     },
-    state:()=>({drawn:carbine.state.drawn,aiming:carbine.state.aiming,ammo:carbine.state.ammo,magazine:CARBINE.magazine,reloading:carbine.state.reloading,reload:carbine.state.reload,spread:carbine.state.spread,
+    state:()=>({drawn:carbine.state.drawn,aiming:carbine.state.aiming,ammo:carbine.state.ammo,reserve:carbine.state.reserve,stage:carbine.state.stage,empty:carbine.state.ammo===0,magazine:CARBINE.magazine,reloading:carbine.state.reloading,reload:carbine.state.reload,spread:carbine.state.spread,
       hit:hitMark>0,rocket:1-rocketCool/ROCKET.cooldown,strike:1-strikeCool/STRIKE.cooldown,targeting,incoming:!!strike,target:targeting || strike?(strike ?? target):null,radius:STRIKE.radius,blocked}),
     get blocked() {return blocked;},
     dispose() {beacon.dispose();scene.remove(rocketMesh,noseMesh);geo.dispose();nose.dispose();},

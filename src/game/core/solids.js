@@ -1,0 +1,293 @@
+// Everything solid around a point, as drawn: tile triangles, instanced pieces, trees, wires
+// and the physics colliders. Indexes are built in slices as tiles arrive, nearest first.
+import {CELL,Soup,floorGrid,gatherGrid,rayGrid,rayTriangle,solidBuilder} from '../physics/solid.js';
+import {discOverlap,segmentHit} from '../physics/shapes.js';
+
+const TILE=256,BIN=16,STRIDE=12,BUDGET=1.1;
+const WIRES=[-1.1,-.45,1.1],SAG=.75;
+// Instances with no body of their own: plants, parked cars (the fleet owns them), light and shadow cards.
+const SOFT=/^(veg:|car\.|light|glow|halo|pool\.light|shadow|decal|water|lily|reed|bird|fish|butterfly|squirrel|animal|wildlife|people?\.)/;
+const hit={nx:0,ny:0,nz:0,t:0,material:'',mesh:null,tri:0},flat={depth:0,nx:0,nz:0,px:0,pz:0};
+
+/** Triangles of an instanced prototype in its own space; stretch marks vertices that follow the variant. */
+function shapeOf(proto) {
+  if (proto.gameShape!==undefined) return proto.gameShape;
+  const parts=proto.parts ?? [proto],tris=[],stretch=[],box=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+  for (const part of parts) {
+    const g=part.geometry,p=g?.attributes?.position,uv=g?.attributes?.uv,ix=g?.index;
+    if (!p) continue;
+    const n=ix?ix.count:p.count;
+    if (n/3>6000) continue;
+    for (let k=0;k<n;k++) {
+      const v=ix?ix.getX(k):k,x=p.getX(v),y=p.getY(v),z=p.getZ(v);
+      tris.push(x,y,z);
+      stretch.push(uv && uv.getX(v)<0 && uv.getY(v)>8.5?1:0);
+      box[0]=Math.min(box[0],x);box[1]=Math.min(box[1],y);box[2]=Math.min(box[2],z);box[3]=Math.max(box[3],x);box[4]=Math.max(box[4],y);box[5]=Math.max(box[5],z);
+    }
+  }
+  // A mat or a painted line is not a body.
+  const thin=box[4]-box[1]<.08;
+  return proto.gameShape=tris.length && !thin?{p:new Float32Array(tris),stretch:stretch.some(Boolean)?new Uint8Array(stretch):null,box,count:tris.length/9}:null;
+}
+
+export function createSolids(source) {
+  const tiles=new Map(),waiting=new Map();
+  const protos=()=>source.instancer?.prototypes ?? {};
+
+  function add(tile) {
+    remove(tile.key);
+    const entry={tile,index:null,builder:solidBuilder(tile.packets ?? [],tile.bounds),bins:null,trees:null};
+    tiles.set(tile.key,entry);
+    waiting.set(tile.key,entry);
+  }
+  function remove(key) {tiles.delete(key);waiting.delete(key);}
+  const off=source.onTile?.((kind,tile)=>{if (kind==='add') add(tile); else if (kind==='remove') remove(tile.key);});
+  for (const tile of source.tiles?.values?.() ?? []) add(tile);
+
+  function pieces(entry) { // instance references per 16 m bin
+    if (entry.bins) return entry.bins;
+    const {bounds:[w,n],instances}=entry.tile,bins=entry.bins=Array.from({length:324},()=>[]),list=protos();
+    for (const packet of instances ?? []) {
+      if (SOFT.test(packet.kind) || !list[packet.kind]) continue;
+      const wire=packet.kind==='wire',shape=wire?null:shapeOf(list[packet.kind]);
+      if (!wire && !shape) continue;
+      for (let k=0;k<packet.count;k++) {
+        const d=packet.data,o=k*STRIDE;
+        let x0=d[o],x1=d[o],z0=d[o+2],z1=d[o+2],r=1.3;
+        if (wire) {
+          const ex=d[o]+Math.sin(d[o+3])*d[o+6],ez=d[o+2]+Math.cos(d[o+3])*d[o+6];
+          x0=Math.min(x0,ex);x1=Math.max(x1,ex);z0=Math.min(z0,ez);z1=Math.max(z1,ez);
+        } else r=reachOf(shape,d,o);
+        const c=v=>Math.max(0,Math.min(17,Math.floor(v/BIN)+1));
+        for (let j=c(z0-r-n);j<=c(z1+r-n);j++) for (let i=c(x0-r-w);i<=c(x1+r-w);i++) bins[j*18+i].push({packet,o,wire,shape,r});
+      }
+    }
+    return bins;
+  }
+  const reachOf=(shape,d,o)=>{
+    const b=shape.box,sx=Math.abs(d[o+4])*(shape.stretch?Math.max(1,Math.abs(d[o+7])):1);
+    return Math.hypot(Math.max(-b[0],b[3])*sx,Math.max(-b[2],b[5])*Math.abs(d[o+6]))+.05;
+  };
+  function trees(entry) {
+    if (entry.trees) return entry.trees;
+    const {bounds:[w,n],meta}=entry.tile,bins=entry.trees=Array.from({length:324},()=>[]);
+    for (const t of meta?.vegetation?.list ?? []) {
+      const c=v=>Math.max(0,Math.min(17,Math.floor(v/BIN)+1));
+      for (let j=c(t.z-t.r-n);j<=c(t.z+t.r-n);j++) for (let i=c(t.x-t.r-w);i<=c(t.x+t.r-w);i++) bins[j*18+i].push(t);
+    }
+    return bins;
+  }
+  const around=(x0,z0,x1,z1)=>{
+    const out=[];
+    for (let tz=Math.floor((z0-CELL)/TILE);tz<=Math.floor((z1+CELL)/TILE);tz++) for (let tx=Math.floor((x0-CELL)/TILE);tx<=Math.floor((x1+CELL)/TILE);tx++) {
+      const e=tiles.get(`${tx},${tz}`);
+      if (e) out.push(e);
+    }
+    return out;
+  };
+  const eachBin=(bins,[w,n],x0,z0,x1,z1,f)=>{
+    const c=v=>Math.max(0,Math.min(17,Math.floor(v/BIN)+1));
+    for (let j=c(z0-n);j<=c(z1-n);j++) for (let i=c(x0-w);i<=c(x1-w);i++) for (const q of bins[j*18+i]) f(q);
+  };
+
+  /** Finish indexes a little each frame, nearest tile first. all: finish everything now. */
+  function update(x=0,z=0,all=false) {
+    if (!waiting.size) return;
+    let best=null,gap=Infinity;
+    for (const e of waiting.values()) {
+      const b=e.tile.bounds,g=Math.hypot(Math.max(b[0]-x,0,x-b[2]),Math.max(b[1]-z,0,z-b[3]));
+      if (g<gap) {gap=g;best=e;}
+    }
+    const index=best.builder.step(all?Infinity:gap===0?BUDGET*2.5:BUDGET);
+    if (index) {
+      if (best.later) index.extra.push(...best.later);
+      best.index=index;best.builder=null;
+      waiting.delete(best.tile.key);
+      if (all) update(x,z,true);
+    }
+  }
+  const indexed=(x,z)=>Boolean(tiles.get(`${Math.floor(x/TILE)},${Math.floor(z/TILE)}`)?.index);
+
+  function placeTriangles(shape,d,o,visit) {
+    const sx=d[o+4],sy=d[o+5],sz=d[o+6];
+    if (!sx && !sy && !sz) return;
+    const cos=Math.cos(d[o+3]),sin=Math.sin(d[o+3]),X=d[o],Y=d[o+1],Z=d[o+2],v=d[o+7],{p,stretch}=shape,t=[0,0,0,0,0,0,0,0,0];
+    for (let k=0;k<shape.count;k++) {
+      for (let i=0;i<3;i++) {
+        const q=k*9+i*3,lx=p[q]*(stretch && stretch[k*3+i]?v:1)*sx,ly=p[q+1]*sy,lz=p[q+2]*sz;
+        t[i*3]=X+lx*cos+lz*sin;t[i*3+1]=Y+ly;t[i*3+2]=Z-lx*sin+lz*cos;
+      }
+      if (visit(t)) return;
+    }
+  }
+
+  /** Solid triangles that meet a box, from tiles and instanced pieces. */
+  function gather(x0,y0,z0,x1,y1,z1,soup) {
+    for (const e of around(x0,z0,x1,z1)) {
+      if (e.index) gatherGrid(e.index,x0,y0,z0,x1,y1,z1,soup);
+      const seen=new Set();
+      eachBin(pieces(e),e.tile.bounds,x0,z0,x1,z1,q=>{
+        if (q.wire || seen.has(q)) return;
+        seen.add(q);
+        const d=q.packet.data,o=q.o;
+        if (d[o]-q.r>x1 || d[o]+q.r<x0 || d[o+2]-q.r>z1 || d[o+2]+q.r<z0 || d[o+1]+q.shape.box[1]*d[o+5]>y1 || d[o+1]+q.shape.box[4]*d[o+5]<y0) return;
+        placeTriangles(q.shape,d,o,t=>{
+          if (Math.max(t[0],t[3],t[6])<x0 || Math.min(t[0],t[3],t[6])>x1 || Math.max(t[1],t[4],t[7])<y0 || Math.min(t[1],t[4],t[7])>y1 || Math.max(t[2],t[5],t[8])<z0 || Math.min(t[2],t[5],t[8])>z1) return false;
+          soup.add(t[0],t[1],t[2],t[3],t[4],t[5],t[6],t[7],t[8]);
+          return false;
+        });
+      });
+    }
+    return soup;
+  }
+  /** Overhead conductors near a box: [ax,ay,az,bx,by,bz] pieces. */
+  function wires(x0,y0,z0,x1,y1,z1,out) {
+    out.length=0;
+    for (const e of around(x0,z0,x1,z1)) {
+      const seen=new Set();
+      eachBin(pieces(e),e.tile.bounds,x0,z0,x1,z1,q=>{
+        if (!q.wire || seen.has(q)) return;
+        seen.add(q);
+        const d=q.packet.data,o=q.o,l=d[o+6],rise=d[o+5];
+        if (!l || Math.max(d[o+1],d[o+1]+rise)<y0 || Math.min(d[o+1],d[o+1]+rise)-SAG>y1) return;
+        const ux=Math.sin(d[o+3]),uz=Math.cos(d[o+3]);
+        for (const s of WIRES) for (let k=0;k<8;k++) {
+          const a=k/8,b=(k+1)/8,at=t=>[d[o]+uz*s+ux*l*t,d[o+1]+rise*t-SAG*4*t*(1-t),d[o+2]-ux*s+uz*l*t],p=at(a),r=at(b);
+          if (Math.max(p[0],r[0])<x0 || Math.min(p[0],r[0])>x1 || Math.max(p[2],r[2])<z0 || Math.min(p[2],r[2])>z1) continue;
+          out.push([...p,...r]);
+        }
+      });
+    }
+    return out;
+  }
+  /** Crowns near a point: {x,z,r,h}. */
+  function crowns(x,z,r,out) {
+    out.length=0;
+    for (const e of around(x-r,z-r,x+r,z+r)) {
+      eachBin(trees(e),e.tile.bounds,x-r,z-r,x+r,z+r,t=>{if (!t.gone && !out.includes(t) && Math.hypot(t.x-x,t.z-z)<t.r+r) out.push(t);});
+    }
+    return out;
+  }
+
+  /**
+   * First thing a ray meets. d unit. Returns a fresh {t,x,y,z,nx,ny,nz,kind,material,surface,collider,tile} or null.
+   * sheer:false lets shots and sight pass netting; posts:false also passes trunks, poles and pieces.
+   */
+  function raycast(ox,oy,oz,dx,dy,dz,max,{sheer=true,posts=true,ground=true,ignore=null,only=null}={}) {
+    let best=max,out=null;
+    const take=(t,kind,extra)=>{best=t;out={t,nx:hit.nx,ny:hit.ny,nz:hit.nz,kind,...extra};};
+    const ex=ox+dx*max,ez=oz+dz*max,list=around(Math.min(ox,ex),Math.min(oz,ez),Math.max(ox,ex),Math.max(oz,ez));
+    for (const e of list) {
+      if (e.index && rayGrid(e.index,ox,oy,oz,dx,dy,dz,best,hit,{sheer,only})) take(hit.t,kindOf(hit.material),{material:hit.material,mesh:hit.mesh,tri:hit.tri,tile:e.tile,triangle:true});
+    }
+    if (ground) {
+      const t=groundRay(ox,oy,oz,dx,dy,dz,best);
+      if (t>=0) take(t,'ground',{surface:hit.surface});
+    }
+    // Colliders: posts and props always, whole buildings only where their triangles are not indexed yet.
+    const seen=new Set();
+    for (let d=0;d<best;d+=24) {
+      const m=Math.min(best,d+12);
+      for (const c of source.colliders?.(ox+dx*m,oz+dz*m,14) ?? []) {
+        if (seen.has(c) || c.gone || ignore?.has?.(c)) continue;
+        seen.add(c);
+        if (!posts && (c.type!=='prism' || c.kind==='fence')) continue;
+        if (c.kind==='car' || c.type==='prism' && drawn(c)) continue;
+        const t=segmentHit(c,ox,oy,oz,ex,oy+dy*max,ez,best/max,hit);
+        if (t>=0 && t*max<best) take(t*max,c.kind ?? 'building',{collider:c});
+      }
+    }
+    if (posts) for (const e of list) pieceRay(e,ox,oy,oz,dx,dy,dz,best,(t,q)=>take(t,q.packet.kind,{instance:q,tile:e.tile}));
+    if (!out) return null;
+    out.x=ox+dx*best;out.y=oy+dy*best;out.z=oz+dz*best;
+    if (!out.collider && out.kind!=='ground') out.collider=colliderAt(out.x,out.y,out.z,out.instance?.packet.kind);
+    if (out.collider && out.kind!=='ground' && !out.instance) out.kind=out.collider.kind ?? out.kind;
+    return out;
+  }
+  /** Is this collider's shape already among the indexed triangles? */
+  function drawn(c) {
+    const x=c.type==='cylinder'?c.x:c.ring[0][0],z=c.type==='cylinder'?c.z:c.ring[0][1];
+    return indexed(x,z) && c.kind!=='rubble' && !c.unseen;
+  }
+  function pieceRay(e,ox,oy,oz,dx,dy,dz,max,take) {
+    const bins=pieces(e),b=e.tile.bounds,seen=new Set();
+    let best=max;
+    for (let d=0;d<=best+BIN;d+=BIN*.5) {
+      const x=ox+dx*Math.min(d,best),z=oz+dz*Math.min(d,best);
+      eachBin(bins,b,x-4,z-4,x+4,z+4,q=>{
+        if (seen.has(q)) return;
+        seen.add(q);
+        if (q.wire) return;
+        const w=q.packet.data,o=q.o,cx=w[o]-ox,cz=w[o+2]-oz,s=cx*dx+cz*dz,l=dx*dx+dz*dz;
+        const k=l>1e-9?Math.max(0,Math.min(best,s/l)):0;
+        if (Math.hypot(cx-dx*k,cz-dz*k)>q.r+.1) return;
+        placeTriangles(q.shape,w,o,t=>{
+          const h=rayTriangle(ox,oy,oz,dx,dy,dz,t[0],t[1],t[2],t[3],t[4],t[5],t[6],t[7],t[8]);
+          if (h>=0 && h<best) {
+            best=h;
+            const ux=t[3]-t[0],uy=t[4]-t[1],uz=t[5]-t[2],vx=t[6]-t[0],vy=t[7]-t[1],vz=t[8]-t[2];
+            let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+            const m=Math.hypot(nx,ny,nz) || 1,g=nx*dx+ny*dy+nz*dz>0?-1:1;
+            hit.nx=nx/m*g;hit.ny=ny/m*g;hit.nz=nz/m*g;
+            take(h,q);
+          }
+          return false;
+        });
+      });
+    }
+  }
+  /** The collider that stands for a point found on a drawn surface. */
+  function colliderAt(x,y,z,kind=null) {
+    let best=null,gap=1.6;
+    for (const c of source.colliders?.(x,z,2) ?? []) {
+      if (c.gone || c.kind==='car') continue;
+      if (kind && c.instance && c.instance.kind!==kind) continue;
+      const over=Math.max(0,y-c.y1,c.y0-y);
+      if (over>(c.kind==='building'?14:2.5)) continue;
+      const d=discOverlap(c,x,z,1.6,flat)?Math.max(0,1.6-flat.depth):Infinity,g=d+over*.04+(c.type==='cylinder' && !kind?.1:0);
+      if (g<gap) {gap=g;best=c;}
+    }
+    return best;
+  }
+  const kindOf=m=>/^bldg/.test(m)?'building':m==='deck' || m==='concrete'?'wall':m==='recFabric'?'fence':m;
+
+  /** Drawn ground along a ray: stepped, then refined. */
+  function groundRay(ox,oy,oz,dx,dy,dz,max) {
+    let found=-1;
+    const ahead=Math.hypot(dx,dz)*max;
+    const n=Math.max(1,Math.min(260,Math.ceil(ahead/2.5)+Math.ceil(Math.abs(dy)*max/40)));
+    let last=0;
+    for (let i=1;i<=n;i++) {
+      const t=i/n*max,x=ox+dx*t,z=oz+dz*t,y=oy+dy*t,h=oy+dy*last,g=source.groundAt(x,z,Math.max(y,h)+.3);
+      if (g && y<g.y && h>=g.y-Math.max(3,Math.abs(h-y)+3)) {
+        let lo=last,hi=t;
+        for (let k=0;k<8;k++) {const m=(lo+hi)/2,q=source.groundAt(ox+dx*m,oz+dz*m,Math.max(oy+dy*m,h)+.3);if (q && oy+dy*m<q.y) hi=m; else lo=m;}
+        const q=source.groundAt(ox+dx*hi,oz+dz*hi,oy+dy*hi+1) ?? g;
+        hit.nx=q.nx ?? 0;hit.ny=q.ny ?? 1;hit.nz=q.nz ?? 0;hit.surface=q.surface ?? 'ground';
+        found=hi;
+        break;
+      }
+      last=t;
+    }
+    return found;
+  }
+
+  return {
+    update,gather,wires,crowns,raycast,indexed,colliderAt,add,remove,
+    soup:()=>new Soup(),
+    /** Bridge decks that reach over the tile edge: their physics must not stop at the seam. */
+    deckAt(x,z,y,out) {
+      let best=null;
+      for (const e of around(x,z,x,z)) if (e.index) {
+        const h=floorGrid(e.index,x,z,y,hit);
+        if (h!==null && (best===null || h>best)) {best=h;out.nx=hit.nx;out.ny=hit.ny;out.nz=hit.nz;}
+      }
+      return best;
+    },
+    entry:key=>tiles.get(key) ?? null,
+    /** Extra triangles on a tile (patched walls): {material, position, count vertices}. */
+    addExtra(key,mesh) {const e=tiles.get(key);if (e?.index) e.index.extra.push(mesh); else if (e) (e.later ??=[]).push(mesh);},
+    get pending() {return waiting.size;},
+    dispose() {off?.();tiles.clear();waiting.clear();},
+  };
+}

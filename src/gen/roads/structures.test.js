@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildNetwork} from './network.js';
+import {DEPTH,crossings,planStructures,structureBoxes} from './structures.js';
+import {alignGores} from './gores.js';
+import {generateGround} from '../ground/index.js';
+import {buildSurfaceIndex,sampleSurface} from '../../world/surface-index.js';
+import {latticeSampler,TILE,HALO,DEM_STEP} from '../../data/tile-source.js';
+import {project} from '../../core/line.js';
+
+const box=points=>[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))];
+const road=(id,points,extra={})=>({id,points,cls:'secondary',service:'',link:false,oneway:0,bridge:false,level:0,surface:'',name:'',box:box(points),...extra});
+// A cut 7 m deep runs north-south at x=250; Main crosses it on a bridge, Elm lies in the cut.
+const cut=x=>100-7*Math.max(0,Math.min(1,(26-Math.abs(x-250))/12));
+const roads=[road('w',[[-260,128],[215,128]],{name:'Main'}),road('b',[[215,128],[285,128]],{name:'Main',bridge:true,level:1}),road('e',[[285,128],[800,128]],{name:'Main'}),
+  road('n',[[250,-300],[250,600]],{name:'Elm',cls:'tertiary'})];
+function tile(tx,tz) {
+  const bounds=[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE],padded=[bounds[0]-HALO,bounds[1]-HALO,bounds[2]+HALO,bounds[3]+HALO],side=(TILE+2*HALO)/DEM_STEP+1,heights=new Float32Array(side*side);
+  for (let j=0;j<side;j++) for (let i=0;i<side;i++) {
+    const x=padded[0]+i*DEM_STEP,z=padded[1]+j*DEM_STEP;
+    heights[j*side+i]=cut(x)+Math.sin(x*12.9898+z*78.233)*.06;
+  }
+  const dem={bounds:padded,side,step:DEM_STEP,heights},empty=['streams','woods','land','zones','pitches','pools','playgrounds','grounds','farmland','wetland','sand','golf','crossings','stops','signals','treeRows','landmarks','trees','rails','paths','parking','water','places','addresses'];
+  return {key:`${tx},${tz}`,tx,tz,bounds,padded,seed:1,region:{biome:'midwest',arid:false,lat:45,lon:-93},dem,rawHeight:latticeSampler(dem),far:x=>cut(x),imagery:null,
+    vectors:{roads,buildings:[],nearBuildings:[],built:[],...Object.fromEntries(empty.map(k=>[k,[]]))}};
+}
+
+test('a deck clears the road below and meets the ground at its ends',()=>{
+  const net=buildNetwork(roads),s=planStructures(net,x=>cut(x)),[deck]=s.edges;
+  assert.equal(s.edges.length,1);
+  const over=crossings(deck.points,net.edges.find(e=>e.name==='Elm').points)[0];
+  assert.ok(s.yAt(deck,over.s)-cut(250)>=5+DEPTH-.4,`${s.yAt(deck,over.s)-cut(250)}`);
+  for (const at of [0,deck.length]) assert.ok(Math.abs(s.yAt(deck,at)-100)<.6,`${s.yAt(deck,at)}`);
+  for (let d=3;d<deck.length;d+=3) assert.ok(Math.abs(s.yAt(deck,d)-s.yAt(deck,d-3))/3<.09);
+});
+
+test('a bridge is the same from any tile, and so are its neighbours\' windows',()=>{
+  const a=planStructures(buildNetwork(roads,null,[],[-64,-64,320,320]),x=>cut(x),{},[-64,-64,320,320]),b=planStructures(buildNetwork(roads,null,[],[192,-64,576,320]),x=>cut(x),{},[192,-64,576,320]);
+  for (let d=0;d<=70;d+=2) assert.ok(Math.abs(a.yAt(a.edges[0],d)-b.yAt(b.edges[0],d))<1e-6);
+  assert.equal(structureBoxes(roads,[-64,-64,320,320]).length,1);
+});
+
+test('ground lookups answer with the deck for what is on it and the road for what is under it',()=>{
+  const a=tile(0,0),out=generateGround(a),t={bounds:a.bounds,packets:out.meshes.filter(Boolean)};
+  t.index=buildSurfaceIndex(t.packets,a.bounds);
+  const top=sampleSurface(t,250,128),under=sampleSurface(t,250,128,94);
+  assert.equal(top.surface,'deck');
+  assert.ok(top.y-under.y>5,`${top.y} ${under.y}`);
+  assert.equal(under.surface,'street');
+  // Lagging a little behind on a climb still means on the deck; driving beneath never does.
+  assert.equal(sampleSurface(t,250,128,top.y-.8).surface,'deck');
+  assert.equal(sampleSurface(t,250,128,top.y-DEPTH).surface,'street');
+  // No hole at either joint.
+  for (let x=205;x<256;x+=.5) {
+    const g=sampleSurface(t,x,128,110);
+    assert.ok(g && Math.abs(g.y-100)<1.2,`at ${x}: ${g?.y}`);
+  }
+});
+
+test('decks, parapets and the ground agree across a tile seam',()=>{
+  const build=k=>{const t=tile(k,0),out=generateGround(t);return {t,bounds:t.bounds,packets:out.meshes.filter(Boolean),colliders:out.colliders};};
+  const [a,b]=[build(0),build(1)];
+  for (const t of [a,b]) t.index=buildSurfaceIndex(t.packets,t.bounds);
+  for (let z=2;z<255;z+=1.5) for (const hint of [94,Infinity]) {
+    const p=sampleSurface(a,255.99,z,hint),q=sampleSurface(b,256.01,z,hint);
+    assert.ok(p && q && Math.abs(p.y-q.y)<.04,`z ${z} hint ${hint}: ${p?.y} ${q?.y}`);
+  }
+});
+
+test('nothing stands in or beside the road below',()=>{
+  const out=generateGround(tile(0,0));
+  for (const c of out.colliders.filter(c=>c.kind==='pier')) {
+    const pts=c.type==='cylinder'?[[c.x,c.z]]:null;
+    for (const [x] of pts ?? []) assert.ok(Math.abs(x-250)>4+1.2);
+  }
+  for (const c of out.colliders.filter(c=>c.kind==='deck')) assert.ok(c.y0>93+4.6);
+});
+
+test('a ramp is moved beside the lane it joins and the node asks for no stop',()=>{
+  const main={cls:'motorway',oneway:1},list=[road('m1',[[-400,0],[0,0]],main),road('m2',[[0,0],[400,0]],main),road('r',[[0,0],[60,5],[120,14],[220,40]],{...main,link:true})];
+  const net=buildNetwork(list),ramp=net.edges.find(e=>e.link),trunk=net.edges.find(e=>!e.link);
+  assert.ok([...net.nodes.values()].some(n=>n.gore));
+  const start=ramp.points[0];
+  assert.ok(project(trunk.points,...start).distance>1.5 || Math.abs(start[1])>1.5,`${start}`);
+  assert.equal(ramp.trimA,0);
+  assert.equal(typeof alignGores,'function');
+});

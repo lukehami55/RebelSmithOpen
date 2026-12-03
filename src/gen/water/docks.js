@@ -1,0 +1,263 @@
+// Docks and piers: mapped ones, and the private docks of houses on the water. The
+// pictures say where those stand; where they are unclear, some houses have one anyway.
+// Decks are walkable and solid.
+import earcut from 'earcut';
+import {samples,lengthOf} from '../../core/line.js';
+import {hashPoint,rng} from '../../core/rng.js';
+import {COLOURS,PATTERN} from '../recreation/builder.js';
+import {centroid,insideShape,ringArea,segmentDistance} from '../recreation/geometry.js';
+import {CODE} from './kinds.js';
+
+const CEDAR=COLOURS.weathered,ALUMINIUM=COLOURS.galv.map(v=>v*1.25),CONCRETE=COLOURS.concrete;
+
+/** The recreation plan hands its mapped docks over here; generateWater builds them. */
+export function buildDock(dock,{tile}) {(tile.mappedDocks ??=[]).push(dock);}
+
+/** Outward unit vector (from land to water) and the waterline nearest a point, or null when far from water. */
+export function shorePoint(plan,x,z) {
+  let px=x,pz=z,nx=0,nz=0;
+  for (let k=0;k<3;k++) {
+    const d=plan.distance(px,pz);
+    if (Math.abs(d)>52) return null;
+    const e=d>8 || d<-8?4:1.5,gx=plan.distance(px+e,pz)-plan.distance(px-e,pz),gz=plan.distance(px,pz+e)-plan.distance(px,pz-e),l=Math.hypot(gx,gz);
+    if (l<e*.5) return null;
+    nx=-gx/l;nz=-gz/l;
+    px+=nx*d;pz+=nz*d;
+  }
+  return Math.abs(plan.distance(px,pz))<1.5?{x:px,z:pz,nx,nz}:null;
+}
+
+/** Looks for a thin bright line running out from a stretch of shore. Returns {o, angle, length, light} or null. */
+export function seeDock(imagery,{x,z,nx,nz}) {
+  if (!imagery) return null;
+  // Weed mats and lily pads are bright too, but green.
+  const c=[0,0,0],lum=(px,pz)=>imagery.color(px,pz,c)?(imagery.ndvi(px,pz)>.1?0:c[0]*.3+c[1]*.59+c[2]*.11):NaN,tx=-nz,tz=nx;
+  let best=null;
+  for (let o=-13;o<=13;o++) for (const angle of [-.3,-.15,0,.15,.3]) {
+    const ca=Math.cos(angle),sa=Math.sin(angle),dx=nx*ca-nz*sa,dz=nx*sa+nz*ca,bx=x+tx*o,bz=z+tz*o;
+    let hits=0,length=0,light=0,miss=0,n=0;
+    for (let s=2.5;s<=26 && miss<3;s+=1) {
+      const px=bx+dx*s,pz=bz+dz*s,mid=Math.max(lum(px,pz),lum(px-dz*.5,pz+dx*.5),lum(px+dz*.5,pz-dx*.5)),side=Math.max(lum(px-dz*3.6,pz+dx*3.6),lum(px+dz*3.6,pz-dx*3.6));
+      n++;
+      if (mid-side>13 && mid>70) {hits++;length=s;light+=mid;miss=0;} else miss++;
+    }
+    if (hits<5 || hits/n<.68) continue;
+    const score=hits-Math.abs(angle)*3-Math.abs(o)*.12;
+    if (!best || score>best.score) best={score,o,angle,length:Math.min(24,length+1),light:light/hits};
+  }
+  return best;
+}
+
+/**
+ * Looks for a pier lined with boats: a bright band running out from the shore with dark water either side.
+ * Returns {o, angle, length} or null.
+ */
+export function seeMarina(imagery,{x,z,nx,nz},dark) {
+  if (!imagery) return null;
+  const c=[0,0,0],tx=-nz,tz=nx;
+  let best=null;
+  for (const angle of [-.5,-.25,0,.25,.5]) {
+    const ca=Math.cos(angle),sa=Math.sin(angle),dx=nx*ca-nz*sa,dz=nx*sa+nz*ca,wx=-dz,wz=dx,rows=[];
+    for (let u=5;u<=68;u+=3) {
+      const row=[];
+      for (let t=-17;t<=17;t+=2) row.push(imagery.color(x+dx*u+wx*t,z+dz*u+wz*t,c) && c[0]*.3+c[1]*.59+c[2]*.11>dark+48 && !(imagery.ndvi(x+dx*u+wx*t,z+dz*u+wz*t)>.08)?1:0);
+      rows.push(row);
+    }
+    for (let m=6;m<=11;m++) {
+      let reach=0,fill=0,edge=0,n=0;
+      for (let k=0;k<rows.length;k++) {
+        const row=rows[k];
+        let mid=0;
+        for (let q=m-3;q<=m+3;q++) mid+=row[q]/7;
+        if (mid>.28) reach=k+1;
+        if (k-reach>3) break;
+        fill+=mid;n++;
+        edge+=(row[m-6]+row[m-5]+row[m+5]+row[m+6])/4;
+      }
+      if (reach<4) continue;
+      const score=(fill-edge*1.1)/n;
+      if (fill/n>.36 && score>.2 && (!best || score*reach>best.score)) best={score:score*reach,o:(m-8.5)*2,angle,length:5+reach*3-2};
+    }
+  }
+  return best;
+}
+
+/** Near a bridge deck. A bridge shows in the pictures as a bright band over water, like a pier. */
+export function underBridge(tile,x,z,pad=6) {
+  for (const e of tile.regions?.decks ?? []) for (let i=1;i<e.points.length;i++) if (segmentDistance(x,z,e.points[i-1],e.points[i])<e.half+pad) return true;
+  for (const r of [...(tile.vectors.rails ?? []),...tile.vectors.paths]) if (r.bridge) for (let i=1;i<r.points.length;i++) if (segmentDistance(x,z,r.points[i-1],r.points[i])<pad) return true;
+  return false;
+}
+
+/** Docks to build in this window: [{points|outer, width, rise, style, home, fetch}]. */
+export function planDocks(tile,plan) {
+  const out=[],wet=(x,z)=>plan.distance(x,z)<0;
+  for (const d of tile.mappedDocks ?? []) {
+    const points=d.points ?? d.outer,probe=d.points?samples(d.points,2):d.outer.map(([x,z])=>({x,z})),soaked=probe.filter(p=>wet(p.x,p.z));
+    const ocean=soaked.some(p=>plan.kindAt(p.x,p.z)===CODE.ocean),length=d.points?lengthOf(d.points):0,[x,z]=d.outer?centroid(d.outer):points[0];
+    const high=ocean && length>70;
+    out.push({id:`dock:${d.id}`,points:d.points,outer:d.outer,holes:d.holes,width:high?Math.max(4.6,d.width ?? 0):Math.max(1.1,d.width ?? 1.6),mapped:true,probe:soaked,
+      style:high?'ocean':d.width>=2.3?'public':'plain',rise:high?5.4:d.floating?.42:d.width>=2.3?.75:.55,rail:high,lone:d.width>=2.3 && length>25,x,z,fetch:plan.fetch(x,z)});
+  }
+  // The same pier is sometimes mapped twice, as an area and as a line or a second area.
+  const areas=out.filter(d=>d.outer).sort((a,b)=>Math.abs(ringArea(b.outer))-Math.abs(ringArea(a.outer)));
+  const within=(d,area)=>{const list=d.points?samples(d.points,2).map(p=>[p.x,p.z]):d.outer;return list.filter(([x,z])=>insideShape(x,z,area)).length>list.length*.6;};
+  const single=out.filter(d=>(d.probe.length || d.points) && !areas.some(a=>a!==d && (!d.outer || areas.indexOf(a)<areas.indexOf(d)) && within(d,a)) && (!d.outer || d.probe.length>=d.outer.length*.4));
+  // A lone public pier is for walking and fishing: it has rails, and no boats.
+  for (const d of single) if (d.lone && !single.some(q=>q!==d && Math.hypot(q.x-d.x,q.z-d.z)<70)) d.rail=true;
+  const homes=homeDocks(tile,plan,single);
+  return [...single,...homes,...marinaDocks(tile,plan,[...single,...homes])];
+}
+
+function homeDocks(tile,plan,mapped) {
+  const out=[],lines=mapped.flatMap(d=>d.points?[d.points]:[[...d.outer,d.outer[0]]]);
+  const clear=(x,z,r)=>!lines.some(line=>line.some((p,i)=>i && segmentDistance(x,z,line[i-1],p)<r));
+  const homes=tile.vectors.nearBuildings.filter(b=>b.area>70 && b.area<900 && (b.minHeight ?? 0)<1).map(b=>({b,c:centroid(b.outer)})).sort((p,q)=>hashPoint(...p.c,7)-hashPoint(...q.c,7));
+  for (const {b,c} of homes) {
+    const far=plan.distance(...c);
+    if (far<3 || far>50) continue;
+    const p=shorePoint(plan,...c);
+    if (!p) continue;
+    const kind=plan.kindAt(p.x+p.nx*4,p.z+p.nz*4);
+    if (![CODE.lake,CODE.bay,CODE.river,CODE.canal,CODE.pond].includes(kind)) continue;
+    const fetch=plan.fetch(p.x+p.nx*14,p.z+p.nz*14);
+    if (fetch<26 || underBridge(tile,p.x+p.nx*6,p.z+p.nz*6)) continue;
+    // Another building or a street between the house and the water makes it someone else's shore.
+    let blocked=false;
+    for (let t=.15;t<.95 && !blocked;t+=.1) {
+      const x=c[0]+(p.x-c[0])*t,z=c[1]+(p.z-c[1])*t,s=tile.surfaceAt(x,z);
+      blocked=s==='road' || s==='building' && !insideShape(x,z,b);
+    }
+    if (blocked) continue;
+    const random=rng(hashPoint(...c,83)),seen=seeDock(tile.imagery,p);
+    const chance=tile.imagery?(fetch>160?.42:fetch>70?.2:.08):(fetch>160?.7:.3);
+    if (!seen && random()>chance) continue;
+    const o=seen?seen.o:(random()-.5)*10,a=seen?seen.angle:(random()-.5)*.2;
+    let base=shorePoint(plan,p.x-p.nz*o,p.z+p.nx*o);
+    if (!base) continue;
+    const dx=base.nx*Math.cos(a)-base.nz*Math.sin(a),dz=base.nx*Math.sin(a)+base.nz*Math.cos(a);
+    if (!clear(base.x+dx*6,base.z+dz*6,15)) continue;
+    const length=seen?Math.max(6,seen.length):Math.min(8+random()*9,fetch*.22+3),style=seen?.light>175 || random()<.4?'metal':'plain';
+    // Stay in open water to the end.
+    let reach=length;
+    while (reach>4 && !(plan.distance(base.x+dx*reach,base.z+dz*reach)<-Math.min(3,reach*.4))) reach-=1;
+    if (reach<4.5) continue;
+    const at=(u,v)=>[base.x+dx*u-dz*v,base.z+dz*u+dx*v],points=[at(-2.6,0),at(reach,0)];
+    lines.push(points);
+    const form=random(),fits=v=>plan.distance(...at(reach-.8,v))<-3,s=random()<.5?1:-1;
+    const extra=form<.34 && fits(s*5)?[at(reach-.75,0),at(reach-.75,s*4.6)]:form<.52 && fits(3.6) && fits(-3.6)?[at(reach-.75,-3.1),at(reach-.75,3.1)]:null;
+    if (extra) lines.push(extra);
+    out.push({id:`dock:${b.id}`,points,extra,width:style==='metal'?1.25:1.5,style,rise:.52,rail:false,home:{base,dx,dz,reach,side:extra?-s:s,free:form>=.52},x:base.x,z:base.z,fetch,seed:hashPoint(base.x,base.z,5)});
+  }
+  return out;
+}
+
+// Piers of unmapped marinas, seen in the pictures.
+function marinaDocks(tile,plan,known) {
+  const out=[],{imagery}=tile,[w,n,e,s]=tile.padded;
+  if (!imagery) return out;
+  const lines=known.flatMap(d=>d.points?[d.points]:[[...d.outer,d.outer[0]]]),shade=[],c=[0,0,0];
+  for (let z=n+8;z<s;z+=12) for (let x=w+8;x<e;x+=12) if (plan.distance(x,z)<-6 && imagery.color(x,z,c)) shade.push(c[0]*.3+c[1]*.59+c[2]*.11);
+  if (shade.length<20) return out;
+  shade.sort((a,b)=>a-b);
+  const dark=shade[Math.floor(shade.length*.35)];
+  // Glare looks like boats everywhere: no reading.
+  if (shade[Math.floor(shade.length*.8)]>dark+40) return out;
+  const found=[];
+  for (let z=Math.ceil(n/8)*8;z<s;z+=8) for (let x=Math.ceil(w/8)*8;x<e;x+=8) {
+    const d=plan.distance(x,z);
+    if (d<-4 || d>4) continue;
+    const p=shorePoint(plan,x,z);
+    if (!p || plan.fetch(p.x+p.nx*20,p.z+p.nz*20)<110) continue;
+    const seen=seeMarina(imagery,p,dark);
+    if (seen) found.push({p,seen});
+  }
+  found.sort((a,b)=>b.seen.score-a.seen.score || a.p.x-b.p.x);
+  for (const {p,seen} of found) {
+    const dx=p.nx*Math.cos(seen.angle)-p.nz*Math.sin(seen.angle),dz=p.nx*Math.sin(seen.angle)+p.nz*Math.cos(seen.angle),bx=p.x-dz*seen.o,bz=p.z+dx*seen.o;
+    const base=shorePoint(plan,bx,bz);
+    if (!base) continue;
+    let reach=seen.length;
+    while (reach>8 && !(plan.distance(base.x+dx*reach,base.z+dz*reach)<-4)) reach-=1.5;
+    if (reach<10) continue;
+    const a=[base.x-dx*2.5,base.z-dz*2.5],b=[base.x+dx*reach,base.z+dz*reach];
+    if ([.15,.5,.95].some(t=>underBridge(tile,base.x+dx*reach*t,base.z+dz*reach*t,11))) continue;
+    const m=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+    if (lines.some(line=>line.some((q,i)=>i && (segmentDistance(...m,line[i-1],q)<13 || segmentDistance(...b,line[i-1],q)<11 || segmentDistance(...a,line[i-1],q)<9)))) continue;
+    lines.push([a,b]);
+    out.push({id:`dock:m${Math.round(base.x)},${Math.round(base.z)}`,points:[a,b],width:1.9,style:'public',rise:.6,rail:false,marina:true,probe:[{x:m[0],z:m[1]}],x:base.x,z:base.z,fetch:plan.fetch(base.x+dx*15,base.z+dz*15),seed:hashPoint(base.x,base.z,5)});
+  }
+  return out;
+}
+
+/** Meshes, colliders and piles of one dock. Each tile builds the stretches whose middle it owns. */
+export function assembleDock(dock,{tile,plan,build,put,collide}) {
+  const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s,ground=(x,z)=>tile.height(x,z),wet=(x,z)=>plan.distance(x,z)<-.2;
+  const colour=dock.style==='metal'?ALUMINIUM:dock.style==='concrete'?CONCRETE:CEDAR,pattern=PATTERN.planks;
+  const level=(x,z)=>{const y=plan.level(x,z);return Number.isNaN(y)?ground(x,z)-.5:y;};
+  const levels=(dock.probe ?? []).map(p=>plan.level(p.x,p.z)).filter(Number.isFinite),water=levels.length?Math.max(...levels):level(dock.x+(dock.home?.dx ?? 0)*4,dock.z+(dock.home?.dz ?? 0)*4);
+  const top=water+dock.rise,id=dock.id;
+  const strip=(points,width,close)=>{
+    const list=samples(points,1.6),h=width/2,y=list.map(p=>Math.max(top,ground(p.x,p.z)+.07));
+    // A ramp, not a step, where the deck comes off the bank.
+    for (let i=1;i<y.length;i++) y[i]=Math.max(y[i],y[i-1]-.45);
+    for (let i=y.length-2;i>=0;i--) y[i]=Math.max(y[i],y[i+1]-.45);
+    const L=(p,o,v)=>[p.x-p.dz*o,v,p.z+p.dx*o];
+    for (let i=1;i<list.length;i++) {
+      const p=list[i-1],q=list[i],mx=(p.x+q.x)/2,mz=(p.z+q.z)/2;
+      if (!own(mx,mz)) continue;
+      const y0=y[i-1],y1=y[i],l=q.s-p.s,drop=dock.style==='ocean'?.5:.26;
+      build.quad(L(p,h,y0),L(q,h,y1),L(q,-h,y1),L(p,-h,y0),[[p.s,0],[q.s,0],[q.s,width],[p.s,width]],colour,pattern,620);
+      for (const o of [-h,h]) {
+        const a=L(p,o,y0),b=L(q,o,y1),c=L(q,o,y1-drop),d=L(p,o,y0-drop),uv=[[0,0],[l,0],[l,drop],[0,drop]];
+        if (o>0) build.quad(d,c,b,a,uv,colour,PATTERN.timber,420);else build.quad(a,b,c,d,uv,colour,PATTERN.timber,420);
+      }
+      if (close && (i===1 || i===list.length-1)) {
+        const p0=i===1?p:q,v=i===1?y0:y1,a=L(p0,h,v),b=L(p0,-h,v),c=L(p0,-h,v-drop),d=L(p0,h,v-drop),uv=[[0,0],[width,0],[width,drop],[0,drop]];
+        if (i===1) build.quad(a,b,c,d,uv,colour,PATTERN.timber,420);else build.quad(b,a,d,c,uv,colour,PATTERN.timber,420);
+      }
+      collide({type:'prism',kind:'dock',id,material:'wood',y0:Math.min(y0,y1)-drop,y1:Math.max(y0,y1),ring:[[L(p,h,0)[0],L(p,h,0)[2]],[L(q,h,0)[0],L(q,h,0)[2]],[L(q,-h,0)[0],L(q,-h,0)[2]],[L(p,-h,0)[0],L(p,-h,0)[2]]]});
+      if (dock.rail) for (const o of [-h+.08,h-.08]) {
+        for (const v of [.55,1.05]) build.bar(L(p,o,y0+v),L(q,o,y1+v),.035,colour,PATTERN.plain,420);
+        if (i%2===0) {const b=L(q,o,0);build.box(b[0],b[2],q.dx,q.dz,.05,.05,y1-.1,y1+1.08,colour,PATTERN.timber,{fade:420});}
+        const a=L(p,o-.04,0),b=L(q,o-.04,0),c=L(q,o+.04,0),d=L(p,o+.04,0);
+        collide({type:'prism',kind:'fence',id,material:'wood',y0:Math.min(y0,y1),y1:Math.max(y0,y1)+1.05,ring:[[a[0],a[2]],[b[0],b[2]],[c[0],c[2]],[d[0],d[2]]]});
+      }
+      if (i%2===0 || i===list.length-1) for (const o of [-h+.1,h-.1]) {
+        const x=q.x-q.dz*o,z=q.z+q.dx*o;
+        if (!wet(x,z)) continue;
+        const foot=ground(x,z)-.3,up=dock.style==='metal'?.5:dock.style==='plain' && i%4===0?.7:0,thick=dock.style==='ocean'?2.1:dock.style==='metal'?.42:1;
+        put({kind:'water.pile',x,y:foot,z,sx:thick,sy:y1-.05-foot+up,sz:thick,tint:dock.style==='metal'?[1.9,2,2.05]:[1,1,1]});
+        if (dock.style==='ocean') collide({type:'cylinder',kind:'pier',x,z,r:.27,y0:foot,y1:y1-.4});
+      }
+    }
+  };
+  if (dock.points) {
+    strip(dock.points,dock.width,true);
+    if (dock.extra) strip(dock.extra,dock.width,true);
+    return {top,water};
+  }
+  const [cx,cz]=centroid(dock.outer);
+  if (!own(cx,cz)) return {top,water};
+  const banks=dock.outer.map(([x,z])=>ground(x,z)+.07).sort((a,b)=>a-b),y=Math.max(top,Math.min(banks[Math.floor(banks.length*.6)],top+1.2)),flat=[...dock.outer,...(dock.holes ?? []).flat()],starts=[];
+  let at=dock.outer.length;
+  for (const h of dock.holes ?? []) {starts.push(at);at+=h.length;}
+  const tri=earcut(flat.flat(),starts),base=build.count;
+  for (const [x,z] of flat) build.vertex([x,y,z],[0,1,0],colour,x*.8+z*.6,z*.8-x*.6,pattern,620);
+  for (let k=0;k<tri.length;k+=3) {
+    const [a,b,c]=[flat[tri[k]],flat[tri[k+1]],flat[tri[k+2]]],cross=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+    build.i.push(base+tri[k],...(cross<0?[base+tri[k+1],base+tri[k+2]]:[base+tri[k+2],base+tri[k+1]]));
+  }
+  const ring=ringArea(dock.outer)<0?dock.outer:dock.outer.slice().reverse();
+  for (const r of [ring,...(dock.holes ?? []).map(h=>ringArea(h)>0?h:h.slice().reverse())]) for (let i=0;i<r.length;i++) {
+    const a=r[i],b=r[(i+1)%r.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    build.quad([b[0],y-.32,b[1]],[a[0],y-.32,a[1]],[a[0],y,a[1]],[b[0],y,b[1]],[[0,0],[l,0],[l,.32],[0,.32]],colour,PATTERN.timber,420);
+    for (let k=0;k<l;k+=3.4) {
+      const x=a[0]+(b[0]-a[0])*k/l,z=a[1]+(b[1]-a[1])*k/l;
+      if (wet(x,z)) {const foot=ground(x,z)-.3;put({kind:'water.pile',x,y:foot,z,sx:1,sy:y-.05-foot+(k%2<1?.6:0),sz:1,tint:[1,1,1]});}
+    }
+  }
+  // Holes would fill in a prism: only plain decks are solid from the side.
+  if (!(dock.holes ?? []).length) collide({type:'prism',kind:'dock',id,material:'wood',ring:dock.outer,y0:y-.32,y1:y});
+  return {top:y,water};
+}

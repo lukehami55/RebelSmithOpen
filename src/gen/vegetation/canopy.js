@@ -3,6 +3,8 @@
 import {boxBlur,distanceInside,makeGrid,otsu} from './raster.js';
 
 const STEP=.5;
+// Logistic weights fitted to LiDAR canopy at four unlike places (bench/vegetation-measure.mjs reports the fit).
+const MODEL={bias:.929,dark:2.233,veg:2.849,speck:-4.5,rough:-1.67,nir:-1.907,cast:-.695,shut:-.578,deep:-.23,local:1.304/40,plain:-289,even:-53.6,light:-1.2};
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const ramp=(v,a,b)=>clamp((v-a)/(b-a),0,1);
 
@@ -61,15 +63,25 @@ export function segmentCanopy(layers,{farm=null,block=null}={}) {
   const lawn=soft.length>size*.0015?clamp(soft[Math.floor(soft.length*.5)],Math.max(88,photo*.75),165):clamp(photo*.95,90,150);
   const shade=new Float32Array(size),dark=Math.min(58,photo*.46);
   for (let k=0;k<size;k++) shade[k]=valid[k] && (luma[k]<dark || nir[k]<bright*.34)?1:0;
-  const cast=blur(shade,7),score=new Float32Array(size);
+  // Grain at leaf scale: one hard edge (a wall's shadow on a lawn) adds little, a crown is grain all through.
+  const near=blur(luma,1),grain=new Float32Array(size);
+  for (let k=0;k<size;k++) grain[k]=Math.abs(luma[k]-near[k])/(near[k]+18);
+  const speck=blur(grain,3),tone=blur(luma,2),wide=blur(luma,8),cast=blur(shade,7),shut=blur(shade,1),score=new Float32Array(size),lush=[];
+  for (let k=0;k<size;k+=5) if (vegMean[k]>floor) lush.push(vegMean[k]);
+  lush.sort((a,b)=>a-b);
+  const full=lush.length?Math.max(floor+.05,lush[Math.floor(lush.length*.9)]):.4;
   for (let k=0;k<size;k++) {
     if (!green[k] || block?.[k]===2) continue;
-    const alive=ramp(vegMean[k],floor*.8,floor+.08),sunlit=ramp(nirMean[k]/bright,.31,.47);
-    const texture=ramp(rough[k],.042,.088),darker=ramp(1-mean[k]/lawn,-.05,.38);
-    let s=alive*sunlit*(.62*texture+.34*darker+.22*ramp(cast[k],.02,.2));
-    if (rough[k]<.045) s*=.5;
-    if (mean[k]>lawn*1.2) s*=.6;
-    if (farm?.[k]) s*=.45;
+    const dark=1-tone[k]/lawn;
+    let s=1/(1+Math.exp(-(MODEL.bias+MODEL.dark*dark+MODEL.veg*vegMean[k]/full+MODEL.speck*Math.min(.06,speck[k])+MODEL.rough*Math.min(.2,rough[k])
+      +MODEL.nir*nirMean[k]/bright+MODEL.cast*cast[k]+MODEL.shut*shut[k]+MODEL.deep*Math.max(0,dark-.35)+MODEL.local*(tone[k]-wide[k])
+      +MODEL.plain*Math.max(0,.0125-speck[k])+MODEL.even*Math.max(0,.05-rough[k])+MODEL.light*Math.max(0,.04-dark))));
+    // Shaded grass is as green as a crown but dark in infrared.
+    s*=ramp(vegMean[k],floor*.75,floor+.03)*ramp(nirMean[k]/bright,.36,.56);
+    // Smooth and no darker than the lawns here: it is one.
+    if (rough[k]<.045 && dark<.12) s*=.45;
+    if (tone[k]>lawn*1.2) s*=.6;
+    if (farm?.[k]) s*=.5;
     score[k]=s;
   }
   const smooth=blur(score,2),mask=new Uint8Array(size);
@@ -82,7 +94,7 @@ export function segmentCanopy(layers,{farm=null,block=null}={}) {
   const rim=blur(shadow,2);
   for (let k=0;k<size;k++) {
     const fringe=fine[k]>lawn*.9 && flat[k]<.034 || fineNir[k]<bright*.34 || rim[k]>.1 && (fine[k]>lawn*.8 || fineNir[k]<bright*.5);
-    mask[k]=smooth[k]>.4 && green[k] && !fringe?1:0;
+    mask[k]=smooth[k]>.5 && green[k] && !fringe?1:0;
   }
   tidyMask(mask,width,height);
   return {mask,score:smooth,floor,lawn,bright,count,vegMean,rough};

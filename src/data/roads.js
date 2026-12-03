@@ -1,0 +1,253 @@
+// Reads mapped ways whole. A map segment carries its attributes by linear reference ("this 8% is
+// a bridge"), so a segment cut by a map tile's border is completed from the next tile first, then
+// divided where its attributes change. Ways meet at mapped connectors, never by coincidence:
+// two roads that only pass over one another share none.
+import {extent,overlaps,toWorld} from './geography.js';
+import {dist,lengthOf,slice} from '../core/line.js';
+import {hashString} from '../core/rng.js';
+import {bears} from '../gen/roads/structures.js';
+
+const DRIVE=new Set(['motorway','trunk','primary','secondary','tertiary','residential','unclassified','living_street','service','unknown','track']);
+const WALK=new Set(['footway','path','cycleway','pedestrian','steps','bridleway']);
+// Junctions outside the window still decide how an edge is split.
+const ROAD_REACH=420,STRUCTURE_REACH=1400,ROUNDS=6;
+
+const parse=value=>{
+  if (!value) return [];
+  if (typeof value==='object') return value;
+  try {return JSON.parse(value) ?? [];} catch {return [];}
+};
+const list=value=>{const v=parse(value);return Array.isArray(v)?v:[];};
+
+function tileBox([z,x,y]) {
+  const n=2**z,lat=row=>Math.atan(Math.sinh(Math.PI*(1-2*row/n)))*180/Math.PI;
+  return [x/n*360-180,lat(y+1),(x+1)/n*360-180,lat(y)];
+}
+const EDGE=1e-7;
+const edgeOf=([lat,lon],[w,s,e,n])=>Math.abs(lon-w)<EDGE?[-1,0]:Math.abs(lon-e)<EDGE?[1,0]:Math.abs(lat-n)<EDGE?[0,-1]:Math.abs(lat-s)<EDGE?[0,1]:null;
+
+// Each tile carries a buffer past its edge. Keep only the part a tile owns, so
+// the two halves of a line meet exactly once on the seam.
+export function clipLine(line,[w,s,e,n]) {
+  const out=[];
+  let run=[];
+  const flush=()=>{if (run.length>1) out.push(run);run=[];};
+  for (let i=1;i<line.length;i++) {
+    const [ay,ax]=line[i-1],[by,bx]=line[i],dx=bx-ax,dy=by-ay;
+    let t0=0,t1=1,keep=true;
+    for (const [p,q] of [[-dx,ax-w],[dx,e-ax],[-dy,ay-s],[dy,n-ay]]) {
+      if (p===0) {if (q<0) keep=false;continue;}
+      if (p<0) t0=Math.max(t0,q/p);else t1=Math.min(t1,q/p);
+    }
+    if (!keep || t0>=t1) {flush();continue;}
+    if (!run.length) run.push([ay+dy*t0,ax+dx*t0]);
+    run.push([ay+dy*t1,ax+dx*t1]);
+    if (t1<1) flush();
+  }
+  flush();
+  return out;
+}
+
+// Part ends are quantised by each tile, so they meet within a map unit.
+function joinParts(parts) {
+  const near=(a,b)=>dist(a,b)<1;
+  const chains=parts.map(p=>({...p,points:p.points.slice()}));
+  for (let changed=true;changed;) {
+    changed=false;
+    outer: for (let i=0;i<chains.length;i++) for (let j=0;j<chains.length;j++) {
+      if (i===j || !chains[i].tail || !chains[j].head || !near(chains[i].points.at(-1),chains[j].points[0])) continue;
+      chains[i].points.push(...chains[j].points.slice(1));
+      chains[i].tail=chains[j].tail;chains[i].tailTile=chains[j].tailTile;
+      chains.splice(j,1);
+      changed=true;
+      break outer;
+    }
+  }
+  for (const c of chains) c.points=c.points.filter((p,i)=>!i || dist(p,c.points[i-1])>.05);
+  return chains.filter(c=>c.points.length>1);
+}
+
+// What a map tile holds, in world metres: worked out once per tile and place.
+const prepared=new WeakMap();
+function partsOf(tile,origin) {
+  const held=prepared.get(tile);
+  if (held?.origin===origin.centerLat+','+origin.centerLon) return held.parts;
+  const box=tileBox(tile.address),parts=[];
+  for (const f of tile.segment ?? []) {
+    if (f.type!==2) continue;
+    f.tags.spans??=/is_bridge/.test(`${f.tags.road_flags ?? ''}${f.tags.rail_flags ?? ''}`)?flagged(f.tags,'is_bridge'):[];
+    for (const line of f.geom) for (const piece of clipLine(line,box)) {
+      const points=piece.map(([lat,lon])=>toWorld(lat,lon,origin));
+      parts.push({id:f.tags.id,tags:f.tags,points,box:extent(points),head:edgeOf(piece[0],box),tail:edgeOf(piece.at(-1),box),headTile:tile.address,tailTile:tile.address});
+    }
+  }
+  prepared.set(tile,{origin:origin.centerLat+','+origin.centerLon,parts});
+  return parts;
+}
+
+/** Segments of the given map tiles that come near a window, or are bridges: id -> {tags, chains, whole, open:[tile addresses that continue it]}. */
+function gather(tiles,origin,near) {
+  const merged=new Map(),held=new Set(tiles.map(t=>t.address.join('/'))),all=tiles.flatMap(t=>partsOf(t,origin));
+  for (const part of all) if (!merged.has(part.id) && (part.tags.spans.length || overlaps(part.box,near))) merged.set(part.id,{id:part.id,tags:part.tags,parts:[]});
+  for (const part of all) merged.get(part.id)?.parts.push(part);
+  for (const entry of merged.values()) {
+    entry.chains=joinParts(entry.parts);
+    entry.open=[];
+    for (const c of entry.chains) for (const [edge,[z,x,y]] of [[c.head,c.headTile],[c.tail,c.tailTile]]) {
+      if (!edge) continue;
+      const next=[z,x+edge[0],y+edge[1]];
+      if (!held.has(next.join('/'))) entry.open.push(next);
+    }
+    entry.whole=entry.chains.length===1 && !entry.open.length;
+    entry.box=entry.parts.reduce((b,p)=>[Math.min(b[0],p.box[0]),Math.min(b[1],p.box[1]),Math.max(b[2],p.box[2]),Math.max(b[3],p.box[3])],[Infinity,Infinity,-Infinity,-Infinity]);
+  }
+  return merged;
+}
+
+const flagged=(tags,name)=>[...list(tags.road_flags),...list(tags.rail_flags)].filter(r=>r.values?.includes(name)).map(r=>r.between ?? [0,1]);
+const joints=new WeakMap();
+const connectorsOf=tags=>{let c=joints.get(tags);if (!c) joints.set(tags,c=list(tags.connectors).map(c=>({id:c.connector_id,at:Number(c.at)})));return c;};
+
+/** Map tiles of ways, with every segment that matters to the window complete. */
+export async function loadSegments(source,padded,origin,geoBox,context,{whole=true}={}) {
+  const first=await source.theme('transportation',geoBox,context),tiles=new Map(first.tiles.map(t=>[t.address.join('/'),t])),errors=[...first.errors];
+  const grown=d=>padded.map((v,i)=>i<2?v-d:v+d),reach=grown(STRUCTURE_REACH),near=grown(ROAD_REACH);
+  let merged=gather([...tiles.values()],origin,near);
+  for (let round=0;whole && round<ROUNDS;round++) {
+    const wanted=new Map(),need=new Set(),queue=[],at=new Map();
+    const spans=new Set([...merged.values()].filter(e=>e.tags.spans.length));
+    for (const e of spans) for (const c of connectorsOf(e.tags)) {
+      if (!at.has(c.id)) at.set(c.id,[]);
+      at.get(c.id).push({e,at:c.at});
+    }
+    const add=e=>{e.kept=true;if (!need.has(e.id)) {need.add(e.id);queue.push(e);}};
+    for (const e of merged.values()) if (overlaps(e.box,padded,40)) add(e);
+    while (queue.length) {
+      const e=queue.pop();
+      for (const address of e.open) wanted.set(address.join('/'),address);
+      // Follow a structure to its abutments: a deck is graded end to end.
+      for (const [a,b] of e.tags.spans) for (const c of connectorsOf(e.tags)) {
+        if (c.at<a-1e-6 || c.at>b+1e-6) continue;
+        for (const o of at.get(c.id) ?? []) if (o.e!==e && overlaps(o.e.box,reach) &&
+          o.e.tags.spans.some(([p,q])=>o.at>=p-1e-6 && o.at<=q+1e-6)) add(o.e);
+      }
+      if (spans.has(e)) for (const o of spans) if (!need.has(o.id) && overlaps(o.box,e.box,12) && overlaps(o.box,reach) && e.chains.some(a=>o.chains.some(b=>bears(a.points,b.points)))) add(o);
+    }
+    if (!wanted.size) break;
+    let grew=false;
+    await Promise.all([...wanted.values()].map(async address=>{
+      const [w,s,e,n]=tileBox(address),x=(w+e)/2,y=(s+n)/2;
+      try {
+        const more=await source.theme('transportation',[x,y,x+1e-6,y+1e-6],context);
+        for (const t of more.tiles) if (!tiles.has(t.address.join('/'))) {tiles.set(t.address.join('/'),t);grew=true;}
+      } catch (error) {
+        context.signal.throwIfAborted();
+        errors.push(`transportation: ${error.message}`);
+      }
+    }));
+    if (!grew) break;
+    merged=gather([...tiles.values()],origin,near);
+  }
+  return {segments:merged,errors};
+}
+
+const inRange=(rule,t)=>!rule.between || t>=rule.between[0]-1e-9 && t<=rule.between[1]+1e-9;
+const ruleAt=(rules,t,fallback)=>{const r=rules.find(r=>r.between && inRange(r,t)) ?? rules.find(r=>!r.between);return r?r.value ?? fallback:fallback;};
+
+/** Attributes of a segment at a fraction of its length. */
+function attributesAt(tags,rules,t) {
+  const flags=new Set(rules.flags.filter(r=>inRange(r,t)).flatMap(r=>r.values ?? []));
+  const heading=rules.access.find(r=>inRange(r,t) && r.access_type==='denied' && r.when && Object.keys(r.when).length===1 && r.when.heading);
+  const source=rules.sources.find(s=>s.provider==='osm' && s.record_id?.startsWith('w') && inRange(s,t));
+  const width=Number(ruleAt(rules.width,t,0)),limit=ruleAt(rules.speed.map(r=>({between:r.between,value:r.max_speed})),t,null);
+  return {osm:source?Number(source.record_id.slice(1).split('@')[0]):0,surface:String(ruleAt(rules.surface,t,'') ?? ''),
+    bridge:flags.has('is_bridge'),tunnel:flags.has('is_tunnel'),level:Number(ruleAt(rules.level,t,0)) || 0,
+    construction:flags.has('is_under_construction'),disused:flags.has('is_disused') || flags.has('is_abandoned'),
+    width:width>1.5 && width<40?width:undefined,
+    speed:limit?.value?limit.value*(limit.unit==='km/h'?1/3.6:.44704):undefined,
+    sub:String(ruleAt(rules.sub,t,tags.subclass ?? '') ?? ''),link:flags.has('is_link'),
+    oneway:heading?(heading.when.heading==='backward'?1:-1):0};
+}
+const KEYS=['osm','surface','bridge','tunnel','level','construction','disused','width','speed','sub','link','oneway'];
+
+/** Divides one whole segment where its attributes change: [{from,to,points,joints,...attributes}]. */
+export function dividePieces(id,tags,points) {
+  const rules={flags:[...list(tags.road_flags),...list(tags.rail_flags)],level:list(tags.level_rules),sub:list(tags.subclass_rules),width:list(tags.width_rules),
+    surface:list(tags.road_surface),access:list(tags.access_restrictions).filter(r=>r.when?.heading),speed:list(tags.speed_limits),sources:list(tags.sources).filter(s=>!s.property)};
+  const total=lengthOf(points),cuts=[0,1];
+  for (const group of Object.values(rules)) for (const r of group) if (r.between) cuts.push(...r.between);
+  cuts.sort((a,b)=>a-b);
+  const steps=cuts.filter((c,i)=>c>=0 && c<=1 && (i===0 || (c-cuts[i-1])*total>.4));
+  if (steps.length<2) steps.push(1);
+  steps[steps.length-1]=1;
+  const runs=[];
+  for (let i=1;i<steps.length;i++) {
+    const a=attributesAt(tags,rules,(steps[i-1]+steps[i])/2),last=runs.at(-1);
+    if (last && KEYS.every(k=>last[k]===a[k])) last.to=steps[i];
+    else runs.push({...a,from:steps[i-1],to:steps[i]});
+  }
+  const connectors=connectorsOf(tags).map(c=>({at:c.at,key:hashString(c.id).toString(36)+c.id.slice(0,4)}));
+  for (const run of runs) {
+    const a=run.from*total,b=run.to*total,line=slice(points,a,b);
+    if (line.length<2) {run.points=null;continue;}
+    const own=connectors.filter(c=>c.at*total>=a-.2 && c.at*total<=b+.2).map(c=>({s:Math.max(0,Math.min(b-a,c.at*total-a)),key:c.key}));
+    // A change of attributes between connectors is still a place where two pieces meet.
+    const tag=hashString(id).toString(36);
+    if (run.from>0 && !own.some(c=>c.s<.3)) own.push({s:0,key:`${tag}:${Math.round(a)}`});
+    if (run.to<1 && !own.some(c=>c.s>b-a-.3)) own.push({s:b-a,key:`${tag}:${Math.round(b)}`});
+    Object.assign(run,withJoints(line,own));
+  }
+  return runs.filter(r=>r.points);
+}
+
+/** Puts a vertex at every joint. Returns {points, joints:[{i,key}]}. */
+export function withJoints(line,own) {
+  const at=[0];
+  for (let i=1;i<line.length;i++) at.push(at[i-1]+dist(line[i-1],line[i]));
+  const list=line.map((p,i)=>({p,s:at[i],key:null}));
+  for (const {s,key} of own.toSorted((p,q)=>p.s-q.s)) {
+    // Map units are near half a metre: a joint that close to a vertex is that vertex.
+    let best=null;
+    for (const v of list) if (!v.key && Math.abs(v.s-s)<.6 && (!best || Math.abs(v.s-s)<Math.abs(best.s-s))) best=v;
+    if (best) {best.key=key;continue;}
+    let k=list.findIndex(v=>v.s>s);
+    if (k<0) k=list.length-1;
+    if (k===0) k=1;
+    const u=list[k-1],v=list[k],t=Math.max(0,Math.min(1,(s-u.s)/(v.s-u.s || 1)));
+    list.splice(k,0,{p:[u.p[0]+(v.p[0]-u.p[0])*t,u.p[1]+(v.p[1]-u.p[1])*t],s,key});
+  }
+  const joints=[];
+  list.forEach((v,i)=>{if (v.key) joints.push({i,key:v.key});});
+  return {points:list.map(v=>v.p),joints};
+}
+
+/** The stretch a piece's cross-section is read from: itself, or the longest open ground of its way. */
+function readFrom(pieces,k) {
+  const me=pieces[k],long=p=>p && !p.bridge && !p.tunnel && lengthOf(p.points)>=70;
+  if (long(me)) return me.points;
+  for (let d=1;d<pieces.length;d++) for (const o of [pieces[k-d],pieces[k+d]]) if (long(o) && o.link===me.link && o.oneway===me.oneway) return o.points;
+  return me.points;
+}
+
+/** {roads, paths, rails} around a window from loadSegments. */
+export function readWays(segments,origin,bounds) {
+  const roads=[],paths=[],rails=[];
+  for (const {id,tags:t,chains,whole,box,kept} of segments.values()) {
+    if (!chains.length || !kept && !overlaps(box,bounds,ROAD_REACH)) continue;
+    const rail=t.subtype==='rail';
+    if (!rail && t.subtype && t.subtype!=='road') continue;
+    const common={name:t['@name'] ?? '',segment:id};
+    const groups=whole?[dividePieces(id,t,chains[0].points)]:chains.map(c=>{
+      const a=attributesAt(t,{flags:[...list(t.road_flags)].filter(r=>!r.between),level:[],sub:list(t.subclass_rules),width:[],surface:list(t.road_surface),access:list(t.access_restrictions).filter(r=>r.when?.heading && !r.between),speed:[],sources:[]},.5);
+      return [{...a,from:0,to:1,points:c.points,joints:[]}];
+    });
+    groups.forEach((pieces,part)=>pieces.forEach((piece,k)=>{
+      const {points,joints,sub,...rest}=piece,pbox=extent(points);
+      const item={...common,...rest,id:part || k?`${id}#${part}.${k}`:id,points,joints,box:pbox,read:readFrom(pieces,k)};
+      if (rail) {if (!item.tunnel && !item.disused && !/subway|monorail|funicular/.test(t.class ?? '')) rails.push({...item,kind:t.class});return;}
+      if (DRIVE.has(t.class)) roads.push({...item,cls:t.class,link:sub==='link' || piece.link,service:t.class==='service'?sub:''});
+      else if (WALK.has(t.class)) paths.push({...item,cls:t.class,sidewalk:sub==='sidewalk',crosswalk:sub==='crosswalk' || sub==='cycle_crossing'});
+    }));
+  }
+  return {roads:roads.filter(r=>!r.construction && !r.tunnel),paths:paths.filter(p=>!p.tunnel),rails};
+}

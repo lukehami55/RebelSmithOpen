@@ -109,11 +109,135 @@ export function auditPage(radius=420) {
     const g=f.garage,p=w.groundAt(g.x+g.dirX*2,g.z+g.dirZ*2);
     if (p && /driveway|parking/.test(p.surface)) reached++;else add('house-no-driveway',g.x,g.z);
   }
+  // 11. Water: one level across seams, a bed beneath every part of it, floors in pools, boats afloat, docks joined to land.
+  totals.waterPoints=0;totals.pools=0;totals.boats=0;
+  for (const t of tiles) {
+    const m=t.meta.waterBodies,[x0,z0]=t.bounds;
+    for (const p of m?.pools ?? []) {
+      totals.pools++;
+      const x=p.ring.reduce((q,v)=>q+v[0],0)/p.ring.length,z=p.ring.reduce((q,v)=>q+v[1],0)/p.ring.length,g=w.groundAt(x,z,p.y+.1);
+      if (!g || g.y>p.y-.6 || g.y<p.y-4) add('pool-no-floor',x,z,g?`${(p.y-g.y).toFixed(2)} m`:'',p.y);
+      if (!w.waterAt?.(x,z)) add('pool-no-water',x,z,'',p.y);
+    }
+    if (!m?.level) continue;
+    for (let j=0;j<m.size;j+=2) for (let i=0;i<m.size;i+=2) {
+      const o=j*m.size+i,x=x0+i*m.step-.01,z=z0+j*m.step-.01;
+      if (m.shore[o]>-15 || x<x0 || z<z0) continue;
+      totals.waterPoints++;
+      const g=w.groundAt(x,z,m.level[o]-.5);
+      if (!g) add('water-no-bed',x,z,'',m.level[o]);
+      else if (g.y>m.level[o]) add('water-under-ground',x,z,`${(g.y-m.level[o]).toFixed(2)} m`,g.y);
+      else if (!w.waterAt?.(x,z)) add('water-unknown',x,z,'',m.level[o]);
+    }
+    for (let k=1;k<m.size-1;k++) for (const [a,nx,nz,b] of [[k*m.size+m.size-1,1,0,k*m.size],[(m.size-1)*m.size+k,0,1,k]]) {
+      const n=w.tiles.get(`${t.tx+nx},${t.tz+nz}`)?.meta.waterBodies;
+      if (m.shore[a]>-5 || !n?.level) continue;
+      const x=x0+(nx?256:k*m.step),z=z0+(nz?256:k*m.step);
+      if (Math.abs(n.level[b]-m.level[a])>.05) add('water-step',x,z,`${(n.level[b]-m.level[a]).toFixed(2)} m`,m.level[a]);
+      if (n.shore[b]>0) add('water-seam',x,z,'',m.level[a]);
+    }
+  }
+  yieldTo=(kind,d,o)=>{
+    const x=d[o],z=d[o+2];
+    if (!near(x,z) || !d[o+11]) return;
+    totals.boats++;
+    const q=w.waterAt?.(x,z);
+    if (!q) add('boat-aground',x,z,kind,d[o+1]);
+  };
+  instances(/^boat\./);
+  // Buildings: nothing grows under a roof on posts; every wall answers to an id the game can destroy.
+  const covers=tiles.flatMap(t=>t.meta.buildings?.covers ?? []);
+  totals.covers=covers.length;totals.structures=0;totals.named=0;
+  yieldTo=(kind,d,o)=>{if (covers.some(c=>ringInside(c.outer,d[o],d[o+2]))) add('plant-under-cover',d[o],d[o+2],kind,d[o+1]);};
+  if (covers.length) instances(/^veg:/);
+  for (const t of tiles) {
+    const parts=new Set();
+    for (const m of t.packets) for (const q of m.parts ?? []) parts.add(q.id);
+    for (const s of t.meta.buildings?.structures ?? []) {
+      if (!near(s.centre[0],s.centre[2])) continue;
+      totals.structures++;totals.named+=Number(Boolean(s.name));
+      if (!parts.has(s.id)) add('structure-without-mesh',s.centre[0],s.centre[2],s.kind,s.centre[1]);
+    }
+    for (const c of t.colliders ?? []) if (c.kind==='building' && !c.id) {const [x,z]=c.ring?.[0] ?? [c.x,c.z];if (near(x,z)) add('building-without-id',x,z);}
+  }
   Object.assign(totals,{houses,drives:reached,tiles:tiles.length});
+  // R1. Every mapped pitch carries something.
+  totals.pitches=0;totals.fields=0;
+  for (const t of tiles) {
+    for (const p of t.meta.recreation?.pitches ?? []) if (near(p.x,p.z)) {totals.pitches++;if (!p.built) add('pitch-not-built',p.x,p.z,p.sport);}
+    totals.fields+=t.meta.recreation?.field ?? 0;
+  }
+  // R2. Fences: never across a drive, street, court or pool; never two side by side.
+  totals.fencePanels=0;
+  const panels=[];
+  for (const t of tiles) for (const c of t.colliders) if (c.kind==='fence' && c.type==='prism') {
+    const x=c.ring.reduce((q,p)=>q+p[0],0)/c.ring.length,z=c.ring.reduce((q,p)=>q+p[1],0)/c.ring.length;
+    if (!near(x,z)) continue;
+    totals.fencePanels++;
+    const g=w.groundAt(x,z);
+    if (g && /road|driveway|parking|water/.test(g.surface)) add('fence-on-'+g.surface,x,z,c.id ?? '');
+    const dx=c.ring[1][0]-c.ring[0][0],dz=c.ring[1][1]-c.ring[0][1],l=Math.hypot(dx,dz) || 1;
+    panels.push({x,z,dx:dx/l,dz:dz/l,l,run:String(c.id ?? '').split(':').slice(0,3).join(':')});
+  }
+  const bins=new Map();
+  for (const p of panels) {const k=`${Math.floor(p.x/6)},${Math.floor(p.z/6)}`;if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(p);}
+  for (const p of panels) for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) for (const q of bins.get(`${Math.floor(p.x/6)+i},${Math.floor(p.z/6)+j}`) ?? []) {
+    if (q===p || q.run>=p.run || Math.abs(p.dx*q.dx+p.dz*q.dz)<.96) continue;
+    const off=Math.abs((q.x-p.x)*-p.dz+(q.z-p.z)*p.dx),along=Math.abs((q.x-p.x)*p.dx+(q.z-p.z)*p.dz);
+    if (off<2.2 && along<p.l*.5) add('fence-doubled',p.x,p.z,`${p.run} ${q.run}`);
+  }
+  // R3. Destructible things carry an id and what they are made of.
+  totals.recreationColliders=0;
+  for (const t of tiles) for (const c of t.colliders) if (/^(play|sport|golf|site|yard)\./.test(c.kind ?? '')) {totals.recreationColliders++;if (!c.id || !c.material) {const p=c.ring?.[0] ?? [c.x,c.z];if (near(p[0],p[1])) add('collider-no-id',p[0],p[1],c.kind);}}
+  // Homes no drive comes near, whatever was planned; curb cars by length; lot furniture where cars drive.
+  totals.homes=0;totals.homesReached=0;
+  for (const t of tiles) for (const f of t.meta.buildings?.frontage ?? []) {
+    const a=f.garage ?? f.door;
+    if (f.kind!=='house' || !a || !near(a.x,a.z) || a.x<t.bounds[0] || a.x>=t.bounds[2] || a.z<t.bounds[1] || a.z>=t.bounds[3]) continue;
+    totals.homes++;
+    let hit=false;
+    for (let r=2;r<=20 && !hit;r+=1.5) for (let k=0;k<24 && !hit;k++) {
+      const g=w.groundAt(a.x+Math.cos(k*Math.PI/12)*r,a.z+Math.sin(k*Math.PI/12)*r);
+      if (g && /driveway|parking/.test(g.surface)) hit=true;
+    }
+    if (hit) totals.homesReached++;else add('home-unreached',a.x,a.z);
+  }
+  totals.curbPer100=totals.residentialMetres?+(totals.curbCars/totals.residentialMetres*100).toFixed(2):0;
+  totals.stalls=tiles.reduce((n,t)=>n+(t.meta.stalls ?? 0),0);
+  // R1. Structures: decks are solid beneath their lanes, clear what they cross, and stand off it.
+  for (const l of lanes) for (const [x,y,z] of along(l,4)) {
+    if (!near(x,z) || !Number.isFinite(y)) continue;
+    const solid=w.colliders(x,z,.3);
+    if (l.level && !l.from && !solid.some(c=>c.kind==='deck' && c.y1<y+.05 && c.y1>y-1.2)) add('deck-not-solid',x,z,'',y);
+    const top=w.groundAt(x,z);
+    if (!l.level && top && top.y-y>.9 && top.y-1.25-y<4) add('low-clearance',x,z,`${(top.y-1.25-y).toFixed(2)} m`,y);
+    for (const c of w.colliders(x,z,4)) if (c.kind==='pier' && c.type==='cylinder' && c.y0<y+3 && c.y1>y+.5 && Math.hypot(c.x-x,c.z-z)<c.r+(l.width ?? 3.4)/2+1) add('pier-near-lane',x,z,'',y);
+  }
+  // R2. A street lane that leads nowhere although the world goes on.
+  for (const l of lanes) if (!l.from && !l.minor && !l.next.length) {
+    const [x,,z]=l.points.at(-1);
+    if (near(x,z) && Math.hypot(x,z)<radius-60 && w.tileAt(x,z)) add('lane-ends',x,z,l.cls);
+  }
+  // R3. Track lies on its bed and never across a street.
+  totals.tiePanels=0;
+  yieldTo=(kind,d,o)=>{
+    const x=d[o],z=d[o+2];
+    if (!near(x,z)) return;
+    totals.tiePanels++;
+    const g=w.groundAt(x,z,d[o+1]+.6);
+    if (!g || Math.abs(g.y-d[o+1])>.3) add('track-off-bed',x,z,g?`${(d[o+1]-g.y).toFixed(2)} m`:'',d[o+1]);
+    if (g && /road|parking/.test(g.surface)) add('track-on-road',x,z,'',d[o+1]);
+  };
+  instances(/^rail\.ties/);
   const counts={};
   for (const f of faults) counts[f.rule]=(counts[f.rule] ?? 0)+1;
   return {counts,totals,faults};
 
+  function ringInside(ring,x,z) {
+    let v=false;
+    for (let i=0,j=ring.length-1;i<ring.length;j=i++) if ((ring[i][1]>z)!==(ring[j][1]>z) && x<(ring[j][0]-ring[i][0])*(z-ring[i][1])/(ring[j][1]-ring[i][1])+ring[i][0]) v=!v;
+    return v;
+  }
   function ringNear(ring,x,z,d) {
     let inside=false,best=Infinity;
     for (let i=0,j=ring.length-1;i<ring.length;j=i++) {

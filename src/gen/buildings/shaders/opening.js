@@ -241,7 +241,9 @@ const SURFACE=/* glsl */`
     gNm=normalize(vec3(nrm,1.));
     if (glass>.001) {
       // Room behind.
-      float id=seedI+floor(vWPos.x*.31)*7.+floor(vWPos.z*.31)*13.+floor(vWPos.y*.37)*5.;
+      // One room per pane, however wide: its corner names it, the same from everywhere.
+      vec3 corner=floor((vWPos-gT*vUV2.x-gB*vUV2.y)*2.+.5);
+      float id=seedI+mod(corner.x*7.+corner.z*13.+corner.y*5.,977.);
       float r1=bHash(vec2(id,3.1)),r2b=bHash(vec2(id,7.7)),r3=bHash(vec2(id,13.3));
       bool shop=style>9.5 && style<15. || style>17.5;
       float roomH=max(2.5,h+.6),floorY=shop || style>4.5 && style<5.5?0.:-.85;
@@ -288,7 +290,7 @@ const SURFACE=/* glsl */`
       }
       vec3 behind=mix(room,cloth*.42,cover);
       float lit=step(shop?.25:.62,bHash(vec2(id,21.)))*uNight;
-      gEmissive+=glass*lit*mix(vec3(1.,.72,.42),vec3(1.,.9,.75),r2b)*(shop?.9:mix(.55,.35,cover))*(.4+fall)*(cover>.5?cloth:wallCol);
+      gEmissive+=glass*lit*mix(vec3(1.,.72,.42),vec3(1.,.9,.75),r2b)*(shop?.9:mix(.55,.35,cover))*(.4+fall)*(cover>.5?cloth:wallCol*(shop?.45+4.*clamp(dot(room,vec3(.33)),0.,.22):1.));
       diffuseColor.rgb=mix(diffuseColor.rgb,behind*vec3(.94,1.,.98),glass);
       gRough=mix(gRough,.06,step(.5,glass));
       gF0=mix(.04,.085,glass);

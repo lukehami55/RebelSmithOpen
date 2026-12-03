@@ -115,6 +115,8 @@ export class MapSource {
       if (tile) decoded = decodeMvtTile(tile.data,z,x,y,THEME_LAYERS[theme]);
     }
     context.signal.throwIfAborted();
+    // Readers know the tile by its address, which is also the name of a layer.
+    if (decoded.address) decoded.addressPoints=decoded.address;
     decoded.address=[z,x,y];
     return decoded;
   }

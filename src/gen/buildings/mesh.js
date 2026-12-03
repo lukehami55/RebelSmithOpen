@@ -29,6 +29,7 @@ class Buffer {
     this.second=l.second ?? null;
     this.y=this.second?new Float32Array(this.cap*2):null;
     this.i=new Uint32Array(this.icap);
+    this.parts=[];this.owner='';
   }
   grow() {
     this.cap*=2;
@@ -49,6 +50,10 @@ class Buffer {
     return k;
   }
   tri(a,b,c) {
+    // A new part begins wherever the owner changes. Ranges are whole triangles.
+    const id=this.sink?.owner ?? '';
+    if (id!==this.owner || !this.parts.length) {this.owner=id;this.parts.push({id,start:this.indices,count:0});}
+    this.parts[this.parts.length-1].count+=3;
     if (this.indices+3>this.icap) {const n=new Uint32Array(this.icap*=2);n.set(this.i);this.i=n;}
     this.i[this.indices++]=a;this.i[this.indices++]=b;this.i[this.indices++]=c;
   }
@@ -64,6 +69,8 @@ class Buffer {
     const packet={material:this.material,position:this.p.slice(0,n*3),normal:this.n.slice(0,n*3),color:this.c.slice(0,n*3),
       index,castShadow:this.castShadow,receiveShadow:true,lod:this.lod,bounds};
     // The shader dithers these pieces out over the same distances, so the packet can be dropped beyond the end.
+    const parts=this.parts.filter(q=>q.id);
+    if (parts.length) packet.parts=parts;
     if (this.fade) packet.fade=[this.fade*.68,this.fade];
     if (this.t) packet.uv=this.t.slice(0,n*2);
     if (this.x) packet.extra={[this.name]:{array:this.x.slice(0,n*this.size),itemSize:this.size,normalized:this.bytes}};
@@ -73,12 +80,18 @@ class Buffer {
 }
 
 export class Sink {
-  constructor() {this.buffers=new Map();this.kinds=new Map();this.colliders=[];this.stats={};this.kind='other';}
+  constructor() {this.buffers=new Map();this.kinds=new Map();this.colliders=[];this.stats={};this.kind='other';this.owner='';this.panes=null;}
+  /** Everything emitted until the next call belongs to `id` ('' none): index ranges, and colliders with their material. */
+  own(id,material) {
+    for (let k=this.first ?? 0;k<this.colliders.length;k++) if (this.owner && !this.colliders[k].id) Object.assign(this.colliders[k],{id:this.owner,material:this.colliders[k].material ?? this.material});
+    this.first=this.colliders.length;this.owner=id ?? '';this.material=material;
+    this.panes=id?[]:null;
+  }
   /** lod 'all' is always drawn; 'near' only adds detail on top and never repeats an 'all' surface. */
   buf(material,lod='all',castShadow=lod==='all') {
     const key=material+lod+castShadow;
     let b=this.buffers.get(key);
-    if (!b) this.buffers.set(key,b=new Buffer(material,lod,castShadow));
+    if (!b) {this.buffers.set(key,b=new Buffer(material,lod,castShadow));b.sink=this;}
     return b;
   }
   /** Detail that dithers away by `fade` metres. Its material discards; the shell's never does. */
@@ -86,7 +99,7 @@ export class Sink {
     if (material==='bldgTrim') material='bldgDetail';
     const key=material+'near'+fade;
     let b=this.buffers.get(key);
-    if (!b) this.buffers.set(key,b=new Buffer(material,'near',false,fade));
+    if (!b) {this.buffers.set(key,b=new Buffer(material,'near',false,fade));b.sink=this;}
     return b;
   }
   instance(kind,x,y,z,yaw,sx=1,sy=1,sz=1,variant=0,color=[1,1,1],extra=0) {

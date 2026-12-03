@@ -1,0 +1,37 @@
+// What lies on the bank: a strip of mud, sand, stone or reeds along the waterline,
+// written into the ground stage's cover classes, and the wetness that fades up from it.
+import {CLASS} from '../ground/cover.js';
+import {hashPoint} from '../../core/rng.js';
+import {EDGE,SHORE} from './shore.js';
+
+const noise=(x,z,scale)=>{
+  const u=x/scale,v=z/scale,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,s=t=>t*t*(3-2*t),h=(p,q)=>(hashPoint(p*scale,q*scale,61)%1000)/1000;
+  const top=h(i,j)+(h(i+1,j)-h(i,j))*s(a),low=h(i,j+1)+(h(i+1,j+1)-h(i,j+1))*s(a);
+  return top+(low-top)*s(b);
+};
+
+/** Edits the class grid in place. */
+export function shoreCover(read,plan) {
+  if (!plan) return;
+  const {bounds:[w,n],step,cols,rows,data}=read.grid;
+  for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
+    const x=w+(c+.5)*step,z=n+(r+.5)*step,d=plan.distance(x,z);
+    if (d>9) continue;
+    // The lattice is coarse: a wandering lookup hides its corners.
+    const wx=(noise(x,z,7)-.5)*10,wz=(noise(x+91,z-37,7)-.5)*10,name=SHORE[plan.shore.at(x+wx,z+wz) || plan.shore.at(x,z)],edge=EDGE[name],o=r*cols+c;
+    // The bed takes the finish of its shore, so the shallows read as sand, mud or stone.
+    if (d<0) {data[o]=name==='beach'?CLASS.sand:name==='rock' || name==='wall'?CLASS.gravel:CLASS.soil;read.condition[o]=90;continue;}
+    if (!data[o]) continue;
+    const reach=edge.bare*(.55+noise(x,z,5)*.95);
+    if (d<reach) data[o]=CLASS[edge.cover];
+    else if (name==='marsh' && d<reach+2.5 && data[o]===CLASS.lawn || (name==='mud' || name==='none') && d<reach+1.2 && data[o]===CLASS.lawn) data[o]=CLASS.rough;
+  }
+}
+
+/** Byte map of distance to the waterline: 128 at the edge, 255 from 8 m inland, 0 from 8 m out. */
+export function shoreCode(plan,bounds,size) {
+  if (!plan) return null;
+  const out=new Uint8Array(size*size).fill(255),cell=(bounds[2]-bounds[0])/size;
+  for (let r=0;r<size;r++) for (let c=0;c<size;c++) out[r*size+c]=Math.max(0,Math.min(255,Math.round(128+plan.distance(bounds[0]+(c+.5)*cell,bounds[1]+(r+.5)*cell)*16)));
+  return out;
+}

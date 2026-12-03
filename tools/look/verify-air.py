@@ -49,6 +49,13 @@ if os.path.exists(path('photo.png')):
     result['building']=round(float((b&~green).sum()/max(1,b.sum())),2)
     result['water']=iou(dark,w) if w.sum()+dark.sum()>n*n*.01 else None
     result['trees']=round(float((crown&t).sum()/max(1,crown.sum())),2)
+    # Whole crowns, not their rims: green and clearly darker than the turf here, over a 4.5 m patch.
+    def around(m):
+        q=np.pad(m.astype(float),1,mode='edge');return sum(q[1+j:1+j+n,1+i:1+i+n] for j in(-1,0,1) for i in(-1,0,1))/9
+    soft=around(lum);turf=np.percentile(soft[green],65) if green.any() else 120
+    mass=around(green&(soft<turf*.84))>.6;open_=around(green&(soft>turf*.94))>.75
+    result['crowns']=round(float((mass&t).sum()/max(1,mass.sum())),2)               # of whole crowns in the photo, built as trees
+    result['crownsFalse']=round(float((open_&t).sum()/max(1,t.sum())),2)            # of built crowns, over plainly open turf
     judged=pave|lawn|crown|(dark&w)
     good=(pave&hard)|(lawn&(g|t))|(crown&(t|g))|(dark&w)
     result['agreement']=round(float(good.sum()/max(1,judged.sum())),2)

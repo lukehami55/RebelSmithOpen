@@ -3,7 +3,7 @@ import earcut from 'earcut';
 import {PAINT,linear} from './palette.js';
 import {samples} from '../../core/line.js';
 
-export const PATTERN={plain:0,boards:1,block:2,vinyl:3,metal:4,stone:5,planks:6,tile:7,timber:8,stucco:9};
+export const PATTERN={plain:0,boards:1,block:2,vinyl:3,metal:4,stone:5,planks:6,tile:7,timber:8,stucco:9,turf:10};
 export const COLOURS={galv:linear('#9aa0a2'),black:linear('#1d1f21'),green:linear('#1d3d2d'),white:linear('#dcdad3'),cedar:linear('#8f6d4f'),weathered:linear('#857a6d'),brown:linear('#7d6046'),
   tan:linear('#b8a58a'),block:linear('#a79a88'),stucco:linear('#c2ad8d'),timber:linear('#7c6248'),concrete:linear('#9c978c'),coping:linear('#b9b1a1'),tile:linear('#2f7f95'),pool:linear('#86b9c0'),bronze:linear('#463a2e')};
 const dim=.62;
@@ -11,8 +11,22 @@ for (const k of Object.keys(COLOURS)) COLOURS[k]=COLOURS[k].map(v=>v*dim);
 const root=v=>Math.sqrt(Math.max(0,v));
 
 /** Vertex colour meshes for recBuild: position, normal, color (gamma 2), uv metres, aBuild (pattern, fade end). */
-export class Build {
-  constructor(fade=420) {Object.assign(this,{fade,p:[],n:[],c:[],t:[],b:[],i:[]});}
+/** Index ranges that belong to one destructible thing. */
+class Marked {
+  mark(id) {
+    const at=this.i.length,last=this.open;
+    if (last && at>last.start) {
+      const prior=this.parts.at(-1);
+      if (prior && prior.id===last.id && prior.start+prior.count===last.start) prior.count+=at-last.start;
+      else this.parts.push({id:last.id,start:last.start,count:at-last.start});
+    }
+    this.open=id?{id,start:at}:null;
+  }
+  ranges() {this.mark(null);return this.parts.length?{parts:this.parts}:{};}
+}
+
+export class Build extends Marked {
+  constructor(fade=420) {super();Object.assign(this,{fade,p:[],n:[],c:[],t:[],b:[],i:[],parts:[],open:null});}
   get count() {return this.p.length/3;}
   vertex(p,n,c,u,v,pattern,fade=this.fade) {this.p.push(...p);this.n.push(...n);this.c.push(root(c[0]),root(c[1]),root(c[2]));this.t.push(u,v);this.b.push(pattern,fade);return this.count-1;}
   /** Corners counter-clockwise from the front; uv in metres. */
@@ -62,14 +76,14 @@ export class Build {
     if (!this.i.length) return null;
     const position=new Float32Array(this.p),far=Math.max(...this.fadeValues());
     return {material,position,normal:Int16Array.from(this.n,v=>Math.round(Math.max(-1,Math.min(1,v))*32767)),uv:new Float32Array(this.t),color:Uint8Array.from(this.c,v=>Math.round(Math.min(1,v)*255)),
-      index:this.count>65535?new Uint32Array(this.i):new Uint16Array(this.i),extra:{aBuild:{array:new Float32Array(this.b),itemSize:2,normalized:false}},castShadow:cast,receiveShadow:true,lod:'near',fade:[far*.72,far],bounds:boundsOf(position)};
+      index:this.count>65535?new Uint32Array(this.i):new Uint16Array(this.i),extra:{aBuild:{array:new Float32Array(this.b),itemSize:2,normalized:false}},castShadow:cast,receiveShadow:true,lod:'near',fade:[far*.72,far],bounds:boundsOf(position),...this.ranges()};
   }
   fadeValues() {let m=0;for (let k=1;k<this.b.length;k+=2) m=Math.max(m,this.b[k]);return [m || 1e6];}
 }
 
 /** Net sheets for recFabric: uv metres, aPattern. Drawn blended. */
-export class Fabric {
-  constructor() {Object.assign(this,{p:[],n:[],t:[],k:[],i:[]});}
+export class Fabric extends Marked {
+  constructor() {super();Object.assign(this,{p:[],n:[],t:[],k:[],i:[],parts:[],open:null});}
   quad(a,b,c,d,uv,pattern) {
     const u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],v=[d[0]-a[0],d[1]-a[1],d[2]-a[2]];
     let n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
@@ -82,7 +96,7 @@ export class Fabric {
     if (!this.i.length) return null;
     const position=new Float32Array(this.p);
     return {material:'recFabric',position,normal:Int16Array.from(this.n,v=>Math.round(v*32767)),uv:new Float32Array(this.t),color:null,index:new Uint32Array(this.i),
-      extra:{aPattern:{array:new Float32Array(this.k),itemSize:1,normalized:false}},castShadow:false,receiveShadow:true,lod:'near',fade:[fade*.72,fade],bounds:boundsOf(position)};
+      extra:{aPattern:{array:new Float32Array(this.k),itemSize:1,normalized:false}},castShadow:false,receiveShadow:true,lod:'near',fade:[fade*.72,fade],bounds:boundsOf(position),...this.ranges()};
   }
 }
 
@@ -90,10 +104,10 @@ export class Fabric {
 export class Paint {
   constructor(tile,lift=.012) {Object.assign(this,{tile,lift,p:[],n:[],c:[],t:[],s:[],i:[]});}
   inside(x,z) {const [w,n,e,s]=this.tile.bounds;return x>=w && x<e && z>=n && z<s;}
-  vertex(x,z,c,wear,sx=0,sz=0,half=0) {
+  vertex(x,z,c,wear,sx=0,sz=0,half=0,thin=0) {
     this.s.push(sx,sz,half);
     const {tile,lift}=this,h=tile.height(x,z),e=.5,nx=tile.height(x-e,z)-tile.height(x+e,z),nz=tile.height(x,z-e)-tile.height(x,z+e),l=Math.hypot(nx,2*e,nz);
-    this.p.push(x,h+lift,z);this.n.push(nx/l,2*e/l,nz/l);this.c.push(root(c[0]),root(c[1]),root(c[2]));this.t.push(wear,0);
+    this.p.push(x,h+lift,z);this.n.push(nx/l,2*e/l,nz/l);this.c.push(root(c[0]),root(c[1]),root(c[2]));this.t.push(wear,thin);
     return this.p.length/3-1;
   }
   line({points,width=.05,color='white',wear=0,coarse=false,fine=false}) {
@@ -104,6 +118,14 @@ export class Paint {
       if (i) {const q=list[i-1],l=Math.hypot(p[0]-q[0],p[1]-q[1]),n=Math.floor(l/3.2);for (let k=1;k<=n;k++) {const t=k/(n+1);dense.push([q[0]+(p[0]-q[0])*t,q[1]+(p[1]-q[1])*t,(p[0]-q[0])/l,(p[1]-q[1])/l]);}}
       dense.push(p);
     });
+    // Cut where a tile ends, so each side lies on its own ground and neither reaches over.
+    const [bw,bn,be,bs]=this.tile.bounds;
+    for (let i=1;i<dense.length;i++) {
+      const p=dense[i-1],q=dense[i];
+      let t=null;
+      for (const [k,e] of [[0,bw],[0,be],[1,bn],[1,bs]]) if ((p[k]-e)*(q[k]-e)<-1e-9) {const s=(e-p[k])/(q[k]-p[k]);if (t===null || s<t) t=s;}
+      if (t!==null && t>1e-4 && t<.9999) dense.splice(i,0,[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t,p[2]+(q[2]-p[2])*t,p[3]+(q[3]-p[3])*t,1]);
+    }
     for (let i=1;i<dense.length;i++) {
       const a=dense[i-1],b=dense[i];
       if (!this.inside((a[0]+b[0])/2,(a[1]+b[1])/2)) continue;
@@ -121,7 +143,21 @@ export class Paint {
       if (cross<0) this.i.push(v[tri[k]],v[tri[k+1]],v[tri[k+2]]);else this.i.push(v[tri[k]],v[tri[k+2]],v[tri[k+1]]);
     }
   }
-  add(item) {if (item.shape) this.shape(item.shape,item.color,item.wear ?? 0);else this.line(item);}
+  /** A soft-edged patch of trodden ground. */
+  worn({x,z,ux,uz,ru,rv,strength,color='soil'}) {
+    if (!this.inside(x,z)) return;
+    const n=18,c=PAINT[color] ?? color,rings=[.35,.7,1],ids=[[this.vertex(x,z,c,0,0,0,0,1-strength)]];
+    for (const r of rings) ids.push(Array.from({length:n},(_,k)=>{
+      const a=k/n*Math.PI*2,wob=1+.13*Math.sin(a*3+x)+.09*Math.sin(a*5+z),u=Math.cos(a)*ru*r*wob,v=Math.sin(a)*rv*r*wob;
+      return this.vertex(x+ux*u-uz*v,z+uz*u+ux*v,c,0,0,0,0,1-strength*(r<.5?.95:r<.9?.55:0));
+    }));
+    for (let k=0;k<n;k++) {
+      const q=(k+1)%n;
+      this.i.push(ids[0][0],ids[1][q],ids[1][k]);
+      for (let r=1;r<3;r++) this.i.push(ids[r][k],ids[r][q],ids[r+1][k],ids[r][q],ids[r+1][q],ids[r+1][k]);
+    }
+  }
+  add(item) {if (item.worn) this.worn(item.worn);else if (item.shape) this.shape(item.shape,item.color,item.wear ?? 0);else this.line(item);}
   packet() {
     if (!this.i.length) return null;
     const position=new Float32Array(this.p);

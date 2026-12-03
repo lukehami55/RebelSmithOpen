@@ -4,7 +4,21 @@ import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {bakedGeometry} from '../assets.js';
 import {CAR} from '../physics/car.js';
-import {damp} from '../core/math.js';
+import {damp,smoothstep} from '../core/math.js';
+import {WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
+
+const BLUR=(()=>{ // radial streaks of a turning wheel
+  let t=null;
+  return ()=>{
+    if (t) return t;
+    const c=document.createElement('canvas');c.width=c.height=128;
+    const g=c.getContext('2d'),r=g.createRadialGradient(64,64,0,64,64,64);
+    r.addColorStop(0,'rgba(34,35,37,.95)');r.addColorStop(.18,'rgba(60,61,64,.9)');r.addColorStop(.3,'rgba(44,45,47,.78)');r.addColorStop(.7,'rgba(36,37,39,.72)');r.addColorStop(.86,'rgba(70,71,74,.9)');r.addColorStop(.97,'rgba(58,59,62,.9)');r.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=r;g.fillRect(0,0,128,128);
+    t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
+    return t;
+  };
+})();
 
 export function createPlayerCar(scene,assets) {
   const group=new THREE.Group();
@@ -12,6 +26,8 @@ export function createPlayerCar(scene,assets) {
   const body=new THREE.Group();
   group.add(body);
   const wheels=CAR.wheels.map(()=>{const pivot=new THREE.Group(),spin=new THREE.Group();pivot.add(spin);group.add(pivot);return {pivot,spin};});
+  const uWear={value:new THREE.Vector4()},coated=[],discs=[];
+  let door=null;
   const lamps={brake:[],head:[],reverse:[]},levels={brake:0,head:0,reverse:0};
   let interior=null,ready=false,steeringWheel=null,wheelAxis=null;
   const owned=[],eye=new THREE.Vector3(.36,.335,-.1);
@@ -36,7 +52,8 @@ export function createPlayerCar(scene,assets) {
     const find=re=>{let hit=null;source.traverse(o=>{if (!hit && re.test(o.name)) hit=o;});return hit;};
     const nodes=['WheelFrontL','WheelFrontR','WheelRearL','WheelRearR'].map(n=>source.getObjectByName(n));
     const centre=o=>new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
-    const c=nodes.map(centre),front=c[0].clone().add(c[1]).multiplyScalar(.5),rear=c[2].clone().add(c[3]).multiplyScalar(.5);
+    // The hub is the wheel node's own origin; its box is thrown off by the caliper and by the authored steering.
+    const c=nodes.map(o=>o.getWorldPosition(new THREE.Vector3())),front=c[0].clone().add(c[1]).multiplyScalar(.5),rear=c[2].clone().add(c[3]).multiplyScalar(.5);
     // Frame of the model: forward from rear axle to front axle, up along y.
     const f=front.clone().sub(rear);
     const scale=CAR.wheelbase/f.length();
@@ -63,8 +80,20 @@ export function createPlayerCar(scene,assets) {
         if (/^Headlight/i.test(n)) {out.emissive=new THREE.Color(1,.96,.88);out.emissiveIntensity=0;lamps.head.push(out);}
         if (/^Signallight/i.test(n)) {out.emissive=new THREE.Color(1,.9,.8);out.emissiveIntensity=0;lamps.reverse.push(out);}
       }
+      if (!/^(Rim|Tire|Disc|Brake$)/i.test(n)) worn(out,/^Glass/i.test(n));
+      if (out.clearcoat>0) coated.push(out);
       mats.set(m,out);owned.push(out);
       return out;
+    };
+    const front0=CAR.half[2]+.12,worn=(m,glass)=>{
+      m.onBeforeCompile=s=>{
+        s.uniforms.uWear=uWear;
+        s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>\nuniform vec4 uWear;varying vec3 vWearAt;\n${WEAR_VERTEX}`)
+          .replace('#include <begin_vertex>',`#include <begin_vertex>\nvWearAt=vec3(transformed.x,transformed.y+${CAR.cg},transformed.z);transformed=wearCrush(transformed,vec2(transformed.z/${front0.toFixed(2)},transformed.x/.98),uWear);`);
+        s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\nuniform vec4 uWear;varying vec3 vWearAt;\n${WEAR_FRAGMENT}`)
+          .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>\nif (dot(uWear,uWear)>1e-6) wearSurface(vWearAt,vec2(vWearAt.z/${front0.toFixed(2)},vWearAt.x/.98),uWear,${glass},diffuseColor.rgb,roughnessFactor,metalnessFactor);`);
+      };
+      m.customProgramCacheKey=()=>'player-car'+(glass?'g':'');
     };
     const gather=(filter,matrix,into,name,shadow=true)=>{
       const by=new Map();
@@ -88,7 +117,16 @@ export function createPlayerCar(scene,assets) {
     const steering=find(/^InteriorSteeringCylinder/),steerSet=new Set();
     steering?.traverse(o=>steerSet.add(o));
     body.remove(stand);
-    gather(o=>!wheelSet.has(o) && !steerSet.has(o),base,body,'body');
+    // The driver's door, on its own hinge.
+    const doorNode=['BodyDoorLColor1','BodyDoorRColor1'].map(n=>source.getObjectByName(n)).filter(Boolean).sort((a,b)=>b.getWorldPosition(new THREE.Vector3()).applyMatrix4(base).x-a.getWorldPosition(new THREE.Vector3()).applyMatrix4(base).x)[0],doorSet=new Set();
+    doorNode?.traverse(o=>doorSet.add(o));
+    gather(o=>!wheelSet.has(o) && !steerSet.has(o) && !doorSet.has(o),base,body,'body');
+    if (doorNode) {
+      const p=doorNode.getWorldPosition(new THREE.Vector3()).applyMatrix4(base);
+      door=new THREE.Group();door.position.copy(p);
+      gather(o=>doorSet.has(o),new THREE.Matrix4().makeTranslation(-p.x,-p.y,-p.z).multiply(base),door,'door');
+      body.add(door);
+    }
     if (steering) {
       const p=centre(steering).applyMatrix4(base),holder=new THREE.Group();
       holder.position.copy(p);eye.set(p.x,p.y+.235,p.z-.4);
@@ -98,8 +136,17 @@ export function createPlayerCar(scene,assets) {
     }
     nodes.forEach((node,i)=>{
       const p=c[i].clone().applyMatrix4(base);
-      gather(o=>{for (let q=o;q;q=q.parent) if (q===node) return true;return false;},new THREE.Matrix4().makeTranslation(-p.x,-p.y,-p.z).multiply(base),wheels[i].spin,'wheel');
+      // The model's front wheels are posed at 30 degrees of lock. Turn each axle back across the car,
+      // about its own hub, so spinning about x and steering about y are both true.
+      const axle=new THREE.Vector3().setFromMatrixColumn(node.matrixWorld,0).transformDirection(base),side=axle.x<0?-1:1;
+      const straight=new THREE.Matrix4().makeRotationY(Math.atan2(axle.z*side,axle.x*side)).multiply(new THREE.Matrix4().makeTranslation(-p.x,-p.y,-p.z)).multiply(base);
+      const mine=o=>{for (let q=o;q;q=q.parent) if (q===node) return true;return false;},pad=o=>/BrakePad/i.test(o.name);
+      gather(o=>mine(o) && !pad(o),straight,wheels[i].spin,'wheel');
+      gather(o=>mine(o) && pad(o),straight,wheels[i].pivot,'caliper'); // the caliper does not turn with the wheel
       wheels[i].x=p.x;
+      const disc=new THREE.Mesh(new THREE.CircleGeometry(.272,28),new THREE.MeshStandardMaterial({map:BLUR(),transparent:true,opacity:0,roughness:.5,metalness:.3,depthWrite:false}));
+      disc.rotation.y=p.x>0?Math.PI/2:-Math.PI/2;disc.position.x=Math.sign(p.x)*.139;disc.visible=false;disc.renderOrder=4;
+      wheels[i].pivot.add(disc);discs.push(disc);owned.push(disc.geometry,disc.material);
     });
     interior=body;
     ready=true;
@@ -112,7 +159,7 @@ export function createPlayerCar(scene,assets) {
     get ready() {return ready;},
     hideStandIn() {void interior;},
     /** Copy the physics pose. ground: {y,nx,ny,nz} under the car. */
-    update(car,dt,{lights=false,ground=null,steer=0}={}) {
+    update(car,dt,{lights=false,ground=null,steer=0,wear=null,doorAngle=0,night=0,lost=0}={}) {
       const s=car.state;
       group.position.set(s.x,s.y,s.z);
       group.quaternion.set(s.qx,s.qy,s.qz,s.qw);
@@ -121,14 +168,19 @@ export function createPlayerCar(scene,assets) {
         pivot.position.set(wheels[i].x ?? spec.x,car.attach-w.len,spec.z);
         pivot.rotation.y=w.steer;
         spin.rotation.x=w.angle;
+        pivot.visible=!(lost>>i&1);
+        const d=discs[i];
+        if (d) {const k=smoothstep(14,40,Math.abs(w.spin));d.visible=k>.01;d.material.opacity=k*.92;}
       });
+      if (wear) {uWear.value.fromArray(wear);const k=1-wear[3];if (k<1) for (const m of coated) m.clearcoat=k;}
+      if (door) door.rotation.y=-doorAngle;
       if (steeringWheel) steeringWheel.quaternion.setFromAxisAngle(wheelAxis,-steer*3.2);
       const reversing=s.gear===-1 && s.throttle>.05;
       levels.brake=damp(levels.brake,s.brake>.08 || s.handbrake?1:0,20,dt);
       levels.head=damp(levels.head,lights?1:0,5,dt);
       levels.reverse=damp(levels.reverse,reversing?1:0,12,dt);
-      for (const m of lamps.brake) m.emissiveIntensity=levels.brake*1.5+levels.head*.3;
-      for (const m of lamps.head) m.emissiveIntensity=levels.head*4.5;
+      for (const m of lamps.brake) m.emissiveIntensity=(levels.brake*1.5+levels.head*.3)*(1+night)*(1-(wear?.[3] ?? 0));
+      for (const m of lamps.head) m.emissiveIntensity=levels.head*4.5*(1+night)*(1-(wear?.[3] ?? 0));
       for (const m of lamps.reverse) m.emissiveIntensity=levels.reverse*2.4;
       if (ground) {
         const lift=Math.max(0,s.y-s.wheels[0].len-ground.y);

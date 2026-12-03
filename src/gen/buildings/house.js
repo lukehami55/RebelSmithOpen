@@ -3,11 +3,12 @@ import {placement,emitShell,cornerBoards,houseBands,FADE} from './shell.js';
 import {floorsFor,SIDE} from './houseplan.js';
 import {layoutWindows,pane,casing,shutters,OPEN,MUNTIN} from './openings.js';
 import {houseFloor,neighbourClearance} from './site.js';
-import {WALL,FINISH,ROOF,scale,mix,rgb} from './style.js';
+import {WALL,FINISH,ROOF,scale,mix,rgb,luminance} from './style.js';
 import {polygon,box} from './mesh.js';
 import {heightAt,ridgeOf,solid} from './roof.js';
 import {frontPorch,rearDeck,steps} from './porch.js';
 import {isSlab} from './plan.js';
+import {lettering} from './signs.js';
 import {chimney,roofVents,downspouts,yardUnits} from './houseparts.js';
 
 
@@ -67,6 +68,7 @@ export function buildHouse(sink,p,tile,ctx) {
         anchors.at(-1).top=9;
       }
       lamp(sink,place,f,s+w/2+.3,y+1.75);
+      if (p.number && di===0) lettering(sink,F,s+w/2+.32,y+1.42,.13,p.number,luminance(style.wall)>.2?[.03,.03,.03]:[.8,.79,.75],.5,.02,.06);
       hardware(sink,F,s+(lite===OPEN.sidelite?.02:.36),y);
       entry({porch:di===0,sink,p,place,tile,face:f,F,s,y,w,site,room,floor,style,grade,faces,reveal});
     }

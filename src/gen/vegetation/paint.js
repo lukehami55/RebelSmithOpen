@@ -285,7 +285,7 @@ function barkBirch(p) {
 
 function barkSmooth(p) {
   const f=noise(p.random,16),g=noise(p.random,64);
-  field(p,(u,v)=>.5*f(u*16,v*8)+.3*g(u*64,v*64),(v,u,w)=>{const m=f(u*8,w*4);return [148+m*44-v*26,138+m*36-v*26,122+m*26-v*26];});
+  field(p,(u,v)=>.5*f(u*16,v*8)+.3*g(u*64,v*64),(v,u,w)=>{const m=f(u*8,w*4);return [112+m*38-v*30,104+m*32-v*30,92+m*24-v*28];});
 }
 
 function barkPalm(p) {

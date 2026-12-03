@@ -56,7 +56,7 @@ export const SPECIES={
   carob:['ornamental',[.82,.88,.76],[2.2,1.6],3,10],
   eucalyptus:['eucalyptus',[1,1,1.05],[6,2.6],8,38],
   mesquite:['mesquite',[1,1,1],[2,1.05],2.6,9],
-  paloverde:['mesquite',[1.28,1.22,.72],[2.1,1.1],2.6,9],
+  paloverde:['mesquite',[1.1,1.1,.78],[2.1,1.1],2.6,9],
   ironwood:['mesquite',[.86,.9,1.02],[2,1.1],2.6,9],
   sissoo:['elm',[.98,1.05,.78],[3.4,1.9],4,15],
   spruce:['spruce',[1,1,1],[2.4,3.8],3,28],
@@ -145,7 +145,9 @@ export function chooseSpecies(palette,{conifer=null,wooded=false,radius=3,random
   if (palette.palm && !wooded && radius<3.1 && random()<palette.palm*(radius<2.4?1:.55)) return weighted(random,palette.palms);
   // Imagery decides between leaf types, with the region's usual share as prior.
   const prior=palette.conifers;
-  const p=conifer==null?prior:Math.max(0,Math.min(.97,prior+(conifer-.5)*1.6*Math.sqrt(prior*4+.06)-(radius>4.6?.35:0)));
+  // A crown must read clearly coniferous: shade and wet leaves darken broadleaf crowns too.
+  const lean=conifer==null?0:conifer>.64?conifer-.64:Math.min(0,conifer-.5);
+  const p=conifer==null?prior:Math.max(0,Math.min(.97,prior+lean*1.8*Math.sqrt(prior*4+.06)-(radius>4.6?.35:0)));
   if (radius<4.9 && random()<p) return weighted(random,palette.conifer);
   if (wooded) return weighted(random,palette.woods);
   if (radius<2.2 && random()<.75) return weighted(random,palette.small);
@@ -156,11 +158,11 @@ export function chooseSpecies(palette,{conifer=null,wooded=false,radius=3,random
 }
 
 /** Full instance sizing from species and measured radius/height. */
-export function sizeOf(species,radius,height,random) {
+export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity}={}) {
   const [form,,[a,b],lo,hi]=SPECIES[species],[H,R]=FORM_SIZE[form];
   let r=radius,h=height;
   if (PALMS.has(form)) {
-    h=h ?? lo+(hi-lo)*random()**1.3;
+    h=h ?? Math.min(Math.max(lo,limit),lo+(hi-lo)*random()**1.3);
     r=R*(.85+.3*random());
   } else if (form==='saguaro') {
     h=h ?? lo+(hi-lo)*random()**1.6;
@@ -168,11 +170,12 @@ export function sizeOf(species,radius,height,random) {
   } else {
     // Conifers are narrow: a wide crown means a tall tree only up to a point.
     if (CONIFERS.has(form)) r=Math.min(r,form==='cypress'?1.8:form==='pine'?5.2:4.6);
-    h=h ?? Math.max(lo,Math.min(hi,(a+b*r)*(.88+.24*random())));
+    h=h ?? Math.max(Math.min(lo,limit),Math.min(hi,limit,(a+b*r)*ratio*(.88+.24*random())));
     // Keep proportions near the modelled form so branches never look stretched.
     const shape=(r/R)/(h/H);
     if (shape>1.5) h=Math.min(hi,r/R*H/1.5);
-    if (shape<.62) r=h/H*R*.62;
+    // A measured crown is not widened past what the picture shows by much.
+    if (shape<.62) r=Math.min(h/H*R*.62,radius*1.35);
   }
   return {form,height:h,radius:r,scaleY:h/H,scaleXZ:r/R};
 }

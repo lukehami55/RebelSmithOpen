@@ -26,7 +26,7 @@ export function readPlaces(tiles,bounds,origin) {
 /** [{id,number,street,unit,x,z}] */
 export function readAddresses(tiles,bounds,origin) {
   const out=new Map();
-  for (const tile of tiles) for (const f of tile.address ?? []) {
+  for (const tile of tiles) for (const f of tile.addressPoints ?? []) {
     if (f.type!==1 || !f.tags.street) continue;
     const [x,z]=toWorld(f.geom[0][0],f.geom[0][1],origin);
     if (within([x,z],bounds) && !out.has(f.tags.id)) out.set(f.tags.id,{id:f.tags.id,number:String(f.tags.number ?? ''),street:f.tags.street,unit:f.tags.unit ?? '',x,z});

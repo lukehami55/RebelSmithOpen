@@ -62,8 +62,8 @@ export class Horizon {
     return material;
   }
   still(level) {
-    const material=this.water.clone();
-    material.onBeforeCompile=(p,r)=>{this.water.onBeforeCompile(p,r);this.hide(p,level);};
+    const material=this.water.userData.far(),base=material.onBeforeCompile;
+    material.onBeforeCompile=(p,r)=>{base(p,r);this.hide(p,level);};
     material.customProgramCacheKey=()=>`far:water:${level}`;
     return material;
   }
@@ -140,7 +140,7 @@ export class Horizon {
       if (!part.index.length) return null;
       const g=new THREE.BufferGeometry();
       g.setAttribute('position',new THREE.BufferAttribute(part.position,3));
-      for (const [name,[array,size]] of Object.entries(attributes)) g.setAttribute(name,new THREE.BufferAttribute(array,size));
+      for (const [name,[array,size]] of Object.entries(attributes)) g.setAttribute(name,new THREE.BufferAttribute(array,size,array instanceof Uint8Array));
       g.setIndex(new THREE.BufferAttribute(part.index,1));
       g.computeVertexNormals();
       const mesh=new THREE.Mesh(g,material);
@@ -153,7 +153,7 @@ export class Horizon {
     const ground=add(terrain,own);
     if (ground) ground.renderOrder=4+level;
     add(ribbons,shared.ribbon,{shade:[ribbons.shade,1]});
-    add(water,shared.water);
+    add(water,shared.water,{aTone:[water.tone,4]});
     const parts=blocks.map(b=>{
       const g=new THREE.BufferGeometry();
       g.setAttribute('position',new THREE.BufferAttribute(b.position,3));

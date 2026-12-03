@@ -4,7 +4,13 @@ import {areaOf,boxCorners,boxInside,boxesOverlap,cut,depthInside,insideShape,mak
 import {COURTS,courtFrames,courtLayouts,planCourt} from './plan-court.js';
 import {homeCorners} from './read-diamond.js';
 import {planDiamond} from './plan-diamond.js';
-import {planField,planGolf,planRink,planSkate,planTrack} from './plan-field.js';
+import {planField} from './plan-field.js';
+import {planRink,planSkate,planTrack} from './plan-ground.js';
+import {planMinor} from './plan-minor.js';
+import {planGolf} from '../golf/plan.js';
+import {readFields,distinctFields,soccerFormat} from './read-field.js';
+import {findFields} from './find-fields.js';
+import {openPitches} from '../../data/recreation-data.js';
 import {PLAY,planPlayground} from './plan-playground.js';
 import {HANGERS,planStructure,structurePieces} from './plan-structure.js';
 import {planPool,poolOutline} from './plan-pool.js';
@@ -186,8 +192,10 @@ test('fence panels divide evenly, meet at corners and leave the gate open',()=>{
 
 test('golf, rink and skate recipes are buildable',()=>{
   const ring=rect(turn(12,30,30),14,9);
-  assert.equal(planGolf({id:1,kind:'green',outer:ring,holes:[]}).regions[0].finish,'green');
-  assert.equal(planGolf({id:1,kind:'rough',outer:ring,holes:[]}),null);
+  const p={id:1,kind:'green',outer:ring,holes:[],box:[-14,-10,14,10]},golf=planGolf({courses:[],greens:[p],tees:[],fairways:[],bunkers:[],ranges:[],roughs:[],water:[],tracks:[]},emptyTile());
+  assert.match(golf[0].regions[0].finish,/^green@/);
+  assert.equal(golf[0].pieces.filter(q=>q.kind==='sport.flag').length,1);
+  assert.deepEqual(planGolf(null,emptyTile()),[]);
   assert.ok(planRink({id:1,outer:ring}).fences.length);
   const s=planSkate({id:1,outer:ring});
   for (const p of s.pieces) assert.ok(insideShape(p.x,p.z,{outer:ring,holes:[]}));
@@ -196,7 +204,7 @@ test('golf, rink and skate recipes are buildable',()=>{
 
 test('regions of neighbouring recipes never overlap',()=>{
   const ringA=rect(turn(0,0,0),20,12),ringB=rect(turn(8,22,4),16,10);
-  const obs={pads:[],diamonds:[],fields:[],tracks:[],golf:[],rinks:[{id:'r',outer:ringB}],skates:[],pools:[{id:'w',ring:rect(turn(0,10,0),5,3),isPublic:true,apron:{width:3,l:150}}],
+  const obs={pads:[],diamonds:[],fields:[],tracks:[],golf:null,rinks:[{id:'r',outer:ringB}],skates:[],pools:[{id:'w',ring:rect(turn(0,10,0),5,3),isPublic:true,apron:{width:3,l:150}}],
     playgrounds:[{id:'p',shape:{outer:ringA,holes:[]},frame:rectFrame(ringA),area:960,finish:'woodchips',zones:[],blobs:[],hues:{},mapped:[],region,seen:false}]};
   const {recipes}=planRecreation(obs,emptyTile()),all=recipes.flatMap(r=>r.regions);
   all.forEach((a,i)=>all.forEach((b,k)=>{if (k>i) assert.ok(meet(a,b).reduce((s,q)=>s+areaOf(q),0)<.05,`${a.kind}/${a.finish} on ${b.kind}/${b.finish}`);}));
@@ -230,4 +238,67 @@ test('colour classes tolerate haze',()=>{
 test('catalogue covers the named play pieces',()=>{
   assert.ok(Object.keys(PLAY).length+Object.keys(HANGERS).length>=18);
   assert.ok(cut({outer:rect(turn(0),5,5),holes:[]},{outer:rect(turn(0),2,2),holes:[]})[0].holes.length===1);
+});
+
+// A picture of plain grass with painted lines, read the way survey imagery is.
+function lawn(lines,width=.3) {
+  return {color(x,z,out=[0,0,0]) {
+    const on=lines.some(([a,b])=>{const dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz)));return Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t)<width;});
+    out[0]=on?150:104;out[1]=on?160:126;out[2]=on?130:92;
+    return out;
+  },ndvi:()=>.3,nir:()=>120};
+}
+const outlineOf=(f,L,W)=>{const r=f.rect(-L,-W,L,W);return [...r.map((p,i)=>[p,r[(i+1)%4]]),[f.at(0,-W),f.at(0,W)]];};
+
+test('every size of field becomes a field, youth ones with their own goals',()=>{
+  for (const [l,w,name] of [[30,21,'4v4'],[55,36,'7v7'],[73,46,'9v9'],[105,68,'11v11']]) {
+    const f=turn(20,0,0),pitch={id:name,kind:'pitch',sport:'soccer',surface:'grass',outer:rect(f,l/2+1,w/2+1),holes:[]},list=readFields(emptyTile(),pitch);
+    assert.equal(list.length,1,name);
+    assert.equal(soccerFormat(list[0].frame.hu*2).name,name);
+    const r=planField(list[0]),goals=r.pieces.filter(p=>p.kind==='sport.soccerGoal');
+    assert.equal(goals.length,2);
+    assert.equal(r.pieces.filter(p=>p.kind==='sport.cornerFlag').length,l>48?4:0);
+    for (const g of goals) assert.ok(Math.abs(Math.abs(list[0].frame.local(g.x,g.z)[0])-list[0].frame.hu)<.1);
+  }
+});
+
+test('an unlabelled green rectangle is a field, a paved or thin one is not',()=>{
+  const f=turn(0),tile={...emptyTile(),imagery:lawn([])},p=(l,w)=>({id:'u',kind:'pitch',sport:'',surface:'',outer:rect(f,l/2,w/2),holes:[]});
+  assert.equal(readFields(tile,p(80,50)).length,1);
+  assert.equal(readFields(tile,p(80,12)).length,0);
+  assert.equal(readFields({...tile,imagery:{color:(x,z,o=[0,0,0])=>{o[0]=o[1]=o[2]=120;return o;},ndvi:()=>-.1}},p(80,50)).length,0);
+});
+
+test('one outline over several painted fields gives each of them',()=>{
+  const f=turn(0),a=f.shift(-32,0),b=f.shift(32,0),tile={...emptyTile(),imagery:lawn([...outlineOf(a,27,18),...outlineOf(b,27,18)])};
+  const list=readFields(tile,{id:'m',kind:'pitch',sport:'soccer',surface:'grass',outer:rect(f,64,26),holes:[]});
+  assert.equal(list.length,2);
+  for (const q of list) assert.ok(Math.abs(q.frame.hu-27)<1.2 && Math.abs(q.frame.hv-18)<1.2);
+});
+
+test('a field nobody mapped is found from its lines, the same by both tiles that share it',()=>{
+  const f=turn(27,128,20),grounds=[{id:'s',kind:'school',outer:rect(turn(0,128,20),200,200),holes:[],box:[-72,-180,328,220]}],imagery=lawn([...outlineOf(f,38,24)]);
+  const make=bounds=>({...emptyTile({grounds,woods:[]}),bounds,padded:bounds.map((v,i)=>i<2?v-64:v+64),imagery});
+  const a=findFields(make([-128,-128,128,128])),b=findFields(make([128,-128,384,128]));
+  assert.equal(a.length,1);
+  assert.equal(b.length,1);
+  for (const k of ['x','z','ux','uz','hu','hv']) assert.equal(a[0].frame[k],b[0].frame[k]);
+  assert.ok(Math.hypot(a[0].frame.x-128,a[0].frame.z-20)<2 && Math.abs(a[0].frame.hu-38)<1.6);
+  assert.equal(distinctFields([...a,{...a[0],found:false,id:'mapped'}]).length,1);
+});
+
+test('small games have their own recipe',()=>{
+  const f=turn(12),p=(sport,l,w)=>planMinor({id:sport,outer:rect(f,l/2,w/2),holes:[]},[sport]);
+  assert.ok(p('baseball',21,4).fences.length>=4);
+  assert.equal(p('horseshoes',14,3).pieces.length,2);
+  assert.ok(p('table_tennis',8,5).pieces.length>=1);
+  assert.equal(p('chess',4,4),null);
+});
+
+test('pitches only the open map holds are added once and only once',()=>{
+  const origin={centerLat:45,centerLon:-93,mPerDegLat:111000,mPerDegLon:78000},geo=r=>r.map(([x,z])=>[45-z/111000,-93+x/78000]),shape=(x,z)=>geo(rect(turn(0,x,z),20,12));
+  const feature=(x,z)=>({type:3,tags:{class:'pitch'},geom:[{outer:shape(x,z),holes:[]}]});
+  const known=[{box:[-20,-12,20,12]}],list=openPitches([{landuse:[feature(0,0),feature(100,0)]},{landuse:[feature(100,.1)]}],known,[-200,-200,200,200],origin);
+  assert.equal(list.length,1);
+  assert.ok(Math.abs(list[0].box[0]-80)<.5);
 });

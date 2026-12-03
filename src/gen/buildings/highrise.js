@@ -4,9 +4,12 @@ import {pane,OPEN} from './openings.js';
 import {gradeAlong} from './site.js';
 import {box} from './mesh.js';
 import {FADE} from './shell.js';
-import {WALL,ROOF,FINISH,rgb,scale,mix} from './style.js';
+import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {groundAtFront,mainFront} from './retail.js';
-import {signName,lettering} from './signs.js';
+import {lettering,ownName} from './signs.js';
+import {recipeById} from '../brands/catalogue.js';
+import {sign} from '../brands/pieces.js';
+import {placeSiteSign} from '../brands/site-sign.js';
 import {area,centroid,inside,offset} from './poly.js';
 import {raisedDecks,wallTop} from './massroof.js';
 
@@ -16,7 +19,7 @@ export function baseGround(p,tile,plan) {
   return {...g,parent};
 }
 
-export function buildHighrise(sink,p,tile,plan) {
+export function buildHighrise(sink,p,tile,plan,ctx) {
   const {reg,seed}=p,ring=reg.ring,s=p.finish,{random}=p,g=baseGround(p,tile,plan),edges=ringEdges(ring,p);
   const floor=Math.max(groundAtFront(tile,edges,g)+.05,g.hi-1.5),min=p.b.minHeight || 0,y0=floor+min;
   const top=Math.max(y0+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,height:p.massing.height ?? 12,seen:Boolean(p.f.seen)}},floor)),height=top-floor,parapet=height>30?1.2:.9,roofY=top-parapet;
@@ -51,10 +54,14 @@ export function buildHighrise(sink,p,tile,plan) {
     avoid.push([plant.u,plant.v,Math.hypot(plant.w,plant.d)/2+1.2]);
   }
   rooftopUnits(sink,p,ring,roofY,random,{per:210,max:12,size:1.25,avoid});
-  if (p.b.name && front && front.len>8 && height>14) {
-    const t=signName(random,'office',p.b.name);
-    lettering(sink,front.F,front.len/2,y0+podium+.2,.8,t,[.9,.89,.86],front.len*.5,.12);
+  const name=ownName(p),brand=p.brand?recipeById(p.brand):null;
+  if (name && front && front.len>8 && ground) {
+    // Hotels carry their name at the parapet, other blocks over the door.
+    if (brand) sign(sink,front.F,front.len/2,top-1.35,1,brand.text || name,{ink:brand.ink,panel:brand.panel,maxW:front.len*.5,o:.1});
+    else lettering(sink,front.F,front.len/2,height>14?y0+podium+.2:top-.95,height>14?.8:.5,name,luminance(s.colour)>.3 && height<=14?[.05,.05,.06]:[.9,.89,.86],front.len*.5,.12);
   }
+  if (p.number && front && ground && podium) lettering(sink,front.F,front.len/2+Math.min(3.4,front.len*.3),y0+2.6,.34,p.number,luminance(baseColour)>.25?[.05,.05,.06]:[.85,.84,.8],2.2,.06);
+  if (ground && !p.b.part && height<40) placeSiteSign(sink,p,tile,ctx);
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:ground?g.lo-1:y0,y1:top,kind:'building'});
 }
 
@@ -74,7 +81,9 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
   const [mx,mz]=e.at(e.len/2,3);
   if (tile.surfaceAt?.(mx,mz)==='building') return;
   const head=podium-.95,quiet=e.role==='rear',n=Math.max(1,Math.round(e.len/(s.residential?5.2:4.6))),w=e.len/n;
-  const mid=Math.floor(n/2),shops=!s.residential && (p.seed&3)<2;
+  // Street-level names only for what trades at street level.
+  const mid=Math.floor(n/2),street=(p.biz?.tenants ?? []).filter(t=>t.food || t.brand),shops=!s.residential && ((p.seed&3)<2 || street.length>0),held=[];
+  street.slice(0,n-1).forEach((t,k)=>{held[k>=mid?k+1:k]=t;});
   for (let i=0;i<n;i++) {
     const c=w*(i+.5),gw=w-1.1;
     if (gw<1) continue;
@@ -90,7 +99,7 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
     }
     const sill=s.residential && random()<.5?.7:.12;
     pane(sink,e.F,c,y0+sill,gw,head-sill,s.residential?OPEN.lobby:shops && e.role!=='side'?OPEN.store:OPEN.lobby,s.frame,(seed+i*11)&255,.25);
-    if (shops && e.role==='front' && i%3===0 && random()<.5) lettering(sink,e.F,c,y0+head+.2,.42,signName(random,'shop'),[.85,.83,.78],gw*.9,.1);
+    if (main && shops && held[i]) lettering(sink,e.F,c,y0+head+.2,.42,held[i].text,luminance(baseColour)>.3?[.05,.05,.06]:[.85,.83,.78],gw*.9,.1);
   }
 }
 function towerBalconies(sink,e,y0,fh,levels,s,random) {

@@ -1,71 +1,140 @@
-// Read: grass and turf fields. Where the painted rectangle lies inside the mapped polygon,
-// whether the carpet is synthetic, and how a running track wraps it.
-import {areaOf,insideRing,makeFrame,rectFrame} from './geometry.js';
+// Read: grass and turf fields. Which game, how many to a polygon, where the painted rectangle lies, whether the carpet is
+// synthetic, how worn the goal mouths are, and how a running track wraps it all.
+import {areaOf,boxesOverlap,insideRing,makeFrame,rectFrame} from './geometry.js';
 import {patch} from './evidence.js';
 import {sportsOf} from './read-courts.js';
+import {layoutEvidence,paintedRectangles} from './field-lines.js';
 
-const FIELD={american_football:'football',football:'football',soccer:'soccer',lacrosse:'lacrosse',field_hockey:'soccer',rugby:'soccer',rugby_union:'soccer',ultimate:'lacrosse',cricket:null};
+export const FIELD={american_football:'football',football:'football',flag_football:'football',canadian_football:'football',soccer:'soccer',gaelic_games:'soccer',australian_football:'soccer',
+  lacrosse:'lacrosse',field_hockey:'hockey',rugby:'rugby',rugby_union:'rugby',rugby_league:'rugby',ultimate:'ultimate',cricket:'cricket'};
+/** Largest playing size [long, wide] and clear margin inside a mapped outline. */
+const LIMITS={soccer:[110,75,1.5],lacrosse:[100.6,54.9,2],hockey:[91.4,55,2],rugby:[110,68,2],ultimate:[100,37,2]};
+/** Youth games are smaller all through: goal, penalty and goal areas, circle (metres). */
+export const SOCCER=[
+  {name:'4v4',upTo:40,goal:[1.83,1.22],pen:null,area:null,circle:7.3,spot:0},
+  {name:'7v7',upTo:62,goal:[5.6,2],pen:[11,22],area:[3.7,7.3],circle:7.3,spot:9.1,build:12.8},
+  {name:'9v9',upTo:82,goal:[6.4,2.1],pen:[12.8,32.9],area:[4.6,14.6],circle:7.3,spot:9.1},
+  {name:'11v11',upTo:Infinity,goal:[7.32,2.44],pen:[16.5,40.32],area:[5.5,18.32],circle:9.15,spot:11},
+];
+export const soccerFormat=length=>SOCCER.find(s=>length<s.upTo);
 
-/** Painted rectangle: {u0,v0,u1,v1,strength} in frame coordinates, or null. */
-export function paintedRectangle(tile,f) {
-  const step=.5,pu=f.hu+4,pv=f.hv+4,p=patch(tile,f,pu,pv,step);
-  if (!p) return null;
-  const {cols,rows,lum}=p,o=2,clamp=x=>x!==x?0:Math.max(-12,Math.min(12,x));
-  // Prefix sums of line response: along u (columns run) for each row, along v for each column.
-  const ru=new Float32Array((cols+1)*rows),rv=new Float32Array(cols*(rows+1));
-  for (let j=o;j<rows-o;j++) for (let i=0;i<cols;i++) ru[j*(cols+1)+i+1]=ru[j*(cols+1)+i]+clamp(lum[j*cols+i]-(lum[(j-o)*cols+i]+lum[(j+o)*cols+i])/2);
-  for (let i=o;i<cols-o;i++) for (let j=0;j<rows;j++) rv[(j+1)*cols+i]=rv[j*cols+i]+clamp(lum[j*cols+i]-(lum[j*cols+i-o]+lum[j*cols+i+o])/2);
-  const alongU=(j,a,b)=>b>a?(ru[j*(cols+1)+b]-ru[j*(cols+1)+a])/(b-a):0,alongV=(i,a,b)=>b>a?(rv[b*cols+i]-rv[a*cols+i])/(b-a):0;
-  const peaks=(n,f)=>{
-    const v=Array.from({length:n},(_,k)=>k<o || k>=n-o?0:f(k)),out=[];
-    for (let k=1;k<n-1;k++) if (v[k]>.6 && v[k]>=v[k-1] && v[k]>v[k+1]) out.push([k,v[k]]);
-    return out.sort((a,b)=>b[1]-a[1]).slice(0,9).map(q=>q[0]);
-  };
-  // Lines may cover only part of the polygon: look at thirds as well as the middle.
-  const bands=(n)=>[[.15,.85],[.05,.45],[.55,.95],[.3,.7]].map(([a,b])=>[Math.floor(n*a),Math.floor(n*b)]);
-  const gather=(n,other,fn)=>[...new Set(bands(other).flatMap(([a,b])=>peaks(n,k=>fn(k,a,b))))];
-  const js=gather(rows,cols,alongU),is=gather(cols,rows,alongV);
-  let best=null;
-  for (const j0 of js) for (const j1 of js) {
-    if ((j1-j0)*step<Math.max(22,f.hv*.75)) continue;
-    for (const i0 of is) for (const i1 of is) {
-      const L=(i1-i0)*step,W=(j1-j0)*step;
-      if (L<Math.max(36,f.hu*.75) || L<W*1.12 || L>W*2.3) continue;
-      const sides=[alongU(j0,i0,i1),alongU(j1,i0,i1),alongV(i0,j0,j1),alongV(i1,j0,j1)];
-      const mid=alongV((i0+i1)>>1,j0,j1),weak=Math.min(...sides),mean=sides.reduce((a,b)=>a+b)/4;
-      if (weak<1.4) continue;
-      // Past a point a stronger line is no better evidence: the outer rectangle must win over penalty boxes.
-      const score=Math.min(mean,5)*.6+Math.min(weak,3.5)*.9+Math.max(0,Math.min(3,mid))*.5+Math.sqrt(L*W/(f.hu*f.hv*4))*4.5;
-      if (!best || score>best.strength) best={u0:p.u(i0),u1:p.u(i1),v0:p.v(j0),v1:p.v(j1),strength:score};
-    }
+/** What an unlabelled open rectangle most likely is, or null. */
+export function guessField(tile,p,f) {
+  const L=f.hu*2,W=f.hv*2,fill=areaOf({outer:p.outer,holes:[]})/(L*W);
+  if (L<24 || W<15 || L>190 || fill<.72 || L>W*2.6) return null;
+  const look=tile.imagery && patch(tile,f,f.hu*.8,f.hv*.8,2)?.tone(()=>true),soft=/grass|turf/.test(p.surface ?? '');
+  if (!soft && (!look || look.ndvi<.1 && look.cls!=='green')) return null;
+  if (L>88 && L<125 && W>40 && W<62 && tile.imagery && yardLines(tile,f)) return 'football';
+  return 'soccer';
+}
+/** A gridiron shows a line every 4.57 m across its length. */
+function yardLines(tile,f) {
+  const p=patch(tile,f.shift(0,0,50,16),50,16,.5);
+  if (!p) return false;
+  const {cols,rows,lum}=p,row=new Float32Array(cols);
+  for (let i=2;i<cols-2;i++) for (let j=0;j<rows;j++) {
+    const o=j*cols+i,v=lum[o]-(lum[o-2]+lum[o+2])/2;
+    row[i]+=v===v?Math.max(-8,Math.min(8,v))/rows:0;
   }
-  return best && best.strength>5.5?best:null;
+  const power=step=>{
+    let a=0,b=0;
+    for (let i=0;i<cols;i++) {const t=i*.5/step*Math.PI*2;a+=row[i]*Math.cos(t);b+=row[i]*Math.sin(t);}
+    return Math.hypot(a,b)/cols;
+  };
+  const own=power(4.572);
+  return own>.16 && own>Math.max(...[3.4,3.9,5.3,6.1].map(power))*1.5;
 }
 
-const LIMITS={soccer:[[45,120],[28,80],2],football:[[109.73,109.73],[48.77,48.77],0],lacrosse:[[80,110],[46,60],2]};
-
-/** -> {id,sport,frame (u along play),turf,seen} */
-export function readField(tile,pitch) {
-  const tags=sportsOf(pitch.sport),named=tags.map(t=>FIELD[t]).find(Boolean);
-  let f=rectFrame(pitch.outer);
-  const sport=named ?? null;
-  if (!sport || f.hu<17 || f.hv<11) return null;
-  const seen=sport==='football'?null:paintedRectangle(tile,f);
-  let frame;
-  if (seen) frame=f.shift((seen.u0+seen.u1)/2,(seen.v0+seen.v1)/2,(seen.u1-seen.u0)/2,(seen.v1-seen.v0)/2);
-  else if (sport==='football') {
-    const k=Math.min(1,(f.hu*2+3)/109.73,(f.hv*2+3)/48.77);
-    frame=f.shift(0,0,54.865*k,24.385*k);
-  } else {
-    const [[,l],[,w],m]=LIMITS[sport];
-    frame=f.shift(0,0,Math.min(l/2,f.hu-m),Math.min(w/2,f.hv-m));
-  }
-  // Synthetic carpet stays green but reflects little infrared.
+/** Synthetic carpet stays green but reflects little infrared. */
+function carpet(tile,frame,surface) {
   const area=tile.imagery && patch(tile,frame,frame.hu*.8,frame.hv*.8,1.5),look=area?.tone(()=>true);
   let spread=99;
-  if (area) {let s=0;for (let k=0;k<area.n;k++) s+=Math.abs(area.rgb[k*3]-area.rgb[k*3+1]-(look.rgb[0]-look.rgb[1]));spread=s/area.n;}
-  const turf=/artificial|turf|tartan/.test(pitch.surface ?? '') || Boolean(look && look.ndvi<0 && spread<6.5 && look.rgb[1]-look.rgb[0]>14);
-  return {id:String(pitch.id),sport,frame,turf,probe:look && [look.ndvi,spread,look.rgb.map(Math.round)],dark:Boolean(look && look.l<92),seen:Boolean(seen),outer:pitch.outer};
+  if (area && look) {
+    let s=0;
+    for (let k=0;k<area.n;k++) s+=Math.abs(area.rgb[k*3]-area.rgb[k*3+1]-(look.rgb[0]-look.rgb[1]));
+    spread=s/area.n;
+  }
+  return {turf:/artificial|turf|tartan/.test(surface ?? '') || Boolean(look && look.ndvi<0 && spread<6.5 && look.rgb[1]-look.rgb[0]>14),look,spread,dark:Boolean(look && look.l<92)};
+}
+
+/** How bare each goal mouth and the centre are against the rest of the grass, 0..1. */
+function wearOf(tile,f) {
+  if (!tile.imagery) return {a:.25,b:.25,mid:.1};
+  const med=(u,v,r)=>{
+    const list=[];
+    for (let y=-r;y<=r;y++) for (let x=-r;x<=r;x++) {const n=tile.imagery.ndvi(...f.at(u+x,v+y));if (n!=null) list.push(n);}
+    return list.sort((a,b)=>a-b)[list.length>>1] ?? 0;
+  };
+  const base=[[.5,.5],[-.5,.5],[.5,-.5],[-.5,-.5]].map(([a,b])=>med(a*f.hu,b*f.hv,3)).sort((a,b)=>a-b)[2],loss=v=>Math.max(0,Math.min(1,(base-v-.02)/Math.max(.1,base*.6)));
+  return {a:loss(med(-f.hu+2.5,0,2)),b:loss(med(f.hu-2.5,0,2)),mid:loss(med(0,0,2))};
+}
+
+export function makeField(tile,pitch,sport,frame,seen,extra={}) {
+  const {turf,look,spread,dark}=carpet(tile,frame,pitch.surface);
+  return {id:String(pitch.id),sport,frame,turf,dark,seen,probe:look && [look.ndvi,spread,look.rgb.map(Math.round)],outer:pitch.outer,
+    wear:turf?{a:0,b:0,mid:0}:wearOf(tile,frame),lit:Boolean(pitch.lit),...extra};
+}
+
+/** Every field in one mapped pitch: [] when it is not a field at all. */
+export function readFields(tile,pitch) {
+  const tags=sportsOf(pitch.sport),named=tags.map(t=>FIELD[t]).filter(Boolean),f=rectFrame(pitch.outer);
+  const vague=!tags.length || tags.includes('multi') || tags.includes('team_sports');
+  const sport=named[0] ?? (vague && f.hu>12 && f.hv>7.5?guessField(tile,pitch,f):null);
+  if (!sport || f.hu<8 || f.hv<5) return [];
+  const second=named.find(s=>s!==sport) ?? null;
+  if (sport==='cricket') return [makeField(tile,pitch,sport,f,false)];
+  if (sport==='football') {
+    const k=Math.min(1,(f.hu*2+3)/109.73,(f.hv*2+3)/48.77);
+    return [makeField(tile,pitch,sport,f.shift(0,0,54.865*k,24.385*k),false,{second})];
+  }
+  const [l,w,m]=LIMITS[sport],roomy=f.hu*2>l*1.12 || f.hv*2>w*1.25 || f.hv>f.hu*.82 && f.hu>26;
+  const seen=paintedRectangles(tile,f,{most:roomy?4:1,across:roomy,least:roomy?[26,16]:null});
+  if (seen.length) return seen.map((q,k)=>{
+    const g=f.shift((q.u0+q.u1)/2,(q.v0+q.v1)/2,(q.u1-q.u0)/2,(q.v1-q.v0)/2);
+    return makeField(tile,pitch,sport,g.hv>g.hu?g.turn(1):g,true,{second,...(k?{id:`${pitch.id}/${k}`}:{})});
+  });
+  // Nothing visible: one field of the size the outline allows, or a row of ordinary ones where it holds several.
+  const out=[],several=f.hu*2>l*1.35 && f.hv*2>50,n=several?Math.max(1,Math.round(f.hu*2/Math.min(w,f.hv*1.25))):1;
+  for (let k=0;k<n;k++) {
+    const cell=f.shift((k-(n-1)/2)*f.hu*2/n,0,f.hu/n,f.hv),g=n>1?cell.turn(1):cell;
+    const frame=makeFrame(g.x,g.z,g.ux,g.uz,Math.max(6,Math.min(l/2,g.hu-(g.hu<20?.6:m))),Math.max(4,Math.min(w/2,g.hv-(g.hv<14?.6:m))));
+    out.push(makeField(tile,pitch,sport,frame,false,{second,...(k?{id:`${pitch.id}/${k}`}:{})}));
+  }
+  return out;
+}
+/** The main field of a pitch. */
+export const readField=(tile,pitch)=>readFields(tile,pitch)[0] ?? null;
+
+/** Small fields laid across a big one: where neighbours together carry a full-size layout, that is painted too. */
+export function readCombined(tile,fields) {
+  const out=[];
+  if (!tile.imagery) return out;
+  for (let i=0;i<fields.length;i++) for (let k=i+1;k<fields.length;k++) {
+    const a=fields[i],b=fields[k];
+    if (a.sport!=='soccer' || b.sport!=='soccer' || !a.outer || !b.outer || a.outer===b.outer || a.frame.hu>40 || b.frame.hu>40) continue;
+    const fa=rectFrame(a.outer),fb=rectFrame(b.outer),d=Math.hypot(fa.x-fb.x,fa.z-fb.z);
+    if (d>Math.max(fa.hv+fb.hv,fa.hu+fb.hu)+8 || Math.abs(fa.ux*fb.ux+fa.uz*fb.uz)<.97) continue;
+    const f=rectFrame([...a.outer,...b.outer]);
+    if (f.hu*2<78 || f.hu*2>140 || f.hv*2<42 || f.hv*2>95 || f.hu*f.hv>1.25*(fa.hu*fa.hv+fb.hu*fb.hv)) continue;
+    const q=paintedRectangles(tile,f,{least:[72,42]})[0];
+    if (!q) continue;
+    const frame=f.shift((q.u0+q.u1)/2,(q.v0+q.v1)/2,(q.u1-q.u0)/2,(q.v1-q.v0)/2),e=layoutEvidence(tile,frame,9.15);
+    if (e.mid<.8 || e.circle<1.6 && (e.mid<3 || e.weak<3)) continue;
+    out.push(makeField(tile,{id:`${a.id}+${b.id}`,outer:[...a.outer,...b.outer],surface:''},'soccer',frame,true,{over:[a.id,b.id]}));
+  }
+  return out;
+}
+
+/** One field, painted once, however many polygons name it. */
+export function distinctFields(fields) {
+  // The seen one wins, then the mapped one, then the first.
+  const rank=q=>(q.seen?2:0)+(q.found?0:1),better=(g,f,k,i)=>rank(g)>rank(f) || rank(g)===rank(f) && k<i;
+  return fields.filter((f,i)=>!fields.some((g,k)=>{
+    if (k===i || f.over || g.over) return false;
+    const same=Math.hypot(g.frame.x-f.frame.x,g.frame.z-f.frame.z)<8 && Math.abs(g.frame.hu-f.frame.hu)<9;
+    const deep=Math.min(f.frame.hv,g.frame.hv)*.8,shared=boxesOverlap(f.frame,g.frame,-deep);
+    return (same || shared) && better(g,f,k,i);
+  }));
 }
 
 /** Stadium track: {x,z,ux,uz,straight (half), inner, outer radii, lanes, tone} */

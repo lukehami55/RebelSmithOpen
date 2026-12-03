@@ -8,11 +8,12 @@ import {rng} from '../core/rng.js';
 import {clamp,damp,dampAngle,wrap} from './core/math.js';
 import {discOverlap} from './physics/shapes.js';
 import {clearFraction} from './camera.js';
+import {env} from '../render/environment.js';
 
 const p={x:0,y:0,z:0,dx:0,dz:0,i:0},b={x:0,y:0,z:0,dx:0,dz:0,i:0},hit={depth:0,nx:0,nz:0,px:0,pz:0};
 const FAR=610,NEAR_POSE=170;
 
-export function createTraffic({world,fleet,effects,events,camera,density=1}) {
+export function createTraffic({world,fleet,effects,events,camera,burner,density=1}) {
   const index=createLaneIndex(),cars=[],R=rng(20260),frustum=new THREE.Frustum(),pm=new THREE.Matrix4(),sphere=new THREE.Sphere(new THREE.Vector3(),4),bodies=[],loose=new Set();
   let id=0,seeded=false,horn=0,alarm=0,alarmX=0,alarmZ=0,frame=0,enabled=true;
   const target=()=>Math.round(44*density);
@@ -31,7 +32,7 @@ export function createTraffic({world,fleet,effects,events,camera,density=1}) {
     const type=lane.speed>18 || R()<.94?randomType(R):'sedan',spec=SPECS[type];
     const len=spec.front-(spec.cargo?spec.cargo[0]:spec.rear);
     const car={id:++id,lane,prev:lane.prevLanes[0] ?? null,next:null,s,v:lane.speed*.8,a:0,len,spec,type,style:.86+R()*.26,stopped:0,wait:0,think:R()*2,turn:0,latT:0,latTime:1,latFrom:0,mode:'drive',hp:100,
-      x:0,y:0,z:0,yaw:0,pitch:0,roll:0,vx:0,vz:0,wy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,stuck:0,rest:0,burn:0,offX:0,offZ:0,offYaw:0,tilt:0,blocked:0,hornT:0,smoke:0};
+      x:0,y:0,z:0,yaw:0,pitch:0,roll:0,vx:0,vz:0,wy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,stuck:0,rest:0,fire:burner.state(),offX:0,offZ:0,offYaw:0,tilt:0,blocked:0,hornT:0,smoke:0};
     car.next=chooseNext(car,R);
     car.onBump=(speed,by)=>bump(car,speed,by);
     car.fleet=fleet.add({type,paint:randomPaint(R)});
@@ -104,11 +105,23 @@ export function createTraffic({world,fleet,effects,events,camera,density=1}) {
     const f=car.fleet;
     f.steer=damp(f.steer,clamp(steer,-.55,.55),9,dt);
     f.wheelAngle=(f.wheelAngle+car.v*dt/spec.radius)%(Math.PI*2);
+    f.spin=car.v/spec.radius;f.lights.head=env.uNight.value>.35?1:0;
     sync(car);
   }
-  function sync(car) {const f=car.fleet;f.x=car.x;f.y=car.y;f.z=car.z;f.yaw=car.yaw;f.pitch=car.pitch;f.roll=car.roll;}
+  function sync(car) {
+    const f=car.fleet;
+    if (f.door>0) f.door=Math.max(0,f.door-.045);
+    f.x=car.x;f.y=car.y;f.z=car.z;f.yaw=car.yaw;f.pitch=car.pitch;f.roll=car.roll;
+  }
 
+  /** Crush the side of a car that was struck at (x,z). */
+  function crush(car,x,z,speed) {
+    if (!(speed>4)) return;
+    const dx=x-car.x,dz=z-car.z,s=Math.sin(car.yaw),c=Math.cos(car.yaw),along=(dx*s+dz*c)/(car.length/2),side=(dx*c-dz*s)/(car.width/2),w=car.fleet.wear,k=(speed-3)/24*.75;
+    if (Math.abs(along)>Math.abs(side)) w[along>0?0:1]=Math.min(1,w[along>0?0:1]+k); else w[2]=clamp(w[2]+Math.sign(side)*k*.8,-1,1);
+  }
   function bump(car,speed,by) {
+    if (by) crush(car,by.x,by.z,speed);
     if (car.mode==='wreck') return;
     if (speed>1.2) {
       if (car.mode==='drive') {car.mode='loose';loose.add(car);car.v=0;}
@@ -117,7 +130,7 @@ export function createTraffic({world,fleet,effects,events,camera,density=1}) {
     } else if (car.mode==='drive') {car.v=0;car.blocked=1;}
   }
   /** Free vehicles: slide, spin, bounce, settle. */
-  function slide(car,dt,player) {
+  function slide(car,dt) {
     const c=Math.cos(car.yaw),s=Math.sin(car.yaw);
     let along=car.vx*s+car.vz*c,side=-car.vx*c+car.vz*s;
     const sp=Math.hypot(car.vx,car.vz);
@@ -126,20 +139,26 @@ export function createTraffic({world,fleet,effects,events,camera,density=1}) {
     car.vx=s*along-c*side;car.vz=c*along+s*side;
     car.wy*=Math.exp(-(1.4+sp*.04)*dt);
     car.wy-=Math.sign(car.wy)*Math.min(Math.abs(car.wy),1.1*dt);
-    car.yaw+=car.wy*dt;car.x+=car.vx*dt;car.z+=car.vz*dt;
-    for (const col of world.colliders(car.x,car.z,car.length/2+1) ?? []) {
-      if (col.gone || col.y0>car.y+1.2 || col.y1<car.y+.3) continue;
+    car.yaw+=car.wy*dt;
+    // Pieces of the move shorter than any wall is thick.
+    const pieces=Math.min(8,Math.max(1,Math.ceil(sp*dt/.2))),near=world.colliders(car.x,car.z,car.length/2+1+sp*dt) ?? [];
+    for (let piece=0;piece<pieces;piece++) {
+    car.x+=car.vx*dt/pieces;car.z+=car.vz*dt/pieces;
+    for (const col of near) {
+      if (col.gone || col.kind==='car' || col.y0>car.y+1.2 || col.y1<car.y+.35) continue;
       for (let k=-1;k<=1;k++) {
         const o=k*(car.length/2-.9);
         if (!discOverlap(col,car.x+Math.sin(car.yaw)*o,car.z+Math.cos(car.yaw)*o,car.width/2,hit)) continue;
-        car.x+=hit.nx*hit.depth;car.z+=hit.nz*hit.depth;
         const vn=car.vx*hit.nx+car.vz*hit.nz;
+        if (vn<-3 && world.damage?.({weapon:'car',collider:col,x:hit.px,y:car.y+.6,z:hit.pz,nx:hit.nx,nz:hit.nz,amount:-vn*3*Math.min(3,car.mass/1480),speed:-vn,mass:car.mass,dx:-hit.nx,dz:-hit.nz})) {car.vx*=.9;car.vz*=.9;break;}
+        car.x+=hit.nx*hit.depth;car.z+=hit.nz*hit.depth;
         if (vn<0) {
-          if (vn<-4) {effects.crash(hit.px,car.y+.6,hit.pz,hit.nx,hit.nz,clamp(-vn/10,.2,1),col.kind);events.emit('crash',{speed:-vn,x:hit.px,y:car.y,z:hit.pz,kind:col.kind});}
+          if (vn<-4) {crush(car,hit.px,hit.pz,-vn);effects.crash(hit.px,car.y+.6,hit.pz,hit.nx,hit.nz,clamp(-vn/10,.2,1),col.kind);events.emit('crash',{speed:-vn,x:hit.px,y:car.y,z:hit.pz,kind:col.kind});}
           car.vx-=vn*1.2*hit.nx;car.vz-=vn*1.2*hit.nz;
           car.wy+=(o*(Math.cos(car.yaw)*hit.nx-Math.sin(car.yaw)*hit.nz))*-vn*.12;
         }
       }
+    }
     }
     const wb=car.spec.axles[0]-car.spec.axles[1],fx=Math.sin(car.yaw)*wb/2,fz=Math.cos(car.yaw)*wb/2;
     const g0=world.groundAt(car.x+fx,car.z+fz,car.y+1),g1=world.groundAt(car.x-fx,car.z-fz,car.y+1);
@@ -147,26 +166,34 @@ export function createTraffic({world,fleet,effects,events,camera,density=1}) {
       const y=(g0.y+g1.y)/2;
       if (car.air>0 || car.vy>0) {
         car.vy=(car.vy ?? 0)-9.81*dt;car.y+=car.vy*dt;car.air=1;
-        if (car.y<y) {car.y=y;car.vy=0;car.air=0;}
-      } else car.y=damp(car.y,y,18,dt);
+        if (car.tumble) {car.roll+=car.tumble*dt;}
+        if (car.y<y) {
+          car.y=y;
+          if (car.vy<-5) {effects.sparks(car.x,car.y+.2,car.z,0,0,.8,14);effects.dust(car.x,car.y+.3,car.z,1.6,'ground',5);events.emit('crash',{speed:-car.vy,x:car.x,y:car.y,z:car.z,kind:'vehicle'});}
+          car.vy=car.vy<-4?-car.vy*.2:0;car.air=car.vy>0?1:0;car.tumble=0;
+        }
+      } else if (car.y-y>.7) {car.air=1;car.vy=0;} // over an edge
+      else car.y=damp(car.y,y,18,dt);
       car.pitch=dampAngle(car.pitch,-Math.atan2(g0.y-g1.y,wb)-clamp(along*.004,-.03,.03),10,dt);
     }
-    car.roll=damp(car.roll,clamp(side*.014,-.12,.12),8,dt);
-    const f=car.fleet;
-    f.wheelAngle+=along*dt/car.spec.radius;
-    f.lights.brake=car.mode==='wreck'?0:1;f.lights.turn=car.mode==='loose' && car.hp>0 && car.lane?2:0;
+    // Back on its wheels, or over onto its roof, whichever is nearer.
+    if (!car.tumble) car.roll=damp(car.roll,Math.cos(car.roll)<-.2?Math.PI*Math.sign(car.roll || 1):clamp(side*.014,-.12,.12),car.air?1:6,dt);
+    const f=car.fleet,over=Math.max(0,-Math.cos(car.roll));
+    f.wheelAngle+=along*dt/car.spec.radius;f.spin=along/car.spec.radius;
+    f.airborne=car.air>0;
+    f.lights.brake=car.mode==='wreck' || car.empty?0:1;f.lights.turn=car.mode==='loose' && car.hp>0 && car.lane?2:0;
     if (Math.abs(side)>2.2) for (let k=0;k<2;k++) {
       const o=(k?-1:1)*wb/2,x=car.x+Math.sin(car.yaw)*o,z=car.z+Math.cos(car.yaw)*o;
       effects.skids.add(`t${car.id}${k}`,x,car.y,z,0,1,0,Math.sin(car.yaw),Math.cos(car.yaw),.2,clamp(Math.abs(side)/8,0,.8));
       if (R()<dt*14) effects.tyreSmoke(x,car.y,z,car.vx,car.vz,.6,'road');
     }
     sync(car);
+    if (over>0) f.y+=over*(car.height ?? 1.4)*.96;
     if (Math.hypot(car.vx,car.vz)<.25 && Math.abs(car.wy)<.1) {
       car.vx=car.vz=car.wy=0;
       car.rest+=dt;
     } else car.rest=0;
-    if (car.mode==='loose' && car.lane && car.rest>2.6 && car.hp>25) resume(car);
-    void player;
+    if (car.mode==='loose' && car.lane && !car.empty && car.rest>2.6 && car.hp>25) resume(car);
   }
   function resume(car) {
     const n=index.nearest(car.x,car.z,6,l=>!l.isLink);
@@ -181,24 +208,52 @@ export function createTraffic({world,fleet,effects,events,camera,density=1}) {
   }
   function damage(car,amount,h={}) {
     if (car.isPlayer) {car.damage(amount,h);return;}
-    if (car.mode==='wreck') {if (h.blast) {car.vx+=h.dx*h.force/car.mass;car.vz+=h.dz*h.force/car.mass;}return;}
+    if (h.blast || h.force) crush(car,car.x-(h.dx ?? 0)*car.length,car.z-(h.dz ?? 0)*car.length,h.blast?Math.min(26,amount*.14):4);
+    if (car.mode==='wreck') {if (h.blast) {car.rest=0;car.vx+=h.dx*h.force/car.mass;car.vz+=h.dz*h.force/car.mass;if (h.force>2500) {car.vy=h.force/car.mass*.9;car.air=1;}}return;}
     car.hp-=amount;
     if (h.force) {
       if (h.blast && car.mode==='drive') {car.mode='loose';loose.add(car);}
       if (car.mode!=='drive') {
         car.vx+=h.dx*h.force/car.mass*2;car.vz+=h.dz*h.force/car.mass*2;
         car.wy+=(R()-.5)*h.force/car.mass;
-        if (h.blast && h.force>2500) {car.vy=h.force/car.mass*1.6;car.air=1;}
+        if (h.blast && h.force>2500) {car.vy=Math.min(8,h.force/car.mass*1.6);car.air=1;}
       }
     }
-    if (car.hp<=0) explode(car); else if (car.hp<55 && car.mode==='drive') car.haste=1.35;
+    // Hurt beyond use it burns first; a heavy blast sets the fuel off at once.
+    if (car.hp<=-70) {if (car.mode!=='parked') explode(car); else {loosen(car);explode(car);}}
+    else if (car.hp<=0) {loosen(car);car.empty=true;burner.ignite(car.fire,.6+R()*4.2);flee(car);}
+    else if (car.hp<55 && car.mode==='drive') car.haste=1.35;
+  }
+  /** The driver, if there still is one, gets out and runs. */
+  function flee(car,x=car.x,z=car.z) {
+    if (car.deserted || car.kept || !car.lane) return;
+    car.deserted=true;
+    events.emit('driver',{car,x:car.x+Math.cos(car.yaw)*(car.width/2+.5),y:car.y,z:car.z-Math.sin(car.yaw)*(car.width/2+.5),yaw:car.yaw+Math.PI/2,fromX:x,fromZ:z});
+  }
+  /** From parked or driving to a free body. A parked car leaves its packet. */
+  function loosen(car) {
+    if (car.mode==='parked') {
+      ghost(car.x,car.z);
+      car.fleet.owner=null;car.fleet=fleet.take(car.fleet);car.fleet.owner=car;
+    }
+    car.fleet.fixed=false;
+    if (car.mode!=='wreck') car.mode='loose';
+    loose.add(car);
+    if (!cars.includes(car)) cars.push(car);
+  }
+  /** Drop the world's own collider for a parked car that has moved. */
+  function ghost(x,z) {
+    for (const c of world.colliders(x,z,1) ?? []) if (c.kind==='car' && discOverlap(c,x,z,.1,hit)) c.gone=true;
   }
   function explode(car) {
-    car.mode='wreck';car.fleet.fixed=false;loose.add(car);
-    if (!cars.includes(car)) cars.push(car);
-    car.vx=car.vx || 0;car.vz=car.vz || 0;car.vy=3.2;car.air=1;car.wy+=(R()-.5)*1.5;car.burn=16;
+    loosen(car);
+    flee(car);
+    car.mode='wreck';car.empty=true;car.rest=0;
+    car.vx=car.vx || 0;car.vz=car.vz || 0;car.vy=3.6+R()*3;car.air=1;car.wy+=(R()-.5)*2.4;
+    if (R()<.45) car.tumble=(R()<.5?-1:1)*(1.6+R()*2.4);
+    if (R()<.6) car.fleet.lost|=1<<(R()*4|0);
     fleet.wreck(car.fleet);
-    effects.explosion(car.x,car.y+.7,car.z,4.4,'ground');
+    burner.blow(car.fire,{x:car.x,y:car.y+.4,z:car.z,vx:car.vx,vz:car.vz,length:car.length,width:car.width,paint:car.fleet.paint,radius:car.spec.radius});
     events.emit('boom',{x:car.x,y:car.y,z:car.z,big:false});
     events.emit('wreck',{x:car.x,y:car.y+.6,z:car.z,car});
   }
@@ -206,8 +261,8 @@ export function createTraffic({world,fleet,effects,events,camera,density=1}) {
   function adopt(f) {
     if (f.owner) return f.owner;
     const spec=f.spec,len=spec.front-(spec.cargo?spec.cargo[0]:spec.rear);
-    const car={id:++id,lane:null,mode:'parked',hp:100,spec,type:f.type,fleet:f,x:f.x,y:f.y,z:f.z,yaw:f.yaw,pitch:f.pitch || 0,roll:0,vx:0,vz:0,wy:0,vy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,rest:0,burn:0,smoke:0,len,v:0,a:0};
-    car.onBump=(speed,by)=>{f.fixed=false;if (speed>.5) {car.mode='loose';loose.add(car);if (!cars.includes(car)) cars.push(car);}if (speed>7) damage(car,(speed-6)*2,{x:by?.x,y:car.y,z:by?.z});};
+    const car={id:++id,lane:null,mode:'parked',hp:100,spec,type:f.type,fleet:f,x:f.x,y:f.y,z:f.z,yaw:f.yaw,pitch:f.pitch || 0,roll:0,vx:0,vz:0,wy:0,vy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,rest:0,fire:burner.state(),smoke:0,len,v:0,a:0};
+    car.onBump=(speed,by)=>{if (speed>.5 && car.mode==='parked') loosen(car);if (by) crush(car,by.x,by.z,speed);if (speed>7 && car.mode!=='wreck') damage(car,(speed-6)*2,{x:by?.x,y:car.y,z:by?.z});};
     f.owner=car;
     return car;
   }
@@ -239,8 +294,8 @@ export function createTraffic({world,fleet,effects,events,camera,density=1}) {
     return best;
   }
 
-  /** player: {car body, driving}, walker: {x,z,...}|null, people: [{x,z}] near. */
-  function update(dt,time,{playerCar,driving,walker,people}) {
+  /** own: the player's vehicles near here, walker: {x,z,...}|null, people: [{x,z}] near. */
+  function update(dt,time,{own=[],driving,walker,people}) {
     if (!enabled) return;
     frame++;
     index.refresh(world.network);
@@ -254,7 +309,7 @@ export function createTraffic({world,fleet,effects,events,camera,density=1}) {
     for (let k=0;k<5 && cars.length<target();k++) trySpawn(cx,cz,false);
     alarm=Math.max(0,alarm-dt);
     obstacles.length=0;
-    if (playerCar) obstacles.push(playerCar);
+    for (const b of own) obstacles.push(b);
     if (walker) obstacles.push(walker);
     for (const q of people ?? []) obstacles.push(q);
     for (const car of loose) obstacles.push(car);
@@ -278,27 +333,25 @@ export function createTraffic({world,fleet,effects,events,camera,density=1}) {
         car.blocked=obstacle && car.v<.6 && obstacle.gap<6?car.blocked+dt:Math.max(0,car.blocked-dt);
         if (car.blocked>2.2 && horn===0 && d<60) {horn=1.4+R()*2;car.blocked=0;events.emit('horn',{x:car.x,y:car.y+1,z:car.z});}
         car.stuck=car.v<.1?car.stuck+dt:0;
-        if (car.hp<45) smoke(car,dt);
+        if (car.hp<58 || car.fire.lit) {if (burnTick(car,dt)) {explode(car);continue;}}
         const hidden=frame%8===i%8 && !visible(car.x,car.y,car.z);
         if (d>FAR+40 || car.done && hidden || hidden && (d>430 || car.stuck>45 && d>60)) drop(car);
       } else if (car.mode!=='parked') {
-        slide(car,dt,playerCar);
-        if (car.hp<45 && car.mode!=='wreck') smoke(car,dt);
-        if (car.burn>0) {
-          car.burn-=dt;car.smoke+=dt;
-          while (car.smoke>.045) {car.smoke-=.045;const along=(R()-.35)*2.6,side=(R()-.5)*1.3;effects.burn(car.x+Math.sin(car.yaw)*along+Math.cos(car.yaw)*side,car.y+car.height*(.62+R()*.25),car.z+Math.cos(car.yaw)*along-Math.sin(car.yaw)*side,1.15,clamp(car.burn/5,.15,1));}
-        }
-        if (car.lane && frame%16===i%16 && car.rest>20 && d>90 && !visible(car.x,car.y,car.z)) drop(car);
+        // Asleep once settled; a wreck still burns.
+        if (car.rest<1.5 || car.lane && !car.empty || car.fleet.door>0) slide(car,dt);
+        if ((car.hp<58 || car.fire.lit || car.fire.after>0) && d<420 && burnTick(car,dt)) explode(car);
+        if (!car.kept && frame%16===i%16 && car.rest>20 && d>(car.lane?120:700) && !visible(car.x,car.y,car.z)) drop(car);
       }
     }
     void driving;
   }
-  function smoke(car,dt) {
-    car.smoke+=dt;
-    if (car.smoke<.13) return;
-    car.smoke=0;
-    const f=car.spec.axles[0];
-    effects.particles.smoke({x:car.x+Math.sin(car.yaw)*f,y:car.y+1,z:car.z+Math.cos(car.yaw)*f,vx:car.vx*.5,vy:1.1,vz:car.vz*.5,size:.3,sizeEnd:1.3,r:.2,g:.2,b:.2,alpha:.28,life:1.3,drag:1.1,lift:.4,spin:.6});
+  const burnPose={};
+  function burnTick(car,dt) {
+    const s=Math.sin(car.yaw),c=Math.cos(car.yaw),f=car.spec.axles[0];
+    Object.assign(burnPose,{hp:car.hp,wrecked:car.mode==='wreck',x:car.x,y:car.y+.55,z:car.z,ex:car.x+s*f,ey:car.y+car.spec.height*.6,ez:car.z+c*f,fx:s,fz:c,vx:car.vx,vz:car.vz,length:car.length,width:car.width,height:car.height});
+    const boom=burner.tick(car.fire,dt,burnPose);
+    if (car.mode!=='wreck') car.fleet.wear[3]=Math.max(car.fleet.wear[3],car.fire.soot);
+    return boom;
   }
   /** Vehicles close enough to touch (dynamic and parked). */
   function near(x,z,r=13) {
@@ -316,9 +369,32 @@ export function createTraffic({world,fleet,effects,events,camera,density=1}) {
       return out;
     },
     /** Blasts must be able to throw parked cars. */
-    free(car) {if (car.mode==='parked') {car.fleet.fixed=false;car.mode='loose';loose.add(car);if (!cars.includes(car)) cars.push(car);}},
+    free(car) {if (car.mode==='parked') loosen(car);},
+    /** Hand a car over to be driven: it leaves traffic. Returns {entry,...state}. */
+    claim(car) {
+      loosen(car);flee(car,car.x-Math.cos(car.yaw)*4,car.z+Math.sin(car.yaw)*4);
+      const i=cars.indexOf(car);
+      if (i>=0) cars.splice(i,1);
+      if (car.lane) {const k=car.lane.cars?.indexOf(car) ?? -1;if (k>=0) car.lane.cars.splice(k,1);}
+      loose.delete(car);
+      car.fleet.owner=null;car.mode='claimed';
+      return {entry:car.fleet,type:car.type,x:car.x,y:car.y,z:car.z,yaw:car.yaw,vx:car.vx,vz:car.vz,wy:car.wy,hp:car.hp,wear:car.fleet.wear,lost:car.fleet.lost};
+    },
+    /** Take back a vehicle the player left: it stays where it stands. */
+    receive({entry,type,x,y,z,yaw,pitch=0,hp=100,wrecked=false,fire=null}) {
+      const spec=SPECS[type],len=spec.front-(spec.cargo?spec.cargo[0]:spec.rear);
+      const car={id:++id,lane:null,mode:wrecked?'wreck':'loose',kept:true,empty:true,deserted:true,hp,spec,type,fleet:entry,x,y,z,yaw,pitch,roll:0,vx:0,vz:0,wy:0,vy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,rest:0,fire:fire ?? burner.state(),smoke:0,len,v:0,a:0};
+      car.onBump=(speed,by)=>{car.rest=0;bump(car,speed,by);};
+      entry.q=null;entry.hubs=null;entry.owner=car;entry.fixed=false;entry.airborne=false;
+      entry.lights.brake=entry.lights.head=entry.lights.reverse=0;
+      cars.push(car);loose.add(car);
+      return car;
+    },
+    explode,flee,ghost,
     scare(x,z,t=8) {alarm=t;alarmX=x;alarmZ=z;},
-    reset() {for (const c of [...cars]) if (c.lane) drop(c);seeded=false;},
+    reset() {for (const c of [...cars]) if (c.lane && !c.kept) drop(c);seeded=false;},
+    /** A tile came back: cars that left it must not leave their colliders behind. */
+    tileAdded(tile) {for (const c of tile.colliders ?? []) if (c.kind==='car' && c.ring) {const x=c.ring.reduce((s,p)=>s+p[0],0)/c.ring.length,z=c.ring.reduce((s,p)=>s+p[1],0)/c.ring.length;if (fleet.taken(x,z)) c.gone=true;}},
     setEnabled(v) {enabled=v;},
     set density(v) {density=v;},
     visible,

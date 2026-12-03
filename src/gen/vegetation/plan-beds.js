@@ -1,0 +1,123 @@
+// Plan: planting beds. A building front gets one recipe (row, hedge, beds, grasses or
+// bare) and a mulched strip under it; parking islands get mulch, stone or turf with a
+// short planting along the middle. Pieces come from one catalogue per climate.
+import {hashPoint,pick,rng,weighted} from '../../core/rng.js';
+
+const CATALOGUE={
+  arid:{row:['creosote','agave','bunchgrass','yucca'],accent:['barrel','rock','agave','bunchgrass'],corner:'yucca',hedge:false,flowers:.04},
+  tropic:{row:['shrub','boxwood','fern'],accent:['bunchgrass','yucca','fern','flowers'],corner:'sapling',hedge:true,flowers:.14},
+  warm:{row:['boxwood','shrub','boxwood'],accent:['bunchgrass','flowers','juniper'],corner:'columnar',hedge:true,flowers:.12},
+  cold:{row:['boxwood','shrub','juniper'],accent:['bunchgrass','juniper','flowers'],corner:'columnar',hedge:true,flowers:.1},
+};
+export const catalogueFor=r=>r.arid?CATALOGUE.arid:r.biome==='florida'?CATALOGUE.tropic:r.warm || r.biome==='california'?CATALOGUE.warm:CATALOGUE.cold;
+
+const areaOf=ring=>{
+  let a=0;
+  for (let i=0,j=ring.length-1;i<ring.length;j=i++) a+=ring[j][0]*ring[i][1]-ring[i][0]*ring[j][1];
+  return a/2;
+};
+
+function towardRoad(tile,x,z) {
+  let best=60,at=null;
+  for (const r of tile.vectors.roads ?? []) {
+    if (r.cls==='service' && r.service==='parking_aisle') continue;
+    const [w,n,e,s]=r.box;
+    if (x<w-60 || x>e+60 || z<n-60 || z>s+60) continue;
+    for (let i=1;i<r.points.length;i++) {
+      const [ax,az]=r.points[i-1],[bx,bz]=r.points[i],dx=bx-ax,dz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1)));
+      const px=ax+dx*t,pz=az+dz*t,d=Math.hypot(px-x,pz-z);
+      if (d<best) {best=d;at=[(px-x)/(d || 1),(pz-z)/(d || 1)];}
+    }
+  }
+  return at;
+}
+
+/** Share of a strip beside a wall that the picture shows green, or null where it cannot say. */
+function greenBeside(canopy,ax,az,tx,tz,nx,nz,l) {
+  if (!canopy) return null;
+  let green=0,all=0;
+  for (let d=.8;d<l-.5;d+=1) for (const off of [.9,1.7]) {
+    const k=canopy.grid.index(ax+tx*d+nx*off,az+tz*d+nz*off);
+    if (k<0 || !canopy.layers.valid[k] || canopy.layers.luma[k]<40) continue;
+    all++;
+    green+=Number(canopy.seg.vegMean[k]>canopy.seg.floor*.8);
+  }
+  return all>4?green/all:null;
+}
+
+/** One recipe per building; bounded to about 60 pieces. */
+export function planBuilding(tile,site,canopy,b,put,beds) {
+  if (!b.outer || b.area<55 || b.area>9000 || b.part) return;
+  const cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2,random=rng(hashPoint(cx,cz,61)),book=catalogueFor(tile.region),house=b.area<420;
+  const recipe=weighted(random,house?[['row',52],['beds',22],[book.hedge?'hedge':'row',14],['bare',12]]:b.area<1600?[['bare',34],['row',26],['grasses',22],[book.hedge?'hedge':'row',18]]:[['bare',55],['grasses',30],['row',15]]);
+  if (recipe==='bare') return;
+  const front=towardRoad(tile,cx,cz),sign=areaOf(b.outer)>0?1:-1,main=pick(random,book.row),accent=pick(random,book.accent);
+  const spacing=1.45+random()*.5,size=.8+random()*.35,depth=house?.75+.35*random():1+.5*random();
+  let count=0;
+  const plant=(piece,x,z,o)=>{
+    if (count>=60 || !site.free(x,z,piece==='cypress' || piece==='juniper'?.9:.65,.4)) return false;
+    count++;
+    put(piece,x,z,o);
+    return true;
+  };
+  for (let i=0,j=b.outer.length-1;i<b.outer.length;j=i++) {
+    const [ax,az]=b.outer[j],[bx,bz]=b.outer[i],l=Math.hypot(bx-ax,bz-az);
+    if (l<2) continue;
+    const tx=(bx-ax)/l,tz=(bz-az)/l,nx=tz*sign,nz=-tx*sign,facing=front?nx*front[0]+nz*front[1]:.3,roll=random();
+    const seen=greenBeside(canopy,ax,az,tx,tz,nx,nz,l);
+    // The picture outranks the odds: bare paving along a wall carries no bed.
+    if (seen!=null && seen<.15 || roll>(facing>.6?.9:facing>-.2?.32:.18)*(seen==null?1:.55+.9*seen)) continue;
+    const isFront=facing>.6,yaw=Math.atan2(-tz,tx),door=isFront && l>6?l*(.35+.3*random()):-9,at=(d,off)=>[ax+tx*d+nx*off,az+tz*d+nz*off];
+    const bed=(d0,d1)=>{
+      if (d1-d0<1.2) return;
+      const [x0,z0]=at(d0+.3,depth*.5),[x1,z1]=at(d1-.3,depth*.5);
+      beds.push({ax:x0,az:z0,bx:x1,bz:z1,r:depth*.5+.28});
+    };
+    if (isFront && door>0) {bed(.2,door-1.1);bed(door+1.1,l-.2);} else bed(.3,l-.3);
+    if (isFront && l>5 && recipe!=='hedge' && random()<.55) for (const d of [.7,l-.7]) {
+      // Corner evergreens frame the facade.
+      const [x,z]=at(d,1),k=.26+.16*random();
+      if (book.corner==='columnar') plant('cypress',x,z,{yaw:random()*6.28,sx:k*1.6,sy:k,sz:k*1.6});
+      else plant(book.corner,x,z,{yaw:random()*6.28,sx:.8,sy:.8,sz:.8});
+    }
+    const step=recipe==='hedge'?1.1:recipe==='grasses'?1.15:spacing;
+    for (let d=recipe==='row'?1.2:1;d<l-.7;d+=step) {
+      // Leave a gap where a door and its walk usually are.
+      if (Math.abs(d-door)<1.5) continue;
+      if (recipe==='hedge') {
+        const [x,z]=at(d,.85);
+        plant('hedge',x,z,{yaw,sx:1,sy:size,sz:.9});
+        continue;
+      }
+      if (random()<(recipe==='beds'?.3:.12)) continue;
+      const block=Math.floor(d/4.5)%2===0;
+      const piece=recipe==='grasses'?(block?'bunchgrass':main):random()<book.flowers*(recipe==='beds'?3:1)?'flowers':random()<.7?main:accent,k=size*(.85+.3*random());
+      const [x,z]=at(d,Math.min(depth+.1,.62+.22*k+(piece==='juniper'?.3:0)+random()*.12));
+      plant(piece,x,z,{yaw:random()*6.28,sx:k,sy:k*(.85+.3*random()),sz:k});
+    }
+  }
+}
+
+/** Islands in lots: what they are dressed with, and what stands along their middle. */
+export function planIslands(tile,site,observations,put,beds) {
+  const [w,n,e,s]=tile.bounds,book=catalogueFor(tile.region),{canopy}=observations;
+  for (const island of tile.parking?.islands ?? []) {
+    const {x,z,ring}=island;
+    if (!ring || x<w-6 || x>=e+6 || z<n-6 || z>=s+6) continue;
+    const random=rng(hashPoint(x,z,67));
+    // One landlord, one finish: islands within a block agree.
+    const lot=rng(hashPoint(Math.floor(x/160)*160,Math.floor(z/160)*160,68))(),k=canopy?.grid.index(x,z) ?? -1;
+    const green=k>=0 && canopy.seg.vegMean[k]>canopy.seg.floor;
+    const finish=tile.region.arid || lot<.2?'rock':green && lot>.62?'turf':'mulch';
+    if (finish!=='turf') beds.push({ring,inset:.12});
+    if (island.planted===false || x<w || x>=e || z<n || z>=s || finish==='turf') continue;
+    const fx=island.fx ?? 0,fz=island.fz ?? 1,half=(island.depth ?? 5)/2-.9,kind=lot<.55?['bunchgrass','bunchgrass',pick(random,book.row)]:[pick(random,book.row),pick(random,book.accent)];
+    for (let d=-half;d<=half;d+=.95+.3*random()) {
+      if (random()<.22) continue;
+      const px=x+fx*d+(random()-.5)*.25,pz=z+fz*d+(random()-.5)*.25;
+      if (!site.free(px,pz,.45,1)) continue;
+      const q=.55+.3*random();
+      put(kind[Math.floor(random()*kind.length)],px,pz,{yaw:random()*6.28,sx:q,sy:q*(.8+.3*random()),sz:q});
+    }
+  }
+}

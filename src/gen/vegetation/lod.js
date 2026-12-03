@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {STRIDE} from '../../core/packets.js';
 import {measureAmbient} from './ambient.js';
 import {FAR_KIND} from './far-trees.js';
+import {Felling,treePlace} from './felling.js';
 import {TREES} from './species.js';
 
 const CELL=32;
@@ -99,6 +100,7 @@ export class VegetationLod {
     }
     this.quad=new THREE.PlaneGeometry(1,1);
     this.stats={cells:0,instances:0,ms:0};
+    this.felling=new Felling(this);
   }
 
   /** packets: InstancePacket[] from generateVegetation for one tile. Unknown kinds are ignored. */
@@ -118,6 +120,7 @@ export class VegetationLod {
         let cell=cells.get(id);
         if (!cell) cells.set(id,cell={kind:k,rows:[]});
         const row=data.slice(o,o+STRIDE);
+        if (k.form.group==='tree' && this.felling.gone.length && this.felling.isGone(row[0],row[2])) continue;
         if (tint) for (let c=0;c<3;c++) row[8+c]*=tint[c];
         cell.rows.push(row);
         if (k.form.group==='tree') trees.push([this.prototypes.impostor.index[kind],row]);
@@ -149,7 +152,7 @@ export class VegetationLod {
 
   /** Adapter for render/instancer.js `external`: {'veg:': lod.external()} */
   external() {
-    return {add:(key,packet)=>{
+    return {lod:this,add:(key,packet)=>{
       const list=this.arriving.get(key);
       if (list) list.push(packet);else this.arriving.set(key,[packet]);
     },remove:key=>{this.arriving.delete(key);this.removeTile(key);}};
@@ -265,7 +268,22 @@ export class VegetationLod {
     }
   }
 
+  /** Removes the tree named 't:<x>,<z>' (its collider's id) from view. True if one stood there. */
+  hide(id) {
+    const at=treePlace(id),hit=at && this.felling.find(at[0],at[1],.2);
+    if (hit) this.felling.erase(hit);
+    return Boolean(hit);
+  }
+  /**
+   * Cuts the nearest tree within a metre: {species,height,radius,trunk,matrix,tint,object} or null. `object` (a
+   * THREE.Group at the foot, not yet in a scene) may be tipped over; call object.userData.dispose() when done.
+   */
+  fell(x,z,options) {return this.felling.fell(x,z,options);}
+  /** Forget what was felled (a new place was opened). */
+  resetFelled() {this.felling.gone.length=0;if (this.felling.stumps) this.felling.stumps.count=this.felling.next=0;}
+
   dispose() {
+    this.felling.dispose();
     for (const key of [...this.tiles.keys()]) this.removeTile(key);
     for (const k of Object.values(this.kinds)) for (const p of [...k.pools,k.shadow]) if (p) release(p.mesh.geometry);
     this.quad.dispose();

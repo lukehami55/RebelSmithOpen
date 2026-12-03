@@ -80,7 +80,7 @@ export const LEAF_COLOUR=`
 vec3 vegColour(vec3 texel,vec3 tint,float leaf,float ao,float patchy) {
   vec3 leafy=texel*tint*mix(vec3(.9,.96,.86),vec3(1.07,1.03,.94),ao)*(1.+patchy*vec3(.12,.06,-.05));
   // Summer leaves in full sun read darker and greyer than their scans.
-  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,.8)*vec3(.82,.8,.92);
+  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,.82)*vec3(.7,.7,.79);
   return mix(texel*mix(vec3(1.),tint,.15),leafy,leaf);
 }
 `;

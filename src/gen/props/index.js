@@ -170,19 +170,35 @@ export function generateProps(tile) {
   }
 
   // Mailboxes at the mouth of residential drives.
-  for (const site of tile.buildingPlan?.frontage ?? []) {
-    if (!site.garage || site.kind && !/house|detached/.test(site.kind)) continue;
-    const g=site.garage,road=nearestRoad(g.x+g.dirX*8,g.z+g.dirZ*8,40);
-    if (!road || road.edge.cls!=='residential') continue;
-    const random=rng(hashPoint(g.x,g.z,9)),shift=(g.width/2+1.3)*(random()<.5?1:-1);
-    const tx=-(g.z-road.z)/ (road.distance || 1),tz=(g.x-road.x)/(road.distance || 1);
-    const ox=(g.x-road.x)/(road.distance || 1),oz=(g.z-road.z)/(road.distance || 1);
-    const spot=settle(road.x+ox*(road.edge.half+.45)+tx*shift,road.z+oz*(road.edge.half+.45)+tz*shift,ox,oz,.3,1.2);
-    if (spot && clear(spot[0],spot[1],.8)) place('mailbox',spot,Math.atan2(-ox,-oz),{variant:Math.floor(random()*3)},.08,1.2);
+  const posted=new Set();
+  for (const d of tile.drivePlan?.drives ?? []) {
+    if (!d.home || posted.has(d.id) || d.edge?.cls!=='residential') continue;
+    posted.add(d.id);
+    const m=d.mouth,random=rng(hashPoint(m.x,m.z,9)),side=random()<.5?1:-1,shift=(m.width/2+.9)*side;
+    // Just behind the curb: the mouth looks down the drive to the street.
+    for (const k of [side,-side]) {
+      const s=Math.abs(shift)*k,spot=settle(m.x+m.dirX*.2-m.dirZ*s,m.z+m.dirZ*.2+m.dirX*s,-m.dirX,-m.dirZ,.3,1.4);
+      if (spot && clear(spot[0],spot[1],.8)) {place('mailbox',spot,Math.atan2(m.dirX,m.dirZ),{variant:Math.floor(random()*3)},.08,1.2);break;}
+    }
   }
   for (const lamp of tile.parking.lamps) if (own(lamp.x,lamp.z)) {
     rows.add('lamp.lot',lamp.x,tile.height(lamp.x,lamp.z),lamp.z,lamp.yaw);
     pole(lamp.x,lamp.z,.25,8,'lamp');
+  }
+  // Furniture of lots, drive-throughs and forecourts.
+  for (const f of tile.parking.furniture ?? []) {
+    if (!own(f.x,f.z)) continue;
+    rows.add(f.kind,f.x,tile.height(f.x,f.z),f.z,f.yaw,{variant:f.variant ?? 0});
+    if (!f.solid) continue;
+    if (f.kind==='lot.corral') {
+      const c=Math.cos(f.yaw),s=Math.sin(f.yaw),y=tile.height(f.x,f.z);
+      colliders.push({type:'prism',kind:f.kind,y0:y-.2,y1:y+1.1,ring:[[-1.25,-2.4],[1.25,-2.4],[1.25,2.45],[-1.25,2.45]].map(([a,b])=>[f.x+a*c+b*s,f.z-a*s+b*c]),instance:{kind:f.kind}});
+    } else pole(f.x,f.z,f.radius ?? .08,f.height ?? 2,f.kind);
+  }
+  // A stop sign where a busy lot leaves onto a street.
+  for (const q of tile.parking.signs ?? []) {
+    const spot=settle(q.x,q.z,q.ox,q.oz,.35,2.2);
+    if (spot && clear(spot[0],spot[1],3)) place('sign.stop',spot,q.yaw,{},.05,2.3);
   }
   return {meshes:[],instances:rows.packets(),colliders,meta:{}};
 }

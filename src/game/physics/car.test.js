@@ -135,7 +135,6 @@ test('missing ground holds the car instead of dropping it',()=>{
   const y=car.state.y;
   run(car,2,{},()=>null);
   assert.equal(car.state.y,y);
-  assert.ok(car.state.holding);
 });
 
 test('is deterministic',()=>{

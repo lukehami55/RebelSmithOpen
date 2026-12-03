@@ -9,11 +9,13 @@ export const WALK=2.0,JOG=4.1,SPRINT=6.6,AIM=1.7,RADIUS=.3,HEIGHT=1.8,STEP_UP=.4
 const hit={depth:0,nx:0,nz:0,px:0,pz:0};
 
 export function createWalker(world) {
-  const s={x:0,y:0,z:0,vx:0,vy:0,vz:0,grounded:true,airTime:0,sprinting:false,aiming:false,phase:0,time:0,landing:0,surface:'ground',steps:0,landed:0,holding:false,coyote:0,queued:0,speed:0,pushed:0};
+  const s={x:0,y:0,z:0,vx:0,vy:0,vz:0,grounded:true,airTime:0,sprinting:false,aiming:false,phase:0,time:0,landing:0,surface:'ground',steps:0,landed:0,coyote:0,queued:0,speed:0,pushed:0,swimming:false,wade:0,splash:0,waterY:0,recovered:0};
   let floorY=0,smoothY=0,lastHalf=0;
 
+  const ground=(x,z,y)=>(world.floorAt ?? world.groundAt)(x,z,y);
   function floorAt(x,z,y,near) {
-    const g=world.groundAt(x,z,y+.6);
+    // Anything up to a step above the feet is floor; higher is a wall.
+    const g=ground(x,z,y-.15);
     if (!g) return null;
     let top=g.y,surface=g.surface,ny=g.ny,nx=g.nx,nz=g.nz;
     for (const c of near) { // stand on roofs, walls, boxes
@@ -27,15 +29,13 @@ export function createWalker(world) {
   const floor={y:0,surface:'ground',nx:0,ny:1,nz:0};
 
   function place(x,z,y=null) {
-    const g=world.groundAt(x,z,y===null?undefined:y+1);
+    const g=ground(x,z,y===null?undefined:y+1);
     Object.assign(s,{x,z,y:g?g.y:y ?? 0,vx:0,vy:0,vz:0,grounded:true,airTime:0,landing:0});
     floorY=smoothY=s.y;
   }
   /** input: {moveX,moveY,sprint,jump,aim}; yaw of the view; bodies: vehicles as {x,y,z,yaw,length,width,vx,vz}. */
   function update(dt,input,yaw,bodies=[]) {
     s.time+=dt;
-    if (!(world.ready?.(s.x,s.z) ?? true)) {s.holding=true;s.vx=s.vz=0;return;}
-    s.holding=false;
     const steps=Math.max(1,Math.ceil(dt/(1/90)));
     for (let i=0;i<steps;i++) sub(dt/steps,input,yaw,bodies,i===0);
     // Foot cadence from distance, so feet match the ground.
@@ -55,7 +55,7 @@ export function createWalker(world) {
     if (l>1) {mx/=l;my/=l;}
     s.aiming=!!input.aim;
     s.sprinting=!!input.sprint && my>.2 && !s.aiming;
-    const top=s.aiming?AIM:s.sprinting?SPRINT:input.walk?WALK:JOG,swim=s.surface==='water'?.5:1;
+    const top=s.aiming?AIM:s.sprinting?SPRINT:input.walk?WALK:JOG,swim=walker.external?s.factor ?? 1:s.swimming?.42:1-.45*s.wade;
     const fx=Math.sin(yaw),fz=Math.cos(yaw);
     // Right of +z is -x.
     const wx=(fx*my-fz*mx)*top*swim*(my<-.1?.8:1),wz=(fz*my+fx*mx)*top*swim*(my<-.1?.8:1);
@@ -64,15 +64,16 @@ export function createWalker(world) {
     s.queued=input.jump && first?.14:Math.max(0,s.queued-dt);
     s.coyote=s.grounded?.1:Math.max(0,s.coyote-dt);
     if (s.queued>0 && s.coyote>0) {s.vy=JUMP;s.grounded=false;s.coyote=0;s.queued=0;s.airTime=0.001;}
-    if (!s.grounded) {
+    if (!s.grounded && !s.swimming) {
       s.vy-=GRAVITY*dt*(s.vy>0 && input.jumpHeld===false?1.7:1);
       s.vy=Math.max(-45,s.vy);
       s.airTime+=dt;
     }
+    const before=s.y,bx=s.x,bz=s.z;
     s.x+=s.vx*dt;s.z+=s.vz*dt;s.y+=s.vy*dt;
     // Walls.
     for (let pass=0;pass<2;pass++) for (const c of near) {
-      if (c.gone || c.y1<=s.y+STEP_UP || c.y0>s.y+HEIGHT) continue;
+      if (c.gone || c.kind==='car' || c.y1<=s.y+STEP_UP || c.y0>s.y+HEIGHT) continue;
       if (discOverlap(c,s.x,s.z,RADIUS,hit)) push(hit,0,0);
     }
     for (const b of bodies) {
@@ -93,9 +94,11 @@ export function createWalker(world) {
       if (bv>2.5) {s.pushed=Math.max(s.pushed,bv);if (s.grounded) {s.vy=Math.min(3.5,bv*.3);s.grounded=false;}}
     }
     // Floor.
-    const f=floorAt(s.x,s.z,s.y,near);
-    if (!f) {s.vy=0;s.holding=true;return;}
+    const f=floorAt(s.x,s.z,Math.max(s.y,before),near);
+    if (!f) {s.x=bx;s.z=bz;s.vy=0;return;}
     s.surface=f.surface;
+    if (f.y>s.y+1.6) {s.y=f.y;s.vy=0;s.grounded=true;s.recovered++;} // under every surface
+    if (water(dt,f)) return;
     if (s.grounded) {
       const drop=s.y-f.y;
       if (drop>.55) {s.grounded=false;s.vy=0;s.airTime=0;} else {
@@ -117,13 +120,42 @@ export function createWalker(world) {
       if (impact>6) {s.vx*=.55;s.vz*=.55;}
     }
   }
+  /** Wading slows; past the chest the water carries. Returns true while swimming. */
+  function water(dt,f) {
+    if (walker.external) return false; // the water kit swims
+    const w=world.waterAt?.(s.x,s.z);
+    if (!w || w.y<f.y+.04) {s.wade=0;s.swimming=false;return false;}
+    const was=s.wade>0 || s.swimming;
+    if (s.y<w.y && !was && (s.vy<-1.5 || Math.hypot(s.vx,s.vz)>1)) s.splash=Math.max(s.splash,-s.vy+.6);
+    s.waterY=w.y;
+    s.wade=s.y<w.y?clamp((w.y-s.y)/1.25,0,1):0;
+    if (s.wade>0) s.surface='water';
+    if (w.y-f.y<1.3 || s.y>w.y-.5) {s.swimming=false;return false;}
+    s.swimming=true;s.grounded=false;s.airTime=0;
+    // Float with the chin up: a slow spring, so a dive sinks first.
+    const want=w.y-1.38;
+    s.vy+=(want-s.y)*9*dt;s.vy*=Math.exp(-3.4*dt);
+    if (s.y<f.y) {s.y=f.y;s.vy=Math.max(0,s.vy);}
+    s.vx*=Math.exp(-.6*dt);s.vz*=Math.exp(-.6*dt);
+    if (s.queued>0 && s.y>want-.12) {s.vy=1.6;s.queued=0;}
+    return true;
+  }
   function push(h,bvx,bvz) {
     s.x+=h.nx*h.depth;s.z+=h.nz*h.depth;
     const vn=(s.vx-bvx)*h.nx+(s.vz-bvz)*h.nz;
     if (vn<0) {s.vx-=vn*h.nx;s.vz-=vn*h.nz;}
   }
-  return {state:s,place,update,
+  const walker={external:false,state:s,place,update,
+    /** The ground here was replaced. */
+    settle(rescue) {
+      const g=world.groundAt(s.x,s.z,s.y+1);
+      if (g && s.y<g.y-.4) {s.y=g.y;s.vy=0;}
+      for (const c of world.colliders(s.x,s.z,1) ?? []) if (!c.gone && c.kind!=='car' && c.y1>s.y+STEP_UP && c.y0<s.y+HEIGHT && discOverlap(c,s.x,s.z,RADIUS,hit)) {
+        if (hit.depth<1.5) {s.x+=hit.nx*hit.depth;s.z+=hit.nz*hit.depth;} else {const spot=rescue?.();if (spot) place(spot.x,spot.z);}
+      }
+    },
     step:()=>surfaceOf(s.surface).step,
     body:()=>({x:s.x,y:s.y,z:s.z,r:RADIUS,vx:s.vx,vz:s.vz}),
     slow:()=>smoothstep(0,1,s.landing),floorY:()=>floorY};
+  return walker;
 }

@@ -302,6 +302,7 @@ function doors(S,spec,o,{top,yAt,botT,clear,sideZ}) {
   const handle=(z,y)=>S.both('l',[[z+.11,y],[z-.11,y],[z-.11,y+.034],[z+.11,y+.034]],M.paint,o({nu:2,nv:1,lift:.02}));
   const s=spec.sides.map(([a,b])=>[sideZ(a),sideZ(b)]),y=z=>top(z)-.14;
   const z0=s[0][0]-.06;
+  S.door={z0:s.length>1?(s[0][1]+s[1][0])/2:s[0][1]-.06,z1:z0,y0:clear+.11,y1:spec.height-.075};
   seam(z0);
   if (s.length>1) {
     seam((s[0][1]+s[1][0])/2);

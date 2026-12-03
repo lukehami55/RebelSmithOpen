@@ -1,0 +1,179 @@
+// Railways: where each track lies, the even grade it keeps, and where streets cross it.
+// Every answer is local to a stretch of line, so adjoining tiles lay one track.
+import {dist,project,roundCorners,tidy} from '../../core/line.js';
+import {overlaps} from '../../data/geography.js';
+import {crossings as meet} from '../roads/structures.js';
+import * as clip from '../ground/clip.js';
+
+export const GAUGE={standard:1.435,narrow:1.067},HEAD=.17,BED=.42,TOE=2.7;
+const STEP=3,KERNEL=26,SIGMA=10,MARGIN=110;
+const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+
+/** Pieces that continue one another through a joint nothing else uses, as single lines. */
+function chain(pieces) {
+  const ends=new Map(),key=(r,i)=>r.joints?.find(j=>j.i===i)?.key ?? `${Math.round(r.points[i][0])},${Math.round(r.points[i][1])}`;
+  const list=pieces.map(r=>({kind:r.kind,points:r.points.slice(),bridge:r.points.slice(1).map(()=>Boolean(r.bridge)),from:key(r,0),to:key(r,r.points.length-1)}));
+  for (const c of list) for (const k of [c.from,c.to]) {if (!ends.has(k)) ends.set(k,[]);ends.get(k).push(c);}
+  for (const k of [...ends.keys()].sort()) {
+    const at=ends.get(k);
+    if (at.length!==2 || at[0]===at[1] || at[0].kind!==at[1].kind) continue;
+    let [a,b]=at;
+    const flip=c=>{c.points.reverse();c.bridge.reverse();[c.from,c.to]=[c.to,c.from];};
+    if (a.to!==k && b.to===k) [a,b]=[b,a];
+    if (a.to!==k) flip(a);
+    if (b.from!==k) flip(b);
+    if (dist(a.points.at(-1),b.points[0])>2) continue;
+    a.points.push(...b.points.slice(1));a.bridge.push(...b.bridge);a.to=b.to;
+    const far=ends.get(b.to);
+    for (let i=0;i<far.length;i++) if (far[i]===b) far[i]=a;
+    b.dead=true;
+  }
+  return list.filter(c=>!c.dead && c.points.length>1);
+}
+
+/** Runs of a line near a box, kept at its own vertices so neighbours agree about them. */
+function nearRuns(points,box) {
+  const out=[];
+  let run=null;
+  for (let i=1;i<points.length;i++) {
+    const [a,b]=[points[i-1],points[i]],hit=Math.min(a[0],b[0])<box[2] && Math.max(a[0],b[0])>box[0] && Math.min(a[1],b[1])<box[3] && Math.max(a[1],b[1])>box[1];
+    if (hit) {run??=[i-1];run[1]=i;}
+    else if (run) {out.push(run);run=null;}
+  }
+  if (run) out.push(run);
+  return out;
+}
+
+/** far(x,z) survey height. Returns {tracks, crossings, region, grade(out,lattice)} or null. */
+export function planRails(tile,network) {
+  const {padded}=tile,box=padded.map((v,i)=>i<2?v-MARGIN:v+MARGIN),far=tile.far ?? tile.rawHeight;
+  const pieces=(tile.vectors.rails ?? []).filter(r=>overlaps(r.box,box) && !/subway|monorail|funicular/.test(r.kind ?? ''));
+  if (!pieces.length) return null;
+  const streets=network.edges.filter(e=>!e.bridge && e.service!=='driveway' && overlaps(e.box,box,e.half)),tracks=[],crossings=[];
+  for (const c of chain(pieces)) {
+    const marks=c.points.map((p,i)=>({p,bridge:c.bridge[Math.min(i,c.bridge.length-1)] && (i===0 || c.bridge[i-1])}));
+    const keep=new Set(marks.filter((m,i)=>i && i<marks.length-1 && c.bridge[i-1]!==c.bridge[i]).map(m=>m.p));
+    const line=roundCorners(tidy(c.points,.45,p=>keep.has(p)),260,5);
+    // Bridge stretches as distances along the raw line, found again on the smoothed one.
+    const spans=[];
+    c.bridge.forEach((b,i)=>{if (b) {const last=spans.at(-1);if (last && last.to===i) last.to=i+1;else spans.push({from:i,to:i+1});}});
+    for (const [a,b] of nearRuns(line,box)) {
+      const run=line.slice(a,b+1),list=[];
+      let s=0;
+      for (let i=1;i<run.length;i++) {
+        const [p,q]=[run[i-1],run[i]],l=dist(p,q),n=Math.max(1,Math.ceil(l/STEP));
+        for (let k=i===1?0:1;k<=n;k++) list.push({x:p[0]+(q[0]-p[0])*k/n,z:p[1]+(q[1]-p[1])*k/n,s:s+l*k/n});
+        s+=l;
+      }
+      if (list.length<3) continue;
+      list.forEach((p,i)=>{
+        const u=list[Math.max(0,i-1)],v=list[Math.min(list.length-1,i+1)],l=Math.hypot(v.x-u.x,v.z-u.z) || 1;
+        p.dx=(v.x-u.x)/l;p.dz=(v.z-u.z)/l;p.bridge=false;p.cross=0;
+      });
+      for (const {from,to} of spans) {
+        const u=project(run,...c.points[from]),v=project(run,...c.points[to]);
+        if (u.distance>6 || v.distance>6) continue;
+        const [lo,hi]=u.s<v.s?[u.s,v.s]:[v.s,u.s];
+        for (const p of list) if (p.s>=lo && p.s<=hi) p.bridge=true;
+      }
+      const track={kind:c.kind,points:run,list,gauge:/narrow/.test(c.kind ?? '')?GAUGE.narrow:GAUGE.standard,box:run.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};
+      profile(track,far);
+      for (const edge of streets) {
+        if (!overlaps(edge.box,track.box,edge.half)) continue;
+        for (const m of meet(edge.points,run)) {
+          const at=nearest(list,m.t);
+          if (list[at].bridge || m.sin<.25) continue;
+          crossings.push({edge,s:m.s,t:m.t,x:m.x,z:m.z,sin:m.sin,dx:list[at].dx,dz:list[at].dz,track});
+          const reach=(edge.half+1.2)/Math.max(.4,m.sin);
+          for (const p of list) p.cross=Math.max(p.cross,1-smooth(reach,reach+6,Math.abs(p.s-m.t)));
+        }
+        // Tram lines run in the street itself.
+        for (const p of list) if (!p.street && p.x>edge.box[0]-edge.half && p.x<edge.box[2]+edge.half && p.z>edge.box[1]-edge.half && p.z<edge.box[3]+edge.half) {
+          const q=project(edge.points,p.x,p.z);
+          if (q.distance<edge.half-.6 && Math.abs(q.dx*p.dx+q.dz*p.dz)>.85) p.street=true;
+        }
+      }
+      tracks.push(track);
+    }
+  }
+  if (!tracks.length) return null;
+  const strips=tracks.flatMap(t=>stretches(t.list,p=>!p.bridge && !p.street).map(r=>clip.corridor(r.map(p=>[p.x,p.z]),TOE+.35)));
+  return {tracks,crossings:groupCrossings(crossings),region:clip.union(...strips),
+    grade(out,lattice) {gradeTracks(out,lattice,tracks,streets);}};
+}
+
+const nearest=(list,s)=>{let best=0;for (let i=1;i<list.length;i++) if (Math.abs(list[i].s-s)<Math.abs(list[best].s-s)) best=i;return best;};
+
+/** Consecutive samples that pass a test. */
+export function stretches(list,test) {
+  const out=[];
+  let run=[];
+  for (const p of list) {
+    if (test(p)) {run.push(p);continue;}
+    if (run.length>1) out.push(run);
+    run=[];
+  }
+  if (run.length>1) out.push(run);
+  return out;
+}
+
+/** Smooth grade from the survey, carried level-headed across bridges. y = top of the ties' bed. */
+export function profile({list},far) {
+  const raw=list.map(p=>{
+    let sum=0,n=0;
+    for (const o of [-1.1,0,1.1]) {const h=far(p.x-p.dz*o,p.z+p.dx*o);if (h!=null) {sum+=h;n++;}}
+    return n?sum/n:null;
+  });
+  for (let i=0;i<list.length;i++) if (list[i].bridge) {
+    let j=i;
+    while (j+1<list.length && list[j+1].bridge) j++;
+    const before=Math.max(0,i-2),after=Math.min(list.length-1,j+2),a=raw[before] ?? raw[after],b=raw[after] ?? raw[before];
+    for (let k=before;k<=after;k++) raw[k]=a+(b-a)*(list[k].s-list[before].s)/(list[after].s-list[before].s || 1);
+    i=j;
+  }
+  let last=raw.find(v=>v!=null) ?? 0;
+  for (let i=0;i<raw.length;i++) raw[i]=last=raw[i] ?? last;
+  list.forEach((p,i)=>{
+    let sum=0,total=0;
+    for (let d=-1;d<=1;d+=2) for (let k=d<0?i:i+1;k>=0 && k<list.length && Math.abs(list[k].s-p.s)<=KERNEL;k+=d) {
+      const gap=(list[Math.min(list.length-1,k+1)].s-list[Math.max(0,k-1)].s)/2,w=Math.exp(-((list[k].s-p.s)**2)/(2*SIGMA*SIGMA))*gap;
+      sum+=raw[k]*w;total+=w;
+    }
+    p.y=total?sum/total+.04:raw[i];
+  });
+}
+
+/** Cuts and fills the ground to the bed, and brings streets up flush where they cross. */
+function gradeTracks(out,{bounds:[w,n],side,step},tracks,streets) {
+  const reach=10,best=new Map();
+  for (const {list} of tracks) for (let i=1;i<list.length;i++) {
+    const a=list[i-1],b=list[i];
+    if (a.bridge || b.bridge || a.street && b.street) continue;
+    const dx=b.x-a.x,dz=b.z-a.z,l2=dx*dx+dz*dz || 1;
+    const i0=Math.max(0,Math.ceil((Math.min(a.x,b.x)-reach-w)/step)),i1=Math.min(side-1,Math.floor((Math.max(a.x,b.x)+reach-w)/step));
+    const j0=Math.max(0,Math.ceil((Math.min(a.z,b.z)-reach-n)/step)),j1=Math.min(side-1,Math.floor((Math.max(a.z,b.z)+reach-n)/step));
+    for (let j=j0;j<=j1;j++) for (let k=i0;k<=i1;k++) {
+      const x=w+k*step,z=n+j*step,t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/l2)),d=Math.hypot(x-a.x-dx*t,z-a.z-dz*t);
+      if (d>reach) continue;
+      const cross=a.cross+(b.cross-a.cross)*t,y=a.y+(b.y-a.y)*t-BED+cross*(BED+HEAD-.015),o=j*side+k,held=best.get(o);
+      // Beds side by side share one formation; nearest wins.
+      if (!held || d<held[0]) best.set(o,[d,y,cross,x,z]);
+    }
+  }
+  for (const [o,[d,y,cross,x,z]] of best) {
+    let k=1-smooth(3.6,reach,d);
+    if (d>3.2 && cross<.2 && streets.some(e=>x>e.box[0]-e.half-2 && x<e.box[2]+e.half+2 && z>e.box[1]-e.half-2 && z<e.box[3]+e.half+2 && project(e.points,x,z).distance<e.half+1.5)) k*=.15;
+    out[o]+=(y-out[o])*k;
+  }
+}
+
+/** Tracks a street crosses together make one crossing: {edge, from, to, at:[...]}, distances along the street. */
+function groupCrossings(list) {
+  const out=[];
+  for (const c of list.toSorted((a,b)=>a.edge.id<b.edge.id?-1:a.edge.id>b.edge.id?1:a.s-b.s)) {
+    const last=out.at(-1);
+    if (last && last.edge===c.edge && c.s-last.to<26) {last.to=c.s;last.at.push(c);}
+    else out.push({edge:c.edge,from:c.s,to:c.s,at:[c]});
+  }
+  return out;
+}

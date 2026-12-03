@@ -1,7 +1,9 @@
 // Read: a playground's safety surface, its secondary zones and the blobs that hint at equipment.
 import {depthInside,insideShape,meet,rectFrame,shapes,smoothShape,areaOf} from './geometry.js';
 import * as clip from '../ground/clip.js';
-import {colourClass} from './palette.js';
+import {PLAY_SCHEMES,SCHEMES,colourClass} from './palette.js';
+import {lineDistance} from './geometry.js';
+import {samples} from '../../core/line.js';
 import {components,patch} from './evidence.js';
 
 const STEP=.5;
@@ -27,14 +29,30 @@ function finishOf(name,tone,region) {
   return loose(region)==='playsand'?'playsand':'woodchips';
 }
 
-const SCHEME_VOTE={blue:[0,6],red:[5,0],green:[4,1],yellow:[4,0],orange:[7,4],purple:[3],teal:[2,6],brown:[1,7]};
+/** Colours that can only be paint or plastic: bark, sand and turf do not vote. */
+const LOUD=new Set(['blue','red','yellow','orange','purple','teal']);
+
+/** Where a path reaches the area, how far the nearest street is, and what a fence round it must not cross. */
+function approach(tile,frame,shape) {
+  const v=tile.vectors,reach=Math.hypot(frame.hu,frame.hv)+30,near=w=>w.box[0]<frame.x+reach && w.box[2]>frame.x-reach && w.box[1]<frame.z+reach && w.box[3]>frame.z-reach;
+  let entry=null,street=Infinity;
+  for (const w of v.paths ?? []) if (!w.bridge && near(w)) for (const s of samples(w.points,3)) {
+    const d=-depthInside(s.x,s.z,shape);
+    if (d<14 && (!entry || d<entry.d)) entry={x:s.x,z:s.z,d};
+  }
+  const roads=(v.roads ?? []).filter(w=>!w.bridge && near(w));
+  for (const w of roads) if (w.cls!=='service') for (const [x,z] of shape.outer) street=Math.min(street,lineDistance(x,z,w.points));
+  const solid=[...(v.nearBuildings ?? []),...(v.parking ?? []),...(v.water ?? []),...(v.pitches ?? [])].filter(near),paths=(v.paths ?? []).filter(near);
+  const blocked=(x,z)=>solid.some(p=>x>p.box[0] && x<p.box[2] && z>p.box[1] && z<p.box[3] && insideShape(x,z,p)) || roads.some(w=>lineDistance(x,z,w.points)<4.5) || paths.some(w=>lineDistance(x,z,w.points)<1.4);
+  return {entry,street,blocked};
+}
 
 /** -> {outline, frame, finish, zones:[{shape,finish}], blobs:[{x,z,ux,uz,long,short,area,dark}], hues, mapped} */
 export function readPlayground(tile,p) {
   const shape={outer:p.outer,holes:p.holes ?? []},frame=rectFrame(p.outer),area=areaOf(shape);
   const mapped=tile.vectors.landmarks.filter(f=>f.profile==='play-equipment' && f.point && insideShape(...f.point,shape))
     .map(f=>({x:f.point[0],z:f.point[1],equipment:f.equipment}));
-  const base={id:String(p.id),shape,frame,area,finish:finishOf('none',null,tile.region),zones:[],blobs:[],hues:{},mapped,region:tile.region,seen:false};
+  const base={id:String(p.id),shape,frame,area,finish:finishOf('none',null,tile.region),zones:[],blobs:[],hues:{},mapped,region:tile.region,seen:false,...approach(tile,frame,shape)};
   if (frame.hu<3 || frame.hv<2 || area<30) return null;
   const look=patch(tile,frame,frame.hu,frame.hv,STEP);
   if (!look) return base;
@@ -85,7 +103,7 @@ export function readPlayground(tile,p) {
     if (d<34 || depthInside(x,z,shape)<.7) continue;
     mask[o]=1;
     const rgb=[look.rgb[o*3],look.rgb[o*3+1],look.rgb[o*3+2]],sat=(Math.max(...rgb)-Math.min(...rgb))/(Math.max(...rgb)+1),cls=colourClass(rgb);
-    if (sat>.2 && look.lum[o]>50 && SCHEME_VOTE[cls]) base.hues[cls]=(base.hues[cls] ?? 0)+1;
+    if (look.lum[o]>46 && (LOUD.has(cls) && sat>(cls==='red' || cls==='orange'?.34:cls==='yellow'?.4:.2) || cls==='green' && sat>.26 && look.ndvi[o]<.04)) base.hues[cls]=(base.hues[cls] ?? 0)+1;
   }
   base.blobs=components(mask,cols,rows,STEP,{min:5,origin:[-frame.hu,-frame.hv]}).filter(b=>b.fill>.3 || b.area<40).slice(0,14).map(b=>{
     const [x,z]=frame.at(b.u,b.v);
@@ -141,9 +159,21 @@ export function thin(ring,tolerance=.08) {
   return out;
 }
 
-export const schemeFor=(hues,unit)=>{
-  const list=Object.entries(hues).sort((a,b)=>b[1]-a[1]);
-  if (!list.length || list[0][1]<6) return [0,1,2,4,5,6][Math.floor(unit*6)];
-  const options=SCHEME_VOTE[list[0][0]];
-  return options[Math.floor(unit*options.length)];
+/** The scheme whose roofs, slides and panels best answer the colours seen; silence picks any ordinary one. */
+export const schemeFor=(hues,unit,region=null)=>{
+  const seen=Object.values(hues).reduce((a,b)=>a+b,0);
+  if (seen<6) {const usual=region?.arid?[7,12,2,4,14]:[0,1,2,4,5,6,12,13,14,15];return usual[Math.floor(unit*usual.length)];}
+  let best=null;
+  for (const k of PLAY_SCHEMES) {
+    const [posts,,slide,roof,panel,accent]=SCHEMES[k].map(c=>colourClass([1,3,5].map(i=>parseInt(c.slice(i,i+2),16))));
+    const show={};
+    for (const [cls,w] of [[roof,3.4],[slide,2.2],[panel,1.2],[accent,.8],[posts,.6]]) show[cls]=(show[cls] ?? 0)+w;
+    // Every seen colour wants a place in the scheme; a loud colour nobody saw counts against it.
+    let score=0;
+    for (const [cls,n] of Object.entries(hues)) score+=Math.min(show[cls] ?? 0,4)*n/seen;
+    for (const [cls,w] of Object.entries(show)) if (!hues[cls] && /red|blue|yellow|purple|orange|teal/.test(cls)) score-=w*.16;
+    score+=.001*((k*7+Math.floor(unit*97))%11);
+    if (!best || score>best.score) best={k,score};
+  }
+  return best.k;
 };

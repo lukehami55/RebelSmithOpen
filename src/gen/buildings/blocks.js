@@ -11,23 +11,23 @@ export function buildBlock(sink,recipe,tile,ctx,plan) {
   const p=hydrate(recipe);
   if (p.b.part && !['tower','midrise','office','hotel','parking','canopy','church'].includes(p.kind)) {
     // Parts without a clear class still follow their mapped heights.
-    if ((p.b.height || p.b.levels) && p.f.area>25) return buildHighrise(sink,p,tile,plan);
+    if ((p.b.height || p.b.levels) && p.f.area>25) return buildHighrise(sink,p,tile,plan,ctx);
   }
   switch (p.kind) {
     case 'house': case 'mobilehome': return p.design?buildHouse(sink,p,tile,ctx):buildRingHouse(sink,p,tile,ctx,p.flat?'flat':'poly');
     case 'rowhouse': case 'townhouse': return p.design?buildHouse(sink,p,tile,ctx):buildRingHouse(sink,p,tile,ctx,'flat');
     case 'tripledecker': return p.design?buildHouse(sink,p,tile,ctx):buildRingHouse(sink,p,tile,ctx,'flat');
     case 'apartment': return buildApartment(sink,p,tile,ctx);
-    case 'tower': case 'midrise': case 'office': case 'hotel': return buildHighrise(sink,p,tile,plan);
+    case 'tower': case 'midrise': case 'office': case 'hotel': return buildHighrise(sink,p,tile,plan,ctx);
     case 'parking': return buildParking(sink,p,tile);
-    case 'strip': case 'retail': case 'bigbox': case 'pad': case 'mainstreet': return buildRetail(sink,p,tile);
+    case 'strip': case 'retail': case 'bigbox': case 'pad': case 'mainstreet': return buildRetail(sink,p,tile,ctx);
     case 'warehouse': return buildWarehouse(sink,p,tile);
-    case 'school': case 'civic': return buildCivic(sink,p,tile);
-    case 'church': return buildChurch(sink,p,tile);
+    case 'school': case 'civic': return buildCivic(sink,p,tile,ctx);
+    case 'church': return buildChurch(sink,p,tile,ctx);
     case 'barn': return buildBarn(sink,p,tile);
     case 'canopy': return buildCanopy(sink,p,tile);
     case 'tank': return buildTank(sink,p,tile);
     case 'garage': case 'shed': case 'strip-garage': return buildOutbuilding(sink,p,tile)===false?buildRingHouse(sink,p,tile,ctx,'poly'):undefined;
-    default: return buildRetail(sink,p,tile);
+    default: return buildRetail(sink,p,tile,ctx);
   }
 }

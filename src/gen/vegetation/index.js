@@ -5,7 +5,8 @@ import {readVegetation} from './read.js';
 import {planTrees} from './plan-trees.js';
 import {planCover,planPlanting} from './plan-planting.js';
 import {tintOf} from './finishes.js';
-import {FORM_SIZE,SPECIES} from './species.js';
+import {markGround,ringOf} from './ground-marks.js';
+import {CONIFERS,FORM_SIZE,SPECIES} from './species.js';
 
 export {farTrees} from './far-trees.js';
 export {FORM_SIZE,SPECIES};
@@ -14,9 +15,26 @@ export {FORM_SIZE,SPECIES};
 export const PREFIX='veg:';
 const PIECE_TINT={boxwood:[.9,.96,.84],hedge:[.9,.96,.84]};
 
-/** observations -> recipe: plain data, {trees:[piece], planting:[piece], cover} */
+/** observations -> recipe: plain data, {trees:[piece], planting:[piece], beds:[outline], cover} */
 export function planVegetation(tile,observations) {
-  return {trees:planTrees(tile,observations),planting:planPlanting(tile,observations),cover:planCover(tile,observations)};
+  const trees=planTrees(tile,observations),beds=[],planting=planPlanting(tile,observations,trees,beds);
+  return {trees,planting,beds,cover:planCover(tile,observations)};
+}
+
+/** Commercial ground: shops, offices, schools and lots keep their trees in mulch. */
+function commercialAt(tile) {
+  const zones=(tile.vectors.zones ?? []).filter(z=>z.outer && /commercial|retail|industrial|business|medical|education|entertainment/.test(`${z.subtype} ${z.kind}`));
+  const big=(tile.vectors.nearBuildings ?? tile.vectors.buildings ?? []).filter(b=>b.area>700 && !b.part);
+  const near=(b,x,z,d)=>x>b[0]-d && x<b[2]+d && z>b[1]-d && z<b[3]+d;
+  return (x,z)=>zones.some(p=>near(p.box,x,z,0) && insideRing(p.outer,x,z)) || big.some(b=>near(b.box,x,z,22));
+}
+function insideRing(ring,x,z) {
+  let odd=false;
+  for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+    const [ax,az]=ring[j],[bx,bz]=ring[i];
+    if ((az>z)!==(bz>z) && x<ax+(z-az)/(bz-az)*(bx-ax)) odd=!odd;
+  }
+  return odd;
 }
 
 /** recipe -> packets. `ground(x,z)` is the finished height. */
@@ -27,9 +45,9 @@ export function assembleVegetation({trees,planting,cover},ground) {
     if (list) list.push(row);else rows.set(form,[row]);
   };
   for (const t of trees) {
-    const random=rng(hashPoint(t.x,t.z,17)),[r,g,b]=tintOf(SPECIES[t.species],t.finish,random),y=ground(t.x,t.z);
-    put(t.form,[t.x,y-.06,t.z,t.yaw,t.scaleXZ*(.95+.1*random()),t.scaleY,t.scaleXZ*(.95+.1*random()),0,r,g,b,t.seed]);
-    colliders.push({type:'cylinder',x:t.x,z:t.z,r:trunkRadius(t),y0:y-.5,y1:y+Math.min(t.height*.6,8),kind:'tree'});
+    const random=rng(hashPoint(t.x,t.z,17)),[r,g,b]=tintOf(SPECIES[t.species],t.finish,random),y=ground(t.x,t.z),sunk=y-.05-footDrop(ground,t,y);
+    put(t.form,[t.x,sunk,t.z,t.yaw,t.scaleXZ*(.95+.1*random()),t.scaleY,t.scaleXZ*(.95+.1*random()),0,r,g,b,t.seed]);
+    colliders.push({type:'cylinder',x:t.x,z:t.z,r:trunkRadius(t),y0:y-.5,y1:y+Math.min(t.height*.6,8),kind:'tree',material:'wood',id:treeId(t.x,t.z),species:t.species});
   }
   for (const p of planting) {
     const random=rng(hashPoint(p.x,p.z,19)),[H]=FORM_SIZE[p.piece],v=p.shade*(.84+.3*random()),warm=(random()-.5)*.14,[r,g,b]=PIECE_TINT[p.piece] ?? [1,1,1],y=ground(p.x,p.z);
@@ -48,10 +66,47 @@ export function assembleVegetation({trees,planting,cover},ground) {
 }
 
 export function generateVegetation(tile) {
-  const observations=readVegetation(tile),recipe=planVegetation(tile,observations),out=assembleVegetation(recipe,tile.height ?? tile.rawHeight);
+  const observations=readVegetation(tile),recipe=planVegetation(tile,observations),out=assembleVegetation(recipe,drawnGround(tile));
+  if (tile.cover) {
+    const shop=commercialAt(tile),{arid}=tile.region;
+    const rings=recipe.trees.map(t=>ringOf(t,{managed:t.managed,commercial:shop(t.x,t.z),cramped:t.cramped,wood:t.wooded,arid,conifer:CONIFERS.has(t.form)}));
+    markGround(tile,{trees:recipe.trees,beds:recipe.beds,rings},observations.site);
+  }
   out.meta.evidence=observations.measured?'lidar':observations.canopy?'photo':'none';
   out.meta.list=recipe.trees.map(t=>({x:t.x,z:t.z,r:t.radius,h:t.height,species:t.species,finish:t.finish,source:t.source}));
   return out;
+}
+
+/** Stable name of the tree that stands here, shared by its collider and VegetationLod.fell. */
+export const treeId=(x,z)=>`t:${Math.round(x*20)},${Math.round(z*20)}`;
+
+const CELL=4; // open ground is meshed on this grid: see ground/index.js
+/** Height of the ground as drawn: on steep banks its flat triangles leave the smooth field by a metre. */
+export function drawnGround(tile) {
+  const height=tile.height ?? tile.rawHeight,surface=tile.surfaceAt;
+  if (!surface || !tile.bounds) return height;
+  const [w,n]=tile.bounds,known=new Map();
+  const corner=(i,j)=>{
+    const k=i*4096+j;
+    let v=known.get(k);
+    if (v===undefined) {const x=w+i*CELL,z=n+j*CELL;known.set(k,v=surface(x,z)==='ground'?height(x,z):NaN);}
+    return v;
+  };
+  return (x,z)=>{
+    const u=(x-w)/CELL,v=(z-n)/CELL,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
+    const p=corner(i,j),q=corner(i+1,j),r=corner(i,j+1),s=corner(i+1,j+1),whole=p+q+r+s;
+    // Cells the outline crosses are cut finer and follow the field.
+    if (!(whole===whole)) return height(x,z);
+    return a+b<=1?p+(q-p)*a+(r-p)*b:s+(r-s)*(1-a)+(q-s)*(1-b);
+  };
+}
+
+/** On a slope the foot follows the low side down, so no root hangs in the air. */
+function footDrop(ground,t,y) {
+  const r=trunkRadius(t)*1.7;
+  let low=y;
+  for (const [a,b] of [[r,0],[-r,0],[0,r],[0,-r]]) low=Math.min(low,ground(t.x+a,t.z+b));
+  return Math.min(.3,(y-low)*.8);
 }
 
 /** Radius at bumper height. Must stay in step with the modelled trunks in forms.js. */

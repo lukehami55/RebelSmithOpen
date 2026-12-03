@@ -12,6 +12,7 @@ import {applyDatum,classProfile,gatherPoints} from './points.js';
 import {rasterFootprints} from './footprints.js';
 import {canopyModel,cellFor,measureCrowns,segmentCrowns,treePoints} from './canopy.js';
 import {measureRoof} from './roofs.js';
+import {uprightProfile} from './profile.js';
 
 /** Crowns whose centre lies in the tile are kept; this margin lets edge crowns be seen whole. */
 const CANOPY_PAD=10;
@@ -49,7 +50,7 @@ export class LidarSource {
     return this.decodeJob;
   }
 
-  async load(bounds,origin,{signal=new AbortController().signal,buildings=[],groundHeight=null,maxBytes=6e6,debug=false}={}) {
+  async load(bounds,origin,{signal=new AbortController().signal,buildings=[],upright=[],groundHeight=null,maxBytes=6e6,debug=false}={}) {
     const stats={ms:{},bytes:0,hierarchyBytes:0,requests:0,nodes:0,cached:0,points:0,tried:[]},began=performance.now();
     const since=from=>Math.round(performance.now()-from);
     const index=this.index ?? await this.ready();
@@ -82,7 +83,7 @@ export class LidarSource {
     stats.ms.nodes=since(t);
     if (!decoded.length) return null;
     t=performance.now();
-    const result=this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug);
+    const result=this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright);
     stats.ms.interpret=since(t);
     stats.ms.total=since(began);
     return result;
@@ -163,7 +164,7 @@ export class LidarSource {
     }
   }
 
-  interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug) {
+  interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright=[]) {
     const roofBox=grow(bounds,ROOF_PAD),canopyBox=grow(bounds,CANOPY_PAD);
     const points=gatherPoints(decoded,frame,roofBox);
     if (points.n<60) return null;
@@ -200,7 +201,13 @@ export class LidarSource {
     Object.assign(stats,{points:points.n,density:+density.toFixed(2),cell,classes:profile.histogram,
       trusted:{vegetation:profile.vegetation,buildings:profile.buildings},absentBuildings:absent,
       datum:{mode:datum.mode,unit:datum.unit,offset:datum.offset,mad:datum.mad,groundClassified:datum.classified}});
-    return {project:project.name,year:project.year || null,canopies,roofs,stats,...(debug?{model,points}:{})};
+    // Tall structures asked about by place: {[id]: profile}. See profile.js.
+    const towers={};
+    for (const u of upright) {
+      const found=uprightProfile(points,[u.x,u.z],u.reach,datum.base(u.x,u.z));
+      if (found) towers[u.id]=found;
+    }
+    return {project:project.name,year:project.year || null,canopies,roofs,towers,stats,...(debug?{model,points}:{})};
   }
 }
 

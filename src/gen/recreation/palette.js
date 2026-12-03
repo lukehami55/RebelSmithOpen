@@ -15,7 +15,16 @@ export const SCHEMES=[
   ['#1d4a36','#1d4a36','#1d4a36','#1d4a36','#1d4a36','#1d4a36'],   // 9 park green
   ['#5d4a38','#5d4a38','#5d4a38','#5d4a38','#5d4a38','#5d4a38'],   // 10 brown
   ['#8e959a','#9aa0a4','#a7adb0','#b9bec0','#9aa0a4','#8e959a'],   // 11 galvanised
+  // More playgrounds
+  ['#7a6a55','#50504c','#d8862b','#9c3b28','#d8b26a','#2f6f6a'],   // 12 bronze / orange / brick
+  ['#2b2f34','#54585c','#c9d02f','#d7432f','#35a0bd','#f0862a'],   // 13 black / lime / red / sky
+  ['#efe9dc','#5a5f63','#2f9e96','#e2b23a','#e2b23a','#d8572f'],   // 14 ivory / teal / gold
+  ['#17324f','#4c5157','#e0a526','#1c7a4f','#e0a526','#1c7a4f'],   // 15 navy / gold / green
+  ['#31363b','#55595d','#2757a8','#d7342c','#f2c61f','#2757a8'],   // 16 graphite / blue / red
+  ['#7c8288','#55595d','#e36f1e','#e36f1e','#6bb5d8','#2b3136'],   // 17 silver / orange / sky
 ];
+/** Schemes a play set may wear. */
+export const PLAY_SCHEMES=[0,1,2,3,4,5,6,7,12,13,14,15,16,17];
 export const SCHEME={black:8,green:9,brown:10,steel:11};
 
 /** Hue class of an sRGB colour (0..255). Survey imagery is hazy, so thresholds sit low. */
@@ -43,7 +52,7 @@ export const lightness=c=>c[0]*.21+c[1]*.72+c[2]*.07;
 // --- Ground finishes -------------------------------------------------------
 // code picks a pattern in the surface material; rgb is linear reflectance.
 const hex=h=>[1,3,5].map(i=>{const v=parseInt(h.slice(i,i+2),16)/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
-export const PATTERN={acrylic:0,asphalt:1,concrete:2,pavers:3,brick:4,flagstone:5,soil:6,chips:7,rubber:8,sand:9,turf:10,mown:11,gravel:12,wood:13,tile:14};
+export const PATTERN={acrylic:0,asphalt:1,concrete:2,pavers:3,brick:4,flagstone:5,soil:6,chips:7,rubber:8,sand:9,turf:10,mown:11,gravel:12,wood:13,tile:14,fairway:15,putting:16,teebox:17};
 // Swatches are picked by eye on a lit screen; ground in full sun reflects rather less, and weather greys it.
 const F=(h,p)=>{
   const c=hex(h),l=c[0]*.21+c[1]*.72+c[2]*.07,k=.5+.22*Math.min(1,Math.max(0,(.16-l)/.14)),grey=p==='acrylic' || p==='rubber'?.16:.06;
@@ -56,14 +65,14 @@ export const FINISHES={
   asphalt:F('#56575a','asphalt'),concrete:F('#a9a59b','concrete'),cooldeck:F('#c2b59c','concrete'),pavers:F('#9a8570','pavers'),
   brick:F('#8b5443','brick'),flagstone:F('#9c9080','flagstone'),gravel:F('#9a9080','gravel'),woodDeck:F('#8a6a4a','wood'),
   'clay-green':F('#5c7263','soil'),'clay-red':F('#a2573a','soil'),
-  'infield-tan':F('#bda681','soil'),'infield-red':F('#a4694a','soil'),'infield-brown':F('#8c6b4f','soil'),
+  'infield-tan':F('#c3ad88','soil'),'infield-pale':F('#e0d2b6','soil'),'infield-red':F('#a4694a','soil'),'infield-brown':F('#8c6b4f','soil'),
   woodchips:F('#8a6a48','chips'),'woodchips-pale':F('#b59a76','chips'),playsand:F('#c8b48e','sand'),peagravel:F('#a8998a','gravel'),
   'rubber-black':F('#34363a','rubber'),'rubber-blue':F('#3c6aa0','rubber'),'rubber-green':F('#4c7a50','rubber'),
-  'rubber-red':F('#8e4338','rubber'),'rubber-tan':F('#a88f6c','rubber'),'rubber-teal':F('#3f8484','rubber'),
+  'rubber-red':F('#8e4338','rubber'),'splash-blue':F('#4f86b0','rubber'),'splash-sand':F('#cdb68a','rubber'),'rubber-tan':F('#a88f6c','rubber'),'rubber-teal':F('#3f8484','rubber'),
   'turf-green':F('#3d6a34','turf'),'turf-dark':F('#2f5530','turf'),
   'track-red':F('#97503f','rubber'),'track-black':F('#3a3b3e','rubber'),'track-blue':F('#40618f','rubber'),'track-cinder':F('#8a7158','soil'),
   bunker:F('#d8c9a3','sand'),'beach-court':F('#d3bd92','sand'),
-  green:F('#4d7a35','mown'),fairway:F('#567a38','mown'),tee:F('#4f7936','mown'),
+  green:F('#93b066','putting'),collar:F('#819a52','fairway'),fairway:F('#8a9f59','fairway'),semi:F('#788a4a','mown'),tee:F('#8aa45a','teebox'),cartpath:F('#8f8c84','asphalt'),
   pool:F('#7fc4cf','tile'),bed:F('#4d3c2c','soil'),mulch:F('#5a3f2c','chips'),rink:F('#8f9498','concrete'),
 };
 
@@ -73,5 +82,5 @@ export function courtFinish(cls,l,fallback='acrylic-green') {
     brown:'acrylic-red',orange:'acrylic-red',tan:'acrylic-tan',yellow:'acrylic-tan',grey:'acrylic-grey',black:'asphalt',white:'concrete',dark:'asphalt'}[cls] ?? fallback;
 }
 export const linear=hex;
-export const PAINT={white:[.62,.62,.6],chalk:[.56,.57,.53],yellow:[.85,.6,.1],blue:[.1,.2,.5],black:[.03,.03,.035],orange:[.75,.25,.05],green:[.1,.3,.15],lime:[.45,.62,.12],
+export const PAINT={white:[.62,.62,.6],chalk:[.56,.57,.53],gold:[.62,.42,.06],soil:[.2,.15,.095],yellow:[.85,.6,.1],blue:[.1,.2,.5],black:[.03,.03,.035],orange:[.75,.25,.05],green:[.1,.3,.15],lime:[.45,.62,.12],
   red:[.5,.07,.05],grey:[.25,.25,.25],hole:[.01,.01,.01]};

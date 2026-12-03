@@ -87,7 +87,8 @@ export function createCharacter(scene,assets) {
     rifleHolder.quaternion.copy(aimQ).multiply(FLIP); // barrel along +z in model space
     rifleHolder.position.copy(stock).sub(origin.set(0,-.03,.32).applyQuaternion(rifleHolder.quaternion));
     const toModel=(x,y,z,out)=>out.set(x,y,z).applyQuaternion(rifleHolder.quaternion).add(rifleHolder.position);
-    const rl=Math.sin(Math.PI*clamp(st.reloadT,0,1));
+    // Off the handguard to the well, down with the old magazine, up with the new.
+    const u=clamp(st.reloadT,0,1),rl=st.reloadT>0?smoothstep(0,.12,u)*(1-smoothstep(.72,.9,u)):0,low=st.reloadT>0?smoothstep(.16,.3,u)*(1-smoothstep(.42,.6,u)):0;
     // Pistol grip: knuckles forward, palm against its right side.
     dir.set(.12,-.12,1).applyQuaternion(aimQ);palm.set(1,0,-.1).applyQuaternion(aimQ);
     poser.handFacing('R',dir,palm,handQ);
@@ -96,7 +97,7 @@ export function createCharacter(scene,assets) {
     // Handguard: palm up from below, fingers across; the hand drops to the magazine to reload.
     dir.set(-.6,.25,.8).applyQuaternion(aimQ);palm.set(-.35,1,0).applyQuaternion(aimQ);
     poser.handFacing('L',dir,palm,handQ);
-    toModel(0,-.012-rl*.17,-.21+rl*.15,fore).addScaledVector(dir.normalize(),-.085).addScaledVector(palm.normalize(),-.03);
+    toModel(low*.1,-.012-rl*.13-low*.34,-.21+rl*.17-low*.05,fore).addScaledVector(dir.normalize(),-.085).addScaledVector(palm.normalize(),-.03);
     poser.reach('L',fore,pole.set(.45,-.9,.1),handQ);
     poser.curl('R',1.25);poser.curl('L',.95);
   }

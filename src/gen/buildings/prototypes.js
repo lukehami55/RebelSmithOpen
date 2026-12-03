@@ -123,6 +123,17 @@ const ladder=()=>{
   return k.build();
 };
 
+// One conductor over a unit span along +z; `sag` metres at mid span.
+const wire=sag=>{
+  const k=new Kit(),r=.022,c=grey(.035),n=12;
+  for (let i=0;i<n;i++) {
+    const a=i/n,b=(i+1)/n,y=t=>-sag*4*t*(1-t);
+    k.quad([-r,y(a),a],[r,y(a),a],[r,y(b),b],[-r,y(b),b],c);k.quad([r,y(a),a],[-r,y(a),a],[-r,y(b),b],[r,y(b),b],c);
+    k.quad([0,y(a)-r,a],[0,y(b)-r,b],[0,y(b)+r,b],[0,y(a)+r,a],c);k.quad([0,y(a)-r,a],[0,y(a)+r,a],[0,y(b)+r,b],[0,y(b)-r,b],c);
+  }
+  return k.build();
+};
+
 /** {[kind]: {lods:[{distance, parts:[{geometry, material, castShadow}]}]}}. Parts dither away before `distance`. */
 export function createBuildingPrototypes() {
   const one=(geometry,material,distance,castShadow)=>({lods:[{distance,parts:[{geometry,material,castShadow}]}]});
@@ -137,12 +148,13 @@ export function createBuildingPrototypes() {
     bldgLadder:one(ladder(),'bldgPropFine',120,false),
     bldgRTU:one(rtu(),'bldgPropLarge',520,true),
     bldgFan:one(fan(),'bldgPropLarge',520,true),
+    bldgWireA:{...one(wire(2.2),'bldgPropLarge',520,false),wire:true},bldgWireB:{...one(wire(4.6),'bldgPropLarge',520,false),wire:true},bldgWireC:{...one(wire(8.5),'bldgPropLarge',520,false),wire:true},
   };
 }
 export const createBuildingsPrototypes=createBuildingPrototypes;
 
 /** The same parts in the shape render/instancer.js takes: {[kind]: {geometry, material, range, castShadow}}. */
 export function createBuildingKinds(materials) {
-  return Object.fromEntries(Object.entries(createBuildingPrototypes()).map(([kind,{lods:[{distance,parts:[p]}]}])=>
-    [kind,{geometry:p.geometry,material:materials[p.material],range:distance,castShadow:p.castShadow}]));
+  return Object.fromEntries(Object.entries(createBuildingPrototypes()).map(([kind,{lods:[{distance,parts:[p]}],wire}])=>
+    [kind,{geometry:p.geometry,material:materials[p.material],range:distance,castShadow:p.castShadow,...(wire?{wire}:{})}]));
 }

@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {withDissolve} from './instancer.js';
+import {env} from './environment.js';
+import {drawLotCells,lotKinds} from './props-lot.js';
 
 const C={steel:'#8d9296',dark:'#23262a',galv:'#a9adad',red:'#a8141b',yellow:'#d7a51c',white:'#e9e9e4',green:'#0d5b3a',wood:'#6b4f38',
   black:'#141516',hydrant:'#b8231f',blue:'#1c4f9c',concrete:'#8f8d87',lens:'#e8e2cf',mail:'#2b2c2f',glass:'#51646b'};
@@ -45,6 +47,7 @@ function signAtlas() {
   }));
   cell(8,()=>{ctx.fillStyle='#0c5a38';ctx.fillRect(0,0,128,128);ctx.strokeStyle='#e9efe9';ctx.lineWidth=5;ctx.strokeRect(4,30,120,68);});
   cell(9,()=>{ctx.fillStyle='#1c4f9c';ctx.fillRect(0,0,128,128);ctx.fillStyle='#f4f4f4';ctx.font='bold 40px Arial';ctx.textAlign='center';ctx.fillText('BUS',64,60);ctx.fillRect(30,78,68,26);});
+  drawLotCells(ctx,cell);
   const t=new THREE.CanvasTexture(canvas);
   t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;t.flipY=false;
   return t;
@@ -69,10 +72,11 @@ export function createProps() {
   material.onBeforeCompile=p=>{
     p.uniforms.atlas={value:atlas};
     p.uniforms.clock=clock;
+    p.uniforms.uNight=env.uNight;
     p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vSheet;varying vec2 vKind;attribute vec2 aVariant;')
       .replace('#include <begin_vertex>','#include <begin_vertex>\nif (uv.x<0. && uv.y>8.5) transformed.x*=aVariant.x;')
       .replace('#include <uv_vertex>','#include <uv_vertex>\nvSheet=uv;vKind=aVariant;');
-    p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vSheet;varying vec2 vKind;uniform sampler2D atlas;uniform float clock;')
+    p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vSheet;varying vec2 vKind;uniform sampler2D atlas;uniform float clock;uniform float uNight;')
       .replace('#include <color_fragment>',`#include <color_fragment>
         if (vSheet.x>=0.) diffuseColor.rgb=texture2D(atlas,vSheet).rgb;`)
       .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
@@ -84,7 +88,10 @@ export function createProps() {
           vec3 hue=vSheet.y<1.5?vec3(1.,.05,.03):vSheet.y<2.5?vec3(1.,.55,.04):vec3(.06,1.,.45);
           diffuseColor.rgb=hue*.08;
           totalEmissiveRadiance+=hue*lit*2.4;
-        }`);
+        }
+        // 5: lamp lenses, lit after dark. Boards in the last row of the sheet are lit from within.
+        if (vSheet.x<0. && vSheet.y>4.5 && vSheet.y<5.5) totalEmissiveRadiance+=vec3(1.,.86,.66)*uNight*3.2;
+        if (vSheet.x>=0. && vSheet.x<.5 && vSheet.y>.75) totalEmissiveRadiance+=diffuseColor.rgb*(.06+uNight*.75);`);
   };
   material.customProgramCacheKey=()=>'props';
   const clock={value:0};
@@ -94,7 +101,7 @@ export function createProps() {
   const signPost=(h=2.35)=>bar([0,-.3,-.02],[0,h,-.02],.028,C.galv,6);
   const plate=(g,color=C.steel)=>tint(g,color);
   const lampArm=(h,reach,color)=>[cyl(.14,.12,.5,color,0,0,0,10),cyl(.095,.06,h-.4,color,0,.4,0,10),curve([[0,h-.15,0],[0,h+.35,reach*.35],[0,h+.42,reach]],.035,color),
-    box(.26,.09,.62,C.dark,0,h+.4,reach+.2),box(.2,.02,.46,C.lens,0,h+.345,reach+.22)];
+    box(.26,.09,.62,C.dark,0,h+.4,reach+.2),box(.2,.02,.46,C.lens,0,h+.345,reach+.22,0,5)];
   const kinds={
     'sign.stop':make([signPost(2.5),at(plate(octagon(.385)),0,2.2,-.004,0,Math.PI,0),face(octagon(.385),0,2.2,.006)],150,true),
     'sign.street':make([signPost(3),face(new THREE.PlaneGeometry(.75,.2),8,2.86,.01),at(face(new THREE.PlaneGeometry(.75,.2),8,0,0),0,2.86,-.03,0,Math.PI,0),
@@ -103,9 +110,9 @@ export function createProps() {
     'sign.speed':make([signPost(2.5),face(new THREE.PlaneGeometry(.61,.76),2,2.15,.01),at(plate(new THREE.PlaneGeometry(.61,.76)),0,2.15,-.04,0,Math.PI,0)],140,true),
     'lamp.street':make(lampArm(8.4,2.2,C.galv),420),
     'lamp.highway':make(lampArm(11.5,3,C.galv),520),
-    'lamp.residential':make([cyl(.1,.085,.35,C.dark),cyl(.075,.05,4.6,C.dark,0,.3),cyl(.06,.17,.14,C.dark,0,4.86),cyl(.15,.19,.36,C.lens,0,5),cyl(.22,.03,.18,C.dark,0,5.36)],260),
+    'lamp.residential':make([cyl(.1,.085,.35,C.dark),cyl(.075,.05,4.6,C.dark,0,.3),cyl(.06,.17,.14,C.dark,0,4.86),cyl(.15,.19,.36,C.lens,0,5,0,10,5),cyl(.22,.03,.18,C.dark,0,5.36)],260),
     'lamp.lot':make([cyl(.3,.3,.85,C.concrete,0,-.1,0,14),cyl(.1,.085,7.2,C.dark,0,.7),box(1.5,.07,.1,C.dark,0,7.9),box(.4,.09,.36,C.dark,-.78,7.9),box(.4,.09,.36,C.dark,.78,7.9),
-      box(.32,.02,.3,C.lens,-.78,7.845),box(.32,.02,.3,C.lens,.78,7.845)],380),
+      box(.32,.02,.3,C.lens,-.78,7.845,0,0,5),box(.32,.02,.3,C.lens,.78,7.845,0,0,5)],380),
     'lamp.flood':make([cyl(.22,.14,16,C.galv),box(3.2,.16,.16,C.galv,0,15.6),...[-1.3,-.45,.45,1.3].map(x=>box(.55,.5,.28,C.dark,x,15.95,.12))],600),
     hydrant:make([cyl(.17,.17,.06,C.hydrant,0,0,0,12),cyl(.115,.105,.5,C.hydrant,0,.05,0,12),cyl(.14,.14,.05,C.hydrant,0,.52,0,12),
       at(tint(new THREE.SphereGeometry(.118,12,6,0,Math.PI*2,0,Math.PI/2),C.hydrant),0,.57),cyl(.035,.035,.07,C.galv,0,.68,0,6),
@@ -130,6 +137,7 @@ export function createProps() {
       ...[[.35,1],[0,2],[-.35,3]].flatMap(([y,k])=>[at(tint(new THREE.CircleGeometry(.14,16),'#222',k),0,y,.135),
         at(tint(new THREE.CylinderGeometry(.165,.165,.2,12,1,true,-Math.PI/2,Math.PI),C.black),0,y,.22,Math.PI/2)]),bar([0,.5,0],[0,.75,0],.03,C.galv,6)],420),
     wire:make(wireGeometry(),300,false,{wire:true}),
+    ...lotKinds({THREE,C,cyl,box,bar,curve,face,plate,make,at,signPost}),
   };
   return {kinds,clock};
 }

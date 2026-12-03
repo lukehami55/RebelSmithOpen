@@ -1,13 +1,16 @@
 // Wall and roof finishes of every class, from the palettes. Draws only from the
 // building's own finish stream, so near and far shells always agree.
 import {hashPoint,hashString,rng,pick,weighted} from '../../core/rng.js';
+import {paintOf} from './roofcolour.js';
 import {WALLS,ROOFS,ACCENT,rgb,nearest} from './palette.js';
-import {WALL,ROOF,mix,luminance,brickColour,stoneColour,stuccoColour,sidingColour,commercialWall,accentColour,houseStyle} from './style.js';
+import {WALL,ROOF,mappedWall,mix,luminance,brickColour,stoneColour,stuccoColour,sidingColour,commercialWall,accentColour,houseStyle} from './style.js';
 
 export const finishStream=p=>rng((p.f.seed^0xF1A5)>>>0);
 const FLAT=[...ROOFS.membrane,...ROOFS.gravel];
 
 function flatRoof(p,random) {
+  // A flat roof with a strong colour all over it is painted metal.
+  if (p.tint?.share>.5) return {colour:paintOf(p.tint),code:ROOF.seam};
   const colour=p.seen?nearest(FLAT,p.seen):pick(random,FLAT);
   return {colour,code:luminance(colour)>.3?ROOF.membrane:ROOF.gravel};
 }
@@ -47,7 +50,7 @@ export function towerFinish(p) {
 /** -> {style (house finishes, all classes), finish (class specific), roof:{colour,code}} */
 export function finishOf(p) {
   const random=finishStream(p),g=p.district.group,kind=p.kind;
-  const style=houseStyle(p.district,p.model,random,{storeys:p.massing.storeys,roofSeen:p.seen});
+  const style=houseStyle(p.district,p.model,random,{storeys:p.massing.storeys,roofSeen:p.seen,mapped:mappedWall(p.b),painted:p.tint?.share>.45 && p.tint.cool?paintOf(p.tint):null});
   let finish={};
   switch (kind) {
     case 'strip': case 'retail': case 'bigbox': case 'pad': case 'mainstreet': {
@@ -65,13 +68,15 @@ export function finishOf(p) {
       const code=kind==='barn'?(barnMetal?WALL.metal:WALL.batten):metal?WALL.metal:random()<.6?WALL.tilt:WALL.block;
       const colour=code===WALL.metal?pick(random,WALLS.metal):code===WALL.batten?pick(random,WALLS.barn):commercialWall(random);
       finish={code,colour,metal:code===WALL.metal,pal:{...retailPalette(g,random),code,wall:colour,base:null},roof:flatRoof(p,random),
-        seam:p.seen?nearest(ROOFS.seam,p.seen):pick(random,ROOFS.seam),band:random()<.4};
+        seam:p.tint?.share>.35?paintOf(p.tint):p.seen?nearest(ROOFS.seam,p.seen):pick(random,ROOFS.seam),band:random()<.4};
       break;
     }
     case 'school': case 'civic': case 'church': {
       const south=['florida','desert','california'].includes(g),code=south && random()<.6?WALL.stucco:random()<.82?WALL.brick:WALL.block;
       const white=random();
-      finish={code,colour:code===WALL.brick?brickColour(random):commercialWall(random),trim:mix(stoneColour(random),[.6,.58,.53],.5),roof:flatRoof(p,random),
+      // A strongly coloured roof over the whole block is sloped metal unless the survey says it is flat.
+      const painted=p.tint?.share>(p.tint?.cool?.22:.4)?paintOf(p.tint):null;
+      finish={painted,code,colour:code===WALL.brick?brickColour(random):commercialWall(random),trim:mix(stoneColour(random),[.6,.58,.53],.5),roof:flatRoof(p,random),
         church:white<.6?{code:WALL.brick,colour:brickColour(random)}:white<.8?{code:WALL.lap,colour:WALLS.siding[0]}:{code:WALL.stone,colour:stoneColour(random)}};
       break;
     }
@@ -91,5 +96,7 @@ export function finishOf(p) {
       finish={code,colour,rowTrim,roof:flatRoof(p,random)};
     }
   }
-  return {style,finish};
+  // How sure each choice is, for whoever needs to know: a stated colour, a seen roof, or the habits of the region.
+  const stated=mappedWall(p.b),certain={wall:stated?.colour?.length?.9:stated?.clad?.6:p.seen?.35:.25,roof:p.b.roofColor?.85:p.seen?.75:.2};
+  return {style,finish,certain};
 }

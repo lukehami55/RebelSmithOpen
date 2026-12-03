@@ -2,9 +2,10 @@
 // crowns found in the photo, then the region's ordinary habit where nothing is known.
 import {hashPoint,rng} from '../../core/rng.js';
 import {lengthOf,samples} from '../../core/line.js';
-import {Near,vegetated} from './read.js';
+import {Near} from './near.js';
+import {vegetated} from './read.js';
+import {SHRUB} from './shrub-size.js';
 import {chooseSpecies,paletteFor,sizeOf,SPECIES} from './species.js';
-import {FREE} from './site.js';
 
 const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
 const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
@@ -13,32 +14,44 @@ const PURPLE=new Set(['maple','redmaple','pear','crabapple','cherry']);
 /** [{piece:'tree', x,z,yaw,seed, species,form,finish, height,radius,scaleY,scaleXZ, source,wooded}] */
 export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near();
-  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5})=>{
+  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1})=>{
     const random=rng(hashPoint(x,z,11));
+    // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
+    const wide=Math.min(3.2,.9+radius*.3),at=site.settle(x,z,reach,.85,wide) ?? site.settle(x,z,reach,.6,1.3);
+    if (!at || !inside(bounds,at[0],at[1])) return;
+    const roof=site.roofAt(at[0],at[1]),open=site.openness(at[0],at[1],3);
+    // Planting strips and islands hold young street trees, whatever shadow widened the crown in the photo.
+    const cramped=open<.45 && !wooded;
+    // Wet ground carries willow, alder and reed, seldom spruce.
+    if (conifer!=null && marsh.some(p=>within(p,x,z))) conifer*=.35;
+    if (cramped && !height) {radius=Math.min(radius,source==='photo'?Math.max(2.7,radius*.86):2.7);conifer=conifer==null?.2:conifer*.6;}
     species??=chooseSpecies(palette,{conifer,wooded,radius,random});
     // Purple foliage exists on a few species only; on anything else it was an autumn or dry crown.
     if (finish==='purple' && !PURPLE.has(species)) finish='drought';
     if (species==='crimson') finish='mid';
     if (finish==='blue' && SPECIES[species][0]==='spruce') {species='bluespruce';finish='mid';}
-    const size=sizeOf(species,radius,height,random),wall=Math.min(3.2,.9+size.radius*.3);
-    const at=site.settle(x,z,reach,.55,wall) ?? site.settle(x,z,reach,.4,.9);
-    if (!at || !inside(bounds,at[0],at[1])) return;
+    const limit=height?Infinity:ceiling({radius,wooded,cramped,young,roof,biome:tile.region.biome});
+    // Woods are of all ages; a stand of one height reads as a plantation.
+    const age=height || !wooded?1:.62+.5*stand(x,z,random);
+    const size=sizeOf(species,radius,height,random,{ratio:ratio*age,limit});
     // Two trunks may not share a spot after settling around an obstacle.
     if (index.some(at[0],at[1],(t,d)=>d<Math.max(.9,.28*(t.radius+size.radius)))) return;
     // A crown may brush a wall or eave, not bury it.
-    const room=site.roofAt(at[0],at[1])+Math.min(1.6,size.radius*.3);
+    const room=roof+Math.min(1.6,size.radius*.3);
     if (size.radius>room && size.height<14) {
       const k=Math.max(.62,room/size.radius);
       size.radius*=k;size.scaleXZ*=k;size.scaleY*=(1+k)/2;size.height*=(1+k)/2;
     }
-    const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded};
+    const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed:built && !wooded};
     trees.push(tree);
     index.add(tree);
   };
+  const marsh=tile.vectors.wetland ?? [];
+  const built=(tile.vectors.zones?.length ?? 0)>0 || (tile.vectors.buildings?.length ?? 0)>5;
   const halo=(x,z,r)=>x>bounds[0]-r && x<bounds[2]+r && z>bounds[1]-r && z<bounds[3]+r;
 
-  if (measured) for (const c of crowns) if (inside(bounds,c.x,c.z)) {
-    push(c.x,c.z,{...c,wooded:c.solitary<.3,reach:Math.max(1.5,c.radius*.8)});
+  if (measured) for (const c of crowns) if (inside(bounds,c.x,c.z) && !(c.source==='photo' && c.radius<SHRUB)) {
+    push(c.x,c.z,{...c,wooded:c.solitary<.3,reach:Math.max(1.2,Math.min(6,c.radius*.95))});
   }
   for (const [x,z,t] of tile.vectors.trees ?? []) {
     if (!inside(bounds,x,z) || index.some(x,z,(o,d)=>d<2.2)) continue;
@@ -59,14 +72,30 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     }
   }
   if (!measured) for (const c of crowns) {
-    if (c.radius<1.45 || !halo(c.x,c.z,4)) continue;
+    if (c.radius<SHRUB || !halo(c.x,c.z,4)) continue;
     if (index.some(c.x,c.z,(t,d)=>d<(t.radius+c.radius)*.45)) continue;
-    const open=site.kindAt(c.x,c.z)===FREE;
     push(c.x,c.z,{...c,radius:Math.min(c.radius*(c.solitary>.5?.96:1.1),8.5),wooded:c.solitary<.22,
-      reach:open?1.6:Math.max(1.6,Math.min(5,c.radius*.95))});
+      reach:Math.max(1.2,Math.min(6,c.radius*.95))});
   }
   if (!canopy && !measured) ordinary(tile,push,index);
   return trees;
+}
+
+/** No tree without a measured height may outgrow its place. */
+export function ceiling({radius,wooded,cramped,young,roof,biome}) {
+  const tall=biome==='northwest'?1.35:biome==='desert' || biome==='highdesert'?.7:biome==='california' || biome==='texas' || biome==='plains'?.88:1;
+  if (cramped) return Math.min(10,3.2+1.3*radius);
+  if (young) return Math.min(9,3+1.6*radius);
+  if (wooded) return 25*tall;
+  // Beside a house: no more than a storey or two above the roof unless the crown is broad.
+  return Math.min(roof<12?18:22,(roof<12?4.2:5.5)+2.15*radius)*tall;
+}
+
+// 0..1, the age of the stand here: patches about 30 m across with individuals mixed in.
+function stand(x,z,random) {
+  const u=x/30,v=z/30,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,h=(p,q)=>hash01(p*30,q*30,57);
+  const patch=(h(i,j)*(1-a)+h(i+1,j)*a)*(1-b)+(h(i,j+1)*(1-a)+h(i+1,j+1)*a)*b;
+  return Math.min(1,patch*.55+random()*.55);
 }
 
 /** Global jittered lattice so neighbouring tiles agree. */

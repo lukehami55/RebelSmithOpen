@@ -27,7 +27,7 @@ export async function createView({query}) {
   const instancer=new Instancer(scene,prototypes);
   const view={renderer,scene,camera,materials,prototypes,instancer,height:()=>0,dirty:true,
     frame() {
-      while (instancer.dirty.size) instancer.update();
+      while (instancer.dirty.size) instancer.update(camera);
       camera.getWorldDirection(forward).setY(0).normalize();
       focus.copy(camera.position);focus.y=view.height(focus.x,focus.z);
       sun.update(focus,forward,true);

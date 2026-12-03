@@ -2,7 +2,7 @@
 import {hashPoint,hashString,rng} from '../../core/rng.js';
 import {samples,lengthOf} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
-import {areaOf,boxesOverlap,depthInside,insideShape,makeFrame,yawX,yawZ} from './geometry.js';
+import {areaOf,boxesOverlap,depthInside,insideShape,lineDistance,makeFrame,yawX,yawZ} from './geometry.js';
 
 const PARK=/^(park|recreation_ground|garden|village_green)$/;
 
@@ -37,6 +37,21 @@ export function planParks(tile,{open,taken,playgrounds}) {
       if (!stand('site.bench',x,z,yaw,.95,.4,{variant:8+hashPoint(path.points[0][0],path.points[0][1])%3})) continue;
       benches.push({x,z});
       if (random()<.45) {const b=[x+s.dx*1.7,z+s.dz*1.7];stand('site.bin',b[0],b[1],yaw,.3,.3,{variant:8+Math.floor(random()*2)});}
+    }
+  }
+  // A named park has its sign where a path comes in from a street.
+  const signs=[];
+  for (const path of tile.vectors.paths) {
+    if (path.bridge || path.crosswalk || !overlaps(path.box,bounds)) continue;
+    for (let i=1;i<path.points.length;i++) {
+      const [a,b]=[path.points[i-1],path.points[i]],pa=inPark(...a),pb=inPark(...b);
+      if (Boolean(pa)===Boolean(pb) || !(pa ?? pb).name || areaOf(pa ?? pb)<6000) continue;
+      let [p,q]=pa?[a,b]:[b,a];
+      for (let k=0;k<9;k++) {const m=[(p[0]+q[0])/2,(p[1]+q[1])/2];if (inPark(...m)) p=m;else q=m;}
+      const l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,dx=(pa?-1:1)*(b[0]-a[0])/l,dz=(pa?-1:1)*(b[1]-a[1])/l,x=p[0]+dx*4-dz*3.2,z=p[1]+dz*4+dx*3.2;
+      const street=tile.vectors.roads.some(w=>w.cls!=='service' && !w.bridge && x>w.box[0]-30 && x<w.box[2]+30 && z>w.box[1]-30 && z<w.box[3]+30 && lineDistance(x,z,w.points)<28);
+      if (!street || near(signs,x,z,130)) continue;
+      if (stand('site.parkSign',x,z,yawZ(-dx,-dz),1.5,.3,{variant:[9,10,4][hashPoint(p[0],p[1])%3],h:1.4})) signs.push({x,z});
     }
   }
   // Picnic ground beside each playground: a shelter in larger parks, tables, a grill, a rack, a sign.

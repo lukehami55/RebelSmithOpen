@@ -57,7 +57,7 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
         prepass:prepass?createFoliagePrepass({textures,uniforms,size,range,wind}):null});
     }
     stats.triangles[name]=Object.fromEntries(list.map(t=>[t.name,t.triangles]));
-    forms[name]={name,group,height,reference,tiers:list,tint:FORM_TINT[name] ?? null,
+    forms[name]={name,group,height,radius:FORM_SIZE[name][1],reference,tiers:list,tint:FORM_TINT[name] ?? null,
       shadow:group==='shrub'?{geometry:list.at(-1).geometry,depth:createFoliageDepth({textures,uniforms})}:null};
     if (group==='tree') {
       const {r,h}=extent(built.near);

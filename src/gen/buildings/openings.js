@@ -14,6 +14,8 @@ export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014) {
   const base=b.count;
   polygon(b,[F(s-w/2,y,o),F(s+w/2,y,o),F(s+w/2,y+h,o),F(s-w/2,y+h,o)],colour,(_,i)=>[[0,0],[w,0],[w,h],[0,h]][i],e);
   if (b.count===base+4) sink.lastPane={b,base,F,s,y,w,h,o};
+  // Where glass can break: a few positions per building are enough.
+  if (sink.panes && sink.panes.length<48*3 && w*h>.5 && style%32<15) sink.panes.push(...F(s,y+h/2,0));
 }
 
 // The pane's own quad also paints the casing, so it looks the same once the near trim has faded.

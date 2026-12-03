@@ -5,22 +5,31 @@ import {createContext} from './context.js';
 import {planBuildings} from './plan.js';
 import {buildBlock} from './blocks.js';
 import {generateFarBuildings} from './far.js';
+import {structureOf,materialOf} from './structure.js';
+import {buildLandmarks} from '../landmarks/index.js';
 
 export {planBuildings,generateFarBuildings};
 export {houseFloor} from './site.js';
 
 export function generateBuildings(tile) {
-  const plan=tile.buildingPlan ?? planBuildings(tile),sink=new Sink(),ctx=createContext(tile),classes={},errors=[];
+  const plan=tile.buildingPlan ?? planBuildings(tile),sink=new Sink(),ctx=createContext(tile),classes={},errors=[],structures=[];
   for (const p of plan.buildings) {
     if (!p.owned) continue;
-    const before=sink.counts();
+    const before=sink.counts(),first=sink.colliders.length,id=`b:${p.id}`,material=materialOf(p);
+    sink.own(id,material);
     try {
       buildBlock(sink,p,tile,ctx,plan);
     } catch (error) {errors.push(`${p.id} ${p.kind}: ${error.stack ?? error}`);}
+    const panes=sink.panes;
+    sink.own('');
+    const structure=structureOf(p,id,material,sink.colliders.slice(first),panes);
+    if (structure) structures.push(structure);
     const after=sink.counts(),c=classes[p.kind] ??= {count:0,all:0,near:0};
     c.count++;c.all+=after.all-before.all;c.near+=after.near-before.near;
   }
+  let landmarks=[];
+  try {landmarks=buildLandmarks(sink,tile,structures);} catch (error) {errors.push(`landmarks: ${error.stack ?? error}`);}
   const out=sink.output();
   // near packets hold only additive detail that dithers out in the shader over packet.fade; nothing is ever swapped.
-  return {...out,meta:{frontage:plan.frontage,classes,errors,lod:{near:'additive',fade:'shader dither over packet.fade [start,end]'}}};
+  return {...out,meta:{frontage:plan.frontage,covers:plan.covers,structures,landmarks,classes,errors,lod:{near:'additive',fade:'shader dither over packet.fade [start,end]'}}};
 }

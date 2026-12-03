@@ -115,6 +115,8 @@ function tileFootprints(tiles,layer,source,bounds,origin) {
         facadeColor:paint(t.facade_color),
         roofColor:paint(t.roof_color),
         facadeMaterial:t.facade_material,
+        roofMaterial:t.roof_material,
+        name:t['@name'] ?? t.name ?? '',
       });
     }
   }
@@ -135,12 +137,13 @@ function coveredByGroundParts(parent,parts) {
   return inside>5 && covered/inside>=.92;
 }
 
-export function selectBuildings(overture,open,bounds,origin) {
+/** touching: every footprint that reaches into bounds, however far its centre; else those whose centre lies inside. */
+export function selectBuildings(overture,open,bounds,origin,{touching=false}={}) {
   const primary=tileFootprints(overture,'building','Overture',bounds,origin);
   const parts=tileFootprints(overture,'building_part','Overture',bounds,origin);
   const fallback=tileFootprints(open,'building','OpenFreeMap',bounds,origin);
   const index=footprintIndex(), selected=[];
-  const owned=feature=>contains(bounds,...centerOf(feature.box));
+  const owned=feature=>touching?overlaps(feature.box,bounds):contains(bounds,...centerOf(feature.box));
   let merged=0;
   for (const candidates of [primary,parts,fallback]) {
     for (const feature of candidates.sort((a,b)=>b.area-a.area)) {

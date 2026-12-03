@@ -6,7 +6,7 @@ export const controls=[
   ['Brake / handbrake','A brake, hold X handbrake','Space handbrake'],
   ['Nitro / sprint / flight boost','RB or left-stick click','Shift'],
   ['Car, person, drone','View/Back cycles','1 / 2 / 3'],
-  ['Enter or leave the car','Y','E'],
+  ['Enter or leave any vehicle or boat','Y','E'],
   ['Look','Right stick','Drag while driving or flying, mouse look on foot'],
   ['Zoom','','Mouse wheel'],
   ['Walk / strafe','Left stick','W A S D / arrows'],
@@ -15,6 +15,7 @@ export const controls=[
   ['Equip / holster carbine','LB','F'],
   ['Fire / aim','RT / LT','Left / right mouse'],
   ['Reload','X','R'],
+  ['Dive while swimming','B','C'],
   ['Drone rise / descend','RT / LT','Space / C'],
   ['Car rocket / drone targeting','LB','F'],
   ['Move strike target','Left stick','W A S D or click the map'],
@@ -77,6 +78,7 @@ export function mapInput(raw,mode,targeting=false) {
     out.horn=down('KeyH');
   } else if (mode==='walk') {
     out.jump=p.has('Space') || pad.edge(0);
+    out.crouch=down('KeyC','ControlLeft') || !!pad.held[1];
     out.fire=!!raw.fire || pad.rt>.18;
     out.firePressed=!!raw.firePressed;
     out.aim=!!raw.aim || pad.lt>.18;

@@ -11,6 +11,7 @@ export const FENCES={
   iron:{panel:2.4,height:1.37},
   rail:{panel:2.6,height:1.1},
   backstop:{panel:3,height:5.5},
+  cage:{panel:3,height:3.6},
 };
 
 /**

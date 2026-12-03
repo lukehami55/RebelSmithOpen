@@ -28,5 +28,7 @@ export function finishOf(crown,tone) {
 /** Linear instance tint: species colour, finish, and a small bounded individual variation. */
 export function tintOf(species,finish,random) {
   const [,[r,g,b]]=species,f=FINISHES[finish] ?? FINISHES.mid,value=.88+.24*random(),warm=(random()-.5)*.13;
-  return [r*f[0]*value*(1+warm),g*f[1]*value,b*f[2]*value*(1-warm*.6)];
+  // A species already yellow or straw takes less of a warm finish: the two together would glow.
+  const own=r/Math.max(.2,b),soft=own>1.25 && f[0]>f[2]?.45:1,k=f.map(v=>1+(v-1)*soft);
+  return [r*k[0]*value*(1+warm),g*k[1]*value,b*k[2]*value*(1-warm*.6)];
 }

@@ -2,6 +2,7 @@
 import {rng} from '../../core/rng.js';
 import {Shape,add,clamp,cross,jitter,len,norm,smooth} from './shape.js';
 import {LAYER} from './layers.js';
+import {surfaceRoots} from './broadleaf.js';
 
 export function growConifer(spec) {
   const {H,R,base,whorls,perWhorl,seed,taper=1,slope=-.25,tipLift=.35}=spec,random=rng(seed),boughs=[];
@@ -25,9 +26,13 @@ export function growConifer(spec) {
 }
 
 function stem(shape,{spec},sides,rows) {
-  const {H,trunkRadius}=spec,pts=[],radii=[];
-  for (let i=0;i<=rows;i++) {const t=i/rows;pts.push([0,i?H*.97*t:-.3,0]);radii.push(Math.max(.012,trunkRadius*(1-t)**.85*(i===0?1.35:1)));}
-  shape.tube(pts,radii,sides,LAYER[spec.bark],{tile:spec.barkTile ?? 1.1,ao:t=>t<spec.base?.9:.6,flex:t=>t*t*.12});
+  const {H,trunkRadius:r}=spec,pts=[],radii=[],near=sides>=7;
+  for (const [y,k] of near?[[-.4,1.75],[0,1.45],[r*1.1,1.16],[r*3,1.02]]:[[-.4,1.4],[r*1.6,1.05]]) {pts.push([0,y,0]);radii.push(r*k);}
+  const foot=pts.length-1;
+  for (let i=1;i<=rows;i++) {const t=i/rows;if (H*.97*t>pts.at(-1)[1]+.05) {pts.push([0,H*.97*t,0]);radii.push(Math.max(.012,r*(1-t)**.85));}}
+  shape.tube(pts,radii,near?10:sides,LAYER[spec.bark],{tile:spec.barkTile ?? 1.1,ao:t=>t<.06?.6:t<spec.base+.1?.85:.6,flex:t=>t*t*.12,
+    lobes:near?k=>k<foot?[5,.16*(1-k/foot),spec.seed]:null:null});
+  if (near && spec.base>.1) surfaceRoots(shape,r*1.45,LAYER[spec.bark],spec.barkTile ?? 1.1,rng(spec.seed+7),4);
 }
 
 function boughCard(shape,plant,b,{layer,width,segments,roll=0,reach=1,start=.04,flex=.5,hang=0}) {

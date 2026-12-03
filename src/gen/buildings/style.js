@@ -1,12 +1,13 @@
 // Regional finishes. A neighbourhood's builders share a small catalogue of models;
 // each house is one of them. All colours are palette entries.
 import {pick,weighted,hashPoint,rng} from '../../core/rng.js';
+import {readEvidence} from '../ground/evidence.js';
 import {WALLS,ROOFS,TRIM,TRIM_DARK,DOORS,SHUTTERS,ACCENT,rgb,linear,nearest} from './palette.js';
 
 export const WALL={lap:0,brick:1,stucco:2,batten:3,stone:4,shake:5,eifs:6,metal:7,tilt:8,block:9,concrete:10,panel:11};
 export const ROOF={shingle:0,tile:1,seam:2,membrane:3,gravel:4};
 export const ROOF_SET=[ROOFS.shingle,ROOFS.tile,ROOFS.seam,ROOFS.membrane,ROOFS.gravel];
-export const FINISH={paint:0,metal:1,bare:2,concrete:3,wood:4,dark:5,glass:6,lamp:7,balusters:8};
+export const FINISH={paint:0,metal:1,bare:2,concrete:3,wood:4,dark:5,glass:6,lamp:7,balusters:8,sign:9};
 export {rgb,linear};
 export const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 export const scale=(a,k)=>a.map(v=>v*k);
@@ -22,6 +23,11 @@ export function biomeGroup(b) {
   if (b==='northwest' || b==='alaska') return 'northwest';
   return 'midwest';
 }
+// How common each siding colour is (same order as WALLS.siding) under a warm brown roof, and under a grey or black one.
+const SIDING_WARM=[7,8,12,5,13,10,8,2,4,6,3,2,3,4,1,1],SIDING_COOL=[16,8,5,10,5,3,9,10,10,3,4,5,7,2,5,3];
+/** -1 grey .. 1 brown, of a linear colour. */
+export const warmth=c=>Math.max(-1,Math.min(1,((c[0]-c[2])/Math.max(.004,(c[0]+c[1]+c[2])/3)-.12)*3.2));
+const sidingWeights=w=>SIDING_WARM.map((v,i)=>v*(w*.5+.5)+SIDING_COOL[i]*(.5-w*.5));
 const CLADDING=(g,era)=>({
   florida:[['stucco',9],['lap',.8],['brick',.3]],
   desert:[['stucco',10],['block',.4]],
@@ -45,9 +51,12 @@ export const MODELS=7;
  */
 export function districtStyle(x,z,region,era,size=0) {
   const random=rng(hashPoint(Math.floor(x/240),Math.floor(z/240),91)),g=biomeGroup(region.biome);
+  // Builders of one neighbourhood shared a few colours: the common ones more often than the rest.
+  const common=[],weights=sidingWeights(random()*1.2-.6).map((v,i)=>[i,v]);
+  while (common.length<7) {const i=weighted(random,weights.filter(q=>!common.includes(q[0])));common.push(i);}
   const d={group:g,era,
-    roofs:several(random,4,ROOFS.shingle),tiles:several(random,3,ROOFS.tile),
-    siding:several(random,6,WALLS.siding),stucco:several(random,5,g==='florida'?WALLS.stuccoLight:WALLS.stucco),brick:several(random,3,WALLS.brick),
+    roofs:several(random,4,ROOFS.shingle.slice(0,15)),tiles:several(random,3,ROOFS.tile),
+    siding:common,stucco:several(random,5,g==='florida'?WALLS.stuccoLight:WALLS.stucco),brick:several(random,3,WALLS.brick),
     tileRoof:g==='florida'?(era==='new'?.5:.22):g==='desert'?(era==='old'?.25:.72):g==='california'?.4:g==='texas'?.03:0,
     flat:g==='desert'?(region.biome==='highdesert'?.5:.1):0,
     hip:{florida:.8,desert:.55,california:.45,texas:.65,south:.35,northeast:.14,northwest:.2,midwest:.22}[g],
@@ -69,34 +78,52 @@ export function districtStyle(x,z,region,era,size=0) {
       garage:(i+turn)%5,lintel:r()<.3,brow:r()<.25,front:['gable','none','gable','double','none'][(i*2+turn)%5],
       shutters:clad!=='stucco' && r()<({northeast:.45,south:.4,midwest:era==='old'?.12:.3}[g] ?? .05),
       muntins:r()<muntins,upperWindow:['hung','slider','casement','hung'][i%4],living:i%2?'pair':'triple',
-      deep:r()<.18,tile:r()<d.tileRoof,seam:r()<(g==='florida' || g==='northwest'?.05:.012),
+      deep:r()<.07,tile:r()<d.tileRoof,seam:r()<(g==='florida' || g==='northwest'?.05:.012),
       darkTrim:(g==='midwest' && era==='mid' || g==='northwest' || g==='desert') && r()<.3,tone:i};
   });
   return d;
 }
 
 /** Finishes of one house. `random` must be its finish stream: nothing else may draw from it. */
-export function houseStyle(district,model,random,{storeys=1,roofSeen=null}={}) {
-  const g=district.group,m=model,main=m.clad,i=m.tone;
-  const siding=k=>WALLS.siding[district.siding[(k+i)%district.siding.length]];
+export function houseStyle(district,model,random,{storeys=1,roofSeen=null,mapped=null,painted=null}={}) {
+  const g=district.group,m=model,main=mapped?.clad ?? m.clad,i=m.tone;
+  // What is on the roof goes with what is on the walls.
+  const w=roofSeen?sidingWeights(warmth(roofSeen)):sidingWeights(0),lean=random(),order=district.siding.slice().sort((a,b)=>w[b]-w[a] || a-b);
+  const siding=k=>k>=2?WALLS.siding[district.siding[(k+i)%district.siding.length]]:WALLS.siding[weightedAt(order.map(q=>[q,w[q]]),(lean+k*.37+i*.13)%1)];
   const brick=k=>g==='texas' && k%2?WALLS.brickTan[(k+i)%WALLS.brickTan.length]:WALLS.brick[district.brick[(k+i)%district.brick.length]];
   const stuccos=g==='florida'?WALLS.stuccoLight:WALLS.stucco;
   const shift=Math.floor(random()*3);
-  const wall=main==='brick'?brick(shift):main==='stucco' || main==='block'?stuccos[district.stucco[(shift+i)%district.stucco.length]]:
+  const plain=main==='brick'?brick(shift):main==='stucco' || main==='block'?stuccos[district.stucco[(shift+i)%district.stucco.length]]:
     m.deep?WALLS.sidingDeep[(i+shift)%WALLS.sidingDeep.length]:siding(shift);
+  const wall=mapped?.colour?nearest(main==='brick'?[...WALLS.brick,...WALLS.brickTan]:main==='stucco' || main==='block'?[...WALLS.stucco,...WALLS.stuccoLight]:main==='stone'?WALLS.stone:[...WALLS.siding,...WALLS.sidingDeep],mapped.colour):plain;
   const stone=WALLS.stone[(i+shift)%WALLS.stone.length];
   const wainscot=m.wainscot?{code:WALL[m.wainscot],colour:m.wainscot==='brick'?brick(shift+1):stone,height:storeys===1.5?1.24:m.high?2.62:.95}:null;
   const gable=m.gableClad?{code:WALL[m.gableClad],colour:main==='brick'?siding(shift+2):wall}:null;
   const accent=m.upper && storeys>=2?{code:WALL.lap,colour:siding(shift+3),from:1}:null;
-  const roofCode=m.tile?ROOF.tile:m.seam?ROOF.seam:ROOF.shingle;
+  // In tile country the picture says which roofs are clay or concrete tile: pale or red ones are, near-black ones are not.
+  const shown=roofSeen && district.tileRoof>.15?(luminance(roofSeen)>.17 || luminance(roofSeen)>.075 && warmth(roofSeen)>.45?true:luminance(roofSeen)<.05?false:null):null;
+  // Blue and green roofs are painted metal, whatever the model says.
+  const roofCode=painted?ROOF.seam:(shown ?? m.tile)?ROOF.tile:m.seam?ROOF.seam:ROOF.shingle;
   const allowed=roofCode===ROOF.shingle?district.roofs:roofCode===ROOF.tile?district.tiles:null,entries=ROOF_SET[roofCode];
-  const roof=roofSeen?nearest(entries,roofSeen,allowed):entries[allowed?allowed[(i+shift)%allowed.length]:(i+shift)%entries.length];
+  const roof=painted?painted:roofSeen?nearest(entries,roofSeen):entries[allowed?allowed[(i+shift)%allowed.length]:(i+shift)%entries.length];
   const trim=m.darkTrim?TRIM_DARK[(i+shift)%TRIM_DARK.length]:TRIM[i%TRIM.length];
   const frame=m.darkTrim && i%2?trim:random()<.12?rgb('#3a3733'):g==='desert' && i%3===0?rgb('#8d7f6d'):TRIM[(i+1)%TRIM.length];
   const garage=luminance(wall)>.45 || random()<.7?TRIM[(i+2)%TRIM.length]:wall;
   return {main,code:WALL[main],wall,accent,wainscot,gable,roofCode,roof,trim,frame,door:DOORS[Math.floor(random()*DOORS.length)],garage,
     shutters:m.shutters?SHUTTERS[(i+shift)%SHUTTERS.length]:null,foundation:WALLS.foundation[i%3],muntins:m.muntins,
     metalGutter:mix(trim,rgb('#d9d6cf'),.3),stone,model:m};
+}
+
+const weightedAt=(entries,t)=>{
+  let r=t*entries.reduce((s,q)=>s+q[1],0);
+  for (const [v,k] of entries) if ((r-=k)<=0) return v;
+  return entries[0][0];
+};
+/** Cladding and colour the map states, or null. */
+export function mappedWall(b) {
+  const m=String(b.facadeMaterial ?? ''),clad=/brick/.test(m)?'brick':/stucco|plaster|adobe/.test(m)?'stucco':/stone|marble|limestone/.test(m)?'stone':/wood|timber|vinyl|siding|clapboard|shingle/.test(m)?'lap':/block|concrete|cement/.test(m)?'block':null;
+  const colour=/^#[\da-f]{6}$/i.test(b.facadeColor ?? '')?rgb(b.facadeColor):null;
+  return clad || colour?{clad,colour}:null;
 }
 
 /** Palette entry nearest to what imagery shows of a roof. */
@@ -106,6 +133,9 @@ export const fitRoof=(seen,code)=>nearest(ROOF_SET[code],seen);
 export function roofSample(tile,ring,insideFn,box) {
   const im=tile.imagery;
   if (!im) return null;
+  // The picture's own tint and exposure: pavement in this block stands for an ordinary grey.
+  const figures=im.ndvi?readEvidence(tile)?.stats((box[0]+box[2])/2,(box[1]+box[3])/2):null,cast=figures?.known===false || !figures?.cast?[1,1,1]:figures.cast;
+  const gain=figures?.known===false || !figures?.light?.62:Math.max(.64,Math.min(.82,.158/Math.max(.05,linear(figures.light/255))));
   const step=Math.max(1.1,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/160)),found=[];
   let seen=0;
   for (let z=box[1]+step/2;z<box[3];z+=step) for (let x=box[0]+step/2;x<box[2];x+=step) {
@@ -121,8 +151,8 @@ export function roofSample(tile,ring,insideFn,box) {
   if (found.length<6 || found.length<seen*.12) return null;
   found.sort((a,b)=>a[3]-b[3]);
   const band=found.slice(Math.floor(found.length*.4),Math.ceil(found.length*.8)),sum=[0,0,0];
-  for (const c of band) for (let k=0;k<3;k++) sum[k]+=linear(c[k]/255)/band.length;
-  return sum.map(v=>Math.max(.006,(v-.012)*.62));
+  for (const c of band) for (let k=0;k<3;k++) sum[k]+=linear(Math.min(255,c[k]*Math.sqrt(cast[k]))/255)/band.length;
+  return sum.map(v=>Math.max(.006,(v-.012)*gain));
 }
 
 const from=(random,entries)=>pick(random,entries);

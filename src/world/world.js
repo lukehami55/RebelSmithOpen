@@ -6,15 +6,15 @@ import {sampleSurface} from './surface-index.js';
 import {createWaterQuery} from './water-query.js';
 
 export const TILE=256;
-const GROUND=new Set(['ground','street','deck','lot','driveAsphalt','driveConcrete','sidewalk','gutter','curb','trail','bed','concrete']);
+const GROUND=new Set(['ground','street','deck','lot','driveAsphalt','driveConcrete','sidewalk','gutter','curb','trail','bed','concrete','ballast']);
 
 // What the player feels underfoot, from the material drawn there.
-const SURFACE={street:'road',deck:'road',gutter:'road',lot:'parking',driveAsphalt:'driveway',driveConcrete:'driveway',trail:'path',bed:'water',poolShell:'water',waterDock:'path',curb:'sidewalk',recSurface:'sidewalk'};
+const SURFACE={street:'road',deck:'road',gutter:'road',lot:'parking',driveAsphalt:'driveway',driveConcrete:'driveway',trail:'path',bed:'water',bedDeep:'water',poolShell:'water',waterDock:'path',curb:'sidewalk',recSurface:'sidewalk'};
 
 // Hit points of things that can be knocked down.
 const TOUGHNESS={'sign.stop':30,'sign.street':30,'sign.speed':30,'sign.bus':30,mailbox:25,hydrant:60,'lamp.residential':90,bin:20,bench:40};
 
-const ORDER={water:1,recPaint:1,paint:2,recFabric:2};
+const ORDER={water:1,waterDeep:1,recPaint:1,paint:2,recFabric:2};
 
 export class World {
   /** options: {scene, renderer, ground (materials), materials (other), instancer, radius} */
@@ -215,7 +215,7 @@ export class World {
     const {lanes=[],links=[]}=tile.meta;
     const {byId}=this.network;
     for (const lane of [...lanes,...links]) {
-      lane.points=lane.points.map(([x,z])=>[x,NaN,z]);
+      lane.points=lane.points.map(([x,z,y])=>[x,y ?? NaN,z]);
       lane.next ??=[];
       lane.control ??='none';
       lane.tile=tile.key;
@@ -310,16 +310,7 @@ export class World {
   coverAt(x,z) {
     const tile=this.tileAt(x,z);
     if (!tile) return null;
-    const {data,size,bounds}=tile.cover,cell=(bounds[2]-bounds[0])/size;
-    const i=Math.max(0,Math.min(size-1,Math.floor((x-bounds[0])/cell))),j=Math.max(0,Math.min(size-1,Math.floor((z-bounds[1])/cell)));
-    const a=(j*size+i)*4,b=a+size*size*4,c=b+size*size*4;
-    if (data[c+2]<128) return null;
-    let best=0,at=-1;
-    for (let k=0;k<4;k++) {
-      if (data[a+k]>best) {best=data[a+k];at=k;}
-      if (data[b+k]>best) {best=data[b+k];at=4+k;}
-    }
-    return {tint:this.ground.turf(data[c]/255,at),class:[1,6,2,3,0,this.region?.arid?4:0,0,5][at] ?? 0};
+    return this.ground.coverAt(tile.cover,x,z,this.region?.arid);
   }
 
   colliders(x,z,r) {

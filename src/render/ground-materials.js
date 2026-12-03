@@ -2,26 +2,28 @@
 // map says which kit applies where (see gen/ground/cover.js). Detail scans fade
 // to each material's own mean with distance, so nothing shifts on approach.
 import * as THREE from 'three';
+import {marksAt} from '../gen/vegetation/ground-marks.js';
 
 // Linear reflectances. parched..lush for turf; one value for the rest.
 const PALETTES={
-  default:{lush:[.112,.142,.052],parched:[.25,.215,.115],rough:[.098,.112,.042],forest:[.062,.05,.031],soil:[.135,.1,.066],gravel:[.27,.25,.22],sand:[.43,.38,.28],crop:[.085,.125,.032]},
-  desert:{lush:[.12,.148,.055],parched:[.25,.2,.12],rough:[.2,.165,.1],forest:[.16,.12,.08],soil:[.27,.19,.125],gravel:[.33,.265,.2],sand:[.44,.35,.24],crop:[.1,.13,.04]},
-  southeast:{lush:[.105,.142,.048],parched:[.22,.2,.095],rough:[.09,.115,.038],forest:[.095,.06,.035],soil:[.23,.115,.066],gravel:[.28,.25,.21],sand:[.46,.41,.32],crop:[.085,.125,.03]},
-  florida:{lush:[.112,.148,.05],parched:[.24,.22,.12],rough:[.1,.125,.045],forest:[.085,.07,.04],soil:[.2,.17,.12],gravel:[.34,.32,.28],sand:[.55,.5,.41],crop:[.09,.13,.035]},
-  california:{lush:[.115,.145,.052],parched:[.27,.215,.11],rough:[.22,.18,.09],forest:[.09,.07,.042],soil:[.2,.15,.1],gravel:[.29,.26,.22],sand:[.45,.39,.29],crop:[.09,.125,.035]},
-  northwest:{lush:[.092,.135,.046],parched:[.2,.185,.09],rough:[.075,.11,.036],forest:[.05,.044,.028],soil:[.1,.077,.052],gravel:[.23,.22,.2],sand:[.38,.35,.28],crop:[.08,.12,.032]},
-  mountain:{lush:[.115,.142,.056],parched:[.245,.21,.12],rough:[.15,.145,.075],forest:[.085,.064,.04],soil:[.2,.15,.1],gravel:[.3,.27,.235],sand:[.4,.34,.25],crop:[.09,.125,.035]},
+  default:{lush:[.112,.142,.052],parched:[.25,.215,.115],rough:[.098,.112,.042],forest:[.062,.05,.031],soil:[.135,.1,.066],gravel:[.27,.25,.22],sand:[.43,.38,.28],crop:[.085,.125,.032],bed:[.098,.062,.04]},
+  desert:{lush:[.12,.148,.055],parched:[.25,.2,.12],rough:[.2,.165,.1],forest:[.16,.12,.08],soil:[.27,.19,.125],gravel:[.33,.265,.2],sand:[.44,.35,.24],crop:[.1,.13,.04],bed:[.33,.235,.165]},
+  southeast:{lush:[.105,.142,.048],parched:[.22,.2,.095],rough:[.09,.115,.038],forest:[.095,.06,.035],soil:[.23,.115,.066],gravel:[.28,.25,.21],sand:[.46,.41,.32],crop:[.085,.125,.03],bed:[.135,.07,.036]},
+  florida:{lush:[.112,.148,.05],parched:[.24,.22,.12],rough:[.1,.125,.045],forest:[.085,.07,.04],soil:[.2,.17,.12],gravel:[.34,.32,.28],sand:[.55,.5,.41],crop:[.09,.13,.035],bed:[.13,.078,.045]},
+  california:{lush:[.115,.145,.052],parched:[.27,.215,.11],rough:[.22,.18,.09],forest:[.09,.07,.042],soil:[.2,.15,.1],gravel:[.29,.26,.22],sand:[.45,.39,.29],crop:[.09,.125,.035],bed:[.115,.074,.047]},
+  northwest:{lush:[.092,.135,.046],parched:[.2,.185,.09],rough:[.075,.11,.036],forest:[.05,.044,.028],soil:[.1,.077,.052],gravel:[.23,.22,.2],sand:[.38,.35,.28],crop:[.08,.12,.032],bed:[.07,.044,.03]},
+  mountain:{lush:[.115,.142,.056],parched:[.245,.21,.12],rough:[.15,.145,.075],forest:[.085,.064,.04],soil:[.2,.15,.1],gravel:[.3,.27,.235],sand:[.4,.34,.25],crop:[.09,.125,.035],bed:[.125,.085,.055]},
 };
 PALETTES.highdesert=PALETTES.desert;PALETTES.south=PALETTES.southeast;PALETTES.hawaii=PALETTES.florida;PALETTES.plains=PALETTES.mountain;
 export const paletteFor=biome=>PALETTES[biome] ?? PALETTES.default;
-const NAMES=['lush','parched','rough','forest','soil','gravel','sand','crop'];
+const NAMES=['lush','parched','rough','forest','soil','gravel','sand','crop','bed'];
 
 const PARS=/* glsl */`
 varying vec3 vGround;
 uniform mediump sampler2DArray cover;
 uniform vec4 coverBox; // west, north, 1/width, 1/height
-uniform vec3 pal[8];   // lush parched rough forest soil gravel sand crop
+uniform vec3 pal[9];   // lush parched rough forest soil gravel sand crop bed
+uniform float coverMarks; // texels across, 0 where the cover has no marks layer
 uniform mediump sampler2DArray detailColor;
 uniform mediump sampler2DArray detailNormal;
 vec2 gDx,gDy;float gNear;
@@ -41,7 +43,8 @@ vec3 detail(vec2 w,float scale,float layer){
     b=textureGrad(detailColor,vec3(m*w/(scale*1.63)+.37,layer),m*gDx/(scale*1.63),m*gDy/(scale*1.63)).rgb;
   }
   vec3 c=mix(a,b,k);
-  return c*c*4.;
+  c*=c*4.;
+  return mix(vec3(dot(c,vec3(.3,.59,.11))),c,.4);
 }
 vec3 detailSlope(vec2 w,float scale,float layer){return gNear>0.?textureGrad(detailNormal,vec3(w/scale,layer),gDx/scale,gDy/scale).xyz*2.-1.:vec3(0.,0.,1.);}
 `;
@@ -51,26 +54,82 @@ const KINDS={
   ground:{range:[70,240],body:/* glsl */`
     // Break class outlines with blade-scale noise so kits interlock instead of blurring.
     vec2 j=w+(vec2(gNoise(w*1.7),gNoise(w*1.7+31.))-.5)*1.1*mix(1.,0.,f);
-    vec4 A=coverAt(j,0.),B=coverAt(j,1.);
-    float lushness=coverAt(w,2.).r;
-    float macro=gFbm(w*.06),patchy=gFbm(w*.31+5.);
-    float wet=clamp(lushness*1.15-.06+(patchy-.5)*.3,0.,1.);
-    vec3 turf=mix(pal[1],pal[0],smoothstep(.05,.6,wet));
-    vec3 dryTurf=mix(pal[1],pal[0],smoothstep(.3,1.,wet)*.4);
-    vec3 cLawn=turf*mix(.9,1.1,macro),cDry=dryTurf*mix(.86,1.1,macro),cRough=mix(pal[2],pal[0],wet*.35)*mix(.82,1.12,patchy),cForest=pal[3]*mix(.75,1.15,patchy);
-    vec3 cSoil=pal[4]*mix(.85,1.12,patchy),cGravel=pal[5]*mix(.9,1.08,patchy),cSand=pal[6]*mix(.92,1.06,macro),cCrop=pal[7];
+    vec4 A=coverAt(j,0.),B=coverAt(j,1.),C=coverAt(w,2.);
+    float macro=gFbm(w*.06),patchy=gFbm(w*.31+5.),broad=gFbm(w*.013+17.);
+    // Dry patches: the read condition shifted by noise at three scales, so their edges wander like real ones.
+    float wet=clamp(C.r*1.1-.03+(patchy-.5)*.3+(macro-.5)*.2,0.,1.);
+    vec3 turf=mix(pal[1],mix(mix(pal[1],pal[0],.62)*vec3(1.04,1.,.9),pal[0],smoothstep(.42,.8,wet)),smoothstep(.12,.5,wet));
+    vec3 dryTurf=mix(pal[1],turf,.3);
+    float strawy=smoothstep(.45,.75,gFbm(w*.19+9.)),clump=gFbm(w*.8+2.);
+    vec3 cLawn=turf*mix(.88,1.12,macro)*mix(.94,1.06,broad),cDry=dryTurf*mix(.86,1.1,macro);
+    vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet))*mix(.72,1.2,clump)*mix(.92,1.08,broad);
+    vec3 cForest=mix(pal[3],mix(pal[3],pal[2],.6),smoothstep(.52,.74,clump)*.75)*mix(.72,1.2,patchy);
+    vec3 cSoil=pal[4]*mix(.82,1.14,patchy),cGravel=pal[5]*mix(.88,1.1,patchy)*mix(.95,1.05,macro),cSand=pal[6]*mix(.9,1.07,macro),cCrop=pal[7]*mix(.85,1.15,macro);
+    // Crop rows run with the section lines of the country.
+    if (B.w>.02) {
+      vec2 field=floor(w/402.);
+      float along=gHash(field+3.)<.5?w.x:w.y,fine=max(abs(gDx.x)+abs(gDy.x),abs(gDx.y)+abs(gDy.y));
+      cCrop=mix(cCrop,pal[4],(.5+.5*sin(along*8.27))*.55*(1.-smoothstep(.12,.34,fine)))*(1.-.16*smoothstep(.93,.99,sin(along*.5236))*(1.-smoothstep(.6,2.,fine)));
+    }
     float total=max(.001,dot(A,vec4(1.))+dot(B,vec4(1.)));
     A/=total;B/=total;
+    // Mowing leaves faint stripes; each lawn its own way.
+    if (A.x>.3 && range<70.) {
+      vec2 lawn=w/38.,id=floor(lawn),at=fract(lawn);
+      float a=gHash(id+11.)*3.1416,s=dot(w,vec2(cos(a),sin(a)))*2.9,edge=at.x*(1.-at.x)*at.y*(1.-at.y)*16.;
+      cLawn*=1.+.045*sin(s)*smoothstep(.1,.5,edge)*smoothstep(.35,.7,wet)*(1.-smoothstep(28.,66.,range))*step(.4,gHash(id+5.));
+    }
     flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
+    float bed=0.,bare=0.,feet=0.,needle=0.;
+    if (coverMarks>0.) {
+      float px=max(length(gDx),length(gDy)),edgeD=(C.b*255.-128.)/32.;
+      // Planting beds: mulch with a cut edge.
+      float bd=coverAt(w,3.).a*3.-1.5+(gNoise(w*3.1)-.5)*.14;
+      bed=smoothstep(-max(.035,px*.7),max(.035,px*.7),bd);
+      if (range<150.) {
+        float close=1.-smoothstep(105.,150.,range);
+        // Along curbs and walks: a thin trodden line, then turf that leans over it.
+        bare=smoothstep(.3,.02,edgeD+(gNoise(w*5.3)-.5)*.2)*(A.x+A.y+A.z*.6)*close*.42;
+        // Round every trunk: what falls there, what is spread there, and the shade at its foot.
+        vec2 tx=(w-coverBox.xy)*coverBox.zw*coverMarks;
+        ivec2 ij=ivec2(clamp(floor(tx),vec2(0.),vec2(coverMarks-1.)));
+        vec4 m=texelFetch(cover,ivec3(ij,3),0);
+        float code=floor(m.b*255.+.5);
+        if (code>0.) {
+          vec2 centre=(vec2(ij)+.5)/(coverBox.zw*coverMarks)+coverBox.xy+(floor(m.rg*255.+.5)-128.)/32.,rim=min(tx-4.,coverMarks-4.-tx);
+          float d=distance(w,centre),kind=floor((code-1.)/51.),r=(mod(code-1.,51.)+1.)*.05,inTile=smoothstep(0.,.8,min(rim.x,rim.y))*close;
+          vec2 spoke=normalize(w-centre+1e-4);
+          float ragged=r*(1.+(kind>3.5?.1:.5)*(gNoise(spoke*2.7+centre*3.)-.5))+(gNoise(w*2.6)-.5)*(kind>3.5?.08:.34);
+          float soft=kind>3.5?.05:kind<.5?.1:.34*r;
+          float ring=smoothstep(ragged+soft,ragged-soft,d)*inTile;
+          if (kind>3.5) bed=max(bed,ring);
+          else if (kind>2.5) needle=ring*.86;
+          else if (kind>1.5) {bare=max(bare,ring*.5);feet=ring*.6;}
+          else if (kind>.5) bare=max(bare,ring*.8);
+          else bare=max(bare,ring*.35);
+          // Contact: the ground darkens into the foot.
+          flatColor*=1.-.5*exp(-max(0.,d-.16)*3.2)*inTile;
+        }
+      }
+      flatColor=mix(flatColor,mix(pal[3]*1.15,cSoil,.35),feet);
+      flatColor=mix(flatColor,cSoil*.82,bare);
+      flatColor=mix(flatColor,pal[3]*vec3(1.75,1.28,.9)*mix(.85,1.15,clump),needle);
+      flatColor=mix(flatColor,pal[8]*mix(.8,1.18,clump),bed);
+      // The edge is cut a little below the turf.
+      flatColor*=1.-.3*smoothstep(.12,.0,abs(bd))*(1.-smoothstep(20.,60.,range));
+    }
     if (f<1.) {
       vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec3(1.),grain=vec3(1.);
+      float green=(1.-bed)*(1.-needle)*(1.-bare);
       if (A.x+A.y+A.z+B.w>.02) blades=detail(w,1.55,0.);
       if (A.y+A.z>.02) worn=mix(blades,detail(w,2.4,1.),.6);
-      if (A.w>.02) litter=detail(w,1.7,4.);
-      if (B.x+B.y>.02) grit=detail(w,1.9,2.);
+      if (A.w+bed+needle>.02) litter=detail(w,1.7,4.);
+      if (B.x+B.y+bare>.02) grit=detail(w,1.9,2.);
       if (B.z>.02) grain=detail(w,2.2,3.);
-      near=cLawn*blades*A.x+cDry*worn*A.y+cRough*worn*A.z+cForest*litter*A.w+cSoil*grit*B.x+cGravel*grit*B.y+cSand*grain*B.z+cCrop*blades*B.w;
-      slope=detailSlope(w,1.55,0.)*(A.x+A.y+A.z+B.w)+detailSlope(w,1.9,2.)*(A.w+B.x+B.y+B.z);
+      vec3 grown=blades*A.x+worn*(A.y+A.z)+litter*A.w+grit*(B.x+B.y)+grain*B.z+blades*B.w;
+      grown=mix(mix(mix(grown,grit,bare),litter,needle),litter,bed);
+      near=flatColor*grown;
+      slope=detailSlope(w,1.55,0.)*(A.x+A.y+A.z+B.w)*green+detailSlope(w,1.9,2.)*(A.w+B.x+B.y+B.z+1.-green);
     }`},
   street:{range:[90,300],body:/* glsl */`
     float age=coverAt(w,2.).g,drift=gFbm(w*.035);
@@ -107,16 +166,31 @@ const KINDS={
       near=flatColor*mix(.92,1.05,gFbm(w*2.1))*mix(vec3(1.),detail(w,2.,6.),.8);
       slope=detailSlope(w,2.,6.)*vec3(.4,.4,1.);
     }`},
+  ballast:{range:[60,220],body:/* glsl */`
+    flatColor=vec3(1.,.96,.9)*mix(.15,.2,gFbm(w*.3));
+    if (f<1.) {near=flatColor*detail(w,.95,2.)*mix(.85,1.1,gNoise(w*6.));slope=detailSlope(w,.95,2.);}`},
   trail:{range:[60,200],body:/* glsl */`
     flatColor=vec3(1.,.985,.96)*mix(.075,.115,gFbm(w*.1+4.));
     if (f<1.) {near=flatColor*detail(w,1.1,5.);slope=detailSlope(w,1.1,5.)*vec3(.6,.6,1.);}`},
   bed:{range:[60,200],body:/* glsl */`
-    flatColor=vec3(.06,.062,.045);
-    if (f<1.) near=flatColor*detail(w,2.,2.);`},
+    vec4 A=coverAt(w,0.),B=coverAt(w,1.);
+    float total=max(.001,dot(A,vec4(1.))+dot(B,vec4(1.))),patchy=gFbm(w*.31+5.);
+    B/=total;
+    flatColor=mix(vec3(.085,.078,.052),pal[6]*.82*B.z+pal[5]*.62*B.y+pal[4]*.72*B.x,clamp(B.x+B.y+B.z,0.,1.))*mix(.8,1.12,patchy);
+    if (f<1.) near=flatColor*detail(w,2.,B.z>.5?3.:2.);`},
 };
 // Kinds whose finish does not depend on a tile's cover map share one material.
-const FIXED=new Set(['concrete','gutter','trail','bed','driveAsphalt','driveConcrete']);
+const FIXED=new Set(['ballast','concrete','gutter','trail','driveAsphalt','driveConcrete']);
 
+// Layer 2 alpha holds the distance to the waterline: damp ground darkens toward it and the bed stays dark.
+const WET=/* glsl */`
+    float shoreD=(coverAt(w,2.).a*255.-128.)/16.;
+    if (shoreD<5.) {
+      float damp=1.-smoothstep(.1,1.5+gFbm(w*.35)*2.2,shoreD);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.56,.53,.5),damp);
+      // A thin line of drift where the water last stood.
+      diffuseColor.rgb*=1.-.28*smoothstep(.2,.0,abs(shoreD-1.1-(gNoise(w*.6)-.5)*1.3))*smoothstep(.42,.6,gNoise(w*2.3));
+    }`;
 const fragment=kind=>/* glsl */`
   {
     vec2 w=vGround.xz;
@@ -125,6 +199,7 @@ const fragment=kind=>/* glsl */`
     vec3 near=vec3(.2),flatColor=vec3(.2),slope=vec3(0.,0.,1.);
     ${KINDS[kind].body}
     diffuseColor.rgb*=f<1.?mix(near,flatColor,f):flatColor;
+    ${kind==='ground' || kind==='bed'?WET:''}
     groundSlope=slope.xy*gNear;
   }
 `;
@@ -144,11 +219,11 @@ export function groundProgram(program,kind) {
 /** source: {key, cover: texture|null, bounds} of the tile; null for fixed kinds. */
 export function createGroundMaterials(textures) {
   const cache=new Map();
-  const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,0]),1,1,3);
+  const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
   blank.needsUpdate=true;
   const shared={detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
   function build(kind,source) {
-    const uniforms={...shared,cover:{value:source?.cover ?? blank},
+    const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
     const material=new THREE.MeshLambertMaterial();
     if (kind==='curb') {material.polygonOffset=true;material.polygonOffsetFactor=-1;material.polygonOffsetUnits=-2;}
@@ -179,12 +254,39 @@ export function createGroundMaterials(textures) {
   paint.name='ground.paint';
   return {
     paint,uniforms:shared,
-    /** The turf colour the shader settles to, for things that grow out of it. */
+    /** The turf colour the shader settles to, for things that grow out of it. cls: cover channel (0 lawn, 1 dry, 2 rough, 3 forest ...). */
     turf(lushness,cls) {
-      const p=shared.pal.value,s=(e0,e1,v)=>{const t=Math.max(0,Math.min(1,(v-e0)/(e1-e0)));return t*t*(3-2*t);};
-      const wet=Math.max(0,Math.min(1,lushness*1.15-.06)),k=cls===1?s(.3,1,wet)*.4:s(.05,.6,wet),base=cls===2?p[2]:cls===3?p[3]:null;
-      if (base) return [base.x,base.y,base.z].map((v,i)=>v*(cls===2?1-wet*.35:1)+(cls===2?[p[0].x,p[0].y,p[0].z][i]*wet*.35:0));
-      return [p[1].x+(p[0].x-p[1].x)*k,p[1].y+(p[0].y-p[1].y)*k,p[1].z+(p[0].z-p[1].z)*k];
+      const p=shared.pal.value.map(v=>[v.x,v.y,v.z]),s=(e0,e1,v)=>{const t=Math.max(0,Math.min(1,(v-e0)/(e1-e0)));return t*t*(3-2*t);},mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k);
+      const wet=Math.max(0,Math.min(1,lushness*1.1-.03)),mid=mix(p[1],p[0],.62).map((v,i)=>v*[1.04,1,.9][i]);
+      const turf=mix(p[1],mix(mid,p[0],s(.42,.8,wet)),s(.12,.5,wet));
+      if (cls===1) return mix(p[1],turf,.3);
+      if (cls===2) return mix(mix(p[2],p[0],wet*.3),p[1].map(v=>v*.8),.16*(1.15-wet));
+      if (cls===3) return mix(p[3],p[2],.2);
+      return turf;
+    },
+    /** What grows at a point of a tile: {tint:[r,g,b] linear, class} in the grass kit's classes, or null off open ground. */
+    coverAt(cover,x,z,arid=false) {
+      const {data,size,bounds}=cover,cell=(bounds[2]-bounds[0])/size;
+      const i=Math.max(0,Math.min(size-1,Math.floor((x-bounds[0])/cell))),j=Math.max(0,Math.min(size-1,Math.floor((z-bounds[1])/cell)));
+      const a=(j*size+i)*4,b=a+size*size*4,c=b+size*size*4;
+      if (data[c+2]<128) return null;
+      let best=0,at=-1;
+      for (let k=0;k<4;k++) {
+        if (data[a+k]>best) {best=data[a+k];at=k;}
+        if (data[b+k]>best) {best=data[b+k];at=4+k;}
+      }
+      const tint=this.turf(data[c]/255,at);
+      let cls=[1,6,2,3,0,arid?4:0,0,5][at] ?? 0;
+      const {bed,trunk,edge}=marksAt(cover,x,z);
+      if (bed>-.05) cls=0;
+      else if (trunk) {
+        const bare=[0,.12,.8,.5,.75,.97][trunk.kind]*trunk.r;
+        if (trunk.d<bare) cls=0;
+        // What the mower cannot reach stands taller.
+        else if ((cls===1 || cls===6) && trunk.d<bare+.42 && trunk.kind!==5) cls=7;
+      }
+      if (cls===1 && edge<.3) cls=8;
+      return {tint,class:cls};
     },
     setRegion(biome) {const p=paletteFor(biome);NAMES.forEach((n,i)=>shared.pal.value[i].set(...p[n]));},
     get(kind,source) {

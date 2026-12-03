@@ -3,12 +3,14 @@
 import {hashPoint,rng} from '../../core/rng.js';
 import {boundsOf,boxInside,boxesOverlap,cut,depthInside,grow,insideShape,makeFrame,yawX,yawZ,areaOf} from './geometry.js';
 import {schemeFor} from './read-playground.js';
+import {runFence} from './fence.js';
 import {planStructure,structurePieces} from './plan-structure.js';
 
 /** Stand-alone pieces: half sizes of the body and the clear use zone round it. */
 export const PLAY={
   swing:{hu:1.75,hv:1.1,zone:[.9,2.4]},monkeyBars:{hu:.55,hv:1.6,zone:[1.4,1.4]},dome:{hu:1.8,hv:1.8,zone:[1.5,1.5]},netTower:{hu:2.1,hv:2.1,zone:[1.4,1.4]},
   spinner:{hu:1.1,hv:1.1,zone:[1.6,1.6]},springRider:{hu:.4,hv:.6,zone:[1,1]},seesaw:{hu:.35,hv:1.65,zone:[1.1,1.1]},balanceBeam:{hu:.2,hv:1.3,zone:[1,1]},
+  basketSwing:{hu:1.85,hv:1.1,zone:[.9,2.2]},boulder:{hu:1.05,hv:.9,zone:[1.3,1.3]},music:{hu:.75,hv:.15,zone:[.8,.8]},
   sandbox:{hu:1.6,hv:1.6,zone:[.7,.7]},playHouse:{hu:1.0,hv:.95,zone:[.9,.9]},
 };
 
@@ -17,8 +19,8 @@ export function program(area,random) {
   const list=[];
   if (area<110) list.push(['structure',random()<.5?2:3],['springRider'],['swing',1]);
   else if (area<260) list.push(['structure',4],['swing',1],['springRider'],['spinner'],['springRider']);
-  else if (area<520) list.push(['structure',5],['swing',2],['structure',2,true],['dome'],['spinner'],['springRider'],['seesaw'],['springRider']);
-  else list.push(['structure',6],['swing',2],['structure',3,true],['netTower'],['monkeyBars'],['spinner'],['dome'],['seesaw'],['sandbox'],['springRider'],['springRider'],['playHouse'],['swing',1],['balanceBeam']);
+  else if (area<520) list.push(['structure',5],['swing',2],['structure',2,true],['dome'],['spinner'],['springRider'],['seesaw'],['springRider'],['boulder']);
+  else list.push(['structure',6],['swing',2],['structure',3,true],['netTower'],['monkeyBars'],['spinner'],['dome'],['seesaw'],['sandbox'],['springRider'],['springRider'],['playHouse'],['basketSwing'],['boulder'],['music'],['swing',1],['balanceBeam']);
   return list;
 }
 
@@ -33,10 +35,22 @@ export function slotFor(blob,random) {
   return [['springRider','springRider','seesaw'][Math.floor(random()*3)]];
 }
 
+const looseFill=f=>/chips|sand|gravel/.test(f);
+/** Where along a closed ring (0..1) it comes nearest a point. */
+function nearestAlong(ring,p) {
+  let total=0,best=[Infinity,0];
+  for (let i=0;i<ring.length;i++) {
+    const a=ring[i],b=ring[(i+1)%ring.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]),t=Math.max(0,Math.min(1,((p.x-a[0])*(b[0]-a[0])+(p.z-a[1])*(b[1]-a[1]))/(l*l || 1))),d=Math.hypot(a[0]+(b[0]-a[0])*t-p.x,a[1]+(b[1]-a[1])*t-p.z);
+    if (d<best[0]) best=[d,total+l*t];
+    total+=l;
+  }
+  return Math.max(.02,Math.min(.98,best[1]/total));
+}
+
 const MAPPED={swing:['swing',1],slide:['structure',2],climbingframe:['dome'],seesaw:['seesaw'],springy:['springRider']};
 
 export function planPlayground(obs) {
-  const {shape,frame,area}=obs,random=rng(hashPoint(frame.x,frame.z,61)),scheme=schemeFor(obs.hues,random());
+  const {shape,frame,area}=obs,random=rng(hashPoint(frame.x,frame.z,61)),scheme=schemeFor(obs.hues,random(),obs.region);
   const plants=obs.zones.filter(z=>!z.finish).map(z=>z.shape),slabs=obs.zones.filter(z=>z.finish==='concrete').map(z=>z.shape),open=plants.length?cut(shape,...plants).filter(s=>areaOf(s)>25):[shape];
   const room=(open.length?open:[shape]).slice().sort((a,b)=>areaOf(b)-areaOf(a)),safe=room.flatMap(s=>slabs.length?cut(s,...slabs):[s]).flatMap(s=>grow(s,-.55)).filter(s=>areaOf(s)>12);
   const pieces=[],placed=[],used=safe.reduce((s,q)=>s+areaOf(q),0),warm=obs.region.arid || ['florida','california','texas','hawaii'].includes(obs.region.biome),shade=warm && random()<.6;
@@ -63,7 +77,7 @@ export function planPlayground(obs) {
       if (d>reach) break;
       for (const [ux,uz] of axes) {
         const b=make(x,z,ux,uz);
-        if (fits(b.body,b.zone)) {placed.push({...b.body,zone:b.zone});pieces.push(...b.pieces());return true;}
+        if (fits(b.body,b.zone)) {placed.push({...b.body,zone:b.zone});const id=`set${placed.length}`;pieces.push(...b.pieces().map(p=>({...p,id})));return true;}
       }
     }
     return false;
@@ -92,18 +106,18 @@ export function planPlayground(obs) {
         const spec=PLAY.swing,hu=spec.hu*bays+.05;
         if (attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu,hv:spec.hv},zone:spec.zone,pieces:()=>Array.from({length:bays},(_,k)=>{
           const [px,pz]=makeFrame(x,z,ux,uz).at((k-(bays-1)/2)*3.4,0);
-          return {kind:'play.swingBay',x:px,z:pz,yaw:yawX(ux,uz),variant:scheme,box:[1.7,.2],h:2.4,open:true};
+          return {kind:bays>1 && k===bays-1?'play.swingToddler':'play.swingBay',x:px,z:pz,yaw:yawX(ux,uz),variant:scheme,box:[1.7,.2],h:2.4,open:true};
         })}),wish,axes,reach)) return true;
       }
       return false;
     }
     const spec=PLAY[kind],k=kind==='sandbox'?3.2:1;
-    return attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu:spec.hu,hv:spec.hv},zone:spec.zone,pieces:()=>[{kind:'play.'+kind,x,z,yaw:yawX(ux,uz),variant:scheme,sx:k,sz:k,box:[spec.hu*.8,spec.hv*.8],h:1.4,open:kind!=='spinner'}]}),wish,axes,reach);
+    return attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu:spec.hu,hv:spec.hv},zone:spec.zone,pieces:()=>[{kind:'play.'+kind,x,z,yaw:yawX(ux,uz),variant:scheme,sx:k,sz:k,box:[spec.hu*.8,spec.hv*.8],h:kind==='boulder'?1.1:1.4,open:!/spinner|boulder|playHouse/.test(kind),r:/springRider|seesaw/.test(kind)?.35:0}]}),wish,axes,reach);
   }
 
   const counts={};
   const note=kind=>{counts[kind]=(counts[kind] ?? 0)+1;};
-  const most={structure:area>520?3:area>240?2:1,swing:area>400?2:1,springRider:3,spinner:1,dome:1,netTower:1,playHouse:1,seesaw:2,monkeyBars:1,balanceBeam:1};
+  const most={structure:area>520?3:area>240?2:1,swing:area>400?2:1,springRider:3,spinner:1,dome:1,basketSwing:1,boulder:2,music:1,netTower:1,playHouse:1,seesaw:2,monkeyBars:1,balanceBeam:1};
   for (const m of obs.mapped) {const slot=MAPPED[m.equipment];if (slot && place(slot,m,4)) note(slot[0]);}
   // On a small pad the structure is the playground: it goes down before anything can crowd it out.
   if (!counts.structure && area<170 && (place(['structure',3],obs.blobs[0] ?? null) || place(['structure',2]))) note('structure');
@@ -143,6 +157,28 @@ export function planPlayground(obs) {
       break;
     }
   }
+  // A ramp over the border where the path arrives, and a fence where a street is close.
+  const fences=[];
+  if (obs.entry && looseFill(obs.finish)) {
+    let best=null;
+    for (let i=0;i<ring.length;i++) {
+      const a=ring[i],b=ring[(i+1)%ring.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      if (l<2.2) continue;
+      const t=Math.max(.9/l,Math.min(1-.9/l,((obs.entry.x-a[0])*(b[0]-a[0])+(obs.entry.z-a[1])*(b[1]-a[1]))/(l*l))),x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t,d=Math.hypot(x-obs.entry.x,z-obs.entry.z);
+      if (!best || d<best.d) best={d,x,z,n:[-(b[1]-a[1])/l,(b[0]-a[0])/l]};
+    }
+    if (best && best.d<14) {
+      const s=depthInside(best.x+best.n[0]*.5,best.z+best.n[1]*.5,room[0])>0?1:-1;
+      pieces.push({kind:'play.ramp',x:best.x+best.n[0]*s*.75,z:best.z+best.n[1]*s*.75,yaw:yawZ(best.n[0]*s,best.n[1]*s),r:0});
+    }
+  }
+  if (obs.street<24 && random()<.4) {
+    const g=grow(shape,1.6)[0];
+    if (g) {
+      const colour=random()<.6?'black':'galv',run=runFence({points:[...g.outer,g.outer[0]],style:'chain',height:1.22,colour,gate:obs.entry?{at:nearestAlong(g.outer,obs.entry),width:1.5}:{at:.1,width:1.5},skip:obs.blocked});
+      if (run) fences.push(run);
+    }
+  }
   // Zones in order, each minus those before it, so the surfaces are a partition.
   const regions=[],zones=[];
   for (const z of obs.zones) {
@@ -153,6 +189,6 @@ export function planPlayground(obs) {
   }
   for (const s of room) for (const q of zones.length?cut(s,...zones):[s]) regions.push({kind:'playground',...q,finish:obs.finish});
   const loose=/chips|sand|gravel/.test(obs.finish);
-  return {kind:'playground',id:obs.id,regions,paint:[],pieces,fences:[],borders:loose?room.map(s=>({ring:s.outer,style:'timber'})):room.map(s=>({ring:s.outer,style:'curb'})),
+  return {kind:'playground',id:obs.id,regions,paint:[],pieces,fences,borders:loose?room.map(s=>({ring:s.outer,style:'timber'})):room.map(s=>({ring:s.outer,style:'curb'})),
     scheme,placed,counts,level:true,outline:shape};
 }

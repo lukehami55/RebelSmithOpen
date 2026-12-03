@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Finish classes understood by the piece material. */
-export const MATTE=0,METAL=1,PLASTIC=2,WOOD=3,CLOTH=4,STONE=5,DARK=6;
+export const MATTE=0,METAL=1,PLASTIC=2,WOOD=3,CLOTH=4,STONE=5,DARK=6,LAMP=7;
 
 const V=p=>new THREE.Vector3(...p);
 const UP=new THREE.Vector3(0,1,0);

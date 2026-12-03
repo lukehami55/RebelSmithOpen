@@ -40,14 +40,17 @@ export function personHit(p,ax,ay,az,bx,by,bz,limit) {
   return y>0 && y<(p.down?.4:1.78)?t:-1;
 }
 
-/** Nearest hit from a to b. result: {t,x,y,z,nx,ny,nz,kind,surface,collider,vehicle,person} or null. */
-export function trace(world,ax,ay,az,bx,by,bz,{vehicles=[],people=[],ignore=null,ground=true}={}) {
+/** Nearest hit from a to b. result: {t,x,y,z,nx,ny,nz,kind,material,surface,collider,vehicle,person} or null. */
+export function trace(world,ax,ay,az,bx,by,bz,{vehicles=[],people=[],ignore=null,ground=true,sheer=true}={}) {
   const length=Math.hypot(bx-ax,by-ay,bz-az);
   if (length<1e-6) return null;
   let t=1,hit=null;
   const set=(kind,extra)=>{hit={kind,nx:n.nx,ny:n.ny,nz:n.nz,...extra};};
   const seen=new Set(),chunk=36;
-  for (let d=0;d<length*t;d+=chunk) {
+  if (world.raycast) { // everything as drawn
+    const h=world.raycast(ax,ay,az,(bx-ax)/length,(by-ay)/length,(bz-az)/length,length,{ground,ignore,sheer});
+    if (h) {t=h.t/length;n.nx=h.nx;n.ny=h.ny;n.nz=h.nz;set(h.kind,{collider:h.collider ?? null,material:h.material,surface:h.surface,triangle:h.triangle,instance:h.instance});}
+  } else for (let d=0;d<length*t;d+=chunk) {
     const m=Math.min(length,d+chunk/2)/length;
     for (const c of world.colliders(ax+(bx-ax)*m,az+(bz-az)*m,chunk/2+2) ?? []) {
       if (seen.has(c) || c.gone || ignore?.has?.(c)) continue;
@@ -61,7 +64,7 @@ export function trace(world,ax,ay,az,bx,by,bz,{vehicles=[],people=[],ignore=null
     const h=personHit(p,ax,ay,az,bx,by,bz,t);
     if (h>=0 && h<t) {t=h;const l=Math.hypot(bx-ax,bz-az) || 1;n.nx=(ax-bx)/l;n.ny=0;n.nz=(az-bz)/l;set('person',{person:p});}
   }
-  if (ground) {
+  if (ground && !world.raycast) {
     const h=groundHit((x,z,y)=>world.groundAt(x,z,y),ax,ay,az,bx,by,bz,t,2);
     if (h>=0 && h<t) {
       t=h;

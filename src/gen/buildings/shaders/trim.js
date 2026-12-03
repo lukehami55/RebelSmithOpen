@@ -10,7 +10,7 @@ const FADE=/* glsl */`
   }
 `;
 const BALUSTERS=/* glsl */`
-  if (code>7.5) {                                  // 13 cm apart, cut out of a panel
+  if (code>7.5 && code<8.5) {                      // 13 cm apart, cut out of a panel
     float s=st.x/.13;
     if (bStripe(s,.375,.625,fwidth(s))<=bDither(gl_FragCoord.xy+17.)) discard;
     gRough=.6;
@@ -40,6 +40,7 @@ const surface=dithered=>/* glsl */`
   } else if (code<5.5) {gRough=.8;}
   else if (code<6.5) {gRough=.1;gF0=.08;}
   else if (code<7.5) {gEmissive=vTone*uNight*2.2;gRough=.4;}
+  else if (code>8.5) {gEmissive=vTone*uNight*.85;gRough=.4;}   // sign cabinet
   // Undersides are lit by the ground in front of them, which no probe here records.
   diffuseColor.rgb=min(vTone*tone*mix(1.,2.6,smoothstep(-.35,-.95,gN.y)),vec3(.95));
 }

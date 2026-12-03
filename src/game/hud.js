@@ -95,19 +95,21 @@ export function createHud({container,world,index,units='imperial',onMap,onMute})
       text(gear,s.car.gear<0?'R':s.speed<.3 && s.car.throttle<.05?'N':String(s.car.gear));
       rpmFill.style.transform=`scaleX(${clamp((s.car.rpm-600)/6500,0,1).toFixed(3)})`;
       flag(rpm,'hot',s.car.rpm>6350);
+      flag(drive,'plain',!s.car.own);flag(drive,'hurt',s.car.health<30 || s.car.fire>0);
       nitroFill.style.transform=`scaleX(${s.car.nitro.toFixed(3)})`;
       flag(nitro,'on',s.car.boosting);flag(nitro,'low',s.car.nitro<.15);
     } else if (mode==='walk') {
       const c=s.combat;
       flag(ammo,'on',c.drawn);
-      text(ammoNum,String(c.ammo));text(ammoSide,c.reloading?'reloading':'/ ∞');text(ammoTag,'M4A1');
+      text(ammoNum,String(c.ammo));text(ammoSide,`/ ${c.reserve ?? '∞'}`);flag(ammo,'out',c.empty);
+      text(ammoTag,c.reloading?({start:'Reloading',out:'Magazine out',fetch:'New magazine',in:'Seated',bolt:'Bolt'}[c.stage] ?? 'Reloading'):c.empty?(c.reserve?'Empty, press R':'No ammunition, restock at a car'):'M4A1');
       flag(ammo,'low',c.ammo<=8);flag(ammo,'reload',c.reloading);
       if (c.reloading) ammo.style.setProperty('--r',c.reload.toFixed(3));
     } else {
       text(altB,String(Math.max(0,Math.round(s.altitude*(imperial?3.28084:1)))));text(fsB,String(Math.round(speed)));
     }
     const c=s.combat,aimCross=mode==='walk' && c.drawn;
-    flag(cross,'on',aimCross && !(s.firstPerson && c.aiming) && !c.reloading);
+    flag(cross,'on',aimCross && !(s.firstPerson && c.aiming) && !c.reloading && !s.sprinting);
     if (aimCross) cross.style.setProperty('--g',`${(4+c.spread*900*(c.aiming?.6:1)).toFixed(1)}px`);
     flag(cross,'blocked',c.blocked>.75);
     flag(hit,'on',c.hit);

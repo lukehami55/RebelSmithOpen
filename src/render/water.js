@@ -1,29 +1,309 @@
-// Still water: sky reflection with gentle ripples, depth tint and a soft edge.
+// The water surface. One material for every lake, river and shore: waves at four
+// scales that flatten into roughness with distance (so nothing sparkles far away),
+// sky and sun from the scene's own light, the far shore from a per-vertex rim of
+// tree heights, depth-tinted body colour, soft edges, foam and swash.
 import * as THREE from 'three';
 
-export function createWaterMaterial(time) {
-  const material=new THREE.MeshStandardMaterial({color:'#16241f',roughness:.06,metalness:0,envMapIntensity:1.15,transparent:true,opacity:.94});
+const SIZE=256;
+// Tiling field of wind waves: slope x, slope z, height. Mipmaps average it to calm.
+function waveTexture() {
+  const waves=[];
+  let s=7;
+  const random=()=>{s=(s*16807)%2147483647;return s/2147483647;};
+  for (let i=0;i<64;i++) {
+    const k=1.6+20*random()**1.7,a=(random()-.5)*2.5,kx=Math.round(Math.cos(a)*k),kz=Math.round(Math.sin(a)*k);
+    if (kx || kz) waves.push({kx,kz,amp:Math.hypot(kx,kz)**-1.45,phase:random()*6.283});
+  }
+  const sx=new Float32Array(SIZE*SIZE),sz=new Float32Array(SIZE*SIZE),h=new Float32Array(SIZE*SIZE);
+  const turn=Math.PI*2/SIZE,sin=Float32Array.from({length:SIZE*4},(_,i)=>Math.sin(i*turn/4));
+  for (const w of waves) for (let j=0;j<SIZE;j++) for (let i=0;i<SIZE;i++) {
+    const at=Math.round(((w.kx*i+w.kz*j)+w.phase/turn)*4),q=((at%(SIZE*4))+SIZE*4)%(SIZE*4),v=sin[q],c=sin[(q+SIZE)%(SIZE*4)],o=j*SIZE+i;
+    h[o]+=v*w.amp;sx[o]+=c*w.amp*w.kx;sz[o]+=c*w.amp*w.kz;
+  }
+  let rms=0,top=0;
+  for (let o=0;o<h.length;o++) {rms+=sx[o]*sx[o]+sz[o]*sz[o];top+=h[o]*h[o];}
+  rms=Math.sqrt(rms/h.length/2);top=Math.sqrt(top/h.length);
+  const data=new Uint8Array(SIZE*SIZE*4),byte=v=>Math.max(0,Math.min(255,Math.round(127.5+v*127.5)));
+  for (let o=0;o<h.length;o++) {data[o*4]=byte(sx[o]/rms/3.2);data[o*4+1]=byte(sz[o]/rms/3.2);data[o*4+2]=byte(h[o]/top/3);data[o*4+3]=255;}
+  const t=new THREE.DataTexture(data,SIZE,SIZE);
+  Object.assign(t,{wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping,minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:true,anisotropy:4});
+  t.needsUpdate=true;
+  return t;
+}
+/** Shared by every water material: the high tier's mirrored scene (water-mirror.js). */
+export const waterMirror={mirror:{value:null},mirrorMatrix:{value:new THREE.Matrix4()},mirrorY:{value:0},mirrorOn:{value:0}};
+let shared=null;
+const textures=()=>shared ??={waves:{value:waveTexture()}};
+
+// By kind code: none pond lake river stream canal bay ocean pool basin.
+const list=(type,rows)=>`${type}[10](${rows.map(v=>v.toFixed(3)).join(',')})`;
+const EXTINCT=[1,1.6,1.1,1.5,1.,1.3,.8,.45,.2,1.1];
+const WIND=[.8,.36,.8,.5,.4,.42,.95,1.25,.22,.25];
+
+const PARS=/* glsl */`
+varying vec3 vGround;
+#ifndef FAR_WATER
+varying vec4 vBody,vMotion,vRimA,vRimB;
+#endif
+varying vec3 vTone;
+uniform float time;
+uniform sampler2D waves;
+#ifdef WATER_MIRROR
+uniform sampler2D mirror;uniform mat4 mirrorMatrix;uniform float mirrorY,mirrorOn;
+#endif
+// Blue, green, brown; each paler where the water carries silt.
+vec3 wTone(vec2 t){
+  vec3 c=t.x<1.?mix(vec3(.011,.034,.046),vec3(.022,.054,.040),t.x):mix(vec3(.022,.054,.040),vec3(.060,.054,.031),t.x-1.);
+  return c*mix(.5,2.3,t.y);
+}
+const float wExtinct[10]=${list('float',EXTINCT)};
+const float wWind[10]=${list('float',WIND)};
+vec4 wBody,wMove;float wSlack,wFoam,wSpread,wMat,wFine;
+// One explicit level for every lookup, so a layer that cannot be seen can be skipped outright.
+vec4 wT(vec2 uv,float scale){return textureLod(waves,uv,max(0.,wFine-log2(scale)));}
+vec2 wSlope;
+vec2 wRot(vec2 p,float c,float s){return vec2(p.x*c-p.y*s,p.x*s+p.y*c);}
+vec2 wLayer(vec2 p,float scale,vec2 drift){return (wT(p/scale+drift*time,scale).xy*2.-1.)*3.2;}
+// Two phases of the same pattern carried by the current, cross-faded, so it streams without stretching.
+vec2 wCarried(vec2 p,float scale,vec2 flow,vec2 drift){
+  float span=3.2,a=fract(time/span),b=fract(time/span+.5);
+  return mix(wLayer(p-flow*(a-.5)*span,scale,drift),wLayer(p-flow*(b-.5)*span+scale*.37,scale,drift),abs(a*2.-1.));
+}
+// Torn foam at three unrelated scales, carried by the current.
+float wLace(vec2 p,vec2 flow){
+  float span=2.6,a=fract(time/span),b=fract(time/span+.5);
+  vec2 u=p-flow*(a-.5)*span*1.6,v=p-flow*(b-.5)*span*1.6+3.7;
+  float x=wT(u/3.7,3.7).z*.4+wT(wRot(u,.6,.8)/9.1,9.1).z*.35+wT(wRot(u,.28,-.96)/29.,29.).z*.25;
+  float y=wT(v/3.7,3.7).z*.4+wT(wRot(v,.6,.8)/9.1,9.1).z*.35+wT(wRot(v,.28,-.96)/29.,29.).z*.25;
+  return mix(x,y,abs(a*2.-1.));
+}
+#ifndef FAR_WATER
+float wRimAt(int i){i=i&7;return i<4?vRimA[i]:vRimB[i-4];}
+#endif
+`;
+
+const WAVES=/* glsl */`
+  {
+    float range=length(vViewPosition);
+    #ifdef FAR_WATER
+      wBody=vec4(9.,-60.,2.,1.);wMove=vec4(0.);
+    #else
+      wBody=vBody;wMove=vMotion;
+    #endif
+    int code=int(clamp(wBody.z+.5,0.,9.));
+    vec2 p=vGround.xz,foot=vec2(length(dFdx(p)),length(dFdy(p)));
+    float wide=max(max(foot.x,foot.y),1e-4),thin=max(min(foot.x,foot.y),1e-4),px=exp2(mix(log2(thin),log2(wide),.6)),off=-wBody.y;
+    wFine=log2(px*256.);
+    // Wind builds with fetch and drops in the lee of the bank.
+    float gust=wT(p/190.+time*vec2(.0035,.0012),190.).z*.5+wT(wRot(p,.77,.64)/437.-time*vec2(.0011,.0016),437.).z*.5;
+    // Beyond the horizon of detail the gust pattern settles too, so its repeat is never seen.
+    gust=mix(gust,.5,smoothstep(420.,1500.,range));
+    float amp=wWind[code]*mix(.42,1.,smoothstep(.0,.55,wBody.w))*mix(.5,1.,smoothstep(0.,22.,off))*mix(.55,1.35,smoothstep(.3,.72,gust));
+    vec2 flow=wMove.xy;
+    float pace=length(flow);
+    vec2 q=wRot(p,.8,.6);
+    vec2 s=vec2(0.);
+    float near=1.-smoothstep(60.,190.,range),mid_=1.-smoothstep(130.,400.,range),big=1.-smoothstep(170.,640.,range);
+    #ifndef FAR_WATER
+    if (near>0.) {
+      vec2 fine=pace>.04?wCarried(p,2.1,flow,vec2(.05,.018)):wLayer(p,2.1,vec2(.16,.055));
+      vec2 mid=pace>.04?wCarried(q,5.3,wRot(flow,.8,.6),vec2(.02,.03)):wLayer(q,5.3,vec2(.075,.06));
+      s+=(fine*.052+mid*.05)*near;
+    }
+    if (mid_>0.) s+=wLayer(wRot(p,.94,-.34),17.,vec2(.028,.013))*.038*mid_;
+    if (big>0.) s+=(wLayer(q,53.,vec2(.011,.008))+wLayer(wRot(p,-.36,.93),89.,vec2(.007,-.009)))*.017*big*mix(.4,1.5,gust);
+    #endif
+    s*=amp;
+    s*=1.+wMove.z*2.2;
+    // Slope lost to the pixel or to distance comes back as roughness.
+    float lost=.0027*smoothstep(.1,.7,px/.5)+.0025*smoothstep(.1,.7,px/1.3)+.0015*smoothstep(.1,.7,px/4.)+.0007*smoothstep(.1,.7,px/15.);
+    lost=max(lost,(1.-near)*.0052+(1.-mid_)*.0015+(1.-big)*.0007)*amp*amp;
+    wSpread=sqrt(lost)*2.2;
+    // Breakers: crests roll in, steepen and spill.
+    wFoam=0.;
+    wMat=0.;
+    #ifndef FAR_WATER
+    #ifndef DEEP_WATER
+    float beach=wMove.w;
+    vec2 toShore=vec2(dFdx(wBody.y),dFdy(wBody.y)),gx=dFdx(p),gy=dFdy(p);
+    if (beach>.02 && off>-10.) {
+      float bend=wT(p/131.,131.).z;
+      float phase=off/12.5+time*.145+bend*.75,crest=fract(phase),set=textureLod(waves,vec2(floor(phase)*.137,p.x*.004+p.y*.003),0.).z;
+      float zone=smoothstep(29.,15.,off)*smoothstep(-1.,3.,off),lace=wT(p/5.3+time*.012,5.3).z*.42+wT(wRot(p,.6,.8)/1.9-time*.02,1.9).z*.36+wT(wRot(p,.28,-.96)/.83+time*.03,.83).z*.26*near+.13*(1.-near);
+      float spill=smoothstep(.0,.05,crest)*(1.-smoothstep(.06,mix(.22,.75,smoothstep(26.,4.,off)),crest));
+      wFoam=beach*zone*spill*smoothstep(.5,.68,lace+spill*.26)*smoothstep(.25,.5,set)*(1.-smoothstep(260.,620.,range)*.65);
+      float det=gx.x*gy.y-gx.y*gy.x;
+      if (abs(det)>1e-9) {
+        vec2 grad=vec2(toShore.x*gy.y-toShore.y*gx.y,toShore.y*gx.x-toShore.x*gy.x)/det;
+        s+=clamp(grad,-1.2,1.2)*beach*zone*(smoothstep(.0,.06,crest)-smoothstep(.86,1.,crest)*.6-.12)*.16;
+      }
+    }
+    if (wMove.z>.01) wFoam=max(wFoam,wMove.z*smoothstep(.44,.6,wLace(p,flow)+wMove.z*.14)*mix(1.,.72,smoothstep(120.,420.,range)));
+    #endif
+    // A breath of foam where waves lap an open shore.
+    if (wBody.x<.3 && near>0.) wFoam=max(wFoam,near*.55*amp*smoothstep(.4,.9,wBody.w)*smoothstep(.17,.02,abs(wBody.x-.05-.035*sin(time*1.3+gust*21.)))*smoothstep(.46,.62,wT(p/1.3+time*.03,1.3).z));
+    // Floating plants: patches that thicken into a mat and lie still.
+    if (vTone.z>.02) {
+      float speck=wT(p/1.1,1.1).z*.45+wT(wRot(p,.6,.8)/7.7,7.7).z*.55;
+      wMat=smoothstep(.62,.5,speck+(.5-vTone.z)*.62)*smoothstep(.04,.25,vTone.z);
+      s*=1.-wMat*.9;
+    }
+    #endif
+    wSlope=s;
+    vec3 tx=(viewMatrix*vec4(1.,0.,0.,0.)).xyz,tz=(viewMatrix*vec4(0.,0.,1.,0.)).xyz,up=(viewMatrix*vec4(0.,1.,0.,0.)).xyz;
+    // Of the unseen facets, those leaning toward the eye show: the mean normal leans with them.
+    vec3 eye=normalize(vViewPosition),flat_=normalize(eye-up*dot(eye,up)+1e-5);
+    float graze=1.-abs(dot(eye,up));
+    normal=normalize(up-tx*s.x-tz*s.y+flat_*wSpread*.8*graze*graze);
+    if (!gl_FrontFacing) normal=-normal;
+    float body=wBody.x;
+    #ifndef FAR_WATER
+      vec3 tone=wTone(vTone.xy);
+      // Shallow water over sand is paler; stirred-up water off a beach is greener.
+      tone=mix(tone,tone*1.5+vec3(.012,.022,.016),(1.-smoothstep(.2,2.4,body))*step(0.,body)*(code==2 || code>5?1.:.2));
+      if (code==7) tone=mix(tone,vec3(.05,.085,.072),smoothstep(60.,4.,off)*.6);
+      tone*=mix(.86,1.12,gust);
+      if (wMat>0.) tone=mix(tone,mix(vec3(.10,.15,.04),vec3(.17,.21,.07),wT(p/.47,.47).z),wMat);
+      diffuseColor.rgb=mix(tone,vec3(.74,.77,.78),wFoam);
+    #else
+      diffuseColor.rgb=wTone(vTone.xy)*mix(.86,1.12,gust);
+    #endif
+  }
+`;
+
+// The scene's sun and sky probe, without the general light loop: water needs one highlight.
+const LIGHT=/* glsl */`
+  vec3 geometryNormal=normal,geometryViewDir=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition);
+  roughnessFactor=mix(min(.42,sqrt(roughness*roughness+wSpread*wSpread*.35)),.9,max(wFoam,wMat));
+  vec3 irradiance=getAmbientLightIrradiance(ambientLightColor),radiance=vec3(0.),sunColor=vec3(0.);
+  #if defined( USE_LIGHT_PROBES )
+    irradiance+=getLightProbeIrradiance(lightProbe,geometryNormal);
+  #endif
+  #if NUM_DIR_LIGHTS > 0
+  {
+    vec3 l=directionalLights[0].direction,h=normalize(l+geometryViewDir);
+    sunColor=directionalLights[0].color;
+    float nl=saturate(dot(geometryNormal,l)),nh=saturate(dot(geometryNormal,h)),lh=saturate(dot(l,h)),a=roughnessFactor*roughnessFactor,a2=a*a,d=nh*nh*(a2-1.)+1.;
+    float f=.02+.98*pow(1.-lh,5.);
+    // GGX with the Karis visibility approximation.
+    reflectedLight.directSpecular=sunColor*(nl*f*a2*RECIPROCAL_PI/(d*d)/(4.*max(.1,lh*lh)*(a+.5)));
+    reflectedLight.directDiffuse=sunColor*diffuseColor.rgb*(nl*RECIPROCAL_PI);
+  }
+  #endif
+`;
+
+const FINISH=/* glsl */`
+  {
+    vec3 up=(viewMatrix*vec4(0.,1.,0.,0.)).xyz;
+    vec3 bounce=reflect(-geometryViewDir,geometryNormal),world=(vec4(bounce,0.)*viewMatrix).xyz;
+    // A facet that would look down sees another wave, which shows the sky low down.
+    world.y=sqrt(world.y*world.y+.0009);
+    world=normalize(world);
+    bounce=normalize((viewMatrix*vec4(world,0.)).xyz);
+    radiance=getIBLRadiance(bounce,bounce,max(.15,roughnessFactor*.8));
+    vec3 amb=irradiance*RECIPROCAL_PI;
+    #ifndef FAR_WATER
+    {
+      float range=length(vViewPosition),flatLen=length(world.xz),el=world.y/max(flatLen,1e-3);
+      float turn=atan(world.z,world.x)*1.2732395;
+      if (turn<0.) turn+=8.;
+      int i=int(turn);
+      float rim=mix(wRimAt(i),wRimAt(i+1),fract(turn));
+      rim*=rim;
+      // Nothing to do where the reflected ray clears the tallest crown.
+      if (rim>.002 && el<rim*1.6+.03+wSpread && range<610.) {
+        vec2 land=vGround.xz+world.xz/max(flatLen,1e-3)*min(260.,9./max(rim,.01));
+        float crown=wT(land/57.,57.).z*.65+wT(land/19.,19.).z*.35,top=rim*mix(.45,1.35,crown);
+        float soft=.012+wSpread*.5+top*.12;
+        float band=smoothstep(top+soft,top-soft,el)*(1.-smoothstep(330.,610.,range));
+        vec3 trees=mix(vec3(.026,.036,.018),vec3(.05,.062,.034),crown)*(amb*2.2+sunColor*.16);
+        radiance=mix(radiance,trees,band*.88*(1.-wFoam));
+      }
+    }
+    #endif
+    #if defined(WATER_MIRROR) && !defined(FAR_WATER)
+    {
+      // Ripples smear the mirror image mostly toward the eye.
+      float range=length(vViewPosition),hold=mirrorOn*(1.-smoothstep(.12,.5,abs(vGround.y-mirrorY)))*(1.-smoothstep(260.,520.,range))*(1.-wFoam);
+      if (hold>.01) {
+        vec4 m=mirrorMatrix*vec4(vGround,1.);
+        vec2 uv=m.xy/m.w+wSlope*vec2(.35,.85)*min(1.,9./range+.12);
+        vec3 seen=texture2D(mirror,clamp(uv,.002,.998)).rgb;
+        radiance=mix(radiance,seen,hold);
+      }
+    }
+    #endif
+    float cosine=saturate(dot(geometryNormal,geometryViewDir)),fresnel=.02+.98*pow(1.-cosine,5.)/(1.+wSpread*3.);
+    if (!gl_FrontFacing) fresnel=.12;
+    fresnel*=(1.-wFoam)*(1.-wMat*.85);
+    vec3 gleam=radiance*fresnel+reflectedLight.directSpecular*(1.-wFoam);
+    vec3 scatter=reflectedLight.directDiffuse+amb*diffuseColor.rgb;
+    float haze=1.;
+    #if !defined(FAR_WATER) && !defined(DEEP_WATER)
+      int code=int(clamp(wBody.z+.5,0.,9.));
+      float off=-wBody.y,beach=wMove.w;
+      float slant=sqrt(1.-.56*(1.-cosine*cosine));
+      haze=1.-exp(-wExtinct[code]*max(0.,wBody.x)*(.55+.75/slant));
+      haze=max(haze,max(smoothstep(17.,27.,off),max(wFoam,wMat*.96)));
+      float edge=smoothstep(.0,.075,wBody.x);
+      if (beach>.02) {
+        // Swash: a thin sheet that climbs the sand and slides back.
+        vec2 p=vGround.xz;
+        float lag=wT(p/37.,37.).z*5.,run=1.6+1.9*sin(time*.97+lag)+.9*sin(time*.41+lag*2.);
+        float sheet=smoothstep(0.,.8,run+off);
+        float lip=smoothstep(.55,.12,abs(run+off-.3))*smoothstep(.36,.6,wT(p/1.3+time*.015,1.3).z*.45+wT(p/4.7,4.7).z*.35+wT(wRot(p,.6,.8)/.6,.6).z*.2);
+        edge=max(edge,sheet*beach*smoothstep(-8.6,-6.,off));
+        wFoam=max(wFoam,lip*beach*.8);
+        haze=max(haze,lip*beach*.7);
+        scatter=mix(scatter,(reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.01))+amb)*vec3(.74,.77,.78),lip*beach*.8);
+      }
+      float cover=(1.-(1.-fresnel)*(1.-haze));
+      diffuseColor.a=cover*edge;
+      wSlack=max(cover,.02);
+    #else
+      wSlack=1.;
+    #endif
+    // Reflection sits on the surface whatever shows through it.
+    totalWater=(gleam+scatter*haze*(1.-fresnel))/wSlack;
+  }
+`;
+
+/**
+ * far: the variant for distant patches, whose meshes carry only a tone.
+ * deep: open water whose bed cannot be seen: opaque, so nothing under it is shaded.
+ */
+export function createWaterMaterial(time,{far=false,deep=false,mirror=false}={}) {
+  const material=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.07,metalness:0,envMapIntensity:1,transparent:!far && !deep,side:THREE.DoubleSide});
+  const uniforms={time,...textures(),...(mirror?waterMirror:{})};
+  if (mirror) material.defines={...material.defines,WATER_MIRROR:''};
+  if (far) material.defines={...material.defines,FAR_WATER:''};
+  if (deep) material.defines={...material.defines,DEEP_WATER:''};
   material.onBeforeCompile=program=>{
-    program.uniforms.time=time;
-    program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGround;')
-      .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvGround=(modelMatrix*vec4(transformed,1.)).xyz;');
-    program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>
-      varying vec3 vGround;uniform float time;
-      vec2 wave(vec2 p,vec2 d,float k,float s){float a=dot(p,d)*k+time*s;return d*cos(a);}
-      vec2 ripple(vec2 p){
-        vec2 q=p+vec2(sin(p.y*.11+time*.2),cos(p.x*.13-time*.17))*.9;
-        vec2 n=wave(q,vec2(.8,.6),1.7,1.1)*.5+wave(q,vec2(-.6,.8),2.9,1.6)*.34+wave(q,vec2(.28,-.96),4.7,2.2)*.2+
-          wave(q,vec2(-.94,-.34),8.3,3.1)*.11+wave(q,vec2(.5,.87),13.1,4.1)*.06;
-        return n;
-      }`).replace('#include <normal_fragment_maps>',`
-      {
-        float r=length(vViewPosition);
-        vec2 s=ripple(vGround.xz)*.035*(1.-smoothstep(25.,170.,r)*.93);
-        vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
-        normal=normalize(normal+tx*s.x+tz*s.y);
-      }`);
+    Object.assign(program.uniforms,uniforms);
+    program.vertexShader=program.vertexShader.replace('#include <common>',`#include <common>
+      varying vec3 vGround;
+      #ifndef FAR_WATER
+      attribute vec4 aBody,aMotion,aRimA,aRimB;
+      varying vec4 vBody,vMotion,vRimA,vRimB;
+      #endif
+      attribute vec4 aTone;varying vec3 vTone;`)
+      .replace('#include <worldpos_vertex>',`#include <worldpos_vertex>
+      vGround=(modelMatrix*vec4(transformed,1.)).xyz;
+      vTone=vec3(aTone.x*2.,aTone.y,aTone.z);
+      #ifndef FAR_WATER
+      vBody=aBody;vMotion=aMotion;vRimA=aRimA;vRimB=aRimB;
+      #endif`);
+    program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}`)
+      .replace('#include <normal_fragment_maps>',WAVES)
+      .replace('#include <roughnessmap_fragment>','float roughnessFactor=roughness;')
+      .replace('#include <lights_physical_fragment>','')
+      .replace('#include <lights_fragment_begin>',LIGHT)
+      .replace('#include <lights_fragment_maps>','')
+      .replace('#include <lights_fragment_end>',`vec3 totalWater;\n${FINISH}`)
+      .replace('#include <opaque_fragment>','outgoingLight=totalWater;\n#include <opaque_fragment>');
   };
-  material.customProgramCacheKey=()=>'water';
-  material.name='water';
+  material.customProgramCacheKey=()=>`water${far?'-far':deep?'-deep':''}${mirror?'-mirror':''}`;
+  material.name=far?'water.far':deep?'water.deep':'water';
+  material.userData.far=far?null:()=>createWaterMaterial(time,{far:true});
   return material;
 }

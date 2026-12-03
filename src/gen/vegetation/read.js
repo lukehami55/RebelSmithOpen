@@ -2,6 +2,8 @@
 import {coniferLikelihood,crownStats,sampleImagery,segmentCanopy,splitCrowns} from './canopy.js';
 import {finishOf,toneOf} from './finishes.js';
 import {boxBlur} from './raster.js';
+import {Near} from './near.js';
+import {fuseCrowns} from './fuse.js';
 import {buildSite,ROOF,WATER} from './site.js';
 
 export const HALO=20;
@@ -11,7 +13,7 @@ export const HALO=20;
  * Crowns are observations only: positions and classes, never colours.
  */
 export function readVegetation(tile) {
-  const site=buildSite(tile),canopy=readCanopy(tile,site),crowns=[];
+  const {site,canopy}=evidenceOf(tile),crowns=[];
   if (canopy) {
     const stats=crownStats(canopy.crowns),tone=toneOf(canopy.crowns);
     for (const c of canopy.crowns) {
@@ -21,18 +23,24 @@ export function readVegetation(tile) {
     canopy.index=new Near(canopy.crowns);
     canopy.wood=woodland(canopy);
   }
-  const lidar=(tile.lidar?.canopies ?? []).filter(c=>c.height>=1.8);
-  for (const c of lidar) {
-    const near=canopy?.index.nearest(c.x,c.z,6);
-    crowns.push({x:c.x,z:c.z,radius:Math.max(.8,c.radius),height:c.height,conifer:near?.conifer ?? null,finish:near?.finish ?? 'mid',
-      solitary:near?.solitary ?? 1,source:'lidar',confidence:1});
-  }
-  if (!lidar.length) for (const c of canopy?.crowns ?? []) {
+  const lidar=tile.lidar?.canopies ?? [];
+  if (lidar.length) crowns.push(...fuseCrowns(tile,canopy,lidar));
+  else for (const c of canopy?.crowns ?? []) {
     crowns.push({x:c.x,z:c.z,radius:c.radius,height:null,conifer:c.conifer,finish:c.finish,solitary:c.solitary,source:'photo',
       confidence:Math.min(1,.4+c.radius*.15)});
   }
   return {site,canopy,crowns,measured:lidar.length>0};
 }
+
+/** The site raster and the canopy read from the photo, once per tile: the ground cover reads them first. */
+function evidenceOf(tile) {
+  if (EVIDENCE.has(tile)) return EVIDENCE.get(tile);
+  const site=buildSite(tile),out={site,canopy:readCanopy(tile,site)};
+  EVIDENCE.set(tile,out);
+  return out;
+}
+const EVIDENCE=new WeakMap();
+export const canopyOf=tile=>evidenceOf(tile).canopy;
 
 function readCanopy(tile,site) {
   if (!tile.imagery) return null;
@@ -47,7 +55,7 @@ function readCanopy(tile,site) {
   const seg=segmentCanopy(layers,{farm,block});
   if (seg.count<grid.size*.5) return null;
   const {crowns,depth}=splitCrowns(layers,seg.mask,{bright:seg.bright});
-  return {grid,seg,crowns,depth};
+  return {grid,seg,crowns,depth,layers};
 }
 
 function roofDepth(site,x,z) {
@@ -70,28 +78,4 @@ export function vegetated({grid,seg},x,z,r) {
     if (k>=0 && seg.mask[k]) return true;
   }
   return false;
-}
-
-/** 8 m buckets for neighbour queries. */
-export class Near {
-  constructor(items=[]) {
-    this.cells=new Map();
-    for (const i of items) this.add(i);
-  }
-  key(x,z) {return Math.floor(x/8)*100003+Math.floor(z/8);}
-  add(t) {
-    const k=this.key(t.x,t.z),list=this.cells.get(k);
-    if (list) list.push(t);else this.cells.set(k,[t]);
-  }
-  some(x,z,test) {
-    for (let a=-1;a<=1;a++) for (let b=-1;b<=1;b++) {
-      for (const t of this.cells.get(this.key(x+a*8,z+b*8)) ?? []) if (test(t,Math.hypot(t.x-x,t.z-z))) return true;
-    }
-    return false;
-  }
-  nearest(x,z,reach) {
-    let best=null,distance=reach;
-    this.some(x,z,(t,d)=>{if (d<distance) {distance=d;best=t;}return false;});
-    return best;
-  }
 }

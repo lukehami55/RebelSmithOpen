@@ -86,41 +86,5 @@ function facing(build,a,b,c,d,uv,colour,pattern,fade) {
   else build.quad(a,b,c,d,uv,colour,pattern,fade);
 }
 
-/** Deck on piles over water; on land it lies just above the bank. */
-export function buildDock(dock,{build,tile,pieces}) {
-  const own=owner(tile),wet=(x,z)=>tile.vectors.water.some(w=>x>=w.box[0] && x<=w.box[2] && z>=w.box[1] && z<=w.box[3] && insideShape(x,z,w));
-  const probes=dock.points?samples(dock.points,2):dock.outer.map(([x,z])=>({x,z})),levels=probes.filter(p=>wet(p.x,p.z)).map(p=>tile.waterLevel?.(p.x,p.z) ?? tile.rawHeight(p.x,p.z));
-  const water=levels.length?Math.min(...levels):Infinity,deck=(x,z)=>Math.max(tile.height(x,z)+.1,water===Infinity?-1e9:water+.52);
-  if (dock.points) {
-    const list=samples(dock.points,1.6),h=dock.width/2;
-    for (let i=1;i<list.length;i++) {
-      const p=list[i-1],q=list[i],mx=(p.x+q.x)/2,mz=(p.z+q.z)/2;
-      if (!own(mx,mz)) continue;
-      const y0=deck(p.x,p.z),y1=deck(q.x,q.z),L=(s,o,y)=>[s.x-s.dz*o,y,s.z+s.dx*o];
-      build.quad(L(p,h,y0),L(q,h,y1),L(q,-h,y1),L(p,-h,y0),[[p.s,0],[q.s,0],[q.s,h*2],[p.s,h*2]],COLOURS.weathered,PATTERN.planks,420);
-      for (const o of [-h,h]) {
-        const a=L(p,o,y0),b=L(q,o,y1),c=L(q,o,y1-.24),d=L(p,o,y0-.24);
-        if (o>0) build.quad(d,c,b,a,[[0,0],[1.6,0],[1.6,.24],[0,.24]],COLOURS.weathered,PATTERN.timber,300);else build.quad(a,b,c,d,[[0,0],[1.6,0],[1.6,.24],[0,.24]],COLOURS.weathered,PATTERN.timber,300);
-      }
-      if (i%2===0 && water!==Infinity) for (const o of [-h+.12,h-.12]) {
-        const x=q.x-q.dz*o,z=q.z+q.dx*o;
-        if (!wet(x,z)) continue;
-        pieces.push({kind:'site.pile',x,z,yaw:0,y:water-1.4,sy:y1-water+1.4+(i%4===0?.75:0),r:0});
-      }
-    }
-    return;
-  }
-  const cx=dock.outer.reduce((s,p)=>s+p[0],0)/dock.outer.length,cz=dock.outer.reduce((s,p)=>s+p[1],0)/dock.outer.length;
-  if (!own(cx,cz)) return;
-  const y=Math.max(...dock.outer.map(([x,z])=>deck(x,z))),flat=[...dock.outer,...dock.holes.flat()],starts=[];
-  let at=dock.outer.length;
-  for (const h of dock.holes) {starts.push(at);at+=h.length;}
-  const tri=earcut(flat.flat(),starts),base=build.count;
-  for (const [x,z] of flat) build.vertex([x,y,z],[0,1,0],COLOURS.weathered,x*.8+z*.6,z*.8-x*.6,PATTERN.planks,420);
-  for (let k=0;k<tri.length;k+=3) {
-    const [a,b,c]=[flat[tri[k]],flat[tri[k+1]],flat[tri[k+2]]],cross=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
-    build.i.push(base+tri[k],...(cross<0?[base+tri[k+1],base+tri[k+2]]:[base+tri[k+2],base+tri[k+1]]));
-  }
-  const ring=clockwise(dock.outer);
-  for (let i=0;i<ring.length;i++) {const a=ring[i],b=ring[(i+1)%ring.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);build.quad([b[0],y-.3,b[1]],[a[0],y-.3,a[1]],[a[0],y,a[1]],[b[0],y,b[1]],[[0,0],[l,0],[l,.3],[0,.3]],COLOURS.weathered,PATTERN.timber,300);}
-}
+// Docks belong to the water kit.
+export {buildDock} from '../water/docks.js';

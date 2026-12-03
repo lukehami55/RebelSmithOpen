@@ -1,0 +1,87 @@
+// Meshes: the water surface with what its shader needs at every vertex, and the
+// bed beneath it. Fine along the shore, coarse in the open.
+import * as clip from '../ground/clip.js';
+import {meshRegion,surfacePacket} from '../ground/mesh.js';
+import {boundsOf} from '../recreation/builder.js';
+import {CODE,KINDS,SALT} from './kinds.js';
+import {floatingPlants,waterTone} from './tone.js';
+
+const BAND=9,DEEP=30,TUCK=.9,SWASH=9;
+
+/** Packets for one tile. field: the finished ground. */
+export function waterMeshes(tile,plan,field) {
+  const {bounds}=tile,{regions}=plan,out=[],within=region=>clip.intersect(region,clip.rectRegion(bounds));
+  const wet=within(regions.all);
+  if (!wet.length && !within(clip.offset(regions.all,SWASH)).length) return out;
+  const inner=clip.offset(regions.all,-BAND),deep=clip.offset(regions.all,-DEEP),middle=clip.subtract(inner,deep);
+  if (wet.length) {
+    out.push(surfacePacket(meshRegion(within(clip.subtract(regions.all,inner)),bounds,4),'bed',field,{roadway:true}));
+    out.push(surfacePacket(meshRegion(within(middle),bounds,8),'bed',field,{roadway:true}));
+    // Solid, never drawn: the water over it is opaque.
+    out.push(surfacePacket(meshRegion(within(deep),bounds,16),'bedDeep',field,{roadway:true}));
+  }
+  // The surface runs on under the bank, so its edge is wherever the ground rises through it.
+  const salt=[...regions.byKind].filter(([k])=>SALT.has(k)).flatMap(([,r])=>r),fresh=[...regions.byKind].filter(([k])=>!SALT.has(k)).flatMap(([,r])=>r);
+  const reach=clip.union(clip.offset(fresh,TUCK),clip.offset(salt,SWASH),regions.all);
+  const open=[...regions.byKind.keys()].some(k=>k==='river' || k==='stream' || k==='canal')?8:16;
+  out.push(surface(tile,plan,field,[meshRegion(within(clip.subtract(reach,inner)),bounds,2),meshRegion(within(middle),bounds,8)],'water'),
+    surface(tile,plan,field,[meshRegion(within(deep),bounds,open)],'waterDeep'));
+  return out.filter(Boolean);
+}
+
+function surface(tile,plan,field,parts,material) {
+  const count=parts.reduce((n,p)=>n+p.p.length/2,0),indices=parts.reduce((n,p)=>n+p.i.length,0);
+  if (!indices) return null;
+  const position=new Float32Array(count*3),normal=new Int16Array(count*3),body=new Float32Array(count*4),motion=new Float32Array(count*4),rimA=new Uint8Array(count*4),rimB=new Uint8Array(count*4),tone=new Uint8Array(count*4),tint=waterTone(tile,plan.distance),q2=[0,0];
+  const index=count>65535?new Uint32Array(indices):new Uint16Array(indices),rim=plan.rim(),r=new Float32Array(9),f=[0,0];
+  let v=0,at=0;
+  for (const part of parts) {
+    const base=v;
+    for (let k=0;k<part.p.length;k+=2,v++) {
+      const x=part.p[k],z=part.p[k+1],ground=field.height(x,z,true),d=plan.distance(x,z),code=plan.kindAt(x,z),salt=code===CODE.ocean || code===CODE.bay;
+      let y=plan.level(x,z);
+      if (Number.isNaN(y)) y=ground-.5;
+      const beach=salt?plan.shore.beach(x,z):0;
+      const depth=y-ground;
+      // Where waves run up a beach the sheet lies on the sand.
+      if (d>0 && beach>.05) y=Math.max(y,ground+.035);
+      position[v*3]=x;position[v*3+1]=y;position[v*3+2]=z;
+      normal[v*3+1]=32767;
+      body.set([depth,d,code,0],v*4);
+      plan.flow(x,z,f);
+      const [gx,gz]=code===CODE.river || code===CODE.stream?plan.steep(x,z):[0,0],fall=Math.hypot(gx,gz);
+      motion.set([f[0],f[1],Math.min(1,Math.max(0,fall-.014)*20)*Math.max(0,Math.min(1,(-d-1)/4)),beach],v*4);
+      tint(x,z,KINDS[code],q2);
+      tone[v*4]=Math.round(q2[0]*127.5);tone[v*4+1]=Math.round(q2[1]*255);tone[v*4+2]=salt || d>-.4?0:Math.round(floatingPlants(tile.imagery,x,z,d)*255);tone[v*4+3]=255;
+      if (rim) {
+        rim(x,z,r);
+        for (let q=0;q<4;q++) {rimA[v*4+q]=Math.round(r[q]*255);rimB[v*4+q]=Math.round(r[q+4]*255);}
+        body[v*4+3]=Math.min(1,r[8]/600);
+      }
+    }
+    for (let k=0;k<part.i.length;k++) index[at++]=part.i[k]+base;
+  }
+  return {material,position,normal,uv:null,color:null,index,castShadow:false,receiveShadow:false,lod:'all',bounds:boundsOf(position),
+    extra:{aBody:{array:body,itemSize:4,normalized:false},aMotion:{array:motion,itemSize:4,normalized:false},
+      aTone:{array:tone,itemSize:4,normalized:true},aRimA:{array:rimA,itemSize:4,normalized:true},aRimB:{array:rimB,itemSize:4,normalized:true}}};
+}
+
+const STEP=4;
+/** What physics needs: level, distance to the waterline, kind and current on a 4 m lattice. */
+export function waterMeta(tile,plan) {
+  const meta=tile.waterMeta,[w,n,e]=tile.bounds;
+  if (!plan) return meta;
+  const size=Math.round((e-w)/STEP)+1,level=new Float32Array(size*size),shore=new Int8Array(size*size),kind=new Uint8Array(size*size),flow=new Int8Array(size*size*2),f=[0,0];
+  let any=false;
+  for (let r=0;r<size;r++) for (let c=0;c<size;c++) {
+    const o=r*size+c,x=w+c*STEP,z=n+r*STEP,d=plan.distance(x,z);
+    level[o]=plan.level(x,z);
+    shore[o]=Math.round(Math.max(-12.7,Math.min(12.7,d))*10);
+    kind[o]=plan.kindAt(x,z);
+    if (d<4) any=true;
+    plan.flow(x,z,f);
+    flow[o*2]=Math.round(f[0]*40);flow[o*2+1]=Math.round(f[1]*40);
+  }
+  if (any) Object.assign(meta,{step:STEP,size,level,shore,kind,flow,names:KINDS});
+  return meta;
+}

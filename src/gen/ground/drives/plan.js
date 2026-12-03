@@ -1,0 +1,237 @@
+// Lays driveways. What imagery shows comes first (hints.js); the planned garage is joined to it.
+// Where nothing can be seen a house gets the drive its garage and its street imply.
+import {project,samples} from '../../../core/line.js';
+import {overlaps} from '../../../data/geography.js';
+import {hashPoint} from '../../../core/rng.js';
+import {isMinor} from '../../roads/network.js';
+import {driveHints,addressStreets,nameKey,fieldOf,readDrive} from './hints.js';
+import {snapWidth} from './strip.js';
+import * as clip from '../clip.js';
+
+const {union,corridor,fillet,circle}=clip;
+export const HOME=/^(house|mobilehome)$/;
+const TILE=256,HALO=64;
+
+/** A strip that crosses a tile edge is only laid if every tile it touches can see all of it. */
+export function seenByAll(points) {
+  let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+  for (const [x,z] of points) {x0=Math.min(x0,x-6);z0=Math.min(z0,z-6);x1=Math.max(x1,x+6);z1=Math.max(z1,z+6);}
+  const fits=(a,b)=>{
+    const i=Math.floor(a/TILE),j=Math.floor(b/TILE);
+    return i===j || b-(i+1)*TILE<HALO-6 && j*TILE-a<HALO-6 && j-i===1;
+  };
+  return fits(x0,x1) && fits(z0,z1);
+}
+
+/**
+ * tile.drivePlan = {drives:[{id,kind,source,points,house,street,region,x,z,dirX,dirZ,mouth,edge}]}.
+ * points run from the house to the street's centreline.
+ */
+export function planDrives(tile,edges) {
+  if (tile.drivePlan) return tile.drivePlan;
+  const hints=driveHints(tile),named=addressStreets(tile),field=fieldOf(tile),drives=[],frontage=tile.buildingPlan?.frontage ?? [],byId=new Map((tile.vectors.nearBuildings ?? []).map(b=>[b.id,b]));
+  const ways=edges.filter(e=>!e.bridge && !e.freeway && !e.link && e.cls!=='track' && e.service!=='parking_aisle' && overlaps(e.box,tile.padded));
+  const homes=frontage.filter(f=>HOME.test(f.kind)),seen=homes.filter(f=>hints.get(f.id)?.strong).length;
+  // Where few homes show a drive there may be none: old blocks, or pictures that cannot tell.
+  const usual=homes.length<4 || seen/homes.length>.34;
+  for (const f of frontage) {
+    const hint=hints.get(f.id),b=byId.get(f.id),kind=f.kind ?? 'house';
+    if (!b && !f.garage) continue;
+    const doors=(f.garages?.length?f.garages:f.garage?[f.garage]:[]).filter(Boolean);
+    if (HOME.test(kind)) {
+      if (hint?.strong && hint.length<120) lay(f,hint,doors[0]);
+      else if (doors[0]) {
+        const own=fromDoor(f,doors[0]);
+        if (own?.strong) lay(f,own,doors[0]);
+        else plain(f,doors[0]);
+      } else if (usual && b?.area>75) beside(f,b,hint);
+    } else if (kind==='garage') {
+      const own=doors[0] && fromDoor(f,doors[0]),pick=own && (own.share>=(hint?.share ?? 0)-.12)?own:hint;
+      if (pick && (pick.strong || pick.share>.4 && pick.length<22)) lay(f,pick,pick===own?doors[0]:null);
+      else if (doors[0] && pick && pick.length<30 && pick.share>.25) plain(f,doors[0]);
+    } else if (/^(rowhouse|townhouse|tripledecker)$/.test(kind)) {
+      for (const g of doors) {
+        const own=fromDoor(f,g);
+        if (own && (own.share>.4 || own.length<16)) lay(f,own,g);
+      }
+      if (!doors.length && kind!=='townhouse' && hint?.strong && hint.length>7 && hint.length<34 && hint.edge>.35) lay(f,hint,null);
+    }
+  }
+  return tile.drivePlan={drives,hints};
+
+  function fromDoor(f,g) {
+    const cells=[];
+    for (const out of [1.4,2.6,3.8]) for (let s=-g.width/2+.6;s<=g.width/2-.6+1e-6;s+=.8) {
+      const x=g.x+g.dirX*out-g.dirZ*s,z=g.z+g.dirZ*out+g.dirX*s,i=field.cell(x,z);
+      if (i>=0 && !field.blocked[i]) cells.push({i,x,z,nx:g.dirX,nz:g.dirZ});
+    }
+    return cells.length?readDrive(tile,field,null,named.get(f.id),cells):null;
+  }
+  /** Nearest way to a point, weighing the street the house answers to. */
+  function street(x,z,reach,{dirX=0,dirZ=0,name=null,alley=true}={}) {
+    let best=null;
+    for (const e of ways) {
+      if (isMinor(e) && !(e.service==='alley' && alley) && e.service!=='driveway' && e.cls!=='unknown' && e.cls!=='service') continue;
+      if (!overlaps(e.box,[x-reach,z-reach,x+reach,z+reach])) continue;
+      const h=project(e.points,x,z);
+      if (h.distance>reach) continue;
+      const facing=((h.x-x)*dirX+(h.z-z)*dirZ)/(h.distance || 1);
+      let score=h.distance-facing*9+(/residential|living_street|unclassified/.test(e.cls)?0:isMinor(e)?3:6);
+      if (name && e.name) score+=nameKey(e.name)===name?-14:8;
+      if (!best || score<best.score) best={...h,edge:e,score,facing};
+    }
+    return best;
+  }
+  /** Carries the last point of a line straight on to the centre of the way it meets. */
+  function meet(points,road) {
+    const end=points.at(-1),before=points.at(-2);
+    let hit=null;
+    for (const e of ways) {
+      if (!overlaps(e.box,[end[0]-14,end[1]-14,end[0]+14,end[1]+14])) continue;
+      if (isMinor(e) && e.service!=='driveway' && e.service!=='alley' && e.cls!=='unknown' && e.cls!=='service') continue;
+      const h=project(e.points,end[0],end[1]),score=h.distance-(road && e.name===road.name && e.cls===road.cls?4:0);
+      if (h.distance<13 && (!hit || score<hit.score)) hit={...h,edge:e,score};
+    }
+    if (!hit) return null;
+    const l=Math.hypot(end[0]-before[0],end[1]-before[1]) || 1,ux=(end[0]-before[0])/l,uz=(end[1]-before[1])/l,cross=Math.abs(ux*hit.dz-uz*hit.dx);
+    let tip=[hit.x,hit.z];
+    // Straight on, if that meets the street at a fair angle.
+    if (cross>.5) {
+      const t=((hit.x-end[0])*hit.dz-(hit.z-end[1])*hit.dx)/(ux*hit.dz-uz*hit.dx);
+      if (t>-6 && t<16) tip=[end[0]+ux*t,end[1]+uz*t];
+    }
+    return {points:[...points.slice(0,-1),...(cross>.5?[]:[end]),tip],hit};
+  }
+  function push(f,kind,source,points,house,throat,{pad=null,hit}) {
+    if (!seenByAll(points) || points.length<2) return false;
+    const a=points[0],b=points[1],l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,end=points.at(-1),prev=points.at(-2),m=Math.hypot(end[0]-prev[0],end[1]-prev[1]) || 1;
+    const ux=(end[0]-prev[0])/m,uz=(end[1]-prev[1])/m,half=hit.edge.half;
+    // Full width by the house, its own width at the street, easing between.
+    const parts=[corridor(points,Math.min(house,throat)/2)];
+    if (Math.abs(house-throat)>.25) parts.push(taper(points,house,throat));
+    for (let i=1;i<points.length-1;i++) parts.push(circle(points[i][0],points[i][1],Math.min(house,throat)/2,16));
+    if (pad) parts.push(...pad);
+    // Flare where it crosses the gutter.
+    const reach=Math.min(m-.2,half+1.5),tip=[end[0]-ux*reach,end[1]-uz*reach];
+    if (reach>.5 && hit.edge.service!=='driveway') parts.push(corridor([tip,end],throat/2+.6));
+    const region=fillet(union(...parts),1.3),mouth={x:end[0]-ux*(half+.6),z:end[1]-uz*(half+.6),dirX:ux,dirZ:uz,width:throat+1.2};
+    drives.push({id:f.id,kind,source,points,house,street:throat,width:throat,region,x:a[0],z:a[1],dirX:(b[0]-a[0])/l,dirZ:(b[1]-a[1])/l,mouth,edge:hit.edge,garage:f.garage ?? null,home:HOME.test(f.kind)});
+    return true;
+  }
+  /** A drive that was read, joined to the garage if its door is near. */
+  function lay(f,hint,g) {
+    const joined=meet(hint.points,hint.road);
+    if (!joined) return g?plain(f,g):false;
+    let points=joined.points,house=hint.house,pad=null;
+    const start=points[0];
+    if (g) {
+      const gw=Math.max(2.7,g.width+.5),dx=start[0]-g.x,dz=start[1]-g.z,ahead=dx*g.dirX+dz*g.dirZ,aside=Math.abs(-dx*g.dirZ+dz*g.dirX);
+      if (aside<gw*.75+1.6 && ahead>-2.5) {
+        // The strip was read to the door: square it there.
+        const lead=Math.min(4.6,Math.max(2.2,total(points)*.3)),at=[g.x+g.dirX*lead,g.z+g.dirZ*lead],rest=cutNear(points,at);
+        pad=[corridor([[g.x-g.dirX*.4,g.z-g.dirZ*.4],at],gw/2)];
+        points=[[g.x-g.dirX*.4,g.z-g.dirZ*.4],at,...rest];
+        house=Math.max(Math.min(house,gw),2.7);
+      } else if (Math.hypot(dx,dz)<17) {
+        // The door faces another way: a spur takes cars round to it.
+        const lead=[g.x+g.dirX*4.4,g.z+g.dirZ*4.4],h=project(points,lead[0],lead[1]);
+        pad=[corridor([[g.x-g.dirX*.4,g.z-g.dirZ*.4],lead],gw/2),corridor([lead,[h.x,h.z]],Math.min(gw,3.4)/2,{cap:'round'}),circle(lead[0],lead[1],Math.min(gw,3.4)/2,16)];
+      } else return plain(f,g);
+    }
+    if (!g || points===joined.points) {
+      // Run on to the wall it was read beside.
+      const s=points[0];
+      points=[[s[0]-(hint.nx ?? 0)*1.1,s[1]-(hint.nz ?? 0)*1.1],...points];
+    }
+    return push(f,g?'garage':'wall','seen',points,house,hint.street,{pad,hit:joined.hit});
+  }
+  /** No picture to go by: straight out of the door, then square to the street. */
+  function plain(f,g) {
+    const best=street(g.x,g.z,52,{dirX:g.dirX,dirZ:g.dirZ,name:named.get(f.id)});
+    if (!best || best.facing<.1 && best.distance>26 || isMinor(best.edge) && best.distance>24) return false;
+    const w=Math.max(2.7,g.width+.5),start=[g.x-g.dirX*.4,g.z-g.dirZ*.4],lead=Math.min(5.5,best.distance*.4),a=[g.x+g.dirX*lead,g.z+g.dirZ*lead],end=project(best.edge.points,a[0],a[1]);
+    const throat=best.distance>22?Math.min(w,4.2):w;
+    return push(f,'garage','implied',[start,a,[end.x,end.z]],w,snapWidth(throat),{hit:{...end,edge:best.edge}});
+  }
+  /** A house with no garage in a neighbourhood of drives: along its clearer side wall. */
+  function beside(f,b,hint) {
+    const d=f.door ?? {x:(b.box[0]+b.box[2])/2,z:(b.box[1]+b.box[3])/2,dirX:0,dirZ:0},best=street(d.x,d.z,46,{dirX:d.dirX,dirZ:d.dirZ,name:named.get(f.id),alley:false});
+    if (!best || best.distance<6) return false;
+    const ux=best.dx,uz=best.dz,nx=(best.x-d.x)/best.distance,nz=(best.z-d.z)/best.distance;
+    let lo=Infinity,hi=-Infinity,front=-Infinity,back=Infinity;
+    for (const [x,z] of b.outer) {const s=(x-d.x)*ux+(z-d.z)*uz,t=(x-d.x)*nx+(z-d.z)*nz;lo=Math.min(lo,s);hi=Math.max(hi,s);front=Math.max(front,t);back=Math.min(back,t);}
+    const options=[];
+    for (const s of [lo-1.9,hi+1.9]) {
+      let v=0,clear=true;
+      const from=front-Math.min(4.5,(front-back)*.5),line=[[d.x+ux*s+nx*from,d.z+uz*s+nz*from],[d.x+ux*s+nx*best.distance,d.z+uz*s+nz*best.distance]];
+      for (const p of samples(line,1)) for (const o of [-1.2,0,1.2]) {
+        const i=field.cell(p.x-p.dz*o,p.z+p.dx*o);
+        if (i<0 || field.blocked[i]) {clear=false;continue;}
+        v+=field.raw[i];
+      }
+      if (clear) options.push({v:v/(best.distance+5)+(hint && Math.hypot(hint.x-line[0][0],hint.z-line[0][1])<6?.6:0)+(hashPoint(b.box[0],b.box[1],3)%100)/400*Math.sign(s),line});
+    }
+    const pick=options.sort((p,q)=>q.v-p.v)[0];
+    if (!pick) return false;
+    const end=project(best.edge.points,pick.line[1][0],pick.line[1][1]);
+    return push(f,'beside','implied',[pick.line[0],[end.x,end.z]],2.9,2.9,{hit:{...end,edge:best.edge}});
+  }
+}
+
+const total=points=>points.reduce((s,p,i)=>i?s+Math.hypot(p[0]-points[i-1][0],p[1]-points[i-1][1]):0,0);
+/** A strip whose width eases from w0 to w1 over its middle. */
+function taper(points,w0,w1) {
+  const list=samples(points,.9),end=list.at(-1).s,left=[],right=[];
+  for (const p of list) {
+    const k=Math.max(0,Math.min(1,(p.s/end-.22)/.46)),h=(w0+(w1-w0)*k*k*(3-2*k))/2;
+    left.push([p.x-p.dz*h,p.z+p.dx*h]);right.push([p.x+p.dz*h,p.z-p.dx*h]);
+  }
+  return clip.polygonRegion([{outer:[...left,...right.reverse()]}]);
+}
+/** The rest of a line beyond the place nearest to a point. */
+function cutNear(points,[x,z]) {
+  const h=project(points,x,z),rest=[];
+  let run=0;
+  for (let i=1;i<points.length;i++) {
+    run+=Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]);
+    if (run>h.s+2.2) rest.push(points[i]);
+  }
+  return rest.length?rest:[points.at(-1)];
+}
+
+/** Front walks: door to the drive beside it, else to the street. */
+export function planWalks(tile,edges) {
+  const out=[],mine=new Map();
+  for (const d of tile.drivePlan?.drives ?? []) if (!mine.has(d.id)) mine.set(d.id,d);
+  for (const f of tile.buildingPlan?.frontage ?? []) {
+    for (const d of f.doors?.length?f.doors:f.door?[f.door]:[]) {
+      const s=d.walk ?? d,a=[s.x+d.dirX*.1,s.z+d.dirZ*.1],b=[s.x+d.dirX*1.8,s.z+d.dirZ*1.8],drive=mine.get(f.id),half=(d.walk?.width ?? 1.2)/2;
+      if (drive) {
+        const p=drive.points,h=project(p.length>2?p.slice(0,3):p,b[0],b[1]);
+        if (h.distance<15) {
+          // Out of the door, then across to the drive, square to it.
+          const t=Math.max(0,(h.x-b[0])*d.dirX+(h.z-b[1])*d.dirZ),c=[b[0]+d.dirX*t,b[1]+d.dirZ*t];
+          out.push(corridor([a,b,...(t>.6 && t<9?[c]:[]),[h.x,h.z]],half,{cap:'round'}));
+          continue;
+        }
+      }
+      let best=null;
+      for (const e of edges) {
+        if (isMinor(e) || e.freeway || !overlaps(e.box,[d.x-30,d.z-30,d.x+30,d.z+30])) continue;
+        const h=project(e.points,b[0],b[1]);
+        if (h.distance<26 && (!best || h.distance<best.distance) && (h.x-b[0])*d.dirX+(h.z-b[1])*d.dirZ>0) best=h;
+      }
+      if (best) out.push(corridor([a,b,[best.x,best.z]],half,{cap:'round'}));
+    }
+  }
+  return out;
+}
+
+/** Every dwelling near the tile and whether it has a drive, for curb parking. */
+export function homesOf(tile) {
+  const own=new Set((tile.drivePlan?.drives ?? []).map(d=>d.id));
+  return (tile.buildingPlan?.frontage ?? []).filter(f=>/^(house|mobilehome|rowhouse|townhouse|tripledecker|apartment)$/.test(f.kind)).map(f=>{
+    const a=f.door ?? f.garage ?? tile.buildingPlan.byId?.get(f.id)?.reg;
+    return a && {x:a.x ?? a.cx,z:a.z ?? a.cz,drive:own.has(f.id)};
+  }).filter(Boolean);
+}

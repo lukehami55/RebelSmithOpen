@@ -6,6 +6,7 @@ import {wallFaces,runs} from './faces.js';
 import {nearestOnLine} from './poly.js';
 import {fitRoofs} from './rooffit.js';
 import {addFrontGable,addPorch,addBrow} from './entryplan.js';
+import {readEvidence} from '../ground/evidence.js';
 
 export const STOREY=2.74;
 export const eaveFor=storeys=>storeys===1?2.74:storeys===1.5?4.08:storeys===2.5?6.3:storeys*STOREY+.14;
@@ -38,20 +39,20 @@ export function frontRuns(flat,front) {
 
 /** 0..1: how much the ground in front of a stretch of wall looks like a driveway. */
 function pavedInFront(tile,f,run,s0,s1,drives) {
+  const evidence=tile.imagery?.color?readEvidence(tile):null;
   let n=0,hard=0,known=0;
   for (let o=1.5;o<11;o+=1.6) for (let k=0;k<4;k++) {
     const s=s0+(s1-s0)*(k+.5)/4,[x,z]=f.world(run.u0+run.ru*s+run.nu*o,run.v0+run.rv*s+run.nv*o);
     n++;
     if (drives.some(d=>{const h=nearestOnLine(x,z,d.points);return h && h.d<2.2;})) {hard++;known++;continue;}
-    const v=tile.imagery?.ndvi(x,z);
-    if (v===null || v===undefined) continue;
+    if (!evidence) continue;
     known++;
-    if (v<.06) hard++;
+    hard+=evidence.paved(x,z);
   }
   return known>n*.5?hard/known:.35;
 }
 
-export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random}) {
+export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hint}) {
   if (area<(old?185:112) || hasDetached && area<230) return null;
   let best=null;
   const reachMax=list[0]?.reach ?? 0,total=list.reduce((s,r)=>s+r.len,0);
@@ -63,12 +64,16 @@ export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random}) {
     for (const end of wing?[.5]:[0,1]) {
       const c=wing?run.len/2:end?run.len-.75-w/2:.75+w/2;
       if (total-w<2.2 || run.len<w+.8) continue;
-      const paved=pavedInFront(tile,f,run,c-w/2,c+w/2,drives);
-      const score=paved*3+(wing && reachMax-run.reach<3?1.1:0)+(reachMax-run.reach<.5?.35:-.1*(reachMax-run.reach))+(two?.4:0)+random()*.3;
-      if (!best || score>best.score) best={score,run,s:c,w,doors,paved,wing};
+      // A drive that was read in the picture says where the door is (ground/drives/hints.js).
+      const [gx,gz]=f.world(run.u0+run.ru*c,run.v0+run.rv*c),off=hint?.strong?Math.hypot(gx-hint.x,gz-hint.z):0;
+      const paved=hint?.strong?Math.max(.22,1-off/9):pavedInFront(tile,f,run,c-w/2,c+w/2,drives);
+      const score=paved*(hint?.strong?4.5:3)+(wing && reachMax-run.reach<3?1.1:0)+(reachMax-run.reach<.5?.35:-.1*(reachMax-run.reach))+(two?.4:0)+random()*.3;
+      if (!best || score>best.score) best={score,run,s:c,w,doors,paved,wing,off};
     }
   }
   if (!best || best.paved<.22 && best.score<1.6) return null;
+  // The drive goes round to a side or the back: so does the door.
+  if (hint?.strong && best.off>8.5) {const [dx,dz]=f.dir(best.run.nu,best.run.nv);if (dx*hint.nx+dz*hint.nz<.35) return null;}
   return best;
 }
 

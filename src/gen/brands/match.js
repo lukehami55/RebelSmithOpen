@@ -1,0 +1,159 @@
+// Which business stands in which building, from place points. Pure and deterministic: every tile that can see a
+// building and its surroundings comes to the same answer.
+import {CATALOGUE} from './catalogue.js';
+import {departmentOf,fold,kindWord,sameBusiness,signText,unfit} from './names.js';
+import {edgeDistance,inside} from '../buildings/poly.js';
+
+/** The recipe a place record supports, or null. Its own brand speaks first, then its name. */
+const recipes=new WeakMap();
+export function recipeFor(place) {
+  if (!recipes.has(place)) recipes.set(place,findRecipe(place));
+  return recipes.get(place);
+}
+function findRecipe(place) {
+  for (const text of [place.brand,place.name]) {
+    const t=fold(text);
+    if (!t) continue;
+    const r=CATALOGUE.find(q=>q.match.test(t));
+    // A name alone must be in the right line of work: "Shell Knob Dental" is no filling station.
+    if (r && (text===place.brand || suits(r,place) && t.split(' ').length<6)) return r;
+  }
+  return null;
+}
+const LINES={food:/restaurant|eatery|food|coffee|cafe|bakery|ice_cream|sandwich|burger|pizza|donut|chicken|drive|bar/,fuel:/fuel|gas|convenience|car_wash|truck_stop|service_station|store/,
+  shop:/shop|store|retail|grocery|supermarket|pharmacy|market|warehouse|depot|department|hardware|electronics|vehicle|auto|tire|oil|beauty|hair|salon|insurance|mobile/,
+  money:/bank|credit|financ|atm/,post:/post|ship/,stay:/hotel|motel|lodging|inn|accommodation/};
+function suits(r,place) {
+  const kinds=[place.category,...(place.kinds ?? [])].join(' ');
+  if (!kinds.trim()) return true;
+  if (r.hotel) return LINES.stay.test(kinds);
+  if (r.fuel) return LINES.fuel.test(kinds) || LINES.shop.test(kinds);
+  if (r.id==='usps') return LINES.post.test(kinds);
+  if (/wellsfargo|chase|bofa|usbank|pnc|tdbank/.test(r.id)) return LINES.money.test(kinds);
+  return LINES.food.test(kinds) || LINES.shop.test(kinds);
+}
+export const isFuel=place=>/fueling_station|gas_station|truck_stop/.test([place.category,...(place.kinds ?? [])].join(' ')) || Boolean(recipeFor(place)?.fuel);
+
+const HOMES=new Set(['house','mobilehome','rowhouse','townhouse','tripledecker','garage','shed','strip-garage','apartment']);
+const SHARED=new Set(['strip','mainstreet','office','tower','midrise']);
+/** How well a line of work suits a kind of building, 0..1. */
+function fits(place,kind,area) {
+  const k=[place.category,...(place.kinds ?? [])].join(' ');
+  if (kind==='bigbox' && /mobile_phone|cellular|wireless/.test(k+' '+place.name.toLowerCase())) return 0;
+  if (kind==='bigbox') return /department_store|superstore|supermarket|grocery|warehouse_store|home_improvement|hardware_home|furniture|discount|electronics|sporting|wholesale|building_supply|pet_store/.test(k)?1:/restaurant|salon|clinic|eye|optom|pharmacy|coffee|eatery|jewelry/.test(k)?0:.4;
+  if (kind==='pad') return /restaurant|eatery|coffee|bank|fuel|gas|convenience|oil|car_wash|pharmacy|tire/.test(k)?1:/flooring|contractor|consult|real_estate|legal|account/.test(k)?.15:.5;
+  if (kind==='retail') return /store|shop|restaurant|clinic|veterinar|convenience|bank|auto/.test(k)?.8:.4;
+  if (kind==='warehouse') return /manufactur|wholesal|supplier|storage|contractor|b2b|industrial|equipment|auto|moving|distribut/.test(k)?1:.3;
+  if (kind==='school') return /school|college|university|education/.test(k)?1:0;
+  if (kind==='church') return /worship|church|religio|mosque|synagogue|temple/.test(k)?1:0;
+  if (kind==='hotel') return /hotel|motel|lodging|inn/.test(k)?1:0;
+  if (kind==='civic') return /government|library|fire|police|community|museum|hospital|clinic|school|worship|recreation|center|medical/.test(k)?.8:.2;
+  // Shops and counters have the street bays; desks are upstairs.
+  if (/consult|legal|law|real_estate|financial_service|accountant|advert|software|b2b|contractor|staffing|employment|design_service|business_management|counsel|psycholog/.test(k)) return .05;
+  if (/restaurant|eatery|store|shop|salon|barber|clinic|dent|bank|gym|fitness|pharmacy|coffee|bar|laundry|veterinar|school|studio/.test(k)) return .8;
+  return area>0?.4:0;
+}
+const CENTRE=/\b(plaza|mall|shopping (center|centre)|town ?cent(er|re)|marketplace|square|commons|crossing|crossings|village|shoppes?|center|office park|professional (building|center)|tower|building|court)\b/i;
+
+/**
+ * buildings: [{id, ring, box, area, kind, center, name, front:[nx,nz] | null}]
+ * -> Map id -> {anchor, tenants:[{text, brand (recipe id or ''), place, x, z, side}], centre:'', fuel:boolean}
+ */
+export function assignPlaces(buildings,places) {
+  const out=new Map(),shops=buildings.filter(b=>!HOMES.has(b.kind) && b.kind!=='tank' && b.kind!=='parking');
+  const given=new Map(),fit=places.filter(p=>!unfit(p)),stations=fit.filter(isFuel);
+  for (const place of fit) {
+    let best=null,least=Infinity;
+    for (const b of buildings) {
+      const [w,n,e,s]=b.box;
+      if (place.x<w-34 || place.x>e+34 || place.z<n-34 || place.z>s+34) continue;
+      const within=inside(place.x,place.z,b.ring),d=within?0:edgeDistance(place.x,place.z,b.ring);
+      const home=HOMES.has(b.kind);
+      // A business recorded in a house is run from home; it takes the house, not the shop next door.
+      if (home && !within) continue;
+      if (!home && b.area<28 && !isFuel(place)) continue;
+      const cost=d+(b.kind==='canopy' && !isFuel(place)?9:0)+(home?1:0);
+      if (d<=(b.area>2500?34:26) && cost<least) {least=cost;best=b;}
+    }
+    if (!best || HOMES.has(best.kind)) continue;
+    if (!given.has(best)) given.set(best,[]);
+    given.get(best).push({place,d:least});
+  }
+  // A filling station is a roof on posts and a shop: whichever holds the record, both belong to it.
+  const fuel=new Map();
+  for (const b of shops) {
+    if (b.kind!=='canopy') continue;
+    let found=null;
+    for (const place of stations) {
+      const d=inside(place.x,place.z,b.ring)?0:edgeDistance(place.x,place.z,b.ring);
+      if (d<46 && (!found || rank(place,d)>rank(found.place,found.d))) found={place,d};
+    }
+    if (found) fuel.set(b,found.place);
+  }
+  for (const b of shops) {
+    const list=(given.get(b) ?? []).slice(),mapped=fold(b.name);
+    const score=({place,d})=>{
+      const name=fold(place.name),match=mapped && (name===mapped || (' '+name+' ').includes(` ${mapped} `) || (' '+mapped+' ').includes(` ${name} `))?.7:0;
+      return place.confidence+(place.brand?.35:0)+(recipeFor(place)?.25:0)+match+fits(place,b.kind,b.area)*.45-Math.min(.4,d*.016);
+    };
+    const ranked=list.map(c=>({...c,score:score(c)})).sort((p,q)=>q.score-p.score || (p.place.id<q.place.id?-1:1)).slice(0,60),kept=[];
+    for (const c of ranked) {
+      if (kept.some(k=>sameBusiness(k.place,c.place) || departmentOf(c.place,k.place) || renamed(k.place,c.place))) continue;
+      kept.push(c);
+    }
+    let centre='';
+    for (let i=kept.length-1;i>=0;i--) if (CENTRE.test(kept[i].place.name) && !kept[i].place.brand && /^(|shopping|shopping_center|shopping_mall|real_estate.*|office.*|professional_service|commercial.*)$/.test(kept[i].place.category ?? '') && (kept.length>1 || SHARED.has(b.kind))) {
+      centre=signText(kept[i].place);
+      kept.splice(i,1);
+    }
+    const station=fuel.get(b);
+    if (b.kind==='canopy') {
+      if (station) out.set(b.id,{anchor:tenant(station),tenants:[],centre:'',fuel:true});
+      else if (kept.length) out.set(b.id,{anchor:null,tenants:[],centre:'',fuel:false});
+      continue;
+    }
+    const shared=SHARED.has(b.kind) || b.kind==='retail' && kept.length>1 && b.area>380;
+    const tenants=kept.map(c=>tenant(c.place)).filter(t=>t.text);
+    if (!tenants.length && !centre) continue;
+    let anchor=null;
+    if (!shared) anchor=tenants[0] ?? null;
+    else if (kept.length===1 && score(kept[0])>1.25) anchor=tenants[0];
+    out.set(b.id,{anchor,tenants:shared?tenants:b.kind==='bigbox'?tenants.slice(0,4).filter((t,i)=>!i || t.brand && t.place.confidence>.9 && fits(t.place,'bigbox',b.area)<.5):tenants.slice(0,1),centre,fuel:false});
+  }
+  // The station's shop: the nearest unnamed small building beside its canopy.
+  for (const [canopy,place] of fuel) {
+    if (shops.some(b=>b.kind!=='canopy' && out.get(b.id)?.anchor && sameBusiness(out.get(b.id).anchor.place,place))) continue;
+    let best=null,least=34;
+    for (const b of shops) {
+      if (b.kind==='canopy' || b.area<45 || b.area>1500 || out.get(b.id)?.anchor) continue;
+      const d=Math.min(...b.ring.map(q=>edgeDistance(q[0],q[1],canopy.ring)));
+      if (d<least) {least=d;best=b;}
+    }
+    if (best) out.set(best.id,{anchor:tenant(place),tenants:[tenant(place)],centre:out.get(best.id)?.centre ?? '',fuel:true});
+  }
+  return out;
+}
+const rank=(p,d)=>p.confidence+(p.brand?.1:0)+(recipeFor(p)?.fuel?.3:0)-d*.008;
+/** Two businesses of one trade recorded at one spot: the surer is the one there now. */
+const renamed=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)<7 && a.category && (a.category===b.category || isFuel(a) && isFuel(b) && a.confidence-b.confidence>.04);
+function tenant(place) {
+  const recipe=recipeFor(place);
+  return {text:recipe?.text || signText(place) || kindWord(place.category),brand:recipe?.id ?? '',place,x:place.x,z:place.z,
+    food:/restaurant|eatery|coffee|bakery|bar/.test([place.category,...(place.kinds ?? [])].join(' '))};
+}
+
+/**
+ * Shares a front between tenants. along: [{item, s}] positions; -> [{item, i}] one bay each, in order along the wall.
+ * Points that coincide are spread evenly; the surest keep their places when there are more tenants than bays.
+ */
+export function shareBays(list,n,length) {
+  if (!list.length || n<1) return [];
+  const kept=list.slice(0,n).sort((a,b)=>a.s-b.s || (a.item.text<b.item.text?-1:1));
+  const want=kept.map(t=>Math.max(0,Math.min(n-1,Math.floor(t.s/length*n))));
+  const spread=new Set(kept.map(t=>Math.round(t.s/2.5))).size<=Math.max(1,kept.length*.4);
+  if (spread && kept.length>1) return kept.map((t,k)=>({item:t.item,i:Math.min(n-1,Math.floor((k+.5)*n/kept.length))}));
+  // Push right, then left, so that order along the wall is kept.
+  for (let k=1;k<want.length;k++) want[k]=Math.max(want[k],want[k-1]+1);
+  for (let k=want.length-1,top=n-1;k>=0;k--,top=want[k+1]-1) want[k]=Math.min(want[k],top);
+  return kept.map((t,k)=>({item:t.item,i:want[k]}));
+}

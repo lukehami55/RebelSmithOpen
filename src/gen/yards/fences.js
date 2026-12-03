@@ -79,7 +79,7 @@ export function planFences(houses,region,{evidence,skip}) {
     if (h.hasPool) p+=.6;
     if (h.rearKind==='road') p+=.25;
     if (h.rear<4) p-=.5;
-    h.fenced=random()<p;
+    h.fenced=random()<p && !h.shared;
     const pickBlock=block<.45?weighted(()=>(block*7)%1,styles):null;
     h.style=pickBlock ?? weighted(random,styles);
     if (h.hasPool && h.style==='chain' && random()<.6) h.style='iron';

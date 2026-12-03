@@ -1,5 +1,5 @@
 // Main-thread materials, keyed by packet material name.
-// uniforms.uNight (0 day .. 1 night) is optional and shared by reference.
+// uNight (0 day .. 1 night) is the world's own unless one is given.
 import * as THREE from 'three';
 import {wallMaterial} from './shaders/wall.js';
 import {roofMaterial} from './shaders/roof.js';
@@ -9,6 +9,7 @@ import {trimMaterial,detailMaterial,propMaterial} from './shaders/trim.js';
 import {farMaterial} from './shaders/far.js';
 import {surfaceMaterial} from './shaders/common.js';
 import {GLYPHS,ATLAS} from './glyphs.js';
+import {env} from '../../render/environment.js';
 
 // Lettering atlas, drawn once. Glyph advances are fixed in glyphs.js so workers can lay text out.
 function glyphTexture() {
@@ -42,7 +43,7 @@ function signMaterial(uniforms) {
 }
 
 export function createBuildingMaterials({uniforms={}}={}) {
-  const u={uNight:uniforms.uNight ?? {value:0}};
+  const u={uNight:uniforms.uNight ?? env.uNight};
   return {bldgWall:wallMaterial(u),bldgRoof:roofMaterial(u),bldgOpening:openingMaterial(u),bldgFacade:facadeMaterial(u),
     bldgTrim:trimMaterial(u),bldgDetail:detailMaterial(u),bldgSign:signMaterial(u),bldgFar:farMaterial(u),
     bldgPropFine:propMaterial('fine',u,120),bldgPropLarge:propMaterial('large',u,520)};
