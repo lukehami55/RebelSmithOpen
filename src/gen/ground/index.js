@@ -6,6 +6,7 @@ import {fitToBuildings} from '../roads/indoors.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures,sinkUnderDecks} from '../roads/structures.js';
+import {footbridges} from '../roads/footbridges.js';
 import {medianBarriers} from '../roads/barriers.js';
 import {generateRails,paintCrossings,planRails} from '../rails/index.js';
 import {overlaps} from '../../data/geography.js';
@@ -45,7 +46,7 @@ export function generateGround(tile) {
   const network=buildNetwork(vectors.roads,imagery,vectors.built,padded);
   fitToBuildings(network,tile);
   const controls=planControls(network,vectors);
-  const structures=planStructures(network,tile.far ?? tile.rawHeight,vectors,padded);
+  const structures=planStructures({edges:[...network.edges,...footbridges(vectors.paths,network.edges,padded)]},tile.far ?? tile.rawHeight,vectors,padded);
   const rails=planRails(tile,network);
   const regions=buildRegions(tile,network,tile.buildingPlan?.frontage ?? null,{recreation:recreationRegions(tile),yards:yardRegions(tile),rails:rails?.region});
   const water=planWater(tile);

@@ -12,7 +12,7 @@ function clearOfLanes(run,tile) {
   if (!lanes.has(tile.network)) lanes.set(tile.network,laneNear(tile.network,tile.bounds));
   const lane=lanes.get(tile.network),spans=run.spans.map((s,k)=>({...s,k:s.k ?? k})).filter(({a,b})=>![.04,.28,.5,.72,.96].some(t=>{
     const x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;
-    return lane(x,z) || /road|driveway/.test(tile.surfaceAt?.(x,z) ?? '');
+    return lane(x,z) || /road|driveway|water|parking/.test(tile.surfaceAt?.(x,z) ?? '');
   }));
   if (spans.length===run.spans.length) return run;
   const on=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<.02;

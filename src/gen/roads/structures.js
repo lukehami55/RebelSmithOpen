@@ -11,7 +11,7 @@ const SPACING=4,APPROACH=34,HOLD=18,EASE=12;
 const CLEAR={road:5,service:4.5,rail:6.7};
 
 // Widths are read tile by tile; what decides a profile is not.
-const nominal=e=>e.link?4.2:e.freeway?7.5:5.5;
+const nominal=e=>e.foot?1.8:e.link?4.2:e.freeway?7.5:5.5;
 const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 
 /** Where two lines cross: [{s,t,x,z,sin}] with distances along each. */
