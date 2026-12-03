@@ -3,6 +3,17 @@ import {entries,defaults} from '../../src/catalogue/index.js';
 import {createStage} from './stage.js';
 
 const SET={observed:['From imagery or LiDAR','o'],map:['From the map','m'],region:['Set by region','r'],seeded:['Stable random pick','s'],context:['From surroundings','c'],manual:['Supported, not used yet','n'],fixed:['Fixed today','n']};
+// The kits are written in British spelling; the page is American.
+const US=[[/([Cc])olour/g,'$1olor'],[/\b([Gg])rey/g,'$1ray'],[/\b([Tt])yre/g,'$1ire'],[/\b([Kk])erb/g,(_,k)=>k==='K'?'Curb':'curb'],[/([Cc])entre(line|d)?\b/g,'$1enter$2'],[/([Ss])torey(s?)\b/g,(_,s,p)=>s+(p?'tories':'tory')],[/([Mm])etre/g,'$1eter'],[/\b([Ss])leepers\b/g,(_,s)=>s==='S'?'Ties':'ties'],[/([Aa])luminium/g,'$1luminum'],[/([Gg])alvanised/g,'$1alvanized'],[/([Aa])rmour/g,'$1rmor'],[/([Pp])lough/g,'$1low']];
+const us=t=>US.reduce((v,[a,b])=>v.replace(a,b),String(t ?? ''));
+for (const e of entries) {
+  const dead=window.DEAD?.[e.id] ?? [];
+  Object.assign(e,{name:us(e.name),what:us(e.what),family:us(e.family),evidence:e.evidence?.map(us),fixed:e.fixed?.map(us)});
+  e.options=(e.options ?? []).filter(o=>!dead.includes(o.key));
+  for (const o of e.options) {o.label=us(o.label);o.note=o.note && us(o.note);for (const c of o.choices ?? []) if (c.label) c.label=us(c.label);}
+}
+const isPlace=o=>o.key==='yaw' && /^(context|map|seeded)$/.test(o.set),group=o=>isPlace(o)?2:o.set==='manual' || o.set==='fixed'?1:0;
+const real=e=>e.options.filter(o=>group(o)===0).length;
 const thumbs=window.THUMBS ?? {},$=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);for (const [k,v] of Object.entries(props)) if (k.includes('-')) e.setAttribute(k,v);e.append(...kids.filter(k=>k!=null));return e;};
 const root=document.getElementById('kit');
 const families=[...new Set(entries.map(e=>e.family))].sort((a,b)=>count(b,true)-count(a,true) || a.localeCompare(b));
@@ -30,7 +41,7 @@ function draw() {
       const t=thumbs[e.id];
       return $('button',{type:'button',className:'tile',onclick:()=>open(e)},
         t?$('img',{src:t,alt:'',loading:'lazy',width:160,height:120}):$('div',{className:'none',textContent:e.preview?'':'Site-shaped'}),
-        $('strong',{textContent:e.name}),$('small',{textContent:`${(e.options ?? []).length} option${(e.options ?? []).length===1?'':'s'}`}),e.isNew?$('em',{textContent:'New'}):null);
+        $('strong',{textContent:e.name}),$('small',{textContent:real(e)?`${real(e)} game option${real(e)===1?'':'s'}`:e.options.length?'Manual options':'No options'}),e.isNew?$('em',{textContent:'New'}):null);
     })));
   }));
   if (!pick.length) grid.replaceChildren($('p',{className:'empty',textContent:'Nothing matches. Clear the search or pick another shelf.'}));
@@ -50,8 +61,12 @@ function open(e) {
     $('p',{className:'what',textContent:e.what ?? ''}),
     $('div',{className:'split'},view,panel));
   const opts=e.options ?? [];
-  panel.append($('div',{className:'ph'},$('h3',{textContent:opts.length?'What you can change':'Nothing varies'}),opts.length && e.preview?$('button',{type:'button',textContent:'Reset',onclick:()=>open(e)}):null));
-  for (const o of opts) panel.append(control(o,()=>queue(e,note,false)));
+  panel.append($('div',{className:'ph'},$('h3',{textContent:opts.length?'What can change':'Nothing varies'}),opts.length && e.preview?$('button',{type:'button',textContent:'Reset',onclick:()=>open(e)}):null));
+  ['The game varies these','Supported, not used by the game yet','Placement'].forEach((title,k)=>{
+    const own=opts.filter(o=>group(o)===k);
+    if (!own.length) return;
+    panel.append($('h4',{className:'grp',textContent:title}),...own.map(o=>control(o,()=>queue(e,note,false))));
+  });
   const facts=(h,rows)=>rows?.length?$('div',{className:'facts'},$('h4',{textContent:h}),$('ul',{},...rows.map(r=>$('li',{textContent:r})))):null;
   for (const f of [facts('Fixed today',e.fixed),facts('What decides it in the game',e.evidence),facts('Source',e.source),facts('Kinds',e.kinds?.length?[e.kinds.join(', ')]:null)]) if (f) panel.append(f);
   if (e.preview) queue(e,note,true);
@@ -63,7 +78,7 @@ function back() {
   list.querySelector('.shelves').scrollTop=scroll;
 }
 function control(o,changed) {
-  const tag=SET[o.set],id=`o-${o.key}`,head=$('div',{className:'ol'},$('label',{htmlFor:id,textContent:o.label}),tag?$('span',{className:`set ${tag[1]}`,textContent:tag[0]}):null);
+  const tag=SET[o.set],id=`o-${o.key}`,head=$('div',{className:'ol'},$('label',{htmlFor:id,textContent:o.label}),tag && group(o)!==1?$('span',{className:`set ${tag[1]}`,textContent:tag[0]}):null);
   const set=v=>{values[o.key]=v;changed();};
   let body;
   if (o.type==='range') {

@@ -13,7 +13,7 @@ body{margin:0}
 .shelves{height:640px;overflow:auto;scrollbar-gutter:stable;padding:2px}
 .shelf h3{position:sticky;top:-2px;z-index:1;margin:0;padding:8px 0 6px;font-size:13px;font-weight:600;background:var(--bg)}.shelf h3 span{color:var(--mut);font-weight:400}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));gap:8px;margin-bottom:10px}
-.tile{position:relative;display:block;text-align:left;padding:0 0 7px;border:1px solid var(--line);border-radius:var(--rad);background:var(--cardc);overflow:hidden;cursor:pointer;min-width:0}
+.tile{position:relative;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;text-align:left;padding:0 0 7px;border:1px solid var(--line);border-radius:var(--rad);background:var(--cardc);overflow:hidden;cursor:pointer;min-width:0}
 .tile:hover{border-color:var(--mut)}
 .tile img,.tile .none{display:grid;place-items:center;width:100%;height:auto;aspect-ratio:4/3;background:var(--sec);color:var(--mut);font-size:11px}
 .tile strong{display:block;margin:6px 8px 0;font-size:12px;line-height:1.25;font-weight:600;overflow-wrap:anywhere}.tile small{display:block;margin:2px 8px 0;color:var(--mut);font-size:11px}
@@ -35,5 +35,6 @@ body{margin:0}
 .set{font-size:11px;color:var(--mut);text-align:right}
 .range{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}.range input{width:100%;accent-color:var(--pri);margin:0}.range output{min-width:54px;text-align:right;font-variant-numeric:tabular-nums}
 .sw{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.sw button{width:30px;height:26px;border:1px solid var(--line);border-radius:6px;cursor:pointer;padding:0}.sw button.word{width:auto;padding:0 8px;background:var(--cardc)!important}.sw button.on{outline:2px solid var(--fg);outline-offset:1px}.cn{color:var(--mut);font-size:12px}
+.panel h4.grp{margin:12px 0 0;color:var(--mut);font-weight:600}
 .facts{padding:10px 0 0;font-size:12px}.facts ul{margin:0;padding-left:16px;color:var(--mut)}.facts li{overflow-wrap:anywhere;margin:1px 0}
 @media(max-width:620px){.bar{grid-template-columns:1fr auto}.bar input[type=search]{grid-column:1/-1}.split{grid-template-columns:1fr}.view canvas{height:280px}.panel{max-height:none}.grid{grid-template-columns:repeat(auto-fill,minmax(98px,1fr))}}

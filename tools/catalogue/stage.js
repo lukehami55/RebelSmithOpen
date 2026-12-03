@@ -152,7 +152,7 @@ export function createStage(canvas,{size=null}={}) {
     }
     d=d*fit+.05;
     camera.position.copy(c).addScaledVector(dir,d);camera.near=Math.max(.02,d/400);camera.far=d*12+200;camera.lookAt(c);camera.updateProjectionMatrix();
-    floor.position.set(c.x,-.012,c.z);floor.scale.setScalar(r*1.75);
+    floor.position.set(c.x,(last.min.y<-.8?last.min.y:0)-.012,c.z);floor.scale.setScalar(r*1.75);
     sun.position.copy(c).add(new THREE.Vector3(.72,1,.42).multiplyScalar(r*2.4));sun.target.position.copy(c);
     const q=sun.shadow.camera;Object.assign(q,{left:-r*1.3,right:r*1.3,top:r*1.3,bottom:-r*1.3,near:.01,far:r*6});q.updateProjectionMatrix();
     if (controls) {controls.target.copy(c);controls.minDistance=r*.3;controls.maxDistance=d*3;controls.update();}
