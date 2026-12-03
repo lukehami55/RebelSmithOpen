@@ -1,4 +1,4 @@
-Fieldwork 3D: data, code and asset credits
+RebelSmith OpenWorld: data, code and asset credits
 
 DATA (read live in the browser)
 Overture Maps Foundation, base, buildings and transportation themes (ODbL 1.0), which include
@@ -10,15 +10,17 @@ USGS / Hobu Entwine archive on AWS Open Data.
 USDA National Agriculture Imagery Program via USGS The National Map, and the USGS Imagery basemap
 (public domain). Imagery is analysed as evidence; it is not displayed.
 Terrain Tiles on AWS (Mapzen / Tilezen Joerd; sources listed at https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
-Address search by Photon and Nominatim, (c) OpenStreetMap contributors.
+Address search and suggestions by Photon and Nominatim, (c) OpenStreetMap contributors. Launch map tiles and lettering by OpenFreeMap.
+Business names by Overture Places (CDLA-Permissive-2.0 and the sources listed there); addresses by Overture Addresses.
 
 CODE
 World Explorer, Jerry Xie (MIT): vector tile decoding and the local metre projection are adapted.
 See World-Explorer-LICENSE.txt. Project PLATEAU Tokyo demo by Yong Su (MIT) informed facade and light design.
-three.js, postprocessing, n8ao, clipper-lib, earcut, geotiff, pmtiles, proj4, lerc and laz-perf are bundled;
+MapLibre GL JS (BSD-3-Clause) draws the launch map. three.js, postprocessing, n8ao, clipper-lib, earcut, geotiff, pmtiles, proj4, lerc and laz-perf are bundled;
 see Third-Party-Licenses.txt.
 
 ASSETS
+Barlow Condensed (The Barlow Project Authors) and Inter (The Inter Project Authors): SIL Open Font License 1.1, see fonts/.
 Sky: Kloofendal 48d Partly Cloudy (Pure Sky), Greg Zaal and Jarod Guest / Poly Haven, CC0.
 Ground scans: Poly Haven (grass_ground, clean_asphalt, sand_01 and others) and ambientCG (Grass004,
 Concrete034 and others), CC0.
