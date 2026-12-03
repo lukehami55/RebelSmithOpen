@@ -6,6 +6,7 @@ import {createSun} from './render/sun.js';
 import {loadGroundTextures} from './render/textures.js';
 import {createGroundMaterials} from './render/ground-materials.js';
 import {createWaterMaterial} from './render/water.js';
+import {createWaterMirror} from './render/water-mirror.js';
 import {createWaterMaterials,createWaterPrototypes} from './gen/water/prototypes.js';
 import {createView} from './render/view.js';
 import {Instancer} from './render/instancer.js';
@@ -55,7 +56,8 @@ shell.start();
 const sky=await createSky(renderer,scene,{url:`${base}assets/sky/daylight.hdr`});
 const sun=createSun(scene,sky.light.direction,tier.shadows);
 const ground=createGroundMaterials(await loadGroundTextures(renderer,`${base}assets/ground/`));
-const materials={...createRailMaterials(),water:createWaterMaterial(time),...createWaterMaterials(time),...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
+const reflects=settings.quality==='high';
+const materials={...createRailMaterials(),water:createWaterMaterial(time,{mirror:reflects}),...createWaterMaterials(time,{mirror:reflects}),...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
 const props=createProps(),pieces=pieceFactories();
 const plants=new VegetationLod({scene,prototypes:await createVegetationPrototypes({renderer,quality:settings.quality,base:`${base}assets/vegetation/`})});
 plants.setHorizon(tier.radius-150,tier.radius-10);
@@ -118,6 +120,7 @@ game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:setting
   units:'imperial',onPause:pause}});
 shell.setControls([...game.controls.map(([action,controller,keyboard])=>({action,controller,keyboard})),{action:'Time of day',controller:'',keyboard:'T'}]);
 if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();
+const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
 const life=createWaterLife({scene,world,camera,assets:game.assets,fx:game.waterFx,time});
 let modelsReady=false;
 game.ready.then(()=>{modelsReady=true;},error=>{console.error(error);modelsReady=true;});
@@ -236,6 +239,7 @@ function draw() {
   lamps.update(camera,frameTime);
   plants.update(camera,time.value);
   grass.update(camera,time.value);
+  mirror?.update();
   view.render();
 }
 function frame(now) {
