@@ -138,7 +138,8 @@ Shader injections use `onBeforeCompile` with a stable `customProgramCacheKey`.
 - A worker's caches are bounded by weight (`data/keep.js`); what the map says stays in the map tile's bytes until asked for (`data/mvt-tags.js`).
 - Close detail (`packet.fade`) travels and rests folded (`core/fold.js`) and is brought out by distance (`world/near.js`): neither the page nor the
   card holds detail that cannot be seen. Arrays of the far country and its textures are let go once the card has them; a lost context reopens the place.
-- The shelf of tiles lately left is bounded by weight. A tile's buffers go to the card over several frames before it is put in (`World.stage`).
+- The shelf of tiles lately left is bounded by weight. A tile made ahead of a flight stands at once but is drawn only from where tiles come at rest, its
+  buffers sent over the frames before (`world/reveal.js`); the far country hides by `tile.shown`, not by what stands.
 - Before play every program is linked AND drawn once, shadow variants too (`render/warm.js`). Nothing may make a material on first use.
 - Instanced casters are sorted so that each shadow map is given only its own (`render/cascades.js`); parked cars are kept by the cell.
 - Measure: `tools/look/memory.mjs` (who holds what), `frames.mjs` (what long frames are made of), `views.mjs` (draws and triangles by kind, same view, several builds).

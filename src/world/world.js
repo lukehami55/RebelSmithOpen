@@ -27,7 +27,7 @@ const STAGES={sent:'waiting',fetch:'arriving',evidence:'reading',build:'building
 const SERVICES=[[/imagery/,'aerial photographs'],[/elevation|prd-tnm|elevation-tiles/,'elevation'],[/overture|openfree/,'maps'],[/s3-us-west-2/,'laser survey'],[/basemap/,'photo mosaic']];
 
 // Tiles lately left: a city's weigh five times a suburb's, so it is their weight that counts.
-const EASE=9; // seconds
+const PLAN=60; // ms
 const SHELF=28,SHELF_BYTES=130e6,LIMIT=45000;
 const ORDER={water:1,waterDeep:1,recPaint:1,paint:2,recFabric:2};
 
@@ -41,6 +41,7 @@ export class World {
     this.listeners=new Set();
     this.epoch=0;
     this.latency=7;
+    this.planned=0;
     this.root=new THREE.Group();
     this.root.matrixAutoUpdate=false;
     this.scene.add(this.root);
@@ -85,6 +86,7 @@ export class World {
   open(origin) {
     this.origin=origin;
     this.epoch++;
+    this.planned=0;
     this.region=null;
     const assetBase=new URL(`${import.meta.env.BASE_URL}assets/`,document.baseURI).href;
     for (const worker of [...this.workers,...this.distance,this.scoutWorker]) worker.postMessage({type:'reset',assetBase});
@@ -114,7 +116,26 @@ export class World {
     const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz)};
     this.tell(player);
     if (!this.askedWire || performance.now()-this.askedWire>1000) {this.askedWire=performance.now();this.net.postMessage({type:'stats'});}
-    const {list,beyond}=wantedTiles(player,this.radius,this.latency),keep=this.radius+TILE*1.2,now=performance.now();
+    // What to make next hardly changes from one frame to the next: it is thought about again when something came, or after a moment.
+    if (performance.now()-this.planned>PLAN) this.plan(player);
+    for (const tile of this.tiles.values()) if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
+    this.near.update(x,z,this.eye ?? {x,y:0,z});
+    // Install at most one tile per frame, the one wanted soonest, and tell of it in the next.
+    const idle=!this.fresh && !this.queue.length;
+    if (this.fresh) {
+      const tile=this.fresh,began=performance.now();
+      this.fresh=null;
+      if (this.tiles.get(tile.key)===tile) for (const f of this.listeners) f('add',tile);
+      tile.trace.here.push(+(performance.now()-began).toFixed(1));
+    } else if (this.queue.length) {
+      this.queue.sort((a,b)=>etaTo(a.tx,a.tz,player)-etaTo(b.tx,b.tz,player));
+      this.install(this.queue.shift());
+    }
+    this.reveal.update(x,z,idle);
+  }
+  plan(player) {
+    const {x,z}=player,{list,beyond}=wantedTiles(player,this.radius,this.latency),keep=this.radius+TILE*1.2,now=performance.now();
+    this.planned=now;
     this.beyond=beyond;
     const open=list.filter(t=>{
       if (this.tiles.has(t.key) || this.pending.has(t.key)) return false;
@@ -123,11 +144,12 @@ export class World {
     });
     const loads=this.workers.map(()=>0),most=this.depth;
     for (const p of this.pending.values()) if (p.worker>=0) loads[p.worker]++;
-    // Workers and a card that shares their memory slow each other: while nothing is wanted soon, half of them rest.
+    // Workers and a card that shares their memory slow each other: while nothing is wanted within
+    // twice the time a tile takes here and now, half of them rest.
     if (!this.quick && this.workers.length>3) {
       let soonest=open[0]?.eta ?? Infinity;
       for (const p of this.pending.values()) if (p.stage!=='done') soonest=Math.min(soonest,etaTo(p.tx,p.tz,player));
-      if (soonest>EASE) for (let k=Math.ceil(loads.length/2);k<loads.length;k++) loads[k]=Math.max(loads[k],most);
+      if (soonest>4+this.latency*2) for (let k=Math.ceil(loads.length/2);k<loads.length;k++) loads[k]=Math.max(loads[k],most);
     }
     // A tile that is wanted sooner takes the place of one under way far off.
     if (open.length && loads.every(n=>n>=most)) {
@@ -154,23 +176,6 @@ export class World {
     const stale=[...this.tiles.values()].filter(t=>{const gap=gapTo(x,z,t.tx,t.tz);return !beyond.has(t.key) && gap>keep || t.degraded.length && gap>this.radius+40;});
     for (const t of stale.slice(0,Math.ceil(stale.length/12))) this.drop(t.key);
     for (const p of [...this.pending.values()]) if (p.stage!=='build' && !beyond.has(p.key) && gapTo(x,z,p.tx,p.tz)>keep && etaTo(p.tx,p.tz,player)>40) this.cancel(p);
-    const eye=this.eye ?? {x,y:0,z};
-    for (const tile of this.tiles.values()) {
-      if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
-    }
-    this.near.update(x,z,eye);
-    // Install at most one tile per frame, the one wanted soonest, and tell of it in the next.
-    const idle=!this.fresh && !this.queue.length;
-    if (this.fresh) {
-      const tile=this.fresh,began=performance.now();
-      this.fresh=null;
-      if (this.tiles.get(tile.key)===tile) for (const f of this.listeners) f('add',tile);
-      tile.trace.here.push(+(performance.now()-began).toFixed(1));
-    } else if (this.queue.length) {
-      this.queue.sort((a,b)=>etaTo(a.tx,a.tz,player)-etaTo(b.tx,b.tz,player));
-      this.install(this.queue.shift());
-    }
-    this.reveal.update(x,z,idle);
   }
   /** Sends for the sources of the country ahead, before its tiles are begun. */
   scout(player,now) {
@@ -226,13 +231,14 @@ export class World {
     if (data.type==='scouted') {this.scouting--;return;}
     if (data.type==='stage') {const p=this.pending.get(data.key);if (p) {p.stage=data.stage;p[data.stage]=performance.now();}return;}
     if (data.type==='failed') {
+      this.planned=0;
       this.pending.delete(data.key);
       const fail=this.failed.get(data.key) ?? {count:0};
       this.failed.set(data.key,{count:fail.count+1,at:performance.now(),since:fail.since ?? performance.now(),message:data.message});
       if (fail.count>2) console.warn('Tile failed',data.key,data.message);
       return;
     }
-    if (data.type==='tile') this.queue.push(data);
+    if (data.type==='tile') {this.planned=0;this.queue.push(data);}
   }
 
   install(data) {
