@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Water pieces</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#10232c;color:#ebede6;font:14px/1.25 system-ui,sans-serif}header{display:flex;align-items:center;justify-content:space-between;padding:12px 18px}h1{margin:0;font-size:19px;font-weight:600}a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}
+#sheet{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:0 2px 2px}.piece{position:relative;display:block;overflow:hidden}.piece img{display:block;width:100%;height:auto}.piece span{position:absolute;left:7px;bottom:6px;background:#11212cda;color:white;padding:3px 7px;border-radius:2px;font-size:12px}
+body.single header{position:fixed;z-index:2;inset:0 0 auto;background:linear-gradient(#101d2970,transparent);text-shadow:0 1px 3px #13212a}canvas{display:block}[hidden]{display:none!important}@media(max-width:720px){#sheet{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+</head>
+<body>
+<header><h1>Water pieces</h1><nav><a href="?view=fleet">Fleet at 60 m</a></nav></header>
+<main id="sheet"></main>
+<script type="module" src="./water-pieces.js"></script>
+</body>
+</html>
