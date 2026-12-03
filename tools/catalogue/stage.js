@@ -136,10 +136,10 @@ export function createStage(canvas,{size=null}={}) {
       plants.impostor.material.userData.uniforms?.uRange.value.set(1e9,1.1e9,0,0);
     }
     if (box.isEmpty()) box.set(new THREE.Vector3(-1,0,-1),new THREE.Vector3(1,1,1));
-    last=box;
+    last=held ?? box;
     return {triangles:Math.round(triangles),pieces:count,missing:[...missing],box};
   }
-  let last=new THREE.Box3(),controls=null;
+  let last=new THREE.Box3(),held=null,controls=null;
   function frame(direction=[.62,.42,1],fit=1.06) {
     const c=last.getCenter(new THREE.Vector3()),s=last.getSize(new THREE.Vector3()),r=Math.max(.25,s.length()/2);
     // Fit the box's corners rather than its sphere, so flat things fill the frame.
@@ -164,5 +164,5 @@ export function createStage(canvas,{size=null}={}) {
     controls.enableDamping=true;controls.enablePan=false;controls.maxPolarAngle=Math.PI*.53;
     return controls;
   }
-  return {show,frame,resize,render,orbit,get controls() {return controls;},renderer,scene,floor,prototypes,box:()=>last};
+  return {camera,look:d=>frame(d,1.25),hold() {held=last.clone();},release() {held=null;},show,frame,resize,render,orbit,get controls() {return controls;},renderer,scene,floor,prototypes,box:()=>last};
 }

@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {registerHooks} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import {existing} from './index.js';
+
+// A separate module URL for every historical source avoids reusing working-tree modules.
+test('one descriptor for every kind registered by the six baseline factories',async()=>{
+  const root=new URL('../../../',import.meta.url),src=new URL('src/',root).href,tag='?kitCatalogue46789fa';
+  const hooks=registerHooks({
+    resolve(spec,ctx,next){const r=next(spec,ctx);return r.url.startsWith(src) && !r.url.endsWith(tag)?{...r,url:r.url+tag}:r;},
+    load(url,ctx,next){if(!url.endsWith(tag))return next(url,ctx);
+      const path=decodeURIComponent(url.slice(root.href.length,-tag.length));
+      return {format:'module',shortCircuit:true,source:execFileSync('git',['show','46789fa:'+path],{cwd:fileURLToPath(root)})};}
+  });
+  const previous=[globalThis.document,globalThis.Path2D],pen=new Proxy({},{get:()=>()=>{}});
+  globalThis.document={createElement:()=>({getContext:()=>pen})};globalThis.Path2D=class {constructor(){return pen;}};
+  try {
+    const factories=[['render/props','createProps',41],['gen/buildings/prototypes','createBuildingKinds',13],['gen/recreation/pieces','createRecreationPrototypes',116],['gen/yards/pieces','createYardPrototypes',14],['gen/rails/materials','createRailKinds',3],['gen/water/prototypes','createWaterPrototypes',19]];
+    const ids=[];
+    for(const [path,fn,count] of factories){
+      const lib=await import(new URL('src/'+path+'.js',root)),table=fn==='createProps'?lib[fn]().kinds:fn==='createBuildingKinds'?lib[fn]({}):fn==='createWaterPrototypes'?lib[fn]({value:0}):lib[fn]();
+      assert.equal(Object.keys(table).length,count,fn);ids.push(...Object.keys(table));
+    }
+    const {FORM_SIZE}=await import(new URL('src/gen/vegetation/species.js',root));ids.push(...Object.keys(FORM_SIZE).map(k=>'veg:'+k));
+    assert.deepEqual(existing.flatMap(e=>e.kinds).sort(),ids.sort());
+  }finally{
+    hooks.deregister();
+    for(const [i,k] of ['document','Path2D'].entries())if(previous[i]===undefined)delete globalThis[k];else globalThis[k]=previous[i];
+  }
+});

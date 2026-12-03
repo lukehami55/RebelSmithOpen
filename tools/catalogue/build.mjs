@@ -20,7 +20,7 @@ const {outputFiles}=await build({entryPoints:['tools/catalogue/ui.js'],bundle:tr
 const js=outputFiles[0].text.replace(/<\/script/gi,'<\\/script'),css=await readFile('tools/catalogue/page.css','utf8');
 const assets={};
 for (const n of ['bark-color.jpg','bark-normal.jpg']) assets[n]='data:image/jpeg;base64,'+(await readFile('public/assets/vegetation/'+n)).toString('base64');
-const page=thumbs=>`<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RebelSmith build kits</title><style>${css}</style></head><body><div id="kit"></div><script>window.THUMBS=${JSON.stringify(thumbs)};window.ASSETS=${JSON.stringify(assets)}</script><script>${js}</script></body></html>`;
+const page=(thumbs,dead={})=>`<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RebelSmith build kits</title><style>${css}</style></head><body><div id="kit"></div><script>window.THUMBS=${JSON.stringify(thumbs)};window.DEAD=${JSON.stringify(dead)};window.ASSETS=${JSON.stringify(assets)}</script><script>${js}</script></body></html>`;
 await writeFile(`${out}/bare.html`,page({}));
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist','--use-angle=d3d11']});
 const tab=await browser.newPage({viewport:{width:728,height:900}}),errors=[];
@@ -35,16 +35,9 @@ for (const id of ids.filter(id=>!only.length || only.some(o=>id.startsWith(o))))
   report[id]=await tab.evaluate(async({id,shot})=>{
     const c=window.catalogue,e=c.entries.find(q=>q.id===id);
     if (!e.preview) return {none:true,options:(e.options ?? []).length};
-    const sign=r=>JSON.stringify([r.instances,r.plant,r.plants,(r.meshes ?? []).filter(Boolean).map(m=>[m.material,m.position?.length,[...(m.position ?? [])].reduce((a,v,i)=>a+v*((i%97)+1),0),[...(m.color ?? [])].reduce((a,v,i)=>a+v*((i%89)+1),0),Object.values(m.extra ?? {}).map(x=>[...x.array].reduce((a,v,i)=>a+v*((i%83)+1),0))])]);
     const out={options:(e.options ?? []).length,dead:[],bad:[]};
     try {
-      const base=c.defaults(e),first=sign(e.preview(base));
-      for (const o of e.options ?? []) {
-        const tries=o.type==='range'?[o.min,o.max]:o.type==='toggle'?[true,false]:(o.choices ?? []).map(q=>q.value);
-        let moved=false;
-        for (const v of tries) {try {if (sign(e.preview({...base,[o.key]:v}))!==first) moved=true;} catch (x) {out.bad.push(`${o.key}=${v}: ${x.message}`);}}
-        if (!moved && tries.length) out.dead.push(o.key);
-      }
+      const base=c.defaults(e);
       if (shot) {
         if (!window.shotStage) {const canvas=document.createElement('canvas');window.shotCanvas=canvas;window.shotStage=c.createStage(canvas,{size:1});window.shotStage.renderer.setClearColor('#cfd8da',1);}
         const s=window.shotStage;
@@ -53,6 +46,24 @@ for (const id of ids.filter(id=>!only.length || only.some(o=>id.startsWith(o))))
         s.frame();s.render(1);s.render(1);
         const small=document.createElement('canvas');small.width=208;small.height=156;
         const g=small.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(window.shotCanvas,0,0,208,156);
+        // An option must be seen to change the picture, from two sides, with the camera held still.
+        const gl=s.renderer.getContext(),W=160,H=120,pix=async v=>{
+          await s.show(e.preview(v));
+          const px=[];
+          for (const d of [[.62,.42,1],[-.8,.55,-.7]]) {s.renderer.setSize(W,H,false);s.camera.aspect=W/H;s.look(d);s.render(1);const a=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,a);px.push(a);}
+          return px;
+        };
+        s.hold();
+        const first=await pix(base),first2=await pix(base);
+        const diff=(p,q)=>{let n=0;for (let k=0;k<p.length;k++) for (let i=0;i<p[k].length;i+=4) if (Math.abs(p[k][i]-q[k][i])+Math.abs(p[k][i+1]-q[k][i+1])+Math.abs(p[k][i+2]-q[k][i+2])>10) n++;return n;};
+        const floor=diff(first,first2);
+        for (const o of e.options ?? []) {
+          const tries=o.type==='range'?[o.min,o.max]:o.type==='toggle'?[!base[o.key]]:(o.choices ?? []).map(q=>q.value).filter(v=>v!==base[o.key]);
+          let best=0;
+          for (const v of tries) {try {best=Math.max(best,diff(first,await pix({...base,[o.key]:v})));} catch (x) {out.bad.push(`${o.key}=${v}: ${x.message}`);}if (best>floor+40) break;}
+          if (best<=floor+3) out.dead.push(o.key);
+        }
+        s.release();
         Object.assign(out,{thumb:small.toDataURL('image/webp',.74),triangles:made.triangles,pieces:made.pieces,missing:made.missing,size:made.box.max.toArray().map((v,i)=>Math.round((v-made.box.min.toArray()[i])*100)/100)});
       }
     } catch (x) {out.error=String(x.stack).slice(0,400);}
@@ -61,7 +72,8 @@ for (const id of ids.filter(id=>!only.length || only.some(o=>id.startsWith(o))))
   if (report[id].thumb) {thumbs[id]=report[id].thumb;delete report[id].thumb;}
 }
 await browser.close();
-const html=page(thumbs);
+const dead=Object.fromEntries(Object.entries(report).filter(r=>r[1].dead?.length).map(([id,r])=>[id,r.dead]));
+const html=page(thumbs,dead);
 await writeFile(`${out}/index.html`,html);
 await writeFile(`${out}/report.json`,JSON.stringify({dupes,errors:[...new Set(errors)],report},null,1));
 const rows=Object.entries(report);
