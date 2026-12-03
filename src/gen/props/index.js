@@ -187,10 +187,10 @@ export function generateProps(tile) {
     if (edge.density>3 && edge.curbed && !edge.freeway) {
       let k=0;
       along(23,.37,p=>{
-        const side=k%2?1:-1,kind=['bin','newspaper','bikerack','planter'][(seed+k)%4];
+        const side=k%2?1:-1,kind=['bin','planter','bikerack','planter','bin','bikerack','planter','newspaper'][(seed+k)%8];
         k++;
         const rx=-p.dz*side,rz=p.dx*side,x=p.x+rx*(edge.half+.85),z=p.z+rz*(edge.half+.85);
-        if (!['sidewalk','ground'].includes(tile.surfaceAt(x,z)) || !clear(x,z,2.4)) return;
+        if (tile.surfaceAt(x,z)!=='sidewalk' || !clear(x,z,2.4)) return;
         place(kind,[x,z],Math.atan2(-rx,-rz),{},kind==='bikerack'?.2:.3,1);
       });
     }
@@ -233,7 +233,7 @@ export function generateProps(tile) {
   }
   // Apartments collect their mail in one place.
   for (const f of tile.buildingPlan?.frontage ?? []) {
-    if (f.kind!=='apartment' || !f.door) continue;
+    if (f.kind!=='apartment' || !f.door || hashString(String(f.id))%3) continue;
     const {x,z,dirX,dirZ}=f.door,spot=settle(x+dirX*3-dirZ*2.6,z+dirZ*3+dirX*2.6,-dirZ,dirX,.5,4);
     if (spot && clear(spot[0],spot[1],1.5)) place('mailbox.cluster',spot,Math.atan2(dirX,dirZ),{},.35,1.4);
   }
