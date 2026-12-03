@@ -1,6 +1,8 @@
 // The catalogue page: shelves of thumbnails, and one piece at a time in 3D with its options.
 import {entries,defaults} from '../../src/catalogue/index.js';
 import {createStage} from './stage.js';
+import {SCHEMES} from '../../src/gen/recreation/palette.js';
+import {paints} from '../../src/gen/industry/spec.js';
 
 const SET={observed:['From imagery or LiDAR','o'],map:['From the map','m'],region:['Set by region','r'],seeded:['Stable random pick','s'],context:['From surroundings','c'],manual:['Supported, not used yet','n'],fixed:['Fixed today','n']};
 // The kits are written in British spelling; the page is American.
@@ -11,6 +13,21 @@ for (const e of entries) {
   Object.assign(e,{name:us(e.name),what:us(e.what),family:us(e.family),evidence:e.evidence?.map(us),fixed:e.fixed?.map(us)});
   e.options=(e.options ?? []).filter(o=>!dead.includes(o.key));
   for (const o of e.options) {o.label=us(o.label);o.note=o.note && us(o.note);for (const c of o.choices ?? []) if (c.label) c.label=us(c.label);}
+}
+// A colour named in words is shown as a swatch when its paint is known.
+const NAMED={...paints,black:'#1d1f21',navy:'#1f3a63',cream:'#e3dcc5',cedar:'#8f6d4f',weathered:'#857a6d',galvanized:'#a9adb0',painted:'#7d8a7a','acrylic-grey':'#80837f','acrylic-blue':'#3d62a0',cooldeck:'#c2b59c',concrete:'#a9a59b',brick:'#8b5443'};
+const cap=t=>String(t).replace(/^./,c=>c.toUpperCase()).replace(/-/g,' ');
+for (const e of entries) for (const o of e.options) {
+  if (o.type==='range' && o.step===1 && o.min>=0 && o.max<SCHEMES.length && /paint|livery|color scheme|palette|colors?/i.test(o.label)) {
+    o.type='color';
+    o.choices=Array.from({length:o.max-o.min+1},(_,i)=>({value:o.min+i,label:`Scheme ${o.min+i+1}`,hexes:[...new Set(SCHEMES[o.min+i])].slice(0,4)}));
+  }
+  if (!o.choices?.length) continue;
+  if (o.type==='choice' && /color|paint|livery|finish|stone|band/i.test(o.label) && o.choices.every(c=>NAMED[c.value] || /#[\da-f]{6}/i.test(c.label ?? ''))) {
+    o.type='color';
+    for (const c of o.choices) c.hexes??=[NAMED[c.value] ?? c.label.match(/#[\da-f]{6}/i)[0]];
+  }
+  for (const c of o.choices) c.label=cap(c.label ?? c.value).replace(/ #[\da-f]{6}$/i,'');
 }
 const isPlace=o=>o.key==='yaw' && /^(context|map|seeded)$/.test(o.set),group=o=>isPlace(o)?2:o.set==='manual' || o.set==='fixed'?1:0;
 const real=e=>e.options.filter(o=>group(o)===0).length;
