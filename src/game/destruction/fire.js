@@ -39,8 +39,9 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
         let best=Infinity,px=0,pz=0,nx=0,nz=1;
         for (let i=0,j=b.ring.length-1;i<b.ring.length;j=i++) {
           const p=b.ring[j],q=b.ring[i],ux=q[0]-p[0],uz=q[1]-p[1],l=ux*ux+uz*uz || 1,t=clamp(((x-p[0])*ux+(z-p[1])*uz)/l,.06,.94),ex=p[0]+ux*t,ez=p[1]+uz*t,d=Math.hypot(x-ex,z-ez);
-          if (d<best) {best=d;px=ex;pz=ez;nx=(x-ex)/(d || 1);nz=(z-ez)/(d || 1);}
+          if (d<best) {best=d;px=ex;pz=ez;}
         }
+        [nx,nz]=hooks.wallNormal(b,px,pz);
         out.push({id:`${b.id}/${Math.round(px/3)},${Math.round(pz/3)}`,type:'building',b,x:px,y:b.base+.6,z:pz,nx,nz,r:.4,size:1.8,burn:b.material==='wood'?.6:.3,fuel:80});
         continue;
       }
@@ -85,7 +86,10 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
     }
     if (q.type==='building') {
       f.b.burning=(f.b.burning ?? 0)+1;
-      Object.assign(f,{fx:-f.nz,fz:f.nx,length:2.4,width:.5,height:.5,tall:1.35,x:f.x+f.nx*.18,z:f.z+f.nz*.18});
+      // It starts at the foot of the wall, where the ground is.
+      const g=f.up?null:world.groundAt(f.x+f.nx*.3,f.z+f.nz*.3,f.b.base+1);
+      if (g) f.y=clamp(g.y+.06,f.b.base-1.6,f.b.base+.6);
+      Object.assign(f,{fx:-f.nz,fz:f.nx,length:f.wide ?? 2.4,width:f.wide?.3:.5,height:f.wide?.25:.5,tall:1.35,x:f.x+f.nx*.18,z:f.z+f.nz*.18});
     }
     fires.push(f);
     return f;
@@ -129,6 +133,12 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
     else if (f.type==='tree') hooks.treeDone(f.c,f);
     else if (f.type==='building') f.b.burning=Math.max(0,f.b.burning-1);
   }
+  /** What it stood on is gone: it comes down with the rest, and burns on where that lies. rest(x,z): how high. */
+  function drop(f,rest,fuel) {
+    const run=f.type!=='building';
+    Object.assign(f,{type:'bed',rest,sink:0,foot:null,face:null,b:null,up:false,tall:1,height:.25,length:clamp(f.length,1.5,2.8),width:run?f.width:1.6,fuel:fuel(f)});
+    if (!run) {f.x-=f.nx*1.1;f.z-=f.nz*1.1;}
+  }
   /** Every frame. */
   function update(dt) {
     clock+=dt;
@@ -155,8 +165,14 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
         f.x=t.x+t.dx*s*t.height*along;f.z=t.z+t.dz*s*t.height*along;
         f.y=(t.angle>1?world.groundAt(f.x,f.z,t.y+3)?.y ?? t.y:t.y+c*t.height*along-.5)+.1;
       }
+      if (f.rest) {
+        const want=f.rest(f.x,f.z);
+        f.sink+=9*dt;
+        f.y=f.y>want+.02?Math.max(want,f.y-f.sink*dt):want;
+        if (f.y<=want) f.sink=0;
+      }
       if (k>.02) {
-        effects.blaze(f.key,{x:f.x,y:f.y,z:f.z,fx:f.fx,fz:f.fz,length:f.length,width:f.width,height:f.height,k,tall:f.tall ?? (f.low?.75:1),smoke:f.low?.35:1,wall:f.type==='building'?f:null},dt);
+        effects.blaze(f.key,{x:f.x,y:f.y,z:f.z,fx:f.fx,fz:f.fz,length:f.length,width:f.width,height:f.height,k,tall:f.tall ?? (f.low?.75:1),smoke:f.low?.35:1,foot:f.foot,wall:f.type==='building'?f:f.face ?? null},dt);
         f.sound-=dt;
         if (f.sound<0) {f.sound=1.1+R()*.6;if (!f.low) events.emit('crackle',{x:f.x,y:f.y,z:f.z,k});}
       }
@@ -164,7 +180,9 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
       f.beat+=dt;
       if (f.beat>.8) {
         f.beat=0;
-        scorch(f);
+        // Knocked out from under it.
+        if (!f.rest && (f.type==='node' && !hooks.alive(f.node) || f.type==='panel' && f.c.gone)) drop(f,(x,z)=>(world.groundAt(x,z,f.y+.5)?.y ?? f.y)+.04,q=>Math.min(q.fuel,q.t+14));
+        else scorch(f);
         if (k>.25 && (turn++&1 || fires.length<8)) spread(f);
       }
     }
@@ -184,6 +202,8 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
   return {
     fires,ignite,light,bed,update,candidates,
     get burning() {return fires.reduce((s,f)=>s+(f.ended?0:1),0);},
+    /** A building falls: its fires go down with it. rest(x,z): the top of what it leaves. */
+    fallWith(b,rest) {for (const f of fires) if (f.b===b) drop(f,rest,q=>Math.max(q.t+18+R()*22,Math.min(q.fuel,q.t+60)));},
     dropFor(test) {for (let i=fires.length-1;i>=0;i--) if (test(fires[i])) {fires[i].dropped=true;fires.splice(i,1);}},
     reset() {fires.length=0;heats.clear();done.clear();},
   };

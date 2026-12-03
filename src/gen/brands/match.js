@@ -120,6 +120,7 @@ export function assignPlaces(buildings,places) {
     else if (kept.length===1 && score(kept[0])>1.25) anchor=tenants[0];
     out.set(b.id,{anchor,tenants:shared?tenants:b.kind==='bigbox'?tenants.slice(0,4).filter((t,i)=>!i || t.brand && t.place.confidence>.9 && fits(t.place,'bigbox',b.area)<.5):tenants.slice(0,1),centre,fuel:false});
   }
+  onceInARow(shops,out);
   // The station's shop: the nearest unnamed small building beside its canopy.
   for (const [canopy,place] of fuel) {
     if (shops.some(b=>b.kind!=='canopy' && out.get(b.id)?.anchor && sameBusiness(out.get(b.id).anchor.place,place))) continue;
@@ -132,6 +133,23 @@ export function assignPlaces(buildings,places) {
     if (best) out.set(best.id,{anchor:tenant(place),tenants:[tenant(place)],centre:out.get(best.id)?.centre ?? '',fuel:true});
   }
   return out;
+}
+const ROW=45;
+const between=(a,b)=>Math.hypot((a.box[0]+a.box[2]-b.box[0]-b.box[2])/2,(a.box[1]+a.box[3]-b.box[1]-b.box[3])/2);
+/** One business recorded at two doors of a row, or one generic word over several, is lettered once: where it is surest. */
+function onceInARow(shops,out) {
+  const held=shops.flatMap(b=>b.kind==='canopy'?[]:(out.get(b.id)?.tenants ?? []).map(t=>({b,t,word:!signText(t.place) && !t.brand})));
+  held.sort((p,q)=>q.t.place.confidence-p.t.place.confidence || (p.t.place.id<q.t.place.id?-1:1));
+  const kept=[];
+  for (const h of held) {
+    const twin=kept.find(k=>k.b!==h.b && (Math.hypot(k.t.x-h.t.x,k.t.z-h.t.z)<ROW || between(k.b,h.b)<ROW*.6) && (h.word?k.t.text===h.t.text:sameBusiness(k.t.place,h.t.place) || fold(k.t.text)===fold(h.t.text))) ?? (h.word?kept.find(k=>k.b===h.b && k.t.text===h.t.text):null);
+    if (!twin) {kept.push(h);continue;}
+    const own=out.get(h.b.id);
+    if (!own) continue;
+    own.tenants=own.tenants.filter(t=>t!==h.t);
+    if (own.anchor===h.t) own.anchor=null;
+    if (!own.tenants.length && !own.anchor && !own.centre) out.delete(h.b.id);
+  }
 }
 const rank=(p,d)=>p.confidence+(p.brand?.1:0)+(recipeFor(p)?.fuel?.3:0)-d*.008;
 /** Two businesses of one trade recorded at one spot: the surer is the one there now. */

@@ -85,7 +85,7 @@ export function finishOf(p) {
       // A strongly coloured roof over the whole block is sloped metal unless the survey says it is flat.
       const painted=p.tint?.share>(p.tint?.cool?.22:.4)?paintOf(p.tint):null;
       finish={painted,code,colour:code===WALL.brick?brickColour(random):p.district.adobe?adobeColour(random):south && code===WALL.stucco?stuccoColour(random):commercialWall(random),trim:mix(stoneColour(random),[.6,.58,.53],.5),roof:flatRoof(p,random),
-        church:/cathedral|basilica/.test(`${p.b.kind} ${p.b.name ?? ''}`.toLowerCase())?{code:WALL.stone,colour:stoneColour(random)}:p.district.adobe?{code:WALL.stucco,colour:adobeColour(random)}:south && white<.7?{code:WALL.stucco,colour:stuccoColour(random)}:white<(p.f.area>650?.72:.45)?{code:WALL.brick,colour:brickColour(random)}:white<.86 && p.f.area<700?{code:WALL.lap,colour:WALLS.siding[0]}:{code:WALL.stone,colour:stoneColour(random)}};
+        church:/cathedral|basilica/.test(`${p.b.kind} ${p.b.name ?? ''}`.toLowerCase())?{code:WALL.stone,colour:pick(random,WALLS.ashlar)}:p.district.adobe?{code:WALL.stucco,colour:adobeColour(random)}:south && white<.7?{code:WALL.stucco,colour:stuccoColour(random)}:white<(p.f.area>650?.72:.45)?{code:WALL.brick,colour:brickColour(random)}:white<.86 && p.f.area<700?{code:WALL.lap,colour:WALLS.siding[0]}:{code:WALL.stone,colour:pick(random,WALLS.ashlar)}};
       break;
     }
     case 'parking': finish={colour:random()<.25?brickColour(random):pick(random,WALLS.concrete),roof:{colour:ROOFS.gravel[0],code:ROOF.membrane}};break;

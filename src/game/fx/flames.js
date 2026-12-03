@@ -80,7 +80,9 @@ export function createFlames(scene,map,{detail=1}={}) {
     const s0=++serial*11.7;
     for (let i=0;i<n;i++) {
       const u=n===1?.5:(i+.5+(hash(s0+i)-.5)*.8)/n,mid=1-Math.abs(u-.5)*1.1,v=hash(s0+i*3.1)-.5;
-      list.push({u:(u-.5)*f.length*.8,v:v*f.width*.8,up:hash(s0+i*5.3)*f.height,w:.62+.5*hash(s0+i*7.7),h:(.62+.62*hash(s0+i*9.1))*(.72+.4*mid),seed:hash(s0+i*13.3)*10});
+      const U=(u-.5)*f.length*.8,V=v*f.width*.8;
+      // foot(x,z): what a sheet stands on where the bed is not level.
+      list.push({u:U,v:V,up:f.foot?f.foot(f.x+f.fx*U+f.fz*V,f.z+f.fz*U-f.fx*V)-f.y:hash(s0+i*5.3)*f.height,w:.62+.5*hash(s0+i*7.7),h:(.62+.62*hash(s0+i*9.1))*(.72+.4*mid),seed:hash(s0+i*13.3)*10});
     }
     const e={list,k:0,want:0,seen:0,f:{...f},size:Math.max(.5,Math.sqrt(f.length*f.width))};
     fires.set(key,e);
@@ -90,7 +92,7 @@ export function createFlames(scene,map,{detail=1}={}) {
     /** A fire that burns this frame: {x,y,z,fx,fz,length,width,height,k}. Its bed moves only if the thing does. */
     burn(key,f) {
       let e=fires.get(key);
-      if (!e || Math.abs(e.f.length-f.length)>f.length*.6+.4) {const old=e;e=make(key,f);if (old) {e.k=old.k;}}
+      if (!e || Math.abs(e.f.length-f.length)>f.length*.6+.4 || Boolean(e.f.foot)!==Boolean(f.foot)) {const old=e;e=make(key,f);if (old) {e.k=old.k;}}
       Object.assign(e.f,f);
       e.want=f.k;e.seen=0;
     },

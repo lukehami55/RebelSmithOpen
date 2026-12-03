@@ -9,11 +9,19 @@ import {generateFarBuildings} from './far.js';
 import {structureOf,materialOf} from './structure.js';
 import {buildLandmarks} from '../landmarks/index.js';
 import {placeSiteSigns} from '../brands/site-sign.js';
+import {pierTop} from '../water/docks.js';
 
 export {planBuildings,generateFarBuildings};
 export {houseFloor} from './site.js';
 
+/** What is built on a pier stands on its deck, not on the bed under it. */
 export function generateBuildings(tile) {
+  const {height}=tile;
+  if (!height || pierTop(tile,0,0)===undefined || !tile.pierTops?.length) return generate(tile);
+  tile.height=(x,z)=>pierTop(tile,x,z) ?? height(x,z);
+  try {return generate(tile);} finally {tile.height=height;}
+}
+function generate(tile) {
   const plan=tile.buildingPlan ?? planBuildings(tile),sink=new Sink(),ctx=createContext(tile),classes={},errors=[],structures=[];
   for (const p of plan.buildings) {
     if (!p.owned) continue;

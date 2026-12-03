@@ -66,6 +66,7 @@ export function* groundSteps(tile) {
   const structures=planStructures({edges:[...network.edges,...footbridges(vectors.paths,network.edges,padded,(vectors.decks ?? []).filter(d=>d.kind==='pier'))]},tile.far ?? tile.rawHeight,vectors,padded);
   const rails=planRails(tile,network),joints=tile.joints=planJoints(structures);
   structures.joints=joints;
+  tile.railBridges=rails?.bridges ?? [];
   tile.spanPlan=planSpans(structures,vectors.bridges);
   const spans=tile.deckRegions=deckRegions(structures,padded,medianDecks(tile.medians,(edge,end)=>{const j=joints.get(edge)?.[end];return 1.4+(j?Math.abs(j.k)*reachOf(edge)*1.3:0);}),joints);
   const site={recreation:recreationRegions(tile),yards:yardRegions(tile),rails:rails?.region};

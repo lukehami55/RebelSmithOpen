@@ -3,7 +3,7 @@ import {inside} from './poly.js';
 import {linear,nearest,ROOFS,rgb} from './palette.js';
 import {readEvidence} from '../ground/evidence.js';
 
-const COOL={2:['#3f5a4c','#2f6b4a','#6f8f7a'],3:['#3f5a4c','#5f8a8c','#55626b','#7c9bb8'],4:['#34599c','#4a6f9c','#55626b','#7c9bb8','#6a8fb0']};
+const COOL={2:['#3f5a4c','#2f6b4a','#6f8f7a'],3:['#3f5a4c','#5f8a8c','#55626b','#7c9bb8','#4d6477','#5b7a94'],4:['#34599c','#4a6f9c','#55626b','#7c9bb8','#6a8fb0']};
 /** The painted metal nearest to a seen tint; a washed-out blue is still a blue. */
 export const paintOf=tint=>nearest(tint.cool?COOL[tint.hue].map(rgb):ROOFS.seam,tint.colour);
 
@@ -27,7 +27,9 @@ function castOf(tile,box) {
   }
   let out=[1,1,1];
   if (rows.length>=40) {
-    out=[0,1,2].map(k=>{const s=rows.map(r=>r[k]).sort((a,b)=>a-b);return Math.max(.86,Math.min(1.16,1/s[s.length>>1]));});
+    const gain=[0,1,2].map(k=>{const s=rows.map(r=>r[k]).sort((a,b)=>a-b);return 1/Math.max(.05,s[s.length>>1]);});
+    // No town has that many roofs of one strong colour: the picture has lost a band, and says nothing of paint.
+    out=Math.max(...gain)>1.3?null:gain.map(g=>Math.max(.86,Math.min(1.16,g)));
   }
   memo.set(key,out);
   return out;
@@ -41,7 +43,9 @@ export function roofTint(tile,ring,box) {
   const im=tile.imagery;
   if (!im) return null;
   // A picture's own cast is on every roof in it: pavement near by says how much.
-  const figures=im.ndvi?readEvidence(tile)?.stats((box[0]+box[2])/2,(box[1]+box[3])/2):null,cast=figures && figures.known!==false && figures.cast?figures.cast:[1,1,1],shade=castOf(tile,box),own=shade.some(v=>v!==1);
+  const figures=im.ndvi?readEvidence(tile)?.stats((box[0]+box[2])/2,(box[1]+box[3])/2):null,cast=figures && figures.known!==false && figures.cast?figures.cast:[1,1,1],shade=castOf(tile,box);
+  if (!shade) return null;
+  const own=shade.some(v=>v!==1);
   const step=Math.max(.8,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/420)),c=[0,0,0],strong=new Map();
   let seen=0,all=0;
   for (let z=box[1]+step/2;z<box[3];z+=step) for (let x=box[0]+step/2;x<box[2];x+=step) {
@@ -62,5 +66,7 @@ export function roofTint(tile,ring,box) {
   }
   if (seen<12 || seen<all*.35) return null;
   const [hue,best]=[...strong].sort((a,b)=>b[1][3]-a[1][3])[0] ?? [];
+  // No paint under the sun gives back so little red: there the picture has lost it.
+  if (best && hue>=2 && best[0]<Math.max(best[1],best[2])*.32) return null;
   return {share:best?best[3]/seen:0,hue,cool:hue>=2 && hue<=4,colour:best?best.slice(0,3).map(v=>linear(v/best[3]/255)):null,clear:seen>all*.75};
 }
