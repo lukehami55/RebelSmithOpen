@@ -49,7 +49,7 @@ export function signAtlas() {
   cell(0,()=>{fill('#b41f26');polygon(clipped(.762,.762,.762/(2+Math.sqrt(2))).map(([x,y])=>[64+x*151,64-y*151]),'#bd242a','#fff6e8',3.5);text('STOP',66,46,'#fff8ed',104);});
   const speeds=[25,30,35,40,45,50,55,10,15,20,60,65,70,75,80,85];
   speeds.forEach((speed,i)=>cell(i<7?i+1:i+15,()=>{fill('#f4f3ec');border('#232629');text('SPEED',24,24);text('LIMIT',48,24);text(String(speed),91,65);}));
-  cell(8,()=>{fill('#176244');border('#edf2de',3);text('ST',68,51,'#eef3e4',28,104);});
+  cell(8,()=>{fill('#176244');border('#edf2de',3);});
   cell(9,()=>{fill('#164e88');border('#f2f4ed');text('BUS',28,31,'#fff');ctx.fillStyle='#fff';ctx.fillRect(30,49,68,45);ctx.fillRect(35,91,10,11);ctx.fillRect(83,91,10,11);ctx.fillStyle='#164e88';ctx.fillRect(36,54,56,22);text('STOP',114,17,'#fff');});
   drawLotCells(ctx,cell);
   cell(16,()=>{fill('#c62b30');polygon([[10,8],[118,8],[64,115]],'#c62b30','#fffaeb',2);polygon([[19,19],[109,19],[64,99]],'#fff7e5');text('YIELD',45,19,'#be242c',66);});

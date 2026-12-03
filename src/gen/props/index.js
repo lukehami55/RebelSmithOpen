@@ -5,6 +5,8 @@ import {hashPoint,hashString,rng} from '../../core/rng.js';
 import {overlaps} from '../../data/geography.js';
 import {isMinor} from '../roads/network.js';
 import {laneOffsets} from '../roads/lanes.js';
+import {Sink} from '../buildings/mesh.js';
+import {lettering} from '../buildings/signs.js';
 
 class Rows {
   constructor() {this.kinds=new Map();}
@@ -15,10 +17,20 @@ class Rows {
   packets() {return [...this.kinds].map(([kind,d])=>({kind,count:d.length/12,data:new Float32Array(d)}));}
 }
 
+const SHORT={North:'N',South:'S',East:'E',West:'W',Northeast:'NE',Northwest:'NW',Southeast:'SE',Southwest:'SW',Avenue:'Ave',Street:'St',Boulevard:'Blvd',Road:'Rd',Drive:'Dr',Lane:'Ln',Court:'Ct',Circle:'Cir',Place:'Pl',Parkway:'Pkwy',Trail:'Trl',Terrace:'Ter',Highway:'Hwy',County:'Co'};
+const bladeText=name=>(name ?? '').split(' ').map((w,i)=>i?SHORT[w] ?? w:w).join(' ').toUpperCase().slice(0,22);
+
 export function generateProps(tile) {
   const {bounds:[w,n,e,s],network,controls,vectors,region}=tile,rows=new Rows(),colliders=[];
   const own=(x,z)=>x>=w && x<e && z>=n && z<s;
-  const taken=[];
+  const taken=[],names=new Sink();
+  // The upper blade runs along the sign's x axis and names the crossing street, the lower along z.
+  const letter=(spot,yaw,across,along)=>{
+    const y=tile.height(spot[0],spot[1]),c=Math.cos(yaw),s=Math.sin(yaw);
+    for (const [text,h,nx,nz] of [[across,2.9,s,c],[across,2.9,-s,-c],[along,2.7,c,-s],[along,2.7,-c,s]]) {
+      lettering(names,(u,v,o=0)=>[spot[0]+nz*u+nx*o,y+v,spot[1]-nx*u+nz*o],0,h-.06,.12,bladeText(text),[.86,.88,.86],.86,.0165,.045);
+    }
+  };
   const clear=(x,z,r)=>!taken.some(p=>Math.hypot(p[0]-x,p[1]-z)<r);
   const pole=(x,z,r,h,kind='pole')=>colliders.push({type:'cylinder',kind,x,z,r,y0:tile.height(x,z)-.3,y1:tile.height(x,z)+h,instance:{kind}});
   // Nudge a wish outward until it stands on open ground.
@@ -102,7 +114,10 @@ export function generateProps(tile) {
       const named=[...new Set(arms.map(a=>a.edge.name).filter(Boolean))];
       const a=arms[0],points=a.out?a.edge.points:a.edge.points.toReversed(),p=pointAt(points,a.trim+1);
       const spot=settle(p.x-p.dz*(a.edge.half+1.2),p.z+p.dx*(a.edge.half+1.2),-p.dz,p.dx);
-      if (named.length && spot && type==='stop') place('sign.street',spot,Math.atan2(p.dx,p.dz),{},.04,2.8);
+      if (named.length && spot && type==='stop' && place('sign.street',spot,Math.atan2(p.dx,p.dz),{},.04,2.8)) {
+        const along=a.edge.name || named[0];
+        letter(spot,Math.atan2(p.dx,p.dz),named.find(q=>q!==along) ?? along,along);
+      }
     }
   }
 
@@ -256,5 +271,5 @@ export function generateProps(tile) {
     const spot=settle(q.x,q.z,q.ox,q.oz,.35,2.2);
     if (spot && clear(spot[0],spot[1],3)) place('sign.stop',spot,q.yaw,{},.05,2.3);
   }
-  return {meshes:[],instances:rows.packets(),colliders,meta:{}};
+  return {meshes:names.output().meshes,instances:rows.packets(),colliders,meta:{}};
 }

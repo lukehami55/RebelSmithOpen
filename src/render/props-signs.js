@@ -36,7 +36,7 @@ export function signKinds(make) {
   return {
     'sign.stop':sign(octagon,0,2.2,2.46,150),'sign.bus':sign(clipped(.40,.55,.026),9,2.25,2.43,130,true),
     'sign.speed':sign(clipped(.61,.762,.035),2,2.15,2.42,140),
-    'sign.street':make([post(2.62,true),blade(.84,.18,2.70,Math.PI/2),blade(.84,.18,2.90),box(.07,.22,.07,C.steel,0,2.79,0)],130),
+    'sign.street':make([post(2.60,true),blade(1.02,.18,2.70,Math.PI/2),blade(1.02,.18,2.90),box(.03,.05,.03,C.steel,0,2.80,0)],130),
     'sign.yield':sign(yieldShape,16,2.29,2.47,150),'sign.crossing':sign(diamond,17,2.26,2.56,150),
     'sign.oneway':sign(clipped(.9144,.3048,.024),18,2.3,2.38,140,true),
     'sign.parking':sign(clipped(.305,.457,.02),19,2.15,2.3,120,true)
