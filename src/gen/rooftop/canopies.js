@@ -1,6 +1,6 @@
 import {orientedBox,frame,area} from '../buildings/poly.js';
 import {mappedCanopy} from './parking.js';
-import {contains,fits,hits} from './geometry.js';
+import {contains,fits,hits,photographed} from './geometry.js';
 import {mounted} from './recipe.js';
 
 // Keep the canopy footprint as the layout datum. Normal joints divide it into
@@ -24,7 +24,7 @@ export function readCanopy(tile,p,solar) {
   const shape={outer:p.reg.ring,holes:p.b.holes},o=orientedBox(shape.outer);
   const mapped=solar.some(s=>s.outer && contains(shape.outer,shape.holes ?? [],...[(s.box[0]+s.box[2])/2,(s.box[1]+s.box[3])/2]));
   if (!mapped && !mappedCanopy(tile.imagery,frame(o.cx,o.cz,o.angle),o.w,o.d)) return [];
-  return layout(shape);
+  return layout(shape).filter(q=>photographed(tile.imagery,q));
 }
 export function canopyPieces(tile,rows,top) {
   return rows.flatMap(q=>{

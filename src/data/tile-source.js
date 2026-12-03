@@ -47,6 +47,7 @@ export class TileSource {
       loadVectors(this.map,bounds,padded,origin,geoBounds(padded,origin),context),
       this.elevation.window(padded,origin,side,signal),
     ]);
+    for (const {box:[w,n,e,s]} of vectors.buildings) for (let bz=Math.floor(n/BLOCK);bz<=Math.floor(s/BLOCK);bz++) for (let bx=Math.floor(w/BLOCK);bx<=Math.floor(e/BLOCK);bx++) want(bx,bz);
     // Streets are read at their middle, which can lie in the next block.
     for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
     early?.({bounds,origin,vectors,rawHeight:latticeSampler({bounds:padded,side,step:DEM_STEP,heights:terrain.heights})});
@@ -58,7 +59,7 @@ export class TileSource {
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
     return {key:`${tx},${tz}`,tx,tz,bounds,padded,origin,seed:hashPoint(tx*64,tz*64,7),region:regionAt(lat,lon),
       vectors,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
-      imagery:imagerySampler(images)};
+      imageBlocks:images,imagery:imagerySampler(images)};
   }
 }
 

@@ -19,6 +19,7 @@ import {fits,rectangle} from './geometry.js';
 // Return the exposed surfaces in world metres. House planes use the same
 // settled solid envelope as emitShell, including hips, dormers and buried wings.
 export function decksOf(p,tile) {
+  if (p.exposedDecks) return p.exposedDecks;
   const f=p.reg.frame,ring=p.reg.ring,holes=p.b.holes ?? [];
   const deck=(y,outer=ring,voids=holes)=>({outer,holes:voids,y,slope:0,angle:f.angle});
   if (p.parts) {
@@ -70,7 +71,7 @@ export function decksOf(p,tile) {
     const floor=Math.max(front+.05,g.hi-1.5),min=p.b.minHeight || 0,top=Math.max(floor+min+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,seen:Boolean(p.f.seen)}},floor));
     y=top-(top-floor>30?1.2:.9);
     const plant=!raised.length && penthouse(p,top-floor);
-    if (plant) return [deck(y,ring,[...holes,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q))]),deck(top+plant.rise,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q)),[])];
+    if (plant) return [deck(y,ring,[...holes,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q))]),{...deck(top+plant.rise,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q)),[]),plantRoom:true}];
   } else if (p.kind==='apartment') {
     const {solids,eave}=apartmentSolids(p);if (solids) return [];
     y=Math.max(front+.16,g.hi-.9)+eave;
@@ -84,14 +85,14 @@ export function decksOf(p,tile) {
     y=top-.7;
     if (p.kind==='school' && !p.obs?.good && Math.abs(area(ring))>1800) {
       const gym=schoolGym(p,rng((p.f.seed^0x9e3d)>>>0));
-      if (gym) {const r=rectangle(gym.u,gym.v,gym.w,gym.d).map(q=>f.world(...q));return [deck(y,ring,[...holes,r]),deck(top+3.4,r,[])];}
+      if (gym) {const r=rectangle(gym.u,gym.v,gym.w,gym.d).map(q=>f.world(...q));return [deck(y,ring,[...holes,r]),{...deck(top+3.4,r,[]),plantRoom:true}];}
     }
   } else if (['strip','bigbox','retail','pad','mainstreet'].includes(p.kind)) {
     const floor=front+.06;
     if (p.finish.form==='mansard' || p.kind!=='mainstreet' && measuredPitch(p,floor)) return [];
     y=wallTop(p,floor,3.6)-(p.kind==='bigbox'?1:.75);
   } else return [];
-  const upper=p.b.part?[]:raised.filter(q=>p.obs.ground+q.y+.45>=y+1.4).map(q=>deck(p.obs.ground+q.y,rectangle(q.u,q.v,q.w,q.d).map(pt=>f.world(...pt)),[]));
+  const upper=p.b.part?[]:raised.filter(q=>p.obs.ground+q.y+.45>=y+1.4).map(q=>({...deck(p.obs.ground+q.y,rectangle(q.u,q.v,q.w,q.d).map(pt=>f.world(...pt)),[]),plantRoom:true}));
   return [deck(y,ring,[...holes,...upper.map(q=>q.outer)]),...upper];
 }
 export const level=(deck,x,z)=>deck.y+(deck.gx ?? 0)*(x-(deck.cx ?? 0))+(deck.gz ?? 0)*(z-(deck.cz ?? 0));

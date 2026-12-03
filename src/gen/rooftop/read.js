@@ -8,21 +8,8 @@ import {convexHull} from '../recreation/geometry.js';
 import {frame,inside,orientedBox} from '../buildings/poly.js';
 import {clamp,contains,fits} from './geometry.js';
 
-const light=([r,g,b])=>.24*r+.62*g+.14*b;
-export const blue=([r,g,b])=>r<113 && g<123 && b<166 && b-r>7 && b>g+2 && g>r-8 && b-r<76;
-const slate=([r,g,b],infrared)=>r<194 && g<199 && b<212 && (b-r>-4 && b>=g-4 && g>=r-8 || infrared && b-r>-20 && b>=g-7 && g>=r-22);
-const mono=([r,g,b])=>Math.max(r,g,b)<109 && Math.max(r,g,b)-Math.min(r,g,b)<32 && b>r-22 && g-r<21;
-const water=([r,g,b])=>g-r>25 && b-r>30 && g>96 && b>100 && Math.abs(g-b)<54;
-const pale=([r,g,b])=>Math.min(r,g,b)>143 && Math.max(r,g,b)-Math.min(r,g,b)<40;
-// Intersections of the building and courtyard edges with one image scanline.
-function crossings(rings,v) {
-  const spans=[];
-  for (const ring of rings) for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
-    const a=ring[j],b=ring[i];if ((a[1]>v)===(b[1]>v)) continue;
-    spans.push(a[0]+(b[0]-a[0])*(v-a[1])/(b[1]-a[1]));
-  }
-  return spans.sort((a,b)=>a-b);
-}
+import {crossings,roofRaster,blue,light,mono,slate,water,pale} from './raster.js';
+export {blue};
 const median=a=>a.length?a.sort((p,q)=>p-q)[a.length>>1]:0;
 
 // Normalised autocorrelation of a transverse reflectance profile. Reject a single
@@ -44,64 +31,50 @@ export function period(profile,min=3,max=15) {
 export function components(mask,nx,nz) {
   const seen=new Uint8Array(mask.length),out=[],queue=new Int32Array(mask.length);
   for (let k=0;k<mask.length;k++) {
-    const cls=mask[k];if (!cls || seen[k]) continue;
+    const cls=mask[k];if (!cls || cls===5 || seen[k]) continue;
     let n=1,x0=nx,z0=nz,x1=0,z1=0;
     queue[0]=k;seen[k]=1;
     for (let j=0;j<n;j++) {
       const i=queue[j],x=i%nx,z=(i-x)/nx;
       x0=Math.min(x,x0);x1=Math.max(x,x1);z0=Math.min(z,z0);z1=Math.max(z,z1);
-      for (const s of [x>0?i-1:-1,x+1<nx?i+1:-1,i-nx,i+nx]) if (s>=0 && s<mask.length && !seen[s] && mask[s]===cls) {
-        queue[n++]=s;seen[s]=1;
-      }
+      if (x && !seen[i-1] && mask[i-1]===cls) {queue[n++]=i-1;seen[i-1]=1;}
+      if (x+1<nx && !seen[i+1] && mask[i+1]===cls) {queue[n++]=i+1;seen[i+1]=1;}
+      if (i>=nx && !seen[i-nx] && mask[i-nx]===cls) {queue[n++]=i-nx;seen[i-nx]=1;}
+      if (i+nx<mask.length && !seen[i+nx] && mask[i+nx]===cls) {queue[n++]=i+nx;seen[i+nx]=1;}
     }
     if (n>=2 || cls===2 || cls===3) out.push({cls,n,x0,x1,z0,z1,waterCells:cls===4?queue.slice(0,n):undefined,fill:n/((1+x1-x0)*(1+z1-z0))});
   }
   return out;
 }
 
-export function readRoofObjects(tile,p) {
-  const im=tile.imagery;if (!im) return [];
+export function readRoofObjects(tile,p,grid=null) {
+  let im=tile.imagery;if (!im) return [];
   const {cx,cz,angle,local,box}=p.reg,f=frame(cx,cz,angle),holes=(p.b.holes ?? []).map(h=>h.map(q=>f.local(...q)));
   const house=Boolean(p.design || p.flat),scratch=[0,0,0],lums=[];
   const infrared=house && im.ndvi?.(cx,cz)!=null;
   let pv=0,colourful=0;
   const coarse=clamp(Math.sqrt(p.b.area)/10,1.8,6);
-  for (let v=box[1]+1;v<box[3];v+=coarse) for (let u=box[0]+1;u<box[2];u+=coarse) {
-    if (!contains(local,holes,u,v)) continue;
-    const [x,z]=f.world(u,v),c=im.color(x,z,scratch);if (!c) continue;
-    lums.push(light(c));if (blue(c) || house && (mono(c) || slate(c,infrared))) pv++;if (water(c) || c[1]>c[2]+7 || (im.ndvi?.(x,z) ?? 0)>.19) colourful++;
-  }
-  const bg=median(lums);
-  if (!lums.length || house && (!pv || bg<53 || lums.at(-1)-lums[0]<23) || !house && !pv && !colourful && lums.at(-1)-lums[0]<13) return [];
-  const solarBg=lums[Math.floor((lums.length-1)*.79)];
-  const step=clamp(Math.sqrt((box[2]-box[0])*(box[3]-box[1])/13500),house?.62:.82,6);
-  const nx=Math.ceil((box[2]-box[0])/step),nz=Math.ceil((box[3]-box[1])/step),mask=new Uint8Array(nx*nz);
-  const at=(i,j)=>[box[0]+(i+.5)*step,box[1]+(j+.5)*step];
-  const rings=[local,...holes];
-  for (let j=0;j<nz;j++) {
-    const v=box[1]+(j+.5)*step,spans=crossings(rings,v),ox=cx-v*f.s,oz=cz+v*f.c;
+  const rings=[local,...holes],start=box[0]+1;
+  for (let v=box[1]+1;v<box[3];v+=coarse) {
+    const spans=crossings(rings,v),x0=cx-v*f.s,z0=cz+v*f.c;
     for (let k=1;k<spans.length;k+=2) {
-      const first=Math.max(0,Math.ceil((spans[k-1]-box[0])/step-.5)),end=Math.min(nx,Math.ceil((spans[k]-box[0])/step-.5));
-      for (let i=first;i<end;i++) {
-        const u=box[0]+(i+.5)*step,x=ox+u*f.c,z=oz+u*f.s,c=im.color(x,z,scratch);if (!c) continue;
-        const l=light(c);
-        let cls=0;
-        if (!house && c[1]>c[0]*.89 && im.ndvi?.(x,z)>.29) cls=5;
-        else if (!house && water(c) && (im.ndvi?.(x,z) ?? 0)<.09) cls=4;
-        else if ((blue(c) || house && (mono(c) || slate(c,infrared))) && l<solarBg-(blue(c)?11:house?18:26) && (im.ndvi?.(x,z) ?? 0)<.16) cls=1;
-        else if (!house) {
-          if (mono(c) && l<solarBg-40 && (im.ndvi?.(x,z) ?? 0)<.12) cls=6;
-          else if (c[1]>c[2]+3 && (im.ndvi?.(x,z)>.19 || (c[1]>c[0]+5 && c[1]>c[2]+7 || c[1]>c[0]*.94 && c[1]-c[2]>19) && im.ndvi?.(x,z)>.075)) cls=5;
-          else if (Math.max(c[0],c[1],c[2])-Math.min(c[0],c[1],c[2])<42) {
-            if (l>bg+14 && l>110) cls=2;
-            else if (bg>115 && l<bg-(bg>190?8:21) && l>40) cls=3;
-          }
-        }
-        mask[j*nx+i]=cls;
+      const first=Math.max(0,Math.ceil((spans[k-1]-start)/coarse));
+      for (let i=first,u=start+i*coarse;u<spans[k];u=start+(++i)*coarse) {
+        const x=x0+u*f.c,z=z0+u*f.s,c=im.color(x,z,scratch);if (!c) continue;
+        lums.push(light(c));if (blue(c) || house && (mono(c) || slate(c,infrared))) pv++;
+        if (!house && (water(c) || c[1]>c[2]+7 || (im.ndvi?.(x,z) ?? 0)>.19)) colourful++;
       }
     }
   }
-  const out=house?[]:gardenShapes(mask,nx,nz,box,step,f);
+  const bg=median(lums);
+  if (!lums.length || house && (!pv || bg<53 || lums.at(-1)-lums[0]<23) || !house && !(grid && p.b.area>=2600 && ['warehouse','bigbox','retail'].includes(p.kind)) && !pv && !colourful && lums.at(-1)-lums[0]<13) return [];
+  const solarBg=lums[Math.floor((lums.length-1)*.79)];
+  const samples=roofRaster(tile,f,local,holes,box,house,infrared,bg,solarBg);
+  const {mask,nx,nz,step,green,finish}=samples;
+  if (grid) Object.assign(grid,samples);
+  im=samples.photo ?? im;
+  const at=(i,j)=>[box[0]+(i+.5)*step,box[1]+(j+.5)*step];
+  const out=green*step*step>=6?gardenShapes(mask,nx,nz,box,step,f,finish):[];
   const blobs=components(mask,nx,nz);
   if (house) for (const b of blobs.slice()) if (b.cls===1 && b.fill<.84 && b.fill>.45 && b.n>12) {
     // L-shaped arrays are often two rectangular tables meeting at the ridge end.
@@ -128,6 +101,7 @@ export function readRoofObjects(tile,p) {
         out.push({x,z,w,d,angle:angle+r.angle,type:'pool',confidence:.89});
       continue;
     }
+    if (b.cls===5) continue;
     const neutral=b.cls===6;
     if (neutral) b.cls=Math.max(w,d)>=7.5 && Math.min(w,d)>1.7 && b.fill>.80?1:3;
     if (b.cls===1 && (A<4.3 || b.fill<.77) || b.cls>1 && b.cls<4 && (A>40 || A<1.1 || b.fill<.57)) continue;
@@ -171,7 +145,7 @@ export function readRoofObjects(tile,p) {
     }
   }
   if (house) out.push(...edgeArrays(im,f,local,holes,box,step,mask,nx,blobs.filter(b=>!b.partial),out));
-  if (house) out.push(...reflectanceArrays(im,f,box,step,nx,nz,mask,local,holes,out));
+  if (house) out.push(...reflectanceArrays(im,f,box,step,nx,nz,mask,local,holes,out,samples));
   if (house) {
     // A car-sized patch alone is ambiguous on a very large footprint without IR.
     // Keep small domestic arrays and larger commercial arrays at full resolution.
@@ -184,11 +158,30 @@ export function readRoofObjects(tile,p) {
 
 function classifyFixtures(all,im,f,local,holes) {
   const fixtures=all.filter(q=>q.type==='fixture'),out=all.filter(q=>q.type!=='fixture');
+  const sizes=new Map(),rows=new Map(),cols=new Map();
+  const add=(map,key,q)=>{if (!map.has(key)) map.set(key,[]);map.get(key).push(q);};
+  const dims=(w,d,bright)=>(w*32+d)*2+Number(bright);
+  const similar=(p,q)=>p!==q && p.bright===q.bright && Math.abs(p.w-q.w)<1.55 && Math.abs(p.d-q.d)<1.55;
   for (const q of fixtures) {
-    const same=fixtures.filter(p=>p!==q && p.bright===q.bright && Math.abs(p.w-q.w)<1.55 && Math.abs(p.d-q.d)<1.55);
-    const repeats=same.filter(p=>Math.hypot(p.u-q.u,p.v-q.v)<37 && (Math.abs(p.u-q.u)<2 || Math.abs(p.v-q.v)<2));
-    if ((q.bright || q.pearl) && !q.bump && q.w*q.d<=11 && repeats.length>=2) out.push({...q,type:'skylight'});
-    else if ((q.bump || repeats.length && same.length>=2) && q.w*q.d>=3.3) out.push({...q,type:'hvac'});
+    add(sizes,dims(Math.floor(q.w/1.55),Math.floor(q.d/1.55),q.bright),q);
+    add(rows,Math.floor(q.v/2),q);add(cols,Math.floor(q.u/2),q);
+  }
+  for (const q of fixtures) {
+    const i=Math.floor(q.w/1.55),j=Math.floor(q.d/1.55);
+    let same=0,repeats=0,first=null;
+    for (let a=i-1;a<=i+1 && same<2;a++) for (let b=j-1;b<=j+1 && same<2;b++)
+      for (const p of sizes.get(dims(a,b,q.bright)) ?? []) if (similar(p,q) && ++same>=2) break;
+    for (let axis=0;axis<2 && repeats<2;axis++) {
+      const bin=Math.floor((axis?q.u:q.v)/2),map=axis?cols:rows;
+      for (let n=bin-1;n<=bin+1 && repeats<2;n++) for (const p of map.get(n) ?? []) {
+        if (p===first || !similar(p,q)) continue;
+        const du=p.u-q.u,dv=p.v-q.v;
+        if (Math.abs(axis?du:dv)>=2 || du*du+dv*dv>=1369) continue;
+        first=p;if (++repeats===2) break;
+      }
+    }
+    if ((q.bright || q.pearl) && !q.bump && q.w*q.d<=11 && repeats>=2) out.push({...q,type:'skylight'});
+    else if ((q.bump || repeats && same>=2) && q.w*q.d>=3.3) out.push({...q,type:'hvac'});
     else if (q.bump && q.w*q.d<3.3) out.push({...q,type:'stack'});
   }
   completeGrid(fixtures,out,im,f,local,holes);

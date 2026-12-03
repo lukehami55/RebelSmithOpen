@@ -24,8 +24,8 @@ export function groundPieces(tile,sites) {
 export function assembleRooftop(tile,pieces) {
   const kinds=new Map(),colliders=[],counts={};
   for (const p of pieces) {
-    if (!owns(tile.bounds,p.x,p.z)) continue;
-    const t=p.tint ?? [1,1,1],ground=tile.height(p.x,p.z),name=p.kind.slice(5);
+    if (!p.owner && !owns(tile.bounds,p.x,p.z)) continue;
+    const t=p.tint ?? [1,1,1],ground=p.y==null || p.post && p.groundMounted?tile.height(p.x,p.z):p.y,name=p.kind.slice(5);
     let y=p.y ?? ground+(p.lift ?? 0),h=p.h;
     if (p.post && p.groundMounted) {h+=y-ground;y=ground;}
     if (!kinds.has(p.kind)) kinds.set(p.kind,[]);

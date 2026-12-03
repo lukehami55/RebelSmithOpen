@@ -3,13 +3,17 @@ import {contains,overlapsRect} from './geometry.js';
 // Within a single roof compare the two visible bands and the IR response on
 // both sides of straight module edges. This also reads pale laminates whose
 // individual seams split the connected colour mask.
-export function reflectanceArrays(im,f,box,step,nx,nz,mask,local,holes,prior) {
+export function reflectanceArrays(im,f,box,step,nx,nz,mask,local,holes,prior,samples) {
   let hits=0;for (const c of mask) hits+=c===1;
   if (hits<17 || hits>mask.length*.82 || nx*nz>3600) return [];
   const pad=3,W=nx+2*pad,H=nz+2*pad,size=W*H;
   const l=new Float32Array(size),blue=new Float32Array(size),ir=new Float32Array(size),roof=new Uint8Array(size),scratch=[];
   for (let j=0;j<H;j++) for (let i=0;i<W;i++) {
-    const u=box[0]+(i-pad+.5)*step,v=box[1]+(j-pad+.5)*step,[x,z]=f.world(u,v),k=i+j*W,c=im.color(x,z,scratch);
+    const k=i+j*W,cell=(j-pad)*nx+i-pad;
+    if (i>=pad && i<nx+pad && j>=pad && j<nz+pad && samples.valid[cell]) {
+      roof[k]=1;l[k]=samples.tone[cell];blue[k]=samples.hue[cell];ir[k]=samples.infra[cell];continue;
+    }
+    const u=box[0]+(i-pad+.5)*step,v=box[1]+(j-pad+.5)*step,[x,z]=f.world(u,v),c=im.color(x,z,scratch);
     if (!c) continue;
     roof[k]=contains(local,holes,u,v);l[k]=(c[0]+2*c[1]+c[2])/4;blue[k]=c[2]-c[0];ir[k]=im.ndvi?.(x,z) ?? 0;
   }

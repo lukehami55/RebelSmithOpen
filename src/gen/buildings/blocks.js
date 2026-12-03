@@ -6,13 +6,16 @@ import {buildRingHouse} from './residential.js';
 import {buildHouse} from './house.js';
 import {exposedTables} from '../rooftop/flush.js';
 import {buildGarden} from '../rooftop/gardens.js';
+import {decksOf} from '../rooftop/decks.js';
 import {roofPieces} from '../rooftop/plan-roof.js';
+import {coveredByRoofPiece} from './flat.js';
 import {hydrate} from './plan.js';
 import {buildParts} from './parts.js';
 import {buildWarehouse,buildCivic,buildChurch,buildBarn,buildCanopy,buildTank,buildOutbuilding} from './civic.js';
 
 export function buildBlock(sink,recipe,tile,ctx,plan) {
   const p=hydrate(recipe);
+  p.roofPhoto=tile.imagery;
   if (p.panelBays || p.glassBays?.length) {
     // Give the destructible structure its real overhead surface. The supports
     // and every fitting also carry the same building id in their resident tile.
@@ -27,10 +30,23 @@ export function buildBlock(sink,recipe,tile,ctx,plan) {
     const shed={...p,kind:'shed'};
     return buildOutbuilding(sink,shed,tile)===false?buildRingHouse(sink,shed,tile,ctx,'poly'):undefined;
   }
-  if (p.roofObjects) {
+  if (p.parts && p.roofObjects) {
+    // The parts builder has already settled each solid and cut the exposed
+    // deck polygons. Keep those exact caps until the fittings are assembled.
+    const roof=sink.buf('bldgRoof');
+    p.deferredUnits=[];p.exposedDecks=roof.readDecks=[];
+    try {buildParts(sink,p,tile,ctx);} finally {delete roof.readDecks;}
     recipe.roofPieces=p.roofPieces=roofPieces(tile,p);
-    p.roofPieceBounds=tile.bounds;
     buildGarden(sink,p,tile);
+    for (const {kind,x,y,z,args,ring} of p.deferredUnits) {
+      if (!coveredByRoofPiece(p.roofPieces,ring,y,x,z)) sink.instance(kind,x,y,z,...args);
+    }
+    return;
+  }
+  if (p.roofObjects) {
+    const decks=decksOf(p,tile);
+    recipe.roofPieces=p.roofPieces=roofPieces(tile,p,decks);
+    buildGarden(sink,p,tile,decks);
   }
   if (p.design && !p.parts && p.roofPieces?.some(q=>q.flush)) {
     const roof=sink.buf('bldgRoof'),start=roof.indices;

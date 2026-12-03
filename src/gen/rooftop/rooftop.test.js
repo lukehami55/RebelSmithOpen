@@ -1,3 +1,6 @@
+import {buildGarden} from './gardens.js';
+import {Sink} from '../buildings/mesh.js';
+import {inside} from '../buildings/poly.js';
 import {exposedTables} from './flush.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -138,8 +141,13 @@ test('mapped carports replace their whole cover, including the sections on the n
   assert.ok(rows.reduce((a,q)=>a+q.w*q.d,0)>46*11*.90);
   for (const q of canopyPieces(t,rows,6.2).filter(p=>p.table)) assert.ok(Math.abs(q.y+q.h/2-6.2)<1e-6);
   const parts=canopyPieces(t,rows,6.2).map(q=>({...q,owner:'b:cover'}));
-  for (const bounds of [[-64,-64,0,64],[0,-64,64,64]]) {
-    const out=assembleRooftop({...t,bounds},parts);
+  const owner={...t,bounds:[-64,-64,0,64]};
+  const other={...t,bounds:[0,-64,64,64],buildingPlan:{buildings:[{...p,owned:false}],frontage:[]}};
+  planRooftop(other);assert.deepEqual(generateRooftop(other).instances,[]);
+  {
+    const out=assembleRooftop(owner,parts);
+    assert.equal(out.colliders.length,parts.length);
+    assert.ok(out.instances.some(packet=>Array.from({length:packet.count},(_,i)=>packet.data[12*i]).some(x=>x>0)));
     assert.ok(out.instances.length);assert.ok(out.colliders.every(c=>c.id==='b:cover'));
     const inst={tiles:new Map([['tile',out.instances]]),dirty:new Set(),fresh:new Set()};
     for(const c of out.colliders) Instancer.prototype.hideWithin.call(inst,'tile',c);
@@ -172,4 +180,30 @@ test('flush arrays yield to a higher detail roof inside the planned plane',()=>{
   const cells=exposedTables([row],buf,0);
   assert.equal(cells.length,2);
   assert.ok(cells.every(q=>q.kind==='roof.table1x1Mono' && Math.abs(q.x)===1));
+});
+
+test('a repeated skylight field crosses the owner boundary and stops at missing photography',()=>{
+  const p=building(112,86);p.kind='warehouse';
+  const im=survey((x,z)=>{
+    if (x>32) return null;
+    const bright=Math.abs(x/10-Math.round(x/10))<.085 && Math.abs(z/11-Math.round(z/11))<.12;
+    return bright?[167,169,168]:[143,144,142];
+  });
+  const marks=skylightGrid({...tile(im),bounds:[-64,-64,0,64]},p,[]);
+  assert.ok(marks.some(q=>q.x>25));
+  assert.ok(marks.every(q=>q.x<32));
+});
+
+test('an elevated glazed penthouse excludes planting from both its cap and the deck under it',()=>{
+  const p=building(46,40),box=rectangle(0,0,9,9),base=p.reg.ring;
+  p.parts={solids:[{ring:base,box:bounds(base),area:1840,y1:8},{ring:box,box:bounds(box),area:81,y1:12,roofMat:'glass'}]};
+  p.exposedDecks=[{outer:base,holes:[],y:7.3},{outer:box,holes:[],y:11.3}];
+  p.roofObjects=[{type:'green',shape:{outer:base,holes:[]},finish:1}];
+  const sink=new Sink();buildGarden(sink,p,tile());
+  const buf=sink.buf('bldgRoof');assert.ok(buf.indices>0);
+  for (let i=0;i<buf.indices;i+=3) {
+    const triangle=Array.from(buf.i.slice(i,i+3),k=>[buf.p[k*3],buf.p[k*3+2]]);
+    assert.ok(!inside(0,0,triangle) && !inside(2,1,triangle));
+    assert.ok(buf.p[buf.i[i]*3+1]<8);
+  }
 });

@@ -12,12 +12,20 @@ export function rectangle(x,z,w,d,angle=0) {
 export const contains=(ring,holes,x,z)=>inside(x,z,ring) && !holes.some(h=>inside(x,z,h));
 // Also catch concave notches and holes entirely enclosed by the proposed rectangle.
 export function fits(x,z,w,d,angle,ring,holes=[],margin=.4) {
-  const poly=rectangle(x,z,w+margin*2,d+margin*2,angle);
-  if (!poly.every(([a,b])=>contains(ring,holes,a,b))) return false;
-  for (const loop of [ring,...holes]) for (let i=0;i<loop.length;i++) {
-    const a=loop[i],b=loop[(i+1)%loop.length];
-    if (inside(...a,poly)) return false;
-    for (let j=0;j<4;j++) if (crosses(a,b,poly[j],poly[(j+1)%4])) return false;
+  const c=Math.cos(angle),s=Math.sin(angle),hw=w/2+margin,hd=d/2+margin;
+  if (!contains(ring,holes,x,z)) return false;
+  // Clip each boundary segment against the open rectangle in its own axes.
+  for (let k=-1;k<holes.length;k++) {
+    const loop=k<0?ring:holes[k];
+    let a=loop.at(-1),ax=(a[0]-x)*c+(a[1]-z)*s,az=(a[1]-z)*c-(a[0]-x)*s;
+    for (const b of loop) {
+      const bx=(b[0]-x)*c+(b[1]-z)*s,bz=(b[1]-z)*c-(b[0]-x)*s;
+      if (Math.min(ax,bx)<hw && Math.max(ax,bx)>-hw && Math.min(az,bz)<hd && Math.max(az,bz)>-hd) {
+        const dx=bx-ax,dz=bz-az;
+        if (Math.abs(ax*dz-az*dx)<hw*Math.abs(dz)+hd*Math.abs(dx)) return false;
+      }
+      ax=bx;az=bz;
+    }
   }
   return true;
 }
@@ -26,11 +34,18 @@ export function crosses(a,b,c,d) {
   return side(a,b,c)*side(a,b,d)<0 && side(c,d,a)*side(c,d,b)<0;
 }
 export function overlapsRect(p,q,space=.15) {
-  const a=rectangle(p.x,p.z,p.w+space,p.d+space,p.angle),b=rectangle(q.x,q.z,q.w+space,q.d+space,q.angle);
-  for (const ang of [p.angle,q.angle]) for (const t of [ang,ang+Math.PI/2]) {
-    const project=r=>r.map(([x,z])=>x*Math.cos(t)+z*Math.sin(t)),u=project(a),v=project(b);
-    if (Math.max(...u)<=Math.min(...v) || Math.max(...v)<=Math.min(...u)) return false;
-  }
-  return true;
+  const dx=p.x-q.x,dz=p.z-q.z,aw=(p.w+space)/2,ad=(p.d+space)/2,bw=(q.w+space)/2,bd=(q.d+space)/2;
+  const c=Math.cos(p.angle),s=Math.sin(p.angle),u=dx*c+dz*s,v=dz*c-dx*s;
+  const C=Math.cos(q.angle-p.angle),S=Math.sin(q.angle-p.angle),ac=Math.abs(C),as=Math.abs(S);
+  return Math.abs(u)<aw+ac*bw+as*bd && Math.abs(v)<ad+as*bw+ac*bd &&
+    Math.abs(u*C+v*S)<bw+ac*aw+as*ad && Math.abs(v*C-u*S)<bd+as*aw+ac*ad;
 }
 export const nearEdge=(x,z,ring,r)=>ring.some((a,i)=>segmentDistance(x,z,a,ring[(i+1)%ring.length])<r);
+
+
+// Loaded photos cover complete 512 m blocks. Check the footprint as well as
+// its centre so a table cannot bridge into a neighbouring unloaded block.
+export function photographed(im,q) {
+  if (!im || !im.color(q.x,q.z)) return false;
+  return rectangle(q.x,q.z,q.w*.98,q.d*.98,q.angle).every(pt=>im.color(...pt));
+}

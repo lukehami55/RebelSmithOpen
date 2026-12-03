@@ -1,7 +1,7 @@
 import {equipment,cabinets,lights,serviceTint} from './equipment.js';
 import {flushRows} from './flush.js';
 import {decksOf,level,onDeck} from './decks.js';
-import {clamp,overlapsRect,fits,rectangle} from './geometry.js';
+import {clamp,overlapsRect,fits,rectangle,photographed,bounds} from './geometry.js';
 import {TABLES,piece,mounted} from './recipe.js';
 
 function panels(q,d,limit,used) {
@@ -35,28 +35,51 @@ function panels(q,d,limit,used) {
   return result;
 }
 
-export function roofPieces(tile,p) {
+// A large roof can have hundreds of pieces. Only rectangles sharing a bin
+// can obstruct one another. The small padding includes installation clearance.
+function occupancy() {
+  const bins=new Map();
+  const cells=(q,visit)=>{
+    const r=(Math.abs(q.w)+Math.abs(q.d))/2+.5;
+    for (let j=Math.floor((q.z-r)/16);j<=Math.floor((q.z+r)/16);j++)
+      for (let i=Math.floor((q.x-r)/16);i<=Math.floor((q.x+r)/16);i++) visit(i+','+j);
+  };
+  return {
+    add(q) {cells(q,k=>{if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(q);});},
+    near(q) {const list=new Set();cells(q,k=>{for (const p of bins.get(k) ?? []) list.add(p);});return [...list];}
+  };
+}
+
+export function roofPieces(tile,p,decks=null) {
   const observations=p.roofObjects ?? [];if (!observations.length) return [];
-  const decks=decksOf(p,tile),out=[],used=[],units=[];
-  const limit=p.b.area>20000 && observations.some(q=>q.type==='solar')?895:185;
+  decks ??=decksOf(p,tile);
+  const out=[],used=occupancy(),units=[];
+  for (const d of decks) d.box ??=bounds(d.outer);
+  const nearby=(q,d,r)=>q.x+r>d.box[0] && q.z+r>d.box[1] && q.x-r<d.box[2] && q.z-r<d.box[3];
+  const limit=Math.max(185,Math.ceil(p.b.area/32));
   const rank={helipad:0,pool:1,solar:2,hvac:3,stack:3,skylight:4,green:5,terrace:6};
   for (const q of observations.slice().sort((a,b)=>rank[a.type]-rank[b.type])) {
     if (out.length>=limit) break;
-    if (q.shape && q.type==='green') continue;
+    if (q.shape && q.type==='green' || tile.imagery && !photographed(tile.imagery,q)) continue;
     if (q.block) {
-      const d=decks.find(d=>!d.slope && onDeck(q,d,.65));
+      const d=decks.find(d=>!d.slope && nearby(q,d,0) && onDeck(q,d,.65));
       if (d && out.length+3<=limit) {
         const parts=mounted(q.x,q.z,{...q,rows:2,tilt:7,height:.48,mount:'rack',y:d.y});
-        used.push(parts[0]);out.push(...parts);
+        used.add(parts[0]);out.push(...parts);
       }
       continue;
     }
     if (q.type==='solar') {
-      for (const d of decks) for (const part of panels(q,d,limit-out.length,used)) {if (part.table) used.push(part);out.push(part);}
+      const radius=Math.hypot(q.w,q.d)/2;
+      for (const d of decks) if (nearby(q,d,radius)) {
+        for (const part of panels(q,d,limit-out.length,used.near(q))) {
+          if (part.table) used.add(part);out.push(part);
+        }
+      }
       continue;
     }
-    const d=decks.find(d=>!d.slope && onDeck(q,d));
-    if (!d || used.some(k=>overlapsRect(q,k))) continue;
+    const d=decks.find(d=>!d.slope && nearby(q,d,0) && onDeck(q,d));
+    if (!d || used.near(q).some(k=>overlapsRect(q,k))) continue;
     const y=level(d,q.x,q.z),wide=Math.max(q.w,q.d),size=q.w*q.d;
     let name,h,variant=11;
     switch(q.type) {
@@ -76,7 +99,7 @@ export function roofPieces(tile,p) {
         age:!q.bright && seed%5===0?'oxidized':'clean',hood:seed%2?'cap':'gooseneck',lens:q.pearl?'smoke':'clear'})
       :[piece(name,q.x,q.z,q.w,h,q.d,q.angle,{y,variant})];
     if (out.length+parts.length>limit) continue;
-    used.push(parts[0]);out.push(...parts);if (q.type==='hvac') units.push({q:parts[0],d});
+    used.add(parts[0]);out.push(...parts);if (q.type==='hvac') units.push({q:parts[0],d});
   }
   // A short service connection between neighbouring cabinets on the same deck.
   const paired=new Set();
@@ -91,7 +114,7 @@ export function roofPieces(tile,p) {
     const x=q.x+dx*(r+gap/2)/l,z=q.z+dz*(r+gap/2)/l;
     for (const [name,offset,h,w] of [['duct',0,.52,.65],['walkway',1.15,.08,.67]]) {
       const part=piece(name,x-dz/l*offset,z+dx/l*offset,gap,h,w,a,{y:q.y,tint:name==='duct'?serviceTint(x,z):undefined});
-      if (onDeck(part,d) && !used.some(v=>v!==q && v!==p && overlapsRect(v,part))) {out.push(part);used.push(part);}
+      if (onDeck(part,d) && !used.near(part).some(v=>v!==q && v!==p && overlapsRect(v,part))) {out.push(part);used.add(part);}
     }
     paired.add(q);paired.add(p);
   }

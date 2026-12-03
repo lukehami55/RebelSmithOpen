@@ -1,7 +1,7 @@
 import {sitesOf} from '../../data/sites.js';
 import {hydrate} from '../buildings/plan.js';
 import {frame,centroid} from '../buildings/poly.js';
-import {contains,fits,hits,bounds,rectangle,clamp,overlapsRect} from './geometry.js';
+import {contains,fits,bounds,rectangle,clamp,overlapsRect,photographed} from './geometry.js';
 import {readRoofObjects} from './read.js';
 import {parkingArrays} from './parking.js';
 import {skylightGrid} from './skylights.js';
@@ -14,9 +14,31 @@ import {assembleRooftop,groundPieces} from './assemble.js';
 import {greenhouse} from './recipe.js';
 import {planeOf} from '../recreation/grade.js';
 
+const photoCache=new WeakMap(),blockIds=new WeakMap();
+let serial=0;
+// A worker can rebuild a tile with a fresh sampler for the same decoded photos.
+// Include every intersecting block, so a newly loaded span invalidates old gaps.
+function evidenceCache(tile,p) {
+  if (p.id==null || !tile.imagery) return null;
+  const [w,n,e,s]=p.b.box;
+  const blocks=tile.imageBlocks?.filter(b=>b && b.bounds[2]>w-6 && b.bounds[0]<e+6 && b.bounds[3]>n-6 && b.bounds[1]<s+6);
+  const ids=blocks?.map(b=>{
+    if (!blockIds.has(b)) blockIds.set(b,++serial);
+    return blockIds.get(b);
+  }).sort((a,b)=>a-b);
+  const owner=blocks?.length?blocks.find(b=>blockIds.get(b)===ids[0]):tile.imagery;
+  let cache=photoCache.get(owner);
+  if (!cache) photoCache.set(owner,cache=new Map());
+  const key=[p.id,p.kind,Boolean(p.flat || p.design),p.reg.angle,p.reg.ring,p.b.holes,ids].join('/');
+  if (!cache.has(key)) {
+    if (cache.size>=1024) cache.delete(cache.keys().next().value);
+    cache.set(key,{solar:new Map()});
+  }
+  return cache.get(key);
+}
 const usable=new Set(['warehouse','office','hotel','midrise','tower','apartment','civic','school','strip','pad','retail','bigbox','mainstreet','canopy','parking']);
 const centre=s=>s.point ?? (s.outer?centroid(s.outer):null);
-function marks(tile,p,air,solar) {
+function marks(tile,p,air,solar,entry) {
   const out=[],angle=p.reg.angle,ring=p.reg.ring,holes=p.b.holes ?? [];
   const seen=new Set();
   for (const site of [...air,...solar]) {
@@ -24,17 +46,23 @@ function marks(tile,p,air,solar) {
     const [x,z]=at,isAir=site.kind==='air';
     if (!isAir && site.outer && p.b.area>2400 && (site.box[2]-site.box[0])*(site.box[3]-site.box[1])>850) {
       const key=site.box.map(Math.round).join(',');
-      if (!seen.has(key)) out.push(...readSolarBlocks(tile.imagery,site,p));
+      if (!seen.has(key) && tile.imagery) {
+        const id=[site.id,site.outer,site.holes].join('/');
+        let rows=entry?.solar.get(id);
+        if (!rows) {rows=readSolarBlocks(tile.imagery,site,p);entry?.solar.set(id,rows);}
+        out.push(...rows);
+      }
       seen.add(key);continue;
     }
     const dims=site.outer?bounds(site.outer.map(q=>frame(x,z,angle).local(...q))):null;
     const width=dims?dims[2]-dims[0]:isAir?16:5.6,depth=dims?dims[3]-dims[1]:isAir?16:3.8;
     const w=isAir?clamp(Math.min(width,depth),8,25):width,d=isAir?w:depth;
-    if (fits(x,z,w,d,angle,ring,holes,.3)) out.push({type:isAir?'helipad':'solar',x,z,w,d,angle,confidence:1,blue:false});
+    if (photographed(tile.imagery,{x,z,w,d,angle}) && fits(x,z,w,d,angle,ring,holes,.3)) out.push({type:isAir?'helipad':'solar',x,z,w,d,angle,confidence:1,blue:false});
   }
   return out;
 }
 function terrace(tile,p,obs) {
+  if (!obs.some(q=>q.type==='pool' || q.type==='green')) return null;
   if (!tile.imagery || p.b.area<450 || !(p.kind==='apartment' || p.b.kind==='apartments' || p.finish.residential || p.kind==='hotel' || obs.some(q=>q.type==='pool'))) return null;
   const f=frame(p.reg.cx,p.reg.cz,p.reg.angle),[u0,v0,u1,v1]=p.reg.box;
   for (let v=v0+4;v<v1-4;v+=5.5) for (let u=u0+5;u<u1-5;u+=6) {
@@ -56,7 +84,7 @@ export function planRooftop(tile) {
   const sites=planSites(tile),buildings=tile.buildingPlan?.buildings ?? [];
   const farms=[...sitesOf(tile,'nursery','farm').filter(q=>q.outer),...(tile.vectors.farmland ?? [])];
   for (const p of buildings) {
-    if (!hits(p.b.box,tile.bounds.map((v,i)=>v+(i<2?-12:12)))) continue;
+    if (p.owned===false) continue;
     if (p.kind==='greenhouse' || p.b.kind==='greenhouse' || nurseryRoof(tile,p,farms,buildings)) {
       p.glassBays=glassBays(p,tile.imagery);
       if (p.glassBays.length && p.kind!=='greenhouse') {
@@ -70,12 +98,8 @@ export function planRooftop(tile) {
       }
       continue;
     }
-    // The building survey returns roof heights only to the footprint's owning tile.
-    // A neighbouring recipe can differ by whole storeys. Without its roof datum
-    // leave the unverified span bare. Mapped shelter heights depend only on grade.
-    if (p.owned===false && !p.obs && p.kind!=='canopy') continue;
     if (!p.flat && !p.design && !p.parts && !usable.has(p.kind)) continue;
-    const observed=marks(tile,p,air,solar);
+    const entry=evidenceCache(tile,p),observed=marks(tile,p,air,solar,entry);
     if (p.kind==='canopy') {
       const rows=readCanopy(tile,p,solar);
       if (rows.length) {
@@ -85,10 +109,19 @@ export function planRooftop(tile) {
       }
       continue;
     }
-    const amenities=p.kind==='hotel' || p.kind==='apartment' || p.kind==='parking' || p.b.kind==='apartments' || p.finish.residential;
     if (!observed.some(q=>q.block)) {
-      observed.push(...readRoofObjects(tile,p).filter(q=>q.type!=='pool' || amenities));
-      observed.push(...skylightGrid(tile,p,observed));
+      // Fixture heights depend on the small, low-pitch survey planes. A
+      // regenerated building plan can contain fresh copies of the same survey.
+      const survey=p.design || p.flat || !p.obs?.planes?.length?'':JSON.stringify([p.obs.eave,
+        p.obs.planes.filter(q=>q.pitch<14 && q.area<60).map(q=>[q.a,q.b,q.c,q.poly])]);
+      let objects=entry?.objects;
+      if (!objects || entry.survey!==survey) {
+        const grid={};objects=readRoofObjects(tile,p,grid);
+        objects.push(...skylightGrid(tile,p,objects,grid));
+        if (entry) Object.assign(entry,{objects,survey});
+      }
+      const amenities=p.kind==='hotel' || p.kind==='apartment' || p.kind==='parking' || p.b.kind==='apartments' || p.finish.residential;
+      observed.push(...objects.filter(q=>q.type!=='pool' || amenities));
     }
     if (!observed.some(q=>q.type==='helipad')) {const mark=hospitalMark(tile,p);if (mark) observed.push(mark);}
     const patio=terrace(tile,p,observed);if (patio) observed.push(patio);
@@ -101,6 +134,7 @@ export function generateRooftop(tile) {
   if (!tile.rooftopPlan) planRooftop(tile);
   const pieces=groundPieces(tile,tile.rooftopPlan);
   for (const p of tile.buildingPlan?.buildings ?? []) {
+    if (p.owned===false) continue;
     const start=pieces.length;
     if (p.panelBays) pieces.push(...canopyPieces(tile,p.panelBays,p.panelTop));
     if (p.glassBays?.length) for (const o of p.glassBays) pieces.push(...greenhouse(o.x,o.z,o));

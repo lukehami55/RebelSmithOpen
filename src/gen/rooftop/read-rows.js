@@ -15,18 +15,19 @@ export function readBands(im,x,z,angles,mode='solar') {
   let best=null;
   for (const angle of angles) {
     const f=frame(x,z,angle),profile=[],means=[];
-    let coherent=0,strong=0,green=0;
+    let coherent=0,strong=0,green=0,broken=0;
     for (let v=-25;v<=25;v++) {
       let hits=0,sum=0;
       for (const u of [-9,0,9]) {
-        const [px,pz]=f.world(u,v),c=im.color(px,pz,scratch);if (!c) continue;
+        const px=x+u*f.c-v*f.s,pz=z+u*f.s+v*f.c,c=im.color(px,pz,scratch);if (!c) continue;
         if (match(c)) {hits++;if (solar && im.ndvi?.(px,pz)>.15) green++;}
         sum+=(c[0]+c[1])/2;
       }
       coherent+=hits===0 || hits===3?1:0;strong+=hits===3?1:0;
+      if ((hits===1 || hits===2) && ++broken>10 || green>3 || strong>43) break;
       profile.push(hits/3);means.push(sum/3);
     }
-    if (coherent<41 || strong<9 || strong>43 || green>3) continue;
+    if (profile.length<51 || coherent<41 || strong<9 || strong>43 || green>3) continue;
     const pitch=period(profile,solar?4:6,solar?14:17);
     if (!pitch) continue;
     const dark=means.filter((_,i)=>profile[i]===1),gaps=means.filter((_,i)=>!profile[i]);
