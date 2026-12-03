@@ -9,6 +9,10 @@ import {generateRecreation} from '../gen/recreation/index.js';
 import {generateYards} from '../gen/yards/index.js';
 import {generateVegetation} from '../gen/vegetation/index.js';
 import {generateWater} from '../gen/water/generate.js';
+import {planRooftop,generateRooftop} from '../gen/rooftop/index.js';
+import {planIndustry,generateIndustry} from '../gen/industry/index.js';
+import {planRural,generateRural} from '../gen/rural/index.js';
+import {planStreetscape,generateStreetscape} from '../gen/streetscape/index.js';
 
 let lidar=null;
 export const kits=[
@@ -20,6 +24,11 @@ export const kits=[
   // Where drives arrive, read from the picture before any garage is planned.
   {name:'drives',plan(tile) {tile.driveHints=driveHints(tile);}},
   {name:'buildings',early:readLineGround,evidence:landmarkEvidence,plan(tile) {tile.buildingPlan=planBuildings(tile);},generate:generateBuildings},
+  // plan() runs before the ground stage, so a kit can ask it for flats (tile.flats), pads and blocked land.
+  {name:'rooftop',plan:planRooftop,generate:generateRooftop},
+  {name:'industry',plan:planIndustry,generate:generateIndustry},
+  {name:'rural',plan:planRural,generate:generateRural},
+  {name:'streetscape',plan:planStreetscape,generate:generateStreetscape},
   {name:'props',generate:generateProps},
   {name:'recreation',generate:generateRecreation},
   {name:'yards',generate:generateYards},

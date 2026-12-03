@@ -47,7 +47,7 @@ export function generateGround(tile) {
   const controls=planControls(network,vectors);
   const structures=planStructures(network,tile.far ?? tile.rawHeight,vectors,padded);
   const rails=planRails(tile,network);
-  const regions=buildRegions(tile,network,tile.buildingPlan?.frontage ?? null,{recreation:recreationRegions(tile),yards:yardRegions(tile),rails:rails?.region});
+  const regions=buildRegions(tile,network,tile.buildingPlan?.frontage ?? null,{recreation:[...recreationRegions(tile),...(tile.kitRegions ?? [])],yards:yardRegions(tile),rails:rails?.region});
   const water=planWater(tile);
   const drives=regions.drives;
   regions.drives=chooseDrives(drives,imagery,tile.region,tile);
@@ -96,7 +96,7 @@ export function generateGround(tile) {
   const coarse=createGrid(padded,1,Uint8Array);
   for (const region of [regions.street,regions.road,regions.lots]) fill(region,coarse,1);
   const roadDistance=sampler(distanceTo(coarse,v=>v===1));
-  const base=buildBase(tile.dem,roadDistance,water,[...recreationPads(tile),...yardPads(tile)],(out,lattice)=>{
+  const base=buildBase(tile.dem,roadDistance,water,[...recreationPads(tile),...yardPads(tile),...(tile.kitPads ?? [])],(out,lattice)=>{
     rails?.grade(out,lattice);
     gradeApproaches(out,lattice,structures.approaches,padded,network.edges);
     sinkUnderDecks(out,lattice,structures,padded,network.edges);
