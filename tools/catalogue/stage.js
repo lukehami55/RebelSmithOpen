@@ -75,7 +75,7 @@ export function createStage(canvas,{size=null}={}) {
     missing=new Set();
     let triangles=0,count=0;
     const box=new THREE.Box3(),one=new THREE.Box3(),m4=new THREE.Matrix4();
-    const byKind=new Map(),veg=[];
+    const byKind=new Map(),veg=[],forms=[];
     const add=(kind,data,n)=>{if (!byKind.has(kind)) byKind.set(kind,[]);for (let k=0;k<n;k++) byKind.get(kind).push(Array.from(data.subarray(k*STRIDE,(k+1)*STRIDE)));};
     for (const i of result.instances ?? []) {
       if (i.data) add(i.kind,i.data,i.count);
@@ -84,7 +84,7 @@ export function createStage(canvas,{size=null}={}) {
     instancer=new Instancer(scene,prototypes);
     const packets=[];
     for (const [kind,rows] of byKind) {
-      if (kind.startsWith('veg:')) {veg.push({kind,count:rows.length,data:new Float32Array(rows.flat())});for (const r of rows) {const s=FORM_SIZE[kind.slice(4)] ?? [1,1];box.expandByPoint(new THREE.Vector3(r[0]-s[1]*r[4],r[1],r[2]-s[1]*r[4]));box.expandByPoint(new THREE.Vector3(r[0]+s[1]*r[4],r[1]+s[0]*r[5],r[2]+s[1]*r[4]));}count+=rows.length;continue;}
+      if (kind.startsWith('veg:')) {veg.push({kind,count:rows.length,data:new Float32Array(rows.flat())});for (const r of rows) {const s=FORM_SIZE[kind.slice(4)] ?? [1,1],q=rows.length>1?.7:.85;box.expandByPoint(new THREE.Vector3(r[0]-s[1]*r[4]*q,r[1],r[2]-s[1]*r[4]*q));box.expandByPoint(new THREE.Vector3(r[0]+s[1]*r[4]*q,r[1]+s[0]*r[5],r[2]+s[1]*r[4]*q));}count+=rows.length;forms.push([kind.slice(4),rows.length]);continue;}
       const proto=prototypes[kind];
       if (!proto) {missing.add(kind);continue;}
       count+=rows.length;
@@ -123,6 +123,7 @@ export function createStage(canvas,{size=null}={}) {
     const list=result.plants ?? (result.plant?[result.plant]:[]);
     if (list.length || veg.length) {
       const l=await plantLod();
+      for (const [f,n] of forms) triangles+=(plants.forms[f]?.tiers[0].triangles ?? 0)*n;
       for (const p of list) {
         const [h,r]=FORM_SIZE[p.form] ?? [1,1],sy=(p.height ?? h)/h,sx=(p.width?p.width/2:r)/r;
         veg.push({kind:p.form,count:1,data:new Float32Array([p.x ?? 0,0,p.z ?? 0,p.yaw ?? .6,sx,sy,sx,0,...(p.tint ?? [1,1,1]),p.extra ?? .3])});

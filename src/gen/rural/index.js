@@ -1,5 +1,5 @@
 import {sitesOf} from '../../data/sites.js';
-import {area,inside,put,rect,subset,touches} from './layout.js';
+import {area,inside,put,rect,touches} from './layout.js';
 import {readFields} from './read-field.js';
 import {planField,planPivot} from './plan-field.js';
 import {readCemetery} from './read-cemetery.js';
@@ -75,7 +75,7 @@ export function planRural(tile) {
   });
   if (fields.length || lanes.length) {
     tile.ruralFieldDecisions=fields;
-    tile.ruralCrops=fields.slice().reverse().map(o=>({...o,crop:o.dormant && !['orchard','grain','hay'].includes(o.crop)?'bare':o.crop,box:subset(o.shape.box,tile.padded??tile.bounds)}));
+    tile.ruralCrops=fields.slice().reverse();
     const ids=new Set((tile.vectors.farmland ?? []).map(p=>p.id));
     tile.ruralFarmland=[...blocked].filter(p=>!ids.has(p.id)).concat(lanes);
     for(const shape of lanes){

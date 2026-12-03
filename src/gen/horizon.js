@@ -2,6 +2,9 @@
 // pieces: terrain under cover-class materials, streets as ribbons, buildings as
 // blocks with palette finishes, and canopy points for far trees.
 // Near ring patches are 1024 m; the far ring is 4096 m of terrain and massing.
+import {ruralEvidence} from '../data/crop-data.js';
+import {readSites} from '../data/sites.js';
+import {readFields} from './rural/read-field.js';
 import {massesOf} from './buildings/parts-horizon.js';
 import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geography.js';
 import {terrariumHeights} from '../data/terrarium.js';
@@ -35,7 +38,13 @@ export async function loadHorizon({level,px,pz,origin},source,signal) {
     level===0?loadVectors(source.map,bounds,bounds,origin,geo,context).catch(()=>{signal.throwIfAborted();return null;}):far(source,geo,bounds,origin,context),
   ]);
   const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
-  return build(level,bounds,heights,n,image,imageSize,vectors,regionAt(lat,lon));
+  const region=regionAt(lat,lon),survey={origin,bounds,vectors,region,horizon:true};
+  if(vectors){
+    [survey.cdl,survey.cropBoundaries]=await ruralEvidence(survey,signal);
+    const {out,lanes}=readFields(survey);
+    survey.ruralCrops=out.reverse().concat(lanes.map(shape=>({shape,crop:shape.bare?'bare':'vegetable'})));
+  }
+  return build(level,bounds,heights,n,image,imageSize,vectors,region,survey.ruralCrops);
 }
 
 // The far ring needs only water and tall buildings.
@@ -43,6 +52,7 @@ async function far(source,geo,bounds,origin,context) {
   const [base]=await Promise.allSettled([source.map.theme('base',geo,context)]);
   const empty={water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
   if (base.status!=='fulfilled') return empty;
+  empty.sites=readSites(base.value.tiles,bounds,origin).filter(p=>['farm','vineyard','orchard'].includes(p.kind));
   for (const tile of base.value.tiles) for (const [list,target] of [[tile.water,'water'],[tile.land,'woods']]) for (const f of list ?? []) {
     if (f.type!==3 || target==='woods' && !/^(wood|forest)$/.test(f.tags.class)) continue;
     for (const p of f.geom) {
@@ -65,7 +75,7 @@ const sampler=(image,size,bounds)=>{
   return {color:(x,z,out=[0,0,0])=>at(image,x,z,out),ndvi:(x,z)=>{const c=at(cir,x,z,t);return (c[0]-c[1])/(c[0]+c[1]+1);},nir:()=>null};
 };
 
-function build(level,bounds,heights,n,image,imageSize,vectors,region) {
+function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops) {
   const size=PATCH[level],[w,nz]=bounds;
   const heightAt=(x,z)=>{
     const u=Math.min(n-1.001,Math.max(0,(x-w)/size*(n-1))),v=Math.min(n-1.001,Math.max(0,(z-nz)/size*(n-1))),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*n+i;
@@ -76,7 +86,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region) {
   for (const p of v.water) fillPolygon(taken,[p.outer,...p.holes],1);
   const at=grid=>(x,z)=>{const i=Math.floor((x-w)/grid.step),j=Math.floor((z-nz)/grid.step);return i<0 || j<0 || i>=grid.cols || j>=grid.rows?0:grid.data[j*grid.cols+i];};
   for (const r of v.roads) if (HALF[r.cls]) fillPolygon(road,corridor(r.points,HALF[r.cls]).map(fromRing),1);
-  const tile={imagery:sampler(image,imageSize,bounds),vectors:v,region};
+  const tile={imagery:sampler(image,imageSize,bounds),vectors:v,region,ruralCrops};
   const cover=readCover(tile,bounds,STEP[level],{taken:at(taken),isRoad:at(road)});
   const maps=weightMaps(cover,bounds,COVER[level]);
   const crowns=level===0?canopyPoints(tile,bounds,at(taken),at(road),heightAt):null;

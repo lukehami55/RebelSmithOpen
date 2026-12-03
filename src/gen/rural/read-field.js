@@ -1,7 +1,6 @@
 import {cropTag} from '../../data/crop-data.js';
 import {sitesOf} from '../../data/sites.js';
 import {headlands} from './headlands.js';
-import {cdlRegions} from './cdl-regions.js';
 import {clamp,inside,sampleLight,subset,touches} from './layout.js';
 
 export const HEIGHT={corn:2.3,soybean:.65,grain:.8,cotton:.95,vegetable:.32,sorghum:1.65,plasticulture:.18,bare:.10,hay:.32};
@@ -96,30 +95,11 @@ function probes(p,box,count,contains=(x,z)=>inside(p,x,z)) {
   }
   return pts;
 }
-function sharedRoadAxis(tile,p) {
-  const b=p.source?.box??p.box,x=(b[0]+b[2])/2,z=(b[1]+b[3])/2;
-  // Only roads within all owners' vector halos can choose a common axis.
-  const r=Math.min(x-(Math.ceil(b[2]/256)-1)*256+64,z-(Math.ceil(b[3]/256)-1)*256+64,
-    (Math.floor(b[0]/256)+1)*256+64-x,(Math.floor(b[1]/256)+1)*256+64-z,72);
-  if(r<=0)return null;
-  let yaw=null,nearest=r;
-  for(const road of tile.vectors.roads??[])for(let k=1;k<road.points.length;k++){
-    const a=road.points[k-1],b=road.points[k],dx=b[0]-a[0],dz=b[1]-a[1],l=dx*dx+dz*dz;
-    if(l<100)continue;
-    const t=clamp(((x-a[0])*dx+(z-a[1])*dz)/l,0,1),d=Math.hypot(x-a[0]-t*dx,z-a[1]-t*dz);
-    if(d<nearest){nearest=d;yaw=Math.atan2(dx,dz);}
-  }
-  return yaw;
-}
 function decision(tile,p,other) {
-  const explicit=cropTag(p.tags,p.raw),votes=new Map(),nd=[],green=[],brightness=[],light=sampleLight(tile.imagery);
-  const samples=p.open?[]:probes(p,commonWindow(p.source?.box??p.box),5,p.source?.has);
-  // The raster covers whole aligned blocks. Large field fragments at a survey
-  // limit use their USDA sequence class instead of a majority of partial data.
-  const survey=p.region||p.photo?[]:probes(p,p.box,9),labels=survey.map(q=>tile.cdl?.(...q));
-  if(labels.every(v=>v!==undefined) && (p.box[2]-p.box[0]<1024 && p.box[3]-p.box[1]<1024 || labels.every(Boolean)))
-    for(const v of labels)if(v)votes.set(v,(votes.get(v)??0)+1);
-  const dominant=[...votes].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]?.[0];
+  const explicit=cropTag(p.tags,p.raw),nd=[],green=[],brightness=[],light=sampleLight(tile.imagery);
+  const samples=probes(p,commonWindow(p.box),5);
+  const dominant=p.photo?p.cls:tile.cdl?.majority?(tile.cdl.covers(p)?tile.cdl.majority(p):p.cls):
+    tile.cdl?.(...(samples[0]??p.outer[0]));
   let crop=['orchard','vineyard'].includes(p.kind)?p.kind:explicit && explicit!=='farmland'?explicit:
     dominant??(SPACING[p.cls]?p.cls:null);
   for(const q of samples){
@@ -128,11 +108,12 @@ function decision(tile,p,other) {
     if(rgb){green.push((rgb[1]-rgb[0])/(rgb[1]+rgb[0]+1));brightness.push(rgb[1]);}
   }
   const ndvi=median(nd),chroma=p.photo?p.surveyChroma:median(green)??p.surveyChroma??null;
-  const dormant=chroma==null?crop==='vineyard':chroma<-.012 || chroma<.001 && (ndvi??.22)<.4;
+  const season=p.photo?p.surveyChroma:tile.cdl?.season?.(p);
+  const dormant=season!==undefined?(season==null?crop==='vineyard':season<.001):
+    chroma==null?crop==='vineyard':chroma<-.012 || chroma<.001 && (ndvi??.22)<.4;
   crop??=dormant?'bare':tile.region?.arid?'grain':'corn';
   if(p.cls==='meadow' && crop!=='hay')return null;
-  let yaw=p.photo?p.yaw:p.region?(p.source && !p.source.open && p.source.box[2]-p.source.box[0]>p.source.box[3]-p.source.box[1]?Math.PI/2:0):longEdge(p),measurement={confidence:0};
-  if(p.region && !p.open)yaw=sharedRoadAxis(tile,p)??yaw;
+  let yaw=p.photo?p.yaw:longEdge(p),measurement={confidence:0};
   if(!p.photo && samples.length && tile.imagery){
     const q=samples[samples.length>>1];
     const woody=crop==='orchard'||crop==='vineyard';
@@ -140,7 +121,7 @@ function decision(tile,p,other) {
     if(measurement.confidence>.45) {
       const turn=Math.round((measurement.yaw-yaw)/(Math.PI/2))*Math.PI/2;
       yaw+=turn;
-      if(p.region || p.photo || Math.abs(Math.sin(measurement.yaw-yaw))>.25 && (measurement.across || measurement.confidence>.70))yaw=measurement.yaw;
+      if(Math.abs(Math.sin(measurement.yaw-yaw))>.25 && (measurement.across || measurement.confidence>.70))yaw=measurement.yaw;
     }
   }
   if(p.photo && samples.length>=5 && tile.imagery){
@@ -172,19 +153,25 @@ function decision(tile,p,other) {
   yaw=((Math.round(yaw*180/Math.PI)%180+180)%180)*Math.PI/180;
   const phase=[0,0],across=clamp(parseFloat(p.raw?.row_spacing)||(crop==='orchard'?measurement.across:null)||SPACING[crop],.28,12);
   const y=p.photo?p.surveyGreen:median(brightness)??p.surveyGreen,gain=y==null?1:clamp((y/120)**1.5,.55,1.18);
-  const tint=[gain,gain*(chroma!=null&&chroma<.04?.89:1),gain*(chroma!=null&&chroma<.04?1.14:1)];
+  let tint=[gain,gain*(chroma!=null&&chroma<.04?.89:1),gain*(chroma!=null&&chroma<.04?1.14:1)];
+  // Linear multipliers for the existing leaf atlas. Blue lifts dry straw and
+  // desaturates the green cotton and sorghum leaves in the high plains.
+  if(crop==='corn')tint=[.99,.69,1.04];
+  if(crop==='grain')tint=[.65,.55,1.20];
+  if(crop==='sorghum')tint=[1.06,.65,1.00];
+  if(crop==='cotton')tint=[1.25,.87,1.26];
   const annual=['corn','sorghum','soybean','cotton','vegetable','grain'].includes(crop);
   const growth=dormant&&annual?.48:clamp(.72+(ndvi??.35)*.52+Math.max(0,chroma??0)*.7,.50,1);
-  const circle=!p.region && p.kind==='farm'?pivotCircle(p.outer,p.csb):null;
+  const circle=p.csb?p.circle:p.kind==='farm'?pivotCircle(p.outer):null;
   return {id:p.id,shape:p,other,box:subset(p.box,tile.bounds),crop,yaw,across,along:parseFloat(p.raw?.plant_spacing)||5,phase,
-    growth,tint,dormant,ndvi,cdl:dominant,circle,confidence:p.region?.75:.9};
+    growth,tint,dormant,ndvi,cdl:dominant,circle,confidence:.9};
 }
 export function readFields(tile) {
   const mapped=sitesOf(tile,'farm','orchard','vineyard').filter(p=>p.type==='area' && !/farmyard|paddock|animal_keeping/.test(p.cls));
   for(const p of tile.vectors.farmland??[])if(!mapped.some(q=>q.id===p.id))mapped.push({...p,cls:p.kind,kind:'farm'});
   const named=mapped.filter(p=>p.kind!=='farm'||p.raw?.crop);
   // A broad agricultural land-use polygon can contain dozens of independent
-  // fields. Use actual sequence parcels and connected labels inside its extent.
+  // fields. Use individual photo or sequence parcels inside its extent.
   const generic=mapped.filter(p=>!named.includes(p) && !(tile.cdl &&
     (p.box[2]-p.box[0]>1024 || p.box[3]-p.box[1]>1024)));
   const lanes=headlands(tile,mapped),fields=[],pivots=[],claimed=[...lanes];
@@ -195,10 +182,16 @@ export function readFields(tile) {
     const o=decision(tile,p,other);
     if(o){fields.push(o);if(o.circle)pivots.push({...o.circle,shape:p,id:p.id});}
   };
-  for(const group of [named,tile.cdl?.photoFields??[],tile.cropBoundaries??[],generic]){
+  // Survey parcels describe complete fields. A coarser sequence outline that
+  // overlaps one must not replant little fragments round its straight sides.
+  const photos=tile.cdl?.photoFields??[];
+  const boundaries=(tile.cropBoundaries??[]).map(p=>({...p,circle:pivotCircle(p.surveyRing??p.outer,p.csb)}));
+  const irrigated=boundaries.filter(p=>p.circle);
+  const sequence=boundaries.filter(p=>!p.circle && !photos.some(q=>touches(p.box,q.box) &&
+    (q.outer.some(([x,z])=>inside(p,x,z)) || p.outer.some(([x,z])=>inside(q,x,z)))));
+  for(const group of [named,irrigated,generic,photos,sequence]){
     for(const p of group)add(p);
     claimed.push(...group);
   }
-  for(const p of cdlRegions(tile,claimed))add(p);
   return {out:fields,pivots,lanes};
 }

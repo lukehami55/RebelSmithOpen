@@ -39,10 +39,14 @@ function trellis(m,double,rows) {
       m.box(.095,1.08,.009,x,.48,z,wood);
       if (double) m.box(.65,.055,.009,x,.85,z,steel);
     }
-    for(const z of [-.34,0,.34]){
-      const d=z<0?1:-1;
-      m.beam([x,-.04,z],[x+.06*d,.48,z+.012],.045,.018,wood);
-      m.beam([x+.06*d,.46,z+.012],[x+.15*d,.56,z+.095],.032,.013,wood);
+    // Build round wood in metres before normalising to a 12 m trellis bay.
+    // Rotating a skinny beam after normalisation stretches its cross section.
+    for(const z of [-4,0,4]){
+      const start=m.parts.length,bark={c:'#574b3c',m:3};
+      m.bar([x,-.12,z],[x+.045,.43,z+.10],.055,bark,4);
+      m.bar([x+.045,.43,z+.10],[x,.75,z+.05],.038,bark,4);
+      m.bar([x-.014,.74,z-.48],[x+.018,.78,z+.58],.022,bark,4);
+      for(let i=start;i<m.parts.length;i++)m.parts[i].scale(1,1/1.7,1/12);
     }
     for (const off of double?[-.28,.28]:[0]) for (const h of [.44,.85])
       m.box(.018,.014,1,x+off,h,0,steel);

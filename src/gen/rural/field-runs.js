@@ -45,20 +45,10 @@ export function fieldRuns(r,obs,tile,{crop,yaw,across,along,height,trellis,gap,o
   const window=boxRing(obs.box).map(uv);
   const lo=Math.min(...window.map(q=>q[0]))-across*n/2,hi=Math.max(...window.map(q=>q[0]))+across*n/2;
   const start=Math.min(...window.map(q=>q[1]))-along,end=Math.max(...window.map(q=>q[1]))+along;
-  const bed=CROP_BEDS[crop],tint=crop==='grain'?(obs.ndvi>.43?[.50,.88,.32]:[1.06,.95,.73]):
-    obs.dormant?[.89,.66,.39]:obs.tint??[1,1,1];
+  const bed=CROP_BEDS[crop],tint=obs.tint??[1,1,1];
   const scale=bed?[across/bed[1],height/bed[0],1/bedLength(crop,bed[1],bed[2])]:null;
-  const adjacentSurvey=crop==='vegetable' && !obs.shape.photo && tile.imagery &&
-    tile.cdl?.photoFields?.some(p=>p.box[0]<obs.box[2]+64 && p.box[2]>obs.box[0]-64 && p.box[1]<obs.box[3]+64 && p.box[3]>obs.box[1]-64);
-  const samples=new Map(),rgb=[];
-  function planted(x,z){
-    const i=Math.floor(x/4),j=Math.floor(z/4),key=i+','+j;
-    if(samples.has(key))return samples.get(key);
-    const v=tile.imagery.color((i+.5)*4,(j+.5)*4,rgb),green=!v || (v[1]>v[0] && v[1]>v[2]+3);
-    samples.set(key,green);return green;
-  }
   function place(x,z,turn,len,single) {
-    if (!owns(obs.box,x,z) || gap && unit(x,z,11)<gap || adjacentSurvey && !planted(x,z)) return;
+    if (!owns(obs.box,x,z) || gap && unit(x,z,11)<gap) return;
     const foot=[single?across*.55:across*(n-.55),len*.98];
     if (bed && !(vine && obs.dormant)) {
       r.pieces.push({kind:'veg:'+crop+(single?'End':''),x,z,yaw:turn,sx:scale[0],sy:scale[1],sz:len*scale[2],
@@ -108,9 +98,12 @@ export function fieldRuns(r,obs,tile,{crop,yaw,across,along,height,trellis,gap,o
   for(let i=begin;i<=finish;i++){
     const u=(i*n+(n%2?0:.5))*across+phase,offset=(i-begin)*n,lines=rows.slice(offset,offset+n);
     if(!lines.some(line=>line.length))continue;
+    const common=lines.every(row=>row.length===1);
+    const left=common?Math.max(...lines.map(row=>row[0][0])):Infinity;
+    const right=common?Math.min(...lines.map(row=>row[0][1])):-Infinity;
     for (let j=Math.floor(start/along);j<=Math.ceil(end/along);j++) {
       const a=j*along+(obs.phase?.[1]??0),b=a+along;
-      if (lines.every(r=>r.some(q=>q[0]<=a && q[1]>=b))) {emit(u,(a+b)/2,along,false);continue;}
+      if (a>=left && b<=right || !common && lines.every(r=>r.some(q=>q[0]<=a && q[1]>=b))) {emit(u,(a+b)/2,along,false);continue;}
       lines.forEach((row,k)=>{for (const [l,h] of row) {
         const from=Math.max(a,l),to=Math.min(b,h);
         if (to-from>.65) emit(u+(k-(n-1)/2)*across,(from+to)/2,to-from,true);
