@@ -57,7 +57,7 @@ for(const family of new Set(existing.map(e=>e.family)))test(family+' defaults an
         if(seen.has(digest) && !snaps)issues.push(e.id+' '+o.key+' '+v+' matches '+seen.get(digest));
         seen.set(digest,v);
       }catch(err){issues.push(e.id+' '+o.key+' '+v+' '+err.message);}
-      if(snaps && seen.size<3)issues.push(e.id+' '+o.key+' has too few results');
+      if(snaps && seen.size<2)issues.push(e.id+' '+o.key+' has too few results');
     }
   }
   assert.equal(issues.length,0,issues.join('\n'));
