@@ -1,49 +1,45 @@
-import {area,at,clamp,register,touches} from './layout.js';
+import {partitionPavement} from './pavement.js';
+import {area,at,clamp,register} from './layout.js';
 import * as clip from '../ground/clip.js';
 import {planeOf} from '../recreation/grade.js';
 
+const pavementCache=new WeakMap();
 export function airGround(tile,air) {
-  const bounds=tile.padded ?? tile.bounds,window=clip.rectRegion(bounds),groups=new Map();
-  const order={runway:0,helipad:1,taxiway:2,taxilane:2,apron:3};
-  for (const o of air.filter(o=>o.shapes).sort((a,b)=>order[a.kind]-order[b.kind])) {
-    const use=o.kind==='apron'?'parking':'road',key=order[o.kind]+' '+o.finish;
-    if (!groups.has(key)) groups.set(key,{finish:o.finish,use,shapes:[]});
-    for (const q of o.shapes) if (touches(q.box,bounds)) groups.get(key).shapes.push(q);
+  const bounds=tile.padded??tile.bounds,key=bounds.join(',');
+  let cached=pavementCache.get(air);
+  if(cached?.key!==key){
+    cached={key,...pavementGeometry(bounds,air)};pavementCache.set(air,cached);
   }
+  for(const {shape,use,finish} of cached.surfaces){
+    register(tile,shape,finish);(tile.airGround??=[]).push({...shape,use});
+  }
+  const raw=tile.rawHeight;
+  for(const [x,z,parts] of cached.cells){
+    const px=x+48,pz=z+48,k=32;
+    const plane={x:px,z:pz,y:raw(px,pz),sx:clamp((raw(px+k,pz)-raw(px-k,pz))/(2*k),-.018,.018),sz:clamp((raw(px,pz+k)-raw(px,pz-k))/(2*k),-.018,.018)};
+    for(const outline of parts)(tile.kitPads??=[]).push({outline,plane,ease:5});
+  }
+}
+function pavementGeometry(bounds,air) {
+  const surfaces=partitionPavement(bounds,air),cells=new Map();
   const metres=q=>area(clip.fromRing(q.outer),q.holes.map(clip.fromRing));
-  const prior=[],pavement=[];
-  for (const {finish,use,shapes} of groups.values()) {
-    if (!shapes.length) continue;
-    const region=clip.subtract(clip.intersect(clip.polygonRegion(shapes),window),prior);
-    if (!region.length) continue;
-    prior.push(...region);
-    for (const q of clip.toPolygons(region)) {
-      const local=metres(q);pavement.push(local);register(tile,local,finish);
-      (tile.airGround ??=[]).push({...local,use});
-    }
-  }
   // All adjoining pavement shares a DEM plane within a survey cell, independently of finish.
-  const raw=tile.rawHeight,planes=new Map();
-  for (const local of pavement) {
-    const [w,n,e,s]=local.box;
+  for (const {shape:local} of surfaces) {
+    const [w,n,e,s]=local.box;let region;
     for (let z=Math.floor(n/96)*96;z<s;z+=96) for (let x=Math.floor(w/96)*96;x<e;x+=96) {
       const box=[x,z,x+96,z+96],key=x+','+z;
       let parts;
       if (w>=x && e<=x+96 && n>=z && s<=z+96) parts=[local];
       else {
         const ring=local.holes.length?null:clipSimple(local.outer,box);
-        parts=ring?(ring.length>=3?[area(ring)]:[]):clip.toPolygons(clip.intersect(clip.polygonRegion([local]),clip.rectRegion(box))).map(metres);
+        parts=ring?(ring.length>=3?[area(ring)]:[]):clip.toPolygons(clip.intersect(region??=clip.polygonRegion([local]),clip.rectRegion(box))).map(metres);
       }
       if (!parts.length) continue;
-      let plane=planes.get(key);
-      if (!plane) {
-        const px=x+48,pz=z+48,k=32;
-        plane={x:px,z:pz,y:raw(px,pz),sx:clamp((raw(px+k,pz)-raw(px-k,pz))/(2*k),-.018,.018),sz:clamp((raw(px,pz+k)-raw(px,pz-k))/(2*k),-.018,.018)};
-        planes.set(key,plane);
-      }
-      for (const outline of parts) (tile.kitPads ??=[]).push({outline,plane,ease:5});
+      if(!cells.has(key))cells.set(key,[x,z,[]]);
+      cells.get(key)[2].push(...parts);
     }
   }
+  return {surfaces,cells:[...cells.values()]};
 }
 
 // A single crossing pair leaves one connected ring. A concave ring that may split

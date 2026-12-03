@@ -8,15 +8,16 @@ function airplane(m,type) {
   const pod=(x,cy,z,rx,ry,rz,paint,profile)=>{
     const vs=profile?profile.map(([d,rad])=>[rad*rx,d*rz]):Array.from({length:7},(_,i)=>[Math.sin(i/6*Math.PI)*rx,(i/6-.5)*2*rz]);
     // Lathe along +z, with a flattened vertical section.
-    const n=8;
+    const n=jet?8:type==='twin'?7:12;
     const rows=vs.map(([radius,d])=>Array.from({length:n+1},(_,k)=>[x+Math.cos(-k/n*2*Math.PI)*radius,cy+Math.sin(-k/n*2*Math.PI)*radius*ry/rx,z+d]));
     // A closed profile has an outer skin only.
     const p=[],idx=[];
     rows.forEach((row,i)=>row.forEach((v,j)=>{p.push(...v);if (i && j) {const a=i*(n+1)+j;idx.push(a-1,a,a-n-2,a,a-n-1,a-n-2);}}));
     m.add(skin(p,idx),paint);
   };
-  pod(0,y,0,r,r,long*.50,white,big?barrel:null);
-  m.box(r*1.82,.16,long*.50,0,y+.05,-long*.03,accent);
+  const lightHull=[[-1,.06],[-.81,.20],[-.43,.48],[-.08,.87],[.18,1],[.35,.94],[.48,.79],[.82,.72],[.96,.59],[1,.30]];
+  pod(0,y,0,r,r,long*.50,white,big?barrel:jet?null:lightHull);
+  m.box(r*(jet?1.82:1.66),jet?.16:.085,long*.50,0,y+.05,-long*.03,accent);
   if (big) {
     // Curved windshield and individual cabin windows follow the barrel of the fuselage.
     const panel=(a,b,c,d)=>m.add(skin([...a,...b,...c,...d],[0,1,2,0,2,3]),glass);
@@ -28,11 +29,15 @@ function airplane(m,type) {
       const a=[side*r*.79,y+r*.31,long*.395],b=[side*r*.58,y+r*.48,long*.413],c=[side*r*.10,y+r*.62,long*.432],d=[side*r*.12,y+r*.67,long*.403];
       if (side>0) panel(d,c,b,a);else panel(a,b,c,d);
     }
-  } else pod(0,y+r*.68,long*.19,r*.79,r*.47,long*(jet?.047:.12),glass);
+  } else if (jet) pod(0,y+r*.68,long*.19,r*.79,r*.47,long*.047,glass);
+  else {
+    pod(0,y+r*.62,long*.096,r*.93,r*.88,long*.165,glass,[[-1,.20],[-.68,.78],[-.24,1],[.43,.97],[1,.27]]);
+    for (const side of [-1,1]) m.bar([side*r*.93,y+.40,long*.09],[side*r*.72,y+.87,long*.075],.032,white,4);
+  }
   const wy=y+(type==='highWing'?r*.9:-r*.57);
   for (const s of [-1,1]) {
     const x=s*span*.5,root=long*(jet?.16:.12),sweep=jet?-long*.19:-.32;
-    const outline=[[0,root],[x*.82,sweep+root*.48],[x,sweep+root*.25],[x,sweep-root*.22],[s*span*.17,-root*.80],[0,-root]];
+    const outline=jet?[[0,root],[x*.82,sweep+root*.48],[x,sweep+root*.25],[x,sweep-root*.22],[s*span*.17,-root*.80],[0,-root]]:[[0,.78],[x*.82,.78],[x,.52],[x,-.52],[x*.80,-.75],[0,-.86]];
     m.plate(outline,jet?.22:.13,0,wy,0,white,{rx:Math.PI/2});
     m.plate([[0,-long*.31],[x*.36,-long*.41],[x*.36,-long*.46],[0,-long*.46]],.15,0,y+r*.35,0,white,{rx:Math.PI/2});
     const wheelR=big?.6:jet?.30:.23;

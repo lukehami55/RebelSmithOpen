@@ -1,5 +1,5 @@
 import {segmentDistance} from '../recreation/geometry.js';
-import {axis,inside,sampleLight,subset} from './layout.js';
+import {inside,sampleLight,subset} from './layout.js';
 
 // Isolated pale peaks on turf, then a repeated displacement. Pavement, mottled tree
 // crowns and uniform grass have no regularly spaced bright centres.
@@ -27,8 +27,8 @@ export function stoneGrid(light,x,z) {
   // Rows of pale marble often mix into a dark lawn in half-metre pixels. Find a
   // coherent phase along both axes, allowing sub-pixel error in the displacement vote.
   let grid=null;
-  if (dots.length>=12 && best.pairs>=3) for (const q of peaks.slice(0,3)) for (const turn of [0]) {
-    const yaw=q.yaw+turn,s=Math.sin(yaw),c=Math.cos(yaw);
+  if (dots.length>=12 && best.pairs>=3) for (const q of peaks.slice(0,1)) {
+    const yaw=q.yaw,s=Math.sin(yaw),c=Math.cos(yaw);
     const fit=(u,v)=>{
       const samples=dots.map(p=>p[0]*u+p[1]*v);
       let bestPower=0,spacing=0;
@@ -47,9 +47,15 @@ export function stoneGrid(light,x,z) {
   return {...best,dots:dots.length,bright,relative,grid,cross:cross?.pairs/dots.length || 0,confidence:best.score};
 }
 export function readCemetery(tile,p) {
-  const win=subset(p.box,tile.bounds),out=[],f=axis(p),light=sampleLight(tile.imagery);
+  const win=subset(p.box,tile.bounds),out=[],light=sampleLight(tile.imagery);
   const military=/national cemetery|veterans|military/i.test(p.name ?? '') || p.raw?.cemetery==='military';
   const paths=[...(tile.vectors.paths ?? []),...(tile.vectors.roads ?? []).filter(r=>r.cls==='service')];
+  const near=[];
+  for(const p of paths) for(let i=1;i<p.points.length;i++){
+    const a=p.points[i-1],b=p.points[i];
+    const box=[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];
+    if(box[2]>=win[0]-90 && box[0]<=win[2]+90 && box[3]>=win[1]-90 && box[1]<=win[3]+90)near.push({a,b,box,yaw:Math.atan2(b[0]-a[0],b[1]-a[1])});
+  }
   for (let z=Math.floor(win[1]/40)*40;z<win[3];z+=40) for (let x=Math.floor(win[0]/40)*40;x<win[2];x+=40) {
     const cx=x+20,cz=z+20;if (!inside(p,cx,cz)) continue;
     const section=subset([x,z,x+40,z+40],win);
@@ -57,21 +63,29 @@ export function readCemetery(tile,p) {
       const a=ring[(i+ring.length-1)%ring.length];
       return Math.max(a[0],b[0])<section[0]-5 || Math.min(a[0],b[0])>section[2]+5 || Math.max(a[1],b[1])<section[1]-5 || Math.min(a[1],b[1])>section[3]+5;
     }));
-    const ndvi=tile.imagery?.ndvi(cx,cz);
-    const grid=tile.imagery?stoneGrid(light,cx,cz):{confidence:0,dots:0};
-    if (tile.imagery && (ndvi!=null && ndvi<.13 || grid.dots<2)) continue;
-    let yaw=f.yaw,nearest=90;
-    for (const path of paths) for (let i=1;i<path.points.length;i++) {
-      const a=path.points[i-1],b=path.points[i];
-      if (cx<Math.min(a[0],b[0])-nearest || cx>Math.max(a[0],b[0])+nearest || cz<Math.min(a[1],b[1])-nearest || cz>Math.max(a[1],b[1])+nearest) continue;
+    if ([...(tile.vectors.water??[]),...(tile.vectors.woods??[])].some(q=>inside(q,cx,cz))) continue;
+    // A burial section has mottled turf or stone and shadow. Large expanses of
+    // smooth lawn, water and unused bare earth do not support inferred rows.
+    const levels=[],green=[];
+    for (const u of [-10,0,10]) for(const v of [-10,0,10]){
+      const l=light(cx+u,cz+v),n=tile.imagery?.ndvi(cx+u,cz+v);
+      if(Number.isFinite(l))levels.push(l);if(n!=null)green.push(n);
+    }
+    levels.sort((a,b)=>a-b);green.sort((a,b)=>a-b);
+    if(levels.length>=6 && (!military && levels.at(-2)-levels[1]<6 || levels.at(-2)<45 || green.length && green.at(-2)<.045))continue;
+    const grid=tile.imagery && military?stoneGrid(light,cx,cz):{confidence:0,dots:0};
+
+    let yaw=0,nearest=90;
+    for (const {a,b,box,yaw:turn} of near) {
+      if (cx<box[0]-nearest || cx>box[2]+nearest || cz<box[1]-nearest || cz>box[3]+nearest) continue;
       const d=segmentDistance(cx,cz,a,b);
-      if (d<nearest) {nearest=d;yaw=Math.atan2(b[0]-a[0],b[1]-a[1]);}
+      if (d<nearest) {nearest=d;yaw=turn;}
     }
     if (grid.confidence>.43 && grid.cross>.22) yaw=grid.yaw;
     const coherent=grid.grid && grid.grid.score>(military?.18:.33) && grid.relative>.58;
-    const veteran=military && grid.dots>=4 || grid.confidence>.32 && grid.cross>.20 && grid.bright>.44 && grid.dots>=8 || coherent && (military || grid.bright>.42);
+    const veteran=military && (grid.dots>=4 || levels.length===0) || grid.confidence>.32 && grid.cross>.20 && grid.bright>.44 && grid.dots>=8 || coherent && (military || grid.bright>.42);
     if (veteran && coherent) yaw=grid.grid.yaw;
-    out.push({id:p.id,shape:p,box:section,interior,yaw,veteran,plot:veteran?Math.max(2.35,Math.min(3,coherent?grid.grid.plot:2.35)):3.25,row:veteran?Math.max(3.2,Math.min(4,coherent?grid.grid.row:3.2)):5.4,confidence:Math.max(.5,grid.confidence),era:p.raw?.start_date?.slice(0,4),density:veteran?.98:tile.imagery?Math.min(.48,.08+grid.dots*.020):.24});
+    out.push({id:p.id,shape:p,box:section,interior,yaw,veteran,plot:veteran?Math.max(2.35,Math.min(3,coherent?grid.grid.plot:2.35)):3.25,row:veteran?Math.max(3.2,Math.min(4,coherent?grid.grid.row:3.2)):5.4,confidence:Math.max(.5,grid.confidence),era:p.raw?.start_date?.slice(0,4),density:veteran?.98:.72});
   }
   return out;
 }

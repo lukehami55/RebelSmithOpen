@@ -1,4 +1,6 @@
 import {gradeAlong} from '../buildings/site.js';
+import {drapeRunway,runwayHeight} from './runway-paint.js';
+import {Paint} from '../recreation/builder.js';
 import {MeshBuilder} from '../../core/packets.js';
 import {assemble,surfaceAttributes} from '../recreation/assemble.js';
 import {at,owns,rect} from './layout.js';
@@ -77,6 +79,7 @@ function rampSurface(tile,r) {
 }
 export function assembleRural(tile,recipes) {
   const trees=(tile.lidar?.canopies ?? []).filter(t=>t.radius>1.6);
+  const runway=tile.field?new Paint({...tile,height:(x,z)=>runwayHeight(tile,x,z)},.035):null;
   const ramps=[],kept=recipes.map(r=>{
     const pieces=[];
     for (const original of r.pieces) {
@@ -88,10 +91,11 @@ export function assembleRural(tile,recipes) {
       }
     }
     const q={...r,pieces};
+    if(runway && r.kind==='runway'){for(const item of drapeRunway(r.paint,tile))runway.add(item);q.paint=[];}
     if (r.ramp) {const mesh=rampSurface(tile,r);if (mesh) ramps.push(mesh);}
     return q;
   });
-  const out=assemble(kept,tile);
+  const out=assemble(kept,tile),ink=runway?.packet();if(ink)out.meshes.push(ink);
   // Wide airport markings already span many pixels. Preserve their surveyed
   // width in both orthographic overhead views and perspective cockpit views.
   for (const mesh of out.meshes) if (mesh.material==='recPaint') {

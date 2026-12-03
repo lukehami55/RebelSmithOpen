@@ -1,10 +1,10 @@
 import {entry,choice,range,words} from './descriptor.js';
-import {FORM_SIZE,SPECIES} from '../../gen/vegetation/species.js';
+import {BASE_FORM_SIZE,SPECIES} from '../../gen/vegetation/species.js';
 import {FINISHES,tintOf} from '../../gen/vegetation/finishes.js';
 
 const names={liveoak:'Live oak',fanpalm:'Fan palm',featherpalm:'Feather palm',bunchgrass:'Bunchgrass',redmaple:'Red maple',bluespruce:'Blue spruce',whitepine:'White pine',redpine:'Red pine',paloverde:'Palo verde'};
 const label=k=>names[k] ?? words(k);
-export const plants=Object.entries(FORM_SIZE).map(([form,[h,r]])=>{
+export const plants=Object.entries(BASE_FORM_SIZE).map(([form,[h,r]])=>{
   const species=Object.entries(SPECIES).filter(([,v])=>v[0]===form),tree=species.length>0;
   const options=[],fixed=['Nominal height '+h+' m, crown diameter '+2*r+' m.'];
   if(tree){

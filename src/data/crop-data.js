@@ -1,4 +1,7 @@
 // Numeric USDA Cropland Data Layer classes. No colourized pixels are interpreted as labels.
+import {vegetableParcels} from '../gen/rural/photo-parcels.js';
+import {insideShape} from '../gen/recreation/geometry.js';
+import {sharedRead} from './requests.js';
 import {PMTiles} from 'pmtiles';
 import {decodeMvtTile,latLonToTileXY} from './upstream-geo.js';
 import {geoBounds,extent,toWorld,overlaps} from './geography.js';
@@ -26,23 +29,95 @@ function agricultural(tile) {
   if (v.sites?.some(p=>['airport','air','cemetery'].includes(p.kind))) return false;
   return !v.woods?.some(p=>p.box[0]<=bounds[0] && p.box[2]>=bounds[2] && p.box[1]<=bounds[1] && p.box[3]>=bounds[3]);
 }
+// The same service pixels must be sampled on both sides of a game tile.
+const cdlBlocks=new Map(),pending=new Map(),BLOCK=2048,STEP=16;
+// Full connected components of a source block give every game tile the same
+// survey footprint. A component spilling out of that block uses the class prior.
+const components=new WeakMap();
+function component(data,i,j,k){
+  let entries=components.get(data);if(!entries){entries=new Array(data.length);components.set(data,entries);}
+  if(entries[k])return entries[k];
+  const N=BLOCK/STEP,kind=cdlCrop(data[k]),queue=[k],result={open:false},box=[N,N,0,0];
+  entries[k]=result;
+  for(let t=0;t<queue.length;t++){
+    const p=queue[t],x=p%N,z=Math.floor(p/N);
+    box[0]=Math.min(box[0],x);box[1]=Math.min(box[1],z);box[2]=Math.max(box[2],x+1);box[3]=Math.max(box[3],z+1);
+    if(!x||!z||x===N-1||z===N-1)result.open=true;
+    for(const q of [x?p-1:-1,x<N-1?p+1:-1,z?p-N:-1,z<N-1?p+N:-1]){
+      if(q<0||entries[q]||cdlCrop(data[q])!==kind)continue;
+      entries[q]=result;queue.push(q);
+    }
+  }
+  result.box=box.map((v,k)=>((k%2?j:i)-.5)*BLOCK+v*STEP);
+  result.has=(x,z)=>{
+    const a=Math.floor((x-(i-.5)*BLOCK)/STEP),b=Math.floor((z-(j-.5)*BLOCK)/STEP);
+    return a>=0&&b>=0&&a<N&&b<N&&entries[b*N+a]===result;
+  };
+  return result;
+}
+async function labelBlock(i,j,origin,signal) {
+  const k=[origin.centerLat,origin.centerLon,i,j].join(',');
+  if (cdlBlocks.has(k)) return cdlBlocks.get(k);
+  return sharedRead(pending,k,signal,async signal=>{
+    const w=i*BLOCK-BLOCK/2,n=j*BLOCK-BLOCK/2,box=[w,n,w+BLOCK,n+BLOCK],cols=BLOCK/STEP,rows=cols;
+    const query=new URLSearchParams({bbox:geoBounds(box,origin).join(','),bboxSR:'4326',imageSR:'4326',size:cols+','+rows,adjustAspectRatio:'false',format:'tiff',pixelType:'U8',interpolation:'RSP_NearestNeighbor',f:'image'});
+    const deadline=AbortSignal.any([signal,AbortSignal.timeout(7000)]);
+    try {
+      const [response,{fromArrayBuffer}]=await Promise.all([fetch(CDL+'?'+query,{signal:deadline}),import('geotiff')]);
+      if (!response.ok) return null;
+      const img=await (await fromArrayBuffer(await response.arrayBuffer())).getImage();
+      if (img.getSamplesPerPixel()!==1 || img.getWidth()!==cols || img.getHeight()!==rows) return null;
+      const data=await img.readRasters({interleave:true,samples:[0],signal:deadline});
+      if (cdlBlocks.size>=48) cdlBlocks.delete(cdlBlocks.keys().next().value);
+      cdlBlocks.set(k,data);
+      return data;
+    } catch {signal.throwIfAborted();return null;}
+  });
+}
+const photoParcels=new WeakMap(),pendingPhotos=new Map();
+async function vegetableSurvey(data,i,j,origin,signal) {
+  if(photoParcels.has(data))return photoParcels.get(data);
+  let vegetables=0;for(let k=0;k<data.length;k+=4)if(cdlCrop(data[k])==='vegetable')vegetables++;
+  if(vegetables<24 || typeof OffscreenCanvas==='undefined'){photoParcels.set(data,[]);return [];}
+  return sharedRead(pendingPhotos,data,signal,async shared=>{
+    const x=(i-.5)*BLOCK,z=(j-.5)*BLOCK,box=[x,z,x+BLOCK,z+BLOCK],size=512;
+    const q=new URLSearchParams({bbox:geoBounds(box,origin).join(','),bboxSR:'4326',imageSR:'4326',size:size+','+size,
+      format:'jpg',adjustAspectRatio:'false',interpolation:'RSP_BilinearInterpolation',f:'image',compressionQuality:'90'});
+    try{
+      const r=await fetch('https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?'+q,
+        {signal:AbortSignal.any([shared,AbortSignal.timeout(7000)])});
+      if(!r.ok)return [];
+      const img=await createImageBitmap(await r.blob()),ctx=new OffscreenCanvas(size,size).getContext('2d');
+      ctx.drawImage(img,0,0,size,size);img.close();
+      const plots=vegetableParcels(ctx.getImageData(0,0,size,size).data,size,box,data,cdlCrop);
+      photoParcels.set(data,plots);return plots;
+    }catch{shared.throwIfAborted();return [];}
+  });
+}
 export async function readCdl(tile,signal) {
   if (!agricultural(tile)) return null;
-  const {bounds,origin}=tile;
-  const box=bounds.map((v,i)=>v+(i<2?-64:64)),cols=Math.ceil((box[2]-box[0])/12),rows=Math.ceil((box[3]-box[1])/12);
-  const query=new URLSearchParams({bbox:geoBounds(box,origin).join(','),bboxSR:'4326',imageSR:'4326',size:cols+','+rows,adjustAspectRatio:'false',format:'tiff',pixelType:'U8',interpolation:'RSP_NearestNeighbor',f:'image'});
-  const deadline=AbortSignal.any([signal,AbortSignal.timeout(7000)]);
-  try {
-    const [response,{fromArrayBuffer}]=await Promise.all([fetch(CDL+'?'+query,{signal:deadline}),import('geotiff')]);
-    if (!response.ok) return null;
-    const img=await (await fromArrayBuffer(await response.arrayBuffer())).getImage();
-    if (img.getSamplesPerPixel()!==1 || img.getWidth()!==cols || img.getHeight()!==rows) return null;
-    const data=await img.readRasters({interleave:true,samples:[0],signal:deadline});
-    return (x,z)=>{
-      const i=Math.floor((x-box[0])*cols/(box[2]-box[0])),j=Math.floor((z-box[1])*rows/(box[3]-box[1]));
-      return i>=0 && i<cols && j>=0 && j<rows?cdlCrop(data[j*cols+i]):null;
-    };
-  } catch {signal.throwIfAborted();return null;}
+  const blocks=new Map(),jobs=[],index=x=>Math.floor(x/BLOCK+.5);
+  const box=tile.bounds.map((v,i)=>v+(i<2?-512:512));
+  for (let j=index(box[1]);j<=index(box[3]);j++) for (let i=index(box[0]);i<=index(box[2]);i++)
+    jobs.push(labelBlock(i,j,tile.origin,signal).then(data=>{if (data) blocks.set(i+','+j,data);}));
+  await Promise.all(jobs);
+  if (!blocks.size) return null;
+  const key=(x,z,i,j)=>Math.floor((z-(j-.5)*BLOCK)/STEP)*(BLOCK/STEP)+Math.floor((x-(i-.5)*BLOCK)/STEP);
+  const sample=(x,z)=>{
+    const i=index(x),j=index(z),data=blocks.get(i+','+j);
+    return data?cdlCrop(data[key(x,z,i,j)]):null;
+  };
+  sample.regionAt=(x,z)=>{
+    const i=index(x),j=index(z),data=blocks.get(i+','+j);
+    return data?component(data,i,j,key(x,z,i,j)):null;
+  };
+  const surveys=await Promise.all([...blocks].map(([k,data])=>{
+    const [i,j]=k.split(',').map(Number);
+    if(i<index(tile.bounds[0]-64)||i>index(tile.bounds[2]+64)||j<index(tile.bounds[1]-64)||j>index(tile.bounds[3]+64))return [];
+    return vegetableSurvey(data,i,j,tile.origin,signal);
+  }));
+  sample.photoFields=surveys.flat().filter(p=>overlaps(p.box,tile.bounds.map((v,k)=>v+(k<2?-64:64))));
+  return sample;
 }
 
 // USDA crop sequence boundaries distributed as public MVT by fiboa. Read whole field shapes
@@ -60,8 +135,39 @@ async function fieldTile(i,j) {
   if (fieldTiles.size>=5) fieldTiles.delete(fieldTiles.keys().next().value);
   fieldTiles.set(key,task);return task;
 }
+// An oversized sequence parcel can span more image blocks than any one worker
+// loads. One north-up survey over its complete bounds gives all owners the same
+// seasonal colour, even at opposite corners. Retain only the two medians.
+const surveyCache=new Map(),pendingSurveys=new Map();
+async function parcelChroma(p,origin,signal) {
+  const bbox=geoBounds(p.box,origin).join(','),key=p.id+'|'+bbox;
+  if(surveyCache.has(key))return surveyCache.get(key);
+  if(typeof OffscreenCanvas==='undefined')return null;
+  return sharedRead(pendingSurveys,key,signal,async shared=>{
+    const size=48,q=new URLSearchParams({bbox,bboxSR:'4326',imageSR:'4326',size:size+','+size,
+      format:'jpg',adjustAspectRatio:'false',interpolation:'RSP_BilinearInterpolation',f:'image'});
+    try{
+      const r=await fetch('https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?'+q,
+        {signal:AbortSignal.any([shared,AbortSignal.timeout(4000)])});
+      if(!r.ok)return null;
+      const bmp=await createImageBitmap(await r.blob()),ctx=new OffscreenCanvas(size,size).getContext('2d');
+      ctx.drawImage(bmp,0,0,size,size);bmp.close();
+      const bytes=ctx.getImageData(0,0,size,size).data,values=[],tones=[];
+      for(let j=1;j<size;j+=2)for(let i=1;i<size;i+=2){
+        const k=(j*size+i)*4,r=bytes[k],g=bytes[k+1];
+        if(r+g<18||r+g>495)continue;
+        const x=p.box[0]+(i+.5)*(p.box[2]-p.box[0])/size,z=p.box[1]+(j+.5)*(p.box[3]-p.box[1])/size;
+        if(insideShape(x,z,p)){values.push((g-r)/(g+r+1));tones.push(g);}
+      }
+      if(!values.length)return null;
+      const median={surveyChroma:values.sort((a,b)=>a-b)[values.length>>1],surveyGreen:tones.sort((a,b)=>a-b)[tones.length>>1]};
+      if(surveyCache.size>=192)surveyCache.delete(surveyCache.keys().next().value);
+      surveyCache.set(key,median);return median;
+    }catch{shared.throwIfAborted();return null;}
+  });
+}
 export async function fieldBoundaries(tile,signal) {
-  if (!agricultural(tile) || tile.vectors.sites?.some(s=>['orchard','vineyard'].includes(s.kind) || s.cls==='farmland')) return [];
+  if (!agricultural(tile)) return [];
   const box=tile.bounds.map((v,i)=>v+(i<2?-64:64)),[w,s,e,n]=geoBounds(box,tile.origin),[i0,j0]=latLonToTileXY(n,w,Z),[i1,j1]=latLonToTileXY(s,e,Z),jobs=[];
   for (let j=j0;j<=j1;j++) for (let i=i0;i<=i1;i++) jobs.push(fieldTile(i,j));
   const all=(await Promise.all(jobs)).flat(),out=[],seen=new Set();
@@ -71,6 +177,8 @@ export async function fieldBoundaries(tile,signal) {
     out.push({id:'csb-'+p.id,kind:'farm',cls:p.crop,csb:true,outer,holes:p.holes.map(project),box:extent(outer)});
     seen.add(p.id);
   }
+  await Promise.all(out.filter(p=>p.cls!=='bare' && Math.max(p.box[2]-p.box[0],p.box[3]-p.box[1])>512)
+    .map(async p=>{Object.assign(p,await parcelChroma(p,tile.origin,signal));}));
   signal.throwIfAborted();return out;
 }
 export async function ruralEvidence(tile,signal) {

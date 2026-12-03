@@ -1,9 +1,11 @@
+import {cropForms} from './crop-forms.js';
+const cropBeds=cropForms();
 // What grows where. Every species is one prototype form plus a leaf tint and an
 // allometry (height from crown radius). Forms are built in forms.js.
 import {weighted} from '../../core/rng.js';
 
 // Nominal size of each prototype: total height and crown radius in metres.
-export const FORM_SIZE={
+export const BASE_FORM_SIZE={
   maple:[13,5],oak:[14,6.2],elm:[15,6],linden:[12,3.9],birch:[11,3],cottonwood:[19,6],ornamental:[6,2.8],liveoak:[11,8],
   eucalyptus:[18,5],mesquite:[6,3.8],
   spruce:[14,2.9],pine:[17,3.8],fir:[26,3.8],cypress:[9,1.3],
@@ -11,10 +13,11 @@ export const FORM_SIZE={
   boxwood:[1,.6],shrub:[1.7,1],juniper:[.6,1.1],hedge:[1.2,.62],bunchgrass:[1,.55],flowers:[.45,.4],fern:[.7,.6],sapling:[3.4,1.1],
   agave:[.8,.8],mulch:[.1,1],creosote:[1.5,1],barrel:[.6,.3],rock:[.6,.7],yucca:[1.6,.7],
 };
+export const FORM_SIZE={...BASE_FORM_SIZE,...Object.fromEntries(Object.entries(cropBeds).map(([k,v])=>[k,v.size]))};
 // Order is part of the far-tree packet format: append only.
 export const TREES=['maple','oak','elm','linden','birch','cottonwood','ornamental','liveoak','eucalyptus','mesquite','spruce','pine','fir',
   'cypress','fanpalm','featherpalm','saguaro'];
-export const SHRUBS=['boxwood','shrub','juniper','hedge','bunchgrass','flowers','fern','sapling','agave','creosote','barrel','rock','yucca','mulch'];
+export const SHRUBS=['boxwood','shrub','juniper','hedge','bunchgrass','flowers','fern','sapling','agave','creosote','barrel','rock','yucca','mulch',...Object.keys(cropBeds)];
 export const PALMS=new Set(['fanpalm','featherpalm']);
 export const CONIFERS=new Set(['spruce','pine','fir','cypress']);
 

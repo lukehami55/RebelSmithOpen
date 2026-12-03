@@ -30,11 +30,11 @@ export function createRuralPrototypes({make}) {
   const out={};
   for (const [name,build] of Object.entries({...fieldModels,...airModels,...siteModels})) {
     const m=new Model();build(m);
-    const crop=/^(corn|soybean|grain|cotton|vegetable|sorghum|plasticulture|bare|hay)(B|End)?$/.test(name);
+    const crop=/^(plasticulture|bare)(B|End)?$/.test(name);
     const range=crop || name.startsWith('vine')?125:name.startsWith('veteran')?195:/pivot|airliner|beacon|grainBin|rubble|jettyLight|businessJet/.test(name)?560:/Wing|twin|windmill|mausoleum/.test(name)?360:180;
     const prototype=make(m.build(),range,!crop);
     if (crop) {
-      const [,kind,suffix]=name.match(/^(corn|soybean|grain|cotton|vegetable|sorghum|plasticulture|bare|hay)(B|End)?$/);
+      const [,kind,suffix]=name.match(/^(plasticulture|bare)(B|End)?$/);
       const far=new Model();cropBundle(far,kind,0,false,suffix==='End');
       prototype.parts=[rowPart(make(far.build(),125,false)),rowPart(make(prototype.geometry,100,false))];
     }

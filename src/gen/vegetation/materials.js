@@ -180,3 +180,40 @@ vLeafUv=vec3(uv,vegData.x);`,
   material.customProgramCacheKey=()=>'vegetation-depth-2';
   return material;
 }
+
+// Row crops occupy most pixels in a field view. Interpolate the sun and sky
+// light over each blade and use one shared atlas lookup per surviving fragment.
+export function createCropMaterial({textures,uniforms,size,range,wind}) {
+  const material=new THREE.MeshBasicMaterial({side:wind?THREE.DoubleSide:THREE.FrontSide});
+  const own={uAlbedo:{value:textures.albedo},uSize:{value:size},uRange:{value:range},uAnimate:{value:wind?1:0}};
+  material.userData.uniforms=own;
+  material.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,uniforms,own);
+    shader.vertexShader=patch(shader.vertexShader,{
+      '#include <common>':`#include <common>
+${INSTANCE}${FADE_VERTEX}${SWAY}${AMBIENT}
+attribute vec4 vegData;
+uniform float uAnimate;
+uniform vec3 uSun;
+varying vec3 vLeafUv,vFadeSeed,vLight;`,
+      '#include <begin_vertex>':PLACE+STAND+`
+vec3 n=normal;n.xz=vegTurn*n.xz;
+float lit=.45+.55*max(0.,dot(normalize(n),uSun));
+vLight=iTint.rgb*(.30+.55*lit+.17*min(vegSky(n),vec3(1.6)))*mix(.57,1.,vegData.y/255.);`,
+      '#include <project_vertex>':HIDE,
+    });
+    shader.fragmentShader=patch(shader.fragmentShader,{
+      '#include <common>':`#include <common>
+precision highp sampler2DArray;
+uniform sampler2DArray uAlbedo;
+varying vec3 vLeafUv,vFadeSeed,vLight;
+${DITHER}${FADE_FRAGMENT}`,
+      '#include <map_fragment>':`vegDither(vFadeSeed.xy,vFadeSeed.z);
+vec4 plant=texture(uAlbedo,vLeafUv);
+if(plant.a<.5)discard;
+diffuseColor.rgb=plant.rgb*vLight;`,
+    });
+  };
+  material.customProgramCacheKey=()=>'vegetation-crop';
+  return material;
+}

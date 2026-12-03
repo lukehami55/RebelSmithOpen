@@ -9,26 +9,24 @@ export function planField(obs,tile,options={}) {
   const orchard=crop==='orchard',vine=crop==='vineyard',across=options.across ?? obs.across;
   const n=orchard?1:vine?4:ROWS[crop] ?? 6;
   const along=orchard?(options.along ?? obs.along):vine?(options.along ?? 12):Math.max(8,49/(across*n));
-  const r=recipe(crop,obs.id),gap=options.gaps ?? (orchard?.015:0),stage=options.growth ?? (crop==='corn'?clamp(obs.growth,.95,1.1):obs.growth);
+  const r=recipe(crop,obs.id),gap=options.gaps ?? (orchard?.015:0),stage=options.growth ?? obs.growth;
   const fields=obs.other ?? [],v=tile.vectors;
   const obstacles=[...(v.woods ?? []),...(v.nearBuildings ?? []),...(v.water ?? []),...(v.golf ?? []),...(v.parking ?? [])].filter(p=>p.box[0]<box[2]+12 && p.box[2]>box[0]-12 && p.box[1]<box[3]+12 && p.box[3]>box[1]-12);
-  if (vine || orchard) {
-    for (const road of v.roads ?? []) {
-      if (road.bridge || road.tunnel || !road.points || road.box && !touches(road.box,box,8)) continue;
-      const width=clamp(parseFloat(road.width) || (/track|service/.test(road.cls)?4:6),2,18);
-      for (let j=1;j<road.points.length;j++) {
-        const [x,z]=road.points[j-1],[a,b]=road.points[j],dx=a-x,dz=b-z;
-        if (!touches([Math.min(x,a),Math.min(z,b),Math.max(x,a),Math.max(z,b)],box,width)) continue;
-        obstacles.push(area(rect((x+a)/2,(z+b)/2,Math.atan2(dx,dz),width,Math.hypot(dx,dz)+.5)));
-      }
+  for (const road of [...(v.roads ?? []),...(v.paths ?? [])]) {
+    if (road.bridge || road.tunnel || !road.points || road.box && !touches(road.box,box,8)) continue;
+    const width=clamp(parseFloat(road.width) || (/track|service/.test(road.cls)?4:6),2,18);
+    for (let j=1;j<road.points.length;j++) {
+      const [x,z]=road.points[j-1],[a,b]=road.points[j],dx=a-x,dz=b-z;
+      if (!touches([Math.min(x,a),Math.min(z,b),Math.max(x,a),Math.max(z,b)],box,width)) continue;
+      obstacles.push(area(rect((x+a)/2,(z+b)/2,Math.atan2(dx,dz),width,Math.hypot(dx,dz)+.5)));
     }
   }
   if (!orchard) {
-    fieldRuns(r,obs,tile,{crop,yaw,across,along,obstacles:obs.cdlOnly?[...obstacles,...fields]:obstacles,gap,
+    fieldRuns(r,obs,tile,{crop,yaw,across,along,obstacles:[...obstacles,...fields],gap,
       height:(options.height ?? (vine?1.7:HEIGHT[crop]))*stage,trellis:options.trellis ?? shape.raw?.trellis});
     return r;
   }
-  const fits=(x,z)=>inside(shape,x,z) && !obstacles.some(p=>inside(p,x,z)) && (!obs.cdlOnly || !fields.some(p=>inside(p,x,z)) && tile.cdl?.(x,z)===obs.crop);
+  const fits=(x,z)=>inside(shape,x,z) && !obstacles.some(p=>inside(p,x,z)) && !fields.some(p=>inside(p,x,z));
   lattice(box,yaw,across*n,along,(x,z)=>{
     if (unit(x,z,11)<gap || !fits(x,z)) return;
     const form=options.form ?? (/pear|pistachio/.test(shape.raw?.trees ?? '')?'linden':'ornamental');

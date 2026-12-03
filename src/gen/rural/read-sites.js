@@ -14,9 +14,15 @@ export function baleDots(photo,shape,box) {
     const c=light(x,z);if ([[-2,0],[2,0],[0,2],[0,-2]].some(([u,v])=>!(light(x+u,z+v)<c-16))) continue;
     out.push([x,z]);if (out.length>90) return [];
   }
-  return out.filter(p=>out.some(q=>{
-    const dx=q[0]-p[0],dz=q[1]-p[1],d=Math.hypot(dx,dz);
-    return d>=5 && d<28 && out.some(r=>Math.hypot(r[0]-p[0]+dx,r[1]-p[1]+dz)<1.9);
+  // Bale centres lie on the 1.75 m sampling lattice. Check the reflected
+  // third centre and its four neighbours directly instead of a third scan.
+  const key=(x,z)=>x+','+z,points=new Set(out.map(([x,z])=>key(x,z))),step=1.75;
+  return out.filter(([x,z])=>out.some(([a,b])=>{
+    const dx=a-x,dz=b-z,d2=dx*dx+dz*dz;
+    if(d2<25 || d2>=784)return false;
+    const u=x-dx,v=z-dz;
+    return points.has(key(u,v))||points.has(key(u-step,v))||points.has(key(u+step,v))||
+      points.has(key(u,v-step))||points.has(key(u,v+step));
   }));
 }
 export function readMinor(tile) {
@@ -46,10 +52,11 @@ export function readMinor(tile) {
       const step=kind==='camp'?12:10;
       for (let z=Math.ceil(box[1]/step)*step;z<box[3];z+=step) for (let x=Math.ceil(box[0]/step)*step;x<box[2];x+=step) {
         if (!inside(p,x,z) || (v.nearBuildings ?? []).some(b=>inside(b,x,z)) || (v.water ?? []).some(w=>inside(w,x,z))) continue;
+        if(kind!=='camp' && !(v.nearBuildings??[]).some(b=>touches(b.box,[x,z,x,z],26)))continue;
         const l=daylight(light,x,z),ndvi=tile.imagery.ndvi(x,z);
         if (kind==='camp') {
           if (!(l>100 && ndvi<.17 && [-1,1].every(s=>tile.imagery.ndvi(...at(x,z,f.yaw,s*5,0))>.17))) continue;
-        } else if (!(l>85 && ndvi<.19 && (v.nearBuildings ?? []).some(b=>touches(b.box,[x,z,x,z],26)))) continue;
+        } else if (!(l>85 && ndvi<.19)) continue;
         if (!slots.some(q=>Math.hypot(q.x-x,q.z-z)<step*1.4)) slots.push({x,z,yaw:f.yaw,bright:l>163});
       }
       if (kind==='camp' && slots.length) out.push({id:p.id,kind,cls:p.cls,livestock:/livestock|animal|cattle|dairy/i.test(JSON.stringify(p.raw)) || /paddock|animal/.test(kind),slots:slots.sort((a,b)=>unit(a.x,a.z,11)-unit(b.x,b.z,11)).slice(0,kind==='camp'?14:6),confidence:.73});
@@ -72,7 +79,7 @@ export function readMinor(tile) {
     const beacon=/airport beacon|aerodrome[_ ]beacon|rotating beacon/i.test(label) && airfields.some(s=>s.outer && inside(s,...point));
     const pump=/windpump|windmill[_ ]pump/i.test(label) && farmyards.some(s=>s.outer && inside(s,...point));
     if (beacon || pump) out.push({id:p.id,kind:beacon?'aerodrome_beacon':'windpump',x:point[0],z:point[1],yaw:0,confidence:.95});
-    const cemetery=cemeteries.find(s=>s.outer && inside(s,...point));
+    const cemetery=/columbarium|mausoleum|flag ?(pole|plaza)|avenue of flags|memorial bench/i.test(label) && cemeteries.find(s=>s.outer && inside(s,...point));
     if (cemetery && !v.nearBuildings?.some(b=>inside(b,...point))) {
       const text=category+' '+(p.name ?? ''),kind=/columbarium/i.test(text)?'columbarium':/mausoleum/i.test(text)?'mausoleum':/flag ?(pole|plaza)|avenue of flags/i.test(text)?'flag':/memorial bench/i.test(text)?'bench':null;
       if (kind && !(kind==='flag' && v.landmarks?.some(l=>l.kind==='flagpole' && touches(l.box,[...point,...point],7)))) out.push({id:p.id,kind,x:point[0],z:point[1],yaw:0,confidence:.9});

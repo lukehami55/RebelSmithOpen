@@ -3,7 +3,21 @@ import {fillPolygon} from '../ground/raster.js';
 
 // A yard establishes the use. The nearby picture still has to supply an object of the
 // right colour, footprint and contrast before an implement or bale occupies a slot.
+const yardImages=new WeakMap();
 export function farmObjects(tile,p,livestock) {
+  const owner=tile.imageryBlock,blocks=tile.imageBlocks;
+  if(!owner || !blocks)return observeFarm(tile,p,livestock);
+  let rows=yardImages.get(owner);
+  if(!rows){rows=new Map();yardImages.set(owner,rows);}
+  const nearby=(tile.vectors.nearBuildings??[]).filter(b=>touches(b.box,p.box,20));
+  const key=JSON.stringify([tile.bounds,p.outer,p.holes,livestock,nearby.map(b=>[b.outer,b.holes])]);
+  const cached=rows.get(key);
+  if(cached && cached.blocks.length===blocks.length && blocks.every(b=>cached.blocks.includes(b)))return cached.slots;
+  const slots=observeFarm(tile,p,livestock);
+  if(rows.size>=24)rows.delete(rows.keys().next().value);
+  rows.set(key,{blocks:[...blocks],slots});return slots;
+}
+function observeFarm(tile,p,livestock) {
   if (!tile.imagery) return [];
   const photo=tile.imagery,light=sampleLight(photo),box=subset(tile.bounds.map((v,i)=>v+(i<2?-20:20)),p.box);
   const step=Math.min(2.5,Math.max(1.25,Math.sqrt((p.box[2]-p.box[0])*(p.box[3]-p.box[1])/12000)));

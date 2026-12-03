@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {existing} from './index.js';
-import {FORM_SIZE,SPECIES} from '../../gen/vegetation/species.js';
+import {BASE_FORM_SIZE,SPECIES} from '../../gen/vegetation/species.js';
 
 const registered=new Set(existing.flatMap(e=>e.kinds));
 function fingerprint(result) {
@@ -24,9 +24,9 @@ function fingerprint(result) {
 
 test('descriptor identities, baseline plant membership, source references and colours',()=>{
   assert.equal(new Set(existing.map(e=>e.id)).size,existing.length);
-  assert.equal(Object.keys(FORM_SIZE).length,31);assert.equal(Object.keys(SPECIES).length,63);
+  assert.equal(Object.keys(BASE_FORM_SIZE).length,31);assert.equal(Object.keys(SPECIES).length,63);
   const plants=existing.filter(e=>e.preview && e.family==='Plants');
-  assert.deepEqual(plants.map(e=>e.preview().plant.form).sort(),Object.keys(FORM_SIZE).sort());
+  assert.deepEqual(plants.map(e=>e.preview().plant.form).sort(),Object.keys(BASE_FORM_SIZE).sort());
   for(const [name,[form]] of Object.entries(SPECIES)) {
     const card=plants.find(e=>e.id==='veg:'+form),species=card.options.find(o=>o.key==='species');
     assert.ok(species?species.choices.some(c=>c.value===name):card.preview().plant.species===name,name);

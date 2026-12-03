@@ -26,9 +26,27 @@ export function airPavement(tile,a,b,fallback) {
   tones.sort((a,b)=>a-b);widths.sort((a,b)=>a-b);
   return {width:widths.length>=2?Math.round(widths[Math.floor(widths.length/2)]):null,finish:tones.length>=5 && tones[Math.floor(tones.length/2)]>142?'concrete':null};
 }
+// Revisited airport tiles share immutable image blocks. Geometry and gate changes
+// invalidate the observation even when the orthophoto stays the same.
+const previousAir=new WeakMap();
 export function readAir(tile) {
+  const sites=sitesOf(tile,'air');
+  if(!sites.length)return [];
+  const owner=tile.imageryBlock,blocks=tile.imageBlocks;
+  if(!owner||!blocks)return observeAir(tile,sites);
+  let entries=previousAir.get(owner);
+  if(!entries){entries=new Map();previousAir.set(owner,entries);}
+  const key=tile.bounds.join(','),stamp=JSON.stringify([sites,
+    (tile.vectors.sites??[]).filter(s=>s.cls==='airport_gate').map(s=>s.point),
+    (tile.vectors.nearBuildings??[]).map(b=>[b.outer,b.holes])]);
+  const old=entries.get(key);
+  if(old?.stamp===stamp && old.blocks.length===blocks.length && blocks.every(b=>old.blocks.includes(b)))return old.observations;
+  const observations=observeAir(tile,sites);
+  entries.set(key,{blocks:[...blocks],stamp,observations});return observations;
+}
+function observeAir(tile,sites) {
   const out=[],padded=tile.padded ?? tile.bounds;
-  for (const p of sitesOf(tile,'air')) {
+  for (const p of sites) {
     if (!touches(p.box,padded,40)) continue;
     const raw=p.raw ?? {},kind=raw.aeroway ?? p.cls;
     if (kind==='windsock') {if (p.point) out.push({kind,x:p.point[0],z:p.point[1],id:p.id});continue;}

@@ -1,3 +1,4 @@
+import {CROP_BEDS,bedLength} from '../gen/vegetation/crop-forms.js';
 import {applyTraits,TRAITS} from '../gen/rural/traits.js';
 import {MeshBuilder} from '../core/packets.js';
 import {surfaceAttributes} from '../gen/recreation/assemble.js';
@@ -66,8 +67,16 @@ const lengthOpt=range('length','Segment length',4,32,1,9,'m');
 const pieces=Object.entries(title).map(([k,name])=>{
   const crop=crops.includes(k),vine=k.startsWith('vine'),stone=k.startsWith('veteran') || stones.includes(k.replace(/Row$/,'')),plane=planes.includes(k);
   const options=crop?[choice('stand','Row bundle',['full','alternate','single'],'full','seeded'),range('spacing','Row spacing',.3,5,.1,SPACING[k],'m'),lengthOpt,range('height','Crop height',.08,2.8,.05,HEIGHT[k],'m')]:vine?[lengthOpt,range('height','Canopy height',.8,2.4,.1,1.65,'m')]:stone?[stoneChoice,scale]:plane?[angle,range('livery','Paint scheme',0,7,1,0,'','seeded')]:[scale,...(TRAITS[k] ?? [])];
-  return entry(k,name,crop?'A bundle of parallel planted or harvested rows.':vine?'One trellis bay with posts, wire and trained vines.':name+' at its working scale.',crop?[k,k+'B',k+'End']:k==='airSign'?[k,'locationSign']:[k],evid(k),crop || vine || /pivot|endGun/.test(k)?'models-field.js':plane || evid(k)===flight?'models-air.js':'models-site.js',options,o=>{
+  return entry(k,name,crop?'A bundle of parallel planted or harvested rows.':vine?'One trellis bay with posts, wire and trained vines.':name+' at its working scale.',CROP_BEDS[k]?['veg:'+k,'veg:'+k+'End']:crop?[k,k+'B',k+'End']:k==='airSign'?[k,'locationSign']:[k],evid(k),crop || vine || /pivot|endGun/.test(k)?'models-field.js':plane || evid(k)===flight?'models-air.js':'models-site.js',options,o=>{
     const size=o.size ?? 1;
+    const bed=CROP_BEDS[k] ?? (vine?CROP_BEDS.vineyard:null);
+    if (bed) {
+      const [h,space,n]=bed,end=vine?!k.endsWith('Block'):o.stand==='single';
+      const plants={kind:'veg:'+(vine?'vineyard':k)+(end?'End':''),x:0,y:0,z:0,yaw:o.stand==='alternate'?Math.PI:0,
+        scale:[(o.spacing??space)/space,o.height/h,o.length/bedLength(vine?'vineyard':k,space,n)]};
+      const instances=vine?[{kind:'rural.'+k,x:0,y:0,z:0,scale:[1,o.height,o.length]},plants]:[plants];
+      return {instances,meshes:[]};
+    }
     const dims=crop || vine?[o.spacing ?? 1,o.height,o.length]:k==='pivotSpan' || k==='veteranRow'?[1,0,size]:k==='binFittings'?[4*size,5*size,4*size]:[size,size,size];
     const p={kind:'rural.'+k+(crop?({alternate:'B',single:'End'}[o.stand] ?? ''):''),x:0,z:0,yaw:plane?rad(o):0,
       sx:dims[0],sy:dims[1],sz:dims[2],variant:o.livery ?? 0,tint:colors[o.stone] ?? [1,1,1]};
@@ -75,16 +84,17 @@ const pieces=Object.entries(title).map(([k,name])=>{
     return {instances:[{...p,y:0,scale:[p.sx,p.sy,p.sz]}],meshes:[]};
   });
 });
-const plot=shape(48,68);
+const cropPlot=shape(13,18),treePlot=shape(48,68);
 function field(o,crop) {
+  const plot=crop==='orchard'||crop==='vineyard'?treePlot:cropPlot;
   const r=planField({id:'preview',shape:plot,box:plot.box,crop,yaw:rad(o),across:o.across,along:o.along ?? 5,growth:o.growth ?? 1},ground,{...o,crop,yaw:rad(o)});
   return packets(r);
 }
 const gaps=range('gaps','Missing fraction',0,.5,.05,.03,'','observed');
 const assemblies=[
-  entry('field','Crop field','Parallel bundles follow a single field or sub-field.',crops,farm,'plan-field.js',[choice('crop','Crop',crops),angle,range('across','Row spacing',.35,2,.05,.78,'m'),range('height','Mature height',.25,2.7,.1,1.8,'m'),range('growth','Growth stage',.35,1.1,.05,1,''),gaps],o=>field(o,o.crop)),
+  entry('field','Crop field','Parallel bundles follow a single field or sub-field.',crops.map(k=>CROP_BEDS[k]?'veg:'+k:k),farm,'plan-field.js',[choice('crop','Crop',crops),angle,range('across','Row spacing',.35,2,.05,.78,'m'),range('height','Mature height',.25,2.7,.1,1.8,'m'),range('growth','Growth stage',.35,1.1,.05,1,''),gaps],o=>field(o,o.crop)),
   entry('orchard','Orchard block','Pruned fruit or nut trees at measured grid intervals.',['veg:ornamental','veg:linden'],farm,'plan-field.js',[choice('form','Tree form',['ornamental','linden']),angle,range('across','Row spacing',3,10,.5,6,'m'),range('along','Tree spacing',2,9,.5,5,'m'),range('height','Tree height',2,6,.25,4,'m'),gaps],o=>field(o,'orchard')),
-  entry('vineyard','Vineyard block','Parallel rows of wire-trained vines.',['vineBlock','vineDoubleBlock'],farm,'plan-field.js',[choice('trellis','Trellis',['single','double']),angle,range('across','Row spacing',2,5,.25,3,'m'),range('along','Bay length',4,12,.5,8,'m'),range('height','Vine height',1,2.2,.1,1.7,'m'),gaps],o=>field(o,'vineyard')),
+  entry('vineyard','Vineyard block','Parallel rows of wire-trained vines.',['vineBlock','vineDoubleBlock','veg:vineyard'],farm,'plan-field.js',[choice('trellis','Trellis',['single','double']),angle,range('across','Row spacing',2,5,.25,3,'m'),range('along','Bay length',4,12,.5,8,'m'),range('height','Vine height',1,2.2,.1,1.7,'m'),gaps],o=>field(o,'vineyard')),
   entry('pivot','Centre-pivot irrigator','A fixed riser feeds repeated truss spans on wheeled towers.',['pivotHead','pivotSpan','pivotTower','endGun'],farm,'plan-field.js',[angle,range('count','Spans',1,12,1,4),range('length','Span length',23,62,1,44,'m'),range('height','Pipe height',2.7,5,.1,3.8,'m')],o=>packets(planPivot({id:'preview',x:0,z:0,r:o.count*o.length+4},{...o,yaw:rad(o)}))),
   entry('burialSection','Cemetery section','Rows follow a path or a measured plot grid.',[...stones,'veteranRow','veteranTablet'],burial,'plan-cemetery.js',[choice('form','Form mix',['mixed',...stones]),stoneChoice,angle,range('row','Row spacing',2.2,5,.2,3.4,'m'),range('plot','Plot spacing',1.2,3.5,.1,2.2,'m'),range('density','Occupancy',.15,1,.05,.72),choice('era','Era',['mixed','historic'],'mixed','context')],o=>{
     const p=shape(22,26);return packets(planCemetery({id:'preview',shape:p,box:p.box,yaw:rad(o),density:o.density,row:o.row,plot:o.plot},o));

@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {buildForm} from '../vegetation/forms.js';
 import {cropTag,cdlCrop} from '../../data/crop-data.js';
 import {readFields,stripes,pivotCircle} from './read-field.js';
 import {farmObjects} from './read-farm.js';
 import {readCemetery,stoneGrid} from './read-cemetery.js';
 import {aircraft,readAir} from './read-air.js';
-import {area,at,owns,rect} from './layout.js';
+import {area,at,inside,owns,rect} from './layout.js';
 import {planPivot,planField} from './plan-field.js';
 import {planAir} from './plan-air.js';
 import {readShore} from './read-shore.js';
@@ -45,7 +46,7 @@ test('a tilled field uses stable rows, observes holes, and adjacent owners keep 
 });
 test('an interior farm tile fills the whole parcel within the row bundle budget',()=>{
   const t=tile(),o={id:'parcel',shape:shape(600,600),box:t.bounds,crop:'corn',yaw:0,across:.76,growth:1};
-  const r=planField(o,t),size=r.pieces[0].sz;
+  const r=planField(o,t),size=r.pieces[0].foot[1]/.98;
   assert.ok(r.pieces.length>=1250 && r.pieces.length<=1450);
   const rows=new Map();
   for (const p of r.pieces) {if (!rows.has(p.x)) rows.set(p.x,[]);rows.get(p.x).push(p.z);}
@@ -53,9 +54,10 @@ test('an interior farm tile fills the whole parcel within the row bundle budget'
     zs.sort((a,b)=>a-b);assert.ok(zs[0]<-118 && zs.at(-1)>118);
     for (let j=1;j<zs.length;j++) assert.ok(Math.abs(zs[j]-zs[j-1]-size)<1e-7);
   }
-  const protos=createRuralPrototypes({make:geometry=>({geometry})});
-  for (const k of ['corn','grain','soybean','sorghum','vineBlock','vineDoubleBlock'])
-    assert.ok((protos['rural.'+k].parts ?? [protos['rural.'+k]]).reduce((n,p)=>n+p.geometry.index.count/3,0)<=220,k);
+  for (const k of ['corn','grain','soybean','sorghum','vineyard','hay','cotton','vegetable']) {
+    const {near,far}=buildForm(k);assert.ok(near.triangles>=250 && near.triangles<=500,k);
+    assert.ok(far.triangles>=40 && far.triangles<=80,k);
+  }
 });
 test('surveys on opposite sides of a USDA parcel share one row bearing',()=>{
   const field={...shape(600,540),id:'csb-field',csb:true,kind:'farm',cls:'grain'};
@@ -130,4 +132,43 @@ test('ordinary non-rural sites remain empty, all catalogue previews use finite g
     for (const i of out.instances ?? []) {if (i.kind.startsWith('rural.')) assert.ok(protos[i.kind],i.kind);assert.ok(!i.data || i.data.every(Number.isFinite),e.id);}
     assert.ok((out.meshes ?? []).every(m=>m.position.every(Number.isFinite)),e.id);
   }
+});
+
+test('four owners agree on the complete decision and emitted row phase',()=>{
+  const field={...shape(440,440),id:'shared',csb:true,kind:'farm',cls:'corn'};
+  const fields=[],rows=[];
+  for(const x of [-256,0])for(const z of [-256,0]){
+    const t=tile([],photo((x,z)=>110+25*Math.cos(x*2)),[x,z,x+256,z+256]);
+    t.cropBoundaries=[field];t.cdl=()=> 'corn';
+    const o=readFields(t).out[0];fields.push([o.crop,o.yaw,o.across,o.phase,o.growth,o.dormant]);
+    rows.push(...planField(o,t).pieces);
+  }
+  assert.ok(fields.every(x=>JSON.stringify(x)===JSON.stringify(fields[0])));
+  const t=tile([],photo((x,z)=>110+25*Math.cos(x*2)),[-256,-256,256,256]);
+  t.cropBoundaries=[field];t.cdl=()=> 'corn';
+  const ids=list=>list.map(p=>[p.kind,p.x,p.z,p.sx,p.sy,p.sz].join(',')).sort();
+  assert.deepEqual(ids(rows),ids(planField(readFields(t).out[0],t).pieces));
+});
+test('mapped burial ground with mottled turf supports ordinary rows and smooth unused lawn stays open',()=>{
+  const p=site('cemetery',100,100),t=tile([p],photo((x,z)=>115+12*Math.cos(x*.7+z*.31)));
+  assert.ok(readCemetery(t,p).some(o=>o.density>.6 && !o.veteran));
+  t.imagery=photo(()=>116);assert.deepEqual(readCemetery(t,p),[]);
+  t.vectors.water=[shape(400,400)];t.imagery=photo((x,z)=>112+23*Math.sin(x+z));
+  assert.deepEqual(readCemetery(t,p),[]);
+});
+test('a uniform mapped orchard cannot supply crowns and two-dimensional crown texture can',()=>{
+  const p=site('orchard',100,100),t=tile([p],photo(()=>110));
+  assert.equal(readFields(t).out[0].crop,'bare');
+  t.lidar={canopies:Array.from({length:100},(_,i)=>({x:(i%10-5)*7,z:(Math.floor(i/10)-5)*7,height:4}))};
+  assert.equal(readFields(t).out[0].crop,'orchard');
+});
+
+test('fallback rows leave a photo-coloured avenue between mapped vineyard banks',()=>{
+  const a={...area(rect(-29,0,0,50,110)),id:'a',kind:'vineyard',type:'area'};
+  const b={...area(rect(29,0,0,50,110)),id:'b',kind:'vineyard',type:'area'};
+  const csb={...area(rect(0,0,0,108,110)),id:'survey',kind:'farm',cls:'vineyard'};
+  const t=tile([a,b],{color:()=>[140,126,113],ndvi:()=>.22});t.cropBoundaries=[csb];
+  const {out,lanes}=readFields(t);
+  assert.ok(lanes.some(p=>p.bare && inside(p,0,0)));
+  assert.equal(out.flatMap(o=>planField(o,t).pieces).some(p=>Math.abs(p.x)<3.8 && Math.abs(p.z)<40),false);
 });
