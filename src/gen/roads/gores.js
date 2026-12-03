@@ -17,7 +17,7 @@ const senior=(a,b)=>Number(a.link)-Number(b.link) || b.rank-a.rank || b.half-a.h
 export function alignGores(nodes) {
   for (const node of [...nodes.values()].sort((a,b)=>a.key<b.key?-1:1)) {
     const list=node.edges.filter(({edge})=>edge.cls!=='track' && edge.service!=='driveway');
-    if (list.length!==3 || list.some(({edge})=>!edge.oneway || edge.rank<4) || node.edges.length!==3) continue;
+    if (list.some(q=>q.edge.roundabout || q.edge.roundApproach) || list.length!==3 || list.some(({edge})=>!edge.oneway || edge.rank<4) || node.edges.length!==3) continue;
     const starts=list.filter(q=>q.out),ends=list.filter(q=>!q.out);
     if (!starts.length || !ends.length) continue;
     const diverge=starts.length===2,trunk=(diverge?ends:starts)[0],branches=(diverge?starts:ends).map(q=>({...q,dir:bearing(q.edge.points,q.out)}));
@@ -57,7 +57,7 @@ export function tapers(nodes) {
   const out=[];
   for (const node of nodes.values()) {
     const list=node.edges.filter(({edge})=>edge.rank>=4 && !edge.link);
-    if (list.length<2 || list.length>3 || list.length===3 && !node.gore) continue;
+    if (list.some(q=>q.edge.roundabout || q.edge.roundApproach) || list.length<2 || list.length>3 || list.length===3 && !node.gore) continue;
     const [a,b]=list.map(q=>({...q,dir:bearing(q.edge.points,q.out)})),gap=a.edge.half-b.edge.half;
     if (Math.abs(gap)<.3 || a.edge.oneway!==b.edge.oneway || a.dir[0]*b.dir[0]+a.dir[1]*b.dir[1]>-.85) continue;
     const thin=gap>0?b:a,wide=gap>0?a:b,edge=thin.edge;

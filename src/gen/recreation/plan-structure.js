@@ -7,6 +7,7 @@ const DIRS=[[0,1],[1,0],[0,-1],[-1,0]];
 /** Plan reach beyond a deck edge and half width of what hangs there (for a 1.2 m deck). */
 export const HANGERS={
   slideStraight:{reach:2.5,half:.36,down:true,low:.6},slideWave:{reach:2.5,half:.36,down:true,low:.9},slideDouble:{reach:2.5,half:.66,down:true,low:.6},slideSpiral:{reach:1.98,half:1.16,down:true,low:1.15},slideTube:{reach:2.6,half:.46,down:true,low:1.15},
+  slideBanked:{reach:2.5,half:.47,down:true,low:.9},climbRungs:{reach:1.1,half:.46,up:true,low:.7},
   stairs:{reach:1.5,half:.5,up:true,low:.4},climbWall:{reach:.5,half:.5,up:true,low:.7},climbNet:{reach:1.05,half:.5,up:true,low:.7},climbArch:{reach:1.3,half:.44,up:true,low:.7},podSteps:{reach:1.75,half:.55,up:true,low:.9},firePole:{reach:.9,half:.34,up:true,low:1.1},
 };
 const key=(i,j)=>`${i},${j}`;
@@ -21,7 +22,7 @@ export function planStructure(options) {
 }
 
 /** -> {decks:[{i,j,h,roof}], bridges:[{i,j,dir,h}], edges:[{i,j,dir,piece,h}], box:{u0,v0,u1,v1}} in lattice-local metres. */
-function draw({decks:count,aspect=1.6,toddler=false,shaded=false,random,limit=null}) {
+function draw({decks:count,aspect=1.6,toddler=false,shaded=false,random,limit=null,slideLength=null,slideWidth=null,slideScheme=null,observed=false}) {
   const heights=toddler?[.6,.9]:[1.2,1.5],decks=[{i:0,j:0,h:heights[random()<.5?0:1]}],bridges=[],at=new Map([[key(0,0),decks[0]]]),taken=new Set();
   const span=()=>[Math.max(...decks.map(d=>d.i))-Math.min(...decks.map(d=>d.i))+1,Math.max(...decks.map(d=>d.j))-Math.min(...decks.map(d=>d.j))+1];
   for (let guard=0;decks.length<count && guard<60;guard++) {
@@ -48,8 +49,8 @@ function draw({decks:count,aspect=1.6,toddler=false,shaded=false,random,limit=nu
   }
   const cells=[...decks.map(d=>[d.i,d.j]),...bridges.map(b=>[b.i,b.j])];
   const rectOf=(e,piece)=>{
-    const s=HANGERS[piece],k=e.h/1.2,[a,b]=DIRS[e.dir],x=e.i*PITCH+a*PITCH/2,y=e.j*PITCH+b*PITCH/2,r=s.reach*(s.down || piece==='stairs'?k:1);
-    return {x0:x+Math.min(0,a*r)-(a?0:s.half),x1:x+Math.max(0,a*r)+(a?0:s.half),y0:y+Math.min(0,b*r)-(b?0:s.half),y1:y+Math.max(0,b*r)+(b?0:s.half)};
+    const s=HANGERS[piece],k=e.h/1.2,[a,b]=DIRS[e.dir],x=e.i*PITCH+a*PITCH/2,y=e.j*PITCH+b*PITCH/2,r=s.down && slideLength?slideLength:s.reach*(s.down || piece==='stairs'?k:1),half=s.down && slideWidth?slideWidth/2:s.half;
+    return {x0:x+Math.min(0,a*r)-(a?0:half),x1:x+Math.max(0,a*r)+(a?0:half),y0:y+Math.min(0,b*r)-(b?0:half),y1:y+Math.max(0,b*r)+(b?0:half)};
   };
   const placed=[];
   const clear=(e,piece)=>{
@@ -75,6 +76,7 @@ function draw({decks:count,aspect=1.6,toddler=false,shaded=false,random,limit=nu
   give(['stairs'],low);
   give(toddler?['slideStraight','slideDouble']:random()<.5?['slideSpiral','slideStraight']:['slideTube','slideDouble','slideWave','slideStraight'],high);
   const ups=toddler?['climbArch','climbWall']:['climbWall','climbNet','climbArch','podSteps','firePole'],downs=toddler?['slideStraight']:['slideWave','slideStraight','slideDouble','slideSpiral','slideTube'];
+  if (observed && !toddler) {ups.push('climbRungs');downs.push('slideBanked');}
   for (let k=1;k<count;k++) {
     if (k%2) give([ups[Math.floor(random()*ups.length)],...ups],shuffled);
     else give([downs[Math.floor(random()*downs.length)],...downs],high);
@@ -87,7 +89,7 @@ function draw({decks:count,aspect=1.6,toddler=false,shaded=false,random,limit=nu
   const extend=(x0,y0,x1,y1)=>{box.u0=Math.min(box.u0,x0);box.v0=Math.min(box.v0,y0);box.u1=Math.max(box.u1,x1);box.v1=Math.max(box.v1,y1);};
   for (const [i,j] of cells) extend(i*PITCH-.66,j*PITCH-.66,i*PITCH+.66,j*PITCH+.66);
   for (const p of placed) extend(p.x0,p.y0,p.x1,p.y1);
-  return {decks,bridges,edges:free,box};
+  return {decks,bridges,edges:free,box,slideLength,slideWidth,slideScheme};
 }
 
 /** Structure in a frame (u = lattice i) to instanced pieces. */
@@ -102,7 +104,7 @@ export function structurePieces(s,f,scheme) {
   for (const e of s.edges) {
     const [a,b]=DIRS[e.dir],[x,z]=f.at((e.i+a/2)*PITCH,(e.j+b/2)*PITCH),yaw=dirYaw(e.dir),hang=HANGERS[e.piece],k=e.h/1.2;
     if (hang) {
-      out.push({kind:'play.'+e.piece,x,z,yaw,sy:k,sz:hang.down || e.piece==='stairs'?k:1,variant:scheme});
+      out.push({kind:'play.'+e.piece,x,z,yaw,sy:k,sx:hang.down && s.slideWidth?s.slideWidth/(2*hang.half):1,sz:hang.down && s.slideLength?s.slideLength/hang.reach:hang.down || e.piece==='stairs'?k:1,variant:hang.down?s.slideScheme ?? scheme:scheme});
       if (!hang.down && /climbNet|climbArch|firePole/.test(e.piece)) out.push({kind:'play.arch',x,z,yaw,dy:e.h,variant:scheme});
     } else out.push({kind:'play.'+e.piece,x,z,yaw,dy:e.h,variant:scheme});
   }

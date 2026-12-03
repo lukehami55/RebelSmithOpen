@@ -1,10 +1,11 @@
 // Ground stage: street network, regions, height field, surface meshes, curbs,
 // markings, lots and decks. Adds height/surfaceAt/clearance/network to the tile.
+import {fitStreetLanes} from '../streetscape/read-road.js';
 import {buildNetwork} from '../roads/network.js';
 import {planControls} from '../roads/control.js';
 import {fitToBuildings} from '../roads/indoors.js';
 import {buildLanes} from '../roads/lanes.js';
-import {buildMarkings,WHITE,YELLOW} from '../roads/markings.js';
+import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures,sinkUnderDecks} from '../roads/structures.js';
 import {medianBarriers} from '../roads/barriers.js';
 import {generateRails,paintCrossings,planRails} from '../rails/index.js';
@@ -44,10 +45,11 @@ export function generateGround(tile) {
   const {bounds,padded,vectors,imagery}=tile;
   const network=buildNetwork(vectors.roads,imagery,vectors.built,padded);
   fitToBuildings(network,tile);
-  const controls=planControls(network,vectors);
+  fitStreetLanes(tile,network);
   const structures=planStructures(network,tile.far ?? tile.rawHeight,vectors,padded);
   const rails=planRails(tile,network);
   const regions=buildRegions(tile,network,tile.buildingPlan?.frontage ?? null,{recreation:[...recreationRegions(tile),...(tile.kitRegions ?? [])],yards:yardRegions(tile),rails:rails?.region});
+  const controls=planControls(network,vectors);
   const water=planWater(tile);
   const drives=regions.drives;
   regions.drives=chooseDrives(drives,imagery,tile.region,tile);
@@ -111,7 +113,7 @@ export function generateGround(tile) {
   const code=cellAt(codes),built=cellAt(footprint);
   const surfaceAt=(x,z)=>built(x,z)?'building':SURFACES[code(x,z)];
   const roadway=(x,z)=>{const c=code(x,z);return c===CODE.road || c===CODE.parking;};
-  Object.assign(tile,{network,controls,regions,field,surfaceAt,parking,
+  Object.assign(tile,{network,controls,regions,field,surfaceAt,parking,structures,
     height:(x,z)=>field.height(x,z,roadway(x,z)),clearance:(x,z)=>Math.min(12,clearance(x,z)),
     buildingDistance:sampler(distanceTo(footprint,v=>v===1))});
 
@@ -139,16 +141,17 @@ export function generateGround(tile) {
   // Courts, play surfaces, pool decks and patios: one mesh, a finish per region.
   const flats=[];
   for (const g of regions.flats) {
-    if (g.kind==='pool') continue;
+    if (g.kind!=='flat') continue;
     const packet=surfacePacket(meshRegion(within(g.region),bounds,4),'recSurface',field);
     if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,(tile.seed%97)/97)));
   }
   if (flats.length) push(mergePackets(flats));
   if (water) meshes.push(...waterMeshes(tile,water,field));
   push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water));
-  const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures);
+  const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures,imagery);
   paintStalls(paint,parking,tile);
   paintCrossings(paint,rails,WHITE);
+  railLetters(paint,rails);
   push(paint.packet());
   const decks=buildDecks(tile,structures,field,{roads:network.edges.filter(e=>!e.bridge && overlaps(e.box,padded,e.half)),rails:(vectors.rails ?? []).filter(r=>!r.bridge),water:water?(x,z)=>water.distance(x,z):null});
   meshes.push(...decks.meshes);

@@ -3,6 +3,7 @@
 // vertices, the roads touching it and the pixels beside it.
 import {dist,lengthOf,project,roundCorners,samples,slice,tidy} from '../../core/line.js';
 
+import {fitRoundabouts} from '../streetscape/roundabouts.js';
 import {alignGores} from './gores.js';
 import {wallRoom} from './walls.js';
 
@@ -231,7 +232,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null) {
     points=tidy(points,.28);
     points=roundCorners(points,radiusOf(piece));
     const edge={id:`${a.key}>${b.key}:${piece.cls}${piece.service ?? ''}${piece.bridge?'^':''}`+(named.has(`${a.key}>${b.key}`)?`~${piece.id}`:''),a,b,cls:piece.cls,service:piece.service ?? '',link:Boolean(piece.link),
-      name:piece.name,oneway:Boolean(piece.oneway),bridge:Boolean(piece.bridge),level:piece.level ?? 0,surface:piece.surface,width:piece.width,osm:piece.osm,
+      streetTags:piece.streetTags ?? {},streetReverse:flip,cycleDesignated:piece.cycleDesignated,busDesignated:piece.busDesignated,name:piece.name,oneway:Boolean(piece.oneway),bridge:Boolean(piece.bridge),level:piece.level ?? 0,surface:piece.surface,width:piece.width,osm:piece.osm,
       points,length:lengthOf(points),box:boxOf(points)};
     if (piece.passage) edge.passage=true;
     Object.assign(edge,piece.section);
@@ -249,9 +250,10 @@ export function buildNetwork(roads,imagery,buildings=[],box=null) {
     const {half,lanes,centre,laneWidth,curbed,freeway}=on.reduce((p,q)=>q.half>p.half?q:p);
     Object.assign(edge,{half,lanes,centre,laneWidth,curbed,freeway});
   }
+  const rings=fitRoundabouts(edges);
   alignGores(nodes);
   for (const edge of edges) for (const end of ['a','b']) edge[end==='a'?'trimA':'trimB']=trim(edge,end);
-  return {nodes,edges};
+  return {nodes,edges,rings};
 }
 
 const boxOf=points=>points.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
@@ -269,6 +271,7 @@ export function heading(edge,end) {
 function trim(edge,end) {
   const node=edge[end];
   if (node.edges.length<2 || node.gore) return 0;
+  if (node.edges.some(q=>q.edge.roundabout)) return edge.roundabout?0:Math.min(edge.length*.2,2.3);
   const [ux,uz]=heading(edge,end);
   let result=0;
   for (const {edge:other,out} of node.edges) {

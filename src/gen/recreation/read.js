@@ -9,6 +9,7 @@ import {findFields} from './find-fields.js';
 import {readGolf} from '../golf/read.js';
 import {discCourses} from '../golf/disc.js';
 import {readPlayground} from './read-playground.js';
+import {readSwimming} from './read-swimming.js';
 import {readApron} from './plan-pool.js';
 
 /** The same feature can arrive in pieces, one per map tile. */
@@ -50,7 +51,7 @@ export function readRecreation(tile) {
       // A field laid out over the outfield is mapped as a second sport of one pitch.
     }
     else if (tags.some(t=>/skating|hockey/.test(t) && t!=='field_hockey')) {if (areaOf(p)>250) out.rinks.push(p);}
-    else if (tags.includes('skateboard')) {if (areaOf(p)>60) out.skates.push(p);}
+    else if (tags.some(t=>['skateboard','skateboarding','skatepark'].includes(t))) {if (areaOf(p)>60) out.skates.push(p);}
     else rest.push(p);
   }
   const fieldIds=new Set();
@@ -75,7 +76,7 @@ export function readRecreation(tile) {
   for (const p of joinParts(v.pools.filter(near))) {
     const area=areaOf(p),[cx,cz]=centroid(p.outer);
     if (area<6 || area>4000) continue;
-    out.pools.push({id:p.id,ring:p.outer,isPublic:area>95 || besideLargeBuilding(tile,cx,cz),apron:readApron(tile,p.outer)});
+    out.pools.push({id:p.id,ring:p.outer,isPublic:area>95 || besideLargeBuilding(tile,cx,cz),swim:readSwimming(tile,p),apron:readApron(tile,p.outer)});
   }
   out.golf=readGolf(tile,joinParts);
   out.disc=discCourses(tile,joinParts);

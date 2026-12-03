@@ -61,21 +61,26 @@ export function planLots(tile,network,blocked,paved) {
   }
   bridge(context);
   // Reserve only the observed heavy-vehicle footprints, including their reach across a tile edge.
+  let industryFree=()=>true;
   if (tile.industryStands?.length) {
     const stands=new Bins(20);
-    let reach=12;
-    for (const q of tile.industryStands) {stands.add(q);reach=Math.max(reach,Math.hypot(q.box[2]-q.box[0],q.box[3]-q.box[1])/2+4);}
-    for (const p of set.list()) for (const q of stands.near(p.x,p.z,reach)) {
-      if (collide(p.ring,q.outer)) {p.gone=true;break;}
-    }
+    let reach=0;
+    for (const q of tile.industryStands) {stands.add(q);reach=Math.max(reach,Math.hypot(q.box[2]-q.box[0],q.box[3]-q.box[1])/2);}
+    industryFree=(ring,x,z)=>{
+      let r=0;
+      for (const p of ring) r=Math.max(r,Math.abs(p[0]-x),Math.abs(p[1]-z));
+      for (const q of stands.near(x,z,reach+r)) if (collide(ring,q.outer)) return false;
+      return true;
+    };
+    for (const p of set.list()) if (!industryFree(p.ring,p.x,p.z)) p.gone=true;
   }
   clearAisles(set,open);
   const stalls=set.list();
-  const islands=planIslands(set,stalls,open,nearEdges,evidence);
+  const islands=planIslands(set,stalls,open,nearEdges,evidence).filter(i=>industryFree(i.ring,i.x,i.z));
   for (const p of stalls) p.occupied=occupied(p,evidence,tile.imagery);
   const marks=planExits(tile,network,paved),furniture=[];
   for (const lane of service.lanes) {
-    const free=(ring,x,z,r)=>set.free(ring,x,z,r) && !islands.some(i=>Math.hypot(i.x-x,i.z-z)<r+4 && collide(i.ring,ring));
+    const free=(ring,x,z,r)=>set.free(ring,x,z,r) && industryFree(ring,x,z) && !islands.some(i=>Math.hypot(i.x-x,i.z-z)<r+4 && collide(i.ring,ring));
     const dress=dressLane(lane,open,free);
     islands.push(...dress.islands);furniture.push(...dress.furniture);marks.arrows.push(...dress.arrows);marks.words.push(...dress.words);
   }

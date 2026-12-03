@@ -1,5 +1,6 @@
 // Drivable lanes with connections. Points are [x,z], with a height on decks; World adds the rest.
-import {offsetLine,slice,lengthOf,pointAt,project,samples,tidy} from '../../core/line.js';
+import {slice,lengthOf,pointAt,project,samples,tidy} from '../../core/line.js';
+import {laneLine} from './flare.js';
 import {isMinor} from './network.js';
 import {laneOffsets} from './offsets.js';
 import {openRuns} from './indoors.js';
@@ -53,7 +54,7 @@ export function buildLanes(network,controls,bounds,ground={}) {
       for (const [k,[o0,o1]] of open.entries()) {
       const trimmed=slice(base,o0,o1),starts=o0===s0,ends=o1===s1;
       if (trimmed.length<2 || lengthOf(trimmed)<.6) continue;
-      const group=list.map((offset,i)=>({id:`${edge.id}/${dir}${i}${starts?'':`~${k}`}`,points:settleLine(offWalls(offsetLine(trimmed,offset),edge),ground,onDeck(edge)),speed:edge.speed,width,cls:edge.cls,
+      const group=list.map((offset,i)=>({id:`${edge.id}/${dir}${i}${starts?'':`~${k}`}`,points:settleLine(offWalls(laneLine(edge,trimmed,offset,o0,dir==='b'),edge),ground,onDeck(edge)),speed:edge.speed,width,cls:edge.cls,
         edge:edge.id,name:edge.name,index:i,count:list.length,level:edge.bridge?edge.level || 1:0,left:null,right:null,next:[],control:'none',stopAt:0,signal:null,
         rank:edge.rank,minor:isMinor(edge)}));
       group.forEach((lane,i)=>{
@@ -61,7 +62,7 @@ export function buildLanes(network,controls,bounds,ground={}) {
         lane.right=group[i+1]?.id ?? null;
         lane.length=lengthOf(lane.points);
         const arm=controls.get(to.key)?.arms.find(a=>a.edge===edge && a.end===(dir==='f'?'b':'a'));
-        if (ends && (arm?.control==='stop' || arm?.control==='signal')) {
+        if (ends && (arm?.control==='stop' || arm?.control==='signal' || arm?.control==='yield')) {
           lane.control=arm.control;
           lane.stopAt=Math.max(1,lane.length-(arm.crosswalk?4.6:1.4));
           if (arm.control==='signal') lane.signal={node:controls.get(to.key).cluster,phase:arm.phase,x:to.x,z:to.z};
@@ -86,6 +87,9 @@ export function buildLanes(network,controls,bounds,ground={}) {
         if (reverse && out.some(o=>o.edge!==a.edge)) continue;
         const s=b.points[0],n=b.points[1],m=Math.hypot(n[0]-s[0],n[1]-s[1]) || 1,ex=(n[0]-s[0])/m,ez=(n[1]-s[1])/m;
         const cross=dx*ez-dz*ex,dot=dx*ex+dz*ez;
+        // The other half of a divided roundabout approach is reached by circulating.
+        if (dot<-.55 && node.edges.some(q=>q.edge.id===a.edge && q.edge.roundApproach && q.edge.oneway) &&
+          node.edges.some(q=>q.edge.id===b.edge && q.edge.roundApproach && q.edge.oneway) && out.length>1) continue;
         const turn=reverse?'u':dot>.75?'s':cross>0?'r':'l';
         options.push({b,turn,ex,ez});
       }

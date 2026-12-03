@@ -3,6 +3,15 @@
 import {samples,slice,lengthOf,project} from '../../core/line.js';
 import {overlaps,insidePolygon} from '../../data/geography.js';
 import {heading,isMinor} from '../roads/network.js';
+import {busBays} from '../streetscape/bays.js';
+import {transitStrips} from '../streetscape/transit.js';
+import {dividedMedians} from '../streetscape/medians.js';
+import {approachIslands} from '../streetscape/approach-islands.js';
+import {junctionIslands} from '../streetscape/splitters.js';
+import {roundaboutIslands} from '../streetscape/roundabouts.js';
+import {planIslands,mappedRefuges,junctionPavement} from '../streetscape/islands.js';
+import {protectedLanes} from '../streetscape/lane-space.js';
+import {flaredMouth} from '../roads/flare.js';
 import {tapers} from '../roads/gores.js';
 import * as clip from './clip.js';
 import {openRuns} from '../roads/indoors.js';
@@ -39,6 +48,7 @@ function streetCorridors(edges,nodes,imagery,box) {
   for (const edge of edges) {
     if (!overlaps(edge.box,box,20) || edge.bridge) continue;
     const target=edge.service==='driveway' || edge.cls==='unknown'?drives:isMinor(edge)?lots:edge.curbed?curbed:open;
+    for (const end of ['a','b']) if (end==='a'?edge.flareA:edge.flareB) target.push(polygonRegion([{outer:flaredMouth(edge,end)}]));
     // Nothing is paved where it runs on inside a building.
     for (const [a,b] of openRuns(edge,0,edge.length)) target.push(corridor(edge.indoor?slice(edge.points,a,b):edge.points,edge.half,{cap:target===drives || target===lots?'butt':'round'}));
   }
@@ -55,7 +65,7 @@ function streetCorridors(edges,nodes,imagery,box) {
     if (streets.length<3 && !(streets.length===2 && sharpTurn(streets))) continue;
     const ranks=streets.map(({edge})=>edge.rank).sort((a,b)=>b-a);
     const minor=streets.some(({edge})=>isMinor(edge));
-    const radius=minor?4.2:ranks[0]>=6 && ranks[2]>=5?10.5:ranks[0]>=5?8:6;
+    const radius=streets.some(q=>q.edge.roundabout || q.edge.roundApproach)?1.55:minor?4.2:ranks[0]>=6 && ranks[2]>=5?10.5:ranks[0]>=5?8:6;
     const reach=Math.max(...streets.map(({edge})=>edge.half))*1.6+radius*2.4;
     const arms=streets.map(({edge,out})=>corridor(out?slice(edge.points,0,reach+12):slice(edge.points,edge.length-reach-12,edge.length),edge.half,{cap:'round'}));
     const joined=intersect(fillet(union(...arms),radius),circle(node.x,node.z,reach,36));
@@ -80,11 +90,56 @@ export function buildRegions(tile,network,frontage=null,site={recreation:[],yard
   const {padded,vectors,imagery}=tile,{edges,nodes}=network;
   const window=rectRegion(padded);
   const streets=streetCorridors(edges,nodes,imagery,padded);
+  tile.streetTransit=transitStrips(tile,edges);
+  if (tile.streetTransit.length) streets.curbed=union(streets.curbed,...tile.streetTransit.map(s=>corridor(s.points,s.width/2+.1)));
+  const bays=busBays(tile,edges);
+  if (bays.length) streets.curbed=union(streets.curbed,...bays);
+  const approaches=[...approachIslands(tile,network),...dividedMedians(tile,network)].filter(i=>!(vectors.rails ?? []).some(r=>r.kind==='tram' && overlaps(r.box,i.box,2) && project(r.points,i.x,i.z).distance<2.5));
+  const onTram=i=>(vectors.rails ?? []).some(r=>r.kind==='tram' && overlaps(r.box,i.box,2) && project(r.points,i.x,i.z).distance<3.4);
+  const pavementRings=union(streets.curbed,streets.open),junctions=junctionPavement(tile,network,pavementRings);
+  if (junctions.length) streets.curbed=union(streets.curbed,polygonRegion(junctions));
+  const islands=planIslands(tile,network,pavementRings).filter(i=>!junctions.some(p=>insidePolygon(i.x,i.z,p))).filter(i=>!onTram(i) && !approaches.some(a=>insidePolygon(a.x,a.z,i) || insidePolygon(i.x,i.z,a)));
+  for (const round of roundaboutIslands(tile,network)) {
+    const old=islands.findIndex(i=>insidePolygon(i.x,i.z,round));
+    if (old>=0) islands.splice(old,1);
+    const cut=polygonRegion([round]);
+    streets.curbed=subtract(streets.curbed,cut);streets.open=subtract(streets.open,cut);
+    islands.push(round);
+  }
+  for (const pocket of [...approaches,...junctionIslands(tile,network).filter(p=>p.form!=='splitter')]) {
+    if (islands.some(i=>insidePolygon(pocket.x,pocket.z,i))) continue;
+    const cut=polygonRegion([pocket]);
+    streets.curbed=subtract(streets.curbed,cut);streets.open=subtract(streets.open,cut);
+    islands.push(pocket);
+  }
+  for (const refuge of mappedRefuges(tile,network)) {
+    if (islands.some(i=>Math.hypot(i.x-refuge.x,i.z-refuge.z)<2)) continue;
+    const lanes=[];
+    for (const edge of edges) if (!edge.bridge && overlaps(edge.box,refuge.box,edge.half)) {
+      lanes.push(...protectedLanes(edge));
+    }
+    const free=subtract(polygonRegion([refuge]),...lanes);
+    for (const p of clip.toPolygons(free)) {
+      if (clip.areaOf([p.outer])<2) continue;
+      islands.push({...refuge,outer:clip.fromRing(p.outer),holes:p.holes.map(clip.fromRing)});
+    }
+    streets.curbed=subtract(streets.curbed,free);streets.open=subtract(streets.open,free);
+  }
+  tile.streetIslands=islands;
+  for (const island of islands) {
+    if (island.paint) {
+      streets.open=union(streets.open,polygonRegion([island]));
+      continue;
+    }
+    const region={...island,kind:'island',finish:island.fill};
+    site.recreation.push(region);
+    (tile.kitOutlines ??= []).push(island);
+  }
   // Water gives way to every street on the ground: those cross on a bank.
   const water=waterRegion(tile,union(streets.curbed,streets.open,...streets.lots));
   const parking=polygonRegion(vectors.parking.filter(p=>overlaps(p.box,padded)));
   // Roofs on posts shelter pavement: they are no walls.
-  const covers=new Set((tile.buildingPlan?.covers ?? []).map(c=>c.id));
+  const covers=new Set([...(tile.buildingPlan?.covers ?? []).map(c=>c.id),...(tile.streetPlan?.claimed ?? [])]);
   const footprints=polygonRegion(vectors.nearBuildings.filter(b=>b.minHeight<2 && !covers.has(b.id)).flatMap(b=>b.grounds ?? [b]));
   const all=union(streets.curbed,streets.open);
   // Aisles and lot streets share one pavement with the lots they serve, mapped or seen.
@@ -133,8 +188,8 @@ export function buildRegions(tile,network,frontage=null,site={recreation:[],yard
 function cut(surfaces,over) {
   const groups=new Map();
   for (const s of surfaces) {
-    const key=s.kind==='pool'?'pool':s.finish;
-    if (!groups.has(key)) groups.set(key,{kind:s.kind==='pool'?'pool':'flat',finish:s.finish,shapes:[]});
+    const kind=['pool','bowl','island','pump'].includes(s.kind)?s.kind:'flat',key=kind+'|'+s.finish;
+    if (!groups.has(key)) groups.set(key,{kind,finish:s.finish,shapes:[]});
     groups.get(key).shapes.push(s);
   }
   return [...groups.values()].map(({kind,finish,shapes})=>({kind,finish,region:dropSmall(clean(subtract(polygonRegion(shapes),over)),.3)})).filter(g=>g.region.length);

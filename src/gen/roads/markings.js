@@ -1,8 +1,12 @@
 // Painted lines, bars and arrows, draped a hair above the pavement.
-import {lengthOf,offsetLine,pointAt,samples,slice} from '../../core/line.js';
+import {lengthOf,offsetLine,pointAt,project,samples,slice} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {isMinor} from './network.js';
+import {paintWords} from '../ground/lots/lettering.js';
+import {flareAt} from './flare.js';
 import {neighbours} from './gores.js';
+import {readCrossing} from '../streetscape/read-crossing.js';
+import {paintBands,crosswalk,yieldTeeth} from '../streetscape/paint.js';
 import {laneOffsets} from './lanes.js';
 
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11];
@@ -15,10 +19,10 @@ export class Paint {
   inside(x,z) {const [w,n,e,s]=this.bounds;return x>=w && x<e && z>=n && z<s;}
   vertex(x,z,c) {
     if (this.over) {
-      this.position.push(x,this.over(x,z)+LIFT+.015,z);
+      this.position.push(x,this.over(x,z)+LIFT+.015+(this.lift ?? 0),z);
       this.n[0]=this.n[2]=0;this.n[1]=1;
     } else {
-      this.position.push(x,this.level==='walk'?this.field.height(x,z)+.006:this.field.base(x,z)+LIFT,z);
+      this.position.push(x,this.level==='walk'?this.field.height(x,z)+.006:this.field.base(x,z)+LIFT+(this.lift ?? 0),z);
       this.field.normal(x,z,this.n);
     }
     this.normal.push(...this.n);
@@ -109,17 +113,29 @@ function edgeLines(paint,edge,s0,s1) {
   }
 }
 
-export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures=null) {
+function nearestCrossing(vectors,p,radius) {
+  let best=null;
+  for (const c of vectors.crossings ?? []) {
+    if (!c.point) continue;
+    const d=Math.hypot(c.point[0]-p.x,c.point[1]-p.z);
+    if (d<radius) {radius=d;best=c;}
+  }
+  return best;
+}
+
+export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures=null,imagery=null) {
   const paint=new Paint(bounds,field);
   for (const edge of network.edges) {
-    if (isMinor(edge) || edge.bridge && !structures?.has(edge) || edge.unpaved || !overlaps(edge.box,bounds,edge.half+2)) continue;
+    if (isMinor(edge) && !edge.roundApproach || edge.bridge && !structures?.has(edge) || edge.unpaved || !overlaps(edge.box,bounds,edge.half+2)) continue;
     paint.covered=edge.oneway?neighbours(edge,network.edges):null;
     paint.over=edge.bridge?(x,z)=>structures.height(edge,x,z):null;
     const armAt=(node,end)=>controls.get(node.key)?.arms.find(a=>a.edge===edge && a.end===end);
     const A=armAt(edge.a,'a'),B=armAt(edge.b,'b');
-    if (A?.inner || B?.inner) continue;
+    if ((A?.inner || B?.inner) && ![edge.a,edge.b].some(n=>n.edges.some(q=>q.edge.roundabout))) continue;
     const inset=arm=>!arm?0:arm.trim+(arm.crosswalk?5.2:arm.control==='none'?.4:1.9);
-    edgeLines(paint,edge,A?inset(A):edge.trimA*.0,edge.length-(B?inset(B):0));
+    paintBands(paint,edge,A?inset(A):0,edge.length-(B?inset(B):0));
+    if (edge.roundabout) continue;
+    edgeLines(paint,edge,Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),edge.length-Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0));
     for (const [arm,points] of [[A,edge.points],[B,edge.points.toReversed()]]) {
       if (!arm) continue;
       // Frame: travelling away from the junction along `points`; entering traffic is on the left.
@@ -127,11 +143,18 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       const away=arm.out;
       const entering=edge.oneway?(away?[]:forward.map(o=>-o)):(away?backward:forward).map(o=>-o);
       if (arm.crosswalk) {
-        const p=at(arm.trim+1.1),bars=Math.floor((edge.half*2-.6)/1.22);
-        for (let k=0;k<bars;k++) {
-          const r=(k-(bars-1)/2)*1.22;
-          paint.polygon([p.x,p.z],p.dx,p.dz,[[0,r-.3],[2.75,r-.3],[2.75,r+.3],[0,r+.3]],WHITE);
+        const p=at(arm.trim+1.1),mid=at(arm.trim+2.5);
+        const mapped=nearestCrossing(vectors,mid,Math.min(11,edge.half+4));
+        if (mapped) {
+          const q=project(points,...mapped.point);
+          if (q.distance<edge.half && q.s>1) Object.assign(p,at(Math.max(0,q.s-1.375)));
         }
+        if (mapped?.tags?.['crossing:markings']!=='no') crosswalk(paint,p,edge.half,readCrossing(imagery,p,edge.half,mapped?.tags ?? edge.streetTags));
+      }
+      if (entering.length && arm.control!=='signal' && !arm.edge.roundabout && arm.edge.streetTags?.junction!=='roundabout' &&
+        (arm.control==='yield' || arm.edge[arm.end].edges.some(q=>q.edge.roundabout || q.edge.streetTags?.junction==='roundabout') || arm.edge.streetTags?.['give_way']==='yes')) {
+        const d=arm.trim+(arm.crosswalk?4.9:1.3),shift=edge.oneway?0:flareAt(edge,away?d:edge.length-d);
+        yieldTeeth(paint,at(d),Math.min(...entering)-width/2-shift,Math.max(...entering)+width/2-shift);
       }
       if (entering.length && (arm.control==='signal' || arm.control==='stop' && edge.rank>=5)) {
         const p=at(arm.trim+(arm.crosswalk?4.9:1.3));
@@ -172,11 +195,34 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     const mid=pointAt(path.points,l/2);
     if ([...controls.values()].some(c=>Math.hypot(c.node.x-mid.x,c.node.z-mid.z)<30 && c.arms.some(a=>a.crosswalk &&
       (a.dir[0]*(mid.x-c.node.x)+a.dir[1]*(mid.z-c.node.z))/(Math.hypot(mid.x-c.node.x,mid.z-c.node.z) || 1)>.6))) continue;
+    const p={x:mid.x-mid.dz*1.375,z:mid.z+mid.dx*1.375,dx:mid.dz,dz:-mid.dx};
+    const tags=nearestCrossing(vectors,mid,Math.min(6,l*.55))?.tags ?? path.streetTags;
+    if (tags?.['crossing:markings']==='no') continue;
+    const obs=readCrossing(imagery,p,l/2,tags);
+    if (obs.style!=='continental' || obs.confidence>.7) {
+      crosswalk(paint,p,l/2,obs);continue;
+    }
     for (let s=.9;s<l-.6;s+=1.22) {
       const p=pointAt(path.points,s);
       paint.polygon([p.x,p.z],p.dx,p.dz,[[-.3,-1.35],[.3,-1.35],[.3,1.35],[-.3,1.35]],WHITE);
     }
   }
   return paint;
+}
+// Complete the mapped rail kit's X on ordinary approaches with room for the warning.
+export function railLetters(paint,rails) {
+  for (const {edge,from,to,at} of rails?.crossings ?? []) {
+    if (isMinor(edge) || edge.half<2.6 || at[0].track.kind==='tram') continue;
+    const {forward,backward,width}=laneOffsets(edge);
+    for (const [s,sign,lanes,c] of [[from,1,forward,at[0]],[to,-1,edge.oneway?[]:backward,at.at(-1)]]) {
+      const mark=s-sign*(24+4.6/Math.max(.45,c.sin));
+      if (mark<3 || mark>edge.length-3) continue;
+      const q=pointAt(edge.points,mark),dx=q.dx*sign,dz=q.dz*sign;
+      for (const lane of lanes) for (const side of [-1,1]) {
+        const o=lane+side*Math.min(1.12,width*.35);
+        paintWords(paint,{x:q.x-dz*o-dx*.55,z:q.z+dx*o-dz*.55,dx,dz,lines:['R'],size:.57},WHITE);
+      }
+    }
+  }
 }
 export {WHITE,YELLOW,offsetLine};

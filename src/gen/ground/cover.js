@@ -86,6 +86,24 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
   const fill=(list,target,value=1)=>{for (const p of list) if (overlaps(p.box,bounds)) fillPolygon(target,[p.outer,...p.holes],value);};
   fill(vectors.woods,woods);fill(vectors.farmland,fields);if (tile.ruralFarmland) fill(tile.ruralFarmland,fields);fill(vectors.wetland,marsh);fill(vectors.sand,beach);
   fill(vectors.zones.filter(p=>/residential|commercial|education|medical|recreation|park/.test(p.subtype)),homes);
+  // Agricultural cover uses the existing leaf, stubble and soil finishes. The stock
+  // crop finish imposes a compass-aligned 12 m tramline on every field.
+  const parcelMasks=new Map();
+  for (const o of tile.ruralCrops ?? []) {
+    if (!parcelMasks.has(o.shape)) {
+      const mask=createGrid(bounds,step,Uint8Array);
+      fillPolygon(mask,[o.shape.outer,...(o.shape.holes ?? [])],1);
+      parcelMasks.set(o.shape,mask.data);
+    }
+    const mask=parcelMasks.get(o.shape);
+    const [a,b,c,d]=o.box,code=o.crop==='bare'?3:/grain|hay/.test(o.crop)?4:2;
+    for (let j=Math.max(0,Math.ceil((b-n)/step-.5));j<Math.min(rows,(d-n)/step-.5);j++) {
+      for (let k=Math.max(0,Math.ceil((a-w)/step-.5));k<Math.min(cols,(c-w)/step-.5);k++) {
+        const i=j*cols+k;
+        if (mask[i] && fields.data[i] && (!o.cdlOnly || tile.cdl?.(w+(k+.5)*step,n+(j+.5)*step)===o.cdl)) fields.data[i]=code;
+      }
+    }
+  }
   for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
     const i=r*cols+k,x=w+(k+.5)*step,z=n+(r+.5)*step;
     if (taken(x,z)) {data[i]=UNKNOWN;continue;}
@@ -95,6 +113,11 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
     condition[i]=Math.round(Math.max(0,Math.min(1,.5*ramp(v,.3,.82)+.5*ramp(fresh[i],-.07,.075)))*255);
     if (beach.data[i]) {data[i]=CLASS.sand;continue;}
     if (marsh.data[i] && v>.2) {data[i]=CLASS.marsh;continue;}
+    if (fields.data[i]) {
+      const code=fields.data[i];data[i]=code===3?CLASS.soil:code===4?CLASS.dry:v>.22 || code===2?CLASS.lawn:CLASS.soil;
+      if (code===2) condition[i]=218;else if (code===4) condition[i]=38;
+      continue;
+    }
     // Crowns hide what is under them; dark non-green cells are shade.
     if (canopy) {
       const q=canopy.grid.index(x,z);
@@ -103,7 +126,6 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
       if (q>=0 && (canopy.seg.score[q]>.36 || rim(canopy,x,z))) {data[i]=SHADE;continue;}
     } else if (v>.5 && l<cal.bright*.74 && (texture[i]>.1 || l<cal.bright*.6)) {data[i]=CANOPY;continue;}
     if (l<cal.bright*.45) {data[i]=SHADE;continue;}
-    if (fields.data[i]) {data[i]=v>.3?CLASS.crop:CLASS.soil;continue;}
     // In dry country only watered ground is lawn; a greyish green yard is stone with brush.
     if (v>.3 && !(region.arid && (v<.36 || condition[i]<58))) data[i]=texture[i]>.15 && !homes.data[i] && (!yard || yard(x,z)>24)?CLASS.rough:CLASS.lawn;
     else if (region.arid) data[i]=v>.17?CLASS.dry:warm[i]>.3?CLASS.soil:l>cal.bright*1.25 && warm[i]>.2?CLASS.sand:CLASS.gravel;
@@ -174,7 +196,7 @@ function box(src,cols,rows,r) {
 // Where no imagery answered, maps still say something.
 function mapped(tile,grid,base) {
   const set=(list,value)=>{for (const p of list) if (overlaps(p.box,grid.bounds)) fillPolygon(grid,[p.outer,...p.holes],value);};
-  set(tile.vectors.woods,CLASS.forest);set(tile.vectors.farmland,CLASS.crop);if (tile.ruralFarmland) set(tile.ruralFarmland,CLASS.crop);set(tile.vectors.wetland,CLASS.marsh);set(tile.vectors.sand,CLASS.sand);
+  set(tile.vectors.woods,CLASS.forest);set(tile.vectors.farmland,CLASS.lawn);if (tile.ruralFarmland) set(tile.ruralFarmland,CLASS.lawn);set(tile.vectors.wetland,CLASS.marsh);set(tile.vectors.sand,CLASS.sand);
 }
 
 // Ground under crowns and in shade takes the class around it; deep canopy is forest floor.

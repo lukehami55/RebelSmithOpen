@@ -168,17 +168,19 @@ function attributesAt(tags,rules,t) {
   return {osm:source?Number(source.record_id.slice(1).split('@')[0]):0,surface:String(ruleAt(rules.surface,t,'') ?? ''),
     bridge:flags.has('is_bridge'),tunnel:flags.has('is_tunnel'),level:Number(ruleAt(rules.level,t,0)) || 0,
     covered:flags.has('is_covered'),indoor:flags.has('is_indoor'),construction:flags.has('is_under_construction'),disused:flags.has('is_disused') || flags.has('is_abandoned'),
+    cycleDesignated:rules.access.some(r=>inRange(r,t) && r.access_type==='designated' && r.when?.mode?.includes('bicycle')),
+    busDesignated:rules.access.some(r=>inRange(r,t) && r.access_type==='designated' && r.when?.mode?.includes('bus')),
     width:width>1.5 && width<40?width:undefined,
     speed:limit?.value?limit.value*(limit.unit==='km/h'?1/3.6:.44704):undefined,
     sub:String(ruleAt(rules.sub,t,tags.subclass ?? '') ?? ''),link:flags.has('is_link'),
     oneway:heading?(heading.when.heading==='backward'?1:-1):0};
 }
-const KEYS=['osm','surface','bridge','tunnel','covered','indoor','level','construction','disused','width','speed','sub','link','oneway'];
+const KEYS=['osm','surface','bridge','tunnel','covered','indoor','level','construction','disused','width','cycleDesignated','busDesignated','speed','sub','link','oneway'];
 
 /** Divides one whole segment where its attributes change: [{from,to,points,joints,...attributes}]. */
 export function dividePieces(id,tags,points) {
   const rules={flags:[...list(tags.road_flags),...list(tags.rail_flags)],level:list(tags.level_rules),sub:list(tags.subclass_rules),width:list(tags.width_rules),
-    surface:list(tags.road_surface),access:list(tags.access_restrictions).filter(r=>r.when?.heading),speed:list(tags.speed_limits),sources:list(tags.sources).filter(s=>!s.property)};
+    surface:list(tags.road_surface),access:list(tags.access_restrictions).filter(r=>r.when?.heading || r.access_type==='designated'),speed:list(tags.speed_limits),sources:list(tags.sources).filter(s=>!s.property)};
   const total=lengthOf(points),cuts=[0,1];
   for (const group of Object.values(rules)) for (const r of group) if (r.between) cuts.push(...r.between);
   cuts.sort((a,b)=>a-b);
@@ -241,9 +243,10 @@ export function readWays(segments,origin,bounds) {
     if (!chains.length || !kept && !overlaps(box,bounds,ROAD_REACH)) continue;
     const rail=t.subtype==='rail';
     if (!rail && t.subtype && t.subtype!=='road') continue;
-    const common={name:t['@name'] ?? '',segment:id};
+    const streetTags=Object.fromEntries(Object.entries({...t,...parse(t.source_tags)}).filter(([key])=>/^(cycleway|busway|bus:lanes|lanes|separation|traffic_calming|junction|crossing|school_zone|rumble_strip|bus_bay|give_way)(:|$)/.test(key)));
+    const common={name:t['@name'] ?? '',segment:id,streetTags};
     const groups=whole?[dividePieces(id,t,chains[0].points)]:chains.map(c=>{
-      const a=attributesAt(t,{flags:[...list(t.road_flags)].filter(r=>!r.between),level:[],sub:list(t.subclass_rules),width:[],surface:list(t.road_surface),access:list(t.access_restrictions).filter(r=>r.when?.heading && !r.between),speed:[],sources:[]},.5);
+      const a=attributesAt(t,{flags:[...list(t.road_flags)].filter(r=>!r.between),level:[],sub:list(t.subclass_rules),width:[],surface:list(t.road_surface),access:list(t.access_restrictions).filter(r=>!r.between && (r.when?.heading || r.access_type==='designated')),speed:[],sources:[]},.5);
       return [{...a,from:0,to:1,points:c.points,joints:[]}];
     });
     groups.forEach((pieces,part)=>pieces.forEach((piece,k)=>{
@@ -253,7 +256,7 @@ export function readWays(segments,origin,bounds) {
       // A short way at street level beneath a building: an arcade, a lane through a block, a porte-cochere.
       const passage=(item.tunnel || item.covered) && !item.bridge && item.level===0 && /^(service|residential|unclassified|living_street|tertiary)$/.test(t.class) && lengthOf(points)<90;
       if (DRIVE.has(t.class)) roads.push({...item,passage,tunnel:item.tunnel && !passage,cls:t.class,link:sub==='link' || piece.link,service:t.class==='service'?sub:''});
-      else if (WALK.has(t.class)) paths.push({...item,cls:t.class,sidewalk:sub==='sidewalk',crosswalk:sub==='crosswalk' || sub==='cycle_crossing'});
+      else if (WALK.has(t.class)) paths.push({...item,cls:t.class==='path' && item.cycleDesignated?'cycleway':t.class,sidewalk:sub==='sidewalk',crosswalk:sub==='crosswalk' || sub==='cycle_crossing'});
     }));
   }
   return {roads:roads.filter(r=>!r.construction && !r.tunnel && !r.indoor),paths:paths.filter(p=>!p.tunnel),rails};

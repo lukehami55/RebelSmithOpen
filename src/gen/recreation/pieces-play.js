@@ -1,6 +1,7 @@
 // Playground prototypes. Deck modules are 1.2 m between post centres; pieces that hang on a
 // deck edge are built for a 1.2 m deck, start at z=0 (that edge) and run out along +z.
 // Proportions follow catalogue equipment: 127 mm posts, 45 mm walls on moulded plastic, 32 mm rungs, coated decks.
+import {observedPlayPieces} from './pieces-play-observed.js';
 import * as THREE from 'three';
 import {Model,METAL,PLASTIC,WOOD,CLOTH,DARK,MATTE,STONE} from './model.js';
 
@@ -26,7 +27,7 @@ function moulded(m,w,h,x,y,z,paint,{holes=[],r=.08,depth=.045,ry=0,frame=paint}=
 /** Clamp collar round a post. */
 const clamp=(m,x,y,z,paint=STEEL)=>m.post(x,y-.035,z,.07,.078,paint,10);
 
-const pieces={
+const pieces={...observedPlayPieces,
   // Four posts one metre tall: scaled in y to deck height + 1.1, or to the eave of a roof.
   posts(m) {for (const x of [-HALF,HALF]) for (const z of [-HALF,HALF]) {m.post(x,0,z,.985,.0635,POST,10);m.post(x,.965,z,.02,.07,ACCENT,10);m.add(m.place(dome(.07),x,.985,z),ACCENT);}},
   deck(m) {
@@ -391,7 +392,7 @@ function hood(m,x,w) {
 }
 function dome(r) {return new THREE.SphereGeometry(r,10,3,0,TAU,0,Math.PI/2);}
 
-const RANGE={posts:240,deck:240,rail:140,panel:180,beadPanel:170,arch:130,roofPeak:260,roofBarrel:260,roofLeaf:260,slideStraight:220,slideDouble:220,slideWave:220,slideSpiral:220,slideTube:220,stairs:180,
+const RANGE={slideBanked:220,climbRungs:180,posts:240,deck:240,rail:140,panel:180,beadPanel:170,arch:130,roofPeak:260,roofBarrel:260,roofLeaf:260,slideStraight:220,slideDouble:220,slideWave:220,slideSpiral:220,slideTube:220,stairs:180,
   climbWall:190,climbNet:140,climbArch:150,podSteps:140,firePole:130,bridge:180,tunnel:200,monkeyBars:190,swingBay:220,swingToddler:220,basketSwing:200,dome:200,netTower:240,spinner:160,springRider:120,seesaw:140,
   balanceBeam:120,boulder:200,sandbox:160,playHouse:200,music:140,shadeSail:340,ruleSign:140,ramp:120,sprayArch:200,sprayPost:160,sprayFlower:200,sprayBucket:240};
 const NOSHADOW=new Set(['arch','ruleSign','ramp']);
