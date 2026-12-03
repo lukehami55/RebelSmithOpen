@@ -5,6 +5,7 @@ import {readVegetation} from './read.js';
 import {planTrees} from './plan-trees.js';
 import {planCover,planPlanting} from './plan-planting.js';
 import {tintOf} from './finishes.js';
+import {decksBy,fitToDecks} from './headroom.js';
 import {markGround,ringOf} from './ground-marks.js';
 import {CONIFERS,FORM_SIZE,PALMS,SPECIES} from './species.js';
 
@@ -67,7 +68,9 @@ export function assembleVegetation({trees,planting,cover},ground) {
 }
 
 // What must pass beneath a crown, in metres above the ground.
-const HEADROOM={sidewalk:2.5,path:2.5,driveway:2.6,parking:2.9,road:4.2,curb:3,court:3,pool:2.5,water:0,building:0};
+const HEADROOM={sidewalk:2.5,path:2.5,driveway:2.6,parking:2.9,road:4.2,curb:3,court:3,pool:2.5,ballast:5.2,hard:2.9,gravel:2.6,water:0,building:0};
+// A crown as drawn: its form at its scale reaches past what was measured where the form is broad.
+const drawn=t=>({x:t.x,z:t.z,height:t.height,radius:Math.max(t.radius,(FORM_SIZE[t.form]?.[1] ?? 0)*(t.scaleXZ ?? 1)*1.03)});
 /** Crowns over walks and lanes are pruned up, never past half the tree: 0 where nothing passes beneath. */
 export function limbOver(t,surfaceAt) {
   let need=0;
@@ -77,8 +80,10 @@ export function limbOver(t,surfaceAt) {
 
 export function generateVegetation(tile) {
   const observations=readVegetation(tile),recipe=planVegetation(tile,observations);
-  if (tile.surfaceAt) for (const t of recipe.trees) if (!PALMS.has(t.form) && t.form!=='saguaro') t.limb=limbOver(t,(x,z)=>tile.surfaceAt(x,z));
-  const out=assembleVegetation(recipe,drawnGround(tile));
+  if (tile.surfaceAt) for (const t of recipe.trees) if (!PALMS.has(t.form) && t.form!=='saguaro') t.limb=limbOver(drawn(t),(x,z)=>tile.surfaceAt(x,z));
+  const ground=drawnGround(tile),decks=decksBy(tile);
+  if (decks) recipe.trees=recipe.trees.filter(t=>{t.radius=Math.max(t.radius,drawn(t).radius);return fitToDecks(t,ground(t.x,t.z),decks(t.x,t.z,t.radius+1));});
+  const out=assembleVegetation(recipe,ground);
   if (tile.cover) {
     const shop=commercialAt(tile),{arid}=tile.region;
     const rings=recipe.trees.map(t=>ringOf(t,{managed:t.managed,commercial:shop(t.x,t.z),cramped:t.cramped,wood:t.wooded,arid,conifer:CONIFERS.has(t.form)}));

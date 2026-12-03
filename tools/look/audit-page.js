@@ -300,9 +300,13 @@ export function auditPage(radius=420,clashText='',forms={}) {
       const o=k*12,x=p.data[o],z=p.data[o+2],h=size[0]*p.data[o+5],r=size[1]*p.data[o+4];
       if (!near(x,z) || !p.data[o+5]) continue;
       totals.trees++;
-      let need=0;
-      for (const s of [.45,.85]) for (let a=0;a<8;a++) need=Math.max(need,needs[w.groundAt(x+Math.cos(a*Math.PI/4)*r*s,z+Math.sin(a*Math.PI/4)*r*s)?.surface] ?? 0);
-      if (need && p.data[o+7]<Math.min(need,h*.42)-.35) add('crown-over-way',x,z,`${p.kind} ${h.toFixed(0)} m`,p.data[o+1]);
+      let need=0,foot=p.data[o+1],hung=false;
+      for (const s of [.45,.85]) for (let a=0;a<8;a++) {
+        const g=w.groundAt(x+Math.cos(a*Math.PI/4)*r*s,z+Math.sin(a*Math.PI/4)*r*s),n=needs[g?.surface] ?? 0;
+        // A deck beside the crown: it passes over or under, or keeps back.
+        if (n && g.y-foot>2.5) {if (foot+h>g.y-1 && p.data[o+7]<Math.min(g.y+n-foot,h*.46)-.35) hung=true;} else need=Math.max(need,n);
+      }
+      if (hung || need && p.data[o+7]<Math.min(need,h*.42)-.35) add('crown-over-way',x,z,`${p.kind} ${h.toFixed(0)} m`,p.data[o+1]);
       if (p.data[o+9]<p.data[o+8]*.52 && !w.colliders(x,z,42).some(c=>c.kind==='building')) add('purple-in-wild',x,z,p.kind,p.data[o+1]);
     }
   }

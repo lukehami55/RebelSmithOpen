@@ -110,7 +110,8 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
         const nx=(b[1]-a[1])/l,nz=-(b[0]-a[0])/l,steps=Math.max(1,Math.ceil(l/3));
         for (let k=0;k<steps;k++) {
           const p=[a[0]+(b[0]-a[0])*k/steps,a[1]+(b[1]-a[1])*k/steps],r=[a[0]+(b[0]-a[0])*(k+1)/steps,a[1]+(b[1]-a[1])*(k+1)/steps],mx=(p[0]+r[0])/2,mz=(p[1]+r[1])/2;
-          list.push({p,r,nx,nz,mx,mz,l:l/steps,open:open(edge,mx,mz,nx,nz,structures.height(edge,mx,mz))});
+          const why=open(edge,mx,mz,nx,nz,structures.height(edge,mx,mz));
+          list.push({p,r,nx,nz,mx,mz,l:l/steps,open:Boolean(why),why});
         }
       }
       whole(list);
@@ -134,7 +135,9 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
       const first=(start+k)%n;
       let m=0,length=0;
       while (k+m<n && list[(start+k+m)%n].open===list[first].open) length+=list[(start+k+m++)%n].l;
-      if (list[first].open===value && length<least) for (let t=0;t<m;t++) list[(start+k+t)%n].open=!value;
+      // Between two places where decks join, a short wall would stand in the middle of the road.
+      const most=!value && list[(first+n-1)%n].why==='deck' && list[(start+k+m)%n].why==='deck'?18:least;
+      if (list[first].open===value && length<most) for (let t=0;t<m;t++) list[(start+k+t)%n].open=!value;
       k+=m;
     }
   }
@@ -180,7 +183,7 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
       // Past its own joint a deck is ground.
       const end=p.s<.05?joints.get(o)?.a:p.s>o.length-.05?joints.get(o)?.b:null;
       if (end && past(end,qx,qz)<0) continue;
-      if (p.distance<o.half+.1 && Math.abs(structures.yAt(o,p.s)-y)<1.3) return true;
+      if (p.distance<o.half+.1 && Math.abs(structures.yAt(o,p.s)-y)<1.3) return 'deck';
     }
     for (const o of standing.roads) {
       if (qx<o.box[0]-o.half || qx>o.box[2]+o.half || qz<o.box[1]-o.half || qz>o.box[3]+o.half) continue;

@@ -10,7 +10,7 @@ import {installDamage} from './damage-page.js';
 const out=resolve(arg('out','work/damage'));
 await mkdir(out,{recursive:true});
 const PLACES={playground:[45.02634,-93.39188],house:[45.0372,-93.4174],house2:[35.8700,-78.8400],house3:[33.3010,-111.8300],brick:[42.3300,-71.0700],tower:[39.5400,-104.8900],street:[36.1538925,-95.9536921],nightfire:[45.0372,-93.4174],
-  trees:[45.02634,-93.39188],park2:[45.0389,-93.51245],fuel:[45.03433,-93.408],shops:[45.03177,-93.45072],fences:[45.0600,-93.4350],dock:[44.95047,-93.4976],poles:[36.1538925,-95.9536921],cars:[39.5400,-104.8900]};
+  trees:[45.02634,-93.39188],park2:[45.0389,-93.51245],fuel:[45.03433,-93.408],bridge:[44.97898,-93.34681],shops:[45.03177,-93.45072],fences:[45.0600,-93.4350],dock:[44.95047,-93.4976],poles:[36.1538925,-95.9536921],cars:[39.5400,-104.8900]};
 // what: the class of thing in the middle of the picture; fire: [seconds, from (u,v,h), weapon]; times: frames.
 const SCENES={
   playground:{what:'play.deck',eye:[13,6.5,11],hour:19.6,acts:[[0,'rocket'],[1.2,'rocket',[2,1]],[2.4,'rocket',[-3,-2]]],times:[0,.25,.7,1.6,3,6,14,30]},
@@ -28,6 +28,7 @@ const SCENES={
   nightfire:{what:'house',eye:[18,9,18],hour:22.5,acts:[[0,'ignite']],times:[3,8,16,26,40,60,90,140]},
   fuel:{what:'canopy',eye:[24,6,24],hour:20.2,acts:[[0,'rocket'],[2,'rocket',[4,4]]],times:[-.1,.3,.9,1.8,2.6,4,9,30]},
   shops:{what:'sign',eye:[13,4,13],hour:13,acts:[[0,'rocket'],[1.5,'rocket',[1,1]]],times:[-.1,.3,.8,1.4,2,3.2,6,12]},
+  bridge:{what:'pier',eye:[34,12,30],hour:14,acts:[[0,'strike'],[1.2,'strike',[2,2]],[2.4,'strike',[-2,0]],[3.6,'rocket']],times:[-.1,.5,1.5,2.8,4,5.5,8,20]},
   cars:{what:'car',eye:[12,4,12],hour:18.8,acts:[[0,'rocket'],[1,'rocket',[2,2]]],times:[.2,.8,1.6,3,6,14,28,50]},
 };
 const spots=arg('spots','')?JSON.parse(await readFile(arg('spots'),'utf8')):{};

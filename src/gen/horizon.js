@@ -15,6 +15,7 @@ import {readCover,weightMaps,CLASS} from './ground/cover.js';
 import {createGrid,fillPolygon} from './ground/raster.js';
 import {corridor,fromRing,polygonRegion} from './ground/clip.js';
 import {samples} from '../core/line.js';
+import {bridgeBox,bridgeLattice,farBridges} from './roads/far-bridges.js';
 import {farTrees} from './vegetation/index.js';
 import {kindOf} from './water/kinds.js';
 import {FALLBACK} from './water/tone.js';
@@ -44,11 +45,12 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
   const [heights,image,[vectors,crops],coarse]=await Promise.all([
     terrariumHeights(coords,level===0?14:12,signal),
     basemap(bounds,origin,imageSize,ZOOM[level],signal).catch(spare(null)),
-    level===0?loadVectors(source.map,bounds,bounds,origin,geo,context).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal)]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
+    level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal)]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
     // The near field judges open ground by the same mosaic, so a lawn keeps its tone when its tile arrives.
     level===0?source.features.start(bounds,origin,signal).catch(spare(new Map())):new Map(),
   ]);
   const held=level===0 && vectors?await source.features.gather({vectors,padded:bounds,origin,started:coarse,signal,kinds:['water']}).catch(spare({coarse,shapes:new Map()})):{coarse,shapes:new Map()};
+  held.spans=level===0?await spansOver(vectors,bounds,origin,signal).catch(spare(null)):null;
   const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
   const region=regionAt(lat,lon);
   let fields=null;
@@ -58,6 +60,15 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     fields=groundOf(readFields(survey));
   }
   return build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held);
+}
+
+// Bridges over the patch, with the heights under the whole of each.
+async function spansOver(vectors,bounds,origin,signal) {
+  const found=bridgeBox(vectors,bounds);
+  if (!found) return null;
+  const {points,over}=bridgeLattice(found),coords=new Float64Array(points.length);
+  for (let k=0;k<points.length;k+=2) {const [lat,lon]=toGeo(points[k],points[k+1],origin);coords[k]=wrapLongitude(lon);coords[k+1]=lat;}
+  return {found,far:over(await terrariumHeights(coords,14,signal))};
 }
 
 // The far ring needs only water and tall buildings.
@@ -117,14 +128,21 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   // What lies under a sheet of water is never lawn.
   cover.grid.data.forEach((c,i)=>{if (!c && taken.data[i]) cover.grid.data[i]=CLASS.forest;});
   const maps=weightMaps(cover,bounds,COVER[level]);
-  const crowns=level===0?canopyPoints(tile,bounds,at(taken),at(road),heightAt):null;
+  const wooded=createGrid(bounds,8,Uint8Array),homes=createGrid(bounds,8,Uint8Array);
+  if (level===0) {
+    for (const p of v.woods) fillPolygon(wooded,[p.outer,...p.holes],1);
+    for (const b of v.nearBuildings) {const [x0,z0,x1,z1]=b.box;fillPolygon(homes,[[[x0-28,z0-28],[x1+28,z0-28],[x1+28,z1+28],[x0-28,z1+28]]],1);}
+    for (const p of v.farmland) fillPolygon(homes,[p.outer,...p.holes],1);
+  }
+  const crowns=level===0?canopyPoints(tile,bounds,at(taken),at(road),heightAt,at(wooded),at(homes)):null;
   // Forest reads as massing in the far ring.
   const relief=level===1?(x,z)=>{const i=Math.floor((x-w)/STEP[1]),j=Math.floor((z-nz)/STEP[1]),q=cover.grid.data[j*cover.grid.cols+i];return q===CLASS.forest && !taken.data[j*cover.grid.cols+i]?9:0;}:()=>0;
   const lots=createGrid(bounds,STEP[level],Uint8Array);
   for (const p of v.parking) fillPolygon(lots,[p.outer,...p.holes],1);
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
   tile.yards=evidence?shade=>farHard({imagery:mosaic(evidence.coarseColor),groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
-  return {level,bounds,cover:packCover(maps),terrain:terrain(level,bounds,heightAt,relief,wet.sink),ribbons:ribbons(v,bounds,heightAt,tile),
+  const spans=held.spans?farBridges(v,bounds,held.spans.found,held.spans.far,heightAt):null;
+  return {level,bounds,bridges:spans?.parts ?? [],cover:packCover(maps),terrain:terrain(level,bounds,heightAt,relief,wet.sink),ribbons:ribbons(v,bounds,heightAt,tile,spans?.decks),
     water:wet.sheet,blocks:blocks(v.buildings,heightAt),trees:crowns?farTrees(crowns,region):[]};
 }
 
@@ -160,7 +178,7 @@ function terrain(level,bounds,heightAt,relief,sink) {
 }
 
 // Streets, lots and courts as flat strips in the colours the near field gives them.
-function ribbons(v,[w,n,e,s],heightAt,tile) {
+function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
   const position=[],shade=[],index=[],{evidence,groundTone}=tile,q={},q3=[0,0,0],middle=list=>list.sort((a,b)=>a-b)[list.length>>1];
   const inside=(x,z)=>x>=w && x<e && z>=n && z<s,ramp=t=>{t=Math.max(0,Math.min(1,(t-.1)/.8));return t*t*(3-2*t);};
   // The same scale the pavement shader uses (render/ground-materials.js).
@@ -168,7 +186,7 @@ function ribbons(v,[w,n,e,s],heightAt,tile) {
   const street=(x,z)=>groundTone?worn(groundTone(x,z,q).pave,.058,.2):[.085,.084,.081],put=(x,y,z,c)=>{position.push(x,y,z);shade.push(c[0],c[1],c[2]);};
   for (const r of v.roads) {
     const half=HALF[r.cls];
-    if (!half || r.service==='driveway') continue;
+    if (!half || r.service==='driveway' || r.bridge && decks) continue;
     const list=samples(r.points,14),seen=[];
     // One tone a street, read along it as the near field does.
     if (evidence && r.cls!=='service') for (const p of list) if (evidence.coarseColor(p.x,p.z,q3) && Math.max(...q3)-Math.min(...q3)<Math.max(...q3)*.2) {const l=q3[0]*.3+q3[1]*.59+q3[2]*.11;if (l>55) seen.push(l);}
@@ -182,6 +200,13 @@ function ribbons(v,[w,n,e,s],heightAt,tile) {
       for (const p of [a,b]) {const c=own ?? street(p.x,p.z);for (const t of [-half,half]) {const x=p.x-p.dz*t,z=p.z+p.dx*t;put(x,deck?deck(p):heightAt(x,z)+.5,z,c);}}
       index.push(o,o+1,o+2,o+1,o+3,o+2);
     }
+  }
+  // Decks lie where the near tiles will lay them.
+  for (const {half,list,rail,foot} of decks ?? []) for (let i=1;i<list.length;i++) {
+    const a=list[i-1],b=list[i],o=position.length/3;
+    if (!inside((a.x+b.x)/2,(a.z+b.z)/2)) continue;
+    for (const p of [a,b]) {const c=rail?[.1,.096,.09]:foot?[.3,.29,.27]:street(p.x,p.z);for (const t of [-half,half]) put(p.x-p.dz*t,p.y+.02,p.z+p.dx*t,c);}
+    index.push(o,o+1,o+2,o+1,o+3,o+2);
   }
   for (const p of v.parking) {
     if (p.holes.length || p.outer.length>40) continue;
@@ -265,10 +290,11 @@ function blocks(buildings,heightAt) {
 }
 
 // Tree positions where the picture shows crowns.
-function canopyPoints(tile,[w,n,e,s],taken,road,heightAt) {
+function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
   const out=[],im=tile.imagery;
   if (!im) return out;
-  const c=[0,0,0],spacing=8.5,lum=[];
+  const c=[0,0,0],d=[0,0,0],spacing=8.5,lum=[];
+  const rough=(x,z,l)=>{let s=0;for (const [a,b] of [[4,0],[-4,0],[0,4],[0,-4]]) {im.color(x+a,z+b,d);s+=Math.abs(d[0]*.3+d[1]*.59+d[2]*.11-l);}return s/4/Math.max(40,l);};
   for (let z=n+6;z<s;z+=24) for (let x=w+6;x<e;x+=24) {im.color(x,z,c);lum.push(c[0]*.3+c[1]*.59+c[2]*.11);}
   lum.sort((a,b)=>a-b);
   const bright=lum[Math.floor(lum.length*.6)] || 120;
@@ -277,9 +303,11 @@ function canopyPoints(tile,[w,n,e,s],taken,road,heightAt) {
     if (px>=e || pz>=s || taken(px,pz) || road(px,pz)) continue;
     const v=im.ndvi(px,pz);
     im.color(px,pz,c);
-    const l=c[0]*.3+c[1]*.59+c[2]*.11;
-    if (v<.1 || l>bright*.86) continue;
-    out.push({x:px,y:heightAt(px,pz),z:pz,radius:2.6+((h>>>5)%100)/100*2.4,wooded:v>.2,conifer:l<bright*.5 && (h>>>3)%3===0?.9:.2});
+    const l=c[0]*.3+c[1]*.59+c[2]*.11,wood=woods(px,pz);
+    // A wood is crowns from edge to edge, the bright ones too; unmapped it is rough where a field is smooth. Fewer, broader crowns close it.
+    const closed=wood?v>-.02:v>.12 && l>bright*.5 && l<bright*1.3 && !homes(px,pz) && rough(px,pz,l)>.085;
+    if (closed?(h>>>17)%100>44:v<.1 || l>bright*.86) continue;
+    out.push({x:px,y:heightAt(px,pz),z:pz,radius:(closed?3.7:2.6)+((h>>>5)%100)/100*2.4,wooded:closed || v>.2,conifer:l<bright*.5 && (h>>>3)%3===0?.9:.2});
   }
   return out;
 }

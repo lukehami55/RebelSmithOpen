@@ -135,9 +135,9 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
       if (ground?.surface==='water') drops(x,gy,z,6);
     },
     /** A standing fire over an area, each frame. k 0..1 its strength, tall: how it draws. The sheets stay where the fire is. */
-    blaze(key,{x,y,z,fx:ax=0,fz:az=1,length=2,width=1,height=.4,k=1,tall=1,vx=0,vz=0,smoke=1,wall=null},dt) {
+    blaze(key,{x,y,z,fx:ax=0,fz:az=1,length=2,width=1,height=.4,k=1,tall=1,vx=0,vz=0,smoke=1,wall=null,foot=null},dt) {
       const e=emitter(key),d=far(x,y,z),t=thin(d),area=clamp(Math.sqrt(length*width),.5,5);
-      flames.burn(key,{x,y,z,fx:ax,fz:az,length,width,height,k,tall,vx,vz});
+      flames.burn(key,{x,y,z,fx:ax,fz:az,length,width,height,k,tall,vx,vz,foot});
       e.smoke+=dt*(3+3.2*k)*t*Math.sqrt(area)*smoke;e.ember+=dt*(2.5+5*k)*t*Math.sqrt(area)*(d<110?1:0);
       const at=()=>{const a=(R()-.5)*length,b=(R()-.5)*width;return [x+ax*a+az*b,y+R()*height,z+az*a-ax*b];};
       const rise=(.45+area*.75)*(.35+.75*k)*tall;

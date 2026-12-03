@@ -152,7 +152,7 @@ export function createBuildings(ctx) {
   /** Is it small enough to be taken apart? */
   const standsTo=b=>b.area*b.height<=90000 && b.tile.packets.reduce((s,p)=>s+(partTriangles(p,b.id)?.length ?? 0),0)<=70000;
   /** Dust that boils up around a footprint for a while. */
-  function cloud(x,y,z,ring,material,seconds,top) {dusts.push({x,y,z,ring,material,left:seconds,seconds,clock:0,top});}
+  function cloud(x,y,z,ring,material,seconds,top,big=1) {dusts.push({x,y,z,ring,material,left:seconds,seconds,clock:0,top,big});}
 
   /** Everything of a building comes down. The sums are spread over a few frames; it stands until they are done. */
   function collapse(b,x,y,z,weapon) {
@@ -205,7 +205,7 @@ export function createBuildings(ctx) {
     for (const c of new Set([...b.colliders,...own.colliders])) {c.gone=true;ledger.collider(tile,c);}
     effects.decals.clear((px,py,pz)=>py>b.base-2 && px>b.box[0]-1.5 && px<b.box[3]+1.5 && pz>b.box[2]-1.5 && pz<b.box[5]+1.5 && ringGap(b.ring,px,pz)<1.2);
     state.delete(b.id);
-    ctx.fireOut(b);
+    ctx.fireFalls(b,(px,pz)=>ground(px,pz)+heap.depth(px,pz)*.8);
     keepFew(tile.key,handle);
     let top=.3;
     for (let k=0;k<60;k++) {const px=b.box[0]+random()*(b.box[3]-b.box[0]),pz=b.box[2]+random()*(b.box[5]-b.box[2]);top=Math.max(top,heap.depth(px,pz));}
@@ -216,7 +216,8 @@ export function createBuildings(ctx) {
     // The heap rises out of the dust.
     mound.mesh.position.y=-pile-1;mound.mesh.updateMatrix();
     timers.push({t:0,f(t) {const u=clamp((t-last*.4)/(last*.9+.3),0,1);mound.mesh.position.y=(-pile-1)*(1-u*u*(3-2*u));mound.mesh.updateMatrix();if (u>=1) {dirty();return true;}return false;}});
-    cloud(b.x,b.base,b.z,b.ring,b.material,last+2.2,b.roof);
+    // The bigger the fall, the more of it goes to dust: it boils out at the foot and rolls down the street.
+    cloud(b.x,b.base,b.z,b.ring,b.material,last+2.2+(tall?2.5:0),b.roof,clamp(Math.sqrt(span*b.height)/16,1,3));
     effects.masonry(x,y,z,0,.4,0,Math.min(5,span*.3),b.material,null,Math.round(16*detail));
     // What it carried comes with it.
     timers.push({t:0,f:t=>{if (t<(tall?.5:.22)) return false;ctx.after(around,b.x,b.z,reach+3,{dx:0,dz:0,speed:1.5,weapon:'fall'});return true;}});
@@ -368,11 +369,11 @@ export function createBuildings(ctx) {
         const d=dusts[i];
         d.left-=dt;d.clock+=dt;
         if (d.left<=0) {dusts.splice(i,1);continue;}
-        const u=1-d.left/d.seconds,every=.026+.02*(1-Math.min(1,d.ring.length/12));
+        const u=1-d.left/d.seconds,every=(.026+.02*(1-Math.min(1,d.ring.length/12)))/(d.big*d.big);
         while (d.clock>every) {
           d.clock-=every;
-          const k=R()*d.ring.length|0,a=d.ring[k],b=d.ring[(k+1)%d.ring.length],t=R(),x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t,ox=x-d.x,oz=z-d.z,l=Math.hypot(ox,oz) || 1,high=R()<.35;
-          effects.dust(x,high?d.y+(d.top-d.y)*R()*(1-u*.8):d.y+.6,z,high?1.9:2.5,d.material==='wood'?'plaster':d.material,1,ox/l*(high?.4:1.8),oz/l*(high?.4:1.8),high?1.2:.8,2.4);
+          const k=R()*d.ring.length|0,a=d.ring[k],b=d.ring[(k+1)%d.ring.length],t=R(),x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t,ox=x-d.x,oz=z-d.z,l=Math.hypot(ox,oz) || 1,high=R()<(d.big>1.5?.6:.35);
+          effects.dust(x,high?d.y+(d.top-d.y)*R()*Math.max(0,1-u*1.6):d.y+.6*d.big,z,(high?1.9:2.5)*d.big,d.material==='wood'?'plaster':d.material,d.big>1.5?4:1,ox/l*(high?.4:1.8)*d.big,oz/l*(high?.4:1.8)*d.big,high?1.2:.8,d.big>1.5?3.2:2.4);
         }
       }
     },

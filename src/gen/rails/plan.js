@@ -121,6 +121,19 @@ export function planRails(tile,network) {
     grade(out,lattice) {gradeTracks(out,lattice,tracks,streets);}};
 }
 
+/** The rail bridges over a window, for the distant country. water: mapped bodies. */
+export function railSpans(rails,bounds,far,water) {
+  const box=bounds.map((v,i)=>i<2?v-MARGIN:v+MARGIN),pieces=rails.filter(r=>overlaps(r.box,box) && !/subway|monorail|funicular/.test(r.kind ?? '')),wet=wetTest(water),out=new Map();
+  for (const mapped of pieces.length?chain(pieces):[]) {
+    const c=overWater(mapped,wet,([x,z])=>x>box[0] && x<box[2] && z>box[1] && z<box[3]);
+    if (!c?.bridge.some(Boolean)) continue;
+    const spans=[],line=roundCorners(tidy(c.points,.45),260,5);
+    c.bridge.forEach((b,i)=>{if (b) {const last=spans.at(-1);if (last && last.to===i) last.to=i+1;else spans.push({from:i,to:i+1});}});
+    for (const {from,to} of spans) {const path=spanPath(line,c.points[from],c.points[to],far,c.kind);if (path && overlaps(path.box,box)) out.set(path.id,path);}
+  }
+  return [...out.values()];
+}
+
 /** One rail bridge from end to end, level between its banks: what gen/roads/spans.js plans for. */
 function spanPath(line,a,b,far,kind) {
   const u=project(line,...a),v=project(line,...b);

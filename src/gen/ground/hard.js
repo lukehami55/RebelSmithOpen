@@ -89,7 +89,8 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[]}) {
     if (!out[name].length) continue;
     // Mapped outlines stand against what was read.
     const others=MAKES.filter(k=>k!==name).flatMap(k=>known[k] ?? []),joined=clip.subtract(clip.clean(clip.offset(out[name],.9),.04),everything,used,others);
-    out[name]=clip.dropSmall(clip.clean(joined,.05),18);
+    // A little patch of stone or earth is a worn lawn.
+    out[name]=clip.dropSmall(clip.clean(joined,.05),/gravel|dirt/.test(name) && !tile.region.arid?120:18);
     used=clip.union(used,out[name]);
   }
   // Scraps shut in between it and lots are filled, each by the make it touches. All in one go: these outlines are long.

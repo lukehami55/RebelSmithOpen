@@ -113,9 +113,9 @@ export function createGlow(scene,{light=false}={}) {
         const g=k*(.06+.94*night)/Math.pow(crowd,.85);
         put(f.x,f.y,f.z,f.radius*(1+.35*night),.2*g,.075*g,.018*g);
         if (f.wall && c<POOLS) {
-          q.setFromUnitVectors(UP,n.set(f.wall.nx,0,f.wall.nz));
+          q.setFromUnitVectors(UP,n.set(f.wall.nx,f.wall.ny ?? 0,f.wall.nz));
           const w=f.radius*1.5;
-          m.compose(p.set(f.x-f.wall.nx*.12,f.y+f.radius*.3,f.z-f.wall.nz*.12),q,s.set(w,1,w));
+          m.compose(f.wall.ny?p.set(f.x+f.wall.nx*.12,f.y+.35,f.z+f.wall.nz*.12):p.set(f.x+f.wall.nx*.1,f.y+f.radius*.3,f.z+f.wall.nz*.1),q,s.set(w,1,w));
           pools.setMatrixAt(c,m);pools.setColorAt(c,color.setRGB(.17*g,.06*g,.014*g));c++;
         }
         // The glow of the flame itself: small by day, what you see first at night.

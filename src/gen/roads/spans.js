@@ -79,6 +79,9 @@ export function lowStretch(pts) {
 
 const spread=(a,b,size)=>{const n=Math.max(1,Math.round((b-a)/size));return Array.from({length:n},(_,k)=>[a+(b-a)*k/n,a+(b-a)*(k+1)/n]);};
 
+// Cables carry the middle of a very long crossing only: no span is longer than such spans are built.
+const hung=([a,b],most)=>{const c=(a+b)/2,h=Math.min(b-a,most)/2;return [c-h,c+h];};
+
 /** {form,a,b,spans:[[s0,s1]],piers:[s]} for a path, or null for plain girders on bents. */
 export function planForm(path,seen) {
   const L=path.length,[w0,w1]=lowStretch(path.pts),wet=w1-w0,wide=path.left+path.right,clear=Math.max(...path.pts.map(p=>p.y-(p.ground ?? p.y)));
@@ -92,8 +95,8 @@ export function planForm(path,seen) {
     const mid=seen.stretch ?? (()=>{const c=wet>20?(w0+w1)/2:L/2,h=Math.min(L*.4,how==='swing'?34:28);return [c-h,c+h];})(),size=Math.min(mid[1]-mid[0],how==='bascule'?62:90),c=(mid[0]+mid[1])/2;
     if (size>14) return made(how,c-size/2,c+size/2,[[c-size/2,c+size/2]],how==='swing'?[c-size/2,c,c+size/2]:[c-size/2,c+size/2]);
   }
-  if (/suspension/.test(s) && L>50) {const [a,b]=L<600?[0,L]:[Math.max(0,w0-L*.18),Math.min(L,w1+L*.18)],m=(b-a)*.22;return made('suspension',a,b,[[a+m,b-m]],[a+m,b-m]);}
-  if (/cable/.test(s) && L>60) {const [a,b]=L<500?[0,L]:[Math.max(0,w0-L*.1),Math.min(L,w1+L*.1)],m=(b-a)*.26;return made('cable',a,b,[[a+m,b-m]],[a+m,b-m]);}
+  if (/suspension/.test(s) && L>50) {const [a,b]=hung(L<600?[0,L]:[Math.max(0,w0-L*.18),Math.min(L,w1+L*.18)],1300/.56),m=(b-a)*.22;return made('suspension',a,b,[[a+m,b-m]],[a+m,b-m]);}
+  if (/cable/.test(s) && L>60) {const [a,b]=hung(L<500?[0,L]:[Math.max(0,w0-L*.1),Math.min(L,w1+L*.1)],560/.48),m=(b-a)*.26;return made('cable',a,b,[[a+m,b-m]],[a+m,b-m]);}
   if (/arch|tied/.test(s) && L>24) {
     const [a,b]=reach(150),size=clear>18?110:140,spans=spread(a,b,Math.max(40,Math.min(size,b-a)));
     return made(clear>(spans[0][1]-spans[0][0])*.24 || wide>22 && clear>10?'deckArch':'arch',a,b,spans);

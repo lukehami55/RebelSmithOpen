@@ -1,4 +1,5 @@
-// Every colour a wall or roof can have. Observations only choose an entry.
+// Every colour a wall or roof can have. Observations only choose an entry. No wall but glass is darker than a tenth: in its own
+// shade it would read as a hole.
 export const linear=v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
 export const rgb=hex=>[1,3,5].map(i=>linear(parseInt(hex.slice(i,i+2),16)/255));
 const list=text=>text.trim().split(/\s+/).map(rgb);
@@ -10,13 +11,15 @@ export const WALLS={
   stucco:list('#e6dccd #e2d6c1 #dfd3c3 #d9c8ab #d8c7b5 #d1bfa6 #cdb994 #c9b8a0 #c4ae8f #bda98d'),
   adobe:list('#c9a27a #bd9468 #d0ad88 #b98a63 #c4a283 #a97f5c #cdb08f #b59a78'),
   stuccoLight:list('#efe6d6 #e9dfcb #e6d9c6 #e4d3b0 #e3cdb3 #dccdb5 #d8cbb6 #cfd0c4'),
-  brick:list('#7a4f42 #855848 #6c463b #8f6552 #75564a #805546 #94705e #674c43'),
+  brick:list('#7f5446 #855848 #7d5144 #8f6552 #7b5b4e #805546 #94705e #785a50'),
   brickTan:list('#927c66 #8a7562 #9a8570 #7f7162'),
+  // Dressed stone of churches and old institutions: limestone, sandstone, pale granite.
+  ashlar:list('#c6b9a0 #cfc4ae #b9ad98 #bfb29a #c9bda9 #b3a48b'),
   stone:list('#8f877a #9a8d7b #7d776d #a3998a #85807a'),
   commercial:list('#c9c0ae #b9ad98 #d6cfc1 #a89c88 #bdb6a8 #9f9a92 #d9d2c4 #b3a48b'),
   metal:list('#b9b6ab #9fa5a4 #c8c2b2 #7f8b91 #a8a08f #8d4a3c #6f7c73 #c9c4b6'),
   barn:list('#7a3a30 #8b8478 #d9d4c7'),
-  panel:list('#8e9294 #5c6064 #b4b5b1 #44484c #9c978c'),
+  panel:list('#8e9294 #666a6e #b4b5b1 #5a5f64 #9c978c'),
   glass:list('#3d4c57 #4f5a5e #5f6f78 #35414a #6f7a78'),
   concrete:list('#b3ada2 #a7a39b #b8b2a6'),
   foundation:list('#8d8a84 #9a968e #7f7d79'),

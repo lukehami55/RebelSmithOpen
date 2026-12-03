@@ -104,6 +104,15 @@
 "bigschool": {"at": [39.9805, -86.1190], "half": 280, "tags": ["buildings"], "note": "Carmel: large school mapped twice, courts, slopes"},
 "bighospital": {"at": [40.9681, -76.6047], "half": 280, "tags": ["buildings"], "note": "Danville: hospital in masses on a hill"},
 "trailerpark": {"at": [33.4212, -111.7429], "half": 200, "tags": ["buildings"], "note": "Mesa: manufactured homes"},
-"unitstorage": {"at": [29.7330, -95.5600], "half": 220, "tags": ["buildings"], "note": "Houston: storage units, motels"}
+"unitstorage": {"at": [29.7330, -95.5600], "half": 220, "tags": ["buildings"], "note": "Houston: storage units, motels"},
+  "cottonwood": {"at": [38.3722, -96.5428], "half": 200, "tags": ["polish", "buildings"], "note": "Cottonwood Falls KS: small prairie town"},
+  "baystlouis": {"at": [30.3088, -89.33], "half": 220, "tags": ["polish"], "note": "Bay St. Louis MS: Gulf coast town, drought turf"},
+  "astoria": {"at": [46.1879, -123.8313], "half": 220, "tags": ["polish", "bridges"], "note": "Astoria OR: steep river city, long bridge in the distance"},
+  "riorancho": {"at": [35.262, -106.663], "half": 220, "tags": ["polish"], "note": "Rio Rancho NM: desert suburb"},
+  "ashtabula": {"at": [41.901, -80.795], "half": 260, "tags": ["polish", "water"], "note": "Ashtabula OH: Great Lakes port"},
+  "woodstock": {"at": [43.6242, -72.5185], "half": 240, "tags": ["polish", "trees"], "note": "Woodstock VT: village among wooded hills"},
+  "welch": {"at": [37.4329, -81.5846], "half": 240, "tags": ["polish", "trees"], "note": "Welch WV: Appalachian hollow"},
+  "innerharbor": {"at": [39.285, -76.608], "half": 260, "tags": ["polish", "water", "buildings"], "note": "Baltimore Inner Harbor: big-city waterfront"},
+  "wharf": {"at": [36.959, -122.019], "half": 260, "tags": ["polish", "water"], "note": "Santa Cruz Municipal Wharf: streets and shops on a pier"}
 }
 }

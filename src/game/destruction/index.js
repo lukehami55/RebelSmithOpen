@@ -20,7 +20,9 @@ import {rng} from '../../core/rng.js';
 import {clamp} from '../core/math.js';
 import {blastFalloff} from '../combat/weapon.js';
 
-const SHELL=/^(building|porch|deck|post|tank|roof|canopy|steps)$/,FIXED=/^(wall|pier|abutment|rock|poolwall)$/;
+const SHELL=/^(building|porch|deck|post|tank|roof|canopy|steps)$/,FIXED=/^(wall|pier|abutment|rock|poolwall|span)$/;
+// The deck of a bridge, which no house owns, takes blows as a wall does.
+const kindOf=c=>c.kind==='deck' && !c.id && /concrete|metal/.test(c.material ?? '')?'span':c.kind ?? 'building';
 const FUEL=/^(pump|dispenser|propane)/;
 const DUST={wood:'wood',steel:'concrete',brick:'brick',concrete:'concrete',stone:'concrete',plastic:'plaster',glass:'plaster'};
 
@@ -307,7 +309,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   function bite(c,hit,size) {
     const tile=tileOf(c);
     if (!tile || !hit.triangle) return false;
-    const hole=cutHole({tile,id:null,patches,x:hit.x,y:hit.y,z:hit.z,nx:hit.nx,ny:hit.ny ?? 0,nz:hit.nz,rx:size,ry:size*.8,depth:.45,seed:Math.round(hit.x*31+hit.z*17)>>>0,match:/^(concrete|recBuild|railPanel|stone)/,onGone:(packet,list)=>ledger.triangles(tile,packet,list)});
+    const hole=cutHole({tile,id:null,patches,x:hit.x,y:hit.y,z:hit.z,nx:hit.nx,ny:hit.ny ?? 0,nz:hit.nz,rx:size,ry:size*.8,depth:.45,seed:Math.round(hit.x*31+hit.z*17)>>>0,match:/^(concrete|recBuild|railPanel|stone|bridge$)/,onGone:(packet,list)=>ledger.triangles(tile,packet,list)});
     if (!hole) return false;
     const ground=build.groundCache(hit.y);
     wreck.add(panels(byMaterial(hole.fallen),{cell:.5,seed:3,limit:1500}),{materialFor,ruin,ground,random:R,parent:groupOf(tile.key),core:wreck.core.concrete,stuff:'concrete',extra:Math.round(7+size*8),where:k=>[hit.x+(k()-.5)*size,hit.y+(k()-.5)*size,hit.z+(k()-.5)*size],
@@ -318,10 +320,19 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     return true;
   }
 
+  /** A deck of concrete stands, with its surface broken out and lying about. */
+  function crater(x,y,z,size,tile) {
+    const ground=build.groundCache(y);
+    for (let k=0;k<3;k++) effects.decals.add('chip',x+r(-.7,.7)*size,y,z+r(-.7,.7)*size,0,1,0,size*r(1.6,2.4),R()*6.3,{lift:.04});
+    wreck.add([],{materialFor,ruin,ground,random:R,parent:tile?groupOf(tile.key):undefined,core:wreck.core.concrete,stuff:'concrete',extra:Math.round(10+size*10),
+      where:k=>[x+(k()-.5)*size*1.6,y+k()*.2,z+(k()-.5)*size*1.6],move(q,k) {const a=k()*6.283,d=size*(.6+3.4*k()*k());return {x:x+Math.cos(a)*d,z:z+Math.sin(a)*d,start:k()*.05,vy:2+k()*3,spin:1,lean:.4,sink:.1};}});
+    hurtCount++;
+  }
+
   // --- entry points ---------------------------------------------------------------
   /** One hit on one collider or one drawn thing. Returns true when the thing in the way is gone. */
   function damage(hit) {
-    const c=hit.collider ?? null,l=Math.hypot(hit.dx ?? 0,hit.dz ?? 0) || 1,dx=(hit.dx ?? 0)/l,dz=(hit.dz ?? 0)/l,speed=hit.speed ?? 6,kind=c?.kind ?? (c?'building':null);
+    const c=hit.collider ?? null,l=Math.hypot(hit.dx ?? 0,hit.dz ?? 0) || 1,dx=(hit.dx ?? 0)/l,dz=(hit.dz ?? 0)/l,speed=hit.speed ?? 6,kind=c?kindOf(c):null;
     if (c?.gone || kind==='rubble' || kind==='car') return false;
     const how={dx,dz,weapon:hit.weapon,speed:hit.weapon==='bullet'?2.5:Math.max(3,speed),at:{x:hit.x,y:hit.y,z:hit.z}};
     // The very piece that was struck, when the ray says which.
@@ -450,12 +461,12 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   /** A blast: every thing in reach once. spec {radius,power}; hit: what the round struck, if anything. */
   function blast(x,y,z,spec,weapon,hit=null) {
     const list=(world.colliders(x,z,spec.radius+4) ?? []).filter(c=>!c.gone && c.kind!=='car' && c.kind!=='rubble').map(c=>({c,d:gapTo(c,x,y,z)})).filter(o=>o.d<spec.radius).sort((a,b)=>a.d-b.d);
-    const seen=new Set(),big=spec.power>400,struck=hit?.collider && SHELL.test(hit.collider.kind ?? 'building')?keyOf(hit.collider):null;
-    let down=0;
+    const seen=new Set(),big=spec.power>400,struck=hit?.collider && SHELL.test(kindOf(hit.collider))?keyOf(hit.collider):null;
+    let down=0,cratered=false;
     blastNodes(x,y,z,spec.radius*.95,spec.power,{weapon,speed:big?13:9});
     for (const {c,d} of list) {
       if (c.gone) continue;
-      const id=keyOf(c),kind=c.kind ?? 'building',shell=SHELL.test(kind),amount=spec.power*blastFalloff(d,spec.radius);
+      const id=keyOf(c),kind=kindOf(c),shell=SHELL.test(kind),amount=spec.power*blastFalloff(d,spec.radius);
       if (shell) {
         if (kind!=='building' && (kind==='post'?amount>80:amount>110) && d<spec.radius*.5) {const [cx,cz]=centreOf(c),l=Math.hypot(cx-x,cz-z) || 1;build.breakWing(c,{dx:(cx-x)/l,dz:(cz-z)/l,speed:6});}
         if (seen.has(id)) continue;
@@ -474,6 +485,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
         continue;
       }
       const [cx,cz]=centreOf(c),l=Math.hypot(cx-x,cz-z) || 1;
+      if (kind==='span' && d<1.2 && !cratered) {cratered=true;crater(x,c.y1+.22,z,big?1.5:.8,tileOf(c));}
       if (FIXED.test(kind)) {if (d<1.2) {const w=hit?.triangle && hit.collider===c?hit:null;if (!w || !bite(c,w,big?1.5:.95)) effects.masonry(x,y,z,(x-cx)/l,0,(z-cz)/l,.9,'concrete',null,8);}continue;}
       if (kind==='tree' || kind==='saguaro' || c.leaning) damage({weapon,collider:c,x,y,z,amount,dx:(cx-x)/l,dz:(cz-z)/l,speed:4+9*amount/spec.power});
     }
@@ -527,8 +539,33 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
 
   // --- fire -------------------------------------------------------------------------
   const tinted=new Map();
+  /** Out of the window above, or of the wall where there is none. */
+  function climb(f) {
+    const b=f.b,want=b.base+b.height/b.floors+1.4,w=b.windows ?? [];
+    let best=null,least=3.6;
+    for (let k=0;k<w.length;k+=3) {
+      const d=Math.hypot(w[k]-f.x,w[k+2]-f.z)+Math.abs(w[k+1]-want)*.7;
+      if (d>=least || Math.abs((w[k]-f.x)*f.nx+(w[k+2]-f.z)*f.nz)>.6) continue;
+      least=d;best=[w[k],w[k+1],w[k+2]];
+    }
+    const at=best ?? [f.x-f.nx*.18,Math.min(want,b.roof-1),f.z-f.nz*.18];
+    if (best) build.windows(b,...best,1.2);
+    else if (!build.open(b,at[0],at[1],at[2],f.nx,0,f.nz,.8,{quiet:true})) return;
+    fire.light({id:b.id+'/up'+f.id,type:'building',b,x:at[0]-f.nx*.1,y:at[1]-(best?.55:.5),z:at[2]-f.nz*.1,nx:f.nx,nz:f.nz,r:.4,size:2,burn:1,fuel:70,up:true,wide:1.5},{by:f});
+  }
+  /** Burns a hole in the roof over a wall that is alight, each higher up the slope, and stands in it. */
+  function burnThrough(f,b,k) {
+    const deep=1.5+k*1.7,side=[0,1.6,-1.6][k]+(R()-.5)*1.2,x=f.x-f.nx*deep-f.nz*side,z=f.z-f.nz*deep+f.nx*side,g=world.raycast?.(x,b.roof+9,z,0,-1,0,12+b.height,{posts:false,ground:false});
+    if (!g?.triangle || g.ny<.3 || g.y<b.base+2 || !/^bldg/.test(g.material ?? 'bldg')) return false;
+    build.char(b,g.x,g.y,g.z,3.2,.75);
+    const open=build.open(b,g.x,g.y,g.z,g.nx,g.ny,g.nz,1.05,{quiet:true});
+    // Each sheet from the hole, or from the covering round it.
+    const foot=(px,pz)=>Math.hypot(px-g.x,pz-g.z)<.95 && open?g.y-.45:g.y-((px-g.x)*g.nx+(pz-g.z)*g.nz)/g.ny-.12;
+    fire.bed({b,type:'roof',x:g.x,y:g.y-.3,z:g.z,fx:-f.nz,fz:f.nx,length:2.7,width:2.1,size:2.4,height:0,tall:1.15,fuel:75,foot,face:{nx:g.nx,ny:g.ny,nz:g.nz}});
+    return true;
+  }
   const fireHooks={
-    jets,buildingOf:c=>build.buildingOf(c),
+    jets,alive:n=>pieces.alive(n),wallNormal:(b,x,z)=>build.wallNormal(b,x,z),buildingOf:c=>build.buildingOf(c),
     nodes:(x,z,reach)=>pieces.instances(x,z,reach).map(n=>pieces.dress(n,null)),
     sooted(n) {if (!tinted.has(n.key)) fireHooks.tintNode(n,.5);},
     shrubs:(x,z,reach)=>plants()?.shrubs?.(x,z,reach) ?? [],
@@ -553,8 +590,9 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       b.hp-=b.full*.0026*(.3+f.k);
       if (u>.16 && !f.burst) {f.burst=true;build.windows(b,f.x,f.y+1,f.z,3.4);}
       // Up a storey, then through the roof.
-      if (u>.34 && !f.climbed && !f.up && b.height/b.floors*1.6<b.height+1) {f.climbed=true;fire.light({id:b.id+'/up'+f.id,type:'building',b,x:f.x,y:b.base+b.height/b.floors+.5,z:f.z,nx:f.nx,nz:f.nz,r:.4,size:2,burn:1,fuel:70,up:true},{by:f});}
-      if (u>.5 && f.up && !b.roofFire) {b.roofFire=true;const g=world.raycast?.(b.x,b.roof+9,b.z,0,-1,0,12+b.height,{posts:false,ground:false});if (g?.triangle) fire.bed({b,type:'roof',x:g.x,y:g.y-.1,z:g.z,length:Math.min(5,Math.sqrt(b.area)*.35),width:2.2,size:3,height:.3,fuel:70});}
+      if (u>.34 && !f.climbed && !f.up && b.height/b.floors*1.6<b.height+1) {f.climbed=true;climb(f);}
+      const through=[.45,.6,.75].findIndex((v,k)=>u>v && (b.roofFires ?? 0)===k);
+      if (f.up && through>=0 && burnThrough(f,b,through)) b.roofFires=through+1;
       if (b.hp<=0 && !b.gone) build.hurt(b,1,{x:f.x,y:f.y,z:f.z,weapon:'fire'});
     },
   };
@@ -580,7 +618,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       fire.light({id:`${b.id}/h${Math.round(h.x*3)},${Math.round(h.z*3)}`,type:'building',b,x:h.x-h.nx*.1,y:h.y-h.ry*.5,z:h.z-h.nz*.1,nx:h.nx,nz:h.nz,r:.4,size:Math.max(1.4,h.rx),burn:1,fuel:r(55,85)});
     },
     rubbleFire:(x,y,z,wood)=>fire.bed({x,y,z,length:r(1.8,3.2),width:r(1.4,2.6),size:2.2,height:.25,fuel:wood?r(50,80):r(30,50)}),
-    fireOut(b) {fire.dropFor(f=>f.b===b);},
+    fireFalls:(b,rest)=>fire.fallWith(b,rest),
   });
 
   // --- returning tiles --------------------------------------------------------------

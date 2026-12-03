@@ -212,11 +212,26 @@ function marinaDocks(tile,plan,known) {
 }
 
 /** Meshes, colliders and piles of one dock. Each tile builds the stretches whose middle it owns. */
+// Beside a fall or a lock a pier lies over two pools: it belongs to the one under most of it.
+const poolOf=levels=>{const s=levels.slice().sort((a,b)=>a-b);return s.at(-1)-s[0]>1?s[s.length>>1]:s.at(-1);};
+const topOf=(dock,top,ground)=>{const banks=dock.outer.map(([x,z])=>ground(x,z)+.07).sort((a,b)=>a-b);return Math.max(top,Math.min(banks[Math.floor(banks.length*.6)],top+1.2));};
+/** Height of the mapped pier that lies over the water at a point, or null: what is built on it stands there. */
+export function pierTop(tile,x,z) {
+  const plan=tile.water;
+  if (!plan || !tile.vectors?.decks?.length) return null;
+  const list=tile.pierTops ??=docksOf(tile).filter(d=>d.outer && d.mapped && d.probe?.length).map(d=>{
+    const ground=(a,b)=>plan.distance(a,b)<-.2?plan.bed(a,b,tile.height(a,b)):tile.height(a,b),levels=d.probe.map(p=>plan.level(p.x,p.z)).filter(Number.isFinite);
+    return levels.length?{d,y:topOf(d,poolOf(levels)+d.rise,ground)}:null;
+  }).filter(Boolean);
+  for (const {d,y} of list) if (insideShape(x,z,d)) return y;
+  return null;
+}
+
 export function assembleDock(dock,{tile,plan,build,put,collide}) {
   const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s,ground=(x,z)=>wet(x,z)?plan.bed(x,z,tile.height(x,z)):tile.height(x,z),wet=(x,z)=>plan.distance(x,z)<-.2;
   const colour=dock.style==='metal'?ALUMINIUM:dock.style==='concrete'?CONCRETE:CEDAR,pattern=PATTERN.planks;
   const level=(x,z)=>{const y=plan.level(x,z);return Number.isNaN(y)?ground(x,z)-.5:y;};
-  const levels=(dock.probe ?? []).map(p=>plan.level(p.x,p.z)).filter(Number.isFinite),water=levels.length?Math.max(...levels):level(dock.x+(dock.home?.dx ?? 0)*4,dock.z+(dock.home?.dz ?? 0)*4);
+  const levels=(dock.probe ?? []).map(p=>plan.level(p.x,p.z)).filter(Number.isFinite),water=levels.length?poolOf(levels):level(dock.x+(dock.home?.dx ?? 0)*4,dock.z+(dock.home?.dz ?? 0)*4);
   const top=water+dock.rise,id=dock.id;
   const strip=(points,width,close)=>{
     const list=samples(points,1.6),h=width/2,y=list.map(p=>Math.max(top,ground(p.x,p.z)+.07));
@@ -268,7 +283,7 @@ export function assembleDock(dock,{tile,plan,build,put,collide}) {
   }
   const [cx,cz]=centroid(dock.outer);
   if (!own(cx,cz)) return {top,water};
-  const banks=dock.outer.map(([x,z])=>ground(x,z)+.07).sort((a,b)=>a-b),y=Math.max(top,Math.min(banks[Math.floor(banks.length*.6)],top+1.2)),flat=[...dock.outer,...(dock.holes ?? []).flat()],starts=[];
+  const y=topOf(dock,top,ground),flat=[...dock.outer,...(dock.holes ?? []).flat()],starts=[];
   let at=dock.outer.length;
   for (const h of dock.holes ?? []) {starts.push(at);at+=h.length;}
   const tri=earcut(flat.flat(),starts),base=build.count;

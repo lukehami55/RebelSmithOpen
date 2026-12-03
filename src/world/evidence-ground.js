@@ -54,15 +54,21 @@ function split(h,[a,b]) {
   return a+at/BINS*(b-a);
 }
 
+const ramp=t=>Math.max(0,Math.min(1,t));
 /** Pure: summed histograms -> figures. */
 export function groundFigures(h,n,sum) {
-  const grey=quantile(h.grey,.3,VEG,14),all5=quantile(h.all,.05,VEG,20) ?? 0,paved=grey ?? all5,photo=n?sum/n:115;
+  const grey=quantile(h.grey,.3,VEG,14),all5=quantile(h.all,.05,VEG,20) ?? 0,paved0=grey ?? all5,photo=n?sum/n:115;
+  // In a yard what is coloured and smooth is earth and rust, no greener than the grey, and its deep shade, black in infrared, drags
+  // the low side of the grey far down. Then the grey's middle is pavement, and turf lies where the live ground of this picture says.
+  const live=quantile(h.live,.9,VEG,14) ?? .4,seen=quantile(h.turf,.66,VEG,14),mid=grey===null?paved0:Math.max(paved0,quantile(h.grey,.6,VEG,14));
+  const yard=seen===null || grey===null?0:(1-ramp((seen-quantile(h.grey,.8,VEG,14))/.12))*ramp((mid-paved0-.09)/.07);
+  const paved=paved0+(mid-paved0)*yard,turf=seen===null?null:seen+(Math.max(seen,paved+.75*(live-paved))-seen)*yard;
   const floor=n>40?Math.max(.07,Math.min(.2,split(h.all,VEG))):.12;
-  return {paved,turf:quantile(h.turf,.66,VEG,14) ?? Math.max(paved+.2,quantile(h.all,.8,VEG,20) ?? .25),
+  return {paved,turf:turf ?? Math.max(paved+.2,quantile(h.all,.8,VEG,20) ?? .25),
     light:quantile(h.lum,.6,[0,256],20) ?? 125,pave:quantile(h.pave,.5,[0,256],14) ?? 138,
     cast:Math.max(-.06,Math.min(.06,quantile(h.cast,.5,[-.16,.16],14) ?? 0)),fresh:quantile(h.fresh,.5,[-.3,.3],14) ?? .02,
     floor,photo,lawn:Math.max(Math.max(88,photo*.75),Math.min(165,quantile(h.lawn,.5,[0,256],14) ?? Math.max(90,Math.min(150,photo*.95)))),
-    bright:quantile(h.nir,.7,[0,256],14) ?? 150,full:Math.max(floor+.05,quantile(h.live,.9,VEG,14) ?? .4)};
+    bright:quantile(h.nir,.7,[0,256],14) ?? 150,full:Math.max(floor+.05,live)};
 }
 
 /** figures(x,z,out): continuous in position. cellsOf(bx,bz): where finished cells of a 512 m block are kept, or null. */

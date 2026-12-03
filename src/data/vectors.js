@@ -7,6 +7,7 @@ import {cropTag} from './crop-tags.js';
 import {airwayOf,wholeAirways} from './airways.js';
 import {readAddresses,readPlaces} from './places.js';
 import {loadSegments,readWays} from './roads.js';
+import {ashore} from './piers.js';
 import {openPitches,recreationTags} from './recreation-data.js';
 import {readSites} from './sites.js';
 
@@ -78,7 +79,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   const wideBox=geoBounds(padded.map((v,i)=>i<2?v-SITE_REACH:v+SITE_REACH),origin);
   const roadBox=geoBounds(padded.map((v,i)=>i<2?v-ROAD_REACH:v+ROAD_REACH),origin);
   const builtBox=geoBounds(padded.map((v,i)=>i<2?v-BUILT_REACH:v+BUILT_REACH),origin);
-  const fetched=await Promise.allSettled(themes.map(t=>t==='transportation'?loadSegments(source,padded,origin,owned===padded?geoBox:roadBox,context,{whole:owned!==padded}):
+  const fetched=await Promise.allSettled(themes.map(t=>t==='transportation'?loadSegments(source,padded,origin,owned===padded?geoBox:roadBox,context,{whole:owned!==padded || context.whole}):
     source.theme(t,t==='buildings'?builtBox:t==='places'?farBox:/base|open/.test(t)?wideBox:geoBox,context)));
   context.signal.throwIfAborted();
   const errors=fetched.flatMap((f,i)=>f.status==='rejected'?[`${themes[i]}: ${f.reason.message}`]:f.value.errors);
@@ -157,6 +158,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   out.busStops=wide.filter(f=>f.point && /^(bus_stop|bus_shelter)$/.test(f.kind));
   // So are piers and docks, stretch by stretch.
   out.decks=wide.filter(f=>f.profile==='deck' && f.type!==1 && overlaps(f.box ?? extent(f.points ?? f.outer),padded,8));
+  for (const k of ['roads','paths']) out[k]=ashore(out[k],out.decks,out.water);
   const {features,trees}=discoverLandmarks(layers[2],layers[3],owned,origin);
   bindWaterTowerFootprints(features,out.buildings,owned);
   // Business and address points, shared by every kit that needs a name or a frontage.

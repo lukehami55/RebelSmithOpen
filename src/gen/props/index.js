@@ -231,7 +231,8 @@ export function generateProps(tile) {
     const {x,z,dirX,dirZ}=f.door,spot=put.settle('mailbox.cluster',x+dirX*3-dirZ*2.6,z+dirZ*3+dirX*2.6,-dirZ,dirX,{yaw:Math.atan2(dirX,dirZ),max:4});
     if (spot && clear(spot[0],spot[1],1.5)) place('mailbox.cluster',spot,Math.atan2(dirX,dirZ),{},.35,1.4);
   }
-  for (const lamp of tile.parking.lamps) if (own(lamp.x,lamp.z)) {
+  // An aisle mapped through a lot takes the lamp that stood in it.
+  for (const lamp of tile.parking.lamps) if (own(lamp.x,lamp.z) && tile.surfaceAt(lamp.x,lamp.z)!=='road') {
     rows.add('lamp.lot',lamp.x,tile.height(lamp.x,lamp.z),lamp.z,lamp.yaw);
     put.pole(lamp.x,lamp.z,.25,8,'lamp');
   }

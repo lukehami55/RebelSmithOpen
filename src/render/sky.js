@@ -163,7 +163,7 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
       const cos=Math.cos(cell.e),a=cell.a-state.turn;
       d.set(cos*Math.cos(a),Math.sin(cell.e),cos*Math.sin(a));
       let rgb;
-      if (cell.e<0) rgb=[.2,.21,.17].map((g,k)=>g*(state.day+(1-state.day)*(state.away[k]*.5+state.zenith[k])*.9));
+      if (cell.e<0) rgb=[.255,.255,.21].map((g,k)=>g*(state.day+(1-state.day)*(state.away[k]*.5+state.zenith[k])*.9));
       else {
         const t=Math.max(0,Math.min(1,.5+.5*(Math.cos(a)*sx+Math.sin(a)*sz)/sl)),rise=Math.pow(Math.max(0,1-d.y),3.2);
         const cloud=(1-smooth(1.02,1.75,cell.p[2]/Math.max(cell.p[0],.01)))*smooth(.02,.16,d.y),body=Math.min(1.6,(cell.p[0]+cell.p[1]+cell.p[2])/3);

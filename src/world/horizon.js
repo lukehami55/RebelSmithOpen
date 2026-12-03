@@ -57,8 +57,10 @@ export class Horizon {
     this.coverTexture=new THREE.DataTexture(this.cover,CELLS,CELLS,THREE.RGBAFormat);
     this.coverTexture.magFilter=this.coverTexture.minFilter=THREE.NearestFilter;
     this.uniforms={finished:{value:this.coverTexture},coverOrigin:{value:new THREE.Vector2()}};
+    this.none=new THREE.DataTexture(new Uint8Array(4),1,1,THREE.RGBAFormat);
+    this.none.needsUpdate=true;
     this.origin=[0,0];
-    this.shared=[0,1].map(level=>({ribbon:this.plain(level,'shade'),block:this.plain(level,'color'),water:this.still(level)}));
+    this.shared=[0,1].map(level=>({ribbon:this.plain(level,'shade'),block:this.plain(level,'color'),bridge:this.plain(level,'color',true),water:this.still(level)}));
     world.onTile(()=>{this.dirty=true;});
     world.onHorizon=data=>this.queue.push(data);
     world.distant=this;
@@ -76,11 +78,13 @@ export class Horizon {
     program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vFar;uniform sampler2D finished;uniform vec2 coverOrigin;')
       .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>${HIDE(level)}`);
   }
-  plain(level,attribute) {
+  /** whole: hidden tile by tile by its index alone, never cut at their line, and dark after dark. */
+  plain(level,attribute,whole=false) {
     const material=new THREE.MeshLambertMaterial({vertexColors:attribute==='color',side:attribute==='shade'?THREE.DoubleSide:THREE.FrontSide,polygonOffset:attribute==='shade',polygonOffsetFactor:-1,polygonOffsetUnits:-2});
     material.onBeforeCompile=p=>{
       this.hide(p,level);
-      p.uniforms.uNight=env.uNight;
+      p.uniforms.uNight=whole?{value:0}:env.uNight;
+      if (whole) p.uniforms.finished={value:this.none};
       p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\n${attribute==='shade'?FAR_LAMPS:FAR_WINDOWS}`);
       if (attribute!=='shade') return;
       p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 shade;varying vec3 vShade;').replace('#include <begin_vertex>','#include <begin_vertex>\nvShade=shade;');
@@ -185,7 +189,7 @@ export class Horizon {
     this.pending.delete(data.key);
     if (data.error) {this.lastError=data.error;this.failed.set(data.key,(this.failed.get(data.key) ?? 0)+1);this.failedAt.set(data.key,performance.now());return;}
     this.failed.delete(data.key);
-    const {level,terrain,ribbons,water,blocks,cover,bounds,trees}=data.patch,group=new THREE.Group(),shared=this.shared[level];
+    const {level,terrain,ribbons,water,blocks,bridges=[],cover,bounds,trees}=data.patch,group=new THREE.Group(),shared=this.shared[level];
     group.matrixAutoUpdate=false;
     const add=(part,material,attributes={})=>{
       if (!part.index.length) return null;
@@ -209,12 +213,12 @@ export class Horizon {
     add(water,shared.water,{aTone:[water.tone,4]});
     // Buildings share one mesh per 512 m; its index leaves out tiles that are finished.
     const groups=new Map();
-    for (const b of blocks) {
-      const k=`${Math.floor(b.tx/2)},${Math.floor(b.tz/2)}`;
-      if (!groups.has(k)) groups.set(k,[]);
-      groups.get(k).push(b);
+    for (const [material,pieces] of [[shared.block,blocks],[shared.bridge,bridges]]) for (const b of pieces) {
+      const k=`${Math.floor(b.tx/2)},${Math.floor(b.tz/2)}`+(material===shared.bridge?' span':'');
+      if (!groups.has(k)) groups.set(k,{material,list:[]});
+      groups.get(k).list.push(b);
     }
-    const parts=[...groups.values()].map(list=>{
+    const parts=[...groups.values()].map(({material,list})=>{
       const total=list.reduce((n,b)=>n+b.position.length/3,0),position=new Float32Array(total*3),normal=new Int8Array(total*4),color=new Uint8Array(total*4),ranges=[];
       let at=0;
       for (const b of list) {
@@ -229,7 +233,7 @@ export class Horizon {
       g.setAttribute('color',new THREE.BufferAttribute(color,4,true));
       // The index changes as tiles arrive: it stays.
       shed(g).setIndex(new THREE.BufferAttribute(new Uint32Array(total),1));
-      const mesh=new THREE.Mesh(g,shared.block);
+      const mesh=new THREE.Mesh(g,material);
       mesh.matrixAutoUpdate=false;
       group.add(mesh);
       return {mesh,ranges,shown:null};

@@ -36,8 +36,10 @@ void wearSurface(vec3 p,vec2 e,vec4 w,bool glass,inout vec3 c,inout float rough,
   }
   if (w.w>.001) {
     float b=smoothstep(.0,.65,w.w+(n-.5)*.5);
-    vec3 soot=vec3(.011,.0105,.01)*(.5+fine),ash=vec3(.16,.15,.14)*(.6+.5*fine),rust=vec3(.15,.052,.02)*(.5+.8*fine);
-    vec3 burnt=mix(soot,mix(ash,rust,smoothstep(.4,.75,wearNoise(p*2.1+7.))),smoothstep(.45,.8,wearNoise(p*3.1)));
+    // Bare steel that has been red hot: dull brown running into grey over whole panels, black low down and where smoke lay.
+    float broad=wearNoise(p*vec3(.9,1.3,.7)+7.),streak=wearNoise(p*vec3(6.,1.2,6.));
+    vec3 burnt=mix(vec3(.082,.046,.03),vec3(.118,.11,.102),smoothstep(.15,.85,broad))*(.82+.2*fine+.16*streak);
+    burnt=mix(burnt,vec3(.016,.0155,.015),clamp(.62*smoothstep(1.05,.2,p.y)+.3*(n-.35),0.,.85));
     c=mix(c,glass?vec3(.004):burnt,b);
     rough=mix(rough,.95,b);metal*=1.-b;
   }
