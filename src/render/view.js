@@ -64,6 +64,15 @@ export function createView(canvas,settings,tier) {
       return pass;
     },
     apply(key,value) {if (key==='fov') {camera.fov=value;camera.updateProjectionMatrix();}},
+    /** Compiles what the scene holds without holding up the page; resolves when the driver is done. */
+    warm() {
+      const target=renderer.getRenderTarget();
+      // Programs differ by where they draw: compile for the buffer the frame will use.
+      if (composer) renderer.setRenderTarget(composer.inputBuffer);
+      const done=renderer.compileAsync(scene,camera);
+      renderer.setRenderTarget(target);
+      return done;
+    },
     render() {
       renderer.info.reset();
       if (composer) composer.render();
