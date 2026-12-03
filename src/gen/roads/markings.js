@@ -4,6 +4,8 @@ import {overlaps} from '../../data/geography.js';
 import {isMinor} from './network.js';
 import {neighbours} from './gores.js';
 import {laneOffsets} from './lanes.js';
+import {surfaceOf} from './joints.js';
+import {paintLines} from './sections.js';
 
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11];
 const LIFT=.013;
@@ -15,7 +17,7 @@ export class Paint {
   inside(x,z) {const [w,n,e,s]=this.bounds;return x>=w && x<e && z>=n && z<s;}
   vertex(x,z,c) {
     if (this.over) {
-      this.position.push(x,this.over(x,z)+LIFT+.015,z);
+      this.position.push(x,this.over(x,z)+LIFT+.03,z);
       this.n[0]=this.n[2]=0;this.n[1]=1;
     } else {
       this.position.push(x,this.level==='walk'?this.field.height(x,z)+.006:this.field.base(x,z)+LIFT,z);
@@ -47,7 +49,7 @@ export class Paint {
   }
   /** Convex polygon in a local frame: forward f, right r. */
   polygon(origin,dx,dz,shape,color) {
-    if (!this.inside(origin[0],origin[1])) return;
+    if (!this.inside(origin[0],origin[1]) || this.off?.(origin[0],origin[1])) return;
     const v=shape.map(([f,r])=>this.vertex(origin[0]+dx*f-dz*r,origin[1]+dz*f+dx*r,color));
     for (let i=2;i<v.length;i++) {
       const [a,b,c]=[shape[0],shape[i-1],shape[i]];
@@ -77,44 +79,25 @@ function arrow(paint,origin,dx,dz,turns) {
 }
 
 function edgeLines(paint,edge,s0,s1) {
-  const pts=edge.points,{forward,backward,width}=laneOffsets(edge);
-  if (edge.oneway) {
-    const left=forward[0]-width/2,right=forward.at(-1)+width/2;
-    for (let i=1;i<forward.length;i++) paint.dashes(pts,forward[i]-width/2,.11,WHITE,3.05,9.15,s0,s1);
-    if (edge.rank>=5 || edge.link) {
-      if (edge.half>2.6) paint.ribbon(pts,Math.max(left,-edge.half+.35),.11,YELLOW,s0,s1);
-      paint.ribbon(pts,Math.min(right,edge.half-(edge.curbed?.75:.45)),.11,WHITE,s0,s1);
-    }
-    return;
-  }
-  const quiet=edge.cls==='residential' || edge.cls==='living_street' || edge.cls==='unclassified' && !edge.rural;
-  if (quiet || edge.half<2.9) return;
-  if (edge.centre) {
-    // Shared turn lane: solid outside, broken inside, arrows facing both ways.
-    const c=edge.centre/2,end=Math.min(s1,edge.length);
-    for (const side of [-1,1]) {
-      paint.ribbon(pts,side*c,.11,YELLOW,s0,s1);
-      paint.dashes(pts,side*(c-.22),.11,YELLOW,3.05,9.15,s0,s1);
-    }
-    for (let d=s0+46;d<end-46;d+=92) for (const sign of [1,-1]) {
-      const p=pointAt(pts,d+sign*3.4);
-      arrow(paint,[p.x,p.z],p.dx*sign,p.dz*sign,'l');
-    }
-  } else if (edge.rural && edge.rank<=5) paint.dashes(pts,0,.11,YELLOW,3.05,9.15,s0,s1);
-  else for (const o of [-.13,.13]) paint.ribbon(pts,o,.11,YELLOW,s0,s1);
-  for (const [list,sign] of [[forward,1],[backward,-1]]) {
-    for (let i=1;i<list.length;i++) paint.dashes(pts,sign*(list[i]-width/2),.11,WHITE,3.05,9.15,s0,s1);
-    const edgeLine=list.at(-1)+width/2;
-    if (edge.rural || edge.half-edgeLine>.75) paint.ribbon(pts,sign*Math.min(edgeLine,edge.half-.35),.11,WHITE,s0,s1);
+  paintLines(paint,edge,s0,s1);
+  if (!edge.centre || edge.oneway) return;
+  // Arrows facing both ways in a shared turn lane.
+  const end=Math.min(s1,edge.length);
+  for (let d=s0+46;d<end-46;d+=92) for (const sign of [1,-1]) {
+    const p=pointAt(edge.points,d+sign*3.4);
+    arrow(paint,[p.x,p.z],p.dx*sign,p.dz*sign,'l');
   }
 }
 
 export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures=null) {
-  const paint=new Paint(bounds,field);
+  const paint=new Paint(bounds,field),paved=structures?.paved ?? (()=>false);
+  // Nothing is painted where the pavement gave way to something else.
+  const off=(x,z)=>!/^(road|parking|driveway|hard|gravel|dirt|curb)$/.test(surfaceAt(x,z)) && !paved(x,z);
   for (const edge of network.edges) {
     if (isMinor(edge) || edge.bridge && !structures?.has(edge) || edge.unpaved || !overlaps(edge.box,bounds,edge.half+2)) continue;
     paint.covered=edge.oneway?neighbours(edge,network.edges):null;
-    paint.over=edge.bridge?(x,z)=>structures.height(edge,x,z):null;
+    paint.over=surfaceOf(edge,structures,field);
+    paint.off=edge.bridge?null:off;
     const armAt=(node,end)=>controls.get(node.key)?.arms.find(a=>a.edge===edge && a.end===end);
     const A=armAt(edge.a,'a'),B=armAt(edge.b,'b');
     if (A?.inner || B?.inner) continue;
@@ -152,7 +135,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       }
     }
   }
-  paint.over=paint.covered=null;
+  paint.over=paint.covered=paint.off=null;
   // Tooled joints in mapped concrete walks.
   paint.level='walk';
   for (const path of vectors.paths) {

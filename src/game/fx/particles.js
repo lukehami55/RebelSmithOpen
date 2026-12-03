@@ -46,7 +46,7 @@ void main(){
   if(front.w>0.)gl_Position.z=front.z/front.w*gl_Position.w;
 }`;
 const VOLUME=/* glsl */`
-uniform sampler2D map;uniform vec3 uLight;uniform vec3 uSunTint;uniform vec3 uSunView;
+uniform sampler2D map;uniform vec3 uLight;uniform vec3 uSunTint;uniform vec3 uSunView;uniform float uDark;
 varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying float vNear;varying vec2 vTurn;
 #include <common>
 vec3 ramp(float t){
@@ -79,7 +79,7 @@ void main(){
   } else {
     vec2 drift=vec2(0.,-vLife.z*.06);
     float n=texture2D(map,uv*.5+sd+drift).r,m=texture2D(map,uv*1.15+sd.yx+drift*1.7).g;
-    float puff=(1.-r*r)*1.35+(n-.5)*1.7+(m-.5)*.8-u*u*.5;
+    float puff=(1.-r*r)*1.2+(n-.5)*2.3+(m-.5)*1.15-u*u*.5;
     float dens=smoothstep(.12,.95,puff)*smoothstep(1.,.72,r);
     a=dens*vColor.a;
     // Lit like a lump of cotton: round normal, roughened, sun from its side.
@@ -91,7 +91,10 @@ void main(){
       float t=heat*(1.-smoothstep(0.,.8,u)*1.1)-r*.34+(n-.5)*1.25+(m-.5)*.6;
       c=mix(c,ramp(t),smoothstep(.1,.42,t));
       a=min(1.,a*(1.+smoothstep(.2,.6,t)));
-    } else if(heat>.0) c+=vec3(1.4,.38,.06)*heat*(1.-u)*smoothstep(.35,-.9,q.y)*(.5+n);
+    } else if(heat>.0){ // lit from below by the fire it left, and only while it is close to it
+      float under=smoothstep(.5,-.8,q.x*vTurn.y+q.y*vTurn.x)*(.45+.55*dens);
+      c+=vec3(.95,.34,.085)*heat*exp(-u*6.5)*under*under*(.35+.65*m)*mix(.22,.8,uDark);
+    }
   }
   a*=vNear;
   if(a<.004)discard;
@@ -201,10 +204,10 @@ function layer(scene,capacity,additive,uniforms) {
 }
 
 export function createParticles(scene,{detail=1}={}) {
-  const map={value:noiseTexture()},uLight={value:new THREE.Color(.95,.97,1)},uSunTint={value:new THREE.Color(1,.95,.86)},uSunView={value:new THREE.Vector3(0,1,0)};
-  const smoke=layer(scene,Math.round(1250*detail),false,{map,uLight,uSunTint,uSunView}),fire=layer(scene,Math.round(800*detail),true,{map});
+  const map={value:noiseTexture()},uLight={value:new THREE.Color(.95,.97,1)},uSunTint={value:new THREE.Color(1,.95,.86)},uSunView={value:new THREE.Vector3(0,1,0)},uDark={value:0},wind={x:1.5,z:.8};
+  const smoke=layer(scene,Math.round(1250*detail),false,{map,uLight,uSunTint,uSunView,uDark}),fire=layer(scene,Math.round(800*detail),true,{map});
   let clock=0;
-  return {smoke:smoke.emit,fire:fire.emit,volume:smoke.emit,light:uLight.value,
+  return {map,wind,smoke:smoke.emit,fire:fire.emit,volume:smoke.emit,light:uLight.value,
     flame(o) {o.kind=FLAME;smoke.emit(o);},
     ball(o) {o.kind=BALL;smoke.emit(o);},
     drop(o) {o.kind=DROP;smoke.emit(o);},
@@ -214,7 +217,8 @@ export function createParticles(scene,{detail=1}={}) {
       uLight.value.setRGB(.5*day+.022,.53*day+.026,.58*day+.036);
       uSunTint.value.copy(env.uSunColor.value).multiplyScalar(.62*day+.02);
       uSunView.value.copy(env.uSun.value).transformDirection(camera.matrixWorldInverse);
-      const wx=1.5+Math.sin(clock*.13)*.5,wz=.8+Math.sin(clock*.09+1)*.5;
+      uDark.value=night;
+      const wx=wind.x=1.5+Math.sin(clock*.13)*.5,wz=wind.z=.8+Math.sin(clock*.09+1)*.5;
       smoke.update(dt,camera,wx,wz);fire.update(dt,camera,wx,wz);
     },
     get live() {return smoke.live+fire.live;},

@@ -5,8 +5,15 @@ for (const c of [7,18]) NOISE[c]=1;
 
 /** Points inside `box` from decoded nodes: {n,x,z,y,cls,rn,nr}. y is in file units until `applyDatum`. */
 export function gatherPoints(decoded,frame,box) {
+  // Only the points of the window: the files hold many times as many.
   let capacity=0;
-  for (const node of decoded) capacity+=node.count;
+  for (const node of decoded) {
+    const x0=frame.toX(node.x0),z0=frame.toZ(node.y0),ix=1/frame.kx,iz=1/frame.kz;
+    for (let i=0;i<node.count;i++) {
+      const x=x0+node.dx[i]*ix,z=z0+node.dy[i]*iz;
+      if (!(x<box[0] || x>=box[2] || z<box[1] || z>=box[3] || NOISE[node.cls[i]])) capacity++;
+    }
+  }
   const out={n:0,x:new Float32Array(capacity),z:new Float32Array(capacity),y:new Float32Array(capacity),
     cls:new Uint8Array(capacity),rn:new Uint8Array(capacity),nr:new Uint8Array(capacity)};
   let n=0;

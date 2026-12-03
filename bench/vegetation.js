@@ -46,7 +46,21 @@ async function start() {
     renderer.render(scene,camera);
   }
   const gl=renderer.getContext();
-  window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame,ready:true,
+  // Edges are coverage, not cut: a black and a white ground behind the plant tell how much of each pixel it fills.
+function seen(px,w,H) {
+  const white=new Uint8Array(px.length);
+  renderer.toneMapping=THREE.LinearToneMapping; // the film curve would clip a colour before it is compared
+  renderer.setClearColor(0xffffff,1);frame();gl.readPixels(0,0,w,H,gl.RGBA,gl.UNSIGNED_BYTE,white);
+  renderer.setClearColor(0x000000,1);frame();gl.readPixels(0,0,w,H,gl.RGBA,gl.UNSIGNED_BYTE,px);
+  let n=0,R=0,G=0,B=0;
+  for (let k=0;k<px.length;k+=4) {
+    const a=1-(white[k+1]-px[k+1])/255;
+    if (a<.02) continue;
+    n+=a;R+=a*(px[k]/255/a)**2.2;G+=a*(px[k+1]/255/a)**2.2;B+=a*(px[k+2]/255/a)**2.2;
+  }
+  return {cover:n/(H*H),rgb:n?[R/n,G/n,B/n]:[0,0,0]};
+}
+window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame,ready:true,
     pose({x,y,z,tx,ty,tz,fov=60}) {
       const base=world.height(x,z);
       camera.fov=fov;camera.updateProjectionMatrix();
@@ -87,11 +101,7 @@ async function start() {
         camera.fov=2*Math.atan(span*.56/d)*180/Math.PI;camera.updateProjectionMatrix();
         camera.position.set(Math.cos(azimuth)*Math.cos(elevation)*d,h/2+Math.sin(elevation)*d,Math.sin(azimuth)*Math.cos(elevation)*d);
         camera.lookAt(0,h/2,0);
-        frame();
-        gl.readPixels(0,0,w,H,gl.RGBA,gl.UNSIGNED_BYTE,px);
-        let n=0,R=0,G=0,B=0;
-        for (let k=0;k<px.length;k+=4) if (!(px[k]>240 && px[k+1]<20 && px[k+2]>240)) {n++;R+=(px[k]/255)**2.2;G+=(px[k+1]/255)**2.2;B+=(px[k+2]/255)**2.2;}
-        out[t]={cover:n/(H*H),rgb:[R/n,G/n,B/n]};
+        out[t]=seen(px,w,H);
       }
       hide.forEach(c=>{c.visible=true;});
       [scene.background,scene.fog]=saved;
@@ -110,11 +120,8 @@ async function start() {
         camera.fov=2*Math.atan(Math.max(h,r*2.4)*.56/d)*180/Math.PI;camera.updateProjectionMatrix();
         camera.position.set(Math.cos(azimuth)*d,h*.5,Math.sin(azimuth)*d);
         camera.lookAt(0,h/2,0);
-        frame();
-        gl.readPixels(0,0,w,H,gl.RGBA,gl.UNSIGNED_BYTE,px);
-        let n=0,l=0;
-        for (let k=0;k<px.length;k+=4) if (!(px[k]>240 && px[k+1]<20 && px[k+2]>240)) {n++;l+=(px[k]/255)**2.2*.3+(px[k+1]/255)**2.2*.59+(px[k+2]/255)**2.2*.11;}
-        out.push({d,cover:n/(H*H),lum:n?l/n:0});
+        const {cover,rgb}=seen(px,w,H);
+        out.push({d,cover,lum:cover?rgb[0]*.3+rgb[1]*.59+rgb[2]*.11:0});
       }
       hide.forEach(c=>{c.visible=true;});
       [scene.background,scene.fog]=saved;

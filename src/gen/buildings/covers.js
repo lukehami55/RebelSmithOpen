@@ -25,7 +25,7 @@ export function coverFrame(p) {
 export function coversOf(plans,tile) {
   const out=[];
   for (const p of plans) {
-    if (p.kind!=='canopy' || (p.b.minHeight ?? 0)>6) continue;
+    if (p.kind!=='canopy' || p.slips || (p.b.minHeight ?? 0)>6) continue;
     const kind=p.fuel?'fuel':p.f.area>60?'shelter':'carport',{posts,islands}=coverFrame(p);
     let hi=-Infinity;
     for (const [x,z] of p.reg.ring) hi=Math.max(hi,tile.rawHeight?.(x,z) ?? 0);

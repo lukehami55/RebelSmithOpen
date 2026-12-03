@@ -107,4 +107,11 @@ export function extent(ring) {
   return output;
 }
 export const overlaps = (a,b,pad=0) => a[0]<b[2]+pad && a[1]<b[3]+pad && a[2]>b[0]-pad && a[3]>b[1]-pad;
+/** Might a map feature reach into bounds? Answers from its box alone; see upstream-geo.js. */
+export function reaches(f,bounds,origin,pad=0) {
+  const g=f.geo;
+  if (!g) return true;
+  const [w,s]=toWorld(g[0],g[1],origin),[e,n]=toWorld(g[2],g[3],origin);
+  return w<bounds[2]+pad && n<bounds[3]+pad && e>bounds[0]-pad && s>bounds[1]-pad;
+}
 export const contains = (b,x,z) => x>=b[0] && z>=b[1] && x<b[2] && z<b[3];

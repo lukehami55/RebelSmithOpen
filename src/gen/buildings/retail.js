@@ -1,4 +1,4 @@
-// Strip centres, big boxes, pads, main-street blocks.
+// Strip centres, big boxes, pads. Main-street blocks are in mainstreet.js.
 import {ringEdges,wallQuad,facadeQuad,courtyards,flatRoof,copingEdge,rooftopUnits,roofBox} from './flat.js';
 import {pane,OPEN} from './openings.js';
 import {box,polygon} from './mesh.js';
@@ -11,12 +11,11 @@ import {emitPitch,measuredPitch,raisedDecks,wallTop} from './massroof.js';
 import {shopWall,soleFront,driveWindow,tenantSign,tenantsOn} from './shopfront.js';
 import {recipeById} from '../brands/catalogue.js';
 import {mansard,sign,stripes,readable,hex} from '../brands/pieces.js';
-import {placeSiteSign} from '../brands/site-sign.js';
 
 export function buildRetail(sink,p,tile,ctx) {
   const {random,reg,seed,kind}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),r=p.brand?recipeById(p.brand):null;
   const floor=groundAtFront(tile,edges,g)+.06,form=r?p.finish.form:'',skirt=form==='mansard';
-  const measured=kind==='mainstreet' || skirt?null:measuredPitch(p,floor),pitch=form==='parapet' && p.obs?.flat!==false?null:measured,full=wallTop(p,floor,3.6);
+  const measured=skirt?null:measuredPitch(p,floor),pitch=form==='parapet' && p.obs?.flat!==false?null:measured,full=wallTop(p,floor,3.6);
   // A skirt stands on the walls: what the survey calls the eave, or about three metres.
   const high=p.obs?.good?p.obs.ground+Math.max(p.obs.ridge,p.obs.p95 ?? 0)-floor:Math.max(5,full-floor),eave=Math.max(2.7,Math.min(3.5,p.obs?.good && p.obs.eave>2.4?p.obs.ground+p.obs.eave-floor+.15:3));
   const top=skirt?floor+eave:pitch?floor+pitch.eave:full,parapet=kind==='bigbox'?1:.75,roofY=top-parapet;
@@ -39,10 +38,9 @@ export function buildRetail(sink,p,tile,ctx) {
     const grade=s=>{const [x,z]=e.at(s,.4);return tile.height(x,z);},o={floor,top,roofY,pal,random,seed,kind,pitch,grade,form,high};
     const front=e.role==='front' && e.len>4.2,visibleSide=e.role==='side' && e.len>4 && (kind==='pad' || kind==='retail') && (p.lots?.[e.side] ?? 0)>.1;
     const shop=front || visibleSide;
-    if (!pitch && !skirt && !shop && kind!=='mainstreet' && kind!=='bigbox') copingEdge(sink,e,top,pal.coping);
+    if (!pitch && !skirt && !shop && kind!=='bigbox') copingEdge(sink,e,top,pal.coping);
     plinth(sink,e,tile,base,floor,kind==='bigbox'?WALL.block:pal.base?.code ?? pal.code,pal.base?.colour ?? pal.wall,seed,top);
-    if (kind==='mainstreet' && e.role==='front') mainStreetFront(sink,p,e,edges,o);
-    else if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
+    if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
     else if (shop && r?.bays && front) serviceBays(sink,p,e,{...o,r});
     else if (shop && sole) soleFront(sink,p,e,{...o,primary:front && e===main,ground:Math.min(floor,grade(e.len/2))});
     else if (shop) shopWall(sink,p,e,edges,{...o,primary:front});
@@ -50,7 +48,6 @@ export function buildRetail(sink,p,tile,ctx) {
     if (e===drive) driveWindow(sink,p,e,{...o,tile});
   }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:skirt?deck+.8:top,kind:'building'});
-  if (kind!=='mainstreet') placeSiteSign(sink,p,tile,ctx);
   return {floor,top};
 }
 /** Oil and tyre shops: a row of service doors and an office. */
@@ -113,7 +110,7 @@ export function backWall(sink,p,e,{floor,top,pal,random,seed,grade,kind}) {
   }
 }
 
-function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
+export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
   const r=p.brand?recipeById(p.brand):null,code=r?pal.code:pal.code===WALL.brick?WALL.block:WALL.tilt,H=top-floor,low=floor+Math.min(1.2,H*.15),hi=top-Math.min(1.6,H*.18);
   wallQuad(sink,e,0,e.len,floor,low,pal.base?.code ?? code,pal.base?.colour ?? scale(pal.wall,.72),seed,{top,floor});
   wallQuad(sink,e,0,e.len,low,hi,code,pal.wall,seed,{top,floor});
@@ -172,34 +169,4 @@ export function docks(sink,p,e,{floor,top,pal,random,seed,grade,share=.5}) {
   if (s<e.len-.8) pane(sink,e.F,s,floor+.02,1,2.12,OPEN.service,scale(pal.wall,.5),seed,.05);
 }
 
-// Two- and three-storey brick commercial fronts on the sidewalk.
-function mainStreetFront(sink,p,e,edges,{floor,top,pal,random,seed}) {
-  const upper=p.massing.storeys-1,head=floor+3.5,{brick,code,colour}=p.finish.front;
-  const shown=p.biz?.tenants.length ?? 0,n=Math.max(1,Math.min(Math.max(1,Math.floor(e.len/4.5)),Math.max(shown,Math.round(e.len/7.5)))),w=e.len/n,held=new Map(tenantsOn(p,e,edges,n).map(q=>[q.i,q.item]));
-  for (let i=0;i<n;i++) {
-    const s0=w*i,s1=w*(i+1),pier=.4,t=held.get(i),br=t?.brand?recipeById(t.brand):null;
-    wallQuad(sink,e,s0,s1,floor,head,code,colour,seed,{top,floor});
-    const dw=Math.min(1.5,w*.3),ds=(s0+s1)/2;
-    if (e.len>3) {
-      pane(sink,e.F,ds,floor+.02,dw,head-floor-.5,OPEN.entrance,pal.frame,seed+i&255,.3);
-      for (const k of [-1,1]) {
-        const gw=(w-2*pier-dw)/2-.06;
-        if (gw>.4) pane(sink,e.F,ds+k*(dw/2+.06+gw/2),floor+.45,gw,head-floor-.93,OPEN.store,pal.frame,seed+i*5&255,.2);
-      }
-    }
-    box(sink.buf('bldgTrim'),e.F,s0+pier*.6,s1-pier*.6,head-.48,head+.22,0,.12,br?.panel?hex(br.panel):mix(pal.accent,[.05,.05,.05],.4),[FINISH.paint,0],'b');
-    const name=t?br?.text || t.text:n===1?ownName(p):'';
-    if (name) lettering(sink,e.F,(s0+s1)/2,head-.3,.36,name,br?.panel?hex(br.ink):[.8,.77,.68],w*.8,.14);
-    if (random()<.5) awning(sink,e,s0+pier,s1-pier,head-.75,br?.awning?hex(br.awning):pal.accent);
-  }
-  if (upper>0 && top-head>2.4) facadeQuad(sink,e,0,e.len,head,top-.9,{floorH:(top-.9-head)/upper,bay:2.4,style:0+(brick?16:0),colour,seed});
-  else wallQuad(sink,e,0,e.len,head,top-.9,code,colour,seed,{top,floor});
-  wallQuad(sink,e,0,e.len,top-.9,top,code,colour,seed,{top,floor});
-  const b=sink.buf('bldgTrim','all',false),x=[FINISH.paint,0],c=mix(colour,[.6,.56,.5],.45);
-  box(b,e.F,-.05,e.len+.05,top-.5,top+.02,0,.28,c,x,'b');
-  box(b,e.F,0,e.len,top-.62,top-.5,0,.15,c,x,'b');
-  const m=Math.round(e.len/.55);
-  const fine=sink.near('bldgTrim',FADE.fine);
-  for (let i=0;i<m;i++) box(fine,e.F,(i+.5)*e.len/m-.07,(i+.5)*e.len/m+.07,top-.72,top-.5,0,.22,c,[FINISH.paint,FADE.fine],'bu');
-}
 export {ringArea,roofBox};

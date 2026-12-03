@@ -5,6 +5,7 @@ import {hashPoint} from '../../core/rng.js';
 import {areaOf,insideRing,insideShape,lineDistance,rectFrame} from '../recreation/geometry.js';
 import {components,patch} from '../recreation/evidence.js';
 import {colourClass,lightness} from '../recreation/palette.js';
+import {pixelReader} from '../ground/pixels.js';
 
 const HOUSE=/^(house|mobilehome|rowhouse|townhouse)$/;
 const ROAD_HALF={motorway:12,trunk:9,primary:8,secondary:7,tertiary:5.5,residential:4.3,unclassified:4,living_street:3.5,service:2.4,unknown:2};
@@ -45,11 +46,12 @@ function nearestRoad(tile,x,z) {
 
 /** One lookup for everything a yard stops at. */
 export function blockerIndex(tile,regions=[]) {
-  const CELL=24,bins=new Map(),add=(kind,box,data)=>{
-    for (let j=Math.floor(box[1]/CELL);j<=Math.floor(box[3]/CELL);j++) for (let i=Math.floor(box[0]/CELL);i<=Math.floor(box[2]/CELL);i++) {
-      const k=`${i},${j}`;
-      if (!bins.has(k)) bins.set(k,[]);
-      bins.get(k).push({kind,box,data});
+  // No yard is looked at further out than this: a lake or a railway goes on past it.
+  const CELL=24,bins=new Map(),key=(i,j)=>(i+32768)*65536+j+32768,[W,N,E,S]=tile.bounds.map((v,i)=>Math.floor((i<2?v-384:v+384)/CELL)),add=(kind,box,data)=>{
+    const e={kind,box,data};
+    for (let j=Math.max(N,Math.floor(box[1]/CELL)),j1=Math.min(S,Math.floor(box[3]/CELL));j<=j1;j++) for (let i=Math.max(W,Math.floor(box[0]/CELL)),i1=Math.min(E,Math.floor(box[2]/CELL));i<=i1;i++) {
+      const k=key(i,j),list=bins.get(k);
+      if (list) list.push(e);else bins.set(k,[e]);
     }
   };
   const v=tile.vectors,near=p=>overlaps(p.box,tile.padded);
@@ -60,7 +62,7 @@ export function blockerIndex(tile,regions=[]) {
   for (const list of [v.water,v.pitches,v.parking,v.playgrounds,v.golf.filter(g=>/^(green|bunker|fairway|tee)$/.test(g.kind))]) for (const p of list) if (near(p)) add('edge',p.box,p);
   for (const g of regions) {let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;for (const [x,z] of g.outer) {x0=Math.min(x0,x);z0=Math.min(z0,z);x1=Math.max(x1,x);z1=Math.max(z1,z);}add('edge',[x0,z0,x1,z1],g);}
   return (x,z,skip=null)=>{
-    for (const e of bins.get(`${Math.floor(x/CELL)},${Math.floor(z/CELL)}`) ?? []) {
+    for (const e of bins.get(key(Math.floor(x/CELL),Math.floor(z/CELL))) ?? []) {
       if (x<e.box[0] || x>e.box[2] || z<e.box[1] || z>e.box[3]) continue;
       if (e.kind==='road' || e.kind==='path') {if (lineDistance(x,z,e.data.points)<e.data.h) return e;}
       else if (e.data!==skip && insideRing(x,z,e.data.outer)) return e;
@@ -98,12 +100,13 @@ export function readLots(houses,blocked) {
 /** Blue water in yards: [{x,z,ux,uz,long,short,area,fill,l}] */
 export function detectPools(tile) {
   if (!tile.imagery) return [];
-  const [w,n,e,s]=tile.bounds.map((v,i)=>i<2?v-14:v+14),step=.7,cols=Math.round((e-w)/step),rows=Math.round((s-n)/step),mask=new Uint8Array(cols*rows),lum=new Float32Array(cols*rows),c=[0,0,0];
+  const [w,n,e,s]=tile.bounds.map((v,i)=>i<2?v-14:v+14),step=.7,cols=Math.round((e-w)/step),rows=Math.round((s-n)/step),mask=new Uint8Array(cols*rows),lum=new Float32Array(cols*rows),p=pixelReader(tile.imagery),c=[0,0,0];
   for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
     const x=w+(i+.5)*step,z=n+(j+.5)*step;
-    if (!tile.imagery.color(x,z,c)) continue;
-    const [r,g,b]=c;
+    if (!p.colour(x,z)) continue;
+    const {r,g,b}=p;
     if (b<84 || b-r<27 || g-r<13) continue;
+    c[0]=r;c[1]=g;c[2]=b;
     // Water swallows infrared; blue roofs, tarps and cars do not.
     const v=tile.imagery.ndvi(x,z);
     // Infrared is stretched differently from survey to survey, so unmistakable pool colour asks less of it.

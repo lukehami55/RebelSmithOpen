@@ -286,7 +286,7 @@ export function createCar(spec=CAR) {
     const wl=Math.hypot(s.wx,s.wy,s.wz);
     if (wl>7) {s.wx*=7/wl;s.wy*=7/wl;s.wz*=7/wl;}
     // Static friction: a stopped, braked car stays put, also on a hill.
-    if (grounded===4 && s.speed<.14 && s.throttle<.02 && s.brake>.1 && wl<.15) {s.vx=0;s.vz=0;s.wy=0;}
+    if (grounded>2 && s.speed<.16 && s.throttle<.02 && s.brake>.1 && wl<.15) {s.vx=0;s.vz=0;s.wy=0;}
     // Bottomed out: the ground stops the body, whatever the speed of the fall.
     if (sunk>0) {
       const vn=s.vx*snx+s.vy*sny+s.vz*snz;

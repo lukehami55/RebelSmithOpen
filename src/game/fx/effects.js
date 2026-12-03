@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {createParticles} from './particles.js';
 import {createSkids,createDecals} from './marks.js';
 import {createDebris} from './debris.js';
+import {createFlames} from './flames.js';
 import {createGlow} from './glow.js';
 import {createTracers} from './tracers.js';
 import {surfaceOf} from '../physics/surfaces.js';
@@ -15,7 +16,7 @@ export const dustColor=name=>DUST[name] ?? [.55,.54,.52];
 
 export function createEffects(scene,world,{detail=1,lights=false}={}) {
   const R=rng(4242),r=(a,b)=>a+R()*(b-a);
-  const particles=createParticles(scene,{detail}),skids=createSkids(scene),decals=createDecals(scene,{detail:Math.min(1.3,detail)}),glow=createGlow(scene,{light:lights}),tracers=createTracers(scene);
+  const particles=createParticles(scene,{detail}),skids=createSkids(scene),decals=createDecals(scene,{detail:Math.min(1.3,detail)}),glow=createGlow(scene,{light:lights}),tracers=createTracers(scene),flames=createFlames(scene,particles.map,{detail});
   const debris=createDebris(scene,(x,z,y)=>world.groundAt(x,z,y),{detail,
     onTrail(d) {
       puff({x:d.p.x,y:d.p.y,z:d.p.z,vx:d.v.x*.1,vy:.4,vz:d.v.z*.1,size:.3,sizeEnd:r(.9,1.4),r:.07,g:.066,b:.062,alpha:.34,life:r(.7,1.3),drag:1.5,heat:.5,weak:true});
@@ -26,7 +27,7 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
   const reset=()=>{for (const k in o) delete o[k];return o;};
   const puff=p=>particles.smoke(Object.assign(reset(),p)),spark=p=>particles.fire(Object.assign(reset(),p)),ball=p=>particles.ball(Object.assign(reset(),p));
   function tongue(x,y,z,size,heat,vx=0,vy=1.2,vz=0,life=.6) {
-    particles.flame(Object.assign(reset(),{x,y:y+size*.3,z,vx,vy,vz,size,sizeEnd:size*.75,heat,alpha:1,life:life*r(.8,1.25),drag:.4,lift:1.2,fadeIn:.12,weak:true}));
+    particles.ball(Object.assign(reset(),{x,y:y+size*.15,z,vx,vy,vz,size:size*.55,sizeEnd:size*.8,r:.05,g:.046,b:.043,r2:.1,g2:.096,b2:.092,heat:.8*heat,alpha:.75,life:life*r(.7,1.1),drag:.8,lift:1.2,fadeIn:.06,spin:r(-2,2),weak:true}));
   }
   const far=(x,y,z)=>Math.hypot(x-eye.x,y-eye.y,z-eye.z);
   const thin=d=>clamp(1.35-d/170,.22,1);
@@ -39,7 +40,7 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
   const drops=(x,y,z,k,nx=0,nz=0)=>{for (let i=0;i<14*k;i++) {const a=R()*6.283,s=r(.4,2.6)*Math.sqrt(k);particles.drop(Object.assign(reset(),{x:x+r(-.2,.2),y,z:z+r(-.2,.2),vx:Math.cos(a)*s+nx,vy:r(1.2,4.2)*Math.sqrt(k),vz:Math.sin(a)*s+nz,size:r(.04,.12),sizeEnd:.03,r:.75,g:.82,b:.86,alpha:.75,life:r(.5,.95),lift:-9.8,stretch:.12,floor:y-.05,weak:true}));}};
 
   const fx={
-    particles,skids,decals,debris,glow,smoke:puff,
+    particles,skids,decals,debris,glow,flames,smoke:puff,
     get eye() {return eye;},
     tyreSmoke(x,y,z,vxx,vzz,k,surface) {
       const s=surfaceOf(surface);
@@ -101,7 +102,7 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
     explosion(x,y,z,size,{kind='ground',surface='road',nx=0,ny=1,nz=0,vx=0,vz=0}={}) {
       const s=size,ground=world.groundAt(x,z,y+2),gy=ground?ground.y:y,d=far(x,y,z),q=thin(d*.6),fuel=kind==='fuel',low=y-gy<s;
       spark({x,y:y+.4,z,size:s*1.3,sizeEnd:s*2.6,r:3.2,g:2.5,b:1.6,alpha:1,life:.09,fadeIn:.001,core:1});
-      glow.flash(x,y+1,z,s*4.2,fuel?.9:.5,[1,.62,.28],3.2);
+      glow.flash(x,y+1,z,s*3,fuel?.9:.5,[1,.62,.28],3.2);
       glow.shock(x,low?gy+.5:y,z,s);
       // Fireball: a hot core that rolls up and goes to smoke.
       for (let k=0,n=Math.round((fuel?20:13)*q);k<n;k++) {
@@ -130,26 +131,27 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
         debris.piece(R()<.6?'chunk':'brick',{x,y:y+.4,z,vx:Math.cos(a)*Math.cos(e)*sp+nx*4,vy:Math.sin(e)*sp+ny*2,vz:Math.sin(a)*Math.cos(e)*sp+nz*4,size:[r(.06,.22),r(.05,.14),r(.06,.2)],color:k%2?c:[.05,.048,.046],life:r(6,14),trail:R()<.18?r(.5,1.4):0},R);
       }
       for (let k=0,n=Math.round(30*q);k<n;k++) {const a=R()*6.283,e=r(.05,1.45),sp=r(8,28)*Math.sqrt(s/6);spark({x,y:y+.4,z,vx:Math.cos(a)*Math.cos(e)*sp,vy:Math.sin(e)*sp,vz:Math.sin(a)*Math.cos(e)*sp,size:.07,sizeEnd:.02,r:3.2,g:1.7,b:.45,r2:2,g2:.4,b2:.05,life:r(.5,1.6),lift:-9.8,drag:.7,fadeIn:.01,stretch:.3,weak:true});}
-      if (ground && y-gy<s*.8 && ground.surface!=='water') decals.add('scorch',x,gy,z,ground.nx,ground.ny,ground.nz,s*(fuel?1.9:1.5),R()*6.3,{lift:.03});
+      if (ground && y-gy<s*.8 && ground.surface!=='water') decals.add('scorch',x,gy,z,ground.nx,ground.ny,ground.nz,s*(fuel?1.7:1.15),R()*6.3,{lift:.03});
       if (ground?.surface==='water') drops(x,gy,z,6);
     },
-    /** A standing fire over an area, each frame. k 0..1 its strength. */
-    blaze(key,{x,y,z,fx:ax=0,fz:az=1,length=2,width=1,height=.4,k=1,vx=0,vz=0},dt) {
-      const e=emitter(key),d=far(x,y,z),t=thin(d),area=clamp(Math.sqrt(length*width),.6,5);
-      e.flame+=dt*(20+34*k)*t*Math.sqrt(area);e.smoke+=dt*(4+4*k)*t;e.ember+=dt*7*k*t;
-      const at=()=>{const a=(R()-.5)*length,b=(R()-.5)*width;return [x+ax*a+az*b,y+R()*height,z+az*a-ax*b,1-Math.abs(a)/length];};
-      while (e.flame>1) {
-        e.flame--;
-        const [px,py,pz,mid]=at(),size=(.3+.75*R()*R()+.22*mid*Math.min(area,2.6))*(.5+.6*k)*(1+(1-t)*.7);
-        tongue(px,py-.1,pz,size*1.5,r(.85,1.25),vx*.4+r(-.3,.3),r(.8,2.2)*Math.sqrt(size),vz*.4+r(-.3,.3),.32+.24*size);
-      }
-      while (e.smoke>1) {
+    /** A standing fire over an area, each frame. k 0..1 its strength, tall: how it draws. The sheets stay where the fire is. */
+    blaze(key,{x,y,z,fx:ax=0,fz:az=1,length=2,width=1,height=.4,k=1,tall=1,vx=0,vz=0,smoke=1,wall=null},dt) {
+      const e=emitter(key),d=far(x,y,z),t=thin(d),area=clamp(Math.sqrt(length*width),.5,5);
+      flames.burn(key,{x,y,z,fx:ax,fz:az,length,width,height,k,tall,vx,vz});
+      e.smoke+=dt*(3+3.2*k)*t*Math.sqrt(area)*smoke;e.ember+=dt*(2.5+5*k)*t*Math.sqrt(area)*(d<110?1:0);
+      const at=()=>{const a=(R()-.5)*length,b=(R()-.5)*width;return [x+ax*a+az*b,y+R()*height,z+az*a-ax*b];};
+      const rise=(.45+area*.75)*(.35+.75*k)*tall;
+      while (e.smoke>1) { // leaves the tips of the flames, dark and tight, and opens as it climbs
         e.smoke--;
         const [px,py,pz]=at();
-        puff({x:px,y:py+.5+.5*k*area,z:pz,vx:vx*.3+r(-.2,.2),vy:r(1.3,2.4),vz:vz*.3+r(-.2,.2),size:(.4+.35*area*k)*(1+(1-t)*.4),sizeEnd:(1.3+1.1*area*k)*(1+(1-t)*.4),r:.035,g:.033,b:.031,r2:.13,g2:.125,b2:.12,alpha:.42+.2*k,life:r(1.8,3.2),drag:.45,lift:.5,spin:r(-.6,.6),fadeIn:.12,wind:.35,heat:.55*k,weak:true});
+        puff({x:px,y:py+rise*r(.55,.9),z:pz,vx:vx*.3+r(-.2,.2),vy:r(1.5,2.6),vz:vz*.3+r(-.2,.2),size:(.3+.3*area*k)*(1+(1-t)*.5),sizeEnd:(1.2+1.15*area*k)*(1+(1-t)*.5),r:.03,g:.028,b:.027,r2:.14,g2:.136,b2:.13,alpha:.3+.2*k,life:r(2.2,3.8),drag:.4,lift:.45,spin:r(-.5,.5),fadeIn:.16,wind:.4,heat:k,weak:true});
       }
-      while (e.ember>1) {e.ember--;const [px,py,pz]=at();spark({x:px,y:py+.4,z:pz,vx:r(-.5,.5),vy:r(1.5,3.4),vz:r(-.5,.5),size:.035,sizeEnd:.015,r:3,g:1.1,b:.2,life:r(.9,2.2),lift:.5,drag:.4,wind:.5,stretch:.15,weak:true});}
-      glow.fire(key,x,y+.8,z,(3.2+2.2*area)*(.5+.6*k),k);
+      while (e.ember>1) {
+        e.ember--;
+        const [px,py,pz]=at();
+        spark({x:px,y:py+rise*r(.2,.7),z:pz,vx:r(-.9,.9)+vx*.2,vy:r(1.4,4),vz:r(-.9,.9)+vz*.2,size:r(.018,.036),sizeEnd:.008,r:3.2,g:1.25,b:.22,r2:1.6,g2:.2,b2:.03,life:r(.8,2.6),lift:.25,drag:.5,wind:.9,stretch:.12,weak:true});
+      }
+      glow.fire(key,x,y+.5+rise*.2,z,(2.2+1.9*area)*(.5+.6*k),k,wall);
     },
     /** Black smoke standing over a place; thin and tall, kept for a long time. */
     column(key,{x,y,z,size=2,k=1,shade=.04},dt) {
@@ -192,7 +194,7 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
     },
     dust(x,y,z,size,material='concrete',n=8,nx=0,nz=0,up=.6,life=1) {
       const c=dustColor(material);
-      for (let k=0;k<n;k++) puff({x:x+r(-.5,.5)*size,y:y+r(-.4,.4)*size,z:z+r(-.5,.5)*size,vx:nx*r(.5,3)+r(-1,1)*size*.3,vy:r(0,up)*(1+size*.2),vz:nz*r(.5,3)+r(-1,1)*size*.3,size:size*r(.35,.6),sizeEnd:size*r(1.1,1.9),r:c[0]*.85,g:c[1]*.85,b:c[2]*.85,r2:c[0],g2:c[1],b2:c[2],alpha:.5,life:r(1.6,3.4)*life,drag:1.5,spin:r(-.5,.5),fadeIn:.08,wind:.3,weak:k>n*.6});
+      for (let k=0;k<n;k++) puff({x:x+r(-.5,.5)*size,y:y+r(-.4,.4)*size,z:z+r(-.5,.5)*size,vx:nx*r(.5,3)+r(-1,1)*size*.3,vy:r(0,up)*(1+size*.2),vz:nz*r(.5,3)+r(-1,1)*size*.3,size:size*r(.35,.6),sizeEnd:size*r(1.1,1.9),r:c[0]*.85,g:c[1]*.85,b:c[2]*.85,r2:c[0],g2:c[1],b2:c[2],alpha:r(.22,.4),life:r(1.8,3.8)*life,drag:1.5,spin:r(-.5,.5),fadeIn:.08,wind:.3,weak:k>n*.6});
     },
     leaves(x,y,z,k,color=[.14,.24,.06],spread=1) {
       for (let i=0;i<10*k;i++) debris.piece('shard',{x:x+r(-1,1)*spread,y:y+r(-1,1)*spread,z:z+r(-1,1)*spread,vx:r(-1.5,1.5),vy:r(-.5,1.5),vz:r(-1.5,1.5),size:r(.06,.12),color:color,life:r(3,6),spin:6},R);
@@ -204,13 +206,13 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
     /** Old name kept for small fires. */
     burn(x,y,z,size,k=1) {tongue(x+r(-.4,.4)*size,y,z+r(-.4,.4)*size,size*1.3,k,0,1.4,0,.6);if (R()<.4) puff({x,y:y+.6*size,z,vy:r(1.4,2.4),size:size*.45,sizeEnd:size*r(1.5,2.3),r:.05,g:.048,b:.046,r2:.2,g2:.2,b2:.2,alpha:.4*k,life:r(2,3.6),drag:.5,lift:.3,spin:r(-.6,.6),fadeIn:.12,weak:true});},
     splash(x,y,z,k) {drops(x,y+.05,z,k);},
-    clear() {particles.clear();debris.clear();decals.clear(()=>true);emitters.clear();},
+    clear() {particles.clear();debris.clear();decals.clear(()=>true);emitters.clear();flames.clear();glow.clear();},
     update(dt,camera) {
       eye.setFromMatrixPosition(camera.matrixWorld);
       for (const [key,e] of emitters) {e.idle+=dt;if (e.idle>4) emitters.delete(key);}
-      particles.update(dt,camera);skids.update();debris.update(dt);glow.update(dt,camera,world);tracers.update(dt,camera);
+      particles.update(dt,camera);skids.update();debris.update(dt);flames.update(dt,camera,particles.wind);glow.update(dt,camera,world);tracers.update(dt,camera);
     },
-    dispose() {particles.dispose();skids.dispose();decals.dispose();debris.dispose();glow.dispose();tracers.dispose();},
+    dispose() {particles.dispose();skids.dispose();decals.dispose();debris.dispose();glow.dispose();tracers.dispose();flames.dispose();},
   };
   void smoothstep;
   return fx;

@@ -1,13 +1,19 @@
 // Finds unmapped lots: paved-looking ground that can be reached from a mapped service road or
 // aisle without leaving pavement, and everything rows of stalls are seen to stand on. Support is
 // under the 64 m halo and thresholds belong to imagery blocks, so adjoining tiles find one outline.
-import {cellAt,createGrid,distanceTo} from './raster.js';
-import {readEvidence} from './evidence.js';
+import {extent,overlaps} from '../../data/geography.js';
+import {cellAt,createGrid,distanceTo,fillPolygon} from './raster.js';
+import {readEvidence,toneOf} from './evidence.js';
+import {metres} from './pixels.js';
 import {contour,regionOfMask} from './contour.js';
-import {contrastRaster,readRows} from './lots/texture.js';
+import {combAt,contrastRaster,readRows} from './lots/texture.js';
 import {halves,joinRows,layStalls,settleFacing} from './lots/rows.js';
 import {StallSet} from './lots/stalls.js';
 import {planService} from './lots/service.js';
+import {lotField} from './lots/field.js';
+import {solveRows} from './lots/solve.js';
+import {layRows} from './lots/lay.js';
+import {squareRing,streetPads} from './lots/pads.js';
 import * as clip from './clip.js';
 
 const REACH=46,ZONE=7;
@@ -16,37 +22,47 @@ const REACH=46,ZONE=7;
  * blocked: Uint8 grid (1 m) of streets, buildings and water; seeds: Uint8 grid of service pavement.
  * Returns a region (rings) or []. Leaves tile.lotRead = {stalls, solid(x,z)} for the lot planner.
  */
-export function detectPavement(tile,blocked,seeds) {
+export function detectPavement(tile,blocked,seeds,streets=null) {
   tile.lotRead={stalls:[],raw:()=>1};
   const evidence=readEvidence(tile),service=planService(tile);
   const sure=clip.union(...service.lanes.map(l=>clip.corridor(l.points,l.half+.2,{cap:'round'})),clip.polygonRegion(service.forecourts));
   if (!evidence) return sure;
   const {imagery}=tile,{cols,rows,step,bounds:[w,n]}=blocked,size=cols*rows;
   const paved=new Uint8Array(size),raw=new Uint8Array(size);
-  for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
-    const i=r*cols+k,x=w+(k+.5)*step,z=n+(r+.5)*step,v=evidence.veg(x,z);
-    const tone=v==null?null:evidence.tone(x,z);
-    if (!tone) continue;
-    const {chroma,warm}=tone;
-    const grey=v<.17 && chroma<.2 && warm<.17;
+  const px=metres(imagery,blocked.bounds),bars=blocked.data;
+  for (let r=0,i=0;r<rows;r++) for (let k=0;k<cols;k++,i++) {
+    const index=px.v[i];
+    if (!px.known[i] || index!==index) continue;
+    const s=evidence.stats(w+(k+.5)*step,n+(r+.5)*step),v=(index-s.paved)/(s.green-s.paved);
+    if (v>=.17) continue;
+    const {chroma,warm}=toneOf(px.r[i],px.g[i],px.b[i],s.cast);
     // Painted stalls and cars are bright or coloured; let them through when infrared is low.
-    const car=v<.06 && warm<.12;
-    if (grey || car) {raw[i]=1;if (!blocked.data[i]) paved[i]=1;}
+    if (chroma<.2 && warm<.17 || v<.06 && warm<.12) {raw[i]=1;if (!bars[i]) paved[i]=1;}
   }
-  const grid={...blocked,data:paved},grow=(source,value)=>distanceTo({...grid,data:source},v=>v===value).data;
+  const grid={...blocked,data:paved},grow=(source,value)=>distanceTo({...grid,data:source},value).data,where=test=>{const out=new Uint8Array(size);for (let i=0;i<size;i++) if (test(i)) out[i]=1;return out;};
   // Close car-sized holes, then remove thin strips.
   let d=grow(paved,1);
-  const closed=Uint8Array.from(d,(v,i)=>v<=1.5 && !blocked.data[i]?1:0);
+  const closed=new Uint8Array(size),core=new Uint8Array(size),wide=new Uint8Array(size);
+  for (let i=0;i<size;i++) if (d[i]<=1.5 && !bars[i]) closed[i]=1;
   d=grow(closed,0);
-  const core=Uint8Array.from(d,v=>v>2.4?1:0),wide=Uint8Array.from(d,v=>v>4.6?1:0);
+  for (let i=0;i<size;i++) if (d[i]>2.4) {core[i]=1;if (d[i]>4.6) wide[i]=1;}
 
+  const pads=streets?streetPads(tile,blocked,core,d.slice(),streets.data):null;
+  if (pads) {const own=seeds.data;seeds={...seeds,data:where(i=>own[i] || pads[i])};}
   // Rows of stalls wherever a lot could be: along what is reached, and on any broad pavement.
   let reached=flood(core,seeds.data,cols,rows,REACH/step);
-  const near=grow(Uint8Array.from(reached,(v,i)=>v || seeds.data[i]?1:0),1),broad=grow(wide,1);
+  const near=grow(where(i=>reached[i] || seeds.data[i]),1),broad=grow(wide,1);
   const zone=createGrid(blocked.bounds,step,Uint8Array);
-  for (let i=0;i<size;i++) zone.data[i]=(near[i]<=ZONE || broad[i]<=ZONE+4) && !blocked.data[i]?1:0;
+  for (let i=0;i<size;i++) if ((near[i]<=ZONE || broad[i]<=ZONE+4) && !bars[i]) zone.data[i]=1;
   const raster=contrastRaster(imagery,zone),rawAt=cellAt({...blocked,data:raw}),blockedAt=cellAt(blocked);
-  const solid=distanceTo(blocked,v=>v===1),wall=cellAt(solid);
+  const solid=distanceTo(blocked,1),wall=cellAt(solid);
+  // Whole rows first; what they leave (slanted rows, curves, scraps) is read piece by piece.
+  const field=lotField(tile),whole=solveRows(tile,field,tile.bounds),solved=layRows(whole,field),held=new Uint8Array(size);
+  for (const p of solved) for (let f=-3.4;f<=3.4;f+=.8) for (const r of [-1,0,1]) {
+    const k=Math.floor((p.x+p.fx*f+p.ux*r-w)/step),j=Math.floor((p.z+p.fz*f+p.uz*r-n)/step);
+    if (k>=0 && j>=0 && k<cols && j<rows && !blocked.data[j*cols+k]) held[j*cols+k]=1;
+  }
+  for (let r=0;r<raster.rows;r++) for (let k=0;k<raster.cols;k++) if (held[(r>>1)*cols+(k>>1)]) raster.on[r*raster.cols+k]=0;
   const nodes=joinRows(halves(readRows(raster),raster));
   settleFacing(nodes,(x,z)=>blockedAt(x,z)?0:rawAt(x,z));
   const set=new StallSet();
@@ -63,25 +79,73 @@ export function detectPavement(tile,blocked,seeds) {
     if (hit>=total*.5 && hard<2.2 && near_(evidence,stall)<.42) set.offer(stall);
   });
   const stalls=set.settle(4);
-  tile.lotRead={stalls,raw:rawAt,wall,raster,nodes};
+  // Does the picture show a line or a car where a row would run on?
+  const shows=(p,r)=>combAt(raster,p.x,p.z,Math.atan2(r.uz,r.ux),r.pitch).a>.2;
+  let rising=solved.filter(p=>{
+    let hit=0,hard=0,total=0;
+    for (const f of [-.42,-.15,.15,.42]) for (const q of [-.35,0,.35]) {const x=p.x+p.fx*p.depth*f+p.ux*p.pitch*q,z=p.z+p.fz*p.depth*f+p.uz*p.pitch*q;total++;hit+=rawAt(x,z);hard+=blockedAt(x,z)?1:0;}
+    return hit>=total*.4 && hard<2 && near_(evidence,p)<.34;
+  });
+  // A row stands on ground that is reached, or on a lot the map knows: ponds and roofs show combs too.
+  const tally=new Map(),lotted=createGrid(blocked.bounds,step,Uint8Array);
+  for (const p of tile.vectors.parking) if (overlaps(p.box,blocked.bounds)) fillPolygon(lotted,[p.outer],1);
+  for (const p of rising) {
+    const k=Math.floor((p.x-w)/step),j=Math.floor((p.z-n)/step),t=tally.get(p.row) ?? [0,0,0];
+    if (k>=0 && j>=0 && k<cols && j<rows) {t[0]++;if (near[j*cols+k]<9 || lotted.data[j*cols+k]) t[1]++;if (lotted.data[j*cols+k]) t[2]++;}
+    tally.set(p.row,t);
+  }
+  const onLot=cellAt(lotted);
+  // A row of a mapped lot ends with the lot.
+  rising=rising.filter(p=>{const t=tally.get(p.row);return !t[0] || t[1]>t[0]*.3 && (t[2]<t[0]*.6 || onLot(p.x,p.z) || onLot(p.x-p.fx*1.6,p.z-p.fz*1.6));});
+  rising=unbroken(rising);
+  const padsOf=far=>where(i=>far[i]<=2.5 && !bars[i]);
+  tile.lotRead={stalls,pads:pads?clip.toPolygons(regionOfMask(contour(padsOf(grow(pads,1)),cols,rows,w,n,step))).map(q=>{const outer=squareRing(clip.fromRing(q.outer));return {outer,holes:[],box:extent(outer)};}):[],solved:rising,rows:whole,shows,raw:rawAt,wall,raster,nodes};
   // Their ground, and the aisle each is entered from, is pavement too.
   const extra=new Uint8Array(size);
-  for (const p of stalls) {
-    for (let f=-p.depth/2-5.2;f<=p.depth/2+.3;f+=.45) for (let r=-p.pitch/2-.3;r<=p.pitch/2+.3;r+=.45) {
-      const x=p.x+p.fx*f+p.ux*r,z=p.z+p.fz*f+p.uz*r,k=Math.floor((x-w)/step),j=Math.floor((z-n)/step);
-      if (k<0 || j<0 || k>=cols || j>=rows) continue;
-      const i=j*cols+k;
-      if (!blocked.data[i] && (f>=-p.depth/2-.3 || evidence.veg(x,z)<.5)) extra[i]=1;
-    }
-  }
+  for (const p of rising) ownGround(p,blocked,extra,evidence);
+  for (const p of stalls) ownGround(p,blocked,extra,evidence);
   // Where rows stand on pavement no service road reaches, the flood starts from them.
-  const starts=Uint8Array.from(seeds.data,(v,i)=>v || extra[i]?1:0),open=Uint8Array.from(core,(v,i)=>v || extra[i]?1:0);
+  const starts=where(i=>seeds.data[i] || extra[i]),open=where(i=>core[i] || extra[i]);
   reached=flood(open,starts,cols,rows,REACH/step);
-  for (let i=0;i<size;i++) reached[i]=(reached[i] || extra[i]) && !seeds.data[i]?1:0;
+  for (let i=0;i<size;i++) reached[i]=(reached[i] || extra[i]) && (!seeds.data[i] || pads?.[i])?1:0;
   d=grow(reached,1);
-  const mask=Float32Array.from(d,(v,i)=>v<=2.6 && closed[i] || extra[i]?1:0);
+  const mask=new Float32Array(size);
+  for (let i=0;i<size;i++) if (d[i]<=2.6 && closed[i] || extra[i]) mask[i]=1;
+  // A pad is what it was squared to; and what touches a street runs into it, whose own edge then ends it.
+  if (pads) {
+    const padded=grow(pads,1);
+    for (let i=0;i<size;i++) if (!blocked.data[i]) {if (padded[i]<=2.5) mask[i]=1;else if (padded[i]<9 && !extra[i]) mask[i]=0;}
+    // The throat: no strip of verge is left between a pad and its street.
+    const kerb=grow(streets.data,1);
+    for (let i=0;i<size;i++) if (!blocked.data[i] && kerb[i]<=4.2 && padded[i]<=4.2 && kerb[i]+padded[i]<=6.4) mask[i]=1;
+    const body=grow(where(i=>mask[i]),1);
+    for (let i=0;i<size;i++) if (streets.data[i] && body[i]<=4.2) mask[i]=1;
+  }
+  // A mapped lot's outline is drawn with care. What the picture adds to it must be broad, or carry stalls: walks and
+  // shade along its edge are neither.
+  const mapped=createGrid(blocked.bounds,step,Uint8Array);
+  for (const p of tile.vectors.parking) if (overlaps(p.box,blocked.bounds)) fillPolygon(mapped,[p.outer,...(p.holes ?? [])],1);
+  if (mapped.data.includes(1)) {
+    const beside=grow(mapped.data,1),narrow=where(i=>mask[i] && !mapped.data[i]),deep=grow(narrow,0),back=grow(where(i=>deep[i]>4.2),1);
+    for (let i=0;i<size;i++) if (mask[i] && !mapped.data[i] && beside[i]<9 && back[i]>4.6 && !extra[i]) mask[i]=0;
+  }
   // Nothing to gain from tiny leftovers.
   return clip.union(clip.dropSmall(regionOfMask(contour(mask,cols,rows,w,n,step)),110),sure);
+}
+/** Marks the cells of a stall, and of the lane before it where that is not green. */
+function ownGround(p,{cols,rows,step,bounds:[w,n],data},extra,evidence) {
+  const px=evidence.pixels,least=p.row?.36:.5;
+  for (let f=-p.depth/2-5.2;f<=p.depth/2+.3;f+=.45) for (let r=-p.pitch/2-.3;r<=p.pitch/2+.3;r+=.45) {
+    const x=p.x+p.fx*f+p.ux*r,z=p.z+p.fz*f+p.uz*r,k=Math.floor((x-w)/step),j=Math.floor((z-n)/step);
+    if (k<0 || j<0 || k>=cols || j>=rows) continue;
+    const i=j*cols+k;
+    if (data[i] || extra[i]) continue;
+    if (f>=-p.depth/2-.3 && !p.row) {extra[i]=1;continue;}
+    const s=evidence.stats(x,z);
+    px.at(x,z);
+    // Where the picture says nothing, nothing speaks against it.
+    if (px.v!==px.v || (px.v-s.paved)/(s.green-s.paved)<least) extra[i]=1;
+  }
 }
 function near_(evidence,stall) {
   let sum=0,count=0;
@@ -89,22 +153,31 @@ function near_(evidence,stall) {
   return count?sum/count:0;
 }
 
+/** A row that a planter or a drive cuts through goes on past it only with a real stretch of stalls. */
+function unbroken(stalls) {
+  const byRow=new Map(),out=[];
+  for (const p of stalls) {if (!byRow.has(p.row)) byRow.set(p.row,[]);byRow.get(p.row).push(p);}
+  for (const list of byRow.values()) {
+    const parts=[];
+    for (const p of list.sort((a,b)=>a.k-b.k)) {const last=parts.at(-1);if (last && p.k-last.at(-1).k<=1) last.push(p);else parts.push([p]);}
+    const most=Math.max(...parts.map(q=>q.length));
+    for (const q of parts) if (q.length>=5 || q.length===most && most>=3) out.push(...q);
+  }
+  return out;
+}
+
 /** Geodesic flood through open cells from the starts. */
 function flood(open,starts,cols,rows,steps) {
-  const dist=new Float32Array(cols*rows).fill(Infinity);
-  let front=[];
-  for (let i=0;i<dist.length;i++) if (starts[i]) {dist[i]=0;front.push(i);}
-  for (let s=1;s<=steps && front.length;s++) {
-    const next=[];
-    for (const i of front) {
-      const x=i%cols;
-      for (const j of [x>0?i-1:-1,x<cols-1?i+1:-1,i-cols,i+cols]) {
-        if (j<0 || j>=dist.length || dist[j]!==Infinity || !(open[j] || starts[j])) continue;
-        dist[j]=s;
-        next.push(j);
-      }
-    }
-    front=next;
+  const size=cols*rows,seen=new Uint8Array(size),queue=new Int32Array(size);
+  let from=0,to=0;
+  for (let i=0;i<size;i++) if (starts[i]) {seen[i]=1;queue[to++]=i;}
+  for (let s=1;s<=steps && from<to;s++) for (const end=to;from<end;from++) {
+    const i=queue[from],x=i%cols;
+    if (x>0 && !seen[i-1] && open[i-1]) {seen[i-1]=1;queue[to++]=i-1;}
+    if (x<cols-1 && !seen[i+1] && open[i+1]) {seen[i+1]=1;queue[to++]=i+1;}
+    if (i>=cols && !seen[i-cols] && open[i-cols]) {seen[i-cols]=1;queue[to++]=i-cols;}
+    if (i+cols<size && !seen[i+cols] && open[i+cols]) {seen[i+cols]=1;queue[to++]=i+cols;}
   }
-  return Uint8Array.from(dist,(v,i)=>v<Infinity && open[i]?1:0);
+  for (let i=0;i<size;i++) if (!open[i]) seen[i]=0;
+  return seen;
 }

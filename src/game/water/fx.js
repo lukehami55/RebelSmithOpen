@@ -85,6 +85,13 @@ export function createWaterFx({scene,world=null}) {
     }
   }
 
+  /** Spray alone: what a hand or a foot throws up. */
+  function drops_(x,z,strength,y) {
+    const h=level(x,z,y),k=Math.sqrt(Math.max(.02,strength));
+    if (h===null) return;
+    for (let i=0;i<4+strength*40;i++) {const a=R()*6.283;drop(x+Math.cos(a)*.08,h+.03,z+Math.sin(a)*.08,Math.cos(a)*r(.2,.9)*k*1.8,r(.8,2.1)*k*1.9,Math.sin(a)*r(.2,.9)*k*1.8,r(.01,.026),r(.3,.6),h);}
+  }
+
   function wake(id,x,z,heading,speed,width=1.2,y) {
     const h=level(x,z,y);
     let w=wakes.get(id);
@@ -138,7 +145,7 @@ export function createWaterFx({scene,world=null}) {
     drops.mesh.count=n;drops.mesh.visible=n>0;
     if (n) drops.mesh.instanceMatrix.needsUpdate=lookD.needsUpdate=true;
   }
-  return {splash,ring,wake,update,
+  return {splash,ring,drops:drops_,wake,update,
     underwater(camera) {const w=world?.waterAt?.(camera.position.x,camera.position.z);return w && camera.position.y<w.y?w.y-camera.position.y:0;},
     dispose() {for (const p of [flat,drops]) {scene.remove(p.mesh);p.mesh.geometry.dispose();p.mesh.material.dispose();p.mesh.dispose();}plane.dispose();lying.dispose();}};
 }

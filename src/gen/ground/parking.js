@@ -28,13 +28,21 @@ function lotFurniture(plan) {
   const out=[];
   for (const p of plan.stalls) {
     const yaw=Math.atan2(-p.fx,-p.fz),head=f=>[p.x+p.fx*f,p.z+p.fz*f];
-    if (p.kind==='accessible') {const [x,z]=head(p.depth/2+.35);out.push({kind:'lot.accessible',x,z,yaw,solid:true});}
+    // No post stands in the stall that meets this one nose to nose.
+    if (p.kind==='accessible') {const [x,z]=head(p.depth/2+.35);if (plan.set.free([[x-.2,z-.2],[x+.2,z-.2],[x+.2,z+.2],[x-.2,z+.2]],x,z)) out.push({kind:'lot.accessible',x,z,yaw,solid:true});}
     if (p.kind==='corral') out.push({kind:'lot.corral',x:p.x,z:p.z,yaw:Math.atan2(p.fx,p.fz),variant:hashPoint(p.x,p.z,5)%3,solid:true});
     // Kerb stops where a row noses onto a walk or another surface at its own level.
     const [hx,hz]=head(p.depth/2+.7);
     if (!p.kind?.startsWith('h') && p.kind!=='corral' && !plan.open(hx,hz) && hashPoint(Math.floor(p.x/48),Math.floor(p.z/48),9)%3===0) {const [x,z]=head(p.depth/2-.55);out.push({kind:'lot.stop',x,z,yaw});}
   }
   return out;
+}
+
+/** Stalls a tile owns, nine numbers each, for tools/look: x,z,fx,fz,ux,uz,pitch,depth, 1 where it is a hatched aisle. */
+export function packStalls(stalls,[w,n,e,s]) {
+  const out=[];
+  for (const p of stalls) if (p.x>=w && p.x<e && p.z>=n && p.z<s) out.push(p.x,p.z,p.fx,p.fz,p.ux,p.uz,p.pitch,p.depth,p.kind==='hatch' || p.kind==='corral'?1:0);
+  return Float32Array.from(out);
 }
 
 /** Stall lines, accessible marks, hatching. */

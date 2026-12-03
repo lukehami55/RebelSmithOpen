@@ -24,31 +24,48 @@ export function createLaneIndex() {
     for (let i=n-2;i>=0;i--) limit[i]=Math.min(limit[i],Math.sqrt(limit[i+1]**2+2*1.9*(cum[i+1]-cum[i])));
     return {...raw,points:p,cum,length,limit,raw,cars:[],nextLanes:null,prevLanes:[],isLink:raw.junction!==undefined && raw.junction!==null};
   }
+  function enter(lane) {
+    if (lane.isLink) {
+      if (!junctions.has(lane.junction)) junctions.set(lane.junction,[]);
+      junctions.get(lane.junction).push(lane);
+    }
+    let last=null;
+    for (const q of lane.points) {
+      const k=key(q[0],q[2]);
+      if (k===last) continue;
+      last=k;
+      if (!cells.has(k)) cells.set(k,new Set());
+      cells.get(k).add(lane);
+    }
+  }
+  function leave(lane) {
+    if (lane.isLink) {
+      const links=junctions.get(lane.junction),i=links?.indexOf(lane) ?? -1;
+      if (i>=0) links.splice(i,1);
+      if (links && !links.length) junctions.delete(lane.junction);
+    }
+    for (const q of lane.points) {
+      const k=key(q[0],q[2]),set=cells.get(k);
+      if (set?.delete(lane) && !set.size) cells.delete(k);
+    }
+  }
   /** Refresh from world.network; cheap when nothing changed. Returns true when rebuilt. */
   function refresh(network) {
     const lanes=network?.lanes ?? [];
     if (lanes===source && lanes.length===count && network.version===version) return false;
     source=lanes;count=lanes.length;version=network?.version;
+    // Most of the network stood before: only what came or went is worked out.
     const old=new Map(byId);
-    byId.clear();list.length=0;cells.clear();junctions.clear();
+    byId.clear();list.length=0;
     for (const raw of lanes) {
       if (!raw.points || raw.points.length<2) continue;
-      const before=old.get(raw.id),lane=before && before.raw===raw?before:prepare(raw);
+      const before=old.get(raw.id),kept=before && before.raw===raw,lane=kept?before:prepare(raw);
+      if (kept) old.delete(raw.id);
       lane.nextLanes=null;lane.prevLanes=[];
       byId.set(raw.id,lane);list.push(lane);
-      if (lane.isLink) {
-        if (!junctions.has(raw.junction)) junctions.set(raw.junction,[]);
-        junctions.get(raw.junction).push(lane);
-      }
-      let last=null;
-      for (const q of raw.points) {
-        const k=key(q[0],q[2]);
-        if (k===last) continue;
-        last=k;
-        if (!cells.has(k)) cells.set(k,new Set());
-        cells.get(k).add(lane);
-      }
+      if (!kept) enter(lane);
     }
+    for (const lane of old.values()) leave(lane);
     for (const lane of list) {
       lane.nextLanes=(lane.next ?? []).map(id=>byId.get(id)).filter(Boolean);
       for (const n of lane.nextLanes) n.prevLanes.push(lane);

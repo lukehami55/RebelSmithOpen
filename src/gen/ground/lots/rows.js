@@ -5,16 +5,16 @@ import {combAt} from './texture.js';
 export const DEPTH=5.5,DOUBLE=8.3,LINK=18,SETTLE=27;
 const wrap=a=>{a=(a+Math.PI/2)%Math.PI;if (a<0) a+=Math.PI;return a-Math.PI/2;};
 
+const keyOf=(i,j)=>((i&32767)<<15)|(j&32767);
 function bins(list,cell) {
   const map=new Map();
   for (const p of list) {
-    const k=`${Math.floor(p.x/cell)},${Math.floor(p.z/cell)}`;
-    if (!map.has(k)) map.set(k,[]);
-    map.get(k).push(p);
+    const k=keyOf(Math.floor(p.x/cell),Math.floor(p.z/cell)),held=map.get(k);
+    if (held) held.push(p);else map.set(k,[p]);
   }
   return (x,z,r)=>{
     const out=[];
-    for (let j=Math.floor((z-r)/cell);j<=Math.floor((z+r)/cell);j++) for (let i=Math.floor((x-r)/cell);i<=Math.floor((x+r)/cell);i++) out.push(...(map.get(`${i},${j}`) ?? []));
+    for (let j=Math.floor((z-r)/cell);j<=Math.floor((z+r)/cell);j++) for (let i=Math.floor((x-r)/cell);i<=Math.floor((x+r)/cell);i++) {const held=map.get(keyOf(i,j));if (held) for (let k=0;k<held.length;k++) out.push(held[k]);}
     return out;
   };
 }

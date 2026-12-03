@@ -87,6 +87,7 @@ const SHOTS={
   rustle:[.5,(t,n,l,h)=>h*.4*(1-E(-t*18))*E(-t*7)*(.6+.4*Math.sin(t*83)*Math.sin(t*47))],
   splash:[1.3,(t,n,l,h)=>h*.55*(1-E(-t*60))*E(-t*4.2)+l*4*E(-t*9)+h*.25*(t>.18?E(-(t-.18)*5):0)*(Math.sin(t*71)>0?1:.5)],
   stroke:[.6,(t,n,l,h)=>h*.28*Math.sin(Math.PI*Math.min(1,t/.6))*(.6+.4*Math.sin(t*57))+l*1.4*Math.sin(Math.PI*Math.min(1,t/.6))],
+  gasp:[.8,(t,n,l,h)=>h*.5*Math.sin(Math.PI*Math.min(1,t/.42))*(t<.42?1:0)+h*.16*Math.sin(Math.PI*Math.min(1,Math.max(0,t-.46)/.34))],
   reload:[2,(t,n,l,h)=>{const c=(a,k,g)=>t>a?E(-(t-a)*k)*g:0;return h*(c(.18,60,.6)+c(.22,90,.4)+c(1.05,50,.9)+c(1.08,120,.5)+c(1.55,45,.7)+c(1.66,60,.9))+S(1900,t)*(c(.18,50,.1)+c(1.05,45,.16)+c(1.66,50,.16))+l*(c(1.05,30,1.2)+c(.3,12,.2));}],
   rocket:[1.4,(t,n,l,h)=>n*.6*E(-t*14)+l*4*E(-t*2.6)+h*.25*E(-t*3.2)+S(70,t)*.5*E(-t*9)],
   boom:[3.2,(t,n,l,h,p)=>S(58*p-14*Math.min(1,t),t)*1.2*E(-t*4.2)+l*7*E(-t*2.1)+n*.7*E(-t*22)+h*.18*E(-t*5)*(1+Math.sin(t*37)*.5)+l*2*E(-t*.9)*.5],

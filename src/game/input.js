@@ -1,30 +1,44 @@
 // Keyboard, mouse and standard gamepad. `mapInput` is pure; `createInput` owns the listeners.
 import {clamp} from './core/math.js';
+import {pickPad,usePad,useKeys} from '../ui/device.js';
 
+// [group, what it does, keyboard, pad]: tokens are actions of ui/glyphs.js or plain words.
 export const controls=[
-  ['Drive','RT gas, LT brake/reverse, left stick steer','W A S D / arrows'],
-  ['Brake / handbrake','A brake, hold X handbrake','Space handbrake'],
-  ['Nitro / sprint / flight boost','RB or left-stick click','Shift'],
-  ['Car, person, drone','View/Back cycles','1 / 2 / 3'],
-  ['Enter or leave any vehicle or boat','Y','E'],
-  ['Look','Right stick','Drag while driving or flying, mouse look on foot'],
-  ['Zoom','','Mouse wheel'],
-  ['Walk / strafe','Left stick','W A S D / arrows'],
-  ['Jump','A','Space'],
-  ['First / third person, hood view','Right-stick click','V'],
-  ['Equip / holster carbine','LB','F'],
-  ['Fire / aim','RT / LT','Left / right mouse'],
-  ['Reload','X','R'],
-  ['Dive while swimming','B','C'],
-  ['Drone rise / descend','RT / LT','Space / C'],
-  ['Car rocket / drone targeting','LB','F'],
-  ['Move strike target','Left stick','W A S D or click the map'],
-  ['Confirm / cancel strike','A / LB','Enter / Escape'],
-  ['Right the car','','R'],
-  ['Lights / horn','','L / H'],
-  ['Map','','M'],
-  ['Mute','','N'],
-  ['Controls','','F1'],
+  ['Driving','Accelerate','throttle','throttle'],
+  ['Driving','Brake, reverse','brake','brake'],
+  ['Driving','Steer','steer','steer'],
+  ['Driving','Handbrake','handbrake','handbrake'],
+  ['Driving','Nitro','boost','boost'],
+  ['Driving','Rocket','attack','attack'],
+  ['Driving','Chase, hood or cockpit view','view','view'],
+  ['Driving','Headlights','lights','lights'],
+  ['Driving','Horn','horn','horn'],
+  ['Driving','Right and repair the car','right',''],
+  ['On foot','Walk','move','move'],
+  ['On foot','Sprint','boost','boost'],
+  ['On foot','Jump','jump','jump'],
+  ['On foot','Crouch, dive','crouch','crouch'],
+  ['On foot','First or third person','view','view'],
+  ['On foot','Draw or holster','attack','attack'],
+  ['On foot','Fire','fire','fire'],
+  ['On foot','Aim','aim','aim'],
+  ['On foot','Reload','reload','reload'],
+  ['Drone','Fly','move','move'],
+  ['Drone','Rise','rise','rise'],
+  ['Drone','Descend','descend','descend'],
+  ['Drone','Fast','boost','boost'],
+  ['Drone','Aim a strike','attack','attack'],
+  ['Drone','Confirm strike','confirm','confirm'],
+  ['Drone','Cancel strike','cancel','cancel'],
+  ['Everywhere','Enter or leave a vehicle or boat','enter','enter'],
+  ['Everywhere','Car, on foot, drone','cycle','cycle'],
+  ['Everywhere','Look around','look','look'],
+  ['Everywhere','Zoom','zoom',''],
+  ['Everywhere','Map','map','map'],
+  ['Everywhere','Waypoint: show or hide, hold to clear','mark','mark'],
+  ['Everywhere','Time of day','hour',''],
+  ['Everywhere','Sound on or off','mute',''],
+  ['Everywhere','Pause','pause','pause'],
 ];
 
 /** Radial dead zone that keeps direction. */
@@ -47,6 +61,14 @@ export function readPad(pad,previous=[]) {
 }
 const noPad={held:[],edge:()=>false,lx:0,ly:0,rx:0,ry:0,rt:0,lt:0,active:false};
 
+/** Takes out of a sample whatever was already held when control came back, until it is let go. */
+export function unlatch(sample,stale) {
+  for (const i of stale) if (!sample.held[i]) stale.delete(i);
+  if (!stale.size) return sample;
+  const held=sample.held.map((v,i)=>v && !stale.has(i));
+  return {...sample,held,edge:i=>held[i] && sample.edge(i),lt:stale.has(6)?0:sample.lt,rt:stale.has(7)?0:sample.rt};
+}
+
 /**
  * Everything the game reads, from raw state. mode: 'drive' | 'walk' | 'fly'.
  * raw: {keys:Set, pressed:Set (this frame), fire, aim, look:[dx,dy] pixels, wheel, pad}
@@ -66,8 +88,8 @@ export function mapInput(raw,mode,targeting=false) {
     attack:p.has('KeyF') || pad.edge(4),reload:false,confirm:false,cancel:false,
     view:p.has('KeyV') || pad.edge(11),cycle:pad.edge(8),enter:p.has('KeyE') || pad.edge(3),
     mode:p.has('Digit1')?'drive':p.has('Digit2')?'walk':p.has('Digit3')?'fly':null,
-    map:p.has('KeyM'),mute:p.has('KeyN'),help:p.has('F1'),pause:p.has('Escape') || p.has('KeyP') || pad.edge(9),
-    right:false,lights:p.has('KeyL'),horn:false,gamepad:pad.active,
+    map:p.has('KeyM') || pad.edge(12),mark:k.has('KeyX') || !!pad.held[13],mute:p.has('KeyN'),help:p.has('F1'),pause:p.has('Escape') || p.has('KeyP') || pad.edge(9),
+    right:false,lights:p.has('KeyL') || mode==='drive' && pad.edge(15),horn:false,gamepad:pad.active,
   };
   if (mode==='drive') {
     out.throttle=clamp(keyY+pad.rt-pad.lt,-1,1);
@@ -75,7 +97,7 @@ export function mapInput(raw,mode,targeting=false) {
     out.brake=pad.held[0]?1:0;
     out.handbrake=down('Space') || !!pad.held[2];
     out.right=p.has('KeyR');
-    out.horn=down('KeyH');
+    out.horn=down('KeyH') || !!pad.held[14];
   } else if (mode==='walk') {
     out.jump=p.has('Space') || pad.edge(0);
     out.crouch=down('KeyC','ControlLeft') || !!pad.held[1];
@@ -88,19 +110,20 @@ export function mapInput(raw,mode,targeting=false) {
   }
   if (targeting) {
     out.confirm=p.has('Enter') || p.has('NumpadEnter') || pad.edge(0);
-    out.cancel=p.has('Escape');
+    out.cancel=p.has('Escape') || pad.edge(1);
     out.pause=p.has('KeyP') || pad.edge(9);
     out.rise=0;
   }
   return out;
 }
 
-const PLAY=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyE','KeyF','KeyV','KeyR','KeyM','KeyN','KeyL','KeyH','KeyP',
+const PLAY=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyE','KeyF','KeyV','KeyR','KeyM','KeyN','KeyX','KeyL','KeyH','KeyP',
   'Digit1','Digit2','Digit3','Enter','NumpadEnter','Escape','F1']);
 
-export function createInput(dom,{getGamepads=()=>navigator.getGamepads?.() ?? [],onGesture}={}) {
+export function createInput(dom,{getGamepads=()=>navigator.getGamepads?.() ?? [],onGesture,onUnlock,onLost}={}) {
   const raw={keys:new Set(),pressed:new Set(),fire:false,firePressed:false,aim:false,look:[0,0],wheel:0,pad:null};
-  let mode='drive',enabled=true,drag=null,padHeld=[],padIndex=null;
+  let mode='drive',enabled=true,drag=null,padHeld=[],padIndex=null,latch=false,released=0;
+  const stale=new Set();
   const off=[];
   const on=(target,type,fn,opts)=>{target.addEventListener(type,fn,opts);off.push(()=>target.removeEventListener(type,fn,opts));};
   const typing=t=>t?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName || '');
@@ -118,6 +141,14 @@ export function createInput(dom,{getGamepads=()=>navigator.getGamepads?.() ?? []
   on(window,'keyup',e=>raw.keys.delete(e.code));
   on(window,'blur',clear);
   on(document,'visibilitychange',()=>{if (document.hidden) clear();});
+  // The browser keeps Escape for itself while the pointer is locked: losing the lock is the request to pause.
+  let wasLocked=false;
+  on(document,'pointerlockchange',()=>{
+    const now=locked();
+    if (wasLocked && !now && enabled && mode==='walk' && performance.now()-released>300 && document.hasFocus()) onUnlock?.();
+    wasLocked=now;
+  });
+  const unlock=()=>{if (locked()) {released=performance.now();document.exitPointerLock?.();}};
   on(dom,'contextmenu',e=>e.preventDefault());
   on(dom,'pointerdown',e=>{
     onGesture?.();
@@ -152,23 +183,34 @@ export function createInput(dom,{getGamepads=()=>navigator.getGamepads?.() ?? []
     setMode(value) {
       mode=value;
       raw.fire=raw.aim=raw.firePressed=false;
-      if (value!=='walk' && locked()) document.exitPointerLock?.();
+      if (value!=='walk') unlock();
     },
-    setEnabled(value) {enabled=value;if (!value) {clear();if (locked()) document.exitPointerLock?.();}},
-    releasePointer() {if (locked()) document.exitPointerLock?.();},
+    setEnabled(value) {
+      clear();
+      if (value && !enabled) latch=true;
+      enabled=value;
+      if (!value) unlock();
+    },
+    /** After a menu: the mouse steers again without a click. Needs a recent gesture; harmless without one. */
+    relock() {if (mode==='walk' && !locked()) try {dom.requestPointerLock?.()?.catch?.(()=>{});} catch {}},
+    releasePointer:unlock,
     /** Sample once per frame; clears the per-frame edges. */
     poll(targeting=false) {
       raw.pad=null;
       try {
-        const pads=Array.from(getGamepads() ?? []).filter(p=>p && p.connected!==false);
-        const pad=pads.find(p=>p.index===padIndex) ?? pads.find(p=>p.mapping==='standard') ?? pads.find(p=>/xbox|xinput/i.test(p.id || ''));
+        const pad=pickPad(getGamepads(),padIndex);
         if (pad) {
           if (padIndex!==pad.index) padHeld=[];
           padIndex=pad.index;
-          raw.pad=readPad(pad,padHeld);
-          padHeld=raw.pad.held;
-          if (raw.pad.active) onGesture?.();
-        } else padIndex=null;
+          const sample=readPad(pad,padHeld);
+          padHeld=sample.held;
+          if (latch) {stale.clear();sample.held.forEach((v,i)=>{if (v || i===6 && sample.lt>.05 || i===7 && sample.rt>.05) stale.add(i);});latch=false;}
+          if (sample.active) {onGesture?.();usePad(pad.id,pad.mapping);}
+          raw.pad=unlatch({...sample,held:sample.held.map((v,i)=>v || stale.has(i) && (i===6 && sample.lt>.05 || i===7 && sample.rt>.05))},stale);
+        } else {
+          if (padIndex!==null) {useKeys();onLost?.();}
+          padIndex=null;stale.clear();
+        }
       } catch {padIndex=null;}
       const result=mapInput(raw,mode,targeting);
       raw.pressed.clear();raw.firePressed=false;raw.look[0]=raw.look[1]=0;raw.wheel=0;

@@ -1,6 +1,7 @@
 // Where things may stand. Rasterises everything a trunk must avoid, then answers
 // point queries; the ground stage's own surfaces are consulted when present.
 import {distanceInside,extentOf,fillPolygon,makeGrid,strokeLine} from './raster.js';
+import {spaceOf} from '../../world/clearance.js';
 
 const HALF_WIDTH={motorway:8,trunk:7,primary:6.5,secondary:6,tertiary:5.2,residential:4.3,unclassified:4,living_street:4,service:3,
   unknown:3.5,track:2};
@@ -52,7 +53,7 @@ export function buildSite(tile) {
   const open=new Uint8Array(grid.size);
   for (let k=0;k<open.length;k++) open[k]=kind[k]===ROOF?0:1;
   const roofDistance=distanceInside(open,grid.width,grid.height,grid.step,16);
-  const surface=tile.surfaceAt?.bind(tile) ?? null,clearance=tile.clearance?.bind(tile) ?? null;
+  const surface=tile.surfaceAt?.bind(tile) ?? null,clearance=tile.clearance?.bind(tile) ?? null,space=surface && tile.buildingPlan?spaceOf(tile):null;
   const site={grid,kind,crop,roofDistance,
     kindAt(x,z) {const k=grid.index(x,z);return k<0?FREE:kind[k];},
     cropAt(x,z) {const k=grid.index(x,z);return k>=0 && crop[k]===1;},
@@ -69,8 +70,8 @@ export function buildSite(tile) {
       if (k<0) return false;
       return surface?!HARD.has(surface(x,z)) && kind[k]<PLAY:kind[k]===FREE;
     },
-    /** May something rooted stand here, `margin` metres from paving and `wall` from a building? */
-    free(x,z,margin=.5,wall=1) {
+    /** May something rooted stand here, `margin` metres from paving and `wall` from a building, clear of whatever else stands there? */
+    free(x,z,margin=.5,wall=1,what='plant') {
       if (!site.open(x,z)) return false;
       if (roofDistance[grid.index(x,z)]<wall) return false;
       if (clearance && clearance(x,z)<margin) return false;
@@ -79,7 +80,7 @@ export function buildSite(tile) {
         const q=grid.index(x+Math.cos(a*Math.PI/4)*margin,z+Math.sin(a*Math.PI/4)*margin);
         if (q>=0 && (surface?kind[q]>=PLAY && kind[q]!==ROOF:kind[q]!==FREE && kind[q]!==ROOF)) return false;
       }
-      return true;
+      return !space || !space.standing(what,{x,z,r:what==='tree'?.3:.28},{gap:what==='tree'?.45:.12,y1:what==='tree'?4:1});
     },
     /** Share of a disc that is open ground: small on traffic islands and planting strips. */
     openness(x,z,r) {
@@ -92,13 +93,13 @@ export function buildSite(tile) {
       return yes/all;
     },
     /** Nearest free spot within `reach` metres, or null. */
-    settle(x,z,reach,margin,wall) {
-      if (site.free(x,z,margin,wall)) return [x,z];
+    settle(x,z,reach,margin,wall,what='plant') {
+      if (site.free(x,z,margin,wall,what)) return [x,z];
       for (let r=.5;r<=reach;r+=.5) {
         const steps=Math.max(8,Math.ceil(r*9));
         for (let a=0;a<steps;a++) {
           const px=x+Math.cos(a/steps*2*Math.PI)*r,pz=z+Math.sin(a/steps*2*Math.PI)*r;
-          if (site.free(px,pz,margin,wall)) return [px,pz];
+          if (site.free(px,pz,margin,wall,what)) return [px,pz];
         }
       }
       return null;

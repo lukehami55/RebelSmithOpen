@@ -7,6 +7,8 @@ import {LAYER} from './layers.js';
 
 // A few clumps stand on the axis, or the crown is a ring with a hole seen from above.
 const CORE=[.94,.7,.46,.82];
+/** What lod's limbing-up reads: a clump goes as a whole, with the limb that carries it. */
+const holdOf=(c,flat)=>2+Math.max(0,c.p[1]-c.size*.6*flat);
 
 /** Clump centres and the limb graph shared by all tiers. */
 export function growBroadleaf(spec) {
@@ -30,6 +32,12 @@ export function growBroadleaf(spec) {
       if (gap>score) {score=gap;best={p,size,t};}
     }
     clumps.push(best);
+  }
+  // Nothing floats: a clump that touches no other is drawn in to its neighbour.
+  for (const c of clumps) {
+    let near=null,d=Infinity;
+    for (const o of clumps) if (o!==c) {const l=len(sub(o.p,c.p))-(o.size+c.size)*.72;if (l<d) {d=l;near=o;}}
+    if (d>0) c.p=lerp(c.p,near.p,d/len(sub(near.p,c.p)));
   }
   // Trunk with a gentle wander, then limbs: nearest reachable node, never sharply down.
   const top=H*(base+(1-base)*fork),trunk=[];
@@ -96,11 +104,11 @@ function wood(shape,plant,{trunkSides,limbSides,steps,minRadius=0,flare=1.55}) {
     lobes:trunkSides>=8?k=>k<ground?[5,.2*(1-k/ground),spec.seed]:null:null});
   if (trunkSides>=8 && spec.roots!==0) surfaceRoots(shape,r0*flare,layer,tile,rng(spec.seed+7));
   if (!limbSides) return;
-  for (const {ids} of limbs) {
+  for (const {ids,clump} of limbs) {
     if (nodes[ids[2]].r<minRadius) continue;
     const keep=ids.filter((_,k)=>k===0 || k===ids.length-1 || k%Math.max(1,Math.round((ids.length-1)/steps))===0);
     const p=keep.map(k=>nodes[k].p),r=keep.map((k,i)=>i===0?Math.min(nodes[k].r,nodes[ids[1]].r*1.15):nodes[k].r);
-    shape.tube(p,r,limbSides,layer,{tile,flex:t=>.1+.28*t*Math.min(1,p[0][1]/H+.4),ao:t=>ao(lerp(p[0],p.at(-1),t))});
+    shape.tube(p,r,limbSides,layer,{tile,hold:holdOf(clump,plant.flat),flex:t=>.1+.28*t*Math.min(1,p[0][1]/H+.4),ao:t=>ao(lerp(p[0],p.at(-1),t))});
   }
 }
 
@@ -120,12 +128,12 @@ export function broadleafNear(plant) {
   wood(shape,plant,{trunkSides:11,limbSides:4,steps:5});
   const total=clumps.reduce((s,c)=>s+c.size**2,0);
   for (const {ids,clump:c} of limbs) {
-    const shade=shader(plant,c),n=Math.max(8,Math.round(spec.leaves*c.size**2/total)),end=nodes[ids.at(-1)];
+    const hold=holdOf(c,flat),shade=shader(plant,c),n=Math.max(8,Math.round(spec.leaves*c.size**2/total)),end=nodes[ids.at(-1)];
     const sideTwigs=spec.sideTwigs ?? 3;
     for (let k=0;k<sideTwigs;k++) {
       const d=norm(add(norm(jitter(random,1)),[0,.25,0])),start=lerp(nodes[ids.at(-2)].p,end.p,random());
       const tip=[c.p[0]+d[0]*c.size*.75,c.p[1]+d[1]*c.size*.75*flat,c.p[2]+d[2]*c.size*.75];
-      shape.tube(bezier(start,add(lerp(start,tip,.5),[0,c.size*.08,0]),tip,2),[end.r*.8,end.r*.55,end.r*.3],3,LAYER[spec.bark],{tile:1,flex:t=>.35+.2*t,ao:()=>.62});
+      shape.tube(bezier(start,add(lerp(start,tip,.5),[0,c.size*.08,0]),tip,2),[end.r*.8,end.r*.55,end.r*.3],3,LAYER[spec.bark],{tile:1,hold,flex:t=>.35+.2*t,ao:()=>.62});
     }
     for (let k=0;k<n;k++) {
       // Fibonacci directions: even cover of the clump, no bald sides.
@@ -137,7 +145,7 @@ export function broadleafNear(plant) {
       let right=cross(grow,lift);
       right=len(right)<.2?perpendicular(grow,random()*6.28):norm(right);
       shape.card(add(p,grow,-size*.35),grow,right,size,size*(spec.twigWide ?? .95),k%spec.massEvery===0?mass:twig,shade,
-        {flex:.45+.35*random(),bend:spec.bend ?? .08,segments:k%3===0?2:1});
+        {flex:.45+.35*random(),bend:spec.bend ?? .08,segments:k%3===0?2:1,hold});
     }
   }
   return shape.arrays();
@@ -159,7 +167,7 @@ function massCard(shape,plant,c,k,n,size,offset,layer,shade,random,flat) {
   const p=[c.p[0]+d[0]*c.size*offset,c.p[1]+d[1]*c.size*offset*flat,c.p[2]+d[2]*c.size*offset];
   // Cards lie roughly tangent to the clump but are turned enough to show from the side.
   const facing=norm(add(add(d,plant.crownShade(p).out,.3),jitter(random,.8))),right=perpendicular(facing,random()*6.28),up=norm(cross(facing,right));
-  shape.card(p,up,right,size,size,layer,shade,{anchor:.5,flex:.5});
+  shape.card(p,up,right,size,size,layer,shade,{anchor:.5,flex:.5,hold:holdOf(c,flat)});
 }
 
 /** Far: clumps merged in pairs, two crossing cards each. */
@@ -181,7 +189,7 @@ export function broadleafFar(plant) {
     const side=norm([Math.cos(a),0,Math.sin(a)]),other=norm([-Math.sin(a),.25,Math.cos(a)]);
     for (const [right,up] of [[side,norm([-.2*Math.sin(a),1,.2*Math.cos(a)])],[other,norm(add(cross(side,other),[0,.4,0]))]]) {
       const u=norm(sub(up,[right[0]*dot3(up,right),right[1]*dot3(up,right),right[2]*dot3(up,right)]));
-      shape.card(c.p,u,right,size,size,mass,shade,{anchor:.5,flex:.5});
+      shape.card(add(c.p,right,.01),u,right,size,size,mass,shade,{anchor:.5,flex:.5,hold:holdOf(c,plant.flat)});
     }
   }
   return shape.arrays();

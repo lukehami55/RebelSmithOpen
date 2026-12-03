@@ -2,7 +2,7 @@
 // written into the ground stage's cover classes, and the wetness that fades up from it.
 import {CLASS} from '../ground/cover.js';
 import {hashPoint} from '../../core/rng.js';
-import {EDGE,SHORE} from './shore.js';
+import {EDGE,S,SHORE} from './shore.js';
 
 const noise=(x,z,scale)=>{
   const u=x/scale,v=z/scale,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,s=t=>t*t*(3-2*t),h=(p,q)=>(hashPoint(p*scale,q*scale,61)%1000)/1000;
@@ -16,14 +16,16 @@ export function shoreCover(read,plan) {
   const {bounds:[w,n],step,cols,rows,data}=read.grid;
   for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
     const x=w+(c+.5)*step,z=n+(r+.5)*step,d=plan.distance(x,z);
-    if (d>9) continue;
+    if (d>26 || d>9 && plan.shore.at(x,z)!==S.bare) continue;
     // The lattice is coarse: a wandering lookup hides its corners.
     const wx=(noise(x,z,7)-.5)*10,wz=(noise(x+91,z-37,7)-.5)*10,name=SHORE[plan.shore.at(x+wx,z+wz) || plan.shore.at(x,z)],edge=EDGE[name],o=r*cols+c;
     // The bed takes the finish of its shore, so the shallows read as sand, mud or stone.
-    if (d<0) {data[o]=name==='beach'?CLASS.sand:name==='rock' || name==='wall'?CLASS.gravel:CLASS.soil;read.condition[o]=90;continue;}
+    if (d<0) {data[o]=name==='beach'?CLASS.sand:name==='marsh' || name==='mud'?CLASS.soil:name==='bare'?CLASS[plan.shore.cover(x,z)]:CLASS.gravel;read.condition[o]=90;continue;}
     if (!data[o]) continue;
-    const reach=edge.bare*(.55+noise(x,z,5)*.95);
-    if (d<reach) data[o]=CLASS[edge.cover];
+    // Bare ground along a pale shore is of the shore's own make, not of the country's soil.
+    if (data[o]===CLASS.soil && (name==='bare' || name==='beach')) data[o]=CLASS[name==='beach'?'sand':plan.shore.cover(x,z)];
+    const reach=(name==='bare'?Math.min(24,Math.max(edge.bare,plan.shore.width(x,z))):edge.bare)*(.55+noise(x,z,5)*.95);
+    if (d<reach) data[o]=CLASS[name==='bare'?plan.shore.cover(x,z):edge.cover];
     else if (name==='marsh' && d<reach+2.5 && data[o]===CLASS.lawn || (name==='mud' || name==='none') && d<reach+1.2 && data[o]===CLASS.lawn) data[o]=CLASS.rough;
   }
 }

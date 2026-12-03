@@ -39,7 +39,7 @@ function boughCard(shape,plant,b,{layer,width,segments,roll=0,reach=1,start=.04,
   const {shade}=plant,dir=norm([Math.cos(b.a),b.dip,Math.sin(b.a)]),flat=norm([-Math.sin(b.a),0,Math.cos(b.a)]),up=norm(cross(flat,dir));
   const right=norm(add([flat[0]*Math.cos(roll),flat[1]*Math.cos(roll),flat[2]*Math.cos(roll)],up,Math.sin(roll)));
   const from=[Math.cos(b.a)*b.l*start,b.y-hang*b.l,Math.sin(b.a)*b.l*start];
-  shape.card(from,dir,right,b.l*reach,width,layer,shade,{segments,bend:-b.lift*.5+.12,flex,anchor:0});
+  shape.card(from,dir,right,b.l*reach,width,layer,shade,{segments,bend:-b.lift*.5+.12,flex,anchor:0,strip:true});
 }
 
 export function coniferNear(plant) {
@@ -108,7 +108,7 @@ export function columnar(spec,cards,scale,layerName) {
     const t=(k+.5)/cards,a=k*2.39996,y=H*(.03+.82*t),r=rim(t)*(.5+.22*random()),out=[Math.cos(a),0,Math.sin(a)];
     const dir=norm(add([out[0]*.3,1,out[2]*.3],jitter(random,.14))),right=norm(add([-out[2],0,out[0]],jitter(random,.5)));
     const l=H*scale*(.8+.4*random())*(1-.35*t);
-    shape.card([out[0]*r,y-l*.3,out[2]*r],dir,right,l,R*(1.1+.3*random())*(1-.2*t)*Math.min(1.5,scale/.19),layer,shade,{flex:.25,segments:cards>60?2:1,bend:-.1});
+    shape.card([out[0]*r,y-l*.3,out[2]*r],dir,right,l,R*(1.1+.3*random())*(1-.2*t)*Math.min(1.5,scale/.19),layer,shade,{flex:.25,segments:cards>60?2:1,bend:-.1,strip:true});
   }
   return shape.arrays();
 }

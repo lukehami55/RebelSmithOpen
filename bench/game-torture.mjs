@@ -1,8 +1,12 @@
 // Fires the drone and cars at everything solid, at many speeds, on real places, and counts every time
 // a body crosses a drawn triangle, ends inside something, or falls under the world.
 //   node bench/game-torture.mjs --sites suburb,interchange --dist work/game/dist [--nobuild] [--runs 260]
+// --bodies runs torture-bodies.mjs instead: walkers, swimmers, each class of vehicle, hulls, doors and the camera.
+//   [--only walker,swimmer,vehicles,boats,doors,camera]   --at lat,lon names a place that is no site
 import {arg,launch,openGame} from '../tools/look/lib.mjs';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {bodies} from './torture-bodies.mjs';
+import {flag} from '../tools/look/lib.mjs';
 
 const all=JSON.parse(await readFile(new URL('../tools/look/verify-sites.json',import.meta.url),'utf8')).sites;
 const names=arg('sites','suburb,interchange,river,bay,playground2,culvers').split(','),runs=Number(arg('runs','260'));
@@ -180,13 +184,28 @@ async function torture(runs) {
   g.setPaused(false);
   return out;
 }
+const faults={};
 try {
+  if (arg('at','')) {all.here={at:arg('at').split(',').map(Number)};names.length=0;names.push('here');}
   for (const name of names) {
     const site=all[name];
     if (!site) {console.log('no site',name);continue;}
     const {page,logs}=await openGame(session,site.at,{free:false,settle:240});
     await page.waitForTimeout(2500);
     page.setDefaultTimeout(0);
+    if (flag('bodies')) {
+      const {out,bad}=await page.evaluate(`(${bodies})(${runs},${JSON.stringify(arg('only',''))})`);
+      report[name]=out;
+      for (const [who,t] of Object.entries(out)) if (t.runs!==undefined) {
+        console.log(name.padEnd(12),who.padEnd(10),JSON.stringify(t));
+        for (const [k,v] of Object.entries(t)) if (k!=='runs' && v) faults[`${who}:${k}`]=(faults[`${who}:${k}`] ?? 0)+v;
+      }
+      console.log('  kinds',JSON.stringify(out.kinds),'waters',JSON.stringify(out.waters ?? {}),'audit',JSON.stringify(out.audit));
+      for (const b of bad.slice(0,Number(arg('show','40')))) console.log('  ',JSON.stringify(b));
+      for (const l of [...logs].slice(0,4)) console.log('  LOG',l);
+      await page.close();
+      continue;
+    }
     const r=await page.evaluate(`(${torture})(${runs})`);
     report[name]=r;
     console.log(name,'drone',JSON.stringify(r.drone),'car',JSON.stringify(r.car));
@@ -196,6 +215,12 @@ try {
     await page.close();
   }
 } finally {await session.close();}
+if (flag('bodies')) {
+  console.log('RANKED',Object.entries(faults).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${k} ${v}`).join(', ') || 'no faults');
+  await mkdir('work/game',{recursive:true});
+  await writeFile(arg('json','work/game/torture-bodies.json'),JSON.stringify({faults,report},null,1));
+  process.exit(0);
+}
 const total={drone:0,car:0,faults:0};
 for (const r of Object.values(report)) {total.drone+=r.drone.runs;total.car+=r.car.runs;total.faults+=r.drone.cross+r.drone.inside+r.drone.under+r.drone.recovered+r.car.cross+r.car.inside+r.car.under+r.car.recovered+r.car.deckFalls;}
 console.log('TOTAL',JSON.stringify(total));

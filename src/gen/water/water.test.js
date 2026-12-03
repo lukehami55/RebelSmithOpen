@@ -10,7 +10,6 @@ import {waterLevels} from './levels.js';
 import {channelRuns} from './lines.js';
 import {shoreClass} from './shore.js';
 import {classifyWater} from './tone.js';
-import {cutEdges} from './rim.js';
 import {seeDock} from './docks.js';
 import {generateWater} from './generate.js';
 import {poolShell} from './pools.js';
@@ -112,10 +111,6 @@ test('water colour falls into kit steps; glare reads as nothing',()=>{
   assert.ok(classifyWater(many([92,86,60]))[0]>1.2);
 });
 
-test('edges cut by the map source are not shores',()=>{
-  assert.equal(cutEdges([[0,0],[100,10],[100,300],[0,200]]).length,2);
-  assert.equal(cutEdges(circle(0,0,50)).length,0);
-});
 
 test('a dock shows as a thin bright line off the shore',()=>{
   const image=f=>({color(x,z,out) {const l=f(x,z);out[0]=out[1]=out[2]=l;return true;},ndvi:()=>0});

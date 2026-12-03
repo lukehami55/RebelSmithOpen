@@ -49,7 +49,7 @@ export function trace(world,ax,ay,az,bx,by,bz,{vehicles=[],people=[],ignore=null
   const seen=new Set(),chunk=36;
   if (world.raycast) { // everything as drawn
     const h=world.raycast(ax,ay,az,(bx-ax)/length,(by-ay)/length,(bz-az)/length,length,{ground,ignore,sheer});
-    if (h) {t=h.t/length;n.nx=h.nx;n.ny=h.ny;n.nz=h.nz;set(h.kind,{collider:h.collider ?? null,material:h.material,surface:h.surface,triangle:h.triangle,instance:h.instance});}
+    if (h) {t=h.t/length;n.nx=h.nx;n.ny=h.ny;n.nz=h.nz;set(h.kind,{collider:h.collider ?? null,material:h.material,surface:h.surface,triangle:h.triangle,instance:h.instance,mesh:h.mesh,tri:h.tri,tile:h.tile});}
   } else for (let d=0;d<length*t;d+=chunk) {
     const m=Math.min(length,d+chunk/2)/length;
     for (const c of world.colliders(ax+(bx-ax)*m,az+(bz-az)*m,chunk/2+2) ?? []) {

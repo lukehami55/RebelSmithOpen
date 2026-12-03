@@ -26,11 +26,11 @@ const SOIL={tan:'infield-tan',white:'infield-tan',grey:'infield-tan',yellow:'inf
 /** obs from read-diamond; pitch {id, outer}. */
 export function planDiamond(obs,pitch) {
   const {home,bx,bz,base,foul,grass}=obs,f=makeFrame(home[0],home[1],bx,bz),random=rng(hashPoint(home[0],home[1],11));
-  const radius=Math.max(obs.arc,base*Math.SQRT2*.5*.75),half=base*Math.SQRT2/2,rubber=rubberOf(base),angle=Math.atan2(bz,bx);
+  const radius=Math.max(obs.arc,base*Math.SQRT2*.5*.75),half=base*Math.SQRT2/2,rubber=rubberOf(base),mid=obs.disc ?? rubber,angle=Math.atan2(bz,bx);
   const field={outer:pitch.outer,holes:[]},wide=grow(field,3.2);
   // Skinned area: a disc about the rubber, kept between the foul lines plus a margin, joined to the plate circle.
-  const reach=radius+rubber+4,apex=-foul*Math.SQRT2,wedge={outer:[f.at(apex,0),f.at(reach,-(reach-apex)),f.at(reach,reach-apex)],holes:[]};
-  const disc={outer:circleRing(...f.at(rubber,0),radius,52),holes:[]},plate={outer:circleRing(...home,HOME_CIRCLE,28),holes:[]};
+  const reach=radius+mid+4,apex=-foul*Math.SQRT2,wedge={outer:[f.at(apex,0),f.at(reach,-(reach-apex)),f.at(reach,reach-apex)],holes:[]};
+  const disc={outer:circleRing(...f.at(mid,0),radius,52),holes:[]},plate={outer:circleRing(...home,HOME_CIRCLE,28),holes:[]};
   let skin=join([...meet(disc,wedge),plate]);
   skin=skin.flatMap(s=>meet(s,wide.length?wide:[field]));
   const pale=obs.tone && obs.tone.l>172 && /tan|white|grey|yellow/.test(obs.tone.cls),soil=pale?'infield-pale':SOIL[obs.tone?.cls] ?? (random()<.75?'infield-tan':'infield-red');
@@ -93,7 +93,7 @@ export function planDiamond(obs,pitch) {
     }
   }
   if (obs.reach>80 && random()<.6) {
-    const a=angle+(random()<.5?.35:-.35),r=out?.points?.length?Math.hypot(out.points[13][0]-home[0],out.points[13][1]-home[1])+5:obs.reach+8;
+    const a=angle+(random()<.5?.35:-.35),r=out?.points?.length?Math.hypot(...((m)=>[m[0]-home[0],m[1]-home[1]])(out.points[Math.min(13,out.points.length-1)]))+5:obs.reach+8;
     pieces.push({kind:'sport.scoreboard',x:home[0]+Math.cos(a)*r,z:home[1]+Math.sin(a)*r,yaw:yawZ(-Math.cos(a),-Math.sin(a)),variant:pitchScheme(pitch),box:[2.8,.3],h:5,open:true,loose:true});
   }
   if (pitch.lit) for (const s of [-1,1]) for (const along of [base*.35,base*2.1]) {

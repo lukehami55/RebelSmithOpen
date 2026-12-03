@@ -1,0 +1,69 @@
+// Where street furniture may stand: every piece has a footprint and asks the tile's clearance record.
+import {spaceOf} from '../../world/clearance.js';
+
+export class Rows {
+  constructor() {this.kinds=new Map();}
+  add(kind,x,y,z,yaw,{sx=1,sy=1,sz=1,variant=0,tint=[1,1,1],extra=0}={}) {
+    if (!this.kinds.has(kind)) this.kinds.set(kind,[]);
+    this.kinds.get(kind).push(x,y,z,yaw,sx,sy,sz,variant,...tint,extra);
+  }
+  packets() {return [...this.kinds].map(([kind,d])=>({kind,count:d.length/12,data:new Float32Array(d)}));}
+}
+
+// Footprints: r a disc, or [half across, half along the facing]; class and height for the record.
+const FOOT={'sign.stop':['sign',.36,2.6],'sign.yield':['sign',.42,2.6],'sign.oneway':['sign',.4,2.5],'sign.street':['sign',.47,2.9],'sign.crossing':['sign',.42,2.6],'sign.speed':['sign',.32,2.6],'sign.bus':['sign',.25,2.6],'sign.route':['sign',.4,3],
+  'signal.mast':['signal',.3,7],'utility.cabinet':['cabinet',[.6,.45],1.6],hydrant:['hydrant',.22,.9],mailbox:['mailbox',.24,1.3],'mailbox.cluster':['furniture',[.5,.4],1.6],
+  'lamp.street':['lamp',.2,9],'lamp.residential':['lamp',.2,5.5],'lamp.highway':['lamp',.25,11],'lamp.flood':['lamp',.35,15],'pole.utility':['pole',.2,10.5],pylon:['tower',2,20],
+  bench:['furniture',[.92,.38],1],bin:['furniture',.34,1.1],planter:['furniture',.62,1],newspaper:['furniture',[.5,.35],1.2],bikerack:['furniture',[.85,.4],1],shelter:['shelter',[1.75,.85],2.7]};
+export const footOf=kind=>FOOT[kind] ?? ['furniture',.3,1.5];
+/** The plan shape of a piece: `yaw` is its facing about +y, its local x runs across. */
+export function shapeOf(kind,x,z,yaw=0) {
+  const [,size]=footOf(kind);
+  return typeof size==='number'?{x,z,r:size}:{x,z,ux:Math.cos(yaw),uz:-Math.sin(yaw),hu:size[0],hv:size[1]};
+}
+
+export class Placer {
+  constructor(tile) {
+    const [w,n,e,s]=tile.bounds;
+    Object.assign(this,{tile,space:spaceOf(tile),rows:new Rows(),colliders:[],taken:[]});
+    this.own=(x,z)=>x>=w && x<e && z>=n && z<s;
+  }
+  /** Keeps like things apart. */
+  clear(x,z,r) {return !this.taken.some(p=>Math.hypot(p[0]-x,p[1]-z)<r);}
+  fits(kind,x,z,yaw=0,options={}) {
+    const [cls,,tall]=footOf(kind);
+    const shape=shapeOf(kind,x,z,yaw);
+    if (!this.space.known(x,z) || this.space.blocker(cls,shape,{y1:tall,...options})) return false;
+    // What has a broad foot stands on level ground.
+    if (!shape.hu) return true;
+    const h=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>this.tile.height(x+shape.ux*shape.hu*a-shape.uz*shape.hv*b,z+shape.uz*shape.hu*a+shape.ux*shape.hv*b));
+    return Math.max(...h)-Math.min(...h)<.22;
+  }
+  /** Nudges a wish outward until the piece's whole foot fits. */
+  settle(kind,x,z,ox,oz,{yaw=0,max=3.2,...options}={}) {
+    for (let d=0;d<=max;d+=.2) if (this.fits(kind,x+ox*d,z+oz*d,yaw,options)) return [x+ox*d,z+oz*d];
+    return null;
+  }
+  /** Records the piece; emits it where this tile owns the spot. */
+  place(kind,at,yaw,options,r=.09,h=3) {
+    if (!at || !this.space.known(...at)) return false;
+    const {tile}=this,[cls,,tall]=footOf(kind),[x,z]=at;
+    this.space.claim(cls,shapeOf(kind,x,z,yaw),{id:kind,y1:tall});
+    this.taken.push(at);
+    if (!this.own(x,z)) return false;
+    this.rows.add(kind,x,tile.height(x,z),z,yaw,options);
+    if (r) this.pole(x,z,r,h,kind);
+    return true;
+  }
+  /** Records a piece drawn by the caller; true where this tile owns the spot. */
+  reserve(kind,at) {
+    const [cls,,tall]=footOf(kind);
+    this.space.claim(cls,shapeOf(kind,...at),{id:kind,y1:tall});
+    this.taken.push(at);
+    return this.own(...at);
+  }
+  pole(x,z,r,h,kind='pole') {
+    const y=this.tile.height(x,z);
+    this.colliders.push({type:'cylinder',kind,x,z,r,y0:y-.3,y1:y+h,instance:{kind}});
+  }
+}

@@ -1,36 +1,43 @@
-// Renderer, camera and final image. The high tier adds ambient occlusion and a
-// gentle grade; the others draw straight to the screen with the same tone curve.
+// Renderer, camera and final image. The high tier adds ambient occlusion;
+// the others draw straight to the screen with the same tone curve.
 import * as THREE from 'three';
-import {EffectComposer,EffectPass,RenderPass,SMAAEffect,SMAAPreset,ToneMappingEffect,ToneMappingMode,Effect} from 'postprocessing';
+import {EffectComposer,EffectPass,RenderPass,SMAAEffect,SMAAPreset,ToneMappingEffect,ToneMappingMode} from 'postprocessing';
 import {N8AOPostPass} from 'n8ao';
 
-const EXPOSURE=.86;
+const EXPOSURE=.92;
+// Extinction per metre: dry western air lets a range stand clear at thirty miles, humid summer air does not.
+const CLEAR={default:.000105,desert:.00004,highdesert:.00004,mountain:.000045,california:.00008,northwest:.00008,plains:.00008,southeast:.00012,florida:.00011};
 
-class Grade extends Effect {
-  constructor() {
-    super('Grade',`void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){
-      vec3 c=inputColor.rgb;
-      float l=dot(c,vec3(.2126,.7152,.0722));
-      c=mix(vec3(l),c,1.08);
-      outputColor=vec4(c,inputColor.a);
-    }`);
-  }
+/** Pictures the scene's materials use go to the card now: the first sight of a kind must not stop the frame. */
+function sendTextures(renderer,scene,sent) {
+  const send=t=>{if (!t?.isTexture || t.isRenderTargetTexture || t.isDepthTexture || sent.has(t) || !t.source?.data) return;sent.add(t);try {renderer.initTexture(t);} catch {/* it will be sent when it is drawn */}};
+  scene.traverse(o=>{
+    for (const m of [o.material ?? []].flat()) {
+      for (const v of Object.values(m)) if (v?.isTexture) send(v);
+      for (const u of Object.values(renderer.properties.get(m).uniforms ?? {})) if (u?.value?.isTexture) send(u.value);
+    }
+  });
 }
 
 export function createView(canvas,settings,tier) {
   const renderer=new THREE.WebGLRenderer({canvas,antialias:tier.antialias,powerPreference:'high-performance'});
   renderer.setPixelRatio(Math.min(devicePixelRatio,tier.ratio));
   renderer.outputColorSpace=THREE.SRGBColorSpace;
+  canvas.style.background='#000';
   renderer.toneMapping=tier.post?THREE.NoToneMapping:THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure=EXPOSURE;
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=THREE.PCFShadowMap;
   renderer.info.autoReset=false;
   const scene=new THREE.Scene();
-  scene.fog=new THREE.FogExp2('#ffffff',.00019);
+  scene.matrixAutoUpdate=false; // it never moves; left on, it makes every matrix beneath it anew each frame
+  scene.fog=new THREE.FogExp2('#ffffff',CLEAR.default);
+  // three hands fog its colour in the screen's own encoding; the haze here is mixed in linear light (chunks.js).
+  scene.fog.color.getRGB=function(out) {out.r=this.r;out.g=this.g;out.b=this.b;return out;};
   const camera=new THREE.PerspectiveCamera(settings.fov,1,.22,16000);
   camera.rotation.order='YXZ';
   let composer=null,ao=null;
+  const sent=new WeakSet();
   if (tier.post) {
     composer=new EffectComposer(renderer,{frameBufferType:THREE.HalfFloatType,multisampling:4});
     composer.addPass(new RenderPass(scene,camera));
@@ -38,7 +45,7 @@ export function createView(canvas,settings,tier) {
     Object.assign(ao.configuration,{aoRadius:2.2,distanceFalloff:.6,intensity:2.1,halfRes:true,depthAwareUpsampling:true,gammaCorrection:false,screenSpaceRadius:false});
     ao.setQualityMode('Medium');
     composer.addPass(ao);
-    composer.addPass(new EffectPass(camera,new Grade(),new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
+    composer.addPass(new EffectPass(camera,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
   }
   function resize() {
     const w=innerWidth,h=innerHeight;
@@ -56,6 +63,8 @@ export function createView(canvas,settings,tier) {
       sky.probe.intensity=.86*sky.ambient;
       renderer.toneMappingExposure=EXPOSURE*sky.exposure;
     },
+    /** The air of a region. */
+    air({biome}) {scene.fog.density=CLEAR[biome] ?? CLEAR.default;},
     /** High tier: one more full-screen effect before the last pass. Returns its pass (switch with .enabled), or null. */
     addEffect(effect) {
       if (!composer || !effect) return null;
@@ -71,7 +80,7 @@ export function createView(canvas,settings,tier) {
       if (composer) renderer.setRenderTarget(composer.inputBuffer);
       const done=renderer.compileAsync(scene,camera);
       renderer.setRenderTarget(target);
-      return done;
+      return done.then(result=>{sendTextures(renderer,scene,sent);return result;});
     },
     render() {
       renderer.info.reset();

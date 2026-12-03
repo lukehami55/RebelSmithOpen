@@ -401,7 +401,7 @@ const SURFACE=/* glsl */`
         vec3 inside=mix(daylight,cloth*.30,cover)*(1.-.98*uNight);
         float occupied=dark ? 1.-step(1.,mod(seedI,8.)) : step(.57,bHash(vec2(id,21.)));
         vec3 warmth=mix(vec3(1.,.54,.26),vec3(1.,.82,.57),r2b);
-        inside+=occupied*uNight*warmth*mix(.06+fall*.21+room*.80,cloth*.66,cover)*(dark?.48:1.);
+        inside+=occupied*uNight*warmth*mix(.05+fall*.16+room*.66,cloth*.5,cover)*(dark?.48:1.);
         gEmissive+=glass*mix(inside,radiance,fresnel);
       } else {
         vec3 behind=mix(room,cloth*.42,cover);

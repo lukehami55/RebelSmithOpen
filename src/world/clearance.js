@@ -1,0 +1,167 @@
+// Everything placed asks first. One record per tile of what stands where, in one order of
+// precedence, the same in every tile that sees a spot. A kit asks before it places and yields to
+// what ranks above it: it moves along, shortens, opens a gap or is left out.
+//
+//   const space=spaceOf(tile)                       after the ground stage; made on first use
+//   space.blocker(kind,shape,{gap,y0,y1,ignore})    null when the shape may stand there, else {kind,id,x,z}
+//   space.claim(kind,shape,{id,y0,y1,owner})        records it; returns the claim
+//   space.place(kind,shapes,options)                first of the shapes that fits, claimed; or null
+//   space.runs(kind,points,{half,...})              free stretches [[s0,s1]] of a line, for fences, walls and rails
+// Shapes: {x,z,r} | {x,z,ux,uz,hu,hv} (hu along ux,uz) | {ring:[[x,z]...]}. Heights are metres above the ground there.
+import {samples} from '../core/line.js';
+import {baseClaims} from './clearance-base.js';
+
+/** Precedence: higher stays, lower yields. Equal ranks: the first to claim stays. */
+export const RANK={deck:96,track:95,building:90,door:88,queue:86,field:84,court:84,pool:84,median:82,stall:80,dock:78,gate:77,tower:76,wall:74,
+  fence:70,play:68,barrier:66,signal:64,pole:62,lamp:60,sign:58,cabinet:56,hydrant:55,siteSign:54,shelter:52,furniture:50,mailbox:48,lotFixture:46,boat:44,car:42,tree:36,hedge:30,plant:20,bed:10};
+
+const YARD=['hard','gravel','dirt'],OPEN=['ground'],WALKS=['ground','sidewalk','path',...YARD],FIRM=['ground',...YARD];
+/** on: surfaces it may stand on. road, soft: metres kept from travelled pavement and from walks. tall: metres above the ground it reaches. */
+export const RULES={
+  siteSign:{on:FIRM,road:.7,soft:.35,tall:8},sign:{on:WALKS,road:.35,tall:2.6},signal:{on:WALKS,road:.5,tall:7},pole:{on:FIRM,road:.5,soft:.1,tall:10},
+  lamp:{on:WALKS,road:.35,tall:9},cabinet:{on:FIRM,road:.6,soft:.2,tall:1.6},hydrant:{on:WALKS,road:.3,tall:.9},shelter:{on:WALKS,road:.5,tall:3},
+  furniture:{on:[...WALKS,'court'],road:.4,tall:1.2},mailbox:{on:OPEN,road:.05,tall:1.3},fence:{on:FIRM,road:.25,tall:1.8},wall:{on:FIRM,road:.25,tall:2},
+  tree:{on:OPEN,road:.5,soft:.4,tall:4},hedge:{on:OPEN,road:.3,soft:.2,tall:1.4},plant:{on:OPEN,road:.25,soft:.15,tall:1},bed:{on:OPEN,road:.15,tall:.1},
+  play:{on:[...OPEN,'court'],road:1,tall:3},tower:{on:FIRM,road:1,tall:40},boat:{on:['water'],tall:1.5},dock:{on:['water','ground'],road:1,tall:1},car:{on:['parking','driveway','road'],tall:1.6},
+  lotFixture:{on:['parking',...FIRM],tall:1.2},
+};
+const TRAVEL=/^(road|parking|driveway)$/,CELL=12,RIM=15;
+
+const boxOf=s=>{
+  if (s.ring) return s.ring.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
+  const a=s.r ?? Math.abs(s.ux)*s.hu+Math.abs(s.uz)*s.hv,b=s.r ?? Math.abs(s.uz)*s.hu+Math.abs(s.ux)*s.hv;
+  return [s.x-a,s.z-b,s.x+a,s.z+b];
+};
+const corners=s=>s.ring ?? [[-1,-1],[1,-1],[1,1],[-1,1]].map(([p,q])=>[s.x+s.ux*s.hu*p-s.uz*s.hv*q,s.z+s.uz*s.hu*p+s.ux*s.hv*q]);
+export function insideRing(ring,x,z) {
+  let odd=false;
+  for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+    const [ax,az]=ring[j],[bx,bz]=ring[i];
+    if ((az>z)!==(bz>z) && x<(bx-ax)*(z-az)/(bz-az)+ax) odd=!odd;
+  }
+  return odd;
+}
+function ringGap(ring,x,z) {
+  let best=Infinity;
+  for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+    const [ax,az]=ring[j],dx=ring[i][0]-ax,dz=ring[i][1]-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1)));
+    best=Math.min(best,Math.hypot(x-ax-dx*t,z-az-dz*t));
+  }
+  return best;
+}
+/** Metres from a point to a shape, 0 inside. */
+export function gapTo(s,x,z) {
+  if (s.r!==undefined) return Math.max(0,Math.hypot(x-s.x,z-s.z)-s.r);
+  if (s.ring) return insideRing(s.ring,x,z)?0:ringGap(s.ring,x,z);
+  const dx=x-s.x,dz=z-s.z,u=Math.abs(dx*s.ux+dz*s.uz)-s.hu,v=Math.abs(dz*s.ux-dx*s.uz)-s.hv;
+  return Math.hypot(Math.max(0,u),Math.max(0,v));
+}
+/** Two shapes come within `gap` of one another. */
+export function meets(a,b,gap=0) {
+  if (a.r!==undefined) return gapTo(b,a.x,a.z)<=a.r+gap;
+  if (b.r!==undefined) return gapTo(a,b.x,b.z)<=b.r+gap;
+  const p=corners(a),q=corners(b);
+  if (p.some(([x,z])=>gapTo(b,x,z)<=gap) || q.some(([x,z])=>gapTo(a,x,z)<=gap)) return true;
+  // Neither holds a corner of the other: their edges cross or they are apart.
+  for (let i=0;i<p.length;i++) for (let j=0;j<q.length;j++) {
+    const [ax,az]=p[i],[bx,bz]=p[(i+1)%p.length],[cx,cz]=q[j],[dx,dz]=q[(j+1)%q.length],d=(bx-ax)*(dz-cz)-(bz-az)*(dx-cx);
+    if (Math.abs(d)<1e-9) continue;
+    const t=((cx-ax)*(dz-cz)-(cz-az)*(dx-cx))/d,u=((cx-ax)*(bz-az)-(cz-az)*(bx-ax))/d;
+    if (t>=0 && t<=1 && u>=0 && u<=1) return true;
+  }
+  return false;
+}
+/** Points that cover a shape grown by `gap`, its rim first. */
+function probes(s,gap) {
+  if (s.r!==undefined) {
+    const r=s.r+gap,n=r<.2?4:r<1?8:16,out=[[s.x,s.z]];
+    for (let k=0;k<n;k++) out.push([s.x+Math.cos(k/n*6.2832)*r,s.z+Math.sin(k/n*6.2832)*r]);
+    return out;
+  }
+  if (s.ring) return s.ring.flatMap((p,i)=>{const q=s.ring[(i+1)%s.ring.length],n=Math.max(1,Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/.8));return Array.from({length:n},(_,k)=>[p[0]+(q[0]-p[0])*k/n,p[1]+(q[1]-p[1])*k/n]);});
+  const hu=s.hu+gap,hv=s.hv+gap,n=Math.max(1,Math.ceil(hu/.35)),m=Math.max(1,Math.ceil(hv/.35)),out=[];
+  for (let i=-n;i<=n;i++) for (let j=-m;j<=m;j++) out.push([s.x+s.ux*hu*i/n-s.uz*hv*j/m,s.z+s.uz*hu*i/n+s.ux*hv*j/m]);
+  return out;
+}
+
+const SOLID={building:'building',porch:'building',post:'building',unit:'building',fence:'fence',wall:'wall',pier:'wall',dock:'dock',pump:'lotFixture'};
+
+export class Space {
+  constructor(tile) {
+    this.tile=tile;
+    this.cells=new Map();
+    this.claims=[];
+    this.area=tile.bounds.map((v,i)=>i<2?v-RIM:v+RIM);
+  }
+  /** Within the window this tile knows surely: decisions here are the same next door. */
+  known(x,z) {const [w,n,e,s]=this.area;return x>w && z>n && x<e && z<s;}
+  claim(kind,shape,{id='',y0=-1,y1=RULES[kind]?.tall ?? 3,owner=''}={}) {
+    const c={kind,rank:RANK[kind] ?? 0,shape,id,y0,y1,owner,box:boxOf(shape)};
+    this.claims.push(c);
+    for (let j=Math.floor(c.box[1]/CELL);j<=Math.floor(c.box[3]/CELL);j++) for (let i=Math.floor(c.box[0]/CELL);i<=Math.floor(c.box[2]/CELL);i++) {
+      const k=i*65536+j,list=this.cells.get(k);
+      if (list) list.push(c);else this.cells.set(k,[c]);
+    }
+    return c;
+  }
+  near(box,visit) {
+    for (let j=Math.floor(box[1]/CELL);j<=Math.floor(box[3]/CELL);j++) for (let i=Math.floor(box[0]/CELL);i<=Math.floor(box[2]/CELL);i++) {
+      const list=this.cells.get(i*65536+j);
+      if (list) for (const c of list) if (c.box[0]<=box[2] && c.box[2]>=box[0] && c.box[1]<=box[3] && c.box[3]>=box[1] && visit(c)) return c;
+    }
+    return null;
+  }
+  /** Something recorded here that outranks `kind` (or came first). ignore: kinds, or a claim's owner. */
+  standing(kind,shape,{gap=.1,y0=0,y1=RULES[kind]?.tall ?? 3,ignore=null,owner=''}={}) {
+    const rank=RANK[kind] ?? 0,b=boxOf(shape),box=[b[0]-gap,b[1]-gap,b[2]+gap,b[3]+gap];
+    return this.near(box,c=>c.rank>=rank && c.y0<y1 && c.y1>y0 && !(owner && c.owner===owner) && !ignore?.includes(c.kind) && meets(shape,c.shape,gap));
+  }
+  /** Ground the kind may not stand on, under or too near the shape: {kind:'surface:road',x,z} or null. */
+  surface(kind,shape,{on=RULES[kind]?.on ?? OPEN,road=RULES[kind]?.road ?? 0,soft=RULES[kind]?.soft ?? 0}={}) {
+    const {tile}=this;
+    for (const [x,z] of probes(shape,0)) {const s=tile.surfaceAt(x,z);if (!on.includes(s)) return {kind:`surface:${s}`,x,z};}
+    if (soft) for (const [x,z] of probes(shape,soft)) {const s=tile.surfaceAt(x,z);if (!on.includes(s)) return {kind:`surface:${s}`,x,z};}
+    if (road) for (const [x,z] of probes(shape,road)) {const s=tile.surfaceAt(x,z);if (TRAVEL.test(s) && !on.includes(s)) return {kind:`surface:${s}`,x,z};}
+    return null;
+  }
+  blocker(kind,shape,options={}) {
+    return this.surface(kind,shape,options) ?? this.standing(kind,shape,options);
+  }
+  place(kind,shapes,options={}) {
+    for (const shape of shapes) if (!this.blocker(kind,shape,options)) {this.claim(kind,shape,options);return shape;}
+    return null;
+  }
+  /** Colliders another kit made, recorded as what they are. */
+  solids(colliders) {
+    for (const c of colliders ?? []) {
+      const kind=SOLID[c.kind] ?? (/^(tree|car|deck|boat|rubble)/.test(c.kind)?null:/^sign|^lamp|^pole/.test(c.kind)?'sign':/^(play|sport)\./.test(c.kind)?'play':'furniture');
+      if (!kind || !(c.r>0 || c.ring?.length>2)) continue;
+      const shape=c.r!==undefined?{x:c.x,z:c.z,r:c.r}:{ring:c.ring},[x,z]=c.ring?[c.ring.reduce((n,p)=>n+p[0],0)/c.ring.length,c.ring.reduce((n,p)=>n+p[1],0)/c.ring.length]:[c.x,c.z];
+      if (!this.known(x,z)) continue;
+      const y=this.tile.height?.(x,z) ?? 0;
+      this.claim(kind,shape,{id:c.id ?? c.kind,y0:c.y0-y,y1:c.y1-y,owner:c.id ?? ''});
+    }
+  }
+  /** Free stretches of a line: [[s0,s1]] in metres along it, none shorter than `least`. */
+  runs(kind,points,{half=.06,step=.5,least=1,...options}={}) {
+    const list=samples(points,step),out=[];
+    let from=null,last=0;
+    for (let i=1;i<list.length;i++) {
+      const a=list[i-1],b=list[i],l=Math.hypot(b.x-a.x,b.z-a.z);
+      if (l<1e-4) continue;
+      const shape={x:(a.x+b.x)/2,z:(a.z+b.z)/2,ux:(b.x-a.x)/l,uz:(b.z-a.z)/l,hu:l/2,hv:half},free=!this.blocker(kind,shape,options);
+      if (free) {from??=a.s;last=b.s;} else if (from!==null) {if (last-from>=least) out.push([from,last]);from=null;}
+    }
+    if (from!==null && last-from>=least) out.push([from,last]);
+    return out;
+  }
+}
+
+/** The tile's clearance record. Planned and mapped things are in it from the start, so the order kits run in does not matter to them. */
+export function spaceOf(tile) {
+  if (!tile.space) {
+    tile.space=new Space(tile);
+    baseClaims(tile,tile.space);
+  }
+  return tile.space;
+}

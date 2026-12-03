@@ -14,6 +14,7 @@ import {blockerIndex,detectPools,lineEvidence,readHouses,readLots,readYard} from
 import {planFences} from './fences.js';
 import {planYard} from './plan.js';
 import {assembleYards} from './assemble.js';
+import {spaceOf} from '../../world/clearance.js';
 
 const PAVED=new Set(['road','parking','driveway','sidewalk','path','water','court','pool']),cache=new WeakMap();
 export function yardPlan(tile) {
@@ -63,11 +64,14 @@ function make(tile) {
     const e=blocked(x,z);
     if (e && e.kind!=='path') return true;
     if (doubled(x,z)) return true;
+    // Nobody fences a dock or a bulkhead off from the house.
+    if (tile.water?.distance(x,z)<7) return true;
     // A panel reaches a little either side of its middle.
     if (tile.surfaceAt) for (const [a,b] of [[0,0],[.95,0],[-.95,0],[0,.95],[0,-.95]]) if (PAVED.has(tile.surfaceAt(x+a,z+b))) return true;
     return hard.some(g=>x>g.box[0] && x<g.box[2] && z>g.box[1] && z<g.box[3] && insideShape(x,z,g));
   };
-  const fences=()=>planFences(houses,tile.region,{evidence:(a,b)=>lineEvidence(tile,a,b),skip});
+  const room=points=>spaceOf(tile).runs('fence',points,{half:.07,step:.35,least:1.6,gap:.12,y1:1.6,owner:'yards'});
+  const fences=()=>planFences(houses,tile.region,{evidence:(a,b)=>lineEvidence(tile,a,b),skip,room:tile.surfaceAt?room:null});
   // Pieces that ended up in a fence line or a pool give way.
   for (const r of recipes) r.pieces=r.pieces.filter(p=>p.kind.startsWith('site.') || !hard.some(g=>g.kind==='pool' && depthInside(p.x,p.z,g)>0));
   const summary={houses:houses.length,pools:[...pools.values()].reduce((s,l)=>s+l.length,0),stray:stray.length,
@@ -85,11 +89,29 @@ export function yardPads(tile) {
 
 export function generateYards(tile) {
   const plan=yardPlan(tile),fences=plan.fences();
-  // The finished ground decides last: nothing stands in a street, a lot or somebody's drive.
-  for (const r of plan.recipes) if (tile.surfaceAt) r.pieces=r.pieces.filter(p=>{
-    const s=tile.surfaceAt(p.x,p.z);
-    return p.kind==='yard.driveHoop'?s==='ground':p.kind==='yard.cart'?s!=='road' && s!=='sidewalk':!['road','parking','driveway','sidewalk','path','water'].includes(s);
-  });
+  if (tile.surfaceAt) {
+    // Lines first, then what stands within them: all of a piece on its own ground, clear of doors, porches and fences.
+    const space=spaceOf(tile);
+    for (const run of fences) for (const {a,b} of run.spans) {
+      const l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      if (l>.05 && space.known((a[0]+b[0])/2,(a[1]+b[1])/2)) space.claim('fence',{x:(a[0]+b[0])/2,z:(a[1]+b[1])/2,ux:(b[0]-a[0])/l,uz:(b[1]-a[1])/l,hu:l/2,hv:.08},{id:'yard fence',owner:'yards',y1:run.height});
+    }
+    for (const r of plan.recipes) r.pieces=r.pieces.filter(p=>{
+      const s=tile.surfaceAt(p.x,p.z);
+      if (p.kind==='yard.driveHoop'?s!=='ground':p.kind==='yard.cart'?s==='road' || s==='sidewalk' || s==='building':['road','parking','driveway','sidewalk','path','water','building'].includes(s)) return false;
+      if (p.y!==undefined || !space.known(p.x,p.z)) return true;
+      const owner=`yard:${r.id}`,shape=p.box?{x:p.x,z:p.z,ux:Math.cos(p.yaw ?? 0),uz:-Math.sin(p.yaw ?? 0),hu:p.box[0],hv:p.box[1]}:{x:p.x,z:p.z,r:Math.max(.15,p.r ?? .2)};
+      if (space.surface('furniture',shape,{on:p.kind==='yard.cart'?['ground','driveway','parking']:['ground','court'],road:0}) || space.standing('furniture',shape,{gap:.06,y0:.1,y1:p.h ?? 1,owner})) return false;
+      // Broad things are dug into a gentle slope and kept off a steep one.
+      if (p.box && !p.follows && p.box[0]>.6) {
+        const h=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>tile.height(p.x+shape.ux*shape.hu*a-shape.uz*shape.hv*b,p.z+shape.uz*shape.hu*a+shape.ux*shape.hv*b)),low=Math.min(...h),fall=Math.max(...h)-low;
+        if (fall>.5) return false;
+        if (fall>.12) p.y=low+fall*.2;
+      }
+      space.claim('furniture',shape,{id:p.kind,owner,y1:p.h ?? 1});
+      return true;
+    });
+  }
   const out=assembleYards([...plan.recipes,{kind:'fences',id:tile.key,regions:[],paint:[],pieces:[],fences}],tile);
   out.meta={...out.meta,...plan.summary,fenced:plan.houses.filter(h=>h.fenced).length};
   return out;

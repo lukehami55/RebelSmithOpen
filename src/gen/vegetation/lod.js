@@ -15,7 +15,7 @@ const SHRUB_SHADOW=70;
 // Prototype attributes are shared by many instanced geometries: detach them before
 // disposing one, or three deletes GL buffers the others still use.
 function release(geometry) {
-  for (const key of ['position','normal','uv','vegData']) geometry.deleteAttribute(key);
+  for (const key of ['position','normal','uv','vegData','vegRoot']) geometry.deleteAttribute(key);
   geometry.setIndex(null);
   geometry.dispose();
 }
@@ -46,7 +46,7 @@ class Pool {
     this.capacity=capacity;
     this.data=new Float32Array(capacity*STRIDE);
     if (old) this.data.set(old);
-    for (const key of ['position','normal','uv','vegData']) g.setAttribute(key,this.base.getAttribute(key));
+    for (const key of ['position','normal','uv','vegData','vegRoot']) g.setAttribute(key,this.base.getAttribute(key));
     g.setIndex(this.base.index);
     this.buffer=new THREE.InstancedInterleavedBuffer(this.data,STRIDE,1);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
@@ -83,6 +83,7 @@ export class VegetationLod {
     this.environment=null;
     this.group=new THREE.Group();
     this.group.name='vegetation';
+    this.group.matrixAutoUpdate=false;
     scene.add(this.group);
     this.tiles=new Map();
     this.arriving=new Map();
@@ -120,7 +121,7 @@ export class VegetationLod {
         let cell=cells.get(id);
         if (!cell) cells.set(id,cell={kind:k,rows:[]});
         const row=data.slice(o,o+STRIDE);
-        if (k.form.group==='tree' && this.felling.gone.length && this.felling.isGone(row[0],row[2])) continue;
+        if (this.felling.gone.length && this.felling.isGone(row[0],row[2])) continue;
         if (tint) for (let c=0;c<3;c++) row[8+c]*=tint[c];
         cell.rows.push(row);
         if (k.form.group==='tree') trees.push([this.prototypes.impostor.index[kind],row]);
@@ -279,6 +280,8 @@ export class VegetationLod {
    * THREE.Group at the foot, not yet in a scene) may be tipped over; call object.userData.dispose() when done.
    */
   fell(x,z,options) {return this.felling.fell(x,z,options);}
+  takeShrub(x,z,reach) {return this.felling.takeShrub(x,z,reach);}
+  shrubs(x,z,reach) {return this.felling.shrubs(x,z,reach);}
   /** Forget what was felled (a new place was opened). */
   resetFelled() {this.felling.gone.length=0;if (this.felling.stumps) this.felling.stumps.count=this.felling.next=0;}
 

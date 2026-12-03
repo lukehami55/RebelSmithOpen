@@ -61,7 +61,8 @@ export function tapers(nodes) {
     const [a,b]=list.map(q=>({...q,dir:bearing(q.edge.points,q.out)})),gap=a.edge.half-b.edge.half;
     if (Math.abs(gap)<.3 || a.edge.oneway!==b.edge.oneway || a.dir[0]*b.dir[0]+a.dir[1]*b.dir[1]>-.85) continue;
     const thin=gap>0?b:a,wide=gap>0?a:b,edge=thin.edge;
-    if (edge.bridge!==wide.edge.bridge && wide.edge.bridge) continue;
+    // Pavement on the ground widens toward a wider deck; a deck keeps its own width.
+    if (edge.bridge) continue;
     const reach=Math.min(edge.length*.8,8+Math.abs(gap)*12),line=slice(thin.out?edge.points:edge.points.toReversed(),0,reach);
     if (line.length<2) continue;
     const left=[],right=[];

@@ -1,101 +1,177 @@
-// What the edge of the water is made of. Each 8 m stretch of shore is read from the
-// map and the pictures and becomes one class with its own slope and cover.
+// What the edge of the water is made of. Every 8 m of shore is read from the map, the pavement behind it and the
+// pictures, settled over the reach it lies in, and becomes one class with its own slope and cover.
 import {createGrid,fillPolygon} from '../ground/raster.js';
 import {overlaps} from '../../data/geography.js';
 import {hashPoint} from '../../core/rng.js';
 import {segmentDistance} from '../recreation/geometry.js';
+import {groundToneOf} from '../../world/evidence-ground.js';
 
-export const SHORE=['none','mud','beach','marsh','rock','wall','lawn'];
+// wall: bulkhead or seawall. quay: pavement to a sheer edge. bare: the strip a falling level uncovers. wild: growth down to the water.
+export const SHORE=['none','mud','beach','marsh','rock','wall','lawn','quay','bare','wild'];
 export const S=Object.fromEntries(SHORE.map((k,i)=>[k,i]));
 /** slope of the last metres above and below the waterline; width of bare ground; cover class name. */
 export const EDGE={
-  none:{slope:.16,bare:1.1,cover:'soil'},mud:{slope:.15,bare:1.2,cover:'soil'},beach:{slope:.075,bare:4,cover:'sand'},marsh:{slope:.07,bare:.4,cover:'marsh'},
-  rock:{slope:.36,bare:2.1,cover:'gravel'},wall:{slope:.2,bare:.5,cover:'gravel'},lawn:{slope:.17,bare:.55,cover:'soil'},
+  none:{slope:.16,bare:.6,cover:'rough'},mud:{slope:.15,bare:.8,cover:'soil'},beach:{slope:.075,bare:4,cover:'sand'},marsh:{slope:.07,bare:.5,cover:'marsh'},
+  rock:{slope:.36,bare:2.1,cover:'gravel'},wall:{slope:.2,bare:0,cover:'lawn'},lawn:{slope:.17,bare:.15,cover:'rough'},quay:{slope:.2,bare:0,cover:'gravel'},
+  bare:{slope:.11,bare:3,cover:'gravel'},wild:{slope:.21,bare:.7,cover:'rough'},
 };
-const CELL=8;
+export const SHEER=new Set(['wall','quay']);
+const CELL=8,REACH=3,WIDEST=26;
 
-// Mean of a strip of pixels: lightness, warmth, vegetation index.
-function strip(imagery,x,z,nx,nz,from,to) {
+/** Figures of a strip of pixels from `from` to `to` metres inland: lightness over pavement's, warmth, life, spread. */
+function strip(imagery,tone,x,z,nx,nz,from,to) {
   const c=[0,0,0];
-  let l=0,warm=0,v=0,k=0,bright=0;
-  for (let d=from;d<=to;d+=1) for (const o of [-2.4,0,2.4]) {
+  let l=0,ll=0,warm=0,v=0,live=0,bright=0,k=0;
+  for (let d=from;d<=to;d+=1) for (const o of [-2.6,0,2.6]) {
     const px=x+nx*d-nz*o,pz=z+nz*d+nx*o,q=imagery.ndvi(px,pz);
     if (q==null || !imagery.color(px,pz,c)) continue;
-    const t=c[0]*.3+c[1]*.59+c[2]*.11;
-    l+=t;warm+=(c[0]-c[2])/Math.max(30,Math.max(...c));v+=q;k++;
+    const t=c[0]*.3+c[1]*.59+c[2]*.11,veg=(q-tone.paved)/Math.max(.16,tone.turf-tone.paved);
+    l+=t;ll+=t*t;warm+=(c[0]-c[2])/Math.max(30,Math.max(...c));v+=veg;k++;
+    if (veg>.4) live++;
     if (t>165) bright++;
   }
-  return k?{l:l/k,warm:warm/k,v:v/k,bright:bright/k}:null;
+  return k?{l:l/k,warm:warm/k,v:v/k,live:live/k,bright:bright/k,rough:Math.sqrt(Math.max(0,ll/k-(l/k)**2))/Math.max(40,l/k)}:null;
 }
 
-/** Class of one stretch. Pure, for tests. */
-export function shoreClass({kind,strip:s,sand,marsh,wall,houses,steep,h}) {
-  if (wall) return 'wall';
+/** Metres of bare ground from the waterline inland, up to WIDEST. */
+function bareWidth(imagery,tone,x,z,nx,nz) {
+  const c=[0,0,0];
+  let reach=0,miss=0;
+  for (let d=1;d<=WIDEST;d+=1) {
+    let bare=0,n=0;
+    for (const o of [-2,0,2]) {
+      const px=x+nx*d-nz*o,pz=z+nz*d+nx*o,q=imagery.ndvi(px,pz);
+      if (q==null || !imagery.color(px,pz,c)) continue;
+      n++;
+      const l=c[0]*.3+c[1]*.59+c[2]*.11;
+      if ((q-tone.paved)/Math.max(.16,tone.turf-tone.paved)<.3 && l>tone.pave*.62) bare++;
+    }
+    if (n && bare>=n*.6) {reach=d;miss=0;} else if (++miss>2) break;
+  }
+  return reach;
+}
+
+/**
+ * Class of one stretch. Pure, for tests.
+ * strip: the first metres inland; mid: the next ones; hard 0..1: how much of the ground behind is paved, edge: of the first metres, walks too; surf 0..1: open to swell;
+ * fetch: metres of open water; bare: metres of bare ground from the waterline; tall: the bank 8 m inland over the water.
+ */
+export function shoreClass({kind,strip:s,mid=null,sand,marsh,wall,houses,steep,h,hard=0,edge=0,surf=1,fetch=400,bare=0,tall=1}) {
+  const salt=kind==='ocean' || kind==='bay',live=s?s.live ?? (s.v>.2?1:0):null;
+  if (wall) return hard>.5?'quay':'wall';
   if (sand) return 'beach';
-  if (kind==='canal' || kind==='basin') return kind==='canal' && marsh?'marsh':kind==='canal'?(houses>0?'wall':'rock'):'rock';
+  // Pavement to the edge of water a boat can use.
+  if (hard>.55 && (salt && surf<.6 || kind==='river' || kind==='canal' || kind==='basin' || fetch>60 && kind==='lake')) return 'quay';
+  // A promenade is held up by a wall.
+  if (edge>.6 && kind!=='stream' && !(salt && surf>.6)) return 'wall';
+  if (kind==='basin') return live!==null && live>.45?'wild':'rock';
+  if (kind==='canal') return marsh?'marsh':houses>0 || hard>.3?'wall':live!==null && live>.5?'wild':s?'rock':'wild';
   if (marsh) return 'marsh';
-  if (kind==='stream') return steep?'rock':'mud';
+  if (kind==='stream') return steep?'rock':live===null || live>.3?'wild':'mud';
+  if (salt && surf>.35) {
+    if (!s) return 'beach';
+    return (s.live ?? 0)<.35 && s.v<.2 && s.l>95?'beach':live>.6 && tall<1.2 && s.rough<.12?'marsh':'rock';
+  }
+  if (salt) {
+    // Dredged water between houses: a bulkhead behind every yard.
+    if (houses>1 && fetch<190) return live!==null && live>.85 && mid && mid.live>.9 && mid.rough>.22?'wild':'wall';
+    if (!s) return houses>0?'wall':'rock';
+    if (hard>.25) return 'rock';
+    if (live>.55) return tall<1.1 && s.rough<.16?'marsh':houses>0 && h<.5?'wall':'wild';
+    if (s.l>128 && s.warm>.05 && bare>3) return 'beach';
+    return houses>0?(h<.6?'wall':'rock'):s.warm>.12 && s.l<120?'mud':'rock';
+  }
+  if (kind==='river') {
+    if (hard>.35) return 'rock';
+    if (!s) return steep?'rock':'wild';
+    if (live>.4) return 'wild';
+    if (bare>=4 && s.l>112) return 'bare';
+    return steep?(h<.5?'rock':'wild'):'mud';
+  }
   if (s) {
-    if (kind==='ocean') return s.v<.12 && s.l>95?'beach':s.v>.2?'marsh':'rock';
-    if (s.v<.08 && s.l>150 && s.warm>.06) return 'beach';
-    if (s.v<.06 && s.l>105 && s.warm<.12) return houses>1 || kind==='bay'?'wall':'rock';
-    if (s.v<.1 && s.warm>.1) return s.l>125?'beach':'mud';
-  } else if (kind==='ocean') return 'beach';
-  if (houses>0) return h<.42?'lawn':h<.8?'rock':'wall';
-  if (steep) return h<.5?'rock':'mud';
-  return h<.4 && (kind==='pond' || kind==='lake')?'marsh':'mud';
+    if (s.bright>.45 && s.warm>.06 && bare>3) return 'beach';
+    if (bare>=5 && live<.25) return s.l>150 && s.warm>.08 && houses>0?'beach':'bare';
+    if (live<.2 && s.l>105 && s.warm<.12 && hard>.15) return houses>1?'wall':'rock';
+    if (live<.2 && s.warm>.1) return s.l>125?'beach':'mud';
+  }
+  if (houses>0) return h<.5?'lawn':h<.8?'rock':'wall';
+  if (steep) return h<.35?'rock':'wild';
+  return tall<1 && h<(kind==='pond'?.45:.3)?'marsh':'wild';
 }
 
-/** {at(x,z) -> class index} on an 8 m lattice over the window, filled near the outline only. */
-export function readShores(tile,{distance,kindAt}) {
-  const {padded:[w,n,e,s],vectors,imagery}=tile,cols=Math.round((e-w)/CELL)+1,rows=Math.round((s-n)/CELL)+1,data=new Uint8Array(cols*rows);
+/** Cover of a bare strip by what it looks like. */
+export const bareCover=s=>!s?'gravel':s.l>150 && s.warm>.07?'sand':s.warm>.27 && s.l<140?'soil':'gravel';
+
+/**
+ * {at(x,z) -> class index, slope, beach, sheer (0..1 share of wall or quay), width, cover} on an 8 m lattice over the window,
+ * filled near the outline only. hard(x,z): 1 pavement, 2 a walk, 0 neither; surf(x,z), fetch(x,z): see plan.js; level(x,z): the water's height.
+ */
+export function readShores(tile,{distance,kindAt,hard=()=>0,surf=()=>1,fetch=()=>400,level=()=>NaN}) {
+  const {padded:[w,n,e,s],vectors,imagery}=tile,cols=Math.round((e-w)/CELL)+1,rows=Math.round((s-n)/CELL)+1,size=cols*rows,raw=new Uint8Array(size),locked=new Uint8Array(size);
+  const widths=new Float32Array(size),covers=new Uint8Array(size),COVERS=['gravel','sand','soil'];
   const grid=(list,f)=>{const g=createGrid([w-4,n-4,e+4,s+4],4,Uint8Array);for (const p of list) if (overlaps(p.box,tile.padded,40)) fillPolygon(g,[p.outer,...p.holes],1);return (x,z)=>{for (const [i,j] of f) {const a=Math.floor((x+i-w+4)/4),b=Math.floor((z+j-n+4)/4);if (a>=0 && b>=0 && a<g.cols && b<g.rows && g.data[b*g.cols+a]) return true;}return false;};};
   const ring=r=>[[0,0],[r,0],[-r,0],[0,r],[0,-r],[r*.7,r*.7],[-r*.7,r*.7],[r*.7,-r*.7],[-r*.7,-r*.7]];
   const sand=grid(vectors.sand,ring(9)),marsh=grid(vectors.wetland,ring(8));
   const walls=(vectors.landmarks ?? []).filter(f=>/seawall|retaining_wall|breakwater/.test(f.kind) && (f.points || f.outer));
-  const homes=vectors.nearBuildings;
+  const homes=vectors.nearBuildings,figures=imagery?groundToneOf(imagery):null,tone={};
   for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
     const x=w+c*CELL,z=n+r*CELL,d=distance(x,z);
     if (d>13 || d<-26) continue;
     const g=4,gx=distance(x+g,z)-distance(x-g,z),gz=distance(x,z+g)-distance(x,z-g),l=Math.hypot(gx,gz);
     if (l<1e-3) continue;
     const nx=gx/l,nz=gz/l,px=x-nx*d,pz=z-nz*d; // on the waterline
-    const raw=tile.rawHeight,h=(hashPoint(Math.floor(px/34)*34,Math.floor(pz/34)*34,53)%1000)/1000;
-    let houses=0;
+    const ground=tile.rawHeight,h=(hashPoint(Math.floor(px/34)*34,Math.floor(pz/34)*34,53)%1000)/1000;
+    let houses=0,paved=0,k=0,first=0;
     for (const b of homes) if (b.area>45 && b.box[0]<px+45 && b.box[2]>px-45 && b.box[1]<pz+45 && b.box[3]>pz-45) houses++;
-    data[r*cols+c]=S[shoreClass({kind:kindAt(x-nx*(d+3),z-nz*(d+3)),strip:imagery?strip(imagery,px,pz,nx,nz,1,6):null,sand:sand(px,pz),marsh:marsh(px,pz),houses,h,
+    for (const q of [1.5,3,4.5,6.5,9]) for (const t of [-4,0,4]) {k++;const p=hard(px+nx*q-nz*t,pz+nz*q+nx*t);paved+=p===1?1:0;if (q<4) first+=p?1:0;}
+    if (figures) figures(px,pz,tone);
+    const near=imagery?strip(imagery,tone,px,pz,nx,nz,1,6):null,bare=imagery?bareWidth(imagery,tone,px,pz,nx,nz):0,y=level(px-nx*2,pz-nz*2),o=r*cols+c;
+    const facts={kind:kindAt(x-nx*(d+3),z-nz*(d+3)),strip:near,mid:imagery?strip(imagery,tone,px,pz,nx,nz,7,16):null,sand:sand(px,pz),marsh:marsh(px,pz),houses,h,
       wall:walls.some(f=>{const line=f.points ?? f.outer;for (let i=1;i<line.length;i++) if (segmentDistance(px,pz,line[i-1],line[i])<5) return true;return false;}),
-      steep:raw(px+nx*7,pz+nz*7)-raw(px-nx,pz-nz)>2.2})];
+      hard:paved/k,edge:first/6,surf:surf(px,pz),fetch:fetch(px-nx*16,pz-nz*16),bare,tall:Number.isNaN(y)?1:ground(px+nx*8,pz+nz*8)-y,
+      steep:ground(px+nx*7,pz+nz*7)-ground(px-nx,pz-nz)>2.2};
+    raw[o]=S[shoreClass(facts)];
+    locked[o]=facts.wall || facts.sand || facts.marsh?1:0;
+    widths[o]=bare;covers[o]=COVERS.indexOf(bareCover(near));
   }
-  // Single odd stretches take the class either side of them.
-  const src=data.slice();
-  for (let r=1;r<rows-1;r++) for (let c=1;c<cols-1;c++) {
+  // A reach is of one make: each stretch takes the class most of the shore some 25 m either way has.
+  const data=raw.slice(),width=widths.slice(),cover=covers.slice(),votes=new Float32Array(SHORE.length),kinds=new Float32Array(COVERS.length);
+  for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
     const o=r*cols+c;
-    if (!src[o]) continue;
-    const votes=new Map();
-    for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) {const v=src[o+j*cols+i];if (v) votes.set(v,(votes.get(v) ?? 0)+(i || j?1:1.5));}
-    let best=src[o];
-    for (const [v,k] of votes) if (k>votes.get(best)) best=v;
-    data[o]=best;
+    if (!raw[o]) continue;
+    votes.fill(0);kinds.fill(0);
+    let sum=0,total=0;
+    for (let j=-REACH;j<=REACH;j++) for (let i=-REACH;i<=REACH;i++) {
+      const y=r+j,x=c+i;
+      if (y<0 || x<0 || y>=rows || x>=cols || !raw[y*cols+x]) continue;
+      const k=1/(1+Math.hypot(i,j));
+      votes[raw[y*cols+x]]+=k;kinds[covers[y*cols+x]]+=k;sum+=widths[y*cols+x]*k;total+=k;
+    }
+    let best=raw[o],kind=covers[o];
+    if (!locked[o]) for (let v=1;v<votes.length;v++) if (votes[v]>votes[best]) best=v;
+    for (let v=0;v<kinds.length;v++) if (kinds[v]>kinds[kind]) kind=v;
+    data[o]=best;width[o]=sum/total;cover[o]=kind;
   }
   const at=(x,z)=>{
     const c=Math.round((x-w)/CELL),r=Math.round((z-n)/CELL);
     if (c<0 || r<0 || c>=cols || r>=rows) return 0;
     return data[r*cols+c];
   };
-  // Slope is blended between lattice points so a bank never steps.
-  const slope=(x,z)=>{
+  // Blended between lattice points, so a bank never steps.
+  const blend=(x,z,value,none)=>{
     const u=Math.max(0,Math.min(cols-1.001,(x-w)/CELL)),v=Math.max(0,Math.min(rows-1.001,(z-n)/CELL)),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*cols+i;
     let sum=0,t=0;
-    for (const [k,q] of [[o,(1-a)*(1-b)],[o+1,a*(1-b)],[o+cols,(1-a)*b],[o+cols+1,a*b]]) if (data[k]) {sum+=EDGE[SHORE[data[k]]].slope*q;t+=q;}
-    return t>.01?sum/t:EDGE.none.slope;
+    for (const [k,q] of [[o,(1-a)*(1-b)],[o+1,a*(1-b)],[o+cols,(1-a)*b],[o+cols+1,a*b]]) if (data[k]) {sum+=value(k)*q;t+=q;}
+    return t>.01?sum/t:none;
   };
-  // Share of beach round a point, 0..1.
-  const beach=(x,z)=>{
-    const u=Math.max(0,Math.min(cols-1.001,(x-w)/CELL)),v=Math.max(0,Math.min(rows-1.001,(z-n)/CELL)),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*cols+i;
-    let sum=0,t=0;
-    for (const [k,q] of [[o,(1-a)*(1-b)],[o+1,a*(1-b)],[o+cols,(1-a)*b],[o+cols+1,a*b]]) if (data[k]) {t+=q;if (data[k]===S.beach) sum+=q;}
-    return t>.01?sum/t:0;
-  };
-  return {at,slope,beach,name:(x,z)=>SHORE[at(x,z)],data,cols,rows,cell:CELL,origin:[w,n]};
+  const slopes=SHORE.map(k=>EDGE[k].slope),isSheer=SHORE.map(k=>SHEER.has(k)?1:0);
+  return {at,data,cols,rows,cell:CELL,origin:[w,n],name:(x,z)=>SHORE[at(x,z)],
+    slope:(x,z)=>blend(x,z,k=>slopes[data[k]],EDGE.none.slope),
+    /** Share of beach round a point, 0..1. */
+    beach:(x,z)=>blend(x,z,k=>data[k]===S.beach?1:0,0),
+    /** Share of wall or quay round a point. */
+    sheer:(x,z)=>blend(x,z,k=>isSheer[data[k]],0),
+    /** Metres the bare strip reaches inland, where the class has one read from the picture. */
+    width:(x,z)=>blend(x,z,k=>width[k],0),
+    cover(x,z) {const c=Math.round((x-w)/CELL),r=Math.round((z-n)/CELL);return COVERS[c<0 || r<0 || c>=cols || r>=rows?0:cover[r*cols+c]];}};
 }

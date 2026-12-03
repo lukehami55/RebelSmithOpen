@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {installChunks} from './chunks.js';
 import {env} from './environment.js';
+import {carried} from './light-field.js';
 
 const rad=THREE.MathUtils.degToRad,deg=THREE.MathUtils.radToDeg;
 export const DEFAULT_HOUR=10.2;
@@ -13,18 +14,18 @@ const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 
 // Radiance by sun elevation in degrees: overhead, horizon away from the sun, horizon toward it.
 const TABLE=[
-  [-90,[.0035,.0055,.0125],[.0085,.0115,.021],[.0085,.0115,.021]],
-  [-14,[.0045,.0075,.017],[.012,.016,.03],[.03,.026,.034]],
+  [-90,[.0052,.0082,.0175],[.0165,.0185,.0275],[.0165,.0185,.0275]],
+  [-14,[.006,.0098,.0215],[.0185,.0215,.034],[.034,.03,.037]],
   [-8,[.011,.019,.046],[.032,.036,.062],[.17,.085,.062]],
   [-4,[.028,.05,.115],[.085,.082,.115],[.52,.23,.115]],
-  [0,[.072,.12,.235],[.2,.178,.2],[1.05,.47,.17]],
+  [0,[.08,.138,.285],[.205,.19,.225],[.98,.45,.18]],
   [4,[.145,.23,.42],[.37,.325,.31],[1.45,.75,.33]],
   [10,[.2,.32,.6],[.5,.48,.47],[1.3,.92,.6]],
   [20,[.23,.38,.72],[.6,.62,.64],[1.02,.92,.78]],
   [90,[.24,.41,.78],[.62,.66,.72],[.95,.92,.86]],
 ];
-const SUN=[[-5,[1,.42,.18],0],[0,[1,.46,.2],.55],[3,[1,.56,.29],1.5],[8,[1,.7,.45],2.35],[16,[1,.83,.65],2.95],[30,[1,.93,.82],3.3],[40,[1,.95,.86],3.4],[90,[1,.96,.9],3.5]];
-const MOON={colour:[.56,.69,1],strength:.5};
+const SUN=[[-5,[1,.42,.18],0],[0,[1,.46,.2],.36],[3,[1,.56,.29],1.5],[8,[1,.7,.45],2.35],[16,[1,.83,.65],2.95],[30,[1,.93,.82],3.3],[40,[1,.95,.86],3.4],[90,[1,.96,.9],3.5]];
+const MOON={colour:[.6,.73,1],strength:.62};
 function at(table,e,k) {
   let i=1;
   while (i<table.length-1 && table[i][0]<e) i++;
@@ -50,42 +51,46 @@ function analyse(texture) {
     if (l>best) {best=l;bx=x;by=y;}
   }
   const columnAzimuth=(bx+.5)/width*Math.PI*2;
+  // The clear air in a band of the photograph: cloud is the whiter part, so the blue half answers.
   const band=(centre,spread,e0,e1)=>{
-    const sum=[0,0,0];
-    let n=0;
+    const list=[];
     for (let y=Math.floor((.5-e1/180)*height);y<(.5-e0/180)*height;y++) for (let x=0;x<width;x+=3) {
       let d=Math.abs(x/width*Math.PI*2-centre);
       d=Math.min(d,Math.PI*2-d);
-      if (d>spread) continue;
-      for (let k=0;k<3;k++) sum[k]+=Math.min(4,read(x,y,k));
-      n++;
+      if (d<=spread) list.push([read(x,y,0),read(x,y,1),read(x,y,2)].map(v=>Math.min(4,v)));
     }
-    return sum.map(v=>v/Math.max(1,n));
+    list.sort((p,q)=>q[2]/(q[0]+.01)-p[2]/(p[0]+.01));
+    const clear=list.slice(Math.floor(list.length*.08),Math.ceil(list.length*.6));
+    return [0,1,2].map(k=>clear.reduce((t,c)=>t+c[k],0)/Math.max(1,clear.length));
   };
-  return {elevation:(.5-(by+.5)/height)*Math.PI,columnAzimuth,peak:best,toward:band(columnAzimuth,.8,2,9),
-    away:band(columnAzimuth+Math.PI>Math.PI*2?columnAzimuth-Math.PI:columnAzimuth+Math.PI,1.4,2,9)};
+  const far=columnAzimuth+Math.PI>Math.PI*2?columnAzimuth-Math.PI:columnAzimuth+Math.PI;
+  return {elevation:(.5-(by+.5)/height)*Math.PI,columnAzimuth,peak:best,toward:band(columnAzimuth,.8,.4,4),away:band(far,1.4,.4,4),
+    highToward:band(columnAzimuth,.8,7,12),highAway:band(far,1.4,7,12)};
 }
 
 const SKY=/* glsl */`
 uniform sampler2D map;uniform float turn,day,night,dusk,limit;
-uniform vec3 sun,moon,zenith,away,toward,photoAway,photoToward;
+uniform vec3 sun,moon,zenith,away,toward,lowAway,lowToward,highAway,highToward;
 float sHash(vec3 p){p=fract(p*.3183099+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 vec3 skyColour(vec3 d){
   float a=atan(d.z,d.x)+turn,up=max(d.y,.004);
   vec2 uv=vec2(fract(a*.15915494+.5),asin(clamp(up,-1.,1.))*.31830989+.5);
   vec3 p=min(texture2D(map,uv).rgb,vec3(limit));
+  // The photograph's blue leans to violet and is thinner than a clear sky's.
+  p=max(p+vec3(-.1,.035,.08)*max(0.,p.b-p.r),0.);
   float t=clamp(.5+.5*dot(normalize(d.xz+1e-5),normalize(sun.xz+1e-5)),0.,1.);
   // Where the photograph is white rather than blue there is cloud.
   float cloud=(1.-smoothstep(1.02,1.75,p.b/max(p.r,.01)))*smoothstep(.02,.16,d.y),body=clamp(dot(min(p,vec3(1.6)),vec3(.333)),0.,1.6);
-  float rise=pow(clamp(1.-up,0.,1.),3.2),near=t*t*t;
-  vec3 air=mix(zenith,mix(away,toward,near*.85),rise);
+  float rise=pow(clamp(1.-up,0.,1.),3.2),near=t*t;
+  vec3 air=mix(zenith,mix(away,toward,near*.95),rise);
   float disc=max(0.,dot(d,sun));
   air+=toward*(pow(disc,90.)*.55+pow(disc,9.)*.12)*dusk;
   vec3 lit=mix(away*1.05,toward*1.25,pow(t,1.5))*(.42+.5*body);
   vec3 late=mix(air,lit,cloud*.82*(1.-night*.35));
   vec3 c=mix(late,p,day);
-  vec3 haze=mix(mix(away,toward,t*t),mix(photoAway,photoToward,t*t),day);
-  c=mix(haze,c,smoothstep(-.005,.11,d.y));
+  // The same air the distance is drawn through (chunks.js), so the country ends in the sky it stands before.
+  vec3 haze=mix(mix(lowAway,lowToward,t*t),mix(highAway,highToward,t*t),smoothstep(0.,.17,d.y));
+  c=mix(haze,c,smoothstep(-.005,.13,d.y));
   return c;
 }`;
 
@@ -98,7 +103,7 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
   const info=analyse(texture),photo=info.columnAzimuth-Math.PI; // angle of atan2(z,x) where the photo's sun lies
   installChunks();
   const v=()=>new THREE.Vector3(),u={map:{value:texture},turn:{value:0},day:{value:1},night:{value:0},dusk:{value:0},limit:{value:12},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},
-    photoAway:{value:new THREE.Vector3(...info.away)},photoToward:{value:new THREE.Vector3(...info.toward)}};
+    lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
   const vertex='varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.0);gl_Position=p.xyww;}';
   const make=extra=>new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:u,vertexShader:vertex,fragmentShader:SKY+extra});
   const dome=new THREE.Mesh(new THREE.SphereGeometry(1,48,24),make(/* glsl */`
@@ -162,7 +167,7 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
       else {
         const t=Math.max(0,Math.min(1,.5+.5*(Math.cos(a)*sx+Math.sin(a)*sz)/sl)),rise=Math.pow(Math.max(0,1-d.y),3.2);
         const cloud=(1-smooth(1.02,1.75,cell.p[2]/Math.max(cell.p[0],.01)))*smooth(.02,.16,d.y),body=Math.min(1.6,(cell.p[0]+cell.p[1]+cell.p[2])/3);
-        const air=mix(state.zenith,mix(state.away,state.toward,t*t*t*.85),rise),lit=mix(state.away.map(w=>w*1.05),state.toward.map(w=>w*1.25),Math.pow(t,1.5)).map(w=>w*(.42+.5*body));
+        const air=mix(state.zenith,mix(state.away,state.toward,t*t*.95),rise),lit=mix(state.away.map(w=>w*1.05),state.toward.map(w=>w*1.25),Math.pow(t,1.5)).map(w=>w*(.42+.5*body));
         rgb=mix(mix(air,lit,cloud*.82),cell.p,state.day);
       }
       THREE.SphericalHarmonics3.getBasisAt(d,basis);
@@ -182,9 +187,13 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
       u.turn.value=state.turn;u.day.value=day;u.night.value=night;u.dusk.value=dusk;
       u.sun.value.copy(sun);u.moon.value.copy(moon);u.zenith.value.set(...state.zenith);u.away.value.set(...state.away);u.toward.value.set(...state.toward);
       sky.sun.copy(sun);
-      const away=mix(state.away,info.away,day),toward=mix(state.toward,info.toward,day);
-      scene.fog?.color.setRGB(...away);
-      carrier.color.setRGB(...toward);
+      // The air at the horizon and a little above it, away from the sun and toward it: the sky and all haze share them.
+      const air=w=>mix(state.zenith,w,.55),low=[mix(state.away,info.away,day),mix(state.toward,info.toward,day)],high=[mix(air(state.away),info.highAway,day),mix(air(state.toward),info.highToward,day)];
+      u.lowAway.value.set(...low[0]);u.lowToward.value.set(...low[1]);u.highAway.value.set(...high[0]);u.highToward.value.set(...high[1]);
+      scene.fog?.color.setRGB(...low[0]);
+      carrier.color.setRGB(...low[1]);
+      carried[3].b=Math.atan2(sun.z,sun.x);
+      carried[0].setRGB(...high[0]);carried[1].setRGB(...high[1]);
       // The light: sun while it is up, then the moon. Shadows never lie flatter than a few degrees.
       const strength=at(SUN,e,2),up=e>-3.5;
       sky.light.direction.copy(up?direction(Math.max(e,5),s.azimuth):moon);
@@ -192,8 +201,8 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
       sky.light.intensity=up?strength:MOON.strength*smooth(-3.5,-9,e);
       sky.night=night;
       // Eyes adapt: the picture opens up, and open shade is read more brightly than it measures.
-      sky.exposure=1+.75*(1-smooth(-9,6,e));
-      sky.ambient=1+.75*(1-smooth(0,22,e))+2.6*night;
+      sky.exposure=1+.2*(1-smooth(4,18,e))+.7*(1-smooth(-9,5,e));
+      sky.ambient=1+.95*(1-smooth(0,22,e))+2.9*night;
       env.uNight.value=1-smooth(-5,4,e);
       env.uSun.value.copy(sky.light.direction);
       env.uSunColor.value.copy(sky.light.colour);

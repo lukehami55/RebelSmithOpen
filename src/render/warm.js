@@ -1,0 +1,63 @@
+// Every shader is made and used once while the place is still out of sight. Linking a program is not enough: the driver
+// finishes it when it first draws, and a kind met for the first time in flight stopped the picture for half a second.
+import * as THREE from 'three';
+
+/** Stand-ins for what a place may lack: one speck for each material a tile can carry. */
+export function addSpecks(scene,list) {
+  const geometry=new THREE.BufferGeometry(),set=(name,size)=>geometry.setAttribute(name,new THREE.BufferAttribute(new Float32Array(3*size),size));
+  set('position',3);set('normal',3);set('uv',2);set('color',3);
+  geometry.setIndex([0,1,2]);
+  geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(),0);
+  const group=new THREE.Group();
+  group.name='specks';
+  for (const {material,cast=true} of list) {
+    const mesh=new THREE.Mesh(geometry,material);
+    Object.assign(mesh,{castShadow:cast,receiveShadow:true,frustumCulled:false,matrixAutoUpdate:false});
+    group.add(mesh);
+  }
+  group.visible=false; // compiled with the rest of the scene, drawn only by drawOnce
+  scene.add(group);
+  return group;
+}
+
+const same=o=>[[o.material].flat().map(m=>m.uuid).join(),o.castShadow,o.receiveShadow,o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.customDepthMaterial?.uuid,o.geometry.attributes.color?.itemSize,o.geometry.isInstancedBufferGeometry].join('|');
+function standIn(o) {
+  let m;
+  if (o.isSkinnedMesh) {m=new THREE.SkinnedMesh(o.geometry,o.material);m.bind(o.skeleton,o.bindMatrix);}
+  else if (o.isInstancedMesh) {
+    m=new THREE.InstancedMesh(o.geometry,o.material,0);
+    m.instanceMatrix=o.instanceMatrix;m.instanceColor=o.instanceColor;m.count=1;
+  } else if (o.isMesh) m=new THREE.Mesh(o.geometry,o.material);
+  else if (o.isLineSegments) m=new THREE.LineSegments(o.geometry,o.material);
+  else if (o.isPoints) m=new THREE.Points(o.geometry,o.material);
+  else return null;
+  Object.assign(m,{castShadow:o.castShadow,receiveShadow:o.receiveShadow,customDepthMaterial:o.customDepthMaterial,frustumCulled:false,matrixAutoUpdate:false,renderOrder:o.renderOrder});
+  return m;
+}
+
+/** Draws one of everything the scene holds, seen or not, along with whatever render() draws. Nobody may be looking. */
+export function drawOnce(scene,render) {
+  const seen=new Set(),group=new THREE.Group(),counts=[],list=[];
+  scene.traverse(o=>{
+    if (!o.material || !o.geometry?.attributes?.position) return;
+    const key=same(o);
+    if (seen.has(key)) return;
+    seen.add(key);
+    const m=standIn(o);
+    if (m) list.push(m);
+    const g=o.geometry;
+    if (m && g.isInstancedBufferGeometry && g.instanceCount===0) {counts.push(g);g.instanceCount=1;}
+  });
+  // Shadows share one material, whose program is chosen anew only where an instanced caster follows a plain one or the
+  // other way about: taken in turn, every kind gets its own.
+  const many=list.filter(m=>m.isInstancedMesh),one=list.filter(m=>!m.isInstancedMesh),casts=l=>l.filter(m=>m.castShadow);
+  for (let k=0,a=casts(many),b=casts(one);k<Math.max(a.length,b.length);k++) for (const l of [a,b]) if (l.length) group.add(k<l.length?l[k]:standIn(l[k%l.length]));
+  for (const m of list) if (!m.parent) group.add(m);
+  scene.add(group);
+  try {render();} finally {
+    scene.remove(group);
+    for (const g of counts) g.instanceCount=0;
+    for (const m of group.children) if (m.isInstancedMesh) m.instanceMatrix=m.instanceColor=null;
+  }
+  return seen.size;
+}

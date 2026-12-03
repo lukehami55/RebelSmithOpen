@@ -1,9 +1,37 @@
 // Integer polygon booleans and offsets (Clipper). A region is a list of rings in
 // millimetres, outer rings positive, holes negative, as Clipper returns them.
-import ClipperLib from 'clipper-lib';
+import * as clipper from './clipper.js';
+import {polygons,rings} from './clipper-out.js';
+import {BUTT,CAP,CLOSED,MITER,ROUND,SQUARE,cleanPath,offsetPaths} from './clipper-offset.js';
+import * as wide from './clip-wide.js';
 
 export const SCALE=1000;
-const {Clipper,ClipperOffset,ClipType,PolyType,PolyFillType,JoinType,EndType,PolyTree}=ClipperLib;
+const {INTERSECTION,UNION,DIFFERENCE,NONZERO,RANGE}=clipper;
+/** Twice the signed area is positive for outlines. */
+function area(ring) {
+  const n=ring.length;
+  if (n<3) return 0;
+  let a=0;
+  for (let i=0,j=n-1;i<n;j=i++) a+=(ring[j].X+ring[i].X)*(ring[j].Y-ring[i].Y);
+  return -a*.5;
+}
+const orientation=ring=>area(ring)>=0;
+let xy=new Int32Array(8192);
+/** Hands a region to Clipper; false where numbers are too large for its quick arithmetic. */
+function feed(region,type) {
+  for (const ring of region) {
+    const n=ring.length;
+    if (n*2>xy.length) xy=new Int32Array(n*4);
+    const a=xy;
+    for (let i=0,o=0;i<n;i++,o+=2) {
+      const {X,Y}=ring[i];
+      if (X>RANGE || Y>RANGE || X<-RANGE || Y<-RANGE) return false;
+      a[o]=X;a[o+1]=Y;
+    }
+    clipper.addPath(a,0,n,type);
+  }
+  return true;
+}
 export const toRing=points=>points.map(([x,z])=>({X:Math.round(x*SCALE),Y:Math.round(z*SCALE)}));
 export const fromRing=ring=>ring.map(p=>[p.X/SCALE,p.Y/SCALE]);
 
@@ -12,11 +40,11 @@ export function polygonRegion(polygons) {
   const rings=[];
   for (const {outer,holes=[]} of polygons) {
     const o=toRing(outer);
-    if (!Clipper.Orientation(o)) o.reverse();
+    if (!orientation(o)) o.reverse();
     rings.push(o);
     for (const hole of holes) {
       const h=toRing(hole);
-      if (Clipper.Orientation(h)) h.reverse();
+      if (orientation(h)) h.reverse();
       rings.push(h);
     }
   }
@@ -26,40 +54,31 @@ export const rectRegion=([w,n,e,s])=>[[{X:Math.round(w*SCALE),Y:Math.round(n*SCA
   {X:Math.round(e*SCALE),Y:Math.round(s*SCALE)},{X:Math.round(w*SCALE),Y:Math.round(s*SCALE)}]];
 
 function run(type,subject,clip) {
-  if (!subject.length && type!==ClipType.ctUnion) return [];
-  const c=new Clipper();
+  if (!subject.length && type!==UNION) return [];
   // Rings that touch at a point stay joined: separating them costs more than the cutting itself,
   // and the mesher unions each cell again before it triangulates.
-  if (subject.length) c.AddPaths(subject,PolyType.ptSubject,true);
-  if (clip?.length) c.AddPaths(clip,PolyType.ptClip,true);
-  const out=[];
-  c.Execute(type,out,PolyFillType.pftNonZero,PolyFillType.pftNonZero);
-  return out;
+  clipper.begin();
+  if (!feed(subject,0) || clip?.length && !feed(clip,1)) return wide.run(type,subject,clip);
+  clipper.execute(type,NONZERO,NONZERO);
+  return rings();
 }
-export const union=(...regions)=>run(ClipType.ctUnion,regions.flat(),null);
-export const intersect=(a,b)=>run(ClipType.ctIntersection,a,b);
+export const union=(...regions)=>run(UNION,regions.flat(),null);
+export const intersect=(a,b)=>run(INTERSECTION,a,b);
 export const subtract=(a,...b)=>{
   const clip=b.flat();
-  return clip.length?run(ClipType.ctDifference,a,clip):a;
+  return clip.length?run(DIFFERENCE,a,clip):a;
 };
 
 /** Grow (positive) or shrink (negative) a region. */
 export function offset(region,metres,{round=true,miter=2}={}) {
   if (!region.length) return [];
-  const o=new ClipperOffset(miter,.02*SCALE);
-  o.AddPaths(region,round?JoinType.jtRound:JoinType.jtMiter,EndType.etClosedPolygon);
-  const out=[];
-  o.Execute(out,metres*SCALE);
-  return out;
+  return offsetPaths(region,metres*SCALE,round?ROUND:MITER,CLOSED,miter,.02*SCALE) ?? wide.offset(region,metres*SCALE,round,miter,.02*SCALE);
 }
 
 /** Corridor around an open line. */
 export function corridor(points,half,{cap='butt'}={}) {
-  const o=new ClipperOffset(2,.03*SCALE);
-  o.AddPath(toRing(points),JoinType.jtRound,{butt:EndType.etOpenButt,round:EndType.etOpenRound,square:EndType.etOpenSquare}[cap]);
-  const out=[];
-  o.Execute(out,half*SCALE);
-  return out;
+  const path=[toRing(points)];
+  return offsetPaths(path,half*SCALE,ROUND,{butt:BUTT,round:CAP,square:SQUARE}[cap],2,.03*SCALE) ?? wide.corridor(path,half*SCALE,cap,.03*SCALE);
 }
 
 export function circle(x,z,r,n=28) {
@@ -74,24 +93,15 @@ export const fillet=(region,r)=>offset(offset(region,r),-r);
 /** Remove slivers and hairline spikes narrower than 2r. */
 export const open=(region,r)=>offset(offset(region,-r,{round:false}),r,{round:false});
 
-export const clean=(region,metres=.02)=>Clipper.CleanPolygons(region,metres*SCALE).filter(r=>r.length>2);
-export const dropSmall=(region,area)=>region.filter(r=>Math.abs(Clipper.Area(r))>area*SCALE*SCALE);
-export const areaOf=region=>region.reduce((sum,r)=>sum+Clipper.Area(r),0)/(SCALE*SCALE);
+export const clean=(region,metres=.02)=>region.map(ring=>cleanPath(ring,metres*SCALE)).filter(r=>r.length>2);
+export const dropSmall=(region,least)=>region.filter(r=>Math.abs(area(r))>least*SCALE*SCALE);
+export const areaOf=region=>region.reduce((sum,r)=>sum+area(r),0)/(SCALE*SCALE);
 
 /** [{outer,holes}] with rings in millimetres. */
 export function toPolygons(region) {
   if (!region.length) return [];
-  const c=new Clipper(),tree=new PolyTree();
-  c.AddPaths(region,PolyType.ptSubject,true);
-  c.Execute(ClipType.ctUnion,tree,PolyFillType.pftNonZero,PolyFillType.pftNonZero);
-  const out=[];
-  const visit=node=>{
-    for (const child of node.Childs()) {
-      const holes=child.Childs();
-      out.push({outer:child.Contour(),holes:holes.map(h=>h.Contour())});
-      for (const hole of holes) visit(hole);
-    }
-  };
-  visit(tree);
-  return out;
+  clipper.begin();
+  if (!feed(region,0)) return wide.toPolygons(region);
+  clipper.execute(UNION,NONZERO,NONZERO,{asTree:true});
+  return polygons();
 }

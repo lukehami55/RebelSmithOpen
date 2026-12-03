@@ -21,7 +21,7 @@ const SOIL=FINISHES['infield-tan'].rgb;
 const tintOf=t=>typeof t==='string'?FINISHES[t].rgb.map((v,k)=>v/SOIL[k]):t;
 
 /** Pieces that hang in the air or are too small to hit. */
-const HOLLOW=/^(play\.(arch|rail|panel|roof|climb|slide|bridge|posts|firePole|shadeSail)|sport\.(net|soccerNet|lacrosseNet|dugoutNet|gateNet|netBand|centreStrap|base|mound|flag|cornerFlag|pylon|stake)|golf\.(teeMarker|rake|puttFlag|discTee)|site\.(poolLadder|handRail|umbrella))/;
+const HOLLOW=/^(play\.(arch|rail|panel|roof|climb|slide|bridge|posts|firePole|shadeSail)|sport\.(net|soccerNet|lacrosseNet|hockeyNet|dugoutNet|gateNet|netBand|centreStrap|base|mound|flag|cornerFlag|pylon|stake)|golf\.(teeMarker|rake|puttFlag|discTee)|site\.(poolLadder|handRail|umbrella))/;
 
 /** What a piece is made of, for destruction. */
 const STUFF=[[/^yard\.(shed|playset|gardenBed)|^site\.(picnicTable|bench|shelter|parkSign)|sandbox|balanceBeam/,'wood'],[/grill|firePit|fountain|skate|tableTennis/,'concrete']];

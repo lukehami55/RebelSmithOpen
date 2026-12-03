@@ -1,0 +1,22 @@
+/* Arriving at a place */
+.arrival{position:fixed;inset:0;z-index:32;background:var(--black);opacity:0;transition:opacity .45s ease;overflow:hidden}
+.arrival.in{opacity:1}
+.arrival canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.arrival .brand{position:absolute;left:clamp(1.25rem,3.2vw,3rem);top:2.2rem}
+.arrival-words{position:absolute;left:clamp(1.25rem,3.2vw,3rem);right:clamp(1.25rem,3.2vw,3rem);top:clamp(6.5rem,19vh,14rem);max-width:60rem}
+.arrival-words h1{margin:0;font:italic 800 clamp(2.8rem,7.4vw,7rem)/.9 var(--display);text-transform:uppercase;text-wrap:balance;overflow-wrap:anywhere}
+.arrival-words .lead{margin:.7rem 0 0;color:#c8ced5;font-size:1.1rem}
+.kicker{margin:0 0 .35rem;color:var(--neon);font:italic 800 1.35rem/1 var(--display);text-transform:uppercase}
+.arrival-foot{position:absolute;left:0;right:0;bottom:0;padding:0 clamp(1.25rem,3.2vw,3rem) 1.6rem;background:linear-gradient(rgb(6 9 6 / 0),rgb(6 9 6 / .82) 60%)}
+.run{height:3px;background:rgb(255 255 255 / .14);overflow:hidden}
+.run i{display:block;height:100%;background:var(--neon);transform:scaleX(0);transform-origin:0 50%;transition:transform .6s ease-out}
+.arrival-row{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1.4rem;margin-top:.9rem;min-height:2.6rem}
+.arrival-row p{margin:0}
+.facts{color:#c8ced5;font-size:.94rem;font-variant-numeric:tabular-nums}
+.arrival-row .status{flex:1;min-width:12rem}
+.arrival-row .btn{margin-left:auto}
+/* Mist clearing: the words go first, then the picture. */
+.arrival.out{opacity:0;transition:opacity 1.15s ease .25s;pointer-events:none}
+.arrival.out .arrival-words,.arrival.out .arrival-foot,.arrival.out .brand{opacity:0;transition:opacity .4s ease}
+@media (max-height:620px){.arrival .brand{top:1.1rem}.arrival-words{top:5rem}.arrival-words h1{font-size:clamp(2.2rem,11vh,4rem)}}
+@media (prefers-reduced-motion:reduce){.arrival,.arrival.out,.run i{transition:none}}

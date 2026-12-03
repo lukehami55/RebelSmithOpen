@@ -56,7 +56,7 @@ export function districtStyle(x,z,region,era,size=0) {
   while (common.length<7) {const i=weighted(random,weights.filter(q=>!common.includes(q[0])));common.push(i);}
   const d={group:g,era,
     roofs:several(random,4,ROOFS.shingle.slice(0,15)),tiles:several(random,3,ROOFS.tile),
-    siding:common,stucco:several(random,5,g==='florida'?WALLS.stuccoLight:WALLS.stucco),brick:several(random,3,WALLS.brick),
+    adobe:region.biome==='highdesert',siding:common,stucco:several(random,5,g==='florida'?WALLS.stuccoLight:region.biome==='highdesert'?WALLS.adobe:WALLS.stucco),brick:several(random,3,WALLS.brick),
     tileRoof:g==='florida'?(era==='new'?.5:.22):g==='desert'?(era==='old'?.25:.72):g==='california'?.4:g==='texas'?.03:0,
     flat:g==='desert'?(region.biome==='highdesert'?.5:.1):0,
     hip:{florida:.8,desert:.55,california:.45,texas:.65,south:.35,northeast:.14,northwest:.2,midwest:.22}[g],
@@ -91,7 +91,7 @@ export function houseStyle(district,model,random,{storeys=1,roofSeen=null,mapped
   const w=roofSeen?sidingWeights(warmth(roofSeen)):sidingWeights(0),lean=random(),order=district.siding.slice().sort((a,b)=>w[b]-w[a] || a-b);
   const siding=k=>k>=2?WALLS.siding[district.siding[(k+i)%district.siding.length]]:WALLS.siding[weightedAt(order.map(q=>[q,w[q]]),(lean+k*.37+i*.13)%1)];
   const brick=k=>g==='texas' && k%2?WALLS.brickTan[(k+i)%WALLS.brickTan.length]:WALLS.brick[district.brick[(k+i)%district.brick.length]];
-  const stuccos=g==='florida'?WALLS.stuccoLight:WALLS.stucco;
+  const stuccos=g==='florida'?WALLS.stuccoLight:district.adobe?WALLS.adobe:WALLS.stucco;
   const shift=Math.floor(random()*3);
   const plain=main==='brick'?brick(shift):main==='stucco' || main==='block'?stuccos[district.stucco[(shift+i)%district.stucco.length]]:
     m.deep?WALLS.sidingDeep[(i+shift)%WALLS.sidingDeep.length]:siding(shift);
@@ -156,6 +156,7 @@ export function roofSample(tile,ring,insideFn,box) {
 }
 
 const from=(random,entries)=>pick(random,entries);
+export const adobeColour=random=>from(random,WALLS.adobe);
 export const commercialWall=random=>from(random,WALLS.commercial);
 export const brickColour=random=>from(random,random()<.75?WALLS.brick:WALLS.brickTan);
 export const stoneColour=random=>from(random,WALLS.stone);

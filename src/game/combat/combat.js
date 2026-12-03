@@ -6,12 +6,16 @@ import {trace} from './trace.js';
 import {createBeacon} from './beacon.js';
 import {clamp} from '../core/math.js';
 import {rng} from '../../core/rng.js';
+import {matterOf,meshMatter} from '../../world/matter.js';
 
+const STUFF={wood:'wood',steel:'metal',sheet:'metal',plastic:'plastic',concrete:'concrete',stone:'concrete',brick:'brick',glass:'glass',leaf:'tree',net:'wood',cloth:'wood',rubber:'plastic'};
 const IMPACT={building:'building',tree:'tree',vehicle:'vehicle',person:'person',ground:'ground',fence:'wood',bench:'wood'};
 /** What a shot sounds and looks like on something. */
 function impactKind(hit) {
   if (hit.kind in IMPACT && hit.kind!=='building') return IMPACT[hit.kind];
   if (hit.material==='bldgOpening') return 'glass';
+  if (hit.instance) return STUFF[matterOf(hit.instance.packet.kind,hit.collider?.material)] ?? 'metal';
+  if (hit.mesh && !/^(bldg|concrete|deck)/.test(hit.mesh.material)) return STUFF[meshMatter(hit.mesh.material,hit.collider?.material)] ?? 'metal';
   if (/^(sign|pole|signal|hydrant|lamp|pylon|mailbox|bin|bikerack|post)/.test(hit.kind)) return 'metal';
   if (/^(play|sport|site|yard|dock|boat)/.test(hit.kind)) return hit.collider?.material ?? 'metal';
   return hit.collider?.material ?? 'building';
@@ -97,8 +101,8 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
     events.emit('impact',{x:hit.x,y:hit.y,z:hit.z,kind,surface:hit.surface});
     if (hit.vehicle) {targets.damageVehicle(hit.vehicle,CARBINE.power*.5,{x:hit.x,y:hit.y,z:hit.z,dx,dz,force:500});hitMark=.16;}
     if (hit.person) {targets.hitPerson(hit.person,{dx,dz,power:1});hitMark=.16;}
-    if (hit.collider) {
-      const broke=world.damage?.({weapon:'bullet',collider:hit.collider,x:hit.x,y:hit.y,z:hit.z,nx:hit.nx,ny:hit.ny,nz:hit.nz,material:hit.material,amount:CARBINE.power,dx,dy,dz});
+    if (hit.collider || hit.instance || hit.triangle) {
+      const broke=world.damage?.({weapon:'bullet',collider:hit.collider,hit,x:hit.x,y:hit.y,z:hit.z,nx:hit.nx,ny:hit.ny,nz:hit.nz,material:hit.material,amount:CARBINE.power,dx,dy,dz});
       if (broke) hitMark=.2;
     }
     if (hit.kind==='ground') world.damage?.({weapon:'bullet',collider:null,x:hit.x,y:hit.y,z:hit.z,amount:CARBINE.power,surface:hit.surface,dx,dy,dz});

@@ -246,7 +246,8 @@ export function surfaceMaterial() {
           float s=rFine(w*30.,px*30.);
           c*=.68+.6*s;c*=.9+.16*broad;gRough=1.;
         } else if (code<13.5) {                           // deck boards
-          float b=(w.x*.0+w.y)/.145;
+          // Boards lie across the way a walk runs, where that is given.
+          float way=abs(vKind.y-.4)<.002?1.5708:vKind.y,b=dot(w,vec2(cos(way),sin(way)))/.145;
           c*=.82+.32*rHash(vec2(floor(b),3.))*smoothstep(1.,.3,fwidth(b))+.16*smoothstep(.3,1.,fwidth(b));
           c*=1.-.6*rLine(b,.06,fwidth(b));
         } else if (code<14.5) {c*=.95+.1*mid;gRough=.3;}

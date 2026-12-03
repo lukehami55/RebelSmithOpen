@@ -1,13 +1,10 @@
 // Chooses pavement finishes from what the imagery shows of them: the age of asphalt on an 8 m lattice,
-// asphalt or concrete for each drive, and concrete courts within lots. Output is a kit choice, not a colour.
-import {SCALE,dropSmall,fromRing,intersect,polygonRegion,rectRegion,subtract,toPolygons,union} from './clip.js';
+// asphalt or concrete for each drive. Output is a kit choice, not a colour.
+import {SCALE,intersect,subtract,toPolygons,union} from './clip.js';
 import {inside} from '../../data/geography.js';
 import {samples} from '../../core/line.js';
 import {hashPoint} from '../../core/rng.js';
-import {contour,regionOfMask} from './contour.js';
-import {createGrid,distanceTo,fillPolygon} from './raster.js';
 import {readEvidence} from './evidence.js';
-import {planService} from './lots/service.js';
 
 const LATTICE=8,LEVELS=[.12,.38,.64,.9];
 
@@ -88,33 +85,7 @@ export function chooseDrives(region,imagery,area,tile=null) {
   return {asphalt:all.length?subtract(region,all):region,concrete:all};
 }
 
-/** Concrete within lots: forecourts, and any broad bright court. The rest is asphalt. */
-export function chooseLots(lots,tile) {
-  if (!lots.length) return {asphalt:lots,concrete:[]};
-  const courts=polygonRegion(planService(tile).forecourts),evidence=readEvidence(tile);
-  let pale=courts;
-  if (evidence) {
-    const grid=createGrid(tile.bounds.map((v,i)=>i<2?v-24:v+24),1,Uint8Array),{cols,rows,bounds:[w,n]}=grid,lot=createGrid(grid.bounds,1,Uint8Array);
-    fillPolygon(lot,lots.map(fromRing),1);
-    let any=0;
-    for (let i=0;i<grid.data.length;i++) {
-      // Outside the lot counts as bright, so courts reach its edge.
-      if (!lot.data[i]) {grid.data[i]=2;continue;}
-      const x=w+i%cols+.5,z=n+Math.floor(i/cols)+.5,tone=evidence.tone(x,z);
-      if (tone && tone.chroma<.15 && evidence.light(x,z)>1.2 && (evidence.veg(x,z) ?? 1)<.35) {grid.data[i]=1;any++;}
-    }
-    if (any>60) {
-      // Lines, cars and worn patches are narrower than a poured court.
-      const depth=distanceTo(grid,v=>v===0),core=Uint8Array.from(depth.data,(v,i)=>v>4.2 && grid.data[i]===1?1:0);
-      if (core.some(Boolean)) {
-        const back=distanceTo({...grid,data:core},v=>v===1),mask=Float32Array.from(back.data,(v,i)=>v<4.4 && grid.data[i]?1:0);
-        pale=union(pale,dropSmall(regionOfMask(contour(mask,cols,rows,w,n,1)),130));
-      }
-    }
-  }
-  const concrete=intersect(intersect(pale,lots),rectRegion(tile.bounds));
-  return {asphalt:concrete.length?subtract(lots,concrete):lots,concrete};
-}
+export {chooseLots} from './lots/finish.js';
 
 // Fill gaps from the nearest reading.
 function spread(grid,cols,rows,fallback) {

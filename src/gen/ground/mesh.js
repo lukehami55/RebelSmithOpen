@@ -3,17 +3,59 @@
 // shared height function, so neighbouring regions meet along the same points.
 import earcut from 'earcut';
 import {SCALE,areaOf,intersect,toPolygons} from './clip.js';
+import {createGrid,fillPolygon} from './raster.js';
 
 const rect=(x0,z0,x1,z1)=>[[{X:x0,Y:z0},{X:x1,Y:z0},{X:x1,Y:z1},{X:x0,Y:z1}]];
 
+// Corners already made, by their millimetres: an open table of x, y, number + 1.
+let table=new Int32Array(3*8192);
 class Surface {
-  constructor(cell) {this.p=[];this.i=[];this.map=new Map();this.cell=cell;}
+  constructor(cell) {this.p=[];this.i=[];this.cell=cell;this.count=0;table.fill(0);}
   vertex(X,Y) {
-    const k=X*1e8+Y;
-    let id=this.map.get(k);
-    if (id===undefined) {id=this.p.length/2;this.p.push(X/SCALE,Y/SCALE);this.map.set(k,id);}
-    return id;
+    if (this.count*6>table.length) this.widen();
+    const mask=table.length/3-1;
+    for (let h=(Math.imul(X,73856093)^Math.imul(Y,19349663))>>>0;;h=h+1) {
+      const o=(h&mask)*3,id=table[o+2];
+      if (id===0) {
+        table[o]=X;table[o+1]=Y;table[o+2]=++this.count;
+        this.p.push(X/SCALE,Y/SCALE);
+        return this.count-1;
+      }
+      if (table[o]===X && table[o+1]===Y) return id-1;
+    }
   }
+  widen() {
+    const old=table,mask=old.length/3*2-1;
+    table=new Int32Array(old.length*2);
+    for (let q=0;q<old.length;q+=3) if (old[q+2]) {
+      let h=(Math.imul(old[q],73856093)^Math.imul(old[q+1],19349663))>>>0;
+      while (table[(h&mask)*3+2]) h++;
+      const o=(h&mask)*3;
+      table[o]=old[q];table[o+1]=old[q+1];table[o+2]=old[q+2];
+    }
+  }
+}
+
+/**
+ * For blocks of cells: 1 where they lie wholly inside the region, 0 where wholly outside, -1 where an outline comes near (within
+ * millimetres: cutting rounds). Cells are judged by their middles.
+ */
+function untouched(region,w,n,c,cols,rows) {
+  const W=cols+1,touch=new Int32Array(W*(rows+1)),near=new Uint8Array(cols*rows),inside=createGrid([0,0,cols,rows],1,Uint8Array),pad=4;
+  const mark=(i0,i1,j)=>{if (j<0 || j>=rows) return;for (let i=Math.max(0,i0);i<=Math.min(cols-1,i1);i++) near[j*cols+i]=1;};
+  for (const ring of region) for (let k=0,m=ring.length-1;k<ring.length;m=k++) {
+    // Row by row, the cells an edge passes through.
+    let ax=ring[m].X-w,ay=ring[m].Y-n,bx=ring[k].X-w,by=ring[k].Y-n;
+    if (ay>by) {let t=ax;ax=bx;bx=t;t=ay;ay=by;by=t;}
+    const j1=Math.min(rows-1,Math.floor((by+pad)/c));
+    for (let j=Math.max(0,Math.floor((ay-pad)/c));j<=j1;j++) {
+      const t0=by===ay?0:Math.max(0,Math.min(1,(j*c-pad-ay)/(by-ay))),t1=by===ay?1:Math.max(0,Math.min(1,((j+1)*c+pad-ay)/(by-ay))),x0=ax+(bx-ax)*t0,x1=ax+(bx-ax)*t1;
+      mark(Math.floor((Math.min(x0,x1)-pad)/c),Math.floor((Math.max(x0,x1)+pad)/c),j);
+    }
+  }
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) touch[(j+1)*W+i+1]=touch[(j+1)*W+i]+touch[j*W+i+1]-touch[j*W+i]+near[j*cols+i];
+  fillPolygon(inside,region.map(ring=>ring.map(p=>[(p.X-w)/c,(p.Y-n)/c])),1);
+  return (i0,j0,i1,j1)=>touch[j1*W+i1]-touch[j0*W+i1]-touch[j1*W+i0]+touch[j0*W+i0]?-1:inside.data[j0*cols+i0];
 }
 
 /** Returns {points:[x,z...], index:[...]} covering the region (millimetre rings). Upward winding. */
@@ -45,7 +87,14 @@ export function meshRegion(region,bounds,cell) {
       }
     }
   };
+  const bare=untouched(region,w,n,c,cols,rows);
   const split=(part,i0,j0,i1,j1)=>{
+    const all=bare(i0,j0,i1,j1);
+    if (all===0) return;
+    if (all===1) {
+      for (let j=j0;j<j1;j++) for (let i=i0;i<i1;i++) quad(i,j);
+      return;
+    }
     const clip=rect(w+i0*c,n+j0*c,w+i1*c,n+j1*c);
     const inside=intersect(part,clip);
     if (!inside.length) return;

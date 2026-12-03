@@ -10,7 +10,7 @@ import {pile,lift,canopy,raft,buoy} from './pieces-shore.js';
 export {hull} from './pieces-hull.js';
 
 const models={
-  runabout,pontoon,fishing,rowboat,jetski,kayak,canoe,paddleboard,sailboat,cruiser,
+  runabout,pontoon,fishing,rowboat,jetski,kayak,canoe,paddleboard,sailboat,cruiser,rowed:m=>rowboat(m,false),
   pile,lift,canopy,raft,buoy,
   stone(m) {
     // Rounded glacial cobble. Broad lobes change its outline, mineral bands follow the stone.
@@ -133,6 +133,7 @@ export function createWaterPrototypes(time) {
   const shared=new Map(),out={};
   for (const name of Object.keys(models)) {
     const range=RANGE[name];
+    if (!range) continue; // only for modules that move their own
     if (!shared.has(range)) shared.set(range,withDissolve(floatMaterial(time),range));
     out[`${BOAT.has(name)?'boat':'water'}.${name}`]={geometry:boatGeometry(name),material:shared.get(range),range,castShadow:/runabout|pontoon|fishing|cruiser|sailboat|canopy/.test(name)};
   }

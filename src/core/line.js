@@ -39,10 +39,23 @@ export function slice(points,from,to) {
 
 /** Evenly spaced samples including both ends: {x,z,dx,dz,s}. Directions are smoothed at bends. */
 export function samples(points,spacing) {
-  const total=lengthOf(points),n=Math.max(1,Math.round(total/spacing)),out=[];
+  // (pointAt, with each piece measured once)
+  const m=points.length,long=new Float64Array(m);
+  let total=0;
+  for (let i=1;i<m;i++) total+=long[i]=dist(points[i-1],points[i]);
+  const n=Math.max(1,Math.round(total/spacing)),out=new Array(n+1);
   for (let i=0;i<=n;i++) {
-    const s=total*i/n,p=pointAt(points,s);
-    out.push({...p,s});
+    const s=total*i/n;
+    let left=s,k=1;
+    for (;k<m;k++) {
+      const l=long[k];
+      if (l<1e-6) continue;
+      if (left<=l || k===m-1) break;
+      left-=l;
+    }
+    if (k>=m) {out[i]={x:points[0][0],z:points[0][1],dx:1,dz:0,s};continue;}
+    const a=points[k-1],b=points[k],l=long[k],t=left/l;
+    out[i]={x:a[0]+(b[0]-a[0])*t,z:a[1]+(b[1]-a[1])*t,dx:(b[0]-a[0])/l,dz:(b[1]-a[1])/l,s};
   }
   for (let i=1;i<out.length-1;i++) {
     const dx=out[i+1].x-out[i-1].x,dz=out[i+1].z-out[i-1].z,l=Math.hypot(dx,dz) || 1;
@@ -117,12 +130,15 @@ export function roundCorners(points,radius,step=2.2) {
 
 /** Nearest point on a line: {distance, s, x, z, dx, dz, side}. */
 export function project(points,x,z) {
-  let best=null,run=0;
+  let best=null,run=0,bar=Infinity;
   for (let i=1;i<points.length;i++) {
-    const [ax,az]=points[i-1],[bx,bz]=points[i],dx=bx-ax,dz=bz-az,l=Math.hypot(dx,dz);
+    const p=points[i-1],q=points[i],ax=p[0],az=p[1],dx=q[0]-ax,dz=q[1]-az,l=Math.hypot(dx,dz);
     if (l<1e-6) continue;
-    const t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(l*l))),px=ax+dx*t,pz=az+dz*t,d=Math.hypot(x-px,z-pz);
-    if (!best || d<best.distance) best={distance:d,s:run+t*l,x:px,z:pz,dx:dx/l,dz:dz/l,side:Math.sign((x-px)*-dz+(z-pz)*dx) || 1};
+    const t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(l*l))),px=ax+dx*t,pz=az+dz*t,ex=x-px,ez=z-pz;
+    // Plainly further than the nearest so far: not worth the root.
+    if (ex*ex+ez*ez>bar) {run+=l;continue;}
+    const d=Math.hypot(ex,ez);
+    if (!best || d<best.distance) {best={distance:d,s:run+t*l,x:px,z:pz,dx:dx/l,dz:dz/l,side:Math.sign((x-px)*-dz+(z-pz)*dx) || 1};bar=d*d*1.000001;}
     run+=l;
   }
   return best;

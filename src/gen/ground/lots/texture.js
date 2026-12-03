@@ -1,46 +1,25 @@
 // Reads stall rows out of imagery. Painted lines and parked cars repeat every 2.4 to 3.2 m
 // along a row, so a row is a strip where an oriented comb answers strongly. Everything here
 // looks at most 24 m around a point, so adjoining tiles read the same rows.
+import {pixelReader} from '../pixels.js';
+import {localContrast} from './local.js';
+
 export const STEP=.5;
 const SPAN=9,HALF_V=2.25,SIGMA_U=4.2,SIGMA_V=1.9,WAVE=2.78,ANGLES=30,LEAN=38*Math.PI/180;
 
 /** Local-contrast brightness on a world-aligned lattice, zero outside the zone. zone: Uint8 1 m grid. */
 export function contrastRaster(imagery,zone) {
   const {bounds,step:zs,cols:zc,rows:zr,data:zd}=zone,[w,n]=bounds,k=Math.round(zs/STEP),cols=zc*k,rows=zr*k;
-  const lum=new Float32Array(cols*rows),on=new Uint8Array(cols*rows),c=[0,0,0];
-  for (let r=0;r<rows;r++) for (let q=0;q<cols;q++) {
-    if (!zd[Math.floor(r/k)*zc+Math.floor(q/k)]) continue;
-    const i=r*cols+q;
-    if (!imagery.color(w+(q+.5)*STEP,n+(r+.5)*STEP,c)) continue;
-    lum[i]=(c[0]+c[1]+c[2])/3;on[i]=1;
-  }
-  const mean=box(lum,on,cols,rows,3),high=new Float32Array(cols*rows),square=new Float32Array(cols*rows);
-  for (let i=0;i<high.length;i++) if (on[i]) {high[i]=lum[i]-mean[i];square[i]=high[i]*high[i];}
-  const spread=box(square,on,cols,rows,6),out=new Float32Array(cols*rows);
-  for (let i=0;i<out.length;i++) if (on[i]) out[i]=Math.max(-2.5,Math.min(2.5,high[i]/(Math.sqrt(spread[i])+3)));
-  return {bounds,cols,rows,data:out,on};
-}
-
-/** Mean over a square of 2r+1 cells, counting only cells that are on. */
-function box(src,on,cols,rows,r) {
-  const sum=new Float64Array(cols*rows),count=new Uint16Array(cols*rows),out=new Float32Array(cols*rows);
-  for (let y=0;y<rows;y++) {
-    let s=0,t=0;
-    for (let x=-r;x<cols;x++) {
-      if (x+r<cols) {const i=y*cols+x+r;if (on[i]) {s+=src[i];t++;}}
-      if (x-r-1>=0) {const i=y*cols+x-r-1;if (on[i]) {s-=src[i];t--;}}
-      if (x>=0) {sum[y*cols+x]=s;count[y*cols+x]=t;}
+  const lum=new Float32Array(cols*rows),on=new Uint8Array(cols*rows),p=pixelReader(imagery);
+  for (let j=0;j<zr;j++) for (let i=0;i<zc;i++) {
+    if (!zd[j*zc+i]) continue;
+    for (let r=j*k;r<j*k+k;r++) for (let q=i*k;q<i*k+k;q++) {
+      if (!p.colour(w+(q+.5)*STEP,n+(r+.5)*STEP)) continue;
+      const o=r*cols+q;
+      lum[o]=(p.r+p.g+p.b)/3;on[o]=1;
     }
   }
-  for (let x=0;x<cols;x++) {
-    let s=0,t=0;
-    for (let y=-r;y<rows;y++) {
-      if (y+r<rows) {const i=(y+r)*cols+x;s+=sum[i];t+=count[i];}
-      if (y-r-1>=0) {const i=(y-r-1)*cols+x;s-=sum[i];t-=count[i];}
-      if (y>=0) out[y*cols+x]=t?s/t:0;
-    }
-  }
-  return out;
+  return {bounds,cols,rows,data:localContrast(lum,on,cols,rows),on};
 }
 
 const kernels=new Map();
@@ -51,20 +30,44 @@ const kernels=new Map();
 function kernel(theta,wave,halfV=HALF_V,sigmaV=SIGMA_V,lean=0,span=SPAN,stepV=.75) {
   // Leans are only known to a few degrees; near ones share a comb.
   lean=Math.round(lean*32)/32;
-  const key=`${Math.round(theta*2000)}|${wave}|${halfV}|${lean}|${span}`;
-  if (kernels.has(key)) return kernels.get(key);
-  const rc=Math.cos(theta+lean),rs=Math.sin(theta+lean),c=Math.cos(theta),s=Math.sin(theta),du=[],dv=[],re=[],im=[],weight=[];
-  let total=0,mr=0,mi=0;
-  for (let u=-span;u<=span;u+=STEP) for (let v=-halfV;v<=halfV+1e-6;v+=stepV) {
-    const g=Math.exp(-u*u/(2*SIGMA_U*SIGMA_U)-v*v/(2*sigmaV*sigmaV)),a=2*Math.PI*u*Math.cos(lean)/wave;
-    du.push(Math.round((u*rc-v*s)/STEP));dv.push(Math.round((u*rs+v*c)/STEP));
-    re.push(g*Math.cos(a));im.push(g*Math.sin(a));weight.push(g);
-    total+=g;mr+=g*Math.cos(a);mi+=g*Math.sin(a);
+  // Combs of a direction, then of a wave and a lean: no text is made for each look.
+  const turn=Math.round(theta*2000);
+  let shelf=kernels.get(turn);
+  if (!shelf) kernels.set(turn,shelf=[]);
+  for (let i=0;i<shelf.length;i++) {const k=shelf[i];if (k.wave===wave && k.lean===lean && k.halfV===halfV && k.span===span) return k;}
+  const bell=bellOf(halfV,sigmaV,span,stepV),{n,across}=bell,rc=Math.cos(theta+lean),rs=Math.sin(theta+lean),ct=Math.cos(theta),st=Math.sin(theta),cl=Math.cos(lean),du=new Int32Array(n),dv=new Int32Array(n),re=new Float32Array(n),im=new Float32Array(n),R=new Float64Array(n),I=new Float64Array(n);
+  let total=0,mr=0,mi=0,i=0,margin=0;
+  for (let u=-span;u<=span;u+=STEP) {
+    const a=2*Math.PI*u*cl/wave,c=Math.cos(a),s=Math.sin(a);
+    for (let q=0;q<across;q++,i++) {
+      const v=-halfV+q*stepV,g=bell.weight[i],x=Math.round((u*rc-v*st)/STEP),z=Math.round((u*rs+v*ct)/STEP);
+      du[i]=x;dv[i]=z;
+      margin=Math.max(margin,x<0?-x:x,z<0?-z:z);
+      R[i]=g*c;I[i]=g*s;
+      total+=g;mr+=g*c;mi+=g*s;
+    }
   }
-  for (let i=0;i<re.length;i++) {re[i]=(re[i]-weight[i]*mr/total)/total;im[i]=(im[i]-weight[i]*mi/total)/total;}
-  const out={du:Int32Array.from(du),dv:Int32Array.from(dv),re:Float32Array.from(re),im:Float32Array.from(im),n:re.length,margin:Math.max(...du.map(Math.abs),...dv.map(Math.abs)),cols:0,flat:null};
-  if (kernels.size>6000) kernels.clear();
-  kernels.set(key,out);
+  for (let i=0;i<n;i++) {re[i]=(R[i]-bell.weight[i]*mr/total)/total;im[i]=(I[i]-bell.weight[i]*mi/total)/total;}
+  const out={wave,lean,halfV,span,du,dv,re,im,n,margin,cols:0,flat:null};
+  if (held>3000) {kernels.clear();held=0;kernels.set(turn,shelf=[]);}
+  held++;
+  shelf.push(out);
+  return out;
+}
+let held=0;
+const bells=new Map();
+/** The weights of a comb's samples, the same whichever way it lies. */
+function bellOf(halfV,sigmaV,span,stepV) {
+  const key=`${halfV}|${sigmaV}|${span}|${stepV}`;
+  if (bells.has(key)) return bells.get(key);
+  const weight=[];
+  let across=0;
+  for (let u=-span;u<=span;u+=STEP) {
+    across=0;
+    for (let v=-halfV;v<=halfV+1e-6;v+=stepV,across++) weight.push(Math.exp(-u*u/(2*SIGMA_U*SIGMA_U)-v*v/(2*sigmaV*sigmaV)));
+  }
+  const out={weight:Float64Array.from(weight),n:weight.length,across};
+  bells.set(key,out);
   return out;
 }
 
@@ -103,13 +106,12 @@ export function readRows(raster,{floor=.23,strong=.29}={}) {
   const wide=angles.map(a=>kernel(a,WAVE)),quick=angles.map(a=>kernel(a,WAVE,HALF_V,SIGMA_V,0,9,1.5));
   // 1. A coarse look everywhere, then a fine one near whatever answered.
   const C=8,cc=Math.floor(cols/C),cr=Math.floor(rows/C),coarse=new Float32Array(cc*cr),lead=new Uint8Array(cc*cr);
-  for (let j=0;j<cr;j++) for (let i=0;i<cc;i++) {
+  // A row of places at a time and one comb after another along it: both the comb and the ground under it stay close at hand.
+  for (let j=0;j<cr;j++) for (let k=0;k<ANGLES;k++) for (let i=0;i<cc;i++) {
     const q=i*C+4,r=j*C+4;
     if (!on[r*cols+q]) continue;
-    for (let k=0;k<ANGLES;k++) {
-      const {a}=respond(raster,q,r,quick[k]);
-      if (a>coarse[j*cc+i]) {coarse[j*cc+i]=a;lead[j*cc+i]=k;}
-    }
+    const {a}=respond(raster,q,r,quick[k]);
+    if (a>coarse[j*cc+i]) {coarse[j*cc+i]=a;lead[j*cc+i]=k;}
   }
   const F=4,fc=Math.floor(cols/F),fr=Math.floor(rows/F),fine=new Float32Array(fc*fr),best=new Uint8Array(fc*fr),slant=new Int8Array(fc*fr);
   for (let j=0;j<fr;j++) for (let i=0;i<fc;i++) {

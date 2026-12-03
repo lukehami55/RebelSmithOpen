@@ -45,6 +45,11 @@ export async function loadGroundTextures(renderer,base) {
   return {color:arrayTexture(color,SIZE,COLOR.length,{anisotropy}),normal:arrayTexture(normal,SIZE,NORMAL.length,{anisotropy})};
 }
 
+/** What the card holds need not be held here too: the texture lets go of its picture once it has been sent. */
+export function shedTexture(texture) {
+  texture.onUpdate=()=>{texture.image.data=null;texture.onUpdate=null;};
+  return texture;
+}
 /** Cover of one tile (four layers) or distant patch (three): see gen/ground/cover.js and gen/vegetation/ground-marks.js. */
 export function coverTexture(data,size) {
   return arrayTexture(data,size,Math.round(data.length/(size*size*4)),{wrap:THREE.ClampToEdgeWrapping,anisotropy:2});

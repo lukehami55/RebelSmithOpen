@@ -4,6 +4,7 @@
 import {pointAt,project,samples} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {isMinor} from './network.js';
+import {deckIndex} from './deck-index.js';
 
 
 export const DEPTH=1.25; // road surface to the underside of the girders
@@ -64,7 +65,7 @@ function approachLine(node,edge,out,far) {
       if (p.y<want-.35) p.y=want;
     }
   }
-  return {line:list,half:edge.half,edge};
+  return {line:list,half:edge.half+(edge.middle ?? 0),edge};
 }
 
 /** Two spans bear on one another: they cross, or run close enough to share pavement. */
@@ -92,7 +93,7 @@ function wanted(all,box) {
  */
 export function planStructures(network,far,{rails=[]}={},box=null) {
   const bridges=wanted(network.edges.filter(e=>e.bridge && e.length>.8),box).sort((a,b)=>a.id<b.id?-1:1),profiles=new Map(),approaches=[];
-  const empty={edges:[],approaches,profiles,has:()=>false,yAt:()=>null,height:()=>null,near:()=>[]};
+  const empty={edges:[],approaches,profiles,has:()=>false,yAt:()=>null,height:()=>null,near:()=>[],at:()=>[],below:(x,z,h)=>h,grounded:()=>false,extension:()=>null};
   if (!bridges.length) return empty;
   // One unknown per sample; ends of edges share the node's unknown.
   const y=[],fixed=[],low=[],links=[],ground=[];
@@ -130,7 +131,8 @@ export function planStructures(network,far,{rails=[]}={},box=null) {
   const ends=bridges.flatMap(e=>[[e,e.a],[e,e.b]]).filter(([,n])=>fixed[nodeVar.get(n.key)]);
   for (let i=0;i<ends.length;i++) for (let j=i+1;j<ends.length;j++) {
     const [[e,n],[o,m]]=[ends[i],ends[j]],u=nodeVar.get(n.key),v=nodeVar.get(m.key);
-    if (u===v || Math.hypot(n.x-m.x,n.z-m.z)>nominal(e)+nominal(o) || (e.level || 1)!==(o.level || 1) || Math.abs(y[u]-y[v])>2.6) continue;
+    const twins=e.oneway && o.oneway && e.cls===o.cls && e.link===o.link && e.rank>=5?7:0;
+    if (u===v || Math.hypot(n.x-m.x,n.z-m.z)>nominal(e)+nominal(o)+twins || (e.level || 1)!==(o.level || 1) || Math.abs(y[u]-y[v])>2.6) continue;
     const top=Math.max(y[u],y[v]);
     for (const [at,key] of [[u,n.key],[v,m.key]]) for (const run of approaches) if (run.node===key) run.line.forEach((p,k)=>{
       const id=run.vars[k];
@@ -146,32 +148,68 @@ export function planStructures(network,far,{rails=[]}={},box=null) {
       if (g!=null && !fixed[vars[i]] && in_>8) low[vars[i]]=Math.max(low[vars[i]],g+Math.min(.6,(in_-8)*.04));
     });
   }
+  // Decks that cross without meeting lie one over the other, and share nothing.
+  const touching=(e,o)=>e.a===o.a || e.a===o.b || e.b===o.a || e.b===o.b,levelOf=e=>e.level || 1,over=new Map();
+  for (const edge of bridges) for (const o of bridges) {
+    if (o===edge || touching(edge,o) || !overlaps(o.box,edge.box,1)) continue;
+    const below=levelOf(o)<levelOf(edge) || levelOf(o)===levelOf(edge) && o.rank+(o.id<edge.id?.5:0)<edge.rank+(edge.id<o.id?.5:0);
+    if (!below) continue;
+    // Side by side in plan they are stacked for as long as they overlap: a path or a track on the lower chord.
+    const met=crossings(edge.points,o.points),unlike=o.rank<2!==edge.rank<2;
+    if (!met.length && !unlike) continue;
+    const runs=profiles.get(edge).list.filter(p=>{const q=project(o.points,p.x,p.z);return q.distance<nominal(edge)+Math.min(nominal(o),o.rank<2?1.8:9)-1.5 && q.s>.1 && q.s<o.length-.1 && Math.abs(q.dx*p.dx+q.dz*p.dz)>.9 && (unlike || met.some(c=>Math.abs(c.s-p.s)<120 && c.sin<.35));});
+    if (!met.length && runs.length<6) continue;
+    over.set(edge,[...(over.get(edge) ?? []),{under:o,met,runs}]);
+  }
+  const stacked=(a,b)=>over.get(a)?.some(q=>q.under===b) || over.get(b)?.some(q=>q.under===a);
   // Decks that share pavement (a ramp leaving a carriageway, twin carriageways) share its height too.
   for (let i=0;i<bridges.length;i++) for (let j=i+1;j<bridges.length;j++) {
     const a=bridges[i],b=bridges[j];
     if (!overlaps(a.box,b.box,a.half+b.half)) continue;
     const kin=a.a===b.a || a.a===b.b || a.b===b.a || a.b===b.b,P=profiles.get(a),Q=profiles.get(b);
-    if (!kin && (a.level || 1)!==(b.level || 1)) continue;
+    if (!kin && ((a.level || 1)!==(b.level || 1) || stacked(a,b) || a.rank<2!==b.rank<2)) continue;
     P.list.forEach((p,k)=>{
       const q=project(b.points,p.x,p.z),along=Math.abs(p.dx*q.dx+p.dz*q.dz);
-      if (q.distance>nominal(a)+nominal(b) || along<.94) return;
+      // Opposing carriageways a narrow median apart are one bridge.
+      const twin=!kin && a.oneway && b.oneway && a.freeway===b.freeway && a.rank>=5 && b.rank>=5 && p.dx*q.dx+p.dz*q.dz<-.94;
+      if (q.distance>nominal(a)+nominal(b)+(twin?7:0) || along<.94) return;
       const u=q.s/(b.length || 1)*(Q.list.length-1),n=Math.round(u);
       if (P.vars[k]!==Q.vars[n]) {const w=kin?3:1;links[P.vars[k]].push([Q.vars[n],w]);links[Q.vars[n]].push([P.vars[k],w]);}
     });
   }
+  // Beside the ground half of a divided road, a deck that has already begun keeps level with it.
+  for (const edge of bridges) {
+    if (!edge.oneway || edge.rank<5 || edge.foot) continue;
+    const P=profiles.get(edge),total=P.list.at(-1).s;
+    for (const o of network.edges) {
+      if (o.bridge || !o.oneway || o.rank<5 || o.link!==edge.link || o.freeway!==edge.freeway || !overlaps(o.box,edge.box,o.half+edge.half+8)) continue;
+      P.list.forEach((p,k)=>{
+        const end=p.s<40 && fixed[P.vars[0]]?0:total-p.s<40 && fixed[P.vars.at(-1)]?P.vars.length-1:-1;
+        if (end<0 || k===0 || k===P.list.length-1) return;
+        const q=project(o.points,p.x,p.z);
+        if (q.distance>nominal(edge)+nominal(o)+7 || q.s<.1 || q.s>o.length-.1 || p.dx*q.dx+p.dz*q.dz>-.94) return;
+        let sum=0,n=0;
+        for (const d of [-3,0,3]) {const h=far(q.x+q.dx*d,q.z+q.dz*d);if (h!=null) {sum+=h;n++;}}
+        if (n && Math.abs(sum/n-y[P.vars[end]])<1.6) links[P.vars[k]].push([variable(sum/n,true),.7]);
+      });
+    }
+  }
   const require=(profile,s,reach,height)=>profile.list.forEach((p,i)=>{
     if (Math.abs(p.s-s)<=reach && !fixed[profile.vars[i]]) low[profile.vars[i]]=Math.max(low[profile.vars[i]],height);
   });
-  const touching=(e,o)=>e.a===o.a || e.a===o.b || e.b===o.a || e.b===o.b;
-  const levelOf=e=>e.level || 1,overDeck=[];
+  const overDeck=[];
+  for (const [edge,list] of over) for (const {under,met,runs} of list) {
+    const profile=profiles.get(edge);
+    for (const c of met) overDeck.push({profile,s:c.s,reach:(under.half+2.5)/Math.max(.35,c.sin),under,t:c.t});
+    for (const p of runs) overDeck.push({profile,s:p.s,reach:SPACING*.6,under,t:project(under.points,p.x,p.z).s});
+  }
   for (const edge of bridges) {
     const profile=profiles.get(edge);
     for (const o of network.edges) {
       if (o===edge || o.cls==='track' || o.service==='driveway' || !overlaps(o.box,edge.box,1)) continue;
       for (const c of crossings(edge.points,o.points)) {
         if (o.bridge) {
-          const below=levelOf(o)<levelOf(edge) || levelOf(o)===levelOf(edge) && !touching(edge,o) && o.rank+(o.id<edge.id?.5:0)>edge.rank;
-          if (below && !(touching(edge,o) && (c.s<25 || c.s>edge.length-25))) overDeck.push({profile,s:c.s,reach:(o.half+2.5)/Math.max(.35,c.sin),under:o,t:c.t});
+          if (touching(edge,o) && levelOf(o)<levelOf(edge) && c.s>=25 && c.s<=edge.length-25) overDeck.push({profile,s:c.s,reach:(o.half+2.5)/Math.max(.35,c.sin),under:o,t:c.t});
           continue;
         }
         if (touching(edge,o) && (c.s<20 || c.s>edge.length-20) || c.s<5 || c.s>edge.length-5) continue;
@@ -250,23 +288,59 @@ export function planStructures(network,far,{rails=[]}={},box=null) {
   }
   for (const run of approaches) run.line.forEach((p,k)=>{p.y=y[run.vars[k]];});
   for (const profile of profiles.values()) profile.list.forEach((p,i)=>{p.y=y[profile.vars[i]];p.ground=ground[profile.vars[i]];});
-  const boxed=bridges.map(edge=>({edge,box:edge.box}));
+  // Behind an abutment the surface runs on along the street that leads to it.
+  const extensions=new Map(),grounded=node=>node.edges.some(({edge})=>!edge.bridge) || node.edges.length===1;
+  for (const edge of bridges) for (const end of ['a','b']) {
+    const node=edge[end];
+    if (!grounded(node)) continue;
+    const pts=end==='a'?edge.points:edge.points.toReversed(),p=pointAt(pts,.01);
+    let best=null;
+    for (const run of approaches) {
+      if (run.node!==node.key || run.line.length<2) continue;
+      const f=run.line[0],dot=-(f.dx*p.dx+f.dz*p.dz)+(run.edge.cls===edge.cls?.2:0);
+      if (dot>.6 && (!best || dot>best.dot)) best={run,dot};
+    }
+    const y0=y[nodeVar.get(node.key)];
+    extensions.set(`${edge.id}/${end}`,best?{line:best.run.line.map(q=>[q.x,q.z]),list:best.run.line,blunt:false}:
+      {line:[[node.x,node.z],[node.x-p.dx*14,node.z-p.dz*14]],list:[{s:0,y:y0},{s:14,y:y0}],blunt:true});
+  }
+  const extension=(edge,end)=>extensions.get(`${edge.id}/${end}`) ?? null;
+  const boxed=bridges.map(edge=>{
+    const b=edge.box.slice();
+    for (const end of ['a','b']) for (const [x,z] of extension(edge,end)?.line ?? []) {b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],z);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],z);}
+    return {edge,box:b};
+  });
   const near=(x,z,pad)=>boxed.filter(({edge,box})=>x>box[0]-edge.half-pad && x<box[2]+edge.half+pad && z>box[1]-edge.half-pad && z<box[3]+edge.half+pad).map(b=>b.edge);
-  const own=(edge,x,z)=>{const p=project(edge.points,x,z);return {d:p.distance,y:valueAt(profiles.get(edge),p.s/(edge.length || 1)*profiles.get(edge).list.at(-1).s)};};
+  // How far out a deck's surface counts: twins joined by a median lie in one plane from middle to middle, as a banked road does.
+  const reach=e=>e.middle?2*(e.half+e.middle):e.half+2,ramp=e=>e.middle?reach(e):2.5,yAt=(e,s)=>valueAt(profiles.get(e),s);
+  let index=null;
+  // Built on first use: medians and walks change how far a deck reaches.
+  const surface=()=>index ??=deckIndex(bridges,{extension,yAt,reach});
   /** Deck height for an edge's deck at a point, blended with decks it joins or runs beside. */
   const height=(edge,x,z)=>{
-    const me=own(edge,x,z);
-    let w=Math.max(.05,Math.min(1,(edge.half+2-me.d)/2.5)),sum=me.y*w;
-    for (const o of near(x,z,2.2)) {
-      if (o===edge) continue;
-      const p=own(o,x,z),gap=Math.abs(p.y-me.y);
-      if (p.d>o.half+2 || gap>1.6) continue;
-      const k=Math.min(1,(o.half+2-p.d)/2.5)*(1-smooth(.8,1.6,gap));
+    const list=surface().at(x,z),me=list.find(r=>r.edge===edge);
+    if (!me) {const p=project(edge.points,x,z);return yAt(edge,p.s);}
+    let w=Math.max(.05,Math.min(1,(reach(edge)-me.d)/ramp(edge))),sum=me.y*w;
+    for (const p of list) {
+      if (p===me || p.d>reach(p.edge)) continue;
+      const gap=Math.abs(p.y-me.y);
+      if (gap>1.6) continue;
+      const k=Math.min(1,(reach(p.edge)-p.d)/ramp(p.edge))*(1-smooth(edge.middle && p.edge.middle?.8:.3,1.6,gap));
       sum+=p.y*k;w+=k;
     }
     return sum/w;
   };
-  return {edges:bridges,approaches,profiles,near,height,has:e=>profiles.has(e),yAt:(e,s)=>valueAt(profiles.get(e),s)};
+  /** Ground that lies beneath a deck, kept a hand's breadth below it. */
+  const below=(x,z,h)=>{
+    for (const r of surface().at(x,z).slice()) {
+      const e=r.edge;
+      if (r.s<0 || r.s>e.length || r.d>e.half+(e.middle ?? 0)+.6) continue;
+      const top=height(e,x,z);
+      if (Math.abs(top-h)<.7) h=Math.min(h,top-.1);
+    }
+    return h;
+  };
+  return {edges:bridges,approaches,profiles,near,height,extension,grounded,below,at:(x,z)=>surface().at(x,z),has:e=>profiles.has(e),yAt};
 }
 
 /** Visits lattice nodes near a ribbon: nearest point on it as (o, x, z, distance, s, u) with u the fractional list index. */
@@ -309,21 +383,6 @@ export function gradeApproaches(out,lattice,approaches,box,edges=[]) {
     });
   }
   for (const [o,[sum,total,k]] of sums) if (total) out[o]+=(sum/total-out[o])*k;
-}
-
-/** Keeps ground beneath decks: lowers lattice heights that would show through one. */
-export function sinkUnderDecks(out,lattice,structures,box,edges=[]) {
-  for (const e of structures.edges) {
-    if (!overlaps(e.box,box,e.half)) continue;
-    const {list}=structures.profiles.get(e),total=list.at(-1).s;
-    const beside=edges.filter(q=>!q.bridge && overlaps(q.box,e.box,q.half+e.half));
-    alongRibbon(list,e.half-.4,lattice,(o,x,z,d,s,u)=>{
-      const inset=Math.min(s,total-s);
-      // A street that runs onto the structure alongside keeps its ground.
-      const y=blend(list,u),level=Math.abs(out[o]-y)<1.6 && beside.some(q=>x>q.box[0]-q.half-3 && x<q.box[2]+q.half+3 && z>q.box[1]-q.half-3 && z<q.box[3]+q.half+3 && project(q.points,x,z).distance<q.half+3);
-      out[o]=Math.min(out[o],y-.05-(level?0:Math.min(1.6,Math.max(0,inset-1)*.16)));
-    });
-  }
 }
 
 /** Bridge ways that bear on a window: those over it, all they join, and the decks they cross. */

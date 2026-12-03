@@ -12,9 +12,9 @@ export function createHaze() {
       for (int i=0;i<${FIRES};i++) {
         if (uHeat[i].w<.001) continue;
         vec2 d=(uv-uHeat[i].xy)*vec2(aspect,1.);
-        d.y*=d.y>0.?.45:1.4;
+        d.y*=d.y>0.?.55:1.8;
         float k=smoothstep(uHeat[i].z,uHeat[i].z*.15,length(d))*uHeat[i].w,s=1./max(uHeat[i].z,.02);
-        uv+=vec2(sin(uv.y*9.*s*3.+time*7.3+uv.x*23.)+.6*sin(uv.y*17.*s*3.-time*11.+float(i)),.7*sin(uv.x*13.*s*3.+time*8.7))*k*.0016;
+        uv+=vec2(sin(uv.y*9.*s*3.+time*7.3+uv.x*23.)+.6*sin(uv.y*17.*s*3.-time*11.+float(i)),.7*sin(uv.x*13.*s*3.+time*8.7))*k*.00042;
       }
     }`,{uniforms:new Map([['uHeat',new THREE.Uniform(heat)]])});
   const p=new THREE.Vector3(),list=[];

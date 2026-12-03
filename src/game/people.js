@@ -127,10 +127,23 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     if (p.state!=='cower') p.state=R()<.14?'cower':'flee';
     p.delay=R()*.35;
   }
+  /** Nobody runs into the lake or off a wall, whatever is behind them: is there footing at a distance ahead? */
+  function refused(p,ahead,yaw=p.yaw) {
+    const x=p.x+Math.sin(yaw)*ahead,z=p.z+Math.cos(yaw)*ahead,w=world.waterAt?.(x,z);
+    if (w && w.depth>.45 && Math.abs(w.y-p.y)<3) return true;
+    const g=world.groundAt(x,z,p.y+.8);
+    return Boolean(g && !g.provisional && g.y<p.y-1.3);
+  }
+  /** The nearest heading with footing, the way one was already turning first. */
+  function aside(p) {
+    for (let k=1;k<=6;k++) for (const s of p.id%2?[1,-1]:[-1,1]) if (!refused(p,1.8,p.yaw+s*k*.5)) return p.yaw+s*k*.5;
+    return p.yaw+Math.PI;
+  }
   function moveFree(p,dt,speed,wantYaw) {
-    p.yaw=dampAngle(p.yaw,wantYaw,7,dt);
+    p.yaw=dampAngle(p.yaw,p.turn ?? wantYaw,p.turn==null?7:12,dt);
     p.speed=damp(p.speed,speed,6,dt);
-    p.x+=Math.sin(p.yaw)*p.speed*dt;p.z+=Math.cos(p.yaw)*p.speed*dt;
+    if ((p.look=(p.look ?? 0)-dt)<0) {p.look=.16;p.turn=refused(p,1.6)?aside(p):null;}
+    if (p.turn==null || !refused(p,.55)) {p.x+=Math.sin(p.yaw)*p.speed*dt;p.z+=Math.cos(p.yaw)*p.speed*dt;}
     for (const c of world.colliders(p.x,p.z,1) ?? []) {
       if (c.gone || c.y1<p.y+.4 || c.y0>p.y+1.7 || !discOverlap(c,p.x,p.z,.3,hit)) continue;
       p.x+=hit.nx*hit.depth;p.z+=hit.nz*hit.depth;
@@ -141,7 +154,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     }
   }
 
-  function update(dt,{vehicles,walker,playerDriving}) {
+  function update(dt,{vehicles,walker,playerDriving,hazards=[],aim=null}) {
     frame++;
     const cx=camera.position.x,cz=camera.position.z;
     if (frame-nearAt>40 || nearAt<0 || !seeded) {nearAt=frame;near=[...traffic.index.nearby(cx,cz,190)].filter(l=>!l.isLink);}
@@ -152,6 +165,11 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       p.t+=dt;p.fade=Math.min(1,p.fade+dt/.28);
       if (d>225 || frame%12===i%12 && d>(p.state==='down'?60:130) && !traffic.visible(p.x,p.y,p.z) || !(world.ready?.(p.x,p.z) ?? true)) {people.splice(i,1);continue;}
       threats(p,vehicles,dt);
+      if (frame%10===i%10 && p.state!=='down') {
+        for (const h of hazards) if (Math.hypot(h.x-p.x,h.z-p.z)<h.r+5 && Math.abs(h.y-p.y)<8) {flee(p,h.x,h.z,4);break;}
+        // A rifle pointed this way.
+        if (aim && p.state!=='flee' && p.state!=='cower') {const dx=p.x-aim.x,dz=p.z-aim.z,dd=Math.hypot(dx,dz);if (dd<22 && (dx*aim.dx+dz*aim.dz)/(dd || 1)>.965) flee(p,aim.x,aim.z,6);}
+      }
       if (p.state==='walk') walk(p,dt,walker);
       else if (p.state==='flee') {
         p.fear-=dt;

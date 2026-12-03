@@ -67,7 +67,9 @@ function levelPads(out,{bounds:[w,n],side,step},roadDistance,pads) {
  * Returns {base, step, height(x,z,inRoad)}.
  */
 export function createField(base,distances) {
-  const sample=splineSampler(base);
+  const lattice=splineSampler(base),{joint}=distances;
+  // Streets meet decks exactly, not through the lattice (gen/roads/joints.js).
+  const sample=joint?(x,z)=>joint(x,z,lattice(x,z)):lattice,even=joint?(x,z)=>joint(x,z,lattice(x,z),true):lattice;
   const curbStep=(x,z)=>{
     const d=distances.curb(x,z);
     if (d<=-.4 || d>10) return 0;
@@ -84,7 +86,7 @@ export function createField(base,distances) {
     // Roadway lies on the base; everything else stands a curb above it nearby.
     height:(x,z,roadway=false)=>sample(x,z)+(roadway?0:curbStep(x,z)),
     normal(x,z,out=[0,1,0]) {
-      const e=.75,dx=(sample(x+e,z)-sample(x-e,z))/(2*e),dz=(sample(x,z+e)-sample(x,z-e))/(2*e),l=Math.hypot(dx,1,dz);
+      const e=.75,dx=(even(x+e,z)-even(x-e,z))/(2*e),dz=(even(x,z+e)-even(x,z-e))/(2*e),l=Math.hypot(dx,1,dz);
       out[0]=-dx/l;out[1]=1/l;out[2]=-dz/l;
       return out;
     },

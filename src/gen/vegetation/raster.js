@@ -11,24 +11,32 @@ export function makeGrid([w,n,e,s],step) {
     }};
 }
 
+let scratch=new Float32Array(0); // kept between calls: these are the largest arrays a tile makes
 /** Mean over a (2r+1)^2 window, edges clamped. */
 export function boxBlur(source,width,height,r,out=new Float32Array(source.length)) {
-  const tmp=new Float32Array(source.length),n=2*r+1;
+  if (scratch.length<source.length) scratch=new Float32Array(source.length);
+  const tmp=scratch,n=2*r+1,last=width-1,inner=Math.max(r,width-r-1);
   for (let j=0;j<height;j++) {
     const o=j*width;
     let sum=0;
     for (let k=-r;k<=r;k++) sum+=source[o+Math.min(width-1,Math.max(0,k))];
-    for (let i=0;i<width;i++) {
-      tmp[o+i]=sum/n;
-      sum+=source[o+Math.min(width-1,i+r+1)]-source[o+Math.max(0,i-r)];
-    }
+    let i=0;
+    for (;i<r && i<width;i++) {tmp[o+i]=sum/n;sum+=source[o+Math.min(last,i+r+1)]-source[o];}
+    for (;i<inner;i++) {tmp[o+i]=sum/n;sum+=source[o+i+r+1]-source[o+i-r];}
+    for (;i<width;i++) {tmp[o+i]=sum/n;sum+=source[o+last]-source[o+i-r];}
   }
-  for (let i=0;i<width;i++) {
-    let sum=0;
-    for (let k=-r;k<=r;k++) sum+=tmp[Math.min(height-1,Math.max(0,k))*width+i];
-    for (let j=0;j<height;j++) {
-      out[j*width+i]=sum/n;
-      sum+=tmp[Math.min(height-1,j+r+1)*width+i]-tmp[Math.max(0,j-r)*width+i];
+  // Columns together, a row at a time: the same sums in an order the cache likes.
+  const sums=new Float64Array(width);
+  for (let k=-r;k<=r;k++) {
+    const o=Math.min(height-1,Math.max(0,k))*width;
+    for (let i=0;i<width;i++) sums[i]+=tmp[o+i];
+  }
+  for (let j=0;j<height;j++) {
+    const o=j*width,add=Math.min(height-1,j+r+1)*width,drop=Math.max(0,j-r)*width;
+    for (let i=0;i<width;i++) {
+      const sum=sums[i];
+      out[o+i]=sum/n;
+      sums[i]=sum+(tmp[add+i]-tmp[drop+i]);
     }
   }
   return out;

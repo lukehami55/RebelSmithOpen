@@ -6,6 +6,8 @@ import {buildWaterTower} from './water-tower.js';
 import {BUILD,buildTransmission,arms} from './structures.js';
 import {terrariumHeights} from '../../data/terrarium.js';
 import {toGeo} from '../../data/geography.js';
+import {townAt} from '../../data/towns.js';
+import {project} from '../../core/line.js';
 
 export {uprights};
 const isUpright=f=>f.profile==='upright';
@@ -26,6 +28,15 @@ export function planLandmarks(tile) {
   for (const q of plans.values()) if (q.recipe.kind==='water_tower') for (const list of [tile.vectors.buildings,tile.vectors.nearBuildings]) for (const b of list ?? []) {
     const R=q.recipe.radius,cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2,w=Math.max(b.box[2]-b.box[0],b.box[3]-b.box[1])/2;
     if (Math.hypot(cx-q.x,cz-q.z)<R*.6 && w<R*1.25 && (w>R*.5 || b.outer.length>8)) taken.add(b.id);
+  }
+  // What stands at a tower's foot is low: the survey's returns over it are the tank's.
+  const tops=new Map(Object.entries(tile.lidar?.roofs ?? {}).map(([id,f])=>[id,Math.max(f.eave ?? 0,f.ridge ?? 0,f.p95 ?? 0)]));
+  for (const q of plans.values()) if (q.recipe.kind==='water_tower') for (const list of [tile.vectors.buildings,tile.vectors.nearBuildings]) for (const b of list ?? []) {
+    if (taken.has(b.id)) continue;
+    const gap=Math.hypot(Math.max(b.box[0]-q.x,0,q.x-b.box[2]),Math.max(b.box[1]-q.z,0,q.z-b.box[3]));
+    if (gap>q.recipe.radius*1.25 || b.area>500 || Math.max(tops.get(b.id) ?? 0,b.height ?? 0)<q.recipe.height*.4) continue;
+    b.height=Math.min(b.height ?? 4.2,4.2);
+    if (tile.lidar?.roofs) delete tile.lidar.roofs[b.id];
   }
   // A tank drawn as a footprint is the buildings kit's unless the landmark knows it better.
   for (const q of plans.values()) if (q.recipe.kind==='storage_tank' || q.recipe.kind==='silo' || q.recipe.kind==='cooling_tower') {
@@ -52,15 +63,29 @@ export async function readLineGround(tile,signal) {
   if (!list.length) return null;
   const coords=new Float64Array(list.length*2);
   list.forEach(([x,z],i)=>{const [lat,lon]=toGeo(x,z,tile.origin);coords[i*2]=lon;coords[i*2+1]=lat;});
-  try {
-    const h=await terrariumHeights(coords,13,AbortSignal.any([signal,AbortSignal.timeout(6000)])),held=new Map();
-    list.forEach((p,i)=>held.set(key(p),h[i]));
-    return p=>held.get(key(p));
-  } catch {signal.throwIfAborted();return null;}
+  const h=await terrariumHeights(coords,13,signal),held=new Map();
+  list.forEach((p,i)=>held.set(key(p),h[i]));
+  return p=>held.get(key(p));
+}
+/** A tower says whose water it holds: the town it stands in, where the map does not say more. */
+async function readTowns(tile,signal) {
+  const out=new Map();
+  await Promise.all((tile.vectors.landmarks ?? []).filter(f=>f.kind==='water_tower').map(async f=>{
+    const [x,z]=centre(f);
+    out.set(f.id,await townAt(x,z,tile.origin,signal));
+  }));
+  return out;
+}
+/** What can be read before the pictures arrive. */
+export async function landmarkEarly(tile,signal) {
+  const [ground,towns]=await Promise.all([readLineGround(tile,signal),readTowns(tile,signal)]);
+  return {ground,towns};
 }
 /** Takes what was started early, or starts now. */
 export async function landmarkEvidence(tile,signal,started) {
-  tile.lineGround=await (started ?? readLineGround(tile,signal));
+  const {ground,towns}=await (started ?? landmarkEarly(tile,signal));
+  tile.lineGround=ground;
+  for (const f of tile.vectors.landmarks ?? []) if (towns.has(f.id)) f.town=towns.get(f.id);
 }
 const key=([x,z])=>`${Math.round(x*4)},${Math.round(z*4)}`;
 
@@ -72,7 +97,7 @@ export function buildLandmarks(sink,tile,structures=[]) {
     if (q.skip || cx<w || cx>=e || cz<n || cz>=s) continue;
     const id=`b:lm-${f.id}`,ground=tile.height(x,z),first=sink.colliders.length;
     sink.own(id,'metal');
-    if (r.kind==='water_tower') buildWaterTower(sink,r,x,z,ground,tile.height);
+    if (r.kind==='water_tower') buildWaterTower(sink,r,x,z,ground,tile.height,facing(tile,x,z,r.seed));
     else if (r.kind==='transmission_tower') {buildTransmission(sink,r,x,z,ground);wires(sink,tile,q,ground);}
     else BUILD[r.kind]?.(sink,r,x,z,ground,{yaw:Number.isFinite(f.orientation)?f.orientation*Math.PI/180:undefined});
     sink.own('');
@@ -82,6 +107,17 @@ export function buildLandmarks(sink,tile,structures=[]) {
     out.push({id,kind:r.kind,type:r.type ?? '',height:r.height,radius:r.radius ?? 0,confidence:r.confidence,from:q.from,x,z});
   }
   return out;
+}
+
+/** Toward the busiest street near a tower: where its name is read from. */
+function facing(tile,x,z,seed) {
+  let best=null;
+  for (const e of tile.network?.edges ?? []) {
+    if (e.rank<4 || x<e.box[0]-160 || x>e.box[2]+160 || z<e.box[1]-160 || z>e.box[3]+160) continue;
+    const q=project(e.points,x,z),score=e.rank*14-q.distance;
+    if (q.distance<160 && q.distance>6 && (!best || score>best.score)) best={score,a:Math.atan2(q.z-z,q.x-x)};
+  }
+  return best?best.a:seed%7*.4;
 }
 
 /** Conductors to the towers that follow along the line. Each span belongs to the tower at its smaller end. */

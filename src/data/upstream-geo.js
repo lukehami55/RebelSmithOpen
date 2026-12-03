@@ -1,4 +1,6 @@
 // Adapted from World Explorer src/global_tiles.js (MIT, see LICENSE).
+import {Layer, tagsOf, textOf} from './mvt-tags.js';
+
 export function computeWorldOrigin(lat, lon, displayName = "Coordinates", streetName = "") {
   const latRad = (lat * Math.PI) / 180.0;
   const mPerDegLat = 111132.92 - 559.82 * Math.cos(2 * latRad) + 1.175 * Math.cos(4 * latRad);
@@ -33,18 +35,19 @@ export function tileLocalToLatLon(z, tx, ty, gx, gy, extent = 4096) {
   return [lat, lon];
 }
 
-const textDecoder = new TextDecoder();
 
 function readVarint(buf, p) {
-  let val = 0;
-  let shift = 0;
+  let b = buf[p.i++];
+  if (b < 0x80) return b;
+  let val = b & 0x7f;
+  let scale = 128;
   while (p.i < buf.length) {
-    const b = buf[p.i++];
-    val += (b & 0x7f) * Math.pow(2, shift);
-    if ((b & 0x80) === 0) return val;
-    shift += 7;
+    b = buf[p.i++];
+    val += (b & 0x7f) * scale;
+    if (b < 0x80) return val;
+    scale *= 128;
   }
-  return val;
+  return val || 0;
 }
 
 function skipField(buf, p, wire) {
@@ -62,7 +65,106 @@ function decodeZigZag(n) {
   return (n >>> 1) ^ -(n & 1);
 }
 
+function numbersOf(buf, from, to) {
+  const p = { i: from }, out = [];
+  while (p.i < to) out.push(readVarint(buf, p));
+  return out;
+}
+
+// Rows of a tile repeat: their latitudes are worked out once.
+const rows = new Map();
+function latitudeOf(z, ty, extent) {
+  const key = z + '/' + ty + '/' + extent;
+  let held = rows.get(key);
+  if (!held) {
+    if (rows.size > 60) rows.delete(rows.keys().next().value);
+    held = new Map();
+    rows.set(key, held);
+  }
+  return gy => {
+    let lat = held.get(gy);
+    if (lat === undefined) {
+      lat = tileLocalToLatLon(z, 0, ty, 0, gy, extent)[0];
+      held.set(gy, lat);
+    }
+    return lat;
+  };
+}
+
+/** A map feature whose outline is worked out when it is first asked for: most of a tile lies far from where it is read. */
+class Feature {
+  /** tags: the tag pairs' [from, to) bytes; cmds: the outline's [from, to) bytes, or a list of numbers. */
+  constructor(id, type, layer, from, to, cmds, end, place) {
+    this.id = id;
+    this.type = type;
+    this.layer = layer;
+    this.from = from;
+    this.to = to;
+    this.cmds = cmds;
+    this.end = end;
+    this.place = place;
+    this.said = null;
+    this.outline = null;
+    this.reach = undefined;
+    this.notes = undefined;
+    this.stable = undefined;
+  }
+  /** Tags by name, read from the tile when they are asked for. */
+  get tags() {
+    return this.said ??= new this.layer.Tags(this.layer, this.from, this.to);
+  }
+  get steps() {
+    if (typeof this.cmds !== 'number') return this.cmds;
+    const p = { i: this.cmds }, out = [], buf = this.layer.buf;
+    while (p.i < this.end) out.push(readVarint(buf, p));
+    return out;
+  }
+  get geom() {
+    if (!this.outline) {
+      const steps = this.steps, {z, tx, ty, extent} = this.place;
+      if (this.reach === undefined) this.reach = reachOf(steps, this.place);
+      this.outline = decodeMvtGeometry(steps, this.type, z, tx, ty, extent);
+    }
+    return this.outline;
+  }
+  /** [south, west, north, east] degrees, without working out the outline. */
+  get geo() {
+    if (this.reach === undefined) this.reach = reachOf(this.steps, this.place);
+    return this.reach;
+  }
+  /** Tags the source carried inside a tag, read once. */
+  get raw() {
+    if (this.notes === undefined) this.notes = parsed(this.tags.source_tags);
+    return this.notes;
+  }
+}
+function parsed(value) {
+  if (!value) return {};
+  if (typeof value === 'object') return value;
+  try {return JSON.parse(value) ?? {};} catch {return {};}
+}
+function reachOf(cmds, {z, tx, ty, extent}) {
+  let cx = 0, cy = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < cmds.length;) {
+    const head = cmds[i++], cmd = head & 7, count = head >>> 3;
+    if (cmd !== 1 && cmd !== 2) continue;
+    for (let k = 0; k < count && i + 1 < cmds.length; k++) {
+      cx += decodeZigZag(cmds[i++]);
+      cy += decodeZigZag(cmds[i++]);
+      if (cx < x0) x0 = cx;
+      if (cx > x1) x1 = cx;
+      if (cy < y0) y0 = cy;
+      if (cy > y1) y1 = cy;
+    }
+  }
+  if (x0 > x1) return null;
+  const lat = latitudeOf(z, ty, extent), [, west] = tileLocalToLatLon(z, tx, ty, x0, 0, extent), [, east] = tileLocalToLatLon(z, tx, ty, x1, 0, extent);
+  return [lat(y1), west, lat(y0), east];
+}
+
 function decodeMvtGeometry(geomCmds, ftype, z, tx, ty, extent) {
+  const n = Math.pow(2, z), latOf = latitudeOf(z, ty, extent);
+  const point = (gx, gy) => [latOf(gy), ((tx + gx / extent) / n) * 360.0 - 180.0];
   let cx = 0;
   let cy = 0;
   let i = 0;
@@ -107,7 +209,7 @@ function decodeMvtGeometry(geomCmds, ftype, z, tx, ty, extent) {
     const pts = [];
     for (const r of rings) {
       for (const [gx, gy] of r) {
-        pts.push(tileLocalToLatLon(z, tx, ty, gx, gy, extent));
+        pts.push(point(gx, gy));
       }
     }
     return pts;
@@ -120,7 +222,7 @@ function decodeMvtGeometry(geomCmds, ftype, z, tx, ty, extent) {
       if (r.length < 2) continue;
       const line = new Array(r.length);
       for (let k = 0; k < r.length; k++) {
-        line[k] = tileLocalToLatLon(z, tx, ty, r[k][0], r[k][1], extent);
+        line[k] = point(r[k][0], r[k][1]);
       }
       lines.push(line);
     }
@@ -146,7 +248,7 @@ function decodeMvtGeometry(geomCmds, ftype, z, tx, ty, extent) {
           : r.length;
       const latLonRing = new Array(cleanLen);
       for (let k = 0; k < cleanLen; k++) {
-        latLonRing[k] = tileLocalToLatLon(z, tx, ty, r[k][0], r[k][1], extent);
+        latLonRing[k] = point(r[k][0], r[k][1]);
       }
       if (area2 >= 0 || !currentPoly) {
         currentPoly = { outer: latLonRing, holes: [] };
@@ -163,7 +265,6 @@ function decodeMvtGeometry(geomCmds, ftype, z, tx, ty, extent) {
 
 export function decodeMvtTile(arrayBuffer, z, tx, ty, wanted) {
   const buf = arrayBuffer instanceof Uint8Array ? arrayBuffer : new Uint8Array(arrayBuffer);
-  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const layers = {};
   const p = { i: 0 };
 
@@ -186,7 +287,7 @@ export function decodeMvtTile(arrayBuffer, z, tx, ty, wanted) {
         const lwire = ltag & 7;
         if (lfn === 1 && lwire === 2) {
           const slen = readVarint(buf, p);
-          layerName = textDecoder.decode(buf.subarray(p.i, p.i + slen));
+          layerName = textOf(buf, p.i, p.i + slen);
           p.i += slen;
           if (layerName && !wanted.has(layerName)) {
             p.i = layerEnd;
@@ -198,37 +299,13 @@ export function decodeMvtTile(arrayBuffer, z, tx, ty, wanted) {
           p.i += flen;
         } else if (lfn === 3 && lwire === 2) {
           const klen = readVarint(buf, p);
-          keys.push(textDecoder.decode(buf.subarray(p.i, p.i + klen)));
+          keys.push(textOf(buf, p.i, p.i + klen));
           p.i += klen;
         } else if (lfn === 4 && lwire === 2) {
           const vlen = readVarint(buf, p);
           const vend = p.i + vlen;
-          let val = null;
-          while (p.i < vend) {
-            const vtag = readVarint(buf, p);
-            const vfn = vtag >>> 3;
-            const vw = vtag & 7;
-            if (vfn === 1 && vw === 2) {
-              const s = readVarint(buf, p);
-              val = textDecoder.decode(buf.subarray(p.i, p.i + s));
-              p.i += s;
-            } else if (vfn === 2 && vw === 5) {
-              val = dv.getFloat32(p.i, true);
-              p.i += 4;
-            } else if (vfn === 3 && vw === 1) {
-              val = dv.getFloat64(p.i, true);
-              p.i += 8;
-            } else if ((vfn === 4 || vfn === 5) && vw === 0) {
-              val = readVarint(buf, p);
-            } else if (vfn === 6 && vw === 0) {
-              val = decodeZigZag(readVarint(buf, p));
-            } else if (vfn === 7 && vw === 0) {
-              val = Boolean(readVarint(buf, p));
-            } else {
-              skipField(buf, p, vw);
-            }
-          }
-          vals.push(val);
+          vals.push(p.i, vend);
+          p.i = vend;
         } else if (lfn === 5 && lwire === 0) {
           extent = readVarint(buf, p);
         } else {
@@ -241,14 +318,14 @@ export function decodeMvtTile(arrayBuffer, z, tx, ty, wanted) {
         continue;
       }
 
-      const decodedFeats = [];
+      const decodedFeats = [], place = { z, tx, ty, extent }, layer = new Layer(buf, keys, vals);
+      layer.Tags = tagsOf(layerName, layer);
       for (let fIdx = 0; fIdx < rawFeats.length; fIdx += 2) {
         const fp = { i: rawFeats[fIdx] };
         const fend = rawFeats[fIdx + 1];
         let fid = (fIdx >>> 1) + 1;
         let ftype = 0;
-        const tags = {};
-        const geomCmds = [];
+        let from = 0, to = 0, cmds = -1, end = -1;
 
         while (fp.i < fend) {
           const ft = readVarint(buf, fp);
@@ -258,32 +335,33 @@ export function decodeMvtTile(arrayBuffer, z, tx, ty, wanted) {
             fid = readVarint(buf, fp);
           } else if (ffn === 2 && fw === 2) {
             const tlen = readVarint(buf, fp);
-            const tend = fp.i + tlen;
-            while (fp.i < tend) {
-              const ki = readVarint(buf, fp);
-              const vi = readVarint(buf, fp);
-              if (ki < keys.length && vi < vals.length) {
-                tags[keys[ki]] = vals[vi];
-              }
-            }
+            from = fp.i;
+            to = fp.i += tlen;
           } else if (ffn === 3 && fw === 0) {
             ftype = readVarint(buf, fp);
           } else if (ffn === 4 && fw === 2) {
             const glen = readVarint(buf, fp);
-            const gend = fp.i + glen;
-            while (fp.i < gend) {
-              geomCmds.push(readVarint(buf, fp));
+            if (cmds === -1) {
+              cmds = fp.i;
+              end = fp.i + glen;
+              fp.i = end;
+            } else {
+              // In more than one piece, which no writer does: kept as numbers.
+              if (typeof cmds === 'number') cmds = numbersOf(buf, cmds, end);
+              cmds.push(...numbersOf(buf, fp.i, fp.i + glen));
+              fp.i += glen;
             }
           } else if (ffn === 4 && fw === 0) {
-            geomCmds.push(readVarint(buf, fp));
+            if (cmds === -1) cmds = [];
+            else if (typeof cmds === 'number') cmds = numbersOf(buf, cmds, end);
+            cmds.push(readVarint(buf, fp));
           } else {
             skipField(buf, fp, fw);
           }
         }
 
-        if (ftype > 0 && geomCmds.length > 0) {
-          const geom = decodeMvtGeometry(geomCmds, ftype, z, tx, ty, extent);
-          decodedFeats.push({ id: fid, type: ftype, tags, geom });
+        if (ftype > 0 && cmds !== -1 && (typeof cmds !== 'number' || end > cmds)) {
+          decodedFeats.push(new Feature(fid, ftype, layer, from, to, cmds, end, place));
         }
       }
       layers[layerName] = decodedFeats;

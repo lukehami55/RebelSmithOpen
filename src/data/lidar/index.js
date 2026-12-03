@@ -6,6 +6,7 @@
 import {sharedRead} from '../requests.js';
 import {decodeIndex,projectsAt} from './coverage.js';
 import {mercatorFrame,grow} from './frame.js';
+import {geoBounds} from '../geography.js';
 import {HierarchyCache,readOptional,selectNodes,walkHierarchy} from './ept.js';
 import {loadLaz} from './laz.js';
 import {applyDatum,classProfile,gatherPoints} from './points.js';
@@ -20,7 +21,7 @@ const CANOPY_PAD=10;
 const ROOF_PAD=48;
 const CONCURRENCY=6;
 const SOFT_BYTES=2.8e6;
-const CACHE_POINTS=5e6;
+const CACHE_POINTS=1.6e6; // 16 bytes each, in every worker
 const FEET=.3048006;
 
 export class LidarSource {
@@ -55,7 +56,7 @@ export class LidarSource {
     const since=from=>Math.round(performance.now()-from);
     const index=this.index ?? await this.ready();
     signal.throwIfAborted();
-    const frame=mercatorFrame(bounds,origin),candidates=projectsAt(index,...frame.center);
+    const geo=geoBounds(bounds,origin),frame=mercatorFrame(bounds,origin),candidates=projectsAt(index,...frame.center);
     if (!candidates.length) return null;
     const decoding=this.decoding();
     decoding.catch(()=>{});
@@ -64,9 +65,9 @@ export class LidarSource {
     for (const project of candidates.slice(0,4)) {
       const t=performance.now();
       let next=null;
-      try {next=await this.plan(project,bounds,frame,groundHeight,signal,stats,maxBytes);} catch (error) {
-        signal.throwIfAborted();
-        stats.tried.push(`${project.name}: ${error.message}`);
+      try {next=await this.plan(project,bounds,frame,groundHeight,signal,stats,maxBytes,geo);} catch (error) {
+        // Another survey must not stand in because this one was slow: that would be another wood.
+        throw error;
       }
       stats.ms.hierarchy=(stats.ms.hierarchy ?? 0)+since(t);
       if (next) {
@@ -79,7 +80,7 @@ export class LidarSource {
     const {project}=plan;
     let t=performance.now();
     stats.ms.decode=0;
-    const decoded=await this.fetchNodes(project,plan.chosen,await decoding,signal,stats,maxBytes);
+    const decoded=await this.fetchNodes(project,plan.chosen,await decoding,signal,stats,maxBytes,geo);
     stats.ms.nodes=since(t);
     if (!decoded.length) return null;
     t=performance.now();
@@ -89,7 +90,7 @@ export class LidarSource {
     return result;
   }
 
-  async plan(project,bounds,frame,groundHeight,signal,stats,maxBytes) {
+  async plan(project,bounds,frame,groundHeight,signal,stats,maxBytes,geo) {
     const box=frame.box(grow(bounds,CANOPY_PAD));
     const base=groundHeight?groundHeight((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2):NaN;
     const unit=this.units.get(project.name);
@@ -97,15 +98,16 @@ export class LidarSource {
     const nodes=await walkHierarchy(project,box,frame.kx,key=>this.hierarchy.read(project,key,signal,bytes=>{
       stats.hierarchyBytes+=bytes;
       stats.requests++;
-    }),{zRange});
+    },geo),{zRange});
     const ground=groundHeight && ((mx,my)=>groundHeight(frame.toX(mx),frame.toZ(my))/(unit ?? 1));
     return {project,...selectNodes(nodes,box,frame.kx,{ground,maxBytes:Math.min(SOFT_BYTES,maxBytes*.9)})};
   }
 
   /** Decoded nodes, most useful first; stops early rather than pass the byte budget. */
-  async fetchNodes(project,chosen,decode,signal,stats,maxBytes) {
-    const out=[],queue=chosen.slice();
-    let failure=null,flying=0;
+  async fetchNodes(project,chosen,decode,signal,stats,maxBytes,geo) {
+    const out=[],queue=[];
+    let failure=null,planned=0;
+    for (const node of chosen) if (planned+node.count*5<=maxBytes) {queue.push(node);planned+=node.count*5;}
     const worker=async ()=>{
       for (let node;(node=queue.shift());) {
         const url=nodeUrl(project,node.key),kept=this.nodes.get(url);
@@ -116,12 +118,9 @@ export class LidarSource {
           stats.cached++;
           continue;
         }
-        const expected=node.count*5;
-        if (stats.bytes+flying+expected>maxBytes) continue;
-        flying+=expected;
         try {
           const fresh=await sharedRead(this.pending,url,signal,async shared=>{
-            const buffer=await readOptional(url,shared,response=>this.body(response,maxBytes-stats.bytes));
+            const buffer=await readOptional(url,shared,response=>this.body(response,maxBytes),geo);
             if (!buffer) return null;
             const t=performance.now(),points=decode(buffer);
             const value={...points,bytes:buffer.byteLength};
@@ -136,11 +135,11 @@ export class LidarSource {
         } catch (error) {
           signal.throwIfAborted();
           failure=error;
-        } finally {flying-=expected;}
+        }
       }
     };
     await Promise.all(Array.from({length:CONCURRENCY},worker));
-    if (!out.length && failure) throw failure;
+    if (failure) throw failure;
     stats.nodes=out.length;
     stats.ms.decode=Math.round(stats.ms.decode);
     // A stable order makes the result independent of network timing.

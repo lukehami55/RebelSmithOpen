@@ -1,0 +1,160 @@
+// One street through all the pieces it is mapped in. Where two pieces continue one another their lines agree at the joint
+// (same direction, same offsets: halfway between the two) and each piece carries its half of the change; broken lines keep one rhythm along the whole
+// mapped segment. A piece asks only its own two neighbours, so every tile paints and drives the same street.
+import {lengthOf,pointAt,samples,slice} from '../../core/line.js';
+import {heading,isMinor} from './network.js';
+import {laneOffsets} from './offsets.js';
+
+const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11],ON=3.05,PERIOD=12.2,NARROW=.13;
+const ease=t=>{const u=Math.max(0,Math.min(1,t));return u*u*(3-2*u);};
+
+/** Lines of a cross-section: [{group, off, color, style:'solid'|'dash', shared}] in metres right of the middle. */
+export function layoutOf(edge) {
+  const out=[],{forward,backward,width}=laneOffsets(edge),line=(group,off,color,style,shared=style==='solid')=>out.push({group,off,color,style,shared});
+  if (edge.oneway) {
+    const left=forward[0]-width/2,right=forward.at(-1)+width/2;
+    for (let i=1;i<forward.length;i++) line('lane',forward[i]-width/2,WHITE,'dash');
+    if (edge.rank>=5 || edge.link) {
+      if (edge.half>2.6) line('left',Math.max(left,-edge.half+.35),YELLOW,'solid');
+      line('right',Math.min(right,edge.half-(edge.curbed?.75:.45)),WHITE,'solid');
+    }
+    return out;
+  }
+  const quiet=edge.cls==='residential' || edge.cls==='living_street' || edge.cls==='unclassified' && !edge.rural;
+  if (quiet || edge.half<2.9) return out;
+  if (edge.centre) {
+    // Shared turn lane: solid outside, broken inside.
+    const c=edge.centre/2;
+    for (const side of [-1,1]) {line('middle',side*c,YELLOW,'solid');line('inner',side*(c-.22),YELLOW,'dash');}
+  } else if (edge.rural && edge.rank<=5) line('centre',0,YELLOW,'dash');
+  else for (const o of [-NARROW,NARROW]) line('middle',o,YELLOW,'solid');
+  for (const [list,sign] of [[forward,1],[backward,-1]]) {
+    for (let i=1;i<list.length;i++) line('lane',sign*(list[i]-width/2),WHITE,'dash');
+    const at=list.at(-1)+width/2;
+    if (edge.rural || edge.half-at>.75) line(sign>0?'right':'left',sign*Math.min(at,edge.half-.35),WHITE,'solid');
+  }
+  return out;
+}
+
+/** The piece that carries an edge on through one of its ends: {edge,out} or null. */
+export function continues(edge,end) {
+  const node=edge[end];
+  const streets=node.edges.filter(q=>!isMinor(q.edge));
+  if (isMinor(edge) || streets.length<2 || streets.length>2 && !node.gore) return null;
+  const me=heading(edge,end);
+  let best=null;
+  for (const q of streets) {
+    if (q.edge===edge || q.edge.oneway!==edge.oneway) continue;
+    // Of three at a gore the through road continues; the branch begins there.
+    if (edge.oneway && q.out===(end==='a')) continue;
+    if (node.gore && (q.edge.link!==edge.link || q.edge.rank!==edge.rank)) continue;
+    const h=heading(q.edge,q.out?'a':'b'),dot=me[0]*h[0]+me[1]*h[1];
+    if (dot<-.82 && (!best || dot<best.dot)) best={edge:q.edge,out:q.out,dot};
+  }
+  return best;
+}
+
+const held=new WeakMap();
+/** {a,b}: how an edge begins and ends: {tangent:[dx,dz] along the edge, match: partner offsets per line of layoutOf (null: none), lanes, reach} */
+export function joins(edge) {
+  let out=held.get(edge);
+  if (out) return out;
+  out={a:null,b:null};
+  held.set(edge,out);
+  for (const end of ['a','b']) {
+    const on=continues(edge,end);
+    if (!on || continues(on.edge,on.out?'a':'b')?.edge!==edge) continue;
+    const me=heading(edge,end),h=heading(on.edge,on.out?'a':'b'),sign=end==='a'?1:-1;
+    const t=[sign*(me[0]-h[0]),sign*(me[1]-h[1])],l=Math.hypot(...t) || 1;
+    const join={tangent:[t[0]/l,t[1]/l],reach:0,match:null,lanes:null,edge:on.edge};
+    out[end]=join;
+    // Does the partner run the same way as I do?
+    const same=on.out===(end==='b'),mine=layoutOf(edge),theirs=layoutOf(on.edge).map(q=>({...q,off:same?q.off:-q.off,group:same || !/left|right/.test(q.group)?q.group:q.group==='left'?'right':'left'}));
+    join.match=mine.map(()=>null);
+    let most=0;
+    for (const group of new Set(mine.map(q=>q.group))) {
+      const I=mine.map((q,i)=>i).filter(i=>mine[i].group===group).sort((p,q)=>mine[p].off-mine[q].off),J=theirs.filter(q=>q.group===group).sort((p,q)=>p.off-q.off);
+      if (I.length===J.length) I.forEach((i,k)=>{join.match[i]=J[k].off;});
+      else {
+        const free=new Set(J);
+        for (const i of I.toSorted((p,q)=>Math.abs(mine[p].off)-Math.abs(mine[q].off))) {
+          const j=[...free].sort((p,q)=>Math.abs(p.off-mine[i].off)-Math.abs(q.off-mine[i].off))[0];
+          if (j && Math.abs(j.off-mine[i].off)<2.2) {join.match[i]=j.off;free.delete(j);}
+        }
+      }
+    }
+    // Halfway, but never off this piece's own pavement.
+    const keep=(o,room)=>Math.max(-Math.max(0,edge.half-room),Math.min(Math.max(0,edge.half-room),o));
+    mine.forEach((q,i)=>{if (join.match[i]!==null) join.match[i]=keep((join.match[i]+q.off)/2,.3);});
+    mine.forEach((q,i)=>{if (join.match[i]!==null) most=Math.max(most,Math.abs(join.match[i]-q.off));});
+    const own=laneOffsets(edge),their=laneOffsets(on.edge),[tf,tb]=same?[their.forward,their.backward]:[their.backward,their.forward];
+    const pair=(p,q)=>p.map(o=>{const n=q.reduce((u,v)=>u===null || Math.abs(v-o)<Math.abs(u-o)?v:u,null);return n!==null && Math.abs(n-o)<2.4?Math.abs(n)>Math.abs(o)?Math.sign(o || n)*Math.max(Math.abs(o),Math.abs(keep((n+o)/2,own.width/2+.25))):(n+o)/2:o;});
+    join.lanes={forward:pair(own.forward,tf),backward:pair(own.backward,tb)};
+    for (const [p,q] of [[own.forward,join.lanes.forward],[own.backward,join.lanes.backward]]) p.forEach((o,i)=>{most=Math.max(most,Math.abs(o-q[i]));});
+    join.most=most;
+  }
+  // Where both ends change, each takes its share of a short piece.
+  const want=j=>j && j.most>.02?12+j.most*26:0,a=want(out.a),b=want(out.b),k=Math.min(1,edge.length*.96/(a+b || 1));
+  if (out.a) out.a.reach=a*k;
+  if (out.b) out.b.reach=b*k;
+  return out;
+}
+const blend=(own,a,b,j,s,length)=>{
+  let o=own;
+  if (a!==null && j.a?.reach) o+=(a-own)*(1-ease(s/j.a.reach));
+  if (b!==null && j.b?.reach) o+=(b-own)*(1-ease((length-s)/j.b.reach));
+  return o;
+};
+
+/** A lane's line where its piece changes toward its neighbours. points: a trimmed stretch that begins `from` along the edge, in the lane's direction. */
+export function easedLane(edge,points,offset,dir,index,from,plain) {
+  const j=joins(edge),list=dir==='f'?'forward':'backward',a=j.a?.lanes?.[list][index] ?? null,b=j.b?.lanes?.[list][index] ?? null;
+  if (!(j.a?.reach && a!==null) && !(j.b?.reach && b!==null)) return plain(points,offset);
+  return samples(points,2).map(p=>{
+    const s=dir==='f'?from+p.s:edge.length-from-p.s,o=blend(offset,a,b,j,s,edge.length);
+    return [p.x-p.dz*o,p.z+p.dx*o];
+  });
+}
+
+/** Stretches [s0,s1] of an edge that a broken line paints: one rhythm along the mapped segment. */
+export function dashRuns(edge,s0,s1) {
+  const p=edge.phase ?? {at:0,dir:1,scale:1,total:edge.length},count=Math.round(p.total/PERIOD);
+  if (count<1) return p.total>4 && s1-s0>=ON?[[(s0+s1-ON)/2,(s0+s1+ON)/2]]:[];
+  const step=p.total/count,out=[],u=s=>p.at+p.dir*s*p.scale,lo=Math.min(u(s0),u(s1)),hi=Math.max(u(s0),u(s1));
+  for (let k=Math.max(0,Math.floor(lo/step-.5)-1);k<=Math.min(count-1,Math.ceil(hi/step)+1);k++) {
+    const a=((k+.5)*step-ON/2-p.at)*p.dir/p.scale,b=((k+.5)*step+ON/2-p.at)*p.dir/p.scale,q=[Math.max(s0,Math.min(a,b)),Math.min(s1,Math.max(a,b))];
+    if (q[1]-q[0]>.25) out.push(q);
+  }
+  return out.sort((a,b)=>a[0]-b[0]);
+}
+
+/** Paints an edge's lines between two distances. */
+export function paintLines(paint,edge,s0,s1) {
+  const j=joins(edge),lines=layoutOf(edge),end=Math.min(s1,edge.length),at0=s0<.02,at1=end>edge.length-.02;
+  lines.forEach((q,i)=>{
+    const a=j.a?.match?.[i] ?? null,b=j.b?.match?.[i] ?? null;
+    // A line the neighbour does not carry on begins where the change is over.
+    const from=j.a?.match && a===null && at0?Math.max(s0,j.a.reach):s0,to=j.b?.match && b===null && at1?Math.min(end,edge.length-j.b.reach):end;
+    const off=s=>blend(q.off,a,b,j,s,edge.length);
+    if (q.style==='solid') strip(from,to,off,q);
+    else for (const [p,r] of dashRuns(edge,from,to)) strip(p,r,off,q);
+  });
+  function strip(p,r,off,q) {
+    const line=r-p>.05?slice(edge.points,p,r):[];
+    if (line.length<2) return;
+    const list=samples(line,1.6),put=list.map((v,k)=>{
+      let {dx,dz}=v;
+      if (k===0 && p<.02 && j.a) [dx,dz]=j.a.tangent;
+      if (k===list.length-1 && r>edge.length-.02 && j.b) [dx,dz]=j.b.tangent;
+      return {x:v.x,z:v.z,dx,dz,o:off(p+v.s)};
+    });
+    for (let k=1;k<put.length;k++) {
+      const u=put[k-1],v=put[k],mx=(u.x-u.dz*u.o+v.x-v.dz*v.o)/2,mz=(u.z+u.dx*u.o+v.z+v.dx*v.o)/2;
+      if (!paint.inside(mx,mz) || paint.covered?.(mx,mz,u.dx,u.dz,q.shared) || paint.off?.(mx,mz)) continue;
+      const ids=[];
+      for (const w of [u,v]) for (const o of [w.o-.055,w.o+.055]) ids.push(paint.vertex(w.x-w.dz*o,w.z+w.dx*o,q.color));
+      paint.index.push(ids[0],ids[1],ids[2],ids[1],ids[3],ids[2]);
+    }
+  }
+}
+export {lengthOf,pointAt};

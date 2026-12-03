@@ -51,9 +51,33 @@ function shave(b,lanes) {
   Object.assign(b,{outer:cleanRing(rest[0].outer,.08),holes:rest[0].holes,box:rest[0].box,area:rest[0].area});
 }
 
+/** Two buildings on one spot: the larger outline gives way to the one drawn within it, and to a smaller one it runs into. */
+export function partOverlaps(b,built) {
+  if (b.parts?.length || b.area<200) return null;
+  const A=b.area,inner=[];
+  for (const o of built ?? []) {
+    if (!o.outer || o.id===undefined || o.id===b.id || o.solid===false || !overlaps(o.box,b.box)) continue;
+    const a=Math.abs(area(o.outer));
+    if (a<45 || a>A*.85) continue;
+    // Neighbours that only touch are the common case: something of the smaller must lie well inside the larger.
+    const deep=([x,z])=>x>b.box[0] && z>b.box[1] && x<b.box[2] && z<b.box[3] && inside(x,z,b.outer) && edgeDistance(x,z,b.outer)>1;
+    if (!o.outer.some(deep) && !deep([(o.box[0]+o.box[2])/2,(o.box[1]+o.box[3])/2])) continue;
+    const shared=areaOf(intersect(polygonRegion([{outer:o.outer}]),polygonRegion([{outer:b.outer}])));
+    if (shared>12 && shared>a*.2) inner.push(o);
+  }
+  if (!inner.length || inner.length>24) return null;
+  const rest=polygons(open(subtract(polygonRegion([b]),...inner.map(o=>polygonRegion([{outer:o.outer}]))),.4)).sort((p,q)=>q.area-p.area)[0];
+  return rest && rest.area>A*.3?rest:null;
+}
 /** Changes the footprint records in place: `passages` and `grounds`, or a smaller outline. Returns those that vanish. */
 export function settleFootprints(tile) {
   const roads=tile.vectors.roads.filter(r=>!r.bridge && !(r.level>0) && (r.passage || HALF[r.cls] && !r.link || r.cls==='service' && r.service!=='driveway')),gone=new Set();
+  for (const b of new Set([...tile.vectors.nearBuildings ?? [],...tile.vectors.buildings])) {
+    if (b.apart || (b.minHeight ?? 0)>2 || b.part || /^(roof|canopy)$/.test(b.kind)) continue;
+    b.apart=true;
+    const rest=partOverlaps(b,tile.vectors.built);
+    if (rest) Object.assign(b,{outer:cleanRing(rest.outer,.08),holes:rest.holes,box:rest.box,area:rest.area});
+  }
   if (!roads.length) return gone;
   for (const b of new Set([...tile.vectors.nearBuildings ?? [],...tile.vectors.buildings])) {
     if (b.settled || (b.minHeight ?? 0)>2 || /^(roof|canopy)$/.test(b.kind)) continue;

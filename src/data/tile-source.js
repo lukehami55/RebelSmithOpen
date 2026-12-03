@@ -4,11 +4,15 @@ import {ElevationSource} from './elevation.js';
 import {ImagerySource,imagerySampler,BLOCK} from './imagery.js';
 import {ElevationBlocks,blockSampler} from './elevation-blocks.js';
 import {loadVectors} from './vectors.js';
+import {netHint} from './net.js';
 import {readRoads,readingStretch} from '../gen/roads/network.js';
 import {structureBoxes} from '../gen/roads/structures.js';
 import {computeWorldOrigin,geoBounds,toGeo} from './geography.js';
 import {regionAt} from '../core/region.js';
 import {hashPoint} from '../core/rng.js';
+import {FeatureSource,createEvidence} from '../world/feature-evidence.js';
+import {loadExposure} from '../gen/water/exposure.js';
+import {loadStill} from '../gen/water/still.js';
 
 export const TILE=256, HALO=64, DEM_STEP=2;
 export const tileBounds=(tx,tz)=>[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE];
@@ -27,38 +31,53 @@ export class TileSource {
     this.map=new MapSource(onBytes);
     this.elevation=new ElevationBlocks(new ElevationSource(onBytes));
     this.imagery=new ImagerySource();
+    this.features=new FeatureSource(this.map,this.imagery);
   }
 
   /** early(partial): called once streets and ground are known, while pictures are still on the way. */
-  async load(tx,tz,origin,signal,{early=null}={}) {
+  async load(tx,tz,origin,signal,{early=null,allow=false}={}) {
     const bounds=tileBounds(tx,tz),padded=[bounds[0]-HALO,bounds[1]-HALO,bounds[2]+HALO,bounds[3]+HALO];
-    const context={signal,count(){}};
+    const context={signal,count(){},allow},began=performance.now(),took={},geo=geoBounds(bounds,origin);
+    // Which source the tile waited for.
+    const lap=(name,job)=>job.then(v=>{took[name]=Math.round(performance.now()-began);return v;});
     const side=(TILE+2*HALO)/DEM_STEP+1;
     const blocks=new Map(),want=(bx,bz)=>{
       const key=`${bx},${bz}`;
       if (blocks.has(key)) return;
-      const job=this.imagery.block(bx,bz,origin,signal).catch(()=>{signal.throwIfAborted();return null;});
+      netHint(this.imagery.geoOf(bx,bz,origin),geo);
+      const job=this.imagery.block(bx,bz,origin,signal,{allow}).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return null;});
       job.catch(()=>{}); // a cancelled tile may never await it
       blocks.set(key,job);
     };
     for (let bz=Math.floor(padded[1]/BLOCK);bz<=Math.floor((padded[3]-.01)/BLOCK);bz++)
       for (let bx=Math.floor(padded[0]/BLOCK);bx<=Math.floor((padded[2]-.01)/BLOCK);bx++) want(bx,bz);
+    const started=this.features.start(padded,origin,signal);
+    started.catch(()=>{});
     const [vectors,terrain]=await Promise.all([
-      loadVectors(this.map,bounds,padded,origin,geoBounds(padded,origin),context),
-      this.elevation.window(padded,origin,side,signal),
+      lap('maps',loadVectors(this.map,bounds,padded,origin,geoBounds(padded,origin),context)),
+      lap('elevation',this.elevation.window(padded,origin,side,signal,allow)),
     ]);
     // Streets are read at their middle, which can lie in the next block.
     for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
     early?.({bounds,origin,vectors,rawHeight:latticeSampler({bounds:padded,side,step:DEM_STEP,heights:terrain.heights})});
+    const exposure=loadExposure(vectors,bounds,origin,signal).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return null;});
+    exposure.catch(()=>{});
+    const gathering=this.features.gather({vectors,padded,origin,started,signal}).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return {coarse:new Map(),shapes:new Map(),around:null};});
+    gathering.catch(()=>{});
+    const still=gathering.then(f=>loadStill(vectors,f.shapes,padded,origin,signal));
+    still.catch(()=>{});
     // A deck is graded from abutment to abutment, so the ground under the whole of it is read.
     const spans=[padded,...structureBoxes([...vectors.roads,...vectors.rails,...vectors.paths],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];
-    const far=blockSampler([...new Set((await Promise.all(spans.map(box=>this.elevation.cover(box,origin,signal)))).flat())]);
-    const images=await Promise.all(blocks.values());
+    for (const box of spans) for (const [sx,sz] of this.elevation.sheetsUnder(box)) netHint(this.elevation.geoOf(sx,sz,origin),geo);
+    const far=blockSampler([...new Set((await lap('spans',Promise.all(spans.map(box=>this.elevation.cover(box,origin,signal,allow))))).flat())]);
+    const images=await lap('photos',Promise.all(blocks.values())),imagery=imagerySampler(images),features=await lap('features',gathering);
     const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing};
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
-    return {key:`${tx},${tz}`,tx,tz,bounds,padded,origin,seed:hashPoint(tx*64,tz*64,7),region:regionAt(lat,lon),
+    // What was made without a source that did not answer: it is made again, out of sight, when the source does.
+    const degraded=[...vectors.errors,...(terrain.late?['elevation in a hurry']:[]),...(images.some(b=>!b || b.degraded)?['photographs']:[])];
+    return {key:`${tx},${tz}`,tx,tz,took,degraded,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint(tx*64,tz*64,7),region:regionAt(lat,lon),
       vectors,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
-      imagery:imagerySampler(images)};
+      imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:await still};
   }
 }
 

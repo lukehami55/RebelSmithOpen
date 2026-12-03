@@ -1,68 +1,80 @@
-// Map drawing for the rotating corner map and the full-screen map. Roads come from the lane
-// graph, water and buildings from world.mapData(x,z,r) when the world provides it.
+// Map drawing for the corner map and the full-screen map. Streets, water, parks, buildings and names
+// come as pictures from the map worker; until the first one, or without it, the lanes of the finished
+// tiles are drawn instead.
 import {clamp} from './core/math.js';
+import {createMapSource} from './nav/map-source.js';
 
-const C={land:'#1d2420',park:'#22301f',water:'#1c3a4e',building:'#39403c',buildingEdge:'rgba(255,255,255,.06)',casing:'#121614',minor:'#59605c',street:'#8a918c',main:'#b9bdb4',major:'#e0c98a'};
+const C={land:'#171b20',water:'#17425c',building:'#39424b',casing:'#0e1114',road:['#4d565f','#8a949e','#aeb6be','#d9dee2'],neon:'#76ff03',ink:'#0b0c0e'};
 const major=l=>l.speed>22 || /motorway|trunk/.test(l.cls ?? '')?3:/primary|secondary/.test(l.cls ?? '') || l.speed>14.5?2:/service|track|alley/.test(l.cls ?? '') || l.minor?0:1;
+const FONT='"Inter","Segoe UI",system-ui,sans-serif';
 
 export function createMapPainter({world,index}) {
-  let data=null,dataAt=-1e9,dataX=1e9,dataZ=1e9,dataR=0;
-  const paths=new WeakMap();
-  function refresh(x,z,r,now) {
-    if (now-dataAt<1500 && Math.hypot(x-dataX,z-dataZ)<r*.4 && r<=dataR) return;
-    dataAt=now;dataX=x;dataZ=z;dataR=r*1.6;
-    const raw=world.mapData?.(x,z,dataR);
-    if (!raw) {data=null;return;}
-    const poly=list=>{
+  const source=createMapSource(),paths=new WeakMap(),widths=new Map();
+  let plain=null,plainAt=-1e9,plainX=0,plainZ=0;
+  /** The plain picture: only what the finished tiles hold. */
+  function refresh(x,z,now) {
+    if (now-plainAt<2500 && Math.hypot(x-plainX,z-plainZ)<200) return;
+    plainAt=now;plainX=x;plainZ=z;
+    const raw=world.mapData?.(x,z,900),poly=list=>{
       const path=new Path2D();
-      for (const item of list ?? []) {
-        for (const ring of Array.isArray(item)?[item]:[item.outer,...(item.holes ?? [])]) {
-          if (!ring?.length) continue;
-          ring.forEach(([px,pz],i)=>i?path.lineTo(px,pz):path.moveTo(px,pz));
-          path.closePath();
-        }
-      }
+      for (const item of list ?? []) for (const ring of Array.isArray(item)?[item]:[item.outer]) if (ring?.length) {ring.forEach(([px,pz],i)=>i?path.lineTo(px,pz):path.moveTo(px,pz));path.closePath();}
       return path;
     };
-    data={water:poly(raw.water),parks:poly(raw.parks ?? raw.woods),buildings:poly(raw.buildings)};
+    plain=raw?{water:poly(raw.water),buildings:poly(raw.buildings)}:null;
   }
   const lanePath=lane=>{
     let p=paths.get(lane);
     if (!p) {p=new Path2D();lane.points.forEach(([x,,z],i)=>i?p.lineTo(x,z):p.moveTo(x,z));paths.set(lane,p);}
     return p;
   };
-  /**
-   * Draw into ctx (size w x h CSS pixels at dpr). view {x,z,scale px per m, rotation}.
-   * marks {car,person,drone,target,radius,pin}; player {x,z,yaw}.
-   */
-  function draw(ctx,w,h,dpr,view,{player,marks,now,north=true,round=false}) {
-    ctx.setTransform(dpr,0,0,dpr,0,0);
-    ctx.clearRect(0,0,w,h);
-    ctx.fillStyle=C.land;ctx.fillRect(0,0,w,h);
-    const r=Math.hypot(w,h)/2/view.scale+20;
-    refresh(view.x,view.z,r,now);
-    ctx.save();
-    ctx.translate(w/2,h*view.anchor);ctx.rotate(view.rotation);ctx.scale(view.scale,view.scale);ctx.translate(-view.x,-view.z);
-    if (data) {
-      ctx.fillStyle=C.park;ctx.fill(data.parks);
-      ctx.fillStyle=C.water;ctx.fill(data.water,'evenodd');
-      if (view.scale>.35) {ctx.fillStyle=C.building;ctx.fill(data.buildings);}
+  function lanes(ctx,view,now) {
+    refresh(view.x,view.z,now);
+    if (plain) {
+      ctx.fillStyle=C.water;ctx.fill(plain.water);
+      if (view.scale>.35) {ctx.fillStyle=C.building;ctx.fill(plain.buildings);}
     }
-    const lanes=[...index.nearby(view.x,view.z,Math.min(900,r))];
     ctx.lineCap='round';ctx.lineJoin='round';
     const px=1/view.scale;
     for (let pass=0;pass<2;pass++) for (let k=0;k<4;k++) {
-      ctx.strokeStyle=pass===0?C.casing:[C.minor,C.street,C.main,C.major][k];
-      for (const lane of lanes) {
+      ctx.strokeStyle=pass===0?C.casing:C.road[k];
+      // Every resident lane: a straight street may have no vertex anywhere near the player.
+      for (const lane of index.list) {
         if (major(lane)!==k) continue;
-        const width=Math.max([1.1,2,2.6,3][k]*px,(lane.width ?? 3.4)*1.12);
-        ctx.lineWidth=width+(pass===0?1.6*px:0);
+        ctx.lineWidth=Math.max([1.1,2,2.6,3][k]*px,(lane.width ?? 3.4)*1.12)+(pass===0?1.6*px:0);
         ctx.stroke(lanePath(lane));
       }
     }
+  }
+  const measure=(ctx,text,size)=>{const k=size+text;if (!widths.has(k)) {if (widths.size>600) widths.clear();widths.set(k,ctx.measureText(text).width);}return widths.get(k);};
+
+  /**
+   * Draw into ctx (w x h CSS pixels at dpr). view {id,x,z,scale px per m,rotation,anchor}.
+   * marks {car,person,drone,target,radius,pin}; player {x,z,yaw}; waypoint {x,z,hidden}; limit: most names; north false hides the N.
+   * Returns whether street pictures were there to draw.
+   */
+  function draw(ctx,w,h,dpr,view,{player,marks,waypoint=null,now,north=true,limit=5,size=10,avoid=34}) {
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.fillStyle=C.land;ctx.fillRect(0,0,w,h);
+    const cx=w/2,cy=h*view.anchor,reach=Math.hypot(w/2,Math.max(cy,h-cy))/view.scale,cos=Math.cos(view.rotation),sin=Math.sin(view.rotation);
+    source.open(world.source?.origin ?? world.origin ?? null);
+    const got=source.view(view.id,{x:view.x,z:view.z,scale:view.scale*dpr,reach});
+    ctx.save();
+    ctx.translate(cx,cy);ctx.rotate(view.rotation);ctx.scale(view.scale,view.scale);
+    const stamp=(p,alpha)=>{
+      const side=p.size/p.scale;
+      ctx.globalAlpha=alpha;
+      ctx.drawImage(p.bitmap,p.x-view.x-side/2,p.z-view.z-side/2,side,side);
+      ctx.globalAlpha=1;
+    };
+    if (!got || got.fade<1 && !got.under) {ctx.save();ctx.translate(-view.x,-view.z);lanes(ctx,view,now);ctx.restore();}
+    if (got) {
+      ctx.imageSmoothingQuality='high';
+      if (got.under && got.fade<1) stamp(got.under,1);
+      stamp(got.picture,got.fade);
+    }
     ctx.restore();
-    const at=(x,z)=>{const dx=(x-view.x)*view.scale,dz=(z-view.z)*view.scale,c=Math.cos(view.rotation),s=Math.sin(view.rotation);return [w/2+dx*c-dz*s,h*view.anchor+dx*s+dz*c];};
-    const edge=(x,y,pad)=>[clamp(x,pad,w-pad),clamp(y,pad,h-pad)];
+    const at=(x,z)=>{const dx=(x-view.x)*view.scale,dz=(z-view.z)*view.scale;return [cx+dx*cos-dz*sin,cy+dx*sin+dz*cos];};
+    if (got && limit) names(ctx,w,h,got.picture,view,at,player && at(player.x,player.z),limit,size,avoid);
     if (marks.target) {
       const [x,y]=at(marks.target.x,marks.target.z);
       ctx.strokeStyle='#ffb347';ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,Math.max(5,marks.radius*view.scale),0,7);ctx.stroke();
@@ -70,33 +82,93 @@ export function createMapPainter({world,index}) {
     }
     const dot=(m,color,label)=>{
       if (!m) return;
-      const [x,y]=edge(...at(m.x,m.z),11);
-      ctx.fillStyle='rgba(0,0,0,.55)';ctx.beginPath();ctx.arc(x,y,8.5,0,7);ctx.fill();
+      const [px,py]=at(m.x,m.z),x=clamp(px,11,w-11),y=clamp(py,11,h-11);
+      ctx.fillStyle='rgba(0,0,0,.6)';ctx.beginPath();ctx.arc(x,y,8.5,0,7);ctx.fill();
       ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,7,0,7);ctx.fill();
-      ctx.fillStyle='#0d1210';ctx.font='700 9px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,x,y+.5);
+      ctx.fillStyle=C.ink;ctx.font=`700 9px ${FONT}`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,x,y+.5);
     };
-    dot(marks.car,'#e9e4d4','C');dot(marks.drone,'#9fd8e6','D');dot(marks.person,'#d8c48a','P');
-    if (marks.pin) {const [x,y]=at(marks.pin.x,marks.pin.z);ctx.strokeStyle='#fff';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(x,y,9,0,7);ctx.stroke();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x,y,3,0,7);ctx.fill();}
+    dot(marks.car,'#f5f7fa','C');dot(marks.drone,'#9fd8e6','D');dot(marks.person,'#d8c48a','P');
+    if (waypoint) flag(ctx,w,h,at(waypoint.x,waypoint.z),player?at(player.x,player.z):[cx,cy],waypoint.hidden);
+    if (marks.pin) {
+      const [x,y]=at(marks.pin.x,marks.pin.z);
+      ctx.fillStyle=C.neon;ctx.strokeStyle=C.ink;ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-9,y-17);ctx.lineTo(x-4,y-30);ctx.lineTo(x+10,y-30);ctx.lineTo(x+9,y-17);ctx.closePath();ctx.stroke();ctx.fill();
+    }
     if (player) {
       const [x,y]=at(player.x,player.z);
       ctx.save();ctx.translate(x,y);ctx.rotate(view.rotation+Math.PI-player.yaw);
-      ctx.beginPath();ctx.moveTo(0,-10.5);ctx.lineTo(7.2,8);ctx.lineTo(0,4.2);ctx.lineTo(-7.2,8);ctx.closePath();
-      ctx.fillStyle='#fff';ctx.shadowColor='rgba(0,0,0,.6)';ctx.shadowBlur=5;ctx.fill();
+      ctx.beginPath();ctx.moveTo(0,-11.5);ctx.lineTo(8,8.5);ctx.lineTo(0,4.4);ctx.lineTo(-8,8.5);ctx.closePath();
+      ctx.lineWidth=4;ctx.lineJoin='round';ctx.strokeStyle='rgba(11,12,14,.85)';ctx.stroke();ctx.fillStyle='#fff';ctx.fill();
       ctx.restore();
     }
     if (north) {
-      const a=view.rotation-Math.PI/2,rr=Math.min(w,h)/2-13,cx=w/2,cy=h/2;
-      let nx=Math.cos(a),ny=Math.sin(a);
-      const k=round?1:1/Math.max(Math.abs(nx),Math.abs(ny));
-      nx*=k;ny*=k;
-      ctx.fillStyle='rgba(10,14,12,.78)';ctx.beginPath();ctx.arc(cx+nx*rr,cy+ny*rr,9,0,7);ctx.fill();
-      ctx.fillStyle='#fff';ctx.font='700 11px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('N',cx+nx*rr,cy+ny*rr+.5);
+      const a=view.rotation-Math.PI/2,k=1/Math.max(Math.abs(Math.cos(a)),Math.abs(Math.sin(a))),r=Math.min(w,h)/2-13,x=w/2+Math.cos(a)*k*r*(w>h?1:1),y=h/2+Math.sin(a)*k*r;
+      ctx.save();ctx.translate(x,y);
+      ctx.fillStyle='rgba(11,12,14,.86)';ctx.beginPath();ctx.arc(0,0,10,0,7);ctx.fill();
+      ctx.rotate(view.rotation);
+      ctx.fillStyle=C.neon;ctx.beginPath();ctx.moveTo(0,-9.5);ctx.lineTo(3.4,-4.8);ctx.lineTo(-3.4,-4.8);ctx.closePath();ctx.fill();
+      ctx.rotate(-view.rotation);
+      ctx.fillStyle='#fff';ctx.font=`750 10px ${FONT}`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('N',Math.cos(a)*-1.6,Math.sin(a)*-1.6+.8);
+      ctx.restore();
     }
+    return Boolean(got);
+  }
+  const boxes=[];
+  function names(ctx,w,h,p,view,at,me,limit,size,avoid) {
+    boxes.length=0;
+    let drawn=0;
+    const put=(x,y,a,half,tall)=>{
+      const r=Math.abs(Math.cos(a))*half+Math.abs(Math.sin(a))*tall+3,q=Math.abs(Math.sin(a))*half+Math.abs(Math.cos(a))*tall+3;
+      if (x-r<2 || x+r>w-2 || y-q<2 || y+q>h-2 || me && Math.abs(x-me[0])<r+avoid*.5 && Math.abs(y-me[1])<q+avoid*.5) return false;
+      for (const b of boxes) if (Math.abs(b[0]-x)<b[2]+r && Math.abs(b[1]-y)<b[3]+q) return false;
+      boxes.push([x,y,r,q]);
+      return true;
+    };
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';ctx.strokeStyle='rgba(11,12,14,.92)';
+    if (view.scale<.09) {
+      ctx.font=`650 ${size+1.5}px ${FONT}`;ctx.fillStyle='#f5f7fa';ctx.lineWidth=3.5;
+      for (const n of p.places.slice().sort((a,b)=>'city town suburb village'.indexOf(a.c)-'city town suburb village'.indexOf(b.c))) {
+        const [x,y]=at(n.x,n.z);
+        if (drawn>limit*2) break;
+        if (n.c==='state' || !put(x,y,0,measure(ctx,n.t,size+1.5)/2,9)) continue;
+        ctx.strokeText(n.t,x,y);ctx.fillText(n.t,x,y);drawn++;
+      }
+    }
+    ctx.font=`600 ${size}px ${FONT}`;ctx.lineWidth=3;
+    const shown=new Set();
+    for (const n of p.names) {
+      if (drawn>=limit) break;
+      if (shown.has(n.t)) continue;
+      const wide=measure(ctx,n.t,size);
+      if (n.len*view.scale<wide*.85) continue;
+      let a=n.a+view.rotation;
+      a=Math.atan2(Math.sin(a),Math.cos(a));
+      if (a>Math.PI/2) a-=Math.PI;else if (a<-Math.PI/2) a+=Math.PI;
+      const [x,y]=at(n.x,n.z);
+      if (!put(x,y,a,wide/2,size*.6)) continue;
+      ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.strokeText(n.t,0,.5);ctx.fillStyle=n.k>2?'#fff':'#d3d8de';ctx.fillText(n.t,0,.5);ctx.restore();
+      shown.add(n.t);drawn++;
+    }
+  }
+  /** The waypoint, or an arrow at the rim toward it. */
+  function flag(ctx,w,h,[x,y],[px,py],faint) {
+    ctx.save();
+    ctx.globalAlpha=faint?.45:1;
+    const pad=15,out=x<pad || y<pad || x>w-pad || y>h-pad;
+    if (!out) {
+      ctx.translate(x,y);ctx.rotate(Math.PI/4);
+      ctx.fillStyle=C.neon;ctx.strokeStyle=C.ink;ctx.lineWidth=3;ctx.beginPath();ctx.rect(-5.5,-5.5,11,11);ctx.stroke();ctx.fill();
+      ctx.fillStyle=C.ink;ctx.fillRect(-1.8,-1.8,3.6,3.6);
+    } else {
+      const dx=x-px,dy=y-py,t=Math.min(dx>0?(w-pad-px)/dx:dx<0?(pad-px)/dx:1e9,dy>0?(h-pad-py)/dy:dy<0?(pad-py)/dy:1e9);
+      ctx.translate(px+dx*t,py+dy*t);ctx.rotate(Math.atan2(dy,dx));
+      ctx.fillStyle=C.neon;ctx.strokeStyle=C.ink;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(-6,-7.5);ctx.lineTo(-2.5,0);ctx.lineTo(-6,7.5);ctx.closePath();ctx.stroke();ctx.fill();
+    }
+    ctx.restore();
   }
   /** Map pixel to world. */
   const unproject=(px,py,w,h,view)=>{
     const dx=(px-w/2)/view.scale,dz=(py-h*view.anchor)/view.scale,c=Math.cos(-view.rotation),s=Math.sin(-view.rotation);
     return {x:view.x+dx*c-dz*s,z:view.z+dx*s+dz*c};
   };
-  return {draw,unproject,invalidate() {dataAt=-1e9;}};
+  return {draw,unproject,source,invalidate() {plainAt=-1e9;},dispose:()=>source.dispose()};
 }

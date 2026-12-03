@@ -5,6 +5,8 @@ import {isMinor} from '../roads/network.js';
 import {laneOffsets} from '../roads/offsets.js';
 import {hashPoint} from '../../core/rng.js';
 import {BED,HEAD,TOE,stretches} from './plan.js';
+import {planForm,readBridge} from '../roads/spans.js';
+import {SpanKit} from '../roads/span-kit.js';
 
 export {planRails} from './plan.js';
 const TIE=.56,PANEL=4; // tie spacing, ties in one instanced panel
@@ -18,9 +20,13 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
   const rows=new Map(),colliders=[],add=(kind,...v)=>{if (!rows.has(kind)) rows.set(kind,[]);rows.get(kind).push(...v);};
   const paved=(x,z)=>/road|parking|driveway|sidewalk|path/.test(tile.surfaceAt(x,z));
   const at=(p,o,y)=>[p.x-p.dz*o,y,p.z+p.dx*o];
-  const drawn=[];
+  const drawn=[],kit=new SpanKit(own,(x,z)=>field.base(x,z),{...standing,built:(x,z)=>tile.surfaceAt(x,z)==='building'});
+  for (const path of rails.bridges ?? []) path.plan=planForm(path,readBridge(path,tile.vectors.bridges));
+  const planned=p=>p.path?.plan && p.path.plan.form!=='girder';
+  // Tracks that all stop round one place meet a turntable or a gate: no buffers there.
+  const stops=rails.tracks.flatMap(t=>[t.loose?.[0] && t.list[0],t.loose?.[1] && t.list.at(-1)].filter(Boolean));
   for (const track of rails.tracks) {
-    const {list,gauge}=track;
+    const {list,gauge}=track,toes=toesOf(track,rails.tracks);
     const sunk=list.map(p=>own(p.x,p.z) || nearBounds(p,tile.bounds,4)?p.street || !p.bridge && paved(p.x,p.z):false);
     const railY=(p,k)=>sunk[k]?Math.max(field.base(p.x,p.z)+.012,p.street?-Infinity:p.y+HEAD-.06):p.y+HEAD;
     for (let i=1;i<list.length;i++) {
@@ -30,11 +36,8 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
       if (own(mx,mz) || nearBounds({x:mx,z:mz},tile.bounds,TOE+l)) {
         if (!sunk[i-1] || !sunk[i]) {
           const over=a.bridge || b.bridge,low=over?.06:BED;
-          const section=[[-TOE,-low],[-1.62,0],[1.62,0],[TOE,-low]];
-          for (let k=1;k<4;k++) {
-            const [o0,y0]=section[k-1],[o1,y1]=section[k];
-            bed.quad(at(a,o0,a.y+y0),at(a,o1,a.y+y1),at(b,o1,b.y+y1),at(b,o0,b.y+y0));
-          }
+          const shape=q=>[[-(over?2.2:toes[q][0]),over?-low:-low*fall(toes[q][0])],[-1.62,0],[1.62,0],[over?2.2:toes[q][1],over?-low:-low*fall(toes[q][1])]],A=shape(i-1),B=shape(i);
+          for (let k=1;k<4;k++) bed.quad(at(a,A[k-1][0],a.y+A[k-1][1]),at(a,A[k][0],a.y+A[k][1]),at(b,B[k][0],b.y+B[k][1]),at(b,B[k-1][0],b.y+B[k-1][1]));
         }
       }
       if (own(mx,mz)) {
@@ -61,13 +64,28 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
         add('rail.ties',x,y,z,Math.atan2(a.dx+(b.dx-a.dx)*t,a.dz+(b.dz-a.dz)*t),1,1,1,0,.85+old*.3,.85+old*.26,.85+old*.24,0);
       }
     }
-    for (const run of stretches(list,p=>p.bridge)) railBridge(run);
+    for (const [k,end] of [[0,list[0]],[1,list.at(-1)]]) if (track.loose?.[k] && !end.street && !end.bridge && track.kind!=='tram' && stops.filter(q=>Math.hypot(q.x-end.x,q.z-end.z)<34).length<4 && own(end.x,end.z) && !paved(end.x,end.z)) bumper(end,k?1:-1);
+    // Rails laid in a street's own bridge need no second one.
+    const spans=(tile.structures?.edges ?? []).filter(e=>!e.foot),carried=p=>spans.some(e=>p.x>e.box[0]-e.half && p.x<e.box[2]+e.half && p.z>e.box[1]-e.half && p.z<e.box[3]+e.half && project(e.points,p.x,p.z).distance<e.half-.5);
+    for (const run of stretches(list,p=>p.bridge)) if (!spans.length || run.filter(carried).length<run.length*.7) {
+      railBridge(run);
+      const path=run.find(planned)?.path;
+      if (path && !path.built) {path.built=true;kit.build(path,path.plan,DEEP);}
+    }
     drawn.push(track);
   }
   for (const crossing of rails.crossings) furnish(crossing);
-  return {meshes:[bed,steel,panel,girder].map(m=>m.packet()).filter(Boolean),colliders,
+  return {meshes:[...[bed,steel,panel,girder].map(m=>m.packet()),...kit.packets()].filter(Boolean),colliders:[...colliders,...kit.colliders],
     instances:[...rows].map(([kind,d])=>({kind,count:d.length/12,data:new Float32Array(d)}))};
 
+  // Where a siding stops: posts and a beam across the rails.
+  function bumper(p,sign) {
+    const q={...p,x:p.x-p.dx*sign*.8,z:p.z-p.dz*sign*.8},F=(f,o,h)=>[q.x+q.dx*f*sign-q.dz*o,q.y+h,q.z+q.dz*f*sign+q.dx*o],iron=[.13,.12,.115],red=[.42,.05,.04];
+    for (const o of [-.75,.75]) {kit.beam(F(0,o,-.1),F(0,o,1.05),.16,.16,iron);kit.beam(F(1.1,o,0),F(0,o,.95),.14,.14,iron);}
+    kit.beam(F(-.1,-1.15,.98),F(-.1,1.15,.98),.22,.3,red);
+    const c=[[-.25,-1.2],[.2,-1.2],[.2,1.2],[-.25,1.2]].map(([f,o])=>F(f,o,0));
+    colliders.push({type:'prism',kind:'post',material:'metal',y0:q.y-.2,y1:q.y+1.15,ring:c.map(v=>[v[0],v[2]])});
+  }
   function railBridge(run) {
     for (let i=1;i<run.length;i++) {
       const a=run[i-1],b=run[i];
@@ -86,7 +104,7 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
         ring:[[a.x+a.dz*r,a.z-a.dx*r],[b.x+b.dz*r,b.z-b.dx*r],[b.x-b.dz*r,b.z+b.dx*r],[a.x-a.dz*r,a.z+a.dx*r]]});
     }
     // Solid abutments, and a pier wall where the span is long.
-    const stands=[[run[0],1],[run.at(-1),-1]],total=run.at(-1).s-run[0].s,piers=Math.floor(total/26);
+    const stands=[[run[0],1],[run.at(-1),-1]],total=run.at(-1).s-run[0].s,piers=run.some(planned)?0:Math.floor(total/26);
     for (let k=1;k<=piers;k++) {
       const want=run[0].s+total*k/(piers+1);
       for (const shift of [0,3,-3,6,-6,9,-9]) {
@@ -123,6 +141,22 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
       colliders.push({type:'cylinder',kind:'pole',material:'metal',x:spot[0],z:spot[1],r:major?.3:.08,y0:y-.2,y1:y+3.4});
     }
   }
+}
+const fall=toe=>Math.max(0,Math.min(1,(toe-1.62)/(TOE-1.62)));
+/** Per sample [left, right]: how far the shoulder reaches; beds side by side meet halfway. */
+function toesOf(track,tracks) {
+  const others=tracks.filter(o=>o!==track && o.box[0]<track.box[2]+6 && o.box[2]>track.box[0]-6 && o.box[1]<track.box[3]+6 && o.box[3]>track.box[1]-6);
+  return track.list.map(p=>{
+    const out=[TOE,TOE];
+    for (const o of others) {
+      if (p.x<o.box[0]-6 || p.x>o.box[2]+6 || p.z<o.box[1]-6 || p.z>o.box[3]+6) continue;
+      const q=project(o.points,p.x,p.z),side=-(q.x-p.x)*p.dz+(q.z-p.z)*p.dx;
+      if (q.distance<2.4 || q.distance>TOE*2 || Math.abs(q.dx*p.dx+q.dz*p.dz)<.9) continue;
+      const k=side<0?0:1;
+      out[k]=Math.min(out[k],Math.max(1.7,q.distance/2+.06));
+    }
+    return out;
+  });
 }
 const nearBounds=(p,[w,n,e,s],pad)=>p.x>w-pad && p.x<e+pad && p.z>n-pad && p.z<s+pad;
 

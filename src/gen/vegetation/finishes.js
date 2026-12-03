@@ -1,7 +1,7 @@
 // The kit's leaf finishes. Imagery only chooses between them: no observed colour
 // is ever drawn.
 export const FINISHES={
-  mid:[1,1,1],dark:[.85,.88,.87],yellow:[1.1,1.07,.86],blue:[.93,1.02,1.2],purple:[.86,.34,1.15],drought:[1.3,1.09,.8],
+  mid:[1,1,1],dark:[.85,.88,.87],yellow:[1.1,1.07,.86],blue:[.93,1.02,1.2],purple:[.86,.34,1.15],drought:[1.2,1.07,.84],
 };
 
 /** Typical tone of this photo's crowns, so a finish means "unlike its neighbours", not "a warm photo". */

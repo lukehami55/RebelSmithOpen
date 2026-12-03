@@ -2,7 +2,7 @@
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
 // Recipes are plain data; hydrate() adds the frame and random stream for assembly.
 import {hashString,hashPoint,rng} from '../../core/rng.js';
-import {area as ringArea,inside,centroid,edgeDistance,orientedBox,frame as makeFrame} from './poly.js';
+import {area as ringArea,cleanRing,inside,centroid,edgeDistance,orientedBox,frame as makeFrame} from './poly.js';
 import {regularize,extentOf} from './regularize.js';
 import {decomposeSkew} from './skew.js';
 import {classify,massing,FAMILY} from './classify.js';
@@ -20,6 +20,11 @@ import {roofTint} from './roofcolour.js';
 import {coversOf} from './covers.js';
 import {partsOf,planParts,wantsParts} from './parts.js';
 import {settleFootprints} from './giveway.js';
+import {readFaces,settleFaces,typicalHeights} from './blockface.js';
+import {roundOf} from './parts-read.js';
+import {apronOf} from './frontwalk.js';
+import {massParts} from './masses.js';
+import {markStorage,mobileStyle,overWater} from './special.js';
 
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
@@ -28,15 +33,29 @@ const REACH_ROAD=44;
 const median=list=>{if (!list.length) return 0;const s=list.slice().sort((a,b)=>a-b);return s[s.length>>1];};
 const boxGap=(a,b)=>Math.max(0,Math.max(a[0]-b[2],b[0]-a[2]),Math.max(a[1]-b[3],b[1]-a[3]));
 const key=b=>`${b.part?'p':''}${b.id}:${Math.round(b.box[0]*2)},${Math.round(b.box[1]*2)},${b.minHeight}`;
+// A circle by its radius: the share of its box a turned rectangle fills can be the same.
 const round=b=>{
   if (b.outer.length<8) return false;
   const w=b.box[2]-b.box[0],d=b.box[3]-b.box[1];
-  return Math.abs(w-d)<.2*Math.max(w,d) && Math.abs(b.area/(w*d)-.785)<.06;
+  return Math.abs(w-d)<.2*Math.max(w,d) && Math.abs(b.area/(w*d)-.785)<.06 && (roundOf(cleanRing(b.outer,.05))!==null || /tank|silo/.test(b.kind));
 };
 const measure=b=>{
   const o=orientedBox(b.outer);
   return {len:o.w,wid:o.d,fill:b.area/Math.max(1,o.w*o.d)};
 };
+
+// The survey can be older than the building. What the map names or measures, and the picture shows as no green, stands.
+function standing(b,ctx) {
+  if (!(b.name || b.height>0 || b.levels || /school|hospital|retail|commercial|apartments|industrial|university/.test(b.kind)) || b.area<250) return false;
+  let n=0,g=0;
+  for (let j=0;j<7;j++) for (let i=0;i<7;i++) {
+    const x=b.box[0]+(b.box[2]-b.box[0])*(i+.5)/7,z=b.box[1]+(b.box[3]-b.box[1])*(j+.5)/7;
+    if (!inside(x,z,b.outer)) continue;
+    const q=ctx.vegAt(x,z);
+    if (q!==null) {n++;g+=Number(q);}
+  }
+  return n>8 && g<n*.12;
+}
 
 function features(b,ctx,shape,tile) {
   const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2,m=shape.get(b);
@@ -62,7 +81,7 @@ function features(b,ctx,shape,tile) {
   const main=roads.filter(r=>r.weight>=.35).sort((a,b2)=>a.d/a.weight-b2.d/b2.weight)[0];
   const aisles=ctx.aislesNear(b.box,20),zone=ctx.zoneAt(x,z),medianArea=median(areas);
   const f={id:b.id,area:b.area,...m,verts:b.outer.length,height:b.height,levels:Math.round(b.levels || 0),kind:b.kind,part:b.part,
-    round:round(b),zone,near:{count,medianArea,bigger,gap,touching},
+    round:round(b),zone,near:{count,medianArea,bigger,gap,touching},lonely:ctx.nearBuildings(x,z,60).size<9 && !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-x,q.z-z)<80),
     lot:{parking:0,aisles:aisles.length},road:{cls:main?.road.cls==='service'?main.road.service || 'service':main?.road.cls ?? '',dist:main?.d ?? 99},
     alley:roads.some(r=>r.road.service==='alley' && r.d<30),dense:count>=7 && medianArea<165,region:tile.region,x,z,seed:hashString(String(b.id))};
   let perimeter=0;
@@ -122,7 +141,7 @@ export function planBuildings(tile) {
   const records=[];
   for (const b of list) {
     // Gone since it was mapped.
-    if (gone.has(b) || b.towerReplacement || b.area<5.5 || b.outer.length<3 || absent.has(b.id) && !b.parts || tile.uprightBuildings?.has(b.id)) continue;
+    if (gone.has(b) || b.towerReplacement || b.area<5.5 || b.outer.length<3 || absent.has(b.id) && !b.parts && !standing(b,ctx) || tile.uprightBuildings?.has(b.id)) continue;
     const r=features(b,ctx,shape,tile);
     r.b=b;r.f.downtown=downtown;
     r.reg=regularize(b.outer);
@@ -130,6 +149,11 @@ export function planBuildings(tile) {
     if (!r.reg.orthogonal && b.area>70 && b.area<1400) skewed(r);
     r.reg.box=extentOf(r.reg.local);
     r.obs=readRoof(tile.lidar?.roofs?.[b.id],r.reg.frame,b.area);
+    // A mast says nothing about the stands: the survey does.
+    if (/^(stadium|grandstand)$/.test(b.kind) && b.parts?.length===1 && r.obs?.cells) {
+      const ys=[...r.obs.cells.y].filter(v=>v===v).sort((m,n)=>m-n),top=ys[Math.floor(ys.length*.95)]-r.obs.ground;
+      if (ys.length>40 && top>5) {b.parts=[{...b.parts[0],height:top+1}];b.height=Math.min(b.height || Infinity,top+1);}
+    }
     r.parts=partsOf(b,r.reg.frame,r.obs);
     if (r.obs) {
       // A flat roof is as high as its main deck; what stands on it is added as pieces.
@@ -153,6 +177,8 @@ export function planBuildings(tile) {
   const expect=({florida:4.6,desert:4.6,california:5,hawaii:4.6,texas:5.2})[tile.region.biome] ?? 5.6;
   const scale=small.length>5 && typical>(dense?10.4:7.6)?expect/typical:1;
   if (scale<1) for (const r of records) if (!r.obs && r.f.height<30 && !r.f.levels) r.f.height*=scale;
+  readFaces(records,ctx,tile);
+  typicalHeights(records);
   for (const r of records) {
     r.f.rowStoreys=rng(hashPoint(Math.floor(r.f.x/60),Math.floor(r.f.z/60),5))()<.3?3:2;
     r.kind=classify(r.f);
@@ -163,6 +189,11 @@ export function planBuildings(tile) {
     } else if (r.parts && ['house','mobilehome','townhouse','rowhouse','tripledecker','garage','shed','strip-garage','barn'].includes(r.kind)) r.kind='civic';
     r.raw=hashString('m'+r.b.id)%MODELS;
   }
+  settleFaces(records);
+  markStorage(records,tile.vectors.places ?? []);
+  for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6) {r.kind='canopy';r.slips=true;}
+  // Only what this tile draws is cut into masses.
+  for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>700 && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside);
   trade(records,tile.vectors.places ?? []);
   const plans=records.map(r=>planOne(r,tile,ctx,records,owned)).filter(Boolean);
   const result={buildings:plans,frontage:plans.map(frontage),byId:new Map(plans.map(p=>[p.id,p])),covers:coversOf(plans,tile)};
@@ -182,6 +213,7 @@ function skewed(r) {
 
 const vivid=c=>{const m=Math.max(...c);return m>.02 && (m-Math.min(...c))/m>.3;};
 const PUBLIC=/^(public|government|civic|capitol|courthouse|townhall|museum|library|church|cathedral|university|college|school|stadium)$/;
+const MASSED=new Set(['office','hotel','midrise','tower','school','civic','bigbox','retail','strip','warehouse','apartment']);
 const SHOPS=new Set(['strip','retail','bigbox','pad']);
 const COUNTER=/restaurant|eatery|fuel|gas_station|convenience|bank|coffee|grocery|pharmacy|auto_parts/;
 /** Business records settle what a building is where its outline cannot: one restaurant is no row of shops. */
@@ -200,7 +232,9 @@ function trade(records,places) {
     r.biz=biz;
     // An inn with a restaurant and an agency in it is still an inn.
     // What the map calls public is no hotel, whoever lists rooms at its address.
-    const inn=r.f.area>350 && !PUBLIC.test(r.b.kind) && ['retail','office','apartment','strip','bigbox','civic','midrise','tower'].includes(r.kind)?biz.tenants.find(t=>recipeById(t.brand)?.hotel || /^(hotel|motel|resort|lodging|bed_and_breakfast|inn)/.test(t.place.category ?? '')):null;
+    // Rooms let over a row of shops do not make the row a hotel.
+    const row=r.zero && r.face.run>1 && biz.tenants.length>3;
+    const inn=!row && r.f.area>350 && !PUBLIC.test(r.b.kind) && ['retail','office','apartment','strip','bigbox','civic','midrise','tower','warehouse','barn','townhouse'].includes(r.kind)?biz.tenants.find(t=>recipeById(t.brand)?.hotel || /^(hotel|motel|resort|lodging|bed_and_breakfast|inn)/.test(t.place.category ?? '')):null;
     if (inn) {biz.anchor=inn;biz.tenants=[inn];if (r.kind!=='tower') r.kind='hotel';}
     const brand=biz.anchor?.brand?recipeById(biz.anchor.brand):null;
     if (inn) continue;
@@ -261,20 +295,27 @@ function modelIndex(r,records) {
 function planOne(r,tile,ctx,records,owned) {
   const {b,f,roads,aisles,kind,reg,obs,skew}=r,random=rng((f.seed^0x51ab)>>>0);
   const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(kind));
-  const {side,score}=streetSide(kind,reg,reg.box,roads,lots);
+  const seenSide=streetSide(kind,reg,reg.box,roads,lots),score=seenSide.score,side=r.front ?? seenSide.side;
   const lift=floorLift(isSlab(tile.region) && kind!=='rowhouse');
   const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),era=eraOf(f),district=districtStyle(f.x,f.z,tile.region,era,sizeClass(f.area));
   const mine=owned.has(key(b));
   const seen=mine?roofSample(tile,reg.ring,(x,z)=>inside(x,z,reg.ring) && edgeDistance(x,z,reg.ring)>.5,b.box):null;
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
     random,seen,obs,era,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
+  const own=r.face?.sides[side];
+  if (r.zero && own?.street && !['house','garage','shed','barn','tank','canopy'].includes(kind)) p.apron=[apronOf(p,side,own.street.d),...r.face.sides.flatMap((s,i)=>i!==side && s.street?.weight>.5 && s.street.d<22 && s.green<.4 && s.party<s.len*.4?[apronOf(p,i,s.street.d)]:[])];
+  if (r.storage) p.storage=true;
+  if (r.slips) p.slips=true;
+  p.corner=r.face?.sides.flatMap((s,i)=>s.street?.weight>.5 && s.street.d<24 && s.party<s.len*.4 && i!==side?[i]:[]) ?? [];
   p.biz=r.parts && PUBLIC.test(b.kind) && b.name?null:r.biz ?? null;
   const brand=p.biz?.anchor?.brand?recipeById(p.biz.anchor.brand):null;
-  p.brand=brand && SHOPS.has(kind) && b.area>=brand.fit?.[0] && b.area<=brand.fit?.[1] || brand?.hotel && kind==='hotel' || brand && kind==='canopy'?brand.id:'';
+  // A station's shop stands by its pumps; a counter with a drive-through is no long box.
+  const shell=!brand || (brand.fuel?f.area<700 || records.some(o=>o.kind==='canopy' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<75):!brand.drive || f.len<38);
+  p.brand=shell && brand && SHOPS.has(kind) && b.area>=brand.fit?.[0] && b.area<=brand.fit?.[1] || brand?.hotel && kind==='hotel' || brand && kind==='canopy'?brand.id:'';
   if (mine && (SHOPS.has(kind) || kind==='canopy' || b.area>260 && !RESIDENTIAL.has(kind) || seen && vivid(seen))) p.tint=roofTint(tile,reg.ring,b.box);
   p.flat=kind==='house' && (obs?.good?obs.flat && (district.group==='desert' || district.group==='california' || b.area>150 || f.dense):random()<district.flat);
   // A roof on posts is a fuel canopy where a station is recorded, or where nothing is recorded and it has the shape of one.
-  p.fuel=kind==='canopy' && (p.biz?.fuel || !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-f.x,q.z-f.z)<70) && b.area>110 && f.wid>8 && f.near.gap>2.5 && f.len/f.wid<4 && Boolean(f.zone.commercial || f.zone.retail || f.lot.parking>.1));
+  p.fuel=kind==='canopy' && !r.slips && (p.biz?.fuel || !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-f.x,q.z-f.z)<70) && b.area>110 && f.wid>8 && f.near.gap>2.5 && f.len/f.wid<4 && Boolean(f.zone.commercial || f.zone.retail || f.lot.parking>.1));
   Object.assign(p,finishOf(p));
   if (p.brand) brandFinish(p);
   if (['house','mobilehome','rowhouse','townhouse','tripledecker'].includes(kind)) {
@@ -283,8 +324,8 @@ function planOne(r,tile,ctx,records,owned) {
     const o={reg,f:reg.frame,front:side,massing:mass,district,model:p.model,style:p.style,area:b.area,random,tile,old:era==='old',hasDetached,drives,hint:tile.driveHints?.get(b.id) ?? null,obs,lift,skew,slab:isSlab(tile.region)};
     if (kind==='townhouse') p.design=designTownhouse(o);
     else if (kind==='mobilehome') {
-      Object.assign(p.style,{main:'lap',code:0,accent:null,wainscot:null,gable:null,roofCode:0,shutters:null});
-      p.design=designHouse({...o,noGarage:true,model:{...p.model,porch:'stoop',front:'none',brow:false},massing:{storeys:1,mapped:0},district:{...district,pitch:.22,over:.15,hip:0}});
+      Object.assign(p.style,mobileStyle(p,rng((f.seed^0x51d)>>>0)));
+      p.design=designHouse({...o,noGarage:true,model:{...p.model,porch:'stoop',front:'none',brow:false},massing:{storeys:1,mapped:0},district:{...district,pitch:.2,over:.12,hip:0}});
     } else if (kind==='rowhouse') {
       // Rows of touching houses share flat roofs and a cornice; free-standing narrow houses have gables.
       const flat=obs?.good?obs.flat:f.near.touching && random()<(district.group==='northeast'?.8:.5);

@@ -1,22 +1,25 @@
 // Worldwide coarse elevation (Mapzen/Tilezen Terrain Tiles on AWS, public).
 // Used for distant country and where the national survey does not answer.
 import {sharedRead} from './requests.js';
+import {netFetch,RANK,tileGeo} from './net.js';
+import {Keep} from './keep.js';
 
 const ROOT='https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
-const cache=new Map(),pending=new Map();
+const cache=new Keep('far heights',{bytes:11e6}),pending=new Map();
 
 async function tile(z,x,y,signal) {
   const key=`${z}/${x}/${y}`;
   if (cache.has(key)) return cache.get(key);
   return sharedRead(pending,key,signal,async shared=>{
-    const response=await fetch(`${ROOT}/${key}.png`,{signal:AbortSignal.any([shared,AbortSignal.timeout(12000)])});
+    const response=await netFetch(`${ROOT}/${key}.png`,{signal:shared,limit:12000,geo:tileGeo(z,x,y),rank:z>12?RANK.near:RANK.far,keep:true});
     if (!response.ok) throw new Error(`Terrain tile HTTP ${response.status}`);
     const bitmap=await createImageBitmap(await response.blob(),{colorSpaceConversion:'none',premultiplyAlpha:'none'});
     const canvas=new OffscreenCanvas(256,256),ctx=canvas.getContext('2d',{willReadFrequently:true});
     ctx.drawImage(bitmap,0,0);
+    bitmap.close();
     const data=ctx.getImageData(0,0,256,256).data,heights=new Float32Array(65536);
+    canvas.width=canvas.height=0;
     for (let i=0;i<65536;i++) heights[i]=data[i*4]*256+data[i*4+1]+data[i*4+2]/256-32768;
-    if (cache.size>=96) cache.delete(cache.keys().next().value);
     cache.set(key,heights);
     return heights;
   });

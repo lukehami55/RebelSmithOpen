@@ -8,6 +8,7 @@ import {bindPorchLamps} from './porch-light.js';
 import {generateFarBuildings} from './far.js';
 import {structureOf,materialOf} from './structure.js';
 import {buildLandmarks} from '../landmarks/index.js';
+import {placeSiteSigns} from '../brands/site-sign.js';
 
 export {planBuildings,generateFarBuildings};
 export {houseFloor} from './site.js';
@@ -28,6 +29,7 @@ export function generateBuildings(tile) {
     const after=sink.counts(),c=classes[p.kind] ??= {count:0,all:0,near:0};
     c.count++;c.all+=after.all-before.all;c.near+=after.near-before.near;
   }
+  try {placeSiteSigns(sink,plan,tile,ctx);} catch (error) {errors.push(`signs: ${error.stack ?? error}`);}
   let landmarks=[];
   try {landmarks=buildLandmarks(sink,tile,structures);} catch (error) {errors.push(`landmarks: ${error.stack ?? error}`);}
   const out=sink.output();

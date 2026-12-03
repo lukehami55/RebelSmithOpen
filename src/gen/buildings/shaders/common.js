@@ -98,7 +98,7 @@ reflectedLight.directDiffuse*=gSun;reflectedLight.directSpecular*=gSun;
 reflectedLight.indirectDiffuse*=gAO;reflectedLight.indirectSpecular*=gAO;
 ${afterLights}`);
   };
-  const key='bldg-'+name+'-6';
+  const key='bldg-'+name+'-7';
   m.customProgramCacheKey=()=>key;
   return m;
 }

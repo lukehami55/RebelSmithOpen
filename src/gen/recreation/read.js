@@ -1,11 +1,15 @@
 // Read: gathers the mapped recreation features of a tile, joined across map-tile seams, and
 // turns each into observations.
 import {overlaps} from '../../data/geography.js';
-import {areaOf,boundsOf,centroid,insideShape,join} from './geometry.js';
+import {evidenceOf} from '../../world/feature-evidence.js';
+import {areaOf,boundsOf,centroid,insideShape,join,rectFrame} from './geometry.js';
 import {readCourts,sportsOf} from './read-courts.js';
 import {readDiamond} from './read-diamond.js';
 import {FIELD,distinctFields,readCombined,readFields,readTrack} from './read-field.js';
 import {findFields} from './find-fields.js';
+import {findByGoals,goalPairs} from './find-goals.js';
+import {findCourts} from './find-courts.js';
+import {findDiamonds} from './find-diamonds.js';
 import {readGolf} from '../golf/read.js';
 import {discCourses} from '../golf/disc.js';
 import {readPlayground} from './read-playground.js';
@@ -25,6 +29,15 @@ export function joinParts(list) {
   return out;
 }
 
+/** Features with the parts a map tile's border cut off them, wherever those lie. */
+function wholeParts(tile,list) {
+  const ev=evidenceOf(tile);
+  return joinParts(list.flatMap(p=>{
+    const s=p.id!=null && p.source!=='open'?ev.shape(p):null;
+    return s && s.parts.length>1?s.parts.map(q=>({...p,outer:q.outer,holes:q.holes ?? [],box:boundsOf(q.outer)})):[p];
+  }).filter((p,i,all)=>all.findIndex(q=>q.id===p.id && q.kind===p.kind && q.box.every((v,k)=>Math.abs(v-p.box[k])<.5))===i));
+}
+
 /** An unlabelled pitch inside a mapped one adds its lines to it or says nothing new. */
 export function settleOpen(pitches) {
   const open=pitches.filter(p=>p.source==='open');
@@ -40,7 +53,7 @@ export function settleOpen(pitches) {
 }
 
 export function readRecreation(tile) {
-  const v=tile.vectors,near=p=>overlaps(p.box,tile.padded),pitches=joinParts(v.pitches.filter(near)),out={pads:[],diamonds:[],fields:[],tracks:[],playgrounds:[],pools:[],golf:null,rinks:[],skates:[],minor:[],dogParks:[],splash:[]};
+  const v=tile.vectors,near=p=>overlaps(p.box,tile.padded),mapped=wholeParts(tile,v.pitches),seen=[...mapped,...findCourts(tile,mapped)],every=[...seen,...findDiamonds(tile,seen)],pitches=every.filter(near),out={pads:[],diamonds:[],fields:[],tracks:[],playgrounds:[],pools:[],golf:null,rinks:[],skates:[],minor:[],dogParks:[],splash:[]};
   const rest=[];
   for (const p of settleOpen(pitches)) {
     const tags=sportsOf(p.sport);
@@ -57,16 +70,25 @@ export function readRecreation(tile) {
   for (const p of rest) if (p.kind!=='track') for (const f of readFields(tile,p)) {out.fields.push(f);fieldIds.add(String(p.id));}
   const known=new Set(Object.keys(FIELD));
   for (const p of rest) if (p.kind!=='track' && !fieldIds.has(String(p.id))) {const tags=sportsOf(p.sport);if (tags.length && !tags.some(t=>known.has(t))) out.minor.push({pitch:p,tags});}
-  out.fields=distinctFields([...out.fields,...findFields(tile)]);
+  const diamonds=out.diamonds.map(({pitch})=>rectFrame(pitch.outer));
+  // Painted fields outrank ones told by their goals, so where there are goals the paint is looked for as far as they could matter.
+  const pairs=goalPairs(tile),painted=findFields(tile,pairs.length?140:undefined);
+  out.fields=distinctFields([...out.fields,...painted]);
+  out.fields.push(...findByGoals(tile,pairs,[...out.fields.map(f=>f.frame),...diamonds,...every.filter(p=>p.kind!=='track').map(p=>rectFrame(p.outer))]));
+  out.fields=out.fields.filter(f=>!f.found || overlaps(boundsOf(f.outer),tile.padded));
   out.fields.push(...readCombined(tile,out.fields));
-  out.pads=readCourts(tile,rest.filter(p=>p.kind!=='track' && !fieldIds.has(String(p.id))));
+  // Courts are read with all their neighbours, near or not: a complex has one paint and shares its fences.
+  const around=settleOpen(every).filter(p=>p.kind!=='track' && !fieldIds.has(String(p.id)) && overlaps(p.box,tile.bounds.map((q,i)=>i<2?q-150:q+150)) && !sportsOf(p.sport).some(t=>/baseball|softball|skat/.test(t)));
+  out.pads=readCourts(tile,around).filter(pad=>overlaps(boundsOf(pad.frame.rect(-pad.frame.hu,-pad.frame.hv,pad.frame.hu,pad.frame.hv)),tile.padded));
   const seenTracks=[];
-  for (const p of [...pitches.filter(q=>q.kind==='track'),...v.landmarks.filter(f=>f.kind==='track' && f.outer)]) {
+  // One oval can be mapped twice, and cut where map tiles meet: the largest outline speaks, and what lies on it says nothing more.
+  const ovals=[...pitches.filter(q=>q.kind==='track'),...joinParts(v.landmarks.filter(f=>f.kind==='track' && f.outer).map(f=>({...f,holes:f.holes ?? []})))].sort((a,b)=>areaOf({outer:b.outer,holes:[]})-areaOf({outer:a.outer,holes:[]}));
+  for (const p of ovals) {
     if (/bmx|motor|horse|cycling|karting/.test(p.sport ?? '')) continue;
     const t=readTrack(tile,p,out.fields);
-    if (t && !seenTracks.some(q=>Math.hypot(q.x-t.x,q.z-t.z)<20)) {seenTracks.push(t);out.tracks.push(t);}
+    if (t && !seenTracks.some(q=>Math.hypot(q.x-t.x,q.z-t.z)<Math.max(20,q.straight+q.outer*.6))) {seenTracks.push(t);out.tracks.push(t);}
   }
-  const grounds=joinParts(v.playgrounds.filter(near));
+  const grounds=wholeParts(tile,v.playgrounds).filter(near);
   for (const p of grounds) {
     if (grounds.some(q=>q!==p && areaOf(q)>areaOf(p) && insideShape(...centroid(p.outer),q))) continue;
     const obs=readPlayground(tile,p);
@@ -74,7 +96,8 @@ export function readRecreation(tile) {
   }
   for (const p of joinParts(v.pools.filter(near))) {
     const area=areaOf(p),[cx,cz]=centroid(p.outer);
-    if (area<6 || area>4000) continue;
+    // A blue court seen from above is sometimes mapped as water.
+    if (area<6 || area>4000 || every.some(q=>q.kind==='pitch' && /tennis|pickleball|basketball|volleyball/.test(q.sport) && insideShape(cx,cz,q))) continue;
     out.pools.push({id:p.id,ring:p.outer,isPublic:area>95 || besideLargeBuilding(tile,cx,cz),apron:readApron(tile,p.outer)});
   }
   out.golf=readGolf(tile,joinParts);

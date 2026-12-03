@@ -1,0 +1,65 @@
+// How worn pavement looks: one step of the kit's scale for each street and each mapped lot, read over the whole of it,
+// eased together where they meet. Elsewhere the smooth field of the country round. No patch begins at a tile's edge.
+import {overlaps} from '../../data/geography.js';
+import {samples} from '../../core/line.js';
+import {decide,evidenceOf} from '../../world/feature-evidence.js';
+import {groundToneOf} from '../../world/evidence-ground.js';
+import {readRoads,readingStretch} from '../roads/network.js';
+import {corridor,fromRing} from './clip.js';
+import {createGrid,fillPolygon} from './raster.js';
+
+const STEP=2,PAD=20,LEVELS=[.14,.38,.62,.86],HALF={motorway:9,trunk:8,primary:8,secondary:7.5,tertiary:6.5,residential:5.5,unclassified:5.5,service:4};
+const level=l=>LEVELS[Math.max(0,Math.min(3,Math.floor(Math.max(0,Math.min(.999,(l-72)/100))*4)))];
+const middle=list=>list.sort((a,b)=>a-b)[list.length>>1];
+const grey=(r,g,b)=>{const max=Math.max(r,g,b);return (max-Math.min(r,g,b))/Math.max(30,max)<.2;};
+
+function streetLevel(tile,road) {
+  const {imagery}=tile,list=[],c=[0,0,0];
+  for (const p of samples(readingStretch(road.read ?? road.points),4)) for (const o of [-1.5,0,1.5]) {
+    if (!imagery.color(p.x-p.dz*o,p.z+p.dx*o,c)) continue;
+    const l=c[0]*.3+c[1]*.59+c[2]*.11;
+    if (l>55 && grey(...c)) list.push(l);
+  }
+  return list.length>8?decide(tile,'age',`${road.id}:${Math.round(road.box[0])},${Math.round(road.box[1])}`,level(middle(list))):null;
+}
+
+/** Byte map of age over bounds at size^2. */
+export function pavementAge(tile,bounds,size) {
+  const out=new Uint8Array(size*size).fill(120),{imagery,vectors}=tile;
+  if (!imagery) return out;
+  const area=bounds.map((v,i)=>i<2?v-PAD:v+PAD),grid=createGrid(area,STEP,Float32Array),{cols,rows,data,bounds:[w,n]}=grid,ground=groundToneOf(imagery),q={};
+  const base=new Float32Array(cols*rows);
+  for (let r=0;r<rows;r+=4) for (let k=0;k<cols;k+=4) {
+    const a=Math.max(.1,Math.min(.9,(ground(w+k*STEP,n+r*STEP,q).pave-72)/100));
+    for (let j=r;j<Math.min(rows,r+4);j++) for (let i=k;i<Math.min(cols,k+4);i++) base[j*cols+i]=a;
+  }
+  data.fill(-1);
+  const known=readRoads(vectors.roads,tile.padded),rank=r=>Object.keys(HALF).indexOf(r.cls)<0?9:Object.keys(HALF).indexOf(r.cls);
+  for (const road of [...vectors.roads].filter(r=>HALF[r.cls] && r.cls!=='service' && overlaps(r.box,area,12) && known.has(r)).sort((a,b)=>rank(b)-rank(a) || (String(a.id)<String(b.id)?-1:1))) {
+    const v=streetLevel(tile,road);
+    if (v!=null) fillPolygon(grid,corridor(road.points,HALF[road.cls]+3,{cap:'butt'}).map(fromRing),v);
+  }
+  const evidence=evidenceOf(tile);
+  for (const lot of vectors.parking) {
+    if (!overlaps(lot.box,area)) continue;
+    const list=[];
+    for (const p of evidence.samples(lot,{inset:1.5})) if (p.l>50 && grey(p.r,p.g,p.b)) list.push(p.l);
+    if (list.length<12) continue;
+    fillPolygon(grid,[lot.outer,...(lot.holes ?? [])],decide(tile,'age',`${lot.id}:${Math.round(lot.box[0])},${Math.round(lot.box[1])}`,level(middle(list))));
+  }
+  // Two pavements meet over a few metres.
+  let a=Float32Array.from(data,(v,i)=>v<0?base[i]:v),b=new Float32Array(a.length);
+  for (let pass=0;pass<2;pass++) {
+    for (const [src,dst,dx,dz] of [[a,b,1,0],[b,a,0,1]]) for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
+      let s=0;
+      for (let t=-2;t<=2;t++) s+=src[Math.max(0,Math.min(rows-1,r+dz*t))*cols+Math.max(0,Math.min(cols-1,k+dx*t))];
+      dst[r*cols+k]=s/5;
+    }
+  }
+  const cell=(bounds[2]-bounds[0])/size;
+  for (let r=0;r<size;r++) for (let k=0;k<size;k++) {
+    const u=(bounds[0]+(k+.5)*cell-w)/STEP-.5,v=(bounds[1]+(r+.5)*cell-n)/STEP-.5,i=Math.floor(u),j=Math.floor(v),f=u-i,g=v-j,o=j*cols+i;
+    out[r*size+k]=Math.round(((a[o]*(1-f)+a[o+1]*f)*(1-g)+(a[o+cols]*(1-f)+a[o+cols+1]*f)*g)*255);
+  }
+  return out;
+}

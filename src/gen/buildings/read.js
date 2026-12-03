@@ -20,7 +20,7 @@ export function readRoof(roof,frame,footArea) {
     axis=Math.min(t,Math.PI-t)<Math.PI/4?'u':'v';
   }
   return {ground:roof.ground,eave:roof.eave,ridge:Math.max(roof.ridge,roof.eave),p95:roof.p95,flat:roof.flat,pitch:roof.pitch,axis,
-    confidence:roof.confidence,good:roof.confidence>=TRUST,tree:roof.treeCover ?? 0,planes,levels:roof.flat && roof.confidence>=TRUST?readLevels(planes,footArea):null};
+    confidence:roof.confidence,good:roof.confidence>=TRUST,tree:roof.treeCover ?? 0,planes,cells:roof.cells ?? null,levels:roof.flat && roof.confidence>=TRUST?readLevels(planes,footArea):null};
 }
 
 // Flat roofs at clearly different heights, lowest first.

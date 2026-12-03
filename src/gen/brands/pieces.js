@@ -96,16 +96,23 @@ export function sign(sink,F,s,y,h,text,{ink,panel=null,maxW=9,o=.06,depth=.16,pa
   return lettering(sink,F,s,y,h,text,colour,w+.01,o);
 }
 
+/** How wide and tall a site sign is: {w, hu, hv, foot, top} with hu, hv half extents in plan of all of it. */
+export function signSize(form,lines,fit=1,price=false) {
+  const main=lines[0],rows=lines.slice(1,form==='monument'?4:6).length,long=layoutText(main.text).width;
+  const w=(form==='monument'?Math.min(4.2,Math.max(2.4,1.1+long*.42)):Math.min(4.4,Math.max(2.7,1.2+long*.4)))*fit;
+  return {w,hu:w/2+(form==='monument'?.27:.1),hv:.36,foot:form==='monument'?w/2+.27:w>3?w*.36+.2:.25,top:form==='monument'?4:9};
+}
+
 /**
  * Sign by the road. at:{x,z,ground,dir:[dx,dz] (along the road)}, form 'pylon'|'monument'|'pole'.
  * lines: [{text,ink,panel}] the top one largest.
  */
-export function siteSign(sink,at,form,lines,{stone=rgb('#8f877a'),trim=[.05,.05,.05],price=false,seed=0}={}) {
+export function siteSign(sink,at,form,lines,{stone=rgb('#8f877a'),trim=[.05,.05,.05],price=false,seed=0,fit=1}={}) {
   const [dx,dz]=at.dir,nx=-dz,nz=dx,g=at.ground,T=sink.buf('bldgTrim');
   // Two faces back to back; each is a face frame of its own.
   const face=sgn=>(s,y,o=0)=>[at.x+dx*s*sgn+nx*(o)*sgn,y,at.z+dz*s*sgn+nz*(o)*sgn],F=face(1),B=face(-1);
-  const main=lines[0],rest=lines.slice(1,form==='monument'?4:6),w=form==='monument'?Math.min(4.2,Math.max(2.4,1.1+layoutText(main.text).width*.42)):Math.min(4.4,Math.max(2.7,1.2+layoutText(main.text).width*.4));
-  const mainH=form==='monument'?1.05:1.7,rowH=.62,total=mainH+rest.length*rowH+(price?1.1:0),y0=g+(form==='monument'?.75:form==='pole'?5.4:rest.length>2?3:4.3),y1=y0+total;
+  const main=lines[0],rest=lines.slice(1,form==='monument'?4:6),{w}=signSize(form,lines,fit);
+  const mainH=(form==='monument'?1.05:1.7)*(.4+.6*fit),rowH=.62,total=mainH+rest.length*rowH+(price?1.1:0),y0=g+(form==='monument'?.75:form==='pole'?5.4:rest.length>2?3:4.3),y1=y0+total;
   const extra=[FINISH.sign,0];
   if (form==='monument') {
     box(sink.buf('bldgWall'),F,-w/2-.25,w/2+.25,g-.4,y0,-.34,.34,stone,[.3,WALL.stone*256+seed],'d');

@@ -57,8 +57,8 @@ const surface=dithered=>/* glsl */`
     gEmissive=glassOutside(reflect(viewRay,gN),vec2(0.),0.)*fresnel+vTone*.06*(1.-uNight);
     tone=0.;gF0=0.;gRough=.82;
   }
-  else if (code<7.5) {gEmissive=vTone*uNight*2.2;gRough=.4;}
-  else if (code>8.5) {gEmissive=vTone*uNight*.85;gRough=.4;}   // sign cabinet
+  else if (code<7.5) {gEmissive=vTone*uNight*1.5;gRough=.4;}
+  else if (code>8.5) {gEmissive=vTone*uNight*.42;gRough=.4;}   // sign cabinet
   // Undersides are lit by the ground in front of them, which no probe here records.
   diffuseColor.rgb=min(vTone*tone*mix(1.,2.6,smoothstep(-.35,-.95,gN.y)),vec3(.95));
 }

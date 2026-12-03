@@ -17,17 +17,22 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1})=>{
     const random=rng(hashPoint(x,z,11));
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
-    const wide=Math.min(3.2,.9+radius*.3),at=site.settle(x,z,reach,.85,wide) ?? site.settle(x,z,reach,.6,1.3);
+    const wide=Math.min(3.2,.9+radius*.3),at=site.settle(x,z,reach,.85,wide,'tree') ?? site.settle(x,z,reach,.6,1.3,'tree');
     if (!at || !inside(bounds,at[0],at[1])) return;
     const roof=site.roofAt(at[0],at[1]),open=site.openness(at[0],at[1],3);
     // Planting strips and islands hold young street trees, whatever shadow widened the crown in the photo.
+    // Closed canopy well away from any house is a wood, however its crowns were cut.
+    if (roof>=15 && canopy?.wood?.[canopy.grid.index(at[0],at[1])]) wooded=true;
     const cramped=open<.45 && !wooded;
+    // Someone planted and keeps this one: a street, a lot, or the ground about a house. Anything else grew by itself.
+    const managed=built && !wooded && (cramped || roof<15 || /row|street|yard/.test(source));
     // Wet ground carries willow, alder and reed, seldom spruce.
     if (conifer!=null && marsh.some(p=>within(p,x,z))) conifer*=.35;
     if (cramped && !height) {radius=Math.min(radius,source==='photo'?Math.max(2.7,radius*.86):2.7);conifer=conifer==null?.2:conifer*.6;}
     species??=chooseSpecies(palette,{conifer,wooded,radius,random});
-    // Purple foliage exists on a few species only; on anything else it was an autumn or dry crown.
-    if (finish==='purple' && !PURPLE.has(species)) finish='drought';
+    // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
+    if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';
+    if (finish==='blue' && !managed) finish='mid';
     if (species==='crimson') finish='mid';
     if (finish==='blue' && SPECIES[species][0]==='spruce') {species='bluespruce';finish='mid';}
     const limit=height?Infinity:ceiling({radius,wooded,cramped,young,roof,biome:tile.region.biome});
@@ -42,11 +47,24 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       const k=Math.max(.62,room/size.radius);
       size.radius*=k;size.scaleXZ*=k;size.scaleY*=(1+k)/2;size.height*=(1+k)/2;
     }
-    const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed:built && !wooded};
+    // Beside a wall that stands half as tall as the tree, the crown ends at the wall.
+    if (size.radius>roof+1 && walls(at[0],at[1],size.radius)>size.height*.42) {
+      const k=Math.max(.45,Math.min(1,(roof+1)/size.radius));
+      size.radius*=k;size.scaleXZ*=k;
+      if (!height) {size.scaleY*=(1+k)/2;size.height*=(1+k)/2;}
+    }
+    const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed};
     trees.push(tree);
     index.add(tree);
   };
-  const marsh=tile.vectors.wetland ?? [];
+  const marsh=tile.vectors.wetland ?? [],tall=(tile.vectors.nearBuildings ?? tile.vectors.buildings ?? []).filter(b=>b.box && !(b.minHeight>3)),bins=new Map();
+  for (const b of tall) for (let j=Math.floor((b.box[1]-9)/32);j<=Math.floor((b.box[3]+9)/32);j++) for (let i=Math.floor((b.box[0]-9)/32);i<=Math.floor((b.box[2]+9)/32);i++) {const k=i*4099+j;if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(b);}
+  /** Height of the tallest building within reach of a crown. */
+  function walls(x,z,r) {
+    let h=0;
+    for (const b of bins.get(Math.floor(x/32)*4099+Math.floor(z/32)) ?? []) if (x>b.box[0]-r && x<b.box[2]+r && z>b.box[1]-r && z<b.box[3]+r) h=Math.max(h,b.height ?? (b.area>500?7:4.5));
+    return h;
+  }
   const built=(tile.vectors.zones?.length ?? 0)>0 || (tile.vectors.buildings?.length ?? 0)>5;
   const halo=(x,z,r)=>x>bounds[0]-r && x<bounds[2]+r && z>bounds[1]-r && z<bounds[3]+r;
 

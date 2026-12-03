@@ -11,6 +11,7 @@ import {gradeAlong,houseFloor} from './site.js';
 import {settle} from './house.js';
 import {ringEdges,facadeQuad,cap} from './flat.js';
 import {groundAtFront} from './retail.js';
+import {mainstreetMass} from './mainstreet.js';
 import {measuredPitch,pitchedSolids,roofLevels,wallTop} from './massroof.js';
 import {WALL,ROOF,scale,mix} from './style.js';
 import {apartmentSolids} from './apartment.js';
@@ -176,11 +177,31 @@ function farBlock(sink,p,tile,plan) {
       block(sink,p,{base,floor,top,roofY:top-1.05,roof,colour:()=>c,windows:()=>({bay:8.4,fh,rows:levels,w:7.6,h:fh-1.63,sill:1.08,bare:true})});
       return;
     }
-    case 'strip': case 'retail': case 'pad': case 'bigbox': case 'mainstreet': case 'warehouse': case 'school': case 'civic': case 'church': case 'barn': {
+    case 'mainstreet': {
+      const {edges:walls,floor,top,roofY,storeys}=mainstreetMass(p,tile),{fronts,side}=finish.main,b=sink.buf('bldgFar','far',false),ring=coarse(reg.ring,.4);
+      for (const e of walls) {
+        const shop=e.role==='front' && e.len>2.6,n=shop && e.len>9?Math.max(1,Math.min(fronts.length,Math.round(e.len/8.4))):1,w=e.len/n;
+        for (let i=0;i<n;i++) {
+          const f=fronts[i%fronts.length],c=farWall(shop?f.code:side.code,shop?f.colour:side.colour),s0=w*i,s1=w*(i+1),up=shop?f.rise*.8:0,head=floor+Math.min(3.35,top-floor-1.35),from=head+.95,y1=top-1;
+          if (!shop) {wall(sink,(s,y)=>e.F(s,y),[[s0,base],[s1,base],[s1,top],[s0,top]],c,PLAIN,0,0);continue;}
+          const bays=Math.max(1,Math.round(w/6.4)),quad=(a,z,rows,win,u)=>polygon(b,[e.F(s0,a),e.F(s1,a),e.F(s1,z),e.F(s0,z)],c,(_,k)=>[k%3?u:0,k<2?(a===base?(base-floor)/(head-floor):0):rows],win);
+          quad(base,head,1,[byte(.8),byte(.74),byte(.16),4],bays);
+          if (storeys>1 && y1-from>1.9) {
+            wall(sink,(s,y)=>e.F(s,y),[[s0,head],[s1,head],[s1,from],[s0,from]],c,PLAIN,0,0);
+            quad(from,y1,storeys-1,[byte(.5),byte(.55),byte(.22),1],Math.max(1,Math.round(w/2.1)));
+            wall(sink,(s,y)=>e.F(s,y),[[s0,y1],[s1,y1],[s1,top+up],[s0,top+up]],c,PLAIN,0,0);
+          } else wall(sink,(s,y)=>e.F(s,y),[[s0,head],[s1,head],[s1,top+up],[s0,top+up]],c,PLAIN,0,0);
+        }
+      }
+      cap(b,ring,[],roofY,roof,ROOFED,true,reg.frame);
+      decks(sink,p,{y0:roofY,colour:farWall(side.code,side.colour),roof});
+      return;
+    }
+    case 'strip': case 'retail': case 'pad': case 'bigbox': case 'warehouse': case 'school': case 'civic': case 'church': case 'barn': {
       const floor=kind==='barn'?g.hi+.05:kind==='church'?Math.max(g.mean+.3,g.hi-.5):Math.max(front+.06,g.hi-1.1);
       const code=kind==='church'?finish.church.code:finish.pal?.code ?? finish.code,colour=kind==='church'?finish.church.colour:finish.pal?.wall ?? finish.colour,c=farWall(code,colour);
-      const pitch=kind==='mainstreet'?null:kind==='church'?measuredPitch(p,floor,{over:.4,least:3}) ?? steep(p,kind):kind==='barn'?steep(p,kind):measuredPitch(p,floor);
-      const top=pitch?floor+pitch.eave:wallTop(p,floor,3.2),shop=['strip','retail','pad','mainstreet'].includes(kind),parapet=kind==='bigbox'?1:.7;
+      const pitch=kind==='church'?measuredPitch(p,floor,{over:.4,least:3}) ?? steep(p,kind):kind==='barn'?steep(p,kind):measuredPitch(p,floor);
+      const top=pitch?floor+pitch.eave:wallTop(p,floor,3.2),shop=['strip','retail','pad'].includes(kind),parapet=kind==='bigbox'?1:.7;
       const windows=e=>shop && e.role==='front' && e.len>4?{bay:kind==='strip'?8.5:7.2,fh:Math.max(3.6,top-floor),rows:1,w:kind==='strip'?7:6,h:2.6,sill:.15,bare:true}:
         (kind==='school' || kind==='civic') && e.len>5?{bay:3.6,fh:(top-floor-.8)/Math.max(1,p.massing.storeys),rows:Math.max(1,p.massing.storeys),w:2.1,h:1.6,sill:.95,bare:true}:null;
       block(sink,p,{base,floor,top,roofY:pitch?undefined:top-parapet,roof,colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5});
@@ -195,7 +216,7 @@ function farBlock(sink,p,tile,plan) {
       return;
     }
     case 'canopy': {
-      const y=g.hi+(p.fuel?5:3.4);
+      const y=(p.slips?Math.max(...reg.ring.map(([x,z])=>tile.rawHeight?.(x,z) ?? g.lo)):g.hi)+(p.fuel?5:p.slips?Math.max(3.4,Math.min(5,(p.f.height || 4.4)-1))+.4:3.4);
       block(sink,p,{base:y-(p.fuel?.95:.3),floor:y,top:y,roofY:y,roof,colour:()=>p.fuel?[.75,.74,.7]:[.25,.23,.2]});
       return;
     }

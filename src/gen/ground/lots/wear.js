@@ -1,9 +1,9 @@
-// Age on pavement: patches, sealed cracks and oil on lots, joints in poured drives and forecourts.
+// Age on pavement: patches and sealed cracks on lots, joints in poured drives and forecourts.
 import {hashPoint,rng} from '../../../core/rng.js';
 import {samples} from '../../../core/line.js';
 import {orientedBox,frame as makeFrame} from '../../buildings/poly.js';
 
-const PATCH=[.082,.082,.085],SEAL=[.05,.05,.052],OIL=[.085,.083,.08],JOINT=[.17,.165,.155],CELL=34;
+const PATCH=[.082,.082,.085],SEAL=[.05,.05,.052],JOINT=[.17,.165,.155],CELL=34;
 
 export function paintWear(paint,plan,bounds,concrete=()=>false) {
   if (!plan) return;
@@ -11,17 +11,12 @@ export function paintWear(paint,plan,bounds,concrete=()=>false) {
   for (const p of plan.stalls) {
     const k=`${Math.floor(p.x/CELL)},${Math.floor(p.z/CELL)}`;
     if (!seen.has(k)) seen.set(k,p);
-    if (!p.kind && hashPoint(p.x,p.z,71)%4===0 && !concrete(p.x,p.z)) {
-      const r=rng(hashPoint(p.x,p.z,72)),f=-p.depth*.5+1.5+r()*.8,q=(r()-.5)*.5,a=.28+r()*.3,ring=[];
-      for (let i=0;i<7;i++) ring.push([f+Math.cos(i*.9)*a*(.8+r()*.4),q+Math.sin(i*.9)*a*(.6+r()*.4)]);
-      paint.polygon([p.x,p.z],p.fx,p.fz,ring,OIL);
-    }
   }
   // One bay of some lots was cut and filled, or its cracks were sealed, squared to its rows.
   for (const [k,p] of seen) {
     const [i,j]=k.split(',').map(Number),r=rng(hashPoint(i*CELL,j*CELL,73)),x=(i+.2+r()*.6)*CELL,z=(j+.2+r()*.6)*CELL;
     const all=(list)=>list.every(([a,b])=>plan.open(a,b) && !concrete(a,b));
-    if (r()<.34) {
+    if (r()<.16) {
       const w=1.2+r()*2.4,l=2+r()*5,at=(u,v)=>[x+p.ux*u+p.fx*v,z+p.uz*u+p.fz*v];
       if (all([at(0,0),at(l,0),at(l,w),at(0,w)])) paint.polygon([x,z],p.ux,p.uz,[[0,0],[l,0],[l,w],[0,w]],PATCH);
     }

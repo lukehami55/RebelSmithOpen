@@ -1,0 +1,145 @@
+// The order of requests. Pure: net-worker.js supplies the sending.
+import {etaOf} from '../world/arrival.js';
+
+// Connections per service. Object stores allow six; the photograph and elevation services slow
+// sharply when asked for more at once, whoever is asking.
+const LANES=[[/^imagery\.nationalmap/,6],[/^elevation\.nationalmap/,5],[/^basemap\.nationalmap/,14],[/^tnmaccess/,3],[/^s3-us-west-2\.amazonaws/,18],[/amazonaws\.com/,6],[/overturemaps|openfreemap/,14],[/./,6]];
+/** One line per service: a map server that hangs must not hold up its sister on the same host. */
+export function laneOf(url) {
+  const u=new URL(url),service=/^imagery\./.test(u.host)?u.pathname.match(/services\/([^/]+)/)?.[1]:null;
+  return service?`${u.host}/${service}`:u.host;
+}
+/** A bucket answers to three names, and a browser opens six connections to each. The same file always goes by the same name. */
+export function byName(url) {
+  if (!url.startsWith(POINTS)) return url;
+  let h=0;
+  for (let i=POINTS.length;i<url.length;i++) h=h*31+url.charCodeAt(i)|0;
+  return url.replace(POINTS,NAMES[(h>>>0)%3]);
+}
+const POINTS='https://s3-us-west-2.amazonaws.com/usgs-lidar-public/',NAMES=[POINTS,'https://usgs-lidar-public.s3.us-west-2.amazonaws.com/','https://s3.us-west-2.amazonaws.com/usgs-lidar-public/'];
+export const laneLimit=host=>LANES.find(([test])=>test.test(host))[1];
+
+// Longest a request waits for a resting service, ms.
+const HELD=40000;
+/**
+ * A service that answers almost nothing is left alone for a while, a little longer each time it still does not.
+ * One that only refuses now and then is not: those requests are asked again.
+ */
+export class Breaker {
+  constructor({after=6,share=.75,first=2000,most=12000}={}) {Object.assign(this,{after,share,first,most,last:[],until:0,wait:0});}
+  note(value) {this.last.push(value);if (this.last.length>12) this.last.shift();}
+  ok() {this.note(0);this.wait=0;this.until=0;}
+  bad(now) {
+    this.note(1);
+    if (this.wait) {
+      // Several may have been under way when it went down: one rest covers them.
+      if (now<this.until) return;
+      this.wait=Math.min(this.most,this.wait*2);
+    } else if (this.last.length>=this.after && this.last.reduce((a,b)=>a+b,0)>=this.last.length*this.share) this.wait=this.first;
+    else return;
+    this.until=now+this.wait;
+  }
+  resting(now) {return now<this.until;}
+}
+
+/**
+ * Whether a service is down: asked again and again for a good while and not one answer. Slow is not down, nor is refusing now and then.
+ * What waits for a service that is down is told so at once, and one request is let through now and then to see.
+ */
+export class Health {
+  constructor({after=4,span=25000,forget=150000,probe=6000}={}) {Object.assign(this,{after,span,forget,probe,okAt:-Infinity,since:null,last:0,fails:0,probed:0});}
+  ok(now) {this.okAt=now;this.since=null;this.fails=0;}
+  /** began: when the request that failed was sent. */
+  bad(now,began) {
+    if (began<this.okAt) began=this.okAt;
+    this.since=Math.min(this.since ?? began,began);
+    this.fails++;this.last=now;
+  }
+  down(now) {return this.fails>=this.after && now-this.since>this.span && now-this.last<this.forget;}
+  /** Is it time to see whether it is back? */
+  due(now) {
+    if (now-this.probed<this.probe) return false;
+    this.probed=now;
+    return true;
+  }
+}
+
+const hintKey=([w,s])=>`${w.toFixed(4)},${s.toFixed(4)}`;
+export class NetQueue {
+  /** send(job) starts a job; the owner calls done(job) when it has ended. */
+  constructor(send,{now=()=>performance.now(),refuse=null,later=setTimeout}={}) {
+    Object.assign(this,{send,now,refuse,later:(f,ms)=>later(f,ms)});
+    this.lanes=new Map();
+    this.player={x:0,z:0,vx:0,vz:0};
+    this.origin=null;
+    this.hints=new Map(); // ground -> other ground it is wanted for
+  }
+  hint(geo,forGeo) {
+    const key=hintKey(geo),list=this.hints.get(key) ?? [];
+    if (list.length<24) list.push(forGeo);else list[Math.floor(Math.random()*24)]=forGeo;
+    this.hints.delete(key);
+    this.hints.set(key,list);
+    if (this.hints.size>500) this.hints.delete(this.hints.keys().next().value);
+  }
+  lane(host) {
+    if (!this.lanes.has(host)) this.lanes.set(host,{waiting:[],active:0,limit:laneLimit(host),breaker:new Breaker(),health:new Health()});
+    return this.lanes.get(host);
+  }
+  /** Seconds until a job matters. Jobs with no place are wanted by everyone. */
+  score(job) {
+    let best=Infinity;
+    for (const {geo,rank} of job.wants) {
+      best=Math.min(best,(geo && this.origin?etaOf(this.metres(geo),this.player):-30)+rank);
+      if (geo && this.origin) for (const other of this.hints.get(hintKey(geo)) ?? []) best=Math.min(best,etaOf(this.metres(other),this.player)+rank);
+    }
+    return best;
+  }
+  metres([west,south,east,north]) {
+    const o=this.origin,x=lon=>(lon-o.centerLon)*o.mPerDegLon,z=lat=>(o.centerLat-lat)*o.mPerDegLat;
+    return [x(west),z(north),x(east),z(south)];
+  }
+  add(job) {
+    const lane=this.lane(job.host);
+    job.at=this.now();
+    lane.waiting.push(job);
+    this.pump(lane);
+  }
+  drop(job) {
+    const lane=this.lane(job.host),i=lane.waiting.indexOf(job);
+    if (i<0) return false;
+    lane.waiting.splice(i,1);
+    return true;
+  }
+  done(job) {
+    const lane=this.lane(job.host);
+    lane.active--;
+    this.pump(lane);
+  }
+  pump(lane) {
+    const now=this.now();
+    if (lane.health.down(now)) {
+      const one=lane.waiting.length && lane.health.due(now)?this.best(lane):null;
+      for (const job of lane.waiting.splice(0)) this.refuse?.(job);
+      if (one) {lane.active++;this.send(one);}
+      return;
+    }
+    if (lane.breaker.resting(now)) {
+      // Whoever has somewhere else to ask goes there now. The rest wait: a service that rests is not one that has nothing.
+      for (const job of lane.waiting.filter(j=>j.elsewhere || now-j.at>HELD)) {this.drop(job);this.refuse?.(job);}
+      if (lane.waiting.length && !lane.alarm) lane.alarm=this.later(()=>{lane.alarm=null;this.pump(lane);},Math.min(4000,lane.breaker.until-now+20));
+      return;
+    }
+    // After a rest a few go first, to see.
+    while (lane.active<(lane.breaker.wait?Math.min(3,lane.limit):lane.limit) && lane.waiting.length) {
+      const job=this.best(lane);
+      lane.active++;
+      this.send(job);
+    }
+  }
+  /** Takes the job wanted soonest out of the line. */
+  best(lane) {
+    let best=0,least=Infinity;
+    for (let i=0;i<lane.waiting.length;i++) {const s=this.score(lane.waiting[i]);if (s<least) {least=s;best=i;}}
+    return lane.waiting.splice(best,1)[0];
+  }
+}

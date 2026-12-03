@@ -1,6 +1,6 @@
 // Runs inside the page (window.rebel): measures faults in the generated world that can be
 // stated as rules. Returns {counts:{rule:n}, faults:[{rule,x,z,y,note}]}.
-export function auditPage(radius=420) {
+export function auditPage(radius=420,clashText='',forms={}) {
   const r=window.rebel,w=r.world,faults=[],totals={};
   const add=(rule,x,z,note='',y=0)=>faults.push({rule,x:+x.toFixed(1),z:+z.toFixed(1),y:+y.toFixed(1),note});
   const near=(x,z)=>Math.hypot(x,z)<radius;
@@ -242,6 +242,123 @@ export function auditPage(radius=420) {
     const spots=[[x,z],...c.ring],held=spots.some(([a,b])=>solids.some(({c:q,box})=>a>box[0]-1.2 && a<box[2]+1.2 && b>box[1]-1.2 && b<box[3]+1.2 && q!==c && q.y0<c.y0-.3 && q.y1>c.y0-1.6 && (q.type==='cylinder' || ringNear(q.ring,a,b,1.2)))) ||
       solids.some(({c:q,box})=>q!==c && q.y0<c.y0-.3 && q.y1>c.y0-1.6 && (q.type==='cylinder'?ringNear(c.ring,q.x,q.z,.5):q.ring.some(([a,b])=>ringNear(c.ring,a,b,.5)) || ringNear(c.ring,(box[0]+box[2])/2,(box[1]+box[3])/2,0)));
     if (!held) add('part-floats',x,z,`${(c.y0-g.y).toFixed(1)} m ${c.id ?? ''}`,c.y0);
+  }
+  // Occupancy: every pair of things that intersect or break a clearance (clash-rules.js, the same rules tools/look/clashes.mjs runs).
+  if (clashText) {
+    const sizes={'car.parked':[-.92,0,-2.3,.92,1.5,2.3]};
+    for (const [k,p] of Object.entries(r.instancer.prototypes)) {
+      const b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+      for (const q of p.parts ?? [p]) {const g=q.geometry;if (!g) continue;g.computeBoundingBox();const {min,max}=g.boundingBox;[min.x,min.y,min.z].forEach((v,i)=>{b[i]=Math.min(b[i],v);});[max.x,max.y,max.z].forEach((v,i)=>{b[i+3]=Math.max(b[i+3],v);});}
+      if (b[0]<Infinity) sizes[k]=b;
+    }
+    const tileOf=(x,z)=>w.tileAt(x,z),raw=(x,z,y)=>{const t=tileOf(x,z);const h=t && w.rawSurface?.(t,x,z,y);return h ?? null;};
+    const q=new Function('return '+clashText)()({tiles,ground:raw,sizes,forms,box:[-radius,-radius,radius,radius]});
+    faults.push(...q.faults);Object.assign(totals,{occupancy:q.totals});
+  }
+  // M1. What moves has one owner, and its tile does not go on drawing it.
+  for (const q of r.game.actors?.audit(0,0,radius) ?? []) add('owned-twice',q.x,q.z,q.what);
+  // M2. Moored boats float clear of one another, and swimmable water is whole: no dry holes in it.
+  const moored=tiles.flatMap(t=>t.colliders.filter(c=>c.kind==='boat' && !c.gone && c.ring));
+  totals.mooredBoats=moored.length;
+  moored.forEach((c,i)=>{for (let j=i+1;j<moored.length;j++) {const d=moored[j];if (Math.hypot(c.x-d.x,c.z-d.z)<9 && d.ring.some(([x,z])=>ringInside(c.ring,x,z))) add('boats-overlap',c.x,c.z,`${c.instance?.kind} ${d.instance?.kind}`,c.y0);}});
+  for (let x=-radius;x<radius;x+=9) for (let z=-radius;z<radius;z+=9) {
+    if (!near(x,z) || w.waterAt(x,z)) continue;
+    const round=[0,1,2,3,4,5,6,7].map(k=>w.waterAt(x+Math.cos(k*.785)*3,z+Math.sin(k*.785)*3));
+    if (round.every(q=>q && q.depth>1.2)) {const g=w.groundAt(x,z,round[0].y+.4);if (!g || g.y<round[0].y-.2) add('water-hole',x,z,g?.surface ?? 'none',round[0].y);}
+  }
+  // L1. Every marked stall can be used: nothing stands in it, no other lies over it, and pavement lies before it.
+  const stalls=tiles.flatMap(t=>{const d=t.meta?.lotStalls ?? [],out=[];for (let k=0;k+8<d.length;k+=9) if (near(d[k],d[k+1])) out.push(Array.from(d.slice(k,k+9)));return out;}),stallBins=new Map(),bin=(x,z)=>`${Math.floor(x/8)},${Math.floor(z/8)}`;
+  totals.stalls=stalls.length;
+  for (const s of stalls) {const k=bin(s[0],s[1]);if (!stallBins.has(k)) stallBins.set(k,[]);stallBins.get(k).push(s);}
+  const inStall=(s,x,z,m)=>{const f=s[2]*s[5]-s[3]*s[4],dx=x-s[0],dz=z-s[1],a=(dx*s[5]-dz*s[4])/(f || 1),b=(dz*s[2]-dx*s[3])/(f || 1);return Math.abs(a)<s[7]/2-m && Math.abs(b)<s[6]/2-m;};
+  for (const s of stalls) {
+    const g=w.groundAt(s[0],s[1]);
+    if (!s[8]) for (const c of w.colliders(s[0],s[1],2.4)) {
+      if (c.gone || /car|deck|bridge/.test(c.kind ?? '') || !g || c.y1<g.y+.25 || c.y0>g.y+2) continue;
+      const pts=c.ring ?? [[c.x,c.z]];
+      if (pts.some(([x,z])=>inStall(s,x,z,.42))) {add('stall-blocked',s[0],s[1],c.kind ?? 'building',g.y);break;}
+    }
+    if (![1.2,2.6,4].every(d=>/parking|road|driveway/.test(w.groundAt(s[0]-s[2]*(s[7]/2+d),s[1]-s[3]*(s[7]/2+d))?.surface ?? ''))) add('stall-no-aisle',s[0],s[1],'',g?.y ?? 0);
+    for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) for (const o of stallBins.get(bin(s[0]+i*8,s[1]+j*8)) ?? []) if (o!==s && (o[0]>s[0] || o[0]===s[0] && o[1]>s[1]) && inStall(s,o[0],o[1],.5)) add('stall-overlap',s[0],s[1],'',g?.y ?? 0);
+  }
+  // L2. Two fences never run side by side a stride apart.
+  const fenceRuns=tiles.flatMap(t=>t.colliders.filter(c=>c.kind==='fence' && c.ring && !c.gone && near(c.ring[0][0],c.ring[0][1])).map(c=>{const a=[(c.ring[0][0]+c.ring[3][0])/2,(c.ring[0][1]+c.ring[3][1])/2],b=[(c.ring[1][0]+c.ring[2][0])/2,(c.ring[1][1]+c.ring[2][1])/2],l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1;return {x:(a[0]+b[0])/2,z:(a[1]+b[1])/2,dx:(b[0]-a[0])/l,dz:(b[1]-a[1])/l,id:String(c.id).split(':').slice(0,3).join(':')};})),runBins=new Map();
+  totals.fencePanels=fenceRuns.length;
+  for (const p of fenceRuns) {const k=bin(p.x,p.z);if (!runBins.has(k)) runBins.set(k,[]);runBins.get(k).push(p);}
+  for (const p of fenceRuns) for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) for (const o of runBins.get(bin(p.x+i*8,p.z+j*8)) ?? []) {
+    if (o.x<p.x || o===p || o.id===p.id || Math.abs(o.dx*p.dx+o.dz*p.dz)<.97) continue;
+    const u=(o.x-p.x)*p.dx+(o.z-p.z)*p.dz,v=Math.abs((o.z-p.z)*p.dx-(o.x-p.x)*p.dz);
+    if (Math.abs(u)<1.2 && v<1.9 && v>.02) add('fence-doubled',p.x,p.z,`${p.id} ${o.id}`);
+  }
+  // V1. Crowns over walks and lanes are pruned up; V2. purple leaves stand only where someone planted them.
+  const needs={sidewalk:2.5,path:2.5,driveway:2.6,parking:2.9,road:4.2};
+  totals.trees=0;
+  for (const t of tiles) for (const p of t.instances ?? []) {
+    const size=/^veg:/.test(p.kind) && forms[p.kind.slice(4)];
+    if (!size || size[0]<5 || /palm|saguaro/.test(p.kind)) continue;
+    for (let k=0;k<p.count;k++) {
+      const o=k*12,x=p.data[o],z=p.data[o+2],h=size[0]*p.data[o+5],r=size[1]*p.data[o+4];
+      if (!near(x,z) || !p.data[o+5]) continue;
+      totals.trees++;
+      let need=0;
+      for (const s of [.45,.85]) for (let a=0;a<8;a++) need=Math.max(need,needs[w.groundAt(x+Math.cos(a*Math.PI/4)*r*s,z+Math.sin(a*Math.PI/4)*r*s)?.surface] ?? 0);
+      if (need && p.data[o+7]<Math.min(need,h*.42)-.35) add('crown-over-way',x,z,`${p.kind} ${h.toFixed(0)} m`,p.data[o+1]);
+      if (p.data[o+9]<p.data[o+8]*.52 && !w.colliders(x,z,42).some(c=>c.kind==='building')) add('purple-in-wild',x,z,p.kind,p.data[o+1]);
+    }
+  }
+  // S1. Nothing grows on yards and aprons; S2. water is level across a tile's edge; S3. no bank stands through the water; S4. surf only where the sea comes in.
+  totals.yardTrees=0;
+  for (const t of tiles) for (const p of t.instances ?? []) if (/^veg:/.test(p.kind)) for (let k=0;k<p.count;k++) {
+    const o=k*12,x=p.data[o],z=p.data[o+2];
+    if (!near(x,z) || !p.data[o+5]) continue;
+    const m=w.groundAt(x,z)?.mesh?.material ?? w.groundAt(x,z)?.surface;
+    if (/^(gravel|dirt|apron|gravelYard|dirtYard)$/.test(m ?? '')) add('plant-on-yard',x,z,p.kind,p.data[o+1]);
+  }
+  for (const t of tiles) {
+    const [wx,nz,ex,sz]=t.bounds;
+    for (let k=4;k<256;k+=8) for (const [x,z,a,b] of [[ex,nz+k,.3,0],[wx+k,sz,0,.3]]) {
+      if (!near(x,z)) continue;
+      const p=w.waterAt(x-a,z-b),q=w.waterAt(x+a,z+b);
+      if (p && q && p.kind!=='pool' && q.kind!=='pool' && Math.abs(p.y-q.y)>.06) add('water-step',x,z,`${(q.y-p.y).toFixed(2)} m`,p.y);
+    }
+    for (let z=nz+4;z<sz;z+=12) for (let x=wx+4;x<ex;x+=12) if (near(x,z)) {
+      const meta=t.meta.waterBodies;
+      if (!meta?.level) continue;
+      const i=Math.round((x-wx)/meta.step),j=Math.round((z-nz)/meta.step),d=meta.shore[j*meta.size+i]/10,y=meta.level[j*meta.size+i],g=d<-3?w.groundAt(x,z,y+.3):null;
+      if (g && !g.provisional && /water|ground/.test(g.surface) && g.y>y+.05) add('bed-above-water',x,z,`${(g.y-y).toFixed(2)} m`,y);
+    }
+  }
+  // R1. Wheels meet no step where pavement becomes deck; paint lies on pavement (tools/look/roads-probe.js looks closer).
+  totals.deckMetres=0;
+  for (const l of lanes) for (const o of [-.8,.8]) {
+    let last=null;
+    for (let i=1;i<l.points.length;i++) {
+      const [p,q]=[l.points[i-1],l.points[i]],n=Math.max(1,Math.ceil(Math.hypot(q[0]-p[0],q[2]-p[2])/.5)),d=Math.hypot(q[0]-p[0],q[2]-p[2]) || 1,dx=(q[0]-p[0])/d,dz=(q[2]-p[2])/d;
+      for (let k=0;k<n;k++) {
+        const x=p[0]+(q[0]-p[0])*k/n-dz*o,z=p[2]+(q[2]-p[2])*k/n+dx*o;
+        if (!near(x,z)) {last=null;continue;}
+        const g=w.groundAt(x,z,p[1]+(q[1]-p[1])*k/n+.45);
+        if (!g || g.provisional) {last=null;continue;}
+        if (g.surface==='deck') totals.deckMetres+=.5;
+        if (last && (g.surface==='deck') !== (last.surface==='deck') && Math.abs(g.y-last.y)>.07) add('deck-step',x,z,`${(g.y-last.y).toFixed(2)} m`,g.y);
+        last=g;
+      }
+    }
+  }
+  // B1. One building to a spot: two shells never fill the same box. B2. A shop front opens on paving, not on a bed or lawn.
+  const shells=tiles.flatMap(t=>t.meta.buildings?.structures ?? []).filter(s=>s.box && near(s.centre[0],s.centre[2]));
+  shells.forEach((a,i)=>{
+    for (let k=i+1;k<shells.length;k++) {
+      const b=shells[k],w2=Math.min(a.box[3],b.box[3])-Math.max(a.box[0],b.box[0]),d2=Math.min(a.box[5],b.box[5])-Math.max(a.box[2],b.box[2]);
+      if (w2<=0 || d2<=0) continue;
+      const A=(a.box[3]-a.box[0])*(a.box[5]-a.box[2]),B=(b.box[3]-b.box[0])*(b.box[5]-b.box[2]);
+      if (w2*d2>.9*Math.max(A,B) && Math.min(A,B)>200) add('building-twice',a.centre[0],a.centre[2],`${a.id} ${b.id}`,a.base);
+    }
+  });
+  for (const t of tiles) for (const f of t.meta.buildings?.frontage ?? []) if (f.kind==='mainstreet' && f.door && near(f.door.x,f.door.z)) {
+    totals.shopDoors=(totals.shopDoors ?? 0)+1;
+    const s=w.groundAt(f.door.x+f.door.dirX*1.6,f.door.z+f.door.dirZ*1.6)?.surface;
+    if (s==='ground') add('shop-on-grass',f.door.x,f.door.z,f.id,0);
   }
   const counts={};
   for (const f of faults) counts[f.rule]=(counts[f.rule] ?? 0)+1;

@@ -16,6 +16,7 @@ import {WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
 import {env} from '../../render/environment.js';
 import {STRIDE} from '../../core/packets.js';
 import {clamp,damp,smoothstep} from '../core/math.js';
+import {cascadesNow,innermost,perCascade} from '../../render/cascades.js';
 
 export {TYPES,SPECS};
 // in start, in end, out start, out end (metres from the camera)
@@ -101,8 +102,8 @@ export function vehicleMaterial(uniforms,band,{wheel=false}={}) {
 
 /** An instanced mesh that grows and carries paint and light attributes. */
 function instanced(parent,geometry,material,capacity,{paint=true,castShadow=false,receiveShadow=true}={}) {
-  let mesh=null,cap=0;
-  const make=n=>{
+  let mesh=null,cap=0,n=0;
+  const sorting={counts:[0,0,0],at:[],room:REACH-6},make=n=>{
     const old=mesh,g=geometry.clone();
     if (paint) {
       g.setAttribute('aPaint',new THREE.InstancedBufferAttribute(new Float32Array(n*3),3));
@@ -113,6 +114,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled=false;mesh.castShadow=castShadow;mesh.receiveShadow=receiveShadow;mesh.count=0;mesh.visible=false;
     mesh.name='fleet';
+    if (castShadow) perCascade(mesh,()=>sorting);
     cap=n;
     if (old) {
       mesh.instanceMatrix.array.set(old.instanceMatrix.array);
@@ -123,8 +125,8 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     parent.add(mesh);
   };
   make(capacity);
-  let n=0;
   return {
+    sorting,
     begin() {n=0;},
     push(matrix,car,wear=car.wear) {
       if (n>=cap) {mesh.count=n;make(cap*2);}
@@ -144,10 +146,13 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
       if (paint) {flag(mesh.geometry.attributes.aPaint,3);flag(mesh.geometry.attributes.aLights,4);flag(mesh.geometry.attributes.aWear,4);}
     },
     get count() {return n;},
+    get mesh() {return mesh;},
     dispose() {parent.remove(mesh);mesh.dispose();mesh.geometry.dispose();geometry.dispose();},
   };
 }
 
+// A car and how far a shadow map may move before it is drawn.
+const REACH=26,listsOf=t=>[t.near,t.mid,t.low,t.shadow];
 function contactTexture() {
   const n=64,data=new Uint8Array(n*n*4);
   for (let y=0;y<n;y++) for (let x=0;x<n;x++) {
@@ -162,9 +167,10 @@ function contactTexture() {
 
 const M4=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(0,0,0,'YXZ'),V=new THREE.Vector3(),ONE=new THREE.Vector3(1,1,1),W=new THREE.Matrix4(),S3=new THREE.Vector3();
 
-export function createFleet(scene,{scale=1}={}) {
+export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is the camera given to update() the one the picture is drawn with?
   const group=new THREE.Group();
   group.name='Vehicles';
+  group.matrixAutoUpdate=false;
   scene.add(group);
   const uniforms={uViewer:{value:new THREE.Vector3()},uTime:{value:0}};
   const bands=Object.fromEntries(Object.entries(BANDS).map(([k,b])=>[k,b.map((v,i)=>k==='low' && i>1?v:v<0?v:v*scale)]));
@@ -180,7 +186,7 @@ export function createFleet(scene,{scale=1}={}) {
       const low=g('low'),proxy=low.clone();
       proxy.scale(.95,.965,.975);proxy.translate(0,.02,0);
       tiers[type]={near:instanced(group,g('near'),materials.near,24),mid:instanced(group,g('mid'),materials.mid,48),low:instanced(group,low,materials.low,128),
-        shadow:instanced(group,proxy,proxyMaterial,64,{paint:false,castShadow:true,receiveShadow:false})};
+        shadow:instanced(group,proxy,proxyMaterial,64,{paint:false,castShadow:true,receiveShadow:false}),cast:[[],[],[],[]]};
     }
     const styleOf={};
     for (const type of TYPES) styleOf[SPECS[type].wheel]??=type;
@@ -197,7 +203,7 @@ export function createFleet(scene,{scale=1}={}) {
   };
   contactMaterial.customProgramCacheKey=()=>'game-contact';
   const contact=instanced(group,new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),contactMaterial,96,{paint:false,receiveShadow:false});
-  const cars=new Set();
+  const cars=new Set(),moving=new Set(),cells=new Map(); // all; those that may move; parked ones by cell
 
   const opened=new Map(),spins=new Float32Array(4);
   /** Parts for a vehicle whose door is open: body without it, the door, and where it hangs. */
@@ -218,9 +224,42 @@ export function createFleet(scene,{scale=1}={}) {
     const car={type,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,char:0,basePaint:paint};
     pose(car);
     cars.add(car);
+    moving.add(car);
     return car;
   }
-  const remove=car=>cars.delete(car);
+  function remove(car) {
+    const cell=car.cell;
+    if (cell) {
+      const i=cell.list.indexOf(car);
+      if (i>=0) {cell.list.splice(i,1);changes++;}
+      if (!cell.list.length) cells.delete(cell.key);
+      car.cell=null;
+    }
+    moving.delete(car);
+    return cars.delete(car);
+  }
+  const SIZE=48;
+  let changes=0;
+  /** A parked car goes to its cell: it will not move while it is there. */
+  function settle(car) {
+    const i=Math.floor(car.x/SIZE),j=Math.floor(car.z/SIZE),key=`${i},${j}`;
+    let cell=cells.get(key);
+    if (!cell) cells.set(key,cell={key,x:(i+.5)*SIZE,y:car.y,z:(j+.5)*SIZE,y0:car.y,y1:car.y,r:0,list:[]});
+    cell.y0=Math.min(cell.y0,car.y);cell.y1=Math.max(cell.y1,car.y);
+    cell.y=(cell.y0+cell.y1)/2;
+    cell.r=Math.hypot(SIZE*.7072+4,(cell.y1-cell.y0)/2+2);
+    cell.list.push(car);
+    car.cell=cell;
+    moving.delete(car);
+    changes++;
+  }
+  /** Parked cars within r of a point. */
+  function parkedNear(x,z,r,visit) {
+    for (let j=Math.floor((z-r)/SIZE);j<=Math.floor((z+r)/SIZE);j++) for (let i=Math.floor((x-r)/SIZE);i<=Math.floor((x+r)/SIZE);i++) {
+      const cell=cells.get(`${i},${j}`);
+      if (cell) for (const f of cell.list) if (f.fixed && (f.x-x)**2+(f.z-z)**2<r*r) visit(f);
+    }
+  }
   const taken=new Set(),spot=(x,z)=>`${Math.round(x*4)},${Math.round(z*4)}`;
   /** Make a parked car its own: it leaves its packet for good and does not come back with its tile. */
   function take(car) {
@@ -249,28 +288,25 @@ export function createFleet(scene,{scale=1}={}) {
   }
   function update(camera,dt,time=0) {
     if (!cars.size) {
-      if (built) for (const t of Object.values(tiers)) for (const l of Object.values(t)) {l.begin();l.end();}
+      if (built) for (const t of Object.values(tiers)) for (const l of listsOf(t)) {l.begin();l.end();}
       return;
     }
     if (!built) build();
+    camera.updateMatrixWorld();
     const vx=camera.matrixWorld.elements[12],vy=camera.matrixWorld.elements[13],vz=camera.matrixWorld.elements[14];
     uniforms.uViewer.value.set(vx,vy,vz);
+    const cone=coneOf(camera);
     uniforms.uTime.value=time%1000;
-    for (const t of Object.values(tiers)) for (const l of Object.values(t)) l.begin();
+    for (const t of Object.values(tiers)) {for (const l of listsOf(t)) l.begin();for (const c of t.cast) c.length=0;}
     for (const l of Object.values(wheels)) l.begin();
     for (const o of opened.values()) {o.body.begin();o.door.begin();}
     contact.begin();
-    const end=bands.low[3];
-    for (const car of cars) {
-      if (car.hidden) continue;
-      const d=Math.hypot(car.x-vx,car.y-vy,car.z-vz);
-      if (d>end) continue;
-      if (!car.fixed) {
-        pose(car);
-        const l=car.lights,p=car.lamps;
-        p[0]=damp(p[0],l.head,6,dt);p[1]=damp(p[1],l.brake,18,dt);p[2]=l.turn;p[3]=damp(p[3],l.reverse,10,dt);
-      }
+    const end=bands.low[3],full=bands.mid[3];
+    /** One car at distance d from the eye. map: the innermost shadow map that reaches it. seen: may it be in the picture? */
+    const show=(car,d,map,seen)=>{
       const t=tiers[car.type];
+      t.cast[map].push(car);
+      if (!seen) return;
       if (d<bands.near[3]) {
         if (car.door>.005) {
           const o=parts(car.type),h=o.hinge;
@@ -282,7 +318,6 @@ export function createFleet(scene,{scale=1}={}) {
       }
       if (d>bands.mid[0] && d<bands.mid[3]) t.mid.push(car.matrix,car);
       if (d>bands.low[0]) t.low.push(car.matrix,car);
-      t.shadow.push(car.matrix,car);
       if (d<CONTACT && !car.airborne) {
         const b=car.spec;
         M4.fromArray(car.matrix);
@@ -291,11 +326,51 @@ export function createFleet(scene,{scale=1}={}) {
         M4.multiply(W);
         contact.push(M4.elements,car);
       }
+    };
+    for (const car of moving) {
+      if (car.hidden) continue;
+      const dx=car.x-vx,dy=car.y-vy,dz=car.z-vz,d=Math.hypot(dx,dy,dz);
+      if (d>end) continue;
+      if (!car.fixed) {
+        pose(car);
+        const l=car.lights,p=car.lamps;
+        p[0]=damp(p[0],l.head,6,dt);p[1]=damp(p[1],l.brake,18,dt);p[2]=l.turn;p[3]=damp(p[3],l.reverse,10,dt);
+      }
+      show(car,d,innermost(car.x,car.y,car.z,REACH),!cone || inCone(cone,dx,dy,dz,d,6));
     }
-    for (const t of Object.values(tiers)) for (const l of Object.values(t)) l.end();
+    // Parked cars by the cell: most are far, behind, or outside every shadow map, and asked of once.
+    for (const cell of cells.values()) {
+      const dx=cell.x-vx,dy=cell.y-vy,dz=cell.z-vz,d=Math.hypot(dx,dy,dz);
+      if (d-cell.r>end) continue;
+      // A cell is in the picture unless all of it lies outside the cone about the view.
+      const seen=!cone || inCone(cone,dx,dy,dz,d,cell.r),map=innermost(cell.x,cell.y,cell.z,cell.r+REACH);
+      const plain=d-cell.r>full && d+cell.r<end;
+      for (const car of cell.list) {
+        if (car.hidden) continue;
+        const q=plain?d:Math.hypot(car.x-vx,car.y-vy,car.z-vz);
+        if (q<=end) show(car,q,map,seen && (plain || !cone || inCone(cone,car.x-vx,car.y-vy,car.z-vz,q,6)));
+      }
+    }
+    for (const t of Object.values(tiers)) {
+      const [a,b,c]=t.cast,{counts}=t.shadow.sorting;
+      for (const list of t.cast) for (const car of list) t.shadow.push(car.matrix,car);
+      counts[0]=a.length;counts[1]=a.length+b.length;counts[2]=a.length+b.length+c.length;
+      cascadesNow(t.shadow.sorting.at);
+      for (const l of listsOf(t)) l.end();
+    }
     for (const l of Object.values(wheels)) l.end();
     for (const o of opened.values()) {o.body.end();o.door.end();}
     contact.end();
+  }
+  // What stands well outside the picture is not drawn in it: the view's corners and a wide margin, so that no turn of the head shows it missing.
+  const inCone=(c,dx,dy,dz,d,r)=>d<r*1.2 || Math.acos(Math.max(-1,Math.min(1,(dx*c[0]+dy*c[1]+dz*c[2])/d)))-Math.asin(r/d)<c[3];
+  const ahead=[0,0,0,0];
+  function coneOf(camera) {
+    if (!cull() || !camera.fov) return null;
+    const e=camera.matrixWorld.elements,t=Math.tan(camera.fov*Math.PI/360),half=Math.atan(t*Math.hypot(1,camera.aspect))+.16;
+    if (half>1.45) return null;
+    ahead[0]=-e[8];ahead[1]=-e[9];ahead[2]=-e[10];ahead[3]=half;
+    return ahead;
   }
   function addPacket(packet) {
     const list=[];
@@ -306,17 +381,18 @@ export function createFleet(scene,{scale=1}={}) {
       // `extra` carries ground pitch in radians when the packet has it.
       if (d[o+11]) {car.pitch=d[o+11];pose(car);}
       car.parked=true;
+      settle(car);
       list.push(car);
     }
     return list;
   }
-  return {group,add,remove,update,addPacket,pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
+  return {group,add,remove,update,addPacket,parkedNear,get changes() {return changes;},pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
     removePacket(list) {list.forEach(remove);},
     counts() {return Object.fromEntries(Object.entries(tiers).map(([k,t])=>[k,[t.near.count,t.mid.count,t.low.count]]));},
     /** Blacken and wreck a vehicle for good. */
     wreck(car) {car.wear[3]=1;car.wear[0]=Math.max(car.wear[0],.45);car.wear[1]=Math.max(car.wear[1],.5);car.lights.head=car.lights.brake=car.lights.turn=car.lights.reverse=0;car.lamps.fill(0);car.wrecked=true;},
     dispose() {
-      for (const t of Object.values(tiers)) for (const l of Object.values(t)) l.dispose();
+      for (const t of Object.values(tiers)) for (const l of listsOf(t)) l.dispose();
       for (const l of Object.values(wheels)) l.dispose();
       for (const o of opened.values()) {o.body.dispose();o.door.dispose();}
       wheelMaterial.dispose();

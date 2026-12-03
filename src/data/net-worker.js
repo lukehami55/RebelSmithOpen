@@ -1,0 +1,184 @@
+// One worker talks to the services for all the others: see net.js.
+import {NetQueue,byName,laneOf} from './net-queue.js';
+
+const MEMORY=72e6,STORE='rebelsmith-ranges-1',KEEP=2600;
+const jobs=new Map(); // key -> job under way
+const clients=new Map(); // port -> Map(id -> {job,want})
+const memory=new Map();
+let memoryBytes=0;
+const stats={asked:0,sent:0,shared:0,memory:0,stored:0,bytes:0,failed:0,dropped:0,rested:0,hosts:{}};
+
+const queue=new NetQueue(send,{refuse(job) {stats.rested++;finish(job,{error:`${job.host} is not answering`});}});
+// Parts of files do not go in the browser's own cache reliably, so they are kept here.
+let store=null,held=new Set();
+const opened=(async()=>{
+  try {
+    store=await caches.open(STORE);
+    const keys=await store.keys();
+    held=new Set(keys.map(k=>k.url));
+    // Oldest first: what is over the limit goes.
+    for (const old of keys.slice(0,Math.max(0,keys.length-KEEP))) {held.delete(old.url);await store.delete(old);}
+  } catch {store=null;}
+})();
+const address=key=>`https://range.invalid/${encodeURIComponent(key)}`;
+const writing=[];
+let writer=false,broken=0;
+async function write() {
+  if (writer) return;
+  writer=true;
+  while (writing.length && store && broken<3) {
+    const [url,entry]=writing.shift();
+    try {
+      await store.put(url,new Response(entry.body,{headers:{'x-status':String(entry.status),'x-headers':JSON.stringify(entry.headers)}}));
+      held.add(url);
+    } catch {broken++;}
+  }
+  writing.length=0;
+  writer=false;
+}
+
+function remember(key,entry) {
+  const size=entry.body.byteLength;
+  if (size>12e6) return;
+  memory.set(key,entry);
+  memoryBytes+=size;
+  for (const [old,e] of memory) {
+    if (memoryBytes<=MEMORY) break;
+    memory.delete(old);
+    memoryBytes-=e.body.byteLength;
+  }
+}
+
+function answer(want,entry) {
+  clients.get(want.port)?.delete(want.id);
+  if (entry.error) {want.port.postMessage({id:want.id,error:entry.error});return;}
+  const body=entry.body.slice(0);
+  want.port.postMessage({id:want.id,status:entry.status,headers:entry.headers,body},[body]);
+}
+function finish(job,entry) {
+  if (jobs.get(job.key)===job) jobs.delete(job.key);
+  for (const want of job.wants) answer(want,entry);
+  job.wants.length=0;
+}
+
+// A refusal or a dropped line is asked again here, a little later each time, so that no caller has to take it for an answer.
+const TRIES=4,refused=status=>status>=500 || status===429 || status===408;
+function again(job,most=TRIES) {
+  job.tries=(job.tries ?? 0)+1;
+  // Another service to ask is no reason to drop this one at the first slip: the other may be worse.
+  if (job.tries>(job.elsewhere?Math.min(2,most):most) || !job.wants.length || queue.lane(job.host).health.down(performance.now())) return false;
+  job.sent=false;
+  stats.again=(stats.again ?? 0)+1;
+  setTimeout(()=>{
+    if (job.wants.length) queue.add(job);
+    else if (jobs.get(job.key)===job) jobs.delete(job.key);
+  },300*2**job.tries+Math.random()*200);
+  return true;
+}
+async function send(job) {
+  const host=stats.hosts[job.host] ??={sent:0,ms:0,wait:0,failed:0},lane=queue.lane(job.host),began=performance.now();
+  job.sent=true;job.sentAt=began;
+  for (const want of job.wants) want.port.postMessage({id:want.id,sent:true});
+  host.sent++;stats.sent++;host.wait+=began-job.at;
+  let entry;
+  try {
+    // The browser keeps refusals too: whatever is asked again is asked of the service itself.
+    const signal=AbortSignal.any([job.controller.signal,AbortSignal.timeout(job.limit)]);
+    const response=await fetch(byName(job.url),{signal,headers:job.range?{range:job.range}:{},cache:job.range?'no-store':job.tries?'reload':job.cache ?? (job.keep?'force-cache':'default')});
+    const body=await response.arrayBuffer();
+    entry={status:response.status,headers:[...response.headers],body};
+    stats.bytes+=body.byteLength;
+    if (refused(response.status)) {
+      host.error=`HTTP ${response.status}`;
+      lane.breaker.bad(performance.now());lane.health.bad(performance.now(),began);host.failed++;stats.failed++;
+      if (again(job)) {queue.done(job);return;}
+    } else {lane.breaker.ok();lane.health.ok(performance.now());}
+    if (response.ok && (job.keep || job.range || job.whole)) {
+      remember(job.key,entry);
+      if (job.range && job.keep && store && !held.has(address(job.key)) && writing.length<400) {writing.push([address(job.key),{...entry,body:body.slice(0)}]);write();}
+    }
+  } catch (error) {
+    if (job.controller.signal.aborted) {queue.done(job);if (jobs.get(job.key)===job) jobs.delete(job.key);return;}
+    lane.breaker.bad(performance.now());
+    lane.health.bad(performance.now(),began);
+    host.error=`${error.name} ${error.message}`;
+    host.failed++;stats.failed++;
+    if (again(job,error.name==='TimeoutError'?1:TRIES)) {queue.done(job);return;}
+    entry={error:error.name==='TimeoutError'?'TimeoutError':String(error.message ?? error)};
+  }
+  host.ms+=performance.now()-began;
+  queue.done(job);
+  finish(job,entry);
+}
+
+// Who is already waiting for an answer when a service turns out to be down is told too. The request itself goes on: its answer would be news.
+setInterval(()=>{
+  const now=performance.now();
+  for (const job of jobs.values()) if (job.sent && job.wants.length && now-job.sentAt>9000 && queue.lane(job.host).health.down(now)) finish(job,{error:`${job.host} is not answering`});
+  for (const lane of queue.lanes.values()) if (lane.waiting.length && lane.health.down(now)) queue.pump(lane);
+},1000);
+
+async function ask(port,{id,url,range,geo,rank,limit,keep,cache,whole,elsewhere}) {
+  stats.asked++;
+  const want={port,id,geo,rank},key=range?`${url}|${range}`:url,mine=clients.get(port);
+  if (cache!=='reload') {
+    const kept=memory.get(key);
+    if (kept) {
+      memory.delete(key);memory.set(key,kept);
+      stats.memory++;
+      answer(want,kept);
+      return;
+    }
+  }
+  let job=jobs.get(key);
+  if (job) stats.shared++;
+  else {
+    job={key,url,range,host:laneOf(url),limit,keep,cache,whole,elsewhere,wants:[],controller:new AbortController(),sent:false};
+    jobs.set(key,job);
+    job.wants.push(want);
+    mine.set(id,{job,want});
+    if (keep && range && cache!=='reload') {
+      await opened;
+      const found=held.has(address(key))?await store?.match(address(key)).catch(()=>null):null;
+      if (found) {
+        stats.stored++;
+        const entry={status:Number(found.headers.get('x-status')),headers:JSON.parse(found.headers.get('x-headers')),body:await found.arrayBuffer()};
+        remember(key,entry);
+        finish(job,entry);
+        return;
+      }
+      // Everyone who wanted it may have gone meanwhile.
+      if (!job.wants.length) {if (jobs.get(key)===job) jobs.delete(key);return;}
+    }
+    queue.add(job);
+    job.queued=true;
+    return;
+  }
+  job.wants.push(want);
+  mine.set(id,{job,want});
+  if (job.sent) port.postMessage({id,sent:true});
+}
+function cancel(port,id) {
+  const mine=clients.get(port),entry=mine?.get(id);
+  if (!entry) return;
+  mine.delete(id);
+  const {job,want}=entry,i=job.wants.indexOf(want);
+  if (i>=0) job.wants.splice(i,1);
+  if (job.wants.length) return;
+  if (queue.drop(job)) {stats.dropped++;if (jobs.get(job.key)===job) jobs.delete(job.key);return;}
+  // What cannot change is finished and kept: it is nearly always wanted again on the way back.
+  if (job.sent && !job.keep && !job.whole) {if (jobs.get(job.key)===job) jobs.delete(job.key);job.controller.abort();}
+}
+
+self.onmessage=({data})=>{
+  if (data.type==='client') {
+    clients.set(data.port,new Map());
+    data.port.onmessage=event=>{if (event.data.hint) queue.hint(event.data.hint,event.data.forGeo);else if (event.data.cancel) cancel(data.port,event.data.cancel);else ask(data.port,event.data);};
+  } else if (data.type==='player') queue.player=data.player;
+  else if (data.type==='open') {
+    for (const job of jobs.values()) if (!job.wants.length) job.controller.abort();
+    queue.hints.clear();
+    queue.origin=data.origin;queue.player={x:0,z:0,vx:0,vz:0};
+    for (const lane of queue.lanes.values()) {lane.breaker.ok();lane.health.ok(performance.now());}
+  } else if (data.type==='stats') postMessage({...stats,down:[...queue.lanes].filter(([,l])=>l.health.down(performance.now())).map(([host])=>host),waiting:[...queue.lanes].map(([host,l])=>[host,l.waiting.length,l.active,Math.round(Math.max(0,l.breaker.until-performance.now()))]),memoryBytes});
+};

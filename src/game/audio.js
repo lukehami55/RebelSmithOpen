@@ -3,12 +3,12 @@
 import {KINDS,engineLoop,hornLoop,oneShot,pink,rotorLoop} from './audio/synth.js';
 import {clamp,lerp,smoothstep} from './core/math.js';
 
-const GAIN={magOut:.5,magIn:.62,tap:.4,bolt:.62,draw:.34,holster:.32,door_open:.5,glass:.6,crumble:1.25,crackle:.5,thump:.8,timber:.7,zap:.5,rustle:.4,splash:.75,stroke:.4,shot:.62,dry:.4,reload:.42,rocket:.75,boom:1.15,incoming:.5,crash:.8,wood:.7,pole:.6,wall:.8,land:.75,ping:.3,thud:.3,stone:.35,hard:.34,grass:.36,gravel:.36,step_wood:.36,water:.4,door:.55,ignition:.6,body:.6,honk:.5,bump:.5,hiss:.3,tick:.3,confirm:.4,chirp1:.1,chirp2:.09,chirp3:.09};
+const GAIN={magOut:.5,magIn:.62,tap:.4,bolt:.62,draw:.34,holster:.32,door_open:.5,glass:.6,crumble:1.25,crackle:.5,thump:.8,timber:.7,zap:.5,rustle:.4,splash:.75,gasp:.5,stroke:.4,shot:.62,dry:.4,reload:.42,rocket:.75,boom:1.15,incoming:.5,crash:.8,wood:.7,pole:.6,wall:.8,land:.75,ping:.3,thud:.3,stone:.35,hard:.34,grass:.36,gravel:.36,step_wood:.36,water:.4,door:.55,ignition:.6,body:.6,honk:.5,bump:.5,hiss:.3,tick:.3,confirm:.4,chirp1:.1,chirp2:.09,chirp3:.09};
 const VOICE={four:[1.5,.62,.8],six:[1.22,.72,.9],eight:[1,1,1],diesel:[.52,.95,.55]}; // pitch, level, brightness
 const REACH={glass:170,crumble:950,crackle:75,thump:190,timber:150,zap:90,rustle:40,splash:130,door_open:30,shot:260,boom:900,rocket:320,incoming:700,crash:190,wood:150,pole:150,wall:170,honk:130,ping:70,thud:60,stone:60,body:60};
 
 export function createAudio({enabled=true,master=.8}={}) {
-  let ctx=null,N=null,muted=!enabled,paused=false,level=master;
+  let ctx=null,N=null,under=0,muted=!enabled,paused=false,level=master;
   const buffers=new Map(),listener={x:0,y:0,z:0,fx:0,fz:1},voices=new Set();
   let birdAt=2,surfaceName='road',engineOn=false,startUp=0;
   const buffer=(key,make)=>{
@@ -18,10 +18,10 @@ export function createAudio({enabled=true,master=.8}={}) {
   function loop(buf,dest) {const s=ctx.createBufferSource();s.buffer=buf;s.loop=true;const g=ctx.createGain();g.gain.value=0;s.connect(g);g.connect(dest);s.start(0,Math.random()*buf.duration);return {s,g};}
   const filter=(type,f,q=.7)=>{const b=ctx.createBiquadFilter();b.type=type;b.frequency.value=f;b.Q.value=q;return b;};
   function build() {
-    const out=ctx.createGain(),comp=ctx.createDynamicsCompressor(),limit=ctx.createDynamicsCompressor(),game=ctx.createGain();
+    const out=ctx.createGain(),comp=ctx.createDynamicsCompressor(),limit=ctx.createDynamicsCompressor(),game=ctx.createGain(),muffle=filter('lowpass',20000,.4);
     comp.threshold.value=-18;comp.ratio.value=2.4;comp.attack.value=.015;comp.release.value=.25;
     limit.threshold.value=-3;limit.knee.value=0;limit.ratio.value=20;limit.attack.value=.002;limit.release.value=.1;
-    game.connect(comp).connect(limit).connect(out).connect(ctx.destination);
+    game.connect(muffle).connect(comp).connect(limit).connect(out).connect(ctx.destination);
     out.gain.value=0;
     const rate=ctx.sampleRate,noise=buffer('pink',()=>pink(rate,7.3));
     // Engine: overrun and load layers through a shared cabin filter, plus a sub layer.
@@ -53,7 +53,7 @@ export function createAudio({enabled=true,master=.8}={}) {
     breezeF.connect(game);
     const townF=filter('lowpass',150,.5),town=loop(noise,townF);
     townF.connect(game);
-    N={out,game,eng,tone,on,off,intakeF,intakeSrc,whistleF,whistle,tyreF,roll,grit,sq1,sq2,squeal,windF,wind,nitroF,nitro,rotorF,rotor,horn,breeze,town};
+    N={muffle,out,game,eng,tone,on,off,intakeF,intakeSrc,whistleF,whistle,tyreF,roll,grit,sq1,sq2,squeal,windF,wind,nitroF,nitro,rotorF,rotor,horn,breeze,town};
     apply();
   }
   const set=(param,v,t=.06)=>param.setTargetAtTime(v,ctx.currentTime,t);
@@ -148,6 +148,8 @@ export function createAudio({enabled=true,master=.8}={}) {
     setMuted(v) {muted=v;apply();},
     toggleMute() {muted=!muted;if (!muted) unlock();apply();return muted;},
     setPaused(v) {paused=v;apply();},
+    /** 0 in air, 1 under water: everything dull and close. */
+    setUnder(v) {if (!N || v===under) return;under=v;set(N.muffle.frequency,v?420:20000,v?.04:.09);},
     setLevel(v) {level=clamp(v,0,1);apply();},
     get running() {return ctx?.state==='running';},
     dispose() {worker?.terminate();ctx?.close().catch(()=>{});ctx=null;N=null;},

@@ -69,6 +69,13 @@ export function createContext(tile) {
     if (q==null || q>level+.075 || !im.color(x,z,c)) return false;
     return (Math.max(...c)-Math.min(...c))/Math.max(30,Math.max(...c))<.22;
   };
+  /** Green in infrared, against what the streets here measure: true, false, or null without a picture. */
+  const vegAt=(x,z)=>{
+    if (!tile.imagery?.ndvi) return null;
+    pavedAt(x,z);
+    const q=tile.imagery.ndvi(x,z);
+    return q==null?null:q>level+.14;
+  };
   const inParking=(x,z)=>parking.some(p=>x>p.box[0] && z>p.box[1] && x<p.box[2] && z<p.box[3] && inside(x,z,p.outer));
 
   /** Nearest public road and a list of nearby ones with their closest points. */
@@ -87,7 +94,7 @@ export function createContext(tile) {
     for (const road of nearR(x,z,r)) if (aisle(road) && overlaps(road.box,[box[0]-reach,box[1]-reach,box[2]+reach,box[3]+reach])) out.push(road);
     return out;
   }
-  return {buildings,nearBuildings:(x,z,r)=>nearB(x,z,r),roadsNear,aislesNear,zoneAt,inParking,pavedAt,parking,green};
+  return {buildings,nearBuildings:(x,z,r)=>nearB(x,z,r),roadsNear,aislesNear,zoneAt,inParking,pavedAt,vegAt,parking,green};
 }
 
 /** Share of a lot or aisle in front of each of four sides of a rectangle in frame f. A deep apron of pavement in the picture counts where nothing is mapped. */

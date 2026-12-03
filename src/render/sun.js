@@ -2,6 +2,7 @@
 // light space and keeps a fixed size, so shadow edges never swim. The two outer
 // maps are redrawn only when their box steps, with identical texels.
 import * as THREE from 'three';
+import {setCascades,turned} from './cascades.js';
 
 const LEVELS={
   low:[[34,1024],[130,1024],[420,1024]],
@@ -30,8 +31,9 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
     light.shadow.autoUpdate=false;
     light.shadow.needsUpdate=true;
     scene.add(light,light.target);
-    return {light,half,size,texel:half*2/size,x:NaN,y:NaN,w:NaN};
+    return {light,half,size,texel:half*2/size,x:NaN,y:NaN,w:NaN,again:0};
   });
+  setCascades(cascades,right,top);
   const p=new THREE.Vector3();
   return {
     cascades,direction,
@@ -44,6 +46,7 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
         if (i===0) c.light.intensity=strength;
         c.x=c.y=c.w=NaN;
       }
+      turned();
     },
     /** Focus is the player; casters changed forces a redraw of every map. */
     update(focus,forward,dirty=false) {
@@ -53,7 +56,10 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
         const step=c.texel*(i===0?1:i===1?8:32);
         const x=Math.round(p.dot(right)/step)*step,y=Math.round(p.dot(top)/step)*step,w=Math.round(p.dot(direction)/24)*24;
         const moved=x!==c.x || y!==c.y || w!==c.w;
-        if (!moved && !dirty && i>0) return;
+        // After a leap the casters are sorted anew over the next frames: those maps are drawn again when they have been.
+        if (!(Math.hypot(x-c.x,y-c.y)<step*1.6)) c.again=3;
+        if (!moved && !dirty && i>0 && !c.again) return;
+        if (c.again) c.again--;
         Object.assign(c,{x,y,w});
         c.light.target.position.set(0,0,0).addScaledVector(right,x).addScaledVector(top,y).addScaledVector(direction,w);
         c.light.position.copy(c.light.target.position).addScaledVector(direction,c.half+450);

@@ -9,7 +9,7 @@ export const WALK=2.0,JOG=4.1,SPRINT=6.6,AIM=1.7,RADIUS=.3,HEIGHT=1.8,STEP_UP=.4
 const hit={depth:0,nx:0,nz:0,px:0,pz:0};
 
 export function createWalker(world) {
-  const s={x:0,y:0,z:0,vx:0,vy:0,vz:0,grounded:true,airTime:0,sprinting:false,aiming:false,phase:0,time:0,landing:0,surface:'ground',steps:0,landed:0,coyote:0,queued:0,speed:0,pushed:0,swimming:false,wade:0,splash:0,waterY:0,recovered:0};
+  const s={x:0,y:0,z:0,vx:0,vy:0,vz:0,grounded:true,airTime:0,sprinting:false,aiming:false,phase:0,time:0,landing:0,surface:'ground',steps:0,landed:0,coyote:0,queued:0,speed:0,pushed:0,lag:0,swimming:false,wade:0,splash:0,waterY:0,recovered:0};
   let floorY=0,smoothY=0,lastHalf=0;
 
   const ground=(x,z,y)=>(world.floorAt ?? world.groundAt)(x,z,y);
@@ -27,17 +27,31 @@ export function createWalker(world) {
     return floor;
   }
   const floor={y:0,surface:'ground',nx:0,ny:1,nz:0};
+  let ride=null;
+  /** Height of what one can stand on of a vehicle or boat at a point: deck, bonnet, roof; null beside it. */
+  function deckOf(b,x,z) {
+    if (b.r) return null;
+    const c=Math.cos(b.yaw),sn=Math.sin(b.yaw),dx=x-b.x,dz=z-b.z,lx=dx*c-dz*sn,lz=dx*sn+dz*c;
+    if (Math.abs(lx)>b.width/2+.12 || Math.abs(lz)>b.length/2+.12) return null;
+    if (b.deck!==undefined) return b.deck;
+    if (b.kind==='swimmer') return null;
+    const h=b.height ?? 1.45;
+    if (h>2.4) return b.y+h;
+    return Math.abs(lx)<b.width*.42 && lz<b.length*.23 && lz>-b.length*.39?b.y+h:b.y+h*.62;
+  }
 
   function place(x,z,y=null) {
     const g=ground(x,z,y===null?undefined:y+1);
-    Object.assign(s,{x,z,y:g?g.y:y ?? 0,vx:0,vy:0,vz:0,grounded:true,airTime:0,landing:0});
+    Object.assign(s,{lag:0,x,z,y:g?g.y:y ?? 0,vx:0,vy:0,vz:0,grounded:true,airTime:0,landing:0});
     floorY=smoothY=s.y;
   }
   /** input: {moveX,moveY,sprint,jump,aim}; yaw of the view; bodies: vehicles as {x,y,z,yaw,length,width,vx,vz}. */
   function update(dt,input,yaw,bodies=[]) {
     s.time+=dt;
     const steps=Math.max(1,Math.ceil(dt/(1/90)));
+    const x0=s.x,y0=s.y,z0=s.z;
     for (let i=0;i<steps;i++) sub(dt/steps,input,yaw,bodies,i===0);
+    drawn(x0,y0,z0);
     // Foot cadence from distance, so feet match the ground.
     s.speed=Math.hypot(s.vx,s.vz);
     const before=s.phase;
@@ -47,6 +61,34 @@ export function createWalker(world) {
     lastHalf=half;
     void before;
     s.landing=damp(s.landing,0,7,dt);
+    s.lag=Math.abs(s.lag ?? 0)<.004?0:damp(s.lag,0,5,dt);
+  }
+  const BODY=m=>!/^(bldgDetail|bldgSign|recFabric)/.test(m);
+  /** What has no collider of its own still has the triangles one sees: rails, parapets, panels, lining of tunnels. */
+  function drawn(x0,y0,z0) {
+    if (!world.raycast || !world.solids?.indexed(x0,z0)) return;
+    for (let pass=0;pass<2;pass++) {
+      const dx=s.x-x0,dz=s.z-z0,d=Math.hypot(dx,dz);
+      if (d<1e-4 || d>3) return;
+      const ux=dx/d,uz=dz/d;
+      let hitAt=null;
+      for (const h of [.72,1.3]) {
+        const t=world.raycast(x0,Math.max(y0,s.y)+h,z0,ux,0,uz,d+.2,{posts:false,ground:false,sheer:false,only:BODY});
+        if (t?.triangle && Math.abs(t.ny)<.7 && (!hitAt || t.t<hitAt.t) && outward(t,ux,uz)) hitAt=t;
+      }
+      if (!hitAt) return;
+      const l=Math.hypot(hitAt.nx,hitAt.nz) || 1,nx=hitAt.nx/l,nz=hitAt.nz/l,go=Math.max(0,hitAt.t-.2),px=x0+ux*go,pz=z0+uz*go,rx=s.x-px,rz=s.z-pz,into=rx*nx+rz*nz;
+      s.x=px+rx-nx*Math.min(0,into);s.z=pz+rz-nz*Math.min(0,into);
+      const vn=s.vx*nx+s.vz*nz;
+      if (vn<0) {s.vx-=vn*nx;s.vz-=vn*nz;}
+    }
+  }
+  /** Met from outside: who is already within something may walk out of it. */
+  function outward(t,ux,uz) {
+    const p=t.mesh?.position,ix=t.mesh?.index;
+    if (!p || t.tri<0) return true;
+    const a=ix[t.tri*3]*3,b=ix[t.tri*3+1]*3,c=ix[t.tri*3+2]*3,ay=p[b+1]-p[a+1],az=p[b+2]-p[a+2],ax=p[b]-p[a],bx=p[c]-p[a],by=p[c+1]-p[a+1],bz=p[c+2]-p[a+2];
+    return (ay*bz-az*by)*ux+(ax*by-ay*bx)*uz<0;
   }
   function sub(dt,input,yaw,bodies,first) {
     const near=world.colliders(s.x,s.z,2.2) ?? [];
@@ -76,10 +118,13 @@ export function createWalker(world) {
       if (c.gone || c.kind==='car' || c.y1<=s.y+STEP_UP || c.y0>s.y+HEIGHT) continue;
       if (discOverlap(c,s.x,s.z,RADIUS,hit)) push(hit,0,0);
     }
+    ride=null;
     for (const b of bodies) {
-      if (Math.abs(b.y-s.y)>1.6) continue;
+      if (b.y-s.y>1.6 || s.y-b.y>(b.height ?? 1.5)+1) continue;
+      const deck=deckOf(b,s.x,s.z,s.y);
+      if (deck!==null && s.y>=deck-STEP_UP) {if (!ride || deck>ride.deck) ride={b,deck};continue;} // on it, not against it
       const dx=s.x-b.x,dz=s.z-b.z;
-      if (dx*dx+dz*dz>(b.length/2+1)**2) continue;
+      if (dx*dx+dz*dz>(b.length/2+1)**2 || s.y>b.y+(b.height ?? 1.5)) continue;
       const c=Math.cos(b.yaw),sn=Math.sin(b.yaw),lx=dx*c-dz*sn,lz=dx*sn+dz*c,hx=b.width/2,hz=b.length/2;
       const qx=clamp(lx,-hx,hx),qz=clamp(lz,-hz,hz);
       let ox=lx-qx,oz=lz-qz,d=Math.hypot(ox,oz);
@@ -96,6 +141,10 @@ export function createWalker(world) {
     // Floor.
     const f=floorAt(s.x,s.z,Math.max(s.y,before),near);
     if (!f) {s.x=bx;s.z=bz;s.vy=0;return;}
+    if (ride && ride.deck>f.y) { // carried by what is stood on
+      f.y=ride.deck;f.surface='path';f.nx=f.nz=0;f.ny=1;
+      if (s.grounded || s.y<=f.y+.05) {const r=ride.b,ex=s.x-r.x,ez=s.z-r.z;s.x+=((r.vx || 0)+(r.wy || 0)*ez)*dt;s.z+=((r.vz || 0)-(r.wy || 0)*ex)*dt;}
+    }
     s.surface=f.surface;
     if (f.y>s.y+1.6) {s.y=f.y;s.vy=0;s.grounded=true;s.recovered++;} // under every surface
     if (water(dt,f)) return;

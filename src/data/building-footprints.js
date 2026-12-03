@@ -1,4 +1,4 @@
-import {contains,extent,insidePolygon,overlaps,toWorld} from './geography.js';
+import {contains,extent,insidePolygon,overlaps,reaches,toWorld} from './geography.js';
 import {open,polygonRegion,subtract,toPolygons,fromRing,union} from '../gen/ground/clip.js';
 
 const flag=value=>value===true || value===1 || /^(true|yes|1)$/i.test(value ?? '');
@@ -15,7 +15,18 @@ const footprintArea=ring=>Math.abs(ring.reduce((sum,[x,z],i)=>{
 const netArea=f=>Math.max(.25,f.area-(f.holes ?? []).reduce((s,h)=>s+footprintArea(h),0));
 const centerOf=([w,n,e,s])=>[(w+e)*.5,(n+s)*.5];
 
+// The same two outlines are compared for every tile they reach.
+const compared=new Map();
 function sharedArea(a,b) {
+  if (a.id==null || b.id==null || !a.source || !b.source) return measureShared(a,b);
+  const key=`${a.source}${a.id}/${a.area}/${a.box[0]}|${b.source}${b.id}/${b.area}/${b.box[0]}`,held=compared.get(key);
+  if (held!==undefined) return held;
+  const value=measureShared(a,b);
+  if (compared.size>40000) compared.clear();
+  compared.set(key,value);
+  return value;
+}
+function measureShared(a,b) {
   const w=Math.max(a.box[0],b.box[0]), n=Math.max(a.box[1],b.box[1]);
   const e=Math.min(a.box[2],b.box[2]), s=Math.min(a.box[3],b.box[3]);
   if (w>=e || n>=s || (e-w)*(s-n)<Math.min(netArea(a),netArea(b))*.56) return 0;
@@ -99,7 +110,7 @@ function tileFootprints(tiles,layer,source,bounds,origin) {
   for (const tile of tiles) for (const f of tile[layer] ?? []) {
     if (f.type!==3) continue;
     const t=f.tags;
-    if (flag(t.is_underground) || t.location==='underground') continue;
+    if (!reaches(f,bounds,origin,35) || flag(t.is_underground) || t.location==='underground') continue;
     for (const p of f.geom) {
       const project=ring=>ring.map(([lat,lon])=>toWorld(lat,lon,origin));
       const outer=project(p.outer);
@@ -229,10 +240,13 @@ export function selectBuildings(overture,open,bounds,origin,{touching=false}={})
   const owned=feature=>touching?overlaps(feature.box,bounds):contains(bounds,...centerOf(feature.box));
   let merged=0;
   for (const candidates of [primary,fallback]) {
-    for (const feature of candidates.sort((a,b)=>b.area-a.area)) {
+    // Of two records of one outline the one that says more stays: its courts, its parts, its height.
+    const size=f=>Math.round(Math.log(f.area+1)*40),says=f=>(f.holes?.length?4:0)+(f.parts?.length?2:0)+Number(f.height>0);
+    for (const feature of candidates.sort((a,b)=>size(b)-size(a) || says(b)-says(a) || b.area-a.area || (a.id<b.id?-1:1))) {
       const duplicate=[...index.near(feature.box)].some(other=>{
-        if (feature.source==='Overture' && other.id!==feature.id) return false;
         if (!overlaps(feature.box,other.box)) return false;
+        // Two records of one building: its way and the relation that holds it.
+        if (feature.source==='Overture' && other.id!==feature.id) return feature.area>other.area*.85 && other.area>feature.area*.85 && sharedArea(feature,other)>=Math.min(netArea(feature),netArea(other))*.93;
         const shared=sharedArea(feature,other);
         return shared>=Math.min(netArea(feature),netArea(other))*(feature.source==='OpenFreeMap' ? .69 : .81);
       });

@@ -7,6 +7,7 @@ import {patch,ridge} from './evidence.js';
 import {layoutEvidence,paintedRectangles} from './field-lines.js';
 import {lightness} from './palette.js';
 import {makeField,soccerFormat} from './read-field.js';
+import {oncePerPicture,pixelReader} from '../ground/pixels.js';
 
 const STEP=32,REACH=66,ANGLES=90,LOOK=44,FINE=.64;
 const GRASS=/^(park|recreation_ground|village_green|school|college|university|schoolyard|stadium|sports_centre)$/;
@@ -21,10 +22,14 @@ function openGround(tile) {
 
 /** Thin bright marks on grass, read once per world-fixed cell: windows overlap many times. */
 function brightMarks(tile) {
-  const cells=new Map(),n=Math.round(STEP/FINE),c=[0,0,0];
+  const n=Math.round(STEP/FINE),c=[0,0,0],px=pixelReader(tile.imagery),cells=new Map();
   const read=(ci,cj)=>{
     const o=3,side=n+2*o,lum=new Float32Array(side*side),out=[];
-    for (let j=0;j<side;j++) for (let i=0;i<side;i++) lum[j*side+i]=tile.imagery.color(ci*STEP+(i-o+.5)*FINE,cj*STEP+(j-o+.5)*FINE,c)?lightness(c):NaN;
+    for (let j=0;j<side;j++) for (let i=0;i<side;i++) {
+      if (!px.colour(ci*STEP+(i-o+.5)*FINE,cj*STEP+(j-o+.5)*FINE)) {lum[j*side+i]=NaN;continue;}
+      c[0]=px.r;c[1]=px.g;c[2]=px.b;
+      lum[j*side+i]=lightness(c);
+    }
     let rough=0,sum=0;
     for (let j=o;j<n+o;j++) for (let i=o;i<n+o;i+=3) {const k=j*side+i;rough+=Math.abs(lum[k]-lum[k+2]);sum+=lum[k];}
     // Crowns and meadow are all texture: marks there mean nothing.
@@ -37,7 +42,7 @@ function brightMarks(tile) {
   };
   return (ci,cj)=>{
     const key=`${ci},${cj}`;
-    if (!cells.has(key)) cells.set(key,read(ci,cj));
+    if (!cells.has(key)) cells.set(key,oncePerPicture(tile.imagery,`marks ${key}`,[ci*STEP-3,cj*STEP-3,ci*STEP+STEP+3,cj*STEP+STEP+3],()=>read(ci,cj)));
     return cells.get(key);
   };
 }
@@ -64,10 +69,10 @@ export function lineDirections(marks,reach) {
 }
 
 /** -> fields [{...makeField, found:true}] */
-export function findFields(tile) {
+export function findFields(tile,reach=REACH) {
   const open=tile.imagery && openGround(tile);
   if (!open) return [];
-  const [w,n,e,s]=tile.bounds.map((v,i)=>i<2?v-REACH:v+REACH),out=[],marksAt=brightMarks(tile);
+  const [w,n,e,s]=tile.bounds.map((v,i)=>i<2?v-reach:v+reach),out=[],marksAt=brightMarks(tile);
   const probes=[[0,0],[14,0],[-14,0],[0,14],[0,-14],[20,20],[-20,20],[20,-20],[-20,-20],[27,0],[-27,0],[0,27],[0,-27]];
   for (let j=Math.ceil(n/STEP);j*STEP<s;j++) for (let i=Math.ceil(w/STEP);i*STEP<e;i++) {
     const x=i*STEP,z=j*STEP;
@@ -75,12 +80,15 @@ export function findFields(tile) {
     for (const [a,b] of probes) if (open(x+a,z+b) && grassy(tile,x+a,z+b)) grass++;
     if (grass<9) continue;
     if (![[-1,-1],[0,-1],[-1,0],[0,0]].every(([a,b])=>marksAt(i+a,j+b).mown)) continue;
-    const marks=[];
-    for (let b=-2;b<2;b++) for (let a=-2;a<2;a++) {
-      const list=marksAt(i+a,j+b);
-      for (let k=0;k<list.length;k+=3) if (Math.abs(list[k]-x)<LOOK && Math.abs(list[k+1]-z)<LOOK) marks.push(list[k]-x,list[k+1]-z,list[k+2]);
-    }
-    for (const {angle,score} of lineDirections(marks,LOOK)) {
+    const ways=oncePerPicture(tile.imagery,`ways ${i},${j}`,[x-68,z-68,x+68,z+68],()=>{
+      const marks=[];
+      for (let b=-2;b<2;b++) for (let a=-2;a<2;a++) {
+        const list=marksAt(i+a,j+b);
+        for (let k=0;k<list.length;k+=3) if (Math.abs(list[k]-x)<LOOK && Math.abs(list[k+1]-z)<LOOK) marks.push(list[k]-x,list[k+1]-z,list[k+2]);
+      }
+      return lineDirections(marks,LOOK);
+    });
+    for (const {angle,score} of ways) {
       if (score<1.9) continue;
       const f=makeFrame(x,z,Math.cos(angle),Math.sin(angle),REACH,REACH);
       const good=[];
@@ -125,8 +133,8 @@ function confirm(tile,f,open) {
   if (rough/p.n>q(.5)*.085 || grass<p.n*.92 || inside<p.n*.93 || q(.04)<q(.5)*.62) return null;
   const e=layoutEvidence(tile,f,soccerFormat(f.hu*2).circle);
   // The smaller the outline, the plainer it has to be.
-  const small=f.hu<20;
-  if (e.weak<(small?3:2) || e.border<(small?4.2:2.8)) return null;
+  const small=f.hu<27;
+  if (e.weak<(small?3.2:2) || e.border<(small?6:2.8) || small && e.mid<3) return null;
   // A painted side is unbroken, with turf hard against both edges of it. Kerbs, paths and fence lines are not.
   for (const [a,b] of [[[-1,-1],[1,-1]],[[-1,1],[1,1]],[[-1,-1],[-1,1]],[[1,-1],[1,1]]]) {
     let line=0,turf=0,total=0;

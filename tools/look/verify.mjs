@@ -12,6 +12,7 @@ import {resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {arg,flag,launch,openGame} from './lib.mjs';
 import {auditPage} from './audit-page.js';
+import {clashes} from './clash-rules.js';
 import {FORM_SIZE} from '../../src/gen/vegetation/species.js';
 
 const out=resolve(arg('out','work/verify'));
@@ -104,7 +105,7 @@ for (const [name,site] of Object.entries(picked)) {
       entry.air=JSON.parse(result.trim().split('\n').at(-1));
     }
     if (does('rules')) {
-      const audit=await page.evaluate(`(${auditPage.toString()})(${Number(arg('radius','420'))})`);
+      const audit=await page.evaluate(`(${auditPage.toString()})(${Number(arg('radius','420'))},${JSON.stringify(clashes.toString())},${JSON.stringify(FORM_SIZE)})`);
       entry.rules=audit.counts;entry.totals=audit.totals;
       await writeFile(resolve(out,`${name}-faults.json`),JSON.stringify(audit.faults));
       // One close view per rule, at the fault nearest the middle.

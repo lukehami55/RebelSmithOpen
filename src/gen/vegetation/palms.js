@@ -21,7 +21,7 @@ export function featherPalm(spec,detail) {
   for (let k=0;k<n;k++) {
     const t=(k+.5)/n,a=k*2.39996,rise=1.3-1.75*t,l=R*(1.2-.1*t)*(.92+.16*random()),out=[Math.cos(a),0,Math.sin(a)],side=[-out[2],0,out[0]];
     // Each frond arches over: two half-width strips folded along the midrib.
-    const pts=[];
+    const pts=[],root=add(top,out,.03+.05*t);
     for (let i=0;i<=segments;i++) {
       const s=i/segments,bend=rise-1.55*s*s*(.6+.4*t),h=l*s*Math.max(.25,Math.cos(bend*.55)),y=l*(Math.sin(rise)*s-(.38+.42*t)*s*s);
       pts.push([top[0]+out[0]*h,top[1]+y,top[2]+out[2]*h]);
@@ -31,7 +31,7 @@ export function featherPalm(spec,detail) {
       const rows=pts.map((p,i)=>{
         const v=i/segments,edge=add(add(p,side,s*w),[0,-w*(.25+.3*t),0]);
         const A=light(p),B=light(edge);
-        return [shape.vertex(p,A.normal,.5,1-v*.97,LAYER.frond,A.ao,.3+.6*v,1),shape.vertex(edge,norm(add(B.normal,side,s*.3)),s<0?.02:.98,1-v*.97,LAYER.frond,B.ao,.35+.6*v,1)];
+        return [shape.vertex(p,A.normal,.5,1-v*.97,LAYER.frond,A.ao,.3+.6*v,1,root,1),shape.vertex(edge,norm(add(B.normal,side,s*.3)),s<0?.02:.98,1-v*.97,LAYER.frond,B.ao,.35+.6*v,1,root,1)];
       });
       for (let i=0;i<segments;i++) shape.quadIndex(rows[i][0],rows[i][1],rows[i+1][1],rows[i+1][0]);
     }
@@ -117,7 +117,7 @@ export function lump({r,h,seed,rough=.2,ribs=0,leaf=0},rows,cols) {
     for (let i=0;i<=cols;i++) {
       const a=i/cols*Math.PI*2,k=1+rough*(.5*Math.sin(a*2+off[0]+p*2)+.3*Math.sin(a*3+off[1]-p*3)+.2*Math.sin(a*5+off[2]+p*5))+(ribs?.09*Math.cos(a*ribs):0);
       const d=[Math.cos(a)*Math.sin(p),Math.cos(p),Math.sin(a)*Math.sin(p)];
-      row.push(shape.vertex([d[0]*r*k,d[1]*h*k,d[2]*r*k],norm([d[0]/r,d[1]/h,d[2]/r]),i/cols*2,j/rows,leaf?LAYER.solid:LAYER.barkSmooth,.6+.4*clamp(d[1]+.4,0,1),0,leaf));
+      row.push(shape.vertex([d[0]*r*k,d[1]*h*k,d[2]*r*k],norm([d[0]/r,d[1]/h,d[2]/r]),i/cols*2,j/rows,leaf?LAYER.solid:LAYER.barkSmooth,.6+.4*clamp(d[1]+.4,0,1),0,leaf,[0,h*.2,0],.75));
     }
     ids.push(row);
   }

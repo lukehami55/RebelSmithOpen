@@ -66,6 +66,7 @@ export function touchingTriangles(packet,box,from=null) {
 export function collapse(packet,triangles) {
   if (!triangles.length) return null;
   const ix=packet.index;
+  packet.touched=true; // close detail that was changed is not folded away again
   let lo=Infinity,hi=-1;
   for (const t of triangles) {ix[t*3+1]=ix[t*3+2]=ix[t*3];lo=Math.min(lo,t*3);hi=Math.max(hi,t*3+3);}
   return [lo,hi];
@@ -100,9 +101,10 @@ export function merge(pieces) {
 /** Cut a loose piece by a convex solid, planes [nx,ny,nz,d] with inside n.p<=d: {inside, outside}. */
 export function cut(piece,planes) {
   const {stride:S,data,count}=piece,inside=[],outside=[],side=(v,p)=>v[0]*p[0]+v[1]*p[1]+v[2]*p[2]-p[3];
-  const fan=(poly,out)=>{for (let k=1;k<poly.length-1;k++) out.push(...poly[0],...poly[k],...poly[k+1]);};
+  const fan=(poly,out)=>{for (let k=1;k<poly.length-1;k++) for (const v of [poly[0],poly[k],poly[k+1]]) for (let i=0;i<S;i++) out.push(v[i]);};
   for (let t=0;t<count;t+=3) {
     let poly=[0,1,2].map(k=>Array.from(data.subarray((t+k)*S,(t+k+1)*S)));
+    if (planes.some(p=>side(poly[0],p)>=-1e-6 && side(poly[1],p)>=-1e-6 && side(poly[2],p)>=-1e-6)) {fan(poly,outside);continue;}
     for (const p of planes) {
       const d=poly.map(v=>side(v,p));
       if (d.every(v=>v<=1e-6)) continue;

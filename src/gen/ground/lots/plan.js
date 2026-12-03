@@ -6,14 +6,17 @@ import {insidePolygon,overlaps} from '../../../data/geography.js';
 import {hashPoint} from '../../../core/rng.js';
 import {isMinor} from '../../roads/network.js';
 import {DEPTH} from './rows.js';
-import {Bins,StallSet,collide,corners} from './stalls.js';
-import {guessAisles,guessLots,guessPartners,guessWalls} from './guess.js';
+import {Bins,StallSet,collide,comesNear,corners} from './stalls.js';
+import {guessAisles,guessEdges,guessLots,guessPartners,guessWalls} from './guess.js';
 import {readEvidence} from '../evidence.js';
 import {dressForecourt,dressLane,planService} from './service.js';
 import {planExits,planFireLanes} from './marks.js';
+import {extendRows,pairRows} from './lay.js';
 
 export const PITCH=2.75,AISLE=7.2;
 const CLEAR=5;
+/** Math.hypot(...)<r, with the root left out where it is plain. */
+const within=(p,x,z,r)=>{const dx=p.x-x,dz=p.z-z,d=dx*dx+dz*dz;return d<r*r*.999999 || d<r*r*1.000001 && Math.hypot(dx,dz)<r;};
 
 /** Plans one window. blocked(x,z): through roads, buildings, water. paved(x,z): lot pavement. */
 export function planLots(tile,network,blocked,paved) {
@@ -27,7 +30,7 @@ export function planLots(tile,network,blocked,paved) {
   for (const l of service.lanes) through.push({points:l.points,half:l.half,box:l.box,service:'lane',cls:'service'});
   const edgeBins=new Bins(16);
   for (const e of [...through,...aisles]) for (const p of samples(e.points,4)) edgeBins.add({x:p.x,z:p.z,e});
-  const nearEdges=(x,z,r)=>{const out=new Set();for (const p of edgeBins.near(x,z,r+4)) if (Math.hypot(p.x-x,p.z-z)<r+4) out.add(p.e);return out;};
+  const nearEdges=(x,z,r)=>{const out=new Set();for (const p of edgeBins.near(x,z,r+4)) if (within(p,x,z,r+4)) out.add(p.e);return out;};
   const open=(x,z)=>paved(x,z) && !blocked(x,z);
   // Share of a stall (plus `ahead` metres of aisle) that really is lot pavement.
   const roofed=(x,z)=>service.forecourts.some(c=>insidePolygon(x,z,{outer:c.outer,holes:[]}));
@@ -40,26 +43,45 @@ export function planLots(tile,network,blocked,paved) {
   };
   const inLane=(p,seen)=>{
     for (const e of nearEdges(p.x,p.z,6)) {
-      const d=project(e.points,p.x,p.z).distance,least=e.service==='lane'?DEPTH/2+1.5:e.service==='parking_aisle'?(seen?1.6:DEPTH/2+2.4):(seen?1.5:DEPTH/2+Math.min(e.half,3.2));
-      if (d<least) return true;
+      const least=e.service==='lane'?DEPTH/2+1.5:e.service==='parking_aisle'?(seen?1.6:DEPTH/2+2.4):(seen?1.5:DEPTH/2+Math.min(e.half,3.2));
+      if (comesNear(e.points,p.x,p.z,least)) return true;
     }
     return false;
   };
-  const set=new StallSet();
+  const set=new StallSet(),rows=read.rows ?? [];
+  for (const s of read.solved ?? []) if (carried(s)>.7 && !inLane(s,true)) set.offer({...s,ring:null});
   for (const s of read.stalls) if (carried(s)>.75 && !inLane(s,true)) set.offer({...s,ring:null,score:1+s.score,seen:true});
   set.settle(3);
+  // A reading no car could use says nothing about the lot round it.
+  clearAisles(set,open);
   const seenBins=new Bins(24);
   for (const s of set.kept) if (!s.gone) seenBins.add(s);
-  const context={tile,open,nearEdges,blocked,aisles,through,evidence,set,carried,inLane,raw:read.raw ?? (()=>1),
+  const context={tile,open,nearEdges,blocked,aisles,through,evidence,set,carried,inLane,raw:read.raw ?? (()=>1),shows:p=>read.shows?.(p,p) || occupied(p,evidence,tile.imagery)===1,
     seenList:([x0,z0,x1,z1],r)=>{const out=[];for (const s of set.kept) if (!s.gone && s.seen && s.x>x0-r && s.x<x1+r && s.z>z0-r && s.z<z1+r) out.push(s);return out;},
     // Mostly slanted rows hereabouts?
-    slanted(x,z) {let n=0,a=0;for (const s of seenBins.near(x,z,42)) if (Math.hypot(s.x-x,s.z-z)<42) {n++;a+=s.angled?1:0;}return n>5 && a>n*.5;},
-    seenNear:(x,z,r)=>{for (const s of seenBins.near(x,z,r)) if (Math.hypot(s.x-x,s.z-z)<r) return true;return false;}};
-  for (const guess of [guessPartners,guessAisles,guessLots,guessWalls]) {
-    guess(context,p=>{if (carried(p)>.95 && !inLane(p,false)) set.offer(p);});
+    slanted(x,z) {let n=0,a=0;for (const s of seenBins.near(x,z,42)) if (within(s,x,z,42)) {n++;a+=s.angled?1:0;}return n>5 && a>n*.5;},
+    seenNear:(x,z,r)=>seenBins.some(x,z,r,s=>within(s,x,z,r))};
+  const ways={solid:open,free:p=>set.free(corners(p,.22),p.x,p.z),offer:p=>set.offer({...p,ring:null}),
+    fits:p=>carried(p)>.85 && !inLane(p,true),
+    seen:(p,r)=>read.shows?.(p,r) ?? false};
+  extendRows(rows,ways);
+  set.settle(3);
+  pairRows(rows,ways);
+  set.settle(4);
+  const near=new Bins(24);
+  for (const s of set.kept) if (!s.gone && s.row) near.add(s);
+  for (const guess of [guessPartners,guessAisles,guessEdges,guessLots,guessWalls]) {
+    guess(context,p=>{
+      if (carried(p)<.95 || inLane(p,false)) return;
+      // Where a lot's rows are known, others need a sign of their own.
+      let known=0;
+      for (const q of near.near(p.x,p.z,34)) if (within(q,p.x,p.z,34)) known++;
+      if (known<16 || guess===guessEdges || read.shows?.(p,p)) set.offer(p);
+    });
     set.settle(4);
   }
   bridge(context);
+  matchHeads(set);
   clearAisles(set,open);
   const stalls=set.list();
   const islands=planIslands(set,stalls,open,nearEdges,evidence);
@@ -73,6 +95,30 @@ export function planLots(tile,network,blocked,paved) {
   for (const court of service.forecourts) furniture.push(...dressForecourt(court,open,(x,z)=>open(x,z)?'parking':blocked(x,z)?'blocked':'ground'));
   marks.words.push(...planFireLanes(tile,open).filter(q=>{let n=0;for (const s of set.bins.near(q.x,q.z,30)) if (!s.gone && ++n>7) return true;return false;}).filter(q=>set.free([[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>[q.x+a,q.z+b]),q.x,q.z,6)));
   return {stalls,islands,set,open,nearEdges,marks,furniture,service};
+}
+
+/** Two rows nose to nose carry one set of lines: where their marks nearly meet, the less sure row moves onto the other's. */
+function matchHeads(set) {
+  const seen=new Set();
+  for (const p of set.list().toSorted((a,b)=>a.score-b.score || a.x-b.x || a.z-b.z)) {
+    if (seen.has(p)) continue;
+    const run=[p];
+    for (const k of [1,-1]) {let q=p,side=k;for (let i=0;i<60;i++) {const o=set.beside(q,side);if (!o || run.includes(o)) break;if (o.ux*q.ux+o.uz*q.uz<0) side=-side;run.push(o);q=o;}}
+    for (const q of run) seen.add(q);
+    const off=[],better=[];
+    for (const q of run) for (const o of set.bins.near(q.x+q.fx*q.depth,q.z+q.fz*q.depth,2)) {
+      if (o.gone || q.fx*o.fx+q.fz*o.fz>-.985 || Math.abs(o.pitch-q.pitch)>.09) continue;
+      const dx=o.x-q.x,dz=o.z-q.z,u=dx*p.ux+dz*p.uz,v=dx*q.fx+dz*q.fz;
+      if (Math.abs(v-q.depth)<.9 && Math.abs(u)<q.pitch*.5) {off.push(u);better.push(o.score-q.score);}
+    }
+    if (off.length<3 || off.length<run.length*.4) continue;
+    const mean=off.reduce((a,b)=>a+b,0)/off.length,spread=Math.sqrt(off.reduce((a,b)=>a+(b-mean)**2,0)/off.length);
+    if (Math.abs(mean)<.06 || Math.abs(mean)>p.pitch*.42 || spread>.3 || better.reduce((a,b)=>a+b,0)<0) continue;
+    // Moved, a row may not lie over another.
+    const moved=run.map(q=>({...q,x:q.x+p.ux*mean,z:q.z+p.uz*mean}));
+    if (moved.some(m=>{for (const o of set.bins.near(m.x,m.z,9)) if (!o.gone && !run.includes(o) && collide(corners(m,.22),o.ring)) return true;return false;})) continue;
+    run.forEach((q,i)=>{q.x=moved[i].x;q.z=moved[i].z;q.ring=corners(q,.22);});
+  }
 }
 
 /** Breaks within a row: what stands between two ends of one line is stalls, unless something green stands there. */
@@ -156,7 +202,19 @@ function planIslands(set,stalls,open,nearEdges,evidence) {
   const out=[],bins=new Bins(12);
   const clearOfLanes=(x,z,least)=>{for (const e of nearEdges(x,z,5)) if (project(e.points,x,z).distance<(e.service==='parking_aisle'?2.7:Math.min(e.half,3.2)+.3)+least) return false;return true;};
   const add=(p,k,width)=>{
-    const u0=p.pitch/2+.12,ux=p.ux*k,uz=p.uz*k,h=p.depth/2,cx=p.x+ux*(u0+width/2),cz=p.z+uz*(u0+width/2);
+    const u0=p.pitch/2+.12,ux=p.ux*k,uz=p.uz*k,h=p.depth/2;
+    // Both halves of a module share one island.
+    let mate=null;
+    for (const q of set.bins.near(p.x+p.fx*p.depth,p.z+p.fz*p.depth,2)) if (!q.gone && p.fx*q.fx+p.fz*q.fz<-.95 && Math.hypot(q.x-p.x-p.fx*p.depth,q.z-p.z-p.fz*p.depth)<1.3 && !set.beside(q,(q.ux*ux+q.uz*uz)>0?1:-1)) mate=q;
+    if (mate) {
+      if (p.x>mate.x || p.x===mate.x && p.z>mate.z) return;
+      const x=(p.x+mate.x)/2,z=(p.z+mate.z)/2,cx=x+ux*(u0+width/2),cz=z+uz*(u0+width/2),H=Math.hypot(p.x-mate.x,p.z-mate.z)/2+h,ring=roundRect(x,z,p.fx,p.fz,ux,uz,-H+.35,H-.35,u0,u0+width,.9);
+      if (!set.free(ring,cx,cz,12)) return;
+      const island={x:cx,z:cz,ring,fx:p.fx,fz:p.fz,width,depth:H*2,planted:width>1.35};
+      bins.add(island);out.push(island);
+      return;
+    }
+    const cx=p.x+ux*(u0+width/2),cz=p.z+uz*(u0+width/2);
     for (const q of bins.near(cx,cz,3)) if (Math.hypot(q.x-cx,q.z-cz)<1.2) return;
     // Slanted rows: the island leans with the lines.
     const ring=roundRect(p.x,p.z,p.fx,p.fz,ux,uz,-h+.35,h+.02,u0,u0+width,.9);
@@ -183,6 +241,11 @@ function planIslands(set,stalls,open,nearEdges,evidence) {
     let run=0;
     while (run<8.5 && paved(run+.5)) run+=.5;
     if (run<7.2 || !clearOfLanes(...at(.95,0),.6)) continue;
+    // The end of a single row is left open unless something stands there.
+    let module=false;
+    for (const q of set.bins.near(p.x+p.fx*p.depth,p.z+p.fz*p.depth,2)) if (!q.gone && p.fx*q.fx+p.fz*q.fz<-.95 && Math.hypot(q.x-p.x-p.fx*p.depth,q.z-p.z-p.fz*p.depth)<1.6) module=true;
+    const green=Math.max(evidence?.veg(...at(.9,0)) ?? 0,evidence?.veg(...at(.9,.25*p.depth)) ?? 0);
+    if (!(module && set.run(p,9)>=9 || green>.3)) continue;
     add(p,k,1.7);
   }
   return out;
@@ -235,15 +298,36 @@ export function planCorrals(plan,shop) {
   }
 }
 
-/** One lamp per 30 m cell of the world: on an island if the cell has one, else at a stall head. */
+/**
+ * Lamps stand on planted islands, on the spine where two rows meet nose to nose, or behind the curb at the heads of a row: never
+ * where a car drives or stands. Of those that could, each keeps its place unless a better one is near, so every tile agrees.
+ */
 export function planLamps(plan) {
-  const cells=new Map(),offer=(x,z,yaw,bonus)=>{
-    const ci=Math.floor(x/30),cj=Math.floor(z/30),d=Math.hypot(x-(ci+.5)*30,z-(cj+.5)*30)-bonus,key=`${ci},${cj}`;
-    if (!cells.has(key) || d<cells.get(key).d) cells.set(key,{d,x,z,yaw});
+  const list=[],bins=new Bins(24),add=(x,z,yaw,rank)=>{const l={x,z,yaw,key:rank+(hashPoint(x,z,83)%1000)/1000};list.push(l);bins.add(l);};
+  for (const i of plan.islands) if (i.planted) add(i.x,i.z,Math.atan2(i.fx,i.fz),i.depth>8?3:2);
+  for (const p of plan.stalls) {
+    if (hashPoint(p.x,p.z,84)%3) continue;
+    // On the line between two stalls, past their noses.
+    const x=p.x+p.fx*(p.depth/2+.75)+p.ux*p.pitch/2,z=p.z+p.fz*(p.depth/2+.75)+p.uz*p.pitch/2;
+    if (!plan.open(x,z) && !plan.open(x+p.fx*.5,z+p.fz*.5)) add(x,z,Math.atan2(p.fx,p.fz),1);
+    else {
+      const sx=p.x+p.fx*(p.depth/2+.02)+p.ux*p.pitch/2,sz=p.z+p.fz*(p.depth/2+.02)+p.uz*p.pitch/2;
+      for (const q of plan.set.bins.near(p.x+p.fx*p.depth,p.z+p.fz*p.depth,2)) if (!q.gone && p.fx*q.fx+p.fz*q.fz<-.95 && Math.hypot(q.x-p.x-p.fx*p.depth,q.z-p.z-p.fz*p.depth)<.5) {add(sx,sz,Math.atan2(p.fx,p.fz),0);break;}
+    }
+  }
+  const stands=l=>{
+    for (const e of plan.nearEdges(l.x,l.z,4)) if (project(e.points,l.x,l.z).distance<(e.half ?? 3)*.8) return false;
+    const foot=[[-.16,-.16],[.16,-.16],[.16,.16],[-.16,.16]].map(([a,b])=>[l.x+a,l.z+b]);
+    for (const q of plan.set.bins.near(l.x,l.z,5)) if (!q.gone && collide(corners(q,.2),foot)) return false;
+    return true;
   };
-  for (const p of plan.stalls) offer(p.x+p.fx*(p.depth/2+.25),p.z+p.fz*(p.depth/2+.25),Math.atan2(p.fx,p.fz),0);
-  for (const i of plan.islands) if (i.planted) offer(i.x,i.z,Math.atan2(i.fx,i.fz),12);
-  // A lamp base never stands where a nose comes from the other side or a door opens.
-  return [...cells.values()].filter(l=>{for (const e of plan.nearEdges(l.x,l.z,4)) if (project(e.points,l.x,l.z).distance<2.9) return false;for (const q of plan.set.bins.near(l.x,l.z,5)) if (!q.gone && collide(q.ring,[[l.x-.3,l.z-.3],[l.x+.3,l.z-.3],[l.x+.3,l.z+.3],[l.x-.3,l.z+.3]])) return false;return true;});
+  const fit=list.filter(stands),ok=new Set(fit);
+  // One post for a small lot, and 27 m between posts of a large one.
+  return fit.filter(l=>{
+    for (const o of bins.near(l.x,l.z,27)) if (o!==l && ok.has(o) && Math.hypot(o.x-l.x,o.z-l.z)<27 && (o.key>l.key || o.key===l.key && (o.x<l.x || o.x===l.x && o.z<l.z))) return false;
+    let stalls=0;
+    for (const q of plan.set.bins.near(l.x,l.z,30)) if (!q.gone && ++stalls>7) return true;
+    return false;
+  });
 }
 export {insidePolygon};

@@ -1,4 +1,4 @@
-import {contains, extent, overlaps, toWorld} from './geography.js';
+import {contains, extent, overlaps, reaches, toWorld} from './geography.js';
 import {playgroundEquipment} from './playground-plan.js';
 
 const surfaces = new Set(['playground','beach','plaza','track']);
@@ -192,8 +192,10 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
   const project=([lat,lon])=>toWorld(lat,lon,origin);
   const scan=(tiles,source)=>{
     for (const tile of tiles) for (const layer of discoveryLayers[source]) for (const f of tile[layer] ?? []) {
-      const t=f.tags, raw=parseObject(t.source_tags);
-      const id=stableID(t,f);
+      const t=f.tags, raw=f.raw ?? parseObject(t.source_tags);
+      // Only lines and towers matter from farther off: see spansOf.
+      if (f.type===3 && !reaches(f,pads,origin)) continue;
+      const id=f.stable ??= stableID(t,f);
       if (f.type===1 && (t.class==='tree' || t.subtype==='tree' || raw.natural==='tree')) {
         const leafType=t.leaf_type ?? raw.leaf_type;
         const height=metres(t.height ?? raw.height,1.2,120);

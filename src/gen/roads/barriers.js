@@ -1,52 +1,50 @@
-// Concrete median barriers where two freeway carriageways run close together on the ground.
+// Builds what roads/medians.js planned: one continuous concrete barrier or raised median per road pair, following
+// the ground and the decks, sloped into the pavement at its ends.
 import {MeshBuilder} from '../../core/packets.js';
-import {project,samples} from '../../core/line.js';
-import {overlaps} from '../../data/geography.js';
+import {rise} from './medians.js';
 
-const STEP=4,TALL=.82;
-// [half width, height] up one side.
-const PROFILE=[[.3,-.25],[.3,.08],[.19,.33],[.11,TALL]];
+const TALL=.82,CURB=.16;
+// [half width, height] from the foot of the near face to the middle of the top.
+const BARRIER=[[.31,-.22],[.31,.08],[.19,.33],[.11,TALL],[-.02,TALL]];
 
-/** The middle of a narrow median beside a point of a carriageway: {x,z} or null. */
-export function medianAt(p,edge,twins) {
-  let best=null;
-  for (const o of twins) {
-    if (p.x<o.box[0]-34 || p.x>o.box[2]+34 || p.z<o.box[1]-34 || p.z>o.box[3]+34) continue;
-    const q=project(o.points,p.x,p.z),left=(q.x-p.x)*p.dz-(q.z-p.z)*p.dx;
-    if (left<=0 || q.s<.5 || q.s>o.length-.5 || q.dx*p.dx+q.dz*p.dz>-.92) continue;
-    const clear=q.distance-edge.half-o.half;
-    if (clear<5 && clear>-3 && q.distance>6 && (!best || q.distance<best.d)) best={d:q.distance,x:(p.x*o.half+q.x*edge.half)/(edge.half+o.half),z:(p.z*o.half+q.z*edge.half)/(edge.half+o.half)};
-  }
-  return best;
+/** half profile of one sample: [[offset from the middle toward the carriageway, height]] */
+function section(kind,p) {
+  if (kind==='barrier') {const k=rise(p.in);return BARRIER.map(([o,h])=>[o,h<0?h:h*k]);}
+  // A raised median keeps a gutter's width clear of the lanes; its nose comes to a point.
+  const w=Math.max(.3,p.gap/2-.32)*Math.min(1,.12+p.in/2.6);
+  return [[w,-.2],[w,CURB-.03],[w-.05,CURB],[-.03,CURB+.01]];
 }
 
-export function medianBarriers(network,tile,field) {
-  const {bounds}=tile,[w,n,e,s]=bounds,mesh=new MeshBuilder('bridge',{castShadow:true}),colliders=[];
-  const ways=network.edges.filter(o=>o.freeway && o.oneway && !o.bridge && !o.link);
-  for (const edge of ways) {
-    if (!overlaps(edge.box,bounds,20)) continue;
-    const others=network.edges.filter(o=>!o.bridge && (o.link || !o.freeway) && overlaps(o.box,edge.box,34)),twins=ways.filter(o=>o!==edge && overlaps(o.box,edge.box,34)),list=samples(edge.points,STEP).map(p=>{
-      // Each barrier belongs to one of its two carriageways, told by heading.
-      if (p.dx<0 || p.dx===0 && p.dz<0) return null;
-      const m=medianAt(p,edge,twins);
-      // A ramp between the carriageways has the middle to itself.
-      if (!m || others.some(o=>m.x>o.box[0]-o.half-1 && m.x<o.box[2]+o.half+1 && m.z>o.box[1]-o.half-1 && m.z<o.box[3]+o.half+1 && project(o.points,m.x,m.z).distance<o.half+.5)) return null;
-      return {x:m.x,z:m.z,dx:p.dx,dz:p.dz};
+export function medianBarriers(medians,tile,field,structures) {
+  const [w,n,e,s]=tile.bounds,mesh=new MeshBuilder('bridge',{castShadow:true}),colliders=[];
+  // Both halves take the higher of the two surfaces that meet under them, so they never part where one abutment stands before the other.
+  const deck=(e,x,z)=>e?.bridge && structures?.has(e)?structures.height(e,x,z)+.01:null;
+  const level=(p,x,z)=>{
+    const a=deck(p.edge,x,z) ?? field.base(x,z),b=deck(p.near,x,z) ?? field.base(x,z);
+    return Math.abs(a-b)<1.6?Math.max(a,b):a;
+  };
+  for (const {kind,list} of medians?.runs ?? []) {
+    const put=list.map(p=>{
+      const x=p.x+p.dz*p.o,z=p.z-p.dx*p.o;
+      return {p,x,z,section:section(kind,p),y:NaN};
     });
-    for (let i=1;i<list.length;i++) {
-      const a=list[i-1],b=list[i];
-      if (!a || !b) continue;
-      const mx=(a.x+b.x)/2,mz=(a.z+b.z)/2,l=Math.hypot(b.x-a.x,b.z-a.z);
-      if (l>STEP*2 || l<.5 || mx<w || mx>=e || mz<n || mz>=s) continue;
-      const ya=field.base(a.x,a.z),yb=field.base(b.x,b.z),at=(p,y,o,h)=>[p.x-p.dz*o,y+h,p.z+p.dx*o];
-      for (const side of [1,-1]) for (let k=1;k<PROFILE.length;k++) {
-        const [o0,h0]=PROFILE[k-1],[o1,h1]=PROFILE[k],q=[at(a,ya,side*o1,h1),at(a,ya,side*o0,h0),at(b,yb,side*o0,h0),at(b,yb,side*o1,h1)];
-        mesh.quad(...(side>0?q:q.reverse()));
+    const height=q=>Number.isNaN(q.y)?q.y=level(q.p,q.x,q.z):q.y;
+    // Toward the carriageway is to the right of travel from the middle.
+    const at=(q,[o,h])=>[q.x-q.p.dz*o,q.y+h,q.z+q.p.dx*o];
+    for (let i=1;i<put.length;i++) {
+      const a=put[i-1],b=put[i],mx=(a.x+b.x)/2,mz=(a.z+b.z)/2,l=Math.hypot(b.x-a.x,b.z-a.z);
+      if (mx<w || mx>=e || mz<n || mz>=s || l<.05) continue;
+      height(a);height(b);
+      for (let k=1;k<a.section.length;k++) mesh.quad(at(a,a.section[k]),at(a,a.section[k-1]),at(b,b.section[k-1]),at(b,b.section[k]));
+      if (i===1 || i===put.length-1) {
+        // The sloped end is closed.
+        const q=i===1?a:b,face=[...q.section.map(v=>at(q,v)),at(q,[-.02,-.22])];
+        for (let k=1;k+1<face.length;k++) {const t=i===1?[face[0],face[k+1],face[k]]:[face[0],face[k],face[k+1]];mesh.quad(t[0],t[1],t[2],t[2]);}
       }
-      const [t]=PROFILE.at(-1);
-      mesh.quad(at(a,ya,-t,TALL),at(a,ya,t,TALL),at(b,yb,t,TALL),at(b,yb,-t,TALL));
-      colliders.push({type:'prism',kind:'wall',material:'concrete',y0:Math.min(ya,yb)-.3,y1:Math.max(ya,yb)+TALL,
-        ring:[[a.x+a.dz*.3,a.z-a.dx*.3],[b.x+b.dz*.3,b.z-b.dx*.3],[b.x-b.dz*.3,b.z+b.dx*.3],[a.x-a.dz*.3,a.z+a.dx*.3]]});
+      if (kind!=='barrier') continue;
+      const tall=TALL*Math.min(rise(a.p.in),rise(b.p.in));
+      if (tall>.22) colliders.push({type:'prism',kind:'wall',material:'concrete',y0:Math.min(a.y,b.y)-.25,y1:Math.max(a.y,b.y)+tall,
+        ring:[[a.x,a.z],[b.x,b.z],[b.x-b.p.dz*.28,b.z+b.p.dx*.28],[a.x-a.p.dz*.28,a.z+a.p.dx*.28]]});
     }
   }
   return {meshes:[mesh.packet()].filter(Boolean),colliders};

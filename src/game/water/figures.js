@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import {Poser} from '../character/pose.js';
 import {readPerson} from '../character/character.js';
+import {seatPose} from '../character/seated.js';
+import {SEATS} from './seats.js';
 
 const X=new THREE.Vector3(1,0,0),V=(x,y,z)=>new THREE.Vector3(x,y,z),E=(x,y,z)=>new THREE.Quaternion().setFromEuler(new THREE.Euler(x,y,z,'YXZ'));
 
@@ -23,11 +25,17 @@ export const POSES={
   kayak:{a:p=>{seat(p,{thigh:-1.52,shin:.2,spread:-.06,twist:.35});arms(p,[[.35,-.5,.8],[-.05,.35,.95]],[[-.45,-.75,.35],[.1,-.15,1]]);},b:p=>{seat(p,{thigh:-1.52,shin:.2,spread:-.06,twist:-.35});arms(p,[[.45,-.75,.35],[-.1,-.15,1]],[[-.35,-.5,.8],[.05,.35,.95]]);},drop:.86,rate:3.6},
   canoe:{a:p=>{seat(p,{thigh:-1.3,shin:1.75,spread:-.02,lean:.22,twist:.3});arms(p,[[.2,-.1,.95],[-.5,.1,.8]],[[-.5,-.75,.5],[.05,-.55,.8]]);},b:p=>{seat(p,{thigh:-1.3,shin:1.75,spread:-.02,lean:.04,twist:-.25});arms(p,[[.35,-.35,.75],[-.6,-.1,.6]],[[-.6,-.8,.0],[.05,-.8,.45]]);},drop:.72,rate:3},
   board:{a:p=>{stand(p,{lean:.3,twist:.25});arms(p,[[.15,-.35,.9],[-.4,.2,.8]],[[-.45,-.8,.5],[.1,-.6,.75]]);},b:p=>{stand(p,{lean:.1,twist:-.2});arms(p,[[.3,-.55,.7],[-.5,.0,.7]],[[-.5,-.85,.0],[.1,-.85,.4]]);},drop:0,rate:2.6},
+  helm:{a:p=>seatPose(p,SEATS.runabout,{time:0}),b:p=>seatPose(p,SEATS.runabout,{time:2,steer:.35}),rate:.8},
+  astride:{a:p=>seatPose(p,SEATS.jetski,{time:0}),b:p=>seatPose(p,SEATS.jetski,{time:1,lean:.12}),rate:1.6},
+  tiller:{a:p=>seatPose(p,SEATS.sailboat,{time:0}),b:p=>seatPose(p,SEATS.sailboat,{time:2,steer:.3}),rate:.7},
+  row:{a:p=>seatPose(p,SEATS.rowboat,{phase:0}),b:p=>seatPose(p,SEATS.rowboat,{phase:.47}),rate:2.6},
   sit:{a:p=>{seat(p,{thigh:-1.4,shin:1.45,lean:-.08});arms(p,[[.3,-.75,.45],[-.1,-.2,1]],[[-.3,-.7,.55],[.1,-.1,1]]);},b:p=>{seat(p,{thigh:-1.4,shin:1.45,lean:-.02,twist:.08});arms(p,[[.3,-.72,.5],[-.1,-.15,1]],[[-.3,-.7,.55],[.1,-.1,1]]);},drop:.47,rate:.9},
   fish:{a:p=>{stand(p,{bend:.06,lean:.05});arms(p,[[.3,-.85,.3],[-.35,-.05,.9]],[[-.25,-.8,.45],[.1,.1,1]]);},b:p=>{stand(p,{bend:.08,lean:.0,twist:-.12});arms(p,[[.3,-.85,.32],[-.35,.05,.9]],[[-.25,-.75,.5],[.1,.25,1]]);},drop:0,rate:.7},
   swim:{a:p=>{stand(p,{bend:.15,lean:0});arms(p,[[.2,.95,.2],[.05,1,.05]],[[-.4,-.85,-.2],[-.1,-.95,.1]]);p.get('hips').setFromAxisAngle(X,1.38);},b:p=>{stand(p,{bend:-.1,lean:0});arms(p,[[.4,-.85,-.2],[.1,-.95,.1]],[[-.2,.95,.2],[-.05,1,.05]]);p.get('hips').setFromAxisAngle(X,1.38);},drop:.9,rate:4.6},
   wade:{a:p=>{stand(p,{bend:.05,lean:.02});arms(p,[[.5,-.8,.25],[.35,-.5,.75]],[[-.5,-.8,.25],[-.35,-.5,.75]]);},b:p=>{stand(p,{bend:.05,lean:.06,twist:.25});arms(p,[[.6,-.7,.1],[.55,-.5,.6]],[[-.5,-.75,.4],[-.2,-.5,.85]]);},drop:0,rate:1.5},
 };
+// Height of the hips over each pose's own origin; a pose hung from the hips has none.
+for (const [key,def] of Object.entries(POSES)) if (key!=='fish' && key!=='swim' && key!=='wade') def.hip=def.drop===undefined?0:key==='board'?.89:.95-def.drop;
 
 /** Positions and normals of a skinned mesh in the poser's current pose. */
 function bake(mesh,poser) {
@@ -55,7 +63,7 @@ export function figureSet(gltf,name,time) {
   for (const [key,def] of Object.entries(POSES)) {
     const frames=[def.a,def.b].map(f=>{f(poser);poser.root.set(0,0,0);poser.solve();
       // Stand on the soles, or hang from the hips when seated.
-      if (def.drop===0) poser.ground();else {poser.root.y=-def.drop;poser.solve();}
+      if (def.drop===0) poser.ground();else {poser.root.y=def.drop===undefined?-poser.offset[0].y:-def.drop;poser.solve();}
       return bake(mesh,poser);});
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.BufferAttribute(frames[0].position,3));g.setAttribute('normal',new THREE.BufferAttribute(frames[0].normal,3));

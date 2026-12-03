@@ -2,9 +2,12 @@
 // coverage map is read in the shader, so hand-over happens per tile, at range.
 import * as THREE from 'three';
 import {PATCH} from '../gen/horizon.js';
-import {coverTexture} from '../render/textures.js';
+import {coverTexture,shedTexture} from '../render/textures.js';
+import {env} from '../render/environment.js';
 import {groundProgram} from '../render/ground-materials.js';
 import {TILE} from './world.js';
+import {etaOf,gapToBox} from './arrival.js';
+import {restAfter} from './scheduler.js';
 
 const RINGS=[3000,14000],CELLS=64;
 const HIDE=level=>`
@@ -16,12 +19,35 @@ const HIDE=level=>`
     }
   }`;
 
+// After dark: windows on the distant blocks and lamplight along the distant streets. Both settle to their mean before a cell
+// falls under a pixel, so nothing sparkles.
+const FAR_WINDOWS=/* glsl */`
+  if (uNight>.02) {
+    vec3 gx=dFdx(vFar),gy=dFdy(vFar),n=normalize(cross(gx,gy));
+    if (abs(n.y)<.3) {
+      vec2 at=vec2(dot(vFar.xz,normalize(vec2(-n.z,n.x))),vFar.y)/vec2(3.4,3.1),id=floor(at),f=fract(at),px=fwidth(at);
+      float h=fract(sin(dot(id,vec2(127.1,311.7))+dot(floor(vFar.xz*.02),vec2(74.7,19.3)))*43758.5453);
+      float pane=step(.76,h)*step(.22,f.x)*step(f.x,.72)*step(.3,f.y)*step(f.y,.8);
+      float lit=mix(pane,.06,smoothstep(.4,1.1,max(px.x,px.y)));
+      totalEmissiveRadiance+=mix(vec3(1.,.7,.38),vec3(.9,.92,.9),step(.93,h))*lit*.34*uNight;
+    }
+  }`;
+const FAR_LAMPS=/* glsl */`
+  if (uNight>.02) {
+    vec2 at=vFar.xz/37.,id=floor(at);
+    vec2 o=fract(sin(vec2(dot(id,vec2(127.1,311.7)),dot(id,vec2(269.5,183.3))))*43758.5453);
+    float d=distance(at,id+.25+o*.5)*37.,px=max(length(dFdx(vFar.xz)),length(dFdy(vFar.xz)));
+    float pool=exp(-d*d/110.)*.9+exp(-d*d/9.)*1.6;
+    totalEmissiveRadiance+=vec3(1.,.72,.42)*mix(pool,.26,smoothstep(6.,24.,px))*.075*uNight;
+  }`;
+
 export class Horizon {
   constructor({scene,world,ground,water,trees=null}) {
     Object.assign(this,{scene,world,ground,water,trees});
     this.patches=new Map();
-    this.pending=new Set();
+    this.pending=new Map(); // patch key -> worker
     this.failed=new Map();
+    this.failedAt=new Map();
     this.queue=[];
     this.root=new THREE.Group();
     this.root.matrixAutoUpdate=false;
@@ -54,9 +80,11 @@ export class Horizon {
     const material=new THREE.MeshLambertMaterial({vertexColors:attribute==='color',side:attribute==='shade'?THREE.DoubleSide:THREE.FrontSide,polygonOffset:attribute==='shade',polygonOffsetFactor:-1,polygonOffsetUnits:-2});
     material.onBeforeCompile=p=>{
       this.hide(p,level);
+      p.uniforms.uNight=env.uNight;
+      p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\n${attribute==='shade'?FAR_LAMPS:FAR_WINDOWS}`);
       if (attribute!=='shade') return;
-      p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute float shade;varying float vShade;').replace('#include <begin_vertex>','#include <begin_vertex>\nvShade=shade;');
-      p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying float vShade;').replace('#include <map_fragment>','diffuseColor.rgb=vec3(1.,.985,.955)*vShade;');
+      p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 shade;varying vec3 vShade;').replace('#include <begin_vertex>','#include <begin_vertex>\nvShade=shade;');
+      p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vShade;').replace('#include <map_fragment>','diffuseColor.rgb=vShade;');
     };
     material.customProgramCacheKey=()=>`far:${attribute}:${level}`;
     return material;
@@ -79,11 +107,17 @@ export class Horizon {
     for (const level of [0,1]) {
       const size=PATCH[level],p=this.patches.get(`${level}:${Math.floor(x/size)},${Math.floor(z/size)}`);
       if (!p) continue;
-      const {side,position}=p.ground,u=Math.min(side-1.0001,(x-p.bounds[0])/size*(side-1)),v=Math.min(side-1.0001,(z-p.bounds[1])/size*(side-1)),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*side+i;
-      const y=k=>position[k*3+1];
-      return (y(o)*(1-a)+y(o+1)*a)*(1-b)+(y(o+side)*(1-a)+y(o+side+1)*a)*b;
+      const {side,heights}=p.ground,u=Math.min(side-1.0001,(x-p.bounds[0])/size*(side-1)),v=Math.min(side-1.0001,(z-p.bounds[1])/size*(side-1)),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*side+i;
+      return (heights[o]*(1-a)+heights[o+1]*a)*(1-b)+(heights[o+side]*(1-a)+heights[o+side+1]*a)*b;
     }
     return null;
+  }
+  /** What stands in a tile that is not made yet: the distant buildings, as drawn. */
+  collidersIn(tx,tz) {
+    const size=PATCH[0]/TILE,patch=this.patches.get(`0:${Math.floor(tx/size)},${Math.floor(tz/size)}`);
+    if (!patch) return [];
+    const list=patch.solids.get(`${tx},${tz}`);
+    return list?list.colliders ??=prisms(list.solid):[];
   }
   /** Keys of near-ring patches within a distance. */
   needed(x,z,radius) {
@@ -95,21 +129,27 @@ export class Horizon {
   }
   /** vx,vz: travel in metres per second; patches ahead come first. */
   update(x,z,vx=0,vz=0) {
-    const wanted=[],speed=Math.hypot(vx,vz),ahead=speed>3?Math.min(1800,speed*18):0,ax=ahead?vx/speed:0,az=ahead?vz/speed:0;
+    const wanted=[],now=performance.now(),player={x,z,vx,vz};
     RINGS.forEach((radius,level)=>{
       const size=PATCH[level];
       for (let pz=Math.floor((z-radius)/size);pz<=Math.floor((z+radius)/size);pz++) for (let px=Math.floor((x-radius)/size);px<=Math.floor((x+radius)/size);px++) {
-        const gap=Math.hypot(Math.max(px*size-x,0,x-(px+1)*size),Math.max(pz*size-z,0,z-(pz+1)*size)),key=`${level}:${px},${pz}`;
-        if (gap>radius || this.patches.has(key) || this.pending.has(key) || (this.failed.get(key) ?? 0)>2) continue;
-        const along=((px+.5)*size-x)*ax+((pz+.5)*size-z)*az;
-        wanted.push({key,level,px,pz,order:gap+(level?-400:0)-Math.max(-ahead,Math.min(ahead,along))*.6});
+        const box=[px*size,pz*size,(px+1)*size,(pz+1)*size],gap=gapToBox(x,z,box),key=`${level}:${px},${pz}`;
+        if (gap>radius || this.patches.has(key) || this.pending.has(key)) continue;
+        const fails=this.failed.get(key) ?? 0;
+        if (fails && now-(this.failedAt.get(key) ?? 0)<restAfter(fails)) continue;
+        // The near ring is the ground under a fast flight until its tiles are made; the far ring is scenery.
+        wanted.push({key,level,px,pz,order:etaOf(box,player)+(level?25:0)});
       }
     });
     wanted.sort((a,b)=>a.order-b.order);
-    while (wanted.length && this.pending.size<4) {
-      const next=wanted.shift();
-      this.pending.add(next.key);
-      this.world.distance.postMessage({type:'horizon',key:next.key,level:next.level,px:next.px,pz:next.pz,origin:this.world.origin,epoch:this.world.epoch});
+    const loads=this.world.distance.map(()=>0);
+    for (const w of this.pending.values()) loads[w]++;
+    while (wanted.length) {
+      const worker=loads.indexOf(Math.min(...loads)),next=wanted.shift();
+      if (loads[worker]>=4) break;
+      loads[worker]++;
+      this.pending.set(next.key,worker);
+      this.world.distance[worker].postMessage({type:'horizon',key:next.key,level:next.level,px:next.px,pz:next.pz,origin:this.world.origin,epoch:this.world.epoch,allow:(this.failed.get(next.key) ?? 0)>=(this.world.wire?.down?.length?1:3)});
     }
     for (const [key,p] of this.patches) {
       const size=PATCH[p.level],gap=Math.hypot(Math.max(p.px*size-x,0,x-(p.px+1)*size),Math.max(p.pz*size-z,0,z-(p.pz+1)*size));
@@ -124,11 +164,11 @@ export class Horizon {
     this.origin=[ox,oz];
     this.cover.fill(0);
     const mark=(c,r,k)=>{if (c>=0 && r>=0 && c<CELLS && r<CELLS) this.cover[(r*CELLS+c)*4+k]=255;};
-    for (const t of this.world.tiles.values()) mark(t.tx-ox,t.tz-oz,0);
+    for (const t of this.world.tiles.values()) if (t.shown) mark(t.tx-ox,t.tz-oz,0);
     for (const p of this.patches.values()) if (p.level===0) for (let j=0;j<4;j++) for (let i=0;i<4;i++) mark(p.px*4+i-ox,p.pz*4+j-oz,1);
     this.coverTexture.needsUpdate=true;
     for (const p of this.patches.values()) for (const part of p.parts) {
-      const open=part.ranges.filter(r=>!this.world.tiles.has(r.key)),shown=open.map(r=>r.key).join(' ');
+      const open=part.ranges.filter(r=>!this.world.tiles.get(r.key)?.shown),shown=open.map(r=>r.key).join(' ');
       if (shown===part.shown) continue;
       part.shown=shown;
       part.mesh.visible=open.length>0;
@@ -143,7 +183,8 @@ export class Horizon {
   install(data) {
     if (data.epoch!==this.world.epoch) return;
     this.pending.delete(data.key);
-    if (data.error) {this.lastError=data.error;this.failed.set(data.key,(this.failed.get(data.key) ?? 0)+1);return;}
+    if (data.error) {this.lastError=data.error;this.failed.set(data.key,(this.failed.get(data.key) ?? 0)+1);this.failedAt.set(data.key,performance.now());return;}
+    this.failed.delete(data.key);
     const {level,terrain,ribbons,water,blocks,cover,bounds,trees}=data.patch,group=new THREE.Group(),shared=this.shared[level];
     group.matrixAutoUpdate=false;
     const add=(part,material,attributes={})=>{
@@ -152,17 +193,19 @@ export class Horizon {
       g.setAttribute('position',new THREE.BufferAttribute(part.position,3));
       for (const [name,[array,size]] of Object.entries(attributes)) g.setAttribute(name,new THREE.BufferAttribute(array,size,array instanceof Uint8Array));
       g.setIndex(new THREE.BufferAttribute(part.index,1));
-      g.computeVertexNormals();
+      if (part.normal) g.setAttribute('normal',new THREE.BufferAttribute(part.normal,4,true));
+      else g.computeVertexNormals();
+      shed(g);
       const mesh=new THREE.Mesh(g,material);
       mesh.matrixAutoUpdate=false;
       group.add(mesh);
       return mesh;
     };
-    const texture=coverTexture(cover.data,cover.size);
+    const texture=shedTexture(coverTexture(cover.data,cover.size));
     const own=this.terrain(level,texture,bounds);
     const ground=add(terrain,own);
     if (ground) ground.renderOrder=4+level;
-    add(ribbons,shared.ribbon,{shade:[ribbons.shade,1]});
+    add(ribbons,shared.ribbon,{shade:[ribbons.shade,3]});
     add(water,shared.water,{aTone:[water.tone,4]});
     // Buildings share one mesh per 512 m; its index leaves out tiles that are finished.
     const groups=new Map();
@@ -184,14 +227,15 @@ export class Horizon {
       g.setAttribute('position',new THREE.BufferAttribute(position,3));
       g.setAttribute('normal',new THREE.BufferAttribute(normal,4,true));
       g.setAttribute('color',new THREE.BufferAttribute(color,4,true));
-      g.setIndex(new THREE.BufferAttribute(new Uint32Array(total),1));
+      // The index changes as tiles arrive: it stays.
+      shed(g).setIndex(new THREE.BufferAttribute(new Uint32Array(total),1));
       const mesh=new THREE.Mesh(g,shared.block);
       mesh.matrixAutoUpdate=false;
       group.add(mesh);
       return {mesh,ranges,shown:null};
     });
     const [px,pz]=data.key.split(':')[1].split(',').map(Number);
-    this.patches.set(data.key,{key:data.key,level,px,pz,group,texture,own,bounds,parts,ground:{position:terrain.position,side:[73,65][level]}});
+    this.patches.set(data.key,{key:data.key,level,px,pz,group,texture,own,bounds,parts,solids:new Map(level?[]:blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}])),ground:{heights:heightsOf(terrain.position,[73,65][level]),side:[73,65][level]}});
     if (trees?.length) this.trees?.addTile(data.key,trees);
     this.root.add(group);
     this.dirty=true;
@@ -207,4 +251,28 @@ export class Horizon {
     this.trees?.removeTile(key);
     this.dirty=true;
   }
+}
+
+/** Arrays the card holds are let go of here: far country is never asked for its triangles. */
+function shed(g) {
+  g.computeBoundingSphere();
+  for (const a of [...Object.values(g.attributes),...(g.index?[g.index]:[])]) a.onUpload(gone);
+  return g;
+}
+function gone() {this.array=null;}
+function heightsOf(position,side) {
+  const out=new Float32Array(side*side);
+  for (let k=0;k<out.length;k++) out[k]=position[k*3+1];
+  return out;
+}
+
+const CORNERS=[[-1,-1],[1,-1],[1,1],[-1,1]];
+function prisms(solid) {
+  const out=[];
+  for (let i=0;i<solid.length;i+=8) {
+    const [cx,cz,ax,az,hu,hv,y0,y1]=solid.subarray(i,i+8),ring=CORNERS.map(([s,t])=>[cx+s*hu*ax-t*hv*az,cz+s*hu*az+t*hv*ax]);
+    const xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]);
+    out.push({type:'prism',ring,y0,y1,kind:'building',provisional:true,box:[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)]});
+  }
+  return out;
 }

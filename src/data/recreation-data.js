@@ -1,5 +1,5 @@
 // What map sources say about playing grounds beyond their outline, and pitches only the open map knows.
-import {extent,overlaps,toWorld} from './geography.js';
+import {extent,overlaps,reaches,toWorld} from './geography.js';
 
 /** Tags the recreation kit reads. `surface` keeps the source's own word. */
 export function recreationTags(tags,raw) {
@@ -22,7 +22,7 @@ const overlap=(a,b)=>boxArea([Math.max(a[0],b[0]),Math.max(a[1],b[1]),Math.min(a
 export function openPitches(tiles,known,bounds,origin) {
   const out=[];
   for (const tile of tiles) for (const f of tile.landuse ?? []) {
-    if (f.type!==3 || f.tags.class!=='pitch') continue;
+    if (f.type!==3 || f.tags.class!=='pitch' || !reaches(f,bounds,origin)) continue;
     for (const p of f.geom) {
       const outer=p.outer.map(([lat,lon])=>toWorld(lat,lon,origin)),box=extent(outer);
       if (outer.length<4 || area(outer)<25 || !overlaps(box,bounds)) continue;

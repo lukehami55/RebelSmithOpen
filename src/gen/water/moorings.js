@@ -6,7 +6,7 @@ import {hashPoint,rng} from '../../core/rng.js';
 import {boxesOverlap} from '../recreation/geometry.js';
 import {CODE} from './kinds.js';
 import {SHORE} from './shore.js';
-import {underBridge} from './docks.js';
+import {deckBoxes,underBridge} from './docks.js';
 
 // length, beam, water needed, freeboard for the collider. Hulls point along +z.
 export const BOATS={
@@ -28,7 +28,7 @@ const choose=(random,list)=>{let total=0;for (const [,w] of list) total+=w;let r
 
 export function planMoorings(tile,plan,docks,{put,collide}) {
   const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s,used=[],salt=plan.hasSalt;
-  const depth=(x,z)=>plan.level(x,z)-tile.height(x,z),count={boats:0,lifts:0,docks:docks.length};
+  const bed=(x,z)=>plan.bed(x,z,tile.height(x,z)),depth=(x,z)=>plan.level(x,z)-bed(x,z),count={boats:0,lifts:0,docks:docks.length};
   const solids=docks.flatMap(d=>deckBoxes(d));
   /** Places a boat if it floats, fits and is owned. */
   const moor=(kind,x,z,yaw,{dy=0,bob=1,gap=.25,random}={})=>{
@@ -150,10 +150,10 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
     const {shore}=plan;
     for (let k=0;k<shore.data.length;k++) {
       const name=SHORE[shore.data[k]];
-      if (!/marsh|rock|wall|mud/.test(name)) continue;
+      if (!/marsh|rock|wall|mud|wild|bare/.test(name)) continue;
       const c=k%shore.cols,r=Math.floor(k/shore.cols),cx=shore.origin[0]+c*shore.cell,cz=shore.origin[1]+r*shore.cell;
       if (cx<w-8 || cz<n-8 || cx>e+8 || cz>s+8) continue;
-      const random=rng(hashPoint(cx,cz,29)),tries=name==='rock'?26:name==='marsh'?20:name==='mud'?3:6;
+      const random=rng(hashPoint(cx,cz,29)),tries=name==='rock'?26:name==='marsh'?20:name==='mud'?3:name==='wild'?(hashPoint(Math.floor(cx/24),Math.floor(cz/24),5)%5<2?14:2):name==='bare'?5:6;
       for (let i=0;i<tries;i++) {
         const x=cx+(random()-.5)*8,z=cz+(random()-.5)*8,size=random(),yaw=random()*6.28,pickOne=random(),d=plan.distance(x,z);
         if (!own(x,z)) continue;
@@ -163,13 +163,21 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
         if (name==='rock' || name==='wall') {
           if (d<-1.9 || d>(name==='rock'?1.5:.1)) continue;
           const k2=.28+size*.5;
-          put({kind:'water.stone',x,y:tile.height(x,z)-.08,z,yaw,sx:k2,sy:k2*(.6+pickOne*.4),sz:k2*1.15,tint:[.8+size*.3,.79+size*.28,.76+size*.26]});
+          put({kind:'water.stone',x,y:bed(x,z)-.08,z,yaw,sx:k2,sy:k2*(.6+pickOne*.4),sz:k2*1.15,tint:[.8+size*.3,.79+size*.28,.76+size*.26]});
         } else if (name==='marsh' && kind!==CODE.ocean) {
           if (d<-4.5 || d>1.4 || depth(x,z)>.55) continue;
           const tall=.75+size*.6;
-          put({kind:kind===CODE.bay?'water.cordgrass':'water.reeds',x,y:tile.height(x,z)-.05,z,yaw,sx:.9+pickOne*.4,sy:tall,sz:.9+pickOne*.4,tint:[.85+pickOne*.3,.9+size*.2,.8]});
+          put({kind:kind===CODE.bay?'water.cordgrass':'water.reeds',x,y:bed(x,z)-.05,z,yaw,sx:.9+pickOne*.4,sy:tall,sz:.9+pickOne*.4,tint:[.85+pickOne*.3,.9+size*.2,.8]});
+        } else if (name==='wild' && kind!==CODE.ocean && kind!==CODE.stream) {
+          // Stands of reed in slack water under a grown bank.
+          if (d<-2 || d>.5 || depth(x,z)>.6 || kind===CODE.river && plan.fetch(x,z)>180) continue;
+          put({kind:kind===CODE.bay?'water.cordgrass':'water.reeds',x,y:bed(x,z)-.05,z,yaw,sx:.8+pickOne*.4,sy:.6+size*.5,sz:.8+pickOne*.4,tint:[.85+pickOne*.25,.95,.8]});
+        } else if (name==='bare') {
+          if (d<-1.5 || d>6) continue;
+          const k2=.12+size*size*.4;
+          put({kind:'water.stone',x,y:bed(x,z)-k2*.2,z,yaw,sx:k2,sy:k2*.6,sz:k2*1.2,tint:[.86+size*.2,.84+size*.2,.8+size*.2]});
         } else if (name==='mud' && d<0 && d>-.9 && pickOne<.5 && kind!==CODE.ocean && kind!==CODE.bay) {
-          put({kind:'water.reeds',x,y:tile.height(x,z)-.05,z,yaw,sx:.6,sy:.5+size*.35,sz:.6,tint:[.9,1,.8]});
+          put({kind:'water.reeds',x,y:bed(x,z)-.05,z,yaw,sx:.6,sy:.5+size*.35,sz:.6,tint:[.9,1,.8]});
         }
         if (name==='marsh' && (kind===CODE.pond || kind===CODE.lake) && i%3===0) {
           const gx=plan.distance(x+3,z)-plan.distance(x-3,z),gz=plan.distance(x,z+3)-plan.distance(x,z-3),l=Math.hypot(gx,gz) || 1,o=4+size*6,px=x-gx/l*o,pz=z-gz/l*o;
@@ -191,15 +199,6 @@ function brightAt(imagery,x,z,plan,ring=5) {
   if (around.length<3) return null;
   around.sort((a,b)=>a-b);
   return top>around[around.length>>2]+42;
-}
-
-/** Boxes that cover a dock, for keeping boats off it. */
-export function deckBoxes(d) {
-  const out=[];
-  const line=(points,width)=>{for (let i=1;i<points.length;i++) {const a=points[i-1],b=points[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if (l>.1) out.push({x:(a[0]+b[0])/2,z:(a[1]+b[1])/2,ux:(b[0]-a[0])/l,uz:(b[1]-a[1])/l,hu:l/2,hv:width/2});}};
-  if (d.points) {line(d.points,d.width);if (d.extra) line(d.extra,d.width);}
-  else line([...d.outer,d.outer[0]],.6);
-  return out;
 }
 
 /** Does any of these points lie on the segment p-q? */

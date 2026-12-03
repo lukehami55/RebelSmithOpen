@@ -1,42 +1,37 @@
-// What hits do to the world: marks, broken windows, holes, fires, collapse, falling trees and poles,
-// sections of fence, pumps that go up. Costs are bounded, and everything destroyed stays destroyed
-// for the session, also when its tile leaves and returns.
+// What hits do to the world. Everything that stands is a building's shell, a tree, or a loose piece of some kit; pieces
+// answer by their matter and their shape (world/matter.js), what they carried falls after them (world/support.js), and
+// what is gone stays gone for the session, also when its tile leaves and returns (world/ledger.js). Costs are bounded.
 import * as THREE from 'three';
-import {belongings,collapse as removeTriangles,createRecord,findTriangles,inRing,keyOf,lift,merge,partTriangles,ringArea,ringGap} from '../../world/destruction.js';
-import {createShatter} from './shatter.js';
-import {createPatches,cutHole,buildPocket,buildMound} from './walls.js';
-import {createTopple,takeInstance} from './topple.js';
+import {collapse as removeTriangles,keyOf,lift,partTriangles,ringGap} from '../../world/destruction.js';
+import {contacts,standing} from '../../world/support.js';
+import {MATTER} from '../../world/matter.js';
+import {createLedger} from '../../world/ledger.js';
+import {createHeap} from './heap.js';
+import {createWreck} from './wreck.js';
+import {createBodies,hideRow} from './bodies.js';
+import {createPieces} from './pieces.js';
+import {createBuildings,byMaterial} from './buildings.js';
+import {createTrees} from './trees.js';
+import {createFire} from './fire.js';
+import {createPatches,cutHole} from './walls.js';
+import {members,panels} from './panels.js';
 import {STRIDE} from '../../core/packets.js';
-import {hashPoint,rng} from '../../core/rng.js';
+import {rng} from '../../core/rng.js';
 import {clamp} from '../core/math.js';
 import {blastFalloff} from '../combat/weapon.js';
 
-const BUILDING=/^(building|porch|deck|unit|post|tank|roof|canopy)$/,TOUGH={wood:.85,metal:.8,brick:1.25,glass:1.3,concrete:1.7};
-const CUT={wood:1.25,metal:1.15,brick:1,glass:1.1,concrete:.85};
-// [kinds, speed a car needs, health, how it goes]
-const PROPS=[
-  [/^sign\.|^yard\.sign/,{car:3,hp:30,act:'fly'}],[/mailbox/,{car:2.5,hp:25,act:'fly'}],[/hydrant/,{car:6.5,hp:70,act:'fly',jet:true}],[/^bin|trash|cone/,{car:2,hp:20,act:'fly'}],
-  [/pump|dispenser|propane/,{car:8,hp:80,act:'pump'}],
-  [/lamp\.residential/,{car:7,hp:80,act:'hinge',dark:true}],[/lamp|light/,{car:10.5,hp:150,act:'hinge',dark:true}],[/^signal/,{car:12,hp:190,act:'hinge',dark:true}],
-  [/^pole/,{car:13,hp:170,act:'hinge',wires:true}],[/^pylon/,{car:60,hp:900,act:'hinge'}],[/shelter/,{car:9,hp:110,act:'fly'}],
-  [/^play\.(deck|tower|posts|firePole)/,{car:7.5,hp:120,act:'hinge'}],[/^(play|sport|site|yard|dock|boat|water)/,{car:5.5,hp:65,act:'fly'}],
-];
-const ruleOf=kind=>PROPS.find(([re])=>re.test(kind))?.[1] ?? {car:5.5,hp:60,act:'fly'};
-const SOFT=/^(veg:|car\.|water|bird|fish|butterfly|squirrel|animal)/;
-const CORE={wood:[[.34,.25,.16],[.4,.37,.33]],brick:[[.25,.13,.1],[.38,.36,.33]],concrete:[[.36,.35,.34],[.3,.29,.28]],metal:[[.3,.3,.31],[.4,.36,.3]],glass:[[.33,.33,.34],[.25,.25,.26]]};
-const HOLES=60,FIRES=9,FALLEN=10;
+const SHELL=/^(building|porch|deck|post|tank|roof|canopy|steps)$/,FIXED=/^(wall|pier|abutment|rock|poolwall)$/;
+const FUEL=/^(pump|dispenser|propane)/;
+const DUST={wood:'wood',steel:'concrete',brick:'brick',concrete:'concrete',stone:'concrete',plastic:'plaster',glass:'plaster'};
 
 export function createDestruction({scene,world,effects,events,renderer,camera,detail=1}) {
-  const source=world.source,record=createRecord(),R=rng(5150),r=(a,b)=>a+R()*(b-a);
+  const source=world.source,ledger=createLedger(),heap=createHeap(),R=rng(5150),r=(a,b)=>a+R()*(b-a),timers=[],jobs=[],jets=[],groups=new Map(),wear=new Map();
   const dirty=()=>{source.castersDirty=true;};
-  const shatter=createShatter(scene,{renderer,camera,onDirty:dirty}),patches=createPatches(world),topple=createTopple(scene,world,{effects,events,onDirty:dirty});
-  const ruin=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.96,side:THREE.DoubleSide}),groups=new Map(),state=new Map(),fires=[],dusts=[],timers=[],jets=[];
-  const stumpGeo=new THREE.CylinderGeometry(.5,.62,1,9),stumpMat=new THREE.MeshStandardMaterial({color:0x6d533a,roughness:.95});
-  const stumps=new THREE.InstancedMesh(stumpGeo,stumpMat,40);
-  Object.assign(stumps,{count:0,frustumCulled:false,castShadow:true,receiveShadow:true,name:'stumps'});
-  scene.add(stumps);
-  let stumpAt=0,holes=0,warmed=false;
-  const m4=new THREE.Matrix4();
+  const ruin=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,side:THREE.DoubleSide});
+  world.eye=camera.position;
+  const wreck=createWreck(scene,{renderer,camera,heap,noise:effects.particles.map,onDirty:dirty}),bodies=createBodies(scene,world,{heap,onDirty:dirty,limit:Math.round(300*Math.min(1.3,detail))}),pieces=createPieces(world),patches=createPatches(world),trees=createTrees(scene,world,{effects,events,onDirty:dirty});
+  let warmed=false,crush=()=>{},hurtCount=0,vehicles=()=>[],alight=()=>[],loud=0;
+  const plants=()=>source.plants ?? null;
 
   const groupOf=key=>{
     let g=groups.get(key);
@@ -48,7 +43,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   function tileOf(c) {
     const [x,z]=centreOf(c),own=source.tileAt?.(x,z);
     if (own?.colliders?.includes(c)) return own;
-    for (const t of source.tiles?.values?.() ?? []) if (x>t.bounds[0]-60 && x<t.bounds[2]+60 && z>t.bounds[1]-60 && z<t.bounds[3]+60 && t.colliders.includes(c)) return t;
+    for (const t of source.tiles?.values?.() ?? []) if (x>t.bounds[0]-90 && x<t.bounds[2]+90 && z>t.bounds[1]-90 && z<t.bounds[3]+90 && t.colliders.includes(c)) return t;
     return own ?? null;
   }
   const meshOf=(tile,packet)=>tile.group?.children.find(m=>m.userData.packet===packet);
@@ -56,446 +51,416 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     const range=removeTriangles(packet,triangles),mesh=range && meshOf(tile,packet);
     if (!mesh) return;
     const index=mesh.geometry.index;
-    index.clearUpdateRanges();index.addUpdateRange(range[0],range[1]-range[0]);index.needsUpdate=true;
+    index.addUpdateRange(range[0],range[1]-range[0]);index.needsUpdate=true;
   }
-  function dropCollider(tile,c) {c.gone=true;void tile;}
-  function addColliders(tile,list) {
-    tile.colliders.push(...list);
-    tile.grid=null;
+  function drop(tile,c) {if (!c.gone) {c.gone=true;if (tile) ledger.collider(tile,c);}}
+  /** Sound and dust of something landing, not too many at once. */
+  function thud(matter,x,y,z,speed,heavy=1) {
+    if (speed>3 && heavy>.3) effects.dust(x,y+.15,z,.35+.25*Math.min(3,heavy),DUST[matter] ?? 'ground',2);
+    if (loud>5 || speed<2.2) return;
+    loud++;
+    if (matter==='glass') events.emit('glass',{x,y,z,n:2});
+    else events.emit('crash',{speed:Math.min(9,speed*clamp(heavy,.35,1.4)),x,y,z,kind:MATTER[matter]?.sound ?? 'wood'});
   }
 
-  // --- buildings ----------------------------------------------------------------
-  /** The building a collider belongs to, with its health. */
-  function buildingOf(c) {
-    if (c.gone) return null;
-    const tile=tileOf(c);
-    if (!tile) return null;
-    const id=keyOf(c);
-    let b=state.get(id);
-    if (b && b.tile===tile) return b;
-    const s=(tile.meta?.buildings?.structures ?? []).find(q=>q.id===id);
-    let ring=s?.ring ?? c.ring,base=s?.base ?? c.y0+1,roof=s?.roof ?? c.y1,box=s?.box;
-    if (!ring) ring=Array.from({length:10},(_,k)=>[c.x+Math.cos(k/10*6.283)*c.r,c.z+Math.sin(k/10*6.283)*c.r]);
-    const mine=tile.colliders.filter(q=>keyOf(q)===id);
-    if (!box) box=mine.reduce((o,q)=>{for (const [x,z] of q.ring ?? [[q.x-q.r,q.z-q.r],[q.x+q.r,q.z+q.r]]) {o[0]=Math.min(o[0],x);o[2]=Math.min(o[2],z);o[3]=Math.max(o[3],x);o[5]=Math.max(o[5],z);}o[1]=Math.min(o[1],q.y0);o[4]=Math.max(o[4],q.y1);return o;},[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity]);
-    const area=ringArea(ring),height=Math.max(2,roof-base),material=s?.material ?? c.material ?? (area<280 && height<9?'wood':'concrete'),floors=s?.floors ?? Math.max(1,Math.round(height/3.2));
-    const hp=560*Math.pow(clamp(area,12,9000)/150,.62)*Math.pow(height/5,.5)*(TOUGH[material] ?? 1);
-    const old=b;
-    b={id,tile,ring,base,roof,box,area,height,material,floors,hp:old?.hp ?? hp,full:hp,holes:old?.holes ?? [],pockets:old?.pockets ?? [],windows:s?.windows ?? null,broken:old?.broken ?? new Set(),stage:old?.stage ?? 0,burning:old?.burning ?? 0,colliders:mine,kind:s?.kind ?? 'building',colours:s?.colours ?? null,x:(box[0]+box[3])/2,z:(box[2]+box[5])/2,gone:false};
-    state.set(id,b);
-    return b;
+  // --- pieces ---------------------------------------------------------------------
+  /** The state of support round a place, before something is taken out of it. */
+  function before(x,z,reach) {
+    const nodes=pieces.gather(x,z,reach+5);
+    for (const o of bodies.near(x,z,reach+5)) if (o.held) nodes.push(Object.assign({type:'body',body:o,key:'body'+o.id,x:o.p.x,z:o.p.z,ux:1,uz:0,hu:o.half.x,hv:o.half.z,y0:o.p.y-o.half.y,y1:o.p.y+o.half.y,reach:2.2,rule:{matter:o.matter,act:'fly',hp:10,parts:1}},{held:false}));
+    for (const n of nodes) if (n.type==='body') n.held=pieces.holds(n,false);
+    const links=contacts(nodes);
+    return {nodes,links,stood:standing(nodes,links)};
   }
-  const others=(b)=>(b.tile.meta?.buildings?.structures ?? []).filter(s=>s.id!==b.id && s.box[0]<b.box[3]+3 && s.box[3]>b.box[0]-3 && s.box[2]<b.box[5]+3 && s.box[5]>b.box[2]-3).map(s=>s.ring);
-  const storeys=b=>{const out=[],h=b.height/b.floors;for (let k=1;k<b.floors+1;k++) out.push(b.base+h*k-.1);return out;};
-
-  /** Break open a wall or roof at a point. */
-  function open(b,x,y,z,nx,ny,nz,size,{seed=hashPoint(x,z,Math.round(y*4)),quiet=false,push=3}={}) {
-    if (b.gone || holes>=HOLES) return false;
-    for (const h of b.holes) if (Math.hypot(h.x-x,h.y-y,h.z-z)<Math.max(h.rx,size)*.8) return false;
-    const wide=size*(CUT[b.material] ?? 1),flat=Math.abs(ny)>.6,rx=wide,ry=flat?wide:wide*.86;
-    // Never below the floor line: a hole at the foot of a wall would open the ground.
-    if (!flat) y=Math.max(y,b.base+ry*.72);
-    const depth=flat?.8:Math.min(.9,.5+size*.12);
-    const hole=cutHole({tile:b.tile,id:b.id,patches,x,y,z,nx,ny,nz,rx,ry,depth,seed});
-    if (!hole || !hole.solid) return false;
-    holes++;
-    b.holes.push({x,y,z,nx,ny,nz,rx,ry,depth,seed});
-    const room=Math.min(flat?1.5:b.height>9?2.2:1.5,Math.sqrt(b.area)*.3),pocket=buildPocket(hole,b.material,{depth:room,floors:storeys(b),seed,charred:quiet?.4:.35},ruin);
-    groupOf(b.tile.key).add(pocket);
-    b.pockets.push(pocket);
-    effects.decals.clear((px,py,pz)=>Math.hypot(px-x,py-y,pz-z)<Math.max(rx,ry)*.95);
-    if (!quiet) {
-      fling(b,hole,nx,ny,nz,push);
-      effects.masonry(x,y,z,nx,ny,nz,size,b.material,hole.tone && hole.tone.map((v,k)=>v*.55+(CORE[b.material] ?? CORE.concrete)[0][k]*.45),Math.round((8+size*7)*detail));
-      for (let k=0;k<(b.material==='wood'?1:4);k++) {const a=R()*6.283,d=Math.max(rx,ry)*r(1,1.5),u=hole.u,v=hole.v;effects.decals.add('chip',x+u[0]*Math.cos(a)*d+v[0]*Math.sin(a)*d,y+u[1]*Math.cos(a)*d+v[1]*Math.sin(a)*d,z+u[2]*Math.cos(a)*d+v[2]*Math.sin(a)*d,nx,ny,nz,r(.5,1.1)*Math.min(1.6,size*.6),R()*6.3);}
-      if (!flat) effects.decals.add('soot',x+nx*.02,y+ry*1.4,z+nz*.02,nx,ny,nz,rx*2.6,0,{upright:true,tall:1.35,lift:.035});
+  /** After it: whatever stood and now does not comes down. */
+  function after(was,x,z,reach,how) {
+    const gone=new Set();
+    was.nodes.forEach((n,i)=>{if (!pieces.alive(n)) gone.add(i);else if (n.held) n.held=pieces.holds(n,Math.hypot(n.x-x,n.z-z)>reach+9);});
+    const now=standing(was.nodes,was.links,gone),fall=[];
+    was.nodes.forEach((n,i)=>{if (was.stood[i] && !now[i] && !gone.has(i)) fall.push(n);});
+    // Lettering and other fixings go with what they were on.
+    if (fall.length) breakNodes(fall,{...how,fall:true,quiet:fall.length>14});
+    return fall.length;
+  }
+  const spot=new THREE.Vector3();
+  /** Pieces leave their places. how: {dx,dz,speed,up,weapon,at,burnt,fall}. */
+  function breakNodes(list,how) {
+    list=list.filter(pieces.alive);
+    if (!list.length) return 0;
+    const {dx=0,dz=0,speed=4,weapon='blast',at=null,burnt=false,fall=false}=how;
+    let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+    for (const n of list) {x0=Math.min(x0,n.x-n.r);x1=Math.max(x1,n.x+n.r);z0=Math.min(z0,n.z-n.r);z1=Math.max(z1,n.z+n.r);}
+    const cx=(x0+x1)/2,cz=(z0+z1)/2,reach=Math.hypot(x1-x0,z1-z0)/2,was=fall?null:before(cx,cz,reach),loose=new Map(),touched=new Set();
+    for (const n of list) {
+      touched.add(n.tile);
+      if (n.type==='body') {n.body.held=false;bodies.wake(n.body,dx*speed*.3,0,dz*speed*.3);continue;}
+      const rule=n.rule,m=MATTER[rule.matter],mid=(n.y0+n.y1)/2;
+      if (n.type==='inst') {
+        const row=hideRow(source.instancer,n.packet,n.o);
+        ledger.row(n.tile,n.kind,row);
+        dropFor(n,row,how,rule);
+      } else {
+        let l=loose.get(n.tile);
+        if (!l) loose.set(n.tile,l=[]);
+        l.push(n);
+      }
+      if (!how.quiet) {
+        if (rule.matter==='wood' && !burnt) effects.splinters(n.x,mid,n.z,clamp(.25+n.r*.4,.2,1.1),dx,dz);
+        else if (rule.matter==='glass') effects.glass(n.x,mid,n.z,dx || .7,0,dz || .7,clamp(n.r*2,.4,2),10);
+        else if (/brick|concrete|stone/.test(rule.matter)) effects.masonry(n.x,mid,n.z,dx,.3,dz,clamp(n.r,.3,1.6),rule.matter==='stone'?'concrete':rule.matter,m.chip,Math.round(4+n.r*5));
+        else if (rule.matter==='steel' || rule.matter==='sheet') effects.sparks(n.x,mid,n.z,-dx,-dz,.6,weapon==='bullet'?3:5);
+      }
     }
+    // Loose triangles of one tile fall together, each member by itself.
+    for (const [tile,nodes] of loose) {
+      const lifted=[],byMatter=nodes[0].rule.matter,packets=new Map();
+      for (const n of nodes) {if (!packets.has(n.packet)) packets.set(n.packet,[]);packets.get(n.packet).push(...n.tris);}
+      for (const [packet,tris] of packets) {
+        const live=tris.filter(t=>packet.index[t*3]!==packet.index[t*3+1]);
+        if (!live.length) continue;
+        const p=lift(packet,live);
+        if (burnt) blacken(p);
+        lifted.push(p);
+        ledger.triangles(tile,packet,live);
+        erase(tile,packet,live);
+      }
+      const base=Math.min(...nodes.map(n=>n.y0)),top=Math.max(...nodes.map(n=>n.y1)),ground=build.groundCache(base+.6),push=clamp(speed,0,11),near=p=>at?clamp(1.5-Math.hypot(p[0]-at.x,p[2]-at.z)/3.2,.12,1):1;
+      const net=byMatter==='net' || byMatter==='cloth',parts=net?panels(byMaterial(lifted),{cell:2.6,seed:nodes.length,limit:5000}):members(byMaterial(lifted),{longest:byMatter==='wood'?2.1:3.4,seed:nodes.length});
+      wreck.add(parts.slice(0,900),{materialFor,ruin,ground,random:R,parent:groupOf(tile.key),castShadow:!net,
+        move(c,k) {
+          // Standing things go over about their foot; what is thrown goes as far as the blow was hard.
+          const h=c.c[1]-base,q=near(c.c),go=h*(net?.75:.55)*(push>1.5?1:.35)+push*q*.16*(.4+k());
+          return {x:c.c[0]+dx*go+(k()-.5)*(.25+push*.05),z:c.c[2]+dz*go+(k()-.5)*(.25+push*.05),start:how.delay ?? k()*.05+(1-q)*.05,vy:push*q*.22*k(),spin:net?0:push>6?.8*q:.1,lean:.7,sink:.05,bulk:.6};
+        }});
+      thudLater(byMatter,cx,base,cz,clamp(3+top-base,3,8),.25);
+    }
+    // Bodies that stood for what is gone: theirs when nothing drawn is left in them.
+    for (const tile of touched) if (tile) for (const c of world.colliders(cx,cz,reach+1)) {
+      if (c.gone || SHELL.test(c.kind ?? 'building') || FIXED.test(c.kind) || /^(tree|saguaro|rubble|car)$/.test(c.kind)) continue;
+      if (!list.some(n=>n.type!=='body' && pieces.overlaps(c,n,.25))) continue;
+      const own=tileOf(c),left=pieces.behind(c),done=c.kind==='fence'?left.reduce((s,n)=>s+n.tris?.length || 1,0)<6:!left.length;
+      if (done) {drop(own,c);if (FUEL.test(c.kind)) pump(...centreOf(c).toSpliced(1,0,c.y0));}
+    }
+    if (was) timers.push({t:0,f:t=>{if (t<.1) return false;after(was,cx,cz,reach,{dx,dz,speed:Math.min(2,speed*.4),weapon:'fall',burnt});return true;}});
     dirty();
-    return true;
+    return list.length;
   }
-  /** The bits cut from a hole fly out of it. */
-  function fling(b,hole,nx,ny,nz,push) {
-    const list=byMaterial(hole.fallen);
-    shatter.add(list,materialFor,(x,y,z,k)=>{
-      const g=world.groundAt(x+nx*2,z+nz*2,y)?.y ?? b.base;
-      return {vx:nx*push*(.4+k(6))+(k(7)-.5)*2.4,vy:ny*push+1+k(8)*2.6,vz:nz*push*(.4+k(6))+(k(9)-.5)*2.4,delay:k(10)*.06,spin:3+k(11)*5,floor:g+.03};
-    },{cell:b.material==='wood'?.7:.55,limit:900,parent:groupOf(b.tile.key),core:{material:ruin,colours:CORE[b.material] ?? CORE.concrete,thickness:b.material==='wood' || b.material==='metal'?.07:.16}});
-  }
-  const byMaterial=pieces=>{
-    const map=new Map();
-    for (const p of pieces) {const key=p.material+p.stride;if (!map.has(key)) map.set(key,[]);map.get(key).push(p);}
-    return [...map.values()].map(merge);
-  };
-  /** Blow out windows near a point. */
-  function windows(b,x,y,z,reach) {
-    const w=b.windows;
-    let heard=0;
-    if (!w?.length) return;
-    for (let k=0;k<w.length;k+=3) {
-      if (b.broken.has(k)) continue;
-      const d=Math.hypot(w[k]-x,w[k+1]-y,w[k+2]-z);
-      if (d>reach || R()>1.25-d/reach) continue;
-      b.broken.add(k);
-      if (b.broken.size>90) return;
-      const n=wallNormal(b,w[k],w[k+2]);
-      if (b.holes.some(h=>Math.hypot(h.x-w[k],h.y-w[k+1],h.z-w[k+2])<h.rx+.6)) continue;
-      effects.decals.add('broken',w[k],w[k+1],w[k+2],n[0],0,n[1],b.height>12?1.5:1.15,0,{upright:true,tall:1.15,lift:.05});
-      if (heard++<7) effects.glass(w[k],w[k+1],w[k+2],n[0],0,n[1],1.1,9);
+  function thudLater(matter,x,y,z,speed,t) {timers.push({t:0,f:q=>{if (q<t) return false;thud(matter,x,y,z,speed);return true;}});}
+  function blacken(p) {
+    let at=0;
+    for (const l of p.layout) {
+      if (l.name==='color') for (let v=0;v<p.count;v++) for (let k=0;k<3;k++) p.data[v*p.stride+at+k]*=.4;
+      at+=l.size;
     }
-    if (heard) events.emit('glass',{x,y,z,n:heard});
   }
-  function wallNormal(b,x,z) {
-    let best=Infinity,n=[0,1];
-    for (let i=0,j=b.ring.length-1;i<b.ring.length;j=i++) {
-      const p=b.ring[j],q=b.ring[i],ux=q[0]-p[0],uz=q[1]-p[1],l=ux*ux+uz*uz || 1,t=clamp(((x-p[0])*ux+(z-p[1])*uz)/l,0,1),d=Math.hypot(x-p[0]-ux*t,z-p[1]-uz*t);
-      if (d<best) {
-        best=d;
-        const s=Math.sqrt(l);
-        n=[uz/s,-ux/s];
-        if (inRing(b.ring,p[0]+ux*.5+n[0]*.3,p[1]+uz*.5+n[1]*.3)) n=[-n[0],-n[1]];
+  /** One instance comes loose by its rule. */
+  function dropFor(n,row,how,rule) {
+    const {dx=0,dz=0,speed=4,weapon='blast',at=null,burnt=false,fall=false}=how,x=n.x,z=n.z,blast=weapon!=='car' && weapon!=='bullet' && !fall,old=wear.get(n.key);
+    const act=fall && rule.act==='hinge' && n.y0>(world.groundAt(n.x,n.z,n.y0+1)?.y ?? n.y0)+.6?'fly':rule.act,tone=burnt?[.16,.15,.14]:blast && at && Math.hypot(at.x-x,at.z-z)<3.2?[.5,.48,.46]:[1,1,1];
+    const soft=rule.matter==='net' || rule.matter==='cloth',push=soft?speed*.35:speed,parts=act==='break' || act==='crumble'?(burnt?Math.min(3,rule.parts):rule.parts):1;
+    const list=bodies.loosen(n.kind,row,{dx,dz,speed:fall?.6:Math.max(1.5,push),up:fall?0:weapon==='car'?1+speed*.13:blast?1.6+speed*.36:.8,mode:act==='hinge'?'hinge':'free',parts,at:at && !fall?{x:at.x,y:at.y,z:at.z}:null,tone,matter:rule.matter,delay:fall?R()*.16:0,spin:fall?.35:1,keep:act==='hinge' && rule.matter==='steel' && weapon==='bullet'?.8:0});
+    for (const o of list) {
+      o.onHit=(px,py,pz,s)=>{thud(rule.matter,px,py,pz,s,clamp(rule.heavy/60,.3,2));if (rule.dark && !o.burst) {o.burst=true;effects.glass(px,py+.2,pz,0,1,0,.5,8);}};
+      o.onSplash=(px,py,pz,s)=>events.emit('splash',{x:px,y:py,z:pz,speed:clamp(s,1,6),size:.7});
+      if (burnt || how.flaming) o.hot=1;
+    }
+    if (old?.bodies) for (const o of old.bodies) bodies.wake(o,dx*speed*.4,1,dz*speed*.4);
+    if (rule.dark) {
+      effects.sparks(x,n.y1-.2,z,0,0,1,14);
+      events.emit('dark',{x,y:n.y1,z});
+    }
+    if (rule.spark) effects.sparks(x,n.y0+.6,z,0,0,1.4,18);
+    if (rule.wires) cutWires(row[0],row[2],n.y1);
+    if (rule.jet) jets.push({x,y:n.y0+.1,z,t:0,life:45});
+    if (rule.fuel) pump(x,n.y0,z);
+    if (weapon==='fire' || !list.length) thud(rule.matter,x,n.y0+.5,z,4);
+  }
+  /** Conductors that ended at a pole come down and lie where they fall. */
+  function cutWires(x,z,top) {
+    const clusters=[];
+    for (const t of pieces.tilesNear(x,z,80)) for (const packet of t.instances ?? []) if (packet.kind==='wire') for (let k=0;k<packet.count;k++) {
+      const o=k*STRIDE,d=packet.data,l=d[o+6];
+      if (!l) continue;
+      const ux=Math.sin(d[o+3]),uz=Math.cos(d[o+3]),ex=d[o]+ux*l,ez=d[o+2]+uz*l;
+      if (Math.hypot(d[o]-x,d[o+2]-z)>.9 && Math.hypot(ex-x,ez-z)>.9) continue;
+      const ya=d[o+1],rise=d[o+5];
+      effects.sparks(d[o],ya,d[o+2],0,0,1.2,12);effects.sparks(ex,ya+rise,ez,0,0,1.2,12);
+      ledger.row(t,'wire',hideRow(source.instancer,packet,o));
+      for (const s of [-1.1,-.45,1.1]) for (let q=0;q<9;q++) {
+        const u=(q+.5)/9,px=d[o]+uz*s+ux*l*u,pz=d[o+2]-ux*s+uz*l*u,half=l/18*.99;
+        clusters.push({tris:null,c:[px,ya+rise*u-.75*4*u*(1-u),pz],axes:[[ux,0,uz],[uz,0,-ux],[0,1,0]],half:[half,.012,.012],loose:{boxes:[[0,0,0,half,.011,.011,[.03,.03,.032]]]}});
       }
     }
-    return n;
-  }
-  /** Damage to a building at a point. Returns true when it came down. */
-  function hurtBuilding(b,amount,{x,y,z,nx=0,ny=0,nz=0,weapon='rocket',size=0,reach=0,direct=false}) {
-    if (b.gone) return false;
-    b.hp-=amount;
-    if (reach) windows(b,x,y,z,reach);
-    if (size && direct) open(b,x,y,z,nx,ny,nz,size,{push:weapon==='car'?2:4});
-    const left=b.hp/b.full,big=b.area>700 || b.height>11;
-    if (direct && big && size) for (const [k,at] of [[1,.72],[2,.46],[3,.22]]) if (left<at && b.stage<k) { // a section of the front comes away
-      b.stage=k;
-      const grow=clamp(3.2+b.height*.12+k,3.4,7.5),up=Math.abs(ny)>.6?0:r(1,2.5);
-      open(b,x,Math.min(b.roof-1,y+up+grow*.6),z,nx,ny,nz,grow,{push:2.2});
-      cloud(b.x,b.base,b.z,[[x-3,z-3],[x+3,z-3],[x+3,z+3],[x-3,z+3]],b.material,1.2,y);
-    }
-    if (weapon!=='car' && weapon!=='bullet' && left<.62 && b.burning<3 && fires.length<FIRES && R()<.8) {
-      const h=b.holes[b.holes.length-1];
-      if (h) ignite(b,h);
-    }
-    if (b.hp>0) return false;
-    if (weapon==='bullet') {b.hp=1;return false;}
-    const count=b.tile.packets.reduce((s,p)=>s+(partTriangles(p,b.id)?.length ?? 0),0);
-    if (count>70000 || b.area*b.height>90000) {b.hp=b.full*.04;return false;} // burns, but stands
-    collapse(b,x,y,z,weapon);
-    return true;
-  }
-  function ignite(b,h,life=r(55,85)) {
-    b.burning++;
-    const n=[h.nx,h.nz],flat=Math.abs(h.ny)>.6;
-    fires.push({key:Symbol('house fire'),b,x:h.x-h.nx*.5,y:h.y-h.ry*.5,z:h.z-h.nz*.5,fx:flat?1:-n[1],fz:flat?0:n[0],length:h.rx*1.5,width:flat?h.rx:.6,height:.4,t:0,life,k:1});
-    effects.decals.add('soot',h.x+h.nx*.03,h.y+h.ry*1.9,h.z+h.nz*.03,h.nx,h.ny,h.nz,h.rx*3,0,{upright:true,tall:1.8,lift:.04});
-  }
-  /** Dust that boils up around a footprint for a while. */
-  function cloud(x,y,z,ring,material,seconds,top) {dusts.push({x,y,z,ring,material,left:seconds,seconds,clock:0,top});}
-
-  /** Everything of a building comes down. */
-  function collapse(b,x,y,z,weapon,{quiet=false}={}) {
-    if (b.gone) return;
-    b.gone=true;
-    const tile=b.tile,own=belongings(tile,b.id,{ring:b.ring,box:[b.box[0]-1.6,b.box[1]-.5,b.box[2]-1.6,b.box[3]+1.6,Math.max(b.box[4],b.roof)+7,b.box[5]+1.6],others:others(b)});
-    const pieces=[],random=rng(hashPoint(b.x,b.z,7)),pile=clamp(b.height*.14+Math.sqrt(b.area)*.02,.45,5),key=b.id;
-    for (const {packet,triangles} of own.packets) {
-      if (!quiet) pieces.push(lift(packet,triangles));
-      erase(tile,packet,triangles);
-    }
-    const patched=patches.strip(tile,(px,py,pz)=>py>b.box[1]-1 && ringGap(b.ring,px,pz)<1.4);
-    if (!quiet) pieces.push(...patched);
-    for (const p of b.pockets) {p.parent?.remove(p);p.geometry.dispose();}
-    holes=Math.max(0,holes-b.holes.length);
-    b.pockets.length=b.holes.length=0;
-    for (const c of b.colliders) dropCollider(tile,c);
-    for (const c of own.colliders) dropCollider(tile,c);
-    const hidden=hideInside(tile,b.ring,.8,b.box[1]-.5,Math.max(b.box[4],b.roof)+8);
-    effects.decals.clear((px,py,pz)=>py>b.base-2 && px>b.box[0]-1.5 && px<b.box[3]+1.5 && pz>b.box[2]-1.5 && pz<b.box[5]+1.5 && ringGap(b.ring,px,pz)<1.2);
-    const mound=buildMound({ring:b.ring,base:b.base-.3,height:pile,material:b.material,seed:random()*1000,groundAt:(gx,gz)=>world.groundAt(gx,gz,b.base+1),id:b.id+':rubble'},ruin),group=groupOf(tile.key);
-    group.add(mound.mesh);
-    addColliders(tile,mound.colliders);
-    record.add(key,{type:'building',tile:tile.key,ring:b.ring,box:b.box,roof:b.roof,hide:hidden.map(h=>[h.kind,h.row[0],h.row[2]]),colliders:mound.colliders,others:others(b)});
-    state.delete(b.id);
-    for (let i=fires.length-1;i>=0;i--) if (fires[i].b===b) fires.splice(i,1);
-    dirty();
-    if (quiet) return;
-    // Chunks: away from the blast near it, inward and down elsewhere; tall ones go storey by storey.
-    const tall=b.height>13,span=Math.sqrt(b.area),hitY=clamp(y,b.base+1,b.roof),wood=b.material==='wood';
-    const heap=(px,pz,k)=>{const g=ringGap(b.ring,px,pz),in01=g===0?1:clamp(1-g/1.6,0,1),cx=clamp(1-Math.hypot(px-b.x,pz-b.z)/(span*.7+1),0,1);return (world.groundAt(px,pz,b.base+1)?.y ?? b.base)+in01*pile*(.25+.6*cx)*(.5+.6*k)+.02;};
-    const list=byMaterial(pieces.concat(slabs(b,random)));
-    const handle=shatter.add(list,name=>name==='#slab'?ruin:materialFor(name),(px,py,pz,k)=>{
-      const ox=px-b.x,oz=pz-b.z,ol=Math.hypot(ox,oz) || 1,e=clamp(ol/(span*.55),0,1.3),h01=clamp((py-b.base)/b.height,0,1.3),dx=px-x,dy=py-y,dz=pz-z,d=Math.hypot(dx,dy,dz) || 1,near=weapon==='car'?0:clamp(1-d/(span*.5+4),0,1);
-      const out=(.25+1.9*e*e*(.3+h01))*(wood?1:.75),kick=near*near*9;
-      const delay=tall?(py>=hitY?k(6)*.22:Math.sqrt(2*(hitY-py)/5.4)+k(6)*.18):.04+d*.022+k(6)*.34+(h01>.85?.16:0)-near*.1;
-      const vx=ox/ol*out+dx/d*kick+(k(7)-.5)*1.2,vz=oz/ol*out+dz/d*kick+(k(8)-.5)*1.2,vy=near*near*(3+5*k(9))-(tall?.5:0)-k(10)*.4,fall=Math.sqrt(Math.max(.1,py-b.base)*2/9.81),lx=px+vx*fall,lz=pz+vz*fall;
-      return {vx,vy,vz,delay:Math.max(0,delay),spin:.5+1.6*k(11)+near*3,floor:heap(lx,lz,k(12))};
-    },{cell:clamp(span*.13,1.5,2.4),limit:Math.round((b.height>13?14000:8500)*Math.min(1.3,detail)),parent:group,core:{material:ruin,colours:CORE[b.material] ?? CORE.concrete,thickness:wood || b.material==='metal'?.1:.2}});
-    keepFew(tile.key,handle);
-    // The heap rises out of the dust.
-    mound.mesh.position.y=-pile-1.2;mound.mesh.updateMatrix();
-    const last=tall?Math.sqrt(2*Math.max(2,hitY-b.base)/5.4)+.6:.9;
-    timers.push({t:0,f(t) {const u=clamp((t-last*.4)/(last*.9+.3),0,1);mound.mesh.position.y=(-pile-1.2)*(1-u*u*(3-2*u));mound.mesh.updateMatrix();if (u>=1) {dirty();return true;}return false;}});
-    for (const h of hidden.slice(0,6)) effects.debris.piece('slab',{x:h.row[0],y:h.row[1]+.5,z:h.row[2],vx:r(-3,3),vy:r(1,4),vz:r(-3,3),size:[r(.4,.9),1.2,r(.4,.8)],color:[.4,.4,.39],life:80},R);
-    cloud(b.x,b.base,b.z,b.ring,b.material,last+1.6,b.roof);
-    effects.masonry(x,y,z,0,.4,0,Math.min(5,span*.3),b.material,null,Math.round(26*detail));
-    if (wood) for (let k=0;k<3;k++) effects.splinters(b.x+r(-.3,.3)*span,b.base+b.height*r(.2,.8),b.z+r(-.3,.3)*span,1.6);
-    if (weapon!=='car') for (let k=0;k<Math.min(3,1+Math.round(span/12)) && fires.length<FIRES;k++) {
-      const a=R()*6.283,d=span*.28*R(),fx=b.x+Math.cos(a)*d,fz=b.z+Math.sin(a)*d;
-      timers.push({t:0,f:t=>{if (t<last+.5+k*.6) return false;fires.push({key:Symbol('rubble fire'),x:fx,y:b.base+pile*.5,z:fz,fx:1,fz:0,length:r(2.6,4.6),width:r(2.2,3.6),height:.5,t:0,life:r(55,90),k:1});return true;}});
-    }
-    events.emit('collapse',{x:b.x,y:b.base,z:b.z,size:span,height:b.height,ring:b.ring,material:b.material});
-  }
-  /** Floors and inner walls that were never drawn: loose plates so a falling house is not a shell. */
-  function slabs(b,random) {
-    const layout=[{name:'position',size:3,normalized:false,type:Float32Array},{name:'normal',size:3,normalized:true,type:Int16Array},{name:'color',size:3,normalized:false,type:Float32Array}],out=[],step=2.4,wood=b.material==='wood';
-    const put=(x,y,z,nx,ny,nz,c)=>out.push(x,y,z,nx*32767,ny*32767,nz*32767,...c);
-    const face=(a,q,c,d,n,col)=>{for (const p of [a,q,c,a,c,d]) put(...p,...n,col);};
-    let n=0;
-    for (let f=0;f<b.floors && n<520;f++) {
-      const y=b.base+b.height/b.floors*f+.1;
-      for (let x=b.box[0];x<b.box[3];x+=step) for (let z=b.box[2];z<b.box[5];z+=step) {
-        if (!inRing(b.ring,x+step/2,z+step/2) || n++>520) continue;
-        const t=.6+.5*random(),col=wood?[.36*t,.26*t,.17*t]:[.36*t,.35*t,.33*t],under=[.09*t,.085*t,.08*t],h=.16,X=x+step,Z=z+step;
-        face([x,y+h,z],[x,y+h,Z],[X,y+h,Z],[X,y+h,z],[0,1,0],col);face([x,y,z],[X,y,z],[X,y,Z],[x,y,Z],[0,-1,0],under);
-        face([x,y,Z],[X,y,Z],[X,y+h,Z],[x,y+h,Z],[0,0,1],col);face([X,y,z],[x,y,z],[x,y+h,z],[X,y+h,z],[0,0,-1],col);
-        if (random()<.4 && b.height/b.floors>2.2) { // a piece of inner wall standing on it
-          const H=b.height/b.floors*.8,c=wood?[.6*t,.57*t,.52*t]:[.42*t,.41*t,.4*t];
-          face([x,y+h,z],[X,y+h,z],[X,y+H,z],[x,y+H,z],[0,0,1],c);
-        }
-      }
-    }
-    return out.length?[{material:'#slab',layout,stride:9,data:Float32Array.from(out),count:out.length/9}]:[];
-  }
-  const fallen=[];
-  /** Oldest falls keep their heap; their thousands of chunks go once nobody is near. */
-  function keepFew(key,handle) {
-    fallen.push({key,handle});
-    for (let i=0;i<fallen.length && fallen.length>FALLEN;i++) {
-      const b=fallen[i].handle.meshes[0]?.geometry.boundingSphere;
-      if (b && effects.eye.distanceTo(b.center)<260) continue;
-      fallen[i].handle.remove();fallen.splice(i--,1);
-    }
-  }
-  const reaches=new WeakMap();
-  function reachOf(packet) { // where a packet's instances stand, once
-    let b=reaches.get(packet);
-    if (!b) {
-      b=[Infinity,Infinity,-Infinity,-Infinity];
-      for (let k=0;k<packet.count;k++) {const x=packet.data[k*STRIDE],z=packet.data[k*STRIDE+2];if (x<b[0]) b[0]=x;if (z<b[1]) b[1]=z;if (x>b[2]) b[2]=x;if (z>b[3]) b[3]=z;}
-      reaches.set(packet,b);
-    }
-    return b;
-  }
-  /** Hide instances standing in a ring. Returns [{kind,row}]. */
-  function hideInside(tile,ring,margin,y0,y1) {
-    const out=[],box=ring.reduce((o,[x,z])=>[Math.min(o[0],x),Math.min(o[1],z),Math.max(o[2],x),Math.max(o[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
-    for (const packet of tile.instances ?? []) {
-      if (SOFT.test(packet.kind) || packet.kind==='wire') continue;
-      const b=reachOf(packet);
-      if (b[0]>box[2]+margin || b[2]<box[0]-margin || b[1]>box[3]+margin || b[3]<box[1]-margin) continue;
-      for (let k=0;k<packet.count;k++) {
-        const o=k*STRIDE,d=packet.data,x=d[o],z=d[o+2];
-        if (x<box[0]-margin || x>box[2]+margin || z<box[1]-margin || z>box[3]+margin || d[o+1]<y0 || d[o+1]>y1 || !d[o+5] && !d[o+4]) continue;
-        if (ringGap(ring,x,z)>margin) continue;
-        out.push({kind:packet.kind,row:d.slice(o,o+STRIDE)});
-        d[o+4]=d[o+5]=d[o+6]=0;
-        source.instancer?.dirty.add(packet.kind);
-      }
-    }
-    return out;
-  }
-
-  // --- props, fences, trees ------------------------------------------------------
-  const health=(c,full)=>c.health ??= full;
-  function propKind(tile,c) {
-    const want=c.instance?.kind ?? c.kind,[x,z]=centreOf(c);
-    for (const packet of tile.instances ?? []) {
-      if (packet.kind!==want && !packet.kind.startsWith(want+'.')) continue;
-      for (let k=0;k<packet.count;k++) if (Math.hypot(packet.data[k*STRIDE]-x,packet.data[k*STRIDE+2]-z)<.45 && packet.data[k*STRIDE+5]) return packet.kind;
-    }
-    return null;
-  }
-  function breakProp(tile,c,rule,{dx,dz,speed,weapon}) {
-    const [x,z]=centreOf(c),kind=propKind(tile,c),entry={type:'prop',tile:tile.key,hide:[],ring:c.ring ?? null};
-    dropCollider(tile,c);
-    record.add(c.id?.startsWith('b:')?`${keyOf(c)}#${centreOf(c).map(v=>v.toFixed(1))}`:keyOf(c),entry);
-    if (c.id && !c.id.startsWith('b:')) for (const q of tile.colliders) if (q.id===c.id) dropCollider(tile,q);
-    const row=kind && takeInstance(source.instancer,tile,kind,x,z,.45);
-    const y=row?row[1]:c.y0;
-    if (row) {
-      entry.hide.push([kind,row[0],row[2]]);
-      const body=topple.fall(kind,row,{dx,dz,speed:Math.max(3,speed),mode:rule.act==='hinge'?'hinge':'fly',up:weapon==='car'?1.5+speed*.12:3+speed*.3,dark:rule.dark});
-      if (body) body.onLand=(lx,ly,lz,hard)=>{events.emit('crash',{speed:Math.min(9,hard),x:lx,y:ly,z:lz,kind:/pole|sign|lamp|signal/.test(kind)?'pole':'wood'});effects.dust(lx,ly+.2,lz,.7,'ground',3);if (rule.dark) effects.glass(lx,ly+.2,lz,0,1,0,.5,8);};
-      if (rule.dark) {effects.sparks(x,y+body?.height*.5 || y+2,z,0,0,1,14);for (const h of hideInside(tile,[[x-.6,z-.6],[x+.6,z-.6],[x+.6,z+.6],[x-.6,z+.6]],.1,y-1,y+14)) if (/light|glow|halo/.test(h.kind)) entry.hide.push([h.kind,h.row[0],h.row[2]]);}
-      if (/^signal\.mast/.test(kind)) for (const packet of tile.instances) if (packet.kind==='signal.head') for (let k=0;k<packet.count;k++) {
-        const o=k*STRIDE,d=packet.data,ex=d[o]-row[0],ez=d[o+2]-row[2],along=Math.abs(ex*Math.sin(row[3])+ez*Math.cos(row[3]));
-        if (Math.hypot(ex,ez)<row[7]+1 && along<.6 && d[o+5]) {const head=takeInstance(source.instancer,tile,'signal.head',d[o],d[o+2],.05);if (head) {entry.hide.push(['signal.head',head[0],head[2]]);topple.fall('signal.head',head,{dx,dz,speed:2,mode:'fly',up:.5,dark:true});}}
-      }
-      if (rule.wires) cutWires(tile,row[0],row[2],entry,y);
-    } else if (c.ring || c.material) wreckThing(tile,c.id?.startsWith('b:')?{...c,id:null}:c,{dx,dz,speed},entry);
-    if (rule.jet) jets.push({x,y:y+.1,z,t:0,life:45});
-    if (rule.act==='pump') pump(x,y,z);
-    if (!row) effects.crash(x,c.y0+.6,z,dx,dz,.8,c.material ?? 'metal');
-    dirty();
-    return true;
-  }
-  function cutWires(tile,x,z,entry,y) {
-    for (const t of [tile,...(source.tiles?.values?.() ?? [])]) {
-      if (t!==tile && (x<t.bounds[0]-64 || x>t.bounds[2]+64 || z<t.bounds[1]-64 || z>t.bounds[3]+64)) continue;
-      for (const packet of t.instances ?? []) if (packet.kind==='wire') for (let k=0;k<packet.count;k++) {
-        const o=k*STRIDE,d=packet.data;
-        if (!d[o+6]) continue;
-        const ex=d[o]+Math.sin(d[o+3])*d[o+6],ez=d[o+2]+Math.cos(d[o+3])*d[o+6];
-        if (Math.hypot(d[o]-x,d[o+2]-z)>.7 && Math.hypot(ex-x,ez-z)>.7) continue;
-        entry.hide.push(['wire',d[o],d[o+2]]);
-        effects.sparks(d[o],d[o+1],d[o+2],0,0,1.2,12);effects.sparks(ex,d[o+1]+d[o+5],ez,0,0,1.2,12);
-        d[o+4]=d[o+5]=d[o+6]=0;source.instancer?.dirty.add('wire');
-      }
-    }
-    effects.sparks(x,y+9,z,0,0,1.5,22);
+    if (clusters.length) wreck.add(clusters.slice(0,160),{materialFor,ruin,ground:(px,pz)=>world.groundAt(px,pz)?.y ?? top-9,random:()=>.5,castShadow:false,
+      move:c=>({x:c.c[0]+Math.sin(c.c[0]*1.3+c.c[2])*.35,z:c.c[2]+Math.cos(c.c[2]*1.1)*.35,start:Math.hypot(c.c[0]-x,c.c[2]-z)*.012,vy:0,spin:0,sink:0,bulk:0})});
+    effects.sparks(x,top-.5,z,0,0,1.5,22);
   }
   function pump(x,y,z) {
     events.emit('fuel',{x,y:y+.6,z,radius:9,power:210});
     effects.explosion(x,y+.8,z,6.5,{kind:'fuel'});
-    if (fires.length<FIRES+2) fires.push({key:Symbol('fuel fire'),x,y:y+.1,z,fx:1,fz:0,length:3.4,width:3,height:.2,t:0,life:70,k:1});
+    fire.bed({x,y:y+.1,z,length:3.2,width:2.8,size:2.8,height:.2,fuel:70});
   }
-  /** Parts or triangles of a labelled thing (fence panel, dock, boat, playground piece) come apart. */
-  function wreckThing(tile,c,{dx=0,dz=0,speed=4},entry) {
-    const [cx,cz]=centreOf(c),round=c.ring?0:c.r+(c.kind==='pump'?.25:.15),ring=c.ring ?? Array.from({length:8},(_,k)=>[c.x+Math.cos(k*.785)*round,c.z+Math.sin(k*.785)*round]),pieces=[];
-    const box=ring.reduce((o,[x,z])=>[Math.min(o[0],x-.4),o[1],Math.min(o[2],z-.4),Math.max(o[3],x+.4),o[4],Math.max(o[5],z+.4)],[Infinity,c.y0-.6,Infinity,-Infinity,c.y1+.9,-Infinity]);
-    for (const packet of tile.packets ?? []) {
-      if (!/^(rec|yard|dock|boat|water\w|bldgTrim|prop)/.test(packet.material) || /Paint|Surface/.test(packet.material)) continue;
-      const mine=c.id?partTriangles(packet,c.id):null;
-      // A labelled run may be long: only what stands in this section falls.
-      const list=mine && mine.length<2500 && c.kind!=='fence'?mine:findTriangles(packet,box,(x,y,z)=>ringGap(ring,x,z)<.3,mine);
-      if (!list.length) continue;
-      pieces.push(lift(packet,list));
-      erase(tile,packet,list);
-    }
-    const hidden=hideInside(tile,ring,.35,c.y0-.8,c.y1+2.5);
-    if (entry) {entry.ring=ring;entry.box=box;entry.id=c.id ?? null;entry.fence=c.kind==='fence';entry.hide.push(...hidden.map(h=>[h.kind,h.row[0],h.row[2]]));}
-    hidden.slice(0,5).forEach(h=>topple.fall(h.kind,h.row,{dx:dx+r(-.4,.4),dz:dz+r(-.4,.4),speed:speed*.7+2,mode:'fly',up:2+R()*3}));
-    if (!pieces.length) return hidden.length>0;
-    shatter.add(byMaterial(pieces),materialFor,(x,y,z,k)=>{
-      const g=world.groundAt(x+dx*1.5,z+dz*1.5,y+.5)?.y ?? c.y0,push=clamp(speed*.35,.8,5),near=clamp(1.2-Math.hypot(x-cx,z-cz)/3,.25,1);
-      return {vx:dx*push*(.5+k(6))*near+(k(7)-.5),vy:.5+k(8)*push*.6,vz:dz*push*(.5+k(6))*near+(k(9)-.5),delay:k(10)*.08,spin:2+k(11)*4,floor:g+.04};
-    },{cell:.8,limit:1400,parent:groupOf(tile.key)});
-    return true;
+  /** Wear on one piece: marks, a lean, a broken part, then gone. Returns true when it is. */
+  function hurtNode(n,amount,how,out=null) {
+    const rule=n.rule;
+    if (rule.act==='none') return false;
+    let w=wear.get(n.key);
+    if (!w) wear.set(n.key,w={hp:rule.hp,stage:0});
+    // A bullet does little to stone or thick steel.
+    w.hp-=amount*(how.weapon==='bullet' && /stone|concrete|brick/.test(rule.matter)?.35:1);
+    hurtCount++;
+    // Something long loses the part that was struck, not all of itself.
+    if (w.hp<=0 && n.type==='mesh' && Math.max(n.hu,n.hv)>3.4 && how.weapon!=='car' && how.at && biteNode(n,how)) {w.hp=rule.hp;return false;}
+    if (w.hp<=0) {wear.delete(n.key);if (out) out.push(n); else breakNodes([n],how);return true;}
+    if (w.hp<rule.hp*.55 && !w.stage) {w.stage=1;partial(n,w,how);}
+    return false;
   }
-  function breakFence(tile,c,hit) {
-    dropCollider(tile,c);
-    const entry={type:'fence',tile:tile.key,hide:[]};
-    record.add(keyOf(c)+`#${centreOf(c).map(v=>v.toFixed(1))}`,entry);
-    wreckThing(tile,c,hit,entry);
-    const [x,z]=centreOf(c);
-    entry.at=[x,z];
-    effects.splinters(x,c.y0+.9,z,.7,hit.dx,hit.dz);
-    events.emit('crash',{speed:5,x,y:c.y0+1,z,kind:'fence'});
+  /** A bite out of a long deck, wall or run. */
+  function biteNode(n,how) {
+    const a=how.at,u=clamp((a.x-n.x)*n.ux+(a.z-n.z)*n.uz,-n.hu,n.hu),v=clamp(-(a.x-n.x)*n.uz+(a.z-n.z)*n.ux,-n.hv,n.hv),x=n.x+n.ux*u-n.uz*v,z=n.z+n.uz*u+n.ux*v,y=clamp(a.y,n.y0,n.y1),size=how.weapon==='bullet'?.35:how.speed>10?2.7:1.7,flat=n.h<Math.min(n.hu,n.hv)*2;
+    const near=(how.bites??=[]).find(q=>Math.hypot(q[0]-x,q[1]-z)<size*.7);
+    if (near && near[2]===n.packet) return true;
+    const nx=flat?0:-n.uz,nz=flat?0:n.ux,hole=cutHole({tile:n.tile,id:null,patches,x,y,z,nx,ny:flat?1:0,nz,rx:size,ry:size*(flat?1:.8),depth:flat?Math.max(.6,n.h+.3):Math.min(n.hu,n.hv)+.3,seed:Math.round(x*31+z*17)>>>0,match:new RegExp('^'+n.material+'$'),onGone:(packet,list)=>ledger.triangles(n.tile,packet,list)});
+    if (!hole) return false;
+    how.bites.push([x,z,n.packet]);
+    const ground=build.groundCache(n.y0+.6);
+    wreck.add(members(byMaterial(hole.fallen),{longest:1.6}).slice(0,200),{materialFor,ruin,ground,random:R,parent:groupOf(n.tile.key),move:(c,k)=>({x:c.c[0]+(c.c[0]-x)*k()*1.4+(k()-.5),z:c.c[2]+(c.c[2]-z)*k()*1.4+(k()-.5),start:k()*.06,vy:1.5+k()*3,spin:.6,lean:.5,sink:.05})});
+    for (const c of world.colliders(x,z,size)) if (!c.gone && (c.id && c.id===n.id || c.material===n.rule.matter) && c.ring && !SHELL.test(c.kind) && !FIXED.test(c.kind)) {const [cx,cz]=centreOf(c);if (Math.hypot(cx-x,cz-z)<size*.9) drop(tileOf(c),c);}
+    if (n.rule.matter==='wood') effects.splinters(x,y,z,1.2,0,0); else effects.masonry(x,y,z,nx,.5,nz,size*.5,'concrete',MATTER[n.rule.matter].chip,8);
+    thud(n.rule.matter,x,y,z,6,1);
     dirty();
     return true;
   }
-  function fellTree(tile,c,{dx,dz,speed=4,burn=0}) {
-    const x=c.x,z=c.z;
-    dropCollider(tile,c);
-    const t=topple.fallTree(x,z,{dx,dz,speed,burn});
-    if (!t) {effects.leaves(x,c.y0+4,z,3,[.12,.2,.05],1.5);effects.splinters(x,c.y0+1,z,1.5,dx,dz);}
-    for (const q of tile.meta?.vegetation?.list ?? []) if (Math.hypot(q.x-x,q.z-z)<.4) q.gone=true;
-    record.add(keyOf(c),{type:'tree',tile:tile.key,x,z});
-    if (!t) return true;
-    const base=t.row[1],rad=Math.max(.1,c.r);
-    stumps.setMatrixAt(stumpAt%40,m4.makeScale(rad*2.1,.55,rad*2.1).setPosition(x,base+.22,z));
-    stumpAt++;stumps.count=Math.min(40,stumpAt);stumps.instanceMatrix.needsUpdate=true;
-    effects.splinters(x,base+.5,z,1+rad*2,dx,dz);
-    events.emit('crash',{speed:7,x,y:base+1,z,kind:'tree'});
-    t.onLand=(lx,lz,hard)=>{
-      const g=world.groundAt(lx,lz,base+4)?.y ?? base;
-      effects.leaves(lx,g+1,lz,2.5,[.12,.2,.05],t.height*.22);effects.dust(lx,g+.4,lz,1.8,'ground',8);
-      events.emit('thump',{x:lx,y:g,z:lz,k:clamp(hard/14,.3,1.2)});
-      crush(lx,lz,t.height*.22,40+hard*6);
-    };
-    if (burn>0 && fires.length<FIRES+2) t.onRest=()=>{fires.push({key:Symbol('tree fire'),x:x+t.dx*t.height*.6,y:base+.6,z:z+t.dz*t.height*.6,fx:t.dx,fz:t.dz,length:t.height*.5,width:t.height*.2,height:1.2,t:0,life:r(35,60),k:.8});};
+  /** Half way: a post leans, a shell loses its nearest part. The rest stays where it is, still solid. */
+  function partial(n,w,how) {
+    if (n.type!=='inst' || how.weapon==='fire') return;
+    const {rule}=n,{dx=0,dz=0}=how;
+    if (rule.act!=='hinge' && rule.act!=='break' && rule.act!=='crumble' || rule.wires || rule.fuel) return;
+    const colliders=world.colliders(n.x,n.z,n.r+1).filter(c=>!c.gone && (c.instance?.kind===n.kind || c.kind===n.kind) && pieces.overlaps(c,n));
+    if (!colliders.length) return; // nothing would be left to hit
+    if (rule.act==='hinge') {
+      const row=n.packet.data.slice(n.o,n.o+STRIDE),list=bodies.loosen(n.kind,row,{dx,dz,speed:1.5,mode:'hinge',matter:rule.matter,keep:.11+R()*.08});
+      if (!list.length) return;
+      hideRow(source.instancer,n.packet,n.o);
+      ledger.row(n.tile,n.kind,row);
+      list[0].held=true;w.bodies=list;w.node=n;
+      for (const c of colliders) c.leaning={node:n,row,body:list[0],wear:w};
+      if (rule.dark && R()<.6) events.emit('dark',{x:n.x,y:n.y1,z:n.z});
+      dirty();
+      return;
+    }
+    const row=n.packet.data.slice(n.o,n.o+STRIDE),list=bodies.loosen(n.kind,row,{dx,dz,speed:0,parts:rule.parts,matter:rule.matter});
+    if (list.length<2) {for (const o of list) bodies.remove(o);return;}
+    hideRow(source.instancer,n.packet,n.o);
+    ledger.row(n.tile,n.kind,row);
+    const at=how.at ?? {x:n.x+dx,y:n.y1,z:n.z+dz};
+    list.sort((a,b)=>a.p.distanceTo(spot.set(at.x,at.y,at.z))-b.p.distanceTo(spot.set(at.x,at.y,at.z)));
+    list.forEach((o,k)=>{if (k===0) {o.v.set(dx*2.2,1.2,dz*2.2);o.onHit=(x,y,z,s)=>thud(rule.matter,x,y,z,s);} else {o.rest=true;o.held=true;o.v.set(0,0,0);o.w.set(0,0,0);}});
+    w.bodies=list.slice(1);w.node=n;
+    for (const c of colliders) c.leaning={node:n,row,body:null,wear:w};
+    dirty();
+  }
+  /** A piece that was already half broken goes the rest of the way. */
+  function finish(c,how) {
+    const l=c.leaning,{dx=0,dz=0,speed=4}=how;
+    c.leaning=null;
+    drop(tileOf(c),c);
+    for (const q of world.colliders(l.node.x,l.node.z,l.node.r+1)) if (q.leaning?.node===l.node) {q.leaning=null;drop(tileOf(q),q);}
+    const was=before(l.node.x,l.node.z,l.node.r);
+    for (const o of l.wear.bodies) {
+      o.held=false;
+      if (o.mode==='hinge') {
+        o.dx=dx || o.dx;o.dz=dz || o.dz;o.limit=Math.PI/2+.05;o.bounces=0;o.rate=.6+speed*.08;o.age=0;
+        if (o.rest) bodies.rouse(o);
+        o.onHit=(x,y,z,s)=>{thud(l.node.rule.matter,x,y,z,s,1);if (l.node.rule.dark) effects.glass(x,y+.2,z,0,1,0,.5,8);};
+      } else bodies.wake(o,dx*speed*.4+r(-.5,.5),1+speed*.15,dz*speed*.4+r(-.5,.5));
+    }
+    if (l.node.rule.jet) jets.push({x:l.node.x,y:l.node.y0+.1,z:l.node.z,t:0,life:45});
+    timers.push({t:0,f:t=>{if (t<.1) return false;after(was,l.node.x,l.node.z,l.node.r,{dx,dz,speed:1,weapon:'fall'});return true;}});
+    thud(l.node.rule.matter,l.node.x,l.node.y0+.6,l.node.z,speed);
     return true;
   }
-  let crush=()=>{};
+
+  // --- trees, walls -------------------------------------------------------------
+  function fellTree(tile,c,{dx,dz,speed=4}) {
+    const x=c.x,z=c.z,t=trees.fall(x,z,{dx,dz,speed});
+    drop(tile,c);
+    ledger.tree(tile,x,z,keyOf(c));
+    for (const q of tile.meta?.vegetation?.list ?? []) if (Math.hypot(q.x-x,q.z-z)<.4) q.gone=true;
+    if (!t) {effects.leaves(x,c.y0+4,z,3,[.12,.2,.05],1.5);effects.splinters(x,c.y0+1,z,1.5,dx,dz);return true;}
+    effects.splinters(x,t.y+.5,z,1+t.trunk*2,dx,dz);
+    events.emit('crash',{speed:7,x,y:t.y+1,z,kind:'tree'});
+    t.onLand=(lx,lz,hard)=>{
+      const g=world.groundAt(lx,lz,t.y+4)?.y ?? t.y,bare=t.burn.value.x>.6;
+      if (!bare) effects.leaves(lx,g+1,lz,2.5,[.12,.2,.05],t.height*.22);
+      effects.dust(lx,g+.4,lz,1.8,'ground',8);
+      events.emit('thump',{x:lx,y:g,z:lz,k:clamp(hard/14,.3,1.2)});
+      crush(lx,lz,t.height*.22,40+hard*6);
+      // What it comes down on.
+      blastNodes(lx,g+.8,lz,t.radius*.8,30+hard*3,{weapon:'fall',speed:2});
+      const l=Math.hypot(t.dx,t.dz) || 1;
+      for (let k=.35;k<.95;k+=.2) for (const q of world.colliders(x+t.dx/l*t.height*k,z+t.dz/l*t.height*k,.7)) if (!q.gone && q.kind==='fence') damage({weapon:'car',collider:q,x:lx,y:g+.8,z:lz,dx:t.dx,dz:t.dz,speed:7,mass:1500});
+    };
+    return true;
+  }
+  /** A bite out of a wall of stone, block or concrete: it stands, with a hole in its edge. */
+  function bite(c,hit,size) {
+    const tile=tileOf(c);
+    if (!tile || !hit.triangle) return false;
+    const hole=cutHole({tile,id:null,patches,x:hit.x,y:hit.y,z:hit.z,nx:hit.nx,ny:hit.ny ?? 0,nz:hit.nz,rx:size,ry:size*.8,depth:.45,seed:Math.round(hit.x*31+hit.z*17)>>>0,match:/^(concrete|recBuild|railPanel|stone)/,onGone:(packet,list)=>ledger.triangles(tile,packet,list)});
+    if (!hole) return false;
+    const ground=build.groundCache(hit.y);
+    wreck.add(panels(byMaterial(hole.fallen),{cell:.5,seed:3,limit:1500}),{materialFor,ruin,ground,random:R,parent:groupOf(tile.key),core:wreck.core.concrete,stuff:'concrete',extra:Math.round(7+size*8),where:k=>[hit.x+(k()-.5)*size,hit.y+(k()-.5)*size,hit.z+(k()-.5)*size],
+      move:(q,k)=>({x:q.c[0]+hit.nx*(.4+k()*1.6)+(k()-.5),z:q.c[2]+hit.nz*(.4+k()*1.6)+(k()-.5),start:k()*.05,vy:1+k()*2,spin:.8,lean:.4,sink:.1})});
+    effects.masonry(hit.x,hit.y,hit.z,hit.nx,0,hit.nz,size,'concrete',null,9);
+    events.emit('crash',{speed:7,x:hit.x,y:hit.y,z:hit.z,kind:'wall'});
+    dirty();
+    return true;
+  }
 
   // --- entry points ---------------------------------------------------------------
-  /** One hit on one collider. Returns true when the thing in the way is gone. */
+  /** One hit on one collider or one drawn thing. Returns true when the thing in the way is gone. */
   function damage(hit) {
-    const c=hit.collider;
-    if (!c || c.gone || c.kind==='rubble' || c.kind==='car') return false;
+    const c=hit.collider ?? null,l=Math.hypot(hit.dx ?? 0,hit.dz ?? 0) || 1,dx=(hit.dx ?? 0)/l,dz=(hit.dz ?? 0)/l,speed=hit.speed ?? 6,kind=c?.kind ?? (c?'building':null);
+    if (c?.gone || kind==='rubble' || kind==='car') return false;
+    const how={dx,dz,weapon:hit.weapon,speed:hit.weapon==='bullet'?2.5:Math.max(3,speed),at:{x:hit.x,y:hit.y,z:hit.z}};
+    // The very piece that was struck, when the ray says which.
+    const node=hit.hit?pieces.struck(hit.hit):null;
+    if (node && hit.weapon!=='car') return hurtNode(node,hit.amount ?? 10,how);
+    if (!c) return false;
+    if (c.leaning) {
+      const w=c.leaning.wear;
+      if (hit.weapon==='car') return speed>c.leaning.node.rule.car*.5?finish(c,how):false;
+      w.hp-=hit.amount;hurtCount++;
+      return w.hp<=0?finish(c,how):false;
+    }
     const tile=tileOf(c);
     if (!tile) return false;
-    const kind=c.kind ?? 'building',l=Math.hypot(hit.dx ?? 0,hit.dz ?? 0) || 1,dx=(hit.dx ?? 0)/l,dz=(hit.dz ?? 0)/l,speed=hit.speed ?? 6;
-    if (BUILDING.test(kind)) {
-      const b=buildingOf(c);
-      if (!b) return false;
-      if (hit.weapon==='bullet') {
-        b.hp-=hit.amount*.02;
-        if (hit.material==='bldgOpening' || b.material==='glass') {effects.glass(hit.x,hit.y,hit.z,hit.nx ?? 0,0,hit.nz ?? 1,.3,4);}
-        return false;
-      }
-      // A vehicle: posts and porches give, walls of light houses open.
-      const energy=speed*Math.sqrt((hit.mass ?? 1480)/1480);
-      if (kind==='post' && energy>9 || (kind==='porch' || kind==='deck') && energy>12) {
-        dropCollider(tile,c);
-        const entry={type:'prop',tile:tile.key,hide:[]};
-        record.add(keyOf(c)+`#${centreOf(c).map(v=>v.toFixed(1))}`,entry);
-        wreckThing(tile,{...c,id:null,material:c.material},{dx,dz,speed},entry);
-        effects.splinters(hit.x,hit.y,hit.z,1,dx,dz);
-        hurtBuilding(b,b.full*.12,{x:hit.x,y:hit.y,z:hit.z,weapon:'car'});
-        return true;
-      }
-      if (energy<8) return false;
-      const soft=b.material==='wood' || b.material==='metal' || b.material==='brick' && b.area<400,size=soft && energy>11?clamp(.55+energy*.03,.7,1.6):0;
-      hurtBuilding(b,energy*energy*(soft?.34:.1),{x:hit.x,y:b.base+Math.max(.9,hit.y-b.base),z:hit.z,nx:hit.nx ?? -dx,ny:0,nz:hit.nz ?? -dz,weapon:'car',size,reach:energy>12?3.5:0,direct:size>0});
-      return b.gone;
-    }
+    if (SHELL.test(kind)) return damageShell(c,kind,hit,dx,dz,speed);
     if (kind==='tree' || kind==='saguaro') {
       const rad=c.r ?? .25;
       if (hit.weapon==='car') {
         const need=(6+rad*78)/Math.sqrt((hit.mass ?? 1480)/1480);
-        if (speed<need) {if (speed>4) effects.leaves(c.x,c.y0+3.5,c.z,clamp(speed/10,.4,1.6),[.12,.2,.05],1.2);return false;}
+        if (speed<need) {if (speed>4) {effects.leaves(c.x,c.y0+3.5,c.z,clamp(speed/10,.4,1.6),[.12,.2,.05],1.2);hurtCount++;}return false;}
         return fellTree(tile,c,{dx,dz,speed});
       }
-      health(c,50+rad*900);
-      c.health-=hit.amount;
+      c.health??=50+rad*900;
+      c.health-=hit.amount;hurtCount++;
       if (hit.weapon==='bullet') effects.splinters(hit.x,hit.y,hit.z,.12,-dx,-dz);
-      return c.health<=0?fellTree(tile,c,{dx,dz,speed:5,burn:hit.weapon==='bullet'?0:.8}):false;
+      return c.health<=0?fellTree(tile,c,{dx,dz,speed:5}):false;
     }
-    if (kind==='wall' || kind==='pier' || kind==='abutment' || kind==='rock') {
-      if (hit.weapon==='car' && speed>9) effects.masonry(hit.x,hit.y,hit.z,hit.nx ?? -dx,0,hit.nz ?? -dz,.5,'concrete',null,5);
+    if (FIXED.test(kind)) {
+      hurtCount++;
+      if (hit.weapon==='car') {if (speed>9) effects.masonry(hit.x,hit.y,hit.z,hit.nx ?? -dx,0,hit.nz ?? -dz,.5,'concrete',null,5);return false;}
+      if (hit.weapon==='bullet') return false;
+      c.health??=220;
+      c.health-=hit.amount;
       return false;
     }
-    if (kind==='fence') {
-      if (hit.weapon==='car') return speed>(c.material==='concrete'?14:3.6)?breakFence(tile,c,{dx,dz,speed}):false;
-      health(c,c.material==='concrete'?160:40);
-      c.health-=hit.amount;
-      return c.health<=0?breakFence(tile,c,{dx,dz,speed:5}):false;
+    const behind=pieces.behind(c);
+    if (hit.weapon==='car') {
+      const light=1/Math.sqrt((hit.mass ?? 1480)/1480);
+      if (kind==='fence') {
+        if (speed<=(/concrete|brick|stone/.test(c.material)?13:3.4)*light) return false;
+        drop(tile,c);
+        const list=behind.filter(n=>n.hu<4 && n.hv<4 || pieces.overlaps(c,n,0));
+        breakNodes(list,how);
+        if (!list.length) effects.splinters(hit.x,c.y0+.9,hit.z,.7,dx,dz);
+        events.emit('crash',{speed:5,x:hit.x,y:c.y0+1,z:hit.z,kind:'fence'});
+        return true;
+      }
+      const stout=behind.reduce((s,n)=>Math.max(s,n.rule.act==='none'?0:n.rule.car),0) || 5.5;
+      if (speed<=stout*light) {
+        if (speed>stout*light*.55) for (const n of behind.slice(0,6)) hurtNode(n,n.rule.hp*.5,how);
+        return Boolean(c.gone);
+      }
+      const fuelled=kind==='prop' && nearFuel(tile,c);
+      drop(tile,c);
+      if (FUEL.test(kind)) pump(...centreOf(c).toSpliced(1,0,c.y0));
+      const list=behind.filter(n=>n.rule.act!=='none');
+      if (fuelled) for (const n of list) n.rule.fuel=true;
+      breakNodes(list,how);
+      if (!list.length) effects.crash(hit.x,c.y0+.6,hit.z,dx,dz,.8,c.material ?? 'metal');
+      events.emit('crash',{speed:Math.min(9,speed*.6),x:hit.x,y:c.y0+.8,z:hit.z,kind:MATTER[list[0]?.rule.matter]?.sound ?? 'wood'});
+      return true;
     }
-    const inst=propKind(tile,c),rule=ruleOf(inst ?? c.instance?.kind ?? kind);
-    if (kind==='prop' && nearFuel(tile,c)) Object.assign(c,{kind:'pump'});
-    const use=c.kind==='pump'?ruleOf('pump'):rule;
-    if (hit.weapon==='car') return speed>use.car/Math.sqrt((hit.mass ?? 1480)/1480)?breakProp(tile,c,use,{dx,dz,speed,weapon:'car'}):false;
-    health(c,use.hp);
-    c.health-=hit.amount;
-    return c.health<=0?breakProp(tile,c,use,{dx,dz,speed:hit.weapon==='bullet'?3:7,weapon:hit.weapon}):false;
+    if (!behind.length) {
+      c.health??=60;c.health-=hit.amount;hurtCount++;
+      if (c.health>0) return false;
+      drop(tile,c);
+      effects.crash(hit.x,hit.y,hit.z,dx,dz,.8,c.material ?? 'metal');
+      return true;
+    }
+    if (kind==='prop' && nearFuel(tile,c)) for (const n of behind) n.rule.fuel=true;
+    const near=behind.map(n=>({n,d:Math.hypot(n.x-hit.x,(n.y0+n.y1)/2-hit.y,n.z-hit.z)})).sort((a,b)=>a.d-b.d)[0].n;
+    hurtNode(near,hit.amount,how);
+    return Boolean(c.gone);
   }
-  const nearFuel=(tile,c)=>(tile.meta?.buildings?.covers ?? []).some(v=>v.kind==='fuel' && ringGap(v.outer,c.x ?? centreOf(c)[0],c.z ?? centreOf(c)[1])<4) || (tile.meta?.buildings?.structures ?? []).some(s=>s.kind==='canopy' && ringGap(s.ring,c.x ?? centreOf(c)[0],c.z ?? centreOf(c)[1])<3);
+  const nearFuel=(tile,c)=>{const [x,z]=centreOf(c);return (tile.meta?.buildings?.covers ?? []).some(v=>v.kind==='fuel' && ringGap(v.outer,x,z)<4) || (tile.meta?.buildings?.structures ?? []).some(s=>s.kind==='canopy' && ringGap(s.ring,x,z)<3);};
+  function damageShell(c,kind,hit,dx,dz,speed) {
+    const b=build.buildingOf(c);
+    if (!b) return false;
+    if (hit.weapon==='bullet') {
+      b.hp-=hit.amount*.02;hurtCount++;
+      if (hit.material==='bldgOpening' || b.material==='glass') {effects.glass(hit.x,hit.y,hit.z,hit.nx ?? 0,0,hit.nz ?? 1,.3,4);build.windows(b,hit.x,hit.y,hit.z,.9);}
+      // A post can be shot through.
+      if (kind==='post' && b.material==='wood') {c.health??=150;c.health-=hit.amount;if (c.health<=0) return build.breakWing(c,{dx,dz,speed:2})>0;}
+      return false;
+    }
+    // A vehicle: posts and porches give, walls of light houses open.
+    const energy=speed*Math.sqrt((hit.mass ?? 1480)/1480);
+    if (hit.weapon==='car' && (kind==='post' && energy>(b.material==='concrete'?17:9) || (kind==='porch' || kind==='deck' || kind==='steps') && energy>12)) {
+      build.breakWing(c,{dx,dz,speed});
+      effects.splinters(hit.x,hit.y,hit.z,1,dx,dz);
+      events.emit('crash',{speed:7,x:hit.x,y:hit.y,z:hit.z,kind:'wood'});
+      build.hurt(b,b.full*.08,{x:hit.x,y:hit.y,z:hit.z,weapon:'car'});
+      return true;
+    }
+    if (hit.weapon==='car' && energy<8) return false;
+    const soft=b.material==='wood' || b.material==='metal' || b.material==='brick' && b.area<400,size=soft && energy>11?clamp(.55+energy*.03,.7,1.6):0;
+    hurtCount++;
+    build.hurt(b,energy*energy*(soft?.34:.1),{x:hit.x,y:b.base+Math.max(.9,hit.y-b.base),z:hit.z,nx:hit.nx ?? -dx,ny:0,nz:hit.nz ?? -dz,weapon:'car',size,reach:energy>12?3.5:0,direct:size>0});
+    return b.gone;
+  }
 
   function gapTo(c,x,y,z) {
     const dy=y<c.y0?c.y0-y:y>c.y1?y-c.y1:0,d=c.type==='cylinder'?Math.max(0,Math.hypot(x-c.x,z-c.z)-c.r):ringGap(c.ring,x,z);
     return Math.hypot(d,dy);
   }
+  const nodeGap=(n,x,y,z)=>{
+    const a=Math.max(0,Math.abs((x-n.x)*n.ux+(z-n.z)*n.uz)-n.hu),b=Math.max(0,Math.abs(-(x-n.x)*n.uz+(z-n.z)*n.ux)-n.hv),c=y<n.y0?n.y0-y:y>n.y1?y-n.y1:0;
+    return Math.hypot(a,b,c);
+  };
+  /** Every loose piece in reach takes its share of a blow. */
+  function blastNodes(x,y,z,radius,power,how) {
+    const list=[...pieces.instances(x,z,radius,y-radius,y+radius),...pieces.meshes(x-radius*.7,z-radius*.7,x+radius*.7,z+radius*.7,y-radius*.7,y+radius*.7)].filter(n=>!n.decor),colliders=world.colliders(x,z,radius+2),broken=[];
+    for (const n of list) {
+      const d=nodeGap(n,x,y,z);
+      if (d>=radius) continue;
+      const given=colliders.find(c=>c.material && (n.id?c.id===n.id:c.kind===n.kind || c.instance?.kind===n.kind));
+      pieces.dress(n,given?.material ?? null);
+      hurtNode(n,power*blastFalloff(d,radius)*(n.rule.matter==='net'?.45:1),{...how,dx:0,dz:0,at:{x,y,z}},broken);
+    }
+    // One blow, one break: each goes its own way from the middle.
+    const groups=new Map();
+    for (const n of broken) {const a=Math.round(Math.atan2(n.z-z,n.x-x)/.7854);if (!groups.has(a)) groups.set(a,[]);groups.get(a).push(n);}
+    for (const [a,g] of groups) breakNodes(g,{...how,dx:Math.cos(a*.7854),dz:Math.sin(a*.7854),at:{x,y,z}});
+    return broken.length;
+  }
   /** A blast: every thing in reach once. spec {radius,power}; hit: what the round struck, if anything. */
   function blast(x,y,z,spec,weapon,hit=null) {
     const list=(world.colliders(x,z,spec.radius+4) ?? []).filter(c=>!c.gone && c.kind!=='car' && c.kind!=='rubble').map(c=>({c,d:gapTo(c,x,y,z)})).filter(o=>o.d<spec.radius).sort((a,b)=>a.d-b.d);
-    const seen=new Set(),big=spec.power>400,struck=hit?.collider && BUILDING.test(hit.collider.kind ?? 'building')?keyOf(hit.collider):null;
+    const seen=new Set(),big=spec.power>400,struck=hit?.collider && SHELL.test(hit.collider.kind ?? 'building')?keyOf(hit.collider):null;
     let down=0;
+    blastNodes(x,y,z,spec.radius*.95,spec.power,{weapon,speed:big?13:9});
     for (const {c,d} of list) {
-      const id=keyOf(c),building=BUILDING.test(c.kind ?? 'building');
-      if (building && seen.has(id)) continue;
-      const amount=spec.power*blastFalloff(d,spec.radius);
-      if (building) {
+      if (c.gone) continue;
+      const id=keyOf(c),kind=c.kind ?? 'building',shell=SHELL.test(kind),amount=spec.power*blastFalloff(d,spec.radius);
+      if (shell) {
+        if (kind!=='building' && (kind==='post'?amount>80:amount>110) && d<spec.radius*.5) {const [cx,cz]=centreOf(c),l=Math.hypot(cx-x,cz-z) || 1;build.breakWing(c,{dx:(cx-x)/l,dz:(cz-z)/l,speed:6});}
+        if (seen.has(id)) continue;
         seen.add(id);
-        const b=buildingOf(c);
+        const b=build.buildingOf(c);
         if (!b || b.gone) continue;
         let at=null;
         if (id===struck && hit) at={x:hit.x,y:hit.y,z:hit.z,nx:hit.nx,ny:hit.ny,nz:hit.nz};
@@ -504,14 +469,26 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
           const w=pl>.05?world.raycast(x,y,z,px/pl,py/pl,pz/pl,spec.radius,{posts:false,ground:false}):null;
           if (w?.triangle && w.collider && keyOf(w.collider)===id) at=w;
         }
-        const size=at?clamp((big?3.1:1.65)*(1-d/spec.radius*.8),.7,big?4:2):0;
-        const cap=down>=2?spec.power*.2:Infinity;
-        if (hurtBuilding(b,Math.min(amount,cap),{x:at?.x ?? x,y:at?.y ?? y,z:at?.z ?? z,nx:at?.nx ?? 0,ny:at?.ny ?? 0,nz:at?.nz ?? 0,weapon,size,reach:spec.radius*(big?1.5:1.35),direct:Boolean(at)})) down++;
+        const size=at?clamp((big?3.1:1.65)*(1-d/spec.radius*.8),.7,big?4:2):0,cap=down>=2?spec.power*.2:Infinity;
+        if (build.hurt(b,Math.min(amount,cap),{x:at?.x ?? x,y:at?.y ?? y,z:at?.z ?? z,nx:at?.nx ?? 0,ny:at?.ny ?? 0,nz:at?.nz ?? 0,weapon,size,reach:spec.radius*(big?1.5:1.35),direct:Boolean(at)})) down++;
         continue;
       }
       const [cx,cz]=centreOf(c),l=Math.hypot(cx-x,cz-z) || 1;
-      if (c.kind==='wall' || c.kind==='pier') {if (d<1.2) effects.masonry(x,y,z,(x-cx)/l,0,(z-cz)/l,.9,'concrete',null,8);continue;}
-      damage({weapon,collider:c,x,y,z,amount,dx:(cx-x)/l,dz:(cz-z)/l,speed:4+9*amount/spec.power});
+      if (FIXED.test(kind)) {if (d<1.2) {const w=hit?.triangle && hit.collider===c?hit:null;if (!w || !bite(c,w,big?1.5:.95)) effects.masonry(x,y,z,(x-cx)/l,0,(z-cz)/l,.9,'concrete',null,8);}continue;}
+      if (kind==='tree' || kind==='saguaro' || c.leaning) damage({weapon,collider:c,x,y,z,amount,dx:(cx-x)/l,dz:(cz-z)/l,speed:4+9*amount/spec.power});
+    }
+    // Shrubs near it are torn up, further off they lose leaves.
+    const stems=[];
+    for (const s of plants()?.shrubs?.(x,z,spec.radius*.75) ?? []) {
+      const d=Math.hypot(s.x-x,s.z-z);
+      if (d<spec.radius*.42) tearShrub(s,false,stems); else if (R()<.5) effects.leaves(s.x,s.y+s.height*.5,s.z,.5,s.tint,.5);
+    }
+    if (stems.length) lay(stems,x,z);
+    for (const o of bodies.near(x,z,spec.radius)) {
+      if (o.held && Math.hypot(o.p.x-x,o.p.y-y,o.p.z-z)>spec.radius*.5) continue;
+      const bx=o.p.x-x,bz=o.p.z-z,l=Math.hypot(bx,bz) || 1,k=blastFalloff(l,spec.radius)*(big?9:6)/(1+o.half.length()*1.5);
+      o.held=false;
+      bodies.wake(o,bx/l*k,k*.7,bz/l*k);
     }
     // Windows of the street further off.
     for (const t of source.tiles?.values?.() ?? []) {
@@ -519,63 +496,120 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       for (const s of t.meta?.buildings?.structures ?? []) {
         if (seen.has(s.id) || Math.hypot(s.centre[0]-x,s.centre[2]-z)>spec.radius*1.6+40) continue;
         const c=t.colliders.find(q=>q.id===s.id && !q.gone);
-        if (c && gapTo(c,x,y,z)<spec.radius*1.5) {const b=buildingOf(c);if (b) windows(b,x,y,z,spec.radius*1.6);}
+        if (c && gapTo(c,x,y,z)<spec.radius*1.5) {const b=build.buildingOf(c);if (b) build.windows(b,x,y,z,spec.radius*1.6);}
       }
     }
+    if (weapon!=='fall') fire.ignite(x,y,z,{heat:big?2.6:1.5,reach:spec.radius*.55});
+  }
+  function lay(clusters,x,z) {
+    const tile=source.tileAt?.(x,z);
+    wreck.add(clusters,{materialFor,ruin,ground:(px,pz)=>world.groundAt(px,pz)?.y ?? clusters[0].c[1],random:R,parent:tile?groupOf(tile.key):undefined,castShadow:false,move:(c,k)=>({x:c.c[0]+(k()-.5)*.8,z:c.c[2]+(k()-.5)*.8,start:0,vy:k(),spin:0,sink:0,bulk:0})});
+  }
+  function tearShrub(s,burnt=false,into=null) {
+    const got=plants()?.takeShrub?.(s.x,s.z,.3);
+    if (!got) return false;
+    if (!burnt) effects.leaves(s.x,s.y+s.height*.5,s.z,1+s.radius,s.tint ?? [.14,.24,.06],s.radius);
+    // Stems are left, broken off or burnt to the ground.
+    const clusters=into ?? [];
+    for (let k=0;k<(burnt?5:into?2:4);k++) {const a=R()*6.283,h=r(.1,.3)*Math.min(1.2,s.height);clusters.push({tris:null,c:[s.x+Math.cos(a)*.12,s.y+h,s.z+Math.sin(a)*.12],axes:[[Math.cos(a),0,Math.sin(a)],[-Math.sin(a),0,Math.cos(a)],[0,1,0]],half:[h,.013,.012],loose:{boxes:[[0,0,0,h,.013,.012,burnt?[.03,.028,.026]:[.2,.14,.08]]]}});}
+    if (!into) lay(clusters,s.x,s.z);
+    hurtCount++;
+    return true;
+  }
+  /** A vehicle's nose: what it meets that has no body of its own, plants and slight pieces. */
+  function ram(x,y,z,dx,dz,speed,mass=1480,wide=1) {
+    let hit=0;
+    const light=1/Math.sqrt(mass/1480),list=pieces.instances(x,z,wide,y-.5,y+.7).filter(n=>n.rule===undefined && pieces.dress(n,null) && n.rule.act!=='none' && n.y1>y-.2 && speed>n.rule.car*light);
+    if (list.length) hit+=breakNodes(list,{dx,dz,speed:Math.min(14,speed),weapon:'car',at:{x,y,z}});
+    if (speed>3) for (const s of plants()?.shrubs?.(x,z,wide) ?? []) if (tearShrub(s)) hit++;
+    return hit;
   }
 
+  // --- fire -------------------------------------------------------------------------
+  const tinted=new Map();
+  const fireHooks={
+    jets,buildingOf:c=>build.buildingOf(c),
+    nodes:(x,z,reach)=>pieces.instances(x,z,reach).map(n=>pieces.dress(n,null)),
+    sooted(n) {if (!tinted.has(n.key)) fireHooks.tintNode(n,.5);},
+    shrubs:(x,z,reach)=>plants()?.shrubs?.(x,z,reach) ?? [],
+    takeShrub:s=>tearShrub(s,true),
+    vehicles:(x,z,reach)=>vehicles(x,z,reach),alight:()=>alight(),
+    tintNode(n,k) {
+      if (!pieces.shown(n.packet.data,n.o)) return;
+      let t=tinted.get(n.key);
+      if (!t) tinted.set(n.key,t=[n.packet.data[n.o+8],n.packet.data[n.o+9],n.packet.data[n.o+10]]);
+      for (let i=0;i<3;i++) n.packet.data[n.o+8+i]=t[i]*k*(i?1:1.06);
+      source.instancer?.dirty.add(n.kind);
+      hurtCount++;
+    },
+    burntNode(n) {breakNodes([pieces.dress({...n},null)],{weapon:'fire',speed:.4,burnt:true});},
+    burntPanel(c) {if (!c.gone) {const list=pieces.behind(c);drop(tileOf(c),c);breakNodes(list,{weapon:'fire',speed:.6,burnt:true,dx:r(-1,1),dz:r(-1,1)});}},
+    charPanel(c) {for (const n of pieces.behind(c)) charMesh(n);},
+    burnTree(c,f) {const t=trees.light(c.x,c.z);if (t) {t.burnt=true;if (f) f.tree=t;for (const q of tileOf(c)?.meta?.vegetation?.list ?? []) if (Math.hypot(q.x-c.x,q.z-c.z)<.4) q.gone=true;}return t;},
+    treeDone(c) {const tile=tileOf(c);if (!c.gone && tile && (R()<.5 || c.r<.14)) fellTree(tile,c,{dx:effects.particles.wind.x+r(-.6,.6),dz:effects.particles.wind.z+r(-.6,.6),speed:2});},
+    char:(b,x,y,z,reach,k)=>build.char(b,x,y,z,reach,k),
+    fireInBuilding(f,u) {
+      const b=f.b;
+      b.hp-=b.full*.0026*(.3+f.k);
+      if (u>.16 && !f.burst) {f.burst=true;build.windows(b,f.x,f.y+1,f.z,3.4);}
+      // Up a storey, then through the roof.
+      if (u>.34 && !f.climbed && !f.up && b.height/b.floors*1.6<b.height+1) {f.climbed=true;fire.light({id:b.id+'/up'+f.id,type:'building',b,x:f.x,y:b.base+b.height/b.floors+.5,z:f.z,nx:f.nx,nz:f.nz,r:.4,size:2,burn:1,fuel:70,up:true},{by:f});}
+      if (u>.5 && f.up && !b.roofFire) {b.roofFire=true;const g=world.raycast?.(b.x,b.roof+9,b.z,0,-1,0,12+b.height,{posts:false,ground:false});if (g?.triangle) fire.bed({b,type:'roof',x:g.x,y:g.y-.1,z:g.z,length:Math.min(5,Math.sqrt(b.area)*.35),width:2.2,size:3,height:.3,fuel:70});}
+      if (b.hp<=0 && !b.gone) build.hurt(b,1,{x:f.x,y:f.y,z:f.z,weapon:'fire'});
+    },
+  };
+  const fire=createFire({world,effects,events,random:R,detail,hooks:fireHooks});
+  /** Blacken loose triangles. */
+  function charMesh(n) {
+    if (n.type!=='mesh' || !n.packet.color) return;
+    const mesh=meshOf(n.tile,n.packet),k=n.packet.colorSize ?? 3;
+    let lo=Infinity,hi=-1;
+    const done=new Set();
+    for (const t of n.tris) for (let i=0;i<3;i++) {const v=n.packet.index[t*3+i];if (done.has(v)) continue;done.add(v);for (let q=0;q<3;q++) n.packet.color[v*k+q]*=.42;lo=Math.min(lo,v);hi=Math.max(hi,v);}
+    const a=mesh?.geometry.attributes.color;
+    if (a && hi>=0) {a.addUpdateRange(lo*k,(hi-lo+1)*k);a.needsUpdate=true;}
+  }
+
+  const build=createBuildings({world,source,effects,events,patches,wreck,heap,ledger,ruin,groupOf,materialFor,erase,dirty,tileOf,timers,jobs,random:R,detail,before,
+    after,
+    release(x,y,z,reach) {
+      const list=pieces.gather(x,z,reach+.4,y-reach,y+reach).filter(n=>!n.held || Math.hypot(n.x-x,(n.y0+n.y1)/2-y,n.z-z)<reach).filter(n=>Math.hypot(n.x-x,(n.y0+n.y1)/2-y,n.z-z)<reach*1.05 && n.y0>(world.groundAt(n.x,n.z,n.y0+1)?.y ?? -1e9)+.4);
+      if (list.length) breakNodes(list,{weapon:'fall',speed:2,fall:true});
+    },
+    fireInHole(b,h) {
+      fire.light({id:`${b.id}/h${Math.round(h.x*3)},${Math.round(h.z*3)}`,type:'building',b,x:h.x-h.nx*.1,y:h.y-h.ry*.5,z:h.z-h.nz*.1,nx:h.nx,nz:h.nz,r:.4,size:Math.max(1.4,h.rx),burn:1,fuel:r(55,85)});
+    },
+    rubbleFire:(x,y,z,wood)=>fire.bed({x,y,z,length:r(1.8,3.2),width:r(1.4,2.6),size:2.2,height:.25,fuel:wood?r(50,80):r(30,50)}),
+    fireOut(b) {fire.dropFor(f=>f.b===b);},
+  });
+
   // --- returning tiles --------------------------------------------------------------
+  source.onNear?.((tile,packet)=>{const list=ledger.gone(tile.key,packet);if (list.length) erase(tile,packet,list);});
   function reapply(tile) {
     const g=groups.get(tile.key);
     if (g) g.visible=true;
-    for (const [id,e] of record.entries()) {
-      if (e.tile!==tile.key) continue;
-      for (const [kind,x,z] of e.hide ?? []) takeInstance(source.instancer,tile,kind,x,z,.06);
-      if (e.type==='building') {
-        const own=belongings(tile,id,{ring:e.ring,box:[e.box[0]-1.6,e.box[1]-.5,e.box[2]-1.6,e.box[3]+1.6,Math.max(e.box[4],e.roof)+7,e.box[5]+1.6],others:e.others});
-        for (const {packet,triangles} of own.packets) erase(tile,packet,triangles);
-        for (const c of own.colliders) c.gone=true;
-        addColliders(tile,e.colliders);
-      } else if (e.type==='tree') {
+    const t=ledger.reapply(tile,{erase:(packet,list)=>erase(tile,packet,list),hide:(packet,o)=>{hideRow(source.instancer,packet,o);}});
+    if (t) {
+      if (t.added.length) {for (const c of t.added) if (!tile.colliders.includes(c)) tile.colliders.push(c);tile.grid=null;}
+      // A fallen building leaves nothing, also where its walls had been cut before it fell.
+      for (const id of t.buildings.keys()) {
+        for (const packet of tile.packets) {const list=partTriangles(packet,id);if (list?.length) erase(tile,packet,list);}
         for (const c of tile.colliders) if (keyOf(c)===id) c.gone=true;
-        timers.push({t:0,f:()=>{topple.takeTree(e.x,e.z);return true;}}); // vegetation adds its tile on its own update
-        for (const q of tile.meta?.vegetation?.list ?? []) if (Math.hypot(q.x-e.x,q.z-e.z)<.4) q.gone=true;
-      } else {
-        const bare=id.split('#')[0];
-        for (const c of tile.colliders) if (keyOf(c)===bare && (!e.at || Math.hypot(centreOf(c)[0]-e.at[0],centreOf(c)[1]-e.at[1])<.3) && (id===bare || e.at || `${bare}#${centreOf(c).map(v=>v.toFixed(1))}`===id)) c.gone=true;
-        if (e.ring && e.box) for (const packet of tile.packets ?? []) {
-          if (!/^(rec|yard|dock|boat|water\w|bldgTrim|prop)/.test(packet.material) || /Paint|Surface/.test(packet.material)) continue;
-          const mine=e.id?partTriangles(packet,e.id):null,list=mine && mine.length<2500 && !e.fence?mine:findTriangles(packet,e.box,(x,y,z)=>ringGap(e.ring,x,z)<.3,mine);
-          if (list.length) erase(tile,packet,list);
-        }
+      }
+      for (const [x,z,id] of t.trees) {
+        for (const c of tile.colliders) if (keyOf(c)===id) c.gone=true;
+        for (const q of tile.meta?.vegetation?.list ?? []) if (Math.hypot(q.x-x,q.z-z)<.4) q.gone=true;
       }
     }
-    // Holes are cut again from the same seeds.
-    for (const b of [...state.values()]) if (b.tile.key===tile.key && b.holes.length) {
-      const again=b.holes.slice();
-      b.tile=tile;b.holes=[];holes=Math.max(0,holes-again.length);
-      for (const p of b.pockets) {p.parent?.remove(p);p.geometry.dispose();}
-      b.pockets=[];
-      for (const h of again) cutAgain(b,h);
-    }
-  }
-  function cutAgain(b,h) {
-    const hole=cutHole({tile:b.tile,id:b.id,patches,...h});
-    if (!hole) return;
-    holes++;
-    b.holes.push(h);
-    const pocket=buildPocket(hole,b.material,{depth:Math.min(Math.abs(h.ny)>.6?1.5:b.height>9?2.2:1.5,Math.sqrt(b.area)*.3),floors:storeys(b),seed:h.seed},ruin);
-    groupOf(b.tile.key).add(pocket);b.pockets.push(pocket);
+    build.reapply(tile);
   }
   /** Another place: nothing that was broken here belongs there. */
   function reset() {
-    record.clear();state.clear();
+    ledger.clear();heap.clear();wear.clear();tinted.clear();
+    fire.reset();trees.reset();build.reset();wreck.reset();bodies.reset();patches.reset();
     for (const g of groups.values()) {g.traverse(o=>o.geometry?.dispose());scene.remove(g);}
     groups.clear();
-    fires.length=dusts.length=timers.length=jets.length=0;
-    for (const f of fallen) f.handle.remove();
-    fallen.length=0;holes=0;stumpAt=stumps.count=0;
-    topple.reset();patches.reset();
+    timers.length=jobs.length=jets.length=0;hurtCount=0;
     events.emit('reset',{});
   }
   let epoch=source.epoch;
@@ -586,39 +620,17 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       patches.forget(tile.key);
       const g=groups.get(tile.key);
       if (g) g.visible=false;
-      for (let i=fires.length-1;i>=0;i--) if (fires[i].b?.tile.key===tile.key) fires.splice(i,1);
+      fire.dropFor(f=>f.b?.tile.key===tile.key);
     }
   });
 
   function update(dt) {
-    shatter.update(dt);topple.update(dt);
-    for (let i=timers.length-1;i>=0;i--) {const t=timers[i];t.t+=dt;if (t.f(t.t)) timers.splice(i,1);}
-    for (let i=fires.length-1;i>=0;i--) {
-      const f=fires[i];
-      f.t+=dt;
-      if (f.t>f.life+30) {fires.splice(i,1);if (f.b) f.b.burning--;continue;}
-      const k=clamp(f.t/2.5,0,1)*clamp((f.life-f.t)/14,0,1)*f.k;
-      if (k>.02) {
-        effects.blaze(f.key,{...f,k},dt);
-        f.sound=(f.sound ?? 0)-dt;
-        if (f.sound<0) {f.sound=1.2;events.emit('crackle',{x:f.x,y:f.y,z:f.z,k});}
-        // A fire that is left alone brings a small house down.
-        if (f.b && !f.b.gone && f.b.hp<f.b.full*.4 && f.b.area<420) {f.b.hp-=f.b.full*.006*dt;if (f.b.hp<=0) {hurtBuilding(f.b,1,{x:f.x,y:f.y,z:f.z,weapon:'fire'});continue;}}
-      }
-      effects.column(f.key,{x:f.x,y:f.y+f.length*.5,z:f.z,size:1.1+f.length*.35,k:Math.max(k,.35*clamp((f.life+30-f.t)/30,0,1))},dt);
-    }
-    for (let i=dusts.length-1;i>=0;i--) {
-      const d=dusts[i];
-      d.left-=dt;d.clock+=dt;
-      if (d.left<=0) {dusts.splice(i,1);continue;}
-      const u=1-d.left/d.seconds;
-      const every=.02+.02*(1-Math.min(1,d.ring.length/12));
-      while (d.clock>every) {
-        d.clock-=every;
-        const k=R()*d.ring.length|0,a=d.ring[k],b=d.ring[(k+1)%d.ring.length],t=R(),x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t,ox=x-d.x,oz=z-d.z,l=Math.hypot(ox,oz) || 1,high=R()<.35;
-        effects.dust(x,high?d.y+(d.top-d.y)*R()*(1-u*.8):d.y+.6,z,high?1.8:2.3,d.material==='wood'?'plaster':d.material,1,ox/l*(high?.4:1.8),oz/l*(high?.4:1.8),high?1.2:.8,2);
-      }
-    }
+    loud=Math.max(0,loud-dt*9);
+    // Long sums, a slice a frame.
+    for (const end=performance.now()+6;jobs.length && performance.now()<end;) if (jobs[0].next().done) jobs.shift();
+    wreck.update(dt);bodies.update(dt);trees.update(dt);
+    for (let i=timers.length-1;i>=0;i--) {const t=timers[i];if (!t) continue;t.t+=dt;if (t.f(t.t)) {const k=timers.indexOf(t);if (k>=0) timers.splice(k,1);}}
+    fire.update(dt);build.update(dt);
     for (let i=jets.length-1;i>=0;i--) { // a broken main
       const j=jets[i];
       j.t+=dt;
@@ -629,16 +641,22 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
   }
   return {
-    damage,blast,update,record,topple,shatter,fires,buildingOf,
-    collapse(collider,weapon='rocket') {const b=buildingOf(collider);if (b) collapse(b,b.x,b.base+b.height*.4,b.z,weapon);return b;},
+    damage,blast,update,ram,ledger,wreck,bodies,trees,fire,pieces,heap,build,
+    ignite:(x,y,z,o)=>fire.ignite(x,y,z,o),
+    fires:fire.fires,buildingOf:build.buildingOf,
+    collapse(collider,weapon='rocket') {const b=build.buildingOf(collider);if (b) build.collapse(b,b.x,b.base+b.height*.4,b.z,weapon);return b;},
     /** Compile what a collapse needs, once, off the frame. */
     warm() {
       if (warmed || !source.materials) return;
       warmed=true;
-      shatter.warm([...['bldgWall','bldgRoof','bldgOpening','bldgFacade','bldgTrim','bldgDetail','recSolid','recBuild'].map(materialFor),ruin].filter(Boolean));
+      wreck.warm([...['bldgWall','bldgRoof','bldgOpening','bldgFacade','bldgTrim','bldgDetail','recBuild'].map(materialFor),ruin].filter(Boolean));
     },
     set onCrush(f) {crush=f;},
-    state:()=>({holes,fires:fires.length,gone:record.size,fallen:fallen.length}),
-    dispose() {off?.();shatter.dispose();topple.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();scene.remove(stumps);stumpGeo.dispose();stumpMat.dispose();},
+    /** (x,z,r) -> [{x,y,z,ignite()}]: vehicles a fire can reach. */
+    set vehicles(f) {vehicles=f;},
+    /** () -> [{id,x,y,z,size,k}]: what burns and is not ours. */
+    set alight(f) {alight=f;},
+    state:()=>({holes:build.holes,fires:fire.burning,gone:ledger.events,fallen:build.fallen.length,hurt:hurtCount,loose:bodies.list.length,awake:bodies.awake,vertices:wreck.vertices,heap:heap.cells}),
+    dispose() {off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
   };
 }

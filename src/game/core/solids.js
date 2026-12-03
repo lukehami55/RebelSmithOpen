@@ -1,7 +1,7 @@
 // Everything solid around a point, as drawn: tile triangles, instanced pieces, trees, wires
 // and the physics colliders. Indexes are built in slices as tiles arrive, nearest first.
 import {CELL,Soup,floorGrid,gatherGrid,rayGrid,rayTriangle,solidBuilder} from '../physics/solid.js';
-import {discOverlap,segmentHit} from '../physics/shapes.js';
+import {boxOf,discOverlap,segmentHit} from '../physics/shapes.js';
 
 const TILE=256,BIN=16,STRIDE=12,BUDGET=1.1;
 const WIRES=[-1.1,-.45,1.1],SAG=.75;
@@ -10,7 +10,7 @@ const SOFT=/^(veg:|car\.|light|glow|halo|pool\.light|shadow|decal|water|lily|ree
 const hit={nx:0,ny:0,nz:0,t:0,material:'',mesh:null,tri:0},flat={depth:0,nx:0,nz:0,px:0,pz:0};
 
 /** Triangles of an instanced prototype in its own space; stretch marks vertices that follow the variant. */
-function shapeOf(proto) {
+export function shapeOf(proto) {
   if (proto.gameShape!==undefined) return proto.gameShape;
   const parts=proto.parts ?? [proto],tris=[],stretch=[],box=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
   for (const part of parts) {
@@ -194,7 +194,8 @@ export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,
         if (seen.has(c) || c.gone || ignore?.has?.(c)) continue;
         seen.add(c);
         if (!posts && (c.type!=='prism' || c.kind==='fence')) continue;
-        if (c.kind==='car' || c.type==='prism' && drawn(c)) continue;
+        // Sight that passes pieces still stops at one the size of a shed.
+        if (c.kind==='car' || c.type==='prism' && drawn(c) && (posts || !bulky(c))) continue;
         const t=segmentHit(c,ox,oy,oz,ex,oy+dy*max,ez,best/max,hit);
         if (t>=0 && t*max<best) take(t*max,c.kind ?? 'building',{collider:c});
       }
@@ -207,6 +208,7 @@ export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,
     return out;
   }
   /** Is this collider's shape already among the indexed triangles? */
+  function bulky(c) {return Boolean(c.instance) && c.y1-c.y0>1.5 && (()=>{const b=boxOf(c);return (b[2]-b[0])*(b[3]-b[1])>2.4;})();}
   function drawn(c) {
     const x=c.type==='cylinder'?c.x:c.ring[0][0],z=c.type==='cylinder'?c.z:c.ring[0][1];
     return indexed(x,z) && c.kind!=='rubble' && !c.unseen;

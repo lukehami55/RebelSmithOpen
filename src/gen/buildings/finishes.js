@@ -2,8 +2,9 @@
 // building's own finish stream, so near and far shells always agree.
 import {hashPoint,hashString,rng,pick,weighted} from '../../core/rng.js';
 import {paintOf} from './roofcolour.js';
+import {mainstreetFinish} from './mainstreet-style.js';
 import {WALLS,ROOFS,ACCENT,rgb,nearest} from './palette.js';
-import {WALL,ROOF,mappedWall,mix,luminance,brickColour,stoneColour,stuccoColour,sidingColour,commercialWall,accentColour,houseStyle} from './style.js';
+import {WALL,ROOF,mappedWall,mix,luminance,brickColour,stoneColour,stuccoColour,sidingColour,adobeColour,commercialWall,accentColour,houseStyle} from './style.js';
 
 export const finishStream=p=>rng((p.f.seed^0xF1A5)>>>0);
 const FLAT=[...ROOFS.membrane,...ROOFS.gravel];
@@ -15,7 +16,11 @@ function flatRoof(p,random) {
   return {colour,code:luminance(colour)>.3?ROOF.membrane:ROOF.gravel};
 }
 
-export function retailPalette(group,random) {
+export function retailPalette(group,random,adobe=false) {
+  if (adobe && random()<.8) {
+    const wall=adobeColour(random);
+    return {code:WALL.stucco,wall,base:null,accent:mix(wall,[.2,.12,.07],.3),coping:mix(wall,rgb('#5d4a38'),.5),frame:rgb('#4a3626'),upper:mix(wall,[1,1,1],.1)};
+  }
   const brick=random()<(['florida','desert','california'].includes(group)?.08:.45);
   const code=brick?WALL.brick:random()<.72?WALL.eifs:WALL.block;
   const wall=brick?brickColour(random):code===WALL.eifs?(group==='desert' || group==='florida'?stuccoColour(random):commercialWall(random)):commercialWall(random);
@@ -25,8 +30,8 @@ export function retailPalette(group,random) {
 }
 function apartmentFinish(p,random) {
   const g=p.district.group,stuccoLand=['florida','desert','california'].includes(g);
-  const lower=stuccoLand?{code:WALL.stucco,colour:stuccoColour(random)}:{code:WALL.brick,colour:brickColour(random)},r=random();
-  const upper=stuccoLand?{code:WALL.stucco,colour:r<.5?lower.colour:stuccoColour(random)}:r<.35?lower:r<.68?{code:WALL.lap,colour:sidingColour(random)}:{code:WALL.panel,colour:sidingColour(random)};
+  const lower=stuccoLand?{code:WALL.stucco,colour:p.district.adobe?adobeColour(random):stuccoColour(random)}:{code:WALL.brick,colour:brickColour(random)},r=random();
+  const upper=stuccoLand?{code:WALL.stucco,colour:r<.5 || p.district.adobe?lower.colour:stuccoColour(random)}:r<.35?lower:r<.68?{code:WALL.lap,colour:sidingColour(random)}:{code:WALL.panel,colour:sidingColour(random)};
   return {lower,upper};
 }
 /** Towers and offices; all parts of one building share it. */
@@ -40,7 +45,9 @@ export function towerFinish(p) {
   style??=residential?weighted(random,[[0,5],[8,2],[1,1],[4,height>45?2:.3]]):p.kind==='hotel'?7:
     height>55?weighted(random,[[3,4],[4,3],[1,2.4],[2,1]]):height>24?weighted(random,[[1,3],[2,2],[3,1.6],[4,1.2],[5,.8]]):weighted(random,[[2,3],[1,3],[5,.5],[3,.6]]);
   clad??=residential?weighted(random,[[1,4],[2,2],[3,1.4],[0,1.6]]):weighted(random,[[1,2.6],[2,2.2],[3,3],[0,.8]]);
-  const entries=style===3?WALLS.glass:clad===1?[...WALLS.brick,...WALLS.brickTan]:clad===2?WALLS.panel:clad===3?[...WALLS.stone,...WALLS.concrete]:WALLS.commercial;
+  const adobe=p.district?.adobe && height<24 && style!==3;
+  if (adobe) clad=0;
+  const entries=adobe?WALLS.adobe:style===3?WALLS.glass:clad===1?[...WALLS.brick,...WALLS.brickTan]:clad===2?WALLS.panel:clad===3?[...WALLS.stone,...WALLS.concrete]:WALLS.commercial;
   const mapped=/^#[\da-f]{6}$/i.test(b.facadeColor ?? '')?rgb(b.facadeColor):null;
   const colour=mapped?nearest(entries,mapped):pick(random,entries);
   return {residential,style,clad,colour,bay:style===3?1.5:style===4?3+random()*1.5:style===2?3+random()*.8:style===5?4.4:style===7?3.9:residential?3.3+random()*.5:2.8+random()*.9,
@@ -54,11 +61,12 @@ export function finishOf(p) {
   let finish={};
   switch (kind) {
     case 'strip': case 'retail': case 'bigbox': case 'pad': case 'mainstreet': {
-      const pal=retailPalette(g,random);
+      const pal=retailPalette(g,random,p.district.adobe);
       finish={pal,roof:flatRoof(p,random),tall:random()<.5};
       if (kind==='mainstreet') {
-        const brick=pal.code===WALL.brick || random()<.65;
-        finish.front={brick,code:brick?WALL.brick:pal.code,colour:brick?brickColour(random):pal.wall};
+        const box=p.reg.box;
+        finish.main=mainstreetFinish(p,random,p.front%2?box[2]-box[0]:box[3]-box[1]);
+        pal.code=finish.main.side.code;pal.wall=finish.main.side.colour;
       }
       break;
     }
@@ -72,12 +80,12 @@ export function finishOf(p) {
       break;
     }
     case 'school': case 'civic': case 'church': {
-      const south=['florida','desert','california'].includes(g),code=south && random()<.6?WALL.stucco:random()<.82?WALL.brick:WALL.block;
+      const south=['florida','desert','california'].includes(g),code=p.district.adobe && random()<.85 || south && random()<.6?WALL.stucco:random()<.82?WALL.brick:WALL.block;
       const white=random();
       // A strongly coloured roof over the whole block is sloped metal unless the survey says it is flat.
       const painted=p.tint?.share>(p.tint?.cool?.22:.4)?paintOf(p.tint):null;
-      finish={painted,code,colour:code===WALL.brick?brickColour(random):commercialWall(random),trim:mix(stoneColour(random),[.6,.58,.53],.5),roof:flatRoof(p,random),
-        church:white<.6?{code:WALL.brick,colour:brickColour(random)}:white<.8?{code:WALL.lap,colour:WALLS.siding[0]}:{code:WALL.stone,colour:stoneColour(random)}};
+      finish={painted,code,colour:code===WALL.brick?brickColour(random):p.district.adobe?adobeColour(random):south && code===WALL.stucco?stuccoColour(random):commercialWall(random),trim:mix(stoneColour(random),[.6,.58,.53],.5),roof:flatRoof(p,random),
+        church:/cathedral|basilica/.test(`${p.b.kind} ${p.b.name ?? ''}`.toLowerCase())?{code:WALL.stone,colour:stoneColour(random)}:p.district.adobe?{code:WALL.stucco,colour:adobeColour(random)}:south && white<.7?{code:WALL.stucco,colour:stuccoColour(random)}:white<(p.f.area>650?.72:.45)?{code:WALL.brick,colour:brickColour(random)}:white<.86 && p.f.area<700?{code:WALL.lap,colour:WALLS.siding[0]}:{code:WALL.stone,colour:stoneColour(random)}};
       break;
     }
     case 'parking': finish={colour:random()<.25?brickColour(random):pick(random,WALLS.concrete),roof:{colour:ROOFS.gravel[0],code:ROOF.membrane}};break;
@@ -90,8 +98,8 @@ export function finishOf(p) {
     default: {
       // Rows are built together: one brick, one cornice.
       const row=kind==='rowhouse',together=rng(hashPoint(Math.floor(p.f.x/60),Math.floor(p.f.z/60),17)),rowBrick=brickColour(together),rowTrim=together()<.5;
-      const flatHouse=p.flat && !row && kind!=='tripledecker',brick=row && random()<.8;
-      const sunny=['desert','california','florida'].includes(g),code=flatHouse && sunny?WALL.stucco:brick?WALL.brick:style.code;
+      const flatHouse=p.flat && !row && kind!=='tripledecker',brick=row && random()<(p.f.region?.lat>37.5 && p.f.region.lat<41 && p.f.region.biome==='northeast'?.95:['florida','desert','california','northwest'].includes(g)?.15:.75);
+      const sunny=['desert','california','florida'].includes(g),code=(flatHouse || row && p.district.adobe) && sunny?WALL.stucco:brick?WALL.brick:style.code;
       const colour=flatHouse && sunny && style.code!==WALL.stucco?stuccoColour(random):brick?(random()<.8?rowBrick:style.code===WALL.brick?style.wall:brickColour(random)):style.wall;
       finish={code,colour,rowTrim,roof:flatRoof(p,random)};
     }

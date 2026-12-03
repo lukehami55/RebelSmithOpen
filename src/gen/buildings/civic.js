@@ -10,9 +10,9 @@ import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {groundAtFront,mainFront,docks,plinth} from './retail.js';
 import {lettering,ownName} from './signs.js';
 import {coverFrame,CLEAR} from './covers.js';
-import {placeSiteSign} from '../brands/site-sign.js';
 import {area,centroid} from './poly.js';
 import {stack} from './houseparts.js';
+import {storageDoors} from './special.js';
 import {emitPitch,tintedPitch,measuredPitch,pitchedSolids,raisedDecks,wallTop} from './massroof.js';
 
 export function buildWarehouse(sink,p,tile) {
@@ -44,7 +44,8 @@ export function buildWarehouse(sink,p,tile) {
   const front=mainFront(edges),long=edges.filter(e=>e.len>10).sort((m,n)=>(p.lots?.[n.side] ?? 0)-(p.lots?.[m.side] ?? 0));
   for (const e of edges) {
     const grade=s=>{const [x,z]=e.at(s,.5);return tile.height(x,z);};
-    if (e===front && e.len>6) officeCorner(sink,e,{floor,top,random,seed,pal,p,grade});
+    if (p.storage) storageDoors(sink,p,e,{floor,top,grade,seed});
+    else if (e===front && e.len>6) officeCorner(sink,e,{floor,top,random,seed,pal,p,grade});
     else if (e.role==='rear' && e.len>12 || e.role==='side' && e.len>30 && e===long[0]) docks(sink,p,e,{floor,top,pal,random,seed,grade,share:A>3000?.6:.3});
     else if (e.len>7 && metal) {
       const s=e.len*(.3+random()*.4),y=Math.max(grade(s)+.02,floor-.1);
@@ -157,7 +158,7 @@ export function buildChurch(sink,p,tile,ctx) {
 function steeple(sink,{p,place,solids,random,seed,colour,code,style}) {
   const m=solids[0],[u0,v0,u1,v1]=m.rect,along=m.axis==='u',endHi=p.front===0 || p.front===1,t=1.5;
   const u=along?(endHi?u1-2.2:u0+2.2):(u0+u1)/2,v=along?(v0+v1)/2:(endHi?v1-2.2:v0+2.2),ridge=ridgeOf(m),y1=ridge+3.2;
-  stack(sink,place,u,v,t,t,m.eave-.5,y1,code===WALL.lap?colour:style.trim,WALL.lap,seed);
+  stack(sink,place,u,v,t,t,m.eave-.5,y1,[WALL.stone,WALL.stucco].includes(code) || p.f.area>900?colour:code===WALL.lap?colour:style.trim,[WALL.stone,WALL.stucco].includes(code) || p.f.area>900?code:WALL.lap,seed);
   const r=sink.buf('bldgRoof'),tip=[u,v,y1+6+random()*3],o=t+.18,x=[ROOF.shingle*256+seed],P=(a,b,y)=>place.at(a,b,y);
   const ring=[[u-o,v-o],[u+o,v-o],[u+o,v+o],[u-o,v+o]];
   for (let i=0;i<4;i++) {

@@ -44,6 +44,12 @@ const pieces={
     for (const s of [-1,1]) {m.post(s*w,0,0,1.83,.025,ORANGE,7);m.bar([s*w,1.83,0],[0,.03,-2.1],.012,WHITE,5);m.bar([s*w,.03,0],[0,.03,-2.1],.02,ORANGE,6);}
     m.bar([-w,1.83,0],[w,1.83,0],.025,ORANGE,7,true);
   },
+  // Ice hockey: 1.83 x 1.22 m, red pipe, the base bowed back.
+  hockeyGoal(m) {
+    const w=.915,h=1.22,RED={c:'#b3211f',m:METAL};
+    for (const s of [-1,1]) {m.post(s*w,0,0,h,.03,RED,8);m.tube([[s*w,h,0],[s*w*.9,h-.02,-.5],[s*w*.8,.03,-1.05]],.018,WHITE,{n:5,steps:6});m.tube([[s*w,.03,0],[s*w,.03,-.7],[s*w*.55,.03,-1.1],[0,.03,-1.12]],.025,RED,{n:6,steps:8});}
+    m.bar([-w,h,0],[w,h,0],.03,RED,8,true);m.bar([-w*.9,h-.02,-.5],[w*.9,h-.02,-.5],.018,WHITE,5);
+  },
   teamBench(m) {
     m.box(4.5,.045,.28,0,.46,0,ALU);m.box(4.5,.22,.04,0,.78,-.2,ALU);
     for (const x of [-2,-.67,.67,2]) {m.bar([x,0,.12],[x,.46,.02],.025,GALV,6);m.bar([x,0,-.2],[x,.9,-.22],.025,GALV,6);m.bar([x,.44,-.2],[x,.44,.13],.02,GALV,5);}
@@ -158,7 +164,7 @@ const pieces={
   skateRail(m) {m.bar([-1.6,.42,0],[1.6,.42,0],.03,GALV,8,true);for (const x of [-1.3,1.3]) {m.bar([x,0,0],[x,.42,0],.025,GALV,6);m.box(.2,.01,.2,x,.006,0,GALV);}},
 };
 
-const RANGE={netPost:150,netPostTall:180,netBand:170,centreStrap:90,hoop:230,soccerGoal:280,footballGoal:420,lacrosseGoal:200,teamBench:170,dugout:320,bleacher:280,base:110,mound:160,
+const RANGE={netPost:150,netPostTall:180,netBand:170,centreStrap:90,hoop:230,soccerGoal:280,footballGoal:420,lacrosseGoal:200,hockeyGoal:230,teamBench:170,dugout:320,bleacher:280,base:110,mound:160,
   foulPole:320,scoreboard:420,umpireChair:150,gate:110,flag:220,cornerFlag:140,pylon:120,rugbyGoal:420,wicket:100,pitchScreen:140,stake:80,archeryTarget:170,tableTennis:150,lightPole:700,courtLight:340,skateQuarter:240,skateBox:170,skateRail:130};
 const NOSHADOW=new Set(['netBand','centreStrap','base','mound','pylon','stake','gate']);
 
@@ -171,6 +177,12 @@ const nets={
     add([[-w,.02,-2],[w,.02,-2],[w,h,-.9],[-w,h,-.9]],[[0,0],[7.3,0],[7.3,2.7],[0,2.7]]);
     add([[-w,h,-.9],[w,h,-.9],[w,h,0],[-w,h,0]],[[0,0],[7.3,0],[7.3,.9],[0,.9]]);
     for (const s of [-1,1]) {add([[s*w,0,0],[s*w,0,-2],[s*w,h,-.9],[s*w,h,0]],[[0,0],[2,0],[.9,2.44],[0,2.44]]);}
+  },
+  hockeyNet(add) {
+    const w=.9,h=1.2;
+    add([[-w*.9,.02,-1.08],[w*.9,.02,-1.08],[w*.9,h,-.5],[-w*.9,h,-.5]],[[0,0],[1.6,0],[1.6,1.3],[0,1.3]]);
+    add([[-w*.9,h,-.5],[w*.9,h,-.5],[w,h,0],[-w,h,0]],[[0,0],[1.6,0],[1.8,.5],[0,.5]]);
+    for (const s of [-1,1]) add([[s*w,.02,0],[s*w*.9,.02,-1.08],[s*w*.9,h,-.5],[s*w,h,0]],[[0,0],[1.1,0],[.5,1.2],[0,1.2]]);
   },
   lacrosseNet(add) {
     const w=.915;
@@ -185,7 +197,7 @@ const nets={
   },
   gateNet(add) {add([[.02,.1,0],[1.1,.1,0],[1.1,1.9,0],[.02,1.9,0]],[[0,0],[1.08,0],[1.08,1.8],[0,1.8]]);},
 };
-const NET_RANGE={net:260,soccerNet:230,lacrosseNet:150,dugoutNet:220,gateNet:100};
+const NET_RANGE={net:260,soccerNet:230,lacrosseNet:150,hockeyNet:180,dugoutNet:220,gateNet:100};
 
 function sheetGeometry(build) {
   const p=[],n=[],uv=[],idx=[];

@@ -1,0 +1,19 @@
+// When waiting for the best source stops being worth it: at speed, ground that will be reached before
+// anything can be made of it is made of what is at hand.
+import {etaOf} from '../world/arrival.js';
+
+let player={x:0,z:0,vx:0,vz:0};
+export const setTraveller=p=>{player=p;};
+
+/** Has a source waited for since `began` run out of time for this box of ground? */
+export function tooLate(bounds,began,{patience=6000,before=12,now=performance.now(),who=player}={}) {
+  return Math.hypot(who.vx,who.vz)>26 && now-began>patience && etaOf(bounds,who)<before;
+}
+
+/** A signal that also fires when the ground is nearly reached. Call .done() when finished. */
+export function hurried(signal,bounds,options) {
+  const controller=new AbortController(),began=performance.now(),timer=setInterval(()=>{
+    if (tooLate(bounds,began,options)) controller.abort(new Error('too late for this ground'));
+  },600);
+  return {signal:AbortSignal.any([signal,controller.signal]),get late() {return controller.signal.aborted;},done() {clearInterval(timer);}};
+}

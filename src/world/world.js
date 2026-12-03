@@ -4,12 +4,18 @@ import * as THREE from 'three';
 import {coverTexture} from '../render/textures.js';
 import {sampleSurface} from './surface-index.js';
 import {createWaterQuery} from './water-query.js';
+import {NearDetail} from './near.js';
+import {Reveal,SOON} from './reveal.js';
+import {foldedBytes} from '../core/fold.js';
+import {blockOf,chooseWorker,etaTo,gapTo,restAfter,scoutSquares,wantedTiles,worstJob} from './scheduler.js';
 
 export const TILE=256;
-const GROUND=new Set(['ground','street','deck','lot','driveAsphalt','driveConcrete','sidewalk','gutter','curb','trail','bed','concrete','ballast']);
+const GROUND=new Set(['ground','street','deck','lot','driveAsphalt','driveConcrete','sidewalk','gutter','curb','trail','bed','concrete','ballast','apron','gravelYard','dirtYard']);
+
+export const GROUND_KINDS=[...GROUND];
 
 // What the player feels underfoot, from the material drawn there.
-const SURFACE={street:'road',deck:'road',gutter:'road',lot:'parking',driveAsphalt:'driveway',driveConcrete:'driveway',trail:'path',bed:'water',bedDeep:'water',poolShell:'water',waterDock:'path',curb:'sidewalk',recSurface:'sidewalk'};
+const SURFACE={street:'road',deck:'road',gutter:'road',lot:'parking',driveAsphalt:'driveway',driveConcrete:'driveway',trail:'path',bed:'water',bedDeep:'water',poolShell:'water',waterDock:'path',curb:'sidewalk',recSurface:'sidewalk',apron:'parking',gravelYard:'gravel',dirtYard:'dirt'};
 
 // Courts, infields and turf by the pattern code their surface carries (recreation/palette.js).
 const FINISH={6:'dirt',7:'dirt',9:'sand',10:'grass',11:'grass',12:'gravel',13:'deck',15:'grass',16:'grass',17:'grass'};
@@ -17,10 +23,16 @@ const FINISH={6:'dirt',7:'dirt',9:'sand',10:'grass',11:'grass',12:'gravel',13:'d
 // Hit points of things that can be knocked down.
 const TOUGHNESS={'sign.stop':30,'sign.street':30,'sign.speed':30,'sign.bus':30,mailbox:25,hydrant:60,'lamp.residential':90,bin:20,bench:40};
 
+const STAGES={sent:'waiting',fetch:'arriving',evidence:'reading',build:'building'},SHARE={waiting:0,arriving:.08,reading:.4,building:.55,ready:.95,done:1,failed:0};
+const SERVICES=[[/imagery/,'aerial photographs'],[/elevation|prd-tnm|elevation-tiles/,'elevation'],[/overture|openfree/,'maps'],[/s3-us-west-2/,'laser survey'],[/basemap/,'photo mosaic']];
+
+// Tiles lately left: a city's weigh five times a suburb's, so it is their weight that counts.
+const EASE=9; // seconds
+const SHELF=28,SHELF_BYTES=130e6,LIMIT=45000;
 const ORDER={water:1,waterDeep:1,recPaint:1,paint:2,recFabric:2};
 
 export class World {
-  /** options: {scene, renderer, ground (materials), materials (other), instancer, radius} */
+  /** options: {scene, renderer, ground (materials), materials (other), instancer, radius, crew (tile workers)} */
   constructor(options) {
     Object.assign(this,options);
     this.tiles=new Map();
@@ -32,18 +44,38 @@ export class World {
     this.root=new THREE.Group();
     this.root.matrixAutoUpdate=false;
     this.scene.add(this.root);
+    this.openLanes=new Map(); // tile key -> lanes and walks with points there, whose ground has not arrived
+    this.joints=new Map(); // junction links by id
     this.network={lanes:[],links:[],walks:[],byId:new Map(),version:0};
-    // One worker per 512 m block, so neighbours share caches.
     const spawn=()=>{
-      const worker=new Worker(new URL('./worker.js',import.meta.url),{type:'module'});
+      const worker=new Worker(new URL('./worker.js',import.meta.url),{type:'module'}),line=new MessageChannel();
       worker.onmessage=({data})=>this.receive(data);
       worker.onerror=event=>console.error('World worker:',event.message);
+      worker.postMessage({type:'net',port:line.port1},[line.port1]);
+      this.net.postMessage({type:'client',port:line.port2},[line.port2]);
       return worker;
     };
-    this.workers=Array.from({length:Math.max(2,Math.min(4,(navigator.hardwareConcurrency || 4)-3))},spawn);
-    this.distance=spawn();
+    // One worker speaks to the services for all the others: src/data/net.js.
+    this.net=new Worker(new URL('../data/net-worker.js',import.meta.url),{type:'module'});
+    this.net.onmessage=({data})=>{this.wire=data;};
+    const cores=navigator.hardwareConcurrency || 4;
+    // Six keep ahead of the fastest flight as well as eight did (tools/look/route.mjs), and each holds a quarter of a gigabyte.
+    this.workers=Array.from({length:this.crew || Math.max(2,Math.min(navigator.deviceMemory<=4?3:6,Math.floor(cores/2)))},spawn);
+    this.distance=Array.from({length:cores>7?2:1},spawn);
+    // Reads ahead and builds nothing: whoever waits for what it fetches must not wait for its sums too.
+    this.scoutWorker=spawn();
+    this.depth=3; // tiles one worker has in hand: two arriving while one is built
+    this.homes=new Map(); // 512 m block -> the worker that holds its sources
+    this.beyond=new Set();
+    this.shelf=new Map(); // tiles lately left, as the workers made them
+    this.scouted=new Set(); // 512 m squares whose sources were sent for
+    this.scouting=0;
+    this.scoutAt=0;
     this.queue=[];
     this.castersDirty=false;
+    this.near=new NearDetail(this);
+    this.quick=false; // nobody is looking: tiles are put in as fast as they come
+    this.reveal=new Reveal(this);
     this.water=createWaterQuery(this);
     this.destroyed=new Set(); // ids of things the player has brought down
     this.told=null;
@@ -55,92 +87,148 @@ export class World {
     this.epoch++;
     this.region=null;
     const assetBase=new URL(`${import.meta.env.BASE_URL}assets/`,document.baseURI).href;
-    for (const worker of [...this.workers,this.distance]) worker.postMessage({type:'reset',assetBase});
+    for (const worker of [...this.workers,...this.distance,this.scoutWorker]) worker.postMessage({type:'reset',assetBase});
+    this.net.postMessage({type:'open',origin});
+    this.homes.clear();
+    this.shelf.clear();
+    this.scouted.clear();
+    this.scouting=0;
+    this.scoutAt=0;
+    this.told=null;
     for (const key of [...this.tiles.keys()]) this.drop(key);
     this.pending.clear();
     this.failed.clear();
     this.queue.length=0;
+    this.fresh=null;
+    this.reveal.staging=null;
     this.destroyed.clear();
   }
 
-  workerFor(tx,tz) {
-    const n=this.workers.length,b=Math.floor(tx/2)+Math.floor(tz/2)*2;
-    return this.workers[((b%n)+n)%n];
-  }
-
+  /** callback(tile,packet): close detail was brought out; what is gone from it must go again. */
+  onNear(callback) {this.near.hooks.add(callback);return ()=>this.near.hooks.delete(callback);}
   onTile(callback) {this.listeners.add(callback);return ()=>this.listeners.delete(callback);}
 
-  /** Request tiles nearest first, leaning along the direction of travel. */
+  /** Requests what the player will reach first, gives up what is no longer wanted, installs what is ready. */
   update(x,z,vx=0,vz=0) {
     this.focus=[x,z];
-    if (!this.told || Math.hypot(x-this.told[0],z-this.told[1])>40) {
-      this.told=[x,z];
-      for (const worker of this.workers) worker.postMessage({type:'focus',x,z});
+    const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz)};
+    this.tell(player);
+    if (!this.askedWire || performance.now()-this.askedWire>1000) {this.askedWire=performance.now();this.net.postMessage({type:'stats'});}
+    const {list,beyond}=wantedTiles(player,this.radius,this.latency),keep=this.radius+TILE*1.2,now=performance.now();
+    this.beyond=beyond;
+    const open=list.filter(t=>{
+      if (this.tiles.has(t.key) || this.pending.has(t.key)) return false;
+      const fail=this.failed.get(t.key);
+      return !fail || now-fail.at>restAfter(fail.count);
+    });
+    const loads=this.workers.map(()=>0),most=this.depth;
+    for (const p of this.pending.values()) if (p.worker>=0) loads[p.worker]++;
+    // Workers and a card that shares their memory slow each other: while nothing is wanted soon, half of them rest.
+    if (!this.quick && this.workers.length>3) {
+      let soonest=open[0]?.eta ?? Infinity;
+      for (const p of this.pending.values()) if (p.stage!=='done') soonest=Math.min(soonest,etaTo(p.tx,p.tz,player));
+      if (soonest>EASE) for (let k=Math.ceil(loads.length/2);k<loads.length;k++) loads[k]=Math.max(loads[k],most);
     }
-    // The disc around the player, plus a corridor as long as the services are slow:
-    // a tile must be finished before it comes within the visible detail range.
-    const r=this.radius,keep=r+TILE*1.2,speed=Math.hypot(vx,vz),reach=speed>3?Math.min(1500,speed*(this.latency+3)):0;
-    const ux=speed>3?vx/speed:0,uz=speed>3?vz/speed:0;
-    const wanted=[],span=r+reach;
-    const c0=Math.floor((x-span)/TILE),c1=Math.floor((x+span)/TILE),r0=Math.floor((z-span)/TILE),r1=Math.floor((z+span)/TILE);
-    const corridor=new Set();
-    for (let tz=r0;tz<=r1;tz++) for (let tx=c0;tx<=c1;tx++) {
-      const gap=gapTo(x,z,tx,tz),dx=(tx+.5)*TILE-x,dz=(tz+.5)*TILE-z,along=dx*ux+dz*uz,across=Math.abs(dx*uz-dz*ux);
-      const ahead=reach>0 && along>0 && along<r+reach && across<r+TILE*.3;
-      if (gap>r && !ahead) continue;
-      const key=`${tx},${tz}`;
-      if (gap>r) corridor.add(key);
-      if (this.tiles.has(key) || this.pending.has(key)) continue;
-      const fail=this.failed.get(key);
-      if (fail && (fail.count>3 || performance.now()-fail.at<4000*fail.count)) continue;
-      // Soonest needed first: time to reach it, then plain distance.
-      const lateral=across*.8,order=speed>3?(along>0?along*.55+lateral:gap*1.6+300):gap;
-      wanted.push({key,tx,tz,order});
-    }
-    wanted.sort((a,b)=>a.order-b.order);
     // A tile that is wanted sooner takes the place of one under way far off.
-    if (wanted.length && this.pending.size>=this.workers.length*5) {
-      let worst=null;
-      for (const p of this.pending.values()) {
-        const gap=gapTo(x,z,p.tx,p.tz);
-        if (!worst || gap>worst.gap) worst={p,gap};
-      }
-      if (worst.gap>gapTo(x,z,wanted[0].tx,wanted[0].tz)+TILE*1.5) {
-        this.pending.delete(worst.p.key);
-        this.workerFor(worst.p.tx,worst.p.tz).postMessage({type:'cancel',key:worst.p.key});
-      }
+    if (open.length && loads.every(n=>n>=most)) {
+      const worst=worstJob(this.pending.values(),player,open[0].eta);
+      if (worst) {this.cancel(worst);loads[worst.worker]--;}
     }
-    while (wanted.length && this.pending.size<this.workers.length*5) {
-      const next=wanted.shift();
-      next.at=performance.now();
-      this.pending.set(next.key,next);
-      this.workerFor(next.tx,next.tz).postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,origin:this.origin,epoch:this.epoch});
+    for (const next of open) {
+      const kept=this.shelf.get(next.key);
+      if (kept) {
+        this.shelf.delete(next.key);
+        this.pending.set(next.key,{...next,worker:-1,at:now,stage:'build'});
+        this.queue.push(kept);
+        continue;
+      }
+      const worker=chooseWorker(next.tx,next.tz,loads,this.homes,most);
+      if (worker<0) continue;
+      loads[worker]++;
+      this.homes.set(blockOf(next.tx,next.tz),worker);
+      this.pending.set(next.key,{...next,worker,at:now,stage:'sent'});
+      this.workers[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now)});
     }
-    for (const [key,tile] of this.tiles) if (gapTo(x,z,tile.tx,tile.tz)>keep && !corridor.has(key)) this.drop(key);
-    for (const [key,p] of this.pending) if (gapTo(x,z,p.tx,p.tz)>keep && !corridor.has(key)) {this.pending.delete(key);this.workerFor(p.tx,p.tz).postMessage({type:'cancel',key});}
+    this.scout(player,now);
+    // Letting go costs a little too: one tile a frame, unless they pile up.
+    const stale=[...this.tiles.values()].filter(t=>{const gap=gapTo(x,z,t.tx,t.tz);return !beyond.has(t.key) && gap>keep || t.degraded.length && gap>this.radius+40;});
+    for (const t of stale.slice(0,Math.ceil(stale.length/12))) this.drop(t.key);
+    for (const p of [...this.pending.values()]) if (p.stage!=='build' && !beyond.has(p.key) && gapTo(x,z,p.tx,p.tz)>keep && etaTo(p.tx,p.tz,player)>40) this.cancel(p);
     const eye=this.eye ?? {x,y:0,z};
     for (const tile of this.tiles.values()) {
-      if (!tile.fading.length) continue;
-      const gap=gapTo(x,z,tile.tx,tile.tz);
-      for (const mesh of tile.fading) {
-        const {fade,bounds:b}=mesh.userData.packet;
-        mesh.visible=gap<fade[1] && Math.hypot(Math.max(b[0]-eye.x,0,eye.x-b[3]),Math.max(b[1]-eye.y,0,eye.y-b[4]),Math.max(b[2]-eye.z,0,eye.z-b[5]))<fade[1];
-      }
+      if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
     }
-    // Install at most one tile per frame, nearest first.
-    if (this.queue.length) {
-      this.queue.sort((a,b)=>gapTo(x,z,a.tx,a.tz)-gapTo(x,z,b.tx,b.tz));
+    this.near.update(x,z,eye);
+    // Install at most one tile per frame, the one wanted soonest, and tell of it in the next.
+    const idle=!this.fresh && !this.queue.length;
+    if (this.fresh) {
+      const tile=this.fresh,began=performance.now();
+      this.fresh=null;
+      if (this.tiles.get(tile.key)===tile) for (const f of this.listeners) f('add',tile);
+      tile.trace.here.push(+(performance.now()-began).toFixed(1));
+    } else if (this.queue.length) {
+      this.queue.sort((a,b)=>etaTo(a.tx,a.tz,player)-etaTo(b.tx,b.tz,player));
       this.install(this.queue.shift());
     }
+    this.reveal.update(x,z,idle);
+  }
+  /** Sends for the sources of the country ahead, before its tiles are begun. */
+  scout(player,now) {
+    if (now-this.scoutAt<400) return;
+    this.scoutAt=now;
+    for (const next of scoutSquares(player,this.radius,this.pending.size?64:400)) {
+      if (this.scouting>=20) return;
+      if (this.scouted.has(next.key)) continue;
+      this.scouted.add(next.key);
+      this.scouting++;
+      this.scoutWorker.postMessage({type:'scout',bx:next.bx,bz:next.bz,origin:this.origin,epoch:this.epoch});
+    }
+  }
+  /** Radians a second the line of travel is turning, smoothed. */
+  turning(vx,vz) {
+    const now=performance.now(),dt=(now-(this.heading?.at ?? now))/1000,speed=Math.hypot(vx,vz),angle=Math.atan2(vz,vx);
+    const last=this.heading;
+    let rate=last?.rate ?? 0;
+    if (last && dt>.001 && dt<1 && speed>6 && last.speed>6) {
+      let d=angle-last.angle;
+      d-=Math.round(d/(2*Math.PI))*2*Math.PI;
+      rate+=(Math.max(-.8,Math.min(.8,d/dt))-rate)*Math.min(1,dt*1.6);
+    } else if (speed<=6) rate=0;
+    this.heading={at:now,angle,speed,rate};
+    return rate;
+  }
+  /**
+   * Has a tile waited long enough for a source that does not answer? Then it is made of what is known, and marked.
+   * A service that is known to be down need not be waited for again, tile by tile.
+   */
+  resigned(key,now) {
+    const fail=this.failed.get(key),{vx=0,vz=0}=this.player ?? {};
+    if (this.wire?.down?.length && (fail || Math.hypot(vx,vz)>26)) return true;
+    return Boolean(fail && now-fail.since>LIMIT);
+  }
+  cancel(job) {
+    this.pending.delete(job.key);
+    this.wasted=(this.wasted ?? 0)+1;
+    this.workers[job.worker]?.postMessage({type:'cancel',key:job.key});
+  }
+  /** Where the player is and is going, for everyone that orders work by it. */
+  tell(player) {
+    const t=this.told,now=performance.now();
+    if (t && now-t.at<150 && Math.hypot(player.x-t.x,player.z-t.z)<40 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<6 && Math.abs(player.turn-(t.turn ?? 0))<.05) return;
+    if (t && now-t.at<2000 && Math.hypot(player.x-t.x,player.z-t.z)<12 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<3) return;
+    this.told={...player,at:now};
+    for (const worker of [...this.workers,...this.distance,this.scoutWorker,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn}});
   }
 
   receive(data) {
     if (data.epoch!==this.epoch) return;
     if (data.type==='horizon') {this.onHorizon?.(data);return;}
+    if (data.type==='scouted') {this.scouting--;return;}
+    if (data.type==='stage') {const p=this.pending.get(data.key);if (p) {p.stage=data.stage;p[data.stage]=performance.now();}return;}
     if (data.type==='failed') {
       this.pending.delete(data.key);
       const fail=this.failed.get(data.key) ?? {count:0};
-      this.failed.set(data.key,{count:fail.count+1,at:performance.now(),message:data.message});
+      this.failed.set(data.key,{count:fail.count+1,at:performance.now(),since:fail.since ?? performance.now(),message:data.message});
       if (fail.count>2) console.warn('Tile failed',data.key,data.message);
       return;
     }
@@ -148,32 +236,36 @@ export class World {
   }
 
   install(data) {
-    const job=this.pending.get(data.key);
+    const job=this.pending.get(data.key),began=performance.now(),lap=[];
     if (!job) return;
     this.pending.delete(data.key);
     // How long a tile takes here and now; the corridor is sized from it.
-    this.latency+=(Math.min(20,(performance.now()-job.at)/1000)-this.latency)*.12;
+    if (job.worker>=0) this.latency+=(Math.min(20,(performance.now()-job.at)/1000)-this.latency)*.12;
     this.failed.delete(data.key);
     if (this.focus) (this.arrivals ??=[]).push(Math.round(gapTo(this.focus[0],this.focus[1],data.tx,data.tz)));
     if (!this.region) {this.region=data.region;this.ground.setRegion(data.region.biome);}
-    const source={key:data.key,bounds:data.cover.bounds,cover:coverTexture(data.cover.data,data.cover.size)};
-    const group=new THREE.Group();
+    const source={key:data.key,bounds:data.cover.bounds,cover:coverTexture(data.cover.data,data.cover.size)},group=new THREE.Group();
     group.matrixAutoUpdate=false;
+    group.visible=false;
     for (const packet of data.meshes) {
+      if (packet.folded && !packet.open) continue;
       const mesh=this.mesh(packet,source);
       if (mesh) group.add(mesh);
     }
-    // Additive close detail has dithered away by fade[1]; skip it beyond that.
-    const fading=group.children.filter(m=>m.userData.packet.fade);
-    const tile={...data,packets:data.meshes,group,source,fading};
+    const tile={...data,made:data,degraded:data.degraded ?? [],packets:data.meshes,group,source,shown:false};
+    tile.fading=this.near.entries(tile);
     for (const id of this.destroyed) this.raze(tile,id);
     this.tiles.set(data.key,tile);
     this.spillOver(tile,true);
     this.root.add(group);
-    this.instancer?.add(data.key,data.instances,tile);
+    lap.push(performance.now());
     this.mergeLanes(tile);
-    this.castersDirty=true;
-    for (const f of this.listeners) f('add',tile);
+    lap.push(performance.now());
+    tile.trace={...data.trace,asked:Math.round(performance.timeOrigin+job.at),standing:Math.round(performance.timeOrigin+began),here:[]};
+    this.fresh=tile;
+    if (this.quick || !this.focus || gapTo(this.focus[0],this.focus[1],tile.tx,tile.tz)<SOON) this.reveal.show(tile);
+    // Where this tile's time went: in the worker (epoch ms) and here (ms: meshes, lanes, listeners).
+    tile.trace.here.push(...lap.map((t,i)=>+(t-(i?lap[i-1]:began)).toFixed(1)));
   }
 
   mesh(packet,source) {
@@ -197,6 +289,7 @@ export class World {
     mesh.castShadow=Boolean(packet.castShadow);
     mesh.receiveShadow=packet.receiveShadow!==false;
     mesh.matrixAutoUpdate=false;
+    g.attributes.position.onUpload(()=>{mesh.userData.sent=true;});
     mesh.userData.lod=packet.lod;
     mesh.userData.packet=packet;
     mesh.renderOrder=ORDER[packet.material] ?? 0;
@@ -210,45 +303,93 @@ export class World {
     this.spillOver(tile,false);
     this.root.remove(tile.group);
     tile.group.traverse(o=>o.geometry?.dispose());
+    this.near.leave(tile);
     this.instancer?.remove(key);
     this.unmergeLanes(tile);
+    // Ground just left is often wanted again: it is kept as it was made for a while.
+    if (tile.epoch===this.epoch && !tile.degraded.length) {
+      this.shelve(key,tile.made);
+    }
     for (const f of this.listeners) f('remove',tile);
     this.ground.release(tile.source);
     tile.source.cover.dispose();
   }
 
-  mergeLanes(tile) {
-    const {lanes=[],links=[]}=tile.meta;
-    const {byId}=this.network;
-    for (const lane of [...lanes,...links]) {
-      lane.points=lane.points.map(([x,z,y])=>[x,y ?? NaN,z]);
-      lane.next ??=[];
-      lane.control ??='none';
-      lane.tile=tile.key;
-      byId.set(lane.id,lane);
-    }
-    // Links may arrive before or after the lanes they join.
-    for (const lane of byId.values()) if (lane.from) {
-      const from=byId.get(lane.from);
-      if (from && !from.next.includes(lane.id)) from.next.push(lane.id);
-      lane.next=byId.has(lane.to)?[lane.to]:[];
-    }
-    tile.walks=(tile.meta.walks ?? []).map(line=>({points:line.map(([x,z])=>[x,NaN,z])}));
-    this.network.walks=[...this.tiles.values()].flatMap(t=>t.walks ?? []).filter(q=>q.points.length>1);
-    this.network.lanes=[...byId.values()];
-    this.network.version++;
-    // Heights come from whichever tile covers each point; only a bridge's own lanes use its deck.
-    for (const lane of [...this.network.lanes,...this.network.walks]) for (const p of lane.points) if (Number.isNaN(p[1])) {
-      const tileAt=this.tileAt(p[0],p[2]),hit=tileAt && sampleSurface(tileAt,p[0],p[2],Infinity,.6,lane.level?null:'deck');
-      if (hit) p[1]=hit.y;
+  shelve(key,made) {
+    this.shelf.delete(key);
+    this.shelf.set(key,made);
+    made.weight=weightOf(made);
+    let sum=0;
+    for (const m of this.shelf.values()) sum+=m.weight;
+    for (const [old,m] of this.shelf) {
+      if (sum<=SHELF_BYTES && this.shelf.size<=SHELF) break;
+      this.shelf.delete(old);
+      sum-=m.weight;
     }
   }
 
+  mergeLanes(tile) {
+    const {lanes=[],links=[]}=tile.meta,{byId}=this.network,open=this.openLanes,own=[...lanes,...links];
+    for (const lane of own) {
+      lane.drawn ??=lane.points; // as made: a tile may come back from the shelf
+      lane.points=lane.drawn.map(([x,z,y])=>[x,y ?? NaN,z]);
+      lane.next=[];
+      lane.control ??='none';
+      lane.tile=tile.key;
+      lane.gone=false;
+      byId.set(lane.id,lane);
+      if (lane.from) this.joints.set(lane.id,lane);
+    }
+    tile.laneIds=own.map(l=>l.id);
+    // Links may arrive before or after the lanes they join.
+    const fresh=new Set(tile.laneIds);
+    for (const link of this.joints.values()) if (fresh.has(link.id) || fresh.has(link.from) || fresh.has(link.to)) {
+      const from=byId.get(link.from);
+      if (from && !from.next.includes(link.id)) from.next.push(link.id);
+      link.next=byId.has(link.to)?[link.to]:[];
+    }
+    tile.walks=(tile.meta.walks ?? []).map(line=>({points:line.map(([x,z])=>[x,NaN,z])})).filter(q=>q.points.length>1);
+    this.network.walks=[...this.network.walks,...tile.walks];
+    this.network.lanes=[...byId.values()];
+    this.network.version++;
+    // Heights come from whichever tile covers each point; only a bridge's own lanes use its deck. What lies in a tile
+    // that is not here is done when it comes: the whole network need not be gone through for each tile.
+    for (const line of [...own,...tile.walks]) for (const p of line.points) if (Number.isNaN(p[1])) {
+      const key=`${Math.floor(p[0]/TILE)},${Math.floor(p[2]/TILE)}`,there=this.tiles.get(key);
+      if (there) {
+        const hit=sampleSurface(there,p[0],p[2],Infinity,.6,line.level?null:'deck');
+        if (hit) p[1]=hit.y;
+      } else if (open.has(key)) open.get(key).add(line);
+      else open.set(key,new Set([line]));
+    }
+    for (const line of open.get(tile.key) ?? []) if (!line.gone) for (const p of line.points) if (Number.isNaN(p[1]) && Math.floor(p[0]/TILE)===tile.tx && Math.floor(p[2]/TILE)===tile.tz) {
+      const hit=sampleSurface(tile,p[0],p[2],Infinity,.6,line.level?null:'deck');
+      if (hit) p[1]=hit.y;
+    }
+    open.delete(tile.key);
+  }
+
+  /** A line that has gone waits for no ground. */
+  forget(line) {
+    line.gone=true;
+    for (const p of line.points) if (Number.isNaN(p[1])) {
+      const key=`${Math.floor(p[0]/TILE)},${Math.floor(p[2]/TILE)}`,set=this.openLanes.get(key);
+      if (set?.delete(line) && !set.size) this.openLanes.delete(key);
+    }
+  }
   unmergeLanes(tile) {
-    const {byId}=this.network;
-    for (const [id,lane] of byId) if (lane.tile===tile.key) byId.delete(id);
-    for (const lane of byId.values()) lane.next=lane.next.filter(id=>byId.has(id));
-    this.network.walks=[...this.tiles.values()].flatMap(t=>t.walks ?? []);
+    const {byId}=this.network,gone=new Set(tile.laneIds ?? []);
+    for (const id of gone) {
+      const lane=byId.get(id);
+      if (!lane || lane.tile!==tile.key) {gone.delete(id);continue;}
+      this.forget(lane);
+      byId.delete(id);
+      this.joints.delete(id);
+    }
+    if (gone.size) for (const lane of byId.values()) if (lane.next.length && lane.next.some(id=>gone.has(id))) lane.next=lane.next.filter(id=>!gone.has(id));
+    const walks=new Set(tile.walks);
+    for (const walk of walks) this.forget(walk);
+    this.network.walks=this.network.walks.filter(w=>!walks.has(w));
     this.network.lanes=[...byId.values()];
     this.network.version++;
   }
@@ -258,6 +399,24 @@ export class World {
     const keys=new Set(),r=this.radius;
     for (let tz=Math.floor((z-r)/TILE);tz<=Math.floor((z+r)/TILE);tz++) for (let tx=Math.floor((x-r)/TILE);tx<=Math.floor((x+r)/TILE);tx++) if (gapTo(x,z,tx,tz)<=r) keys.add(`${tx},${tz}`);
     return keys;
+  }
+
+  /**
+   * What is really happening to the tiles around a point. share runs 0..1 and never overstates: waiting 0,
+   * sources arriving, sources here, being built, standing. slow names services that are keeping it waiting.
+   */
+  progress(x=0,z=0) {
+    const now=performance.now(),tiles=[];
+    let sum=0,done=0,failed=0;
+    for (const key of this.needed(x,z)) {
+      const [tx,tz]=key.split(',').map(Number),p=this.pending.get(key),ready=p && this.queue.some(q=>q.key===key),lost=(this.failed.get(key)?.count ?? 0)>3;
+      const stage=this.tiles.has(key)?'done':ready?'ready':p?STAGES[p.stage] ?? 'waiting':lost?'failed':'waiting';
+      const share=SHARE[stage]+(p?.[p.stage] && stage==='arriving'?Math.min(.25,(now-p[p.stage])/1000*.04):0);
+      sum+=share;done+=stage==='done';failed+=stage==='failed';
+      tiles.push({key,tx,tz,stage,share});
+    }
+    const slow=(this.wire?.waiting ?? []).filter(([,,,rest])=>rest>0).map(([host])=>SERVICES.find(([test])=>test.test(host))?.[1] ?? host);
+    return {tiles,total:tiles.length,done,failed,share:tiles.length?sum/tiles.length:0,slow:[...new Set(slow)],bytes:this.wire?.bytes ?? 0};
   }
 
   /** Water here: {y, depth, kind, flowX, flowZ, pool} or null. */
@@ -272,6 +431,8 @@ export class World {
     if (hit) hit.surface=FINISH[Math.round(hit.finish)] ?? SURFACE[hit.surface] ?? hit.surface;
     return hit;
   }
+  /** The surface as meshed, by its material: for tools/look. */
+  rawSurface(tile,x,z,yHint) {return sampleSurface(tile,x,z,yHint);}
   /** The far terrain, where the tile is still being made. */
   distantGround(x,z) {
     const y=this.distant?.heightAt(x,z);
@@ -302,6 +463,7 @@ export class World {
     if (!list) return false;
     const meshes=new Map(tile.group.children.map(m=>[m.userData.packet,m]));
     for (const {packet,start,count,collider} of list) {
+      if (packet) packet.touched=true;
       if (collider) {
         collider.gone=true;
         if (collider.type==='prism') this.instancer?.hideWithin(tile.key,collider);
@@ -324,25 +486,42 @@ export class World {
   /** Colliders that overhang their tile are known to every tile they reach. */
   spillOver(tile,add) {
     const [w,n,e,s]=tile.bounds;
-    tile.over ??=tile.colliders.filter(c=>{const b=c.box ??=boxOf(c);return b[0]<w || b[1]<n || b[2]>e || b[3]>s;});
+    if (add) {
+      tile.known=tile.colliders.length;
+      tile.over=tile.colliders.filter(c=>{const b=c.box ??=boxOf(c);return b[0]<w || b[1]<n || b[2]>e || b[3]>s;});
+    }
     for (const c of tile.over) for (let tz=Math.floor(c.box[1]/TILE);tz<=Math.floor(c.box[3]/TILE);tz++) for (let tx=Math.floor(c.box[0]/TILE);tx<=Math.floor(c.box[2]/TILE);tx++) {
       if (tx===tile.tx && tz===tile.tz) continue;
-      const key=`${tx},${tz}`,set=this.spill.get(key);
+      const key=`${tx},${tz}`,set=this.spill.get(key),there=this.tiles.get(key);
+      if (there) there.grid=null;
       if (add) {if (set) set.add(c);else this.spill.set(key,new Set([c]));}
       else if (set) {set.delete(c);if (!set.size) this.spill.delete(key);}
     }
   }
   colliders(x,z,r) {
-    const out=[];
-    for (let tz=Math.floor((z-r)/TILE);tz<=Math.floor((z+r)/TILE);tz++) for (let tx=Math.floor((x-r)/TILE);tx<=Math.floor((x+r)/TILE);tx++) {
-      const tile=this.tiles.get(`${tx},${tz}`);
-      for (const c of this.spill.get(`${tx},${tz}`) ?? []) if (c.box[0]<x+r && c.box[2]>x-r && c.box[1]<z+r && c.box[3]>z-r && !out.includes(c)) out.push(c);
-      if (!tile) continue;
-      tile.grid ??=colliderGrid(tile.colliders,tile.bounds);
-      const [w,n]=tile.bounds;
-      for (let j=Math.max(0,Math.floor((z-r-n)/16)-1);j<=Math.min(15,Math.floor((z+r-n)/16)+1);j++)
-        for (let i=Math.max(0,Math.floor((x-r-w)/16)-1);i<=Math.min(15,Math.floor((x+r-w)/16)+1);i++)
-          for (const c of tile.grid[j*16+i]) if (!out.includes(c) && c.box[0]<x+r && c.box[2]>x-r && c.box[1]<z+r && c.box[3]>z-r) out.push(c);
+    const out=[],x0=x-r,x1=x+r,z0=z-r,z1=z+r,mark=++marks;
+    const take=list=>{
+      for (const c of list) {
+        if (c.mark===mark) continue;
+        c.mark=mark;
+        const b=c.box;
+        if (b[0]<x1 && b[2]>x0 && b[1]<z1 && b[3]>z0) out.push(c);
+      }
+    };
+    for (let tz=Math.floor(z0/TILE);tz<=Math.floor(z1/TILE);tz++) for (let tx=Math.floor(x0/TILE);tx<=Math.floor(x1/TILE);tx++) {
+      const key=`${tx},${tz}`,tile=this.tiles.get(key);
+      if (!tile) {
+        const spill=this.spill.get(key);
+        if (spill) take(spill);
+        const far=this.distant?.collidersIn(tx,tz);
+        if (far) take(far);
+        continue;
+      }
+      // What was put there since it was installed (rubble) may reach over the edge too.
+      if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
+      const grid=tile.grid ??=colliderGrid(tile.colliders,this.spill.get(key),tile.bounds),[w,n]=tile.bounds;
+      const j0=Math.max(0,Math.floor((z0-n)/16)-1),j1=Math.min(15,Math.floor((z1-n)/16)+1),i0=Math.max(0,Math.floor((x0-w)/16)-1),i1=Math.min(15,Math.floor((x1-w)/16)+1);
+      for (let j=j0;j<=j1;j++) for (let i=i0;i<=i1;i++) {const bin=grid[j*16+i];if (bin) take(bin);}
     }
     return out;
   }
@@ -371,16 +550,27 @@ export class World {
   }
 }
 
-function gapTo(x,z,tx,tz) {
-  return Math.hypot(Math.max(tx*TILE-x,0,x-(tx+1)*TILE),Math.max(tz*TILE-z,0,z-(tz+1)*TILE));
+/** Bytes of a tile's arrays. */
+function weightOf({meshes,instances,index,cover}) {
+  const size=a=>a?.byteLength ?? 0;
+  let n=size(index?.starts)+size(index?.data)+size(cover?.data);
+  for (const m of meshes) {
+    n+=size(m.position)+size(m.normal)+size(m.uv)+size(m.color)+size(m.index);
+    for (const a of Object.values(m.extra ?? {})) n+=size(a.array);
+    if (m.folded) n+=foldedBytes(m.folded);
+  }
+  for (const p of instances) n+=size(p.data);
+  return n;
 }
 const boxOf=c=>c.type==='cylinder'?[c.x-c.r,c.z-c.r,c.x+c.r,c.z+c.r]:c.ring.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
-function colliderGrid(colliders,[w,n]) {
-  const grid=Array.from({length:256},()=>[]);
-  for (const c of colliders) {
-    c.box ??=boxOf(c);
-    const clamp=v=>Math.max(0,Math.min(15,Math.floor(v/16)));
-    for (let j=clamp(c.box[1]-n);j<=clamp(c.box[3]-n);j++) for (let i=clamp(c.box[0]-w);i<=clamp(c.box[2]-w);i++) grid[j*16+i].push(c);
-  }
+function colliderGrid(colliders,spill,[w,n]) {
+  const grid=new Array(256).fill(null),clamp=v=>Math.max(0,Math.min(15,Math.floor(v/16)));
+  const put=c=>{
+    const b=c.box ??=boxOf(c);
+    for (let j=clamp(b[1]-n);j<=clamp(b[3]-n);j++) for (let i=clamp(b[0]-w);i<=clamp(b[2]-w);i++) (grid[j*16+i] ??=[]).push(c);
+  };
+  for (const c of colliders) put(c);
+  for (const c of spill ?? []) put(c);
   return grid;
 }
+let marks=0;

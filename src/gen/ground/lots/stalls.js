@@ -8,27 +8,62 @@ export function corners(p,shrink=0,ahead=0) {
   return [[-h-ahead,-w],[h,-w],[h,w],[-h-ahead,w]].map(([f,u])=>[p.x+p.fx*f+p.ux*u,p.z+p.fz*f+p.uz*u]);
 }
 /** Do two convex rings overlap? */
-export function collide(a,b) {
-  for (const ring of [a,b]) for (let i=0;i<ring.length;i++) {
-    const [ax,az]=ring[i],[bx,bz]=ring[(i+1)%ring.length],nx=bz-az,nz=ax-bx;
+export function collide(a,b) {return !parted(a,b,a) && !parted(a,b,b);}
+function parted(a,b,ring) {
+  const n=ring.length;
+  for (let i=0;i<n;i++) {
+    const p=ring[i],q=ring[i+1===n?0:i+1],nx=q[1]-p[1],nz=p[0]-q[0];
     let a0=Infinity,a1=-Infinity,b0=Infinity,b1=-Infinity;
-    for (const [x,z] of a) {const d=x*nx+z*nz;a0=Math.min(a0,d);a1=Math.max(a1,d);}
-    for (const [x,z] of b) {const d=x*nx+z*nz;b0=Math.min(b0,d);b1=Math.max(b1,d);}
-    if (a1<=b0 || b1<=a0) return false;
+    for (let k=0;k<a.length;k++) {const d=a[k][0]*nx+a[k][1]*nz;if (d<a0) a0=d;if (d>a1) a1=d;}
+    for (let k=0;k<b.length;k++) {const d=b[k][0]*nx+b[k][1]*nz;if (d<b0) b0=d;if (d>b1) b1=d;}
+    if (a1<=b0 || b1<=a0) return true;
   }
-  return true;
+  return false;
 }
 
+// Cells by one small number: no two of a window share it.
+const keyOf=(i,j)=>((i&32767)<<15)|(j&32767);
 export class Bins {
   constructor(cell=CELL) {this.cell=cell;this.map=new Map();}
   add(p) {
-    const k=`${Math.floor(p.x/this.cell)},${Math.floor(p.z/this.cell)}`,list=this.map.get(k);
+    const k=keyOf(Math.floor(p.x/this.cell),Math.floor(p.z/this.cell)),list=this.map.get(k);
     if (list) list.push(p);else this.map.set(k,[p]);
   }
-  *near(x,z,r) {
-    const c=this.cell;
-    for (let j=Math.floor((z-r)/c);j<=Math.floor((z+r)/c);j++) for (let i=Math.floor((x-r)/c);i<=Math.floor((x+r)/c);i++) yield* this.map.get(`${i},${j}`) ?? [];
+  /** Is there one within the cells that passes? */
+  some(x,z,r,test) {
+    const c=this.cell,i0=Math.floor((x-r)/c),i1=Math.floor((x+r)/c),j1=Math.floor((z+r)/c);
+    for (let j=Math.floor((z-r)/c);j<=j1;j++) for (let i=i0;i<=i1;i++) {
+      const list=this.map.get(keyOf(i,j));
+      if (list) for (let k=0;k<list.length;k++) if (test(list[k])) return true;
+    }
+    return false;
   }
+  /** What lies in the cells within r: a list of its own. */
+  near(x,z,r) {
+    const c=this.cell,out=[],i0=Math.floor((x-r)/c),i1=Math.floor((x+r)/c),j1=Math.floor((z+r)/c);
+    for (let j=Math.floor((z-r)/c);j<=j1;j++) for (let i=i0;i<=i1;i++) {
+      const list=this.map.get(keyOf(i,j));
+      if (list) for (let k=0;k<list.length;k++) out.push(list[k]);
+    }
+    return out;
+  }
+}
+
+/** Does a line come nearer to a point than `least`? (project(...).distance<least, without the rest) */
+export function comesNear(points,x,z,least) {
+  const bar=(least+1e-3)*(least+1e-3);
+  for (let i=1;i<points.length;i++) {
+    const a=points[i-1],b=points[i],dx=b[0]-a[0],dz=b[1]-a[1],l2=dx*dx+dz*dz;
+    if (l2<.99e-12) continue;
+    const t0=((x-a[0])*dx+(z-a[1])*dz)/l2,t=t0<0?0:t0>1?1:t0,ex=x-a[0]-dx*t,ez=z-a[1]-dz*t;
+    if (ex*ex+ez*ez>bar) continue;
+    // Near enough to be measured as project does.
+    const l=Math.hypot(dx,dz);
+    if (l<1e-6) continue;
+    const s=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(l*l)));
+    if (Math.hypot(x-(a[0]+dx*s),z-(a[1]+dz*s))<least) return true;
+  }
+  return false;
 }
 
 export class StallSet {

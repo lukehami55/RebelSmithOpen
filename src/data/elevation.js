@@ -22,15 +22,26 @@ function elevationOptions(bbox) {
   return [...areas];
 }
 
+// Which ground a file read is for; the file reader passes only a signal along.
+const places=new WeakMap();
+function boxOf(coordinates) {
+  let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity;
+  for (let i=0;i<coordinates.length;i+=2) {w=Math.min(w,coordinates[i]);e=Math.max(e,coordinates[i]);s=Math.min(s,coordinates[i+1]);n=Math.max(n,coordinates[i+1]);}
+  return [w,s,e,n];
+}
+
+const HEAD=65536;
 export class ElevationSource {
   constructor(count) {
     this.count = count;
+    this.patience = 14000; // ms the 1 m survey may take before the 10 m one is accepted
     this.files = new Map();
     this.pending = new Map();
     this.inventory = new Map();
     this.seamlessInventory = new Map();
     this.seamlessPending = new Map();
     this.rangePending = new Map();
+    this.heads = new Map();
     // Reserve two of the six range slots for the fallback. An incomplete
     // set of survey requests cannot keep the lower-resolution read queued.
     this.readFineRange = rangeReadQueue(4);
@@ -41,7 +52,7 @@ export class ElevationSource {
     if (this.seamlessInventory.has(name.tile)) return this.seamlessInventory.get(name.tile);
     return sharedRead(this.seamlessPending,name.tile,context.signal,async signal=>{
       const query=new URLSearchParams({'list-type':'2','max-keys':'24',prefix:name.prefix});
-      const bytes=await elevationBytes(`${HOST}/?${query}`,{signal,count:this.count},2200);
+      const bytes=await elevationBytes(`${HOST}/?${query}`,{signal,count:this.count,keep:true},5000);
       const key=publishedSeamlessTile(new TextDecoder().decode(bytes),name);
       if (this.seamlessInventory.size>=64) this.seamlessInventory.delete(this.seamlessInventory.keys().next().value);
       const url=key && HOST+'/'+key;
@@ -56,19 +67,22 @@ export class ElevationSource {
       return b.minX <= bbox[0] && b.minY <= bbox[1] && b.maxX >= bbox[2] && b.maxY >= bbox[3];
     });
     if (existing) return [existing.url];
-    const query = new URLSearchParams({bbox:bbox.join(','), datasets:'Digital Elevation Model (DEM) 1 meter',max:'8',outputFormat:'JSON'});
-    const bytes=await elevationBytes(`${NATIONAL_MAP}?${query}`,context,4300);
+    // Asked by cells of a twentieth of a degree, so neighbouring blocks and workers ask the same question once.
+    const cell=[Math.floor(bbox[0]*20)/20,Math.floor(bbox[1]*20)/20,Math.ceil(bbox[2]*20)/20,Math.ceil(bbox[3]*20)/20].map(v=>v.toFixed(2));
+    const query = new URLSearchParams({bbox:cell.join(','), datasets:'Digital Elevation Model (DEM) 1 meter',max:'24',outputFormat:'JSON'});
+    const bytes=await elevationBytes(`${NATIONAL_MAP}?${query}`,{...context,keep:true},9000);
     const {items=[],error} = JSON.parse(new TextDecoder().decode(bytes));
     if (error) throw Error(String(error));
     const urls = [];
     for (const item of items) {
       const url = item.downloadURL;
       if (!url?.startsWith('https://prd-tnm.s3.amazonaws.com/') || !url.endsWith('.tif')) continue;
-      urls.push(url);
-      if (item.boundingBox) {
-        if (this.inventory.size>=40) this.inventory.delete(this.inventory.keys().next().value);
-        this.inventory.set(url,{url,box:item.boundingBox});
+      const b=item.boundingBox;
+      if (b) {
+        if (this.inventory.size>=60) this.inventory.delete(this.inventory.keys().next().value);
+        this.inventory.set(url,{url,box:b});
       }
+      if (!b || b.maxX>bbox[0] && b.minX<bbox[2] && b.maxY>bbox[1] && b.minY<bbox[3]) urls.push(url);
     }
     return urls.slice(0,4);
   }
@@ -83,6 +97,33 @@ export class ElevationSource {
     });
   }
 
+  /** Answers a small read from a 64 KB block of the file, or null where it cannot. */
+  async header(url,headers,signal,readRange) {
+    const range=new Headers(headers).get('range')?.match(/^bytes=(\d+)-(\d+)$/);
+    if (!range) return null;
+    const start=Number(range[1]),end=Number(range[2]),from=Math.floor(start/HEAD)*HEAD;
+    if (end-start>=HEAD/4 || end>=from+HEAD) return null;
+    const key=`${url}
+${from}`;
+    try {
+      let block=this.heads.get(key);
+      if (!block) {
+        block=await sharedRead(this.rangePending,key,signal,shared=>readRange(shared,async()=>{
+          const got=await elevationRange(url,{range:`bytes=${from}-${from+HEAD-1}`},shared,this.count);
+          return {status:got.status,range:got.getHeader('content-range'),type:got.getHeader('content-type'),data:await got.getData()};
+        }));
+        if (this.heads.size>=48) this.heads.delete(this.heads.keys().next().value);
+        this.heads.set(key,block);
+      }
+      if (end-from>=block.data.byteLength) return null;
+      const data=block.data.slice(start-from,end-from+1);
+      return {ok:true,status:206,getHeader:name=>/^content-range$/i.test(name)?block.range:/^content-type$/i.test(name)?block.type:null,getData:async()=>data};
+    } catch (error) {
+      signal.throwIfAborted();
+      return null; // past the end of a short file: read it exactly
+    }
+  }
+
   async readImage(url,signal) {
     // Keep each TIFF range read scoped to its terrain window's cancellation signal.
     const readRange=/\/Elevation\/(13|1)\//.test(url) ? this.readCoarseRange : this.readFineRange;
@@ -91,10 +132,12 @@ export class ElevationSource {
       request:async options => {
         const requestSignal=AbortSignal.any([signal,options.signal ?? signal]);
         const key=url+'\n'+new Headers(options.headers).get('range');
+        // The reader walks a file's headers a few bytes at a time, each a round trip: they are read by the block.
+        const small=await this.header(url,options.headers,requestSignal,readRange);
+        if (small) return small;
         return sharedRead(this.rangePending,key,requestSignal,sharedSignal=>
           readRange(sharedSignal,()=>{
-            const deadline=AbortSignal.any([sharedSignal,AbortSignal.timeout(7000)]);
-            return elevationRange(url,options.headers,deadline,this.count);
+            return elevationRange(url,options.headers,sharedSignal,this.count,places.get(options.signal));
           }));
       },
     },{allowFullFile:false},signal);
@@ -103,12 +146,10 @@ export class ElevationSource {
     // for a 4 m mesh, avoiding the full-resolution blocks between vertices.
     let overview;
     if (url.includes('/Elevation/1m/') || url.includes('/Elevation/S1M/')) {
-      try {
+      if (await tiff.getImageCount()>1) {
         const image=await tiff.getImage(1);
         const [step]=image.getResolution(reference);
         if (step>0 && step<=2.1) overview=image;
-      } catch {
-        signal.throwIfAborted();
       }
     }
     signal.throwIfAborted();
@@ -157,6 +198,7 @@ export class ElevationSource {
       Math.min(cols,Math.floor(x1)+2),Math.min(rows,Math.floor(y1)+2)];
     const windowRead=new AbortController();
     const until=AbortSignal.any([signal,windowRead.signal]);
+    places.set(until,boxOf(coordinates));
     const raster=await image.readRasters({window,samples:[0],interleave:true,signal:until}).finally(()=>windowRead.abort());
     const width=window[2]-window[0], height=window[3]-window[1];
     const nodata=image.getGDALNoData() ?? reference.getGDALNoData();
@@ -176,6 +218,22 @@ export class ElevationSource {
       if (total > 0) {heights[i] = value/total; filled++;}
     }
     return filled;
+  }
+
+  /**
+   * The seamless 1 m survey over a window: heights, or null where it is not published. Any read that fails
+   * throws: what the survey holds is then unknown, and nothing else may quietly take its place.
+   */
+  async seamless(coords,boxes,context) {
+    const names=boxes.flatMap(seamlessPrefixes),urls=[...new Set((await Promise.all(names.map(name=>this.seamlessProduct(name,context)))).filter(Boolean))].sort();
+    if (!urls.length) return null;
+    const heights=new Float32Array(coords.length/2).fill(NaN);
+    for (const url of urls) {
+      const {reference,overview}=await this.image(url,context.signal);
+      await this.rasterWindow(overview ?? reference,reference,coords,heights,context.signal);
+      if (!heights.includes(NaN)) return heights;
+    }
+    return null;
   }
 
   async load(bounds,origin,context,SIDE=129) {
@@ -211,7 +269,7 @@ export class ElevationSource {
           if (result.value) seamlessUrls.add(result.value);
         } else record.errors.push(`Seamless 1 m inventory: ${result.reason.message}`);
       }
-      await read(record,signal,seamlessUrls,'seamless 1 m',5600);
+      await read(record,signal,seamlessUrls,'seamless 1 m',12000);
       if (!record.heights.includes(NaN)) return;
       const inventories=await Promise.allSettled(boxes.map(box=>this.products(box,request)));
       signal.throwIfAborted();
@@ -220,7 +278,7 @@ export class ElevationSource {
         if (inventory.status==='fulfilled') for (const url of inventory.value) products.add(url);
         else record.errors.push(`1 m inventory: ${inventory.reason.message}`);
       }
-      await read(record,signal,products,'1 m',7800);
+      await read(record,signal,products,'1 m',14000);
     };
     const readCoarse=async (record,signal)=>{
       const areas=[...new Set(boxes.flatMap(([w,s,e,n])=>elevationOptions([w,s,e===180?180-1e-9:e,n])))];
@@ -228,7 +286,7 @@ export class ElevationSource {
       if (record.heights.includes(NaN)) await read(record,signal,
         areas.map(tile=>`${BUCKET}/1/TIFF/current/${tile}/USGS_1_${tile}.tif`),'≈30 m',6500);
     };
-    const {heights,used,errors}=await chooseElevation(SIDE*SIDE,context.signal,readFine,readCoarse);
+    const {heights,used,errors}=await chooseElevation(SIDE*SIDE,context.signal,readFine,readCoarse,{fineWindow:this.patience ?? 6000});
     if (heights.includes(NaN)) {
       try {
         const exported=await readElevationExport(boxes,coords,heights,SIDE,context);

@@ -2,6 +2,7 @@
 // distance with a fixed screen pattern, so nothing pops.
 import * as THREE from 'three';
 import {STRIDE} from '../core/packets.js';
+import {cascadeAt,cascadeVersion,cascadesNow,innermost,perCascade} from './cascades.js';
 
 const NOISE='fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))';
 
@@ -28,21 +29,29 @@ export function withDissolve(material,range) {
 
 // Packets this far past the point where their pieces have dissolved are left out.
 const ENTER=75,LEAVE=125,CELL=64;
+// Casters are sorted by the innermost shadow map that reaches them, with room for the maps to move this far before they are sorted again.
+const ROOM=44,HEAVY=6000;
 
-/** One packet per 64 m cell, so a near tile does not draw its far props. */
-function cells(packet) {
+/**
+ * One packet per 64 m cell, so a near tile does not draw its far props. The rows are put in cell order
+ * and each cell is a view of the same memory: what the game hides in a tile's packet is hidden here too.
+ */
+export function cells(packet) {
   if (packet.count<4) return [packet];
-  const map=new Map();
+  const map=new Map(),{data}=packet;
   for (let k=0;k<packet.count;k++) {
-    const id=Math.floor(packet.data[k*STRIDE]/CELL)*8192+Math.floor(packet.data[k*STRIDE+2]/CELL);
+    const id=Math.floor(data[k*STRIDE]/CELL)*8192+Math.floor(data[k*STRIDE+2]/CELL);
     if (!map.has(id)) map.set(id,[]);
     map.get(id).push(k);
   }
-  return [...map.values()].map(list=>{
-    const data=new Float32Array(list.length*STRIDE);
-    list.forEach((k,i)=>data.set(packet.data.subarray(k*STRIDE,(k+1)*STRIDE),i*STRIDE));
-    return {...packet,count:list.length,data};
-  });
+  const old=data.slice(0,packet.count*STRIDE),out=[];
+  let at=0;
+  for (const list of map.values()) {
+    const start=at;
+    for (const k of list) data.set(old.subarray(k*STRIDE,(k+1)*STRIDE),at++*STRIDE);
+    out.push({...packet,count:list.length,data:data.subarray(start*STRIDE,at*STRIDE)});
+  }
+  return out;
 }
 
 export class Instancer {
@@ -57,6 +66,10 @@ export class Instancer {
     this.dirty=new Set();
     this.fresh=new Set(); // kinds whose instances really changed, so their shadows must be redrawn
     this.eye=null;
+    this.sorted=null; // where the shadow maps were when the casters were sorted
+    // Every kind gets its buffers and, with them, its shaders while the place is being made: a kind met for the
+    // first time in flight would stop the picture while its program is built.
+    this.unprimed=Object.keys(prototypes);
   }
   add(key,packets,tile) {
     const kept=[];
@@ -74,7 +87,7 @@ export class Instancer {
           const x=part.data[k*STRIDE],z=part.data[k*STRIDE+2];
           box[0]=Math.min(box[0],x);box[1]=Math.min(box[1],z);box[2]=Math.max(box[2],x);box[3]=Math.max(box[3],z);
         }
-        const p={...part,box,near:true};
+        const p={...part,box,near:true,y:part.data[1]};
         if (this.eye) p.near=this.reach(p)<ENTER;
         kept.push(p);
       }
@@ -104,12 +117,28 @@ export class Instancer {
         if (near!==p.near) {p.near=near;this.dirty.add(p.kind);}
       }
     }
+    this.sort();
+    for (let k=0;k<4 && this.unprimed.length;k++) {const kind=this.unprimed.pop();if (!this.kinds.has(kind)) this.dirty.add(kind);}
     // A few kinds per frame: rebuilding is a buffer copy, but be gentle.
-    let budget=5;
+    const end=performance.now()+2.2;
+    let budget=8;
     for (const kind of this.dirty) {
-      if (!budget--) break;
+      if (!budget-- || budget<7 && performance.now()>end) break;
       this.dirty.delete(kind);
       this.rebuild(kind);
+    }
+  }
+  /** Heavy casters are put in order again when the shadow maps have moved some way. */
+  sort() {
+    const [x,y]=cascadeAt(),version=cascadeVersion(),s=this.sorted;
+    if (!Number.isFinite(x)) return;
+    const far=s?Math.hypot(x-s.x,y-s.y):Infinity;
+    if (s && s.version===version && far<ROOM*.7) return;
+    this.sorted={x,y,version};
+    for (const [kind,pool] of this.kinds) if (pool.heavy) {
+      this.dirty.add(kind);
+      // A leap: what was drawn into the maps meanwhile may lack some.
+      if (far>ROOM || s?.version!==version) this.fresh.add(kind);
     }
   }
   rebuild(kind) {
@@ -123,12 +152,14 @@ export class Instancer {
       const capacity=Math.ceil(Math.max(32,count)*1.5);
       const matrix=new THREE.InstancedBufferAttribute(new Float32Array(capacity*16),16),color=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3);
       const variant=new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);
-      pool={capacity,matrix,color,variant,count:0,meshes:parts.map(part=>{
+      proto.tall ??= Math.max(...parts.map(p=>{p.geometry.computeBoundingSphere();return p.geometry.boundingSphere.radius+p.geometry.boundingSphere.center.length();}))*1.6;
+      pool={capacity,matrix,color,variant,count:0,casts:parts.some(p=>p.castShadow),triangles:parts.reduce((n,p)=>n+(p.castShadow?(p.geometry.index?.count ?? p.geometry.attributes.position.count)/3:0),0),meshes:parts.map(part=>{
         const mesh=new THREE.InstancedMesh(part.geometry.clone(),part.material,1);
         mesh.geometry.setAttribute('aVariant',variant);
         mesh.instanceMatrix=matrix;
         mesh.instanceColor=color;
         Object.assign(mesh,{frustumCulled:false,castShadow:Boolean(part.castShadow),receiveShadow:true,matrixAutoUpdate:false});
+        if (part.castShadow) perCascade(mesh,()=>this.kinds.get(kind));
         this.scene.add(mesh);
         return mesh;
       })};
@@ -136,6 +167,19 @@ export class Instancer {
     }
     const m=pool.matrix.array,c=pool.color.array,v=pool.variant.array;
     let i=0;
+    // Heavy casters in order of the innermost shadow map that reaches them, so that each map is given only its own.
+    pool.counts=null;
+    pool.heavy=pool.casts && count*pool.triangles>HEAVY;
+    if (pool.heavy) {
+      const counts=[0,0,0,0];
+      for (const p of packets) {
+        const [x0,z0,x1,z1]=p.box,r=Math.hypot(x1-x0,z1-z0)/2+proto.tall+ROOM;
+        p.map=innermost((x0+x1)/2,p.y,(z0+z1)/2,r);
+        counts[p.map]+=p.count;
+      }
+      packets.sort((a,b)=>a.map-b.map);
+      Object.assign(pool,{counts:[counts[0],counts[0]+counts[1],counts[0]+counts[1]+counts[2]],at:cascadesNow(pool.at),room:ROOM-4});
+    }
     for (const {data,count:n} of packets) for (let k=0;k<n;k++,i++) {
       const o=k*STRIDE,sx=data[o+4],sy=data[o+5],sz=data[o+6],cos=Math.cos(data[o+3]),sin=Math.sin(data[o+3]),q=i*16;
       // Yaw turns +z toward (sin, cos). Wires shear instead: sy is the rise over their length.
@@ -148,8 +192,9 @@ export class Instancer {
     }
     pool.count=count;
     if (this.fresh.delete(kind)) this.changed=true;
-    for (const mesh of pool.meshes) mesh.count=count;
-    pool.matrix.needsUpdate=pool.color.needsUpdate=pool.variant.needsUpdate=true;
+    for (const mesh of pool.meshes) {mesh.count=count;mesh.visible=count>0;}
+    // Only the rows in use travel to the card.
+    for (const a of [pool.matrix,pool.color,pool.variant]) {a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;}
   }
   /** Remove one instance for good (a knocked-down sign). */
   hide(kind,x,z) {

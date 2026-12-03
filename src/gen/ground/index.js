@@ -5,32 +5,41 @@ import {planControls} from '../roads/control.js';
 import {fitToBuildings} from '../roads/indoors.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,WHITE,YELLOW} from '../roads/markings.js';
-import {gradeApproaches,planStructures,sinkUnderDecks} from '../roads/structures.js';
+import {gradeApproaches,planStructures} from '../roads/structures.js';
 import {footbridges} from '../roads/footbridges.js';
 import {medianBarriers} from '../roads/barriers.js';
+import {medianDecks,planMedians} from '../roads/medians.js';
+import {jointGround,planJoints,reachOf} from '../roads/joints.js';
+import {planSpans} from '../roads/spans.js';
 import {generateRails,paintCrossings,planRails} from '../rails/index.js';
 import {overlaps} from '../../data/geography.js';
 import {samples} from '../../core/line.js';
 import * as clip from './clip.js';
-import {buildRegions} from './regions.js';
-import {curbStalls,drivewayStalls,planParking,paintStalls,parkCars} from './parking.js';
+import {regionSteps} from './regions.js';
+import {openWalks} from '../roads/walks.js';
+import {paintPads,rampOpenings,rampsOf} from '../roads/ramps.js';
+import {markDeckWalks} from '../roads/deck-walks.js';
+import {curbStalls,drivewayStalls,packStalls,planParking,paintStalls,parkCars} from './parking.js';
 import {homesOf} from './drives/plan.js';
-import {buildDecks} from './decks.js';
+import {buildDecks,deckRegions} from './decks.js';
 import {curbPacket} from './curbs.js';
 import {buildBase,createField} from './field.js';
 import {meshRegion,mergePackets,skirtPacket,surfacePacket} from './mesh.js';
-import {cellAt,createGrid,distanceTo,fillPolygon,sampler} from './raster.js';
+import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
 import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
 import {signedDistance} from './distance.js';
 import {readCover,weightMaps} from './cover.js';
-import {chooseDrives,chooseLots,readFinishes} from './finish.js';
+import {chooseDrives,chooseLots} from './finish.js';
+import {paintAirfield} from './airfield.js';
+import {pavementAge} from './age.js';
 import {packCover} from '../horizon.js';
+import {fitKerbs,kerbStalls,paintKerbs} from '../streets/kerbs.js';
 import {recreationPads,recreationRegions} from '../recreation/index.js';
 import {surfaceAttributes} from '../recreation/assemble.js';
 import {yardPads,yardRegions} from '../yards/index.js';
 
-const RASTER=.5,RIM=16,COVER_PAD=4,COVER_SIZE=264;
-export const SURFACES=['ground','road','sidewalk','driveway','parking','path','water','building','curb','court','pool','ballast'];
+const RASTER=.5,RIM=24,COVER_PAD=4,COVER_SIZE=264;
+export const SURFACES=['ground','road','sidewalk','driveway','parking','path','water','building','curb','court','pool','ballast','hard','gravel','dirt'];
 const CODE=Object.fromEntries(SURFACES.map((name,i)=>[name,i]));
 
 // Footways a tile owns (by midpoint), for pedestrians.
@@ -42,19 +51,36 @@ function ownedWalks(paths,[w,n,e,s]) {
 }
 
 export function generateGround(tile) {
+  const steps=groundSteps(tile);
+  for (;;) {const {done,value}=steps.next();if (done) return value;}
+}
+/** The same in pieces: a worker hears its messages, and a more urgent tile may run, at each yield. */
+export function* groundSteps(tile) {
   const {bounds,padded,vectors,imagery}=tile;
   const network=buildNetwork(vectors.roads,imagery,vectors.built,padded);
   fitToBuildings(network,tile);
+  fitKerbs(network,tile);
   const controls=planControls(network,vectors);
-  const structures=planStructures({edges:[...network.edges,...footbridges(vectors.paths,network.edges,padded)]},tile.far ?? tile.rawHeight,vectors,padded);
-  const rails=planRails(tile,network);
-  const regions=buildRegions(tile,network,tile.buildingPlan?.frontage ?? null,{recreation:recreationRegions(tile),yards:yardRegions(tile),rails:rails?.region});
-  const water=planWater(tile);
+  tile.medians=planMedians(network,padded);
+  markDeckWalks(vectors.paths,network.edges);
+  const structures=planStructures({edges:[...network.edges,...footbridges(vectors.paths,network.edges,padded,(vectors.decks ?? []).filter(d=>d.kind==='pier'))]},tile.far ?? tile.rawHeight,vectors,padded);
+  const rails=planRails(tile,network),joints=tile.joints=planJoints(structures);
+  structures.joints=joints;
+  tile.spanPlan=planSpans(structures,vectors.bridges);
+  const spans=tile.deckRegions=deckRegions(structures,padded,medianDecks(tile.medians,(edge,end)=>{const j=joints.get(edge)?.[end];return 1.4+(j?Math.abs(j.k)*reachOf(edge)*1.3:0);}),joints);
+  const site={recreation:recreationRegions(tile),yards:yardRegions(tile),rails:rails?.region};
+  yield;
+  const regions=yield* regionSteps(tile,network,tile.buildingPlan?.frontage ?? null,site);
+  yield;
+  const standing=createGrid(padded,2,Uint8Array);
+  for (const region of [regions.street,regions.road,regions.lots,regions.footprints,regions.hard ?? []]) if (region.length) fillRegion(standing,region,1);
+  for (const region of [regions.walk,regions.trail]) if (region.length) fillRegion(standing,region,2);
+  const water=planWater(tile,{hard:cellAt(standing)});
   const drives=regions.drives;
   regions.drives=chooseDrives(drives,imagery,tile.region,tile);
 
   const block=createGrid(padded,1,Uint8Array);
-  const fill=(region,grid,value)=>{if (region.length) fillPolygon(grid,region.map(clip.fromRing),value);};
+  const fill=(region,grid,value)=>{if (region.length) fillRegion(grid,region,value);};
   for (const region of [regions.street,regions.road,regions.water,regions.footprints]) fill(region,block,1);
   const lotMask=createGrid(padded,1,Uint8Array);
   fill(regions.lots,lotMask,1);
@@ -67,12 +93,15 @@ export function generateGround(tile) {
     regions.ground=clip.union(regions.ground,clip.subtract(islands,regions.street,regions.road,drives,regions.walk,regions.trail,regions.water));
   }
 
+  yield;
   // Distance rasters drive the curb step, shoulder easing and clearances.
   const area=bounds.map((v,i)=>i<2?v-RIM:v+RIM);
   const codes=createGrid(area,RASTER,Uint8Array);
   fill(regions.water,codes,CODE.water);
   fill(regions.ballast,codes,CODE.ballast);
   for (const g of regions.flats) fill(g.region,codes,g.kind==='pool'?CODE.pool:CODE.court);
+  const hard=regions.hardGround;
+  if (hard) {fill(hard.asphalt,codes,CODE.hard);fill(hard.concrete,codes,CODE.hard);fill(hard.gravel,codes,CODE.gravel);fill(hard.dirt,codes,CODE.dirt);}
   fill(regions.trail,codes,CODE.path);
   fill(regions.walk,codes,CODE.sidewalk);
   fill(drives,codes,CODE.driveway);
@@ -82,40 +111,46 @@ export function generateGround(tile) {
   const curbed=createGrid(area,1,Uint8Array),plain=createGrid(area,1,Uint8Array),openings=createGrid(area,1,Uint8Array);
   fill(regions.curbed,curbed,1);
   fill(regions.road,plain,1);
+  fill(regions.hard,plain,1);
+  const ramps=rampsOf(controls);
+  regions.openings=clip.union(regions.openings,...rampOpenings(ramps,area));
   fill(regions.openings,openings,1);
-  const toCurbed=distanceTo(curbed,v=>v===1),toPlain=distanceTo(plain,v=>v===1),either=createGrid(area,1,Uint8Array);
+  const toCurbed=distanceTo(curbed,1),toPlain=distanceTo(plain,1),either=createGrid(area,1,Uint8Array);
   for (let i=0;i<either.data.length;i++) either.data[i]=curbed.data[i] || plain.data[i];
   // Where uncurbed road runs into curbed pavement the curb tapers away along the outline.
   const kerbed=sampler(toCurbed),plainly=sampler(toPlain),decked=createGrid(area,1,Uint8Array);
-  for (const e of structures.edges) if (overlaps(e.box,area,e.half+2)) fill(clip.corridor(e.points,e.half+.6,{cap:'square'}),decked,1);
+  const spanned=spans.size?clip.union(...[...spans.values()].map(d=>d.whole)):[];
+  if (spanned.length) fill(clip.offset(spanned,.45),decked,1);
   // No curb runs on beneath a deck.
   const under=cellAt(decked),kerb=(x,z)=>under(x,z)?0:Math.max(0,Math.min(1,(plainly(x,z)-kerbed(x,z)+.4)/2.4));
-  const outside=sampler(distanceTo(either,v=>v===1)),inside=sampler(distanceTo(either,v=>v===0)),open=sampler(distanceTo(openings,v=>v===1));
+  const outside=sampler(distanceTo(either,1)),inside=sampler(distanceTo(either,0)),open=sampler(distanceTo(openings,1));
   const near=(x,z)=>{const o=outside(x,z);return o>1.2?o-.5:o-inside(x,z);};
+  yield;
   const signed=signedDistance(regions.pavement,area,4,near);
   const opening=signedDistance(regions.openings,area,2.5,(x,z)=>{const o=open(x,z);return o>.6?o-.5:-.2;});
   const coarse=createGrid(padded,1,Uint8Array);
-  for (const region of [regions.street,regions.road,regions.lots]) fill(region,coarse,1);
-  const roadDistance=sampler(distanceTo(coarse,v=>v===1));
+  for (const region of [regions.street,regions.road,regions.lots,regions.hard]) fill(region,coarse,1);
+  const roadDistance=sampler(distanceTo(coarse,1));
   const base=buildBase(tile.dem,roadDistance,water,[...recreationPads(tile),...yardPads(tile)],(out,lattice)=>{
     rails?.grade(out,lattice);
     gradeApproaches(out,lattice,structures.approaches,padded,network.edges);
-    sinkUnderDecks(out,lattice,structures,padded,network.edges);
   });
-  const field=createField(base,{curb:signed,open:opening,kerb});
+  const field=createField(base,{curb:signed,open:opening,kerb,joint:jointGround(structures,joints,network.edges,padded)});
 
+  yield;
   const paved=createGrid(area,RASTER,Uint8Array);
   for (let i=0;i<codes.data.length;i++) paved.data[i]=codes.data[i]?1:0;
-  const clearance=sampler(distanceTo(paved,v=>v===1));
+  const clearance=sampler(distanceTo(paved,1));
   const footprint=createGrid(area,RASTER,Uint8Array);
   fill(regions.footprints,footprint,1);
   const code=cellAt(codes),built=cellAt(footprint);
   const surfaceAt=(x,z)=>built(x,z)?'building':SURFACES[code(x,z)];
-  const roadway=(x,z)=>{const c=code(x,z);return c===CODE.road || c===CODE.parking;};
-  Object.assign(tile,{network,controls,regions,field,surfaceAt,parking,
+  const roadway=(x,z)=>{const c=code(x,z);return c===CODE.road || c===CODE.parking || c>=CODE.hard;};
+  Object.assign(tile,{network,controls,regions,field,surfaceAt,parking,structures,
     height:(x,z)=>field.height(x,z,roadway(x,z)),clearance:(x,z)=>Math.min(12,clearance(x,z)),
-    buildingDistance:sampler(distanceTo(footprint,v=>v===1))});
+    buildingDistance:sampler(distanceTo(footprint,1))});
 
+  yield;
   const meshes=[];
   const push=packet=>{if (packet) meshes.push(packet);};
   const within=region=>clip.intersect(region,clip.rectRegion(bounds));
@@ -125,54 +160,68 @@ export function generateGround(tile) {
   const layers=[
     [clip.subtract(regions.street,gutter),'street',2,true],[gutter,'gutter',2,true],[regions.road,'street',2,true],
     [lotFinish.asphalt,'lot',4,true],[lotFinish.concrete,'driveConcrete',4,true],[regions.drives.asphalt,'driveAsphalt',2,false],[regions.drives.concrete,'driveConcrete',2,false],[regions.walk,'sidewalk',2,false],[regions.trail,'trail',2,false],
+    ...(hard?[[hard.asphalt,'lot',4,true],[hard.concrete,'apron',4,true],[hard.gravel,'gravelYard',4,true],[hard.dirt,'dirtYard',4,true]]:[]),
     [regions.ballast,'ballast',4,false],[regions.ground,'ground',4,false]];
   const triangles={};
   for (const [region,material,cell,level] of layers) {
     const local=within(region);
     if (!local.length) continue;
-    const packet=surfacePacket(meshRegion(local,bounds,cell),material,field,{roadway:level});
-    push(packet);
-    triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
+    // Cut along the outline of decks, where the ground bends: flush outside it, falling away beneath.
+    for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {
+      if (!part.length) continue;
+      const packet=surfacePacket(meshRegion(part,bounds,cell),material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):null});
+      if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
+      push(packet);
+      triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
+    }
     if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',field,{depth:.4}));
     // Two tiles can read slightly different surveys: their shared edge is closed from below.
     else push(skirtPacket(local,bounds,cell,material,field,{depth:.6,roadway:level,rim:true}));
   }
+  yield;
   // Courts, play surfaces, pool decks and patios: one mesh, a finish per region.
   const flats=[];
   for (const g of regions.flats) {
     if (g.kind==='pool') continue;
     const packet=surfacePacket(meshRegion(within(g.region),bounds,4),'recSurface',field);
-    if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,(tile.seed%97)/97)));
+    if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4)));
   }
   if (flats.length) push(mergePackets(flats));
   if (water) meshes.push(...waterMeshes(tile,water,field));
   push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water));
   const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures);
   paintStalls(paint,parking,tile);
+  const atKerb=(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road;
+  paintKerbs(paint,network.edges,bounds,atKerb,WHITE);
   paintCrossings(paint,rails,WHITE);
+  paintPads(paint,ramps,vectors.paths,surfaceAt);
+  paintAirfield(paint,tile);
   push(paint.packet());
   const decks=buildDecks(tile,structures,field,{roads:network.edges.filter(e=>!e.bridge && overlaps(e.box,padded,e.half)),rails:(vectors.rails ?? []).filter(r=>!r.bridge),water:water?(x,z)=>water.distance(x,z):null});
   meshes.push(...decks.meshes);
   const track=generateRails(tile,rails,field,{roads:network.edges.filter(e=>!e.bridge && overlaps(e.box,padded,e.half))});
-  const barriers=medianBarriers(network,tile,field);
+  const barriers=medianBarriers(tile.medians,tile,field,structures);
   meshes.push(...track.meshes,...barriers.meshes);
+  yield;
   const onDrive=(x,z)=>code(x,z)===CODE.driveway;
   const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive),
-    ...curbStalls(network.edges,bounds,(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road,homesOf(tile))];
+    ...kerbStalls(network.edges,bounds,atKerb),...curbStalls(network.edges.filter(e=>!e.kerb),bounds,(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road,homesOf(tile))];
   const cars=parkCars([...parking.stalls,...extra],bounds,tile.height,.46);
   const {lanes,links}=buildLanes(network,controls,bounds,{field,padded,structures});
+  yield;
   const coverBounds=bounds.map((v,i)=>i<2?v-COVER_PAD:v+COVER_PAD);
   const read=readCover(tile,area,1,{taken:(x,z)=>code(x,z)>0 || built(x,z)>0,isRoad:(x,z)=>code(x,z)===CODE.road});
   shoreCover(read,water);
   tile.coverAt=cellAt(read.grid);
-  const finishes=readFinishes(imagery,coverBounds,COVER_SIZE,surfaceAt);
+  const age=pavementAge(tile,coverBounds,COVER_SIZE);
   const bare=new Uint8Array(COVER_SIZE*COVER_SIZE);
   for (let r=0;r<COVER_SIZE;r++) for (let k=0;k<COVER_SIZE;k++) {
     const x=coverBounds[0]+k+.5,z=coverBounds[1]+r+.5;
     bare[r*COVER_SIZE+k]=code(x,z) || built(x,z)?0:255;
   }
-  const cover={...packCover(weightMaps(read,coverBounds,COVER_SIZE),finishes.age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
+  const cover={...packCover(weightMaps(read,coverBounds,COVER_SIZE),age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
   tile.cover=cover; // plants add trunk rings, beds and edges to it
+  tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders];
   return {cover,meshes,instances:[...cars.instances,...track.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...cars.colliders],
-    meta:{lanes,links,walks:ownedWalks(vectors.paths,bounds),triangles,waterBodies:waterMeta(tile,water),stalls:parking.stalls.length}};
+    meta:{lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds),surfaceAt),triangles,waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
 }

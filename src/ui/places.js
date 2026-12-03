@@ -1,5 +1,6 @@
 // Address suggestions while typing and the address under a pin (Photon, OpenStreetMap data).
-import {withinUsCoverage} from '../data/geography.js';
+import {searchAddress,withinUsCoverage} from '../data/geography.js';
+import {rank} from './place-rank.js';
 
 const PHOTON='https://photon.komoot.io';
 const STATES={Alabama:'AL',Arizona:'AZ',Arkansas:'AR',California:'CA',Colorado:'CO',Connecticut:'CT',Delaware:'DE','District of Columbia':'DC',Florida:'FL',Georgia:'GA',Idaho:'ID',Illinois:'IL',Indiana:'IN',
@@ -10,30 +11,82 @@ const STATES={Alabama:'AL',Arizona:'AZ',Arkansas:'AR',California:'CA',Colorado:'
 export function describe(p) {
   const street=p.street?[p.housenumber,p.street].filter(Boolean).join(' '):p.housenumber && p.name?`${p.housenumber} ${p.name}`:'';
   const title=p.name && p.name!==street && p.name!==p.street?p.name:street || p.name || '';
-  const town=p.city ?? p.town ?? p.village ?? p.locality ?? p.county ?? '',state=STATES[p.state] ?? p.state ?? '';
+  const town=p.city ?? p.town ?? p.village ?? p.locality ?? (p.type==='city' || p.type==='state'?'':p.county) ?? '',state=STATES[p.state] ?? p.state ?? '';
   const rest=[title===street?'':street,town===title?'':town,state].filter(Boolean).join(', ');
   return {title,detail:rest,name:[title,rest].filter(Boolean).join(', ')};
 }
-const tidy=features=>{
+/** Photon features as places; whatever is outside the lower 48 is left out. */
+export function tidy(features) {
   const out=[];
-  for (const f of features ?? []) {
-    const [lon,lat]=f.geometry.coordinates,d=describe(f.properties);
-    if (!d.title || f.properties.countrycode!=='US' || !withinUsCoverage(lat,lon)) continue;
-    // Tenants of one door are one suggestion; so are repeats of a name close by.
-    const p=f.properties,door=p.housenumber && p.street?`${p.housenumber} ${p.street} ${p.city ?? ''}`:'';
-    if (out.some(o=>door && o.door===door || o.name===d.name && Math.hypot(o.lat-lat,o.lon-lon)<.01)) continue;
-    out.push({lat,lon,...d,door,exact:Boolean(p.housenumber),kind:p.type});
+  for (const [i,f] of (features ?? []).entries()) {
+    const [lon,lat]=f.geometry.coordinates,p=f.properties,d=describe(p);
+    if (!d.title || p.countrycode!=='US' || !withinUsCoverage(lat,lon)) continue;
+    const door=p.housenumber && p.street?`${p.housenumber} ${p.street} ${p.city ?? ''}`:'';
+    const kind=p.type==='city' && /village|hamlet|town/.test(p.osm_value ?? '')?'locality':p.type==='other'?'house':p.type;
+    out.push({lat,lon,...d,door,exact:Boolean(p.housenumber),kind,order:i,fame:1/(1+i*.8),state:p.state ?? '',postcode:p.postcode ?? ''});
   }
   return out;
-};
+}
 
-/** Up to six places for a partial address, leaning toward what the map is showing. */
-export async function suggest(query,{signal,near}={}) {
-  const q=new URLSearchParams({q:query,limit:'9',lang:'en'});
-  if (near) {q.set('lat',near.lat.toFixed(3));q.set('lon',near.lon.toFixed(3));q.set('zoom',String(Math.round(Math.min(14,near.zoom))));}
-  const response=await fetch(`${PHOTON}/api/?${q}&bbox=-125.5,24.2,-66.4,49.6`,{signal});
-  if (!response.ok) throw new Error('Suggestions are not answering right now.');
-  return tidy((await response.json()).features).slice(0,6);
+// The service is a shared, free one: answers are kept, requests are spaced, and when it refuses we leave it alone for a while.
+const held=new Map(),HELD=80,SPACE=700;
+let nextAt=0,restUntil=0,rest=1500;
+const refuse=least=>{rest=Math.min(60000,Math.max(least,rest*2));restUntil=performance.now()+rest;throw new Error(BUSY);};
+export const BUSY='Suggestions are not answering right now.';
+const wait=(ms,signal)=>new Promise((done,fail)=>{
+  const t=setTimeout(done,ms);
+  signal?.addEventListener('abort',()=>{clearTimeout(t);fail(signal.reason);},{once:true});
+});
+async function ask(params,signal) {
+  const url=`${PHOTON}/api/?${new URLSearchParams(params)}`;
+  if (held.has(url)) {const v=held.get(url);held.delete(url);held.set(url,v);return v;}
+  if (performance.now()<restUntil) throw new Error(BUSY);
+  const delay=nextAt-performance.now();
+  if (delay>0) await wait(delay,signal);
+  signal?.throwIfAborted();
+  nextAt=performance.now()+SPACE;
+  let response;
+  try {response=await fetch(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(6000)].filter(Boolean))});} catch (error) {
+    if (signal?.aborted) throw error;
+    refuse(0);
+  }
+  if (!response.ok) refuse(response.status===429 || response.status===403?30000:0);
+  rest=1500;
+  const list=tidy((await response.json()).features);
+  held.set(url,list);
+  if (held.size>HELD) held.delete(held.keys().next().value);
+  return list;
+}
+
+/**
+ * Places for a partial address. near {lat,lon} pulls close ones up; a far place named exactly still leads.
+ * onMore(list) may follow with the wider search, asked only once the typing has paused.
+ */
+export async function suggest(query,{signal,near=null,limit=6,onMore=null,pause=750}={}) {
+  const q=query.trim().replace(/\s+/g,' '),base={q,lang:'en',countrycode:'US'},wide=()=>ask({...base,limit:'8'},signal);
+  if (!near) return rank(q,await wide(),null,limit);
+  // About a ten mile lean, with little weight on fame: what is around here.
+  const local=await ask({...base,limit:'12',lat:near.lat.toFixed(1),lon:near.lon.toFixed(1),zoom:'12',location_bias_scale:'0.1'},signal);
+  const first=rank(q,local,near,limit);
+  if (onMore) (async () => {
+    await wait(pause,signal);
+    onMore(rank(q,[...local,...await wide()],near,limit));
+  })().catch(()=>{});
+  return first;
+}
+
+/** What was typed, looked up in full: coordinates, the suggestion service, then the slower address register. */
+export async function search(text,{signal,near=null}={}) {
+  const q=text.trim(),number=/^\s*\d+[a-z]?\s+\D/i.test(q)?q.match(/^\s*(\d+[a-z]?)/i)[1].toLowerCase():null;
+  if (!/^[-\d.,;\s]+$/.test(q)) {
+    const base={q,lang:'en',countrycode:'US'},got=await Promise.allSettled([near?suggest(q,{signal,near,limit:12}):[],ask({...base,limit:'8'},signal)]);
+    signal?.throwIfAborted();
+    const list=rank(q,got.flatMap(g=>g.value ?? []),near,6);
+    if (list.length && (!number || list.some(p=>p.exact && p.door.toLowerCase().startsWith(`${number} `)))) return list.map(p=>({...p,approximate:false}));
+  }
+  const matches=(await searchAddress(q,signal ?? new AbortController().signal)).filter(m=>withinUsCoverage(m.lat,m.lon))
+    .map(m=>{const [title,...rest]=m.name.split(', ');return {...m,title,detail:rest.join(', '),exact:!m.approximate};});
+  return matches.some(m=>m.title)?rank(q,matches.map((m,order)=>({...m,order})),near,6):matches;
 }
 
 /** The address nearest a pin, or its coordinates. */

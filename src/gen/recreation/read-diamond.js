@@ -1,7 +1,11 @@
 // Read: where home plate is, how big the infield is and whether it is skinned.
-import {grow,insideShape,insideRing,makeFrame,rectFrame} from './geometry.js';
-import {patch,ridge} from './evidence.js';
-import {FOOT_BASES,HOME_CIRCLE,infieldTemplate,rubberOf} from './plan-diamond.js';
+import {grow,insideRing,rectFrame} from './geometry.js';
+import {ridge} from './evidence.js';
+import {decide} from '../../world/feature-evidence.js';
+import {FOOT_BASES,rubberOf} from './plan-diamond.js';
+import {bare,baseOf,fitInfield,soilCells} from './fit-diamond.js';
+import {outfieldArc,outfieldLine} from './outfield.js';
+import {oncePerPicture} from '../ground/pixels.js';
 
 const unit=(a,b)=>{const l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1;return [(b[0]-a[0])/l,(b[1]-a[1])/l,l];};
 
@@ -52,91 +56,42 @@ export function homeCorners(outer) {
   return out.sort((a,b)=>(b.square*30+b.reach*.3+b.far*.2)-(a.square*30+a.reach*.3+a.far*.2)).slice(0,2);
 }
 
-/** Cells that look like bare soil rather than turf, as a standard score. */
-function soilField(tile,outer,corner) {
-  const f=makeFrame(corner.x+corner.bx*24,corner.z+corner.bz*24,corner.bx,corner.bz),p=patch(tile,f,38,44,1);
-  if (!p) return null;
-  const wide=grow({outer,holes:[]},9),use=new Uint8Array(p.n);
-  let n=0,lm=0,vm=0;
-  for (let o=0;o<p.n;o++) {
-    const [x,z]=f.at(p.u(o%p.cols),p.v(Math.floor(o/p.cols)));
-    if (!wide.some(w=>insideShape(x,z,w)) || Number.isNaN(p.lum[o])) continue;
-    use[o]=1;n++;lm+=p.lum[o];vm+=p.ndvi[o];
-  }
-  if (n<600) return null;
-  lm/=n;vm/=n;
-  let ls=0,vs=0;
-  for (let o=0;o<p.n;o++) if (use[o]) {ls+=(p.lum[o]-lm)**2;vs+=(p.ndvi[o]-vm)**2;}
-  ls=Math.sqrt(ls/n) || 1;vs=Math.sqrt(vs/n) || 1;
-  const s=new Float32Array(p.n);
-  for (let o=0;o<p.n;o++) s[o]=use[o]?Math.max(-2,Math.min(2,(p.lum[o]-lm)/ls*.8-(p.ndvi[o]-vm)/vs)):NaN;
-  const field={p,s,off:24};
-  field.cells={1:cellsOf(field,1),2:cellsOf(field,2)};
-  return field;
-}
-
-// The template of plan-diamond, unrolled: this runs a million times per field.
-function score(field,t,step) {
-  const c=field.cells[step],n=c.length,{base,arc,foul,grass,d,e}=t,rubber=rubberOf(base),half=base*Math.SQRT2/2,arc2=arc*arc,far=(arc+8)**2,wide=foul*Math.SQRT2,home=HOME_CIRCLE*HOME_CIRCLE;
-  let a=0,an=0,b=0,bn=0;
-  for (let k=0;k<n;k+=3) {
-    const x=c[k]-d,y=c[k+1]-e,q=x-rubber,r=q*q+y*y;
-    if (r>far) continue;
-    const ay=y<0?-y:y;
-    if (x*x+y*y<home || r<=arc2 && ay<=x+wide && !(grass && Math.abs(x-half)+ay<half-1.5 && r>7.5625)) {a+=c[k+2];an++;} else {b+=c[k+2];bn++;}
-  }
-  if (an*step*step<140 || bn*step*step<120) return -9;
-  return a/an-b/bn;
-}
-function cellsOf({p,s,off},step) {
-  const out=[];
-  for (let j=0;j<p.rows;j+=step) for (let i=0;i<p.cols;i+=step) {const v=s[j*p.cols+i];if (v===v) out.push(p.u(i)+off,p.v(j),v);}
-  return Float32Array.from(out);
-}
-
 /** -> {home:[x,z], bx,bz, base, arc, foul, grass, score, sure} */
 export function readDiamond(tile,pitch) {
-  const corners=homeCorners(pitch.outer),softball=/softball/.test(pitch.sport ?? '');
+  const {outer}=pitch,xs=outer.map(p=>p[0]),zs=outer.map(p=>p[1]),box=[Math.min(...xs)-150,Math.min(...zs)-150,Math.max(...xs)+150,Math.max(...zs)+150];
+  // The same outline over the same picture is the same diamond, whichever tile looks.
+  const read=tile.imagery?oncePerPicture(tile.imagery,`diamond ${pitch.id} ${pitch.sport} ${outer.length} ${outer[0]} ${outer[outer.length>>1]} ${outer.at(-1)}`,box,()=>diamondIn(tile,pitch)):diamondIn(tile,pitch);
+  if (!read) return null;
+  decide(tile,'diamond',pitch.id ?? 'x',[read.home[0].toFixed(2),read.home[1].toFixed(2),read.base,read.arc.toFixed(2),read.grass].join());
+  return {...read};
+}
+function diamondIn(tile,pitch) {
+  const corners=homeCorners(pitch.outer),softball=/softball/.test(pitch.sport ?? '') && !/baseball/.test(pitch.sport),wide=grow({outer:pitch.outer,holes:[]},9);
   let best=null;
   if (tile.imagery) for (const corner of corners) {
-    const field=soilField(tile,pitch.outer,corner);
+    const field=soilCells(tile,wide,corner);
     if (!field) continue;
-    let local=null;
-    for (const base of FOOT_BASES) {
-      if (softball && base>21) continue;
-      for (const arc of base<19?[15.2,18.3,20.5]:base<22?[18.3,21.5]:[24.4,28.9]) for (const foul of [1,2.8,5.5]) for (const grass of [false,true])
-        for (const d of [2,4.5,7,9.5,12,15]) for (const e of [-3,0,3]) {
-          // Big skinned infields do not exist on small fields.
-          if (!grass && arc>22 && corner.reach<85 || base>26 && corner.reach<64) continue;
-          const t={base,arc,foul,grass,d,e},q=score(field,t,2);
-          if (!local || q>local.q) local={...t,q};
-        }
-    }
-    if (!local || local.q<-5) continue;
-    // Finer steps around the winner.
-    for (const [key,steps] of [['d',[-1.2,1.2]],['e',[-1.5,1.5]],['arc',[-1.5,1.5]],['foul',[-.9,1.2]],['d',[-.6,.6]],['e',[-.7,.7]]]) for (const delta of steps) {
-      const t={...local,[key]:local[key]+delta},q=score(field,t,1);
-      if (key==='foul' && t.foul<.5) continue;
-      if (q>score(field,local,1)+.004) local={...t,q};
-    }
-    local.q=score(field,local,1);
-    const total=local.q+corner.square*.3+Math.min(.25,corner.reach*.003);
-    if (!best || total>best.total) best={...local,total,corner,field};
+    // Big skinned infields do not exist on small fields.
+    const fit=fitInfield(field.cells,{most:softball?22.5:corner.reach<64?24:32});
+    if (!fit) continue;
+    const total=fit.q+corner.square*.3+Math.min(.6,corner.reach*.007);
+    if (!best || total>best.total) best={...fit,total,corner,field};
   }
   const corner=best?.corner ?? corners[0];
   if (!corner) return null;
-  const sure=Boolean(best && best.q>.55);
-  const reach=corner.reach,base=sure?best.base:reach>82?27.43:reach>66?21.34:18.29;
-  const guess={base,arc:base>26?28.96:base>20?21.3:18.3,foul:1.6,grass:base>26,d:6,e:0};
-  const t=sure?best:guess,px=-corner.bz,pz=corner.bx;
+  const sure=Boolean(best && best.q>.85);
+  const reach=corner.reach,base=sure?best.grass?snapBase(best.grass):baseOf(best.arc):reach>82?27.43:reach>66?21.34:18.29;
+  const guess={arc:base>26?28.96:base>20?21.3:18.3,disc:rubberOf(base),foul:1.6,grass:base>26?1:0,d:6,e:0,turn:0};
+  const t=sure?best:guess,px=-corner.bz,pz=corner.bx,c=Math.cos(t.turn),q=Math.sin(t.turn),bx=corner.bx*c+px*q,bz=corner.bz*c+pz*q;
   const home=[corner.x+corner.bx*t.d+px*t.e,corner.z+corner.bz*t.d+pz*t.e];
   let tone=null;
-  if (best?.field && sure) {
-    const {p,off}=best.field;
-    tone=p.tone((u,v)=>infieldTemplate(u+off-t.d,v-t.e,t)===1 && u+off-t.d>4);
+  if (sure) {
+    const {patch:p,off}=best.field;
+    tone=p.tone((u,v)=>{const a=u+off-t.d,b=v-t.e,x=a*c+b*q,y=b*c-a*q;return x>4 && bare(x,y,t)===1;});
   }
-  return {home,bx:corner.bx,bz:corner.bz,base:t.base,arc:t.arc,foul:t.foul,grass:t.grass,score:best?.q ?? 0,sure,tone,reach,outfield:readOutfield(tile,pitch,home,corner,Math.max(t.base*2.55,rubberOf(t.base)+t.arc+9))};
+  return {home,bx,bz,base,arc:t.arc,disc:t.disc,foul:t.foul,grass:Boolean(t.grass),score:best?.q ?? 0,sure,tone,reach,outfield:readOutfield(tile,pitch,home,{bx,bz},Math.max(base*2.55,t.disc+t.arc+9))};
 }
+const snapBase=side=>FOOT_BASES.reduce((a,b)=>Math.abs(b-side)<Math.abs(a-side)?b:a);
 
 /** A fence shows as one thin line at a steady distance: along the mapped edge, or on an arc about home. */
 function readOutfield(tile,pitch,home,{bx,bz},nearest) {
@@ -170,7 +125,6 @@ function readOutfield(tile,pitch,home,{bx,bz},nearest) {
   if (mid>nearest) for (let d=-4;d<=3;d+=1) consider('edge',d,a=>{const r=edge(a);return r>nearest*.8?r+d:0;});
   for (let r=Math.max(45,Math.ceil(nearest));r<Math.min(128,mid+4);r+=1) consider('arc',r,()=>r);
   if (!best) return null;
-  const radius=best.kind==='arc'?()=>best.value:a=>edge(a)+best.value,points=[];
-  for (let k=0;k<=26;k++) {const a=base-Math.PI/4+Math.PI/2*k/26,r=radius(a);if (r) points.push([home[0]+Math.cos(a)*r,home[1]+Math.sin(a)*r]);}
-  return {...best,points,fence:best.strength>3 && best.steady>.6};
+  const line=best.kind==='arc'?outfieldArc(home,base,best.value):outfieldLine(home,base,pitch.outer,-best.value);
+  return line && {...best,kind:line.kind,points:line.points,fence:best.strength>3 && best.steady>.6};
 }

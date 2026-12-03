@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {blockSampler,blockWeight,cutWindow,DEM_BLOCK,DEM_PAD,DEM_STEP,packHeights,unpackHeights} from './elevation-blocks.js';
+import {blockSampler,blockWeight,cutBlock,cutWindow,DEM_BLOCK,DEM_PAD,DEM_STEP,packHeights,SHEET,unpackHeights} from './elevation-blocks.js';
 
 const side=(DEM_BLOCK+2*DEM_PAD)/DEM_STEP+1;
 function block(bx,bz,height) {
@@ -34,4 +34,13 @@ test('the sampler agrees with a window and is silent outside its blocks',()=>{
 test('stored heights come back as they were first used',()=>{
   const heights=Float32Array.from({length:1001},(_,i)=>1600+Math.sin(i)*90),once=unpackHeights(packHeights(heights),1001),twice=unpackHeights(packHeights(once),1001);
   for (let i=0;i<1001;i++) {assert.ok(Math.abs(once[i]-heights[i])<.01);assert.ok(Math.abs(once[i]-twice[i])<.008);}
+});
+
+test('the four blocks of a sheet lie on its own lattice',()=>{
+  const wide=(SHEET+2*DEM_PAD)/DEM_STEP+1,at=(x,z)=>x*.5+z*.25,heights=new Float32Array(wide*wide),bounds=[SHEET-DEM_PAD,-SHEET-DEM_PAD];
+  for (let j=0;j<wide;j++) for (let i=0;i<wide;i++) heights[j*wide+i]=at(bounds[0]+i*DEM_STEP,bounds[1]+j*DEM_STEP);
+  for (const [i,j] of [[0,0],[1,0],[0,1],[1,1]]) {
+    const b=cutBlock({heights,source:'',missing:0,errors:[]},i,j,2+i,-2+j);
+    for (const [p,q] of [[0,0],[288,0],[0,288],[288,288],[33,150]]) assert.equal(b.heights[q*side+p],at(b.bounds[0]+p*DEM_STEP,b.bounds[1]+q*DEM_STEP));
+  }
 });

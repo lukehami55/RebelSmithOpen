@@ -30,7 +30,7 @@ const SURFACE=/* glsl */`
   if (clad>.5 && clad<1.5) {
     vec2 size=vec2(.213,.0762),q=st/size;
     q.x+=.5*mod(floor(q.y),2.);
-    float keep=1.-smoothstep(.25,.75,fw.y/size.y),m=max(bLine(q.x,.05,fw.x/size.x),bLine(q.y,.14,fw.y/size.y));
+    float keep=1.-smoothstep(.13,.45,max(fw.y/size.y,fw.x/size.x)),m=max(bLine(q.x,.05,fw.x*1.7/size.x),bLine(q.y,.14,fw.y*1.7/size.y));
     tone*=1.+(bHash(floor(q)+seed)-.5)*.34*keep;
     wall=mix(wall,vec3(.42,.4,.37),m*.6);
     gRough=.92;
@@ -172,8 +172,8 @@ const SURFACE=/* glsl */`
       gNm=normalize(mix(vec3(0.,0.,1.),vec3(tilt*(1.-far*.6),1.),glass));
       float rate=style<.5 || style>6.5?.3:mix(.08,.7,step(.55,bHash(vec2(row*3.+sid,5.))));
       float lit=step(1.-rate,bHash(room+23.))*uNight*(1.-spandrel);
-      vec3 lamp=style<.5 || style>6.5?mix(vec3(1.,.62,.32),vec3(1.,.85,.62),r3):mix(vec3(1.,.86,.66),vec3(.9,.93,.95),step(.7,fract(seed*6.1)));
-      gEmissive=glass*lit*lamp*(.2+.4*fall)*(.35+.6*r1);
+      vec3 lamp=style<.5 || style>6.5?mix(vec3(1.,.62,.32),vec3(1.,.85,.62),r3):mix(vec3(1.,.84,.62),vec3(.88,.94,.92),step(.7,fract(seed*6.1)));
+      gEmissive=glass*lit*lamp*(.2+.4*fall)*(.2+.4*r1);
     }
   }
 }

@@ -6,7 +6,7 @@ import {ringEdges,flatRoof,copingEdge,roofSpots,segmentDistance} from './flat.js
 import {placement,emitRoof,wallPolygon,FADE} from './shell.js';
 import {polygonRoof,planeAt} from './roof.js';
 import {pane,casing,OPEN,MUNTIN} from './openings.js';
-import {houseFloor,gradeAlong,neighbourClearance} from './site.js';
+import {houseFloor,gradeAlong,neighbourClearance,roomBefore} from './site.js';
 import {lamp} from './house.js';
 import {isSlab} from './plan.js';
 import {steps,railing} from './porch.js';
@@ -95,7 +95,7 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
       blocked.push({s0:s-G.width/2-.2,s1:s+G.width/2+.2,k0:0,k1:0});
       for (const k of [-1,1]) {const [lx,lz]=e.at(s+k*(G.width/2+.36),.02);sink.instance('bldgLamp',lx,y+1.8,lz,Math.atan2(e.nx,e.nz));}
     }
-    if (e===front && e.len>2) frontDoor({sink,p,e,floor,storeys,storey,style,grade,seed,blocked,row,deck3,random,masonry,trimColour,topAt,code,colour});
+    if (e===front && e.len>2) frontDoor({sink,tile,p,e,floor,storeys,storey,style,grade,seed,blocked,row,deck3,random,masonry,trimColour,topAt,code,colour});
     else if (e.role==='rear' && e.len>3.5 && !row) {
       const s=e.len*(.3+.4*random()),g=grade(s,1);
       if (g<floor+.2 && floor-g<1.2) {
@@ -125,7 +125,7 @@ export function cornice(sink,e,top,main,colour) {
 }
 
 function frontDoor(o) {
-  const {sink,p,e,floor,storeys,storey,style,grade,seed,blocked,row,deck3,random,masonry,trimColour,colour,code}=o;
+  const {sink,tile,p,e,floor,storeys,storey,style,grade,seed,blocked,row,deck3,random,masonry,trimColour,colour,code}=o;
   const flip=p.seed&1,s=row?(flip?e.len-1.05:1.05):deck3?(flip?e.len-1.2:1.2):p.ringDoor?Math.max(.8,Math.min(e.len-.8,(p.ringDoor.x-e.b[0])*e.rx+(p.ringDoor.z-e.b[1])*e.rz)):e.len*(.35+.3*random()),w=.96;
   pane(sink,e.F,s,floor,w,2.1,row && random()<.4?OPEN.door:OPEN.doorLite,style.door,seed,.14);
   if (row && e.len>3) pane(sink,e.F,s,floor+2.16,w,.4,OPEN.small,style.frame,seed,.1);
@@ -134,7 +134,9 @@ function frontDoor(o) {
   blocked.push({s0:s-.75,s1:s+.75,k0:0,k1:0});
   const g=grade(s,1.2),drop=floor-g;
   if (deck3) return stackedPorch(o,s);
-  if (row && random()<.35 && storeys>=2 && e.len>4) {
+  // A porch needs a yard to stand in.
+  const yard=row?roomBefore(tile,...e.at(s),e.nx,e.nz):9;
+  if (row && random()<.35 && storeys>=2 && e.len>4 && yard>3.4) {
     // Full-width porch on brick piers, the Pittsburgh and Baltimore habit.
     const d=1.9,b=sink.buf('bldgTrim'),lo=Math.min(grade(.3,d),grade(e.len-.3,d),grade(e.len/2,d))-.5,ey=floor+2.6;
     box(b,e.F,.05,e.len-.05,lo,floor-.05,0,d,style.foundation,[FINISH.concrete,0],'bd');

@@ -4,10 +4,14 @@ import {polygon} from './mesh.js';
 import {grid,panel,trim} from './parts-emit.js';
 import {triangles} from './parts-roof.js';
 import {FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
+import {groundAt} from './site.js';
 import {hashString} from '../../core/rng.js';
-import {fromRing,offset,polygonRegion,subtract,toPolygons} from '../ground/clip.js';
+import {fromRing,intersect,offset,polygonRegion,subtract,toPolygons} from '../ground/clip.js';
 
-const SEATS=['#27364f','#5a2b2b','#2f4a38','#5c5f63','#3c4a58','#7a7d80'].map(rgb);
+const SEATS=['#27364f','#5a2b2b','#2f4a38','#5c5f63','#3c4a58','#7a7d80'].map(rgb),VIVID=['#7a2426','#8a3a26','#1f5c46','#2d4f93','#4b2f6b','#a8842f','#27364f'].map(rgb);
+const hue=c=>{const m=Math.max(...c),d=m-Math.min(...c) || 1e-6;return ((m===c[0]?(c[1]-c[2])/d:m===c[1]?2+(c[2]-c[0])/d:4+(c[0]-c[1])/d)*60+360)%360;};
+/** Seats fade and wash out in the sun: their hue stays. */
+const byHue=c=>VIVID.map(v=>{const d=Math.abs(hue(v)-hue(c));return [Math.min(d,360-d),v];}).sort((a,b)=>a[0]-b[0])[0][1];
 const RAKE=.62;
 /** Marks the solids people sit on: s.seating {field (ring), d0, d1, low}. */
 export function stadiumParts(solids,p,tile) {
@@ -24,7 +28,8 @@ export function stadiumParts(solids,p,tile) {
     if (apron) s.holes=[fromRing(apron.outer)];
     s.seating=null;
   }
-  const colour=SEATS[hashString(String(p.b.id))%SEATS.length];
+  // The picture shows which colour the seats are.
+  const colour=p.tint?.share>.12 && p.tint.colour?byHue(p.tint.colour):SEATS[hashString(String(p.b.id))%SEATS.length];
   for (const s of list) {
     const ds=[...s.ring,...s.holes.flat()].map(([x,z])=>inside(x,z,field)?0:edgeDistance(x,z,field)),d0=Math.min(...ds),d1=Math.max(...ds);
     if (d1-d0<8) continue;
@@ -42,8 +47,17 @@ export function stadiumParts(solids,p,tile) {
 }
 /** Surface of a stand: {kind,eave,at}. */
 export function rakeOf(s) {
-  const {field,d0,d1,low}=s.seating,k=(s.y1-low)/Math.max(1,d1-d0);
-  return {kind:'rake',eave:low,planes:null,at:(x,z)=>low+k*Math.max(0,Math.min(d1-d0,(inside(x,z,field)?0:edgeDistance(x,z,field))-d0))};
+  const {field,d0,d1,low}=s.seating,rise=tiers(s);
+  return {kind:'rake',eave:low,planes:null,at:(x,z)=>rise(Math.max(0,Math.min(d1-d0,(inside(x,z,field)?0:edgeDistance(x,z,field))-d0)))};
+}
+/** Two decks where there is depth for them: the upper one stands back over a wall and rakes steeper. */
+const split2=s=>s.seating.d1-s.seating.d0>34 && s.y1-s.seating.low>15;
+const STEP=3.2;
+function tiers(s) {
+  const {d0,d1,low}=s.seating,D=Math.max(1,d1-d0),H=s.y1-low;
+  if (!split2(s)) return d=>low+H*d/D;
+  const m=D*.5,a=(H-STEP)*.4;
+  return d=>d<m?low+a*d/m:low+a+STEP+(H-STEP-a)*(d-m)/(D-m);
 }
 const split=(t,size,out)=>{
   let k=0,best=0;
@@ -52,12 +66,75 @@ const split=(t,size,out)=>{
   const a=t[k],b=t[(k+1)%3],c=t[(k+2)%3],m=[(a[0]+b[0])/2,(a[1]+b[1])/2];
   split([a,m,c],size,out);split([m,b,c],size,out);
 };
-function bowl(sink,s,floor,seed,lod='all') {
+function bowl(sink,s,floor,seed,lod='all',tile=null) {
   const far=lod==='far',b=far?sink.buf('bldgFar','far',false):sink.buf('bldgRoof'),tris=[],{field,d0,colour}=s.seating,[fx,fz]=centroid(field);
-  for (const t of triangles(s.ring,s.holes)) split(t,far?22:9,tris);
-  for (const t of tris) {
-    const q=area(t)>0?t.slice().reverse():t,mx=(t[0][0]+t[1][0]+t[2][0])/3,mz=(t[0][1]+t[1][1]+t[2][1])/3,sector=Math.floor(Math.atan2(mz-fz,mx-fx)*9);
-    polygon(b,q.map(([x,z])=>[x,floor+s.top.at(x,z),z]),scale(colour,sector%2?1:.93),p=>[(edgeDistance(p[0],p[2],field)-d0)/.82*.41,0],far?[0,0,0,2]:[ROOF.seam*256+seed]);
+  const cut=split2(s)?d0+(s.seating.d1-d0)*.5:0,F=polygonRegion([{outer:field}]),whole=polygonRegion([{outer:s.ring,holes:s.holes}]),rise=tiers(s);
+  const decks=cut?[intersect(whole,offset(F,cut)),subtract(whole,offset(F,cut))]:[whole];
+  for (const [k,deck] of decks.entries()) for (const q of toPolygons(deck)) {
+    const list=[];
+    for (const t of triangles(fromRing(q.outer),q.holes.map(fromRing))) split(t,far?22:7,list);
+    tris.push(...list.map(t=>[t,k]));
+  }
+  // Facing wall of the upper deck.
+  if (cut) for (const q of toPolygons(offset(F,cut))) {
+    const r=fromRing(q.outer),loop=area(r)>0?r:r.slice().reverse();
+    for (let i=0;i<loop.length;i++) {
+      const a=loop[i],c=loop[(i+1)%loop.length],mx=(a[0]+c[0])/2,mz=(a[1]+c[1])/2;
+      if (!inside(mx,mz,s.ring) || s.holes.some(h=>inside(mx,mz,h))) continue;
+      const y0=floor+rise(cut-d0-.01),y1=floor+rise(cut-d0+.01)+.9;
+      polygon(far?b:sink.buf('bldgTrim'),[[a[0],y0,a[1]],[c[0],y0,c[1]],[c[0],y1,c[1]],[a[0],y1,a[1]]],[.34,.33,.31],null,far?[0,0,0,0]:[FINISH.concrete,0]);
+    }
+  }
+  const height=(x,z,k)=>{const d=Math.max(0,(inside(x,z,field)?0:edgeDistance(x,z,field))-d0),c=cut-d0;return Math.max(tile?groundAt(tile,x,z)+.25:-Infinity,floor+rise(cut?k?Math.max(c+.01,Math.min(s.seating.d1-d0,d)):Math.min(c-.01,d):Math.min(s.seating.d1-d0,d)));};
+  if (!far) {aisles(sink,s,height,cut,F);board(sink,s,floor);}
+  for (const [t,k] of tris) {
+    const q=area(t)>0?t.slice().reverse():t,mx=(t[0][0]+t[1][0]+t[2][0])/3,mz=(t[0][1]+t[1][1]+t[2][1])/3;void mx;void mz;void fx;void fz;
+    polygon(b,q.map(([x,z])=>[x,height(x,z,k),z]),scale(colour,k?.92:1),p=>[(edgeDistance(p[0],p[2],field)-d0)/.82*.41,0],far?[0,0,0,2]:[ROOF.seam*256+seed]);
+  }
+}
+/** Stairs between blocks of seats: straight out from the field every dozen metres. */
+function aisles(sink,s,height,cut,F) {
+  const T=sink.buf('bldgTrim','all',false),{d0,d1}=s.seating,inner=toPolygons(offset(F,d0+.6))[0];
+  if (!inner) return;
+  const r=fromRing(inner.outer),loop=area(r)>0?r:r.slice().reverse();
+  let run=0;
+  for (let i=0;i<loop.length;i++) {
+    const a=loop[i],b=loop[(i+1)%loop.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    if (l<.01) continue;
+    const ux=(b[0]-a[0])/l,uz=(b[1]-a[1])/l,nx=uz,nz=-ux;
+    for (let q=Math.ceil(run/13)*13-run;q<l;q+=13) {
+      const px=a[0]+ux*q,pz=a[1]+uz*q;
+      let last=null;
+      for (let d=0;d<=d1-d0-.6;d+=3) {
+        const x=px+nx*d,z=pz+nz*d,k=cut && d+d0+.6>cut?1:0,ok=inside(x,z,s.ring) && !s.holes.some(h=>inside(x,z,h));
+        if (!ok) {last=null;continue;}
+        const y=height(x,z,k)+.14,p=[x,y,z,k];
+        if (last && last[3]===k) polygon(T,[[last[0]-ux*.6,last[1],last[2]-uz*.6],[last[0]+ux*.6,last[1],last[2]+uz*.6],[x+ux*.6,y,z+uz*.6],[x-ux*.6,y,z-uz*.6]],[.42,.41,.39],null,[FINISH.concrete,0]);
+        last=p;
+      }
+    }
+    run+=l;
+  }
+}
+/** A score board over one end. */
+function board(sink,s,floor) {
+  const {field}=s.seating;
+  if (s.area<9000) return;
+  const [cx,cz]=centroid(field);
+  let far=field[0];
+  for (const p of field) if (Math.hypot(p[0]-cx,p[1]-cz)>Math.hypot(far[0]-cx,far[1]-cz)) far=p;
+  // Along the field's long side.
+  let ux=1,uz=0,most=0;
+  field.forEach((a,i)=>{const b=field[(i+1)%field.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if (l>most) {most=l;ux=(b[0]-a[0])/l;uz=(b[1]-a[1])/l;}});
+  let d=0;
+  while (d<260 && !(d>most*.5 && !inside(cx+ux*(d+6),cz+uz*(d+6),s.ring))) d+=2;
+  if (d>=260) return;
+  const x=cx+ux*d,z=cz+uz*d,y=floor+s.y1+1,F=(q,h,o)=>[x-uz*q-ux*o,h,z+ux*q-uz*o],T=sink.buf('bldgTrim');
+  for (const q of [-9,9]) {const at=F(q,0,-.6);polygon(T,[F(q-.5,y-4,0),F(q+.5,y-4,0),F(q+.5,y+1,0),F(q-.5,y+1,0)],[.3,.3,.3],null,[FINISH.metal,0]);void at;}
+  for (const [o,c,f] of [[.5,[.03,.035,.045],FINISH.glass],[-.5,[.25,.25,.25],FINISH.metal]]) {
+    const pts=[F(-13,y,o),F(13,y,o),F(13,y+9,o),F(-13,y+9,o)];
+    polygon(T,o>0?pts:pts.reverse(),c,null,[f,0]);
+    for (const [a,b,h0,h1] of [[-13,13,y+9,y+9]]) polygon(T,[F(a,h0,.5),F(b,h1,.5),F(b,h1,-.5),F(a,h0,-.5)],[.2,.2,.2],null,[FINISH.metal,0]);
   }
 }
 /** Outside of a stand: open concourses between piers, plain above. */

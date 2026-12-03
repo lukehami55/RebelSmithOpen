@@ -5,20 +5,24 @@ import {createGrid,distanceTo,fillPolygon,sampler} from '../ground/raster.js';
 import {signedDistance} from '../ground/distance.js';
 import {boundsOf} from '../recreation/geometry.js';
 import {CODE,KINDS,SALT,SHAPE,MOVING,seaLevel} from './kinds.js';
-import {waterLevels} from './levels.js';
+import {LATTICE,waterLevels} from './levels.js';
+import {holdStill,keyOf} from './still.js';
+import {evidenceOf} from '../../world/feature-evidence.js';
+import {overlaps} from '../../data/geography.js';
 import {flowLines} from './lines.js';
 import {waterRegions} from './region.js';
 import {waterRim} from './rim.js';
-import {readShores,SHORE} from './shore.js';
+import {readShores} from './shore.js';
 
-const EASE=10,smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+// WALL, QUAY: least and greatest height of a wall over the water. FOOT: how far out the land's height is held, so that the smooth ground is up by the edge.
+const EASE=10,SHUT=200,WALL=.75,QUAY=4.2,FOOT=1.7,smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 
 /**
- * null where the window is dry. Otherwise
+ * ground: {hard(x,z)} 1 pavement, 2 a walk, already known (optional). null where the window is dry. Otherwise
  *   regions {byKind,all}, distance(x,z) metres outside the waterline (negative in the water, trusted to about 55 m),
  *   level(x,z), kindAt(x,z) code, shore, flow(x,z,out[2]) m/s, steep(x,z), carve(x,z,y,roadDistance) -> ground height
  */
-export function planWater(tile) {
+export function planWater(tile,ground={}) {
   tile.waterMeta={pools:[]};
   const regions=waterRegions(tile);
   if (!regions.all.length) return null;
@@ -29,13 +33,24 @@ export function planWater(tile) {
   for (let i=0;i<core.length;i++) core[i]=inside.data[i]>3.1?1:0;
   const a=sampler(inside),b=sampler(outside),rough=(x,z)=>{const o=b(x,z),q=a(x,z);return o>q?o-step/2:step/2-q;};
   const distance=signedDistance(regions.all,tile.padded,EASE,rough);
+  let rim;
+  const hasSalt=[...regions.byKind.keys()].some(k=>SALT.has(k)),nine=new Float32Array(9),rimAt=()=>rim===undefined?rim=waterRim(tile,hasSalt):rim;
+  // Mean open water in eight directions, metres.
+  const fetch=(x,z)=>rimAt()?rimAt()(x,z,nine)[8]:40;
+  // Maps call everything to the head of the tide the sea: where land shuts it in it is a bay.
   const codes=spreadCodes(mask,8);
-  const kindAt=(x,z)=>{const i=Math.round((x-w)/step),j=Math.round((z-n)/step);return i<0 || j<0 || i>=side || j>=side?0:codes[j*side+i];};
+  const kindAt=(x,z)=>{const i=Math.round((x-w)/step),j=Math.round((z-n)/step);const c=i<0 || j<0 || i>=side || j>=side?0:codes[j*side+i];return c===CODE.ocean && fetch(x,z)<SHUT?CODE.bay:c;};
   const flats=clip.toPolygons(clip.union(...[...regions.byKind].filter(([k])=>!MOVING.has(k) && !SALT.has(k)).map(([,r])=>r)))
     .map(p=>({outer:p.outer.map(q=>[q.X/clip.SCALE,q.Y/clip.SCALE]),holes:p.holes.map(h=>h.map(q=>[q.X/clip.SCALE,q.Y/clip.SCALE]))}))
     .map(p=>({...p,box:boundsOf(p.outer)})).filter(p=>p.box[2]-p.box[0]<54 && p.box[3]-p.box[1]<54 && p.box[0]>w+1 && p.box[1]>n+1 && p.box[2]<tile.padded[2]-1 && p.box[3]<tile.padded[3]-1);
   const salt=new Set([...SALT].map(k=>CODE[k])),levels=waterLevels(dem,mask.data,core,{flats,sea:seaLevel(tile.region.lon),salt});
-  const shore=readShores(tile,{distance,kindAt:(x,z)=>KINDS[kindAt(x,z)]});
+  // Swell reaches a shore that is open to the sea and not shut in by what lies round it.
+  const surf=(x,z)=>tile.exposure?tile.exposure(x,z)*smooth(190,290,fetch(x,z)):0;
+  const shore=readShores(tile,{distance,kindAt:(x,z)=>KINDS[kindAt(x,z)],hard:ground.hard,surf,fetch,level:levels.sample});
+  if (tile.still?.size) {
+    const ev=evidenceOf(tile);
+    holdStill(levels,[w,n],LATTICE,tile.vectors.water.flatMap(f=>{const level=overlaps(f.box,tile.padded)?tile.still.get(keyOf(f.id,ev.shape(f).box)):undefined;return level===undefined?[]:[{outer:f.outer,holes:f.holes,box:f.box,level}];}));
+  }
   const lines=flowLines(tile),moving=new Set([...MOVING].map(k=>CODE[k]));
   const flow=(x,z,out)=>{
     out[0]=out[1]=0;
@@ -48,29 +63,47 @@ export function planWater(tile) {
     out[0]=dir[0]*speed;out[1]=dir[1]*speed;
     return out;
   };
-  const deep=(x,z)=>SHAPE[KINDS[kindAt(x,z)]].deep;
+  // The land's own height some metres behind the edge: the survey rounds the edge off.
+  const inland=(x,z,d,y)=>{
+    const gx=distance(x+2,z)-distance(x-2,z),gz=distance(x,z+2)-distance(x,z-2),l=Math.hypot(gx,gz);
+    return l<.5?y:tile.rawHeight(x+gx/l*Math.max(0,4.5-d),z+gz/l*Math.max(0,4.5-d));
+  };
+  // Dredged cuts are no deeper than a boat needs.
+  const deep=(x,z)=>{const c=kindAt(x,z),most=SHAPE[KINDS[c]].deep;return c===CODE.bay?Math.min(most,2.6+3.4*smooth(70,190,fetch(x,z))):most;};
   const carve=(x,z,y,road)=>{
     const d=distance(x,z);
     if (d>=EASE) return y;
     const level=levels.sample(x,z);
     if (Number.isNaN(level)) return y;
-    const slope=shore.slope(x,z),wall=SHORE[shore.at(x,z)]==='wall';
+    const slope=shore.slope(x,z),sheer=shore.sheer(x,z);
     let target;
     if (d>=0) {
-      const bank=level+(wall?.72*smooth(.2,1.4,d):0)+slope*d,k=1-smooth(1.8,EASE,d);
-      target=Math.max(y*(1-k)+bank*k,level+slope*d*.4+(wall?.5*smooth(.2,1.4,d):0));
+      const bank=level+slope*d,k=1-smooth(1.8,EASE,d);
+      target=Math.max(y*(1-k)+bank*k,level+slope*d*.4);
     } else {
-      const most=deep(x,z),s=wall?.9:slope;
-      target=level-most*(1-Math.exp(s*Math.max(-40,d)/most));
+      const most=deep(x,z);
+      target=level-most*(1-Math.exp(slope*Math.max(-40,d)/most));
+    }
+    // Behind a wall the land stands at its own height up to the edge (the wall's cap and face: walls.js).
+    const land=sheer>0?inland(x,z,d,y):level;
+    // No wall is raised round land that lies under the water's level: below a dam the lattice still holds some of the pool.
+    if (sheer>0 && land>level-.6) {
+      const most=deep(x,z),top=Math.min(Math.max(land,level+WALL),level+QUAY),up=d>-FOOT?top:level-Math.max(1.1,most*(1-Math.exp(.9*Math.max(-40,d)/most)));
+      target+=(up-target)*sheer;
+      // It stands where it is drawn, whatever paves it.
+      if (d<2) return y+(target-y)*Math.max(sheer,smooth(.3,3.4,road));
     }
     // Pavement keeps its own grade: a street beside water stands on its bank.
     return y+(target-y)*smooth(.3,3.4,road);
   };
-  let rim;
-  const hasSalt=[...regions.byKind.keys()].some(k=>SALT.has(k)),nine=new Float32Array(9),rimAt=()=>rim===undefined?rim=waterRim(tile,hasSalt):rim;
-  // Mean open water in eight directions, metres.
-  const fetch=(x,z)=>rimAt()?rimAt()(x,z,nine)[8]:40;
-  const plan={fetch,rim:rimAt,hasSalt,regions,distance,level:levels.sample,steep:levels.steep,kindAt,shore,flow,carve,deep};
+  // What is drawn under the water: sheer walls have no bank in front of them.
+  const bed=(x,z,y)=>{
+    const k=shore.sheer(x,z),d=distance(x,z);
+    if (k<.01 || d>.6) return y;
+    const level=levels.sample(x,z);
+    return Number.isNaN(level)?y:y+(Math.min(y,level-Math.min(1.15,deep(x,z)*.6))-y)*smooth(.25,.75,k);
+  };
+  const plan={fetch,surf,bed,rim:rimAt,hasSalt,regions,distance,level:levels.sample,steep:levels.steep,kindAt,shore,flow,carve,deep};
   tile.water=plan;
   tile.waterLevel=levels.sample;
   return plan;

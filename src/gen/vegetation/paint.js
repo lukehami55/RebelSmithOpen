@@ -53,8 +53,8 @@ function leaf({a,n},random,x,y,angle,length,width,shape,colour,depth) {
   a.strokeStyle=css([c[0]*1.2+18,c[1]*1.12+14,c[2]*1.1+10],k);
   a.lineWidth=Math.max(.8,length*.028);
   a.beginPath();a.moveTo(0,0);a.lineTo(length*.92,0);
-  if (length>26) for (const s of [-1,1]) for (const t of [.25,.45,.65]) {a.moveTo(t*length,0);a.lineTo((t+.2)*length,s*w*.6);}
-  a.globalAlpha=.5;
+  if (length>44) for (const s of [-1,1]) for (const t of [.25,.45,.65]) {a.moveTo(t*length,0);a.lineTo((t+.2)*length,s*w*.6);}
+  a.globalAlpha=.32;
   a.stroke();
   a.restore();
 }
@@ -278,14 +278,14 @@ function barkRough(p) {
 function barkBirch(p) {
   const f=noise(p.random,16),g=noise(p.random,64),h=noise(p.random,32);
   field(p,(u,v)=>g(u*64,v*64)*.2+(f(u*4,v*64)>.8?0:.5),(v,u,w)=>{
-    const mark=h(u*8,w*32)*.6+f(u*4,w*64)*.4>.66?.36:1,k=(.86+.14*g(u*64,w*64))*mark;
-    return [218*k,212*k,200*k];
+    const scar=h(u*8,w*32)*.6+f(u*4,w*64)*.4,mark=scar>.64?.3:scar>.58?.7:1,patch=f(u*4+3,w*4),k=(.78+.2*g(u*64,w*64))*mark*(.74+.34*patch);
+    return [184*k,173*k,156*k-10*patch];
   });
 }
 
 function barkSmooth(p) {
   const f=noise(p.random,16),g=noise(p.random,64);
-  field(p,(u,v)=>.5*f(u*16,v*8)+.3*g(u*64,v*64),(v,u,w)=>{const m=f(u*8,w*4);return [112+m*38-v*30,104+m*32-v*30,92+m*24-v*28];});
+  field(p,(u,v)=>.5*f(u*16,v*8)+.3*g(u*64,v*64),(v,u,w)=>{const m=f(u*8,w*4);return [96+m*38-v*34,89+m*32-v*32,78+m*24-v*28];});
 }
 
 function barkPalm(p) {
@@ -298,7 +298,7 @@ function barkPine(p) {
   field(p,(u,v)=>{
     const e=Math.abs(f(u*16+f(u*8,v*4)*1.4,v*5.333)-.5)*2;
     return Math.min(1,e*2.4)*.75+g(u*64,v*64)*.25;
-  },v=>[74+v*82,54+v*56,42+v*42]);
+  },v=>[72+v*66,60+v*50,50+v*42]);
 }
 
 function solid(p) {
@@ -310,25 +310,25 @@ const G={maple:[90,114,56],oak:[86,106,56],oval:[88,112,58],fine:[100,122,60],bi
   cedar:[80,108,56],pinnate:[116,134,74],shrub:[84,114,50]};
 
 export const PAINTERS={
-  twigMaple:twig({shape:'maple',length:74,width:40,colour:G.maple,shoots:8,per:6}),
-  twigOak:twig({shape:'oak',length:76,width:30,colour:G.oak,shoots:8,per:7}),
-  twigOval:twig({shape:'oval',length:66,width:22,colour:G.oval,shoots:9,per:7}),
-  twigFine:twig({shape:'oval',length:38,width:11,colour:G.fine,shoots:12,per:13}),
-  twigBirch:twig({shape:'birch',length:48,width:21,colour:G.birch,shoots:10,per:9,wood:[84,62,48]}),
+  twigMaple:twig({shape:'maple',length:40,width:23,colour:G.maple,shoots:13,per:13}),
+  twigOak:twig({shape:'oak',length:40,width:17,colour:G.oak,shoots:13,per:14}),
+  twigOval:twig({shape:'oval',length:36,width:14,colour:G.oval,shoots:13,per:14}),
+  twigFine:twig({shape:'oval',length:32,width:10,colour:G.fine,shoots:13,per:15}),
+  twigBirch:twig({shape:'birch',length:36,width:17,colour:G.birch,shoots:12,per:13,wood:[84,62,48]}),
   twigNarrow:twig({shape:'narrow',length:98,width:9,colour:G.narrow,shoots:9,per:8,spread:.9}),
   twigSpruce:bough({colour:G.spruce,reach:19,width:2.5,pairs:15,angle:.92}),
-  twigPine:tufts({colour:G.pine,count:17,radius:86,width:2.3,reach:74}),
+  twigPine:tufts({colour:G.pine,count:26,radius:66,width:2.1,reach:60}),
   twigCedar:bough({colour:G.cedar,reach:13,width:4,pairs:16,angle:.74,droop:-.15,wood:[88,74,52],density:1.15}),
   frond,fan,
   twigPinnate:pinnate({colour:G.pinnate,fronds:24,leaflets:15,length:24,width:5}),
-  clumpMaple:clump({shape:'maple',length:56,width:31,colour:G.maple,count:210}),
-  clumpOak:clump({shape:'oak',length:58,width:23,colour:G.oak,count:240}),
-  clumpOval:clump({shape:'oval',length:50,width:17,colour:G.oval,count:270}),
+  clumpMaple:clump({shape:'maple',length:28,width:16,colour:G.maple,count:780}),
+  clumpOak:clump({shape:'oak',length:29,width:13,colour:G.oak,count:860}),
+  clumpOval:clump({shape:'oval',length:26,width:10,colour:G.oval,count:900}),
   clumpFine:clump({shape:'oval',length:28,width:8.5,colour:G.fine,count:620}),
-  clumpBirch:clump({shape:'birch',length:36,width:16,colour:G.birch,count:400}),
-  clumpNarrow:clump({shape:'narrow',length:74,width:7,colour:G.narrow,count:330}),
+  clumpBirch:clump({shape:'birch',length:23,width:11,colour:G.birch,count:900}),
+  clumpNarrow:clump({shape:'narrow',length:60,width:6,colour:G.narrow,count:430}),
   clumpSpruce:bough({colour:G.spruce,reach:24,width:3.6,pairs:13,angle:.85,density:1.1}),
-  clumpPine:tufts({colour:G.pine,count:34,radius:66,width:2.9,reach:60}),
+  clumpPine:tufts({colour:G.pine,count:76,radius:44,width:2.4,reach:46}),
   clumpCedar:bough({colour:G.cedar,reach:18,width:5,pairs:14,angle:.7,droop:-.15,wood:[88,74,52],density:1.15}),
   clumpPinnate:pinnate({colour:G.pinnate,fronds:52,leaflets:13,length:24,width:5.5,spread:2.6}),
   shrub:clump({shape:'oval',length:30,width:11,colour:G.shrub,count:560,fill:.95}),

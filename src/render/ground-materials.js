@@ -6,13 +6,13 @@ import {marksAt} from '../gen/vegetation/ground-marks.js';
 
 // Linear reflectances. parched..lush for turf; one value for the rest.
 const PALETTES={
-  default:{lush:[.112,.142,.052],parched:[.25,.215,.115],rough:[.098,.112,.042],forest:[.062,.05,.031],soil:[.135,.1,.066],gravel:[.27,.25,.22],sand:[.43,.38,.28],crop:[.085,.125,.032],bed:[.098,.062,.04]},
-  desert:{lush:[.12,.148,.055],parched:[.25,.2,.12],rough:[.2,.165,.1],forest:[.16,.12,.08],soil:[.27,.19,.125],gravel:[.33,.265,.2],sand:[.44,.35,.24],crop:[.1,.13,.04],bed:[.33,.235,.165]},
-  southeast:{lush:[.105,.142,.048],parched:[.22,.2,.095],rough:[.09,.115,.038],forest:[.095,.06,.035],soil:[.23,.115,.066],gravel:[.28,.25,.21],sand:[.46,.41,.32],crop:[.085,.125,.03],bed:[.135,.07,.036]},
-  florida:{lush:[.112,.148,.05],parched:[.24,.22,.12],rough:[.1,.125,.045],forest:[.085,.07,.04],soil:[.2,.17,.12],gravel:[.34,.32,.28],sand:[.55,.5,.41],crop:[.09,.13,.035],bed:[.13,.078,.045]},
-  california:{lush:[.115,.145,.052],parched:[.27,.215,.11],rough:[.22,.18,.09],forest:[.09,.07,.042],soil:[.2,.15,.1],gravel:[.29,.26,.22],sand:[.45,.39,.29],crop:[.09,.125,.035],bed:[.115,.074,.047]},
-  northwest:{lush:[.092,.135,.046],parched:[.2,.185,.09],rough:[.075,.11,.036],forest:[.05,.044,.028],soil:[.1,.077,.052],gravel:[.23,.22,.2],sand:[.38,.35,.28],crop:[.08,.12,.032],bed:[.07,.044,.03]},
-  mountain:{lush:[.115,.142,.056],parched:[.245,.21,.12],rough:[.15,.145,.075],forest:[.085,.064,.04],soil:[.2,.15,.1],gravel:[.3,.27,.235],sand:[.4,.34,.25],crop:[.09,.125,.035],bed:[.125,.085,.055]},
+  default:{lush:[.112,.142,.052],parched:[.25,.215,.115],rough:[.098,.112,.042],forest:[.090,.071,.042],soil:[.135,.1,.066],gravel:[.27,.25,.22],sand:[.43,.38,.28],crop:[.085,.125,.032],bed:[.098,.062,.04]},
+  desert:{lush:[.12,.148,.055],parched:[.25,.2,.12],rough:[.2,.165,.1],forest:[.18,.135,.09],soil:[.27,.19,.125],gravel:[.33,.265,.2],sand:[.44,.35,.24],crop:[.1,.13,.04],bed:[.33,.235,.165]},
+  southeast:{lush:[.105,.142,.048],parched:[.22,.2,.095],rough:[.09,.115,.038],forest:[.138,.085,.048],soil:[.23,.115,.066],gravel:[.28,.25,.21],sand:[.46,.41,.32],crop:[.085,.125,.03],bed:[.135,.07,.036]},
+  florida:{lush:[.112,.148,.05],parched:[.24,.22,.12],rough:[.1,.125,.045],forest:[.123,.099,.054],soil:[.2,.17,.12],gravel:[.34,.32,.28],sand:[.55,.5,.41],crop:[.09,.13,.035],bed:[.13,.078,.045]},
+  california:{lush:[.115,.145,.052],parched:[.27,.215,.11],rough:[.22,.18,.09],forest:[.131,.099,.057],soil:[.2,.15,.1],gravel:[.29,.26,.22],sand:[.45,.39,.29],crop:[.09,.125,.035],bed:[.115,.074,.047]},
+  northwest:{lush:[.092,.135,.046],parched:[.2,.185,.09],rough:[.075,.11,.036],forest:[.072,.062,.038],soil:[.1,.077,.052],gravel:[.23,.22,.2],sand:[.38,.35,.28],crop:[.08,.12,.032],bed:[.07,.044,.03]},
+  mountain:{lush:[.115,.142,.056],parched:[.245,.21,.12],rough:[.15,.145,.075],forest:[.123,.091,.054],soil:[.2,.15,.1],gravel:[.3,.27,.235],sand:[.4,.34,.25],crop:[.09,.125,.035],bed:[.125,.085,.055]},
 };
 PALETTES.highdesert=PALETTES.desert;PALETTES.south=PALETTES.southeast;PALETTES.hawaii=PALETTES.florida;PALETTES.plains=PALETTES.mountain;
 export const paletteFor=biome=>PALETTES[biome] ?? PALETTES.default;
@@ -62,7 +62,12 @@ const KINDS={
     // Dry patches: the read condition shifted by noise at three scales, so their edges wander like real ones.
     float wet=clamp(C.r*1.1-.03+(patchy-.5)*.3+(macro-.5)*.2,0.,1.);
     vec3 turf=mix(pal[1],mix(mix(pal[1],pal[0],.62)*vec3(1.04,1.,.9),pal[0],smoothstep(.42,.8,wet)),smoothstep(.12,.5,wet));
-    vec3 dryTurf=mix(pal[1],turf,.3);
+    // Dormant turf: straw with living tufts through it, down to the grain of the tufts where that can be seen.
+    vec3 dryTurf=mix(pal[1],turf,.5);
+    if (A.y>.02) {
+      float fine=1.-smoothstep(45.,130.,range),tuft=gNoise(w*.23+4.)*.55+mix(.5,gNoise(w*1.15+8.)*.6+gNoise(w*3.3)*.4,fine)*.45;
+      dryTurf=mix(pal[1]*vec3(.94,.95,.97),turf,.24+.52*smoothstep(.3,.72,tuft));
+    }
     // Finer grain only where something uses it.
     float clump=.5,strawy=0.;
     if (A.z+A.w>.02 || coverMarks>0. && range<150.) {
@@ -72,7 +77,7 @@ const KINDS={
     if (A.z>.02) strawy=smoothstep(.45,.75,gNoise(w*.19+9.)*.62+gNoise(w*.44+3.)*.38);
     vec3 cLawn=turf*mix(.88,1.12,macro)*mix(.94,1.06,broad),cDry=dryTurf*mix(.86,1.1,macro);
     vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet))*mix(.72,1.2,clump)*mix(.92,1.08,broad);
-    vec3 cForest=mix(pal[3],mix(pal[3],pal[2],.6),smoothstep(.52,.74,clump)*.75)*mix(.72,1.2,patchy);
+    vec3 cForest=mix(mix(pal[3],pal[2],.22)*1.2,pal[2]*.86,.12+.62*smoothstep(.4,.72,clump))*mix(.82,1.16,patchy);
     vec3 cSoil=pal[4]*mix(.82,1.14,patchy),cGravel=pal[5]*mix(.88,1.1,patchy)*mix(.95,1.05,macro),cSand=pal[6]*mix(.9,1.07,macro),cCrop=pal[7]*mix(.85,1.15,macro);
     // Crop rows run with the section lines of the country.
     if (B.w>.02) {
@@ -86,6 +91,8 @@ const KINDS={
       float a=gHash(id+11.)*3.1416,s=dot(w,vec2(cos(a),sin(a)))*2.9,edge=at.x*(1.-at.x)*at.y*(1.-at.y)*16.;
       cLawn*=1.+.045*sin(s)*smoothstep(.1,.5,edge)*smoothstep(.35,.7,wet)*(1.-smoothstep(28.,66.,range))*step(.4,gHash(id+5.));
     }
+    // Where the last drawn trees end, a wood is its crowns seen from far off, not its floor.
+    if (A.w>.02 && range>1700.) cForest=mix(cForest,mix(vec3(.05,.08,.026),pal[2]*.62,.3)*mix(.78,1.2,macro),smoothstep(1700.,2600.,range));
     flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
     float bed=0.,bare=0.,feet=0.,needle=0.;
     if (coverMarks>0.) {
@@ -152,7 +159,17 @@ const KINDS={
     float tone=mix(.064,.19,smoothstep(.1,.9,age))*mix(.9,1.1,drift);
     flatColor=vec3(1.,.985,.96)*tone;
     if (f<1.) {
-      near=flatColor*detail(w,1.2,5.)*mix(.88,1.08,smoothstep(.25,.75,gFbm(w*.27+3.)));
+      near=flatColor*detail(w,1.2,5.)*mix(.93,1.05,smoothstep(.2,.8,gFbm(w*.27+3.)));
+      // Where engines stood: a few soft drips, never an outline.
+      if (range<75.) {
+        vec2 spot=w/2.7,id=floor(spot);
+        float pick=gHash(id+41.);
+        if (pick>.84) {
+          vec2 at=(fract(spot)-.3-.4*vec2(gHash(id+7.),gHash(id+19.)))*2.7;
+          float d=length(at*vec2(1.,.8))+(gNoise(w*5.1)-.5)*.16;
+          near*=1.-.17*(pick-.84)*6.2*smoothstep(.62,.05,d)*(1.-smoothstep(25.,75.,range));
+        }
+      }
       slope=detailSlope(w,1.2,5.)*vec3(.55,.55,1.);
     }`},
   driveAsphalt:{range:[80,260],body:/* glsl */`
@@ -161,6 +178,25 @@ const KINDS={
   driveConcrete:{range:[80,260],body:/* glsl */`
     flatColor=vec3(1.,.98,.94)*mix(.31,.4,gFbm(w*.06))*mix(.94,1.04,gFbm(w*.5));
     if (f<1.) {near=flatColor*mix(vec3(1.),detail(w,2.4,6.),.85);slope=detailSlope(w,2.4,6.)*vec3(.4,.4,1.);}`},
+  // Slabs of a paved yard or apron: joints every few metres, stained along the ways things are driven.
+  apron:{range:[90,300],body:/* glsl */`
+    float stain=gFbm(w*.021+9.);
+    flatColor=vec3(1.,.982,.945)*mix(.25,.37,gFbm(w*.05+2.))*mix(.8,1.04,smoothstep(.3,.62,stain))*mix(.95,1.04,gFbm(w*.5));
+    if (f<1.) {
+      near=flatColor*mix(vec3(1.),detail(w,2.4,6.),.85)*mix(.94,1.04,gFbm(w*1.9));
+      vec2 slab=abs(fract(w/6.1)-.5)*6.1,wide=max(abs(gDx)+abs(gDy),vec2(.004));
+      vec2 line=smoothstep(wide*1.2+.012,wide*.2,3.05-slab);
+      near*=1.-.34*max(line.x,line.y)*(1.-smoothstep(30.,90.,range));
+      slope=detailSlope(w,2.4,6.)*vec3(.4,.4,1.);
+    }`},
+  gravelYard:{range:[70,240],body:/* glsl */`
+    float worn=gFbm(w*.07+3.);
+    flatColor=mix(pal[5]*.86,pal[4]*1.05,.28*smoothstep(.45,.7,worn))*mix(.84,1.1,gFbm(w*.33))*mix(.94,1.06,gNoise(w*.017));
+    if (f<1.) {near=flatColor*detail(w,1.9,2.)*mix(.9,1.08,gNoise(w*4.7));slope=detailSlope(w,1.9,2.);}`},
+  dirtYard:{range:[70,240],body:/* glsl */`
+    float track=gFbm(w*.09+7.);
+    flatColor=mix(pal[4],pal[5]*.8,.35*smoothstep(.42,.68,track))*mix(.84,1.12,gFbm(w*.27));
+    if (f<1.) {near=flatColor*detail(w,2.1,2.)*mix(.9,1.08,gFbm(w*1.3));slope=detailSlope(w,2.1,2.)*vec3(.8,.8,1.);}`},
   concrete:{range:[70,240],body:/* glsl */`
     float tone=mix(.36,.46,gFbm(w*.12));
     flatColor=vec3(1.,.975,.93)*tone;
@@ -188,7 +224,7 @@ const KINDS={
     if (f<1.) near=flatColor*detail(w,2.,B.z>.5?3.:2.);`},
 };
 // Kinds whose finish does not depend on a tile's cover map share one material.
-const FIXED=new Set(['ballast','concrete','gutter','trail','driveAsphalt','driveConcrete']);
+const FIXED=new Set(['apron','gravelYard','dirtYard','ballast','concrete','gutter','trail','driveAsphalt','driveConcrete']);
 
 // Layer 2 alpha holds the distance to the waterline: damp ground darkens toward it and the bed stays dark.
 const WET=/* glsl */`
@@ -255,6 +291,9 @@ export function createGroundMaterials(textures) {
         float wear=pNoise(vGround.xz*7.)*.5+pNoise(vGround.xz*23.)*.3+pNoise(vGround.xz*.35)*.2;
         diffuseColor.a*=mix(.92,smoothstep(.16,.36,wear)*.9,1.-smoothstep(12.,45.,r));
         diffuseColor.a*=1.-smoothstep(420.,640.,r);
+        // Filled cracks and patches darken what is under them; they are not paint.
+        float top=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
+        diffuseColor.a*=mix(1.,mix(.7,.3,smoothstep(.06,.078,top)),1.-smoothstep(.1,.15,top));
         diffuseColor.rgb*=.78;
       }`);
   };

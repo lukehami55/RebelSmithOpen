@@ -88,17 +88,29 @@ function settle([a,b],read,road) {
   const hit=project(road.points,b[0],b[1]),ux=(b[0]-a[0])/l,uz=(b[1]-a[1])/l;
   let best=null;
   for (let p=-2.5;p<=2.5;p+=.5) for (let q=-3.5;q<=3.5;q+=.5) {
-    const s=[a[0]-uz*p,a[1]+ux*p],e=[b[0]+hit.dx*q,b[1]+hit.dz*q];
-    let v=0;
-    for (const t of samples([s,e],1.1)) {
-      for (const o of [-.9,0,.9]) v+=read(t.x-t.dz*o,t.z+t.dx*o);
-      for (const o of [-3.2,3.2]) v-=.35*read(t.x-t.dz*o,t.z+t.dx*o);
-    }
+    const sx=a[0]-uz*p,sz=a[1]+ux*p,ex=b[0]+hit.dx*q,ez=b[1]+hit.dz*q;
+    let v=shown(sx,sz,ex,ez,read);
     v-=(Math.abs(p)+Math.abs(q))*.12;
     // A drive meets its street close to square.
-    const m=Math.hypot(e[0]-s[0],e[1]-s[1]) || 1,skew=Math.abs(((e[0]-s[0])*hit.dx+(e[1]-s[1])*hit.dz)/m);
+    const m=Math.hypot(ex-sx,ez-sz) || 1,skew=Math.abs(((ex-sx)*hit.dx+(ez-sz)*hit.dz)/m);
     v-=skew*l*.35;
-    if (!best || v>best.v) best={v,s,e};
+    if (!best || v>best.v) best={v,s:[sx,sz],e:[ex,ez]};
   }
   return [best.s,best.e];
+}
+let px=new Float64Array(64),pz=new Float64Array(64);
+/** How much of a straight strip is paved and of what lies beside it is not: at the points samples(line,1.1) gives. */
+function shown(sx,sz,ex,ez,read) {
+  const l=Math.hypot(sx-ex,sz-ez),n=Math.max(1,Math.round(l/1.1)),ux=(ex-sx)/l,uz=(ez-sz)/l;
+  if (px.length<=n) {px=new Float64Array(n*2+2);pz=new Float64Array(n*2+2);}
+  for (let i=0;i<=n;i++) {const t=l*i/n/l;px[i]=sx+(ex-sx)*t;pz[i]=sz+(ez-sz)*t;}
+  let v=0;
+  for (let i=0;i<=n;i++) {
+    let dx=ux,dz=uz;
+    if (i && i<n) {const a=px[i+1]-px[i-1],b=pz[i+1]-pz[i-1],m=Math.hypot(a,b) || 1;dx=a/m;dz=b/m;}
+    const x=px[i],z=pz[i];
+    v+=read(x-dz*-.9,z+dx*-.9);v+=read(x-dz*0,z+dx*0);v+=read(x-dz*.9,z+dx*.9);
+    v-=.35*read(x-dz*-3.2,z+dx*-3.2);v-=.35*read(x-dz*3.2,z+dx*3.2);
+  }
+  return v;
 }

@@ -1,5 +1,6 @@
 // Entwine octree: which nodes overlap a tile, and which of those are worth their bytes.
 import {sharedRead} from '../requests.js';
+import {netFetch,RANK} from '../net.js';
 
 const MAX_DEPTH=14;
 /** Coarsest node worth reading: wider nodes spend nearly all their bytes outside the tile. */
@@ -138,7 +139,7 @@ export class HierarchyCache {
     this.pending=new Map();
   }
 
-  async read(project,key,signal,count) {
+  async read(project,key,signal,count,geo=null) {
     const url=`${project.url}ept-hierarchy/${key}.json`;
     if (this.files.has(url)) return this.files.get(url);
     return sharedRead(this.pending,url,signal,async shared=>{
@@ -146,7 +147,7 @@ export class HierarchyCache {
         const body=await response.arrayBuffer();
         count(body.byteLength);
         return JSON.parse(new TextDecoder().decode(body));
-      });
+      },geo);
       if (this.files.size>=this.limit) this.files.delete(this.files.keys().next().value);
       this.files.set(url,value);
       return value;
@@ -155,12 +156,12 @@ export class HierarchyCache {
 }
 
 /** A missing key is an ordinary answer here; a failed connection is not and is tried again once. */
-export async function readOptional(url,signal,use) {
+export async function readOptional(url,signal,use,geo=null) {
   for (let attempt=0;;attempt++) {
     try {
-      const response=await fetch(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
+      const response=await netFetch(url,{signal,limit:15000,geo,rank:RANK.points,keep:true});
       if (response.ok) return await use(response);
-      if (response.status<500) return null;
+      if (response.status===403 || response.status===404) return null;
       throw new Error(`LiDAR HTTP ${response.status}`);
     } catch (error) {
       signal.throwIfAborted();

@@ -66,6 +66,8 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set()}={}) {
     }
     let y=total?sum/total:near;
     noise/=g0;brine/=g0;
+    // The sea stands at one height, whatever the survey's day and make.
+    if (brine>.3 && Math.abs(y-sea)<2.6) y+=(sea-y)*smooth(.3,.95,brine);
     // Where the survey holds sea floor instead of a surface, the sea stands over it.
     const bottom=Math.max(brine,y<sea && y>sea-40?smooth(.45,1.1,noise):0);
     if (y<sea+1.6 || brine>.9) y+=(sea-y)*bottom;

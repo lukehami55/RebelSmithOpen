@@ -6,7 +6,7 @@ import {planTrees} from './plan-trees.js';
 import {planCover,planPlanting} from './plan-planting.js';
 import {tintOf} from './finishes.js';
 import {markGround,ringOf} from './ground-marks.js';
-import {CONIFERS,FORM_SIZE,SPECIES} from './species.js';
+import {CONIFERS,FORM_SIZE,PALMS,SPECIES} from './species.js';
 
 export {farTrees} from './far-trees.js';
 export {FORM_SIZE,SPECIES};
@@ -47,7 +47,7 @@ export function assembleVegetation({trees,planting,cover},ground) {
   };
   for (const t of trees) {
     const random=rng(hashPoint(t.x,t.z,17)),[r,g,b]=tintOf(SPECIES[t.species],t.finish,random),y=ground(t.x,t.z),sunk=y-.05-footDrop(ground,t,y);
-    put(t.form,[t.x,sunk,t.z,t.yaw,t.scaleXZ*(.95+.1*random()),t.scaleY,t.scaleXZ*(.95+.1*random()),0,r,g,b,t.seed]);
+    put(t.form,[t.x,sunk,t.z,t.yaw,t.scaleXZ*(.95+.1*random()),t.scaleY,t.scaleXZ*(.95+.1*random()),t.limb ?? 0,r,g,b,t.seed]);
     colliders.push({type:'cylinder',x:t.x,z:t.z,r:trunkRadius(t),y0:y-.5,y1:y+Math.min(t.height*.6,8),kind:'tree',material:'wood',id:treeId(t.x,t.z),species:t.species});
   }
   for (const p of planting) {
@@ -66,8 +66,19 @@ export function assembleVegetation({trees,planting,cover},ground) {
   return {meshes:[],instances,colliders,meta:{trees:trees.length,cover}};
 }
 
+// What must pass beneath a crown, in metres above the ground.
+const HEADROOM={sidewalk:2.5,path:2.5,driveway:2.6,parking:2.9,road:4.2,curb:3,court:3,pool:2.5,water:0,building:0};
+/** Crowns over walks and lanes are pruned up, never past half the tree: 0 where nothing passes beneath. */
+export function limbOver(t,surfaceAt) {
+  let need=0;
+  for (const k of [.45,.85]) for (let a=0;a<8;a++) need=Math.max(need,HEADROOM[surfaceAt(t.x+Math.cos(a*Math.PI/4)*t.radius*k,t.z+Math.sin(a*Math.PI/4)*t.radius*k)] ?? 0);
+  return need?Math.min(need,t.height*.42):0;
+}
+
 export function generateVegetation(tile) {
-  const observations=readVegetation(tile),recipe=planVegetation(tile,observations),out=assembleVegetation(recipe,drawnGround(tile));
+  const observations=readVegetation(tile),recipe=planVegetation(tile,observations);
+  if (tile.surfaceAt) for (const t of recipe.trees) if (!PALMS.has(t.form) && t.form!=='saguaro') t.limb=limbOver(t,(x,z)=>tile.surfaceAt(x,z));
+  const out=assembleVegetation(recipe,drawnGround(tile));
   if (tile.cover) {
     const shop=commercialAt(tile),{arid}=tile.region;
     const rings=recipe.trees.map(t=>ringOf(t,{managed:t.managed,commercial:shop(t.x,t.z),cramped:t.cramped,wood:t.wooded,arid,conifer:CONIFERS.has(t.form)}));

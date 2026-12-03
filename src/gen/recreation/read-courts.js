@@ -1,7 +1,9 @@
 // Read: mapped pitches to court pads. How many courts, which way they run, how far the
 // painted pad reaches, and the colour classes on it.
 import {overlaps} from '../../data/geography.js';
-import {hashPoint} from '../../core/rng.js';
+import {hashString} from '../../core/rng.js';
+import {decide} from '../../world/feature-evidence.js';
+import {shareEdges} from './court-edges.js';
 import {areaOf,boxCorners,boxesOverlap,depthInside,grow,lineDistance,rectFrame} from './geometry.js';
 import {contrast,patch,ridge} from './evidence.js';
 import {COURTS,PAINTERS,courtFrames,courtLayouts} from './plan-court.js';
@@ -139,6 +141,7 @@ export function readCourts(tile,pitches) {
     const tight=areaOf({outer:item.p.outer,holes:[]})/(f.hu*f.hv*4)<.93;
     pads.push({id:item.id,sport,frame:f,outline:tight?item.p.outer:null,courts:best.frames.map(frame=>({frame,sport})),surface:item.surface,overlay:item.overlay,lit:item.lit});
   }
+  shareEdges(pads);
   const done=[];
   for (const pad of pads) {
     const inside=(u,v,m)=>pad.courts.some(c=>{const [x,z]=pad.frame.at(u,v),[a,b]=c.frame.local(x,z);return Math.abs(a)<c.frame.hu+m && Math.abs(b)<c.frame.hv+m;});
@@ -155,9 +158,9 @@ export function readCourts(tile,pitches) {
     const skipBoxes=pad.blocked.flatMap(b=>grow(b,.9));
     pad.skip=skipBoxes.length?(x,z)=>skipBoxes.some(b=>depthInside(x,z,b)>0):null;
     pad.fenced=pad.sport==='tennis' || pad.sport==='pickleball';
-    pad.fenceColour=hashPoint(pad.frame.x,pad.frame.z,3)%3?'black':'galv';
+    pad.fenceColour=hashString(`fence ${pad.id}`)%3?'black':'galv';
     pad.gateSide=gateSide(tile,pad.frame);
-    pad.scheme=hashPoint(pad.frame.x,pad.frame.z,5)%2?8:9;
+    pad.scheme=hashString(`scheme ${pad.id}`)%2?8:9;
     done.push(pad);
   }
   // One complex, one paint: neighbouring pads of a sport follow the largest.
@@ -168,6 +171,7 @@ export function readCourts(tile,pitches) {
     if (lead!==pad) pad.lead=lead;
   }
   for (const pad of done) if (pad.lead) {const {inner,outer,plain,fenceColour}=pad.lead;Object.assign(pad,{inner,outer,plain,fenceColour});}
+  for (const pad of done) decide(tile,'court',pad.id,[pad.sport,pad.courts.length,pad.plain?'one':'two',pad.outer?.cls,pad.inner?.cls,pad.fenceColour].join());
   return done;
 }
 

@@ -79,12 +79,18 @@ The ground stage runs first and adds, for every later generator:
 ```
 tile.height(x,z)     finished ground height (graded roads, pads); use this, not rawHeight
 tile.surfaceAt(x,z)  'road'|'curb'|'sidewalk'|'driveway'|'parking'|'path'|'water'|'building'|'ground'
+                     or, where no map outlines it but the pictures show it: 'hard' (paved), 'gravel', 'dirt'
 tile.clearance(x,z)  signed distance in metres to the nearest pavement edge (positive = on open ground), capped at 12
 tile.network         {edges, nodes, lanes}  drivable graph in world metres (below)
 tile.lidar           null, or {canopies:[{x,z,ground,height,radius}], roofs:{[buildingId]:{eave,ridge,planes:[...]}}}
 ```
 
 Kits developed before the ground stage lands can stub `height = rawHeight` and `surfaceAt = ()=>'ground'`.
+
+One feature, one decision: `tile.evidence` (`src/world/feature-evidence.js`) reads a whole polygon or line on a lattice fixed to the
+world, the same in every tile that touches it; `tile.evidence.tone(x,z)` and `groundToneOf(tile.imagery)` are smooth fields of position
+that replace any statistic of a tile's own window. `decide(tile,kind,id,value)` records a choice so `tools/look/seams.mjs` can compare
+tiles. A photograph block is settled once for all workers (`src/data/imagery-store.js`).
 
 ## Packets
 
@@ -97,6 +103,34 @@ export function generateX(tile) -> {meshes:[MeshPacket], instances:[InstancePack
 Each kit ships `materials.js` (main thread) exporting `createXMaterials({textures,env,uniforms})` -> `{[materialName]: THREE.Material}`
 and, for instanced kinds, `createXPrototypes()` -> `{[kind]: {lods:[{distance, parts:[{geometry, material, castShadow}]}]}}`.
 Shader injections use `onBeforeCompile` with a stable `customProgramCacheKey`.
+
+## Streaming
+
+- `world/arrival.js` `etaOf(box,player)`: seconds until a piece of ground matters. Tiles, network requests, worker turns and installs are
+  all ordered by it, so what is approached is what is worked on. `world/scheduler.js` (pure) decides what to make, where, and what to give up.
+- `data/net.js`: workers ask for survey data with `netFetch(url,{signal,geo,rank,limit,keep})`, never `fetch`. One network worker sends in
+  order of arrival, shares identical requests, limits connections per service, rests services that fail, and keeps what cannot change.
+- Scouts: raw sources for the country ahead (maps, elevation sheets, photographs) are sent for about 35 s before it is reached.
+- A tile worker computes one tile at a time in pieces (`world/turns.js`); `groundSteps` yields between its pieces. A more urgent tile runs first.
+- At speed, a source that has not come shortly before its ground is reached is given up for the next best (`data/hurry.js`), once for all tiles.
+- Where a tile is not made yet the horizon patch answers for ground (`provisional:true`) and for buildings (`provisional` prisms).
+- A source that did not answer is unknown, never empty. Reads are whole or they throw; the tile waits and is tried again. After 45 s it is made of
+  what is known, marked `degraded`, and made again once it is out of sight. Which source is used follows from what is published, never from
+  which answered first: `node tools/look/same.mjs` loads a place several times from cold and lists every decision that differs.
+- A service asked for 25 s without one answer is down (`Health` in net-queue.js): who waits for it is told at once, one request goes to see every 6 s,
+  and tiles that failed, or are flown at, are made without it. Slow or fitful services are never down.
+- Measure with `node tools/look/route.mjs` (real sockets, an emulated line, cold caches). Numbers to keep: no route tile late at 58 m/s, half of
+  the tiles standing 600 m ahead.
+
+## Memory and frames
+
+- A worker's caches are bounded by weight (`data/keep.js`); what the map says stays in the map tile's bytes until asked for (`data/mvt-tags.js`).
+- Close detail (`packet.fade`) travels and rests folded (`core/fold.js`) and is brought out by distance (`world/near.js`): neither the page nor the
+  card holds detail that cannot be seen. Arrays of the far country and its textures are let go once the card has them; a lost context reopens the place.
+- The shelf of tiles lately left is bounded by weight. A tile's buffers go to the card over several frames before it is put in (`World.stage`).
+- Before play every program is linked AND drawn once, shadow variants too (`render/warm.js`). Nothing may make a material on first use.
+- Instanced casters are sorted so that each shadow map is given only its own (`render/cascades.js`); parked cars are kept by the cell.
+- Measure: `tools/look/memory.mjs` (who holds what), `frames.mjs` (what long frames are made of), `views.mjs` (draws and triangles by kind, same view, several builds).
 
 ## World (main thread)
 

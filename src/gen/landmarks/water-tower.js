@@ -1,18 +1,20 @@
 // Assemble: water towers. Every part comes from the recipe's height, radius and bow.
 import {lathe,strut,dome} from './shapes.js';
 import {box,polygon,post} from '../buildings/mesh.js';
-import {layoutText} from '../buildings/glyphs.js';
-import {FINISH,scale,luminance,mix} from '../buildings/style.js';
+import {letterTank} from './tank-name.js';
+import {FINISH,scale,mix} from '../buildings/style.js';
 
 const PAINT=[FINISH.paint,0],METAL=[FINISH.metal,0],CONCRETE=[FINISH.concrete,0];
 
-export function buildWaterTower(sink,r,x,z,ground,heightAt) {
+/** face: angle the name looks toward. */
+export function buildWaterTower(sink,r,x,z,ground,heightAt,face=r.seed%7*.4) {
   const b=sink.buf('bldgTrim'),thin=sink.buf('bldgTrim','all',false),{radius:R,height:H,colour:c}=r,top=ground+H,n=R>9?36:26,low=ground-.8;
   const rim=top-r.bow,shade=scale(c,.93);
-  let bowl=rim-r.belly;
+  let bowl=rim-r.belly,tank=null;
   if (r.type==='standpipe') {
     const shoulder=top-Math.min(r.bow,R*.35);
     lathe(b,x,z,[[R,low],[R,shoulder],...dome(R,shoulder,top-shoulder,5).slice(1)],n,c,PAINT);
+    tank=[[R,Math.max(ground+H*.45,shoulder-R*1.3)],[R,shoulder],...dome(R,shoulder,top-shoulder,5).slice(1)];
     for (let y=ground+7;y<shoulder-1;y+=7) post(thin,x,z,y,y+.12,R+.04,R+.04,n,shade,PAINT,false);
     ladder(thin,x,z,R,ground,shoulder,shade,r.seed);
     sink.colliders.push({type:'cylinder',x,z,r:R,y0:low,y1:top,kind:'building',material:'metal'});
@@ -22,7 +24,9 @@ export function buildWaterTower(sink,r,x,z,ground,heightAt) {
     bowl=rim-band-r.belly;
     const under=[];
     for (let k=0;k<=6;k++) {const t=k/6*Math.PI/2;under.push([R*Math.sin(t),rim-band-r.belly*Math.cos(t)]);}
-    lathe(b,x,z,[...under,[R,rim],...dome(R,rim,r.bow,7).slice(1)],n,c,PAINT);
+    // The name stands above the walk.
+    tank=[[R,rim-band],[R,rim],...dome(R,rim,r.bow,7).slice(1)];
+    lathe(b,x,z,[...under,...tank.slice(1)],n,c,PAINT);
     legs(sink,b,thin,r,x,z,ground,rim-band,bowl,heightAt);
     catwalk(thin,x,z,R,rim-band-.1,n,shade);
     sink.colliders.push({type:'cylinder',x,z,r:R,y0:bowl+r.belly*.3,y1:top-r.bow*.2,kind:'building',material:'metal'});
@@ -34,9 +38,13 @@ export function buildWaterTower(sink,r,x,z,ground,heightAt) {
     if (!pedestal) {
       const flutes=R>8?Math.round(s*2.6):0;
       lathe(b,x,z,[[s,low],[s,bowl]],flutes?flutes*6:n,mix(c,[.5,.5,.48],.08),flutes?PAINT:CONCRETE,{flutes,depth:flutes?.035:0});
-      lathe(b,x,z,[[s*.98,bowl-.05],[s*1.05,bowl+.1],...curve(s*1.1,R,bowl+.2,rim-R*.12,5),[R,rim],...dome(R,rim,r.bow,7).slice(1)],n,c,PAINT);
+      tank=[[s*.98,bowl-.05],[s*1.05,bowl+.1],...curve(s*1.1,R,bowl+.2,rim-R*.12,5),[R,rim],...dome(R,rim,r.bow,7).slice(1)];
+      lathe(b,x,z,tank,n,c,PAINT);
       if (R>8) door(thin,x,z,s*1.03,ground,r.seed,[.12,.13,.14],3.6,4.2);
-    } else lathe(b,x,z,[...profile,...dome(R,rim,r.bow,8).slice(1)],n,c,PAINT);
+    } else {
+      tank=[...profile,...dome(R,rim,r.bow,8).slice(1)];
+      lathe(b,x,z,tank,n,c,PAINT);
+    }
     if (pedestal) door(thin,x,z,bell*1.005,ground,r.seed,[.12,.13,.14],1,2.1);
     sink.colliders.push({type:'cylinder',x,z,r:s*1.05,y0:low,y1:bowl,kind:'building',material:pedestal?'metal':'concrete'},{type:'cylinder',x,z,r:R,y0:bowl+(rim-bowl)*.35,y1:top-r.bow*.2,kind:'building',material:'metal'});
   }
@@ -46,7 +54,7 @@ export function buildWaterTower(sink,r,x,z,ground,heightAt) {
   for (let k=0;k<12;k++) {const a=k/12*Math.PI*2,e=(k+1)/12*Math.PI*2;strut(thin,P(a,rr,crown-.1),P(a,rr,crown+1.05),.025,shade,METAL);strut(thin,P(a,rr,crown+1.05),P(e,rr,crown+1.05),.025,shade,METAL);}
   post(b,x+.8,z,top-.2,top+1.5,.04,.04,6,[.3,.3,.3],METAL);
   post(thin,x+.8,z,top+1.5,top+1.85,.16,.13,8,[.75,.02,.015],[FINISH.lamp,0]);
-  if (r.text) lettering(sink,r,x,z,rim-(r.type==='legs'?0:r.belly*.06),R);
+  if (r.text && tank) letterTank(sink,r,x,z,tank,face);
 }
 /** Bulging underside from a neck out to the rim. */
 function curve(r0,R,y0,y1,n) {
@@ -97,16 +105,4 @@ function ladder(b,x,z,R,y0,y1,c,seed) {
 function door(b,x,z,R,ground,seed,c,w,h) {
   const a=seed%6,nx=Math.cos(a),nz=Math.sin(a),F=(s,y,o)=>[x+nx*(R+o)+nz*s,y,z+nz*(R+o)-nx*s];
   box(b,F,-w/2,w/2,ground-.2,ground+h,-.5,.12,c,METAL,'b');
-}
-/** Plain capitals wrapped round the tank, twice, facing opposite ways. */
-function lettering(sink,r,x,z,y,R) {
-  const b=sink.buf('bldgSign','all',false),t=layoutText(r.text),h=Math.min(R*.42,R*2.1/Math.max(1,t.width)),ink=luminance(r.colour)>.25?[.03,.05,.12]:[.85,.85,.82],o=R*1.004+.03;
-  for (const face of [0,Math.PI]) {
-    const at=(u,v)=>{
-      // Right-hand reading from outside: x grows against the angle.
-      const a=face+(r.seed%7)*.4-(u-t.width/2)*h/o,bend=Math.sqrt(Math.max(.2,1-((v*h)/Math.max(R*.8,r.bow*1.6))**2));
-      return [x+Math.cos(a)*o*bend,y+(v-.5)*h,z+Math.sin(a)*o*bend];
-    };
-    for (const q of t.quads) polygon(b,[at(q.x0,q.y0),at(q.x1,q.y0),at(q.x1,q.y1),at(q.x0,q.y1)],ink,(_,i)=>[[q.u0,q.v0],[q.u1,q.v0],[q.u1,q.v1],[q.u0,q.v1]][i]);
-  }
 }

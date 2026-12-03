@@ -4,6 +4,7 @@
 // Layer 3: RG offset to the nearest trunk (1/32 m), B ring (kind*51 + radius in 5 cm steps, 0 = none), A signed distance into a bed.
 import {hashPoint} from '../../core/rng.js';
 
+const MARGIN=4;                 // the cover reaches this far past its tile (gen/ground/index.js)
 const PAD_FADE=.8;              // rings fade out this close to the tile edge, so neighbours always meet
 export const RING={grass:1,dirt:2,litter:3,needles:4,mulch:5};
 export const BED_REACH=1.5;     // metres of signed distance kept either side of a bed's edge
@@ -53,7 +54,9 @@ function paintBeds(beds,layer,{size,w,n,cell}) {
     const k0=Math.max(0,Math.floor((box[0]-BED_REACH-w)/cell)),k1=Math.min(size-1,Math.ceil((box[2]+BED_REACH-w)/cell));
     const r0=Math.max(0,Math.floor((box[1]-BED_REACH-n)/cell)),r1=Math.min(size-1,Math.ceil((box[3]+BED_REACH-n)/cell));
     for (let r=r0;r<=r1;r++) for (let k=k0;k<=k1;k++) {
-      const d=distance(w+(k+.5)*cell,n+(r+.5)*cell),o=(r*size+k)*4+3;
+      // A bed ends, gently bowed, before an edge it cannot cross.
+      const x=w+(k+.5)*cell,z=n+(r+.5)*cell,room=Math.min(k+.5-MARGIN/cell,r+.5-MARGIN/cell,size-MARGIN/cell-k-.5,size-MARGIN/cell-r-.5)*cell-.35-.25*Math.sin((x+z)*1.3);
+      const d=Math.min(distance(x,z),room),o=(r*size+k)*4+3;
       const v=Math.round(Math.max(0,Math.min(1,(d+BED_REACH)/(2*BED_REACH)))*255);
       if (v>layer[o]) layer[o]=v;
     }
@@ -88,8 +91,10 @@ export function ringDistance(ring,x,z) {
 function paintRings(trees,rings,layer,{size,w,n,cell}) {
   const nearest=new Float32Array(size*size).fill(Infinity);
   trees.forEach((t,i)=>{
-    const ring=rings[i];
-    if (!ring) return;
+    // Only this tile draws its trees' rings: one that would cross the edge is drawn small enough to stay whole.
+    const room=Math.min(t.x-w-MARGIN,t.z-n-MARGIN,w+size*cell-MARGIN-t.x,n+size*cell-MARGIN-t.z)-PAD_FADE;
+    const ring=rings[i] && {...rings[i],r:Math.min(rings[i].r,room)};
+    if (!ring || ring.r<.2) return;
     const reach=Math.min(3.8,ring.r+1.6);
     for (let r=Math.max(0,Math.floor((t.z-reach-n)/cell));r<=Math.min(size-1,Math.floor((t.z+reach-n)/cell));r++)
       for (let k=Math.max(0,Math.floor((t.x-reach-w)/cell));k<=Math.min(size-1,Math.floor((t.x+reach-w)/cell));k++) {

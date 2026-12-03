@@ -112,6 +112,19 @@ export function readingStretch(points) {
   return total<240?points:slice(points,total/2-120,total/2+120);
 }
 
+/** A street the map calls under construction: is there pavement along it to be seen? */
+function pavedAlong(road,imagery) {
+  let paved=0,n=0;
+  for (const p of samples(readingStretch(road.read ?? road.points),9)) for (const o of [-2.2,0,2.2]) {
+    const v=imagery.ndvi(p.x-p.dz*o,p.z+p.dx*o);
+    if (v==null) continue;
+    n++;
+    // Broken ground counts: it is grass that says no street lies here.
+    if (v<.19) paved++;
+  }
+  return !n || paved>n*.55;
+}
+
 // A segment's cross-section depends on the segment alone, so tiles built by
 // different workers, in any order, agree about it.
 function sectionFor(road,imagery,buildings,roads=[]) {
@@ -126,8 +139,20 @@ const known=road=>(!road.read || road.read===road.points) && lengthOf(road.point
 export function readRoads(roads,box) {
   if (!box) return new Set(roads);
   const near=r=>r.box[0]<box[2]+40 && r.box[2]>box[0]-40 && r.box[1]<box[3]+40 && r.box[3]>box[1]-40,out=new Set(roads.filter(near)),spans=new Set();
-  for (const r of out) if (r.bridge) for (const j of r.joints ?? []) spans.add(j.key);
-  if (spans.size) for (const r of roads) if (r.joints?.some(j=>spans.has(j.key))) out.add(r);
+  const queue=[...out].filter(r=>r.bridge);
+  if (!queue.length) return out;
+  const at=new Map();
+  for (const r of roads) for (const j of r.joints ?? []) {if (!at.has(j.key)) at.set(j.key,[]);at.get(j.key).push(r);}
+  // A deck mapped in several pieces is followed to the streets at both its ends.
+  while (queue.length) {
+    const e=queue.pop();
+    for (const j of e.joints ?? []) for (const r of at.get(j.key)) {
+      if (out.has(r)) {if (r.bridge && !spans.has(r)) {spans.add(r);if (r!==e) queue.push(r);}continue;}
+      if (r.cls!==e.cls && r.bridge) continue;
+      out.add(r);
+      if (r.bridge) {spans.add(r);queue.push(r);}
+    }
+  }
   return out;
 }
 
@@ -165,8 +190,9 @@ const radiusOf=piece=>piece.service==='driveway'?5:piece.cls==='service'?8:piece
 
 /** roads: loaded with a generous window. Returns {nodes:Map, edges:[]} */
 export function buildNetwork(roads,imagery,buildings=[],box=null) {
-  const usable=dropShadows(roads).map(road=>({...road,section:null}));
+  let usable=dropShadows(roads).map(road=>({...road,section:null}));
   const read=readRoads(usable,box);
+  if (imagery) usable=usable.filter(road=>!road.construction || !read.has(road) || pavedAlong(road,imagery));
   for (const road of usable) {
     // Widths are read where they can be seen from here; further roads only shape the network.
     const seen=read.has(road);
@@ -195,11 +221,15 @@ export function buildNetwork(roads,imagery,buildings=[],box=null) {
   let pieces=[];
   for (const road of usable) {
     const at=i=>road.names[i]?places.get(road.names[i]).p:road.points[i],last=road.points.length-1;
-    let run=[at(0)],from=road.names[0];
+    let run=[at(0)],from=road.names[0],start=0;
+    // Where each piece lies on its whole mapped segment.
+    const span=(road.to ?? 1)-(road.from ?? 0) || 1,total=lengthOf(road.points)/span,first=(road.from ?? 0)*total;
     for (let i=1;i<=last;i++) {
       run.push(at(i));
       if (i===last || road.names[i] && uses.get(road.names[i])>1) {
-        if (lengthOf(run)>.3) pieces.push({...road,points:run,from,to:road.names[i]});
+        const mapped=lengthOf(run);
+        if (mapped>.3) pieces.push({...road,points:run,from,to:road.names[i],phase:{at:first+start,mapped,total}});
+        start+=mapped;
         run=[at(i)];from=road.names[i];
       }
     }
@@ -234,7 +264,9 @@ export function buildNetwork(roads,imagery,buildings=[],box=null) {
       name:piece.name,oneway:Boolean(piece.oneway),bridge:Boolean(piece.bridge),level:piece.level ?? 0,surface:piece.surface,width:piece.width,osm:piece.osm,
       points,length:lengthOf(points),box:boxOf(points)};
     if (piece.passage) edge.passage=true;
+    if (piece.routes) Object.assign(edge,{routes:piece.routes,leads:piece.leads});
     Object.assign(edge,piece.section);
+    edge.phase={at:piece.phase.at+(flip?piece.phase.mapped:0),dir:flip?-1:1,scale:piece.phase.mapped/(edge.length || 1),total:piece.phase.total};
     if (piece.speed) edge.speed=Math.max(2.5,Math.min(34,piece.speed));
     edges.push(edge);
     named.add(`${a.key}>${b.key}`);
@@ -244,14 +276,49 @@ export function buildNetwork(roads,imagery,buildings=[],box=null) {
   // A deck carries the street that runs onto it: the wider of the two it joins.
   for (const edge of edges) {
     if (!edge.bridge) continue;
-    const on=[edge.a,edge.b].flatMap(n=>n.edges).map(q=>q.edge).filter(o=>!o.bridge && o.cls===edge.cls && o.link===edge.link && o.oneway===edge.oneway);
+    const on=abutting(edge);
     if (!on.length) continue;
     const {half,lanes,centre,laneWidth,curbed,freeway}=on.reduce((p,q)=>q.half>p.half?q:p);
     Object.assign(edge,{half,lanes,centre,laneWidth,curbed,freeway});
   }
+  evenWidths(edges);
   alignGores(nodes);
   for (const edge of edges) for (const end of ['a','b']) edge[end==='a'?'trimA':'trimB']=trim(edge,end);
   return {nodes,edges};
+}
+
+/** The streets that run onto a bridge at either end, past the other pieces it is mapped in. */
+function abutting(edge) {
+  const out=[],kin=o=>o.cls===edge.cls && o.link===edge.link && o.oneway===edge.oneway,seen=new Set([edge]),queue=[edge];
+  while (queue.length && seen.size<24) {
+    const e=queue.shift();
+    for (const n of [e.a,e.b]) for (const {edge:o} of n.edges) {
+      if (!kin(o) || seen.has(o)) continue;
+      seen.add(o);
+      if (o.bridge) queue.push(o);else out.push(o);
+    }
+  }
+  return out;
+}
+const SECTION=['half','lanes','centre','laneWidth','curbed','freeway','rural'],SHORT=90;
+/** A short piece of a street is as wide as the longer piece it continues: it says too little about itself. */
+function evenWidths(edges) {
+  const takes=[];
+  for (const edge of edges) {
+    if (edge.length>SHORT || isMinor(edge) || edge.bridge || edge.width || edge.roundabout) continue;
+    let best=null;
+    for (const node of [edge.a,edge.b]) {
+      const on=node.edges.filter(q=>q.edge!==edge && !isMinor(q.edge) && q.edge.cls===edge.cls && q.edge.link===edge.link && q.edge.oneway===edge.oneway);
+      for (const {edge:o} of on) if (o.length>edge.length && (!edge.oneway || (o.a===node)!==(edge.a===node)) && straight(edge,o,node) && (!best || o.length>best.length+.01 || Math.abs(o.length-best.length)<=.01 && o.id<best.id)) best=o;
+    }
+    if (best && best.half!==edge.half) takes.push([edge,Object.fromEntries(SECTION.map(k=>[k,best[k]]))]);
+  }
+  // Read from what was measured, not from what was taken: an answer depends on neighbours alone.
+  for (const [edge,section] of takes) Object.assign(edge,section);
+}
+function straight(a,b,node) {
+  const u=heading(a,a.a===node?'a':'b'),v=heading(b,b.a===node?'a':'b');
+  return u[0]*v[0]+u[1]*v[1]<-.8;
 }
 
 const boxOf=points=>points.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);

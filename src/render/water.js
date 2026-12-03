@@ -45,7 +45,7 @@ varying vec3 vGround;
 #ifndef FAR_WATER
 varying vec4 vBody,vMotion,vRimA,vRimB;
 #endif
-varying vec3 vTone;
+varying vec4 vTone;
 uniform float time;
 uniform sampler2D waves;
 #ifdef WATER_MIRROR
@@ -53,15 +53,17 @@ uniform sampler2D mirror;uniform mat4 mirrorMatrix;uniform float mirrorY,mirrorO
 #endif
 // Blue, green, brown; each paler where the water carries silt.
 vec3 wTone(vec2 t){
-  vec3 c=t.x<1.?mix(vec3(.011,.034,.046),vec3(.022,.054,.040),t.x):mix(vec3(.022,.054,.040),vec3(.060,.054,.031),t.x-1.);
+  vec3 c=t.x<1.?mix(vec3(.011,.034,.046),vec3(.026,.050,.037),t.x):mix(vec3(.026,.050,.037),vec3(.060,.054,.031),t.x-1.);
   return c*mix(.5,2.3,t.y);
 }
 const float wExtinct[10]=${list('float',EXTINCT)};
 const float wWind[10]=${list('float',WIND)};
-vec4 wBody,wMove;float wSlack,wFoam,wSpread,wMat,wFine;
+vec4 wBody,wMove;vec2 wLeaf=vec2(.5);float wSlack,wFoam,wSpread,wMat,wFine;
 // One explicit level for every lookup, so a layer that cannot be seen can be skipped outright.
 vec4 wT(vec2 uv,float scale){return textureLod(waves,uv,max(0.,wFine-log2(scale)));}
 vec2 wSlope;
+float wHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float wNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(wHash(i),wHash(i+vec2(1,0)),f.x),mix(wHash(i+vec2(0,1)),wHash(i+vec2(1,1)),f.x),f.y);}
 vec2 wRot(vec2 p,float c,float s){return vec2(p.x*c-p.y*s,p.x*s+p.y*c);}
 vec2 wLayer(vec2 p,float scale,vec2 drift){return (wT(p/scale+drift*time,scale).xy*2.-1.)*3.2;}
 // Two phases of the same pattern carried by the current, cross-faded, so it streams without stretching.
@@ -86,7 +88,7 @@ const WAVES=/* glsl */`
   {
     float range=length(vViewPosition);
     #ifdef FAR_WATER
-      wBody=vec4(9.,-60.,2.,1.);wMove=vec4(0.);
+      wBody=vec4(9.,-60.,floor(vTone.w*255.+.5),1.);wMove=vec4(0.);
     #else
       wBody=vBody;wMove=vMotion;
     #endif
@@ -138,14 +140,21 @@ const WAVES=/* glsl */`
         s+=clamp(grad,-1.2,1.2)*beach*zone*(smoothstep(.0,.06,crest)-smoothstep(.86,1.,crest)*.6-.12)*.16;
       }
     }
-    if (wMove.z>.01) wFoam=max(wFoam,wMove.z*smoothstep(.44,.6,wLace(p,flow)+wMove.z*.14)*mix(1.,.72,smoothstep(120.,420.,range)));
+    if (wMove.z>.01) wFoam=max(wFoam,min(.8,wMove.z)*smoothstep(.47,.7,wLace(p,flow)+wMove.z*.07)*mix(1.,.6,smoothstep(120.,420.,range)));
     #endif
     // A breath of foam where waves lap an open shore.
     if (wBody.x<.3 && near>0.) wFoam=max(wFoam,near*.55*amp*smoothstep(.4,.9,wBody.w)*smoothstep(.17,.02,abs(wBody.x-.05-.035*sin(time*1.3+gust*21.)))*smoothstep(.46,.62,wT(p/1.3+time*.03,1.3).z));
-    // Floating plants: patches that thicken into a mat and lie still.
-    if (vTone.z>.02) {
-      float speck=wT(p/1.1,1.1).z*.45+wT(wRot(p,.6,.8)/7.7,7.7).z*.55;
-      wMat=smoothstep(.62,.5,speck+(.5-vTone.z)*.62)*smoothstep(.04,.25,vTone.z);
+    // Floating plants: rafts with ragged rims that fray into specks and lie still. The outline comes from noise at four
+    // unrelated scales, so neither the mesh nor the reading shows; each scale settles to its mean with distance.
+    if (vTone.z>.012) {
+      float broad=wNoise(p*.031)*.5+wNoise(p*.083+7.)*.32+wNoise(p*.21+3.)*.18,fray=mix(.5,wNoise(p*.74+11.)*.6+wNoise(p*2.1)*.4,1.-smoothstep(.2,1.2,px));
+      float speck=px<.3?mix(wNoise(p*7.3+5.)*.55+wNoise(p*19.)*.45,.5,smoothstep(.03,.3,px)):.5;
+      float field=vTone.z+(broad-.5)*1.15+(fray-.5)*.42,soft=.05+.2*smoothstep(.15,2.5,px);
+      float raft=smoothstep(.5-soft,.5+soft,field+(speck-.5)*.2);
+      // Loose leaves round the rafts.
+      float loose=smoothstep(.22,.5,field)*smoothstep(.6,.72,speck)*(1.-smoothstep(.04,.25,px));
+      wMat=max(raft*mix(.8,1.,smoothstep(.3,.62,speck)),loose*.75)*smoothstep(.012,.1,vTone.z);
+      wLeaf=vec2(speck,broad*.6+fray*.4);
       s*=1.-wMat*.9;
     }
     #endif
@@ -163,10 +172,11 @@ const WAVES=/* glsl */`
       tone=mix(tone,tone*1.5+vec3(.012,.022,.016),(1.-smoothstep(.2,2.4,body))*step(0.,body)*(code==2 || code>5?1.:.2));
       if (code==7) tone=mix(tone,vec3(.05,.085,.072),smoothstep(60.,4.,off)*.6);
       tone*=mix(.86,1.12,gust);
-      if (wMat>0.) tone=mix(tone,mix(vec3(.10,.15,.04),vec3(.17,.21,.07),wT(p/.47,.47).z),wMat);
+      if (wMat>0.) tone=mix(tone,mix(mix(vec3(.07,.112,.028),vec3(.128,.172,.045),smoothstep(.3,.7,wLeaf.x)),vec3(.145,.145,.06),smoothstep(.5,.72,wLeaf.y)*.55),wMat);
       diffuseColor.rgb=mix(tone,vec3(.74,.77,.78),wFoam);
     #else
-      diffuseColor.rgb=wTone(vTone.xy)*mix(.86,1.12,gust);
+      // Far out the sky is nearly all that is seen of it: every water takes one colour before the outer ring, which knows none, begins.
+      diffuseColor.rgb=mix(wTone(mix(vTone.xy,vec2(.5,.2),smoothstep(700.,2700.,range)))*mix(.86,1.12,gust),vec3(.098,.145,.04),vTone.z*.5);
     #endif
   }
 `;
@@ -286,10 +296,10 @@ export function createWaterMaterial(time,{far=false,deep=false,mirror=false}={})
       attribute vec4 aBody,aMotion,aRimA,aRimB;
       varying vec4 vBody,vMotion,vRimA,vRimB;
       #endif
-      attribute vec4 aTone;varying vec3 vTone;`)
+      attribute vec4 aTone;varying vec4 vTone;`)
       .replace('#include <worldpos_vertex>',`#include <worldpos_vertex>
       vGround=(modelMatrix*vec4(transformed,1.)).xyz;
-      vTone=vec3(aTone.x*2.,aTone.y,aTone.z);
+      vTone=vec4(aTone.x*2.,aTone.yzw);
       #ifndef FAR_WATER
       vBody=aBody;vMotion=aMotion;vRimA=aRimA;vRimB=aRimB;
       #endif`);

@@ -1,7 +1,9 @@
 // Global shader changes, applied once before any material compiles:
 //  - one sun drawn through three texel-stable shadow cascades
 //  - haze in linear light whose colour follows the sky in that direction
+//  - lamps after dark, read from one map (light-field.js)
 import {ShaderChunk} from 'three';
+import {LAMP_LIGHT} from './light-field.js';
 
 const CASCADES=/* glsl */`
 #if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
@@ -49,8 +51,9 @@ const CASCADE_PARS=/* glsl */`
 `;
 
 /**
- * Haze colours are per frame, not compiled in: fogColor is the horizon away from the sun, and the
- * ambient light uniform, which lights nothing here, carries the horizon toward it.
+ * Haze colours are per frame, not compiled in: fogColor is the horizon away from the sun, the ambient light uniform, which
+ * lights nothing here, carries the horizon toward it, and two strengthless lights carry the sky a little above both. The sun's
+ * own bearing rides along: after sunset the light in the scene is the moon's, and the glow must stay in the west.
  */
 export function installChunks() {
   if (ShaderChunk.userInstalled) return;
@@ -64,8 +67,18 @@ export function installChunks() {
   // Ambient diffuse comes from one spherical-harmonics probe; the environment map
   // is only for reflections. Cheaper, smooth, and identical for every material.
   ShaderChunk.lights_fragment_begin=ShaderChunk.lights_fragment_begin.replace('vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );','vec3 irradiance = vec3( 0.0 );');
-  ShaderChunk.lights_pars_begin+='\n#define HAS_SUN\n';
+  ShaderChunk.lights_pars_begin+=`\n#define HAS_SUN\n${LAMP_LIGHT}`;
+  // Those lights are no lights: their loop gives way to the lamps.
+  const area=ShaderChunk.lights_fragment_begin.indexOf('#if ( NUM_RECT_AREA_LIGHTS > 0 )'),after=ShaderChunk.lights_fragment_begin.indexOf('#if defined( RE_IndirectDiffuse )');
+  ShaderChunk.lights_fragment_begin=ShaderChunk.lights_fragment_begin.slice(0,area)+`
+#if NUM_RECT_AREA_LIGHTS > 3 && defined( RE_Direct )
+  if ( rectAreaLights[ 3 ].color.x > 0.0 ) reflectedLight.directDiffuse += lampLight( geometryPosition, geometryNormal ) * BRDF_Lambert( material.diffuseColor );
+#endif
+`+ShaderChunk.lights_fragment_begin.slice(after);
   ShaderChunk.lights_fragment_maps=ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );','');
+
+  // The film curve washes colour out of the middle; what it took is given back where colour is weak, in every tier alike. An eye wide open sees little colour in the dark, and that blue.
+  ShaderChunk.tonemapping_pars_fragment=ShaderChunk.tonemapping_pars_fragment.replace('color = ACESOutputMat * color;','color = ACESOutputMat * color; { float most = max( color.r, max( color.g, color.b ) ), least = min( color.r, min( color.g, color.b ) ); color = mix( vec3( dot( color, vec3( .2126, .7152, .0722 ) ) ), color, 1.26 - .26 * clamp( ( most - least ) / max( most, 1e-3 ), 0.0, 1.0 ) ); color = mix( color, dot( color, vec3( .2126, .7152, .0722 ) ) * vec3( .76, .95, 1.62 ), .42 * smoothstep( 1.25, 1.7, toneMappingExposure ) * ( 1.0 - smoothstep( .03, .3, most ) ) ); }');
 
   ShaderChunk.fog_pars_vertex='\n#ifdef USE_FOG\n varying vec3 vHaze;\n#endif\n';
   ShaderChunk.fog_vertex='\n#ifdef USE_FOG\n vHaze = mvPosition.xyz;\n#endif\n';
@@ -74,27 +87,30 @@ export function installChunks() {
   varying vec3 vHaze;
   uniform vec3 fogColor;
   uniform float fogDensity;
-  vec3 hazeOver( vec3 colour, vec3 toward, vec2 sun ) {
+  // Air takes blue out of what lies behind it and puts the light of the sky in that direction in its place: far hills
+  // turn to the sky they stand before, never past it.
+  vec3 hazeOver( vec3 colour, vec3 toward, vec3 highAway, vec3 highToward, vec2 sun ) {
     float d = length( vHaze );
     vec3 dir = ( vec4( vHaze / max( d, 1e-4 ), 0.0 ) * viewMatrix ).xyz;
     // Extinction thins with height above the viewer, so flights look out over it.
     float climb = dir.y * d;
-    float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 420.0 ) ) * 420.0 / climb );
-    float amount = 1.0 - exp( -max( 0.0, thick ) );
+    float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 620.0 ) ) * 620.0 / climb );
+    // Where the drawn country ends the air closes over it.
+    vec3 through = exp( -max( 0.0, thick ) * vec3( .76, .98, 1.32 ) ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
     float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
-    vec3 haze = mix( fogColor, toward, facing * facing );
-    // Distance takes blue first, then pales.
-    return mix( colour, haze * mix( vec3( .74, .86, 1.0 ), vec3( 1.0 ), amount ), amount );
+    facing *= facing;
+    vec3 haze = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) );
+    return colour * through + haze * ( 1.0 - through );
   }
 #endif
 `;
   ShaderChunk.fog_fragment='';
   ShaderChunk.opaque_fragment+=`
 #ifdef USE_FOG
-  #if defined( HAS_SUN ) && NUM_DIR_LIGHTS > 0
-    gl_FragColor.rgb = hazeOver( gl_FragColor.rgb, ambientLightColor, ( vec4( directionalLights[ 0 ].direction, 0.0 ) * viewMatrix ).xz );
+  #if defined( HAS_SUN ) && NUM_DIR_LIGHTS > 0 && NUM_RECT_AREA_LIGHTS > 3
+    gl_FragColor.rgb = hazeOver( gl_FragColor.rgb, ambientLightColor, rectAreaLights[ 0 ].color, rectAreaLights[ 1 ].color, vec2( cos( rectAreaLights[ 3 ].color.z ), sin( rectAreaLights[ 3 ].color.z ) ) );
   #else
-    gl_FragColor.rgb = hazeOver( gl_FragColor.rgb, fogColor, vec2( 1.0, 0.0 ) );
+    gl_FragColor.rgb = hazeOver( gl_FragColor.rgb, fogColor, fogColor, fogColor, vec2( 1.0, 0.0 ) );
   #endif
 #endif
 `;

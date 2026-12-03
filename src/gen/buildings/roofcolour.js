@@ -1,10 +1,37 @@
 // Strong colour in a roof as seen from above. Evidence only: it picks palette entries.
 import {inside} from './poly.js';
 import {linear,nearest,ROOFS,rgb} from './palette.js';
+import {readEvidence} from '../ground/evidence.js';
 
 const COOL={2:['#3f5a4c','#2f6b4a','#6f8f7a'],3:['#3f5a4c','#5f8a8c','#55626b','#7c9bb8'],4:['#34599c','#4a6f9c','#55626b','#7c9bb8','#6a8fb0']};
 /** The painted metal nearest to a seen tint; a washed-out blue is still a blue. */
 export const paintOf=tint=>nearest(tint.cool?COOL[tint.hue].map(rgb):ROOFS.seam,tint.colour);
+
+// Roofs around are mostly grey: what they share is light, not paint. Gains per channel.
+const shades=new WeakMap();
+function castOf(tile,box) {
+  const im=tile.imagery,list=tile.vectors?.nearBuildings ?? [];
+  if (!shades.has(tile)) shades.set(tile,new Map());
+  const memo=shades.get(tile),cx=Math.round((box[0]+box[2])/128),cz=Math.round((box[1]+box[3])/128),key=`${cx},${cz}`;
+  if (memo.has(key)) return memo.get(key);
+  const x0=cx*64,z0=cz*64,rows=[],c=[0,0,0];
+  for (const b of list) {
+    const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2;
+    if (b.part || b.area<55 || Math.hypot(x-x0,z-z0)>150) continue;
+    for (const [u,v] of [[-.22,-.22],[.22,.22],[-.22,.22],[.22,-.22]]) {
+      const px=x+(b.box[2]-b.box[0])*u,pz=z+(b.box[3]-b.box[1])*v,n=im.ndvi?.(px,pz);
+      if (n!=null && n>.16 || !im.color(px,pz,c)) continue;
+      const l=(c[0]+c[1]+c[2])/3;
+      if (l>35 && l<225) rows.push([c[0]/l,c[1]/l,c[2]/l]);
+    }
+  }
+  let out=[1,1,1];
+  if (rows.length>=40) {
+    out=[0,1,2].map(k=>{const s=rows.map(r=>r[k]).sort((a,b)=>a-b);return Math.max(.86,Math.min(1.16,1/s[s.length>>1]));});
+  }
+  memo.set(key,out);
+  return out;
+}
 
 /**
  * -> {share, colour (linear, of the strongly coloured part), clear} or null without imagery.
@@ -13,6 +40,8 @@ export const paintOf=tint=>nearest(tint.cool?COOL[tint.hue].map(rgb):ROOFS.seam,
 export function roofTint(tile,ring,box) {
   const im=tile.imagery;
   if (!im) return null;
+  // A picture's own cast is on every roof in it: pavement near by says how much.
+  const figures=im.ndvi?readEvidence(tile)?.stats((box[0]+box[2])/2,(box[1]+box[3])/2):null,cast=figures && figures.known!==false && figures.cast?figures.cast:[1,1,1],shade=castOf(tile,box),own=shade.some(v=>v!==1);
   const step=Math.max(.8,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/420)),c=[0,0,0],strong=new Map();
   let seen=0,all=0;
   for (let z=box[1]+step/2;z<box[3];z+=step) for (let x=box[0]+step/2;x<box[2];x+=step) {
@@ -21,12 +50,13 @@ export function roofTint(tile,ring,box) {
     const n=im.ndvi(x,z);
     if (n!==null && n>.16 || !im.color(x,z,c)) continue;
     seen++;
+    for (let k=0;k<3;k++) c[k]=Math.min(255,c[k]*(own?shade[k]:Math.sqrt(cast[k])));
     const m=Math.max(...c),d=m-Math.min(...c);
     if (d<24 || d<m*.13) continue;
     // Hue sextants, offset so that blue, red and green each fall inside one.
     const h=(((m===c[0]?(c[1]-c[2])/d:m===c[1]?2+(c[2]-c[0])/d:4+(c[0]-c[1])/d)*60+390)%360)/60|0,q=strong.get(h) ?? [0,0,0,0];
     // Weathered red and tan are ordinary; blue and green are paint even when the sun washes them out.
-    if ((h<2 || h>4) && (d<34 || d<m*.2)) continue;
+    if ((h<2 || h>4) && (d<34 || d<m*.2) || h>=2 && h<=4 && (d<27 || d<m*.19)) continue;
     q[0]+=c[0];q[1]+=c[1];q[2]+=c[2];q[3]++;
     strong.set(h,q);
   }

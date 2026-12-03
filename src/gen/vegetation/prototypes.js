@@ -25,6 +25,7 @@ function toGeometry(arrays) {
   g.setAttribute('position',new THREE.BufferAttribute(arrays.position,3));
   g.setAttribute('normal',new THREE.BufferAttribute(normal,4,true));
   g.setAttribute('uv',new THREE.BufferAttribute(arrays.uv,2));
+  g.setAttribute('vegRoot',new THREE.BufferAttribute(arrays.root,4));
   g.setAttribute('vegData',new THREE.BufferAttribute(arrays.data,4,false));
   g.setIndex(new THREE.BufferAttribute(arrays.index,1));
   return g;

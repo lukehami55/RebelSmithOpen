@@ -1,9 +1,10 @@
 // Railways: where each track lies, the even grade it keeps, and where streets cross it.
 // Every answer is local to a stretch of line, so adjoining tiles lay one track.
-import {dist,project,roundCorners,tidy} from '../../core/line.js';
+import {dist,project,roundCorners,samples,slice,tidy} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {crossings as meet} from '../roads/structures.js';
 import * as clip from '../ground/clip.js';
+import {overWater,wetTest} from './water.js';
 
 export const GAUGE={standard:1.435,narrow:1.067},HEAD=.17,BED=.42,TOE=2.7;
 const STEP=3,KERNEL=26,SIGMA=10,MARGIN=110;
@@ -28,6 +29,10 @@ function chain(pieces) {
     for (let i=0;i<far.length;i++) if (far[i]===b) far[i]=a;
     b.dead=true;
   }
+  const uses=new Map();
+  for (const c of list) if (!c.dead) for (const k of [c.from,c.to]) uses.set(k,(uses.get(k) ?? 0)+1);
+  // An end nothing else joins is where the track stops.
+  for (const c of list) c.loose=[uses.get(c.from)===1,uses.get(c.to)===1];
   return list.filter(c=>!c.dead && c.points.length>1);
 }
 
@@ -49,14 +54,20 @@ export function planRails(tile,network) {
   const {padded}=tile,box=padded.map((v,i)=>i<2?v-MARGIN:v+MARGIN),far=tile.far ?? tile.rawHeight;
   const pieces=(tile.vectors.rails ?? []).filter(r=>overlaps(r.box,box) && !/subway|monorail|funicular/.test(r.kind ?? ''));
   if (!pieces.length) return null;
-  const streets=network.edges.filter(e=>!e.bridge && e.service!=='driveway' && overlaps(e.box,box,e.half)),tracks=[],crossings=[];
-  for (const c of chain(pieces)) {
+  const streets=network.edges.filter(e=>!e.bridge && e.service!=='driveway' && overlaps(e.box,box,e.half)),tracks=[],crossings=[],bridges=[];
+  const wet=wetTest(tile.evidence?.around?.water ?? tile.vectors.water);
+  for (const mapped of chain(pieces)) {
+    const c=overWater(mapped,wet,([x,z])=>x>box[0] && x<box[2] && z>box[1] && z<box[3]);
+    if (!c) continue;
     const marks=c.points.map((p,i)=>({p,bridge:c.bridge[Math.min(i,c.bridge.length-1)] && (i===0 || c.bridge[i-1])}));
     const keep=new Set(marks.filter((m,i)=>i && i<marks.length-1 && c.bridge[i-1]!==c.bridge[i]).map(m=>m.p));
     const line=roundCorners(tidy(c.points,.45,p=>keep.has(p)),260,5);
     // Bridge stretches as distances along the raw line, found again on the smoothed one.
     const spans=[];
     c.bridge.forEach((b,i)=>{if (b) {const last=spans.at(-1);if (last && last.to===i) last.to=i+1;else spans.push({from:i,to:i+1});}});
+    // Each bridge whole, from bank to bank, whatever part of it lies here.
+    const whole=spans.map(({from,to})=>spanPath(line,c.points[from],c.points[to],far,c.kind)).filter(Boolean);
+    for (const path of whole) if (overlaps(path.box,box) && !bridges.some(b=>b.id===path.id)) bridges.push(path);
     for (const [a,b] of nearRuns(line,box)) {
       const run=line.slice(a,b+1),list=[];
       let s=0;
@@ -75,13 +86,15 @@ export function planRails(tile,network) {
         if (u.distance>6 || v.distance>6) continue;
         const [lo,hi]=u.s<v.s?[u.s,v.s]:[v.s,u.s];
         for (const p of list) if (p.s>=lo && p.s<=hi) p.bridge=true;
+        const path=whole.find(q=>project(q.line,list.find(p=>p.bridge && p.s>=lo)?.x ?? NaN,list.find(p=>p.bridge && p.s>=lo)?.z ?? NaN)?.distance<2);
+        if (path) for (const p of list) if (p.s>=lo && p.s<=hi) {const q=project(path.line,p.x,p.z);p.path=path;p.fix=path.y0+(path.y1-path.y0)*q.s/path.length;}
       }
-      const track={kind:c.kind,points:run,list,gauge:/narrow/.test(c.kind ?? '')?GAUGE.narrow:GAUGE.standard,box:run.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};
+      const track={kind:c.kind,points:run,list,loose:[a===0 && c.loose?.[0],b===line.length-1 && c.loose?.[1]],gauge:/narrow/.test(c.kind ?? '')?GAUGE.narrow:GAUGE.standard,box:run.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};
       profile(track,far);
       // A mapped bridge that hardly leaves the ground, with no street beneath, is a filled trestle.
       for (const span of stretches(list,p=>p.bridge)) {
         const high=Math.max(...span.map(p=>p.y-(far(p.x,p.z) ?? p.y)));
-        if (high<2.2 && !streets.some(e=>span.some(p=>p.x>e.box[0]-e.half && p.x<e.box[2]+e.half && p.z>e.box[1]-e.half && p.z<e.box[3]+e.half && project(e.points,p.x,p.z).distance<e.half+1))) for (const p of span) p.bridge=false;
+        if (high<2.2 && !(wet && span.some(p=>wet(p.x,p.z))) && !streets.some(e=>span.some(p=>p.x>e.box[0]-e.half && p.x<e.box[2]+e.half && p.z>e.box[1]-e.half && p.z<e.box[3]+e.half && project(e.points,p.x,p.z).distance<e.half+1))) for (const p of span) p.bridge=false;
       }
       for (const edge of streets) {
         if (!overlaps(edge.box,track.box,edge.half)) continue;
@@ -103,8 +116,29 @@ export function planRails(tile,network) {
   }
   if (!tracks.length) return null;
   const strips=tracks.flatMap(t=>stretches(t.list,p=>!p.bridge && !p.street).map(r=>clip.corridor(r.map(p=>[p.x,p.z]),TOE+.35)));
-  return {tracks,crossings:groupCrossings(crossings),region:clip.union(...strips),
+  // No ribbon of grass is left between beds that lie side by side.
+  return {tracks,bridges,crossings:groupCrossings(crossings),region:clip.offset(clip.offset(clip.union(...strips),1.1),-1.1),
     grade(out,lattice) {gradeTracks(out,lattice,tracks,streets);}};
+}
+
+/** One rail bridge from end to end, level between its banks: what gen/roads/spans.js plans for. */
+function spanPath(line,a,b,far,kind) {
+  const u=project(line,...a),v=project(line,...b);
+  if (!u || !v || Math.abs(u.s-v.s)<8) return null;
+  const [lo,hi]=u.s<v.s?[u.s,v.s]:[v.s,u.s],part=slice(line,lo,hi);
+  if (part.length<2) return null;
+  const at=(s,step)=>{
+    let sum=0,n=0;
+    for (const d of [4,7,10]) {const q=slice(line,Math.max(0,s+step*d-.1),s+step*d+.2)[0],h=q && far(q[0],q[1]);if (h!=null) {sum+=h;n++;}}
+    return n?sum/n:null;
+  };
+  let y0=at(lo,-1),y1=at(hi,1);
+  y0??=y1;y1??=y0;
+  if (y0==null) return null;
+  const list=samples(part,3),length=list.at(-1).s,key=p=>`${Math.round(p[0])},${Math.round(p[1])}`;
+  return {id:[key(a),key(b)].sort().join('>'),line:part,y0:y0+.04,y1:y1+.04,length,kind,rail:true,foot:false,left:2.85,right:2.85,
+    pts:list.map(p=>({...p,y:y0+.04+(y1-y0)*p.s/(length || 1),ground:far(p.x,p.z)})),
+    box:part.reduce((q,[x,z])=>[Math.min(q[0],x),Math.min(q[1],z),Math.max(q[2],x),Math.max(q[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};
 }
 
 const nearest=(list,s)=>{let best=0;for (let i=1;i<list.length;i++) if (Math.abs(list[i].s-s)<Math.abs(list[best].s-s)) best=i;return best;};
@@ -133,7 +167,7 @@ export function profile({list},far) {
     let j=i;
     while (j+1<list.length && list[j+1].bridge) j++;
     const before=Math.max(0,i-2),after=Math.min(list.length-1,j+2),a=raw[before] ?? raw[after],b=raw[after] ?? raw[before];
-    for (let k=before;k<=after;k++) raw[k]=a+(b-a)*(list[k].s-list[before].s)/(list[after].s-list[before].s || 1);
+    for (let k=before;k<=after;k++) raw[k]=list[k].fix ?? a+(b-a)*(list[k].s-list[before].s)/(list[after].s-list[before].s || 1);
     i=j;
   }
   let last=raw.find(v=>v!=null) ?? 0;

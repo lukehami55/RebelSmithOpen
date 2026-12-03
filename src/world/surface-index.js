@@ -1,6 +1,6 @@
 // Exact ground lookups on the rendered triangles, bucketed on a 4 m grid.
 const CELL=4,SLAB=.95;
-export const WALKABLE=new Set(['street','deck','gutter','lot','driveAsphalt','driveConcrete','sidewalk','trail','ground','curb','bed','ballast','bedDeep','waterDock','poolShell','recSurface']);
+export const WALKABLE=new Set(['street','deck','gutter','lot','driveAsphalt','driveConcrete','sidewalk','trail','ground','curb','bed','ballast','bedDeep','waterDock','poolShell','recSurface','apron','gravelYard','dirtYard']);
 
 /** Worker side: compressed rows of triangle references per cell. */
 export function buildSurfaceIndex(meshes,bounds) {
@@ -22,8 +22,8 @@ export function buildSurfaceIndex(meshes,bounds) {
   visit(cell=>{counts[cell+1]++;});
   for (let i=1;i<counts.length;i++) counts[i]+=counts[i-1];
   const fill=counts.slice(),data=new Uint32Array(counts.at(-1));
-  // mesh number in the top 6 bits
-  visit((cell,m,t)=>{data[fill[cell]++]=(m<<26|t)>>>0;});
+  // mesh number in the top 10 bits, triangle below
+  visit((cell,m,t)=>{data[fill[cell]++]=(m<<22|t)>>>0;});
   return {cols,rows,starts:counts,data,refs};
 }
 
@@ -35,16 +35,16 @@ export function sampleSurface(tile,x,z,yHint=Infinity,step=.6,skip=null) {
   const cell=r*cols+c;
   let best=null,lowest=null;
   for (let k=starts[cell];k<starts[cell+1];k++) {
-    const ref=data[k],mesh=packets[ref>>>26];
-    if (mesh.material===skip) continue;
-    const t=(ref&0x3ffffff)*3,{position:p,index:ix}=mesh;
+    const ref=data[k],mesh=packets[ref>>>22];
+    if (mesh.material===skip || mesh.onDeck && skip==='deck') continue;
+    const t=(ref&0x3fffff)*3,{position:p,index:ix}=mesh;
     const a=ix[t]*3,b=ix[t+1]*3,d=ix[t+2]*3;
     const ax=p[a],az=p[a+2],ux=p[b]-ax,uz=p[b+2]-az,vx=p[d]-ax,vz=p[d+2]-az,den=ux*vz-uz*vx;
     const qx=x-ax,qz=z-az,s=(qx*vz-qz*vx)/den,q=(ux*qz-uz*qx)/den;
     if (s<-1e-4 || q<-1e-4 || s+q>1.0002) continue;
     const uy=p[b+1]-p[a+1],vy=p[d+1]-p[a+1],y=p[a+1]+s*uy+q*vy;
     // Inside a slab means on it: nothing that fits beneath a deck comes this close to its surface.
-    if (y<=yHint+(mesh.material==='deck'?Math.max(step,SLAB):step)) {
+    if (y<=yHint+(mesh.material==='deck' || mesh.onDeck?Math.max(step,SLAB):step)) {
       if (!best || y>best.y) best={y,ux,uy,uz,vx,vy,vz,surface:mesh.material,mesh,at:a/3};
     } else if (!lowest || y<lowest.y) lowest={y,ux,uy,uz,vx,vy,vz,surface:mesh.material,mesh,at:a/3};
   }
@@ -53,5 +53,5 @@ export function sampleSurface(tile,x,z,yHint=Infinity,step=.6,skip=null) {
   let nx=hit.uy*hit.vz-hit.uz*hit.vy,ny=hit.uz*hit.vx-hit.ux*hit.vz,nz=hit.ux*hit.vy-hit.uy*hit.vx;
   if (ny<0) {nx=-nx;ny=-ny;nz=-nz;}
   const l=Math.hypot(nx,ny,nz) || 1;
-  return {y:hit.y,nx:nx/l,ny:ny/l,nz:nz/l,surface:hit.surface,finish:hit.surface==='recSurface' && hit.mesh.uv?hit.mesh.uv[hit.at*2]:undefined};
+  return {y:hit.y,nx:nx/l,ny:ny/l,nz:nz/l,surface:hit.surface,hard:hit.mesh.hard===true,finish:hit.surface==='recSurface' && hit.mesh.uv?hit.mesh.uv[hit.at*2]:undefined};
 }

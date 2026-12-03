@@ -1,0 +1,284 @@
+// Main-street blocks: attached fronts on the sidewalk. Shop window, sign band and cover below; windows, belt courses and a
+// cornice or parapet of its region above; blank party walls; a second front round a corner.
+import {ringEdges,wallQuad,courtyards,flatRoof,copingEdge,rooftopUnits,facadeQuad} from './flat.js';
+import {pane,casing,OPEN} from './openings.js';
+import {box,polygon,post} from './mesh.js';
+import {gradeAlong,neighbourClearance} from './site.js';
+import {lettering,ownName} from './signs.js';
+import {FADE} from './shell.js';
+import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
+import {raisedDecks,wallTop} from './massroof.js';
+import {tenantsOn} from './shopfront.js';
+import {recipeById} from '../brands/catalogue.js';
+import {sign,hex} from '../brands/pieces.js';
+import {awning,mainFront,plinth} from './retail.js';
+
+const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],PARAPET=.95;
+/** Shared with the far shell. */
+export function mainstreetMass(p,tile) {
+  const ring=p.reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=sill(tile,edges,g)+.05,top=wallTop(p,floor,3.9);
+  return {ring,g,edges,floor,top,roofY:top-PARAPET,storeys:Math.max(1,Math.min(p.massing.storeys,Math.round((top-floor-1.2)/2.7)))};
+}
+
+// Shops are entered from the walk, however the ground rises behind them.
+function sill(tile,edges,g) {
+  const f=mainFront(edges);
+  if (!f) return g.mean;
+  let m=-Infinity;
+  for (let i=0;i<7;i++) {const [x,z]=f.at(f.len*(i+.5)/7,.8);m=Math.max(m,tile.height(x,z));}
+  return m;
+}
+
+export function buildMainstreet(sink,p,tile,ctx) {
+  const {random,seed}=p,{ring,g,edges,floor,top,roofY,storeys}=mainstreetMass(p,tile),{fronts,side}=p.finish.main,roof=p.finish.roof,holes=p.b.holes ?? [],base=g.lo-.6;
+  flatRoof(sink,{ring,holes,y:roofY,parapet:PARAPET,code:roof.code,colour:roof.colour,coping:scale(side.colour,.6),seed,frame:p.reg.frame,inner:scale(side.colour,.8)});
+  courtyards(sink,holes,{y0:base,top:roofY,code:side.code,colour:side.colour,seed});
+  rooftopUnits(sink,p,ring,roofY,random,{per:190,max:8,avoid:raisedDecks(sink,p,{y0:roofY,code:side.code,colour:side.colour,roof})});
+  const main=mainFront(edges);
+  for (const e of edges) {
+    const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},open=e.len>1.4?neighbourClearance(ctx,p.id,...e.at(e.len/2),e.nx,e.nz,5):0;
+    const street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,random,seed,grade,base,tile,open};
+    plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top);
+    if (e.role==='front' && e.len>2.6 && open>1.2) {
+      const total=p.reg.box[p.front%2?2:3]-p.reg.box[p.front%2?0:1],n=e===main || e.len>9?Math.max(1,Math.min(fronts.length,Math.round(fronts.length*e.len/Math.max(1,total)))):1,w=e.len/n;
+      for (let i=0;i<n;i++) facade(sink,p,e,w*i,w*(i+1),fronts[i%fronts.length],{...o,n,i,edges,primary:e===main});
+    } else if (street && e.len>4 && open>2.5) corner(sink,p,e,fronts[0],o);
+    else blank(sink,p,e,side,o);
+  }
+  sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
+}
+
+/** Back and party walls. */
+function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open}) {
+  wallQuad(sink,e,0,e.len,floor,top,side.code,side.colour,seed,{top,floor});
+  copingEdge(sink,e,top,scale(side.colour,.55));
+  if (e.len<3.5 || open<2.5) return;
+  const rear=e.role==='rear',fh=(top-1.2-floor)/storeys,n=Math.max(1,Math.round(e.len/3.6));
+  for (let k=rear?0:1;k<storeys;k++) for (let i=0;i<n;i++) {
+    const s=e.len*(i+.5)/n;
+    if (k===0) {
+      if (i%3!==1) continue;
+      const y=Math.max(floor-.6,Math.min(floor+.02,grade(s)+.03));
+      pane(sink,e.F,s,y,1,2.1,OPEN.service,scale(side.colour,.5),seed,.06);
+      const [x,z]=e.at(s,.02);
+      sink.instance('bldgWallPack',x,y+2.6,z,Math.atan2(e.nx,e.nz));
+      continue;
+    }
+    if (random()<(rear?.25:.55)) continue;
+    pane(sink,e.F,s,floor+k*fh+.9,.95,1.6,OPEN.hung,[.2,.19,.17],(seed+i*7+k*31)&255,.12);
+    casing(sink,e.F,s,floor+k*fh+.9,.95,1.6,{kind:'sill',colour:scale(side.colour,1.15)});
+  }
+}
+
+/** Tall or very long upper walls carry their windows in the shader: [from, to] of that band, or null. */
+function shaded(f,{top,storeys},from,w) {
+  const n=storeys-1,y1=top-(f.look==='bracket'?1.25:1);
+  return n>0 && y1-from>1.9 && w>2 && (n>3 || w>26)?[from,y1]:null;
+}
+function shell(sink,e,s0,s1,f,o,from) {
+  const {floor,top,seed}=o,q=shaded(f,o,from,s1-s0),wall=(a,b,y0,y1)=>wallQuad(sink,e,a,b,y0,y1,f.code,f.colour,seed,{top,floor});
+  if (!q) {wall(s0,s1,floor,top);return;}
+  wall(s0,s1,floor,q[0]);wall(s0,s1,q[1],top);wall(s0,s0+.45,q[0],q[1]);wall(s1-.45,s1,q[0],q[1]);
+}
+/** Street wall round the corner: one shop window, then windows upstairs over a plain wall. */
+function corner(sink,p,e,f,o) {
+  const {floor,top,seed,random,grade}=o,head=floor+Math.min(3.3,top-floor-1.1),dark=scale(f.shop,.9);
+  shell(sink,e,0,e.len,f,o,head+.5);
+  copingEdge(sink,e,top,f.trim);
+  // The end that meets the front.
+  const flip=[e.a,e.b].map(([x,z])=>{const [u,v]=p.reg.frame.local(x,z),q=[u,v,-u,-v][p.front];return q;}),at=flip[0]>flip[1]?e.len:0,w=Math.min(4.2,e.len*.42),c=at?e.len-.55-w/2:.55+w/2;
+  if (grade(c)<floor+.5) {
+    const sill=Math.max(floor+.5,grade(c)+.3);
+    if (head-sill>1) pane(sink,e.F,c,sill,w,head-sill,OPEN.store,dark,seed+3&255,.18);
+    box(sink.buf('bldgTrim'),e.F,c-w/2-.15,c+w/2+.15,head+.02,head+.34,0,.14,f.shop,PAINT,'b');
+  }
+  const d=at?1.4:e.len-1.4,gy=grade(d);
+  if (e.len>9) pane(sink,e.F,d,Math.max(floor-1,Math.min(floor+.02,gy+.03)),1,2.15,OPEN.door,scale(f.shop,.8),seed,.18);
+  if (e.len>13 && random()<.6) for (let i=1;i<Math.floor(e.len/4.6);i++) {
+    const s=at?e.len-w-.8-i*4.2:w+.8+i*4.2;
+    if (s>2.4 && s<e.len-2.4 && Math.abs(s-d)>2) pane(sink,e.F,s,floor+1.5,1.5,1.1,OPEN.punched,[.1,.1,.1],(seed+i)&255,.15);
+  }
+  upper(sink,e,0,e.len,f,{...o,from:head+.5,side:true});
+}
+
+/** One front of the street wall. */
+function facade(sink,p,e,s0,s1,f,o) {
+  const {floor,top,seed,random,grade,tile,i,n}=o,w=s1-s0,adobe=f.look==='adobe',H=top-floor;
+  let own=-Infinity;
+  for (const t of [.1,.5,.9]) own=Math.max(own,grade(s0+w*t,.7));
+  const y0=Math.max(floor-2.4,Math.min(floor,own+.04)),head=(H>7?y0:floor)+Math.min(3.35,H-1.35),band=Math.min(.72,(top-head)*.42),up=f.rise+(f.crest?.5+.06*w:0);
+  if (y0<floor) wallQuad(sink,e,s0,s1,y0,floor,f.code,f.colour,seed,{top,floor});
+  shell(sink,e,s0,s1,f,o,head+band+.25);
+  // Shops: one or two to a front, each with its own door.
+  const held=new Map(tenantsOn(p,e,o.edges,Math.max(1,n*Math.max(1,Math.round(w/6.4)))).map(q=>[q.i,q.item])),per=Math.max(1,Math.round(w/6.4)),mine=[...held].filter(([q])=>Math.floor(q/per)===i).sort((p2,q)=>p2[0]-q[0]).map(q=>q[1]),units=w>10 || mine.length>1?per:1;
+  // Each name once.
+  const shown=mine.slice(0,units),first=Math.max(0,Math.floor((units-shown.length)/2));
+  const stair=o.storeys>1 && w>5.6 && (seed+i)%2===0,a=s0+(stair?1.35:0),uw=(s1-a)/units;
+  if (stair) {
+    pane(sink,e.F,s0+.82,y0+.03,.95,2.15,OPEN.doorLite,scale(f.shop,.85),seed+i&255,.2);
+    if (head-y0>2.9) pane(sink,e.F,s0+.82,y0+2.28,.95,.45,OPEN.small,f.shop,seed,.12);
+  }
+  for (let k=0;k<units;k++) shop(sink,p,e,a+uw*k,a+uw*(k+1),f,{...o,y0,head,band,t:shown[k-first] ?? null,name:units*n===1 && !shown.length && !p.biz?.tenants?.length?ownName(p):''});
+  // Piers at the party lines.
+  const T=sink.buf('bldgTrim','all',false);
+  if (/pier|stonefront|deco|bracket/.test(f.look)) for (const s of [s0+.2,s1-.2]) box(T,e.F,s-.22,s+.22,y0,top-.75,0,f.look==='pier'?.14:.09,f.look==='deco'?mix(f.colour,f.trim,.6):scale(f.colour,f.code===WALL.brick?.93:1.04),STONE,'bd');
+  upper(sink,e,s0,s1,f,{...o,from:head+band+.25});
+  crown(sink,e,s0,s1,f,{...o,up});
+  if (adobe) vigas(sink,e,s0,s1,top-.9,f);
+  if (adobe && p.massing.storeys<3 && (p.f.seed>>3)%9<5) portal(sink,e,s0,s1,y0,f,o);
+  void tile;
+}
+
+function shop(sink,p,e,s0,s1,f,{y0,floor,head,band,top,random,seed,t,name,tile,primary}) {
+  const w=s1-s0,adobe=f.look==='adobe',br=t?.brand?recipeById(t.brand):null,T=sink.buf('bldgTrim'),frame=adobe?f.trim:scale(f.shop,luminance(f.shop)>.4?.75:.9),pier=.42,in0=s0+pier,in1=s1-pier,iw=in1-in0;
+  if (iw<1.2) return;
+  const trans=head-y0>3.15 && !adobe?.62:0,gh=head-trans-.06,dw=Math.min(1.15,iw*.4),bulk=adobe?.75:.52,vary=seed+Math.round(s0*7)&255;
+  const spots=f.door===0 || iw>5.6?[(in0+in1)/2]:f.door===1?[in0+dw/2+.05]:[in1-dw/2-.05],d=spots[0];
+  pane(sink,e.F,d,y0+.02,dw,Math.min(2.4,gh-y0-.02),OPEN.doorLite,br?.panel?hex(br.panel):scale(f.shop,.9),vary,.42);
+  if (gh-y0>2.75) pane(sink,e.F,d,y0+2.46,dw,gh-y0-2.5,OPEN.small,frame,vary,.42);
+  for (const [a,b] of [[in0,d-dw/2-.08],[d+dw/2+.08,in1]]) {
+    if (b-a<.45) continue;
+    if (adobe) {const ww=Math.min(1.7,(b-a)*.8);pane(sink,e.F,(a+b)/2,y0+bulk,ww,1.55,OPEN.punched,f.trim,vary,.3);box(sink.near('bldgTrim',FADE.trim),e.F,(a+b)/2-ww/2-.2,(a+b)/2+ww/2+.2,y0+bulk+1.56,y0+bulk+1.78,0,.05,f.trim,[FINISH.wood,FADE.trim],'b');continue;}
+    box(T,e.F,a,b,y0,y0+bulk,0,.05,scale(f.shop,1.05),PAINT,'bd');
+    pane(sink,e.F,(a+b)/2,y0+bulk+.02,b-a-.06,gh-y0-bulk-.04,OPEN.store,frame,vary+Math.round(a)&255,.2);
+  }
+  if (trans) pane(sink,e.F,(in0+in1)/2,gh+.04,iw,trans-.06,OPEN.store,frame,vary+9&255,.12);
+  // Sign band: a name where a record gives one.
+  const text=t?br?.text || t.text:name,panel=br?.panel?hex(br.panel):f.shop,b0=head+.04,mid=(s0+s1)/2;
+  if (!adobe) {
+    box(sink.buf('bldgTrim','all',false),e.F,s0+.16,s1-.16,b0,b0+band,0,.1,text?panel:mix(f.shop,f.colour,.35),PAINT,'b');
+    box(T,e.F,s0+.1,s1-.1,b0+band,b0+band+.14,0,.24,f.trim,PAINT,'b');
+  }
+  const y=b0+band*.3,size=Math.min(.52,band*.56);
+  if (text && br) sign(sink,e.F,mid,y,size,text,{ink:br.ink,panel:br.panel ?? null,maxW:w*.8,o:.13});
+  else if (text) lettering(sink,e.F,mid,y,adobe?.34:size,text,adobe?[.12,.08,.05]:luminance(panel)>.25?[.07,.065,.06]:[.78,.74,.64],w*.8,adobe?.04:.125);
+  const cover=br?.awning?'awning':f.cover,low=y0+2.55;
+  if (cover==='awning' && primary!==false) awning(sink,e,s0+.25,s1-.25,Math.min(head-.35,low+.35),br?.awning?hex(br.awning):f.awning);
+  else if (cover==='canopy') {
+    const cy=Math.min(head-.02,low+.6),d2=1.9,[x,z]=e.at(mid,d2);
+    if (tile.surfaceAt?.(x,z)!=='building') {
+      box(T,e.F,s0-.02,s1+.02,cy-.2,cy,0,d2,scale(f.trim,.85),[FINISH.metal,0],'b');
+      const N=sink.near('bldgTrim',FADE.trim);
+      for (const s of [s0+.5,s1-.5]) polygon(N,[e.F(s,cy,d2-.1),e.F(s+.04,cy,d2-.1),e.F(s+.04,cy+1.1,.03),e.F(s,cy+1.1,.03)],[.08,.08,.08],null,[FINISH.metal,FADE.trim]);
+    }
+  }
+  // A sign that hangs out over the walk.
+  if (text && !br && cover!=='canopy' && (seed+Math.round(s0))%3===0) {
+    const by=y0+2.75+(cover==='awning'?1.15:0),G=(s,yy,q)=>e.F(s1-.35+q*.045,yy,.12+s),lines=sink.buf('bldgTrim','all',false);
+    if (by+.75<top-.6) {
+      box(lines,e.F,s1-.39,s1-.31,by,by+.62,.12,1.05,panel,[FINISH.sign,0],'');
+      for (const k of [1,-1]) {const Q=(s,yy,q)=>k>0?G(.93-s,yy,q+1.2):e.F(s1-.35-(q+1.2)*.045,yy,.12+s);lettering(sink,Q,.465,by+.2,.24,text,luminance(panel)>.25?[.07,.065,.06]:[.8,.77,.68],.84,.02,.06);}
+      box(lines,e.F,s1-.37,s1-.33,by+.68,by+.72,0,1.1,[.05,.05,.05],[FINISH.metal,0],'');
+    }
+  }
+}
+
+/** Windows above the shops. */
+function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false}) {
+  const n=storeys-1,y1=top-(f.look==='bracket'?1.25:1),H=y1-from,w=s1-s0;
+  if (n<1 || H<1.9 || w<2) return;
+  const fh=H/n;
+  // Long or tall walls carry theirs in the shader.
+  if (shaded(f,{top,storeys},from,w)) {facadeQuad(sink,e,s0+.45,s1-.45,from,y1,{floorH:fh,bay:2.3,style:(f.code===WALL.brick?16:0),colour:f.colour,seed});return;}
+  const broad=/pier|modern|plain|deco/.test(f.look) && f.wide && !side,pitch=side?3.1:broad?3.3:1.95,k=Math.max(1,Math.round((w-.9)/pitch)),step=(w-.9)/k,ww=broad?Math.min(2.5,step-.6):Math.min(1.05,step-.5);
+  if (ww<.5) return;
+  const N=sink.near('bldgTrim',FADE.trim),adobe=f.look==='adobe';
+  for (let j=0;j<n;j++) for (let i=0;i<k;i++) {
+    const s=s0+.45+step*(i+.5),h=Math.min(adobe?1.2:broad?1.65:1.95,fh-.75),y=from+j*fh+(fh-h)*.45;
+    if (h<.7) continue;
+    if (grade && grade(s)>y-.3) continue;
+    pane(sink,e.F,s,y,ww,h,broad?OPEN.triple:adobe?OPEN.casement:OPEN.hung,adobe?f.trim:mix(f.trim,[.3,.28,.25],luminance(f.trim)<.2?0:.15),(seed+i*11+j*37)&255,.16);
+    casing(sink,e.F,s,y,ww,h,{kind:'sill',colour:adobe?scale(f.colour,1.05):f.trim});
+    if (adobe) box(N,e.F,s-ww/2-.18,s+ww/2+.18,y+h+.02,y+h+.22,0,.04,f.trim,[FINISH.wood,FADE.trim],'b');
+    else if (f.lintel==='stone') box(N,e.F,s-ww/2-.14,s+ww/2+.14,y+h+.02,y+h+.26,0,.06,f.trim,[FINISH.concrete,FADE.trim],'b');
+    else if (f.lintel==='arch' && f.look==='bracket') {
+      box(N,e.F,s-ww/2-.12,s+ww/2+.12,y+h+.02,y+h+.2,0,.12,f.trim,[FINISH.paint,FADE.trim],'b');
+      box(N,e.F,s-ww*.3,s+ww*.3,y+h+.2,y+h+.34,0,.14,f.trim,[FINISH.paint,FADE.trim],'b');
+    }
+  }
+  if (!side && !adobe && n>0) box(sink.buf('bldgTrim','all',false),e.F,s0+.05,s1-.05,from-.16,from-.02,0,.07,f.trim,STONE,'bd');
+}
+
+/** What ends the wall against the sky. */
+function crown(sink,e,s0,s1,f,{top,up,seed}) {
+  const T=sink.buf('bldgTrim','all',false),w=s1-s0,fine=sink.near('bldgTrim',FADE.fine),mid=(s0+s1)/2;
+  const rise=(a,b,h)=>{
+    if (h<.06) return;
+    const B=sink.buf('bldgWall'),x=[.4,f.code*256+seed],uv=(_,k)=>[k%3?b-a:0,k<2?0:h],q=-.3;
+    polygon(B,[e.F(a,top,0),e.F(b,top,0),e.F(b,top+h,0),e.F(a,top+h,0)],f.colour,uv,x);
+    polygon(B,[e.F(b,top,q),e.F(a,top,q),e.F(a,top+h,q),e.F(b,top+h,q)],scale(f.colour,.85),uv,x);
+    polygon(B,[e.F(a,top,q),e.F(a,top,0),e.F(a,top+h,0),e.F(a,top+h,q)],f.colour,uv,x);
+    polygon(B,[e.F(b,top,0),e.F(b,top,q),e.F(b,top+h,q),e.F(b,top+h,0)],f.colour,uv,x);
+    box(T,e.F,a-.04,b+.04,top+h-.02,top+h+.1,q-.04,.06,f.look==='adobe'?f.colour:f.trim,STONE,'');
+  };
+  switch (f.look) {
+    case 'bracket': {
+      box(T,e.F,s0-.02,s1+.02,top-.42,top+.06,0,.36,f.trim,PAINT,'b');
+      box(T,e.F,s0,s1,top-.95,top-.42,0,.1,mix(f.trim,f.colour,.25),PAINT,'b');
+      const m=Math.max(2,Math.round(w/.7));
+      for (let i=0;i<=m;i++) {const s=s0+.12+(w-.24)*i/m;box(fine,e.F,s-.07,s+.07,top-.9,top-.42,0,.27,scale(f.trim,.94),[FINISH.paint,FADE.fine],'bu');}
+      for (const s of [s0+.14,s1-.14]) box(T,e.F,s-.14,s+.14,top-1.05,top+.1,0,.42,f.trim,PAINT,'b');
+      if (f.crest && w>5) {rise(mid-w*.18,mid+w*.18,.8);box(T,e.F,mid-w*.18,mid+w*.18,top+.1,top+.2,0,.1,f.trim,PAINT,'b');}
+      break;
+    }
+    case 'pier': case 'plain': case 'stonefront':
+      box(T,e.F,s0,s1,top-.1,top+.04,-.02,.09,f.trim,STONE,'b');
+      if (f.look!=='plain') for (const y of [top-.55,top-.72]) box(T,e.F,s0+.4,s1-.4,y,y+.09,0,.05,f.look==='pier'?scale(f.colour,.82):f.trim,STONE,'b');
+      if (f.paneled && w>4.5) box(T,e.F,mid-w*.22,mid+w*.22,top-1.15,top-.8,0,.04,f.trim,STONE,'b');
+      rise(s0,s1,f.rise);
+      if (f.crest && w>4.5) rise(mid-w*.24,mid+w*.24,Math.max(up,f.rise+.4));
+      break;
+    case 'deco':
+      box(T,e.F,s0,s1,top-.14,top+.04,-.02,.07,f.trim,STONE,'b');
+      for (const t of [-.12,0,.12]) box(T,e.F,mid+w*t-.14,mid+w*t+.14,top-2,top+(t?.4:.75),-.02,.16,f.trim,STONE,'b');
+      if (f.crest) rise(mid-w*.25,mid+w*.25,.35);
+      break;
+    case 'front':
+      rise(s0,s1,Math.max(.5,up));
+      box(T,e.F,s0-.06,s1+.06,top+Math.max(.5,up)-.16,top+Math.max(.5,up)+.05,0,.24,f.trim,PAINT,'b');
+      for (const s of [s0+.06,s1-.06]) box(T,e.F,s-.07,s+.07,top-3,top+Math.max(.5,up)-.16,0,.05,f.trim,PAINT,'b');
+      break;
+    case 'mission': {
+      if (f.crest) rise(mid-w*.3,mid+w*.3,.55);
+      if (f.crest) rise(mid-w*.14,mid+w*.14,.95);
+      const R=sink.buf('bldgRoof'),x=[ROOF.tile*256+seed],tile=rgb('#a3674a');
+      if (!f.crest) polygon(R,[e.F(s0,top-.5,.75),e.F(s1,top-.5,.75),e.F(s1,top,0),e.F(s0,top,0)],tile,(_,k)=>[k%3?w:0,k<2?0:.9],x);
+      else box(T,e.F,s0,s1,top-.06,top+.08,-.05,.08,tile,PAINT,'b');
+      break;
+    }
+    case 'adobe': rise(s0,s1,f.rise*.6);break;
+    default:
+      box(T,e.F,s0-.02,s1+.02,top-.22,top+.02,0,.05,f.look==='modern'?scale(f.trim,.7):f.trim,[FINISH.metal,0],'b');
+      rise(s0,s1,f.rise*.5);
+  }
+}
+/** Roof beams that show under a parapet. */
+function vigas(sink,e,s0,s1,y,f) {
+  const N=sink.near('bldgTrim',FADE.trim),m=Math.max(1,Math.round((s1-s0)/1.1));
+  for (let i=0;i<m;i++) {const s=s0+(s1-s0)*(i+.5)/m;box(N,e.F,s-.09,s+.09,y-.09,y+.09,0,.42,f.trim,[FINISH.wood,FADE.trim],'b');}
+}
+/** A covered walk on posts, where the walk is wide enough to hold it. */
+function portal(sink,e,s0,s1,y0,f,{tile,top,grade}) {
+  const d=2.4,w=s1-s0,n=Math.max(1,Math.round(w/3.1)),y=Math.min(top-.6,y0+3),T=sink.buf('bldgTrim'),wood=[FINISH.wood,0],spots=[];
+  if (y-y0<2.5) return;
+  for (let i=0;i<=n;i++) {
+    const s=Math.max(s0+.16,Math.min(s1-.16,s0+w*i/n)),[x,z]=e.at(s,d-.15),surface=tile.surfaceAt?.(x,z) ?? 'ground',[ox,oz]=e.at(s,d+.5);
+    if (!/ground|sidewalk|path/.test(surface) || /road|parking|driveway/.test(tile.surfaceAt?.(ox,oz) ?? '')) return;
+    spots.push([s,x,z]);
+  }
+  for (const [s,x,z] of spots) {
+    const g=grade(s,d);
+    post(T,x,z,g-.2,y-.4,.13,.12,10,f.trim,wood,false);
+    box(T,e.F,s-.42,s+.42,y-.56,y-.38,d-.28,d-.02,f.trim,wood,'');
+    sink.colliders.push({type:'cylinder',x,z,r:.16,y0:g-.2,y1:y,kind:'post'});
+  }
+  box(T,e.F,s0,s1,y-.38,y-.1,d-.3,d,f.trim,wood,'');
+  const W=sink.buf('bldgWall'),ex=[.2,WALL.stucco*256],uv=(_,k)=>[k%3?w:0,k<2?0:.5];
+  polygon(W,[e.F(s0,y-.1,d),e.F(s1,y-.1,d),e.F(s1,y+.5,d),e.F(s0,y+.5,d)],f.colour,uv,ex);
+  polygon(W,[e.F(s0,y-.1,0),e.F(s0,y-.1,d),e.F(s0,y+.5,d),e.F(s0,y+.5,0)],f.colour,uv,ex);
+  polygon(W,[e.F(s1,y-.1,d),e.F(s1,y-.1,0),e.F(s1,y+.5,0),e.F(s1,y+.5,d)],f.colour,uv,ex);
+  polygon(sink.buf('bldgRoof'),[e.F(s0,y+.5,d),e.F(s1,y+.5,d),e.F(s1,y+.52,0),e.F(s0,y+.52,0)],scale(f.colour,.85),(_,k)=>[k%3?w:0,k<2?0:d],[ROOF.membrane*256]);
+  polygon(T,[e.F(s0,y-.1,0),e.F(s1,y-.1,0),e.F(s1,y-.1,d),e.F(s0,y-.1,d)],scale(f.trim,.9),null,wood);
+  const N=sink.near('bldgTrim',FADE.trim),m=Math.round(w/.8);
+  for (let i=0;i<m;i++) {const s=s0+w*(i+.5)/m;box(N,e.F,s-.06,s+.06,y-.24,y-.1,0,d+.16,f.trim,[FINISH.wood,FADE.trim],'bu');}
+}

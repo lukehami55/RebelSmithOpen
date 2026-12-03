@@ -3,6 +3,7 @@ import {offsetLine,slice,lengthOf,pointAt,project,samples,tidy} from '../../core
 import {isMinor} from './network.js';
 import {laneOffsets} from './offsets.js';
 import {openRuns} from './indoors.js';
+import {easedLane} from './sections.js';
 export {laneOffsets};
 
 /** Enough points that straight lines between them stay on the road; decks carry their own height. */
@@ -53,7 +54,7 @@ export function buildLanes(network,controls,bounds,ground={}) {
       for (const [k,[o0,o1]] of open.entries()) {
       const trimmed=slice(base,o0,o1),starts=o0===s0,ends=o1===s1;
       if (trimmed.length<2 || lengthOf(trimmed)<.6) continue;
-      const group=list.map((offset,i)=>({id:`${edge.id}/${dir}${i}${starts?'':`~${k}`}`,points:settleLine(offWalls(offsetLine(trimmed,offset),edge),ground,onDeck(edge)),speed:edge.speed,width,cls:edge.cls,
+      const group=list.map((offset,i)=>({id:`${edge.id}/${dir}${i}${starts?'':`~${k}`}`,points:settleLine(offWalls(easedLane(edge,trimmed,offset,dir,i,o0,offsetLine),edge),ground,onDeck(edge)),speed:edge.speed,width,cls:edge.cls,
         edge:edge.id,name:edge.name,index:i,count:list.length,level:edge.bridge?edge.level || 1:0,left:null,right:null,next:[],control:'none',stopAt:0,signal:null,
         rank:edge.rank,minor:isMinor(edge)}));
       group.forEach((lane,i)=>{

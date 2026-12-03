@@ -67,7 +67,8 @@ export function createPatches(world) {
 }
 
 /** Cut a hole. Returns {planes, outline, u, v, n, fallen:[pieces], tone} or null when nothing was there. */
-export function cutHole({tile,id,patches,x,y,z,nx,ny,nz,rx,ry,depth=.7,seed=1,match=null}) {
+/** onGone(packet,triangles) is told what is about to be taken out. */
+export function cutHole({tile,id,patches,x,y,z,nx,ny,nz,rx,ry,depth=.7,seed=1,match=null,onGone=null}) {
   const random=rng(seed),hole=holePlanes(x,y,z,nx,ny,nz,rx,ry,depth,random),bites=[hole],reach=Math.max(rx,ry)*1.4+depth+.1;
   for (let k=0,n=4+Math.floor(random()*3),turn=random()*6.28;k<n;k++) { // bites out of the rim make it ragged
     const a=turn+(k+random()*.7)/n*6.283,f=.74+random()*.3,s=.2+random()*.24,cx=Math.cos(a)*rx*f,cy=Math.sin(a)*ry*f,{u,v}=hole;
@@ -79,9 +80,9 @@ export function cutHole({tile,id,patches,x,y,z,nx,ny,nz,rx,ry,depth=.7,seed=1,ma
   for (const mesh of tile.group.children) {
     const packet=mesh.userData.packet;
     if (!packet?.index?.length || !(match ?? /^bldg/).test(packet.material)) continue;
-    const mine=partTriangles(packet,id),list=touchingTriangles(packet,box,mine);
+    const mine=id===null?null:partTriangles(packet,id),list=touchingTriangles(packet,box,mine);
     if (!list.length) continue;
-    const small=packet.fade || packet.material==='bldgDetail' || packet.material==='bldgSign';
+    const small=packet.fade || packet.material==='bldgDetail' || packet.material==='bldgSign' || packet.material==='recBuild';
     const gone=[],loose=[];
     for (const t of list) {
       if (!small) {gone.push(t);continue;}
@@ -90,7 +91,7 @@ export function cutHole({tile,id,patches,x,y,z,nx,ny,nz,rx,ry,depth=.7,seed=1,ma
     }
     let range=null;
     if (small) {
-      if (loose.length) {fallen.push(lift(packet,loose));range=collapse(packet,loose);}
+      if (loose.length) {fallen.push(lift(packet,loose));onGone?.(packet,loose);range=collapse(packet,loose);}
     } else {
       let kept=lift(packet,gone),took=0;
       for (const b of bites) {
@@ -100,6 +101,7 @@ export function cutHole({tile,id,patches,x,y,z,nx,ny,nz,rx,ry,depth=.7,seed=1,ma
       }
       if (!took) continue;
       hit+=took;
+      onGone?.(packet,gone);
       range=collapse(packet,gone);
       patches.append(tile,mesh,kept);
       const c=packet.color,n=packet.colorSize ?? 3;
@@ -166,51 +168,38 @@ export function buildPocket(hole,material,{depth=1.4,floors=[],seed=1,charred=.3
   return mesh;
 }
 
-/** The heap a fallen building leaves: {mesh, colliders}. height: the highest point above base. */
-export function buildMound({ring,base,height,material,seed=1,groundAt,id},shared) {
+/**
+ * The fine stuff a fallen building leaves, as a low body its pieces lie on: {mesh, colliders}. depth(x,z): how deep
+ * the stuff is there; ground(x,z): what it lies on; top: depth at the highest point, pieces and all.
+ */
+export function buildMound({ring,base,depth,ground,top,material,seed=1,id},shared) {
   const random=rng(seed),box=ring.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
-  const w=box[2]-box[0],d=box[3]-box[1],step=Math.max(.7,Math.sqrt(w*d)/34),M=1.6,cols=Math.ceil((w+M*2)/step)+1,rows=Math.ceil((d+M*2)/step)+1,P=[],C=[],I=[];
-  const [edge,inner]=BREAK[material] ?? BREAK.concrete,mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
-  const gapIn=(x,z)=>{ // distance to the ring, positive inside
-    let best=Infinity,inside=false;
-    for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
-      const a=ring[j],b=ring[i],ux=b[0]-a[0],uz=b[1]-a[1],l=ux*ux+uz*uz || 1,t=Math.max(0,Math.min(1,((x-a[0])*ux+(z-a[1])*uz)/l));
-      best=Math.min(best,Math.hypot(x-a[0]-ux*t,z-a[1]-uz*t));
-      if ((a[1]>z)!==(b[1]>z) && x<ux*(z-a[1])/uz+a[0]) inside=!inside;
-    }
-    return inside?best:-best;
-  };
-  const cell=(x,z)=>{const s=Math.sin(Math.floor(x/1.9)*127.1+Math.floor(z/1.9)*311.7+seed)*43758.5453;return s-Math.floor(s);};
-  const keep=new Uint8Array(cols*rows);
-  let top=base;
+  const M=3.2,w=box[2]-box[0]+M*2,d=box[3]-box[1]+M*2,step=Math.max(.5,Math.sqrt(w*d)/44),cols=Math.ceil(w/step)+1,rows=Math.ceil(d/step)+1,P=[],C=[],I=[],keep=new Uint8Array(cols*rows);
+  const [edge,inner]=BREAK[material] ?? BREAK.concrete,dust=material==='brick'?[.3,.2,.16]:material==='wood'?[.27,.25,.22]:[.31,.3,.28],mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
   for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
-    const x=box[0]-M+i*step+(random()-.5)*step*.5,z=box[1]-M+j*step+(random()-.5)*step*.5,g=gapIn(x,z),t=Math.max(0,Math.min(1,(g+M)/(M+Math.min(w,d)*.3))),s=t*t*(3-2*t);
-    const gy=groundAt(x,z)?.y ?? base,y=g<-M?gy-.4:gy-.12+s*height*(.55+.45*cell(x,z))+(random()-.5)*.5*s*Math.min(2,height);
-    keep[j*cols+i]=g>-M?1:0;
-    top=Math.max(top,y);
-    P.push(x,y,z);
-    const k=random(),c=mix(k<.3?edge:k<.6?inner:[.2,.19,.175],[.1,.097,.092],.35+random()*.45);
-    const tone=.55+.5*random();
+    const x=box[0]-M+i*step+(random()-.5)*step*.55,z=box[1]-M+j*step+(random()-.5)*step*.55,s=depth(x,z);
+    keep[j*cols+i]=s>.015?1:0;
+    P.push(x,ground(x,z)-.06+s+(random()-.4)*.16*Math.min(1,s*3),z);
+    const k=random(),c=mix(dust,k<.18?edge:k<.4?inner:[.15,.145,.135],random()*.55),tone=.62+.46*random();
     C.push(...c.map(v=>v*tone));
   }
   for (let j=0;j<rows-1;j++) for (let i=0;i<cols-1;i++) {
     const a=j*cols+i,b=a+1,c=a+cols,e=c+1;
-    if (keep[a]+keep[b]+keep[c]+keep[e]<2) continue;
+    if (keep[a]+keep[b]+keep[c]+keep[e]<1) continue;
     if ((i+j)&1) I.push(a,c,b,b,c,e); else I.push(a,c,e,a,e,b);
   }
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('color',new THREE.Float32BufferAttribute(C,3));g.setIndex(I);
-  const flat=g.toNonIndexed(),fc=flat.attributes.color;
-  for (let t=0;t<fc.count;t+=3) for (let k=1;k<3;k++) fc.setXYZ(t+k,fc.getX(t),fc.getY(t),fc.getZ(t)); // one tone a facet
+  const flat=g.toNonIndexed();
   flat.computeVertexNormals();
   g.dispose();
   const mesh=new THREE.Mesh(flat,shared);
   Object.assign(mesh,{castShadow:true,receiveShadow:true,matrixAutoUpdate:false,name:'rubble'});
   // Stepped rings a person can climb and a car can ride over.
-  const colliders=[],cx=(box[0]+box[2])/2,cz=(box[1]+box[3])/2,levels=Math.min(5,Math.max(1,Math.round(height*.8/.38)));
+  const colliders=[],cx=(box[0]+box[2])/2,cz=(box[1]+box[3])/2,levels=Math.min(6,Math.max(1,Math.round(top*.85/.36)));
   for (let k=0;k<levels;k++) {
-    const f=1.02-.62*k/Math.max(1,levels);
-    colliders.push({type:'prism',kind:'rubble',id,ring:ring.map(([x,z])=>[cx+(x-cx)*f,cz+(z-cz)*f]),y0:base-1,y1:base+.3+.38*k,material});
+    const f=1.04-.78*k/Math.max(1,levels);
+    colliders.push({type:'prism',kind:'rubble',id,ring:ring.map(([x,z])=>[cx+(x-cx)*f,cz+(z-cz)*f]),y0:base-1,y1:base+.26+.36*k,material});
   }
-  return {mesh,colliders,top};
+  return {mesh,colliders};
 }

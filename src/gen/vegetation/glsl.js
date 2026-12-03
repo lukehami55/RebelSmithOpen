@@ -8,11 +8,6 @@ attribute vec4 iScale;
 attribute vec4 iTint;
 `;
 
-// Interleaved gradient noise: fixed to the screen, offset per plant so a wood does not fade in one pattern.
-export const DITHER=`
-float vegNoise(vec2 p,float seed) {return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))+seed*.61803);}
-`;
-
 // Tier visibility. Distances are stretched for tall plants and shortened for small
 // ones; lod.js computes the same number when it fills the instance lists.
 export const FADE_VERTEX=`
@@ -25,12 +20,32 @@ vec2 vegFade(vec3 root,float scaleY) {
   return vec2(uRange.y>0.?smoothstep(uRange.x,uRange.y,d):1.,uRange.w>0.?1.-smoothstep(uRange.z,uRange.w,d):1.);
 }
 `;
-// x = appearing, y = leaving. Complementary tests: at any pixel exactly one of two overlapping tiers draws.
-export const FADE_FRAGMENT=`
-void vegDither(vec2 fade,float seed) {
-  if (fade.x>=1. && fade.y>=1.) return;
-  float n=vegNoise(gl_FragCoord.xy,seed);
-  if (n<1.-fade.x || n>=fade.y) discard;
+
+// Leaves change tier one spray at a time: each grows out of, or folds back into, the twig it stands on over its own part of
+// the overlap. No pattern shows, and in no frame does more than a sliver change.
+export const FOLD=`
+attribute vec4 vegRoot;
+float vegGrown(vec2 fade,float scaleY,float limb,float leaf) {
+  float s=1.;
+  if (leaf>0. && (fade.x<1. || fade.y<1.)) {
+    float r=fract(sin(dot(vegRoot.xyz,vec3(12.9898,78.233,37.719)))*43758.5453);
+    s=smoothstep(0.,1.,(fade.x*1.6-r)/.6)*smoothstep(0.,1.,(fade.y*1.6-(1.-r))/.6);
+  }
+  // Wood: the tiers' trunks coincide. The one that appears stands whole inside the one that leaves, and that one thins to nothing within it.
+  if (leaf<=0.) s=fade.y;
+  // Over a walk or a lane the low clumps are pruned, with the limbs that bore them.
+  if (limb>0. && vegRoot.w>=2.) s*=smoothstep(-.35,.15,(vegRoot.w-2.)*scaleY-limb);
+  return s;
+}
+`;
+
+// Sprays seen edge-on are streaks, not leaves: they thin out as they turn. The outline is read as coverage, not cut.
+export const SPRAY=`
+float vegCover(float a,vec2 uv,float square) {
+  vec2 x=dFdx(uv),y=dFdy(uv);
+  float turned=2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12);
+  float cut=.5+square*.7*smoothstep(.78,.36,turned);
+  return clamp((a-cut)/max(fwidth(a),.02)+.5,0.,1.);
 }
 `;
 
@@ -55,17 +70,17 @@ uniform vec3 uMinAmbient;
 void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
   float nl=dot(geometryNormal,directLight.direction);
-  float lit=mix(saturate(nl),pow2(saturate((nl+.42)/1.42))*.9+.1*saturate(nl),vegLeaf);
-  reflectedLight.directDiffuse+=directLight.color*lit*(.2+.8*vegAo)*BRDF_Lambert(material.diffuseColor);
+  float lit=mix(saturate(nl),pow2(saturate((nl+.3)/1.3))*.86+.14*saturate(nl),vegLeaf);
+  reflectedLight.directDiffuse+=directLight.color*lit*(.1+.9*vegAo)*BRDF_Lambert(material.diffuseColor);
   float toward=saturate(dot(geometryViewDir,-directLight.direction)),thru=saturate(.55-.6*nl);
   reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*vegThrough*(.16+.84*vegAo)*thru*(.26+.7*pow3(toward));
 }
 void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
-  vec3 sky=max((irradiance+vegIrradiance)*1.15,uMinAmbient)*(.46+.54*vegAo);
+  vec3 sky=max((irradiance+vegIrradiance)*1.15,uMinAmbient)*(.3+.7*vegAo);
   // Sunlight scattered from leaf to leaf reaches shaded crowns too: a shadow map alone makes them black.
 #if NUM_DIR_LIGHTS > 0
-  sky+=directionalLights[0].color*mix(.45,1.,vegLeaf)*(.07+.17*vegAo)*(.7+.3*geometryNormal.y);
+  sky+=directionalLights[0].color*mix(.3,1.,vegLeaf)*(.03+.17*vegAo)*(.7+.3*geometryNormal.y);
 #endif
   reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*.3);
 }
@@ -80,7 +95,7 @@ export const LEAF_COLOUR=`
 vec3 vegColour(vec3 texel,vec3 tint,float leaf,float ao,float patchy) {
   vec3 leafy=texel*tint*mix(vec3(.9,.96,.86),vec3(1.07,1.03,.94),ao)*(1.+patchy*vec3(.12,.06,-.05));
   // Summer leaves in full sun read darker and greyer than their scans.
-  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,.82)*vec3(.7,.7,.79);
-  return mix(texel*mix(vec3(1.),tint,.15),leafy,leaf);
+  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,.86)*vec3(.7,.69,.72);
+  return mix(texel*mix(vec3(1.),tint,.15)*vec3(.66,.63,.6),leafy,leaf);
 }
 `;

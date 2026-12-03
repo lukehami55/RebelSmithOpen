@@ -5,6 +5,7 @@ import {boxBlur} from './raster.js';
 import {Near} from './near.js';
 import {fuseCrowns} from './fuse.js';
 import {buildSite,ROOF,WATER} from './site.js';
+import {groundToneOf} from '../../world/evidence-ground.js';
 
 export const HALO=20;
 
@@ -24,9 +25,11 @@ export function readVegetation(tile) {
     canopy.index=new Near(canopy.crowns);
     canopy.wood=woodland(canopy);
   }
-  const lidar=tile.lidar?.canopies ?? [];
+  const lidar=tile.lidar?.canopies ?? [],blind=[...(tile.imagery?.blocks?.values() ?? [])].some(b=>b.source && b.source!=='naip');
   if (lidar.length) crowns.push(...fuseCrowns(tile,canopy,lidar));
   else for (const c of canopy?.crowns ?? []) {
+    // Without infrared a dark patch of a crop looks like a crown.
+    if (blind && c.radius<4.5 && site.cropAt(c.x,c.z)) continue;
     crowns.push({x:c.x,z:c.z,radius:c.radius,height:null,conifer:c.conifer,finish:c.finish,solitary:c.solitary,source:'photo',
       confidence:Math.min(1,.4+c.radius*.15)});
   }
@@ -51,19 +54,19 @@ function readCanopy(tile,site) {
     const x=grid.x(i),z=grid.z(j),kind=site.kindAt(x,z);
     farm[k]=site.cropAt(x,z)?1:0;
     // Crowns hang over roofs and kerbs; the deep interior of roofs and water cannot be canopy.
-    block[k]=kind===WATER || (kind===ROOF && roofDepth(site,x,z)>3)?2:0;
+    block[k]=kind===WATER || (kind===ROOF && deepRoof(site,x,z))?2:0;
   }
-  const seg=segmentCanopy(layers,{farm,block});
+  const seg=segmentCanopy(layers,{farm,block,figures:groundToneOf(tile.imagery)});
   if (seg.count<grid.size*.5) return null;
   const {crowns,depth}=splitCrowns(layers,seg.mask,{bright:seg.bright});
   return {grid,seg,crowns,depth,layers};
 }
 
-function roofDepth(site,x,z) {
-  for (const r of [1,2,3,4]) for (let a=0;a<6;a++) {
-    if (site.kindAt(x+Math.cos(a*Math.PI/3)*r,z+Math.sin(a*Math.PI/3)*r)!==ROOF) return r;
-  }
-  return 5;
+// Roof all round to three metres. The ring is worked out once: this is asked of every roof cell.
+const RING=[1,2,3].flatMap(r=>Array.from({length:6},(_,a)=>[Math.cos(a*Math.PI/3)*r,Math.sin(a*Math.PI/3)*r]));
+function deepRoof(site,x,z) {
+  for (let i=0;i<RING.length;i++) if (site.kindAt(x+RING[i][0],z+RING[i][1])!==ROOF) return false;
+  return true;
 }
 
 /** Closed over a wide window, not a lone yard tree. */

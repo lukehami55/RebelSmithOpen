@@ -1,0 +1,58 @@
+// Worker side: one tile computes at a time, in pieces, and the piece that runs next belongs to the
+// tile the player reaches first. Between pieces the worker hears its messages.
+import {etaTo} from './scheduler.js';
+
+let channel=null;
+const later=[];
+/** After whatever messages are waiting. */
+export function breathe() {
+  if (!channel) {
+    channel=new MessageChannel();
+    channel.port1.onmessage=()=>later.shift()?.();
+  }
+  return new Promise(r=>{later.push(r);channel.port2.postMessage(0);});
+}
+
+export class Turns {
+  constructor({order=etaTo}={}) {
+    this.order=order;
+    this.player={x:0,z:0,vx:0,vz:0};
+    this.ready=[];
+    this.running=null;
+  }
+  /** Resolves when it is this tile's turn to compute. */
+  async take(job) {
+    job.signal?.throwIfAborted();
+    const entry={job};
+    entry.mine=new Promise((resolve,reject)=>{
+      entry.resolve=resolve;
+      job.signal?.addEventListener('abort',()=>{
+        const i=this.ready.indexOf(entry);
+        if (i>=0) {this.ready.splice(i,1);reject(job.signal.reason);}
+      },{once:true});
+    });
+    this.ready.push(entry);
+    this.next();
+    return entry.mine;
+  }
+  next() {
+    if (this.running || !this.ready.length) return;
+    let best=0,least=Infinity;
+    this.ready.forEach((e,i)=>{const t=this.order(e.job.tx,e.job.tz,this.player)-(e.job.begun?1.5:0);if (t<least) {least=t;best=i;}});
+    const [entry]=this.ready.splice(best,1);
+    this.running=entry.job;
+    entry.job.begun=true;
+    entry.resolve();
+  }
+  give(job) {
+    if (this.running!==job) return;
+    this.running=null;
+    this.next();
+  }
+  /** Between two pieces of one tile. */
+  async pause(job) {
+    this.running=null;
+    await breathe();
+    await this.take(job);
+  }
+}

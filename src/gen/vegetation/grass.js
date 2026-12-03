@@ -47,13 +47,13 @@ grassAt=vec2(iPatch.z*grassAt.x-iPatch.w*grassAt.y,iPatch.w*grassAt.x+iPatch.z*g
 vec2 grassXZ=iPatch.xy+grassAt*uReach.x;
 float grassGround=grassHeight(grassXZ);
 int grassKind=int(texelFetch(uCover,ivec2(mod(floor(grassXZ*${FINE}.),${FIELD*FINE}.)),0).r*255.+.5);
-float grassSeed=blade.w,grassRand=grassHash(grassXZ*7.3),grassPatchy=grassHash(floor(grassXZ*.8));
+float grassSeed=blade.w,grassRand=grassHash(grassXZ*7.3),grassPatchy=grassHash(floor(grassXZ*.8)),grassClump=.5+.25*sin(grassXZ.x*1.9+sin(grassXZ.y*1.1)*2.)+.25*sin(grassXZ.y*2.3+sin(grassXZ.x*.9+1.)*2.4);
 float grassTall=0.,grassThick=1.;
-if (grassKind==1) grassTall=mix(.045,.085,grassRand)*mix(.8,1.15,grassPatchy);
+if (grassKind==1) grassTall=mix(.038,.078,grassRand)*mix(.78,1.2,grassClump);
 else if (grassKind==2) {grassTall=mix(.16,.52,grassRand*grassRand)*mix(.6,1.2,grassPatchy);grassThick=1.5;}
 else if (grassKind==3) {grassTall=grassPatchy>.45?mix(.1,.3,grassRand):0.;grassThick=1.5;}
 else if (grassKind==4) {grassTall=grassPatchy>.9 && grassRand>.35?mix(.12,.32,grassRand):0.;grassThick=1.3;}
-else if (grassKind==6) grassTall=grassRand>.3?mix(.035,.075,grassRand):0.;
+else if (grassKind==6) {grassTall=grassRand>.18?mix(.03,.075,grassRand)*mix(.7,1.2,grassClump):0.;grassThick=.72;}
 else if (grassKind==5) {grassTall=mix(.12,.3,grassRand);grassThick=1.5;}
 else if (grassKind==7) {grassTall=mix(.1,.26,grassRand)*mix(.75,1.15,grassPatchy);grassThick=1.25;}
 else if (grassKind==8) grassTall=mix(.06,.12,grassRand);
@@ -68,11 +68,13 @@ vec2 grassBend=grassLean*(.28+.5*grassRand)*t*t+vec2(.8,.45)*grassGust*t*t*.22*s
 vec3 transformed=vec3(grassXZ.x,grassGround-.012,grassXZ.y);
 transformed.xz+=grassFace*position.x*uWidth*.017*grassThick*(1.-.75*t)*step(.004,grassTall)*(1.+grassFar*.028)+grassBend*grassTall;
 transformed.y+=t*grassTall;
-vec3 grassBase=grassTint(grassXZ)*(.76+.48*grassHash(grassXZ*3.1));
-// Occasional dry blade; arid bunch grass is straw.
-grassBase=mix(grassBase,grassBase*vec3(1.35,1.16,.8),step(.86,grassRand));
+vec3 grassBase=grassTint(grassXZ)*(.8+.5*grassHash(grassXZ*3.1));
+// Drifts of finer, bluer grass and of yellower, coarser grass; among them an occasional dry blade.
+float grassDrift=.5+.5*sin(grassXZ.x*.37+sin(grassXZ.y*.29)*1.7)*sin(grassXZ.y*.41+sin(grassXZ.x*.23)*1.9);
+grassBase*=mix(vec3(.93,1.01,.98),vec3(1.07,1.01,.92),grassDrift);
+grassBase=mix(grassBase,grassBase*vec3(1.22,1.1,.82),step(.9,grassSeed));
 if (grassKind==4) grassBase=mix(grassBase,vec3(.34,.29,.15),.6);
-if (grassKind==6) grassBase=mix(grassBase,grassBase*vec3(1.22,1.06,.8),grassRand);
+if (grassKind==6) grassBase=mix(grassBase*vec3(.78,.94,.68),grassBase*vec3(1.06,1.02,.9),step(mix(.62,.2,grassClump),grassRand));
 if (grassKind==3) grassBase=mix(grassBase,vec3(.07,.12,.03),.6);
 vGrass=grassBase;
 vTip=mix(t,.62,smoothstep(uReach.y*.3,uReach.y*.9,grassFar));
@@ -178,11 +180,11 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
       .replace('#include <begin_vertex>',vertexBody);
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>','#include <common>\nvarying vec3 vGrass;\nvarying float vTip;')
-      .replace('#include <map_fragment>','diffuseColor.rgb=vGrass*mix(.58,1.26,vTip);')
+      .replace('#include <map_fragment>','diffuseColor.rgb=vGrass*mix(.74,1.24,vTip);')
       .replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
       .replace('#include <envmap_fragment>','');
   };
-  material.customProgramCacheKey=()=>'vegetation-grass-1';
+  material.customProgramCacheKey=()=>'vegetation-grass-2';
   const mesh=new THREE.Mesh(g,material);
   Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false,receiveShadow:true,castShadow:false,name:`grass:${index}`});
   const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),sphere=new THREE.Sphere();

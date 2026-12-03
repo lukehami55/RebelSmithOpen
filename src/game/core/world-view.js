@@ -18,7 +18,7 @@ function overhanging(tile) {
 export function worldView(world) {
   function colliders(x,z,r) {
     const list=world.colliders?.(x,z,r) ?? [];
-    if (!world.tiles) return list;
+    if (!world.tiles || world.spill) return list; // the world's own lookup knows what overhangs
     const tx=Math.floor(x/TILE),tz=Math.floor(z/TILE);
     for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) {
       const tile=world.tiles.get(`${tx+i},${tz+j}`);
@@ -80,6 +80,8 @@ export function worldView(world) {
     raycast:(ox,oy,oz,dx,dy,dz,max,options)=>solids.raycast(ox,oy,oz,dx,dy,dz,max,options),
     /** Open water over a point: {y,depth,kind} or null. */
     waterAt:(x,z)=>world.waterAt?world.waterAt(x,z):query?query.waterAt(x,z):null,
+    /** The finished tile over a point, or null. */
+    tileAt:world.tileAt?(x,z)=>world.tileAt(x,z):undefined,
     get network() {return world.network;},
     ready:(x,z)=>world.ready?.(x,z) ?? true,
     onTile:f=>world.onTile?.(f),

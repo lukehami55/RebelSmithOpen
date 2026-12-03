@@ -80,10 +80,10 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     pointBack(car,fo,p);
     const fx=p.x,fy=p.y,fz=p.z,fdx=p.dx,fdz=p.dz;
     pointBack(car,fo+wb,b);
-    const side=lateral(car),side2=side; // both axles share the lane-change offset; heading follows its rate
+    const side=sideOf(car),side2=side; // both axles share the lane-change offset; heading follows its rate
     const rate=car.latT>0?(lateral({...car,latT:Math.max(0,car.latT-.05)})-side)/.05/Math.max(3,car.v):0;
     let ax=fx-fdz*side,az=fz+fdx*side,bx=b.x-b.dz*side2,bz=b.z+b.dx*side2;
-    const yaw=Math.atan2(ax-bx,az-bz)+Math.atan(-rate)*1;
+    const yaw=Math.atan2(ax-bx,az-bz)+Math.atan(-rate-(car.swing ?? 0));
     car.offX=damp(car.offX,0,1.2,dt);car.offZ=damp(car.offZ,0,1.2,dt);car.offYaw=damp(car.offYaw,0,1.5,dt);
     const x=(ax+bx)/2+car.offX,z=(az+bz)/2+car.offZ,nextYaw=yaw+car.offYaw;
     const steer=wrap(Math.atan2(fdx,fdz)-yaw);
@@ -162,6 +162,23 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     }
     const wb=car.spec.axles[0]-car.spec.axles[1],fx=Math.sin(car.yaw)*wb/2,fz=Math.cos(car.yaw)*wb/2;
     const g0=world.groundAt(car.x+fx,car.z+fz,car.y+1),g1=world.groundAt(car.x-fx,car.z-fz,car.y+1);
+    const wet=world.water?.carInWater && world.waterAt?.(car.x,car.z);
+    if (wet && wet.y>car.y+.05 && g0 && g1) { // afloat, filling, then on the bed
+      const r=world.water.carInWater(world,car,car.wet ??={},dt),bed=(g0.y+g1.y)/2;
+      if (r) {
+        if (r.entered>1.5) events.emit('splash',{x:car.x,y:r.level,z:car.z,speed:r.entered,size:car.width*1.3});
+        const k=Math.exp(-r.drag*dt);
+        car.vx*=k;car.vz*=k;car.wy*=k;
+        car.vy=((car.vy ?? 0)+(r.lift-9.81)*dt)*Math.exp(-2.2*dt);
+        car.y=Math.max(bed,car.y+car.vy*dt);
+        if (car.y<=bed) car.vy=Math.max(0,car.vy);
+        car.pitch=damp(car.pitch,r.sunk?.05:.12+.1*r.flood,1.5,dt);car.roll=damp(car.roll,r.sunk?0:Math.sin(car.x+bed)*.12,1.5,dt);
+        if (r.depth>.8 && car.lane && !car.empty) {car.empty=true;flee(car);}
+        car.rest=r.sunk && car.y<=bed+.02?car.rest+dt:0;car.air=0;
+        sync(car);
+        return;
+      }
+    }
     if (g0 && g1) {
       const y=(g0.y+g1.y)/2;
       if (car.air>0 || car.vy>0) {
@@ -267,6 +284,48 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     return car;
   }
 
+  // --- round what does not move ---------------------------------------------------
+  const PASS=24;
+  /** Is the strip beside the lane free for passing? side in metres, right positive. */
+  function roomBeside(car,side,reach) {
+    let lane=car.lane,next=car.next,q=Math.max(0,car.s-car.len);
+    for (let d=-car.len;d<reach;d+=2.4,q+=2.4) {
+      while (lane && q>lane.length) {q-=lane.length;lane=next;next=lane?.nextLanes?.[0];}
+      if (!lane || lane.isLink && d>6) return false;
+      index.at(lane,q,p);
+      const x=p.x-p.dz*side,z=p.z+p.dx*side,g=world.groundAt(x,z,p.y+.8);
+      if (!g || Math.abs(g.y-p.y)>.6 || !/^(road|parking|driveway)$/.test(g.surface ?? '')) return false;
+      for (const o of obstacles) if (o!==car && Math.hypot(o.x-x,o.z-z)<(o.r ?? o.width/2+.3)+car.width/2) return false;
+      for (const o of cars) if (o!==car && o.mode==='drive') {
+        const gx=o.x-x,gz=o.z-z,away=Math.hypot(gx,gz);
+        if (away<o.len*.6+car.width/2+.4) return false;
+        // Somebody coming the other way.
+        if (away<34 && o.v>1 && Math.sin(o.yaw)*p.dx+Math.cos(o.yaw)*p.dz<-.4 && Math.abs(-gx*p.dz+gz*p.dx)<2.2) return false;
+      }
+      for (const c of world.colliders(x,z,car.width/2) ?? []) if (!c.gone && c.kind!=='car' && c.y1>p.y+.35 && c.y0<p.y+1.2 && discOverlap(c,x,z,car.width/2-.05,hit)) return false;
+    }
+    return true;
+  }
+  function passing(car,obstacle,dt) {
+    const o=obstacle?.what,still=o && obstacle.gap<9 && Math.hypot(o.vx || 0,o.vz || 0)<.4 && !o.walks;
+    if (car.pass) {
+      car.passed=(car.passed ?? 0)+car.v*dt;
+      if (car.passed>PASS || car.lane.isLink) {car.pass=0;car.passed=0;}
+    } else if (still && car.v<1.2 && !car.waiting && !car.lane.isLink) {
+      car.held=(car.held ?? 0)+dt;
+      if (car.held>2.2+car.id%3) {
+        car.held=0;
+        const need=car.width/2+(o.r ?? o.width/2)+.7;
+        for (const side of [-need,need]) if (roomBeside(car,side,PASS)) {car.pass=side;car.passed=0;break;}
+      }
+    } else car.held=0;
+    const was=car.off ?? 0;
+    car.off=damp(was,car.pass ?? 0,Math.min(1.6,car.v*.5),dt);
+    car.swing=dt>0?clamp((car.off-was)/dt/Math.max(2,car.v),-.5,.5):0;
+    if (Math.abs(car.off)<.02) car.off=0;
+  }
+  const sideOf=car=>lateral(car)+(car.off ?? 0);
+
   const obstacles=[];
   /** Nearest thing in the way of this car's path: {gap,v} or null. */
   function obstacleFor(car) {
@@ -282,7 +341,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         while (lane && q>lane.length) {q-=lane.length;lane=next;next=lane?.nextLanes?.[0];}
         if (!lane) break;
         index.at(lane,Math.max(0,q),p);
-        const ex=o.x-p.x,ez=o.z-p.z,along=ex*p.dx+ez*p.dz,side=-ex*p.dz+ez*p.dx-lateral(car);
+        const ex=o.x-p.x,ez=o.z-p.z,along=ex*p.dx+ez*p.dz,side=-ex*p.dz+ez*p.dx-(lateral(car)+(car.pass ?? 0));
         const turnAway=Math.abs(wrap((o.yaw ?? 0)-Math.atan2(p.dx,p.dz))),across=o.r?o.r:Math.abs(Math.sin(turnAway))*o.length/2+Math.abs(Math.cos(turnAway))*o.width/2,depth=o.r?o.r:Math.abs(Math.cos(turnAway))*o.length/2+Math.abs(Math.sin(turnAway))*o.width/2;
         if (along>-1.2-depth && along<1.2+depth && Math.abs(side)<across+car.width/2+(o.r?.5:.15)) {
           const gap=Math.max(.05,d+along-depth),v=(o.vx || 0)*p.dx+(o.vz || 0)*p.dz;
@@ -295,7 +354,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   }
 
   /** own: the player's vehicles near here, walker: {x,z,...}|null, people: [{x,z}] near. */
-  function update(dt,time,{own=[],driving,walker,people}) {
+  function update(dt,time,{own=[],driving,walker,people,hazards=[]}) {
     if (!enabled) return;
     frame++;
     index.refresh(world.network);
@@ -310,9 +369,10 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     alarm=Math.max(0,alarm-dt);
     obstacles.length=0;
     for (const b of own) obstacles.push(b);
-    if (walker) obstacles.push(walker);
-    for (const q of people ?? []) obstacles.push(q);
+    if (walker) {walker.walks=true;obstacles.push(walker);}
+    for (const q of people ?? []) {q.walks=true;obstacles.push(q);}
     for (const car of loose) obstacles.push(car);
+    for (const h of hazards) if (index.nearest(h.x,h.z,h.r+3)) obstacles.push(h);
     indexCars(cars);
     horn=Math.max(0,horn-dt);
     for (let i=cars.length-1;i>=0;i--) {
@@ -325,7 +385,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         const near=d<150,obstacle=near?obstacleFor(car):null;
         let haste=car.haste ?? 1;
         if (alarm>0 && Math.hypot(car.x-alarmX,car.z-alarmZ)<70) haste=1.5;
-        drive(car,dt,index,time,R,obstacle,haste);
+        passing(car,obstacle,dt);
+        drive(car,dt,index,time,R,obstacle,car.pass?Math.min(haste,4.5/Math.max(4.5,car.lane.speed)):haste);
         place(car,dt);
         const f=car.fleet;
         f.lights.brake=car.a<-.7 || car.v<.25?1:0;f.lights.turn=car.turn;
@@ -357,15 +418,21 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   function near(x,z,r=13) {
     bodies.length=0;
     for (const car of cars) if (car.mode!=='parked' && (car.x-x)**2+(car.z-z)**2<r*r) bodies.push(car);
-    for (const f of fleet.cars) if (f.fixed && (f.x-x)**2+(f.z-z)**2<r*r) bodies.push(adopt(f));
+    fleet.parkedNear(x,z,r,f=>bodies.push(adopt(f)));
     return bodies;
   }
+  const still={x:0,z:0,r:0,changes:-1,list:[]};
   return {index,cars,near,update,damage,adopt,
     /** Everything a bullet or blast can reach. */
     reachable(x,z,r) {
       const out=[];
+      // Parked cars stand still: which of them are near is asked again only after some way, or when they change.
+      if (still.r!==r || still.changes!==fleet.changes || (still.x-x)**2+(still.z-z)**2>400) {
+        Object.assign(still,{x,z,r,changes:fleet.changes}).list.length=0;
+        fleet.parkedNear(x,z,r+20,f=>still.list.push(adopt(f)));
+      }
       for (const car of cars) if (car.mode!=='parked' && (car.x-x)**2+(car.z-z)**2<r*r) out.push(car);
-      for (const f of fleet.cars) if (f.fixed && (f.x-x)**2+(f.z-z)**2<r*r) out.push(adopt(f));
+      for (const car of still.list) if (car.mode==='parked' && (car.x-x)**2+(car.z-z)**2<r*r) out.push(car);
       return out;
     },
     /** Blasts must be able to throw parked cars. */

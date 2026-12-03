@@ -3,11 +3,22 @@
 import {project,samples} from '../../../core/line.js';
 import {insidePolygon,overlaps} from '../../../data/geography.js';
 import {DEPTH} from './rows.js';
+import {comesNear} from './stalls.js';
 const PITCH=2.75,AISLE=7.2;
+/** Do at least so many of a list show? Asked no further than it takes to know: each answer reads the picture. */
+function enough(list,shows,least) {
+  let hits=0;
+  for (let i=0;i<list.length;i++) {
+    if (hits>=least) return true;
+    if (hits+list.length-i<least) return false;
+    if (shows(list[i])) hits++;
+  }
+  return hits>=least;
+}
 const areaOf=ring=>Math.abs(ring.reduce((s,[x,z],i)=>{const [a,b]=ring[(i+1)%ring.length];return s+x*b-a*z;},0))/2;
 
 /** Both sides of every mapped parking aisle, slanted as the stalls seen along it are. */
-export function guessAisles({tile,aisles,raw,seenNear,seenList,slanted},offer) {
+export function guessAisles({tile,aisles,raw,seenNear,seenList,slanted,shows},offer) {
   for (const aisle of aisles) {
     if (aisle.length<9 || !overlaps(aisle.box,tile.padded)) continue;
     // What opens onto this aisle: {s, lean (along travel), pitch, depth}.
@@ -16,6 +27,7 @@ export function guessAisles({tile,aisles,raw,seenNear,seenList,slanted},offer) {
       const h=project(aisle.points,q.x,q.z),nx=(q.x-h.x)/(h.distance || 1),nz=(q.z-h.z)/(h.distance || 1),square=q.fx*nx+q.fz*nz;
       if (h.distance<11 && square>.5) own.push({s:h.s,lean:q.fx*h.dx+q.fz*h.dz,square,pitch:q.pitch,depth:q.depth,angled:q.angled});
     }
+    const sides=new Map([[1,[]],[-1,[]]]);
     for (const p of samples(aisle.points,.69)) {
       let model=null;
       for (const o of own) {const l=Math.abs(o.s-p.s);if (l<42 && (!model || l<model.l)) model={...o,l};}
@@ -29,9 +41,11 @@ export function guessAisles({tile,aisles,raw,seenNear,seenList,slanted},offer) {
         const x=p.x+nx*d,z=p.z+nz*d;
         let hard=0;
         for (const f of [-2,-.7,.7,2]) for (const r of [-.8,.8]) hard+=raw(x+fx*f+p.dx*r,z+fz*f+p.dz*r);
-        if (hard>=5) offer({x,z,fx,fz,ux:p.dx,uz:p.dz,pitch,depth,score:.3,angled});
+        if (hard>=5) sides.get(side).push({x,z,fx,fz,ux:p.dx,uz:p.dz,pitch,depth,score:.3,angled});
       }
     }
+    // A lane is mapped as an aisle more often than it is one: some stall along a side must show.
+    for (const list of sides.values()) if (enough(list,shows,Math.max(1,list.length*.09))) list.forEach(offer);
   }
 }
 
@@ -73,7 +87,9 @@ function extent(ring,t) {
 
 /** Mapped lots where no row was read nearby: perimeter rows, then double rows between aisles. */
 export function guessLots({tile,seenNear,raw},offer) {
-  for (const lot of tile.vectors.parking) {
+  // A row never noses onto a street.
+  const roads=tile.vectors.roads.filter(r=>!r.bridge && r.cls!=='service'),street=(x,z)=>roads.some(r=>overlaps(r.box,[x-9,z-9,x+9,z+9]) && comesNear(r.points,x,z,8.5));
+  for (const lot of [...tile.vectors.parking,...(tile.lotRead?.pads ?? [])]) {
     if (!overlaps(lot.box,tile.padded) || areaOf(lot.outer)<150) continue;
     const t=dominantAngle(lot.outer),c=Math.cos(t),s=Math.sin(t),[u0,v0,u1,v1]=extent(lot.outer,t),depth=v1-v0,rows=[];
     if (depth<DEPTH+5) rows.push([(v0+v1)/2,1]);
@@ -89,15 +105,39 @@ export function guessLots({tile,seenNear,raw},offer) {
     rows.forEach(([v,dir],i)=>{
       for (let k=0;k<count;k++) {
         const u=start+(k+.5)*PITCH,x=u*c-v*s,z=u*s+v*c;
-        if (!insidePolygon(x,z,lot) || seenNear(x,z,34) || raw(x,z)<1 && raw(x-s*2,z+c*2)<1) continue;
+        if (raw(x,z)<1 && raw(x-s*2,z+c*2)<1 || !insidePolygon(x,z,lot) || seenNear(x,z,34) || street(x-s*dir*DEPTH*.75,z+c*dir*DEPTH*.75)) continue;
         offer({x,z,fx:-s*dir,fz:c*dir,ux:c,uz:s,pitch:PITCH,depth:DEPTH,score:.22-i*.001});
       }
     });
   }
 }
 
+/** Along the straight edges of mapped lots: cars nose up to a curb wherever a lane leaves them room. */
+export function guessEdges({tile,raw,shows,open},offer) {
+  const pads=tile.lotRead?.pads ?? [],roads=tile.vectors.roads.filter(r=>!r.bridge && r.cls!=='service');
+  // Noses away from the street it opens on.
+  const back=(a,b,nx,nz)=>{let near=null;const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;for (const r of roads) if (overlaps(r.box,[x-70,z-70,x+70,z+70])) {const h=project(r.points,x,z);if (!near || h.distance<near.distance) near=h;}return near && ((near.x-x)*nx+(near.z-z)*nz)/(near.distance || 1)<-.8;};
+  for (const lot of [...tile.vectors.parking,...pads]) {
+    if (!overlaps(lot.box,tile.padded)) continue;
+    const ring=lot.outer,n=ring.length;
+    for (let i=0;i<n;i++) {
+      const a=ring[i],b=ring[(i+1)%n],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      if (l<11) continue;
+      const ux=(b[0]-a[0])/l,uz=(b[1]-a[1])/l,side=insidePolygon((a[0]+b[0])/2-uz*2,(a[1]+b[1])/2+ux*2,lot)?1:-1,nx=uz*side,nz=-ux*side,count=Math.floor((l-.6)/PITCH),list=[];
+      for (let k=0;k<count;k++) {
+        const s=l/2+(k+.5-count/2)*PITCH,x=a[0]+ux*s-nx*(DEPTH/2+.25),z=a[1]+uz*s-nz*(DEPTH/2+.25);
+        if (![1.2,3,4.8,6].every(d=>open(x-nx*(DEPTH/2+d),z-nz*(DEPTH/2+d))) || open(x+nx*(DEPTH/2+3),z+nz*(DEPTH/2+3)) || raw(x,z)<1) continue;
+        list.push({x,z,fx:nx,fz:nz,ux,uz,pitch:PITCH,depth:DEPTH,score:.28});
+      }
+      // A pad beside a street has one row at least, across its back.
+      const across=pads.includes(lot) && back(a,b,nx,nz);
+      if (list.length>=4 && (across || enough(list,shows,list.length*.2))) list.forEach(offer);
+    }
+  }
+}
+
 /** Lots with neither outline nor aisles: rows laid off the walls of the shops they serve, a fire lane first. */
-export function guessWalls({tile,seenNear,raw},offer) {
+export function guessWalls({tile,seenNear,raw,shows},offer) {
   for (const b of tile.vectors.nearBuildings) {
     if (b.area<380 || b.minHeight>2) continue;
     const ring=b.outer,cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2;
@@ -108,11 +148,14 @@ export function guessWalls({tile,seenNear,raw},offer) {
       if ((cx-a[0])*nx+(cz-a[1])*nz>0) {nx=-nx;nz=-nz;}
       for (let k=0;k<3;k++) for (const [extra,dir] of [[0,1],[DEPTH,-1]]) {
         const off=10.2+k*(DEPTH*2+AISLE)+extra+DEPTH/2,reach=Math.min(24,off*.6),count=Math.floor((l+reach*2)/PITCH);
+        const list=[];
         for (let q=0;q<count;q++) {
           const s=(q+.5)*PITCH-reach,x=a[0]+ux*s+nx*off,z=a[1]+uz*s+nz*off;
-          if (seenNear(x,z,40) || raw(x,z)<1 || raw(x+nx*2,z+nz*2)<1 || raw(x-nx*2,z-nz*2)<1) continue;
-          offer({x,z,fx:nx*dir,fz:nz*dir,ux,uz,pitch:PITCH,depth:DEPTH,score:.15-k*.01});
+          if (raw(x,z)<1 || raw(x+nx*2,z+nz*2)<1 || raw(x-nx*2,z-nz*2)<1 || seenNear(x,z,40)) continue;
+          list.push({x,z,fx:nx*dir,fz:nz*dir,ux,uz,pitch:PITCH,depth:DEPTH,score:.15-k*.01});
         }
+        // A delivery alley is as broad as a row and its lane: some line or car must show.
+        if (enough(list,shows,Math.max(2,list.length*.2))) list.forEach(offer);
       }
     }
   }

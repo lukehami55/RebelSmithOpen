@@ -38,10 +38,10 @@ function style() {
 
 const PIN=`<svg viewBox="0 0 44 56" width="44" height="56" aria-hidden="true"><path d="M22 55 10 37H4L13 3h27L31 37h-5z" fill="#0b0c0e" stroke="#76ff03" stroke-width="2.5" stroke-linejoin="miter"/><path d="M15.5 29 20 11h11l-4.5 18z" fill="#76ff03"/></svg>`;
 
-/** {container, onPin(lat,lon)} -> {show(place,{fly}), centre(), resize(), dispose()} */
-export async function createMap({container,onPin,start=null}) {
+/** {container, onPin(lat,lon), start, player {lat,lon,heading}, mark {lat,lon}} -> {show(place,{fly}), centre(), resize(), dispose()} */
+export async function createMap({container,onPin,start=null,player=null,mark=null}) {
   const gl=(await import('maplibre-gl')).default;
-  const map=new gl.Map({container,style:style(),center:start?[start.lon,start.lat]:[-96.2,38.4],zoom:start?14:3.85,minZoom:2.6,maxZoom:18.5,maxPitch:0,dragRotate:false,pitchWithRotate:false,
+  const map=new gl.Map({container,style:style(),center:start?[start.lon,start.lat]:[-96.2,38.4],zoom:start?start.zoom ?? 14:3.85,minZoom:2.6,maxZoom:18.5,maxPitch:0,dragRotate:false,pitchWithRotate:false,
     renderWorldCopies:false,attributionControl:{compact:true,customAttribution:'© OpenStreetMap contributors · OpenFreeMap'},fadeDuration:120});
   map.touchZoomRotate.disableRotation();
   map.addControl(new gl.NavigationControl({showCompass:false}),'bottom-right');
@@ -60,6 +60,9 @@ export async function createMap({container,onPin,start=null}) {
   marker.on('dragend',()=>{const p=marker.getLngLat();onPin(p.lat,p.lng);});
   map.on('click',event=>{put(event.lngLat.lat,event.lngLat.lng);onPin(event.lngLat.lat,event.lngLat.lng);});
   map.getCanvas().style.cursor='crosshair';
+  const still=(at,cls,svg)=>{const e=document.createElement('div');e.className=cls;e.innerHTML=svg;new gl.Marker({element:e,anchor:'center'}).setLngLat([at.lon,at.lat]).addTo(map);};
+  if (mark) still(mark,'map-mark','<svg viewBox="0 0 20 20" width="20" height="20"><path d="M10 1 19 10 10 19 1 10z" fill="#76ff03" stroke="#0b0c0e" stroke-width="2"/></svg>');
+  if (player) still(player,'map-you',`<svg viewBox="0 0 26 26" width="26" height="26" style="transform:rotate(${player.heading ?? 0}deg)"><path d="M13 2 22 23 13 18 4 23z" fill="#fff" stroke="#0b0c0e" stroke-width="2"/></svg>`);
   return {
     show(place,{fly=true,zoom=15.5}={}) {
       put(place.lat,place.lon);

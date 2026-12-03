@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {tankText,lettered,radiusAt,layTank} from './tank-name.js';
 import assert from 'node:assert/strict';
 import {uprightProfile} from '../../data/lidar/profile.js';
 import {spansOf} from '../../data/landmarks.js';
@@ -83,4 +84,19 @@ test('a pale disc is found away from the mapped point, and nothing is found on p
   const d=discNear(im,0,0);
   assert.ok(d && Math.hypot(d.x-8,d.z+6)<3 && Math.abs(d.r-9)<2.5);
   assert.equal(discNear({color:(x,z,c)=>{c[0]=c[1]=c[2]=90;return c;},ndvi:()=>0},0,0),null);
+});
+
+test('a tank carries the town it serves, and nothing when nobody knows',()=>{
+  assert.equal(tankText({operator:'City of New Hope',town:'Plymouth'}),'NEW HOPE');
+  assert.equal(tankText({name:'Water Tower',town:'Saint Cloud'}),'ST CLOUD');
+  assert.equal(tankText({name:'Dublin Water Tower #2'}),'DUBLIN');
+  assert.equal(tankText({operator:'Acme Utilities Inc',town:'Ames'}),'AMES');
+  assert.equal(tankText({}),'');
+});
+test('letters stay on the side of the tank',()=>{
+  const profile=[[1,0],[5,3],[6,5],[6,6],[5,8],[0,9]],[lo,hi]=lettered(profile);
+  assert.ok(lo>2 && hi<9 && hi-lo>2);
+  assert.ok(Math.abs(radiusAt(profile,5.5)-6)<1e-9);
+  const long=layTank('BROOKLYN PARK',{room:13,tall:4});
+  assert.equal(long.lines.length,2);
 });

@@ -63,10 +63,10 @@ const BUILD={
     return {near:saguaro(s,2),mid:saguaro(s,1),far:saguaro(s,0)};
   },
   boxwood:(H,R)=>two(bush({rx:R,ry:H*.5,rz:R,y:H*.5,seed:3,layer:'shrub',size:.62},90),bush({rx:R,ry:H*.5,rz:R,y:H*.5,seed:3,layer:'shrub',size:1.12*scaleOf('boxwood','far')},20)),
-  shrub:(H,R)=>two(bush({rx:R,ry:H*.5,rz:R,y:H*.54,seed:5,layer:'clumpOval',size:.8,stems:5,lumpy:.34},96),bush({rx:R,ry:H*.5,rz:R,y:H*.54,seed:5,layer:'clumpOval',size:1.35*scaleOf('shrub','far'),lumpy:.34},22)),
+  shrub:(H,R)=>two(bush({rx:R,ry:H*.5,rz:R,y:H*.54,seed:5,layer:'shrub',size:.8,stems:5,lumpy:.34},110),bush({rx:R,ry:H*.5,rz:R,y:H*.54,seed:5,layer:'shrub',size:1.35*scaleOf('shrub','far'),lumpy:.34},22)),
   juniper:(H,R)=>two(bush({rx:R,ry:H*.5,rz:R,y:H*.42,seed:7,layer:'twigCedar',size:.8},80),bush({rx:R,ry:H*.5,rz:R,y:H*.42,seed:7,layer:'clumpCedar',size:1.2*scaleOf('juniper','far')},18)),
   hedge:(H,R)=>two(bush({rx:R,ry:H*.5,rz:.42,y:H*.5,seed:9,layer:'shrub',size:.6,box:1},96),bush({rx:R,ry:H*.5,rz:.42,y:H*.5,seed:9,layer:'shrub',size:1.02*scaleOf('hedge','far'),box:1},22)),
-  sapling:(H,R)=>two(bush({rx:R,ry:H*.44,rz:R,y:H*.55,seed:13,layer:'twigOval',size:1.15,stems:4,lumpy:.5},74),bush({rx:R,ry:H*.44,rz:R,y:H*.55,seed:13,layer:'clumpOval',size:1.6*scaleOf('sapling','far'),lumpy:.5},16)),
+  sapling:(H,R)=>two(bush({rx:R,ry:H*.44,rz:R,y:H*.55,seed:13,layer:'twigFine',size:1.1,stems:4,lumpy:.5},88),bush({rx:R,ry:H*.44,rz:R,y:H*.55,seed:13,layer:'clumpFine',size:1.6*scaleOf('sapling','far'),lumpy:.5},16)),
   creosote:(H,R)=>two(bush({rx:R,ry:H*.5,rz:R,y:H*.52,seed:15,layer:'clumpPinnate',size:.95,stems:6},58),bush({rx:R,ry:H*.5,rz:R,y:H*.52,seed:15,layer:'clumpPinnate',size:1.5*scaleOf('creosote','far')},18)),
   bunchgrass:(H,R)=>two(tuft({r:R,h:H,seed:17,layer:'grass',cards:16}),tuft({r:R,h:H,seed:17,layer:'grass',cards:6,segments:1,wide:1.25*scaleOf('bunchgrass','far')})),
   flowers:(H,R)=>two(tuft({r:R,h:H,seed:19,layer:'flower',cards:9,lean:.5,wide:.75}),tuft({r:R,h:H,seed:19,layer:'flower',cards:5,lean:.5,segments:1,wide:scaleOf('flowers','far')})),

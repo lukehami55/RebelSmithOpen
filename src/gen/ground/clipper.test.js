@@ -1,0 +1,51 @@
+// clipper.js against clipper-lib, point for point, over shapes of the kinds the ground is cut from.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as clip from './clip.js';
+import * as wide from './clip-wide.js';
+
+function random(seed) {
+  let s=seed;
+  return ()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
+}
+const plain=regions=>regions.map(r=>r.map(p=>[p.X+0,p.Y+0]));
+const trees=list=>list.map(p=>[plain([p.outer])[0],plain(p.holes)]);
+function shape(next,size,coarse) {
+  const q=v=>Math.round(v/coarse)*coarse,x=(next()-.5)*size,y=(next()-.5)*size,kind=next();
+  if (kind<.35) {
+    const w=next()*size*.4,h=next()*size*.4;
+    return [[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(([a,b])=>({X:q(a),Y:q(b)}));
+  }
+  const n=3+Math.floor(next()*(kind<.7?9:30)),ring=[];
+  for (let i=0;i<n;i++) {
+    const a=i/n*Math.PI*2,r=size*.3*(kind<.9?.4+next()*.6:next()*2-1);
+    ring.push({X:q(x+Math.cos(a)*r),Y:q(y+Math.sin(a)*r)});
+  }
+  return next()<.2?ring.reverse():ring;
+}
+const region=(next,size,coarse,most)=>Array.from({length:1+Math.floor(next()*most)},()=>shape(next,size,coarse));
+
+test('booleans, offsets and nesting come out as the library makes them',()=>{
+  const next=random(20261203);
+  for (let k=0;k<1500;k++) {
+    const size=[200,4000,90000,400000][k&3],coarse=[1,1,10,250,1000][k%5],a=region(next,size,coarse,k%9===0?40:7),b=region(next,size,coarse,5);
+    for (const [type,fast] of [[0,clip.intersect],[1,(p,q)=>clip.union(p)],[2,clip.subtract]])
+      assert.deepEqual(plain(fast(a,b)),plain(wide.run(type,a,type===1?null:b)),`${type} of ${k}`);
+    assert.deepEqual(trees(clip.toPolygons(a)),trees(wide.toPolygons(a)),`nesting of ${k}`);
+    const tidy=clip.union(a),by=(next()-.45)*size*.06;
+    for (const round of [true,false]) assert.deepEqual(plain(clip.offset(tidy,by/1000,{round})),plain(wide.offset(tidy,by,round,2,20)),`offset of ${k}`);
+    const line=Array.from({length:1+Math.floor(next()*9)},()=>[(next()-.5)*size/1000,(next()-.5)*size/1000]),cap=['butt','round','square'][k%3];
+    assert.deepEqual(plain(clip.corridor(line,size/30000,{cap})),plain(wide.corridor([clip.toRing(line)],size/30,cap,30)),`corridor ${k}`);
+  }
+});
+test('cleaning keeps what the library keeps',async ()=>{
+  const {default:ClipperLib}=await import('clipper-lib'),next=random(7);
+  for (let k=0;k<400;k++) {
+    const a=clip.union(region(next,k&1?3000:60000,k%3?1:50,6));
+    for (const d of [.02,.3,2]) assert.deepEqual(plain(clip.clean(a,d)),plain(ClipperLib.Clipper.CleanPolygons(a,d*1000).filter(r=>r.length>2)));
+  }
+});
+test('shapes far from the origin still cut',()=>{
+  const at=(x,z,s)=>clip.polygonRegion([{outer:[[x,z],[x+s,z],[x+s,z+s],[x,z+s]]}]);
+  assert.equal(Math.round(clip.areaOf(clip.subtract(at(90000,90000,100),at(90050,90000,100)))),5000);
+});

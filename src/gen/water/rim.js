@@ -4,32 +4,21 @@
 import {cellAt,createGrid,fillPolygon} from '../ground/raster.js';
 import {overlaps} from '../../data/geography.js';
 import {hashPoint} from '../../core/rng.js';
+import {evidenceOf} from '../../world/feature-evidence.js';
 
 export const RIM_STEP=16;
-const REACH=1216,CELL=8,TREES=13,OPEN=6.5,DIRECTIONS=8;
-
-/** Edges the map source cut along its own tile borders: the water goes on beyond them. */
-export function cutEdges(ring) {
-  const out=[];
-  for (let i=0;i<ring.length;i++) {
-    const a=ring[i],b=ring[(i+1)%ring.length],c=ring[(i+ring.length-1)%ring.length],dx=Math.abs(b[0]-a[0]),dz=Math.abs(b[1]-a[1]);
-    if (dx<.02 && dz>24) {const m=(c[0]+ring[(i+2)%ring.length][0])/2;out.push([a[0],Math.min(a[1],b[1]),a[0]+(m<a[0]?REACH:-REACH),Math.max(a[1],b[1])]);}
-    else if (dz<.02 && dx>24) {const m=(c[1]+ring[(i+2)%ring.length][1])/2;out.push([Math.min(a[0],b[0]),a[1],Math.max(a[0],b[0]),a[1]+(m<a[1]?REACH:-REACH)]);}
-  }
-  return out;
-}
+export const RIM_REACH=768;
+const REACH=RIM_REACH,CELL=8,TREES=13,OPEN=6.5,DIRECTIONS=8;
 
 /** null without water. Otherwise sample(x,z,out[9]) -> eight byte codes and the fetch in metres. */
 export function waterRim(tile,sea=false) {
   const {bounds,vectors}=tile,area=bounds.map((v,i)=>i<2?v-REACH:v+REACH);
-  const list=vectors.water.filter(f=>overlaps(f.box,area));
-  if (!list.length) return null;
+  if (!vectors.water.length) return null;
+  // Everything over the whole reach, not what the tile itself holds: the far shore is the same from both sides of an edge.
+  const around=evidenceOf(tile).around,list=(around?.water ?? vectors.water).filter(f=>overlaps(f.box,area)),trees=around?.woods ?? vectors.woods;
   const wet=createGrid(area,CELL,Uint8Array),woods=createGrid(area,CELL,Uint8Array);
-  for (const f of list) {
-    fillPolygon(wet,[f.outer,...f.holes],1);
-    for (const [x0,z0,x1,z1] of cutEdges(f.outer)) fillPolygon(wet,[[[x0,z0],[x1,z0],[x1,z1],[x0,z1]]],1);
-  }
-  for (const f of vectors.woods) fillPolygon(woods,[f.outer,...f.holes],1);
+  for (const f of list) fillPolygon(wet,[f.outer,...f.holes],1);
+  for (const f of trees) if (overlaps(f.box,area)) fillPolygon(woods,[f.outer,...f.holes],1);
   const water=cellAt(wet),wooded=cellAt(woods),size=Math.round((bounds[2]-bounds[0])/RIM_STEP)+1,data=new Float32Array(size*size*(DIRECTIONS+1));
   const dirs=Array.from({length:DIRECTIONS},(_,k)=>[Math.cos(k/DIRECTIONS*Math.PI*2),Math.sin(k/DIRECTIONS*Math.PI*2)]);
   for (let r=0;r<size;r++) for (let c=0;c<size;c++) {

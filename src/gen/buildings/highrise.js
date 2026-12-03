@@ -9,7 +9,6 @@ import {groundAtFront,mainFront} from './retail.js';
 import {lettering,ownName} from './signs.js';
 import {recipeById} from '../brands/catalogue.js';
 import {sign} from '../brands/pieces.js';
-import {placeSiteSign} from '../brands/site-sign.js';
 import {area,centroid,inside,offset} from './poly.js';
 import {raisedDecks,wallTop} from './massroof.js';
 
@@ -58,10 +57,9 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
   if (name && front && front.len>8 && ground) {
     // Hotels carry their name at the parapet, other blocks over the door.
     if (brand) sign(sink,front.F,front.len/2,top-1.35,1,brand.text || name,{ink:brand.ink,panel:brand.panel,maxW:front.len*.5,o:.1});
-    else lettering(sink,front.F,front.len/2,height>14?y0+podium+.2:top-.95,height>14?.8:.5,name,luminance(s.colour)>.3 && height<=14?[.05,.05,.06]:[.9,.89,.86],front.len*.5,.12);
+    else lettering(sink,front.F,front.len/2,height>14?y0+podium-.8:top-.95,height>14?.5:.5,name,luminance(height>14?baseColour:s.colour)>.3?[.05,.05,.06]:[.9,.89,.86],front.len*.5,.12);
   }
   if (p.number && front && ground && podium) lettering(sink,front.F,front.len/2+Math.min(3.4,front.len*.3),y0+2.6,.34,p.number,luminance(baseColour)>.25?[.05,.05,.06]:[.85,.84,.8],2.2,.06);
-  if (ground && !p.b.part && height<40) placeSiteSign(sink,p,tile,ctx);
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:ground?g.lo-1:y0,y1:top,kind:'building'});
 }
 
@@ -99,7 +97,7 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
     }
     const sill=s.residential && random()<.5?.7:.12;
     pane(sink,e.F,c,y0+sill,gw,head-sill,s.residential?OPEN.lobby:shops && e.role!=='side'?OPEN.store:OPEN.lobby,s.frame,(seed+i*11)&255,.25);
-    if (main && shops && held[i]) lettering(sink,e.F,c,y0+head+.2,.42,held[i].text,luminance(baseColour)>.3?[.05,.05,.06]:[.85,.83,.78],gw*.9,.1);
+    if (main && shops && held[i]) lettering(sink,e.F,c,y0+head+.16,.42,held[i].text,luminance(baseColour)>.3?[.05,.05,.06]:[.85,.83,.78],gw*.9,.1);
   }
 }
 function towerBalconies(sink,e,y0,fh,levels,s,random) {

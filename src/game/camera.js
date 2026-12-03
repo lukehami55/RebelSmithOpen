@@ -28,7 +28,7 @@ export function clearFraction(world,a,b,radius=.3) {
 export function createCameraRig(camera,world) {
   const look={yaw:0,pitch:.18,orbit:0};
   const pos=new THREE.Vector3(),quat=new THREE.Quaternion(),from=new THREE.Vector3(),fromQ=new THREE.Quaternion(),target=new THREE.Vector3(),pivot=new THREE.Vector3(),want=new THREE.Vector3(),m=new THREE.Matrix4(),up=new THREE.Vector3(0,1,0),q=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ'),carQ=new THREE.Quaternion();
-  let mode='drive',driveView='chase',walkView='third',followYaw=0,boom=1,zoom=1,fov=60,fromFov=60,blend=1,blendTime=.8,droneZoom=1,aim=0,shakeT=0,bob=0,baseFov=60,ySmooth=null,close=false,recoil=0,lastAccel=0,dist=6,kick=0,flip=new THREE.Quaternion().setFromAxisAngle(up,Math.PI);
+  let mode='drive',driveView='chase',walkView='third',followYaw=0,boom=1,zoom=1,fov=60,fromFov=60,blend=1,blendTime=.8,droneZoom=1,aim=0,shakeT=0,bob=0,swimK=0,baseFov=60,ySmooth=null,close=false,recoil=0,lastAccel=0,dist=6,kick=0,flip=new THREE.Quaternion().setFromAxisAngle(up,Math.PI);
 
   function startBlend(time=.8) {
     from.copy(camera.position);fromQ.copy(camera.quaternion);fromFov=camera.fov;blend=0;blendTime=time;ySmooth=null;
@@ -76,7 +76,7 @@ export function createCameraRig(camera,world) {
     const p=look.pitch,cp=Math.cos(p);
     want.set(pivot.x-Math.sin(yaw)*cp*dist,pivot.y+Math.sin(p)*dist+.12,pivot.z-Math.cos(yaw)*cp*dist);
     const free=clearFraction(world,pivot,want,.32);
-    boom=free<boom?damp(boom,free,26,dt):damp(boom,free,2.6,dt);
+    boom=free<boom?free:damp(boom,free,2.6,dt);
     pos.lerpVectors(pivot,want,boom);
     target.set(s.x+Math.sin(head)*.5,ySmooth+.72+tall*.4+.1*(1-boom),s.z+Math.cos(head)*.5);
     m.lookAt(pos,target,up);
@@ -97,28 +97,35 @@ export function createCameraRig(camera,world) {
   function walk(dt,walker) {
     const w=walker.state;
     aim=damp(aim,w.aiming?1:0,14,dt);
-    ySmooth=ySmooth===null?w.y:damp(ySmooth,w.y,14,dt);
-    if (Math.abs(ySmooth-w.y)>.6) ySmooth=w.y;
+    const wy=w.y+(w.lag || 0);
+    ySmooth=ySmooth===null?wy:damp(ySmooth,wy,14,dt);
+    if (Math.abs(ySmooth-wy)>.6) ySmooth=wy;
+    const sw=w.swimming && w.swim?w.swim:null;
+    swimK=damp(swimK,sw?1:0,5,dt);
     const first=walkView==='first',cy=Math.cos(look.yaw),sy=Math.sin(look.yaw),cp=Math.cos(look.pitch),sp=Math.sin(look.pitch);
     close=first;
     if (!first) {
       // Over the right shoulder (right = -x when facing +z).
-      const side=lerp(.42,.6,aim),height=lerp(1.56,1.54,aim),reach=lerp(2.9,1.75,aim)*zoom;
+      // In the water from a little further back, over the surface until one dives.
+      const side=lerp(lerp(.42,.6,aim),.12,swimK),height=lerp(lerp(1.56,1.54,aim),sw?.sub?1.25:1.75,swimK),reach=lerp(lerp(2.9,1.75,aim),3.7,swimK)*zoom;
       pivot.set(w.x,ySmooth+height,w.z);
       want.set(pivot.x-cy*side,pivot.y,pivot.z+sy*side);
       const sideFree=clearFraction(world,pivot,want,.2);
       pivot.lerp(want,sideFree);
       want.set(pivot.x-sy*cp*reach,pivot.y+sp*reach,pivot.z-cy*cp*reach);
       const free=clearFraction(world,pivot,want,.24);
-      boom=free<boom?damp(boom,free,30,dt):damp(boom,free,5,dt);
+      boom=free<boom?free:damp(boom,free,5,dt); // in at once, out slowly
       pos.lerpVectors(pivot,want,boom);
+      if (sw && !sw.sub && pos.y<w.waterY+.28) pos.y=w.waterY+.28;
+      else if (sw?.sub && pos.y>w.waterY-.18 && sw.under>.5) pos.y=w.waterY-.18;
       close=boom*reach<.55;
       if (close) pos.set(w.x,ySmooth+1.66,w.z);
     } else {
       const speed=Math.hypot(w.vx,w.vz),amp=Math.min(1,speed/4)*(w.grounded?1:0)*(1-aim*.75);
       bob=damp(bob,amp,8,dt);
       const ph=w.phase*Math.PI*2;
-      pos.set(w.x+sy*.06-cy*Math.sin(ph)*.018*bob,ySmooth+1.665-Math.abs(Math.cos(ph))*.026*bob-(w.landing || 0)*.12,w.z+cy*.06+sy*Math.sin(ph)*.018*bob);
+      if (sw) pos.set(w.x+sy*.34*sw.prone,Math.max(w.y+lerp(1.6,1.28,sw.prone),sw.sub?-1e9:w.waterY+.14),w.z+cy*.34*sw.prone);
+      else pos.set(w.x+sy*.06-cy*Math.sin(ph)*.018*bob,ySmooth+1.665-Math.abs(Math.cos(ph))*.026*bob-(w.landing || 0)*.12,w.z+cy*.06+sy*Math.sin(ph)*.018*bob);
     }
     orient(look.yaw,look.pitch-recoil);
     fov=damp(fov,lerp(first?baseFov+6:baseFov+2,first?44:46,aim)+(w.sprinting?4:0),12,dt);
@@ -129,7 +136,7 @@ export function createCameraRig(camera,world) {
     pivot.set(d.x,d.y+.25,d.z);
     want.set(d.x-Math.sin(look.yaw)*cp*reach,d.y+.5+Math.sin(p)*reach,d.z-Math.cos(look.yaw)*cp*reach);
     const free=clearFraction(world,pivot,want,.3);
-    boom=free<boom?damp(boom,free,24,dt):damp(boom,free,3,dt);
+    boom=free<boom?free:damp(boom,free,3,dt);
     pos.lerpVectors(pivot,want,boom);
     orient(look.yaw,p*.92-.02);
     fov=damp(fov,baseFov+4+9*smoothstep(15,65,Math.hypot(d.vx,d.vy,d.vz)),3,dt);
@@ -141,6 +148,9 @@ export function createCameraRig(camera,world) {
     if (mode==='drive') {if (driveView==='chase') chase(dt,vehicle,input); else inCar(dt,vehicle);}
     else if (mode==='walk') walk(dt,walker);
     else fly(dt,drone);
+    // Never in the ground, however the ray there was stepped.
+    const under=world.groundAt(pos.x,pos.z,pos.y+.3);
+    if (under && pos.y<under.y+.22 && under.y-pos.y<1.6) pos.y=under.y+.22;
     kick=damp(kick,0,7,dt);
     const k=Math.max(shake,kick);
     if (k>.002) {

@@ -1,0 +1,116 @@
+// Kerbside parking. A street whose blocks stand wall to wall along the walk has cars at its curbs: both sides where its
+// pavement holds them, slanted where it is wide and slow. Judged block by block from the mapped outlines over the whole
+// length of the block, so every tile that meets a block says the same.
+import {pointAt,samples} from '../../core/line.js';
+import {hashPoint,rng} from '../../core/rng.js';
+import {insidePolygon,overlaps} from '../../data/geography.js';
+
+const CLASS=/^(residential|unclassified|living_street|tertiary|secondary|primary)$/,STEP=6,WALL=7.5,LANE=3.2,BAY=2.35,LONG=6.6,SLANT={angle:Math.PI/3,depth:5.3,pitch:3.1};
+
+const FAR=15;
+/** Share of a block's length with a wall close behind the curb, on its right and left; `gap`: how far off those walls stand. */
+export function wallShares(edge,built) {
+  const reach=Math.min(FAR,edge.half+WALL),walls=built.filter(b=>b.solid!==false && b.area>45 && overlaps(b.box,edge.box,reach)),hit=[0,0],n=[0,0],gaps=[];
+  for (const p of samples(edge.points,STEP)) {
+    if (p.s<10 || p.s>edge.length-10) continue;
+    [1,-1].forEach((side,k)=>{
+      n[k]++;
+      for (let d=3;d<=reach;d+=.5) {
+        const x=p.x-p.dz*side*d,z=p.z+p.dx*side*d;
+        if (walls.some(b=>x>b.box[0] && z>b.box[1] && x<b.box[2] && z<b.box[3] && (!b.outer || insidePolygon(x,z,{outer:b.outer,holes:[]})))) {hit[k]++;gaps.push(d);break;}
+      }
+    });
+  }
+  return Object.assign(hit.map((v,k)=>n[k]?v/n[k]:0),{gap:gaps.length?gaps.sort((a,b)=>a-b)[Math.floor(gaps.length*.15)]:Infinity});
+}
+
+/** What a block's curbs hold: {right,left: 'along'|'slant'|null} or null; and the lanes that leaves. */
+export function kerbPlan(edge,shares) {
+  if (!CLASS.test(edge.cls) || edge.link || edge.bridge || edge.freeway || edge.divided || !edge.curbed || edge.length<34) return null;
+  const [r,l]=shares,most=Math.max(r,l),least=Math.min(r,l);
+  if (most<.5 || r+l<.75) return null;
+  const width=edge.half*2,slow=edge.rank<6,both=least>.2;
+  if (edge.oneway) {
+    if (width<LANE+BAY+.1) return null;
+    const two=width>=LANE*.95+2*BAY;
+    return {right:two || r>=l?'along':null,left:two || l>r?'along':null,lanes:[Math.max(1,Math.floor((width-(two?2:1)*BAY)/3)),0],centre:0,shift:two?0:r>=l?1:-1};
+  }
+  if (slow && both && width>=2*(LANE+SLANT.depth)+.2) return {right:'slant',left:'slant',lanes:[1,1],centre:0};
+  if (width>=2*(LANE+BAY)-.5) {
+    const room=width-2*BAY,each=Math.max(1,Math.floor(room/2/3.05)),centre=edge.centre && room-each*2*3.05>=2.9?Math.min(edge.centre,room-each*2*3.05):0;
+    return {right:'along',left:'along',lanes:[each,each],centre};
+  }
+  // One side, and drivers give way to one another.
+  if (width>=2*2.7+BAY && edge.lanes[0]<2) return {right:r>=l?'along':null,left:r>=l?null:'along',lanes:edge.lanes,centre:0,tight:true};
+  return null;
+}
+const fitLanes=edge=>{
+  const each=edge.oneway?Math.max(1,Math.floor((edge.half*2-.6)/3)):Math.max(1,Math.floor((edge.half-(edge.centre ?? 0)/2-.2)/3));
+  if (edge.centre && edge.half-edge.centre/2<3) edge.centre=0;
+  edge.lanes=edge.lanes.map(n=>Math.min(n,each));
+};
+/** Before lanes and paint: blocks with parked curbs keep their lanes off them. */
+export function fitKerbs(network,tile) {
+  const built=tile.vectors.built ?? [];
+  if (!built.length) return;
+  for (const edge of network.edges) {
+    if (!overlaps(edge.box,tile.padded,4) || !CLASS.test(edge.cls) || edge.half<2.7) continue;
+    const shares=wallShares(edge,built);
+    // Pavement seen from wall to wall is a street and its walks.
+    if (edge.curbed && !edge.divided && shares[0]+shares[1]>=.75 && shares.gap<FAR) {
+      const walk=shares.gap<6?1.9:shares.gap<9?2.5:3.2;
+      edge.half=Math.min(edge.half,Math.max(edge.oneway?2.45:3,Math.round((shares.gap-walk)*4)/4));
+      fitLanes(edge);
+    }
+    const plan=kerbPlan(edge,shares);
+    if (!plan) continue;
+    edge.kerb=plan;
+    edge.lanes=plan.lanes.slice();edge.centre=plan.centre;
+  }
+}
+
+/** Parked cars, as stalls for parkCars. blocked(x,z,ox,oz): (x,z) is not roadway, or a drive opens behind it. */
+export function kerbStalls(edges,bounds,blocked) {
+  const out=[];
+  for (const edge of edges) if (edge.kerb && overlaps(edge.box,bounds,4)) for (const q of bays(edge)) {
+    if (q.x<bounds[0]-3 || q.x>=bounds[2]+3 || q.z<bounds[1]-3 || q.z>=bounds[3]+3 || blocked(q.ox,q.oz,q.x,q.z)) continue;
+    const roll=rng(hashPoint(q.x,q.z,47))();
+    if (roll>(edge.kerb.right==='slant'?.6:.68)) continue;
+    out.push({x:q.x,z:q.z,fx:q.fx,fz:q.fz,occupancy:1,curb:q.kind==='along'});
+  }
+  return out;
+}
+export function bays(edge) {
+  const out=[],from=Math.max(edge.trimA+8.5,9),to=edge.length-Math.max(edge.trimB+8.5,9);
+  for (const [kind,side] of [[edge.kerb.right,1],[edge.kerb.left,-1]]) {
+    if (!kind) continue;
+    const pitch=kind==='slant'?SLANT.pitch:LONG,n=Math.floor((to-from)/pitch),start=from+(to-from-n*pitch)/2;
+    for (let i=0;i<n;i++) {
+      const p=pointAt(edge.points,start+pitch*(i+.5)),way=edge.oneway?1:side,nx=-p.dz*side,nz=p.dx*side;
+      if (kind==='along') out.push({kind,x:p.x+nx*(edge.half-1.2),z:p.z+nz*(edge.half-1.2),fx:p.dx*way,fz:p.dz*way,ox:p.x+nx*(edge.half+1.2),oz:p.z+nz*(edge.half+1.2)});
+      else {
+        const c=Math.cos(SLANT.angle),s=Math.sin(SLANT.angle),d=edge.half-SLANT.depth/2;
+        out.push({kind,x:p.x+nx*d,z:p.z+nz*d,fx:p.dx*side*c+nx*s,fz:p.dz*side*c+nz*s,ox:p.x+nx*(edge.half+1.2),oz:p.z+nz*(edge.half+1.2)});
+      }
+    }
+  }
+  return out;
+}
+/** Stall marks: ticks along the curb, or slanted lines. */
+export function paintKerbs(paint,edges,bounds,blocked,white) {
+  for (const edge of edges) {
+    if (!edge.kerb || edge.kerb.tight || edge.rank<4 && edge.kerb.right!=='slant' || !overlaps(edge.box,bounds,4)) continue;
+    for (const [kind,side] of [[edge.kerb.right,1],[edge.kerb.left,-1]]) {
+      if (!kind) continue;
+      const pitch=kind==='slant'?SLANT.pitch:LONG,from=Math.max(edge.trimA+8.5,9),to=edge.length-Math.max(edge.trimB+8.5,9),n=Math.floor((to-from)/pitch),start=from+(to-from-n*pitch)/2;
+      for (let i=0;i<=n;i++) {
+        const p=pointAt(edge.points,start+pitch*i),nx=-p.dz*side,nz=p.dx*side,x=p.x+nx*(edge.half-.6),z=p.z+nz*(edge.half-.6);
+        if (blocked(p.x+nx*(edge.half+1.2),p.z+nz*(edge.half+1.2),x,z)) continue;
+        // Forward towards the curb, from the stall's mouth.
+        const c=kind==='slant'?Math.cos(SLANT.angle):0,s=kind==='slant'?Math.sin(SLANT.angle):1,dx=p.dx*side*c+nx*s,dz=p.dz*side*c+nz*s,l=kind==='slant'?SLANT.depth/s:BAY,mx=p.x+nx*(edge.half-.15)-dx*l,mz=p.z+nz*(edge.half-.15)-dz*l;
+        paint.polygon([mx,mz],dx,dz,[[0,-.05],[l-.1,-.05],[l-.1,.05],[0,.05]],white);
+        if (kind==='along') paint.polygon([mx,mz],dx,dz,[[-.05,-.45],[.05,-.45],[.05,.45],[-.05,.45]],white);
+      }
+    }
+  }
+}

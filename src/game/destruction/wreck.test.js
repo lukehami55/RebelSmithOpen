@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHeap} from './heap.js';
+import {members,panels} from './panels.js';
+import {STUFF,loosePiece} from './stuff.js';
+import {rng} from '../../core/rng.js';
+
+const sheet=(w,h,x=0)=>({material:'bldgWall',stride:3,layout:[{name:'position',size:3,type:Float32Array}],count:6,data:new Float32Array([x,0,0,x+w,0,0,x+w,h,0,x,0,0,x+w,h,0,x,h,0])});
+const area=c=>c.tris.reduce((s,[,[a,b,d]])=>{const u=[b[0]-a[0],b[1]-a[1]],v=[d[0]-a[0],d[1]-a[1]];return s+Math.abs(u[0]*v[1]-u[1]*v[0])/2;},0);
+
+test('a wall breaks into panels that make up the wall again, none of them a needle',()=>{
+  const list=panels([sheet(9,5)],{cell:1.5,seed:3}),total=list.reduce((s,c)=>s+area(c),0);
+  assert.ok(Math.abs(total-45)<.05,'area kept: '+total);
+  assert.ok(list.length>=12 && list.length<=40,'panels: '+list.length);
+  for (const c of list) assert.ok(c.half[0]<1.9,'no panel longer than its cell: '+c.half[0]);
+  const thin=list.filter(c=>c.half[1]/c.half[0]<.12).length;
+  assert.ok(thin<=list.length*.12,'slivers: '+thin);
+});
+test('a twelve metre trim board is cut across, never left as one swinging rod',()=>{
+  for (const c of panels([sheet(12,.15)],{cell:1.4,seed:1})) assert.ok(c.half[0]<1.6,String(c.half[0]));
+  for (const c of members([sheet(12,.15)],{longest:2.4})) assert.ok(c.half[0]<1.9,String(c.half[0]));
+});
+test('debris heaps up to its angle of repose and no steeper, and keeps its volume',()=>{
+  const h=createHeap();
+  for (let k=0;k<200;k++) h.add(0,0,.1);
+  let volume=0,steep=0;
+  for (let i=-40;i<40;i++) for (let j=-40;j<40;j++) {
+    const x=(i+.5)*h.cell,z=(j+.5)*h.cell,d=h.depth(x,z);
+    volume+=d*h.cell*h.cell;
+    steep=Math.max(steep,(d-h.depth(x+h.cell,z))/h.cell);
+  }
+  assert.ok(Math.abs(volume-20)<.6,'volume '+volume);
+  assert.ok(steep<1.1 && h.depth(0,0)>1,'slope '+steep+' top '+h.depth(0,0));
+  const [x]=h.roll(.3,0,()=>0);
+  assert.ok(Math.abs(x)>=.3,'what lands on the slope does not climb');
+});
+test('every material has loose stuff with thickness and a sensible spread of sizes',()=>{
+  for (const m of Object.keys(STUFF)) {
+    const random=rng(7),list=Array.from({length:200},()=>loosePiece(m,random,{wall:[.5,.4,.3],roof:[.2,.2,.2]}));
+    assert.ok(list.every(p=>p.half.every(v=>v>0) && p.half[0]<1.4 && p.boxes.length && p.boxes.every(b=>b.every((v,i)=>i===6?v.length===3:Number.isFinite(v)))),m);
+    const small=list.filter(p=>p.half[0]<.3).length;
+    assert.ok(small>30 && small<198,m+' small '+small);
+  }
+});

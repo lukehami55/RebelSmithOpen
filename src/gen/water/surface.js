@@ -1,10 +1,13 @@
 // Meshes: the water surface with what its shader needs at every vertex, and the
 // bed beneath it. Fine along the shore, coarse in the open.
 import * as clip from '../ground/clip.js';
-import {meshRegion,surfacePacket} from '../ground/mesh.js';
+import {meshRegion,skirtPacket,surfacePacket} from '../ground/mesh.js';
 import {boundsOf} from '../recreation/builder.js';
 import {CODE,KINDS,SALT} from './kinds.js';
-import {floatingPlants,waterTone} from './tone.js';
+import {waterField} from './field.js';
+import {wetAt} from './around.js';
+import {evidenceOf} from '../../world/feature-evidence.js';
+import {bodyFields} from './bodies.js';
 
 const BAND=9,DEEP=30,TUCK=.9,SWASH=9;
 
@@ -15,8 +18,11 @@ export function waterMeshes(tile,plan,field) {
   if (!wet.length && !within(clip.offset(regions.all,SWASH)).length) return out;
   const inner=clip.offset(regions.all,-BAND),deep=clip.offset(regions.all,-DEEP),middle=clip.subtract(inner,deep);
   if (wet.length) {
-    out.push(surfacePacket(meshRegion(within(clip.subtract(regions.all,inner)),bounds,4),'bed',field,{roadway:true}));
-    out.push(surfacePacket(meshRegion(within(middle),bounds,8),'bed',field,{roadway:true}));
+    const bed=(x,z)=>plan.bed(x,z,field.height(x,z,true));
+    out.push(surfacePacket(meshRegion(within(clip.subtract(regions.all,inner)),bounds,4),'bed',field,{heightAt:bed}));
+    out.push(surfacePacket(meshRegion(within(middle),bounds,8),'bed',field,{heightAt:bed}));
+    // Closed from below along the tile's edge, as the ground is.
+    out.push(skirtPacket(within(clip.subtract(regions.all,deep)),bounds,4,'bed',{height:bed},{depth:.6,rim:true}));
     // Solid, never drawn: the water over it is opaque.
     out.push(surfacePacket(meshRegion(within(deep),bounds,16),'bedDeep',field,{roadway:true}));
   }
@@ -29,19 +35,24 @@ export function waterMeshes(tile,plan,field) {
   return out.filter(Boolean);
 }
 
+const fieldsOf=new WeakMap();
+function toneField(tile) {
+  if (!fieldsOf.has(tile)) {const ev=evidenceOf(tile);fieldsOf.set(tile,waterField(ev.coarseColor,wetAt(ev.around?.water ?? tile.vectors.water)));}
+  return fieldsOf.get(tile);
+}
 function surface(tile,plan,field,parts,material) {
   const count=parts.reduce((n,p)=>n+p.p.length/2,0),indices=parts.reduce((n,p)=>n+p.i.length,0);
   if (!indices) return null;
-  const position=new Float32Array(count*3),normal=new Int16Array(count*3),body=new Float32Array(count*4),motion=new Float32Array(count*4),rimA=new Uint8Array(count*4),rimB=new Uint8Array(count*4),tone=new Uint8Array(count*4),tint=waterTone(tile,plan.distance),q2=[0,0];
+  const position=new Float32Array(count*3),normal=new Int16Array(count*3),body=new Float32Array(count*4),motion=new Float32Array(count*4),rimA=new Uint8Array(count*4),rimB=new Uint8Array(count*4),tone=new Uint8Array(count*4),tint=toneField(tile),fields=bodyFields(tile),q2=[0,0];
   const index=count>65535?new Uint32Array(indices):new Uint16Array(indices),rim=plan.rim(),r=new Float32Array(9),f=[0,0];
   let v=0,at=0;
   for (const part of parts) {
     const base=v;
     for (let k=0;k<part.p.length;k+=2,v++) {
-      const x=part.p[k],z=part.p[k+1],ground=field.height(x,z,true),d=plan.distance(x,z),code=plan.kindAt(x,z),salt=code===CODE.ocean || code===CODE.bay;
+      const x=part.p[k],z=part.p[k+1],ground=plan.bed(x,z,field.height(x,z,true)),d=plan.distance(x,z),code=plan.kindAt(x,z),salt=code===CODE.ocean || code===CODE.bay;
       let y=plan.level(x,z);
       if (Number.isNaN(y)) y=ground-.5;
-      const beach=salt?plan.shore.beach(x,z):0;
+      const beach=salt?plan.shore.beach(x,z)*plan.surf(x,z):0;
       const depth=y-ground;
       // Where waves run up a beach the sheet lies on the sand.
       if (d>0 && beach>.05) y=Math.max(y,ground+.035);
@@ -51,8 +62,9 @@ function surface(tile,plan,field,parts,material) {
       plan.flow(x,z,f);
       const [gx,gz]=code===CODE.river || code===CODE.stream?plan.steep(x,z):[0,0],fall=Math.hypot(gx,gz);
       motion.set([f[0],f[1],Math.min(1,Math.max(0,fall-.014)*20)*Math.max(0,Math.min(1,(-d-1)/4)),beach],v*4);
-      tint(x,z,KINDS[code],q2);
-      tone[v*4]=Math.round(q2[0]*127.5);tone[v*4+1]=Math.round(q2[1]*255);tone[v*4+2]=salt || d>-.4?0:Math.round(floatingPlants(tile.imagery,x,z,d)*255);tone[v*4+3]=255;
+      const own=fields.body(x,z)?.tone;
+      if (own) {q2[0]=own[0];q2[1]=own[1];} else tint(x,z,KINDS[code],q2);
+      tone[v*4]=Math.round(q2[0]*127.5);tone[v*4+1]=Math.round(q2[1]*255);tone[v*4+2]=salt?0:Math.round(fields.plants(x,z,d,plan.fetch(x,z))*255);tone[v*4+3]=255;
       if (rim) {
         rim(x,z,r);
         for (let q=0;q<4;q++) {rimA[v*4+q]=Math.round(r[q]*255);rimB[v*4+q]=Math.round(r[q+4]*255);}

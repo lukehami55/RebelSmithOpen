@@ -1,0 +1,46 @@
+// Where the sun's shadow maps lie, for whoever draws many casters at once and can leave out what a map does not reach.
+// An instanced kind is one draw whatever it holds: without this, every parked car of the town goes into the map of the
+// forty metres about the player.
+const held={list:[],right:null,top:null,version:0};
+
+/** list: [{light,half,x,y}] as createSun keeps them; right, top: the maps' axes. */
+export function setCascades(list,right,top) {Object.assign(held,{list,right,top});held.version++;}
+/** Changes whenever the maps turn (a new hour). */
+export const cascadeVersion=()=>held.version;
+export function turned() {held.version++;}
+
+/** The innermost map that reaches a sphere: 0, 1, 2, or 3 for none. Unknown maps reach everything. */
+export function innermost(x,y,z,r) {
+  const {list,right,top}=held;
+  if (!right) return 0;
+  const u=x*right.x+y*right.y+z*right.z,v=x*top.x+y*top.y+z*top.z;
+  for (let k=0;k<list.length;k++) {
+    const c=list[k],q=c.half+r;
+    if (!(Math.abs(u-c.x)>q || Math.abs(v-c.y)>q)) return k;
+  }
+  return list.length;
+}
+/** Where the maps' middles are, to see how far they have moved: [x,y] of the widest. */
+export function cascadeAt() {const c=held.list.at(-1);return c?[c.x,c.y]:[NaN,NaN];}
+
+/** Where every map lies now: to be kept with a sorting, and handed back to perCascade. */
+export function cascadesNow(out=[]) {
+  held.list.forEach((c,k)=>{out[k*2]=c.x;out[k*2+1]=c.y;});
+  out[6]=held.version;
+  return out;
+}
+/**
+ * For an instanced mesh whose instances are sorted: draws only the first counts[k] into map k. sorting() -> {counts, at
+ * (cascadesNow when they were sorted), room (metres a map may have moved since)} or null. A map that has moved further, as
+ * when the player turns about, is given them all.
+ */
+export function perCascade(mesh,sorting) {
+  let whole=0;
+  mesh.onBeforeShadow=(renderer,object,camera,shadowCamera)=>{
+    whole=mesh.count;
+    const k=held.list.findIndex(c=>c.light.shadow.camera===shadowCamera),s=k<0?null:sorting();
+    if (!s?.counts || s.at[6]!==held.version || !(Math.hypot(held.list[k].x-s.at[k*2],held.list[k].y-s.at[k*2+1])<s.room)) return;
+    mesh.count=Math.min(whole,s.counts[k]);
+  };
+  mesh.onAfterShadow=()=>{mesh.count=whole;};
+}

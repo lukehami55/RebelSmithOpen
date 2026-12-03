@@ -4,12 +4,16 @@ import {samples,slice,lengthOf,project} from '../../core/line.js';
 import {overlaps,insidePolygon} from '../../data/geography.js';
 import {heading,isMinor} from '../roads/network.js';
 import {tapers} from '../roads/gores.js';
+import {medianPavement} from '../roads/medians.js';
+import {jointPavement} from '../roads/joints.js';
 import * as clip from './clip.js';
 import {openRuns} from '../roads/indoors.js';
-import {createGrid,fillPolygon} from './raster.js';
+import {createGrid,fillRegion} from './raster.js';
 import {detectPavement} from './pavement.js';
 import {doorWalks,garageDrives} from './drives.js';
+import {frontWalks} from '../buildings/frontwalk.js';
 import {waterRegion} from '../water/region.js';
+import {readHardGround} from './hard.js';
 
 const {union,subtract,intersect,corridor,polygonRegion,fillet,circle,clean,dropSmall,rectRegion,offset}=clip;
 
@@ -40,6 +44,12 @@ function streetCorridors(edges,nodes,imagery,box) {
     if (!overlaps(edge.box,box,20) || edge.bridge) continue;
     const target=edge.service==='driveway' || edge.cls==='unknown'?drives:isMinor(edge)?lots:edge.curbed?curbed:open;
     // Nothing is paved where it runs on inside a building.
+    const ends=target===curbed || target===open?[edge.a,edge.b].map(n=>n.edges.some(q=>q.edge.bridge) && n.edges.filter(q=>!q.edge.bridge && !isMinor(q.edge)).length===1):[false,false];
+    if (!edge.indoor && (ends[0] || ends[1])) {
+      // Pavement stops where its deck begins.
+      target.push(corridor(edge.points,edge.half,{cap:'butt'}),...[edge.a,edge.b].filter((n,k)=>!ends[k]).map(n=>circle(n.x,n.z,edge.half,32)));
+      continue;
+    }
     for (const [a,b] of openRuns(edge,0,edge.length)) target.push(corridor(edge.indoor?slice(edge.points,a,b):edge.points,edge.half,{cap:target===drives || target===lots?'butt':'round'}));
   }
   for (const node of nodes.values()) {
@@ -77,9 +87,17 @@ const PATH_HALF={footway:.8,cycleway:1.4,path:1.1,pedestrian:2.2,steps:1,bridlew
  * site: {recreation,yards,rails}, track bed region and flat surfaces other kits planned: [{kind,outer,holes,finish}].
  */
 export function buildRegions(tile,network,frontage=null,site={recreation:[],yards:[]}) {
+  const steps=regionSteps(tile,network,frontage,site);
+  for (;;) {const {done,value}=steps.next();if (done) return value;}
+}
+/** The same in pieces. */
+export function* regionSteps(tile,network,frontage,site) {
   const {padded,vectors,imagery}=tile,{edges,nodes}=network;
   const window=rectRegion(padded);
   const streets=streetCorridors(edges,nodes,imagery,padded);
+  // The paved middle of a freeway carries its barrier.
+  streets.open=union(streets.open,medianPavement(tile.medians,padded));
+  for (const {region,curbed} of tile.joints?jointPavement(tile.joints,padded):[]) {if (curbed) streets.curbed=union(streets.curbed,region);else streets.open=union(streets.open,region);}
   // Water gives way to every street on the ground: those cross on a bank.
   const water=waterRegion(tile,union(streets.curbed,streets.open,...streets.lots));
   const parking=polygonRegion(vectors.parking.filter(p=>overlaps(p.box,padded)));
@@ -89,46 +107,73 @@ export function buildRegions(tile,network,frontage=null,site={recreation:[],yard
   const all=union(streets.curbed,streets.open);
   // Aisles and lot streets share one pavement with the lots they serve, mapped or seen.
   const mapped=union(parking,...streets.lots);
-  const fill=(regions,grid)=>{for (const region of regions) if (region.length) fillPolygon(grid,region.map(clip.fromRing),1);return grid;};
+  const fill=(regions,grid)=>{for (const region of regions) if (region.length) fillRegion(grid,region,1);return grid;};
   const planned=polygonRegion([...site.recreation,...site.yards]);
   // Under a deck or along a freeway the picture shows the structure or its gravel, not a lot.
   const spans=edges.filter(e=>(e.bridge || e.freeway || e.link) && overlaps(e.box,padded,e.half+9)).map(e=>corridor(e.points,e.half+(e.bridge?1.5:8)));
   for (const r of vectors.rails ?? []) if (r.bridge && overlaps(r.box,padded,5)) spans.push(corridor(r.points,4));
   const track=site.rails?.length?subtract(intersect(site.rails,window),all,...streets.lots):[];
-  const blocked=fill([all,water,footprints,planned,track,...spans],createGrid(padded,1,Uint8Array));
+  // Sand is as pale and dead as a lot.
+  const sand=polygonRegion((vectors.sand ?? []).filter(p=>overlaps(p.box,padded)));
+  const blocked=fill([all,water,footprints,planned,track,sand.length?subtract(sand,mapped):sand,...spans],createGrid(padded,1,Uint8Array));
+  yield;
   const seen=detectPavement(tile,blocked,fill([mapped],createGrid(padded,1,Uint8Array)),fill([all],createGrid(padded,1,Uint8Array)));
+  yield;
   const lots=dropSmall(subtract(clean(fillet(union(mapped,offset(seen,.3)),1.8)),all,water,track),2);
   const drives=dropSmall(subtract(intersect(union(...streets.drives,...garageDrives(tile,edges)),window),
     all,lots,water,offset(footprints,-.15)),2);
   const decks=edges.filter(e=>e.bridge && overlaps(e.box,padded));
-  const walks=[],trails=[],ramps=[];
+  const walks=[],trails=[],ramps=[],boards=[];
   for (const path of vectors.paths) {
     if (path.bridge || !overlaps(path.box,padded,4)) continue;
     if (path.crosswalk) {
       for (const p of [path.points[0],path.points.at(-1)]) ramps.push(circle(p[0],p[1],1.5,12));
       continue;
     }
+    if (/wood|boards|metal_grid|composite/.test(path.surface) && !path.sidewalk) {boards.push(...boardwalk(path));continue;}
     const concrete=path.sidewalk || /concrete|paving/.test(path.surface) || path.cls==='pedestrian' || path.cls==='steps' ||
       path.cls==='footway' && !/asphalt|gravel|dirt|unpaved|ground/.test(path.surface);
     const strip=corridor(path.points,path.width?Math.min(3,path.width/2):PATH_HALF[path.cls] ?? 1,{cap:'round'});
     (concrete?walks:trails).push(strip);
   }
-  walks.push(...doorWalks(tile,edges));
+  walks.push(...doorWalks(tile,edges),...frontWalks(tile));
   // Courts and play surfaces give way to pavement only; patios and decks to everything.
   const ballast=site.rails?.length?dropSmall(subtract(intersect(site.rails,window),all,lots,drives,water,offset(footprints,-.05)),.5):[];
   const solid=union(all,lots,drives,water,ballast);
   const recreation=cut(site.recreation,solid),courts=union(...recreation.map(r=>r.region));
   const paved=union(solid,courts,offset(footprints,-.05));
   const walk=dropSmall(subtract(clean(fillet(union(...walks),.9)),paved),.6);
-  const trail=dropSmall(subtract(clean(fillet(union(...trails),.9)),paved,walk),.6);
-  const yards=cut(site.yards,union(solid,walk,trail,courts)),flats=[...recreation,...yards],flat=union(courts,...yards.map(r=>r.region));
+  const planks=apart(cut(boards,union(paved,walk))),planked=union(...planks.map(r=>r.region)),trail=dropSmall(subtract(clean(fillet(union(...trails),.9)),paved,walk,planked),.6);
+  const yards=cut(site.yards,union(solid,walk,trail,courts,planked)),flats=[...recreation,...yards,...planks],flat=union(courts,planked,...yards.map(r=>r.region));
   const street=subtract(streets.curbed,water),road=subtract(streets.open,streets.curbed,water);
   // One outline around all travelled pavement; a curb stands on the parts that are curbed (see index.js).
   const curbed=union(street,lots),pavement=clean(union(street,lots,road),.03);
-  return {window,street,road,lots,drives,walk,trail,water,ballast,footprints,curbed,pavement,flats,flat,
+  // Ground no map outlines, seen to be paved or yarded: level with the pavement it meets, and no curb between.
+  const over=spans.length?union(...spans):[],taken=[street,road,lots,drives,walk,trail,water,ballast,flat,offset(footprints,-.05),over];
+  yield;
+  const seenHard=tile.imagery?readHardGround(tile,{taken,paved:[street,road,lots,drives],built:[footprints],lots:[lots]}):null,hard=seenHard?seenHard.all:[];
+  tile.hard=seenHard;
+  return {window,street,road,lots,drives,walk,trail,water,ballast,footprints,curbed,pavement:hard.length?clean(union(pavement,hard),.03):pavement,flats,flat,hard,hardGround:seenHard,
     openings:union(drives,...ramps),decks,
-    ground:subtract(window,street,road,lots,drives,walk,trail,water,flat,ballast)};
+    ground:subtract(window,street,road,lots,drives,walk,trail,water,flat,ballast,hard)};
 }
+// Stretches that meet do not lie over one another.
+function apart(groups) {
+  let used=[];
+  for (const g of groups) {g.region=subtract(g.region,used);used=union(used,g.region);}
+  return groups.filter(g=>g.region.length);
+}
+/** A walk of boards, in stretches that each lie one way. */
+function boardwalk(path) {
+  const half=path.width?Math.min(6,path.width/2):path.cls==='pedestrian'?4:1.5,out=[],list=samples(path.points,10);
+  for (let i=1;i<list.length;i++) {
+    const a=list[i-1],b=list[i],deg=Math.round(Math.atan2(b.z-a.z,b.x-a.x)*180/Math.PI/5)*5;
+    for (const ring of toShapes(corridor([[a.x,a.z],[b.x,b.z]],half,{cap:'round'}))) out.push({kind:'flat',finish:`woodDeck@${deg}`,...ring});
+  }
+  return out;
+}
+const toShapes=region=>clip.toPolygons(region).map(p=>({outer:clip.fromRing(p.outer),holes:p.holes.map(clip.fromRing)}));
+
 /** Planned surfaces grouped by finish, less what outranks them. */
 function cut(surfaces,over) {
   const groups=new Map();

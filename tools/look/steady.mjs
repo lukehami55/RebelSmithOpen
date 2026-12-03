@@ -1,7 +1,8 @@
 // Looks for visible change while moving: flies a straight path with time frozen
 // and no traffic. Each frame is compared with the one before it, reprojected
 // through depth, so parallax cancels and only genuine change remains.
-// node tools/look/steady.mjs --at lat,lon [--path drive|fly] [--frames 160] [--step .6] --out DIR
+// --strict forgives no neighbourhood: it measures crawl and sparkle too (compare two builds; its level is never 0).
+// node tools/look/steady.mjs --at lat,lon [--path drive|fly] [--frames 160] [--step .6] [--strict] --out DIR
 import {chromium} from 'playwright';
 import {build,preview} from 'vite';
 import {resolve} from 'node:path';
@@ -20,7 +21,7 @@ const page=await browser.newPage({viewport:{width:1280,height:720}});
 await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/index.html?qa=1&at=${arg('at','45.0345,-93.4150')}&quality=${arg('quality','balanced')}`);
 await page.waitForFunction(()=>window.rebel?.state==='play',null,{timeout:150000,polling:500});
 const frames=Number(arg('frames','160')),stepSize=Number(arg('step','.6')),fly=arg('path','drive')==='fly';
-const result=await page.evaluate(async({frames,stepSize,fly,control,speed,dump})=>{
+const result=await page.evaluate(async({frames,stepSize,fly,control,speed,dump,strict})=>{
   const r=window.rebel,T=r.THREE,gl=r.renderer.getContext(),W=1280,H=720;
   window.freezeTime=1000;
   for (const o of r.scene.children) if (/traffic|fleet|people|vehicle|drone|character/i.test(o.name)) o.visible=false;
@@ -42,8 +43,8 @@ const result=await page.evaluate(async({frames,stepSize,fly,control,speed,dump})
       void main(){
         float best=1.,seen=0.;
         // Smallest residual in a 4 px neighbourhood: forgives edges and resampling.
-        for (int j=0;j<4;j++) for (int i=0;i<4;i++) {
-          vec2 q=v+(vec2(float(i),float(j))-1.5)/vec2(1280.,720.);
+        for (int j=0;j<${strict?1:4};j++) for (int i=0;i<${strict?1:4};i++) {
+          vec2 q=v+(vec2(float(i),float(j))-${strict?'0.':'1.5'})/vec2(1280.,720.);
           float z=texture2D(depth,q).r;
           if (z>=1.) {continue;}
           vec4 w=inv*vec4(q*2.-1.,z*2.-1.,1.);w/=w.w;
@@ -57,7 +58,7 @@ const result=await page.evaluate(async({frames,stepSize,fly,control,speed,dump})
           for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) {vec3 k=abs(c-texture2D(before,s+vec2(float(x),float(y))/vec2(1280.,720.)).rgb);d=min(d,(k.r+k.g+k.b)/3.);}
           seen+=1.;best=min(best,d);
         }
-        gl_FragColor=vec4(seen>6.?best:0.,seen/16.,0.,1.);
+        gl_FragColor=vec4(seen>${strict?'.5':'6.'}?best:0.,seen/16.,0.,1.);
       }`}));
   pass.add(quad);
   const place=i=>{
@@ -120,8 +121,9 @@ const result=await page.evaluate(async({frames,stepSize,fly,control,speed,dump})
     g.putImageData(d,0,0);
     return [i,c.toDataURL('image/png'),y];
   });
-  return {frames,lane:lane.name,latency:r.world.latency,arrivals:r.world.arrivals.slice(skip).sort((p,q)=>p-q).slice(0,12),meanResidual:+(sum/series.length/880).toFixed(3),spikes:spikes.length,worstFrames:Object.entries(byFrame).sort((p,q)=>q[1]-p[1]).slice(0,8),top:spikes.sort((p,q)=>q.v-p.v).slice(0,14)};
-},{frames,stepSize,fly,control:flag('control'),speed:Number(arg('speed','0')),dump:Number(arg('dump','0'))});
+  const blocks=series.flatMap(s=>Array.from(s)).sort((p,q)=>p-q);
+  return {frames,p95:+blocks[Math.floor(blocks.length*.95)].toFixed(2),p99:+blocks[Math.floor(blocks.length*.99)].toFixed(2),lane:lane.name,latency:r.world.latency,arrivals:r.world.arrivals.slice(skip).sort((p,q)=>p-q).slice(0,12),meanResidual:+(sum/series.length/880).toFixed(3),spikes:spikes.length,worstFrames:Object.entries(byFrame).sort((p,q)=>q[1]-p[1]).slice(0,8),top:spikes.sort((p,q)=>q.v-p.v).slice(0,14)};
+},{frames,stepSize,fly,control:flag('control'),speed:Number(arg('speed','0')),dump:Number(arg('dump','0')),strict:flag('strict')});
 for (const [i,url] of await page.evaluate(()=>window.dumps ?? [])) await writeFile(resolve(out,`frame-${i}.png`),Buffer.from(url.split(',')[1],'base64'));
 await page.screenshot({path:resolve(out,`steady-${arg('path','drive')}.png`)});
 await writeFile(resolve(out,`steady-${arg('path','drive')}.json`),JSON.stringify(result,null,1));

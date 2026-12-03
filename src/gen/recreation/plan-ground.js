@@ -1,7 +1,6 @@
 // Plan: running tracks, rinks, skate spots and the small games: cages, arenas, ranges, lawns.
 import {hashPoint,rng} from '../../core/rng.js';
 import {arc,areaOf,boxInside,boxesOverlap,cut,depthInside,grow,makeFrame,rectFrame,yawX,yawZ} from './geometry.js';
-import {runFence} from './fence.js';
 import {courtFinish} from './palette.js';
 
 const stadium=(t,r,step=3)=>{
@@ -23,12 +22,7 @@ export function planTrack(t,field) {
   return {kind:'track',id:t.id,sport:'running',regions,paint,pieces:[],fences:[]};
 }
 
-/** Hockey and skating rinks: boards round a slab. */
-export function planRink(p) {
-  const ring=p.outer;
-  return {kind:'rink',id:String(p.id),sport:'rink',level:true,regions:[{kind:'court',outer:ring,holes:[],finish:'rink'}],paint:[],pieces:[],
-    fences:[runFence({points:[...ring,ring[0]],style:'vinyl',height:1.07,colour:'white',gate:{at:.12,width:2.4}})].filter(Boolean)};
-}
+export {planRink} from './rink.js';
 export function planSkate(p,tone=null) {
   const f=rectFrame(p.outer),shape={outer:p.outer,holes:[]},pieces=[],random=rng(hashPoint(f.x,f.z,41)),put=(kind,u,v,yaw,hu,hv,h)=>{
     const [x,z]=f.at(u,v),c=Math.cos(yaw),s=Math.sin(yaw);

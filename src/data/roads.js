@@ -8,6 +8,7 @@ import {hashString} from '../core/rng.js';
 import {bears} from '../gen/roads/structures.js';
 
 const DRIVE=new Set(['motorway','trunk','primary','secondary','tertiary','residential','unclassified','living_street','service','unknown','track']);
+const REBUILT=/^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)$/;
 const WALK=new Set(['footway','path','cycleway','pedestrian','steps','bridleway']);
 // Junctions outside the window still decide how an edge is split.
 const ROAD_REACH=420,STRUCTURE_REACH=1400,ROUNDS=6;
@@ -147,11 +148,13 @@ export async function loadSegments(source,padded,origin,geoBox,context,{whole=tr
         for (const t of more.tiles) if (!tiles.has(t.address.join('/'))) {tiles.set(t.address.join('/'),t);grew=true;}
       } catch (error) {
         context.signal.throwIfAborted();
+        if (!context.allow) throw error;
         errors.push(`transportation: ${error.message}`);
       }
     }));
     if (!grew) break;
-    merged=gather([...tiles.values()],origin,near);
+    // In one order, whichever answered first: two loads of one place must join the same ways.
+    merged=gather([...tiles.values()].sort((a,b)=>a.address[1]-b.address[1] || a.address[2]-b.address[2]),origin,near);
   }
   return {segments:merged,errors};
 }
@@ -242,6 +245,8 @@ export function readWays(segments,origin,bounds) {
     const rail=t.subtype==='rail';
     if (!rail && t.subtype && t.subtype!=='road') continue;
     const common={name:t['@name'] ?? '',segment:id};
+    // Route numbers the way carries, and where its signs say it leads.
+    if (t.routes || t.destinations) Object.assign(common,{routes:list(t.routes),leads:list(t.destinations)});
     const groups=whole?[dividePieces(id,t,chains[0].points)]:chains.map(c=>{
       const a=attributesAt(t,{flags:[...list(t.road_flags)].filter(r=>!r.between),level:[],sub:list(t.subclass_rules),width:[],surface:list(t.road_surface),access:list(t.access_restrictions).filter(r=>r.when?.heading && !r.between),speed:[],sources:[]},.5);
       return [{...a,from:0,to:1,points:c.points,joints:[]}];
@@ -256,5 +261,6 @@ export function readWays(segments,origin,bounds) {
       else if (WALK.has(t.class)) paths.push({...item,cls:t.class,sidewalk:sub==='sidewalk',crosswalk:sub==='crosswalk' || sub==='cycle_crossing'});
     }));
   }
-  return {roads:roads.filter(r=>!r.construction && !r.tunnel && !r.indoor),paths:paths.filter(p=>!p.tunnel),rails};
+  // A named street being rebuilt is still the street: whether it lies there yet is seen in the picture (gen/roads/network.js).
+  return {roads:roads.filter(r=>!(r.construction && !(r.name && REBUILT.test(r.cls))) && !r.tunnel && !r.indoor),paths:paths.filter(p=>!p.tunnel),rails};
 }

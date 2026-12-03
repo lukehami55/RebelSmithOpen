@@ -1,6 +1,7 @@
 // The player's body: skinned mesh, procedural motion, rifle in hand.
 import * as THREE from 'three';
 import {Poser} from './pose.js';
+import {seatPose} from './seated.js';
 import {bakedGeometry} from '../assets.js';
 import {clamp,damp,dampAngle,lerp,smoothstep,wrap} from '../core/math.js';
 
@@ -125,7 +126,10 @@ export function createCharacter(scene,assets) {
     }
     st.dir=dampAngle(st.dir,dir,9,dt);
     st.phase=w.phase;
-    st.jump=damp(st.jump,w.grounded || w.airTime<.12?0:1,w.grounded?14:9,dt);
+    const sw=w.swimming?w.swim:null;
+    st.swim=damp(st.swim ?? 0,sw?1:0,sw?9:7,dt);
+    if (sw) st.last=sw;
+    st.jump=damp(st.jump,w.grounded || w.airTime<.12 || sw?0:1,w.grounded?14:9,dt);
     st.drawn=damp(st.drawn,weapon?.drawn?1:0,9,dt);
     st.aimBlend=damp(st.aimBlend ?? 0,weapon?.drawn && (weapon.aiming || weapon.hot)?1:0,12,dt);
     st.pitchUp=-pitch;
@@ -152,7 +156,7 @@ export function createCharacter(scene,assets) {
       for (let i=0;i<save.length;i++) {
         const name=poser.bones[i].name,upper=armed && /arm|hand|fingers|clavicle|chest|head|neck|spine/.test(name);
         const k=upper?0:st.jump;
-        poser.q[i].slerpQuaternions(save[i],poser.q[i],k);
+        poser.q[i].copy(save[i].slerp(poser.q[i],k)); // slerpQuaternions would overwrite its own target
       }
       poser.root.y=lerp(rootY,poser.root.y,st.jump);
       poser.root.x*=1-st.jump;
@@ -162,16 +166,39 @@ export function createCharacter(scene,assets) {
       for (const s of 'LR') {poser.get('thigh'+s).multiply(tmpQ.setFromEuler(e.set(-.55*st.land,0,0)));poser.get('shin'+s).multiply(tmpQ.setFromEuler(e.set(1.1*st.land,0,0)));poser.get('foot'+s).multiply(tmpQ.setFromEuler(e.set(-.55*st.land,0,0)));}
       poser.root.y-=.13*st.land;
     }
+    if (st.swim>.01 && st.last) {
+      const save=poser.q.map((q,i)=>prev[i].copy(q)),rootY=poser.root.y,k=smoothstep(0,1,st.swim);
+      poser.swim({...st.last,time:w.time});
+      for (let i=0;i<save.length;i++) poser.q[i].copy(save[i].slerp(poser.q[i],k));
+      poser.root.y=lerp(rootY,0,k);poser.root.x*=1-k;
+    }
+    apply();
+    group.position.set(w.x,w.y+(w.lag ?? 0),w.z);
+    group.rotation.set(0,st.face,0);
+    group.updateMatrixWorld(true);
+  }
+  function apply() {
     for (let i=0;i<nodes.length;i++) {
       nodes[i].quaternion.copy(poser.q[i]);
       if (poser.parent[i]<0) nodes[i].position.copy(poser.offset[i]).add(poser.root);
     }
-    group.position.set(w.x,w.y,w.z);
-    group.rotation.y=st.face;
+  }
+  const seatQ=new THREE.Quaternion(),hull=new THREE.Quaternion(),hip=new THREE.Vector3();
+  /** At the controls of a boat: seat from water/seats.js, hull pose {x,y,z,qx..qw}. */
+  function sit(seat,v,look) {
+    if (!poser) return;
+    seatPose(poser,seat,look);
+    apply();
+    hull.set(v.qx,v.qy,v.qz,v.qw);
+    seatQ.copy(hull).multiply(tmpQ.setFromAxisAngle(UP,seat.yaw));
+    hip.set(...seat.hip).applyQuaternion(hull);
+    group.quaternion.copy(seatQ);
+    group.position.set(v.x,v.y,v.z).add(hip).sub(origin.copy(poser.offset[0]).applyQuaternion(seatQ));
     group.updateMatrixWorld(true);
+    rifleHolder.visible=false;st.swim=0;
   }
   return {
-    group,loading,update,
+    group,loading,update,sit,
     get ready() {return !!poser;},
     get facing() {return st.face;},
     set facing(v) {st.face=st.lastYaw=v;},

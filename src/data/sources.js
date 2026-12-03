@@ -1,6 +1,8 @@
 import {PMTiles, FetchSource} from 'pmtiles';
-import {sharedRead} from './requests.js';
+import {abortableDelay,sharedRead} from './requests.js';
+import {netFetch,RANK,tileGeo} from './net.js';
 import {decodeMvtTile, latLonToTileXY} from './upstream-geo.js';
+import {Keep} from './keep.js';
 
 export const RELEASE = '2026-11-18.0';
 const OVERTURE = 'https://tiles.overturemaps.org';
@@ -12,28 +14,34 @@ const THEME_LAYERS = {
   base:new Set(['land','land_use','land_cover','water','infrastructure']),
   places:new Set(['place']),
   addresses:new Set(['address']),
+  divisions:new Set(['division_area']),
 };
 const OPEN_LAYERS = new Set(['building','transportation','water','waterway','park','landuse','landcover','place']);
 
 export async function getBytes(url, context, kind, limit=11000) {
-  const signal = AbortSignal.any([context.signal, AbortSignal.timeout(limit)]);
-  const response = await fetch(url, {signal});
+  const response = await netFetch(url, {signal:context.signal,limit,geo:context.geo ?? null,rank:context.rank ?? RANK.streets,keep:context.keep ?? false});
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const bytes = await response.arrayBuffer();
   context.count(kind, bytes.byteLength);
   return {bytes, type:response.headers.get('content-type') ?? ''};
 }
 
+// The archive reader passes only a signal along; this says which ground the read is for.
+const places=new WeakMap();
+
+// A release never changes, so its ranges are kept and shared: the browser's own cache leaves them out.
 class MeteredPMTilesSource extends FetchSource {
   constructor(url, count) {
     super(url);
     this.count = count;
   }
   async getBytes(offset, length, signal, etag) {
-    const budget = AbortSignal.timeout(8000);
-    const result = await super.getBytes(offset,length,signal ? AbortSignal.any([signal,budget]) : budget,etag);
-    this.count('vector',result.data.byteLength);
-    return result;
+    const place=places.get(signal) ?? {};
+    const response=await netFetch(this.url,{signal,limit:8000,headers:{range:`bytes=${offset}-${offset+length-1}`},geo:place.geo ?? null,rank:place.rank ?? RANK.streets,keep:true,elsewhere:this.url.startsWith(OVERTURE+'/')});
+    if (response.status!==206 && !(response.status===200 && Number(response.headers.get('content-length'))<=length)) throw new Error(`HTTP ${response.status}`);
+    const data=await response.arrayBuffer();
+    this.count('vector',data.byteLength);
+    return {data};
   }
 }
 
@@ -52,28 +60,36 @@ function tileRange(bounds, zoom) {
 
 export class MapSource {
   constructor(count) {
-    this.tiles = new Map();
+    this.tiles = new Keep('map tiles',{bytes:18e6,count:64,of:tile=>tile.bytes});
     this.pending = new Map();
     this.archives = new Map();
+    this.ahead = false; // only fetches, for whoever comes after: src/world/worker.js scout
     this.count=count;
   }
 
+  /** The release everyone reads: asked once, agreed by all workers and kept for a week, so one place is never two worlds. */
   async release(context) {
     if (this.releaseName) return this.releaseName;
-    try {
-      const latest=await sharedRead(this.pending,'overture/latest',context.signal,async signal=>{
-        const {bytes}=await getBytes('https://stac.overturemaps.org/catalog.json',{...context,signal},'vector',2800);
+    const url='https://release.invalid/overture',store=await globalThis.caches?.open('rebelsmith-release-1').catch(()=>null);
+    const held=async()=>{
+      const r=await store?.match(url).catch(()=>null);
+      return r && Date.now()-Number(r.headers.get('x-at'))<Number(r.headers.get('x-for'))?r.text():null;
+    };
+    const settle=async()=>{
+      const known=await held();
+      if (known) return known;
+      let name=null;
+      for (let attempt=0;attempt<2 && !name;attempt++) try {
+        const {bytes}=await getBytes('https://stac.overturemaps.org/catalog.json',context,'vector',7000);
         const catalog=JSON.parse(new TextDecoder().decode(bytes));
         const version=catalog.latest ?? catalog.links?.find(link=>link.latest===true)?.href?.match(/\/(\d{4}-\d{2}-\d{2}\.\d+)\//)?.[1];
-        return /^\d{4}-\d{2}-\d{2}\.\d+$/.test(version) ? version : RELEASE;
-      });
-      this.releaseName=latest;
-      return latest;
-    } catch (error) {
-      context.signal.throwIfAborted();
-      this.releaseName=RELEASE;
-      return RELEASE;
-    }
+        if (/^\d{4}-\d{2}-\d{2}\.\d+$/.test(version)) name=version;
+      } catch {context.signal.throwIfAborted();}
+      await store?.put(url,new Response(name ?? RELEASE,{headers:{'x-at':String(Date.now()),'x-for':String(name?7*864e5:36e5)}})).catch(()=>{});
+      return name ?? RELEASE;
+    };
+    this.releaseName=await sharedRead(this.pending,'overture/latest',context.signal,signal=>globalThis.navigator?.locks?navigator.locks.request('overture-release',{signal},settle):settle());
+    return this.releaseName;
   }
 
   archive(url) {
@@ -86,15 +102,16 @@ export class MapSource {
     const key = `${url}/${z}/${x}/${y}`;
     if (this.tiles.has(key)) return this.tiles.get(key);
     return sharedRead(this.pending,key,context.signal,async signal=>{
-      const decoded=await this.readTile(theme,z,x,y,{...context,signal},archive);
-      if (this.tiles.size >= 64) this.tiles.delete(this.tiles.keys().next().value);
+      const place={geo:tileGeo(z,x,y),rank:context.rank ?? RANK.streets};
+      places.set(signal,place);
+      const decoded=await this.readTile(theme,z,x,y,{...context,signal,...place,keep:true},archive);
       this.tiles.set(key,decoded);
       return decoded;
     });
   }
 
   async readTile(theme,z,x,y,context,archive) {
-    let decoded = {};
+    let decoded = {}, weight = 0;
     if (theme === 'open') {
       if (!this.openTemplate) {
         this.openTemplate=await sharedRead(this.pending,'open template',context.signal,async signal=>{
@@ -109,15 +126,18 @@ export class MapSource {
         const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip'));
         input = await new Response(stream).arrayBuffer();
       }
-      decoded = decodeMvtTile(input,z,x,y,OPEN_LAYERS);
+      weight = input.byteLength;
+      if (!this.ahead) decoded = decodeMvtTile(input,z,x,y,OPEN_LAYERS);
     } else {
       const tile = await archive.getZxy(z,x,y,context.signal);
-      if (tile) decoded = decodeMvtTile(tile.data,z,x,y,THEME_LAYERS[theme]);
+      if (tile) weight = tile.data.byteLength;
+      if (tile && !this.ahead) decoded = decodeMvtTile(tile.data,z,x,y,THEME_LAYERS[theme]);
     }
     context.signal.throwIfAborted();
     // Readers know the tile by its address, which is also the name of a layer.
     if (decoded.address) decoded.addressPoints=decoded.address;
     decoded.address=[z,x,y];
+    decoded.bytes=weight;
     return decoded;
   }
 
@@ -137,29 +157,48 @@ export class MapSource {
         missing.push(coordinates[i]);
       }
     }
-    if (!tiles.length && errors.length) throw new Error(errors[0]);
     return {tiles,errors,missing,version,zoom};
   }
 
+  /**
+   * Every map tile of a theme over a box: {tiles, errors, missing}. A tile that did not answer is unknown, never
+   * empty: it is asked for again, then the read fails. Only where context.allow says the stated limit has passed
+   * does a partial answer come back, with `missing` telling what it lacks.
+   */
   async theme(theme,bbox,context) {
-    if (theme==='open') return this.readTheme(theme,bbox,context);
-    const release=await this.release(context);
-    let lastError;
-    for (const version of new Set([release,RELEASE])) {
-      let partial;
-      for (const base of [OVERTURE,OVERTURE_S3]) {
-        try {
-          const result=await this.readTheme(theme,bbox,context,`${base}/${version}/${theme}.pmtiles`,version,partial);
-          if (partial) return {...result,tiles:[...partial.tiles,...result.tiles]};
-          if (!result.missing.length) return result;
-          partial=result;
-        } catch (error) {
-          context.signal.throwIfAborted();
-          lastError=error;
+    const release=theme==='open'?null:await this.release(context),versions=theme==='open'?[null]:[...new Set([release,RELEASE])];
+    let failure=null,partial=null;
+    for (const version of versions) {
+      partial=null;
+      let absent=false;
+      for (let round=0;round<ROUNDS && !absent;round++) {
+        if (round) await abortableDelay(500*2**round,context.signal);
+        for (const base of theme==='open'?[null]:[OVERTURE,OVERTURE_S3]) {
+          const url=base && `${base}/${version}/${theme}.pmtiles`;
+          try {
+            const result=await this.readTheme(theme,bbox,context,url,version,partial);
+            partial=partial?{...result,tiles:[...partial.tiles,...result.tiles]}:result;
+            if (!partial.missing.length) return {...partial,tiles:inOrder(partial.tiles),errors:[]};
+            failure=new Error(partial.errors[0]);
+          } catch (error) {
+            context.signal.throwIfAborted();
+            failure=error;
+            // A read that failed is remembered by the archive reader: start it afresh.
+            if (url) this.archives.delete(url);
+          }
         }
+        absent=/HTTP 40[34]/.test(failure?.message) && !partial;
       }
-      if (partial) return partial;
+      // An older release is another world: only where this one does not exist.
+      if (!absent) break;
     }
-    throw lastError;
+    if (context.allow && partial) return {...partial,tiles:inOrder(partial.tiles)};
+    throw new UnknownSource(`${theme}: ${failure?.message ?? 'no answer'}`);
   }
 }
+/** A source that did not answer. What it holds here is not known, which is not the same as nothing. */
+export class UnknownSource extends Error {
+  constructor(message) {super(message);this.name='UnknownSource';}
+}
+const ROUNDS=3;
+const inOrder=tiles=>tiles.sort((a,b)=>a.address[1]-b.address[1] || a.address[2]-b.address[2]);

@@ -1,4 +1,5 @@
 import {abortableDelay} from './requests.js';
+import {netFetch,RANK} from './net.js';
 
 const maximumRange=8*1024*1024;
 const retryStatuses=new Set([408,429,500,502,503,504]);
@@ -17,7 +18,7 @@ function delayFrom(header) {
   return Number.isFinite(delay) && delay<=600 ? Math.max(160,delay) : null;
 }
 
-export async function elevationRange(url,headers,signal,count) {
+export async function elevationRange(url,headers,signal,count,geo=null) {
   const range=new Headers(headers).get('range');
   const requested=range?.match(/^bytes=(\d+)-(\d+)$/);
   if (!requested) throw new Error('Expected a single bounded 3DEP byte range');
@@ -26,7 +27,7 @@ export async function elevationRange(url,headers,signal,count) {
     throw new Error('3DEP byte range exceeds its read limit');
   }
 
-  return retryElevation(signal,cache=>readRange(url,headers,signal,count,start,end,cache));
+  return retryElevation(signal,cache=>readRange(url,headers,signal,count,start,end,cache,geo));
 }
 
 async function retryElevation(signal,read) {
@@ -44,9 +45,9 @@ async function retryElevation(signal,read) {
 }
 
 export async function elevationBytes(url,context,budget) {
-  const signal=AbortSignal.any([context.signal,AbortSignal.timeout(budget)]);
+  const {signal}=context;
   return retryElevation(signal,async cache=>{
-    const response=await fetch(url,{signal,cache});
+    const response=await netFetch(url,{signal,cache,limit:budget,geo:context.geo ?? null,rank:RANK.ground,keep:context.keep ?? false,whole:context.whole ?? false});
     if (!response.ok) {
       await response.body?.cancel();
       throw new ElevationReadError(`HTTP ${response.status}`,retryStatuses.has(response.status) ?
@@ -58,11 +59,11 @@ export async function elevationBytes(url,context,budget) {
   });
 }
 
-async function readRange(url,headers,signal,count,start,end,cache) {
+async function readRange(url,headers,signal,count,start,end,cache,geo) {
   signal.throwIfAborted();
   // Each request is for a particular byte range. The TIFF reader shares
   // open metadata, and a transient transport retry reads the range afresh.
-  const response=await fetch(url,{headers,signal,cache});
+  const response=await netFetch(url,{headers,signal,cache,limit:7000,geo,rank:RANK.ground,keep:true});
   const rangeHeader=response.headers.get('content-range');
   const served=rangeHeader?.match(/^bytes (\d+)-(\d+)\/(\d+)$/);
   let size=end-start+1;

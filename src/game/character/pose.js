@@ -183,6 +183,93 @@ export class Poser {
     this.root.y=-.02*k;
     this.solve();
   }
+  /**
+   * In the water, the hips at their rest height. prone 0 upright .. 1 lying; phase in strokes; sub: under water,
+   * pitch down positive; climb 0..1 while hauling out, else null.
+   */
+  swim({prone=0,phase=0,sprint=false,sub=false,pitch=0,time=0,climb=null,speed=0}) {
+    if (climb!==null) return this.haul(climb);
+    // Upright: an eggbeater kick, hands sculling at the surface.
+    this.reset();
+    const t=time*4.6,scull=Math.sin(time*2.9);
+    eu.set(.14,0,Math.sin(time*1.3)*.03);this.get('hips').setFromEuler(eu);
+    for (const side of 'LR') {
+      const sg=side==='L'?1:-1,r=this.rest[side],k=t+(side==='L'?0:Math.PI);
+      eu.set(-.62+.26*Math.sin(k),sg*.12,-sg*(r.spread-.3-.08*Math.cos(k)),'YXZ');this.get('thigh'+side).setFromEuler(eu);
+      this.get('shin'+side).setFromAxisAngle(X,.95-.42*Math.sin(k+.6));
+      this.get('foot'+side).setFromAxisAngle(X,.45);
+      this.arm(side,v1.set(sg*(.72+.1*scull),-.42,.42),v2.set(sg*(.35+.35*scull),.0,.8));this.curl(side,.15);
+    }
+    this.get('spine').setFromAxisAngle(X,.06);this.get('head').setFromAxisAngle(X,-.16);
+    if (prone>.001) {
+      const keep=(this.hold ??=this.q.map(()=>new Quaternion()));
+      this.q.forEach((q,i)=>keep[i].copy(q));
+      this.reset();
+      if (sub) this.breast(phase,pitch); else this.crawl(phase,sprint,time,speed);
+      const k=smoothstep(0,1,prone);
+      this.q.forEach((q,i)=>{const b=q0.copy(q);q.slerpQuaternions(keep[i],b,k);});
+    }
+    this.root.set(0,0,0);
+    this.solve();
+  }
+  /** Front crawl, one cycle of both arms per turn of phase; lying on the water, +z of the body down. */
+  crawl(phase,sprint,time,speed) {
+    const a=phase*Math.PI*2,roll=-Math.sin(a)*(sprint?.5:.44),beats=sprint?3:2,amp=sprint?.3:.22;
+    this.get('hips').setFromAxisAngle(X,1.41).multiply(q0.setFromAxisAngle(Y,roll));
+    for (const side of 'LR') {
+      const sg=side==='L'?1:-1,r=this.rest[side],p=a+(side==='L'?0:Math.PI),s=Math.sin(p),c=Math.cos(p),kick=Math.sin(a*beats*2+(side==='L'?0:Math.PI));
+      if (s>=0) { // under water: elbow high, hand down and back along the body
+        this.arm(side,v1.set(sg*(.16+.2*s),c,s*.8),v2.set(-sg*.12*s,Math.cos(p+.55*s),Math.sin(p+.55*s)));
+      } else { // over: elbow lifted out to the side, hand swinging past the ear
+        this.arm(side,v1.set(sg*(.18-.62*s),c*.9+.1,s*.95),v2.set(sg*(.1+.1*s),.3+.8*c,.42+.5*s));
+      }
+      this.curl(side,.12);
+      this.get('clavicle'+side).setFromAxisAngle(Z,sg*.22*Math.max(0,c));
+      eu.set(amp*kick+.04,0,-sg*(r.spread-.05),'YXZ');this.get('thigh'+side).setFromEuler(eu);
+      this.get('shin'+side).setFromAxisAngle(X,.16+Math.max(0,-kick)*amp*1.5);
+      this.get('foot'+side).setFromAxisAngle(X,.75+.15*kick);
+    }
+    this.get('spine').setFromAxisAngle(X,-.06).multiply(q0.setFromAxisAngle(Y,-roll*.35));
+    this.get('chest').setFromAxisAngle(X,-.06).multiply(q0.setFromAxisAngle(Y,roll*.1));
+    // Eyes ahead; every second stroke the face turns to breathe.
+    const breathe=smoothstep(.35,.9,Math.sin(phase*Math.PI));
+    this.get('neck').setFromAxisAngle(X,-.42).multiply(q0.setFromAxisAngle(Y,-roll*.4));
+    this.get('head').setFromAxisAngle(Y,-breathe*.95).multiply(q0.setFromAxisAngle(X,-.36));
+    void time;void speed;
+  }
+  /** Breaststroke below the surface: pull, gather, kick, glide. */
+  breast(phase,pitch) {
+    const u=phase-Math.floor(phase),out=smoothstep(.0,.26,u)*(1-smoothstep(.3,.5,u)),gather=smoothstep(.26,.46,u)*(1-smoothstep(.5,.68,u)),tuck=smoothstep(.22,.5,u)*(1-smoothstep(.52,.64,u)),whip=smoothstep(.5,.6,u)*(1-smoothstep(.64,.8,u));
+    this.get('hips').setFromAxisAngle(X,1.5+pitch-.1*gather);
+    for (const side of 'LR') {
+      const sg=side==='L'?1:-1,r=this.rest[side];
+      v1.set(sg*.13,1,.06).multiplyScalar(1-out-gather).addScaledVector(v2.set(sg*.85,.45,.25),out).addScaledVector(v2.set(sg*.5,-.62,.42),gather);
+      v3.set(sg*.02,1,.04).multiplyScalar(1-out-gather).addScaledVector(v2.set(sg*.62,.6,.4),out).addScaledVector(v2.set(-sg*.34,.72,.5),gather);
+      this.arm(side,v1,v2.copy(v3));this.curl(side,.1);
+      eu.set(-.85*tuck+.06,sg*(.5*tuck+.2*whip),-sg*(r.spread-.05-.42*tuck-.38*whip),'YXZ');this.get('thigh'+side).setFromEuler(eu);
+      this.get('shin'+side).setFromAxisAngle(X,.1+1.75*tuck+.25*whip);
+      this.get('foot'+side).setFromAxisAngle(X,.75-1.0*tuck-.4*whip);
+    }
+    this.get('spine').setFromAxisAngle(X,-.08-.12*gather);this.get('chest').setFromAxisAngle(X,-.06-.1*gather);
+    this.get('neck').setFromAxisAngle(X,-.3);this.get('head').setFromAxisAngle(X,-.28);
+  }
+  /** Hauling out: hands on the edge, press, a knee up, stand. */
+  haul(u) {
+    this.reset();
+    const reach=1-smoothstep(.12,.42,u),press=smoothstep(.2,.5,u)*(1-smoothstep(.78,1,u)),knee=smoothstep(.42,.66,u)*(1-smoothstep(.8,1,u));
+    eu.set(.3*reach+.5*press,0,0);this.get('hips').setFromEuler(eu);
+    for (const side of 'LR') {
+      const sg=side==='L'?1:-1,r=this.rest[side],lead=side==='R';
+      v1.set(sg*.22,.75,.65).multiplyScalar(reach).addScaledVector(v2.set(sg*.42,-.85,.3),press).addScaledVector(v2.set(sg*.14,-1,.04),1-reach-press);
+      v3.set(sg*.05,.6,.8).multiplyScalar(reach).addScaledVector(v2.set(sg*.05,-.95,.25),press).addScaledVector(v2.set(sg*.06,-.96,.25),1-reach-press);
+      this.arm(side,v1,v2.copy(v3));this.curl(side,.4);
+      eu.set(.1*reach-(lead?1.7:.25)*knee,0,-sg*(r.spread-.08),'YXZ');this.get('thigh'+side).setFromEuler(eu);
+      this.get('shin'+side).setFromAxisAngle(X,.25+(lead?1.5:.5)*knee);this.get('foot'+side).setFromAxisAngle(X,.5*(1-smoothstep(.6,.95,u)));
+    }
+    this.get('spine').setFromAxisAngle(X,.12+.25*press);this.get('head').setFromAxisAngle(X,-.3*reach-.2*press);
+    this.root.set(0,0,0);
+    this.solve();
+  }
   /** Crouched, arms over the head. */
   cower(t) {
     this.reset();

@@ -6,7 +6,7 @@ import {isMinor} from './network.js';
 import {wallIndex} from './walls.js';
 export {wallIndex};
 
-const CELL=24,MOST=3.2,DEEP=1.4;
+const CELL=24,MOST=3.2,DEEP=1.4,HALFWAY=4;
 export const ROOM=1.06; // from a lane's middle to a wall
 
 /** Street-level outlines of the planned buildings: walls where they will stand. */
@@ -29,6 +29,8 @@ export function fitToBuildings(network,tile) {
   const rings=standingRings(tile);
   if (!rings.length) return;
   const wall=wallIndex(rings),[w,n,e,s]=tile.padded,near=edge=>edge.box[0]<e && edge.box[2]>w && edge.box[1]<s && edge.box[3]>n;
+  // A long street runs on past this window: its lanes end at the walls known there too.
+  const beyond=(tile.vectors.built ?? []).filter(b=>b.outer && b.solid && b.area>160 && !(b.box[0]>w && b.box[2]<e && b.box[1]>n && b.box[3]<s)).map(b=>b.outer),farWall=beyond.length?wallIndex(beyond):()=>null;
   const clear=(x,z,need)=>{
     const o=[x,z];
     for (let k=0;k<5;k++) {
@@ -81,7 +83,7 @@ export function fitToBuildings(network,tile) {
     const runs=[];
     let from=null,last=0;
     for (const p of samples(edge.points,1)) {
-      const q=p.x<w || p.x>e || p.z<n || p.z>s?null:wall(p.x,p.z),inside=q && q.d<(minor?.35:-.5);
+      const out=p.x<w || p.x>e || p.z<n || p.z>s,q=out?farWall(p.x,p.z):wall(p.x,p.z),inside=q && q.d<(out?-HALFWAY:minor?.35:-.5);
       if (inside) {from??=p.s;last=p.s;}
       else if (from!==null && p.s-last>5) {runs.push([from,last]);from=null;}
     }

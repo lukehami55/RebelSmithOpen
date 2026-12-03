@@ -1,0 +1,190 @@
+// What burns, and what catches from it. A fire belongs to one thing (a tree, a wall, a bench, a patch of grass) and
+// stands on it until its fuel is gone; heat reaches neighbours by distance, wind and matter; water stops it.
+import {fuelOf,heatOn,kindling,soak,strength} from '../../world/fire-rules.js';
+import {MATTER} from '../../world/matter.js';
+import {keyOf} from '../../world/destruction.js';
+import {clamp} from '../core/math.js';
+
+const GRASS=1.7;
+
+/**
+ * hooks: {nodes(x,z,r) -> burnable pieces, buildingOf(c), breakNodes(list,how), burnTree(c,fire), treeDone(c,fire),
+ * shrubs(x,z,r), takeShrub(s), tintNode(node,k), char(b,x,y,z,r,k), hurtBuilding(b,amount,hit), vehicles(x,z,r), jets}
+ */
+export function createFire({world,effects,events,hooks,random,detail=1,max=16}) {
+  const fires=[],heats=new Map(),done=new Set(),R=random,r=(a,b)=>a+R()*(b-a),LIMIT=Math.round(max*Math.min(1.3,detail)),PATCHES=Math.round(14*detail);
+  let turn=0,clock=0;
+  const wind=()=>effects.particles.wind;
+  const wetAt=(x,y,z)=>{const w=world.waterAt?.(x,z);return Boolean(w && y<w.y+.12);};
+  const count=type=>fires.reduce((s,f)=>s+(f.type===type?1:0),0);
+
+  const crowns=[];
+  /** A crown reaches further than its trunk, above the lowest limbs. */
+  function crownOf(c,high) {
+    if (high===null || high<c.y0+2.4 || !world.solids?.crowns) return .6;
+    for (const t of world.solids.crowns(c.x,c.z,.5,crowns)) if (Math.hypot(t.x-c.x,t.z-c.z)<.4) return Math.min(4,t.r*.8);
+    return 1.2;
+  }
+  // --- what could burn here -----------------------------------------------------------
+  function candidates(x,z,reach,high=null) {
+    const out=[];
+    for (const c of world.colliders(x,z,reach+2.5) ?? []) {
+      if (c.gone || c.kind==='car' || c.kind==='rubble') continue;
+      const kind=c.kind ?? 'building';
+      if (kind==='tree') {if (!done.has(keyOf(c))) out.push({id:keyOf(c),type:'tree',c,x:c.x,y:high===null?c.y0+1.4:clamp(high,c.y0+1,c.y1),z:c.z,r:crownOf(c,high),size:Math.min(3.2,1.1+c.r*4),burn:.62,fuel:34+c.r*40});continue;}
+      if (kind==='building') {
+        const b=hooks.buildingOf(c);
+        if (!b || b.gone || done.has(b.id) || !/wood/.test(b.material) && !(b.material==='brick' && b.area<500)) continue;
+        // The wall nearest the heat is what would light.
+        let best=Infinity,px=0,pz=0,nx=0,nz=1;
+        for (let i=0,j=b.ring.length-1;i<b.ring.length;j=i++) {
+          const p=b.ring[j],q=b.ring[i],ux=q[0]-p[0],uz=q[1]-p[1],l=ux*ux+uz*uz || 1,t=clamp(((x-p[0])*ux+(z-p[1])*uz)/l,.06,.94),ex=p[0]+ux*t,ez=p[1]+uz*t,d=Math.hypot(x-ex,z-ez);
+          if (d<best) {best=d;px=ex;pz=ez;nx=(x-ex)/(d || 1);nz=(z-ez)/(d || 1);}
+        }
+        out.push({id:`${b.id}/${Math.round(px/3)},${Math.round(pz/3)}`,type:'building',b,x:px,y:b.base+.6,z:pz,nx,nz,r:.4,size:1.8,burn:b.material==='wood'?.6:.3,fuel:80});
+        continue;
+      }
+      if (/^(fence|dock|porch|deck)$/.test(kind) && c.material==='wood') {
+        const n=c.ring.length,cx=c.ring.reduce((s,p)=>s+p[0],0)/n,cz=c.ring.reduce((s,p)=>s+p[1],0)/n,a=c.ring[0],b2=c.ring[1],l=Math.hypot(b2[0]-a[0],b2[1]-a[1]);
+        if (l>14) continue;
+        out.push({id:'p:'+keyOf(c)+cx.toFixed(1)+cz.toFixed(1),type:'panel',c,x:cx,y:kind==='dock'?c.y1-.3:c.y0+.5,z:cz,r:Math.min(1.6,l*.4),size:1.1,length:Math.min(3.5,l*.8),fx:(b2[0]-a[0])/(l || 1),fz:(b2[1]-a[1])/(l || 1),burn:kind==='dock'?.4:.75,fuel:38});
+      }
+    }
+    for (const n of hooks.nodes(x,z,reach)) {
+      const m=MATTER[n.rule.matter],size=Math.max(.45,Math.cbrt(n.w*n.d*n.h)*1.25);
+      if (m.burn<=0 || n.key && done.has(n.key) || size<.3) continue;
+      out.push({id:n.key,type:'node',node:n,x:n.x,y:n.y0+n.h*.2,z:n.z,r:Math.min(1.2,n.r*.6),size:Math.min(2.6,size),length:Math.min(3,n.hu*1.7),width:Math.min(2,n.hv*1.7),fx:n.ux,fz:n.uz,burn:m.burn,fuel:fuelOf(m.fuel,size)});
+    }
+    for (const s of hooks.shrubs(x,z,reach)) {
+      const id=`s:${s.x.toFixed(1)},${s.z.toFixed(1)}`;
+      if (!done.has(id) && s.height>.3) out.push({id,type:'shrub',shrub:s,x:s.x,y:s.y+.15,z:s.z,r:s.radius*.6,size:Math.max(.5,s.radius*1.3),burn:.6,fuel:9+s.height*7});
+    }
+    for (const v of hooks.vehicles(x,z,reach)) out.push({id:v,type:'vehicle',v,x:v.x,y:v.y+.5,z:v.z,r:1,size:2,burn:.35,fuel:40});
+    // Dry grass: the lattice cells round about, sparse.
+    if (fires.length<LIMIT+PATCHES && count('grass')<PATCHES) for (let k=0;k<3;k++) {
+      const a=R()*6.283,d=reach*.35*(.5+R()*.5),i=Math.round((x+Math.cos(a)*d)/GRASS),j=Math.round((z+Math.sin(a)*d)/GRASS),id=`g:${i},${j}`;
+      if (done.has(id)) continue;
+      const gx=i*GRASS,gz=j*GRASS,g=world.groundAt(gx,gz);
+      if (g && /^(ground|grass)$/.test(g.surface) && !wetAt(gx,g.y,gz)) out.push({id,type:'grass',x:gx,y:g.y,z:gz,r:.3,size:.8,length:1.9,width:1.5,burn:.36,fuel:r(8,14),low:true});
+    }
+    return out;
+  }
+
+  function light(q,{k=1,by=null}={}) {
+    if (fires.some(f=>f.id===q.id)) return null;
+    if (q.type==='vehicle') {q.v.ignite?.();return q;}
+    if (wetAt(q.x,q.y+.2,q.z)) return null;
+    const things=fires.length-count('grass');
+    if (q.type==='grass'?count('grass')>=PATCHES:things>=LIMIT) return null;
+    const f={length:q.size,width:q.size*.8,height:.25,fx:1,fz:0,...q,key:Symbol('fire'),t:0,k:0,peak:k,age:(by?.age ?? -1)+1,beat:R(),sound:R(),extra:0};
+    done.add(q.id);heats.delete(q.id);
+    if (q.type==='tree') {
+      const t=hooks.burnTree(q.c,f);
+      if (!t) return null;
+      Object.assign(f,{tree:t,base:t.y,tall:1.15,length:Math.min(6,t.radius*1.7),width:Math.min(6,t.radius*1.7),height:t.height*.3});
+    }
+    if (q.type==='building') {
+      f.b.burning=(f.b.burning ?? 0)+1;
+      Object.assign(f,{fx:-f.nz,fz:f.nx,length:2.4,width:.5,height:.5,tall:1.35,x:f.x+f.nx*.18,z:f.z+f.nz*.18});
+    }
+    fires.push(f);
+    return f;
+  }
+  /** Set light to what is at a point. force: light the nearest burnable thing at once. */
+  function ignite(x,y,z,{heat=1.5,reach=2.4,force=false}={}) {
+    const list=candidates(x,z,reach).map(q=>({q,d:Math.max(0,Math.hypot(q.x-x,q.z-z)-q.r)+Math.max(0,Math.abs(y-q.y)-2)*.5+(q.type==='grass'?2:0)})).filter(o=>o.d<reach).sort((a,b)=>a.d-b.d);
+    if (!force) {for (const {q,d} of list.slice(0,14)) {const gain=heat*(1-d/reach)*kindling(1)/1.2,h=(heats.get(q.id)?.h ?? 0)+gain;heats.set(q.id,{h,t:clock});if (h>kindling(q.burn)) light(q);}return null;}
+    for (const {q} of list) {const f=light(q);if (f) return f;}
+    return null;
+  }
+  /** Fuel on the ground or a heap that burns by itself. */
+  function bed(o) {
+    if (fires.length>=LIMIT+PATCHES) return null;
+    const f={id:Symbol('bed'),type:'bed',key:Symbol('fire'),fx:1,fz:0,length:2,width:2,height:.3,size:2,t:0,k:0,peak:1,age:0,beat:R(),sound:0,fuel:60,r:1,...o};
+    fires.push(f);
+    return f;
+  }
+  /** What burns but is not ours, vehicles above all, heats its surroundings too. */
+  function radiate(list) {
+    for (const o of list) spread({id:o.id,age:0,size:o.size ?? 2.4,...o});
+  }
+  let beat=0;
+  function spread(f) {
+    const w=wind(),reach=2.2+f.size*1.4,src={x:f.x,y:f.y,z:f.z,size:f.size,k:f.k};
+    for (const q of candidates(f.x+w.x*.25,f.z+w.z*.25,reach,f.y+f.size*.5)) {
+      if (q.id===f.id || fires.some(o=>o.id===q.id)) continue;
+      // The same house: fire runs along its wall by itself.
+      const own=f.b && q.b===f.b?1.6:1,gain=heatOn(src,q,w)*own*(q.type==='grass'?.8:1)*Math.pow(.93,f.age);
+      if (gain<=.01) continue;
+      const old=heats.get(q.id),h=soak(old?.h ?? 0,gain,old?Math.min(3,clock-old.t):.8);
+      heats.set(q.id,{h,t:clock});
+      if (h>kindling(q.burn)*(.8+.4*R())) light(q,{by:f});
+    }
+    for (const n of hooks.nodes(f.x,f.z,.6+f.size*.4)) if (MATTER[n.rule.matter].burn<=0) hooks.sooted(n);
+    if (heats.size>400) for (const [k,v] of heats) if (clock-v.t>20) heats.delete(k);
+  }
+  function end(f) {
+    if (f.type==='node' && f.node.type==='inst') hooks.burntNode(f.node);
+    else if (f.type==='panel') hooks.burntPanel(f.c);
+    else if (f.type==='tree') hooks.treeDone(f.c,f);
+    else if (f.type==='building') f.b.burning=Math.max(0,f.b.burning-1);
+  }
+  /** Every frame. */
+  function update(dt) {
+    clock+=dt;
+    if ((beat+=dt)>1) {beat=0;radiate(hooks.alight());}
+    for (const f of fires.slice()) {
+      if (f.dropped) continue; // its house fell this very frame
+      f.t+=dt;
+      // A broken main, or a fall into water, puts it out.
+      let out=f.out ?? 0;
+      for (const j of hooks.jets) if (Math.hypot(j.x-f.x,j.z-f.z)<5.5+f.size) out+=dt*.28;
+      if (f.out!==undefined || out) f.out=out;
+      const k=f.k=strength(f.t,f.fuel)*f.peak*Math.max(0,1-out);
+      if (f.t>=f.fuel || out>=1) {
+        if (!f.ended) {f.ended=true;f.smoulder=14+f.size*8;if (out<1) end(f);}
+        f.smoulder-=dt;
+        if (f.smoulder>0 && f.type!=='grass') effects.column(f.key,{x:f.x,y:f.y+.4,z:f.z,size:.6+f.size*.35,k:.28*Math.min(1,f.smoulder/10),shade:.22},dt);
+        else fires.splice(fires.indexOf(f),1);
+        continue;
+      }
+      if (f.type==='tree' && f.tree) { // climbs the crown, and stands where the tree stands or lies
+        const t=f.tree,u=clamp(f.t/f.fuel*1.5,0,1);
+        t.burn.value.x=Math.max(t.burn.value.x,clamp((f.t-2)/(f.fuel*.72),0,1));t.burn.value.y=k;
+        const along=t.angle>.3?.5:.12+.36*Math.sin(Math.min(1,u)*Math.PI*.5),s=Math.sin(t.angle),c=Math.cos(t.angle);
+        f.x=t.x+t.dx*s*t.height*along;f.z=t.z+t.dz*s*t.height*along;
+        f.y=(t.angle>1?world.groundAt(f.x,f.z,t.y+3)?.y ?? t.y:t.y+c*t.height*along-.5)+.1;
+      }
+      if (k>.02) {
+        effects.blaze(f.key,{x:f.x,y:f.y,z:f.z,fx:f.fx,fz:f.fz,length:f.length,width:f.width,height:f.height,k,tall:f.tall ?? (f.low?.75:1),smoke:f.low?.35:1,wall:f.type==='building'?f:null},dt);
+        f.sound-=dt;
+        if (f.sound<0) {f.sound=1.1+R()*.6;if (!f.low) events.emit('crackle',{x:f.x,y:f.y,z:f.z,k});}
+      }
+      if (!f.low) effects.column(f.key,{x:f.x,y:f.y+f.size*1.1,z:f.z,size:.8+f.size*.55,k:Math.max(k*.95,.12)},dt);
+      f.beat+=dt;
+      if (f.beat>.8) {
+        f.beat=0;
+        scorch(f);
+        if (k>.25 && (turn++&1 || fires.length<8)) spread(f);
+      }
+    }
+  }
+  /** What fire does to the thing it stands on, step by step. */
+  function scorch(f) {
+    const u=clamp(f.t/f.fuel,0,1);
+    if (f.type==='node' && f.node.type==='inst') hooks.tintNode(f.node,1-.86*clamp(u*1.5,0,1));
+    else if (f.type==='grass') {if (!f.marked && u>.18) {f.marked=true;const g=world.groundAt(f.x,f.z);if (g) effects.decals.add('scorch',f.x,g.y,f.z,g.nx ?? 0,g.ny ?? 1,g.nz ?? 0,2.5+R(),R()*6.3,{lift:.025});}}
+    else if (f.type==='shrub') {if (!f.taken && u>.45) {f.taken=true;hooks.takeShrub(f.shrub);}}
+    else if (f.type==='building' && !f.b.gone) {
+      hooks.char(f.b,f.x,f.y+1.2,f.z,1.6+4.5*u,.3);
+      if (u>.1 && !f.sooted) {f.sooted=true;effects.decals.add('soot',f.x+f.nx*.04,f.y+2.2,f.z+f.nz*.04,f.nx,0,f.nz,3.4,0,{upright:true,tall:1.7,lift:.05});}
+      hooks.fireInBuilding(f,u);
+    } else if (f.type==='panel' && u>.15 && !f.sooted) {f.sooted=true;hooks.charPanel(f.c);}
+  }
+  return {
+    fires,ignite,light,bed,update,candidates,
+    get burning() {return fires.reduce((s,f)=>s+(f.ended?0:1),0);},
+    dropFor(test) {for (let i=fires.length-1;i>=0;i--) if (test(fires[i])) {fires[i].dropped=true;fires.splice(i,1);}},
+    reset() {fires.length=0;heats.clear();done.clear();},
+  };
+}

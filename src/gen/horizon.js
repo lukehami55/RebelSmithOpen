@@ -7,6 +7,7 @@ import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geo
 import {terrariumHeights} from '../data/terrarium.js';
 import {basemap,pseudoInfrared} from '../data/imagery.js';
 import {loadVectors} from '../data/vectors.js';
+import {RANK} from '../data/net.js';
 import {regionAt} from '../core/region.js';
 import {hashPoint} from '../core/rng.js';
 import {readCover,weightMaps,CLASS} from './ground/cover.js';
@@ -15,32 +16,45 @@ import {corridor,fromRing,polygonRegion} from './ground/clip.js';
 import {samples} from '../core/line.js';
 import {farTrees} from './vegetation/index.js';
 import {kindOf} from './water/kinds.js';
-import {toneOfBody} from './water/tone.js';
+import {FALLBACK} from './water/tone.js';
+import {waterField} from './water/field.js';
+import {farWater} from './water/far.js';
+import {wetAt} from './water/around.js';
+import {farHard} from './ground/hard-far.js';
+import {readBody} from './water/bodies.js';
+import {FINISHES,colourClass,courtFinish} from './recreation/palette.js';
+import {createEvidence} from '../world/feature-evidence.js';
+import {createGroundTone} from '../world/evidence-ground.js';
 
 export const PATCH=[1024,4096];
 const ZOOM=[16,14],STEP=[4,16],CELLS=[72,64],COVER=[256,256];
 const HALF={motorway:8,trunk:7,primary:7,secondary:6.5,tertiary:5.4,residential:4.5,unclassified:4.2,service:3};
 
-export async function loadHorizon({level,px,pz,origin},source,signal) {
-  const size=PATCH[level],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],context={signal,count(){}};
+/** allow: the stated limit has passed, so a patch may be made without what did not answer. */
+export async function loadHorizon({level,px,pz,origin,allow=false},source,signal) {
+  const size=PATCH[level],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],context={signal,count(){},allow,rank:level?RANK.far:RANK.near},spare=value=>error=>{signal.throwIfAborted();if (!allow) throw error;return value;};
   const n=level===0?65:65,coords=new Float64Array(n*n*2),geo=geoBounds(bounds,origin);
   for (let r=0;r<n;r++) for (let c=0;c<n;c++) {
     const [lat,lon]=toGeo(bounds[0]+size*c/(n-1),bounds[1]+size*r/(n-1),origin);
     coords[(r*n+c)*2]=wrapLongitude(lon);coords[(r*n+c)*2+1]=lat;
   }
   const imageSize=Math.round(size/STEP[level])*2;
-  const [heights,image,vectors]=await Promise.all([
+  const [heights,image,vectors,coarse]=await Promise.all([
     terrariumHeights(coords,level===0?14:12,signal),
-    basemap(bounds,origin,imageSize,ZOOM[level],signal).catch(()=>{signal.throwIfAborted();return null;}),
-    level===0?loadVectors(source.map,bounds,bounds,origin,geo,context).catch(()=>{signal.throwIfAborted();return null;}):far(source,geo,bounds,origin,context),
+    basemap(bounds,origin,imageSize,ZOOM[level],signal).catch(spare(null)),
+    level===0?loadVectors(source.map,bounds,bounds,origin,geo,context).catch(spare(null)):far(source,geo,bounds,origin,context),
+    // The near field judges open ground by the same mosaic, so a lawn keeps its tone when its tile arrives.
+    level===0?source.features.start(bounds,origin,signal).catch(spare(new Map())):new Map(),
   ]);
+  const held=level===0 && vectors?await source.features.gather({vectors,padded:bounds,origin,started:coarse,signal,kinds:['water']}).catch(spare({coarse,shapes:new Map()})):{coarse,shapes:new Map()};
   const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
-  return build(level,bounds,heights,n,image,imageSize,vectors,regionAt(lat,lon));
+  return build(level,bounds,heights,n,image,imageSize,vectors,regionAt(lat,lon),held);
 }
 
 // The far ring needs only water and tall buildings.
 async function far(source,geo,bounds,origin,context) {
   const [base]=await Promise.allSettled([source.map.theme('base',geo,context)]);
+  if (base.status!=='fulfilled' && !context.allow) throw base.reason;
   const empty={water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
   if (base.status!=='fulfilled') return empty;
   for (const tile of base.value.tiles) for (const [list,target] of [[tile.water,'water'],[tile.land,'woods']]) for (const f of list ?? []) {
@@ -65,7 +79,18 @@ const sampler=(image,size,bounds)=>{
   return {color:(x,z,out=[0,0,0])=>at(image,x,z,out),ndvi:(x,z)=>{const c=at(cir,x,z,t);return (c[0]-c[1])/(c[0]+c[1]+1);},nir:()=>null};
 };
 
-function build(level,bounds,heights,n,image,imageSize,vectors,region) {
+// The coarse mosaic read as a photograph without infrared.
+const mosaic=color=>{
+  const t=new Uint8ClampedArray(4),c=[0,0,0],ndvi=(x,z)=>{
+    if (!color(x,z,c)) return null;
+    t[0]=c[0];t[1]=c[1];t[2]=c[2];
+    const q=pseudoInfrared(t);
+    return (q[0]-q[1])/(q[0]+q[1]+1);
+  };
+  return {color,ndvi,nir:()=>null};
+};
+
+function build(level,bounds,heights,n,image,imageSize,vectors,region,held) {
   const size=PATCH[level],[w,nz]=bounds;
   const heightAt=(x,z)=>{
     const u=Math.min(n-1.001,Math.max(0,(x-w)/size*(n-1))),v=Math.min(n-1.001,Math.max(0,(z-nz)/size*(n-1))),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*n+i;
@@ -76,14 +101,22 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region) {
   for (const p of v.water) fillPolygon(taken,[p.outer,...p.holes],1);
   const at=grid=>(x,z)=>{const i=Math.floor((x-w)/grid.step),j=Math.floor((z-nz)/grid.step);return i<0 || j<0 || i>=grid.cols || j>=grid.rows?0:grid.data[j*grid.cols+i];};
   for (const r of v.roads) if (HALF[r.cls]) fillPolygon(road,corridor(r.points,HALF[r.cls]).map(fromRing),1);
-  const tile={imagery:sampler(image,imageSize,bounds),vectors:v,region};
+  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={imagery:sampler(image,imageSize,bounds),vectors:v,region,evidence};
+  if (evidence) tile.groundTone=createGroundTone(mosaic(evidence.coarseColor),{stride:8});
   const cover=readCover(tile,bounds,STEP[level],{taken:at(taken),isRoad:at(road)});
+  const wet=farWater(v.water,bounds,heightAt,{lon:region.lon,step:STEP[level],tone:bodyTone(evidence,held.around?.water ?? v.water)});
+  // What lies under a sheet of water is never lawn.
+  cover.grid.data.forEach((c,i)=>{if (!c && taken.data[i]) cover.grid.data[i]=CLASS.forest;});
   const maps=weightMaps(cover,bounds,COVER[level]);
   const crowns=level===0?canopyPoints(tile,bounds,at(taken),at(road),heightAt):null;
   // Forest reads as massing in the far ring.
-  const relief=level===1?(x,z)=>{const i=Math.floor((x-w)/STEP[1]),j=Math.floor((z-nz)/STEP[1]),q=cover.grid.data[j*cover.grid.cols+i];return q===CLASS.forest?9:0;}:()=>0;
-  return {level,bounds,cover:packCover(maps),terrain:terrain(level,bounds,heightAt,relief),ribbons:ribbons(v,bounds,heightAt),
-    water:water(v.water,bounds,heightAt,tile.imagery),blocks:blocks(v.buildings,heightAt),trees:crowns?farTrees(crowns,region):[]};
+  const relief=level===1?(x,z)=>{const i=Math.floor((x-w)/STEP[1]),j=Math.floor((z-nz)/STEP[1]),q=cover.grid.data[j*cover.grid.cols+i];return q===CLASS.forest && !taken.data[j*cover.grid.cols+i]?9:0;}:()=>0;
+  const lots=createGrid(bounds,STEP[level],Uint8Array);
+  for (const p of v.parking) fillPolygon(lots,[p.outer,...p.holes],1);
+  const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
+  tile.yards=evidence?shade=>farHard({imagery:mosaic(evidence.coarseColor),groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
+  return {level,bounds,cover:packCover(maps),terrain:terrain(level,bounds,heightAt,relief,wet.sink),ribbons:ribbons(v,bounds,heightAt,tile),
+    water:wet.sheet,blocks:blocks(v.buildings,heightAt),trees:crowns?farTrees(crowns,region):[]};
 }
 
 export function packCover({a,b,condition,size},age=null,open=null,shore=null) {
@@ -93,93 +126,94 @@ export function packCover({a,b,condition,size},age=null,open=null,shore=null) {
   return {data:out,size};
 }
 
-function terrain(level,bounds,heightAt,relief) {
-  const cells=CELLS[level],side=cells+1,size=PATCH[level],[w,n]=bounds,position=[],index=[];
+function terrain(level,bounds,heightAt,relief,sink) {
+  const cells=CELLS[level],side=cells+1,size=PATCH[level],[w,n]=bounds,position=[],index=[],normal=[],e=size/cells;
   for (let r=0;r<side;r++) for (let c=0;c<side;c++) {
     const x=w+size*c/cells,z=n+size*r/cells,edge=r===0 || c===0 || r===cells || c===cells;
-    position.push(x,heightAt(x,z)+(edge?0:relief(x,z)),z);
+    position.push(x,sink(x,z,heightAt(x,z)+(edge?0:relief(x,z)),e*1.05),z);
   }
   for (let r=0;r<cells;r++) for (let c=0;c<cells;c++) {const a=r*side+c,b=a+1,d=a+side,e=d+1;if ((r+c)%2) index.push(a,d,b,b,d,e);else index.push(a,d,e,a,e,b);}
+  // Slopes of the ground alone: a skirt folded into them would darken every patch's edge.
+  for (let r=0;r<side;r++) for (let c=0;c<side;c++) {
+    const at=(j,i)=>position[(Math.min(cells,Math.max(0,j))*side+Math.min(cells,Math.max(0,i)))*3+1],wide=c===0 || c===cells?e:2*e,deep=r===0 || r===cells?e:2*e;
+    const gx=(at(r,c+1)-at(r,c-1))/wide,gz=(at(r+1,c)-at(r-1,c))/deep,k=127/Math.hypot(gx,1,gz);
+    normal.push(Math.round(-gx*k),Math.round(k),Math.round(-gz*k),0);
+  }
   const rim=[];
   for (let c=0;c<side;c++) rim.push(c);
   for (let r=1;r<side;r++) rim.push(r*side+side-1);
   for (let c=side-2;c>=0;c--) rim.push((side-1)*side+c);
   for (let r=side-2;r>0;r--) rim.push(r*side);
   const base=side*side;
-  rim.forEach(v=>position.push(position[v*3],position[v*3+1]-(level?90:25),position[v*3+2]));
+  rim.forEach(v=>{position.push(position[v*3],position[v*3+1]-(level?90:25),position[v*3+2]);normal.push(...normal.slice(v*4,v*4+4));});
   rim.forEach((v,i)=>{const j=(i+1)%rim.length;index.push(v,rim[j],base+i,rim[j],base+j,base+i);});
-  return {position:new Float32Array(position),index:new Uint32Array(index)};
+  return {position:new Float32Array(position),index:new Uint32Array(index),normal:new Int8Array(normal)};
 }
 
-// Streets and lots as flat strips; the near field replaces them with full kits.
-function ribbons(v,[w,n,e,s],heightAt) {
-  const position=[],shade=[],index=[];
-  const inside=(x,z)=>x>=w && x<e && z>=n && z<s;
+// Streets, lots and courts as flat strips in the colours the near field gives them.
+function ribbons(v,[w,n,e,s],heightAt,tile) {
+  const position=[],shade=[],index=[],{evidence,groundTone}=tile,q={},q3=[0,0,0],middle=list=>list.sort((a,b)=>a-b)[list.length>>1];
+  const inside=(x,z)=>x>=w && x<e && z>=n && z<s,ramp=t=>{t=Math.max(0,Math.min(1,(t-.1)/.8));return t*t*(3-2*t);};
+  // The same scale the pavement shader uses (render/ground-materials.js).
+  const worn=(l,lo,hi)=>{const t=lo+(hi-lo)*ramp(Math.max(.1,Math.min(.9,(l-72)/100)));return [t,t*.982,t*.95];};
+  const street=(x,z)=>groundTone?worn(groundTone(x,z,q).pave,.058,.2):[.085,.084,.081],put=(x,y,z,c)=>{position.push(x,y,z);shade.push(c[0],c[1],c[2]);};
   for (const r of v.roads) {
     const half=HALF[r.cls];
     if (!half || r.service==='driveway') continue;
-    const list=samples(r.points,14),tone=r.cls==='service'?.1:.085;
+    const list=samples(r.points,14),seen=[];
+    // One tone a street, read along it as the near field does.
+    if (evidence && r.cls!=='service') for (const p of list) if (evidence.coarseColor(p.x,p.z,q3) && Math.max(...q3)-Math.min(...q3)<Math.max(...q3)*.2) {const l=q3[0]*.3+q3[1]*.59+q3[2]*.11;if (l>55) seen.push(l);}
+    const own=seen.length>5?worn(middle(seen),.058,.2):null,first=list[0],last=list.at(-1),span=last.s-first.s || 1;
+    // A bridge runs from bank to bank, not along what it crosses.
+    const deck=r.bridge?(h0=>(h1=>p=>h0+(h1-h0)*(p.s-first.s)/span+.9)(heightAt(last.x,last.z)))(heightAt(first.x,first.z)):null;
     for (let i=1;i<list.length;i++) {
       const a=list[i-1],b=list[i];
       if (!inside((a.x+b.x)/2,(a.z+b.z)/2)) continue;
       const o=position.length/3;
-      for (const p of [a,b]) for (const q of [-half,half]) {const x=p.x-p.dz*q,z=p.z+p.dx*q;position.push(x,heightAt(x,z)+.5,z);shade.push(tone);}
+      for (const p of [a,b]) {const c=own ?? street(p.x,p.z);for (const t of [-half,half]) {const x=p.x-p.dz*t,z=p.z+p.dx*t;put(x,deck?deck(p):heightAt(x,z)+.5,z,c);}}
       index.push(o,o+1,o+2,o+1,o+3,o+2);
     }
   }
   for (const p of v.parking) {
     if (p.holes.length || p.outer.length>40) continue;
-    const region=polygonRegion([p]);
-    for (const ring of region) fan(ring.map(q=>[q.X/1000,q.Y/1000]),.1);
+    const list=(evidence?.samples(p) ?? []).filter(c=>c.l>50).map(c=>c.l),tone=list.length>8?worn(middle(list),.064,.19):street(p.outer[0][0],p.outer[0][1]);
+    for (const ring of polygonRegion([p])) fan(ring.map(k=>[k.X/1000,k.Y/1000]),tone);
   }
-  function fan(ring,tone) {
+  for (const p of v.pitches ?? []) {
+    if (p.outer.length>12 || !/tennis|pickleball|basketball|netball|volleyball|multi/.test(p.sport ?? '') || /beach/.test(p.sport)) continue;
+    const look=evidence?.polygon(p);
+    if (look) fan(p.outer,FINISHES[courtFinish(colourClass(look.rgb),look.light.p50)].rgb,.55);
+  }
+  const yards=tile.yards?.(street);
+  if (yards) {
+    const o=position.length/3;
+    yards.rgb.forEach((c,k)=>{const x=yards.points[k*2],z=yards.points[k*2+1];put(x,heightAt(x,z)+.4,z,c);});
+    for (const i of yards.index) index.push(o+i);
+  }
+  function fan(ring,tone,lift=.45) {
     let cx=0,cz=0;
     for (const [x,z] of ring) {cx+=x;cz+=z;}
     cx/=ring.length;cz/=ring.length;
     if (!inside(cx,cz)) return;
     const o=position.length/3;
-    position.push(cx,heightAt(cx,cz)+.45,cz);shade.push(tone);
-    for (const [x,z] of ring) {position.push(x,heightAt(x,z)+.45,z);shade.push(tone);}
+    put(cx,heightAt(cx,cz)+lift,cz,tone);
+    for (const [x,z] of ring) put(x,heightAt(x,z)+lift,z,tone);
     for (let i=0;i<ring.length;i++) index.push(o,o+1+(i+1)%ring.length,o+1+i);
   }
   return {position:new Float32Array(position),shade:new Float32Array(shade),index:new Uint32Array(index)};
 }
 
-function water(list,[w,n,e,s],heightAt,imagery) {
-  const position=[],index=[],tone=[];
-  for (const p of list) {
-    const grid=createGrid([w,n,e,s],16,Uint8Array);
-    fillPolygon(grid,[p.outer,...p.holes],1);
-    const values=[];
-    for (let i=0;i<grid.data.length;i++) if (grid.data[i]) values.push(heightAt(w+(i%grid.cols+.5)*16,n+(Math.floor(i/grid.cols)+.5)*16));
-    if (!values.length) continue;
-    const spots=[],stride=Math.max(1,Math.floor(values.length/120));
-    for (let i=0,k=0;i<grid.data.length;i++) if (grid.data[i] && k++%stride===0) spots.push([w+(i%grid.cols+.5)*16,n+(Math.floor(i/grid.cols)+.5)*16]);
-    const [hue,pale]=toneOfBody(imagery,spots,kindOf(p));
-    values.sort((a,b)=>a-b);
-    // The elevation source carries sea floors: uneven water that mostly reads below zero is the sea.
-    const at=f=>values[Math.floor(values.length*f)],level=at(.75)-at(.1)<3,sea=!level && at(.4)<-1;
-    const flat=sea?.35:at(.3)+.35,steady=level || sea;
-    // Still water lies flat, so cells merge into the largest rectangles that fit.
-    const {data,cols}=grid,rows=data.length/cols;
-    for (let i=0;i<data.length;i++) if (data[i]) {
-      const c=i%cols,r=Math.floor(i/cols);
-      let across=1,down=1;
-      if (steady) {
-        while (c+across<cols && data[i+across]) across++;
-        grow:while (r+down<rows) {
-          for (let k=0;k<across;k++) if (!data[i+down*cols+k]) break grow;
-          down++;
-        }
-        for (let q=0;q<down;q++) data.fill(0,i+q*cols,i+q*cols+across);
-      }
-      const x=w+c*16,z=n+r*16,o=position.length/3;
-      for (const [a,b] of [[0,0],[across*16,0],[0,down*16],[across*16,down*16]]) position.push(x+a,steady?flat:heightAt(x+a,z+b)+.4,z+b);
-      for (let q=0;q<4;q++) tone.push(Math.round(hue*127.5),Math.round(pale*255),0,255);
-      index.push(o,o+2,o+1,o+1,o+2,o+3);
-    }
-  }
-  return {position:new Float32Array(position),index:new Uint32Array(index),tone:new Uint8Array(tone)};
+// Each body in its own colour where the whole of it was read, else in the field the near tiles use; the far ring in its kind's.
+function bodyTone(evidence,around) {
+  const bodies=new Map(),wet=evidence && wetAt(around),field=evidence && waterField(evidence.coarseColor,wet);
+  return (p,x,z,out)=>{
+    if (!bodies.has(p)) bodies.set(p,evidence?readBody(evidence,p):null);
+    const body=bodies.get(p);
+    if (body?.tone) {out[0]=body.tone[0];out[1]=body.tone[1];}
+    else if (field) field(x,z,kindOf(p),out);
+    else {const f=FALLBACK[kindOf(p)] ?? FALLBACK.lake;out[0]=f[0];out[1]=f[1];}
+    out[2]=(body?.algae.amount ?? 0)*60;
+  };
 }
 
 const WALLS=[[.42,.39,.34],[.5,.48,.44],[.3,.2,.15],[.36,.35,.34],[.28,.3,.32],[.46,.4,.31]],ROOFS=[[.075,.07,.066],[.11,.1,.095],[.13,.1,.08],[.06,.062,.066]],FLAT=[[.42,.41,.39],[.2,.2,.2],[.3,.29,.27]];
@@ -195,10 +229,12 @@ function blocks(buildings,heightAt) {
     const f=Math.sqrt(Math.max(.55,Math.min(1,b.area/((u1-u0)*(v1-v0))))),cu=(u0+u1)/2,cv=(v0+v1)/2;
     let hu=(u1-u0)/2*f,hv=(v1-v0)/2*f;
     const cx=cu*ax-cv*az,cz=cu*az+cv*ax,tx=Math.floor((b.box[0]+b.box[2])/512),tz=Math.floor((b.box[1]+b.box[3])/512),key=`${tx},${tz}`;
-    if (!parts.has(key)) parts.set(key,{tx,tz,position:[],normal:[],color:[]});
+    if (!parts.has(key)) parts.set(key,{tx,tz,position:[],normal:[],color:[],solid:[]});
     const {position,normal,color}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...(b.at ?? [cx,cz]),3),house=b.area<420 && (b.height || 5)<10 && !b.foot;
     const h=Math.max(house?2.8:4,Math.min(320,(b.height || 5.4)-(house?1.6:0))),wall=WALLS[seed%WALLS.length],roof=house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length];
     const at=(s,t,up)=>[cx+s*hu*ax-t*hv*az,y+up,cz+s*hu*az+t*hv*ax];
+    // What is drawn can be run into: cx,cz, axis, half sizes, foot and top.
+    parts.get(key).solid.push(cx,cz,ax,az,hu,hv,y+(b.foot || -2),y+h);
     const face=(list,c)=>{
       const [p,q,r]=list,ux=q[0]-p[0],uy=q[1]-p[1],uz=q[2]-p[2],vx=r[0]-p[0],vy=r[1]-p[1],vz=r[2]-p[2];
       let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
@@ -216,7 +252,7 @@ function blocks(buildings,heightAt) {
         face([at(-1,-1,h),at(0,-1,ridge),at(1,-1,h)],wall);face([at(1,1,h),at(0,1,ridge),at(-1,1,h)],wall);}
     } else face([at(-1,1,h),at(1,1,h),at(1,-1,h),at(-1,-1,h)],roof);
   }
-  return [...parts.values()].map(p=>({tx:p.tx,tz:p.tz,position:new Float32Array(p.position),normal:new Int8Array(p.normal),color:Uint8Array.from(p.color,Math.round)}));
+  return [...parts.values()].map(p=>({tx:p.tx,tz:p.tz,position:new Float32Array(p.position),normal:new Int8Array(p.normal),color:Uint8Array.from(p.color,Math.round),solid:new Float32Array(p.solid)}));
 }
 
 // Tree positions where the picture shows crowns.
@@ -229,7 +265,7 @@ function canopyPoints(tile,[w,n,e,s],taken,road,heightAt) {
   const bright=lum[Math.floor(lum.length*.6)] || 120;
   for (let z=n;z<s;z+=spacing) for (let x=w;x<e;x+=spacing) {
     const h=hashPoint(x,z,11),px=x+(h%100)/100*spacing,pz=z+((h>>>8)%100)/100*spacing;
-    if (taken(px,pz) || road(px,pz)) continue;
+    if (px>=e || pz>=s || taken(px,pz) || road(px,pz)) continue;
     const v=im.ndvi(px,pz);
     im.color(px,pz,c);
     const l=c[0]*.3+c[1]*.59+c[2]*.11;

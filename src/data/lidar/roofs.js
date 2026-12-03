@@ -1,5 +1,6 @@
 // Roof shape of one footprint from its returns: robust heights and up to eight fitted planes.
 import {hashPoint,rng} from '../../core/rng.js';
+import {heightCells} from './cells.js';
 
 const MAX_PLANES=8,TOLERANCE=.16;
 
@@ -174,7 +175,7 @@ export function measureRoof(points,list,building,ground,profile) {
   const confidence=Math.max(0,Math.min(1,(.25+.75*fitted)*(1-.75*Math.max(0,multi-.1))*(.4+.6*enough)*(classed?1:.9)*coverage));
   return {ground,eave:eaveY-ground,ridge:ridgeY-ground,p95:quantile(all,.95)-ground,eaveY,ridgeY,
     shape:flat?'flat':'pitched',flat,axis:flat?null:ridgeAxis(pitched),pitch:pitched[0]?.pitch ?? described[0]?.pitch ?? 0,
-    planes:described,confidence,points:used.length,treeCover:multi,fitted};
+    planes:described,cells:heightCells(points,hard,building),confidence,points:used.length,treeCover:multi,fitted};
 }
 
 /** The low edge of the planes that make up the roof proper; a porch or a hedge does not count. */

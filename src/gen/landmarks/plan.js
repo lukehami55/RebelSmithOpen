@@ -1,7 +1,7 @@
 // Plan: observations -> a small recipe drawn from this kit's catalogue.
 import {hashString} from '../../core/rng.js';
 import {nearest,rgb} from '../buildings/palette.js';
-import {plain} from '../brands/names.js';
+import {tankText} from './tank-name.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const TANK_PAINT='#e9e7e0 #d9dcd9 #dfe6ea #bcd0dc #9fbccb #c9d4c2 #a9bfae #e0d6bf #cbb998 #b9bcbc #8fa0aa #d9c9b4'.split(' ').map(rgb);
@@ -17,9 +17,8 @@ export function planWaterTower(f,o,warm=false) {
     else type=o.stem!==null && o.stem<radius*.34 && radius<10.5 || radius<7.5?'pedestal':'column';
   } else type=/standpipe|tank/.test(f.tags?.design ?? f.tags?.structure ?? '') || f.height && f.height<radius*2.6?'standpipe':radius>9.5?'column':seed%5<3?'legs':'pedestal';
   const bow=clamp(o.bow ?? radius*.62,radius*(type==='standpipe'?.04:.22),radius*1.05),belly=type==='pedestal'?radius*.72:type==='column'?radius*.62:bow*.78;
-  const name=plain(f.name).replace(/\b(water|tower|tank|standpipe|reservoir|no\.? ?\d+|#\d+)\b/gi,' ').replace(/\s+/g,' ').trim();
   const colour=mapped[String(f.color).toLowerCase()]?rgb(mapped[f.color.toLowerCase()]):/^#[\da-f]{6}$/i.test(f.color)?nearest(TANK_PAINT,rgb(f.color)):o.colour?nearest(TANK_PAINT,o.colour.map(v=>Math.min(1,v*1.15))):TANK_PAINT[seed%3];
-  return {kind:'water_tower',type,height,radius,bow,belly,colour,seed,text:/^[A-Za-z][A-Za-z .'-]{2,22}$/.test(name)?name.toUpperCase():'',
+  return {kind:'water_tower',type,height,radius,bow,belly,colour,seed,text:tankText({name:f.name,operator:f.tags?.operator,town:f.town}),
     shaft:type==='pedestal'?clamp(o.stem ?? radius*.24,.9,radius*.4):type==='column'?clamp(o.stem ?? radius*.6,radius*.45,radius*.72):radius,
     legs:type==='legs'?clamp(Math.round(radius*.62/2)*2,4,12):0,riser:type==='legs' && (o.core===undefined || o.core>.2 || radius>10),confidence:o.confidence,warm};
 }

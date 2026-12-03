@@ -12,7 +12,7 @@ in vec3 position;in vec3 normal;in vec2 uv;in vec4 vegData;
 uniform mat4 projectionMatrix;uniform mat4 viewMatrix;
 out vec3 vUvw;out vec3 vN;out vec2 vTone;
 void main() {
-  vUvw=vec3(uv,vegData.x);vN=normal;vTone=vec2(vegData.y,vegData.w)/255.;
+  vUvw=vec3(uv,vegData.x>127.5?vegData.x-127.75:vegData.x);vN=normal;vTone=vec2(vegData.y,vegData.w)/255.;
   gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
 }`;
 const fragment=`
@@ -22,7 +22,10 @@ in vec3 vUvw;in vec3 vN;in vec2 vTone;
 out vec4 colour;
 void main() {
   vec4 t=texture(uAlbedo,vec3(vUvw.xy,floor(vUvw.z+.5)));
-  if (t.a<.5) discard;
+  // As the near tier draws it (glsl.js): sprays seen edge-on thin out.
+  vec2 x=dFdx(vUvw.xy),y=dFdy(vUvw.xy);
+  float turned=2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12);
+  if (t.a<.5+step(.1,vUvw.z-floor(vUvw.z+.5))*.7*smoothstep(.78,.36,turned)) discard;
   colour=uMode<.5?vec4(sqrt(t.rgb),1.):vec4(normalize(vN)*.5+.5,vTone.x);
 }`;
 const copyVertex='in vec3 position;out vec2 vUv;void main(){vUv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}';

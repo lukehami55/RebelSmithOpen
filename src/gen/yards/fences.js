@@ -2,6 +2,7 @@
 import {hashPoint,hashString,rng,weighted} from '../../core/rng.js';
 import {runFence} from '../recreation/fence.js';
 import {lineDistance} from '../recreation/geometry.js';
+import {slice} from '../../core/line.js';
 
 /** How often a back yard is fenced, and with what. */
 export const CUSTOM={
@@ -13,6 +14,7 @@ export const CUSTOM={
 };
 const FINISH={wood:['cedar','weathered','brown'],vinyl:['white'],picket:['white'],chain:['galv','galv','black'],block:['block','stucco'],iron:['black'],rail:['weathered']};
 
+const pointsLength=l=>l.reduce((n,p,i)=>i?n+Math.hypot(p[0]-l[i-1][0],p[1]-l[i-1][1]):0,0);
 const add=(p,d,k)=>[p[0]+d[0]*k,p[1]+d[1]*k];
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1];
 
@@ -67,8 +69,8 @@ export function joinRears(houses,{corners}) {
   }
 }
 
-/** -> [run]. fencedBy(h) decides; evidence(a,b) 0.. nudges it; skip(x,z) leaves gaps. */
-export function planFences(houses,region,{evidence,skip}) {
+/** -> [run]. fencedBy(h) decides; evidence(a,b) 0.. nudges it; skip(x,z) leaves gaps; room(points) -> [[s0,s1]] the stretches a fence may stand on. */
+export function planFences(houses,region,{evidence,skip,room=null}) {
   const [share,styles]=CUSTOM[region.biome] ?? CUSTOM.midwest,lots=lotLines(houses);
   joinRears(houses,lots);
   for (const h of houses) {
@@ -87,8 +89,13 @@ export function planFences(houses,region,{evidence,skip}) {
   }
   const runs=[],built=[];
   const make=(h,points,gate=null)=>{
-    const run=runFence({points,style:h.style,height:h.style==='chain'?1.2:undefined,colour:h.colour,gate,skip});
-    if (run) runs.push(run);
+    // It stops short of drives, walks and whatever else stands in the line, and goes on beyond.
+    const parts=room?room(points):null;
+    for (const part of parts?parts.map(([a,b])=>({points:slice(points,a,b),whole:b-a>pointsLength(points)-.7})):[{points,whole:true}]) {
+      if (part.points.length<2) continue;
+      const run=runFence({points:part.points,style:h.style,height:h.style==='chain'?1.2:undefined,colour:h.colour,gate:part.whole?gate:null,skip});
+      if (run) runs.push(run);
+    }
   };
   for (const h of houses) if (h.fenced && h.rearLine) {
     const {a,b}=h.rearLine,l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,dx=(b[0]-a[0])/l,dz=(b[1]-a[1])/l;

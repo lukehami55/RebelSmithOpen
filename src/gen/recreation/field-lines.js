@@ -1,6 +1,7 @@
 // Read: painted lines on grass. Rectangles in a given frame, and how strongly a drawn layout agrees with the picture.
 import {patch,ridge} from './evidence.js';
-import {arc} from './geometry.js';
+import {arc,boundsOf} from './geometry.js';
+import {oncePerPicture} from '../ground/pixels.js';
 
 const O=2,clamp=x=>x!==x?0:Math.max(-12,Math.min(12,x));
 
@@ -19,7 +20,12 @@ function responses({cols,rows,lum}) {
  * `size` the area that counts as whole, `keep` how many lines each stretch may offer,
  * `overlapping` lets different readings of one place through, `largest` the longest side.
  */
-export function paintedRectangles(tile,f,{most=1,least=null,pad=4,across=false,floor=1.4,bar=5.5,size=f.hu*f.hv*4,keep=9,overlapping=false,largest=Infinity}={}) {
+export function paintedRectangles(tile,f,options={}) {
+  if (!tile.imagery) return [];
+  const pad=(options.pad ?? 4)+2,box=boundsOf(f.rect(-f.hu-pad,-f.hv-pad,f.hu+pad,f.hv+pad));
+  return oncePerPicture(tile.imagery,`painted ${f.x},${f.z},${f.ux},${f.uz},${f.hu},${f.hv},${JSON.stringify(options)}`,box,()=>rectanglesIn(tile,f,options));
+}
+function rectanglesIn(tile,f,{most=1,least=null,pad=4,across=false,floor=1.4,bar=5.5,size=f.hu*f.hv*4,keep=9,overlapping=false,largest=Infinity}={}) {
   const step=.5,p=patch(tile,f,f.hu+pad,f.hv+pad,step);
   if (!p) return [];
   const {cols,rows}=p,{alongU,alongV}=responses(p),[minL,minW]=least ?? [Math.max(20,f.hu*.75),Math.max(13,f.hv*.75)];

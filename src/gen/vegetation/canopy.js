@@ -30,18 +30,20 @@ export function sampleImagery(imagery,box,step=STEP) {
   return out;
 }
 
-/** Per-cell tree score (0..1) and the tree mask. `farm` marks crop cells, `block` marks roofs/water/pavement (2 = never). */
-export function segmentCanopy(layers,{farm=null,block=null}={}) {
+/** Per-cell tree score (0..1) and the tree mask. `farm` marks crop cells, `block` marks roofs/water/pavement (2 = never).
+ *  figures(x,z): what the country round calls lawn, crown and shade, smooth in position (world/evidence-ground.js); else this window's own. */
+export function segmentCanopy(layers,{farm=null,block=null,figures=null}={}) {
   const {grid,luma,veg,nir,valid,rgb}=layers,{width,height,size}=grid;
   const blur=(a,r)=>boxBlur(a,width,height,r);
   const vegMean=blur(veg,1),nirMean=blur(nir,2);
   // Vegetation floor: split this photo's own NDVI histogram, inside sane limits.
-  const floor=clamp(otsu(veg,-.35,.6).threshold,.07,.2);
+  const field=figures && spread(grid,figures),floor=field?field.mean[0]:clamp(otsu(veg,-.35,.6).threshold,.07,.2);
+  const flat_=v=>new Float32Array(size).fill(v),floorAt=field?field.at[0]:flat_(floor);
   const green=new Float32Array(size),lumaGreen=new Float32Array(size),squareGreen=new Float32Array(size),vigour=[];
   let photo=0,count=0;
   for (let k=0;k<size;k++) if (valid[k]) {
     photo+=luma[k];count++;
-    if (vegMean[k]>floor*.7 && rgb[k*3+1]>=rgb[k*3]*.84) {
+    if (vegMean[k]>floorAt[k]*.7 && rgb[k*3+1]>=rgb[k*3]*.84) {
       green[k]=1;lumaGreen[k]=luma[k];squareGreen[k]=luma[k]*luma[k];
       if (!(k%5)) vigour.push(nirMean[k]);
     }
@@ -50,7 +52,7 @@ export function segmentCanopy(layers,{farm=null,block=null}={}) {
   if (!count || vigour.length<20) return empty;
   photo/=count;
   vigour.sort((a,b)=>a-b);
-  const bright=vigour[Math.floor(vigour.length*.7)];
+  const bright=field?field.mean[3]:vigour[Math.floor(vigour.length*.7)],brightAt=field?field.at[3]:flat_(bright);
   // Roughness among vegetation only, so a kerb or wall beside a lawn does not count.
   const n=blur(green,3),m=blur(lumaGreen,3),q=blur(squareGreen,3),rough=new Float32Array(size),mean=new Float32Array(size),soft=[];
   for (let k=0;k<size;k++) if (n[k]>.04) {
@@ -60,27 +62,27 @@ export function segmentCanopy(layers,{farm=null,block=null}={}) {
   }
   // What lawn looks like here: the smooth part of the vegetation.
   soft.sort((a,b)=>a-b);
-  const lawn=soft.length>size*.0015?clamp(soft[Math.floor(soft.length*.5)],Math.max(88,photo*.75),165):clamp(photo*.95,90,150);
-  const shade=new Float32Array(size),dark=Math.min(58,photo*.46);
-  for (let k=0;k<size;k++) shade[k]=valid[k] && (luma[k]<dark || nir[k]<bright*.34)?1:0;
+  const lawn=field?field.mean[2]:soft.length>size*.0015?clamp(soft[Math.floor(soft.length*.5)],Math.max(88,photo*.75),165):clamp(photo*.95,90,150);
+  const shade=new Float32Array(size),lawnAt=field?field.at[2]:flat_(lawn),photoAt=field?field.at[1]:flat_(photo);
+  for (let k=0;k<size;k++) shade[k]=valid[k] && (luma[k]<Math.min(58,photoAt[k]*.46) || nir[k]<brightAt[k]*.34)?1:0;
   // Grain at leaf scale: one hard edge (a wall's shadow on a lawn) adds little, a crown is grain all through.
   const near=blur(luma,1),grain=new Float32Array(size);
   for (let k=0;k<size;k++) grain[k]=Math.abs(luma[k]-near[k])/(near[k]+18);
   const speck=blur(grain,3),tone=blur(luma,2),wide=blur(luma,8),cast=blur(shade,7),shut=blur(shade,1),score=new Float32Array(size),lush=[];
   for (let k=0;k<size;k+=5) if (vegMean[k]>floor) lush.push(vegMean[k]);
   lush.sort((a,b)=>a-b);
-  const full=lush.length?Math.max(floor+.05,lush[Math.floor(lush.length*.9)]):.4;
+  const fullAt=field?field.at[4]:flat_(lush.length?Math.max(floor+.05,lush[Math.floor(lush.length*.9)]):.4);
   for (let k=0;k<size;k++) {
     if (!green[k] || block?.[k]===2) continue;
-    const dark=1-tone[k]/lawn;
-    let s=1/(1+Math.exp(-(MODEL.bias+MODEL.dark*dark+MODEL.veg*vegMean[k]/full+MODEL.speck*Math.min(.06,speck[k])+MODEL.rough*Math.min(.2,rough[k])
-      +MODEL.nir*nirMean[k]/bright+MODEL.cast*cast[k]+MODEL.shut*shut[k]+MODEL.deep*Math.max(0,dark-.35)+MODEL.local*(tone[k]-wide[k])
+    const dark=1-tone[k]/lawnAt[k];
+    let s=1/(1+Math.exp(-(MODEL.bias+MODEL.dark*dark+MODEL.veg*vegMean[k]/fullAt[k]+MODEL.speck*Math.min(.06,speck[k])+MODEL.rough*Math.min(.2,rough[k])
+      +MODEL.nir*nirMean[k]/brightAt[k]+MODEL.cast*cast[k]+MODEL.shut*shut[k]+MODEL.deep*Math.max(0,dark-.35)+MODEL.local*(tone[k]-wide[k])
       +MODEL.plain*Math.max(0,.0125-speck[k])+MODEL.even*Math.max(0,.05-rough[k])+MODEL.light*Math.max(0,.04-dark))));
     // Shaded grass is as green as a crown but dark in infrared.
-    s*=ramp(vegMean[k],floor*.75,floor+.03)*ramp(nirMean[k]/bright,.36,.56);
+    s*=ramp(vegMean[k],floorAt[k]*.75,floorAt[k]+.03)*ramp(nirMean[k]/brightAt[k],.36,.56);
     // Smooth and no darker than the lawns here: it is one.
     if (rough[k]<.045 && dark<.12) s*=.45;
-    if (tone[k]>lawn*1.2) s*=.6;
+    if (tone[k]>lawnAt[k]*1.2) s*=.6;
     if (farm?.[k]) s*=.5;
     score[k]=s;
   }
@@ -90,14 +92,29 @@ export function segmentCanopy(layers,{farm=null,block=null}={}) {
   for (let k=0;k<size;k++) fine2[k]=luma[k]*luma[k];
   blur(fine2,1).forEach((v,k)=>{fine2[k]=Math.sqrt(Math.max(0,v-fine[k]*fine[k]))/(fine[k]+18);});
   const flat=blur(fine2,1),shadow=new Float32Array(size);
-  for (let k=0;k<size;k++) shadow[k]=valid[k] && nir[k]<bright*.34?1:0;
+  for (let k=0;k<size;k++) shadow[k]=valid[k] && nir[k]<brightAt[k]*.34?1:0;
   const rim=blur(shadow,2);
   for (let k=0;k<size;k++) {
-    const fringe=fine[k]>lawn*.9 && flat[k]<.034 || fineNir[k]<bright*.34 || rim[k]>.1 && (fine[k]>lawn*.8 || fineNir[k]<bright*.5);
+    const fringe=fine[k]>lawnAt[k]*.9 && flat[k]<.034 || fineNir[k]<brightAt[k]*.34 || rim[k]>.1 && (fine[k]>lawnAt[k]*.8 || fineNir[k]<brightAt[k]*.5);
     mask[k]=smooth[k]>.5 && green[k] && !fringe?1:0;
   }
   tidyMask(mask,width,height);
   return {mask,score:smooth,floor,lawn,bright,count,vegMean,rough};
+}
+
+// Figures over the grid, on a 16 m lattice of the world with straight lines between.
+function spread(grid,figures) {
+  const Q=16,{width,height,size,step,w,n}=grid,w0=Math.floor(w/Q)*Q,n0=Math.floor(n/Q)*Q,cols=Math.ceil(width*step/Q)+2,rows=Math.ceil(height*step/Q)+2;
+  const KEYS=['floor','photo','lawn','bright','full'],nodes=new Float32Array(cols*rows*5),at=KEYS.map(()=>new Float32Array(size)),mean=[0,0,0,0,0],out={};
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {figures(w0+i*Q,n0+j*Q,out);KEYS.forEach((k,t)=>{nodes[(j*cols+i)*5+t]=out[k];});}
+  for (let r=0,o=0;r<height;r++) {
+    const v=(n+(r+.5)*step-n0)/Q,j=Math.floor(v),b=v-j;
+    for (let c=0;c<width;c++,o++) {
+      const u=(w+(c+.5)*step-w0)/Q,i=Math.floor(u),a=u-i,p=(j*cols+i)*5,q=p+cols*5;
+      for (let t=0;t<5;t++) {const y=(nodes[p+t]*(1-a)+nodes[p+5+t]*a)*(1-b)+(nodes[q+t]*(1-a)+nodes[q+5+t]*a)*b;at[t][o]=y;mean[t]+=y/size;}
+    }
+  }
+  return {at,mean};
 }
 
 // Majority vote removes speckle and closes pinholes without moving edges much.

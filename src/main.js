@@ -9,6 +9,7 @@ import {createWaterMaterial} from './render/water.js';
 import {createWaterMirror} from './render/water-mirror.js';
 import {createWaterMaterials,createWaterPrototypes} from './gen/water/prototypes.js';
 import {createView} from './render/view.js';
+import {addSpecks,drawOnce} from './render/warm.js';
 import {Instancer} from './render/instancer.js';
 import {createProps} from './render/props.js';
 import {createBuildingMaterials} from './gen/buildings/materials.js';
@@ -24,11 +25,14 @@ import {env} from './render/environment.js';
 import {createLamps} from './render/lamps.js';
 import {createWaterLife} from './game/water/life.js';
 import {createWildlife} from './game/wildlife/index.js';
-import {World} from './world/world.js';
+import {GROUND_KINDS,World} from './world/world.js';
 import {Horizon} from './world/horizon.js';
 import {createGame} from './game/index.js';
 import {createShell} from './ui/shell.js';
-import {createBuildScene} from './ui/build-scene.js';
+import {PRESETS} from './ui/time-control.js';
+import {bearing} from './game/hud.js';
+import {createGlide} from './ui/glide.js';
+import {regionAt} from './core/region.js';
 import {loadSettings,saveSetting,SETTINGS,TIERS} from './settings.js';
 
 const base=import.meta.env.BASE_URL,params=new URLSearchParams(location.search),qa=params.has('qa');
@@ -37,22 +41,41 @@ const canvas=document.getElementById('scene');
 const view=createView(canvas,settings,tier);
 const {renderer,scene,camera}=view,time={value:0};
 
-const model=createBuildScene();
 let origin=null,place=null,state='start',startedAt=0,last=0,game=null,opened=0;
+const geoOf=(x,z)=>{const [lat,lon]=toGeo(x,z,origin);return {lat,lon};};
 const shell=createShell({
   settings:SETTINGS.map(s=>({...s,get:()=>settings[s.key]})),
-  controls:[],
-  onOpen:open,
+  controls:()=>game.controls,
+  onOpen:go,
+  onCancel() {wanted=null;if (state==='loading' || state==='settle') {state='start';game?.setPaused(true);}},
   onResume:resume,
+  onTravel:travel,
+  here() {
+    const f=game.focus,n=game.traffic.index.nearest(f.x,f.z,38);
+    return {...geoOf(f.x,f.z),heading:bearing(game.state().yaw),street:n?.lane.name ?? ''};
+  },
+  hour:{get:()=>hourWant ?? sky.hour,onDrag(h) {hourTo=null;hourWant=h;},onPreset(h) {hourWant=null;hourTo=h;},onDone(h) {saveSetting('hour',h);}},
+  waypoint:{get mark() {return game.waypoint.mark;},toggle:()=>game.waypoint.toggle(),clear:()=>game.waypoint.clear()},
   onSetting(key,value) {
     settings[key]=value;
     saveSetting(key,value);
     view.apply(key,value);
-    if (key==='hour') {hourTo=null;setHour(value);}
+    if (key==='fov' && game) game.rig.fov=value;
     if (key==='sound' && game) {if (game.audio.muted!==(value==='off')) game.audio.toggleMute();}
+    if (key==='compass' && game) game.hud.northUp=value==='north';
+    if (key==='units' && game) game.hud.units=value;
   },
 });
-shell.start();
+// A place asked for before the kits have loaded waits for them behind the same screen.
+let ready=false,wanted=null;
+function go(next) {
+  if (ready) {open(next);return;}
+  wanted=next;
+  shell.loading(next,{night:0,fov:settings.fov});
+}
+const linked=params.get('at')?.split(',').map(Number);
+if (linked?.length===2 && withinUsCoverage(...linked)) go({name:params.get('name') || `${linked[0].toFixed(4)}, ${linked[1].toFixed(4)}`,lat:linked[0],lon:linked[1]});
+else shell.start();
 
 const sky=await createSky(renderer,scene,{url:`${base}assets/sky/daylight.hdr`});
 const sun=createSun(scene,sky.light.direction,tier.shadows);
@@ -70,25 +93,29 @@ plants.measureSky=function() {
 };
 // --- the hour ----------------------------------------------------------------
 const minAmbient=plants.prototypes.uniforms.uMinAmbient.value.clone();
-let hourAt=0,hourTo=null;
+let hourAt=0,hourTo=null,hourWant=null;
 function setHour(hour) {
   sky.setHour(hour,origin?.centerLat ?? 40);
   sun.set(sky.light.direction,sky.light.colour,sky.light.intensity);
   view.light(sky);
   plants.setSun(sky.light.direction);
-  plants.prototypes.uniforms.uMinAmbient.value.copy(minAmbient).multiplyScalar(1-sky.night*.9);
+  plants.prototypes.uniforms.uMinAmbient.value.copy(minAmbient).multiplyScalar(1-sky.night*.82);
   plants.measureSky();
   settings.hour=sky.hour;
 }
 setHour(Number(params.get('hour')) || settings.hour || DEFAULT_HOUR);
-const HOURS=[['Morning',DEFAULT_HOUR],['Midday',13],['Golden hour',19],['Dusk',20.15],['Night',22.5]];
 /** The next named time of day, reached over a couple of seconds. */
 function nextHour() {
-  const at=hourTo ?? sky.hour,next=HOURS.find(([,h])=>h>at+.05) ?? HOURS[0];
+  const at=hourTo ?? sky.hour,next=PRESETS.find(([,h])=>h>at+.05) ?? PRESETS[0];
   hourTo=next[1];
   shell.toast(next[0]);
 }
 function turnHour(dt,now) {
+  if (hourWant!==null) { // the slider: the sky is remade a few times a second, not for every pixel
+    if ((hourAt+=dt)<.045) return;
+    hourAt=0;setHour(hourWant);hourWant=null;
+    return;
+  }
   if (hourTo===null) return;
   let d=hourTo-sky.hour;
   if (d<-.01) d+=24;
@@ -98,7 +125,8 @@ function turnHour(dt,now) {
   setHour(sky.hour+Math.min(d,Math.max(.03,d*hourAt*2.2)));
   hourAt=0;
 }
-addEventListener('keydown',event=>{if (event.code==='KeyT' && state==='play' && !event.repeat && !/INPUT|SELECT/.test(event.target.tagName)) nextHour();});
+addEventListener('keydown',event=>{if (event.code==='KeyT' && state==='play' && !event.repeat && !game.hud.mapOpen && !event.ctrlKey && !event.altKey && !event.metaKey && !/INPUT|SELECT/.test(event.target.tagName)) nextHour();});
+const glide=createGlide({colliders:(x,z,r)=>world.colliders(x,z,r),ground:(x,z)=>world.groundAt(x,z)?.y});
 const parked=new Map();
 const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(materials),...createRecreationPrototypes(pieces),...createYardPrototypes(pieces),...createRailKinds(),...createWaterPrototypes(time)},{
   'car.parked':{
@@ -107,9 +135,10 @@ const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(mater
   },
   'veg:':plants.external(),
 });
-const world=new World({scene,renderer,ground,materials,instancer,radius:Number(params.get('radius')) || tier.radius});
+const world=new World({scene,renderer,ground,materials,instancer,radius:Number(params.get('radius')) || tier.radius,crew:Number(params.get('crew')) || 0});
+addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint])].filter(m=>m?.isMaterial).map(material=>({material})));
 const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
-const lamps=createLamps({scene,instancer,world});
+const lamps=createLamps({scene,instancer,world,renderer});
 const grass=createGrass({quality:settings.quality,world:{
   heightAt:(x,z)=>world.groundAt(x,z)?.y ?? 0,
   tintAt:(x,z)=>{const c=world.coverAt(x,z);return c?[...c.tint,c.class]:[.1,.14,.05,0];},
@@ -117,15 +146,17 @@ const grass=createGrass({quality:settings.quality,world:{
 }});
 scene.add(grass.object);
 world.onTile((kind,tile)=>{if (camera.position.x>tile.bounds[0]-80 && camera.position.x<tile.bounds[2]+80 && camera.position.z>tile.bounds[1]-80 && camera.position.z<tile.bounds[3]+80) grass.invalidate();});
-game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,container:document.getElementById('hud'),assetBase:`${base}assets/game/`,fov:settings.fov,
-  units:'imperial',onPause:pause}});
-shell.setControls([...game.controls.map(([action,controller,keyboard])=>({action,controller,keyboard})),{action:'Time of day',controller:'',keyboard:'T'}]);
+game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,container:document.getElementById('hud'),cull:()=>state==='play' && !glide.on && !reflects,assetBase:`${base}assets/game/`,fov:settings.fov,
+  units:settings.units,onPause:pause,onMapPoint(p) {travel({...geoOf(p.x,p.z),name:p.title,title:p.title},p.action);}}});
+game.hud.northUp=settings.compass==='north';
 if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();
 const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
 const life=createWaterLife({scene,world,camera,assets:game.assets,fx:game.waterFx,time});
+game.linkLife(life);
 if (game.haze) game.haze.pass=view.addEffect(game.haze.effect);
 const wildlife=createWildlife({scene,world,env,quality:settings.quality});
 world.plants=plants;
+game.events.on('dark',()=>lamps.refresh());
 let modelsReady=false;
 game.ready.then(()=>{modelsReady=true;},error=>{console.error(error);modelsReady=true;});
 
@@ -133,13 +164,15 @@ function open(next) {
   place=next;
   opened++;
   origin=computeWorldOrigin(next.lat,next.lon,next.name);
+  view.air(regionAt(origin.centerLat,origin.centerLon));
   setHour(sky.hour);
   state='loading';
-  warmed=null;
+  warmed=null;arriveAt=null;glide.stop();
   startedAt=performance.now();
   game.setPaused(true);
-  shell.loading(next);
-  model.clear();
+  shell.loading(next,{night:sky.night,fov:settings.fov});
+  game.waypoint.open(origin,next);
+  game.hud.openMap(origin);
   life.reset();
   plants.resetFelled();
   document.title=`${next.name} | RebelSmith OpenWorld`;
@@ -156,34 +189,94 @@ function startPoint() {
   for (const lane of world.network.lanes) {
     if (lane.from || lane.minor || lane.points.length<2) continue;
     const i=Math.floor((lane.points.length-1)/2),a=lane.points[i],b=lane.points[i+1],d=Math.hypot(a[0],a[2])+(lane.rank>=8?120:0);
-    if (Number.isFinite(a[1]) && (!best || d<best.d)) best={d,x:(a[0]+b[0])/2,z:(a[2]+b[2])/2,yaw:Math.atan2(b[0]-a[0],b[2]-a[2])};
+    if (Number.isFinite(a[1]) && (!best || d<best.d)) best={d,y:a[1],x:(a[0]+b[0])/2,z:(a[2]+b[2])/2,yaw:Math.atan2(b[0]-a[0],b[2]-a[2])};
   }
   return best ?? {x:0,z:0,yaw:0};
 }
 
-function play() {
-  model.clear();
+/** Where the player will stand, as soon as the ground about the address is certain. */
+let arriveAt=null;
+function findArrival() {
+  if (arriveAt || !world.tileAt(0,0)) return arriveAt;
+  for (const key of world.needed(0,0)) {
+    const [tx,tz]=key.split(',').map(Number),gap=Math.hypot(Math.max(tx*256,0,-(tx+1)*256),Math.max(tz*256,0,-(tz+1)*256));
+    if (gap<70 && !world.tiles.has(key) && !((world.failed.get(key)?.count ?? 0)>1)) return null;
+  }
   const p=startPoint();
+  if (p.y!==undefined) arriveAt={...p,...glide.vantage(p)};
+  return arriveAt;
+}
+/** The world is whole: draw it out of sight until it runs evenly, then let it show. */
+function play() {
+  const p=arriveAt ?? startPoint();
   game.spawn(p.x,p.z,p.yaw);
-  resume();
+  game.setPaused(false);
+  state='settle';
+  settling={frames:0,even:0,at:performance.now()};
+}
+let settling=null;
+function settle(dt) {
+  const gl=renderer.getContext(),late=performance.now()-settling.at>9000;
+  settling.frames++;
+  // The first frame is long: shadows, and whatever the driver had put off. The picture before it stays up until the card has truly caught up.
+  if (!settling.fence) {settling.fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();return;}
+  if (!settling.drawn) {
+    const r=gl.clientWaitSync(settling.fence,0,0);
+    if (r===gl.TIMEOUT_EXPIRED && !late) return;
+    gl.deleteSync(settling.fence);
+    settling.drawn=true;
+  }
+  settling.even=dt<.085?settling.even+1:0;
+  if (settling.even>5 || late) {
+    glide.begin(shell.arrival.pose,settings.fov);
+    resume();
+  }
 }
 function resume() {
   state='play';
-  shell.hide();
+  shell.play();
+  if (free.on) shell.arrival.cut();
   game.setPaused(false);
   canvas.focus({preventScroll:true});
+  game.grab();
 }
-function pause() {
+let pausedAt=0;
+function pause(why='') {
   if (state!=='play') return;
   state='pause';
+  pausedAt=performance.now();
+  glide.stop();
   game.setPaused(true);
   if (document.pointerLockElement) document.exitPointerLock();
-  shell.pause(place);
+  shell.pause(place,why);
 }
+/** To a place by foot of the player ('mark') or at once ('teleport'). Ground already standing needs no loading. */
+function travel(next,how) {
+  if (how==='mark') {
+    game.waypoint.set(next);
+    if (state==='pause') resume();
+    return;
+  }
+  const [x,z]=toWorld(next.lat,next.lon,origin);
+  if (world.tileAt(x,z) && Math.hypot(x-game.focus.x,z-game.focus.z)<1400) {
+    if (state==='pause') resume();
+    if (game.travel(x,z)) return;
+  }
+  open({...next,name:next.name || `${next.lat.toFixed(4)}, ${next.lon.toFixed(4)}`});
+}
+const typing=t=>/^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName) && t.type!=='range';
 addEventListener('keydown',event=>{
-  if (event.code==='Escape' && state==='pause' && !event.repeat) {event.preventDefault();event.stopPropagation();resume();}
+  if (state!=='pause' || event.repeat) return;
+  if (event.code==='Escape' && performance.now()-pausedAt>250) {event.preventDefault();event.stopPropagation();shell.back();}
+  else if (event.code==='KeyP' && !typing(event.target)) {event.preventDefault();event.stopPropagation();resume();}
 },true);
 addEventListener('blur',()=>{if (!qa) pause();});
+// The driver dropped everything the card held, some of which is kept nowhere else: the place is opened again where the player is.
+canvas.addEventListener('webglcontextrestored',()=>{
+  const url=new URL(location.href),f=game?.spawned?game.focus:null;
+  if (f) {const g=geoOf(f.x,f.z);url.searchParams.set('at',`${g.lat.toFixed(5)},${g.lon.toFixed(5)}`);}
+  location.replace(url);
+});
 
 // --- loading -----------------------------------------------------------------
 // Shaders compile in the background while the place is built, then once more when all of it stands.
@@ -195,6 +288,7 @@ function warm(now) {
 }
 function updateLoading(now) {
   warm(now);
+  findArrival();
   const need=world.needed(0,0),done=[...need].filter(k=>world.tiles.has(k)).length;
   const far=horizon.needed(0,0,2400),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
   const elapsed=(now-startedAt)/1000;
@@ -204,7 +298,7 @@ function updateLoading(now) {
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
     note:stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':elapsed>25?'Survey services are slow right now. Still building.':''});
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6;
-  if (modelsReady && world.tiles.size && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !horizon.queue.length && !instancer.dirty.size) {
+  if (modelsReady && world.tiles.size && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !world.near.wanted && !horizon.queue.length && !instancer.dirty.size) {
     if (!warmed) warmed={at:now,done:false,key:opened,job:Promise.resolve(warming).then(()=>view.warm()).catch(()=>{}).then(()=>{if (warmed) warmed.done=true;})};
     // A driver that never reports must not keep the player waiting.
     if (warmed.done || now-warmed.at>25000) {warmed=null;play();}
@@ -212,6 +306,7 @@ function updateLoading(now) {
 }
 
 // --- frame -------------------------------------------------------------------
+let frames=0;
 const forward=new THREE.Vector3(),focus=new THREE.Vector3(),free={on:false,x:0,y:120,z:0,yaw:0,pitch:-.3};
 let vx=0,vz=0,px=0,pz=0,frameTime=0;
 function step(now) {
@@ -223,7 +318,9 @@ function step(now) {
   turnHour(dt,now);
   props.clock.value=time.value;
   if (state==='loading') updateLoading(now);
-  if (state==='play' || state==='pause') game.update(dt,time.value);
+  shell.update(now);
+  if (state==='play' || state==='pause' || state==='settle') game.update(dt,time.value);
+  if ((state==='play' || state==='settle') && !free.on) glide.update(dt,camera,state==='settle'?shell.arrival.pose:null,settings.fov);
   if (free.on) {
     camera.position.set(free.x,free.y,free.z);
     camera.rotation.set(free.pitch,free.yaw,0,'YXZ');
@@ -236,12 +333,17 @@ function step(now) {
     px=at.x;pz=at.z;
     if (Math.hypot(vx,vz)>200) vx=vz=0;
     world.eye=camera.position;
+    world.view=camera;
+    world.quick=state==='loading';
     world.update(at.x,at.z,vx,vz);
     horizon.update(at.x,at.z,vx,vz);
     instancer.update(camera);
   }
-  if (state==='loading' && !free.on) model.draw(renderer,world,dt,shell.inset);
-  if (state==='play' || state==='pause' || free.on) draw();
+  if (shell.arrival.on && (state==='loading' || state==='settle') && !free.on) shell.arrival.draw(now,dt,{world,horizon,start:arriveAt,source:game.hud.map.source});
+  // A menu's own map needs the machine more than a still picture behind it does.
+  frames++;
+  if (state==='play' || state==='settle' || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null) || free.on) draw();
+  if (state==='settle') settle(dt);
 }
 function draw() {
   camera.getWorldDirection(forward);
@@ -254,13 +356,15 @@ function draw() {
   world.castersDirty=instancer.changed=false;
   sky.dome.position.copy(camera.position);
   life.update(frameTime);
+  game.overlay(frameTime,time.value);
   lamps.update(camera,frameTime);
   plants.update(camera,time.value);
   grass.update(camera,time.value);
   wildlife.update(frameTime,time.value,camera,game.events);
   // Shadow maps exist once the first frame has drawn them.
   if (sun.cascades.every(c=>c.light.shadow.map)) mirror?.update();
-  view.render();
+  if (settling && !settling.all) {settling.all=true;drawOnce(scene,()=>view.render());}
+  else view.render();
 }
 function frame(now) {
   requestAnimationFrame(frame);
@@ -268,10 +372,10 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-const at=params.get('at')?.split(',').map(Number);
-if (at?.length===2 && withinUsCoverage(...at)) open({name:params.get('name') || `${at[0].toFixed(4)}, ${at[1].toFixed(4)}`,lat:at[0],lon:at[1]});
+ready=true;
+if (wanted) open(wanted);
 
-if (qa) window.rebel={wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,
+if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,
   draw,setHour,
   begin() {free.on=true;free.y=200;document.getElementById('hud').hidden=true;},
   release() {free.on=false;document.getElementById('hud').hidden=false;},

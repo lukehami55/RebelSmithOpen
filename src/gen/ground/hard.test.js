@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {FEATURES,boxSum} from './hard-read.js';
+import {MAKES,makeScores,paveScore} from './hard-model.js';
+import {readHardGround} from './hard.js';
+import {rectRegion} from './clip.js';
+
+const of=values=>Float32Array.from(FEATURES,k=>values[k] ?? 0);
+// Ground beside a warehouse in a town, as the pictures show it.
+const yard={veg:.02,vegWide:.05,warm:.05,warmWide:.05,chroma:.06,light:.02,lightWide:0,rough:.04,roughWide:.07,fresh:-.01,near:.4,work:1,hall:.5,town:.25,pave:140};
+
+test('pale lifeless ground in a works yard is paved; turf, straw, woods and a desert garden are not',()=>{
+  assert.ok(paveScore(of(yard))>.7);
+  assert.ok(paveScore(of({...yard,veg:.9,vegWide:.8,fresh:.06}))<.05);
+  assert.ok(paveScore(of({...yard,work:0,hall:0,near:.1,town:.05,warm:.24,warmWide:.24,chroma:.24,veg:.3,vegWide:.35}))<.55);
+  assert.ok(paveScore(of({...yard,work:0,hall:0,wood:1,rough:.3,roughWide:.32,shade:.3,town:0}))<.05);
+  assert.ok(paveScore(of({...yard,work:0,hall:0,arid:1,house:.5,warm:.14,warmWide:.14,chroma:.16,town:.3}))<.6);
+});
+
+test('nothing is paved far from everything built',()=>{
+  assert.equal(paveScore(of({...yard,near:Math.exp(-100/12)})),0);
+});
+
+test('makes follow tone',()=>{
+  const best=f=>{const s=makeScores(of(f));return MAKES[s.indexOf(Math.max(...s))];};
+  assert.equal(best({...yard,pave:110}),'asphalt');
+  assert.equal(best({...yard,pave:185,warm:.06}),'concrete');
+  assert.equal(best({...yard,warm:.28,chroma:.28}),'dirt');
+});
+
+test('a box sum is the sum of its window',()=>{
+  const src=Float32Array.from({length:30},(_,i)=>i%7),out=boxSum(src,6,5,1);
+  let s=0;
+  for (let r=1;r<=3;r++) for (let c=2;c<=4;c++) s+=src[r*6+c];
+  assert.equal(out[2*6+3],s);
+});
+
+// A grey yard 60 m across between a hall and a street, in green country, that crosses the line x=256.
+const picture={blocks:new Map(),color(x,z,out=[0,0,0]) {const y=x>214 && x<300 && z>90 && z<150,[r,g,b]=y?[138,136,132]:[84,112,62];out[0]=r;out[1]=g;out[2]=b;return out;},
+  ndvi:(x,z)=>x>214 && x<300 && z>90 && z<150?-.03:.38,nir:()=>120};
+function tile(tx) {
+  const bounds=[tx*256,0,tx*256+256,256],padded=bounds.map((v,i)=>i<2?v-64:v+64),hall={outer:[[220,60],[290,60],[290,88],[220,88]],holes:[],box:[220,60,290,88],area:1960};
+  return {t:{bounds,padded,imagery:picture,region:{arid:false},vectors:{zones:[{kind:'industrial',subtype:'developed',outer:[[150,0],[400,0],[400,200],[150,200]],holes:[],box:[150,0,400,200]}],nearBuildings:[hall],built:[hall],water:[],farmland:[],woods:[],land:[],sand:[],wetland:[],golf:[],pitches:[],playgrounds:[]}},hall};
+}
+test('a yard nobody mapped is found, and the tiles it crosses agree on it',()=>{
+  const read=tx=>{const {t,hall}=tile(tx);return readHardGround(t,{taken:[rectRegion([0,150,512,158]),rectRegion([220,60,290,88])],paved:[rectRegion([0,150,512,158])],built:[rectRegion(hall.box)]});};
+  const a=read(0),b=read(1);
+  assert.ok(a && b);
+  let seen=0;
+  for (let z=20;z<240;z+=4) for (let x=236;x<276;x+=4) {
+    const cell=(q,o)=>q.make.data[Math.floor((z-o[1])/2)*q.make.cols+Math.floor((x-o[0])/2)]>0;
+    const p=cell(a,[-64,-64]),q=cell(b,[192,-64]);
+    assert.equal(p,q,`${x},${z}`);
+    if (p) seen++;
+    if (z<50 || z>170) assert.equal(p,false);
+  }
+  assert.ok(seen>80,`${seen}`);
+});

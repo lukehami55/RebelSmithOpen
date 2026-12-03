@@ -4,7 +4,7 @@ import {STRIDE} from '../../core/packets.js';
 import {regionAt} from '../../core/region.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {coniferLikelihood,crownStats,sampleImagery,segmentCanopy,splitCrowns} from './canopy.js';
-import {assembleVegetation,farTrees,generateVegetation,planVegetation} from './index.js';
+import {assembleVegetation,farTrees,generateVegetation,limbOver,planVegetation} from './index.js';
 import {FINISHES,finishOf,toneOf} from './finishes.js';
 import {readVegetation} from './read.js';
 import {buildSite,PAVED,ROOF,WATER} from './site.js';
@@ -102,6 +102,26 @@ test('the ground stage surface is obeyed',()=>{
   assert.ok(out.meta.trees>100);
   for (const p of trunks(out)) assert.ok(clearance(p.x)>=.4,`trunk at x=${p.x}`);
   for (const p of out.instances) for (let i=0;i<p.count;i++) assert.ok(clearance(p.data[i*STRIDE])>=.3);
+});
+
+test('crowns over walks are pruned up, never past half the tree',()=>{
+  const walk=x=>x>3?'sidewalk':'ground';
+  assert.equal(limbOver({x:0,z:0,radius:2,height:10},walk),0);
+  assert.equal(limbOver({x:0,z:0,radius:5,height:10},walk),2.5);
+  assert.equal(limbOver({x:0,z:0,radius:5,height:5},walk),5*.42);
+  assert.equal(limbOver({x:0,z:0,radius:5,height:12},()=>'road'),4.2);
+});
+
+test('every vertex knows what it folds back into',()=>{
+  for (const name of ['maple','spruce','featherpalm','rock']) for (const tier of Object.values(buildForm(name))) {
+    if (!tier?.position) continue;
+    const n=tier.position.length/3;
+    assert.equal(tier.root.length,n*4);
+    for (let i=0;i<n;i++) {
+      const hold=tier.root[i*4+3];
+      assert.ok(hold===0 || hold===.75 || hold>=1);
+    }
+  }
 });
 
 test('LiDAR crowns win over the photo and keep measured height',()=>{

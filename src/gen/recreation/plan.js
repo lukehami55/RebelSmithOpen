@@ -11,6 +11,8 @@ import {planGolf} from '../golf/plan.js';
 import {planDisc} from '../golf/disc.js';
 import {planPlayground} from './plan-playground.js';
 import {planPool} from './plan-pool.js';
+import {roofed} from './rink.js';
+import {openGates} from './gates.js';
 import {planDocks,planParks} from './plan-park.js';
 import {runFence} from './fence.js';
 
@@ -27,13 +29,15 @@ export function planRecreation(input,tile) {
   for (const p of obs.pools) recipes.push(planPool({...p,avoid:around(boundsOf(p.ring).map((v,i)=>i<2?v-9:v+9)),region:tile.region}));
   recipes.push(...planGolf(obs.golf,tile),...obs.splash.map(planSplash),...planDisc(obs.disc,tile));
   for (const {pitch,tags} of obs.minor) {const r=planMinor(pitch,tags);if (r) recipes.push(r);}
-  for (const p of obs.rinks) recipes.push(planRink(p));
+  for (const p of obs.rinks) if (!roofed(p,buildings)) {const f=rectFrame(p.outer);recipes.push(planRink(p,tile.imagery?patch(tile,f,f.hu*.75,f.hv*.75,1)?.tone(()=>true):null));}
   for (const p of obs.skates) recipes.push(planSkate(p,tile.imagery?patch(tile,rectFrame(p.outer),rectFrame(p.outer).hu*.8,rectFrame(p.outer).hv*.8,1)?.tone(()=>true):null));
   recipes.push(...planDocks(tile),...mappedFences(tile));
   const off=site(tile,buildings);
   for (const p of obs.dogParks) {const r=planDogPark(p,off);if (r) recipes.push(r);}
   poolyards(recipes,off);
+  recipes.sort((a,b)=>a.kind<b.kind?-1:a.kind>b.kind?1:String(a.id)<String(b.id)?-1:1);
   settle(recipes);
+  openGates(recipes,tile.vectors.paths);
   tidy(recipes,tile,buildings);
   return {recipes,grounds};
 }
@@ -73,7 +77,7 @@ function tidy(recipes,tile,buildings) {
   const inList=(list,x,z,m=0)=>list.some(b=>x>b.box[0]-m && x<b.box[2]+m && z>b.box[1]-m && z<b.box[3]+m && insideShape(x,z,b));
   const onRoad=(x,z)=>tile.vectors.roads.some(w=>!w.bridge && x>w.box[0]-5 && x<w.box[2]+5 && z>w.box[1]-5 && z<w.box[3]+5 && lineDistance(x,z,w.points)<3.4);
   const bad=(r,x,z)=>inOther(r,x,z) || inList(buildings,x,z,.5) || inList(tile.vectors.parking,x,z) || inList(tile.vectors.water,x,z) || onRoad(x,z);
-  const runs=[],note=(r,run)=>{for (const {a,b} of run.spans) {const l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1;runs.push({r,a,b,dx:(b[0]-a[0])/l,dz:(b[1]-a[1])/l});}};
+  const lights=[],runs=[],note=(r,run)=>{for (const {a,b} of run.spans) {const l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1;runs.push({r,a,b,dx:(b[0]-a[0])/l,dz:(b[1]-a[1])/l});}};
   // A mapped fence is the fence: no kit draws a second one beside it.
   for (const r of recipes) if (r.kind==='fence') for (const run of r.fences) note(r,run);
   for (const r of recipes) {
@@ -82,16 +86,19 @@ function tidy(recipes,tile,buildings) {
       if (p.follows && dropped) {dropped=false;return false;}
       if (!p.loose) return true;
       const f=makeFrame(p.x,p.z,Math.cos(p.yaw),-Math.sin(p.yaw),p.box[0],p.box[1]);
+      // Mapped masts light a field: no kit adds its own; and neighbours share one between them.
+      if (/lightPole|courtLight/.test(p.kind) && ((tile.vectors.floodlights ?? []).some(m=>Math.hypot(m[0]-p.x,m[1]-p.z)<32) || lights.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<7))) return false;
       const ok=f.rect(-f.hu,-f.hv,f.hu,f.hv).concat([[p.x,p.z]]).every(([x,z])=>!bad(r,x,z)) && placed.every(q=>!boxesOverlap(f,q,.4));
       dropped=!ok;
       if (ok) placed.push(f);
+      if (ok && /lightPole|courtLight/.test(p.kind)) lights.push(p);
       return ok;
     });
     if (r.kind!=='diamond' && r.kind!=='court' && r.kind!=='pool' && r.kind!=='dogPark' && r.kind!=='playground') continue;
     r.fences=r.fences.map(run=>trim(run,(a,b)=>{
       const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2,l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1;
       if (/diamond|playground/.test(r.kind) && (bad(r,x,z) || placed.some(q=>{const [u,v]=q.local(x,z);return Math.abs(u)<q.hu && Math.abs(v)<q.hv;}))) return false;
-      return !runs.some(o=>o.r!==r && Math.abs((b[0]-a[0])/l*o.dx+(b[1]-a[1])/l*o.dz)>.9 && segmentDistance(x,z,o.a,o.b)<(o.r.kind==='fence'?4.5:1.6));
+      return !runs.some(o=>o.r!==r && Math.abs((b[0]-a[0])/l*o.dx+(b[1]-a[1])/l*o.dz)>.9 && segmentDistance(x,z,o.a,o.b)<(o.r.kind==='fence'?4.5:2.2));
     })).filter(Boolean);
     for (const run of r.fences) note(r,run);
   }
@@ -113,7 +120,7 @@ function site(tile,buildings) {
 const STYLE=t=>/wood|privacy/.test(t)?'wood':/picket/.test(t)?'picket':/rail|split/.test(t)?'rail':/iron|metal_bars|wrought/.test(t)?'iron':/vinyl|pvc/.test(t)?'vinyl':'chain';
 function mappedFences(tile) {
   const out=[];
-  for (const f of tile.vectors.landmarks) {
+  for (const f of tile.vectors.barriers ?? tile.vectors.landmarks) {
     if (f.kind!=='fence' || !f.points || f.points.length<2) continue;
     const style=STYLE(String(f.fenceType ?? '').toLowerCase()),height=Math.min(4,f.height ?? (style==='chain'?1.8:style==='wood'?1.83:1.2));
     const run=runFence({points:f.points,style,height});
