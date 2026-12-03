@@ -15,6 +15,29 @@ function clipToBounds(a,b,[w,n,e,s]) {
   return t0<t1?[t0,t1]:null;
 }
 
+// Cross sections that a straight sweep between their neighbours already gives are left out.
+const FIT=.005,TURN=Math.cos(.14),REACH=6;
+function thin(list) {
+  const out=[list[0]];
+  let from=0;
+  while (from<list.length-1) {
+    let to=from+1;
+    grow:for (let j=from+2;j<list.length && list[j].s-list[from].s<=REACH;j++) {
+      const a=list[from],b=list[j],span=b.s-a.s || 1;
+      if (a.nx*b.nx+a.nz*b.nz<TURN || (a.h>.012)!==(b.h>.012)) break;
+      for (let k=from+1;k<j;k++) {
+        const q=list[k],t=(q.s-a.s)/span;
+        if ((q.h>.012)!==(a.h>.012) || Math.abs(a.y+(b.y-a.y)*t-q.y)>FIT || Math.abs(a.h+(b.h-a.h)*t-q.h)>FIT ||
+          Math.abs((a.x+(b.x-a.x)*t-q.x)*q.nx+(a.z+(b.z-a.z)*t-q.z)*q.nz)>FIT) break grow;
+      }
+      to=j;
+    }
+    out.push(list[to]);
+    from=to;
+  }
+  return out;
+}
+
 export function curbPacket(region,bounds,field,material,skip=()=>false) {
   const position=[],normal=[],uv=[],index=[];
   for (const ring of region) {
@@ -32,11 +55,12 @@ export function curbPacket(region,bounds,field,material,skip=()=>false) {
       const l=Math.hypot(nx,nz) || 1;
       return [nx/l,nz/l];
     });
-    let run=0;
+    let run=0,chain=[];
+    const flush=()=>{if (chain.length>1) sweep(thin(chain));chain=[];};
     for (let i=0;i<count;i++) {
       const a=pts[i],b=pts[(i+1)%count],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
       const span=clipToBounds(a,b,bounds);
-      if (!span || l<.004) {run+=l;continue;}
+      if (!span || l<.004) {if (!span) flush();run+=l;continue;}
       const na=normals[i],nb=normals[(i+1)%count];
       const steps=Math.max(1,Math.ceil(l*(span[1]-span[0])/.45));
       const section=t=>{
@@ -46,24 +70,35 @@ export function curbPacket(region,bounds,field,material,skip=()=>false) {
         nx/=m;nz/=m;
         return {x,z,nx,nz,y:field.base(x,z),h:skip(x+nx*.3,z+nz*.3)?0:field.curbStep(x+nx*.06,z+nz*.06)};
       };
-      let prev=section(span[0]),prevS=run+l*span[0];
-      for (let k=1;k<=steps;k++) {
-        const t=span[0]+(span[1]-span[0])*k/steps,next=section(t),s=run+l*t;
-        if (prev.h>.012 || next.h>.012) {
-          const o=position.length/3;
-          for (const [q,qs] of [[prev,prevS],[next,s]]) PROFILE.forEach(([out,f,extra],m)=>{
-            position.push(q.x+q.nx*out,q.y+q.h*f+extra,q.z+q.nz*out);
-            const up=m===0 || m===4?.05:m===1?.5:m===2?.85:1;
-            const side=Math.sqrt(Math.max(0,1-up*up))*(m===4?1:-1);
-            normal.push(q.nx*side,up,q.nz*side);
-            uv.push(qs,m*.1);
-          });
-          const n=PROFILE.length;
-          for (let m=0;m<n-1;m++) index.push(o+m,o+n+m,o+m+1,o+m+1,o+n+m,o+n+m+1);
-        }
-        prev=next;prevS=s;
+      if (span[0]>0) flush();
+      for (let k=chain.length?1:0;k<=steps;k++) {
+        const t=span[0]+(span[1]-span[0])*k/steps;
+        chain.push({...section(t),s:run+l*t});
       }
+      if (span[1]<1) flush();
       run+=l;
+    }
+    flush();
+  }
+  function sweep(list) {
+    let last=-1;
+    for (let i=1;i<list.length;i++) {
+      const prev=list[i-1],next=list[i];
+      if (prev.h<=.012 && next.h<=.012) {last=-1;continue;}
+      const put=q=>{
+        const o=position.length/3;
+        PROFILE.forEach(([out,f,extra],m)=>{
+          position.push(q.x+q.nx*out,q.y+q.h*f+extra,q.z+q.nz*out);
+          const up=m===0 || m===4?.05:m===1?.5:m===2?.85:1;
+          const side=Math.sqrt(Math.max(0,1-up*up))*(m===4?1:-1);
+          normal.push(q.nx*side,up,q.nz*side);
+          uv.push(q.s,m*.1);
+        });
+        return o;
+      };
+      const a=last<0?put(prev):last,b=put(next),n=PROFILE.length;
+      for (let m=0;m<n-1;m++) index.push(a+m,b+m,a+m+1,a+m+1,b+m,b+m+1);
+      last=b;
     }
   }
   if (!index.length) return null;

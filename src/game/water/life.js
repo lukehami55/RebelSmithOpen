@@ -40,7 +40,8 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
     meshes.set(key,o);
     return o;
   }
-  const hullOf=kind=>instanced(`boat:${kind}`,boatGeometry(kind),hullMaterial,[['aVariant',2]]);
+  // Shaping a hull is costly: only the first of its kind asks for one.
+  const hullOf=kind=>meshes.get(`boat:${kind}`) ?? instanced(`boat:${kind}`,boatGeometry(kind),hullMaterial,[['aVariant',2]]);
   const figureOf=(who,pose)=>instanced(`fig:${who}:${pose}`,figures[who].geometry[pose],figures[who].material(POSES[pose].rate),[['aPhase',2],['aShirt',3]]);
   const paddles={};
   for (const [pose,long,both] of [['kayak',2.1,true],['canoe',1.35,false],['board',1.75,false]]) {
@@ -160,9 +161,13 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
     if (frame++%20===0) populate();
     for (const o of meshes.values()) o.n=0;
     for (const b of boats) {
-      drive(b,dt);
-      const s=b.p.state;
-      boatM.compose(v.set(s.x,s.y,s.z),q.setFromEuler(e.set(s.pitch,s.yaw,s.roll)),k.set(1,1,1));
+      const s=b.p.state,far=away(s.x,s.z),every=far>240?6:far>120?3:far>50?2:1;
+      // Boats further off think less often and glide between.
+      b.due=(b.due ?? 0)+dt;
+      b.wait=(b.wait ?? (b.n=++id%6))-1;
+      if (b.wait<0) {drive(b,Math.min(.15,b.due));b.due=0;b.wait=every-1;b.gx=b.gz=0;}
+      else {b.gx=(b.gx ?? 0)+s.vx*dt;b.gz=(b.gz ?? 0)+s.vz*dt;}
+      boatM.compose(v.set(s.x+(b.gx ?? 0),s.y,s.z+(b.gz ?? 0)),q.setFromEuler(e.set(s.pitch,s.yaw,s.roll)),k.set(1,1,1));
       const o=hullOf(b.kind),i=put(o,boatM);
       if (i>=0) {o.mesh.instanceColor.setXYZ(i,...b.tint);o.mesh.geometry.attributes.aVariant.array.set([b.variant,0],i*2);}
       if (away(s.x,s.z)<265) for (const p of b.crew) {
