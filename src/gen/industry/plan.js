@@ -7,9 +7,9 @@ import {runFence} from '../recreation/fence.js';
 import {at,piece,ringOf,vehicleSlot} from './recipe.js';
 import {specs,paints,liveries,workPaint} from './spec.js';
 
-// Same gravel shader as the general ground kit, with a crushed grey stone swatch.
+// Same gravel shader as the general ground kit, with a crushed stone swatch, warm as the stone is.
 export const stationGravel='substation-gravel';
-FINISHES[stationGravel]??={code:FINISHES.gravel.code,rgb:linear('#a5aaac').map(v=>v*.7)};
+FINISHES[stationGravel]??={code:FINISHES.gravel.code,rgb:linear('#a39f96').map(v=>v*.62)};
 
 export function planSlots(observations,height) {
   return observations.flatMap(o=>{
