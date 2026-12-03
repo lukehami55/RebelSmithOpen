@@ -245,7 +245,8 @@ function draw() {
   plants.update(camera,time.value);
   grass.update(camera,time.value);
   wildlife.update(frameTime,time.value,camera,game.events);
-  mirror?.update();
+  // Shadow maps exist once the first frame has drawn them.
+  if (sun.cascades.every(c=>c.light.shadow.map)) mirror?.update();
   view.render();
 }
 function frame(now) {
