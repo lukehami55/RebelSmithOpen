@@ -7,7 +7,7 @@ const held=new WeakMap();
 export function anchorOf(origin) {
   if (!origin?.mPerDegLon) return {sx:1,sz:1,ox:0,oz:0};
   if (held.has(origin)) return held.get(origin);
-  const band=(Math.floor(origin.centerLat)+.5)*Math.PI/180,mx=LON(band),mz=LAT(band);
+  const band=(origin.band ?? Math.floor(origin.centerLat)+.5)*Math.PI/180,mx=LON(band),mz=LAT(band);
   const a={sx:mx/origin.mPerDegLon,sz:mz/origin.mPerDegLat,ox:origin.centerLon*mx,oz:-origin.centerLat*mz};
   held.set(origin,a);
   return a;

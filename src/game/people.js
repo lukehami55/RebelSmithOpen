@@ -46,7 +46,8 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       // A mapped walk that lies along the carriageway (not across it at a crossing) is nobody's footway.
       w.road??=roadShare(w);
       if (!(w.road<=.25)) continue; // unknown until its ground has come
-      list.push([w,w.setting]);
+      if (w.part===undefined) w.part=offRoad(w);
+      if (w.part) list.push([w.part,w.setting]);
     }
     // What the walk is beside (school, shops, work, homes, a bus stop, a park) and the hour decide how busy it is.
     const weekend=weekendNow(),doors=doorsNear(cx,cz);
@@ -57,6 +58,23 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   }
 
   /** Share of a walk's length that lies on the road surface. */
+  /** The longest piece of a mapped walk that leaves the road only to cross it (no road at its ends, no road run longer than a street is wide). */
+  function offRoad(w) {
+    const n=Math.max(2,Math.ceil(w.length/1.5)),on=[],at=[];
+    for (let i=0;i<=n;i++) {along(w,w.length*i/n,pt);at.push([pt.x,pt.y,pt.z]);on.push(world.groundAt(pt.x,pt.z,pt.y+1)?.surface==='road');}
+    let best=null,from=-1;
+    const close=end=>{if (from>=0 && (!best || end-from>best[1]-best[0])) best=[from,end];from=-1;};
+    for (let i=0;i<=n;) {
+      if (!on[i]) {if (from<0) from=i;i++;continue;}
+      let j=i;while (j<=n && on[j]) j++;
+      // A crossing: road between walk on both sides, no longer than 22 m.
+      if (from>=0 && j<=n && (j-i)*w.length/n<=22) {i=j;continue;}
+      close(i-1);i=j;
+    }
+    close(n);
+    if (!best || (best[1]-best[0])*w.length/n<8) return null;
+    return best[0]===0 && best[1]===n?w:measure(at.slice(best[0],best[1]+1));
+  }
   function roadShare(w) {
     let on=0,n=0;
     for (let s=1;s<w.length;s+=4) {along(w,s,pt);const g=world.groundAt(pt.x,pt.z,pt.y+1);if (!g) continue;n++;if (g.surface==='road') on++;}
@@ -181,7 +199,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     if (lane) {
       const around=p.dir>0?lane.nextLanes.filter(l=>l.turn==='r').flatMap(l=>l.nextLanes):lane.prevLanes.filter(l=>l.turn==='r').flatMap(l=>l.prevLanes);
       for (const l of around) {const q=pathFor(l);if (q) options.push(q);}
-    } else for (const q of mapped() ?? []) if (q!==p.path) options.push(q);
+    } else for (const q of mapped() ?? []) if (q.part && q.part!==p.path) options.push(q.part);
     for (const q of options) {
       const a=q.points[0],b=q.points.at(-1),da=Math.hypot(a[0]-end[0],a[2]-end[2]),db=Math.hypot(b[0]-end[0],b[2]-end[2]),near=Math.min(da,db);
       if (near>(lane?16:4)) continue;
@@ -296,7 +314,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   function settle(p) {
     if (p.path.brief) { // no walk of their own: join the nearest one
       let best=null,d=90;
-      for (const q of mapped() ?? []) {const m=q.points[q.points.length>>1],e=Math.hypot(m[0]-p.x,m[2]-p.z);if (e<d) {d=e;best=q;}}
+      for (const w of mapped() ?? []) {const q=w.part;if (!q) continue;const m=q.points[q.points.length>>1],e=Math.hypot(m[0]-p.x,m[2]-p.z);if (e<d) {d=e;best=q;}}
       if (best) p.path=best; else {p.fear=6;p.fromX=p.x-Math.sin(p.yaw);p.fromZ=p.z-Math.cos(p.yaw);return;}
     }
     p.state='return';p.timer=9;p.fear=0;nearestOnPath(p);}

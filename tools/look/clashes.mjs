@@ -36,7 +36,7 @@ for (const [name,at] of Object.entries(picked)) {
     await page.goto(base+'/__audit');
     const probe=arg('probe','')?await readFile(arg('probe'),'utf8'):'';
     const result=await page.evaluate(async ({at,reach,rules,probe,draw})=>{
-      const [{computeWorldOrigin},{sampleSurface},{FORM_SIZE}]=await Promise.all([import('/src/data/geography.js'),import('/src/world/surface-index.js'),import('/src/gen/vegetation/species.js')]);
+      const [{frameOf},{sampleSurface},{FORM_SIZE}]=await Promise.all([import('/src/data/frame.js'),import('/src/world/surface-index.js'),import('/src/gen/vegetation/species.js')]);
       const sizes={},kinds=async (path,make)=>{try {const m=await import(path),list=make(m);for (const [k,p] of Object.entries(list)) {
         const parts=p.parts ?? p.lods?.[0]?.parts ?? [p],b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
         for (const q of parts) {const g=q.geometry;if (!g) continue;g.computeBoundingBox();const {min,max}=g.boundingBox;[min.x,min.y,min.z].forEach((v,i)=>{b[i]=Math.min(b[i],v);});[max.x,max.y,max.z].forEach((v,i)=>{b[i+3]=Math.max(b[i+3],v);});}
@@ -49,8 +49,9 @@ for (const [name,at] of Object.entries(picked)) {
       await kinds('/src/gen/water/prototypes.js',m=>m.createWaterPrototypes({value:0}));
       for (const k of ['Rooftop','Industry','Rural','Streetscape']) await kinds(`/src/gen/${k.toLowerCase()}/pieces.js`,m=>m[`create${k}Prototypes`]({make:g=>({parts:[{geometry:g}]}),makeNet:g=>({parts:[{geometry:g}]})}));
       sizes['car.parked']=[-.92,0,-2.3,.92,1.5,2.3];
-      const origin=computeWorldOrigin(at[0],at[1],''),keys=[];
-      for (let tz=-reach;tz<reach;tz++) for (let tx=-reach;tx<reach;tx++) keys.push([tx,tz]);
+      // The game's frame (data/frame.js): tiles about the address's own tile.
+      const {origin,home}=frameOf(at[0],at[1]),cx=Math.round(home.x/256),cz=Math.round(home.z/256),keys=[];
+      for (let tz=cz-reach;tz<cz+reach;tz++) for (let tx=cx-reach;tx<cx+reach;tx++) keys.push([tx,tz]);
       const n=Math.min(3,Math.max(1,keys.length)),workers=Array.from({length:n},()=>new Worker('/src/world/worker.js?worker_file&type=module',{type:'module'}));
       const tiles=await new Promise((done,fail)=>{
         const got=[],tries=new Map();
@@ -74,7 +75,7 @@ for (const [name,at] of Object.entries(picked)) {
       });
       for (const t of tiles) t.packets=t.meshes;
       const byKey=new Map(tiles.map(t=>[t.key,t])),ground=(x,z,y)=>{const t=byKey.get(`${Math.floor(x/256)},${Math.floor(z/256)}`);return t?sampleSurface(t,x,z,y):null;};
-      const pad=4,box=[-reach*256+pad,-reach*256+pad,reach*256-pad,reach*256-pad];
+      const pad=4,box=[(cx-reach)*256+pad,(cz-reach)*256+pad,(cx+reach)*256-pad,(cz+reach)*256-pad];
       const f=new Function('return '+rules)(),t0=performance.now(),r=f({tiles,ground,sizes,forms:FORM_SIZE,box});
       r.auditMs=Math.round(performance.now()-t0);
       r.tiles=tiles.length;

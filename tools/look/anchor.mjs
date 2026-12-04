@@ -2,7 +2,7 @@
 // 37 m off and 913 m off), carries every tile decision around the place into one frame fixed on the Earth, and
 // counts what differs: instances (kind, position, yaw, size, variant, tint), mesh vertex colours, uvs and extras,
 // collider ids, decide() records.
-// node tools/look/anchor.mjs --at lat,lon --dist work/p4-x/dist --nobuild [--radius 220] [--out FILE.json] [--offsets 37,913]
+// node tools/look/anchor.mjs --at lat,lon --dist work/p4-x/dist --nobuild [--radius 220] [--out FILE.json] [--offsets 37,913] [--dir .6,.8]
 import {writeFile} from 'node:fs/promises';
 import {arg,launch,openGame} from './lib.mjs';
 import {computeWorldOrigin,toWorld} from '../../src/data/geography.js';
@@ -50,11 +50,14 @@ function dump({xP,zP,ax,az,R}) {
 }
 
 async function loadFrom(session,start) {
-  const origin=computeWorldOrigin(start[0],start[1]),place=computeWorldOrigin(at[0],at[1]);
+  const place=computeWorldOrigin(at[0],at[1]);
+  const {page,logs}=await openGame(session,start,{settle:240});
+  // The page's own frame (its origin need not be the start: see world frame in work/p4-contracts.md); go() is measured from home.
+  const {origin,home}=await page.evaluate(()=>({origin:window.rebel.world.origin,home:window.rebel.home ?? {x:0,z:0}}));
   const [xP,zP]=toWorld(at[0],at[1],origin);
   const ax=place.mPerDegLon/origin.mPerDegLon,az=place.mPerDegLat/origin.mPerDegLat;
-  const {page,logs}=await openGame(session,start,{settle:240});
-  await page.evaluate(([x,z])=>window.rebel.go(x,z,180,0,-60),[xP,zP]);
+  console.log('start',start.map(v=>v.toFixed(5)).join(','),'origin',origin.centerLat.toFixed(6),origin.centerLon.toFixed(6),'home',home.x.toFixed(1),home.z.toFixed(1));
+  await page.evaluate(([x,z])=>window.rebel.go(x,z,180,0,-60),[xP-home.x,zP-home.z]);
   await page.waitForFunction(([x,z,R])=>{
     const w=window.rebel.world;
     for (const key of w.needed(x,z)) {
@@ -66,7 +69,7 @@ async function loadFrom(session,start) {
   await page.waitForTimeout(1500);
   const out=await page.evaluate(dump,{xP,zP,ax,az,R:radius});
   await page.close();
-  return {...out,logs:[...logs].slice(0,6)};
+  return {...out,origin:[origin.centerLat,origin.centerLon],logs:[...logs].slice(0,6)};
 }
 
 const covered=(tiles,X,Z)=>tiles.some(([a,b,c,d])=>X>=a+.5 && X<c-.5 && Z>=b+.5 && Z<d-.5);
@@ -153,13 +156,14 @@ if (again) {
 } else {
 const session=await launch({});
 try {
-  const place=computeWorldOrigin(at[0],at[1]),start=d=>[at[0]+d*.6/place.mPerDegLat,at[1]+d*.8/place.mPerDegLon];
+  // --dir north,east: the way the other starts lie (default .6,.8).
+  const [dn,de]=arg('dir','.6,.8').split(',').map(Number),place=computeWorldOrigin(at[0],at[1]),start=d=>[at[0]+d*dn/place.mPerDegLat,at[1]+d*de/place.mPerDegLon];
   const keep=arg('keep',''),base=await loadFrom(session,at);
   if (keep) await writeFile(`${keep}-0.json`,JSON.stringify(base));
   for (const d of offsets) {
     const other=await loadFrom(session,start(d));
     if (keep) await writeFile(`${keep}-${d}.json`,JSON.stringify(other));
-    report.runs.push({offset:d,logs:[base.logs,other.logs],...show(compare(base,other),`offset ${d} m`)});
+    report.runs.push({offset:d,origins:[base.origin,other.origin],logs:[base.logs,other.logs],...show(compare(base,other),`offset ${d} m`)});
   }
 } finally {await session.close();}
 }

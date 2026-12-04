@@ -40,3 +40,11 @@ test('a short piece that walls squeeze takes the lanes of the street it is part 
   assert.ok(!net.edges.find(e=>e!==mid).squeezed);
   assert.deepEqual(mid.lanes,net.edges.find(e=>e!==mid).lanes);
 });
+
+test('a short piece the survey gives fewer lanes than the street on both sides carries the street on',()=>{
+  const net=buildNetwork([[0,300,8],[300,345,2],[345,700,6]].map(([a,b,n],i)=>road('d'+i,[[a,0],[b,0]],{cls:'primary',oneway:0,name:'Main',facts:{lanes:n},segment:'d'+i})));
+  const mid=net.edges.find(e=>e.length<60);
+  assert.deepEqual(mid.lanes,[3,3]);
+  const keep=buildNetwork([[0,300,2],[300,345,2],[345,700,6]].map(([a,b,n],i)=>road('k'+i,[[a,0],[b,0]],{cls:'primary',oneway:0,name:'Main',facts:{lanes:n},segment:'k'+i})));
+  assert.deepEqual(keep.edges.find(e=>e.length<60).lanes,[1,1]);
+});

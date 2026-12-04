@@ -25,11 +25,12 @@ const session=await launch(),report={};
 
 // Straight down, no fog, at a fixed number of pixels per metre.
 const above=(page,{x,z,half,bare,size})=>page.evaluate(async ({x,z,half,bare,size})=>{
-  const r=window.rebel,T=r.THREE,g=r.world.groundAt(x,z)?.y ?? 0;
+  // x,z from the address (home); the world's own metres for the camera.
+  const r=window.rebel,T=r.THREE,H=r.home ?? {x:0,z:0},X=x+H.x,Z=z+H.z,g=r.world.groundAt(X,Z)?.y ?? 0;
   r.go(x,z,half*2.2,0,-89.9);
   for (let i=0;i<14;i++) await new Promise(requestAnimationFrame);
   const cam=new T.OrthographicCamera(-half,half,half,-half,1,1200);
-  cam.position.set(x,g+420,z);cam.up.set(0,0,-1);cam.lookAt(x,g,z);cam.updateMatrixWorld();
+  cam.position.set(X,g+420,Z);cam.up.set(0,0,-1);cam.lookAt(X,g,Z);cam.updateMatrixWorld();
   const fog=r.scene.fog,hidden=[],hide=o=>{if (o?.visible) {o.visible=false;hidden.push(o);}};
   r.scene.fog=null;
   if (bare) {hide(r.plants.group);hide(r.grass.object);}
@@ -51,7 +52,8 @@ const above=(page,{x,z,half,bare,size})=>page.evaluate(async ({x,z,half,bare,siz
 
 // What the world says is there, on a grid: r road/lot/drive/walk, b building, w water, t tree crown, g open ground.
 const classes=(page,{x,z,half,n})=>page.evaluate(({x,z,half,n,forms})=>{
-  const r=window.rebel,w=r.world,out=[],crowns=[];
+  const r=window.rebel,w=r.world,out=[],crowns=[],H=r.home ?? {x:0,z:0};
+  x+=H.x;z+=H.z;
   for (const t of w.tiles.values()) for (const p of t.instances ?? []) if (/^veg:/.test(p.kind) && !/shrub|bush|hedge|flower/.test(p.kind)) for (let k=0;k<p.count;k++) {
     const q=p.data[k*12],v=p.data[k*12+2],s=p.data[k*12+5];
     if (Math.abs(q-x)<half+8 && Math.abs(v-z)<half+8) crowns.push([q,v,(p.data[k*12+4]+p.data[k*12+6])/2*(forms[p.kind.slice(4)]?.[1] ?? 1)]);
@@ -109,11 +111,11 @@ for (const [name,site] of Object.entries(picked)) {
       entry.rules=audit.counts;entry.totals=audit.totals;
       await writeFile(resolve(out,`${name}-faults.json`),JSON.stringify(audit.faults));
       // One close view per rule, at the fault nearest the middle.
-      const seen=new Set();
-      for (const f of audit.faults.sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z))) {
+      const seen=new Set(),H=await page.evaluate(()=>window.rebel.home ?? {x:0,z:0});
+      for (const f of audit.faults.sort((a,b)=>Math.hypot(a.x-H.x,a.z-H.z)-Math.hypot(b.x-H.x,b.z-H.z))) {
         if (seen.has(f.rule) || seen.size>=Number(arg('faults','8'))) continue;
         seen.add(f.rule);
-        await page.evaluate(([x,z])=>window.rebel.go(x+7,z+10,7,-35,-30),[f.x,f.z]);
+        await page.evaluate(([x,z])=>window.rebel.go(x+7,z+10,7,-35,-30),[f.x-H.x,f.z-H.z]);
         await page.waitForTimeout(900);
         await page.screenshot({path:resolve(out,`${name}-fault-${f.rule}.png`)});
       }

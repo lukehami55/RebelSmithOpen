@@ -52,7 +52,8 @@ for (const name of picked) {
       if (!/^(house|building|tall|canopy)$/.test(what)) for (const c of t.colliders) if ((c.kind===what || c.instance?.kind===what || what==='lamp' && /^lamp/.test(c.kind) || what==='sign' && /^sign/.test(c.kind))) {const [x,z]=centre(c);if (what==='tree' && c.r<.16) continue;list.push({x,y:D.ground(x,z)+Math.min(1.4,(c.y1-c.y0)*.5),z,h:c.y1-c.y0,grow:1});}
       if (what==='car') for (const p of t.instances) if (p.kind==='car.parked') for (let k=0;k<p.count;k++) list.push({x:p.data[k*12],y:p.data[k*12+1]+.8,z:p.data[k*12+2],h:1.5,grow:1});
     }
-    list.sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
+    const H=r.home ?? {x:0,z:0};
+    list.sort((a,b)=>Math.hypot(a.x-H.x,a.z-H.z)-Math.hypot(b.x-H.x,b.z-H.z));
     const q=keep ?? list[0];
     if (!q) return null;
     if (keep) return keep;

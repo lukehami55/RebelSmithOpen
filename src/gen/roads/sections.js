@@ -14,6 +14,8 @@ const ease=t=>{const u=Math.max(0,Math.min(1,t));return u*u*(3-2*u);};
 /** Lines of a cross-section: [{group, off, color, style:'solid'|'dash', shared}] in metres right of the middle. */
 export function layoutOf(edge) {
   const out=[],{forward,backward,width}=laneOffsets(edge),line=(group,off,color,style,shared=style==='solid')=>out.push({group,off,color,style,shared});
+  // The surveyor says no lines are painted (lane_markings=no).
+  if (edge.facts?.unmarked) return out;
   if (edge.oneway) {
     const left=forward[0]-width/2,right=forward.at(-1)+width/2;
     for (let i=1;i<forward.length;i++) line('lane',forward[i]-width/2,WHITE,'dash');
@@ -29,7 +31,8 @@ export function layoutOf(edge) {
     // Shared turn lane: solid outside, broken inside.
     const c=edge.centre/2;
     for (const side of [-1,1]) {line('middle',side*c,YELLOW,'solid');line('inner',side*(c-.22),YELLOW,'dash');}
-  } else if (edge.rural && edge.rank<=5) line('centre',0,YELLOW,'dash');
+  } else if (edge.median) for (const side of [-1,1]) line('middle',side*Math.max(NARROW,edge.median.width/2-.1),YELLOW,'solid');
+  else if (edge.rural && edge.rank<=5) line('centre',0,YELLOW,'dash');
   else for (const o of [-NARROW,NARROW]) line('middle',o,YELLOW,'solid');
   for (const [list,sign] of [[forward,1],[backward,-1]]) {
     for (let i=1;i<list.length;i++) line('lane',sign*(list[i]-width/2),WHITE,'dash');
@@ -240,7 +243,9 @@ export function sectionAt(edge,s=edge.length/2) {
   };
   const L=side(-1),R=side(1),first=lanes[0],last=lanes.at(-1);
   const edgeL=first?first.o-width/2:-L.at,edgeR=last?last.o+width/2:R.at;
-  const outer=(from,to,sign)=>to-from<.05?null:{kind:edge.curbed && to-from>=2.1 && !edge.freeway && edge.rank<7?'parking':'shoulder',from,to,dir:sign};
+  // Parking where the survey says cars stand (or, silent, where a curbed urban street has the room); never where it says no.
+  const parks=sign=>{const v=edge.survey?.parking?.[sign>0?1:0];return v==='no'?false:v?true:null;};
+  const outer=(from,to,sign)=>to-from<.05?null:{kind:(parks(sign) ?? (edge.curbed && edge.rank<7)) && to-from>=(parks(sign)?1.8:2.1) && !edge.freeway?'parking':'shoulder',from,to,dir:sign};
   const push=q=>{if (q && q.to-q.from>.02) parts.push(q);};
   for (const q of L.out.toReversed()) push({...q,from:-q.to,to:-q.from});
   push(outer(-L.at,Math.max(-L.at,edgeL),-1));

@@ -27,7 +27,7 @@ const result=await page.evaluate(async({frames,stepSize,fly,control,speed,dump,s
   window.freezeTime=1000;
   for (const o of r.scene.children) if (/traffic|fleet|people|vehicle|drone|character/i.test(o.name)) o.visible=false;
   if (r.game.fleet.group) r.game.fleet.group.visible=false;
-  const lane=r.world.network.lanes.filter(l=>!l.from && !l.minor && l.points.length>1 && l.length>(stepSize*frames>200?60:150)).sort((a,b)=>Math.hypot(a.points[0][0],a.points[0][2])-Math.hypot(b.points[0][0],b.points[0][2]))[0];
+  const lane=r.world.network.lanes.filter(l=>!l.from && !l.minor && l.points.length>1 && l.length>(stepSize*frames>200?60:150)).sort((a,b)=>Math.hypot(a.points[0][0]-(r.home?.x ?? 0),a.points[0][2]-(r.home?.z ?? 0))-Math.hypot(b.points[0][0]-(r.home?.x ?? 0),b.points[0][2]-(r.home?.z ?? 0)))[0];
   const a=lane.points[0],b=lane.points.at(-1),l=Math.hypot(b[0]-a[0],b[2]-a[2]),dx=(b[0]-a[0])/l,dz=(b[2]-a[2])/l;
   const target=()=>{
     const t=new T.WebGLRenderTarget(W,H,{type:T.UnsignedByteType,samples:4,colorSpace:T.SRGBColorSpace});

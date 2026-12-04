@@ -27,7 +27,8 @@ async function measure(dir) {
     const frames=(n,eye,look,act=null)=>{const list=[];for (let k=0;k<n;k++) {D.glTake?.();const t=performance.now(),p0=r.renderer.info.programs.length;if (k===0 && act) act();const t1=performance.now();D.sim(1/30);const t2=performance.now();D.view(eye,look);const t3=performance.now();gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);const t4=performance.now();list.push(t4-t);const names=r.renderer.info.programs.slice(p0).map(q=>(q.name || '?')+':'+String(q.cacheKey).slice(0,90));made.push(...names);if (t4-t>Number(window.damage.spikeAt ?? 150)) spikes.push({k,act:+(t1-t).toFixed(0),sim:+(t2-t1).toFixed(0),draw:+(t3-t2).toFixed(0),wait:+(t4-t3).toFixed(0),programs:names.length,names:names.join(' || ').slice(0,700),gl:D.glTake?.()});}return list;};
     const houses=[];
     for (const t of r.world.tiles.values()) for (const b of t.meta.buildings?.structures ?? []) {const a=(b.box[3]-b.box[0])*(b.box[5]-b.box[2]);if (b.material==='wood' && a>130 && a<420) houses.push(b);}
-    houses.sort((a,b)=>Math.hypot(a.centre[0],a.centre[2])-Math.hypot(b.centre[0],b.centre[2]));
+    const H=r.home ?? {x:0,z:0};
+    houses.sort((a,b)=>Math.hypot(a.centre[0]-H.x,a.centre[2]-H.z)-Math.hypot(b.centre[0]-H.x,b.centre[2]-H.z));
     const out={};
     let used=0;
     for (const name of scenes) {

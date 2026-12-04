@@ -71,7 +71,10 @@ export class TileSource {
     for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
     early?.({bounds,origin,vectors,crops:this.crops,rawHeight:latticeSampler({bounds:padded,side,step:DEM_STEP,heights:terrain.heights})});
     // Lanes, widths and traffic: an extra, settled once per map tile; its wait overlaps the photographs'.
-    const facts=this.roadFacts.join(vectors.roads,origin,signal).catch(error=>{signal.throwIfAborted();return null;});
+    // Static files (assets/roads): the same every visit. Unread, the tile is made without them and made again later.
+    let factsLost=false;
+    const facts=Promise.all([this.roadFacts.join(vectors.roads,origin,signal),this.roadFacts.points(geoBounds(padded,origin),origin,signal).then(p=>{vectors.surveyed=p;})])
+      .catch(error=>{signal.throwIfAborted();factsLost=true;return null;});
     facts.catch(()=>{}); // cancelled while the spans are read, nobody awaits it
     const exposure=loadExposure(vectors,bounds,origin,signal).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return null;});
     exposure.catch(()=>{});
@@ -88,8 +91,8 @@ export class TileSource {
     const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing};
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
     // What was made without a source that did not answer: it is made again, out of sight, when the source does.
-    const degraded=[...vectors.errors,...(terrain.late?['elevation in a hurry']:[]),...(images.some(b=>!b || b.degraded)?['photographs']:[])];
-    return {key:`${tx},${tz}`,tx,tz,took,degraded,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint(tx*64,tz*64,7),region:regionAt(lat,lon),
+    const degraded=[...vectors.errors,...(factsLost?['road facts']:[]),...(terrain.late?['elevation in a hurry']:[]),...(images.some(b=>!b || b.degraded)?['photographs']:[])];
+    return {key:`${tx},${tz}`,tx,tz,took,degraded,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint((tx+(origin.tile0?.[0] ?? 0))*64,(tz+(origin.tile0?.[1] ?? 0))*64,7),region:regionAt(lat,lon),
       vectors,crops:this.crops,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
       imageBlocks:images,imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:await still,housing:await housing};
   }

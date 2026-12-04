@@ -3,6 +3,7 @@
 import {LidarSource} from '../data/lidar/index.js';
 import {planBuildings,generateBuildings} from '../gen/buildings/index.js';
 import {housingAssets} from '../data/housing.js';
+import {roadFactsAssets} from '../data/road-facts.js';
 import {generateGarages,planGarages} from '../gen/garages/index.js';
 import {uprights,landmarkEarly,landmarkEvidence} from '../gen/landmarks/index.js';
 import {driveHints} from '../gen/ground/drives/hints.js';
@@ -20,7 +21,7 @@ import {planStreetscape,generateStreetscape} from '../gen/streetscape/index.js';
 let lidar=null;
 const list=[
   {name:'lidar',
-    reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);},
+    reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);},
     early:(tile,signal)=>lidar.load(tile.bounds,tile.origin,{signal:AbortSignal.any([signal,AbortSignal.timeout(45000)]),
       buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),groundHeight:tile.rawHeight}),
     async evidence(tile,signal,started) {tile.lidar=await (started ?? this.early(tile,signal));}},

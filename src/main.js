@@ -1,6 +1,7 @@
 // Boot: renderer, sky, kits, world, game and menus.
 import * as THREE from 'three';
-import {computeWorldOrigin,toGeo,toWorld,withinUsCoverage} from './data/geography.js';
+import {toGeo,toWorld,withinUsCoverage} from './data/geography.js';
+import {frameOf} from './data/frame.js';
 import {createSky,DEFAULT_HOUR,sunAt} from './render/sky.js';
 import {phaseOf,placeSeason,season,setSeason,SUMMER} from './render/season.js';
 import {createSun} from './render/sun.js';
@@ -47,7 +48,7 @@ const canvas=document.getElementById('scene');
 const view=createView(canvas,settings,tier);
 const {renderer,scene,camera}=view,time={value:0};
 
-let origin=null,place=null,state='start',startedAt=0,last=0,game=null,opened=0;
+let origin=null,home={x:0,z:0},place=null,state='start',startedAt=0,last=0,game=null,opened=0;
 const geoOf=(x,z)=>{const [lat,lon]=toGeo(x,z,origin);return {lat,lon};};
 const shell=createShell({
   settings:SETTINGS.map(s=>({...s,get:()=>settings[s.key]})),
@@ -208,7 +209,9 @@ game.ready.then(()=>{modelsReady=true;},error=>{console.error(error);modelsReady
 function open(next) {
   place=next;
   opened++;
-  origin=computeWorldOrigin(next.lat,next.lon,next.name);
+  // The frame is fixed on the Earth (data/frame.js): the address is home, not (0,0).
+  ({origin,home}=frameOf(next.lat,next.lon));
+  free.x=home.x;free.z=home.z;
   setAnchor(origin);
   view.air(regionAt(origin.centerLat,origin.centerLon));
   placeSeason(origin.centerLat,origin.centerLon,0);
@@ -219,7 +222,7 @@ function open(next) {
   game.setPaused(true);
   shell.loading(next,{night:sky.night,fov:settings.fov});
   game.waypoint.open(origin,next);
-  game.hud.openMap(origin);
+  game.hud.openMap(origin,home);
   life.reset();
   plants.resetFelled();
   document.title=`${next.name} | RebelSmith OpenWorld`;
@@ -235,18 +238,19 @@ function startPoint() {
   let best=null;
   for (const lane of world.network.lanes) {
     if (lane.from || lane.minor || lane.points.length<2) continue;
-    const i=Math.floor((lane.points.length-1)/2),a=lane.points[i],b=lane.points[i+1],d=Math.hypot(a[0],a[2])+(lane.rank>=8?120:0);
+    const i=Math.floor((lane.points.length-1)/2),a=lane.points[i],b=lane.points[i+1],d=Math.hypot(a[0]-home.x,a[2]-home.z)+(lane.rank>=8?120:0);
     if (Number.isFinite(a[1]) && (!best || d<best.d)) best={d,y:a[1],x:(a[0]+b[0])/2,z:(a[2]+b[2])/2,yaw:Math.atan2(b[0]-a[0],b[2]-a[2])};
   }
-  return best ?? {x:0,z:0,yaw:0};
+  return best ?? {x:home.x,z:home.z,yaw:0};
 }
 
 /** Where the player will stand, as soon as the ground about the address is certain. */
 let arriveAt=null;
 function findArrival() {
-  if (arriveAt || !world.tileAt(0,0)) return arriveAt;
-  for (const key of world.needed(0,0)) {
-    const [tx,tz]=key.split(',').map(Number),gap=Math.hypot(Math.max(tx*256,0,-(tx+1)*256),Math.max(tz*256,0,-(tz+1)*256));
+  const {x,z}=home;
+  if (arriveAt || !world.tileAt(x,z)) return arriveAt;
+  for (const key of world.needed(x,z)) {
+    const [tx,tz]=key.split(',').map(Number),gap=Math.hypot(Math.max(tx*256-x,0,x-(tx+1)*256),Math.max(tz*256-z,0,z-(tz+1)*256));
     if (gap<70 && !world.tiles.has(key) && !((world.failed.get(key)?.count ?? 0)>1)) return null;
   }
   const p=startPoint();
@@ -287,6 +291,7 @@ function resume() {
   shell.play();
   if (free.on) shell.arrival.cut();
   game.setPaused(false);
+  game.destruct.prepare(o=>view.warm(o));
   canvas.focus({preventScroll:true});
   game.grab();
 }
@@ -339,11 +344,11 @@ function warm(now) {
 function updateLoading(now) {
   warm(now);
   findArrival();
-  const need=world.needed(0,0),done=[...need].filter(k=>world.tiles.has(k)).length;
-  const far=horizon.needed(0,0,2400),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
+  const need=world.needed(home.x,home.z),done=[...need].filter(k=>world.tiles.has(k)).length;
+  const far=horizon.needed(home.x,home.z,2400),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
   const elapsed=(now-startedAt)/1000;
   const stuck=[...need].filter(k=>(world.failed.get(k)?.count ?? 0)>3).length;
-  const work=world.progress(0,0);
+  const work=world.progress(home.x,home.z);
   shell.progress({fraction:work.share*.75+(far.size?farDone/far.size:0)*.2+(modelsReady?.05:0),
     ground:{text:`${done} of ${need.size} tiles`,done:done>=need.size,busy:done<need.size},distance:{text:`${farDone} of ${far.size}`,done:farDone>=far.size,busy:farDone>0},
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
@@ -379,7 +384,7 @@ function step(now) {
     camera.updateMatrixWorld();
     game.fleet.update(camera,0,time.value);
   }
-  const at=free.on?free:state==='loading'?{x:0,y:0,z:0}:game.focus;
+  const at=free.on?free:state==='loading'?{x:home.x,y:0,z:home.z}:game.focus;
   if (state!=='start') {
     // A leap is not a speed.
     if (Math.hypot(at.x-px,at.z-pz)>60) vx=vz=0;
@@ -394,7 +399,7 @@ function step(now) {
     horizon.update(at.x,at.z,vx,vz);
     instancer.update(camera);
   }
-  if (shell.arrival.on && (state==='loading' || state==='settle') && !free.on) shell.arrival.draw(now,dt,{world,horizon,start:arriveAt,source:game.hud.map.source,settling:state==='settle'});
+  if (shell.arrival.on && (state==='loading' || state==='settle') && !free.on) shell.arrival.draw(now,dt,{world,horizon,home,start:arriveAt,source:game.hud.map.source,settling:state==='settle'});
   // A menu's own map needs the machine more than a still picture behind it does.
   frames++;
   if (state==='play' || state==='settle' || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null || yearTo!==null || yearWant!==null) || free.on) draw();
@@ -439,17 +444,19 @@ if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon
     const a=world.groundAt(x,z)?.y ?? 0,b=world.groundAt(u,v)?.y ?? a;
     Object.assign(free,{on:true,x,z,y:a+h,yaw:Math.atan2(x-u,z-v),pitch:Math.atan2(b+th-a-h,Math.hypot(u-x,v-z))});
   },
-  go(x,z,agl,headingDeg,pitchDeg) {Object.assign(free,{on:true,x,z,y:(world.groundAt(x,z)?.y ?? 0)+agl,yaw:-headingDeg*Math.PI/180,pitch:pitchDeg*Math.PI/180});},
+  // Hooks for tools take metres from the address (home), as they did when the address was (0,0).
+  get home() {return {...home};},
+  go(x,z,agl,headingDeg,pitchDeg) {x+=home.x;z+=home.z;Object.assign(free,{on:true,x,z,y:(world.groundAt(x,z)?.y ?? 0)+agl,yaw:-headingDeg*Math.PI/180,pitch:pitchDeg*Math.PI/180});},
   poses() {
     const lanes=world.network.lanes.filter(l=>!l.minor && !l.from && l.points.length>1).map(l=>{
       const i=Math.floor((l.points.length-1)/2),a=l.points[i],b=l.points[i+1];
-      return {l,x:(a[0]+b[0])/2,z:(a[2]+b[2])/2,h:Math.atan2(b[0]-a[0],-(b[2]-a[2]))*180/Math.PI,d:Math.hypot(a[0],a[2])};
+      return {l,x:(a[0]+b[0])/2-home.x,z:(a[2]+b[2])/2-home.z,h:Math.atan2(b[0]-a[0],-(b[2]-a[2]))*180/Math.PI,d:Math.hypot(a[0]-home.x,a[2]-home.z)};
     }).sort((a,b)=>a.d-b.d);
     const near=lanes.find(l=>/residential|living|unclassified/.test(l.l.cls)) ?? lanes[0],big=lanes.find(l=>/secondary|primary|tertiary|trunk/.test(l.l.cls));
     const pose=(p,agl=1.7)=>p && [p.x,p.z,agl,p.h,-3];
     return Object.fromEntries([['street',pose(near)],['avenue',pose(big,2.2)],['above',near && [near.x,near.z,60,near.h,-60]]].filter(([,v])=>v));
   },
-  geo:(x,z)=>toGeo(x,z,origin),
+  geo:(x,z)=>toGeo(x+home.x,z+home.z,origin),
   get state() {return state;},
   settled:()=>state==='play',
   stats:()=>({...world.stats(),latency:world.latency,props:instancer.stats(),patches:horizon.patches.size,patchFails:horizon.failed.size,patchError:horizon.lastError,

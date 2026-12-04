@@ -10,7 +10,8 @@ const out=await page.evaluate(async hour=>{
   r.game.setPaused(true);r.setHour(hour);
   for (let k=0;k<400 && r.game.world.solids.pending;k++) r.game.world.solids.update(0,0,true);
   for (const t of r.world.tiles.values()) for (const b of t.meta.buildings?.structures ?? []) {const a=(b.box[3]-b.box[0])*(b.box[5]-b.box[2]);if (b.material==='wood' && a>130 && a<420) houses.push(b);}
-  houses.sort((a,b)=>Math.hypot(a.centre[0],a.centre[2])-Math.hypot(b.centre[0],b.centre[2]));
+  const H=r.home ?? {x:0,z:0};
+  houses.sort((a,b)=>Math.hypot(a.centre[0]-H.x,a.centre[2]-H.z)-Math.hypot(b.centre[0]-H.x,b.centre[2]-H.z));
   const h=houses[0],eye=[h.centre[0]+20,0,h.centre[2]+18],look=[h.centre[0],h.base+2,h.centre[2]];
   eye[1]=D.ground(eye[0],eye[2])+12;
   const wait=()=>{gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);};

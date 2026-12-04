@@ -75,7 +75,7 @@ for (const name of picked) {
     if (page) await page.close();
     ({page,logs}=await openGame(session,P[s.place],{query:`quality=${arg('quality','balanced')}&radius=${arg('radius','320')}`}));
     await page.evaluate(`(${installDamage.toString()})()`);
-    await page.waitForFunction(()=>[-1,0].every(i=>[-1,0].every(j=>window.rebel.world.tileAt(i*256+128,j*256+128))),null,{timeout:200000,polling:500}).catch(()=>{});
+    await page.waitForFunction(()=>{const H=window.rebel.home ?? {x:0,z:0};return [-1,0].every(i=>[-1,0].every(j=>window.rebel.world.tileAt(H.x+i*256+128,H.z+j*256+128)));},null,{timeout:200000,polling:500}).catch(()=>{});
     at=s.place;page.worn=0;
     await page.evaluate(h=>{const r=window.rebel;r.game.setPaused(true);r.setHour(h);for (let k=0;k<600 && r.game.world.solids.pending;k++) r.game.world.solids.update(0,0,true);r.game.destruct.warm();},hour);
     await page.waitForTimeout(2500);

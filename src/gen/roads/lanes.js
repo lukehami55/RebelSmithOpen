@@ -30,6 +30,17 @@ export function settleLine(points,{field,padded,structures}={},deck=null) {
   return out;
 }
 
+// OSM turn:lanes words, as the link turns they allow.
+const TURN={left:'l',slight_left:'ls',sharp_left:'l',through:'s',right:'r',slight_right:'rs',sharp_right:'r',reverse:'u',merge_to_left:'s',merge_to_right:'s',none:'s'};
+const allows=(turns,turn)=>turns.some(t=>(TURN[t] ?? 's').includes(turn));
+/** A lane's surveyed turns (left to right in its direction of travel), where the survey counted as many lanes as it has. They hold
+ *  at the end of the mapped way only: where the same way carries on past a node, the lane goes on as it is. */
+function turnsOf(edge,dir,count,i) {
+  const list=edge.turns?.[dir==='f'?'forward':'backward'],node=dir==='f'?edge.b:edge.a;
+  if (list?.length!==count || edge.osm && node.edges.some(q=>q.edge!==edge && q.edge.osm===edge.osm)) return null;
+  return list[i];
+}
+
 export function buildLanes(network,controls,bounds,ground={}) {
   const {structures}=ground,onDeck=edge=>edge.bridge && structures?.has(edge)?edge:null,deckOf=new Map();
   const lanes=[],links=[];
@@ -57,7 +68,8 @@ export function buildLanes(network,controls,bounds,ground={}) {
       if (trimmed.length<2 || lengthOf(trimmed)<.6) continue;
       const group=list.map((offset,i)=>({id:`${edge.id}/${dir}${i}${starts?'':`~${k}`}`,points:settleLine(offWalls(easedLane(edge,trimmed,offset,dir,i,o0,(points,off)=>laneLine(edge,points,off,o0,dir==='b'),!edge.oneway && (edge.flareA || edge.flareB)?flareAt:null),edge),ground,onDeck(edge)),speed:edge.speed,width,cls:edge.cls,
         edge:edge.id,name:edge.name,index:i,count:list.length,level:edge.bridge?edge.level || 1:0,left:null,right:null,next:[],control:'none',stopAt:0,signal:null,
-        rank:edge.rank,minor:isMinor(edge),aadt:edge.aadt,counted:edge.counted,density:edge.density,rural:edge.rural,freeway:edge.freeway,link:edge.link,oneway:edge.oneway,service:edge.service || undefined}));
+        rank:edge.rank,minor:isMinor(edge),aadt:edge.aadt,counted:edge.counted,density:edge.density,rural:edge.rural,freeway:edge.freeway,link:edge.link,oneway:edge.oneway,service:edge.service || undefined,
+        ...(turnsOf(edge,dir,list.length,i)?{turns:turnsOf(edge,dir,list.length,i)}:{})}));
       group.forEach((lane,i)=>{
         lane.left=group[i-1]?.id ?? null;
         lane.right=group[i+1]?.id ?? null;
@@ -94,13 +106,14 @@ export function buildLanes(network,controls,bounds,ground={}) {
         const turn=reverse?'u':dot>.75?'s':cross>0?'r':'l';
         options.push({b,turn,ex,ez});
       }
-      const edges=new Set(options.map(o=>o.b.edge));
+      const edges=new Set(options.map(o=>o.b.edge)),told=a.turns && options.some(o=>allows(a.turns,o.turn));
       for (const target of edges) {
         const group=options.filter(o=>o.b.edge===target).sort((p,q)=>p.b.index-q.b.index);
         const {turn}=group[0];
-        // Lane 0 is nearest the centreline.
-        if (turn==='l' && a.index!==0) continue;
-        if (turn==='r' && a.index!==a.count-1) continue;
+        // Surveyed turn lanes say which lane goes where; else lane 0 (nearest the centreline) turns left and the last right.
+        if (told) {if (!allows(a.turns,turn) && !(turn==='u' && allows(a.turns,'l'))) continue;}
+        else if (turn==='l' && a.index!==0) continue;
+        else if (turn==='r' && a.index!==a.count-1) continue;
         // Straight on keeps its line: the lane that starts nearest to where this one ends.
         const aside=o=>Math.abs((o.b.points[0][0]-end[0])*-dz+(o.b.points[0][1]-end[1])*dx);
         const pickOne=turn==='l' || turn==='u'?group[0]:turn==='r'?group.at(-1):group.reduce((p,q)=>aside(q)<aside(p)-.2?q:p);

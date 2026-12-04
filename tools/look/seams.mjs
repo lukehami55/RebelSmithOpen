@@ -30,7 +30,7 @@ for (const [name,site] of Object.entries(picked)) {
     for (const f of result.faults) {
       if (shot>=Number(arg('worst','6')) || (seen.get(f.kind) ?? 0)>=2 || f.x===undefined) continue;
       seen.set(f.kind,(seen.get(f.kind) ?? 0)+1);
-      await page.evaluate(([x,z,along])=>window.rebel.go(x+(along?9:-14),z+16,16,along?-30:35,-38),[f.x,f.z,f.axis==='x']);
+      await page.evaluate(([x,z,along])=>{const H=window.rebel.home ?? {x:0,z:0};window.rebel.go(x-H.x+(along?9:-14),z-H.z+16,16,along?-30:35,-38);},[f.x,f.z,f.axis==='x']);
       await page.waitForTimeout(1100);
       await page.screenshot({path:resolve(out,`${name}-seam${shot++}-${f.kind.replace(/[^a-z0-9-]/gi,'_')}.png`)});
     }

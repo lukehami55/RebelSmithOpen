@@ -103,6 +103,16 @@ function nearestCrossing(vectors,p,radius) {
   return best;
 }
 
+const ARROW={left:'l',sharp_left:'l',slight_left:'l',through:'s',right:'r',sharp_right:'r',slight_right:'r'};
+/** Arrows of the lanes entering a node at `arm`, as the survey gives them ('l','s','r' and their mixes), or null. */
+function surveyedArrows(edge,arm,count) {
+  const list=edge.turns?.[arm.end==='b'?'forward':'backward'];
+  if (list?.length!==count || edge.osm && edge[arm.end].edges.some(q=>q.edge!==edge && q.edge.osm===edge.osm)) return null;
+  const out=list.map(t=>{const k=[...new Set(t.map(w=>ARROW[w]).filter(Boolean))].sort((a,b)=>'lsr'.indexOf(a)-'lsr'.indexOf(b)).join('');return k || null;});
+  // Every lane straight on says nothing worth painting.
+  return out.some(k=>k && k!=='s')?out:null;
+}
+
 export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures=null,imagery=null) {
   const paint=new Paint(bounds,field),paved=structures?.paved ?? (()=>false);
   // Nothing is painted where the pavement gave way to something else.
@@ -149,7 +159,15 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
         const p=at(arm.trim+d);
         arrow(paint,[p.x,p.z],-p.dx,-p.dz,'l');
       }
-      if (arm.control==='signal' && entering.length>1 && edge.length>arm.trim+40) {
+      // Surveyed turn lanes (OSM turn:lanes, at the end of the mapped way) paint what each lane may do; else a signal's usual arrows.
+      const told=surveyedArrows(edge,arm,entering.length);
+      if (told && edge.length>arm.trim+30) {
+        for (const d of edge.length>arm.trim+60?[12,30]:[12]) entering.forEach((r,i)=>{
+          if (!told[i]) return;
+          const p=at(arm.trim+d);
+          arrow(paint,[p.x-p.dz*r,p.z+p.dx*r],-p.dx,-p.dz,told[i]);
+        });
+      } else if (arm.control==='signal' && entering.length>1 && edge.length>arm.trim+40) {
         for (const d of [12,30]) entering.forEach((r,i)=>{
           const p=at(arm.trim+d);
           const turns=i===0 && !edge.centre?(entering.length>2 || edge.oneway?'l':'ls'):i===entering.length-1?'sr':'s';

@@ -1,23 +1,20 @@
-// What surveys say of a street beyond its line: lanes, widths, sidewalks (OpenStreetMap, by way, ODbL like the rest of the map)
-// and traffic (FHWA HPMS, public domain). Both are extras: one map tile (z14) is asked once for every worker and every visit, and what
-// has not answered within PATIENCE is unknown, never "no lanes". A street takes its facts from one tile only, its home: the tile under
-// the middle of the stretch it is read from, so every tile that holds the street knows the same of it.
-import {agreedPhoto,locked} from './imagery-store.js';
+// What surveys say of a street beyond its line: lanes, turn lanes, widths, walks, bike lanes, parking, crossings (OpenStreetMap, by way,
+// ODbL like the rest of the map) and traffic, medians, shoulders (FHWA HPMS 2024, public domain, matched to OSM ways offline).
+// Read from our own static files (assets/roads/<version>/, built by tools/roads): one file per z7 shard, read by byte ranges,
+// one z13 bucket at a time. The files never change, so every visit and every worker reads the same facts: nothing arrives late.
+// A street takes its facts from one bucket only, its home: the bucket under the middle of the stretch it is read from.
 import {sharedRead} from './requests.js';
 import {latLonToTileXY} from './upstream-geo.js';
 import {toGeo,toWorld} from './geography.js';
 import {Keep} from './keep.js';
 import {netFetch,RANK,tileGeo} from './net.js';
-import {lengthOf,pointAt,project} from '../core/line.js';
+import {lengthOf,pointAt} from '../core/line.js';
 
-const OSM='https://services6.arcgis.com/Do88DoK2xjTUCXd1/arcgis/rest/services/OSM_NA_Highways/FeatureServer/0/query';
-const HPMS='https://services.arcgis.com/xOi1kZaI0eWDREZv/arcgis/rest/services/HPMS_National_2024_FullJoin_FHWA/FeatureServer/0/query';
-// A tile waits longer for its photographs than for these (measured: facts never the last source a tile waited for), so a short limit
-// bought no time and only made the same street come out with other lanes on another visit. Once sent, an answer is seen through and kept.
-const Z=14,PATIENCE={osm:9000,hpms:11000},REST=60000,PAD=.0008;
-const STREETS="highway IN ('motorway','motorway_link','trunk','trunk_link','primary','primary_link','secondary','secondary_link','tertiary','tertiary_link','unclassified','residential','living_street','service','busway')";
-const OSM_FIELDS='osm_id2,lanes,lanes_forward,lanes_backward,width,sidewalk,cycleway,surface';
-const HPMS_FIELDS='F_SYSTEM,FACILITY_TYPE,THROUGH_LANES,DIR_THROUGH_LANES,PEAK_PARKING,LANE_WIDTH,MEDIAN_TYPE,MEDIAN_WIDTH,SHOULDER_WIDTH_R,SHOULDER_WIDTH_L,TURN_LANES_R,TURN_LANES_L,AADT,DIR_FACTOR,SPEED_LIMIT';
+const VERSION='v1',Z=13,SZ=7,SIDE=1<<(Z-SZ);
+let assets=null;
+/** The app's assets/ directory, as the workers are told it (world/kits.js). */
+export const roadFactsAssets=base=>{assets=base;};
+const base=()=>new URL(`roads/${VERSION}/`,assets ?? new URL('/assets/',globalThis.location?.href ?? 'http://localhost/')).href;
 
 const count=v=>{const m=String(v ?? '').match(/^\s*(\d+)/);const n=m?Number(m[1]):NaN;return n>=1 && n<=12?n:undefined;};
 /** Metres from an OSM width ("12", "12 m", "40'", "40 ft"). */
@@ -27,65 +24,62 @@ export function metres(v) {
   const m=/'|ft|feet/.test(s)?n*.3048:n;
   return m>1.5 && m<60?m:undefined;
 }
-/** One OSM row: {lanes,fwd,back,width,sidewalk,cycleway,surface}. */
-export function osmFacts(a) {
-  const out={};
-  const put=(k,v)=>{if (v!==undefined && v!==null && v!=='') out[k]=v;};
-  put('lanes',count(a.lanes));put('fwd',count(a.lanes_forward));put('back',count(a.lanes_backward));put('width',metres(a.width));
-  put('sidewalk',a.sidewalk);put('cycleway',a.cycleway);put('surface',a.surface);
+/** "left|through;right|" -> [['left'],['through','right'],['none']], left to right. */
+export function turnsOf(v) {
+  if (v==null || v==='') return undefined;
+  return String(v).split('|').map(l=>l.split(';').map(t=>t.trim() || 'none'));
+}
+const SIDE_KEYS=['left','right'];
+/** [left,right] of a side-tagged key (sidewalk, cycleway, parking...), each undefined where silent. */
+export function sidesOf(tags,key,{oneway=false,plain=true}={}) {
+  const both=tags[`${key}:both`],all=plain?tags[key]:undefined,out=[undefined,undefined];
+  if (all==='both') out.fill('yes');
+  else if (all==='left' || all==='right') {out[all==='left'?0:1]='yes';out[all==='left'?1:0]='no';}
+  else if (all==='none' || all==='no') out.fill('no');
+  else if (all!==undefined) {if (oneway && key==='cycleway' && /^opposite/.test(all)) out[0]=all;else out.fill(all);}
+  if (both!==undefined) out.fill(both);
+  SIDE_KEYS.forEach((s,i)=>{const v=tags[`${key}:${s}`];if (v!==undefined) out[i]=v;});
   return out;
 }
-/** One HPMS row, in world metres. FACILITY_TYPE: 1 one-way, 2 two-way, 4 ramp, 6 the other direction of a divided road. */
-export function hpmsLine(f,origin) {
-  const a=f.attributes,paths=f.geometry?.paths ?? [];
-  const ft=a.FACILITY_TYPE,lanes=a.THROUGH_LANES>0?a.THROUGH_LANES:undefined,aadt=a.AADT>0?a.AADT:undefined,ft2=ft===2;
-  if (!lanes && !aadt) return null;
-  const ft_=x=>x>0?x*.3048:undefined;
-  return {lines:paths.map(p=>p.map(([lon,lat])=>toWorld(lat,lon,origin))).filter(p=>p.length>1),fsys:a.F_SYSTEM,ft,lanes,dirLanes:a.DIR_THROUGH_LANES>0?a.DIR_THROUGH_LANES:undefined,
-    aadt,dir:a.DIR_FACTOR>0?a.DIR_FACTOR/100:ft2?.5:1,laneWidth:ft_(a.LANE_WIDTH),shoulderR:ft_(a.SHOULDER_WIDTH_R),shoulderL:ft_(a.SHOULDER_WIDTH_L),
-    median:a.MEDIAN_TYPE>0?a.MEDIAN_TYPE:undefined,medianWidth:ft_(a.MEDIAN_WIDTH),turnL:a.TURN_LANES_L,turnR:a.TURN_LANES_R,parking:a.PEAK_PARKING,speed:a.SPEED_LIMIT>0?a.SPEED_LIMIT*.44704:undefined};
+/** Parking each side: undefined (silent), 'no', or how cars stand ('parallel'|'diagonal'|'perpendicular'). Both tagging schemes. */
+export function parkingOf(tags) {
+  return SIDE_KEYS.map(s=>{
+    const v=tags[`parking:${s}`] ?? tags['parking:both'],o=tags[`parking:${s}:orientation`] ?? tags['parking:both:orientation'];
+    if (v!==undefined) return /^(no|separate)$/.test(v)?'no':/^(lane|street_side|on_kerb|half_on_kerb|shoulder|yes)$/.test(v)?o ?? 'parallel':undefined;
+    const old=tags[`parking:lane:${s}`] ?? tags['parking:lane:both'];
+    if (old===undefined) return undefined;
+    return /^(no|no_parking|no_stopping|fire_lane|separate)$/.test(old)?'no':/^(parallel|diagonal|perpendicular)$/.test(old)?old:/marked|yes/.test(old)?'parallel':undefined;
+  });
 }
-
-// Functional system HPMS gives each class of mapped street, give or take one.
-const SYSTEM={motorway:[1,2],trunk:[1,3],primary:[2,4],secondary:[3,5],tertiary:[4,6],unclassified:[5,7],residential:[6,7],living_street:[7,7]};
-/** The HPMS section that a mapped piece of street lies on, or null. Sections are a tenth of a mile or less: each point of the
- *  piece finds its own, and the piece takes what most of them say. */
-const CELL=64;
-/** Sections in cells of the ground, so a point asks only those near it. */
-export function binLines(lines) {
-  const bins=new Map();
-  for (const h of lines) for (const line of h.lines) for (let i=1;i<line.length;i++) {
-    const [ax,az]=line[i-1],[bx,bz]=line[i];
-    for (let j=Math.floor((Math.min(az,bz)-40)/CELL);j<=Math.floor((Math.max(az,bz)+40)/CELL);j++) for (let k=Math.floor((Math.min(ax,bx)-40)/CELL);k<=Math.floor((Math.max(ax,bx)+40)/CELL);k++) {
-      const key=k+','+j,list=bins.get(key);
-      if (!list) bins.set(key,new Set([h]));else list.add(h);
-    }
-  }
-  return (x,z)=>bins.get(Math.floor(x/CELL)+','+Math.floor(z/CELL)) ?? [];
+/** One way's OSM tags (raw keys) -> facts. */
+export function osmFacts(t) {
+  const out={};
+  const put=(k,v)=>{if (v!==undefined && v!==null && v!=='') out[k]=v;};
+  const oneway=/^(yes|1|true|-1)$/.test(t.oneway ?? '') || t.junction==='roundabout' || t.highway==='motorway';
+  put('lanes',count(t.lanes));put('fwd',count(t['lanes:forward']));put('back',count(t['lanes:backward']));put('both',count(t['lanes:both_ways']));
+  put('width',metres(t.width) ?? metres(t.est_width));put('surface',t.surface);
+  const tf=turnsOf(t['turn:lanes:forward'] ?? (oneway?t['turn:lanes']:undefined)),tb=turnsOf(t['turn:lanes:backward']),tc=turnsOf(t['turn:lanes:both_ways']);
+  if (tf || tb || tc) out.turns={forward:tf,backward:tb,both:tc};
+  const pf=t['placement:forward'] ?? (oneway?t.placement:undefined);
+  if (pf) out.placement=pf;
+  const walk=sidesOf(t,'sidewalk'),bike=sidesOf(t,'cycleway',{oneway}),park=parkingOf(t);
+  if (walk.some(v=>v!==undefined)) {out.walks=walk;put('sidewalk',t.sidewalk ?? t['sidewalk:both'] ?? (walk[0]===walk[1]?walk[0]:walk.map(v=>v ?? '?').join('/')));}
+  if (bike.some(v=>v!==undefined)) {out.bikes=bike;put('cycleway',t.cycleway ?? t['cycleway:both'] ?? t['cycleway:right'] ?? t['cycleway:left']);}
+  if (park.some(v=>v!==undefined)) out.parking=park;
+  const sh=sidesOf(t,'shoulder');
+  if (sh.some(v=>v!==undefined)) out.shoulders=sh;
+  if (t.divider) put('divider',t.divider);
+  if (t.lane_markings==='no') out.unmarked=true;
+  const kmh=String(t.maxspeed ?? '').match(/^(\d+)\s*(mph)?/);
+  if (kmh) put('speed',Number(kmh[1])*(kmh[2]?.44704:1/3.6));
+  return out;
 }
-export function conflate(road,lines,near=null) {
-  const sys=SYSTEM[road.cls];
-  if (!lines?.length || !sys) return null;
-  const read=road.read ?? road.points,len=lengthOf(read);
-  if (len<4) return null;
-  const votes=new Map(),at=[.2,.35,.5,.65,.8].map(t=>pointAt(read,len*t));
-  for (const p of at) {
-    let best=null;
-    for (const h of near?near(p.x,p.z):lines) {
-      // A ramp is a ramp; a carriageway of a divided road may be read from the line between the two.
-      if ((h.ft===4)!==Boolean(road.link) || !road.link && (h.fsys<sys[0]-1 || h.fsys>sys[1]+1)) continue;
-      const reach=road.oneway && h.ft===2?32:10;
-      for (const line of h.lines) {
-        const q=project(line,p.x,p.z);
-        if (!q || q.distance>reach || Math.abs(q.dx*p.dx+q.dz*p.dz)<.9) continue;
-        const d=q.distance+(h.fsys<sys[0] || h.fsys>sys[1]?8:0);
-        if (!best || d<best.d) best={d,h};
-      }
-    }
-    if (best) {const k=`${best.h.lanes}|${best.h.aadt}`;votes.set(k,{h:best.h,n:(votes.get(k)?.n ?? 0)+1});}
-  }
-  const top=[...votes.values()].sort((a,b)=>b.n-a.n)[0];
-  return top && top.n>=3?top.h:null;
+const HPMS_FIELDS=['f','ft','L','dl','lw','mt','mw','st','sr','sl','tl','tr','pk','a','df','sp','ac','bs'];
+/** One HPMS row as the files keep it -> the record the reconcilers read. FACILITY_TYPE: 1 one-way, 2 two-way, 4 ramp, 6 the other direction. */
+export function hpmsOf(row) {
+  const a=Object.fromEntries(HPMS_FIELDS.map((k,i)=>[k,row[i] ?? undefined]));
+  return {fsys:a.f,ft:a.ft,lanes:a.L,dirLanes:a.dl,aadt:a.a,dir:a.df?a.df/100:a.ft===2?.5:1,laneWidth:a.lw,shoulderType:a.st,shoulderR:a.sr,shoulderL:a.sl,
+    median:a.mt,medianWidth:a.mw,turnL:a.tl,turnR:a.tr,parking:a.pk,speed:a.sp?a.sp*.44704:undefined,access:a.ac,structure:a.bs};
 }
 
 /** Vehicles a day over all the lanes of one mapped piece; undefined where unknown. */
@@ -95,72 +89,121 @@ export function aadtOf(road,h) {
   return Math.round(road.oneway && h.ft===2?h.aadt*h.dir:h.aadt);
 }
 
-const failed=new Map();
-async function patient(service,signal,work) {
-  if (performance.now()-(failed.get(service) ?? -REST)<REST) throw new Error(`${service} is resting`);
-  const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]),limit=PATIENCE[service];
-  let timer=null;
-  const late=()=>controller.abort(new DOMException('No answer in time','TimeoutError')),sent=()=>{timer??=setTimeout(late,limit);};
-  try {return await work(until,sent);} catch (error) {
-    if (!signal.aborted) failed.set(service,performance.now());
-    throw error;
-  } finally {clearTimeout(timer);}
+/** Bucket JSON -> {ways:Map(id->{tags,hpms}), nodes:[{lat,lon,tags}], islands:[{tags,ring:[[lat,lon]...]}]}. */
+export function decodeBucket(body,x,y) {
+  const [west,,,north]=tileGeo(Z,x,y),geo=([dx,dy])=>[north-dy/1e6,west+dx/1e6];
+  const ways=new Map(),hpms=body.h.map(hpmsOf);
+  let id=0;
+  for (const [d,o,h] of body.w) {
+    id+=d;
+    ways.set(id,{tags:body.o[o],hpms:h===-1?null:typeof h==='number'?hpms[h]:h.map(([x0,y0,x1,y1,k])=>({a:geo([x0,y0]),b:geo([x1,y1]),h:hpms[k]}))});
+  }
+  const nodes=[];
+  for (let i=0,px=0,py=0;i<body.n.length;i+=3) {px+=body.n[i];py+=body.n[i+1];nodes.push({at:geo([px,py]),tags:body.o[body.n[i+2]]});}
+  const islands=body.i.map(([o,r])=>{
+    const ring=[];
+    for (let i=0,px=0,py=0;i<r.length;i+=2) {px=i?px+r[i]:r[0];py=i?py+r[i+1]:r[1];ring.push(geo([px,py]));}
+    return {tags:body.o[o],ring};
+  });
+  return {ways,nodes,islands};
 }
+/** The section of a way that crosses several: the run whose chord passes nearest the point. */
+export function runAt(runs,lat,lon) {
+  const k=Math.cos(lat*Math.PI/180);
+  let best=null,bd=Infinity;
+  for (const r of runs) {
+    const ax=(r.a[1]-lon)*k,az=r.a[0]-lat,bx=(r.b[1]-lon)*k,bz=r.b[0]-lat,dx=bx-ax,dz=bz-az,l=dx*dx+dz*dz;
+    const t=l>0?Math.max(0,Math.min(1,-(ax*dx+az*dz)/l)):0,d=Math.hypot(ax+dx*t,az+dz*t);
+    if (d<bd-1e-12) {bd=d;best=r.h;}
+  }
+  return best;
+}
+
+async function gunzip(buffer) {
+  const stream=new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return JSON.parse(await new Response(stream).text());
+}
+const EMPTY={ways:new Map(),nodes:[],islands:[],weight:64};
 
 export class RoadFacts {
   constructor() {
     this.pending=new Map();
-    this.held=new Keep('road facts',{bytes:4e6,of:v=>v?.weight ?? 16});
+    this.held=new Keep('road facts',{bytes:6e6,of:v=>v?.weight ?? 16});
+    this.rows=new Map();
+    this.list=null;
   }
-  /** Facts of one z14 map tile: {osm:Map(wayId->facts)|null, hpms:[raw rows]|null}, each null where unknown. */
-  tile(x,y,signal) {
+  async range(url,from,length,signal,geo) {
+    const r=await netFetch(url,{signal,geo,rank:RANK.streets,limit:20000,keep:true,whole:true,headers:{range:`bytes=${from}-${from+length-1}`}});
+    if (r.status!==206 && r.status!==200) throw new Error(`road facts HTTP ${r.status}`);
+    const b=await r.arrayBuffer();
+    // A server that ignores ranges sends the whole file.
+    return r.status===200 && b.byteLength>length?b.slice(from,from+length):b;
+  }
+  shards(signal) {
+    return this.list ??= netFetch(base()+'manifest.json',{signal,rank:RANK.streets,limit:20000,keep:true,whole:true}).then(async r=>{
+      if (!r.ok) throw new Error(`road facts manifest HTTP ${r.status}`);
+      return new Set((await r.json()).shards);
+    }).catch(error=>{this.list=null;throw error;});
+  }
+  /** One z13 bucket: {ways, nodes, islands}; empty where the survey holds nothing (outside the country). Throws when unknown. */
+  bucket(x,y,signal) {
     const key=`${x},${y}`;
     if (this.held.has(key)) return this.held.get(key);
-    return sharedRead(this.pending,key,signal,shared=>locked(`facts:${key}`,shared,async()=>{
-      const [w,s,e,n]=tileGeo(Z,x,y),geo=[w,s,e,n];
-      const ask=(service,url,fields,where,extra)=>agreedPhoto(`facts-${service},${Z},${x},${y}`,()=>patient(service,shared,async(until,sent)=>{
-        const q=new URLSearchParams({f:'json',where,outFields:fields,geometry:[w-PAD,s-PAD,e+PAD,n+PAD].map(v=>v.toFixed(6)).join(),geometryType:'esriGeometryEnvelope',inSR:'4326',outSR:'4326',
-          spatialRel:'esriSpatialRelIntersects',resultRecordCount:'4000',...extra});
-        const r=await netFetch(`${url}?${q}`,{signal:until,geo,rank:RANK.points,limit:PATIENCE[service]+400,keep:true,whole:true,elsewhere:true,sent});
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const text=await r.text(),body=JSON.parse(text);
-        if (body.error || !Array.isArray(body.features)) throw new Error(body.error?.message ?? 'no features');
-        return new Blob([text],{type:'application/json'});
-      }),shared,()=>true);
-      const [osm,hpms]=await Promise.all([
-        ask('osm',OSM,OSM_FIELDS,`(lanes IS NOT NULL OR lanes_forward IS NOT NULL OR width IS NOT NULL OR sidewalk IS NOT NULL OR cycleway IS NOT NULL) AND ${STREETS}`,{returnGeometry:'false'}),
-        ask('hpms',HPMS,HPMS_FIELDS,'THROUGH_LANES>0 OR AADT>0',{returnGeometry:'true',geometryPrecision:'6',maxAllowableOffset:'0.00001'})]);
-      const read=async b=>b?JSON.parse(await b.text()).features:null;
-      const [o,h]=await Promise.all([read(osm),read(hpms)]);
-      const out={osm:o && new Map(o.map(f=>[Number(f.attributes.osm_id2),osmFacts(f.attributes)])),hpms:h,weight:(osm?.size ?? 0)+(hpms?.size ?? 0)+64};
+    return sharedRead(this.pending,key,signal,async shared=>{
+      const sx=x>>(Z-SZ),sy=y>>(Z-SZ),name=`${sx}-${sy}`,url=`${base()}${SZ}-${name}.rfx`,geo=tileGeo(Z,x,y);
+      let out=EMPTY;
+      if ((await this.shards(shared)).has(name)) {
+        const rowKey=`${name}:${y%SIDE}`;
+        let row=this.rows.get(rowKey);
+        if (!row) {
+          row=this.range(url,8+(y%SIDE)*SIDE*8,SIDE*8,shared,geo).then(b=>new Uint32Array(b));
+          this.rows.set(rowKey,row);
+          row.catch(()=>this.rows.delete(rowKey));
+        }
+        const index=await row,at=index[(x%SIDE)*2],length=index[(x%SIDE)*2+1];
+        if (length) {
+          const body=await gunzip(await this.range(url,at,length,shared,geo));
+          out={...decodeBucket(body,x,y),weight:length*6+64};
+        }
+      }
       this.held.set(key,out);
       return out;
-    }));
+    });
   }
-  /** Settles the map tiles over [west,south,east,north] ahead of need (scouts). */
+  /** Settles the buckets over [west,south,east,north] ahead of need (scouts). */
   ahead([w,s,e,n],signal) {
     const [x0,y0]=latLonToTileXY(n,w,Z),[x1,y1]=latLonToTileXY(s,e,Z),jobs=[];
-    for (let y=y0;y<=y1;y++) for (let x=x0;x<=x1;x++) jobs.push(Promise.resolve(this.tile(x,y,signal)).catch(()=>null));
+    for (let y=y0;y<=y1;y++) for (let x=x0;x<=x1;x++) jobs.push(Promise.resolve(this.bucket(x,y,signal)).catch(()=>null));
     return Promise.all(jobs);
   }
-  /** Gives every road piece `facts` ({...osm, hpms}) or null; asked of each piece's home tile. */
+  /** Surveyed points and islands over [west,south,east,north], in world metres: {nodes:[{x,z,tags}], islands:[{tags,outer}]}. */
+  async points([w,s,e,n],origin,signal) {
+    const [x0,y0]=latLonToTileXY(n,w,Z),[x1,y1]=latLonToTileXY(s,e,Z),nodes=[],islands=[],seen=new Set();
+    for (let y=y0;y<=y1;y++) for (let x=x0;x<=x1;x++) {
+      const b=await this.bucket(x,y,signal);
+      for (const p of b.nodes) if (p.at[0]>=s && p.at[0]<=n && p.at[1]>=w && p.at[1]<=e) {const [px,pz]=toWorld(p.at[0],p.at[1],origin);nodes.push({x:px,z:pz,tags:p.tags});}
+      for (const i of b.islands) {
+        const k=i.ring.map(String).join();
+        if (seen.has(k) || !i.ring.some(([la,lo])=>la>=s && la<=n && lo>=w && lo<=e)) continue;
+        seen.add(k);islands.push({tags:i.tags,outer:i.ring.map(([la,lo])=>toWorld(la,lo,origin))});
+      }
+    }
+    return {nodes,islands};
+  }
+  /** Gives every road piece `facts` (see osmFacts, plus tags, hpms, known) or null; asked of each piece's home bucket. Throws when unknown. */
   async join(roads,origin,signal) {
     const homes=new Map();
     for (const r of roads) {
       if (r.cls==='track' || r.service==='driveway' || r.service==='parking_aisle') continue;
       const read=r.read ?? r.points,p=pointAt(read,lengthOf(read)/2),[lat,lon]=toGeo(p.x,p.z,origin),[x,y]=latLonToTileXY(lat,lon,Z),key=`${x},${y}`;
       if (!homes.has(key)) homes.set(key,{x,y,roads:[]});
-      homes.get(key).roads.push(r);
+      homes.get(key).roads.push({r,lat,lon});
     }
     await Promise.all([...homes.values()].map(async ({x,y,roads:list})=>{
-      const t=await Promise.resolve(this.tile(x,y,signal)).catch(error=>{signal.throwIfAborted();return null;});
-      // Sections in metres, worked out once per tile and place.
-      const place=origin.centerLat+','+origin.centerLon;
-      let held=t?.hpms && t.place===place?t.held:null;
-      if (t?.hpms && !held) {const lines=t.hpms.map(f=>hpmsLine(f,origin)).filter(Boolean);Object.assign(t,{place,held:held={lines,near:binLines(lines)}});}
-      for (const r of list) {
-        const osm=t?.osm?.get(r.osm),h=t?.hpms?conflate(r,held.lines,held.near):null;
-        r.facts=t?.osm || t?.hpms?{...(osm ?? {}),known:{osm:Boolean(t.osm),hpms:Boolean(t.hpms)},hpms:h}:null;
+      const b=await this.bucket(x,y,signal);
+      for (const {r,lat,lon} of list) {
+        const way=r.osm?b.ways.get(r.osm):null,h=Array.isArray(way?.hpms)?runAt(way.hpms,lat,lon):way?.hpms ?? null;
+        r.facts={...(way?osmFacts(way.tags):{}),tags:way?.tags ?? {},known:{osm:true,hpms:true},hpms:h};
         if (h) r.aadt=aadtOf(r,h);
       }
     }));

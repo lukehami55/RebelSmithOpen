@@ -1,7 +1,7 @@
 // Runs inside the page (window.rebel): everything that differs across the edge between two tiles.
 export async function seamPage({radius=500,horizon=false}={}) {
   const r=window.rebel,w=r.world,T=r.THREE,faults=[],counts={},add=(kind,size,f={})=>{counts[kind]=Math.round(((counts[kind] ?? 0)+size)*10)/10;faults.push({kind,size:Math.round(size*10)/10,...f});};
-  const tiles=[...w.tiles.values()].filter(t=>Math.hypot((t.bounds[0]+t.bounds[2])/2,(t.bounds[1]+t.bounds[3])/2)<radius+180);
+  const home=r.home ?? {x:0,z:0},tiles=[...w.tiles.values()].filter(t=>Math.hypot((t.bounds[0]+t.bounds[2])/2-home.x,(t.bounds[1]+t.bounds[3])/2-home.z)<radius+180);
   // 1. Decisions: one value per feature, whichever tile made it.
   const made=new Map();
   for (const t of tiles) for (const [id,value] of Object.entries(t.meta.decisions ?? {})) {
@@ -112,7 +112,7 @@ export async function seamPage({radius=500,horizon=false}={}) {
       return buf.slice();
     };
     for (const t of tiles) {
-      if (Math.hypot((t.bounds[0]+t.bounds[2])/2,(t.bounds[1]+t.bounds[3])/2)>radius) continue;
+      if (Math.hypot((t.bounds[0]+t.bounds[2])/2-home.x,(t.bounds[1]+t.bounds[3])/2-home.z)>radius) continue;
       const near=draw(t),shown=[];
       for (const q of w.tiles.values()) if (q.group.visible) {q.group.visible=false;shown.push(q.group);}
             const cover=r.horizon.cover.slice();

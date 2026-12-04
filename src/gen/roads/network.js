@@ -7,7 +7,7 @@ import {fixedOf} from '../../core/fixed.js';
 import {fitRoundabouts} from '../streetscape/roundabouts.js';
 import {alignGores,planTapers} from './gores.js';
 import {wallRoom} from './walls.js';
-import {surveyedLanes} from './lane-count.js';
+import {medianOf,surveyedLanes} from './lane-count.js';
 import {alignRuns} from './runs.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
@@ -76,16 +76,21 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   const measured=service==='parking_aisle'?null:measureHalfWidth(edge.points,imagery,min,max,beside?.blocked);
   const freewayish=cls==='motorway' || cls==='trunk' && !link && (edge.facts?.hpms?.fsys ?? 9)<=2;
   let surveyed=isMinor(edge) || cls==='living_street'?null:surveyedLanes(edge);
+  const sides=sidesOfEdge(edge),h=edge.facts?.hpms,mapped=edge.width ?? edge.facts?.width;
+  // A median the inventory knows on a street mapped as one line (a divided street is mapped as two).
+  const middle=!oneway && !beside?.gap && !surveyed?.centre?medianOf(h):null;
   if (surveyed) {
     // The survey says how many lanes; the photograph only how much lies beside them.
-    const [f,b]=surveyed.lanes,W=laneOf(edge,freewayish),bike=/lane|track/.test(edge.facts?.cycleway ?? '')?1.8:0;
-    let need=oneway?(f*W+(freewayish?3.4:1.1))/2+bike/2:Math.max(f,b)*W+(surveyed.centre?1.8:0)+.35+bike;
-    const read=edge.width?edge.width/2:measured?Math.round(measured*2)/2:null;
-    // The inventory counts through lanes only: an arterial a lane wider than them, with no parking, turns in its middle.
-    if (surveyed.source==='hpms' && !oneway && RANK[cls]>=5 && read!=null && read-need>=1.6 && !edge.facts?.hpms?.parking) {surveyed={...surveyed,centre:true};need+=1.8;}
-    half=read!=null?Math.max(need,Math.min(read,need+(oneway?1.4:2.6))):need+(oneway?0:RANK[cls]>=5?(edge.facts?.hpms?.parking?2.4:.6):cls==='residential'?2.2:.9);
+    const [f,b]=surveyed.lanes,W=laneOf(edge,freewayish),bike=sides.bikes.some(v=>/lane|track/.test(v ?? ''))?1.8:0;
+    const shoulder=freewayish && h?.shoulderR!=null?Math.max(1,Math.min(6,(h.shoulderR ?? 0)+(h.shoulderL ?? 0))):3.4;
+    let need=oneway?(f*W+(freewayish?shoulder:1.1))/2+bike/2:Math.max(f,b)*W+(surveyed.centre?1.8:0)+(middle?.width ?? 0)/2+.35+bike;
+    const read=mapped?mapped/2:measured?Math.round(measured*2)/2:null,parked=sides.parking.some(v=>v && v!=='no');
+    // The inventory counts through lanes only: an arterial a lane wider than them, with no parking, turns in its middle (unless it says what turns).
+    if (surveyed.source==='hpms' && !surveyed.centreKnown && !oneway && RANK[cls]>=5 && read!=null && read-need>=1.6 && !parked) {surveyed={...surveyed,centre:true};need+=1.8;}
+    else if (surveyed.centre && surveyed.source==='hpms') need+=1.8;
+    half=read!=null?Math.max(need,Math.min(read,need+(oneway?1.4:2.6))):need+(oneway?0:parked?2.4:sides.parking.every(v=>v==='no')?.6:RANK[cls]>=5?.6:cls==='residential'?2.2:.9);
     max=Math.max(max,half);
-  } else if (edge.width) half=Math.max(min,Math.min(max,edge.width/2));
+  } else if (mapped) half=Math.max(min,Math.min(max,mapped/2));
   // Snap to half metres so one street keeps one width from block to block.
   else if (measured) half=Math.max(min,Math.min(max,Math.round(measured*2)/2));
   // A carriageway never reaches past the middle of its median.
@@ -113,23 +118,37 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     lanes=surveyed.lanes.slice();
     const W=laneOf(edge,freewayish);
     // Where walls or a median leave less room than the count needs, as many lanes as a car fits in (2.75 m) are kept.
+    const gap=(middle?.width ?? 0)/2;
     if (oneway) lanes[0]=Math.min(lanes[0],Math.max(1,Math.floor((half*2-(freeway?3.4:1.1))/2.9)));
     else {
-      const fit=Math.max(1,Math.floor((half-.35-(surveyed.centre?1.4:0))/3.05));
+      const fit=Math.max(1,Math.floor((half-.35-gap-(surveyed.centre?1.4:0))/3.05));
       lanes=lanes.map(n=>Math.min(n,fit));
     }
     if (oneway) {width=Math.min(W,(half*2-(freeway?3.4:1.1))/lanes[0])-.15;centre=0;}
     else {
-      centre=surveyed.centre?Math.min(3.6,Math.max(2.8,(half-.35-Math.max(...lanes)*W)*2)):0;
-      width=Math.min(W,(half-.35-centre/2)/Math.max(...lanes))-.3;
+      centre=surveyed.centre?Math.min(3.6,Math.max(2.8,(half-.35-gap-Math.max(...lanes)*W)*2)):0;
+      width=Math.min(W,(half-.35-gap-centre/2)/Math.max(...lanes))-.3;
     }
   }
   return {half,density,measured:Boolean(measured),divided:Boolean(beside?.gap),curbed,rural,freeway,lanes,centre,laneWidth:width,speed,rank:RANK[cls] ?? 1,
-    sure:surveyed?.sure ?? (measured?.45:.2),counted:surveyed?.source ?? (measured?'photo':'class'),...(surveyed?.single?{single:true}:{}),...(squeezed?{squeezed}:{})};
+    sure:surveyed?.sure ?? (measured?.45:.2),counted:surveyed?.source ?? (measured?'photo':'class'),...(surveyed?.single?{single:true}:{}),...(squeezed?{squeezed}:{}),
+    ...(surveyed?.turns?{turns:surveyed.turns}:{}),...(middle && !centre && lanes[0] && lanes[1]?{median:middle}:{}),survey:sides};
+}
+
+/** What the survey says of each side, [left,right] in the edge's direction: walks, bike lanes, parking ('no' or how cars stand), shoulders. */
+export function sidesOfEdge(edge) {
+  const f=edge.facts ?? {},flip=edge.oneway===-1,turn=v=>flip?[v[1],v[0]]:v,none=[undefined,undefined];
+  const pk=edge.facts?.hpms?.parking,fed=pk===2?['parallel','parallel']:pk===3?['no','no']:none;
+  return {walks:turn(f.walks ?? none),bikes:turn(f.bikes ?? none),parking:f.parking?turn(f.parking):fed,shoulders:turn(f.shoulders ?? none)};
 }
 
 // Lane widths by kind of street: freeways 12 ft, arterials 11 ft, the rest 10 ft and a little.
-const laneOf=(edge,freeway)=>freeway?3.65:edge.link?3.7:RANK[edge.cls]>=5?3.4:3.2;
+const laneOf=(edge,freeway)=>{
+  // The inventory's measured lane width, where it gives one.
+  const w=edge.facts?.hpms?.laneWidth;
+  if (w>=2.7 && w<=4.1) return w;
+  return freeway?3.65:edge.link?3.7:RANK[edge.cls]>=5?3.4:3.2;
+};
 
 function densityAlong(points,buildings) {
   let near=0;
@@ -321,6 +340,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null) {
   }
   const rings=fitRoundabouts(edges);
   evenWidths(edges);
+  fillDips(edges);
   pockets(edges);
   pairTwins(edges);
   alignRuns(edges);
@@ -332,10 +352,13 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null) {
 }
 
 // What the surveyor said of bicycles and walks, in the words the street readers know (streetscape/read-road.js).
+const SIDE_TAGS=/^(cycleway|sidewalk|busway|bus:lanes|lanes:bus|parking|shoulder)(:|$)/;
 function withFacts(tags,facts) {
-  if (!facts || !facts.cycleway && !facts.sidewalk) return tags;
-  const out={...tags};
-  if (facts.cycleway && !Object.keys(tags).some(k=>k.startsWith('cycleway'))) out.cycleway=facts.cycleway;
+  if (!facts) return tags;
+  const out={...tags},had=k=>Object.keys(tags).some(q=>q.split(':')[0]===k.split(':')[0]);
+  // Every side-tag the surveyor gave (cycleway:right:buffer, sidewalk:left, busway:right...), where the map's own tags are silent.
+  for (const [k,v] of Object.entries(facts.tags ?? {})) if (SIDE_TAGS.test(k) && !had(k)) out[k]=v;
+  if (facts.cycleway && !Object.keys(tags).some(k=>k.startsWith('cycleway'))) out.cycleway??=facts.cycleway;
   if (facts.sidewalk) out.sidewalk??=facts.sidewalk;
   return out;
 }
@@ -376,13 +399,39 @@ function evenWidths(edges) {
   // Read from what was measured, not from what was taken: an answer depends on neighbours alone.
   for (const [edge,section] of takes) Object.assign(edge,section);
 }
+/** A short piece with fewer lanes than the street on both sides of it (a survey's slip on one small way) takes the narrower side's section. */
+function fillDips(edges) {
+  const takes=[];
+  for (const edge of edges) {
+    if (isMinor(edge) || edge.link || edge.bridge || edge.roundabout || edge.roundApproach || edge.length>SHORT) continue;
+    // The neighbour straight on at each end, its lanes turned to run this edge's way.
+    const side=end=>{
+      const node=edge[end];
+      for (const {edge:o} of node.edges) {
+        if (o===edge || isMinor(o) || o.cls!==edge.cls || o.link || o.oneway!==edge.oneway || edge.name && o.name!==edge.name || !straight(edge,o,node)) continue;
+        const same=end==='b'?o.a===node:o.b===node;
+        if (edge.oneway && !same) continue;
+        return {o,lanes:same?o.lanes:[o.lanes[1],o.lanes[0]],same};
+      }
+      return null;
+    };
+    const a=side('a'),b=side('b');
+    if (!a || !b || a.o===b.o) continue;
+    if (!edge.lanes.every((n,i)=>n<a.lanes[i] && n<b.lanes[i] || n===a.lanes[i] && n===b.lanes[i] && n>0) || String(edge.lanes)===String(a.lanes)) continue;
+    const k=a.lanes[0]+a.lanes[1]<=b.lanes[0]+b.lanes[1]?a:b;
+    takes.push([edge,{...Object.fromEntries(SECTION.map(f=>[f,k.o[f]])),lanes:k.lanes,sure:.7,counted:'neighbour'}]);
+  }
+  for (const [edge,section] of takes) Object.assign(edge,section);
+}
 /** A short two-way piece with more lanes than the street on both sides of it is that street with room to turn (a survey counts turn
  *  lanes): its through lanes are the street's, and what is left between them turns. */
 const POCKET=170;
 export function pockets(edges) {
   const takes=[];
   for (const edge of edges) {
-    if (edge.oneway || edge.link || isMinor(edge) || edge.bridge || edge.roundabout || edge.roundApproach || edge.single || edge.length>POCKET) continue;
+    // Surveyed turn lanes settle it: a left-only lane nearest the middle is a pocket (and a longer one), none is no pocket.
+    const left=edge.turns && ['forward','backward'].some(d=>edge.turns[d]?.[0]?.every(t=>/left|reverse/.test(t)));
+    if (edge.oneway || edge.link || isMinor(edge) || edge.bridge || edge.roundabout || edge.roundApproach || edge.single || edge.length>(left?2*POCKET:POCKET) || edge.turns && !left) continue;
     const ends=[];
     for (const node of [edge.a,edge.b]) {
       const on=node.edges.filter(q=>q.edge!==edge && !isMinor(q.edge) && q.edge.cls===edge.cls && !q.edge.oneway && !q.edge.link && straight(edge,q.edge,node));

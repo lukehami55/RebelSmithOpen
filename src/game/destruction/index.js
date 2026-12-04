@@ -757,9 +757,27 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
   });
 
-  // Every look destruction can show, as stand-ins hidden in the scene from the start: the scene's own first drawing of one of
-  // everything (render/warm.js, before play) links them and their shadow passes, so none is made while something falls.
-  let looks=null;
+  // Every look destruction can show, as stand-ins. They are not in the scene before play (that cost the laptop 15 s of arrival): once play
+  // begins (`prepare`) the driver links them on its own threads, then each is drawn once, a few a frame, before anything needs them.
+  let looks=null,showing=null,compile=null;
+  function prepare(how=compile) {
+    compile=how;
+    stand();
+    if (!looks || warmed || !compile) return;
+    warmed=true;
+    compile(looks).catch(()=>{}).then(()=>{
+      if (!looks) return;
+      showing=[...looks.children];
+      for (const o of showing) o.visible=false;
+      looks.visible=true;
+      scene.add(looks);
+    });
+  }
+  function show() {
+    for (const o of looks.children) o.visible=false;
+    if (!showing.length) {for (const o of looks.children) o.visible=true;looks.visible=false;showing=null;return;}
+    for (const o of showing.splice(0,4)) o.visible=true;
+  }
   function stand() {
     if (looks || !source.materials || !Object.keys(source.instancer?.prototypes ?? {}).length) return;
     const bases=[...Object.keys(source.materials).filter(n=>/^(bldg|rec|yard|dock|boat|concrete|deck|stone|rail|bridge|water(Dock|Timber))/.test(n)).map(materialFor),ruin].filter(m=>m?.isMaterial);
@@ -769,11 +787,11 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     Object.assign(room,{castShadow:true,receiveShadow:true,frustumCulled:false});
     looks=new THREE.Group();looks.name='destruction looks';looks.visible=false;
     looks.add(room,...wreck.warmers(bases),...bodies.warmers());
-    scene.add(looks);
   }
   function update(dt) {
     loud=Math.max(0,loud-dt*9);
     if (!looks) stand();
+    if (showing) show();
     {const t0=performance.now();pieces.prime(camera.position.x,camera.position.z,jobs.length?.4:1);const d=performance.now()-t0;if (d>12) slow.push(`prime ${d.toFixed(0)}`);}
     // Long sums, a slice a frame; pieces that stand in for what broke first.
     for (const end=performance.now()+3;quick.length && performance.now()<end;) if (step(quick)) quick.shift();
@@ -797,13 +815,9 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     collapse(collider,weapon='rocket',push=null) {const b=build.buildingOf(collider);if (b) build.collapse(b,b.x,b.base+b.height*.4,b.z,weapon,push);return b;},
     /** Compile what a collapse needs, once, off the frame. */
     /** Link what is not linked yet (the game calls this when a weapon comes out). */
-    warm() {
-      if (warmed) return;
-      stand();
-      if (!looks) return;
-      warmed=true;
-      if (renderer.compileAsync) {looks.visible=true;renderer.compileAsync(looks,camera,scene).catch(()=>{}).finally(()=>{looks.visible=false;});}
-    },
+    warm() {prepare(compile ?? (renderer.compileAsync?o=>renderer.compileAsync(o,camera,scene):null));},
+    /** Play has begun: link what destruction may show in the background. compile(object) -> Promise (render/view.js warm). */
+    prepare,
     set onCrush(f) {crush=f;},
     /** (x,z,r) -> [{x,y,z,ignite()}]: vehicles a fire can reach. */
     set vehicles(f) {vehicles=f;},

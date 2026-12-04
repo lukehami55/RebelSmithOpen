@@ -23,7 +23,7 @@ function decisions(radius) {
   const r=window.rebel,out={};
   const hash=list=>{let h=2166136261;for (const t of list) for (let i=0;i<t.length;i++) {h^=t.charCodeAt(i);h=Math.imul(h,16777619);}return `${list.length}:${(h>>>0).toString(36)}`;};
   const at=v=>Number.isFinite(v)?(Math.round(v*5)/5).toFixed(1):'-',spot=(x,z)=>at(x)+','+at(z);
-  const gap=(tx,tz)=>Math.hypot(Math.max(tx*256,0,-(tx+1)*256),Math.max(tz*256,0,-(tz+1)*256));
+  const H=r.home ?? {x:0,z:0},gap=(tx,tz)=>Math.hypot(Math.max(tx*256-H.x,0,H.x-(tx+1)*256),Math.max(tz*256-H.z,0,H.z-(tz+1)*256));
   for (const t of r.world.tiles.values()) {
     if (gap(t.tx,t.tz)>radius) continue;
     const m=t.meta,say={};
@@ -59,7 +59,8 @@ async function load(dist,at) {
     // Everything asked for has come, or the time is up.
     await page.waitForFunction(radius=>{
       const w=window.rebel.world;
-      for (const key of w.needed(0,0)) {const [tx,tz]=key.split(',').map(Number);if (Math.hypot(Math.max(tx*256,0,-(tx+1)*256),Math.max(tz*256,0,-(tz+1)*256))<=radius && !w.tiles.has(key)) return false;}
+      const H=window.rebel.home ?? {x:0,z:0};
+      for (const key of w.needed(H.x,H.z)) {const [tx,tz]=key.split(',').map(Number);if (Math.hypot(Math.max(tx*256-H.x,0,H.x-(tx+1)*256),Math.max(tz*256-H.z,0,H.z-(tz+1)*256))<=radius && !w.tiles.has(key)) return false;}
       return true;
     },radius,{timeout:Math.max(1000,limit*1000-(Date.now()-began)),polling:500}).catch(()=>{});
     return {played:+played.toFixed(1),...await page.evaluate(decisions,radius)};

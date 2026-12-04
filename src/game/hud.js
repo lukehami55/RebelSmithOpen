@@ -154,7 +154,7 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
     /** A tile came or went. */
     invalidateMap(kind,tile) {painter.invalidate();if (tile) painter.source.built(tile.key,kind==='add'?tile:null);},
     /** The streets of a place, asked for before anyone stands there. */
-    openMap(origin) {painter.source.open(origin);painter.source.view('mini',{x:0,z:0,scale:(box[0] || 210)/210*(box[2] || 1),reach:240});},
+    openMap(origin,at={x:0,z:0}) {painter.source.open(origin);painter.source.view('mini',{x:at.x,z:at.z,scale:(box[0] || 210)/210*(box[2] || 1),reach:240});},
     map:painter,
     dispose() {watch.disconnect();root.remove();full.dispose();painter.dispose();},
   };

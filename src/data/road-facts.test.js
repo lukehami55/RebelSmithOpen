@@ -1,24 +1,46 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {aadtOf,binLines,conflate,metres,osmFacts} from './road-facts.js';
+import {aadtOf,decodeBucket,hpmsOf,metres,osmFacts,parkingOf,runAt,sidesOf,turnsOf} from './road-facts.js';
 
 test('surveyors\' words become numbers, and nonsense becomes nothing',()=>{
-  assert.deepEqual(osmFacts({lanes:'3',lanes_forward:'2',lanes_backward:null,width:'12 m',sidewalk:'both',cycleway:null}),{lanes:3,fwd:2,width:12,sidewalk:'both'});
+  assert.deepEqual(osmFacts({lanes:'3','lanes:forward':'2',width:'12 m',sidewalk:'both'}),{lanes:3,fwd:2,width:12,walks:['yes','yes'],sidewalk:'both'});
   assert.equal(metres("40'").toFixed(2),'12.19');
   assert.equal(metres('wide'),undefined);
   assert.deepEqual(osmFacts({lanes:'2;3'}),{lanes:2});
   assert.deepEqual(osmFacts({lanes:'0'}),{});
+  assert.equal(osmFacts({maxspeed:'35 mph'}).speed.toFixed(2),'15.65');
 });
 
-const section=(x0,x1,z,extra)=>({lines:[[[x0,z],[x1,z]]],ft:2,fsys:3,lanes:4,aadt:20000,dir:.5,...extra});
-test('a street takes the inventory section most of its points lie on',()=>{
-  const road={cls:'primary',points:[[0,0],[400,0]],oneway:0};
-  const lines=[section(0,90,2),section(90,180,2),section(180,270,2),section(270,400,2),section(0,400,30,{lanes:2,aadt:900,fsys:7})];
-  for (const near of [null,binLines(lines)]) assert.equal(conflate(road,lines,near)?.aadt,20000);
-  // A carriageway of a divided road reads the line between the two and carries its direction's share.
-  const half={cls:'primary',points:[[0,14],[400,14]],oneway:1};
-  assert.equal(aadtOf(half,conflate(half,lines)),10000);
-  // Ramps read ramps only; a crossing street reads nothing.
-  assert.equal(conflate({...road,link:true},lines),null);
-  assert.equal(conflate({cls:'primary',points:[[200,-200],[200,200]],oneway:0},lines),null);
+test('each side is read on its own, and both schemes of parking',()=>{
+  assert.deepEqual(sidesOf({sidewalk:'left'},'sidewalk'),['yes','no']);
+  assert.deepEqual(sidesOf({'sidewalk:both':'separate','sidewalk:right':'no'},'sidewalk'),['separate','no']);
+  assert.deepEqual(sidesOf({'cycleway:right':'lane'},'cycleway'),[undefined,'lane']);
+  assert.deepEqual(parkingOf({'parking:both':'lane','parking:left:orientation':'diagonal'}),['diagonal','parallel']);
+  assert.deepEqual(parkingOf({'parking:lane:right':'no_stopping','parking:lane:left':'parallel'}),['parallel','no']);
+});
+
+test('turn lanes read left to right, a one-way street\'s turn:lanes is forward',()=>{
+  assert.deepEqual(turnsOf('left|through|through;right'),[['left'],['through'],['through','right']]);
+  assert.deepEqual(turnsOf('left||'),[['left'],['none'],['none']]);
+  const f=osmFacts({oneway:'yes',lanes:'3','turn:lanes':'left|through|right'});
+  assert.deepEqual(f.turns.forward,[['left'],['through'],['right']]);
+  assert.equal(osmFacts({'lanes:both_ways':'1',lanes:'5'}).both,1);
+});
+
+test('a bucket decodes to ways, points and islands, and a way across sections reads the nearest run',()=>{
+  const body={o:[{highway:'primary',lanes:'4'},{highway:'crossing'}],h:[[3,2,4,2,3.4,2,4.9,null,null,null,null,null,null,20000,55,40]],
+    w:[[100,0,0],[5,0,[[0,0,1000,0,0],[1000,0,2000,0,0]]]],n:[10,20,1,5,5,1],i:[[1,[0,0,100,0,0,100]]]};
+  const b=decodeBucket(body,2000,3000);
+  assert.equal(b.ways.get(100).hpms.lanes,4);
+  assert.equal(b.ways.get(105).hpms.length,2);
+  assert.equal(b.nodes.length,2);
+  assert.ok(Math.abs(b.nodes[1].at[1]-b.nodes[0].at[1]-5e-6)<1e-9);
+  assert.equal(b.islands[0].ring.length,3);
+  const h=hpmsOf(body.h[0]);
+  assert.equal(h.dir,.55);
+  assert.equal(aadtOf({oneway:1},h),11000);
+  assert.equal(aadtOf({oneway:0},h),20000);
+  const runs=[{a:[45,-93],b:[45,-92.99],h:'west'},{a:[45,-92.99],b:[45,-92.98],h:'east'}];
+  assert.equal(runAt(runs,45.0001,-92.985),'east');
+  assert.equal(runAt(runs,44.9999,-92.995),'west');
 });

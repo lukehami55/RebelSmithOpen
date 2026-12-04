@@ -266,7 +266,8 @@ export function installDamage() {
     }
     if (find.boat) for (const b of g.boats.list) put('boat',b.state.x,b.state.z,b.state.y-.4,b.state.y+1.4,4,4);
     if (find.person) for (const p of g.people.people) put('person',p.x,p.z,p.y,p.y+1.8,.6,.6,{person:p});
-    list.sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
+    const H=r.home ?? {x:0,z:0};
+    list.sort((a,b)=>Math.hypot(a.x-H.x,a.z-H.z)-Math.hypot(b.x-H.x,b.z-H.z));
     const q=list[Math.min(nth,list.length-1)];
     if (!q) return null;
     delete q.person;

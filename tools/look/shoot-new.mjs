@@ -61,8 +61,8 @@ for (const job of jobs) {
     // --spots play.,sport.hoop: the nearest few clusters of matching kit pieces.
     for (const prefix of (arg('spots','') || '').split(',').filter(Boolean)) {
       const spots=await page.evaluate(({prefix,max})=>{
-        const at=[];
-        for (const list of window.rebel.instancer.tiles.values()) for (const p of list) if (p.kind.startsWith(prefix)) for (let k=0;k<p.count;k++) at.push([p.data[k*12],p.data[k*12+2]]);
+        const at=[],H=window.rebel.home ?? {x:0,z:0};
+        for (const list of window.rebel.instancer.tiles.values()) for (const p of list) if (p.kind.startsWith(prefix)) for (let k=0;k<p.count;k++) at.push([p.data[k*12]-H.x,p.data[k*12+2]-H.z]);
         at.sort((a,b)=>Math.hypot(...a)-Math.hypot(...b));
         const out=[];
         for (const [x,z] of at) {

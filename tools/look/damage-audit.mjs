@@ -25,7 +25,7 @@ for (const [name,site] of Object.entries(sites)) {
     for (const cls of names) {
       if (/body (car|poolwall)|utility\.cover|lot\.accessible|lot\.arrow/.test(cls) || performance.now()-started>limit) continue;
       // Objects first at distances where nothing has been blown up yet.
-      const list=classes.get(cls).map(q=>({q,d:Math.hypot(q.x,q.z)})).sort((a,b)=>a.d-b.d).map(o=>o.q),row=rows[cls]={count:list.length,tests:{}};
+      const list=classes.get(cls).map(q=>({q,d:Math.hypot(q.x-(r.home?.x ?? 0),q.z-(r.home?.z ?? 0))})).sort((a,b)=>a.d-b.d).map(o=>o.q),row=rows[cls]={count:list.length,tests:{}};
       for (const weapon of ['gun','car','fire','rocket']) {
         const q=list.find(s=>D.still(s) && !used.some(u=>Math.hypot(u[0]-s.x,u[1]-s.z)<(weapon==='rocket'?11:8)));
         if (!q) {row.tests[weapon]=null;continue;}

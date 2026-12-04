@@ -26,7 +26,10 @@ prepared per place: every tile is fetched and generated in the browser from nati
    that must appear nearby (traffic, people) appears out of sight.
 8. **Small modules.** Aim for under 400 lines, one job each. Tests beside the pure geometry (`*.test.js`, `node --test`).
 
-Frame: metres, +x east, +y up, +z south. Origin is the chosen address. Heights are NAVD88 metres.
+Frame: metres, +x east, +y up, +z south. Heights are NAVD88 metres. The frame is fixed on the Earth (`data/frame.js`): its origin is the
+nearest corner of a 12288 m lattice in longitude and latitude, scales are those of the whole-degree band of latitude, and the chosen address is
+`home` (at most 6.1 km each way from 0). Every grid laid from world 0 (tiles, photograph and elevation blocks, crop blocks, far patches) then
+falls on the same ground from any start in the band. Never treat (0,0) as the address.
 
 ## Kits are puzzle pieces
 

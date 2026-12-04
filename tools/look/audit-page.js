@@ -3,7 +3,8 @@
 export function auditPage(radius=420,clashText='',forms={}) {
   const r=window.rebel,w=r.world,faults=[],totals={};
   const add=(rule,x,z,note='',y=0)=>faults.push({rule,x:+x.toFixed(1),z:+z.toFixed(1),y:+y.toFixed(1),note});
-  const near=(x,z)=>Math.hypot(x,z)<radius;
+  // Measured about the address (home): world 0 is a corner of an Earth-fixed lattice, not the address.
+  const H=r.home ?? {x:0,z:0},from=(x,z)=>Math.hypot(x-H.x,z-H.z),near=(x,z)=>from(x,z)<radius;
   const tiles=[...w.tiles.values()].filter(t=>near((t.bounds[0]+t.bounds[2])/2,(t.bounds[1]+t.bounds[3])/2));
   if (forms.only==='houses') {houseRules();const counts={};for (const f of faults) counts[f.rule]=(counts[f.rule] ?? 0)+1;return {counts,totals,faults};}
   const lanes=w.network.lanes.filter(l=>l.points.length>1 && l.points.some(p=>near(p[0],p[2])));
@@ -222,7 +223,7 @@ export function auditPage(radius=420,clashText='',forms={}) {
   // R2. A street lane that leads nowhere although the world goes on.
   for (const l of lanes) if (!l.from && !l.minor && !l.next.length) {
     const [x,,z]=l.points.at(-1);
-    if (near(x,z) && Math.hypot(x,z)<radius-60 && w.tileAt(x,z)) add('lane-ends',x,z,l.cls);
+    if (near(x,z) && from(x,z)<radius-60 && w.tileAt(x,z)) add('lane-ends',x,z,l.cls);
   }
   // R3. Track lies on its bed and never across a street.
   totals.tiePanels=0;
@@ -259,7 +260,7 @@ export function auditPage(radius=420,clashText='',forms={}) {
     faults.push(...q.faults);Object.assign(totals,{occupancy:q.totals});
   }
   // M1. What moves has one owner, and its tile does not go on drawing it.
-  for (const q of r.game.actors?.audit(0,0,radius) ?? []) add('owned-twice',q.x,q.z,q.what);
+  for (const q of r.game.actors?.audit(H.x,H.z,radius) ?? []) add('owned-twice',q.x,q.z,q.what);
   // M2. Moored boats float clear of one another, and swimmable water is whole: no dry holes in it.
   const moored=tiles.flatMap(t=>t.colliders.filter(c=>c.kind==='boat' && !c.gone && c.ring));
   totals.mooredBoats=moored.length;
@@ -486,8 +487,9 @@ export function auditPage(radius=420,clashText='',forms={}) {
     };
     let points=0;
     const top=list=>list.reduce((b,h)=>!b || h.y>b.y?h:b,null);
-    for (let x=-R;x<R;x+=.5) for (let z=-R;z<R;z+=.5) {
-      if (Math.hypot(x,z)>R) continue;
+    const hx=Math.round(H.x),hz=Math.round(H.z);
+    for (let x=hx-R;x<hx+R;x+=.5) for (let z=hz-R;z<hz+R;z+=.5) {
+      if (Math.hypot(x-hx,z-hz)>R) continue;
       const here=hitsAt(x,z);
       if (!here) continue;
       points++;
@@ -535,7 +537,7 @@ export function auditPage(radius=420,clashText='',forms={}) {
       const p=m.position,ix=m.index,c=m.color;
       for (let q=0;q<ix.length;q+=3) {
         const a=ix[q]*3,x=(p[a]+p[ix[q+1]*3]+p[ix[q+2]*3])/3,z=(p[a+2]+p[ix[q+1]*3+2]+p[ix[q+2]*3+2])/3;
-        if (!near(x,z) || Math.hypot(x,z)>R) continue;
+        if (!near(x,z) || from(x,z)>R) continue;
         paintTris++;
         // Tooled joints and tactile pads belong on walks.
         const k=ix[q]*(c.length/(p.length/3));
@@ -552,7 +554,7 @@ export function auditPage(radius=420,clashText='',forms={}) {
         const [a,b]=[line[i-1],line[i]],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/.25));
         for (let k=0;k<n;k++) {
           const x=a[0]+(b[0]-a[0])*k/n,z=a[1]+(b[1]-a[1])*k/n;
-          if (Math.hypot(x,z)>R) {last=null;continue;}
+          if (from(x,z)>R) {last=null;continue;}
           const g=w.groundAt(x,z,(last?.y ?? 1e4)+.4);
           if (!g || g.provisional) {last=null;continue;}
           if (last && Math.abs(g.y-last.y)>most && !/curb/.test(g.surface+last.surface)) add(rule,x,z,`${last.surface}/${g.surface} ${(g.y-last.y).toFixed(2)} m`,g.y);
