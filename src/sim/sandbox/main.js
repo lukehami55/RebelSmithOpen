@@ -10,11 +10,16 @@ import {createBall,ordinaryBackspin} from '../ball.js';
 import {createLink} from '../link.js';
 import {createSetup} from '../setup.js';
 import {createHud} from './hud.js';
+import {arrival,createKeep,note,notes} from './keep.js';
+import {toGeo} from '../../data/geography.js';
 import {bestHeading} from './heading.js';
 import {START,formOf,gainOf,grown,keptOf,limitOf,releaseOf,scaleOf,shape,widthText} from './size.js';
 
 const params=new URLSearchParams(location.search),base=params.has('projectile')?projectileFrom(params.get('projectile')):PROJECTILES.frisbee,form=formOf(base.id),settings=loadSettings(params),tier=TIERS[settings.quality];
-const canvas=document.getElementById('scene');
+const canvas=document.getElementById('scene'),keep=createKeep(base.id);
+note('load',{how:arrival(),url:location.search});
+addEventListener('error',e=>note('error',{message:String(e.message).slice(0,160)}));
+addEventListener('unhandledrejection',e=>note('error',{message:String(e.reason?.message ?? e.reason).slice(0,160)}));
 document.title='Destruction | RebelSmith Simulator';
 // Played by the test button where there is no launcher.
 const SAMPLES={
@@ -26,7 +31,7 @@ const SAMPLES={
 const WORD=base.ground?'shot':'throw',ACT=base.ground?'Take your shot':'Throw';
 
 // setup: choosing a place; loading: it is being built; ready: waiting for a throw; moving: the disc is; rest: it stopped
-let state='setup',paused=false,stage=null,arena=null,play=null,destruct=null,effects=null,field=null,wrecks=null,discView=null,camera=null,sound=null,pin=null,building=null;
+let resumed=null,state='setup',paused=false,stage=null,arena=null,play=null,destruct=null,effects=null,field=null,wrecks=null,discView=null,camera=null,sound=null,pin=null,building=null;
 let throws=0,yaw=0,turning=0,turned=0,next=null,since=0,last=0,solidBy=0,reach=0,slow=0,from=START,fromWidth=0,start=null,bumped=0,flightMs=0,breakMs=0,rehearsed=null,rehearsal=null;
 const disc=shape({...base},base,START),tee={x:0,z:0},blasts=[],chain=[],log=[];
 
@@ -113,14 +118,21 @@ async function open(chosen) {
   discView.show(false);
   solidBy=throws=0;
   rehearsal?.end();rehearsal=null;
-  stage.open({...pin,name:pin.name ?? 'Start'});
+  // The page was loaded again in the middle of a session: on from where the ball lay, as big as it was.
+  resumed=keep.get(pin);
+  note('open',{pin:[pin.lat,pin.lon],resumed:Boolean(resumed)});
+  stage.open(resumed?{lat:resumed.lat,lon:resumed.lon,name:pin.name ?? 'Start'}:{...pin,name:pin.name ?? 'Start'});
 }
 function begin() {
   hud.loaded();
   paused=false;next=null;
-  resize(START);
-  discView.set(START);
-  start=findStart();
+  const was=resumed;
+  resumed=null;
+  resize(was?.size ?? START);
+  discView.set(disc.diameter);
+  if (was) {const p=standing(0,0,0);start={x:p.x,y:p.y-disc.radius,z:p.z,yaw:was.yaw};throws=was.throws ?? 0;}
+  else start=findStart();
+  note('begin',{resumed:Boolean(was),size:+disc.diameter.toFixed(3)});
   play.place(start.x,start.y+disc.radius,start.z);
   discView.show(true);
   hud.closed();hud.play(true);
@@ -175,6 +187,7 @@ function receive(data) {
   if (!shot || state!=='ready' || paused || document.hidden) return false;
   const s=play.state,l=launchOf(shot,base),pace=disc.pace,foot=s.y-disc.radius;
   throws++;turning=reach=since=0;
+  note('shot',{x:Math.round(s.x),z:Math.round(s.z),n:throws});
   tee.x=s.x;tee.z=s.z;tee.y=s.y;
   from=disc.diameter;fromWidth=disc.width;
   chain.length=0;bumped=-1;
@@ -290,6 +303,13 @@ function carryOn() {
   const s=play.state,r=range(),h=bestHeading(inPath(field.things(s.x,s.z,r+6),s.y-disc.radius),{x:s.x,z:s.z,width:disc.diameter,reach:r,half:disc.width,prefer:yaw});
   yaw=h.yaw;
   stance(true);
+  remember();
+}
+/** Where it lies now, for a page that is loaded again. */
+function remember() {
+  const s=play.state,[lat,lon]=toGeo(s.x,s.z,stage.origin);
+  keep.put(pin,{lat,lon,size:disc.diameter,yaw,throws});
+  note('lie',{x:Math.round(s.x),z:Math.round(s.z),size:+disc.diameter.toFixed(3),throws});
 }
 
 // --- leaving and coming back -------------------------------------------------
@@ -307,11 +327,14 @@ function resume() {
 }
 /** An ordinary disc again, in a place where nothing is broken. */
 function startOver() {
+  keep.clear(pin);
+  note('start over');
   hud.closed();hud.play(false);
   paused=false;
   open({start:{...pin}});
 }
 function toSetup() {
+  if (pin) keep.clear(pin);
   paused=false;next=null;
   become('setup');
   hud.closed();hud.loaded();hud.play(false);
@@ -320,7 +343,7 @@ function toSetup() {
 document.addEventListener('visibilitychange',tell);
 addEventListener('pagehide',()=>link.pause());
 addEventListener('pageshow',event=>{if (event.persisted) tell();});
-canvas.addEventListener('webglcontextlost',()=>{toSetup();setup.say('The graphics card was reset. Reload to play again.',true);});
+canvas.addEventListener('webglcontextlost',()=>{note('graphics lost');toSetup();setup.say('The graphics card was reset. Reload to play again.',true);});
 addEventListener('keydown',event=>{
   if (/^(INPUT|TEXTAREA)$/.test(event.target.tagName) || event.repeat) return;
   if (event.code==='Escape') {if (paused) resume();else pause();}
@@ -385,6 +408,14 @@ requestAnimationFrame(frame);
 setTimeout(()=>{building ??= build();building.catch(()=>{building=null;});},1200);
 const at=params.get('at')?.split(',').map(Number);
 if (at?.length===2 && at.every(Number.isFinite)) open({start:{lat:at[0],lon:at[1],name:null}});
+
+// ?diag shows the log: what loaded, opened, began and where each shot lay.
+if (params.has('diag')) {
+  const box=document.createElement('pre');
+  box.style.cssText='position:fixed;left:8px;top:8px;z-index:99;max-height:70vh;overflow:auto;margin:0;padding:8px 10px;background:#0b0c0eee;color:#d6ff9e;font:12px/1.35 ui-monospace,monospace;pointer-events:none';
+  const show=()=>{box.textContent=notes().slice(-30).map(n=>Object.values(n).map(v=>typeof v==='object'?JSON.stringify(v):v).join('  ')).join(String.fromCharCode(10));};
+  document.body.append(box);show();setInterval(show,1000);
+}
 
 if (params.has('qa')) window.sandbox={setup,link,disc,receive,log,chain,START,limitOf,resize,standing,
   get state() {return state;},get paused() {return paused;},get throws() {return throws;},get start() {return start;},

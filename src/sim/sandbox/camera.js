@@ -50,7 +50,9 @@ export function createCamera(camera,view,leaves,disc) {
       if (leaves(eye.x,eye.y,eye.z)) bad+=4;
       if (leaves((eye.x+head.x)/2,(eye.y+head.y)/2,(eye.z+head.z)/2)) bad+=1.5;
       if (leaves(head.x,head.y,head.z)) bad+=1;
-      bad+=(1-clear(head,eye,.35))*5;
+      // The ball itself must be in sight, not only the air above it.
+      spare.set(s.x,s.y+Math.max(.15,disc.radius*.8),s.z);
+      bad+=(1-clear(spare,eye,.2))*5+(1-clear(head,eye,.35))*1.5;
       // What stands just before the eye hides the line as well.
       if (leaves(s.x+Math.sin(yaw)*1.2,y,s.z+Math.cos(yaw)*1.2)) bad+=.5;
       if (bad<least) {least=bad;stand.back=b;stand.high=k;}
@@ -81,6 +83,9 @@ export function createCamera(camera,view,leaves,disc) {
     if (size<LITTLE) {const k=clear(head,eye,.3);if (k<1) eye.lerpVectors(head,eye,Math.max(.1,k));}
     else unblock(back);
     look.set(s.x+Math.sin(yaw)*30*K(),foot+h-2.4*K()*high()**1.6,s.z+Math.cos(yaw)*30*K());
+    // Standing close, look down far enough that the ball stays in the lower part of the picture.
+    const run=Math.hypot(s.x-eye.x,s.z-eye.z),drop=Math.atan2(eye.y-s.y,Math.max(.05,run)),ahead=Math.hypot(look.x-eye.x,look.z-eye.z),now=Math.atan2(eye.y-look.y,ahead),want=drop-camera.fov*Math.PI/180*.3;
+    if (want>now) look.y=eye.y-Math.tan(Math.min(1.3,want))*ahead;
   }
   function chasePose(s) {
     const v=Math.hypot(s.vx,s.vz),p=fast=v/pace;
@@ -108,6 +113,8 @@ export function createCamera(camera,view,leaves,disc) {
   }
   return {
     get blending() {return blend<1;},
+    get stand() {return {...stand};},
+    clear,
     shake(k) {shake=Math.min(1,Math.max(shake,k));},
     kick(k) {kick=Math.min(1,kick+k);},
     /** Take a stance at once or glide to it. */

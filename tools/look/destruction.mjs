@@ -55,6 +55,8 @@ try {
     const near=arena.view.colliders(s.x,s.z,4).map(c=>[c.kind,c.type,c.material,+(c.y1-s.y).toFixed(1)]);out.near=near.slice(0,10);
     const soup=arena.view.solids.soup();arena.view.solids.gather(Math.min(c.x,s.x),Math.min(c.y,s.y),Math.min(c.z,s.z),Math.max(c.x,s.x),Math.max(c.y,s.y),Math.max(c.z,s.z),soup);out.tris=soup.count;
     out.indexed=arena.view.solids.indexed(s.x,s.z);
+    const cam=window.sandbox.camera;out.stand=cam.stand;out.clearNow=cam.clear({x:s.x,y:s.y+1.2,z:s.z},{x:c.x,y:c.y,z:c.z},.3);out.yaw=window.sandbox.yaw;
+    out.fenceHits=arena.view.colliders((s.x+c.x)/2,(s.z+c.z)/2,6).filter(q=>q.kind==='fence').map(q=>{const r=q.ring;return [q.y0-s.y,q.y1-s.y,r.length,r[0],r[1]].map(v=>Array.isArray(v)?v.map(n=>+n.toFixed(2)):+v.toFixed(2));});
     const tile=stage.world.tileAt(s.x,s.z),mats={};
     for (const m of tile.packets) {const p=m.position;let n=0;for (let k=0;k<p.length;k+=3) if (Math.abs(p[k]-(s.x+c.x)/2)<2 && Math.abs(p[k+2]-(s.z+c.z)/2)<2 && p[k+1]>s.y+.2 && p[k+1]<s.y+1.6) n++;if (n) mats[m.material]=[n,Boolean(m.fade),m.lod];}
     const hits=[];
@@ -105,6 +107,16 @@ try {
     trail.push(l);
   }
   await shoot('end');
+  if (flag('reload')) { // loaded again mid-session: on from where it lay, as big as it was
+    const was=await page.evaluate(()=>({x:window.sandbox.play.state.x,z:window.sandbox.play.state.z,size:window.sandbox.disc.diameter}));
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>window.sandbox,null,{timeout:60000});
+    await ready(260000);
+    const now=await page.evaluate(()=>({x:window.sandbox.play.state.x,z:window.sandbox.play.state.z,size:window.sandbox.disc.diameter,throws:window.sandbox.throws}));
+    await shoot('reloaded');
+    console.log('reload',JSON.stringify({was,now}));
+    check('a reload goes on from where it lay, at its size',now.size===was.size && Math.hypot(now.x,now.z)<4);
+  }
   if (flag('phase')) {const p=await page.evaluate(()=>window.phase.stop());console.log(`phase: something standing inside the disc in ${p.inside} of ${p.frames} frames`);for (const [k,o] of p.by.slice(0,24)) console.log(`      ${k}: ${o.things} things, ${o.frames} frames, ${o.most} at most`);}
   check('a throw broke something it could not break when it left the hand',grewMid);
   check('each throw starts at the size the last one ended with',kept);

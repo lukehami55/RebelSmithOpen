@@ -150,6 +150,13 @@ try {
     if (s.hit) {await shoot('hit');check('the hit pauses the tracker',(await posts()).at(-1)==='tracker:pause');}
     const g=await page.evaluate(()=>{const s=window.sim.play.state,g=window.sim.arena.view.groundAt(s.x,s.z,s.y);const near=[];for (let k=0;k<8;k++) {const a=k*Math.PI/4,h=window.sim.arena.env.solid(s.x,s.y,s.z,Math.sin(a),0,Math.cos(a),3);near.push(h?[+h.t.toFixed(2),h.kind,h.material,+h.ny.toFixed(2)].join('/'):'-');}for (const d of [1,-1]) {const h=window.sim.arena.env.solid(s.x,s.y,s.z,0,d,0,3);near.push((d>0?'up ':'down ')+(h?[+h.t.toFixed(3),h.kind,h.material,+h.ny.toFixed(2)].join('/'):'-'));}return {above:g?+(s.y-g.y).toFixed(3):null,surface:g?.surface,near};});
     if (process.argv.includes('--debug')) console.log(JSON.stringify(g));
+    if (process.argv.includes('--why')) await shoot('why');
+    if (process.argv.includes('--why')) console.log('why',JSON.stringify(await page.evaluate(()=>{
+      const {play,target,arena}=window.sim,s=play.state,dx=target.x-s.x,dz=target.z-s.z,l=Math.hypot(dx,dz),out={lie:[s.x,s.y,s.z].map(v=>+v.toFixed(1)),left:+l.toFixed(1)};
+      for (const h0 of [.3,1,2]) {const h=arena.view.raycast(s.x,s.y+h0,s.z,dx/l,0,dz/l,l,{});out['ray'+h0]=h && {t:+h.t.toFixed(1),kind:h.kind,material:h.material,c:h.collider?.kind};}
+      out.fences=arena.view.colliders((s.x+target.x)/2,(s.z+target.z)/2,l/2+1).filter(c=>c.kind==='fence' && !c.gone).map(c=>[c.material,+(c.y1-s.y).toFixed(1)]).slice(0,6);
+      out.plants=(arena.view.source.plants?.shrubs((s.x+target.x)/2,(s.z+target.z)/2,l/2+1) ?? []).filter(p=>p.height>.6).map(p=>[p.name,+p.height.toFixed(1)]).slice(0,8);
+      return out;})));
     console.log('     shot',s.shots,{left:+d.toFixed(1),speed:+v.toFixed(1),then:+Math.hypot(s.target.x-s.x,s.target.z-s.z).toFixed(1),surface:s.surface,end:s.end,hit:s.hit});
   }
   s=await info();
