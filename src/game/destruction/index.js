@@ -679,7 +679,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
   }
   return {
-    damage,blast,update,ram,ledger,wreck,bodies,trees,fire,pieces,heap,build,
+    damage,blast,update,ram,shatter:breakNodes,ledger,wreck,bodies,trees,fire,pieces,heap,build,
     ignite:(x,y,z,o)=>fire.ignite(x,y,z,o),
     fires:fire.fires,buildingOf:build.buildingOf,
     collapse(collider,weapon='rocket') {const b=build.buildingOf(collider);if (b) build.collapse(b,b.x,b.base+b.height*.4,b.z,weapon);return b;},

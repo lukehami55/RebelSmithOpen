@@ -93,7 +93,7 @@ export async function createStage({canvas,settings,tier,base,radius=0}) {
   let warming=null,warmedAt=0,warmed=null,startedAt=0;
   const forward=new THREE.Vector3(),focus=new THREE.Vector3();
   return {
-    view,renderer,scene,camera,world,horizon,time,sky,
+    view,renderer,scene,camera,world,horizon,time,sky,fleet,
     get origin() {return origin;},
     open(place) {
       origin=computeWorldOrigin(place.lat,place.lon,place.name);

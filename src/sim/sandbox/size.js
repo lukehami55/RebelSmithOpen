@@ -1,0 +1,68 @@
+// How big a thing is to a disc, what a disc of a size can break, and what breaking it is worth. Pure.
+// One rule for every kit and every place: a thing's box and its matter give a size in metres, and a disc breaks what is
+// no larger than its limit. Nothing here knows a site, and no kind is listed that its box and matter already explain.
+import {MATTER,pieceRule} from '../../world/matter.js';
+import {BASE_FORM_SIZE} from '../../gen/vegetation/species.js';
+
+/** Diameter (m) of an ordinary disc, and the largest there is. */
+export const START=.27,MOST=170;
+const REACH=1.75,GAIN=.2,KEEN=2.4,TINY=.16;
+// How much larger a thing counts for what it is made of.
+const FIRM={leaf:.6,cloth:.5,net:.6,glass:.6,plastic:.8,rubber:.8,sheet:.95,wood:1,steel:1.35,concrete:1.5,brick:1.5,stone:1.7};
+const SHELL={wood:.9,metal:.85,brick:1.1,glass:1.05,concrete:1.25};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+const bulk=(w,d,h)=>{w=Math.max(.03,w);d=Math.max(.03,d);h=Math.max(.03,h);return .55*Math.cbrt(w*d*h)+.1*Math.max(w,d,h);};
+/** A loose piece or a body {w,d,h} in metres: its size, its matter, and whether it gives way at all. */
+export function pieceSize(kind,material,{w,d,h}) {
+  const rule=pieceRule(kind,material,{w,d,h}),heavy=rule.act==='break' && rule.hp>=130?1.7:rule.wires?1.5:rule.dark || rule.jet?1.2:1;
+  return {need:bulk(w,d,h)*(FIRM[rule.matter] ?? 1)*heavy,matter:rule.matter,fixed:rule.act==='none'};
+}
+export const stoneSize=width=>({need:bulk(width,width*.8,width*.7)*FIRM.stone*.95,matter:'stone'});
+export const brushSize=width=>({need:bulk(width,width,width*.8)*FIRM.leaf,matter:'leaf'});
+/** A low plant: height and radius. Stones lie among them; a bed of a crop is only as firm as its stems. */
+export function plantSize(name,height,radius) {
+  const matter=/rock|stone/.test(name)?'stone':'leaf';
+  const wide=name in BASE_FORM_SIZE?radius*2:Math.min(radius*2,.6);
+  return {need:bulk(wide,wide,height)*FIRM[matter]*(matter==='stone'?.7:1),matter};
+}
+export const treeSize=(height,trunk)=>({need:.35+.135*height+4.2*trunk,matter:'wood'});
+export const carSize=({length,width,height})=>({need:bulk(length,width,height)*1.3,matter:'sheet'});
+export const buildingSize=({area,height,material})=>({need:1.35*Math.cbrt(Math.max(1,area)*Math.max(2,height))*(SHELL[material] ?? 1),matter:material==='metal'?'sheet':material in MATTER?material:'concrete'});
+
+/** The largest thing a disc this wide breaks. */
+export const limitOf=width=>width*REACH;
+/** Width that breaks a thing this large. */
+export const widthFor=need=>need/REACH;
+/** Share of its width a disc gains by breaking a thing: most at its limit, nothing for what has become tiny. */
+export function gainOf(need,limit) {
+  const q=need/limit;
+  return q>1 || q<TINY?0:GAIN*q**KEEN;
+}
+export const grown=(width,need)=>Math.min(MOST,width*(1+gainOf(need,limitOf(width))));
+/** Share of its pace a disc keeps after breaking a thing. */
+export const keptOf=(need,limit)=>1-.15*clamp(need/limit,0,1)**1.5;
+
+/** Widths of an ordinary disc. */
+export const scaleOf=width=>width/START;
+/** A bigger disc is thrown faster, and needs more air, so that it flies the same line at its own scale. */
+export const paceOf=width=>Math.min(4.2,scaleOf(width)**.32);
+/** The body ball.js plays with, at a width. base: the ordinary disc. */
+export function shape(disc,base,width) {
+  const k=scaleOf(width),pace=paceOf(width);
+  disc.diameter=width;disc.width=base.width*k;disc.radius=base.radius*k;
+  disc.mass=base.mass*pace*pace;
+  return disc;
+}
+/** Height over the ground at which a throw released at h by a player goes out: low, where the small things are. */
+/** Share of a throw's climb it keeps: flat throws meet more. */
+export const CLIMB=.45;
+export const releaseOf=(width,h)=>Math.max(.12,h*.5)*scaleOf(width)**.28;
+
+/** A width as a player reads it. */
+export function widthText(m) {
+  const inches=m/.0254;
+  if (inches<35.5) return `${inches<20?inches.toFixed(1):Math.round(inches)} in`;
+  const feet=inches/12;
+  return `${feet<9.95?feet.toFixed(1):Math.round(feet)} ft`;
+}

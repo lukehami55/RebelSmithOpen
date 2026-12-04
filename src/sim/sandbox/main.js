@@ -1,0 +1,352 @@
+// The destruction sandbox: throw a disc through a real place. What it is big enough for breaks and makes it bigger, at
+// once; the rest stops it. No target, no score, no end.
+//   simulator.html?mode=destruction[&at=lat,lon][&quality=low|balanced|high]
+import '../sim.css';
+import {loadSettings,TIERS} from '../../settings.js';
+import {tierOf} from '../../game/settings.js';
+import {PROJECTILES} from '../projectiles.js';
+import {launchOf,readShot,worldVelocity} from '../shot.js';
+import {createBall} from '../ball.js';
+import {createLink} from '../link.js';
+import {createSetup} from '../setup.js';
+import {createHud} from './hud.js';
+import {bestHeading} from './heading.js';
+import {CLIMB,START,gainOf,grown,keptOf,limitOf,paceOf,releaseOf,scaleOf,shape,widthText} from './size.js';
+
+const params=new URLSearchParams(location.search),base=PROJECTILES.frisbee,settings=loadSettings(params),tier=TIERS[settings.quality];
+const canvas=document.getElementById('scene');
+document.title='Destruction | RebelSmith Simulator';
+// Thrown by "Test throw" where there is no launcher.
+const SAMPLE={type:'shot',x:.5,y:.45,speed:16,motion:[0,1.1,15.9],depth:3.35,height:1.2,contactX:0};
+
+// setup: choosing a place; loading: it is being built; ready: waiting for a throw; moving: the disc is; rest: it stopped
+let state='setup',paused=false,stage=null,arena=null,play=null,destruct=null,effects=null,field=null,wrecks=null,discView=null,camera=null,sound=null,pin=null,building=null;
+let throws=0,yaw=0,turning=0,turned=0,next=null,since=0,last=0,solidBy=0,reach=0,slow=0,from=START,start=null,bumped=0,flightMs=0,breakMs=0,rehearsed=null,rehearsal=null;
+const disc=shape({...base},base,START),tee={x:0,z:0},blasts=[],chain=[],log=[];
+
+const link=createLink(receive);
+const hud=createHud({onAim(way) {turning=way;turned=0;},onAimEnd() {turning=0;},onMenu:pause,onResume:resume,onRestart:startOver,onSetup:toSetup,
+  onTest:!link.hosted || params.has('test')?()=>receive(SAMPLE):null});
+const setup=createSetup({ball:{...base,name:'Destruction'},onPlay:open,target:false,title:'Pick a place'});
+
+/** Throws are wanted whenever there is one to take, on screen and not paused. */
+function tell() {
+  if (['ready','moving','rest'].includes(state) && !paused && !document.hidden) link.connect();
+  else link.pause();
+}
+function become(name) {state=name;tell();}
+
+// --- a place -----------------------------------------------------------------
+async function build() {
+  const [{createStage},{createArena},{createDestruction},{createEffects},{createField},{createWrecks},{createDiscView},{createCamera},{createSound},{rehearse}]=await Promise.all([import('../stage.js'),import('../arena.js'),
+    import('../../game/destruction/index.js'),import('../../game/fx/effects.js'),import('./field.js'),import('./wrecks.js'),import('./disc-view.js'),import('./camera.js'),import('./sound.js'),import('./rehearse.js')]);
+  const made=await createStage({canvas,settings,tier,base:import.meta.env.BASE_URL,radius:Number(params.get('radius')) || 0}),detail=tierOf(settings.quality).detail;
+  arena=createArena(made.world);
+  const {view}=arena;
+  whole(view);
+  sound=createSound({camera:made.camera,enabled:settings.sound!=='off'});
+  effects=createEffects(made.scene,view,{detail});
+  destruct=createDestruction({scene:made.scene,world:view,effects,events:{on() {},emit:heard},renderer:made.renderer,camera:made.camera,detail});
+  wrecks=createWrecks({view,fleet:made.fleet,effects,sound:sound.play});
+  field=createField({scene:made.scene,arena,destruct,fleet:made.fleet,plants:made.world.plants,wrecks,disc,hooks:{broke,blocked,ploughed,crumbled}});
+  play=createBall(disc,{ground:arena.env.ground,solid:field.solid,
+    water(x,z) {const w=arena.env.water(x,z);return w && w.depth>disc.radius*1.3?w:null;},
+    leaves:(x,y,z)=>disc.diameter<1.4 && arena.env.leaves(x,y,z)});
+  discView=createDiscView(made.scene,disc);
+  camera=createCamera(made.camera,view,arena.env.leaves,disc);
+  stage=made;
+  rehearsed=()=>rehearse({stage,destruct,discView,ring:disc.width});
+}
+/** A hole in the data of the ground is bridged from what lies about it. */
+function whole(view) {
+  const {groundAt,floorAt}=view,sound=g=>g && Number.isFinite(g.y+g.nx+g.ny+g.nz);
+  view.groundAt=(x,z,y)=>{const g=groundAt(x,z,y);return !g || sound(g)?g:null;};
+  view.floorAt=(x,z,y)=>{
+    const g=floorAt(x,z,y);
+    if (!g || sound(g)) return g;
+    for (const r of [.6,1.5,3,6]) for (let k=0;k<8;k++) {const q=groundAt(x+Math.cos(k*.785)*r,z+Math.sin(k*.785)*r,y);if (q && sound(q)) return {...q,nx:0,ny:1,nz:0};}
+    return null;
+  };
+}
+/** What the world says happened to it. */
+function heard(type,e) {
+  sound.event(type,e);
+  if (type==='reset') {effects.clear();wrecks?.reset();field?.reset();blasts.length=0;}
+  else if (type==='collapse') camera.shake(Math.min(.95,e.size*2/Math.max(12,stage.camera.position.distanceTo(e))));
+  else if (type==='fuel') {blasts.push({t:.12,e});camera.shake(.8);}
+  else if (type==='splash') effects.splash(e.x,e.y,e.z,Math.min(4,(e.speed ?? 3)*.4));
+  else if (type==='thump') camera.shake(.25*e.k);
+}
+async function open(chosen) {
+  pin=chosen.start;
+  const mine=pin;
+  become('loading');
+  setup.show(false);
+  hud.loading(pin.name ?? `${pin.lat.toFixed(5)}, ${pin.lon.toFixed(5)}`);
+  try {await (building ??= build());} catch (error) {
+    building=null;
+    console.error(error);
+    toSetup();
+    setup.say('The world could not start. Reload and try again.',true);
+    return;
+  }
+  if (state!=='loading' || pin!==mine) return;
+  discView.show(false);
+  solidBy=throws=0;
+  rehearsal?.end();rehearsal=null;
+  stage.open({...pin,name:pin.name ?? 'Start'});
+}
+function begin() {
+  hud.loaded();
+  paused=false;next=null;
+  resize(START);
+  discView.set(START);
+  start=findStart();
+  play.place(start.x,start.y+disc.radius,start.z);
+  discView.show(true);
+  hud.closed();hud.play(true);
+  yaw=start.yaw;
+  stance(false);
+}
+function resize(width) {shape(disc,base,width);}
+/** How far a throw of this size goes, about. */
+const range=()=>Math.min(130,30*paceOf(disc.diameter)**2);
+/** What a throw from a height y can meet: standing about as high as it flies, or lower. */
+const inPath=(list,y)=>list.filter(e=>e.y0<y+disc.radius*2+releaseOf(disc.diameter,1.15)+.5 && e.y1>y-1.5);
+/** The nearest open ground from which something small stands within a throw, by the same sizes that decide what breaks. */
+function findStart() {
+  const list=field.things(0,0,190),spots=[],lim=limitOf(START),small=list.filter(e=>gainOf(e.need,lim)>0).sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
+  const consider=(x,z)=>{const p=arena.openNear(x,z,0,12);p.shade=[0,.8].some(h=>arena.env.leaves(p.x,p.y+1.2+h,p.z));if (!spots.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<3)) spots.push(p);};
+  consider(0,0);
+  for (const r of [7,15,26,40]) for (let k=0;k<8;k++) consider(Math.cos(k*.785+r)*r,Math.sin(k*.785+r)*r);
+  // Nothing near the pin: go to where there is.
+  const every=Math.max(1,Math.floor(small.length/24));
+  for (let i=0;i<small.length && i<every*24;i+=every) {
+    const e=small[i],d=Math.hypot(e.x,e.z) || 1,k=Math.max(0,d-9)/d;
+    consider(e.x*k,e.z*k);
+  }
+  let best=null;
+  for (const p of spots) {
+    const about=inPath(list.filter(e=>Math.abs(e.x-p.x)<42+e.r && Math.abs(e.z-p.z)<42+e.r),p.y),h=bestHeading(about,{x:p.x,z:p.z,width:START,reach:28});
+    const worth=Math.min(7,h.score)+Math.min(5,h.breaks)*.7+Math.min(2,h.beyond)-(p.shade?1.2:0)-Math.hypot(p.x,p.z)*.03-Math.max(0,Math.hypot(p.x,p.z)-28)*.09;
+    if (!best || worth>best.worth) best={...p,yaw:h.yaw,worth,breaks:h.breaks,beyond:h.beyond};
+  }
+  return best;
+}
+/** Stand at the disc. */
+function stance(glide) {
+  turning=0;
+  camera.aim(play.state,yaw,glide);
+  become('ready');
+  hud.keys(true);
+  hud.say(throws?'Ready for your next throw':'Ready. Throw','ready');
+}
+function aimBy(dt) {
+  if (!turning || state!=='ready' || paused || camera.blending) return;
+  turned+=dt;
+  yaw-=turning*dt*Math.min(1.9,.35+turned*1.1);
+  camera.turn(yaw);
+}
+
+// --- a throw -----------------------------------------------------------------
+function receive(data) {
+  const shot=readShot(data);
+  if (!shot || state!=='ready' || paused || document.hidden) return false;
+  const s=play.state,l=launchOf(shot,base),pace=paceOf(disc.diameter),foot=s.y-disc.radius;
+  throws++;turning=reach=since=0;
+  tee.x=s.x;tee.z=s.z;
+  from=disc.diameter;
+  chain.length=0;bumped=-1;
+  hud.keys(false);hud.say('');
+  play.place(s.x,foot+disc.radius+releaseOf(disc.diameter,l.release-base.radius),s.z);
+  discView.trail.clear();
+  play.launch(worldVelocity({side:l.side*pace,up:l.up*pace*CLIMB,forward:l.forward*pace},yaw),throws);
+  field.stale();
+  sound.throwing();
+  camera.chase();
+  become('moving');
+  // It has already crossed the room: it appears where the screen is.
+  for (let t=l.time;t>0 && play.moving;t-=.2) play.update(Math.min(.2,t),track);
+  return true;
+}
+function track(s) {
+  field.ease(s);
+  discView.trail.add(s.x,s.y,s.z,s.vx,s.vz,disc.width);
+  reach=Math.max(reach,Math.hypot(s.x-tee.x,s.z-tee.z));
+  return false;
+}
+/** It broke something: it is bigger before the next thing is reached. */
+function broke(e,dx,dz) {
+  const s=play.state,limit=limitOf(disc.diameter),q=e.need/limit,still=e.type==='fixed',gain=still?0:gainOf(e.need,limit),was=paceOf(disc.diameter),kept=keptOf(e.need,limit);
+  if (!still) resize(grown(disc.diameter,e.need));
+  const k=kept*paceOf(disc.diameter)/was;
+  s.vx*=k;s.vy*=k;s.vz*=k;
+  if (!still) chain.push({kind:e.kind ?? e.type,type:e.type,need:e.need,matter:e.matter,width:disc.diameter,from,e});
+  const tall=e.tall ?? 1,y=Math.min(e.y1,Math.max(e.y0,s.y));
+  discView.broke({x:e.x,y,z:e.z,q,gain,matter:e.matter,tall,vx:s.vx,vz:s.vz});
+  sound.broke(e.matter,q,gain,scaleOf(disc.diameter),e.x,e.y0,e.z);
+  camera.shake(.1+q*.5);
+  if (gain) camera.kick(gain*3.2);
+  // The bigger the bite, the longer the world holds its breath.
+  if (q>.6) slow=Math.max(slow,.03+.07*(q-.6)/.4);
+  if (q>.1) effects.dust(e.x,e.y0+Math.min(.6,tall*.3),e.z,Math.min(6,.35+e.need*.5),e.matter==='wood' || e.matter==='brick'?e.matter:e.matter==='leaf'?'grass':'concrete',Math.round(2+q*6),dx,dz);
+}
+/** It met something it is not big enough for. */
+function blocked(e,h) {
+  if (h.speed<1.2 || since-bumped<.12) return;
+  bumped=since;
+  chain.push({blocked:true,kind:e.kind ?? e.type,type:e.type,need:e.need,width:disc.diameter,from});
+  const hard=h.speed/paceOf(disc.diameter);
+  discView.blocked(hard);
+  sound.blocked(e.matter,hard,h.x,h.y,h.z);
+  camera.shake(Math.min(.45,.06+hard*.02));
+  effects.dust(h.x-h.nx*disc.width,h.y,h.z-h.nz*disc.width,.3+disc.width*.6,e.matter==='wood'?'wood':'concrete',Math.round(2+hard*.3),h.nx,h.nz);
+  if (e.type==='tree') effects.leaves(e.x,Math.max(h.y+1.5,e.y0+2.5),e.z,Math.min(1.5,hard/12),[.12,.2,.05],1.2);
+  else if (e.b && disc.diameter>.7) destruct.build.windows(e.b,h.x,h.y,h.z,disc.width*1.4);
+}
+/** A wall of the land gave way: it stands as it is drawn, in its own dust. */
+function ploughed(e) {effects.masonry(e.x,(e.y0+e.y1)/2,e.z,0,.6,0,Math.min(4,e.need),'concrete',null,10);}
+/** A loose thing goes to pieces. */
+function crumbled(e,dx,dz) {
+  const y=e.y0+e.tall*.5;
+  if (e.matter==='stone') {
+    const n=Math.round(6+Math.min(10,e.need*4)),w=e.r*2;
+    for (let k=0;k<n;k++) {const a=Math.random()*6.283,v=1+Math.random()*2.4*Math.sqrt(w+.3),f=w*(.12+.2*Math.random());effects.debris.piece('chunk',{x:e.x+Math.cos(a)*w*.3,y:y+(Math.random()-.4)*e.tall*.6,z:e.z+Math.sin(a)*w*.3,vx:Math.cos(a)*v+dx*v*1.4,vy:1+Math.random()*3*Math.sqrt(w+.3),vz:Math.sin(a)*v+dz*v*1.4,size:[f,f*.8,f*.9],color:[.46,.41,.34],life:20+Math.random()*20});}
+  }
+  else {effects.splinters(e.x,y,e.z,.35+e.r,dx,dz);effects.leaves(e.x,y,e.z,.7,[.34,.27,.15],e.r);}
+}
+function stopped() {
+  const s=play.state,broken=chain.filter(c=>!c.blocked).length,short=reach<Math.max(.6,disc.width);
+  since=0;
+  become('rest');
+  log.push({from,to:disc.diameter,chain:chain.slice(),end:s.end,total:Math.hypot(s.x-tee.x,s.z-tee.z),time:s.time});
+  if (log.length>60) log.shift();
+  if (s.end==='water' || s.end==='lost') {
+    next=standing(play.dry.x,play.dry.z,0);
+    hud.say(s.end==='water'?'In the water. Next throw from the edge':'Lost. Next throw from where it was last seen');
+    return;
+  }
+  // Wedged where nothing gives: on to open ground.
+  if (short && !broken || !field.clear(s.x,s.z,s.y-disc.radius,disc.width*.8)) next=standing(s.x,s.z,short?1.5:0);
+  hud.say(!broken?'Nothing broken':disc.diameter>from*1.004?`${broken} broken. ${widthText(from)} to ${widthText(disc.diameter)}`:`${broken} broken`);
+}
+/** Open ground with room for the disc. */
+function standing(x,z,least) {
+  for (let r=least;r<60+disc.width*4;r+=Math.max(1.5,disc.width*.5)) {
+    const n=r?10:1;
+    for (let k=0;k<n;k++) {
+      const a=k/n*6.283+r,px=x+Math.cos(a)*r,pz=z+Math.sin(a)*r,g=arena.view.groundAt(px,pz),w=arena.view.waterAt(px,pz);
+      if (g && !g.provisional && !(w && w.depth>.05 && w.y>g.y) && field.clear(px,pz,g.y,disc.width)) return {x:px,y:g.y+disc.radius,z:pz};
+    }
+  }
+  const p=arena.openNear(x,z,least);
+  return {x:p.x,y:p.y+disc.radius,z:p.z};
+}
+function carryOn() {
+  const p=next ?? play.state;
+  play.place(p.x,p.y,p.z);
+  next=null;
+  discView.trail.clear();
+  // Face what there is to break, and rather ahead than behind.
+  const s=play.state,r=range(),h=bestHeading(inPath(field.things(s.x,s.z,r+6),s.y-disc.radius),{x:s.x,z:s.z,width:disc.diameter,reach:r,prefer:yaw});
+  yaw=h.yaw;
+  stance(true);
+}
+
+// --- leaving and coming back -------------------------------------------------
+function pause() {
+  if (paused || !['ready','moving','rest'].includes(state)) return;
+  paused=true;turning=0;
+  tell();
+  hud.menu(`Your disc is ${widthText(disc.diameter)} across. Throws are not read while this is open.`);
+}
+function resume() {
+  if (!paused) return;
+  paused=false;
+  hud.closed();
+  tell();
+}
+/** An ordinary disc again, in a place where nothing is broken. */
+function startOver() {
+  hud.closed();hud.play(false);
+  paused=false;
+  open({start:{...pin}});
+}
+function toSetup() {
+  paused=false;next=null;
+  become('setup');
+  hud.closed();hud.loaded();hud.play(false);
+  setup.show(true);
+}
+document.addEventListener('visibilitychange',tell);
+addEventListener('pagehide',()=>link.pause());
+addEventListener('pageshow',event=>{if (event.persisted) tell();});
+canvas.addEventListener('webglcontextlost',()=>{toSetup();setup.say('The graphics card was reset. Reload to play again.',true);});
+addEventListener('keydown',event=>{
+  if (/^(INPUT|TEXTAREA)$/.test(event.target.tagName) || event.repeat) return;
+  if (event.code==='Escape') {if (paused) resume();else pause();}
+  else if (event.code==='ArrowLeft' || event.code==='ArrowRight') {turning=event.code==='ArrowLeft'?-1:1;turned=0;}
+});
+addEventListener('keyup',event=>{if (event.code==='ArrowLeft' || event.code==='ArrowRight') turning=0;});
+
+// --- frame -------------------------------------------------------------------
+function frame(now) {
+  requestAnimationFrame(frame);
+  const real=Math.min(.1,Math.max(.001,(now-last)/1000));
+  last=now;
+  if (!stage?.origin || state==='setup') return;
+  stage.tick(now);
+  if (state==='loading') {
+    stage.update({x:0,z:0},real,true);
+    arena.prepare(0,0,6);
+    const p=stage.loading(now,{x:0,z:0});
+    hud.progress(p);
+    if (!p.ready) return;
+    // Everything a disc can meet is indexed before the first one is thrown.
+    solidBy ||= now+6000;
+    if (arena.view.solids.pending && now<solidBy || !field.scatter.update(0,0,12)) return;
+    // Everything breaking will draw is drawn once while the screen is still covered.
+    rehearsal ??= {end:rehearsed(),frames:0};
+    discView.update(real,play.state,play.plane,stage.camera,true);
+    stage.draw(real);
+    if (++rehearsal.frames<4) return;
+    rehearsal.end();rehearsal=null;
+    begin();
+    return;
+  }
+  const s=play.state;
+  if (!paused) {
+    slow=Math.max(0,slow-real);
+    const dt=slow>0?real*.18:real,t0=performance.now();
+    since+=real;
+    if (state==='moving') {
+      play.update(dt,track);
+      if (!play.moving) stopped();
+    } else if (state==='rest' && since>(chain.length>3?2.6:1.9)) carryOn();
+    const t1=performance.now();
+    field.flush(Math.hypot(s.vx,s.vz));
+    for (let i=blasts.length-1;i>=0;i--) if ((blasts[i].t-=dt)<0) {const {e}=blasts.splice(i,1)[0];destruct.blast(e.x,e.y,e.z,{radius:e.radius,power:e.power},'fuel');}
+    destruct.update(dt);
+    wrecks.update(dt);
+    flightMs=Math.max(flightMs*.97,t1-t0);breakMs=Math.max(breakMs*.97,performance.now()-t1);
+    arena.prepare(s.x,s.z);
+    field.scatter.update(s.x,s.z);
+    aimBy(real);
+    camera.update(real,s);
+    effects.update(dt,stage.camera);
+    discView.update(dt,s,play.plane,stage.camera,state==='ready');
+  }
+  stage.update(s,real);
+  stage.draw(real);
+}
+requestAnimationFrame(frame);
+// The kits load while the place is being chosen.
+setTimeout(()=>{building ??= build();building.catch(()=>{building=null;});},1200);
+const at=params.get('at')?.split(',').map(Number);
+if (at?.length===2 && at.every(Number.isFinite)) open({start:{lat:at[0],lon:at[1],name:null}});
+
+if (params.has('qa')) window.sandbox={setup,link,disc,receive,log,chain,START,limitOf,resize,
+  get state() {return state;},get paused() {return paused;},get throws() {return throws;},get start() {return start;},
+  get yaw() {return yaw;},set yaw(v) {yaw=v;camera.turn(v);},
+  get stage() {return stage;},get arena() {return arena;},get play() {return play;},get camera() {return camera;},get destruct() {return destruct;},get field() {return field;},get wrecks() {return wrecks;},get discView() {return discView;},
+  get ms() {return {flight:flightMs,breaking:breakMs};}};
