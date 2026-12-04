@@ -81,7 +81,7 @@ export function roofRaster(tile,f,local,holes,box,house,infrared,bg,solarBg) {
     color(x,z,out=[]) {const v=rgb[cell(x,z)];if (!v) return null;out[0]=v>>16&255;out[1]=v>>8&255;out[2]=v&255;return out;},
     ndvi(x,z) {const k=cell(x,z);return rgb[k]?infra[k]:null;}
   };
-  return {mask,nx,nz,step,box,tone,hue,infra,valid,finish,green,photo};
+  return {mask,nx,nz,step,box,tone,hue,infra,valid,finish,green,photo,rgb};
 }
 
 // A pale strip is a path when greener, darker planting flanks it and the

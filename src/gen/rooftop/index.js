@@ -3,6 +3,7 @@ import {hydrate} from '../buildings/plan.js';
 import {frame,centroid} from '../buildings/poly.js';
 import {contains,fits,bounds,rectangle,clamp,overlapsRect,photographed} from './geometry.js';
 import {readRoofObjects,sunny} from './read.js';
+import {onRoof} from './beds.js';
 import {parkingArrays} from './parking.js';
 import {skylightGrid} from './skylights.js';
 import {readSolarBlocks} from './logistics.js';
@@ -128,7 +129,7 @@ export function planRooftop(tile) {
         if (entry) Object.assign(entry,{objects,survey});
       }
       const amenities=p.kind==='hotel' || p.kind==='apartment' || p.kind==='parking' || p.b.kind==='apartments' || p.finish.residential;
-      observed.push(...objects.filter(q=>(q.type!=='pool' || amenities) && (q.type!=='solar' || !shaded(tile,p,q))));
+      observed.push(...objects.filter(q=>(q.type!=='pool' || amenities) && (q.type!=='solar' || !shaded(tile,p,q)) && (q.type!=='green' || onRoof(q,tile,p))));
     }
     if (!observed.some(q=>q.type==='helipad')) {const mark=hospitalMark(tile,p);if (mark) observed.push(mark);}
     const patio=terrace(tile,p,observed);if (patio) observed.push(patio);

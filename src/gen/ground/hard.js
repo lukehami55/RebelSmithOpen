@@ -6,6 +6,7 @@ import {contour,regionOfMask} from './contour.js';
 import {overlaps} from '../../data/geography.js';
 import * as clip from './clip.js';
 import {boxSum,readHard} from './hard-read.js';
+import {believable} from './hard-shape.js';
 import {MAKES,makeScores,paveScore} from './hard-model.js';
 import {mappedPavement} from './airfield.js';
 
@@ -67,6 +68,7 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[]}) {
   // Slivers left between it and what is paved beside it.
   const toKept=far(kept,1),toPave=far(paveAt,1);
   for (let o=0;o<size;o++) if (!kept[o] && open[o] && !green[o] && toKept[o]+toPave[o]<SLIVER) kept[o]=1;
+  believable(kept,o=>sureAt.data[o]>0,toPave,p,C,R);
   // One make for the ground some way round: the most likely of the sums.
   // Scraps of a lot are of the lot's make.
   const asphalt=new Float32Array(size);

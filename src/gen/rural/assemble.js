@@ -10,7 +10,8 @@ const LOW=/edge(Light|Blue|Amber)|thresholdLight|tieDown|duneFence/,AFLOAT=/rubb
 const boxOf=p=>{const c=Math.cos(p.yaw ?? 0),s=Math.sin(p.yaw ?? 0),[hu,hv]=p.foot?[p.foot[0]/2,p.foot[1]/2]:p.box ?? [p.r ?? .2,p.r ?? .2];return {x:p.x,z:p.z,ux:c,uz:-s,hu,hv};};
 /** Asks before it places: ground of the right kind, nothing that ranks above in the way, no step or slope it cannot take. */
 function prepare(tile,p,trees,space) {
-  if (!owns(tile.bounds,p.x,p.z)) return false;
+  // A part of a row goes where its row does.
+  if (!p.part && !owns(tile.bounds,p.x,p.z)) return false;
   const ground=tile.height ?? tile.rawHeight;
   if (p.binRing) p.y=gradeAlong(tile,p.binRing).lo;
   if (p.waterBase) {
@@ -46,6 +47,16 @@ function prepare(tile,p,trees,space) {
   }
   if (!p.open) space.claim(kind,shape,{id:p.kind,owner:p.owner ?? '',y1:tall});
   return true;
+}
+// A long bed that cannot stand whole, for the lie of the land or for something on it, stands in halves and quarters as far as it can.
+const SHORT=3.4;
+function parts(tile,p,trees,space,out) {
+  const [w,l]=p.foot;
+  if (l<SHORT*2) return;
+  for (const side of [-.25,.25]) {
+    const [x,z]=at(p.x,p.z,p.yaw,0,side*l/.98),q={...p,x,z,part:true,sz:p.sz/2,foot:[w,l/2]};
+    if (prepare(tile,q,trees,space)) out.push(q);else parts(tile,q,trees,space,out);
+  }
 }
 const FIRM=['ground','hard','gravel','dirt','parking','court'];
 // Rows are many: their ends, corners and middle are asked, and whatever is on record there.
@@ -107,6 +118,7 @@ export function assembleRural(tile,recipes) {
     for (const original of r.pieces) {
       const p={...original};
       if (prepare(tile,p,trees,space)) pieces.push(p);
+      else if (p.foot && !p.trellisRows && (p.kind.startsWith('veg:') || p.rowBundle)) {if (owns(tile.bounds,p.x,p.z)) parts(tile,p,trees,space,pieces);}
       else if (p.kind==='rural.veteranRow') for (const u of p.burial) {
         const [x,z]=plotPoint(p,u),stone={...p,x,z,yaw:p.yaw+Math.PI/2,kind:'rural.veteranTablet',sx:1,sy:1,sz:1,burial:[0]};
         if (prepare(tile,stone,trees,space)) pieces.push(stone);

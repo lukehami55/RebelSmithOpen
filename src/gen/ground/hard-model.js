@@ -27,10 +27,19 @@ export function paveScore(f) {
   // Stone yards of dry country, patios and leaning walls.
   if (!work && arid && house>.1) p*=.4;
   if (!work && house>.35) p*=.75;
+  // Bare earth away from what is built is a field.
+  if (!arid) p*=1-.85*Math.max(dryTurf(f),ramp(f[2],.15,.2)*(1-ramp(near,.08,.28)));
   return p;
 }
+/**
+ * 0..1: is this turf that is dormant or worn, or straw? Warm, as gravel and pavement hardly are, and green for its red: as green as the
+ * turf of this picture, or greener than soil ever is. Pure.
+ */
+export function dryTurf(f) {
+  return ramp(f[2],.12,.18)*(1-Math.min(ramp((f[25] ?? 0)-f[9],.07,.11),ramp(-f[9],STRAW,STRAW+.04)));
+}
 // Ninety metres from anything paved or built.
-const FAR=Math.exp(-90/12);
+const FAR=Math.exp(-90/12),STRAW=.09;
 const ramp=(v,a,b)=>Math.max(0,Math.min(1,(v-a)/(b-a)));
 /** Weights of MAKES from tone and lightness. Pure. */
 export function makeScores(f) {

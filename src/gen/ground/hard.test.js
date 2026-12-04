@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {FEATURES,boxSum} from './hard-read.js';
-import {MAKES,makeScores,paveScore} from './hard-model.js';
+import {believable} from './hard-shape.js';
+import {MAKES,dryTurf,makeScores,paveScore} from './hard-model.js';
 import {readHardGround} from './hard.js';
 import {rectRegion} from './clip.js';
 
@@ -55,4 +56,23 @@ test('a yard nobody mapped is found, and the tiles it crosses agree on it',()=>{
     if (z<50 || z>170) assert.equal(p,false);
   }
   assert.ok(seen>80,`${seen}`);
+});
+
+test('dormant turf is no gravel: as green for its red as the turf of the picture; gravel is neutral, soil redder, deserts their own',()=>{
+  // Seen at a hospital lawn in Pennsylvania, a yard in Illinois, a feedlot in Idaho.
+  const lawn={...yard,veg:.45,vegWide:.5,warm:.22,warmWide:.22,chroma:.23,fresh:-.06,lawn:-.03,near:.56,work:0,hall:.11};
+  assert.ok(dryTurf(of(lawn))>.95 && paveScore(of(lawn))<.15);
+  assert.ok(dryTurf(of({...yard,warm:.08,fresh:0,lawn:.03}))<.01);
+  assert.ok(dryTurf(of({...lawn,warm:.3,fresh:-.15,lawn:-.02}))<.05);
+  assert.ok(paveScore(of({...lawn,arid:1}))>paveScore(of(lawn))*2);
+});
+
+test('small patches stand by what is paved; long ones and mapped ones are left alone',()=>{
+  const C=60,R=60,set=(x0,z0,x1,z1,o=new Uint8Array(C*R))=>{for (let z=z0;z<=z1;z++) for (let x=x0;x<=x1;x++) o[z*C+x]=1;return o;};
+  const run=(kept,away,sure=()=>false,score=.65)=>{believable(kept,sure,Float32Array.from({length:C*R},(_,o)=>away(o%C)),new Float32Array(C*R).fill(score),C,R);return kept.includes(1);};
+  assert.equal(run(set(20,20,26,26),()=>30),false);
+  assert.equal(run(set(20,20,26,26),x=>(x-19)*2),true);
+  assert.equal(run(set(10,20,40,26),()=>30),true);
+  assert.equal(run(set(20,20,26,26),()=>30,()=>true),true);
+  assert.equal(run(set(20,20,30,28),()=>30,()=>false,.9),true);
 });

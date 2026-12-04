@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {frame} from '../buildings/poly.js';
 import {solid} from '../buildings/roof.js';
 import {readRoofObjects,period} from './read.js';
+import {largestRectangle,onRoof} from './beds.js';
 import {readBands} from './read-rows.js';
 import {fits,rectangle,bounds} from './geometry.js';
 import {roofPieces} from './plan-roof.js';
@@ -206,4 +207,29 @@ test('an elevated glazed penthouse excludes planting from both its cap and the d
     assert.ok(!inside(0,0,triangle) && !inside(2,1,triangle));
     assert.ok(buf.p[buf.i[i]*3+1]<8);
   }
+});
+
+test('a bed is straight, broad and alive; crowns and lawns leaning over the edge, shade and red gravel are none',()=>{
+  const p=building(54,36),beds=(at,nd)=>readRoofObjects(tile(survey(at,nd)),p).filter(q=>q.type==='green');
+  const bed=(x,z)=>Math.abs(x)<14 && z>2 && z<11,leaf=(x,z)=>z>12+2*Math.sin(x*.8);
+  const one=beds((x,z)=>bed(x,z)?[150,155,92]:[189,184,180],(x,z)=>bed(x,z)?.14:.02);
+  assert.equal(one.length,1);assert.equal(one[0].shape.outer.length,4);assert.notEqual(one[0].finish,2);
+  assert.ok(Math.abs(one[0].x)<2 && Math.abs(one[0].z-6.5)<2);
+  assert.deepEqual(beds((x,z)=>leaf(x,z)?[92,118,70]:[189,184,180],(x,z)=>leaf(x,z)?.34:.02),[]);
+  assert.deepEqual(beds((x,z)=>bed(x,z)?[40,62,120]:[189,184,180],(x,z)=>bed(x,z)?.4:.02),[]);
+  assert.deepEqual(beds((x,z)=>bed(x,z)?[150,112,88]:[189,184,180],(x,z)=>bed(x,z)?.2:.02),[]);
+});
+
+test('a bed the laser survey puts under crowns, on the ground or across a step is let go',()=>{
+  const bed={shape:{outer:rectangle(0,0,20,8)},x:0,z:0},p={b:{id:'b'}},grid=y=>({x0:-20,z0:-20,step:2,cols:20,rows:20,y:Float32Array.from({length:400},(_,i)=>y(i%20))});
+  const at=(y,canopies=[])=>onRoof(bed,{rawHeight:()=>0,lidar:{canopies,roofs:{b:{cells:grid(y)}}}},p);
+  assert.ok(at(()=>9));assert.ok(!at(()=>.4));assert.ok(!at(x=>x<10?4:9));
+  assert.ok(!at(()=>9,[{x:2,z:1,radius:4,area:50}]));assert.ok(onRoof(bed,{rawHeight:()=>0},p));
+});
+
+test('the largest rectangle of a mask',()=>{
+  const set=Uint8Array.from('001111000001111000001111000011111100'.slice(0,36),Number),r=largestRectangle(set,9,[0,0,8,3],2);
+  assert.ok(r && r.n>=9);
+  for (let z=r.z0;z<=r.z1;z++) for (let x=r.x0;x<=r.x1;x++) assert.equal(set[z*9+x],1);
+  assert.equal(largestRectangle(new Uint8Array(36),9,[0,0,8,3],2),null);
 });

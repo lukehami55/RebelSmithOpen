@@ -3,7 +3,7 @@
 import {reflectanceArrays} from './reflectance.js';
 import {edgeArrays,refineBlueEdges} from './house-arrays.js';
 import {completeGrid} from './fixture-grid.js';
-import {gardenShapes} from './gardens.js';
+import {readBeds} from './beds.js';
 import {convexHull} from '../recreation/geometry.js';
 import {frame,inside,orientedBox} from '../buildings/poly.js';
 import {clamp,contains,fits} from './geometry.js';
@@ -74,11 +74,11 @@ export function readRoofObjects(tile,p,grid=null) {
   if (!lums.length || house && (!pv || bg<53 || lums.at(-1)-lums[0]<23) || !house && !(grid && p.b.area>=2600 && ['warehouse','bigbox','retail'].includes(p.kind)) && !pv && !colourful && lums.at(-1)-lums[0]<13) return [];
   const solarBg=lums[Math.floor((lums.length-1)*.79)];
   const samples=roofRaster(tile,f,local,holes,box,house,infrared,bg,solarBg);
-  const {mask,nx,nz,step,green,finish}=samples;
+  const {mask,nx,nz,step,green}=samples;
   if (grid) Object.assign(grid,samples);
   im=samples.photo ?? im;
   const at=(i,j)=>[box[0]+(i+.5)*step,box[1]+(j+.5)*step];
-  const out=green*step*step>=6?gardenShapes(mask,nx,nz,box,step,f,finish):[];
+  const out=!house && green*step*step>=30?readBeds(samples,f,(x,z)=>tile.imagery.ndvi?.(x,z)):[];
   const blobs=components(mask,nx,nz);
   if (house) for (const b of blobs.slice()) if (b.cls===1 && b.fill<.84 && b.fill>.45 && b.n>12) {
     // L-shaped arrays are often two rectangular tables meeting at the ridge end.
