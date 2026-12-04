@@ -155,12 +155,13 @@ export function createBuildings(ctx) {
   function cloud(x,y,z,ring,material,seconds,top,big=1) {dusts.push({x,y,z,ring,material,left:seconds,seconds,clock:0,top,big});}
 
   /** Everything of a building comes down. The sums are spread over a few frames; it stands until they are done. */
-  function collapse(b,x,y,z,weapon) {
+  // push: something solid goes through it: {x,z} where it enters, {dx,dz,speed} its way, {y,r,h} its middle and half its size.
+  function collapse(b,x,y,z,weapon,push=null) {
     if (b.gone) return;
     b.gone=true;
-    ctx.jobs.push(falling(b,x,y,z,weapon));
+    ctx.jobs.push(falling(b,x,y,z,weapon,push));
   }
-  function* falling(b,x,y,z,weapon) {
+  function* falling(b,x,y,z,weapon,push) {
     const tile=b.tile,reach=Math.hypot(b.box[3]-b.box[0],b.box[5]-b.box[2])/2,own=belongings(tile,b.id,{ring:b.ring,box:[b.box[0]-1.6,b.box[1]-.5,b.box[2]-1.6,b.box[3]+1.6,Math.max(b.box[4],b.roof)+7,b.box[5]+1.6],others:others(b)});
     const pieces=[],random=rng(hashPoint(b.x,b.z,7)),wood=b.material==='wood',w=b.windows;
     yield;
@@ -194,8 +195,15 @@ export function createBuildings(ctx) {
         } else {const pull=c.loose?.1*k():.16*k();tx-=ox*pull;tz-=oz*pull;}
         const kick=near*near*(wood?5.5:3.8)*(.4+.8*k());
         tx+=dx/d*kick+(k()-.5)*(1.1+h01);tz+=dz/d*kick+(k()-.5)*(1.1+h01);
-        const start=tall?(py>=hitY?k()*.22:Math.sqrt(2*(hitY-py)/5.4)+k()*.18):Math.max(0,.05+d*.052+(wall?k()*.3:.2+k()*.16)-near*.2);
-        return {x:tx,z:tz,start,vy:near*near*(2.5+4*k())-(tall?.5:0),spin:(wall?.35:.15)+near*1.4+(c.loose?.6:0),lean:wall?1:.8,sink:.32};
+        let start=tall?(py>=hitY?k()*.22:Math.sqrt(2*(hitY-py)/5.4)+k()*.18):Math.max(0,.05+d*.052+(wall?k()*.3:.2+k()*.16)-near*.2),lift=0;
+        if (push) { // what stands in its way is thrown ahead of it and aside; the rest comes down as it passes
+          const ax=px-push.x,az=pz-push.z,along=ax*push.dx+az*push.dz,off=-ax*push.dz+az*push.dx,when=Math.max(0,along)/push.speed;
+          if (Math.abs(off)<push.r+1 && py<push.y+push.h+1.5) {
+            const go=Math.min(9,push.speed*.28)*(.5+.8*k()),side=(off<0?-1:1)*Math.max(.4,push.r-Math.abs(off)+.6)*(.5+.6*k());
+            tx+=push.dx*go-push.dz*side;tz+=push.dz*go+push.dx*side;start=Math.max(0,when-.1);lift=1.5+3*k();
+          } else start=Math.min(start,when+.1+.25*k());
+        }
+        return {x:tx,z:tz,start,vy:lift+near*near*(2.5+4*k())-(tall?.5:0),spin:(wall?.35:.15)+near*1.4+(c.loose?.6:0),lean:wall?1:.8,sink:.32};
       }});
     // Now, all in one frame: the house goes and its pieces stand where it stood, about to fall.
     for (const {packet,triangles} of own.packets) {ledger.triangles(tile,packet,triangles);erase(tile,packet,triangles);}

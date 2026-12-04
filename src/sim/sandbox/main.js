@@ -48,10 +48,10 @@ async function build() {
   effects=createEffects(made.scene,view,{detail});
   destruct=createDestruction({scene:made.scene,world:view,effects,events:{on() {},emit:heard},renderer:made.renderer,camera:made.camera,detail});
   wrecks=createWrecks({view,fleet:made.fleet,effects,sound:sound.play});
-  field=createField({scene:made.scene,arena,destruct,fleet:made.fleet,plants:made.world.plants,wrecks,disc,hooks:{broke,blocked,ploughed,crumbled}});
-  play=createBall(disc,{ground:arena.env.ground,solid:field.solid,
+  field=createField({scene:made.scene,arena,destruct,fleet:made.fleet,plants:made.world.plants,wrecks,disc,hooks:{broke,blocked,crumbled,torn,state:()=>play.state}});
+  play=createBall(disc,{ground:under,solid:field.solid,
     water(x,z) {const w=arena.env.water(x,z);return w && w.depth>disc.radius*1.3?w:null;},
-    leaves:(x,y,z)=>disc.diameter<1.4 && arena.env.leaves(x,y,z)});
+    leaves:()=>disc.diameter<1.4 && field.dense>.25});
   discView=createDiscView(made.scene,disc);
   camera=createCamera(made.camera,view,arena.env.leaves,disc);
   stage=made;
@@ -67,6 +67,19 @@ function whole(view) {
     for (const r of [.6,1.5,3,6]) for (let k=0;k<8;k++) {const q=groundAt(x+Math.cos(k*.785)*r,z+Math.sin(k*.785)*r,y);if (q && sound(q)) return {...q,nx:0,ny:1,nz:0};}
     return null;
   };
+}
+/** The ground under all of a disc: a wide one lies on what stands highest beneath it, and tilts with the land. */
+function under(x,z,y) {
+  const g=arena.env.ground(x,z,y),R=disc.width*.7;
+  if (!g || R<.5) return g;
+  let sx=0,sz=0,high=g.y,n=0;
+  for (let k=0;k<8;k++) {
+    const a=k*.7854,c=Math.cos(a),s=Math.sin(a),q=arena.view.groundAt(x+c*R,z+s*R,y+disc.width*.4),h=q && Math.abs(q.y-g.y)<disc.width*.8?q.y:g.y;
+    sx+=h*c;sz+=h*s;n+=h;high=Math.max(high,h);
+  }
+  sx/=4*R;sz/=4*R;
+  const l=Math.hypot(sx,1,sz),mean=(n+g.y)/9;
+  return {y:Math.max(mean,g.y,high-(Math.hypot(sx,sz)*R)),nx:-sx/l,ny:1/l,nz:-sz/l,get kind() {return g.kind;}};
 }
 /** What the world says happened to it. */
 function heard(type,e) {
@@ -169,8 +182,19 @@ function receive(data) {
   for (let t=l.time;t>0 && play.moving;t-=.2) play.update(Math.min(.2,t),track);
   return true;
 }
+let rustled=0;
 function track(s) {
   field.ease(s);
+  const thick=field.dense;
+  if (thick>.08) { // boughs and leaves take its pace
+    const v=Math.hypot(s.vx,s.vy,s.vz),k=Math.exp(-(2.5+7*thick)/240);
+    s.vx*=k;s.vz*=k;if (s.vy>0) s.vy*=k;
+    if (v>3 && s.time-rustled>.07) {
+      rustled=s.time;
+      effects.leaves(s.x,s.y,s.z,Math.min(1.2,.25+thick),[.12,.2,.05],disc.width+.2);
+      sound.play('rustle',Math.min(1,v/16),1,s.x,s.y,s.z);
+    }
+  }
   discView.trail.add(s.x,s.y,s.z,s.vx,s.vz,disc.width);
   reach=Math.max(reach,Math.hypot(s.x-tee.x,s.z-tee.z));
   return false;
@@ -204,8 +228,8 @@ function blocked(e,h) {
   if (e.type==='tree') effects.leaves(e.x,Math.max(h.y+1.5,e.y0+2.5),e.z,Math.min(1.5,hard/12),[.12,.2,.05],1.2);
   else if (e.b && disc.diameter>.7) destruct.build.windows(e.b,h.x,h.y,h.z,disc.width*1.4);
 }
-/** A wall of the land gave way: it stands as it is drawn, in its own dust. */
-function ploughed(e) {effects.masonry(e.x,(e.y0+e.y1)/2,e.z,0,.6,0,Math.min(4,e.need),'concrete',null,10);}
+/** A plant is torn out. */
+function torn(e) {effects.leaves(e.x,e.s.y+e.tall*.5,e.z,Math.min(2,.6+e.s.radius),e.s.tint ?? [.14,.24,.06],e.s.radius);}
 /** A loose thing goes to pieces. */
 function crumbled(e,dx,dz) {
   const y=e.y0+e.tall*.5;
@@ -317,7 +341,8 @@ function frame(now) {
   const s=play.state;
   if (!paused) {
     slow=Math.max(0,slow-real);
-    const dt=slow>0?real*.18:real,t0=performance.now();
+    // Houses about to fall are waited for: nothing is flown through while it still stands.
+    const dt=real*Math.min(slow>0?.18:1,state==='moving'?Math.max(.12,1-field.standing(s)*.8):1),t0=performance.now();
     since+=real;
     if (state==='moving') {
       play.update(dt,track);
@@ -327,6 +352,7 @@ function frame(now) {
     field.flush(Math.hypot(s.vx,s.vz));
     for (let i=blasts.length-1;i>=0;i--) if ((blasts[i].t-=dt)<0) {const {e}=blasts.splice(i,1)[0];destruct.blast(e.x,e.y,e.z,{radius:e.radius,power:e.power},'fuel');}
     destruct.update(dt);
+    for (const end=performance.now()+9;field.standing(s)>0 && performance.now()<end;) destruct.update(0);
     wrecks.update(dt);
     flightMs=Math.max(flightMs*.97,t1-t0);breakMs=Math.max(breakMs*.97,performance.now()-t1);
     arena.prepare(s.x,s.z);
@@ -334,7 +360,7 @@ function frame(now) {
     aimBy(real);
     camera.update(real,s);
     effects.update(dt,stage.camera);
-    discView.update(dt,s,play.plane,stage.camera,state==='ready');
+    discView.update(dt,s,play.plane,stage.camera,state==='ready',s.mode==='air'?null:under(s.x,s.z,s.y));
   }
   stage.update(s,real);
   stage.draw(real);

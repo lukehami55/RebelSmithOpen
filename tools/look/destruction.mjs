@@ -62,6 +62,7 @@ try {
     await page.waitForTimeout(2500);
     await shoot('sized');
   }
+  if (flag('phase')) {await page.addScriptTag({path:'tools/look/phase-page.js'});await page.evaluate(()=>{window.phase=window.watchPhase();});}
   let grewMid=false,kept=true,before=await page.evaluate(()=>window.sandbox.disc.diameter),slowest=0;
   for (let k=1;k<=want;k++) {
     const wobble=(k%3-1)*.01,v=15.5+(k%2);
@@ -82,6 +83,7 @@ try {
     before=l.to;
   }
   await shoot('end');
+  if (flag('phase')) {const p=await page.evaluate(()=>window.phase.stop());console.log(`phase: something standing inside the disc in ${p.inside} of ${p.frames} frames`);for (const [k,o] of p.by.slice(0,24)) console.log(`      ${k}: ${o.things} things, ${o.frames} frames, ${o.most} at most`);}
   check('a throw broke something it could not break when it left the hand',grewMid);
   check('each throw starts at the size the last one ended with',kept);
   await page.keyboard.press('Escape');

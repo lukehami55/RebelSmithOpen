@@ -173,7 +173,8 @@ export function createDiscView(scene,disc) {
       pulses.add(R*1.02,1.5+gain*7,.35+gain*4.5);
     },
     blocked(hard) {wobble=Math.min(.7,wobble+.15+hard*.03);flash=Math.max(flash,.2);},
-    update(dt,s,plane,camera,waiting) {
+    /** lie: the ground it is on, for how it tilts there. */
+    update(dt,s,plane,camera,waiting,lie=null) {
       const want=Math.log2(disc.diameter);
       // Stiff and a little loose: it overshoots and settles within half a second.
       for (let k=0;k<3;k++) {pace+=(300*(want-size)-15*pace)*dt/3;size+=pace*dt/3;}
@@ -192,7 +193,7 @@ export function createDiscView(scene,disc) {
       // --- attitude
       const slow=1/Math.sqrt(scaleOf(disc.diameter));
       spin+=dt*(s.mode==='air'?30:s.mode==='roll'?9:2.2*held)*Math.max(.12,slow);
-      axis.set(...(s.mode==='air' && !s.bounces?plane:[s.nx,1,s.nz])).normalize();
+      axis.set(...(s.mode==='air' && !s.bounces?plane:lie?[lie.nx,lie.ny,lie.nz]:[0,1,0])).normalize();
       turn.setFromUnitVectors(up,axis);
       wobbled+=dt*26*Math.max(.3,slow);
       wobble*=Math.exp(-3.2*dt);
