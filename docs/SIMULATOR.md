@@ -79,6 +79,8 @@ the next thing; the rest stops or turns it. The text says disc; golf ball, footb
 - **Open country.** Where the world has nearly nothing within 42 m, field stones and dry brush lie on open ground (`sandbox/scatter.js`), the same ones every time.
 - **Nothing is passed through while it stands.** Its whole front is felt, not only its centre; shrubs stop what cannot break them, crowns catch it, firs are as wide as their boughs,
   a house opens along its path, and the flight waits while a house about to fall still stands. `tools/look/destruction.mjs --phase` counts frames with anything standing inside it.
+- **The next shot is from where it stopped**, so a session is a trip across the place. Water or a lie where nothing gives moves it to the nearest open ground; nothing returns it to the start.
+  A reload of the same page (same `at`) goes on from there at its size. `&diag=1` overlays a log of loads, starts, shots and lies (kept in the browser, survives reloads).
 - Retaining walls, bridges and pool walls stand: it rides over low ones and is stopped by the rest. Fires are not lit, but a fuel pump still goes up.
 
 `src/sim/sandbox`: `size`, `heading` and the plan of `scatter` are pure and tested in `sandbox.test.js`. `field` finds what is in the way, decides and hands it to
