@@ -49,6 +49,25 @@ try {
   await ready(260000);
   await page.waitForTimeout(1500);
   await shoot('ready');
+  if (flag('probe')) console.log('probe',JSON.stringify(await page.evaluate(()=>{
+    const {stage,play,arena}=window.sandbox,c=stage.camera.position,s=play.state,dx=s.x-c.x,dy=s.y+.3-c.y,dz=s.z-c.z,l=Math.hypot(dx,dy,dz),out={eye:[c.x,c.y,c.z].map(v=>+v.toFixed(2)),ball:[s.x,s.y,s.z].map(v=>+v.toFixed(2))};
+    for (const o of [{},{posts:false},{sheer:false,ground:false}]) {const h=arena.view.raycast(c.x,c.y,c.z,dx/l,dy/l,dz/l,l,o);out[JSON.stringify(o)]=h && {t:+h.t.toFixed(2),kind:h.kind,material:h.material,collider:h.collider && {kind:h.collider.kind,type:h.collider.type,y1:h.collider.y1}};}
+    const near=arena.view.colliders(s.x,s.z,4).map(c=>[c.kind,c.type,c.material,+(c.y1-s.y).toFixed(1)]);out.near=near.slice(0,10);
+    const soup=arena.view.solids.soup();arena.view.solids.gather(Math.min(c.x,s.x),Math.min(c.y,s.y),Math.min(c.z,s.z),Math.max(c.x,s.x),Math.max(c.y,s.y),Math.max(c.z,s.z),soup);out.tris=soup.count;
+    out.indexed=arena.view.solids.indexed(s.x,s.z);
+    const tile=stage.world.tileAt(s.x,s.z),mats={};
+    for (const m of tile.packets) {const p=m.position;let n=0;for (let k=0;k<p.length;k+=3) if (Math.abs(p[k]-(s.x+c.x)/2)<2 && Math.abs(p[k+2]-(s.z+c.z)/2)<2 && p[k+1]>s.y+.2 && p[k+1]<s.y+1.6) n++;if (n) mats[m.material]=[n,Boolean(m.fade),m.lod];}
+    const hits=[];
+    for (const t of stage.world.tiles.values()) {const ix=arena.view.solids.entry(t.key)?.index;for (const m of t.packets) {const P=m.position,I=m.index;if (!I) continue;for (let q=0;q<I.length;q+=3) {const a=I[q]*3,b=I[q+1]*3,d=I[q+2]*3;
+      const e1=[P[b]-P[a],P[b+1]-P[a+1],P[b+2]-P[a+2]],e2=[P[d]-P[a],P[d+1]-P[a+1],P[d+2]-P[a+2]],D=[dx/l,dy/l,dz/l],h=[D[1]*e2[2]-D[2]*e2[1],D[2]*e2[0]-D[0]*e2[2],D[0]*e2[1]-D[1]*e2[0]],det=e1[0]*h[0]+e1[1]*h[1]+e1[2]*h[2];if (Math.abs(det)<1e-12) continue;
+      const f=1/det,S=[c.x-P[a],c.y-P[a+1],c.z-P[a+2]],u=f*(S[0]*h[0]+S[1]*h[1]+S[2]*h[2]);if (u<0 || u>1) continue;const Q=[S[1]*e1[2]-S[2]*e1[1],S[2]*e1[0]-S[0]*e1[2],S[0]*e1[1]-S[1]*e1[0]],v=f*(D[0]*Q[0]+D[1]*Q[1]+D[2]*Q[2]);if (v<0 || u+v>1) continue;const tt=f*(e2[0]*Q[0]+e2[1]*Q[1]+e2[2]*Q[2]);
+      if (tt>0 && tt<l) {hits.push([t.key,m.material,+tt.toFixed(2),Boolean(m.fade),m.lod,ix?ix.meshes.includes(m):'noindex']);break;}}}}
+    out.hits=hits;
+    out.packets=mats;out.count=tile.packets.length;
+    const e=arena.view.solids.entry(tile.key);out.meshes=e?.index?.meshes.length;
+    out.instances=[];for (const q of tile.instances) {for (let k=0;k<q.count;k++) {const o=k*12;if (Math.hypot(q.data[o]-(s.x+c.x)/2,q.data[o+2]-(s.z+c.z)/2)<2.5) {out.instances.push(q.kind);break;}}}
+    return out;
+  })));
   check('tracker:connect once a throw can be taken',JSON.stringify(await posts())==='["tracker:connect"]');
   const census=await page.evaluate(()=>{
     const {field,start,limitOf,START}=window.sandbox,list=field.things(start.x,start.z,40),lim=limitOf(START),by={};
@@ -65,7 +84,7 @@ try {
     await shoot('sized');
   }
   if (flag('phase')) {await page.addScriptTag({path:'tools/look/phase-page.js'});await page.evaluate(()=>{window.phase=window.watchPhase();});}
-  let grewMid=false,kept=true,before=await page.evaluate(()=>window.sandbox.disc.diameter),slowest=0;
+  let grewMid=false,kept=true,trail=[],before=await page.evaluate(()=>window.sandbox.disc.diameter),slowest=0;
   for (let k=1;k<=want;k++) {
     const wobble=(k%3-1)*.01,v=PACE-.5+(k%2);
     const now=await page.evaluate(()=>window.sandbox.disc.diameter);
@@ -83,11 +102,16 @@ try {
     console.log(`throw ${k}: ${round(l.from)} -> ${round(l.to)} m, ${l.total.toFixed(1)} m in ${l.time.toFixed(1)} s, ${broken.length} broken, ${beyond.length} too big at launch, end ${l.end || 'stopped'}, worst frames ${dts.slice(0,3).map(v=>v.toFixed(0)).join('/')} ms`);
     console.log('    ',broken.slice(0,12).map(c=>`${c.kind}(${round(c.need)}${c.need>l.from*1.75?'*':''})`).join(' '),blocked.length?'| stopped by '+blocked.slice(0,3).map(c=>`${c.kind}(${round(c.need)})`).join(' '):'');
     before=l.to;
+    trail.push(l);
   }
   await shoot('end');
   if (flag('phase')) {const p=await page.evaluate(()=>window.phase.stop());console.log(`phase: something standing inside the disc in ${p.inside} of ${p.frames} frames`);for (const [k,o] of p.by.slice(0,24)) console.log(`      ${k}: ${o.things} things, ${o.frames} frames, ${o.most} at most`);}
   check('a throw broke something it could not break when it left the hand',grewMid);
   check('each throw starts at the size the last one ended with',kept);
+  // The next one is from where the last one stopped: a trip, never back to the start.
+  const moves=trail.slice(1).map((l,k)=>Math.hypot(l.tee.x-trail[k].rest.x,l.tee.z-trail[k].rest.z)),far=trail.length?Math.hypot(trail.at(-1).rest.x-trail[0].tee.x,trail.at(-1).rest.z-trail[0].tee.z):0;
+  console.log(`trip: ${far.toFixed(0)} m from the start after ${trail.length}; each next ${trail.length>1?'one from':''} ${moves.map(m=>m.toFixed(1)).join(' ')} m from where the last stopped`);
+  check('each throw starts where the last one stopped (moved only off water or a jammed lie)',moves.every((m,k)=>m<.5 || /water|lost/.test(trail[k].end) || m<12 && trail[k].total<3));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
   await shoot('menu');

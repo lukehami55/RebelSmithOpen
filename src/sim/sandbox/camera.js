@@ -2,28 +2,65 @@
 // throw and is never steered.
 import {Vector3} from 'three';
 import {clearFraction} from '../../game/camera.js';
+import {boxOf,segmentHit} from '../../game/physics/shapes.js';
 
 // Against an ordinary disc, as it is drawn. A small ball is watched from where a disc would be.
 const sizeOf=disc=>Math.max(1,disc.width/.135);
 const damp=(a,b,rate,dt)=>a+(b-a)*(1-Math.exp(-rate*dt)),smooth=t=>t*t*(3-2*t),LITTLE=4;
 
+/** leaves(x,y,z): is a point among leaves, of a tree or a shrub? */
 export function createCamera(camera,view,leaves,disc) {
   const look=new Vector3(),pos=new Vector3(),eye=new Vector3(),head=new Vector3(),from=new Vector3(),fromLook=new Vector3(),want=new Vector3(),spare=new Vector3(),fov=camera.fov;
   let mode='aim',yaw=0,blend=1,air=0,dx=0,dz=1,shake=0,kick=0,clock=0,size=1,pace=1,fast=0;
   const K=()=>size**.72,high=()=>1+.75*smooth(Math.min(1,Math.max(0,Math.log2(size)-1)/3));
   const floor=(p,least)=>{const g=view.groundAt(p.x,p.z,p.y+2);if (g) p.y=Math.max(p.y,g.y+least);};
+  const edge={nx:0,ny:0,nz:0},bulky=c=>{const b=boxOf(c);return Math.max(b[2]-b[0],b[3]-b[1])>.9;};
+  /** Share of the way from a to b that is clear, of walls and of fences alike. */
+  function clear(a,b,r) {
+    let k=clearFraction(view,a,b,r);
+    const l=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z) || 1,h=view.raycast(a.x,a.y,a.z,(b.x-a.x)/l,(b.y-a.y)/l,(b.z-a.z)/l,l+r,{sheer:false,ground:false});
+    if (h && (h.kind==='fence' || h.kind==='tree' || h.collider && bulky(h.collider))) k=Math.min(k,Math.max(.06,(h.t-r)/l));
+    // A yard wall drawn as close detail has only its body to be met by.
+    for (const c of view.colliders((a.x+b.x)/2,(a.z+b.z)/2,l/2+.5)) {
+      if (c.gone || c.kind!=='fence' || c.type!=='prism') continue;
+      const t=segmentHit(c,a.x,a.y,a.z,b.x,b.y,b.z,k,edge);
+      if (t>=0) k=Math.max(.06,Math.min(k,t-r/l));
+    }
+    return k;
+  }
   function outOfLeaves(a,b) {
     for (const k of [1,.8,.62,.46,.32]) if (!leaves(a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k,a.z+(b.z-a.z)*k)) return k;
     return .25;
   }
-  /** Under a crown: stoop rather than stand among the leaves. */
-  function stoop(foot) {
-    for (const h of [1.62,1.25,.95,.75]) {const y=foot+h;if (!leaves(eye.x,y,eye.z) && !leaves(head.x,y,head.z)) {eye.y=Math.min(eye.y,y);return;}}
+  // Where to stand behind a small one: as a player would if that is open, or the nearest to it that is.
+  const STANDS=[];
+  for (const b of [1,.8,.6,.42,.28]) for (const h of [1,.75,1.35,.55,1.8]) STANDS.push([b,h,Math.abs(1-b)*1.2+Math.abs(1-h)]);
+  STANDS.sort((p,q)=>p[2]-q[2]);
+  const stand={x:NaN,z:NaN,yaw:NaN,back:1,high:1};
+  function chooseStand(s,foot,h,back) {
+    if (Math.hypot(s.x-stand.x,s.z-stand.z)<.05 && Math.abs(yaw-stand.yaw)<.04) return;
+    Object.assign(stand,{x:s.x,z:s.z,yaw});
+    let least=Infinity;
+    for (const [b,k,far] of STANDS) {
+      const y=foot+h*k;
+      head.set(s.x,y,s.z);
+      eye.set(s.x-Math.sin(yaw)*back*b,y,s.z-Math.cos(yaw)*back*b);
+      floor(eye,.6);
+      let bad=far;
+      if (leaves(eye.x,eye.y,eye.z)) bad+=4;
+      if (leaves((eye.x+head.x)/2,(eye.y+head.y)/2,(eye.z+head.z)/2)) bad+=1.5;
+      if (leaves(head.x,head.y,head.z)) bad+=1;
+      bad+=(1-clear(head,eye,.35))*5;
+      // What stands just before the eye hides the line as well.
+      if (leaves(s.x+Math.sin(yaw)*1.2,y,s.z+Math.cos(yaw)*1.2)) bad+=.5;
+      if (bad<least) {least=bad;stand.back=b;stand.high=k;}
+      if (bad<=far+1e-6) break;
+    }
   }
   /** Between the disc and where the eye would be: closer when it is small, higher when it is large. */
   function unblock(reach) {
     if (size<LITTLE) {
-      const k=clearFraction(view,head,eye,.3);
+      const k=clear(head,eye,.3);
       if (k<1) {eye.lerpVectors(head,eye,Math.max(.14,k));eye.y+=(1-k)*.55;}
       eye.lerpVectors(head,eye,outOfLeaves(head,eye));
       return;
@@ -35,12 +72,14 @@ export function createCamera(camera,view,leaves,disc) {
     }
   }
   function aimPose(s) {
-    const foot=s.y-disc.radius,h=1.62*size**.64*high(),back=3.1*K();
+    const foot=s.y-disc.radius;
+    let h=1.62*size**.64*high(),back=3.1*K();
+    if (size<LITTLE) {chooseStand(s,foot,h,back);h*=stand.high;back*=stand.back;}
     head.set(s.x,foot+h,s.z);
     eye.set(s.x-Math.sin(yaw)*back,foot+h,s.z-Math.cos(yaw)*back);
-    floor(eye,.9);
-    if (size<LITTLE && leaves(eye.x,eye.y,eye.z)) stoop(view.groundAt(eye.x,eye.z,eye.y+1)?.y ?? foot);
-    unblock(back);
+    floor(eye,size<LITTLE?.6:.9);
+    if (size<LITTLE) {const k=clear(head,eye,.3);if (k<1) eye.lerpVectors(head,eye,Math.max(.1,k));}
+    else unblock(back);
     look.set(s.x+Math.sin(yaw)*30*K(),foot+h-2.4*K()*high()**1.6,s.z+Math.cos(yaw)*30*K());
   }
   function chasePose(s) {
@@ -106,7 +145,7 @@ export function createCamera(camera,view,leaves,disc) {
         floor(pos,.7);
         if (size<LITTLE) {
           head.set(s.x,s.y+.4,s.z);
-          if (pos.distanceTo(head)<26) {const k=Math.min(clearFraction(view,head,pos,.3),outOfLeaves(head,pos));if (k<1) pos.lerp(spare.lerpVectors(head,pos,Math.max(.14,k)),1-Math.exp(-14*dt));}
+          if (pos.distanceTo(head)<26) {const k=Math.min(clear(head,pos,.3),outOfLeaves(head,pos));if (k<1) pos.lerp(spare.lerpVectors(head,pos,Math.max(.14,k)),1-Math.exp(-14*dt));}
         }
         want.lerp(look,1-Math.exp(-(6+air*4)*dt));
       }

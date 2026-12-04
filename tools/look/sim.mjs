@@ -1,13 +1,15 @@
 // Plays the simulator without a camera: a stand-in for the Windows launcher sends the tracker's messages.
-//   node tools/look/sim.mjs --projectile golf --from lat,lon --to lat,lon --search "a place" --out work/sim [--dist work/dist --nobuild]
+//   node tools/look/sim.mjs --projectile golf --from lat,lon --to lat,lon --search "a place" --out work/sim [--dist work/dist --nobuild] [--also cache,read-only]
 import {mkdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {arg,launch} from './lib.mjs';
+import {cacheAlso} from './cache-also.mjs';
 
 const named=arg('projectile','golf'),projectile={frisbee:'frisbee',football:'football',soccer:'soccer'}[named.toLowerCase().split(/%20| |-/)[0]] ?? 'golf',out=arg('out','work/sim'),point=t=>t.split(',').map(Number);
 const from=point(arg('from','44.97907,-93.38565')),to=point(arg('to','44.97960,-93.38400')),search=arg('search',''),want=Number(arg('shots','12'));
 await mkdir(out,{recursive:true});
 const session=await launch(),page=await session.context.newPage(),logs=[];
+await cacheAlso(session.context,arg('also',''));
 const check=(text,ok)=>{console.log(ok?'ok  ':'FAIL',text);if (!ok) process.exitCode=1;};
 let n=0;
 const shoot=name=>page.screenshot({path:`${out}/${String(++n).padStart(2,'0')}-${name}.png`});

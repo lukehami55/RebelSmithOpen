@@ -59,7 +59,7 @@ async function build() {
     water(x,z) {const w=arena.env.water(x,z);return w && w.depth>disc.radius*1.3?w:null;},
     leaves:()=>disc.width<.7 && field.dense>.25});
   discView=createDiscView(made.scene,disc);
-  camera=createCamera(made.camera,view,arena.env.leaves,disc);
+  camera=createCamera(made.camera,view,(x,y,z)=>field.leafy(x,y,z),disc);
   stage=made;
   rehearsed=()=>rehearse({stage,destruct,discView,ring:disc.width});
 }
@@ -175,7 +175,7 @@ function receive(data) {
   if (!shot || state!=='ready' || paused || document.hidden) return false;
   const s=play.state,l=launchOf(shot,base),pace=disc.pace,foot=s.y-disc.radius;
   throws++;turning=reach=since=0;
-  tee.x=s.x;tee.z=s.z;
+  tee.x=s.x;tee.z=s.z;tee.y=s.y;
   from=disc.diameter;fromWidth=disc.width;
   chain.length=0;bumped=-1;
   hud.keys(false);hud.say('');
@@ -200,7 +200,7 @@ function track(s) {
   field.ease(s);
   const thick=field.dense;
   if (thick>.08) { // boughs and leaves take its pace
-    const v=Math.hypot(s.vx,s.vy,s.vz),k=Math.exp(-(2.5+7*thick)/240);
+    const v=Math.hypot(s.vx,s.vy,s.vz),k=Math.exp(-(1.2+.06*v)*thick/240);
     s.vx*=k;s.vz*=k;if (s.vy>0) s.vy*=k;
     if (v>3 && s.time-rustled>.07) {
       rustled=s.time;
@@ -257,8 +257,9 @@ function stopped() {
   const s=play.state,broken=chain.filter(c=>!c.blocked).length,short=reach<Math.max(1.6,disc.width*1.4);
   since=0;
   become('rest');
-  log.push({from,to:disc.diameter,chain:chain.slice(),end:s.end,total:Math.hypot(s.x-tee.x,s.z-tee.z),time:s.time});
+  log.push({from,to:disc.diameter,chain:chain.slice(),end:s.end,total:Math.hypot(s.x-tee.x,s.z-tee.z),time:s.time,tee:{...tee},rest:{x:s.x,z:s.z}});
   if (log.length>60) log.shift();
+  // Wherever it stops is where the next one is from: only water, or a lie where nothing gives, moves it, and only to the nearest open ground.
   if (s.end==='water' || s.end==='lost') {
     next=standing(play.dry.x,play.dry.z,0);
     hud.say(s.end==='water'?`In the water. Next ${WORD} from the edge`:`Lost. Next ${WORD} from where it was last seen`);

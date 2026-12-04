@@ -294,6 +294,12 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
   return {
     solid,flush,ease,things,scatter,
     get waiting() {return queue.length;},
+    /** Is a point among leaves, of a tree or a shrub? */
+    leafy(x,y,z) {
+      for (const c of view.colliders(x,z,7)) if (c.kind==='tree' && !c.gone) {const e=ofCollider(c);if (live(e) && e.crown && y>e.crown.y0-.1 && within(e,x,y,z)>.04) return true;}
+      for (const s of plants.shrubs?.(x,z,1.8) ?? []) if (y<s.y+s.height+.15 && Math.hypot(s.x-x,s.z-z)<s.radius+.3) return true;
+      return false;
+    },
     /** How thick the leaves are round it, 0..1.4. */
     get dense() {return dense;},
     /** Houses that are coming down about the disc and still stand: their sums are being done. */

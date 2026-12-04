@@ -7,6 +7,7 @@ import {loadSettings,TIERS} from '../settings.js';
 import {projectileFrom} from './projectiles.js';
 import {launchOf,readShot,worldVelocity} from './shot.js';
 import {createBall} from './ball.js';
+import {createContact} from './contact.js';
 import {TARGET,targetHit} from './rules.js';
 import {createLink} from './link.js';
 import {createSetup} from './setup.js';
@@ -45,7 +46,7 @@ async function build() {
   const [{createStage},{createArena},{createBallView},{createTargetView},{createFollow}]=await Promise.all([import('./stage.js'),import('./arena.js'),import('./ball-view.js'),import('./target-view.js'),import('./follow.js')]);
   const made=await createStage({canvas,settings,tier,base:import.meta.env.BASE_URL,radius:Number(params.get('radius')) || 0});
   arena=createArena(made.world);
-  play=createBall(ball,arena.env);
+  play=createBall(ball,createContact(ball,arena));
   ballView=createBallView(made.scene,ball);
   ballView.show(false);
   targetView=createTargetView(made.scene);
@@ -246,6 +247,7 @@ requestAnimationFrame(frame);
 // The kits load while the pins are being chosen.
 setTimeout(()=>{building ??= build();building.catch(()=>{building=null;});},1200);
 
-if (params.has('qa')) window.sim={setup,link,ball,target,receive,
+if (params.has('qa')) window.sim={setup,link,ball,target,receive,open,
+  makePlay(id,contact) {const p=projectileFrom(id);return createBall(p,contact?createContact(p,arena):arena.env);},
   get state() {return state;},get shots() {return shots;},get hit() {return hit;},get paused() {return paused;},get yaw() {return yaw;},get start() {return start;},
   get stage() {return stage;},get arena() {return arena;},get play() {return play;},get follow() {return follow;}};
