@@ -92,7 +92,7 @@ export const examples={
  water:{name:'Water & docks',scope:'Dock assembler & boat prototype',source:src+'gen/water/docks.js',guide:['A mapped dock path and a synthetic shore level.','Choose width, finish and railing.','Assemble the dock deck, piles and optional boat.'],
  inputs:{length:range('Dock length (m)',14,5,30),width:range('Dock width (m)',2.5,1.4,5,.1),style:pick('Deck finish','plain',['plain','metal','concrete','ocean']),rail:check('Railings',true),boat:check('Runabout',true)},
  run(o){const build=new Build(620),objects=[],colliders=[],t=tile();t.height=(x,z)=>z>0?-.9:.05;
- assembleDock({x:0,z:0,id:'dock',points:[[0,-2],[0,o.length]],width:o.width,rise:.31,style:o.style,rail:o.rail},{tile:t,plan:{distance:(x,z)=>-z,level:()=>0},build,put:p=>objects.push({...p,family:'water'}),collide:p=>colliders.push(p)});
+ assembleDock({x:0,z:0,id:'dock',points:[[0,-2],[0,o.length]],width:o.width,rise:.31,style:o.style,rail:o.rail},{tile:t,plan:{distance:(x,z)=>-z,level:()=>0,bed:(x,z,y)=>Math.max(-1.6,-.12*z)},build,put:p=>objects.push({...p,family:'water'}),collide:p=>colliders.push(p)});
  if(o.boat)objects.push(C('boat.runabout',o.width/2+2,o.length*.62,{family:'water',yaw:.15}));
  return {packets:{meshes:[build.packet('waterDock')].filter(Boolean),instances:[],colliders},surfaces:[span(rect(0,o.length*.66,Math.max(19,o.length),o.length*1.32),'water.surface',colors.water,0),span(rect(0,-2.5,Math.max(19,o.length),5),'shore.ground',colors.soil,.06)],objects};}},
  vegetation:{name:'Vegetation',scope:'Production form geometry',source:src+'gen/vegetation/forms.js',guide:['Tree type, observed height and crown scale.','Select the form and its level of detail.','Preview the same near, mid or far plant geometry.'],
