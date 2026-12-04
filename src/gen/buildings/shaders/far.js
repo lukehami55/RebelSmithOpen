@@ -26,7 +26,7 @@ const SURFACE=/* glsl */`
     gF0=mix(.04,.085,glass);
     gRough=mix(gRough,.2,glass*.8);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.26,.25,.235),step(vUV2.y,-.02));
-    float lit=step(.7,bHash(floor(vUV2)+floor(vWPos.xz*.05)));
+    float lit=step(.7,bHash(floor(vUV2)+floor((vWPos.xz*uAnchor.xy+uAnchor.zw)*.05)));
     gEmissive=glass*lit*uNight*vec3(.5,.36,.2);
   }
 }

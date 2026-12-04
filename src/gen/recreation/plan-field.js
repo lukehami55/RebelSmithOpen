@@ -1,4 +1,5 @@
 // Plan: field games on grass or carpet. Lines at true size for the age group, goals, flags, benches, worn mouths, lights.
+import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {arc,yawX,yawZ} from './geometry.js';
 import {soccerFormat} from './read-field.js';
@@ -130,8 +131,8 @@ function cricket(f,obs,paint,pieces,regions,o) {
 
 /** obs from read-field. */
 export function planField(obs,{inTrack=false}={}) {
-  const {frame:f,sport,turf}=obs,paint=[],pieces=[],regions=[],random=rng(hashPoint(f.x,f.z,21));
-  obs={wear:{a:0,b:0,mid:0},...obs,scheme:[0,4,5,6][hashPoint(f.x,f.z,23)%4]};
+  const {frame:f,sport,turf}=obs,paint=[],pieces=[],regions=[],random=rng(hashPoint(...fixedOf(f.x,f.z,obs.origin),21));
+  obs={wear:{a:0,b:0,mid:0},...obs,scheme:[0,4,5,6][hashPoint(...fixedOf(f.x,f.z,obs.origin),23)%4]};
   const o={width:.11,color:'chalk',wear:turf?0:obs.over?.42:.3};
   if (sport==='soccer') soccer(f,obs,paint,pieces,o);
   else if (sport==='football') football(f,obs,paint,pieces,o);

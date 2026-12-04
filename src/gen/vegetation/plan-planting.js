@@ -4,6 +4,8 @@ import {hashPoint,rng,weighted} from '../../core/rng.js';
 import {planBuilding,planIslands} from './plan-beds.js';
 import {SHRUB} from './shrub-size.js';
 import {lattice} from './plan-trees.js';
+import {fixedOf} from '../../core/fixed.js';
+import {anchorOf} from '../../core/anchor.js';
 
 export const COVER={none:0,lawn:1,rough:2,woodland:3,arid:4,crop:5,dry:6};
 
@@ -26,7 +28,7 @@ function observedShrubs(tile,{site,crowns},put) {
   const [w,n,e,s]=tile.bounds,{arid}=tile.region;
   for (const c of crowns) {
     if (c.source!=='photo' || c.radius>=SHRUB || c.x<w || c.x>=e || c.z<n || c.z>=s) continue;
-    const random=rng(hashPoint(c.x,c.z,71)),at=site.settle(c.x,c.z,1.2,.6,.5);
+    const random=rng(hashPoint(...fixedOf(c.x,c.z,tile.origin),71)),at=site.settle(c.x,c.z,1.2,.6,.5);
     if (!at) continue;
     const piece=arid?(random()<.6?'creosote':'shrub'):random()<.2?'boxwood':'shrub',k=Math.min(1.5,c.radius)*(piece==='boxwood'?1.4:1)*(.9+.2*random());
     put(piece,at[0],at[1],{yaw:random()*6.28,sx:k,sy:k*(.85+.3*random()),sz:k});
@@ -37,7 +39,7 @@ function observedShrubs(tile,{site,crowns},put) {
 function trunkFeet(tile,{site,canopy},trees,put) {
   if (tile.region.arid) return;
   for (const t of trees) {
-    const random=rng(hashPoint(t.x,t.z,73)),wild=t.wooded || !t.managed;
+    const random=rng(hashPoint(...fixedOf(t.x,t.z,tile.origin),73)),wild=t.wooded || !t.managed;
     const n=wild?1+Math.floor(random()*3.4):t.managed && random()<.16?1:0,foot=.3+t.height*.016;
     for (let k=0;k<n;k++) {
       const a=random()*6.28,r=foot+.15+random()*.55,x=t.x+Math.cos(a)*r,z=t.z+Math.sin(a)*r;
@@ -59,7 +61,7 @@ function understory(tile,{site,canopy},put) {
     const piece=edge?weighted(random,[['shrub',5],['sapling',2],['bunchgrass',1.4],['fern',1]]):weighted(random,[['fern',5],['sapling',2],['shrub',1.6]]);
     const size=.7+.6*random();
     put(piece,x,z,{yaw:random()*6.28,sx:size,sy:size*(.8+.4*random()),sz:size,shade:edge?1:.86});
-  });
+  },anchorOf(tile.origin));
 }
 
 function desertFloor(tile,{site,canopy},put) {
@@ -74,7 +76,7 @@ function desertFloor(tile,{site,canopy},put) {
     if (random()>p || site.kindAt(x,z)!==0 || !site.free(x,z,1,1.5)) return;
     const piece=weighted(random,[['creosote',34],['bunchgrass',16],['rock',14],['agave',5],['barrel',5],['yucca',4],...(zoned?[]:[['saguaro',3]])]),k=.6+.7*random();
     put(piece,x,z,{yaw:random()*6.28,sx:k,sy:k*(.8+.4*random()),sz:k});
-  });
+  },anchorOf(tile.origin));
 }
 
 /** 1 m ground-cover classes over the tile bounds for the grass system: see COVER. */

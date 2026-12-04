@@ -122,7 +122,7 @@ export function* regionSteps(tile,network,frontage,site) {
   // Between the carriageways of a divided street: one body each stretch, kerb to kerb (streetscape/medians.js).
   const median=tile.medianPlan=medianBodies(tile,network,union(pavementRings,...streets.lots));
   // Crossings cut through it at grade; what that leaves too small to plant is poured.
-  const controls=tile.earlyControls=planControls(network,vectors),cuts=median.cuts=medianCuts(crossingLines(controls,vectors.crossings ?? []),vectors.paths,median.whole);
+  const controls=tile.earlyControls=planControls(network,vectors,tile.origin),cuts=median.cuts=medianCuts(crossingLines(controls,vectors.crossings ?? []),vectors.paths,median.whole);
   if (cuts.length) {
     median.whole=subtract(median.whole,cuts);
     median.bodies=median.bodies.flatMap(b=>clip.toPolygons(subtract(polygonRegion([b]),cuts)).map(p=>{const outer=clip.fromRing(p.outer),area=clip.areaOf([p.outer]);return {...b,outer,holes:p.holes.map(clip.fromRing),fill:area<4?'concrete':b.fill};}));

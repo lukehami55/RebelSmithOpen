@@ -136,3 +136,8 @@ export function layoutOf(v) {
   const entry=away?{x:(away.a[0]+away.b[0])/2,z:(away.a[1]+away.b[1])/2,nx:away.ox,nz:away.oz,l:away.l}:null;
   return {front,bays,strip,back,entry};
 }
+
+/** Whether a point stands on the line a venue's tall netting runs: a fence mapped there is that netting, never a second fence. */
+export function onNetLine(tile,x,z,reach=4) {
+  return readRanges(tile).venues.some(v=>ringDistance(x,z,v.outfield.outer)<reach);
+}

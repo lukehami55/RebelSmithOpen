@@ -1,9 +1,12 @@
 import {applyTraits,TRAITS} from './traits.js';
 import {hashPoint} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {boundsOf,insideShape,makeFrame,rectFrame} from '../recreation/geometry.js';
 
 export const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
 export const unit=(x,z,s=0)=>hashPoint(x,z,s)/4294967296;
+/** unit() read on the Earth (core/fixed.js): the same field, stone or bale from any start. */
+export const unitAt=(origin,x,z,s=0)=>unit(...fixedOf(x,z,origin),s);
 export const owns=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
 export const touches=(a,b,p=0)=>a[0]<b[2]+p && a[2]>b[0]-p && a[1]<b[3]+p && a[3]>b[1]-p;
 export const boxRing=([w,n,e,s])=>[[w,n],[e,n],[e,s],[w,s]];

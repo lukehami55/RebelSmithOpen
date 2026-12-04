@@ -1,5 +1,6 @@
 // Plan: a playground as puzzle pieces. Blobs become slots where they exist; the rest is an
 // ordinary arrangement for the area. Use zones never overlap and stay inside the border.
+import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {boundsOf,boxInside,boxesOverlap,cut,depthInside,grow,insideShape,makeFrame,yawX,yawZ,areaOf} from './geometry.js';
 import {schemeSlot} from './read-play-pieces.js';
@@ -51,7 +52,7 @@ function nearestAlong(ring,p) {
 const MAPPED={swing:['swing',1],slide:['structure',2],climbingframe:['dome'],seesaw:['seesaw'],springy:['springRider']};
 
 export function planPlayground(obs) {
-  const {shape,frame,area}=obs,random=rng(hashPoint(frame.x,frame.z,61)),scheme=schemeFor(obs.hues,random(),obs.region);
+  const {shape,frame,area}=obs,random=rng(hashPoint(...fixedOf(frame.x,frame.z,obs.origin),61)),scheme=schemeFor(obs.hues,random(),obs.region);
   const plants=obs.zones.filter(z=>!z.finish).map(z=>z.shape),slabs=obs.zones.filter(z=>z.finish==='concrete').map(z=>z.shape),open=plants.length?cut(shape,...plants).filter(s=>areaOf(s)>25):[shape];
   const room=(open.length?open:[shape]).slice().sort((a,b)=>areaOf(b)-areaOf(a)),safe=room.flatMap(s=>slabs.length?cut(s,...slabs):[s]).flatMap(s=>grow(s,-.55)).filter(s=>areaOf(s)>12);
   const pieces=[],placed=[],used=safe.reduce((s,q)=>s+areaOf(q),0),warm=obs.region.arid || ['florida','california','texas','hawaii'].includes(obs.region.biome),shade=warm && random()<.6;

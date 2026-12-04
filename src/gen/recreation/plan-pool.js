@@ -1,4 +1,5 @@
 // Plan: swimming pools, public and private. Also used by the yard kit for pools found in imagery.
+import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {areaOf,boxCorners,boxesOverlap,cut,depthInside,grow,insideShape,makeFrame,rectFrame,ringArea,yawZ} from './geometry.js';
 import {runFence} from './fence.js';
@@ -42,9 +43,9 @@ export function readApron(tile,ring,limit=7) {
 }
 
 /** input: {id, ring, public, apron:{width,l}, avoid:[shapes], region, cage} */
-export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=true,furnish=true,swim={},deck=null,seen=false}) {
+export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=true,furnish=true,swim={},deck=null,seen=false,origin=null}) {
   // A basin read from the picture is already its own shape; a mapped one is rounded or squared as pools are built.
-  const {ring,frame:f,box}=seen?{ring:source,frame:rectFrame(source),box:areaOf({outer:source,holes:[]})/(rectFrame(source).hu*rectFrame(source).hv*4)>.97}:poolOutline(source),shape={outer:ring,holes:[]},area=areaOf(shape),random=rng(hashPoint(f.x,f.z,71)),pieces=[],paint=[],fences=[];
+  const {ring,frame:f,box}=seen?{ring:source,frame:rectFrame(source),box:areaOf({outer:source,holes:[]})/(rectFrame(source).hu*rectFrame(source).hv*4)>.97}:poolOutline(source),shape={outer:ring,holes:[]},area=areaOf(shape),random=rng(hashPoint(...fixedOf(f.x,f.z,origin),71)),pieces=[],paint=[],fences=[];
   const width=Math.max(isPublic?2.4:1.1,Math.min(isPublic?7:2.6,apron?.width ?? (isPublic?3.5:1.8)));
   const tone=apron?.l ?? 150,finish=isPublic?'concrete':tone>172?'cooldeck':random()<(region?.warm?.5:.3)?'pavers':'concrete';
   let deckShape=grow(shape,width,{round:!box})[0] ?? shape;
@@ -96,9 +97,9 @@ export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=tr
       if (depthInside(x,z,shape)>-1.1 || placed.some(p=>boxesOverlap(p,body))) continue;
       placed.push(body);
       const k=placed.length;
-      if (k%5===3) pieces.push({kind:'site.umbrella',x,z,yaw:random()*6,variant:pickScheme(f),r:.1,h:2.4});
-      else if (k%5===0 && isPublic) pieces.push({kind:'site.table',x,z,yaw:random()*6,variant:pickScheme(f),r:.6,h:.75});
-      else pieces.push({kind:'site.lounger',x,z,yaw:toward(x,z,...f.at(u,0))+Math.PI+Math.PI,variant:pickScheme(f),box:[.35,.95],h:.5,open:true});
+      if (k%5===3) pieces.push({kind:'site.umbrella',x,z,yaw:random()*6,variant:pickScheme(f,origin),r:.1,h:2.4});
+      else if (k%5===0 && isPublic) pieces.push({kind:'site.table',x,z,yaw:random()*6,variant:pickScheme(f,origin),r:.6,h:.75});
+      else pieces.push({kind:'site.lounger',x,z,yaw:toward(x,z,...f.at(u,0))+Math.PI+Math.PI,variant:pickScheme(f,origin),box:[.35,.95],h:.5,open:true});
     }
     if (isPublic && f.hu>8) for (const s of [-1,1]) {const [x,z]=f.at(0,s*(f.hv+1.2));if (onDeck(x,z,.2)) {pieces.push({kind:'site.guardChair',x,z,yaw:toward(x,z,...f.at(0,0)),r:.5,h:2});break;}}
   }
@@ -108,7 +109,7 @@ export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=tr
   }
   return {kind:'pool',id:String(id),regions,paint,pieces,fences:fences.filter(Boolean),pools:[{ring,depth:swim.boards?.length?3.6:observed?2:isPublic?1.7:1.5,lap,observed}],level:!deck,outline:deck?shape:deckShape,deckFinish:finish};
 }
-const pickScheme=f=>[0,2,6,7][hashPoint(f.x,f.z,9)%4];
+const pickScheme=(f,origin)=>[0,2,6,7][hashPoint(...fixedOf(f.x,f.z,origin),9)%4];
 
 /** The deck several basins share, read from the picture: one paved surface, one plane, one fence round it with a gate toward the bath house. */
 export function planPoolDeck({id,deck,pools,avoid=[],gateToward=null}) {

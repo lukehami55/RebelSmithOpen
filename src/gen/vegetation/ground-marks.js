@@ -3,6 +3,7 @@
 // The ground shader (render/ground-materials.js) and the grass read it back.
 // Layer 3: RG offset to the nearest trunk (1/32 m), B ring (kind*51 + radius in 5 cm steps, 0 = none), A signed distance into a bed.
 import {hashPoint} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {gapTo} from '../../world/clearance.js';
 
 const MARGIN=4;                 // the cover reaches this far past its tile (gen/ground/index.js)
@@ -16,8 +17,8 @@ const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
  * What lies round a trunk, from the kind of tree and its place: {kind,r} in metres. Mulch is a thing people spread: young trees in lots, islands
  * and new plantings, some yard trees; most lawn trees stand in turf up to a thin unmown ring, woods in their own litter, spruce over needles.
  */
-export function ringOf(tree,{managed,commercial,cramped,wood,arid,conifer}) {
-  const h=hash01(tree.x,tree.z,83),trunk=.12+tree.height*.014,young=tree.radius<2.6;
+export function ringOf(tree,{managed,commercial,cramped,wood,arid,conifer,origin}) {
+  const [fx,fz]=fixedOf(tree.x,tree.z,origin),h=hash01(fx,fz,83),trunk=.12+tree.height*.014,young=tree.radius<2.6;
   if (tree.form==='saguaro') return {kind:'grass',r:.3};
   if (arid) return {kind:'dirt',r:Math.min(1.5,.5+trunk*2+.4*h)};
   if (wood) return {kind:conifer?'needles':'litter',r:conifer?Math.min(2.5,tree.radius*.65):.7+trunk+.5*h};
@@ -27,7 +28,7 @@ export function ringOf(tree,{managed,commercial,cramped,wood,arid,conifer}) {
   if (cramped) return h<.3?{kind:'mulch',r:Math.min(1.1,.5+trunk)}:{kind:'grass',r:.28+trunk};
   if (managed) {
     const mulch=young?.34:.1,bare=mulch+.1;
-    return h<mulch?{kind:'mulch',r:Math.min(1.3,.5+trunk*1.2+.4*hash01(tree.x,tree.z,89))}:h<bare?{kind:'dirt',r:.28+trunk*1.5}:{kind:'grass',r:.3+trunk};
+    return h<mulch?{kind:'mulch',r:Math.min(1.3,.5+trunk*1.2+.4*hash01(fx,fz,89))}:h<bare?{kind:'dirt',r:.28+trunk*1.5}:{kind:'grass',r:.3+trunk};
   }
   return {kind:h<.3?'litter':'grass',r:.35+trunk*1.6};
 }

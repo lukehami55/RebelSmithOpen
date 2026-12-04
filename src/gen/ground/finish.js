@@ -4,6 +4,7 @@ import {SCALE,intersect,subtract,toPolygons,union} from './clip.js';
 import {inside} from '../../data/geography.js';
 import {samples} from '../../core/line.js';
 import {hashPoint} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {readEvidence} from './evidence.js';
 
 const LATTICE=8,LEVELS=[.12,.38,.64,.9];
@@ -64,7 +65,7 @@ export function chooseDrives(region,imagery,area,tile=null) {
   for (const d of drives) {
     const points=[];
     if (evidence) for (const p of samples(d.points,1)) for (const o of [-.7,0,.7]) points.push([p.x-p.dz*o,p.z+p.dx*o]);
-    const l=evidence?brightness(points,evidence):null,odd=hashPoint(d.x,d.z,17)%100<22;
+    const l=evidence?brightness(points,evidence):null,odd=hashPoint(...fixedOf(d.x,d.z,tile?.origin),17)%100<22;
     d.finish=(l==null?usual!==odd:l>(usual?1.02:1.14))?'concrete':'asphalt';
     if (d.finish==='concrete') concrete.push(d.region);
     claimed.push(d.region);

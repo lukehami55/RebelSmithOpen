@@ -2,6 +2,7 @@
 import {pointAt,samples} from '../../core/line.js';
 import {insidePolygon,overlaps} from '../../data/geography.js';
 import {hashPoint,rng,weighted} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {planAccessible,planCorrals,planLamps,planLots} from './lots/plan.js';
 import {paintLot,paintMarks} from './lots/paint.js';
 import {paintJoints,paintWear} from './lots/wear.js';
@@ -17,6 +18,7 @@ export function planParking(tile,network,blocked,paved) {
   const passengerPaving=terminals.length?(x,z)=>paved(x,z) && !terminals.some(q=>x>=q.box[0] && z>=q.box[1] &&
     x<=q.box[2] && z<=q.box[3] && insidePolygon(x,z,q)):paved;
   const plan=planLots(tile,network,blocked,passengerPaving);
+  plan.origin=tile.origin;
   // Rig rows where the lot serves trucks (lots/trucks.js), clear of the car rows already planned.
   const rigs=planRigs(tile,plan);
   plan.stalls=[...plan.stalls.filter(p=>!p.gone),...rigs];
@@ -50,10 +52,10 @@ function lotFurniture(plan) {
     const yaw=Math.atan2(-p.fx,-p.fz),head=f=>[p.x+p.fx*f,p.z+p.fz*f];
     // No post stands in the stall that meets this one nose to nose.
     if (p.kind==='accessible') {const [x,z]=head(p.depth/2+.35);if (plan.set.free([[x-.2,z-.2],[x+.2,z-.2],[x+.2,z+.2],[x-.2,z+.2]],x,z)) out.push({kind:'lot.accessible',x,z,yaw,solid:true});}
-    if (p.kind==='corral') out.push({kind:'lot.corral',x:p.x,z:p.z,yaw:Math.atan2(p.fx,p.fz),variant:hashPoint(p.x,p.z,5)%3,solid:true});
+    if (p.kind==='corral') out.push({kind:'lot.corral',x:p.x,z:p.z,yaw:Math.atan2(p.fx,p.fz),variant:hashPoint(...fixedOf(p.x,p.z,plan.origin),5)%3,solid:true});
     // Kerb stops where a row noses onto a walk or another surface at its own level.
     const [hx,hz]=head(p.depth/2+.7);
-    if (!p.kind?.startsWith('h') && p.kind!=='corral' && p.kind!=='rig' && !plan.open(hx,hz) && hashPoint(Math.floor(p.x/48),Math.floor(p.z/48),9)%3===0) {const [x,z]=head(p.depth/2-.55);out.push({kind:'lot.stop',x,z,yaw});}
+    if (!p.kind?.startsWith('h') && p.kind!=='corral' && p.kind!=='rig' && !plan.open(hx,hz) && hashPoint(...fixedOf(p.x,p.z,plan.origin).map(v=>Math.floor(v/48)),9)%3===0) {const [x,z]=head(p.depth/2-.55);out.push({kind:'lot.stop',x,z,yaw});}
   }
   return out;
 }
@@ -91,12 +93,12 @@ const PAINTS=[[[.78,.78,.77],22],[[.02,.02,.022],20],[[.2,.205,.21],15],[[.42,.4
 const BODIES=[[0,30],[1,12],[2,36],[3,17],[4,5]];
 
 /** A car or two on some drives, clear of the door. drives: tile.drivePlan.drives. */
-export function drivewayStalls(drives,onDrive) {
+export function drivewayStalls(drives,onDrive,origin=null) {
   const out=[],homes=new Set();
   for (const d of drives ?? []) {
     if (!d.home || homes.has(d.id)) continue;
     homes.add(d.id);
-    const random=rng(hashPoint(d.x,d.z,33)),wide=d.house>4.4;
+    const random=rng(hashPoint(...fixedOf(d.x,d.z,origin),33)),wide=d.house>4.4;
     for (const lane of wide?[-1.35,1.35]:[0]) {
       const roll=random(),jitter=random();
       if (roll>(wide?.17:.3)) continue;
@@ -112,7 +114,7 @@ export function drivewayStalls(drives,onDrive) {
  * Cars at the curb on residential and city streets. Where homes have drives the street is nearly empty;
  * where blocks are dense and have none it fills. homes: [{x,z,drive}] near the tile.
  */
-export function curbStalls(edges,bounds,blocked,homes=[]) {
+export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
   const out=[],CELL=40,bins=new Map();
   for (const h of homes) {const k=`${Math.floor(h.x/CELL)},${Math.floor(h.z/CELL)}`;if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(h);}
   const around=(x,z)=>{
@@ -129,7 +131,7 @@ export function curbStalls(edges,bounds,blocked,homes=[]) {
       const [n,drives]=around(p.x,p.z),rate=.012+dense*.5*(1-(n?drives/n:0))**2*(n || edge.density>7?1:.3);
       for (const side of [1,-1]) {
         const x=p.x-p.dz*side*(edge.half-1.15),z=p.z+p.dx*side*(edge.half-1.15);
-        if (rng(hashPoint(x,z,44))()>rate || blocked(x-p.dz*side*2.6,z+p.dx*side*2.6,x,z)) continue;
+        if (rng(hashPoint(...fixedOf(x,z,origin),44))()>rate || blocked(x-p.dz*side*2.6,z+p.dx*side*2.6,x,z)) continue;
         const way=edge.oneway?1:side;
         out.push({x,z,fx:p.dx*way,fz:p.dz*way,occupancy:1,curb:true});
       }
@@ -139,11 +141,11 @@ export function curbStalls(edges,bounds,blocked,homes=[]) {
 }
 
 /** Parked cars as instance rows: x,y,z,yaw,sx,sy,sz,variant,r,g,b,extra. */
-export function parkCars(stalls,bounds,height,occupancy) {
+export function parkCars(stalls,bounds,height,occupancy,origin=null) {
   const data=[],colliders=[];
   for (const p of stalls) {
     if (p.x<bounds[0] || p.x>=bounds[2] || p.z<bounds[1] || p.z>=bounds[3]) continue;
-    const random=rng(hashPoint(p.x,p.z,21));
+    const random=rng(hashPoint(...fixedOf(p.x,p.z,origin),21));
     if (p.kind==='hatch' || p.kind==='corral' || p.kind==='rig' || p.kind==='accessible' && random()>.35) continue;
     if (p.occupied==null || p.occupancy!=null?random()>(p.occupancy ?? occupancy):random()>(p.occupied?.96:.05)) continue;
     const nose=p.curb || random()<.72?1:-1,f=(random()-.5)*.5,r=(random()-.5)*(p.curb?.12:.24);
@@ -153,7 +155,7 @@ export function parkCars(stalls,bounds,height,occupancy) {
     data.push(x,y,z,Math.atan2(p.fx*nose,p.fz*nose)+(random()-.5)*.03,1,p.park ?? ('curb' in p?3:p.occupancy!=null?2:1),1,weighted(random,BODIES),...weighted(random,PAINTS),-slope);
     colliders.push({type:'prism',kind:'car',y0:y-.2,y1:y+1.5,ring:[[-2.2,-.88],[2.2,-.88],[2.2,.88],[-2.2,.88]].map(([a,b])=>[x+p.fx*a-p.fz*b,z+p.fz*a+p.fx*b])});
   }
-  const rigs=parkRigs(stalls,bounds,height);
+  const rigs=parkRigs(stalls,bounds,height,origin);
   data.push(...rigs.data);colliders.push(...rigs.colliders);
   return {instances:data.length?[{kind:'car.parked',count:data.length/12,data:new Float32Array(data)}]:[],colliders};
 }

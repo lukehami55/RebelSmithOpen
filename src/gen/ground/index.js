@@ -30,6 +30,7 @@ import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
 import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
 import {signedDistance} from './distance.js';
 import {readCover,weightMaps} from './cover.js';
+import {evidenceSteps} from '../vegetation/read.js';
 import {chooseDrives,chooseLots} from './finish.js';
 import {paintAirfield} from '../rural/paint-air.js';
 import {pavementAge} from './age.js';
@@ -61,7 +62,7 @@ export function generateGround(tile) {
 export function* groundSteps(tile) {
   tile.vectors.roads=offTurf(tile,tile.vectors.roads);
   const {bounds,padded,vectors,imagery}=tile;
-  const network=buildNetwork(vectors.roads,imagery,vectors.built,padded);
+  const network=buildNetwork(vectors.roads,imagery,vectors.built,padded,tile.origin);
   fitToBuildings(network,tile);
   fitKerbs(network,tile);
   fitStreetLanes(tile,network);
@@ -76,7 +77,7 @@ export function* groundSteps(tile) {
   const site={recreation:[...recreationRegions(tile),...(tile.kitRegions ?? [])],yards:yardRegions(tile),rails:rails?.region};
   yield;
   const regions=yield* regionSteps(tile,network,tile.buildingPlan?.frontage ?? null,site);
-  const controls=tile.earlyControls ?? planControls(network,vectors);
+  const controls=tile.earlyControls ?? planControls(network,vectors,tile.origin);
   yield;
   const standing=createGrid(padded,2,Uint8Array);
   for (const region of [regions.street,regions.road,regions.lots,regions.footprints,regions.hard ?? []]) if (region.length) fillRegion(standing,region,1);
@@ -216,14 +217,16 @@ export function* groundSteps(tile) {
   meshes.push(...track.meshes,...barriers.meshes);
   yield;
   const onDrive=(x,z)=>code(x,z)===CODE.driveway;
-  const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive),
-    ...kerbStalls(network.edges,bounds,atKerb),...curbStalls(network.edges.filter(e=>!e.kerb),bounds,(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road,homesOf(tile))];
-  const cars=parkCars([...parking.stalls,...extra],bounds,tile.height,.46);
+  const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
+    ...kerbStalls(network.edges,bounds,atKerb,tile.origin),...curbStalls(network.edges.filter(e=>!e.kerb),bounds,(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road,homesOf(tile),tile.origin)];
+  const cars=parkCars([...parking.stalls,...extra],bounds,tile.height,.46,tile.origin);
   const {lanes,links}=buildLanes(network,controls,bounds,{field,padded,structures});
   yield;
   const coverBounds=bounds.map((v,i)=>i<2?v-COVER_PAD:v+COVER_PAD);
+  // The plant kit's crown reading, which the cover reads first, in pieces of its own.
+  if (tile.imagery) for (const step=evidenceSteps(tile);!step.next().done;) yield;
   const read=readCover(tile,area,1,{taken:(x,z)=>code(x,z)>0 || built(x,z)>0,isRoad:(x,z)=>code(x,z)===CODE.road});
-  shoreCover(read,water);
+  shoreCover(read,water,tile.origin);
   tile.coverAt=cellAt(read.grid);
   const age=pavementAge(tile,coverBounds,COVER_SIZE);
   const bare=new Uint8Array(COVER_SIZE*COVER_SIZE);

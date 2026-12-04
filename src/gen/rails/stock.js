@@ -1,5 +1,6 @@
 import {Bins} from '../ground/lots/stalls.js';
 import {insideShape} from '../recreation/geometry.js';
+import {fixedOf} from '../../core/fixed.js';
 import {hashPoint} from '../../core/rng.js';
 import {readStock,onTrack} from './read-stock.js';
 import {specs,fitSize,liveries} from '../industry/spec.js';
@@ -38,7 +39,7 @@ export function freightRecipe(tile,tracks) {
       }
     }
     stronger.add(o);if (conflict) continue;
-    const seed=hashPoint(o.x,o.z,23),light=o.c[0]+o.c[1]+o.c[2]>470,dark=Math.max(...o.c)<98;
+    const seed=hashPoint(...fixedOf(o.x,o.z,tile.origin),23),light=o.c[0]+o.c[1]+o.c[2]>470,dark=Math.max(...o.c)<98;
     const kinds=light?['coveredHopper','coveredHopper','autorack','boxcar']:dark?['tankCar','openHopper','gondola']:
       ['boxcar','gondola','wellCar','boxcar',seed%7?'boxcar':'locomotive'];
     let key=kinds[seed%kinds.length];

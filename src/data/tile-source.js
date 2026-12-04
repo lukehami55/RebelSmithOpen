@@ -72,6 +72,7 @@ export class TileSource {
     early?.({bounds,origin,vectors,crops:this.crops,rawHeight:latticeSampler({bounds:padded,side,step:DEM_STEP,heights:terrain.heights})});
     // Lanes, widths and traffic: an extra, settled once per map tile; its wait overlaps the photographs'.
     const facts=this.roadFacts.join(vectors.roads,origin,signal).catch(error=>{signal.throwIfAborted();return null;});
+    facts.catch(()=>{}); // cancelled while the spans are read, nobody awaits it
     const exposure=loadExposure(vectors,bounds,origin,signal).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return null;});
     exposure.catch(()=>{});
     const gathering=this.features.gather({vectors,padded,origin,started,signal}).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return {coarse:new Map(),shapes:new Map(),around:null};});

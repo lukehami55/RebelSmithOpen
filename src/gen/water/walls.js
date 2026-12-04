@@ -2,6 +2,7 @@
 // fenders, bollards and ladders are kit pieces close by. What a wall is made of is one choice for a stretch of shore.
 import {boundsOf,COLOURS,PATTERN} from '../recreation/builder.js';
 import {hashPoint} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import * as clip from '../ground/clip.js';
 import {CODE} from './kinds.js';
 import {SHORE} from './shore.js';
@@ -11,8 +12,8 @@ const MAKES={concrete:{colour:COLOURS.concrete,pattern:PATTERN.plain,post:0},she
   timber:{colour:COLOURS.weathered,pattern:PATTERN.timber,post:1},block:{colour:COLOURS.block,pattern:PATTERN.block,post:0}};
 
 /** Make of the wall at a point: one for some hundred metres of shore. Pure. */
-export function makeOf(name,code,x,z) {
-  const h=hashPoint(Math.floor(x/REACH)*REACH,Math.floor(z/REACH)*REACH,17)%10;
+export function makeOf(name,code,x,z,origin=null) {
+  const h=hashPoint(...fixedOf(x,z,origin).map(v=>Math.floor(v/REACH)*REACH),17)%10;
   if (name==='quay') return 'concrete';
   if (code===CODE.ocean || code===CODE.bay || code===CODE.canal) return h<6?'concrete':h<8?'sheet':'timber';
   return h<3?'timber':h<6?'block':h<8?'sheet':'concrete';
@@ -66,7 +67,7 @@ function dress(tile,plan,build,collide,{x,z,dx,dz,nx,nz,len,level,top,tp,tq}) {
   const ring=(hu,v0,v1)=>[[-hu,v0],[hu,v0],[hu,v1],[-hu,v1]].map(([u,v])=>[x+dx*u+nx*v,z+dz*u+nz*v]);
   collide({type:'prism',kind:'wall',y0:level-2.4,y1:top+.1,ring:ring(len/2,-.1,.3)});
   if (Math.abs(tp-tq)>.5) return;
-  const make=MAKES[makeOf(name,code,x,z)],cap=name==='quay'?.55:.28,seed=hashPoint(x,z,9);
+  const make=MAKES[makeOf(name,code,x,z,tile.origin)],cap=name==='quay'?.55:.28,seed=hashPoint(...fixedOf(x,z,tile.origin),9);
   // Coping stands a hand proud of the ground and a little out over the face.
   const street=behind==='road' && tile.clearance(x,z)<.9;
   if (!street) coping(build,{x,z,dx,dz,nx,nz,len,tp,tq},cap,name==='quay'?.16:.1);

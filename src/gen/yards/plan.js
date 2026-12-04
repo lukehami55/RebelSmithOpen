@@ -51,7 +51,7 @@ export function planYard(h,obs,pools,{region,blocked,avoid,surfaceAt=null,attach
     }
     p.ring=offHouse(p.ring,h,avoid);
     if (!p.ring) continue;
-    const pool=planPool({id:`${h.key} pool`,ring:p.ring,isPublic:false,apron:blob.apron,avoid,region,fence:false});
+    const pool=planPool({id:`${h.key} pool`,ring:p.ring,isPublic:false,apron:blob.apron,avoid,region,fence:false,origin:h.origin});
     claim(blob.x,blob.z,blob.ux,blob.uz,blob.long/2+1.6,blob.short/2+1.6);
     recipe.pools.push(...pool.pools);
     recipe.outline=pool.outline;

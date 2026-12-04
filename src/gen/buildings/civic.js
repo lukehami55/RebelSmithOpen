@@ -140,6 +140,8 @@ export function buildCivic(sink,p,tile,ctx) {
 
 /** A board along the front edge of a canopy with a name on it. */
 export function nameBoard(sink,e,{s,w,y,o},text,colour,most=.5) {
+  // Never against what is built close before it: a neighbour's wall, a wing of its own, its own footing down a slope.
+  if (sink.ground && [-.5,0,.5].some(k=>[1.2,3].some(d=>sink.ground(...e.at(s+k*w,o+d))==='building'))) return null;
   const f=new Face(e),h=Math.min(.95,most*1.7);
   const q=f.place(text,[{poly:[[s-w/2,y],[s+w/2,y],[s+w/2,y+h],[s-w/2,y+h]],o:o+.02,margin:.1}],{h:most,min:.16});
   if (!q) return null;

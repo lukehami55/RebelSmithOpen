@@ -94,8 +94,9 @@ export function fitRoofs(solids,obs,finish) {
       // Only this piece changes: the rest of the roof is sampled once.
       const toward=s.parent>=0 && Number.isInteger(s.side)?(s.side+2)%4:null;
       // A single slope is the exception, and so is a gable falling toward its parent (a valley there): unless the survey shows them.
-      const penalty=o=>(o.type==='shed'?(.06+(span>4.2?.05:0))*against(under,o.rise):0)+(o.type==='gable' && o.hip && o.hip[0]!==o.hip[1]?.008:0)+
-        (toward!==null && o.type==='gable' && (o.axis==='u')===(toward%2===1)?.03*(1-against(under,toward)):0);
+      const over=obs.planes.filter(p=>overlap(p.poly,s.rect)>.3);
+      const penalty=o=>(o.type==='shed'?(.06+(span>4.2?.05:0))*against(over,o.rise):0)+(o.type==='gable' && o.hip && o.hip[0]!==o.hip[1]?.008:0)+
+        (toward!==null && o.type==='gable' && (o.axis==='u')===(toward%2===1)?.03*(1-against(over,toward)):0);
       let base=cost(current,samples)+penalty(s);
       const others=current.filter((_,j)=>j!==i),rest=samples.map(([u,v])=>top(others,u,v)),own=samples.map(([u,v])=>within(s,u,v,.02));
       let total=0;
@@ -183,6 +184,12 @@ function against(under,rise) {
     if ((p.a*du+p.b*dv)/g<.5) back+=p.area;
   }
   return all<4?1:Math.min(1,back/all*2);
+}
+// How much of a plane's outline box and a rectangle cover each other: the larger of the two shares.
+function overlap(poly,r) {
+  const u0=Math.min(...poly.map(q=>q[0])),u1=Math.max(...poly.map(q=>q[0])),v0=Math.min(...poly.map(q=>q[1])),v1=Math.max(...poly.map(q=>q[1]));
+  const both=Math.max(0,Math.min(u1,r[2])-Math.max(u0,r[0]))*Math.max(0,Math.min(v1,r[3])-Math.max(v0,r[1]));
+  return both/Math.max(1e-6,Math.min((u1-u0)*(v1-v0),(r[2]-r[0])*(r[3]-r[1])));
 }
 const plain=s=>s.walls && !s.decor && !s.porch && !s.brow && !s.dormer && !s.rot;
 /** One rectangle over two that share a whole edge, or the outer one of two where one lies inside the other; else null. */

@@ -4,6 +4,7 @@
 import {samples,project} from '../../../core/line.js';
 import {insidePolygon,overlaps} from '../../../data/geography.js';
 import {hashPoint} from '../../../core/rng.js';
+import {fixedOf} from '../../../core/fixed.js';
 import {isMinor} from '../../roads/network.js';
 import {DEPTH} from './rows.js';
 import {Bins,StallSet,collide,comesNear,corners} from './stalls.js';
@@ -329,7 +330,7 @@ export function planAccessible(plan,doors) {
 /** A cart corral takes a stall every twenty or so in a big shopping lot. */
 export function planCorrals(plan,shop) {
   for (const p of plan.stalls) {
-    if (p.kind || !p.seen || p.angled || hashPoint(p.x,p.z,61)%23 || !shop(p.x,p.z)) continue;
+    if (p.kind || !p.seen || p.angled || hashPoint(...fixedOf(p.x,p.z,plan.origin),61)%23 || !shop(p.x,p.z)) continue;
     const a=plan.set.beside(p,1),b=plan.set.beside(p,-1);
     if (!a || !b || a.kind || b.kind) continue;
     let around=0,other=false;
@@ -343,10 +344,10 @@ export function planCorrals(plan,shop) {
  * where a car drives or stands. Of those that could, each keeps its place unless a better one is near, so every tile agrees.
  */
 export function planLamps(plan) {
-  const list=[],bins=new Bins(24),add=(x,z,yaw,rank)=>{const l={x,z,yaw,key:rank+(hashPoint(x,z,83)%1000)/1000};list.push(l);bins.add(l);};
+  const list=[],bins=new Bins(24),add=(x,z,yaw,rank)=>{const l={x,z,yaw,key:rank+(hashPoint(...fixedOf(x,z,plan.origin),83)%1000)/1000};list.push(l);bins.add(l);};
   for (const i of plan.islands) if (i.planted) add(i.x,i.z,Math.atan2(i.fx,i.fz),i.depth>8?3:2);
   for (const p of plan.stalls) {
-    if (hashPoint(p.x,p.z,84)%3) continue;
+    if (hashPoint(...fixedOf(p.x,p.z,plan.origin),84)%3) continue;
     // On the line between two stalls, past their noses.
     const x=p.x+p.fx*(p.depth/2+.75)+p.ux*p.pitch/2,z=p.z+p.fz*(p.depth/2+.75)+p.uz*p.pitch/2;
     if (!plan.open(x,z) && !plan.open(x+p.fx*.5,z+p.fz*.5)) add(x,z,Math.atan2(p.fx,p.fz),1);

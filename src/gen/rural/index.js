@@ -21,7 +21,7 @@ function plantedRecipes(tile,fields) {
     return r;
   });
 }
-const burials=tile=>sitesOf(tile,'cemetery').filter(p=>p.outer && touches(p.box,tile.bounds)).flatMap(p=>readCemetery(tile,p).map(o=>planCemetery(o)));
+const burials=tile=>sitesOf(tile,'cemetery').filter(p=>p.outer && touches(p.box,tile.bounds)).flatMap(p=>readCemetery(tile,p).map(o=>planCemetery({...o,origin:tile.origin})));
 export function planRural(tile) {
   const {out:fields,pivots,lanes}=readFields(tile),recipes=[],blocked=new Set();
   const planted=plantedRecipes(tile,fields);

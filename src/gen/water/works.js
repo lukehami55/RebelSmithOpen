@@ -2,6 +2,7 @@
 // breakwaters and groynes of stone. A line on the map becomes one body from bank to bank; each tile builds the stretches it owns.
 import {samples} from '../../core/line.js';
 import {hashPoint,rng} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {overlaps} from '../../data/geography.js';
 import {COLOURS,PATTERN} from '../recreation/builder.js';
 
@@ -43,7 +44,7 @@ export function buildWorks(tile,plan,build,put,collide) {
   function rubble(f) {
     const line=f.points ?? f.outer,list=samples(f.outer?[...line,line[0]]:line,1.5),wide=f.outer?1.2:Math.max(2.2,f.width?f.width/2:f.kind==='groyne'?1.6:3.4);
     for (const p of list) {
-      const random=rng(hashPoint(p.x,p.z,71)),rows=Math.max(2,Math.round(wide*1.6));
+      const random=rng(hashPoint(...fixedOf(p.x,p.z,tile.origin),71)),rows=Math.max(2,Math.round(wide*1.6));
       for (let k=0;k<rows;k++) {
         const t=(random()*2-1),o=t*wide,x=p.x-p.dz*o+(random()-.5)*.8,z=p.z+p.dx*o+(random()-.5)*.8;
         if (!own(x,z) || plan.distance(x,z)>4) continue;

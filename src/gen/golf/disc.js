@@ -1,6 +1,7 @@
 // Disc golf. The sources name a course with one point; none of them carries tees or baskets, and a basket is smaller than a
 // pixel. So: holes are laid out by rule inside the park that holds the point, on a lattice fixed in the world, and a tee
 // moves onto a pad-sized bright spot where the picture shows one. Their number and order are never claimed.
+import {anchorOf,toAnchor,fromAnchor} from '../../core/anchor.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {areaOf,depthInside,insideShape,lineDistance,ringDistance,yawZ} from '../recreation/geometry.js';
 import {lightness} from '../recreation/palette.js';
@@ -29,12 +30,13 @@ export function planDisc(courses,tile) {
     !v.roads.some(w=>!w.bridge && inBox(w.box,x,z,9) && lineDistance(x,z,w.points)<8) && !v.paths.some(w=>!w.bridge && inBox(w.box,x,z,4) && lineDistance(x,z,w.points)<2.6);
   for (const c of courses) {
     const r={kind:'disc',id:String(c.id),sport:'disc golf',regions:[],paint:[],pieces:[],fences:[]},[w,n,e,s]=tile.bounds.map((q,i)=>i<2?q-110:q+110);
-    for (let j=Math.floor(n/CELL);j*CELL<s;j++) for (let i=Math.floor(w/CELL);i*CELL<e;i++) {
+    const a=anchorOf(tile.origin),[u0,v0]=toAnchor(w,n,a),[u1,v1]=toAnchor(e,s,a);
+    for (let j=Math.floor(v0/CELL);j*CELL<v1;j++) for (let i=Math.floor(u0/CELL);i*CELL<u1;i++) {
       const random=rng(hashPoint(i*CELL+.5,j*CELL+.5,77));
       if (random()>SHARE) continue;
-      let x=(i+.25+.5*random())*CELL,z=(j+.25+.5*random())*CELL;
+      let [x,z]=fromAnchor((i+.25+.5*random())*CELL,(j+.25+.5*random())*CELL,a);
       if (Math.hypot(x-c.x,z-c.z)>REACH) continue;
-      const pad=padIn(tile,i*CELL+10,j*CELL+10,CELL-20,(a,b)=>free(a,b,3,c.park));
+      const pad=padIn(tile,...fromAnchor(i*CELL+10,j*CELL+10,a),CELL-20,(a,b)=>free(a,b,3,c.park));
       if (pad) {x=pad[0];z=pad[1];}
       if (!free(x,z,4,c.park)) continue;
       // The throw runs where the ground is clear.

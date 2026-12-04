@@ -1,4 +1,4 @@
-import {at,clamp,owns,put,recipe,rect,touches,unit} from './layout.js';
+import {at,clamp,owns,put,recipe,rect,touches,unit,unitAt} from './layout.js';
 import {boundsOf,insideShape} from '../recreation/geometry.js';
 
 import {designationPaint,paintStrip} from './runway-paint.js';
@@ -20,7 +20,7 @@ function clipLine(a,b,box) {
 }
 export function planAir(o,tile,others=[]) {
   const r=recipe(o.kind,o.id),{x,z,yaw,width:w,length:l}=o,local=(u,v)=>at(x,z,yaw,u,v),box=tile.bounds.map((v,k)=>v+(k<2?-3:3));
-  if (o.kind==='windsock') {put(r,'windsock',x,z,unit(x,z)*6.28,{r:.15,h:6});return r;}
+  if (o.kind==='windsock') {put(r,'windsock',x,z,unitAt(tile?.origin,x,z)*6.28,{r:.15,h:6});return r;}
   const line=(a,b,width,color='white')=>{if(o.kind==='runway' && width>=.35){paintStrip(r,a,b,width,color,tile.bounds);return;}const points=clipLine(a,b,box);if (points) r.paint.push({points,width,color,fine:true});};
   const stroke=(u,v,q,t,width,color)=>line(local(u,v),local(q,t),width,color);
   const obj=(name,u,v,extra={})=>{const [a,b]=local(u,v);if (owns(tile.bounds,a,b)) put(r,name,a,b,yaw,extra);};
@@ -84,9 +84,9 @@ export function planAir(o,tile,others=[]) {
     if (o.marking!=='none') for (let v=-l/2+(o.threshold||0)+105;v<l/2-(o.threshold||0)-105;v+=55) stroke(0,v,0,Math.min(v+27,l/2-(o.threshold||0)-105),.55);
   }
   for (const p of o.planes ?? []) {
-    const type=p.type ?? (p.span>=26?'airliner':p.span>14?unit(p.x,p.z,83)<.45?'twin':'businessJet':unit(p.x,p.z,81)<.55?'highWing':'lowWing');
+    const type=p.type ?? (p.span>=26?'airliner':p.span>14?unitAt(tile?.origin,p.x,p.z,83)<.45?'twin':'businessJet':unitAt(tile?.origin,p.x,p.z,81)<.55?'highWing':'lowWing');
     const scale=p.span/({airliner:35,businessJet:15,twin:13,highWing:10,lowWing:10}[type]);
-    put(r,type,p.x,p.z,p.yaw,{sx:scale,sy:scale,sz:scale,variant:p.variant ?? Math.floor(unit(p.x,p.z,5)*7),box:[.85*scale,p.span*.38],h:p.span*.24,aircraft:true});
+    put(r,type,p.x,p.z,p.yaw,{sx:scale,sy:scale,sz:scale,variant:p.variant ?? Math.floor(unitAt(tile?.origin,p.x,p.z,5)*7),box:[.85*scale,p.span*.38],h:p.span*.24,aircraft:true});
     if (p.span<14) for (const s of [-1,1]) put(r,'tieDown',...at(p.x,p.z,p.yaw,s*p.span*.5,1),p.yaw,{open:true});
   }
   return r;

@@ -3,6 +3,8 @@
 // Sizes follow the water: canoes on a pond, cruisers only where there is room.
 import {samples,lengthOf} from '../../core/line.js';
 import {hashPoint,rng} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
+import {anchorOf,toAnchor,fromAnchor} from '../../core/anchor.js';
 import {boxesOverlap} from '../recreation/geometry.js';
 import {CODE} from './kinds.js';
 import {SHORE} from './shore.js';
@@ -48,7 +50,7 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
     return true;
   };
   for (const d of docks) {
-    const random=rng(d.seed ?? hashPoint(d.x,d.z,91)),list=fleetFor(d.fetch,plan.kindAt(d.x,d.z),salt);
+    const random=rng(d.seed ?? hashPoint(...fixedOf(d.x,d.z,tile.origin),91)),list=fleetFor(d.fetch,plan.kindAt(d.x,d.z),salt);
     if (d.home) homeBoats(d,random,list);
     else if (d.points && d.style!=='ocean' && !d.rail) slips(d,random,list);
   }
@@ -117,8 +119,9 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
 
   // Sailboats on buoys off big water, and roped swimming areas off beaches.
   function offshore() {
-    for (let z=n+16;z<s;z+=32) for (let x=w+16;x<e;x+=32) {
-      const h=hashPoint(x,z,17),px=x+(h%100)/100*20-10,pz=z+((h>>>8)%100)/100*20-10,d=plan.distance(px,pz);
+    const a=anchorOf(tile.origin),[u0,v0]=toAnchor(w,n,a),[u1,v1]=toAnchor(e,s,a);
+    for (let j=Math.floor(v0/32);j*32<v1;j++) for (let i=Math.floor(u0/32);i*32<u1;i++) {
+      const h=hashPoint(i*32+16,j*32+16,17),[px,pz]=fromAnchor(i*32+16+(h%100)/100*20-10,j*32+16+((h>>>8)%100)/100*20-10,a),d=plan.distance(px,pz);
       if (d>-16 || d<-48 || !own(px,pz)) continue;
       const kind=plan.kindAt(px,pz),fetch=plan.fetch(px,pz),random=rng(h);
       if (kind===CODE.ocean || kind===CODE.river || kind===CODE.canal || fetch<240) continue;
@@ -137,8 +140,8 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
       const cell=`${Math.round(px/5)},${Math.round(pz/5)}`;
       if (done.has(cell) || !own(px,pz) || plan.distance(px,pz)>-12) continue;
       done.add(cell);
-      put({kind:'water.buoy',x:px,y:plan.level(px,pz),z:pz,sx:.6,sy:.6,sz:.6,tint:hashPoint(px,pz,3)%2?[.85,.85,.82]:[.8,.22,.05],extra:1});
-      if (hashPoint(px,pz,6)%9===0 && plan.distance(px,pz)<-15) {
+      put({kind:'water.buoy',x:px,y:plan.level(px,pz),z:pz,sx:.6,sy:.6,sz:.6,tint:hashPoint(...fixedOf(px,pz,tile.origin),3)%2?[.85,.85,.82]:[.8,.22,.05],extra:1});
+      if (hashPoint(...fixedOf(px,pz,tile.origin),6)%9===0 && plan.distance(px,pz)<-15) {
         const x2=px+g/l*5,z2=pz+q/l*5;
         put({kind:'water.raft',x:x2,y:plan.level(x2,z2),z:z2,yaw:Math.atan2(g,q),extra:.6});
       }
@@ -153,7 +156,7 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
       if (!/marsh|rock|wall|mud|wild|bare/.test(name)) continue;
       const c=k%shore.cols,r=Math.floor(k/shore.cols),cx=shore.origin[0]+c*shore.cell,cz=shore.origin[1]+r*shore.cell;
       if (cx<w-8 || cz<n-8 || cx>e+8 || cz>s+8) continue;
-      const random=rng(hashPoint(cx,cz,29)),tries=name==='rock'?26:name==='marsh'?20:name==='mud'?3:name==='wild'?(hashPoint(Math.floor(cx/24),Math.floor(cz/24),5)%5<2?14:2):name==='bare'?5:6;
+      const [fx,fz]=fixedOf(cx,cz,tile.origin),random=rng(hashPoint(fx,fz,29)),tries=name==='rock'?26:name==='marsh'?20:name==='mud'?3:name==='wild'?(hashPoint(Math.floor(fx/24),Math.floor(fz/24),5)%5<2?14:2):name==='bare'?5:6;
       for (let i=0;i<tries;i++) {
         const x=cx+(random()-.5)*8,z=cz+(random()-.5)*8,size=random(),yaw=random()*6.28,pickOne=random(),d=plan.distance(x,z);
         if (!own(x,z)) continue;

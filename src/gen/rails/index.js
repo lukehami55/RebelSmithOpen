@@ -3,6 +3,7 @@ import {MeshBuilder} from '../../core/packets.js';
 import {lengthOf,pointAt,project} from '../../core/line.js';
 import {isMinor} from '../roads/network.js';
 import {laneOffsets} from '../roads/offsets.js';
+import {fixedOf} from '../../core/fixed.js';
 import {hashPoint} from '../../core/rng.js';
 import {BED,HEAD,TOE,stretches} from './plan.js';
 import {planForm,readBridge} from '../roads/spans.js';
@@ -61,7 +62,7 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
         if (!own(x,z) || a.street || paved(x,z) || paved(x+a.dx*1.4,z+a.dz*1.4) || paved(x-a.dx*1.4,z-a.dz*1.4)) continue;
         if (drawn.some(o=>x>o.box[0]-2 && x<o.box[2]+2 && z>o.box[1]-2 && z<o.box[3]+2 && project(o.points,x,z).distance<1.3)) continue;
         const y=a.y+(b.y-a.y)*t;
-        const old=hashPoint(x,z,3)%100/100;
+        const old=hashPoint(...fixedOf(x,z,tile.origin),3)%100/100;
         add('rail.ties',x,y,z,Math.atan2(a.dx+(b.dx-a.dx)*t,a.dz+(b.dz-a.dz)*t),1,1,1,0,.85+old*.3,.85+old*.26,.85+old*.24,0);
       }
     }

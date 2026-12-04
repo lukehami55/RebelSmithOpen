@@ -4,6 +4,7 @@
 import earcut from 'earcut';
 import {samples,lengthOf,project} from '../../core/line.js';
 import {hashPoint,rng} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {COLOURS,PATTERN} from '../recreation/builder.js';
 import {centroid,insideShape,ringArea,segmentDistance} from '../recreation/geometry.js';
 import {recreationPlan} from '../recreation/index.js';
@@ -132,7 +133,7 @@ const beachOrSurf=(plan,p)=>plan.surf(p.x,p.z)>.25 || plan.hasSalt && SHORE[plan
 function homeDocks(tile,plan,mapped) {
   const out=[],lines=mapped.flatMap(d=>d.points?[d.points]:[[...d.outer,d.outer[0]]]);
   const clear=(x,z,r)=>!lines.some(line=>line.some((p,i)=>i && segmentDistance(x,z,line[i-1],p)<r));
-  const homes=tile.vectors.nearBuildings.filter(b=>b.area>70 && b.area<900 && (b.minHeight ?? 0)<1).map(b=>({b,c:centroid(b.outer)})).sort((p,q)=>hashPoint(...p.c,7)-hashPoint(...q.c,7));
+  const homes=tile.vectors.nearBuildings.filter(b=>b.area>70 && b.area<900 && (b.minHeight ?? 0)<1).map(b=>({b,c:centroid(b.outer)})).sort((p,q)=>hashPoint(...fixedOf(...p.c,tile.origin),7)-hashPoint(...fixedOf(...q.c,tile.origin),7));
   for (const {b,c} of homes) {
     const far=plan.distance(...c);
     if (far<3 || far>50) continue;
@@ -150,7 +151,7 @@ function homeDocks(tile,plan,mapped) {
       blocked=s==='road' || s==='building' && !insideShape(x,z,b);
     }
     if (blocked) continue;
-    const random=rng(hashPoint(...c,83)),seen=seeDock(tile.imagery,p);
+    const random=rng(hashPoint(...fixedOf(...c,tile.origin),83)),seen=seeDock(tile.imagery,p);
     const chance=tile.imagery?(fetch>160?.42:fetch>70?.2:.08):(fetch>160?.7:.3);
     if (!seen && random()>chance) continue;
     const o=seen?seen.o:(random()-.5)*10,a=seen?seen.angle:(random()-.5)*.2;
@@ -168,7 +169,7 @@ function homeDocks(tile,plan,mapped) {
     const form=random(),fits=v=>plan.distance(...at(reach-.8,v))<-3,s=random()<.5?1:-1;
     const extra=form<.34 && fits(s*5)?[at(reach-.75,0),at(reach-.75,s*4.6)]:form<.52 && fits(3.6) && fits(-3.6)?[at(reach-.75,-3.1),at(reach-.75,3.1)]:null;
     if (extra) lines.push(extra);
-    out.push({id:`dock:${b.id}`,points,extra,width:style==='metal'?1.25:1.5,style,rise:.52,rail:false,home:{base,dx,dz,reach,side:extra?-s:s,free:form>=.52},x:base.x,z:base.z,fetch,seed:hashPoint(base.x,base.z,5)});
+    out.push({id:`dock:${b.id}`,points,extra,width:style==='metal'?1.25:1.5,style,rise:.52,rail:false,home:{base,dx,dz,reach,side:extra?-s:s,free:form>=.52},x:base.x,z:base.z,fetch,seed:hashPoint(...fixedOf(base.x,base.z,tile.origin),5)});
   }
   return out;
 }
@@ -206,7 +207,7 @@ function marinaDocks(tile,plan,known) {
     const m=[(a[0]+b[0])/2,(a[1]+b[1])/2];
     if (lines.some(line=>line.some((q,i)=>i && (segmentDistance(...m,line[i-1],q)<13 || segmentDistance(...b,line[i-1],q)<11 || segmentDistance(...a,line[i-1],q)<9)))) continue;
     lines.push([a,b]);
-    out.push({id:`dock:m${Math.round(base.x)},${Math.round(base.z)}`,points:[a,b],width:1.9,style:'public',rise:.6,rail:false,marina:true,probe:[{x:m[0],z:m[1]}],x:base.x,z:base.z,fetch:plan.fetch(base.x+dx*15,base.z+dz*15),seed:hashPoint(base.x,base.z,5)});
+    out.push({id:`dock:m${Math.round(base.x)},${Math.round(base.z)}`,points:[a,b],width:1.9,style:'public',rise:.6,rail:false,marina:true,probe:[{x:m[0],z:m[1]}],x:base.x,z:base.z,fetch:plan.fetch(base.x+dx*15,base.z+dz*15),seed:hashPoint(...fixedOf(base.x,base.z,tile.origin),5)});
   }
   return out;
 }

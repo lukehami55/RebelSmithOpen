@@ -10,6 +10,7 @@ import {farMaterial} from './shaders/far.js';
 import {surfaceMaterial} from './shaders/common.js';
 import {GLYPHS,ATLAS} from './glyphs.js';
 import {env} from '../../render/environment.js';
+import {uAnchor} from '../../render/anchor.js';
 
 // Lettering atlas, drawn once. Glyph advances are fixed in glyphs.js so workers can lay text out.
 function glyphTexture() {
@@ -46,7 +47,7 @@ function signMaterial(uniforms) {
 }
 
 export function createBuildingMaterials({uniforms={}}={}) {
-  const u={uNight:uniforms.uNight ?? env.uNight};
+  const u={uNight:uniforms.uNight ?? env.uNight,uAnchor};
   return {bldgWall:porchLit(wallMaterial(u)),bldgRoof:roofMaterial(u),bldgOpening:porchLit(openingMaterial(u)),bldgFacade:facadeMaterial(u),
     bldgTrim:porchLit(trimMaterial(u)),bldgDetail:porchLit(detailMaterial(u)),bldgSign:signMaterial(u),bldgFar:farMaterial(u),
     bldgPropFine:propMaterial('fine',u,120),bldgPropLarge:propMaterial('large',u,520)};

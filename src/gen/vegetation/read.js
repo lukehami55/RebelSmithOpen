@@ -38,15 +38,21 @@ export function readVegetation(tile) {
 
 /** The site raster and the canopy read from the photo, once per tile: the ground cover reads them first. */
 function evidenceOf(tile) {
-  if (EVIDENCE.has(tile)) return EVIDENCE.get(tile);
-  const site=buildSite(tile),out={site,canopy:readCanopy(tile,site)};
-  EVIDENCE.set(tile,out);
-  return out;
+  if (!EVIDENCE.has(tile)) for (const step=evidenceSteps(tile);!step.next().done;);
+  return EVIDENCE.get(tile);
 }
 const EVIDENCE=new WeakMap();
 export const canopyOf=tile=>evidenceOf(tile).canopy;
+/** The same in pieces, for a caller that yields between them (the ground stage, just before it reads the cover). */
+export function* evidenceSteps(tile) {
+  if (EVIDENCE.has(tile)) return;
+  const site=buildSite(tile);
+  yield;
+  const out={site,canopy:yield* readCanopy(tile,site)};
+  EVIDENCE.set(tile,out);
+}
 
-function readCanopy(tile,site) {
+function* readCanopy(tile,site) {
   if (!tile.imagery) return null;
   const [w,n,e,s]=tile.bounds,layers=sampleImagery(tile.imagery,[w-HALO,n-HALO,e+HALO,s+HALO]);
   const {grid}=layers,farm=new Uint8Array(grid.size),block=new Uint8Array(grid.size);
@@ -56,8 +62,10 @@ function readCanopy(tile,site) {
     // Crowns hang over roofs and kerbs; the deep interior of roofs and water cannot be canopy.
     block[k]=kind===WATER || (kind===ROOF && deepRoof(site,x,z))?2:0;
   }
+  yield;
   const seg=segmentCanopy(layers,{farm,block,figures:groundToneOf(tile.imagery)});
   if (seg.count<grid.size*.5) return null;
+  yield;
   const {crowns,depth}=splitCrowns(layers,seg.mask,{bright:seg.bright});
   return {grid,seg,crowns,depth,layers};
 }

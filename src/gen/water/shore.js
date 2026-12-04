@@ -3,6 +3,7 @@
 import {createGrid,fillPolygon} from '../ground/raster.js';
 import {overlaps} from '../../data/geography.js';
 import {hashPoint} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {segmentDistance} from '../recreation/geometry.js';
 import {groundToneOf} from '../../world/evidence-ground.js';
 
@@ -122,7 +123,7 @@ export function readShores(tile,{distance,kindAt,hard=()=>0,surf=()=>1,fetch=()=
     const g=4,gx=distance(x+g,z)-distance(x-g,z),gz=distance(x,z+g)-distance(x,z-g),l=Math.hypot(gx,gz);
     if (l<1e-3) continue;
     const nx=gx/l,nz=gz/l,px=x-nx*d,pz=z-nz*d; // on the waterline
-    const ground=tile.rawHeight,h=(hashPoint(Math.floor(px/34)*34,Math.floor(pz/34)*34,53)%1000)/1000;
+    const ground=tile.rawHeight,h=(hashPoint(...fixedOf(px,pz,tile.origin).map(v=>Math.floor(v/34)*34),53)%1000)/1000;
     let houses=0,paved=0,k=0,first=0;
     for (const b of homes) if (b.area>45 && b.box[0]<px+45 && b.box[2]>px-45 && b.box[1]<pz+45 && b.box[3]>pz-45) houses++;
     for (const q of [1.5,3,4.5,6.5,9]) for (const t of [-4,0,4]) {k++;const p=hard(px+nx*q-nz*t,pz+nz*q+nx*t);paved+=p===1?1:0;if (q<4) first+=p?1:0;}

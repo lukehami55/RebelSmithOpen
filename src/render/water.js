@@ -2,6 +2,7 @@
 // scales that flatten into roughness with distance (so nothing sparkles far away),
 // sky and sun from the scene's own light, the far shore from a per-vertex rim of
 // tree heights, depth-tinted body colour, soft edges, foam and swash.
+import {uAnchor} from './anchor.js';
 import * as THREE from 'three';
 import {FREEZE_CODES} from './season.js';
 
@@ -48,6 +49,7 @@ varying vec4 vBody,vMotion,vRimA,vRimB;
 #endif
 varying vec4 vTone;
 uniform float time;
+uniform vec4 uAnchor;
 uniform sampler2D waves;
 #ifdef WATER_MIRROR
 uniform sampler2D mirror;uniform mat4 mirrorMatrix;uniform float mirrorY,mirrorOn;
@@ -163,8 +165,9 @@ const WAVES=/* glsl */`
     // Floating plants: rafts with ragged rims that fray into specks and lie still. The outline comes from noise at four
     // unrelated scales, so neither the mesh nor the reading shows; each scale settles to its mean with distance.
     if (vTone.z>.012) {
-      float broad=wNoise(p*.031)*.5+wNoise(p*.083+7.)*.32+wNoise(p*.21+3.)*.18,fray=mix(.5,wNoise(p*.74+11.)*.6+wNoise(p*2.1)*.4,1.-smoothstep(.2,1.2,px));
-      float speck=px<.3?mix(wNoise(p*7.3+5.)*.55+wNoise(p*19.)*.45,.5,smoothstep(.03,.3,px)):.5;
+      vec2 pa=p*uAnchor.xy+uAnchor.zw; // fixed on the Earth (render/anchor.js)
+      float broad=wNoise(pa*.031)*.5+wNoise(pa*.083+7.)*.32+wNoise(pa*.21+3.)*.18,fray=mix(.5,wNoise(pa*.74+11.)*.6+wNoise(pa*2.1)*.4,1.-smoothstep(.2,1.2,px));
+      float speck=px<.3?mix(wNoise(pa*7.3+5.)*.55+wNoise(pa*19.)*.45,.5,smoothstep(.03,.3,px)):.5;
       float field=vTone.z+(broad-.5)*1.15+(fray-.5)*.42,soft=.05+.2*smoothstep(.15,2.5,px);
       float raft=smoothstep(.5-soft,.5+soft,field+(speck-.5)*.2);
       // Loose leaves round the rafts.
@@ -315,7 +318,7 @@ const FINISH=/* glsl */`
  */
 export function createWaterMaterial(time,{far=false,deep=false,mirror=false}={}) {
   const material=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.07,metalness:0,envMapIntensity:1,transparent:!far && !deep,side:THREE.DoubleSide});
-  const uniforms={time,...textures(),...(mirror?waterMirror:{})};
+  const uniforms={time,uAnchor,...textures(),...(mirror?waterMirror:{})};
   if (mirror) material.defines={...material.defines,WATER_MIRROR:''};
   if (far) material.defines={...material.defines,FAR_WATER:''};
   if (deep) material.defines={...material.defines,DEEP_WATER:''};

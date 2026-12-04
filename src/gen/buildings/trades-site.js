@@ -1,12 +1,13 @@
 // What stands on the lot of a trade: a car wash's pay lanes and vacuum stalls, a dealer's cars in rows out front.
 // Every piece asks the tile's clearance first (world/clearance.js) and is left out where something outranks it.
-import {box,post} from './mesh.js';
+import {box,post,polygon} from './mesh.js';
 import {edgeDistance,inside} from './poly.js';
 import {FINISH,rgb,scale} from './style.js';
 import {strut} from '../landmarks/shapes.js';
 import {FADE} from './shell.js';
 import {spaceOf} from '../../world/clearance.js';
 import {rng,hashPoint} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 
 const PAINT=[FINISH.paint,0],METAL=[FINISH.metal,0],CONC=[FINISH.concrete,0],LAMP=[FINISH.lamp,0],PAVED=['parking','hard','driveway'];
 const ring4=(e,s0,s1,o0,o1)=>[[s0,o0],[s1,o0],[s1,o1],[s0,o1]].map(([s,o])=>e.at(s,o));
@@ -43,6 +44,12 @@ export function payLanes(sink,e,tile,{accent,id}) {
     box(T,e.F,s0-.04,s1+.04,roof+.05,roof+.75,D-.7,D-.6,accent,PAINT,'');
     box(sink.buf('bldgTrim','all',false),e.F,s0+.4,s1-.4,roof-.03,roof,D,D+L,[.95,.94,.9],LAMP,'u');
     sink.colliders.push({type:'prism',ring:ring4(e,s0,s1,D-.6,D+L+.6),y0:roof,y1:roof+.75,kind:'canopy',material:'metal'});
+    // The menu board at the head of the first lane, lit, facing the cars that come in.
+    const a=islands[0],m=D+L-.45;
+    for (const k of [-1,1]) {const [x,z]=e.at(a+k*.5,m);post(T,x,z,y+.16,y+2.7,.05,.05,6,rgb('#3a3f44'),METAL);}
+    box(T,e.F,a-.72,a+.72,y+1.15,y+2.75,m-.12,m-.02,rgb('#2c3136'),PAINT,'');
+    box(sink.buf('bldgTrim','all',false),e.F,a-.64,a+.64,y+1.22,y+2.5,m-.02,m,[.95,.93,.86],[FINISH.sign,0],'b');
+    box(T,e.F,a-.72,a+.72,y+2.5,y+2.75,m-.01,m+.01,accent,PAINT,'b');
     return true;
   }
   return false;
@@ -66,16 +73,15 @@ export function vacuums(sink,ring,tile,{accent,id,keep}) {
     seen.add(k);
     if (!space.known(x,z) || space.blocker('stand',{x,z,r:.35},{ignore:['stall'],on:[...PAVED,'ground','sidewalk'],road:.2,y1:3.6})) continue;
     space.claim('stand',{x,z,r:.35},{id,owner:id,y1:3.6});
-    const y=tile.height(x,z),top=y+3.4,c=[q.x+q.fx*(h*.2),q.z+q.fz*(h*.2)];
+    const y=tile.height(x,z),top=y+3.9,c=[q.x+q.fx*(h*.2),q.z+q.fz*(h*.2)];
     post(T,x,z,y-.1,y+1.05,.3,.28,10,accent,PAINT);
     post(T,x,z,y+1.05,y+1.12,.29,.2,10,scale(accent,.7),METAL);
     post(T,x,z,y+1.1,top,.075,.065,8,rgb('#cfd2d4'),METAL);
-    // The boom reaches over the stall; the hose hangs from its end.
-    const bx=x+(c[0]-x)*.85,bz=z+(c[1]-z)*.85;
-    strut(T,[x,top-.05,z],[bx,top-.35,bz],.05,rgb('#cfd2d4'),METAL);
-    strut(N,[bx,top-.35,bz],[bx+(x-bx)*.15,y+1.2,bz+(z-bz)*.15],.025,[.06,.06,.065],[FINISH.metal,FADE.fine]);
-    box(T,(s,yy,o)=>[x+(bx-x)*s,yy,z+(bz-z)*s],0,1,top-.12,top+.05,-.05,.05,accent,PAINT,'');
-    sink.colliders.push({type:'cylinder',x,z,r:.32,y0:y,y1:y+1.12,kind:'post'},{type:'cylinder',x,z,r:.09,y0:y,y1:top,kind:'post'});
+    // The boom arches up and over the stall in the wash's colour; two hoses hang from it.
+    const bx=x+(c[0]-x)*.85,bz=z+(c[1]-z)*.85,arc=t=>[x+(bx-x)*t,top-.05+Math.sin(Math.PI*Math.min(1,t*1.3))*.75-t*.5,z+(bz-z)*t];
+    for (let k=0;k<6;k++) strut(T,arc(k/6),arc((k+1)/6),.06,accent,PAINT);
+    for (const t of [.55,1]) {const [hx,hy,hz]=arc(t);strut(N,[hx,hy,hz],[hx+(x-hx)*.12,y+1.15,hz+(z-hz)*.12],.025,[.06,.06,.065],[FINISH.metal,FADE.fine]);}
+    sink.colliders.push({type:'cylinder',x,z,r:.32,y0:y,y1:y+1.12,kind:'post'},{type:'cylinder',x,z,r:.09,y0:y,y1:top+.7,kind:'post'});
     n++;
   }
   return n;
@@ -83,21 +89,74 @@ export function vacuums(sink,ring,tile,{accent,id,keep}) {
 
 const BODIES=[[0,24],[2,44],[3,24],[1,8]],PAINTS=[[.8,.8,.79],[.02,.02,.022],[.22,.225,.23],[.45,.46,.47],[.05,.1,.24],[.3,.03,.03],[.6,.6,.62],[.12,.14,.12]];
 const pick=(random,list)=>{let r=random()*list.reduce((t,[,w])=>t+w,0);for (const [k,w] of list) if ((r-=w)<0) return k;return list[0][0];};
-/** A dealer's stock in rows out front: nose to the street, an aisle off the glass and between row pairs. -> cars placed */
+/** A dealer's stock in rows out front, angled to the street in herringbone pairs: an aisle off the glass and between row pairs. -> cars placed */
 export function displayRows(sink,e,tile,{id,most=60}) {
   if (!tile.surfaceAt) return 0;
-  const space=spaceOf(tile),random=rng(hashPoint(...e.at(0,0),71)),P=2.75,rows=[7.6,13.2,25,30.6,42.4];
+  const space=spaceOf(tile),random=rng(hashPoint(...fixedOf(...e.at(0,0),tile.origin),71)),P=3.3,rows=[[7.4,.55],[12.4,-.55],[24,.55],[29,-.55],[40.6,.55]],ax=-e.nz,az=e.nx;
   let n=0;
-  for (const o of rows) {
+  for (const [o,a] of rows) {
+    const fx=e.nx*Math.cos(a)+ax*Math.sin(a),fz=e.nz*Math.cos(a)+az*Math.sin(a),px=-fz,pz=fx;
     for (let s=-12+P/2;s<e.len+12 && n<most;s+=P) {
-      const [x,z]=e.at(s,o),shape={x,z,ux:e.nx,uz:e.nz,hu:2.45,hv:1.05};
+      const [x,z]=e.at(s,o),shape={x,z,ux:fx,uz:fz,hu:2.45,hv:1.05};
       if (!space.known(x,z) || space.blocker('car',shape,{on:['parking','hard'],road:1.2,gap:.15,y1:1.8})) continue;
       space.claim('car',shape,{id,owner:id,y1:1.8});
-      const y=tile.height(x,z),yaw=Math.atan2(e.nx,e.nz)+(random()-.5)*.02,ax=-e.nz,az=e.nx;
+      const y=tile.height(x,z),yaw=Math.atan2(fx,fz)+(random()-.5)*.02;
       sink.instance('car.parked',x,y,z,yaw,1,1,1,pick(random,BODIES),PAINTS[Math.floor(random()*PAINTS.length)],0);
-      sink.colliders.push({type:'prism',kind:'car',y0:y-.2,y1:y+1.5,ring:[[-2.2,-.88],[2.2,-.88],[2.2,.88],[-2.2,.88]].map(([a,b])=>[x+e.nx*a+ax*b,z+e.nz*a+az*b])});
+      sink.colliders.push({type:'prism',kind:'car',y0:y-.2,y1:y+1.5,ring:[[-2.2,-.88],[2.2,-.88],[2.2,.88],[-2.2,.88]].map(([u,v])=>[x+fx*u+px*v,z+fz*u+pz*v])});
       n++;
     }
   }
   return n;
+}
+
+/** Before a showroom: three flags by the way in, and one car up on a raised pad where the lot meets the street. */
+export function dealerFront(sink,e,tile,{id,s,w}) {
+  if (!tile.surfaceAt) return;
+  const space=spaceOf(tile),T=sink.buf('bldgTrim'),random=rng(hashPoint(...fixedOf(...e.at(0,0),tile.origin),73)),firm=['ground','hard','parking','sidewalk'];
+  let k=0;
+  for (const d of [w/2+2.2,-(w/2+2.2),w/2+4.6,-(w/2+4.6),w/2+7,-(w/2+7)]) for (const o of [3.2,5,7]) {
+    if (k>=3) break;
+    const [x,z]=e.at(s+d,o);
+    if (!space.known(x,z) || space.blocker('stand',{x,z,r:.3},{on:firm,road:.8,y1:9.5})) continue;
+    space.claim('stand',{x,z,r:.3},{id,owner:id,y1:9.5});
+    const y=tile.height(x,z);
+    // A field flag, made a flagpole's size: 9 m, a 1.6 m fly, waving.
+    sink.instance('sport.flag',x,y,z,Math.atan2(-e.nz,e.nx),3.2,4.2,3.2,[0,18,16][k],[1,1,1],0);
+    post(T,x,z,y-.2,y+.18,.16,.14,10,rgb('#b9b6ae'),CONC);
+    sink.colliders.push({type:'cylinder',x,z,r:.12,y0:y,y1:y+9,kind:'pole',material:'metal'});
+    k++;
+    break;
+  }
+  // The pad: out front where the dealer's ground meets the street if there is room, else beside the way in; the car on it broadside.
+  const spots=[];
+  for (let o=40;o>=6;o-=2) for (const t of [.12,.88,.5,.3,.7]) spots.push([e.len*t,o,/road|sidewalk/.test(tile.surfaceAt(...e.at(e.len*t,o+7)) ?? '')?0:/road|sidewalk/.test(tile.surfaceAt(...e.at(e.len*t,o+13)) ?? '')?1:2+Math.abs(e.len*t-s)/50+o/40]);
+  spots.sort((a,b)=>a[2]-b[2]);
+  for (const [c,o] of spots) {
+    const ring=[[c-3.4,o-1.9],[c+3.4,o-1.9],[c+3.4,o+1.9],[c-3.4,o+1.9]].map(([a,b])=>e.at(a,b));
+    if (!ring.every(q=>space.known(...q)) || space.blocker('equipment',{ring},{on:['ground','hard','parking'],road:1.5,y1:2.2})) continue;
+    space.claim('equipment',{ring},{id,owner:id,y1:2.2});
+    const y=Math.max(...ring.map(q=>tile.height(...q))),top=y+.5,G=(a,h,b)=>e.F(c+a,h,o+b);
+    box(T,G,-3.4,3.4,y-.5,top,-1.9,1.9,rgb('#c9c5bc'),CONC,'d');
+    box(T,G,-3.45,3.45,top-.12,top+.02,-1.95,1.95,rgb('#2d3134'),METAL,'d');
+    const [x,z]=e.at(c,o);
+    sink.instance('car.parked',x,top+.02,z,Math.atan2(-e.nz,e.nx)+(random()<.5?0:Math.PI),1,1,1,pick(random,BODIES),PAINTS[1+Math.floor(random()*(PAINTS.length-1))],0);
+    sink.colliders.push({type:'prism',ring,y0:y-.5,y1:top,kind:'steps'},{type:'prism',kind:'car',y0:top,y1:top+1.5,ring:[[-2.2,-.88],[2.2,-.88],[2.2,.88],[-2.2,.88]].map(([a,b])=>e.at(c+a,o+b))});
+    return;
+  }
+}
+
+/** An arch round a tunnel door, standing proud of the wall: two legs and a half ring in bands of colour, up past the roof. */
+export function washArch(sink,e,{s,y,r,spring,o,colours,bar=.6,deep=.55}) {
+  const T=sink.buf('bldgTrim'),R=r+bar,n=12,F=e.F,P=(a,q,h)=>F(s+Math.cos(a)*q,spring+Math.sin(a)*q,h),two=(pts,c)=>{polygon(T,pts,c,null,PAINT);polygon(T,pts.slice().reverse(),c,null,PAINT);};
+  for (const k of [-1,1]) {
+    box(T,F,k<0?s-R:s+r,k<0?s-r:s+R,y-.1,spring,o,o+deep,colours[0],PAINT,'d');
+    const [x,z]=e.at(s+k*(r+bar/2),o+deep/2);
+    sink.colliders.push({type:'cylinder',x,z,r:Math.max(bar,deep)*.6,y0:y,y1:spring,kind:'post',material:'metal'});
+  }
+  for (let i=0;i<n;i++) {
+    const a=Math.PI*i/n,b=Math.PI*(i+1)/n,c=colours[i%colours.length];
+    for (const h of [o,o+deep]) two([P(a,R,h),P(b,R,h),P(b,r,h),P(a,r,h)],c);
+    two([P(a,R,o),P(b,R,o),P(b,R,o+deep),P(a,R,o+deep)],c);
+    two([P(a,r,o),P(b,r,o),P(b,r,o+deep),P(a,r,o+deep)],c);
+  }
 }

@@ -1,7 +1,7 @@
 import {airRaster} from './air-raster.js';
 import {lightPlanes} from './light-planes.js';
 import {areaOf,convexHull,ringArea} from '../recreation/geometry.js';
-import {inside,rect,unit,subset} from './layout.js';
+import {inside,rect,unit,unitAt,subset} from './layout.js';
 
 // Match the whole connected bright silhouette. Wings extend on both sides of the
 // fuselage. The four gaps either side of the nose and tail distinguish it from a roof.
@@ -220,7 +220,7 @@ export function aircraft(tile,shape) {
     }
     for (const p of lightPlanes(pixels,cols,rows,x0,z0,onApron,[w,n,e,s]).sort((a,b)=>b.score-a.score)) {
       if (oversized[(p.z-z0)*cols+p.x-x0] || out.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<7) || rect(p.x,p.z,p.yaw,8,6).some(q=>!inside(shape,...q))) continue;
-      out.push({...p,score:p.score/130,type:unit(p.x,p.z,81)<.62?'highWing':'lowWing'});
+      out.push({...p,score:p.score/130,type:unitAt(tile?.origin,p.x,p.z,81)<.62?'highWing':'lowWing'});
     }
   }
   const kept=[];

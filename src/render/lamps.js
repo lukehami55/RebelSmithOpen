@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import {STRIDE} from '../core/packets.js';
 import {hashPoint} from '../core/rng.js';
+import {fixedOf} from '../core/fixed.js';
 import {env} from './environment.js';
 import {createLightField,FIELD} from './light-field.js';
 import {createShelter} from './season-shelter.js';
@@ -82,7 +83,7 @@ export function createLamps({scene,instancer,world,renderer}) {
     for (const f of tile.meta.buildings?.frontage ?? []) {
       const shop=/strip|retail|mainstreet|pad|bigbox|fuel|hotel|mall|restaurant/.test(f.kind),every=shop || /apartment|office|civic|school|church|medical/.test(f.kind);
       for (const d of f.doors ?? (f.door?[f.door]:[])) {
-        if (!d || !every && hashPoint(d.x,d.z,7)%5>1) continue;
+        if (!d || !every && hashPoint(...fixedOf(d.x,d.z,world.origin),7)%5>1) continue;
         // Wall lamps throw their light out from the wall, not into the house.
         const x=d.x+d.dirX*(shop?2:1.2),z=d.z+d.dirZ*(shop?2:1.2),g=world.groundAt(x,z);
         if (g) list.push({x:d.x+d.dirX*.3,y:g.y+(shop?3.2:2.6),z:d.z+d.dirZ*.3,r:shop?10:6,high:shop?3:2.4,rgb:SOFT,k:shop?.7:.42,ux:d.dirX,uz:d.dirZ,throw:shop?2.2:1.3});

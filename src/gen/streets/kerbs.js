@@ -3,6 +3,7 @@
 // length of the block, so every tile that meets a block says the same.
 import {pointAt,samples} from '../../core/line.js';
 import {hashPoint,rng} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {insidePolygon,overlaps} from '../../data/geography.js';
 
 const CLASS=/^(residential|unclassified|living_street|tertiary|secondary|primary)$/,STEP=6,WALL=7.5,LANE=3.2,BAY=2.35,LONG=6.6,SLANT={angle:Math.PI/3,depth:5.3,pitch:3.1};
@@ -70,11 +71,11 @@ export function fitKerbs(network,tile) {
 }
 
 /** Parked cars, as stalls for parkCars. blocked(x,z,ox,oz): (x,z) is not roadway, or a drive opens behind it. */
-export function kerbStalls(edges,bounds,blocked) {
+export function kerbStalls(edges,bounds,blocked,origin=null) {
   const out=[];
   for (const edge of edges) if (edge.kerb && overlaps(edge.box,bounds,4)) for (const q of bays(edge)) {
     if (q.x<bounds[0]-3 || q.x>=bounds[2]+3 || q.z<bounds[1]-3 || q.z>=bounds[3]+3 || blocked(q.ox,q.oz,q.x,q.z)) continue;
-    const roll=rng(hashPoint(q.x,q.z,47))();
+    const roll=rng(hashPoint(...fixedOf(q.x,q.z,origin),47))();
     if (roll>(edge.kerb.right==='slant'?.6:.68)) continue;
     out.push({x:q.x,z:q.z,fx:q.fx,fz:q.fz,occupancy:1,curb:q.kind==='along'});
   }

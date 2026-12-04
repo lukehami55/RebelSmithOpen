@@ -3,6 +3,7 @@
 import {project,samples} from '../../../core/line.js';
 import {overlaps} from '../../../data/geography.js';
 import {hashPoint} from '../../../core/rng.js';
+import {fixedOf} from '../../../core/fixed.js';
 import {isMinor} from '../../roads/network.js';
 import {driveHints,addressStreets,nameKey,fieldOf,readDrive} from './hints.js';
 import {snapWidth} from './strip.js';
@@ -232,7 +233,7 @@ export function planDrives(tile,edges,outline=null) {
         if (i<0 || field.blocked[i]) {clear=false;continue;}
         v+=field.raw[i];
       }
-      if (clear) options.push({v:v/(best.distance+5)+(hint && Math.hypot(hint.x-line[0][0],hint.z-line[0][1])<6?.6:0)+(hashPoint(b.box[0],b.box[1],3)%100)/400*Math.sign(s),line});
+      if (clear) options.push({v:v/(best.distance+5)+(hint && Math.hypot(hint.x-line[0][0],hint.z-line[0][1])<6?.6:0)+(hashPoint(...fixedOf(b.box[0],b.box[1],tile.origin),3)%100)/400*Math.sign(s),line});
     }
     const pick=options.sort((p,q)=>q.v-p.v)[0];
     if (!pick) return false;

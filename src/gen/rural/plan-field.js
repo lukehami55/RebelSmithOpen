@@ -1,7 +1,7 @@
 import {fieldRuns} from './field-runs.js';
 import {hashString} from '../../core/rng.js';
 import {FORM_SIZE} from '../vegetation/species.js';
-import {area,at,clamp,inside,lattice,put,recipe,rect,touches,unit} from './layout.js';
+import {area,at,clamp,inside,lattice,put,recipe,rect,touches,unit,unitAt} from './layout.js';
 import {HEIGHT,ROWS} from './read-field.js';
 
 export function planField(obs,tile,options={}) {
@@ -31,10 +31,10 @@ export function planField(obs,tile,options={}) {
   }
   const fits=(x,z)=>inside(shape,x,z) && !obstacles.some(p=>inside(p,x,z)) && !fields.some(p=>inside(p,x,z));
   lattice(box,yaw,across*n,along,(x,z)=>{
-    if (unit(x,z,11)<gap || !fits(x,z)) return;
+    if (unitAt(tile?.origin,x,z,11)<gap || !fits(x,z)) return;
     const form=options.form ?? (/pear|pistachio/.test(shape.raw?.trees ?? '')?'linden':'ornamental');
-    const h=options.height ?? obs.height ?? clamp(4.1*stage,2,5),rad=Math.min(across,along)*.40*(.9+unit(x,z,1)*.13);
-    put(r,'veg:'+form,x,z,unit(x,z,3)*6.28,{sx:rad/FORM_SIZE[form][1],sz:rad/FORM_SIZE[form][1],sy:h/FORM_SIZE[form][0],r:.15,h,tint:[.9,1,.81],margin:rad*.65});
+    const h=options.height ?? obs.height ?? clamp(4.1*stage,2,5),rad=Math.min(across,along)*.40*(.9+unitAt(tile?.origin,x,z,1)*.13);
+    put(r,'veg:'+form,x,z,unitAt(tile?.origin,x,z,3)*6.28,{sx:rad/FORM_SIZE[form][1],sz:rad/FORM_SIZE[form][1],sy:h/FORM_SIZE[form][0],r:.15,h,tint:[.9,1,.81],margin:rad*.65});
   },obs.phase ?? [0,0]);
   return r;
 }

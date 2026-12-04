@@ -8,6 +8,8 @@ import {CELL} from '../physics/solid.js';
 import {shapeOf} from '../core/solids.js';
 
 const BIN=16;
+/** Lines strung between posts. `wire` on a prototype only says it is sheared (render/instancer.js): trailers and boxcars are too. */
+export const isWire=(kind,proto)=>Boolean(proto?.wire) && /^wire$|wire|dropLine|pivotSpan|veteranRow/i.test(kind);
 // Not things: plants (the vegetation kit owns them), parked cars (the fleet), light and water.
 export const SOFT=/^(veg:|car\.|light|glow|halo|pool\.light|shadow|decal|water\.(lily|reeds|cordgrass|far|deep)|reed|lily|bird|fish|butterfly|squirrel|animal|wildlife|people?\.)/;
 export const BUILDING=/^(building|porch|deck|unit|post|tank|roof|canopy|steps)$/;
@@ -21,7 +23,7 @@ export function createPieces(world) {
     if (boxes.has(kind)) return boxes.get(kind);
     const proto=protoOf(kind);
     let out=null;
-    if (proto && !proto.wire) {
+    if (proto && !isWire(kind,proto)) {
       const b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
       for (const part of proto.parts ?? [proto]) {
         const g=part.geometry;
@@ -29,7 +31,7 @@ export function createPieces(world) {
         const q=g.boundingBox;
         b[0]=Math.min(b[0],q.min.x);b[1]=Math.min(b[1],q.min.y);b[2]=Math.min(b[2],q.min.z);b[3]=Math.max(b[3],q.max.x);b[4]=Math.max(b[4],q.max.y);b[5]=Math.max(b[5],q.max.z);
       }
-      out={box:b,stretch:Boolean(shapeOf(proto)?.stretch)};
+      out={box:b,stretch:Boolean(shapeOf(proto)?.stretch),shear:Boolean(proto.wire)};
     }
     boxes.set(kind,out);
     return out;
@@ -55,7 +57,8 @@ export function createPieces(world) {
   function instanceNode(tile,packet,o) {
     const size=sizeOf(packet.kind);
     if (!size) return null;
-    const d=packet.data,b=size.box,sx=d[o+4]*(size.stretch?Math.max(1,Math.abs(d[o+7])):1),sy=d[o+5],sz=d[o+6],c=Math.cos(d[o+3]),s=Math.sin(d[o+3]);
+    // A sheared piece (fleet, freight) is drawn at its own width and height, its length by sz (render/instancer.js).
+    const d=packet.data,b=size.box,sx=size.shear?1:d[o+4]*(size.stretch?Math.max(1,Math.abs(d[o+7])):1),sy=size.shear?1:d[o+5],sz=d[o+6],c=Math.cos(d[o+3]),s=Math.sin(d[o+3]);
     const x0=Math.min(b[0]*sx,b[3]*sx),x1=Math.max(b[0]*sx,b[3]*sx),z0=Math.min(b[2]*sz,b[5]*sz),z1=Math.max(b[2]*sz,b[5]*sz),mx=(x0+x1)/2,mz=(z0+z1)/2;
     const w=x1-x0,h=(b[4]-b[1])*sy,dd=z1-z0;
     return {type:'inst',tile,packet,o,kind:packet.kind,key:keyOfRow(packet.kind,d,o),x:d[o]+mx*c+mz*s,z:d[o+2]-mx*s+mz*c,ux:c,uz:-s,hu:w/2,hv:dd/2,r:Math.hypot(w,dd)/2,y0:d[o+1]+b[1]*sy,y1:d[o+1]+b[4]*sy,w,h,d:dd};

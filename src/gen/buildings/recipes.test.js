@@ -76,6 +76,24 @@ test('a plain rectangle is cut where a tall body meets a low garage',()=>{
   assert.ok(fit.after<fit.before*.35);
 });
 
+test('strips of one hip roof are fitted as one roof, and a bump whose slope runs to the ridge as one slope',()=>{
+  const f=frame(0,0,0),truth=[solid({rect:[0,0,20,12],eave:5,slope:.5,axis:'u',type:'gable',hip:[true,true]})],obs=readRoof(scan(truth,f,60),f,240);
+  // The outline gave a front and a back strip.
+  const fit=fitRoofs([solid({rect:[0,0,20,6],eave:5,slope:.5,axis:'u',type:'gable',main:true}),solid({rect:[0,6,20,12],eave:4,slope:.5,axis:'u',type:'gable',parent:0,side:1})],obs,s=>s);
+  const walled=fit.solids.filter(s=>s.walls && !s.decor);
+  assert.equal(walled.length,1,JSON.stringify(walled.map(s=>s.rect)));
+  assert.deepEqual(walled[0].rect.map(Math.round),[0,0,20,12]);
+  assert.ok(fit.after<.12,String(fit.after));
+});
+test('a lower bump whose one slope rises into the main roof gets no valley at the wall',()=>{
+  const f=frame(0,0,0),main=solid({rect:[0,0,20,10],eave:5,slope:.5,axis:'u',type:'gable',hip:[true,true]}),bump=solid({rect:[6,-4,20,5],eave:3.4,slope:.5*(5+2.5)/9.5,type:'shed',rise:1});
+  const obs=readRoof(scan([main,bump],f,60),f,240);
+  const fit=fitRoofs([solid({rect:[0,0,20,10],eave:5,slope:.5,axis:'u',type:'gable',main:true}),solid({rect:[6,-4,20,0],eave:3,slope:.5,axis:'u',type:'gable',parent:0,side:3})],obs,s=>s);
+  const b=fit.solids.find(s=>s.rect[1]<-3);
+  assert.equal(b.type,'shed');
+  assert.equal(b.rise,1);
+});
+
 test('low confidence planes are ignored',()=>{
   const f=frame(0,0,0),truth=[solid({rect:[0,0,14,10],eave:5,slope:.5,axis:'u',type:'gable'})],r={...scan(truth,f,0),confidence:.3};
   const obs=readRoof(r,f,140);

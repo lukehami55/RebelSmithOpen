@@ -2,6 +2,7 @@
 // their true middle: they fall, strike the ground and the heap, roll, lie down and then cost nothing.
 import * as THREE from 'three';
 import {fragment} from './fragments.js';
+import {isWire} from './pieces.js';
 import {STRIDE} from '../../core/packets.js';
 import {clamp} from '../core/math.js';
 
@@ -24,6 +25,8 @@ export function takeInstance(instancer,tile,kind,x,z,reach=.3,y=null) {
 export function hideRow(instancer,packet,o) {
   const row=packet.data.slice(o,o+STRIDE);
   packet.data[o+4]=packet.data[o+5]=packet.data[o+6]=0;
+  // A sheared piece keeps its width and height whatever its scale says: it is put out of sight instead.
+  if (instancer?.prototypes?.[packet.kind]?.wire && row[1]>-5e4) packet.data[o+1]=-1e5;
   instancer?.dirty.add(packet.kind);instancer?.fresh?.add(packet.kind);
   return row;
 }
@@ -143,6 +146,7 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
   function loosen(kind,row,{dx=0,dz=0,speed=2,up=0,mode='free',parts=1,at=null,tone=[1,1,1],delay=0,matter='wood',spin=1,keep=0}={}) {
     const proto=world.source.instancer?.prototypes[kind];
     if (!proto) return [];
+    if (proto.wire) {row=row.slice();row[4]=row[5]=1;} // sheared: drawn at its own width and height
     const base=proto.parts ?? [proto],stretch=Boolean(proto.gameShape?.stretch),l=Math.hypot(dx,dz) || 1,out=[];
     dx/=l;dz/=l;
     const pieces=parts>1 && !stretch?fragment(kind,base,parts,matter):null;
@@ -301,8 +305,8 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
     const out=[],seen=new Set(),g=new THREE.BufferGeometry();
     for (const [name,size] of [['position',3],['normal',3],['uv',2]]) g.setAttribute(name,new THREE.BufferAttribute(new Float32Array(9*size),size));
     g.setAttribute('aVariant',new THREE.InstancedBufferAttribute(new Float32Array(2),2));
-    for (const proto of Object.values(world.source.instancer?.prototypes ?? {})) for (const part of proto.parts ?? [proto]) {
-      if (!part?.material || !part.geometry || proto.wire) continue;
+    for (const [kind,proto] of Object.entries(world.source.instancer?.prototypes ?? {})) for (const part of proto.parts ?? [proto]) {
+      if (!part?.material || !part.geometry || isWire(kind,proto)) continue;
       const key=part.material.uuid+(part.castShadow?'c':'');
       if (seen.has(key)) continue;
       seen.add(key);

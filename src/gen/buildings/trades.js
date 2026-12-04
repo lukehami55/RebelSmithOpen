@@ -13,7 +13,7 @@ import {raised} from '../brands/pieces.js';
 import {strut} from '../landmarks/shapes.js';
 import {FADE} from './shell.js';
 import {wallTop} from './massroof.js';
-import {payLanes,vacuums,displayRows} from './trades-site.js';
+import {payLanes,vacuums,displayRows,dealerFront,washArch} from './trades-site.js';
 
 const TRADES=[['carwash',/car_wash/],['dealer',/car_dealer|auto_dealer|automotive_dealer|vehicle_dealer|motorcycle_dealer|truck_dealer|used_car/],['autoshop',/auto(motive)?_repair|auto_body|tire|oil_change|brake|transmission|auto_glass|car_repair|smog/],
   ['fire',/fire_station|fire_department/],['motel',/^motel$/],['bank',/^bank$|bank_credit_union|credit_union/]];
@@ -78,11 +78,13 @@ function carwash(sink,p,tile,o) {
   shell(sink,p,tile,o,top,c);
   const accent=hue(p.seed),T=sink.buf('bldgTrim'),steel=rgb('#aeb3b6'),id=`b:${p.id}`;
   const entry=doors.slice().sort((a,b)=>(b===front)-(a===front) || (p.lots?.[b.side] ?? 0)-(p.lots?.[a.side] ?? 0) || b.len-a.len)[0];
+  // One way through: the way out is the short wall facing away from the way in, if there is one.
+  const exit=doors.filter(e=>e!==entry && e.nx*entry.nx+e.nz*entry.nz<-.8).sort((a,b)=>b.len-a.len)[0];
   for (const e of edges) {
     const grade=grader(tile,e);
     wallQuad(sink,e,0,e.len,floor,top,c.code,c.colour,p.seed,{top,floor});
     copingEdge(sink,e,top,c.coping);
-    if (doors.includes(e)) {
+    if (e===entry || e===exit) {
       const w=Math.min(4.2,e.len-1.4),s=e.len/2,h=Math.min(3.5,top-floor-1.3),y=Math.min(floor,grade(s))+.02,way=e===entry,f=new Face(e);
       pane(sink,e.F,s,y,w,h,OPEN.dock,[.05,.05,.055],p.seed,1.4);
       // Steel jambs and head round the opening, yellow guards at its foot.
@@ -94,15 +96,23 @@ function carwash(sink,p,tile,o) {
       }
       box(T,e.F,s-w/2-.16,s+w/2+.16,y+h,y+h+.16,0,.14,steel,METAL,'b');
       f.block(s-w/2-.6,s+w/2+.6,floor,y+h+.3);
+      // An arch round each door: the way in in bands of colour with the name on a board across it, the way out in the wash's own.
+      const r=w/2+1.3,spring=y+h+.3,ao=way?2.72:.04,deep=way?.55:.4;
+      washArch(sink,e,{s,y:Math.min(floor,grade(s-r),grade(s+r)),r,spring,o:ao,colours:way?[accent,rgb('#f2c230'),rgb('#e9e7e2'),rgb('#d8432f')]:[accent,scale(accent,.8)],bar:way?.6:.42,deep});
+      f.block(s-r-.7,s+r+.7,floor,top);
       if (way) {
-        // A flat canopy over the way in, its edge in the wash's colour, lit beneath; the name on the wall above it.
+        const b0=spring+.3,b1=spring+1.35,hw=Math.sqrt(Math.max(0,r*r-(b1-spring)**2))-.05;
+        box(T,e.F,s-hw,s+hw,b0,b1,ao+.05,ao+deep-.05,rgb('#f4f3ef'),PAINT,'');
+        putSign(sink,new Face(e),{text:name(p) || 'CAR WASH',brand:''},[{...band(s-hw+.25,s+hw-.25,b0+.08,b1-.08,{o:ao+deep-.04,wall:[.95,.95,.93],margin:.06}),panel:null}],{h:.75,min:.25,seed:p.seed});
+      }
+      if (way) {
+        // A flat canopy over the way in, its edge in the wash's colour, lit beneath.
         const c0=s-w/2-1.1,c1=s+w/2+1.1,cy=y+h+.45;
         box(T,e.F,c0,c1,cy,cy+.22,0,2.5,rgb('#e4e4e2'),METAL,'b');
         box(T,e.F,c0-.04,c1+.04,cy-.12,cy+.5,2.5,2.62,accent,PAINT,'');
         for (const k of [c0-.04,c1-.08]) box(T,e.F,k,k+.12,cy-.12,cy+.5,0,2.5,accent,PAINT,'');
         box(sink.buf('bldgTrim','all',false),e.F,c0+.3,c1-.3,cy-.03,cy,.3,2.2,[.95,.94,.9],[FINISH.lamp,0],'u');
         f.block(c0-.1,c1+.1,floor,cy+.55);
-        putSign(sink,f,{text:name(p) || 'CAR WASH',brand:''},[{...band(.4,e.len-.4,cy+.65,top-.15,{wall:c.colour,margin:.12}),panel:null}],{h:.8,seed:p.seed});
         payLanes(sink,e,tile,{accent,id});
       }
     } else if (e.len>8) {
@@ -139,7 +149,7 @@ function dealer(sink,p,tile,o) {
       const n=Math.max(1,Math.round(e.len/3));
       for (let i=0;i<=n;i++) box(T,e.F,e.len*i/n-.05,e.len*i/n+.05,floor+.3,top-1.25,0,.1,dark,METAL,'b');
       if (e===entry) {
-        const w=Math.min(8,Math.max(4.5,e.len*.22)),s=Math.max(w/2+1,Math.min(e.len-w/2-1,e.len*(p.seed%2?.35:.65))),f=new Face(e),up=top+1.3;
+        const w=Math.min(8,Math.max(4.5,e.len*.22)),s=Math.max(w/2+1,Math.min(e.len-w/2-1,e.len*(p.seed%2?.35:.65))),f=new Face(e),up=top+2.4;
         const G=(t,yy,q=0)=>e.F(t,yy,q+.5);
         // The entry stands proud of the glass and above the roof: a brushed frame, glass inside it to the head.
         raised(sink,e,s-w/2,s+w/2,{y0:floor-.4,top,up,d:.55,code:WALL.panel,colour:silver,coping:rgb('#9a9ea1'),seed:p.seed,open:{s,w:w-1.1,y:up-1.15}});
@@ -148,8 +158,14 @@ function dealer(sink,p,tile,o) {
         box(T,e.F,s-w/2+.5,s+w/2-.5,up-1.2,up-1.1,.45,.58,accent,PAINT,'b');
         sink.colliders.push({type:'prism',ring:[e.at(s-w/2,0),e.at(s+w/2,0),e.at(s+w/2,.6),e.at(s-w/2,.6)],y0:floor,y1:up,kind:'building'});
         f.block(s-w/2-.2,s+w/2+.2,floor,up+.1);
+        // The name on the head of the portal, over the glass, and again along the fascia.
+        if (name(p)) putSign(sink,new Face(e),{text:name(p),brand:''},[band(s-w/2+.35,s+w/2-.35,up-1.05,up-.32,{o:.56,wall:silver,panel:null,margin:.08})],{h:.72,seed:p.seed});
         putSign(sink,f,{text:name(p),brand:''},[band(.5,s-w/2-.5,top-1.15,top-.1,{wall:silver,panel:null}),band(s+w/2+.5,e.len-.5,top-1.15,top-.1,{wall:silver,panel:null})],{h:.8,seed:p.seed});
         displayRows(sink,e,tile,{id});
+        dealerFront(sink,e,tile,{id,s,w});
+      } else if (e.len>12 && name(p)) {
+        const f=new Face(e);
+        putSign(sink,f,{text:name(p),brand:''},[band(.5,e.len-.5,top-1.15,top-.1,{wall:silver,panel:null,s:e.len/2})],{h:.8,seed:p.seed});
       }
     } else if (e===service) {
       wallQuad(sink,e,0,e.len,floor,top,WALL.panel,silver,p.seed,{top,floor});

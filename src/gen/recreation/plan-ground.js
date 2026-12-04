@@ -1,4 +1,5 @@
 // Plan: running tracks, rinks, skate spots and the small games: cages, arenas, ranges, lawns.
+import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {arc,areaOf,boxInside,boxesOverlap,cut,depthInside,grow,makeFrame,rectFrame,yawX,yawZ} from './geometry.js';
 import {courtFinish} from './palette.js';
@@ -27,7 +28,7 @@ export function planTrack(t,field) {
 /** A rink from a bare outline, without a picture (catalogue, tests). */
 export const planRink=p=>{const f=rectFrame(p.outer),obs={id:String(p.id),p,frame:f,r:Math.min(8.53,f.hv*.66),boards:f.hu>13,soft:false,finish:'rink',hockey:!/skat/.test(p.sport ?? ''),lit:false,dry:false};const r=rink(obs);r.solids=rinkSolids(r.rink);return r;};
 export function planSkate(p,tone=null) {
-  const f=rectFrame(p.outer),shape={outer:p.outer,holes:[]},pieces=[],random=rng(hashPoint(f.x,f.z,41)),put=(kind,u,v,yaw,hu,hv,h)=>{
+  const f=rectFrame(p.outer),shape={outer:p.outer,holes:[]},pieces=[],random=rng(hashPoint(...fixedOf(f.x,f.z,p.origin),41)),put=(kind,u,v,yaw,hu,hv,h)=>{
     const [x,z]=f.at(u,v),c=Math.cos(yaw),s=Math.sin(yaw);
     if (boxInside({x,z,ux:c,uz:-s,hu,hv},shape,.2)) pieces.push({kind,x,z,yaw,box:[hu,hv],h});
   };

@@ -95,6 +95,7 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
   const claddings=claddingOf(g,era,built),turn=Math.floor(r()*porches.length),base=weighted(r,claddings);
   // Painted clapboard is the old wood of the east and the south; stained cedar, shakes and board-and-batten the wood of the north and west.
   const painted=g==='northeast' || g==='south' || era==='old';
+  d.claddings=claddings;d.painted=painted;
   d.models=Array.from({length:MODELS},(_,i)=>{
     let clad=r()<.6?base:weighted(r,claddings),wood=false;
     if (clad==='wood') {wood=!painted;const k=r();clad=k<(g==='northwest' || g==='northeast'?.22:.1)?'shake':k>.86?'batten':'lap';}
@@ -118,7 +119,9 @@ export function houseStyle(district,model,random,{storeys=1,roofSeen=null,mapped
   // Lake homes were built one at a time, and old homes have been repainted one at a time: each decides for itself. Stained wood
   // is the lake country's habit (most of all 1965-89), under a brown roof more than under a grey one.
   const alone=shore || (district.year ?? 1975)<1946,woodOdds=fashion[4]*Math.max(.4,1+warm)*(g==='midwest' || g==='northwest'?1:.5);
-  const base=alone?{...model,deep:own<fashion[2]}:model;
+  // ... and its own walls: the survey's shares for its state and years, not a builder's model.
+  const clad=alone && district.claddings?weightedAt(district.claddings,(own*7.31+tint*3.17)%1):null;
+  const base=!alone?model:clad && clad!==model.clad && !(clad==='wood' && model.wood)?{...model,deep:own<fashion[2],clad:clad==='wood'?'lap':clad,wood:clad==='wood' && !district.painted,wainscot:clad==='wood' || clad==='lap'?model.wainscot:null,gableClad:null,upper:false}:{...model,deep:own<fashion[2]};
   const m=shore && base.clad==='lap' && !base.wood && tint<woodOdds?{...base,wood:true,deep:false}:base,main=mapped?.clad ?? m.clad,i=m.tone;
   // What is on the roof goes with what is on the walls.
   const w=sidingWeights(warm),lean=random(),order=district.siding.slice().sort((a,b)=>w[b]-w[a] || a-b);
@@ -127,7 +130,7 @@ export function houseStyle(district,model,random,{storeys=1,roofSeen=null,mapped
   const stuccos=g==='florida'?WALLS.stuccoLight:district.adobe?WALLS.adobe:WALLS.stucco;
   const shift=Math.floor(random()*3);
   const plain=main==='brick'?brick(shift):main==='stucco' || main==='block'?stuccos[district.stucco[(shift+i)%district.stucco.length]]:
-    m.wood && !mapped?.clad?stain(w,lean):m.deep?WALLS.sidingDeep[weightedAt(fashion[3].map((v,k)=>[k,v*Math.max(.25,1+warmth(WALLS.sidingDeep[k])*warm)]),(lean+i*.29+shift*.17)%1)]:siding(shift);
+    m.wood && !mapped?.clad?stain(warm,lean,g==='northeast' || g==='northwest'):m.deep?WALLS.sidingDeep[weightedAt(fashion[3].map((v,k)=>[k,v*Math.max(.25,1+warmth(WALLS.sidingDeep[k])*warm)]),(lean+i*.29+shift*.17)%1)]:siding(shift);
   const wall=mapped?.colour?nearest(main==='brick'?[...WALLS.brick,...WALLS.brickTan]:main==='stucco' || main==='block'?[...WALLS.stucco,...WALLS.stuccoLight]:main==='stone'?WALLS.stone:[...WALLS.siding,...WALLS.sidingDeep],mapped.colour):plain;
   const stone=WALLS.stone[(i+shift)%WALLS.stone.length];
   const wainscot=m.wainscot?{code:WALL[m.wainscot],colour:m.wainscot==='brick'?brick(shift+1):stone,height:storeys===1.5?1.24:m.high?2.62:.95}:null;
@@ -147,8 +150,11 @@ export function houseStyle(district,model,random,{storeys=1,roofSeen=null,mapped
     metalGutter:mix(trim,rgb('#d9d6cf'),.3),stone,model:m};
 }
 
-// Stained and weathered wood, warm under a brown roof and grey under a grey one.
-const stain=(w,t)=>WALLS.wood[weightedAt(WALLS.wood.map((c,k)=>[k,Math.max(.2,1+warmth(c)*(w[4]-w[7])/12)]),t)];
+// Stained wood: stains are cedar, redwood and brown; a weathered grey is bare wood, seen more under a grey roof than a brown one.
+// Chroma, not warmth: a weathered grey is only a little warm.
+const chroma=c=>{const s=c.map(v=>v**(1/2.2));return (s[0]-s[2])/(s[0]+s[1]+s[2]);};
+// On the northern coasts cedar shingles are often left to weather.
+const stain=(warm,t,coast=false)=>WALLS.wood[weightedAt(WALLS.wood.map((c,k)=>[k,Math.max(.05,1+(chroma(c)-.1)*40*(.6+.4*warm)*(coast?.3:1))]),t)];
 const weightedAt=(entries,t)=>{
   let r=t*entries.reduce((s,q)=>s+q[1],0);
   for (const [v,k] of entries) if ((r-=k)<=0) return v;

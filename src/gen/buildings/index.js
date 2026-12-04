@@ -25,6 +25,7 @@ export function generateBuildings(tile) {
 }
 function generate(tile) {
   const plan=tile.buildingPlan ?? planBuildings(tile),sink=new Sink(),ctx=createContext(tile),classes={},errors=[],structures=[];
+  sink.ground=(x,z)=>tile.surfaceAt?.(x,z);
   try {sink.keepOff=skywayJoins(tile,plan);} catch (error) {errors.push(`skyway joins: ${error.stack ?? error}`);}
   for (const p of plan.buildings) {
     // A golf venue's bay building is the ranges kit's (gen/ranges).

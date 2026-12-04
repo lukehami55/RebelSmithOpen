@@ -1,5 +1,6 @@
 // Plan: baseball and softball diamonds. Local frame: u from home plate toward second base, v square to it.
 import {circleRing,cut,grow,insideRing,join,makeFrame,meet,yawX,yawZ} from './geometry.js';
+import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {runFence} from './fence.js';
 
@@ -25,7 +26,7 @@ const SOIL={tan:'infield-tan',white:'infield-tan',grey:'infield-tan',yellow:'inf
 
 /** obs from read-diamond; pitch {id, outer}. */
 export function planDiamond(obs,pitch) {
-  const {home,bx,bz,base,foul,grass}=obs,f=makeFrame(home[0],home[1],bx,bz),random=rng(hashPoint(home[0],home[1],11));
+  const {home,bx,bz,base,foul,grass}=obs,f=makeFrame(home[0],home[1],bx,bz),random=rng(hashPoint(...fixedOf(home[0],home[1],obs.origin),11));
   const radius=Math.max(obs.arc,base*Math.SQRT2*.5*.75),half=base*Math.SQRT2/2,rubber=rubberOf(base),mid=obs.disc ?? rubber,angle=Math.atan2(bz,bx);
   const field={outer:pitch.outer,holes:[]},wide=grow(field,3.2);
   // Skinned area: a disc about the rubber, kept between the foul lines plus a margin, joined to the plate circle.
@@ -108,7 +109,7 @@ export function planDiamond(obs,pitch) {
   }
   return {kind:'diamond',id:String(pitch.id),sport:'baseball',regions,paint,pieces,fences:fences.filter(Boolean),home,base,grass,sure:obs.sure,soft:true,big};
 }
-const pitchScheme=p=>[0,4,5,6][hashPoint(p.outer[0][0],p.outer[0][1],2)%4];
+const pitchScheme=p=>[0,4,5,6][hashPoint(...fixedOf(p.outer[0][0],p.outer[0][1],p.origin),2)%4];
 
 /** Where segment a-b crosses segment c-d, or null. */
 function cross(a,b,c,d) {

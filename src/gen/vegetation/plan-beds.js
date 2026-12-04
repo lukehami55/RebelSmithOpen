@@ -2,6 +2,7 @@
 // bare) and a mulched strip under it; parking islands get mulch, stone or turf with a
 // short planting along the middle. Pieces come from one catalogue per climate.
 import {hashPoint,pick,rng,weighted} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 
 const CATALOGUE={
   arid:{row:['creosote','agave','bunchgrass','yucca'],accent:['barrel','rock','agave','bunchgrass'],corner:'yucca',hedge:false,flowers:.04},
@@ -48,7 +49,7 @@ function greenBeside(canopy,ax,az,tx,tz,nx,nz,l) {
 /** One recipe per building; bounded to about 60 pieces. */
 export function planBuilding(tile,site,canopy,b,put,beds) {
   if (!b.outer || b.area<55 || b.area>9000 || b.part) return;
-  const cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2,random=rng(hashPoint(cx,cz,61)),book=catalogueFor(tile.region),house=b.area<420;
+  const cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2,random=rng(hashPoint(...fixedOf(cx,cz,tile.origin),61)),book=catalogueFor(tile.region),house=b.area<420;
   const recipe=weighted(random,house?[['row',52],['beds',22],[book.hedge?'hedge':'row',14],['bare',12]]:b.area<1600?[['bare',34],['row',26],['grasses',22],[book.hedge?'hedge':'row',18]]:[['bare',55],['grasses',30],['row',15]]);
   if (recipe==='bare') return;
   const front=towardRoad(tile,cx,cz),sign=areaOf(b.outer)>0?1:-1,main=pick(random,book.row),accent=pick(random,book.accent);
@@ -104,9 +105,9 @@ export function planIslands(tile,site,observations,put,beds) {
   for (const island of tile.parking?.islands ?? []) {
     const {x,z,ring}=island;
     if (!ring || x<w-6 || x>=e+6 || z<n-6 || z>=s+6) continue;
-    const random=rng(hashPoint(x,z,67));
+    const random=rng(hashPoint(...fixedOf(x,z,tile.origin),67));
     // One landlord, one finish: islands within a block agree.
-    const lot=rng(hashPoint(Math.floor(x/160)*160,Math.floor(z/160)*160,68))(),k=canopy?.grid.index(x,z) ?? -1;
+    const lot=rng(hashPoint(...fixedOf(x,z,tile.origin).map(v=>Math.floor(v/160)*160),68))(),k=canopy?.grid.index(x,z) ?? -1;
     const green=k>=0 && canopy.seg.vegMean[k]>canopy.seg.floor;
     const finish=tile.region.arid || lot<.2?'rock':green && lot>.62?'turf':'mulch';
     if (finish!=='turf') beds.push({ring,inset:.12});

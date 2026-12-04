@@ -1,5 +1,6 @@
 // Plan: golf courses. Mown surfaces with their own cut and direction, bunkers with lips, tees as boxes, greens with a collar,
 // flag and cup, and what stands round them.
+import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {areaOf,centroid,depthInside,grow,insideShape,lineDistance,rectFrame,ringDistance,yawX,yawZ} from '../recreation/geometry.js';
 import {soften} from './outline.js';
@@ -43,13 +44,13 @@ export function planGolf(obs,tile) {
   return out.filter(Boolean);
 
   function rake(outer) {
-    const random=rng(hashPoint(outer[0][0],outer[0][1],3)),i=Math.floor(random()*outer.length),a=outer[i],b=outer[(i+1)%outer.length],l=far(a,b) || 1,[cx,cz]=centroid(outer);
+    const random=rng(hashPoint(...fixedOf(outer[0][0],outer[0][1],tile.origin),3)),i=Math.floor(random()*outer.length),a=outer[i],b=outer[(i+1)%outer.length],l=far(a,b) || 1,[cx,cz]=centroid(outer);
     const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2,d=Math.hypot(x-cx,z-cz) || 1;
     return {kind:'golf.rake',x:x+(x-cx)/d*.55,z:z+(z-cz)/d*.55,yaw:yawX((b[0]-a[0])/l,(b[1]-a[1])/l),r:0};
   }
   /** Collar, close-mown surface, one hole. */
   function green(p) {
-    const outer=soften(p.outer,p.seen?0:2),shape={outer,holes:[]},random=rng(hashPoint(...centroid(outer),31)),f=rectFrame(outer);
+    const outer=soften(p.outer,p.seen?0:2),shape={outer,holes:[]},random=rng(hashPoint(...fixedOf(...centroid(outer),tile.origin),31)),f=rectFrame(outer);
     const r=base('golf',p.id,{part:'green',pads:[{outline:shape,lift:.05,maxSlope:.035,ease:5}],regions:[{kind:'green',...shape,finish:`green@${along(f)}`}]});
     for (const s of grow(shape,1.1)) r.regions.push({kind:'green',...s,finish:`collar@${along(f)}`});
     const practice=/practice|putting/i.test(p.name ?? '') || areaOf(shape)>1400 && obs.fairways.every(q=>ringDistance(f.x,f.z,q.outer)>60),holes=practice?Math.min(6,3+Math.floor(areaOf(shape)/300)):1,placed=[];
@@ -83,7 +84,7 @@ export function planGolf(obs,tile) {
   }
   /** Level boxes a hand above the grass, markers across the line of play. */
   function tee(p) {
-    const outer=p.outer.length<8?soften(p.outer,2,.2):p.outer,shape={outer,holes:[]},f=rectFrame(outer),random=rng(hashPoint(f.x,f.z,37)),list=[];
+    const outer=p.outer.length<8?soften(p.outer,2,.2):p.outer,shape={outer,holes:[]},f=rectFrame(outer),random=rng(hashPoint(...fixedOf(f.x,f.z,tile.origin),37)),list=[];
     if (areaOf(shape)<14) return [];
     const r=base('golf',p.id,{part:'tee',pads:[{outline:shape,lift:.32,maxSlope:.004,ease:2.6}],regions:[{kind:'green',...shape,finish:`tee@${along(f)}`}]});
     // Play goes toward the nearest fairway, or the nearest green on a short hole; otherwise along the box.

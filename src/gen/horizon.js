@@ -12,6 +12,8 @@ import {loadVectors} from '../data/vectors.js';
 import {RANK} from '../data/net.js';
 import {regionAt} from '../core/region.js';
 import {hashPoint} from '../core/rng.js';
+import {fixedOf} from '../core/fixed.js';
+import {anchorOf,toAnchor,fromAnchor} from '../core/anchor.js';
 import {readCover,weightMaps,CLASS} from './ground/cover.js';
 import {createGrid,fillPolygon} from './ground/raster.js';
 import {corridor,fromRing,polygonRegion} from './ground/clip.js';
@@ -60,7 +62,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     const survey={origin,bounds,vectors,region,horizon:true,cdl:crops.cdl,cropBoundaries:crops.boundaries,wholeFields:crops.whole,evidence:createEvidence({imagery:null,height:null,...held})};
     fields=groundOf(readFields(survey));
   }
-  return build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held);
+  return build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin);
 }
 
 // Bridges over the patch, with the heights under the whole of each.
@@ -111,7 +113,7 @@ const mosaic=color=>{
   return {color,ndvi,nir:()=>null};
 };
 
-function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,held) {
+function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,held,origin=null) {
   const size=PATCH[level],[w,nz]=bounds;
   const heightAt=(x,z)=>{
     const u=Math.min(n-1.001,Math.max(0,(x-w)/size*(n-1))),v=Math.min(n-1.001,Math.max(0,(z-nz)/size*(n-1))),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*n+i;
@@ -122,7 +124,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   for (const p of v.water) fillPolygon(taken,[p.outer,...p.holes],1);
   const at=grid=>(x,z)=>{const i=Math.floor((x-w)/grid.step),j=Math.floor((z-nz)/grid.step);return i<0 || j<0 || i>=grid.cols || j>=grid.rows?0:grid.data[j*grid.cols+i];};
   for (const r of v.roads) if (HALF[r.cls]) fillPolygon(road,corridor(r.points,HALF[r.cls]).map(fromRing),1);
-  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={imagery:sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence};
+  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={imagery:sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,origin};
   if (evidence) tile.groundTone=createGroundTone(mosaic(evidence.coarseColor),{stride:8});
   const cover=readCover(tile,bounds,STEP[level],{taken:at(taken),isRoad:at(road)});
   const wet=farWater(v.water,bounds,heightAt,{lon:region.lon,step:STEP[level],tone:bodyTone(evidence,held.around?.water ?? v.water)});
@@ -142,9 +144,9 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   for (const p of v.parking) fillPolygon(lots,[p.outer,...p.holes],1);
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
   tile.yards=evidence?shade=>farHard({imagery:mosaic(evidence.coarseColor),groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
-  const spans=held.spans?farBridges(v,bounds,held.spans.found,held.spans.far,heightAt):null;
+  const spans=held.spans?farBridges(v,bounds,held.spans.found,held.spans.far,heightAt,origin):null;
   return {level,bounds,bridges:spans?.parts ?? [],cover:packCover(maps),terrain:terrain(level,bounds,heightAt,relief,wet.sink),ribbons:ribbons(v,bounds,heightAt,tile,spans?.decks),
-    water:wet.sheet,blocks:blocks(v.buildings,heightAt),trees:crowns?farTrees(crowns,region):[]};
+    water:wet.sheet,blocks:blocks(v.buildings,heightAt,origin),trees:crowns?farTrees(crowns,region,origin):[]};
 }
 
 export function packCover({a,b,condition,lie=null,size},age=null,open=null,shore=null) {
@@ -253,7 +255,7 @@ function bodyTone(evidence,around) {
 
 const WALLS=[[.42,.39,.34],[.5,.48,.44],[.3,.2,.15],[.36,.35,.34],[.28,.3,.32],[.46,.4,.31]],ROOFS=[[.075,.07,.066],[.11,.1,.095],[.13,.1,.08],[.06,.062,.066]],FLAT=[[.42,.41,.39],[.2,.2,.2],[.3,.29,.27]];
 // One part per 256 m tile, flat shaded, so whole tiles can be skipped.
-function blocks(buildings,heightAt) {
+function blocks(buildings,heightAt,origin=null) {
   const parts=new Map();
   for (const b of buildings.flatMap(massesOf)) {
     if (b.area<45 || b.minHeight>2) continue;
@@ -265,7 +267,7 @@ function blocks(buildings,heightAt) {
     let hu=(u1-u0)/2*f,hv=(v1-v0)/2*f;
     const cx=cu*ax-cv*az,cz=cu*az+cv*ax,tx=Math.floor((b.box[0]+b.box[2])/512),tz=Math.floor((b.box[1]+b.box[3])/512),key=`${tx},${tz}`;
     if (!parts.has(key)) parts.set(key,{tx,tz,position:[],normal:[],color:[],solid:[]});
-    const {position,normal,color}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...(b.at ?? [cx,cz]),3),house=b.area<420 && (b.height || 5)<10 && !b.foot;
+    const {position,normal,color}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...fixedOf(...(b.at ?? [cx,cz]),origin),3),house=b.area<420 && (b.height || 5)<10 && !b.foot;
     const h=Math.max(house?2.8:4,Math.min(320,(b.kind==='parking' && b.area>1200?garageTop(b)+Math.min(...b.outer.map(([x,z])=>heightAt(x,z)))-y:b.height || 5.4)-(house?1.6:0))),wall=WALLS[seed%WALLS.length],roof=house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length];
     const at=(s,t,up)=>[cx+s*hu*ax-t*hv*az,y+up,cz+s*hu*az+t*hv*ax];
     // What is drawn can be run into: cx,cz, axis, half sizes, foot and top.
@@ -299,8 +301,10 @@ function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
   for (let z=n+6;z<s;z+=24) for (let x=w+6;x<e;x+=24) {im.color(x,z,c);lum.push(c[0]*.3+c[1]*.59+c[2]*.11);}
   lum.sort((a,b)=>a-b);
   const bright=lum[Math.floor(lum.length*.6)] || 120;
-  for (let z=n;z<s;z+=spacing) for (let x=w;x<e;x+=spacing) {
-    const h=hashPoint(x,z,11),px=x+(h%100)/100*spacing,pz=z+((h>>>8)%100)/100*spacing;
+  const a=anchorOf(tile.origin),[u0,v0]=toAnchor(w,n,a),[u1,v1]=toAnchor(e,s,a);
+  for (let v=Math.floor(v0/spacing)*spacing;v<v1;v+=spacing) for (let u=Math.floor(u0/spacing)*spacing;u<u1;u+=spacing) {
+    const h=hashPoint(u,v,11),[px,pz]=fromAnchor(u+(h%100)/100*spacing,v+((h>>>8)%100)/100*spacing,a);
+    if (px<w || pz<n) continue;
     if (px>=e || pz>=s || taken(px,pz) || road(px,pz)) continue;
     const v=im.ndvi(px,pz);
     im.color(px,pz,c);

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import {marksAt} from '../gen/vegetation/ground-marks.js';
 import {seasonal} from './season-shade.js';
+import {uAnchor} from './anchor.js';
 
 // Linear reflectances. parched..lush for turf; one value for the rest.
 const PALETTES={
@@ -21,6 +22,7 @@ const NAMES=['lush','parched','rough','forest','soil','gravel','sand','crop','be
 
 const PARS=/* glsl */`
 varying vec3 vGround;
+uniform vec4 uAnchor;
 uniform mediump sampler2DArray cover;
 uniform vec4 coverBox; // west, north, 1/width, 1/height
 uniform vec3 pal[9];   // lush parched rough forest soil gravel sand crop bed
@@ -262,15 +264,18 @@ const WET=/* glsl */`
       // A thin line of drift where the water last stood.
       diffuseColor.rgb*=1.-.28*smoothstep(.2,.0,abs(shoreD-1.1-(gNoise(w*.6)-.5)*1.3))*smoothstep(.42,.6,gNoise(w*2.3));
     }`;
+// Noise, grain and joints are read at n, fixed on the Earth (render/anchor.js); the cover map and tree rings stay at w.
+const anchored=t=>t.replace(/\b(gNoise|gFbm|detail|detailSlope)\(w\b/g,'$1(n').replace(/\bw\/(38|2\.7|6\.1)\./g,'n/$1.')
+  .replace('dot(w,vec2','dot(n,vec2').replace('along=w.x*cos(turn)-w.y*sin(turn)','along=n.x*cos(turn)-n.y*sin(turn)');
 const fragment=kind=>/* glsl */`
   {
-    vec2 w=vGround.xz;
+    vec2 w=vGround.xz,n=w*uAnchor.xy+uAnchor.zw;
     float range=length(vViewPosition),f=smoothstep(${KINDS[kind].range.map(v=>v.toFixed(1)).join(',')},range);
     gDx=dFdx(w);gDy=dFdy(w);gNear=1.-smoothstep(14.,60.,range);
     vec3 near=vec3(.2),flatColor=vec3(.2),slope=vec3(0.,0.,1.);
-    ${KINDS[kind].body}
+    ${anchored(KINDS[kind].body)}
     diffuseColor.rgb*=f<1.?mix(near,flatColor,f):flatColor;
-    ${kind==='ground' || kind==='bed'?WET:''}
+    ${kind==='ground' || kind==='bed'?anchored(WET):''}
     groundSlope=slope.xy*gNear;
   }
 `;
@@ -292,7 +297,7 @@ export function createGroundMaterials(textures) {
   const cache=new Map();
   const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
   blank.needsUpdate=true;
-  const shared={detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
+  const shared={uAnchor,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
   function build(kind,source) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
@@ -308,16 +313,19 @@ export function createGroundMaterials(textures) {
   }
   const paint=new THREE.MeshLambertMaterial({vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6});
   paint.onBeforeCompile=program=>{
+    program.uniforms.uAnchor=uAnchor;
     program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGround;')
       .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvGround=(modelMatrix*vec4(transformed,1.)).xyz;');
     program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>
       varying vec3 vGround;
+      uniform vec4 uAnchor;
       float pHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
       float pNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(pHash(i),pHash(i+vec2(1,0)),f.x),mix(pHash(i+vec2(0,1)),pHash(i+vec2(1,1)),f.x),f.y);}`)
       .replace('#include <color_fragment>',`#include <color_fragment>
       {
         float r=length(vViewPosition);
-        float wear=pNoise(vGround.xz*7.)*.5+pNoise(vGround.xz*23.)*.3+pNoise(vGround.xz*.35)*.2;
+        vec2 n=vGround.xz*uAnchor.xy+uAnchor.zw;
+        float wear=pNoise(n*7.)*.5+pNoise(n*23.)*.3+pNoise(n*.35)*.2;
         diffuseColor.a*=mix(.92,smoothstep(.16,.36,wear)*.9,1.-smoothstep(12.,45.,r));
         diffuseColor.a*=1.-smoothstep(420.,640.,r);
         // Filled cracks and patches darken what is under them; they are not paint.

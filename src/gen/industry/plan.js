@@ -1,4 +1,5 @@
 import {FINISHES,linear} from '../recreation/palette.js';
+import {fixedOf} from '../../core/fixed.js';
 import {hashPoint} from '../../core/rng.js';
 import {contains,extent,overlaps} from '../../data/geography.js';
 import {project} from '../../core/line.js';
@@ -11,9 +12,9 @@ import {specs,paints,liveries,workPaint} from './spec.js';
 export const stationGravel='substation-gravel';
 FINISHES[stationGravel]??={code:FINISHES.gravel.code,rgb:linear('#a39f96').map(v=>v*.62)};
 
-export function planSlots(observations,height) {
+export function planSlots(observations,height,origin=null) {
   return observations.flatMap(o=>{
-    const seed=hashPoint(o.x,o.z,71),colour=o.colour==='black'?'dark':paints[o.colour]?o.colour:'grey';
+    const seed=hashPoint(...fixedOf(o.x,o.z,origin),71),colour=o.colour==='black'?'dark':paints[o.colour]?o.colour:'grey';
     const key=o.kind==='trailer'?(o.form ?? (colour==='white' && seed%12===0?'reefer':'dryVan')):o.kind;
     if (height && Math.abs(height(...at(o.x,o.z,o.yaw,0,o.l*.32))-height(...at(o.x,o.z,o.yaw,0,-o.l*.32)))>o.l*.058) return [];
     return vehicleSlot(key,o.x,o.z,o.yaw,{l:key==='container'?(o.l<8?6.06:12.19):Math.max(specs[key].l*.76,Math.min(specs[key].l*1.08,o.l)),
@@ -62,13 +63,13 @@ export function substationParts(o,{bays,transformers}={}) {
 }
 export function worksiteParts(tile,o) {
   const anchors=o.piles.length?o.piles:o.equipment;
-  const priority=p=>hashPoint(p.x,p.z,37);
+  const priority=p=>hashPoint(...fixedOf(p.x,p.z,tile.origin),37);
   return anchors.filter(p=>!anchors.some(q=>q!==p && Math.hypot(q.x-p.x,q.z-p.z)<43 &&
     (priority(q)<priority(p) || priority(q)===priority(p) && (q.x<p.x || q.x===p.x && q.z<p.z))))
     .flatMap(p=>handlingParts(tile,o,p));
 }
 function handlingParts(tile,o,p) {
-  const out=[],seed=hashPoint(p.x,p.z,37),site=o.site;
+  const out=[],seed=hashPoint(...fixedOf(p.x,p.z,tile.origin),37),site=o.site;
   const material=(site.name+' '+site.raw?.industrial).toLowerCase(),construction=site.kind==='construction';
   const equipment=o.equipment.filter(q=>Math.hypot(q.x-p.x,q.z-p.z)<36);
   const keys=equipment.length?[]:[['loader','excavator','dumpTruck'][seed%3]];

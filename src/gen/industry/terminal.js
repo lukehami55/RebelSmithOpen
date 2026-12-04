@@ -1,5 +1,6 @@
 import {overlaps} from '../../data/geography.js';
 import {insideShape} from '../recreation/geometry.js';
+import {fixedOf} from '../../core/fixed.js';
 import {hashPoint} from '../../core/rng.js';
 
 const caption=q=>[q.name,q.cls,q.raw?.industrial,q.raw?.railway].join(' ');
@@ -206,14 +207,14 @@ function onRails(r,p) {
 }
 
 const lines=['red','blue','green','white','orange','grey'];
-export function containerRows(im,slots) {
+export function containerRows(im,slots,origin=null) {
   const containers=slots.filter(p=>p.kind==='container');
   for (const p of containers) {
     const c=im.color(p.x,p.z);
     if (!c) continue;
     // Faded paint is often almost neutral on the sunlit roof. Keep a line's
     // side colour coherent over a row of boxes, with occasional leased equipment.
-    const seed=hashPoint(Math.floor(p.x/27),Math.floor(p.z/27),83);
+    const seed=hashPoint(...fixedOf(p.x,p.z,origin).map(v=>Math.floor(v/27)),83);
     const [r,g,blue]=c;
     p.colour=r>blue+18 && r>g+8?(r-g>23?'red':'orange'):blue>r+6?'blue':g>r+5 && g>blue+7?'green':
       Math.min(...c)>180?(seed%4?'white':lines[seed%6]):lines[seed%6];

@@ -2,6 +2,7 @@
 // cross-section, and junction trims. Purely local: an edge depends on its own
 // vertices, the roads touching it and the pixels beside it.
 import {dist,lengthOf,pointAt,project,roundCorners,samples,slice,tidy} from '../../core/line.js';
+import {fixedOf} from '../../core/fixed.js';
 
 import {fitRoundabouts} from '../streetscape/roundabouts.js';
 import {alignGores,planTapers} from './gores.js';
@@ -10,7 +11,8 @@ import {surveyedLanes} from './lane-count.js';
 import {alignRuns} from './runs.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
-const key=([x,z])=>`${Math.round(x*4)},${Math.round(z*4)}`;
+// Names of junctions are read on the Earth (core/fixed.js): one street has one name, and one order, from any start.
+const key=([x,z],origin=null)=>{const [a,b]=fixedOf(x,z,origin);return `${Math.round(a*4)},${Math.round(b*4)}`;};
 const median=list=>{const s=list.toSorted((a,b)=>a-b);return s[Math.floor(s.length/2)];};
 export const isMinor=edge=>edge.cls==='service' || edge.cls==='unknown' || edge.cls==='track';
 
@@ -89,6 +91,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   // A carriageway never reaches past the middle of its median.
   if (beside?.gap) half=Math.max(min*.8,Math.min(half,beside.gap/2-.6));
   // Nor into the walls along it.
+  const squeezed=Boolean(surveyed) && room<half-.5;
   if (room<half) half=Math.max(min*.7,room);
   const pavement=half*2,rural=density<(cls==='residential' || cls==='living_street'?.35:.6);
   const major=RANK[cls]>=5 && !link;
@@ -109,6 +112,12 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   if (surveyed) {
     lanes=surveyed.lanes.slice();
     const W=laneOf(edge,freewayish);
+    // Where walls or a median leave less room than the count needs, as many lanes as a car fits in (2.75 m) are kept.
+    if (oneway) lanes[0]=Math.min(lanes[0],Math.max(1,Math.floor((half*2-(freeway?3.4:1.1))/2.9)));
+    else {
+      const fit=Math.max(1,Math.floor((half-.35-(surveyed.centre?1.4:0))/3.05));
+      lanes=lanes.map(n=>Math.min(n,fit));
+    }
     if (oneway) {width=Math.min(W,(half*2-(freeway?3.4:1.1))/lanes[0])-.15;centre=0;}
     else {
       centre=surveyed.centre?Math.min(3.6,Math.max(2.8,(half-.35-Math.max(...lanes)*W)*2)):0;
@@ -116,7 +125,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     }
   }
   return {half,density,measured:Boolean(measured),divided:Boolean(beside?.gap),curbed,rural,freeway,lanes,centre,laneWidth:width,speed,rank:RANK[cls] ?? 1,
-    sure:surveyed?.sure ?? (measured?.45:.2),counted:surveyed?.source ?? (measured?'photo':'class'),...(surveyed?.single?{single:true}:{})};
+    sure:surveyed?.sure ?? (measured?.45:.2),counted:surveyed?.source ?? (measured?'photo':'class'),...(surveyed?.single?{single:true}:{}),...(squeezed?{squeezed}:{})};
 }
 
 // Lane widths by kind of street: freeways 12 ft, arterials 11 ft, the rest 10 ft and a little.
@@ -212,12 +221,12 @@ function besides(road,stretch,roads) {
 
 // The name of a meeting place: a mapped connector where there is one. Ways without
 // connectors (tests, other providers) meet where their vertices coincide.
-const nameAt=(road,i)=>road.joints?.find(j=>j.i===i)?.key ?? (road.joints?.length?`${key(road.points[i])}:${road.segment ?? road.id}`:key(road.points[i]));
+const nameAt=(road,i,origin)=>road.joints?.find(j=>j.i===i)?.key ?? (road.joints?.length?`${key(road.points[i],origin)}:${road.segment ?? road.id}`:key(road.points[i],origin));
 
 const radiusOf=piece=>piece.service==='driveway'?5:piece.cls==='service'?8:piece.cls==='residential'?22:60;
 
 /** roads: loaded with a generous window. Returns {nodes:Map, edges:[]} */
-export function buildNetwork(roads,imagery,buildings=[],box=null) {
+export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null) {
   let usable=dropShadows(roads).map(road=>({...road,section:null}));
   const read=readRoads(usable,box);
   if (imagery) usable=usable.filter(road=>!road.construction || !read.has(road) || pavedAlong(road,imagery));
@@ -229,7 +238,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null) {
   const uses=new Map(),places=new Map();
   for (const road of usable) {
     const seen=new Set(),last=road.points.length-1;
-    road.names=road.points.map((p,i)=>road.joints?.length && i && i<last && !road.joints.some(j=>j.i===i)?null:nameAt(road,i));
+    road.names=road.points.map((p,i)=>road.joints?.length && i && i<last && !road.joints.some(j=>j.i===i)?null:nameAt(road,i,origin));
     road.names.forEach((k,i)=>{
       if (!k || seen.has(k) && i!==last) return;
       seen.add(k);
@@ -349,13 +358,15 @@ const SECTION=['half','lanes','centre','laneWidth','curbed','freeway','rural'],S
 function evenWidths(edges) {
   const takes=[];
   for (const edge of edges) {
-    if (isMinor(edge) || edge.bridge || edge.roundabout || edge.roundApproach || edge.sure>=.75 || edge.length>(edge.width?0:SHORT) && edge.length>REACH) continue;
+    // A short surveyed piece that walls squeezed below its count says too little about itself too.
+    const pinched=edge.squeezed && edge.length<=SHORT;
+    if (isMinor(edge) || edge.bridge || edge.roundabout || edge.roundApproach || edge.sure>=.75 && !pinched || edge.length>(edge.width?0:SHORT) && edge.length>REACH) continue;
     let best=null;
     for (const node of [edge.a,edge.b]) {
       const on=node.edges.filter(q=>q.edge!==edge && !isMinor(q.edge) && q.edge.cls===edge.cls && q.edge.link===edge.link && q.edge.oneway===edge.oneway);
       // A surveyed neighbour is believed over any length; a guessed one only by a short piece that says too little itself.
       const rank=o=>(o.sure>=.75?1e6:0)+o.length;
-      for (const {edge:o} of on) if ((o.sure>=.75 || o.length>edge.length && edge.length<=SHORT && !edge.width) && (!edge.oneway || (o.a===node)!==(edge.a===node)) && straight(edge,o,node) && (!best || rank(o)>rank(best)+.01 || Math.abs(rank(o)-rank(best))<=.01 && o.id<best.id)) best=o;
+      for (const {edge:o} of on) if ((o.sure>=.75 && !o.squeezed || !pinched && o.length>edge.length && edge.length<=SHORT && !edge.width) && (!edge.oneway || (o.a===node)!==(edge.a===node)) && straight(edge,o,node) && (!best || rank(o)>rank(best)+.01 || Math.abs(rank(o)-rank(best))<=.01 && o.id<best.id)) best=o;
     }
     if (!best) continue;
     // From a surveyed neighbour a long piece takes the lanes, and keeps its own pavement if it holds them.

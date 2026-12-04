@@ -5,6 +5,7 @@ import {polygon} from '../buildings/mesh.js';
 import {FINISH} from '../buildings/style.js';
 import {frame as makeFrame} from '../buildings/poly.js';
 import {rng,hashPoint} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {DEPTH,PITCH,SLAB,SPANDREL,bayStalls,endY,groundReach,planGarage,rampY} from './plan.js';
 
 const NEAR=170,WHITE=[.86,.86,.83],YELLOW=[.85,.62,.1],CAR_TYPES=[[0,30],[1,12],[2,36],[3,17],[4,5]];
@@ -47,7 +48,7 @@ export function buildGarage(sink,p,tile,floor_,fh_,colour) {
   if (!lay) return false;
   const {g,f,W,floor}=lay;
   const out=(du,dv)=>{const [x,z]=f.dir(du,dv);return [x,0,z];},UP=[0,1,0],DOWN=[0,-1,0];
-  const random=rng(hashPoint(f.cx,f.cz,191)),cable=random()<.3,id=sink.owner;
+  const random=rng(hashPoint(...fixedOf(f.cx,f.cz,tile.origin),191)),cable=random()<.3,id=sink.owner;
   const shell=sink.buf('bldgTrim'),inner=sink.near('bldgTrim',NEAR),concrete=[FINISH.concrete,0],dim=[FINISH.concrete,NEAR],lamp=[FINISH.lamp,NEAR];
   // Precast panels take the finish; slabs, columns and cores are bare concrete whatever the facade.
   const brick=colour[0]>colour[2]*1.5,tone=brick?colour:[.42,.41,.385],bare=[.3,.3,.29],under=[.2,.205,.21];
@@ -133,7 +134,7 @@ const BAYSTEP=16.8;
  */
 export function floorsOf(lay,p,tile,bounds,id) {
   const {g,f,W,floor}=lay,{u0,u1,v0,v1,end}=g,a=u0+end,z=u1-end,inside=(x,z2)=>x>=bounds[0] && x<bounds[2] && z2>=bounds[1] && z2<bounds[3];
-  const decks=new Surface('apron'),paint=new Surface('paint'),random=rng(hashPoint(f.cx,f.cz,193));
+  const decks=new Surface('apron'),paint=new Surface('paint'),random=rng(hashPoint(...fixedOf(f.cx,f.cz,tile.origin),193));
   const surf=(ua,ub,va,vb,y0,y1)=>decks.clipped([W(ua,va,y0),W(ub,va,y1),W(ub,vb,y1),W(ua,vb,y0)],bounds);
   for (let k=0;k<g.levels;k++) for (const [b,bay] of g.bays.entries()) surf(a,z,bay.v0,bay.v1,rampY(g,b,k,a),rampY(g,b,k,z));
   const reach=groundReach(g);

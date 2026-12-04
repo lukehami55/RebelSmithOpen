@@ -66,6 +66,7 @@ export function surfaceMaterial(name,{vertexPars='',vertexMain='',pars='',surfac
 float gRough,gMetal,gAO,gSun,gF0;
 vec3 gEmissive,gT,gB,gN,gNm;
 uniform float uNight;
+uniform vec4 uAnchor; // world.xz*xy+zw: fixed on the Earth (render/anchor.js)
 ${NOISE}`)
       .replace('#include <lights_pars_begin>',`#include <lights_pars_begin>
 ${pars}`)

@@ -77,9 +77,9 @@ class FarKit extends SpanKit {
 }
 
 /** {decks:[{half,bridge,list:[{x,z,dx,dz,y}]}], parts:[{tx,tz,position,normal,color}]}; v: features of a patch, far(x,z): heights or null. */
-export function farBridges(v,bounds,found,far,heightAt) {
+export function farBridges(v,bounds,found,far,heightAt,origin=null) {
   const near=found.list.map(b=>grow(b,50)),by=r=>near.some(b=>overlaps(r.box,b));
-  const network=buildNetwork(v.roads.filter(r=>by(r) && r.service!=='driveway' && r.cls!=='track'),null,[],null);
+  const network=buildNetwork(v.roads.filter(r=>by(r) && r.service!=='driveway' && r.cls!=='track'),null,[],null,origin);
   planMedians(network,bounds);
   markDeckWalks(v.paths.filter(by),network.edges);
   for (const p of v.paths) if (p.skyway===undefined) p.skyway=Boolean(skywayOfPath(p,v.built ?? v.nearBuildings ?? v.buildings ?? []));

@@ -330,7 +330,8 @@ const SURFACE=/* glsl */`
     if (glass>.001) {
       // Room behind.
       // One room per pane, however wide: its corner names it, the same from everywhere.
-      vec3 corner=floor((vWPos-gT*vUV2.x-gB*vUV2.y)*2.+.5);
+      vec3 cq=vWPos-gT*vUV2.x-gB*vUV2.y;cq.xz=cq.xz*uAnchor.xy+uAnchor.zw;
+      vec3 corner=floor(cq*2.+.5);
       float id=seedI+mod(corner.x*7.+corner.z*13.+corner.y*5.,977.);
       if (windowStyle || entry || dark) id=seedI+style*83.;
       float r1=bHash(vec2(id,3.1)),r2b=bHash(vec2(id,7.7)),r3=bHash(vec2(id,13.3));

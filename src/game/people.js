@@ -45,7 +45,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       w.setting??=(()=>{const n=traffic.index.nearest(m[0],m[2],70,l=>!l.isLink && !l.minor);return n?settingOf(n.lane):1;})();
       // A mapped walk that lies along the carriageway (not across it at a crossing) is nobody's footway.
       w.road??=roadShare(w);
-      if (w.road>.25) continue;
+      if (!(w.road<=.25)) continue; // unknown until its ground has come
       list.push([w,w.setting]);
     }
     // What the walk is beside (school, shops, work, homes, a bus stop, a park) and the hour decide how busy it is.
@@ -80,7 +80,14 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
         for (let o=best;o<best+3;o+=.3) {const p=mid[1],g=world.groundAt(p.x-p.dz*o,p.z+p.dx*o,p.y+1);if (g && (g.surface==='sidewalk' || g.surface==='path')) wide=o; else break;}
         const offset=(best+wide)/2,points=[];
         for (let i=0;i<=n;i++) {traffic.index.at(lane,lane.length*i/n,pt);points.push([pt.x-pt.dz*offset,pt.y,pt.z+pt.dx*offset]);}
-        out=measure(points,lane);
+        // Only the longest stretch off the carriageway: at a corner or a side street the line beside a lane runs onto the road.
+        let from=0,run=[0,-1];
+        for (let i=0;i<=points.length;i++) {
+          const g=i<points.length?world.groundAt(points[i][0],points[i][2],points[i][1]+1):null,on=i===points.length || g?.surface==='road';
+          if (on) {if (i-1-from>run[1]-run[0]) run=[from,i-1];from=i+1;}
+        }
+        const keep=points.slice(run[0],run[1]+1);
+        if (keep.length>1) {const m=measure(keep,lane);if (m.length>12) {out=m;out.half=Math.max(.3,(wide-best)/2+.2);}}
       }
     }
     paths.set(lane.id,out);
@@ -240,7 +247,9 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       const p=people[i],d=Math.hypot(p.x-cx,p.z-cz);
       p.t+=dt;p.fade=Math.min(1,p.fade+dt/.28);
       const spare=people.length>target()+2 && p.state==='walk';
-      if (d>225 && (d>400 || frame%12===i%12 && !traffic.visible(p.x,p.y,p.z)) || frame%12===i%12 && (d>(p.state==='down'?60:130) || spare && d>35) && !traffic.visible(p.x,p.y,p.z) || !(world.ready?.(p.x,p.z) ?? true)) {people.splice(i,1);continue;}
+      // A driver at a pump stays with the car (fuel.js lets both go together, out of sight).
+      const held=p.state==='pump' || p.state==='board';
+      if (d>400 || !held && (d>225 && frame%12===i%12 && !traffic.visible(p.x,p.y,p.z) || frame%12===i%12 && (d>(p.state==='down'?60:130) || spare && d>35) && !traffic.visible(p.x,p.y,p.z)) || !(world.ready?.(p.x,p.z) ?? true)) {people.splice(i,1);continue;}
       threats(p,vehicles,dt);
       if (frame%10===i%10 && p.state!=='down') {
         for (const h of hazards) if (Math.hypot(h.x-p.x,h.z-p.z)<h.r+5 && Math.abs(h.y-p.y)<8) {flee(p,h.x,h.z,4);break;}
@@ -344,6 +353,10 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     };
     if (walker) near(walker);
     for (const o of people) if (o!==p && Math.abs(o.x-p.x)<3 && Math.abs(o.z-p.z)<3) near(o);
+    // Stepping aside never takes anyone off the walk onto the road: on it, back to the walk's middle.
+    if (frame%8===p.id%8) p.onRoad=world.groundAt(p.x,p.z,p.y+1)?.surface==='road';
+    if (p.onRoad) {side=0;p.side=damp(p.side,0,3,dt);}
+    else if (p.path.half) side=clamp(side,-p.path.half,p.path.half);
     p.speed=damp(p.speed,want,4,dt);
     p.s+=p.dir*p.speed*dt;
     if (p.s>p.path.length || p.s<0) {p.s=clamp(p.s,0,p.path.length);nextPath(p);return;}

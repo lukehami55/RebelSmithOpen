@@ -30,19 +30,21 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
   const bodyTop=roofY-.1,levels=Math.max(1,Math.round((bodyTop-y0-podium)/s.floorH)),fh=(bodyTop-y0-podium)/levels;
   const {baseCode,baseColour}=s,roof=s.roof.colour;
   flatRoof(sink,{ring,holes:p.b.holes ?? [],y:roofY,parapet,code:s.roof.code,colour:roof,coping:scale(s.colour,.55),seed,frame:reg.frame,inner:scale(s.colour,.75),thick:Math.min(.35,Math.sqrt(A)*.04)});
-  const front=mainFront(edges),shut=[];
+  const front=mainFront(edges),shut=[],name=ownName(p),brand=p.brand?recipeById(p.brand):null;
+  const crown=crownOf(p,height,fh,ground);
   let door=null;
   for (const e of edges) {
+    const cut=crown;
     if (ground) wallQuad(sink,e,0,e.len,g.lo-.6,y0,WALL.concrete,rgb('#8a867f'),seed,{top,floor:y0});
     if (podium) {const r=streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main:e===front,tile,top});if (e===front && r) {door=r.door;shut.push(...r.shut);}}
-    facadeQuad(sink,e,0,e.len,y0+podium,bodyTop,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed});
-    wallQuad(sink,e,0,e.len,bodyTop,top,s.style===3?WALL.panel:code,s.style===3?scale(s.colour,.6):s.colour,seed,{top,floor:y0});
+    facadeQuad(sink,e,0,e.len,y0+podium,bodyTop-cut,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed});
+    wallQuad(sink,e,0,e.len,bodyTop-cut,top,s.style===3?WALL.panel:code,s.style===3?scale(s.colour,.6):s.colour,seed,{top,floor:y0});
     copingEdge(sink,e,top,scale(s.colour,.5),{h:.28,o:.05});
     if (podium) {
       box(sink.buf('bldgTrim','all',false),e.F,-.1,e.len+.1,y0+podium-.18,y0+podium+.16,0,.16,mix(baseColour,[.6,.58,.54],.3),[FINISH.concrete,0],'b');
     }
-    if (s.residential && s.style===8 && e.len>6 && height<75) towerBalconies(sink,e,y0+podium,fh,levels,s,random);
-    if (s.style===4 && e.len>4) piers(sink,e,y0+podium,bodyTop,s);
+    if (s.residential && s.style===8 && e.len>6 && height<75) towerBalconies(sink,e,y0+podium,fh,cut?Math.floor((bodyTop-cut-y0-podium)/fh):levels,s,random);
+    if (s.style===4 && e.len>4) piers(sink,e,y0+podium,bodyTop-cut,s);
   }
   for (const h of p.b.holes ?? []) {
     const r=area(h)>0?h.slice().reverse():h;
@@ -57,8 +59,10 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
     avoid.push([plant.u,plant.v,Math.hypot(plant.w,plant.d)/2+1.2]);
   }
   rooftopUnits(sink,p,ring,roofY,random,{per:210,max:12,size:1.25,avoid});
-  const name=ownName(p),brand=p.brand?recipeById(p.brand):null;
-  if (name && front && front.len>8 && ground) {
+  if (crown && front?.len>12) {
+    const F=new Face(front),k=Math.min(3.2,crown*.5);
+    putSign(sink,F,{text:brand?.text || name,brand:brand?.id ?? ''},[region(.8,front.len-.8,bodyTop-crown+.35,bodyTop-.25,{o:.06,wall:s.style===3?scale(s.colour,.6):s.colour,panel:null,margin:.2,maxW:front.len*.8})],{h:k,min:1,seed});
+  } else if (name && front && front.len>8 && ground && clearBefore(front,tile)) {
     const F=new Face(front),o={panel:null,maxW:front.len*.5},dark=luminance(s.colour)>.3;
     if (brand && front.len>11 && height>7) {
       // Inns carry their name on a blank tower over the way in, standing a little proud of the windows.
@@ -78,6 +82,15 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
     if (Q) {lettering(sink,front.F,Q.s,Q.y-Q.k/2,Q.k,p.number,[.85,.84,.8],9,1.92,.1);recordSign(sink,front.F,Q.s-Q.plate.hw,Q.s+Q.plate.hw,Q.y-Q.plate.lo,Q.y+Q.plate.hi,1.92,0,p.number);}
   }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:ground?g.lo-1:y0,y1:top,kind:'building'});
+}
+
+/** Nothing built stands just before a face (a neighbour, a wing of its own, its own footing down a slope): its name may go on it. */
+const clearBefore=(e,tile)=>[.15,.35,.5,.65,.85].every(f=>[1.6,3.2].every(o=>tile.surfaceAt?.(...e.at(e.len*f,o))!=='building'));
+
+/** A named tower carries its name at the top, on a solid band in place of its highest windows, clear of coping and piers: its depth (0: none). Shared with the far shell. */
+export function crownOf(p,height,fh,ground) {
+  const brand=p.brand?recipeById(p.brand):null;
+  return (brand?.text || ownName(p)) && ground && height>=45?Math.min(7,Math.max(3.4,fh*1.6)):0;
 }
 
 /** Screened plant on taller blocks: shared with the far shell. */

@@ -4,11 +4,13 @@ import {samples,project,pointAt} from '../../core/line.js';
 import {Placer} from './place.js';
 import {roadNames} from './names.js';
 import {hashPoint,hashString,rng} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {insideRing} from '../../world/clearance.js';
 import {overlaps} from '../../data/geography.js';
 import {isMinor} from '../roads/network.js';
 import {laneOffsets} from '../roads/lanes.js';
 import {Sink} from '../buildings/mesh.js';
+import {overheadShare,tallOf} from './overhead.js';
 
 export function generateProps(tile) {
   const {bounds:[w,n,e,s],network,vectors,region}=tile,put=new Placer(tile),{rows,own}=put,names=new Sink(),say=roadNames(tile,names,put);
@@ -122,9 +124,39 @@ export function generateProps(tile) {
       if (spot && clear(spot[0],spot[1],2)) place('sign.crossing',spot,Math.atan2(-l.dx*side,-l.dz*side),{},.05,2.4);
     }
   }
-  // Wires run over lots and streets, never through a roof that stands as tall as they do.
-  const throughRoof=(a,b)=>(tile.vectors.nearBuildings ?? []).some(q=>(q.height ?? 5)>6.5 && q.box[0]<Math.max(a[0],b[0])+1 && q.box[2]>Math.min(a[0],b[0])-1 && q.box[1]<Math.max(a[1],b[1])+1 && q.box[3]>Math.min(a[1],b[1])-1 &&
-    Array.from({length:17},(_,k)=>k/16).some(t=>insideRing(q.outer,a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t)));
+  // Wires run over lots and streets, never through or over a building, nor through a lamp or mast that stands as tall as they hang.
+  const roofs=tile.vectors.nearBuildings ?? tile.vectors.buildings ?? [];
+  const hitsRoof=(q,a,b)=>q.box[0]<Math.max(a[0],b[0])+1 && q.box[2]>Math.min(a[0],b[0])-1 && q.box[1]<Math.max(a[1],b[1])+1 && q.box[3]>Math.min(a[1],b[1])-1 &&
+    Array.from({length:25},(_,k)=>k/24).some(t=>insideRing(q.outer,a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t));
+  const throughRoof=(a,b)=>roofs.some(q=>hitsRoof(q,a,b));
+  const tallUnder=(a,b)=>{
+    const d=Math.hypot(b[0]-a[0],b[1]-a[1]),box=[Math.min(a[0],b[0])-1,Math.min(a[1],b[1])-1,Math.max(a[0],b[0])+1,Math.max(a[1],b[1])+1];
+    // The wire sags .75 m at mid-span; what reaches within .3 m of it stands in its way.
+    return Boolean(put.space.near(box,c=>c.y1>8.2 && c.kind!=='pole' && c.kind!=='building' && c.shape.x!==undefined && (()=>{
+      const t=Math.max(0,Math.min(1,((c.shape.x-a[0])*(b[0]-a[0])+(c.shape.z-a[1])*(b[1]-a[1]))/(d*d || 1)));
+      return c.y1>9-3*t*(1-t) && Math.hypot(c.shape.x-a[0]-(b[0]-a[0])*t,c.shape.z-a[1]-(b[1]-a[1])*t)<(c.shape.r ?? 1)+.5;})()));
+  };
+  // What the street runs past: towers, the homes' age, an alley behind.
+  const towers=roofs.filter(q=>(tallOf(q) ?? 0)>20),alleys=network.edges.filter(q=>q.service==='alley');
+  const nearLine=(points,x,z,r)=>project(points,x,z).distance<r;
+  const setting=edge=>{
+    const mid=pointAt(edge.points,edge.length/2),year=tile.housing?.year(mid.x,mid.z) ?? null;
+    const tall=towers.filter(q=>overlaps(q.box,edge.box,40) && nearLine(edge.points,(q.box[0]+q.box[2])/2,(q.box[1]+q.box[3])/2,40+Math.max(q.box[2]-q.box[0],q.box[3]-q.box[1])/2)).length;
+    const alley=edge.service!=='alley' && [.25,.5,.75].some(f=>{
+      const p=pointAt(edge.points,edge.length*f);
+      return alleys.some(q=>{if (!overlaps(q.box,[p.x-70,p.z-70,p.x+70,p.z+70])) return false;const h=project(q.points,p.x,p.z),l=samples(q.points,4).find(s=>Math.hypot(s.x-h.x,s.z-h.z)<4.5);
+        return h.distance>12 && h.distance<70 && l && Math.abs(l.dx*p.dx+l.dz*p.dz)>.85;});
+    });
+    // How much of the frontage, 5 to 20 m back from the kerb on both sides, is under a roof: a street wall is a core.
+    const beside=roofs.filter(q=>overlaps(q.box,edge.box,edge.half+22));
+    let n=0,hit=0;
+    for (const p of samples(edge.points,8)) for (const side of [1,-1]) for (const o of [5,12,20]) {
+      const d=(edge.half+o)*side,x=p.x-p.dz*d,z=p.z+p.dx*d;
+      n++;
+      if (beside.some(q=>x>q.box[0] && x<q.box[2] && z>q.box[1] && z<q.box[3] && insideRing(q.outer,x,z))) hit++;
+    }
+    return {biome:region.biome,year,tall,alley,cover:n?hit/n:0};
+  };
   let mappedLamps=0;
   for (const f of vectors.landmarks) {
     if (!f.point) continue;
@@ -135,7 +167,7 @@ export function generateProps(tile) {
     // A lamp mapped on a bridge stands on its deck, which is not ground here: never beneath it with its pole through the deck.
     if (kind==='lamp.street' && road?.edge.bridge && road.distance<road.edge.half+3) continue;
     const ox=road?(x-road.x)/(road.distance || 1):0,oz=road?(z-road.z)/(road.distance || 1):1;
-    let yaw=road?Math.atan2(-ox,-oz):hashPoint(x,z)%628/100;
+    let yaw=road?Math.atan2(-ox,-oz):hashPoint(...fixedOf(x,z,tile.origin))%628/100;
     if (kind==='lamp.street') mappedLamps++;
     let throw_=0;
     // A floodlight looks at the middle of the nearest pitch, not at the road.
@@ -157,11 +189,47 @@ export function generateProps(tile) {
     place(kind,spot,yaw,throw_?{extra:throw_}:{},{bench:.4,shelter:0,pylon:1.5}[kind] ?? .1,kind.startsWith('lamp')?8:1.2);
   }
 
+  // Utility poles along one side of the street, or down the alley; none where the line is buried.
+  function utility(edge) {
+    const lane=edge.service==='alley',seed=hashPoint(...fixedOf(edge.a.x,edge.a.z,tile.origin),5);
+    if (edge.length<(lane?50:70) || edge.oneway && !lane || (seed%1000)/1000>=overheadShare(edge,setting(edge))) return;
+    // A line of poles on one side: in an alley just off the pavement, the arms over it; on a street behind the kerb.
+    const off=edge.half+(lane?.35:1.6),line=side=>{
+      const poles=[],spans=[];
+      for (let d0=(lane?34:38)*.3;d0<edge.length-6;d0+=lane?34:38) {
+        if (d0<=edge.trimA+(lane?4:7) || d0>=edge.length-edge.trimB-(lane?4:7)) continue;
+        // Where a drive or a gate is in the way, a step along the line.
+        for (const shift of [0,2.5,-2.5,5,-5]) {
+          const d=d0+shift;
+          if (d<edge.trimA+2 || d>edge.length-edge.trimB-2) continue;
+          const p=pointAt(edge.points,d),rx=-p.dz*side,rz=p.dx*side,spot=put.settle('pole.utility',p.x+rx*off,p.z+rz*off,rx,rz,{max:lane?1.6:3,...lane?{road:.1}:{}});
+          if (spot && clear(spot[0],spot[1],2)) {poles.push({spot,p});break;}
+        }
+      }
+      for (let i=1;i<poles.length;i++) {
+        const [a,b]=[poles[i-1].spot,poles[i].spot],d=Math.hypot(a[0]-b[0],a[1]-b[1]),px=-(b[1]-a[1])/d,pz=(b[0]-a[0])/d;
+        // Every conductor clear: the arm carries them 1.1 m either side of the pole.
+        if (d<=48 && ![-1.1,0,1.1].some(k=>throughRoof([a[0]+px*k,a[1]+pz*k],[b[0]+px*k,b[1]+pz*k])) && !tallUnder(a,b)) spans.push([a,b,d]);
+      }
+      return {poles,spans};
+    };
+    const first=seed%2?1:-1,one=line(first),other=line(-first),{poles,spans}=other.spans.length>one.spans.length?other:one;
+    // A pole stands only to carry a span: none left alone where the line could not be strung.
+    for (const {spot,p} of poles) if (spans.some(([a,b])=>a===spot || b===spot)) place('pole.utility',spot,Math.atan2(p.dx,p.dz),{},.15,10);
+    for (const [a,b,d] of spans) {
+      if (!own(a[0],a[1])) continue;
+      const ya=tile.height(...a)+9.3,yb=tile.height(...b)+9.3,ux=(b[0]-a[0])/d,uz=(b[1]-a[1])/d;
+      rows.add('wire',a[0],ya,a[1],Math.atan2(ux,uz),{sx:1,sy:yb-ya,sz:d});
+    }
+  }
+
   for (const edge of edges) {
-    if (isMinor(edge) || edge.bridge || edge.link || !overlaps(edge.box,tile.bounds,20)) continue;
+    if (edge.bridge || edge.link || !overlaps(edge.box,tile.bounds,20)) continue;
+    utility(edge);
+    if (isMinor(edge)) continue;
     const urban=edge.density>=.6,major=edge.rank>=5;
     const list=samples(edge.points,2);
-    const seed=hashPoint(edge.a.x,edge.a.z,5);
+    const seed=hashPoint(...fixedOf(edge.a.x,edge.a.z,tile.origin),5);
     const along=(every,phase,f)=>{for (let d=every*phase;d<edge.length-6;d+=every) if (d>edge.trimA+7 && d<edge.length-edge.trimB-7) f(pointAt(edge.points,d),d);};
     // Lamps: staggered on arterials, sparse on residential streets. Skip where the map already has them.
     if (urban && !edge.freeway && !mappedLamps) {
@@ -200,22 +268,6 @@ export function generateProps(tile) {
         place(kind,[x,z],yaw,{},kind==='bikerack'?.2:.3,1);
       });
     }
-    // Utility poles along one side, away from newer buried-service streets.
-    const overhead=['northeast','south','southeast','texas','plains'].includes(region.biome)?.75:['midwest','california','northwest'].includes(region.biome)?.3:.15;
-    if (!edge.freeway && (seed%1000)/1000<overhead && edge.length>70 && !edge.oneway) {
-      const side=seed%2?1:-1,poles=[];
-      along(38,.3,p=>{
-        const rx=-p.dz*side,rz=p.dx*side,spot=put.settle('pole.utility',p.x+rx*(edge.half+1.6),p.z+rz*(edge.half+1.6),rx,rz,{max:3});
-        if (spot && clear(spot[0],spot[1],2)) poles.push({spot,p});
-      });
-      for (const {spot,p} of poles) place('pole.utility',spot,Math.atan2(p.dx,p.dz),{},.15,10);
-      for (let i=1;i<poles.length;i++) {
-        const [a,b]=[poles[i-1].spot,poles[i].spot],d=Math.hypot(a[0]-b[0],a[1]-b[1]);
-        if (d>60 || !own(a[0],a[1]) || throughRoof(a,b)) continue;
-        const ya=tile.height(...a)+9.3,yb=tile.height(...b)+9.3,ux=(b[0]-a[0])/d,uz=(b[1]-a[1])/d;
-        rows.add('wire',a[0],ya,a[1],Math.atan2(ux,uz),{sx:1,sy:yb-ya,sz:d});
-      }
-    }
     if (major && urban && edge.length>160) {
       const d=edge.length*.42;
       for (const side of edge.oneway?[1]:[1,-1]) {
@@ -230,7 +282,7 @@ export function generateProps(tile) {
   for (const d of tile.drivePlan?.drives ?? []) {
     if (!d.home || posted.has(d.id) || d.edge?.cls!=='residential') continue;
     posted.add(d.id);
-    const m=d.mouth,random=rng(hashPoint(m.x,m.z,9)),side=random()<.5?1:-1,shift=(m.width/2+.9)*side;
+    const m=d.mouth,random=rng(hashPoint(...fixedOf(m.x,m.z,tile.origin),9)),side=random()<.5?1:-1,shift=(m.width/2+.9)*side;
     // Just behind the curb: the mouth looks down the drive to the street.
     for (const k of [side,-side]) {
       const s=Math.abs(shift)*k,spot=put.settle('mailbox',m.x+m.dirX*.45-m.dirZ*s,m.z+m.dirZ*.45+m.dirX*s,-m.dirX,-m.dirZ,{max:1.6});

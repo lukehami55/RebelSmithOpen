@@ -80,6 +80,8 @@ export function createFuel({world,hooks,events,R}) {
         }
         const car=s.car;
         if (car.mode!=='fuel') {s.car=null;events.emit('pumped',{key:p.key});continue;} // knocked loose, taken, burnt
+        // Far and unseen, car and driver go together (people keep a driver at a pump out to 400 m).
+        if (d>380 && !s.boarding && hooks.drop(car)) {s.car=null;events.emit('pumped',{key:p.key});continue;}
         s.until-=dt;
         if (s.until>0) continue;
         if (s.until<-60) {if (hooks.drop(car)) {s.car=null;events.emit('pumped',{key:p.key});}continue;}

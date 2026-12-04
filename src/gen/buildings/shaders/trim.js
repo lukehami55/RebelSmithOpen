@@ -85,7 +85,7 @@ vTone*=instanceColor;
 {
   float k=1.-smoothstep(uFade*.68,uFade*.98,distance(vWPos,cameraPosition));
   if (k<1. && k<=bDither(gl_FragCoord.xy)) discard;
-  float n=bNoise(vWPos.xz*3.+vWPos.y*5.);
+  float n=bNoise((vWPos.xz*uAnchor.xy+uAnchor.zw)*3.+vWPos.y*5.);
   diffuseColor.rgb=vTone*(.95+.1*n);
   gRough=.5;gMetal=.1;
   gEmissive=step(1.2,vTone.r+vTone.g)*step(vTone.b,vTone.g*.86)*vTone*uNight*2.;

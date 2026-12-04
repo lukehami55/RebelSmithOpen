@@ -1,4 +1,5 @@
 // Plan: the small games. Batting cages, bowling lawns, boules, archery, arenas, table tennis, dog parks, splash pads.
+import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {areaOf,circleRing,cut,depthInside,grow,makeFrame,rectFrame,yawX,yawZ} from './geometry.js';
 import {runFence} from './fence.js';
@@ -111,7 +112,7 @@ export function planMinor(p,tags) {
 
 /** A fenced run for dogs: the whole outline, broken where streets, lots and water cross it. */
 export function planDogPark(p,blocked) {
-  const area=areaOf({outer:p.outer,holes:[]}),r=base('dogPark',p,'dogs'),random=rng(hashPoint(p.outer[0][0],p.outer[0][1],91));
+  const area=areaOf({outer:p.outer,holes:[]}),r=base('dogPark',p,'dogs'),random=rng(hashPoint(...fixedOf(p.outer[0][0],p.outer[0][1],p.origin),91));
   if (area<250 || area>90000) return null;
   const run=runFence({points:closed(p.outer),style:'chain',height:1.5,colour:random()<.5?'black':'galv',gate:{at:.03,width:1.4},skip:blocked});
   if (run) r.fences.push(run);
@@ -128,7 +129,7 @@ export function planDogPark(p,blocked) {
 
 /** Splash pad: coloured concrete with sprays. obs from read-playground. */
 export function planSplash(obs) {
-  const {shape,frame:f,area}=obs,random=rng(hashPoint(f.x,f.z,67)),r={kind:'splash',id:obs.id,sport:'water',regions:[],paint:[],pieces:[],fences:[],level:true,outline:shape,scheme:obs.scheme ?? 2};
+  const {shape,frame:f,area}=obs,random=rng(hashPoint(...fixedOf(f.x,f.z,obs.origin),67)),r={kind:'splash',id:obs.id,sport:'water',regions:[],paint:[],pieces:[],fences:[],level:true,outline:shape,scheme:obs.scheme ?? 2};
   const main=obs.finish && /blue|teal|red|green|tan/.test(obs.finish)?obs.finish:'splash-blue';
   const centre=grow(shape,-Math.min(1.6,Math.min(f.hu,f.hv)*.25)).sort((a,b)=>areaOf(b)-areaOf(a))[0];
   if (centre) r.regions.push({kind:'court',...centre,finish:main},...cut(shape,centre).map(s=>({kind:'court',...s,finish:'concrete'})));

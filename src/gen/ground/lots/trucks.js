@@ -3,6 +3,7 @@
 // run the lot's long way, stalls lean one way, the lattice is fixed in the lot's own frame, so every tile lays the same rows.
 import {insidePolygon,overlaps} from '../../../data/geography.js';
 import {hashPoint} from '../../../core/rng.js';
+import {fixedOf} from '../../../core/fixed.js';
 import {collide,comesNear,corners} from './stalls.js';
 import {dominantAngle,extent} from './guess.js';
 
@@ -40,19 +41,19 @@ export function planRigs(tile,{open,set,islands}) {
   for (const lot of lots) {
     const t=dominantAngle(lot.outer),c=Math.cos(t),s=Math.sin(t),[u0,v0,u1,v1]=extent(lot.outer,t);
     // Which way they lean is the lot's; so is where its lattice starts.
-    const lean=hashPoint(Math.round(lot.box[0]),Math.round(lot.box[1]),71)%2?1:-1,fx=-s*Math.sin(SLANT)+c*Math.cos(SLANT)*lean,fz=c*Math.sin(SLANT)+s*Math.cos(SLANT)*lean;
-    const first=Math.ceil(u0/PITCH),last=Math.floor(u1/PITCH);
+    const lean=hashPoint(...fixedOf(lot.box[0],lot.box[1],tile.origin).map(Math.round),71)%2?1:-1,fx=-s*Math.sin(SLANT)+c*Math.cos(SLANT)*lean,fz=c*Math.sin(SLANT)+s*Math.cos(SLANT)*lean;
+    const first=0,last=Math.floor((u1-u0)/PITCH);
     for (let v=v0+LANE+DEEP/2;v+DEEP/2<=v1-LANE*.5;v+=MODULE) {
       let row=[];
       const flush=()=>{if (row.length>=4) out.push(...row);row=[];};
       for (let k=first;k<=last;k++) {
-        const u=k*PITCH,x=u*c-v*s,z=u*s+v*c,p={x,z,fx,fz,ux:c,uz:s,pitch:PITCH,depth:LONG,kind:'rig',angled:true,score:.4,seen:false};
+        const u=u0+k*PITCH,x=u*c-v*s,z=u*s+v*c,p={x,z,fx,fz,ux:c,uz:s,pitch:PITCH,depth:LONG,kind:'rig',angled:true,score:.4,seen:false};
         const ring=corners(p,0),inside=[...ring,[x,z]].every(([a,b])=>insidePolygon(a,b,lot) && insidePolygon(a+c*INSET,b+s*INSET,lot) && insidePolygon(a-c*INSET,b-s*INSET,lot));
         let paved=0;
         for (const f of [-.45,-.22,0,.22,.45]) for (const r of [-.3,.3]) paved+=open(x+fx*LONG*f+c*PITCH*r,z+fz*LONG*f+s*PITCH*r)?1:0;
         if (!inside || paved<9 || byBuilding(x,z) || [-.45,-.15,.15,.45].some(f=>onLane(x+fx*LONG*f,z+fz*LONG*f)) || !free(ring,x,z) || islands.some(i=>Math.hypot(i.x-x,i.z-z)<16 && collide(i.ring,ring))) {flush();continue;}
         // Most stand taken, day and night: a tractor and its trailer, now and then a tractor alone.
-        const roll=hashPoint(x,z,72)%100;
+        const roll=hashPoint(...fixedOf(x,z,tile.origin),72)%100;
         row.push({...p,rig:roll<68?(roll<6?2:1):0});
       }
       flush();
@@ -63,12 +64,12 @@ export function planRigs(tile,{open,set,islands}) {
 }
 
 /** Rigs as parked-vehicle rows (fleet TYPES 11 semi, 12 trailer): x,y,z,yaw,1,1,1,type,r,g,b,pitch. */
-export function parkRigs(stalls,bounds,height) {
+export function parkRigs(stalls,bounds,height,origin=null) {
   const data=[],colliders=[],PAINT=[[.75,.06,.05],[.92,.92,.9],[.08,.1,.22],[.1,.1,.11],[.12,.3,.16],[.85,.6,.08],[.55,.57,.6]];
   for (const p of stalls) {
     if (p.kind!=='rig' || !p.rig || p.x<bounds[0] || p.x>=bounds[2] || p.z<bounds[1] || p.z>=bounds[3]) continue;
     // Pulled through: the cab at the far end of the stall, the trailer behind it.
-    const yaw=Math.atan2(p.fx,p.fz),cab=LONG/2-4.1,hx=p.x+p.fx*cab,hz=p.z+p.fz*cab,paint=PAINT[hashPoint(p.x,p.z,73)%PAINT.length];
+    const yaw=Math.atan2(p.fx,p.fz),cab=LONG/2-4.1,hx=p.x+p.fx*cab,hz=p.z+p.fz*cab,paint=PAINT[hashPoint(...fixedOf(p.x,p.z,origin),73)%PAINT.length];
     const put=(x,z,type,col)=>{const y=height(x,z),pitch=-Math.atan2(height(x+p.fx*2,z+p.fz*2)-height(x-p.fx*2,z-p.fz*2),4);data.push(x,y,z,yaw,1,1,1,type,...col,pitch);};
     put(hx,hz,11,paint);
     if (p.rig===1) put(hx-p.fx*9,hz-p.fz*9,12,[.78,.79,.8]);

@@ -1,5 +1,6 @@
 // Plan: sparse park furniture and mapped docks. Mapped objects win; the rest is rule-based.
 import {hashPoint,hashString,rng} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {samples,lengthOf} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {areaOf,boxesOverlap,depthInside,insideShape,lineDistance,makeFrame,yawX,yawZ} from './geometry.js';
@@ -37,7 +38,7 @@ export function planParks(tile,{open,taken,playgrounds}) {
       const side=random()<.5?-1:1,x=s.x-s.dz*side*1.75,z=s.z+s.dx*side*1.75;
       if (!inPark(x,z) || near(benches,x,z,45)) continue;
       const yaw=yawZ(s.dz*side,-s.dx*side);
-      if (!stand('site.bench',x,z,yaw,.95,.4,{variant:8+hashPoint(path.points[0][0],path.points[0][1])%3})) continue;
+      if (!stand('site.bench',x,z,yaw,.95,.4,{variant:8+hashPoint(...fixedOf(path.points[0][0],path.points[0][1],tile.origin))%3})) continue;
       benches.push({x,z});
       if (random()<.45) {const b=[x+s.dx*1.7,z+s.dz*1.7];stand('site.bin',b[0],b[1],yaw,.3,.3,{variant:8+Math.floor(random()*2)});}
     }
@@ -54,12 +55,12 @@ export function planParks(tile,{open,taken,playgrounds}) {
       const l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,dx=(pa?-1:1)*(b[0]-a[0])/l,dz=(pa?-1:1)*(b[1]-a[1])/l,x=p[0]+dx*4-dz*3.2,z=p[1]+dz*4+dx*3.2;
       const street=tile.vectors.roads.some(w=>w.cls!=='service' && !w.bridge && x>w.box[0]-30 && x<w.box[2]+30 && z>w.box[1]-30 && z<w.box[3]+30 && lineDistance(x,z,w.points)<28);
       if (!street || near(signs,x,z,130)) continue;
-      if (stand('site.parkSign',x,z,yawZ(-dx,-dz),1.5,.3,{variant:[9,10,4][hashPoint(p[0],p[1])%3],h:1.4})) signs.push({x,z});
+      if (stand('site.parkSign',x,z,yawZ(-dx,-dz),1.5,.3,{variant:[9,10,4][hashPoint(...fixedOf(p[0],p[1],tile.origin))%3],h:1.4})) signs.push({x,z});
     }
   }
   // Picnic ground beside each playground: a shelter in larger parks, tables, a grill, a rack, a sign.
   for (const g of playgrounds) {
-    const random=rng(hashPoint(g.frame.x,g.frame.z,81)),reach=Math.max(g.frame.hu,g.frame.hv),park=inPark(g.frame.x,g.frame.z),big=park && areaOf(park)>15000;
+    const random=rng(hashPoint(...fixedOf(g.frame.x,g.frame.z,tile.origin),81)),reach=Math.max(g.frame.hu,g.frame.hv),park=inPark(g.frame.x,g.frame.z),big=park && areaOf(park)>15000;
     const ring=(min,max,tries,use)=>{for (let k=0;k<tries;k++) {const a=random()*Math.PI*2,r=reach+min+random()*(max-min);if (use(g.frame.x+Math.cos(a)*r,g.frame.z+Math.sin(a)*r,a)) return true;}return false;};
     const axis=yawX(g.frame.ux,g.frame.uz);
     // Shelters are read from the picture (below); only where there is no picture is one supposed.

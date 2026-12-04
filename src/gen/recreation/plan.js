@@ -13,6 +13,7 @@ import {planSkate,planTrack} from './plan-ground.js';
 import {planDogPark,planMinor,planSplash} from './plan-minor.js';
 import {planGolf} from '../golf/plan.js';
 import {planRanges} from '../ranges/plan.js';
+import {onNetLine} from '../ranges/read.js';
 import {planDisc} from '../golf/disc.js';
 import {planPlayground} from './plan-playground.js';
 import {planPool,planPoolDeck} from './plan-pool.js';
@@ -24,6 +25,8 @@ import {runFence} from './fence.js';
 
 export function planRecreation(input,tile) {
   const obs={golf:null,splash:[],minor:[],dogParks:[],disc:[],...input};
+  // Seeds are read on the Earth (core/fixed.js), so each kit needs to know where the world's metres start.
+  for (const list of Object.values(obs)) if (Array.isArray(list)) for (const o of list) if (o && typeof o==='object') for (const q of [o,o.obs,o.pitch]) if (q && typeof q==='object') q.origin=tile.origin;
   const recipes=[],buildings=tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2);
   const around=box=>buildings.filter(b=>overlaps(b.box,box,1)).map(b=>({outer:b.outer,holes:[]}));
   for (const pad of obs.pads) recipes.push(planCourt(pad));
@@ -153,7 +156,8 @@ function mappedFences(tile) {
   for (const f of tile.vectors.barriers ?? tile.vectors.landmarks) {
     if (f.kind!=='fence' || !f.points || f.points.length<2) continue;
     const style=STYLE(String(f.fenceType ?? '').toLowerCase()),height=Math.min(4,f.height ?? (style==='chain'?1.8:style==='wood'?1.83:1.2));
-    const run=runFence({points:f.points,style,height});
+    let run=runFence({points:f.points,style,height});
+    if (run) run=trim(run,(a,b)=>!onNetLine(tile,(a[0]+b[0])/2,(a[1]+b[1])/2));
     if (run) out.push({kind:'fence',id:String(f.id),regions:[],paint:[],pieces:[],fences:[run]});
   }
   return out;

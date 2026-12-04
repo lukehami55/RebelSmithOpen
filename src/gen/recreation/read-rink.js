@@ -92,11 +92,14 @@ function sheetsIn(tile,ci,cj) {
   const f=makeFrame((ci+.5)*CELL,(cj+.5)*CELL,1,0),p=patch(tile,f,CELL/2+EDGE,CELL/2+EDGE,STEP);
   if (!p) return [];
   const {cols,rows,ndvi,lum,n}=p,dead=lifeless(tile,f.x,f.z)+.03,mask=new Uint8Array(n);
-  for (let o=0;o<n;o++) if (ndvi[o]<dead && lum[o]>70) mask[o]=1;
+  let count=0;
+  for (let o=0;o<n;o++) if (ndvi[o]<dead && lum[o]>70) {mask[o]=1;count++;}
+  // Too little paved to hold one part of the least size kept (components' min).
+  if (count<700) return [];
   // In a dry summer the grass is as dead as pavement: then the sheet is told by being the palest thing about.
-  const lums=[];
-  for (let o=0;o<n;o++) if (mask[o]) lums.push(lum[o]);
-  lums.sort((a,b)=>a-b);
+  const lums=new Float32Array(count);
+  for (let o=0,k=0;o<n;o++) if (mask[o]) lums[k++]=lum[o];
+  lums.sort();
   const pale=new Uint8Array(n),cut=lums.length?lums[Math.floor(lums.length*.7)]:Infinity;
   for (let o=0;o<n;o++) if (mask[o] && lum[o]>cut) pale[o]=1;
   // Walks, drives and a pad beside it join a sheet to everything paved about: part what is joined by less than about 3 m.
@@ -123,8 +126,14 @@ function sheetsIn(tile,ci,cj) {
 /** Erode then grow back by k cells (4-neighbour): what is joined by fewer than 2k cells comes apart, a sheet keeps its shape. */
 export function openMask(mask,cols,rows,k) {
   let a=mask;
-  const step=(src,keep)=>{const out=new Uint8Array(src.length);for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {const o=j*cols+i,q=(di,dj)=>{const x=i+di,y=j+dj;return x<0 || y<0 || x>=cols || y>=rows?0:src[y*cols+x];};
-    const all=src[o] && q(-1,0) && q(1,0) && q(0,-1) && q(0,1),any=src[o] || q(-1,0) || q(1,0) || q(0,-1) || q(0,1);out[o]=(keep?all:any)?1:0;}return out;};
+  const step=(src,keep)=>{
+    const out=new Uint8Array(src.length);
+    for (let j=0;j<rows;j++) for (let i=0,o=j*cols;i<cols;i++,o++) {
+      const w=i>0?src[o-1]:0,e=i<cols-1?src[o+1]:0,n=j>0?src[o-cols]:0,s=j<rows-1?src[o+cols]:0;
+      out[o]=(keep?src[o] && w && e && n && s:src[o] || w || e || n || s)?1:0;
+    }
+    return out;
+  };
   for (let r=0;r<k;r++) a=step(a,true);
   for (let r=0;r<k;r++) a=step(a,false);
   for (let o=0;o<a.length;o++) a[o]&=mask[o];

@@ -15,7 +15,7 @@ import {mainstreetMass} from './mainstreet.js';
 import {measuredPitch,pitchedSolids,roofLevels,wallTop} from './massroof.js';
 import {WALL,ROOF,scale,mix} from './style.js';
 import {apartmentSolids} from './apartment.js';
-import {penthouse} from './highrise.js';
+import {penthouse,crownOf} from './highrise.js';
 import {area,offset,cleanRing,segmentDistance} from './poly.js';
 import {farParts} from './parts.js';
 import earcut from 'earcut';
@@ -44,7 +44,7 @@ function roofFacets(sink,place,pieces,colour) {
     if (Math.abs(area(q.poly))<.8) continue;
     const pts=q.poly.map(([u,v])=>place.at(u,v,planeAt(q.plane,u,v)));
     // Positive plan area is clockwise from above.
-    polygon(b,pts.reverse(),typeof colour==='function'?colour(q):colour,null,ROOFED);
+    polygon(b,pts.reverse(),colour,null,ROOFED);
   }
 }
 /** Walls and roof of solids. o: {place, solids, base, role(side), colours:{wall,upper,split}, floors(solid), fh, spacing(role)} */
@@ -82,7 +82,7 @@ function farHouse(sink,p,tile) {
       return c;
     },
     gable:s=>s.eave>3.6 && upper?upper:gable ?? walls,spacing:role=>role==='front'?(old?2.5:3.1):role==='rear'?3:(old?3.4:4.6),window:role=>role==='front'?1.45:role==='rear'?1.45:.72});
-  roofFacets(sink,place,envelope(solids),q=>solids[q.solid]?.roofColour?farRoof(ROOF.membrane,solids[q.solid].roofColour):farRoof(style.roofCode,style.roof));
+  roofFacets(sink,place,envelope(solids),farRoof(style.roofCode,style.roof));
   for (const G of d.garages ?? (d.garage?[d.garage]:[])) {
     const [x,z]=p.reg.frame.world(G.u,G.v),y=tile.height(x,z)+.02,[nx,nz]=p.reg.frame.dir(G.nu,G.nv),rx=nz,rz=-nx,o=.06,h=G.w/2;
     polygon(sink.buf('bldgFar','far',false),[[x-rx*h+nx*o,y,z-rz*h+nz*o],[x+rx*h+nx*o,y,z+rz*h+nz*o],[x+rx*h+nx*o,y+2.15,z+rz*h+nz*o],[x-rx*h+nx*o,y+2.15,z-rz*h+nz*o]],scale(style.garage,.92),null,PANEL);
@@ -153,7 +153,7 @@ function farBlock(sink,p,tile,plan) {
           if (podium) polygon(sink.buf('bldgFar','far',false),[e.F(0,base),e.F(e.len,base),e.F(e.len,y0+podium),e.F(0,y0+podium)],c,(_,i)=>[i%3?n:0,((i<2?base:y0+podium)-y0)/podium],[byte(.74),byte((podium-1.1)/podium),byte(.03),e.role==='rear'?0:4]);
           else wall(sink,(q,y)=>e.F(q,y),[[0,base],[e.len,base],[e.len,y0],[0,y0]],farWall(WALL.concrete,[.25,.24,.22]),PLAIN,0,0);
         }
-        facadeQuad(sink,e,0,e.len,y0+podium,top,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed:p.seed},'far',body-y0-podium);
+        facadeQuad(sink,e,0,e.len,y0+podium,top,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed:p.seed},'far',body-y0-podium-crownOf(p,h,fh,ground));
       }
       cap(sink.buf('bldgFar','far',false),ring,[],top-parapet,roof,ROOFED,true,reg.frame);
       const plant=p.b.part || roofLevels(p)?.raised.length?null:penthouse(p,h);

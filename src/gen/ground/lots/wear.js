@@ -1,5 +1,6 @@
 // Age on pavement: patches and sealed cracks on lots, joints in poured drives and forecourts.
 import {hashPoint,rng} from '../../../core/rng.js';
+import {anchorOf,toAnchor,fromAnchor} from '../../../core/anchor.js';
 import {samples} from '../../../core/line.js';
 import {orientedBox,frame as makeFrame} from '../../buildings/poly.js';
 
@@ -7,14 +8,14 @@ const PATCH=[.082,.082,.085],SEAL=[.05,.05,.052],JOINT=[.17,.165,.155],CELL=34;
 
 export function paintWear(paint,plan,bounds,concrete=()=>false) {
   if (!plan) return;
-  const seen=new Map();
+  const seen=new Map(),a=anchorOf(plan.origin);
   for (const p of plan.stalls) {
-    const k=`${Math.floor(p.x/CELL)},${Math.floor(p.z/CELL)}`;
+    const k=toAnchor(p.x,p.z,a).map(v=>Math.floor(v/CELL)).join();
     if (!seen.has(k)) seen.set(k,p);
   }
   // One bay of some lots was cut and filled, or its cracks were sealed, squared to its rows.
   for (const [k,p] of seen) {
-    const [i,j]=k.split(',').map(Number),r=rng(hashPoint(i*CELL,j*CELL,73)),x=(i+.2+r()*.6)*CELL,z=(j+.2+r()*.6)*CELL;
+    const [i,j]=k.split(',').map(Number),r=rng(hashPoint(i*CELL,j*CELL,73)),[x,z]=fromAnchor((i+.2+r()*.6)*CELL,(j+.2+r()*.6)*CELL,a);
     const all=(list)=>list.every(([a,b])=>plan.open(a,b) && !concrete(a,b));
     if (r()<.16) {
       const w=1.2+r()*2.4,l=2+r()*5,at=(u,v)=>[x+p.ux*u+p.fx*v,z+p.uz*u+p.fz*v];

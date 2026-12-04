@@ -1,6 +1,7 @@
 // Vegetation kit: read -> plan -> assemble (pure, worker-safe). See docs/ARCHITECTURE.md.
 import {STRIDE} from '../../core/packets.js';
 import {hashPoint,rng} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {readVegetation} from './read.js';
 import {planTrees} from './plan-trees.js';
 import {planCover,planPlanting} from './plan-planting.js';
@@ -41,19 +42,19 @@ function insideRing(ring,x,z) {
 }
 
 /** recipe -> packets. `ground(x,z)` is the finished height. */
-export function assembleVegetation({trees,planting,cover},ground) {
+export function assembleVegetation({trees,planting,cover},ground,origin=null) {
   const rows=new Map(),colliders=[];
   const put=(form,row)=>{
     const list=rows.get(form);
     if (list) list.push(row);else rows.set(form,[row]);
   };
   for (const t of trees) {
-    const random=rng(hashPoint(t.x,t.z,17)),[r,g,b]=tintOf(SPECIES[t.species],t.finish,random),y=ground(t.x,t.z),sunk=y-.05-footDrop(ground,t,y);
+    const random=rng(hashPoint(...fixedOf(t.x,t.z,origin),17)),[r,g,b]=tintOf(SPECIES[t.species],t.finish,random),y=ground(t.x,t.z),sunk=y-.05-footDrop(ground,t,y);
     put(t.form,[t.x,sunk,t.z,t.yaw,t.scaleXZ*(.95+.1*random()),t.scaleY,t.scaleXZ*(.95+.1*random()),t.limb ?? 0,r,g,b,seasonSeed(t.species,t.seed)]);
     colliders.push({type:'cylinder',x:t.x,z:t.z,r:trunkRadius(t),y0:y-.5,y1:y+Math.min(t.height*.6,8),kind:'tree',material:'wood',id:treeId(t.x,t.z),species:t.species});
   }
   for (const p of planting) {
-    const random=rng(hashPoint(p.x,p.z,19)),[H]=FORM_SIZE[p.piece],v=p.shade*(.84+.3*random()),warm=(random()-.5)*.14,[r,g,b]=PIECE_TINT[p.piece] ?? [1,1,1],y=ground(p.x,p.z);
+    const random=rng(hashPoint(...fixedOf(p.x,p.z,origin),19)),[H]=FORM_SIZE[p.piece],v=p.shade*(.84+.3*random()),warm=(random()-.5)*.14,[r,g,b]=PIECE_TINT[p.piece] ?? [1,1,1],y=ground(p.x,p.z);
     put(p.piece,[p.x,y-.03,p.z,p.yaw,p.sx,p.sy,p.sz,0,r*v*(1+warm),g*v,b*v*(1-warm),shrubSeed(p.piece,random())]);
     if (p.piece==='saguaro' || (p.piece==='rock' && p.sx>.9)) {
       colliders.push({type:'cylinder',x:p.x,z:p.z,r:p.piece==='rock'?.4*p.sx:.25,y0:y-.3,y1:y+H*p.sy*.8,kind:p.piece});
@@ -89,10 +90,10 @@ export function generateVegetation(tile) {
     const space=spaceOf(tile),{site}=observations;
     recipe.trees=recipe.trees.filter(t=>PALMS.has(t.form) || t.form==='saguaro' || (t.radius=Math.max(t.radius,drawn(t).radius),clearCrown(t,space,CONIFERS.has(t.form) && t.form!=='pine',(x,z)=>site.free(x,z,.5,.85,'tree'))));
   }
-  const out=assembleVegetation(recipe,ground);
+  const out=assembleVegetation(recipe,ground,tile.origin);
   if (tile.cover) {
     const shop=commercialAt(tile),{arid}=tile.region;
-    const rings=recipe.trees.map(t=>ringOf(t,{managed:t.managed,commercial:shop(t.x,t.z),cramped:t.cramped,wood:t.wooded,arid,conifer:CONIFERS.has(t.form)}));
+    const rings=recipe.trees.map(t=>ringOf(t,{managed:t.managed,commercial:shop(t.x,t.z),cramped:t.cramped,wood:t.wooded,arid,conifer:CONIFERS.has(t.form),origin:tile.origin}));
     markGround(tile,{trees:recipe.trees,beds:recipe.beds,rings},observations.site);
   }
   out.meta.evidence=observations.measured?'lidar':observations.canopy?'photo':'none';

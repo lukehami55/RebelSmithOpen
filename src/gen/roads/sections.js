@@ -43,7 +43,9 @@ export function layoutOf(edge) {
 export function continues(edge,end) {
   const node=edge[end];
   const streets=node.edges.filter(q=>!isMinor(q.edge));
-  if (isMinor(edge) || streets.length<2 || streets.length>2 && !node.gore) return null;
+  // A junction carries no street on; a split or merge of one-way roads does, like a gore.
+  const ins=streets.filter(q=>!q.out).length,split=streets.every(q=>q.edge.oneway) && (ins===1 || ins===streets.length-1);
+  if (isMinor(edge) || streets.length<2 || streets.length>2 && !node.gore && !split) return null;
   const me=heading(edge,end);
   let best=null;
   for (const q of streets) {
@@ -80,11 +82,8 @@ export function joins(edge) {
       const I=mine.map((q,i)=>i).filter(i=>mine[i].group===group).sort((p,q)=>mine[p].off-mine[q].off),J=theirs.filter(q=>q.group===group).sort((p,q)=>p.off-q.off);
       if (I.length===J.length) I.forEach((i,k)=>{join.match[i]=J[k].off;});
       else {
-        const free=new Set(J);
-        for (const i of I.toSorted((p,q)=>Math.abs(mine[p].off)-Math.abs(mine[q].off))) {
-          const j=[...free].sort((p,q)=>Math.abs(p.off-mine[i].off)-Math.abs(q.off-mine[i].off))[0];
-          if (j && Math.abs(j.off-mine[i].off)<2.2) {join.match[i]=j.off;free.delete(j);}
-        }
+        const at=align(I.map(i=>mine[i].off),J.map(q=>q.off),2.2);
+        I.forEach((i,k)=>{if (at[k]>=0) join.match[i]=J[at[k]].off;});
       }
     }
     // Halfway, but never off this piece's own pavement.
@@ -92,8 +91,25 @@ export function joins(edge) {
     mine.forEach((q,i)=>{if (join.match[i]!==null) join.match[i]=keep((join.match[i]+q.off)/2,.3);});
     mine.forEach((q,i)=>{if (join.match[i]!==null) most=Math.max(most,Math.abs(join.match[i]-q.off));});
     const own=laneOffsets(edge),their=laneOffsets(on.edge),[tf,tb]=(same?[their.forward,their.backward]:[their.backward,their.forward]).map((l,k)=>l.map(o=>o+(k?-lean:lean)));
-    const pair=(p,q)=>p.map(o=>{const n=q.reduce((u,v)=>u===null || Math.abs(v-o)<Math.abs(u-o)?v:u,null);return n!==null && Math.abs(n-o)<2.4?Math.abs(n)>Math.abs(o)?Math.sign(o || n)*Math.max(Math.abs(o),Math.abs(keep((n+o)/2,own.width/2+.25))):(n+o)/2:o;});
-    join.lanes={forward:pair(own.forward,tf),backward:pair(own.backward,tb)};
+    // Lanes meet one to one and in order; a lane the other piece lacks moves with its nearest paired neighbour, a lane apart (its stop line staggers, lanes never squeeze).
+    // Lanes stay on this piece's pavement as it stands at the joint (a taper widens it toward a wider neighbour).
+    const [L,R]=sidesAt(edge,end==='a'?0:edge.length),room=own.width/2+.25,onF=o=>Math.max(room-L,Math.min(R-room,o)),onB=o=>Math.max(room-R,Math.min(L-room,o));
+    const pair=(p,q,on)=>{
+      const at=alignBlock(p,q),mid=p.map((o,i)=>at[i]<0?null:(q[at[i]]+o)/2),out=p.map((o,i)=>{
+        if (at[i]<0) return null;
+        const n=q[at[i]],m=mid[i];
+        if (!(Math.sign(n)===Math.sign(o) && Math.abs(n)>Math.abs(o))) return m;
+        // Held on the pavement only while it stays a lane from its neighbours.
+        const held=Math.sign(o)*Math.max(Math.abs(o),Math.abs(on(m)));
+        return [mid[i-1],mid[i+1]].every(v=>v==null || Math.abs(v-held)>=own.width*.95)?held:m;
+      });
+      return p.map((o,i)=>{
+        if (out[i]!==null) return out[i];
+        for (let d=1;d<p.length;d++) for (const k of [i-d,i+d]) if (out[k]!=null) return o+out[k]-p[k];
+        return o;
+      });
+    };
+    join.lanes={forward:pair(own.forward,tf,onF),backward:pair(own.backward,tb,onB)};
     for (const [p,q] of [[own.forward,join.lanes.forward],[own.backward,join.lanes.backward]]) p.forEach((o,i)=>{most=Math.max(most,Math.abs(o-q[i]));});
     join.most=most;
   }
@@ -103,6 +119,38 @@ export function joins(edge) {
   if (out.b) out.b.reach=b*k;
   return out;
 }
+/** Monotone one-to-one pairing of two sorted offset lists: index into q for each of p, -1 alone. Pairs nearer than `limit`; ties go to the inner pairs, so both pieces find the same. */
+export function align(p,q,limit) {
+  const n=p.length,m=q.length,C=Array.from({length:n+1},()=>new Array(m+1).fill(Infinity)),B=Array.from({length:n+1},()=>new Array(m+1).fill(0)),alone=limit/2;
+  C[0][0]=0;
+  for (let i=0;i<=n;i++) for (let j=0;j<=m;j++) {
+    const c=C[i][j];
+    if (c===Infinity) continue;
+    if (i<n && c+alone<C[i+1][j]-1e-9) {C[i+1][j]=c+alone;B[i+1][j]=1;}
+    if (j<m && c+alone<C[i][j+1]-1e-9) {C[i][j+1]=c+alone;B[i][j+1]=2;}
+    const d=i<n && j<m?Math.abs(p[i]-q[j]):Infinity;
+    if (d<limit && c+d+1e-6*(i+j)<C[i+1][j+1]-1e-9) {C[i+1][j+1]=c+d+1e-6*(i+j);B[i+1][j+1]=3;}
+  }
+  const out=new Array(n).fill(-1);
+  for (let i=n,j=m;i || j;) {
+    const b=B[i][j];
+    if (b===3) out[--i]=--j;else if (b===1) i--;else j--;
+  }
+  return out;
+}
+
+/** Lanes of two pieces pair as one block: lanes come and go at a side, never between two that carry on. Same pairs from either side. */
+export function alignBlock(p,q) {
+  const [long,short]=p.length>=q.length?[p,q]:[q,p];
+  let best=0,cost=Infinity;
+  for (let k=0;k<=long.length-short.length;k++) {
+    let c=0;
+    for (let t=0;t<short.length;t++) c+=Math.abs(long[k+t]-short[t]);
+    if (c<cost-1e-6) {cost=c;best=k;}
+  }
+  return p.map((_,i)=>p===long?i-best>=0 && i-best<short.length?i-best:-1:i+best);
+}
+
 const blend=(own,a,b,j,s,length)=>{
   let o=own;
   if (a!==null && j.a?.reach) o+=(a-own)*(1-ease(s/j.a.reach));

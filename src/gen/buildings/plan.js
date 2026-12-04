@@ -7,7 +7,7 @@ import {regularize,extentOf} from './regularize.js';
 import {decomposeSkew} from './skew.js';
 import {classify,massing,FAMILY} from './classify.js';
 import {createContext,lotSides} from './context.js';
-import {districtStyle,roofSample,MODELS,luminance} from './style.js';
+import {districtStyle,roofSample,MODELS} from './style.js';
 import {finishOf} from './finishes.js';
 import {designHouse,designTownhouse,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
@@ -28,7 +28,6 @@ import {markStorage,mobileStyle,overWater} from './special.js';
 import {planSkyways} from './skyways.js';
 import {tradeOf,TRADE_KINDS,plainParts} from './trades.js';
 import {fixedOf} from '../../core/fixed.js';
-import {ROOFS} from './palette.js';
 
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
@@ -278,23 +277,6 @@ function markMobileHomes(records) {
   }
 }
 
-// A low wing at the back whose roof reads white over a darker main roof is a sunroom (a three- or four-season porch): glass walls
-// over a knee wall and a white panel roof. Evidence only: the picture of that piece's own roof.
-function sunrooms(p,tile) {
-  const d=p.design;
-  if (!d || !p.seen || !p.owned) return;
-  const rear=(d.front+2)%4,main=luminance(p.seen);
-  d.solids=d.solids.map((s,i)=>{
-    if (i===0 || !s.walls || s.decor || s.porch || s.rot || !(s.low || s.storeys<=1) || s.side!==rear) return s;
-    const [u0,v0,u1,v1]=s.rect,a=(u1-u0)*(v1-v0);
-    if (a<7 || a>48) return s;
-    const ring=[[u0,v0],[u1,v0],[u1,v1],[u0,v1]].map(q=>p.reg.frame.world(q[0],q[1]));
-    const box=[Math.min(...ring.map(q=>q[0])),Math.min(...ring.map(q=>q[1])),Math.max(...ring.map(q=>q[0])),Math.max(...ring.map(q=>q[1]))];
-    const tone=roofSample(tile,ring,(x,z)=>inside(x,z,ring) && edgeDistance(x,z,ring)>.35,box);
-    if (!tone || luminance(tone)<.2 || luminance(tone)<main*2.5 || Math.max(...tone)-Math.min(...tone)>.12) return s;
-    return {...s,sun:true,roofColour:ROOFS.membrane[0]};
-  });
-}
 /** A home on the shore of open water (not a pool or a ditch): within 70 m of a lake or river big enough to see across. */
 function shoreOf(f,water=[]) {
   for (const w of water) {
@@ -380,7 +362,6 @@ function planOne(r,tile,ctx,records,owned) {
     } else if (kind==='tripledecker') {
       if (obs?.good && !obs.flat) p.design=designHouse({...o,old:true,noGarage:true,massing:{...mass,mapped:0}});
     } else if (!p.flat) p.design=designHouse(o);
-    if (kind==='house' && p.design) sunrooms(p,tile);
     if (kind==='house' && !p.design) ringEntry(p,random);
     else if ((kind==='rowhouse' || kind==='tripledecker') && !p.design) {
       // Door at one end of the street wall, as residential.js builds it.

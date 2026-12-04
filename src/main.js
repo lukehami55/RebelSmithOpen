@@ -7,6 +7,7 @@ import {createSun} from './render/sun.js';
 import {loadGroundTextures} from './render/textures.js';
 import {createGroundMaterials} from './render/ground-materials.js';
 import {createWaterMaterial} from './render/water.js';
+import {setAnchor} from './render/anchor.js';
 import {createWaterMirror} from './render/water-mirror.js';
 import {createWaterMaterials,createWaterPrototypes} from './gen/water/prototypes.js';
 import {createView} from './render/view.js';
@@ -208,6 +209,7 @@ function open(next) {
   place=next;
   opened++;
   origin=computeWorldOrigin(next.lat,next.lon,next.name);
+  setAnchor(origin);
   view.air(regionAt(origin.centerLat,origin.centerLon));
   placeSeason(origin.centerLat,origin.centerLon,0);
   setYear(season());

@@ -1,6 +1,7 @@
 // Right of way at each junction: signal, stop or none, and where each arm stops.
 import {heading,isJunction,isMinor} from './network.js';
 import {hashPoint} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 
 /** Map node.key -> {type:'signal'|'stop'|'none', arms:[{edge,out,end,control,phase,trim,crosswalk}]} */
 // Nodes joined by short links inside one physical intersection.
@@ -15,7 +16,7 @@ function clusters(network) {
   return key=>parent.has(key)?find(key):null;
 }
 
-export function planControls(network,vectors) {
+export function planControls(network,vectors,origin=null) {
   const plans=new Map(),{signals=[],stops=[],paths=[],crossings=[]}=vectors;
   const cluster=clusters(network),members=new Map();
   for (const key of network.nodes.keys()) {
@@ -71,7 +72,7 @@ export function planControls(network,vectors) {
       }
       for (const arm of arms) {
         const minor=low<top?arm.edge.rank<top && !(arm.edge.link && arm.edge.rank===top):arms.length===3?!through(arm):
-          mapped || top>=5?true:(Math.abs(arm.dir[0])>.7)===(hashPoint(node.x,node.z,3)%2===0);
+          mapped || top>=5?true:(Math.abs(arm.dir[0])>.7)===(hashPoint(...fixedOf(node.x,node.z,origin),3)%2===0);
         if (arm.inner) continue;
         if (minor && arm.control!=='yield') arm.control='stop';
         arm.crosswalk=walkable && arm.edge.density>2.4 && top>=4 && arm.edge.rank>=4 && crossed(arm);

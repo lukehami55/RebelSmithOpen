@@ -1,7 +1,7 @@
 // Intersect entire planting rows with the parcel, its holes and other mapped uses.
 // Partition into lengths only after clipping. One block lattice serves every tile.
 import {CROP_BEDS,bedLength} from '../vegetation/crop-forms.js';
-import {boxRing,inside,owns,put,touches,unit} from './layout.js';
+import {boxRing,inside,owns,put,touches,unit,unitAt} from './layout.js';
 import {ROWS} from './read-field.js';
 
 // Bucket an edge into only the planting rows it actually crosses. A detailed
@@ -48,14 +48,14 @@ export function fieldRuns(r,obs,tile,{crop,yaw,across,along,height,trellis,gap,o
   const bed=CROP_BEDS[crop],tint=obs.tint??[1,1,1];
   const scale=bed?[across/bed[1],height/bed[0],1/bedLength(crop,bed[1],bed[2])]:null;
   function place(x,z,turn,len,single) {
-    if (!owns(obs.box,x,z) || gap && unit(x,z,11)<gap) return;
+    if (!owns(obs.box,x,z) || gap && unitAt(tile?.origin,x,z,11)<gap) return;
     const foot=[single?across*.55:across*(n-.55),len*.98];
     if (bed && !(vine && obs.dormant)) {
       r.pieces.push({kind:'veg:'+crop+(single?'End':''),x,z,yaw:turn,sx:scale[0],sy:scale[1],sz:len*scale[2],
-        open:true,margin:.15,foot,h:height,tint,extra:unit(x,z,9)});
+        open:true,margin:.15,foot,h:height,tint,extra:unitAt(tile?.origin,x,z,9)});
     }
     if (!bed || vine) {
-      const kind=vine?(trellis==='double'?'vineDouble':'vine')+(single?'':'Block'):crop+(single?'End':unit(x,z,9)<.5?'B':'');
+      const kind=vine?(trellis==='double'?'vineDouble':'vine')+(single?'':'Block'):crop+(single?'End':unitAt(tile?.origin,x,z,9)<.5?'B':'');
       put(r,kind,x,z,turn,{sx:vine?(single?1:across/3):across,sy:height,sz:len,open:true,rowBundle:!vine,
         trellisRows:vine?(single?1:4):0,h:height,foot,margin:.15});
     }

@@ -4,6 +4,7 @@
 import {cellAt,createGrid,fillPolygon} from '../ground/raster.js';
 import {overlaps} from '../../data/geography.js';
 import {hashPoint} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {evidenceOf} from '../../world/feature-evidence.js';
 
 export const RIM_STEP=16;
@@ -29,7 +30,7 @@ export function waterRim(tile,sea=false) {
       while (d<REACH && water(x+dirs[k][0]*d,z+dirs[k][1]*d)) d+=Math.max(CELL*.75,d*.05);
       fetch+=Math.min(d,700);
       if (d>=REACH) continue;
-      const px=x+dirs[k][0]*(d+8),pz=z+dirs[k][1]*(d+8),tall=(wooded(px,pz)?TREES:sea?OPEN*.6:OPEN)*(.8+(hashPoint(Math.floor(px/40)*40,Math.floor(pz/40)*40,31)%100)/250);
+      const px=x+dirs[k][0]*(d+8),pz=z+dirs[k][1]*(d+8),tall=(wooded(px,pz)?TREES:sea?OPEN*.6:OPEN)*(.8+(hashPoint(...fixedOf(px,pz,tile.origin).map(v=>Math.floor(v/40)*40),31)%100)/250);
       data[o+k]=Math.sqrt(Math.min(1,tall/(d+6)));
     }
     data[o+DIRECTIONS]=fetch/DIRECTIONS;

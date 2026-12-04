@@ -1,5 +1,5 @@
 // Roof shape of one footprint from its returns: robust heights and up to eight fitted planes.
-import {hashPoint,rng} from '../../core/rng.js';
+import {hashPoint,hashString,rng} from '../../core/rng.js';
 import {heightCells} from './cells.js';
 
 const MAX_PLANES=8,TOLERANCE=.16;
@@ -152,7 +152,7 @@ export function measureRoof(points,list,building,ground,profile) {
   const x=Float64Array.from(used,i=>points.x[i]),z=Float64Array.from(used,i=>points.z[i]),y=Float64Array.from(used,i=>points.y[i]);
   const spacing=Math.sqrt(footprint/used.length);
   const [cx,cz]=[(building.box[0]+building.box[2])/2,(building.box[1]+building.box[3])/2];
-  const planes=segmentPlanes(x,z,y,{seed:hashPoint(cx,cz,31),spacing});
+  const planes=segmentPlanes(x,z,y,{seed:building.id!=null?hashString(String(building.id)):hashPoint(cx,cz,31),spacing});
   const held=new Set(planes.flatMap(p=>p.members));
   const fitted=held.size/used.length;
   // Rough leftovers (branches, equipment) do not set eave or ridge when planes explain most of the roof.

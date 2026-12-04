@@ -2,17 +2,20 @@
 // written into the ground stage's cover classes, and the wetness that fades up from it.
 import {CLASS} from '../ground/cover.js';
 import {hashPoint} from '../../core/rng.js';
+import {anchorOf} from '../../core/anchor.js';
 import {EDGE,S,SHORE} from './shore.js';
 
-const noise=(x,z,scale)=>{
+const field=(x,z,scale)=>{
   const u=x/scale,v=z/scale,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,s=t=>t*t*(3-2*t),h=(p,q)=>(hashPoint(p*scale,q*scale,61)%1000)/1000;
   const top=h(i,j)+(h(i+1,j)-h(i,j))*s(a),low=h(i,j+1)+(h(i+1,j+1)-h(i,j+1))*s(a);
   return top+(low-top)*s(b);
 };
 
 /** Edits the class grid in place. */
-export function shoreCover(read,plan) {
+export function shoreCover(read,plan,origin=null) {
   if (!plan) return;
+  // Noise is read in a frame fixed on the Earth (core/anchor.js): the same bank from any start.
+  const {sx,sz,ox,oz}=anchorOf(origin),noise=(x,z,k)=>field(x*sx+ox,z*sz+oz,k);
   const {bounds:[w,n],step,cols,rows,data}=read.grid;
   for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
     const x=w+(c+.5)*step,z=n+(r+.5)*step,d=plan.distance(x,z);
