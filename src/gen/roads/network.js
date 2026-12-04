@@ -8,7 +8,7 @@ import {fitRoundabouts} from '../streetscape/roundabouts.js';
 import {alignGores,planTapers} from './gores.js';
 import {wallRoom} from './walls.js';
 import {medianOf,surveyedLanes} from './lane-count.js';
-import {alignRuns} from './runs.js';
+import {alignRuns,placeLines} from './runs.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 // Names of junctions are read on the Earth (core/fixed.js): one street has one name, and one order, from any start.
@@ -348,6 +348,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null) {
   pockets(edges);
   pairTwins(edges);
   alignRuns(edges);
+  placeLines(edges);
   for (const edge of edges) if (edge.shift) edge.box=boxOf(edge.points);
   alignGores(nodes);
   planTapers(nodes);

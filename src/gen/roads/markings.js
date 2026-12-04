@@ -39,7 +39,7 @@ export class Paint {
     for (let i=1;i<list.length;i++) {
       const a=list[i-1],b=list[i];
       const mx=(a.x+b.x)/2-(a.dz+b.dz)/2*offset,mz=(a.z+b.z)/2+(a.dx+b.dx)/2*offset;
-      if (!this.inside(mx,mz) || this.covered?.(mx,mz,a.dx,a.dz,shared)) continue;
+      if (!this.inside(mx,mz) || this.covered?.(mx,mz,a.dx,a.dz,shared) || this.off?.(mx,mz)) continue;
       const v=[];
       for (const p of [a,b]) for (const o of [offset-width/2,offset+width/2]) v.push(this.vertex(p.x-p.dz*o,p.z+p.dx*o,color));
       this.index.push(v[0],v[1],v[2],v[1],v[3],v[2]);

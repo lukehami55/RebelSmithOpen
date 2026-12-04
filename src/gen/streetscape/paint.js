@@ -30,6 +30,8 @@ export function paintBands(paint,e,a,b) {
     for (let s=a+Math.min(9,(b-a)/2);s<b-2;s+=42) {
       const q=pointAt(e.points,s),offset=kind==='sharrow'?side*Math.max(1,e.half-2.3):o;
       const p={x:q.x-q.dz*offset,z:q.z+q.dx*offset,dx:q.dx*(band.direction ?? side),dz:q.dz*(band.direction ?? side)};
+      // The whole legend on the band's own pavement, tail to tip and side to side.
+      if (paint.off && [[-.6,0],[2.4,0],[3.4,0],[.2,-.45],[.2,.45]].some(([f,r])=>paint.off(p.x+p.dx*f-p.dz*r,p.z+p.dz*f+p.dx*r))) continue;
       if (kind==='bus') paintWords(paint,{...p,lines:['BUS'],size:.85},WHITE);
       else {
         bikeSymbol(paint,p);

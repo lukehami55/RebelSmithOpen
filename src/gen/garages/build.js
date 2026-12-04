@@ -7,6 +7,7 @@ import {frame as makeFrame} from '../buildings/poly.js';
 import {rng,hashPoint} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {DEPTH,PITCH,SLAB,SPANDREL,bayStalls,endY,groundReach,planGarage,rampY} from './plan.js';
+import {CLEAR,cutPolygon,overPassage,passagesOf} from './passage.js';
 
 const NEAR=170,WHITE=[.86,.86,.83],YELLOW=[.85,.62,.1],CAR_TYPES=[[0,30],[1,12],[2,36],[3,17],[4,5]];
 const PAINTS=[[.74,.75,.76],[.012,.012,.014],[.09,.095,.1],[.34,.35,.36],[.02,.045,.14],[.24,.012,.014]];
@@ -30,7 +31,8 @@ export function layoutOf(p,tile) {
   const {g,f}=best;
   // The ground floor lies at the street door, read where every tile the garage covers holds the lattice.
   const [dx,dz]=common(f.world(g.u0-2,g.entrance.v),ring),floor=(tile.rawHeight ?? tile.height)(dx,dz);
-  return {g,f,floor,W:(u,v,y)=>{const [x,z]=f.world(u,v);return [x,floor+y,z];}};
+  // Streets mapped through the footprint pass under it (passage.js).
+  return {g,f,floor,W:(u,v,y)=>{const [x,z]=f.world(u,v);return [x,floor+y,z];},passages:passagesOf(ring,tile.vectors?.roads)};
 }
 const TILE=256,HALO=64;
 /** The nearest point to (x,z) inside the padded windows of every tile the footprint touches. */
@@ -43,9 +45,38 @@ function common([x,z],ring) {
 }
 
 /** The shell of a garage, into the buildings sink: edges, columns, cores, the door, lamps. Its decks are floorsOf, made by every tile it covers. */
-export function buildGarage(sink,p,tile,floor_,fh_,colour) {
+export function buildGarage(sink_,p,tile,floor_,fh_,colour) {
   const lay=layoutOf(p,tile);
   if (!lay) return false;
+  const {g,f,W,floor}=lay;
+  // Nothing stands on a street that passes under: below the clear height every piece over it is left out, decks are cut beside it.
+  mask=lay.passages.length?{list:lay.passages,y:floor+CLEAR}:null;
+  const sink=mask?Object.assign(Object.create(sink_),{raw:sink_,colliders:{push:c=>{if (!solidOver(c)) sink_.colliders.push(c);}},
+    instance:(kind,x,y,z,...rest)=>{if (!(y<mask.y && overPassage(mask.list,x,z))) sink_.instance(kind,x,y,z,...rest);}}):sink_;
+  try {return shellOf(sink,lay,tile,colour);} finally {mask=null;}
+}
+let mask=null;
+const lowOver=pts=>{
+  if (!mask || !pts.some(q=>q[1]<mask.y)) return false;
+  const n=pts.length,c=pts.reduce((a,q)=>[a[0]+q[0]/n,a[2]+q[2]/n],[0,0]);
+  return overPassage(mask.list,c[0],c[1]) || pts.some((q,i)=>{const r=pts[(i+1)%n];return overPassage(mask.list,q[0],q[2]) || overPassage(mask.list,(q[0]+r[0])/2,(q[2]+r[2])/2);});
+};
+const solidOver=c=>mask && c.y0<mask.y && (c.type==='cylinder'?overPassage(mask.list,c.x,c.z):lowOver(c.ring.map(([x,z])=>[x,c.y0,z])));
+const cutOf=(pts,list=mask?.list,y=mask?.y)=>list?.length && pts.some(q=>q[1]<y)?cutPolygon(pts,list):{pieces:[pts],cuts:[]};
+/** The flat and sloped deck pieces of a garage, [u0,u1,v0,v1,y0,y1] (y0 at u0, y1 at u1), floors and undersides alike. */
+function deckQuads(g) {
+  const {u0,u1,end}=g,a=u0+end,z=u1-end,out=[];
+  for (let k=0;k<g.levels;k++) for (const [b,bay] of g.bays.entries()) out.push([a,z,bay.v0,bay.v1,rampY(g,b,k,a),rampY(g,b,k,z)]);
+  const reach=groundReach(g);
+  for (const [b,bay] of g.bays.entries()) if (b%2) out.push([a,reach,bay.v0,bay.v1,0,0]);
+  for (let k=0;k<=g.levels;k++) {
+    out.push([u0,a,g.v0,g.v1,endY(g,0,k),endY(g,0,k)]);
+    if (k<g.levels) out.push([z,u1,g.v0,g.v1,endY(g,1,k),endY(g,1,k)]);
+  }
+  return out;
+}
+const quadOf=(W,[ua,ub,va,vb,y0,y1])=>[W(ua,va,y0),W(ub,va,y1),W(ub,vb,y1),W(ua,vb,y0)];
+function shellOf(sink,lay,tile,colour) {
   const {g,f,W,floor}=lay;
   const out=(du,dv)=>{const [x,z]=f.dir(du,dv);return [x,0,z];},UP=[0,1,0],DOWN=[0,-1,0];
   const random=rng(hashPoint(...fixedOf(f.cx,f.cz,tile.origin),191)),cable=random()<.3,id=sink.owner;
@@ -53,7 +84,7 @@ export function buildGarage(sink,p,tile,floor_,fh_,colour) {
   // Precast panels take the finish; slabs, columns and cores are bare concrete whatever the facade.
   const brick=colour[0]>colour[2]*1.5,tone=brick?colour:[.42,.41,.385],bare=[.3,.3,.29],under=[.2,.205,.21];
   const top=g.levels*g.fh;
-  const ceil=(u0,u1,v0,v1,y0,y1)=>face(shell,[W(u0,v0,y0-SLAB),W(u0,v1,y0-SLAB),W(u1,v1,y1-SLAB),W(u1,v0,y1-SLAB)],under,concrete,DOWN);
+  const ceil=(u0,u1,v0,v1,y0,y1)=>{for (const q of cutOf([W(u0,v0,y0-SLAB),W(u0,v1,y0-SLAB),W(u1,v1,y1-SLAB),W(u1,v0,y1-SLAB)]).pieces) face(shell,q,under,concrete,DOWN,true);};
   const {u0,u1,v0,v1,end}=g,a=u0+end,z=u1-end;
   // Undersides of the decks (the decks themselves: floorsOf).
   for (let k=0;k<g.levels;k++) for (const bay of g.bays) ceil(a,z,bay.v0,bay.v1,rampY(g,g.bays.indexOf(bay),k,a),rampY(g,g.bays.indexOf(bay),k,z));
@@ -102,6 +133,12 @@ export function buildGarage(sink,p,tile,floor_,fh_,colour) {
       from=gb;
     }
   }
+  // A deck cut beside a passage ends in a wall over the street.
+  for (const q of deckQuads(g)) for (const [s,t] of cutOf(quadOf(W,q),mask?.list,mask?.y+SLAB).cuts) {
+    const l=Math.hypot(t[0]-s[0],t[2]-s[2]) || 1,nx=(t[2]-s[2])/l,nz=-(t[0]-s[0])/l,wall=[[s[0],s[1]-.55,s[2]],[t[0],t[1]-.55,t[2]],[t[0],t[1]+SPANDREL,t[2]],[s[0],s[1]+SPANDREL,s[2]]];
+    for (const o of [1,-1]) face(shell,wall,tone,concrete,[o*nx,0,o*nz],true);
+    sink.raw.colliders.push({type:'prism',kind:'building',ring:[[s[0],s[2]],[t[0],t[2]],[t[0]+nx*.25,t[2]+nz*.25],[s[0]+nx*.25,s[2]+nz*.25]],y0:Math.min(s[1],t[1])-.55,y1:Math.max(s[1],t[1])+SPANDREL});
+  }
   for (const [u,v] of g.columns) column(sink,shell,W,f,u,v,-.4,top+SPANDREL-.05,bare,concrete);
   for (const [c0,d0,c1,d1] of g.cores) core(sink,shell,W,f,out,c0,d0,c1,d1,top+3.2,bare,concrete);
   entrance(sink,inner,W,f,door,g,lamp,dim);
@@ -135,25 +172,20 @@ const BAYSTEP=16.8;
 export function floorsOf(lay,p,tile,bounds,id) {
   const {g,f,W,floor}=lay,{u0,u1,v0,v1,end}=g,a=u0+end,z=u1-end,inside=(x,z2)=>x>=bounds[0] && x<bounds[2] && z2>=bounds[1] && z2<bounds[3];
   const decks=new Surface('apron'),paint=new Surface('paint'),random=rng(hashPoint(...fixedOf(f.cx,f.cz,tile.origin),193));
-  const surf=(ua,ub,va,vb,y0,y1)=>decks.clipped([W(ua,va,y0),W(ub,va,y1),W(ub,vb,y1),W(ua,vb,y0)],bounds);
-  for (let k=0;k<g.levels;k++) for (const [b,bay] of g.bays.entries()) surf(a,z,bay.v0,bay.v1,rampY(g,b,k,a),rampY(g,b,k,z));
+  const list=lay.passages ?? [],clear=floor+CLEAR,over=(x,y,z2)=>list.length>0 && y<clear && overPassage(list,x,z2);
+  for (const q of deckQuads(g)) for (const piece of cutOf(quadOf(W,q),list,clear+SLAB).pieces) decks.clipped(piece,bounds);
   const reach=groundReach(g);
-  for (const [b,bay] of g.bays.entries()) if (b%2) surf(a,reach,bay.v0,bay.v1,0,0);
-  for (let k=0;k<=g.levels;k++) {
-    surf(u0,a,v0,v1,endY(g,0,k),endY(g,0,k));
-    if (k<g.levels) surf(z,u1,v0,v1,endY(g,1,k),endY(g,1,k));
-  }
   const instances=[],colliders=[],park=parkOf(p),sink={instance:(...q)=>instances.push(q),colliders};
   for (let k=-1;k<g.levels;k++) for (const b of g.bays.keys()) {
     if (k<0 && !(b%2)) continue;
     for (const s of bayStalls(g,b,k)) {
       const [x,,zz]=W(s.u,s.v,0),y=k<0?0:rampY(g,b,k,s.u),lean=k<0?0:(rampY(g,b,k,s.u+1)-rampY(g,b,k,s.u-1))/2,full=random()<.62;
-      if (!inside(x,zz)) continue;
+      if (!inside(x,zz) || over(x,floor+y,zz)) continue;
       stallPaint(paint,W,s,y,lean);
       if (full) parkCar(sink,W,f,{...s,y,lean},park,random);
     }
     const bay=g.bays[b],vc=(bay.v0+bay.v1)/2,dir=b%2?-1:1;
-    for (let u=a+6;u<(k<0?reach:z)-4;u+=BAYSTEP) {const [x,,zz]=W(u,vc,0);if (inside(x,zz)) arrow(paint,W,u,vc,(k<0?0:rampY(g,b,k,u))+.012,dir);}
+    for (let u=a+6;u<(k<0?reach:z)-4;u+=BAYSTEP) {const [x,,zz]=W(u,vc,0);if (inside(x,zz) && !over(x,floor+(k<0?0:rampY(g,b,k,u)),zz)) arrow(paint,W,u,vc,(k<0?0:rampY(g,b,k,u))+.012,dir);}
   }
   const floors=decks.packet(id),out={meshes:[floors,paint.packet(id)].filter(Boolean),colliders,instances:[]};
   // The way up, for tools that drive it.
@@ -285,7 +317,8 @@ function parkOf(p) {
 }
 
 /** A flat face turned toward `out` (a world direction), whatever order its corners came in. */
-function face(b,pts,colour,extra,out) {
+function face(b,pts,colour,extra,out,raw=false) {
+  if (!raw && lowOver(pts)) return;
   let nx=0,ny=0,nz=0;
   for (let i=0;i<pts.length;i++) {const a=pts[i],c=pts[(i+1)%pts.length];nx+=(a[1]-c[1])*(a[2]+c[2]);ny+=(a[2]-c[2])*(a[0]+c[0]);nz+=(a[0]-c[0])*(a[1]+c[1]);}
   polygon(b,nx*out[0]+ny*out[1]+nz*out[2]<0?pts.slice().reverse():pts,colour,null,extra);

@@ -70,3 +70,21 @@ export function alignRuns(edges) {
     }
   }
 }
+
+/** Where the surveyor drew the line on a one-way carriageway (OSM placement: left_of:k, middle_of:k, right_of:k, lanes counted left to right
+ *  in the direction of travel): metres right of travel its lanes' middle stands off the line, or null (silent, or 'transition'). */
+export function placementShift(edge) {
+  const m=String(edge.facts?.placement ?? '').match(/^(left_of|middle_of|right_of):(\d+)$/),n=edge.lanes?.[0];
+  if (!m || !edge.oneway || !(n>0)) return null;
+  const k=Math.max(1,Math.min(n,Number(m[2]))),w=edge.laneWidth+.15,at=(k-1+(m[1]==='left_of'?0:m[1]==='middle_of'?.5:1)-n/2)*w;
+  return -(at+(edge.freeway?-.5:0));
+}
+/** A surveyed placement settles where a carriageway lies; it takes the place of the run's guess. */
+export function placeLines(edges) {
+  for (const e of edges) {
+    const p=placementShift(e);
+    if (p===null || Math.abs(p-(e.shift ?? 0))<.05) continue;
+    e.points=offsetLine(e.points,p-(e.shift ?? 0));
+    e.shift=p;
+  }
+}

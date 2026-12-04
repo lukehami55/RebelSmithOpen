@@ -219,13 +219,15 @@ function changeLane(car,dt,index,v0,lead,random) {
     if (car.heavy && toLeft && !must && fast) continue; // trucks keep right
     index.at(lane,car.s,p);
     const s=index.project?index.project(other,p.x,p.z,car.s/lane.length*other.length):car.s/lane.length*other.length;
-    if (s<car.len+1 || s>other.length-4) continue;
+    // A lane that ends beside one going on is left up to its last metres (the other may end at the same junction and carry on through it).
+    if (s<car.len+1 || s>other.length-(must?.5:4)) continue;
     let ahead=Infinity,av=0,behind=Infinity,bv=0;
     for (const o of other.cars) {
       if (o.s>=s) {if (o.s-o.len-s<ahead) {ahead=o.s-o.len-s;av=o.v;}} else if (s-car.len-o.s<behind) {behind=s-car.len-o.s;bv=o.v;}
     }
     const room=must?2.5:4;
-    if (ahead<room || behind<room+Math.max(0,bv-car.v)*1.2) continue;
+    // Stopped at the end of its lane, a car takes a gap a driver behind can brake for (worthChanging judges how hard).
+    if (ahead<room || behind<room+Math.max(0,bv-car.v)*(must && car.v<1?.5:1.2)) continue;
     const target=idm(car.v,v0,ahead,av,DRIVER),follower=behind===Infinity?0:idm(bv,bv+2,behind,car.v,DRIVER);
     // Keep right unless passing: a small pull to the right lane, a cost to the left one.
     const bias=fast?(toLeft?.3:-.25):toLeft?.05:0;
