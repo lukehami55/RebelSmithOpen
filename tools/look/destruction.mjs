@@ -5,7 +5,9 @@ import {mkdir,readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {arg,flag,launch} from './lib.mjs';
 
-const at=arg('at','45.02325,-93.47010'),out=arg('out','work/destruction'),want=Number(arg('throws','6')),film=Number(arg('film','0')),size=Number(arg('size','0')),also=arg('also',''),quality=arg('quality','balanced');
+const at=arg('at','45.02325,-93.47010'),out=arg('out','work/destruction'),want=Number(arg('throws','6')),film=Number(arg('film','0')),size=Number(arg('size','0')),also=arg('also',''),quality=arg('quality','balanced'),projectile=arg('projectile','frisbee');
+// An ordinary shot of each: speed, climb (radians), height met.
+const [PACE,UP,MET]={golf:[58,.1,.2],frisbee:[16,.07,1.2],football:[18,.22,2],soccer:[23,.16,.6]}[projectile];
 await mkdir(out,{recursive:true});
 const session=await launch(),page=await session.context.newPage(),logs=[];
 if (also) await session.context.route(url=>/^https/.test(url.protocol),async route=>{ // what another checkout already holds, without writing there
@@ -28,7 +30,7 @@ const ready=(ms=60000)=>page.waitForFunction(()=>window.sandbox.state==='ready' 
 const last=()=>page.evaluate(()=>{const l=window.sandbox.log.at(-1);return {...l,chain:l.chain.map(({e,...c})=>c)};});
 const round=v=>Number(v.toPrecision(3));
 try {
-  await page.goto(`${root}simulator.html?mode=destruction&projectile=frisbee&quality=${quality}&qa=1${flag('setup')?'':`&at=${at}`}`,{waitUntil:'domcontentloaded'});
+  await page.goto(`${root}simulator.html?mode=destruction&projectile=${projectile}&quality=${quality}&qa=1${flag('setup')?'':`&at=${at}`}`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>window.sandbox,null,{timeout:60000});
   if (flag('setup')) {
     await page.waitForFunction(()=>window.sandbox.setup.map,null,{timeout:60000});
@@ -58,18 +60,18 @@ try {
   if (flag('kinds')) console.log(census.kinds.join('\n'));
   check('something an ordinary disc breaks stands within 40 m',census.small>0);
   if (size) {
-    await page.evaluate(w=>{const s=window.sandbox;s.resize(w);s.play.place(s.play.state.x,s.play.state.y,s.play.state.z);s.discView.set(w);},size);
+    await page.evaluate(w=>{const s=window.sandbox;s.resize(w);const p=s.standing(s.play.state.x,s.play.state.z,0);s.play.place(p.x,p.y,p.z);s.discView.set(w);},size);
     await page.waitForTimeout(2500);
     await shoot('sized');
   }
   if (flag('phase')) {await page.addScriptTag({path:'tools/look/phase-page.js'});await page.evaluate(()=>{window.phase=window.watchPhase();});}
   let grewMid=false,kept=true,before=await page.evaluate(()=>window.sandbox.disc.diameter),slowest=0;
   for (let k=1;k<=want;k++) {
-    const wobble=(k%3-1)*.01,v=15.5+(k%2);
+    const wobble=(k%3-1)*.01,v=PACE-.5+(k%2);
     const now=await page.evaluate(()=>window.sandbox.disc.diameter);
     kept&&=Math.abs(now-before)<1e-9;
     const frames=page.evaluate(()=>new Promise(done=>{const dts=[];let t=performance.now();const f=()=>{const q=performance.now();dts.push(q-t);t=q;if (window.sandbox.state==='ready' && dts.length>20) done(dts);else requestAnimationFrame(f);};requestAnimationFrame(f);}));
-    await send({type:'shot',x:.5,y:.45,speed:v,motion:[wobble*v,v*Number(arg('up','.07')),v*.995],depth:3.35,height:1.2,contactX:0});
+    await send({type:'shot',x:.5,y:.45,speed:v,motion:[wobble*v,v*Number(arg('up',String(UP))),v*.99],depth:3.35,height:MET,contactX:0});
     if (k===film) for (let i=0;i<14;i++) {await page.waitForTimeout(40);await shoot(`t${k}`);if (await page.evaluate(()=>window.sandbox.state!=='moving')) break;}
     await page.waitForFunction(()=>window.sandbox.state!=='moving',null,{timeout:90000,polling:50});
     await page.waitForTimeout(350);

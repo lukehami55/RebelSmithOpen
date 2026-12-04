@@ -16,20 +16,21 @@ export function distanceTo(t,x,z,s,c,w,reach) {
     }
     return best;
   }
-  return Math.abs(off)<t.r+w && along>0?Math.max(0,along-t.r):Infinity;
+  const r=t.crown?.cone?Math.max(t.r,t.crown.r*.5):t.r; // a fir is as wide as its boughs
+  return Math.abs(off)<r+w && along>0?Math.max(0,along-r):Infinity;
 }
 /**
- * things: [{x,z,r,reach,need,solid,c?}]. A throw of this width from x,z that carries about `reach` metres.
+ * things: [{x,z,r,reach,need,solid,c?}]. A throw of this power width, half as wide as `half`, from x,z that carries about `reach` metres.
  * -> {yaw, score, breaks, beyond, free}: beyond counts what could not have been broken from the hand; free is how far it
  * goes before something stops it.
  */
-export function bestHeading(things,{x,z,width,reach,prefer=null}) {
+export function bestHeading(things,{x,z,width,reach,half=width/2,prefer=null}) {
   const list=things.filter(t=>Math.hypot(t.x-x,t.z-z)<reach+t.reach),start=limitOf(width);
   let best=null;
   for (let k=0;k<TURNS;k++) {
     const yaw=k/TURNS*Math.PI*2-Math.PI,s=Math.sin(yaw),c=Math.cos(yaw),line=[];
     for (const t of list) {
-      const d=distanceTo(t,x,z,s,c,width/2+(t.need>start && t.solid?0:.24),reach);
+      const d=distanceTo(t,x,z,s,c,half+(t.need>start && t.solid?0:.24),reach);
       if (d<reach) line.push({t,d});
     }
     line.sort((a,b)=>a.d-b.d);

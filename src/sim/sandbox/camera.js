@@ -2,8 +2,9 @@
 // throw and is never steered.
 import {Vector3} from 'three';
 import {clearFraction} from '../../game/camera.js';
-import {paceOf,scaleOf} from './size.js';
 
+// Against an ordinary disc, as it is drawn. A small ball is watched from where a disc would be.
+const sizeOf=disc=>Math.max(1,disc.width/.135);
 const damp=(a,b,rate,dt)=>a+(b-a)*(1-Math.exp(-rate*dt)),smooth=t=>t*t*(3-2*t),LITTLE=4;
 
 export function createCamera(camera,view,leaves,disc) {
@@ -76,15 +77,15 @@ export function createCamera(camera,view,leaves,disc) {
       mode='aim';yaw=at;blend=glide?0:1;fast=0;
       dx=Math.sin(at);dz=Math.cos(at);
       if (glide) return;
-      size=scaleOf(disc.diameter);pace=paceOf(disc.diameter);shake=kick=0;
+      size=sizeOf(disc);pace=disc.pace;shake=kick=0;
       aimPose(s);pos.copy(eye);want.copy(look);settle(0);
     },
     turn(at) {yaw=at;dx=Math.sin(at);dz=Math.cos(at);},
     chase() {mode='chase';air=0;blend=1;},
     update(dt,s) {
       // Room for what it has grown to, without a jump.
-      size=Math.exp(damp(Math.log(size),Math.log(scaleOf(disc.diameter)),2.6,dt));
-      pace=paceOf(disc.diameter);
+      size=Math.exp(damp(Math.log(size),Math.log(sizeOf(disc)),2.6,dt));
+      pace=disc.pace;
       if (mode==='aim') {
         aimPose(s);
         blend=Math.min(1,blend+dt/1.3);

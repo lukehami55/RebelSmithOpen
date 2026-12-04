@@ -43,21 +43,31 @@ export const grown=(width,need)=>Math.min(MOST,width*(1+gainOf(need,limitOf(widt
 /** Share of its pace a disc keeps after breaking a thing. */
 export const keptOf=(need,limit)=>1-.15*clamp(need/limit,0,1)**1.5;
 
-/** Widths of an ordinary disc. */
+/** Power widths of an ordinary disc: every projectile starts with a disc's. */
 export const scaleOf=width=>width/START;
-/** A bigger disc is thrown faster, and needs more air, so that it flies the same line at its own scale. */
-export const paceOf=width=>Math.min(4.2,scaleOf(width)**.32);
-/** The body ball.js plays with, at a width. base: the ordinary disc. */
+// How each goes out and grows. grow: how fast its own size follows its power (a golf ball has the furthest to catch up);
+// fast, most: how much faster a bigger one leaves; climb, spin: the share of a shot's climb and backspin it keeps, for what
+// stands low is what is met; hand: of the height it was let go at; reach: metres an ordinary one carries, about.
+const FORMS={
+  frisbee:{grow:1,fast:.32,most:4.2,climb:.45,spin:0,hand:.5,reach:30},
+  football:{grow:1,fast:.3,most:3.6,climb:.5,spin:0,hand:.7,reach:30},
+  soccer:{grow:1.02,fast:.3,most:3.6,climb:.5,spin:0,hand:1,reach:38},
+  golf:{grow:1.36,fast:.16,most:1.9,climb:.5,spin:.3,hand:1,reach:90},
+};
+export const formOf=id=>FORMS[id] ?? FORMS.frisbee;
+/** A bigger one is sent faster, and needs more air, so that it flies the same line at its own scale. */
+export const paceOf=(width,id='frisbee')=>Math.min(formOf(id).most,scaleOf(width)**formOf(id).fast);
+/** The body ball.js plays with, at a power width. base: the ordinary one. */
 export function shape(disc,base,width) {
-  const k=scaleOf(width),pace=paceOf(width);
-  disc.diameter=width;disc.width=base.width*k;disc.radius=base.radius*k;
+  const k=scaleOf(width),g=k**formOf(base.id).grow,pace=paceOf(width,base.id);
+  disc.diameter=width;disc.level=Math.log2(k);disc.pace=pace;disc.grown=g;
+  disc.width=(base.width ?? base.radius)*g;disc.radius=base.radius*g;
+  if (base.length) disc.length=base.length*g;
   disc.mass=base.mass*pace*pace;
   return disc;
 }
-/** Height over the ground at which a throw released at h by a player goes out: low, where the small things are. */
-/** Share of a throw's climb it keeps: flat throws meet more. */
-export const CLIMB=.45;
-export const releaseOf=(width,h)=>Math.max(.12,h*.5)*scaleOf(width)**.28;
+/** Height over the ground at which one let go at h by a player goes out: low, where the small things are. */
+export const releaseOf=(width,h,id='frisbee')=>Math.max(.12,h*formOf(id).hand)*scaleOf(width)**.28;
 
 /** A width as a player reads it. */
 export function widthText(m) {

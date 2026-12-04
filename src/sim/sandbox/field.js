@@ -8,7 +8,7 @@ import {createScatter} from './scatter.js';
 import {buildingSize,carSize,limitOf,pieceSize,plantSize,treeSize} from './size.js';
 
 const PART=/^(porch|deck|post|canopy|steps)$/,WHOLE=/^(building|tank|roof)$/,FIXED=/^(wall|pier|abutment|rock|poolwall|span)$/;
-const SMALL=1.1,BUDGET=8,CONE=/^(spruce|fir|cypress)$/,overlap={depth:0,nx:0,nz:0,px:0,pz:0},out={depth:0,nx:0,nz:0};
+const SMALL=.55,BUDGET=8,CONE=/^(spruce|fir|cypress)$/,overlap={depth:0,nx:0,nz:0,px:0,pz:0},out={depth:0,nx:0,nz:0};
 const kindOf=c=>c.kind==='deck' && !c.id && /concrete|metal/.test(c.material ?? '')?'span':c.kind ?? 'building';
 
 /** disc: {diameter,width,radius}. hooks: broke(thing,dx,dz) -> void, blocked(thing,hit). */
@@ -136,7 +136,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
     queue.push({e,dx,dz});
     hooks.broke(e,dx,dz);
   }
-  const small=()=>disc.diameter<SMALL,drawn=e=>e.type==='building' || e.type==='part' || e.type==='fixed' && e.kind!=='rubble'; // met as they are drawn, by a disc that fits under and between
+  const small=()=>disc.width<SMALL,drawn=e=>e.type==='building' || e.type==='part' || e.type==='fixed' && e.kind!=='rubble'; // met as they are drawn, by a disc that fits under and between
   /** ball.js asks once a step what is ahead; what can be broken is broken here, and only the rest is in the way. */
   function solid(ax,ay,az,ux,uy,uz,max) {
     const d=Math.max(0,max-disc.radius*4),x=ax+ux*d,y=ay+uy*d,z=az+uz*d,fine=small();
@@ -180,7 +180,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
   }
   const over=(e,y)=>e.y1-(y-disc.radius)<disc.radius*1.5+disc.width*.12+.06;
   // Where over its front it feels ahead: across its width, and above and below the middle of it.
-  const FEEL=[[0,0],[-.6,0],[.6,0],[-.93,0],[.93,0],[0,.75],[0,-.75]];
+  const FEEL=disc.disc?[[0,0],[-.6,0],[.6,0],[-.93,0],[.93,0],[0,.75],[0,-.75]]:[[0,0],[-.75,0],[.75,0],[0,.75],[0,-.6],[-.5,.5],[.5,.5]];
   /** Meets what is drawn and has no body of its own, over the whole front of the disc. Felt for a few steps at a time. */
   function feel(ax,ay,az,ux,uy,uz,d) {
     const flat=Math.hypot(ux,uz),R=disc.width,ahead=Math.max(d,.02);
@@ -188,7 +188,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
     const px=-uz/flat,pz=ux/flat,few=small()?FEEL.length:5;
     let best=null,free=Infinity;
     for (let k=0;k<few;k++) {
-      const [a,b]=FEEL[k],lead=Math.sqrt(1-a*a)*R,ox=ax+px*a*R,oy=ay+b*disc.radius,oz=az+pz*a*R;
+      const [a,b]=FEEL[k],lead=Math.sqrt(1-a*a)*R*(disc.disc?1:Math.sqrt(1-b*b)),ox=ax+px*a*R,oy=ay+b*disc.radius,oz=az+pz*a*R;
       let ray=rays[k];
       // What a ray found holds while the disc goes on along it.
       if (ray) {
@@ -267,7 +267,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
       else if (e.type==='loose') {scatter.take(e);hooks.crumbled(e,dx,dz);}
       else if (e.type==='car') {ghost(e);wrecks.hit(e,dx,dz,speed,q);}
       else if (e.type==='building') falling.push(e),destruct.build.collapse(e.b,e.x-dx*e.reach*.5,e.b.base+Math.min(e.b.height*.5,disc.radius+2),e.z-dz*e.reach*.5,'car',{x:e.x-dx*(e.reach+disc.width),z:e.z-dz*(e.reach+disc.width),dx,dz,speed:Math.max(6,speed),y:hooks.state().y,r:disc.width,h:disc.radius});
-      else if (e.type==='piece') (q<.22 && disc.diameter>1.6?light:loose).push({n:e.n,dx,dz});
+      else if (e.type==='piece') (q<.22 && disc.width>.8?light:loose).push({n:e.n,dx,dz});
       else if (e.type==='fixed') tired.push(e);
       else if (!c.gone) {
         if (e.type==='tree') { // knocked aside and over, the faster the smaller it is to the disc

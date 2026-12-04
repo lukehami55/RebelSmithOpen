@@ -1,32 +1,38 @@
-// The destruction sandbox: throw a disc through a real place. What it is big enough for breaks and makes it bigger, at
+// The destruction sandbox: throw or strike something through a real place. What it is big enough for breaks and makes it bigger, at
 // once; the rest stops it. No target, no score, no end.
-//   simulator.html?mode=destruction[&at=lat,lon][&quality=low|balanced|high]
+//   simulator.html?mode=destruction[&projectile=frisbee|golf|football|soccer][&at=lat,lon][&quality=low|balanced|high]
 import '../sim.css';
 import {loadSettings,TIERS} from '../../settings.js';
 import {tierOf} from '../../game/settings.js';
-import {PROJECTILES} from '../projectiles.js';
+import {PROJECTILES,projectileFrom} from '../projectiles.js';
 import {launchOf,readShot,worldVelocity} from '../shot.js';
-import {createBall} from '../ball.js';
+import {createBall,ordinaryBackspin} from '../ball.js';
 import {createLink} from '../link.js';
 import {createSetup} from '../setup.js';
 import {createHud} from './hud.js';
 import {bestHeading} from './heading.js';
-import {CLIMB,START,gainOf,grown,keptOf,limitOf,paceOf,releaseOf,scaleOf,shape,widthText} from './size.js';
+import {START,formOf,gainOf,grown,keptOf,limitOf,releaseOf,scaleOf,shape,widthText} from './size.js';
 
-const params=new URLSearchParams(location.search),base=PROJECTILES.frisbee,settings=loadSettings(params),tier=TIERS[settings.quality];
+const params=new URLSearchParams(location.search),base=params.has('projectile')?projectileFrom(params.get('projectile')):PROJECTILES.frisbee,form=formOf(base.id),settings=loadSettings(params),tier=TIERS[settings.quality];
 const canvas=document.getElementById('scene');
 document.title='Destruction | RebelSmith Simulator';
-// Thrown by "Test throw" where there is no launcher.
-const SAMPLE={type:'shot',x:.5,y:.45,speed:16,motion:[0,1.1,15.9],depth:3.35,height:1.2,contactX:0};
+// Played by the test button where there is no launcher.
+const SAMPLES={
+  golf:{type:'shot',x:.53,y:-.025,speed:62,motion:[.2,6,61.6],depth:3.35,height:.11,contactX:.2},
+  frisbee:{type:'shot',x:.5,y:.45,speed:16,motion:[0,1.1,15.9],depth:3.35,height:1.2,contactX:0},
+  football:{type:'shot',x:.5,y:.7,speed:18,motion:[.1,4,17.5],depth:3.35,height:2,contactX:0},
+  soccer:{type:'shot',x:.5,y:.2,speed:24,motion:[-.2,4,23.6],depth:3.35,height:.6,contactX:0},
+};
+const WORD=base.ground?'shot':'throw',ACT=base.ground?'Take your shot':'Throw';
 
 // setup: choosing a place; loading: it is being built; ready: waiting for a throw; moving: the disc is; rest: it stopped
 let state='setup',paused=false,stage=null,arena=null,play=null,destruct=null,effects=null,field=null,wrecks=null,discView=null,camera=null,sound=null,pin=null,building=null;
-let throws=0,yaw=0,turning=0,turned=0,next=null,since=0,last=0,solidBy=0,reach=0,slow=0,from=START,start=null,bumped=0,flightMs=0,breakMs=0,rehearsed=null,rehearsal=null;
+let throws=0,yaw=0,turning=0,turned=0,next=null,since=0,last=0,solidBy=0,reach=0,slow=0,from=START,fromWidth=0,start=null,bumped=0,flightMs=0,breakMs=0,rehearsed=null,rehearsal=null;
 const disc=shape({...base},base,START),tee={x:0,z:0},blasts=[],chain=[],log=[];
 
 const link=createLink(receive);
 const hud=createHud({onAim(way) {turning=way;turned=0;},onAimEnd() {turning=0;},onMenu:pause,onResume:resume,onRestart:startOver,onSetup:toSetup,
-  onTest:!link.hosted || params.has('test')?()=>receive(SAMPLE):null});
+  onTest:!link.hosted || params.has('test')?()=>receive(SAMPLES[base.id]):null,word:WORD});
 const setup=createSetup({ball:{...base,name:'Destruction'},onPlay:open,target:false,title:'Pick a place'});
 
 /** Throws are wanted whenever there is one to take, on screen and not paused. */
@@ -51,7 +57,7 @@ async function build() {
   field=createField({scene:made.scene,arena,destruct,fleet:made.fleet,plants:made.world.plants,wrecks,disc,hooks:{broke,blocked,crumbled,torn,state:()=>play.state}});
   play=createBall(disc,{ground:under,solid:field.solid,
     water(x,z) {const w=arena.env.water(x,z);return w && w.depth>disc.radius*1.3?w:null;},
-    leaves:()=>disc.diameter<1.4 && field.dense>.25});
+    leaves:()=>disc.width<.7 && field.dense>.25});
   discView=createDiscView(made.scene,disc);
   camera=createCamera(made.camera,view,arena.env.leaves,disc);
   stage=made;
@@ -71,7 +77,7 @@ function whole(view) {
 /** The ground under all of a disc: a wide one lies on what stands highest beneath it, and tilts with the land. */
 function under(x,z,y) {
   const g=arena.env.ground(x,z,y),R=disc.width*.7;
-  if (!g || R<.5) return g;
+  if (!g || R<.5 || !disc.disc) return g;
   let sx=0,sz=0,high=g.y,n=0;
   for (let k=0;k<8;k++) {
     const a=k*.7854,c=Math.cos(a),s=Math.sin(a),q=arena.view.groundAt(x+c*R,z+s*R,y+disc.width*.4),h=q && Math.abs(q.y-g.y)<disc.width*.8?q.y:g.y;
@@ -122,10 +128,12 @@ function begin() {
   stance(false);
 }
 function resize(width) {shape(disc,base,width);}
+/** How wide it looks. */
+const acrossText=(w=disc.width)=>widthText(w*2);
 /** How far a throw of this size goes, about. */
-const range=()=>Math.min(130,30*paceOf(disc.diameter)**2);
+const range=()=>Math.min(130,form.reach*disc.pace**2);
 /** What a throw from a height y can meet: standing about as high as it flies, or lower. */
-const inPath=(list,y)=>list.filter(e=>e.y0<y+disc.radius*2+releaseOf(disc.diameter,1.15)+.5 && e.y1>y-1.5);
+const inPath=(list,y)=>list.filter(e=>e.y0<y+disc.radius*2+releaseOf(disc.diameter,1.15,base.id)+.5 && e.y1>y-1.5);
 /** The nearest open ground from which something small stands within a throw, by the same sizes that decide what breaks. */
 function findStart() {
   const list=field.things(0,0,190),spots=[],lim=limitOf(START),small=list.filter(e=>gainOf(e.need,lim)>0).sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
@@ -140,7 +148,7 @@ function findStart() {
   }
   let best=null;
   for (const p of spots) {
-    const about=inPath(list.filter(e=>Math.abs(e.x-p.x)<42+e.r && Math.abs(e.z-p.z)<42+e.r),p.y),h=bestHeading(about,{x:p.x,z:p.z,width:START,reach:28});
+    const about=inPath(list.filter(e=>Math.abs(e.x-p.x)<62+e.r && Math.abs(e.z-p.z)<62+e.r),p.y),h=bestHeading(about,{x:p.x,z:p.z,width:START,reach:Math.min(60,form.reach),half:disc.width});
     const worth=Math.min(7,h.score)+Math.min(5,h.breaks)*.7+Math.min(2,h.beyond)-(p.shade?1.2:0)-Math.hypot(p.x,p.z)*.03-Math.max(0,Math.hypot(p.x,p.z)-28)*.09;
     if (!best || worth>best.worth) best={...p,yaw:h.yaw,worth,breaks:h.breaks,beyond:h.beyond};
   }
@@ -152,7 +160,7 @@ function stance(glide) {
   camera.aim(play.state,yaw,glide);
   become('ready');
   hud.keys(true);
-  hud.say(throws?'Ready for your next throw':'Ready. Throw','ready');
+  hud.say(throws?`Ready for your next ${WORD}`:`Ready. ${ACT}`,'ready');
 }
 function aimBy(dt) {
   if (!turning || state!=='ready' || paused || camera.blending) return;
@@ -165,15 +173,17 @@ function aimBy(dt) {
 function receive(data) {
   const shot=readShot(data);
   if (!shot || state!=='ready' || paused || document.hidden) return false;
-  const s=play.state,l=launchOf(shot,base),pace=paceOf(disc.diameter),foot=s.y-disc.radius;
+  const s=play.state,l=launchOf(shot,base),pace=disc.pace,foot=s.y-disc.radius;
   throws++;turning=reach=since=0;
   tee.x=s.x;tee.z=s.z;
-  from=disc.diameter;
+  from=disc.diameter;fromWidth=disc.width;
   chain.length=0;bumped=-1;
   hud.keys(false);hud.say('');
-  play.place(s.x,foot+disc.radius+releaseOf(disc.diameter,l.release-base.radius),s.z);
+  play.place(s.x,foot+disc.radius+(base.ground?0:releaseOf(disc.diameter,l.release-base.radius,base.id)),s.z);
   discView.trail.clear();
-  play.launch(worldVelocity({side:l.side*pace,up:l.up*pace*CLIMB,forward:l.forward*pace},yaw),throws);
+  play.launch(worldVelocity({side:l.side*pace,up:l.up*pace*form.climb,forward:l.forward*pace},yaw),throws);
+  // Backspin as an ordinary ball would have it, at this one's scale.
+  if (base.spin) s.spin=ordinaryBackspin(Math.hypot(l.side,l.up,l.forward),l.up)*form.spin*pace/disc.grown;
   field.stale();
   sound.throwing();
   camera.chase();
@@ -182,8 +192,11 @@ function receive(data) {
   for (let t=l.time;t>0 && play.moving;t-=.2) play.update(Math.min(.2,t),track);
   return true;
 }
-let rustled=0;
+let rustled=0,jam={x:0,y:0,z:0,t:0};
 function track(s) {
+  // Worked into a corner, it gives up.
+  if (s.time<jam.t) {jam.t=0;rustled=0;}
+  if (s.time-jam.t>1.6) {if (jam.t && Math.hypot(s.x-jam.x,s.y-jam.y,s.z-jam.z)<.05+disc.width*.25) {s.vx=s.vy=s.vz=0;s.mode='rest';}Object.assign(jam,{x:s.x,y:s.y,z:s.z,t:s.time});}
   field.ease(s);
   const thick=field.dense;
   if (thick>.08) { // boughs and leaves take its pace
@@ -201,9 +214,10 @@ function track(s) {
 }
 /** It broke something: it is bigger before the next thing is reached. */
 function broke(e,dx,dz) {
-  const s=play.state,limit=limitOf(disc.diameter),q=e.need/limit,still=e.type==='fixed',gain=still?0:gainOf(e.need,limit),was=paceOf(disc.diameter),kept=keptOf(e.need,limit);
+  const s=play.state,limit=limitOf(disc.diameter),q=e.need/limit,still=e.type==='fixed',gain=still?0:gainOf(e.need,limit),was=disc.pace,size=disc.grown,kept=keptOf(e.need,limit);
   if (!still) resize(grown(disc.diameter,e.need));
-  const k=kept*paceOf(disc.diameter)/was;
+  const k=kept*disc.pace/was;
+  s.spin*=size/disc.grown*k;
   s.vx*=k;s.vy*=k;s.vz*=k;
   if (!still) chain.push({kind:e.kind ?? e.type,type:e.type,need:e.need,matter:e.matter,width:disc.diameter,from,e});
   const tall=e.tall ?? 1,y=Math.min(e.y1,Math.max(e.y0,s.y));
@@ -220,13 +234,13 @@ function blocked(e,h) {
   if (h.speed<1.2 || since-bumped<.12) return;
   bumped=since;
   chain.push({blocked:true,kind:e.kind ?? e.type,type:e.type,need:e.need,width:disc.diameter,from});
-  const hard=h.speed/paceOf(disc.diameter);
+  const hard=h.speed/disc.pace;
   discView.blocked(hard);
   sound.blocked(e.matter,hard,h.x,h.y,h.z);
   camera.shake(Math.min(.45,.06+hard*.02));
   effects.dust(h.x-h.nx*disc.width,h.y,h.z-h.nz*disc.width,.3+disc.width*.6,e.matter==='wood'?'wood':'concrete',Math.round(2+hard*.3),h.nx,h.nz);
   if (e.type==='tree') effects.leaves(e.x,Math.max(h.y+1.5,e.y0+2.5),e.z,Math.min(1.5,hard/12),[.12,.2,.05],1.2);
-  else if (e.b && disc.diameter>.7) destruct.build.windows(e.b,h.x,h.y,h.z,disc.width*1.4);
+  else if (e.b && (disc.width>.35 || base.ground && hard>12)) destruct.build.windows(e.b,h.x,h.y,h.z,disc.width*1.4);
 }
 /** A plant is torn out. */
 function torn(e) {effects.leaves(e.x,e.s.y+e.tall*.5,e.z,Math.min(2,.6+e.s.radius),e.s.tint ?? [.14,.24,.06],e.s.radius);}
@@ -240,19 +254,19 @@ function crumbled(e,dx,dz) {
   else {effects.splinters(e.x,y,e.z,.35+e.r,dx,dz);effects.leaves(e.x,y,e.z,.7,[.34,.27,.15],e.r);}
 }
 function stopped() {
-  const s=play.state,broken=chain.filter(c=>!c.blocked).length,short=reach<Math.max(.6,disc.width);
+  const s=play.state,broken=chain.filter(c=>!c.blocked).length,short=reach<Math.max(1.6,disc.width*1.4);
   since=0;
   become('rest');
   log.push({from,to:disc.diameter,chain:chain.slice(),end:s.end,total:Math.hypot(s.x-tee.x,s.z-tee.z),time:s.time});
   if (log.length>60) log.shift();
   if (s.end==='water' || s.end==='lost') {
     next=standing(play.dry.x,play.dry.z,0);
-    hud.say(s.end==='water'?'In the water. Next throw from the edge':'Lost. Next throw from where it was last seen');
+    hud.say(s.end==='water'?`In the water. Next ${WORD} from the edge`:`Lost. Next ${WORD} from where it was last seen`);
     return;
   }
   // Wedged where nothing gives: on to open ground.
-  if (short && !broken || !field.clear(s.x,s.z,s.y-disc.radius,disc.width*.8)) next=standing(s.x,s.z,short?1.5:0);
-  hud.say(!broken?'Nothing broken':disc.diameter>from*1.004?`${broken} broken. ${widthText(from)} to ${widthText(disc.diameter)}`:`${broken} broken`);
+  if (short && !broken || !field.clear(s.x,s.z,s.y-disc.radius,disc.width*.8)) next=standing(s.x,s.z,short?3:0);
+  hud.say(!broken?'Nothing broken':disc.diameter>from*1.004?`${broken} broken. ${acrossText(fromWidth)} to ${acrossText()}`:`${broken} broken`);
 }
 /** Open ground with room for the disc. */
 function standing(x,z,least) {
@@ -272,7 +286,7 @@ function carryOn() {
   next=null;
   discView.trail.clear();
   // Face what there is to break, and rather ahead than behind.
-  const s=play.state,r=range(),h=bestHeading(inPath(field.things(s.x,s.z,r+6),s.y-disc.radius),{x:s.x,z:s.z,width:disc.diameter,reach:r,prefer:yaw});
+  const s=play.state,r=range(),h=bestHeading(inPath(field.things(s.x,s.z,r+6),s.y-disc.radius),{x:s.x,z:s.z,width:disc.diameter,reach:r,half:disc.width,prefer:yaw});
   yaw=h.yaw;
   stance(true);
 }
@@ -282,7 +296,7 @@ function pause() {
   if (paused || !['ready','moving','rest'].includes(state)) return;
   paused=true;turning=0;
   tell();
-  hud.menu(`Your disc is ${widthText(disc.diameter)} across. Throws are not read while this is open.`);
+  hud.menu(`${base.disc?'Your disc':'Your ball'} is ${acrossText()} across. ${WORD==='shot'?'Shots':'Throws'} are not read while this is open.`);
 }
 function resume() {
   if (!paused) return;
@@ -371,7 +385,7 @@ setTimeout(()=>{building ??= build();building.catch(()=>{building=null;});},1200
 const at=params.get('at')?.split(',').map(Number);
 if (at?.length===2 && at.every(Number.isFinite)) open({start:{lat:at[0],lon:at[1],name:null}});
 
-if (params.has('qa')) window.sandbox={setup,link,disc,receive,log,chain,START,limitOf,resize,
+if (params.has('qa')) window.sandbox={setup,link,disc,receive,log,chain,START,limitOf,resize,standing,
   get state() {return state;},get paused() {return paused;},get throws() {return throws;},get start() {return start;},
   get yaw() {return yaw;},set yaw(v) {yaw=v;camera.turn(v);},
   get stage() {return stage;},get arena() {return arena;},get play() {return play;},get camera() {return camera;},get destruct() {return destruct;},get field() {return field;},get wrecks() {return wrecks;},get discView() {return discView;},

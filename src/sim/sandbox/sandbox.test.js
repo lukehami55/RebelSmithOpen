@@ -61,6 +61,16 @@ test('a grown disc is the same disc larger, and flies a like line at its own sca
   for (const w of [START,1,4,20]) {const z=flight(w);assert.ok(z>was && z<900,`${w} ${z}`);was=z;}
   assert.ok(flight(START)>12,'an ordinary throw carries');
 });
+test('every projectile starts as itself, with a disc\'s power, and catches up as it grows',()=>{
+  for (const p of Object.values(PROJECTILES)) {
+    const d=shape({...p},p,START);
+    assert.ok(Math.abs(d.radius-p.radius)<1e-9 && Math.abs(d.mass-p.mass)<1e-9 && d.level===0,p.id);
+    let was=d.width;
+    for (const w of [.5,1,3,8,30]) {shape(d,p,w);assert.ok(d.width>was && d.pace>=1 && d.pace<4.3,p.id);was=d.width;}
+    shape(d,p,8);
+    assert.ok(d.width*2>3.5 && d.width*2<10,`${p.id} is ${(d.width*2).toFixed(1)} m across when it breaks houses`);
+  }
+});
 test('it faces a line that can be broken, and not a wall',()=>{
   const at=(x,z,need,o={})=>({x,z,r:.3,reach:.4,need,solid:false,...o});
   const wall={x:0,z:6,r:8,reach:8,need:20,solid:true,c:{type:'prism',y0:0,y1:5,ring:[[-8,5],[8,5],[8,7],[-8,7]]}};

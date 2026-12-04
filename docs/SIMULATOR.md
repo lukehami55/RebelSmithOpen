@@ -33,7 +33,7 @@ Shots go in with `CoreWebView2.PostWebMessageAsJson(json)` (`PostWebMessageAsStr
 | `mode` | Game | Also reads |
 |---|---|---|
 | (none) | One shot after another to a target | `projectile`, `quality` |
-| `destruction` | The destruction sandbox, below. Frisbee only: `projectile` may be sent and is ignored | `quality`, `at=lat,lon` to skip its setup screen |
+| `destruction` | The destruction sandbox, below | `projectile` (missing means frisbee here), `quality`, `at=lat,lon` to skip its setup screen |
 
 Shots and tracker messages are the same in every mode.
 
@@ -64,19 +64,22 @@ The two always alternate. The tracker stays connected from shot to shot; a shot 
 
 ## Destruction sandbox
 
-`simulator.html?mode=destruction`. One pin, no target, no score, no end. What the disc is big enough for breaks and makes it bigger before it reaches
-the next thing; the rest stops or turns it. It keeps its size from throw to throw, and what is broken stays broken, until *Start over* or *New location*.
+`simulator.html?mode=destruction`. One pin, no target, no score, no end. What the projectile is big enough for breaks and makes it bigger before it reaches
+the next thing; the rest stops or turns it. The text says disc; golf ball, football and soccer ball start with a disc's power, grow by the same rules and differ in `FORMS` in
+`sandbox/size.js`. It keeps its size from throw to throw, and what is broken stays broken, until *Start over* or *New location*.
 
 - **Size.** Every thing the world generated has a size in metres from its box and its matter (`sandbox/size.js`): pieces and bodies through `world/matter.js`,
   plants, trees, parked cars and buildings by their own measures. A disc breaks what is no larger than 1.75 times its width. No kind and no place is listed.
 - **Growth.** A break at the limit widens the disc by a fifth; the share falls with the 2.4th power of the thing's size against the limit, and is nothing below 0.16.
   A bigger disc is thrown faster and needs more air, so that it flies the same line at its own scale.
-- **Flight.** The tracker's shot as everywhere else, released at half height with 45% of its climb, because small things stand low. No steering. Near misses of what can be
+- **Flight.** The tracker's shot as everywhere else, released at half height with 45% of its climb, because small things stand low. The balls keep a part of their climb and backspin in the same way. No steering. Near misses of what can be
   broken are hits; what cannot be broken is met exactly.
 - **Where it starts.** The nearest open ground to the pin from which small things stand within a throw, facing a line of them. After each throw it faces the best line again,
   rather ahead than behind; left and right turn it.
 - **Open country.** Where the world has nearly nothing within 42 m, field stones and dry brush lie on open ground (`sandbox/scatter.js`), the same ones every time.
-- Retaining walls, bridges and pool walls stand: a disc large enough goes through them and gains nothing. Fires are not lit, but a fuel pump still goes up.
+- **Nothing is passed through while it stands.** Its whole front is felt, not only its centre; shrubs stop what cannot break them, crowns catch it, firs are as wide as their boughs,
+  a house opens along its path, and the flight waits while a house about to fall still stands. `tools/look/destruction.mjs --phase` counts frames with anything standing inside it.
+- Retaining walls, bridges and pool walls stand: it rides over low ones and is stopped by the rest. Fires are not lit, but a fuel pump still goes up.
 
 `src/sim/sandbox`: `size`, `heading` and the plan of `scatter` are pure and tested in `sandbox.test.js`. `field` finds what is in the way, decides and hands it to
 `game/destruction`; `wrecks` throws parked cars; `disc-view`, `camera`, `sound` and `hud` are what is seen and heard; `rehearse` draws it all once behind the loading screen; `main` is the sandbox.

@@ -1,10 +1,10 @@
 // The little there is to read: what to do next, what the last throw did, and the few things to press.
 import {brand,el} from '../dom.js';
 
-export function createHud({onAim,onAimEnd,onMenu,onResume,onRestart,onSetup,onTest=null}) {
+export function createHud({onAim,onAimEnd,onMenu,onResume,onRestart,onSetup,onTest=null,word='throw'}) {
   const say=el('p',{className:'say',role:'status'});
   const left=el('button',{type:'button',className:'key','aria-label':'Aim left',textContent:'‹'}),right=el('button',{type:'button',className:'key','aria-label':'Aim right',textContent:'›'}),menu=el('button',{type:'button',className:'key wide',textContent:'Menu',onclick:onMenu});
-  const test=onTest?el('button',{type:'button',className:'key wide',textContent:'Test throw',title:'Throws without a camera',onclick:onTest}):null;
+  const test=onTest?el('button',{type:'button',className:'key wide',textContent:`Test ${word}`,title:`A ${word} without a camera`,onclick:onTest}):null;
   for (const [node,way] of [[left,-1],[right,1]]) {
     node.addEventListener('pointerdown',()=>onAim(way));
     for (const e of ['pointerup','pointerleave','pointercancel']) node.addEventListener(e,onAimEnd);
