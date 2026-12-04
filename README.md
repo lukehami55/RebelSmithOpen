@@ -5,6 +5,43 @@ wait, from national survey data. Nothing is prepared per location.
 
 **[Play it](https://lukehami55.github.io/RebelSmithOpen/)** (Chrome or Edge, WebGL 2)
 
+## Build kits
+
+Expand a group to see what the kits build and what changes the result.
+
+<details>
+<summary>Buildings and yards</summary>
+
+- **[Buildings](src/gen/buildings):** Walls, roofs, doors, windows, porches and garages. Footprint, use and height guide the layout. [LiDAR](src/data/lidar) can refine roof planes and measure tree canopies. [Landmarks](src/gen/landmarks) include water towers.
+- **[Yards](src/gen/yards):** Fences, patios, decks, sheds and pools. House frontage, available space and imagery guide placement and pool shape.
+
+</details>
+
+<details>
+<summary>Streets, parking and street furniture</summary>
+
+- **[Streets and ground](src/gen/ground):** Lanes, junctions, curbs, sidewalks and paths. [Road layout](src/gen/roads) uses width, lane count and direction; [driveways](src/gen/ground/drives) fit to pavement evidence; [parking](src/gen/ground/lots) fits stall rows and markings.
+- **[Street furniture](src/gen/props):** Streetlights, signs, signals, hydrants and mailboxes. Mapped features, street type and clearance govern placement. [Piece models](src/render/props.js)
+
+</details>
+
+<details>
+<summary>Courts, sports fields and playgrounds</summary>
+
+- **[Courts](src/gen/recreation/plan-court.js):** Sport, pad size and surface guide court layout. The kit builds lines and equipment, plus fencing or lights when specified.
+- **[Playgrounds](src/gen/recreation/plan-playground.js):** Decks, slides, swing bays, climbers and benches fit inside the available space with room around the equipment.
+- **[More recreation](src/gen/recreation):** Diamonds, fields, tracks, pools and park furniture. [Golf pieces](src/gen/golf) include flags, tee markers and disc golf baskets.
+
+</details>
+
+<details>
+<summary>Water and vegetation</summary>
+
+- **[Water](src/gen/water):** Shorelines, docks, pilings, seawalls and moored boats. Shore shape, water level and dock layout determine what fits.
+- **[Vegetation](src/gen/vegetation):** Tree forms, shrubs, beds and ground cover. Region, canopy evidence and clearance affect species, height, density and placement.
+
+</details>
+
 ## How a place is built
 
 1. **Evidence.** For each 256 m tile the app reads Overture / OpenStreetMap vectors, USGS elevation, USGS LiDAR point

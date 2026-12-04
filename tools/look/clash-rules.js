@@ -234,7 +234,7 @@ export function clashes({tiles,ground,sizes,forms,box}) {
 
   // ---- 8. overhead room: anything low over a lane ------------------------------------------------
   for (const t of tiles) for (const l of t.meta.lanes ?? []) for (let i=1;i<l.points.length;i++) {
-    const a=l.points[i-1],b=l.points[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/3));
+    const flat=p=>p.length>2?[p[0],p[2]]:p,a=flat(l.points[i-1]),b=flat(l.points[i]),n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/3));
     for (let k=0;k<n;k++) {
       const x=a[0]+(b[0]-a[0])*k/n,z=a[1]+(b[1]-a[1])*k/n;
       if (!inBox(x,z) || l.level) continue;
