@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {withDissolve} from '../../render/instancer.js';
+import {seasonal} from '../../render/season-shade.js';
 
 const NOISE=/* glsl */`
 varying vec3 vPlace;varying vec3 vFace;
@@ -10,6 +11,7 @@ float bNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(bHash(i),bHash(i+vec2(1,0)),f.x),mix(bHash(i+vec2(0,1)),bHash(i+vec2(1,1)),f.x),f.y);}
 `;
 function worldly(material,key,body) {
+  seasonal(material,key==='railPanel'?'walk':'thing');
   material.onBeforeCompile=p=>{
     p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vPlace;varying vec3 vFace;')
       .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvPlace=(modelMatrix*vec4(transformed,1.)).xyz;vFace=objectNormal;');
@@ -29,7 +31,7 @@ export function createRailMaterials() {
       float grain=bNoise(w*9.)*.5+bNoise(w*3.1)*.5,broad=bNoise(w*.35+3.);
       float run=bNoise(vec2(w.x*1.3,w.y*.12))*step(f.y,.7);
       diffuseColor.rgb*=mix(mix(.9,1.06,grain)*mix(.9,1.04,broad)*mix(1.,.86,run*run),.93,far);`),
-    railSteel:new THREE.MeshStandardMaterial({color:'#6f6a64',roughness:.42,metalness:.6}),
+    railSteel:seasonal(new THREE.MeshStandardMaterial({color:'#6f6a64',roughness:.42,metalness:.6}),'wall'),
     // Painted or weathered members of bridges: colour per member.
     bridgeSteel:worldly(new THREE.MeshLambertMaterial({vertexColors:true}),'bridgeSteel',/* glsl */`
       vec3 f=abs(vFace);
@@ -63,7 +65,7 @@ const buck=y=>[1,-1].flatMap(s=>[box(1.22,.23,.025,'#efeee8',0,y,.07,0,0,s*.785)
 
 /** Kinds for render/instancer.js. +z faces the driver. */
 export function createRailKinds() {
-  const material=range=>withDissolve(new THREE.MeshLambertMaterial({vertexColors:true}),range);
+  const material=range=>seasonal(withDissolve(new THREE.MeshLambertMaterial({vertexColors:true}),range),'thing');
   const make=(parts,range,castShadow=true)=>{
     const geometry=mergeGeometries(parts);
     geometry.computeBoundingSphere();

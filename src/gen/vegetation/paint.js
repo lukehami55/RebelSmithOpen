@@ -59,11 +59,12 @@ function leaf({a,n},random,x,y,angle,length,width,shape,colour,depth) {
   a.restore();
 }
 
-function stem({a,n},points,w0,w1,colour) {
-  for (const [ctx,style] of [[a,css(colour)],[n,tilt(0,0,30)]]) {
+function stem({a,n,w},points,w0,w1,colour) {
+  // The stem mask (w) is what stays when the leaves are down.
+  for (const [ctx,style,k] of [[a,css(colour),1],[n,tilt(0,0,30),1],...(w?[[w,'#fff',1]]:[])]) {
     ctx.strokeStyle=style;ctx.lineCap='round';
     for (let i=1;i<points.length;i++) {
-      ctx.lineWidth=mix(w0,w1,i/points.length);
+      ctx.lineWidth=mix(w0,w1,i/points.length)*k;
       ctx.beginPath();ctx.moveTo(...points[i-1]);ctx.lineTo(...points[i]);ctx.stroke();
     }
   }
@@ -108,7 +109,19 @@ function clump({shape,length,width,colour,count=170,fill=.8}) {
       const x=lx+Math.cos(a)*r,y=ly+Math.sin(a)*r,out=Math.atan2(y-S*.52,x-S*.5);
       leaf(p,random,x,y,out+(random()-.5)*1.9,length*u*(.7+.5*random()),width*u*(.75+.45*random()),shape,colour,t**1.2);
     }
+    if (p.w) for (const [lx,ly,lr] of lobes) branches(p.w,random,S*.5,S*.99,lx+(random()-.5)*lr,ly-lr*.5,7*u,3);
   };
+}
+/** Bare twigs for the stem mask: a limb that forks toward a point, finer at every fork. */
+function branches(ctx,random,x0,y0,x1,y1,width,depth) {
+  const mx=(x0+x1)/2+(random()-.5)*Math.abs(y1-y0)*.25,my=(y0+y1)/2;
+  ctx.strokeStyle='#fff';ctx.lineCap='round';ctx.lineWidth=Math.max(1,width);
+  ctx.beginPath();ctx.moveTo(x0,y0);ctx.quadraticCurveTo(mx,my,x1,y1);ctx.stroke();
+  if (!depth) return;
+  for (let k=0;k<3;k++) {
+    const t=.45+.5*random(),px=x0+(x1-x0)*t,py=y0+(y1-y0)*t,a=Math.atan2(y1-y0,x1-x0)+(k-1)*.7+(random()-.5)*.4,l=Math.hypot(x1-x0,y1-y0)*(.35+.25*random());
+    branches(ctx,random,px,py,px+Math.cos(a)*l,py+Math.sin(a)*l,width*.6,depth-1);
+  }
 }
 
 function needles({a,n},random,x,y,angle,length,count,reach,colour,depth,width) {

@@ -2,13 +2,15 @@
 import {wallQuad,copingEdge} from './flat.js';
 import {pane,OPEN} from './openings.js';
 import {box,polygon} from './mesh.js';
-import {lettering} from './signs.js';
+import {number} from './signs.js';
 import {FADE} from './shell.js';
 import {FINISH,rgb,scale,mix,luminance} from './style.js';
 import {shareBays} from '../brands/match.js';
 import {recipeById} from '../brands/catalogue.js';
-import {sign,raised,stripes,blade,gableEntry,readable,hex} from '../brands/pieces.js';
+import {drawSign,hangingSign,raised,stripes,blade,gableEntry,readable,hex} from '../brands/pieces.js';
+import {Face,band,gable} from '../brands/fit.js';
 import {hashString} from '../../core/rng.js';
+import {joinsOn} from './skyways.js';
 import {awning} from './retail.js';
 
 /** Tenants along one wall: [{tenant, i}] for n bays. */
@@ -34,16 +36,42 @@ const glazing=(sink,e,pal,seed,{s0,s1,floor,head,pier,doorLeft,sill,primary,i})=
   if (g1-g0>.6) pane(sink,e.F,(g0+g1)/2,floor+sill,g1-g0,head-floor-sill,OPEN.store,pal.frame,seed+i*7&255,.16);
 };
 
-/** Letters and cabinet of one tenant over its bay. */
-export function tenantSign(sink,e,t,{s,y,h,maxW,wall,o=.07}) {
+/** How a business letters itself on a wall of a colour: {text, ink, panel}. */
+export function styleOfSign(t,wall,seed=0) {
   const r=t.brand?recipeById(t.brand):null,k=hashString(t.text);
-  if (r) return sign(sink,e.F,s,y,h,r.text || t.text,{ink:r.ink,panel:r.panel && luminance(hex(r.panel))>0?r.panel:contrast(r.ink,wall)?null:r.panel2 ?? '#2a2a2c',maxW,o});
+  if (r) return {text:r.text || t.text,ink:r.ink,panel:r.panel && luminance(hex(r.panel))>0?r.panel:contrast(r.ink,wall)?null:r.panel2 ?? '#2a2a2c'};
   // Ordinary tenants: raised letters on the wall, or a lit cabinet.
-  if (k%5<2) return sign(sink,e.F,s,y,h*.82,t.text,{ink:['#1d1d1f','#7a2026','#1f3f7a','#1f5a3c'][k%4],panel:'#e9e6de',maxW,o});
-  return sign(sink,e.F,s,y,h,t.text,{ink:readable(wall,k),maxW,o});
+  if (k%5<2) return {text:t.text,ink:['#1d1d1f','#7a2026','#1f3f7a','#1f5a3c'][k%4],panel:'#e9e6de'};
+  return {text:t.text,ink:readable(wall,k+seed),panel:null};
+}
+/** Puts one business's name on the best region of a face that holds it; smaller, barer, or hung out from the wall before it is left off. */
+export function putSign(sink,face,t,regions,{h,maxW=Infinity,min=.2,seed=0,hang=null}={}) {
+  const list=regions.filter(Boolean);
+  if (!t?.text || !list.length && !hang) return null;
+  // Nothing is lettered where a skyway goes into the wall.
+  if (sink.keepOff?.length) for (const b of joinsOn(face.e,sink.keepOff)) face.block(...b);
+  const dressed=list.map(r=>({...r,panel:r.panel!==undefined?r.panel:styleOfSign(t,r.wall,seed).panel})),text=styleOfSign(t,list[0]?.wall ?? [.5,.5,.5],seed).text;
+  let q=face.place(text,dressed,{h,maxW,min});
+  // Bare letters take less room than a cabinet.
+  if (!q || q.k<h*.45) {
+    const bare=dressed.filter(r=>r.panel && !r.keep).map(r=>({...r,panel:null}));
+    if (!q && bare.length) q=face.place(text,bare,{h,maxW,min});
+  }
+  if (q) {
+    const look=styleOfSign(t,q.region.wall,seed),ink=q.panel || contrast(look.ink,q.region.wall)?look.ink:readable(q.region.wall,seed);
+    drawSign(sink,face.e.F,q,{ink,back:q.region.back?.(q.y+q.plate.hi) ?? 0});
+    return q;
+  }
+  if (hang && text.length<15) hangingSign(sink,face,hang,styleOfSign(t,[.5,.5,.5],seed),text);
+  return null;
 }
 const contrast=(ink,wall)=>Math.abs(Math.sqrt(luminance(hex(ink)))-Math.sqrt(luminance(wall)))>.22;
 
+/** Rise, run and lettering height of a roof skirt over its eave. */
+export function skirt2(high,top,floor) {
+  const rise=Math.max(1.5,Math.min(3.2,floor+high-.1-top));
+  return {rise,up:Math.min(rise*.8,1.5),run:.6+rise*.75};
+}
 /** A row of bays: piers, glazing, sign band, canopy. */
 export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,pitch}) {
   const H=top-floor,single=e.len<9,unit=kind==='strip'?7+random()*3.5:8+random()*4,shown=p.biz?.tenants?.length ?? 0;
@@ -52,7 +80,11 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
   // Records show more shops than the usual width gives: units get narrower, down to 5 m.
   if (primary && shown>1) n=Math.max(n,Math.min(Math.floor(e.len/5),Math.ceil(shown*e.len/Math.max(1,front))));
   const w=e.len/n,head=floor+Math.min(H-1.5,H>5.4?3.1:2.75),mid=Math.floor(n/2),held=new Map(tenantsOn(p,e,edges,n).map(q=>[q.i,q.item]));
-  const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.metal,FADE.trim];
+  const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.metal,FADE.trim],face=new Face(e);
+  // Gutters and downpipes hang below a sloped roof's eave; piers and lamps stand out from the wall.
+  for (let i=0;i<n && !single;i++) {face.block(w*i-.3,w*i+.3,floor,top+2);if (i) face.block(w*i+.12,w*i+.5,head+.25,head+.8);}
+  if (!single) face.block(e.len-.3,e.len+.3,floor,top+2);
+  if (p.number && primary && e.len>5) number(sink,face,p.number,{s:1.1,y0:head+.22,y1:top-.3,h:.32,wall:pal.wall});
   for (let i=0;i<n;i++) {
     const s0=w*i,s1=w*(i+1),pier=single?.9:.55,t=held.get(i) ?? null,raisedBay=!pitch && primary && n>2 && (i===mid || i%4===1) && kind==='strip';
     const colour=raisedBay?pal.upper:i%3===1 && kind==='strip'?mix(pal.wall,pal.upper,.5):pal.wall,up=raisedBay?top+.9:top;
@@ -70,7 +102,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
     }
     const r=t?.brand?recipeById(t.brand):null,awned=r?Boolean(r.awning):random()<.4 && up-head>1.75,signY=head+(awned?.95:.28);
     glazing(sink,e,pal,seed,{s0,s1,floor,head,pier,doorLeft:random()<.5,sill:random()<.35?.55:.04,primary,i});
-    if (t) tenantSign(sink,e,t,{s:(s0+s1)/2,y:signY+.12,h:Math.min(.62,(up-signY)*.42),maxW:w*.9,wall:colour});
+    if (t) putSign(sink,face,t,[band(s0+.12,s1-.12,signY,up-(raisedBay?.3:.26),{wall:colour,at:.4,margin:.1})],{h:Math.min(.62,(up-signY)*.42),hang:{s:s0+.45,y:floor+2.75,top:up-.3}});
     else if (primary && up-signY>.9) box(sink.buf('bldgTrim','all',false),e.F,s0+w*.18,s1-w*.18,signY+.1,signY+Math.min(.7,(up-signY)*.5),0,.05,mix(colour,pal.upper,.6),[FINISH.paint,0],'b');
     if (awned) awning(sink,e,s0+pier-.15,s1-pier+.15,head+.05,r?.awning?hex(r.awning):pal.accent);
     else box(sink.buf('bldgTrim'),e.F,s0+pier-.2,s1-pier+.2,head+.02,head+.2,0,1.25,pal.coping,[FINISH.metal,0],'b');
@@ -78,7 +110,6 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
     const [lx,lz]=e.at(s0+.3,.12);
     if (i) sink.instance('bldgWallPack',lx,head+.5,lz,Math.atan2(e.nx,e.nz));
   }
-  if (p.number && primary && e.len>5) lettering(sink,e.F,1.1,head+.35,.32,p.number,readable(pal.wall,0),2,.07);
 }
 
 /** The customers' side of a building with one business: an entrance piece, long glazing, its name. */
@@ -88,26 +119,35 @@ export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,grou
   if (pal.base) wallQuad(sink,e,0,e.len,floor,bandTo,pal.base.code,pal.base.colour,seed,{top,floor});
   wallQuad(sink,e,0,e.len,bandTo,top,pal.code,pal.wall,seed,{top,floor});
   if (!pitch && !skirt) copingEdge(sink,e,top,pal.coping);
-  const entry=primary && !skirt || primary && r?.entry==='gable'?r?.entry ?? (H>4.4?'tower':'plain'):'plain';
-  const w=Math.min(e.len*.42,entry==='gable'?6.2:5.6,Math.max(3.4,e.len*.3)),s=e.len<9?e.len/2:e.len*(.34+.32*random()),c=Math.max(w/2+.4,Math.min(e.len-w/2-.4,s)),text=skirt?Math.min(1,(floor+high-top)*.4):Math.min(.85,H*.16);
-  let signAt=null;
+  // A tower or a blade stands up through a parapet; under a sloped roof's eave only a gable or a plain canopy fits.
+  const wanted=primary && !skirt || primary && r?.entry==='gable'?r?.entry ?? (H>4.4?'tower':'plain'):'plain',entry=pitch && wanted!=='gable'?'plain':wanted;
+  const w=Math.min(e.len*.42,entry==='gable'?8:5.6,Math.max(3.4,e.len*.3)),s=e.len<9?e.len/2:e.len*(.34+.32*random()),c=Math.max(w/2+.4,Math.min(e.len-w/2-.4,s)),text=skirt?Math.min(1,(floor+high-top)*.4):Math.min(.85,H*.16);
+  const face=new Face(e),regions=[],low=head+.24,eave=skirt?floor+Math.min(3.1,H):Math.min(top-.2,floor+3.2),crest=r?.stripes && !skirt?r.stripes.length*.2+.3:.26;
+  if (!skirt && r?.stripes) face.block(0,e.len,top-.3-r.stripes.length*.2,top);
+  if (pitch) face.block(0,e.len,top-.3,top+1);
+  let tall=text;
   if (primary && e.len>5) {
     if (entry==='tower' || entry==='portal') {
       const up=top+Math.min(1.5,H*.28);
       raised(sink,e,c-w/2,c+w/2,{y0:ground-.4,top,up,d:.55,code:pal.code,colour:pal.accent,coping:pal.coping,seed,open:{s:c,w:Math.min(3,w*.7),y:head}});
-      signAt={s:c,y:head+(up-head)*.32,h:Math.min(text*1.1,(up-head)*.36),maxW:w*.9,o:.6,wall:pal.accent};
+      tall=Math.min(text*1.1,(up-head)*.36);
+      face.block(c-w/2-.06,c+w/2+.06,floor,top+3);
+      regions.push({...band(c-w/2,c+w/2,head+.1,up-.3,{o:.6,wall:pal.accent,at:.45}),own:true});
     } else if (entry==='gable') {
-      const rise=Math.min(2.2,w*.3),g=gableEntry(sink,e,c,w,{floor,eave:skirt?floor+Math.min(3.1,H):Math.min(top-.2,floor+3.2),rise,depth:1.7,tint:p.finish.tint ?? pal.coping,wall:pal.upper,code:pal.code,trim:rgb('#e6e2d8'),seed,ground,base:pal.base?.colour,baseCode:pal.base?.code,back:skirt?2.2:1.4});
+      const slope=pitch?.solids?.[0]?.slope ?? 0,rise=Math.max(1.2,Math.min(3,w*.36,skirt?floor+high-eave+.2:9,pitch?top-eave+1.4*slope-.15:9)),g=gableEntry(sink,e,c,w,{floor,eave,rise,depth:1.7,tint:p.finish.tint ?? pal.coping,wall:pal.upper,code:pal.code,trim:rgb('#e6e2d8'),seed,ground,base:pal.base?.colour,baseCode:pal.base?.code,back:skirt?2.2:1.4});
       sink.colliders.push(...g.colliders);
-      signAt={s:c,y:(skirt?floor+Math.min(3.1,H):Math.min(top-.2,floor+3.2))+rise*.1,h:Math.min(.8,rise*.36),maxW:w*.66,o:1.73,wall:pal.upper};
+      face.block(c-w/2-.4,c+w/2+.4,floor,eave+rise+.1);
+      // Inside the rakes, above the beam.
+      regions.push({...gable(c,w/2*(rise-.22)/rise,eave,rise-.22,{o:1.73,wall:pal.upper,margin:.12}),own:true,h:Math.min(.8,rise*.4)});
     } else if (entry==='blade') {
-      blade(sink,e,Math.max(.8,c-w/2-.4),.9,floor,top+1.1,pal.accent,seed);
-      const at=Math.max(.8,c-w/2-.4)+.75,room=Math.max(2,Math.min(e.len-at-.4,6.5));
-      signAt={s:at+room/2,y:head+.5,h:Math.min(text,(top-head)*.45),maxW:room,o:.07,wall:pal.wall};
-    } else signAt={s:e.len/2,y:skirt?top+.12:head+(top-head)*.35,h:skirt?text:Math.min(text,(top-head)*.5),maxW:e.len*.7,o:skirt?.62:.07,wall:pal.wall};
+      const at=Math.max(.8,c-w/2-.4);
+      blade(sink,e,at,.9,floor,top+1.1,pal.accent,seed);
+      face.block(at-.5,at+.5,floor,top+2);
+      regions.push(band(at+.5,Math.min(e.len-.2,at+8),low,top-crest,{wall:pal.wall,at:.5}));
+    }
     pane(sink,e.F,c,floor+.02,Math.min(2,w*.5),head-floor-.05,OPEN.entrance,pal.frame,seed+3&255,.2);
-    if (entry!=='tower' && entry!=='portal' && entry!=='gable') box(sink.buf('bldgTrim'),e.F,c-1.8,c+1.8,head+.02,head+.2,0,1.3,pal.coping,[FINISH.metal,0],'b');
-  } else if (name) signAt={s:e.len/2,y:skirt?top+.12:head+(top-head)*.36,h:skirt?text*.85:Math.min(text*.85,(top-head)*.5),maxW:e.len*.55,o:skirt?.62:.07,wall:pal.wall};
+    if (entry!=='tower' && entry!=='portal' && entry!=='gable') {box(sink.buf('bldgTrim'),e.F,c-1.8,c+1.8,head+.02,head+.2,0,1.3,pal.coping,[FINISH.metal,0],'b');face.block(c-1.8,c+1.8,head,head+.22);}
+  }
   // Dining-room glazing either side of the door; a working end stays solid.
   const gap=primary && e.len>5?[c-w/2-.35,c+w/2+.35]:[e.len*.5,e.len*.5],sill=.75,runs=[[.7,gap[0]],[gap[1],e.len-.7]];
   for (const [k,[a,b]] of runs.entries()) {
@@ -116,19 +156,24 @@ export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,grou
     const m=Math.max(1,Math.round(len/2.6)),ww=len/m;
     for (let i=0;i<m;i++) {
       pane(sink,e.F,a+ww*(i+.5),floor+sill,ww-.45,head-floor-sill-.05,OPEN.store,pal.frame,(seed+i*11+k*29)&255,.14);
-      if (r?.awning && !skirt) awning(sink,e,a+ww*i+.1,a+ww*(i+1)-.1,head+.02,hex(r.awning));
+      if (r?.awning && !skirt) {awning(sink,e,a+ww*i+.1,a+ww*(i+1)-.1,head+.02,hex(r.awning));face.block(a+ww*i,a+ww*(i+1),head,head+.8);}
     }
   }
   if (r?.stripes && !skirt) stripes(sink,e,0,e.len,top-.28,r.stripes,.2);
-  if (signAt && name) {
-    const panel=r?r.panel ?? (contrast(r.ink,signAt.wall)?null:r.panel2 ?? '#2a2a2c'):null;
-    if (r) sign(sink,e.F,signAt.s,signAt.y,signAt.h,name,{ink:r.ink,panel:skirt && entry!=='gable'?r.panel ?? r.panel2 ?? '#2a2a2c':panel,maxW:signAt.maxW,o:signAt.o});
-    else if (t) tenantSign(sink,e,t,signAt);
-    else sign(sink,e.F,signAt.s,signAt.y,signAt.h,name,{ink:readable(signAt.wall,seed),maxW:signAt.maxW,o:signAt.o});
+  if (p.number && primary) number(sink,face,p.number,{s:.36,y0:floor+1.6,y1:floor+2.1,h:.2,wall:pal.wall,room:.31});
+  if (name) {
+    const who={text:name,brand:r?.id ?? '',...(r?{}:{text:t?.text ?? name})},edge=.2;
+    if (skirt) {
+      const q=skirt2(high,top,floor);
+      regions.push({...band(edge+1.2,e.len-edge-1.2,top+.04,top+q.up,{o:.62,wall:p.finish.tint ?? pal.coping,at:0,margin:.06,h:text*(primary?1:.85)}),panel:r?.panel ?? r?.panel2 ?? '#2a2a2c',keep:true,back:y=>(y-top)/q.rise*q.run+.02});
+    }
+    if (!skirt) for (const [a,b] of entry==='plain' || !primary?[[edge,e.len-edge]]:[[c+w/2+.1,e.len-edge],[edge,c-w/2-.1]]) regions.push(band(a,b,low,top-crest,{wall:pal.wall,at:.5,maxW:(b-a)*.8}));
+    // A region that stands off the wall is its own face.
+    const proud=regions.filter(q=>q?.own),flush=regions.filter(q=>q && !q.own);
+    const on=proud.length?putSign(sink,new Face(e),who,proud,{h:tall,seed,min:.3}):null;
+    if (!on) putSign(sink,face,who,flush,{h:primary?text:text*.85,seed,hang:skirt?null:{s:.5,y:floor+2.75,top:top-.2}});
   }
-  if (p.number && primary) lettering(sink,e.F,.36,floor+1.75,.2,p.number,readable(pal.wall,0),.62,.05);
 }
-
 /** Pick-up window, its shelf and roof, and a menu board round the corner. */
 export function driveWindow(sink,p,e,{floor,top,pal,tile,seed}) {
   const s=e.len*.36,y=floor+.95,T=sink.buf('bldgTrim');

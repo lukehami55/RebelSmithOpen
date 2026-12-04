@@ -5,7 +5,10 @@ import {hashPoint,rng,weighted} from '../../core/rng.js';
 import {planAccessible,planCorrals,planLamps,planLots} from './lots/plan.js';
 import {paintLot,paintMarks} from './lots/paint.js';
 import {paintJoints,paintWear} from './lots/wear.js';
+import {auditStalls} from './lots/audit.js';
+import {parkRigs,planRigs} from './lots/trucks.js';
 
+const PARK={house:2,rowhouse:2,townhouse:2,tripledecker:2,apartment:2,midrise:2,office:4,tower:4,school:4,civic:4,warehouse:4,retail:5,strip:5,bigbox:5,pad:5,mainstreet:5,hotel:5,church:5};
 const SHOP=/^(strip|retail|bigbox|pad|mainstreet|hotel|civic|church|school|office|apartment)$/;
 
 /** Plans one window. blocked(x,z) is true on through roads, buildings and water; paved(x,z) on lots. */
@@ -14,6 +17,8 @@ export function planParking(tile,network,blocked,paved) {
   const passengerPaving=terminals.length?(x,z)=>paved(x,z) && !terminals.some(q=>x>=q.box[0] && z>=q.box[1] &&
     x<=q.box[2] && z<=q.box[3] && insidePolygon(x,z,q)):paved;
   const plan=planLots(tile,network,blocked,passengerPaving);
+  // Rig rows where the lot serves trucks (lots/trucks.js), clear of the car rows already planned.
+  plan.stalls.push(...planRigs(tile,plan));
   const kinds=new Map((tile.buildingPlan?.buildings ?? []).map(b=>[b.id,b]));
   const doors=(tile.buildingPlan?.frontage ?? []).filter(f=>f.door && SHOP.test(f.kind)).map(f=>{
     const area=kinds.get(f.id)?.f?.area ?? 500;
@@ -26,6 +31,14 @@ export function planParking(tile,network,blocked,paved) {
   const big=(tile.buildingPlan?.buildings ?? []).filter(b=>b.kind==='bigbox'),retail=tile.vectors.zones.filter(z=>/retail/.test(z.kind));
   planCorrals(plan,(x,z)=>big.some(b=>Math.hypot((b.b.box[0]+b.b.box[2])/2-x,(b.b.box[1]+b.b.box[3])/2-z)<190) || retail.some(z0=>x>z0.box[0] && x<z0.box[2] && z>z0.box[1] && z<z0.box[3]));
   const lamps=planLamps(plan);
+  auditStalls(tile,plan.stalls);
+  // Who parks here, by what the lot serves: homes, work or shops.
+  const served=(tile.buildingPlan?.buildings ?? []).filter(b=>PARK[b.kind]).map(b=>({x:(b.b.box[0]+b.b.box[2])/2,z:(b.b.box[1]+b.b.box[3])/2,park:PARK[b.kind],r:Math.max(60,Math.sqrt(b.f?.area ?? 400)*2.2)}));
+  for (const p of plan.stalls) {
+    let best=null,d=Infinity;
+    for (const q of served) {const e=Math.hypot(q.x-p.x,q.z-p.z)/q.r;if (e<d) {d=e;best=q;}}
+    p.park=best && d<1.6?best.park:5;
+  }
   return {stalls:plan.stalls,islands:plan.islands,lamps,furniture:[...lotFurniture(plan),...plan.furniture],signs:plan.marks.signs,plan};
 }
 
@@ -39,15 +52,15 @@ function lotFurniture(plan) {
     if (p.kind==='corral') out.push({kind:'lot.corral',x:p.x,z:p.z,yaw:Math.atan2(p.fx,p.fz),variant:hashPoint(p.x,p.z,5)%3,solid:true});
     // Kerb stops where a row noses onto a walk or another surface at its own level.
     const [hx,hz]=head(p.depth/2+.7);
-    if (!p.kind?.startsWith('h') && p.kind!=='corral' && !plan.open(hx,hz) && hashPoint(Math.floor(p.x/48),Math.floor(p.z/48),9)%3===0) {const [x,z]=head(p.depth/2-.55);out.push({kind:'lot.stop',x,z,yaw});}
+    if (!p.kind?.startsWith('h') && p.kind!=='corral' && p.kind!=='rig' && !plan.open(hx,hz) && hashPoint(Math.floor(p.x/48),Math.floor(p.z/48),9)%3===0) {const [x,z]=head(p.depth/2-.55);out.push({kind:'lot.stop',x,z,yaw});}
   }
   return out;
 }
 
-/** Stalls a tile owns, nine numbers each, for tools/look: x,z,fx,fz,ux,uz,pitch,depth, 1 where it is a hatched aisle. */
+/** Stalls a tile owns, ten numbers each, for tools/look: x,z,fx,fz,ux,uz,pitch,depth, 1 where it is a hatched aisle, audit bits (lots/audit.js). */
 export function packStalls(stalls,[w,n,e,s]) {
   const out=[];
-  for (const p of stalls) if (p.x>=w && p.x<e && p.z>=n && p.z<s) out.push(p.x,p.z,p.fx,p.fz,p.ux,p.uz,p.pitch,p.depth,p.kind==='hatch' || p.kind==='corral'?1:0);
+  for (const p of stalls) if (p.x>=w && p.x<e && p.z>=n && p.z<s) out.push(p.x,p.z,p.fx,p.fz,p.ux,p.uz,p.pitch,p.depth,p.kind==='hatch' || p.kind==='corral'?1:0,p.audit ?? 0);
   return Float32Array.from(out);
 }
 
@@ -57,8 +70,19 @@ export function paintStalls(paint,parking,tile) {
   const inCourt=(x,z)=>box.some(([ring])=>insidePolygon(x,z,{outer:ring,holes:[]}));
   paintWear(paint,plan,paint.bounds,inCourt);
   if (tile) paintJoints(paint,tile.drivePlan?.drives ?? [],courts,(x,z)=>tile.surfaceAt(x,z)==='driveway',plan?.open ?? (()=>false));
-  paintLot(paint,parking.stalls);
+  paintLot(paint,parking.stalls,tile?lineStyle(tile):undefined);
   paintMarks(paint,plan?.marks);
+}
+
+/** One way of painting lines per lot: most single lines, about one in five hairpins. Decided by the mapped lot, else by the aisle. */
+export function lineStyle(tile) {
+  const lots=tile.vectors.parking ?? [],memo=new Map(),hash=t=>{let h=2166136261;for (let i=0;i<t.length;i++) h=Math.imul(h^t.charCodeAt(i),16777619);return (h>>>0)%100;};
+  return p=>{
+    const lot=lots.find(q=>p.x>q.box[0] && p.x<q.box[2] && p.z>q.box[1] && p.z<q.box[3] && insidePolygon(p.x,p.z,q)),id=lot?.id ?? p.row?.aisle;
+    if (id==null) return 'single';
+    if (!memo.has(id)) memo.set(id,hash(String(id))<20?'hairpin':'single');
+    return memo.get(id);
+  };
 }
 
 const PAINTS=[[[.78,.78,.77],22],[[.02,.02,.022],20],[[.2,.205,.21],15],[[.42,.43,.44],14],[[.04,.09,.2],8],[[.25,.02,.02],7],[[.07,.09,.07],3],[[.3,.24,.16],3],[[.02,.12,.2],4]];
@@ -119,13 +143,16 @@ export function parkCars(stalls,bounds,height,occupancy) {
   for (const p of stalls) {
     if (p.x<bounds[0] || p.x>=bounds[2] || p.z<bounds[1] || p.z>=bounds[3]) continue;
     const random=rng(hashPoint(p.x,p.z,21));
-    if (p.kind==='hatch' || p.kind==='corral' || p.kind==='accessible' && random()>.35) continue;
+    if (p.kind==='hatch' || p.kind==='corral' || p.kind==='rig' || p.kind==='accessible' && random()>.35) continue;
     if (p.occupied==null || p.occupancy!=null?random()>(p.occupancy ?? occupancy):random()>(p.occupied?.96:.05)) continue;
     const nose=p.curb || random()<.72?1:-1,f=(random()-.5)*.5,r=(random()-.5)*(p.curb?.12:.24);
     const x=p.x+p.fx*f-p.fz*r,z=p.z+p.fz*f+p.fx*r,y=height(x,z);
     const slope=Math.atan2(height(x+p.fx*nose*1.35,z+p.fz*nose*1.35)-height(x-p.fx*nose*1.35,z-p.fz*nose*1.35),2.7);
-    data.push(x,y,z,Math.atan2(p.fx*nose,p.fz*nose)+(random()-.5)*.03,1,1,1,weighted(random,BODIES),...weighted(random,PAINTS),-slope);
+    // Whose car (fleet.js HERE): the hour decides which of them are there.
+    data.push(x,y,z,Math.atan2(p.fx*nose,p.fz*nose)+(random()-.5)*.03,1,p.park ?? ('curb' in p?3:p.occupancy!=null?2:1),1,weighted(random,BODIES),...weighted(random,PAINTS),-slope);
     colliders.push({type:'prism',kind:'car',y0:y-.2,y1:y+1.5,ring:[[-2.2,-.88],[2.2,-.88],[2.2,.88],[-2.2,.88]].map(([a,b])=>[x+p.fx*a-p.fz*b,z+p.fz*a+p.fx*b])});
   }
+  const rigs=parkRigs(stalls,bounds,height);
+  data.push(...rigs.data);colliders.push(...rigs.colliders);
   return {instances:data.length?[{kind:'car.parked',count:data.length/12,data:new Float32Array(data)}]:[],colliders};
 }

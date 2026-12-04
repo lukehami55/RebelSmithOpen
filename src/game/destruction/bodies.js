@@ -78,7 +78,34 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
     if (o.sink) m.elements[13]-=o.sink;
     write(o,m);
   }
+  /** A piece at rest is solid: an upright box about where it lies, among its tile's bodies, gone again when it moves. */
+  function body(o) {
+    unbody(o);
+    if (o.mode!=='free' || Math.max(o.half.x,o.half.y,o.half.z)<.16) return;
+    const tile=world.source.tileAt?.(o.p.x,o.p.z);
+    if (!tile?.colliders) return;
+    let ux=1,uz=0,best=0,y0=Infinity,y1=-Infinity;
+    for (let k=0;k<3;k++) {a.set(k===0?1:0,k===1?1:0,k===2?1:0).applyQuaternion(o.q);const h=Math.hypot(a.x,a.z)*o.half.getComponent(k);if (h>best) {best=h;const l=Math.hypot(a.x,a.z) || 1;ux=a.x/l;uz=a.z/l;}}
+    let u0=Infinity,u1=-Infinity,v0=Infinity,v1=-Infinity;
+    for (let k=0;k<8;k++) {
+      c.set((k&1?1:-1)*o.half.x,(k&2?1:-1)*o.half.y,(k&4?1:-1)*o.half.z).applyQuaternion(o.q);
+      const u=c.x*ux+c.z*uz,v=-c.x*uz+c.z*ux;
+      u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v);y0=Math.min(y0,c.y);y1=Math.max(y1,c.y);
+    }
+    if (y1-y0<.06) return;
+    const at=(u,v)=>[o.p.x+u*ux-v*uz,o.p.z+u*uz+v*ux],shape={type:'prism',ring:[at(u0,v0),at(u1,v0),at(u1,v1),at(u0,v1)],y0:o.p.y+y0-.15,y1:o.p.y+y1,kind:'rubble',id:'piece:'+o.id,material:o.matter,loose:true};
+    tile.colliders.push(shape);tile.grid=null;
+    o.solid={shape,tile};
+  }
+  function unbody(o) {
+    if (!o.solid) return;
+    const {shape,tile}=o.solid,i=tile.colliders.indexOf(shape);
+    shape.gone=true;
+    if (i>=0) {tile.colliders.splice(i,1);tile.grid=null;}
+    o.solid=null;
+  }
   function remove(o) {
+    unbody(o);
     m.makeScale(0,0,0);write(o,m);
     o.pool.free.push(o.slot);
     const i=list.indexOf(o),j=awake.indexOf(o);
@@ -170,12 +197,13 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
   }
   function settle(o) {
     o.rest=true;o.v.set(0,0,0);o.w.set(0,0,0);
-    if (o.mode==='free') heap?.add(o.p.x,o.p.z,o.half.x*o.half.y*o.half.z*1.6);
+    if (o.mode==='free' && heap) {const v=o.half.x*o.half.y*o.half.z*1.6;heap.add(o.p.x,o.p.z,v);o.heaped=[o.p.x,o.p.z,v];}
+    body(o);
     o.onRest?.(o);onDirty();
   }
   const plane={x:0,y:0,z:0,nx:0,ny:1,nz:0};
   function floorUnder(o) {
-    const g=world.groundAt(o.p.x,o.p.z,o.p.y+1.2),y=g?g.y:world.floorAt?.(o.p.x,o.p.z,o.p.y+1.2)?.y ?? o.p.y-1;
+    const g=(world.bareGroundAt ?? world.groundAt)(o.p.x,o.p.z,o.p.y+1.2),y=g?g.y:world.floorAt?.(o.p.x,o.p.z,o.p.y+1.2)?.y ?? o.p.y-1;
     const h=o.grounded?o.heapY ?? 0:heap?.depth(o.p.x,o.p.z) ?? 0;
     o.heapY=h;
     Object.assign(plane,{x:o.p.x,y:y+h*.8,z:o.p.z,nx:g?.nx ?? 0,ny:g?.ny ?? 1,nz:g?.nz ?? 0,water:world.waterAt?.(o.p.x,o.p.z)});
@@ -267,14 +295,33 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
     if (!(f.water && o.p.y<f.water.y+.3 && /wood|plastic|rubber|leaf|cloth/.test(o.matter))) {o.p.x-=f.nx*(gap+.015);o.p.y-=f.ny*(gap+.015);o.p.z-=f.nz*(gap+.015);}
     settle(o);
   }
+  /** One stand-in for each look a loose piece can have, so that none is compiled while it falls. */
+  function warmers() {
+    const out=[],seen=new Set(),g=new THREE.BufferGeometry();
+    for (const [name,size] of [['position',3],['normal',3],['uv',2]]) g.setAttribute(name,new THREE.BufferAttribute(new Float32Array(9*size),size));
+    g.setAttribute('aVariant',new THREE.InstancedBufferAttribute(new Float32Array(2),2));
+    for (const proto of Object.values(world.source.instancer?.prototypes ?? {})) for (const part of proto.parts ?? [proto]) {
+      if (!part?.material || !part.geometry || proto.wire) continue;
+      const key=part.material.uuid+(part.castShadow?'c':'');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const mesh=new THREE.InstancedMesh(g,part.material,1);
+      mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(3).fill(1),3);
+      Object.assign(mesh,{frustumCulled:false,castShadow:Boolean(part.castShadow),receiveShadow:true});
+      out.push(mesh);
+    }
+    return out;
+  }
   return {
-    loosen,pools,remove,
+    loosen,pools,remove,warmers,
     get list() {return list;},
     get awake() {return awake.length;},
     /** Those at rest near a point that a fire or a blast can reach. */
     near(x,z,r) {return list.filter(o=>Math.hypot(o.p.x-x,o.p.z-z)<r);},
     wake(o,vx,vy,vz) {
       if (o.mode!=='free') return;
+      if (o.heaped) {heap?.take(...o.heaped);o.heaped=null;}
+      unbody(o);
       if (o.rest) {o.rest=false;awake.push(o);}
       o.age=0;o.calm=0;o.grounded=false;
       o.v.set(vx,vy,vz);o.w.set(vz,vx*.4,-vx).multiplyScalar(.6/(.4+o.half.length()));
@@ -296,6 +343,7 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
       }
     },
     reset() {
+      for (const o of list) unbody(o);
       list.length=awake.length=0;
       for (const pool of pools.values()) {pool.free.length=0;pool.count=0;for (const mesh of pool.meshes) mesh.count=0;}
     },

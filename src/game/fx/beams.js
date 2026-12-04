@@ -30,7 +30,7 @@ export function createBeams(scene) {
         if (d>REACH || !(v.head>.02)) continue;
         const near=clamp((REACH-d)/60,0,1),fx=Math.sin(v.yaw),fz=Math.cos(v.yaw);
         // The road, and whatever stands ahead up to the height of a van, is lit through the light field.
-        env.beams.push({x:v.x+fx*(v.front-.5),y:v.y+2.6,z:v.z+fz*(v.front-.5),ux:fx,uz:fz,reach:42,rgb:COLD,k:1.7*v.head*near});
+        env.beams.push({x:v.x+fx*(v.front-.5),y:v.y+2.6,z:v.z+fz*(v.front-.5),ux:fx,uz:fz,reach:42,rgb:COLD,k:1.7*v.head*near,high:2.6});
         const c=Math.cos(v.yaw),sn=Math.sin(v.yaw);
         for (const side of [1,-1]) {
           const lx=side*v.width*.36;

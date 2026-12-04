@@ -1,6 +1,6 @@
 // Golf and disc golf prototypes, true size. Signs and carts look along +z.
 import * as THREE from 'three';
-import {Model,METAL,PLASTIC,WOOD,CLOTH,STONE,MATTE} from '../recreation/model.js';
+import {Model,METAL,PLASTIC,WOOD,CLOTH,STONE,MATTE,FLAG} from '../recreation/model.js';
 
 const WHITE={c:'#e9e8e2',m:PLASTIC},DARK={c:'#232629',m:METAL},GALV={c:'#a5abae',m:METAL},WOODEN={c:'#6f5238',m:WOOD},GREEN={c:'#1f4a33',m:METAL},RUBBER={c:'#1a1b1d',m:MATTE},SEAT={c:'#d9d3c4',m:CLOTH},YELLOW={c:'#e8bd1a',m:PLASTIC};
 const FLIGHT=[50,75,100,125,150,175,200,250];
@@ -30,7 +30,7 @@ const pieces={
   ballWasher(m) {m.post(0,0,0,.72,.035,GREEN,8);m.box(.17,.3,.15,0,.86,0,GREEN);m.ball(0,1.06,0,.045,{c:'#b3271f',m:PLASTIC},8,5);m.post(0,1.0,0,.05,.012,GALV,5);m.box(.12,.02,.2,0,.6,.06,GREEN);},
   yardPost(m) {m.post(0,0,0,1.15,.045,WHITE,9);for (const y of [.45,.75]) m.post(0,y,0,.14,.048,{s:6,m:PLASTIC},9);m.ball(0,1.15,0,.045,WHITE,8,4);},
   rake(m) {m.bar([-.85,.03,0],[.85,.03,0],.013,{c:'#b89a62',m:WOOD},5);m.box(.04,.03,.55,.86,.03,0,GREEN);for (let k=-3;k<=3;k++) m.box(.02,.05,.012,.88,.0,k*.085,GREEN);},
-  puttFlag(m) {m.post(0,0,0,.62,.009,{c:'#e9e6da',m:PLASTIC},5);m.plate([[0,.6],[.16,.55],[0,.5]],.004,0,0,0,{s:6,m:CLOTH});},
+  puttFlag(m) {m.post(0,0,0,.62,.009,{c:'#e9e6da',m:PLASTIC},5);m.plate([[0,.6],[.16,.55],[0,.5]],.004,0,0,0,{s:6,m:FLAG});},
   bagStand(m) {for (const s of [-1,1]) m.bar([s*.22,0,.16],[s*.1,.85,0],.014,DARK,5);m.bar([0,0,-.3],[0,.85,0],.014,DARK,5);m.box(.4,.03,.03,0,.85,0,DARK);m.box(.3,.26,.24,.55,.13,0,{c:'#2c5a3c',m:PLASTIC});},
   cart(m) {
     const BODY={c:'#d3d5cc',m:PLASTIC},roof={c:'#e4e0d2',m:PLASTIC};

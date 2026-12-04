@@ -1,17 +1,19 @@
 // Curb ramps where a crossing is painted, with the tactile pad a walker meets before the roadway.
 import {pointAt} from '../../core/line.js';
+import {crossingOf} from '../streetscape/crossings.js';
 import {circle} from '../ground/clip.js';
 
 const PAD=[.62,.41,.06],REACH=3.4;
 
 /** [{x,z,dx,dz}]: the foot of each ramp at the curb, facing out over the crossing. */
-export function rampsOf(controls) {
+export function rampsOf(controls,crossings=[]) {
   const out=[];
   for (const {arms} of controls.values()) for (const arm of arms) {
     const {edge}=arm;
     if (!arm.crosswalk || arm.inner || !edge.curbed || edge.bridge) continue;
-    const p=pointAt(arm.out?edge.points:edge.points.toReversed(),Math.min(edge.length,arm.trim+2.5));
-    for (const side of [-1,1]) out.push({x:p.x-p.dz*side*edge.half,z:p.z+p.dx*side*edge.half,dx:p.dz*side,dz:-p.dx*side});
+    // At both kerbs of the line the crosswalk is painted on (streetscape/crossings.js).
+    const c=crossingOf(arm,crossings);
+    for (const [side,reach] of [[-1,c.left],[1,c.right]]) out.push({x:c.x-c.dz*side*reach,z:c.z+c.dx*side*reach,dx:c.dz*side,dz:-c.dx*side});
   }
   return out;
 }

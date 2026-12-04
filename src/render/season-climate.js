@@ -1,0 +1,137 @@
+// The year at a place, from its latitude, longitude and height alone: warmth by season, the snow that gathers and melts by
+// degree days, how long leaves hang, how thick ice grows. Pure; everything is a smooth function of the day.
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),ramp=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
+const DAYS=365,SIGMA=4.6; // how far single days stray from the mean of their date
+const normal=x=>Math.exp(-x*x/2)/2.5066,below=x=>{const t=1/(1+.2316419*Math.abs(x)),p=normal(x)*t*(.31938153+t*(-.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));return x>0?1-p:p;};
+/** Mean of max(0,T-base) over days of mean t. */
+export const degrees=(t,base=0,sigma=SIGMA)=>{const q=(t-base)/sigma;return sigma*(normal(q)+q*below(q));};
+
+const pacificCoast=lat=>lat>40.4?-124.1:lat>34.5?-120.6-(lat-34.5)*.6:-117.3-(lat-32.5)*1.6;
+const atlanticCoast=lat=>lat>41?-70.2+(lat-41)*.6:lat>35?-75.6+(lat-35)*.9:lat>30.5?-81.2+(lat-30.5)*1.2:-80.1;
+/** {mean,swing,late (days the warmest day comes after the solstice),rain (mm of water a day in winter)} at a height in metres. */
+export function climateOf(lat,lon,height=0) {
+  const k=Math.cos(lat*Math.PI/180),west=Math.max(0,(lon-pacificCoast(lat))*k),east=Math.max(0,(atlanticCoast(lat)-lon)*k);
+  const sea=Math.exp(-((west/3)**1.8)),salt=Math.exp(-((east/1.5)**1.4));
+  // Dry basins and the desert run warmer than their height would have it; the high ranges' own cold is in the lapse.
+  const basin=ramp(0,3,west)*ramp(-102,-106,lon),desert=basin*ramp(37,33.6,lat),north=ramp(40.5,44,lat);
+  const inland=25.4-.8*(lat-25.6)-.22*Math.max(0,lat-43),coast=17.2-.45*(lat-34);
+  const mean=inland*(1-sea)+coast*sea+basin*2.6+desert*2.6*(1-ramp(900,2100,height)*1.4)-salt*north*2-height*(.0044+.0012*ramp(1500,2800,height));
+  const swing=(4.9+Math.max(0,lat-25.4)*.62-salt*(.6+2.6*ramp(30,40,lat))+desert*1.5-Math.min(2.6,height*.0008))*(1-sea)+(3.4+Math.max(0,lat-33)*.21)*sea;
+  return {lat,lon,height,mean,swing:Math.max(2.2,swing),late:30+sea*18+salt*6,rain:(1.15+.95*ramp(-96,-84,lon)+.8*salt+3.2*sea*ramp(34,44,lat)-.4*basin)*(1+1.1*ramp(1500,3000,height)*basin)};
+}
+/** Mean temperature of a day (0 = 1 January). */
+export const warmth=(c,day)=>c.mean+c.swing*Math.cos((day-172-c.late)/DAYS*2*Math.PI);
+export const declination=phase=>23.44*Math.sin(2*Math.PI*(phase*DAYS-80)/DAYS)*Math.PI/180;
+/** Hours the sun is up. */
+export function dayLength(lat,phase) {
+  const phi=lat*Math.PI/180;
+  return 24/Math.PI*Math.acos(clamp(-Math.tan(phi)*Math.tan(declination(phase)),-1,1));
+}
+
+const COVERED=5.5,STEP=500,LOW=-1500,LEVELS=17;
+// A season comes over weeks, not in the night a mean crosses zero.
+function soft(a,reach) {
+  const out=new Float32Array(DAYS),g=[];
+  let sum=0;
+  for (let j=-reach;j<=reach;j+=3) {const v=Math.exp(-j*j*3.1/(reach*reach));g.push(v);sum+=v;}
+  for (let i=0;i<DAYS;i++) {let v=0;for (let k=0;k<g.length;k++) v+=a[(i-reach+k*3+DAYS)%DAYS]*g[k];out[i]=v/sum;}
+  return out;
+}
+/** What a year leaves on the ground: {swe: millimetres of water, cover: share of the ground that is white}, by day. */
+function pack(c) {
+  const swe=new Float32Array(DAYS),raw=new Float32Array(DAYS);
+  let lies=0;
+  // Two years are run so that the first days know the last.
+  for (let i=0;i<DAYS*2;i++) {
+    const t=warmth(c,i%DAYS),falls=c.rain*below((1.6-t)/SIGMA),melts=2.5*degrees(t,1.2,4);
+    lies=Math.max(0,lies+falls-melts);
+    swe[i%DAYS]=lies;
+    // Where nothing lasts, as much of it is white as days find it so.
+    raw[i%DAYS]=Math.max(1-Math.exp(-lies/COVERED),falls/(falls+melts*.62+.02)*ramp(.15,.5,falls)*.8);
+  }
+  return {swe,cover:soft(raw,30)};
+}
+/** Log odds of white ground -> how much of it lies, as the shaders have it (season-shade.js). */
+export const lying=odds=>ramp(.04,.93,1/(1+Math.exp(-odds))),SHED=130;
+const logit=s=>{const q=clamp(s,.0025,.9975);return Math.log(q/(1-q));};
+
+/** Everything about a place that a season needs, worked out once: at(phase) -> its state. */
+export function yearOf(lat,lon,height=0) {
+  const here=climateOf(lat,lon,height),snows=[],ring=d=>((d%DAYS)+DAYS)%DAYS,MID=196;
+  for (let k=0;k<LEVELS;k++) snows.push(pack(climateOf(lat,lon,height+LOW+k*STEP)).cover);
+  const own=pack(here),hard=new Float32Array(DAYS),frozen=new Float32Array(DAYS),warm=new Float32Array(DAYS),chill=new Float32Array(DAYS);
+  // Ice by Stefan's rule, melted from above; leaves by warmth since midwinter and cool, short days since midsummer.
+  let frost=0,w=0,q=0;
+  for (let i=0;i<DAYS*2;i++) {
+    const t=warmth(here,i%DAYS);
+    frost=Math.max(0,frost+Math.max(-9,-t-.6)*(t<0?1:2.3));
+    hard[i%DAYS]=.022*Math.sqrt(frost);frozen[i%DAYS]=ramp(.015,.16,hard[i%DAYS]);
+  }
+  const thick=soft(hard,18),ice=soft(frozen,21);
+  // Lawns: cool-season grass browns after weeks of hard cold and greens as the ground warms; where summers are hot and winters
+  // mild (warm-season grass) it browns once nights frost and greens late in spring. Mild wet winters keep a lawn green.
+  const south=ramp(0,6,here.mean-here.swing)*ramp(23,26.5,here.mean+here.swing),brown=new Float32Array(DAYS);
+  let cool=0,hot=0;
+  for (let i=0;i<DAYS*2;i++) {
+    const t=warmth(here,i%DAYS);
+    cool=clamp(cool+.1*ramp(1.5,-3,t)-.06*ramp(3.5,8,t));hot=clamp(hot+.1*ramp(13,8,t)-.05*ramp(15,19,t));
+    brown[i%DAYS]=cool*(1-south)+hot*south;
+  }
+  const dormancy=soft(brown,15);
+  for (let i=0;i<DAYS;i++) {w+=degrees(warmth(here,i),5);warm[i]=w;}
+  // What counts as warm enough, or cool enough, is what the place is used to.
+  const short=clamp(w/1700,.22,1),usual=Math.min(20,here.mean+here.swing-1);
+  for (let n=0;n<DAYS;n++) {
+    const i=(MID+n)%DAYS,t=warmth(here,i);
+    if (n<250) q+=degrees(usual-t,0)*ramp(14,11.6,dayLength(lat,i/DAYS))*(1+.5*ramp(8,2,t));
+    chill[i]=q;
+  }
+  // Where winters are mild, trees keep most of their leaf and lawns their green.
+  const coldest=here.mean-here.swing,keep=ramp(8.5,14,coldest),mild=ramp(8,14,coldest),arid=ramp(-102,-105,lon)*ramp(-118.5,-116.5,lon)*ramp(37.5,36,lat)*(1-ramp(1600,2300,height));
+  const sample=(a,d)=>{const x=ring(d),i=Math.floor(x),f=x-i,b=a[(i+1)%DAYS];return i===MID-1 || i===DAYS-1 && a===warm?a[i]:a[i]*(1-f)+b*f;};
+  return {climate:here,coldest,keep,mild,
+    at(phase) {
+      const d=ring(phase*DAYS),t=warmth(here,d),swe=sample(own.swe,d),cover=sample(own.cover,d);
+      const late=d>=MID,grown=sample(warm,d)/short,down=sample(chill,d),grow=(a,b)=>late?0:ramp(a,b,grown);
+      const leaf=1-ramp(270,500,down)*(1-grow(170,430))*(1-keep);
+      const autumn=ramp(75,255,down)*(1-grow(45,175))*(1-mild*.8)*(1-arid*.4);
+      const bloom=grow(90,240)*(late?0:1-grow(280,500))*(1-keep*.85)*(1-arid*.5);
+      const litter=ramp(120,420,down)*(1-.3*ramp(500,1100,down))*(1-grow(0,150))*(1-keep)*(1-arid*.6);
+      // The height at which half the ground is white, and how fast that changes with height.
+      const s=k=>sample(snows[k],d);
+      let line=height+LOW+(LEVELS-1)*STEP;
+      for (let k=1;k<LEVELS;k++) if (s(k)>.5) {const a=s(k-1);line=height+LOW+(k-1+clamp((.5-a)/Math.max(1e-4,s(k)-a)))*STEP;break;}
+      const gap=line-height,base=logit(cover),high=Math.max(line,height+500);
+      // The odds of snow change evenly with height near here, and jump at the snow line where that is a mountain away.
+      const slope=clamp(-base*gap/(gap*gap+3600)+.004*3600/(gap*gap+3600),0,.02)*(1-ramp(300,900,Math.abs(gap)));
+      const snow=lying(base),depth=sample(thick,d),dormant=sample(dormancy,d);
+      return {phase,day:d,tempC:t,snow,snowDepth:swe*.0042+snow*.04,snowBase:base,snowSlope:slope,snowLine:high,autumn,leaf,bloom,litter,dormant,
+        hills:lying(Math.max(base+slope*300,(height+(lon<-102?2000:400)-high)/SHED)),ice:sample(ice,d),iceDepth:depth,
+        // Meltwater: some snow about and a day above freezing.
+        wet:ramp(.01,.9,snow)*(.1+.9*ramp(-9,2,t)),cold:ramp(3,-2,t)};
+    }};
+}
+
+export const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const STARTS=[0,31,59,90,120,151,181,212,243,273,304,334,365];
+export function monthOf(phase) {
+  const d=((phase%1)+1)%1*DAYS;
+  let m=0;
+  while (m<11 && STARTS[m+1]<=d) m++;
+  return {index:m,name:MONTHS[m],day:Math.floor(d-STARTS[m])+1};
+}
+/** What people call it. */
+export function nameOf(phase) {
+  const d=((phase%1)+1)%1*DAYS;
+  return d<35?'Midwinter':d<60?'Late winter':d<91?'Early spring':d<121?'Spring':d<152?'Late spring':d<181?'Early summer':d<213?'Midsummer':d<244?'Late summer':d<273?'Early autumn':d<304?'Autumn':d<335?'Late autumn':d<355?'Early winter':'Midwinter';
+}
+const WORDS={winter:.055,spring:.345,summer:.54,autumn:.78,fall:.78};
+/** '0.3', 'oct', 'October', 'winter' -> phase, or null. */
+export function phaseOf(text) {
+  if (text===null || text===undefined || text==='') return null;
+  const word=String(text).toLowerCase(),n=Number(word);
+  if (Number.isFinite(n)) return ((n%1)+1)%1;
+  if (word in WORDS) return WORDS[word];
+  const m=MONTHS.findIndex(name=>name.toLowerCase().startsWith(word.slice(0,3)));
+  return m<0?null:(STARTS[m]+15)/DAYS;
+}

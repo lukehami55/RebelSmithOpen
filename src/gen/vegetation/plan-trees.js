@@ -14,7 +14,7 @@ const PURPLE=new Set(['maple','redmaple','pear','crabapple','cherry']);
 /** [{piece:'tree', x,z,yaw,seed, species,form,finish, height,radius,scaleY,scaleXZ, source,wooded}] */
 export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near();
-  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1})=>{
+  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0})=>{
     const random=rng(hashPoint(x,z,11));
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
     const wide=Math.min(3.2,.9+radius*.3),at=site.settle(x,z,reach,.85,wide,'tree') ?? site.settle(x,z,reach,.6,1.3,'tree');
@@ -29,7 +29,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     // Wet ground carries willow, alder and reed, seldom spruce.
     if (conifer!=null && marsh.some(p=>within(p,x,z))) conifer*=.35;
     if (cramped && !height) {radius=Math.min(radius,source==='photo'?Math.max(2.7,radius*.86):2.7);conifer=conifer==null?.2:conifer*.6;}
-    species??=chooseSpecies(palette,{conifer,wooded,radius,random});
+    species??=chooseSpecies(palette,{conifer,wooded,radius,slim,random});
     // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';
     if (finish==='blue' && !managed) finish='mid';

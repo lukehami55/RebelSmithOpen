@@ -1,6 +1,6 @@
 // Palms, saguaro and the small plants.
 import {rng} from '../../core/rng.js';
-import {Shape,add,clamp,cross,jitter,lerp,norm,smooth} from './shape.js';
+import {Shape,add,clamp,cross,jitter,lerp,norm,smooth,stratum} from './shape.js';
 import {LAYER} from './layers.js';
 
 function palmTrunk(shape,spec,sides,rows) {
@@ -46,7 +46,8 @@ export function fanPalm(spec,detail) {
     const t=(k+.5)/n,a=k*2.39996,rise=1.35-2.55*t**.85,l=R*(1+.22*random())*(1-.1*t),dir=norm([Math.cos(a)*Math.cos(rise),Math.sin(rise),Math.sin(a)*Math.cos(rise)]);
     const right=norm(add(norm(cross(dir,[0,1,.01])),[0,(random()-.5)*.9,0])),dead=t>.84;
     const shade=q=>({normal:norm([(q[0]-top[0])/R,(q[1]-top[1])/R*.6+.5,(q[2]-top[2])/R]),ao:dead?.46:(.42+.58*smooth(.2,.85,Math.hypot(q[0]-top[0],q[1]-top[1],q[2]-top[2])/R))*(1-.2*t)});
-    shape.card(add(top,[0,R*.25*(1-t),0]),dir,right,l,l*.8*wide,LAYER.fan,shade,{segments:detail===2?3:detail?2:1,bend:.2+.3*t,flex:.3+.3*random()});
+    // A fan is stiff: seen edge-on it is a blade, not nothing (no thinning as it turns).
+    shape.card(add(top,[0,R*.25*(1-t),0]),dir,right,l,l*.8*wide,LAYER.fan,shade,{segments:detail===2?3:detail?2:1,bend:.2+.3*t,flex:.3+.3*random(),strip:true});
   }
   return shape.arrays();
 }
@@ -72,9 +73,11 @@ export function bush({rx,ry,rz,y,seed,layer,size,box=0,stems=0,lumpy=0},cards) {
   };
   for (let k=0;k<stems;k++) {
     const a=k*2.4,e=[Math.cos(a)*rx*.5,y,Math.sin(a)*rz*.5];
+    shape.at=.5;
     shape.tube([[Math.cos(a)*.05,-.1,Math.sin(a)*.05],lerp([0,0,0],e,.6),e],[.028,.02,.01],3,LAYER.barkRough,{tile:.6,ao:()=>.5,flex:t=>.2*t});
   }
   for (let k=0;k<cards;k++) {
+    shape.at=stratum(k,.13);
     const v=1-2*(k+.5)/cards,a=k*2.39996,s=Math.sqrt(1-v*v);
     let d=[Math.cos(a)*s,v,Math.sin(a)*s];
     if (box) d=d.map(c=>Math.sign(c)*Math.abs(c)**(1-box*.62));
@@ -92,6 +95,7 @@ export function tuft({r,h,seed,layer,cards,lean=.35,wide=1,segments=2}) {
   const shape=new Shape(),random=rng(seed);
   const shade=q=>({normal:norm([q[0]/r*.5,.9,q[2]/r*.5]),ao:.42+.58*smooth(0,.6,q[1]/h)});
   for (let k=0;k<cards;k++) {
+    shape.at=stratum(k,.29);
     const a=k*2.39996,o=r*.35*Math.sqrt(k/cards),d=norm([Math.cos(a)*lean,1,Math.sin(a)*lean]);
     shape.card([Math.cos(a)*o,-.04,Math.sin(a)*o],d,norm([-Math.sin(a),(random()-.5)*.3,Math.cos(a)]),h*(.85+.3*random()),r*1.5*wide,LAYER[layer],shade,{segments,bend:.14,flex:.55});
   }
@@ -103,6 +107,7 @@ export function rosette({r,h,seed,blades,width,up=.2,stem=0}) {
   const shape=new Shape(),random=rng(seed);
   if (stem) shape.tube([[0,-.1,0],[0,stem,0]],[.12,.1],6,LAYER.barkPalm,{tile:.5});
   for (let k=0;k<blades;k++) {
+    shape.at=stratum(k,.41)*.8;
     const t=(k+.5)/blades,a=k*2.39996,rise=up+1.2*(1-t),d=norm([Math.cos(a)*Math.cos(rise),Math.sin(rise),Math.sin(a)*Math.cos(rise)]);
     const shade=q=>({normal:norm([q[0]/r*.7,.8,q[2]/r*.7]),ao:.5+.5*smooth(.05,.7,Math.hypot(q[0],q[1]-stem,q[2])/r)});
     shape.card([0,stem+.02,0],d,[-Math.sin(a),0,Math.cos(a)],Math.max(r,h)*(.85+.25*random()),width,LAYER.blade,shade,{segments:2,bend:-.1+.22*t,flex:.1,leaf:.4});

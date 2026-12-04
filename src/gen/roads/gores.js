@@ -52,25 +52,54 @@ export function alignGores(nodes) {
   }
 }
 
-/** Widening strips: [{edge, ring}] along the narrower of two stretches that continue one another. */
-export function tapers(nodes) {
-  const out=[];
+/** Where a stretch widens toward a wider one it continues: edge.taperA / taperB = {reach, lo, hi} (offsets right of the edge's own
+ *  direction of its pavement edges at the joint, easing to its own over reach). A stretch a run has moved (runs.js) widens on the
+ *  side its new lane opens. */
+export function planTapers(nodes) {
   for (const node of nodes.values()) {
     const list=node.edges.filter(({edge})=>edge.rank>=4 && !edge.link);
     if (list.some(q=>q.edge.roundabout || q.edge.roundApproach) || list.length<2 || list.length>3 || list.length===3 && !node.gore) continue;
-    const [a,b]=list.map(q=>({...q,dir:bearing(q.edge.points,q.out)})),gap=a.edge.half-b.edge.half;
-    if (Math.abs(gap)<.3 || a.edge.oneway!==b.edge.oneway || a.dir[0]*b.dir[0]+a.dir[1]*b.dir[1]>-.85) continue;
-    const thin=gap>0?b:a,wide=gap>0?a:b,edge=thin.edge;
+    const [a,b]=list.map(q=>({...q,dir:bearing(q.edge.points,q.out)}));
+    if (a.edge.oneway!==b.edge.oneway || a.dir[0]*b.dir[0]+a.dir[1]*b.dir[1]>-.85) continue;
+    const thin=a.edge.half<b.edge.half || a.edge.half===b.edge.half && a.edge.id<b.edge.id?a:b,wide=thin===a?b:a,edge=thin.edge;
     // Pavement on the ground widens toward a wider deck; a deck keeps its own width.
     if (edge.bridge) continue;
-    const reach=Math.min(edge.length*.8,8+Math.abs(gap)*12),line=slice(thin.out?edge.points:edge.points.toReversed(),0,reach);
-    if (line.length<2) continue;
-    const left=[],right=[];
-    for (const p of samples(line,3)) {
-      const t=p.s/reach,h=wide.edge.half+(edge.half-wide.edge.half)*t*t*(3-2*t);
-      left.push([p.x+p.dz*h,p.z-p.dx*h]);right.push([p.x-p.dz*h,p.z+p.dx*h]);
+    const line0=thin.out?edge.points:edge.points.toReversed(),start=pointAt(line0,0);
+    const end=wide.out?wide.edge.points[0]:wide.edge.points.at(-1),d=(end[0]-start.x)*-start.dz+(end[1]-start.z)*start.dx;
+    const lo0=d-wide.edge.half,hi0=d+wide.edge.half,change=Math.max(Math.abs(lo0+edge.half),Math.abs(hi0-edge.half));
+    if (change<.3) continue;
+    const reach=Math.min(edge.length*.8,edge.freeway?30+change*30:8+change*12);
+    // In the edge's own direction: seen from its far end the sides change places.
+    edge[thin.out?'taperA':'taperB']=thin.out?{reach,lo:lo0,hi:hi0}:{reach,lo:-hi0,hi:-lo0};
+  }
+}
+/** [left, right] half-widths of an edge's pavement s metres along it. */
+export function sidesAt(edge,s) {
+  let lo=-edge.half,hi=edge.half;
+  for (const [t,d] of [[edge.taperA,s],[edge.taperB,edge.length-s]]) {
+    if (!t || d>=t.reach) continue;
+    const u=Math.max(0,d)/t.reach,k=1-u*u*(3-2*u);
+    lo+=(t.lo+edge.half)*k;hi+=(t.hi-edge.half)*k;
+  }
+  return [-lo,hi];
+}
+/** Widening strips: [{edge, ring}] along the narrower of two stretches that continue one another. */
+export function tapers(nodes) {
+  const out=[],seen=new Set();
+  for (const node of nodes.values()) for (const {edge} of node.edges) {
+    if (seen.has(edge) || !edge.taperA && !edge.taperB) continue;
+    seen.add(edge);
+    for (const [t,end] of [[edge.taperA,'a'],[edge.taperB,'b']]) {
+      if (!t) continue;
+      const line=end==='a'?slice(edge.points,0,t.reach):slice(edge.points,Math.max(0,edge.length-t.reach),edge.length),from=end==='a'?0:Math.max(0,edge.length-t.reach);
+      if (line.length<2) continue;
+      const left=[],right=[];
+      for (const p of samples(line,3)) {
+        const [l,r]=sidesAt(edge,from+p.s);
+        left.push([p.x+p.dz*l,p.z-p.dx*l]);right.push([p.x-p.dz*r,p.z+p.dx*r]);
+      }
+      out.push({edge,ring:[...left,...right.reverse()]});
     }
-    out.push({edge,ring:[...left,...right.reverse()]});
   }
   return out;
 }

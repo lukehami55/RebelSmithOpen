@@ -1,8 +1,9 @@
 // Is there water here, how deep, and which way does it run? Reads the lattice the
 // water kit leaves in tile.meta.waterBodies and the solid bed beneath it.
 //   const query=createWaterQuery(world);      world: {tileAt(x,z), groundAt(x,z,yHint)}
-//   query.waterAt(x,z) -> {y, depth, kind, flowX, flowZ, pool} | null
+//   query.waterAt(x,z) -> {y, depth, kind, flowX, flowZ, pool, ice (metres)} | null
 import {insideRing} from '../gen/recreation/geometry.js';
+import {iceAt} from '../render/season.js';
 
 const EDGE=1.6,DRY=.015;
 
@@ -43,7 +44,9 @@ export function createWaterQuery(world) {
       // The bed, not a dock or a bridge above it.
       const bed=world.groundAt(x,z,s.y-.5),depth=bed?s.y-bed.y:0;
       if (depth<DRY) return null;
-      return {y:s.y,depth,kind:s.kind,flowX:s.flowX,flowZ:s.flowZ,pool:false};
+      // Metres of ice, as the water shader draws it (render/season.js): stand on it from .05, drive from .2.
+      const ice=Math.max(0,iceAt(s.kind,-s.distance,depth)-Math.hypot(s.flowX,s.flowZ)*.3);
+      return {y:s.y,depth,kind:s.kind,flowX:s.flowX,flowZ:s.flowZ,pool:false,ice};
     },
   };
 }

@@ -11,6 +11,8 @@ import {planFurniture,planRecreation} from './plan.js';
 import {ridingMeshes} from './skate.js';
 import {mergePackets} from '../ground/mesh.js';
 import {assemble} from './assemble.js';
+import {rinkSheet} from './rink-build.js';
+import {mastsOf} from './aim.js';
 import {planeOf} from './grade.js';
 
 const cache=new WeakMap();
@@ -38,11 +40,14 @@ const size=g=>{const b=boundsOf(g.outer);return (b[2]-b[0])*(b[3]-b[1]);};
 export function generateRecreation(tile) {
   const plan=recreationPlan(tile),furniture=planFurniture(tile,plan),near=plan.recipes.filter(r=>touches(r,tile.bounds)).map(r=>offPavement(r,tile));
   // Where later kits must not plant: playing surfaces, mapped or found.
-  tile.playOutlines=plan.recipes.filter(r=>/field|golf|diamond|track/.test(r.kind)).flatMap(r=>[...(r.kind==='field' && r.outline?[r.outline]:[]),...r.regions.map(g=>({outer:g.outer,holes:g.holes ?? []}))])
+  tile.playOutlines=plan.recipes.filter(r=>/field|golf|diamond|track|rink/.test(r.kind)).flatMap(r=>[...(r.kind==='field' && r.outline?[r.outline]:[]),...r.regions.map(g=>({outer:g.outer,holes:g.holes ?? []}))])
     .concat(plan.recipes.filter(r=>r.kind==='disc').flatMap(r=>r.pieces.map(p=>({outer:circleRing(p.x,p.z,p.kind==='golf.discTee'?4.4:3.8,14),holes:[]})))).map(p=>({...p,box:boundsOf(p.outer)})).concat(tile.kitOutlines ?? []);
   const out=assemble([...near,furniture],tile);
   const riding=near.flatMap(r=>ridingMeshes(r,tile));
   if (riding.length) out.meshes.push(mergePackets(riding));
+  out.meshes.push(...near.map(r=>r.rink && rinkSheet(r.rink,tile)).filter(Boolean));
+  out.meta.masts=mastsOf([...near,furniture],tile,(x,z)=>x>=tile.bounds[0] && x<tile.bounds[2] && z>=tile.bounds[1] && z<tile.bounds[3]);
+  out.meta.rinks=near.filter(r=>r.rink?.ice).map(r=>({ring:r.rink.ring,y:tile.height(r.rink.x,r.rink.z)}));
   out.meta.observedLapLanes=near.flatMap(r=>r.pools ?? []).reduce((n,p)=>n+(p.observed?.count ?? 0),0);
   out.meta.bowls=near.reduce((n,r)=>n+(r.bowls?.length ?? 0),0);
   out.meta.pitches=auditPitches(tile,plan);

@@ -69,7 +69,10 @@ export function planWater(tile,ground={}) {
     return l<.5?y:tile.rawHeight(x+gx/l*Math.max(0,4.5-d),z+gz/l*Math.max(0,4.5-d));
   };
   // Dredged cuts are no deeper than a boat needs.
-  const deep=(x,z)=>{const c=kindAt(x,z),most=SHAPE[KINDS[c]].deep;return c===CODE.bay?Math.min(most,2.6+3.4*smooth(70,190,fetch(x,z))):most;};
+  // Big lakes are deeper than small ones: open water gives the depth away by its fetch.
+  const deep=(x,z)=>{const c=kindAt(x,z),most=SHAPE[KINDS[c]].deep;return c===CODE.bay?Math.min(most,2.6+3.4*smooth(70,190,fetch(x,z))):c===CODE.lake?most+4*smooth(160,650,fetch(x,z)):most;};
+  // Still water has a shelf where weeds grow, then drops to its depth; running water keeps its channel.
+  const still=c=>c===CODE.lake || c===CODE.pond || c===CODE.bay || c===CODE.ocean || c===CODE.basin;
   const carve=(x,z,y,road)=>{
     const d=distance(x,z);
     if (d>=EASE) return y;
@@ -81,8 +84,11 @@ export function planWater(tile,ground={}) {
       const bank=level+slope*d,k=1-smooth(1.8,EASE,d);
       target=Math.max(y*(1-k)+bank*k,level+slope*d*.4);
     } else {
-      const most=deep(x,z);
-      target=level-most*(1-Math.exp(slope*Math.max(-40,d)/most));
+      const most=deep(x,z),off=Math.min(40,-d);
+      if (still(kindAt(x,z)) && most>2.2) {
+        const shelf=Math.min(1.7,most*.4),drop=smooth(7+3*slope,22+6*slope,off);
+        target=level-shelf*(1-Math.exp(-slope*off/shelf))-(most-shelf)*drop;
+      } else target=level-most*(1-Math.exp(-slope*off/most));
     }
     // Behind a wall the land stands at its own height up to the edge (the wall's cap and face: walls.js).
     const land=sheer>0?inland(x,z,d,y):level;

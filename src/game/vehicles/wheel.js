@@ -4,19 +4,19 @@ import {Shell,M} from './shell.js';
 // Rim face layouts: spokes, spoke half-width at hub and rim (fractions of pi/spokes).
 const STYLES={five:[5,.36,.3],six:[6,.4,.34],multi:[10,.34,.3],steel:[8,.62,.7]};
 
-export function buildWheel(spec,detail='near') {
-  const S=new Shell(),R=spec.radius,w=R*.31,rim=R*.67;
+/** deep: how many times the width it reaches inward (twins). */
+export function buildWheel(spec,detail='near',deep=1) {
+  const S=new Shell(),R=spec.radius,w=R*.31,rim=R*.67,wi=w*(deep*2-1);
   if (detail!=='near') { // coarse: a drum with a hub disc; low keeps only the outer face and the lower tread
     const low=detail==='low',n=low?8:12,at=(x,k,r)=>[x,Math.sin((k+.5)/n*Math.PI*2)*r,Math.cos((k+.5)/n*Math.PI*2)*r],ring=(x,r)=>Array.from({length:n},(_,k)=>at(x,k,r));
     const mean=[.14,.145,.15,0,.45,.5];
-    if (low) out(S,ring(w*.98,R*.985),M.rubber); else {
+    if (low) {out(S,ring(w*.98,R*.985),M.rubber);if (deep>1) out(S,ring(-wi,R*.97),M.rubber,[-1,0,0]);} else {
       for (let k=0;k<n;k++) out(S,[at(w,k,R*.97),at(w,k+1,R*.97),at(w*.96,k+1,rim),at(w*.96,k,rim)],M.rubber);
-      out(S,ring(-w,R*.97),M.rubber,[-1,0,0]);
+      out(S,ring(-wi,R*.97),M.rubber,[-1,0,0]);
     }
     for (let k=0;k<n;k++) {
       const a=(k+1)/n*Math.PI*2;
-      if (low && Math.sin(a)>-.3) continue;
-      out(S,[at(w,k,R*.985),at(-w,k,R*.985),at(-w,k+1,R*.985),at(w,k+1,R*.985)],M.rubber,[0,Math.sin(a),Math.cos(a)]);
+      out(S,[at(w,k,R*.985),at(-wi,k,R*.985),at(-wi,k+1,R*.985),at(w,k+1,R*.985)],M.rubber,[0,Math.sin(a),Math.cos(a)]);
     }
     out(S,ring(w*(low?1.02:.96),rim),mean);
     return S;

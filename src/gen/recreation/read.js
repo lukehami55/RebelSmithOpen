@@ -15,6 +15,9 @@ import {discCourses} from '../golf/disc.js';
 import {readPlayground} from './read-playground.js';
 import {readSwimming} from './read-swimming.js';
 import {readApron} from './plan-pool.js';
+import {fitPools} from './fit-pool.js';
+import {fitted} from './fit-outline.js';
+import {findRinks,iceGame,looksLikeRink,readRink,rinkSized} from './read-rink.js';
 
 /** The same feature can arrive in pieces, one per map tile. */
 export function joinParts(list) {
@@ -54,7 +57,7 @@ export function settleOpen(pitches) {
 }
 
 export function readRecreation(tile) {
-  const v=tile.vectors,near=p=>overlaps(p.box,tile.padded),mapped=wholeParts(tile,v.pitches),seen=[...mapped,...findCourts(tile,mapped)],every=[...seen,...findDiamonds(tile,seen)],pitches=every.filter(near),out={pads:[],diamonds:[],fields:[],tracks:[],playgrounds:[],pools:[],golf:null,rinks:[],skates:[],minor:[],dogParks:[],splash:[]};
+  const v=tile.vectors,near=p=>overlaps(p.box,tile.padded),mapped=wholeParts(tile,v.pitches),found=findCourts(tile,mapped),seen=[...mapped,...found,...findRinks(tile,[...mapped,...found])],every=[...seen,...findDiamonds(tile,seen)],pitches=every.filter(near),out={pads:[],diamonds:[],fields:[],tracks:[],playgrounds:[],pools:[],golf:null,rinks:[],skates:[],minor:[],dogParks:[],splash:[]};
   const rest=[];
   for (const p of settleOpen(pitches)) {
     const tags=sportsOf(p.sport);
@@ -63,8 +66,11 @@ export function readRecreation(tile) {
       if (obs) out.diamonds.push({obs,pitch:p});else out.minor.push({pitch:p,tags});
       // A field laid out over the outfield is mapped as a second sport of one pitch.
     }
-    else if (tags.some(t=>/skating|hockey/.test(t) && t!=='field_hockey')) {if (areaOf(p)>250) out.rinks.push(p);}
-    else if (tags.some(t=>['skateboard','skateboarding','skatepark'].includes(t))) {if (areaOf(p)>60) out.skates.push(p);}
+    // Hockey on grass the size of a football pitch is field hockey; an unlabelled rounded sheet of rink size is a rink.
+    else if (iceGame(tags) && !(tags.includes('hockey') && !rinkSized(rectFrame(p.outer)) && areaOf(p)>2000) || !tags.length && p.source==='open' && looksLikeRink(tile,p)) {const o=readRink(tile,p,tags);if (o) out.rinks.push(o);}
+    // A pitch the map gives no game that holds a skinned infield the picture fits well is a ball diamond.
+    else if ((!tags.length || tags.includes('multi')) && areaOf(p)>2200 && rectFrame(p.outer).hu<80 && (()=>{const obs=readDiamond(tile,p);if (obs?.sure && obs.score>1.1) {out.diamonds.push({obs,pitch:{...p,sport:'baseball'}});return true;}return false;})()) {}
+    else if (tags.some(t=>['skateboard','skateboarding','skatepark'].includes(t))) {if (areaOf(p)>60) out.skates.push(fitted(tile,p,5));}
     else rest.push(p);
   }
   const fieldIds=new Set();
@@ -92,14 +98,20 @@ export function readRecreation(tile) {
   const grounds=wholeParts(tile,v.playgrounds).filter(near);
   for (const p of grounds) {
     if (grounds.some(q=>q!==p && areaOf(q)>areaOf(p) && insideShape(...centroid(p.outer),q))) continue;
-    const obs=readPlayground(tile,p);
+    // The outline where the picture puts it: hand tracing is often a few metres off.
+    const obs=readPlayground(tile,fitted(tile,p,6));
     if (obs) (/splash/.test(p.equipment ?? '')?out.splash:out.playgrounds).push(obs);
   }
-  for (const p of joinParts(v.pools.filter(near))) {
+  const pools=joinParts(v.pools.filter(near)).filter(p=>{
     const area=areaOf(p),[cx,cz]=centroid(p.outer);
     // A blue court seen from above is sometimes mapped as water.
-    if (area<6 || area>4000 || every.some(q=>q.kind==='pitch' && /tennis|pickleball|basketball|volleyball/.test(q.sport) && insideShape(cx,cz,q))) continue;
-    out.pools.push({id:p.id,ring:p.outer,isPublic:area>95 || besideLargeBuilding(tile,cx,cz),swim:readSwimming(tile,p),apron:readApron(tile,p.outer)});
+    return area>=6 && area<=4000 && !every.some(q=>q.kind==='pitch' && /tennis|pickleball|basketball|volleyball/.test(q.sport) && insideShape(cx,cz,q));
+  });
+  const isPublic=p=>areaOf(p)>95 || besideLargeBuilding(tile,...centroid(p.outer));
+  for (const group of fitPools(tile,pools,{isPublic})) for (const p of group.pools) {
+    const shape={outer:p.ring,holes:[]};
+    out.pools.push({id:p.id,ring:p.ring,isPublic:group.isPublic,group:group.deck || group.pools.length>1?group.id:null,deck:group.deck,seen:p.seen,
+      swim:readSwimming(tile,shape),apron:group.deck?{width:0,l:150}:readApron(tile,p.ring)});
   }
   out.golf=readGolf(tile,joinParts);
   out.disc=discCourses(tile,joinParts);

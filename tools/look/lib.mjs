@@ -10,7 +10,7 @@ import {execFileSync} from 'node:child_process';
 
 export const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];};
 export const flag=n=>process.argv.includes('--'+n);
-const SOURCES=/nationalmap\.gov|overturemaps|openfreemap|elevation-tiles-prod|prd-tnm|usgs-lidar|entwine|panoramax|scinet\.usda|source\.coop/;
+const SOURCES=/nationalmap\.gov|arcgis\.com|overturemaps|openfreemap|elevation-tiles-prod|prd-tnm|usgs-lidar|entwine|panoramax|scinet\.usda|source\.coop/;
 
 /** Answers survey requests from disk, filling it as they come. Keyed by address and byte range. */
 export async function cache(context,dir=resolve('work/http-cache')) {
@@ -19,7 +19,10 @@ export async function cache(context,dir=resolve('work/http-cache')) {
   await context.route(url=>SOURCES.test(url.host),async route=>{
     const request=route.request();
     if (request.method()!=='GET') return route.continue();
-    const headers=await request.allHeaders(),key=createHash('sha1').update(request.url()+'|'+(headers.range ?? '')).digest('hex'),path=`${dir}/${key.slice(0,2)}/${key}`;
+    // A request still in flight when its browser closes is let go.
+    let headers;
+    try {headers=await request.allHeaders();} catch {return;}
+    const key=createHash('sha1').update(request.url()+'|'+(headers.range ?? '')).digest('hex'),path=`${dir}/${key.slice(0,2)}/${key}`;
     try {
       const meta=JSON.parse(await readFile(path+'.json','utf8')),body=await readFile(path);
       hits++;

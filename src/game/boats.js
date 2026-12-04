@@ -24,12 +24,12 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
     if (!proto) return null;
     const variant=new THREE.InstancedBufferAttribute(new Float32Array(CAP*2),2),meshes=(proto.parts ?? [proto]).map(part=>{
       // Rowed boats have their oars out: the shipped pair is not drawn with them.
-      const g=kind==='boat.rowboat'?boatGeometry('rowed'):part.geometry.clone();
+      const g=kind==='boat.rowboat' && part.renderOrder===undefined?boatGeometry('rowed'):part.geometry.clone();
       g.setAttribute('aVariant',variant);
       const mesh=new THREE.InstancedMesh(g,part.material,CAP);
       mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(CAP*3).fill(1),3);
       for (let k=0;k<CAP;k++) mesh.setMatrixAt(k,none);
-      Object.assign(mesh,{frustumCulled:false,castShadow:true,receiveShadow:true,count:0,name:kind});
+      Object.assign(mesh,{frustumCulled:false,castShadow:part.castShadow!==false,receiveShadow:true,count:0,name:kind,renderOrder:part.renderOrder ?? 0});
       scene.add(mesh);
       return mesh;
     });

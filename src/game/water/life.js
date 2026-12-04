@@ -4,7 +4,7 @@
 //   life.update(dt)   life.boats -> the moving craft (for bullets, sounds, boarding)
 import * as THREE from 'three';
 import {rng} from '../../core/rng.js';
-import {boatGeometry,floatMaterial} from '../../gen/water/prototypes.js';
+import {boatGeometry,boatLid,floatMaterial,lidMaterial} from '../../gen/water/prototypes.js';
 import {withDissolve} from '../../render/instancer.js';
 import {sampleLattice} from '../../world/water-query.js';
 import {createBoatPhysics} from './boats.js';
@@ -54,6 +54,12 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
   }
   // Shaping a hull is costly: only the first of its kind asks for one.
   const hullOf=kind=>meshes.get(`boat:${kind}`) ?? instanced(`boat:${kind}`,boatGeometry(kind==='rowboat'?'rowed':kind),hullMaterial,[['aVariant',2]]);
+  // The lid over each well, so the lake is not seen inside the boat.
+  const lidMat=lidMaterial(FAR),lids=new Map();
+  const lidOf=kind=>{
+    if (!lids.has(kind)) {const g=boatLid(kind);lids.set(kind,g?instanced(`lid:${kind}`,g,lidMat,[]):null);if (g) {const o=lids.get(kind);o.mesh.renderOrder=.5;o.mesh.castShadow=o.mesh.receiveShadow=false;}}
+    return lids.get(kind);
+  };
   const figureOf=(who,pose)=>instanced(`fig:${who}:${pose}`,figures[who].geometry[pose],figures[who].material(POSES[pose].rate),[['aPhase',2],['aShirt',3]]);
   const oars=instanced('oars',oarGeometry(),plain,[]);
   const paddles={};
@@ -197,7 +203,8 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
       if (b.wait<0) {drive(b,Math.min(.15,b.due));b.due=0;b.wait=every-1;b.gx=b.gz=0;}
       else {b.gx=(b.gx ?? 0)+s.vx*dt;b.gz=(b.gz ?? 0)+s.vz*dt;}
       boatM.compose(v.set(s.x+(b.gx ?? 0),s.y,s.z+(b.gz ?? 0)),q.setFromEuler(e.set(s.pitch,s.yaw,s.roll)),k.set(1,1,1));
-      const o=hullOf(b.kind),i=put(o,boatM);
+      const o=hullOf(b.kind),i=put(o,boatM),lid=lidOf(b.kind);
+      if (lid) put(lid,boatM);
       if (i>=0) {o.mesh.instanceColor.setXYZ(i,...b.tint);o.mesh.geometry.attributes.aVariant.array.set([b.variant,0],i*2);}
       if (away(s.x,s.z)<265) for (const p of b.crew) {
         seatM.compose(v.set(p.seat[0],p.seat[1],p.seat[2]),q.setFromEuler(e.set(0,p.seat[3],0)),k.setScalar(p.scale));

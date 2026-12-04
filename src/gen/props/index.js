@@ -132,9 +132,21 @@ export function generateProps(tile) {
       floodlight:'lamp.flood',power_pole:'pole.utility',bicycle_parking:'bikerack',power_tower:'pylon'}[f.kind];
     if (!kind) continue;
     const road=nearestRoad(x,z,26);
+    // A lamp mapped on a bridge stands on its deck, which is not ground here: never beneath it with its pole through the deck.
+    if (kind==='lamp.street' && road?.edge.bridge && road.distance<road.edge.half+3) continue;
     const ox=road?(x-road.x)/(road.distance || 1):0,oz=road?(z-road.z)/(road.distance || 1):1;
     let yaw=road?Math.atan2(-ox,-oz):hashPoint(x,z)%628/100;
     if (kind==='lamp.street') mappedLamps++;
+    let throw_=0;
+    // A floodlight looks at the middle of the nearest pitch, not at the road.
+    if (kind==='lamp.flood') {
+      let best=null;
+      for (const p of vectors.pitches ?? []) {
+        const cx=(p.box[0]+p.box[2])/2,cz=(p.box[1]+p.box[3])/2,d=Math.hypot(cx-x,cz-z);
+        if (d<160 && (!best || d<best.d)) best={d,cx,cz};
+      }
+      if (best && best.d>4) {yaw=Math.atan2(best.cx-x,best.cz-z);throw_=Math.max(18,Math.min(95,best.d));}
+    }
     // A seat faces the open, never a wall at arm's length.
     const walled=a=>[1,2,2.8].some(d=>tile.surfaceAt(x+Math.sin(a)*d,z+Math.cos(a)*d)==='building');
     if (kind==='bench' && walled(yaw)) {const other=[Math.PI,Math.PI/2,-Math.PI/2].map(d=>yaw+d).find(a=>!walled(a));if (other!==undefined) yaw=other;}
@@ -142,7 +154,7 @@ export function generateProps(tile) {
     let spot=null;
     for (const [dx,dz] of [[0,0],...Array.from({length:8},(_,k)=>[Math.cos(k*.785),Math.sin(k*.785)])]) for (const d of dx || dz?[.6,1.2,1.9]:[0]) if (!spot && put.fits(kind,x+dx*d,z+dz*d,yaw)) spot=[x+dx*d,z+dz*d];
     spot??=put.settle(kind,x,z,ox,oz,{yaw,max:4});
-    place(kind,spot,yaw,{},{bench:.4,shelter:0,pylon:1.5}[kind] ?? .1,kind.startsWith('lamp')?8:1.2);
+    place(kind,spot,yaw,throw_?{extra:throw_}:{},{bench:.4,shelter:0,pylon:1.5}[kind] ?? .1,kind.startsWith('lamp')?8:1.2);
   }
 
   for (const edge of edges) {

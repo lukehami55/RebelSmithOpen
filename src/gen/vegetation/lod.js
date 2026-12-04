@@ -1,5 +1,5 @@
 // Draws all resident vegetation. Distance alone decides what is drawn: ranges are
-// fixed, buffers grow instead of capping, and the shader cross-fades every tier.
+// fixed, buffers grow instead of capping, and the shader thins every model (glsl.js vegGrown).
 // Impostors are static per tile; only the close tiers are refilled each frame.
 import * as THREE from 'three';
 import {STRIDE} from '../../core/packets.js';
@@ -10,12 +10,12 @@ import {TREES} from './species.js';
 
 const CELL=32;
 const BUCKETS=24;
-const SHRUB_SHADOW=70;
+const SHRUB_SHADOW=70,KEYS=['position','normal','uv','vegData','vegRoot','vegRank'];
 
 // Prototype attributes are shared by many instanced geometries: detach them before
 // disposing one, or three deletes GL buffers the others still use.
 function release(geometry) {
-  for (const key of ['position','normal','uv','vegData','vegRoot']) geometry.deleteAttribute(key);
+  for (const key of KEYS) geometry.deleteAttribute(key);
   geometry.setIndex(null);
   geometry.dispose();
 }
@@ -46,7 +46,7 @@ class Pool {
     this.capacity=capacity;
     this.data=new Float32Array(capacity*STRIDE);
     if (old) this.data.set(old);
-    for (const key of ['position','normal','uv','vegData','vegRoot']) g.setAttribute(key,this.base.getAttribute(key));
+    for (const key of KEYS) g.setAttribute(key,this.base.getAttribute(key));
     g.setIndex(this.base.index);
     this.buffer=new THREE.InstancedInterleavedBuffer(this.data,STRIDE,1);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
@@ -248,7 +248,8 @@ export class VegetationLod {
         const s=form.height*data[o+5]/form.reference,d=Math.sqrt(dx*dx+dy*dy+dz*dz)/(s<.5?.5:s>1.3?1.3:s);
         for (let t=0;t<tiers.length;t++) {
           const r=tiers[t].range;
-          if (d>=r.x && d<=r.w) {pools[t].push(data,o);instances++;}
+          // Stretches of one model meet end to end (r.x===r.y); two models overlap and cross-fade.
+          if (d>=r.x && (d<r.w || r.x<r.y && d===r.w)) {pools[t].push(data,o);instances++;}
         }
       }
     }

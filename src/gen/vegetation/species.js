@@ -88,6 +88,16 @@ export const SPECIES={
   saguaro:['saguaro',[1,1,1],[4,0],2.5,9],
 };
 
+// How each turns in autumn (glsl.js SEASON): 0 evergreen; 1 sugar maple, orange to red; 2 red maple, scarlet; 3 gold (ash, birch, poplar, linden, elm,
+// locust); 4 oak, russet and late, some held all winter; 5 deep red to purple (sweetgum, pear, dogwood-like); 6 small ornamentals, early orange; 7 desert
+// leaflets, yellow-olive, half kept. Packed into the instance seed's whole part: seed = code + random*.999.
+export const FALL={maple:1,bigleaf:3,redmaple:2,crimson:5,ash:3,linden:3,pear:5,sweetgum:5,tulip:3,oak:4,redoak:4,hickory:3,elm:3,locust:3,hackberry:3,birch:3,
+  aspen:3,alder:3,cottonwood:3,sycamore:3,crabapple:6,cherry:6,crepe:6,jacaranda:3,pepper:0,sissoo:3,mesquite:7,paloverde:7,ironwood:0,gumbo:3,mango:0};
+/** Instance seed with its autumn class: shaders read floor() as the class and fract() as the random seed. */
+export const seasonSeed=(species,seed)=>(FALL[species] ?? 0)+Math.min(.999,Math.max(0,seed));
+const SHRUB_FALL={shrub:6,sapling:3,fern:3,flowers:3,bunchgrass:3,creosote:0};
+export const shrubSeed=(piece,seed)=>(SHRUB_FALL[piece] ?? 0)+Math.min(.999,Math.max(0,seed));
+
 const W=(...list)=>list;
 // broad / conifer / small: yard & street mixes; woods: forest mixes; palm: share of small round crowns that are palms.
 const north={broad:W(['maple',24],['redmaple',9],['ash',16],['linden',14],['oak',13],['elm',9],['locust',12],['birch',3],['hackberry',6],['cottonwood',3]),
@@ -145,16 +155,18 @@ export function paletteFor(region) {
   return {...p,broad:hardy(p.broad),woods:hardy(p.woods)};
 }
 
-/** Species for a crown. context: {conifer 0..1 likelihood, wooded, radius, solitary, random} */
-export function chooseSpecies(palette,{conifer=null,wooded=false,radius=3,random}) {
-  if (palette.palm && !wooded && radius<3.1 && random()<palette.palm*(radius<2.4?1:.55)) return weighted(random,palette.palms);
+/** Species for a crown. context: {conifer 0..1 likelihood, wooded, radius, slim (measured height over radius), random} */
+export function chooseSpecies(palette,{conifer=null,wooded=false,radius=3,slim=0,random}) {
+  // Where palms grow, a tall crown on a thin column is one.
+  if (palette.palm && !wooded && radius<3.1 && random()<(slim>4.5?Math.min(.9,palette.palm*2.2):palette.palm*(radius<2.4?1:.55))) return weighted(random,palette.palms);
   // Imagery decides between leaf types, with the region's usual share as prior.
   const prior=palette.conifers;
   // A crown must read clearly coniferous: shade and wet leaves darken broadleaf crowns too.
   const lean=conifer==null?0:conifer>.64?conifer-.64:Math.min(0,conifer-.5);
-  const p=conifer==null?prior:Math.max(0,Math.min(.97,prior+lean*1.8*Math.sqrt(prior*4+.06)-(radius>4.6?.35:0)));
+  const p=conifer==null?prior:Math.max(0,Math.min(.97,prior+lean*1.8*Math.sqrt(prior*4+.06)-(radius>4.6 && lean<=.1?.35:0)));
   // What people plant (blue spruce, arborvitae) stays out of the woods.
-  if (radius<4.9 && random()<p) return weighted(random,wooded && palette.wild || palette.conifer);
+  // A broad crown is seldom a conifer, unless the evidence says so plainly (old pines are broad).
+  if ((radius<4.9 || lean>.1) && random()<p) return weighted(random,wooded && palette.wild || palette.conifer);
   if (wooded) return weighted(random,palette.woods);
   if (radius<2.2 && random()<.75) return weighted(random,palette.small);
   const species=weighted(random,palette.broad);

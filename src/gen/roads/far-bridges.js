@@ -4,6 +4,7 @@ import {samples} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {railSpans} from '../rails/plan.js';
 import {footbridges} from './footbridges.js';
+import {skywayOfPath} from '../buildings/skyways.js';
 import {planMedians} from './medians.js';
 import {buildNetwork} from './network.js';
 import {DEPTH,planStructures,structureBoxes} from './structures.js';
@@ -81,6 +82,7 @@ export function farBridges(v,bounds,found,far,heightAt) {
   const network=buildNetwork(v.roads.filter(r=>by(r) && r.service!=='driveway' && r.cls!=='track'),null,[],null);
   planMedians(network,bounds);
   markDeckWalks(v.paths.filter(by),network.edges);
+  for (const p of v.paths) if (p.skyway===undefined) p.skyway=Boolean(skywayOfPath(p,v.built ?? v.nearBuildings ?? v.buildings ?? []));
   const feet=footbridges(v.paths,network.edges,bounds,v.decks ?? []).filter(e=>e.length>40);
   const structures=planStructures({edges:[...network.edges,...feet]},far,{rails:(v.rails ?? []).filter(by)},bounds),plans=planSpans(structures,v.bridges);
   const [w,n,e,s]=bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s,ground=(x,z)=>far(x,z) ?? heightAt(x,z),parts=new Parts(),kit=new FarKit(own,ground,parts),decks=[];

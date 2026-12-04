@@ -66,7 +66,7 @@ export function fuseCrowns(tile,canopy,lidar) {
     // Light masts, goals and backstops stand on turf as green as any crown: ask for something crown-like there.
     if (!near && leafy(canopy,c.x+sx,c.z+sz,Math.max(1.8,c.radius))<.12 && (slim>4 || c.height<4 || c.radius<1.7)) continue;
     crowns.push({x:c.x,z:c.z,radius:Math.max(.8,c.radius),height:c.height,conifer:lean(near?.conifer ?? null,slim),finish:near?.finish ?? 'mid',
-      solitary:near?.solitary ?? 1,source:'lidar',confidence:alive ?? .5,measured:c.radius});
+      solitary:near?.solitary ?? 1,source:'lidar',confidence:alive ?? .5,measured:c.radius,slim});
   }
   join(canopy,crowns,sx,sz);
   const seen=grow(canopy,crowns,sx,sz);
@@ -88,7 +88,8 @@ export function fuseCrowns(tile,canopy,lidar) {
 }
 
 // Slim measured crowns lean conifer, wide low ones broadleaf.
-const lean=(conifer,slim)=>conifer==null?null:Math.max(0,Math.min(1,conifer+(slim>4.2?.07:slim<2.2?-.22:0)));
+// Measured against the slim crowns LiDAR shows (MN, GA, WA dumps), the photo alone undercounts conifers by a third to a half.
+const lean=(conifer,slim)=>conifer==null?(slim>5?.72:slim>4.2?.64:null):Math.max(0,Math.min(1,conifer+(slim>5?.2:slim>4.2?.12:slim<2.2?-.22:0)));
 
 function covered(index,x,z,r) {
   let n=0,hit=0;

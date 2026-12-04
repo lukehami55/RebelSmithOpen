@@ -164,11 +164,15 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
       }
     },
     /** Panels, wheels and glass from a vehicle that blew up. */
-    wreckage(x,y,z,{paint=[.2,.2,.2],length=4.5,width=1.9,radius=.34,vx=0,vz=0}) {
-      const q=thin(far(x,y,z)),burn=paint.map(c=>c*.35+.01);
-      for (let k=0,n=Math.round(7*q)+2;k<n;k++) {
-        const a=R()*6.283,sp=r(3,9);
-        debris.piece('panel',{x:x+Math.cos(a)*width*.4,y:y+r(.1,.6),z:z+Math.sin(a)*length*.3,vx:Math.cos(a)*sp+vx*.5,vy:r(6,13),vz:Math.sin(a)*sp+vz*.5,size:[r(.5,1.3),1,r(.4,.9)],color:R()<.5?burn:paint,life:r(60,90),spin:9,trail:R()<.45?r(.8,2.2):0,bounce:.18},R);
+    wreckage(x,y,z,{paint=[.2,.2,.2],length=4.5,width=1.9,radius=.34,vx=0,vz=0,parts=0,fx=0,fz=1}) {
+      const q=thin(far(x,y,z)),burn=paint.map(c=>c*.35+.01),k0=length/4.6;
+      // The panels that came off, at their own size, from where they were; then a few small ones.
+      const sizes=[[1,[1.5,1,1.3],.36],[2,[1.1,1,1.25],-.42],[4,[1.05,1,.9],.12],[8,[1.05,1,.9],.12],[16,[.95,1,.85],-.15],[32,[.95,1,.85],-.15]],list=[];
+      for (const [bit,size,along] of sizes) if (parts&bit) list.push([size.map((v,i)=>i===1?1:v*Math.min(1.3,k0)),along*length,bit>=4?(bit===4 || bit===16?1:-1):0]);
+      for (let k=0,n=Math.round(4*q)+1;k<n;k++) list.push([[r(.3,.8),1,r(.2,.6)],r(-.4,.4)*length,0]);
+      for (const [size,along,side] of list) {
+        const a=side?Math.atan2(fz,fx)+side*Math.PI/2+r(-.5,.5):R()*6.283,sp=r(3,9),px=x+fx*along-fz*side*width*.5,pz=z+fz*along+fx*side*width*.5;
+        debris.piece('panel',{x:px,y:y+r(.3,.7),z:pz,vx:Math.cos(a)*sp+vx*.5,vy:r(6,13),vz:Math.sin(a)*sp+vz*.5,size,color:R()<.35?burn:paint,life:r(80,120),spin:9,trail:R()<.45?r(.8,2.2):0,bounce:.18},R);
       }
       for (let k=0;k<(R()<.55?2:1);k++) {const a=R()*6.283,sp=r(4,10);debris.piece('wheel',{x:x+Math.cos(a)*width*.5,y:y+.2,z:z+Math.sin(a)*length*.35,vx:Math.cos(a)*sp+vx*.5,vy:r(4,9),vz:Math.sin(a)*sp+vz*.5,size:radius/.5,color:[.5,.48,.46],life:r(70,100),spin:12,trail:r(1.5,3),bounce:.5},R);}
       for (let k=0,n=Math.round(22*q);k<n;k++) {const a=R()*6.283,sp=r(2,9);debris.piece('shard',{x,y:y+.5,z,vx:Math.cos(a)*sp,vy:r(1,6),vz:Math.sin(a)*sp,size:r(.04,.12),color:CHIPS.glass,life:r(10,18),spin:14},R);}

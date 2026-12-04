@@ -1,0 +1,72 @@
+// One carriageway through all the pieces it is mapped in. Where a one-way carriageway gains or loses a lane the map draws one
+// line on, but on the road the through lanes keep their places and the new lane opens on one side: where a ramp joins or leaves,
+// on the ramp's side; on a freeway otherwise on the right; on a street before a junction on the left (a turn pocket). A run of pieces
+// with one count is moved sideways as a whole, so its through lanes continue those of the narrower pieces at its ends.
+import {offsetLine} from '../../core/line.js';
+import {heading,isMinor} from './network.js';
+
+const HOPS=12;
+const through=e=>e.oneway && !e.link && !isMinor(e) && e.rank>=4 && e.lanes?.[0]>0;
+const dirOf=(e,end)=>heading(e,end);
+
+/** The piece that carries a one-way carriageway on from one end: {edge, links:[{edge, out}]} or null. */
+function onward(edge,end) {
+  const node=edge[end],leaving=end==='b',me=dirOf(edge,end);
+  let best=null;
+  const links=[];
+  for (const q of node.edges) {
+    if (q.edge===edge || !q.edge.oneway || q.edge.service==='driveway' || q.edge.cls==='track') continue;
+    // Downstream of my end things leave the node; upstream they enter it.
+    if (q.out!==leaving) continue;
+    const h=dirOf(q.edge,q.out?'a':'b'),dot=me[0]*h[0]+me[1]*h[1];
+    if (q.edge.link && !edge.link) {links.push({edge:q.edge,dot,h});continue;}
+    if (q.edge.link!==edge.link || q.edge.rank<edge.rank-1 || dot>-.82) continue;
+    if (!best || dot<best.dot) best={edge:q.edge,dot};
+  }
+  return best?{edge:best.edge,links,node}:{edge:null,links,node};
+}
+// Which side of travel a ramp lies on, seen from the carriageway at that node: 1 right, -1 left.
+function sideOf(edge,end,link) {
+  const t=dirOf(edge,end),along=end==='b'?[-t[0],-t[1]]:t,h=link.h;
+  return along[0]*h[1]-along[1]*h[0]>0?1:-1;
+}
+
+/** Sets edge.shift (metres right of travel the cross-section stands off its mapped line) and moves the line. */
+export function alignRuns(edges) {
+  const done=new Set();
+  for (const edge of edges.toSorted((a,b)=>a.id<b.id?-1:1)) {
+    if (done.has(edge) || !through(edge)) continue;
+    const n=edge.lanes[0],run=[edge];
+    let up=null,down=null;
+    for (const [end,push] of [['a',e=>run.unshift(e)],['b',e=>run.push(e)]]) {
+      let at=edge,k=0;
+      for (;k<HOPS;k++) {
+        const next=onward(at,end==='a'?'a':'b');
+        if (!next.edge || next.edge.lanes?.[0]!==n || run.includes(next.edge)) {
+          if (end==='a') up={...next,from:at};else down={...next,from:at};
+          break;
+        }
+        push(next.edge);at=next.edge;
+      }
+    }
+    for (const e of run) done.add(e);
+    const counts=[up,down].filter(q=>q?.edge && !q.edge.link).map(q=>q.edge.lanes[0]),base=counts.length?Math.min(...counts):n;
+    if (base>=n) continue;
+    // Which side the extra lanes open on.
+    let side=0;
+    const grew=up?.edge && up.edge.lanes[0]<n,shrank=down?.edge && down.edge.lanes[0]<n;
+    if (grew && up.links.length) side=sideOf(up.from,'a',up.links[0]);
+    else if (shrank && down.links.length) side=sideOf(down.from,'b',down.links[0]);
+    else if (edge.freeway || edge.rank>=8) side=1;
+    else {
+      // A pocket before a junction opens toward the middle.
+      const streets=down?.node?.edges.filter(q=>!isMinor(q.edge)).length ?? 0;
+      side=streets>=3?-1:1;
+    }
+    const W=edge.laneWidth+.15,shift=side*(n-base)*W/2;
+    for (const e of run) {
+      e.shift=shift;
+      e.points=offsetLine(e.points,shift);
+    }
+  }
+}

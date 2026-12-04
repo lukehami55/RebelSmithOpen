@@ -21,21 +21,78 @@ vec2 vegFade(vec3 root,float scaleY) {
 }
 `;
 
-// Leaves change tier one spray at a time: each grows out of, or folds back into, the twig it stands on over its own part of
-// the overlap. No pattern shows, and in no frame does more than a sliver change.
+// Detail by distance. Every plant is one model whose cards leave in order of rank (shape.js) as it recedes; the cards that stay grow
+// (uDetail.z) to keep its leaf mass, and the outline, the light and the sway are those of the near model at every distance. Leaving, a card
+// folds into the point it grows from over its own share of distance, so in no frame does more than a sliver change.
+// uDetail: (distance of full detail, how fast it thins, how much the rest grows, least share kept); x 0: a model of fixed detail.
 export const FOLD=`
 attribute vec4 vegRoot;
-float vegGrown(vec2 fade,float scaleY,float limb,float leaf) {
-  float s=1.;
-  if (leaf>0. && (fade.x<1. || fade.y<1.)) {
-    float r=fract(sin(dot(vegRoot.xyz,vec3(12.9898,78.233,37.719)))*43758.5453);
-    s=smoothstep(0.,1.,(fade.x*1.6-r)/.6)*smoothstep(0.,1.,(fade.y*1.6-(1.-r))/.6);
+attribute float vegRank;
+uniform vec4 uDetail;
+float vegKeep(float d) {return uDetail.x>0.?clamp(pow(uDetail.x/max(d,uDetail.x),uDetail.y),uDetail.w,1.):1.;}
+float vegGrown(vec2 fade,float d,float scaleY,float limb,float leaf) {
+  float keep=vegKeep(d),k=keep*1.28,s=smoothstep(0.,1.,(k-vegRank)/(k*.22+.002));
+  if (leaf>0.) {
+    s*=pow(keep,-uDetail.z);
+    if (fade.x<1. || fade.y<1.) {
+      float r=fract(sin(dot(vegRoot.xyz,vec3(12.9898,78.233,37.719)))*43758.5453);
+      s*=smoothstep(0.,1.,(fade.x*1.6-r)/.6)*smoothstep(0.,1.,(fade.y*1.6-(1.-r))/.6);
+    }
   }
-  // Wood: the tiers' trunks coincide. The one that appears stands whole inside the one that leaves, and that one thins to nothing within it.
-  if (leaf<=0.) s=fade.y;
+  // Wood: the impostor's trunk stands where this one is; this one thins to nothing within it.
+  else s*=fade.y;
   // Over a walk or a lane the low clumps are pruned, with the limbs that bore them.
   if (limb>0. && vegRoot.w>=2.) s*=smoothstep(-.35,.15,(vegRoot.w-2.)*scaleY-limb);
   return s;
+}
+`;
+
+// The season of one plant, from the shared env uniforms (render/season.js) and its instance seed (species.js seasonSeed: class + random):
+// x the share of its leaves still on, y how far they have turned. Each plant keeps its own place in the turn and the fall; evergreens never move.
+export const SEASON=`
+uniform float uAutumn;
+uniform float uLeaf;
+uniform float uBloom;
+vec2 vegSeason(float code) {
+  float c=floor(code),r=fract(code);
+  if (c<.5) return vec2(1.,0.);
+  float late=c==4.?.22:c==6.?-.12:c==7.?.1:0.;
+  float turned=smoothstep(0.,1.,clamp(uAutumn*1.4-r*.4-late,0.,1.));
+  float leaf=clamp((uLeaf-r*.3+(c==4.?.08:0.))/.7,0.,1.);
+  // Some oaks hold their dead leaves all winter; desert leaflets drop only half.
+  if (c==4. && r>.72) leaf=max(leaf,.6*smoothstep(.6,1.,uAutumn));
+  if (c==7.) leaf=max(leaf,.45);
+  // Pears, cherries and crabapples flower on bare wood before they leaf.
+  if (c==5. || c==6.) leaf=max(leaf,uBloom*.85);
+  return vec2(leaf,turned);
+}
+`;
+// Leaves dropping in patches of a few, card by card; what is left of a card is its twigs (the surface texture's alpha, paint.js).
+// -> (leaf cover, twig cover) of a texel. Shared by the colour and the depth pass, so they never disagree.
+export const SHED=`
+float vegShedHash(vec2 p) {p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+float vegShedNoise(vec2 p) {vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(vegShedHash(i),vegShedHash(i+vec2(1.,0.)),f.x),mix(vegShedHash(i+vec2(0.,1.)),vegShedHash(i+1.),f.x),f.y);}
+vec2 vegShed(float leafCover,float twigs,vec2 uv,float on,float card) {
+  if (on>=.999) return vec2(leafCover,0.);
+  float n=vegShedNoise(uv*4.+card*37.),kept=smoothstep(n-.08,n+.08,on*1.16-.08);
+  // Twigs thinner than a pixel are a haze: their share of it, not a cut.
+  return vec2(leafCover*kept,mix(clamp((twigs-.42)/max(fwidth(twigs),.04)+.5,0.,1.),twigs*.8,smoothstep(.15,.5,fwidth(twigs)))*(1.-kept));
+}
+`;
+// Autumn colour by class: the leaf's own light, turned to its palette; as they fall the last ones brown. Spring leaves come out pale.
+export const TURN=`
+vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy) {
+  float c=floor(code),r=fract(code);
+  if (c<.5) return leafy;
+  vec3 hue=c<1.5?mix(vec3(.92,.36,.04),vec3(.74,.12,.03),r):c<2.5?vec3(.72,.07,.03):c<3.5?mix(vec3(.76,.56,.06),vec3(.62,.62,.12),r)
+    :c<4.5?mix(vec3(.46,.2,.06),vec3(.33,.15,.05),r):c<5.5?mix(vec3(.58,.07,.07),vec3(.38,.05,.13),r):c<6.5?vec3(.8,.42,.05):vec3(.5,.5,.13);
+  hue=mix(hue,vec3(.3,.17,.06),(1.-s.x)*.45);
+  float light=dot(leafy,vec3(.2126,.7152,.0722))*3.3*(1.+patchy*.18);
+  // Not all at once inside one crown: the outer, sunnier leaves first.
+  vec3 turned=mix(leafy,hue*light,clamp(s.y*1.25-.12+patchy*.12,0.,1.));
+  turned=mix(turned*mix(vec3(1.22,1.16,.72),vec3(1.),smoothstep(.2,.9,s.x)),turned,step(.05,uAutumn));
+  if ((c==5. || c==6.) && uBloom>0.) turned=mix(turned,(c==6.?vec3(.78,.46,.56):vec3(.8,.8,.74))*(.8+.4*patchy),uBloom*smoothstep(-.2,.5,patchy+.3));
+  return turned;
 }
 `;
 
@@ -67,6 +124,7 @@ float vegAo=1.;
 float vegLeaf=0.;
 vec3 vegIrradiance=vec3(0.);
 uniform vec3 uMinAmbient;
+uniform float uNight;
 void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
   float nl=dot(geometryNormal,directLight.direction);
@@ -77,7 +135,9 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
 }
 void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
-  vec3 sky=max((irradiance+vegIrradiance)*1.15,uMinAmbient)*(.3+.7*vegAo);
+  // By day the crown's own sky (bent normals) adds to the probe's; by night that is a second sky the ground beside it has not got, and grass and
+  // shrubs would glow in the dark: then the crown's own alone.
+  vec3 sky=max(mix((irradiance+vegIrradiance)*1.15,vegIrradiance*1.05,uNight),uMinAmbient)*(.3+.7*vegAo);
   // Sunlight scattered from leaf to leaf reaches shaded crowns too: a shadow map alone makes them black.
 #if NUM_DIR_LIGHTS > 0
   sky+=directionalLights[0].color*mix(.3,1.,vegLeaf)*(.03+.17*vegAo)*(.7+.3*geometryNormal.y);

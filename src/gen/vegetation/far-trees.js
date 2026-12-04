@@ -3,7 +3,7 @@
 import {STRIDE} from '../../core/packets.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {finishOf,tintOf,toneOf} from './finishes.js';
-import {chooseSpecies,paletteFor,sizeOf,SPECIES,TREES} from './species.js';
+import {chooseSpecies,paletteFor,seasonSeed,sizeOf,SPECIES,TREES} from './species.js';
 
 export const FAR_KIND='veg:far';
 
@@ -17,7 +17,7 @@ export function farTrees(canopyPoints,region) {
     const random=rng(hashPoint(p.x,p.z,11)),radius=p.radius ?? 2.4+random()*2.2;
     const species=p.species ?? chooseSpecies(palette,{conifer:p.conifer ?? null,wooded:p.wooded ?? true,radius,random});
     const size=sizeOf(species,radius,p.height ?? null,random),[r,g,b]=tintOf(SPECIES[species],p.finish ?? 'mid',rng(hashPoint(p.x,p.z,17)));
-    data.set([p.x,(p.y ?? 0)-.06,p.z,random()*Math.PI*2,size.scaleXZ,size.scaleY,size.scaleXZ,TREES.indexOf(size.form),r,g,b,random()],i*STRIDE);
+    data.set([p.x,(p.y ?? 0)-.06,p.z,random()*Math.PI*2,size.scaleXZ,size.scaleY,size.scaleXZ,TREES.indexOf(size.form),r,g,b,seasonSeed(species,random())],i*STRIDE);
   });
   return canopyPoints.length?[{kind:FAR_KIND,count:canopyPoints.length,data}]:[];
 }

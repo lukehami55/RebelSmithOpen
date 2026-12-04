@@ -66,8 +66,9 @@ function make(tile) {
     if (doubled(x,z)) return true;
     // Nobody fences a dock or a bulkhead off from the house.
     if (tile.water?.distance(x,z)<7) return true;
-    // A panel reaches a little either side of its middle.
-    if (tile.surfaceAt) for (const [a,b] of [[0,0],[.95,0],[-.95,0],[0,.95],[0,-.95]]) if (PAVED.has(tile.surfaceAt(x+a,z+b))) return true;
+    // Only pavement under the panel's middle opens it: a walk or a drive beside a fence leaves it whole (a panel that only clips
+    // the edge of a drive is taken out where it is built, panel by panel along its own line).
+    if (tile.surfaceAt) for (const [a,b] of [[0,0],[.22,0],[-.22,0],[0,.22],[0,-.22]]) if (PAVED.has(tile.surfaceAt(x+a,z+b))) return true;
     return hard.some(g=>x>g.box[0] && x<g.box[2] && z>g.box[1] && z<g.box[3] && insideShape(x,z,g));
   };
   const room=points=>spaceOf(tile).runs('fence',points,{half:.07,step:.35,least:1.6,gap:.12,y1:1.6,owner:'yards'});

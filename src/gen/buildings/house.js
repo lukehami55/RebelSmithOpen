@@ -5,11 +5,12 @@ import {layoutWindows,pane,casing,shutters,OPEN,MUNTIN} from './openings.js';
 import {houseFloor,neighbourClearance} from './site.js';
 import {WALL,FINISH,ROOF,scale,mix,rgb,luminance} from './style.js';
 import {polygon,box} from './mesh.js';
-import {heightAt,ridgeOf,solid} from './roof.js';
+import {heightAt,ridgeOf,solid,topAt} from './roof.js';
 import {frontPorch,rearDeck,steps} from './porch.js';
 import {isSlab} from './plan.js';
 import {lettering} from './signs.js';
 import {chimney,roofVents,downspouts,yardUnits} from './houseparts.js';
+import {rng} from '../../core/rng.js';
 
 
 export function buildHouse(sink,p,tile,ctx) {
@@ -109,6 +110,8 @@ export function buildHouse(sink,p,tile,ctx) {
       const l=face.line,[x,z]=reg.frame.world(l.u+l.ru*s,l.v+l.rv*s),[dx,dz]=reg.frame.dir(l.nu,l.nv);
       return neighbourClearance(ctx,p.id,x,z,dx,dz,2.2);
     }});
+  roomRhythm(windows,{random:rng(seed*31+7),rear,old:p.era==='old'});
+  clearOfRoofs(windows,d.solids);
   for (const w of windows) {
     const F=place.face(w.face.line),louver=w.style===OPEN.louver;
     pane(sink,F,w.s,w.y,w.w,w.h,louver?OPEN.louver:w.style+(w.style===OPEN.patio?0:muntin),louver?style.trim:style.frame,(seed*7+windows.indexOf(w)*37)&255,louver?.02:reveal);
@@ -216,3 +219,50 @@ function wainscotCap(sink,place,faces,d,style,anchors) {
   }
 }
 export {SIDE,ROOF,rgb,heightAt,polygon};
+
+// Rooms show through the walls the street does not see: a kitchen window over the counter at the back, a small bath
+// window upstairs, so a long rear or side wall is not one row of the same window. Its own random stream.
+function roomRhythm(windows,{random,rear,old}) {
+  const rows=new Map();
+  for (const w of windows) if (!w.gable && w.role!=='front' && w.floor!==undefined && w.style!==OPEN.patio && w.style!==OPEN.louver) {
+    const k=w.face.side+':'+w.face.solid+':'+w.floor;
+    if (!rows.has(k)) rows.set(k,[]);
+    rows.get(k).push(w);
+  }
+  let kitchen=false;
+  for (const list of rows.values()) {
+    list.sort((a,b)=>a.s-b.s);
+    const {floor,face}=list[0];
+    if (!kitchen && floor===0 && face.side===rear && list.length>=2) {
+      kitchen=true;
+      const k=list[Math.floor(random()*list.length)],head=k.y+k.h,h=old?1.05:.92;
+      if ((k.style===OPEN.hung || k.style===OPEN.pair) && k.h>h+.25) {k.y=head-h;k.h=h;if (!old && k.w>1.1) k.style=OPEN.slider;}
+    }
+    if (floor>0 && list.length>=3 && random()<.65) {
+      const b=list[1+Math.floor(random()*(list.length-2))],head=b.y+b.h;
+      if (b.style!==OPEN.small && b.h>.9) {b.w=Math.min(b.w,old?.62:.72);b.h=old?.9:.62;b.y=head-b.h;b.style=OPEN.small;b.shutterRoom=-1;}
+    }
+  }
+}
+
+// Nothing of the house's own roof passes in front of a window: a lower wing, pent, porch or brow that reaches over its
+// sill raises the sill or leaves the window out, and a gable vent stays under its own rake. Windows are in place.
+function clearOfRoofs(windows,solids) {
+  const keep=windows.filter(w=>{
+    const l=w.face.line,at=(s,o)=>[l.u+l.ru*s+l.nu*o,l.v+l.rv*s+l.nv*o];
+    let front=-Infinity,rake=Infinity;
+    for (const s of [w.s-w.w/2+.06,w.s,w.s+w.w/2-.06]) {
+      for (const o of [.12,.35]) front=Math.max(front,topAt(solids,...at(s,o),-1,false));
+      rake=Math.min(rake,topAt(solids,...at(s,-.06),-1,true));
+    }
+    const top=w.y+w.h;
+    if (w.gable && Number.isFinite(rake) && top>rake-.3) {w.y-=top-(rake-.3);if (w.y<front+.08) return false;}
+    if (front<=w.y+.04) return true;
+    // A sill can rise a little; past that the window would read as a slot, so it goes.
+    const y=front+.12,h=top-y;
+    if (h<(w.style===OPEN.small || w.gable?.42:.75) || y-w.y>.6) return false;
+    w.y=y;w.h=h;
+    return true;
+  });
+  windows.splice(0,windows.length,...keep);
+}

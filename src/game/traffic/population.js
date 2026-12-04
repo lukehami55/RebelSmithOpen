@@ -1,0 +1,119 @@
+// How many vehicles there are, and where they come from: every lane the player could reach holds its share for the hour
+// (demand.js), filled when it comes within reach, fed where the network begins, nudged back toward its share now and then,
+// and only ever where nobody can see a car appear or go.
+import {capacityOf,densityOf,flowOf,pickType,weekendNow} from './demand.js';
+import {discOverlap} from '../physics/shapes.js';
+
+const CHECK=1.2; // seconds between looks at a lane
+
+export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats,rigOf,make,drop,visible,SIM,SEEN}) {
+  let pool=[],poolAt=-99,turn=0,demandKey='',weekend=weekendNow();
+  const p={x:0,y:0,z:0,dx:0,dz:0,i:0},gauss=()=>(R()+R()+R()-1.5)*1.15;
+  /** Room on the lane at s for a car arriving at speed v. */
+  function clearAt(lane,s,gap=13) {
+    for (const o of lane.cars) if (o.s>s-gap-4 && o.s-o.len<s+gap) return false;
+    return true;
+  }
+  const foot={depth:0,nx:0,nz:0,px:0,pz:0};
+  /** Can a car be put here without anyone seeing it come, and without it standing in something? */
+  function canStand(lane,s,free,L=5) {
+    index.at(lane,s,p);
+    const c=camera.position,d=Math.hypot(p.x-c.x,p.z-c.z);
+    if (d>SIM || d<(free?14:40)) return false;
+    if (!(world.ready?.(p.x,p.z) ?? true)) return false;
+    if (!free && d<SEEN && visible(p.x,p.y,p.z)) return false;
+    // The whole body, nose to tail, clear of everyone.
+    for (let f=0;f<=L;f+=Math.max(2.5,L/4)) {const x=p.x-p.dx*f,z=p.z-p.dz*f;for (const o of cars) if (Math.abs(o.x-x)<12 && Math.abs(o.z-z)<12 && Math.hypot(o.x-x,o.z-z)<Math.min(o.len,6)/2+3.2) return false;}
+    let hit=false;
+    fleet.parkedNear(p.x,p.z,4,()=>{hit=true;});
+    if (hit) return false;
+    for (const col of world.colliders(p.x,p.z,3) ?? []) {
+      if (col.gone || col.y0>p.y+1.6 || col.y1<p.y+.3) continue;
+      for (const k of [-1.6,0,1.6]) if (discOverlap(col,p.x+p.dx*k,p.z+p.dz*k,.85,foot)) return false;
+    }
+    if (world.waterAt?.(p.x,p.z)?.depth>.3) return false;
+    return true;
+  }
+  /** How many a lane holds at this hour, kept on the lane. */
+  function demand(lane,h) {
+    if (lane.demandKey===demandKey) return lane.want;
+    lane.deadEnd??=!lane.isLink && lane.nextLanes?.length>0 && lane.nextLanes.every(l=>l.turn==='u');
+    // Never more than its line lets through: more would only stand in a queue that grows.
+    const q=flowOf(lane,h,weekend),c=capacityOf(lane)*.8;
+    lane.q0=q;lane.q=Math.min(q,c);
+    lane.k=densityOf(lane,h,weekend)*Math.min(1,c/q);
+    lane.want=Math.min(lane.k,1/16)*lane.length;
+    lane.demandKey=demandKey;
+    return lane.want;
+  }
+  const poisson=m=>{let n=0,t=Math.exp(-Math.min(m,30)),p=R();while (p>t && n<60) {n++;p*=R();}return m>30?Math.round(m+gauss()*Math.sqrt(m)):n;};
+  /** The lanes the player could come to see, nearest first, and how much of its demand each carries (`share`): where the
+   * hour wants more cars than there may be, the nearest streets keep theirs whole and the far ones go without. */
+  function refreshPool(cx,cz,frame) {
+    const before=new Set(pool);
+    pool=[...index.nearby(cx,cz,SIM)].filter(l=>!l.isLink && l.length>8 && l.cls!=='driveway' && l.service!=='driveway');
+    for (const l of pool) {const m=l.points[l.points.length>>1];l.far=Math.hypot(m[0]-cx,m[2]-cz);}
+    pool.sort((a,b)=>a.far-b.far);
+    let sum=0,reach=SIM;
+    const h=hour(),budget=cap()*.8;
+    for (const l of pool) if ((sum+=demand(l,h))>budget) {reach=Math.max(160,l.far);break;}
+    for (const l of pool) {l.share=Math.max(0,Math.min(1,(reach+60-l.far)/120));l.qCap=l.q*l.share;}
+    for (const l of pool) before.delete(l);
+    for (const l of before) {l.seen=false;l.share=0;} // left behind: filled again if it comes back
+    poolAt=frame;
+  }
+  /** Share of a lane's flow that comes from lanes before it that carry theirs. */
+  const fed=lane=>{let m=0;for (const p of lane.prevLanes) for (const q of p.isLink?p.prevLanes:[p]) m=Math.max(m,q.share ?? 0);return m;};
+  /** Fill a lane that has just come within reach, as it would be at this hour. */
+  function seed(lane,free) {
+    lane.seen=true;
+    const n=poisson(demand(lane,hour())*(lane.share ?? 1));
+    for (let k=0;k<n && cars.length<cap();k++) {
+      const type=pickType(lane,hour(),R),L=rigOf(type),s=L+2+R()*(lane.length-L-6);
+      if (s<lane.length-2 && clearAt(lane,s,Math.max(7,L)) && canStand(lane,s,free,L)) {make(lane,s,type);stats.seeded++;}
+    }
+  }
+  /** One look at a lane: flow in where the network begins, and keep it near its share. */
+  function tend(lane,dt) {
+    const share=lane.share ?? 1,want=demand(lane,hour())*share,have=lane.cars.length;
+    if (!lane.seen) {seed(lane,false);return;}
+    if (share<.05 && have && R()<dt/5) {
+      // Beyond the streets kept full: whoever drives out there goes, unseen.
+      const o=lane.cars[lane.cars.length-1];
+      if (o.mode==='drive' && !o.kept && !visible(o.x,o.y,o.z)) drop(o);
+      return;
+    }
+    if (cars.length>=cap()) return;
+    // Near the limit, what is far gives way to what is near.
+    if (cars.length>cap()*.8 && lane.far>420) return;
+    // Where the network (or the part of it kept full) begins, cars come in at the lane's flow.
+    const inflow=lane.q*share*(1-fed(lane));
+    if (inflow>0 && R()<inflow/3600*dt*1.15) {const type=pickType(lane,hour(),R),L=rigOf(type),s=Math.min(lane.length-2,L+1+R()*4);if (clearAt(lane,s,Math.max(10,L)) && canStand(lane,s,false,L)) make(lane,s,type);return;}
+    // Elsewhere only a slow correction: the flow does the rest.
+    const short=want-have;
+    if (short>0 && R()<Math.min(1,short*dt/(lane.freeway?18:22))) {
+      const type=pickType(lane,hour(),R),L=rigOf(type),s=L+2+R()*(lane.length-L-6);
+      if (s<lane.length-2 && clearAt(lane,s,Math.max(lane.speed>20?18:9,L)) && canStand(lane,s,false,L)) make(lane,s,type);
+    } else if (have>want*1.6+1.2 && R()<dt/20) {
+      let worst=null;
+      for (const o of lane.cars) if (o.mode==='drive' && !o.kept && (!worst || Math.hypot(o.x-camera.position.x,o.z-camera.position.z)>Math.hypot(worst.x-camera.position.x,worst.z-camera.position.z))) worst=o;
+      if (worst && !visible(worst.x,worst.y,worst.z)) drop(worst);
+    }
+  }
+
+  return {
+    clearAt,canStand,demand,
+    get pool() {return pool;},
+    set weekend(v) {weekend=v;demandKey='';},
+    /** True once when the hour (to a tenth) has changed. */
+    hourChanged(h) {const key=`${Math.round(h*10)}|${weekend}`;if (key===demandKey) return false;demandKey=key;return true;},
+    fill(cx,cz) {refreshPool(cx,cz,0);for (const lane of pool) seed(lane,true);},
+    tick(dt,cx,cz,frame) {
+      if (frame-poolAt>30) refreshPool(cx,cz,frame);
+      if (!pool.length) return;
+      const n=Math.min(pool.length,Math.ceil(pool.length*dt/CHECK));
+      for (let k=0;k<n;k++) {turn=(turn+1)%pool.length;tend(pool[turn],CHECK);}
+    },
+    reset() {for (const l of index.list) l.seen=false;pool=[];weekend=weekendNow();},
+  };
+}

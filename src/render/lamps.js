@@ -1,36 +1,78 @@
-// Lamps after dark: the glow at each lens, and the list of lights the field draws (light-field.js).
-// One instanced draw for the whole neighbourhood, nothing at all by day. A felled lamp (zero scale) goes out.
+// Lamps after dark: the glow of each lens, a faint shaft in the air before a floodlight, and the list of lights the field
+// draws (light-field.js). Two instanced draws for the whole neighbourhood, nothing at all by day. A felled lamp (zero scale)
+// goes out. A lens glows toward where it faces and not through the housing behind it; a light falls where it is aimed.
 import * as THREE from 'three';
 import {STRIDE} from '../core/packets.js';
 import {hashPoint} from '../core/rng.js';
 import {env} from './environment.js';
 import {createLightField,FIELD} from './light-field.js';
+import {createShelter} from './season-shelter.js';
 
-const REACH=900,NEAR=FIELD/2+24,WARM=[1,.74,.45],WHITE=[.9,.95,1],SOFT=[1,.8,.56];
-// kind -> lens offsets [x,y,z] in the lamp's frame, height of the lens, reach on the ground, strength, colour
+const REACH=900,NEAR=FIELD/2+24,WARM=[1,.74,.45],WHITE=[.9,.95,1],SOFT=[1,.8,.56],FIELD_WHITE=[.95,.97,1];
+// A flat lens under a head is seen from far down the street at a low angle: its cone is wide (a short aim).
+const DOWN=[0,-.35,0],tilted=a=>[0,-Math.sin(a),Math.cos(a)];
+const row=(xs,y,z,aim)=>xs.map(x=>[x,y,z,...aim]);
+// kind -> lenses [x,y,z, aim x,y,z] in the lamp's frame (aim 0,0,0: glows all round), height of the lens, pool: reach,
+// strength, colour, and for an aimed lamp how far ahead its pool lies (the fixture's own tilt from its height).
 const KINDS={
-  'lamp.street':{at:[[0,8.75,2.2]],high:8.7,r:24,k:1.5,c:WARM},'lamp.highway':{at:[[0,11.9,3]],high:11.8,r:32,k:1.5,c:WARM},
-  'lamp.residential':{at:[[0,5.15,0]],high:5.1,r:15,k:1.1,c:SOFT},'lamp.lot':{at:[[-.78,7.8,0],[.78,7.8,0]],high:7.8,r:23,k:1.5,c:WHITE},
-  'lamp.flood':{at:[[0,15.8,.2]],high:15.6,r:46,k:2.6,c:WHITE},
+  'lamp.street':{lens:[[0,8.71,2.2,...DOWN]],high:8.7,r:24,k:1.5,c:WARM,throw:2.6},
+  'lamp.highway':{lens:[[0,11.9,3,...DOWN]],high:11.8,r:32,k:1.5,c:WHITE,throw:3.4},
+  'lamp.residential':{lens:[[0,5.15,0,0,0,0]],high:5.1,r:15,k:1.1,c:SOFT},
+  'lamp.lot':{lens:row([-.78,.78],7.79,0,DOWN),high:7.8,r:23,k:1.5,c:WHITE},
+  'lamp.flood':{lens:row([-1.21,-.61,0,.61,1.21],15.8,.2,tilted(.41)),high:15.6,r:46,k:1.5,c:FIELD_WHITE,throw:15.8/Math.tan(.41),shaft:1},
+  'sport.lightPole':{lens:[...row([-1.4,-.47,.47,1.4],17.2,.37,tilted(.42)),...row([-1.4,-.47,.47,1.4],18,.37,tilted(.42))],high:17.6,r:48,k:1.7,c:FIELD_WHITE,throw:17.6/Math.tan(.42),shaft:1},
+  'sport.courtLight':{lens:[[0,7.05,1.25,...DOWN]],high:7,r:17,k:1.6,c:FIELD_WHITE},
+  'range.flood':{lens:row([-.55,.55],19.98,1,tilted(.52)),high:20,r:58,k:1.7,c:FIELD_WHITE,throw:20/Math.tan(.52),shaft:1},
 };
+export const LAMP_KINDS=Object.keys(KINDS);
 
 export function createLamps({scene,instancer,world,renderer}) {
   const field=createLightField({renderer,scene});
+  field.shelter=createShelter(world,renderer);
   const geometry=new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1,1));
   // Near, the lamp's own shape shows and the halo is small; far off it is a point that never falls under a pixel and a half.
+  // An aimed lens is seen from in front and below; from behind or above the housing hides it.
   const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,fog:false,uniforms:{uNight:env.uNight},
-    vertexShader:`attribute vec4 place;attribute vec3 tone;uniform float uNight;varying vec2 vUv;varying vec3 vTone;varying float vCore;
+    vertexShader:`attribute vec4 place;attribute vec3 tone;attribute vec3 aim;uniform float uNight;varying vec2 vUv;varying vec3 vTone;varying float vCore;
       void main(){
         vUv=uv*2.-1.;
-        float far=distance(place.xyz,cameraPosition),s=.34+place.w*.012+far*.0032;
-        vTone=tone*uNight*(1.-smoothstep(${(REACH*.7).toFixed(1)},${REACH.toFixed(1)},far))*mix(.8,1.,smoothstep(20.,120.,far))*exp(-far*.0011);
+        vec3 eye=cameraPosition-place.xyz;
+        float far=length(eye),s=.34+place.w*.012+far*.0032,aimed=step(.01,dot(aim,aim));
+        float cone=length(aim),facing=dot(eye/max(far,.01),aim/max(cone,1e-3)),seen=mix(1.,smoothstep(.02*cone,.35*cone,facing)*(.3+.7*smoothstep(.35*cone,.85*cone,facing)),aimed);
+        vTone=tone*uNight*seen*(1.-smoothstep(${(REACH*.7).toFixed(1)},${REACH.toFixed(1)},far))*mix(.8,1.,smoothstep(20.,120.,far))*exp(-far*.0011);
         vCore=mix(.3,.42,smoothstep(30.,300.,far));
-        vec4 m=viewMatrix*vec4(place.xyz,1.);m.xyz*=1.-min(.4,.35/max(far,.5));m.xy+=position.xy*2.*s;gl_Position=projectionMatrix*m;
+        if (seen<=0.) {gl_Position=vec4(2.,2.,2.,1.);return;}
+        // Drawn just before the lens, not through its housing.
+        vec4 m=viewMatrix*vec4(place.xyz,1.);m.xyz*=1.-min(aimed>.5?.06:.4,(aimed>.5?.08:.35)/max(far,.5));m.xy+=position.xy*2.*s;gl_Position=projectionMatrix*m;
       }`,
     fragmentShader:`varying vec2 vUv;varying vec3 vTone;varying float vCore;void main(){float d=length(vUv);if (d>1.) discard;float k=1.-d;gl_FragColor=vec4(vTone*k*k*(k*.42+smoothstep(vCore,0.,d)*1.5),1.);\n#include <colorspace_fragment>\n}`});
   const glow=new THREE.Mesh(geometry,material);
   Object.assign(glow,{frustumCulled:false,matrixAutoUpdate:false,renderOrder:5,visible:false,name:'lamp glow'});
   scene.add(glow);
+  // The air before a floodlight: a faint cone, brightest at the lens, gone by the ground; seen best along its edge.
+  const cone=new THREE.InstancedBufferGeometry().copy(new THREE.CylinderGeometry(1,1,1,14,1,true).translate(0,-.5,0));
+  const shaftMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,fog:false,side:THREE.DoubleSide,uniforms:{uNight:env.uNight},
+    vertexShader:`attribute vec4 place;attribute vec4 aim;uniform float uNight;varying float vAlong;varying vec3 vN;varying vec3 vAt;varying float vK;
+      void main(){
+        vec3 d=normalize(aim.xyz),side=normalize(cross(d,abs(d.y)>.99?vec3(1.,0.,0.):vec3(0.,1.,0.))),up=cross(side,d);
+        float len=aim.w,r=place.w;
+        vAlong=-position.y;
+        vec3 p=place.xyz+d*(-position.y*len)+(side*position.x+up*position.z)*r*(.1+.9*vAlong);
+        vN=normalize(side*position.x+up*position.z);vAt=p;
+        vK=uNight;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:`varying float vAlong;varying vec3 vN;varying vec3 vAt;varying float vK;
+      void main(){
+        vec3 v=normalize(cameraPosition-vAt);
+        float edge=pow(1.-abs(dot(v,vN)),1.4),d=distance(cameraPosition,vAt);
+        float a=vK*.016*edge*pow(1.-vAlong,1.6)*smoothstep(0.,.08,vAlong)*smoothstep(4.,14.,d)*(1.-smoothstep(380.,620.,d));
+        gl_FragColor=vec4(vec3(.95,.97,1.)*a,1.);
+        #include <colorspace_fragment>
+      }`});
+  const shafts=new THREE.Mesh(cone,shaftMaterial);
+  Object.assign(shafts,{frustumCulled:false,matrixAutoUpdate:false,renderOrder:4,visible:false,name:'lamp shafts'});
+  scene.add(shafts);
   // What falls out of doors: shop fronts on their walk, a lamp by some house doors. Read once a tile.
   const doors=new WeakMap();
   function doorsOf(tile) {
@@ -41,30 +83,40 @@ export function createLamps({scene,instancer,world,renderer}) {
       const shop=/strip|retail|mainstreet|pad|bigbox|fuel|hotel|mall|restaurant/.test(f.kind),every=shop || /apartment|office|civic|school|church|medical/.test(f.kind);
       for (const d of f.doors ?? (f.door?[f.door]:[])) {
         if (!d || !every && hashPoint(d.x,d.z,7)%5>1) continue;
+        // Wall lamps throw their light out from the wall, not into the house.
         const x=d.x+d.dirX*(shop?2:1.2),z=d.z+d.dirZ*(shop?2:1.2),g=world.groundAt(x,z);
-        if (g) list.push({x,y:g.y+(shop?3.2:2.6),z,r:shop?10:6,high:shop?3:2.4,rgb:SOFT,k:shop?.7:.42});
+        if (g) list.push({x:d.x+d.dirX*.3,y:g.y+(shop?3.2:2.6),z:d.z+d.dirZ*.3,r:shop?10:6,high:shop?3:2.4,rgb:SOFT,k:shop?.7:.42,ux:d.dirX,uz:d.dirZ,throw:shop?2.2:1.3});
       }
     }
     return list;
   }
   let eye=null,clock=0,dirty=true;
   world.onTile(()=>{dirty=true;});
+  const turn=(c,s,[x,y,z])=>[c*x+s*z,y,-s*x+c*z];
   function rebuild(x,z) {
-    const lens=[],tones=[],still=[],near=(px,pz)=>Math.abs(px-x)<NEAR+40 && Math.abs(pz-z)<NEAR+40;
+    const lens=[],tones=[],aims=[],still=[],cones=[],coneAims=[],near=(px,pz)=>Math.abs(px-x)<NEAR+40 && Math.abs(pz-z)<NEAR+40;
     for (const list of instancer.tiles.values()) for (const p of list) {
       const kind=KINDS[p.kind];
       if (!kind || p.box[0]>x+REACH || p.box[2]<x-REACH || p.box[1]>z+REACH || p.box[3]<z-REACH) continue;
       for (let k=0;k<p.count;k++) {
-        const o=k*STRIDE,px=p.data[o],py=p.data[o+1],pz=p.data[o+2];
-        if (!p.data[o+5]) continue;
+        const o=k*STRIDE,px=p.data[o],py=p.data[o+1],pz=p.data[o+2],scale=p.data[o+5];
+        if (!scale) continue;
         const c=Math.cos(p.data[o+3]),s=Math.sin(p.data[o+3]);
-        let mx=0,mz=0;
-        for (const [ax,ay,az] of kind.at) {
-          const lx=px+c*ax+s*az,lz=pz-s*ax+c*az;
-          lens.push(lx,py+ay,lz,kind.r*.5);tones.push(...kind.c);
-          mx+=lx/kind.at.length;mz+=lz/kind.at.length;
+        let mx=0,mz=0,my=0;
+        const n=kind.lens.length;
+        for (const [ax,ay,az,...dir] of kind.lens) {
+          const [lx,,lz]=turn(c,s,[ax,0,az]),aim=turn(c,s,dir);
+          lens.push(px+lx,py+ay*scale,pz+lz,kind.r*.5);tones.push(...kind.c);aims.push(...aim);
+          mx+=(px+lx)/n;mz+=(pz+lz)/n;my+=(py+ay*scale)/n;
         }
-        if (near(mx,mz)) still.push({x:mx,y:py+kind.at[0][1],z:mz,r:kind.r,high:kind.high,rgb:kind.c,k:kind.k});
+        const [ux,,uz]=turn(c,s,[0,0,1]);
+        // A floodlight may know how far off the middle of its field is (the packet's last figure): its heads are aimed across it.
+        const reach=kind.shaft && p.data[o+11]>0?p.data[o+11]:kind.throw*scale,wide=kind.shaft?Math.max(1,reach/(kind.throw*scale)):1;
+        if (near(mx,mz)) still.push({x:mx,y:my,z:mz,r:kind.r*wide,high:kind.high*scale,rgb:kind.c,k:kind.k*Math.min(1.25,wide),...(kind.throw?{ux,uz,throw:reach}:{})});
+        if (kind.shaft) {
+          const aim=turn(c,s,kind.lens[0].slice(3)),len=Math.hypot(kind.high*scale,kind.throw*scale)*.92;
+          cones.push(mx,my,mz,len*.28);coneAims.push(...aim,len);
+        }
       }
     }
     // Lit canopies: one light per stretch of soffit. Neighbouring tiles list the same canopy.
@@ -86,12 +138,18 @@ export function createLamps({scene,instancer,world,renderer}) {
     }
     geometry.setAttribute('place',new THREE.InstancedBufferAttribute(new Float32Array(lens),4));
     geometry.setAttribute('tone',new THREE.InstancedBufferAttribute(new Float32Array(tones),3));
+    geometry.setAttribute('aim',new THREE.InstancedBufferAttribute(new Float32Array(aims),3));
     geometry.instanceCount=lens.length/4;
+    cone.setAttribute('place',new THREE.InstancedBufferAttribute(new Float32Array(cones.length?cones:[0,0,0,0]),4));
+    cone.setAttribute('aim',new THREE.InstancedBufferAttribute(new Float32Array(coneAims.length?coneAims:[0,-1,0,1]),4));
+    cone.instanceCount=cones.length/4;
     field.still(still);
   }
+  rebuild(0,0);
   return {
     update(camera,dt) {
       const on=glow.visible=env.uNight.value>.02;
+      shafts.visible=on && cone.instanceCount>0;
       clock+=dt;
       const {x,z}=camera.position;
       if (on && (!eye || clock>2.5 && dirty || Math.hypot(x-eye[0],z-eye[1])>24)) {eye=[x,z];clock=0;dirty=false;rebuild(x,z);}

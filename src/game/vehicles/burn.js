@@ -2,6 +2,7 @@
 // a burning wreck, and a column that stays. Shared by the player's vehicle and traffic.
 import {clamp,smoothstep} from '../core/math.js';
 import {rng} from '../../core/rng.js';
+import {PARTS,packWear} from './wear.js';
 
 const BURN=34,COLUMN=110;
 
@@ -15,8 +16,9 @@ export function createBurner({effects,events}) {
     get burning() {return BURN;},
     /** One frame. b: pose, hp, engine point, size. True when the fuel goes. */
     tick(f,dt,b) {
-      if (f.after>0) { // a wreck
+      if (f.after>0) { // a wreck: it chars from where it burns longest, slowly, to bare rusting steel
         f.after+=dt;
+        f.soot=packWear(.5+.5*smoothstep(0,BURN*1.1,f.after),f.parts ?? 0);
         const k=1-smoothstep(BURN*.35,BURN,f.after),column=1-smoothstep(BURN*.8,COLUMN,f.after);
         if (k>.02) {
           effects.blaze(f.key,{x:b.x,y:b.y-.1,z:b.z,fx:b.fx,fz:b.fz,length:b.length*.72,width:b.width*.7,height:b.height*.5,k,vx:b.vx,vz:b.vz},dt);
@@ -52,7 +54,10 @@ export function createBurner({effects,events}) {
     },
     /** The fuel: fireball, panels, wheels, glass. */
     blow(f,b) {
-      f.lit=0;f.after=.001;f.soot=1;f.heard=.3;
+      let parts=0;
+      for (const [part,p] of [['bonnet',.75],['boot',.35],['leftFront',.3],['rightFront',.3],['leftRear',.2],['rightRear',.2],['screen',.65]]) if (R()<p) parts|=PARTS[part];
+      f.parts=parts;b.parts=parts;
+      f.lit=0;f.after=.001;f.soot=packWear(.5,parts);f.heard=.3;
       effects.explosion(b.x,b.y+.4,b.z,clamp(b.length,4,7),{kind:'fuel',vx:b.vx ?? 0,vz:b.vz ?? 0});
       effects.wreckage(b.x,b.y+.5,b.z,b);
     },

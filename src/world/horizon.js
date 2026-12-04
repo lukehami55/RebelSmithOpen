@@ -3,13 +3,14 @@
 import * as THREE from 'three';
 import {PATCH} from '../gen/horizon.js';
 import {coverTexture,shedTexture} from '../render/textures.js';
+import {seasonal} from '../render/season-shade.js';
 import {env} from '../render/environment.js';
 import {groundProgram} from '../render/ground-materials.js';
 import {TILE} from './world.js';
 import {etaOf,gapToBox} from './arrival.js';
 import {restAfter} from './scheduler.js';
 
-const RINGS=[3000,14000],CELLS=64;
+const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000];
 const HIDE=level=>`
   {
     vec2 q=(vFar.xz-coverOrigin)/${TILE*CELLS}.;
@@ -90,6 +91,7 @@ export class Horizon {
       p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 shade;varying vec3 vShade;').replace('#include <begin_vertex>','#include <begin_vertex>\nvShade=shade;');
       p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vShade;').replace('#include <map_fragment>','diffuseColor.rgb=vShade;');
     };
+    seasonal(material,attribute==='shade'?'road':whole?'thing':'roof');
     material.customProgramCacheKey=()=>`far:${attribute}:${level}`;
     return material;
   }
@@ -103,6 +105,8 @@ export class Horizon {
     const material=new THREE.MeshLambertMaterial();
     const own={...this.ground.uniforms,cover:{value:texture},coverBox:{value:new THREE.Vector4(w,n,1/(e-w),1/(s-n))}};
     material.onBeforeCompile=p=>{Object.assign(p.uniforms,own);groundProgram(p,'ground');this.hide(p,level);};
+    // The far country turns white with the near: same cover, same noise (render/season-shade.js).
+    seasonal(material,'land');
     material.customProgramCacheKey=()=>`far:ground:${level}`;
     return material;
   }
@@ -155,9 +159,13 @@ export class Horizon {
       this.pending.set(next.key,worker);
       this.world.distance[worker].postMessage({type:'horizon',key:next.key,level:next.level,px:next.px,pz:next.pz,origin:this.world.origin,epoch:this.world.epoch,allow:(this.failed.get(next.key) ?? 0)>=(this.world.wire?.down?.length?1:3)});
     }
+    // About a place the player left behind (world.anchors) the far country stays, undrawn, until they come back.
     for (const [key,p] of this.patches) {
-      const size=PATCH[p.level],gap=Math.hypot(Math.max(p.px*size-x,0,x-(p.px+1)*size),Math.max(p.pz*size-z,0,z-(p.pz+1)*size));
-      if (gap>RINGS[p.level]+size) this.drop(key);
+      const size=PATCH[p.level],box=[p.px*size,p.pz*size,(p.px+1)*size,(p.pz+1)*size],gap=gapToBox(x,z,box);
+      if (gap>RINGS[p.level]+size) {
+        if (this.world.anchors?.some(a=>gapToBox(a.x,a.z,box)<=HOME[p.level])) {if (!p.rest) {p.rest=true;p.group.visible=false;this.dirty=true;}}
+        else this.drop(key);
+      } else if (p.rest && gap<=RINGS[p.level]) {p.rest=false;p.group.visible=true;this.dirty=true;}
     }
     if (this.queue.length) this.install(this.queue.shift());
     const ox=Math.floor(x/TILE)-CELLS/2,oz=Math.floor(z/TILE)-CELLS/2;
@@ -169,9 +177,9 @@ export class Horizon {
     this.cover.fill(0);
     const mark=(c,r,k)=>{if (c>=0 && r>=0 && c<CELLS && r<CELLS) this.cover[(r*CELLS+c)*4+k]=255;};
     for (const t of this.world.tiles.values()) if (t.shown) mark(t.tx-ox,t.tz-oz,0);
-    for (const p of this.patches.values()) if (p.level===0) for (let j=0;j<4;j++) for (let i=0;i<4;i++) mark(p.px*4+i-ox,p.pz*4+j-oz,1);
+    for (const p of this.patches.values()) if (p.level===0 && !p.rest) for (let j=0;j<4;j++) for (let i=0;i<4;i++) mark(p.px*4+i-ox,p.pz*4+j-oz,1);
     this.coverTexture.needsUpdate=true;
-    for (const p of this.patches.values()) for (const part of p.parts) {
+    for (const p of this.patches.values()) if (!p.rest) for (const part of p.parts) {
       const open=part.ranges.filter(r=>!this.world.tiles.get(r.key)?.shown),shown=open.map(r=>r.key).join(' ');
       if (shown===part.shown) continue;
       part.shown=shown;
@@ -189,6 +197,8 @@ export class Horizon {
     this.pending.delete(data.key);
     if (data.error) {this.lastError=data.error;this.failed.set(data.key,(this.failed.get(data.key) ?? 0)+1);this.failedAt.set(data.key,performance.now());return;}
     this.failed.delete(data.key);
+    // Whoever wants the patch as it came (the arriving model) has it before the card takes its arrays.
+    this.onPatch?.(data.patch);
     const {level,terrain,ribbons,water,blocks,bridges=[],cover,bounds,trees}=data.patch,group=new THREE.Group(),shared=this.shared[level];
     group.matrixAutoUpdate=false;
     const add=(part,material,attributes={})=>{

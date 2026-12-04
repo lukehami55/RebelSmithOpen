@@ -5,54 +5,10 @@ import {FINISH,WALL,scale,mix,rgb} from './style.js';
 import {clip} from './poly.js';
 import {mat,transom} from './house-joinery.js';
 import {neighbourClearance} from './site.js';
+import {flight} from './stairs.js';
 
-const RISE=.175,TREAD=.29;
-
-/** Straight flight from a landing down to the ground in front of it. */
-export function steps(sink,{F,s,half,from,to,start,colour,rail=false,finish=FINISH.concrete,matAt=s}) {
-  const b=sink.buf('bldgTrim'),x=[finish,0];
-  const count=end=>Math.min(16,Math.max(0,Math.ceil((from-to(end))/RISE)-1));
-  let n=count(start);
-  for (let k=0;k<3;k++) n=count(start+n*TREAD);
-  const rise=Math.max(0,(from-to(start+n*TREAD))/(n+1));
-  const detail=sink.near('bldgTrim',FADE.fine);
-  if (start>.6 && half<=1) mat(sink,F,matAt,from,start);
-  // The two continuous stringers meet grade below the full flight. Small
-  // triangular cheeks close the sawtooth under each tread at the eave LOD.
-  const faces=sink.near('bldgTrim',FADE.eave),ex=[finish,FADE.eave];
-  if (n) {
-    const end=start+n*TREAD,low=Math.min(to(start),to(end))-.35;
-    for (const side of [-1,1]) {
-      const at=s+side*half,points=[F(at,low,start),F(at,low,end),F(at,from-(n+1)*rise,end),F(at,from-rise,start)];
-      polygon(b,side===1?points.reverse():points,colour,null,x);
-    }
-  }
-  let y=from;
-  for (let i=0;i<n;i++) {
-    const top=from-(i+1)*rise,o=start+i*TREAD;
-    box(b,F,s-half,s+half,i===n-1?to(o+TREAD)-.35:top-rise,top,o,o+TREAD,colour,x,'bdlr');
-    for (const side of [-1,1]) {
-      const at=s+side*half,points=[F(at,top,o),F(at,top-rise,o+TREAD),F(at,top,o+TREAD)];
-      polygon(faces,side===1?points.reverse():points,colour,null,ex);
-    }
-    box(detail,F,s-half-.008,s+half+.008,top-.029,top,o+TREAD,o+TREAD+.025,colour,[finish,FADE.fine],'b');
-    y=top;
-  }
-  if (rail && n>1) {
-    const r=sink.near('bldgTrim',FADE.fine),m=[FINISH.metal,FADE.fine],c=[.03,.03,.032],end=start+n*TREAD;
-    for (const k of [-1,1]) {
-      const p=s+k*(half-.05);
-      bar(r,F,p,from+.9,start-.3,p,from+.9,start,c,m);
-      bar(r,F,p,from+.9,start,p,y+.9,end-.1,c,m);
-      const bays=Math.ceil((end-start)/1.05);
-      for (let i=0;i<=bays;i++) {
-        const o=start+(end-start-.1)*i/bays,h=from+(y-from)*i/bays;
-        box(r,F,p-.017,p+.017,h-rise-.04,h+.9,o-.017,o+.017,c,m,'ud');
-      }
-    }
-  }
-  return {end:start+n*TREAD,bottom:y};
-}
+/** Straight flight from a landing down to the ground in front of it (stairs.js). */
+export const steps=(sink,o)=>flight(sink,o);
 
 /** Thin bar between two points in face coordinates. */
 export function bar(b,F,s0,y0,o0,s1,y1,o1,c,x,t=.022) {
@@ -221,7 +177,7 @@ export function pier(b,F,s,o,half,y0,y1,colour,code,seed) {
 }
 
 /** Deck where the floor stands above the yard, patio slab where it does not. */
-export function rearDeck(sink,{place,face,s,y,floor,grade,style,random,region,q,id,ctx}) {
+export function rearDeck(sink,{place,tile,face,s,y,floor,grade,style,random,region,q,id,ctx}) {
   const F=place.face(face.line),l=face.line,w=3+random()*2.2;
   let a=Math.max(q.s0+.1,s-w*(.35+random()*.3)),b=Math.min(q.s1-.05,a+w);
   a=Math.max(q.s0+.1,Math.min(a,b-2));
@@ -245,11 +201,16 @@ export function rearDeck(sink,{place,face,s,y,floor,grade,style,random,region,q,
     const c=a+.15+(b-a-.3)*i/(n-1);
     box(joists,F,c-.07,c+.07,grade(face,c,depth-.3)-.3,top-.25,depth-.37,depth-.23,scale(tone,.8),wood,'ud');
   }
-  const R={colour:random()<.3?style.trim:tone,finish:FINISH.wood},gate=drop<2.2,left=random()<.5;
-  const sc=left?a+.75:b-.75;
+  const R={colour:random()<.3?style.trim:tone,finish:FINISH.wood},rolled=random()<.5;
+  // The flight comes down on lawn: the side whose foot would land on a drive, a walk or a street gives way to the other.
+  const footOn=k=>{const c=k?a+.75:b-.75,[x,z]=place.frame.world(l.u+l.ru*c+l.nu*(depth+drop*1.5),l.v+l.rv*c+l.nv*(depth+drop*1.5));return tile?.surfaceAt?.(x,z) ?? 'ground';};
+  const left=footOn(rolled)!=='ground' && footOn(!rolled)==='ground'?!rolled:rolled;
+  const sc=left?a+.75:b-.75,[sx,sz]=place.frame.world(l.u+l.ru*sc,l.v+l.rv*sc);
+  // A straight flight to the yard needs about one and a half times the drop of clear ground beyond the deck.
+  const gate=drop<3.6 && neighbourClearance(ctx,id,sx,sz,dx,dz,depth+drop*1.6+1.2)>depth+drop*1.5+.8;
   if (gate) {
     railing(sink,F,left?a+1.4:a+.05,depth-.06,left?b-.05:b-1.4,depth-.06,top,R);
-    steps(sink,{F,s:sc,matAt:s,half:.6,from:top,to:t=>grade(face,sc,t),start:depth,colour:tone,finish:FINISH.wood,rail:drop>.6});
+    steps(sink,{F,s:sc,matAt:s,half:.6,from:top,to:t=>grade(face,sc,t),start:depth,colour:tone,finish:FINISH.wood,rail:drop>.6,open:true,railColour:R.colour});
   } else railing(sink,F,a+.05,depth-.06,b-.05,depth-.06,top,R);
   railing(sink,F,a+.06,.1,a+.06,depth-.06,top,R);railing(sink,F,b-.06,depth-.06,b-.06,.1,top,R);
   sink.colliders.push({type:'prism',ring:[[a,0],[b,0],[b,depth],[a,depth]].map(([c,t])=>{const w2=F(c,0,t);return [w2[0],w2[2]];}),y0:floor+g-.5,y1:floor+top,kind:'deck'});

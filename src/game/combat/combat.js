@@ -217,7 +217,7 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
       const ax=r.p.x,ay=r.p.y,az=r.p.z;
       if (r.kind==='rocket') r.v.y-=ROCKET.gravity*dt;
       r.p.addScaledVector(r.v,dt);
-      const hit=trace(world,ax,ay,az,r.p.x,r.p.y,r.p.z,{vehicles:targets.vehicles(),people:r.kind==='rocket'?targets.people():[]});
+      const hit=trace(world,ax,ay,az,r.p.x,r.p.y,r.p.z,{vehicles:targets.vehicles(),people:targets.people(),ignore:r.ignore});
       const l=r.v.length(),dx=r.v.x/l,dy=r.v.y/l,dz=r.v.z/l;
       for (let k=0;k<3;k++) effects.rocketTrail(ax+(r.p.x-ax)*k/3,ay+(r.p.y-ay)*k/3,az+(r.p.z-az)*k/3,dx,dy,dz);
       if (hit) {detonate(r,hit.x+hit.nx*.1,hit.y+hit.ny*.1,hit.z+hit.nz*.1,hit);continue;}
@@ -231,6 +231,8 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
   }
   return {
     carbine,target,updateCarbine,fireRocket,toggleTargeting,setTarget,confirm,blast,
+    /** A round already on its way (tools, chains). */
+    shoot:(kind,x,y,z,vx,vy,vz)=>launch(kind,x,y,z,vx,vy,vz,{life:kind==='strike'?8:undefined,share:kind==='strike'?{done:false}:null}),
     get targeting() {return targeting;},
     cancel() {if (targeting) {targeting=false;events.emit('cancel',{});}},
     moveTarget(dt,x,y,yaw) {

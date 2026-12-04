@@ -2,6 +2,7 @@
 import './shell.css';
 import './pause.css';
 import {createFinder} from './finder.js';
+import {remember} from './places.js';
 import {createPause} from './pause.js';
 import {createArrival} from './arrival.js';
 import {createMenuNav} from './menu-nav.js';
@@ -14,9 +15,9 @@ export const PLACES=[
 
 /**
  * onOpen(place) a place from the launch screen; onTravel(place,'mark'|'teleport') from the pause menu.
- * here() {lat,lon,heading,street}; hour {get,onDrag,onPreset,onDone}; waypoint: the game's.
+ * here() {lat,lon,heading,street}; hour {get,onDrag,onPreset,onDone}; season likewise; waypoint: the game's.
  */
-export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,settings,controls,here,hour,waypoint}) {
+export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,settings,controls,here,hour,season,waypoint}) {
   let mode='start',map=null,chosen=null,finder=null;
   const sheet=el('section',{className:'sheet'}),main=el('div',{className:'sheet-main scroll'}),side=el('div',{className:'sheet-side'});
   const mapBox=el('div',{className:'map','aria-label':'Map. Click to drop a pin.'}),mapNote=el('p',{className:'map-note',textContent:'Click the map to drop a pin, then launch there.'});
@@ -27,7 +28,7 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
     onBack() {if (mode==='pause') pause.back();else if (mode==='start') finder?.back();},
     onMenu() {if (mode==='pause') onResume();},
   });
-  const pause=createPause({settings,controls,hour,here,waypoint,onResume,onSetting,onTravel,nav:()=>nav});
+  const pause=createPause({settings,controls,hour,season,here,waypoint,onResume,onSetting,onTravel,nav:()=>nav});
   const arrival=createArrival({onCancel() {onCancel();start();}});
   const stage=['scene','hud'].map(id=>document.getElementById(id));
   document.body.append(sheet,arrival.root,pause.root,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));
@@ -83,6 +84,7 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
     start,arrival,
     loading(place,options) {
       if (mode==='loading' && arrival.place===place) return;
+      remember(place);
       enter('loading');
       finder?.stop();
       chosen=null;

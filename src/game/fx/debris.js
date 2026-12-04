@@ -72,6 +72,18 @@ export function createDebris(scene,groundAt,{detail=1,onTrail=null,onHit=null}={
       piece(random()<.5?'chunk':'brick',{x,y,z,vx,vy,vz,size:[size*(.6+random()),size*(.4+random()*.6),size*(.5+random()*.8)],color:c,life},random);
     },
     clear() {for (const set of Object.values(sets)) {for (const d of set.parts) d.on=false;set.top=0;set.mesh.count=0;}},
+    /** Pieces lying round a point are kicked along (a wheel, a foot, a blast). */
+    kick(x,y,z,r,vx,vz) {
+      const s=Math.hypot(vx,vz);
+      for (const set of Object.values(sets)) for (let i=0;i<set.top;i++) {
+        const d=set.parts[i];
+        if (!d.on || d.kind==='casing' || Math.abs(d.p.x-x)>r || Math.abs(d.p.z-z)>r || Math.abs(d.p.y-y)>1.4) continue;
+        const k=.6+Math.random()*.6;
+        d.v.set(vx*k+(Math.random()-.5)*s*.4,Math.min(4,s*.18)*Math.random(),vz*k+(Math.random()-.5)*s*.4);
+        d.w.set(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(s*1.5);
+        d.rest=false;d.settled=false;d.age=Math.min(d.age,d.life-2);
+      }
+    },
     update(dt) {
       for (const set of Object.values(sets)) {
         if (!set.top) {set.mesh.count=0;continue;}

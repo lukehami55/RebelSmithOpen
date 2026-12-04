@@ -5,6 +5,7 @@ import {Poser} from '../character/pose.js';
 import {readPerson} from '../character/character.js';
 import {seatPose} from '../character/seated.js';
 import {SEATS} from './seats.js';
+import {breast} from '../character/strokes.js';
 
 const X=new THREE.Vector3(1,0,0),V=(x,y,z)=>new THREE.Vector3(x,y,z),E=(x,y,z)=>new THREE.Quaternion().setFromEuler(new THREE.Euler(x,y,z,'YXZ'));
 
@@ -19,6 +20,7 @@ const stand=(p,{bend=.22,lean=.14,twist=0}={})=>{
   for (const side of 'LR') {const s=side==='L'?1:-1;p.get('thigh'+side).copy(E(-bend,0,-s*(p.rest[side].spread-.12)));p.get('shin'+side).setFromAxisAngle(X,bend*1.6);p.get('foot'+side).setFromAxisAngle(X,-bend*.7);}
   p.get('spine').copy(E(lean,twist*.5,0));p.get('chest').copy(E(lean*.6,twist*.5,0));
 };
+const heads=p=>{p.get('neck').setFromAxisAngle(X,-.55);p.get('head').setFromAxisAngle(X,-.45);};
 const arms=(p,l,r)=>{p.arm('L',V(...l[0]),V(...l[1]));p.arm('R',V(...r[0]),V(...r[1]));p.curl('L',1.1);p.curl('R',1.1);};
 /** name -> {a,b: pose builders, lift: root height above the seat or deck, rate} */
 export const POSES={
@@ -31,7 +33,8 @@ export const POSES={
   row:{a:p=>seatPose(p,SEATS.rowboat,{phase:0}),b:p=>seatPose(p,SEATS.rowboat,{phase:.47}),rate:2.6},
   sit:{a:p=>{seat(p,{thigh:-1.4,shin:1.45,lean:-.08});arms(p,[[.3,-.75,.45],[-.1,-.2,1]],[[-.3,-.7,.55],[.1,-.1,1]]);},b:p=>{seat(p,{thigh:-1.4,shin:1.45,lean:-.02,twist:.08});arms(p,[[.3,-.72,.5],[-.1,-.15,1]],[[-.3,-.7,.55],[.1,-.1,1]]);},drop:.47,rate:.9},
   fish:{a:p=>{stand(p,{bend:.06,lean:.05});arms(p,[[.3,-.85,.3],[-.35,-.05,.9]],[[-.25,-.8,.45],[.1,.1,1]]);},b:p=>{stand(p,{bend:.08,lean:.0,twist:-.12});arms(p,[[.3,-.85,.32],[-.35,.05,.9]],[[-.25,-.75,.5],[.1,.25,1]]);},drop:0,rate:.7},
-  swim:{a:p=>{stand(p,{bend:.15,lean:0});arms(p,[[.2,.95,.2],[.05,1,.05]],[[-.4,-.85,-.2],[-.1,-.95,.1]]);p.get('hips').setFromAxisAngle(X,1.38);},b:p=>{stand(p,{bend:-.1,lean:0});arms(p,[[.4,-.85,-.2],[.1,-.95,.1]],[[-.2,.95,.2],[-.05,1,.05]]);p.get('hips').setFromAxisAngle(X,1.38);},drop:.9,rate:4.6},
+  // Heads-up breaststroke, as people swim about a lake: the glide and the arms in, heels up (the lerp between is the stroke).
+  swim:{a:p=>{p.reset();breast(p,.62,-.28);heads(p);},b:p=>{p.reset();breast(p,.33,-.28);heads(p);},drop:.9,rate:4.6},
   wade:{a:p=>{stand(p,{bend:.05,lean:.02});arms(p,[[.5,-.8,.25],[.35,-.5,.75]],[[-.5,-.8,.25],[-.35,-.5,.75]]);},b:p=>{stand(p,{bend:.05,lean:.06,twist:.25});arms(p,[[.6,-.7,.1],[.55,-.5,.6]],[[-.5,-.75,.4],[-.2,-.5,.85]]);},drop:0,rate:1.5},
 };
 // Height of the hips over each pose's own origin; a pose hung from the hips has none.

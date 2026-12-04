@@ -4,6 +4,7 @@ import {project,samples} from '../../../core/line.js';
 import {insidePolygon,overlaps} from '../../../data/geography.js';
 import {DEPTH} from './rows.js';
 import {comesNear} from './stalls.js';
+import {settled} from './aisles.js';
 const PITCH=2.75,AISLE=7.2;
 /** Do at least so many of a list show? Asked no further than it takes to know: each answer reads the picture. */
 function enough(list,shows,least) {
@@ -18,7 +19,7 @@ function enough(list,shows,least) {
 const areaOf=ring=>Math.abs(ring.reduce((s,[x,z],i)=>{const [a,b]=ring[(i+1)%ring.length];return s+x*b-a*z;},0))/2;
 
 /** Both sides of every mapped parking aisle, slanted as the stalls seen along it are. */
-export function guessAisles({tile,aisles,raw,seenNear,seenList,slanted,shows},offer) {
+export function guessAisles({tile,aisles,raw,seenNear,seenList,slanted,shows,decided},offer) {
   for (const aisle of aisles) {
     if (aisle.length<9 || !overlaps(aisle.box,tile.padded)) continue;
     // What opens onto this aisle: {s, lean (along travel), pitch, depth}.
@@ -41,10 +42,11 @@ export function guessAisles({tile,aisles,raw,seenNear,seenList,slanted,shows},of
         const x=p.x+nx*d,z=p.z+nz*d;
         let hard=0;
         for (const f of [-2,-.7,.7,2]) for (const r of [-.8,.8]) hard+=raw(x+fx*f+p.dx*r,z+fz*f+p.dz*r);
-        if (hard>=5) sides.get(side).push({x,z,fx,fz,ux:p.dx,uz:p.dz,pitch,depth,score:.3,angled});
+        if (hard>=5 && !settled(decided,p.x,p.z,nx,nz)) sides.get(side).push({x,z,fx,fz,ux:p.dx,uz:p.dz,pitch,depth,score:.3,angled});
       }
     }
-    // A lane is mapped as an aisle more often than it is one: some stall along a side must show.
+    // A lane is mapped as an aisle more often than it is one: some stall along a side must show. A side the aisle reader
+    // (aisles.js) has looked at is settled already.
     for (const list of sides.values()) if (enough(list,shows,Math.max(1,list.length*.09))) list.forEach(offer);
   }
 }
@@ -64,7 +66,7 @@ export function guessPartners({set,nearEdges,raw},offer) {
   }
 }
 
-function dominantAngle(ring) {
+export function dominantAngle(ring) {
   const bins=new Float64Array(90);
   ring.forEach(([x,z],i)=>{
     const [a,b]=ring[(i+1)%ring.length],l=Math.hypot(a-x,b-z);
@@ -78,7 +80,7 @@ function dominantAngle(ring) {
   const t=best*Math.PI/180,[u0,v0,u1,v1]=extent(ring,t);
   return u1-u0>=v1-v0?t:t+Math.PI/2;
 }
-function extent(ring,t) {
+export function extent(ring,t) {
   const c=Math.cos(t),s=Math.sin(t);
   let u0=Infinity,u1=-Infinity,v0=Infinity,v1=-Infinity;
   for (const [x,z] of ring) {const u=x*c+z*s,v=-x*s+z*c;u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v);}

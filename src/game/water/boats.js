@@ -11,7 +11,7 @@ import {MASS,chainOf,collideHulls} from './hulls.js';
 const DRIVE={runabout:[17,4.2,.95,1.7],pontoon:[10,2.2,.6,1.4],fishing:[14,3.6,1,1.6],rowboat:[2.2,.9,.9,1.2],sailboat:[4.5,.5,.4,3],cruiser:[14,2.4,.5,1.6],jetski:[20,7,1.7,2.1],kayak:[2.4,1.3,1,1.4],canoe:[2.2,1.1,.8,1.4],paddleboard:[1.7,.9,.9,1.3]};
 // What stands above the deck: bridges and canopies lower than this stop it.
 const AIR={sailboat:9.3,cruiser:3.6,pontoon:2.5};
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),hit={depth:0,nx:0,nz:0,px:0,pz:0},STEP_LEVEL=.7;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),hit={depth:0,nx:0,nz:0,px:0,pz:0},STEP_LEVEL=.7,HEEL=.17;
 
 export function createBoatPhysics(world,{kind='runabout'}={}) {
   const [top,thrust,turn,keel]=DRIVE[kind] ?? DRIVE.runabout,size=BOATS[kind] ?? {l:3.2,b:.8,draft:.15,h:.3},reach=size.l*.42,mass=MASS[kind] ?? 900,chain=chainOf(size.l*.94,size.b*.94),air=AIR[kind] ?? 1.7;
@@ -31,6 +31,9 @@ export function createBoatPhysics(world,{kind='runabout'}={}) {
   }
   function update(dt,{throttle=0,steer=0}={},others=[]) {
     s.hit=0;s.struck=null;
+    // Frozen in: it rides the ice where it is until it thaws.
+    const w=world.waterAt(s.x,s.z);
+    if (w?.ice>.02) {s.vx=s.vz=s.spin=s.speed=0;s.plane=0;s.y+=(w.y+.03-s.y)*Math.min(1,dt*2);s.pitch*=.9;s.roll*=.9;return s;}
     const n=Math.max(1,Math.ceil(dt/.02));
     for (let i=0;i<n;i++) step(dt/n,clamp(throttle,-.4,1),clamp(steer,-1,1),others);
     return s;
@@ -105,10 +108,12 @@ export function createBoatPhysics(world,{kind='runabout'}={}) {
     s.speed=Math.hypot(s.vx,s.vz);
     const level=w && w!==open?w.y:s.level,chop=.02+.035*Math.min(1,s.speed/8);
     if (w && w!==open) s.level=w.y;
-    if (level!==null && level!==undefined) s.y+=(level+Math.sin(s.time*1.3+s.x*.2)*chop+s.plane*.08-s.y)*Math.min(1,dt*7);
+    // A planing hull lifts as its bow rises: the transom stays at the water, never under it.
+    if (level!==null && level!==undefined) s.y+=(level+Math.sin(s.time*1.3+s.x*.2)*chop+s.plane*.08+Math.max(0,-s.pitch)*size.l*.4-s.y)*Math.min(1,dt*7);
     const nose=-(.11*Math.sin(Math.PI*clamp(s.plane*1.1,0,1))+.03*s.plane)-(ahead>0?clamp(throttle,0,1)*.03:0);
     s.pitch+=(nose+Math.sin(s.time*2.1)*chop*.5-s.pitch)*Math.min(1,dt*3);
-    s.roll+=(clamp(s.spin*ahead*.028,-.32,.32)+Math.sin(s.time*1.6+1)*.012-s.roll)*Math.min(1,dt*3.2);
+    // Heel in a turn, no further than keeps the gunwale out of the water.
+    s.roll+=(clamp(s.spin*ahead*.028,-HEEL,HEEL)*(1-.4*(size.l<4.2))+Math.sin(s.time*1.6+1)*.012-s.roll)*Math.min(1,dt*3.2);
   }
   return {state:s,place,update,size,mass,floats:()=>!floats(s.x,s.z,s.yaw)};
 }

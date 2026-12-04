@@ -20,16 +20,23 @@ export function tankText({name='',operator='',town=''}) {
 }
 
 /** One or two lines, whichever lets the letters stand taller. */
-export function layTank(text,{room,tall}) {
+export function layTank(text,{room,tall,want=Infinity}) {
   const words=text.split(' '),options=[[text]];
   for (let k=1;k<words.length;k++) options.push([words.slice(0,k).join(' '),words.slice(k).join(' ')]);
   let best=null;
   for (const lines of options) {
-    const rows=lines.map(l=>layoutText(l)),wide=Math.max(...rows.map(r=>r.width)),cap=Math.min(room/wide,tall/(lines.length*1.5-.5));
-    if (!best || cap>best.cap*1.12) best={lines,rows,cap};
+    const rows=lines.map(l=>layoutText(l,TRACK)),wide=Math.max(...rows.map(r=>r.width)),cap=Math.min(want,room/wide,tall/(lines.length*1.5-.5));
+    // One line unless two let the letters stand clearly taller.
+    if (!best || cap>best.cap*1.5) best={lines,rows,cap};
   }
   return best;
 }
+/**
+ * How tall painted letters are on a tank of radius R: about a ninth of its width, 1.4 to 3 m (roughly 4.5 to 10 ft),
+ * and a name wraps no more than about eighty degrees of the tank, on one line unless two let it stand half again as tall.
+ */
+export const tankCap=R=>Math.max(1.4,Math.min(3,R*2*.115));
+const TRACK=.13;
 
 /** Radius of a tank's outline [[r,y]...] (bottom up) at a height. */
 export function radiusAt(profile,y) {
@@ -53,9 +60,9 @@ const INKS=[[.02,.035,.11],[.015,.015,.018],[.015,.08,.035],[.16,.015,.02],[.02,
 export function letterTank(sink,r,x,z,profile,face) {
   const side=lettered(profile);
   if (!side || !r.text) return;
-  const R=r.radius,[low,high]=side,laid=layTank(r.text,{room:R*2.15,tall:Math.min((high-low)*.74,R*.95)}),cap=Math.min(laid.cap,R*.5);
-  if (cap<.35) return;
-  const b=sink.buf('bldgSign','all',false),ink=luminance(r.colour)>.2?INKS[r.seed%INKS.length]:[.86,.86,.83],n=laid.lines.length,mid=(low+high)/2,block=cap*(n*1.5-.5);
+  const R=r.radius,[low,high]=side,laid=layTank(r.text,{room:R*1.45,tall:Math.min((high-low)*.62,R*.95),want:tankCap(R)}),cap=laid.cap;
+  if (cap<.6) return;
+  const b=sink.buf('bldgSign','all',false),ink=luminance(r.colour)>.2?INKS[[0,0,0,4,4,1,1,2,3,0][r.seed%10]]:[.86,.86,.83],n=laid.lines.length,mid=(low+high)/2,block=cap*(n*1.5-.5);
   for (const turn of [face,face+Math.PI]) laid.rows.forEach((row,i)=>{
     const base=mid+block/2-cap-i*cap*1.5;
     const at=(u,v)=>{
@@ -66,7 +73,7 @@ export function letterTank(sink,r,x,z,profile,face) {
     const N=5,M=9;
     for (const q of row.quads) for (let i2=0;i2<N;i2++) for (let j=0;j<M;j++) {
       const X=k=>q.x0+(q.x1-q.x0)*k/N,Y=k=>q.y0+(q.y1-q.y0)*k/M,U=k=>q.u0+(q.u1-q.u0)*k/N,V=k=>q.v0+(q.v1-q.v0)*k/M;
-      polygon(b,[at(X(i2),Y(j)),at(X(i2+1),Y(j)),at(X(i2+1),Y(j+1)),at(X(i2),Y(j+1))],ink,(_,k)=>[[U(i2),V(j)],[U(i2+1),V(j)],[U(i2+1),V(j+1)],[U(i2),V(j+1)]][k]);
+      polygon(b,[at(X(i2),Y(j)),at(X(i2+1),Y(j)),at(X(i2+1),Y(j+1)),at(X(i2),Y(j+1))],ink,(_,k)=>[[U(i2)+1,V(j)],[U(i2+1)+1,V(j)],[U(i2+1)+1,V(j+1)],[U(i2)+1,V(j+1)]][k]);
     }
   });
 }

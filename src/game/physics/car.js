@@ -3,7 +3,7 @@
 // Body frame: +z forward, +y up, +x left. Position is the centre of mass.
 import {clamp,damp,smoothstep,approach} from '../core/math.js';
 import {createGearbox} from './engine.js';
-import {surfaceOf} from './surfaces.js';
+import {gripOf,surfaceOf} from './surfaces.js';
 
 export const STEP=1/120;
 const G=9.81;
@@ -213,7 +213,7 @@ export function createCar(spec=CAR) {
         continue;
       }
       const surf=surfaceOf(w.surface),load=w.load;
-      let mu=spec.grip*surf.grip*(c.front?1:s.rearGrip*1.06)*(1-.04*clamp(load/4000-1,-1,2));
+      let mu=spec.grip*gripOf(w.surface)*(c.front?1:s.rearGrip*1.06)*(1-.04*clamp(load/4000-1,-1,2));
       const rx=w.px-s.x,ry=w.py-s.y,rz=w.pz-s.z;
       // Tyre axes on the contact plane.
       const cs=Math.cos(w.steer),sn=Math.sin(w.steer);

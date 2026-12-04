@@ -69,6 +69,19 @@ export function joinRears(houses,{corners}) {
   }
 }
 
+/** Where a fence run from `start` toward `aim` first meets the real outline (a box round the house is not its wall), or null. */
+export function meetWall(start,aim,ring) {
+  const dx=aim[0]-start[0],dz=aim[1]-start[1],l=Math.hypot(dx,dz) || 1,ex=start[0]+dx/l*(l+4.5),ez=start[1]+dz/l*(l+4.5);
+  let best=null;
+  for (let i=0;i<ring.length;i++) {
+    const a=ring[i],b=ring[(i+1)%ring.length],rx=ex-start[0],rz=ez-start[1],sx=b[0]-a[0],sz=b[1]-a[1],k=rx*sz-rz*sx;
+    if (Math.abs(k)<1e-9) continue;
+    const t=((a[0]-start[0])*sz-(a[1]-start[1])*sx)/k,q=((a[0]-start[0])*rz-(a[1]-start[1])*rx)/k;
+    if (t>0 && t<=1 && q>=0 && q<=1 && (!best || t<best)) best=t;
+  }
+  return best===null?null:[start[0]+(ex-start[0])*best,start[1]+(ez-start[1])*best];
+}
+
 /** -> [run]. fencedBy(h) decides; evidence(a,b) 0.. nudges it; skip(x,z) leaves gaps; room(points) -> [[s0,s1]] the stretches a fence may stand on. */
 export function planFences(houses,region,{evidence,skip,room=null}) {
   const [share,styles]=CUSTOM[region.biome] ?? CUSTOM.midwest,lots=lotLines(houses);
@@ -88,13 +101,13 @@ export function planFences(houses,region,{evidence,skip,room=null}) {
     h.colour=FINISH[h.style][Math.floor((h.style==='block'?block*1.99:random())*FINISH[h.style].length)] ?? FINISH[h.style][0];
   }
   const runs=[],built=[];
-  const make=(h,points,gate=null)=>{
+  const make=(h,points,gate=null,swing=null)=>{
     // It stops short of drives, walks and whatever else stands in the line, and goes on beyond.
     const parts=room?room(points):null;
     for (const part of parts?parts.map(([a,b])=>({points:slice(points,a,b),whole:b-a>pointsLength(points)-.7})):[{points,whole:true}]) {
       if (part.points.length<2) continue;
       const run=runFence({points:part.points,style:h.style,height:h.style==='chain'?1.2:undefined,colour:h.colour,gate:part.whole?gate:null,skip});
-      if (run) runs.push(run);
+      if (run) {for (const g of run.gates) g.swing=swing;runs.push(run);}
     }
   };
   for (const h of houses) if (h.fenced && h.rearLine) {
@@ -120,9 +133,9 @@ export function planFences(houses,region,{evidence,skip,room=null}) {
     for (const h of line.houses) if (h.fenced) {
       const [u,v]=h.frame.local(...start),s=Math.sign(v) || 1,edge=s*h.frame.hv,at=Math.max(-h.frame.hu+.3,Math.min(h.frame.hu-.5,u));
       if (Math.abs(v)-h.frame.hv<.5 || Math.abs(u-at)>4) continue;
-      const wall=h.frame.at(u,edge);
-      if (Math.abs(u)>h.frame.hu) continue;
-      make(h,[start,wall],Math.abs(v)-h.frame.hv>1.9?{at:.62,width:1}:null);
+      const wall=meetWall(start,h.frame.at(u,edge),h.building.outer);
+      if (Math.abs(u)>h.frame.hu || !wall) continue;
+      make(h,[start,wall],Math.abs(v)-h.frame.hv>1.9?{at:.62,width:1}:null,[-h.frame.ux,-h.frame.uz]);
     }
   }
   return runs;

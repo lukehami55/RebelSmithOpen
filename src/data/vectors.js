@@ -1,6 +1,6 @@
 // Decodes map tiles into the metre-space features of one window. Nothing here
 // invents geometry: it reads, clips tile seams, joins and classifies.
-import {extent,geoBounds,overlaps,reaches,toWorld} from './geography.js';
+import {extent,geoBounds,insidePolygon,overlaps,reaches,toWorld} from './geography.js';
 import {selectBuildings,bindWaterTowerFootprints} from './building-footprints.js';
 import {discoverLandmarks} from './landmarks.js';
 import {cropTag} from './crop-tags.js';
@@ -70,6 +70,16 @@ function workOrField(out,f,tags,read,origin,padded) {
   }
 }
 
+/** A building standing inside a mapped parking structure is that structure. */
+function garageKinds(buildings,garages) {
+  if (!garages.length) return;
+  for (const b of buildings) {
+    if (/^(house|detached|apartments|residential|church|school|hospital|roof|canopy|carport)$/.test(b.kind) || b.minHeight>2) continue;
+    const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2,g=garages.find(q=>overlaps(q.box,b.box) && insidePolygon(x,z,q));
+    if (g) {b.kind='parking';if (!b.levels && g.levels) b.levels=g.levels;}
+  }
+}
+
 /** Features overlapping `padded`. `buildings`, `landmarks` and `trees` are owned
  *  by `owned` (centre inside), so adjoining tiles never build one twice. */
 export async function loadVectors(source,owned,padded,origin,geoBox,context) {
@@ -90,7 +100,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   const segments=fetched[1].status==='fulfilled'?fetched[1].value.segments:new Map();
   const read=polygonReader(origin,padded),grow=d=>padded.map((v,i)=>i<2?v-d:v+d),readSite=polygonReader(origin,grow(SITE_REACH)),readGolf=polygonReader(origin,grow(GOLF_REACH));
   const out={...readWays(segments,origin,padded),paved:[],airways:[],works:[],water:[],streams:[],woods:[],land:[],zones:[],parking:[],pitches:[],pools:[],
-    playgrounds:[],grounds:[],parkingFar:[],barriers:[],farmland:[],wetland:[],sand:[],golf:[],crossings:[],stops:[],signals:[],treeRows:[],bridges:[],errors};
+    playgrounds:[],grounds:[],parkingFar:[],garages:[],barriers:[],farmland:[],wetland:[],sand:[],golf:[],crossings:[],stops:[],signals:[],treeRows:[],bridges:[],errors};
   for (const tile of layers[2]) {
     for (const f of tile.water ?? []) {
       if (f.type===3) {
@@ -130,6 +140,8 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
         read(out.parking,f,'parking',{surface:f.tags.surface ?? tags.surface,capacity:Number(tags.capacity) || 0});
         readSite(out.parkingFar,f,'parking');
       }
+      // Parking structures: what of the buildings under them is a garage (gen/garages).
+      if (f.type===3 && f.tags.class==='parking' && /^(multi-storey|rooftop)$/.test(tags.parking ?? '')) read(out.garages,f,'garage',{levels:Number(tags['building:levels'] ?? tags.levels) || 0,capacity:Number(tags.capacity) || 0,access:tags.access ?? ''});
       workOrField(out,f,tags,read,origin,padded);
       const list=POINT_LISTS[f.tags.class];
       if (f.type!==1 || !list) continue;
@@ -148,8 +160,10 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
     if (overlaps(box,padded,BUILT_REACH)) out.built.push({id:f.tags.id ?? f.id,box,area:(box[2]-box[0])*(box[3]-box[1])*.75,outer,solid:!(f.tags.min_height>2) && !/^(roof|canopy|shelter|kiosk)$/.test(f.tags.class ?? '') && !/^(true|1)$/.test(String(f.tags.is_underground ?? '')) && (box[2]-box[0])*(box[3]-box[1])>90});
   }
   Object.assign(out,selectBuildings(layers[0],layers[3],owned,origin));
+  garageKinds(out.buildings,out.garages);
   // Footprints just outside the window still shape driveways, lots and clearances.
   out.nearBuildings=selectBuildings(layers[0],layers[3],padded,origin,{touching:true}).buildings;
+  garageKinds(out.nearBuildings,out.garages);
   // Fences are drawn panel by panel, so every tile a fence crosses must know it.
   const wide=discoverLandmarks(layers[2],[],grow(SITE_REACH),origin).features;
   out.barriers=wide.filter(f=>f.kind==='fence' && f.points);
@@ -166,6 +180,8 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   out.addresses=readAddresses(layers[5],padded,origin);
   // A disc golf course is one named point; its park reaches far past a tile.
   out.discGolf=readPlaces(layers[4],grow(GOLF_REACH),origin,t=>/disc_golf_course/.test(`${t.basic_category ?? ''}${typeof t.taxonomy==='string'?t.taxonomy:JSON.stringify(t.taxonomy ?? '')}`)).filter(p=>p.category==='disc_golf_course');
+  // Driving ranges, golf entertainment venues and mini golf: their grounds reach far past a tile too (gen/ranges).
+  out.golfPlaces=readPlaces(layers[4],grow(GOLF_REACH),origin,t=>/driving_range|miniature_golf|golf_entertainment/.test(`${t.basic_category ?? ''}${typeof t.taxonomy==='string'?t.taxonomy:JSON.stringify(t.taxonomy ?? '')}`) || /top ?golf|drive ?shack|big ?shots golf/i.test(`${t['@name'] ?? ''} ${typeof t.brand==='string'?t.brand:JSON.stringify(t.brand ?? '')}`));
   out.landmarks=features;
   out.airways=await wholeAirways(source,out.airways,padded,origin,context);
   out.sites=readSites(layers[2],padded,origin);

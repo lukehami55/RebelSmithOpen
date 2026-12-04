@@ -8,8 +8,13 @@ import {gradeAlong} from './site.js';
 import {box,polygon,post} from './mesh.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {groundAtFront,mainFront,docks,plinth} from './retail.js';
-import {lettering,ownName} from './signs.js';
+import {lettering,number,ownName} from './signs.js';
+import {putSign} from './shopfront.js';
+import {Face,band as region} from '../brands/fit.js';
+import {hex,recordSign} from '../brands/pieces.js';
 import {coverFrame,CLEAR} from './covers.js';
+import {island,fuelSpots,forecourtExtras} from './fuel.js';
+import {spaceOf,insideRing} from '../../world/clearance.js';
 import {area,centroid} from './poly.js';
 import {stack} from './houseparts.js';
 import {storageDoors} from './special.js';
@@ -55,16 +60,17 @@ export function buildWarehouse(sink,p,tile) {
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
 }
 function officeCorner(sink,e,{floor,top,random,seed,pal,p}) {
-  const w=Math.min(e.len-1,10),left=random()<.5,s0=left?.5:e.len-w-.5,n=Math.max(2,Math.round(w/2.4)),rows=top-floor>7?2:1;
+  const w=Math.min(e.len-1,10),left=random()<.5,s0=left?.5:e.len-w-.5,n=Math.max(2,Math.round(w/2.4)),rows=top-floor>7?2:1,face=new Face(e);
+  face.block(s0-.1,s0+w+.1,floor,floor+2.9+(rows-1)*3.2);
   for (let k=0;k<rows;k++) for (let i=0;i<n;i++) {
     const s=s0+w*(i+.5)/n;
     if (!k && i===0) pane(sink,e.F,s,floor+.02,1.9,2.4,OPEN.entrance,pal.frame,seed,.12);
     else pane(sink,e.F,s,floor+.95+k*3.4,1.7,1.5,OPEN.punched,pal.frame,seed+i&255,.12);
   }
   box(sink.buf('bldgTrim'),e.F,s0+w/n*.5-1.5,s0+w/n*.5+1.5,floor+2.65,floor+2.85,0,1.2,scale(pal.wall,.4),[FINISH.metal,0],'b');
-  const ink=luminance(p.finish.colour)>.2?[.06,.07,.08]:[.8,.79,.75];
-  if (top-floor>4.6) lettering(sink,e.F,e.len/2,top-1.5,.7,ownName(p),ink,e.len*.45,.06);
-  if (p.number) lettering(sink,e.F,left?Math.min(e.len-1,s0+w+1):Math.max(1,s0-1),floor+2.4,.3,p.number,ink,1.8,.06);
+  if (p.number) number(sink,face,p.number,{s:left?Math.min(e.len-1,s0+w+1):Math.max(1,s0-1),y0:floor+2.2,y1:floor+2.8,h:.3,wall:p.finish.colour});
+  const name=ownName(p);
+  if (name && top-floor>4.2) putSign(sink,face,{text:name,brand:''},[region(.3,e.len-.3,floor+2.7,top-.4,{wall:p.finish.colour,at:.8,panel:null,maxW:e.len*.5})],{h:.7,seed});
 }
 
 export function schoolGym(p,random) {
@@ -92,7 +98,8 @@ export function buildCivic(sink,p,tile,ctx) {
     }
   }
   if (!pitch) rooftopUnits(sink,p,ring,top-.7,random,{per:240,max:20,avoid});
-  const front=mainFront(edges),ribbon=random()<.55;
+  const front=mainFront(edges),ribbon=random()<.55,face=front && new Face(front);
+  let entry=null;
   for (const e of edges) {
     plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
     wallQuad(sink,e,0,e.len,floor,top,code,colour,seed,{top,floor});
@@ -107,8 +114,8 @@ export function buildCivic(sink,p,tile,ctx) {
         const hw=Math.min(w*.95,4.2),bt=sink.buf('bldgTrim');
         box(bt,e.F,s-hw,s+hw,floor+3.05,floor+3.5,0,3,trim,[FINISH.concrete,0],'b');
         for (const q of [-1,1]) box(bt,e.F,s+q*(hw-.4)-.22,s+q*(hw-.4)+.22,floor-.6,floor+3.06,2.3,2.75,colour,[FINISH.concrete,0],'ud');
-        const name=ownName(p);
-        if (name && h>4.6) lettering(sink,e.F,s,floor+3.75,.55,name,[.75,.73,.68],Math.min(e.len*.7,16),.07);
+        face.block(s-hw,s+hw,floor,floor+3.55);
+        entry={s,hw};
         continue;
       }
       if ((p.kind==='school' && i%5===4) || random()<.04) continue;
@@ -117,11 +124,30 @@ export function buildCivic(sink,p,tile,ctx) {
       const [x,z]=e.at(s,.4);
       if (tile.height(x,z)>y-.2) continue;
       pane(sink,e.F,s,y,ww,hh,OPEN.punched,[.1,.1,.1],(seed+i*13+k*41)&255,.15);
+      if (e===front) face.block(s-ww/2-.08,s+ww/2+.08,y-.1,y+hh+.05);
       casing(sink,e.F,s,y,ww,hh,{kind:'sill',colour:trim});
     }
     if (e.role==='rear' && e.len>9) pane(sink,e.F,e.len*.12+.7,floor+.02,1.9,2.2,OPEN.service,[.1,.1,.11],seed,.06);
   }
+  // On clear wall over the way in, or standing on the edge of its canopy.
+  const name=entry?ownName(p):'';
+  if (name) {
+    const o={wall:colour,panel:null},q=putSign(sink,face,{text:name,brand:''},[region(entry.s-entry.hw,entry.s+entry.hw,floor+3.55,top-.35,{...o,s:entry.s,at:.1}),region(.4,front.len-.4,floor+3.55,top-.35,{...o,s:entry.s,at:.1,maxW:Math.min(front.len*.7,16)})],{h:.55,min:.34,seed});
+    if (!q) nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:floor+3.5,o:3},name,trim);
+  }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
+}
+
+/** A board along the front edge of a canopy with a name on it. */
+export function nameBoard(sink,e,{s,w,y,o},text,colour,most=.5) {
+  const f=new Face(e),h=Math.min(.95,most*1.7);
+  const q=f.place(text,[{poly:[[s-w/2,y],[s+w/2,y],[s+w/2,y+h],[s-w/2,y+h]],o:o+.02,margin:.1}],{h:most,min:.16});
+  if (!q) return null;
+  const top=Math.max(y+.4,q.y+q.plate.hi+.14),x=[FINISH.paint,0],ink=luminance(colour)>.25?[.06,.06,.065]:[.8,.79,.74];
+  box(sink.buf('bldgTrim'),e.F,s-w/2,s+w/2,y-.02,top,o-.14,o,colour,x,'');
+  q.lines.forEach((t,i)=>lettering(sink,e.F,q.s,q.y+q.layout.tall*q.k/2-q.k-i*1.42*q.k,q.k,t,ink,99,o+.02,.1));
+  recordSign(sink,e.F,q.s-q.plate.hw,q.s+q.plate.hw,q.y-q.plate.lo,q.y+q.plate.hi,o+.02,0,text);
+  return q;
 }
 
 export function buildChurch(sink,p,tile,ctx) {
@@ -200,7 +226,7 @@ export function buildBarn(sink,p,tile) {
 }
 
 /** Open roofs: fuel canopies, carports, shelters. Posts and islands come from covers.js, as the ground knows them. */
-export function buildCanopy(sink,p,tile) {
+export function buildCanopy(sink,p,tile,plan) {
   const {reg}=p,ring=reg.ring,g=gradeAlong(tile,ring),A=Math.abs(area(ring)),fuel=p.fuel,look=p.finish.fuel,kind=fuel?'fuel':A>60?'shelter':'carport';
   const h=p.massing.height,clear=fuel?Math.min(5,Math.max(4.5,h-.9)):CLEAR[kind],y0=g.hi+clear,y1=y0+(fuel?.95:.32);
   const plain=rgb('#8a8378'),colour=fuel?look?.fascia ?? rgb('#e4e2dc'):plain,band=fuel?look?.stripe ?? p.finish.band:plain;
@@ -229,29 +255,36 @@ export function buildCanopy(sink,p,tile) {
     const u=o.w*((i+.5)/nu-.5),v=o.d*((j+.5)/nv-.5),P=(s,q)=>{const [X,Z]=f.world(u+s,v+q);return [X,y0-.02,Z];};
     polygon(thin,[P(-.3,-.3),P(.3,-.3),P(.3,.3),P(-.3,.3)],[.95,.93,.86],null,[FINISH.lamp,0]);
   }
-  if (look?.text) for (const e of edges.filter(q=>q.len>6)) lettering(sink,e.F,e.len/2,y0+.46,.36,look.text,contrastOn(look.fascia,look),e.len*.4,.04);
-  // Pumps stand between the posts, each a thing of its own.
-  islands.forEach((i,k)=>pumps(sink,i,tile,band,`b:${p.id}:p${k}`));
+  if (look?.text) for (const e of edges.filter(q=>q.len>6)) {
+    const q=new Face(e).place(look.text,[region(.3,e.len-.3,y0+(look.second?.48:.34),y1-.02,{o:.05,margin:.05,maxW:e.len*.4})],{h:.4,min:.16}),ink=hex(contrastOn(look.fascia,look));
+    if (q) {lettering(sink,e.F,q.s,q.y-q.k/2,q.k,q.lines.join(' '),ink,99,.05);recordSign(sink,e.F,q.s-q.plate.hw,q.s+q.plate.hw,q.y-q.plate.lo,q.y+q.plate.hi,.05,0,look.text);}
+  }
+  // Islands and dispensers, each dispenser a thing of its own; then what stands about a forecourt.
+  const id=`b:${p.id}`,cover={frame:f,o:coverFrame(p).o};
+  islands.forEach((i,k)=>{
+    island(sink,i,tile,look,`${id}:p${k}`,p.seed+k*3);
+    (sink.fuel ??=[]).push(...fuelSpots(i,`${id}:p${k}`).map(q=>({...q,canopy:id,y:tile.height(q.x,q.z)})));
+  });
+  const space=spaceOf(tile),free=(x,z,r)=>space.known(x,z) && /^(ground|hard|gravel|sidewalk|parking)$/.test(tile.surfaceAt?.(x,z) ?? 'ground') && !insideRing(ring,x,z) && !space.blocker('equipment',{x,z,r},{gap:.3});
+  const shop=storeOf(p,plan),claimed=forecourtExtras(sink,{cover,tile,store:shop,free:(x,z,r)=>{const ok=free(x,z,r);if (ok) space.claim('equipment',{x,z,r},{id,owner:id,y1:4});return ok;},seed:p.seed});
+  void claimed;
   sink.own('');
 }
-const contrastOn=(fascia,look)=>Math.abs(Math.sqrt(luminance(fascia))-Math.sqrt(luminance(look.ink)))>.2?look.ink:look.panel ?? look.stripe;
-function pumps(sink,i,tile,band,id) {
-  const c=Math.cos(i.angle),s=Math.sin(i.angle),gy=tile.height(i.x,i.z),b=sink.buf('bldgTrim'),F=(u,y,v)=>[i.x+c*u-s*v,y,i.z+s*u+c*v];
-  box(b,F,-i.length/2,i.length/2,gy-.2,gy+.16,-i.width/2,i.width/2,rgb('#a7a39b'),[FINISH.concrete,0],'d');
-  const n=Math.max(1,Math.floor(i.length/3));
-  for (let k=0;k<n;k++) {
-    sink.own(`${id}${k}`,'metal');
-    const u=n===1?0:i.length*((k+.5)/n-.5)*.72;
-    box(b,F,u-.4,u+.4,gy+.16,gy+1.95,-.28,.28,rgb('#e6e4de'),[FINISH.paint,0],'d');
-    for (const q of [-1,1]) {
-      box(b,F,u-.36,u+.36,gy+1.12,gy+1.58,q>0?.28:-.3,q>0?.3:-.28,[.03,.03,.035],[FINISH.glass,0],q>0?'b':'f');
-      box(b,F,u-.4,u+.4,gy+1.65,gy+1.93,q>0?.28:-.31,q>0?.31:-.28,band,[FINISH.sign,0],q>0?'b':'f');
-      box(b,F,u-.05,u+.05,gy+.5,gy+1.05,q>0?.28:-.36,q>0?.36:-.28,[.02,.02,.02],[FINISH.dark,0],q>0?'b':'f');
-    }
-    const [x,,z]=F(u,0,0);
-    sink.colliders.push({type:'cylinder',x,z,r:.5,y0:gy,y1:gy+2,kind:'pump'});
+/** The station's shop and its wall that faces the pumps: {e, floor} or null. */
+function storeOf(p,plan) {
+  const [cx,cz]=centroid(p.reg.ring);
+  let best=null;
+  for (const q of plan?.buildings ?? []) {
+    if (q===p || q.kind==='canopy' || !q.biz?.fuel || q.f.area>1500) continue;
+    const [x,z]=q.center,d=Math.hypot(x-cx,z-cz);
+    if (d<70 && (!best || d<best.d)) best={q,d};
   }
+  if (!best) return null;
+  const edges=ringEdges(best.q.reg.ring).filter(e=>e.len>5),[x,z]=best.q.center;
+  const e=edges.map(e=>({e,k:((cx-x)*e.nx+(cz-z)*e.nz)/Math.hypot(cx-x,cz-z)*Math.min(1,e.len/12)})).sort((a,b)=>b.k-a.k)[0];
+  return e && e.k>.3?{e:e.e,floor:best.q.floor ?? -Infinity}:null;
 }
+const contrastOn=(fascia,look)=>Math.abs(Math.sqrt(luminance(fascia))-Math.sqrt(luminance(look.ink)))>.2?look.ink:look.panel ?? look.stripe;
 
 export function buildTank(sink,p,tile) {
   const g=gradeAlong(tile,p.reg.ring),[x,z]=centroid(p.reg.ring),r=Math.sqrt(p.f.area/Math.PI),top=p.f.height || (p.f.area<90?r*4.2:r*1.3),b=sink.buf('bldgTrim'),silo=top>r*2.6,h=Math.max(2.5,Math.min(30,top)-(silo?r*.7:r*.18));

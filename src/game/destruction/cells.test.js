@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {at,blocks,hit,index,makeCells,restOn,settle,solidsOf,standing} from './cells.js';
+import {carve,holeSolids} from '../../world/destruction.js';
+import {rng} from '../../core/rng.js';
+
+const rect=(w,d)=>[[0,0],[w,0],[w,d],[0,d]];
+const house=(o={})=>{const ring=rect(14,10);return makeCells({ring,base:0,roof:6,floors:2,material:'wood',bodies:[{ring,y0:-1,y1:6}],...o});};
+const fall=(d,r)=>d>=r?0:Math.min(1,1.25*(1-d/r));
+
+test('a sound building stands',()=>{
+  const S=house();
+  assert.equal(S.nu,4);assert.equal(S.nv,3);assert.equal(S.nk,2);
+  assert.deepEqual(settle(S),[]);
+  assert.equal(standing(S),24);
+});
+test('blows at one corner take that corner, not the house',()=>{
+  const S=house();
+  let down=0;
+  for (let n=0;n<2;n++) down+=settle(S,hit(S,0,1,0,8.5,225,fall)).flat().length;
+  assert.ok(down>=2,`${down}`);
+  assert.ok(standing(S)>=14,`${standing(S)} stand`);
+  assert.ok(S.down[index(S,0,0,0)] && S.down[index(S,0,0,1)],'what it carried went too');
+  assert.ok(!S.down[index(S,3,2,0)]);
+});
+test('a strike levels a wooden house',()=>{
+  const S=house();
+  settle(S,hit(S,7,3,5,23,535,fall));
+  assert.equal(standing(S),0);
+});
+test('a tower loses a corner and stands',()=>{
+  const ring=rect(30,30),S=makeCells({ring,base:0,roof:60,floors:18,material:'concrete',bodies:[{ring,y0:-1,y1:60}]});
+  const before=standing(S);
+  const waves=settle(S,hit(S,30,30,30,23,535,fall));
+  assert.ok(before-standing(S)<before*.2);
+  for (let n=0;n<2;n++) settle(S,hit(S,30,2,30,23,535,fall));
+  assert.ok(standing(S)>before*.5 && standing(S)<before,`${standing(S)} of ${before}`);
+  assert.ok(waves.length<30);
+});
+test('blows to every column at the foot bring all of it down',()=>{
+  const ring=rect(18,18),S=makeCells({ring,base:0,roof:40,floors:12,material:'concrete',bodies:[{ring,y0:-1,y1:40}]});
+  for (let n=0;n<6;n++) for (const [x,z] of [[2,2],[16,2],[2,16],[16,16],[9,9]]) settle(S,hit(S,x,1,z,23,535,fall));
+  assert.equal(standing(S),0);
+});
+test('an upper storey broken out leaves the one below',()=>{
+  const S=house();
+  settle(S,hit(S,0,5.5,0,5,320,fall));
+  assert.ok(S.down[index(S,0,0,1)]);
+  assert.ok(!S.down[index(S,0,0,0)]);
+  const [x,z]=at(S,.5,.5);
+  assert.equal(restOn(S,x,z,5),3);
+});
+test('blocks cover exactly the bays given and their solids hold them',()=>{
+  const S=house(),cells=[index(S,0,0,0),index(S,0,0,1),index(S,1,0,0),index(S,1,0,1),index(S,3,2,1)];
+  for (const c of cells) S.down[c]=1;
+  const list=blocks(S,cells);
+  assert.equal(list.reduce((n,b)=>n+(b.i1-b.i0+1)*(b.j1-b.j0+1)*(b.k1-b.k0+1),0),5);
+  for (const b of list) {
+    const [x,z]=at(S,(b.i0+b.i1+1)/2,(b.j0+b.j1+1)/2),y=S.base+(b.k0+.5)*S.h,body=solidsOf(S,b)[0];
+    assert.ok(body.every(p=>p[0]*x+p[1]*y+p[2]*z<=p[3]));
+  }
+});
+
+const wall=()=>({material:'bldgWall',stride:3,layout:[{name:'position',size:3,type:Float32Array}],data:Float32Array.from([0,0,0, 10,0,0, 10,4,0, 0,0,0, 10,4,0, 0,4,0]),count:6});
+const area=p=>{let a=0;for (let t=0;t<p.count;t+=3) {const d=p.data,o=t*3,u=[d[o+3]-d[o],d[o+4]-d[o+1],d[o+5]-d[o+2]],v=[d[o+6]-d[o],d[o+7]-d[o+1],d[o+8]-d[o+2]];a+=Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;}return a;};
+test('a cut by many bodies loses nothing and rims run round the hole',()=>{
+  for (const matter of ['wood','brick','concrete','metal']) {
+    const h=holeSolids(5,2,0,0,0,1,1.3,1.1,.8,rng(4),matter),r=carve(wall(),h.solids);
+    assert.ok(Math.abs(area(r.inside)+area(r.outside)-40)<.01,matter);
+    assert.ok(area(r.inside)>2.5 && area(r.inside)<9,`${matter} ${area(r.inside)}`);
+    const length=r.rims.reduce((s,e)=>s+Math.hypot(e[0]-e[3],e[1]-e[4],e[2]-e[5]),0);
+    assert.ok(length>6,`${matter} rim ${length}`);
+  }
+});
+test('a cut follows a curved shell',()=>{
+  // A drum of 48 sides, radius 9: everything within the body of the blow goes, whatever way it faces.
+  const data=[],n=48,R=9;
+  for (let k=0;k<n;k++) {const a=k/n*6.2832,b=(k+1)/n*6.2832,p=(q,y)=>[Math.cos(q)*R,y,Math.sin(q)*R];data.push(...p(a,0),...p(b,0),...p(b,20),...p(a,0),...p(b,20),...p(a,20));}
+  const piece={...wall(),data:Float32Array.from(data),count:data.length/3},h=holeSolids(R,10,0,1,0,0,4,4,3.8,rng(2),'metal'),r=carve(piece,h.solids);
+  for (let v=0;v<r.outside.count;v++) {const o=v*3,x=r.outside.data[o],y=r.outside.data[o+1]-10,z=r.outside.data[o+2];assert.ok(x<0 || Math.hypot(y,z)>2.4,'nothing is left in the middle of it');}
+});

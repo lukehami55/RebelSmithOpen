@@ -25,6 +25,7 @@ test('one descriptor for every kind registered by the six baseline factories',as
     }
     const {FORM_SIZE}=await import(new URL('src/gen/vegetation/species.js',root));ids.push(...Object.keys(FORM_SIZE).map(k=>'veg:'+k));
     ids.push('sport.hockeyGoal','sport.hockeyNet'); // made after the baseline
+    ids.push('site.canopy',...['netPole','flood','target','balls','picker','bay','stall',...[50,75,100,125,150,175,200,250,300].map(y=>'yard'+y)].map(k=>'range.'+k),...['windmill','bridge','rocks','lighthouse'].map(k=>'mini.'+k)); // pass 4: ranges, venues, mini golf, park canopies
     assert.deepEqual(existing.flatMap(e=>e.kinds).sort(),ids.sort());
   }finally{
     hooks.deregister();

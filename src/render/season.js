@@ -1,0 +1,43 @@
+// The time of year. One number, the phase (0 = 1 January), becomes everything that changes with it here: snow, leaf, ice,
+// the way of the sun. All of it lives in uniforms (environment.js) and in the colours of lights that shine on nothing
+// (light-field.js), so a season turns as the hour does and nothing is made again.
+import {env} from './environment.js';
+import {carried} from './light-field.js';
+import {declination,monthOf,nameOf,phaseOf,yearOf} from './season-climate.js';
+
+export {declination,phaseOf};
+export const SUMMER=.54;
+let year=yearOf(45,-93,260),at='',phase=SUMMER;
+const ramp=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+
+/** A new place: latitude, longitude and the height of its ground. */
+export function placeSeason(lat,lon,height=0) {
+  const key=`${lat.toFixed(2)},${lon.toFixed(2)},${Math.round(height/20)}`;
+  if (key!==at) {at=key;year=yearOf(lat,lon,height);}
+  return setSeason(phase);
+}
+export function setSeason(next) {
+  phase=((next%1)+1)%1;
+  const s=year.at(phase),m=monthOf(phase),c=year.climate;
+  env.uSnow.value=s.snow;env.uAutumn.value=s.autumn;env.uLeaf.value=s.leaf;env.uIce.value=s.ice;
+  env.uBloom.value=s.bloom;env.uDormant.value=s.dormant;env.uWet.value=s.wet;env.uLitter.value=s.litter;
+  Object.assign(env.season,{phase,month:m.index,label:`${m.name} ${m.day}`,name:nameOf(phase),tempC:s.tempC,snowDepth:s.snowDepth,ice:s.iceDepth,snowy:s.snow,warm:year.keep});
+  carried[4].setRGB(s.snowBase,s.snowSlope,c.height);
+  carried[5].setRGB(s.wet,s.autumn,s.litter);
+  carried[6].setRGB(Math.max(s.snow,s.hills)>.002?1:0,s.snowLine,s.ice);
+  // Outdoor pools are covered while the water would be cold; ice in metres on still water.
+  carried[7].setRGB(1-ramp(13,18,s.tempC),s.iceDepth,s.dormant);
+  return s;
+}
+export const season=()=>phase;
+export const seasonWords=p=>{const m=monthOf(p);return {name:nameOf(p),month:m.name,day:m.day};};
+
+/** How a water freezes, by kind: ice grows from the shore, sooner in shallow and still water. Shared with the water shader. */
+export const FREEZE={pond:1.15,lake:1,river:.34,stream:.55,canal:.8,bay:.5,ocean:0,pool:1.1,basin:1.15};
+/** The same, by the water kit's kind code (none pond lake river stream canal bay ocean pool basin), for the shader. */
+export const FREEZE_CODES=[.8,1.15,1,.34,.55,.8,.5,0,1.1,1.15];
+/** Metres of ice at a point of water. off: metres from the shore. */
+export function iceAt(kind,off=20,depth=2,state=env.season) {
+  const k=FREEZE[kind] ?? .8;
+  return Math.max(0,(state.ice ?? 0)*k*(1+.12*Math.exp(-Math.max(0,off)/9))-.05*(1-Math.exp(-Math.max(0,off)/30))*Math.min(1.4,depth/3)*(k<1?1.6:1));
+}

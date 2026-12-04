@@ -1,35 +1,54 @@
 // Bakes every tree form's near model into an impostor atlas: one array layer per
-// form, AZIMUTHS x ELEVATIONS frames, colour and object-space normal + occlusion.
+// form, AZIMUTHS x ELEVATIONS frames: colour + cover, and the object-space normal (octahedral), depth toward the
+// frame's camera (so the impostor can correct parallax between frames) and occlusion; and the cover of the tree bare, its twigs and wood (one channel).
 import * as THREE from 'three';
 
 export const AZIMUTHS=8;
 export const ELEVATIONS=[0,.35,.75,1.25];
-const FRAME=128;
+export const FRAME=128;
+/** Depth is kept as a share of half the form's diagonal. */
+export const spanOf=f=>Math.hypot(f.height*.5,f.radius);
 
 const vertex=`
 precision highp float;
-in vec3 position;in vec3 normal;in vec2 uv;in vec4 vegData;
-uniform mat4 projectionMatrix;uniform mat4 viewMatrix;
-out vec3 vUvw;out vec3 vN;out vec2 vTone;
+in vec3 position;in vec3 normal;in vec2 uv;in vec4 vegData;in vec4 vegRoot;in float vegRank;
+uniform mat4 projectionMatrix;uniform mat4 viewMatrix;uniform vec4 uView;uniform vec2 uThin;
+out vec3 vUvw;out vec3 vN;out vec2 vTone;out float vDepth;
 void main() {
   vUvw=vec3(uv,vegData.x>127.5?vegData.x-127.75:vegData.x);vN=normal;vTone=vec2(vegData.y,vegData.w)/255.;
-  gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+  // The model as it stands where the impostor takes over (glsl.js vegGrown at that distance): the two then share one outline.
+  float k=uThin.x*1.28,s=smoothstep(0.,1.,(k-vegRank)/(k*.22+.002));
+  if (vegData.w>127.5 && vegRoot.w>=.9) s*=pow(uThin.x,-uThin.y);
+  vec3 p=vegRoot.w>.5?mix(vegRoot.xyz,position,s):position;
+  vDepth=dot(p-vec3(0.,uView.w,0.),uView.xyz);
+  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
 }`;
 const fragment=`
 precision highp float;precision highp sampler2DArray;
-uniform sampler2DArray uAlbedo;uniform float uMode;
-in vec3 vUvw;in vec3 vN;in vec2 vTone;
+uniform sampler2DArray uAlbedo;uniform sampler2DArray uSurface;uniform float uMode;uniform float uSpan;
+in vec3 vUvw;in vec3 vN;in vec2 vTone;in float vDepth;
+vec2 octahedral(vec3 n) {
+  n/=abs(n.x)+abs(n.y)+abs(n.z);
+  vec2 q=n.y>=0.?n.xz:(1.-abs(n.zx))*vec2(n.x>=0.?1.:-1.,n.z>=0.?1.:-1.);
+  return q*.5+.5;
+}
 out vec4 colour;
 void main() {
   vec4 t=texture(uAlbedo,vec3(vUvw.xy,floor(vUvw.z+.5)));
+  // Bare: of a leaf card only its twigs (glsl.js SHED), wood whole.
+  if (uMode>1.5) {
+    if (vTone.y>.5 && texture(uSurface,vec3(vUvw.xy,floor(vUvw.z+.5))).a<.42) discard;
+    colour=vec4(1.);
+    return;
+  }
   // As the near tier draws it (glsl.js): sprays seen edge-on thin out.
   vec2 x=dFdx(vUvw.xy),y=dFdy(vUvw.xy);
   float turned=2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12);
   if (t.a<.5+step(.1,vUvw.z-floor(vUvw.z+.5))*.7*smoothstep(.78,.36,turned)) discard;
-  colour=uMode<.5?vec4(sqrt(t.rgb),1.):vec4(normalize(vN)*.5+.5,vTone.x);
+  colour=uMode<.5?vec4(sqrt(t.rgb),1.):vec4(octahedral(normalize(vN)),clamp(.5+.5*vDepth/uSpan,0.,1.),vTone.x);
 }`;
 const copyVertex='in vec3 position;out vec2 vUv;void main(){vUv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}';
-// 2x2 resolve weighted by coverage; clear texels take the mean so filtering has no rim.
+// 2x2 resolve weighted by coverage.
 const copyFragment=`
 precision highp float;
 uniform sampler2D uSource;uniform sampler2D uCover;uniform vec4 uMean;
@@ -43,10 +62,22 @@ void main() {
     sum+=texture(uSource,q)*a;w+=a;
   }
   colour=w>0.?sum/w:uMean;
-  if (uMean.a<.5) colour.a=w*.25;
+  // Normals off the leaves are those of the leaves nearest, so filtering at an edge never brings in a sky-facing normal.
+  if (w==0. && uMean.a>.5) {
+    vec4 near=vec4(0.);float n=0.;
+    for (int k=0;k<16;k++) {
+      vec2 q=vUv+px*2.*vec2(cos(float(k)*.3927),sin(float(k)*.3927))*(1.+float(k&3));
+      float a=texture(uCover,q).a;
+      near+=texture(uSource,q)*a;n+=a;
+    }
+    if (n>0.) colour=near/n;
+  }
+  // Colour is kept premultiplied by its cover, so filtering never brings in what lies outside the leaves.
+  if (uMean.a<.5) colour=vec4(sum.rgb*.25,w*.25);
+  if (uMean.a<-.5) colour=vec4(w*.25);
 }`;
 
-/** forms: [{name,height,radius,reference,geometry}] -> {albedo, normal, forms:[Vector4], gain:[], index:{name:i}} */
+/** forms: [{name,height,radius,reference,geometry,keep,grow}] -> {albedo, normal, bare, forms:[Vector4], gain:[], index:{name:i}}. keep, grow: the model's thinning where its impostor comes in. */
 export function bakeImpostors(renderer,forms,textures) {
   const width=AZIMUTHS*FRAME,height=ELEVATIONS.length*FRAME,depth=forms.length;
   const target=()=>{
@@ -54,11 +85,11 @@ export function bakeImpostors(renderer,forms,textures) {
     t.texture.anisotropy=1;
     return t;
   };
-  const albedo=target(),normal=target();
+  const albedo=target(),normal=target(),bare=new THREE.WebGLArrayRenderTarget(width,height,depth,{depthBuffer:false,format:THREE.RedFormat,generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter});
   const big=()=>new THREE.WebGLRenderTarget(width*2,height*2,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
   const colourTarget=big(),normalTarget=big();
   const material=new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,
-    uniforms:{uAlbedo:{value:textures.albedo},uMode:{value:0}}});
+    uniforms:{uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uMode:{value:0},uView:{value:new THREE.Vector4()},uSpan:{value:1},uThin:{value:new THREE.Vector2(1,0)}}});
   const copy=new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:copyVertex,fragmentShader:copyFragment,depthTest:false,depthWrite:false,
     uniforms:{uSource:{value:null},uCover:{value:null},uMean:{value:new THREE.Vector4()}}});
   const scene=new THREE.Scene(),mesh=new THREE.Mesh(forms[0].geometry,material),camera=new THREE.OrthographicCamera();
@@ -74,7 +105,8 @@ export function bakeImpostors(renderer,forms,textures) {
   renderer.autoClear=false;
   forms.forEach((form,layer)=>{
     mesh.geometry=form.geometry;
-    for (const [mode,out] of [[0,colourTarget],[1,normalTarget]]) {
+    material.uniforms.uThin.value.set(form.keep ?? 1,form.grow ?? 0);
+    const draw=(mode,out)=>{
       material.uniforms.uMode.value=mode;
       out.scissorTest=false;
       out.viewport.set(0,0,width*2,height*2);
@@ -88,6 +120,8 @@ export function bakeImpostors(renderer,forms,textures) {
           camera.updateProjectionMatrix();
           camera.position.set(Math.cos(angle)*Math.cos(e)*reach,form.height*.5+Math.sin(e)*reach,Math.sin(angle)*Math.cos(e)*reach);
           camera.lookAt(0,form.height*.5,0);
+          material.uniforms.uView.value.set(Math.cos(angle)*Math.cos(e),Math.sin(e),Math.sin(angle)*Math.cos(e),form.height*.5);
+          material.uniforms.uSpan.value=spanOf(form);
           out.viewport.set(a*FRAME*2,row*FRAME*2,FRAME*2,FRAME*2);
           out.scissor.set(a*FRAME*2,row*FRAME*2,FRAME*2,FRAME*2);
           out.scissorTest=true;
@@ -95,15 +129,19 @@ export function bakeImpostors(renderer,forms,textures) {
           renderer.render(scene,camera);
         }
       });
-    }
-    copy.uniforms.uCover.value=colourTarget.texture;
-    const mean=form.mean ?? [.4,.5,.28];
-    for (const [source,out,m] of [[colourTarget,albedo,[...mean,0]],[normalTarget,normal,[.5,.75,.5,.7]]]) {
+    };
+    draw(0,colourTarget);draw(1,normalTarget);
+    const mean=form.mean ?? [.4,.5,.28],resolve=(source,cover,out,m)=>{
       copy.uniforms.uSource.value=source.texture;
+      copy.uniforms.uCover.value=cover.texture;
       copy.uniforms.uMean.value.set(...m);
       renderer.setRenderTarget(out,layer);
       renderer.render(flat,flatCamera);
-    }
+    };
+    resolve(colourTarget,colourTarget,albedo,[...mean,0]);
+    resolve(normalTarget,colourTarget,normal,[.5,.5,.5,.7]);
+    draw(2,normalTarget);
+    resolve(normalTarget,normalTarget,bare,[0,0,0,-1]);
   });
   renderer.setRenderTarget(saved.target);
   renderer.setClearColor(saved.clear,saved.alpha);
@@ -111,7 +149,7 @@ export function bakeImpostors(renderer,forms,textures) {
   renderer.shadowMap.autoUpdate=saved.shadows;
   renderer.toneMapping=saved.tone;
   colourTarget.dispose();normalTarget.dispose();material.dispose();copy.dispose();full.geometry.dispose();
-  return {albedo:albedo.texture,normal:normal.texture,targets:[albedo,normal],index:Object.fromEntries(forms.map((f,i)=>[f.name,i])),
+  return {albedo:albedo.texture,normal:normal.texture,bare:bare.texture,targets:[albedo,normal,bare],index:Object.fromEntries(forms.map((f,i)=>[f.name,i])),
     forms:forms.map((f,i)=>new THREE.Vector4(f.height,f.radius,f.reference,i)),gain:forms.map(f=>new THREE.Vector3(...(f.gain ?? [1,1,1]))),
-    dispose() {albedo.dispose();normal.dispose();}};
+    dispose() {albedo.dispose();normal.dispose();bare.dispose();}};
 }

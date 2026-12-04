@@ -21,10 +21,11 @@ export function clashes({tiles,ground,sizes,forms,box}) {
     const veg=p.kind.startsWith('veg:')?p.kind.slice(4):null,size=sizes[p.kind],cls=veg?(/shrub|boxwood|hedge|juniper|sapling|agave|creosote|barrel|rock|yucca/.test(veg)?'shrub':'tree'):CLASS.find(([r])=>r.test(p.kind))?.[1];
     if (!cls || !veg && !size) continue;
     for (let k=0;k<p.count;k++) {
-      const d=p.data,o=k*12,x=d[o],y=d[o+1],z=d[o+2],yaw=d[o+3],sx=d[o+4],sy=d[o+5],sz=d[o+6];
+      // A parked car's sy says who parks there (fleet.js HERE), not its size.
+      const d=p.data,o=k*12,x=d[o],y=d[o+1],z=d[o+2],yaw=d[o+3],sx=d[o+4],sy=p.kind==='car.parked'?1:d[o+5],sz=d[o+6];
       if (veg) {
         const [H,R]=forms[veg] ?? [4,2],h=H*sy,r=R*(sx+sz)/2;
-        things.push({cls,kind:p.kind,x,z,r:cls==='tree'?Math.max(.08,Math.min(.6,h*.0155)):r*.6,crown:r,h,y0:y,y1:y+h,base:y});
+        things.push({cls,kind:p.kind,x,z,r:cls==='tree'?Math.max(.08,Math.min(.6,h*.0155)):r*.6,crown:r,h,y0:y,y1:y+h,base:y,limb:d[o+7]});
         continue;
       }
       if (/signal\.mast/.test(p.kind)) {things.push({cls,kind:p.kind,x,z,r:.25,y0:y,y1:y+6,base:y});continue;}
@@ -146,6 +147,17 @@ export function clashes({tiles,ground,sizes,forms,box}) {
       const gap=depth(b,a.x,a.z);
       if (gap>=0 && wide-gap>Math.max(1.5,wide*.5)) {a.crownHit=true;add('crown-in-building',a.x,a.z,`${a.kind} ${(wide-gap).toFixed(1)} m`,a.y0);}
     });
+  }
+  // Crowns low over walks, drives, lots and lanes: they are limbed up, moved or narrowed (vegetation headroom.js).
+  const HEAD={walk:2.3,drive:2.4,lot:2.7,road:3.9};
+  for (const a of things) if (a.cls==='tree' && inBox(a.x,a.z) && !/palm|saguaro/.test(a.kind)) {
+    const under=Math.max(a.limb ?? 0,(/spruce|fir|cypress/.test(a.kind)?.05:.2)*a.h);
+    let worst=null;
+    for (let k=0;k<8 && !worst;k++) for (const f of [.55,.85]) {
+      const g=surf(a.x+Math.cos(k*.785)*a.crown*f,a.z+Math.sin(k*.785)*a.crown*f,a.base),need=g && HEAD[g.s];
+      if (need && under<need-.25) {worst=g.s;break;}
+    }
+    if (worst) add(`crown-low-${worst}`,a.x,a.z,`${a.kind} underside ${under.toFixed(1)} m`,a.y0);
   }
   for (const d of doors) around([d.x-3,d.z-3,d.x+3,d.z+3],b=>{
     if (!/tree|shrub|pole|lamp|sign|hydrant|mailbox|cabinet|furniture|fence|siteSign|yard/.test(b.cls)) return;

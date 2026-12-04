@@ -20,7 +20,7 @@ export function footbridges(paths,roadEdges,box,decks=[]) {
     return nodes.get(key);
   };
   for (const p of paths) {
-    if (!p.bridge || p.crosswalk || p.cls==='steps' || !overlaps(p.box,box,60)) continue;
+    if (!p.bridge || p.skyway || p.crosswalk || p.cls==='steps' || !overlaps(p.box,box,60)) continue;
     const length=lengthOf(p.points);
     if (length<6) continue;
     const list=samples(p.points,5),beside=list.filter(s=>spans.some(e=>overlaps(e.box,[s.x,s.z,s.x,s.z],e.half+6) && project(e.points,s.x,s.z).distance<e.half+4)).length;

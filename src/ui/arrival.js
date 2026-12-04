@@ -1,48 +1,75 @@
-// Arriving: what stands in for the world until it is ready. The host owns the words and the honest
-// numbers; a painter draws the picture from the same data the world is being built from.
+// Arriving: a model of the place assembles from the data the world is being built from (model.js), the words say
+// where and how far along, and the bar at the foot is the honest sum of it. At the end the model's camera comes down
+// to the world's first view and the world, already drawn there, shows through as the screen clears.
 import './arrival.css';
 import {el,btn,brand,reduced} from './dom.js';
 import {isBare} from './finder.js';
-import {createFirstLight} from './first-light.js';
+import {createModel} from './model.js';
+
+const STAGES=[['ground','Ground and streets'],['distance','Distant country'],['models','Vehicles']];
 
 export function createArrival({onCancel}) {
-  const canvas=el('canvas',{'aria-hidden':'true'}),kicker=el('p',{className:'kicker'}),title=el('h1'),lead=el('p',{className:'lead'}),line=el('i'),facts=el('p',{className:'facts'}),note=el('p',{className:'status',role:'status'});
-  const bar=el('div',{className:'run',role:'progressbar','aria-label':'World progress','aria-valuemin':'0','aria-valuemax':'100'},line);
-  const root=el('section',{className:'arrival',hidden:true,'aria-label':'Arriving'},canvas,brand(),el('div',{className:'arrival-words'},kicker,title,lead),el('div',{className:'arrival-foot'},bar,el('div',{className:'arrival-row'},facts,note,btn('Choose another place',{className:'quiet small',onclick:()=>onCancel()}))));
-  const painter=createFirstLight(canvas);
-  let shown=0,timer=0,at=null;
+  const kicker=el('p',{className:'kicker'}),title=el('h1'),lead=el('p',{className:'lead'}),note=el('p',{className:'status',role:'status'});
+  const fill=el('i'),count=el('b',{className:'count','aria-hidden':'true'}),stages={};
+  const list=el('ul',{className:'stages','aria-label':'Stages'},...STAGES.map(([key,label])=>{
+    const value=el('em');
+    stages[key]={row:el('li',{},el('span',{textContent:label}),value),value};
+    return stages[key].row;
+  }));
+  const bar=el('div',{className:'run',role:'progressbar','aria-label':'World progress','aria-valuemin':'0','aria-valuemax':'100'},fill);
+  const stage=el('div',{className:'arrival-stage'});
+  const root=el('section',{className:'arrival',hidden:true,'aria-label':'Arriving'},stage,brand(),el('div',{className:'arrival-words'},kicker,title,lead),
+    el('div',{className:'arrival-foot'},el('div',{className:'arrival-meter'},bar,count),el('div',{className:'arrival-row'},list,note,btn('Choose another place',{className:'quiet small',onclick:()=>onCancel()}))));
+  const model=createModel();
+  let shown=0,timer=0,at=null,horizon=null;
   const set=(e,t)=>{if (e.textContent!==t) e.textContent=t;};
   return {
     root,
-    begin(place,{night=0,fov=60}={}) {
+    begin(place,{fov=60}={}) {
       clearTimeout(timer);
       at=place;
       const [a,...rest]=isBare(place.name)?[place.name]:place.name.split(', ');
       shown=0;
-      set(kicker,'Arriving at');set(title,a);set(lead,rest.join(', '));set(facts,'');set(note,'');
-      line.style.transform='scaleX(0)';
+      set(kicker,'Arriving at');set(title,a);set(lead,rest.join(', '));set(note,'');set(count,'0%');
+      for (const s of Object.values(stages)) {s.row.className='';set(s.value,'');}
+      fill.style.transform='scaleX(0)';
       root.className='arrival';root.hidden=false;
-      painter.begin({night,fov,place});
+      stage.replaceChildren(model.begin({fov,reduced:reduced()}));
       void root.offsetWidth;
       root.classList.add('in');
     },
+    /** p: {fraction, ground, distance, models: {text,done,busy}, note}. The bar only ever moves forward. */
     progress(p) {
-      shown=Math.max(shown,p.fraction);
-      line.style.transform=`scaleX(${shown.toFixed(3)})`;
+      shown=Math.max(shown,Math.min(1,p.fraction));
+      fill.style.transform=`scaleX(${shown.toFixed(4)})`;
       bar.setAttribute('aria-valuenow',String(Math.round(shown*100)));
-      set(facts,[p.ground.done?'Ground and streets ready':`Ground and streets ${p.ground.text}`,p.distance.done?'distance ready':`distance ${p.distance.text}`,p.models.done?'vehicles ready':'vehicles loading'].join(' · '));
+      set(count,`${Math.floor(shown*100)}%`);
+      for (const [key] of STAGES) {
+        const s=stages[key],q=p[key];
+        if (!q) continue;
+        set(s.value,q.done?'Ready':q.text);
+        s.row.className=q.done?'done':q.busy?'busy':'';
+      }
       set(note,p.note ?? '');
     },
     /** Each frame while arriving. */
-    draw(now,dt,sources) {painter.draw(now,dt,{...sources,fraction:shown});},
+    draw(now,dt,sources) {
+      if (sources.horizon!==horizon) {horizon=sources.horizon;horizon.onPatch=data=>model.patch(data);}
+      model.feed({...sources,descend:sources.settling || shown>.94});
+      // The world stands and is being shown: the bar is full.
+      if (sources.settling && shown<1) {shown=1;fill.style.transform='scaleX(1)';bar.setAttribute('aria-valuenow','100');set(count,'100%');}
+    },
     get place() {return at;},
-    get pose() {return painter.pose ?? null;},
+    get pose() {return model.pose;},
+    /** The model has come down to the first view, so the world can be shown in its place. */
+    get ready() {return model.there || reduced();},
     /** Clears like mist; the world stands behind. */
     leave(done) {
       root.classList.add('out');
-      timer=setTimeout(()=>{root.hidden=true;at=null;painter.end();done?.();},reduced()?0:1500);
+      if (horizon) horizon.onPatch=null;
+      timer=setTimeout(()=>{root.hidden=true;at=null;model.end();done?.();},reduced()?0:1500);
     },
-    cut() {clearTimeout(timer);at=null;root.hidden=true;painter.end();},
+    cut() {clearTimeout(timer);at=null;root.hidden=true;model.end();if (horizon) horizon.onPatch=null;},
     get on() {return !root.hidden;},
   };
 }

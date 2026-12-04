@@ -2,32 +2,11 @@
 import {clamp,damp,dampAngle,smoothstep} from '../core/math.js';
 import {discOverlap} from './shapes.js';
 import {Soup,segmentSoup,sphereSoup} from './solid.js';
+import {sphereHull} from '../core/hull.js';
 
 export const R=.42;
 const CRUISE=24,BOOST=58,CLIMB=11;
 const flat={depth:0,nx:0,nz:0,px:0,pz:0},contact={depth:0,nx:0,ny:0,nz:0};
-
-/** Sphere against an upright vehicle: body box and cabin box. Fills out. */
-export function sphereVehicle(v,x,y,z,r,out) {
-  const c=Math.cos(v.yaw),s=Math.sin(v.yaw),dx=x-v.x,dz=z-v.z,h=v.height ?? 1.45;
-  if (dx*dx+dz*dz>(v.length/2+r+1)**2 || y>v.y+h+r || y<v.y-r) return false;
-  const lx=dx*c-dz*s,lz=dx*s+dz*c,ly=y-v.y;
-  let best=0;
-  for (const [hx,y0,y1,z0,z1] of [[v.width/2,.15,h*.62,-v.length/2,v.length/2],[v.width*.4,h*.6,h,-v.length*.37,v.length*.23]]) {
-    const qx=clamp(lx,-hx,hx),qy=clamp(ly,y0,y1),qz=clamp(lz,z0,z1);
-    let ox=lx-qx,oy=ly-qy,oz=lz-qz,d=Math.hypot(ox,oy,oz),depth;
-    if (d>=r) continue;
-    if (d>1e-5) {ox/=d;oy/=d;oz/=d;depth=r-d;} else { // centre inside: leave by the nearest face
-      const g=[[hx-Math.abs(lx),Math.sign(lx) || 1,0,0],[y1-ly,0,1,0],[Math.min(z1-lz,lz-z0),0,0,lz>(z0+z1)/2?1:-1]].sort((a,b)=>a[0]-b[0])[0];
-      depth=r+g[0];ox=g[1];oy=g[2];oz=g[3];
-    }
-    if (depth<=best) continue;
-    best=depth;
-    out.nx=ox*c+oz*s;out.ny=oy;out.nz=-ox*s+oz*c;
-  }
-  out.depth=best;
-  return best>0;
-}
 
 export function createFlight(world) {
   const s={x:0,y:10,z:0,vx:0,vy:0,vz:0,yaw:0,pitch:0,roll:0,bump:0,bumpKind:'',ax:0,az:0,boosting:false,spin:0,time:0,brush:0,bx:0,by:0,bz:0,rattle:0,recovered:0,wet:0};
@@ -120,7 +99,12 @@ export function createFlight(world) {
         const ox=s.x-w[0]-ux*t,oy=s.y-w[1]-uy*t,oz=s.z-w[2]-uz*t,d=Math.hypot(ox,oy,oz);
         if (d<R && d>1e-5) {bounce(ox/d,oy/d,oz/d,R-d,'wire',1.15);touched=true;}
       }
-      for (const v of bodies) if (sphereVehicle(v,s.x,s.y,s.z,R,contact)) {bounce(contact.nx,contact.ny,contact.nz,contact.depth,'vehicle');touched=true;}
+      for (const v of bodies) if (sphereHull(v,s.x,s.y,s.z,R,contact)) {
+        const soft=v.kind==='person' || v.kind==='swimmer';
+        bounce(contact.nx,contact.ny,contact.nz,contact.depth,soft?'person':'vehicle',soft?1.2:1.35);
+        if (soft && v.give) v.give(-contact.nx*.02,-contact.nz*.02,-contact.nx*Math.min(3,Math.hypot(s.vx,s.vz))*.3,-contact.nz*Math.min(3,Math.hypot(s.vx,s.vz))*.3,0,true);
+        touched=true;
+      }
       if (!touched) break;
     }
     // A squeeze between two faces must not push the centre through either.

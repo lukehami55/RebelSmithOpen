@@ -3,12 +3,12 @@
 import {createCar,STEP,CAR} from './physics/car.js';
 import {collideWorld,collideVehicle} from './physics/crash.js';
 import {insideRing,discOverlap} from './physics/shapes.js';
-import {surfaceOf} from './physics/surfaces.js';
+import {surfaceOf,weather} from './physics/surfaces.js';
 import {env} from '../render/environment.js';
 import {clamp,damp,smoothstep,wrap} from './core/math.js';
 
 const KEYS=['x','y','z','qx','qy','qz','qw'];
-const STRUCTURE=m=>/^(bldg(?!Detail|Sign|Far)|concrete|deck)/.test(m);
+const STRUCTURE=m=>/^(bldg(?!Detail|Sign|Far)|concrete|deck|ruin$)/.test(m);
 const flat={depth:0,nx:0,nz:0,px:0,pz:0},REF_MASS=1480;
 
 export function createVehicle({world,effects,events,burner,spec=CAR,model,name='p',toughness=1}) {
@@ -87,9 +87,9 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
       let ix=dx/n,iz=dz/n;
       for (let k=0;k<n;k++) {
         s.x+=ix;s.z+=iz;
-        if (collideWorld(car,nearby,hit,broken)>0) {ix=s.vx*STEP/n;iz=s.vz*STEP/n;}
+        if (collideWorld(car,nearby,hit,broken,world)>0) {ix=s.vx*STEP/n;iz=s.vz*STEP/n;}
       }
-    } else collideWorld(car,nearby,hit,broken);
+    } else collideWorld(car,nearby,hit,broken,world);
     for (const o of others) {
       const speed=collideVehicle(car,o,hit);
       if (speed>0) o.onBump?.(speed,s);
@@ -112,10 +112,11 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
   /** active: the player is driving. others: traffic vehicles near the car. */
   function update(dt,input,active,others=[]) {
     if (!placed && world.groundAt(s.x,s.z)) place(s.x,s.z,car.heading());
+    weather.snow=env.uSnow?.value ?? 0;weather.ice=env.uIce?.value ?? 0;
     const drive=wrecked?{brake:.4}:active?drowned?{...input,throttle:0,boost:false}:input:{brake:1};
     nearby=world.colliders(s.x,s.z,spec.length/2+4.8+s.speed*.12).slice();
     tops.length=0;
-    for (const c of nearby) if (!c.gone && c.kind!=='car' && (c.type==='prism' || c.r>1) && c.y1<s.y+1.2 && (c.kind==='rubble' || c.y1>(lastGround ?? -1e9)+1.2)) tops.push(c);
+    for (const c of nearby) if (!c.gone && !c.open && c.kind!=='car' && (c.type==='prism' || c.r>1) && c.y1<s.y+1.2 && (c.kind==='rubble' || c.y1>(lastGround ?? -1e9)+1.2)) tops.push(c);
     const x0=s.x,y0=s.y,z0=s.z;
     accumulator=Math.min(accumulator+dt,.1);
     while (accumulator>=STEP) {
@@ -160,8 +161,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     v.y+=lift;contactGround.y+=lift;
     door=damp(door,doorTarget,doorTarget>door?9:11,dt);
     if (doorTarget===0 && door<.01) door=0;
-    wear[3]=damp(wear[3],wrecked?1:fire.soot,2,dt);
-    if (wrecked) wear[3]=Math.max(wear[3],.75);
+    wear[3]=wrecked?fire.soot:damp(wear[3],fire.soot,2,dt); // a wreck chars as it burns (vehicles/burn.js)
     model.update(view,dt,{lights:!wrecked && (lights || active && env.uNight.value>.4),ground:onGround?contactGround:null,steer:s.steer,wear,doorAngle:door,night:env.uNight.value,lost});
     contactGround.y-=lift;
     shake=Math.max(0,shake-dt*3);
@@ -243,8 +243,8 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
   function explode() {
     if (wrecked) return;
     wrecked=true;health=0;
-    wear[0]=Math.max(wear[0],.55);wear[1]=Math.max(wear[1],.5);wear[3]=.8;
-    burner.blow(fire,{x:s.x,y:s.y,z:s.z,vx:s.vx,vz:s.vz,length:spec.length,width:spec.width,paint:model.paint ?? [.2,.02,.02],radius:spec.radius});
+    wear[0]=Math.max(wear[0],.55);wear[1]=Math.max(wear[1],.5);
+    burner.blow(fire,{x:s.x,y:s.y,z:s.z,vx:s.vx,vz:s.vz,fx:car.axes[6],fz:car.axes[8],length:spec.length,width:spec.width,paint:model.paint ?? [.2,.02,.02],radius:spec.radius});
     if (Math.random()<.6) lost|=1<<(Math.random()*4|0);
     car.impulse((Math.random()-.5)*spec.mass*2,spec.mass*(4.2+Math.random()*1.6),(Math.random()-.5)*spec.mass*2,s.x+(Math.random()-.5)*1.2,s.y,s.z+(Math.random()-.5)*2);
     events.emit('wreck',{x:s.x,y:s.y+.3,z:s.z,vehicle:self});

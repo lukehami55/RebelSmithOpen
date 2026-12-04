@@ -1,0 +1,50 @@
+// Gaps in the lane graph: a through lane or a junction link that stops short of the lane it plainly runs on into (a link
+// the map data did not make). Bridged with a short link of our own, so nobody halts in the middle of a freeway. Pure.
+
+/** Bridges every open end it can; returns how many. */
+export function heal(index) {
+  let made=0;
+  const p={x:0,y:0,z:0,dx:0,dz:0,i:0};
+  for (const lane of index.list) {
+    if (lane.minor && !lane.isLink || lane.nextLanes.length || lane.temp || lane.bridged===lane.raw) continue;
+    lane.bridged=lane.raw;
+    const e=lane.points.at(-1),q=lane.points.at(-2),l=Math.hypot(e[0]-q[0],e[2]-q[2]) || 1,dx=(e[0]-q[0])/l,dz=(e[2]-q[2])/l,ey=e[1] ?? 0;
+    let best=null,score=Infinity;
+    for (const o of index.nearby(e[0],e[2],50)) {
+      if (o===lane || o.isLink || o.minor || o.edge===lane.edge || lane.prevLanes.includes(o)) continue;
+      // Where it begins, ahead.
+      const s=o.points[0],n=o.points[1],m=Math.hypot(n[0]-s[0],n[2]-s[2]) || 1,ox=(n[0]-s[0])/m,oz=(n[2]-s[2])/m,gx=s[0]-e[0],gz=s[2]-e[2],g=Math.hypot(gx,gz);
+      if (g<45 && ox*dx+oz*dz>.6 && (g<2 || (gx*dx+gz*dz)/g>.5) && Math.abs((s[1] ?? ey)-ey)<2) {
+        const v=g+Math.abs(gx*-dz+gz*dx)*2;
+        if (v<score) {score=v;best={o,at:0};}
+      }
+      // Or beside, running on: a lane dropped between two pieces of a street.
+      if (!index.project || o.length<50) continue;
+      const at=index.project(o,e[0],e[2],0);
+      index.at(o,at,p);
+      const lat=Math.hypot(p.x-e[0],p.z-e[2]),ahead=at+Math.max(18,lat*6);
+      if (lat<6 && lat>.4 && p.dx*dx+p.dz*dz>.9 && ahead<o.length-8 && Math.abs((p.y ?? ey)-ey)<2 && lat*3+5<score) {score=lat*3+5;best={o,at:ahead};}
+    }
+    // Or round the corner: a street that begins at the same junction, the turn the map left out (never back the way it came).
+    if (!best) for (const o of index.nearby(e[0],e[2],20)) {
+      if (o===lane || o.isLink || o.minor || o.edge===lane.edge || o.length<20) continue;
+      const s=o.points[0],n=o.points[1],m=Math.hypot(n[0]-s[0],n[2]-s[2]) || 1,ox=(n[0]-s[0])/m,oz=(n[2]-s[2])/m,g=Math.hypot(s[0]-e[0],s[2]-e[2]);
+      if (g>18 || ox*dx+oz*dz<-.3 || Math.abs((s[1] ?? ey)-ey)>2 || (s[0]-e[0])*dx+(s[2]-e[2])*dz<-2) continue;
+      const v=g+(o.index ?? 0)*2+20;
+      if (v<score) {score=v;best={o,at:0,turn:dx*oz-dz*ox>0?'r':'l'};}
+    }
+    if (!best) continue;
+    const o=best.o;
+    index.at(o,best.at,p);
+    const s=[p.x,p.y ?? ey,p.z],g=Math.hypot(s[0]-e[0],s[2]-e[2]),k=g*.4,steps=Math.max(2,Math.ceil(g/3)),pts=[];
+    for (let i=0;i<=steps;i++) {
+      const t=i/steps,u=1-t,c1=[e[0]+dx*k,e[2]+dz*k],c2=[s[0]-p.dx*k,s[2]-p.dz*k];
+      pts.push([e[0]*u*u*u+3*c1[0]*u*u*t+3*c2[0]*u*t*t+s[0]*t*t*t,ey*u+s[1]*t,e[2]*u*u*u+3*c1[1]*u*u*t+3*c2[1]*u*t*t+s[2]*t*t*t]);
+    }
+    const link=index.prepare({id:`gap:${lane.id}`,points:pts,speed:Math.min(lane.speed,o.speed,best.turn?6:Infinity),width:lane.width,next:[]});
+    Object.assign(link,{isLink:true,temp:true,turn:best.turn ?? 's',nextLanes:[o],prevLanes:[lane],cars:[],entry:best.at || undefined});
+    lane.nextLanes=[link];o.prevLanes.push(link);
+    made++;
+  }
+  return made;
+}

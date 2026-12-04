@@ -1,6 +1,6 @@
 // Court and field equipment prototypes, true size. +z faces play (the way a hoop, goal or bench looks).
 import * as THREE from 'three';
-import {Model,METAL,PLASTIC,WOOD,CLOTH,STONE,MATTE,LAMP} from './model.js';
+import {Model,METAL,PLASTIC,WOOD,CLOTH,STONE,MATTE,LAMP,FLAG} from './model.js';
 
 const FRAME={s:1,m:METAL},GALV={c:'#a5abae',m:METAL},DARK={c:'#25282b',m:METAL},WHITE={c:'#e8e8e4',m:PLASTIC},ORANGE={c:'#d2541c',m:METAL},ALU={c:'#b9bec1',m:METAL};
 const GREEN={c:'#1f3a2c',m:METAL},CONC={c:'#a29d93',m:STONE},SOIL={c:'#a98a64',m:STONE},YELLOW={c:'#e0b01c',m:METAL},WOODEN={c:'#7d6146',m:WOOD};
@@ -107,14 +107,14 @@ const pieces={
     m.post(0,0,0,2.15,.012,{c:'#e9e6da',m:PLASTIC},6);
     const rows=[];
     for (let i=0;i<=4;i++) {const t=i/4;rows.push([[t*.5,2.1-t*.05,Math.sin(t*5)*.05],[t*.5,1.78+t*.04,Math.sin(t*5+.4)*.05]]);}
-    m.sheet(rows,.004,{s:6,m:CLOTH});
+    m.sheet(rows,.004,{s:6,m:FLAG});
     m.disc(0,.012,0,.055,{c:'#101010',m:MATTE},12);
   },
   cornerFlag(m) {
     m.post(0,0,0,1.5,.014,{c:'#e6c32a',m:PLASTIC},7);
     const rows=[];
     for (let i=0;i<=3;i++) {const t=i/3;rows.push([[t*.36,1.49-t*.02,Math.sin(t*4)*.035],[t*.34,1.2+t*.03,Math.sin(t*4+.5)*.035]]);}
-    m.sheet(rows,.004,{s:3,m:CLOTH});
+    m.sheet(rows,.004,{s:3,m:FLAG});
   },
   pylon(m) {m.box(.1,.46,.1,0,.23,0,{c:'#e2571c',m:PLASTIC});},
   rugbyGoal(m) {

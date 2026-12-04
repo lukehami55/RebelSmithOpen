@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {SLAB,bayStalls,endY,groundReach,planGarage,rampY} from './plan.js';
+
+const rect=(L,W)=>[[-L/2,-W/2],[L/2,-W/2],[L/2,W/2],[-L/2,W/2]];
+
+test('small or narrow footprints stay closed shells', () => {
+  assert.equal(planGarage(rect(30,36)),null);
+  assert.equal(planGarage(rect(70,22)),null);
+});
+
+test('laps meet the flat ends: one lap climbs one storey and every deck is reached', () => {
+  const g=planGarage(rect(64,36),{levels:4});
+  const a=g.u0+g.end,z=g.u1-g.end;
+  for (let k=0;k<g.levels;k++) {
+    assert.ok(Math.abs(rampY(g,0,k,a)-endY(g,0,k))<1e-9);
+    assert.ok(Math.abs(rampY(g,0,k,z)-endY(g,1,k))<1e-9);
+    assert.ok(Math.abs(rampY(g,1,k,z)-endY(g,1,k))<1e-9);
+    assert.ok(Math.abs(rampY(g,1,k,a)-endY(g,0,k+1))<1e-9);
+  }
+  // The top flat end is the roof deck.
+  assert.ok(Math.abs(endY(g,0,g.levels)-g.levels*g.fh)<1e-9);
+});
+
+test('headroom over every deck and a gentle slope where cars park', () => {
+  for (const [L,W,n] of [[45,32,2],[64,36,4],[120,40,7]]) {
+    const g=planGarage(rect(L,W),{levels:n});
+    assert.ok(g,`${L}x${W}`);
+    for (let u=g.u0+g.end;u<=g.u1-g.end;u+=1) for (const b of [0,1]) for (let k=0;k+1<g.levels;k++) assert.ok(rampY(g,b,k+1,u)-SLAB-rampY(g,b,k,u)>=2.4);
+    assert.ok(g.fh/2/g.run<=.067);
+  }
+});
+
+test('stalls on the ground deck of the second bay keep clear of the low lap above', () => {
+  const g=planGarage(rect(64,36),{levels:3}),reach=groundReach(g);
+  for (const s of bayStalls(g,1,-1)) assert.ok(s.u+1.35<=reach && rampY(g,1,0,s.u+1.35)-SLAB>=2.4);
+  assert.ok(bayStalls(g,0,1).length>20);
+});
+
+test('two tiles lay the same deck along the seam they share, at the same heights', async () => {
+  const {floorsOf}=await import('./build.js'),{frame}=await import('../buildings/poly.js'),{planGarage}=await import('./plan.js');
+  const f=frame(256,40,.3),ring=[[-35,-20],[35,-20],[35,20],[-35,20]].map(([u,v])=>f.world(u,v)),g=planGarage(ring.map(q=>f.local(...q)),{levels:3});
+  const lay={g,f,floor:100,W:(u,v,y)=>{const [x,z]=f.world(u,v);return [x,100+y,z];}},p={b:{},f:{},reg:{ring,frame:f}};
+  const seam=(bounds)=>{
+    const m=floorsOf(lay,p,{vectors:{roads:[]}},bounds,'b:x').meshes.find(q=>q.material==='apron'),out=new Set();
+    for (let k=0;k<m.position.length;k+=3) if (Math.abs(m.position[k]-256)<1e-6) out.add(`${m.position[k+1].toFixed(4)},${m.position[k+2].toFixed(3)}`);
+    return out;
+  };
+  const a=seam([0,-256,256,256]),b=seam([256,-256,512,256]);
+  assert.ok(a.size>10);
+  for (const q of a) assert.ok(b.has(q),q);
+});
+
+test('a whole garage shell builds: edges, columns, cores, the door', async () => {
+  const {Sink}=await import('../buildings/mesh.js'),{buildGarage}=await import('./build.js'),{frame}=await import('../buildings/poly.js');
+  const f=frame(0,0,.1),ring=[[-50,-20],[50,-20],[50,20],[-50,20]].map(([u,v])=>f.world(u,v)),sink=new Sink();
+  sink.own('b:x','concrete');
+  assert.equal(buildGarage(sink,{b:{levels:3},f:{},massing:{storeys:3},reg:{ring,frame:f}},{vectors:{roads:[]},rawHeight:()=>100},100,3.1,[.5,.5,.5]),true);
+  sink.own('');
+  const out=sink.output();
+  assert.ok(out.meshes.some(m=>m.material==='bldgTrim' && m.index.length>1800));
+  assert.ok(out.colliders.filter(c=>c.kind==='post').length>20 && out.colliders.every(c=>c.id==='b:x'));
+});

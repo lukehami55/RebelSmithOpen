@@ -113,9 +113,10 @@ export class Sink {
     return o;
   }
   output() {
-    return {meshes:[...this.buffers.values()].map(b=>b.packet()).filter(Boolean),
+    // extra: whole packets of other kits' materials (garage decks and their paint).
+    return {meshes:[...[...this.buffers.values()].map(b=>b.packet()).filter(Boolean),...(this.extra ?? [])],
       instances:[...this.kinds].map(([kind,a])=>({kind,count:a.length/STRIDE,data:Float32Array.from(a)})),
-      colliders:this.colliders};
+      colliders:this.colliders,signs:this.signs,fuel:this.fuel};
   }
 }
 

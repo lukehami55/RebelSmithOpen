@@ -1,7 +1,7 @@
 import {spaceOf} from '../../world/clearance.js';
 import {grow,cut,rectFrame,insideShape,makeFrame} from '../recreation/geometry.js';
 import {assemble} from '../recreation/assemble.js';
-import {pointAt,project} from '../../core/line.js';
+import {lengthOf,pointAt,project} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {sitesOf} from '../../data/sites.js';
 import {neighbours} from '../roads/gores.js';
@@ -22,8 +22,11 @@ export function assembleIsland(i,tile,paint,relief,pieces) {
   const room=tile.regions?.flats?.find(g=>g.kind==='island' && g.finish===i.fill)?.region ?? (tile.regions?[]:null);
   const inner=i.apron && !i.paint?grow(i,-i.apron):[],top=inner.length?inner:[i];
   const push=(s,finish)=>{const m=reliefMesh(tile,s,finish,at,1,room,base);if (m) relief.push(m);};
-  if (!i.paint) for (const s of top) push(s,i.fill);
-  if (inner.length) for (const s of cut(i,...inner)) push(s,i.apronFinish ?? (i.form==='roundabout'?'pavers':'concrete'));
+  // Only a roundabout's island is a piece of its own; any other is ground at kerb height (ground/regions.js).
+  if (!i.paint && i.form==='roundabout') {
+    for (const s of top) push(s,i.fill);
+    if (inner.length) for (const s of cut(i,...inner)) push(s,i.apronFinish ?? 'pavers');
+  }
   if (i.paint) {
     const region=polygonRegion([i]);
     for (let u=-f.hu-f.hv;u<f.hu+f.hv;u+=i.pitch) {
@@ -153,13 +156,28 @@ export function assembleStreet(tile,plan) {
       paint.covered=neighbours(e,tile.network.edges);shoulderRumbles(paint,e);paint.covered=null;
     }
   }
+  // Tooled joints across concrete walks, along them as planned.
+  paint.level='walk';
+  for (const {points,half,kind} of tile.walkPlan?.lines ?? []) {
+    if (kind!=='walk') continue;
+    const l=lengthOf(points);
+    for (let s=.75;s<l;s+=1.5) {
+      const p=pointAt(points,s);
+      if (paint.inside(p.x,p.z) && tile.surfaceAt(p.x,p.z)==='sidewalk') paint.polygon([p.x,p.z],p.dx,p.dz,[[-.007,-half],[.007,-half],[.007,half],[-.007,half]],[.2,.195,.185]);
+    }
+  }
+  paint.level=null;
   for (const strip of tile.streetTransit ?? []) paint.ribbon(strip.points,0,strip.width,[.50,.13,.09]);
   const tracks=cycleTracks(tile);paintTracks(paint,tracks,tile);
-  meta.cycleTrackMarks=tracks.filter(p=>paint.inside(p.x,p.z)).length;
+  meta.cycleTrackMarks=tracks.reduce((n,t)=>n+t.marks.length,0);
   meta.goreStripes=paintGores(tile,paint);meta.calming=calms(tile,paint,relief);
   const out=assemble([{kind:'streetscape',id:tile.key,pieces,paint:[],fences:[]}],tile),marks=paint.packet();
   if (relief.length) out.meshes.push(mergePackets(relief));
   if (marks) out.meshes.push(marks);
+  // Median bodies whose middle the tile holds, for the audit (tools/look/audit-page.js, E rules).
+  const [w,n,e,so]=tile.bounds;
+  meta.medians=(tile.medianPlan?.bodies ?? []).filter(b=>{const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2;return x>=w && x<e && z>=n && z<so;}).map(b=>({fill:b.fill,ring:b.outer.map(([x,z])=>[Math.round(x*100)/100,Math.round(z*100)/100])}));
+  meta.drives=(tile.drivePlan?.drives ?? []).filter(d=>d.x>=w && d.x<e && d.z>=n && d.z<so).map(d=>d.points.map(([x,z])=>[Math.round(x*100)/100,Math.round(z*100)/100]));
   out.meta={...meta,shade:plan.shade.length,stands:plan.stands.length,bands:tile.network.edges.reduce((n,e)=>n+(e.streetBands?.length ?? 0),0)};
   return out;
 }

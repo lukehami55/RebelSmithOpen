@@ -2,7 +2,7 @@
 import {curveSpeed} from './idm.js';
 
 export function createLaneIndex() {
-  let source=null,count=-1,version=0;
+  let source=null,count=-1,version=0,rebuilt=0;
   const byId=new Map(),list=[],cells=new Map(),junctions=new Map();
   const CELL=64;
   const key=(x,z)=>Math.floor(x/CELL)*73856093^Math.floor(z/CELL)*19349663;
@@ -71,6 +71,7 @@ export function createLaneIndex() {
       for (const n of lane.nextLanes) n.prevLanes.push(lane);
     }
     for (const links of junctions.values()) for (const l of links) l.conflicts=null;
+    rebuilt++;
     return true;
   }
   /** Position and heading at s metres along a lane. */
@@ -90,6 +91,18 @@ export function createLaneIndex() {
     const t=(s-cum[lo])/(cum[hi]-cum[lo] || 1);
     return limit[lo]+(limit[hi]-limit[lo])*Math.max(0,Math.min(1,t));
   };
+  /** Metres along a lane of the point on it nearest (x,z), searched about a guess. */
+  function project(lane,x,z,guess=0) {
+    const {points:p,cum}=lane;
+    let lo=0,hi=p.length-1;
+    while (hi-lo>1) {const m=lo+hi>>1;if (cum[m]<=guess) lo=m; else hi=m;}
+    let best=Infinity,s=guess;
+    for (let i=Math.max(1,lo-12);i<Math.min(p.length,lo+14);i++) {
+      const ux=p[i][0]-p[i-1][0],uz=p[i][2]-p[i-1][2],l=ux*ux+uz*uz || 1,t=Math.max(0,Math.min(1,((x-p[i-1][0])*ux+(z-p[i-1][2])*uz)/l)),d=(x-p[i-1][0]-ux*t)**2+(z-p[i-1][2]-uz*t)**2;
+      if (d<best) {best=d;s=cum[i-1]+Math.sqrt(l)*t;}
+    }
+    return s;
+  }
   /** Links of the same junction whose paths cross or merge with this one. */
   function conflicts(link) {
     if (link.conflicts) return link.conflicts;
@@ -122,5 +135,5 @@ export function createLaneIndex() {
     }
     return best;
   }
-  return {byId,list,refresh,at,limitAt,conflicts,nearby,nearest,junctions};
+  return {byId,list,refresh,at,limitAt,conflicts,nearby,nearest,junctions,prepare,project,get rebuilt() {return rebuilt;}};
 }

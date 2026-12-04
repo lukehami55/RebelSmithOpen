@@ -2,6 +2,8 @@
 import {hashPoint,rng} from '../../core/rng.js';
 import {arc,areaOf,boxInside,boxesOverlap,cut,depthInside,grow,makeFrame,rectFrame,yawX,yawZ} from './geometry.js';
 import {courtFinish} from './palette.js';
+import {planRink as rink} from './rink.js';
+import {rinkSolids} from './rink-build.js';
 
 const stadium=(t,r,step=3)=>{
   const f=makeFrame(t.x,t.z,t.ux,t.uz),base=Math.atan2(t.uz,t.ux),a=f.at(t.straight,0),b=f.at(-t.straight,0);
@@ -22,7 +24,8 @@ export function planTrack(t,field) {
   return {kind:'track',id:t.id,sport:'running',regions,paint,pieces:[],fences:[]};
 }
 
-export {planRink} from './rink.js';
+/** A rink from a bare outline, without a picture (catalogue, tests). */
+export const planRink=p=>{const f=rectFrame(p.outer),obs={id:String(p.id),p,frame:f,r:Math.min(8.53,f.hv*.66),boards:f.hu>13,soft:false,finish:'rink',hockey:!/skat/.test(p.sport ?? ''),lit:false,dry:false};const r=rink(obs);r.solids=rinkSolids(r.rink);return r;};
 export function planSkate(p,tone=null) {
   const f=rectFrame(p.outer),shape={outer:p.outer,holes:[]},pieces=[],random=rng(hashPoint(f.x,f.z,41)),put=(kind,u,v,yaw,hu,hv,h)=>{
     const [x,z]=f.at(u,v),c=Math.cos(yaw),s=Math.sin(yaw);

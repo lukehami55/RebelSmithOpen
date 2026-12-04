@@ -101,6 +101,11 @@ export function planRails(tile,network) {
         for (const m of meet(edge.points,run)) {
           const at=nearest(list,m.t);
           if (list[at].bridge || m.sin<.25) continue;
+          // A railway never crosses a freeway or its ramps on the level: one passes over the other, whatever the map failed to say.
+          if (separated(edge)) {
+            if (over(list,at,edge,m,far)) {lift(list,m.t,(edge.half+7)/Math.max(.4,m.sin),far(m.x,m.z));track.lifted=true;}
+            continue;
+          }
           crossings.push({edge,s:m.s,t:m.t,x:m.x,z:m.z,sin:m.sin,dx:list[at].dx,dz:list[at].dz,track});
           const reach=(edge.half+1.2)/Math.max(.4,m.sin);
           for (const p of list) p.cross=Math.max(p.cross,1-smooth(reach,reach+6,Math.abs(p.s-m.t)));
@@ -111,6 +116,7 @@ export function planRails(tile,network) {
           if (q.distance<edge.half-.6 && Math.abs(q.dx*p.dx+q.dz*p.dz)>.85) p.street=true;
         }
       }
+      if (track.lifted) profile(track,far);
       tracks.push(track);
     }
   }
@@ -154,6 +160,21 @@ function spanPath(line,a,b,far,kind) {
     box:part.reduce((q,[x,z])=>[Math.min(q[0],x),Math.min(q[1],z),Math.max(q[2],x),Math.max(q[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};
 }
 
+const separated=e=>e.freeway || e.cls==='motorway' || e.link && e.rank>=8;
+/** Does the track ride over the street? The survey keeps the fills that carry the one above. */
+function over(list,at,edge,m,far) {
+  const around=(pts,s,reach)=>{const h=[-1,1].map(d=>{const p=pts.find(q=>Math.abs(q.s-(s+d*reach))<STEP) ?? null;return p?far(p.x,p.z):null;}).filter(v=>v!=null);return h.length?h.reduce((a,b)=>a+b,0)/h.length:null;};
+  const rail=around(list,list[at].s,(edge.half+10)/Math.max(.4,m.sin)),road=around(samples(edge.points,STEP),m.s,14);
+  return rail!=null && road!=null && rail>road+2.5;
+}
+/** A span from fill to fill over a street the map did not say it crosses: level between its ends, clear of the street. */
+function lift(list,s,reach,ground) {
+  const span=list.filter(p=>Math.abs(p.s-s)<=reach);
+  if (span.length<2) return;
+  const a=span[0],b=span.at(-1),floor=(ground ?? -Infinity)+CLEAR;
+  for (const p of span) {p.bridge=true;p.fix=Math.max(floor,a.y+(b.y-a.y)*(p.s-a.s)/(b.s-a.s || 1));}
+}
+const CLEAR=5.3+1.5;
 const nearest=(list,s)=>{let best=0;for (let i=1;i<list.length;i++) if (Math.abs(list[i].s-s)<Math.abs(list[best].s-s)) best=i;return best;};
 
 /** Consecutive samples that pass a test. */

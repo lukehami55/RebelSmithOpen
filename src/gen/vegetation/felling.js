@@ -7,7 +7,7 @@ import {createFoliageMaterial} from './materials.js';
 import {FORM_SIZE} from './species.js';
 import {gainOf} from './calibration.js';
 
-const REACH=.45,STUMPS=96;
+const REACH=.45,STUMPS=96,KEYS=['position','normal','uv','vegData','vegRoot','vegRank'];
 
 // Fire in a crown: it climbs from below, leaves brown, glow at the edge and are gone, and what is left standing is
 // charred trunk and branches. uBurn 0 green .. 1 bare, uEmber how brightly the edge still glows.
@@ -29,7 +29,7 @@ function burning(material,burn) {
     shader.uniforms.uBurn=burn;
     shader.vertexShader=shader.vertexShader.replace('attribute vec4 vegData;','attribute vec4 vegData;\nvarying vec3 vBurnAt;').replace('vLeaf=vec4(iTint','vBurnAt=vec3(position.x*iScale.x,position.y/uSize.x,position.z*iScale.z);\nvLeaf=vec4(iTint');
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+CELLS)
-      .replace('vegLeaf=vLeaf.a;',`vegLeaf=vLeaf.a;
+      .replace('vegLeaf=vLeaf.a*(1.-vegTwig);',`vegLeaf=vLeaf.a*(1.-vegTwig);
 float burnN=burnNoise(vec3(vBurnAt.x,vBurnAt.y*9.,vBurnAt.z)*1.15)*.6+burnNoise(vec3(vBurnAt.x,vBurnAt.y*9.,vBurnAt.z)*4.3)*.4;
 float burnFront=uBurn.x*1.75-.12-vBurnAt.y*.55;
 float burnGap=burnN*.85+.08-burnFront;
@@ -110,9 +110,9 @@ export class Felling {
 
   /** One free tree standing where `row` stood: rotate `object` about its foot to topple it. */
   object(form,row,{burn=null,far=false}={}) {
-    const tier=form.tiers[far?Math.min(1,form.tiers.length-1):0],g=new THREE.InstancedBufferGeometry(),data=row.slice();
+    const tier=(far && form.tiers.find(t=>t.name==='far')) || form.tiers[0],g=new THREE.InstancedBufferGeometry(),data=row.slice();
     data[0]=data[1]=data[2]=0;
-    for (const key of ['position','normal','uv','vegData','vegRoot']) g.setAttribute(key,tier.geometry.getAttribute(key));
+    for (const key of KEYS) g.setAttribute(key,tier.geometry.getAttribute(key));
     g.setIndex(tier.geometry.index);
     const buffer=new THREE.InstancedInterleavedBuffer(data,STRIDE,1);
     g.setAttribute('iPlace',new THREE.InterleavedBufferAttribute(buffer,4,0));
@@ -134,7 +134,7 @@ export class Felling {
     group.position.set(row[0],row[1],row[2]);
     group.add(mesh);
     group.userData.dispose=()=>{
-      for (const key of ['position','normal','uv','vegData','vegRoot']) g.deleteAttribute(key);
+      for (const key of KEYS) g.deleteAttribute(key);
       g.setIndex(null);g.dispose();group.removeFromParent();
       if (burn) material.dispose();
     };

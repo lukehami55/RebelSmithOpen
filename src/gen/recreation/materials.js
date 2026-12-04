@@ -8,6 +8,9 @@
 import * as THREE from 'three';
 import {SCHEMES,linear} from './palette.js';
 import {env} from '../../render/environment.js';
+import {WAVE_GLSL} from './wave.js';
+import {rinkMaterial} from './rink-material.js';
+import {seasonal} from '../../render/season-shade.js';
 
 const NOISE=/* glsl */`
 float rHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -40,16 +43,21 @@ function inject(m,key,{vertexPars='',vertex='',pars='',color='',rough='',uniform
   };
   m.customProgramCacheKey=()=>'rec-'+key;
   m.name=key;
-  return m;
+  const kind={piece:'thing',build:'thing',surface:'land',paint:'marks'}[key];
+  return kind?seasonal(m,kind):m;
 }
 
 /** Instanced equipment. aVariant.x picks the colour scheme. */
 export function pieceMaterial() {
-  const uniforms={uScheme:{value:palette()},uNight:env.uNight};
+  const uniforms={uScheme:{value:palette()},uNight:env.uNight,uTime:env.uTime};
   return inject(new THREE.MeshStandardMaterial({vertexColors:true}),'piece',{uniforms,
-    vertexPars:`attribute vec2 aVariant;uniform vec3 uScheme[${SCHEMES.length*6}];varying vec3 vTone;varying float vClass;varying vec3 vLocal;`,
+    vertexPars:`attribute vec2 aVariant;uniform vec3 uScheme[${SCHEMES.length*6}];uniform float uTime;varying vec3 vTone;varying float vClass;varying vec3 vLocal;
+${WAVE_GLSL}`,
     vertex:/* glsl */`
       vTone=color;vClass=uv.y;vLocal=position;
+      #ifdef USE_INSTANCING
+      if (uv.y>7.5) transformed=flagWave(transformed,atan(-instanceMatrix[0].z,instanceMatrix[0].x),uTime);
+      #endif
       if (uv.x>.5) vTone=uScheme[int(clamp(aVariant.x,0.,${SCHEMES.length-1}.)+.5)*6+int(uv.x-.5)];
       #ifdef USE_INSTANCING_COLOR
       vTone*=instanceColor;
@@ -71,7 +79,8 @@ export function pieceMaterial() {
         else if (vClass<4.5) {gRough=.9;}
         else if (vClass<5.5) {c*=.86+.28*rFine(vLocal.xz*31.+vLocal.y*23.,px*22.);gRough=.94;}
         else if (vClass<6.5) {gRough=.8;}
-        else {gRough=.25;gGlow=vTone*uNight*vec3(3.4,3.2,2.8);}                // lamp glass
+        else if (vClass<7.5) {gRough=.25;gGlow=vTone*uNight*vec3(3.4,3.2,2.8);}  // lamp glass
+        else {gRough=.9;}                                                    // flag cloth
         // Contact grime just above the ground.
         c*=mix(.72,1.,smoothstep(-.02,.22,vLocal.y));
         diffuseColor.rgb=c;
@@ -79,39 +88,52 @@ export function pieceMaterial() {
 }
 
 /**
- * Netting. uv is in metres; pattern in aPattern/aVariant: 0 chain link, 1 sport net, 2 goal net, 3 screen, 4 black link, 5 windscreen, 6 iron pickets.
+ * Netting. uv is in metres; pattern in aPattern/aVariant: 0 chain link, 1 sport net, 2 goal net, 3 screen, 4 black link, 5 windscreen, 6 iron pickets, 7 range netting.
  * Blended, so threads melt to an even veil with distance instead of shimmering.
  */
 export function fabricMaterial({instanced=false}={}) {
   const m=new THREE.MeshStandardMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,vertexColors:false});
   return inject(m,instanced?'fabric-i':'fabric',{
-    vertexPars:instanced?'attribute vec2 aVariant;varying vec3 vNet;':'attribute float aPattern;varying vec3 vNet;varying float vFar;',
+    vertexPars:instanced?'attribute vec2 aVariant;varying vec3 vNet;':'attribute float aPattern;varying vec3 vNet,vNetAt,vNetN;varying float vFar;',
     vertex:instanced?/* glsl */`
       { vec3 sx=vec3(instanceMatrix[0].xyz),sy=vec3(instanceMatrix[1].xyz);
-        vNet=vec3(uv.x*length(sx),uv.y*length(sy),floor(aVariant.x+.5)); }`:'vNet=vec3(uv,aPattern);vFar=1.-smoothstep(255.,355.,distance((modelMatrix*vec4(position,1.)).xyz,cameraPosition));',
-    pars:'varying vec3 vNet;'+(instanced?'':'varying float vFar;'),
+        vNet=vec3(uv.x*length(sx),uv.y*length(sy),floor(aVariant.x+.5)); }`:/* glsl */`
+      vNet=vec3(uv,aPattern);vNetAt=(modelMatrix*vec4(position,1.)).xyz;vNetN=normalize(mat3(modelMatrix)*objectNormal);
+      float far=distance(vNetAt,cameraPosition);
+      // Range netting stands forty metres tall and is seen from as far as the tiles go.
+      vFar=aPattern>6.5?1.-smoothstep(1900.,2600.,far):1.-smoothstep(255.,355.,far);`,
+    pars:'varying vec3 vNet;'+(instanced?'':'varying vec3 vNetAt,vNetN;varying float vFar;'),
     color:/* glsl */`
       {
         float kind=floor(vNet.z+.5);
         vec2 p=vNet.xy;
-        float cell=kind<.5?.055:kind<1.5?.045:kind<2.5?.12:kind<3.5?.018:kind<4.5?.06:kind<5.5?.02:.115;
-        float wire=kind<.5?.1:kind<1.5?.16:kind<2.5?.045:kind<3.5?.2:kind<4.5?.08:kind<5.5?.5:.15;
+        float cell=kind<.5?.055:kind<1.5?.045:kind<2.5?.12:kind<3.5?.018:kind<4.5?.06:kind<5.5?.02:kind<6.5?.115:.028;
+        float wire=kind<.5?.1:kind<1.5?.16:kind<2.5?.045:kind<3.5?.2:kind<4.5?.08:kind<5.5?.5:kind<6.5?.15:.1;
         vec2 q=kind<.5?vec2(p.x+p.y,p.x-p.y)*.7071/cell:p/cell;
         vec2 w=fwidth(q);
         float a=1.-(1.-rLine(q.x,wire,w.x))*(1.-rLine(q.y,wire,w.y));
-        vec3 tone=kind<.5?vec3(.42,.44,.45):kind<1.5?vec3(.02):kind<2.5?vec3(.85):kind<3.5?vec3(.025):kind<4.5?vec3(.03):kind<5.5?vec3(.02,.07,.045):vec3(.012);
-        if (kind>5.5) a=rLine(q.x,wire,w.x); else if (kind>4.5) a=.9;
-        gRough=.55;gMetal=kind<.5?.4:0.;
+        vec3 tone=kind<.5?vec3(.42,.44,.45):kind<1.5?vec3(.02):kind<2.5?vec3(.85):kind<3.5?vec3(.025):kind<4.5?vec3(.03):kind<5.5?vec3(.02,.07,.045):kind<6.5?vec3(.012):vec3(.03,.032,.03);
+        if (kind>6.5) {
+          // Range netting: inch-square knotted mesh of dark twine, a heavier rope every 6 m up it. Seen along its length the
+          // strands close up (a pane seen at a slant covers more), so a net reads as dark mesh near and as a haze far off.
+          vec2 r=p/vec2(30.,6.1),rw=fwidth(r);
+          a=max(a,max(rLine(r.x,.0008,rw.x),rLine(r.y,.004,rw.y)));
+          ${instanced?'':'float c=abs(dot(normalize(cameraPosition-vNetAt),normalize(vNetN)));a=1.-pow(1.-a,1./max(c,.25));'}
+          a=min(a,.6);
+        }
+        else if (kind>5.5) a=rLine(q.x,wire,w.x); else if (kind>4.5) a=.9;
+        gRough=kind>6.5?.95:.55;gMetal=kind<.5?.4:0.;
         diffuseColor=vec4(tone,a${instanced?'':'*vFar'});
       }`});
 }
 
 /** Walls, fences, coping, timber: uv metres, color gamma 2, aBuild=(pattern, fade end). */
 export function buildMaterial() {
-  return inject(new THREE.MeshStandardMaterial({vertexColors:true}),'build',{
-    vertexPars:'attribute vec2 aBuild;varying vec3 vTone;varying vec2 vUvM,vBuild;varying vec3 vAt;',
-    vertex:'vTone=color*color;vUvM=uv;vBuild=aBuild;vAt=(modelMatrix*vec4(position,1.)).xyz;',
-    pars:'varying vec3 vTone;varying vec2 vUvM,vBuild;varying vec3 vAt;',
+  return inject(new THREE.MeshStandardMaterial({vertexColors:true}),'build',{uniforms:{uSnow:env.uSnow,uIce:env.uIce,uNight:env.uNight},
+    vertexPars:'attribute vec2 aBuild;uniform float uSnow,uIce;varying vec3 vTone;varying vec2 vUvM,vBuild;varying vec3 vAt;',
+    // Snow banks (pattern 12) lie buried, deeper than any bank is tall, and rise as snow lies and the rink freezes.
+    vertex:'vTone=color*color;vUvM=uv;vBuild=aBuild;if (aBuild.x>11.5) {float k=smoothstep(.04,.55,min(uSnow,uIce*1.4));transformed.y-=2.2*(1.-k);}vAt=(modelMatrix*vec4(transformed,1.)).xyz;',
+    pars:'varying vec3 vTone;varying vec2 vUvM,vBuild;varying vec3 vAt;uniform float uNight;',
     color:/* glsl */`
       {
         if (vBuild.y>0.) {
@@ -164,6 +186,16 @@ export function buildMaterial() {
         } else if (code<8.5) {                             // rough timber
           c*=.8+.35*rFine(vec2(p.x*3.,p.y*60.),px*45.);
           gRough=.92;
+        } else if (code>12.5) {                            // lamp panel, sign face: lit after dark
+          gRough=.35;gGlow=vTone*uNight*2.6;
+        } else if (code>11.5) {                            // banked snow
+          c=vec3(.78,.81,.86)*(.86+.2*rFine(vAt.xz*9.,px*9.))*(.92+.1*rNoise(vAt.xz*.8));
+          gRough=.95;
+        } else if (code>10.5) {                            // dasher boards: panel seams, puck marks low down
+          c*=1.-.45*rLine(p.x/2.44,.006,fwidth(p.x/2.44));
+          float puck=smoothstep(.62,.8,rNoise(vec2(p.x*3.1,p.y*7.)))*smoothstep(.85,.25,p.y)*smoothstep(.12,.3,px*0.+p.y);
+          c*=1.-.35*puck*smoothstep(.08,.02,px);
+          gRough=.45;
         } else if (code>9.5) {                             // clipped turf
           c*=.72+.5*rFine(vAt.xz*38.,px*38.);c*=.82+.34*rFbm(vAt.xz*1.6);
           gRough=.97;
@@ -336,9 +368,22 @@ export function poolMaterial(uniforms={}) {
         diffuseColor.rgb=c*.95;
         gRough=.07;
         gBump=vec3(s.x,0.,s.y)*.045;
+        #if NUM_RECT_AREA_LIGHTS > 7
+        {
+          // Closed for the season: a cover pulled over, and whatever has fallen on it.
+          float shut=rectAreaLights[7].color.x;
+          if (shut>.01) {
+            vec3 tarp=vec3(.03,.075,.06)*(.85+.3*rFbm(w*.7))*mix(1.,.7,smoothstep(.6,.9,rFbm(w*1.9+4.)));
+            float lie=snowCover(snowLie(vAt),snowField(w,px),1.,.4);
+            tarp=mix(tarp,snowTone(w,.06),lie);
+            diffuseColor.rgb=mix(diffuseColor.rgb,tarp,shut);
+            gRough=mix(gRough,.85,shut);gBump*=1.-shut;
+          }
+        }
+        #endif
       }`});
 }
 
 export function createRecreationMaterials({uniforms={}}={}) {
-  return {recSurface:surfaceMaterial(),recPaint:paintMaterial(),recBuild:buildMaterial(),recFabric:fabricMaterial(),recPool:poolMaterial(uniforms)};
+  return {recSurface:surfaceMaterial(),recPaint:paintMaterial(),recBuild:buildMaterial(),recFabric:fabricMaterial(),recPool:poolMaterial(uniforms),recRink:rinkMaterial()};
 }

@@ -76,6 +76,8 @@ export function hull(m,stations,paint,{deck=gel,inner=null,floor=.12,rail=rubber
   });
   const side=[boot,boot,stripe,paint,rail,rail,deck,liner];
   loft(m,rings,[...side,inner ?? deck,...side.slice().reverse()],paint);
+  // Over the open well, a lid at the deck's inner edge: never seen, it keeps the water out of sight inside the hull.
+  (m.lids ??=[]).push(rings.map(r=>{const n=(r.length-1)/2,p=r[7];return [Math.abs(p[0]),p[1]-.012,p[2]];}).filter(p=>p[0]>.02));
   return rings;
 }
 

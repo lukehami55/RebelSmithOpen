@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import {Poser} from './pose.js';
 import {seatPose} from './seated.js';
+import {dryPart,waterline,wetPart} from './submerged.js';
+import {createFeet} from './feet.js';
 import {bakedGeometry} from '../assets.js';
 import {clamp,damp,dampAngle,lerp,smoothstep,wrap} from '../core/math.js';
 
@@ -42,13 +44,16 @@ export function worldRifle(gltf) {
 }
 
 export const MUZZLE=new THREE.Vector3(-.00076,.028,-.542);
-const UP=new THREE.Vector3(0,1,0);
+const UP=new THREE.Vector3(0,1,0),X_AXIS=new THREE.Vector3(1,0,0);
 
-export function createCharacter(scene,assets) {
+export function createCharacter(scene,assets,{ground=()=>null}={}) {
   const group=new THREE.Group();
   group.name='Player character';
   scene.add(group);
   let ghost=false,poser=null,nodes=null,rifle=null,height=1.8;
+  const wet=waterline(),feet=createFeet();
+  let fc=1,fs=0,fx=0,fy=0,fz=0;
+  const toWorld=v=>v.set(v.x*fc+v.z*fs+fx,v.y+fy,-v.x*fs+v.z*fc+fz),toModel=v=>{const dx=v.x-fx,dz=v.z-fz;return v.set(dx*fc-dz*fs,v.y-fy,dx*fs+dz*fc);};
   const st={phase:0,speed:0,face:0,lean:0,dir:0,jump:0,drawn:0,aim:0,pitch:0,recoil:0,reload:0,lastYaw:0,land:0,steps:0};
   const rifleHolder=new THREE.Group();
   group.add(rifleHolder);
@@ -64,6 +69,12 @@ export function createCharacter(scene,assets) {
         m.castShadow=true;m.receiveShadow=true;m.frustumCulled=false;
         m.material.roughness=.8;m.material.envMapIntensity=.7;
         m.material.side=THREE.DoubleSide;m.material.alphaToCoverage=false;m.material.shadowSide=THREE.DoubleSide;
+        // Under the surface the body is drawn once more, through the water.
+        const under=new THREE.SkinnedMesh(m.geometry,wetPart(m.material,wet.uniforms));
+        under.bind(m.skeleton,m.bindMatrix);
+        Object.assign(under,{name:'under water',renderOrder:2,frustumCulled:false,castShadow:false,receiveShadow:true});
+        m.parent.add(under);
+        dryPart(m.material,wet.uniforms);
       }
       group.add(p.root);
       p.bones.forEach(()=>prev.push(new THREE.Quaternion()));
@@ -128,7 +139,7 @@ export function createCharacter(scene,assets) {
     st.phase=w.phase;
     const sw=w.swimming?w.swim:null;
     st.swim=damp(st.swim ?? 0,sw?1:0,sw?9:7,dt);
-    if (sw) st.last=sw;
+    if (sw) st.last=sw; else if (st.swim<.01) st.deep=0;
     st.jump=damp(st.jump,w.grounded || w.airTime<.12 || sw?0:1,w.grounded?14:9,dt);
     st.drawn=damp(st.drawn,weapon?.drawn?1:0,9,dt);
     st.aimBlend=damp(st.aimBlend ?? 0,weapon?.drawn && (weapon.aiming || weapon.hot)?1:0,12,dt);
@@ -150,7 +161,18 @@ export function createCharacter(scene,assets) {
     }
     if (armed) rifleHold(st);
     rifleHolder.visible=armed && !!rifle;
-    if (st.jump>.02) {
+    // A dive: its weight stays while the water takes over (the swim blends from it), else it eases back to the feet.
+    st.dive=w.diving?Math.min(1,(st.dive ?? 0)+dt*3.2):sw?st.dive ?? 0:0;
+    st.diveW=w.diving || sw && st.swim<.98 && st.diveW>0?1:damp(st.diveW ?? 0,0,10,dt);
+    if (st.diveW>.01 && st.dive>0) { // head first along the line of flight, about the hips
+      const save=poser.q.map((q,i)=>prev[i].copy(q)),rootY=poser.root.y;
+      poser.dive(st.dive);
+      const flat=Math.hypot(w.vx,w.vz),pitch=Math.atan2(flat,Math.max(-8,Math.min(8,w.vy)))*smoothstep(.2,.7,st.dive);
+      poser.get('hips').premultiply(tmpQ.setFromAxisAngle(X_AXIS,pitch));
+      for (let i=0;i<save.length;i++) poser.q[i].copy(save[i].slerp(poser.q[i],st.diveW));
+      poser.root.y=lerp(rootY,.95*(Math.cos(pitch)-1)+.1*Math.sin(pitch),st.diveW);
+      poser.solve();
+    } else if (st.jump>.02) {
       const save=poser.q.map((q,i)=>prev[i].copy(q)),rootY=poser.root.y;
       poser.jump(1,clamp(w.vy/4,-1,1));
       for (let i=0;i<save.length;i++) {
@@ -166,13 +188,20 @@ export function createCharacter(scene,assets) {
       for (const s of 'LR') {poser.get('thigh'+s).multiply(tmpQ.setFromEuler(e.set(-.55*st.land,0,0)));poser.get('shin'+s).multiply(tmpQ.setFromEuler(e.set(1.1*st.land,0,0)));poser.get('foot'+s).multiply(tmpQ.setFromEuler(e.set(-.55*st.land,0,0)));}
       poser.root.y-=.13*st.land;
     }
+    // Feet on the ground stay where they are put, on whatever is under each.
+    if (w.grounded && !sw && st.jump<.05 && st.swim<.01 && !feet.off) {
+      fc=Math.cos(st.face);fs=Math.sin(st.face);fx=w.x;fy=w.y+(w.lag ?? 0);fz=w.z;
+      feet.update(poser,{phase:back?1-st.phase:st.phase,run:smoothstep(2.1,3.6,st.speed),speed:st.speed,dt,world:toWorld,model:toModel,ground,still:st.speed<.08});
+    } else feet.reset();
     if (st.swim>.01 && st.last) {
       const save=poser.q.map((q,i)=>prev[i].copy(q)),rootY=poser.root.y,k=smoothstep(0,1,st.swim);
-      poser.swim({...st.last,time:w.time});
+      st.deep=damp(st.deep ?? 0,st.last.sub?1:0,st.last.sub?4:2.5,dt);
+      poser.swim({...st.last,deep:st.deep,time:w.time});
       for (let i=0;i<save.length;i++) poser.q[i].copy(save[i].slerp(poser.q[i],k));
       poser.root.y=lerp(rootY,0,k);poser.root.x*=1-k;
     }
     apply();
+    if (w.swimming || w.wade>0) wet.set(w.waterY,w.swim?.kind ?? w.waterKind); else wet.clear();
     group.position.set(w.x,w.y+(w.lag ?? 0),w.z);
     group.rotation.set(0,st.face,0);
     group.updateMatrixWorld(true);
@@ -189,6 +218,7 @@ export function createCharacter(scene,assets) {
     if (!poser) return;
     seatPose(poser,seat,look);
     apply();
+    wet.clear();feet.reset();
     hull.set(v.qx,v.qy,v.qz,v.qw);
     seatQ.copy(hull).multiply(tmpQ.setFromAxisAngle(UP,seat.yaw));
     hip.set(...seat.hip).applyQuaternion(hull);
@@ -197,9 +227,20 @@ export function createCharacter(scene,assets) {
     group.updateMatrixWorld(true);
     rifleHolder.visible=false;st.swim=0;
   }
+  const carSeat={hip:[0,0,0],yaw:0,pose:'drive',hands:[[0,0,0],[0,0,0]],feet:0},carPose={x:0,y:0,z:0,qx:0,qy:0,qz:0,qw:1};
+  /** At the wheel of a car whose model has a cabin: the seat from its eye point (the wheel .4 m ahead, .235 below). */
+  function drive(model,{steer=0,time=0}={}) {
+    const e=model.eye,wy=e.y-.235,wz=e.z+.4;
+    carSeat.hip=[e.x,e.y-.64,e.z-.24];carSeat.feet=e.y-.97;
+    carSeat.hands[0]=[e.x+.17,wy+.03,wz-.03];carSeat.hands[1]=[e.x-.17,wy+.03,wz-.03];
+    const g=model.group;
+    Object.assign(carPose,{x:g.position.x,y:g.position.y,z:g.position.z,qx:g.quaternion.x,qy:g.quaternion.y,qz:g.quaternion.z,qw:g.quaternion.w});
+    sit(carSeat,carPose,{steer,time});
+  }
   return {
-    group,loading,update,sit,
+    group,loading,update,sit,drive,
     get ready() {return !!poser;},
+    feet,
     get facing() {return st.face;},
     set facing(v) {st.face=st.lastYaw=v;},
     setVisible(v) {group.visible=v;},

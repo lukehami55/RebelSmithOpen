@@ -6,6 +6,7 @@ import {hashPoint} from '../../../core/rng.js';
 import {isMinor} from '../../roads/network.js';
 import {driveHints,addressStreets,nameKey,fieldOf,readDrive} from './hints.js';
 import {snapWidth} from './strip.js';
+import {apronAt} from './apron.js';
 import * as clip from '../clip.js';
 
 const {union,corridor,fillet,circle}=clip;
@@ -27,7 +28,7 @@ export function seenByAll(points) {
  * tile.drivePlan = {drives:[{id,kind,source,points,house,street,region,x,z,dirX,dirZ,mouth,edge}]}.
  * points run from the house to the street's centreline.
  */
-export function planDrives(tile,edges) {
+export function planDrives(tile,edges,outline=null) {
   if (tile.drivePlan) return tile.drivePlan;
   const hints=driveHints(tile),named=addressStreets(tile),field=fieldOf(tile),drives=[],frontage=tile.buildingPlan?.frontage ?? [],byId=new Map((tile.vectors.nearBuildings ?? []).map(b=>[b.id,b]));
   const ways=edges.filter(e=>!e.bridge && !e.freeway && !e.link && e.cls!=='track' && e.service!=='parking_aisle' && overlaps(e.box,tile.padded));
@@ -111,11 +112,24 @@ export function planDrives(tile,edges) {
     if (Math.abs(house-throat)>.25) parts.push(taper(points,house,throat));
     for (let i=1;i<points.length-1;i++) parts.push(circle(points[i][0],points[i][1],Math.min(house,throat)/2,16));
     if (pad) parts.push(...pad);
-    // Flare where it crosses the gutter.
-    const reach=Math.min(m-.2,half+1.5),tip=[end[0]-ux*reach,end[1]-uz*reach];
-    if (reach>.5 && hit.edge.service!=='driveway') parts.push(corridor([tip,end],throat/2+.6));
-    const region=fillet(union(...parts),1.3),mouth={x:end[0]-ux*(half+.6),z:end[1]-uz*(half+.6),dirX:ux,dirZ:uz,width:throat+1.2};
-    drives.push({id:f.id,kind,source,points,house,street:throat,width:throat,region,x:a[0],z:a[1],dirX:(b[0]-a[0])/l,dirZ:(b[1]-a[1])/l,mouth,edge:hit.edge,garage:f.garage ?? null,home:HOME.test(f.kind)});
+    // The kerb line it comes to: the pavement's own outline, wherever that runs.
+    let at=null;
+    for (let i=1;outline && !at && i<points.length;i++) {
+      const [p,q]=[points[i-1],points[i]],l=Math.hypot(q[0]-p[0],q[1]-p[1]) || 1;
+      at=outline.enter(p,q);
+      if (at) Object.assign(at,{run:at.t*l,ux:(q[0]-p[0])/l,uz:(q[1]-p[1])/l});
+    }
+    if (outline && !at) return false;
+    let opening=null,mouth={x:end[0]-ux*(half+.6),z:end[1]-uz*(half+.6),dirX:ux,dirZ:uz,width:throat+1.2};
+    if (at) {
+      const [tx,tz]=outline.along(at.x,at.z,at.tx,at.tz),wing=hit.edge.service==='driveway' || isMinor(hit.edge)?.6:1.15;
+      const apron=apronAt({x:at.x,z:at.z,ux:at.ux,uz:at.uz,tx,tz,width:throat,wing,depth:Math.min(1.9,Math.max(.6,at.run*.6))});
+      parts.push(clip.polygonRegion([{outer:apron.ring}]));
+      opening=clip.polygonRegion([{outer:apron.opening}]);
+      mouth={x:at.x-at.ux*.6,z:at.z-at.uz*.6,dirX:at.ux,dirZ:at.uz,width:throat+1.2};
+    }
+    const region=fillet(union(...parts),1.3);
+    drives.push({id:f.id,kind,source,points,house,street:throat,width:throat,region,opening,x:a[0],z:a[1],dirX:(b[0]-a[0])/l,dirZ:(b[1]-a[1])/l,mouth,at,edge:hit.edge,garage:f.garage ?? null,home:HOME.test(f.kind)});
     return true;
   }
   /** A drive that was read, joined to the garage if its door is near. */
@@ -135,6 +149,8 @@ export function planDrives(tile,edges) {
       } else if (Math.hypot(dx,dz)<17) {
         // The door faces another way: a spur takes cars round to it.
         const lead=[g.x+g.dirX*4.4,g.z+g.dirZ*4.4],h=project(points,lead[0],lead[1]);
+        // A long spur across the lawn joins a neighbour's drive, not this house's: it has its own.
+        if (h.distance>5.5) return plain(f,g);
         pad=[corridor([[g.x-g.dirX*.4,g.z-g.dirZ*.4],lead],gw/2),corridor([lead,[h.x,h.z]],Math.min(gw,3.4)/2,{cap:'round'}),circle(lead[0],lead[1],Math.min(gw,3.4)/2,16)];
       } else return plain(f,g);
     }
@@ -155,7 +171,10 @@ export function planDrives(tile,edges) {
   }
   /** A house with no garage in a neighbourhood of drives: along its clearer side wall. */
   function beside(f,b,hint) {
-    const d=f.door ?? {x:(b.box[0]+b.box[2])/2,z:(b.box[1]+b.box[3])/2,dirX:0,dirZ:0},best=street(d.x,d.z,46,{dirX:d.dirX,dirZ:d.dirZ,name:named.get(f.id),alley:false});
+    // Where an alley runs behind the lots, cars come in from it: no drive is laid across the front lawn.
+    const cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2;
+    if (ways.some(e=>e.service==='alley' && overlaps(e.box,[cx-38,cz-38,cx+38,cz+38]) && project(e.points,cx,cz).distance<38)) return false;
+    const d=f.door ?? {x:cx,z:cz,dirX:0,dirZ:0},best=street(d.x,d.z,46,{dirX:d.dirX,dirZ:d.dirZ,name:named.get(f.id),alley:false});
     if (!best || best.distance<6) return false;
     const ux=best.dx,uz=best.dz,nx=(best.x-d.x)/best.distance,nz=(best.z-d.z)/best.distance;
     let lo=Infinity,hi=-Infinity,front=-Infinity,back=Infinity;

@@ -9,8 +9,8 @@ export const HOLLOW=new Set(['water','paint','recPaint','bldgSign','bldgFar','gr
 export const SHEER=new Set(['recFabric']);
 
 /** Resumable: step(ms) returns the index when finished, else null. */
-export function solidBuilder(packets,bounds) {
-  const meshes=packets.filter(m=>m && m.index && m.position && !HOLLOW.has(m.material) && !m.fade).slice(0,250),box=[...bounds];
+export function solidBuilder(packets,bounds,{near=false}={}) {
+  const meshes=packets.filter(m=>m && m.index && m.position && !HOLLOW.has(m.material) && (near || !m.fade)).slice(0,250),box=[...bounds];
   for (const {position:p,bounds:b} of meshes) {
     if (b) {box[0]=Math.min(box[0],b[0]);box[1]=Math.min(box[1],b[2]);box[2]=Math.max(box[2],b[3]);box[3]=Math.max(box[3],b[5]);}
     else for (let k=0;k<p.length;k+=3) {box[0]=Math.min(box[0],p[k]);box[1]=Math.min(box[1],p[k+2]);box[2]=Math.max(box[2],p[k]);box[3]=Math.max(box[3],p[k+2]);}
@@ -50,7 +50,7 @@ export function solidBuilder(packets,bounds) {
     },
   };
 }
-export const buildSolid=(packets,bounds)=>solidBuilder(packets,bounds).step();
+export const buildSolid=(packets,bounds,options)=>solidBuilder(packets,bounds,options).step();
 
 /** Ray against one triangle, both faces. Returns t or -1. d need not be unit. */
 export function rayTriangle(ox,oy,oz,dx,dy,dz,ax,ay,az,bx,by,bz,cx,cy,cz) {
@@ -111,14 +111,32 @@ export function rayGrid(index,ox,oy,oz,dx,dy,dz,max,out,{sheer=true,only=null}={
   }
   for (const mesh of index.extra) { // patched walls, few triangles
     if (sheer===false && SHEER.has(mesh.material)) continue;
-    const p=mesh.position;
+    const p=mesh.position,b=mesh.box;
+    if (b && !rayBox(ox,oy,oz,dx,dy,dz,best,b,0)) continue;
     for (let q=0;q<mesh.count*3;q+=9) {
+      if (mesh.boxes && q%576===0 && !rayBox(ox,oy,oz,dx,dy,dz,best,mesh.boxes,q/96)) {q+=567;continue;}
       const t=rayTriangle(ox,oy,oz,dx,dy,dz,p[q],p[q+1],p[q+2],p[q+3],p[q+4],p[q+5],p[q+6],p[q+7],p[q+8]);
       if (t>=0 && t<best) {best=t;found=true;triNormal(p,q,q+3,q+6,out);out.t=t;out.material=mesh.material;out.mesh=null;out.tri=-1;}
     }
   }
   if (found && out.nx*dx+out.ny*dy+out.nz*dz>0) {out.nx=-out.nx;out.ny=-out.ny;out.nz=-out.nz;}
   return found;
+}
+
+// Patched walls carry a box for each 64 triangles: [x0,y0,z0,x1,y1,z1] from o on.
+const apart=(b,o,x0,y0,z0,x1,y1,z1)=>b[o]>x1 || b[o+3]<x0 || b[o+1]>y1 || b[o+4]<y0 || b[o+2]>z1 || b[o+5]<z0;
+function rayBox(ox,oy,oz,dx,dy,dz,max,b,o) {
+  let t0=0,t1=max;
+  for (let i=0;i<3;i++) {
+    const p=i===0?ox:i===1?oy:oz,d=i===0?dx:i===1?dy:dz,lo=b[o+i]-1e-3,hi=b[o+i+3]+1e-3;
+    if (Math.abs(d)<1e-9) {if (p<lo || p>hi) return false;continue;}
+    let u=(lo-p)/d,v=(hi-p)/d;
+    if (u>v) {const w=u;u=v;v=w;}
+    if (u>t0) t0=u;
+    if (v<t1) t1=v;
+    if (t0>t1) return false;
+  }
+  return true;
 }
 
 /** A growing list of loose triangles, nine floats each. */
@@ -150,7 +168,9 @@ export function gatherGrid(index,x0,y0,z0,x1,y1,z1,soup) {
       soup.add(ax,ay,az,bx,by,bz,cx,cy,cz);
     }
   }
-  for (const {position:p,count} of index.extra) for (let q=0;q<count*3;q+=9) {
+  for (const {position:p,count,box,boxes} of index.extra) for (let q=0;q<count*3;q+=9) {
+    if (box && apart(box,0,x0,y0,z0,x1,y1,z1)) break;
+    if (boxes && q%576===0 && apart(boxes,q/96,x0,y0,z0,x1,y1,z1)) {q+=567;continue;}
     if (Math.max(p[q],p[q+3],p[q+6])<x0 || Math.min(p[q],p[q+3],p[q+6])>x1 || Math.max(p[q+1],p[q+4],p[q+7])<y0 || Math.min(p[q+1],p[q+4],p[q+7])>y1 || Math.max(p[q+2],p[q+5],p[q+8])<z0 || Math.min(p[q+2],p[q+5],p[q+8])>z1) continue;
     soup.add(p[q],p[q+1],p[q+2],p[q+3],p[q+4],p[q+5],p[q+6],p[q+7],p[q+8]);
   }

@@ -123,7 +123,7 @@ async function scout({bx,bz,origin,epoch}) {
   jobs.set(id,controller);
   source.map.ahead=true;
   const maps=['buildings','transportation','base','open','places','addresses'].map(t=>source.map.theme(t,geo,{signal,count(){}}));
-  await Promise.allSettled([source.elevation.sheet(Math.floor(bx/2),Math.floor(bz/2),origin,signal),source.imagery.prepare(bx,bz,origin,signal),...maps]);
+  await Promise.allSettled([source.elevation.sheet(Math.floor(bx/2),Math.floor(bz/2),origin,signal),source.imagery.prepare(bx,bz,origin,signal),source.roadFacts.ahead(geo,signal),...maps]);
   jobs.delete(id);
   postMessage({type:'scouted',epoch,key:`${bx},${bz}`});
 }

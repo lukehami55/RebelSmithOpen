@@ -24,7 +24,7 @@ export function buildWaterTower(sink,r,x,z,ground,heightAt,face=r.seed%7*.4) {
     bowl=rim-band-r.belly;
     const under=[];
     for (let k=0;k<=6;k++) {const t=k/6*Math.PI/2;under.push([R*Math.sin(t),rim-band-r.belly*Math.cos(t)]);}
-    // The name stands above the walk.
+    // The name stands above the walk, on the band and the shoulder of the dome.
     tank=[[R,rim-band],[R,rim],...dome(R,rim,r.bow,7).slice(1)];
     lathe(b,x,z,[...under,...tank.slice(1)],n,c,PAINT);
     legs(sink,b,thin,r,x,z,ground,rim-band,bowl,heightAt);

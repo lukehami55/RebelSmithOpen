@@ -152,8 +152,15 @@ export function hueOf(r,g,b) {
 export function createEvidence({imagery,coarse,height,shapes,around=null}) {
   const cache=new Map(),tone=createTone(coarse);
   // Coarse colour, bilinear between 4 m pixels and across blocks.
+  // Blocks by number: the tile's busiest read, which built a string for every texel. Only found blocks are kept (more may come).
+  const found=new Map(),blockAt=(bx,bz)=>{
+    const key=(bx+32768)*65536+bz+32768;
+    let block=found.get(key);
+    if (block===undefined) {block=coarse.get(`${bx},${bz}`);if (block) found.set(key,block);}
+    return block;
+  };
   const texel=(i,j,out)=>{
-    const n=COARSE/COARSE_STEP,bx=Math.floor(i/n),bz=Math.floor(j/n),block=coarse.get(`${bx},${bz}`);
+    const n=COARSE/COARSE_STEP,bx=Math.floor(i/n),bz=Math.floor(j/n),block=blockAt(bx,bz);
     if (!block) return false;
     const o=((j-bz*n)*n+i-bx*n)*4;
     if (!block.rgb[o+3]) return false;
@@ -165,7 +172,11 @@ export function createEvidence({imagery,coarse,height,shapes,around=null}) {
     const u=x/COARSE_STEP-.5,v=z/COARSE_STEP-.5,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
     out[0]=out[1]=out[2]=0;
     let t=0;
-    for (const [di,dj,k] of [[0,0,(1-a)*(1-b)],[1,0,a*(1-b)],[0,1,(1-a)*b],[1,1,a*b]]) if (k>0 && texel(i+di,j+dj,q)) {out[0]+=q[0]*k;out[1]+=q[1]*k;out[2]+=q[2]*k;t+=k;}
+    // The four corners in the same order as ever, without making arrays for them.
+    for (let c=0;c<4;c++) {
+      const di=c&1,dj=c>>1,k=(di?a:1-a)*(dj?b:1-b);
+      if (k>0 && texel(i+di,j+dj,q)) {out[0]+=q[0]*k;out[1]+=q[1]*k;out[2]+=q[2]*k;t+=k;}
+    }
     if (t<.4) return null;
     out[0]/=t;out[1]/=t;out[2]/=t;
     return out;

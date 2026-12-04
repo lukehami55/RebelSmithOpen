@@ -6,6 +6,7 @@ import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {installChunks} from './chunks.js';
 import {env} from './environment.js';
 import {carried} from './light-field.js';
+import {declination,season} from './season.js';
 
 const rad=THREE.MathUtils.degToRad,deg=THREE.MathUtils.radToDeg;
 export const DEFAULT_HOUR=10.2;
@@ -33,9 +34,11 @@ function at(table,e,k) {
   return Array.isArray(a[k])?mix(a[k],b[k],t):a[k]+(b[k]-a[k])*t;
 }
 
-/** Sun direction for a local clock hour at a latitude, on a late-summer day. */
-export function sunAt(hour,lat=40) {
-  const decl=rad(14),phi=rad(lat),h=rad((hour-13)*15);
+/** The clock's noon: an hour late while it is put forward, which here comes and goes over some weeks. */
+const noonAt=phase=>{const d=phase*365;return 12.15+.85*smooth(60,92,d)*(1-smooth(288,320,d));};
+/** Sun direction for a local clock hour at a latitude and time of year. */
+export function sunAt(hour,lat=40,phase=season()) {
+  const decl=declination(phase),phi=rad(lat),h=rad((hour-noonAt(phase))*15);
   const sinE=Math.sin(phi)*Math.sin(decl)+Math.cos(phi)*Math.cos(decl)*Math.cos(h),elevation=Math.asin(sinE);
   const azimuth=Math.atan2(Math.sin(h),Math.cos(h)*Math.sin(phi)-Math.tan(decl)*Math.cos(phi))+Math.PI; // from north, clockwise
   return {elevation:deg(elevation),azimuth:deg(azimuth)%360};
@@ -69,7 +72,7 @@ function analyse(texture) {
 }
 
 const SKY=/* glsl */`
-uniform sampler2D map;uniform float turn,day,night,dusk,limit;
+uniform sampler2D map;uniform float turn,day,night,dusk,limit,white;
 uniform vec3 sun,moon,zenith,away,toward,lowAway,lowToward,highAway,highToward;
 float sHash(vec3 p){p=fract(p*.3183099+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 vec3 skyColour(vec3 d){
@@ -102,7 +105,7 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
   texture.generateMipmaps=false;
   const info=analyse(texture),photo=info.columnAzimuth-Math.PI; // angle of atan2(z,x) where the photo's sun lies
   installChunks();
-  const v=()=>new THREE.Vector3(),u={map:{value:texture},turn:{value:0},day:{value:1},night:{value:0},dusk:{value:0},limit:{value:12},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},
+  const v=()=>new THREE.Vector3(),u={map:{value:texture},turn:{value:0},day:{value:1},night:{value:0},dusk:{value:0},limit:{value:12},white:{value:0},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},
     lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
   const vertex='varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.0);gl_Position=p.xyww;}';
   const make=extra=>new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:u,vertexShader:vertex,fragmentShader:SKY+extra});
@@ -138,7 +141,7 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
     varying vec3 vDir;
     void main(){
       vec3 d=normalize(vDir),c=min(skyColour(vec3(d.x,abs(d.y),d.z)),vec3(6.));
-      vec3 ground=mix(away,zenith,.4)*vec3(.34,.35,.29);
+      vec3 ground=mix(away,zenith,.4)*mix(vec3(.34,.35,.29),vec3(.82,.84,.87),white);
       gl_FragColor=vec4(mix(ground,c,smoothstep(-.06,.02,d.y)),1.);
     }`));
   studioDome.frustumCulled=false;
@@ -154,6 +157,7 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
     for (let y=8;y<height;y+=24) for (let x=8;x<width;x+=24) cells.push({e:(.5-(y+.5)/height)*Math.PI,a:((x+.5)/width-.5)*Math.PI*2,p:[read(x,y,0),read(x,y,1),read(x,y,2)]});
   }
   const basis=new Array(9).fill(0),d=new THREE.Vector3();
+  let white=0; // how much of the ground throws the light back as snow does
   function project(state) {
     const c=probe.sh.coefficients;
     for (const q of c) q.set(0,0,0);
@@ -163,7 +167,7 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
       const cos=Math.cos(cell.e),a=cell.a-state.turn;
       d.set(cos*Math.cos(a),Math.sin(cell.e),cos*Math.sin(a));
       let rgb;
-      if (cell.e<0) rgb=[.255,.255,.21].map((g,k)=>g*(state.day+(1-state.day)*(state.away[k]*.5+state.zenith[k])*.9));
+      if (cell.e<0) rgb=[.255,.255,.21].map((g,k)=>(g+([.7,.725,.76][k]-g)*white)*(state.day+(1-state.day)*(state.away[k]*.5+state.zenith[k])*.9));
       else {
         const t=Math.max(0,Math.min(1,.5+.5*(Math.cos(a)*sx+Math.sin(a)*sz)/sl)),rise=Math.pow(Math.max(0,1-d.y),3.2);
         const cloud=(1-smooth(1.02,1.75,cell.p[2]/Math.max(cell.p[0],.01)))*smooth(.02,.16,d.y),body=Math.min(1.6,(cell.p[0]+cell.p[1]+cell.p[2])/3);
@@ -203,6 +207,10 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
       // Eyes adapt: the picture opens up, and open shade is read more brightly than it measures.
       sky.exposure=1+.2*(1-smooth(4,18,e))+.7*(1-smooth(-9,5,e));
       sky.ambient=1+.95*(1-smooth(0,22,e))+2.9*night;
+      white=u.white.value=env.uSnow.value*(.75+.25*env.uSnow.value);
+      // Snow lights a scene twice over; the eye closes down for it, and by night is glad of it.
+      sky.exposure*=1-.13*white*smooth(0,20,e);
+      sky.ambient*=1-.25*white*night;
       env.uNight.value=1-smooth(-5,4,e);
       env.uSun.value.copy(sky.light.direction);
       env.uSunColor.value.copy(sky.light.colour);

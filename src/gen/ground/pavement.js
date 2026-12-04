@@ -1,7 +1,7 @@
 // Finds unmapped lots: paved-looking ground that can be reached from a mapped service road or
 // aisle without leaving pavement, and everything rows of stalls are seen to stand on. Support is
 // under the 64 m halo and thresholds belong to imagery blocks, so adjoining tiles find one outline.
-import {extent,overlaps} from '../../data/geography.js';
+import {extent,insidePolygon,overlaps} from '../../data/geography.js';
 import {cellAt,createGrid,distanceTo,fillPolygon} from './raster.js';
 import {readEvidence,toneOf} from './evidence.js';
 import {metres} from './pixels.js';
@@ -13,7 +13,9 @@ import {planService} from './lots/service.js';
 import {lotField} from './lots/field.js';
 import {solveRows} from './lots/solve.js';
 import {layRows} from './lots/lay.js';
+import {readAisles} from './lots/aisles.js';
 import {squareRing,streetPads} from './lots/pads.js';
+import {carReach} from './lots/reach.js';
 import * as clip from './clip.js';
 
 const REACH=46,ZONE=7;
@@ -56,14 +58,25 @@ export function detectPavement(tile,blocked,seeds,streets=null) {
   for (let i=0;i<size;i++) if ((near[i]<=ZONE || broad[i]<=ZONE+4) && !bars[i]) zone.data[i]=1;
   const raster=contrastRaster(imagery,zone),rawAt=cellAt({...blocked,data:raw}),blockedAt=cellAt(blocked);
   const solid=distanceTo(blocked,1),wall=cellAt(solid);
-  // Whole rows first; what they leave (slanted rows, curves, scraps) is read piece by piece.
-  const field=lotField(tile),whole=solveRows(tile,field,tile.bounds),solved=layRows(whole,field),held=new Uint8Array(size);
+  // Rows read whole: along mapped aisles (aisles.js), and across the lot from the photograph alone (solve.js).
+  const field=lotField(tile),[pw,pn,pe,ps]=tile.padded,inside=(x,z)=>x>pw+2 && x<pe-2 && z>pn+2 && z<ps-2;
+  // A lane is a lot's aisle when the map says so, or when it runs inside a mapped lot.
+  const inLot=r=>{const a=r.points[(r.points.length-1)>>1],b=r.points[r.points.length>>1],x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;return tile.vectors.parking.some(q=>overlaps(q.box,[x,z,x,z]) && insidePolygon(x,z,q));};
+  const along=readAisles(field,tile.vectors.roads.filter(r=>r.cls==='service' && /^(parking_aisle|)$/.test(r.service) && !r.bridge && !r.tunnel && overlaps(r.box,tile.bounds,40)).map(r=>({...r,lot:r.service==='parking_aisle' || inLot(r)})),inside);
+  // Where an aisle has given a module its rows, rows read without it beside them are the same stalls read worse.
+  const loose=solveRows(tile,field,tile.bounds).filter(r=>!along.some(a=>{
+    const dx=r.x-a.x,dz=r.z-a.z,across=Math.abs(dx*a.nx+dz*a.nz),on=Math.abs(dx*a.ux+dz*a.uz);
+    return Math.abs(r.ux*a.ux+r.uz*a.uz)>.97 && across<a.deep+3 && on<(a.count*a.pitch+r.count*r.pitch)/2;
+  }));
+  const whole=[...along,...loose],solved=layRows(whole,field),held=new Uint8Array(size);
   for (const p of solved) for (let f=-3.4;f<=3.4;f+=.8) for (const r of [-1,0,1]) {
     const k=Math.floor((p.x+p.fx*f+p.ux*r-w)/step),j=Math.floor((p.z+p.fz*f+p.uz*r-n)/step);
     if (k>=0 && j>=0 && k<cols && j<rows && !blocked.data[j*cols+k]) held[j*cols+k]=1;
   }
-  for (let r=0;r<raster.rows;r++) for (let k=0;k<raster.cols;k++) if (held[(r>>1)*cols+(k>>1)]) raster.on[r*raster.cols+k]=0;
-  const nodes=joinRows(halves(readRows(raster),raster));
+  let left=0;
+  for (let r=0;r<raster.rows;r++) for (let k=0;k<raster.cols;k++) {const i=r*raster.cols+k;if (held[(r>>1)*cols+(k>>1)]) raster.on[i]=0;else left+=raster.on[i];}
+  // What whole rows leave (small lots off a street, curves, scraps) is read piece by piece, if enough is left to hold a row.
+  const nodes=left>1600?joinRows(halves(readRows(raster),raster)):[];
   settleFacing(nodes,(x,z)=>blockedAt(x,z)?0:rawAt(x,z));
   const set=new StallSet();
   layStalls(nodes,raster,stall=>{
@@ -78,13 +91,15 @@ export function detectPavement(tile,blocked,seeds,streets=null) {
     }
     if (hit>=total*.5 && hard<2.2 && near_(evidence,stall)<.42) set.offer(stall);
   });
-  const stalls=set.settle(4);
+  const loose_=set.settle(4);
   // Does the picture show a line or a car where a row would run on?
   const shows=(p,r)=>combAt(raster,p.x,p.z,Math.atan2(r.uz,r.ux),r.pitch).a>.2;
   let rising=solved.filter(p=>{
     let hit=0,hard=0,total=0;
     for (const f of [-.42,-.15,.15,.42]) for (const q of [-.35,0,.35]) {const x=p.x+p.fx*p.depth*f+p.ux*p.pitch*q,z=p.z+p.fz*p.depth*f+p.uz*p.pitch*q;total++;hit+=rawAt(x,z);hard+=blockedAt(x,z)?1:0;}
-    return hit>=total*.4 && hard<2 && near_(evidence,p)<.34;
+    // A row read along a mapped aisle runs on between the stalls the comb hears: cars and shade are not pavement.
+    const along=p.row?.aisle!=null && within(p.row,p.k);
+    return (hit>=total*.4 || along && hit>=total*.15) && hard<2 && near_(evidence,p)<(along?.5:.34);
   });
   // A row stands on ground that is reached, or on a lot the map knows: ponds and roofs show combs too.
   const tally=new Map(),lotted=createGrid(blocked.bounds,step,Uint8Array);
@@ -97,9 +112,13 @@ export function detectPavement(tile,blocked,seeds,streets=null) {
   const onLot=cellAt(lotted);
   // A row of a mapped lot ends with the lot.
   rising=rising.filter(p=>{const t=tally.get(p.row);return !t[0] || t[1]>t[0]*.3 && (t[2]<t[0]*.6 || onLot(p.x,p.z) || onLot(p.x-p.fx*1.6,p.z-p.fz*1.6));});
-  rising=unbroken(rising);
+  // ...and only where a car can get to it (lots/reach.js); a row it turns away is not carried on by the planner either.
+  const cars=carReach(tile,cellAt({...blocked,data:core})),before=new Set(rising.map(p=>p.row));
+  rising=unbroken(cars.rows(rising));
+  for (const p of rising) before.delete(p.row);
+  const stalls=cars.rows(loose_);
   const padsOf=far=>where(i=>far[i]<=2.5 && !bars[i]);
-  tile.lotRead={stalls,pads:pads?clip.toPolygons(regionOfMask(contour(padsOf(grow(pads,1)),cols,rows,w,n,step))).map(q=>{const outer=squareRing(clip.fromRing(q.outer));return {outer,holes:[],box:extent(outer)};}):[],solved:rising,rows:whole,shows,raw:rawAt,wall,raster,nodes};
+  tile.lotRead={stalls,decided:along.decided,pads:pads?clip.toPolygons(regionOfMask(contour(padsOf(grow(pads,1)),cols,rows,w,n,step))).map(q=>{const outer=squareRing(clip.fromRing(q.outer));return {outer,holes:[],box:extent(outer)};}):[],solved:rising,rows:whole.filter(r=>!before.has(r)),shows,raw:rawAt,wall,raster,nodes};
   // Their ground, and the aisle each is entered from, is pavement too.
   const extra=new Uint8Array(size);
   for (const p of rising) ownGround(p,blocked,extra,evidence);
@@ -131,6 +150,14 @@ export function detectPavement(tile,blocked,seeds,streets=null) {
   }
   // Nothing to gain from tiny leftovers.
   return clip.union(clip.dropSmall(regionOfMask(contour(mask,cols,rows,w,n,step)),110),sure);
+}
+/** Is stall k of a row between two it is heard in, or at most one past the last? */
+function within(row,k) {
+  const seen=row.seen;
+  if (!seen) return false;
+  let first=-1,last=-1;
+  for (let i=0;i<seen.length;i++) if (seen[i]>.03) {if (first<0) first=i;last=i;}
+  return first>=0 && k>=first-1 && k<=last+1;
 }
 /** Marks the cells of a stall, and of the lane before it where that is not green. */
 function ownGround(p,{cols,rows,step,bounds:[w,n],data},extra,evidence) {

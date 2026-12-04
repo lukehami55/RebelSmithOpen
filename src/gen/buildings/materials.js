@@ -17,12 +17,15 @@ function glyphTexture() {
   c.width=ATLAS.columns*ATLAS.cell;c.height=ATLAS.rows*ATLAS.cell;
   const g=c.getContext('2d');
   g.fillStyle='#000';g.fillRect(0,0,c.width,c.height);
-  g.fillStyle='#fff';g.textBaseline='alphabetic';g.textAlign='center';
-  g.font=`700 ${ATLAS.cell*.8}px Arial, Helvetica, sans-serif`;
-  [...GLYPHS].forEach((ch,i)=>{
-    const x=(i%ATLAS.columns+.5)*ATLAS.cell,y=(Math.floor(i/ATLAS.columns)+.82)*ATLAS.cell;
-    g.fillText(ch,x,y,ATLAS.cell*.92);
-  });
+  g.textBaseline='alphabetic';g.textAlign='center';g.globalCompositeOperation='lighter';
+  // Bold in red; a book weight in green for painted lettering (u past 1 picks it).
+  for (const [weight,colour] of [[700,'#f00'],[500,'#0f0']]) {
+    g.fillStyle=colour;g.font=`${weight} ${ATLAS.cell*.8}px Arial, Helvetica, sans-serif`;
+    [...GLYPHS].forEach((ch,i)=>{
+      const x=(i%ATLAS.columns+.5)*ATLAS.cell,y=(Math.floor(i/ATLAS.columns)+.82)*ATLAS.cell;
+      g.fillText(ch,x,y,ATLAS.cell*.92);
+    });
+  }
   const t=new THREE.CanvasTexture(c);
   t.colorSpace=THREE.NoColorSpace;t.anisotropy=8;t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;
   return t;
@@ -34,7 +37,7 @@ function signMaterial(uniforms) {
     pars:'varying vec2 vUV2;\nuniform sampler2D uGlyphs;\n',
     surface:/* glsl */`
 {
-  float a=texture2D(uGlyphs,vUV2).r;
+  float a=vUV2.x>1.?texture2D(uGlyphs,vUV2-vec2(1.,0.)).g:texture2D(uGlyphs,vUV2).r;
   if (a<.45) discard;
   diffuseColor.rgb=vTone;
   gRough=.45;

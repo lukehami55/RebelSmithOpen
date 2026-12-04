@@ -1,12 +1,14 @@
 // Everything solid around a point, as drawn: tile triangles, instanced pieces, trees, wires
 // and the physics colliders. Indexes are built in slices as tiles arrive, nearest first.
-import {CELL,Soup,floorGrid,gatherGrid,rayGrid,rayTriangle,solidBuilder} from '../physics/solid.js';
+import {CELL,HOLLOW,Soup,floorGrid,gatherGrid,rayGrid,rayTriangle,solidBuilder} from '../physics/solid.js';
 import {boxOf,discOverlap,segmentHit} from '../physics/shapes.js';
+import {standIns} from './standins.js';
+import {FORM_SIZE} from '../../gen/vegetation/species.js';
 
-const TILE=256,BIN=16,STRIDE=12,BUDGET=1.1;
+const TILE=256,BIN=16,STRIDE=12,BUDGET=1.1,NEAR=70;
 const WIRES=[-1.1,-.45,1.1],SAG=.75;
-// Instances with no body of their own: plants, parked cars (the fleet owns them), light and shadow cards.
-const SOFT=/^(veg:|car\.|light|glow|halo|pool\.light|shadow|decal|water|lily|reed|bird|fish|butterfly|squirrel|animal|wildlife|people?\.)/;
+// Instances with no body of their own: plants, parked cars (the fleet owns them), light and shadow cards, what floats flat or bends.
+export const SOFT=/^(veg:|car\.|light|glow|halo|pool\.light|shadow|decal|water\.(lily|reeds|cordgrass|far|deep)|reed|lily|bird|fish|butterfly|squirrel|animal|wildlife|people?\.)/;
 const hit={nx:0,ny:0,nz:0,t:0,material:'',mesh:null,tri:0},flat={depth:0,nx:0,nz:0,px:0,pz:0};
 
 /** Triangles of an instanced prototype in its own space; stretch marks vertices that follow the variant. */
@@ -15,7 +17,7 @@ export function shapeOf(proto) {
   const parts=proto.parts ?? [proto],tris=[],stretch=[],box=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
   for (const part of parts) {
     const g=part.geometry,p=g?.attributes?.position,uv=g?.attributes?.uv,ix=g?.index;
-    if (!p) continue;
+    if (!p || part.material?.colorWrite===false) continue; // a mask is not a body
     const n=ix?ix.count:p.count;
     if (n/3>6000) continue;
     for (let k=0;k<n;k++) {
@@ -36,7 +38,7 @@ export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,
 
   function add(tile) {
     remove(tile.key);
-    const entry={tile,index:null,builder:solidBuilder(tile.packets ?? [],tile.bounds),bins:null,trees:null};
+    const entry={tile,index:null,builder:solidBuilder(tile.packets ?? [],tile.bounds),bins:null,trees:null,near:new Map(),standing:tile.colliders?.standins?null:0};
     tiles.set(tile.key,entry);
     waiting.set(tile.key,entry);
   }
@@ -68,6 +70,22 @@ export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,
     const b=shape.box,sx=Math.abs(d[o+4])*(shape.stretch?Math.max(1,Math.abs(d[o+7])):1);
     return Math.hypot(Math.max(-b[0],b[3])*sx,Math.max(-b[2],b[5])*Math.abs(d[o+6]))+.05;
   };
+  /** Shrubs and hedges taller than a knee: they do not stop one, they hold one back. */
+  function bushes(entry) {
+    if (entry.bushes) return entry.bushes;
+    const {bounds:[w,n],instances}=entry.tile,bins=entry.bushes=Array.from({length:324},()=>[]);
+    for (const packet of instances ?? []) {
+      const size=/^veg:/.test(packet.kind) && FORM_SIZE[packet.kind.slice(4)];
+      if (!size || size[0]<.55) continue;
+      for (let k=0;k<packet.count;k++) {
+        const d=packet.data,o=k*STRIDE,h=size[0]*d[o+5],r=size[1]*Math.max(d[o+4],d[o+6]);
+        if (h<.8 || !r) continue;
+        const b={x:d[o],y:d[o+1],z:d[o+2],r,h,sx:size[1]*d[o+4],sz:size[1]*d[o+6],yaw:d[o+3]},c=v=>Math.max(0,Math.min(17,Math.floor(v/BIN)+1));
+        for (let j=c(b.z-r-n);j<=c(b.z+r-n);j++) for (let i=c(b.x-r-w);i<=c(b.x+r-w);i++) bins[j*18+i].push(b);
+      }
+    }
+    return bins;
+  }
   function trees(entry) {
     if (entry.trees) return entry.trees;
     const {bounds:[w,n],meta}=entry.tile,bins=entry.trees=Array.from({length:324},()=>[]);
@@ -92,8 +110,56 @@ export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,
     for (let j=c(z0-n);j<=c(z1-n);j++) for (let i=c(x0-w);i<=c(x1-w);i++) for (const q of bins[j*18+i]) f(q);
   };
 
+  /**
+   * Close detail (railings, fences, netting, trim) rests folded until it is near: its triangles are indexed while it is out
+   * and within reach, a packet at a time.
+   */
+  function nearDetail(x,z,all) {
+    const end=performance.now()+(all?1e9:.6);
+    for (const e of around(x-NEAR,z-NEAR,x+NEAR,z+NEAR)) {
+      for (const [packet,n] of e.near) if (n.position!==packet.position || !packet.position?.length) e.near.delete(packet);
+      for (const packet of e.tile.packets ?? []) {
+        if (!packet?.fade || !packet.position?.length || !packet.index?.length || HOLLOW.has(packet.material) || e.near.has(packet)) continue;
+        const b=packet.bounds;
+        if (b && Math.hypot(Math.max(b[0]-x,0,x-b[3]),Math.max(b[2]-z,0,z-b[5]))>NEAR) continue;
+        if (performance.now()>end) return;
+        const box=b?[Math.floor(b[0]/CELL)*CELL,Math.floor(b[2]/CELL)*CELL,Math.ceil(b[3]/CELL+1e-6)*CELL,Math.ceil(b[5]/CELL+1e-6)*CELL]:e.tile.bounds;
+        e.near.set(packet,{position:packet.position,index:solidBuilder([packet],box,{near:true}).step()});
+      }
+    }
+  }
+  /** Pieces no kit gave a body get one, in slices, nearest tile first; they join the tile's own colliders. */
+  function standUp(x,z,all) {
+    let best=null,gap=Infinity;
+    for (const e of tiles.values()) {
+      if (e.standing===null || !e.index) continue;
+      const b=e.tile.bounds,g=Math.hypot(Math.max(b[0]-x,0,x-b[2]),Math.max(b[1]-z,0,z-b[3]));
+      if (g<gap) {gap=g;best=e;}
+    }
+    if (!best || gap>400) return;
+    const tile=best.tile,list=protos(),end=performance.now()+(all?1e9:gap<1?.9:.45);
+    const near=(px,pz,r)=>{const out=[];for (const c of collidersAt(px,pz,r)) if (!c.gone) out.push(c);return out;};
+    const made=best.made ??=[];
+    while (performance.now()<end) {
+      const packets=tile.instances ?? [];
+      let k=best.standing,p=0;
+      while (p<packets.length && k>=packets[p].count) {k-=packets[p].count;p++;}
+      if (p>=packets.length) {
+        tile.colliders.push(...made);tile.colliders.standins=true;tile.grid=null;
+        best.standing=null;best.made=null;
+        return;
+      }
+      const packet=packets[p],shape=SOFT.test(packet.kind) || packet.kind==='wire' || !list[packet.kind]?null:shapeOf(list[packet.kind]);
+      if (!shape) {best.standing+=packet.count-k;continue;}
+      const to=Math.min(packet.count,k+64);
+      made.push(...standIns(packet,shape,near,k,to));
+      best.standing+=to-k;
+    }
+  }
   /** Finish indexes a little each frame, nearest tile first. all: finish everything now. */
   function update(x=0,z=0,all=false) {
+    nearDetail(x,z,all);
+    standUp(x,z,all);
     if (!waiting.size) return;
     let best=null,gap=Infinity;
     for (const e of waiting.values()) {
@@ -127,6 +193,7 @@ export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,
   function gather(x0,y0,z0,x1,y1,z1,soup) {
     for (const e of around(x0,z0,x1,z1)) {
       if (e.index) gatherGrid(e.index,x0,y0,z0,x1,y1,z1,soup);
+      for (const n of e.near.values()) gatherGrid(n.index,x0,y0,z0,x1,y1,z1,soup);
       const seen=new Set();
       eachBin(pieces(e),e.tile.bounds,x0,z0,x1,z1,q=>{
         if (q.wire || seen.has(q)) return;
@@ -181,6 +248,7 @@ export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,
     const ex=ox+dx*max,ez=oz+dz*max,list=around(Math.min(ox,ex),Math.min(oz,ez),Math.max(ox,ex),Math.max(oz,ez));
     for (const e of list) {
       if (e.index && rayGrid(e.index,ox,oy,oz,dx,dy,dz,best,hit,{sheer,only})) take(hit.t,kindOf(hit.material),{material:hit.material,mesh:hit.mesh,tri:hit.tri,tile:e.tile,triangle:true});
+      for (const n of e.near.values()) if ((posts || n.index.meshes[0].material!=='bldgDetail') && rayGrid(n.index,ox,oy,oz,dx,dy,dz,best,hit,{sheer,only})) take(hit.t,kindOf(hit.material),{material:hit.material,mesh:hit.mesh,tri:hit.tri,tile:e.tile,triangle:true});
     }
     if (ground) {
       const t=groundRay(ox,oy,oz,dx,dy,dz,best);
@@ -278,6 +346,16 @@ export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,
 
   return {
     update,gather,wires,crowns,raycast,indexed,colliderAt,add,remove,
+    /** How deep in a tall shrub or hedge a point at height y is: 0 clear .. 1 in its heart. */
+    brush(x,z,y) {
+      let most=0;
+      for (const e of around(x,z,x,z)) eachBin(bushes(e),e.tile.bounds,x,z,x,z,b=>{
+        if (y>b.y+b.h || y<b.y-.5) return;
+        const c=Math.cos(b.yaw),s=Math.sin(b.yaw),dx=x-b.x,dz=z-b.z,u=(dx*c-dz*s)/Math.max(.1,b.sx),v=(dx*s+dz*c)/Math.max(.1,b.sz),k=1-Math.hypot(u,v);
+        if (k>most) most=Math.min(1,k*1.6);
+      });
+      return most;
+    },
     soup:()=>new Soup(),
     /** Bridge decks that reach over the tile edge: their physics must not stop at the seam. */
     deckAt(x,z,y,out) {

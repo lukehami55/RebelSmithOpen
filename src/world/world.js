@@ -8,6 +8,8 @@ import {NearDetail} from './near.js';
 import {Reveal,SOON} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
 import {blockOf,chooseWorker,etaTo,gapTo,restAfter,scoutSquares,wantedTiles,worstJob} from './scheduler.js';
+import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
+import {roadAhead} from './road-ahead.js';
 
 export const TILE=256;
 const GROUND=new Set(['ground','street','deck','lot','driveAsphalt','driveConcrete','sidewalk','gutter','curb','trail','bed','concrete','ballast','apron','gravelYard','dirtYard']);
@@ -28,7 +30,7 @@ const SERVICES=[[/imagery/,'aerial photographs'],[/elevation|prd-tnm|elevation-t
 
 // Tiles lately left: a city's weigh five times a suburb's, so it is their weight that counts.
 const PLAN=60; // ms
-const SHELF=28,SHELF_BYTES=130e6,LIMIT=45000;
+const SHELF=28,SHELF_BYTES=130e6,LIMIT=45000,RUSH=24;
 const ORDER={water:1,waterDeep:1,recPaint:1,paint:2,recFabric:2};
 
 export class World {
@@ -58,7 +60,7 @@ export class World {
     };
     // One worker speaks to the services for all the others: src/data/net.js.
     this.net=new Worker(new URL('../data/net-worker.js',import.meta.url),{type:'module'});
-    this.net.onmessage=({data})=>{this.wire=data;};
+    this.net.onmessage=({data})=>{if (data.type==='log') this.netLog?.(data.log);else this.wire=data;};
     const cores=navigator.hardwareConcurrency || 4;
     // Six keep ahead of the fastest flight as well as eight did (tools/look/route.mjs), and each holds a quarter of a gigabyte.
     this.workers=Array.from({length:this.crew || Math.max(2,Math.min(navigator.deviceMemory<=4?3:6,Math.floor(cores/2)))},spawn);
@@ -68,7 +70,10 @@ export class World {
     this.depth=3; // tiles one worker has in hand: two arriving while one is built
     this.homes=new Map(); // 512 m block -> the worker that holds its sources
     this.beyond=new Set();
-    this.shelf=new Map(); // tiles lately left, as the workers made them
+    // Tiles lately left, as the workers made them; those about a place the player left behind have a budget of their own.
+    this.shelf=new Shelf({bytes:SHELF_BYTES,count:SHELF,home:navigator.deviceMemory<=4?150e6:300e6});
+    this.anchors=[]; // where the player left their car, or themselves: [{x,z}]
+    this.summoned=null; // the player is about to be here: {x,z,at,ready}
     this.scouted=new Set(); // 512 m squares whose sources were sent for
     this.scouting=0;
     this.scoutAt=0;
@@ -93,6 +98,8 @@ export class World {
     this.net.postMessage({type:'open',origin});
     this.homes.clear();
     this.shelf.clear();
+    this.anchors=[];
+    this.summoned=null;
     this.scouted.clear();
     this.scouting=0;
     this.scoutAt=0;
@@ -113,16 +120,20 @@ export class World {
   /** Requests what the player will reach first, gives up what is no longer wanted, installs what is ready. */
   update(x,z,vx=0,vz=0) {
     this.focus=[x,z];
-    const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz)};
-    this.tell(player);
+    const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz),view:this.radius+70,road:this.ahead(x,z,vx,vz)},s=this.summoned;
+    // Where the player is about to be is where work is ordered from; what stands here stays until they have gone.
+    const ahead=s?{x:s.x,z:s.z,vx:0,vz:0,turn:0}:player;
+    if (s && (performance.now()-s.at>12000 || s.ready && Math.hypot(x-s.x,z-s.z)<80)) this.summoned=null;
+    this.tell(ahead);
     if (!this.askedWire || performance.now()-this.askedWire>1000) {this.askedWire=performance.now();this.net.postMessage({type:'stats'});}
     // What to make next hardly changes from one frame to the next: it is thought about again when something came, or after a moment.
-    if (performance.now()-this.planned>PLAN) this.plan(player);
+    if (performance.now()-this.planned>PLAN) this.plan(ahead,player);
     for (const tile of this.tiles.values()) if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
     this.near.update(x,z,this.eye ?? {x,y:0,z});
     // Install at most one tile per frame, the one wanted soonest, and tell of it in the next.
     const idle=!this.fresh && !this.queue.length;
-    if (this.fresh) {
+    if (this.rushing(x,z)) this.rush(ahead);
+    else if (this.fresh) {
       const tile=this.fresh,began=performance.now();
       this.fresh=null;
       if (this.tiles.get(tile.key)===tile) for (const f of this.listeners) f('add',tile);
@@ -133,8 +144,11 @@ export class World {
     }
     this.reveal.update(x,z,idle);
   }
-  plan(player) {
-    const {x,z}=player,{list,beyond}=wantedTiles(player,this.radius,this.latency),keep=this.radius+TILE*1.2,now=performance.now();
+  plan(player,here=player) {
+    const {x,z}=player,{list,beyond}=wantedTiles(player,this.radius,this.latency),keep=this.radius+TILE*1.2,now=performance.now(),anchors=this.anchors;
+    // The ground about a place left behind is made again when nothing else is wanted, should it ever have gone.
+    const listed=new Set(list.map(t=>t.key));
+    for (const t of tilesAbout(anchors,STAND)) if (!listed.has(t.key)) list.push({...t,eta:60+t.gap/10});
     this.planned=now;
     this.beyond=beyond;
     const open=list.filter(t=>{
@@ -157,9 +171,8 @@ export class World {
       if (worst) {this.cancel(worst);loads[worst.worker]--;}
     }
     for (const next of open) {
-      const kept=this.shelf.get(next.key);
+      const kept=this.shelf.take(next.key);
       if (kept) {
-        this.shelf.delete(next.key);
         this.pending.set(next.key,{...next,worker:-1,at:now,stage:'build'});
         this.queue.push(kept);
         continue;
@@ -173,9 +186,18 @@ export class World {
     }
     this.scout(player,now);
     // Letting go costs a little too: one tile a frame, unless they pile up.
-    const stale=[...this.tiles.values()].filter(t=>{const gap=gapTo(x,z,t.tx,t.tz);return !beyond.has(t.key) && gap>keep || t.degraded.length && gap>this.radius+40;});
+    const away=(tx,tz)=>Math.min(gapTo(x,z,tx,tz),gapTo(here.x,here.z,tx,tz));
+    const stale=[],resting=[];
+    for (const t of this.tiles.values()) {
+      const gap=away(t.tx,t.tz),home=gapToAnchors(anchors,t.tx,t.tz)<STAND;
+      if (home && gap>keep) {if (t.shown) resting.push(t);}
+      else if (!beyond.has(t.key) && gap>keep || !home && t.degraded.length && gap>this.radius+40) stale.push(t);
+    }
     for (const t of stale.slice(0,Math.ceil(stale.length/12))) this.drop(t.key);
-    for (const p of [...this.pending.values()]) if (p.stage!=='build' && !beyond.has(p.key) && gapTo(x,z,p.tx,p.tz)>keep && etaTo(p.tx,p.tz,player)>40) this.cancel(p);
+    for (const t of resting) this.reveal.hide(t);
+    // What is not wanted any more is given up unless it is being built. (Giving up what is still wanted, even behind, only
+    // has it asked for again: measured, that churn cost more than it saved.)
+    for (const p of [...this.pending.values()]) if (p.stage!=='build' && !(gapToAnchors(anchors,p.tx,p.tz)<STAND) && !beyond.has(p.key) && away(p.tx,p.tz)>keep && etaTo(p.tx,p.tz,player)>40) this.cancel(p);
   }
   /** Sends for the sources of the country ahead, before its tiles are begun. */
   scout(player,now) {
@@ -188,6 +210,14 @@ export class World {
       this.scouting++;
       this.scoutWorker.postMessage({type:'scout',bx:next.bx,bz:next.bz,origin:this.origin,epoch:this.epoch});
     }
+  }
+  /** The road the player is driving, ahead of them ([[x,z],...] for arrival.js), thought about a few times a second. lanesNear: the game's lane index. */
+  ahead(x,z,vx,vz) {
+    const now=performance.now(),held=this.road;
+    if (held && now-held.at<300 && Math.hypot(x-held.x,z-held.z)<30) return held.line;
+    const speed=Math.hypot(vx,vz),line=this.lanesNear?roadAhead({nearest:this.lanesNear,byId:this.network.byId},{x,z,y:this.eye?.y ?? null,vx,vz},Math.min(2000,speed*36)):null;
+    this.road={at:now,x,z,line};
+    return line;
   }
   /** Radians a second the line of travel is turning, smoothed. */
   turning(vx,vz) {
@@ -222,7 +252,7 @@ export class World {
     if (t && now-t.at<150 && Math.hypot(player.x-t.x,player.z-t.z)<40 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<6 && Math.abs(player.turn-(t.turn ?? 0))<.05) return;
     if (t && now-t.at<2000 && Math.hypot(player.x-t.x,player.z-t.z)<12 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<3) return;
     this.told={...player,at:now};
-    for (const worker of [...this.workers,...this.distance,this.scoutWorker,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn}});
+    for (const worker of [...this.workers,...this.distance,this.scoutWorker,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,road:player.road ?? null}});
   }
 
   receive(data) {
@@ -314,24 +344,52 @@ export class World {
     this.unmergeLanes(tile);
     // Ground just left is often wanted again: it is kept as it was made for a while.
     if (tile.epoch===this.epoch && !tile.degraded.length) {
-      this.shelve(key,tile.made);
+      this.shelf.put(key,tile.tx,tile.tz,tile.made,weightOf(tile.made));
     }
     for (const f of this.listeners) f('remove',tile);
     this.ground.release(tile.source);
     tile.source.cover.dispose();
   }
 
-  shelve(key,made) {
-    this.shelf.delete(key);
-    this.shelf.set(key,made);
-    made.weight=weightOf(made);
-    let sum=0;
-    for (const m of this.shelf.values()) sum+=m.weight;
-    for (const [old,m] of this.shelf) {
-      if (sum<=SHELF_BYTES && this.shelf.size<=SHELF) break;
-      this.shelf.delete(old);
-      sum-=m.weight;
-    }
+  /** Where the player left things they may come back to at a key press: [{x,z}]. */
+  setAnchors(list) {
+    const old=this.anchors;
+    if (list.length===old.length && list.every((a,i)=>Math.hypot(a.x-old[i].x,a.z-old[i].z)<40)) return;
+    this.anchors=list.map(({x,z})=>({x,z}));
+    this.shelf.settle(this.anchors,this.radius);
+  }
+  /** The player is about to be at x,z (a switch, a teleport): its ground is made ready first, all at once once nobody is looking. */
+  summon(x,z) {
+    this.summoned={x,z,at:performance.now(),ready:false};
+    this.planned=0;
+  }
+  /** Is the ground about x,z still being made ready? Whoever hides the leap waits for it. */
+  arriving(x,z) {
+    const s=this.summoned;
+    return Boolean(s && !s.ready && Math.hypot(s.x-x,s.z-z)<80);
+  }
+  rushing(x,z) {
+    const s=this.summoned;
+    return Boolean(s && !s.ready && Math.hypot(x-s.x,z-s.z)<80);
+  }
+  /** Behind the cover of a leap: install and show what is at hand, as much as a frame allows. */
+  rush(player) {
+    const began=performance.now(),s=this.summoned;
+    do {
+      if (this.fresh) {
+        const tile=this.fresh;
+        this.fresh=null;
+        if (this.tiles.get(tile.key)===tile) for (const f of this.listeners) f('add',tile);
+      } else if (this.queue.length) {
+        this.queue.sort((a,b)=>etaTo(a.tx,a.tz,player)-etaTo(b.tx,b.tz,player));
+        this.install(this.queue.shift());
+      } else break;
+    } while (performance.now()-began<RUSH);
+    for (const tile of this.tiles.values()) if (!tile.shown && gapTo(s.x,s.z,tile.tx,tile.tz)<this.radius+70) this.reveal.show(tile);
+    // Ready: nothing at hand is left to put in, and what could not be is not near.
+    const near=[...this.needed(s.x,s.z)].filter(k=>{const [tx,tz]=k.split(',').map(Number);return gapTo(s.x,s.z,tx,tz)<150;});
+    s.ready=!this.fresh && !this.queue.some(q=>gapTo(s.x,s.z,q.tx,q.tz)<this.radius) && ![...this.pending.values()].some(p=>p.worker<0) && !this.near.wanted &&
+      near.every(k=>this.tiles.get(k)?.shown || (this.failed.get(k)?.count ?? 0)>2);
   }
 
   mergeLanes(tile) {

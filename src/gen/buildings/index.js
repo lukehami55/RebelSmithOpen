@@ -9,7 +9,9 @@ import {generateFarBuildings} from './far.js';
 import {structureOf,materialOf} from './structure.js';
 import {buildLandmarks} from '../landmarks/index.js';
 import {placeSiteSigns} from '../brands/site-sign.js';
+import {buildSkyways,skywayJoins} from './skyways.js';
 import {pierTop} from '../water/docks.js';
+import {claimedByRanges} from '../ranges/read.js';
 
 export {planBuildings,generateFarBuildings};
 export {houseFloor} from './site.js';
@@ -23,8 +25,10 @@ export function generateBuildings(tile) {
 }
 function generate(tile) {
   const plan=tile.buildingPlan ?? planBuildings(tile),sink=new Sink(),ctx=createContext(tile),classes={},errors=[],structures=[];
+  try {sink.keepOff=skywayJoins(tile,plan);} catch (error) {errors.push(`skyway joins: ${error.stack ?? error}`);}
   for (const p of plan.buildings) {
-    if (!p.owned) continue;
+    // A golf venue's bay building is the ranges kit's (gen/ranges).
+    if (!p.owned || claimedByRanges(tile,p.id)) continue;
     const before=sink.counts(),first=sink.colliders.length,id=`b:${p.id}`,material=materialOf(p);
     sink.own(id,material);
     try {
@@ -38,10 +42,11 @@ function generate(tile) {
     c.count++;c.all+=after.all-before.all;c.near+=after.near-before.near;
   }
   try {placeSiteSigns(sink,plan,tile,ctx);} catch (error) {errors.push(`signs: ${error.stack ?? error}`);}
+  try {structures.push(...buildSkyways(sink,tile,plan));} catch (error) {errors.push(`skyways: ${error.stack ?? error}`);}
   let landmarks=[];
   try {landmarks=buildLandmarks(sink,tile,structures);} catch (error) {errors.push(`landmarks: ${error.stack ?? error}`);}
-  const out=sink.output();
+  const {signs,fuel,...out}=sink.output();
   bindPorchLamps(out.meshes,out.instances);
   // near packets hold only additive detail that dithers out in the shader over packet.fade; nothing is ever swapped.
-  return {...out,meta:{frontage:plan.frontage,covers:plan.covers,structures,landmarks,classes,errors,lod:{near:'additive',fade:'shader dither over packet.fade [start,end]'}}};
+  return {...out,meta:{frontage:plan.frontage,covers:plan.covers,signs:signs ?? [],fuel:fuel ?? [],structures,landmarks,classes,errors,lod:{near:'additive',fade:'shader dither over packet.fade [start,end]'}}};
 }

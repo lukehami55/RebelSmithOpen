@@ -196,7 +196,7 @@ test('golf, rink and skate recipes are buildable',()=>{
   assert.match(golf[0].regions[0].finish,/^green@/);
   assert.equal(golf[0].pieces.filter(q=>q.kind==='sport.flag').length,1);
   assert.deepEqual(planGolf(null,emptyTile()),[]);
-  assert.ok(planRink({id:1,outer:ring}).fences.length);
+  assert.ok(planRink({id:1,outer:ring}).solids.length);
   const s=planSkate({id:1,outer:ring});
   for (const p of s.pieces) assert.ok(insideShape(p.x,p.z,{outer:ring,holes:[]}));
   assert.ok(s.pieces.length>2);
@@ -204,7 +204,7 @@ test('golf, rink and skate recipes are buildable',()=>{
 
 test('regions of neighbouring recipes never overlap',()=>{
   const ringA=rect(turn(0,0,0),20,12),ringB=rect(turn(8,22,4),16,10);
-  const obs={pads:[],diamonds:[],fields:[],tracks:[],golf:null,rinks:[{id:'r',outer:ringB}],skates:[],pools:[{id:'w',ring:rect(turn(0,10,0),5,3),isPublic:true,apron:{width:3,l:150}}],
+  const obs={pads:[],diamonds:[],fields:[],tracks:[],golf:null,rinks:[{id:'r',p:{outer:ringB},frame:rectFrame(ringB),r:6,boards:false,soft:false,finish:'rink',hockey:false,lit:false,dry:false}],skates:[],pools:[{id:'w',ring:rect(turn(0,10,0),5,3),isPublic:true,apron:{width:3,l:150}}],
     playgrounds:[{id:'p',shape:{outer:ringA,holes:[]},frame:rectFrame(ringA),area:960,finish:'woodchips',zones:[],blobs:[],hues:{},mapped:[],region,seen:false}]};
   const {recipes}=planRecreation(obs,emptyTile()),all=recipes.flatMap(r=>r.regions);
   all.forEach((a,i)=>all.forEach((b,k)=>{if (k>i) assert.ok(meet(a,b).reduce((s,q)=>s+areaOf(q),0)<.05,`${a.kind}/${a.finish} on ${b.kind}/${b.finish}`);}));

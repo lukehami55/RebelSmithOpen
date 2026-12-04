@@ -1,0 +1,176 @@
+// How the season lies on things. Every lit shader carries these functions (chunks.js); a material that should wear snow,
+// meltwater and fallen leaves says so with seasonal(material,kind) and nothing else. Cover follows the same noise of the world
+// in every kind and at every distance (it settles to its mean as it shrinks under a pixel), so a yard, the walk beside it and
+// the roof above go white together and nothing swims. One comparison a pixel while there is no snow anywhere in sight.
+import {env} from './environment.js';
+import {ROWS,SHELTER,SHELTER_AT} from './light-field.js';
+
+export const KINDS={road:1,lot:2,walk:3,roof:4,thing:5,land:6,wall:7,car:8,bank:9,paint:10,deck:11,marks:12};
+/** Lets a Lambert or Standard material take the season. Call before its first use. */
+export function seasonal(material,kind) {
+  material.defines={...material.defines,SEASON:KINDS[kind] ?? KINDS.thing};
+  material.needsUpdate=true;
+  return material;
+}
+
+const FIELD=/* glsl */`
+float snHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float snNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(snHash(i),snHash(i+vec2(1,0)),f.x),mix(snHash(i+vec2(0,1)),snHash(i+vec2(1,1)),f.x),f.y);}
+// How readily a spot holds snow, 0..1; px: metres to a pixel.
+float snowField(vec2 w,float px){
+  float broad=px<9.?mix(snNoise(w*.085+13.),.5,smoothstep(2.5,9.,px)):.5;
+  if (px>1.6) return .5+(broad-.5)*.55;
+  float mid=mix(snNoise(w*.41+3.),.5,smoothstep(.5,1.6,px)),fine=px<.22?mix(snNoise(w*2.3),.5,smoothstep(.07,.22,px)):.5;
+  return broad*.5+mid*.32+fine*.18;
+}
+// lie: how much snow lies at this height; up: the world normal's y; steep: the slope that sheds it.
+float snowCover(float lie,float field,float up,float steep){
+  if (lie<=0.) return 0.;
+  float k=smoothstep(.3,.58,lie*1.36-.2+(field-.5)*(1.05-.35*lie));
+  return k*smoothstep(steep-.14,steep+.16,up+(field-.5)*.22);
+}
+vec3 snowTone(vec2 w,float dirt){
+  return mix(vec3(.79,.825,.87),vec3(.235,.22,.2),dirt);
+}
+`;
+/** For shaders outside the light loop: Object.assign(uniforms,seasonUniforms). */
+export const seasonUniforms={uSnow:env.uSnow,uAutumn:env.uAutumn,uLeaf:env.uLeaf,uIce:env.uIce,uBloom:env.uBloom,uWet:env.uWet,uLitter:env.uLitter,uDormant:env.uDormant};
+export const SEASON_GLSL=`uniform float uSnow,uAutumn,uLeaf,uIce,uBloom,uWet,uLitter,uDormant;\n${FIELD}`;
+
+/** Appended to lights_pars_begin: the season arrives in lights that shine on nothing (light-field.js, slots 4 to 6). */
+export const SEASON_PARS=/* glsl */`
+float seasonEdge=99.; // metres in from the edge of the paving, where a material knows it
+#if NUM_RECT_AREA_LIGHTS > 6
+${FIELD}
+#define SEASON_LIVE
+// 0 under open sky, 1 under a roof: canopies, porches, decks, bridges (season-shelter.js draws them into the light field's map).
+float snowShelter(vec3 p){
+  if (rectAreaLights[3].color.y<.5) return 0.;
+  vec2 at=p.xz-rectAreaLights[2].color.xy-${SHELTER_AT.toFixed(1)};
+  if (min(at.x,at.y)<1. || max(at.x,at.y)>${(SHELTER-1).toFixed(1)}) return 0.;
+  vec4 s=textureLod(ltc_1,vec2(at.x*${(1/(ROWS-SHELTER)).toFixed(9)},(${(ROWS-SHELTER).toFixed(1)}+at.y)*${(1/ROWS).toFixed(9)}),0.);
+  if (s.r<.05) return 0.;
+  float under=s.g/s.r-512.+rectAreaLights[2].color.z;
+  return smoothstep(.15,.75,s.r)*(1.-smoothstep(under-.75,under-.3,p.y))*(1.-smoothstep(${(SHELTER*.38).toFixed(1)},${(SHELTER*.48).toFixed(1)},max(abs(at.x-${(SHELTER/2).toFixed(1)}),abs(at.y-${(SHELTER/2).toFixed(1)}))));
+}
+float snowLie(vec3 p){
+  if (rectAreaLights[6].color.x<.5) return 0.;
+  vec3 a=rectAreaLights[4].color;
+  float odds=max(a.x+a.y*(p.y-a.z),(p.y-rectAreaLights[6].color.y)/130.);
+  return smoothstep(.04,.93,1./(1.+exp(-odds)))*(1.-snowShelter(p));
+}
+vec3 seasonWet(){return rectAreaLights[5].color;}
+// How brown the lawns are, 0..1: not the trees' autumn (a mild wet winter keeps turf green, the South's grass browns at frost).
+float seasonDormant(){return rectAreaLights[7].color.z;}
+// Snow laid over what is there. near: no farther than sparkle can be seen.
+void snowLay(inout vec3 albedo,inout float rough,float cover,vec3 p,float dirt){
+  if (cover<=0.) return;
+  vec3 tone=snowTone(p.xz,dirt);
+  float d=distance(p,cameraPosition);
+  if (d<22. && dirt<.4) {
+    // Crystals that face the eye just so; which ones changes as the eye moves.
+    vec3 q=p*46.,eye=normalize(cameraPosition-p);
+    float g=snHash(floor(q.xz)+floor(q.y)*17.),turn=fract(g*7.13+dot(eye,vec3(3.1,5.7,4.3))*1.7);
+    tone*=1.+(1.-dirt*2.5)*step(.965,g)*smoothstep(.35,.0,abs(turn-.5))*1.1*(1.-smoothstep(9.,22.,d));
+  }
+  albedo=mix(albedo,tone,cover);
+  rough=mix(rough,.82,cover);
+}
+// Leaves lying loose: rare specks of three colours near, their mean far off.
+void leafLay(inout vec3 albedo,vec2 w,float px,float share){
+  // Under lying snow they are not seen.
+  share*=1.-smoothstep(.05,.35,snowLie(vec3(w.x,cameraPosition.y,w.y)));
+  if (share<=.002) return;
+  vec3 mean=vec3(.21,.105,.032);
+  float far=smoothstep(.03,.12,px);
+  if (far<1.) {
+    vec2 q=w*9.+vec2(snNoise(w*3.1),snNoise(w*3.1+9.))*2.2,id=floor(q);
+    vec2 f=fract(q)-.5;
+    float h=snHash(id),on=step(1.-share,h)*smoothstep(.46,.34,length(f*vec2(1.,1.5)));
+    vec3 leaf=h*31.-floor(h*31.)<.4?vec3(.27,.115,.028):fract(h*31.)<.75?vec3(.3,.19,.045):vec3(.13,.07,.03);
+    albedo=mix(albedo,leaf,on*(1.-far));
+  }
+  albedo=mix(albedo,mean,share*.55*far);
+}
+#endif
+`;
+
+/** Put before the light loop's material: diffuseColor, and for Standard the roughness, take what lies on them. */
+export const SEASON_APPLY=standard=>/* glsl */`
+#if defined( SEASON ) && defined( SEASON_LIVE )
+{
+  vec3 sAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition,sN=(vec4(nonPerturbedNormal,0.)*viewMatrix).xyz;
+  float sLie=snowLie(sAt);
+  vec3 sWet=seasonWet();
+  #if SEASON < 4 || SEASON == 9
+  if (sLie>0. || sWet.x>.004 || sWet.z>.004)
+  #else
+  if (sLie>0.)
+  #endif
+  {
+    float sPx=max(length(dFdx(sAt.xz)),length(dFdy(sAt.xz)))*.7+1e-4,sField=snowField(sAt.xz,sPx),sCover=0.,sDirt=0.,sRough=${standard?'roughnessFactor':'1.'};
+    #if SEASON == 1 || SEASON == 2
+      // Plowed: bare wheel ways with a film of salt, what the blade left along the edge, and thin packed snow on some stretches.
+      float sEdge=seasonEdge+(sField-.5)*(SEASON == 2?1.5:.9)+(snNoise(sAt.xz*.13+2.)-.5)*.6;
+      float sHeld=snowCover(sLie,sField,sN.y,.4),sSide=smoothstep(SEASON == 2?1.6:.95,SEASON == 2?.4:.15,sEdge)*smoothstep(.12,.5,sLie);
+      float sPacked=smoothstep(.5,.78,snNoise(sAt.xz*.019+5.)*.75+sField*.25)*(SEASON == 2?.55:.38);
+      float sNew=sHeld*(1.-smoothstep(.15,.6,sLie))*.5;
+      sCover=max(max(sSide,sNew),sPacked*sHeld*smoothstep(.32,.62,sField+.06));
+      sDirt=mix(.25,.55,smoothstep(.2,.9,sSide))*(.7+.6*sField);
+      diffuseColor.rgb*=mix(1.,.7,sWet.x*(.55+.45*sField));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.22,.215,.205),.26*sLie*(1.-sWet.x*.75)*(.6+.8*sField));
+      leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(.015+.5*smoothstep(1.5,.0,seasonEdge)*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.)))*(1.-sCover));
+    #elif SEASON == 3
+      // Shovelled, by some more than others.
+      float sCare=smoothstep(.4,.6,snNoise(sAt.xz*.043+71.));
+      float sHeld=snowCover(sLie,sField,sN.y,.4);
+      sCover=sHeld*mix(smoothstep(.5,.72,sField)*.75,.94,sCare*smoothstep(.1,.5,sLie));
+      sDirt=.1+.16*sField;
+      diffuseColor.rgb*=mix(1.,.72,sWet.x*(1.-sCover));
+      leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*.16*smoothstep(.35,.7,snNoise(sAt.xz*.06+31.))*(1.-sCover));
+    #elif SEASON == 9
+      // Curb and gutter: the bank the plow leaves.
+      sCover=snowCover(sLie,.5+(sField-.5)*.7,sN.y,-.2)*smoothstep(.16,.42,sField+sLie*.3);
+      sDirt=(.12+.5*smoothstep(.35,.75,snNoise(sAt.xz*1.3+7.)))*(.7+.6*sField);
+      diffuseColor.rgb*=mix(1.,.7,sWet.x);
+      leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*.42*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.))*(1.-sCover)*smoothstep(.6,.9,sN.y));
+    #elif SEASON == 4
+      sCover=snowCover(sLie,.5+(sField-.5)*.75+.07,sN.y,.46);
+    #elif SEASON == 6
+      sCover=snowCover(sLie,sField,sN.y,.4);
+    #elif SEASON == 11
+      // Decks, docks, platforms: trodden.
+      sCover=snowCover(sLie,sField-.04,sN.y,.5);sDirt=.04;
+    #elif SEASON == 7
+      sCover=snowCover(sLie,.5,sN.y,.8);
+    #elif SEASON == 8
+      sCover=seasonCar<.1?0.:snowCover(clamp(sLie*(.5+.7*seasonCar),0.,1.),.5+(sField-.5)*.5,sN.y,.42);
+    #elif SEASON == 12
+      diffuseColor.a*=1.-snowCover(sLie,sField,1.,.4);
+    #elif SEASON == 10
+      // Paint goes under with the road it is on.
+      diffuseColor.a*=1.-.8*max(snowCover(sLie,sField,1.,.4)*(1.-smoothstep(.15,.6,sLie))*.5,smoothstep(.5,.78,snNoise(sAt.xz*.019+5.)*.75+sField*.25)*.38*snowCover(sLie,sField,1.,.4)*smoothstep(.32,.62,sField+.06));
+      diffuseColor.a*=1.-.22*sLie;
+    #else
+      sCover=snowCover(sLie,.5+(sField-.5)*.5,sN.y,.62);
+    #endif
+    #if SEASON != 10 && SEASON != 12
+    if (sCover>0.) {
+      snowLay(diffuseColor.rgb,sRough,sCover,sAt,clamp(sDirt,0.,1.));
+      // Snow fills the grain under it and has a soft surface of its own.
+      // Its soft lumps, bumped from the same field by screen derivatives: no more noise to look up.
+      vec3 sN0=nonPerturbedNormal;
+      if (sPx<.12) {
+        vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),r1=cross(sy,sN0),r2=cross(sN0,sx);
+        float det=dot(sx,r1),h=sField*.05*(1.-smoothstep(.03,.12,sPx));
+        sN0=normalize(abs(det)*sN0-sign(det)*(dFdx(h)*r1+dFdy(h)*r2));
+      }
+      normal=normalize(mix(normal,sN0,sCover));
+      ${standard?'roughnessFactor=sRough;metalnessFactor*=1.-sCover;':''}
+    }
+    #endif
+  }
+}
+#endif
+`;

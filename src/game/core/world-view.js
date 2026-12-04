@@ -3,6 +3,10 @@
 import {createSolids} from './solids.js';
 import {boxOf} from '../physics/shapes.js';
 import {createWaterQuery} from '../../world/water-query.js';
+import {env} from '../../render/environment.js';
+import {iceAt} from '../../render/season.js';
+
+const BEARS=.05; // metres of ice that hold a person; a car wants .2 (core/hull.js callers read water.ice)
 
 const EDGE=6; // metres from a tile seam where a neighbour's deck may reach over
 const TILE=256;
@@ -50,8 +54,31 @@ export function worldView(world) {
         o.y=h;o.nx=deck.nx;o.ny=deck.ny;o.nz=deck.nz;o.surface='road';o.provisional=false;
       }
     }
+    if (o && view.rubble) rubbleOn(o,x,z);
+    // Frozen water is floor at its surface.
+    if (env.uIce.value>0 && (!o || o.surface==='water')) {
+      const w=waterAt(x,z);
+      if (w && w.ice>=BEARS && (!o || w.y>o.y) && (y===undefined || y>w.y-.6)) {o=o ?? next();o.y=w.y;o.nx=o.nz=0;o.ny=1;o.surface='ice';o.provisional=false;}
+    }
     if (o) {lastY=o.y;return o;}
     return null;
+  }
+  /** Water here, with the ice on it. */
+  function waterAt(x,z) {
+    const w=world.waterAt?world.waterAt(x,z):query?query.waterAt(x,z):null;
+    // Water no one drew is no water: a pool whose kit laid pavement or lawn over it.
+    if (w?.pool) {const top=world.groundAt(x,z,w.y+1.5);if (top && top.y>w.y-.02 && top.surface!=='water' && top.surface!=='poolShell') return null;}
+    if (w && w.ice===undefined) w.ice=env.uIce.value>0?iceAt(w.kind,20,w.depth):0;
+    return w;
+  }
+  /** Fallen stuff lying here is ground too (destruction keeps it: view.rubble). */
+  function rubbleOn(o,x,z) {
+    const d=view.rubble.at(x,z,o.y);
+    if (!(d>.02)) return;
+    const n=view.rubble.slope(x,z),k=1/(o.ny || 1);
+    o.y+=d;o.surface='gravel';
+    const nx=o.nx*k-n[0],nz=o.nz*k-n[1],l=Math.hypot(nx,1,nz);
+    o.nx=nx/l;o.ny=1/l;o.nz=nz/l;
   }
   /** Like groundAt, but holes are bridged from what lies around them. Never null once any ground was seen. */
   function floorAt(x,z,y) {
@@ -75,11 +102,13 @@ export function worldView(world) {
   }
   const query=world.waterAt?null:world.tileAt?createWaterQuery(world):null;
   const view={
-    source:world,solids,groundAt,floorAt,
+    source:world,solids,groundAt,floorAt,rubble:null,
+    /** The land as made, without what has fallen on it. */
+    bareGroundAt(x,z,y) {const r=view.rubble;view.rubble=null;try {return groundAt(x,z,y);} finally {view.rubble=r;}},
     colliders,
     raycast:(ox,oy,oz,dx,dy,dz,max,options)=>solids.raycast(ox,oy,oz,dx,dy,dz,max,options),
     /** Open water over a point: {y,depth,kind} or null. */
-    waterAt:(x,z)=>world.waterAt?world.waterAt(x,z):query?query.waterAt(x,z):null,
+    waterAt,
     /** The finished tile over a point, or null. */
     tileAt:world.tileAt?(x,z)=>world.tileAt(x,z):undefined,
     get network() {return world.network;},

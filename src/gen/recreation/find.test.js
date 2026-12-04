@@ -7,6 +7,7 @@ import {bare,fitInfield,partAt} from './fit-diamond.js';
 import {openRun} from './gates.js';
 import {runFence} from './fence.js';
 import {boards,planRink} from './rink.js';
+import {boardSegments,rinkSolids} from './rink-build.js';
 import {boxCorners,makeFrame} from './geometry.js';
 
 test('goals make a field only where two face one another',()=>{
@@ -59,13 +60,20 @@ test('a path opens the fence it meets and nothing else',()=>{
   assert.equal(openRun(run,[{points:[[16,3],[16,9]]}]).spans.length,run.spans.length);
 });
 
-test('a hockey rink has rounded boards, two goals facing one another and lines; a pond has none',()=>{
-  const f=makeFrame(0,0,1,0,30.5,13),ring=boxCorners(f),r=planRink({id:'r',outer:ring,sport:'ice_hockey'}),goals=r.pieces.filter(p=>p.kind==='sport.hockeyGoal');
+test('a hockey rink has rounded boards, two goals facing one another and doors; a pond has none',()=>{
+  const f=makeFrame(0,0,1,0,30.5,13),ring=boxCorners(f),obs=(sport,boards)=>({id:sport,p:{outer:ring},frame:f,r:8.53,boards,soft:false,finish:'rink',hockey:boards,lit:false,dry:false});
+  const r=planRink(obs('hockey',true)),goals=r.pieces.filter(p=>p.kind==='sport.hockeyGoal');
   assert.equal(goals.length,2);
   assert.ok(Math.abs(Math.sin(goals[0].yaw-goals[1].yaw))<1e-6 && Math.cos(goals[0].yaw-goals[1].yaw)<-.99);
   for (const g of goals) assert.ok(Math.sin(g.yaw)*-Math.sign(g.x)>.9,'faces the middle');
   assert.ok(boards(f).every(([x,z])=>Math.abs(x)<=30.51 && Math.abs(z)<=13.01));
-  assert.ok(r.paint.length>6 && r.fences.length===1);
-  const pond=planRink({id:'p',outer:ring,sport:'ice_skating'});
+  const segments=boardSegments(r.rink),open=r.rink.doors.filter(d=>!d.shut).length;
+  assert.equal(segments.filter(s=>s.door).length>=open,true);
+  // Panels close up all round but for the open doors.
+  const gaps=segments.filter((s,i)=>Math.hypot(s.b.x-segments[(i+1)%segments.length].a.x,s.b.z-segments[(i+1)%segments.length].a.z)>.05).length;
+  assert.equal(gaps,open);
+  assert.equal(rinkSolids(r.rink).length,segments.length);
+  const pond=planRink(obs('pond',false));
   assert.equal(pond.pieces.length,0);
+  assert.equal(rinkSolids(pond.rink).length,0);
 });

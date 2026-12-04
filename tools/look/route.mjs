@@ -6,6 +6,8 @@
 //   --slow host=ms,...  --fail host=chance,...   make a service slow or failing (emulated nets only)
 //   --boost 1  raises this browser's priority for the run: on a machine busy with other work the answers are then about the game
 //   --gpu nvidia|radeon  --hover s (stand still first)  --arrive (stop after the world opens)  --passes N (A/B repeated)
+//   --cores 4  the browser runs on four logical processors (a two-core laptop) and says so to the page
+//   --road  the route follows the drivable network from the start (a freeway: start where one is) instead of a fixed shape
 import {chromium} from 'playwright';
 import {build,preview} from 'vite';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -15,6 +17,7 @@ import os from 'node:os';
 import {exec} from 'node:child_process';
 import {serve} from './survey-server.mjs';
 import {PLACES} from './route-places.mjs';
+import {confine,pretend} from './laptop.mjs';
 
 const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];},flag=n=>process.argv.includes('--'+n);
 const dists=arg('dists','A=work/dist-look').split(',').map(p=>{const [name,dir]=p.split('=');return {name,dir:resolve(dir)};});
@@ -32,6 +35,7 @@ async function fly(dist) {
   const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist','--use-angle=d3d11','--enable-precise-memory-info','--js-flags=--expose-gc',...(survey?.args ?? []),...(adapter?[`--use-adapter-luid=${adapter.argument}`]:[])]});
   const context=await browser.newContext({viewport:{width:1600,height:900}}),errors=new Map();
   const system=await browser.newBrowserCDPSession();
+  await confine(system,Number(arg('cores','0')));
   // Processor seconds do not depend on how busy the machine is with other things.
   const cpu=async()=>{
     const {processInfo}=await system.send('SystemInfo.getProcessInfo');
@@ -50,13 +54,15 @@ async function fly(dist) {
   const less=(a,b)=>Object.fromEntries(Object.keys(a).map(k=>[k,+(a[k]-b[k]).toFixed(1)]));
   const open=async measured=>{
     const page=await context.newPage();
+    await pretend(page,Number(arg('cores','0')));
     page.on('console',m=>{if (m.type()==='error') {const t=m.text().slice(0,160);errors.set(t,(errors.get(t) ?? 0)+1);}});
     page.on('pageerror',e=>{errors.set(String(e.stack).slice(0,300),1);});
     await survey?.reset();
     await page.goto(`${url}?at=${at.join(',')}&qa=1&${query}`,{waitUntil:'domcontentloaded'});
+    await confine(system,Number(arg('cores','0')));
     const began=Date.now(),cpu0=await cpu();
     await page.waitForFunction(()=>window.rebel,null,{timeout:60000});
-    await page.waitForFunction(()=>window.rebel.state==='play',null,{timeout:240000,polling:100}).catch(()=>errors.set('never played',1));
+    await page.waitForFunction(()=>window.rebel.state==='play',null,{timeout:600000,polling:100}).catch(()=>errors.set('never played',1));
     const arrival={ms:Date.now()-began,stats:await page.evaluate(()=>{const s=window.rebel.stats();return {sinceOpen:s.ms,tiles:s.tiles,patches:s.patches,latency:s.latency,timing:s.timing,arrival:null};}),net:await survey?.stats(),cpu:less(await cpu(),cpu0)};
     if (measured && flag('arrive')) {await page.close();return {arrival};}
     await page.waitForTimeout(Number(arg('hover','3'))*1000);
@@ -64,7 +70,7 @@ async function fly(dist) {
     const cpu1=await cpu(),used=[];
     let flying=true;
     (async()=>{while (flying && arg('memory','')) {used.push([Math.round((Date.now()-began)/1000),await memory().catch(()=>null)]);await new Promise(r=>setTimeout(r,20000));}})();
-    const flight=await page.evaluate(route,{kind,speed,seconds,gl:flag('glerrors')});
+    const flight=await page.evaluate(route,{kind,speed,seconds,gl:flag('glerrors'),road:flag('road')});
     flying=false;
     const out={arrival,flight,used,net:await survey?.stats(),cpu:less(await cpu(),cpu1),errors:[...errors]};
     if (measured && arg('shot','')) await page.screenshot({path:resolve(arg('shot','')+'-'+dist.name+'.png')});
@@ -78,7 +84,7 @@ async function fly(dist) {
 }
 
 // Runs in the page.
-async function route({kind,speed,seconds}) {
+async function route({kind,speed,seconds,road}) {
   const r=window.rebel,{world,horizon,renderer}=r,T=256,raf=()=>new Promise(requestAnimationFrame);
   const start=r.game.focus?{x:r.game.focus.x,z:r.game.focus.z}:{x:0,z:0},x0=start.x,z0=start.z;
   // Position at a time: same for every build. Heading east, north for the car's second leg.
@@ -91,7 +97,36 @@ async function route({kind,speed,seconds}) {
     circle:t=>{const R=1100,a=speed*t/R;return [R*Math.sin(a),R-R*Math.cos(a)];},
     stopgo:t=>{const k=Math.floor(t/15),u=t-k*15;return [speed*(k*10+Math.min(10,u)),0];},
   };
-  const path=legs[kind] ?? legs.straight,at=t=>{const [a,b]=path(t);return [x0+a,z0+b];};
+  let path=legs[kind] ?? legs.straight;
+  // Along the road: from the nearest fast lane, each next lane the straightest, laid as the tiles ahead arrive. Where the
+  // network ahead is not here yet the route carries straight on, and bends back to the road when it comes.
+  if (road) {
+    const {byId}=world.network,heading=l=>{const [a,b]=l.points.slice(-2);return Math.atan2(b[2]-a[2],b[0]-a[0]);},start=l=>Math.atan2(l.points[1][2]-l.points[0][2],l.points[1][0]-l.points[0][0]);
+    let lane=world.network.lanes.filter(l=>l.points.length>1 && !l.from && l.speed>20).sort((a,b)=>Math.hypot(a.points[0][0]-x0,a.points[0][2]-z0)-Math.hypot(b.points[0][0]-x0,b.points[0][2]-z0))[0];
+    const pts=[],s=[];
+    const add=(x,z)=>{const l=pts.at(-1);if (l && Math.hypot(x-l[0],z-l[1])<.5) return;s.push(l?s.at(-1)+Math.hypot(x-l[0],z-l[1]):0);pts.push([x,z]);};
+    const grow=()=>{
+      for (let k=0;lane && k<40;k++) {
+        for (const p of lane.points) add(p[0],p[2]);
+        const dir=heading(lane),nexts=lane.next.map(id=>byId.get(id)).filter(Boolean).map(l=>l.from?byId.get(l.next[0]) ?? l:l).filter(l=>l.points.length>1);
+        if (!nexts.length) {lane=lane.next.length?lane:null;return;}
+        const turn=l=>Math.abs(Math.atan2(Math.sin(start(l)-dir),Math.cos(start(l)-dir)));
+        lane=nexts.sort((a,b)=>turn(a)-turn(b))[0];
+      }
+    };
+    grow();
+    const there=d=>{let i=1;while (i<s.length-1 && s[i]<d) i++;const k=Math.min(1,(d-s[i-1])/((s[i]-s[i-1]) || 1));return [pts[i-1][0]+(pts[i][0]-pts[i-1][0])*k,pts[i-1][1]+(pts[i][1]-pts[i-1][1])*k];};
+    if (pts.length>1) path=t=>{
+      const d=speed*t;
+      if (d>s.at(-1)-400 && lane) grow();
+      if (d<=s.at(-1)) {const [a,b]=there(d);return [a-x0,b-z0];}
+      const [a,b]=there(s.at(-1)),[c,e]=there(s.at(-1)-20),l=Math.hypot(a-c,b-e) || 1,x=a+(a-c)/l*(d-s.at(-1)),z=b+(b-e)/l*(d-s.at(-1));
+      // Straight on into the unknown; the next lane found from there carries on.
+      if (!lane) {const n=world.network.lanes.find(q=>q.speed>20 && !q.from && q.points.length>1 && Math.hypot(q.points[0][0]-x,q.points[0][2]-z)<40 && Math.cos(start(q)-Math.atan2(b-e,a-c))>.8);if (n) {lane=n;add(x,z);grow();}}
+      return [x-x0,z-z0];
+    };
+  }
+  const at=t=>{const [a,b]=path(t);return [x0+a,z0+b];};
   const low=kind==='car',events=new Map(),frames=[],long=[],asked=new Map(),under=[];
   const seen=key=>{if (!events.has(key)) events.set(key,{});return events.get(key);};
   // Everything already standing counts as ready from the start.

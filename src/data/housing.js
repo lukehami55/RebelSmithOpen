@@ -1,0 +1,64 @@
+// When the homes of a neighbourhood were built. National table of census block groups (ACS 2022 5-year B25034/B25035,
+// public domain): centre, state, median year built, spread (years between the quartiles). Built by tools/housing/era-table.py.
+// The file is read by the one-degree cell, with byte ranges; the answer at a point is the nearest group's.
+import {toGeo,toWorld} from './geography.js';
+
+const RECORD=7;
+let head=null,whole=null;
+const cells=new Map();
+let assets=null;
+/** The app's assets/ directory, as the workers are told it (world.js); else the site root's. */
+export const housingAssets=base=>{if (base!==assets) {assets=base;head=null;whole=null;cells.clear();}};
+const url=()=>new URL('buildings/era.bin',assets ?? new URL('/assets/',globalThis.location?.href ?? 'http://localhost/')).href;
+
+async function bytes(from,to,signal) {
+  if (whole) return whole.subarray(from,to);
+  const r=await fetch(url(),{headers:{range:`bytes=${from}-${to-1}`},signal});
+  if (!r.ok) throw new Error(`era table ${r.status}`);
+  const b=new Uint8Array(await r.arrayBuffer());
+  // A server that ignores ranges sends the whole table: keep it.
+  if (r.status===200 && b.length>to-from) {whole=b;return b.subarray(from,to);}
+  return b;
+}
+function readHead(signal) {
+  return head ??= (async()=>{
+    const b=await bytes(0,12,signal),v=new DataView(b.buffer,b.byteOffset,b.byteLength),rows=v.getUint16(4,true),cols=v.getUint16(6,true);
+    const o=await bytes(12,12+4*(rows*cols+1),signal),ov=new DataView(o.buffer,o.byteOffset,o.byteLength);
+    return {rows,cols,south:v.getInt16(8,true),west:v.getInt16(10,true),start:12+4*(rows*cols+1),offset:k=>ov.getUint32(k*4,true)};
+  })().catch(error=>{head=null;throw error;});
+}
+/** Groups of one degree cell: [{lat,lon,state,year,spread}]. */
+function cell(h,j,i,signal) {
+  const key=j*h.cols+i;
+  if (j<0 || i<0 || j>=h.rows || i>=h.cols) return Promise.resolve([]);
+  if (!cells.has(key)) cells.set(key,(async()=>{
+    const a=h.offset(key),b=h.offset(key+1);
+    if (b<=a) return [];
+    const d=await bytes(h.start+a*RECORD,h.start+b*RECORD,signal),v=new DataView(d.buffer,d.byteOffset,d.byteLength),out=[];
+    for (let r=0;r<b-a;r++) {
+      const o=r*RECORD;
+      out.push({lat:h.south+j+v.getUint16(o,true)/65536,lon:h.west+i+v.getUint16(o+2,true)/65536,state:d[o+4],year:1800+d[o+5],spread:d[o+6]});
+    }
+    return out;
+  })().catch(error=>{cells.delete(key);throw error;}));
+  return cells.get(key);
+}
+
+/** Pure: the nearest of `groups` (world metres) to x,z. */
+export function nearestGroup(groups,x,z) {
+  let best=null,least=Infinity;
+  for (const g of groups) {const d=(g.x-x)**2+(g.z-z)**2;if (d<least) {least=d;best=g;}}
+  return best;
+}
+
+/** -> {year(x,z), spread(x,z), state(x,z), at(x,z)} for a box of the world, or null where the table says nothing. */
+export async function housingFor([w,n,e,s],origin,signal) {
+  const h=await readHead(signal),reach=4000;
+  const [north,west]=toGeo(w-reach,n-reach,origin),[south,east]=toGeo(e+reach,s+reach,origin);
+  const jobs=[];
+  for (let j=Math.floor(south)-h.south;j<=Math.floor(north)-h.south;j++) for (let i=Math.floor(west)-h.west;i<=Math.floor(east)-h.west;i++) jobs.push(cell(h,j,i,signal));
+  const groups=(await Promise.all(jobs)).flat().filter(g=>g.lat>=south && g.lat<=north && g.lon>=west && g.lon<=east).map(g=>{const [x,z]=toWorld(g.lat,g.lon,origin);return {...g,x,z};});
+  if (!groups.length) return null;
+  const at=(x,z)=>nearestGroup(groups,x,z);
+  return {at,year:(x,z)=>at(x,z).year,spread:(x,z)=>at(x,z).spread,state:(x,z)=>at(x,z).state};
+}

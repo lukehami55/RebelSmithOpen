@@ -26,6 +26,16 @@ function halve(src,size) {
   return out;
 }
 
+/** Halves a single-channel mask: thin twigs fade with distance into a haze of their own share. */
+function shrink(src,size) {
+  const half=size/2,out=new Uint8ClampedArray(half*half);
+  for (let y=0;y<half;y++) for (let x=0;x<half;x++) {
+    const o=y*2*size+x*2;
+    out[y*half+x]=(src[o]+src[o+1]+src[o+size]+src[o+size+1])/4;
+  }
+  return out;
+}
+
 function coverage(data,scale) {
   let n=0;
   for (let k=3;k<data.length;k+=4) if (data[k]*scale>=127.5) n++;
@@ -82,9 +92,11 @@ export async function createVegetationTextures({size=512,base='assets/vegetation
   const small=new OffscreenCanvas(surfaceSize,surfaceSize).getContext('2d',{willReadFrequently:true});
   const [bark,barkNormal]=await Promise.all([photo(base+'bark-color.jpg'),photo(base+'bark-normal.jpg')]);
   const means={};
+  const stems=canvas();
   LAYERS.forEach((name,layer)=>{
-    const a=canvas(),n=canvas();
-    PAINTERS[name]({a,n,size,random:rng(layer*7919+13),bark,barkNormal});
+    const a=canvas(),n=canvas(),w=stems;
+    w.clearRect(0,0,size,size);
+    PAINTERS[name]({a,n,w,size,random:rng(layer*7919+13),bark,barkNormal});
     const opaque=OPAQUE.has(name);
     let data=a.getImageData(0,0,size,size).data;
     means[name]=bleed(data,[90,110,60]);
@@ -98,10 +110,15 @@ export async function createVegetationTextures({size=512,base='assets/vegetation
     small.drawImage(n.canvas,0,0,surfaceSize,surfaceSize);
     let sdata=small.getImageData(0,0,surfaceSize,surfaceSize).data;
     bleed(sdata,[128,128,160]);
+    // Surface alpha: the bare twigs (paint.js stem mask). Wood layers are all wood; what has none stays clear.
+    small.drawImage(w.canvas,0,0,surfaceSize,surfaceSize);
+    let bare=small.getImageData(0,0,surfaceSize,surfaceSize).data.filter((_,k)=>k%4===3);
+    for (let k=0;k<sdata.length;k+=4) sdata[k+3]=255;
     for (let l=0;l<surface.mips.length;l++) {
-      const s=surfaceSize>>l;
-      surface.mips[l].data.set(sdata,layer*s*s*4);
-      if (s>1) sdata=halve(sdata,s);
+      const s=surfaceSize>>l,level=sdata.slice();
+      for (let k=0;k<s*s;k++) level[k*4+3]=opaque?255:bare[k];
+      surface.mips[l].data.set(level,layer*s*s*4);
+      if (s>1) {sdata=halve(sdata,s);bare=shrink(bare,s);}
     }
   });
   albedo.texture.needsUpdate=surface.texture.needsUpdate=true;

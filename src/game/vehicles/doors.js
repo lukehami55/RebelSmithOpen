@@ -4,13 +4,14 @@ import {buildBody,SPECS} from './bodies.js';
 
 /** {body, door, hinge:[x,y,z]}: two shells; the door is in its own frame, hinged at the origin. */
 export function splitDoor(type) {
-  const whole=buildBody(type,'near'),spec=SPECS[type],half=spec.width/2,d=whole.door ?? {z0:-.2,z1:.9,y0:spec.clear+.11,y1:spec.height-.1};
+  const whole=buildBody(type,'near'),spec=SPECS[type],half=spec.width/2,d=doorOf(spec);
   const body=new Shell(),door=new Shell(),hinge=[half*.97,d.y0,d.z1];
-  const at=v=>[...whole.p.slice(v*3,v*3+3),...whole.n.slice(v*3,v*3+3),...whole.c.slice(v*4,v*4+4),...whole.s.slice(v*3,v*3+3)];
+  const at=v=>[...whole.p.slice(v*3,v*3+3),...whole.n.slice(v*3,v*3+3),...whole.c.slice(v*4,v*4+4),...whole.s.slice(v*3,v*3+3),...whole.u.slice(v*2,v*2+2)];
   // Cut exactly on the door's edges, so the opening is clean whatever the mesh did there.
   const planes=[[0,half*.5,1],[2,d.z0,1],[2,d.z1,-1],[1,d.y0,1],[1,d.y1,-1]]; // axis, where, keep side
   const put=(shell,poly,off)=>{
     const ids=poly.map(v=>shell.vertex(v[0]-off[0],v[1]-off[1],v[2]-off[2],[v[6],v[7],v[8],v[9],v[10],v[11]],v[12],[v[3],v[4],v[5]]));
+    ids.forEach((id,k)=>{shell.u[id*2]=poly[k][13];shell.u[id*2+1]=poly[k][14];});
     for (let k=1;k<ids.length-1;k++) shell.tri(ids[0],ids[k],ids[k+1]);
   };
   for (let t=0;t<whole.i.length;t+=3) {
@@ -41,6 +42,12 @@ export function splitDoor(type) {
   door.box(-.15,belt*.55,-w+.2,-.09,belt*.68,-.3,M.black);
   cabin(body,spec,d);
   return {body,door,hinge};
+}
+
+/** The driver's door as it is painted (paint.js). */
+function doorOf(spec) {
+  const {panes}=spec,p=panes.at(-1) ?? [-.2,.9],one=spec.doors===1,boxy=spec.livery==='ambulance' || spec.tractor || spec.panel || spec.cargo;
+  return {z0:one?p[0]-(boxy?.07:.045):panes.length>1?(p[0]+panes.at(-2)[1])/2:p[0]-.06,z1:p[1]+.045,y0:spec.clear+.13,y1:Math.min(spec.height-.05,spec.tractor?3:9)};
 }
 
 function cabin(S,spec,d) {

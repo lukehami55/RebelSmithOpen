@@ -13,7 +13,7 @@ import {baseClaims} from './clearance-base.js';
 
 /** Precedence: higher stays, lower yields. Equal ranks: the first to claim stays. */
 export const RANK={deck:96,track:95,building:90,door:88,queue:86,field:84,court:84,pool:84,island:83,median:82,stall:80,stand:79,panel:79,dock:78,gate:77,tower:76,wall:74,aircraft:73,
-  equipment:71,fence:70,play:68,barrier:66,signal:64,pole:62,lamp:60,sign:58,cabinet:56,hydrant:55,siteSign:54,shelter:52,furniture:50,mailbox:48,lotFixture:46,boat:44,car:42,grave:40,tree:36,hedge:30,plant:20,crop:12,bed:10};
+  equipment:71,fence:70,play:68,barrier:66,signal:64,pole:62,lamp:60,sign:58,cabinet:56,hydrant:55,siteSign:54,shelter:52,furniture:50,mailbox:48,lotFixture:46,boat:44,car:42,grave:40,way:38,tree:36,hedge:30,plant:20,crop:12,bed:10};
 
 const YARD=['hard','gravel','dirt'],OPEN=['ground'],WALKS=['ground','sidewalk','path',...YARD],FIRM=['ground',...YARD];
 /** on: surfaces it may stand on. road, soft: metres kept from travelled pavement and from walks. tall: metres above the ground it reaches. */

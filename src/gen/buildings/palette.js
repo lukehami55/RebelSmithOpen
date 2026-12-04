@@ -8,6 +8,8 @@ export const WALLS={
   // Lap, shake, batten and panel siding: whites and creams, greys, taupes, greens, blues, deep tones.
   siding:list('#e3e0d8 #d9d4c7 #d6cdb8 #cfcabd #c8bfa9 #bfb39a #b9b4a6 #b8bdb9 #a9a89f #a69a86 #9aa39b #93a0a3 #8f9290 #8a8478 #7f8b8f #6f7678'),
   sidingDeep:list('#5d6a70 #57604f #6e4f43 #74695a #4e5a63 #7c8a80 #8c7a63'),
+  // Stained cedar and redwood, weathered grey, dark brown and barn red: the 'wood' walls of the survey.
+  wood:list('#8a6a4f #7a5c45 #6b5444 #5e4a3c #9a7b5c #7d6a58 #7d7a72 #8c8778 #6f4a3a #74604e'),
   stucco:list('#e6dccd #e2d6c1 #dfd3c3 #d9c8ab #d8c7b5 #d1bfa6 #cdb994 #c9b8a0 #c4ae8f #bda98d'),
   adobe:list('#c9a27a #bd9468 #d0ad88 #b98a63 #c4a283 #a97f5c #cdb08f #b59a78'),
   stuccoLight:list('#efe6d6 #e9dfcb #e6d9c6 #e4d3b0 #e3cdb3 #dccdb5 #d8cbb6 #cfd0c4'),

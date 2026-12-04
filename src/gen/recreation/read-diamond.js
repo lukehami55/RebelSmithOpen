@@ -89,7 +89,21 @@ function diamondIn(tile,pitch) {
     const {patch:p,off}=best.field;
     tone=p.tone((u,v)=>{const a=u+off-t.d,b=v-t.e,x=a*c+b*q,y=b*c-a*q;return x>4 && bare(x,y,t)===1;});
   }
-  return {home,bx,bz,base,arc:t.arc,disc:t.disc,foul:t.foul,grass:Boolean(t.grass),score:best?.q ?? 0,sure,tone,reach,outfield:readOutfield(tile,pitch,home,{bx,bz},Math.max(base*2.55,t.disc+t.arc+9))};
+  return {home,bx,bz,base,arc:t.arc,disc:t.disc,foul:t.foul,grass:Boolean(t.grass),score:best?.q ?? 0,sure,tone,reach,outfield:readOutfield(tile,pitch,home,{bx,bz},Math.max(base*2.55,t.disc+t.arc+9)),
+    lanes:[-1,1].map(s=>readLane(tile,home,bx,bz,s,base))};
+}
+
+/** How far out from a foul line its fence runs: a thin line parallel to it between the plate and first or third base, or null. */
+function readLane(tile,home,bx,bz,s,base) {
+  if (!tile.imagery) return null;
+  const dx=(bx-bz*s)/Math.SQRT2,dz=(bz+bx*s)/Math.SQRT2,nx=-dz*s,nz=dx*s;
+  let best=null;
+  for (let d=3;d<=15;d+=.5) {
+    const a=[home[0]+dx*base*.35+nx*d,home[1]+dz*base*.35+nz*d],b=[home[0]+dx*(base+2)+nx*d,home[1]+dz*(base+2)+nz*d];
+    const v=Math.abs(ridge(tile,a,b,{side:.8,step:.6}));
+    if (!best || v>best.v) best={d,v};
+  }
+  return best && best.v>2.6?best.d:null;
 }
 const snapBase=side=>FOOT_BASES.reduce((a,b)=>Math.abs(b-side)<Math.abs(a-side)?b:a);
 

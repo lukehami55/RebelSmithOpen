@@ -11,7 +11,12 @@ const CLASS={
   pickup:{kw:205,grip:.92,brake:.94,lock:.55,cg:.74,front:.3,top:50,voice:'eight'},
   van:{kw:180,grip:.9,brake:.92,lock:.6,cg:.82,front:0,top:44,voice:'six'},
   truck:{kw:200,grip:.84,brake:.8,lock:.62,cg:1.08,front:0,top:34,voice:'diesel'},
-  bus:{kw:230,grip:.82,brake:.78,lock:.68,cg:1.12,front:0,top:32,voice:'diesel'},
+  bus:{kw:230,grip:.82,brake:.78,lock:.68,cg:1.12,front:0,top:30,voice:'diesel'},
+  minivan:{kw:210,grip:.98,brake:.98,lock:.6,cg:.62,front:1,top:52,voice:'six'},
+  coupe:{kw:195,grip:1.1,brake:1.06,lock:.58,cg:.5,front:0,top:68,voice:'eight'},
+  police:{kw:240,grip:1.0,brake:1.0,lock:.58,cg:.64,front:.3,top:62,voice:'six'},
+  ambulance:{kw:220,grip:.86,brake:.82,lock:.6,cg:1.05,front:0,top:40,voice:'diesel'},
+  semi:{kw:340,grip:.82,brake:.72,lock:.62,cg:1.15,front:0,top:33,voice:'diesel'},
 };
 
 /** Discs [x,z,r] that cover a body of half width hw and half length hl about z0. */
@@ -33,8 +38,8 @@ function engineFor(kw,mass,top,radius) {
 
 export function specOf(type,body=SPECS[type]) {
   const c=CLASS[type] ?? CLASS.sedan,[a0,a1]=body.axles,mid=(a0+a1)/2,mass=body.mass,k=mass/REF;
-  const rear=body.cargo?body.cargo[0]:body.rear,length=body.front-rear,hw=body.width/2,z0=(body.front+rear)/2-mid,wheelbase=a0-a1;
-  const tall=body.cargo?body.cargo[3]:body.height;
+  const rear=body.end,length=body.front-rear,hw=body.width/2,z0=(body.front+rear)/2-mid,wheelbase=a0-a1;
+  const tall=body.tall;
   return {
     type,mass,k,cg:c.cg,cgz:mid,radius:body.radius,wheelbase,
     inertia:[mass*(length*length+tall*tall)/12*.86,mass*(length*length+body.width*body.width)/12*.92,mass*(body.width*body.width+tall*tall)/12*.9],

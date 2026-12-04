@@ -3,6 +3,7 @@
 // so neither the edge nor a moving camera ever makes one pop.
 import * as THREE from 'three';
 import {rng} from '../../core/rng.js';
+import {SEASON_GLSL,seasonUniforms} from '../../render/season-shade.js';
 
 // Must match COVER in plan-planting.js. Ground classes of the ground kit map onto the same codes.
 const CLASS={lawn:1,rough:2,woodland:3,'woodland floor':3,gravel:4,sand:4,crop:5,dry:6,soil:0,none:0};
@@ -38,7 +39,10 @@ vec3 grassTint(vec2 p) {
   return mix(mix(texelFetch(uTint,a,0).rgb,texelFetch(uTint,ivec2(b.x,a.y),0).rgb,f.x),
     mix(texelFetch(uTint,ivec2(a.x,b.y),0).rgb,texelFetch(uTint,b,0).rgb,f.x),f.y);
 }
+${SEASON_GLSL}
 float grassHash(vec2 p) {p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+float grassNoise(vec2 p) {vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(grassHash(i),grassHash(i+vec2(1.,0.)),f.x),mix(grassHash(i+vec2(0.,1.)),grassHash(i+1.),f.x),f.y);}
+int grassClass(vec2 p) {return int(texelFetch(uCover,ivec2(mod(floor(p*${FINE}.),${FIELD*FINE}.)),0).r*255.+.5);}
 `;
 // blade = (x, z, rank, seed) within the unit patch; position = (side, 0, along).
 const vertexBody=`
@@ -46,17 +50,25 @@ vec2 grassAt=blade.xy-.5;
 grassAt=vec2(iPatch.z*grassAt.x-iPatch.w*grassAt.y,iPatch.w*grassAt.x+iPatch.z*grassAt.y);
 vec2 grassXZ=iPatch.xy+grassAt*uReach.x;
 float grassGround=grassHeight(grassXZ);
-int grassKind=int(texelFetch(uCover,ivec2(mod(floor(grassXZ*${FINE}.),${FIELD*FINE}.)),0).r*255.+.5);
-float grassSeed=blade.w,grassRand=grassHash(grassXZ*7.3),grassPatchy=grassHash(floor(grassXZ*.8)),grassClump=.5+.25*sin(grassXZ.x*1.9+sin(grassXZ.y*1.1)*2.)+.25*sin(grassXZ.y*2.3+sin(grassXZ.x*.9+1.)*2.4);
+int grassKind=grassClass(grassXZ);
+// Where kinds of cover meet, each blade asks a little way off, by noise at the scale of tufts: the border frays blade by blade.
+// What grows nothing (paving, beds, anything standing on the ground) is asked exactly, so no blade crosses onto it.
+if (grassKind>0) {
+  int grassNear=grassClass(grassXZ+(vec2(grassNoise(grassXZ*1.3),grassNoise(grassXZ*1.3+17.))-.5)*1.1+(vec2(grassHash(grassXZ*5.1),grassHash(grassXZ*5.7+3.))-.5)*.35);
+  if (grassNear>0) grassKind=grassNear;
+}
+float grassSeed=blade.w,grassRand=grassHash(grassXZ*7.3),grassPatchy=grassNoise(grassXZ*.8)*.65+grassNoise(grassXZ*2.1+7.)*.35,grassClump=.5+.25*sin(grassXZ.x*1.9+sin(grassXZ.y*1.1)*2.)+.25*sin(grassXZ.y*2.3+sin(grassXZ.x*.9+1.)*2.4);
 float grassTall=0.,grassThick=1.;
 if (grassKind==1) grassTall=mix(.038,.078,grassRand)*mix(.78,1.2,grassClump);
 else if (grassKind==2) {grassTall=mix(.16,.52,grassRand*grassRand)*mix(.6,1.2,grassPatchy);grassThick=1.5;}
-else if (grassKind==3) {grassTall=grassPatchy>.45?mix(.1,.3,grassRand):0.;grassThick=1.5;}
-else if (grassKind==4) {grassTall=grassPatchy>.9 && grassRand>.35?mix(.12,.32,grassRand):0.;grassThick=1.3;}
+else if (grassKind==3) {grassTall=mix(.1,.3,grassRand)*smoothstep(.36,.56,grassPatchy+(grassRand-.5)*.2);grassThick=1.5;}
+else if (grassKind==4) {grassTall=grassRand>.35?mix(.12,.32,grassRand)*smoothstep(.66,.8,grassPatchy+(grassRand-.5)*.12):0.;grassThick=1.3;}
 else if (grassKind==6) {grassTall=grassRand>.18?mix(.03,.075,grassRand)*mix(.7,1.2,grassClump):0.;grassThick=.72;}
 else if (grassKind==5) {grassTall=mix(.12,.3,grassRand);grassThick=1.5;}
 else if (grassKind==7) {grassTall=mix(.1,.26,grassRand)*mix(.75,1.15,grassPatchy);grassThick=1.25;}
 else if (grassKind==8) grassTall=mix(.06,.12,grassRand);
+// Snow buries the blades where it lies on the ground beside them (render/season-shade.js, the same field), the short ones first.
+if (uSnow>0.) grassTall*=1.-snowCover(uSnow,snowField(grassXZ,.05),1.,.35)*smoothstep(.0,.25,uSnow*1.6-grassTall);
 float grassFar=distance(uEye,vec3(grassXZ.x,grassGround,grassXZ.y));
 // Blades leave one by one with distance; each shrinks over a metre or more, never all at once.
 float grassLimit=uReach.y*(1.-.6*blade.z),grassKeep=1.-smoothstep(grassLimit*.72,grassLimit,grassFar);
@@ -76,6 +88,8 @@ grassBase=mix(grassBase,grassBase*vec3(1.22,1.1,.82),step(.9,grassSeed));
 if (grassKind==4) grassBase=mix(grassBase,vec3(.34,.29,.15),.6);
 if (grassKind==6) grassBase=mix(grassBase*vec3(.78,.94,.68),grassBase*vec3(1.06,1.02,.9),step(mix(.62,.2,grassClump),grassRand));
 if (grassKind==3) grassBase=mix(grassBase,vec3(.07,.12,.03),.6);
+// Dormant after hard frost, late in autumn, the dry and thin first (as ground-materials.js does to the turf); green again from the roots in spring.
+grassBase=mix(grassBase,mix(vec3(.25,.215,.115),grassBase,.2)*mix(.85,1.1,grassRand),smoothstep(.55,1.,uDormant+(grassPatchy-.5)*.25)*.75);
 vGrass=grassBase;
 vTip=mix(t,.62,smoothstep(uReach.y*.3,uReach.y*.9,grassFar));
 `;
@@ -92,7 +106,7 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
   };
   const heightMap=data(height,FIELD,THREE.RedFormat,THREE.FloatType),coverMap=data(cover,FIELD*FINE,THREE.RedFormat,THREE.UnsignedByteType);
   const tintMap=data(tint,FIELD/2,THREE.RGBAFormat,THREE.FloatType);
-  const shared={uHeight:{value:heightMap},uCover:{value:coverMap},uTint:{value:tintMap},uEye:{value:new THREE.Vector3()},uTime:{value:0},...uniforms};
+  const shared={uHeight:{value:heightMap},uCover:{value:coverMap},uTint:{value:tintMap},uEye:{value:new THREE.Vector3()},uTime:{value:0},...seasonUniforms,...uniforms};
   const heightAt=world.heightAt ?? ((x,z)=>world.groundAt?.(x,z)?.y ?? 0);
   // tintAt may return [r,g,b], [r,g,b,class] or {tint|color, class}: the ground kit's own lawn colour, linear.
   const read=(x,z)=>world.tintAt?.(x,z) ?? [.11,.16,.05];
@@ -184,7 +198,7 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
       .replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
       .replace('#include <envmap_fragment>','');
   };
-  material.customProgramCacheKey=()=>'vegetation-grass-2';
+  material.customProgramCacheKey=()=>'vegetation-grass-4';
   const mesh=new THREE.Mesh(g,material);
   Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false,receiveShadow:true,castShadow:false,name:`grass:${index}`});
   const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),sphere=new THREE.Sphere();

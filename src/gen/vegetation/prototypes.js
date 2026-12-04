@@ -8,17 +8,24 @@ import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
 import {bakeImpostors} from './atlas.js';
 import {FORM_TINT,buildForm} from './forms.js';
 import {FORM_SIZE,SHRUBS,TREES} from './species.js';
-import {gainOf} from './calibration.js';
+import {coverOf,gainOf,growOf} from './calibration.js';
 
-// [in0,in1,out0,out1] in metres for a 12 m tree (2 m for shrubs), stretched by size.
-// Overlaps are wide and fixed: distance alone decides. 0 = no limit on that side.
-// Chosen once at launch, never during play.
+// Metres for a 12 m tree (2 m for shrubs), stretched by size; chosen once at launch, never during play. A plant is drawn whole to `full`,
+// then its cards thin out (glsl.js vegGrown); each stretch between `cuts` draws only the cards that can still be seen there, from one index.
+// `out`: the model folds away while the impostor, already standing from `impostor`, takes over. Solid lumps and crops keep two models.
 export const TIERS={
-  high:{tree:{near:[0,0,24,38],mid:[24,38,78,112],far:[78,112,165,225],impostor:[165,225]},shrub:{near:[0,0,24,36],far:[24,36,190,260]}},
-  balanced:{tree:{near:[0,0,16,26],mid:[16,26,46,70],far:[46,70,108,150],impostor:[108,150]},shrub:{near:[0,0,16,27],far:[16,27,150,210]}},
-  low:{tree:{near:[0,0,11,19],mid:[11,19,32,50],far:[32,50,80,115],impostor:[80,115]},shrub:{near:[0,0,11,19],far:[11,19,100,145]}},
+  high:{tree:{full:24,cuts:[36,54,78],out:[102,120],impostor:[88,102]},shrub:{full:20,cuts:[34,60],out:[190,260],near:[0,0,24,36],far:[24,36,190,260]}},
+  balanced:{tree:{full:17,cuts:[26,40,56],out:[72,84],impostor:[60,72]},shrub:{full:14,cuts:[24,44],out:[150,210],near:[0,0,16,27],far:[16,27,150,210]}},
+  low:{tree:{full:12,cuts:[18,28,40],out:[52,61],impostor:[43,52]},shrub:{full:10,cuts:[17,32],out:[100,145],near:[0,0,11,19],far:[11,19,100,145]}},
 };
 export const REFERENCE={tree:12,shrub:2};
+const THIN=1.6,LEAST={tree:.05,shrub:.16};
+/** How a model thins: distance of full detail, how fast, least share kept. A cone of boughs keeps every main bough to its hand-over. */
+const thinOf=(name,group,t)=>/^(spruce|fir|cypress)$/.test(name)?{full:t.full*1.15,thin:1,least:.3}:{full:t.full,thin:THIN,least:LEAST[group]};
+const keepAt=(d,{full,thin,least})=>Math.min(1,Math.max(least,(full/Math.max(d,full))**thin));
+// Conifers are cones of strips: rather than widen few boughs, they hand over to their impostor sooner, which draws them truly.
+const CONES={high:{cuts:[34,50],out:[76,90],impostor:[64,76]},balanced:{cuts:[26,38],out:[54,64],impostor:[45,54]},low:{cuts:[18,28],out:[40,47],impostor:[33,40]}};
+const tiersOf=(tiers,name)=>/^(spruce|fir|cypress)$/.test(name)?{...tiers.tree,...CONES[Object.keys(TIERS).find(k=>TIERS[k]===tiers) ?? 'balanced']}:tiers.tree;
 
 function toGeometry(arrays) {
   const g=new THREE.BufferGeometry(),count=arrays.position.length/3,normal=new Int8Array(count*4);
@@ -28,8 +35,22 @@ function toGeometry(arrays) {
   g.setAttribute('uv',new THREE.BufferAttribute(arrays.uv,2));
   g.setAttribute('vegRoot',new THREE.BufferAttribute(arrays.root,4));
   g.setAttribute('vegData',new THREE.BufferAttribute(arrays.data,4,false));
+  g.setAttribute('vegRank',new THREE.BufferAttribute(arrays.rank ?? new Float32Array(count),1));
   g.setIndex(new THREE.BufferAttribute(arrays.index,1));
   return g;
+}
+/** The same model drawing only its first `n` triangles. */
+function prefix(whole,n) {
+  const g=new THREE.BufferGeometry();
+  for (const key of Object.keys(whole.attributes)) g.setAttribute(key,whole.getAttribute(key));
+  g.setIndex(new THREE.BufferAttribute(whole.index.array.subarray(0,n*3),1));
+  return g;
+}
+/** Triangles with rank below `k`: ranks are sorted. */
+function below(ranks,k) {
+  let lo=0,hi=ranks.length;
+  while (lo<hi) {const m=(lo+hi)>>1;if (ranks[m]<k) lo=m+1;else hi=m;}
+  return lo;
 }
 
 /** Largest reach of the model: impostor frames must hold all of it. */
@@ -49,31 +70,42 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
   const started=performance.now(),textures=await createVegetationTextures({size:textureSize,base}),painted=performance.now();
   const forms={},bake=[],stats={triangles:{}};
   for (const name of [...TREES,...SHRUBS]) {
-    const group=TREES.includes(name)?'tree':'shrub',built=buildForm(name),[height]=FORM_SIZE[name];
+    const group=TREES.includes(name)?'tree':'shrub',built=buildForm(name),[height]=FORM_SIZE[name],t=group==='tree'?tiersOf(tiers,name):tiers[group];
     const crop=Object.hasOwn(CROP_BEDS,name.replace(/End$/,''));
-    const reference=crop?height:REFERENCE[group],size=new THREE.Vector2(height,reference),list=[];
-    for (const tier of ['near','mid','far']) {
-      if (!built[tier] || !tiers[group][tier]) continue;
-      const range=new THREE.Vector4(...tiers[group][tier]),wind=tier!=='far',prepass=group==='tree';
-      if(crop && quality==='balanced'){
-        if(tier==='near'){range.z=8;range.w=14;}
-        if(tier==='far'){range.set(8,14,103,135);}
+    const reference=crop?height:REFERENCE[group],size=new THREE.Vector2(height,reference),list=[],prepass=group==='tree',spread=group==='tree'?FORM_SIZE[name][1]:0;
+    // range: where lod.js draws it; fade: what the shader fades by (in0,in1,out0,out1; 0 none).
+    const tier=(tierName,range,geometry,triangles,detail=new THREE.Vector4(),{wind=true,field=false,fade=range}={})=>list.push({name:tierName,range,geometry,triangles,
+      material:createFoliageMaterial({textures,uniforms,size,range:fade,detail,wind,prepass,field,gain:gainOf(name,'far'),spread}),
+      prepass:prepass?createFoliagePrepass({textures,uniforms,size,range:fade,detail,wind}):null});
+    if (built.far) {
+      // Two models, cross-faded.
+      for (const which of ['near','far']) {
+        const range=new THREE.Vector4(...t[which]);
+        if (crop && quality==='balanced') which==='near'?range.set(0,0,8,14):range.set(8,14,103,135);
+        tier(which,range,toGeometry(built[which]),built[which].triangles,new THREE.Vector4(0,0,0,which==='far'?1:0),{wind:which==='near',field:crop && which==='far'});
       }
-      list.push({name:tier,range,geometry:toGeometry(built[tier]),triangles:built[tier].triangles,
-        material:createFoliageMaterial({textures,uniforms,size,range,wind,prepass,field:crop && tier==='far',gain:gainOf(name,tier),spread:group==='tree'?FORM_SIZE[name][1]:0}),
-        prepass:prepass?createFoliagePrepass({textures,uniforms,size,range,wind}):null});
+    } else {
+      const whole=toGeometry(built.near),{ranks}=built.near,how=thinOf(name,group,t),detail=new THREE.Vector4(how.full,how.thin,growOf(name),how.least),stops=[0,...t.cuts,t.out[1]];
+      for (let i=1;i<stops.length;i++) {
+        const keep=keepAt(stops[i-1],how)*1.28,n=Math.min(ranks.length,below(ranks,keep+1e-4));
+        const last=i===stops.length-1,range=new THREE.Vector4(stops[i-1],stops[i-1],stops[i],stops[i]);
+        tier(i===1?'near':`d${stops[i-1]}`,range,i===1?whole:prefix(whole,n),n,detail,{fade:new THREE.Vector4(0,0,last?t.out[0]:0,last?t.out[1]:0)});
+      }
     }
     stats.triangles[name]=Object.fromEntries(list.map(t=>[t.name,t.triangles]));
     forms[name]={name,group,height,radius:FORM_SIZE[name][1],reference,tiers:list,tint:FORM_TINT[name] ?? null,
-      shadow:group==='shrub' && !crop?{geometry:list.at(-1).geometry,depth:createFoliageDepth({textures,uniforms})}:null};
+      shadow:group==='shrub' && !crop?{geometry:list[Math.min(1,list.length-1)].geometry,depth:createFoliageDepth({textures,uniforms})}:null};
     if (group==='tree') {
       const {r,h}=extent(built.near);
-      bake.push({name,height:h,radius:r,reference:reference*h/height,geometry:list[0].geometry,gain:gainOf(name,'impostor')});
+      // Baked as the model stands midway through the hand-over, thinned as it is there.
+      const keep=keepAt((t.impostor[0]+t.out[1])/2,thinOf(name,group,t));
+      bake.push({name,height:h,radius:built.far?r:r*1.04+.25,reference:reference*h/height,geometry:list[0].geometry,gain:gainOf(name,'impostor'),keep:built.far?1:keep,grow:built.far?0:growOf(name)});
     }
   }
   const built=performance.now(),atlas=bakeImpostors(renderer,bake,textures);
+  atlas.fades=bake.map(f=>new THREE.Vector4(...tiersOf(tiers,f.name).impostor,coverOf(f.name),0));
   const impostor={index:atlas.index,atlas,range:new THREE.Vector2(...tiers.tree.impostor),
-    material:createImpostorMaterial({atlas,uniforms,range:new THREE.Vector4(...tiers.tree.impostor,0,0)}),
+    material:createImpostorMaterial({atlas,uniforms,range:new THREE.Vector4()}),
     farMaterial:createImpostorMaterial({atlas,uniforms,range:new THREE.Vector4(),far:true}),shadow:createImpostorShadow({atlas,uniforms})};
   stats.ms={paint:painted-started,geometry:built-painted,bake:performance.now()-built};
   return {forms,impostor,uniforms,textures,stats,renderer,

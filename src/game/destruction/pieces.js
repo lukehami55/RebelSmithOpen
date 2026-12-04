@@ -109,23 +109,52 @@ export function createPieces(world) {
     return s;
   }
   const grids=new WeakMap();
-  function leftOut(tile,known) {
-    let g=grids.get(tile);
-    if (g && g.full===Boolean(known) && g.near===tile.nearVersion) return g.map;
+  /** What the ray index leaves out, gridded: made a slice at a time ahead of need (prime), or at once when needed first. */
+  function* gridding(tile,known) {
     const map=new Map();
+    let n=0;
     for (const packet of tile.packets ?? []) {
       // A shell's own close detail is the shell's: buildings.js takes it by its part.
       if (!packet?.index?.length || isLand(packet.material) || packet.material==='concrete' || known?.has(packet) || /^bldg/.test(packet.material) && packet.parts && !isDecor(packet.material)) continue;
       const p=packet.position,q=packet.index;
       for (let t=0;t<q.length/3;t++) {
+        if (++n%4000===0) yield;
         const a=q[t*3]*3,b=q[t*3+1]*3,c=q[t*3+2]*3,key=Math.floor((p[a]+p[b]+p[c])/3/CELL)*65536+Math.floor((p[a+2]+p[b+2]+p[c+2])/3/CELL);
         let list=map.get(key);
         if (!list) map.set(key,list=[]);
         list.push(packet,t);
       }
     }
-    grids.set(tile,{full:Boolean(known),near:tile.nearVersion,map});
     return map;
+  }
+  const knownOf=tile=>{const ix=world.solids.entry(tile.key)?.index;return ix && (ix.known??=new Set(ix.meshes));};
+  function leftOut(tile,known) {
+    const g=grids.get(tile);
+    if (g?.map && g.full===Boolean(known) && g.near===tile.nearVersion) return g.map;
+    const it=gridding(tile,known);
+    let n;
+    do n=it.next(); while (!n.done);
+    grids.set(tile,{full:Boolean(known),near:tile.nearVersion,map:n.value});
+    return n.value;
+  }
+  let priming=null;
+  /** Grid the tiles about a point a little each frame, so that the first blow in a tile does not wait for it. */
+  function prime(x,z,ms=1) {
+    const end=performance.now()+ms;
+    for (;;) {
+      if (!priming) {
+        const tile=tilesNear(x,z,120).find(t=>{const g=grids.get(t),known=knownOf(t);return known && !(g?.map && g.full && g.near===t.nearVersion);});
+        if (!tile) return;
+        priming={tile,near:tile.nearVersion,it:gridding(tile,knownOf(tile))};
+      }
+      const {tile,near,it}=priming;
+      let n;
+      do n=it.next(); while (!n.done && performance.now()<end);
+      if (!n.done) return;
+      priming=null;
+      if (tile.nearVersion===near) grids.set(tile,{full:true,near,map:n.value});
+      if (performance.now()>end) return;
+    }
   }
   function looseTriangles(tile,x0,z0,x1,z1,y0,y1) { // Map packet -> [triangles]
     const out=new Map(),entry=world.solids.entry(tile.key),ix=entry?.index,ids=shellIds(tile),known=ix && (ix.known??=new Set(ix.meshes));
@@ -253,5 +282,5 @@ export function createPieces(world) {
     else if (c.id) {const own=list.filter(n=>n.id===c.id || n.kind===c.kind);if (own.length) list=own;}
     return list.map(n=>dress(n,c.material));
   }
-  return {instances,meshes,gather,struck,behind,overlaps,keyOfRow,sizeOf,tilesNear,shown,partAt,dress,instanceNode,alive,holds};
+  return {instances,meshes,gather,struck,behind,overlaps,keyOfRow,sizeOf,tilesNear,shown,partAt,dress,instanceNode,alive,holds,prime};
 }

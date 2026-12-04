@@ -5,12 +5,14 @@ import {ImagerySource,imagerySampler,BLOCK} from './imagery.js';
 import {ElevationBlocks,blockSampler} from './elevation-blocks.js';
 import {loadVectors} from './vectors.js';
 import {netHint} from './net.js';
+import {housingFor} from './housing.js';
 import {readRoads,readingStretch} from '../gen/roads/network.js';
 import {structureBoxes} from '../gen/roads/structures.js';
 import {computeWorldOrigin,geoBounds,toGeo} from './geography.js';
 import {regionAt} from '../core/region.js';
 import {hashPoint} from '../core/rng.js';
 import {CropSource} from './crop-data.js';
+import {RoadFacts} from './road-facts.js';
 import {FeatureSource,createEvidence} from '../world/feature-evidence.js';
 import {loadExposure} from '../gen/water/exposure.js';
 import {loadStill} from '../gen/water/still.js';
@@ -34,6 +36,7 @@ export class TileSource {
     this.imagery=new ImagerySource();
     this.features=new FeatureSource(this.map,this.imagery);
     this.crops=new CropSource(this.map,this.imagery,this.features);
+    this.roadFacts=new RoadFacts();
   }
 
   /** early(partial): called once streets and ground are known, while pictures are still on the way. */
@@ -53,6 +56,10 @@ export class TileSource {
     };
     for (let bz=Math.floor(padded[1]/BLOCK);bz<=Math.floor((padded[3]-.01)/BLOCK);bz++)
       for (let bx=Math.floor(padded[0]/BLOCK);bx<=Math.floor((padded[2]-.01)/BLOCK);bx++) want(bx,bz);
+    const housing=housingFor(padded,origin,signal).catch(()=>{signal.throwIfAborted();return null;});
+    housing.catch(()=>{});
+    // The facts of the streets here are asked for at once: which map tile each street reads is known only once the map is.
+    this.roadFacts.ahead(geo,signal).catch(()=>{});
     const started=this.features.start(padded,origin,signal);
     started.catch(()=>{});
     const [vectors,terrain]=await Promise.all([
@@ -63,6 +70,8 @@ export class TileSource {
     // Streets are read at their middle, which can lie in the next block.
     for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
     early?.({bounds,origin,vectors,crops:this.crops,rawHeight:latticeSampler({bounds:padded,side,step:DEM_STEP,heights:terrain.heights})});
+    // Lanes, widths and traffic: an extra, settled once per map tile; its wait overlaps the photographs'.
+    const facts=this.roadFacts.join(vectors.roads,origin,signal).catch(error=>{signal.throwIfAborted();return null;});
     const exposure=loadExposure(vectors,bounds,origin,signal).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return null;});
     exposure.catch(()=>{});
     const gathering=this.features.gather({vectors,padded,origin,started,signal}).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return {coarse:new Map(),shapes:new Map(),around:null};});
@@ -73,6 +82,7 @@ export class TileSource {
     const spans=[padded,...structureBoxes([...vectors.roads,...vectors.rails,...vectors.paths],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];
     for (const box of spans) for (const [sx,sz] of this.elevation.sheetsUnder(box)) netHint(this.elevation.geoOf(sx,sz,origin),geo);
     const far=blockSampler([...new Set((await lap('spans',Promise.all(spans.map(box=>this.elevation.cover(box,origin,signal,allow))))).flat())]);
+    await lap('facts',facts);
     const images=await lap('photos',Promise.all(blocks.values())),imagery=imagerySampler(images),features=await lap('features',gathering);
     const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing};
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
@@ -80,7 +90,7 @@ export class TileSource {
     const degraded=[...vectors.errors,...(terrain.late?['elevation in a hurry']:[]),...(images.some(b=>!b || b.degraded)?['photographs']:[])];
     return {key:`${tx},${tz}`,tx,tz,took,degraded,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint(tx*64,tz*64,7),region:regionAt(lat,lon),
       vectors,crops:this.crops,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
-      imageBlocks:images,imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:await still};
+      imageBlocks:images,imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:await still,housing:await housing};
   }
 }
 

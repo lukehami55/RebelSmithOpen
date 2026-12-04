@@ -37,6 +37,7 @@ export const controls=[
   ['Everywhere','Map','map','map'],
   ['Everywhere','Waypoint: show or hide, hold to clear','mark','mark'],
   ['Everywhere','Time of day','hour',''],
+  ['Everywhere','Season','season',''],
   ['Everywhere','Sound on or off','mute',''],
   ['Everywhere','Pause','pause','pause'],
 ];

@@ -3,15 +3,19 @@
 // world tile, so the map stands from the first second and at any speed.
 import {decodeMvtTile} from '../../data/upstream-geo.js';
 import {toGeo,toWorld} from '../../data/geography.js';
+import {attachNet,RANK as NET,tileGeo} from '../../data/net.js';
+import {MapSource} from '../../data/sources.js';
+import {INK} from './map-worker-ink.js';
 
 const TEMPLATE='https://tiles.openfreemap.org/planet',LAYERS=new Set(['water','waterway','landcover','landuse','park','building','transportation','transportation_name','place','aeroway']);
 // A tile is drawn between about 350 and 700 pixels wide.
 const ZOOMS=[[.2,14],[.1,13],[.05,12],[.025,11],[.0125,10],[.006,9],[.003,8],[0,7]],KEEP=110;
-export const INK={land:'#171b20',green:'#1b2a20',park:'#20372a',water:'#17425c',building:'#39424b',edge:'#4a545e',runway:'#2a3036',casing:'#0e1114',rail:'#4b535b',path:'#4d5a50',
-  road:['#4d565f','#6b757f','#8a949e','#aeb6be','#d9dee2']};
 const RANK={service:0,track:0,minor:1,minor_construction:1,raceway:1,busway:1,tertiary:2,secondary:3,primary:3,trunk:4,motorway:4};
 const WIDTH=[3.5,6,7.5,8.5,11]; // metres
-let origin=null,epoch=0,template=null;
+let origin=null,epoch=0,template=null,line=false;
+// Footprints come from Overture's buildings (the open map lacks many houses), through the world's own network worker when there
+// is one, so that what the tiles of the world read is read once.
+const overture=new MapSource(()=>{});
 const tiles=new Map(),pending=new Map(),views=new Map(),built=new Map();
 
 const zoomOf=scale=>ZOOMS.find(([s])=>scale>=s)[1];
@@ -27,7 +31,32 @@ async function load(z,x,y) {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   let input=new Uint8Array(await response.arrayBuffer());
   if (input[0]===31 && input[1]===139) input=new Uint8Array(await new Response(new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-  return build(decodeMvtTile(input,z,x,y,LAYERS),z,x,y);
+  const layers=decodeMvtTile(input,z,x,y,LAYERS);
+  if (z===14) {
+    const footprints=await houses(z,x,y);
+    if (footprints) layers.building=footprints;
+    return {...build(layers,z,x,y),whole:Boolean(footprints)};
+  }
+  return build(layers,z,x,y);
+}
+/** The streets within reach of a point, as lines in metres, once their map tiles are here: one answer. */
+async function streets({id,x,z,reach}) {
+  const half=reach,[n,w]=toGeo(x-half,z-half,origin),[s,e]=toGeo(x+half,z+half,origin),keys=[];
+  for (let tx=Math.floor(column(w,14));tx<=Math.floor(column(e,14));tx++) for (let ty=Math.floor(row(n,14));ty<=Math.floor(row(s,14));ty++) keys.push([14,tx,ty]);
+  need(keys);
+  await Promise.allSettled(keys.map(k=>pending.get(k.join('/'))).filter(Boolean));
+  const out=[];
+  for (const k of keys) for (const l of tiles.get(k.join('/'))?.lines ?? []) out.push(l);
+  postMessage({type:'lines',id,epoch,lines:out});
+}
+/** Overture's footprints over one map tile, or null where they could not be had (the open map's then stand). */
+async function houses(z,x,y) {
+  if (!line) return null;
+  const [w,s,e,n]=tileGeo(z,x,y),dx=(e-w)*.01,dy=(n-s)*.01;
+  try {
+    const {tiles}=await overture.theme('buildings',[w+dx,s+dy,e-dx,n-dy],{signal:AbortSignal.timeout(20000),count() {},rank:NET.photo,allow:true});
+    return tiles.flatMap(t=>t.building ?? []);
+  } catch {return null;}
 }
 /** One tile as paths in metres from its own corner. */
 function build(layers,z,x,y) {
@@ -52,6 +81,12 @@ function build(layers,z,x,y) {
     if (k===undefined) {if (/path/.test(t.class)) line(out.foot,f);return;}
     if (k===0 && /driveway|parking_aisle/.test(t.service ?? '') && z<14) return;
     line(out.road[k],f);
+    // The streets as lines too, for whoever draws them otherwise (the arriving model).
+    if (z===14 && !(k===0 && /driveway|parking_aisle/.test(t.service ?? ''))) for (const pts of f.geom) {
+      const flat=new Float32Array(pts.length*2);
+      pts.forEach((q,i)=>{const [a,b]=toWorld(q[0],q[1],origin);flat[i*2]=a;flat[i*2+1]=b;});
+      (out.lines ??=[]).push({k,flat});
+    }
   });
   each('transportation_name',(f,t)=>{
     const name=t['name:en'] ?? t.name ?? t.ref,k=RANK[t.class];
@@ -133,10 +168,11 @@ function paint(v) {
     c.fillStyle=INK.runway;c.fill(t.runway);
     c.strokeStyle=INK.water;c.lineWidth=Math.max(3,1.2*px);c.stroke(t.river);
     c.fillStyle=INK.water;c.fill(t.water);
-    if (s>.22) {c.fillStyle=INK.building;c.fill(t.building);if (s>.7) {c.strokeStyle=INK.edge;c.lineWidth=px;c.stroke(t.building);}}
+    // Houses come in over a range of scale, never at one step.
+    if (s>.2) {c.globalAlpha=Math.min(1,(s-.2)/.12);c.fillStyle=INK.building;c.fill(t.building);if (s>.7) {c.strokeStyle=INK.edge;c.lineWidth=px;c.stroke(t.building);}c.globalAlpha=1;}
   });
-  // Buildings of the finished ground, which the open map may not have.
-  if (s>.22) for (const b of built.values()) {
+  // Buildings of the finished ground, where Overture's footprints could not be had.
+  if (s>.22 && !list.every(t=>t.whole)) for (const b of built.values()) {
     const ox=(b.x-v.x)*s+v.size/2,oy=(b.z-v.z)*s+v.size/2;
     if (ox>v.size || oy>v.size || ox<-400*s || oy<-400*s) continue;
     c.setTransform(s,0,0,s,ox,oy);
@@ -161,7 +197,9 @@ function paint(v) {
   postMessage({type:'raster',id:v.id,epoch,bitmap,x:v.x,z:v.z,scale:s,size:v.size,complete,names,places:list.flatMap(t=>t.places).filter(inside)},[bitmap]);
 }
 self.onmessage=({data})=>{
-  if (data.type==='origin') {
+  if (data.type==='net') {attachNet(data.port);line=true;}
+  else if (data.type==='lines' && origin && data.epoch===epoch) streets(data);
+  else if (data.type==='origin') {
     origin=data.origin;epoch=data.epoch;
     tiles.clear();pending.clear();views.clear();built.clear();
   } else if (data.type==='built' && data.epoch===epoch) {
@@ -169,7 +207,7 @@ self.onmessage=({data})=>{
     const path=new Path2D();
     for (const ring of data.rings) {ring.forEach(([x,z],i)=>i?path.lineTo(x-data.x,z-data.z):path.moveTo(x-data.x,z-data.z));path.closePath();}
     built.set(data.key,{path,x:data.x,z:data.z});
-    for (const v of views.values()) if (v.scale>.22 && !v.more) v.more=setTimeout(()=>{v.more=0;if (views.get(v.id)===v) paint(v);},1500);
+    for (const v of views.values()) if (v.scale>.22 && !v.more && !v.keys?.every(k=>tiles.get(k.join('/'))?.whole)) v.more=setTimeout(()=>{v.more=0;if (views.get(v.id)===v) paint(v);},1500);
   } else if (data.type==='view' && origin && data.epoch===epoch) {
     const v={...data,timer:0};
     const old=views.get(v.id);

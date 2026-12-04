@@ -35,13 +35,15 @@ void main(){
   float seed=vShape.z,k=vShape.w,y=vQ.y,x=vQ.x,tall=vShape.y/max(vShape.x,.1);
   vec2 sd=vec2(fract(seed*7.31),fract(seed*3.77));
   // Noise in metres, so a big fire has many licks and not one big lick.
-  float sc=clamp(vShape.x*.42,.3,1.7),th=clamp(vShape.y*.2,.2,1.1),sp=.62/sqrt(max(vShape.y,.35));
-  float n0=texture2D(map,vec2(x*.22*sc,y*.45*th)+sd-vec2(0.,uTime*.34*sp)).r-.5;
+  // The flow of each sheet is its own clock, run at its own pace on the CPU: a sheet that grows or shrinks changes speed
+  // smoothly, never its place in the noise (time times a changing rate jumps).
+  float sc=clamp(vShape.x*.42,.3,1.7),th=clamp(vShape.y*.2,.2,1.1),ph=vDraft.z;
+  float n0=texture2D(map,vec2(x*.22*sc,y*.45*th)+sd-vec2(0.,ph*.34)).r-.5;
   vec2 q=vec2(x+n0*(.25+1.*y),y);
-  float n1=texture2D(map,vec2(q.x*.55*sc,y*.8*th)+sd.yx-vec2(n0*.2,uTime*.72*sp)).g;
+  float n1=texture2D(map,vec2(q.x*.55*sc,y*.8*th)+sd.yx-vec2(n0*.2,ph*.72)).g;
   q.x+=(n1-.5)*.34*y;
-  float n2=texture2D(map,vec2(q.x*1.05*sc,y*1.25*th)+sd*1.7-vec2(n1*.2,uTime*1.2*sp)).b;
-  float n3=texture2D(map,vec2(q.x*2.5*sc,y*2.6*th)+sd.yx*2.3-vec2(n2*.16,uTime*1.9*sp)).g;
+  float n2=texture2D(map,vec2(q.x*1.05*sc,y*1.25*th)+sd*1.7-vec2(n1*.2,ph*1.2)).b;
+  float n3=texture2D(map,vec2(q.x*2.5*sc,y*2.6*th)+sd.yx*2.3-vec2(n2*.16,ph*1.9)).g;
   // Body: wide at the foot, drawn in and torn open toward the tips.
   float w=mix(.86,.34,smoothstep(0.,1.,y)),edge=1.-abs(q.x)/w;
   float foot=smoothstep(.0,.2,y-.12*n1-.1*x*x+.03);
@@ -82,7 +84,7 @@ export function createFlames(scene,map,{detail=1}={}) {
       const u=n===1?.5:(i+.5+(hash(s0+i)-.5)*.8)/n,mid=1-Math.abs(u-.5)*1.1,v=hash(s0+i*3.1)-.5;
       const U=(u-.5)*f.length*.8,V=v*f.width*.8;
       // foot(x,z): what a sheet stands on where the bed is not level.
-      list.push({u:U,v:V,up:f.foot?f.foot(f.x+f.fx*U+f.fz*V,f.z+f.fz*U-f.fx*V)-f.y:hash(s0+i*5.3)*f.height,w:.62+.5*hash(s0+i*7.7),h:(.62+.62*hash(s0+i*9.1))*(.72+.4*mid),seed:hash(s0+i*13.3)*10});
+      list.push({u:U,v:V,up:f.foot?f.foot(f.x+f.fx*U+f.fz*V,f.z+f.fz*U-f.fx*V)-f.y:hash(s0+i*5.3)*f.height,w:.62+.5*hash(s0+i*7.7),h:(.62+.62*hash(s0+i*9.1))*(.72+.4*mid),seed:hash(s0+i*13.3)*10,phase:hash(s0+i*17.9)*100});
     }
     const e={list,k:0,want:0,seen:0,f:{...f},size:Math.max(.5,Math.sqrt(f.length*f.width))};
     fires.set(key,e);
@@ -92,7 +94,7 @@ export function createFlames(scene,map,{detail=1}={}) {
     /** A fire that burns this frame: {x,y,z,fx,fz,length,width,height,k}. Its bed moves only if the thing does. */
     burn(key,f) {
       let e=fires.get(key);
-      if (!e || Math.abs(e.f.length-f.length)>f.length*.6+.4 || Boolean(e.f.foot)!==Boolean(f.foot)) {const old=e;e=make(key,f);if (old) {e.k=old.k;}}
+      if (!e || Math.abs(e.f.length-f.length)>f.length*.6+.4 || Boolean(e.f.foot)!==Boolean(f.foot)) {const old=e;e=make(key,f);if (old) {e.k=old.k;e.list.forEach((s,i)=>{const o=old.list[i % old.list.length];s.phase=o.phase;s.seed=o.seed;});}}
       Object.assign(e.f,f);
       e.want=f.k;e.seen=0;
     },
@@ -109,17 +111,21 @@ export function createFlames(scene,map,{detail=1}={}) {
         if (e.seen>3 && e.k<.015) {fires.delete(key);continue;}
         if (e.k>.015) {e.d=Math.hypot(e.f.x-c.x,e.f.y-c.y,e.f.z-c.z);order.push(e);}
       }
-      order.sort((p,q)=>q.d-p.d);
+      // Sheets go to the nearest fires first, each as many as its distance asks, so that one fire more far away never
+      // takes sheets from one close by; then far fires are drawn first, so near ones cover them.
+      order.sort((p,q)=>p.d-q.d);
+      let left=cap;
+      for (const e of order) {const far=Math.min(1,Math.max(0,(e.d-60)/160));e.m=Math.max(0,Math.min(left,Math.max(2,Math.round(e.list.length*(1-.65*far)))));left-=e.m;}
+      order.reverse();
       let n=0;
-      // Far fires first, so near ones cover them. A far fire is fewer, broader sheets.
-      const room=order.length?Math.max(2,Math.floor(cap/order.length)):0;
       for (const e of order) {
-        const f=e.f,far=Math.min(1,Math.max(0,(e.d-60)/160)),m=Math.max(2,Math.min(e.list.length,room,Math.round(e.list.length*(1-.65*far)))),grow=1+far*.5+(1-m/e.list.length)*.35,tall=f.tall ?? 1;
+        const f=e.f,far=Math.min(1,Math.max(0,(e.d-60)/160)),m=e.m,grow=1+far*.5+(1-m/e.list.length)*.35,tall=f.tall ?? 1;
+        for (const s of e.list) s.phase=(s.phase+dt*.62/Math.sqrt(Math.max(.35,(.45+e.size*.72)*s.h*(.35+.75*e.k)*tall)))%100;
         for (let i=0;i<m && n<cap;i++) {
           const s=e.list[i],o=n*4,size=(.7+e.size*.62)*grow*(.5+.5*e.k);
           aFoot.array[o]=f.x+(f.fx ?? 0)*s.u+(f.fz ?? 1)*s.v;aFoot.array[o+1]=f.y+s.up;aFoot.array[o+2]=f.z+(f.fz ?? 1)*s.u-(f.fx ?? 0)*s.v;
           aShape.array[o]=Math.max(.35,size*s.w*1.15);aShape.array[o+1]=Math.max(.4,(.45+e.size*.72)*grow*s.h*(.35+.75*e.k)*tall);aShape.array[o+2]=s.seed;aShape.array[o+3]=e.k;
-          aDraft.array[o]=wind.x*.13+(f.vx ?? 0)*-.12;aDraft.array[o+1]=wind.z*.13+(f.vz ?? 0)*-.12;
+          aDraft.array[o]=wind.x*.13+(f.vx ?? 0)*-.12;aDraft.array[o+1]=wind.z*.13+(f.vz ?? 0)*-.12;aDraft.array[o+2]=s.phase;
           n++;
         }
       }

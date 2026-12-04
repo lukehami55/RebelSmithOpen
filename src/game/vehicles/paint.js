@@ -1,0 +1,199 @@
+// What is painted on each kind of vehicle: the outlines of its windows, doors, lamps, grille and trim, worked out
+// from its own lines, so they follow the body they lie on. Pure; no three.
+import {createSkin,round,SIZE,CH} from './skin.js';
+import {formOf,SPECS} from './specs.js';
+
+const lerp=(a,b,t)=>a+(b-a)*t,seq=(a,b,n)=>Array.from({length:n+1},(_,i)=>lerp(a,b,i/n));
+const rect=(a,b,c,d,r=0)=>round([[a,b],[c,b],[c,d],[a,d]],r);
+const arc=(x,y,r,a,b,n=10)=>seq(a,b,n).map(t=>[x+Math.cos(t)*r,y+Math.sin(t)*r]);
+
+/** The side window opening between two stations: along the shoulder, up the pillars, under the roof. */
+function opening(spec,form,z0,z1,{low=.03,high=.085,slant0=0,slant1=0}={}) {
+  const n=14,bottom=[],top=[];
+  for (const t of seq(0,1,n)) {
+    const z=lerp(z0,z1,t),y=form.belt(z)+low,k=Math.min(form.top(z)-form.edge*.35-high,spec.height-high-form.edge*.5);
+    bottom.push([z,y]);
+    if (k>y+.012) top.push([lerp(z0+slant0,z1-slant1,t),Math.max(y+.012,Math.min(k,form.top(lerp(z0+slant0,z1-slant1,t))-high-form.edge*.35))]);
+  }
+  return [...bottom,...top.reverse()];
+}
+
+function sides(S,spec,form) {
+  const {panes,axles,radius:R,clear,front,rear}=spec,Ra=R+.062,{belt}=form;
+  const sill=clear+.13,last=panes.length-1;
+  if (spec.bus) {
+    for (const [a,b] of panes) S.add('side','glass',rect(a,1.42,b,2.5,.05));
+    S.add('side','trim',rect(panes[0][0]-.06,1.37,panes[5][1]+.06,2.56,.06));
+    S.add('side','glass',rect(4.2,.62,4.86,2.5,.04));
+    S.add('side','seamA',rect(4.14,.5,4.92,2.58,.04));
+    S.add('side','second',[[rear,.95],[front,.95],[front,1.2],[rear,1.2]]);
+    S.add('side','trim',[[rear+.1,clear-.1],[front-.1,clear-.1],[front-.1,clear+.1],[rear+.1,clear+.1]]);
+  } else {
+    // One dark opening with the panes set into it: the pillars between them are the opening's own.
+    if (panes.length) {
+      S.add('side','trim',opening(spec,form,panes[0][0]-.035,panes[last][1]+.035,{low:.008,high:.06,slant0:spec.rearCut*.9,slant1:0}));
+      panes.forEach(([a,b],k)=>S.add('side','glass',round(opening(spec,form,a,b,{slant0:k?0:spec.rearCut}),.02,2)));
+    }
+    S.add('side','trim',[[axles[1]>rear?axles[1]+Ra:rear+.02,clear-.12],[axles[0]-Ra,clear-.12],[axles[0]-Ra,clear+spec.sill],[axles[1]>rear?axles[1]+Ra:rear+.02,clear+spec.sill]]);
+    if (spec.cladding) for (const a of axles) if (a>rear) {
+      const r=Ra+spec.cladding;
+      S.add('side','trim',[...arc(a,R,r,-.35,Math.PI+.35,18),...arc(a,R,Ra*.7,Math.PI+.35,-.35,18)]);
+    }
+    // Doors: closed outlines, the front one on one sheet and the rear one on the other.
+    const zf=panes.length?panes[last][1]+.045:0,frontBottom=Math.min(zf,axles[0]-Ra-.06);
+    const doorTop=(a,b)=>seq(a,b,8).map(z=>[z,Math.min(form.top(z)-.035,spec.height-.045)]);
+    const door=(a,b,ab=a,bb=b)=>round([[ab,sill],[bb,sill],[b,belt(b)-.02],...doorTop(b,a).map(([z,y])=>[z,Math.max(y,belt(z)+.02)]),[a,belt(a)-.02]],[.05,.05,.02,...Array(9).fill(.0),.02],3);
+    if (spec.doors===1 && panes.length) {
+      const b=spec.livery==='ambulance' || spec.tractor || spec.panel || spec.cargo?panes[last][0]-.07:panes[last][0]-.045;
+      S.add('side','seamA',door(b,zf,b,Math.max(b+.6,frontBottom)));
+    } else if (panes.length) {
+      const p=panes[last],q=panes[last-1],mid=(p[0]+q[1])/2,end=q[0]-(last>1?.045:.02),arch=axles[1]+Ra+.05;
+      S.add('side','seamA',door(mid,zf,mid,Math.max(mid+.6,frontBottom)));
+      // The rear door gives way to the wheel.
+      const foot=Math.max(end,arch);
+      S.add('side','seamB',round([[foot,sill],[mid,sill],[mid,belt(mid)],...doorTop(mid,end).map(([z,y])=>[z,Math.max(y,belt(z)+.02)]),[end,belt(end)-.06],...(foot>end+.02?arc(axles[1],R,Ra+.05,Math.PI*.36,Math.PI*.08,5).filter(([z,y])=>z>end && y>sill && y<belt(end)-.1):[])],.02,2));
+    }
+    if (spec.panel) {
+      S.add('side','seamB',rect(-1.1,sill,.2,spec.height-.16,.06));
+      S.add('side','seamA',[[rear+.25,1.22],[-.9,1.22],[-.9,1.235],[rear+.25,1.235]]);
+    }
+    if (spec.bed) { // cab and bed are two bodies
+      S.add('side','seamB',[[spec.bed[1]-.02,clear],[spec.bed[1]+.012,clear],[spec.bed[1]+.012,2],[spec.bed[1]-.02,2]]);
+    }
+    if (!spec.cargo && !spec.tractor) {
+      const z=axles[1]-.06,y=belt(z)-.17;
+      S.add('side','seamA',rect(z-.16,y-.15,z,y,.03));
+    }
+    if (spec.livery==='police') {
+      const p=panes[last],q=panes[last-1];
+      S.add('side','second',[[q[0]+.1,clear+.1],[frontBottom,clear+.1],[zf,belt(zf)+.6],[q[0]-.02,belt(q[0])+.6]]);
+      void p;
+    }
+    if (spec.livery==='ambulance') S.add('side','second',[[rear,belt(0)-.38],[front,belt(0)-.38],[front,belt(0)-.16],[rear,belt(0)-.16]]);
+  }
+  // Lamps wrapped round from both ends.
+  const [l0,l1]=spec.light,[t0,t1]=spec.tail,long=spec.bus?.16:.4;
+  S.add('side','lamp',round([[front+.1,l0],[front-.12,l0+.005],[front-long,l1-.05],[front-long-.06,l1+.02],[front+.1,l1+.005]],.015));
+  S.add('side','amber',rect(front-long*.82,l1-.045,front-long*.5,l1-.01,.008));
+  if (!spec.cargo && !spec.tractor) {
+    const tall=t1-t0>.2,len=tall?.13:.34;
+    S.add('side','lamp',round([[rear-.1,t0],[rear+.1,t0+.005],[rear+len,t0+(tall?.03:.05)],[rear+len,t1-.015],[rear-.1,t1]],.015));
+  }
+}
+
+function above(S,spec,form) {
+  const {front}=spec,half=spec.width/2,[sf,sh]=spec.screen,w=z=>form.wide(z,form.top(z));
+  if (spec.bus) return;
+  const A=z=>w(z)-form.edge-.015;
+  // Windscreen, with its dark frame, the cowl at its foot.
+  const glassZ=seq(sh+.02,sf-.02,10);
+  S.add('top','trim',[...seq(sh-.005,sf+.02,10).map(z=>[z,A(z)+.02]),...seq(sf+.02,sh-.005,10).map(z=>[z,-A(z)-.02])]);
+  S.add('top','glass',[...glassZ.map(z=>[z,A(z)-.015]),...glassZ.toReversed().map(z=>[z,-A(z)+.015])]);
+  S.add('top','trim',round([[sf-.06,A(sf)+.02],[sf+.07,A(sf)-.03],[sf+.1,A(sf)*.5],[sf+.1,-A(sf)*.5],[sf+.07,-A(sf)+.03],[sf-.06,-A(sf)-.02]],.03));
+  if (spec.back) {
+    const [bh,bf]=spec.back,list=seq(bf+.02,bh-.02,8);
+    S.add('top','trim',[...seq(bf,bh,8).map(z=>[z,A(z)+.01]),...seq(bh,bf,8).map(z=>[z,-A(z)-.01])]);
+    S.add('top','glass',[...list.map(z=>[z,A(z)-.02]),...list.toReversed().map(z=>[z,-A(z)+.02])]);
+  }
+  // The hood.
+  const hw=z=>form.wide(z,form.top(z))-form.edge*.55,hf=front-(spec.tractor?.16:spec.panel || spec.cargo?.2:.15),hb=sf+.1;
+  S.add('top','seamA',round([[hb,-hw(hb)*.97],[hb+.02,0],[hb,hw(hb)*.97],...seq(hb+.15,hf-.1,5).map(z=>[z,hw(z)]),[hf-.02,hw(hf)*.78],[hf,0],[hf-.02,-hw(hf)*.78],...seq(hf-.1,hb+.15,5).map(z=>[z,-hw(z)])],.04,2));
+  if (spec.bed) S.add('top','trim',rect(spec.bed[0]+.06,-half*.855,spec.bed[1]-.05,half*.855,.02));
+  else if (!spec.panel && !spec.cargo && !spec.tractor && spec.back) { // trunk lid, or the hinge of a hatch
+    const [bh,bf]=spec.back,end=spec.rear+.03;
+    if (bf-end>.3) S.add('top','seamB',round([[bf-.04,-A(bf)],[bf-.04,A(bf)],[end+.1,half*.72],[end-.1,half*.7],[end-.1,-half*.7],[end+.1,-half*.72]],.05));
+    else S.add('top','seamB',[[bh+.03,-A(bh)],[bh+.03,A(bh)],[end-.2,A(bh)],[end-.2,-A(bh)]]);
+  }
+  if (spec.livery==='police') S.add('top','second',[[sh-.02,-half*.7],[sh-.02,half*.7],[spec.back[0],half*.7],[spec.back[0],-half*.7]]);
+}
+
+function face(S,spec,form) {
+  const half=spec.width/2,{clear,front}=spec,[l0,l1]=spec.light,[sf,sh]=spec.screen,w=z=>form.wide(z,form.top(z))-form.edge;
+  const trap=(x0,y0,x1,y1,r=.03)=>round([[-x0,y0],[x0,y0],[x1,y1],[-x1,y1]],r);
+  if (spec.bus) {
+    S.add('front','trim',trap(half*.93,1.22,half*.9,2.62,.1));
+    S.add('front','glass',trap(half*.89,1.28,half*.86,2.42,.08));
+    S.add('front','bright',trap(half*.6,2.49,half*.6,2.6,.02));
+    S.add('front','lamp',round([[half*.6,l0],[half*.95,l0+.02],[half*.95,l1],[half*.64,l1]],.03));
+    for (const x of [.69,.82]) S.add('front','bright',arc(half*x,(l0+l1)/2,.062,0,6.283,12));
+    S.add('front','amber',rect(half*.89,l0+.03,half*.94,l1-.02,.02));
+    S.add('front','trim',trap(half*.9,clear-.1,half*.92,clear+.2,.04));
+    return;
+  }
+  // Windscreen again for the steep ones.
+  const H=z=>form.top(z);
+  S.add('front','trim',[[-w(sf)-.01,H(sf)-.02],[w(sf)+.01,H(sf)-.02],[w(sh)+.01,H(sh)+.01],[-w(sh)-.01,H(sh)+.01]]);
+  S.add('front','glass',round([[-w(sf)+.02,H(sf)+.015],[w(sf)-.02,H(sf)+.015],[w(sh)-.03,H(sh)-.02],[-w(sh)+.03,H(sh)-.02]],.04));
+  // Lamps: a dark housing with its bulbs, running to the corner.
+  const gx=half*(spec.bed || spec.cargo || spec.tractor?.6:.5),lampIn=gx+.035,hx=half*1.02;
+  S.add('front','lamp',round([[lampIn,l0+.005],[hx,l0+.005],[hx,l1+.005],[lampIn+.04,l1-.005]],.02));
+  const mid=(l0+l1)/2,big=Math.min(.05,(l1-l0)*.36);
+  for (const x of [lampIn+.1,lampIn+.1+big*2.5]) if (x+big<half*.97) S.add('front','bright',arc(x,mid-.004,big,0,6.283,14));
+  S.add('front','bright',round([[lampIn+.02,l1-.028],[half*.96,l1-.02],[half*.96,l1-.006],[lampIn+.05,l1-.012]],.004,1));
+  S.add('front','amber',round([[half*.875,l0+.02],[half*.955,l0+.022],[half*.955,l1-.035],[half*.89,l1-.035]],.01));
+  // Grille, lower intake, plate, badge.
+  const g1=l1-.01,g0=spec.bed || spec.cargo || spec.tractor?l0-.16:l0-.1;
+  S.add('front','trim',trap(gx*.86,g0,gx,g1,.035));
+  if (spec.grille==='chrome') S.add('front','bright',[trap(gx*.89,g0-.022,gx*1.03,g1+.016,.04),trap(gx*.84,g0+.012,gx*.97,g1-.016,.03)]);
+  S.add('front','trim',trap(half*.5,clear+.07,half*.56,Math.min(g0-.07,clear+.17),.03));
+  S.add('front','trim',trap(half*1.05,clear-.2,half*1.05,clear+.025,.02));
+  for (const x of [half*.8]) if (!spec.tractor) {S.add('front','trim',rect(x-.075,clear+.07,x+.075,clear+.17,.03));S.add('front','bright',arc(x,clear+.12,.026,0,6.283,10));}
+  void front;
+}
+
+function tail(S,spec,form) {
+  const half=spec.width/2,{clear,rear}=spec,[t0,t1]=spec.tail;
+  if (spec.cargo || spec.tractor) return;
+  const tall=t1-t0>.2,trap=(x0,y0,x1,y1,r=.03)=>round([[-x0,y0],[x0,y0],[x1,y1],[-x1,y1]],r);
+  if (spec.back) {
+    const [bh,bf]=spec.back,w=z=>form.wide(z,form.top(z))-form.edge;
+    if (spec.bed) {
+      S.add('rear','trim',round([[-w(bf)+.02,form.belt(-.9)+.1],[w(bf)-.02,form.belt(-.9)+.1],[w(bh)-.05,spec.height-.13],[-w(bh)+.05,spec.height-.13]],.05));
+      S.add('rear','glass',round([[-w(bf)+.05,form.belt(-.9)+.13],[w(bf)-.05,form.belt(-.9)+.13],[w(bh)-.08,spec.height-.16],[-w(bh)+.08,spec.height-.16]],.05));
+    } else {
+      S.add('rear','trim',round([[-w(bf)-.0,form.top(bf)-.01],[w(bf),form.top(bf)-.01],[w(bh),form.top(bh)+.01],[-w(bh),form.top(bh)+.01]],.04));
+      S.add('rear','glass',round([[-w(bf)+.04,form.top(bf)+.02],[w(bf)-.04,form.top(bf)+.02],[w(bh)-.04,form.top(bh)-.02],[-w(bh)+.04,form.top(bh)-.02]],.04));
+    }
+  }
+  const x0=half*(tall?.76:.5);
+  S.add('rear','lamp',round([[x0,t0],[half*1.03,t0],[half*1.03,t1],[x0+(tall?.02:.05),t1]],.02));
+  S.add('rear','amber',rect(Math.max(x0+.03,half*.8),lerp(t0,t1,.12),half*.95,lerp(t0,t1,.32),.01));
+  S.add('rear','bright',rect(x0+.03,lerp(t0,t1,tall?.42:.14),tall?half*.94:half*.72,lerp(t0,t1,tall?.6:.42),.01));
+  if (spec.bus) {
+    S.add('rear','trim',trap(half*.8,.55,half*.8,1.3,.04));
+    S.add('rear','glass',trap(half*.75,1.75,half*.72,2.5,.08));
+    return;
+  }
+  const py=spec.bed?t0-.3:spec.panel?clear+.45:Math.max(clear+.32,tall?t0-.16:t0-.15);
+  S.add('rear','trim',rect(-.2,py-.015,.2,py+.13,.02));
+  S.add('rear','trim',trap(half*1.05,clear-.2,half*1.05,clear+(spec.cladding?.16:.1),.02));
+  if (!tall) S.add('rear','seamA',round([[-half*.72,clear+.36],[half*.72,clear+.36],[half*.76,1.6],[-half*.76,1.6]],.06));
+  else if (spec.panel) {
+    S.add('rear','seamA',rect(0,clear+.2,half*.88,spec.height-.16,.06));
+    S.add('rear','trim',rect(.1,1.3,half*.72,1.86,.06));S.add('rear','glass',rect(.12,1.32,half*.7,1.84,.05));
+    S.add('rear','bright',[[.02,1.02],[.05,1.02],[.05,1.2],[.02,1.2]]);
+  } else if (spec.bed) S.add('rear','seamA',trap(half*.8,t0-.14,half*.82,spec.height,.04));
+  else S.add('rear','seamA',trap(half*.78,clear+.3,half*.74,spec.height-.06,.06));
+  void rear;
+}
+
+/** {data, layout} for a kind of vehicle. */
+export function skinOf(type) {
+  const spec=SPECS[type],form=formOf(spec),S=createSkin(spec);
+  if (spec.trailer) return S;
+  sides(S,spec,form);above(S,spec,form);face(S,spec,form);tail(S,spec,form);
+  return S;
+}
+
+/** For previews without the vehicle shader: the skin read at each vertex into its colour (coarse, but windows and lamps show). */
+export function bakeSkin(shell,type) {
+  const {data}=skinOf(type),n=SIZE*SIZE*4,col={glass:[.012,.016,.02],trim:[.016,.016,.017],lamp:[.6,.6,.62],red:[.3,.008,.01],amber:[.62,.2,.02],bright:[.62,.64,.66]};
+  for (let v=0;v<shell.count;v++) {
+    const u=shell.u[v*2],w=shell.u[v*2+1];
+    if (!(u>=0)) continue;
+    const o=(Math.min(SIZE-1,Math.floor(w*SIZE))*SIZE+Math.min(SIZE-1,Math.floor(u*SIZE)))*4,at=(k)=>data[(k>3?n:0)+o+(k&3)]>128;
+    const c=at(CH.lamp)?at(CH.amber)?col.amber:shell.p[v*3+2]>0?col.lamp:col.red:at(CH.glass)?col.glass:at(CH.trim)?col.trim:at(CH.bright)?col.bright:null;
+    if (c) shell.c.splice(v*4,4,c[0],c[1],c[2],0);
+  }
+  return shell;
+}

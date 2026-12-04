@@ -25,6 +25,8 @@ import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
 import {massParts} from './masses.js';
 import {markStorage,mobileStyle,overWater} from './special.js';
+import {planSkyways} from './skyways.js';
+import {tradeOf,TRADE_KINDS} from './trades.js';
 
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
@@ -129,6 +131,7 @@ const cache=new WeakMap();
 export function planBuildings(tile) {
   if (tile.buildingPlan) return tile.buildingPlan;
   if (cache.has(tile)) return cache.get(tile);
+  planSkyways(tile);
   const gone=settleFootprints(tile),ctx=createContext(tile),owned=new Set(tile.vectors.buildings.map(key)),absent=new Set(tile.lidar?.stats?.absentBuildings ?? []);
   planLandmarks(tile);
   // Stands, and buildings that start above the ground, are drawn by the parts kit whether or not anyone drew them as parts.
@@ -273,7 +276,27 @@ function markMobileHomes(records) {
   }
 }
 
-function eraOf(f) {
+/** A home on the shore of open water (not a pool or a ditch): within 70 m of a lake or river big enough to see across. */
+function shoreOf(f,water=[]) {
+  for (const w of water) {
+    if (!w.outer || w.box[0]>f.x+70 || w.box[2]<f.x-70 || w.box[1]>f.z+70 || w.box[3]<f.z-70) continue;
+    if ((w.box[2]-w.box[0])*(w.box[3]-w.box[1])<12000) continue;
+    if (inside(f.x,f.z,w.outer) || edgeDistance(f.x,f.z,w.outer)<70) return true;
+  }
+  return false;
+}
+/** When it was built: the census says for its neighbourhood; a house far larger than the houses around it replaced one of theirs. */
+export function builtOf(f,housing,ctx=null) {
+  const g=housing?.at(f.x,f.z);
+  if (!g) return null;
+  // The street's usual house, over 90 m: two or three neighbours are too few, a second rebuild among them would hide the first.
+  const around=ctx?[...ctx.nearBuildings(f.x,f.z,90)].filter(b=>b.area>60 && b.area<600 && Math.hypot((b.box[0]+b.box[2])/2-f.x,(b.box[1]+b.box[3])/2-f.z)<90).map(b=>b.area).sort((a,b)=>a-b):[];
+  const usual=around.length>=6?around[around.length>>1]:f.near.medianArea;
+  const replaced=f.area>300 && usual>60 && f.area>usual*1.55;
+  return {year:replaced?Math.max(g.year+25,2004):g.year,state:g.state,replaced};
+}
+function eraOf(f,built) {
+  if (built) return built.year<1946?'old':built.year<1980?'mid':'new';
   const m=f.near.medianArea || f.area;
   if (f.dense && m<150) return 'old';
   if (m>210) return 'new';
@@ -293,15 +316,17 @@ function modelIndex(r,records) {
 }
 
 function planOne(r,tile,ctx,records,owned) {
-  const {b,f,roads,aisles,kind,reg,obs,skew}=r,random=rng((f.seed^0x51ab)>>>0);
+  const {b,f,roads,aisles,kind,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
   const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(kind));
   const seenSide=streetSide(kind,reg,reg.box,roads,lots),score=seenSide.score,side=r.front ?? seenSide.side;
+  const obs=mainEave(streetGrade(r.obs,reg,side,tile,kind),f,kind);
+  if (obs!==r.obs) f.seen={...f.seen,eave:obs.eave,ridge:obs.ridge};
   const lift=floorLift(isSlab(tile.region) && kind!=='rowhouse');
-  const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),era=eraOf(f),district=districtStyle(f.x,f.z,tile.region,era,sizeClass(f.area));
+  const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),built=builtOf(f,tile.housing,ctx),era=eraOf(f,built),district=districtStyle(f.x,f.z,tile.region,era,sizeClass(f.area),built);
   const mine=owned.has(key(b));
   const seen=mine?roofSample(tile,reg.ring,(x,z)=>inside(x,z,reg.ring) && edgeDistance(x,z,reg.ring)>.5,b.box):null;
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
-    random,seen,obs,era,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
+    random,seen,obs,era,built,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
   const own=r.face?.sides[side];
   // In dry country a yard is bare too: only a row, or a wall close to the curb, is taken to stand on a walk.
   if (r.zero && own?.street && !['house','mobilehome','garage','shed','barn','tank','canopy'].includes(kind) && (!tile.region.arid || r.face.run>1 || own.street.d<13)) p.apron=[apronOf(p,side,own.street.d),...r.face.sides.flatMap((s,i)=>i!==side && s.street?.weight>.5 && s.street.d<22 && s.green<.4 && s.party<s.len*.4?[apronOf(p,i,s.street.d)]:[])];
@@ -317,6 +342,7 @@ function planOne(r,tile,ctx,records,owned) {
   p.flat=kind==='house' && (obs?.good?obs.flat && (district.group==='desert' || district.group==='california' || b.area>150 || f.dense):random()<district.flat);
   // A roof on posts is a fuel canopy where a station is recorded, or where nothing is recorded and it has the shape of one.
   p.fuel=kind==='canopy' && !r.slips && b.kind!=='carport' && (p.biz?.fuel || !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-f.x,q.z-f.z)<70) && b.area>110 && f.wid>8 && f.near.gap>2.5 && f.len/f.wid<4 && Boolean(f.zone.commercial || f.zone.retail || f.lot.parking>.1));
+  p.shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water);
   Object.assign(p,finishOf(p));
   if (p.brand) brandFinish(p);
   if (['house','mobilehome','rowhouse','townhouse','tripledecker'].includes(kind)) {
@@ -345,7 +371,33 @@ function planOne(r,tile,ctx,records,owned) {
   p.door=doorOf(p);p.garage=garageOf(p);
   p.number=addressOf(p,tile);
   p.driveThrough=driveSide(p);
+  if (TRADE_KINDS.has(kind) && !p.parts) p.trade=tradeOf(p);
   return p;
+}
+
+/**
+ * A house on a slope is measured from the ground under its middle; it is lived in from the street. Where the street side stands
+ * higher, the storeys and the floor count from there, and the lower storey shows only where the ground falls away (a walkout).
+ */
+export function streetGrade(obs,reg,side,tile,kind) {
+  if (!obs?.good || obs.flat || !tile.rawHeight || !['house','townhouse','rowhouse','tripledecker'].includes(kind)) return obs;
+  const [u0,v0,u1,v1]=reg.box,[nu,nv]=SIDE[side],cu=(u0+u1)/2+nu*((u1-u0)/2+1.6),cv=(v0+v1)/2+nv*((v1-v0)/2+1.6);
+  const along=[nv*(u1-u0)/2,nu*(v1-v0)/2],g=[-.3,0,.3].map(k=>tile.rawHeight(...reg.frame.world(cu+along[0]*k,cv+along[1]*k))).sort((a,b)=>a-b)[1];
+  const d=Math.min(3.2,g-obs.ground);
+  if (!(d>.6) || obs.eave-d<2.3) return obs;
+  return {...obs,ground:obs.ground+d,eave:obs.eave-d,ridge:obs.ridge-d,p95:obs.p95-d,planes:obs.planes.map(q=>({...q,c:q.c-d})),street:d};
+}
+
+/**
+ * The lowest eave the survey finds is often a garage's or a porch's. The main roof is its largest planes: their lower edges are
+ * its eave. Where that stands well above the lowest eave, the house is that tall.
+ */
+export function mainEave(obs,f,kind) {
+  if (!obs?.good || obs.flat || !['house','townhouse'].includes(kind)) return obs;
+  const big=obs.planes.filter(q=>q.pitch>9 && q.area>f.area*.18).sort((a,b)=>b.area-a.area).slice(0,2);
+  if (!big.length) return obs;
+  const edge=big.map(q=>Math.min(...q.poly.map(([u,v])=>q.a*u+q.b*v+q.c))).reduce((a,b)=>a+b,0)/big.length,eave=Math.min(obs.ridge-.8,edge);
+  return eave>obs.eave+.7?{...obs,eave,low:obs.eave}:obs;
 }
 
 function worldAnchor(p,a) {

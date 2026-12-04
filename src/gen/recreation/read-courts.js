@@ -147,8 +147,19 @@ export function readCourts(tile,pitches) {
     const inside=(u,v,m)=>pad.courts.some(c=>{const [x,z]=pad.frame.at(u,v),[a,b]=c.frame.local(x,z);return Math.abs(a)<c.frame.hu+m && Math.abs(b)<c.frame.hv+m;});
     const look=tile.imagery && patch(tile,pad.frame,pad.frame.hu,pad.frame.hv,.5);
     if (look) {
-      pad.inner=look.tone((u,v)=>inside(u,v,-1.2));
-      pad.outer=look.tone((u,v)=>!inside(u,v,.9) && Math.abs(u)<pad.frame.hu-.6 && Math.abs(v)<pad.frame.hv-.6);
+      // Leaves over a court and their shade are not its paint.
+      const lit=look.tone(()=>true)?.l ?? 0,clean=test=>look.tone((u,v,o)=>test(u,v) && look.ndvi[o]<.12 && look.lum[o]>lit*.72);
+      pad.inner=clean((u,v)=>inside(u,v,-1.2)) ?? look.tone((u,v)=>inside(u,v,-1.2));
+      pad.outer=clean((u,v)=>!inside(u,v,.9) && Math.abs(u)<pad.frame.hu-.6 && Math.abs(v)<pad.frame.hv-.6) ?? look.tone((u,v)=>!inside(u,v,.9) && Math.abs(u)<pad.frame.hu-.6 && Math.abs(v)<pad.frame.hv-.6);
+      // A basketball court is often painted in three: the keys and the three-point areas apart from the middle.
+      if (pad.sport==='basketball') {
+        const zone=(u,v,want)=>pad.courts.some(c=>{const [x,z]=pad.frame.at(u,v),[a,b]=c.frame.local(x,z),three=6.02*Math.min(1,(c.frame.hv-.5)/6.5);
+          if (Math.abs(a)>c.frame.hu-.4 || Math.abs(b)>c.frame.hv-.4) return false;
+          const rim=Math.sign(a || 1)*(c.frame.hu-1.6),inArc=Math.hypot(a-rim,b)<three-.5 || Math.abs(a)>Math.abs(rim) && Math.abs(b)<three-.5;
+          return want?inArc && !(c.half && a<0):!inArc && Math.abs(a)<Math.abs(rim)-three-.8+c.frame.hu*.1+(c.half?99:0);});
+        const keys=clean((u,v)=>zone(u,v,true)),mid=clean((u,v)=>zone(u,v,false));
+        if (keys && mid && contrast(keys,mid)>18 && keys.cls!==mid.cls) {pad.keys=keys;pad.inner=mid;}
+      }
       // One paint unless the difference is clear.
       if (pad.sport==='basketball' && ((pad.outer?.ndvi ?? 1)>.08 || /tan|brown|yellow|orange/.test(pad.outer.cls))) pad.outer=null;
       pad.plain=!pad.outer || contrast(pad.inner,pad.outer)<11 || pad.inner.cls===pad.outer.cls && Math.abs(pad.inner.l-pad.outer.l)<16;
@@ -170,7 +181,7 @@ export function readCourts(tile,pitches) {
     const lead=kin.slice().sort((a,b)=>b.frame.hu*b.frame.hv-a.frame.hu*a.frame.hv || (a.id<b.id?-1:1))[0];
     if (lead!==pad) pad.lead=lead;
   }
-  for (const pad of done) if (pad.lead) {const {inner,outer,plain,fenceColour}=pad.lead;Object.assign(pad,{inner,outer,plain,fenceColour});}
+  for (const pad of done) if (pad.lead) {const {inner,outer,plain,fenceColour,keys}=pad.lead;Object.assign(pad,{inner,outer,plain,fenceColour,keys:pad.sport==='basketball'?keys:undefined});}
   for (const pad of done) decide(tile,'court',pad.id,[pad.sport,pad.courts.length,pad.plain?'one':'two',pad.outer?.cls,pad.inner?.cls,pad.fenceColour].join());
   return done;
 }

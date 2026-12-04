@@ -53,7 +53,11 @@ test('a bed keeps a straight edge at any angle, and paving its distance',()=>{
 
 test('rings suit the place',()=>{
   const t={x:1,z:2,height:12,radius:4,form:'oak'},at=o=>ringOf(t,{managed:true,commercial:false,cramped:false,wood:false,arid:false,conifer:false,...o});
-  assert.equal(at({commercial:true}).kind,'mulch');
+  // Young trees in lots and islands stand in mulch; most lawn trees in turf.
+  const young=[0,1,2,3,4,5,6,7,8,9].map(i=>ringOf({...t,x:i*7.3,radius:2},{managed:false,commercial:true}).kind);
+  assert.ok(young.filter(k=>k==='mulch').length>=6);
+  const lawn=Array.from({length:40},(_,i)=>ringOf({...t,x:i*7.3,z:i*3.1},{managed:true}).kind);
+  assert.ok(lawn.filter(k=>k==='mulch').length<=10 && lawn.filter(k=>k==='grass').length>=24);
   assert.equal(at({wood:true}).kind,'litter');
   assert.equal(at({wood:true,conifer:true}).kind,'needles');
   assert.equal(at({arid:true}).kind,'dirt');

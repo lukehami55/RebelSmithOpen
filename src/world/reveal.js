@@ -46,6 +46,15 @@ export class Reveal {
     this.world.castersDirty=true;
     if (this.world.distant) this.world.distant.dirty=true; // the far ground gives way in the same frame
   }
+  /** Stands but is not drawn: the far country takes its place again. */
+  hide(tile) {
+    if (this.staging?.tile===tile) {this.restore(this.staging);this.staging=null;}
+    tile.shown=false;
+    tile.group.visible=false;
+    this.world.instancer?.remove(tile.key);
+    this.world.castersDirty=true;
+    if (this.world.distant) this.world.distant.dirty=true;
+  }
   restore(s) {
     for (const mesh of s.sent.splice(0)) {mesh.visible=false;mesh.frustumCulled=true;mesh.geometry.setDrawRange(0,Infinity);}
   }

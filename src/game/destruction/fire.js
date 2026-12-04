@@ -4,6 +4,7 @@ import {fuelOf,heatOn,kindling,soak,strength} from '../../world/fire-rules.js';
 import {MATTER} from '../../world/matter.js';
 import {keyOf} from '../../world/destruction.js';
 import {clamp} from '../core/math.js';
+import {env} from '../../render/environment.js';
 
 const GRASS=1.7;
 
@@ -17,6 +18,9 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
   const wind=()=>effects.particles.wind;
   const wetAt=(x,y,z)=>{const w=world.waterAt?.(x,z);return Boolean(w && y<w.y+.12);};
   const count=type=>fires.reduce((s,f)=>s+(f.type===type?1:0),0);
+  // The season: snow and melt wet what stands outside; a dormant summer or autumn dries grass and leaves.
+  const season=()=>({wet:clamp((env.uSnow?.value ?? 0)*1.6+(env.uWet?.value ?? 0)*.8,0,1),dry:clamp((env.uAutumn?.value ?? 0)*(1-(env.uSnow?.value ?? 0)),0,1),leaf:env.uLeaf?.value ?? 1});
+  const outside=q=>q.type==='tree' || q.type==='shrub' || q.type==='grass' || q.type==='panel' || q.type==='node';
 
   const crowns=[];
   /** A crown reaches further than its trunk, above the lowest limbs. */
@@ -27,11 +31,11 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
   }
   // --- what could burn here -----------------------------------------------------------
   function candidates(x,z,reach,high=null) {
-    const out=[];
+    const out=[],sky=season();
     for (const c of world.colliders(x,z,reach+2.5) ?? []) {
       if (c.gone || c.kind==='car' || c.kind==='rubble') continue;
       const kind=c.kind ?? 'building';
-      if (kind==='tree') {if (!done.has(keyOf(c))) out.push({id:keyOf(c),type:'tree',c,x:c.x,y:high===null?c.y0+1.4:clamp(high,c.y0+1,c.y1),z:c.z,r:crownOf(c,high),size:Math.min(3.2,1.1+c.r*4),burn:.62,fuel:34+c.r*40});continue;}
+      if (kind==='tree') {if (!done.has(keyOf(c))) out.push({id:keyOf(c),type:'tree',c,x:c.x,y:high===null?c.y0+1.4:clamp(high,c.y0+1,c.y1),z:c.z,r:crownOf(c,high),size:Math.min(3.2,1.1+c.r*4),burn:.5+.12*sky.leaf+.14*sky.dry,fuel:(30+c.r*40)*(.7+.3*sky.leaf)});continue;}
       if (kind==='building') {
         const b=hooks.buildingOf(c);
         if (!b || b.gone || done.has(b.id) || !/wood/.test(b.material) && !(b.material==='brick' && b.area<500)) continue;
@@ -58,7 +62,7 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
     }
     for (const s of hooks.shrubs(x,z,reach)) {
       const id=`s:${s.x.toFixed(1)},${s.z.toFixed(1)}`;
-      if (!done.has(id) && s.height>.3) out.push({id,type:'shrub',shrub:s,x:s.x,y:s.y+.15,z:s.z,r:s.radius*.6,size:Math.max(.5,s.radius*1.3),burn:.6,fuel:9+s.height*7});
+      if (!done.has(id) && s.height>.3) out.push({id,type:'shrub',shrub:s,x:s.x,y:s.y+.15,z:s.z,r:s.radius*.6,size:Math.max(.5,s.radius*1.3),burn:.5+.25*sky.dry,fuel:9+s.height*7});
     }
     for (const v of hooks.vehicles(x,z,reach)) out.push({id:v,type:'vehicle',v,x:v.x,y:v.y+.5,z:v.z,r:1,size:2,burn:.35,fuel:40});
     // Dry grass: the lattice cells round about, sparse.
@@ -66,7 +70,7 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
       const a=R()*6.283,d=reach*.35*(.5+R()*.5),i=Math.round((x+Math.cos(a)*d)/GRASS),j=Math.round((z+Math.sin(a)*d)/GRASS),id=`g:${i},${j}`;
       if (done.has(id)) continue;
       const gx=i*GRASS,gz=j*GRASS,g=world.groundAt(gx,gz);
-      if (g && /^(ground|grass)$/.test(g.surface) && !wetAt(gx,g.y,gz)) out.push({id,type:'grass',x:gx,y:g.y,z:gz,r:.3,size:.8,length:1.9,width:1.5,burn:.36,fuel:r(8,14),low:true});
+      if (g && /^(ground|grass)$/.test(g.surface) && !wetAt(gx,g.y,gz) && sky.wet<.6) out.push({id,type:'grass',x:gx,y:g.y,z:gz,r:.3,size:.8,length:1.9,width:1.5,burn:.3+.35*sky.dry,fuel:r(8,14),low:true});
     }
     return out;
   }
@@ -114,7 +118,7 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
   }
   let beat=0;
   function spread(f) {
-    const w=wind(),reach=2.2+f.size*1.4,src={x:f.x,y:f.y,z:f.z,size:f.size,k:f.k};
+    const wet=season().wet,w=wind(),reach=2.2+f.size*1.4,src={x:f.x,y:f.y,z:f.z,size:f.size,k:f.k};
     for (const q of candidates(f.x+w.x*.25,f.z+w.z*.25,reach,f.y+f.size*.5)) {
       if (q.id===f.id || fires.some(o=>o.id===q.id)) continue;
       // The same house: fire runs along its wall by itself.
@@ -122,7 +126,7 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
       if (gain<=.01) continue;
       const old=heats.get(q.id),h=soak(old?.h ?? 0,gain,old?Math.min(3,clock-old.t):.8);
       heats.set(q.id,{h,t:clock});
-      if (h>kindling(q.burn)*(.8+.4*R())) light(q,{by:f});
+      if (h>kindling(q.burn,outside(q)?wet:0)*(.8+.4*R())) light(q,{by:f});
     }
     for (const n of hooks.nodes(f.x,f.z,.6+f.size*.4)) if (MATTER[n.rule.matter].burn<=0) hooks.sooted(n);
     if (heats.size>400) for (const [k,v] of heats) if (clock-v.t>20) heats.delete(k);
@@ -203,7 +207,7 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
     fires,ignite,light,bed,update,candidates,
     get burning() {return fires.reduce((s,f)=>s+(f.ended?0:1),0);},
     /** A building falls: its fires go down with it. rest(x,z): the top of what it leaves. */
-    fallWith(b,rest) {for (const f of fires) if (f.b===b) drop(f,rest,q=>Math.max(q.t+18+R()*22,Math.min(q.fuel,q.t+60)));},
+    fallWith(b,rest,test=null) {for (const f of fires) if (f.b===b && (!test || test(f))) drop(f,rest,q=>Math.max(q.t+18+R()*22,Math.min(q.fuel,q.t+60)));},
     dropFor(test) {for (let i=fires.length-1;i>=0;i--) if (test(fires[i])) {fires[i].dropped=true;fires.splice(i,1);}},
     reset() {fires.length=0;heats.clear();done.clear();},
   };

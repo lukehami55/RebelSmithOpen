@@ -6,7 +6,8 @@ import {generateVegetation} from '../src/gen/vegetation/index.js';
 
 const q=(list,f)=>list.length?list.toSorted((a,b)=>a-b)[Math.min(list.length-1,Math.floor(list.length*f))]:NaN;
 const groups=new Map();
-for (const stem of dumped(process.argv[2] ?? '')) {
+const DIR=process.env.DUMP ?? 'work/plants/dump';
+for (const stem of dumped(process.argv[2] ?? '',DIR)) {
   const name=stem.replace(/_-?\d+_-?\d+$/,'');
   if (!groups.has(name)) groups.set(name,[]);
   groups.get(name).push(stem);
@@ -17,7 +18,7 @@ for (const [name,stems] of groups) {
   let hit=0,truth=0,match=0,seen=0,both=0,either=0,covered=0,photoCovered=0,cells=0,made=0,bad=0,ms=0;
   const hl=[],hp=[],hm=[],why={};let inMask=0,found=0,inDisc=0,wrong=0,discArea=0,maskArea=0;
   for (const stem of stems) {
-    const tile=loadTile(stem),lidar=tile.lidar?.canopies ?? [];
+    const tile=loadTile(stem,DIR),lidar=tile.lidar?.canopies ?? [];
     const photo=readVegetation({...tile,lidar:null});
     const inside=c=>c.x>=tile.bounds[0] && c.x<tile.bounds[2] && c.z>=tile.bounds[1] && c.z<tile.bounds[3];
     const list=photo.crowns.filter(inside);

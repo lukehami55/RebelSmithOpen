@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHeap} from './heap.js';
+
+test('rubble is solid only once it has landed, and only on the land it fell on',()=>{
+  const h=createHeap();
+  h.add(5,5,2,null,3,10);
+  assert.ok(h.depth(5,5)>.05,'planned at once');
+  assert.equal(h.firm(5,5,10),0,'not yet stood on');
+  h.update(2.9);
+  assert.equal(h.firm(5,5,10),0);
+  h.update(3.1);
+  assert.ok(h.firm(5,5,10)>.05,'landed');
+  assert.equal(h.firm(5,5,4),0,'not on a floor far below it');
+  h.lay(0,0,4,4,()=>1.2,5,10);
+  assert.equal(h.firm(2,2,10),0);
+  h.update(6);
+  assert.ok(Math.abs(h.firm(2,2,10)-1.2)<.05);
+});
+test('what is pushed off the heap leaves it lower',()=>{
+  const h=createHeap();
+  h.add(1,1,1);
+  const before=h.firm(1.25,1.25);
+  h.take(1.25,1.25,.05);
+  assert.ok(h.firm(1.25,1.25)<before);
+});

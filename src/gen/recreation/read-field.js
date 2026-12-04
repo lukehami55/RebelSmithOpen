@@ -28,7 +28,7 @@ export function guessField(tile,p,f) {
   return 'soccer';
 }
 /** A gridiron shows a line every 4.57 m across its length. */
-function yardLines(tile,f) {
+export function yardLines(tile,f) {
   const p=patch(tile,f.shift(0,0,50,16),50,16,.5);
   if (!p) return false;
   const {cols,rows,lum}=p,row=new Float32Array(cols);

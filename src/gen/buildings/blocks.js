@@ -12,6 +12,7 @@ import {roofPieces} from '../rooftop/plan-roof.js';
 import {coveredByRoofPiece} from './flat.js';
 import {hydrate} from './plan.js';
 import {buildParts} from './parts.js';
+import {buildTrade} from './trades.js';
 import {buildSlips,carport} from './special.js';
 import {buildWarehouse,buildCivic,buildChurch,buildBarn,buildCanopy,buildTank,buildOutbuilding} from './civic.js';
 
@@ -57,6 +58,7 @@ export function buildBlock(sink,recipe,tile,ctx,plan) {
     return;
   }
   if (p.parts) return buildParts(sink,p,tile,ctx);
+  if (p.trade && buildTrade(sink,p,tile,ctx)!==false) return;
   switch (p.kind) {
     case 'mobilehome': if (p.design) buildHouse(sink,p,tile,ctx);else buildRingHouse(sink,p,tile,ctx,'poly');return carport(sink,p,tile,ctx);
     case 'house': return p.design?buildHouse(sink,p,tile,ctx):buildRingHouse(sink,p,tile,ctx,p.flat?'flat':'poly');
@@ -71,7 +73,7 @@ export function buildBlock(sink,recipe,tile,ctx,plan) {
     case 'school': case 'civic': return buildCivic(sink,p,tile,ctx);
     case 'church': return buildChurch(sink,p,tile,ctx);
     case 'barn': return buildBarn(sink,p,tile);
-    case 'canopy': return p.slips?buildSlips(sink,p,tile):buildCanopy(sink,p,tile);
+    case 'canopy': return p.slips?buildSlips(sink,p,tile):buildCanopy(sink,p,tile,plan);
     case 'tank': return buildTank(sink,p,tile);
     case 'garage': case 'shed': case 'strip-garage': return buildOutbuilding(sink,p,tile)===false?buildRingHouse(sink,p,tile,ctx,'poly'):undefined;
     default: return buildRetail(sink,p,tile,ctx);

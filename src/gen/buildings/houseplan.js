@@ -135,6 +135,11 @@ export function designHouse(o) {
   const ov=district.over,rake=hipped?ov:Math.min(ov,.32);
   const solids=[finish(solid({rect:m.slice(),rot:wings[0].rot,eave,slope,axis,type:'gable',hip:hipped?[true,true]:[false,false],hipped,storeys,main:true}))];
   function finish(s) {
+    // A ridge end that meets its other half (joins) is a plain end: no hip, no overhang.
+    if (s.joins?.length && s.type==='gable' && s.hip) {
+      const ends=s.axis==='u'?[2,0]:[3,1],hip=s.hip.map((h,k)=>h && !s.joins.includes(ends[k]));
+      s={...s,hip,hipped:hip[0] || hip[1]};
+    }
     // Overhangs follow the piece: eaves overhang more than rakes; ends buried in a parent have none.
     const r=s.hipped?ov:Math.min(ov,.32),over=s.type==='shed'?[ov,ov,ov,ov]:s.type==='flat'?[.2,.2,.2,.2]:s.axis==='u'?[r,ov,r,ov]:[ov,r,ov,r];
     if (s.type!=='shed' && s.hip) {
@@ -142,6 +147,7 @@ export function designHouse(o) {
       if (s.hip[0]) over[a]=ov;if (s.hip[1]) over[b]=ov;
     }
     if (s.buried!==undefined && s.buried!==null) over[s.buried]=0;
+    for (const j of s.joins ?? []) over[j]=0;
     if (s.type==='shed' && s.buried!==undefined && s.buried!==null) for (const q of [(s.buried+1)%4,(s.buried+3)%4]) over[q]=Math.min(.25,ov);
     return solid({...s,over});
   }

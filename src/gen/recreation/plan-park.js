@@ -3,6 +3,8 @@ import {hashPoint,hashString,rng} from '../../core/rng.js';
 import {samples,lengthOf} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {areaOf,boxesOverlap,depthInside,insideShape,lineDistance,makeFrame,yawX,yawZ} from './geometry.js';
+import {findRoofs} from './read-roofs.js';
+import {schemeSlot} from './read-play-pieces.js';
 
 const PARK=/^(park|recreation_ground|garden|village_green)$/;
 
@@ -60,11 +62,23 @@ export function planParks(tile,{open,taken,playgrounds}) {
     const random=rng(hashPoint(g.frame.x,g.frame.z,81)),reach=Math.max(g.frame.hu,g.frame.hv),park=inPark(g.frame.x,g.frame.z),big=park && areaOf(park)>15000;
     const ring=(min,max,tries,use)=>{for (let k=0;k<tries;k++) {const a=random()*Math.PI*2,r=reach+min+random()*(max-min);if (use(g.frame.x+Math.cos(a)*r,g.frame.z+Math.sin(a)*r,a)) return true;}return false;};
     const axis=yawX(g.frame.ux,g.frame.uz);
-    if (big && random()<.55 && !tile.streetPlan?.shade.some(q=>Math.hypot(q.x-g.frame.x,q.z-g.frame.z)<reach+25)) ring(9,24,26,(x,z)=>depthInside(x,z,park)>8 && stand('site.shelter',x,z,axis,4.4,3.4,{variant:[0,1,4,9][Math.floor(random()*4)],h:2.6,open:true}) && [-1.9,1.9].every(u=>{const p=makeFrame(x,z,g.frame.ux,g.frame.uz).at(u,0);pieces.push({kind:'site.picnicTable',x:p[0],z:p[1],yaw:axis+Math.PI/2,dy:.07,variant:9,box:[.9,.75],h:.75});return true;}));
+    // Shelters are read from the picture (below); only where there is no picture is one supposed.
+    if (!tile.imagery && big && random()<.55 && !tile.streetPlan?.shade.some(q=>Math.hypot(q.x-g.frame.x,q.z-g.frame.z)<reach+25)) ring(9,24,26,(x,z)=>depthInside(x,z,park)>8 && stand('site.shelter',x,z,axis,4.4,3.4,{variant:[0,1,4,9][Math.floor(random()*4)],h:2.6,open:true}) && [-1.9,1.9].every(u=>{const p=makeFrame(x,z,g.frame.ux,g.frame.uz).at(u,0);pieces.push({kind:'site.picnicTable',x:p[0],z:p[1],yaw:axis+Math.PI/2,dy:.07,variant:9,box:[.9,.75],h:.75});return true;}));
     for (let k=0;k<(big?3:1);k++) ring(4,15,16,(x,z)=>(!park || depthInside(x,z,park)>3) && stand('site.picnicTable',x,z,axis+(random()-.5)*.5,1,.9,{variant:8+Math.floor(random()*3),h:.75}) && (random()<.4?stand('site.grill',x+2.2,z+.6,axis,.3,.3,{h:1}):true));
     ring(1.6,3.5,24,(x,z,a)=>stand('play.ruleSign',x,z,yawZ(Math.cos(a),Math.sin(a)),.5,.1,{variant:g.scheme,h:1.7}));
     if (random()<.5) ring(2,6,18,(x,z)=>stand('site.bikeRack',x,z,axis,1.6,.5,{variant:11}));
     ring(1.5,5,20,(x,z)=>stand('site.bin',x,z,axis,.3,.3,{variant:9}));
+  }
+  // Roofs the picture shows: a gable shelter or a cloth canopy at the size and colour seen.
+  for (const r of findRoofs(tile)) {
+    if (!own(r.x,r.z) || !free({x:r.x,z:r.z,ux:r.ux,uz:r.uz,hu:r.long/2,hv:r.short/2})) continue;
+    used.push({x:r.x,z:r.z,ux:r.ux,uz:r.uz,hu:r.long/2,hv:r.short/2});
+    const variant=schemeSlot(r.cls==='dark' || r.cls==='black'?'grey':r.cls,3,r.cloth?6:9),yaw=yawX(r.ux,r.uz);
+    if (r.cloth) pieces.push({kind:'site.canopy',x:r.x,z:r.z,yaw,sx:r.long/4.4,sz:r.short/4.4,variant,box:[r.long/2,r.short/2],h:3.4,open:true,colliderRing:null});
+    else {
+      pieces.push({kind:'site.shelter',x:r.x,z:r.z,yaw,sx:r.long/8.4,sz:r.short/6.4,variant,box:[r.long/2,r.short/2],h:2.6,open:true});
+      if (r.long>5.5) for (const u of [-.22,.22]) {const p=makeFrame(r.x,r.z,r.ux,r.uz).at(u*r.long,0);pieces.push({kind:'site.picnicTable',x:p[0],z:p[1],yaw:yaw+Math.PI/2,dy:.07,variant:9,box:[.9,.75],h:.75});}
+    }
   }
   return {kind:'park',id:`park ${tile.key}`,regions:[],paint:[],pieces,fences:[]};
 }

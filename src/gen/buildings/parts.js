@@ -14,6 +14,7 @@ import {pane,OPEN} from './openings.js';
 import {polygon,post} from './mesh.js';
 import {FADE} from './shell.js';
 import {lettering,ownName} from './signs.js';
+import {nameBoard} from './civic.js';
 import {towerFinish} from './finishes.js';
 import {roofSample,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
 import {WALLS} from './palette.js';
@@ -367,9 +368,13 @@ function nameOver(sink,p,list,walls,doors,floor) {
   if (!name || p.parts.style==='church' || p.parts.masses) return;
   for (const [w,ds] of doors) {
     const s=list[w.solid],d=ds.find(q=>q.main);
-    if (w.sign) {lettering(sink,w.edge.F,w.sign.s,w.sign.y+w.sign.h*.12,w.sign.h*.75,name,[.13,.12,.11],w.sign.w,w.sign.o,.1);return;}
+    if (w.sign) {
+      // Carved along the frieze, on a smooth run of it.
+      const q=w.sign;
+      lettering(sink,w.edge.F,q.s,q.y+q.h*.12,q.h*.75,name,[.13,.12,.11],q.w,q.o,.1);return;
+    }
     if (!d || w.edge.len<8 || s.y1-d.y-d.h<1.6) continue;
-    lettering(sink,w.edge.F,d.s,floor+d.y+d.h+.75,.5,name,[.12,.11,.1],Math.min(w.edge.len*.6,14),.4);
+    nameBoard(sink,w.edge,{s:d.s,w:Math.max(3,d.w*1.8),y:floor+d.y+d.h+.38,o:1.9},name,[.08,.08,.085],.45);
     return;
   }
 }

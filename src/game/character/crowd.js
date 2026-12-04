@@ -16,8 +16,22 @@ export const clipRow=(clip,t)=>{ // two rows and a blend for phase t 0..1
   return [ROWS[clip]+i,ROWS[clip]+(clip==='fall'?Math.min(n-1,i+1):(i+1)%n),f-i];
 };
 
+/** How far the ground passes under a planted foot in one cycle of a clip: play it at speed/stride and nothing slides. */
+export const STRIDE={walk:strideOf(1.35),run:strideOf(5)};
+function measure(poser,clip,speed) {
+  const n=64,f=['footL','footR'].map(k=>poser.index.get(k)),feet=[];
+  for (let i=0;i<n;i++) {poser.locomotion({speed,phase:i/n,sway:0});feet.push(f.map(b=>poser.wp[b].clone()));}
+  let travel=0,count=0;
+  for (let i=0;i<n;i++) {
+    const a=feet[i],b=feet[(i+1)%n],low=a[0].y<a[1].y?0:1;
+    if (b[low].y>Math.min(...feet.map(q=>q[low].y))+.02) continue;
+    travel+=(a[low].z-b[low].z)*n;count++;
+  }
+  if (count>4 && travel/count>.3) STRIDE[clip]=travel/count;
+}
 function bake(bones) {
   const poser=new Poser(bones),w=bones.length*3,data=new Float32Array(w*total*4),m=new THREE.Matrix4(),t=new THREE.Matrix4();
+  measure(poser,'walk',1.35);measure(poser,'run',5);
   for (const [clip,[n,seconds]] of Object.entries(CLIPS)) for (let f=0;f<n;f++) {
     const u=f/n;
     if (clip==='idle') poser.locomotion({speed:0,sway:u*Math.PI*2/1.7});

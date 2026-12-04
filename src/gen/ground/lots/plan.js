@@ -12,6 +12,7 @@ import {readEvidence} from '../evidence.js';
 import {dressForecourt,dressLane,planService} from './service.js';
 import {planExits,planFireLanes} from './marks.js';
 import {extendRows,pairRows} from './lay.js';
+import {rigLots} from './trucks.js';
 
 export const PITCH=2.75,AISLE=7.2;
 const CLEAR=5;
@@ -56,7 +57,7 @@ export function planLots(tile,network,blocked,paved) {
   clearAisles(set,open);
   const seenBins=new Bins(24);
   for (const s of set.kept) if (!s.gone) seenBins.add(s);
-  const context={tile,open,nearEdges,blocked,aisles,through,evidence,set,carried,inLane,raw:read.raw ?? (()=>1),shows:p=>read.shows?.(p,p) || occupied(p,evidence,tile.imagery)===1,
+  const context={tile,open,nearEdges,blocked,aisles,through,evidence,set,carried,inLane,raw:read.raw ?? (()=>1),decided:read.decided,shows:p=>read.shows?.(p,p) || occupied(p,evidence,tile.imagery)===1,
     seenList:([x0,z0,x1,z1],r)=>{const out=[];for (const s of set.kept) if (!s.gone && s.seen && s.x>x0-r && s.x<x1+r && s.z>z0-r && s.z<z1+r) out.push(s);return out;},
     // Mostly slanted rows hereabouts?
     slanted(x,z) {let n=0,a=0;for (const s of seenBins.near(x,z,42)) if (within(s,x,z,42)) {n++;a+=s.angled?1:0;}return n>5 && a>n*.5;},
@@ -70,9 +71,12 @@ export function planLots(tile,network,blocked,paved) {
   set.settle(4);
   const near=new Bins(24);
   for (const s of set.kept) if (!s.gone && s.row) near.add(s);
+  // Lots of truck stops and travel centres are laid out for rigs: only car rows the photograph shows are drawn there.
+  const forRigs=rigLots(tile);
   for (const guess of [guessPartners,guessAisles,guessEdges,guessLots,guessWalls]) {
     guess(context,p=>{
       if (carried(p)<.95 || inLane(p,false)) return;
+      if (forRigs.some(l=>p.x>l.box[0] && p.x<l.box[2] && p.z>l.box[1] && p.z<l.box[3] && insidePolygon(p.x,p.z,l))) return;
       // Where a lot's rows are known, others need a sign of their own.
       let known=0;
       for (const q of near.near(p.x,p.z,34)) if (within(q,p.x,p.z,34)) known++;
@@ -280,22 +284,44 @@ function occupied(p,evidence,imagery) {
   return Math.abs(mean-base)/14+busy/13+Math.max(0,colour-.1)/.12>2?1:0;
 }
 
-/** Stalls nearest a door become accessible: two with a hatched aisle between them. */
+/** How many accessible stalls a lot of n stalls must have (ADA 2010, table 208.2). */
+export function accessibleCount(n) {
+  if (n<=0) return 0;
+  if (n<=100) return Math.ceil(n/25);
+  if (n<=150) return 5;
+  if (n<=200) return 6;
+  if (n<=500) return 6+Math.ceil((n-200)/100);
+  if (n<=1000) return Math.ceil(n*.02);
+  return 20+Math.ceil((n-1000)/100);
+}
+
+/**
+ * Accessible stalls by the doors: as many as the lot's size asks, nearest the entrances, two to each hatched access
+ * aisle, the first of every six beside an aisle wide enough for a van.
+ */
 export function planAccessible(plan,doors) {
   const {set}=plan;
   for (const d of doors) {
     if (set.list().some(p=>p.kind==='accessible' && Math.hypot(p.x-d.x,p.z-d.z)<26)) continue;
-    let best=null;
-    for (const p of set.bins.near(d.x,d.z,d.reach)) {
-      if (p.gone || p.kind || p.angled) continue;
-      const l=Math.hypot(p.x-d.x,p.z-d.z),a=set.beside(p,1),b=set.beside(p,-1);
-      if (l<d.reach && a && b && !a.kind && !b.kind && (!best || l<best.l)) best={l,p,a,b};
-    }
-    if (!best) continue;
-    best.p.kind='hatch';best.a.kind='accessible';best.b.kind='accessible';
-    if (d.large) for (const side of [best.a,best.b]) {
-      const from=best.p,k=Math.sign((side.x-from.x)*side.ux+(side.z-from.z)*side.uz) || 1,h=set.beside(side,k),o=h && set.beside(h,h.ux*side.ux+h.uz*side.uz<0?-k:k);
-      if (h && o && !h.kind && !o.kind) {h.kind='hatch';o.kind='accessible';}
+    let lot=0,have=0;
+    for (const p of set.bins.near(d.x,d.z,d.reach*2.5)) if (!p.gone && Math.hypot(p.x-d.x,p.z-d.z)<d.reach*2.5) {lot++;if (p.kind==='accessible') have++;}
+    // One count for the lot, shared by its doors: what the doors nearby already have counts.
+    const want=Math.min(d.large?12:6,accessibleCount(lot))-have;
+    let made=0,vans=0;
+    while (made+1<want || made===0 && want>0) {
+      let best=null;
+      for (const p of set.bins.near(d.x,d.z,d.reach)) {
+        if (p.gone || p.kind || p.angled) continue;
+        const l=Math.hypot(p.x-d.x,p.z-d.z),a=set.beside(p,1),b=set.beside(p,-1);
+        if (l<d.reach && a && b && !a.kind && !b.kind && (!best || l<best.l)) best={l,p,a,b};
+      }
+      if (!best) break;
+      best.p.kind='hatch';best.a.kind='accessible';best.b.kind='accessible';made+=2;
+      // A van needs a wider aisle: a second hatched stall beside the first pair.
+      if (made>=2 && vans*6<made) {
+        const h=set.beside(best.a,1)===best.p?set.beside(best.a,-1):set.beside(best.a,1);
+        if (h && !h.kind) {h.kind='hatch';vans++;}
+      }
     }
   }
 }

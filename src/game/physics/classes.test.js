@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCar} from './car.js';
 import {specOf} from './classes.js';
-import {TYPES} from '../vehicles/bodies.js';
+import {DRIVEN as TYPES} from '../vehicles/bodies.js';
 
 const flat=()=>({y:0,nx:0,ny:1,nz:0,surface:'road'});
 const run=(car,seconds,input,ground,each)=>{for (let i=0;i<seconds*120;i++) {car.step(typeof input==='function'?input(i/120,car.state):input,ground);each?.(car.state);}};

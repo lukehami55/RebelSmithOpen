@@ -4,6 +4,7 @@ import {clamp,damp,smoothstep} from './core/math.js';
 import {discOverlap,insideRing} from './physics/shapes.js';
 import {surfaceOf} from './physics/surfaces.js';
 import {cadenceOf} from './character/pose.js';
+import {discHull,topOf} from './core/hull.js';
 
 export const WALK=2.0,JOG=4.1,SPRINT=6.6,AIM=1.7,RADIUS=.3,HEIGHT=1.8,STEP_UP=.42,GRAVITY=15.5,JUMP=5.2;
 const hit={depth:0,nx:0,nz:0,px:0,pz:0};
@@ -17,11 +18,17 @@ export function createWalker(world) {
     // Anything up to a step above the feet is floor; higher is a wall.
     const g=ground(x,z,y-.15);
     if (!g) return null;
-    let top=g.y,surface=g.surface,ny=g.ny,nx=g.nx,nz=g.nz;
+    let top=g.y,surface=g.surface,ny=g.ny,nx=g.nx,nz=g.nz,open=false;
     for (const c of near) { // stand on roofs, walls, boxes
-      if (c.gone || c.y1<=top || c.y1>y+STEP_UP) continue;
+      if (c.open) open=true;
+      if (c.gone || c.open || c.y1<=top || c.y1>y+STEP_UP) continue;
       const on=c.type==='cylinder'?(x-c.x)**2+(z-c.z)**2<c.r*c.r:insideRing(c.ring,x,z);
       if (on) {top=c.y1;surface='building';nx=nz=0;ny=1;}
+    }
+    // A broken building is stood on as drawn: its floors, its roof, what is left of them.
+    if (open && world.raycast) {
+      const t=world.raycast(x,y+STEP_UP,z,0,-1,0,STEP_UP+4,{posts:false,ground:false,sheer:false,only:FLOOR});
+      if (t?.triangle && t.ny>.45 && t.y>top) {top=t.y;surface='building';nx=t.nx;ny=t.ny;nz=t.nz;}
     }
     floor.y=top;floor.surface=surface;floor.nx=nx;floor.ny=ny;floor.nz=nz;
     return floor;
@@ -30,14 +37,12 @@ export function createWalker(world) {
   let ride=null;
   /** Height of what one can stand on of a vehicle or boat at a point: deck, bonnet, roof; null beside it. */
   function deckOf(b,x,z) {
-    if (b.r) return null;
-    const c=Math.cos(b.yaw),sn=Math.sin(b.yaw),dx=x-b.x,dz=z-b.z,lx=dx*c-dz*sn,lz=dx*sn+dz*c;
-    if (Math.abs(lx)>b.width/2+.12 || Math.abs(lz)>b.length/2+.12) return null;
-    if (b.deck!==undefined) return b.deck;
-    if (b.kind==='swimmer') return null;
-    const h=b.height ?? 1.45;
-    if (h>2.4) return b.y+h;
-    return Math.abs(lx)<b.width*.42 && lz<b.length*.23 && lz>-b.length*.39?b.y+h:b.y+h*.62;
+    if (b.r || b.kind==='swimmer' || b.kind==='person') return null;
+    if (b.deck!==undefined) {
+      const c=Math.cos(b.yaw),sn=Math.sin(b.yaw),dx=x-b.x,dz=z-b.z;
+      return Math.abs(dx*c-dz*sn)>b.width/2+.12 || Math.abs(dx*sn+dz*c)>b.length/2+.12?null:b.deck;
+    }
+    return topOf(b,x,z);
   }
 
   function place(x,z,y=null) {
@@ -63,7 +68,7 @@ export function createWalker(world) {
     s.landing=damp(s.landing,0,7,dt);
     s.lag=Math.abs(s.lag ?? 0)<.004?0:damp(s.lag,0,5,dt);
   }
-  const BODY=m=>!/^(bldgDetail|bldgSign|recFabric)/.test(m);
+  const BODY=m=>!/^(bldgDetail|bldgSign|recFabric)/.test(m),FLOOR=m=>/^(bldg(Wall|Roof|Facade|Trim)|ruin|concrete|deck)$/.test(m);
   /** What has no collider of its own still has the triangles one sees: rails, parapets, panels, lining of tunnels. */
   function drawn(x0,y0,z0) {
     if (!world.raycast || !world.solids?.indexed(x0,z0)) return;
@@ -98,14 +103,26 @@ export function createWalker(world) {
     s.aiming=!!input.aim;
     s.sprinting=!!input.sprint && my>.2 && !s.aiming;
     const top=s.aiming?AIM:s.sprinting?SPRINT:input.walk?WALK:JOG,swim=walker.external?s.factor ?? 1:s.swimming?.42:1-.45*s.wade;
+    // A tall shrub or a hedge holds one back.
+    if (first) s.brush=world.solids?.brush?.(s.x,s.z,s.y) ?? 0;
     const fx=Math.sin(yaw),fz=Math.cos(yaw);
     // Right of +z is -x.
-    const wx=(fx*my-fz*mx)*top*swim*(my<-.1?.8:1),wz=(fz*my+fx*mx)*top*swim*(my<-.1?.8:1);
-    const rate=s.grounded?(l>.05?10:13):2.2;
+    const thick=1-.6*(s.brush ?? 0),wx=(fx*my-fz*mx)*top*swim*thick*(my<-.1?.8:1),wz=(fz*my+fx*mx)*top*swim*thick*(my<-.1?.8:1);
+    const rate=s.grounded?(l>.05?10:13):s.diving?0:2.2;
     s.vx=damp(s.vx,wx,rate,dt);s.vz=damp(s.vz,wz,rate,dt);
     s.queued=input.jump && first?.14:Math.max(0,s.queued-dt);
     s.coyote=s.grounded?.1:Math.max(0,s.coyote-dt);
-    if (s.queued>0 && s.coyote>0) {s.vy=JUMP;s.grounded=false;s.coyote=0;s.queued=0;s.airTime=0.001;}
+    if (s.queued>0 && s.coyote>0) {
+      s.vy=JUMP;s.grounded=false;s.coyote=0;s.queued=0;s.airTime=0.001;
+      // At an edge with deep water ahead a jump is a dive: out over the water, head first.
+      const deep=world.waterAt?.(s.x+fx*1.5,s.z+fz*1.5);
+      const here=world.waterAt?.(s.x,s.z); // a dock stands over water: only feet in it are wading
+      if (deep && deep.depth>1.1 && !(deep.ice>=.05) && s.y-deep.y>-.25 && s.y-deep.y<3 && !(here?.depth>.4 && s.y<here.y+.1) && !s.aiming) {
+        const v=Math.max(3.2,Math.hypot(s.vx,s.vz));
+        s.vx=fx*v;s.vz=fz*v;s.vy=3.4;s.diving={t:0,from:s.y-deep.y};
+      }
+    }
+    if (s.diving) {s.diving.t+=dt;if (s.grounded && s.diving.t>.2) s.diving=null;}
     if (!s.grounded && !s.swimming) {
       s.vy-=GRAVITY*dt*(s.vy>0 && input.jumpHeld===false?1.7:1);
       s.vy=Math.max(-45,s.vy);
@@ -115,26 +132,30 @@ export function createWalker(world) {
     s.x+=s.vx*dt;s.z+=s.vz*dt;s.y+=s.vy*dt;
     // Walls.
     for (let pass=0;pass<2;pass++) for (const c of near) {
-      if (c.gone || c.kind==='car' || c.y1<=s.y+STEP_UP || c.y0>s.y+HEIGHT) continue;
+      if (c.gone || c.open || c.kind==='car' || c.y1<=s.y+STEP_UP || c.y0>s.y+HEIGHT) continue;
       if (discOverlap(c,s.x,s.z,RADIUS,hit)) push(hit,0,0);
+    }
+    if (world.rubble?.wall(s.x,s.z,s.y,RADIUS+.1,hit,.45,.62)) push(hit,0,0);
+    // Ceilings: a jump or a step up under a deck, a carport, a garage deck or a door head stops at the hair, not through it.
+    if (s.y>before) {
+      const head=before+HEIGHT;let roof=Infinity;
+      for (const c of near) if (!c.gone && !c.open && c.kind!=='car' && c.y0>=head-.08 && c.y0<s.y+HEIGHT && discOverlap(c,s.x,s.z,RADIUS*.6,hit)) roof=Math.min(roof,c.y0);
+      const r=world.raycast?.(s.x,head-.08,s.z,0,1,0,s.y-before+.08,{sheer:false,ground:false});
+      if (r) roof=Math.min(roof,head-.08+r.t);
+      if (roof<s.y+HEIGHT) {s.y=Math.max(before,roof-HEIGHT);s.vy=Math.min(0,s.vy);}
     }
     ride=null;
     for (const b of bodies) {
       if (b.y-s.y>1.6 || s.y-b.y>(b.height ?? 1.5)+1) continue;
       const deck=deckOf(b,s.x,s.z,s.y);
       if (deck!==null && s.y>=deck-STEP_UP) {if (!ride || deck>ride.deck) ride={b,deck};continue;} // on it, not against it
-      const dx=s.x-b.x,dz=s.z-b.z;
-      if (dx*dx+dz*dz>(b.length/2+1)**2 || s.y>b.y+(b.height ?? 1.5)) continue;
-      const c=Math.cos(b.yaw),sn=Math.sin(b.yaw),lx=dx*c-dz*sn,lz=dx*sn+dz*c,hx=b.width/2,hz=b.length/2;
-      const qx=clamp(lx,-hx,hx),qz=clamp(lz,-hz,hz);
-      let ox=lx-qx,oz=lz-qz,d=Math.hypot(ox,oz);
-      if (d>=RADIUS) continue;
-      if (d<1e-5) { // centre inside: leave by the nearest side
-        const px=hx-Math.abs(lx),pz=hz-Math.abs(lz);
-        if (px<pz) {ox=Math.sign(lx) || 1;oz=0;d=-px;} else {ox=0;oz=Math.sign(lz) || 1;d=-pz;}
-      } else {ox/=d;oz/=d;}
-      hit.nx=ox*c+oz*sn;hit.nz=-ox*sn+oz*c;hit.depth=RADIUS-d;
+      if (!discHull(b,s.x,s.y+STEP_UP*.5,s.y+HEIGHT,s.z,RADIUS,hit)) continue;
       const bv=(b.vx || 0)*hit.nx+(b.vz || 0)*hit.nz;
+      if (b.give && (b.kind==='person' || b.kind==='swimmer')) { // two people share the way out, and the one met feels it
+        const k=b.mass?b.mass/(b.mass+78):.5,rel=Math.max(0,-(s.vx*hit.nx+s.vz*hit.nz));
+        hit.depth*=k;
+        b.give(-hit.nx*hit.depth*(1-k)/k,-hit.nz*hit.depth*(1-k)/k,-hit.nx*rel*.4,-hit.nz*rel*.4);
+      }
       push(hit,b.vx || 0,b.vz || 0);
       if (bv>2.5) {s.pushed=Math.max(s.pushed,bv);if (s.grounded) {s.vy=Math.min(3.5,bv*.3);s.grounded=false;}}
     }
@@ -204,6 +225,8 @@ export function createWalker(world) {
       }
     },
     step:()=>surfaceOf(s.surface).step,
+    /** What a foot at (x,z) near height y stands on: ground, step, deck, box top. */
+    standAt(x,z,y) {const f=floorAt(x,z,y,world.colliders(x,z,.25) ?? []);return f?f.y:null;},
     body:()=>({x:s.x,y:s.y,z:s.z,r:RADIUS,vx:s.vx,vz:s.vz}),
     slow:()=>smoothstep(0,1,s.landing),floorY:()=>floorY};
   return walker;

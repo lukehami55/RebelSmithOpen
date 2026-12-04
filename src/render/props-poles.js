@@ -18,7 +18,8 @@ function serviceHead(y,z,scale) {
 }
 function cobra(y,z,scale=1,lit=true) {
   const shell=turned([[.16,0],[.215,.045],[.21,.105],[.145,.17],[.05,.185]],C.steel,10).scale(.94,1,1.82);
-  const lens=turned([[.065,-.075],[.144,-.048],[.17,0]],C.lens,10,lit?5:0).scale(.94,1,1.46);
+  // The lens sits inside the shell's rim: wider, its edge glowed through the top of the head.
+  const lens=turned([[.065,-.075],[.135,-.048],[.152,.004]],C.lens,10,lit?5:0).scale(.94,1,1.46);
   return [shell,lens].map(g=>g.scale(scale,scale,scale).translate(0,y+.035,z));
 }
 function armLamp(y,z,led=false) {
@@ -49,8 +50,9 @@ function flood() {
   const pieces=[...base(.32,C.galv),cyl(.19,.116,15.25,C.galv,0,.47,0,10,0,true),box(3.14,.13,.16,C.steel,0,15.64,0)];
   for(const x of [-1.21,-.61,0,.61,1.21]) {
     pieces.push(rod([x,15.64,0],[x,15.81,.045],.046,C.iron,5),
-      at(box(.52,.41,.18,C.dark),x,15.838,.114,.41),
-      at(box(.445,.325,.015,C.lens,0,0,.094,0,5),x,15.838,.114,.41));
+      // The outer heads splay a little, so the bank covers the field's width.
+      at(box(.52,.41,.18,C.dark),x,15.838,.114,.41,x*.1),
+      at(box(.445,.325,.015,C.lens,0,0,.094,0,5),x,15.838,.114,.41,x*.1));
   }
   return pieces;
 }

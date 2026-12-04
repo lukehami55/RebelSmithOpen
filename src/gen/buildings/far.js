@@ -19,6 +19,8 @@ import {penthouse} from './highrise.js';
 import {area,offset,cleanRing,segmentDistance} from './poly.js';
 import {farParts} from './parts.js';
 import earcut from 'earcut';
+import {farSkyways} from './skyways.js';
+import {tradeTop} from './trades.js';
 
 // What each covering averages to once its courses are below a pixel (see shaders/wall.js and roof.js).
 const MORTAR=[.36,.34,.31];
@@ -138,7 +140,8 @@ function decks(sink,p,o) {
 function farBlock(sink,p,tile,plan) {
   const {kind,finish,style,reg}=p,g=gradeAlong(tile,reg.ring),edges=ringEdges(reg.ring,p),base=g.lo-.4;
   const roof=finish.roof?farRoof(finish.roof.code,finish.roof.colour):[.2,.2,.2],front=groundAtFront(tile,edges,g);
-  switch (kind) {
+  // A trade's building is a flat-roofed shell of its own height (trades.js), whatever kind it was planned as.
+  switch (p.trade?'retail':kind) {
     case 'tower': case 'midrise': case 'office': case 'hotel': {
       const s=finish,parent=p.b.part?plan.byId.get(p.b.parentId):null,gg=parent?gradeAlong(tile,parent.reg.ring):g,floor=Math.max(p.b.part?Math.max(front,gg.hi-1.5):front+.05,gg.hi-1.5);
       const y0=floor+(p.b.minHeight || 0),top=Math.max(y0+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,height:p.massing.height ?? 12,seen:Boolean(p.f.seen)}},floor)),h=top-floor;
@@ -200,8 +203,8 @@ function farBlock(sink,p,tile,plan) {
     case 'strip': case 'retail': case 'pad': case 'bigbox': case 'warehouse': case 'school': case 'civic': case 'church': case 'barn': {
       const floor=kind==='barn'?g.hi+.05:kind==='church'?Math.max(g.mean+.3,g.hi-.5):Math.max(front+.06,g.hi-1.1);
       const code=kind==='church'?finish.church.code:finish.pal?.code ?? finish.code,colour=kind==='church'?finish.church.colour:finish.pal?.wall ?? finish.colour,c=farWall(code,colour);
-      const pitch=kind==='church'?measuredPitch(p,floor,{over:.4,least:3}) ?? steep(p,kind):kind==='barn'?steep(p,kind):measuredPitch(p,floor);
-      const top=pitch?floor+pitch.eave:wallTop(p,floor,3.2),shop=['strip','retail','pad'].includes(kind),parapet=kind==='bigbox'?1:.7;
+      const pitch=p.trade?null:kind==='church'?measuredPitch(p,floor,{over:.4,least:3}) ?? steep(p,kind):kind==='barn'?steep(p,kind):measuredPitch(p,floor);
+      const top=p.trade?tradeTop(p,floor):pitch?floor+pitch.eave:wallTop(p,floor,3.2),shop=['strip','retail','pad'].includes(kind),parapet=kind==='bigbox'?1:.7;
       const windows=e=>shop && e.role==='front' && e.len>4?{bay:kind==='strip'?8.5:7.2,fh:Math.max(3.6,top-floor),rows:1,w:kind==='strip'?7:6,h:2.6,sill:.15,bare:true}:
         (kind==='school' || kind==='civic') && e.len>5?{bay:3.6,fh:(top-floor-.8)/Math.max(1,p.massing.storeys),rows:Math.max(1,p.massing.storeys),w:2.1,h:1.6,sill:.95,bare:true}:null;
       block(sink,p,{base,floor,top,roofY:pitch?undefined:top-parapet,roof,colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5});
@@ -268,6 +271,7 @@ export function generateFarBuildings(input) {
     const c=classes[p.kind] ??= {count:0,far:0};
     c.count++;c.far+=sink.counts().far-before;
   }
+  try {farSkyways(sink,tile,plan);} catch (error) {errors.push(`far skyways: ${error.stack ?? error}`);}
   const {meshes}=sink.output();
   return {meshes,instances:[],colliders:[],meta:{classes,errors}};
 }

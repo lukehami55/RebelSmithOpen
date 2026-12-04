@@ -35,6 +35,11 @@ export function baseClaims(tile,space) {
     for (const r of tile.vectors.rails ?? []) if (overlaps(r.box,area,4) && !r.tunnel) for (const b of lineBoxes(r.points,2.6)) if (within(b.x,b.z,8)) space.claim('track',b,{id:r.id,y0:r.bridge?3:-1,y1:r.bridge?12:6});
   });
   space.solids(tile.groundSolids);
+  // Headroom over drives, walks and paths: branches, shrubs and beds keep clear (ranks below 'way').
+  attempt(()=>{
+    for (const d of tile.drivePlan?.drives ?? []) for (const b of lineBoxes(d.points,(d.width ?? 3)/2+.25,6)) if (within(b.x,b.z,8)) space.claim('way',b,{id:'drive',y0:0,y1:3.6,owner:'way'});
+    for (const l of tile.walkPlan?.lines ?? []) for (const b of lineBoxes(l.points,l.half+.2,6)) if (within(b.x,b.z,8)) space.claim('way',b,{id:l.kind,y0:0,y1:2.5,owner:'way'});
+  });
   // Doors, and the step outside them.
   for (const f of tile.buildingPlan?.frontage ?? []) for (const [d,w] of [[f.door,.75],[f.garage,1.6],...(f.doors ?? []).map(d=>[d,.75])]) {
     if (!d || !within(d.x,d.z)) continue;

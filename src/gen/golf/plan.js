@@ -3,6 +3,7 @@
 import {hashPoint,rng} from '../../core/rng.js';
 import {areaOf,centroid,depthInside,grow,insideShape,lineDistance,rectFrame,ringDistance,yawX,yawZ} from '../recreation/geometry.js';
 import {soften} from './outline.js';
+import {rangeOf} from '../ranges/plan.js';
 
 const YARD=.9144,COLOURS=[0,5,3,4];
 const base=(kind,id,o={})=>({kind,id:String(id),sport:'golf',regions:[],paint:[],pieces:[],fences:[],...o});
@@ -36,7 +37,8 @@ export function planGolf(obs,tile) {
     out.push(r);
   }
   for (const p of obs.tracks) if (near(p)) out.push(base('golf',p.id,{part:'track',regions:[{kind:'court',outer:p.outer,holes:p.holes,finish:'cartpath'}]}));
-  for (const p of obs.ranges) if (near(p)) out.push(range(p));
+  // Driving ranges are the ranges kit's (gen/ranges), which reads the map's own; one handed in here is planned by it too.
+  for (const p of obs.ranges) if (near(p) && !(v.golf ?? []).some(q=>q.id===p.id)) out.push(rangeOf(p,tile));
   out.push(clubCarts());
   return out.filter(Boolean);
 
@@ -111,37 +113,6 @@ export function planGolf(obs,tile) {
     if (random()<.22) add('golf.cart',0,4.4,yawZ(g.ux,g.uz),{box:[.62,1.2],h:1.8});
     list.push(r);
     return list;
-  }
-  /** A mat row at the club end, target greens and distance boards. */
-  function range(p) {
-    const f0=rectFrame(p.outer),shape={outer:p.outer,holes:p.holes ?? []},random=rng(hashPoint(f0.x,f0.z,43));
-    if (f0.hu<40) return null;
-    const r=base('golf',p.id,{part:'range',regions:[{kind:'green',...shape,finish:`fairway@${along(f0)}`}]});
-    // Balls are hit away from whichever end has a lot or a clubhouse behind it.
-    const near=u=>{const [x,z]=f0.at(u*(f0.hu+14),0);return solid.filter(q=>(q.area ?? 100)>60).reduce((d,q)=>Math.min(d,ringDistance(x,z,q.outer)),999);};
-    const f=near(1)<near(-1)?f0.turn(2):f0,bays=Math.min(34,Math.floor((f.hv*2-4)/3)),u0=-f.hu+3.4;
-    for (let k=0;k<bays;k++) {
-      const v=(k-(bays-1)/2)*3,[x,z]=f.at(u0,v);
-      if (depthInside(x,z,shape)<.6) continue;
-      r.regions.unshift({kind:'court',outer:f.rect(u0-.75,v-.75,u0+.75,v+.75),holes:[],finish:'turf-green'});
-      if (k%2===0) {const [a,b]=f.at(u0-.9,v+1.5);r.pieces.push({kind:'golf.bagStand',x:a,z:b,yaw:yawZ(f.ux,f.uz),r:.15,h:.9});}
-    }
-    const line=f.rect(u0-2.2,-bays*1.5-1,u0+1.6,bays*1.5+1);
-    r.regions.splice(r.regions.length-1,0,{kind:'court',outer:line,holes:[],finish:'concrete'});
-    for (const yards of [50,75,100,125,150,175,200,250]) {
-      const u=u0+yards*YARD;
-      if (u>f.hu-10) break;
-      const v=(random()*2-1)*f.hv*.55,[x,z]=f.at(u,v);
-      if (depthInside(x,z,shape)<9) continue;
-      if (yards%50===0) {
-        const ring=Array.from({length:22},(_,k)=>{const a=k/22*Math.PI*2;return [x+Math.cos(a)*(6+Math.cos(a*2+random()*.1)*.8),z+Math.sin(a)*5.2];});
-        r.regions.unshift({kind:'green',outer:ring,holes:[],finish:'green@0'});
-        r.pieces.push({kind:'sport.flag',x,z,yaw:random()*6,variant:COLOURS[(yards/50)%3],r:0});
-      }
-      const [a,b]=f.at(u,v+(v>0?-9:9));
-      r.pieces.push({kind:`golf.yardBoard${yards}`,x:a,z:b,yaw:yawZ(-f.ux,-f.uz),box:[.6,.1],h:1.4});
-    }
-    return r;
   }
   /** A rank of carts by the clubhouse: the largest building inside a course with a lot beside it. */
   function clubCarts() {

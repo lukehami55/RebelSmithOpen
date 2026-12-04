@@ -121,7 +121,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
    * A cluster's way down. go: {x,z where it is thrown to, start, vy, spin, lean 0..1, sink}. Writes its texels.
    */
   function plan(i,c,go,ground,random,record) {
-    const [hl,hw,ht]=c.half,h=(x,z)=>ground(x,z);
+    const [hl,hw,ht]=c.half,floor=go.floor ?? -Infinity,h=floor>-Infinity?(x,z)=>Math.max(ground(x,z),floor):ground;
     let [x,z]=heap.roll(go.x,go.z,h);
     const gy=h(x,z),d=heap.depth(x,z),n=heap.normal(x,z,h);
     N.set(n[0],n[1],n[2]);
@@ -144,9 +144,9 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     Q.setFromRotationMatrix(M1.multiply(M0.transpose()));
     if (Q.w<0) Q.set(-Q.x,-Q.y,-Q.z,-Q.w);
     const stand=hl*Math.abs(X.y)+ht*Math.abs(N.y)+hw*Math.abs(Z.y),y=gy+d+stand*(1-(go.sink ?? .3)*Math.min(1,d*1.6)*(stand>.1?1:.3))+.008;
-    heap.add(x,z,hl*hw*Math.max(ht,.05)*8*(go.bulk ?? .8));
     // Time of flight: up with vy, down to y.
     const vy=go.vy,drop=c.c[1]-y,T=Math.max(.12,(vy+Math.sqrt(Math.max(.01,vy*vy+19.62*drop)))/9.81),o=i*EACH*4;
+    heap.add(x,z,hl*hw*Math.max(ht,.05)*8*(go.bulk ?? .8),null,go.start+T,gy);
     const turns=go.spin>0 && T>.35?Math.round(go.spin*T*random()):0;
     E.set(random()-.5,(random()-.5)*.5,random()-.5).normalize().multiplyScalar(turns);
     data.set([c.c[0],c.c[1],c.c[2],go.start, x,drop>-.3?y:c.c[1],z,T, Q.x,Q.y,Q.z,Q.w, E.x,E.y,E.z,vy],o);
@@ -288,31 +288,30 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     }
   }
 
-  let warmed=null;
-  function warm(bases) {
-    if (warmed) return warmed;
-    const temp=new THREE.Group();
+  /** Stand-ins for every look a fallen piece can have, moving and still, casting and not: compiled before they are needed. */
+  function warmers(bases) {
+    const out=[],g=new THREE.BufferGeometry();
+    for (const [name,size] of [['position',3],['normal',3],['uv',2],['color',3],['aPiece',1]]) g.setAttribute(name,new THREE.BufferAttribute(new Float32Array(9*size),size));
     for (const base of bases) {
       if (!base?.isMaterial) continue;
-      const g=new THREE.BufferGeometry();
-      for (const [name,size] of [['position',3],['normal',3],['uv',2],['color',3],['aPiece',1]]) g.setAttribute(name,new THREE.BufferAttribute(new Float32Array(9*size),size));
-      for (const look of [variant(base),still(base)]) {
+      for (const [look,cast] of [[variant(base),true],[variant(base),false],[still(base),true]]) {
         const mesh=new THREE.Mesh(g,look);
-        mesh.receiveShadow=true;mesh.frustumCulled=false;
-        temp.add(mesh);
+        Object.assign(mesh,{receiveShadow:true,castShadow:cast,frustumCulled:false});
+        if (look!==still(base)) mesh.customDepthMaterial=depth;
+        out.push(mesh);
       }
     }
-    warmed=renderer?.compileAsync?renderer.compileAsync(temp,camera,scene).catch(()=>{}):Promise.resolve();
-    return warmed.then(()=>{temp.traverse(o=>o.geometry?.dispose());});
+    return out;
   }
   return {
-    group,add,addIn,warm,core:CORE,
+    group,add,addIn,warmers,core:CORE,
     get clock() {return uClock.value;},
     get moving() {let n=0;for (const h of handles) if (!h.done) n++;return n;},
     get vertices() {let n=0;for (const h of handles) n+=h.vertices;return n;},
     handles,
     update(dt) {
       uClock.value+=dt;
+      heap.update(uClock.value);
       for (const h of handles) if (!h.done && uClock.value>h.until) {h.done=true;onDirty();baking.push(h);}
       if (baking.length) {
         job??=bake(baking[0]);

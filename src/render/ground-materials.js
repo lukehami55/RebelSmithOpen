@@ -3,6 +3,7 @@
 // to each material's own mean with distance, so nothing shifts on approach.
 import * as THREE from 'three';
 import {marksAt} from '../gen/vegetation/ground-marks.js';
+import {seasonal} from './season-shade.js';
 
 // Linear reflectances. parched..lush for turf; one value for the rest.
 const PALETTES={
@@ -62,6 +63,12 @@ const KINDS={
     // Dry patches: the read condition shifted by noise at three scales, so their edges wander like real ones.
     float wet=clamp(C.r*1.1-.03+(patchy-.5)*.3+(macro-.5)*.2,0.,1.);
     vec3 turf=mix(pal[1],mix(mix(pal[1],pal[0],.62)*vec3(1.04,1.,.9),pal[0],smoothstep(.42,.8,wet)),smoothstep(.12,.5,wet));
+    #ifdef SEASON_LIVE
+    // Dormant: turf goes to straw through autumn and greens again in spring, the dry patches first (grass.js does the same to the blades).
+    // Cool-season turf stays green well after the trees turn: it goes dormant only late, after hard frost.
+    float gDormant=smoothstep(.55,1.,seasonDormant()+(.5-wet)*.25);
+    turf=mix(turf,mix(pal[1],turf,.3)*vec3(1.04,.96,.84),gDormant*.75);
+    #endif
     // Dormant turf: straw with living tufts through it, down to the grain of the tufts where that can be seen.
     vec3 dryTurf=mix(pal[1],turf,.5);
     if (A.y>.02) {
@@ -91,9 +98,16 @@ const KINDS={
       cLawn*=1.+.045*sin(s)*smoothstep(.1,.5,edge)*smoothstep(.35,.7,wet)*(1.-smoothstep(28.,66.,range))*step(.4,gHash(id+5.));
     }
     // Where the last drawn trees end, a wood is its crowns seen from far off, not its floor.
-    if (A.w>.02 && range>1700.) cForest=mix(cForest,mix(vec3(.05,.08,.026),pal[2]*.62,.3)*mix(.78,1.2,macro),smoothstep(1700.,2600.,range));
+    if (A.w>.02 && range>1700.) {
+      vec3 gCrowns=mix(vec3(.05,.08,.026),pal[2]*.62,.3);
+      #ifdef SEASON_LIVE
+      // The same season as the drawn crowns before it: turned, then grey-brown wood as the leaves lie.
+      gCrowns=mix(mix(gCrowns,vec3(.085,.055,.022),seasonWet().y*.65),vec3(.052,.046,.04),seasonWet().z*.55);
+      #endif
+      cForest=mix(cForest,gCrowns*mix(.78,1.2,macro),smoothstep(1700.,2600.,range));
+    }
     flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
-    float bed=0.,bare=0.,feet=0.,needle=0.;
+    float bed=0.,bare=0.,feet=0.,needle=0.,under=0.;
     if (coverMarks>0.) {
       float px=max(length(gDx),length(gDy)),edgeD=(C.b*255.-128.)/32.;
       // Planting beds: mulch with a cut edge.
@@ -112,11 +126,13 @@ const KINDS={
         if (code>0.) {
           vec2 centre=(vec2(ij)+.5)/(coverBox.zw*coverMarks)+coverBox.xy+(floor(m.rg*255.+.5)-128.)/32.,rim=min(tx-4.,coverMarks-4.-tx);
           float d=distance(w,centre),kind=floor((code-1.)/51.),r=(mod(code-1.,51.)+1.)*.05,inTile=smoothstep(0.,.8,min(rim.x,rim.y))*close;
+          under=exp(-max(0.,d-.4)*.5)*smoothstep(min(3.7,r+1.5),min(3.7,r+1.5)-1.,d)*inTile;
           vec2 spoke=normalize(w-centre+1e-4);
-          float ragged=r*(1.+(kind>3.5?.1:.5)*(gNoise(spoke*2.7+centre*3.)-.5))+(gNoise(w*2.6)-.5)*(kind>3.5?.08:.34);
-          float soft=kind>3.5?.05:kind<.5?.1:.34*r;
+          // Spread by hand: a lobed, uneven outline, a soft lip where turf leans over it, and chips kicked out onto the grass.
+          float ragged=r*(1.+(kind>3.5?.26:.5)*(gNoise(spoke*1.6+centre*3.)-.5)+(kind>3.5?.1:0.)*(gNoise(spoke*4.3+centre*7.)-.5))+(gNoise(w*2.6)-.5)*(kind>3.5?.12:.34);
+          float soft=kind>3.5?.09:kind<.5?.1:.34*r;
           float ring=smoothstep(ragged+soft,ragged-soft,d)*inTile;
-          if (kind>3.5) bed=max(bed,ring);
+          if (kind>3.5) bed=max(bed,max(ring,smoothstep(.72,.86,gNoise(w*9.)*.6+gNoise(w*23.)*.4)*smoothstep(ragged+.45,ragged+.05,d)*inTile*.85));
           else if (kind>2.5) needle=ring*.86;
           else if (kind>1.5) {bare=max(bare,ring*.5);feet=ring*.6;}
           else if (kind>.5) bare=max(bare,ring*.8);
@@ -127,7 +143,7 @@ const KINDS={
       }
       flatColor=mix(flatColor,mix(pal[3]*1.15,cSoil,.35),feet);
       flatColor=mix(flatColor,cSoil*.82,bare);
-      flatColor=mix(flatColor,pal[3]*vec3(1.75,1.28,.9)*mix(.85,1.15,clump),needle);
+      flatColor=mix(flatColor,pal[3]*vec3(1.42,1.16,.95)*mix(.85,1.15,clump),needle);
       flatColor=mix(flatColor,pal[8]*mix(.8,1.18,clump),bed);
       // The edge is cut a little below the turf.
       flatColor*=1.-.3*smoothstep(.12,.0,abs(bd))*(1.-smoothstep(20.,60.,range));
@@ -144,9 +160,16 @@ const KINDS={
       grown=mix(mix(mix(grown,grit,bare),litter,needle),litter,bed);
       near=flatColor*grown;
       slope=detailSlope(w,1.55,0.)*(A.x+A.y+A.z+B.w)*green+detailSlope(w,1.9,2.)*(A.w+B.x+B.y+B.z+1.-green);
-    }`},
+    }
+    #ifdef SEASON_LIVE
+    // Fallen leaves: thick under crowns and in woods, a few blown across open lawn.
+    float gLitter=seasonWet().z*clamp(.07+.65*under+.55*A.w+.3*A.z,0.,1.);
+    if (gLitter>.002) {leafLay(near,w,max(length(gDx),length(gDy))*.7+1e-4,gLitter);leafLay(flatColor,w,1.,gLitter);}
+    #endif`},
   street:{range:[90,300],body:/* glsl */`
-    float age=coverAt(w,2.).g,drift=gFbm(w*.035);
+    vec4 C=coverAt(w,2.);
+    float age=C.g,drift=gFbm(w*.035);
+    seasonEdge=(128.-C.b*255.)/32.;
     float tone=mix(.058,.2,smoothstep(.1,.9,age))*mix(.92,1.08,drift);
     flatColor=mix(vec3(1.,.985,.955),vec3(1.,.972,.925),smoothstep(.6,.9,age))*tone;
     if (f<1.) {
@@ -154,7 +177,9 @@ const KINDS={
       slope=detailSlope(w,1.15,5.)*vec3(.55,.55,1.);
     }`},
   lot:{range:[90,300],body:/* glsl */`
-    float age=coverAt(w,2.).g,drift=gFbm(w*.045+5.);
+    vec4 C=coverAt(w,2.);
+    float age=C.g,drift=gFbm(w*.045+5.);
+    seasonEdge=(128.-C.b*255.)/32.;
     float tone=mix(.064,.19,smoothstep(.1,.9,age))*mix(.9,1.1,drift);
     flatColor=vec3(1.,.985,.96)*tone;
     if (f<1.) {
@@ -225,6 +250,9 @@ const KINDS={
 // Kinds whose finish does not depend on a tile's cover map share one material.
 const FIXED=new Set(['apron','gravelYard','dirtYard','ballast','concrete','gutter','trail','driveAsphalt','driveConcrete']);
 
+// What snow, melt and fallen leaves do to each hard kind (season-shade.js); soft ground has its own way.
+const SEASON={street:'road',deck:'road',lot:'lot',apron:'lot',driveAsphalt:'walk',driveConcrete:'walk',sidewalk:'walk',concrete:'walk',trail:'walk',curb:'bank',gutter:'bank',gravelYard:'land',dirtYard:'land',ballast:'land',ground:'land',bed:'land'};
+
 // Layer 2 alpha holds the distance to the waterline: damp ground darkens toward it and the bed stays dark.
 const WET=/* glsl */`
     float shoreD=(coverAt(w,2.).a*255.-128.)/16.;
@@ -272,6 +300,8 @@ export function createGroundMaterials(textures) {
     if (kind==='curb') {material.polygonOffset=true;material.polygonOffsetFactor=-1;material.polygonOffsetUnits=-2;}
     const shader=kind==='curb' || kind==='sidewalk'?'concrete':kind==='deck'?'street':kind;
     material.onBeforeCompile=program=>{Object.assign(program.uniforms,uniforms);groundProgram(program,shader);};
+    const worn=SEASON[kind];
+    if (worn) seasonal(material,worn);
     material.customProgramCacheKey=()=>`ground:${shader}`;
     material.name=`ground.${kind}`;
     return material;
@@ -296,6 +326,7 @@ export function createGroundMaterials(textures) {
         diffuseColor.rgb*=.78;
       }`);
   };
+  seasonal(paint,'paint');
   paint.customProgramCacheKey=()=>'ground:paint';
   paint.name='ground.paint';
   return {
@@ -312,16 +343,20 @@ export function createGroundMaterials(textures) {
     },
     /** What grows at a point of a tile: {tint:[r,g,b] linear, class} in the grass kit's classes, or null off open ground. */
     coverAt(cover,x,z,arid=false) {
-      const {data,size,bounds}=cover,cell=(bounds[2]-bounds[0])/size;
+      const {data,size,bounds}=cover,cell=(bounds[2]-bounds[0])/size,plane=size*size*4;
       const i=Math.max(0,Math.min(size-1,Math.floor((x-bounds[0])/cell))),j=Math.max(0,Math.min(size-1,Math.floor((z-bounds[1])/cell)));
-      const a=(j*size+i)*4,b=a+size*size*4,c=b+size*size*4;
+      const a=(j*size+i)*4,b=a+plane,c=b+plane;
       if (data[c+2]<128 || data[b+3]>127 && data[c+1]<253) return null; // rows stand there, not grass
+      // Classes and condition between texel centres, as the ground shader blends them: a border is a smooth line, never a metre's stair.
+      const u=Math.max(0,Math.min(size-1.001,(x-bounds[0])/cell-.5)),v=Math.max(0,Math.min(size-1.001,(z-bounds[1])/cell-.5)),i0=Math.floor(u),j0=Math.floor(v),fu=u-i0,fv=v-j0;
+      const o00=(j0*size+i0)*4,o10=o00+4,o01=o00+size*4,o11=o01+4,w00=(1-fu)*(1-fv),w10=fu*(1-fv),w01=(1-fu)*fv,w11=fu*fv;
+      const mix4=o=>data[o00+o]*w00+data[o10+o]*w10+data[o01+o]*w01+data[o11+o]*w11;
       let best=0,at=-1;
-      for (let k=0;k<4;k++) {
-        if (data[a+k]>best) {best=data[a+k];at=k;}
-        if (data[b+k]>best) {best=data[b+k];at=4+k;}
+      for (let k=0;k<8;k++) {
+        const q=mix4((k<4?0:plane)+k%4);
+        if (q>best) {best=q;at=k;}
       }
-      const tint=this.turf(data[c]/255,at);
+      const tint=this.turf(mix4(plane*2)/255,at);
       let cls=[1,6,2,3,0,arid?4:0,0,5][at] ?? 0;
       const {bed,trunk,edge}=marksAt(cover,x,z);
       // A cover cell is half a metre: one that reaches the curb grows nothing, its neighbours lean over.

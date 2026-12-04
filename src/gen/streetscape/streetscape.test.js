@@ -18,6 +18,10 @@ import {fitRoundabouts} from './roundabouts.js';
 import {flareAt,laneLine} from '../roads/flare.js';
 import {goreSections} from '../roads/gore-paint.js';
 import {cycleTracks} from './cycle-tracks.js';
+import {planWalks} from './walks.js';
+import {medianBodies} from './medians.js';
+import {crossingOf,medianCuts} from './crossings.js';
+import {corridor,areaOf} from '../ground/clip.js';
 import {readCrossing} from './read-crossing.js';
 import {fitDiamondFixtures} from '../recreation/fixtures.js';
 import {shadowBowls} from '../recreation/read-transition.js';
@@ -147,12 +151,30 @@ test('only a long continuous bounded red pavement band gets bus markings',()=>{
 });
 
 test('mapped roadside cycleways follow the path bearing and skip perpendicular crossings',()=>{
-  const edge={points:[[-40,0],[40,0]],box:[-40,0,40,0],rank:5,half:5},path={cls:'cycleway',oneway:1,points:[[-30,7],[30,7]],box:[-30,7,30,7]};
-  const tracks=p=>cycleTracks({...tile,surfaceAt:()=>'path',network:{edges:[edge]},vectors:{paths:[p]}});
-  assert.ok(tracks(path).every(p=>p.z===7 && p.dx>0));assert.ok(tracks(path).length);
-  assert.deepEqual(tracks({...path,oneway:0}),[],'a shared two-way path keeps its own finish');
-  assert.deepEqual(tracks({...path,points:[[0,-20],[0,20]],box:[0,-20,0,20]}),[]);
-  assert.deepEqual(tracks({...path,points:[[-30,24],[30,24]],box:[-30,24,30,24]}),[]);
+  const edge={id:'e',points:[[-60,0],[60,0]],box:[-60,0,60,0],rank:5,half:5,length:120,cls:'secondary'},path={cls:'cycleway',oneway:1,points:[[-50,7.4],[0,6.6],[50,7.2]],box:[-50,6.6,50,7.4]};
+  const plan=p=>{const t={...tile,bounds:[-64,-64,64,64],padded:[-128,-128,128,128],surfaceAt:()=>'path',vectors:{paths:[p]}};planWalks(t,{edges:[edge]});return t;};
+  const t=plan(path),line=t.walkPlan.lines[0];
+  // Beside the street it keeps one offset from the kerb: the surveyor's wobble is gone.
+  for (const [x,z] of line.points) if (Math.abs(x)<30) assert.ok(Math.abs(Math.abs(z)-7.1)<.35,`z ${z}`);
+  assert.ok(cycleTracks(t)[0].marks.every(p=>p.dx>0));assert.ok(cycleTracks(t)[0].marks.length);
+  assert.deepEqual(cycleTracks(plan({...path,oneway:0})),[],'a shared two-way path keeps its own finish');
+  // Drawn inside the kerbs: the street's bike lane, not a path.
+  const inside=plan({...path,oneway:0,points:[[-50,3.6],[50,3.6]],box:[-50,3.6,50,3.6]}).walkPlan;
+  assert.equal(inside.lines.length,0);assert.equal(inside.bands.length,1);assert.equal(inside.bands[0].side,1);
+  // Too close to the kerb to leave a verge: it joins the kerb.
+  const attached=plan({cls:'footway',sidewalk:true,points:[[-50,6.1],[50,6.1]],box:[-50,6.1,50,6.1]}).walkPlan.lines[0];
+  assert.ok(attached.points.filter(([x])=>Math.abs(x)<30).every(([,z])=>Math.abs(z-5.8)<.05));
+});
+
+test('a median is one body between the kerbs, and narrow where a mower cannot go is poured',()=>{
+  const node=k=>({key:k,edges:[]}),a=node('a'),b=node('b');
+  const way=(id,points,dir)=>({id,points,box:[-80,-12,80,12],oneway:true,rank:5,half:5,length:160,cls:'secondary',a,b,s:dir});
+  const east=way('1',[[-80,6],[80,6]]),west=way('2',[[80,-6],[-80,-6]]);
+  const t={...tile,bounds:[-64,-64,64,64],padded:[-128,-128,128,128],imagery:null,decisions:{}};
+  const {bodies}=medianBodies(t,{edges:[east,west]},[]);
+  assert.ok(bodies.length>=1);
+  for (const body of bodies) for (const [,z] of body.outer) assert.ok(Math.abs(z)<1.45,`${z}`);
+  assert.ok(bodies.every(b=>b.fill==='concrete'),'two metres of median is poured');
 });
 
 test('a measured unoccupied urban shoulder gets a line and dense streets get the stencil',()=>{
@@ -201,4 +223,14 @@ test('the closed mapped ring sets its width and flares only the entry throat',()
   for (const a of arms) Object.assign(a,{half:8,lanes:[2,2]});
   const [wide]=fitRoundabouts([...edges,...arms]);
   assert.ok(wide.width>=8 && wide.width<=9.5 && edges.every(e=>e.lanes[0]===2));
+});
+
+test('a crosswalk, its ramps and a median cut-through lie on one line from kerb to kerb',()=>{
+  const edge={points:[[0,0],[60,0]],length:60,half:5,box:[0,0,60,0]},arm={edge,out:true,trim:8,crosswalk:true};
+  const c=crossingOf(arm,[]);
+  assert.ok(Math.abs(c.x-10.5)<1e-6 && c.left===5 && c.right===5);
+  // A mapped crossing near it moves it there.
+  assert.ok(Math.abs(crossingOf(arm,[{point:[13,1]}]).x-13)<1e-6);
+  const cut=medianCuts([c],[],corridor([[0,8],[60,8]],1.5));
+  assert.ok(areaOf(cut)>2.6*3*.9 && areaOf(cut)<2.6*3*1.1);
 });

@@ -3,6 +3,7 @@
 // sky and sun from the scene's own light, the far shore from a per-vertex rim of
 // tree heights, depth-tinted body colour, soft edges, foam and swash.
 import * as THREE from 'three';
+import {FREEZE_CODES} from './season.js';
 
 const SIZE=256;
 // Tiling field of wind waves: slope x, slope z, height. Mipmaps average it to calm.
@@ -58,6 +59,8 @@ vec3 wTone(vec2 t){
 }
 const float wExtinct[10]=${list('float',EXTINCT)};
 const float wWind[10]=${list('float',WIND)};
+const float wFreeze[10]=${list('float',FREEZE_CODES)};
+float wIce=0.,wIceSnow=0.;
 vec4 wBody,wMove;vec2 wLeaf=vec2(.5);float wSlack,wFoam,wSpread,wMat,wFine;
 // One explicit level for every lookup, so a layer that cannot be seen can be skipped outright.
 vec4 wT(vec2 uv,float scale){return textureLod(waves,uv,max(0.,wFine-log2(scale)));}
@@ -94,6 +97,19 @@ const WAVES=/* glsl */`
     #endif
     int code=int(clamp(wBody.z+.5,0.,9.));
     vec2 p=vGround.xz,foot=vec2(length(dFdx(p)),length(dFdy(p)));
+    #if NUM_RECT_AREA_LIGHTS > 7
+    {
+      // Ice in metres as season.js iceAt has it: thickest by the shore, none on the sea, little on running water.
+      float k=wFreeze[code],off0=max(0.,-wBody.y),deep=max(.1,wBody.x),depth=rectAreaLights[7].color.y;
+      #ifdef FAR_WATER
+      off0=60.;deep=3.;
+      #endif
+      float thick=depth*k*(1.+.12*exp(-off0/9.))-.05*(1.-exp(-off0/30.))*min(1.4,deep/3.)*(k<1.?1.6:1.)-length(wMove.xy)*.3;
+      float px0=max(foot.x,foot.y),rag=mix(snNoise(p*.09+3.)*.6+snNoise(p*.43)*.4,.5,smoothstep(2.,12.,px0));
+      wIce=smoothstep(.0,.03,thick+(rag-.5)*.05);
+      if (wIce>0.) wIceSnow=snowCover(snowLie(vGround),snowField(p,px0),1.,.4)*smoothstep(.04,.12,thick);
+    }
+    #endif
     float wide=max(max(foot.x,foot.y),1e-4),thin=max(min(foot.x,foot.y),1e-4),px=exp2(mix(log2(thin),log2(wide),.6)),off=-wBody.y;
     wFine=log2(px*256.);
     // Wind builds with fetch and drops in the lee of the bank.
@@ -115,7 +131,7 @@ const WAVES=/* glsl */`
     if (mid_>0.) s+=wLayer(wRot(p,.94,-.34),17.,vec2(.028,.013))*.038*mid_;
     if (big>0.) s+=(wLayer(q,53.,vec2(.011,.008))+wLayer(wRot(p,-.36,.93),89.,vec2(.007,-.009)))*.017*big*mix(.4,1.5,gust);
     #endif
-    s*=amp;
+    s*=amp*(1.-wIce);
     s*=1.+wMove.z*2.2;
     // Slope lost to the pixel or to distance comes back as roughness.
     float lost=.0027*smoothstep(.1,.7,px/.5)+.0025*smoothstep(.1,.7,px/1.3)+.0015*smoothstep(.1,.7,px/4.)+.0007*smoothstep(.1,.7,px/15.);
@@ -158,6 +174,7 @@ const WAVES=/* glsl */`
       s*=1.-wMat*.9;
     }
     #endif
+    wFoam*=1.-wIce;wMat*=1.-wIce;
     wSlope=s;
     vec3 tx=(viewMatrix*vec4(1.,0.,0.,0.)).xyz,tz=(viewMatrix*vec4(0.,0.,1.,0.)).xyz,up=(viewMatrix*vec4(0.,1.,0.,0.)).xyz;
     // Of the unseen facets, those leaning toward the eye show: the mean normal leans with them.
@@ -275,6 +292,20 @@ const FINISH=/* glsl */`
     #endif
     // Reflection sits on the surface whatever shows through it.
     totalWater=(gleam+scatter*haze*(1.-fresnel))/wSlack;
+    if (wIce>0.) {
+      // Black ice where it is new, grey where it is old and white where snow lies on it; it holds the sky dully.
+      vec2 p=vGround.xz;
+      float crack=1.-smoothstep(.0,.035,abs(snNoise(p*.35)-.5))*(1.-smoothstep(.1,1.,length(fwidth(p))));
+      vec3 albedo=mix(vec3(.045,.06,.07),vec3(.2,.23,.25),smoothstep(.3,.8,snNoise(p*.05)))*mix(.7,1.,crack);
+      albedo=mix(albedo,snowTone(p,.04),wIceSnow);
+      vec3 sunLit=reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.002));
+      vec3 iceLit=albedo*(sunLit+amb)+radiance*mix(.06,.01,wIceSnow);
+      totalWater=mix(totalWater,iceLit,wIce);
+      #if !defined(FAR_WATER) && !defined(DEEP_WATER)
+      diffuseColor.a=mix(diffuseColor.a,1.,wIce);
+      wSlack=1.;
+      #endif
+    }
   }
 `;
 

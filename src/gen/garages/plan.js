@@ -1,0 +1,67 @@
+// Parking structures: the common open-deck, two-bay continuous ramp. Each bay's floor rises half a storey along the
+// building; the end bays are flat and turn a car onto the other bay, so one lap climbs one storey and every deck
+// connects to the street door. Pure: a footprint frame and heights in, a plain recipe out.
+
+export const SPANDREL=1.07,SLAB=.3,PITCH=2.7,DEPTH=5.3;
+const END=7,BAY=8.4,MIN_LENGTH=40,MIN_WIDTH=30;
+
+/**
+ * local: footprint ring in a frame (u along, v across); levels: decks under the roof (0 = guess); height: mapped metres (0 unknown).
+ * -> null when no ramped deck fits (the building stays a plain shell), else
+ * {swap, u0,u1,v0,v1, fh, levels, end, bays:[{v0,v1,up}], cores:[[u0,v0,u1,v1]], columns:[[u,v]], entrance:{u,v,width}}; the door is at u0,
+ * the end whose deck is on the ground.
+ * Heights are relative to the ground floor: y(bay,k,u).
+ */
+export function planGarage(local,{levels=0,height=0,floor=0}={}) {
+  let u0=Infinity,u1=-Infinity,v0=Infinity,v1=-Infinity;
+  for (const [u,v] of local) {u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v);}
+  // Bays run the long way.
+  const swap=v1-v0>u1-u0;
+  if (swap) [u0,u1,v0,v1]=[v0,v1,-u1,-u0];
+  const L=u1-u0,W=v1-v0;
+  if (L<MIN_LENGTH || W<MIN_WIDTH) return null;
+  // Storeys: the mapped count, else the height over a usual floor, else the size.
+  const deck=height>4?height-SPANDREL:0;
+  let n=levels || (deck?Math.round(deck/3.1):W*L>2600?4:3);
+  n=Math.max(2,Math.min(9,n));
+  // floor: storey height already settled with the shell seen from afar.
+  const fh=floor || (deck?Math.max(2.9,Math.min(3.5,deck/n)):3.1);
+  // Bays across in pairs, each its aisle between two rows: one pair turns into the next at the ends, so every bay climbs.
+  const n2=Math.max(2,2*Math.round(W/34)),M=W/n2,bays=Array.from({length:n2},(_,b)=>({v0:v0+b*M,v1:v0+(b+1)*M,up:b%2?-1:1}));
+  const end=Math.min(END+1.5,Math.max(6.4,(L-2*END)*.04+END)),run=L-2*end;
+  // Half a storey over the sloped run: no steeper than 1 in 15 where cars park.
+  if (fh/2/run>.067) return null;
+  const cores=[[u0,v0,u0+5,v0+6],[u1-5,v1-6,u1,v1]];
+  const columns=[];
+  const spans=Math.max(1,Math.round(run/BAY));
+  for (let i=0;i<=spans;i++) for (let b=0;b<=n2;b++) columns.push([u0+end+run*i/spans,v0+b*M]);
+  for (const u of [u0,u1]) for (let b=1;b<n2;b++) columns.push([u,v0+b*M]);
+  const entrance={u:u0,v:(bays[0].v0+bays[0].v1)/2,width:Math.min(7,M-2),end:0};
+  return {swap,u0,u1,v0,v1,L,W,fh,levels:n,end,run,bays,cores,columns,entrance,spans};
+}
+
+/** Floor height of bay b on its k-th lap at u (relative to the ground floor). Bay 0 climbs along +u, bay 1 back. */
+export function rampY(g,b,k,u) {
+  const t=Math.max(0,Math.min(1,(u-g.u0-g.end)/g.run));
+  return (k+(b%2?.5+(1-t)*.5:t*.5))*g.fh;
+}
+/** Flat end bays: at u0 at whole storeys, at u1 at halves. */
+export const endY=(g,atEnd,k)=>(k+(atEnd?.5:0))*g.fh;
+
+/** Stalls of one deck strip along a bay edge: [{u,v,fu,fv,b,k}] centres; fv points into the stall (away from the aisle). */
+export function bayStalls(g,b,k) {
+  const bay=g.bays[b],out=[],a=g.u0+g.end+.4,z=g.u1-g.end-.4,count=Math.floor((z-a)/PITCH),start=(a+z)/2-count*PITCH/2;
+  // Under the first lap of the second bay the ground deck is too low to stand in: it is walled off there.
+  const reach=b%2 && k<0?groundReach(g):Infinity;
+  for (const [side,v] of [[-1,bay.v0+DEPTH/2+.2],[1,bay.v1-DEPTH/2-.2]]) for (let i=0;i<count;i++) {
+    const u=start+(i+.5)*PITCH;
+    if (u>reach-PITCH/2) continue;
+    out.push({u,v,fu:0,fv:side,b,k});
+  }
+  return out;
+}
+/** How far along the ground deck of the second bay a car still has headroom under its first lap. */
+export function groundReach(g) {
+  for (let u=g.u0+g.end;u<g.u1;u+=.5) if (rampY(g,1,0,u)-SLAB<2.4) return u;
+  return g.u1;
+}

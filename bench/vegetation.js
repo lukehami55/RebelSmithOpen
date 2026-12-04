@@ -7,7 +7,8 @@ import {createVegetationPrototypes} from '../src/gen/vegetation/prototypes.js';
 import {VegetationLod} from '../src/gen/vegetation/lod.js';
 import {createGrass} from '../src/gen/vegetation/grass.js';
 import {buildSite,PAVED,PLAY,ROOF,WATER} from '../src/gen/vegetation/site.js';
-import {FORM_SIZE,SHRUBS,TREES} from '../src/gen/vegetation/species.js';
+import {FORM_SIZE,SHRUBS,TREES,seasonSeed} from '../src/gen/vegetation/species.js';
+import {env} from '../src/render/environment.js';
 
 const query=new URLSearchParams(location.search),hud=document.getElementById('hud');
 if (!query.has('blank')) start().catch(e=>{hud.textContent=e.stack;console.error(e.stack);});
@@ -60,7 +61,8 @@ function seen(px,w,H) {
   }
   return {cover:n/(H*H),rgb:n?[R/n,G/n,B/n]:[0,0,0]};
 }
-window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame,ready:true,
+window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame,ready:true,env,
+    season(autumn=0,leaf=1,bloom=0) {env.uAutumn.value=autumn;env.uLeaf.value=leaf;env.uBloom.value=bloom;},
     pose({x,y,z,tx,ty,tz,fov=60}) {
       const base=world.height(x,z);
       camera.fov=fov;camera.updateProjectionMatrix();
@@ -68,12 +70,14 @@ window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame
       camera.lookAt(tx,world.height(tx,tz)+ty,tz);
       frame();
     },
+    /** Draw only one tier of every plant ('near' is the whole model, thinned by distance as in play; 'impostor'), or 'reset' as in play. */
     tier(name) {
       for (const f of Object.values(prototypes.forms)) for (const t of f.tiers) {
+        t.saved??=t.range.clone();
         const on=t.name===name || (name==='all');
-        t.range.set(...(on?[-1,0,1e9,1.1e9]:[1e9,1.1e9,1.2e9,1.3e9]));
+        t.range.copy(name==='reset'?t.saved:new THREE.Vector4(...(on?[-1,0,1e9,1.1e9]:[1e9,1.1e9,1.2e9,1.3e9])));
       }
-      prototypes.impostor.material.userData.uniforms.uRange.value.set(name==='impostor'?-2:1e9,name==='impostor'?-1:1.1e9,0,0);
+      prototypes.impostor.atlas.fades.forEach(v=>{v.saved??=v.clone();if (name==='reset') v.copy(v.saved);else {v.x=name==='impostor'?-2:1e9;v.y=name==='impostor'?-1:1.1e9;}});
     },
     time(n=40) {
       const a=new Uint8Array(4);
@@ -132,6 +136,90 @@ window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame
         if (q>dl) {dl=q;at[1]=out[i].d;}
       }
       return {cover:dc,lum:dl,at,span:[Math.min(...out.map(o=>o.lum))/Math.max(...out.map(o=>o.lum)),Math.min(...out.map(o=>o.cover))/Math.max(...out.map(o=>o.cover))]};
+    },
+    /** Area (m^2 of the plant seen) and mean brightness at true screen size, every `step` metres: the whole way in at once. */
+    curve(name,{from=14,to=200,step=4,elevation=.12,azimuth=.9,tier=null}={}) {
+      if (this.curved) lod.removeTile('zoo');
+      this.curved=true;
+      this.tier(tier ?? 'reset');
+      const h=FORM_SIZE[name][0],w=renderer.domElement.width,H=renderer.domElement.height,out=[];
+      scene.fog=null;scene.background=null;
+      scene.children.filter(c=>c.isMesh && c.visible).forEach(c=>{c.visible=false;});
+      lod.addTile('zoo',[{kind:name,count:1,data:new Float32Array([0,0,0,.4,1,1,1,0,1,1,1,.3])}]);
+      const dir=new THREE.Vector3(Math.cos(azimuth)*Math.cos(elevation),Math.sin(elevation),Math.sin(azimuth)*Math.cos(elevation)),px=new Uint8Array(w*H*4);
+      for (let d=from;d<=to;d+=step) {
+        const pxPerM=900/(2*d*Math.tan(Math.PI/6));
+        camera.fov=2*Math.atan(H/pxPerM/2/d)*180/Math.PI;camera.updateProjectionMatrix();
+        camera.position.copy(dir).multiplyScalar(d);camera.position.y+=h*.5;camera.lookAt(0,h/2,0);camera.updateMatrixWorld();
+        const {cover,rgb}=seen(px,w,H);
+        out.push([d,+(cover*H*H/pxPerM/pxPerM).toFixed(3),+(rgb[0]*.3+rgb[1]*.59+rgb[2]*.11).toFixed(5),...rgb.map(v=>+v.toFixed(5))]);
+      }
+      renderer.toneMapping=THREE.ACESFilmicToneMapping;
+      return out;
+    },
+    /** One plant alone at distance d along a fixed bearing, zoomed to fill the frame (for picture strips). */
+    view(name,d,{elevation=.12,azimuth=.9,background=0x8899aa}={}) {
+      const h=FORM_SIZE[name][0];
+      if (!this.zooed) {
+        this.zooed=true;
+        scene.children.filter(c=>c.isMesh && c.visible).forEach(c=>{c.visible=false;});
+        lod.addTile('zoo',[{kind:name,count:1,data:new Float32Array([0,0,0,.4,1,1,1,0,1,1,1,seasonSeed(name,.3)])}]);
+      }
+      scene.fog=null;scene.background=new THREE.Color(background);
+      const dir=new THREE.Vector3(Math.cos(azimuth)*Math.cos(elevation),Math.sin(elevation),Math.sin(azimuth)*Math.cos(elevation));
+      camera.fov=2*Math.atan(Math.max(h,FORM_SIZE[name][1]*2.4)*.58/d)*180/Math.PI;camera.updateProjectionMatrix();
+      camera.position.copy(dir).multiplyScalar(d);camera.position.y+=h*.5;camera.lookAt(0,h/2,0);camera.updateMatrixWorld();
+      frame();
+    },
+    /**
+     * Flying at a plant: the same true view drawn with the detail of here and with that of `delta` metres back along the ray, so any
+     * difference is a change of detail, not of perspective. -> per delta the worst over the distances: 1-overlap of the outlines
+     * (blurred to 3 px), change of area, of brightness, and where.
+     */
+    approach(name,{from=10,to=240,step=2,deltas=[4,15,30],elevation=.12,azimuth=.9,scale=1,strip=0,limb=0}={}) {
+      const form=prototypes.forms[name],h=FORM_SIZE[name][0]*scale,saved=[scene.background,scene.fog],w=renderer.domElement.width,H=renderer.domElement.height,fake=camera.clone();
+      scene.background=null;scene.fog=null;
+      const hide=scene.children.filter(c=>c.isMesh && c.visible);
+      hide.forEach(c=>{c.visible=false;});
+      lod.addTile('zoo',[{kind:name,count:1,data:new Float32Array([0,0,0,.4,scale,scale,scale,limb,1,1,1,.3])}]);
+      renderer.toneMapping=THREE.LinearToneMapping;
+      const black=new Uint8Array(w*H*4),white=new Uint8Array(w*H*4);
+      const shot=d=>{
+        fake.copy(camera);fake.position.copy(camera.position).normalize().multiplyScalar(1);
+        const dir=new THREE.Vector3(Math.cos(azimuth)*Math.cos(elevation),Math.sin(elevation),Math.sin(azimuth)*Math.cos(elevation));
+        fake.position.copy(dir).multiplyScalar(d);fake.position.y+=h*.5;fake.updateMatrixWorld();
+        const draw=(clear,into)=>{
+          renderer.setClearColor(clear,1);light.update(camera,world);lod.update(fake,state.time);
+          for (const k of Object.values(lod.kinds)) for (const p of k.pools) p.mesh.frustumCulled=false;
+          renderer.render(scene,camera);gl.readPixels(0,0,w,H,gl.RGBA,gl.UNSIGNED_BYTE,into);
+        };
+        draw(0xffffff,white);draw(0x000000,black);
+        const a=new Float32Array(w*H),l=new Float32Array(w*H);
+        for (let k=0,o=0;k<a.length;k++,o+=4) {a[k]=Math.max(0,1-(white[o+1]-black[o+1])/255);l[k]=.3*(black[o]/255)**2.2+.59*(black[o+1]/255)**2.2+.11*(black[o+2]/255)**2.2;}
+        return {a,l};
+      };
+      const blur=a=>{const o=new Float32Array(a.length);for (let y=1;y<H-1;y++) for (let x=1;x<w-1;x++) {let s=0;for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) s+=a[(y+j)*w+x+i];o[y*w+x]=s/9;}return o;};
+      const sum=a=>{let s=0;for (const v of a) s+=v;return s;},out=Object.fromEntries(deltas.map(d=>[d,{shape:0,area:0,lum:0,tone:0,at:0}])),rows=[];
+      for (let d=from;d<=to;d+=step) {
+        const dir=new THREE.Vector3(Math.cos(azimuth)*Math.cos(elevation),Math.sin(elevation),Math.sin(azimuth)*Math.cos(elevation));
+        // Zoomed until the plant fills the frame, but no finer than the game would draw it at this distance.
+        const pxPerM=900/(2*d*Math.tan(Math.PI/6)),fov=2*Math.atan(H/pxPerM/2/d)*180/Math.PI;
+        camera.fov=fov;camera.updateProjectionMatrix();
+        camera.position.copy(dir).multiplyScalar(d);camera.position.y+=h*.5;camera.lookAt(0,h/2,0);camera.updateMatrixWorld();
+        if (H/pxPerM<h*1.1) continue;
+        const now=shot(d),nb=blur(now.a),nl=blur(now.l),na=sum(now.a),ln=sum(now.l);
+        for (const e of deltas) {
+          const b=shot(d+e),bb=blur(b.a),bl=blur(b.l),ba=sum(b.a),lb=sum(b.l);
+          let both=0,any=0,t=0;
+          for (let k=0;k<nb.length;k++) {both+=Math.min(nb[k],bb[k]);any+=Math.max(nb[k],bb[k]);t+=Math.abs(nl[k]-bl[k]);}
+          const q={shape:1-both/any,area:Math.abs(na/ba-1),lum:Math.abs(ln/na/(lb/ba)-1),tone:t/Math.max(ln,lb)},o=out[e];
+          if (q.shape>o.shape) {o.shape=q.shape;o.at=d;}
+          o.area=Math.max(o.area,q.area);o.lum=Math.max(o.lum,q.lum);o.tone=Math.max(o.tone,q.tone);
+        }
+      }
+      hide.forEach(c=>{c.visible=true;});
+      [scene.background,scene.fog]=saved;renderer.toneMapping=THREE.ACESFilmicToneMapping;
+      return out;
     },
     /**
      * Tier changes alone: at every metre of a path, draw the same view with the detail state of this metre and of

@@ -1,6 +1,7 @@
 // Search for a place: suggestions as one types, nearest first; the same box on the launch screen and in the pause menu.
 import {withinUsCoverage} from '../data/geography.js';
-import {addressAt,search,suggest} from './places.js';
+import {addressAt,lastPlace,search,suggest} from './places.js';
+import {warmPlaces} from './place-local.js';
 import {bearingTo,compass,metres,say} from '../game/nav/geo.js';
 import {el,html} from './dom.js';
 import {createKeyboard} from './osk.js';
@@ -29,6 +30,9 @@ export function createFinder({near,player=()=>null,onChoose,onClear,onGo,action=
   const keyboard=createKeyboard(input,{onEnter:()=>form.requestSubmit(),onClose:()=>input.focus()});
   const root=el('div',{className:'finder'},form,keyboard.node,status,inline?list:null);
   let items=[],at=-1,timer=0,query=null,job=null,pinning=null,chosen=null;
+  // Where suggestions lean: what the caller says, else the last place opened.
+  const lean=()=>near() ?? lastPlace();
+  warmPlaces(lean());
   const say1=(text,bad=false)=>{status.textContent=text;status.className='status'+(bad?' bad':'');};
   const close=()=>{list.hidden=true;at=-1;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');};
   const mark=k=>{
@@ -57,7 +61,7 @@ export function createFinder({near,player=()=>null,onChoose,onClear,onGo,action=
     const q=input.value.trim();
     query?.abort();
     if (q.length<3 || /^[-\d.,\s]+$/.test(q)) {close();return;}
-    const mine=query=new AbortController(),lean=near();
+    const mine=query=new AbortController(),toward=lean();
     const take=found=>{
       if (mine.signal.aborted || chosen || input.value.trim()!==q) return;
       // A wider answer never moves what is already being picked from.
@@ -65,14 +69,14 @@ export function createFinder({near,player=()=>null,onChoose,onClear,onGo,action=
       if (found.map(p=>p.name).join()!==items.map(p=>p.name).join() || list.hidden) show(found);
       if (!found.length) say1('No match yet. Press Enter to look it up.');else say1('');
     };
-    suggest(q,{signal:mine.signal,near:lean,onMore:take}).then(take,error=>{if (!mine.signal.aborted) {close();say1(`${error.message} Press Enter to look it up.`,true);}});
+    suggest(q,{signal:mine.signal,near:toward,onMore:take}).then(take,error=>{if (!mine.signal.aborted) {close();say1(`${error.message} Press Enter to look it up.`,true);}});
   }
   input.oninput=()=>{
     if (chosen) {chosen=null;onClear?.();}
     clear.hidden=!input.value;
     say1('');
     clearTimeout(timer);
-    timer=setTimeout(look,260);
+    timer=setTimeout(look,140);
   };
   input.onfocus=()=>{if (items.length && !chosen && input.value.trim().length>2) show(items);};
   input.onblur=()=>{if (!inline) setTimeout(close,120);};
@@ -95,7 +99,7 @@ export function createFinder({near,player=()=>null,onChoose,onClear,onGo,action=
     const mine=job=new AbortController();
     say1('Looking it up');
     try {
-      const matches=await search(text,{signal:mine.signal,near:near()});
+      const matches=await search(text,{signal:mine.signal,near:lean()});
       if (mine.signal.aborted) return;
       if (!matches.length) {say1('Nothing found in the lower 48 states. Add the city and state, or drop a pin.',true);return;}
       const best=matches[0],plain=isBare(best.name);

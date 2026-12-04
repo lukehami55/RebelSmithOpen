@@ -2,12 +2,18 @@
 // house wall and a slope; everything else is shared with the recreation kit.
 import {assemble} from '../recreation/assemble.js';
 import {COLOURS,PATTERN} from '../recreation/builder.js';
+import {buildGates} from './gates.js';
 
 export function assembleYards(recipes,tile) {
   for (const r of recipes) if (r.decks?.length || r.cages?.length) r.build=kit=>{
     for (const d of r.decks) buildDeck(d,kit);
     for (const c of r.cages) buildCage(c,kit);
   };
+  // Gate leaves stand on their own, after the fences: a leaf is solid where it hangs.
+  for (const r of recipes) if (r.fences.some(f=>f.gates.length)) {
+    const before=r.build;
+    r.build=kit=>{before?.(kit);r.solids=[...(r.solids ?? []),...r.fences.flatMap((f,i)=>buildGates(f,kit,`f:${r.kind}:${r.id}:${i}`))];};
+  }
   return assemble(recipes,tile);
 }
 

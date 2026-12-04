@@ -1,35 +1,11 @@
 // What a straight line hits first: ground, buildings and props, vehicles, people. Pure.
 import {segmentHit,groundHit} from '../physics/shapes.js';
+import {rayHull} from '../core/hull.js';
 
 const n={nx:0,ny:0,nz:0};
 
-/** Ray against a vehicle's two boxes (body and cabin). Returns t or -1; fills n. */
-export function vehicleHit(v,ax,ay,az,bx,by,bz,limit,out) {
-  const cx=(ax+bx)/2-v.x,cz=(az+bz)/2-v.z,reach=Math.hypot(bx-ax,bz-az)/2+v.length;
-  if (cx*cx+cz*cz>reach*reach) return -1;
-  const c=Math.cos(v.yaw),s=Math.sin(v.yaw);
-  const lx=x=>x,ox=(ax-v.x)*c-(az-v.z)*s,oz=(ax-v.x)*s+(az-v.z)*c,oy=ay-v.y,dx=(bx-ax)*c-(bz-az)*s,dz=(bx-ax)*s+(bz-az)*c,dy=by-ay;
-  let best=-1;
-  const h=v.height ?? 1.45,boxes=[[v.width/2,.2,h*.62,-v.length/2,v.length/2],[v.width*.38,h*.6,h,-v.length*.36,v.length*.22]];
-  for (const [hx,y0,y1,z0,z1] of boxes) {
-    let t0=0,t1=limit,axis=-1,sign=0,ok=true;
-    for (const [o,d,lo,hi,k] of [[ox,dx,-hx,hx,0],[oy,dy,y0,y1,1],[oz,dz,z0,z1,2]]) {
-      if (Math.abs(d)<1e-9) {if (o<lo || o>hi) ok=false;continue;}
-      let p=(lo-o)/d,q=(hi-o)/d,sg=-1;
-      if (p>q) {const w=p;p=q;q=w;sg=1;}
-      if (p>t0) {t0=p;axis=k;sign=sg;}
-      if (q<t1) t1=q;
-      if (t0>t1) ok=false;
-    }
-    if (!ok || axis<0) continue;
-    if (best<0 || t0<best) {
-      best=t0;limit=t0;
-      out.nx=axis===0?sign*c:axis===2?sign*s:0;out.ny=axis===1?sign:0;out.nz=axis===0?-sign*s:axis===2?sign*c:0;
-    }
-  }
-  void lx;
-  return best;
-}
+/** Ray against a body's boxes (core/hull.js: its own hull, or its spec's lines). Returns t or -1; fills n. */
+export const vehicleHit=(v,ax,ay,az,bx,by,bz,limit,out)=>rayHull(v,ax,ay,az,bx,by,bz,limit,out);
 
 export function personHit(p,ax,ay,az,bx,by,bz,limit) {
   const dx=bx-ax,dz=bz-az,fx=ax-p.x,fz=az-p.z,A=dx*dx+dz*dz,B=2*(fx*dx+fz*dz),C=fx*fx+fz*fz-.09,D=B*B-4*A*C;

@@ -3,6 +3,8 @@
 //   const under=createUnderwater({scene,camera,world,audio}); under.update(dt) after the camera is placed
 import * as THREE from 'three';
 import {env} from '../../render/environment.js';
+import {eyeUnder} from '../../gen/water/bed-material.js';
+import {carried} from '../../render/light-field.js';
 
 const REACH=70,SPECKS=150,BOX=9;
 // Body colour (linear) and how fast it closes in, per metre.
@@ -56,12 +58,14 @@ export function createUnderwater({scene,camera,world,audio}) {
     const c=camera.position,w=world.waterAt?.(c.x,c.z),deep=w && c.y<w.y && c.y>w.y-w.depth-.6?w.y-c.y:0;
     const on=deep>.07;
     audio?.setUnder?.(on?1:0);
+    eyeUnder.value=on?1:0;
     if (!on) {
       if (shown) {
         shown=false;
         for (const m of Object.values(parts)) m.visible=false;
         scene.fog.color.copy(saved.color);scene.fog.density=saved.density;
         ambient?.color.copy(saved.ambient);
+        carried[0].copy(saved.high[0]);carried[1].copy(saved.high[1]);
         saved=null;
       }
       return 0;
@@ -71,9 +75,9 @@ export function createUnderwater({scene,camera,world,audio}) {
       shown=true;lastY=c.y;
       ambient=null;
       scene.traverse(o=>{if (o.isAmbientLight) ambient ??=o;});
-      saved={color:scene.fog.color.clone(),density:scene.fog.density,ambient:ambient?.color.clone()};
+      saved={color:scene.fog.color.clone(),density:scene.fog.density,ambient:ambient?.color.clone(),high:[carried[0].clone(),carried[1].clone()]};
       for (const m of Object.values(parts)) m.visible=true;
-    } else if (!scene.fog.color.equals(tint)) {saved.color.copy(scene.fog.color);if (ambient) saved.ambient.copy(ambient.color);} // the hour changed meanwhile
+    } else if (!scene.fog.color.equals(tint)) {saved.color.copy(scene.fog.color);if (ambient) saved.ambient.copy(ambient.color);saved.high[0].copy(carried[0]);saved.high[1].copy(carried[1]);} // the hour changed meanwhile
     const [rgb,thick]=LOOK[kindHint ?? w.kind] ?? LOOK.lake,day=1-.93*env.uNight.value;
     const dim=day*(w.kind==='pool'?1:Math.exp(-deep*.16));
     body.setRGB(rgb[0]*dim,rgb[1]*dim,rgb[2]*dim);
@@ -81,6 +85,8 @@ export function createUnderwater({scene,camera,world,audio}) {
     tint.copy(body);
     scene.fog.color.copy(tint);scene.fog.density=thick;
     ambient?.color.copy(tint);
+    // The haze looking up (chunks.js hazeOver) is the sky above the horizon in air; in water it is the water too.
+    carried[0].copy(tint);carried[1].copy(tint);
     const {dome,surface,specks}=parts,u=surface.material.uniforms;
     dome.material.color.copy(body);dome.position.copy(c);
     surface.position.set(c.x,w.y-.045,c.z); // just under the drawn surface, so it is the one seen

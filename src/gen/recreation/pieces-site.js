@@ -39,6 +39,14 @@ const pieces={
     for (const x of [-3.6,0,3.6]) {for (const s of [-1,1]) m.beam([x,y-.12,s*2.75],[x,r-.14,0],.12,.2,WOODEN);m.box(.12,.2,5.2,x,2.72,0,WOODEN);m.beam([x,2.8,0],[x,r-.2,.001],.12,.12,WOODEN);}
     for (const s of [-1,1]) m.plate([[-2.9,2.86],[2.9,2.86],[0,4.18]],.04,s*4.2,0,0,WOODEN,{ry:Math.PI/2});
   },
+  // Square cloth canopy, 4.4 m a side, on four posts: a pyramid of cloth, as over play and stands.
+  canopy(m) {
+    for (const [x,z] of [[-2.1,-2.1],[2.1,-2.1],[2.1,2.1],[-2.1,2.1]]) {m.post(x,0,z,3.05,.06,{c:'#cfd2d3',m:METAL},8);m.box(.3,.02,.3,x,.01,z,{c:'#9aa0a2',m:METAL});}
+    for (const [a,b] of [[[-2.1,3,-2.1],[2.1,3,-2.1]],[[2.1,3,-2.1],[2.1,3,2.1]],[[2.1,3,2.1],[-2.1,3,2.1]],[[-2.1,3,2.1],[-2.1,3,-2.1]]]) m.bar(a,b,.04,{c:'#cfd2d3',m:METAL},6);
+    const apex=[0,4.05,0],c=[[-2.3,2.98,-2.3],[2.3,2.98,-2.3],[2.3,2.98,2.3],[-2.3,2.98,2.3]];
+    for (let k=0;k<4;k++) m.sheet([[c[k],c[(k+1)%4]],[apex,apex]],.012,{s:4,m:CLOTH});
+    m.box(.5,.25,.5,0,4.05,0,{s:4,m:CLOTH});
+  },
   parkSign(m) {
     for (const s of [-1,1]) {m.box(.42,1.35,.42,s*1.25,.67,0,STONY);m.box(.5,.08,.5,s*1.25,1.38,0,CONC);}
     m.box(2.2,.85,.12,0,.86,0,{c:'#6b4d33',m:WOOD});
@@ -89,7 +97,7 @@ const pieces={
   dockBox(m) {m.box(.9,.5,.5,0,.25,0,WHITE);m.box(.96,.06,.56,0,.52,0,WHITE);},
 };
 
-const RANGE={bench:160,picnicTable:170,grill:120,bin:130,shelter:420,parkSign:200,bikeRack:120,fountain:100,lounger:120,umbrella:200,table:140,poolLadder:110,handRail:90,diveBoard:150,
+const RANGE={canopy:420,bench:160,picnicTable:170,grill:120,bin:130,shelter:420,parkSign:200,bikeRack:120,fountain:100,lounger:120,umbrella:200,table:140,poolLadder:110,handRail:90,diveBoard:150,
   poolSlide:170,guardChair:160,pile:220,dockBox:120};
 const NOSHADOW=new Set(['poolLadder','handRail']);
 

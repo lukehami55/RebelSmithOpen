@@ -2,13 +2,16 @@
 import {ringEdges,wallQuad,facadeQuad,flatRoof,copingEdge,rooftopUnits,roofBox,roofSpots,cap} from './flat.js';
 import {pane,OPEN} from './openings.js';
 import {gradeAlong} from './site.js';
-import {box} from './mesh.js';
+import {buildGarage} from '../garages/build.js';
+import {box,polygon} from './mesh.js';
 import {FADE} from './shell.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {groundAtFront,mainFront} from './retail.js';
 import {lettering,ownName} from './signs.js';
 import {recipeById} from '../brands/catalogue.js';
-import {sign} from '../brands/pieces.js';
+import {raised,recordSign} from '../brands/pieces.js';
+import {Face,band as region} from '../brands/fit.js';
+import {putSign} from './shopfront.js';
 import {area,centroid,inside,offset} from './poly.js';
 import {raisedDecks,wallTop} from './massroof.js';
 
@@ -27,10 +30,11 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
   const bodyTop=roofY-.1,levels=Math.max(1,Math.round((bodyTop-y0-podium)/s.floorH)),fh=(bodyTop-y0-podium)/levels;
   const {baseCode,baseColour}=s,roof=s.roof.colour;
   flatRoof(sink,{ring,holes:p.b.holes ?? [],y:roofY,parapet,code:s.roof.code,colour:roof,coping:scale(s.colour,.55),seed,frame:reg.frame,inner:scale(s.colour,.75),thick:Math.min(.35,Math.sqrt(A)*.04)});
-  const front=mainFront(edges);
+  const front=mainFront(edges),shut=[];
+  let door=null;
   for (const e of edges) {
     if (ground) wallQuad(sink,e,0,e.len,g.lo-.6,y0,WALL.concrete,rgb('#8a867f'),seed,{top,floor:y0});
-    if (podium) streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main:e===front,tile,top});
+    if (podium) {const r=streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main:e===front,tile,top});if (e===front && r) {door=r.door;shut.push(...r.shut);}}
     facadeQuad(sink,e,0,e.len,y0+podium,bodyTop,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed});
     wallQuad(sink,e,0,e.len,bodyTop,top,s.style===3?WALL.panel:code,s.style===3?scale(s.colour,.6):s.colour,seed,{top,floor:y0});
     copingEdge(sink,e,top,scale(s.colour,.5),{h:.28,o:.05});
@@ -55,11 +59,24 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
   rooftopUnits(sink,p,ring,roofY,random,{per:210,max:12,size:1.25,avoid});
   const name=ownName(p),brand=p.brand?recipeById(p.brand):null;
   if (name && front && front.len>8 && ground) {
-    // Hotels carry their name at the parapet, other blocks over the door.
-    if (brand) sign(sink,front.F,front.len/2,top-1.35,1,brand.text || name,{ink:brand.ink,panel:brand.panel,maxW:front.len*.5,o:.1});
-    else lettering(sink,front.F,front.len/2,height>14?y0+podium-.8:top-.95,height>14?.5:.5,name,luminance(height>14?baseColour:s.colour)>.3?[.05,.05,.06]:[.9,.89,.86],front.len*.5,.12);
+    const F=new Face(front),o={panel:null,maxW:front.len*.5},dark=luminance(s.colour)>.3;
+    if (brand && front.len>11 && height>7) {
+      // Inns carry their name on a blank tower over the way in, standing a little proud of the windows.
+      const w=Math.max(4.6,Math.min(8,front.len*.24)),up=top+1,n=Math.max(1,Math.round(front.len/(s.residential?5.2:4.6))),c=Math.max(w/2+.3,Math.min(front.len-w/2-.3,podium?front.len/n*(Math.floor(n/2)+.5):front.len/2)),low=y0+podium;
+      const accent=s.style===3?[.3,.31,.32]:mix(s.colour,dark?[.2,.18,.16]:[.75,.72,.66],.35);
+      raised(sink,front,c-w/2,c+w/2,{y0:low,top,up,d:.45,code:WALL.eifs,colour:accent,coping:scale(accent,.6),seed});
+      polygon(sink.buf('bldgTrim'),[front.F(c-w/2,low,0),front.F(c+w/2,low,0),front.F(c+w/2,low,.45),front.F(c-w/2,low,.45)],scale(accent,.7),null,[FINISH.paint,0]);
+      putSign(sink,F,{text:brand.text || name,brand:brand.id},[region(c-w/2,c+w/2,Math.max(low+.4,up-Math.min(6.5,(up-low)*.6)),up-.35,{o:.5,wall:accent,at:.8,margin:.25})],{h:1.1,seed});
+    } else if (height>14 && podium) {
+      for (const q of shut) F.block(...q);
+      putSign(sink,F,{text:name,brand:''},[region(.3,front.len-.3,y0+podium-.93,y0+podium-.2,{...o,o:.06,wall:baseColour,margin:.06})],{h:.5,seed});
+    } else putSign(sink,F,{text:name,brand:''},[region(.3,front.len-.3,bodyTop+.02,top-.29,{...o,o:.06,wall:s.colour,margin:.06})],{h:.6,seed});
   }
-  if (p.number && front && ground && podium) lettering(sink,front.F,front.len/2+Math.min(3.4,front.len*.3),y0+2.6,.34,p.number,luminance(baseColour)>.25?[.05,.05,.06]:[.85,.84,.8],2.2,.06);
+  // The number is on the edge of the entrance canopy.
+  if (p.number && front && ground && podium && door) {
+    const Q=new Face(front).place(p.number,[region(door.s-door.w,door.s+door.w,door.y0,door.y1,{o:1.92,margin:.02})],{h:.2,min:.12});
+    if (Q) {lettering(sink,front.F,Q.s,Q.y-Q.k/2,Q.k,p.number,[.85,.84,.8],9,1.92,.1);recordSign(sink,front.F,Q.s-Q.plate.hw,Q.s+Q.plate.hw,Q.y-Q.plate.lo,Q.y+Q.plate.hi,1.92,0,p.number);}
+  }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:ground?g.lo-1:y0,y1:top,kind:'building'});
 }
 
@@ -80,6 +97,7 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
   if (tile.surfaceAt?.(mx,mz)==='building') return;
   const head=podium-.95,quiet=e.role==='rear',n=Math.max(1,Math.round(e.len/(s.residential?5.2:4.6))),w=e.len/n;
   // Street-level names only for what trades at street level.
+  const out={door:null,shut:[]},face=new Face(e);
   const mid=Math.floor(n/2),street=(p.biz?.tenants ?? []).filter(t=>t.food || t.brand),shops=!s.residential && ((p.seed&3)<2 || street.length>0),held=[];
   street.slice(0,n-1).forEach((t,k)=>{held[k>=mid?k+1:k]=t;});
   for (let i=0;i<n;i++) {
@@ -92,13 +110,17 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
     }
     if (main && i===mid) {
       pane(sink,e.F,c,y0+.02,Math.min(3.6,gw),head,OPEN.entrance,s.frame,seed,.35);
-      box(sink.buf('bldgTrim'),e.F,c-Math.min(3,gw*.75),c+Math.min(3,gw*.75),y0+Math.min(3.3,head+.1),y0+Math.min(3.55,head+.35),0,1.9,[.07,.07,.07],[FINISH.metal,0],'b');
+      const cw=Math.min(3,gw*.75),cy=y0+Math.min(3.3,head+.1);
+      box(sink.buf('bldgTrim'),e.F,c-cw,c+cw,cy,cy+.25,0,1.9,[.07,.07,.07],[FINISH.metal,0],'b');
+      out.door={s:c,w:cw,y0:cy,y1:cy+.25};
+      out.shut.push([c-cw,c+cw,cy-.05,cy+.3]);
       continue;
     }
     const sill=s.residential && random()<.5?.7:.12;
     pane(sink,e.F,c,y0+sill,gw,head-sill,s.residential?OPEN.lobby:shops && e.role!=='side'?OPEN.store:OPEN.lobby,s.frame,(seed+i*11)&255,.25);
-    if (main && shops && held[i]) lettering(sink,e.F,c,y0+head+.16,.42,held[i].text,luminance(baseColour)>.3?[.05,.05,.06]:[.85,.83,.78],gw*.9,.1);
+    if (main && shops && held[i]) {const q=putSign(sink,face,held[i],[region(c-gw/2,c+gw/2,y0+head+.03,y0+podium-.2,{o:.06,wall:baseColour,margin:.05,panel:null})],{h:.42});if (q) out.shut.push([q.s-q.plate.hw,q.s+q.plate.hw,q.y-q.plate.lo,q.y+q.plate.hi]);}
   }
+  return out;
 }
 function towerBalconies(sink,e,y0,fh,levels,s,random) {
   const n=Math.max(1,Math.round(e.len/s.bay)),w=e.len/n,b=sink.buf('bldgTrim','all',true),near=sink.buf('bldgTrim','all',false);
@@ -122,6 +144,8 @@ function piers(sink,e,y0,y1,s) {
 export function buildParking(sink,p,tile) {
   const {reg,seed,random}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=g.mean;
   const levels=Math.max(1,p.massing.storeys),seen=p.obs?.good?p.obs.ground+p.f.height-floor:0,fh=seen>2.5?seen/levels:3.2,top=floor+levels*fh+1.05,roofY=top-1.05,{colour,roof}=p.finish;
+  // Open decks you can drive up, where the footprint holds a ramped garage (gen/garages).
+  if (buildGarage(sink,p,tile,floor,fh,colour)) return;
   if (Math.abs(area(ring))<220 || levels<2 && Math.abs(area(ring))<600) {levelDeck();return;}
   levelDeck();
   function levelDeck() {

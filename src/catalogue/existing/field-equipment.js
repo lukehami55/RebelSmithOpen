@@ -80,6 +80,27 @@ const rows=[
   ['golf.yardBoard175','1.3 × 1.41 × 0.08','gen/golf/pieces.js:70','gen/golf/plan.js:142','0'],
   ['golf.yardBoard200','1.3 × 1.41 × 0.08','gen/golf/pieces.js:70','gen/golf/plan.js:142','0'],
   ['golf.yardBoard250','1.3 × 1.41 × 0.08','gen/golf/pieces.js:70','gen/golf/plan.js:142','0'],
+  ['range.netPole','1.8 × 40.3 × 1.1','gen/ranges/pieces.js:1','gen/ranges/plan.js:46','0'],
+  ['range.flood','1.8 × 0.7 × 1.2','gen/ranges/pieces.js:1','gen/ranges/plan.js:50','0'],
+  ['range.target','2 × 0.2 × 2','gen/ranges/pieces.js:1','gen/ranges/plan.js:33','0'],
+  ['range.balls','6.4 × 0.04 × 6.4','gen/ranges/pieces.js:1','gen/ranges/plan.js:139','0'],
+  ['range.picker','2.3 × 1.95 × 3.6','gen/ranges/pieces.js:1','gen/ranges/plan.js:142','0'],
+  ['range.bay','3.6 × 1.4 × 3.6','gen/ranges/pieces.js:1','gen/ranges/plan.js:95','0'],
+  ['range.stall','3.1 × 1.1 × 1.5','gen/ranges/pieces.js:1','gen/ranges/plan.js:114','0'],
+  ['range.yard50','2.8 × 2.7 × 0.12','gen/ranges/pieces.js:1','gen/ranges/plan.js:122','0'],
+  ['range.yard75','2.8 × 2.7 × 0.12','gen/ranges/pieces.js:1','gen/ranges/plan.js:122','0'],
+  ['range.yard100','2.8 × 2.7 × 0.12','gen/ranges/pieces.js:1','gen/ranges/plan.js:122','0'],
+  ['range.yard125','2.8 × 2.7 × 0.12','gen/ranges/pieces.js:1','gen/ranges/plan.js:122','0'],
+  ['range.yard150','2.8 × 2.7 × 0.12','gen/ranges/pieces.js:1','gen/ranges/plan.js:122','0'],
+  ['range.yard175','2.8 × 2.7 × 0.12','gen/ranges/pieces.js:1','gen/ranges/plan.js:122','0'],
+  ['range.yard200','2.8 × 2.7 × 0.12','gen/ranges/pieces.js:1','gen/ranges/plan.js:122','0'],
+  ['range.yard250','2.8 × 2.7 × 0.12','gen/ranges/pieces.js:1','gen/ranges/plan.js:122','0'],
+  ['range.yard300','2.8 × 2.7 × 0.12','gen/ranges/pieces.js:1','gen/ranges/plan.js:122','0'],
+  ['mini.windmill','1.2 × 2 × 1.2','gen/ranges/pieces.js:1','gen/ranges/minigolf.js:62','0'],
+  ['mini.bridge','1.2 × 2 × 1.2','gen/ranges/pieces.js:1','gen/ranges/minigolf.js:62','0'],
+  ['mini.rocks','1.2 × 2 × 1.2','gen/ranges/pieces.js:1','gen/ranges/minigolf.js:62','0'],
+  ['mini.lighthouse','1.2 × 2 × 1.2','gen/ranges/pieces.js:1','gen/ranges/minigolf.js:62','0'],
+  ['site.canopy','4.6 × 4.1 × 4.6','gen/recreation/pieces-site.js:1','gen/recreation/plan-park.js:1','0'],
   ['yard.shed','2.72 × 2.79 × 3.32','gen/yards/pieces.js:12','gen/yards/plan.js:95','015'],
   ['yard.trampoline','4.06 × 2.63 × 4.06','gen/yards/pieces.js:24','gen/yards/plan.js:89','03'],
   ['yard.roundPool','2.08 × 1.31 × 2.08','gen/yards/pieces.js:35','gen/yards/plan.js:47','05'],
@@ -125,11 +146,11 @@ export const equipment=rows.map(([id,size,model,plan,slots])=>{
   if(k==='teeSign')fixed.push('The tee planner sends park green (9). No vertex reads the scheme.');
   if(id==='yard.grill')fixed.push('The yard planner sends black (8). Its cast body has no palette slots.');
   if(k==='yardPost') fixed.push('100 yards uses scheme 5, 150 uses 3, and 200 uses 0.');
-  const family={sport:'Sports equipment',site:'Park furniture',golf:'Golf equipment',yard:'Yard equipment'}[prefix];
+  const family={sport:'Sports equipment',site:'Park furniture',golf:'Golf equipment',yard:'Yard equipment',range:'Golf equipment',mini:'Golf equipment'}[prefix];
   const name=id==='yard.cart'?'Kerbside cart':names[k] ?? words(k);
   return piece({id,name,family,what:k.startsWith('yardBoard')?'A fixed distance board marked '+k.slice(9)+' yards.':name+' used in '+family.toLowerCase()+'.',
     source:['src/'+model,...(plan?['src/'+plan]:[]),'src/gen/recreation/assemble.js:10','src/gen/recreation/materials.js:'+(net?87:49),'src/gen/recreation/palette.js:4'],
-    evidence:[{sport:'Mapped sport, playing dimensions, paint and site boundaries.',site:'Paths, park or pool outlines and room around other equipment.',yard:'House frontage, yard depth, infrared and aerial shapes.',golf:'Mapped course features and measured mowing outlines.'}[prefix]],
+    evidence:[{sport:'Mapped sport, playing dimensions, paint and site boundaries.',site:'Paths, park or pool outlines and room around other equipment.',yard:'House frontage, yard depth, infrared and aerial shapes.',golf:'Mapped course features and measured mowing outlines.',range:'Mapped ranges, golf venues by place, the outfield read from the picture.',mini:'A mini golf place and its artificial turf in the picture.'}[prefix]],
     options,fixed,colour:!net,yawSet:plan?'context':'manual',
     axes:['sport.net','sport.netBand','sport.centreStrap','sport.gateNet'].includes(id)&&size.endsWith(' × 0')?'xy':'xyz',
     build:o=>{

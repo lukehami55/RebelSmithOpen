@@ -7,13 +7,15 @@ import {contacts,standing} from '../../world/support.js';
 import {MATTER} from '../../world/matter.js';
 import {createLedger} from '../../world/ledger.js';
 import {createHeap} from './heap.js';
+import {createRubble} from './rubble.js';
 import {createWreck} from './wreck.js';
 import {createBodies,hideRow} from './bodies.js';
 import {createPieces} from './pieces.js';
 import {createBuildings,byMaterial} from './buildings.js';
 import {createTrees} from './trees.js';
 import {createFire} from './fire.js';
-import {createPatches,cutHole} from './walls.js';
+import {cutHole} from './walls.js';
+import {createShells} from './shell.js';
 import {members,panels} from './panels.js';
 import {STRIDE} from '../../core/packets.js';
 import {rng} from '../../core/rng.js';
@@ -29,9 +31,10 @@ const DUST={wood:'wood',steel:'concrete',brick:'brick',concrete:'concrete',stone
 export function createDestruction({scene,world,effects,events,renderer,camera,detail=1}) {
   const source=world.source,ledger=createLedger(),heap=createHeap(),R=rng(5150),r=(a,b)=>a+R()*(b-a),timers=[],jobs=[],jets=[],groups=new Map(),wear=new Map();
   const dirty=()=>{source.castersDirty=true;};
+  world.rubble=createRubble(world,heap);
   const ruin=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,side:THREE.DoubleSide});
   world.eye=camera.position;
-  const wreck=createWreck(scene,{renderer,camera,heap,noise:effects.particles.map,onDirty:dirty}),bodies=createBodies(scene,world,{heap,onDirty:dirty,limit:Math.round(300*Math.min(1.3,detail))}),pieces=createPieces(world),patches=createPatches(world),trees=createTrees(scene,world,{effects,events,onDirty:dirty});
+  const wreck=createWreck(scene,{renderer,camera,heap,noise:effects.particles.map,onDirty:dirty}),bodies=createBodies(scene,world,{heap,onDirty:dirty,limit:Math.round(300*Math.min(1.3,detail))}),pieces=createPieces(world),shells=createShells(world),trees=createTrees(scene,world,{effects,events,onDirty:dirty});
   let warmed=false,crush=()=>{},hurtCount=0,vehicles=()=>[],alight=()=>[],loud=0;
   const plants=()=>source.plants ?? null;
 
@@ -40,7 +43,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     if (!g) {groups.set(key,g=new THREE.Group());g.matrixAutoUpdate=false;g.name='ruins '+key;scene.add(g);}
     return g;
   };
-  const materialFor=name=>source.materials?.[name] ?? null;
+  const materialFor=name=>name==='ruin'?ruin:source.materials?.[name] ?? null;
   const centreOf=c=>c.type==='cylinder'?[c.x,c.z]:c.ring.reduce((s,[x,z])=>[s[0]+x/c.ring.length,s[1]+z/c.ring.length],[0,0]);
   function tileOf(c) {
     const [x,z]=centreOf(c),own=source.tileAt?.(x,z);
@@ -222,7 +225,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     const a=how.at,u=clamp((a.x-n.x)*n.ux+(a.z-n.z)*n.uz,-n.hu,n.hu),v=clamp(-(a.x-n.x)*n.uz+(a.z-n.z)*n.ux,-n.hv,n.hv),x=n.x+n.ux*u-n.uz*v,z=n.z+n.uz*u+n.ux*v,y=clamp(a.y,n.y0,n.y1),size=how.weapon==='bullet'?.35:how.speed>10?2.7:1.7,flat=n.h<Math.min(n.hu,n.hv)*2;
     const near=(how.bites??=[]).find(q=>Math.hypot(q[0]-x,q[1]-z)<size*.7);
     if (near && near[2]===n.packet) return true;
-    const nx=flat?0:-n.uz,nz=flat?0:n.ux,hole=cutHole({tile:n.tile,id:null,patches,x,y,z,nx,ny:flat?1:0,nz,rx:size,ry:size*(flat?1:.8),depth:flat?Math.max(.6,n.h+.3):Math.min(n.hu,n.hv)+.3,seed:Math.round(x*31+z*17)>>>0,match:new RegExp('^'+n.material+'$'),onGone:(packet,list)=>ledger.triangles(n.tile,packet,list)});
+    const nx=flat?0:-n.uz,nz=flat?0:n.ux,hole=cutHole({tile:n.tile,id:null,shells,x,y,z,nx,ny:flat?1:0,nz,rx:size,ry:size*(flat?1:.8),depth:flat?Math.max(.6,n.h+.3):Math.min(n.hu,n.hv)+.3,seed:Math.round(x*31+z*17)>>>0,match:new RegExp('^'+n.material+'$'),onGone:(packet,list)=>ledger.triangles(n.tile,packet,list)});
     if (!hole) return false;
     how.bites.push([x,z,n.packet]);
     const ground=build.groundCache(n.y0+.6);
@@ -309,7 +312,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   function bite(c,hit,size) {
     const tile=tileOf(c);
     if (!tile || !hit.triangle) return false;
-    const hole=cutHole({tile,id:null,patches,x:hit.x,y:hit.y,z:hit.z,nx:hit.nx,ny:hit.ny ?? 0,nz:hit.nz,rx:size,ry:size*.8,depth:.45,seed:Math.round(hit.x*31+hit.z*17)>>>0,match:/^(concrete|recBuild|railPanel|stone|bridge$)/,onGone:(packet,list)=>ledger.triangles(tile,packet,list)});
+    const hole=cutHole({tile,id:null,shells,x:hit.x,y:hit.y,z:hit.z,nx:hit.nx,ny:hit.ny ?? 0,nz:hit.nz,rx:size,ry:size*.8,depth:.45,seed:Math.round(hit.x*31+hit.z*17)>>>0,match:/^(concrete|recBuild|railPanel|stone|bridge$)/,onGone:(packet,list)=>ledger.triangles(tile,packet,list)});
     if (!hole) return false;
     const ground=build.groundCache(hit.y);
     wreck.add(panels(byMaterial(hole.fallen),{cell:.5,seed:3,limit:1500}),{materialFor,ruin,ground,random:R,parent:groupOf(tile.key),core:wreck.core.concrete,stuff:'concrete',extra:Math.round(7+size*8),where:k=>[hit.x+(k()-.5)*size,hit.y+(k()-.5)*size,hit.z+(k()-.5)*size],
@@ -430,7 +433,8 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     if (hit.weapon==='car' && energy<8) return false;
     const soft=b.material==='wood' || b.material==='metal' || b.material==='brick' && b.area<400,size=soft && energy>11?clamp(.55+energy*.03,.7,1.6):0;
     hurtCount++;
-    build.hurt(b,energy*energy*(soft?.34:.1),{x:hit.x,y:b.base+Math.max(.9,hit.y-b.base),z:hit.z,nx:hit.nx ?? -dx,ny:0,nz:hit.nz ?? -dz,weapon:'car',size,reach:energy>12?3.5:0,direct:size>0});
+    const blow=energy*energy*(soft?.34:.1);
+    build.hurt(b,blow,{x:hit.x,y:b.base+Math.max(.9,hit.y-b.base),z:hit.z,nx:hit.nx ?? -dx,ny:0,nz:hit.nz ?? -dz,weapon:'car',size,reach:energy>12?3.5:0,direct:size>0,power:blow*1.4,radius:2.6});
     return b.gone;
   }
 
@@ -468,7 +472,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       if (c.gone) continue;
       const id=keyOf(c),kind=kindOf(c),shell=SHELL.test(kind),amount=spec.power*blastFalloff(d,spec.radius);
       if (shell) {
-        if (kind!=='building' && (kind==='post'?amount>80:amount>110) && d<spec.radius*.5) {const [cx,cz]=centreOf(c),l=Math.hypot(cx-x,cz-z) || 1;build.breakWing(c,{dx:(cx-x)/l,dz:(cz-z)/l,speed:6});}
+        if (kind!=='building' && (kind==='post'?amount>80:amount>110) && d<spec.radius*.5) {const [cx,cz]=centreOf(c),l=Math.hypot(cx-x,cz-z) || 1;build.breakWing(c,{dx:(cx-x)/l,dz:(cz-z)/l,speed:6,y});}
         if (seen.has(id)) continue;
         seen.add(id);
         const b=build.buildingOf(c);
@@ -481,7 +485,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
           if (w?.triangle && w.collider && keyOf(w.collider)===id) at=w;
         }
         const size=at?clamp((big?3.1:1.65)*(1-d/spec.radius*.8),.7,big?4:2):0,cap=down>=2?spec.power*.2:Infinity;
-        if (build.hurt(b,Math.min(amount,cap),{x:at?.x ?? x,y:at?.y ?? y,z:at?.z ?? z,nx:at?.nx ?? 0,ny:at?.ny ?? 0,nz:at?.nz ?? 0,weapon,size,reach:spec.radius*(big?1.5:1.35),direct:Boolean(at)})) down++;
+        if (build.hurt(b,Math.min(amount,cap),{x:at?.x ?? x,y:at?.y ?? y,z:at?.z ?? z,nx:at?.nx ?? 0,ny:at?.ny ?? 0,nz:at?.nz ?? 0,weapon,size,reach:spec.radius*(big?1.5:1.35),direct:Boolean(at),power:Math.min(spec.power,cap),radius:spec.radius})) down++;
         continue;
       }
       const [cx,cz]=centreOf(c),l=Math.hypot(cx-x,cz-z) || 1;
@@ -533,7 +537,17 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     let hit=0;
     const light=1/Math.sqrt(mass/1480),list=pieces.instances(x,z,wide,y-.5,y+.7).filter(n=>n.rule===undefined && pieces.dress(n,null) && n.rule.act!=='none' && n.y1>y-.2 && speed>n.rule.car*light);
     if (list.length) hit+=breakNodes(list,{dx,dz,speed:Math.min(14,speed),weapon:'car',at:{x,y,z}});
-    if (speed>3) for (const s of plants()?.shrubs?.(x,z,wide) ?? []) if (tearShrub(s)) hit++;
+    if (speed>3 && mass>300) for (const s of plants()?.shrubs?.(x,z,wide) ?? []) if (tearShrub(s)) hit++;
+    // Loose pieces in the way are shoved ahead and aside; light ones fly, heavy ones slide.
+    if (speed>1.5) for (const o of bodies.near(x,z,wide+.7)) {
+      if (o.mode!=='free' || o.held || o.p.y>y+1.4 || o.p.y<y-1.2) continue;
+      // As much as the one that strikes it outweighs it: a car throws a board, a foot nudges a block.
+      const kg=8000*o.half.x*o.half.y*o.half.z*(MATTER[o.matter]?.heavy ?? 1),share=Math.min(1.2,1.6*mass/(mass+kg)),side=((o.p.x-x)*-dz+(o.p.z-z)*dx)>0?1:-1,v=speed*share;
+      if (v<.4) continue;
+      bodies.wake(o,dx*v-dz*side*v*.35,(.3+speed*.1)*share,dz*v+dx*side*v*.35);
+      hit++;
+    }
+    if (speed>1.5) effects.debris.kick?.(x,y,z,wide+.5,dx*speed,dz*speed);
     return hit;
   }
 
@@ -588,6 +602,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     fireInBuilding(f,u) {
       const b=f.b;
       b.hp-=b.full*.0026*(.3+f.k);
+      build.burn(b,f.x,f.y,f.z,.3+f.k);
       if (u>.16 && !f.burst) {f.burst=true;build.windows(b,f.x,f.y+1,f.z,3.4);}
       // Up a storey, then through the roof.
       if (u>.34 && !f.climbed && !f.up && b.height/b.floors*1.6<b.height+1) {f.climbed=true;climb(f);}
@@ -608,7 +623,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     if (a && hi>=0) {a.addUpdateRange(lo*k,(hi-lo+1)*k);a.needsUpdate=true;}
   }
 
-  const build=createBuildings({world,source,effects,events,patches,wreck,heap,ledger,ruin,groupOf,materialFor,erase,dirty,tileOf,timers,jobs,random:R,detail,before,
+  const build=createBuildings({world,source,effects,events,shells,wreck,heap,ledger,ruin,groupOf,materialFor,erase,dirty,tileOf,timers,jobs,random:R,detail,before,onCrush:(...a)=>crush(...a),
     after,
     release(x,y,z,reach) {
       const list=pieces.gather(x,z,reach+.4,y-reach,y+reach).filter(n=>!n.held || Math.hypot(n.x-x,(n.y0+n.y1)/2-y,n.z-z)<reach).filter(n=>Math.hypot(n.x-x,(n.y0+n.y1)/2-y,n.z-z)<reach*1.05 && n.y0>(world.groundAt(n.x,n.z,n.y0+1)?.y ?? -1e9)+.4);
@@ -618,11 +633,11 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       fire.light({id:`${b.id}/h${Math.round(h.x*3)},${Math.round(h.z*3)}`,type:'building',b,x:h.x-h.nx*.1,y:h.y-h.ry*.5,z:h.z-h.nz*.1,nx:h.nx,nz:h.nz,r:.4,size:Math.max(1.4,h.rx),burn:1,fuel:r(55,85)});
     },
     rubbleFire:(x,y,z,wood)=>fire.bed({x,y,z,length:r(1.8,3.2),width:r(1.4,2.6),size:2.2,height:.25,fuel:wood?r(50,80):r(30,50)}),
-    fireFalls:(b,rest)=>fire.fallWith(b,rest),
+    fireFalls:(b,rest,test)=>fire.fallWith(b,rest,test),
   });
 
   // --- returning tiles --------------------------------------------------------------
-  source.onNear?.((tile,packet)=>{const list=ledger.gone(tile.key,packet);if (list.length) erase(tile,packet,list);});
+  source.onNear?.((tile,packet)=>{const list=ledger.gone(tile.key,packet);if (list.length) erase(tile,packet,list);build.nearCut(tile,packet);});
   function reapply(tile) {
     const g=groups.get(tile.key);
     if (g) g.visible=true;
@@ -644,7 +659,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   /** Another place: nothing that was broken here belongs there. */
   function reset() {
     ledger.clear();heap.clear();wear.clear();tinted.clear();
-    fire.reset();trees.reset();build.reset();wreck.reset();bodies.reset();patches.reset();
+    fire.reset();trees.reset();build.reset();wreck.reset();bodies.reset();shells.reset();
     for (const g of groups.values()) {g.traverse(o=>o.geometry?.dispose());scene.remove(g);}
     groups.clear();
     timers.length=jobs.length=jets.length=0;hurtCount=0;
@@ -653,19 +668,35 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   let epoch=source.epoch;
   const off=source.onTile?.((kind,tile)=>{
     if (source.epoch!==epoch) {epoch=source.epoch;reset();}
-    if (kind==='add') reapply(tile);
+    if (kind==='add') {reapply(tile);stand();}
     else if (kind==='remove') {
-      patches.forget(tile.key);
+      shells.forget(tile.key);
       const g=groups.get(tile.key);
       if (g) g.visible=false;
       fire.dropFor(f=>f.b?.tile.key===tile.key);
     }
   });
 
+  // Every look destruction can show, as stand-ins hidden in the scene from the start: the scene's own first drawing of one of
+  // everything (render/warm.js, before play) links them and their shadow passes, so none is made while something falls.
+  let looks=null;
+  function stand() {
+    if (looks || !source.materials || !Object.keys(source.instancer?.prototypes ?? {}).length) return;
+    const bases=[...Object.keys(source.materials).filter(n=>/^(bldg|rec|yard|dock|boat|concrete|deck|stone|rail|bridge|water(Dock|Timber))/.test(n)).map(materialFor),ruin].filter(m=>m?.isMaterial);
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(9),3));g.setAttribute('normal',new THREE.BufferAttribute(new Int8Array(9),3,true));g.setAttribute('color',new THREE.BufferAttribute(new Uint8Array(9),3,true));
+    const room=new THREE.Mesh(g,ruin);
+    Object.assign(room,{castShadow:true,receiveShadow:true,frustumCulled:false});
+    looks=new THREE.Group();looks.name='destruction looks';looks.visible=false;
+    looks.add(room,...wreck.warmers(bases),...bodies.warmers());
+    scene.add(looks);
+  }
   function update(dt) {
     loud=Math.max(0,loud-dt*9);
+    if (!looks) stand();
+    pieces.prime(camera.position.x,camera.position.z,jobs.length?.4:1);
     // Long sums, a slice a frame.
-    for (const end=performance.now()+6;jobs.length && performance.now()<end;) if (jobs[0].next().done) jobs.shift();
+    for (const end=performance.now()+4;jobs.length && performance.now()<end;) if (jobs[0].next().done) jobs.shift();
     wreck.update(dt);bodies.update(dt);trees.update(dt);
     for (let i=timers.length-1;i>=0;i--) {const t=timers[i];if (!t) continue;t.t+=dt;if (t.f(t.t)) {const k=timers.indexOf(t);if (k>=0) timers.splice(k,1);}}
     fire.update(dt);build.update(dt);
@@ -678,16 +709,19 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       while (j.clock>.022) {j.clock-=.022;effects.particles.drop({x:j.x+r(-.06,.06),y:j.y,z:j.z+r(-.06,.06),vx:r(-.6,.6),vy:r(7,9.5)*k,vz:r(-.6,.6),size:.14,sizeEnd:.5,r:.82,g:.88,b:.92,alpha:.5,life:1.6*k+.2,lift:-9.8,stretch:.06,floor:j.y-.1,weak:true});}
     }
   }
-  return {
-    damage,blast,update,ram,ledger,wreck,bodies,trees,fire,pieces,heap,build,
+  const api={
+    damage,blast,update,ram,shatter:breakNodes,ledger,wreck,bodies,trees,fire,pieces,heap,build,shells,
     ignite:(x,y,z,o)=>fire.ignite(x,y,z,o),
     fires:fire.fires,buildingOf:build.buildingOf,
-    collapse(collider,weapon='rocket') {const b=build.buildingOf(collider);if (b) build.collapse(b,b.x,b.base+b.height*.4,b.z,weapon);return b;},
+    collapse(collider,weapon='rocket',push=null) {const b=build.buildingOf(collider);if (b) build.collapse(b,b.x,b.base+b.height*.4,b.z,weapon,push);return b;},
     /** Compile what a collapse needs, once, off the frame. */
+    /** Link what is not linked yet (the game calls this when a weapon comes out). */
     warm() {
-      if (warmed || !source.materials) return;
+      if (warmed) return;
+      stand();
+      if (!looks) return;
       warmed=true;
-      wreck.warm([...['bldgWall','bldgRoof','bldgOpening','bldgFacade','bldgTrim','bldgDetail','recBuild'].map(materialFor),ruin].filter(Boolean));
+      if (renderer.compileAsync) {looks.visible=true;renderer.compileAsync(looks,camera,scene).catch(()=>{}).finally(()=>{looks.visible=false;});}
     },
     set onCrush(f) {crush=f;},
     /** (x,z,r) -> [{x,y,z,ignite()}]: vehicles a fire can reach. */
@@ -697,4 +731,5 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     state:()=>({holes:build.holes,fires:fire.burning,gone:ledger.events,fallen:build.fallen.length,hurt:hurtCount,loose:bodies.list.length,awake:bodies.awake,vertices:wreck.vertices,heap:heap.cells}),
     dispose() {off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
   };
+  return api;
 }

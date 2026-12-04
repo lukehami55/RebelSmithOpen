@@ -1,6 +1,7 @@
 // Street furniture prototypes share one atlas, clock and shader family.
 import * as THREE from 'three';
 import {withDissolve} from './instancer.js';
+import {seasonal} from './season-shade.js';
 import {env} from './environment.js';
 import {C,tint,merge} from './props-shapes.js';
 import {signAtlas} from './props-atlas.js';
@@ -84,7 +85,7 @@ export function createProps() {
     if (!materials.has(key)) {
       const m=material.clone();m.onBeforeCompile=material.onBeforeCompile;m.customProgramCacheKey=material.customProgramCacheKey;
       if (glazed) Object.assign(m,{transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,roughness:.18,metalness:.03});
-      materials.set(key,withDissolve(m,range));
+      materials.set(key,withDissolve(glazed?m:seasonal(m,'thing'),range));
     }
     return {geometry:merge(parts),material:materials.get(key),range,castShadow,...extra};
   }

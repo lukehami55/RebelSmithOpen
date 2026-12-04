@@ -22,6 +22,9 @@ export const SCHEMES=[
   ['#17324f','#4c5157','#e0a526','#1c7a4f','#e0a526','#1c7a4f'],   // 15 navy / gold / green
   ['#31363b','#55595d','#2757a8','#d7342c','#f2c61f','#2757a8'],   // 16 graphite / blue / red
   ['#7c8288','#55595d','#e36f1e','#e36f1e','#6bb5d8','#2b3136'],   // 17 silver / orange / sky
+  // Range targets (the rim is the last slot)
+  ['#e8e6e0','#565b61','#e8e6e0','#e8e6e0','#e8e6e0','#eae8e2'],   // 18 white
+  ['#565b61','#565b61','#6b3fa0','#6b3fa0','#565b61','#6b3fa0'],   // 19 purple
 ];
 /** Schemes a play set may wear. */
 export const PLAY_SCHEMES=[0,1,2,3,4,5,6,7,12,13,14,15,16,17];
@@ -59,7 +62,7 @@ const F=(h,p)=>{
   return {rgb:c.map(v=>(v+(l-v)*grey)*k),code:PATTERN[p]};
 };
 export const FINISHES={
-  'acrylic-green':F('#4e7a5c','acrylic'),'acrylic-darkgreen':F('#33553f','acrylic'),'acrylic-blue':F('#3d62a0','acrylic'),
+  'acrylic-green':F('#4e7a5c','acrylic'),'acrylic-lightgreen':F('#729a7d','acrylic'),'acrylic-darkgreen':F('#33553f','acrylic'),'acrylic-blue':F('#3d62a0','acrylic'),
   'acrylic-lightblue':F('#5f8fb4','acrylic'),'acrylic-red':F('#94463c','acrylic'),'acrylic-purple':F('#5d5387','acrylic'),
   'acrylic-teal':F('#3f7f80','acrylic'),'acrylic-grey':F('#80837f','acrylic'),'acrylic-tan':F('#a58e6b','acrylic'),
   asphalt:F('#56575a','asphalt'),concrete:F('#a9a59b','concrete'),cooldeck:F('#c2b59c','concrete'),pavers:F('#9a8570','pavers'),
@@ -69,16 +72,19 @@ export const FINISHES={
   woodchips:F('#8a6a48','chips'),'woodchips-pale':F('#b59a76','chips'),playsand:F('#c8b48e','sand'),peagravel:F('#a8998a','gravel'),
   'rubber-black':F('#34363a','rubber'),'rubber-blue':F('#3c6aa0','rubber'),'rubber-green':F('#4c7a50','rubber'),
   'rubber-red':F('#8e4338','rubber'),'splash-blue':F('#4f86b0','rubber'),'splash-sand':F('#cdb68a','rubber'),'rubber-tan':F('#a88f6c','rubber'),'rubber-teal':F('#3f8484','rubber'),
-  'turf-green':F('#3d6a34','turf'),'turf-dark':F('#2f5530','turf'),
+  'venue-rough':F('#3a7a2e','turf'),'venue-fair':F('#5c9f37','fairway'),'turf-green':F('#3d6a34','turf'),'turf-dark':F('#2f5530','turf'),'turf-light':F('#5b8a3f','turf'),
+  'turf-red':F('#a8322a','turf'),'turf-yellow':F('#d6b22a','turf'),'turf-blue':F('#2f5fa8','turf'),'turf-white':F('#e2e2da','turf'),'turf-orange':F('#d4702a','turf'),'turf-purple':F('#6a4a9a','turf'),'turf-black':F('#1e2022','turf'),
   'track-red':F('#97503f','rubber'),'track-black':F('#3a3b3e','rubber'),'track-blue':F('#40618f','rubber'),'track-cinder':F('#8a7158','soil'),
   bunker:F('#d8c9a3','sand'),'beach-court':F('#d3bd92','sand'),
   green:F('#93b066','putting'),collar:F('#819a52','fairway'),fairway:F('#8a9f59','fairway'),semi:F('#788a4a','mown'),tee:F('#8aa45a','teebox'),cartpath:F('#8f8c84','asphalt'),
-  pool:F('#7fc4cf','tile'),bed:F('#4d3c2c','soil'),mulch:F('#5a3f2c','chips'),rink:F('#8f9498','concrete'),
+  pool:F('#7fc4cf','tile'),bed:F('#4d3c2c','soil'),mulch:F('#5a3f2c','chips'),rink:F('#b3b1a8','tile'),
 };
 
 /** Court acrylic from a colour class and lightness. */
-export function courtFinish(cls,l,fallback='acrylic-green') {
-  return {green:l<95?'acrylic-darkgreen':'acrylic-green',blue:l>165?'acrylic-lightblue':'acrylic-blue',teal:'acrylic-teal',purple:'acrylic-purple',red:'acrylic-red',
+export function courtFinish(cls,l,fallback='acrylic-green',rgb=null) {
+  // Survey haze pushes court blue toward cyan: a teal that is bluer than it is green is blue paint.
+  if (cls==='teal' && rgb && rgb[2]>rgb[1]+4) cls='blue';
+  return {green:l<95?'acrylic-darkgreen':l>138?'acrylic-lightgreen':'acrylic-green',blue:l>165?'acrylic-lightblue':'acrylic-blue',teal:'acrylic-teal',purple:'acrylic-purple',red:'acrylic-red',
     brown:'acrylic-red',orange:'acrylic-red',tan:'acrylic-tan',yellow:'acrylic-tan',grey:'acrylic-grey',black:'asphalt',white:'concrete',dark:'asphalt'}[cls] ?? fallback;
 }
 export const linear=hex;

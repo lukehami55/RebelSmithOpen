@@ -3,14 +3,15 @@ import {ringEdges,wallQuad,facadeQuad,courtyards,flatRoof,copingEdge,rooftopUnit
 import {pane,OPEN} from './openings.js';
 import {box,polygon} from './mesh.js';
 import {gradeAlong} from './site.js';
-import {lettering,ownName} from './signs.js';
+import {ownName} from './signs.js';
 import {FADE} from './shell.js';
 import {WALL,FINISH,rgb,scale,mix} from './style.js';
 import {area as ringArea} from './poly.js';
 import {emitPitch,measuredPitch,raisedDecks,wallTop} from './massroof.js';
-import {shopWall,soleFront,driveWindow,tenantSign,tenantsOn} from './shopfront.js';
+import {shopWall,soleFront,driveWindow,putSign,skirt2,tenantsOn} from './shopfront.js';
+import {Face,band as region} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
-import {mansard,sign,stripes,readable,hex} from '../brands/pieces.js';
+import {mansard,stripes} from '../brands/pieces.js';
 
 export function buildRetail(sink,p,tile,ctx) {
   const {random,reg,seed,kind}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),r=p.brand?recipeById(p.brand):null;
@@ -22,7 +23,7 @@ export function buildRetail(sink,p,tile,ctx) {
   const base=g.lo-.6,{pal,roof}=p.finish,holes=p.b.holes ?? [],tint=p.finish.tint ?? pal.coping;
   let deck=roofY;
   if (skirt) {
-    const y1=floor+Math.max(eave+1.5,Math.min(eave+3.2,high-.1)),short=Math.min(reg.box[2]-reg.box[0],reg.box[3]-reg.box[1]);
+    const q=skirt2(high,top,floor),y1=top+q.rise,short=Math.min(reg.box[2]-reg.box[0],reg.box[3]-reg.box[1]);
     deck=y1-.8;
     mansard(sink,{ring,holes,y0:top,y1,roofY:deck,over:.6,inset:Math.min(short*.2,(y1-top)*.75),tint,trim:rgb('#e6e2d8'),deck:roof.colour,seed,frame:reg.frame});
     rooftopUnits(sink,p,ring,deck,random,{per:110,max:8,avoid:[]});
@@ -60,7 +61,10 @@ function serviceBays(sink,p,e,{floor,top,pal,seed,random,r,grade}) {
   pane(sink,e.F,o0+office/2,floor+.02,Math.min(office-.8,3),2.55,OPEN.entrance,pal.frame,seed,.16);
   for (let i=0;i<n;i++) pane(sink,e.F,b0+4.2*(i+.5),Math.min(floor,grade(b0+4.2*(i+.5)))+.03,3.2,Math.min(3.1,top-floor-1.2),OPEN.garageLite+32*4,[.62,.62,.6],seed+i&255,.14);
   if (r.stripes) stripes(sink,e,0,e.len,top-.2,r.stripes,.2);
-  sign(sink,e.F,o0+office/2,top-1.15,.6,r.text,{ink:r.ink,panel:r.panel ?? null,maxW:Math.max(office+1,e.len*.5),o:.07});
+  const face=new Face(e),heads=floor+Math.min(3.1,top-floor-1.2)+.2;
+  face.block(0,e.len,floor,heads);
+  if (r.stripes) face.block(0,e.len,top-.25-r.stripes.length*.2,top);
+  putSign(sink,face,{text:r.text,brand:r.id},[region(.2,e.len-.2,heads,top-.26,{wall:pal.wall,s:o0+office/2,maxW:Math.max(office+1,e.len*.5)})],{h:.6,seed});
 }
 /** Concrete to just above grade, then the wall's own finish up to the floor. */
 export function plinth(sink,e,tile,base,floor,code,colour,seed,top) {
@@ -79,8 +83,8 @@ export function groundAtFront(tile,edges,g) {
   return Math.max(Math.min(m,g.hi),g.hi-1.1);
 }
 
-export function awning(sink,e,s0,s1,y,colour) {
-  const b=sink.buf('bldgTrim'),x=[FINISH.dark,0],d=1.05,h=.75;
+export function awning(sink,e,s0,s1,y,colour,h=.75) {
+  const b=sink.buf('bldgTrim'),x=[FINISH.dark,0],d=1.05;
   polygon(b,[e.F(s0,y,d),e.F(s1,y,d),e.F(s1,y+h,.03),e.F(s0,y+h,.03)],colour,null,x);
   polygon(b,[e.F(s0,y-.2,d),e.F(s1,y-.2,d),e.F(s1,y,d),e.F(s0,y,d)],scale(colour,.9),null,x);
   polygon(b,[e.F(s0,y,d),e.F(s0,y+h,.03),e.F(s0,y,.03)],scale(colour,.8),null,x);
@@ -140,14 +144,16 @@ export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
     quad([G(c+gap/2,fl,0),G(c+gap/2,fl,d),G(c+gap/2,head,d),G(c+gap/2,head,0)],uv(0,fl,d,head));
     pane(sink,G,c,floor+.02,Math.min(4.2,gap*.5),3,OPEN.entrance,pal.frame,seed,.1);
     for (const k of [-1,1]) pane(sink,G,c+k*(gap*.25+Math.min(4.2,gap*.5)/2+.05)-k*.0,floor+.02,Math.max(.8,gap/2-Math.min(4.2,gap*.5)/2-.3),3,OPEN.store,pal.frame,seed+9&255,.1);
-    const name=r?.text || ownName(p),size=Math.min(2.2,(up-head)*.4);
-    if (r) sign(sink,G,c,head+(up-head)*.3,size,name,{ink:r.ink,panel:r.panel ?? null,maxW:w*.86,o:d+.07});
-    else if (name) sign(sink,G,c,head+(up-head)*.3,size*.9,name,{ink:readable(pal.accent,seed),maxW:w*.84,o:d+.07});
+    const name=r?.text || ownName(p);
+    if (name) putSign(sink,new Face(e),{text:name,brand:r?.id ?? ''},[region(a,z,head+.1,up-.2,{o:d+.07,wall:pal.accent,at:.45,maxW:w*.88})],{h:Math.min(2.2,(up-head)*.4),seed});
     if (r?.stripes) {stripes(sink,e,0,a,hi+.02,r.stripes,.32);stripes(sink,e,z,e.len,hi+.02,r.stripes,.32);}
     // A bank, a coffee shop or a pharmacy within carries its own small name beside the doors.
+    const side=new Face(e);
+    side.block(a-.2,z+.2,floor,top+9);
+    if (r?.stripes) side.block(0,e.len,hi-r.stripes.length*.32-.05,hi+.1);
     (p.biz?.tenants ?? []).filter(t=>t!==p.biz.anchor).slice(0,2).forEach((t,k)=>{
       const at=k?a-Math.min(8,a*.5):z+Math.min(8,(e.len-z)*.5);
-      if (at>3 && at<e.len-3) tenantSign(sink,e,t,{s:at,y:floor+(hi-floor)*.62,h:.75,maxW:7,wall:pal.wall,o:.2});
+      if (at>3 && at<e.len-3) putSign(sink,side,t,[region(Math.max(.5,at-4),Math.min(e.len-.5,at+4),floor+(hi-floor)*.5,hi-.3,{o:.23,wall:pal.wall,s:at})],{h:.75,seed});
     });
     sink.colliders.push({type:'prism',ring:[[a,0],[c-gap/2,0],[c-gap/2,d],[a,d]].map(([q,o])=>e.at(q,o)),y0:floor-1,y1:up,kind:'building'},
       {type:'prism',ring:[[c+gap/2,0],[z,0],[z,d],[c+gap/2,d]].map(([q,o])=>e.at(q,o)),y0:floor-1,y1:up,kind:'building'});

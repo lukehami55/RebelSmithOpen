@@ -4,7 +4,7 @@ import {overlaps} from '../../data/geography.js';
 import {evidenceOf} from '../../world/feature-evidence.js';
 import {areaOf,boxesOverlap,insideShape,lineDistance,makeFrame} from './geometry.js';
 import {components,patch} from './evidence.js';
-import {makeField} from './read-field.js';
+import {makeField,yardLines} from './read-field.js';
 import {oncePerPicture} from '../ground/pixels.js';
 
 const CELL=64,STEP=.6,EDGE=8;
@@ -141,7 +141,9 @@ export function findByGoals(tile,pairs,known=[]) {
     // Drains, wear and stripes are allowed a field; a wood is twice as rough.
     if (!mown(tile,g,g.hu,g.hv,undefined,.13)) return;
     if (known.some(k=>boxesOverlap(k,g,-4)) || out.some(o=>boxesOverlap(o.frame,g,-2))) return;
-    out.push(makeField(tile,{id:`goals ${Math.round(g.x)},${Math.round(g.z)}`,outer:g.rect(-g.hu-2,-g.hv-2,g.hu+2,g.hv+2),surface:''},'soccer',g,false,{found:true,strength,why,goals:goals.length}));
+    // Goals at both ends of a field striped every five yards stand on a gridiron used for soccer too.
+    const gridiron=g.hu*2>80 && g.hu*2<130 && yardLines(tile,g);
+    out.push(makeField(tile,{id:`goals ${Math.round(g.x)},${Math.round(g.z)}`,outer:g.rect(-g.hu-2,-g.hv-2,g.hu+2,g.hv+2),surface:''},gridiron?'football':'soccer',gridiron?g.shift(0,0,54.86,24.38):g,false,{found:true,strength,why,goals:goals.length,second:gridiron?'soccer':undefined}));
   };
   for (const p of pairs) {
     const f=makeFrame((p.a.x+p.b.x)/2,(p.a.z+p.b.z)/2,p.ux,p.uz),room=roomy(tile,ground,f,p.gap/2+4,p.gap*.36);

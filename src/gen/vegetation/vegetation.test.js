@@ -226,14 +226,20 @@ test('species follow region and size',()=>{
   }
 });
 
-test('form budgets hold and tiers shrink',()=>{
+test('form budgets hold and detail thins in order',()=>{
   for (const name of Object.keys(FORM_SIZE)) {
-    const f=buildForm(name),tiers=[f.near,f.mid,f.far].filter(Boolean);
-    for (let i=1;i<tiers.length;i++) assert.ok(tiers[i].triangles<tiers[i-1].triangles,name);
-    assert.ok(tiers[0].triangles<=6600,`${name} near ${tiers[0].triangles}`);
-    if (f.mid) assert.ok(f.mid.triangles<=1250,`${name} mid ${f.mid.triangles}`);
-    assert.ok(tiers.at(-1).triangles<=200,`${name} far ${tiers.at(-1).triangles}`);
+    const f=buildForm(name),tiers=[f.near,f.far].filter(Boolean);
+    if (f.far) assert.ok(f.far.triangles<f.near.triangles,name);
+    assert.ok(f.near.triangles<=6600,`${name} near ${f.near.triangles}`);
     for (const t of tiers) assert.ok(t.position.every(Number.isFinite));
+    const {ranks}=f.near;
+    if (!ranks) continue;
+    for (let i=1;i<ranks.length;i++) assert.ok(ranks[i]>=ranks[i-1],name);
+    // What is still drawn at the least share kept (prototypes.js LEAST, 1.28 over).
+    if (!f.far && FORM_SIZE[name][0]>2.5) {
+      const kept=ranks.filter(r=>r<.064).length;
+      assert.ok(kept<=1400,`${name} far ${kept}`);
+    }
   }
 });
 

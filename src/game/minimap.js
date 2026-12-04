@@ -9,7 +9,7 @@ const major=l=>l.speed>22 || /motorway|trunk/.test(l.cls ?? '')?3:/primary|secon
 const FONT='"Inter","Segoe UI",system-ui,sans-serif';
 
 export function createMapPainter({world,index}) {
-  const source=createMapSource(),paths=new WeakMap(),widths=new Map();
+  const source=createMapSource(world),paths=new WeakMap(),widths=new Map();
   let plain=null,plainAt=-1e9,plainX=0,plainZ=0;
   /** The plain picture: only what the finished tiles hold. */
   function refresh(x,z,now) {

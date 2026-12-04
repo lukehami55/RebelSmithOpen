@@ -3,6 +3,7 @@
 // The ground shader (render/ground-materials.js) and the grass read it back.
 // Layer 3: RG offset to the nearest trunk (1/32 m), B ring (kind*51 + radius in 5 cm steps, 0 = none), A signed distance into a bed.
 import {hashPoint} from '../../core/rng.js';
+import {gapTo} from '../../world/clearance.js';
 
 const MARGIN=4;                 // the cover reaches this far past its tile (gen/ground/index.js)
 const PAD_FADE=.8;              // rings fade out this close to the tile edge, so neighbours always meet
@@ -11,15 +12,23 @@ export const BED_REACH=1.5;     // metres of signed distance kept either side of
 
 const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
 
-/** The ring a tree wears, from its kind and place: {kind,r} in metres. */
+/**
+ * What lies round a trunk, from the kind of tree and its place: {kind,r} in metres. Mulch is a thing people spread: young trees in lots, islands
+ * and new plantings, some yard trees; most lawn trees stand in turf up to a thin unmown ring, woods in their own litter, spruce over needles.
+ */
 export function ringOf(tree,{managed,commercial,cramped,wood,arid,conifer}) {
-  const h=hash01(tree.x,tree.z,83),trunk=.12+tree.height*.014;
+  const h=hash01(tree.x,tree.z,83),trunk=.12+tree.height*.014,young=tree.radius<2.6;
   if (tree.form==='saguaro') return {kind:'grass',r:.3};
   if (arid) return {kind:'dirt',r:Math.min(1.5,.5+trunk*2+.4*h)};
   if (wood) return {kind:conifer?'needles':'litter',r:conifer?Math.min(2.5,tree.radius*.65):.7+trunk+.5*h};
-  if (cramped || commercial) return {kind:'mulch',r:Math.min(1.25,.62+trunk+.35*h)};
-  if (conifer && tree.radius>1.2) return {kind:h<.3 && managed?'mulch':'needles',r:Math.min(2.4,tree.radius*(h<.3?.7:.6))};
-  if (managed) return h<.46?{kind:'mulch',r:Math.min(1.3,.5+trunk*1.2+.4*hash01(tree.x,tree.z,89))}:h<.72?{kind:'dirt',r:.28+trunk*1.5}:{kind:'grass',r:.3+trunk};
+  if (commercial) return h<(young?.85:.55)?{kind:'mulch',r:Math.min(1.4,.6+trunk*1.3+.3*h)}:{kind:'grass',r:.3+trunk};
+  // A conifer's skirt kills the turf beneath it.
+  if (conifer && tree.radius>1.2) return {kind:h<.18 && managed?'mulch':'needles',r:Math.min(2.4,tree.radius*(h<.18?.7:.6))};
+  if (cramped) return h<.3?{kind:'mulch',r:Math.min(1.1,.5+trunk)}:{kind:'grass',r:.28+trunk};
+  if (managed) {
+    const mulch=young?.34:.1,bare=mulch+.1;
+    return h<mulch?{kind:'mulch',r:Math.min(1.3,.5+trunk*1.2+.4*hash01(tree.x,tree.z,89))}:h<bare?{kind:'dirt',r:.28+trunk*1.5}:{kind:'grass',r:.3+trunk};
+  }
   return {kind:h<.3?'litter':'grass',r:.35+trunk*1.6};
 }
 
@@ -40,12 +49,51 @@ export function markGround(tile,{trees,beds=[],rings=[]},site) {
 function edges(tile,layer,{size,w,n,cell},site) {
   const clearance=tile.clearance;
   if (!clearance) return;
-  for (let r=0,o=0;r<size;r++) for (let k=0;k<size;k++,o+=4) {
+  const inside=paved(layer,size,cell),open=new Float32Array(size*size);
+  for (let r=0,o=0,q=0;r<size;r++) for (let k=0;k<size;k++,o+=4,q++) {
     const x=w+(k+.5)*cell,z=n+(r+.5)*cell;
-    if (layer[o+2]<128) {layer[o+2]=112;continue;}
-    const d=Math.min(clearance(x,z),site?site.roofAt(x,z)-.1:9);
-    layer[o+2]=Math.max(128,Math.min(255,Math.round(128+d*32)));
+    // On paving: how far in, for what the plow leaves along its edge (render/season-shade.js).
+    if (layer[o+2]<128) {layer[o+2]=Math.max(4,Math.round(128-inside[q]*32));open[q]=-1;continue;}
+    open[q]=Math.min(clearance(x,z),site?site.roofAt(x,z)-.1:9);
   }
+  // Whatever any kit stood on the ground grows no grass and drops no litter: decks, stoops, mats, pads, posts, benches, play pieces.
+  for (const c of tile.space?.claims ?? []) {
+    if (c.y0>.3 || GROWS.has(c.kind)) continue;
+    const [x0,z0,x1,z1]=c.box,reach=3;
+    for (let r=Math.max(0,Math.floor((z0-reach-n)/cell));r<=Math.min(size-1,Math.floor((z1+reach-n)/cell));r++)
+      for (let k=Math.max(0,Math.floor((x0-reach-w)/cell));k<=Math.min(size-1,Math.floor((x1+reach-w)/cell));k++) {
+        const q=r*size+k;
+        if (open[q]>=0) open[q]=Math.min(open[q],gapTo(c.shape,w+(k+.5)*cell,n+(r+.5)*cell));
+      }
+  }
+  for (let q=0;q<open.length;q++) if (open[q]>=0) layer[q*4+2]=Math.max(128,Math.min(255,Math.round(128+open[q]*32)));
+}
+// Claims that are turf or planting themselves, overhead, or a surface already: they mask nothing.
+const GROWS=new Set(['tree','hedge','plant','crop','bed','field','island','way','track','stall','median','court','pool','deck']);
+
+/** Metres in from the edge of the paving, to 3.8, by two sweeps of a chamfer. */
+function paved(layer,size,cell) {
+  const d=new Float32Array(size*size),a=cell,b=cell*1.414;
+  for (let i=0;i<size*size;i++) d[i]=layer[i*4+2]<128?3.8:0;
+  for (let r=0;r<size;r++) for (let k=0;k<size;k++) {
+    const i=r*size+k;
+    if (!d[i]) continue;
+    // Half a cell: the edge lies between this cell and the open one.
+    let v=d[i];
+    if (k) v=Math.min(v,d[i-1]+a);
+    if (r) {v=Math.min(v,d[i-size]+a);if (k) v=Math.min(v,d[i-size-1]+b);if (k<size-1) v=Math.min(v,d[i-size+1]+b);}
+    d[i]=v;
+  }
+  for (let r=size-1;r>=0;r--) for (let k=size-1;k>=0;k--) {
+    const i=r*size+k;
+    if (!d[i]) continue;
+    let v=d[i];
+    if (k<size-1) v=Math.min(v,d[i+1]+a);
+    if (r<size-1) {v=Math.min(v,d[i+size]+a);if (k<size-1) v=Math.min(v,d[i+size+1]+b);if (k) v=Math.min(v,d[i+size-1]+b);}
+    d[i]=v;
+  }
+  for (let i=0;i<d.length;i++) if (d[i]) d[i]-=cell*.5;
+  return d;
 }
 
 /** beds: {ax,az,bx,bz,r} a strip with round ends, or {ring} an outline (shrunk by `inset`). Kept as signed distance. */

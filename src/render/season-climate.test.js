@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {climateOf,dayLength,lying,monthOf,phaseOf,yearOf} from './season-climate.js';
+
+const places={north:[45,-93.4,280],coast:[47.6,-122.3,50],desert:[33.45,-112.07,340],tropic:[25.8,-80.2,2],peak:[39.25,-106.3,3100],south:[33.75,-84.4,320]};
+const at=(p,phase)=>yearOf(...places[p]).at(phase);
+
+test('mean warmth and swing are near the records', () => {
+  const c=climateOf(...places.north);
+  assert.ok(Math.abs(c.mean-7.9)<1.5 && Math.abs(c.swing-16.3)<1.5);
+  assert.ok(Math.abs(climateOf(...places.tropic).mean-25)<1.5);
+  assert.ok(climateOf(...places.coast).swing<climateOf(...places.north).swing-4);
+});
+
+test('snow lies in a northern winter and never in summer or the tropics', () => {
+  assert.ok(at('north',.05).snow>.95);
+  assert.equal(at('north',.54).snow,0);
+  for (let p=0;p<1;p+=.05) assert.equal(at('tropic',p).snow,0);
+  assert.equal(at('desert',.05).snow,0);
+  assert.ok(at('peak',.3).snow>.9 && at('north',.3).snow<.1);
+});
+
+test('the order of the year: leaves turn, fall, then green up after the snow', () => {
+  const y=yearOf(...places.north),s=p=>y.at(p);
+  assert.ok(s(.54).leaf>.99 && s(.54).autumn<.01);
+  assert.ok(s(.77).autumn>.3 && s(.77).leaf>.8);
+  assert.ok(s(.88).leaf<.05 && s(.88).autumn>.95);
+  // Turf greens (autumn falls) while trees are still bare.
+  let seenGreenBare=false;
+  for (let p=.25;p<.45;p+=.005) if (s(p).autumn<.5 && s(p).leaf<.2) seenGreenBare=true;
+  assert.ok(seenGreenBare);
+  assert.ok(at('tropic',.05).leaf>.99 && at('desert',.05).leaf>.55);
+});
+
+test('every quantity changes smoothly through the year', () => {
+  for (const p of Object.keys(places)) {
+    const y=yearOf(...places[p]);
+    let last=y.at(0);
+    for (let i=1;i<=730;i++) {
+      const now=y.at(i/730);
+      for (const k of ['snow','autumn','leaf','bloom','litter','ice','dormant']) assert.ok(Math.abs(now[k]-last[k])<.08,`${p} ${k} at ${i}`);
+      last=now;
+    }
+  }
+});
+
+test('ice is thick in a northern January and absent in the south', () => {
+  assert.ok(at('north',.05).iceDepth>.25);
+  assert.equal(at('south',.05).iceDepth,0);
+});
+
+test('names and words', () => {
+  assert.equal(monthOf(0).name,'January');
+  assert.equal(monthOf(.999).name,'December');
+  assert.equal(phaseOf('winter'),.055);
+  assert.equal(monthOf(phaseOf('oct')).name,'October');
+  assert.ok(Math.abs(phaseOf('0.3')-.3)<1e-9);
+  assert.equal(phaseOf('nonsense'),null);
+  assert.ok(dayLength(45,.47)>15 && dayLength(45,.97)<9);
+  assert.equal(lying(-8),0);
+});
+
+test('lawns: brown in a cold winter and in a southern one, green through a mild wet one', () => {
+  const seattle=yearOf(47.6,-122.3,50);
+  for (let p=0;p<1;p+=.02) assert.ok(seattle.at(p).dormant<.1);
+  assert.ok(at('north',.05).dormant>.9 && at('south',.05).dormant>.8);
+  for (const p of Object.keys(places)) assert.ok(at(p,.6).dormant<.02);
+  assert.ok(at('tropic',.05).dormant<.02);
+  // Not the trees' autumn: a northern lawn is still green while the leaves turn.
+  assert.ok(at('north',.77).autumn>.3 && at('north',.77).dormant<.1);
+});

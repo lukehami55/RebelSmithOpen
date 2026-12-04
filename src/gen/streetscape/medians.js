@@ -1,83 +1,130 @@
+// What lies between the two carriageways of a divided street: one body from nose to nose, bounded by the kerbs of the
+// carriageways themselves, so its outline is as smooth as theirs. Its finish is chosen once per stretch of street from the
+// photograph of that stretch; where it is too narrow to mow it is concrete. Map lines and pictures inside it are evidence
+// for that choice, never surfaces of their own.
 import {overlaps} from '../../data/geography.js';
-import {pointAt,project} from '../../core/line.js';
-import {areaOf,boundsOf,centroid,rectFrame,shapes} from '../recreation/geometry.js';
-import {corridor,polygonRegion,subtract} from '../ground/clip.js';
-import {protectedLanes} from './lane-space.js';
+import {project,samples} from '../../core/line.js';
 import {decide} from '../../world/feature-evidence.js';
-import {readIsland} from './islands.js';
-import {lightness} from '../recreation/palette.js';
+import * as clip from '../ground/clip.js';
+import {colourClass,lightness} from '../recreation/palette.js';
+import {kerbAt} from './sides.js';
 
-// A bed has two kerbs. Follow the bounded non-road material between opposing
-// carriageways, ending the run wherever an opening returns to pavement.
-function section(im,p,q) {
-  const d=q.distance,nx=(q.x-p.x)/d,nz=(q.z-p.z)/d,at=r=>[p.x+nx*r,p.z+nz*r];
-  const a=im.color(...at(1)),b=im.color(...at(d-1));
-  if (!a || !b) return null;
-  const ref=(lightness(a)+lightness(b))*.5,warm=(a[0]-a[2]+b[0]-b[2])*.5;
-  let start=null,best=null;
-  for(let r=2.5;r<=d-2;r+=.45){
-    const xy=at(r),c=im.color(...xy),v=im.ndvi(...xy);
-    const tone=c && lightness(c);
-    if(r<d-2.5 && c && (v>.19 || tone>ref+24 || c[0]-c[2]>warm+14 && c[0]>c[1]*1.01)){
-      start??=r;continue;
-    }
-    if(start!==null){
-      const width=r-start,mid=(start+r)/2;
-      if(width>=.9 && width<=10 && Math.abs(mid-d/2)<d*.22 && (!best || Math.abs(mid-d/2)<best.error)) best={a:at(start-.15),b:at(r-.23),error:Math.abs(mid-d/2)};
-      start=null;
-    }
+const STEP=2,MOW=.8,REACH=36;
+const twinOf=(p,others)=>{
+  let best=null;
+  for (const o of others) {
+    if (p.x<o.box[0]-REACH || p.x>o.box[2]+REACH || p.z<o.box[1]-REACH || p.z>o.box[3]+REACH) continue;
+    const q=project(o.points,p.x,p.z),left=(q.x-p.x)*p.dz-(q.z-p.z)*p.dx,ahead=(q.x-p.x)*p.dx+(q.z-p.z)*p.dz;
+    if (left<=2 || left>REACH || Math.abs(ahead)>Math.max(1.5,left*.2) || q.dx*p.dx+q.dz*p.dz>-.86 || q.s<.5 || q.s>o.length-.5) continue;
+    if (!best || q.distance<best.reach) best={edge:o,q,reach:q.distance};
   }
   return best;
+};
+const divided=e=>e.oneway && !e.link && !e.roundabout && !e.roundApproach && !e.freeway && !e.bridge && e.rank>=4 && e.cls!=='service';
+
+const CHUNK=24;
+/** What the photograph shows in the middle of the gap at one sample: votes by finish, or null. */
+function votesAt(im,p,c=[0,0,0]) {
+  if (!im || p.gap<1.6) return null;
+  const v={grass:0,pavers:0,concrete:0,gravel:0,n:0};
+  for (const f of [-.25,0,.25]) {
+    const x=p.mx+p.nx*p.gap*f,z=p.mz+p.nz*p.gap*f;
+    if (!im.color(x,z,c)) continue;
+    const g=im.ndvi(x,z) ?? 0,hue=colourClass(c),l=lightness(c);
+    v.n++;
+    if (g>.16 || g>.07 && c[1]>=c[0]*.98) v.grass++;
+    else if (/red|brown|orange/.test(hue)) v.pavers++;
+    else if (l>140) v.concrete++;
+    else if (/tan/.test(hue)) v.gravel++;
+    else v.concrete+=.5;
+  }
+  return v.n?v:null;
 }
-const CHUNK=8; // steps of 3.2 m: a stretch that touches a tile lies, with both its carriageways, where that tile has the photograph
-export function dividedMedians(tile,network) {
-  if (!tile.imagery) return [];
-  const candidates=network.edges.filter(e=>e.oneway && !e.link && !e.roundabout && !e.roundApproach && !e.freeway && !e.bridge && e.rank>=5 && overlaps(e.box,tile.bounds,32)),out=[];
-  for(const e of candidates){
-    const others=candidates.filter(o=>e.id<o.id && o.cls===e.cls && (!e.name || !o.name || o.name===e.name) && overlaps(e.box,o.box,34));
-    if(!others.length)continue;
-    // Read in stretches fixed to the carriageway: what a stretch is filled with is the same in every tile it touches.
-    const n=Math.ceil(e.length/3.2),cells=Math.ceil(n/CHUNK),step=e.length/n;
-    const crossing=i=>{
-      const p=pointAt(e.points,i*step);
-      let closest=null;
-      for (const o of others) {
-        if (!overlaps(o.box,[p.x,p.z,p.x,p.z],34)) continue;
-        const q=project(o.points,p.x,p.z);
-        if (q.side>=0 || q.s<1 || q.s>o.length-1 || q.distance<7 || q.distance>34 || q.dx*p.dx+q.dz*p.dz>-.91) continue;
-        if (!closest || q.distance<closest.distance) closest=q;
-      }
-      return closest && section(tile.imagery,p,closest);
-    };
-    let run=[],fill=null;
-    const flush=()=>{
-      if (run.length>=3) {
-        const bed={outer:[...run.map(q=>q.a),...run.map(q=>q.b).reverse()],holes:[]},box=boundsOf(bed.outer),keep=[],crossings=[];
-        for (const road of network.edges) if (!road.bridge && overlaps(road.box,box,road.half+1)) keep.push(...protectedLanes(road,.2));
-        for (const p of tile.vectors.paths) if (p.crosswalk && overlaps(p.box,box,3)) {
-          crossings.push(p);keep.push(corridor(p.points,Math.max(1.15,(p.width ?? 2.5)/2),{cap:'square'}));
-        }
-        for (const shape of shapes(subtract(polygonRegion([bed]),...keep))) {
-          if (areaOf(shape)<3 || rectFrame(shape.outer).hv<.48) continue;
-          const [x,z]=centroid(shape.outer);
-          const form=rectFrame(shape.outer).hu<5.5 && crossings.some(p=>project(p.points,x,z).distance<7)?'refuge':'median';
-          out.push({...shape,...fill,box:boundsOf(shape.outer),x,z,form,curb:.14,apron:.18,mound:0,pitch:2});
-        }
-      }
-      run=[];
-    };
-    for (let c=0;c<cells;c++) {
-      const from=c*CHUNK,to=Math.min(n,from+CHUNK),ends=[from,to].map(i=>pointAt(e.points,i*step));
-      if (!ends.every(p=>overlaps([p.x,p.z,p.x,p.z],tile.bounds,28))) {flush();fill=null;continue;}
-      const hits=[];
-      for (let i=from;i<=to;i++) hits.push(crossing(i));
-      const solid=hits.filter(Boolean),obs=solid.length>2?readIsland(tile,{outer:[...solid.map(q=>q.a),...solid.map(q=>q.b).reverse()],holes:[]},true):null;
-      if (obs) decide(tile,'median',`${e.id}|${c}`,`${obs.fill} ${Boolean(obs.paint)} ${solid.length}`);
-      if (!obs || fill && (fill.fill!==obs.fill || Boolean(fill.paint)!==Boolean(obs.paint))) flush();
-      if (obs) fill=obs;
-      for (const q of hits) if (q) run.push(q);else flush();
-    }
-    flush();
+/**
+ * Finish of each 24 m of a carriageway, by the votes of it and the stretches either side: every tile that draws a stretch
+ * (it meets the tile's own ground) holds the photograph of all three.
+ */
+function finishes(tile,list) {
+  const chunks=new Map();
+  for (const p of list) {
+    if (!p) continue;
+    const k=Math.floor(p.s/CHUNK),v=votesAt(tile.imagery,p);
+    if (!chunks.has(k)) chunks.set(k,{grass:0,pavers:0,concrete:0,gravel:0,n:0,gap:0,m:0});
+    const t=chunks.get(k);
+    t.gap+=p.gap;t.m++;
+    if (v) for (const key in v) t[key]+=v[key];
+  }
+  const out=new Map();
+  for (const k of chunks.keys()) {
+    const t={grass:0,pavers:0,concrete:0,gravel:0,n:0,gap:0,m:0};
+    for (const [d,w] of [[-1,1],[0,2],[1,1]]) {const q=chunks.get(k+d);if (q) for (const key in t) t[key]+=q[key]*w;}
+    let fill;
+    if (t.n<9) fill=t.gap/t.m>4.5?'grass':'concrete';
+    // Turf where it plainly grows; else the hard finish most of it shows. Shade and cars read as anything, so turf needs less.
+    else if (t.grass>t.n*.42) fill='grass';
+    else fill=['pavers','gravel'].find(key=>t[key]>t.n*.45) ?? 'concrete';
+    out.set(k,fill);
   }
   return out;
 }
+
+/**
+ * pavement: every street's pavement (region). -> [{outer,holes,box,fill,edge}] the bodies, less pavement, and
+ * `whole`: their union, which nothing else may lay a surface in.
+ */
+export function medianBodies(tile,network,pavement) {
+  const ways=network.edges.filter(e=>divided(e) && overlaps(e.box,tile.padded,REACH+8)),byFill=new Map(),out=[];
+  for (const e of ways) {
+    const others=ways.filter(o=>o!==e && overlaps(o.box,e.box,REACH));
+    if (!others.length) continue;
+    const list=[];
+    for (const p of samples(e.points,STEP)) {
+      const t=twinOf(p,others);
+      // One side builds each stretch: the carriageway that sorts first.
+      if (!t || t.edge.id<e.id) {list.push(null);continue;}
+      const nx=p.dz,nz=-p.dx,mine=kerbAt(e,p.s,-1),theirs=kerbAt(t.edge,t.q.s,-1),a=mine-.4,b=t.reach-theirs+.4,gap=t.reach-mine-theirs;
+      list.push({s:p.s,x:p.x+nx*a,z:p.z+nz*a,ox:p.x+nx*b,oz:p.z+nz*b,gap,mx:p.x+nx*(mine+gap/2),mz:p.z+nz*(mine+gap/2),nx,nz});
+    }
+    const kept=list.filter(Boolean);
+    if (kept.length<3) continue;
+    const fills=finishes(tile,list);
+    for (const [k,f] of fills) decide(tile,'median',`${e.id}|${k}`,f);
+    let fill=null;
+    // Runs of samples with a twin: one strip each, out to beneath both kerbs.
+    let run=[];
+    const flush=()=>{
+      if (run.length>=3) {
+        const ring=[...run.map(q=>[q.x,q.z]),...run.map(q=>[q.ox,q.oz]).reverse()];
+        if (!byFill.has(fill)) byFill.set(fill,[]);
+        byFill.get(fill).push({outer:ring});
+      }
+      run=[];
+    };
+    for (const q of list) {
+      const f=q && fills.get(Math.floor(q.s/CHUNK));
+      if (q && q.gap>.3 && run.length && f===fill && Math.abs(q.gap-run.at(-1).gap)<4) {run.push(q);continue;}
+      // A change of finish shares the sample it happens at.
+      const last=f!==fill && q && run.length?run.at(-1):null;
+      flush();
+      fill=f;
+      if (last) run.push(last);
+      if (q && q.gap>.3) run.push(q);
+    }
+    flush();
+  }
+  let taken=[];
+  for (const [fill,rings] of [...byFill].sort(([a],[b])=>a<b?-1:1)) {
+    let body=clip.subtract(clip.polygonRegion(rings),pavement,taken);
+    body=clip.dropSmall(clip.clean(body,.02),1.5);
+    if (!body.length) continue;
+    taken=clip.union(taken,body);
+    // What a mower cannot reach is poured.
+    const wide=fill==='grass'?clip.offset(clip.offset(body,-MOW,{round:true}),MOW+.02,{round:true}):body,narrow=clip.dropSmall(clip.subtract(body,wide),.4);
+    for (const [region,finish] of [[clip.intersect(body,wide),fill],[narrow,'concrete']]) for (const p of clip.toPolygons(region)) {
+      const outer=clip.fromRing(p.outer);
+      out.push({outer,holes:p.holes.map(clip.fromRing),box:extent(outer),fill:finish});
+    }
+  }
+  return {bodies:out,whole:taken};
+}
+const extent=ring=>ring.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);

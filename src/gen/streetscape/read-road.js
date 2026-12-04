@@ -2,6 +2,7 @@ import {overlaps} from '../../data/geography.js';
 import {lengthOf,pointAt,project} from '../../core/line.js';
 import {decide} from '../../world/feature-evidence.js';
 import {laneOffsets} from '../roads/offsets.js';
+import {planWalks} from './walks.js';
 
 import {sampleBands,clearShoulder} from './read-band.js';
 
@@ -75,20 +76,14 @@ export function readRoad(tile,edge,tags={},reverse=false) {
 
 // Reserve the observed curbside space before traffic lanes and junction links are built.
 export function fitStreetLanes(tile,network) {
-  const tracks=(tile.vectors.paths ?? []).filter(p=>p.cls==='cycleway' && !p.crosswalk && !p.bridge && overlaps(p.box,tile.bounds,75));
+  // A cycleway drawn inside the kerbs is this street's bike lane (streetscape/walks.js): one plan, never a lane and a path at once.
+  const inside=planWalks(tile,network).bands;
   for (const e of network.edges) {
     if (e.bridge || e.indoor || !overlaps(e.box,tile.bounds,55)) continue;
     const bands=readRoad(tile,e,e.streetTags,e.streetReverse);
     const room=[0,0];
-    // Some source widths include the separately mapped cycle track. Reserve its
-    // actual lateral position before constructing traffic lanes and lane markings.
-    const mid=pointAt(e.points,e.length*.5);
-    if (!e.freeway && !e.roundabout && e.rank>=4) for (const p of tracks) {
-      if (!overlaps(p.box,e.box,e.half+2)) continue;
-      const h=project(p.points,mid.x,mid.z);
-      if (!h || h.s<.1 || h.distance<Math.max(2.6,e.half-4) || h.distance>e.half+1 || Math.abs(h.dx*mid.dx+h.dz*mid.dz)<.94) continue;
-      const side=(h.x-mid.x)*-mid.dz+(h.z-mid.z)*mid.dx>0?1:-1;
-      room[side>0?1:0]=Math.max(room[side>0?1:0],e.half-h.distance+(p.width ?? 1.9)/2+.2);
+    for (const b of inside) if (b.edge===e && !bands.some(o=>o.side===b.side && o.kind==='bike')) {
+      bands.push({kind:'bike',side:b.side,direction:e.oneway?1:b.side,width:b.width,inset:Math.max(0,-b.o-b.width/2),buffer:0,separator:'',colour:'green',ranges:[],confidence:.9});
     }
     if (bands.length) e.streetBands=bands;
     if (bands.length) decide(tile,'bands',e.id,bands.map(b=>`${b.kind} ${b.side} ${b.width.toFixed(2)} ${b.inset.toFixed(2)} ${b.ranges.flat().map(v=>v.toFixed(0)).join()}`).join(';'));

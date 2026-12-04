@@ -32,6 +32,9 @@ const tileAt=(tx,tz,imagery,extra={})=>{
   return {bounds,padded,imagery,vectors:{roads:[],nearBuildings:[],water:[],parking:[],zones:[],places:[],addresses:[],...extra}};
 };
 function read(tile,seed) {
+  // The seed strip is a mapped drive: a row read from the picture alone must be one a car can get to (reach.js).
+  const z=(seed[1]+seed[3])/2;
+  tile.vectors.roads.push({cls:'service',service:'driveway',points:[[seed[0],z],[seed[2],z]],box:[seed[0],z,seed[2],z],width:seed[3]-seed[1]});
   const blocked=createGrid(tile.padded,1,Uint8Array),seeds=createGrid(tile.padded,1,Uint8Array);
   fillPolygon(seeds,[[[seed[0],seed[1]],[seed[2],seed[1]],[seed[2],seed[3]],[seed[0],seed[3]]]],1);
   const region=detectPavement(tile,blocked,seeds);

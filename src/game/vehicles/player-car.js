@@ -172,7 +172,7 @@ export function createPlayerCar(scene,assets) {
         const d=discs[i];
         if (d) {const k=smoothstep(14,40,Math.abs(w.spin));d.visible=k>.01;d.material.opacity=k*.92;}
       });
-      if (wear) {uWear.value.fromArray(wear);const k=1-wear[3];if (k<1) for (const m of coated) m.clearcoat=k;}
+      if (wear) {uWear.value.fromArray(wear);const k=1-Math.min(1,wear[3]%2);if (k<1) for (const m of coated) m.clearcoat=k;}
       if (door) door.rotation.y=-doorAngle;
       if (steeringWheel) steeringWheel.quaternion.setFromAxisAngle(wheelAxis,-steer*3.2);
       const reversing=s.gear===-1 && s.throttle>.05;

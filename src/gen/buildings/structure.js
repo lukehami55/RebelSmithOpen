@@ -34,5 +34,6 @@ export function structureOf(p,id,material,colliders,panes) {
   return {id,kind:p.kind,name:p.biz?.anchor?.text ?? '',material,height:y1-base,floors:Math.max(1,Math.round(p.massing?.storeys ?? 1)),
     centre:[(w+e)/2,(base+y1)/2,(n+s)/2],box:[w,y0,n,e,y1,s],ring,base,roof:y1,
     colours:{wall:f.pal?.wall ?? f.colour ?? p.style?.wall ?? [.5,.5,.5],roof:f.roof?.colour && !p.design?f.roof.colour:p.style?.roof ?? [.2,.2,.2]},
-    certain:p.certain ?? {wall:0,roof:0},windows:Float32Array.from(panes ?? [])};
+    certain:p.certain ?? {wall:0,roof:0},windows:Float32Array.from(panes ?? []),
+    look:p.design?{storeys:p.design.storeys,hip:Boolean(p.design.hipped),clad:p.style?.main,year:p.built?.year ?? null,garage:p.design.garage?p.design.garage.side:null,front:p.front}:null};
 }

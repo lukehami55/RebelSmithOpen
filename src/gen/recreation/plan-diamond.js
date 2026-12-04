@@ -63,43 +63,57 @@ export function planDiamond(obs,pitch) {
   if (grass || base>26) pieces.push({kind:'sport.mound',x:rx,z:rz,yaw:yawZ(bx,bz),tint:soil});
   else paint.push({shape:[[-.305,-.075],[.305,-.075],[.305,.075],[-.305,.075]].map(([v,u])=>f.at(rubber+u,v)),color:'white'});
 
-  // Backstop and its wings, then lower fence past the dugouts to first and third.
-  const S=base>26?9:base>20?7.5:6,lane=Math.max(foul+2.2,base>26?9:6.2),tall=base>26?7:5.5;
+  // Backstop and its wings, then lower fence past the dugouts to first and third, on the line the picture shows where it shows one.
+  // A field with an outfield fence, lights or a full-size infield is a complex field: dugouts, stands and a board. A park diamond has
+  // a backstop and benches unless the picture shows more (fixtures.js reads roofs and stands from it).
+  const big=base>26 || Boolean(pitch.lit) || Boolean(obs.outfield?.fence) || obs.grass && obs.sure;
+  const S=base>26?9:base>20?7.5:6,tall=base>26?7:5.5,laneOf=s=>Math.max(foul+2.2,Math.min(14,obs.lanes?.[s<0?0:1] ?? (base>26?9:6.2)));
   const at=(s,along,out)=>{const [dx,dz]=side(s);return [home[0]+dx*along-dz*s*out,home[1]+dz*along+dx*s*out];};
-  const stop=[at(-1,3.2,lane),f.at(-S*.92,-S*.62),f.at(-S*.92,S*.62),at(1,3.2,lane)];
+  const stop=[at(-1,3.2,laneOf(-1)),f.at(-S*.92,-S*.62),f.at(-S*.92,S*.62),at(1,3.2,laneOf(1))];
   fences.push(runFence({points:stop,style:'backstop',height:tall,colour:'galv'}));
-  const dug=base*.5+1.5,end=base+(base>26?9:5);
+  const dug=base*.5+1.5,end=base+(base>26?9:5),out=obs.outfield;
+  // The outfield fence and each side fence meet where the side fence's own line reaches the outfield's.
+  const wall=out?.fence?out.points.slice():null,meets=[null,null];
+  if (wall) for (const s of [-1,1]) {
+    const k=s<0?0:wall.length-1,j=s<0?1:wall.length-2,e=wall[k],o=wall[j],l=Math.hypot(e[0]-o[0],e[1]-o[1]) || 1,ext=[e[0]+(e[0]-o[0])/l*30,e[1]+(e[1]-o[1])/l*30];
+    const poly=s<0?[ext,...wall]:[...wall,ext],p0=at(s,base,laneOf(s)),p1=at(s,170,laneOf(s));
+    for (let i=1;i<poly.length && !meets[s<0?0:1];i++) {const x=cross(p0,p1,poly[i-1],poly[i]);if (x) meets[s<0?0:1]={x,i:s<0?Math.max(0,i-1):i-1};}
+  }
   for (const s of [-1,1]) {
-    const gap=[dug-3.9,dug+3.9];
+    const lane=laneOf(s),gap=[dug-3.9,dug+3.9],meet=meets[s<0?0:1];
     if (gap[0]>4.4) fences.push(runFence({points:[at(s,3.2,lane),at(s,gap[0],lane)],style:'chain',height:2.4}));
-    fences.push(runFence({points:[at(s,gap[1],lane),at(s,end,lane)],style:'chain',height:2.4}));
+    fences.push(runFence({points:[at(s,gap[1],lane),meet?meet.x:at(s,end,lane)],style:'chain',height:meet?(base>26?2.4:1.8):2.4,gate:meet?{at:.5,width:3}:null}));
     const [x,z]=at(s,dug,lane+1.2),[ix,iz]=at(s,dug,0),l=Math.hypot(ix-x,iz-z),yaw=yawZ((ix-x)/l,(iz-z)/l);
     pieces.push({kind:'sport.dugout',x,z,yaw,variant:pitchScheme(pitch),box:[3.7,1.3],h:2.6,loose:true},{kind:'sport.dugoutNet',x,z,yaw,variant:0,follows:true});
   }
-  // Bleachers look at the plate from behind the wings on bigger fields.
-  const stands=base>26?2:obs.reach>48?1:0;
-  for (const s of [-1,1]) for (let k=0;k<stands;k++) {
-    const [x,z]=at(s,-1.5-k*4.9,lane+4.6);
+  // Stands look at the plate from behind the wings: on complex fields, or wherever the picture shows them.
+  for (const s of [-1,1]) for (let k=0;k<(base>26?2:1);k++) {
+    const lane=laneOf(s),[x,z]=at(s,-1.5-k*4.9,lane+4.6);
     const [tx,tz]=at(s,-1.5-k*4.9,0),m=Math.hypot(tx-x,tz-z);
-    pieces.push({kind:'sport.bleacher',x,z,yaw:yawZ((tx-x)/m,(tz-z)/m),variant:11,box:[2.4,1.7],h:2,loose:true});
+    pieces.push({kind:'sport.bleacher',x,z,yaw:yawZ((tx-x)/m,(tz-z)/m),variant:11,box:[2.4,1.7],h:2,loose:true,unseen:!big});
   }
-  const out=obs.outfield;
-  if (out?.fence) {
-    fences.push(runFence({points:out.points,style:'chain',height:base>26?2.4:1.8}));
-    for (const s of [-1,1]) {
-      const a=at(s,end,lane),b=out.points[s<0?0:out.points.length-1],far=Math.hypot(b[0]-home[0],b[1]-home[1]);
-      if (far>end+12) fences.push(runFence({points:[a,at(s,far*.8,lane*.75),b],style:'chain',height:1.5,gate:{at:.35,width:3}}));
-      if (base>26) pieces.push({kind:'sport.foulPole',x:b[0],z:b[1],yaw:angle});
+  if (wall) {
+    // The outfield fence from one side fence to the other.
+    const [m0,m1]=meets,pts=[...(m0?[m0.x]:[]),...wall.slice(m0?m0.i:0,m1?m1.i+1:wall.length),...(m1?[m1.x]:[])];
+    fences.push(runFence({points:pts,style:'chain',height:base>26?2.4:1.8}));
+    if (base>26) for (const p of [pts[0],pts.at(-1)]) pieces.push({kind:'sport.foulPole',x:p[0],z:p[1],yaw:angle});
+    if (big && obs.reach>80 && random()<.6) {
+      const a=angle+(random()<.5?.35:-.35),r=Math.hypot(...((q)=>[q[0]-home[0],q[1]-home[1]])(wall[Math.min(13,wall.length-1)]))+5;
+      pieces.push({kind:'sport.scoreboard',x:home[0]+Math.cos(a)*r,z:home[1]+Math.sin(a)*r,yaw:yawZ(-Math.cos(a),-Math.sin(a)),variant:pitchScheme(pitch),box:[2.8,.3],h:5,open:true,loose:true});
     }
   }
-  if (obs.reach>80 && random()<.6) {
-    const a=angle+(random()<.5?.35:-.35),r=out?.points?.length?Math.hypot(...((m)=>[m[0]-home[0],m[1]-home[1]])(out.points[Math.min(13,out.points.length-1)]))+5:obs.reach+8;
-    pieces.push({kind:'sport.scoreboard',x:home[0]+Math.cos(a)*r,z:home[1]+Math.sin(a)*r,yaw:yawZ(-Math.cos(a),-Math.sin(a)),variant:pitchScheme(pitch),box:[2.8,.3],h:5,open:true,loose:true});
-  }
   if (pitch.lit) for (const s of [-1,1]) for (const along of [base*.35,base*2.1]) {
-    const [x,z]=at(s,along,lane+6),l=Math.hypot(home[0]+bx*base-x,home[1]+bz*base-z);
+    const [x,z]=at(s,along,laneOf(s)+6),l=Math.hypot(home[0]+bx*base-x,home[1]+bz*base-z);
     pieces.push({kind:'sport.lightPole',x,z,yaw:yawZ((home[0]+bx*base-x)/l,(home[1]+bz*base-z)/l),box:[.3,.3],h:18,loose:true});
   }
-  return {kind:'diamond',id:String(pitch.id),sport:'baseball',regions,paint,pieces,fences:fences.filter(Boolean),home,base,grass,sure:obs.sure,soft:true};
+  return {kind:'diamond',id:String(pitch.id),sport:'baseball',regions,paint,pieces,fences:fences.filter(Boolean),home,base,grass,sure:obs.sure,soft:true,big};
 }
 const pitchScheme=p=>[0,4,5,6][hashPoint(p.outer[0][0],p.outer[0][1],2)%4];
+
+/** Where segment a-b crosses segment c-d, or null. */
+function cross(a,b,c,d) {
+  const r=[b[0]-a[0],b[1]-a[1]],q=[d[0]-c[0],d[1]-c[1]],k=r[0]*q[1]-r[1]*q[0];
+  if (Math.abs(k)<1e-9) return null;
+  const t=((c[0]-a[0])*q[1]-(c[1]-a[1])*q[0])/k,u=((c[0]-a[0])*r[1]-(c[1]-a[1])*r[0])/k;
+  return t>=0 && t<=1 && u>=0 && u<=1?[a[0]+r[0]*t,a[1]+r[1]*t]:null;
+}

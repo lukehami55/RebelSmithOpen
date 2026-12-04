@@ -9,13 +9,15 @@ import {planField} from './plan-field.js';
 import {readBowls,readPump} from './read-skate.js';
 import {readPlaza} from './plaza.js';
 import {withBowls,withPump} from './skate.js';
-import {planRink,planSkate,planTrack} from './plan-ground.js';
+import {planSkate,planTrack} from './plan-ground.js';
 import {planDogPark,planMinor,planSplash} from './plan-minor.js';
 import {planGolf} from '../golf/plan.js';
+import {planRanges} from '../ranges/plan.js';
 import {planDisc} from '../golf/disc.js';
 import {planPlayground} from './plan-playground.js';
-import {planPool} from './plan-pool.js';
-import {roofed} from './rink.js';
+import {planPool,planPoolDeck} from './plan-pool.js';
+import {nearRink,planRink,roofed} from './rink.js';
+import {buildRink,rinkSolids} from './rink-build.js';
 import {openGates} from './gates.js';
 import {planDocks,planParks} from './plan-park.js';
 import {runFence} from './fence.js';
@@ -31,9 +33,20 @@ export function planRecreation(input,tile) {
   const grounds=obs.playgrounds.map(planPlayground);
   recipes.push(...grounds);
   for (const p of obs.pools) recipes.push(planPool({...p,avoid:around(boundsOf(p.ring).map((v,i)=>i<2?v-9:v+9)),region:tile.region}));
-  recipes.push(...planGolf(obs.golf,tile),...obs.splash.map(planSplash),...planDisc(obs.disc,tile));
+  const decks=new Map();
+  for (const p of obs.pools) if (p.deck && !decks.has(p.group)) decks.set(p.group,p);
+  for (const [id,p] of decks) {
+    const avoid=around(boundsOf(p.deck.outer).map((v,i)=>i<2?v-2:v+2)),house=avoid.map(b=>rectFrame(b.outer)).sort((a,b)=>b.hu*b.hv-a.hu*a.hv)[0];
+    recipes.push(planPoolDeck({id,deck:p.deck,pools:obs.pools.filter(q=>q.group===id),avoid,gateToward:house?[house.x,house.z]:null}));
+  }
+  recipes.push(...planRanges(tile),...planGolf(obs.golf,tile),...obs.splash.map(planSplash),...planDisc(obs.disc,tile));
   for (const {pitch,tags} of obs.minor) {const r=withPump(planMinor(pitch,tags),readPump(tile,pitch,tags));if (r) recipes.push(r);}
-  for (const p of obs.rinks) if (!roofed(p,buildings)) {const f=rectFrame(p.outer);recipes.push(planRink(p,tile.imagery?patch(tile,f,f.hu*.75,f.hv*.75,1)?.tone(()=>true):null));}
+  for (const o of obs.rinks) if (!roofed(o.p,buildings)) {
+    const r=planRink(o,nearRink(tile,o.frame));
+    r.solids=rinkSolids(r.rink);
+    r.build=args=>buildRink(r.rink,{...args,id:`r:rink:${r.id}`});
+    recipes.push(r);
+  }
   for (const p of obs.skates) {
     const f=rectFrame(p.outer),bowls=readBowls(tile,p);
     const recipe=withBowls(planSkate(p,tile.imagery?patch(tile,f,f.hu*.8,f.hv*.8,1)?.tone(()=>true):null),bowls);

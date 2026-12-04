@@ -4,6 +4,9 @@
 import {lengthOf,pointAt,samples,slice} from '../../core/line.js';
 import {heading,isMinor} from './network.js';
 import {laneOffsets} from './offsets.js';
+import {sidesAt} from './gores.js';
+import {corridor} from '../ground/clip.js';
+export {sidesAt};
 
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11],ON=3.05,PERIOD=12.2,NARROW=.13;
 const ease=t=>{const u=Math.max(0,Math.min(1,t));return u*u*(3-2*u);};
@@ -68,8 +71,9 @@ export function joins(edge) {
     const t=[sign*(me[0]-h[0]),sign*(me[1]-h[1])],l=Math.hypot(...t) || 1;
     const join={tangent:[t[0]/l,t[1]/l],reach:0,match:null,lanes:null,edge:on.edge};
     out[end]=join;
-    // Does the partner run the same way as I do?
-    const same=on.out===(end==='b'),mine=layoutOf(edge),theirs=layoutOf(on.edge).map(q=>({...q,off:same?q.off:-q.off,group:same || !/left|right/.test(q.group)?q.group:q.group==='left'?'right':'left'}));
+    // Does the partner run the same way as I do? Offsets are read from each piece's own line, which a run may have moved (runs.js).
+    const same=on.out===(end==='b'),lean=(same?on.edge.shift ?? 0:-(on.edge.shift ?? 0))-(edge.shift ?? 0);
+    const mine=layoutOf(edge),theirs=layoutOf(on.edge).map(q=>({...q,off:(same?q.off:-q.off)+lean,group:same || !/left|right/.test(q.group)?q.group:q.group==='left'?'right':'left'}));
     join.match=mine.map(()=>null);
     let most=0;
     for (const group of new Set(mine.map(q=>q.group))) {
@@ -87,7 +91,7 @@ export function joins(edge) {
     const keep=(o,room)=>Math.max(-Math.max(0,edge.half-room),Math.min(Math.max(0,edge.half-room),o));
     mine.forEach((q,i)=>{if (join.match[i]!==null) join.match[i]=keep((join.match[i]+q.off)/2,.3);});
     mine.forEach((q,i)=>{if (join.match[i]!==null) most=Math.max(most,Math.abs(join.match[i]-q.off));});
-    const own=laneOffsets(edge),their=laneOffsets(on.edge),[tf,tb]=same?[their.forward,their.backward]:[their.backward,their.forward];
+    const own=laneOffsets(edge),their=laneOffsets(on.edge),[tf,tb]=(same?[their.forward,their.backward]:[their.backward,their.forward]).map((l,k)=>l.map(o=>o+(k?-lean:lean)));
     const pair=(p,q)=>p.map(o=>{const n=q.reduce((u,v)=>u===null || Math.abs(v-o)<Math.abs(u-o)?v:u,null);return n!==null && Math.abs(n-o)<2.4?Math.abs(n)>Math.abs(o)?Math.sign(o || n)*Math.max(Math.abs(o),Math.abs(keep((n+o)/2,own.width/2+.25))):(n+o)/2:o;});
     join.lanes={forward:pair(own.forward,tf),backward:pair(own.backward,tb)};
     for (const [p,q] of [[own.forward,join.lanes.forward],[own.backward,join.lanes.backward]]) p.forEach((o,i)=>{most=Math.max(most,Math.abs(o-q[i]));});
@@ -158,3 +162,46 @@ export function paintLines(paint,edge,s0,s1) {
   }
 }
 export {lengthOf,pointAt};
+
+/** s -> [left,right] of an edge's pavement, for the street-edges builder. */
+export const pavementEdges=edge=>s=>sidesAt(edge,s);
+/** The larger half-width of an edge's pavement s metres along it. */
+export const halfAt=(edge,s)=>Math.max(...sidesAt(edge,s));
+/** The pavement of an edge as a clip region; where it widens toward a neighbour gores.js tapers() adds the strip. */
+export const edgeRibbon=(edge,options={cap:'round'})=>corridor(edge.points,edge.half,options);
+
+/**
+ * The cross-section s metres along an edge, left to right in metres right of edge.points:
+ * {left, right, parts:[{kind:'shoulder'|'parking'|'bike'|'bus'|'buffer'|'lane'|'centre'|'median', dir, from, to}]} (dir 1 with the edge, -1 against).
+ */
+export function sectionAt(edge,s=edge.length/2) {
+  const [left,right]=sidesAt(edge,s),{forward,backward,width}=laneOffsets(edge),parts=[];
+  const lanes=[...backward.map(o=>({o:-o,dir:-1})),...forward.map(o=>({o,dir:1}))].sort((a,b)=>a.o-b.o);
+  const bands=(edge.streetBands ?? []).filter(b=>b.kind!=='shoulder' && (!b.ranges?.length || b.ranges.some(([a,c])=>s>=a && s<=c)));
+  const side=sign=>{
+    const out=[];
+    let at=sign>0?right:left;
+    for (const b of bands.filter(b=>b.side===sign).sort((p,q)=>(p.inset ?? 0)-(q.inset ?? 0))) {
+      const inner=Math.max(0,edge.half-(b.inset ?? .12)-b.width);
+      if (b.inset>.2) out.push({kind:'gutter',from:edge.half-b.inset,to:at});
+      out.push({kind:b.kind,from:inner,to:inner+b.width,dir:b.direction ?? sign});
+      if (b.buffer>.2) out.push({kind:'buffer',from:inner-b.buffer,to:inner});
+      at=inner-(b.buffer ?? 0);
+    }
+    return {out,at};
+  };
+  const L=side(-1),R=side(1),first=lanes[0],last=lanes.at(-1);
+  const edgeL=first?first.o-width/2:-L.at,edgeR=last?last.o+width/2:R.at;
+  const outer=(from,to,sign)=>to-from<.05?null:{kind:edge.curbed && to-from>=2.1 && !edge.freeway && edge.rank<7?'parking':'shoulder',from,to,dir:sign};
+  const push=q=>{if (q && q.to-q.from>.02) parts.push(q);};
+  for (const q of L.out.toReversed()) push({...q,from:-q.to,to:-q.from});
+  push(outer(-L.at,Math.max(-L.at,edgeL),-1));
+  lanes.forEach((l,i)=>{
+    push({kind:'lane',dir:l.dir,from:l.o-width/2,to:l.o+width/2});
+    const next=lanes[i+1];
+    if (next && next.o-width/2-(l.o+width/2)>.05) push({kind:edge.centre && l.dir!==next.dir?'centre':'median',from:l.o+width/2,to:next.o-width/2,dir:0});
+  });
+  push(outer(Math.min(R.at,edgeR),R.at,1));
+  for (const q of R.out) push(q);
+  return {left,right,parts};
+}

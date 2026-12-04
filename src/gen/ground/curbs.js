@@ -3,6 +3,7 @@
 import {SCALE} from './clip.js';
 
 // [outward metres, fraction of curb height, extra metres]
+const LIP=.018;
 const PROFILE=[[-.085,0,-.08],[-.06,.8,0],[-.02,1,.006],[.14,1,.014],[.17,1,-.12]];
 
 function clipToBounds(a,b,[w,n,e,s]) {
@@ -68,7 +69,9 @@ export function curbPacket(region,bounds,field,material,skip=()=>false) {
         let nx=na[0]+(nb[0]-na[0])*t,nz=na[1]+(nb[1]-na[1])*t;
         const m=Math.hypot(nx,nz) || 1;
         nx/=m;nz/=m;
-        return {x,z,nx,nz,y:field.base(x,z),h:skip(x+nx*.3,z+nz*.3)?0:field.curbStep(x+nx*.06,z+nz*.06)};
+        // Where the curb comes down for a drive or a ramp a low lip of it runs on, so that no joint opens between gutter and apron.
+        const on=skip(x+nx*.3,z+nz*.3)?0:field.kerbStep(x+nx*.06,z+nz*.06);
+        return {x,z,nx,nz,y:field.base(x,z),h:on>.012?Math.max(field.curbStep(x+nx*.06,z+nz*.06),Math.min(on,LIP)):0};
       };
       if (span[0]>0) flush();
       for (let k=chain.length?1:0;k<=steps;k++) {

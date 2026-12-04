@@ -57,7 +57,7 @@ export function buildLanes(network,controls,bounds,ground={}) {
       if (trimmed.length<2 || lengthOf(trimmed)<.6) continue;
       const group=list.map((offset,i)=>({id:`${edge.id}/${dir}${i}${starts?'':`~${k}`}`,points:settleLine(offWalls(easedLane(edge,trimmed,offset,dir,i,o0,(points,off)=>laneLine(edge,points,off,o0,dir==='b'),!edge.oneway && (edge.flareA || edge.flareB)?flareAt:null),edge),ground,onDeck(edge)),speed:edge.speed,width,cls:edge.cls,
         edge:edge.id,name:edge.name,index:i,count:list.length,level:edge.bridge?edge.level || 1:0,left:null,right:null,next:[],control:'none',stopAt:0,signal:null,
-        rank:edge.rank,minor:isMinor(edge)}));
+        rank:edge.rank,minor:isMinor(edge),aadt:edge.aadt,counted:edge.counted,density:edge.density,rural:edge.rural,freeway:edge.freeway,link:edge.link,oneway:edge.oneway,service:edge.service || undefined}));
       group.forEach((lane,i)=>{
         lane.left=group[i-1]?.id ?? null;
         lane.right=group[i+1]?.id ?? null;
@@ -104,6 +104,8 @@ export function buildLanes(network,controls,bounds,ground={}) {
         // Straight on keeps its line: the lane that starts nearest to where this one ends.
         const aside=o=>Math.abs((o.b.points[0][0]-end[0])*-dz+(o.b.points[0][1]-end[1])*dx);
         const pickOne=turn==='l' || turn==='u'?group[0]:turn==='r'?group.at(-1):group.reduce((p,q)=>aside(q)<aside(p)-.2?q:p);
+        // A lane that ends where its street narrows leads nowhere straight on: traffic changes lanes before it (left/right).
+        if (turn==='s' && a.count>group.length && !a.minor && aside(pickOne)>a.width*.7) continue;
         const s=pickOne.b.points[0],gap=Math.hypot(s[0]-end[0],s[1]-end[1]);
         const points=[],k=turn==='u'?Math.max(4,gap):gap*.42,steps=Math.max(2,Math.ceil(gap/1.8));
         for (let i=0;i<=steps;i++) {

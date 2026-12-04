@@ -4,7 +4,8 @@ import {box,post} from './mesh.js';
 import {WALL,FINISH,rgb,mix,scale,luminance} from './style.js';
 import {grid,panel,trim} from './parts-emit.js';
 import {bigBoxWall,docks} from './retail.js';
-import {lettering,ownName} from './signs.js';
+import {ownName} from './signs.js';
+import {nameBoard} from './civic.js';
 
 const CLAD={[WALL.brick]:16,[WALL.panel]:32,[WALL.concrete]:48,[WALL.stone]:48};
 /** Which dress a building cut into masses wears, or '' for the office towers' own. */
@@ -70,6 +71,7 @@ export function portal(sink,e,d,{p,floor,tile,skin,top,wide=5.4,deep=3.4}) {
     sink.colliders.push({type:'cylinder',x,z,r:.2,y0:g-.2,y1:y+h,kind:'post'});
   }
   const name=ownName(p);
-  if (name && top-y>h+1.7) lettering(sink,e.F,d.s,y+h+.95,.55,name,luminance(skin.colour)>.28?[.07,.07,.07]:[.82,.8,.75],Math.min(e.len*.6,15),.08,.12);
+  // On the edge of the canopy: windows run over the wall behind.
+  if (name) nameBoard(sink,e,{s:d.s,w:w*1.32,y:y+h+.6,o:reach},name,c,.5);
 }
 const seedOf=v=>Math.abs(Math.round(v*31))&255;

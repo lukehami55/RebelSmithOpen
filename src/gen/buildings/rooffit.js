@@ -71,8 +71,10 @@ export function fitRoofs(solids,obs,finish) {
     // The larger part keeps the identity other pieces refer to.
     const big=pick.a.n>=pick.b.n?pick.a.s:pick.b.s,small=big===pick.a.s?pick.b.s:pick.a.s,after=big===pick.a.s;
     const trial=current.slice();
-    trial[i]=big;
-    trial.push(solid({...small,main:false,parent:i,side:pick.k?(after?1:3):(after?0:2),buried:small.eave<big.eave-.3?(pick.k?(after?3:1):(after?2:0)):null}));
+    // Two halves of one wall-to-wall roof at about one eave meet at the cut with no eave, gutter or hip there.
+    const level=small.eave>=big.eave-.3,toSmall=pick.k?(after?1:3):(after?0:2),toBig=(toSmall+2)%4;
+    trial[i]=level?solid({...big,joins:[...(big.joins ?? []),toSmall]}):big;
+    trial.push(solid({...small,main:false,parent:i,side:toSmall,buried:level?null:toBig,joins:level?[toBig]:[]}));
     const k=cost(trial,samples);
     if (k<best-.04) {best=k;current=trial;}
   }

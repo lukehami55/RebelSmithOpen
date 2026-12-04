@@ -1,9 +1,11 @@
 // Main-thread water kit. Hulls point along +z with the waterline at y=0.
+import {seasonal} from '../../render/season-shade.js';
 import * as THREE from 'three';
 import {Model,STONE,MATTE} from '../recreation/model.js';
 import {buildMaterial,pieceMaterial} from '../recreation/materials.js';
 import {withDissolve} from '../../render/instancer.js';
 import {createWaterMaterial} from '../../render/water.js';
+import {deepBedMaterial} from './bed-material.js';
 import {runabout,pontoon,fishing,cruiser} from './pieces-power.js';
 import {jetski,kayak,canoe,paddleboard,rowboat,sailboat} from './pieces-light.js';
 import {pile,lift,canopy,raft,buoy} from './pieces-shore.js';
@@ -77,6 +79,23 @@ const BOAT=new Set(['runabout','pontoon','fishing','rowboat','jetski','kayak','c
 /** Geometry of one boat or piece, for modules that move their own. */
 export function boatGeometry(name) {const m=new Model();models[name](m);return m.build();}
 
+/** The lid over a boat's open well (null when it has none): drawn after the scene and before the water, depth only. */
+export function boatLid(name) {
+  const m=new Model();models[name](m);
+  const strips=(m.lids ?? []).filter(s=>s.length>1),p=[],ix=[];
+  for (const s of strips) {
+    const o=p.length/3;
+    for (const [x,y,z] of s) p.push(-x,y,z,x,y,z);
+    for (let k=0;k+1<s.length;k++) {const a=o+k*2;ix.push(a,a+2,a+1,a+1,a+2,a+3);}
+  }
+  if (!ix.length) return null;
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setIndex(ix);
+  return g;
+}
+/** Depth, no colour; fades out exactly as the boat does. */
+export function lidMaterial(range) {return withDissolve(new THREE.MeshBasicMaterial({colorWrite:false,side:THREE.DoubleSide}),range);}
+
 /** Piece finish whose slot 7 takes the instance colour; floats gently when aVariant.y > 0. */
 export function floatMaterial(time) {
   const material=pieceMaterial(),base=material.onBeforeCompile;
@@ -135,12 +154,14 @@ export function createWaterPrototypes(time) {
     const range=RANGE[name];
     if (!range) continue; // only for modules that move their own
     if (!shared.has(range)) shared.set(range,withDissolve(floatMaterial(time),range));
-    out[`${BOAT.has(name)?'boat':'water'}.${name}`]={geometry:boatGeometry(name),material:shared.get(range),range,castShadow:/runabout|pontoon|fishing|cruiser|sailboat|canopy/.test(name)};
+    const geometry=boatGeometry(name),castShadow=/runabout|pontoon|fishing|cruiser|sailboat|canopy/.test(name),lid=BOAT.has(name)?boatLid(name):null;
+    if (lid && !shared.has('lid'+range)) shared.set('lid'+range,lidMaterial(range));
+    out[`${BOAT.has(name)?'boat':'water'}.${name}`]=lid?{parts:[{geometry,material:shared.get(range),castShadow},{geometry:lid,material:shared.get('lid'+range),castShadow:false,renderOrder:.5}],range}:{geometry,material:shared.get(range),range,castShadow};
   }
   return out;
 }
 
 /** Mesh materials of the kit, besides the surface itself. */
 export function createWaterMaterials(time,{mirror=false}={}) {
-  return {waterDock:buildMaterial(),waterDeep:createWaterMaterial(time,{deep:true,mirror}),bedDeep:new THREE.MeshBasicMaterial({visible:false}),poolShell:new THREE.MeshLambertMaterial({color:'#8fb9c2'})};
+  return {waterDock:seasonal(buildMaterial(),'deck'),waterDeep:createWaterMaterial(time,{deep:true,mirror}),bedDeep:deepBedMaterial(),poolShell:new THREE.MeshLambertMaterial({color:'#8fb9c2'})};
 }

@@ -1,13 +1,16 @@
 // The game's side of the street map: asks the worker for pictures ahead of need and always has the
 // best one it was ever given, so a map never goes blank while the next picture is drawn.
-export function createMapSource() {
-  let worker=null,origin=null,epoch=0;
-  const views=new Map();
+export function createMapSource(world=null) {
+  let worker=null,origin=null,epoch=0,asked=0;
+  const views=new Map(),lines=new Map();
   try {
     if (typeof OffscreenCanvas!=='undefined') {
       worker=new Worker(new URL('./map-worker.js',import.meta.url),{type:'module'});
       worker.onerror=e=>{console.warn('Map worker:',e.message);worker=null;};
+      // Through the world's network worker: what the tiles read is read once.
+      if (world?.net) {const line=new MessageChannel();worker.postMessage({type:'net',port:line.port1},[line.port1]);world.net.postMessage({type:'client',port:line.port2},[line.port2]);}
       worker.onmessage=({data})=>{
+        if (data.type==='lines') {lines.get(data.id)?.(data.epoch===epoch?data.lines:[]);lines.delete(data.id);return;}
         const v=views.get(data.id);
         if (data.epoch!==epoch || !v) {data.bitmap?.close();return;}
         if (data.type==='empty') {v.asked=null;v.failed=performance.now();return;}
@@ -56,6 +59,12 @@ export function createMapSource() {
       }
       if (!p) return null;
       return {picture:p,under:v.under,fade:Math.min(1,(now-p.at)/260)};
+    },
+    /** The streets within reach of x,z as [{k (0 service .. 4 motorway), flat [x,z,...]}], when their tiles are here. */
+    streets(x,z,reach) {
+      if (!worker || !origin) return Promise.resolve([]);
+      const id=++asked;
+      return new Promise(done=>{lines.set(id,done);worker.postMessage({type:'lines',id,epoch,x,z,reach});});
     },
     dispose() {worker?.terminate();},
   };

@@ -1,7 +1,8 @@
 // Boot: renderer, sky, kits, world, game and menus.
 import * as THREE from 'three';
 import {computeWorldOrigin,toGeo,toWorld,withinUsCoverage} from './data/geography.js';
-import {createSky,DEFAULT_HOUR} from './render/sky.js';
+import {createSky,DEFAULT_HOUR,sunAt} from './render/sky.js';
+import {phaseOf,placeSeason,season,setSeason,SUMMER} from './render/season.js';
 import {createSun} from './render/sun.js';
 import {loadGroundTextures} from './render/textures.js';
 import {createGroundMaterials} from './render/ground-materials.js';
@@ -33,7 +34,7 @@ import {GROUND_KINDS,World} from './world/world.js';
 import {Horizon} from './world/horizon.js';
 import {createGame} from './game/index.js';
 import {createShell} from './ui/shell.js';
-import {PRESETS} from './ui/time-control.js';
+import {getPresets,SEASONS,setPresets} from './ui/time-control.js';
 import {bearing} from './game/hud.js';
 import {createGlide} from './ui/glide.js';
 import {regionAt} from './core/region.js';
@@ -59,6 +60,7 @@ const shell=createShell({
     return {...geoOf(f.x,f.z),heading:bearing(game.state().yaw),street:n?.lane.name ?? ''};
   },
   hour:{get:()=>hourWant ?? sky.hour,onDrag(h) {hourTo=null;hourWant=h;},onPreset(h) {hourWant=null;hourTo=h;},onDone(h) {saveSetting('hour',h);}},
+  season:{get:()=>yearWant ?? season(),onDrag(p) {yearTo=null;yearWant=p;},onPreset(p) {yearWant=null;yearTo=p;}},
   waypoint:{get mark() {return game.waypoint.mark;},toggle:()=>game.waypoint.toggle(),clear:()=>game.waypoint.clear()},
   onSetting(key,value) {
     settings[key]=value;
@@ -97,7 +99,7 @@ plants.measureSky=function() {
 };
 // --- the hour ----------------------------------------------------------------
 const minAmbient=plants.prototypes.uniforms.uMinAmbient.value.clone();
-let hourAt=0,hourTo=null,hourWant=null;
+let hourAt=0,hourTo=null,hourWant=null,yearTo=null,yearWant=null;
 function setHour(hour) {
   sky.setHour(hour,origin?.centerLat ?? 40);
   sun.set(sky.light.direction,sky.light.colour,sky.light.intensity);
@@ -107,12 +109,40 @@ function setHour(hour) {
   plants.measureSky();
   settings.hour=sky.hour;
 }
+/** The time of year; the sun's way and everything lit by it follow. */
+function setYear(phase) {
+  setSeason(phase);
+  setPresets(h=>sunAt(h,origin?.centerLat ?? 40).elevation);
+  if (sky.hour!==undefined) setHour(sky.hour);
+}
+setSeason(phaseOf(params.get('season')) ?? SUMMER);
+setPresets(h=>sunAt(h,40).elevation);
 setHour(Number(params.get('hour')) || settings.hour || DEFAULT_HOUR);
 /** The next named time of day, reached over a couple of seconds. */
 function nextHour() {
-  const at=hourTo ?? sky.hour,next=PRESETS.find(([,h])=>h>at+.05) ?? PRESETS[0];
+  const at=hourTo ?? sky.hour,list=getPresets(),next=list.find(([,h])=>h>at+.05) ?? list[0];
   hourTo=next[1];
   shell.toast(next[0]);
+}
+function nextSeason() {
+  const at=yearTo ?? season(),next=SEASONS.find(([,p])=>p>at+.02) ?? SEASONS[0];
+  yearTo=next[1];
+  shell.toast(next[0]);
+}
+/** As the hour turns: remade a few times a second while it moves, at a pace of some weeks a second. */
+let yearAt=0;
+function turnYear(dt) {
+  if (yearWant===null && yearTo===null) return;
+  if ((yearAt+=dt)<.045) return;
+  const step=Math.min(yearAt,.12);
+  yearAt=0;
+  // Where the slider is let go, the world catches up; it never leaps there.
+  let d=(yearWant ?? yearTo)-season();
+  if (d>.5) d-=1;
+  if (d<-.5) d+=1;
+  const most=step*(yearWant===null?.13:.6),move=Math.abs(d)<.0006?d:Math.sign(d)*Math.min(Math.abs(d),most,Math.max(.0008,Math.abs(d)*step*7));
+  setYear(season()+move);
+  if (Math.abs(d-move)<1e-5) yearWant=yearTo=null;
 }
 function turnHour(dt,now) {
   if (hourWant!==null) { // the slider: the sky is remade a few times a second, not for every pixel
@@ -130,6 +160,7 @@ function turnHour(dt,now) {
   hourAt=0;
 }
 addEventListener('keydown',event=>{if (event.code==='KeyT' && state==='play' && !event.repeat && !game.hud.mapOpen && !event.ctrlKey && !event.altKey && !event.metaKey && !/INPUT|SELECT/.test(event.target.tagName)) nextHour();});
+addEventListener('keydown',event=>{if (event.code==='KeyY' && state==='play' && !event.repeat && !game.hud.mapOpen && !event.ctrlKey && !event.altKey && !event.metaKey && !/INPUT|SELECT/.test(event.target.tagName)) nextSeason();});
 const glide=createGlide({colliders:(x,z,r)=>world.colliders(x,z,r),ground:(x,z)=>world.groundAt(x,z)?.y});
 const parked=new Map();
 const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(materials),...createRecreationPrototypes(pieces),...createYardPrototypes(pieces),...createRooftopPrototypes(pieces),...createIndustryPrototypes(pieces),...createRuralPrototypes(pieces),...createStreetscapePrototypes(pieces),...createRailKinds(),...createWaterPrototypes(time)},{
@@ -150,7 +181,7 @@ const grass=createGrass({quality:settings.quality,world:{
 }});
 scene.add(grass.object);
 world.onTile((kind,tile)=>{if (camera.position.x>tile.bounds[0]-80 && camera.position.x<tile.bounds[2]+80 && camera.position.z>tile.bounds[1]-80 && camera.position.z<tile.bounds[3]+80) grass.invalidate();});
-game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,container:document.getElementById('hud'),cull:()=>state==='play' && !glide.on && !reflects,assetBase:`${base}assets/game/`,fov:settings.fov,
+game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,hour:()=>sky.hour,container:document.getElementById('hud'),cull:()=>state==='play' && !glide.on && !reflects,assetBase:`${base}assets/game/`,fov:settings.fov,
   units:settings.units,onPause:pause,onMapPoint(p) {travel({...geoOf(p.x,p.z),name:p.title,title:p.title},p.action);}}});
 game.hud.northUp=settings.compass==='north';
 if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();
@@ -161,6 +192,15 @@ if (game.haze) game.haze.pass=view.addEffect(game.haze.effect);
 const wildlife=createWildlife({scene,world,env,quality:settings.quality});
 world.plants=plants;
 game.events.on('dark',()=>lamps.refresh());
+// Where the player may come back to at a key press: the car they left, or themselves on foot while the drone is out.
+game.events.on('leap',at=>world.summon(at.x,at.z));
+world.lanesNear=(x,z,r,f)=>game.traffic.index.nearest(x,z,r,f);
+function leftBehind() {
+  const f=game.focus,out=[],far=p=>Math.hypot(p.x-f.x,p.z-f.z)>150;
+  if (game.person==='foot' && game.mode==='fly' && far(game.walker.state)) out.push(game.walker.state);
+  if (game.mode!=='drive' && far(game.vehicle.state)) out.push(game.vehicle.state);
+  return out;
+}
 let modelsReady=false;
 game.ready.then(()=>{modelsReady=true;},error=>{console.error(error);modelsReady=true;});
 
@@ -169,7 +209,8 @@ function open(next) {
   opened++;
   origin=computeWorldOrigin(next.lat,next.lon,next.name);
   view.air(regionAt(origin.centerLat,origin.centerLon));
-  setHour(sky.hour);
+  placeSeason(origin.centerLat,origin.centerLon,0);
+  setYear(season());
   state='loading';
   warmed=null;arriveAt=null;glide.stop();
   startedAt=performance.now();
@@ -213,6 +254,9 @@ function findArrival() {
 /** The world is whole: draw it out of sight until it runs evenly, then let it show. */
 function play() {
   const p=arriveAt ?? startPoint();
+  // How high the place lies is known now: so is its winter.
+  placeSeason(origin.centerLat,origin.centerLon,world.groundAt(p.x,p.z)?.y ?? 0);
+  setYear(season());
   game.spawn(p.x,p.z,p.yaw);
   game.setPaused(false);
   state='settle';
@@ -231,7 +275,7 @@ function settle(dt) {
     settling.drawn=true;
   }
   settling.even=dt<.085?settling.even+1:0;
-  if (settling.even>5 || late) {
+  if (settling.even>5 && shell.arrival.ready || late) {
     glide.begin(shell.arrival.pose,settings.fov);
     resume();
   }
@@ -297,7 +341,8 @@ function updateLoading(now) {
   const far=horizon.needed(0,0,2400),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
   const elapsed=(now-startedAt)/1000;
   const stuck=[...need].filter(k=>(world.failed.get(k)?.count ?? 0)>3).length;
-  shell.progress({fraction:(done/need.size)*.75+(far.size?farDone/far.size:0)*.2+(modelsReady?.05:0),
+  const work=world.progress(0,0);
+  shell.progress({fraction:work.share*.75+(far.size?farDone/far.size:0)*.2+(modelsReady?.05:0),
     ground:{text:`${done} of ${need.size} tiles`,done:done>=need.size,busy:done<need.size},distance:{text:`${farDone} of ${far.size}`,done:farDone>=far.size,busy:farDone>0},
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
     note:stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':elapsed>25?'Survey services are slow right now. Still building.':''});
@@ -320,6 +365,7 @@ function step(now) {
   time.value=window.freezeTime ?? now/1000;
   env.uTime.value=time.value;
   turnHour(dt,now);
+  turnYear(dt);
   props.clock.value=time.value;
   if (state==='loading') updateLoading(now);
   shell.update(now);
@@ -333,20 +379,23 @@ function step(now) {
   }
   const at=free.on?free:state==='loading'?{x:0,y:0,z:0}:game.focus;
   if (state!=='start') {
-    vx+=((at.x-px)/dt-vx)*Math.min(1,dt*2);vz+=((at.z-pz)/dt-vz)*Math.min(1,dt*2);
+    // A leap is not a speed.
+    if (Math.hypot(at.x-px,at.z-pz)>60) vx=vz=0;
+    else {vx+=((at.x-px)/dt-vx)*Math.min(1,dt*2);vz+=((at.z-pz)/dt-vz)*Math.min(1,dt*2);}
     px=at.x;pz=at.z;
     if (Math.hypot(vx,vz)>200) vx=vz=0;
     world.eye=camera.position;
     world.view=camera;
     world.quick=state==='loading';
+    world.setAnchors(state==='loading' || free.on?[]:leftBehind());
     world.update(at.x,at.z,vx,vz);
     horizon.update(at.x,at.z,vx,vz);
     instancer.update(camera);
   }
-  if (shell.arrival.on && (state==='loading' || state==='settle') && !free.on) shell.arrival.draw(now,dt,{world,horizon,start:arriveAt,source:game.hud.map.source});
+  if (shell.arrival.on && (state==='loading' || state==='settle') && !free.on) shell.arrival.draw(now,dt,{world,horizon,start:arriveAt,source:game.hud.map.source,settling:state==='settle'});
   // A menu's own map needs the machine more than a still picture behind it does.
   frames++;
-  if (state==='play' || state==='settle' || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null) || free.on) draw();
+  if (state==='play' || state==='settle' || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null || yearTo!==null || yearWant!==null) || free.on) draw();
   if (state==='settle') settle(dt);
 }
 function draw() {
@@ -380,8 +429,8 @@ ready=true;
 if (wanted) open(wanted);
 
 if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,
-  draw,setHour,
-  begin() {free.on=true;free.y=200;document.getElementById('hud').hidden=true;},
+  draw,setHour,env,setSeason(p) {yearTo=yearWant=null;setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
+  begin() {free.on=true;free.y=(world.groundAt(free.x,free.z)?.y ?? 0)+200;document.getElementById('hud').hidden=true;},
   release() {free.on=false;document.getElementById('hud').hidden=false;},
   look(from,to,h,th) {
     const [x,z]=toWorld(from[0],from[1],origin),[u,v]=toWorld(to[0],to[1],origin);

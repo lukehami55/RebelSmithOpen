@@ -158,7 +158,7 @@ export class Instancer {
         mesh.geometry.setAttribute('aVariant',variant);
         mesh.instanceMatrix=matrix;
         mesh.instanceColor=color;
-        Object.assign(mesh,{frustumCulled:false,castShadow:Boolean(part.castShadow),receiveShadow:true,matrixAutoUpdate:false});
+        Object.assign(mesh,{frustumCulled:false,castShadow:Boolean(part.castShadow),receiveShadow:true,matrixAutoUpdate:false,renderOrder:part.renderOrder ?? 0});
         if (part.castShadow) perCascade(mesh,()=>this.kinds.get(kind));
         this.scene.add(mesh);
         return mesh;

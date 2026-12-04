@@ -36,6 +36,7 @@ import {pavementAge} from './age.js';
 import {packCover} from '../horizon.js';
 import {fitKerbs,kerbStalls,paintKerbs} from '../streets/kerbs.js';
 import {recreationPads,recreationRegions} from '../recreation/index.js';
+import {offTurf} from '../ranges/read.js';
 import {surfaceAttributes} from '../recreation/assemble.js';
 import {yardPads,yardRegions} from '../yards/index.js';
 
@@ -43,12 +44,13 @@ const RASTER=.5,RIM=24,COVER_PAD=4,COVER_SIZE=264;
 export const SURFACES=['ground','road','sidewalk','driveway','parking','path','water','building','curb','court','pool','ballast','hard','gravel','dirt'];
 const CODE=Object.fromEntries(SURFACES.map((name,i)=>[name,i]));
 
-// Footways a tile owns (by midpoint), for pedestrians.
-function ownedWalks(paths,[w,n,e,s]) {
-  return paths.filter(p=>!p.bridge && !p.crosswalk && p.cls!=='steps').filter(p=>{
-    const [x,z]=p.points[p.points.length>>1];
+// Footways a tile owns (by midpoint), for pedestrians: as planned (streetscape/walks.js), crossings as mapped.
+function ownedWalks(paths,[w,n,e,s],plan) {
+  const lines=[...(plan?.lines ?? []).filter(l=>l.path.cls!=='steps').map(l=>l.points),...paths.filter(p=>p.crosswalk && !p.bridge).map(p=>p.points)];
+  return lines.filter(points=>{
+    const [x,z]=points[points.length>>1];
     return x>=w && x<e && z>=n && z<s;
-  }).map(p=>samples(p.points,6).map(q=>[q.x,q.z]));
+  }).map(points=>samples(points,6).map(q=>[q.x,q.z]));
 }
 
 export function generateGround(tile) {
@@ -57,6 +59,7 @@ export function generateGround(tile) {
 }
 /** The same in pieces: a worker hears its messages, and a more urgent tile may run, at each yield. */
 export function* groundSteps(tile) {
+  tile.vectors.roads=offTurf(tile,tile.vectors.roads);
   const {bounds,padded,vectors,imagery}=tile;
   const network=buildNetwork(vectors.roads,imagery,vectors.built,padded);
   fitToBuildings(network,tile);
@@ -73,7 +76,7 @@ export function* groundSteps(tile) {
   const site={recreation:[...recreationRegions(tile),...(tile.kitRegions ?? [])],yards:yardRegions(tile),rails:rails?.region};
   yield;
   const regions=yield* regionSteps(tile,network,tile.buildingPlan?.frontage ?? null,site);
-  const controls=planControls(network,vectors);
+  const controls=tile.earlyControls ?? planControls(network,vectors);
   yield;
   const standing=createGrid(padded,2,Uint8Array);
   for (const region of [regions.street,regions.road,regions.lots,regions.footprints,regions.hard ?? []]) if (region.length) fillRegion(standing,region,1);
@@ -115,7 +118,7 @@ export function* groundSteps(tile) {
   fill(regions.curbed,curbed,1);
   fill(regions.road,plain,1);
   fill(regions.hard,plain,1);
-  const ramps=rampsOf(controls);
+  const ramps=rampsOf(controls,vectors.crossings ?? []);
   regions.openings=clip.union(regions.openings,...rampOpenings(ramps,area));
   fill(regions.openings,openings,1);
   const toCurbed=distanceTo(curbed,1),toPlain=distanceTo(plain,1),either=createGrid(area,1,Uint8Array);
@@ -149,8 +152,13 @@ export function* groundSteps(tile) {
   const code=cellAt(codes),built=cellAt(footprint);
   const surfaceAt=(x,z)=>built(x,z)?'building':SURFACES[code(x,z)];
   const roadway=(x,z)=>{const c=code(x,z);return c===CODE.road || c===CODE.parking || c>=CODE.hard;};
-  Object.assign(tile,{network,controls,regions,field,surfaceAt,parking,structures,
-    height:(x,z)=>field.height(x,z,roadway(x,z)),clearance:(x,z)=>Math.min(12,clearance(x,z)),
+  // Exact near an edge (signed distance to the outline of open ground, less the curb's top where there is one); the raster beyond.
+  const soil=signedDistance(regions.ground,area,2.5,(x,z)=>-clearance(x,z)),openGround=(x,z)=>{
+    const d=-soil(x,z);
+    return d<2.5 && kerb(x,z)>.5?Math.min(d,signed(x,z)-.17):d;
+  };
+  Object.assign(tile,{network,controls,regions,field,surfaceAt,parking,structures,openGround,
+    height:(x,z)=>field.height(x,z,roadway(x,z)),clearance:(x,z)=>{const c=Math.min(12,clearance(x,z));return c<2.5?Math.max(0,openGround(x,z)):c;},
     buildingDistance:sampler(distanceTo(footprint,1))});
 
   yield;
@@ -227,5 +235,5 @@ export function* groundSteps(tile) {
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders];
   return {cover,meshes,instances:[...cars.instances,...track.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...cars.colliders],
-    meta:{lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds),surfaceAt),triangles,waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
+    meta:{lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
 }

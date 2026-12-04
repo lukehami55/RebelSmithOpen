@@ -57,7 +57,7 @@ export function towerFinish(p) {
 /** -> {style (house finishes, all classes), finish (class specific), roof:{colour,code}} */
 export function finishOf(p) {
   const random=finishStream(p),g=p.district.group,kind=p.kind;
-  const style=houseStyle(p.district,p.model,random,{storeys:p.massing.storeys,roofSeen:p.seen,mapped:mappedWall(p.b),painted:p.tint?.share>.45 && p.tint.cool?paintOf(p.tint):null});
+  const style=houseStyle(p.district,p.model,random,{storeys:p.massing.storeys,roofSeen:p.seen,mapped:mappedWall(p.b),shore:p.shore,painted:p.tint?.share>.45 && p.tint.cool?paintOf(p.tint):null});
   let finish={};
   switch (kind) {
     case 'strip': case 'retail': case 'bigbox': case 'pad': case 'mainstreet': {

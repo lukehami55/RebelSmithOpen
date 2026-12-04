@@ -58,10 +58,35 @@ function untouched(region,w,n,c,cols,rows) {
   return (i0,j0,i1,j1)=>touch[j1*W+i1]-touch[j0*W+i1]-touch[j1*W+i0]+touch[j0*W+i0]?-1:inside.data[j0*cols+i0];
 }
 
+// Every outline gets a vertex where it crosses the finest lattice any ground piece is cut on, worked out the same way from
+// either side of it: two pieces that meet then share every vertex along the joint, and no crack opens where heights bend.
+const JOINT=2000;
+function densify(region) {
+  return region.map(ring=>{
+    const out=[];
+    for (let i=0;i<ring.length;i++) {
+      const a=ring[i],b=ring[(i+1)%ring.length];
+      out.push(a);
+      // From the lower end, so a joint walked either way gives one set of points.
+      const flip=a.X>b.X || a.X===b.X && a.Y>b.Y,p=flip?b:a,q=flip?a:b,cuts=[];
+      for (const [u,v] of [['X','Y'],['Y','X']]) {
+        const lo=Math.min(p[u],q[u]),hi=Math.max(p[u],q[u]);
+        for (let k=Math.floor(lo/JOINT)+1;k*JOINT<hi;k++) {const t=(k*JOINT-p[u])/(q[u]-p[u]);cuts.push(t);}
+      }
+      cuts.sort((m,n)=>m-n);
+      const list=cuts.map(t=>({X:Math.round(p.X+(q.X-p.X)*t),Y:Math.round(p.Y+(q.Y-p.Y)*t)}));
+      if (flip) list.reverse();
+      for (const c of list) if ((c.X!==out.at(-1).X || c.Y!==out.at(-1).Y) && (c.X!==b.X || c.Y!==b.Y)) out.push(c);
+    }
+    return out;
+  });
+}
+
 /** Returns {points:[x,z...], index:[...]} covering the region (millimetre rings). Upward winding. */
 export function meshRegion(region,bounds,cell) {
   const s=new Surface(cell);
   if (!region.length) return s;
+  if (cell>=JOINT/1000) region=densify(region);
   const c=Math.round(cell*SCALE);
   const [w,n,e,so]=bounds.map(v=>Math.round(v*SCALE));
   const cols=Math.round((e-w)/c),rows=Math.round((so-n)/c);

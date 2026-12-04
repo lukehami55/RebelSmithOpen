@@ -68,7 +68,7 @@ export function createGarage({scene,world,assets,effects,events,fleet,traffic,bu
       if (Math.abs(b.y-y)<1.6 && d<gap && open(x,y,z,b)) {gap=d;best={vehicle:v,moving:v.state.speed>1.6,name:v.hero?'':v.type};}
     }
     for (const car of traffic.near(x,z,9)) {
-      if (car.mode==='wreck' || car.fire?.lit>.3 || Math.cos(car.roll ?? 0)<.5 || Math.abs((car.y ?? y)-y)>1.6) continue;
+      if (car.type==='trailer' || car.mode==='wreck' || car.fire?.lit>.3 || Math.cos(car.roll ?? 0)<.5 || Math.abs((car.y ?? y)-y)>1.6) continue;
       const d=reachOf(car,x,z);
       if (d<gap && open(x,y,z,car)) {gap=d;best={car,moving:Math.hypot(car.vx,car.vz)>1.6,name:car.type};}
     }

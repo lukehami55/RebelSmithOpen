@@ -159,17 +159,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     }
   }
   paint.over=paint.covered=paint.off=null;
-  // Tooled joints in mapped concrete walks.
-  paint.level='walk';
-  for (const path of vectors.paths) {
-    if (path.crosswalk || path.bridge || /asphalt|gravel|dirt|unpaved|ground/.test(path.surface) || !(path.sidewalk || path.cls==='footway')) continue;
-    const l=lengthOf(path.points),half=path.width?Math.min(3,path.width/2):.8;
-    for (let s=.75;s<l;s+=1.5) {
-      const p=pointAt(path.points,s);
-      if (surfaceAt(p.x,p.z)==='sidewalk') paint.polygon([p.x,p.z],p.dx,p.dz,[[-.007,-half],[.007,-half],[.007,half],[-.007,half]],[.2,.195,.185]);
-    }
-  }
-  paint.level=null;
+  // Tooled joints in walks: streetscape/assemble.js, along the walks as planned.
   // Mapped crosswalk centrelines away from planned arms.
   for (const path of vectors.paths) {
     if (!path.crosswalk) continue;

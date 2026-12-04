@@ -70,10 +70,9 @@ export function createField(base,distances) {
   const lattice=splineSampler(base),{joint}=distances;
   // Streets meet decks exactly, not through the lattice (gen/roads/joints.js).
   const sample=joint?(x,z)=>joint(x,z,lattice(x,z)):lattice,even=joint?(x,z)=>joint(x,z,lattice(x,z),true):lattice;
+  const reachAt=(x,z,d)=>d<=-.4 || d>10?0:(1-smooth(3.2,9.5,d))*(distances.kerb?distances.kerb(x,z):1);
   const curbStep=(x,z)=>{
-    const d=distances.curb(x,z);
-    if (d<=-.4 || d>10) return 0;
-    const reach=(1-smooth(3.2,9.5,d))*(distances.kerb?distances.kerb(x,z):1);
+    const d=distances.curb(x,z),reach=reachAt(x,z,d);
     if (reach<=0) return 0;
     const o=distances.open(x,z);
     if (o>1.5) return CURB*reach;
@@ -83,6 +82,8 @@ export function createField(base,distances) {
   return {
     base:sample,
     curbStep,
+    // The same with nothing lowered.
+    kerbStep:(x,z)=>CURB*reachAt(x,z,distances.curb(x,z)),
     // Roadway lies on the base; everything else stands a curb above it nearby.
     height:(x,z,roadway=false)=>sample(x,z)+(roadway?0:curbStep(x,z)),
     normal(x,z,out=[0,1,0]) {

@@ -3,6 +3,7 @@
 import {pick,weighted,hashPoint,rng} from '../../core/rng.js';
 import {readEvidence} from '../ground/evidence.js';
 import {WALLS,ROOFS,TRIM,TRIM_DARK,DOORS,SHUTTERS,ACCENT,rgb,linear,nearest} from './palette.js';
+import {MATERIALS,claddingShares} from './cladding.js';
 
 export const WALL={lap:0,brick:1,stucco:2,batten:3,stone:4,shake:5,eifs:6,metal:7,tilt:8,block:9,concrete:10,panel:11};
 export const ROOF={shingle:0,tile:1,seam:2,membrane:3,gravel:4};
@@ -38,6 +39,23 @@ const CLADDING=(g,era)=>({
   northwest:[['lap',6],['batten',1],['shake',1]],
   midwest:[['lap',6],['brick',era==='old'?1.8:1.1],['stucco',era==='old'?.9:.25]],
 })[g];
+// Survey materials as the kit's claddings: block houses are painted like stucco; 'wood' is lap, shake or batten in wood's own colours.
+const CLAD_OF={siding:'lap',wood:'wood',brick:'brick',stucco:'stucco',block:'stucco',stone:'stone'};
+/** Cladding weights of a neighbourhood: what the national survey says for its state and years, else the region's habit. */
+export function claddingOf(g,era,built) {
+  const shares=built && claddingShares(built.state,built.year);
+  if (!shares) return CLADDING(g,era);
+  const w=new Map();
+  MATERIALS.forEach((m,i)=>w.set(CLAD_OF[m],(w.get(CLAD_OF[m]) ?? 0)+shares[i]));
+  return [...w].filter(q=>q[1]>.004);
+}
+// How the fashion in siding colours moved: weights over WALLS.siding by the decade a house was built, and how often a deep colour is chosen.
+const ERA_SIDING=[
+  [1950,[9,8,10,5,8,7,4,3,3,4,6,5,3,3,2,1],.08],
+  [1980,[6,6,8,5,9,10,7,3,4,8,5,4,4,6,2,2],.14],
+  [2005,[5,7,10,8,12,10,9,4,6,6,3,3,3,3,2,1],.08],
+  [9999,[9,6,4,6,5,4,9,9,10,4,3,6,8,3,6,6],.16]];
+export const eraSiding=year=>ERA_SIDING.find(q=>(year ?? 1975)<q[0]);
 const several=(random,n,from)=>{
   const left=from.map((_,i)=>i),out=[];
   while (out.length<n && left.length) out.push(left.splice(Math.floor(random()*left.length),1)[0]);
@@ -49,12 +67,12 @@ export const MODELS=7;
  * Shared look of a neighbourhood: stable over a 240 m cell and one class of house size.
  * `models` are its builders' elevations.
  */
-export function districtStyle(x,z,region,era,size=0) {
-  const random=rng(hashPoint(Math.floor(x/240),Math.floor(z/240),91)),g=biomeGroup(region.biome);
-  // Builders of one neighbourhood shared a few colours: the common ones more often than the rest.
-  const common=[],weights=sidingWeights(random()*1.2-.6).map((v,i)=>[i,v]);
+export function districtStyle(x,z,region,era,size=0,built=null) {
+  const random=rng(hashPoint(Math.floor(x/240),Math.floor(z/240),91)),g=biomeGroup(region.biome),fashion=eraSiding(built?.year);
+  // Builders of one neighbourhood shared a few colours: the common ones more often than the rest, in the fashion of their years.
+  const common=[],weights=sidingWeights(random()*1.2-.6).map((v,i)=>[i,v*(built?fashion[1][i]/6:1)]);
   while (common.length<7) {const i=weighted(random,weights.filter(q=>!common.includes(q[0])));common.push(i);}
-  const d={group:g,era,
+  const d={group:g,era,year:built?.year ?? null,
     roofs:several(random,4,ROOFS.shingle.slice(0,15)),tiles:several(random,3,ROOFS.tile),
     adobe:region.biome==='highdesert',siding:common,stucco:several(random,5,g==='florida'?WALLS.stuccoLight:region.biome==='highdesert'?WALLS.adobe:WALLS.stucco),brick:several(random,3,WALLS.brick),
     tileRoof:g==='florida'?(era==='new'?.5:.22):g==='desert'?(era==='old'?.25:.72):g==='california'?.4:g==='texas'?.03:0,
@@ -67,9 +85,12 @@ export function districtStyle(x,z,region,era,size=0) {
   const porches=era==='old'?['full','full','gable','stoop','hip','full','stoop']:
     g==='florida' || g==='desert'?['arch','stoop','shed','arch','gable','stoop','hip']:
     g==='california' || g==='texas'?['shed','stoop','arch','gable','hip','stoop','full']:['gable','stoop','shed','hip','full','stoop','gable'];
-  const turn=Math.floor(r()*porches.length),base=weighted(r,CLADDING(g,era));
+  const claddings=claddingOf(g,era,built),turn=Math.floor(r()*porches.length),base=weighted(r,claddings);
+  // Painted clapboard is the old wood of the east and the south; stained cedar, shakes and board-and-batten the wood of the north and west.
+  const painted=g==='northeast' || g==='south' || era==='old';
   d.models=Array.from({length:MODELS},(_,i)=>{
-    const clad=r()<.62?base:weighted(r,CLADDING(g,era));
+    let clad=r()<.6?base:weighted(r,claddings),wood=false;
+    if (clad==='wood') {wood=!painted;const k=r();clad=k<(g==='northwest' || g==='northeast'?.22:.1)?'shake':k>.86?'batten':'lap';}
     const wains=clad==='lap' && g!=='northwest'?(r()<(era==='old'?.05:.45)?(r()<.5?'brick':'stone'):null):clad==='stucco' && g!=='florida' && r()<.28?'stone':null;
     return {clad,wainscot:wains,high:wains!==null && r()<.22,porch:porches[(i+turn)%porches.length],
       post:era==='old'?(r()<.5?'craftsman':'turned'):['square','brick','square','craftsman'][(i+turn)%4],
@@ -78,15 +99,15 @@ export function districtStyle(x,z,region,era,size=0) {
       garage:(i+turn)%5,lintel:r()<.3,brow:r()<.25,front:['gable','none','gable','double','none'][(i*2+turn)%5],
       shutters:clad!=='stucco' && r()<({northeast:.45,south:.4,midwest:era==='old'?.12:.3}[g] ?? .05),
       muntins:r()<muntins,upperWindow:['hung','slider','casement','hung'][i%4],living:i%2?'pair':'triple',
-      deep:r()<.07,tile:r()<d.tileRoof,seam:r()<(g==='florida' || g==='northwest'?.05:.012),
+      wood,deep:r()<(built?fashion[2]:.07),tile:r()<d.tileRoof,seam:r()<(g==='florida' || g==='northwest'?.05:.012),
       darkTrim:(g==='midwest' && era==='mid' || g==='northwest' || g==='desert') && r()<.3,tone:i};
   });
   return d;
 }
 
 /** Finishes of one house. `random` must be its finish stream: nothing else may draw from it. */
-export function houseStyle(district,model,random,{storeys=1,roofSeen=null,mapped=null,painted=null}={}) {
-  const g=district.group,m=model,main=mapped?.clad ?? m.clad,i=m.tone;
+export function houseStyle(district,model,random,{storeys=1,roofSeen=null,mapped=null,painted=null,shore=false}={}) {
+  const g=district.group,m=shore && model.clad==='lap' && !model.wood && (model.tone*.37+(district.year ?? 1975)*.013)%1<.3?{...model,wood:true}:model,main=mapped?.clad ?? m.clad,i=m.tone;
   // What is on the roof goes with what is on the walls.
   const w=roofSeen?sidingWeights(warmth(roofSeen)):sidingWeights(0),lean=random(),order=district.siding.slice().sort((a,b)=>w[b]-w[a] || a-b);
   const siding=k=>k>=2?WALLS.siding[district.siding[(k+i)%district.siding.length]]:WALLS.siding[weightedAt(order.map(q=>[q,w[q]]),(lean+k*.37+i*.13)%1)];
@@ -94,7 +115,7 @@ export function houseStyle(district,model,random,{storeys=1,roofSeen=null,mapped
   const stuccos=g==='florida'?WALLS.stuccoLight:district.adobe?WALLS.adobe:WALLS.stucco;
   const shift=Math.floor(random()*3);
   const plain=main==='brick'?brick(shift):main==='stucco' || main==='block'?stuccos[district.stucco[(shift+i)%district.stucco.length]]:
-    m.deep?WALLS.sidingDeep[(i+shift)%WALLS.sidingDeep.length]:siding(shift);
+    m.wood && !mapped?.clad?stain(w,lean):m.deep?WALLS.sidingDeep[(i+shift)%WALLS.sidingDeep.length]:siding(shift);
   const wall=mapped?.colour?nearest(main==='brick'?[...WALLS.brick,...WALLS.brickTan]:main==='stucco' || main==='block'?[...WALLS.stucco,...WALLS.stuccoLight]:main==='stone'?WALLS.stone:[...WALLS.siding,...WALLS.sidingDeep],mapped.colour):plain;
   const stone=WALLS.stone[(i+shift)%WALLS.stone.length];
   const wainscot=m.wainscot?{code:WALL[m.wainscot],colour:m.wainscot==='brick'?brick(shift+1):stone,height:storeys===1.5?1.24:m.high?2.62:.95}:null;
@@ -114,6 +135,8 @@ export function houseStyle(district,model,random,{storeys=1,roofSeen=null,mapped
     metalGutter:mix(trim,rgb('#d9d6cf'),.3),stone,model:m};
 }
 
+// Stained and weathered wood, warm under a brown roof and grey under a grey one.
+const stain=(w,t)=>WALLS.wood[weightedAt(WALLS.wood.map((c,k)=>[k,Math.max(.2,1+warmth(c)*(w[4]-w[7])/12)]),t)];
 const weightedAt=(entries,t)=>{
   let r=t*entries.reduce((s,q)=>s+q[1],0);
   for (const [v,k] of entries) if ((r-=k)<=0) return v;

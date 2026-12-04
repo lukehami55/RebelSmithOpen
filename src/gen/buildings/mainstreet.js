@@ -10,7 +10,8 @@ import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {raisedDecks,wallTop} from './massroof.js';
 import {tenantsOn} from './shopfront.js';
 import {recipeById} from '../brands/catalogue.js';
-import {sign,hex} from '../brands/pieces.js';
+import {drawSign,hex,hangingSign} from '../brands/pieces.js';
+import {Face,band as region} from '../brands/fit.js';
 import {awning,mainFront,plinth} from './retail.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],PARAPET=.95;
@@ -149,11 +150,14 @@ function shop(sink,p,e,s0,s1,f,{y0,floor,head,band,top,random,seed,t,name,tile,p
     box(sink.buf('bldgTrim','all',false),e.F,s0+.16,s1-.16,b0,b0+band,0,.1,text?panel:mix(f.shop,f.colour,.35),PAINT,'b');
     box(T,e.F,s0+.1,s1-.1,b0+band,b0+band+.14,0,.24,f.trim,PAINT,'b');
   }
-  const y=b0+band*.3,size=Math.min(.52,band*.56);
-  if (text && br) sign(sink,e.F,mid,y,size,text,{ink:br.ink,panel:br.panel ?? null,maxW:w*.8,o:.13});
-  else if (text) lettering(sink,e.F,mid,y,adobe?.34:size,text,adobe?[.12,.08,.05]:luminance(panel)>.25?[.07,.065,.06]:[.78,.74,.64],w*.8,adobe?.04:.125);
+  // Clear of the piers at the party lines (they stand proud of the band).
+  const face=new Face(e),inset=/pier|stonefront|deco|bracket/.test(f.look)?.5:.2;
+  if (text) {
+    const wall=adobe?f.colour:panel,ink=br?br.ink:adobe?[.12,.08,.05]:luminance(wall)>.25?[.07,.065,.06]:[.78,.74,.64],o=adobe?.04:.125,q=face.place(text,[region(s0+inset,s1-inset,b0,adobe?b0+.75:b0+band,{o,margin:.05,maxW:w*.8})],{h:adobe?.34:Math.min(.52,band*.6),min:.14});
+    if (q) drawSign(sink,e.F,q,{ink});
+  }
   const cover=br?.awning?'awning':f.cover,low=y0+2.55;
-  if (cover==='awning' && primary!==false) awning(sink,e,s0+.25,s1-.25,Math.min(head-.35,low+.35),br?.awning?hex(br.awning):f.awning);
+  if (cover==='awning' && primary!==false) {const ay=Math.min(head-.55,low+.35);awning(sink,e,s0+.25,s1-.25,ay,br?.awning?hex(br.awning):f.awning,Math.min(.75,head-ay));}
   else if (cover==='canopy') {
     const cy=Math.min(head-.02,low+.6),d2=1.9,[x,z]=e.at(mid,d2);
     if (tile.surfaceAt?.(x,z)!=='building') {
@@ -164,12 +168,9 @@ function shop(sink,p,e,s0,s1,f,{y0,floor,head,band,top,random,seed,t,name,tile,p
   }
   // A sign that hangs out over the walk.
   if (text && !br && cover!=='canopy' && (seed+Math.round(s0))%3===0) {
-    const by=y0+2.75+(cover==='awning'?1.15:0),G=(s,yy,q)=>e.F(s1-.35+q*.045,yy,.12+s),lines=sink.buf('bldgTrim','all',false);
-    if (by+.75<top-.6) {
-      box(lines,e.F,s1-.39,s1-.31,by,by+.62,.12,1.05,panel,[FINISH.sign,0],'');
-      for (const k of [1,-1]) {const Q=(s,yy,q)=>k>0?G(.93-s,yy,q+1.2):e.F(s1-.35-(q+1.2)*.045,yy,.12+s);lettering(sink,Q,.465,by+.2,.24,text,luminance(panel)>.25?[.07,.065,.06]:[.8,.77,.68],.84,.02,.06);}
-      box(lines,e.F,s1-.37,s1-.33,by+.68,by+.72,0,1.1,[.05,.05,.05],[FINISH.metal,0],'');
-    }
+    const by=y0+2.75+(cover==='awning'?1.15:0);
+    // Clear of the sign band, of awnings, and of the windows above.
+    hangingSign(sink,face,{s:s1-.35,y:Math.max(by,adobe?by:b0+band+.2),top:top-.6},{ink:br?.ink ?? (luminance(panel)>.25?'#121211':'#c9c5ba'),panel},text);
   }
 }
 

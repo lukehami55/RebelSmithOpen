@@ -5,9 +5,10 @@ import {readVegetation} from './read.js';
 import {planTrees} from './plan-trees.js';
 import {planCover,planPlanting} from './plan-planting.js';
 import {tintOf} from './finishes.js';
-import {decksBy,fitToDecks} from './headroom.js';
+import {clearCrown,decksBy,fitToDecks} from './headroom.js';
+import {spaceOf} from '../../world/clearance.js';
 import {markGround,ringOf} from './ground-marks.js';
-import {CONIFERS,FORM_SIZE,PALMS,SPECIES} from './species.js';
+import {CONIFERS,FORM_SIZE,PALMS,SPECIES,seasonSeed,shrubSeed} from './species.js';
 
 export {farTrees} from './far-trees.js';
 export {FORM_SIZE,SPECIES};
@@ -48,12 +49,12 @@ export function assembleVegetation({trees,planting,cover},ground) {
   };
   for (const t of trees) {
     const random=rng(hashPoint(t.x,t.z,17)),[r,g,b]=tintOf(SPECIES[t.species],t.finish,random),y=ground(t.x,t.z),sunk=y-.05-footDrop(ground,t,y);
-    put(t.form,[t.x,sunk,t.z,t.yaw,t.scaleXZ*(.95+.1*random()),t.scaleY,t.scaleXZ*(.95+.1*random()),t.limb ?? 0,r,g,b,t.seed]);
+    put(t.form,[t.x,sunk,t.z,t.yaw,t.scaleXZ*(.95+.1*random()),t.scaleY,t.scaleXZ*(.95+.1*random()),t.limb ?? 0,r,g,b,seasonSeed(t.species,t.seed)]);
     colliders.push({type:'cylinder',x:t.x,z:t.z,r:trunkRadius(t),y0:y-.5,y1:y+Math.min(t.height*.6,8),kind:'tree',material:'wood',id:treeId(t.x,t.z),species:t.species});
   }
   for (const p of planting) {
     const random=rng(hashPoint(p.x,p.z,19)),[H]=FORM_SIZE[p.piece],v=p.shade*(.84+.3*random()),warm=(random()-.5)*.14,[r,g,b]=PIECE_TINT[p.piece] ?? [1,1,1],y=ground(p.x,p.z);
-    put(p.piece,[p.x,y-.03,p.z,p.yaw,p.sx,p.sy,p.sz,0,r*v*(1+warm),g*v,b*v*(1-warm),random()]);
+    put(p.piece,[p.x,y-.03,p.z,p.yaw,p.sx,p.sy,p.sz,0,r*v*(1+warm),g*v,b*v*(1-warm),shrubSeed(p.piece,random())]);
     if (p.piece==='saguaro' || (p.piece==='rock' && p.sx>.9)) {
       colliders.push({type:'cylinder',x:p.x,z:p.z,r:p.piece==='rock'?.4*p.sx:.25,y0:y-.3,y1:y+H*p.sy*.8,kind:p.piece});
     }
@@ -83,6 +84,11 @@ export function generateVegetation(tile) {
   if (tile.surfaceAt) for (const t of recipe.trees) if (!PALMS.has(t.form) && t.form!=='saguaro') t.limb=limbOver(drawn(t),(x,z)=>tile.surfaceAt(x,z));
   const ground=drawnGround(tile),decks=decksBy(tile);
   if (decks) recipe.trees=recipe.trees.filter(t=>{t.radius=Math.max(t.radius,drawn(t).radius);return fitToDecks(t,ground(t.x,t.z),decks(t.x,t.z,t.radius+1));});
+  // Everything placed asks first: a crown does not swallow a walk, a sign, a fence or a car's headroom.
+  if (tile.surfaceAt) {
+    const space=spaceOf(tile),{site}=observations;
+    recipe.trees=recipe.trees.filter(t=>PALMS.has(t.form) || t.form==='saguaro' || (t.radius=Math.max(t.radius,drawn(t).radius),clearCrown(t,space,CONIFERS.has(t.form) && t.form!=='pine',(x,z)=>site.free(x,z,.5,.85,'tree'))));
+  }
   const out=assembleVegetation(recipe,ground);
   if (tile.cover) {
     const shop=commercialAt(tile),{arid}=tile.region;

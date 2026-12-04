@@ -1,6 +1,8 @@
-// Address suggestions while typing and the address under a pin (Photon, OpenStreetMap data).
+// Suggestions while typing and the address under a pin: the businesses and landmarks of the country about
+// (Overture places, place-worker.js) and Photon (OpenStreetMap data), near and wide, as one list.
 import {searchAddress,withinUsCoverage} from '../data/geography.js';
 import {rank} from './place-rank.js';
+import {nearbyPlaces} from './place-local.js';
 
 const PHOTON='https://photon.komoot.io';
 const STATES={Alabama:'AL',Arizona:'AZ',Arkansas:'AR',California:'CA',Colorado:'CO',Connecticut:'CT',Delaware:'DE','District of Columbia':'DC',Florida:'FL',Georgia:'GA',Idaho:'ID',Illinois:'IL',Indiana:'IN',
@@ -58,28 +60,51 @@ async function ask(params,signal) {
   return list;
 }
 
+/** A record of the place index as a suggestion. */
+export const fromIndex=(r,i)=>{
+  const detail=[r.a,r.t,r.s].filter(Boolean).join(', ');
+  return {lat:r.lat,lon:r.lon,title:r.n,detail,name:[r.n,detail].filter(Boolean).join(', '),kind:'business',exact:true,text:r.score,fame:.4+r.k*.6,order:i,state:r.s,
+    door:/^\d/.test(r.a ?? '')?`${r.a} ${r.t}`.toLowerCase():''};
+};
+
 /**
  * Places for a partial address. near {lat,lon} pulls close ones up; a far place named exactly still leads.
- * onMore(list) may follow with the wider search, asked only once the typing has paused.
+ * The country about answers first (from the index, at once when it is at hand); onMore(list) follows with Photon,
+ * near and then, once the typing has paused, wide, so that far places of the same name can still be found.
  */
-export async function suggest(query,{signal,near=null,limit=6,onMore=null,pause=750}={}) {
-  const q=query.trim().replace(/\s+/g,' '),base={q,lang:'en',countrycode:'US'},wide=()=>ask({...base,limit:'8'},signal);
+export async function suggest(query,{signal,near=null,limit=8,onMore=null,pause=750}={}) {
+  const q=query.trim().replace(/\s+/g,' '),base={q,lang:'en',countrycode:'US'},wide=()=>ask({...base,limit:'20'},signal);
   if (!near) return rank(q,await wide(),null,limit);
+  let local=[],close=[],far=[],failed=0;
+  const all=()=>rank(q,[...local,...close,...far],near,limit),tell=()=>onMore?.(all());
+  const indexed=nearbyPlaces(q,near,{signal,onMore(list) {local=list.map(fromIndex);tell();}}).then(list=>{local=list.map(fromIndex);},()=>{failed++;});
   // About a ten mile lean, with little weight on fame: what is around here.
-  const local=await ask({...base,limit:'12',lat:near.lat.toFixed(1),lon:near.lon.toFixed(1),zoom:'12',location_bias_scale:'0.1'},signal);
-  const first=rank(q,local,near,limit);
-  if (onMore) (async () => {
+  const asked=ask({...base,limit:'12',lat:near.lat.toFixed(1),lon:near.lon.toFixed(1),zoom:'12',location_bias_scale:'0.1'},signal).then(list=>{close=list;},error=>{failed++;throw error;});
+  asked.catch(()=>{});
+  // The index answers in a few milliseconds when it holds the country; otherwise whichever source has something first.
+  await Promise.race([indexed.then(()=>local.length?null:asked),wait(380,signal)]).catch(()=>{});
+  signal?.throwIfAborted();
+  if (!local.length && !close.length) await new Promise(done=>{
+    let left=2;
+    const one=()=>{if (local.length || close.length || !--left) done();};
+    indexed.then(one,one);asked.then(one,one);
+  });
+  if (failed>1) throw new Error(globalThis.navigator?.onLine===false?'Offline: no suggestions. Coordinates still work.':BUSY);
+  (async () => {
+    await asked.catch(()=>{});
+    tell();
     await wait(pause,signal);
-    onMore(rank(q,[...local,...await wide()],near,limit));
+    far=await wide();
+    tell();
   })().catch(()=>{});
-  return first;
+  return all();
 }
 
 /** What was typed, looked up in full: coordinates, the suggestion service, then the slower address register. */
 export async function search(text,{signal,near=null}={}) {
   const q=text.trim(),number=/^\s*\d+[a-z]?\s+\D/i.test(q)?q.match(/^\s*(\d+[a-z]?)/i)[1].toLowerCase():null;
   if (!/^[-\d.,;\s]+$/.test(q)) {
-    const base={q,lang:'en',countrycode:'US'},got=await Promise.allSettled([near?suggest(q,{signal,near,limit:12}):[],ask({...base,limit:'8'},signal)]);
+    const base={q,lang:'en',countrycode:'US'},got=await Promise.allSettled([near?suggest(q,{signal,near,limit:12}):[],ask({...base,limit:'20'},signal)]);
     signal?.throwIfAborted();
     const list=rank(q,got.flatMap(g=>g.value ?? []),near,6);
     if (list.length && (!number || list.some(p=>p.exact && p.door.toLowerCase().startsWith(`${number} `)))) return list.map(p=>({...p,approximate:false}));
@@ -87,6 +112,14 @@ export async function search(text,{signal,near=null}={}) {
   const matches=(await searchAddress(q,signal ?? new AbortController().signal)).filter(m=>withinUsCoverage(m.lat,m.lon))
     .map(m=>{const [title,...rest]=m.name.split(', ');return {...m,title,detail:rest.join(', '),exact:!m.approximate};});
   return matches.some(m=>m.title)?rank(q,matches.map((m,order)=>({...m,order})),near,6):matches;
+}
+
+/** The last place opened: where suggestions lean before the map says otherwise. */
+export function lastPlace() {
+  try {const p=JSON.parse(localStorage.getItem('rebelsmith-last-place') ?? 'null');return p && Number.isFinite(p.lat) && Number.isFinite(p.lon)?p:null;} catch {return null;}
+}
+export function remember(place) {
+  try {localStorage.setItem('rebelsmith-last-place',JSON.stringify({lat:place.lat,lon:place.lon}));} catch {/* private window */}
 }
 
 /** The address nearest a pin, or its coordinates. */

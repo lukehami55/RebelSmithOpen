@@ -1,5 +1,5 @@
 // The order of requests. Pure: net-worker.js supplies the sending.
-import {etaOf} from '../world/arrival.js';
+import {needOf} from '../world/arrival.js';
 
 // Connections per service. Object stores allow six; the photograph and elevation services slow
 // sharply when asked for more at once, whoever is asking.
@@ -89,8 +89,8 @@ export class NetQueue {
   score(job) {
     let best=Infinity;
     for (const {geo,rank} of job.wants) {
-      best=Math.min(best,(geo && this.origin?etaOf(this.metres(geo),this.player):-30)+rank);
-      if (geo && this.origin) for (const other of this.hints.get(hintKey(geo)) ?? []) best=Math.min(best,etaOf(this.metres(other),this.player)+rank);
+      best=Math.min(best,(geo && this.origin?needOf(this.metres(geo),this.player):-30)+rank);
+      if (geo && this.origin) for (const other of this.hints.get(hintKey(geo)) ?? []) best=Math.min(best,needOf(this.metres(other),this.player)+rank);
     }
     return best;
   }

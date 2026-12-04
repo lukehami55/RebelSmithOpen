@@ -42,14 +42,16 @@ export function readApron(tile,ring,limit=7) {
 }
 
 /** input: {id, ring, public, apron:{width,l}, avoid:[shapes], region, cage} */
-export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=true,furnish=true,swim={}}) {
-  const {ring,frame:f,box}=poolOutline(source),shape={outer:ring,holes:[]},area=areaOf(shape),random=rng(hashPoint(f.x,f.z,71)),pieces=[],paint=[],fences=[];
+export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=true,furnish=true,swim={},deck=null,seen=false}) {
+  // A basin read from the picture is already its own shape; a mapped one is rounded or squared as pools are built.
+  const {ring,frame:f,box}=seen?{ring:source,frame:rectFrame(source),box:areaOf({outer:source,holes:[]})/(rectFrame(source).hu*rectFrame(source).hv*4)>.97}:poolOutline(source),shape={outer:ring,holes:[]},area=areaOf(shape),random=rng(hashPoint(f.x,f.z,71)),pieces=[],paint=[],fences=[];
   const width=Math.max(isPublic?2.4:1.1,Math.min(isPublic?7:2.6,apron?.width ?? (isPublic?3.5:1.8)));
   const tone=apron?.l ?? 150,finish=isPublic?'concrete':tone>172?'cooldeck':random()<(region?.warm?.5:.3)?'pavers':'concrete';
   let deckShape=grow(shape,width,{round:!box})[0] ?? shape;
   if (isPublic && !box) deckShape={outer:boxCorners(f,width),holes:[]};
-  const decks=cut(deckShape,shape,...avoid).filter(s=>areaOf(s)>1.5);
-  const regions=[{kind:'pool',outer:ring,holes:[],finish:'pool'},...decks.map(s=>({kind:'poolDeck',...s,finish}))];
+  // A deck shared by several basins is its own recipe (planPoolDeck); here it only says where things may stand.
+  const decks=deck?[deck]:cut(deckShape,shape,...avoid).filter(s=>areaOf(s)>1.5);
+  const regions=[{kind:'pool',outer:ring,holes:[],finish:'pool'},...(deck?[]:decks.map(s=>({kind:'poolDeck',...s,finish})))];
   const onDeck=(x,z,m=.3)=>decks.some(s=>depthInside(x,z,s)>m);
   const edgeAt=(u,v)=>{
     // Walk outward from inside the pool to its edge.
@@ -100,10 +102,26 @@ export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=tr
     }
     if (isPublic && f.hu>8) for (const s of [-1,1]) {const [x,z]=f.at(0,s*(f.hv+1.2));if (onDeck(x,z,.2)) {pieces.push({kind:'site.guardChair',x,z,yaw:toward(x,z,...f.at(0,0)),r:.5,h:2});break;}}
   }
-  if (isPublic && fence) {
+  if (isPublic && fence && !deck) {
     const g=makeFrame(f.x,f.z,f.ux,f.uz,f.hu+width+.2,f.hv+width+.2),r=g.rect(-g.hu,-g.hv,g.hu,g.hv),skips=avoid.flatMap(a=>grow(a,.3));
     for (let k=0;k<4;k++) fences.push(runFence({points:[r[k],r[(k+1)%4]],style:'iron',height:1.5,colour:'black',gate:k===0?{at:.5,width:1.2}:null,skip:(x,z)=>skips.some(a=>insideShape(x,z,a))}));
   }
-  return {kind:'pool',id:String(id),regions,paint,pieces,fences:fences.filter(Boolean),pools:[{ring,depth:swim.boards?.length?3.6:observed?2:isPublic?1.7:1.5,lap,observed}],level:true,outline:deckShape,deckFinish:finish};
+  return {kind:'pool',id:String(id),regions,paint,pieces,fences:fences.filter(Boolean),pools:[{ring,depth:swim.boards?.length?3.6:observed?2:isPublic?1.7:1.5,lap,observed}],level:!deck,outline:deck?shape:deckShape,deckFinish:finish};
 }
 const pickScheme=f=>[0,2,6,7][hashPoint(f.x,f.z,9)%4];
+
+/** The deck several basins share, read from the picture: one paved surface, one plane, one fence round it with a gate toward the bath house. */
+export function planPoolDeck({id,deck,pools,avoid=[],gateToward=null}) {
+  const shape={outer:deck.outer,holes:[]},water=pools.map(p=>({outer:p.ring,holes:[]}));
+  const regions=cut(shape,...water,...avoid).filter(s=>areaOf(s)>1.5).map(s=>({kind:'poolDeck',...s,finish:'concrete'}));
+  const ring=grow(shape,.4,{round:false}).sort((a,b)=>areaOf(b)-areaOf(a))[0]?.outer ?? deck.outer;
+  let at=.1;
+  if (gateToward) {
+    let best=Infinity,total=0,where=0;
+    const lengths=ring.map((p,i)=>{const q=ring[(i+1)%ring.length];return Math.hypot(q[0]-p[0],q[1]-p[1]);}),sum=lengths.reduce((a,b)=>a+b,0);
+    ring.forEach((p,i)=>{const d=Math.hypot(p[0]-gateToward[0],p[1]-gateToward[1]);if (d<best) {best=d;where=total;}total+=lengths[i];});
+    at=Math.max(.02,Math.min(.98,where/sum));
+  }
+  const skips=avoid.flatMap(a=>grow(a,.3)),run=runFence({points:[...ring,ring[0]],style:'iron',height:1.8,colour:'black',gate:{at,width:1.4},skip:(x,z)=>skips.some(a=>insideShape(x,z,a))});
+  return {kind:'pool',id:`deck ${id}`,regions,paint:[],pieces:[],fences:run?[run]:[],pools:[],pads:[{outline:shape,lift:0,maxSlope:.004,ease:3}],outline:shape,deckFinish:'concrete'};
+}

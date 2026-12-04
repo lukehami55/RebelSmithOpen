@@ -98,32 +98,94 @@ export function merge(pieces) {
   return {...first,data,count:total};
 }
 
-/** Cut a loose piece by a convex solid, planes [nx,ny,nz,d] with inside n.p<=d: {inside, outside}. */
-export function cut(piece,planes) {
-  const {stride:S,data,count}=piece,inside=[],outside=[],side=(v,p)=>v[0]*p[0]+v[1]*p[1]+v[2]*p[2]-p[3];
-  const fan=(poly,out)=>{for (let k=1;k<poly.length-1;k++) for (const v of [poly[0],poly[k],poly[k+1]]) for (let i=0;i<S;i++) out.push(v[i]);};
-  for (let t=0;t<count;t+=3) {
-    let poly=[0,1,2].map(k=>Array.from(data.subarray((t+k)*S,(t+k+1)*S)));
-    if (planes.some(p=>side(poly[0],p)>=-1e-6 && side(poly[1],p)>=-1e-6 && side(poly[2],p)>=-1e-6)) {fan(poly,outside);continue;}
-    for (const p of planes) {
-      const d=poly.map(v=>side(v,p));
-      if (d.every(v=>v<=1e-6)) continue;
-      if (d.every(v=>v>=-1e-6)) {fan(poly,outside);poly=null;break;}
-      const keep=[],drop=[];
-      for (let k=0;k<poly.length;k++) {
-        const a=poly[k],b=poly[(k+1)%poly.length],u=d[k],v=d[(k+1)%poly.length];
-        (u<=0?keep:drop).push(a);
-        if ((u<=0)!==(v<=0)) {const s=u/(u-v),m=a.map((q,i)=>q+(b[i]-q)*s);keep.push(m);drop.push(m);}
-      }
-      if (drop.length>2) fan(drop,outside);
-      poly=keep.length>2?keep:null;
-      if (!poly) break;
-    }
-    if (poly) fan(poly,inside);
-  }
-  const make=list=>({...piece,data:Float32Array.from(list),count:list.length/S});
-  return {inside:make(inside),outside:make(outside)};
+/** A list of numbers that grows. */
+class Run {
+  constructor(n=512) {this.a=new Float32Array(n);this.n=0;}
+  room(k) {if (this.n+k>this.a.length) {const b=new Float32Array(Math.max(this.a.length*2,this.n+k));b.set(this.a);this.a=b;}}
+  put(v) {this.room(v.length);this.a.set(v,this.n);this.n+=v.length;}
+  fan(poly) {for (let k=1;k<poly.length-1;k++) {this.put(poly[0]);this.put(poly[k]);this.put(poly[k+1]);}}
+  get list() {return this.a.slice(0,this.n);}
 }
+const EPS=1e-5;
+/**
+ * Cut a loose piece by several convex solids (plane lists [nx,ny,nz,d], inside n.p<=d). -> {inside, outside, rims}: what
+ * any of them takes, what stays, and the new edges [ax,ay,az,bx,by,bz, nx,ny,nz of the face they cut, tag] between the two.
+ */
+export function carve(piece,solids,options) {const g=carving(piece,solids,options);for (;;) {const n=g.next();if (n.done) return n.value;}}
+/** The same a slice at a time: yields every `every` triangles. */
+export function* carving(piece,solids,{rims=true,tag=-1,every=400}={}) {
+  const {stride:S,data,count}=piece,into=new Run(),rest=new Run(),edges=[],n=[0,0,0];
+  const boxes=solids.map(q=>q.box ?? null);
+  const split=(poly,k0)=>{
+    for (let s=k0;s<solids.length;s++) {
+      const planes=solids[s],box=boxes[s];
+      if (box) {
+        let miss=false;
+        for (let i=0;i<3 && !miss;i++) {let lo=Infinity,hi=-Infinity;for (const v of poly) {if (v[i]<lo) lo=v[i];if (v[i]>hi) hi=v[i];}miss=lo>box[i+3] || hi<box[i];}
+        if (miss) continue;
+      }
+      let out=false,all=true;
+      for (const p of planes) {
+        let most=-Infinity,least=Infinity;
+        for (const v of poly) {const d=v[0]*p[0]+v[1]*p[1]+v[2]*p[2]-p[3];if (d>most) most=d;if (d<least) least=d;}
+        if (least>=-EPS) {out=true;break;}
+        if (most>EPS) all=false;
+      }
+      if (out) continue;
+      if (all) {into.fan(poly);return;}
+      let keep=poly;
+      for (const p of planes) {
+        const d=keep.map(v=>v[0]*p[0]+v[1]*p[1]+v[2]*p[2]-p[3]);
+        if (d.every(v=>v<=EPS)) continue;
+        if (d.every(v=>v>=-EPS)) {split(keep,s+1);keep=null;break;}
+        const a=[],b=[];
+        for (let k=0;k<keep.length;k++) {
+          const u=d[k],w=d[(k+1)%keep.length],P=keep[k],Q=keep[(k+1)%keep.length];
+          (u<=0?a:b).push(P);
+          if ((u<=0)!==(w<=0)) {const t=u/(u-w),m=new Float32Array(S);for (let i=0;i<S;i++) m[i]=P[i]+(Q[i]-P[i])*t;a.push(m);b.push(m);}
+        }
+        if (b.length>2) split(b,s+1);
+        keep=a.length>2?a:null;
+        if (!keep) break;
+      }
+      if (!keep) return;
+      into.fan(keep);
+      if (rims) for (let k=0;k<keep.length;k++) {
+        const P=keep[k],Q=keep[(k+1)%keep.length];
+        for (const p of planes) {
+          if (Math.abs(P[0]*p[0]+P[1]*p[1]+P[2]*p[2]-p[3])>2e-3 || Math.abs(Q[0]*p[0]+Q[1]*p[1]+Q[2]*p[2]-p[3])>2e-3) continue;
+          const x=(P[0]+Q[0])/2,y=(P[1]+Q[1])/2,z=(P[2]+Q[2])/2;
+          if (!solids.some((o,i)=>i!==s && within(o,x,y,z))) edges.push([P[0],P[1],P[2],Q[0],Q[1],Q[2],n[0],n[1],n[2],tag<0?0:P[tag]]);
+          break;
+        }
+      }
+      return;
+    }
+    rest.fan(poly);
+  };
+  const all=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+  for (const b of boxes) {if (!b) {all.fill(Infinity,0,3);all.fill(-Infinity,3);all[0]=all[1]=all[2]=-Infinity;all[3]=all[4]=all[5]=Infinity;break;}for (let i=0;i<3;i++) {all[i]=Math.min(all[i],b[i]);all[i+3]=Math.max(all[i+3],b[i+3]);}}
+  for (let t=0;t<count;t+=3) {
+    if (t%(every*3)===every*3-3) yield;
+    const o=t*S;
+    // Far from every solid: kept as it is, with nothing made.
+    let apart=false;
+    for (let i=0;i<3 && !apart;i++) {const u=data[o+i],v=data[o+S+i],w=data[o+S*2+i];apart=Math.min(u,v,w)>all[i+3] || Math.max(u,v,w)<all[i];}
+    if (apart) {rest.room(S*3);rest.a.set(data.subarray(o,o+S*3),rest.n);rest.n+=S*3;continue;}
+    const A=data.subarray(t*S,t*S+S),B=data.subarray(t*S+S,t*S+S*2),C=data.subarray(t*S+S*2,t*S+S*3);
+    const ux=B[0]-A[0],uy=B[1]-A[1],uz=B[2]-A[2],vx=C[0]-A[0],vy=C[1]-A[1],vz=C[2]-A[2];
+    n[0]=uy*vz-uz*vy;n[1]=uz*vx-ux*vz;n[2]=ux*vy-uy*vx;
+    const l=Math.hypot(n[0],n[1],n[2]);
+    if (l<1e-9) continue;
+    n[0]/=l;n[1]/=l;n[2]/=l;
+    split([A,B,C],0);
+  }
+  const make=r=>({...piece,data:r.list,count:r.n/S});
+  return {inside:make(into),outside:make(rest),rims:edges};
+}
+const within=(planes,x,y,z)=>planes.every(p=>p[0]*x+p[1]*y+p[2]*z<p[3]-1e-3);
+/** Cut by one convex solid: {inside, outside}. */
+export const cut=(piece,planes)=>carve(piece,[planes],{rims:false});
 
 /** Split long triangles until no edge exceeds `most` metres, at most `limit` triangles in all. */
 export function subdivide(piece,most=2,limit=12000) {
@@ -208,3 +270,38 @@ export function createRecord() {
     clear() {gone.clear();},
   };
 }
+
+const RIM={wood:{n:11,w:[.35,1.1],h:[.1,.24],in:.16},brick:{n:15,w:[.2,.5],h:[.14,.3],in:.1},metal:{n:5,tear:true},glass:{n:6,tear:true},concrete:{n:6,tear:true}};
+/**
+ * What a blow takes out of a shell: a rough body through the surface, and the ragged bites of its rim, the way the matter
+ * breaks: boards by the course, brick in steps, concrete and sheet in angles. depth: how far in, out: how far outside.
+ * Solids carry .box. {solids, outline, u, v, n, x, y, z, rx, ry}
+ */
+export function holeSolids(x,y,z,nx,ny,nz,rx,ry,depth,random,matter='concrete',out=depth) {
+  const hole=holePlanes(x,y,z,nx,ny,nz,rx,ry,depth,random),{u,v}=hole,n=[nx,ny,nz],spec=RIM[matter] ?? RIM.concrete,solids=[];
+  // Narrower the deeper it goes.
+  const taper=.3,body=hole.planes.slice(0,-2).map(p=>{
+    const a=p[0]-n[0]*taper,b=p[1]-n[1]*taper,c=p[2]-n[2]*taper,l=Math.hypot(a,b,c),d=p[3]-(n[0]*x+n[1]*y+n[2]*z)*taper;
+    return [a/l,b/l,c/l,d/l];
+  });
+  const boxOfSolid=(cx,cy,cz,r)=>[cx-r,cy-r,cz-r,cx+r,cy+r,cz+r];
+  body.push([nx,ny,nz,nx*x+ny*y+nz*z+out],[-nx,-ny,-nz,-(nx*x+ny*y+nz*z)+depth]);
+  body.box=boxOfSolid(x,y,z,Math.hypot(Math.max(rx,ry)*(1.05+taper*out/Math.max(rx,ry)),Math.max(depth,out))+.05);
+  solids.push(body);
+  for (let k=0,turn=random()*6.28;k<spec.n;k++) {
+    const a=turn+(k+random()*.8)/spec.n*6.283,f=.78+random()*.24,cx=Math.cos(a)*rx*f,cy=Math.sin(a)*ry*f,P=[0,1,2].map(i=>[x,y,z][i]+u[i]*cx+v[i]*cy),big=Math.max(.6,Math.min(2.2,Math.max(rx,ry)/1.7)),d=Math.min(depth,.5+.2*big);
+    if (spec.tear) {
+      const s=.2+random()*.26,q=holePlanes(P[0],P[1],P[2],nx,ny,nz,rx*s,ry*s*(.7+random()*.8),d,random,5).planes;
+      q.box=boxOfSolid(P[0],P[1],P[2],Math.hypot(Math.max(rx,ry)*s*1.6,d)+.05);
+      solids.push(q);
+      continue;
+    }
+    const hw=(spec.w[0]+random()*(spec.w[1]-spec.w[0]))*big/2,hh=(spec.h[0]+random()*(spec.h[1]-spec.h[0]))*big/2,pu=P[0]*u[0]+P[1]*u[1]+P[2]*u[2],pv=P[0]*v[0]+P[1]*v[1]+P[2]*v[2],pn=P[0]*nx+P[1]*ny+P[2]*nz;
+    const q=[[...u,pu+hw],[-u[0],-u[1],-u[2],-pu+hw],[...v,pv+hh],[-v[0],-v[1],-v[2],-pv+hh],[nx,ny,nz,pn+d],[-nx,-ny,-nz,-pn+d]];
+    q.box=boxOfSolid(P[0],P[1],P[2],Math.hypot(hw,hh,d)+.05);
+    solids.push(q);
+  }
+  return {...hole,solids,n,x,y,z,rx,ry};
+}
+/** A box in a turned upright frame as a solid: u along (ux,uz), v across; a,b etc. may tilt by `lean` planes. */
+export function boxSolid(planes,box) {const q=planes.slice();q.box=box;return q;}

@@ -12,19 +12,45 @@ export function paintMarks(paint,marks) {
   for (const w of marks.words) paintWords(paint,w,w.yellow?YELLOW:WHITE);
 }
 
-export function paintLot(paint,stalls) {
-  const seen=new Set();
+/**
+ * Stall lines. Rows that meet nose to nose share a stripe along their heads; a hairpin lot doubles every line and
+ * closes it at the aisle. style(p) -> 'single' | 'hairpin'.
+ */
+export function paintLot(paint,stalls,style=()=>'single') {
+  const seen=new Set(),bins=new Map(),key=(x,z)=>`${Math.floor(x/4)},${Math.floor(z/4)}`;
+  for (const p of stalls) {const k=key(p.x,p.z);if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(p);}
   for (const p of stalls) {
-    const h=p.depth/2;
+    const h=p.depth/2,pin=style(p)==='hairpin',hx=p.x+p.fx*h,hz=p.z+p.fz*h,mate=mateOf(p,hx,hz,bins,key);
+    // Two rows nose to nose: the lines run on to the stripe midway between their heads.
+    const reach=mate?h+mate.gap/2:h;
     for (const side of [-1,1]) {
-      const x=p.x+p.ux*p.pitch/2*side,z=p.z+p.uz*p.pitch/2*side,key=`${Math.round(x*1.6)},${Math.round(z*1.6)}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      paint.polygon([x,z],p.fx,p.fz,bar(-h,h,-.05,.05),WHITE);
+      const x=p.x+p.ux*p.pitch/2*side,z=p.z+p.uz*p.pitch/2*side,k=`${Math.round(x*1.6)},${Math.round(z*1.6)}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (!pin) {paint.polygon([x,z],p.fx,p.fz,bar(-h,reach,-.05,.05),WHITE);continue;}
+      paint.polygon([x,z],p.fx,p.fz,bar(-h+.1,reach,-.3,-.2),WHITE);
+      paint.polygon([x,z],p.fx,p.fz,bar(-h+.1,reach,.2,.3),WHITE);
+      paint.polygon([x,z],p.fx,p.fz,bar(-h,-h+.1,-.3,.3),WHITE);
+    }
+    // The stripe between them, drawn once.
+    if (mate && (p.x<mate.q.x || p.x===mate.q.x && p.z<mate.q.z)) {
+      const sx=hx+p.fx*mate.gap/2,sz=hz+p.fz*mate.gap/2;
+      paint.polygon([sx,sz],p.ux,p.uz,bar(-p.pitch/2-.05,p.pitch/2+.05,-.05,.05),WHITE);
     }
     if (p.kind==='hatch') hatch(paint,p);
     else if (p.kind==='accessible') access(paint,p);
   }
+}
+/** The stall whose head faces this one's across at most 1.6 m: {q, gap}. */
+export function mateOf(p,hx,hz,bins,key) {
+  const [i,j]=key(hx,hz).split(',').map(Number);
+  let best=null;
+  for (let b=-1;b<=1;b++) for (let a=-1;a<=1;a++) for (const q of bins.get(`${i+a},${j+b}`) ?? []) {
+    if (q===p || q.fx*p.fx+q.fz*p.fz>-.97) continue;
+    const qx=q.x+q.fx*q.depth/2,qz=q.z+q.fz*q.depth/2,dx=qx-hx,dz=qz-hz,gap=dx*p.fx+dz*p.fz;
+    if (gap>-.3 && gap<1.6 && Math.abs(dx*p.ux+dz*p.uz)<p.pitch*.45 && (!best || gap<best.gap)) best={q,gap:Math.max(0,gap)};
+  }
+  return best;
 }
 function hatch(paint,p) {
   const w=p.pitch/2-.12,h=p.depth/2;

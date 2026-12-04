@@ -1,6 +1,7 @@
 // Shared shader scaffolding. Each material is a MeshStandardMaterial whose surface
 // is computed in metres, so lights, shadows, fog and environment stay three's own.
 import * as THREE from 'three';
+import {seasonal} from '../../../render/season-shade.js';
 
 export const NOISE=/* glsl */`
 float bHash(vec2 p) {
@@ -98,6 +99,7 @@ reflectedLight.directDiffuse*=gSun;reflectedLight.directSpecular*=gSun;
 reflectedLight.indirectDiffuse*=gAO;reflectedLight.indirectSpecular*=gAO;
 ${afterLights}`);
   };
+  seasonal(m,name==='roof' || name==='far'?'roof':/^(trim|detail|prop)/.test(name)?'thing':'wall');
   const key='bldg-'+name+'-7';
   m.customProgramCacheKey=()=>key;
   return m;

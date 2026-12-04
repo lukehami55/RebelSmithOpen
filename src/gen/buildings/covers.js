@@ -15,9 +15,10 @@ export function coverFrame(p) {
   const len=Math.min(11,Math.max(3.2,run-6.5)),ax=along?o.angle+Math.PI/2:o.angle;
   for (let i=0;i<n;i++) {
     const t=across*((i+.5)/n-.5),u=along?t:0,v=along?0:t,[x,z]=f.world(u,v);
-    islands.push({x,z,angle:ax,length:len,width:1.2});
-    const e=len>7?len/2-.5:0;
-    for (const k of e?[-1,1]:[0]) posts.push(along?f.world(u,k*e):f.world(k*e,v));
+    // One dispenser beside a column on a short island; two either side of one on a long one.
+    const pumps=len>8.5?[-len*.27,len*.27]:[len*.14],e=len>8.5?0:-(len/2-.75),flip=i%2?-1:1;
+    islands.push({x,z,angle:ax,length:len,width:1.2,pumps:pumps.map(q=>q*flip)});
+    posts.push(along?f.world(u,e*flip):f.world(e*flip,v));
   }
   return {o,f,posts,islands,A};
 }

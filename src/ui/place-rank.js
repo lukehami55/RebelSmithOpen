@@ -42,7 +42,7 @@ const FAME={country:.1,state:.36,county:.02,city:.32,district:.1,locality:.06};
 export function rank(query,places,near=null,limit=6) {
   // A single word that names a city means the city; "city, state" and street numbers speak for themselves.
   const scored=places.map((p,i)=>{
-    const text=match(query,p),metresAway=near?metres(near,p):null,km=metresAway===null?null:metresAway/1000;
+    const text=p.text ?? match(query,p),metresAway=near?metres(near,p):null,km=metresAway===null?null:metresAway/1000;
     const close=km===null?0:.34/(1+km/18)+.1/(1+km/300);
     const town=p.kind && FAME[p.kind] && text>.8?FAME[p.kind]*(p.fame ?? 1):0;
     return {...p,metres:metresAway,score:text+(text<.35?close*.25:close)+town-(p.order ?? i)*.006};
@@ -58,7 +58,9 @@ export function rank(query,places,near=null,limit=6) {
 /** Tenants of one door, pieces of one street in one town, and repeats close by are one suggestion. */
 export function alike(a,b) {
   const apart=metres(a,b);
-  if (a.door && a.door===b.door) return true;
+  if (a.door && b.door && words(a.door).map(w=>ABBR[w] ?? w).join(' ')===words(b.door).map(w=>ABBR[w] ?? w).join(' ')) return true;
   if (a.name===b.name && (a.kind==='street' && b.kind==='street' && a.detail?apart<20000:apart<1200)) return true;
-  return a.title===b.title && apart<250;
+  // One business by two sources: the same name, or one name the start of the other ("Topgolf", "Topgolf Brooklyn Center").
+  const ta=a.title?.toLowerCase() ?? '',tb=b.title?.toLowerCase() ?? '';
+  return ta===tb && apart<250 || apart<180 && ta.length>3 && tb.length>3 && (ta.startsWith(tb) || tb.startsWith(ta));
 }

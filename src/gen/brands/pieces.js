@@ -5,6 +5,8 @@ import {cap} from '../buildings/flat.js';
 import {lettering} from '../buildings/signs.js';
 import {layoutText} from '../buildings/glyphs.js';
 import {offset} from '../buildings/poly.js';
+import {layouts,plateOf} from './fit.js';
+import {prices} from '../buildings/fuel.js';
 import {FINISH,ROOF,WALL,rgb,scale,luminance} from '../buildings/style.js';
 
 const PAINT=[FINISH.paint,0],METAL=[FINISH.metal,0];
@@ -81,19 +83,44 @@ export function blade(sink,e,s,w,floor,up,colour,seed) {
   box(sink.buf('bldgWall'),e.F,s-w/2,s+w/2,floor-.3,up,-.5,.42,colour,[.6,WALL.panel*256+seed],'d');
 }
 
-/** Letters, on a lit cabinet when the recipe has one. Centred at s, resting on y, at most maxW wide. */
-export function sign(sink,F,s,y,h,text,{ink,panel=null,maxW=9,o=.06,depth=.16,pad=.32,min=.2}) {
-  if (!text) return 0;
-  const t=layoutText(text),k=Math.min(h,(maxW-(panel?h*pad*2:0))/Math.max(.1,t.width));
-  if (k<min) return 0;
-  const w=t.width*k,colour=hex(ink);
-  if (panel) {
-    const p=k*pad,hh=k+p*2,y0=y+(h-k)/2-p;
-    box(sink.buf('bldgTrim','all',false),F,s-w/2-p*1.3,s+w/2+p*1.3,y0,y0+hh,o-.06,o+depth,hex(panel),[FINISH.sign,0],'b');
-    lettering(sink,F,s,y,h,text,colour,w+.01,o+depth+.02);
-    return w+p*2.6;
+/**
+ * A sign as fitted by fit.js, on a lit cabinet when it has one. back: how far behind the face the cabinet's back stands
+ * (on a sloped skirt). Every sign is recorded in sink.signs: its plate, which way it looks, and how thick it is.
+ */
+export function drawSign(sink,F,q,{ink,depth=.16,back=0}) {
+  const {s,y,k,lines,layout,panel,plate}=q,o=q.region?.o ?? .07,colour=hex(ink),face=panel?o+depth:o;
+  if (panel) box(sink.buf('bldgTrim','all',false),F,s-plate.hw,s+plate.hw,y-plate.lo,y+plate.hi,o-.06-back,face,hex(panel),[FINISH.sign,0],back?'':'b');
+  const n=lines.length;
+  lines.forEach((t,i)=>lettering(sink,F,s,y+layout.tall*k/2-k-i*1.42*k,k,t,colour,layout.wide*k+.01,panel?face+.02:o));
+  recordSign(sink,F,s-plate.hw,s+plate.hw,y-plate.lo,y+plate.hi,panel?face+.02:o,panel?depth+.08+back:0,lines.join(' '));
+  void n;
+  return plate.hw*2;
+}
+/** Keeps what the clash rules (tools/look/sign-rules.js) need to know of a sign. */
+export function recordSign(sink,F,s0,s1,y0,y1,o,thick,text,kind='wall') {
+  (sink.signs ??=[]).push({id:sink.owner,kind,text,c:[F(s0,y0,o),F(s1,y0,o),F(s1,y1,o),F(s0,y1,o)],thick});
+}
+/** A small cabinet hung out over the walk, where no part of the wall holds the name. at: {s,y,top} its pier, foot and limit. */
+export function hangingSign(sink,face,at,{ink,panel},text) {
+  const l=layouts(text).at(-1),e=face.e,w=1.15,k=Math.min(.26,(w-.16)/l.wide),h=l.tall*k+.3;
+  if (k<.12 || at.y+h>at.top || !face.clear(at.s-.1,at.s+.1,at.y,at.y+h)) return false;
+  const T=sink.buf('bldgTrim','all',false),back=hex(panel ?? '#26272a'),ink2=panel?hex(ink):[.86,.85,.81];
+  box(T,e.F,at.s-.06,at.s+.06,at.y,at.y+h,.16,.16+w,back,[FINISH.sign,0],'');
+  box(T,e.F,at.s-.03,at.s+.03,at.y+h-.12,at.y+h-.05,0,.16,[.05,.05,.05],METAL,'fb');
+  for (const q of [1,-1]) {
+    const Q=(s,y,o)=>q>0?e.F(at.s+.06+o,y,.16+w/2-s):e.F(at.s-.06-o,y,.16+w/2+s);
+    l.lines.forEach((t,i)=>lettering(sink,Q,0,at.y+h/2+l.tall*k/2-k-i*1.42*k,k,t,ink2,w-.1,.02,.08));
   }
-  return lettering(sink,F,s,y,h,text,colour,w+.01,o);
+  recordSign(sink,e.F,at.s-.06,at.s+.06,at.y,at.y+h,.16+w,0,text,'blade');
+  face.block(at.s-.2,at.s+.2,at.y,at.y+h);
+  return true;
+}
+/** Letters resting on y, at most maxW wide, where the caller knows the place is clear. */
+export function sign(sink,F,s,y,h,text,{ink,panel=null,maxW=9,o=.06,depth=.16,min=.2}) {
+  if (!text) return 0;
+  const l=layouts(text)[0],k=Math.min(h,maxW/(l.wide+(panel?.8:.04)));
+  if (k<min) return 0;
+  return drawSign(sink,F,{s,y:y+h/2,k,lines:l.lines,layout:l,panel,plate:plateOf(l,k,panel),region:{o}},{ink,depth});
 }
 
 /** How wide and tall a site sign is: {w, hu, hv, foot, top} with hu, hv half extents in plan of all of it. */
@@ -132,10 +159,16 @@ export function siteSign(sink,at,form,lines,{stone=rgb('#8f877a'),trim=[.05,.05,
       box(b,q,-w/2,w/2,yy+.03,yy+rowH-.02,.2,.25,hex(l.panel ?? '#e2dfd7'),extra,'b');
       lettering(sink,q,0,yy+.15,.32,l.text,hex(l.ink),w*.88,.27);
     });
-    // Price board without figures: no source gives a price.
+    // Prices in lit figures, two grades to a row: plausible for the region, read from nowhere.
     if (price) {
       const yy=y-rest.length*rowH-1.1;
       box(b,q,-w/2,w/2,yy+.04,yy+1.06,.2,.25,[.02,.02,.022],[FINISH.glass,0],'b');
+      (price===true?prices(null,seed):price).slice(0,4).forEach(([grade,cost],k)=>{
+        const cx=(k%2?.25:-.25)*w,cy=yy+(k<2?.58:.1);
+        lettering(sink,q,cx-w*.12,cy+.08,.1,grade.toUpperCase(),[.85,.84,.8],w*.2,.26,.06);
+        lettering(sink,q,cx+w*.07,cy,.3,cost,grade==='Diesel'?[.1,.75,.25]:[.95,.18,.1],w*.26,.26,.1);
+        lettering(sink,q,cx+w*.22,cy+.18,.09,'9/10',grade==='Diesel'?[.1,.75,.25]:[.95,.18,.1],w*.06,.26,.05);
+      });
     }
   }
   sink.colliders.push({type:'prism',ring:[[-w/2,-.3],[w/2,-.3],[w/2,.3],[-w/2,.3]].map(([s,o])=>[at.x+dx*s+nx*o,at.z+dz*s+nz*o]),y0:form==='monument'?g-.4:y0,y1,kind:'sign'});

@@ -1,6 +1,9 @@
 {
  "comment":"Verification cameras only: public places that exercise one kind of fault each. World code must never read this file.",
  "sites":{
+  "garage":{"at":[45.09165,-93.43775],"half":150,"tags":["parking","garage"],"note":"Open-deck transit garage, four bays, two levels"},
+  "garage2":{"at":[45.0144,-93.45555],"half":130,"tags":["parking","garage"],"note":"Office parking ramp"},
+  "anglelot":{"at":[45.10063,-93.38525],"half":150,"tags":["parking"],"note":"Angled one-way rows along mapped aisles"},
   "culvers":{"at":[45.06527,-93.44026],"half":110,"tags":["business","parking","drivethrough"],"note":"Culver's; drive-through, gas station nearby"},
   "culvers2":{"at":[44.98542,-93.39229],"half":110,"tags":["business","drivethrough"],"note":"Culver's"},
   "mcdonalds":{"at":[45.00688,-93.39854],"half":110,"tags":["business","drivethrough"],"note":"McDonald's"},

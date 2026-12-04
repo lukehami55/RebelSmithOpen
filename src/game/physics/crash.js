@@ -1,6 +1,7 @@
 // Body collisions for the player car: a set of discs along the body against world
 // colliders and against other vehicles, with impulses at the contact point.
 import {discOverlap} from './shapes.js';
+import {Soup,sphereSoup} from './solid.js';
 
 // [x, z, radius] in the body frame. Big discs fill the middle, small ones square off the corners.
 export const DISCS=[[0,1.25,.9],[0,0,.9],[0,-1.25,.9],[.7,1.96,.24],[-.7,1.96,.24],[.7,-1.96,.24],[-.7,-1.96,.24],[0,1.98,.26],[0,-1.98,.26]];
@@ -10,11 +11,12 @@ const hit={depth:0,nx:0,nz:0,px:0,pz:0};
  * Push the car out of colliders and bounce it. `onHit({speed,x,y,z,nx,nz,collider})` may return true
  * when the collider breaks, which lets the car through with a speed loss.
  */
-export function collideWorld(car,colliders,onHit,broken) {
+export function collideWorld(car,colliders,onHit,broken,world=null) {
   const s=car.state,a=car.axes,low=s.y+(car.spec.low ?? -.36),high=s.y+(car.spec.high ?? .85),discs=car.spec.discs ?? DISCS,foot=s.y-car.spec.cg;
-  let worst=0;
+  let worst=0,open=false;
   for (const c of colliders) {
     if (c.gone || c.kind==='car' || c.y0>high || c.y1<low || broken?.has(c)) continue;
+    if (c.open) {open=true;continue;} // a broken building: what is left of it is met as drawn, below
     if (c.kind==='rubble' && c.y1<foot+.5) continue; // driven over
     for (const [ox,oz,r] of discs) {
       const cx=s.x+a[0]*ox+a[6]*oz,cz=s.z+a[2]*ox+a[8]*oz;
@@ -33,6 +35,36 @@ export function collideWorld(car,colliders,onHit,broken) {
       }
       s.x+=hit.nx*hit.depth;s.z+=hit.nz*hit.depth;
     }
+  }
+  if (world) worst=Math.max(worst,drawn(car,world,open,onHit,broken));
+  return worst;
+}
+const soup=new Soup(),touch={depth:0,nx:0,ny:0,nz:0};
+/** Against what is drawn of broken buildings, and the flanks of rubble too steep to climb. */
+function drawn(car,world,open,onHit,broken) {
+  const s=car.state,a=car.axes,discs=car.spec.discs ?? DISCS,foot=s.y-car.spec.cg;
+  let worst=0;
+  if (open && world.solids) {
+    const r=Math.hypot(car.spec.length ?? 4.6,car.spec.width ?? 1.9)/2+.5;
+    soup.clear();world.solids.gather(s.x-r,foot+.35,s.z-r,s.x+r,foot+1.3,s.z+r,soup);
+  }
+  for (const [ox,oz,rr] of discs) {
+    const cx=s.x+a[0]*ox+a[6]*oz,cz=s.z+a[2]*ox+a[8]*oz;
+    let found=false;
+    if (open && soup.count) for (const h of [.55,1.05]) if (sphereSoup(soup,cx,foot+h,cz,rr,touch) && Math.abs(touch.ny)<.75) {
+      const l=Math.hypot(touch.nx,touch.nz) || 1;
+      hit.nx=touch.nx/l;hit.nz=touch.nz/l;hit.depth=touch.depth;hit.px=cx-hit.nx*rr;hit.pz=cz-hit.nz*rr;found=true;break;
+    }
+    if (!found && world.rubble?.wall(cx,cz,foot,rr,hit,.55,.42)) {hit.px=cx-hit.nx*rr;hit.pz=cz-hit.nz*rr;found=true;}
+    if (!found) continue;
+    const rx=hit.px-s.x,rz=hit.pz-s.z,vx=s.vx+s.wy*rz,vz=s.vz-s.wy*rx,vn=vx*hit.nx+vz*hit.nz;
+    if (vn<0) {
+      const speed=-vn,c=open?world.solids?.colliderAt?.(hit.px,foot+.8,hit.pz) ?? null:null;
+      if (c && !broken?.has(c) && onHit?.({speed,x:hit.px,y:foot+.8,z:hit.pz,nx:hit.nx,nz:hit.nz,collider:c})) {broken?.add(c);s.vx*=.9;s.vz*=.9;continue;}
+      resolve(car,hit,rx,foot+.6-s.y,rz,vx,vz,vn,speed>3?.12:0,.5,Infinity);
+      worst=Math.max(worst,speed);
+    }
+    s.x+=hit.nx*hit.depth;s.z+=hit.nz*hit.depth;
   }
   return worst;
 }

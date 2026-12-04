@@ -1,10 +1,11 @@
 // Which tiles to make next, and where. Pure: World carries out the orders.
-import {corridor,etaOf,gapToBox,gapToPath,reachAside} from './arrival.js';
+import {corridor,gapToBox,gapToPath,needOf,reachAside} from './arrival.js';
 
 export const TILE=256;
 const box=(tx,tz)=>[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE];
 export const gapTo=(x,z,tx,tz)=>gapToBox(x,z,box(tx,tz));
-export const etaTo=(tx,tz,player)=>etaOf(box(tx,tz),player);
+/** Seconds until a tile is wanted (arrival.js needOf): everything that orders tiles orders them by it. */
+export const etaTo=(tx,tz,player)=>needOf(box(tx,tz),player);
 
 /**
  * Tiles wanted around a moving player: [{key,tx,tz,eta,gap}] soonest first, and the keys of the
@@ -44,7 +45,7 @@ export function chooseWorker(tx,tz,loads,homes,limit) {
 export const blockOf=(tx,tz)=>`${Math.floor(tx/2)},${Math.floor(tz/2)}`;
 
 /** The job to give up for a tile wanted sooner, or null. Jobs already being built are finished. */
-export function worstJob(jobs,player,sooner,margin=8) {
+export function worstJob(jobs,player,sooner,margin=12) {
   let worst=null,most=sooner+margin;
   for (const job of jobs) {
     if (job.stage==='build') continue;
@@ -61,7 +62,7 @@ export function scoutSquares(player,radius,rim=64) {
   for (let bz=Math.floor((z-span)/SQUARE);bz<=Math.floor((z+span)/SQUARE);bz++) for (let bx=Math.floor((x-span)/SQUARE);bx<=Math.floor((x+span)/SQUARE);bx++) {
     const b=[bx*SQUARE,bz*SQUARE,(bx+1)*SQUARE,(bz+1)*SQUARE];
     if (gapToBox(x,z,b)>radius+rim && !(reach>0 && gapToPath(b,player,reach)<300)) continue;
-    out.push({key:`${bx},${bz}`,bx,bz,eta:etaOf(b,player)});
+    out.push({key:`${bx},${bz}`,bx,bz,eta:needOf(b,player)});
   }
   return out.sort((a,b)=>a.eta-b.eta);
 }

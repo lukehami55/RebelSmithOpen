@@ -1,5 +1,5 @@
 // Plan: hard and sand courts. Observations in, plain recipe out.
-import {boxCorners,cut,yawX,yawZ,arc} from './geometry.js';
+import {boxCorners,cut,meet,yawX,yawZ,arc} from './geometry.js';
 import {courtFinish} from './palette.js';
 import {runFence} from './fence.js';
 
@@ -118,14 +118,27 @@ export function planCourt(pad) {
   const outline={outer:pad.outline ?? boxCorners(frame),holes:[]};
   const sand=sport==='beachvolleyball' || pad.surface==='sand';
   const clay=/clay/.test(pad.surface ?? '');
-  const outer=sand?'beach-court':clay?(pad.outer?.cls==='green'?'clay-green':'clay-red'):pad.outer?courtFinish(pad.outer.cls,pad.outer.l):pad.surface==='asphalt'?'asphalt':'acrylic-green';
-  let inner=sand || clay?outer:pad.inner?courtFinish(pad.inner.cls,pad.inner.l,outer):outer;
+  const outer=sand?'beach-court':clay?(pad.outer?.cls==='green'?'clay-green':'clay-red'):pad.outer?courtFinish(pad.outer.cls,pad.outer.l,undefined,pad.outer.rgb):pad.surface==='asphalt'?'asphalt':'acrylic-green';
+  let inner=sand || clay?outer:pad.inner?courtFinish(pad.inner.cls,pad.inner.l,outer,pad.inner.rgb):outer;
   if (pad.plain) inner=outer;
   const pads=pad.blocked?.length?cut(outline,...pad.blocked):[outline];
   if (inner!==outer) {
     for (const p of pads) for (const q of cut(p,...courts.map(c=>({outer:c.frame.rect(-c.frame.hu,-c.frame.hv,c.frame.hu,c.frame.hv)})))) regions.push({kind:'court',...q,finish:outer});
     for (const c of courts) regions.push({kind:'court',outer:c.frame.rect(-c.frame.hu,-c.frame.hv,c.frame.hu,c.frame.hv),holes:[],finish:inner});
   } else for (const p of pads) regions.push({kind:'court',...p,finish:outer});
+  // Keys and three-point areas in their own paint, where the picture shows them so.
+  if (pad.keys && sport==='basketball') {
+    const keyFinish=courtFinish(pad.keys.cls,pad.keys.l,inner,pad.keys.rgb);
+    if (keyFinish!==inner) for (const c of courts) for (const s of c.half?[1]:[-1,1]) {
+      const f=c.frame,k=Math.min(1,f.hv/7.62),three=6.02*Math.min(1,(f.hv-.5)/6.5),rim=s*(f.hu-1.6),base=Math.atan2(f.uz,f.ux)+(s>0?Math.PI:0);
+      const [cx,cz]=f.at(rim,0),a=Math.asin(Math.min(1,(three-.05)/three));
+      const outer=[f.at(s*f.hu,-three),...arc(cx,cz,three,base-Math.PI/2,base+Math.PI/2,.5),f.at(s*f.hu,three)];
+      void k;void a;
+      const zone={outer,holes:[]},under=regions.filter(g=>meet(g,zone).length);
+      for (const g of under) {const i=regions.indexOf(g);regions.splice(i,1,...cut(g,zone).map(q=>({...g,...q})));}
+      for (const q of meet(zone,{outer:f.rect(-f.hu,-f.hv,f.hu,f.hv),holes:[]})) regions.push({kind:'court',...q,finish:keyFinish});
+    }
+  }
   const scheme=pad.scheme ?? 8;
   for (const c of courts) {
     paint.push(...(PAINTERS[c.sport] ?? PAINTERS.tennis)(Object.assign(c.frame,{half:c.half})));

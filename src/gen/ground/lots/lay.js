@@ -12,8 +12,8 @@ export function layRows(rows,field) {
     r.face=r.side || facing(r,field,heads);
     // Slanted stalls lie along their own lines.
     const k=1/Math.hypot(1,r.shear),fx=(r.ux*r.shear-r.uz)*k*r.face,fz=(r.uz*r.shear+r.ux)*k*r.face,angled=Math.abs(r.shear)>.2;
-    r.stall=n=>{const s=at(r,n);return {x:r.x+r.ux*s,z:r.z+r.uz*s,fx,fz,ux:r.ux,uz:r.uz,pitch:r.pitch,depth:angled?DEPTH+.3:DEPTH,angled,row:r,k:n};};
-    for (let k=0;k<r.count;k++) out.push({...r.stall(k),score:2+Math.min(.9,r.score)+Math.min(.09,r.weight*.02),seen:true});
+    r.stall=n=>{const s=at(r,n);return {x:r.x+r.ux*s,z:r.z+r.uz*s,fx,fz,ux:r.ux,uz:r.uz,pitch:r.pitch,depth:r.depth ?? (angled?DEPTH+.3:DEPTH),angled,row:r,k:n};};
+    for (let k=0;k<r.count;k++) out.push({...r.stall(k),score:2+Math.min(.9,r.score)+Math.min(.09,r.weight*.02)+(r.aisle!=null && !r.inferred?.6:0),seen:true});
   }
   return out;
 }
@@ -71,7 +71,7 @@ export function extendRows(rows,{fits,solid,seen,offer,free}) {
 }
 
 /** The other half of a module: where there is room for noses to meet and an aisle beyond. */
-export function pairRows(rows,{fits,solid,free,offer}) {
+export function pairRows(rows,{fits,solid,free,offer,seen}) {
   for (const r of rows) {
     if (r.double || r.shear) continue;
     const list=[];
@@ -80,7 +80,9 @@ export function pairRows(rows,{fits,solid,free,offer}) {
       const aisle=[.8,2.4,4.2,5.6].every(d=>solid(q.x-q.fx*(DEPTH/2+d),q.z-q.fz*(DEPTH/2+d)));
       if (aisle && fits(q) && free(q)) list.push(q);
     }
-    // All of it or most of it: a stray half module means something else stands there.
-    if (list.length>=4 && list.length>r.count*.6) for (const q of list) offer({...q,score:.52,seen:false,row:null});
+    // All of it or most of it: a stray half module means something else stands there. A row read along an aisle has had the
+    // ground behind it read too: its other half must show.
+    const shown=r.aisle==null || list.filter(q=>seen(q,r)).length>=list.length*.3;
+    if (list.length>=4 && list.length>r.count*.6 && shown) for (const q of list) offer({...q,score:.52,seen:false,row:null});
   }
 }

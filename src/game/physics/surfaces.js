@@ -15,7 +15,17 @@ const table={
   ground:{grip:.6,drag:.28,rough:.35,step:'grass',dust:.35},
   grass:{grip:.6,drag:.28,rough:.35,step:'grass',dust:.3},
   water:{grip:.4,drag:.6,rough:.2,step:'water',dust:0},
+  ice:{grip:.16,drag:0,rough:.02,step:'hard',dust:0},
   building:{grip:.95,drag:0,rough:0,step:'hard',dust:0},
+  rubble:{grip:.58,drag:.3,rough:.85,step:'gravel',dust:.8},
+  ice:{grip:.14,drag:0,rough:0,step:'hard',dust:0},
 };
+/** The season on the ground (set from env each frame by vehicle.js): snow lying 0..1, ice 0..1. */
+export const weather={snow:0,ice:0};
+/** Grip of a surface as the season leaves it: plowed pavement loses a little, open ground more, black ice the most. */
+export function gripOf(name) {
+  const s=table[name] ?? table.ground,paved=s.grip>=.94;
+  return s.grip*(1-(paved?.22:.3)*weather.snow-(paved?.18:.1)*weather.ice*weather.snow);
+}
 export const surfaceOf=name=>table[name] ?? table.ground;
 export const isPaved=name=>{const s=table[name];return !!s && s.grip>=.94;};

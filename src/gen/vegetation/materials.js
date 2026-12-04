@@ -1,13 +1,14 @@
 // Main-thread materials for near/mid/far foliage: colour, depth prepass and shrub
 // shadows. Lambert-based, so fog, shadows and sun lights work as usual.
 import * as THREE from 'three';
-import {AMBIENT,FADE_VERTEX,FOLD,INSTANCE,LEAF_COLOUR,LIGHT,SPRAY} from './glsl.js';
+import {AMBIENT,FADE_VERTEX,FOLD,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,SHED,SPRAY,TURN} from './glsl.js';
+import {env} from '../../render/environment.js';
 
 export function createVegetationUniforms() {
   const sky=[[.8,.85,.9],[.8,.85,.9],[1.3,1.45,1.7],[.35,.36,.3],[.8,.85,.9],[.8,.85,.9]];
   return {uEye:{value:new THREE.Vector3()},uTime:{value:0},uWind:{value:new THREE.Vector2(.8,.45)},
     uSun:{value:new THREE.Vector3(.5,.7,.4).normalize()},uMinAmbient:{value:new THREE.Vector3(.16,.18,.2)},
-    uHorizon:{value:new THREE.Vector2(520,640)},uFarLimit:{value:new THREE.Vector2(2500,3000)},uSky:{value:sky.map(c=>new THREE.Vector3(...c))}};
+    uAutumn:env.uAutumn,uLeaf:env.uLeaf,uBloom:env.uBloom,uNight:env.uNight,uHorizon:{value:new THREE.Vector2(520,640)},uFarLimit:{value:new THREE.Vector2(2500,3000)},uSky:{value:sky.map(c=>new THREE.Vector3(...c))}};
 }
 
 // Leaf edges as multisample coverage. The alpha left in the canvas is harmless: black stands behind it (render/view.js).
@@ -42,8 +43,12 @@ float vegD=distance(uEye,iPlace.xyz)/vegStretch(iScale.y);
 float vegCalm=uAnimate*(1.-smoothstep(uSize.y*3.5,uSize.y*6.,vegD));
 vec2 vegF=vegFade(iPlace.xyz,iScale.y);
 float vegLeafy=step(.5,vegData.w)*step(.9,vegRoot.w);
-vec3 transformed=vegRoot.w>.5?mix(vegRoot.xyz,position,vegGrown(vegF,iScale.y,iScale.w,vegLeafy)):position;
-if (vegCalm>0.) transformed=vegSway(transformed,iPlace.xyz,iTint.w,vegData.z/255.,uSize.x,vegCalm);
+vSeason=vec4(vegSeason(iTint.w),iTint.w,fract(sin(dot(vegRoot.xyz,vec3(7.13,3.31,5.77)))*4375.5453));
+float vegG=vegGrown(vegF,vegD,iScale.y,iScale.w,vegLeafy);
+// Bare, a plant keeps a third of its cards, for their twigs.
+if (vegLeafy>0. && vSeason.x<1.) vegG*=smoothstep(0.,1.,(.45+.7*vSeason.x-vSeason.w)/.15);
+vec3 transformed=vegRoot.w>.5?mix(vegRoot.xyz,position,vegG):position;
+if (vegCalm>0.) transformed=vegSway(transformed,iPlace.xyz,fract(iTint.w),vegData.z/255.,uSize.x,vegCalm);
 transformed*=iScale.xyz;
 transformed.xz=vegTurn*transformed.xz;
 transformed+=iPlace.xyz;
@@ -55,11 +60,11 @@ const HIDE='#include <project_vertex>\nif (vegF.x<=0. || vegF.y<=0.) gl_Position
  * One foliage material per (form,tier): they differ only in uniforms, so they share one program.
  * `spread` is the crown radius of trees whose shadow is a sun-facing card (0 = no card).
  */
-export function createFoliageMaterial({textures,uniforms,size,range,wind=true,gain=[1,1,1],prepass=false,spread=0,field=false}) {
+export function createFoliageMaterial({textures,uniforms,size,range,detail=new THREE.Vector4(),wind=true,gain=[1,1,1],prepass=false,spread=0,field=false}) {
   // Rows of a field cover most of a view of it: drawn one-sided and cut, at half of what leaves cost.
   const material=new THREE.MeshLambertMaterial({side:field?THREE.FrontSide:THREE.DoubleSide,color:0xffffff,depthWrite:!prepass,...(field?{alphaTest:.5}:COVERAGE)});
   material.name='vegetation-foliage';
-  const own={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uRange:{value:range},uSize:{value:size},
+  const own={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uRange:{value:range},uSize:{value:size},uDetail:{value:detail},
     uAnimate:{value:wind?1:0},uSpread:{value:spread},uGain:{value:new THREE.Vector3(...gain)}};
   material.userData.uniforms=own;
   material.onBeforeCompile=shader=>{
@@ -67,11 +72,12 @@ export function createFoliageMaterial({textures,uniforms,size,range,wind=true,ga
     shader.vertexShader=patch(shader.vertexShader,{
       '#include <common>':`#undef USE_ENVMAP
 #include <common>
-${INSTANCE}${FADE_VERTEX}${FOLD}${SWAY}${AMBIENT}
+${INSTANCE}${FADE_VERTEX}${FOLD}${SWAY}${AMBIENT}${SEASON}
 attribute vec4 vegData;
 uniform vec3 uSun;
 uniform float uAnimate;
 uniform float uSpread;
+varying vec4 vSeason;
 varying vec3 vLeafUv;
 varying vec4 vLeaf;
 varying vec3 vTone;
@@ -82,7 +88,7 @@ objectNormal.xz=vegTurn*objectNormal.xz;
 objectNormal=normalize(objectNormal);`,
       '#include <begin_vertex>':`${STAND}
 vLeaf=vec4(iTint.rgb,vegData.w/255.);
-vTone=vec3(vegData.y/255.,sin(dot(position,vec3(.9,1.3,1.1))/uSize.x*9.+iTint.w*40.),0.);
+vTone=vec3(vegData.y/255.,sin(dot(position,vec3(.9,1.3,1.1))/uSize.x*9.+iTint.w*40.),uDetail.x>0.?(1.-vegKeep(vegD))/(1.-uDetail.w):uDetail.w);
 vIrradiance=vegSky(objectNormal);`,
       '#include <project_vertex>':HIDE,
       // A tree's shadow is cast by a card through its middle: lift its own receivers to the sunny side of that card.
@@ -98,23 +104,41 @@ precision highp sampler2DArray;
 uniform sampler2DArray uAlbedo;
 uniform sampler2DArray uSurface;
 uniform vec3 uGain;
+varying vec4 vSeason;
 varying vec3 vLeafUv;
 varying vec4 vLeaf;
 varying vec3 vTone;
 varying vec3 vIrradiance;
-${SPRAY}${LEAF_COLOUR}`,
+${SPRAY}${LEAF_COLOUR}${SEASON}${SHED}${TURN}`,
       '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>\n${LIGHT}`,
       '#include <map_fragment>':`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
 vec4 vegTexel=texture(uAlbedo,vegUv);
-diffuseColor.a=vegCover(vegTexel.a,vLeafUv.xy,step(.1,vLeafUv.z-floor(vLeafUv.z+.5)));
-if (diffuseColor.a<=0.) discard;
 vec4 vegSurface=texture(uSurface,vegUv);
-vegLeaf=vLeaf.a;
+float vegA=vegCover(vegTexel.a,vLeafUv.xy,step(.1,vLeafUv.z-floor(vLeafUv.z+.5)));
+vec2 vegOn=vLeaf.a>.5?vegShed(vegA,vegSurface.a,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
+diffuseColor.a=max(vegOn.x,vegOn.y);
+if (diffuseColor.a<=0.) discard;
+float vegTwig=vegOn.y/(vegOn.x+vegOn.y+1e-4);
+vegLeaf=vLeaf.a*(1.-vegTwig);
 vegAo=vTone.x;
 vegIrradiance=vIrradiance;
-diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vegLeaf,vegAo,vTone.y)*mix(vec3(1.),uGain,vegLeaf);
-vegThrough=diffuseColor.rgb*vec3(1.35,1.28,.5)*vegLeaf*vegSurface.b;`,
+diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vTone.y)*mix(vec3(1.),uGain,vLeaf.a*vTone.z);
+if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y),vec3(.13,.112,.095)*(.85+.3*vSeason.w),vegTwig);
+vegThrough=diffuseColor.rgb*vec3(1.35,1.28,.5)*vegLeaf*vegSurface.b;
+#ifdef SEASON_LIVE
+{
+  // Snow lies on what faces up: deep on the boughs of evergreens, a line along bare twigs, little on leaves still on.
+  vec3 vegAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition;
+  float vegLie=snowLie(vegAt);
+  if (vegLie>0.) {
+    float vegUp=(vec4(normalize(vNormal),0.)*viewMatrix).y,vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4;
+    float vegHold=floor(vSeason.z)<.5?1.:mix(.25,.55,vegTwig),vegSnow=snowCover(vegLie*vegHold,snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);
+    diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),vegSnow);
+    vegThrough*=1.-vegSnow;
+  }
+}
+#endif`,
       '#include <normal_fragment_begin>':`
 vec3 normal=normalize(vNormal);
 normal=normalize(normal+vec3((vegSurface.xy*2.-1.)*vec2(1.,-1.)*mix(.6,.42,vegLeaf),0.));
@@ -123,39 +147,47 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-3'+(field?'-field':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-5'+(field?'-field':'');
   return material;
 }
 
 /** Depth-only twin, drawn first so each pixel of leaf is lit once. */
-export function createFoliagePrepass({textures,uniforms,size,range,wind=true}) {
+export function createFoliagePrepass({textures,uniforms,size,range,detail=new THREE.Vector4(),wind=true}) {
   // Pushed back a hair: the colour pass then passes its depth test without bit-equal positions.
   const material=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,colorWrite:false,alphaToCoverage:true,polygonOffset:true,polygonOffsetFactor:.5,polygonOffsetUnits:2});
   material.name='vegetation-prepass';
-  const own={uAlbedo:{value:textures.albedo},uRange:{value:range},uSize:{value:size},uAnimate:{value:wind?1:0}};
+  const own={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uRange:{value:range},uSize:{value:size},uDetail:{value:detail},uAnimate:{value:wind?1:0}};
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms,own);
     shader.vertexShader=patch(shader.vertexShader,{
       '#include <common>':`#include <common>
-${INSTANCE}${FADE_VERTEX}${FOLD}${SWAY}
+${INSTANCE}${FADE_VERTEX}${FOLD}${SWAY}${SEASON}
 attribute vec4 vegData;
 uniform float uAnimate;
+varying vec4 vSeason;
+varying float vLeafy;
 varying vec3 vLeafUv;`,
-      '#include <begin_vertex>':PLACE+STAND,
+      '#include <begin_vertex>':PLACE+STAND+'vLeafy=vegData.w/255.;',
       '#include <project_vertex>':HIDE,
     });
     shader.fragmentShader=patch(shader.fragmentShader,{
       '#include <common>':`#include <common>
 precision highp sampler2DArray;
 uniform sampler2DArray uAlbedo;
+uniform sampler2DArray uSurface;
+varying vec4 vSeason;
+varying float vLeafy;
 varying vec3 vLeafUv;
-${SPRAY}`,
+${SPRAY}${SHED}`,
       '#include <map_fragment>':`
-diffuseColor.a=vegCover(texture(uAlbedo,vec3(vLeafUv.xy,floor(vLeafUv.z+.5))).a,vLeafUv.xy,step(.1,vLeafUv.z-floor(vLeafUv.z+.5)));
+vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
+float vegA=vegCover(texture(uAlbedo,vegUv).a,vLeafUv.xy,step(.1,vLeafUv.z-floor(vLeafUv.z+.5)));
+vec2 vegOn=vLeafy>.5 && vSeason.x<.999?vegShed(vegA,texture(uSurface,vegUv).a,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
+diffuseColor.a=max(vegOn.x,vegOn.y);
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-2';
+  material.customProgramCacheKey=()=>'vegetation-prepass-4';
   return material;
 }
 

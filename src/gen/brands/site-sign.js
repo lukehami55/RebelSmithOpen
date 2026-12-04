@@ -5,6 +5,7 @@ import {recipeById} from './catalogue.js';
 import {siteSign,signSize} from './pieces.js';
 import {ownName} from '../buildings/signs.js';
 import {spaceOf} from '../../world/clearance.js';
+import {prices} from '../buildings/fuel.js';
 
 const INK='#1f2022',PALE='#e9e6de';
 const line=t=>{
@@ -64,7 +65,7 @@ export function placeSiteSigns(sink,plan,tile,ctx) {
       space.claim('siteSign',t.shape,{id,owner:id,y1:t.size.top});
       if (own(t.x,t.z)) {
         sink.own(id,'metal');
-        siteSign(sink,{x:t.x,z:t.z,ground:Math.min(...heights)+.03,dir:t.dir},form,lines,{price:Boolean(p.biz?.fuel),seed:p.seed,fit:t.scale});
+        siteSign(sink,{x:t.x,z:t.z,ground:Math.min(...heights)+.03,dir:t.dir},form,lines,{price:p.biz?.fuel?prices(tile.region,p.id):false,seed:p.seed,fit:t.scale});
         sink.own('');
       }
       break;

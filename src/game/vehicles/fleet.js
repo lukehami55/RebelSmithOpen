@@ -9,10 +9,11 @@
 //   const group=fleet.addPacket(packet)   InstancePacket kind 'car.parked' (variant = index in TYPES, tint = paint)
 //   fleet.removePacket(group)
 import * as THREE from 'three';
-import {buildBody,SPECS,TYPES} from './bodies.js';
+import {buildBody,SPECS,TYPES,wheelsOf} from './bodies.js';
+import {createFarLamps} from './far-lamps.js';
+import {skinUniforms,vehicleMaterial} from './material.js';
 import {buildWheel} from './wheel.js';
 import {splitDoor} from './doors.js';
-import {WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
 import {env} from '../../render/environment.js';
 import {STRIDE} from '../../core/packets.js';
 import {clamp,damp,smoothstep} from '../core/math.js';
@@ -39,65 +40,17 @@ export function randomType(random) {
 function geometryOf(shell,spec=null) {
   const g=new THREE.BufferGeometry(),a=shell.arrays(),edge=new Int8Array(a.position.length/3*2);
   if (spec) for (let k=0;k<edge.length/2;k++) {
-    const x=a.position[k*3],z=a.position[k*3+2],back=spec.cargo?spec.cargo[0]:spec.rear;
+    const x=a.position[k*3],z=a.position[k*3+2],back=spec.end;
     edge[k*2]=Math.round(clamp(z>0?z/spec.front:-z/back,-1,1)*127);edge[k*2+1]=Math.round(clamp(x/(spec.width/2),-1,1)*127);
   }
   g.setAttribute('aEdge',new THREE.BufferAttribute(edge,2,true));
   g.setAttribute('position',new THREE.BufferAttribute(a.position,3));
   g.setAttribute('normal',new THREE.BufferAttribute(a.normal,3,true));
   g.setAttribute('aColor',new THREE.BufferAttribute(a.color,4,true));
+  g.setAttribute('aSkin',new THREE.BufferAttribute(a.uv,2));
   g.setAttribute('aSurf',new THREE.BufferAttribute(a.surf,3,false));
   g.setIndex(new THREE.BufferAttribute(a.index,1));
   return g;
-}
-
-/** Vehicle surface material. `uniforms` {uViewer, uTime} are shared by every tier. */
-export function vehicleMaterial(uniforms,band,{wheel=false}={}) {
-  const m=new THREE.MeshStandardMaterial({roughness:1,metalness:1,envMapIntensity:1});
-  if (wheel) m.defines={...m.defines,WHEEL:1};
-  const uBand={value:new THREE.Vector4(...band)};
-  m.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,uniforms,{uBand,uNight:env.uNight});
-    shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
-      attribute vec4 aColor;attribute vec3 aSurf;attribute vec3 aPaint;attribute vec4 aLights;attribute vec4 aWear;attribute vec2 aEdge;
-      uniform vec3 uViewer;uniform float uTime;
-      varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;varying vec4 vWear;varying vec3 vAt;varying vec2 vEdge;
-      ${WEAR_VERTEX}`)
-      .replace('#include <begin_vertex>',`#include <begin_vertex>
-      vBody=aColor;vPaint=aPaint;vSurf=aSurf.xy/255.;vWear=aWear;vAt=position;vEdge=aEdge;
-      #ifndef WHEEL
-      transformed=wearCrush(transformed,aEdge,aWear);
-      #endif
-      vDist=distance((modelMatrix*instanceMatrix)[3].xyz,uViewer);
-      float kind=aSurf.z,blink=smoothstep(-.25,.25,sin(uTime*8.6));
-      float left=step(aLights.z,-.5)+step(1.5,aLights.z),right=step(.5,aLights.z);
-      vGlow=kind<.5?vec3(0.):kind<1.5?vec3(1.,.93,.82)*5.*aLights.x:kind<2.5?vec3(1.,.008,.006)*(.3*aLights.x+1.15*aLights.y):
-        kind<3.5?vec3(1.,.3,.01)*1.7*blink*left:kind<4.5?vec3(1.,.3,.01)*1.7*blink*right:vec3(1.,.97,.92)*2.2*aLights.w;`);
-    shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
-      uniform vec4 uBand;uniform float uNight;
-      varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;varying vec4 vWear;varying vec3 vAt;varying vec2 vEdge;
-      ${WEAR_FRAGMENT}`)
-      .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
-      float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-      if (dither>=clamp((vDist-uBand.x)/(uBand.y-uBand.x),0.,1.) || dither<clamp((vDist-uBand.z)/(uBand.w-uBand.z),0.,1.)) discard;`)
-      .replace('#include <color_fragment>',`vec3 base=vBody.rgb*vBody.rgb;
-      diffuseColor.rgb=mix(base,vPaint*base,vBody.a);
-      float bodyRough=vSurf.x,bodyMetal=vSurf.y;
-      #ifdef WHEEL
-      // Spokes smear into a disc before they can strobe.
-      float rim=1.-smoothstep(.6,.69,length(vAt.yz));
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.108,.112),rim*vWear.x);
-      bodyRough=mix(bodyRough,.55,rim*vWear.x);bodyMetal*=1.-.6*rim*vWear.x;
-      if (vWear.w>.001) {float m=0.;wearSurface(vAt*.4,vec2(0.),vec4(0.,0.,0.,vWear.w),false,diffuseColor.rgb,bodyRough,m);}
-      #else
-      if (dot(vWear,vWear)>1e-6) wearSurface(vAt,vEdge,vWear,vBody.a<.01 && vSurf.x<.09 && vBody.r<.2,diffuseColor.rgb,bodyRough,bodyMetal);
-      #endif`)
-      .replace('#include <roughnessmap_fragment>','float roughnessFactor=bodyRough;')
-      .replace('#include <metalnessmap_fragment>','float metalnessFactor=bodyMetal;')
-      .replace('#include <emissivemap_fragment>','totalEmissiveRadiance=vGlow*(1.-smoothstep(.2,.5,vWear.w))*(1.+uNight*.8);');
-  };
-  m.customProgramCacheKey=()=>'game-vehicle-2'+(wheel?'w':'');
-  return m;
 }
 
 /** An instanced mesh that grows and carries paint and light attributes. */
@@ -106,7 +59,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
   const sorting={counts:[0,0,0],at:[],room:REACH-6},make=n=>{
     const old=mesh,g=geometry.clone();
     if (paint) {
-      g.setAttribute('aPaint',new THREE.InstancedBufferAttribute(new Float32Array(n*3),3));
+      g.setAttribute('aPaint',new THREE.InstancedBufferAttribute(new Float32Array(n*4),4));
       g.setAttribute('aLights',new THREE.InstancedBufferAttribute(new Float32Array(n*4),4));
       g.setAttribute('aWear',new THREE.InstancedBufferAttribute(new Float32Array(n*4),4));
     }
@@ -132,7 +85,8 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
       if (n>=cap) {mesh.count=n;make(cap*2);}
       mesh.instanceMatrix.array.set(matrix,n*16);
       if (paint) {
-        mesh.geometry.attributes.aPaint.array.set(car.paint,n*3);
+        const p=mesh.geometry.attributes.aPaint.array,o=n*4,c=car.paint;
+        p[o]=c[0];p[o+1]=c[1];p[o+2]=c[2];p[o+3]=car.who;
         mesh.geometry.attributes.aLights.array.set(car.lamps,n*4);
         mesh.geometry.attributes.aWear.array.set(wear,n*4);
       }
@@ -143,7 +97,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
       if (!n) return;
       const flag=(a,size)=>{a.clearUpdateRanges();a.addUpdateRange(0,n*size);a.needsUpdate=true;};
       flag(mesh.instanceMatrix,16);
-      if (paint) {flag(mesh.geometry.attributes.aPaint,3);flag(mesh.geometry.attributes.aLights,4);flag(mesh.geometry.attributes.aWear,4);}
+      if (paint) {flag(mesh.geometry.attributes.aPaint,4);flag(mesh.geometry.attributes.aLights,4);flag(mesh.geometry.attributes.aWear,4);}
     },
     get count() {return n;},
     /** Many at once, without paint: matrices end to end. */
@@ -183,6 +137,13 @@ function contactTexture() {
 
 const M4=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(0,0,0,'YXZ'),V=new THREE.Vector3(),ONE=new THREE.Vector3(1,1,1),W=new THREE.Matrix4(),S3=new THREE.Vector3();
 
+// Of the cars that park at each kind of place, how many are there at an hour (weekday): home, curb, work, shop.
+const HERE={2:[.95,.95,.95,.95,.95,.92,.85,.7,.58,.55,.55,.55,.55,.55,.55,.58,.65,.75,.85,.9,.92,.94,.95,.95],3:[.92,.92,.92,.92,.92,.9,.85,.75,.65,.62,.62,.62,.62,.62,.62,.65,.7,.78,.85,.88,.9,.91,.92,.92],
+  4:[.05,.05,.05,.05,.05,.08,.25,.6,.88,.92,.92,.9,.85,.88,.9,.88,.75,.45,.22,.14,.1,.08,.06,.05],5:[.05,.04,.04,.04,.04,.05,.1,.2,.35,.5,.65,.75,.82,.8,.75,.75,.78,.82,.78,.65,.48,.3,.15,.08]};
+/** Is a parked car there at hour h? Each car keeps its own chance, so the same ones come and go. */
+export const presentAt=(car,h)=>{const t=HERE[car.park];if (!t) return true;const a=((Math.floor(h)%24)+24)%24,f=h-Math.floor(h);return car.chance<t[a]*(1-f)+t[(a+1)%24]*f;};
+let hourNow=12;
+
 export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is the camera given to update() the one the picture is drawn with?
   const group=new THREE.Group();
   group.name='Vehicles';
@@ -190,7 +151,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   scene.add(group);
   const uniforms={uViewer:{value:new THREE.Vector3()},uTime:{value:0}};
   const bands=Object.fromEntries(Object.entries(BANDS).map(([k,b])=>[k,b.map((v,i)=>k==='low' && i>1?v:v<0?v:v*scale)]));
-  const materials=Object.fromEntries(Object.entries(bands).map(([k,b])=>[k,vehicleMaterial(uniforms,b)]));
+  const skins=Object.fromEntries(TYPES.filter(t=>!SPECS[t].trailer).map(t=>[t,skinUniforms(t)]));
+  const plain=Object.fromEntries(Object.entries(bands).map(([k,b])=>[k,vehicleMaterial(uniforms,b)]));
+  const dressed={};
+  /** A tier's material for a kind: one program, its own skin. */
+  const materialOf=(type,tier)=>skins[type]?(dressed[type+tier] ??=vehicleMaterial(uniforms,bands[tier],{skin:skins[type],inside:tier==='near'})):plain[tier];
   const wheelMaterial=vehicleMaterial(uniforms,bands.near,{wheel:true});
   const proxyMaterial=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false});
   const tiers={},wheels={};
@@ -201,7 +166,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const g=d=>geometryOf(buildBody(type,d),SPECS[type]);
       const low=g('low'),proxy=low.clone();
       proxy.scale(.95,.965,.975);proxy.translate(0,.02,0);
-      tiers[type]={near:instanced(group,g('near'),materials.near,24),mid:instanced(group,g('mid'),materials.mid,48),low:instanced(group,low,materials.low,128),
+      tiers[type]={near:instanced(group,g('near'),materialOf(type,'near'),24),mid:instanced(group,g('mid'),materialOf(type,'mid'),48),low:instanced(group,low,materialOf(type,'low'),128),
         shadow:instanced(group,proxy,proxyMaterial,64,{paint:false,castShadow:true,receiveShadow:false}),cast:[[],[],[]],blocks:[[],[],[]]};
     }
     const styleOf={};
@@ -218,6 +183,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying float vDist;').replace('#include <alphamap_fragment>',`diffuseColor.a*=1.-smoothstep(${CONTACT*.55},${CONTACT-4}.,vDist);`);
   };
   contactMaterial.customProgramCacheKey=()=>'game-contact';
+  const lamps=createFarLamps(group);
   const contact=instanced(group,new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),contactMaterial,96,{paint:false,receiveShadow:false});
   const cars=new Set(),moving=new Set(),cells=new Map(); // all; those that may move; parked ones by cell
 
@@ -226,7 +192,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   function parts(type) {
     if (!opened.has(type)) {
       const {body,door,hinge}=splitDoor(type);
-      opened.set(type,{body:instanced(group,geometryOf(body,SPECS[type]),materials.near,2),door:instanced(group,geometryOf(door),materials.near,2),hinge});
+      opened.set(type,{body:instanced(group,geometryOf(body,SPECS[type]),materialOf(type,'near'),2),door:instanced(group,geometryOf(door),materialOf(type,'near'),2),hinge});
     }
     return opened.get(type);
   }
@@ -237,7 +203,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   }
   function add({type='sedan',x=0,y=0,z=0,yaw=0,pitch=0,roll=0,paint=[.5,.5,.5],fixed=false}) {
     if (!SPECS[type]) type='sedan';
-    const car={type,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,char:0,basePaint:paint};
+    const car={type,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,who:fixed?-1-Math.abs(Math.sin(x*12.9+z*78.2)):0,char:0,basePaint:paint};
     pose(car);
     cars.add(car);
     moving.add(car);
@@ -274,7 +240,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   function parkedNear(x,z,r,visit) {
     for (let j=Math.floor((z-r)/SIZE);j<=Math.floor((z+r)/SIZE);j++) for (let i=Math.floor((x-r)/SIZE);i<=Math.floor((x+r)/SIZE);i++) {
       const cell=cells.get(`${i},${j}`);
-      if (cell) for (const f of cell.list) if (f.fixed && (f.x-x)**2+(f.z-z)**2<r*r) visit(f);
+      if (cell) for (const f of cell.list) if (f.fixed && !f.hidden && (f.x-x)**2+(f.z-z)**2<r*r) visit(f);
     }
   }
   const taken=new Set(),spot=(x,z)=>`${Math.round(x*4)},${Math.round(z*4)}`;
@@ -292,15 +258,18 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   function pushWheels(car) {
     const {spec}=car,list=wheels[spec.wheel],m=car.matrix;
     spins[0]=smoothstep(16,42,Math.abs(car.spin));spins[3]=car.wear[3];
-    for (let k=0;k<4;k++) {
-      if (car.lost>>k&1) continue;
-      const front=k<2,side=k%2?-1:1,a=spec.axles[front?0:1];
+    const all=wheelsOf(spec);
+    for (let k=0;k<all.length*2;k++) {
+      if (k<4 && car.lost>>k&1) continue;
+      const [x,r,a,twin]=all[k>>1],side=k%2?-1:1;
       E.set(0,0,0);
       // Axle along x; the right-hand wheel is turned to face out, so it spins the other way.
-      Q.setFromEuler(E.set(side>0?car.wheelAngle:-car.wheelAngle,(front?car.steer:0)+(side>0?0:Math.PI),0,'YXZ'));
-      W.compose(V.set(side*spec.track/2,car.hubs?car.hubs[k]:spec.radius,a),Q,S3.setScalar(spec.radius));
-      M4.fromArray(m).multiply(W);
-      list.push(M4.elements,car,spins);
+      Q.setFromEuler(E.set(side>0?car.wheelAngle:-car.wheelAngle,(k<2 && !spec.trailer?car.steer:0)+(side>0?0:Math.PI),0,'YXZ'));
+      for (let d=0;d<(twin?2:1);d++) {
+        W.compose(V.set(side*(x-d*r*.64),car.hubs && k<4?car.hubs[k]:r,a),Q,S3.setScalar(r));
+        M4.fromArray(m).multiply(W);
+        list.push(M4.elements,car,spins);
+      }
     }
   }
   function update(camera,dt,time=0) {
@@ -318,6 +287,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     for (const l of Object.values(wheels)) l.begin();
     for (const o of opened.values()) {o.body.begin();o.door.begin();}
     contact.begin();
+    lamps.begin(camera,camera.view?.fullHeight ?? camera.userData?.height);
     const end=bands.low[3],full=bands.mid[3];
     /** One car at distance d from the eye. map: the innermost shadow map that reaches it. seen: may it be in the picture? */
     const show=(car,d,map,seen)=>{
@@ -338,8 +308,8 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (d<CONTACT && !car.airborne) {
         const b=car.spec;
         M4.fromArray(car.matrix);
-        W.makeScale(b.width*1.5,1,b.length*1.16);
-        W.setPosition(0,.02,(b.front+(b.cargo?b.cargo[0]:b.rear))/2);
+        W.makeScale(b.width*1.5,1,(b.front-b.end)*1.16);
+        W.setPosition(0,.02,(b.front+b.end)/2);
         M4.multiply(W);
         contact.push(M4.elements,car);
       }
@@ -353,7 +323,9 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
         const l=car.lights,p=car.lamps;
         p[0]=damp(p[0],l.head,6,dt);p[1]=damp(p[1],l.brake,18,dt);p[2]=l.turn;p[3]=damp(p[3],l.reverse,10,dt);
       }
-      show(car,d,innermost(car.x,car.y,car.z,REACH),!cone || inCone(cone,dx,dy,dz,d,6));
+      const seen=!cone || inCone(cone,dx,dy,dz,d,6);
+      show(car,d,innermost(car.x,car.y,car.z,REACH),seen);
+      if (seen && !car.fixed) lamps.push(car,d,vx,vz);
     }
     // Parked cars by the cell: most are far, behind, or outside every shadow map, and asked of once.
     for (const cell of cells.values()) {
@@ -388,6 +360,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     for (const l of Object.values(wheels)) l.end();
     for (const o of opened.values()) {o.body.end();o.door.end();}
     contact.end();
+    lamps.end();
   }
   // What stands well outside the picture is not drawn in it: the view's corners and a wide margin, so that no turn of the head shows it missing.
   const inCone=(c,dx,dy,dz,d,r)=>d<r*1.2 || Math.acos(Math.max(-1,Math.min(1,(dx*c[0]+dy*c[1]+dz*c[2])/d)))-Math.asin(r/d)<c[3];
@@ -404,26 +377,47 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     for (let k=0;k<packet.count;k++) {
       const o=k*STRIDE,d=packet.data;
       if (taken.has(spot(d[o],d[o+2]))) continue;
-      const car=add({type:TYPES[Math.round(d[o+7])] ?? 'sedan',x:d[o],y:d[o+1],z:d[o+2],yaw:d[o+3],paint:[d[o+8],d[o+9],d[o+10]],fixed:true});
+      const h=Math.abs(Math.sin(d[o]*91.7+d[o+2]*47.3))*1e4%1,base=TYPES[Math.round(d[o+7])] ?? 'sedan',kind=base==='sedan' && h<.12?'coupe':base==='suv' && h<.18?'minivan':base;
+      const car=add({type:kind,x:d[o],y:d[o+1],z:d[o+2],yaw:d[o+3],paint:[d[o+8],d[o+9],d[o+10]],fixed:true});
       // `extra` carries ground pitch in radians when the packet has it.
       if (d[o+11]) {car.pitch=d[o+11];pose(car);}
-      car.parked=true;
+      car.parked=true;car.park=d[o+5]>1.5?Math.round(d[o+5]):1;car.chance=Math.abs(Math.sin(d[o]*12.9898+d[o+2]*78.233))*43758.5453%1;
+      car.hidden=!presentAt(car,hourNow);
+      car.lamps[2]=.25; // left standing: wears the season (render/season-shade.js)
       settle(car);
       list.push(car);
     }
     return list;
   }
-  return {group,add,remove,update,addPacket,parkedNear,get changes() {return changes;},pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
+  /** The hour changed (the player did it): parked cars come and go out of the cells. Returns the cars that changed. */
+  function hourly(h) {
+    hourNow=h;
+    const changed=[];
+    for (const cell of cells.values()) {
+      let any=false;
+      for (const car of cell.list) {const hide=!presentAt(car,h);if (hide!==car.hidden && !car.owner) {car.hidden=hide;changed.push(car);any=true;}}
+      if (any) {cell.blocks=null;changes++;}
+    }
+    return changed;
+  }
+  /** The parked car standing at a point, seen or not. */
+  function parkedAt(x,z) {
+    const cell=cells.get(`${Math.floor(x/SIZE)},${Math.floor(z/SIZE)}`);
+    return cell?.list.find(f=>(f.x-x)**2+(f.z-z)**2<.8) ?? null;
+  }
+  return {group,add,remove,update,addPacket,hourly,parkedAt,parkedNear,get changes() {return changes;},pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
     removePacket(list) {list.forEach(remove);},
     counts() {return Object.fromEntries(Object.entries(tiers).map(([k,t])=>[k,[t.near.count,t.mid.count,t.low.count]]));},
     /** Blacken and wreck a vehicle for good. */
-    wreck(car) {car.wear[3]=1;car.wear[0]=Math.max(car.wear[0],.45);car.wear[1]=Math.max(car.wear[1],.5);car.lights.head=car.lights.brake=car.lights.turn=car.lights.reverse=0;car.lamps.fill(0);car.wrecked=true;},
+    wreck(car) {car.wear[3]=Math.max(car.wear[3],.5);car.wear[0]=Math.max(car.wear[0],.45);car.wear[1]=Math.max(car.wear[1],.5);car.lights.head=car.lights.brake=car.lights.turn=car.lights.reverse=0;car.lamps.fill(0);car.wrecked=true;},
     dispose() {
       for (const t of Object.values(tiers)) for (const l of listsOf(t)) l.dispose();
       for (const l of Object.values(wheels)) l.dispose();
       for (const o of opened.values()) {o.body.dispose();o.door.dispose();}
       wheelMaterial.dispose();
-      contact.dispose();scene.remove(group);
-      Object.values(materials).forEach(m=>m.dispose());proxyMaterial.dispose();
+      contact.dispose();lamps.dispose();scene.remove(group);
+      for (const m of [...Object.values(plain),...Object.values(dressed)]) m.dispose();
+      for (const k of Object.values(skins)) k.dispose();
+      proxyMaterial.dispose();
     }};
 }

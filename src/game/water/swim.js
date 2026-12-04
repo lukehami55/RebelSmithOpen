@@ -12,6 +12,9 @@ export const FLOAT=HIP+TREAD;
 const SWIMMABLE=1.1,SHALLOW=.72; // where a moving swimmer starts, and where knees find the bed
 const hit={depth:0,nx:0,nz:0,px:0,pz:0},clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),damp=(a,b,k,dt)=>b+(a-b)*Math.exp(-k*dt);
 
+/** Push of a breaststroke under water through its cycle (mean 1): the arms' pull, then the kick; the glide carries. */
+const bump=(u,a,b)=>u>a && u<b?Math.sin((u-a)/(b-a)*Math.PI):0;
+export const thrust=p=>{const u=p-Math.floor(p);return .6+2*bump(u,.1,.28)+2.2*bump(u,.42,.56);};
 /** Speed factor of wading at a depth: knee deep slows a little, waist deep a lot. */
 export const wadeFactor=depth=>depth<=WADE?1:1-.5*clamp((depth-WADE)/(CHEST-WADE),0,1);
 
@@ -26,7 +29,7 @@ export function ledgeAt(world,x,z,low,high,bodies=[]) {
   const g=world.groundAt(x,z,high-.6);
   if (g && !g.provisional && g.y>low && g.y<=high && g.surface!=='water') best=g.y;
   for (const c of world.colliders(x,z,.4) ?? []) {
-    if (c.gone || c.y1<low || c.y1>high || best!==null && c.y1<=best) continue;
+    if (c.gone || c.standin || c.y1<low || c.y1>high || best!==null && c.y1<=best) continue; // a piece's top is no ledge
     if (c.type==='cylinder'?c.r>.25 && (x-c.x)**2+(z-c.z)**2<c.r*c.r:c.kind!=='fence' && insideRing(c.ring,x,z)) best=c.y1;
   }
   for (const b of bodies) if (b.deck!==undefined && b.deck>low && b.deck<=high && (best===null || b.deck>best) && within(b,x,z,-.1)) best=b.deck;
@@ -53,6 +56,8 @@ export function createSwim(world) {
   /** The water a body is in here; what it was in a moment ago across a crack or a tile still being made. */
   function waterFor(body,dt) {
     let w=world.waterAt?.(body.x,body.z) ?? null;
+    // Ice that bears is a floor, not water; who is in the water as it closes is put up on it.
+    if (w?.ice>=.05) {if (s.active) {body.y=w.y;body.vy=0;}return null;}
     // Beneath its bed is not in it: a tunnel, a cellar, the street under a pool deck.
     if (w && w.y-body.y>w.depth+HIP+.4) w=null;
     if (w) {lost=0;last=w;return w;}
@@ -83,8 +88,10 @@ export function createSwim(world) {
     const l=Math.hypot(input.moveX || 0,input.moveY || 0),mx=(input.moveX || 0)/Math.max(1,l),my=(input.moveY || 0)/Math.max(1,l),moving=l>.05;
     still=moving?0:still+dt;
     // Out of reach of the bed one swims. Short of that one swims who is moving, dives or runs in; who stops stands up.
-    const deep=before==='swim'?w.depth>CHEST-.1 || s.sub || w.depth>SHALLOW && still<.7:
-      w.depth>CHEST && depth>CHEST-.32 || w.depth>SWIMMABLE && depth>SWIMMABLE-.2 && moving || w.depth>SHALLOW+.15 && depth>SHALLOW && (input.crouch || input.sprint && moving && w.depth>SHALLOW+.2);
+    // Head first off a dock or a bank: under at once, streamlined, carried on by the dive.
+    const dove=before!=='swim' && body.diving && w.depth>1.1 && body.vy<-1;
+    const deep=dove || (before==='swim'?w.depth>CHEST-.1 || s.sub || w.depth>SHALLOW && still<.7:
+      w.depth>CHEST && depth>CHEST-.32 || w.depth>SWIMMABLE && depth>SWIMMABLE-.2 && moving || w.depth>SHALLOW+.15 && depth>SHALLOW && (input.crouch || input.sprint && moving && w.depth>SHALLOW+.2));
     if (!deep) {
       if (before==='swim') stand(body);
       s.mode='wade';s.active=false;s.sub=false;s.under=0;s.prone=s.pitch=0;s.factor=wadeFactor(Math.min(depth,w.depth));
@@ -94,6 +101,7 @@ export function createSwim(world) {
       return s;
     }
     if (before!=='swim') {s.prone=0;push=0;still=0;}
+    if (dove) {body.diving=null;s.prone=1;s.sub=true;s.submerged=true;s.phase=.56;s.carry=1;s.pitch=Math.atan2(-body.vy,Math.max(.6,Math.hypot(body.vx,body.vz)));}
     s.mode='swim';s.active=true;s.factor=0;
     const fx=Math.sin(yaw),fz=Math.cos(yaw),bed=w===open?null:world.groundAt(body.x,body.z,w.y-.5),floor=bed?bed.y:w.y-w.depth;
     s.bed=floor;
@@ -101,17 +109,18 @@ export function createSwim(world) {
     const eyes=w.y-hip-(.66-.5*s.prone);
     // --- under or on the surface
     if (input.crouch && !winded && w.depth>.95 && !s.sub) {s.sub=true;s.submerged=true;body.vy=Math.min(body.vy,-1.1);}
-    if (!s.sub && body.vy<-2.2 && eyes>.2) {s.sub=true;s.submerged=true;} // carried under by the fall
+    if (!s.sub && body.vy<-2.2 && eyes>.2) {s.sub=true;s.submerged=true;s.phase=.56;} // carried under by the fall, streamlined
     const look=clamp(pitch,-1.2,1.2),wantsDown=input.crouch || moving && my>.2 && look>.3;
-    if (s.sub && hip>w.y-TREAD-.02 && (!wantsDown || winded) && body.vy>-.6) {s.sub=false;s.surfaced=true;if (s.breath<.45) s.gasp=true;}
+    s.carry=Math.max(0,(s.carry ?? 0)-dt);
+    if (s.sub && !s.carry && hip>w.y-TREAD-.02 && (!wantsDown || winded) && body.vy>-.6) {s.sub=false;s.surfaced=true;if (s.breath<.45) s.gasp=true;}
     s.under=s.sub?Math.max(0,eyes):0;
     if (s.sub && eyes>0) s.breath=Math.max(0,s.breath-dt/BREATH*(input.sprint && moving?1.5:1)); else s.breath=Math.min(1,s.breath+dt/5);
     if (s.breath<=0) winded=true; else if (winded && s.breath>.3) winded=false;
     s.prone=damp(s.prone,moving || s.sub?1:0,moving?3.2:2.2,dt);
     // --- along
-    const top=s.sub?(input.sprint?DIVE*1.35:DIVE):input.sprint && my>.2?SPRINT:STROKE,cp=s.sub?Math.cos(look):1,pulse=s.sub?1+.45*Math.max(0,Math.sin(s.phase*6.283)):1+.16*Math.sin(s.phase*12.57);
+    const top=s.sub?(input.sprint?DIVE*1.35:DIVE):input.sprint && my>.2?SPRINT:STROKE,cp=s.sub?Math.cos(look):1,pulse=s.sub?thrust(s.phase):1+.16*Math.sin(s.phase*12.57);
     const wx=(fx*my*cp-fz*mx)*top*pulse+(w.flowX ?? 0),wz=(fz*my*cp+fx*mx)*top*pulse+(w.flowZ ?? 0),rate=moving?2.8:1.6;
-    body.vx=damp(body.vx,wx,rate,dt);body.vz=damp(body.vz,wz,rate,dt);
+    body.vx=damp(body.vx,wx,s.carry?.9:rate,dt);body.vz=damp(body.vz,wz,s.carry?.9:rate,dt);
     s.sprint=Boolean(input.sprint && moving);
     // --- up and down
     if (s.sub) {
@@ -119,7 +128,7 @@ export function createSwim(world) {
       if (input.crouch) vy=-1.35;
       if (input.jump || input.jumpHeld) vy=1.5;
       if (winded) vy=Math.max(vy,2);
-      body.vy=damp(body.vy,vy,2.6,dt);
+      body.vy=damp(body.vy,vy,s.carry?1.1:2.6,dt); // a dive carries down a moment before it levels out
       s.pitch=damp(s.pitch,moving || Math.abs(body.vy)>.4?clamp(Math.atan2(-body.vy,Math.max(.6,Math.hypot(body.vx,body.vz))),-1.2,1.2):.25,4,dt);
     } else {
       const rest=w.y-(TREAD+(PRONE-TREAD)*s.prone)+(moving?.03:.04)*Math.sin(s.phase*6.283),gap=rest-hip;
@@ -149,7 +158,8 @@ export function createSwim(world) {
     void oy;
     const old=s.phase;
     s.speed=Math.hypot(body.vx-(w.flowX ?? 0),s.sub?body.vy:0,body.vz-(w.flowZ ?? 0));
-    s.phase+=(moving || s.sub && Math.abs(body.vy)>.5?s.sub?.62:s.sprint?.95:.68:.42)*dt;
+    // Strokes keep time with the speed made: about 2.1 m a cycle of both arms at the surface, a breaststroke and glide below.
+    s.phase+=(s.sub?moving?input.sprint?.8:.62:Math.abs(body.vy)>.5?.5:.3:moving?clamp(s.speed/(s.sprint?2.5:2.15),.4,1.05):.42)*dt;
     s.stroke=moving && !s.sub && Math.floor(s.phase*2)!==Math.floor(old*2);
     body.grounded=false;body.airTime=0;
     if (!s.sub || hip>w.y-1) reachOut(dt,body,input,fx,fz,my,w,bodies);
@@ -159,6 +169,17 @@ export function createSwim(world) {
   function reachOut(dt,body,input,fx,fz,my,w,bodies,low=w.y-.5,high=w.y+(input.jump?MANTLE:HOIST)) {
     if (!(my>.3 || input.jump)) {push=0;return;}
     push+=dt;
+    // A ladder ahead is the way out: up its rungs to the deck behind it.
+    for (const c of world.colliders(body.x+fx*.6,body.z+fz*.6,.7) ?? []) {
+      if (c.gone || !/ladder/i.test(c.instance?.kind ?? c.kind ?? '') || c.y1<w.y) continue;
+      const cx=c.ring?c.ring.reduce((t,p)=>t+p[0],0)/c.ring.length:c.x,cz=c.ring?c.ring.reduce((t,p)=>t+p[1],0)/c.ring.length:c.z;
+      if ((cx-body.x)*fx+(cz-body.z)*fz<0 || Math.hypot(cx-body.x,cz-body.z)>1.3) continue;
+      const x1=cx+fx*.75,z1=cz+fz*.75,g=world.groundAt(x1,z1,w.y+2);
+      if (!g || g.y<w.y || g.y>w.y+1.6 || world.waterAt(x1,z1) && !(world.waterAt(x1,z1).ice>=.05) || !roomAt(world,x1,z1,g.y)) continue;
+      if (push<.15) return;
+      s.hoist={t:0,time:1.6,ladder:true,x0:body.x,y0:body.y,z0:body.z,x1,y1:g.y,z1};
+      return;
+    }
     for (const d of [.45,.7,.95]) {
       const px=body.x+fx*d,pz=body.z+fz*d,y=ledgeAt(world,px,pz,low,high,bodies);
       if (y===null || y<w.y-.12 && world.waterAt(px,pz)) continue;
@@ -174,7 +195,7 @@ export function createSwim(world) {
     const h=s.hoist,u=Math.min(1,(h.t+=dt/h.time)),rise=Math.min(1,u*1.45),over=Math.max(0,(u-.42)/.58);
     body.x=h.x0+(h.x1-h.x0)*over;body.z=h.z0+(h.z1-h.z0)*over;body.y=h.y0+(h.y1-h.y0)*(rise*rise*(3-2*rise));
     body.vx=body.vy=body.vz=0;body.grounded=false;
-    s.active=true;s.mode='swim';s.prone=damp(s.prone,0,9,dt);s.climb=u;s.sub=false;s.under=0;
+    s.active=true;s.mode='swim';s.prone=damp(s.prone,0,9,dt);s.climb=u;s.ladder=Boolean(h.ladder);s.sub=false;s.under=0;
     if (u>=1) {const y=h.y1;out();body.grounded=true;body.y=y;}
     return s;
   }
@@ -215,7 +236,7 @@ export function createSwim(world) {
  */
 export function carInWater(world,car,memory,dt) {
   const w=world.waterAt?.(car.x,car.z),depth=w?w.y-car.y:0;
-  if (!w || depth<.06) {
+  if (!w || depth<.06 || w.ice>=.2) {
     memory.wet=false;
     // Water drains once it is out.
     memory.flood=Math.max(0,(memory.flood ?? 0)-dt*.08);
@@ -237,6 +258,7 @@ export function carInWater(world,car,memory,dt) {
  */
 export function droneInWater(world,s,memory,dt,{radius=.3,climb=0}={}) {
   const w=world.waterAt?.(s.x,s.z);
+  if (w?.ice>=.05) {memory.down=false;memory.under=0;return {event:null,level:w.y};}
   if (!w || s.y-radius>w.y) {memory.under=0;if (memory.down && s.y-radius>w?.y+.3) memory.down=false;return {event:null,level:w?.y ?? null};}
   const flat=Math.hypot(s.vx,s.vz);
   let event=null;

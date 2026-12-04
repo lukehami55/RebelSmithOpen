@@ -6,16 +6,28 @@ export const gapToBox=(x,z,[w,n,e,s])=>Math.hypot(Math.max(w-x,0,x-e),Math.max(n
 
 const ASIDE=1/30,BEHIND=1/12,STILL=1/20,STEP=2,SPAN=36,EASE=7;
 
-/** Where the player will be: [seconds, x, z] along the way they are going, bending as they bend now for a few seconds more. */
+/**
+ * Where the player will be: [seconds, x, z] along the way they are going. On a road (player.road, from road-ahead.js) it
+ * is the road, then straight on from its end; elsewhere it bends as they bend now for a few seconds more.
+ */
 const paths=new WeakMap();
 export function pathOf(player) {
   const held=paths.get(player);
   if (held) return held;
-  const {x,z,vx=0,vz=0,turn=0}=player,speed=Math.hypot(vx,vz),out=[];
-  let px=x,pz=z,heading=Math.atan2(vz,vx);
+  const {x,z,vx=0,vz=0,turn=0,road=null}=player,speed=Math.hypot(vx,vz),out=[];
+  let px=x,pz=z,heading=Math.atan2(vz,vx),k=1;
   for (let t=0;t<=SPAN;t+=STEP) {
     out.push([t,px,pz]);
-    heading+=turn*Math.exp(-t/EASE)*STEP;
+    if (road && k<road.length) {
+      // Along the road for this step's metres.
+      for (let left=speed*STEP;left>0 && k<road.length;) {
+        const [qx,qz]=road[k],d=Math.hypot(qx-px,qz-pz);
+        if (d>left) {px+=(qx-px)/d*left;pz+=(qz-pz)/d*left;left=0;}
+        else {left-=d;heading=Math.atan2(qz-pz,qx-px);px=qx;pz=qz;k++;if (k>=road.length) {px+=Math.cos(heading)*left;pz+=Math.sin(heading)*left;left=0;}}
+      }
+      continue;
+    }
+    heading+=(road?0:turn*Math.exp(-t/EASE))*STEP;
     px+=Math.cos(heading)*speed*STEP;pz+=Math.sin(heading)*speed*STEP;
   }
   paths.set(player,out);
@@ -49,6 +61,33 @@ export function etaOf(box,player) {
     if (t || g<1) best=Math.min(best,t+g*ASIDE);
   }
   return Math.min(best,gap*STILL*6);
+}
+
+// Metres a tile is drawn from (the world sets player.view), half the picture's width in radians with a margin, and the
+// seconds that being out of the picture is worth at full speed.
+const VIEW=710,HALF=.9,UNSEEN=14,NEAR=.004,OUTSIDE=1/15,REACH=.25;
+/**
+ * Seconds until a box is wanted, for ordering work. On the move: until the way ahead brings it within the drawn distance and
+ * into the picture, which looks the way of travel; what stays out of the picture (beside, behind) waits longer the faster
+ * the player goes, and what never comes within the distance by how far it stays outside. Nearer breaks ties.
+ * Standing still it is distance alone. etaOf is the time to reach a box; this is the time to need it.
+ */
+export function needOf(box,player) {
+  const {x,z,vx=0,vz=0}=player,gap=gapToBox(x,z,box),speed=Math.hypot(vx,vz);
+  if (speed<3) return gap*STILL;
+  if (gap<1) return 0;
+  const view=player.view ?? VIEW,unseen=Math.min(1,Math.max(0,(speed-8)/20))*UNSEEN,path=pathOf(player),[w,n,e,s]=box,cx=(w+e)/2,cz=(n+s)/2,half=Math.hypot(e-w,s-n)/2;
+  let best=6+gap*BEHIND,heading=Math.atan2(vz,vx);
+  for (let i=0;i<path.length;i++) {
+    const [t,px,pz]=path[i];
+    if (t>=best) break;
+    if (i+1<path.length) heading=Math.atan2(path[i+1][2]-pz,path[i+1][1]-px);
+    const g=gapToBox(px,pz,box),d=Math.hypot(cx-px,cz-pz),off=Math.abs(Math.atan2(Math.sin(Math.atan2(cz-pz,cx-px)-heading),Math.cos(Math.atan2(cz-pz,cx-px)-heading)));
+    const seen=d<=half || off-Math.asin(Math.min(1,half/d))<=HALF;
+    best=Math.min(best,t+Math.max(0,g-view)*OUTSIDE+(seen?0:unseen)+Math.min(g,view)*NEAR);
+  }
+  // Of two in sight, the one the way goes through (ground to drive on, seen close) before the one beside it.
+  return Math.min(best+REACH*Math.min(30,etaOf(box,player)),gap*STILL*6);
 }
 
 /** How far to either side tiles are asked for: the whole disc at rest, a band when fast. */

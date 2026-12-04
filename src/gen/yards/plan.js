@@ -73,8 +73,8 @@ export function planYard(h,obs,pools,{region,blocked,avoid,surfaceAt=null,attach
       if (wood) recipe.decks.push({frame:f.shift(u,v),hu:depth/2,hv:width/2,height:.35+random()*.35,stain:random()<.5?'weathered':'brown',house:h});
       else regions.push(...cut({outer:f.rect(-f.hu-depth,v-width/2,-f.hu+.05,v+width/2),holes:[]},...avoid).filter(s=>areaOf(s)>1.5).map(s=>({kind:'patio',...s,finish:patio?.cls==='red' || patio?.cls==='brown'?'brick':weighted(random,region.arid?[['pavers',3],['concrete',3],['flagstone',1]]:[['concrete',5],['pavers',3],['flagstone',1]])})));
       const on=wood?recipe.decks[0].pieces=[]:pieces,clear=attached?2.9:0,[sx,sz]=f.at(-f.hu-(clear+depth)/2,v);
-      if (width>2.8 && depth-clear>1.9 && random()<.7) on.push({kind:'yard.patioSet',x:sx,z:sz,yaw:yawX(f.ux,f.uz)+Math.PI/2,variant:[8,10,11,7][Math.floor(random()*4)],box:[.9,.9],h:.8,r:0,open:true});
-      if (depth>clear+.8 && random()<.4) {const [gx,gz]=f.at(-f.hu-depth+.5,v+width/2-.75);on.push({kind:'yard.grill',x:gx,z:gz,yaw:yawZ(f.ux,f.uz),variant:8,open:true});}
+      if (width>2.8 && depth-clear>1.9 && random()<.7) on.push({kind:'yard.patioSet',x:sx,z:sz,yaw:yawX(f.ux,f.uz)+Math.PI/2,variant:[8,10,11,7][Math.floor(random()*4)],box:[.8,.5],h:.78,r:0});
+      if (depth>clear+.8 && random()<.4) {const [gx,gz]=f.at(-f.hu-depth+.5,v+width/2-.75);on.push({kind:'yard.grill',x:gx,z:gz,yaw:yawZ(f.ux,f.uz),variant:8,r:.42,h:1.15});}
       if (!wood && depth>clear+1 && !recipe.cages.length && random()<.18) {const [ux2,uz2]=f.at(-f.hu-depth+.6,v-width*.2);pieces.push({kind:'site.umbrella',x:ux2,z:uz2,yaw:random()*6,variant:[0,2,6,7][Math.floor(random()*4)],r:0});}
     }
   }
@@ -100,7 +100,7 @@ export function planYard(h,obs,pools,{region,blocked,avoid,surfaceAt=null,attach
   if (!tramp && roomy && obs.depth>11 && random()<.045) {const b={...corner(4,4),hu:2,hv:2};if (free(b,1)) {put('yard.trampoline',b,0,{variant:0,r:2,box:null,h:.9});pieces.push({kind:'yard.trampolineNet',x:b.x,z:b.z,yaw:0,variant:3,r:0});}}
   if (roomy && !recipe.pools.length && random()<.075) {
     const [x,z]=yard.at(-yard.hu*.25,(random()-.5)*yard.hv),b={x,z,ux:-f.uz,uz:f.ux,hu:2.9,hv:2.6};
-    if (free(b,1)) put('yard.playset',b,yawX(b.ux,b.uz),{variant:[0,4,6][Math.floor(random()*3)],box:[1.2,.8],h:2.3,open:true});
+    if (free(b,1)) {const yaw=yawX(b.ux,b.uz),fort=makeFrame(b.x,b.z,Math.cos(yaw),-Math.sin(yaw)).rect(-2.05,-.78,-.55,.78);put('yard.playset',b,yaw,{variant:[0,4,6][Math.floor(random()*3)],box:[1.2,.8],h:2.5,colliderRing:fort,clearBelow:-.2});}
   }
   if (roomy && random()<.1) {
     const base=corner(2,3.2);
@@ -111,7 +111,7 @@ export function planYard(h,obs,pools,{region,blocked,avoid,surfaceAt=null,attach
     if (free(b,.6)) {
       claim(x,z,f.ux,f.uz,2,2);
       pieces.push({kind:'yard.firePit',x,z,yaw:0,r:.6,h:.4});
-      for (let k=0;k<3+Math.floor(random()*2);k++) {const a=k*1.45+random()*.3,px=x+Math.cos(a)*1.6,pz=z+Math.sin(a)*1.6;pieces.push({kind:'yard.lawnChair',x:px,z:pz,yaw:yawZ(-Math.cos(a),-Math.sin(a)),variant:[1,4,6,7][Math.floor(random()*4)],open:true});}
+      for (let k=0;k<3+Math.floor(random()*2);k++) {const a=k*1.45+random()*.3,px=x+Math.cos(a)*1.6,pz=z+Math.sin(a)*1.6;pieces.push({kind:'yard.lawnChair',x:px,z:pz,yaw:yawZ(-Math.cos(a),-Math.sin(a)),variant:[1,4,6,7][Math.floor(random()*4)],r:.32,h:.8});}
     }
   }
   sideThings(recipe,h,random,{blocked,surfaceAt,attached,clear:b=>taken.every(q=>!boxesOverlap(b,q,.2))});
