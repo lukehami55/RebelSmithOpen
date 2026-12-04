@@ -100,6 +100,38 @@ export function* interiorOf(b,S,shell,ground) {
     }
   }
   if (tank || !S) return out;
+  // How high the building's own shell stands over a point. Nothing inside may stand above it: a wing of one storey beside two has no
+  // second floor, no attic floor and no furniture up there (they stood out of its roof once the house was broken open).
+  let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+  for (const p of shell) for (let t=0;t<p.count;t++) {const x=p.data[t*p.stride],z=p.data[t*p.stride+2];if (x<x0) x0=x;if (x>x1) x1=x;if (z<z0) z0=z;if (z>z1) z1=z;}
+  const cell=Math.max(.5,Math.sqrt((x1-x0)*(z1-z0)/16000)),gw=Math.max(1,Math.ceil((x1-x0)/cell)+1),gh=Math.max(1,Math.ceil((z1-z0)/cell)+1),cover=new Float32Array(gw*gh).fill(-Infinity);
+  for (const p of shell) {
+    const S0=p.stride,D=p.data;
+    for (let t=0;t<p.count;t+=3) {
+      if (++n%700===0) yield;
+      const o=t*S0,ax=D[o],ay=D[o+1],az=D[o+2],bx=D[o+S0],by=D[o+S0+1],bz=D[o+S0+2],cx=D[o+2*S0],cy=D[o+2*S0+1],cz=D[o+2*S0+2];
+      const den=(bz-cz)*(ax-cx)+(cx-bx)*(az-cz);
+      if (Math.abs(den)<.02) continue; // walls
+      for (let j=Math.max(0,Math.floor((Math.min(az,bz,cz)-z0)/cell));j<=Math.min(gh-1,Math.ceil((Math.max(az,bz,cz)-z0)/cell));j++)
+        for (let i=Math.max(0,Math.floor((Math.min(ax,bx,cx)-x0)/cell));i<=Math.min(gw-1,Math.ceil((Math.max(ax,bx,cx)-x0)/cell));i++) {
+          const x=x0+i*cell,z=z0+j*cell,l1=((bz-cz)*(x-cx)+(cx-bx)*(z-cz))/den,l2=((cz-az)*(x-cx)+(ax-cx)*(z-cz))/den,l3=1-l1-l2;
+          if (l1<-.02 || l2<-.02 || l3<-.02) continue;
+          const y=l1*ay+l2*by+l3*cy,q=j*gw+i;
+          if (y>cover[q]) cover[q]=y;
+        }
+    }
+  }
+  // Where the shell does not say (no roof among its pieces), there is no limit.
+  const roofAt=(x,z)=>{const i=Math.round((x-x0)/cell),j=Math.round((z-z0)/cell);if (i<0 || j<0 || i>=gw || j>=gh) return Infinity;const v=cover[j*gw+i];return v===-Infinity?Infinity:v;};
+  /** A triangle of floor at y [x,z]x3, kept where the roof stands above it: split along where it does not. */
+  const under=(a,b,c,y,emit,depth=0)=>{
+    const ok=p=>roofAt(p[0],p[1])>y+.15,m=[(a[0]+b[0]+c[0])/3,(a[1]+b[1]+c[1])/3],ka=ok(a),kb=ok(b),kc=ok(c),km=ok(m);
+    if (ka && kb && kc && km) {emit(a,b,c);return;}
+    const big=Math.max(Math.hypot(b[0]-a[0],b[1]-a[1]),Math.hypot(c[0]-b[0],c[1]-b[1]),Math.hypot(a[0]-c[0],a[1]-c[1]));
+    if (depth>=6 || big<cell*1.2) {if (km) emit(a,b,c);return;}
+    const ab=[(a[0]+b[0])/2,(a[1]+b[1])/2],bc=[(b[0]+c[0])/2,(b[1]+c[1])/2],ca=[(c[0]+a[0])/2,(c[1]+a[1])/2];
+    under(a,ab,ca,y,emit,depth+1);under(ab,b,bc,y,emit,depth+1);under(ca,bc,c,y,emit,depth+1);under(ab,bc,ca,y,emit,depth+1);
+  };
   // --- storeys ------------------------------------------------------------------------
   const F=frameOf(b.ring),slab=b.material==='wood'?.28:b.material==='metal'?.2:.32,U=[S.ux,0,S.uz],V=[-S.uz,0,S.ux],Y=[0,1,0],ringsAt=y=>rings.filter(c=>c.y0<y-.2 && c.y1>y-.25).map(c=>c.ring);
   const drumsAt=y=>drums.filter(c=>c.y0<y-.2 && c.y1>y-.25).map(c=>Array.from({length:16},(_,k)=>[c.x+Math.cos(k/16*6.283)*c.r,c.z+Math.sin(k/16*6.283)*c.r]));
@@ -119,8 +151,11 @@ export function* interiorOf(b,S,shell,ground) {
         const A=P(p,y),B=P(q,y),C=P(r,y);
         // Upward: the face looks up.
         if ((B[2]-A[2])*(C[0]-A[0])-(B[0]-A[0])*(C[2]-A[2])<0) [q,r]=[r,q];
-        out.tri(P(p,y),P(q,y),P(r,y),dim(floorTone,.5),0,k?slab:0);
-        if (k) out.tri(P(p,y-slab),P(r,y-slab),P(q,y-slab),dim(ceiling,.5),0,0);
+        const xz=i=>[flat[i*2],flat[i*2+1]];
+        under(xz(p),xz(q),xz(r),y,(a,c,e)=>{
+          out.tri([a[0],y,a[1]],[c[0],y,c[1]],[e[0],y,e[1]],dim(floorTone,.5),0,k?slab:0);
+          if (k) out.tri([a[0],y-slab,a[1]],[e[0],y-slab,e[1]],[c[0],y-slab,c[1]],dim(ceiling,.5),0,0);
+        });
       }
       yield;
     }
@@ -136,10 +171,14 @@ export function* interiorOf(b,S,shell,ground) {
           if (R()<(b.floors>6?.35:.16)) continue;
           let s=t0+th;
           const end=t1-th,tone=dim(R()<.75?wallTone:pick([[.5,.4,.36],[.36,.44,.46],[.55,.5,.36],[.45,.46,.4]]),.5),w=.055,nx=-dz*w,nz=dx*w;
-          const face=(a,e,h0,h1)=>{
-            if (e-a<.08) return;
-            const p=(t,h,o)=>[px+dx*t+nx*o,h,pz+dz*t+nz*o];
-            out.quad(p(a,h0,1),p(e,h0,1),p(e,h1,1),p(a,h1,1),tone,0,.1);out.quad(p(e,h0,-1),p(a,h0,-1),p(a,h1,-1),p(e,h1,-1),dim(tone,.92),0,.1);
+          const p=(t,h,o)=>[px+dx*t+nx*o,h,pz+dz*t+nz*o];
+          // A metre at a time, each no higher than the roof over it.
+          const face=(a0,e0,h0,top1)=>{
+            for (let a=a0;e0-a>=.08;) {
+              const e=Math.min(e0,a+1),h1=Math.min(top1,roofAt(px+dx*a,pz+dz*a)-.08,roofAt(px+dx*e,pz+dz*e)-.08);
+              if (h1-h0>.3) {out.quad(p(a,h0,1),p(e,h0,1),p(e,h1,1),p(a,h1,1),tone,0,.1);out.quad(p(e,h0,-1),p(a,h0,-1),p(a,h1,-1),p(e,h1,-1),dim(tone,.92),0,.1);}
+              a=e;
+            }
           };
           while (s<end) {
             const run=Math.min(end-s,1.6+R()*2.6),door=Math.min(.9,end-s-run),head=Math.min(top,low+2.08);
@@ -163,7 +202,7 @@ export function* interiorOf(b,S,shell,ground) {
     const many=Math.min(b.floors>8?10:26,Math.round(b.area/(ware?26:11)));
     for (let q=0;q<many;q++) {
       const i=R()*S.nu,j=R()*S.nv,[x,z]=at(S,i,j);
-      if (!all.some(r=>inRing(r,x,z))) continue;
+      if (!all.some(r=>inRing(r,x,z)) || Math.min(roofAt(x,z),roofAt(x-1,z-1),roofAt(x+1,z-1),roofAt(x-1,z+1),roofAt(x+1,z+1))<low+2) continue;
       const turn=R()<.5,A=turn?U:V,B=turn?V:U,g=++item,put=(dx,y0,dz,hx,hy,hz,c)=>out.box([x+A[0]*dx+B[0]*dz,low+y0+hy,z+A[2]*dx+B[2]*dz],A,Y,B,hx,hy,hz,dim(c,.55),g);
       const r=R();
       if (ware) {

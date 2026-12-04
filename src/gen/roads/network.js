@@ -78,7 +78,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   let surveyed=isMinor(edge) || cls==='living_street'?null:surveyedLanes(edge);
   const sides=sidesOfEdge(edge),h=edge.facts?.hpms,mapped=edge.width ?? edge.facts?.width;
   // A median the inventory knows on a street mapped as one line (a divided street is mapped as two).
-  const middle=!oneway && !beside?.gap && !surveyed?.centre?medianOf(h):null;
+  const middle=!oneway && !beside?.gap && !surveyed?.centre?medianOf(h,edge.facts?.divider):null;
   if (surveyed) {
     // The survey says how many lanes; the photograph only how much lies beside them.
     const [f,b]=surveyed.lanes,W=laneOf(edge,freewayish),bike=sides.bikes.some(v=>/lane|track/.test(v ?? ''))?1.8:0;
@@ -119,12 +119,13 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     const W=laneOf(edge,freewayish);
     // Where walls or a median leave less room than the count needs, as many lanes as a car fits in (2.75 m) are kept.
     const gap=(middle?.width ?? 0)/2;
-    if (oneway) lanes[0]=Math.min(lanes[0],Math.max(1,Math.floor((half*2-(freeway?3.4:1.1))/2.9)));
+    // A freeway's shoulders give way (to 1 m) before a surveyed lane does.
+    if (oneway) lanes[0]=Math.min(lanes[0],Math.max(1,Math.floor((half*2-(freeway?1:1.1))/2.9)));
     else {
       const fit=Math.max(1,Math.floor((half-.35-gap-(surveyed.centre?1.4:0))/3.05));
       lanes=lanes.map(n=>Math.min(n,fit));
     }
-    if (oneway) {width=Math.min(W,(half*2-(freeway?3.4:1.1))/lanes[0])-.15;centre=0;}
+    if (oneway) {width=Math.min(W,(half*2-(freeway?shoulderOf(half,lanes[0],W):1.1))/lanes[0])-.15;centre=0;}
     else {
       centre=surveyed.centre?Math.min(3.6,Math.max(2.8,(half-.35-gap-Math.max(...lanes)*W)*2)):0;
       width=Math.min(W,(half-.35-gap-centre/2)/Math.max(...lanes))-.3;
@@ -141,6 +142,9 @@ export function sidesOfEdge(edge) {
   const pk=edge.facts?.hpms?.parking,fed=pk===2?['parallel','parallel']:pk===3?['no','no']:none;
   return {walks:turn(f.walks ?? none),bikes:turn(f.bikes ?? none),parking:f.parking?turn(f.parking):fed,shoulders:turn(f.shoulders ?? none)};
 }
+
+/** Shoulders (both, metres) of a one-way freeway carriageway: 3.4 where there is room, never under 1. */
+export const shoulderOf=(half,n,w)=>Math.max(1,Math.min(3.4,half*2-n*w));
 
 // Lane widths by kind of street: freeways 12 ft, arterials 11 ft, the rest 10 ft and a little.
 const laneOf=(edge,freeway)=>{

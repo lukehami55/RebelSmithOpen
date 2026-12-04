@@ -5,7 +5,8 @@ export function laneOffsets(edge) {
   // Between two walls both directions share the middle.
   if (edge.single && !edge.oneway) return {width:Math.min(2.8,edge.half*1.6),forward:[0],backward:[0]};
   if (edge.oneway) {
-    const inner=edge.half*2-(edge.freeway?3.4:1.1),w=Math.min(edge.laneWidth+.15,inner/f);
+    // Freeway shoulders narrow (to 1 m) where the lanes need the room (network.js shoulderOf).
+    const inner=edge.half*2-(edge.freeway?Math.max(1,Math.min(3.4,edge.half*2-f*(edge.laneWidth+.15))):1.1),w=Math.min(edge.laneWidth+.15,inner/f);
     return {width:w,forward:Array.from({length:f},(_,i)=>(i-(f-1)/2)*w+(edge.travelShift ?? (edge.freeway?-.5:0))),backward:[]};
   }
   // A median the inventory knows on a street mapped as one line keeps the two ways apart.

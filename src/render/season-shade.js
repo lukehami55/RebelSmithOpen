@@ -105,6 +105,12 @@ void leafLay(inout vec3 albedo,vec2 w,float px,float share){
 /** Put before the light loop's material: diffuseColor, and for Standard the roughness, take what lies on them. */
 export const SEASON_APPLY=standard=>/* glsl */`
 #if defined( SEASON ) && defined( SEASON_LIVE )
+// No snow anywhere in sight, nothing wet or lying: the same for every pixel, so all of it is passed by at once (most of the year).
+#if SEASON < 4 || SEASON == 9
+if (rectAreaLights[6].color.x>=.5 || rectAreaLights[5].color.x>.004 || rectAreaLights[5].color.z>.004)
+#else
+if (rectAreaLights[6].color.x>=.5)
+#endif
 {
   vec3 sAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition,sN=(vec4(nonPerturbedNormal,0.)*viewMatrix).xyz;
   // Every screen derivative here, before any branch: inside one, a block of pixels that its edge cuts has none to give (black dots along the edge).

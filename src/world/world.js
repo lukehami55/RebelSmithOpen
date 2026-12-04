@@ -171,13 +171,13 @@ export class World {
       for (const p of this.pending.values()) if (p.stage!=='done') soonest=Math.min(soonest,etaTo(p.tx,p.tz,player));
       if (soonest>4+this.latency*2) for (let k=Math.ceil(loads.length/2);k<loads.length;k++) loads[k]=Math.max(loads[k],most);
     }
-    // A tile that is wanted sooner takes the place of one under way far off; at speed one on the way takes the place of one beside it,
-    // and the last place in each worker is kept for the way.
+    // A tile that is wanted sooner takes the place of one under way far off; at speed the last place in each worker is kept for the way.
+    // Not more places at speed, and no tile beside the way given up for one on it: on a two-core laptop both only had workers read and
+    // decode sources for tiles they then dropped (drone at 58 m/s: 61-64 tiles given up, 8-9 of 20 late within 150 m; without: 2-4, 2-3).
     const fast=sideWait(Math.hypot(player.vx,player.vz))>0,way=fast?open.find(t=>t.way):null;
-    // A tile on the way spends most of its time waiting for sources: at speed two more of them wait beside the work in hand.
-    const wide=fast?most+2:most;
-    if (open.length && loads.every(n=>n>=(way?wide:most))) {
-      const worst=worstJob(this.pending.values(),player,(way ?? open[0]).eta,12,Boolean(way));
+    const wide=most;
+    if (open.length && loads.every(n=>n>=most)) {
+      const worst=worstJob(this.pending.values(),player,(way ?? open[0]).eta,12,false);
       if (worst) {this.cancel(worst);loads[worst.worker]--;}
     }
     for (const next of open) {

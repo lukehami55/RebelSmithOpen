@@ -145,7 +145,12 @@ export function splitCrowns(layers,mask,{minRadius=1,typical=4,bright=0}={}) {
     if (!mask[k] || inside[k]<minRadius*.55) continue;
     // Isolated crowns need one seed; closed canopy is split at its usual spacing.
     const window=clamp(inside[k]*.7,1.5,typical*.75),r=Math.ceil(window/step);
+    // The nearest first (always inside the window): most cells have a higher neighbour.
     let top=true;
+    for (let b=-1;b<=1 && top;b++) for (let a=-1;a<=1;a++) {
+      const q=k+b*width+a;
+      if (relief[q]>relief[k] || (relief[q]===relief[k] && q<k)) {top=false;break;}
+    }
     for (let b=-r;b<=r && top;b++) for (let a=-r;a<=r;a++) {
       if (a*a+b*b>r*r) continue;
       const y=j+b,x=i+a;
@@ -159,13 +164,14 @@ export function splitCrowns(layers,mask,{minRadius=1,typical=4,bright=0}={}) {
   seeds.forEach((k,s)=>{label[k]=s;heap.push(k,relief[k]);});
   while (heap.length) {
     const k=heap.pop(),s=label[k],home=seeds[s],hx=home%width,hy=(home-hx)/width,i=k%width,j=(k-i)/width;
-    for (const q of [i?k-1:-1,i<width-1?k+1:-1,j?k-width:-1,j<height-1?k+width:-1]) {
-      if (q<0 || !mask[q] || label[q]>=0) continue;
+    const take=q=>{
+      if (q<0 || !mask[q] || label[q]>=0) return;
       const x=q%width,y=(q-x)/width,far=Math.hypot(x-hx,y-hy)*step;
-      if (far>typical*2.6) continue;
+      if (far>typical*2.6) return;
       label[q]=s;
       heap.push(q,relief[q]-far*.12);
-    }
+    };
+    take(i?k-1:-1);take(i<width-1?k+1:-1);take(j?k-width:-1);take(j<height-1?k+width:-1);
   }
   absorbSlivers(label,seeds.length,width,height,1.5/step);
   const acc=seeds.map(()=>({n:0,x:0,z:0,veg:0,nir:0,luma:0,r:0,g:0,b:0,w:0,open:0,rim:0,edge:false}));
@@ -176,7 +182,10 @@ export function splitCrowns(layers,mask,{minRadius=1,typical=4,bright=0}={}) {
     a.n++;a.x+=i;a.z+=j;a.veg+=veg[k];a.nir+=nir[k];a.luma+=luma[k];
     a.r+=rgb[k*3]*w;a.g+=rgb[k*3+1]*w;a.b+=rgb[k*3+2]*w;a.w+=w;
     if (!i || !j || i===width-1 || j===height-1) {a.edge=true;continue;}
-    for (const q of [k-1,k+1,k-width,k+width]) if (label[q]!==s) {a.rim++;if (!mask[q]) a.open++;}
+    if (label[k-1]!==s) {a.rim++;if (!mask[k-1]) a.open++;}
+    if (label[k+1]!==s) {a.rim++;if (!mask[k+1]) a.open++;}
+    if (label[k-width]!==s) {a.rim++;if (!mask[k-width]) a.open++;}
+    if (label[k+width]!==s) {a.rim++;if (!mask[k+width]) a.open++;}
   }
   const crowns=[];
   for (const a of acc) {
@@ -195,18 +204,19 @@ export function splitCrowns(layers,mask,{minRadius=1,typical=4,bright=0}={}) {
 function absorbSlivers(label,count,width,height,minCells) {
   const area=new Int32Array(count),limit=Math.PI*minCells*minCells;
   for (const s of label) if (s>=0) area[s]++;
-  const touch=new Map();
+  const touch=new Map(),meet=(a,b)=>{
+    let m=touch.get(a);
+    if (!m) touch.set(a,m=new Map());
+    m.set(b,(m.get(b) ?? 0)+1);
+  };
   for (let j=1;j<height;j++) for (let i=1;i<width;i++) {
     const k=j*width+i,s=label[k];
     if (s<0) continue;
-    for (const q of [k-1,k-width]) {
-      const t=label[q];
+    for (let e=0;e<2;e++) {
+      const t=label[e?k-width:k-1];
       if (t<0 || t===s) continue;
-      for (const [a,b] of [[s,t],[t,s]]) if (area[a]<limit) {
-        const m=touch.get(a) ?? new Map();
-        m.set(b,(m.get(b) ?? 0)+1);
-        touch.set(a,m);
-      }
+      if (area[s]<limit) meet(s,t);
+      if (area[t]<limit) meet(t,s);
     }
   }
   const into=Int32Array.from({length:count},(_,i)=>i);

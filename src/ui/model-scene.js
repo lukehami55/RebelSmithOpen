@@ -90,7 +90,7 @@ export function createModelScene(canvas,{reduced=false}={}) {
       ${TAIL}}`,{...u,uGone:{value:0}},{side:THREE.DoubleSide,transparent:false});
   let map=null;
   const patches=new Map(),blocks=new Map(),tiles=new Map(),done=new Set(),m4=new THREE.Matrix4();
-  let base=null,clock=0,spin=-.7,start=null,descent=null,size=[1,1,1],fov=60,live=true;
+  let base=null,clock=0,spin=-.7,start=null,descent=null,size=[1,1,1],sized=null,fov=60,live=true;
   const add=(geometry,material,order=0)=>{const mesh=new THREE.Mesh(geometry,material);mesh.frustumCulled=false;mesh.renderOrder=order;scene.add(mesh);return mesh;};
   const lift=(array)=>{for (let i=1;i<array.length;i+=3) array[i]-=base;return array;};
   const filled=(n,v)=>new Float32Array(n).fill(v);
@@ -258,8 +258,8 @@ export function createModelScene(canvas,{reduced=false}={}) {
       camera.lookAt(0,30,0);
     }
     camera.updateProjectionMatrix();camera.updateMatrixWorld();
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(w,h,false);
+    // Setting a canvas's size, even to the same, reallocates its drawing buffers: only when it changed.
+    if (sized!==size) {sized=size;renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);}
     renderer.render(scene,camera);
   }
   return {

@@ -37,6 +37,9 @@ if (vPieceDust>0.) { // plaster dust in drifts, soil and scuffs: two looks at on
 #include <alphatest_fragment>`;
 const START='\npiecePose();\n',PLACE='\nvPieceDust=pieceOn?1.:0.;{vec4 e=pieceData(1),q=pieceData(2);vPieceAt=pieceTurn(q,transformed-piecePivot)+e.xyz;}\nif (pieceOn) transformed=pieceTurn(pieceQ,transformed-piecePivot)+pieceAt;\n';
 
+// The looks' own: a resting piece (uStill) is drawn where its geometry already lies, dust all over, as before.
+const LOOK_START='\nif (uStill<.5) piecePose();else pieceOn=false;\n',LOOK_PLACE='\nif (uStill>.5) {vPieceAt=transformed;vPieceDust=1.;}\nelse {'+PLACE+'}\n';
+
 export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{}}) {
   const uDustMap=noise ?? {value:null},stills=new Map();
   const uClock={value:0},data=new Float32Array(COLS*ROWS*4),texture=new THREE.DataTexture(data,COLS,ROWS,THREE.RGBAFormat,THREE.FloatType),uPieces={value:texture},variants=new Map(),group=new THREE.Group(),handles=new Set(),baking=[];
@@ -48,39 +51,28 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
   const take=n=>{for (const f of free) if (f.count>=n) {const at=f.start;f.start+=n;f.count-=n;return at;}return -1;};
   const give=(start,count)=>{free.push({start,count});free.sort((p,q)=>p.start-q.start);for (let i=free.length-1;i>0;i--) if (free[i-1].start+free[i-1].count===free[i].start) {free[i-1].count+=free[i].count;free.splice(i,1);}};
 
-  function variant(base) {
-    if (variants.has(base)) return variants.get(base);
-    const m=base.clone();
-    m.onBeforeCompile=(shader,r)=>{
-      base.onBeforeCompile?.(shader,r);
-      shader.uniforms.uClock=uClock;shader.uniforms.uPieces=uPieces;shader.uniforms.uDustMap=uDustMap;
-      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+GRIME).replace('#include <alphatest_fragment>',DIRTY).replace('totalEmissiveRadiance+=gEmissive;','totalEmissiveRadiance+=gEmissive*mix(.6,.03,uNight);');
-      // The pose is wanted by whichever comes first, the normal or the position.
-      shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+MOVE).replace('void main() {','void main() {'+START)
-        .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nif (pieceOn) objectNormal=pieceTurn(pieceQ,objectNormal);')
-        .replace('#include <begin_vertex>','#include <begin_vertex>'+PLACE);
-    };
-    const key=base.customProgramCacheKey.bind(base);
+  // Moving and resting pieces share one program (one link before play, not two): uStill skips the pose and lays the dust where the piece lies.
+  const lookOf=still=>(shader,r)=>{
+    shader.uniforms.uClock=uClock;shader.uniforms.uPieces=uPieces;shader.uniforms.uDustMap=uDustMap;shader.uniforms.uStill={value:still};
+    shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+GRIME).replace('#include <alphatest_fragment>',DIRTY).replace('totalEmissiveRadiance+=gEmissive;','totalEmissiveRadiance+=gEmissive*mix(.6,.03,uNight);');
+    // The pose is wanted by whichever comes first, the normal or the position.
+    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+MOVE+'uniform float uStill;').replace('void main() {','void main() {'+LOOK_START)
+      .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nif (pieceOn) objectNormal=pieceTurn(pieceQ,objectNormal);')
+      .replace('#include <begin_vertex>','#include <begin_vertex>'+LOOK_PLACE);
+  };
+  function look(base,still) {
+    const held=still?stills:variants;
+    if (held.has(base)) return held.get(base);
+    const m=base.clone(),key=base.customProgramCacheKey.bind(base),own=lookOf(still?1:0);
+    m.onBeforeCompile=(shader,r)=>{base.onBeforeCompile?.(shader,r);own(shader,r);};
     m.customProgramCacheKey=()=>key()+'|pieces';
     m.side=THREE.DoubleSide;m.polygonOffset=false;
-    variants.set(base,m);
+    held.set(base,m);
     return m;
   }
+  const variant=base=>look(base,false);
   /** The same look for pieces that will not move again: no lookups in the vertex stage. */
-  function still(base) {
-    if (stills.has(base)) return stills.get(base);
-    const m=base.clone(),key=base.customProgramCacheKey.bind(base);
-    m.onBeforeCompile=(shader,r)=>{
-      base.onBeforeCompile?.(shader,r);
-      shader.uniforms.uDustMap=uDustMap;
-      shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vPieceAt;varying float vPieceDust;').replace('#include <begin_vertex>','#include <begin_vertex>\nvPieceAt=transformed;vPieceDust=1.;\n');
-      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+GRIME).replace('#include <alphatest_fragment>',DIRTY).replace('totalEmissiveRadiance+=gEmissive;','totalEmissiveRadiance+=gEmissive*mix(.6,.03,uNight);');
-    };
-    m.customProgramCacheKey=()=>key()+'|still';
-    m.side=THREE.DoubleSide;m.polygonOffset=false;
-    stills.set(base,m);
-    return m;
-  }
+  const still=base=>look(base,true);
   const V=new THREE.Vector3();
   /** Write the place of rest into the geometry itself, a slice a frame, then draw it as any other mesh. */
   function* bake(handle) {

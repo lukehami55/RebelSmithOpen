@@ -39,7 +39,11 @@ export function surveyedLanes(road) {
 }
 
 /** What HPMS says lies in the middle of an undivided street: {kind:'painted'|'raised'|'barrier', width} or null. MEDIAN_TYPE 1 none, 2 painted, 3 curbed, 4-7 barriers. */
-export function medianOf(h) {
+export function medianOf(h,divider) {
+  // The surveyor's divider (OSM) first: a barrier or a kerb down the middle; painted lines are no median.
+  if (/barrier|guard_rail/.test(divider ?? '')) return {kind:'barrier',width:Math.max(.8,Math.min(4,h?.medianWidth ?? .8))};
+  if (/kerb|curb|grass|median/.test(divider ?? '')) return {kind:'raised',width:Math.max(1.2,Math.min(12,h?.medianWidth ?? 1.8))};
+  if (divider) return null;
   if (!h?.median || h.median<2) return null;
   const width=h.medianWidth ?? (h.median===2?1.2:h.median===3?2.4:.8);
   return {kind:h.median===2?'painted':h.median===3?'raised':'barrier',width:Math.max(.6,Math.min(12,width))};

@@ -189,6 +189,11 @@ vec4 vegRead(vec4 f,float az,float row,vec2 dx,vec2 dy,float w) {
 ${LIGHT}`,
       '#include <map_fragment>':`
 vec2 vegDx=dFdx(vA.xy)/vec2(${AZ},${EL}),vegDy=dFdy(vA.xy)/vec2(${AZ},${EL});
+// Over a walk the low leaves are pruned (glsl.js); the trunk stands. With the fade, known before any texel is read: what neither keeps costs nothing more.
+float vegKeep=1.;
+if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) vegKeep=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vTintSeed.w)-.5)*.8);
+if (vFade.x<1. || vFade.y<1.) vegKeep*=vegMelt(vFade.xy,vegBlots(vQuad,vTintSeed.w));
+if (vegKeep<=.12) discard;
 vec4 vw=vec4((1.-vFrames.y)*(1.-vFrames.w),vFrames.y*(1.-vFrames.w),(1.-vFrames.y)*vFrames.w,vFrames.y*vFrames.w);
 // The faintest of the four frames is let go: three at most, and the weights still change smoothly.
 vw=max(vw-min(min(vw.x,vw.y),min(vw.z,vw.w)),0.);
@@ -206,9 +211,7 @@ float vegAlpha=max(vegLeafCover*vegKept,vegTwigs)*vCover;
 // leaves of the model it was baked from are drawn.
 float vegTexels=length(vec2(length(dFdx(vA.xy)),length(dFdy(vA.xy))))*${FRAME.toFixed(1)};
 diffuseColor.a=mix(clamp((vegAlpha-.46)/max(fwidth(vegAlpha),.18)+.5,0.,1.),clamp((vegAlpha-.18)*1.5,0.,1.),smoothstep(.45,1.1,vegTexels));
-// Over a walk the low leaves are pruned (glsl.js); the trunk stands.
-if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) diffuseColor.a*=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vTintSeed.w)-.5)*.8);
-if (vFade.x<1. || vFade.y<1.) diffuseColor.a*=vegMelt(vFade.xy,vegBlots(vQuad,vTintSeed.w));
+diffuseColor.a*=vegKeep;
 if (diffuseColor.a<=.12) discard;
 vw/=max(vegAlpha/vCover,1e-4);
 vec3 vegTexel=ta.rgb*ta.rgb*vw.x+tb.rgb*tb.rgb*vw.y+tc.rgb*tc.rgb*vw.z+td.rgb*td.rgb*vw.w;

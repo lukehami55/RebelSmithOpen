@@ -291,7 +291,6 @@ function resume() {
   shell.play();
   if (free.on) shell.arrival.cut();
   game.setPaused(false);
-  game.destruct.prepare(o=>view.warm(o));
   canvas.focus({preventScroll:true});
   game.grab();
 }

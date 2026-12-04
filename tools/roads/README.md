@@ -1,0 +1,40 @@
+# Road attributes (static, national)
+
+What the game knows of a street beyond its line (lanes, turn lanes, widths, walks, bike lanes, parking, shoulders, medians, traffic,
+crossings, traffic islands) is read from our own files in `public/assets/roads/osm-YYMMDD/`, built offline from two national sources:
+
+| Source | What | Licence |
+|---|---|---|
+| OpenStreetMap, Geofabrik US extract (`us-YYMMDD.osm.pbf`, ~12 GB) | lane-relevant tags of every drivable way (`lanes*`, `turn:lanes*`, `width`, `placement*`, `divider`, `oneway`, `junction`, `maxspeed`, `cycleway*`, `sidewalk*`, `parking*`, `shoulder*`, `busway*`, `bus:lanes*`, `lane_markings`, `bridge`, `layer`, `surface`); crossing / signal / stop / give-way / traffic-calming / kerb / level-crossing nodes with their tags; traffic-island ways and `area:highway` outlines | ODbL 1.0: commercial use allowed with attribution (`public/ATTRIBUTION.txt`); the extracted database is shared under ODbL (this folder is the recipe) |
+| FHWA HPMS 2024, "HPMS Spatial All Sections" (data.transportation.gov `42um-tgh5`) | through lanes, AADT, direction factor, lane width, median type and width, shoulder type and widths, turn-lane codes, peak parking, speed limit, access control, structure | U.S. public domain |
+
+The game joins a street to its OSM way by the way id Overture carries (`sources[].record_id`); HPMS is matched to OSM ways
+here, offline, by geometry (samples every 30 m, within 12 m, or 35 m for a carriageway of a road HPMS draws as one line;
+heading within 25 degrees; functional system compatible with the OSM class). A way that crosses several HPMS sections keeps
+runs (chord ends + section), and the game takes the run nearest the middle of the stretch it reads.
+
+## Files
+
+`manifest.json` (shards present, sizes, dates) and one `7-<x>-<y>.rfx` per web-mercator z7 shard holding 32 x 32 z12 buckets
+(about 6.9 km at 45 N): `'RFX1'`, u32 zoom info, 1024 x (u32 offset, u32 length) row-major, then one gzip'd JSON per bucket.
+The game reads one 256-byte index row and one bucket by HTTP range (`src/data/road-facts.js`, through `data/net.js`, kept).
+A bucket holds every kept way within 30 m of it, so a street reads only the bucket under the middle of its reading stretch.
+Tags Overture already carries (surface, maxspeed, bridge, layer) are used for matching and not shipped; AADT keeps two
+significant digits. Outputs are sorted and gzip'd with mtime 0: the same inputs give the same bytes.
+
+## Rebuild for a new OSM date
+
+```
+python -m venv work/p4-roaddata/venv
+work/p4-roaddata/venv/Scripts/python -m pip install osmium shapely pyproj numpy
+mkdir -p ../roaddata-raw/osm ../roaddata-raw/hpms
+curl -L -o ../roaddata-raw/osm/us.osm.pbf https://download.geofabrik.de/north-america/us-latest.osm.pbf
+python -I tools/roads/hpms_fetch.py ../roaddata-raw/hpms            # ~1.3 GB gz, about an hour (Socrata, per state)
+python -I tools/roads/osm_extract.py ../roaddata-raw/osm/us.osm.pbf ../roaddata-raw/osm/us.pkl   # ~30 GB RAM (sparse_mem_array), ~30 min
+python -I tools/roads/pack.py ../roaddata-raw/osm/us.pkl ../roaddata-raw/hpms public/assets/roads/osm-YYMMDD --osm-date YYYY-MM-DD
+```
+
+Every build goes in a NEW folder (`osm-YYMMDD`, the extract's date): set `VERSION` in `src/data/road-facts.js` to it and delete
+the old folder. Never overwrite a published folder: `data/net.js` keeps byte ranges of these files for good, so old index rows
+would meet new buckets. Delete the raw downloads after (`../roaddata-raw`).
+For a quick look at one place, add `--bbox w,s,e,n` to `pack.py` and run `osm_extract.py` on a state extract.

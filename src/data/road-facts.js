@@ -1,7 +1,7 @@
 // What surveys say of a street beyond its line: lanes, turn lanes, widths, walks, bike lanes, parking, crossings (OpenStreetMap, by way,
 // ODbL like the rest of the map) and traffic, medians, shoulders (FHWA HPMS 2024, public domain, matched to OSM ways offline).
-// Read from our own static files (assets/roads/<version>/, built by tools/roads): one file per z7 shard, read by byte ranges,
-// one z13 bucket at a time. The files never change, so every visit and every worker reads the same facts: nothing arrives late.
+// Read from our own static files (assets/roads/<osm date>/, built by tools/roads): one file per z7 shard, read by byte ranges,
+// one z12 bucket (about 7 km) at a time. The files never change, so every visit and every worker reads the same facts: nothing arrives late.
 // A street takes its facts from one bucket only, its home: the bucket under the middle of the stretch it is read from.
 import {sharedRead} from './requests.js';
 import {latLonToTileXY} from './upstream-geo.js';
@@ -10,7 +10,8 @@ import {Keep} from './keep.js';
 import {netFetch,RANK,tileGeo} from './net.js';
 import {lengthOf,pointAt} from '../core/line.js';
 
-const VERSION='v1',Z=13,SZ=7,SIDE=1<<(Z-SZ);
+// A new build is a new folder: what net.js keeps of a folder is kept for good.
+const VERSION='osm-261203',Z=12,SZ=7,SIDE=1<<(Z-SZ);
 let assets=null;
 /** The app's assets/ directory, as the workers are told it (world/kits.js). */
 export const roadFactsAssets=base=>{assets=base;};
@@ -52,10 +53,10 @@ export function parkingOf(tags) {
   });
 }
 /** One way's OSM tags (raw keys) -> facts. */
-export function osmFacts(t) {
+export function osmFacts(t,road=null) {
   const out={};
   const put=(k,v)=>{if (v!==undefined && v!==null && v!=='') out[k]=v;};
-  const oneway=/^(yes|1|true|-1)$/.test(t.oneway ?? '') || t.junction==='roundabout' || t.highway==='motorway';
+  const oneway=road?Boolean(road.oneway):/^(yes|1|true|-1)$/.test(t.oneway ?? '') || t.junction==='roundabout';
   put('lanes',count(t.lanes));put('fwd',count(t['lanes:forward']));put('back',count(t['lanes:backward']));put('both',count(t['lanes:both_ways']));
   put('width',metres(t.width) ?? metres(t.est_width));put('surface',t.surface);
   const tf=turnsOf(t['turn:lanes:forward'] ?? (oneway?t['turn:lanes']:undefined)),tb=turnsOf(t['turn:lanes:backward']),tc=turnsOf(t['turn:lanes:both_ways']);
@@ -145,7 +146,7 @@ export class RoadFacts {
       return new Set((await r.json()).shards);
     }).catch(error=>{this.list=null;throw error;});
   }
-  /** One z13 bucket: {ways, nodes, islands}; empty where the survey holds nothing (outside the country). Throws when unknown. */
+  /** One z12 bucket: {ways, nodes, islands}; empty where the survey holds nothing (outside the country). Throws when unknown. */
   bucket(x,y,signal) {
     const key=`${x},${y}`;
     if (this.held.has(key)) return this.held.get(key);
@@ -203,7 +204,7 @@ export class RoadFacts {
       const b=await this.bucket(x,y,signal);
       for (const {r,lat,lon} of list) {
         const way=r.osm?b.ways.get(r.osm):null,h=Array.isArray(way?.hpms)?runAt(way.hpms,lat,lon):way?.hpms ?? null;
-        r.facts={...(way?osmFacts(way.tags):{}),tags:way?.tags ?? {},known:{osm:true,hpms:true},hpms:h};
+        r.facts={...(way?osmFacts(way.tags,r):{}),tags:way?.tags ?? {},known:{osm:true,hpms:true},hpms:h};
         if (h) r.aadt=aadtOf(r,h);
       }
     }));

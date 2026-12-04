@@ -164,8 +164,10 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       if (told && edge.length>arm.trim+30) {
         for (const d of edge.length>arm.trim+60?[12,30]:[12]) entering.forEach((r,i)=>{
           if (!told[i]) return;
-          const p=at(arm.trim+d);
-          arrow(paint,[p.x-p.dz*r,p.z+p.dx*r],-p.dx,-p.dz,told[i]);
+          const p=at(arm.trim+d),x=p.x-p.dz*r,z=p.z+p.dx*r;
+          // The whole arrow on the street's own pavement, tail to tip.
+          if (!edge.bridge && [-1.6,0,1.7].some(k=>surfaceAt(x-p.dx*k,z-p.dz*k)!=='road')) return;
+          arrow(paint,[x,z],-p.dx,-p.dz,told[i]);
         });
       } else if (arm.control==='signal' && entering.length>1 && edge.length>arm.trim+40) {
         for (const d of [12,30]) entering.forEach((r,i)=>{
