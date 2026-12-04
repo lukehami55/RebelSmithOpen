@@ -49,12 +49,19 @@ export function claddingOf(g,era,built) {
   MATERIALS.forEach((m,i)=>w.set(CLAD_OF[m],(w.get(CLAD_OF[m]) ?? 0)+shares[i]));
   return [...w].filter(q=>q[1]>.004);
 }
-// How the fashion in siding colours moved: weights over WALLS.siding by the decade a house was built, and how often a deep colour is chosen.
+// What a house of each age wears now: [built before, weights over WALLS.siding, share in a deep colour, weights over WALLS.sidingDeep,
+// share of lakeside lap homes in stained wood]. Before 1920 the period palettes are deep (Queen Anne and Craftsman greens, reds,
+// blues, browns), 1920-45 Colonial Revival whites and creams beside them; 1946-64 pastels; 1965-89 earth tones and stained cedar;
+// 1990-2004 beiges; since 2005 off-white, white, light brown, light grey and medium blue lead (Harris Poll for Alside, 2023 and 2025:
+// 18, 16, 13, 11, 8 percent), with charcoal and navy for the rest. Sources: municipal historic-district paint guides (Long Beach,
+// Newport KY, Exeter NH) and the survey above; checked by eye against open street photos, nothing from them enters the game.
 const ERA_SIDING=[
-  [1950,[9,8,10,5,8,7,4,3,3,4,6,5,3,3,2,1],.08],
-  [1980,[6,6,8,5,9,10,7,3,4,8,5,4,4,6,2,2],.14],
-  [2005,[5,7,10,8,12,10,9,4,6,6,3,3,3,3,2,1],.08],
-  [9999,[9,6,4,6,5,4,9,9,10,4,3,6,8,3,6,6],.16]];
+  [1920,[12,8,9,4,4,3,3,4,3,2,3,3,2,2,2,1],.52,[1,1,1,.5,1,1,.5,3,2.5,1.5,2,.6,1.5,1.5,.6],.15],
+  [1946,[12,8,9,5,5,4,3,4,3,3,3,3,2,2,2,1],.36,[1,1,1,.5,1,1.5,.5,2.5,2,1,2,.6,1,1.5,.6],.2],
+  [1965,[9,8,10,5,8,7,4,3,3,4,6,5,3,3,2,1],.14,[.5,.5,1,.5,.5,2,1,1,1.5,.5,.3,1,1.5,2,.5],.3],
+  [1990,[5,5,8,5,9,10,6,3,4,9,5,3,4,7,2,2],.26,[.5,1.5,3,1.5,.5,1,2,1,.5,.5,.3,2.5,.5,.5,2.5],.55],
+  [2005,[5,7,10,8,12,10,9,4,6,6,3,3,3,3,2,1],.08,[1.5,.5,1,2,1,1,1.5,.5,.5,.2,.5,.5,.2,1,.5],.3],
+  [9999,[9,10,6,4,4,5,7,8,7,8,3,6,6,4,4,3],.2,[2,1,1,1,2,1,1,.5,1.5,.2,2.5,.5,.2,1.5,.5],.2]];
 export const eraSiding=year=>ERA_SIDING.find(q=>(year ?? 1975)<q[0]);
 const several=(random,n,from)=>{
   const left=from.map((_,i)=>i),out=[];
@@ -107,15 +114,20 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
 
 /** Finishes of one house. `random` must be its finish stream: nothing else may draw from it. */
 export function houseStyle(district,model,random,{storeys=1,roofSeen=null,mapped=null,painted=null,shore=false}={}) {
-  const g=district.group,m=shore && model.clad==='lap' && !model.wood && (model.tone*.37+(district.year ?? 1975)*.013)%1<.3?{...model,wood:true}:model,main=mapped?.clad ?? m.clad,i=m.tone;
+  const g=district.group,fashion=eraSiding(district.year),warm=roofSeen?warmth(roofSeen):0,own=random(),tint=random();
+  // Lake homes were built one at a time, and old homes have been repainted one at a time: each decides for itself. Stained wood
+  // is the lake country's habit (most of all 1965-89), under a brown roof more than under a grey one.
+  const alone=shore || (district.year ?? 1975)<1946,woodOdds=fashion[4]*Math.max(.4,1+warm)*(g==='midwest' || g==='northwest'?1:.5);
+  const base=alone?{...model,deep:own<fashion[2]}:model;
+  const m=shore && base.clad==='lap' && !base.wood && tint<woodOdds?{...base,wood:true,deep:false}:base,main=mapped?.clad ?? m.clad,i=m.tone;
   // What is on the roof goes with what is on the walls.
-  const w=roofSeen?sidingWeights(warmth(roofSeen)):sidingWeights(0),lean=random(),order=district.siding.slice().sort((a,b)=>w[b]-w[a] || a-b);
+  const w=sidingWeights(warm),lean=random(),order=district.siding.slice().sort((a,b)=>w[b]-w[a] || a-b);
   const siding=k=>k>=2?WALLS.siding[district.siding[(k+i)%district.siding.length]]:WALLS.siding[weightedAt(order.map(q=>[q,w[q]]),(lean+k*.37+i*.13)%1)];
   const brick=k=>g==='texas' && k%2?WALLS.brickTan[(k+i)%WALLS.brickTan.length]:WALLS.brick[district.brick[(k+i)%district.brick.length]];
   const stuccos=g==='florida'?WALLS.stuccoLight:district.adobe?WALLS.adobe:WALLS.stucco;
   const shift=Math.floor(random()*3);
   const plain=main==='brick'?brick(shift):main==='stucco' || main==='block'?stuccos[district.stucco[(shift+i)%district.stucco.length]]:
-    m.wood && !mapped?.clad?stain(w,lean):m.deep?WALLS.sidingDeep[(i+shift)%WALLS.sidingDeep.length]:siding(shift);
+    m.wood && !mapped?.clad?stain(w,lean):m.deep?WALLS.sidingDeep[weightedAt(fashion[3].map((v,k)=>[k,v*Math.max(.25,1+warmth(WALLS.sidingDeep[k])*warm)]),(lean+i*.29+shift*.17)%1)]:siding(shift);
   const wall=mapped?.colour?nearest(main==='brick'?[...WALLS.brick,...WALLS.brickTan]:main==='stucco' || main==='block'?[...WALLS.stucco,...WALLS.stuccoLight]:main==='stone'?WALLS.stone:[...WALLS.siding,...WALLS.sidingDeep],mapped.colour):plain;
   const stone=WALLS.stone[(i+shift)%WALLS.stone.length];
   const wainscot=m.wainscot?{code:WALL[m.wainscot],colour:m.wainscot==='brick'?brick(shift+1):stone,height:storeys===1.5?1.24:m.high?2.62:.95}:null;

@@ -58,6 +58,7 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
     enter('start');
     arrival.cut();pause.close();
     sheet.hidden=false;
+    mapNote.hidden=false;
     if (!chosen) mapNote.textContent='Click the map to drop a pin, then launch there.';
     finder=createFinder({action:btn('Launch',{type:'submit',className:'primary'}),near:()=>{const c=map?.centre();return c && c.zoom>5?c:null;},onGo:onOpen,
       onClear() {chosen=null;},
@@ -86,6 +87,8 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
       if (mode==='loading' && arrival.place===place) return;
       remember(place);
       enter('loading');
+      // The launch screen's words go at once: only its picture stays under the arrival as that comes in.
+      mapNote.hidden=true;
       finder?.stop();
       chosen=null;
       arrival.begin(place,options);

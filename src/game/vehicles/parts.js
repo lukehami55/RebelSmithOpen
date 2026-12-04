@@ -1,5 +1,6 @@
 // What stands on a vehicle's shell: mirrors, wipers, handles, rails, plates, light bars, boxes, frames. Pure; no three.
 import {M,LIGHT} from './shell.js';
+import {formOf} from './specs.js';
 
 const lamp=(S,x0,y0,z0,x1,y1,z1,m,light)=>S.box(x0,y0,z0,x1,y1,z1,m,light);
 /** A bar along a path of points on a surface, wide across x or z, t thick. */
@@ -164,27 +165,61 @@ function rearLamps(S,x,y,z0,detail) {
   }
 }
 
-/** Behind a tractor's cab: rails, fifth wheel, tanks, fenders, stacks. */
-export function frames(S,spec,detail) {
-  const near=detail==='near',low=detail==='low',e=spec.end,ax=spec.axles[1],R=spec.radius;
-  for (const s of [1,-1]) S.box(s*.43-.05,.72,e,s*.43+.05,.98,spec.rear+.3,M.under);
-  S.box(-.48,.75,e,.48,.9,e+.08,M.black);
-  if (!low) {
-    S.box(-.42,.98,spec.hitch-.42,.42,1.12,spec.hitch+.35,M.dark); // fifth wheel
-    for (const s of [1,-1]) {
-      S.box(s>0?.62:-1.18,.55,.0,s>0?1.18:-.62,1.1,1.45,M.chrome); // tank
-      S.box(s>0?.62:-1.2,1.1,-.05,s>0?1.2:-.62,1.14,1.5,M.dark);
-      for (const z of [ax+.65,ax-.65]) { // quarter fenders
-        const x0=s>0?.72:-1.24,x1=s>0?1.24:-.72,r=R+.07;
-        for (let k=0;k<(near?6:3);k++) {const n=near?6:3,A=Math.PI*(.12+.76*k/n),B=Math.PI*(.12+.76*(k+1)/n);const q=[[x0,R+Math.sin(A)*r,z+Math.cos(A)*r],[x1,R+Math.sin(A)*r,z+Math.cos(A)*r],[x1,R+Math.sin(B)*r,z+Math.cos(B)*r],[x0,R+Math.sin(B)*r,z+Math.cos(B)*r]];out(S,q,M.black,[[(x0+x1)/2,R,z]]);out(S,q,M.black,[[(x0+x1)/2,R*3,z+Math.cos((A+B)/2)*r*3]]);}
-      }
-      S.box(s*1.02-.07,1.1,spec.rear-.2,s*1.02+.07,3.7,spec.rear-.06,M.chrome); // stacks
-    }
-    S.box(-1.15,.5,e-.01,1.15,.62,e+.03,M.black);
+/** A cylinder along z: n sides, capped. */
+function tube(S,cx,cy,z0,z1,r,m,n=12) {
+  const ring=z=>Array.from({length:n+1},(_,k)=>{const a=k/n*Math.PI*2;return [cx+Math.cos(a)*r,cy+Math.sin(a)*r,z];});
+  const start=S.grid([ring(z0),ring(z1)],m);
+  S.smooth(start,S.count,.6);
+  for (const [z,d] of [[z0,-1],[z1,1]]) {const pts=ring(z).slice(0,n);S.face(d>0?pts:pts.toReversed(),m);}
+}
+/** A sheet bent round a wheel, both faces, from angle a0 to a1 (0 = straight ahead), x0..x1 across. */
+function arch(S,x0,x1,z,y,r,a0,a1,n,m) {
+  for (let k=0;k<n;k++) {
+    const A=a0+(a1-a0)*k/n,B=a0+(a1-a0)*(k+1)/n,q=[[x0,y+Math.sin(A)*r,z+Math.cos(A)*r],[x1,y+Math.sin(A)*r,z+Math.cos(A)*r],[x1,y+Math.sin(B)*r,z+Math.cos(B)*r],[x0,y+Math.sin(B)*r,z+Math.cos(B)*r]];
+    out(S,q,m,[[(x0+x1)/2,y,z]]);out(S,q,m,[[(x0+x1)/2,y+Math.sin((A+B)/2)*r*3,z+Math.cos((A+B)/2)*r*3]]);
   }
-  S.box(-1.15,.42,3.5,1.15,.8,spec.front+.06,M.chrome);
-  rearLamps(S,1.05,.84,e,detail);
-  if (near) for (let k=-2;k<=2;k++) S.box(k*.42-.05,3.86,.62,k*.42+.05,3.93,.72,M.amber,LIGHT.marker);
+}
+
+/** Under and behind a tractor's cab: rails, fifth wheel, tanks, steps, fenders, flaps, stacks; a classic's own front fenders and lamps. */
+export function frames(S,spec,detail) {
+  const near=detail==='near',low=detail==='low',e=spec.end,ax=spec.axles[1],R=spec.radius,form=formOf(spec),n=near?8:4;
+  for (const s of [1,-1]) S.box(s*.43-.05,.72,e+.05,s*.43+.05,.98,spec.axles[0]-.7,M.under);
+  S.box(-.6,.62,e+.05,.6,.92,e+.15,M.black);
+  const stack=Math.max(form.top(spec.rear)+.35,3.7); // exhaust stacks, at every tier: they are the rig's tallest
+  for (const s of [1,-1]) S.box(s*1.08-.08,1.0,spec.rear-.26,s*1.08+.08,stack,spec.rear-.1,M.chrome);
+  if (!low) {
+    // Fifth wheel: a plate on two brackets, open at the back for the kingpin.
+    S.box(-.45,1.04,spec.hitch-.38,.45,1.12,spec.hitch+.42,M.dark);
+    S.box(-.12,1.041,spec.hitch-.4,.12,1.121,spec.hitch-.05,M.under);
+    for (const s of [1,-1]) S.box(s*.36-.05,.96,spec.hitch-.3,s*.36+.05,1.05,spec.hitch+.3,M.black);
+    for (const s of [1,-1]) {
+      tube(S,s*.9,.8,.02,1.38,.3,M.chrome,near?16:8); // fuel tank
+      if (near) for (const z of [.25,1.15]) tube(S,s*.9,.8,z,z+.06,.312,M.black,16);
+      for (const y of [.55,.86]) S.box(s>0?.95:-1.22,y-.03,1.5,s>0?1.22:-.95,y+.03,1.86,M.alloy); // steps
+      S.box(s>0?.9:-1.0,.5,1.48,s>0?1.0:-.9,1.12,1.52,M.black);
+      for (const z of [ax+.65,ax-.65]) arch(S,s>0?.72:-1.24,s>0?1.24:-.72,z,R,R+.07,Math.PI*.12,Math.PI*.88,near?6:3,M.black); // quarter fenders
+      S.face(s>0?[[.74,.22,e+.12],[1.22,.22,e+.12],[1.22,.98,e+.12],[.74,.98,e+.12]]:[[-.74,.22,e+.12],[-.74,.98,e+.12],[-1.22,.98,e+.12],[-1.22,.22,e+.12]],M.rubber); // mud flaps
+      S.face(s>0?[[.74,.22,e+.12],[.74,.98,e+.12],[1.22,.98,e+.12],[1.22,.22,e+.12]]:[[-.74,.22,e+.12],[-1.22,.22,e+.12],[-1.22,.98,e+.12],[-.74,.98,e+.12]],M.rubber);
+      S.box(s>0?.74:-1.22,.95,e+.1,s>0?1.22:-.74,1.0,e+.25,M.dark);
+      if (near) S.box(s*1.08-.09,stack-.04,spec.rear-.27,s*1.08+.09,stack,spec.rear-.09,M.dark);
+    }
+    if (spec.classic) for (const s of [1,-1]) { // fenders that stand clear of the hood, a lamp on each
+      const a=spec.axles[0],x0=s>0?spec.hood[1]-.03:-1.25,x1=s>0?1.25:-spec.hood[1]+.03;
+      arch(S,x0,x1,a,R,R+.13,Math.PI*.04,Math.PI*.96,n,M.paint);
+      arch(S,x0,x1,a,R,R+.19,Math.PI*.04,Math.PI*.96,n,M.paint);
+      for (let k=0;k<n;k++) { // the fender's outer edge
+        const A=Math.PI*(.04+.92*k/n),B=Math.PI*(.04+.92*(k+1)/n),xe=s*1.25,p=(t,r)=>[xe,R+Math.sin(t)*r,a+Math.cos(t)*r];
+        out(S,[p(A,R+.13),p(B,R+.13),p(B,R+.19),p(A,R+.19)],M.paint,[[0,R,a]]);
+      }
+      S.box(s>0?.82:-1.12,1.12,a+.5,s>0?1.12:-.82,1.36,a+.66,M.lamp,LIGHT.head);
+      S.box(s>0?.86:-1.08,1.15,a+.4,s>0?1.08:-.86,1.33,a+.5,M.chrome);
+      S.box(s>0?1.05:-1.15,1.0,a+.42,s>0?1.15:-1.05,1.06,a+.52,M.amber,s>0?LIGHT.left:LIGHT.right);
+    }
+    if (spec.classic) S.box(-1.12,form.top(1.6)-.05,1.58,1.12,form.top(1.6)+.01,1.86,M.paint); // sun visor
+    S.box(-1.15,.42,spec.front-.3,1.15,.86,spec.front+.07,M.chrome); // bumper
+  } else S.box(-1.15,.42,spec.front-.3,1.15,.86,spec.front+.07,M.chrome);
+  rearLamps(S,1.05,.84,e+.15,detail);
+  if (near) {const z=spec.classic?1.7:.55,y=form.top(z)+(spec.classic?.02:-.02);for (let k=-2;k<=2;k++) S.box(k*.3-.04,y,z-.05,k*.3+.04,y+.06,z+.05,M.amber,LIGHT.marker);}
 }
 
 export function trailerBody(S,spec,detail) {

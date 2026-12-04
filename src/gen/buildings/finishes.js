@@ -86,6 +86,14 @@ export function finishOf(p) {
       const painted=p.tint?.share>(p.tint?.cool?.22:.4)?paintOf(p.tint):null;
       finish={painted,code,colour:code===WALL.brick?brickColour(random):p.district.adobe?adobeColour(random):south && code===WALL.stucco?stuccoColour(random):commercialWall(random),trim:mix(stoneColour(random),[.6,.58,.53],.5),roof:flatRoof(p,random),
         church:/cathedral|basilica/.test(`${p.b.kind} ${p.b.name ?? ''}`.toLowerCase())?{code:WALL.stone,colour:pick(random,WALLS.ashlar)}:p.district.adobe?{code:WALL.stucco,colour:adobeColour(random)}:south && white<.7?{code:WALL.stucco,colour:stuccoColour(random)}:white<(p.f.area>650?.72:.45)?{code:WALL.brick,colour:brickColour(random)}:white<.86 && p.f.area<700?{code:WALL.lap,colour:WALLS.siding[0]}:{code:WALL.stone,colour:pick(random,WALLS.ashlar)}};
+      // A wall colour the map states: the nearest of its material's entries, for the church as for the hall.
+      const stated=mappedWall(p.b);
+      if (stated?.colour && kind==='church') {
+        const code=stated.clad==='stone'?WALL.stone:stated.clad==='lap'?WALL.lap:stated.clad==='brick'?WALL.brick:null;
+        const entries=code===WALL.stone?WALLS.ashlar:code===WALL.lap?WALLS.siding:code===WALL.brick?[...WALLS.brick,...WALLS.brickTan]:[...WALLS.brick,...WALLS.brickTan,...WALLS.ashlar,WALLS.siding[0]];
+        const colour=nearest(entries,stated.colour);
+        finish.church={code:code ?? (WALLS.ashlar.includes(colour)?WALL.stone:colour===WALLS.siding[0]?WALL.lap:WALL.brick),colour};
+      }
       break;
     }
     case 'parking': finish={colour:random()<.25?brickColour(random):pick(random,WALLS.concrete),roof:{colour:ROOFS.gravel[0],code:ROOF.membrane}};break;
@@ -97,7 +105,7 @@ export function finishOf(p) {
     case 'canopy': finish={roof:{colour:p.fuel?ROOFS.membrane[1]:ROOFS.gravel[1],code:p.fuel?ROOF.membrane:ROOF.seam},band:pick(random,ACCENT)};break;
     default: {
       // Rows are built together: one brick, one cornice.
-      const row=kind==='rowhouse',together=rng(hashPoint(Math.floor(p.f.x/60),Math.floor(p.f.z/60),17)),rowBrick=brickColour(together),rowTrim=together()<.5;
+      const row=kind==='rowhouse',together=rng(hashPoint(Math.floor(p.f.fix[0]/60),Math.floor(p.f.fix[1]/60),17)),rowBrick=brickColour(together),rowTrim=together()<.5;
       const flatHouse=p.flat && !row && kind!=='tripledecker',brick=row && random()<(p.f.region?.lat>37.5 && p.f.region.lat<41 && p.f.region.biome==='northeast'?.95:['florida','desert','california','northwest'].includes(g)?.15:.75);
       const sunny=['desert','california','florida'].includes(g),code=(flatHouse || row && p.district.adobe) && sunny?WALL.stucco:brick?WALL.brick:style.code;
       const colour=flatHouse && sunny && style.code!==WALL.stucco?stuccoColour(random):brick?(random()<.8?rowBrick:style.code===WALL.brick?style.wall:brickColour(random)):style.wall;

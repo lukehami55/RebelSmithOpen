@@ -79,9 +79,12 @@ export function makeField(tile,pitch,sport,frame,seen,extra={}) {
 export function readFields(tile,pitch) {
   const tags=sportsOf(pitch.sport),named=tags.map(t=>FIELD[t]).filter(Boolean),f=rectFrame(pitch.outer);
   const vague=!tags.length || tags.includes('multi') || tags.includes('team_sports');
-  const sport=named[0] ?? (vague && f.hu>12 && f.hv>7.5?guessField(tile,pitch,f):null);
+  let sport=named[0] ?? (vague && f.hu>12 && f.hv>7.5?guessField(tile,pitch,f):null);
   if (!sport || f.hu<8 || f.hv<5) return [];
-  const second=named.find(s=>s!==sport) ?? null;
+  // A stadium mapped for soccer whose turf shows yard lines is a gridiron that soccer is also played on.
+  // (Its outline may hold the track round it too.)
+  if (sport==='soccer' && !named.includes('football') && f.hu*2>=95 && f.hu*2<=185 && f.hv*2>=45 && tile.imagery && yardLines(tile,f)) sport='football';
+  const second=named.find(s=>s!==sport) ?? (sport==='football' && named[0]==='soccer'?'soccer':null);
   if (sport==='cricket') return [makeField(tile,pitch,sport,f,false)];
   if (sport==='football') {
     const k=Math.min(1,(f.hu*2+3)/109.73,(f.hv*2+3)/48.77);

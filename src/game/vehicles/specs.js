@@ -12,10 +12,11 @@ export const SPECS={
     top:[[-2.49,.78],[-2.46,.95],[-2.38,1.03],[-2.2,1.065],[-1.96,1.075],[-1.0,1.37],[-.7,1.425],[-.2,1.45],[.15,1.437],[.4,1.395],[1.26,1.0],[1.36,.975],[1.75,.93],[2.1,.865],[2.27,.8],[2.34,.72],[2.37,.6]],
     belt:[[-2.49,.8],[-2.0,.985],[-1.2,.975],[0,.945],[1.2,.925],[2.0,.84],[2.37,.6]],
     screen:[1.22,.42],back:[-1.02,-1.9],panes:[[-1.3,-.16],[-.07,.98]],rearCut:.1,light:[.62,.72],tail:[.8,.93],glass:[1.22,.42,-.95,-1.9]}),
-  hatch:D({length:4.24,width:1.78,height:1.49,front:2.16,rear:-2.08,axles:[1.31,-1.31],radius:.325,track:1.54,mass:1290,wheel:'multi',grille:'mesh',
-    top:[[-2.08,.84],[-2.05,.98],[-1.98,1.06],[-1.64,1.37],[-1.5,1.435],[-1.1,1.475],[-.4,1.49],[.15,1.475],[.42,1.43],[1.2,1.0],[1.3,.975],[1.6,.935],[1.88,.87],[2.05,.8],[2.12,.72],[2.16,.6]],
-    belt:[[-2.08,.84],[-1.8,1.02],[-.8,.985],[.2,.95],[1.2,.925],[1.8,.84],[2.16,.6]],
-    screen:[1.16,.45],back:[-1.6,-1.95],panes:[[-1.5,-.98],[-.9,-.1],[-.01,.93]],rearCut:.2,light:[.63,.75],tail:[.78,.97],glass:[1.16,.45,-1.5,-1.95]}),
+  // A two-box hatchback: short tail, roof falling to a raked hatch, thick rear pillar with a small quarter light.
+  hatch:D({length:4.15,width:1.78,height:1.45,front:2.1,rear:-2.05,axles:[1.3,-1.32],radius:.325,track:1.54,mass:1290,wheel:'multi',grille:'mesh',
+    top:[[-2.05,.88],[-2.03,1.02],[-1.95,1.1],[-1.62,1.34],[-1.42,1.41],[-1.0,1.44],[-.4,1.45],[.1,1.44],[.38,1.4],[1.12,.98],[1.22,.95],[1.55,.91],[1.85,.85],[2.0,.78],[2.07,.7],[2.1,.58]],
+    belt:[[-2.05,.9],[-1.75,1.04],[-1.2,1.02],[-.6,.97],[.2,.94],[1.15,.92],[1.8,.84],[2.1,.58]],
+    screen:[1.1,.4],back:[-1.58,-1.95],panes:[[-1.46,-1.14],[-1.02,-.1],[-.01,.9]],rearCut:.26,light:[.62,.74],tail:[.82,1.04],glass:[1.1,.4,-1.5,-1.95]}),
   suv:D({length:4.66,width:1.87,height:1.7,front:2.3,rear:-2.36,axles:[1.36,-1.36],radius:.362,track:1.6,mass:1720,wheel:'five',clear:.23,cladding:.07,roofRails:true,sill:.16,
     top:[[-2.36,.95],[-2.34,1.1],[-2.28,1.2],[-1.98,1.56],[-1.82,1.635],[-1.3,1.685],[-.5,1.7],[.2,1.685],[.46,1.64],[1.24,1.12],[1.34,1.09],[1.7,1.05],[2.0,.99],[2.18,.92],[2.26,.83],[2.3,.7]],
     belt:[[-2.36,.94],[-2.1,1.13],[-.8,1.09],[.2,1.065],[1.2,1.045],[1.9,.95],[2.3,.7]],
@@ -51,13 +52,19 @@ export const SPECS={
   bus:D({length:11.6,width:2.55,height:3.05,front:5.75,rear:-5.85,axles:[2.95,-2.95],radius:.48,track:2.1,mass:12500,wheel:'steel',clear:.34,tumble:.965,beltIn:.995,taper:[.06,.35,.05,.35],bow:.14,edge:.14,crown:.05,grille:'none',doors:0,livery:'bus',fixedPaint:[.72,.73,.74],bus:true,
     top:[[-5.85,2.7],[-5.82,2.88],[-5.7,3.0],[-5.3,3.05],[5.2,3.05],[5.5,3.02],[5.62,2.94],[5.72,1.45],[5.75,.8]],
     belt:[[-5.85,1.35],[5.7,1.35],[5.75,.8]],
-    screen:[5.72,5.6],back:null,panes:[[-5.3,-4.02],[-3.92,-2.64],[-2.54,-1.26],[-1.16,.12],[.22,1.5],[1.6,2.88],[4.95,5.5]],rearCut:0,light:[.72,.9],tail:[1.0,1.5],glass:[5.7,5.4,-5.4,-5.6]}),
-  semi:D({length:7.0,width:2.45,height:3.9,front:3.75,rear:-.15,axles:[2.55,-2.2],radius:.51,track:2.05,mass:8600,wheel:'six',clear:.42,tractor:true,tumble:.94,beltIn:.985,taper:[.2,.95,0,.1],edge:.14,crown:.06,bow:.16,grille:'chrome',doors:1,hitch:-2.0,
-    top:[[-.15,3.75],[-.12,3.85],[.1,3.92],[.5,3.9],[.95,3.55],[1.3,3.02],[1.42,2.9],[2.02,2.02],[2.12,1.97],[2.8,1.86],[3.3,1.72],[3.6,1.5],[3.71,1.3],[3.75,1.0]],
-    belt:[[-.15,1.95],[1.4,1.92],[2.2,1.82],[3.1,1.6],[3.75,1.0]],
-    screen:[1.98,1.44],back:null,panes:[[.82,1.72]],rearCut:0,light:[1.0,1.22],tail:[.7,.9],glass:[2.0,1.5,.2,.1],end:-3.15}),
+    screen:[5.72,5.6],back:null,panes:[[-5.3,-4.02],[-3.92,-2.64],[-2.54,-1.26],[-1.16,-.66],[.3,1.5],[1.6,2.88],[4.95,5.5]],rearDoor:[-.56,.2],rearCut:0,light:[.72,.9],tail:[1.0,1.5],glass:[5.7,5.4,-5.4,-5.6]}),
+  // A modern aero tractor: sloped hood with the fenders in it, raked glass, a roof fairing over the sleeper.
+  semi:D({length:7.0,width:2.5,height:3.78,front:3.85,rear:-.15,axles:[2.55,-2.2],radius:.51,track:2.05,mass:8600,wheel:'six',clear:.42,tractor:true,sleeper:[-.05,.75],tumble:.9,beltIn:.985,taper:[.15,1.9,0,.08],edge:.16,crown:.07,bow:.22,grille:'chrome',doors:1,hitch:-2.0,
+    top:[[-.15,3.55],[-.12,3.66],[0,3.73],[.45,3.78],[.95,3.62],[1.2,3.3],[1.4,3.1],[1.58,3.04],[1.68,2.98],[2.12,2.16],[2.24,2.1],[2.9,2.0],[3.4,1.88],[3.66,1.68],[3.8,1.4],[3.85,1.05]],
+    belt:[[-.15,2.02],[1.3,2.02],[2.1,2.0],[2.9,1.88],[3.5,1.6],[3.85,1.05]],
+    screen:[2.1,1.72],back:null,panes:[[1.34,2.02]],rearCut:0,light:[1.12,1.36],tail:[.7,.9],glass:[2.1,1.72,.2,.1],end:-3.5,cabFoot:[[-.15,1.13],[1.88,1.13],[1.98,.62],[3.85,.62]]}),
   trailer:D({length:13.6,width:2.58,height:4.1,front:8.1,rear:-5.5,axles:[.65,-.65],radius:.5,track:2.05,mass:11000,wheel:'steel',clear:1.1,trailer:true,kingpin:7.0,fixedPaint:[.78,.79,.8],light:[1,1.1],tail:[.95,1.15],
     top:[[-5.5,4.1],[8.1,4.1]],belt:[[-5.5,1.2],[8.1,1.2]],screen:[0,0],back:null,panes:[],glass:[0,0,0,0]}),
+  // A classic long-hood conventional: square hood between separate fenders, upright glass, a raised flat-top sleeper.
+  rig:D({length:7.4,width:2.45,height:3.5,front:4.05,rear:-.15,axles:[2.7,-2.2],radius:.51,track:2.05,mass:8900,wheel:'six',clear:.45,tractor:true,classic:true,sleeper:[-.05,.6],hood:[1.86,.66],tumble:.975,beltIn:.99,taper:[.02,.3,0,.05],edge:.08,crown:.025,bow:.03,grille:'chrome',doors:1,hitch:-2.0,
+    top:[[-.15,3.42],[-.12,3.49],[0,3.5],[.62,3.5],[.7,3.42],[.76,3.12],[.84,3.07],[1.5,3.07],[1.58,3.04],[1.7,2.32],[1.8,2.24],[3.86,2.16],[3.98,2.1],[4.03,2.0],[4.05,1.86]],
+    belt:[[-.15,2.12],[1.6,2.12],[1.8,2.06],[3.9,2.02],[4.05,1.84]],
+    screen:[1.72,1.6],back:null,panes:[[.92,1.62]],rearCut:0,light:[1.2,1.42],tail:[.7,.9],glass:[1.72,1.6,.2,.1],end:-3.5,cabFoot:[[-.15,1.16],[1.82,1.16],[1.9,.66],[4.05,.66]]}),
 };
 /** Order is what parked packets count by: append only. */
 export const TYPES=Object.keys(SPECS);
@@ -81,7 +88,10 @@ export function formOf(spec) {
   const half=spec.width/2,{front,rear,clear}=spec,[kf,rf,kr,rr]=spec.taper;
   const ends=z=>{
     const df=front-z,dr=z-rear,e=(d,r,k)=>d<r?k*Math.pow(1-Math.max(0,d)/r,2.5):0,round=d=>d<.07?.05*(1-Math.sqrt(Math.max(0,1-(1-Math.max(0,d)/.07)**2))):0;
-    return {w:half*(1-e(df,rf,kf)-e(dr,rr,kr))-round(df)-round(dr),lift:round(df)+round(dr)+e(df,.55,.1)+e(dr,.5,.09)};
+    let w=half*(1-e(df,rf,kf)-e(dr,rr,kr))-round(df)-round(dr);
+    // A hood narrower than the cab, stepped in at the cowl (its fenders are parts).
+    if (spec.hood && z>spec.hood[0]) {const t=Math.min(1,(z-spec.hood[0])/.18);w=Math.min(w,w+(spec.hood[1]-w)*t*t*(3-2*t));}
+    return {w,lift:round(df)+round(dr)+e(df,.55,.1)+e(dr,.5,.09)};
   };
   const top=z=>line(spec.top,z),belt=z=>Math.min(line(spec.belt,z),top(z)-.055),H=spec.height;
   /** Half width at a height above the belt. */

@@ -235,7 +235,7 @@ vegIrradiance=vegSky(vegObject);
 #ifdef SEASON_LIVE
 {
   vec3 vegAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition;
-  float vegLie=snowLie(vegAt);
+  float vegLie=snowOpen(vegAt);
   if (vegLie>0.) {
     float vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4;
     float vegSnow=snowCover(vegLie*(vSeason.z<1.?1.:mix(.25,.55,1.-vegLeaf)),snowField(vegAt.xz+vegAt.y*.37,vegPx),vegObject.y,.18);

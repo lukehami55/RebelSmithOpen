@@ -2,7 +2,7 @@
 // can one look through it, and the parts that stand on it. What is painted on it is paint.js. Pure; no three.
 import {Shell,M,LIGHT} from './shell.js';
 import {buildWheel} from './wheel.js';
-import {SPECS,TYPES,DRIVEN,formOf} from './specs.js';
+import {SPECS,TYPES,DRIVEN,formOf,line} from './specs.js';
 import {layoutOf,skinUv} from './skin.js';
 import {fittings,frames,boxBody,trailerBody} from './parts.js';
 
@@ -36,7 +36,7 @@ function shellOf(S,spec,near,low) {
   const axles=spec.axles.filter(a=>a>rear);
   const bowed=(x,z)=>z-spec.bow*(x/half)**2*Math.max(0,1-(front-z)/1.5)+spec.bow*.7*(x/half)**2*Math.max(0,1-(z-rear)/.8);
   const foot=z=>{
-    let y=clear+ends(z).lift;
+    let y=spec.cabFoot?line(spec.cabFoot,z,0):clear+ends(z).lift;
     if (!low) for (const a of axles) {const d=z-a;if (Math.abs(d)<Ra+1e-6) y=Math.max(y,R+Math.sqrt(Math.max(0,Ra*Ra-d*d)));}
     return Math.min(y,belt(z)-.08);
   };

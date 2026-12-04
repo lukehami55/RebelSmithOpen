@@ -138,7 +138,14 @@ export function heightsOf(s,tile) {
 
 const GLASS=rgb('#5b6b72'),FRAME=rgb('#3d4144'),DECK=rgb('#9c978d'),TRUSS=rgb('#6e7478'),METAL=[FINISH.metal,0],CONCRETE=[FINISH.concrete,0];
 /** A skyway as built: its line carried into the walls it joins, deck and roof heights, and where the walls are. */
+const placed=new WeakMap();
 export function placeSkyway(k,tile,plan) {
+  let m=placed.get(tile);
+  if (!m) placed.set(tile,m=new Map());
+  if (!m.has(k)) m.set(k,placeOnce(k,tile,plan));
+  return m.get(k);
+}
+function placeOnce(k,tile,plan) {
   let {floor,least}=heightsOf(k,tile);
   const xs=k.points.map(p=>p[0]),zs=k.points.map(p=>p[1]),box=[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)];
   const fit=fitEnds(k.points,k.width/2,floor,massesNear(plan,tile,box)),room=roofRoom(fit.ends);

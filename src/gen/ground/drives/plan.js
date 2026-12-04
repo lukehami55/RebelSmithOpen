@@ -58,6 +58,9 @@ export function planDrives(tile,edges,outline=null) {
       if (!doors.length && kind!=='townhouse' && hint?.strong && hint.length>7 && hint.length<34 && hint.edge>.35) lay(f,hint,null);
     }
   }
+  for (const d of drives.slice()) if (d.home && d.source==='seen' && d.at) loop(d);
+  shareMouths(drives);
+  for (const d of drives) {d.region=fillet(union(...d.parts,...(d.apron?[d.apron]:[])),1.3);delete d.parts;}
   return tile.drivePlan={drives,hints};
 
   function fromDoor(f,g) {
@@ -120,16 +123,15 @@ export function planDrives(tile,edges,outline=null) {
       if (at) Object.assign(at,{run:at.t*l,ux:(q[0]-p[0])/l,uz:(q[1]-p[1])/l});
     }
     if (outline && !at) return false;
-    let opening=null,mouth={x:end[0]-ux*(half+.6),z:end[1]-uz*(half+.6),dirX:ux,dirZ:uz,width:throat+1.2};
+    let opening=null,apronRegion=null,mouth={x:end[0]-ux*(half+.6),z:end[1]-uz*(half+.6),dirX:ux,dirZ:uz,width:throat+1.2};
     if (at) {
       const [tx,tz]=outline.along(at.x,at.z,at.tx,at.tz),wing=hit.edge.service==='driveway' || isMinor(hit.edge)?.6:1.15;
       const apron=apronAt({x:at.x,z:at.z,ux:at.ux,uz:at.uz,tx,tz,width:throat,wing,depth:Math.min(1.9,Math.max(.6,at.run*.6))});
-      parts.push(clip.polygonRegion([{outer:apron.ring}]));
+      apronRegion=clip.polygonRegion([{outer:apron.ring}]);
       opening=clip.polygonRegion([{outer:apron.opening}]);
       mouth={x:at.x-at.ux*.6,z:at.z-at.uz*.6,dirX:at.ux,dirZ:at.uz,width:throat+1.2};
     }
-    const region=fillet(union(...parts),1.3);
-    drives.push({id:f.id,kind,source,points,house,street:throat,width:throat,region,opening,x:a[0],z:a[1],dirX:(b[0]-a[0])/l,dirZ:(b[1]-a[1])/l,mouth,at,edge:hit.edge,garage:f.garage ?? null,home:HOME.test(f.kind)});
+    drives.push({id:f.id,kind,source,points,house,street:throat,width:throat,parts,apron:apronRegion,opening,x:a[0],z:a[1],dirX:(b[0]-a[0])/l,dirZ:(b[1]-a[1])/l,mouth,at,edge:hit.edge,garage:f.garage ?? null,home:HOME.test(f.kind)});
     return true;
   }
   /** A drive that was read, joined to the garage if its door is near. */
@@ -160,6 +162,48 @@ export function planDrives(tile,edges,outline=null) {
       points=[[s[0]-(hint.nx ?? 0)*1.1,s[1]-(hint.nz ?? 0)*1.1],...points];
     }
     return push(f,g?'garage':'wall','seen',points,house,hint.street,{pad,hit:joined.hit});
+  }
+  /**
+   * A circular drive: a second paved strip from the same house front to the same street, joined to the first along the front.
+   * Only what the photograph plainly shows, in front of this house and of no neighbour's drive.
+   */
+  function loop(d) {
+    const b=byId.get(d.id),f=frontage.find(q=>q.id===d.id);
+    if (!b || !f) return;
+    const {x:kx,z:kz,ux,uz}=d.at,tx=-uz,tz=ux,at=(x,z)=>{const i=field.cell(x,z);return i<0 || field.blocked[i]?-1:field.raw[i];};
+    let lo=Infinity,hi=-Infinity,front=Infinity;
+    for (const [x,z] of b.outer) {const s=(x-kx)*tx+(z-kz)*tz,t=(kx-x)*ux+(kz-z)*uz;lo=Math.min(lo,s);hi=Math.max(hi,s);front=Math.min(front,t);}
+    const depth=front-1.2;
+    if (depth<7 || depth>26 || hi-lo<9) return;
+    // Mean of what is paved over a strip from a to b, 2.4 m wide, and of the turf either side; -1 where a building or water lies on it.
+    const strip=(ax,az,bx,bz,side=3.4)=>{
+      const l=Math.hypot(bx-ax,bz-az),vx=(bx-ax)/l,vz=(bz-az)/l;let on=0,off=0,n=0,low=1;
+      for (let t=.5;t<l;t+=1) {
+        let row=0;
+        for (const o of [-1,0,1]) {const v=at(ax+vx*t-vz*o,az+vz*t+vx*o);if (v<0) return null;row+=v/3;}
+        on+=row;low=Math.min(low,row);n++;
+        for (const o of [-side,side]) off+=Math.max(0,at(ax+vx*t-vz*o,az+vz*t+vx*o))/2;
+      }
+      return n?{on:on/n,off:off/n,low}:null;
+    };
+    let best=null;
+    for (let s=lo+1.5;s<=hi-1.5;s+=.5) {
+      if (Math.abs(s)<8) continue;
+      const ex=kx+tx*s,ez=kz+tz*s,hx=ex-ux*depth,hz=ez-uz*depth;
+      if (drives.some(o=>o!==d && o.at && Math.hypot(o.at.x-ex,o.at.z-ez)<5)) continue;
+      const leg=strip(ex,ez,hx,hz),band=strip(kx-ux*depth,kz-uz*depth,hx,hz,0);
+      if (!leg || !band || leg.on<.7 || leg.low<.5 || leg.on-leg.off<.25 || band.on<.6) continue;
+      // What makes it a loop: the island the two legs and the front walk enclose is plainly not paved, at a third and two thirds of the way in.
+      const a=Math.min(0,s)+2.6,c=Math.max(0,s)-2.6;
+      if (c-a<3) continue;
+      const island=[.33,.66].map(f=>strip(kx+tx*a-ux*depth*f,kz+tz*a-uz*depth*f,kx+tx*c-ux*depth*f,kz+tz*c-uz*depth*f,0));
+      if (island.some(q=>!q || q.on>.3)) continue;
+      if (!best || leg.on+band.on>best.v) best={v:leg.on+band.on,s,ex,ez,hx,hz};
+    }
+    if (!best) return;
+    const end=project(d.edge.points,best.ex,best.ez),joint=[kx-ux*depth,kz-uz*depth];
+    push({...f,id:`${d.id}:loop`},'loop','seen',[[best.hx,best.hz],[best.ex,best.ez],[end.x,end.z]],3,snapWidth(3),
+      {pad:[corridor([joint,[best.hx,best.hz]],1.5,{cap:'round'})],hit:{...end,edge:d.edge}});
   }
   /** No picture to go by: straight out of the door, then square to the street. */
   function plain(f,g) {
@@ -197,6 +241,24 @@ export function planDrives(tile,edges,outline=null) {
   }
 }
 
+/**
+ * Two homes whose read drives come to the kerb at one place share that drive (the photograph shows one strip, both houses
+ * answer to it): one apron and one lowered kerb, the widest throat's, kept by the drive whose id sorts first, so every tile lays the same.
+ */
+export function shareMouths(drives) {
+  const at=drives.filter(d=>d.at && d.apron).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+  for (let i=0;i<at.length;i++) {
+    const a=at[i];
+    if (a.shared) continue;
+    for (let j=i+1;j<at.length;j++) {
+      const b=at[j];
+      if (b.shared || b.edge!==a.edge || Math.hypot(a.at.x-b.at.x,a.at.z-b.at.z)>Math.max(1.6,Math.min(a.street,b.street)*.5)) continue;
+      if (b.street>a.street) {a.apron=b.apron;a.opening=b.opening;a.mouth=b.mouth;a.at=b.at;a.street=b.street;}
+      b.apron=null;b.opening=[];b.shared=a.id;a.sharedBy=[...(a.sharedBy ?? []),b.id];
+    }
+  }
+  return drives;
+}
 const total=points=>points.reduce((s,p,i)=>i?s+Math.hypot(p[0]-points[i-1][0],p[1]-points[i-1][1]):0,0);
 /** A strip whose width eases from w0 to w1 over its middle. */
 function taper(points,w0,w1) {

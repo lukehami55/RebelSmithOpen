@@ -112,14 +112,14 @@ export function fabricMaterial({instanced=false}={}) {
         vec2 q=kind<.5?vec2(p.x+p.y,p.x-p.y)*.7071/cell:p/cell;
         vec2 w=fwidth(q);
         float a=1.-(1.-rLine(q.x,wire,w.x))*(1.-rLine(q.y,wire,w.y));
-        vec3 tone=kind<.5?vec3(.42,.44,.45):kind<1.5?vec3(.02):kind<2.5?vec3(.85):kind<3.5?vec3(.025):kind<4.5?vec3(.03):kind<5.5?vec3(.02,.07,.045):kind<6.5?vec3(.012):vec3(.03,.032,.03);
+        vec3 tone=kind<.5?vec3(.42,.44,.45):kind<1.5?vec3(.02):kind<2.5?vec3(.85):kind<3.5?vec3(.025):kind<4.5?vec3(.03):kind<5.5?vec3(.02,.07,.045):kind<6.5?vec3(.012):vec3(.055,.058,.055);
         if (kind>6.5) {
           // Range netting: inch-square knotted mesh of dark twine, a heavier rope every 6 m up it. Seen along its length the
           // strands close up (a pane seen at a slant covers more), so a net reads as dark mesh near and as a haze far off.
           vec2 r=p/vec2(30.,6.1),rw=fwidth(r);
           a=max(a,max(rLine(r.x,.0008,rw.x),rLine(r.y,.004,rw.y)));
-          ${instanced?'':'float c=abs(dot(normalize(cameraPosition-vNetAt),normalize(vNetN)));a=1.-pow(1.-a,1./max(c,.25));'}
-          a=min(a,.6);
+          ${instanced?'':'float c=abs(dot(normalize(cameraPosition-vNetAt),normalize(vNetN)));a=1.-pow(1.-a,1./max(c,.4));'}
+          a=min(a,.48);
         }
         else if (kind>5.5) a=rLine(q.x,wire,w.x); else if (kind>4.5) a=.9;
         gRough=kind>6.5?.95:.55;gMetal=kind<.5?.4:0.;

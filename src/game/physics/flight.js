@@ -30,7 +30,7 @@ export function createFlight(world) {
       world.solids.wires(x0,y0,z0,x1,y1,z1,wires);
       world.solids.crowns(s.x,s.z,reach,crowns);
     }
-    near=(world.colliders(s.x,s.z,reach) ?? []).filter(c=>!c.gone && c.kind!=='car' && c.y1>y0 && c.y0<y1 && !(indexed && c.type==='prism' && c.kind!=='rubble' && !c.unseen));
+    near=(world.colliders(s.x,s.z,reach) ?? []).filter(c=>!c.gone && c.kind!=='car' && c.y1>y0 && c.y0<y1 && !(indexed && c.type==='prism' && c.kind!=='rubble' && c.kind!=='net' && c.kind!=='fence' && !c.unseen));
     // Never further than half a radius at a time: nothing thin can be stepped over.
     const n=clamp(Math.max(Math.ceil(dt*120),Math.ceil(speed*dt/(R*.45))),1,48);
     for (let i=0;i<n;i++) sub(dt/n,input,yaw,hover);

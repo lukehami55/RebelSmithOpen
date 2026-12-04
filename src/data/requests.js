@@ -9,6 +9,8 @@ export async function sharedRead(pending,key,signal,read) {
     job.result=Promise.resolve().then(()=>read(controller.signal)).finally(()=>{
       if (pending.get(key)===job) pending.delete(key);
     });
+    // Once every client has gone it is aborted and nobody awaits it: its refusal is expected, not an error to report.
+    job.result.catch(()=>{});
   }
   job.clients++;
   let abort;

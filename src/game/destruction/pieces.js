@@ -114,10 +114,12 @@ export function createPieces(world) {
     const map=new Map();
     let n=0;
     for (const packet of tile.packets ?? []) {
-      // A shell's own close detail is the shell's: buildings.js takes it by its part.
-      if (!packet?.index?.length || isLand(packet.material) || packet.material==='concrete' || known?.has(packet) || /^bldg/.test(packet.material) && packet.parts && !isDecor(packet.material)) continue;
-      const p=packet.position,q=packet.index;
-      for (let t=0;t<q.length/3;t++) {
+      // A shell's own close detail is the shell's: buildings.js takes it by its part (shell() below). Close detail of
+      // what is not a building (a pump's hoses and screens) is loose, or it would hang in the air when its piece goes.
+      if (!packet?.index?.length || isLand(packet.material) || packet.material==='concrete' || known?.has(packet) || /^bldg/.test(packet.material) && packet.parts && !isDecor(packet.material) && !packet.fade) continue;
+      const p=packet.position,q=packet.index,kit=/^bldg/.test(packet.material) && packet.parts && !isDecor(packet.material),ids=kit?shellIds(tile):null;
+      const spans=kit?packet.parts.filter(r=>r.id && !ids.has(r.id)).map(r=>[r.start/3,(r.start+r.count)/3]):[[0,q.length/3]];
+      for (const [t0,t1] of spans) for (let t=t0;t<t1;t++) {
         if (++n%4000===0) yield;
         const a=q[t*3]*3,b=q[t*3+1]*3,c=q[t*3+2]*3,key=Math.floor((p[a]+p[b]+p[c])/3/CELL)*65536+Math.floor((p[a+2]+p[b+2]+p[c+2])/3/CELL);
         let list=map.get(key);
@@ -131,6 +133,8 @@ export function createPieces(world) {
   function leftOut(tile,known) {
     const g=grids.get(tile);
     if (g?.map && g.full===Boolean(known) && g.near===tile.nearVersion) return g.map;
+    // Close detail opened or closed since: the last grid answers (prime() makes the new one a slice a frame).
+    if (g?.map && g.full===Boolean(known)) return g.map;
     const it=gridding(tile,known);
     let n;
     do n=it.next(); while (!n.done);
@@ -159,7 +163,9 @@ export function createPieces(world) {
   function looseTriangles(tile,x0,z0,x1,z1,y0,y1) { // Map packet -> [triangles]
     const out=new Map(),entry=world.solids.entry(tile.key),ix=entry?.index,ids=shellIds(tile),known=ix && (ix.known??=new Set(ix.meshes));
     const take=(packet,t)=>{
-      const q=packet.index,a=q[t*3]*3,b=q[t*3+1]*3,c=q[t*3+2]*3,p=packet.position;
+      const q=packet.index,p=packet.position;
+      if (!q || !p || t*3+2>=q.length) return; // folded away since it was gridded
+      const a=q[t*3]*3,b=q[t*3+1]*3,c=q[t*3+2]*3;
       if (a===b) return;
       if (Math.max(p[a],p[b],p[c])<x0 || Math.min(p[a],p[b],p[c])>x1 || Math.max(p[a+2],p[b+2],p[c+2])<z0 || Math.min(p[a+2],p[b+2],p[c+2])>z1 || Math.max(p[a+1],p[b+1],p[c+1])<y0 || Math.min(p[a+1],p[b+1],p[c+1])>y1) return;
       if (shell(packet,t,ids)) return;
@@ -191,11 +197,17 @@ export function createPieces(world) {
     return n;
   }
   /** Groups of loose triangles that meet a box. A group is followed to its ends, so a thing is never half a thing. */
-  function meshes(x0,z0,x1,z1,y0=-Infinity,y1=Infinity,only=null) {
+  const drain=g=>{let n;do n=g.next(); while (!n.done);return n.value;};
+  function meshes(x0,z0,x1,z1,y0=-Infinity,y1=Infinity,only=null) {return drain(meshesIn(x0,z0,x1,z1,y0,y1,only));}
+  /** The same, a packet at a time. */
+  function* meshesIn(x0,z0,x1,z1,y0=-Infinity,y1=Infinity,only=null) {
     const out=[],pad=9;
     for (const tile of tilesNear((x0+x1)/2,(z0+z1)/2,Math.max(x1-x0,z1-z0)/2+pad)) {
-      for (const [packet,set] of looseTriangles(tile,x0-pad,z0-pad,x1+pad,z1+pad,y0-pad,y1+pad)) {
+      const found=looseTriangles(tile,x0-pad,z0-pad,x1+pad,z1+pad,y0-pad,y1+pad);
+      yield;
+      for (const [packet,set] of found) {
         if (only && !only(packet)) continue;
+        if (set.size>300) yield;
         const list=[...set],p=new Float32Array(list.length*9);
         list.forEach((t,k)=>{for (let i=0;i<3;i++) {const v=packet.index[t*3+i]*3;p[k*9+i*3]=packet.position[v];p[k*9+i*3+1]=packet.position[v+1];p[k*9+i*3+2]=packet.position[v+2];}});
         for (const isle of islands(p)) {
@@ -230,9 +242,15 @@ export function createPieces(world) {
     return best;
   };
   /** Everything loose that meets a disc, boxed, dressed and told whether the world itself holds it. */
-  function gather(x,z,r,y0=-Infinity,y1=Infinity) {
-    const nodes=[...instances(x,z,r,y0,y1),...meshes(x-r,z-r,x+r,z+r,y0,y1)],colliders=world.colliders(x,z,r+9);
+  function gather(x,z,r,y0=-Infinity,y1=Infinity) {return drain(gatherIn(x,z,r,y0,y1));}
+  function* gatherIn(x,z,r,y0=-Infinity,y1=Infinity) {
+    const nodes=instances(x,z,r,y0,y1);
+    yield;
+    nodes.push(...yield* meshesIn(x-r,z-r,x+r,z+r,y0,y1));
+    const colliders=world.colliders(x,z,r+9);
+    let k=0;
     for (const n of nodes) {
+      if (++k%60===0) yield;
       dress(n,givenFor(n,colliders));
       n.held=n.decor?false:n.edge || Math.hypot(n.x-x,n.z-z)>r+4 || held(n,colliders);
     }
@@ -282,5 +300,5 @@ export function createPieces(world) {
     else if (c.id) {const own=list.filter(n=>n.id===c.id || n.kind===c.kind);if (own.length) list=own;}
     return list.map(n=>dress(n,c.material));
   }
-  return {instances,meshes,gather,struck,behind,overlaps,keyOfRow,sizeOf,tilesNear,shown,partAt,dress,instanceNode,alive,holds,prime};
+  return {instances,meshes,meshesIn,gather,gatherIn,struck,behind,overlaps,keyOfRow,sizeOf,tilesNear,shown,partAt,dress,instanceNode,alive,holds,prime};
 }

@@ -21,7 +21,8 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
     const c=camera.position,d=Math.hypot(p.x-c.x,p.z-c.z);
     if (d>SIM || d<(free?14:40)) return false;
     if (!(world.ready?.(p.x,p.z) ?? true)) return false;
-    if (!free && d<SEEN && visible(p.x,p.y,p.z)) return false;
+    // Unseen nose to tail (a rig's trailer is 15 m behind its cab).
+    if (!free && d<SEEN) for (let f=0;f<=L+.1;f+=Math.max(3,L/3)) if (visible(p.x-p.dx*f,p.y,p.z-p.dz*f)) return false;
     // The whole body, nose to tail, clear of everyone.
     for (let f=0;f<=L;f+=Math.max(2.5,L/4)) {const x=p.x-p.dx*f,z=p.z-p.dz*f;for (const o of cars) if (Math.abs(o.x-x)<12 && Math.abs(o.z-z)<12 && Math.hypot(o.x-x,o.z-z)<Math.min(o.len,6)/2+3.2) return false;}
     let hit=false;

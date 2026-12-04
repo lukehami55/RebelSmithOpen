@@ -93,16 +93,28 @@ function sheetsIn(tile,ci,cj) {
   if (!p) return [];
   const {cols,rows,ndvi,lum,n}=p,dead=lifeless(tile,f.x,f.z)+.03,mask=new Uint8Array(n);
   for (let o=0;o<n;o++) if (ndvi[o]<dead && lum[o]>70) mask[o]=1;
+  // In a dry summer the grass is as dead as pavement: then the sheet is told by being the palest thing about.
+  const lums=[];
+  for (let o=0;o<n;o++) if (mask[o]) lums.push(lum[o]);
+  lums.sort((a,b)=>a-b);
+  const pale=new Uint8Array(n),cut=lums.length?lums[Math.floor(lums.length*.7)]:Infinity;
+  for (let o=0;o<n;o++) if (mask[o] && lum[o]>cut) pale[o]=1;
   // Walks, drives and a pad beside it join a sheet to everything paved about: part what is joined by less than about 3 m.
-  const sheet=openMask(mask,cols,rows,2),out=[];
-  for (const c of components(sheet,cols,rows,STEP,{min:700,diagonal:false,origin:[-p.hu,-p.hv]})) {
-    if (c.long<RINK.long[0] || c.long>RINK.long[1] || c.short<RINK.wide[0] || c.short>RINK.wide[1] || c.fill<.88 || c.fill>.985) continue;
+  const out=[],found=[mask,pale].flatMap(m=>components(openMask(m,cols,rows,2),cols,rows,STEP,{min:700,diagonal:false,origin:[-p.hu,-p.hv]}).map(c=>({c,m})));
+  for (const {c,m} of found) {
+    // The palest cells lose a little round the edge: their outline fills its box less.
+    if (c.long<RINK.long[0] || c.long>RINK.long[1] || c.short<RINK.wide[0] || c.short>RINK.wide[1] || c.fill<(m===mask?.88:.8) || c.fill>.985) continue;
     const [x,z]=f.at(c.u,c.v);
     if (Math.floor(x/CELL)!==ci || Math.floor(z/CELL)!==cj) continue;
-    const g=makeFrame(x,z,c.ux,c.uz,c.long/2,c.short/2),at=(u,v)=>{const [a,b]=g.at(u,v),i=Math.floor((a-f.x+p.hu)/STEP),j=Math.floor((b-f.z+p.hv)/STEP);return i>=0 && j>=0 && i<cols && j<rows?mask[j*cols+i]:0;};
+    if (out.some(q=>Math.hypot(q.x-x,q.z-z)<10)) continue;
+    const g=makeFrame(x,z,c.ux,c.uz,c.long/2,c.short/2),at=(u,v)=>{const [a,b]=g.at(u,v),i=Math.floor((a-f.x+p.hu)/STEP),j=Math.floor((b-f.z+p.hv)/STEP);return i>=0 && j>=0 && i<cols && j<rows?m[j*cols+i]:0;};
     // Corners cut round, sides straight and full, and grass all about.
     const corners=[[1,1],[1,-1],[-1,1],[-1,-1]].filter(([a,b])=>!at(a*(g.hu-.9),b*(g.hv-.9))).length;
-    const sides=[-.5,-.25,0,.25,.5].every(t=>at(t*g.hu*2*.8,g.hv-1.2) && at(t*g.hu*2*.8,-g.hv+1.2)) && [-.5,0,.5].every(t=>at(g.hu-1.2,t*g.hv) && at(-g.hu+1.2,t*g.hv));
+    // Sides straight and full; for the palest cells, whose edge the boards' shadow eats, a sheet paved all through instead.
+    const paved=(u,v)=>{const [a,b]=g.at(u,v),i=Math.floor((a-f.x+p.hu)/STEP),j=Math.floor((b-f.z+p.hv)/STEP);return i>=0 && j>=0 && i<cols && j<rows?mask[j*cols+i]:0;};
+    let full=0;
+    for (let i=0;i<9;i++) for (let j=0;j<5;j++) full+=paved((i/8*2-1)*(g.hu-2.5),(j/4*2-1)*(g.hv-2.5));
+    const sides=m===mask?[-.5,-.25,0,.25,.5].every(t=>at(t*g.hu*2*.8,g.hv-1.2) && at(t*g.hu*2*.8,-g.hv+1.2)) && [-.5,0,.5].every(t=>at(g.hu-1.2,t*g.hv) && at(-g.hu+1.2,t*g.hv)):full>=43;
     const alone=[[0,g.hv+3],[0,-g.hv-3],[g.hu+3,0],[-g.hu-3,0],[g.hu*.6,g.hv+3],[-g.hu*.6,-g.hv-3]].filter(([u,v])=>!at(u,v)).length>=4;
     if (corners>=3 && sides && alone) out.push({x,z,ux:c.ux,uz:c.uz,hu:c.long/2,hv:c.short/2});
   }

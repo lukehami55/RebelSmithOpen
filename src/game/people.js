@@ -1,9 +1,11 @@
 // Pedestrians: walk the sidewalks, turn corners, dodge cars, flee gunfire, get knocked down.
+import * as THREE from 'three';
 import {createCrowd,clipRow,PEOPLE,STRIDE} from './character/crowd.js';
 import {discOverlap} from './physics/shapes.js';
 import {rng} from '../core/rng.js';
 import {clamp,damp,dampAngle,wrap} from './core/math.js';
-import {settingOf} from './traffic/demand.js';
+import {settingOf,weekendNow} from './traffic/demand.js';
+import {doorsOf,footfall} from './traffic/footfall.js';
 import {env} from '../render/environment.js';
 
 // People a metre of walk, by setting (rural, suburb, urban, downtown), at the busiest hour; and the hours, 0..23.
@@ -16,6 +18,20 @@ const hit={depth:0,nx:0,nz:0,px:0,pz:0},pt={x:0,y:0,z:0,dx:0,dz:0,i:0};
 
 export function createPeople({scene,world,assets,effects,events,camera,traffic,density=1,hour=()=>12}) {
   const crowd=createCrowd(scene,assets),people=[],R=rng(777),paths=new Map();
+  // Fuel hoses, from the dispenser to the hand at the filler: two pieces of rubber tube each, one instanced mesh.
+  const hoses=new THREE.InstancedMesh(new THREE.CylinderGeometry(.022,.022,1,6,1,true).translate(0,.5,0),new THREE.MeshStandardMaterial({color:0x080808,roughness:.8}),32);
+  hoses.frustumCulled=false;hoses.castShadow=false;hoses.count=1;hoses.setMatrixAt(0,new THREE.Matrix4().makeTranslation(0,-1e4,0));scene?.add(hoses);
+  const hm=new THREE.Matrix4(),hq=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),hv=new THREE.Vector3(),hs=new THREE.Vector3(),ha=new THREE.Vector3();
+  function drawHoses() {
+    let n=0;
+    const piece=(a,b)=>{if (n>=32) return;hv.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);const l=hv.length() || 1e-3;hq.setFromUnitVectors(up,hv.multiplyScalar(1/l));hm.compose(ha.set(a[0],a[1],a[2]),hq,hs.set(1,l,1));hoses.setMatrixAt(n++,hm);};
+    for (const p of people) if (p.state==='pump' && p.hose) {
+      const a=p.hose,b=p.hand,m=[(a[0]+b[0])/2,Math.min(a[1],b[1])-.35,(a[2]+b[2])/2];
+      piece(a,m);piece(m,b);
+    }
+    if (!n) hoses.setMatrixAt(n++,hm.makeTranslation(0,-1e4,0));
+    hoses.count=n;hoses.instanceMatrix.needsUpdate=true;
+  }
   let seeded=false,id=0,frame=0;
   let want=0,weights=[],weighted=[],total=0;
   const target=()=>Math.min(Math.round(60*density),Math.round(want*density+.35));
@@ -27,14 +43,25 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       const m=w.points[w.points.length>>1];
       if (Math.hypot(m[0]-cx,m[2]-cz)>200) continue;
       w.setting??=(()=>{const n=traffic.index.nearest(m[0],m[2],70,l=>!l.isLink && !l.minor);return n?settingOf(n.lane):1;})();
+      // A mapped walk that lies along the carriageway (not across it at a crossing) is nobody's footway.
+      w.road??=roadShare(w);
+      if (w.road>.25) continue;
       list.push([w,w.setting]);
     }
-    weighted=list;weights=list.map(([p,s])=>ON_FOOT[s]*k*p.length);
+    // What the walk is beside (school, shops, work, homes, a bus stop, a park) and the hour decide how busy it is.
+    const weekend=weekendNow(),doors=doorsNear(cx,cz);
+    weighted=list;weights=list.map(([p,s])=>ON_FOOT[s]*k*p.length*footfall(usesOf(p,doors),h,weekend));
     total=weights.reduce((a,b)=>a+b,0);
     // Only part of a path lies within reach: about half.
     want=total*.55;
   }
 
+  /** Share of a walk's length that lies on the road surface. */
+  function roadShare(w) {
+    let on=0,n=0;
+    for (let s=1;s<w.length;s+=4) {along(w,s,pt);const g=world.groundAt(pt.x,pt.z,pt.y+1);if (!g) continue;n++;if (g.surface==='road') on++;}
+    return n?on/n:undefined; // no ground yet: asked again
+  }
   /** The walk beside a lane: {points,cum,length,lane} or null. */
   function pathFor(lane) {
     if (paths.has(lane.id)) return paths.get(lane.id);
@@ -72,6 +99,26 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     out.x=a[0]+(b[0]-a[0])*t;out.y=a[1]+(b[1]-a[1])*t;out.z=a[2]+(b[2]-a[2])*t;out.dx=(b[0]-a[0])/d;out.dz=(b[2]-a[2])/d;
     return out;
   }
+  /** Doors of the buildings about the eye, with what they are for. */
+  let doorCache=[],doorKey='';
+  function doorsNear(cx,cz) {
+    const tiles=[...(world.source?.tiles?.values?.() ?? [])],key=tiles.length+':'+Math.round(cx/100)+','+Math.round(cz/100);
+    if (key===doorKey) return doorCache;
+    doorKey=key;doorCache=[];
+    for (const t of tiles) for (const d of (t.footFrom===t.meta?.buildings && t.footDoors || (t.footFrom=t.meta?.buildings,t.footDoors=doorsOf(t)))) if (Math.abs(d.x-cx)<300 && Math.abs(d.z-cz)<300) doorCache.push(d);
+    return doorCache;
+  }
+  /** Counts of what lies within 70 m of a walk's middle; kept on the walk. */
+  function usesOf(path,doors) {
+    if (path.usesKey===doorKey) return path.uses;
+    const m=path.points[path.points.length>>1],c={};
+    for (const d of doors) if (Math.abs(d.x-m[0])<70 && Math.abs(d.z-m[2])<70) c[d.use]=(c[d.use] ?? 0)+1;
+    for (const col of world.colliders?.(m[0],m[2],45) ?? []) if (col.kind==='shelter' || col.kind==='sign.bus') {c.stop=1;break;}
+    // A walk away from every street, with no door near, is a path in a park.
+    if (!path.lane && !doors.some(d=>Math.abs(d.x-m[0])<45 && Math.abs(d.z-m[2])<45) && !traffic.index.nearest(m[0],m[2],22,l=>!l.isLink)) c.park=1;
+    path.uses=c;path.usesKey=doorKey;
+    return c;
+  }
   let walkList=null,walkSource=null;
   const mapped=()=>{
     const w=world.network?.walks;
@@ -104,8 +151,10 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     if (d<(free?9:26) || d>(free?170:205) || !(world.ready?.(pt.x,pt.z) ?? true)) return;
     if (!free && traffic.visible(pt.x,pt.y,pt.z)) return;
     if (people.some(o=>Math.hypot(o.x-pt.x,o.z-pt.z)<2.5)) return;
-    // Nobody appears in a wall, a trunk, a car or the lake.
-    const y=world.groundAt(pt.x,pt.z,pt.y+1)?.y ?? pt.y;
+    // Nobody appears in a wall, a trunk, a car, the lake or the road.
+    const ground=world.groundAt(pt.x,pt.z,pt.y+1);
+    if (ground?.surface==='road') return;
+    const y=ground?.y ?? pt.y;
     for (const c of world.colliders(pt.x,pt.z,1.2) ?? []) if (!c.gone && c.y1>y+.3 && c.y0<y+1.7 && discOverlap(c,pt.x,pt.z,.75,hit)) return;
     if (world.waterAt?.(pt.x,pt.z)?.depth>.2) return;
     for (const v of traffic.cars) if (Math.abs(v.x-pt.x)<4 && Math.abs(v.z-pt.z)<4) return;
@@ -191,7 +240,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       const p=people[i],d=Math.hypot(p.x-cx,p.z-cz);
       p.t+=dt;p.fade=Math.min(1,p.fade+dt/.28);
       const spare=people.length>target()+2 && p.state==='walk';
-      if (d>225 || frame%12===i%12 && (d>(p.state==='down'?60:130) || spare && d>35) && !traffic.visible(p.x,p.y,p.z) || !(world.ready?.(p.x,p.z) ?? true)) {people.splice(i,1);continue;}
+      if (d>225 && (d>400 || frame%12===i%12 && !traffic.visible(p.x,p.y,p.z)) || frame%12===i%12 && (d>(p.state==='down'?60:130) || spare && d>35) && !traffic.visible(p.x,p.y,p.z) || !(world.ready?.(p.x,p.z) ?? true)) {people.splice(i,1);continue;}
       threats(p,vehicles,dt);
       if (frame%10===i%10 && p.state!=='down') {
         for (const h of hazards) if (Math.hypot(h.x-p.x,h.z-p.z)<h.r+5 && Math.abs(h.y-p.y)<8) {flee(p,h.x,h.z,4);break;}
@@ -232,7 +281,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       p.y=damp(p.y,p.gy ?? p.y,12,dt);
       animate(p,dt);
     }
-    crowd.draw(people,camera);
+    crowd.draw(people,camera);drawHoses();
     void playerDriving;
   }
   function settle(p) {
@@ -339,7 +388,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   return {
     people,update,knock,eject,nudge,
     /** A driver at a pump, and back to the car when it is full. */
-    pump({key,x,y,z,yaw}) {const p=make({points:[[x,y,z],[x+Math.sin(yaw),y,z+Math.cos(yaw)]],cum:[0,1],length:1,lane:null,brief:true},0);Object.assign(p,{x,y,z,yaw,face:yaw,state:'pump',speed:0,pump:key,side:0});},
+    pump({key,x,y,z,yaw,hose,hand}) {const p=make({points:[[x,y,z],[x+Math.sin(yaw),y,z+Math.cos(yaw)]],cum:[0,1],length:1,lane:null,brief:true},0);Object.assign(p,{x,y,z,yaw,face:yaw,state:'pump',speed:0,pump:key,side:0,hose,hand});},
     pumpBoard({key,x,z}) {for (const p of people) if (p.pump===key && p.state==='pump') {p.state='board';p.tx=x;p.tz=z;}},
     pumped(key) {for (let i=people.length-1;i>=0;i--) if (people[i].pump===key && people[i].state==='pump') people.splice(i,1);},
     hit(p,{dx,dz,power}) {
@@ -354,6 +403,6 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     clearPaths() {paths.clear();},
     set density(v) {density=v;},
     get ready() {return crowd.ready;},
-    dispose() {crowd.dispose();people.length=0;},
+    dispose() {crowd.dispose();people.length=0;scene?.remove(hoses);hoses.geometry.dispose();hoses.material.dispose();},
   };
 }

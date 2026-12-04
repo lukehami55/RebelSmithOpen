@@ -19,6 +19,8 @@ export const MATTER={
 };
 
 const NAMED=[
+  // Boats: fibreglass hulls, sealed pontoons and foam seats float when they break up.
+  [/^boat\./,'plastic'],
   // Pieces whose names say less, or something else, than they are. What people ride in burns: seats, tyres, trim.
   [/^industry\.(schoolBus|transitBus|rv|cargoVan|boat|dryVan|reefer(?!Unit)|siteTrailer|excavator|loader|dumpTruck|locomotive)|^rural\.(airliner|businessJet|twin|highWing|lowWing|tractor|planter|motorhome|trailer)/,'plastic'],
   [/^roof\.table|^roof\.(ridgeLight|flatLight|dome|gable|gothic|tunnel|endDoor)/,'glass'],
@@ -80,6 +82,8 @@ export function pieceRule(kind,material,size) {
   let act=soft?'fly':matter==='concrete' || matter==='stone' || matter==='brick'?(small && span<.4?'fly':'crumble'):slim && (matter==='steel' || matter==='wood')?'hinge':small?'fly':'break';
   if (matter==='glass') act='crumble';
   const rule={matter,hp:Math.max(8,m.tough*(.35+span*1.1)),car:Math.min(24,Math.max(1.6,1.6+m.tough*.045*Math.sqrt(span)*(act==='hinge'?1.5:1)+m.heavy*span*2.2)),act,parts:act==='fly' || act==='hinge'?1:Math.max(2,Math.min(6,Math.round(1.2+long*1.1))),heavy:m.heavy*span*span*span*900};
+  // Frames of pipe or lattice: their box is mostly air, so they are far weaker than its bulk.
+  if (/play\.(dome|arch|swing|monkey|climb|posts|rail|bridge|spinner)|swingBay|truss|lattice|rack|frame|tower\.leg/i.test(kind)) {rule.hp*=.35;rule.car*=.7;}
   const s=SPECIAL.find(([re]) => re.test(kind))?.[1];
   if (s) Object.assign(rule,s);
   if (rule.act==='fly' || rule.act==='hinge') rule.parts=1;

@@ -19,23 +19,39 @@ export function readRanges(tile) {
   const venues=[],used=new Set();
   for (const pl of places) {
     if (!VENUE.test(`${pl.name} ${pl.brand}`) && !/golf_entertainment/.test(pl.category)) continue;
+    // The outfield is decided from what reaches every tile it covers (the place and the mapped range); the building, known only
+    // nearer, adds the bays. A tile at the far end of the outfield makes the same turf, targets and nets as one beside the bays.
+    const near=golf.filter(g=>ringDistance(pl.x,pl.z,g.outer)<160).sort((a,c)=>areaOf(c)-areaOf(a))[0];
+    if (near && used.has(`range ${near.id}`)) continue;
     // The venue's building: the largest roof within a short walk of the place point.
     const b=built.filter(q=>q.outer && Math.hypot((q.box[0]+q.box[2])/2-pl.x,(q.box[1]+q.box[3])/2-pl.z)<140 && areaOf({outer:q.outer,holes:[]})>1800)
       .sort((a,c)=>Math.hypot((a.box[0]+a.box[2])/2-pl.x,(a.box[1]+a.box[3])/2-pl.z)-Math.hypot((c.box[0]+c.box[2])/2-pl.x,(c.box[1]+c.box[3])/2-pl.z))[0];
-    if (!b || used.has(String(b.id))) continue;
-    used.add(String(b.id));
-    const shape={outer:b.outer,holes:[]},f0=rectFrame(b.outer),near=golf.filter(g=>ringDistance(f0.x,f0.z,g.outer)<Math.hypot(f0.hu,f0.hv)+60).sort((a,c)=>areaOf(c)-areaOf(a))[0];
-    // The bays face the outfield: the mapped range, or else away from the nearest lot.
-    let toward=near?centroid(near.outer):null;
-    if (!toward) {
-      const lot=(v.parkingFar ?? v.parking).filter(q=>Math.hypot((q.box[0]+q.box[2])/2-f0.x,(q.box[1]+q.box[3])/2-f0.z)<200).sort((a,c)=>ringDistance(f0.x,f0.z,a.outer)-ringDistance(f0.x,f0.z,c.outer))[0];
-      toward=lot?[2*f0.x-(lot.box[0]+lot.box[2])/2,2*f0.z-(lot.box[1]+lot.box[3])/2]:[f0.x+f0.uz*-100,f0.z+f0.ux*100];
+    if (!near && !b || b && used.has(String(b.id))) continue;
+    if (b) used.add(String(b.id));
+    let f=null;
+    if (b) {
+      const f0=rectFrame(b.outer);
+      // The bays face the outfield: the mapped range, or else away from the nearest lot.
+      let toward=near?centroid(near.outer):null;
+      if (!toward) {
+        const lot=(v.parkingFar ?? v.parking).filter(q=>Math.hypot((q.box[0]+q.box[2])/2-f0.x,(q.box[1]+q.box[3])/2-f0.z)<200).sort((a,c)=>ringDistance(f0.x,f0.z,a.outer)-ringDistance(f0.x,f0.z,c.outer))[0];
+        toward=lot?[2*f0.x-(lot.box[0]+lot.box[2])/2,2*f0.z-(lot.box[1]+lot.box[3])/2]:[f0.x+f0.uz*-100,f0.z+f0.ux*100];
+      }
+      const s=f0.local(...toward)[1]>=0?1:-1;
+      f=makeFrame(f0.x,f0.z,f0.ux*s,f0.uz*s,f0.hu,f0.hv);
     }
-    const s=f0.local(...toward)[1]>=0?1:-1,f=makeFrame(f0.x,f0.z,f0.ux*s,f0.uz*s,f0.hu,f0.hv);
     const length=near?Math.min(260,Math.max(150,rectFrame(near.outer).hu*2)):200;
     const outfield=near?{outer:near.outer}:{outer:fan(f,length)};
-    const venue={id:String(b.id),place:pl,building:{id:String(b.id),outer:b.outer},frame:f,outfield,length,range:near?.id ?? null,name:pl.name};
-    venue.layout=layoutOf(venue);
+    // The frame of play: origin on the middle of the range's side nearest the place, v out over the outfield, hu half its width.
+    let field;
+    if (near) {
+      const r=rectFrame(near.outer),sides=[[1,0,r.hv],[-1,0,r.hv],[0,1,r.hu],[0,-1,r.hu]].map(([a,c,half])=>{const [x,z]=r.at(a*r.hu,c*r.hv);return {x,z,a,c,half,d:Math.hypot(x-pl.x,z-pl.z)};}).sort((p,q)=>p.d-q.d);
+      const e=sides[0],[ox,oz]=r.at(0,0),l=Math.hypot(ox-e.x,oz-e.z) || 1,dx=(ox-e.x)/l,dz=(oz-e.z)/l;
+      field=makeFrame(e.x,e.z,dz,-dx,e.half,0);
+    } else {const [x,z]=f.at(0,f.hv);field=makeFrame(x,z,f.ux,f.uz,f.hu,0);}
+    const id=String(near?.id ?? b.id);
+    const venue={id,place:pl,building:b?{id:String(b.id),outer:b.outer}:null,frame:f,field,outfield,length,range:near?.id ?? null,name:pl.name};
+    if (b) venue.layout=layoutOf(venue);
     venues.push(venue);
     if (near) used.add(`range ${near.id}`);
   }
@@ -83,7 +99,7 @@ export function offTurf(tile,roads) {
 
 /** Building ids a range kit draws itself; the buildings kit leaves them out. */
 export function claimedByRanges(tile,id) {
-  return readRanges(tile).venues.some(v=>v.building.id===String(id));
+  return readRanges(tile).venues.some(v=>v.building?.id===String(id));
 }
 
 

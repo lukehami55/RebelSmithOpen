@@ -48,20 +48,20 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     car.fleet=fleet.add({type,paint:spec.fixedPaint ?? (type==='police'?R()<.6?[.012,.012,.014]:[.74,.75,.76]:randomPaint(R))});
     car.fleet.who=.05+R()*.95;
     cars.push(car);
-    if (type==='semi') hitch(car);
+    if (SPECS[type].tractor) hitch(car);
     place(car,0,true);
     lane.cars.push(car);lane.cars.sort((a,b)=>b.s-a.s);
     stats.spawned++;
     return car;
   }
   const gauss=()=>(R()+R()+R()-1.5)*1.15;
-  const T=SPECS.trailer,rigOf=type=>{const s=SPECS[type];return type==='semi'?s.front-s.hitch+T.kingpin-T.end:s.front-s.end;};
+  const T=SPECS.trailer,rigOf=type=>{const s=SPECS[type];return s.tractor?s.front-s.hitch+T.kingpin-T.end:s.front-s.end;};
   /** A trailer on a tractor's fifth wheel: its own body, posed from the hitch. */
   function hitch(car) {
     const tr={id:++id,mode:'towed',lane:null,spec:T,type:'trailer',x:car.x,y:car.y,z:car.z,yaw:car.yaw,pitch:0,roll:0,vx:0,vz:0,wy:0,vy:0,length:T.front-T.end,width:T.width,height:T.height,mass:T.mass,rest:0,fire:burner.state(),smoke:0,len:T.front-T.end,v:0,a:0,hp:100,tractor:car};
     tr.fleet=fleet.add({type:'trailer',paint:T.fixedPaint});
     tr.onBump=(speed,by)=>{if (speed>1.2) unhitch(car);bump(tr,speed,by);};
-    car.trailer=tr;car.len=rigOf('semi');
+    car.trailer=tr;car.len=rigOf(car.type);
     cars.push(tr);
   }
   /** The trailer goes its own way: hit, burnt, or the tractor taken. */
@@ -324,11 +324,23 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   // --- filling up ------------------------------------------------------------------------
   const fuel=createFuel({world,events,R,hooks:{
     visible,
-    stand(x,y,z,yaw) {
-      for (const o of cars) if (Math.abs(o.x-x)<7 && Math.abs(o.z-z)<7) return null;
+    stand(pump,y) {
       let type=pickType({cls:'secondary',speed:15},hour(),R);
-      if (SPECS[type].mass>4000 || type==='police' || type==='ambulance') type='suv';
-      const spec=SPECS[type],len=spec.front-spec.end;
+      if (SPECS[type].mass>4000 || type==='police' || type==='ambulance' || SPECS[type].bus) type='suv';
+      const spec=SPECS[type],len=spec.front-spec.end,[dx,dz]=pump.dir,yaw=pump.yaw,full=.3-(spec.axles[1]-.1);
+      // Clear of the island's kerb, the dispenser, posts, bollards and the store, nose to tail.
+      const clear=(x,z)=>{
+        for (let f=spec.end+.9;f<=spec.front-.9;f+=.9) {
+          const px=x+dx*f,pz=z+dz*f;
+          for (const col of world.colliders(px,pz,1.5) ?? []) if (!col.gone && col.y1>y+.12 && col.y0<y+1.6 && discOverlap(col,px,pz,spec.width/2+.05,hit)) return false;
+        }
+        return true;
+      };
+      // The filler by the dispenser if there is room ahead; else as far forward as there is.
+      const shift=[full,full*.5,0].find(k=>clear(pump.x+dx*k,pump.z+dz*k));
+      if (shift===undefined) {pump.blocked=true;return null;}
+      const x=pump.x+dx*shift,z=pump.z+dz*shift;
+      for (const o of cars) if (Math.abs(o.x-x)<8 && Math.abs(o.z-z)<8) return null;
       const car={id:++id,lane:null,next:null,prev:null,mode:'fuel',hp:100,spec,type,x,y,z,yaw,pitch:0,roll:0,vx:0,vz:0,wy:0,vy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,rest:0,fire:burner.state(),smoke:0,len,v:0,a:0,
         s:0,style:.9,stopped:0,wait:0,think:2,turn:0,latT:0,latTime:1,latFrom:0,stuck:0,offX:0,offZ:0,offYaw:0,tilt:0,blocked:0,lag:0,trip:0};
       car.onBump=(speed,by)=>{if (speed>1.2) {car.mode='loose';loose.add(car);}bump(car,speed,by);};
@@ -375,7 +387,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     return true;
   }
   function passing(car,obstacle,dt) {
-    const o=obstacle?.what,still=o && obstacle.gap<9 && Math.hypot(o.vx || 0,o.vz || 0)<.4 && !o.walks;
+    // Round what is stranded (a wreck, a loose car, a hazard), never round traffic that is only waiting its turn.
+    const o=obstacle?.what,still=o && obstacle.gap<9 && Math.hypot(o.vx || 0,o.vz || 0)<.4 && !o.walks && o.mode!=='drive' && o.mode!=='towed';
     if (car.pass) {
       car.passed=(car.passed ?? 0)+car.v*dt;
       if (car.passed>PASS || car.lane.isLink) {car.pass=0;car.passed=0;}
@@ -487,7 +500,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         if (d>SIM+40) {drop(car);continue;}
         // Gone off the end of the map, home, or hopelessly stuck: out, where nobody sees.
         if ((car.done || car.stuck>45 && d>60 || d>SEEN+20) && frame%8===i%8 && (d>SEEN+20 || !visible(car.x,car.y,car.z))) {if (car.done || car.stuck>45) drop(car);}
-        else if (car.done && car.sink && (d>SEEN || frame%8===i%8 && !visible(car.x,car.y,car.z))) drop(car); // off the edge of the world, out of sight
+        else if (car.done && car.sink && (d>FAR || frame%8===i%8 && !visible(car.x,car.y,car.z))) drop(car); // off the edge of the world, out of sight
       } else if (car.mode!=='parked') {
         // Asleep once settled; a wreck still burns.
         if (car.rest<1.5 || car.lane && !car.empty || car.fleet.door>0) slide(car,dt);
@@ -593,7 +606,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     reset() {for (const c of [...cars]) if ((c.lane || c.mode==='fuel') && !c.kept) drop(c);fuel.clear();seeded=false;people_.reset();},
     /** Another place: nobody left here follows. */
     clear() {for (const c of [...cars]) drop(c);fuel.clear();seeded=false;people_.reset();},
-    stats,get healed() {return healed;},get pool() {return people_.pool;},set weekend(v) {people_.weekend=v;},
+    stats,fuel,get healed() {return healed;},get pool() {return people_.pool;},set weekend(v) {people_.weekend=v;},
     /** A tile came back: cars that left it must not leave their colliders behind. */
     tileAdded(tile) {for (const c of tile.colliders ?? []) if (c.kind==='car' && c.ring) {const x=c.ring.reduce((s,p)=>s+p[0],0)/c.ring.length,z=c.ring.reduce((s,p)=>s+p[1],0)/c.ring.length;if (fleet.taken(x,z) || fleet.parkedAt(x,z)?.hidden) c.gone=true;}},
     setEnabled(v) {enabled=v;},

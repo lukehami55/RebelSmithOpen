@@ -37,6 +37,34 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   const wreck=createWreck(scene,{renderer,camera,heap,noise:effects.particles.map,onDirty:dirty}),bodies=createBodies(scene,world,{heap,onDirty:dirty,limit:Math.round(300*Math.min(1.3,detail))}),pieces=createPieces(world),shells=createShells(world),trees=createTrees(scene,world,{effects,events,onDirty:dirty});
   let warmed=false,crush=()=>{},hurtCount=0,vehicles=()=>[],alight=()=>[],loud=0;
   const plants=()=>source.plants ?? null;
+  // Rays meet a tall piece (a trailer, a boxcar, a bus, a tank) by its own box: its stand-in body stops at 2.1 m.
+  world.pieceHit=(ax,ay,az,bx,by,bz,limit=1,n={})=>{
+    const L=Math.hypot(bx-ax,bz-az),steps=Math.max(1,Math.ceil(L/40)),dx=bx-ax,dy=by-ay,dz=bz-az;
+    let best=limit,seen=null;
+    for (let s=0;s<steps;s++) {
+      const m=(s+.5)/steps;
+      for (const q of pieces.instances(ax+dx*m,az+dz*m,L/steps/2+1,Math.min(ay,by)-1,Math.max(ay,by)+1)) {
+        if (q.y1-q.y0<2.2 || q.hu+q.hv<1.4 || (seen??=new Set()).has(q.key)) continue;
+        seen.add(q.key);
+        const ox=ax-q.x,oz=az-q.z,pu=ox*q.ux+oz*q.uz,pv=-ox*q.uz+oz*q.ux,du=dx*q.ux+dz*q.uz,dv=-dx*q.uz+dz*q.ux;
+        let t0=0,t1=best,axis=-1,sign=0;
+        for (const [o,d,lo,hi,k] of [[pu,du,-q.hu,q.hu,0],[ay,dy,q.y0,q.y1,1],[pv,dv,-q.hv,q.hv,2]]) {
+          if (Math.abs(d)<1e-9) {if (o<lo || o>hi) {t0=2;break;} continue;}
+          let a=(lo-o)/d,b=(hi-o)/d,sg=-1;
+          if (a>b) {[a,b]=[b,a];sg=1;}
+          if (a>t0) {t0=a;axis=k;sign=sg;}
+          if (b<t1) t1=b;
+          if (t0>t1) break;
+        }
+        if (t0<=t1 && t0<best && axis>=0) {
+          best=t0;
+          const nu=axis===0?sign:0,nv=axis===2?sign:0;
+          Object.assign(n,{nx:nu*q.ux-nv*q.uz,ny:axis===1?sign:0,nz:nu*q.uz+nv*q.ux,kind:q.kind,piece:q});
+        }
+      }
+    }
+    return best<limit?best:-1;
+  };
 
   const groupOf=key=>{
     let g=groups.get(key);
@@ -52,12 +80,24 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     return own ?? null;
   }
   const meshOf=(tile,packet)=>tile.group?.children.find(m=>m.userData.packet===packet);
-  function erase(tile,packet,triangles) {
+  /** hold: a list to put the drawing of it in, for when what replaces it is ready; it is gone for every sum at once. */
+  function erase(tile,packet,triangles,hold=null) {
     const range=removeTriangles(packet,triangles),mesh=range && meshOf(tile,packet);
     if (!mesh) return;
-    const index=mesh.geometry.index;
-    index.addUpdateRange(range[0],range[1]-range[0]);index.needsUpdate=true;
+    const show=()=>{const index=mesh.geometry.index;index.addUpdateRange(range[0],range[1]-range[0]);index.needsUpdate=true;};
+    if (hold) hold.push(show); else show();
   }
+  // Pieces made over the next frames, ahead of the long sums; what they replace goes when they are there.
+  const quick=[];
+  function* swap(make,hold) {yield* make;for (const f of hold) f();dirty();}
+  // A step of a long sum that ran over its share of a frame is noted (api.slow), so the next slice can be found.
+  const slow=[],label=new WeakMap();
+  function step(list) {
+    const t=performance.now(),done=list[0].next().done,d=performance.now()-t;
+    if (d>12) {slow.push(`${label.get(list[0]) ?? '?'} ${d.toFixed(0)}`);if (slow.length>40) slow.shift();}
+    return done;
+  }
+  const named=(name,g)=>{label.set(g,name);return g;};
   function drop(tile,c) {if (!c.gone) {c.gone=true;if (tile) ledger.collider(tile,c);}}
   /** Sound and dust of something landing, not too many at once. */
   function thud(matter,x,y,z,speed,heavy=1) {
@@ -70,8 +110,9 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
 
   // --- pieces ---------------------------------------------------------------------
   /** The state of support round a place, before something is taken out of it. */
-  function before(x,z,reach) {
-    const nodes=pieces.gather(x,z,reach+5);
+  function before(x,z,reach) {let n;const g=beforeIn(x,z,reach);do n=g.next(); while (!n.done);return n.value;}
+  function* beforeIn(x,z,reach) {
+    const nodes=yield* pieces.gatherIn(x,z,reach+5);
     for (const o of bodies.near(x,z,reach+5)) if (o.held) nodes.push(Object.assign({type:'body',body:o,key:'body'+o.id,x:o.p.x,z:o.p.z,ux:1,uz:0,hu:o.half.x,hv:o.half.z,y0:o.p.y-o.half.y,y1:o.p.y+o.half.y,reach:2.2,rule:{matter:o.matter,act:'fly',hp:10,parts:1}},{held:false}));
     for (const n of nodes) if (n.type==='body') n.held=pieces.holds(n,false);
     const links=contacts(nodes);
@@ -118,7 +159,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
     // Loose triangles of one tile fall together, each member by itself.
     for (const [tile,nodes] of loose) {
-      const lifted=[],byMatter=nodes[0].rule.matter,packets=new Map();
+      const lifted=[],byMatter=nodes[0].rule.matter,packets=new Map(),hold=[];
       for (const n of nodes) {if (!packets.has(n.packet)) packets.set(n.packet,[]);packets.get(n.packet).push(...n.tris);}
       for (const [packet,tris] of packets) {
         const live=tris.filter(t=>packet.index[t*3]!==packet.index[t*3+1]);
@@ -127,16 +168,16 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
         if (burnt) blacken(p);
         lifted.push(p);
         ledger.triangles(tile,packet,live);
-        erase(tile,packet,live);
+        erase(tile,packet,live,hold);
       }
       const base=Math.min(...nodes.map(n=>n.y0)),top=Math.max(...nodes.map(n=>n.y1)),ground=build.groundCache(base+.6),push=clamp(speed,0,11),near=p=>at?clamp(1.5-Math.hypot(p[0]-at.x,p[2]-at.z)/3.2,.12,1):1;
       const net=byMatter==='net' || byMatter==='cloth',parts=net?panels(byMaterial(lifted),{cell:2.6,seed:nodes.length,limit:5000}):members(byMaterial(lifted),{longest:byMatter==='wood'?2.1:3.4,seed:nodes.length});
-      wreck.add(parts.slice(0,900),{materialFor,ruin,ground,random:R,parent:groupOf(tile.key),castShadow:!net,
+      quick.push(named('pieces',swap(wreck.addIn(parts.slice(0,900),{materialFor,ruin,ground,random:R,parent:groupOf(tile.key),castShadow:!net,
         move(c,k) {
           // Standing things go over about their foot; what is thrown goes as far as the blow was hard.
           const h=c.c[1]-base,q=near(c.c),go=h*(net?.75:.55)*(push>1.5?1:.35)+push*q*.16*(.4+k());
           return {x:c.c[0]+dx*go+(k()-.5)*(.25+push*.05),z:c.c[2]+dz*go+(k()-.5)*(.25+push*.05),start:how.delay ?? k()*.05+(1-q)*.05,vy:push*q*.22*k(),spin:net?0:push>6?.8*q:.1,lean:.7,sink:.05,bulk:.6};
-        }});
+        }}),hold)));
       thudLater(byMatter,cx,base,cz,clamp(3+top-base,3,8),.25);
     }
     // Bodies that stood for what is gone: theirs when nothing drawn is left in them.
@@ -447,9 +488,18 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     return Math.hypot(a,b,c);
   };
   /** Every loose piece in reach takes its share of a blow. */
-  function blastNodes(x,y,z,radius,power,how) {
-    const list=[...pieces.instances(x,z,radius,y-radius,y+radius),...pieces.meshes(x-radius*.7,z-radius*.7,x+radius*.7,z+radius*.7,y-radius*.7,y+radius*.7)].filter(n=>!n.decor),colliders=world.colliders(x,z,radius+2),broken=[];
+  function blastNodes(x,y,z,radius,power,how) {const g=blastNodesIn(x,y,z,radius,power,how);let n;do n=g.next(); while (!n.done);return n.value;}
+  /** The same over a few frames (a strike reaches hundreds of pieces). */
+  function* blastNodesIn(x,y,z,radius,power,how) {
+    const list=pieces.instances(x,z,radius,y-radius,y+radius);
+    yield;
+    list.push(...(yield* pieces.meshesIn(x-radius*.7,z-radius*.7,x+radius*.7,z+radius*.7,y-radius*.7,y+radius*.7)).filter(n=>!n.decor));
+    yield;
+    const colliders=world.colliders(x,z,radius+2),broken=[];
+    let n0=0;
     for (const n of list) {
+      if (++n0%40===0) yield;
+      if (n.decor || !pieces.alive(n)) continue;
       const d=nodeGap(n,x,y,z);
       if (d>=radius) continue;
       const given=colliders.find(c=>c.material && (n.id?c.id===n.id:c.kind===n.kind || c.instance?.kind===n.kind));
@@ -459,7 +509,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     // One blow, one break: each goes its own way from the middle.
     const groups=new Map();
     for (const n of broken) {const a=Math.round(Math.atan2(n.z-z,n.x-x)/.7854);if (!groups.has(a)) groups.set(a,[]);groups.get(a).push(n);}
-    for (const [a,g] of groups) breakNodes(g,{...how,dx:Math.cos(a*.7854),dz:Math.sin(a*.7854),at:{x,y,z}});
+    for (const [a,g] of groups) {yield;breakNodes(g,{...how,dx:Math.cos(a*.7854),dz:Math.sin(a*.7854),at:{x,y,z}});}
     return broken.length;
   }
   /** A blast: every thing in reach once. spec {radius,power}; hit: what the round struck, if anything. */
@@ -467,7 +517,8 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     const list=(world.colliders(x,z,spec.radius+4) ?? []).filter(c=>!c.gone && c.kind!=='car' && c.kind!=='rubble').map(c=>({c,d:gapTo(c,x,y,z)})).filter(o=>o.d<spec.radius).sort((a,b)=>a.d-b.d);
     const seen=new Set(),big=spec.power>400,struck=hit?.collider && SHELL.test(kindOf(hit.collider))?keyOf(hit.collider):null;
     let down=0,cratered=false;
-    blastNodes(x,y,z,spec.radius*.95,spec.power,{weapon,speed:big?13:9});
+    // Loose pieces, plants and the street round about over the next frames: the frame of the blow carries only the fireball and the walls.
+    quick.push(named('nodes',blastNodesIn(x,y,z,spec.radius*.95,spec.power,{weapon,speed:big?13:9})));
     for (const {c,d} of list) {
       if (c.gone) continue;
       const id=keyOf(c),kind=kindOf(c),shell=SHELL.test(kind),amount=spec.power*blastFalloff(d,spec.radius);
@@ -493,6 +544,16 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       if (FIXED.test(kind)) {if (d<1.2) {const w=hit?.triangle && hit.collider===c?hit:null;if (!w || !bite(c,w,big?1.5:.95)) effects.masonry(x,y,z,(x-cx)/l,0,(z-cz)/l,.9,'concrete',null,8);}continue;}
       if (kind==='tree' || kind==='saguaro' || c.leaning) damage({weapon,collider:c,x,y,z,amount,dx:(cx-x)/l,dz:(cz-z)/l,speed:4+9*amount/spec.power});
     }
+    for (const o of bodies.near(x,z,spec.radius)) {
+      if (o.held && Math.hypot(o.p.x-x,o.p.y-y,o.p.z-z)>spec.radius*.5) continue;
+      const bx=o.p.x-x,bz=o.p.z-z,l=Math.hypot(bx,bz) || 1,k=blastFalloff(l,spec.radius)*(big?9:6)/(1+o.half.length()*1.5);
+      o.held=false;
+      bodies.wake(o,bx/l*k,k*.7,bz/l*k);
+    }
+    quick.push(named('after',blastAfter(x,y,z,spec,weapon,big,seen)));
+  }
+  function* blastAfter(x,y,z,spec,weapon,big,seen) {
+    yield;
     // Shrubs near it are torn up, further off they lose leaves.
     const stems=[];
     for (const s of plants()?.shrubs?.(x,z,spec.radius*.75) ?? []) {
@@ -500,12 +561,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       if (d<spec.radius*.42) tearShrub(s,false,stems); else if (R()<.5) effects.leaves(s.x,s.y+s.height*.5,s.z,.5,s.tint,.5);
     }
     if (stems.length) lay(stems,x,z);
-    for (const o of bodies.near(x,z,spec.radius)) {
-      if (o.held && Math.hypot(o.p.x-x,o.p.y-y,o.p.z-z)>spec.radius*.5) continue;
-      const bx=o.p.x-x,bz=o.p.z-z,l=Math.hypot(bx,bz) || 1,k=blastFalloff(l,spec.radius)*(big?9:6)/(1+o.half.length()*1.5);
-      o.held=false;
-      bodies.wake(o,bx/l*k,k*.7,bz/l*k);
-    }
+    yield;
     // Windows of the street further off.
     for (const t of source.tiles?.values?.() ?? []) {
       if (x<t.bounds[0]-40 || x>t.bounds[2]+40 || z<t.bounds[1]-40 || z>t.bounds[3]+40) continue;
@@ -515,6 +571,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
         if (c && gapTo(c,x,y,z)<spec.radius*1.5) {const b=build.buildingOf(c);if (b) build.windows(b,x,y,z,spec.radius*1.6);}
       }
     }
+    yield;
     if (weapon!=='fall') fire.ignite(x,y,z,{heat:big?2.6:1.5,reach:spec.radius*.55});
   }
   function lay(clusters,x,z) {
@@ -539,16 +596,39 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     if (list.length) hit+=breakNodes(list,{dx,dz,speed:Math.min(14,speed),weapon:'car',at:{x,y,z}});
     if (speed>3 && mass>300) for (const s of plants()?.shrubs?.(x,z,wide) ?? []) if (tearShrub(s)) hit++;
     // Loose pieces in the way are shoved ahead and aside; light ones fly, heavy ones slide.
-    if (speed>1.5) for (const o of bodies.near(x,z,wide+.7)) {
-      if (o.mode!=='free' || o.held || o.p.y>y+1.4 || o.p.y<y-1.2) continue;
-      // As much as the one that strikes it outweighs it: a car throws a board, a foot nudges a block.
-      const kg=8000*o.half.x*o.half.y*o.half.z*(MATTER[o.matter]?.heavy ?? 1),share=Math.min(1.2,1.6*mass/(mass+kg)),side=((o.p.x-x)*-dz+(o.p.z-z)*dx)>0?1:-1,v=speed*share;
-      if (v<.4) continue;
-      bodies.wake(o,dx*v-dz*side*v*.35,(.3+speed*.1)*share,dz*v+dx*side*v*.35);
-      hit++;
-    }
+    if (speed>(mass<200?.3:1.5)) for (const o of bodies.near(x,z,wide+.7)) if (o.mode==='free' && !o.held && o.p.y<y+1.4 && o.p.y>y-1.2 && shove(o,x,z,dx,dz,speed,mass)) hit++;
     if (speed>1.5) effects.debris.kick?.(x,y,z,wide+.5,dx*speed,dz*speed);
     return hit;
+  }
+  /** As much as the one that strikes it outweighs it: a car throws a board, a foot slides a block along and leaves a beam. */
+  function shove(o,x,z,dx,dz,speed,mass) {
+    const kg=8000*o.half.x*o.half.y*o.half.z*(MATTER[o.matter]?.heavy ?? 1),side=((o.p.x-x)*-dz+(o.p.z-z)*dx)>0?1:-1;
+    if (mass<200) {
+      if (kg>mass*.9) return false;
+      const v=Math.min(speed+.25,speed*1.2*mass/(mass+kg));
+      if (v<.12) return false;
+      bodies.wake(o,dx*v-dz*side*v*.18,.05*v,dz*v+dx*side*v*.18,.3);
+      return true;
+    }
+    const share=Math.min(1.2,1.6*mass/(mass+kg)),v=speed*share;
+    if (v<.4) return false;
+    bodies.wake(o,dx*v-dz*side*v*.35,(.3+speed*.1)*share,dz*v+dx*side*v*.35);
+    return true;
+  }
+  /** Something on its way (a person, a car in traffic) meets loose pieces lying in its path. Feet at y, body r round. */
+  function nudge(x,y,z,vx,vz,mass,r,h=1.6) {
+    const s=Math.hypot(vx,vz),list=bodies.list;
+    if (s<.25 || !list.length) return 0;
+    const dx=vx/s,dz=vz/s;
+    let n=0;
+    for (const o of list) {
+      if (o.mode!=='free' || o.held || o.delay>0) continue;
+      const ox=o.p.x-x,oz=o.p.z-z,reach=r+Math.max(o.half.x,o.half.z)*1.1+.12;
+      if (ox*ox+oz*oz>reach*reach || o.p.y-o.half.y>y+h || o.p.y+o.half.y<y-.25 || ox*dx+oz*dz<-.05) continue;
+      if (!o.rest && o.v.x*dx+o.v.z*dz>s*.8) continue; // already on its way
+      if (shove(o,x,z,dx,dz,s,mass)) n++;
+    }
+    return n;
   }
 
   // --- fire -------------------------------------------------------------------------
@@ -623,7 +703,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     if (a && hi>=0) {a.addUpdateRange(lo*k,(hi-lo+1)*k);a.needsUpdate=true;}
   }
 
-  const build=createBuildings({world,source,effects,events,shells,wreck,heap,ledger,ruin,groupOf,materialFor,erase,dirty,tileOf,timers,jobs,random:R,detail,before,onCrush:(...a)=>crush(...a),
+  const build=createBuildings({world,source,effects,events,shells,wreck,heap,ledger,ruin,groupOf,materialFor,erase,dirty,tileOf,timers,jobs,named,random:R,detail,before,beforeIn,onCrush:(...a)=>crush(...a),
     after,
     release(x,y,z,reach) {
       const list=pieces.gather(x,z,reach+.4,y-reach,y+reach).filter(n=>!n.held || Math.hypot(n.x-x,(n.y0+n.y1)/2-y,n.z-z)<reach).filter(n=>Math.hypot(n.x-x,(n.y0+n.y1)/2-y,n.z-z)<reach*1.05 && n.y0>(world.groundAt(n.x,n.z,n.y0+1)?.y ?? -1e9)+.4);
@@ -662,7 +742,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     fire.reset();trees.reset();build.reset();wreck.reset();bodies.reset();shells.reset();
     for (const g of groups.values()) {g.traverse(o=>o.geometry?.dispose());scene.remove(g);}
     groups.clear();
-    timers.length=jobs.length=jets.length=0;hurtCount=0;
+    timers.length=jobs.length=jets.length=quick.length=0;hurtCount=0;
     events.emit('reset',{});
   }
   let epoch=source.epoch;
@@ -694,11 +774,12 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   function update(dt) {
     loud=Math.max(0,loud-dt*9);
     if (!looks) stand();
-    pieces.prime(camera.position.x,camera.position.z,jobs.length?.4:1);
-    // Long sums, a slice a frame.
-    for (const end=performance.now()+4;jobs.length && performance.now()<end;) if (jobs[0].next().done) jobs.shift();
-    wreck.update(dt);bodies.update(dt);trees.update(dt);
-    for (let i=timers.length-1;i>=0;i--) {const t=timers[i];if (!t) continue;t.t+=dt;if (t.f(t.t)) {const k=timers.indexOf(t);if (k>=0) timers.splice(k,1);}}
+    {const t0=performance.now();pieces.prime(camera.position.x,camera.position.z,jobs.length?.4:1);const d=performance.now()-t0;if (d>12) slow.push(`prime ${d.toFixed(0)}`);}
+    // Long sums, a slice a frame; pieces that stand in for what broke first.
+    for (const end=performance.now()+3;quick.length && performance.now()<end;) if (step(quick)) quick.shift();
+    for (const end=performance.now()+4;jobs.length && performance.now()<end;) if (step(jobs)) jobs.shift();
+    for (let i=timers.length-1;i>=0;i--) {const t=timers[i];if (!t) continue;t.t+=dt;const t0=performance.now(),done=t.f(t.t),d=performance.now()-t0;if (d>12) slow.push(`timer ${d.toFixed(0)}`);if (done) {const k=timers.indexOf(t);if (k>=0) timers.splice(k,1);}}
+    {const t0=performance.now();wreck.update(dt);bodies.update(dt);trees.update(dt);const d=performance.now()-t0;if (d>12) slow.push(`pieces ${d.toFixed(0)}`);}
     fire.update(dt);build.update(dt);
     for (let i=jets.length-1;i>=0;i--) { // a broken main
       const j=jets[i];
@@ -710,7 +791,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
   }
   const api={
-    damage,blast,update,ram,shatter:breakNodes,ledger,wreck,bodies,trees,fire,pieces,heap,build,shells,
+    damage,blast,update,ram,nudge,shatter:breakNodes,slow,named:(n,g)=>named(n,g),ledger,wreck,bodies,trees,fire,pieces,heap,build,shells,
     ignite:(x,y,z,o)=>fire.ignite(x,y,z,o),
     fires:fire.fires,buildingOf:build.buildingOf,
     collapse(collider,weapon='rocket',push=null) {const b=build.buildingOf(collider);if (b) build.collapse(b,b.x,b.base+b.height*.4,b.z,weapon,push);return b;},

@@ -130,7 +130,7 @@ vegThrough=diffuseColor.rgb*vec3(1.35,1.28,.5)*vegLeaf*vegSurface.b;
 {
   // Snow lies on what faces up: deep on the boughs of evergreens, a line along bare twigs, little on leaves still on.
   vec3 vegAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition;
-  float vegLie=snowLie(vegAt);
+  float vegLie=snowOpen(vegAt);
   if (vegLie>0.) {
     float vegUp=(vec4(normalize(vNormal),0.)*viewMatrix).y,vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4;
     float vegHold=floor(vSeason.z)<.5?1.:mix(.25,.55,vegTwig),vegSnow=snowCover(vegLie*vegHold,snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);

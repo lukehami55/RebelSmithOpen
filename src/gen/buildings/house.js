@@ -58,14 +58,17 @@ export function buildHouse(sink,p,tile,ctx) {
     const f=faceFor(D);
     if (f) {
       const F=place.face(f.line),s=along(f,D),room=Math.min(...[s-(f.spans[0]?.s0 ?? 0),9]);
-      const y=d.storeys===1.5?Math.max(0,Math.min(.75,grade(f,s)+.35)):0,h=2.08;
+      // A raised split entry still leaves its head and casing under the eave.
+      const h=2.08,y=d.storeys===1.5?Math.max(0,Math.min(.75,grade(f,s)+.35,topOf(f,s)-h-.45)):0;
       const side=random(),lite=side<.28 && D.runLen>3?OPEN.sidelite:random()<.5?OPEN.doorLite:OPEN.door,w=lite===OPEN.sidelite?1.55:.96;
       pane(sink,F,s,y,w,h,lite,style.door,seed,.1);
+      // Room for the number over the head: under the soffit, and never under a porch roof.
+      if (sink.numberDoor?.owner===sink.owner && di===0) sink.numberDoor.room=d.porch?.roofed?0:topOf(f,s)-.32;
       casing(sink,F,s,y,w,h,{kind:trimKind==='sill'?'none':'board',colour:style.trim,width:.11,door:true});
       anchors.push({...D,w:w+.5,top:y+h+.3});
-      if (d.storeys===1.5 && d.solids[0].eave>3.5 && !(d.porch?.roofed && di===0)) {
+      if (d.storeys===1.5 && d.solids[0].eave>3.5 && !(d.porch?.roofed && di===0) && topOf(f,s)-y-h>1.25) {
         // Split entry: tall glass over the door lights the stair.
-        pane(sink,F,s,y+h+.22,1.2,Math.max(.5,Math.min(1,topOf(f,s)-y-h-.5)),OPEN.small,style.frame,seed,reveal);
+        pane(sink,F,s,y+h+.22,1.2,Math.min(1,topOf(f,s)-y-h-.75),OPEN.small,style.frame,seed,reveal);
         anchors.at(-1).top=9;
       }
       lamp(sink,place,f,s+w/2+.3,y+1.75);
@@ -110,7 +113,7 @@ export function buildHouse(sink,p,tile,ctx) {
       const l=face.line,[x,z]=reg.frame.world(l.u+l.ru*s,l.v+l.rv*s),[dx,dz]=reg.frame.dir(l.nu,l.nv);
       return neighbourClearance(ctx,p.id,x,z,dx,dz,2.2);
     }});
-  roomRhythm(windows,{random:rng(seed*31+7),rear,old:p.era==='old'});
+  roomRhythm(windows,{random:rng(seed*31+7),rear,old:p.era==='old',view:p.shore});
   clearOfRoofs(windows,d.solids);
   for (const w of windows) {
     const F=place.face(w.face.line),louver=w.style===OPEN.louver;
@@ -143,12 +146,19 @@ export function buildHouse(sink,p,tile,ctx) {
 /** Keeps a measured eave where it was measured: the floor shifts a little, the wall takes the rest. */
 export function settle(p,site) {
   let {design,floor}={design:p.design,floor:site.floor};
-  if (!design.measured) return {design,floor};
+  if (!design.measured) return {design:headroom(design),floor};
   const want=p.obs.ground+p.lift;
   floor=Math.max(site.doorGrade+.12,Math.min(site.floor+.45,Math.max(site.floor-.3,want)));
   const d=Math.max(-1.1,Math.min(1.1,want-floor));
   if (Math.abs(d)>.01) design={...design,eave:design.eave+d,solids:design.solids.map(s=>s.porch || s.brow?s:raise(s,d))};
-  return {design,floor};
+  return {design:headroom(design),floor};
+}
+// No wall of a home is lower than a door head, its casing and the soffit over it: a measured eave that says less
+// (a low overhang read as the wall top) lifts the wall, not the door into the roof.
+const LEAST_EAVE=2.45,walled=s=>s.walls && !s.decor && !s.porch && !s.brow && !s.dormer;
+function headroom(design) {
+  if (!design.solids.some(s=>walled(s) && s.eave<LEAST_EAVE)) return design;
+  return {...design,eave:Math.max(design.eave,LEAST_EAVE),solids:design.solids.map(s=>walled(s) && s.eave<LEAST_EAVE?solid({...s,eave:LEAST_EAVE}):s)};
 }
 export const raise=(s,d)=>solid({...s,eave:s.eave+d});
 
@@ -220,9 +230,10 @@ function wainscotCap(sink,place,faces,d,style,anchors) {
 }
 export {SIDE,ROOF,rgb,heightAt,polygon};
 
-// Rooms show through the walls the street does not see: a kitchen window over the counter at the back, a small bath
-// window upstairs, so a long rear or side wall is not one row of the same window. Its own random stream.
-function roomRhythm(windows,{random,rear,old}) {
+// Rooms show through the walls the street does not see: a kitchen window over the counter at the back, a family room's
+// wide window and a main bedroom's pair, a small bath window upstairs, so a long rear or side wall is not one row of the
+// same window. Toward a lake the back rooms open up most. Its own random stream.
+function roomRhythm(windows,{random,rear,old,view=false}) {
   const rows=new Map();
   for (const w of windows) if (!w.gable && w.role!=='front' && w.floor!==undefined && w.style!==OPEN.patio && w.style!==OPEN.louver) {
     const k=w.face.side+':'+w.face.solid+':'+w.floor;
@@ -237,6 +248,12 @@ function roomRhythm(windows,{random,rear,old}) {
       kitchen=true;
       const k=list[Math.floor(random()*list.length)],head=k.y+k.h,h=old?1.05:.92;
       if ((k.style===OPEN.hung || k.style===OPEN.pair) && k.h>h+.25) {k.y=head-h;k.h=h;if (!old && k.w>1.1) k.style=OPEN.slider;}
+    }
+    // The widest room at the back: a picture window (ground) or a pair (upstairs), where its neighbours leave room.
+    if (face.side===rear && list.length>=3 && !old && random()<(view?1:.55)) {
+      const k=list[1+Math.floor(random()*(list.length-2))],i=list.indexOf(k),w=floor===0?2.35:1.8,head=k.y+k.h;
+      const fits=[list[i-1],list[i+1]].every(q=>!q || Math.abs(q.s-k.s)-(q.w+w)/2>.55);
+      if (fits && k.style!==OPEN.small && k.h>1) {k.w=w;k.style=floor===0?OPEN.triple:OPEN.pair;if (floor===0) {k.y=Math.max(k.y-.3,head-1.85);k.h=head-k.y;}k.shutterRoom=-1;}
     }
     if (floor>0 && list.length>=3 && random()<.65) {
       const b=list[1+Math.floor(random()*(list.length-2))],head=b.y+b.h;

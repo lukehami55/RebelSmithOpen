@@ -8,12 +8,13 @@ import {neighbourClearance,groundAt} from './site.js';
 import {FADE} from './shell.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {WALLS,rgb,nearest} from './palette.js';
-import {ROOF,WALL,FINISH,scale,luminance} from './style.js';
+import {ROOF,WALL,FINISH,scale,luminance,mappedWall} from './style.js';
 
 const SHEET=['#d9d8d2','#c9c7be','#b9b7ae','#a39c8e','#8c8a84','#7a6d60','#6f7a74','#9a6f5c'].map(rgb),PALE=['#e6e2d6','#dcd6c6','#d3d6cf','#cfd6d8','#d8cdb8','#c9cbbd','#b9c4c4','#e3dccb','#c4b59e'].map(rgb);
 /** Finish of a manufactured home: painted sheet walls and roof, skirting to the ground. */
 export function mobileStyle(p,random) {
-  const wall=PALE[Math.floor(random()*PALE.length)],roof=p.seen?nearest(SHEET,p.seen):SHEET[Math.floor(random()*4)];
+  // A colour the map states is the nearest of the pale factory finishes.
+  const pick=PALE[Math.floor(random()*PALE.length)],seen=mappedWall(p.b)?.colour,wall=seen?nearest(PALE,seen):pick,roof=p.seen?nearest(SHEET,p.seen):SHEET[Math.floor(random()*4)];
   return {main:'lap',code:random()<.35?WALL.metal:WALL.lap,wall,accent:null,wainscot:null,gable:null,roofCode:ROOF.seam,roof,shutters:null,foundation:scale(wall,random()<.5?.8:.92),trim:random()<.6?rgb('#e9e6de'):scale(wall,.62),muntins:random()<.3};
 }
 /** A roof on posts along one long side, over the drive. */
@@ -51,7 +52,7 @@ export function markStorage(records,places) {
 const DOORS=['#b5532a','#2d4f8c','#2f6b4a','#8c2f2f','#c08a2a','#5a5f63'].map(rgb);
 export function storageDoors(sink,p,e,{floor,top,grade,seed}) {
   if (e.len<12) return;
-  const colour=DOORS[hashPoint(Math.floor(p.f.x/220),Math.floor(p.f.z/220),3)%DOORS.length],n=Math.floor((e.len-.8)/3.25),a=(e.len-n*3.25)/2;
+  const colour=DOORS[hashPoint(Math.floor(p.f.fix[0]/220),Math.floor(p.f.fix[1]/220),3)%DOORS.length],n=Math.floor((e.len-.8)/3.25),a=(e.len-n*3.25)/2;
   for (let i=0;i<n;i++) {const s=a+3.25*(i+.5),y=Math.max(floor-.6,Math.min(floor+.02,grade(s)+.03));const h=Math.min(2.2,top-y-.22);if (h>1.7) pane(sink,e.F,s,y,2.6,h,OPEN.garage,colour,seed+i&255,.1);}
 }
 

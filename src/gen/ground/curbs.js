@@ -3,7 +3,7 @@
 import {SCALE} from './clip.js';
 
 // [outward metres, fraction of curb height, extra metres]
-const LIP=.018;
+const LIP=.018,FLUSH=.003;
 const PROFILE=[[-.085,0,-.08],[-.06,.8,0],[-.02,1,.006],[.14,1,.014],[.17,1,-.12]];
 
 function clipToBounds(a,b,[w,n,e,s]) {
@@ -25,7 +25,7 @@ function thin(list) {
     let to=from+1;
     grow:for (let j=from+2;j<list.length && list[j].s-list[from].s<=REACH;j++) {
       const a=list[from],b=list[j],span=b.s-a.s || 1;
-      if (a.nx*b.nx+a.nz*b.nz<TURN || (a.h>.012)!==(b.h>.012)) break;
+      if (a.nx*b.nx+a.nz*b.nz<TURN || (a.h>.012)!==(b.h>.012) || (a.low==null)!==(b.low==null)) break;
       for (let k=from+1;k<j;k++) {
         const q=list[k],t=(q.s-a.s)/span;
         if ((q.h>.012)!==(a.h>.012) || Math.abs(a.y+(b.y-a.y)*t-q.y)>FIT || Math.abs(a.h+(b.h-a.h)*t-q.h)>FIT ||
@@ -69,9 +69,9 @@ export function curbPacket(region,bounds,field,material,skip=()=>false) {
         let nx=na[0]+(nb[0]-na[0])*t,nz=na[1]+(nb[1]-na[1])*t;
         const m=Math.hypot(nx,nz) || 1;
         nx/=m;nz/=m;
-        // Where the curb comes down for a drive or a ramp a low lip of it runs on, so that no joint opens between gutter and apron.
-        const on=skip(x+nx*.3,z+nz*.3)?0:field.kerbStep(x+nx*.06,z+nz*.06);
-        return {x,z,nx,nz,y:field.base(x,z),h:on>.012?Math.max(field.curbStep(x+nx*.06,z+nz*.06),Math.min(on,LIP)):0};
+        // Where the curb comes down for a drive or a ramp it runs on flush (3 mm over the apron: what a wheel or a foot may meet), so that no joint opens between gutter and apron.
+        const on=skip(x+nx*.3,z+nz*.3)?0:field.kerbStep(x+nx*.06,z+nz*.06),step=on>.012?field.curbStep(x+nx*.06,z+nz*.06):0;
+        return {x,z,nx,nz,y:field.base(x,z),h:on>.012?Math.max(step,Math.min(on,LIP)):0,low:on>.012 && step<LIP?Math.max(0,step):null};
       };
       if (span[0]>0) flush();
       for (let k=chain.length?1:0;k<=steps;k++) {
@@ -91,7 +91,8 @@ export function curbPacket(region,bounds,field,material,skip=()=>false) {
       const put=q=>{
         const o=position.length/3;
         PROFILE.forEach(([out,f,extra],m)=>{
-          position.push(q.x+q.nx*out,q.y+q.h*f+extra,q.z+q.nz*out);
+          const y=q.low==null?q.h*f+extra:m===0 || m===4?q.low*f+extra:Math.min(q.low*f+FLUSH,q.h*f+extra);
+          position.push(q.x+q.nx*out,q.y+y,q.z+q.nz*out);
           const up=m===0 || m===4?.05:m===1?.5:m===2?.85:1;
           const side=Math.sqrt(Math.max(0,1-up*up))*(m===4?1:-1);
           normal.push(q.nx*side,up,q.nz*side);

@@ -5,7 +5,7 @@ import {geoBounds} from './geography.js';
 import {sharedRead,abortableDelay} from './requests.js';
 import {hurried} from './hurry.js';
 import {netFetch,RANK,tileGeo} from './net.js';
-import {agreedPhoto,forgetMisses,locked} from './imagery-store.js';
+import {agreedPhoto,forgetMisses,heldPhoto,locked} from './imagery-store.js';
 import {Keep} from './keep.js';
 
 // Two services carry the same photographs. One can hang while the other answers, so each worker
@@ -128,7 +128,8 @@ async function pixels(blob,size) {
   const bitmap=await createImageBitmap(blob);
   const canvas=new OffscreenCanvas(size,size),ctx=canvas.getContext('2d',{willReadFrequently:true});
   ctx.imageSmoothingQuality='high';
-  ctx.drawImage(bitmap,0,0,size,size);
+  // At its own size it is copied, not resampled: the same bytes for a third less time (measured in a worker).
+  if (bitmap.width===size && bitmap.height===size) ctx.drawImage(bitmap,0,0);else ctx.drawImage(bitmap,0,0,size,size);
   bitmap.close();
   return lift(canvas,ctx,size);
 }
@@ -172,6 +173,41 @@ export async function basemap(bounds,origin,size,zoom,signal) {
   return lift(canvas,ctx,size);
 }
 
+// The tile workers are busy computing, and in a busy worker every step of reading a photograph waits for the work in hand
+// (measured: two to six seconds a block). So one worker that only fetches (the scout) reads and decodes each block once and
+// hands its pixels to whichever tile worker asks, in one message. The same code reads it there: the pixels are the same.
+let reader=null,asked=0;
+const answers=new Map();
+/** Tile worker: blocks are asked of the reader at the end of this line. */
+export function attachPhotos(port) {
+  reader=port;
+  port.onmessage=({data})=>{
+    const a=answers.get(data.id);
+    if (!a) return;
+    answers.delete(data.id);
+    if (data.error) a.reject(Object.assign(new Error(data.error),{late:data.late}));else a.resolve(data.block);
+  };
+}
+/** Reader: answers a tile worker's line from its own source (source() gives the current one). */
+export function servePhotos(port,source) {
+  const jobs=new Map();
+  port.onmessage=async ({data})=>{
+    if (data.cancel) {jobs.get(data.cancel)?.abort();jobs.delete(data.cancel);return;}
+    const controller=new AbortController(),imagery=source().imagery;
+    jobs.set(data.id,controller);
+    imagery.blocks.most=Math.max(imagery.blocks.most,84e6);
+    try {port.postMessage({id:data.id,block:await imagery.block(data.bx,data.bz,data.origin,controller.signal,{allow:data.allow})});}
+    catch (error) {if (!controller.signal.aborted) port.postMessage({id:data.id,error:String(error.message ?? error),late:Boolean(error.late)});}
+    finally {jobs.delete(data.id);}
+  };
+}
+const fromReader=(bx,bz,origin,signal,allow)=>new Promise((resolve,reject)=>{
+  const id=++asked;
+  answers.set(id,{resolve,reject});
+  signal.addEventListener('abort',()=>{if (answers.delete(id)) {reader.postMessage({cancel:id});reject(signal.reason);}},{once:true});
+  reader.postMessage({id,bx,bz,origin,allow});
+});
+
 export class ImagerySource {
   constructor() {
     this.blocks=new Keep('photographs',{bytes:42e6});
@@ -187,14 +223,23 @@ export class ImagerySource {
   async block(bx,bz,origin,signal,{size=1024,allow=false}={}) {
     const key=`${bx},${bz}`;
     if (this.blocks.has(key)) return this.blocks.get(key);
+    if (reader && size===1024) return sharedRead(this.pending,key+(allow?'!':''),signal,async shared=>{
+      const t0=performance.now(),result=await fromReader(bx,bz,origin,shared,allow);
+      result.took={...result.took,asked:Math.round(performance.now()-t0)};
+      this.blocks.set(key,result);
+      return result;
+    });
     return sharedRead(this.pending,key+(allow?'!':''),signal,async shared=>{
-      const bounds=[bx*BLOCK-BLOCK_PAD,bz*BLOCK-BLOCK_PAD,(bx+1)*BLOCK+BLOCK_PAD,(bz+1)*BLOCK+BLOCK_PAD];
+      const bounds=[bx*BLOCK-BLOCK_PAD,bz*BLOCK-BLOCK_PAD,(bx+1)*BLOCK+BLOCK_PAD,(bz+1)*BLOCK+BLOCK_PAD],t0=performance.now();
       const name=`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},${key}`;
-      const [rgb,cir]=await locked(`naip:${name}`,shared,()=>Promise.all([
+      // Fetched ahead (a scout or a neighbour): read at once. Otherwise asked for under the lock, so that one asks.
+      let [rgb,cir]=await Promise.all([heldPhoto(`${name},rgb,${size}`),heldPhoto(`${name},cir,512`)]);
+      if (!rgb || !cir) [rgb,cir]=await locked(`naip:${name}`,shared,()=>Promise.all([
         agreedPhoto(`${name},rgb,${size}`,()=>request(bounds,origin,size,'',shared),shared,e=>allow || e.late),
         agreedPhoto(`${name},cir,512`,()=>request(bounds,origin,512,'3,0,1',shared),shared,e=>allow || e.late)]));
       shared.throwIfAborted();
-      let colour=rgb?await pixels(rgb,size):null,infrared=cir?await pixels(cir,size):null;
+      const t1=performance.now();
+      let [colour,infrared]=await Promise.all([rgb?pixels(rgb,size):null,cir?pixels(cir,size):null]);
       if (colour) {
         let low=255,high=0;
         for (let i=0;i<colour.length;i+=388) {low=Math.min(low,colour[i]);high=Math.max(high,colour[i]);}
@@ -206,7 +251,7 @@ export class ImagerySource {
         infrared=null;
       }
       infrared??=pseudoInfrared(colour);
-      const result={key,bounds,size,rgb:colour,cir:infrared,source,from:[rgb?.from,cir?.from].join('+'),degraded:!rgb || !cir};
+      const result={key,bounds,size,rgb:colour,cir:infrared,source,from:[rgb?.from,cir?.from].join('+'),degraded:!rgb || !cir,took:{got:Math.round(t1-t0),decoded:Math.round(performance.now()-t1)}};
       this.blocks.set(key,result);
       return result;
     });

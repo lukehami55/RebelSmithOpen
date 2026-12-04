@@ -1,6 +1,6 @@
 // Coming down: some bays of a building and what they carried, or all of it, into a heap of its own stuff; a wing on its
 // posts; a leg of a tower, and the tower over when the rest cannot hold it.
-import {belongings,findTriangles,inRing,lift,ringGap,partTriangles} from '../../world/destruction.js';
+import {belongings,boxSolid,findTriangles,inRing,lift,ringGap,partTriangles} from '../../world/destruction.js';
 import {buildMound} from './walls.js';
 import {panels,panelsIn} from './panels.js';
 import {bulkOf,CORE as BACKS} from './stuff.js';
@@ -49,7 +49,7 @@ export function createFall(ctx) {
   function bays(b,waves,how) {
     if (!standing(b.S)) {whole(b,how.x,how.y,how.z,how.weapon,how.push,Math.max(.15,waves.flat().length/b.S.total));return;}
     b.coming=(b.coming ?? 0)+1;
-    jobs.push(coming(b,waves,how));
+    jobs.push(ctx.named?.('bays',coming(b,waves,how)) ?? coming(b,waves,how));
   }
   function* coming(b,waves,{x,y,z,weapon,push}) {
     if (b.gone) return;
@@ -61,7 +61,7 @@ export function createFall(ctx) {
     b.cuts.push(solids);
     let cx=0,cz=0;
     for (const c of all) {const r=c%(S.nu*S.nv),[px,pz]=at(S,r%S.nu+.5,Math.floor(r/S.nu)+.5);cx+=px/all.length;cz+=pz/all.length;}
-    const reach=Math.sqrt(all.length/S.nk+1)*Math.max(S.du,S.dv),around=ctx.before(cx,cz,reach+3);
+    const reach=Math.sqrt(all.length/S.nk+1)*Math.max(S.du,S.dv),around=yield* ctx.beforeIn(cx,cz,reach+3);
     yield;
     const cut=yield* shells.cutting(tile,b.id,solids);
     if (b.gone) return;
@@ -124,13 +124,13 @@ export function createFall(ctx) {
   function whole(b,x,y,z,weapon,push=null,left=1) {
     if (b.gone) return;
     b.gone=true;
-    jobs.push(falling(b,x,y,z,weapon,push,left));
+    jobs.push(ctx.named?.('whole',falling(b,x,y,z,weapon,push,left)) ?? falling(b,x,y,z,weapon,push,left));
   }
   function* falling(b,x,y,z,weapon,push,left) {
     const tile=b.tile,reach=Math.hypot(b.box[3]-b.box[0],b.box[5]-b.box[2])/2,own=belongings(tile,b.id,{ring:b.ring,box:[b.box[0]-1.6,b.box[1]-.5,b.box[2]-1.6,b.box[3]+1.6,Math.max(b.box[4],b.roof)+7,b.box[5]+1.6],others:others(b)});
     const pieces=[],random=rng(hashPoint(b.x,b.z,7)),wood=b.material==='wood',w=b.windows;
     yield;
-    const around=ctx.before(b.x,b.z,reach+3);
+    const around=yield* ctx.beforeIn(b.x,b.z,reach+3);
     yield;
     for (const {packet,triangles} of own.packets) {
       if (packet.patch) continue;
@@ -250,9 +250,18 @@ export function createFall(ctx) {
   /** One post of several: only its own shaft goes. */
   function column(b,c,dx,dz,speed) {
     const x=c.x ?? c.ring.reduce((s,p)=>s+p[0],0)/c.ring.length,z=c.z ?? c.ring.reduce((s,p)=>s+p[1],0)/c.ring.length,r0=(c.r ?? .4)+.3;
-    const pieces=take(b,[x-r0,c.y0-.5,z-r0,x+r0,c.y1-.2,z+r0],()=>true);
-    if (pieces.length) wreck.add(panels(byMaterial(pieces),{cell:1.3,seed:7,limit:900}),{materialFor,ruin,ground:groundCache(c.y0+.6),random:R,parent:groupOf(b.tile.key),move:(q,k)=>({x:q.c[0]+dx*speed*.15+(k()-.5),z:q.c[2]+dz*speed*.15+(k()-.5),start:k()*.08,vy:1,spin:.4,sink:0})});
-    dirty();
+    // Cut through, not picked up: a pipe or a leg is drawn as one long piece, so only a cut takes its middle out.
+    const y0=c.y0-.5,y1=c.y1-.2,solid=boxSolid([[1,0,0,x+r0],[-1,0,0,-(x-r0)],[0,1,0,y1],[0,-1,0,-y0],[0,0,1,z+r0],[0,0,-1,-(z-r0)]],[x-r0,y0,z-r0,x+r0,y1,z+r0]);
+    b.cuts.push([solid]);
+    const job=(function* () {
+      const cut=yield* shells.cutting(b.tile,b.id,[solid]);
+      if (b.gone) return;
+      cut.apply();
+      const pieces=[...cut.fallen,...cut.inner];
+      if (pieces.length) yield* wreck.addIn(yield* panelsIn(byMaterial(pieces),{cell:1.3,seed:7,limit:900}),{materialFor,ruin,ground:groundCache(c.y0+.6),random:R,parent:groupOf(b.tile.key),move:(q,k)=>({x:q.c[0]+dx*speed*.15+(k()-.5),z:q.c[2]+dz*speed*.15+(k()-.5),start:k()*.08,vy:1,spin:.4,sink:0})});
+      dirty();
+    })();
+    jobs.push(ctx.named?.('column',job) ?? job);
   }
   /** A leg of a tower: it goes, and the tower over when what is left cannot hold it up. */
   function leg(b,c,how) {
@@ -276,8 +285,8 @@ export function createFall(ctx) {
     return 1;
   }
   /** A drum or a tower with nothing more to give: over in the way of the blow, or down where it stands. */
-  function drum(b,{x,z,weapon}) {
-    const r=Math.sqrt(b.area/Math.PI),dx=b.x-x,dz=b.z-z,l=Math.hypot(dx,dz) || 1;
+  function drum(b,{x,z,weapon,toward=false}) {
+    const r=Math.sqrt(b.area/Math.PI),dx=(b.x-x)*(toward?-1:1),dz=(b.z-z)*(toward?-1:1),l=Math.hypot(dx,dz) || 1;
     if (b.height>r*2.2 || b.kind==='water_tower') topple.fall(b,{dx:dx/l,dz:dz/l});
     else whole(b,x,b.base+b.height*.4,z,weapon);
   }

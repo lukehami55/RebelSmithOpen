@@ -31,7 +31,7 @@ export function structureOf(p,id,material,colliders,panes) {
   const base=Math.min(y1-1,y0+1),f=p.finish ?? {},ring=p.reg.ring;
   // A dome does not stand for the walls around it.
   if (p.parts) y1=Math.min(y1,base+Math.max(3,p.parts.body));
-  return {id,kind:p.kind,name:p.biz?.anchor?.text ?? '',material,height:y1-base,floors:Math.max(1,Math.round(p.massing?.storeys ?? 1)),
+  return {id,kind:p.kind,trade:p.trade || undefined,name:p.biz?.anchor?.text ?? (p.biz?.tenants?.length===1?p.biz.tenants[0].text:''),material,height:y1-base,floors:Math.max(1,Math.round(p.massing?.storeys ?? 1)),
     centre:[(w+e)/2,(base+y1)/2,(n+s)/2],box:[w,y0,n,e,y1,s],ring,base,roof:y1,
     colours:{wall:f.pal?.wall ?? f.colour ?? p.style?.wall ?? [.5,.5,.5],roof:f.roof?.colour && !p.design?f.roof.colour:p.style?.roof ?? [.2,.2,.2]},
     certain:p.certain ?? {wall:0,roof:0},windows:Float32Array.from(panes ?? []),

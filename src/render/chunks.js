@@ -42,6 +42,9 @@ const CASCADE_PARS=/* glsl */`
     float b = cascadeInset( vDirectionalShadowCoord[ 1 ] );
     float c = cascadeInset( vDirectionalShadowCoord[ 2 ] );
     float near = smoothstep( .80, .97, a ), mid = smoothstep( .82, .97, b ), far = smoothstep( .72, .97, c );
+    // Past a map's depth (away from the sun: sun.js keeps it one box deep) the next map answers.
+    near = max( near, smoothstep( .955, .995, vDirectionalShadowCoord[ 0 ].z / vDirectionalShadowCoord[ 0 ].w ) );
+    mid = max( mid, smoothstep( .955, .995, vDirectionalShadowCoord[ 1 ].z / vDirectionalShadowCoord[ 1 ].w ) );
     float s0 = 1.0, s1 = 1.0, s2 = 1.0;
     if ( near < 1.0 ) s0 = steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, vDirectionalShadowCoord[ 0 ] );
     if ( near > 0.0 && mid < 1.0 ) s1 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, vDirectionalShadowCoord[ 1 ] );

@@ -44,7 +44,7 @@ function roofFacets(sink,place,pieces,colour) {
     if (Math.abs(area(q.poly))<.8) continue;
     const pts=q.poly.map(([u,v])=>place.at(u,v,planeAt(q.plane,u,v)));
     // Positive plan area is clockwise from above.
-    polygon(b,pts.reverse(),colour,null,ROOFED);
+    polygon(b,pts.reverse(),typeof colour==='function'?colour(q):colour,null,ROOFED);
   }
 }
 /** Walls and roof of solids. o: {place, solids, base, role(side), colours:{wall,upper,split}, floors(solid), fh, spacing(role)} */
@@ -82,7 +82,7 @@ function farHouse(sink,p,tile) {
       return c;
     },
     gable:s=>s.eave>3.6 && upper?upper:gable ?? walls,spacing:role=>role==='front'?(old?2.5:3.1):role==='rear'?3:(old?3.4:4.6),window:role=>role==='front'?1.45:role==='rear'?1.45:.72});
-  roofFacets(sink,place,envelope(solids),farRoof(style.roofCode,style.roof));
+  roofFacets(sink,place,envelope(solids),q=>solids[q.solid]?.roofColour?farRoof(ROOF.membrane,solids[q.solid].roofColour):farRoof(style.roofCode,style.roof));
   for (const G of d.garages ?? (d.garage?[d.garage]:[])) {
     const [x,z]=p.reg.frame.world(G.u,G.v),y=tile.height(x,z)+.02,[nx,nz]=p.reg.frame.dir(G.nu,G.nv),rx=nz,rz=-nx,o=.06,h=G.w/2;
     polygon(sink.buf('bldgFar','far',false),[[x-rx*h+nx*o,y,z-rz*h+nz*o],[x+rx*h+nx*o,y,z+rz*h+nz*o],[x+rx*h+nx*o,y+2.15,z+rz*h+nz*o],[x-rx*h+nx*o,y+2.15,z-rz*h+nz*o]],scale(style.garage,.92),null,PANEL);

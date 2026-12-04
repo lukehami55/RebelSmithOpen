@@ -92,7 +92,7 @@ export function needOf(box,player) {
 
 /** How far to either side tiles are asked for: the whole disc at rest, a band when fast. */
 export function reachAside(radius,speed) {
-  const k=Math.max(0,Math.min(1,(speed-30)/28));
+  const k=Math.max(0,Math.min(1,(speed-15)/30));
   return radius*(1-k)+Math.min(radius,400)*k;
 }
 

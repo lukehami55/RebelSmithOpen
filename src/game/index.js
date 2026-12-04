@@ -540,7 +540,11 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     const push=(x,y,z,vx,vz,mass,half,wide)=>{const s=Math.hypot(vx,vz);if (s>2.5) destruct.ram(x+vx/s*half,y+.45,z+vz/s*half,vx/s,vz/s,s,mass,wide);};
     if (mode==='drive' && !boats.active) {const v=garage.active,s=v.state;push(s.x,s.y-v.spec.cg,s.z,s.vx,s.vz,v.spec.mass,v.spec.length*.5,v.spec.width*.5);}
     for (const t of traffic.cars) if (t.mode==='loose' && Math.hypot(t.x-focus.x,t.z-focus.z)<120) push(t.x,t.y,t.z,t.vx,t.vz,t.mass,t.length*.5,t.width*.5);
-    if (mode==='walk' && !walker.state.swimming) {const w=walker.state,s=Math.hypot(w.vx,w.vz);if (s>1.2) destruct.ram(w.x+w.vx/s*.3,w.y-.25,w.z+w.vz/s*.3,w.vx/s,w.vz/s,s,80,.35);} // feet kick what lies loose
+    if (mode==='walk' && !walker.state.swimming) {const w=walker.state,s=Math.hypot(w.vx,w.vz);if (s>1.2) destruct.ram(w.x+w.vx/s*.3,w.y-.25,w.z+w.vz/s*.3,w.vx/s,w.vz/s,s,80,.35);if (s>.3) destruct.nudge?.(w.x,w.y,w.z,w.vx,w.vz,80,.3);} // feet kick what lies loose
+    if (destruct.bodies?.list.length) { // people and traffic push what lies in their way
+      for (const p of people.people) if (p.speed>.3 && !p.down && (p.x-focus.x)**2+(p.z-focus.z)**2<4900) destruct.nudge(p.x,p.y,p.z,Math.sin(p.yaw)*p.speed,Math.cos(p.yaw)*p.speed,72,.3);
+      for (const t of traffic.cars) if (t.mode!=='loose' && t.v>1 && (t.x-focus.x)**2+(t.z-focus.z)**2<14400) destruct.nudge(t.x+Math.sin(t.yaw)*t.length*.4,t.y,t.z+Math.cos(t.yaw)*t.length*.4,Math.sin(t.yaw)*t.v,Math.cos(t.yaw)*t.v,t.mass ?? 1500,t.width*.5,1.2);
+    }
   }
   destruct.alight=()=>{
     const out=[];

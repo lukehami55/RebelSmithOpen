@@ -25,15 +25,17 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
     light.shadow.mapSize.set(size,size);
     const cam=light.shadow.camera;
     cam.left=cam.bottom=-half;cam.right=cam.top=half;
-    cam.near=1;cam.far=half*2+900;
+    // Toward the sun the map reaches far, for tall casters under a low sun; away from it only one box deep: what lies beyond
+    // casts nothing on the box (a low winter sun would draw a whole town into the nearest map), and what is seen there is the next map's.
+    cam.near=1;cam.far=Math.min(half*2+900,half*3+450);
     light.shadow.bias=-.00004-.00012*i;
     light.shadow.normalBias=half*2/size*1.35;
     light.shadow.autoUpdate=false;
     light.shadow.needsUpdate=true;
     scene.add(light,light.target);
-    return {light,half,size,texel:half*2/size,x:NaN,y:NaN,w:NaN,again:0};
+    return {light,half,size,texel:half*2/size,x:NaN,y:NaN,w:NaN,again:0,behind:cam.far-half-450};
   });
-  setCascades(cascades,right,top);
+  setCascades(cascades,right,top,direction);
   const p=new THREE.Vector3();
   return {
     cascades,direction,

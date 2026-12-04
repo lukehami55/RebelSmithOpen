@@ -122,7 +122,8 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
     for (const q of candidates(f.x+w.x*.25,f.z+w.z*.25,reach,f.y+f.size*.5)) {
       if (q.id===f.id || fires.some(o=>o.id===q.id)) continue;
       // The same house: fire runs along its wall by itself.
-      const own=f.b && q.b===f.b?1.6:1,gain=heatOn(src,q,w)*own*(q.type==='grass'?.8:1)*Math.pow(.93,f.age);
+      // A crown to a crown takes a while: green leaves must dry before they light.
+      const own=f.b && q.b===f.b?1.6:1,gain=heatOn(src,q,w)*own*(q.type==='grass'?.8:q.type==='tree'?.4:1)*Math.pow(.93,f.age);
       if (gain<=.01) continue;
       const old=heats.get(q.id),h=soak(old?.h ?? 0,gain,old?Math.min(3,clock-old.t):.8);
       heats.set(q.id,{h,t:clock});
@@ -158,16 +159,34 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
       if (f.t>=f.fuel || out>=1) {
         if (!f.ended) {f.ended=true;f.smoulder=14+f.size*8;if (out<1) end(f);}
         f.smoulder-=dt;
+        if (f.tree) f.tree.burn.value.y=Math.max(0,f.tree.burn.value.y-dt*.05); // the last embers in the limbs go dark
         if (f.smoulder>0 && f.type!=='grass') effects.column(f.key,{x:f.x,y:f.y+.4,z:f.z,size:.6+f.size*.35,k:.28*Math.min(1,f.smoulder/10),shade:.22},dt);
         else fires.splice(fires.indexOf(f),1);
         continue;
       }
       if (f.type==='tree' && f.tree) { // climbs the crown, and stands where the tree stands or lies
         const t=f.tree,u=clamp(f.t/f.fuel*1.5,0,1);
-        t.burn.value.x=Math.max(t.burn.value.x,clamp((f.t-2)/(f.fuel*.72),0,1));t.burn.value.y=k;
+        t.burn.value.x=Math.max(t.burn.value.x,clamp((f.t-3)/(f.fuel*.85),0,1));t.burn.value.y=k;
+        // While the crown burns, the fire is as wide as the crown; before and after, it is the trunk's.
+        const crown=t.burn.value.x>.06 && t.burn.value.x<.85 && season().leaf>.15;
+        f.size=crown?clamp(t.radius*1.15,f.trunk ??=f.size,6):f.trunk ?? f.size;
+        // Burning leaves and bark fall: what lies under the crown takes heat from below.
+        if (crown && k>.3 && R()<dt*.35) {const a=R()*6.283,d=R()*t.radius*.8,gx=t.x+Math.cos(a)*d,gz=t.z+Math.sin(a)*d,g=world.groundAt(gx,gz,t.y+2);if (g) ignite(gx,g.y+.2,gz,{heat:1.1,reach:1.8});}
         const along=t.angle>.3?.5:.12+.36*Math.sin(Math.min(1,u)*Math.PI*.5),s=Math.sin(t.angle),c=Math.cos(t.angle);
         f.x=t.x+t.dx*s*t.height*along;f.z=t.z+t.dz*s*t.height*along;
         f.y=(t.angle>1?world.groundAt(f.x,f.z,t.y+3)?.y ?? t.y:t.y+c*t.height*along-.5)+.1;
+        // The crown goes as the front climbs through it: leaves curl and drop, burning, then black; embers ride up.
+        const front=t.burn.value.x,eye=effects.eye,near=Math.hypot(eye.x-t.x,eye.z-t.z)<140;
+        if (near && front>.03 && front<.97 && season().leaf>.15) {
+          f.shed=(f.shed ?? 0)+dt*(.6+2.2*k)*Math.min(1.6,t.radius*.35);
+          while (f.shed>1) {
+            f.shed--;
+            const h=Math.min(1,front*1.1+.1)*t.height*(.45+.5*R()),a=R()*6.283,d=R()*t.radius*.75,lx=t.x+t.dx*s*h+Math.cos(a)*d,lz=t.z+t.dz*s*h+Math.sin(a)*d,ly=t.y+c*h;
+            const lit=R()<.45,tone=lit?[.5,.16,.03]:R()<.5?[.05,.035,.02]:[.22,.14,.06];
+            effects.leaves(lx,ly,lz,.25,tone,.5);
+            if (lit) effects.particles.fire({x:lx,y:ly,z:lz,vx:(R()-.5)*.8,vy:1+R()*2.2,vz:(R()-.5)*.8,size:.03,sizeEnd:.01,r:3.2,g:1.2,b:.2,r2:1.5,g2:.2,b2:.03,life:1.2+R()*2,lift:.3,drag:.6,wind:1,stretch:.1,weak:true});
+          }
+        }
       }
       if (f.rest) {
         const want=f.rest(f.x,f.z);

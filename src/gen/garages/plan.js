@@ -20,12 +20,7 @@ export function planGarage(local,{levels=0,height=0,floor=0}={}) {
   if (swap) [u0,u1,v0,v1]=[v0,v1,-u1,-u0];
   const L=u1-u0,W=v1-v0;
   if (L<MIN_LENGTH || W<MIN_WIDTH) return null;
-  // Storeys: the mapped count, else the height over a usual floor, else the size.
-  const deck=height>4?height-SPANDREL:0;
-  let n=levels || (deck?Math.round(deck/3.1):W*L>2600?4:3);
-  n=Math.max(2,Math.min(9,n));
-  // floor: storey height already settled with the shell seen from afar.
-  const fh=floor || (deck?Math.max(2.9,Math.min(3.5,deck/n)):3.1);
+  const {n,fh:usual}=storeys({levels,height,area:W*L}),fh=floor || usual;
   // Bays across in pairs, each its aisle between two rows: one pair turns into the next at the ends, so every bay climbs.
   const n2=Math.max(2,2*Math.round(W/34)),M=W/n2,bays=Array.from({length:n2},(_,b)=>({v0:v0+b*M,v1:v0+(b+1)*M,up:b%2?-1:1}));
   const end=Math.min(END+1.5,Math.max(6.4,(L-2*END)*.04+END)),run=L-2*end;
@@ -38,6 +33,17 @@ export function planGarage(local,{levels=0,height=0,floor=0}={}) {
   for (const u of [u0,u1]) for (let b=1;b<n2;b++) columns.push([u,v0+b*M]);
   const entrance={u:u0,v:(bays[0].v0+bays[0].v1)/2,width:Math.min(7,M-2),end:0};
   return {swap,u0,u1,v0,v1,L,W,fh,levels:n,end,run,bays,cores,columns,entrance,spans};
+}
+
+/** Storeys and storey height of a garage: the mapped count, else the height over a usual floor, else the size. */
+export function storeys({levels=0,height=0,area=0}) {
+  const deck=height>4?height-SPANDREL:0,n=Math.max(2,Math.min(9,levels || (deck?Math.round(deck/3.1):area>2600?4:3)));
+  return {n,fh:deck?Math.max(2.9,Math.min(3.5,deck/n)):3.1};
+}
+/** How tall a garage stands over its floor, as its decks are built: the horizon draws it so too. b: {levels,height,area}. */
+export function garageTop(b) {
+  const {n,fh}=storeys(b);
+  return n*fh+SPANDREL;
 }
 
 /** Floor height of bay b on its k-th lap at u (relative to the ground floor). Bay 0 climbs along +u, bay 1 back. */

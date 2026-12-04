@@ -209,8 +209,8 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
       sky.ambient=1+.95*(1-smooth(0,22,e))+2.9*night;
       white=u.white.value=env.uSnow.value*(.75+.25*env.uSnow.value);
       // Snow lights a scene twice over; the eye closes down for it, and by night is glad of it.
-      sky.exposure*=1-.13*white*smooth(0,20,e);
-      sky.ambient*=1-.25*white*night;
+      sky.exposure*=1-.13*white*smooth(0,20,e)-.28*white*night;
+      sky.ambient*=1-.3*white*night;
       env.uNight.value=1-smooth(-5,4,e);
       env.uSun.value.copy(sky.light.direction);
       env.uSunColor.value.copy(sky.light.colour);

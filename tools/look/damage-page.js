@@ -21,6 +21,9 @@ export function installDamage() {
   D.ground=(x,z)=>r.world.groundAt(x,z)?.y ?? 0;
   const trace=(a,b)=>{
     const l=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]),h=g.world.raycast(a[0],a[1],a[2],(b[0]-a[0])/l,(b[1]-a[1])/l,(b[2]-a[2])/l,l+2,{ground:true});
+    // As the game's own shots do (combat/trace.js): tall pieces by their box.
+    const e=[a[0]+(b[0]-a[0])/l*(l+2),a[1]+(b[1]-a[1])/l*(l+2),a[2]+(b[2]-a[2])/l*(l+2)],q={},t=g.world.pieceHit?.(a[0],a[1],a[2],e[0],e[1],e[2],h?h.t/(l+2):1,q) ?? -1;
+    if (t>=0) return {t:t*(l+2),x:a[0]+(e[0]-a[0])*t,y:a[1]+(e[1]-a[1])*t,z:a[2]+(e[2]-a[2])*t,nx:q.nx,ny:q.ny,nz:q.nz,kind:q.kind};
     return h;
   };
   /** A rocket or strike that flies from a to b and goes off at the first thing in the way. */
@@ -337,6 +340,10 @@ export function installDamage() {
     for (let n=0;n<Math.round(seconds*60);n++) {
       if (kind==='car') v.update(1/60,{throttle:.75,steer:0},true,[]);
       else w.update(1/60,{moveY:kind==='roof'?.5:1,moveX:0},D.yaw,[]);
+      // What the game's own frame does for a mover (game/index.js ramAhead), every other step.
+      if (n%2 && kind==='car') {const s=v.state,sp=Math.hypot(s.vx,s.vz);if (sp>2.5) g.destruct.ram(s.x+s.vx/sp*v.spec.length*.5,s.y-v.spec.cg+.45,s.z+s.vz/sp*v.spec.length*.5,s.vx/sp,s.vz/sp,sp,v.spec.mass,v.spec.width*.5);}
+      else if (n%2) {const s=w.state;g.destruct.nudge?.(s.x,s.y,s.z,s.vx,s.vz,80,.3);}
+      if (n%2) g.destruct.update(1/30);
       if (n%15===0) {
         const s=kind==='car'?v.state:w.state,ax=v.car.axes,r=g.world.rubble?.at(s.x,s.z,s.y) ?? 0;
         const s2=w.state,top=kind==='roof'?g.world.raycast(s2.x,s2.y+15,s2.z,0,-1,0,40,{ground:true,posts:false}):null;
@@ -347,6 +354,60 @@ export function installDamage() {
     return trace;
   };
   D.follow=(kind)=>{const s=kind==='car'?g.garage.active.state:g.walker.state,f=[Math.sin(D.yaw),Math.cos(D.yaw)];g.walker.state.y=s.y;D.view([s.x-f[0]*9,s.y+4,s.z-f[1]*9],[s.x+f[0]*3,s.y,s.z+f[1]*3]);};
+
+  /** Every GL call timed, and what three was drawing at the time: D.glTake() -> the slowest calls since the last take. */
+  D.glWatch=()=>{
+    if (D.glTake) return;
+    D.linked=[];
+    const gl=r.renderer.getContext(),names=new Map(),calls=[];
+    let what='',prog='',total=0,bytes=0,uploads=0;
+    const SIZE=a=>a?.byteLength ?? (typeof a==='number'?a:0);
+    for (const name of Object.getOwnPropertyNames(WebGL2RenderingContext.prototype)) {
+      const f=typeof gl[name]==='function'?gl[name]:null;
+      if (!f || name==='getError') continue;
+      gl[name]=function(...a) {
+        const t=performance.now(),out=f.apply(gl,a),d=performance.now()-t;
+        total+=d;
+        if (/^buffer|^tex|^compressed/.test(name)) {const b=SIZE(a[name==='bufferSubData'?2:a.length-1]) || (name==='bufferData'?SIZE(a[1]):0);bytes+=b;uploads++;}
+        if (name==='useProgram') prog=names.get(a[0]) ?? (()=>{const p=r.renderer.info.programs.find(q=>q.program===a[0]);const n=p?(p.name || '?')+':'+String(p.cacheKey).slice(0,40):'?';names.set(a[0],n);return n;})();
+        if (d>4) calls.push({name,ms:+d.toFixed(1),what,prog,bytes:SIZE(a[1]) || SIZE(a.at(-1))});
+        if (name==='linkProgram') D.linked.push(what);
+        return out;
+      };
+    }
+    const direct=r.renderer.renderBufferDirect.bind(r.renderer);
+    r.renderer.renderBufferDirect=(camera,scene,geometry,material,object,group)=>{what=`${object.name || object.type}|${material.name || material.type}|${material.type}|v${geometry.attributes.position?.count}`;return direct(camera,scene,geometry,material,object,group);};
+    const by=new Map();
+    D.glTake=()=>{const top=calls.splice(0).sort((a,b)=>b.ms-a.ms).slice(0,6),o={gl:+total.toFixed(0),mb:+(bytes/1e6).toFixed(1),uploads,top,frames:D.frameJs?.splice(0),slow:g.destruct.slow?.splice(0)};total=bytes=uploads=0;return o;};
+    // The frame's own JS, by stage, so a long frame that is not GL says where it went.
+    const time=(o,k,label)=>{const f=o[k].bind(o);o[k]=(...a)=>{const t=performance.now(),h=performance.memory?.usedJSHeapSize ?? 0,out=f(...a),d=performance.now()-t;if (d>20) (D.frameJs??=[]).push(label+' '+d.toFixed(0)+(h?' heap'+((performance.memory.usedJSHeapSize-h)/1e6).toFixed(0):''));return out;};};
+    time(r,'draw','draw');time(r.instancer,'update','instancer');time(g.effects,'update','effects');
+    const d=g.destruct;
+    for (const [o,k,label] of [[d,'update','destruct'],[d.pieces,'prime','prime'],[d.pieces,'gather','gather'],[d.pieces,'meshes','meshes'],[d.wreck,'update','wreck'],[d.bodies,'update','bodies'],[d.trees,'update','trees'],[d.fire,'update','fire'],[d.build,'update','build'],[d,'blast','blast'],[d,'damage','damage'],[g.world,'damage','worldDamage'],[g.combat,'blast','combatBlast'],[g.traffic,'update','traffic'],[g.people,'update','people'],[r.instancer,'flush','flush'],[r.sun,'update','sun'],[r.plants,'update','plants'],[r.grass,'update','grass'],[r.view,'render','render'],[r.game,'overlay','overlay'],[r.life,'update','life'],[r.wildlife,'update','wildlife'],[r.renderer.shadowMap,'render','shadows']]) if (typeof o?.[k]==='function') time(o,k,label);
+  };
+
+  /** Walk into resting loose pieces, then drive at others: how far each went, and are all asleep again after. */
+  D.pushTest=(x,z,n=4)=>{
+    const B=g.destruct.bodies,w=g.walker,v=g.garage.active,out=[];
+    const rest=B.list.filter(o=>o.rest && o.mode==='free' && Math.hypot(o.p.x-x,o.p.z-z)<25).sort((a,b)=>a.half.x*a.half.y*a.half.z-b.half.x*b.half.y*b.half.z);
+    const kgOf=o=>8000*o.half.x*o.half.y*o.half.z,mid=rest.slice(n).filter(o=>kgOf(o)>15 && kgOf(o)<600),pick=[...rest.slice(0,n),...mid.slice(0,2),...rest.slice(-1)];
+    pick.forEach((o,i)=>{
+      const car=i>=n,from=[o.p.x,o.p.y,o.p.z],a=i*1.7,d=car?9:1.6,sx=o.p.x+Math.cos(a)*d,sz=o.p.z+Math.sin(a)*d,yaw=Math.atan2(o.p.x-sx,o.p.z-sz),kg=+(8000*o.half.x*o.half.y*o.half.z).toFixed(0);
+      if (car) {v.place(sx,sz,yaw,D.ground(sx,sz)+.4);v.state.vx=Math.sin(yaw)*8;v.state.vz=Math.cos(yaw)*8;}
+      else w.place(sx,sz);
+      for (let k=0;k<(car?90:120);k++) {
+        if (car) v.update(1/60,{throttle:.6,steer:0},true,[]); else w.update(1/60,{moveY:.55,moveX:0},yaw,[]);
+        if (k%2) {
+          if (car) {const s=v.state,sp=Math.hypot(s.vx,s.vz);if (sp>2.5) g.destruct.ram(s.x+s.vx/sp*v.spec.length*.5,s.y-v.spec.cg+.45,s.z+s.vz/sp*v.spec.length*.5,s.vx/sp,s.vz/sp,sp,v.spec.mass,v.spec.width*.5);}
+          else {const s=w.state;g.destruct.nudge?.(s.x,s.y,s.z,s.vx,s.vz,80,.3);}
+          g.destruct.update(1/30);
+        }
+      }
+      out.push({by:car?'car':'foot',kg,size:[o.half.x*2,o.half.y*2,o.half.z*2].map(q=>+q.toFixed(2)),moved:+Math.hypot(o.p.x-from[0],o.p.z-from[2]).toFixed(2),rose:+(o.p.y-from[1]).toFixed(2)});
+    });
+    for (let k=0;k<300 && B.awake;k++) g.destruct.update(1/30);
+    return {tested:out,awake:B.awake,loose:B.list.length};
+  };
 
   /** Meshes with positions that are not numbers. */
   D.nan=()=>{const out=[];r.scene.traverse(o=>{const p=o.geometry?.attributes?.position;if (!p?.array || o.isInstancedMesh) return;for (let i=0;i<Math.min(p.count*3,p.array.length);i+=3) if (!Number.isFinite(p.array[i])) {out.push(o.name+' '+p.count);break;}});return out;};

@@ -7,8 +7,9 @@ const clients=new Map(); // port -> Map(id -> {job,want})
 const memory=new Map();
 let memoryBytes=0;
 const stats={asked:0,sent:0,shared:0,memory:0,stored:0,bytes:0,failed:0,dropped:0,rested:0,hosts:{}};
-// Every request's life for the tools (type 'log'): [host, path, geo, queued, sent, ended, bytes, outcome], epoch ms.
+// Every request's life for the tools, once one has asked (type 'log'): [host, path, geo, queued, sent, ended, bytes, outcome], epoch ms.
 const log=[],clock=()=>Math.round(performance.timeOrigin+performance.now());
+let logging=false;
 
 const queue=new NetQueue(send,{refuse(job) {stats.rested++;finish(job,{error:`${job.host} is not answering`});}});
 // Parts of files do not go in the browser's own cache reliably, so they are kept here.
@@ -80,7 +81,7 @@ function again(job,most=TRIES) {
 async function send(job) {
   const host=stats.hosts[job.host] ??={sent:0,ms:0,wait:0,failed:0},lane=queue.lane(job.host),began=performance.now();
   job.sent=true;job.sentAt=began;
-  if (log.length<4000) log.push(job.log=[job.host,job.url.replace(/^https:\/\/[^/]+/,'').slice(0,160),job.geo,Math.round(performance.timeOrigin+job.at),clock(),0,0,'']);
+  if (logging && log.length<4000) log.push(job.log=[job.host,job.url.replace(/^https:\/\/[^/]+/,'').slice(0,400),job.geo,Math.round(performance.timeOrigin+job.at),clock(),0,0,'']);
   for (const want of job.wants) want.port.postMessage({id:want.id,sent:true});
   host.sent++;stats.sent++;host.wait+=began-job.at;
   let entry;
@@ -184,6 +185,6 @@ self.onmessage=({data})=>{
     queue.hints.clear();
     queue.origin=data.origin;queue.player={x:0,z:0,vx:0,vz:0};
     for (const lane of queue.lanes.values()) {lane.breaker.ok();lane.health.ok(performance.now());}
-  } else if (data.type==='log') postMessage({type:'log',log:log.splice(0)});
+  } else if (data.type==='log') {logging=true;postMessage({type:'log',log:log.splice(0)});}
   else if (data.type==='stats') postMessage({...stats,down:[...queue.lanes].filter(([,l])=>l.health.down(performance.now())).map(([host])=>host),waiting:[...queue.lanes].map(([host,l])=>[host,l.waiting.length,l.active,Math.round(Math.max(0,l.breaker.until-performance.now()))]),memoryBytes});
 };

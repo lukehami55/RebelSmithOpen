@@ -1,7 +1,7 @@
 // What is painted on each kind of vehicle: the outlines of its windows, doors, lamps, grille and trim, worked out
 // from its own lines, so they follow the body they lie on. Pure; no three.
 import {createSkin,round,SIZE,CH} from './skin.js';
-import {formOf,SPECS} from './specs.js';
+import {formOf,SPECS,line} from './specs.js';
 
 const lerp=(a,b,t)=>a+(b-a)*t,seq=(a,b,n)=>Array.from({length:n+1},(_,i)=>lerp(a,b,i/n));
 const rect=(a,b,c,d,r=0)=>round([[a,b],[c,b],[c,d],[a,d]],r);
@@ -20,12 +20,13 @@ function opening(spec,form,z0,z1,{low=.03,high=.085,slant0=0,slant1=0}={}) {
 
 function sides(S,spec,form) {
   const {panes,axles,radius:R,clear,front,rear}=spec,Ra=R+.062,{belt}=form;
-  const sill=clear+.13,last=panes.length-1;
+  const sill=(spec.cabFoot?line(spec.cabFoot,panes.at(-1)?.[0] ?? 0,0):clear)+.13,last=panes.length-1;
   if (spec.bus) {
     for (const [a,b] of panes) S.add('side','glass',rect(a,1.42,b,2.5,.05));
     S.add('side','trim',rect(panes[0][0]-.06,1.37,panes[5][1]+.06,2.56,.06));
     S.add('side','glass',rect(4.2,.62,4.86,2.5,.04));
     S.add('side','seamA',rect(4.14,.5,4.92,2.58,.04));
+    if (spec.rearDoor) {const [a,b]=spec.rearDoor;S.add('side','glass',rect(a+.06,.62,b-.06,2.5,.04));S.add('side','seamB',rect(a,.5,b,2.58,.04));S.add('side','seamA',[[(a+b)/2-.008,.5],[(a+b)/2+.008,.5],[(a+b)/2+.008,2.58],[(a+b)/2-.008,2.58]]);}
     S.add('side','second',[[rear,.95],[front,.95],[front,1.2],[rear,1.2]]);
     S.add('side','trim',[[rear+.1,clear-.1],[front-.1,clear-.1],[front-.1,clear+.1],[rear+.1,clear+.1]]);
   } else {
@@ -52,6 +53,12 @@ function sides(S,spec,form) {
       // The rear door gives way to the wheel.
       const foot=Math.max(end,arch);
       S.add('side','seamB',round([[foot,sill],[mid,sill],[mid,belt(mid)],...doorTop(mid,end).map(([z,y])=>[z,Math.max(y,belt(z)+.02)]),[end,belt(end)-.06],...(foot>end+.02?arc(axles[1],R,Ra+.05,Math.PI*.36,Math.PI*.08,5).filter(([z,y])=>z>end && y>sill && y<belt(end)-.1):[])],.02,2));
+    }
+    if (spec.sleeper) { // a bunk window, the locker door under it, the seam where cab meets sleeper
+      const [a,b]=spec.sleeper,y=belt(a)+.32;
+      S.add('side','trim',rect(a+.08,y-.02,b-.08,y+.3,.05));S.add('side','glass',rect(a+.1,y,b-.1,y+.28,.04));
+      S.add('side','seamB',rect(a+.04,sill+.05,b-.02,belt(a)-.12,.05));
+      if (spec.classic) S.add('side','seamA',[[b+.1,sill],[b+.115,sill],[b+.115,spec.height-.02],[b+.1,spec.height-.02]]);
     }
     if (spec.panel) {
       S.add('side','seamB',rect(-1.1,sill,.2,spec.height-.16,.06));
@@ -113,7 +120,7 @@ function face(S,spec,form) {
   if (spec.bus) {
     S.add('front','trim',trap(half*.93,1.22,half*.9,2.62,.1));
     S.add('front','glass',trap(half*.89,1.28,half*.86,2.42,.08));
-    S.add('front','bright',trap(half*.6,2.49,half*.6,2.6,.02));
+    S.add('front','trim',trap(half*.66,2.45,half*.66,2.64,.02));S.add('front','lamp',trap(half*.62,2.48,half*.62,2.61,.015));S.add('front','amber',trap(half*.62,2.48,half*.62,2.61,.015)); // destination sign
     S.add('front','lamp',round([[half*.6,l0],[half*.95,l0+.02],[half*.95,l1],[half*.64,l1]],.03));
     for (const x of [.69,.82]) S.add('front','bright',arc(half*x,(l0+l1)/2,.062,0,6.283,12));
     S.add('front','amber',rect(half*.89,l0+.03,half*.94,l1-.02,.02));
@@ -122,6 +129,14 @@ function face(S,spec,form) {
   }
   // Windscreen again for the steep ones.
   const H=z=>form.top(z);
+  if (spec.classic) { // the nose is the radiator: all grille, the lamps stand on the fenders
+    const hx=spec.hood[1];
+    S.add('front','trim',[[-w(sf)-.01,H(sf)-.02],[w(sf)+.01,H(sf)-.02],[w(sh)+.01,H(sh)+.01],[-w(sh)-.01,H(sh)+.01]]);
+    for (const s of [1,-1]) S.add('front','glass',round([[s*.04,H(sf)+.03],[s*(w(sf)-.04),H(sf)+.03],[s*(w(sh)-.05),H(sh)-.03],[s*.04,H(sh)-.03]].map(([x,y])=>[Math.abs(x),y]),.03));
+    S.add('front','bright',trap(hx*.97,clear+.4,hx*.97,form.top(front)-.06,.04));
+    S.add('front','trim',trap(hx*.84,clear+.5,hx*.84,form.top(front)-.16,.03));
+    return;
+  }
   S.add('front','trim',[[-w(sf)-.01,H(sf)-.02],[w(sf)+.01,H(sf)-.02],[w(sh)+.01,H(sh)+.01],[-w(sh)-.01,H(sh)+.01]]);
   S.add('front','glass',round([[-w(sf)+.02,H(sf)+.015],[w(sf)-.02,H(sf)+.015],[w(sh)-.03,H(sh)-.02],[-w(sh)+.03,H(sh)-.02]],.04));
   // Lamps: a dark housing with its bulbs, running to the corner.

@@ -87,7 +87,7 @@ export function seatPose(p,seat,{phase=0,steer=0,lean=0,time=0}={}) {
   const car=kind==='drive';
   legs(p,drop,astride?{apart:.4,ahead:.1}:tiller?{apart:.14,ahead:.25}:car?{apart:.17,ahead:1.0}:{apart:.13,ahead:.18});
   // A car seat leans back; at a boat's wheel one sits up.
-  const forward=astride?.22+lean:kind==='helm'?.05+lean:car?-.2+lean*.5:-.04;
+  const forward=astride?.22+lean:kind==='helm'?.05+lean:car?-.24+lean*.5:-.04;
   e.set(forward+breath,steer*.06,0);p.get('spine').setFromEuler(e);
   e.set(forward*.4+breath,steer*.06,0);p.get('chest').setFromEuler(e);
   e.set(car?.12:-forward*.7,(tiller?-.6:0)-steer*.12,0);p.get('head').setFromEuler(e);

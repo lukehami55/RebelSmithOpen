@@ -92,7 +92,8 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
       const u=c.x*ux+c.z*uz,v=-c.x*uz+c.z*ux;
       u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v);y0=Math.min(y0,c.y);y1=Math.max(y1,c.y);
     }
-    if (y1-y0<.06) return;
+    // Low and light: a foot slides it along (destruction nudge) instead of stopping on it.
+    if (y1-y0<.06 || y1-y0<.45 && 8000*o.half.x*o.half.y*o.half.z*(o.matter==='concrete' || o.matter==='stone' || o.matter==='brick'?2.4:.6)<40) return;
     const at=(u,v)=>[o.p.x+u*ux-v*uz,o.p.z+u*uz+v*ux],shape={type:'prism',ring:[at(u0,v0),at(u1,v0),at(u1,v1),at(u0,v1)],y0:o.p.y+y0-.15,y1:o.p.y+y1,kind:'rubble',id:'piece:'+o.id,material:o.matter,loose:true};
     tile.colliders.push(shape);tile.grid=null;
     o.solid={shape,tile};
@@ -318,13 +319,13 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
     get awake() {return awake.length;},
     /** Those at rest near a point that a fire or a blast can reach. */
     near(x,z,r) {return list.filter(o=>Math.hypot(o.p.x-x,o.p.z-z)<r);},
-    wake(o,vx,vy,vz) {
+    wake(o,vx,vy,vz,spin=1) {
       if (o.mode!=='free') return;
       if (o.heaped) {heap?.take(...o.heaped);o.heaped=null;}
       unbody(o);
       if (o.rest) {o.rest=false;awake.push(o);}
       o.age=0;o.calm=0;o.grounded=false;
-      o.v.set(vx,vy,vz);o.w.set(vz,vx*.4,-vx).multiplyScalar(.6/(.4+o.half.length()));
+      o.v.set(vx,vy,vz);o.w.set(vz,vx*.4,-vx).multiplyScalar(.6*spin/(.4+o.half.length()));
     },
     /** A hinge that stopped goes on. */
     rouse(o) {o.rest=false;if (!awake.includes(o)) awake.push(o);},

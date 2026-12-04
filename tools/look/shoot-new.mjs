@@ -3,6 +3,7 @@
 //   --places a,b       generic poses at varied places (tools/look/places.mjs)
 // node tools/look/shoot-new.mjs --out DIR [--sites] [--places ...] [--gpu radeon|nvidia] [--poses ...] [--query a=b]
 import {chromium} from 'playwright';
+import {existsSync} from 'node:fs';
 import {mkdir,writeFile,readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -17,7 +18,7 @@ const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[arg('gp
 let server,url=arg('url','');
 if (!url) {
   const outDir=resolve(arg('dist','work/dist-look'));
-  if (!flag('nobuild')) await build({logLevel:'error',build:{outDir,emptyOutDir:true}});
+  if (!flag('nobuild') && !existsSync(outDir+'/.frozen')) await build({logLevel:'error',build:{outDir,emptyOutDir:true}});
   server=await preview({logLevel:'error',build:{outDir},preview:{port:0,host:'127.0.0.1'}});
   url=`http://127.0.0.1:${server.httpServer.address().port}/`;
 }

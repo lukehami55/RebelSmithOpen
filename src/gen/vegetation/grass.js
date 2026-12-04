@@ -68,7 +68,9 @@ else if (grassKind==5) {grassTall=mix(.12,.3,grassRand);grassThick=1.5;}
 else if (grassKind==7) {grassTall=mix(.1,.26,grassRand)*mix(.75,1.15,grassPatchy);grassThick=1.25;}
 else if (grassKind==8) grassTall=mix(.06,.12,grassRand);
 // Snow buries the blades where it lies on the ground beside them (render/season-shade.js, the same field), the short ones first.
-if (uSnow>0.) grassTall*=1.-snowCover(uSnow,snowField(grassXZ,.05),1.,.35)*smoothstep(.0,.25,uSnow*1.6-grassTall);
+// Past .9 every blade is under it, whatever the field says: no noise to work out.
+if (uSnow>.9) grassTall=0.;
+else if (uSnow>0.) grassTall*=1.-snowCover(uSnow,snowField(grassXZ,.05),1.,.35)*smoothstep(.0,.25,uSnow*1.6-grassTall);
 float grassFar=distance(uEye,vec3(grassXZ.x,grassGround,grassXZ.y));
 // Blades leave one by one with distance; each shrinks over a metre or more, never all at once.
 float grassLimit=uReach.y*(1.-.6*blade.z),grassKeep=1.-smoothstep(grassLimit*.72,grassLimit,grassFar);

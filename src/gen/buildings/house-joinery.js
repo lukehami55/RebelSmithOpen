@@ -14,6 +14,7 @@ export function fitDoorNumber(sink) {
   const signs=sink.buffers.get('bldgSignallfalse'),part=signs?.parts.at(-1);
   if (!part || part.id!==sink.owner) return;
   const {F,s,y,w,h}=door,head=y+h,proud=(door.headDepth ?? 0)+.008;
+  if (door.room!==undefined && head+.15>door.room) return;
   const base=F(s,head,0),right=F(s+1,head,0).map((v,i)=>v-base[i]);
   const first=signs.i[part.start],last=signs.i[part.start+part.count-1];
   let low=Infinity,high=-Infinity,bottom=Infinity;

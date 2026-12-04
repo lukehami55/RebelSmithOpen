@@ -152,11 +152,19 @@ export function hueOf(r,g,b) {
 export function createEvidence({imagery,coarse,height,shapes,around=null}) {
   const cache=new Map(),tone=createTone(coarse);
   // Coarse colour, bilinear between 4 m pixels and across blocks.
-  // Blocks by number: the tile's busiest read, which built a string for every texel. Only found blocks are kept (more may come).
-  const found=new Map(),blockAt=(bx,bz)=>{
+  // Blocks by number: the tile's busiest read, which built a string for every texel. A block that is not there is asked
+  // for again only once more have come; reads come in runs, so the last answer is tried first.
+  const found=new Map(),missed=new Map();
+  let lastKey=NaN,last;
+  const blockAt=(bx,bz)=>{
     const key=(bx+32768)*65536+bz+32768;
+    if (key===lastKey && (last || missed.get(key)===coarse.size)) return last;
     let block=found.get(key);
-    if (block===undefined) {block=coarse.get(`${bx},${bz}`);if (block) found.set(key,block);}
+    if (block===undefined && missed.get(key)!==coarse.size) {
+      block=coarse.get(`${bx},${bz}`);
+      if (block) found.set(key,block);else missed.set(key,coarse.size);
+    }
+    lastKey=key;last=block;
     return block;
   };
   const texel=(i,j,out)=>{

@@ -4,6 +4,7 @@
 // some of it can see all of it, else in pieces fixed along it, so tiles agree. Where the photograph is too soft to show
 // lines, a lot's aisle still gets ordinary rows on ground that is plainly paved.
 import {CHUNK} from './field.js';
+import {insidePolygon} from '../../../data/geography.js';
 
 const TILE=256,HALO=64,PIECE=48,MARGIN=6,STEP=.5,BIN=.25,DEPTH=5.5,DEPTH_SLANT=5.8;
 // Stall slants as shear (along the row per metre across it): 90, 75, 70, 60, 50 and 45 degrees.
@@ -51,6 +52,12 @@ function zone(run,s0,s1,side) {
 /** Does every tile that lays row a's stalls read row b whole? */
 const heldFor=(a,b)=>a.zone.own.every(([tx,tz])=>{const [w,n,e,s]=b.zone.read;return w>tx*TILE-HALO+2 && e<(tx+1)*TILE+HALO-2 && n>tz*TILE-HALO+2 && s<(tz+1)*TILE+HALO-2;});
 
+/** Does the band a row would fill beside this piece lie in a mapped lot all along? */
+function mapped(lots,run,s0,s1,side) {
+  const pts=[s0+2,(s0+s1)/2,s1-2].map(s=>[run.ax+run.dx*s-run.dz*6.4*side,run.az+run.dz*s+run.dx*6.4*side]);
+  return lots.some(l=>pts.every(([x,z])=>x>l.box[0] && x<l.box[2] && z>l.box[1] && z<l.box[3] && insidePolygon(x,z,{outer:l.outer,holes:l.holes ?? []})));
+}
+
 /** Contrast at a point (NaN off hard ground), from the world-fixed chunks of the lot field. */
 function sampler(field) {
   return (x,z)=>{
@@ -87,7 +94,7 @@ export function readAisles(field,aisles,inside) {
         // Whole or not at all: a piece read from part of its ground would differ from tile to tile.
         if (![[s0-MARGIN,0],[s1+MARGIN,0],[s0-MARGIN,13],[s1+MARGIN,-13],[s0-MARGIN,-13],[s1+MARGIN,13]].every(([s,v])=>inside(run.ax+run.dx*s-run.dz*v,run.az+run.dz*s+run.dx*v))) continue;
         for (const side of [1,-1]) {
-          const row=readSide(at,run,s0,s1,side,SHEARS,aisle.lot && module(run,s0,s1,side));
+          const row=readSide(at,run,s0,s1,side,SHEARS,aisle.lot && (module(run,s0,s1,side) || mapped(field.lots ?? [],run,s0,s1,side) && 'mapped'));
           if (row) read.push({row,run,s0,s1,side,zone:zone(run,s0,s1,side)});
           // Looked at: whether stalls are there or not, the picture has said so.
           if (row!==undefined) decided.push({ax:run.ax+run.dx*s0,az:run.az+run.dz*s0,dx:run.dx,dz:run.dz,length:s1-s0,nx:-run.dz*side,nz:run.dx*side});
@@ -100,7 +107,8 @@ export function readAisles(field,aisles,inside) {
       for (const {row,zone} of read) if (!row.inferred && heldFor(q,{zone})) votes.set(row.local,(votes.get(row.local) ?? 0)+row.score*row.count);
       const total=[...votes.values()].reduce((a,b)=>a+b,0),[shear,weight]=[...votes].sort((a,b)=>b[1]-a[1]||a[0]-b[0])[0] ?? [0,0];
       let row=q.row;
-      if (!row.inferred && row.local!==shear && weight>total*.55) row=readSide(at,q.run,q.s0,q.s1,q.side,[shear]);
+      // A vote turns a row; where its slant finds nothing there, the row keeps its own reading.
+      if (!row.inferred && row.local!==shear && weight>total*.55) row=readSide(at,q.run,q.s0,q.s1,q.side,[shear]) ?? row;
       if (row) out.push({...row,aisle:aisle.id,run:q.run,s0:q.s0,s1:q.s1,zone:q.zone});
     }
   }
@@ -115,7 +123,7 @@ export function readAisles(field,aisles,inside) {
     const r=out[i];
     if (r.refit===undefined) continue;
     const again=readSide(at,r.run,r.s0,r.s1,r.side,r.refit?[r.refit,-r.refit]:[0]);
-    out[i]=again?{...again,aisle:r.aisle,zone:r.zone}:null;
+    out[i]=again?{...again,aisle:r.aisle,zone:r.zone}:r;
   }
   out.splice(0,out.length,...out.filter(Boolean));
   pairUp(out);
@@ -140,7 +148,7 @@ function readSide(at,run,s0,s1,side,shears=SHEARS,lot=false) {
   if (known<nu*nv*.35) return undefined;
   // Which comb answers best over a broad band: slant and spacing.
   const best=comb(grid,nu,nv,u0,2.4,8.6,V0,shears);
-  if (!best || best.a<.075) return lot?inferred(grid,nu,nv,run,s0,s1,side,V0):null;
+  if (!best || best.a<.075) return lot?inferred(grid,nu,nv,run,s0,s1,side,V0,lot==='mapped'?1:0):null;
   // How far the band of stalls runs across: where this comb is heard, line by line.
   const across=[];
   for (let j=0;j<nv;j++) across.push(line(grid,nu,j,best,u0,V0));
@@ -168,13 +176,14 @@ function readSide(at,run,s0,s1,side,shears=SHEARS,lot=false) {
  * A side of a mapped parking aisle whose ground is plainly lot pavement, where the photograph is too soft to show lines:
  * an ordinary row, square, 2.74 m stalls counted from the start of the run, beginning 3.6 m from the lane's middle.
  */
-function inferred(grid,nu,nv,run,s0,s1,side,V0) {
+function inferred(grid,nu,nv,run,s0,s1,side,V0,trim=0) {
   const front=3.6,pitch=2.74;
   let hard=0,n=0;
   for (let j=0;j<nv;j++) {const v=V0+j*STEP;if (v<front+.4 || v>front+5) continue;for (let i=0;i<nu;i++) {n++;hard+=grid[j*nu+i]===grid[j*nu+i]?1:0;}}
   // Crowns hide some of it; most must be plainly paved.
   if (hard<n*.7) return null;
-  const k0=Math.ceil(s0/pitch-.5),k1=Math.ceil(s1/pitch-.5)-1;
+  // Without a lane alongside, the row's ends are where cars turn: a stall short each end.
+  const k0=Math.ceil(s0/pitch-.5)+trim,k1=Math.ceil(s1/pitch-.5)-1-trim;
   if (k1-k0<3) return null;
   const um=((k0+k1)/2+.5)*pitch,vc=front+DEPTH/2,nx=-run.dz*side,nz=run.dx*side;
   return {x:run.ax+run.dx*um+nx*vc,z:run.az+run.dz*um+nz*vc,ux:run.dx,uz:run.dz,side,face:1,nx,nz,pitch,count:k1-k0+1,shear:0,local:0,score:.05,weight:.05,depth:DEPTH,deep:DEPTH,front,

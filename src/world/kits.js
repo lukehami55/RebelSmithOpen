@@ -3,7 +3,7 @@
 import {LidarSource} from '../data/lidar/index.js';
 import {planBuildings,generateBuildings} from '../gen/buildings/index.js';
 import {housingAssets} from '../data/housing.js';
-import {generateGarages} from '../gen/garages/index.js';
+import {generateGarages,planGarages} from '../gen/garages/index.js';
 import {uprights,landmarkEarly,landmarkEvidence} from '../gen/landmarks/index.js';
 import {driveHints} from '../gen/ground/drives/hints.js';
 import {generateProps} from '../gen/props/index.js';
@@ -28,7 +28,7 @@ const list=[
   {name:'drives',plan(tile) {tile.driveHints=driveHints(tile);}},
   {name:'buildings',early:landmarkEarly,evidence:landmarkEvidence,plan(tile) {tile.buildingPlan=planBuildings(tile);},generate:generateBuildings},
   // Each tile's own part of the decks of the parking structures it covers (the shell is the buildings kit's).
-  {name:'garages',generate:generateGarages},
+  {name:'garages',plan:planGarages,generate:generateGarages},
   // plan() runs before the ground stage, so a kit can ask it for flats (tile.flats), pads and blocked land.
   {name:'rooftop',plan:planRooftop,generate:generateRooftop},
   {name:'industry',plan:planIndustry,generate:generateIndustry},

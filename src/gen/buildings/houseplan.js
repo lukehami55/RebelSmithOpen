@@ -71,7 +71,8 @@ export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hin
       if (!best || score>best.score) best={score,run,s:c,w,doors,paved,wing,off};
     }
   }
-  if (!best || best.paved<.22 && best.score<1.6) return null;
+  // A mapped or seen drive that does not reach the door means the door is elsewhere or not there: never a door onto the lawn.
+  if (!best || best.paved<.22 && (best.score<1.6 || drives.length || hint?.strong)) return null;
   // The drive goes round to a side or the back: so does the door.
   if (hint?.strong && best.off>8.5) {const [dx,dz]=f.dir(best.run.nu,best.run.nv);if (dx*hint.nx+dz*hint.nz<.35) return null;}
   return best;

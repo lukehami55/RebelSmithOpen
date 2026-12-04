@@ -87,7 +87,7 @@ export function planFences(houses,region,{evidence,skip,room=null}) {
   const [share,styles]=CUSTOM[region.biome] ?? CUSTOM.midwest,lots=lotLines(houses);
   joinRears(houses,lots);
   for (const h of houses) {
-    const random=rng(hashString(h.key)),block=hashPoint(Math.round(h.frame.x/90),Math.round(h.frame.z/90),17)/4294967296;
+    const random=rng(hashString(h.key)),block=hashPoint(Math.round((h.fix ?? [h.frame.x])[0]/90),Math.round((h.fix ?? [0,h.frame.z])[1]/90),17)/4294967296;
     // Streets have habits: half of the choice is shared by the block.
     let p=share+(block-.5)*.35*(share<.9?1:.1);
     if (h.rearLine) p+=Math.max(-.12,Math.min(.4,(evidence(h.rearLine.a,h.rearLine.b)-3)*.07));

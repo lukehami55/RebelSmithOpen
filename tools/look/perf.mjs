@@ -1,13 +1,14 @@
 // Frame cost along a fixed flight. node tools/look/perf.mjs [--gpu radeon] [--query ...] [--url ...]
 import {chromium} from 'playwright';
 import {build,preview} from 'vite';
+import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
 const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];};
 const adapters=JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'}));
 const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[arg('gpu','radeon')]) && !a.software);
 const outDir=resolve(arg('dist','work/dist-look'));
-if (!process.argv.includes('--nobuild')) await build({logLevel:'error',build:{outDir,emptyOutDir:true}});
+if (!process.argv.includes('--nobuild') && !existsSync(outDir+'/.frozen')) await build({logLevel:'error',build:{outDir,emptyOutDir:true}});
 const server=await preview({logLevel:'error',build:{outDir},preview:{port:0,host:'127.0.0.1'}});
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist','--use-angle=d3d11','--disable-gpu-vsync','--disable-frame-rate-limit',...(adapter?[`--use-adapter-luid=${adapter.argument}`]:[])]});
 const page=await browser.newPage({viewport:{width:Number(arg('width','1600')),height:Number(arg('height','900'))}});

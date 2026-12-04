@@ -670,7 +670,7 @@ export function auditPage(radius=420,clashText='',forms={}) {
       // H3/H4/H5. From above: roof all over; no level strip at the top of a pitched roof; no eave trim inside the outline.
       let [x0,z0,x1,z1]=[Infinity,Infinity,-Infinity,-Infinity];
       for (const [x,z] of ring) {x0=Math.min(x0,x);z0=Math.min(z0,z);x1=Math.max(x1,x);z1=Math.max(z1,z);}
-      let cells=0,holes=0,sloped=0,flatTop=0,trimTop=0,hx=0,hz=0,fx=0,fz=0;
+      let trimY=0,cells=0,holes=0,sloped=0,flatTop=0,trimTop=0,hx=0,hz=0,fx=0,fz=0;
       for (let x=x0+.3;x<x1;x+=.6) for (let z=z0+.3;z<z1;z+=.6) {
         if (edge(ring,x,z)>-.6) continue;
         cells++;
@@ -679,16 +679,16 @@ export function auditPage(radius=420,clashText='',forms={}) {
         const up=upOf(h.roof,ri);
         if (up<.995) sloped++;
         else if (top+2-rr>top-.6) {flatTop++;fx=x;fz=z;}
-        if (tt!==null && tt<rr-.01 && upOf(h.trim,ti)>.995 && top+2-tt>top-1.2 && top+2-tt<top+.2) {trimTop++;fx=x;fz=z;}
+        if (tt!==null && tt<rr-.01 && upOf(h.trim,ti)>.995 && top+2-tt>top-1.2 && top+2-tt<top+.2) {trimTop++;fx=x;fz=z;trimY=top+2-tt;}
       }
       if (cells>4) {
         if (holes>=2 && holes>cells*.02) flag('house-roof-gap',h,hx,hz,`${holes}/${cells}`,top);
         if (sloped>cells*.6 && flatTop>=2) flag('house-roof-flat-top',h,fx,fz,`${flatTop}/${cells}`,top);
-        if (trimTop>=2) flag('house-trim-on-roof',h,fx,fz,`${trimTop}/${cells}`,top);
+        if (trimTop>=2) flag('house-trim-on-roof',h,fx,fz,`${trimTop}/${cells} ${(trimY-top).toFixed(2)} m`,trimY);
       }
       // H6/H7. Roofs and walls stand within reach of the outline (eaves, porches and stoops aside).
       // Porch and stoop roofs stand out at the first floor; what stands out higher up is a wing or dormer through its neighbour.
-      const high=(x,y,z)=>y-(w.groundAt(x,z,y)?.y ?? g)>4.4;
+      const high=(x,y,z)=>y-Math.max(w.groundAt(x,z,y)?.y ?? g,g)>4.4;
       // Level porch roofs (stacked porches) and narrow walls (chimney stacks) are allowed out.
       const out=(list,i,most,sloped)=>{
         if (sloped && upOf(list,i)>.98) return;

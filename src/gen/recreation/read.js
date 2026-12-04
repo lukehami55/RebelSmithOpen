@@ -57,7 +57,10 @@ export function settleOpen(pitches) {
 }
 
 export function readRecreation(tile) {
-  const v=tile.vectors,near=p=>overlaps(p.box,tile.padded),mapped=wholeParts(tile,v.pitches),found=findCourts(tile,mapped),seen=[...mapped,...found,...findRinks(tile,[...mapped,...found])],every=[...seen,...findDiamonds(tile,seen)],pitches=every.filter(near),out={pads:[],diamonds:[],fields:[],tracks:[],playgrounds:[],pools:[],golf:null,rinks:[],skates:[],minor:[],dogParks:[],splash:[]};
+  const v=tile.vectors,near=p=>overlaps(p.box,tile.padded),mapped=wholeParts(tile,v.pitches),found=findCourts(tile,mapped),seen=[...mapped,...found,...findRinks(tile,[...mapped,...found])],every=[...seen,...findDiamonds(tile,seen)],roofs=(v.built ?? v.nearBuildings).filter(b=>b.outer && b.solid!==false && (b.minHeight ?? 0)<2),
+    // A pitch with a hall about its size over its middle is indoors or on the roof: nothing of it is at ground. (A stadium's bowl is far larger.)
+    indoor=p=>{const [cx,cz]=centroid(p.outer),a=areaOf(p);return roofs.some(b=>{if (!(cx>b.box[0] && cx<b.box[2] && cz>b.box[1] && cz<b.box[3])) return false;const A=areaOf({outer:b.outer,holes:[]});return A>a*.6 && A<a*3 && insideShape(cx,cz,{outer:b.outer,holes:[]});});},
+    pitches=every.filter(p=>near(p) && !indoor(p)),out={pads:[],diamonds:[],fields:[],tracks:[],playgrounds:[],pools:[],golf:null,rinks:[],skates:[],minor:[],dogParks:[],splash:[]};
   const rest=[];
   for (const p of settleOpen(pitches)) {
     const tags=sportsOf(p.sport);
@@ -104,8 +107,9 @@ export function readRecreation(tile) {
   }
   const pools=joinParts(v.pools.filter(near)).filter(p=>{
     const area=areaOf(p),[cx,cz]=centroid(p.outer);
-    // A blue court seen from above is sometimes mapped as water.
-    return area>=6 && area<=4000 && !every.some(q=>q.kind==='pitch' && /tennis|pickleball|basketball|volleyball/.test(q.sport) && insideShape(cx,cz,q));
+    // A blue court seen from above is sometimes mapped as water; a pool inside a building is indoors.
+    return area>=6 && area<=4000 && !every.some(q=>q.kind==='pitch' && /tennis|pickleball|basketball|volleyball/.test(q.sport) && insideShape(cx,cz,q)) &&
+      !roofs.some(b=>cx>b.box[0] && cx<b.box[2] && cz>b.box[1] && cz<b.box[3] && areaOf({outer:b.outer,holes:[]})>area*1.1 && insideShape(cx,cz,{outer:b.outer,holes:[]}));
   });
   const isPublic=p=>areaOf(p)>95 || besideLargeBuilding(tile,...centroid(p.outer));
   for (const group of fitPools(tile,pools,{isPublic})) for (const p of group.pools) {

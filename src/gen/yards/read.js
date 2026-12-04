@@ -2,6 +2,7 @@
 // the imagery shows in them. No parcels: a lot is the ground nearer to one house than to any other.
 import {overlaps} from '../../data/geography.js';
 import {hashPoint} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
 import {areaOf,insideRing,insideShape,lineDistance,rectFrame} from '../recreation/geometry.js';
 import {components,patch} from '../recreation/evidence.js';
 import {colourClass,lightness} from '../recreation/palette.js';
@@ -28,7 +29,8 @@ export function readHouses(tile) {
     // Snap to the wall direction nearest to it.
     let best=null;
     for (let k=0;k<4;k++) {const q=r.turn(k),d=q.ux*dir[0]+q.uz*dir[1];if (!best || d>best.d) best={d,q};}
-    out.push({id:String(b.id),key:`${b.id}:${Math.round(r.x)}`,frame:best.q,area,building:b,door:f?.door ?? null,garage:f?.garage ?? null,road,seed:hashPoint(r.x,r.z,91)});
+    const fix=fixedOf(r.x,r.z,tile.origin);
+    out.push({id:String(b.id),key:`${b.id}:${Math.round(fix[0])}`,frame:best.q,area,building:b,door:f?.door ?? null,garage:f?.garage ?? null,road,seed:hashPoint(...fix,91),fix});
   }
   return out.sort((a,b)=>a.key<b.key?-1:1);
 }

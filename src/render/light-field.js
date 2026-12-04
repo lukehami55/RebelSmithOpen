@@ -161,8 +161,8 @@ export const LAMP_LIGHT=/* glsl */`
     float under = smoothstep( -.5, .7, above ) * ( 1.0 - smoothstep( 17.0, 25.0, above ) ) * ( 1.0 - smoothstep( high + 3.0, high + 6.5, above ) );
     vec3 to = normalize( vec3( b.x * b.z, max( above, .5 ), b.y * b.z ) );
     // Where pools pile up (a lit field, a lot under many heads) the eye takes them in as a film does: a soft shoulder, never white, the hue kept.
-    float most = max( a.r, max( a.g, a.b ) ), over = max( 0.0, most - .55 );
-    a.rgb *= ( .55 + over / ( 1.0 + over * 1.15 ) ) / max( most, .55 );
+    float most = max( a.r, max( a.g, a.b ) ), over = max( 0.0, most - .7 );
+    a.rgb *= ( .7 + over / ( 1.0 + over * .9 ) ) / max( most, .7 );
     return a.rgb * rim * under * max( 0.0, dot( wn, to ) * .84 + .16 ) / max( .34, to.y * .84 + .16 );
   }
 #endif

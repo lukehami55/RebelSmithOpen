@@ -18,16 +18,17 @@ const FLAG={red:0,yellow:6,green:15,blue:16,orange:13,white:18,purple:19};
 
 export function planRanges(tile) {
   const {venues,ranges}=readRanges(tile),out=[],reach=tile.padded.map((q,i)=>i<2?q-60:q+60),near=outer=>{const b=boundsOf(outer);return b[0]<reach[2] && b[2]>reach[0] && b[1]<reach[3] && b[3]>reach[1];};
-  for (const v of venues) if (near([...v.outfield.outer,...v.building.outer])) out.push(...venue(v,tile));
+  for (const v of venues) if (near([...v.outfield.outer,...(v.building?.outer ?? [])])) out.push(...venue(v,tile));
   for (const r of ranges) if (near(r.outer)) out.push(range(r,tile));
   out.push(...planMiniGolf(tile));
   return out.filter(Boolean);
 }
 
 function venue(v,tile) {
-  const f=v.frame,random=rng(hashString(`venue ${v.id}`)),out=[],front=f.hv;
+  // Everything of the outfield is laid out in the frame of play (v out from the bays' side, 0 there), the same in every tile.
+  const f=v.field,random=rng(hashString(`venue ${v.id}`)),out=[],front=0;
   // The outfield, less the building, in artificial turf of two greens, laid in strips across the line of play.
-  const field={outer:v.outfield.outer,holes:[]},turf=cut(field,{outer:v.building.outer,holes:[]}),deg=Math.round(Math.atan2(f.uz,f.ux)*180/Math.PI);
+  const field={outer:v.outfield.outer,holes:[]},turf=v.building?cut(field,{outer:v.building.outer,holes:[]}):[field],deg=Math.round(Math.atan2(f.uz,f.ux)*180/Math.PI);
   const r=base('golf',`venue ${v.id}`,{part:'venue',level:false,regions:turf.map(q=>({kind:'green',...q,finish:'venue-rough'}))});
   // Targets, sand and the lighter turf where the picture shows them; the usual layout only where there is no picture.
   const seen=readOutfield(tile,v),band=d=>['red','yellow','green','blue','orange','white','purple'][Math.max(0,Math.min(6,Math.floor((d/YARD-10)/30)))];
@@ -35,14 +36,14 @@ function venue(v,tile) {
     TARGETS.map(([yards,across,R,colour])=>{const [x,z]=f.at(across,front+yards*YARD);return {x,z,R,colour};});
   if (seen) {
     // What the picture shows on the roof of the bays is no part of the turf.
-    const roof={outer:v.building.outer,holes:[]},off=q=>cut({outer:q.outer,holes:q.holes ?? []},roof).filter(p=>areaOf(p)>4);
+    const off=q=>v.building?cut({outer:q.outer,holes:q.holes ?? []},{outer:v.building.outer,holes:[]}).filter(p=>areaOf(p)>4):[q];
     for (const q of seen.light.flatMap(off)) r.regions.unshift({kind:'green',...q,finish:`venue-fair@${deg}`});
     for (const q of seen.sand.flatMap(off)) r.regions.unshift({kind:'sandtrap',...q,finish:'bunker'});
   }
   // A target is a dish of netting sunk to a cup, a padded rim of its colour standing at the edge. It is one piece, drawn whole by
   // the tile its middle stands in, so tiles need not agree on a target they only graze.
   for (const {x,z,R,colour} of targets) {
-    if (depthInside(x,z,field)<R+1 || insideShape(x,z,{outer:v.building.outer,holes:[]})) continue;
+    if (depthInside(x,z,field)<R+1 || v.building && insideShape(x,z,{outer:v.building.outer,holes:[]})) continue;
     r.pieces.push({kind:'range.target',x,z,yaw:random()*6.28,sx:R,sz:R,variant:FLAG[colour],r:R,h:.45},{kind:'sport.flag',x,z,yaw:random()*6.28,variant:FLAG[colour],r:0,sy:1.6});
   }
   // The yardage the bays see, on boards along the left of the outfield.
@@ -63,6 +64,20 @@ function venue(v,tile) {
       spans.push({a:p,b:q,ha:tall(p),hb:tall(q)});
     }
   }
+  // Where the netting stops at the bays' side it is carried on to the building's end wall: no gap a ball or a drone gets out by.
+  if (v.building) {
+    const key=p=>`${Math.round(p[0]*10)},${Math.round(p[1]*10)}`,count=new Map();
+    for (const s of spans) for (const p of [s.a,s.b]) count.set(key(p),(count.get(key(p)) ?? 0)+1);
+    const ends=spans.flatMap(s=>[[s.a,s.ha],[s.b,s.hb]]).filter(([p])=>count.get(key(p))===1),wall=v.building.outer;
+    for (const [p,h] of ends) {
+      let best=null;
+      for (let i=0;i<wall.length;i++) {
+        const a=wall[i],c=wall[(i+1)%wall.length],ex=c[0]-a[0],ez=c[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*ex+(p[1]-a[1])*ez)/(ex*ex+ez*ez || 1))),q=[a[0]+ex*t,a[1]+ez*t],d=Math.hypot(q[0]-p[0],q[1]-p[1]);
+        if (!best || d<best.d) best={q,d};
+      }
+      if (best && best.d>.5 && best.d<40) spans.push({a:p,b:best.q,ha:h,hb:Math.min(h,18)});
+    }
+  }
   for (const s of spans) for (const [p,h] of [[s.a,s.ha],[s.b,s.hb]]) poles.set(`${Math.round(p[0]*10)},${Math.round(p[1]*10)}`,{x:p[0],z:p[1],h});
   for (const p of poles.values()) {
     r.pieces.push({kind:'range.netPole',x:p.x,z:p.z,yaw:0,sy:p.h/40,r:.45,h:p.h,id:`pole${Math.round(p.x)},${Math.round(p.z)}`});
@@ -74,12 +89,14 @@ function venue(v,tile) {
   r.solids=spans.map((s,k)=>({ring:[[s.a[0],s.a[1]],[s.b[0],s.b[1]],[s.b[0]+.05,s.b[1]+.05],[s.a[0]+.05,s.a[1]+.05]],h:Math.min(s.ha,s.hb),material:'net',id:`net${k}`}));
   r.build=args=>netRun(spans,{...args,id:`r:golf:venue ${v.id}`,far:true});
   out.push(r);
-  // The bay building: its own recipe so it is drawn by the tiles it stands in.
-  const b=base('golf',`bays ${v.id}`,{part:'bays',venue:v});
-  b.solids=venueSolids(v);
-  b.build=args=>buildVenue(v,{...args,id:`r:golf:bays ${v.id}`});
-  b.pieces.push(...bayPieces(v));
-  out.push(b);
+  // The bay building: its own recipe so it is drawn by the tiles it stands in (the tiles that know it).
+  if (v.building) {
+    const b=base('golf',`bays ${v.id}`,{part:'bays',venue:v});
+    b.solids=venueSolids(v);
+    b.build=args=>buildVenue(v,{...args,id:`r:golf:bays ${v.id}`});
+    b.pieces.push(...bayPieces(v));
+    out.push(b);
+  }
   // A ball picker sweeps the outfield.
   const [px,pz]=f.at((random()-.5)*f.hu,front+60+random()*90);
   if (depthInside(px,pz,field)>6) r.pieces.push({kind:'range.picker',x:px,z:pz,yaw:random()*6.28,box:[.7,2.6],h:2,loose:true});

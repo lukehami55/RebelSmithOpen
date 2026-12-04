@@ -2,7 +2,6 @@
 // width of it at walking height (a podium, a set-back tower, a lower wing are all walls if they reach that high), and a
 // little into it. Read from the planned masses, the same ones the near and far buildings are drawn from.
 import {inside} from './poly.js';
-import {gradeAlong} from './site.js';
 import {wallTop} from './massroof.js';
 
 const REACH=26,INTO=.35,BAND=[.2,2.3];
@@ -14,7 +13,9 @@ export function massesNear(plan,tile,box) {
   for (const p of plan?.buildings ?? []) {
     const b=p.b,bb=b?.box;
     if (!bb || NOT.test(p.kind) || NOT.test(b.kind ?? '') || bb[0]>box[2]+REACH || bb[2]<box[0]-REACH || bb[1]>box[3]+REACH || bb[3]<box[1]-REACH) continue;
-    const ring=p.reg?.ring ?? b.outer,g=gradeAlong(tile,ring),floor=Math.max(g.mean,g.hi-1.5);
+    // The floor as the walls stand on it, from five samples of the ground: mean, and no lower than 1.5 m under the highest.
+    const ring=p.reg?.ring ?? b.outer,hs=[[(bb[0]+bb[2])/2,(bb[1]+bb[3])/2],[bb[0]+.5,bb[1]+.5],[bb[2]-.5,bb[1]+.5],[bb[2]-.5,bb[3]-.5],[bb[0]+.5,bb[3]-.5]].map(([x,z])=>tile.height(x,z));
+    const floor=Math.max(hs.reduce((a,v)=>a+v,0)/hs.length,Math.max(...hs)-1.5);
     if (p.parts?.solids?.length) for (const s of p.parts.solids) out.push({ring:s.ring,y0:floor+(s.y0 || 0),y1:floor+s.y1,id:p.id});
     else {
       const h=p.massing?.height || p.f?.tall || 6,top=p.massing?wallTop({...p,massing:{...p.massing,height:h}},floor):floor+h;

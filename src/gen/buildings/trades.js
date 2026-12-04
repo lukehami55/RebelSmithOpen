@@ -15,7 +15,7 @@ import {FADE} from './shell.js';
 import {wallTop} from './massroof.js';
 import {payLanes,vacuums,displayRows} from './trades-site.js';
 
-const TRADES=[['carwash',/car_wash/],['dealer',/car_dealer|automotive_dealer|motorcycle_dealer|truck_dealer|used_car/],['autoshop',/auto(motive)?_repair|auto_body|tire|oil_change|brake|transmission|auto_glass|car_repair|smog/],
+const TRADES=[['carwash',/car_wash/],['dealer',/car_dealer|auto_dealer|automotive_dealer|vehicle_dealer|motorcycle_dealer|truck_dealer|used_car/],['autoshop',/auto(motive)?_repair|auto_body|tire|oil_change|brake|transmission|auto_glass|car_repair|smog/],
   ['fire',/fire_station|fire_department/],['motel',/^motel$/],['bank',/^bank$|bank_credit_union|credit_union/]];
 /** The trade a building shows outwardly, or ''. */
 export function tradeOf(p) {
@@ -33,7 +33,13 @@ export function tradeOf(p) {
   }
   return '';
 }
-export const TRADE_KINDS=new Set(['pad','retail','strip','warehouse','civic','office','hotel','mainstreet']);
+/** Parts that only say how the roof steps (no passage, nothing raised off the ground, no stand): a known trade says more.
+ *  A car wash's passage and the roof over it are its tunnel. */
+export function plainParts(p) {
+  const place=(p.biz?.anchor ?? (p.biz?.tenants?.length===1?p.biz.tenants[0]:null))?.place,wash=/car_wash/.test([place?.category ?? '',...(place?.kinds ?? [])].join(' '));
+  return !(p.b.minHeight>2.2) && !/^(stadium|grandstand)$/.test(p.b.kind ?? '') && (wash || !p.b.passages?.length && !(p.parts?.solids ?? []).some(s=>s.y0>2.2));
+}
+export const TRADE_KINDS=new Set(['pad','retail','strip','warehouse','civic','office','hotel','mainstreet','bigbox']);
 
 const HEIGHTS={carwash:[5.2,7],dealer:[5.6,8.5],autoshop:[4.6,6.5],fire:[6.2,9],bank:[4.6,7]};
 /** Top of the walls of a trade, the same near and far. */
@@ -117,10 +123,13 @@ const hue=k=>[rgb('#1f5aa6'),rgb('#c1272d'),rgb('#2f8f4e'),rgb('#e8a21a'),rgb('#
 function dealer(sink,p,tile,o) {
   const {edges,floor,front}=o,c=pal(p),top=tradeTop(p,floor),silver=rgb('#d3d6d8'),dark=rgb('#2d3134'),accent=mix(c.accent,[.85,.85,.86],.1);
   shell(sink,p,tile,o,top,{...c,code:WALL.panel,colour:silver,coping:rgb('#8e9295')});
-  const service=edges.filter(e=>e.role==='side' && e.len>9).sort((a,b)=>b.len-a.len)[0],T=sink.buf('bldgTrim'),id=`b:${p.id}`;
+  // Glass where the building looks over pavement (the lot, the street); the way in on the side most of it lies before.
+  const paved=e=>{let n=0,k=0;for (let s=1;s<e.len;s+=Math.max(2,e.len/8)) for (const o of [4,9,15]) {k++;if (/parking|road|hard|driveway/.test(tile.surfaceAt?.(...e.at(s,o)) ?? '')) n++;}return k?n/k:0;};
+  const open=new Map(edges.map(e=>[e,paved(e)])),entry=edges.filter(e=>e.len>8).sort((a,b)=>open.get(b)+(b===front?.15:0)-open.get(a)-(a===front?.15:0))[0] ?? front;
+  const service=edges.filter(e=>e!==entry && e.len>9).sort((a,b)=>(a.role==='side'?0:1)-(b.role==='side'?0:1) || open.get(a)-open.get(b) || b.len-a.len).find(e=>open.get(e)>.2),T=sink.buf('bldgTrim'),id=`b:${p.id}`;
   for (const e of edges) {
     const grade=grader(tile,e);
-    if (e===front || e.role==='side' && e!==service && (p.lots?.[e.side] ?? 0)>.2 && e.len>6) {
+    if (e===entry || e!==service && e.len>6 && (open.get(e)>.45 || e===front)) {
       wallQuad(sink,e,0,e.len,floor,floor+.3,WALL.concrete,rgb('#8f8b84'),p.seed,{top,floor});
       facadeQuad(sink,e,0,e.len,floor+.3,top-1.25,{floorH:top-1.55-floor,bay:3,style:3,colour:rgb('#56656b'),seed:p.seed,base:floor});
       wallQuad(sink,e,0,e.len,top-1.25,top,WALL.panel,silver,p.seed,{top,floor});
@@ -129,7 +138,7 @@ function dealer(sink,p,tile,o) {
       // The glass in tall panes, a dark frame at each.
       const n=Math.max(1,Math.round(e.len/3));
       for (let i=0;i<=n;i++) box(T,e.F,e.len*i/n-.05,e.len*i/n+.05,floor+.3,top-1.25,0,.1,dark,METAL,'b');
-      if (e===front) {
+      if (e===entry) {
         const w=Math.min(8,Math.max(4.5,e.len*.22)),s=Math.max(w/2+1,Math.min(e.len-w/2-1,e.len*(p.seed%2?.35:.65))),f=new Face(e),up=top+1.3;
         const G=(t,yy,q=0)=>e.F(t,yy,q+.5);
         // The entry stands proud of the glass and above the roof: a brushed frame, glass inside it to the head.

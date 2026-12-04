@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {SLAB,bayStalls,endY,groundReach,planGarage,rampY} from './plan.js';
+import {SLAB,SPANDREL,bayStalls,endY,garageTop,groundReach,planGarage,rampY} from './plan.js';
 
 const rect=(L,W)=>[[-L/2,-W/2],[L/2,-W/2],[L/2,W/2],[-L/2,W/2]];
 
@@ -60,4 +60,11 @@ test('a whole garage shell builds: edges, columns, cores, the door', async () =>
   const out=sink.output();
   assert.ok(out.meshes.some(m=>m.material==='bldgTrim' && m.index.length>1800));
   assert.ok(out.colliders.filter(c=>c.kind==='post').length>20 && out.colliders.every(c=>c.id==='b:x'));
+});
+
+test('the horizon draws a garage as tall as its decks stand',()=>{
+  for (const [levels,height] of [[0,6],[2,0],[0,7.47],[3,0],[0,12.4],[5,15]]) {
+    const ring=[[0,0],[90,0],[90,40],[0,40]],g=planGarage(ring,{levels,height});
+    assert.ok(Math.abs(g.levels*g.fh+SPANDREL-garageTop({levels,height,area:3600}))<1e-9,`${levels} ${height}`);
+  }
 });

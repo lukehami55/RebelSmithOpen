@@ -50,7 +50,8 @@ export async function launch({gpu=arg('gpu','nvidia'),dist=arg('dist','work/dist
   let server=null;
   if (!url) {
     const outDir=resolve(dist);
-    if (rebuild || !existsSync(outDir)) await build({logLevel:'error',build:{outDir,emptyOutDir:true}});
+    // A folder holding `.frozen` is a fixed build to compare against: never rebuilt.
+    if ((rebuild || !existsSync(outDir)) && !existsSync(outDir+'/.frozen')) await build({logLevel:'error',build:{outDir,emptyOutDir:true}});
     server=await preview({logLevel:'error',build:{outDir},preview:{port:0,host:'127.0.0.1'}});
     url=`http://127.0.0.1:${server.httpServer.address().port}/index.html`;
   }

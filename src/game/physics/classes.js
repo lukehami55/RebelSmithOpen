@@ -17,6 +17,7 @@ const CLASS={
   police:{kw:240,grip:1.0,brake:1.0,lock:.58,cg:.64,front:.3,top:62,voice:'six'},
   ambulance:{kw:220,grip:.86,brake:.82,lock:.6,cg:1.05,front:0,top:40,voice:'diesel'},
   semi:{kw:340,grip:.82,brake:.72,lock:.62,cg:1.15,front:0,top:33,voice:'diesel'},
+  rig:{kw:375,grip:.82,brake:.72,lock:.6,cg:1.2,front:0,top:33,voice:'diesel'},
 };
 
 /** Discs [x,z,r] that cover a body of half width hw and half length hl about z0. */

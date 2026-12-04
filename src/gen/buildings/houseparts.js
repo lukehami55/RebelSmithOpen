@@ -31,7 +31,11 @@ export function chimney(sink,{p,place,d,style,random,base,seed,old}) {
     const k=.3+random()*.4;
     cu=along?u0+(u1-u0)*k:(u0+u1)/2+.7;cv=along?(v0+v1)/2+.7:v0+(v1-v0)*k;
   }
-  const hu=along?t:w,hv=along?w:t,ridge=Math.max(heightAt(m,cu,cv),heightAt(m,(u0+u1)/2,(v0+v1)/2)),top=ridge+.75;
+  const hu=along?t:w,hv=along?w:t;
+  // Clear of every roof round it, not only the main one: a dormer or wing over the stack would swallow it.
+  let ridge=Math.max(heightAt(m,cu,cv),heightAt(m,(u0+u1)/2,(v0+v1)/2));
+  for (const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,1],[0,0]]) for (const r of [0,.9]) ridge=Math.max(ridge,topAt(d.solids,cu+a*(hu+r),cv+b*(hv+r)));
+  const top=ridge+.75;
   const low=outside?base:topAt(d.solids,cu,cv)-1;
   stack(sink,place,cu,cv,hu,hv,low,top,colour,code,seed);
   if (outside && brick && !m.rot) {

@@ -85,10 +85,12 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
   /** Write the place of rest into the geometry itself, a slice a frame, then draw it as any other mesh. */
   function* bake(handle) {
     const turned=[];
+    let work=0;
     for (const mesh of handle.meshes) {
+      yield;
       const g=mesh.geometry,p=g.attributes.position.array.slice(),n=g.attributes.normal.array.slice(),id=g.attributes.aPiece.array;
       for (let v=0;v<id.length;v++) {
-        if (v%9000===8999) yield;
+        if (++work%4000===0) yield;
         const o=id[v]*EACH*4;
         Q.set(data[o+8],data[o+9],data[o+10],data[o+11]);
         V.set(p[v*3]-data[o],p[v*3+1]-data[o+1],p[v*3+2]-data[o+2]).applyQuaternion(Q);
@@ -99,6 +101,8 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       turned.push([mesh,p,n]);
     }
     for (const [mesh,p,n] of turned) {
+      yield;
+      if (handle.gone) return;
       const g=new THREE.BufferGeometry(),old=mesh.geometry;
       for (const [name,at] of Object.entries(old.attributes)) if (name!=='aPiece') g.setAttribute(name,name==='position'?new THREE.BufferAttribute(p,3):name==='normal'?new THREE.BufferAttribute(n,3,at.normalized):at.clone());
       if (old.index) g.setIndex(old.index.clone());

@@ -143,6 +143,15 @@ export function weld(pieces,solids,free=false) {
     if (!free) solids[e.solid].edge.forEach((p,k)=>{
       if (Math.abs(p[0]*e.a[0]+p[1]*e.a[2]+p[2])<.01 && Math.abs(p[0]*e.b[0]+p[1]*e.b[2]+p[2])<.01) side=HALF_SIDE[k];
     });
+    // An edge with another walled roof just beyond it at its own height or above is inside the roof: no eave, fascia or gutter.
+    if (side>=0 && !free) {
+      const l=Math.hypot(e.b[0]-e.a[0],e.b[2]-e.a[2]) || 1,ou=(e.b[2]-e.a[2])/l*.25,ov=-(e.b[0]-e.a[0])/l*.25;
+      const inner=[.25,.5,.75].every(f=>{
+        const u=e.a[0]+(e.b[0]-e.a[0])*f+ou,v=e.a[2]+(e.b[2]-e.a[2])*f+ov,y=e.a[1]+(e.b[1]-e.a[1])*f;
+        return solids.some((t,j)=>j!==e.solid && t.walls && within(t,u,v,-.02) && heightAt(t,u,v)>y-.05);
+      });
+      if (inner) side=-1;
+    }
     edges.push({a:e.a,b:e.b,solid:e.solid,plane:e.plane,side});
   }
   return {facets,edges,ridges};

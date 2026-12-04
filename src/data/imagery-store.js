@@ -5,8 +5,19 @@
 const STORE='rebelsmith-photo-1',MISS='rebelsmith-photo-miss-1',KEEP=700,FORGET=30*60000;
 
 export const locked=(name,signal,work)=>globalThis.navigator?.locks?navigator.locks.request(name,{signal},work):work();
-const opened=async name=>{try {return globalThis.caches?await caches.open(name):null;} catch {return null;}};
+// Opened once: in a busy worker every await waits for the work in hand, so a read takes as few of them as it can.
+const handles=new Map();
+const opened=name=>{
+  if (!handles.has(name)) handles.set(name,(async()=>{try {return globalThis.caches?await caches.open(name):null;} catch {return null;}})());
+  return handles.get(name);
+};
 const address=name=>`https://photo.invalid/${name}`;
+
+/** A photograph already settled and stored, or null: read without the lock, which only guards the asking. */
+export async function heldPhoto(name) {
+  const held=await (await opened(STORE))?.match(address(name)).catch(()=>null);
+  return held?Object.assign(await held.blob(),{from:held.headers.get('x-from') ?? ''}):null;
+}
 
 /**
  * Blob, or null where the photograph was given up for this visit. A service that did not answer is unknown: the
@@ -33,6 +44,7 @@ export async function agreedPhoto(name,fetchBlob,signal,giveUp=()=>false) {
 
 /** A new place: what did not answer before is asked again. */
 export async function forgetMisses() {
+  handles.delete(MISS);
   try {await globalThis.caches?.delete(MISS);} catch {/* private mode */}
 }
 

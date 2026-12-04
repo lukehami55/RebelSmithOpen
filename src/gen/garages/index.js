@@ -4,6 +4,15 @@ import {hydrate} from '../buildings/plan.js';
 import {overlaps} from '../../data/geography.js';
 import {floorsOf,layoutOf} from './build.js';
 
+/** Before the ground stage: the ground storey is a slab at the street door, so the footprint is graded to it (no grass or hill inside). */
+export function planGarages(tile) {
+  for (const recipe of tile.buildingPlan?.buildings ?? []) {
+    if (recipe.kind!=='parking' || recipe.b?.part || !overlaps(recipe.b.box,tile.padded,8)) continue;
+    const p=hydrate(recipe),lay=layoutOf(p,tile);
+    if (lay) (tile.kitPads ??=[]).push({outline:{outer:p.reg.ring,holes:[]},plane:{x:0,z:0,y:lay.floor-.02,sx:0,sz:0},ease:1.5});
+  }
+}
+
 export function generateGarages(tile) {
   const out={meshes:[],instances:[],colliders:[],meta:{garages:0}};
   for (const recipe of tile.buildingPlan?.buildings ?? []) {

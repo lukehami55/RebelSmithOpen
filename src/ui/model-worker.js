@@ -2,8 +2,12 @@
 import {createModelScene} from './model-scene.js';
 
 let model=null,last=0;
+// Thirty frames a second: measured, drawing it at sixty cost the graphics process a whole core through the arrival, which the
+// world being built under it needs on a two-core laptop.
+const STEP=1000/30-4;
 const tick=now=>{
   if (!model) return;
+  if (now-last<STEP) {requestAnimationFrame(tick);return;}
   const dt=Math.min(.05,Math.max(0,(now-last)/1000));
   last=now;
   model.draw(dt);

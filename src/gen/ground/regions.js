@@ -194,15 +194,17 @@ export function* regionSteps(tile,network,frontage,site) {
     all,lots,water,offset(footprints,-.15)),2);
   const decks=edges.filter(e=>e.bridge && overlaps(e.box,padded));
   const walks=[],trails=[],ramps=[],boards=[];
-  // A mapped crossing is ramped where it meets the kerb, wherever its line was drawn to.
+  // A mapped crossing is ramped wherever it meets a kerb: one line drawn round a junction crosses several streets, and its corners each.
   const kerbLine=new Outline(all);
   for (const path of vectors.paths) {
     if (path.bridge || !overlaps(path.box,padded,4) || !path.crosswalk) continue;
     for (const line of [path.points,path.points.toReversed()]) {
-      let hit=null;
-      for (let i=1;i<line.length && !hit;i++) hit=kerbLine.enter(line[i-1],line[i]);
-      const p=hit?[hit.x,hit.z]:line[0];
-      ramps.push(circle(p[0],p[1],1.5,12));
+      let hits=0;
+      for (let i=1;i<line.length;i++) {
+        const hit=kerbLine.enter(line[i-1],line[i]);
+        if (hit) {hits++;ramps.push(circle(hit.x,hit.z,1.5,12));}
+      }
+      if (!hits) ramps.push(circle(line[0][0],line[0][1],1.5,12));
     }
   }
   // Walks and paths as planned along their streets (streetscape/walks.js); one that crosses a street is ramped at both kerbs.
@@ -214,7 +216,7 @@ export function* regionSteps(tile,network,frontage,site) {
     if (/wood|boards|metal_grid|composite/.test(path.surface) && !path.sidewalk) {boards.push(...boardwalk(path));continue;}
     (kind==='walk'?walks:trails).push(corridor(points,half,{cap:'round'}));
   }
-  walks.push(...doorWalks(tile,edges),...frontWalks(tile),median.cuts);
+  walks.push(...doorWalks(tile,edges),...frontWalks(tile),median.cuts,polygonRegion(planWalks(tile,network).pavedVerges.map(outer=>({outer}))));
   // Courts and play surfaces give way to pavement only; patios and decks to everything.
   const ballast=site.rails?.length?dropSmall(subtract(intersect(site.rails,window),all,lots,drives,water,offset(footprints,-.05)),.5):[];
   const solid=union(all,lots,drives,water,ballast);
@@ -233,9 +235,13 @@ export function* regionSteps(tile,network,frontage,site) {
   yield;
   const seenHard=tile.imagery?readHardGround(tile,{taken,paved:[street,road,lots,drives],built:[footprints],lots:[lots]}):null,hard=seenHard?seenHard.all:[];
   tile.hard=seenHard;
-  return {window,street,road,lots,drives,walk,trail,water,ballast,footprints,curbed,pavement:hard.length?clean(union(pavement,hard),.03):pavement,flats,flat,hard,hardGround:seenHard,
+  // Ground left as a sliver between hard pieces (under 12 cm across) stands at its own height beside them: a step underfoot. The walk it touches takes it.
+  let ground=subtract(window,street,road,lots,drives,walk,trail,water,flat,ballast,hard),walked=walk;
+  const thin=intersect(subtract(ground,clip.open(ground,.06)),offset(walk,.1));
+  if (thin.length) {walked=union(walk,thin);ground=subtract(ground,thin);}
+  return {window,street,road,lots,drives,walk:walked,trail,water,ballast,footprints,curbed,pavement:hard.length?clean(union(pavement,hard),.03):pavement,flats,flat,hard,hardGround:seenHard,
     openings:union(offset(median.cuts,.3),...streets.drives.map(r=>intersect(r,window)),...tile.drivePlan.drives.map(d=>d.opening ?? d.region),...ramps),decks,
-    ground:subtract(window,street,road,lots,drives,walk,trail,water,flat,ballast,hard)};
+    ground};
 }
 // Stretches that meet do not lie over one another.
 function apart(groups) {

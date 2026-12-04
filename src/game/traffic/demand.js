@@ -87,7 +87,8 @@ export function pickType(lane,h,random) {
   if (r<truckShare(lane,h)) {
     const free=lane.freeway || lane.cls==='motorway' || lane.cls==='trunk',q=random();
     if (lane.minor || /residential|living/.test(lane.cls)) return q<.6?'van':'truck';
-    return free?(q<.72?'semi':'truck'):q<.3?'semi':q<.75?'truck':'van';
+    const tractor=random()<.3?'rig':'semi'; // classic long hoods are about a third of the tractors on the road
+    return free?(q<.72?tractor:'truck'):q<.3?tractor:q<.75?'truck':'van';
   }
   const s=settingOf(lane),q=random();
   if (!lane.freeway && /primary|secondary|tertiary/.test(lane.cls) && s>=2 && q<.02 && h>5.5 && h<23) return 'bus';

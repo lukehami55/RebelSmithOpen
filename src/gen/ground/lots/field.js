@@ -31,6 +31,9 @@ export function lotField(tile) {
     for (const b of solid) if (overlaps(b.box,wide)) fillPolygon(block,[b.outer],1);
     for (const p of sites) if (overlaps(p.box,wide)) fillPolygon(block,[p.outer],1);
     for (const r of streets) if (overlaps(r.box,wide,9)) stroke(block,r.points,r.width?r.width/2:HALF[r.cls] ?? 4.2);
+    // Inside a mapped lot the map has said it is paving: only what is green is not (islands, verges), whatever the photo's tint.
+    const mapped=createGrid(wide,1,Uint8Array);
+    for (const l of lots) if (overlaps(l.box,wide)) fillPolygon(mapped,[l.outer,...(l.holes ?? [])],1);
     let any=0;
     for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
       const o=j*cols+i;
@@ -40,7 +43,7 @@ export function lotField(tile) {
       const v=(pixels.v-s.paved)/(s.green-s.paved);
       if (!(v<.2)) continue;
       const tone=toneOf(pixels.r,pixels.g,pixels.b,s.cast);
-      if (tone.chroma<.2 && tone.warm<.17 || v<.06) {data[o]=1;any++;}
+      if (tone.chroma<.2 && tone.warm<.17 || v<.06 || mapped.data[o] && v<.12) {data[o]=1;any++;}
     }
     if (any<400) return null;
     // Cars are holes a person wide; crowns are wider.
@@ -105,7 +108,7 @@ export function lotField(tile) {
     for (let k=0;k<180;k++) if (bins[k]>30) out.push({angle:sums[k]/bins[k],weight:bins[k]/160});
     return out.sort((a,b)=>b.weight-a.weight);
   };
-  return tile.lotField=Object.assign(out,{hard,window,chunk,lines,sourceAt});
+  return tile.lotField=Object.assign(out,{hard,window,chunk,lines,sourceAt,lots});
 }
 const w2c=v=>Math.floor(v/CHUNK);
 const overlaps2=(list,box,m)=>list.some(r=>overlaps(r.box,box,m) && (r.outer?insidePolygon((box[0]+box[2])/2,(box[1]+box[3])/2,r) || ringNear(r.outer,box,m):lineNear(r.points,box,m)));

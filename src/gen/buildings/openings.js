@@ -118,7 +118,7 @@ export function layoutWindows(o) {
         const c=(a.u-l.u)*l.ru+(a.v-l.v)*l.rv;
         return [c-a.w/2,c+a.w/2,a.top ?? 2.6,a.floor ?? 0];
       });
-      const spacing=role==='front'?(old?2.5:3.1):role==='rear'?(old?2.9:3.1):(old?3.4:4.6);
+      const spacing=s.sun?1.12:role==='front'?(old?2.5:3.1):role==='rear'?(old?2.9:3.1):(old?3.4:4.6);
       const margin=Math.min(.75,len*.14),floors=floorsOf(s),living=Math.floor(random()*8);
       floors.forEach((fl,k)=>{
         if (fl.low && !ground) return;
@@ -126,10 +126,12 @@ export function layoutWindows(o) {
         const cols=columns(r.s0+margin,r.s1-margin,spacing,here);
         cols.forEach((c,i)=>{
           if (o.clearance(face,c)<1.35) return;
-          if (role==='side' && random()<(k?.18:.3)) return;
+          if (role==='side' && !s.sun && random()<(k?.18:.3)) return;
           let w=wide,y0=fl.y+fl.sill,y1=fl.y+fl.head,style=k?upperKind:OPEN.hung;
           const room=Math.min(c-r.s0,r.s1-c)*2-.5;
-          if (fl.short) {style=OPEN.slider;w=1.35;}
+          // A sunroom is glass from a knee wall to the head, pane after pane.
+          if (s.sun) {style=OPEN.casement;w=1.02;y0=fl.y+.5;y1=fl.y+fl.head+.1;}
+          else if (fl.short) {style=OPEN.slider;w=1.35;}
           else if (role==='front' && k===0 && (i===living%Math.max(1,cols.length)) && len>3.6) {style=livingKind;w=style===OPEN.triple?2.35:1.85;y0=fl.y+.55;}
           else if (role==='rear' && k===0 && random()<.3) {style=OPEN.pair;w=1.8;}
           else if (role==='rear' && random()<.2) {style=OPEN.small;w=.75;y0=y1-.7;}

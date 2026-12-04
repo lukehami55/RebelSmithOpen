@@ -1,22 +1,23 @@
 // Where the sun's shadow maps lie, for whoever draws many casters at once and can leave out what a map does not reach.
 // An instanced kind is one draw whatever it holds: without this, every parked car of the town goes into the map of the
 // forty metres about the player.
-const held={list:[],right:null,top:null,version:0};
+const held={list:[],right:null,top:null,toward:null,version:0};
 
-/** list: [{light,half,x,y}] as createSun keeps them; right, top: the maps' axes. */
-export function setCascades(list,right,top) {Object.assign(held,{list,right,top});held.version++;}
+/** list: [{light,half,x,y,w,behind}] as createSun keeps them; right, top: the maps' axes; toward: the sun (w along it). */
+export function setCascades(list,right,top,toward=null) {Object.assign(held,{list,right,top,toward});held.version++;}
 /** Changes whenever the maps turn (a new hour). */
 export const cascadeVersion=()=>held.version;
 export function turned() {held.version++;}
 
 /** The innermost map that reaches a sphere: 0, 1, 2, or 3 for none. Unknown maps reach everything. */
 export function innermost(x,y,z,r) {
-  const {list,right,top}=held;
+  const {list,right,top,toward}=held;
   if (!right) return 0;
-  const u=x*right.x+y*right.y+z*right.z,v=x*top.x+y*top.y+z*top.z;
+  const u=x*right.x+y*right.y+z*right.z,v=x*top.x+y*top.y+z*top.z,w=toward?x*toward.x+y*toward.y+z*toward.z:NaN;
   for (let k=0;k<list.length;k++) {
     const c=list[k],q=c.half+r;
-    if (!(Math.abs(u-c.x)>q || Math.abs(v-c.y)>q)) return k;
+    // Beyond the map's depth, away from the sun, a caster shadows only what the next map draws.
+    if (!(Math.abs(u-c.x)>q || Math.abs(v-c.y)>q || w+r<c.w-c.behind)) return k;
   }
   return list.length;
 }

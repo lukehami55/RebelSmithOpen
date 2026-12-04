@@ -19,3 +19,16 @@ test('a drive meets the kerb line where it really runs, and its apron flares alo
   // Coming the other way along the line, no kerb is met from inside the pavement.
   assert.equal(outline.enter([0,-1],[0,1]),null);
 });
+
+test('two homes reading one strip share one apron, whichever is laid first',async ()=>{
+  const {shareMouths}=await import('./plan.js');
+  const edge={},drive=(id,x,street)=>({id,at:{x,z:0},apron:[id],opening:[id],mouth:{x},street,edge});
+  for (const order of [[0,1],[1,0]]) {
+    const list=[drive('b',.6,3.9),drive('a',0,2.8)],out=shareMouths(order.map(i=>list[i]));
+    const keep=out.find(d=>d.id==='a'),other=out.find(d=>d.id==='b');
+    assert.deepEqual(keep.apron,['b'],'the wider throat');
+    assert.equal(other.apron,null);assert.deepEqual(other.opening,[]);assert.equal(other.shared,'a');
+  }
+  const far=shareMouths([drive('a',0,2.8),drive('b',6,2.8)]);
+  assert.ok(far.every(d=>d.apron && !d.shared),'six metres apart: two drives');
+});

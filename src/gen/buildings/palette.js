@@ -7,7 +7,9 @@ const list=text=>text.trim().split(/\s+/).map(rgb);
 export const WALLS={
   // Lap, shake, batten and panel siding: whites and creams, greys, taupes, greens, blues, deep tones.
   siding:list('#e3e0d8 #d9d4c7 #d6cdb8 #cfcabd #c8bfa9 #bfb39a #b9b4a6 #b8bdb9 #a9a89f #a69a86 #9aa39b #93a0a3 #8f9290 #8a8478 #7f8b8f #6f7678'),
-  sidingDeep:list('#5d6a70 #57604f #6e4f43 #74695a #4e5a63 #7c8a80 #8c7a63'),
+  // Deep and saturated: slate, olive, brown, taupe, blue-grey, sage, tan-brown, then the period greens, blues, reds, charcoal,
+  // rust brown, ochre, mid blue and dark brown.
+  sidingDeep:list('#5d6a70 #57604f #6e4f43 #74695a #4e5a63 #7c8a80 #8c7a63 #4a5e4c #4d6a8a #8a3f36 #55595d #7a5a3f #c9ad62 #6b7f9a #6a5444'),
   // Stained cedar and redwood, weathered grey, dark brown and barn red: the 'wood' walls of the survey.
   wood:list('#8a6a4f #7a5c45 #6b5444 #5e4a3c #9a7b5c #7d6a58 #7d7a72 #8c8778 #6f4a3a #74604e'),
   stucco:list('#e6dccd #e2d6c1 #dfd3c3 #d9c8ab #d8c7b5 #d1bfa6 #cdb994 #c9b8a0 #c4ae8f #bda98d'),

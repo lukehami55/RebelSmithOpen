@@ -159,7 +159,7 @@ function sideThings(recipe,h,random,{blocked,surfaceAt,attached,clear:open}) {
       const s=random()<.5?-1:1,n=1+Math.floor(random()*2);
       for (let k=0;k<n;k++) {
         const o=s*(g.width/2+.55+k*.75),x=g.x+gx*o+g.dirX*.55,z=g.z+gz*o+g.dirZ*.55;
-        if (clear(x,z)) recipe.pieces.push({kind:'yard.cart',x,z,yaw:yawZ(g.dirX,g.dirZ)+(random()-.5)*.2,variant:[8,9,0,11][(hashPoint(Math.round(f.x/300),Math.round(f.z/300),5)+k)%4],r:.35,h:1});
+        if (clear(x,z)) recipe.pieces.push({kind:'yard.cart',x,z,yaw:yawZ(g.dirX,g.dirZ)+(random()-.5)*.2,variant:[8,9,0,11][(hashPoint(Math.round((h.fix ?? [f.x])[0]/300),Math.round((h.fix ?? [0,f.z])[1]/300),5)+k)%4],r:.35,h:1});
       }
     }
     if (g.width>3.4 && random()<.09) {

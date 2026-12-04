@@ -70,7 +70,7 @@ function seenOffsets(im,list,at,half) {
 export function planWalks(tile,network) {
   if (tile.walkPlan) return tile.walkPlan;
   const edges=network.edges.filter(e=>!e.bridge && !e.freeway && !e.link && (!isMinor(e) || e.service==='alley') && e.cls!=='track' && overlaps(e.box,tile.padded,80));
-  const lines=[],bands=[],verges=[];
+  const lines=[],bands=[],verges=[],pavedVerges=[];
   for (const path of tile.vectors.paths ?? []) {
     if (path.bridge || path.crosswalk || path.points.length<2 || !overlaps(path.box,tile.padded,30)) continue;
     const half=halfOf(path),kind=path.cls==='cycleway' && path.oneway?'track':concreteOf(path)?'walk':'path';
@@ -123,11 +123,16 @@ export function planWalks(tile,network) {
     });
     // The verge between kerb and walk: turf, whatever else the picture may suggest.
     let inner=[],outer=[];
-    const close=()=>{if (inner.length>2) verges.push([...inner,...outer.reverse()]);inner=[];outer=[];};
+    let paved=false;
+    // Downtown the verge is paved to the kerb (tree pits, furniture zone); elsewhere it is turf.
+    const close=()=>{if (inner.length>2) (paved?pavedVerges:verges).push([...inner,...outer.reverse()]);inner=[];outer=[];};
     list.forEach((p,i)=>{
       const b=offset[i];
       if (!b || b.o-half<.3) {close();return;}
       const q=pointAt(b.edge.points,at[i].s),d0=(at[i].kerb+.1)*b.side,d1=(at[i].kerb+b.o-half-.05)*b.side;
+      const dense=b.edge.curbed && !b.edge.rural && (b.edge.density ?? 0)>=9;
+      if (inner.length && dense!==paved) close();
+      paved=dense;
       inner.push([q.x-q.dz*d0,q.z+q.dx*d0]);outer.push([q.x-q.dz*d1,q.z+q.dx*d1]);
     });
     close();
@@ -146,6 +151,6 @@ export function planWalks(tile,network) {
     const smooth=roundCorners(tidy(kept,.25),kind==='walk'?3.5:9,1.2);
     lines.push({path,points:smooth,half,kind,beside:offset.some(Boolean)});
   }
-  return tile.walkPlan={lines,bands,verges};
+  return tile.walkPlan={lines,bands,verges,pavedVerges};
 }
 export {lengthOf};

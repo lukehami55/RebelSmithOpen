@@ -1,6 +1,7 @@
 // Plays the game with keys and captures what a player sees.
 // node tools/look/play.mjs --at lat,lon --out DIR [--gpu] [--quality]
 import {chromium} from 'playwright';
+import {existsSync} from 'node:fs';
 import {build,preview} from 'vite';
 import {resolve} from 'node:path';
 import {mkdir} from 'node:fs/promises';
@@ -13,7 +14,7 @@ const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[arg('gp
 const outDir=resolve(arg('dist','work/dist-look'));
 let url=arg('url',''),server;
 if (!url) {
-  if (!flag('nobuild')) await build({logLevel:'error',build:{outDir,emptyOutDir:true}});
+  if (!flag('nobuild') && !existsSync(outDir+'/.frozen')) await build({logLevel:'error',build:{outDir,emptyOutDir:true}});
   server=await preview({logLevel:'error',build:{outDir},preview:{port:0,host:'127.0.0.1'}});
   url=`http://127.0.0.1:${server.httpServer.address().port}/index.html`;
 }

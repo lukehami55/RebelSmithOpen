@@ -1,15 +1,15 @@
 // What lies between the two carriageways of a divided street: one body from nose to nose, bounded by the kerbs of the
-// carriageways themselves, so its outline is as smooth as theirs. Its finish is chosen once per stretch of street from the
-// photograph of that stretch; where it is too narrow to mow it is concrete. Map lines and pictures inside it are evidence
+// carriageways themselves, so its outline is as smooth as theirs. Its finish is chosen once per median from the
+// photograph of all of it; where it is too narrow to mow it is concrete. Map lines and pictures inside it are evidence
 // for that choice, never surfaces of their own.
 import {overlaps} from '../../data/geography.js';
 import {project,samples} from '../../core/line.js';
-import {decide} from '../../world/feature-evidence.js';
+import {FINE_SPAN,decide,evidenceOf,hueOf} from '../../world/feature-evidence.js';
 import * as clip from '../ground/clip.js';
 import {colourClass,lightness} from '../recreation/palette.js';
 import {kerbAt} from './sides.js';
 
-const STEP=2,MOW=.8,REACH=36;
+const STEP=2,MOW=.8,REACH=36,WHOLE=600,JOIN=4.5;
 const twinOf=(p,others)=>{
   let best=null;
   for (const o of others) {
@@ -22,95 +22,74 @@ const twinOf=(p,others)=>{
 };
 const divided=e=>e.oneway && !e.link && !e.roundabout && !e.roundApproach && !e.freeway && !e.bridge && e.rank>=4 && e.cls!=='service';
 
-const CHUNK=24;
-/** What the photograph shows in the middle of the gap at one sample: votes by finish, or null. */
-function votesAt(im,p,c=[0,0,0]) {
-  if (!im || p.gap<1.6) return null;
-  const v={grass:0,pavers:0,concrete:0,gravel:0,n:0};
-  for (const f of [-.25,0,.25]) {
-    const x=p.mx+p.nx*p.gap*f,z=p.mz+p.nz*p.gap*f;
-    if (!im.color(x,z,c)) continue;
-    const g=im.ndvi(x,z) ?? 0,hue=colourClass(c),l=lightness(c);
-    v.n++;
-    if (g>.16 || g>.07 && c[1]>=c[0]*.98) v.grass++;
-    else if (/red|brown|orange/.test(hue)) v.pavers++;
-    else if (l>140) v.concrete++;
-    else if (/tan/.test(hue)) v.gravel++;
-    else v.concrete+=.5;
-  }
-  return v.n?v:null;
-}
-/**
- * Finish of each 24 m of a carriageway, by the votes of it and the stretches either side: every tile that draws a stretch
- * (it meets the tile's own ground) holds the photograph of all three.
- */
-function finishes(tile,list) {
-  const chunks=new Map();
+/** One finish for a whole median, from the photograph over all of it (feature-evidence: the same read in every tile that holds it). */
+function finishOf(tile,id,rings,gap) {
+  const box=extent(rings.flat()),long=Math.max(box[2]-box[0],box[3]-box[1]),fine=long<=FINE_SPAN,step=fine?.75:1.5;
+  const list=gap<1.6?[]:evidenceOf(tile).samples({id,kind:'median',parts:rings.map(outer=>({outer,holes:[]})),box},{inset:step,step});
+  const t={grass:0,pavers:0,concrete:0,gravel:0,n:0};
   for (const p of list) {
-    if (!p) continue;
-    const k=Math.floor(p.s/CHUNK),v=votesAt(tile.imagery,p);
-    if (!chunks.has(k)) chunks.set(k,{grass:0,pavers:0,concrete:0,gravel:0,n:0,gap:0,m:0});
-    const t=chunks.get(k);
-    t.gap+=p.gap;t.m++;
-    if (v) for (const key in v) t[key]+=v[key];
+    const c=[p.r,p.g,p.b],hue=colourClass(c),l=lightness(c);
+    t.n++;
+    if (p.v!=null?p.v>.16 || p.v>.07 && p.g>=p.r*.98:/green|olive/.test(hueOf(p.r,p.g,p.b))) t.grass++;
+    else if (/red|brown|orange/.test(hue)) t.pavers++;
+    else if (l>140) t.concrete++;
+    else if (/tan/.test(hue)) t.gravel++;
+    else t.concrete+=.5;
   }
-  const out=new Map();
-  for (const k of chunks.keys()) {
-    const t={grass:0,pavers:0,concrete:0,gravel:0,n:0,gap:0,m:0};
-    for (const [d,w] of [[-1,1],[0,2],[1,1]]) {const q=chunks.get(k+d);if (q) for (const key in t) t[key]+=q[key]*w;}
-    let fill;
-    if (t.n<9) fill=t.gap/t.m>4.5?'grass':'concrete';
-    // Turf where it plainly grows; else the hard finish most of it shows. Shade and cars read as anything, so turf needs less.
-    else if (t.grass>t.n*.42) fill='grass';
-    else fill=['pavers','gravel'].find(key=>t[key]>t.n*.45) ?? 'concrete';
-    out.set(k,fill);
-  }
-  return out;
+  if (t.n<9 || list.known<.6) return gap>2.5?'grass':'concrete';
+  // Turf where it plainly grows; else the hard finish most of it shows. Shade and cars read as anything, so turf needs less.
+  if (t.grass>t.n*.42) return 'grass';
+  return ['pavers','gravel'].find(key=>t[key]>t.n*.45) ?? 'concrete';
 }
 
 /**
  * pavement: every street's pavement (region). -> [{outer,holes,box,fill,edge}] the bodies, less pavement, and
  * `whole`: their union, which nothing else may lay a surface in.
+ * A median runs from nose to nose whichever carriageway the map lets build each stretch of it: its strips are chained end
+ * to end over the divided streets within WHOLE of the tile, so every tile it reaches sees all of it and decides its finish alike.
  */
 export function medianBodies(tile,network,pavement) {
-  const ways=network.edges.filter(e=>divided(e) && overlaps(e.box,tile.padded,REACH+8)),byFill=new Map(),out=[];
+  const ways=network.edges.filter(e=>divided(e) && overlaps(e.box,tile.padded,WHOLE)),byFill=new Map(),out=[],runs=[];
   for (const e of ways) {
     const others=ways.filter(o=>o!==e && overlaps(o.box,e.box,REACH));
     if (!others.length) continue;
+    // Streets across it end a median: its noses stand either side of them.
+    const across=network.edges.filter(o=>o!==e && !o.bridge && !o.tunnel && overlaps(o.box,e.box,REACH));
     const list=[];
     for (const p of samples(e.points,STEP)) {
       const t=twinOf(p,others);
       // One side builds each stretch: the carriageway that sorts first.
       if (!t || t.edge.id<e.id) {list.push(null);continue;}
       const nx=p.dz,nz=-p.dx,mine=kerbAt(e,p.s,-1),theirs=kerbAt(t.edge,t.q.s,-1),a=mine-.4,b=t.reach-theirs+.4,gap=t.reach-mine-theirs;
-      list.push({s:p.s,x:p.x+nx*a,z:p.z+nz*a,ox:p.x+nx*b,oz:p.z+nz*b,gap,mx:p.x+nx*(mine+gap/2),mz:p.z+nz*(mine+gap/2),nx,nz});
+      const mx=p.x+nx*(mine+gap/2),mz=p.z+nz*(mine+gap/2);
+      if (across.some(o=>{if (o===t.edge || mx<o.box[0]-12 || mx>o.box[2]+12 || mz<o.box[1]-12 || mz>o.box[3]+12) return false;const c=project(o.points,mx,mz);return c.distance<(o.half ?? 3)+.5 && Math.abs(c.dx*p.dx+c.dz*p.dz)<.6;})) {list.push(null);continue;}
+      list.push({s:p.s,x:p.x+nx*a,z:p.z+nz*a,ox:p.x+nx*b,oz:p.z+nz*b,gap,mx,mz,nx,nz});
     }
-    const kept=list.filter(Boolean);
-    if (kept.length<3) continue;
-    const fills=finishes(tile,list);
-    for (const [k,f] of fills) decide(tile,'median',`${e.id}|${k}`,f);
-    let fill=null;
     // Runs of samples with a twin: one strip each, out to beneath both kerbs.
     let run=[];
-    const flush=()=>{
-      if (run.length>=3) {
-        const ring=[...run.map(q=>[q.x,q.z]),...run.map(q=>[q.ox,q.oz]).reverse()];
-        if (!byFill.has(fill)) byFill.set(fill,[]);
-        byFill.get(fill).push({outer:ring});
-      }
-      run=[];
-    };
+    const flush=()=>{if (run.length>=3) runs.push({edge:e,run,near:overlaps(extent(run.flatMap(q=>[[q.x,q.z],[q.ox,q.oz]])),tile.padded,REACH+8)});run=[];};
     for (const q of list) {
-      const f=q && fills.get(Math.floor(q.s/CHUNK));
-      if (q && q.gap>.3 && run.length && f===fill && Math.abs(q.gap-run.at(-1).gap)<4) {run.push(q);continue;}
-      // A change of finish shares the sample it happens at.
-      const last=f!==fill && q && run.length?run.at(-1):null;
+      if (q && q.gap>.3 && (!run.length || Math.abs(q.gap-run.at(-1).gap)<4)) {run.push(q);continue;}
       flush();
-      fill=f;
-      if (last) run.push(last);
       if (q && q.gap>.3) run.push(q);
     }
     flush();
+  }
+  // Runs whose ends meet are one median.
+  const root=runs.map((_,i)=>i),find=i=>root[i]===i?i:root[i]=find(root[i]);
+  const ends=r=>[r.run[0],r.run.at(-1)];
+  for (let i=0;i<runs.length;i++) for (let j=i+1;j<runs.length;j++) {
+    if (ends(runs[i]).some(a=>ends(runs[j]).some(b=>Math.hypot(a.mx-b.mx,a.mz-b.mz)<JOIN))) root[find(i)]=find(j);
+  }
+  const medians=new Map();
+  runs.forEach((r,i)=>{const k=find(i);if (!medians.has(k)) medians.set(k,[]);medians.get(k).push(r);});
+  for (const list of medians.values()) {
+    if (!list.some(r=>r.near)) continue;
+    list.sort((a,b)=>a.edge.id<b.edge.id?-1:a.edge.id>b.edge.id?1:a.run[0].s-b.run[0].s);
+    const rings=list.map(({run})=>[...run.map(q=>[q.x,q.z]),...run.map(q=>[q.ox,q.oz]).reverse()]),qs=list.flatMap(r=>r.run);
+    const id=`${list[0].edge.id}@${Math.round(list[0].run[0].s)}`,fill=decide(tile,'median',id,finishOf(tile,id,rings,qs.reduce((n,q)=>n+q.gap,0)/qs.length));
+    if (!byFill.has(fill)) byFill.set(fill,[]);
+    list.forEach((r,i)=>{if (r.near) byFill.get(fill).push({outer:rings[i]});});
   }
   let taken=[];
   for (const [fill,rings] of [...byFill].sort(([a],[b])=>a<b?-1:1)) {

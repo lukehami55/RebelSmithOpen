@@ -130,9 +130,9 @@ export class Poser {
       // a jog carries it near a right angle, a sprint drives the hand to the chin and opens the elbow behind.
       if (armsFree>0) {
         const u=2*Math.PI*(p-lerp(.95,.84,run)),fwd=.5-.5*Math.cos(u),k=move*lerp(Math.min(1,.55+speed*.25),1,run);
-        const mid=lerp(-.03,-.17,run),A=lerp(.2+.07*speed,lerp(.5,.8,sprint),run);
+        const mid=lerp(-.03,lerp(-.24,-.17,sprint),run),A=lerp(.2+.07*speed,lerp(.46,.8,sprint),run);
         const swing=(mid-A*Math.cos(u))*k-.04*(1-move);
-        const bend=lerp(.2+.28*fwd*k,lerp(lerp(1.2,.95,sprint)+.5*fwd,1.05+1.05*fwd,sprint),run*move)+.05;
+        const bend=lerp(.2+.28*fwd*k,lerp(1.3+.55*fwd,1.05+1.05*fwd,sprint),run*move)+.05;
         const out=sg*(lerp(.12,.18,run)+.04*(1-move));
         v1.set(out,-Math.cos(swing),Math.sin(swing)).normalize();
         const a=swing+bend;

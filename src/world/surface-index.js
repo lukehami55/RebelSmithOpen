@@ -40,6 +40,8 @@ export function sampleSurface(tile,x,z,yHint=Infinity,step=.6,skip=null) {
     const t=(ref&0x3fffff)*3,{position:p,index:ix}=mesh;
     const a=ix[t]*3,b=ix[t+1]*3,d=ix[t+2]*3;
     const ax=p[a],az=p[a+2],ux=p[b]-ax,uz=p[b+2]-az,vx=p[d]-ax,vz=p[d+2]-az,den=ux*vz-uz*vx;
+    // Razed triangles (one corner thrice) and walls have no area: 0/0 would pass every test below as NaN.
+    if (!(Math.abs(den)>1e-9)) continue;
     const qx=x-ax,qz=z-az,s=(qx*vz-qz*vx)/den,q=(ux*qz-uz*qx)/den;
     if (s<-1e-4 || q<-1e-4 || s+q>1.0002) continue;
     const uy=p[b+1]-p[a+1],vy=p[d+1]-p[a+1],y=p[a+1]+s*uy+q*vy;

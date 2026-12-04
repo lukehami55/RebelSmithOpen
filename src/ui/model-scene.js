@@ -94,6 +94,16 @@ export function createModelScene(canvas,{reduced=false}={}) {
   const add=(geometry,material,order=0)=>{const mesh=new THREE.Mesh(geometry,material);mesh.frustumCulled=false;mesh.renderOrder=order;scene.add(mesh);return mesh;};
   const lift=(array)=>{for (let i=1;i<array.length;i+=3) array[i]-=base;return array;};
   const filled=(n,v)=>new Float32Array(n).fill(v);
+  // From the first frame, before any data: the survey grid of the place, swept by a neon front from the middle out. It sinks
+  // away under the far country's own ground as that arrives.
+  let plate=add(new THREE.CircleGeometry(1700,72).rotateX(-Math.PI/2).translate(0,-2,0),shader(`void main(){vAt=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
+    `uniform float uGone;void main(){
+      vec2 g=abs(fract(vAt.xz/64.)-.5),w=fwidth(vAt.xz/64.);
+      float line=1.-min(smoothstep(0.,w.x*1.4,.5-g.x),smoothstep(0.,w.y*1.4,.5-g.y)),r=length(vAt.xz);
+      float sweep=fract(uTime*.38-r/1700.),front=exp(-pow(sweep*6.,2.))*smoothstep(1700.,200.,r);
+      vec3 c=vec3(.014,.016,.018)+vec3(.03,.06,.03)*line*(1.-smoothstep(400.,1700.,r))+vec3(.18,1.,.004)*(front*.22+line*front*.5);
+      c=mix(vec3(.043,.047,.055),c,(1.-uGone)*(1.-smoothstep(1100.,1700.,r)));
+      ${TAIL}}`,{...u,uGone:{value:0}}),-1);
 
   /** A far patch: {key,terrain:{position,index},ribbons:{position,index,shade},blocks:[{key,position,normal,base}]}. */
   function patch(p) {
@@ -225,6 +235,10 @@ export function createModelScene(canvas,{reduced=false}={}) {
     if (!live) return;
     clock+=dt;
     u.uTime.value=clock;
+    if (plate && patches.size) {
+      const g=plate.material.uniforms.uGone;g.value=Math.min(1,g.value+dt/2.5);
+      if (g.value>=1) {scene.remove(plate);plate.geometry.dispose();plate=null;}
+    }
     // Once the far country stands under them, the flat streets go.
     if (map && patches.size) {mapLine.uniforms.uGone.value=Math.min(1,mapLine.uniforms.uGone.value+dt/2.5);if (mapLine.uniforms.uGone.value>=1) {scene.remove(map);map.geometry.dispose();map=null;}}
     const [w,h,dpr]=size;
@@ -250,7 +264,8 @@ export function createModelScene(canvas,{reduced=false}={}) {
   }
   return {
     patch,tile,pending,arrive,descend,streets,draw,
-    resize(w,h,dpr) {size=[Math.max(1,w),Math.max(1,h),Math.min(2,dpr)];},
+    // One pixel a CSS pixel: the model is dark lines and glow, and every pixel drawn is processor time the world being built needs.
+    resize(w,h,dpr) {size=[Math.max(1,w),Math.max(1,h),Math.min(1,dpr)];},
     set fov(v) {fov=v;},
     /** The camera has come down to the first view. */
     get there() {return Boolean(descent && descent.t>=1);},

@@ -75,7 +75,7 @@ export function emitRoof(sink,{place,solids,style,seed,gutters=true,fascia=.17,p
     const base=buf.count;
     for (const [u,y,v] of points) {
       const p=place.at(u,v,y);
-      buf.vertex(p[0],p[1],p[2],wn[0],ny,wn[1],u*du[0]+v*du[1],(u*dv[0]+v*dv[1])*k,style.roof,extra);
+      buf.vertex(p[0],p[1],p[2],wn[0],ny,wn[1],u*du[0]+v*du[1],(u*dv[0]+v*dv[1])*k,solids[f.solid]?.roofColour ?? style.roof,extra);
     }
     for (const [i,j,l] of tris) {
       const A=points[i],B=points[j],C=points[l];

@@ -3,6 +3,7 @@
 // blocks with palette finishes, and canopy points for far trees.
 // Near ring patches are 1024 m; the far ring is 4096 m of terrain and massing.
 import {groundOf,readFields} from './rural/read-field.js';
+import {garageTop} from './garages/plan.js';
 import {massesOf} from './buildings/parts-horizon.js';
 import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geography.js';
 import {terrariumHeights} from '../data/terrarium.js';
@@ -265,7 +266,7 @@ function blocks(buildings,heightAt) {
     const cx=cu*ax-cv*az,cz=cu*az+cv*ax,tx=Math.floor((b.box[0]+b.box[2])/512),tz=Math.floor((b.box[1]+b.box[3])/512),key=`${tx},${tz}`;
     if (!parts.has(key)) parts.set(key,{tx,tz,position:[],normal:[],color:[],solid:[]});
     const {position,normal,color}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...(b.at ?? [cx,cz]),3),house=b.area<420 && (b.height || 5)<10 && !b.foot;
-    const h=Math.max(house?2.8:4,Math.min(320,(b.height || 5.4)-(house?1.6:0))),wall=WALLS[seed%WALLS.length],roof=house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length];
+    const h=Math.max(house?2.8:4,Math.min(320,(b.kind==='parking' && b.area>1200?garageTop(b)+Math.min(...b.outer.map(([x,z])=>heightAt(x,z)))-y:b.height || 5.4)-(house?1.6:0))),wall=WALLS[seed%WALLS.length],roof=house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length];
     const at=(s,t,up)=>[cx+s*hu*ax-t*hv*az,y+up,cz+s*hu*az+t*hv*ax];
     // What is drawn can be run into: cx,cz, axis, half sizes, foot and top.
     parts.get(key).solid.push(cx,cz,ax,az,hu,hv,y+(b.foot || -2),y+h);

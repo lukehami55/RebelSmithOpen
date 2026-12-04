@@ -2,7 +2,7 @@
 // lane changes. Pure: no three, no rendering. One `car` per vehicle:
 //   {lane,prev,next,s (front bumper),v,a,len,spec,lat,latV,turn,wait,stopped,...}
 import {idm,stopping,worthChanging} from './idm.js';
-import {signalState} from './signals.js';
+import {signalState,greenLeft} from './signals.js';
 
 const ROAD={a:1.7,b:2.2,T:1.3,s0:2.1},CITY={a:2.2,b:2.4,T:1.0,s0:1.8}; // town drivers close up and pull away briskly at lights
 const p={x:0,y:0,z:0,dx:0,dz:0,i:0};
@@ -20,21 +20,26 @@ export function chooseNext(car,random) {
 }
 
 /** Sort each lane's cars front first. */
+const filled=new Set();
 export function indexCars(cars) {
+  // Every lane that held someone last time is emptied, not only those that hold someone now: a car that left a lane
+  // nobody else is on would otherwise stay listed there, a ghost that holds up the junction behind it.
+  for (const l of filled) l.cars.length=0;
+  filled.clear();
   for (const c of cars) if (c.lane) c.lane.cars.length=0;
-  for (const c of cars) if (c.lane && c.mode==='drive') c.lane.cars.push(c);
+  for (const c of cars) if (c.lane && c.mode==='drive') {c.lane.cars.push(c);filled.add(c.lane);}
   for (const c of cars) if (c.lane && c.lane.cars.length>1) c.lane.cars.sort((a,b)=>b.s-a.s);
 }
 
 /** Leader ahead along the route: {gap,v} (gap bumper to bumper). */
 export function leaderOf(car,lane=car.lane,s=car.s,next=car.next,reach=90) {
   let best=Infinity,v=0,who=null;
-  for (const o of lane.cars) if (o!==car && o.s>s-.01 && o.s-o.len-s<best) {best=o.s-o.len-s;v=o.v;who=o;}
+  for (const o of lane.cars) if (o!==car && o.lane===lane && o.s>s-.01 && o.s-o.len-s<best) {best=o.s-o.len-s;v=o.v;who=o;}
   if (best<Infinity) return {gap:best,v,who};
   let d=lane.length-s,at=next;
   for (let k=0;k<3 && at && d<reach;k++) {
     let found=false;
-    for (const o of at.cars) if (o!==car) {const g=d+o.s-o.len;if (g<best) {best=g;v=o.v;who=o;found=true;}}
+    for (const o of at.cars) if (o!==car && o.lane===at) {const g=d+o.s-o.len;if (g<best) {best=g;v=o.v;who=o;found=true;}}
     // Cars already past into the lane after, whose tails are still behind.
     if (found) break;
     d+=at.length;
@@ -52,7 +57,7 @@ export function mustWait(car,link,index,time) {
   if (control==='signal' && lane.signal) {
     const state=signalState(lane.signal.node,lane.signal.phase,time);
     // A left turn that waited through the green at the line goes on the yellow, when the other way stops.
-    const sneak=state==='yellow' && (link.turn==='l' || link.turn==='u') && car.stopped>2 && d<3.2;
+    const sneak=state==='yellow' && (link.turn==='l' || link.turn==='u') && car.stopped>2 && d<3.2 && greenLeft(lane.signal.node,lane.signal.phase,time)>2;
     const red=state==='red' || state==='yellow' && !sneak && stopping(car.v,Math.max(.1,d))<3.1;
     if (red && link.turn==='r' && car.stopped>.9 && state==='red') {/* right on red after a stop, if clear */} else if (red) return hold('red');
   }
@@ -66,7 +71,7 @@ export function mustWait(car,link,index,time) {
   for (const {link:other,merge} of index.conflicts(link)) {
     if (merge && fastMerge(lane,other)) continue; // zipped in drive()
     for (const o of other.cars) {
-      if (o===car) continue;
+      if (o===car || o.lane!==other) continue;
       if (merge?o.s<other.length+o.len:o.s-o.len<other.length*.72) return hold('inside',o);
     }
     if (merge && exit) for (const o of exit.cars) if (o.prev===other && o.s-o.len<2) return hold('merged',o);
@@ -101,11 +106,11 @@ export function mustWait(car,link,index,time) {
 /** The car that leaves no room beyond the junction for this one, or null. Counts those already on their way in. */
 function roomBeyond(car,link,exit) {
   let tail=Infinity,last=null;
-  for (const o of exit.cars) if (o!==car && o.s-o.len<tail) {tail=o.s-o.len;last=o;}
+  for (const o of exit.cars) if (o!==car && o.lane===exit && o.s-o.len<tail) {tail=o.s-o.len;last=o;}
   if (!last || last.v>1) return null; // empty, or moving off
   let need=car.len+2;
   for (const via of exit.prevLanes) {
-    for (const o of via.cars) if (o!==car) need+=o.len+2;
+    for (const o of via.cars) if (o!==car && o.lane===via) need+=o.len+2;
     const from=via.isLink?via.prevLanes[0]:null;
     if (from) for (const o of from.cars) if (o!==car && o.next===via && o.s>(from.stopAt || from.length)-.5) need+=o.len+2;
   }
@@ -113,7 +118,10 @@ function roomBeyond(car,link,exit) {
 }
 const rank=turn=>turn==='s'?2:turn==='r'?2:turn==='l'?1:0;
 /** Two streams that meet at speed: they take turns by distance, nobody stops at a line. */
-const fastMerge=(lane,other)=>lane.speed>14 && (other.prevLanes[0]?.speed ?? other.speed)>14;
+const fastMerge=(lane,other)=>{
+  const from=other.prevLanes[0],ruled=l=>l && (l.control==='signal' || l.control==='stop');
+  return lane.speed>14 && (from?.speed ?? other.speed)>14 && !ruled(lane) && !ruled(from); // where lights rule, zipLeader does not: they take turns here
+};
 
 /** Metres to the start of lane `exit` for a car about to enter it through `via` (the lane or link that feeds it). */
 function toExit(o,via) {

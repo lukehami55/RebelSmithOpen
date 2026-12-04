@@ -73,7 +73,7 @@ export const FINISHES={
   'rubber-black':F('#34363a','rubber'),'rubber-blue':F('#3c6aa0','rubber'),'rubber-green':F('#4c7a50','rubber'),
   'rubber-red':F('#8e4338','rubber'),'splash-blue':F('#4f86b0','rubber'),'splash-sand':F('#cdb68a','rubber'),'rubber-tan':F('#a88f6c','rubber'),'rubber-teal':F('#3f8484','rubber'),
   'venue-rough':F('#3a7a2e','turf'),'venue-fair':F('#5c9f37','fairway'),'turf-green':F('#3d6a34','turf'),'turf-dark':F('#2f5530','turf'),'turf-light':F('#5b8a3f','turf'),
-  'turf-red':F('#a8322a','turf'),'turf-yellow':F('#d6b22a','turf'),'turf-blue':F('#2f5fa8','turf'),'turf-white':F('#e2e2da','turf'),'turf-orange':F('#d4702a','turf'),'turf-purple':F('#6a4a9a','turf'),'turf-black':F('#1e2022','turf'),
+  'turf-teal':F('#2c8a7e','turf'),'turf-red':F('#a8322a','turf'),'turf-yellow':F('#d6b22a','turf'),'turf-blue':F('#2f5fa8','turf'),'turf-white':F('#e2e2da','turf'),'turf-orange':F('#d4702a','turf'),'turf-purple':F('#6a4a9a','turf'),'turf-black':F('#1e2022','turf'),
   'track-red':F('#97503f','rubber'),'track-black':F('#3a3b3e','rubber'),'track-blue':F('#40618f','rubber'),'track-cinder':F('#8a7158','soil'),
   bunker:F('#d8c9a3','sand'),'beach-court':F('#d3bd92','sand'),
   green:F('#93b066','putting'),collar:F('#819a52','fairway'),fairway:F('#8a9f59','fairway'),semi:F('#788a4a','mown'),tee:F('#8aa45a','teebox'),cartpath:F('#8f8c84','asphalt'),

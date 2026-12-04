@@ -37,11 +37,10 @@ const parse=v=>{if (!v || typeof v==='object') return v ?? {};try {return JSON.p
 
 /** Compact records of one block: [{n,b,c,t,lat,lon,k}] (name, brand, category, town, confidence). */
 async function read(z,x,y) {
-  const a=await open(),top=a.header.maxZoom,k=2**(top-z),found=[];
-  for (let j=0;j<k;j++) for (let i=0;i<k;i++) {
-    const e=await entry(a,zxyToTileId(top,x*k+i,y*k+j));
-    if (e) found.push({e,tx:x*k+i,ty:y*k+j});
-  }
+  const a=await open(),top=a.header.maxZoom,k=2**(top-z),cells=[];
+  for (let j=0;j<k;j++) for (let i=0;i<k;i++) cells.push({tx:x*k+i,ty:y*k+j});
+  // All at once: each lookup may wait for a directory of its own, and one after another they took seconds.
+  const found=(await Promise.all(cells.map(async c=>({...c,e:await entry(a,zxyToTileId(top,c.tx,c.ty))})))).filter(c=>c.e);
   if (!found.length) return [];
   const lo=Math.min(...found.map(f=>f.e.offset)),hi=Math.max(...found.map(f=>f.e.offset+f.e.length));
   // A dense city's block is read in quarters, nearest... all of them, but none too large at once.

@@ -1,7 +1,7 @@
 // Loads sources and runs every generator for one tile at a time.
 import {TileSource} from '../data/tile-source.js';
 import {geoBounds} from '../data/geography.js';
-import {setImageryFocus} from '../data/imagery.js';
+import {attachPhotos,servePhotos,setImageryFocus} from '../data/imagery.js';
 import {attachNet} from '../data/net.js';
 import {setTraveller} from '../data/hurry.js';
 import {Turns} from './turns.js';
@@ -16,6 +16,9 @@ import {kits} from './kits.js';
 let assetBase=new URL('assets/',self.location.origin).href;
 let source,jobs=new Map();
 const turns=new Turns();
+// How late this worker hears anything (a timer's lateness, ms): what every step of a tile still waiting for its sources pays.
+let lagSum=0,lagN=0,lagAt=performance.now();
+setInterval(()=>{const n=performance.now();lagSum+=Math.max(0,n-lagAt-100);lagN++;lagAt=n;},100);
 function reset() {
   for (const job of jobs.values()) job.abort();
   jobs=new Map();
@@ -24,13 +27,14 @@ function reset() {
 }
 reset();
 
-async function load({key,tx,tz,origin,epoch,allow=false}) {
-  const controller=new AbortController(),job={tx,tz,signal:controller.signal},timing={},at={};
+async function load({key,tx,tz,origin,epoch,allow=false,way}) {
+  const controller=new AbortController(),job={tx,tz,way,signal:controller.signal},timing={},at={};
   jobs.set(key,controller);
   const stage=name=>{at[name]=Math.round(performance.timeOrigin+performance.now());postMessage({type:'stage',epoch,key,stage:name});};
   stage('fetch');
   try {
     let t=performance.now();
+    const lag0=[lagSum,lagN];
     const mark=name=>{const n=performance.now();timing[name]=Math.round((timing[name] ?? 0)+n-t);t=n;};
     // Evidence that needs only streets and ground starts while pictures are still arriving.
     const started=new Map();
@@ -42,7 +46,10 @@ async function load({key,tx,tz,origin,epoch,allow=false}) {
       }
     }});
     mark('fetch');
+    timing.lag=Math.round((lagSum-lag0[0])/Math.max(1,lagN-lag0[1]));
     for (const [name,ms] of Object.entries(tile.took ?? {})) timing[`by ${name}`]=ms;
+    // How the photographs were read here: the slowest block's waits for its lock, the shared store and the decoding.
+    for (const b of tile.imageBlocks ?? []) for (const [k,v] of Object.entries(b?.took ?? {})) timing[`photo ${k}`]=Math.max(timing[`photo ${k}`] ?? 0,v);
     stage('evidence');
     tile.lidar=null;
     tile.buildingPlan=null;
@@ -62,7 +69,9 @@ async function load({key,tx,tz,origin,epoch,allow=false}) {
     let spent=performance.now();
     const rest=async name=>{
       mark(name);
-      if (performance.now()-spent<90) return;
+      const piece=performance.now()-spent;
+      if (piece>(timing.piece ?? 0)) {timing.piece=Math.round(piece);timing.longest=name;}
+      if (piece<90) return;
       await turns.pause(job);
       mark('wait');
       spent=performance.now();
@@ -135,6 +144,8 @@ self.onmessage=({data})=>{
   else if (data.type==='scout') scout(data);
   else if (data.type==='player') {turns.player=data.player;setTraveller(data.player);setImageryFocus(data.player.x,data.player.z);}
   else if (data.type==='net') attachNet(data.port);
+  else if (data.type==='photos') attachPhotos(data.port);
+  else if (data.type==='photoClient') servePhotos(data.port,()=>source);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
   else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;reset();}
 };

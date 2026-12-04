@@ -4,6 +4,7 @@
 // --strict forgives no neighbourhood: it measures crawl and sparkle too (compare two builds; its level is never 0).
 // node tools/look/steady.mjs --at lat,lon [--path drive|fly] [--frames 160] [--step .6] [--strict] --out DIR
 import {chromium} from 'playwright';
+import {existsSync} from 'node:fs';
 import {build,preview} from 'vite';
 import {resolve} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -14,7 +15,7 @@ await mkdir(out,{recursive:true});
 const adapters=JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'}));
 const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[arg('gpu','nvidia')]) && !a.software);
 const outDir=resolve(arg('dist','work/dist-look'));
-if (!flag('nobuild')) await build({logLevel:'error',build:{outDir,emptyOutDir:true}});
+if (!flag('nobuild') && !existsSync(outDir+'/.frozen')) await build({logLevel:'error',build:{outDir,emptyOutDir:true}});
 const server=await preview({logLevel:'error',build:{outDir},preview:{port:0,host:'127.0.0.1'}});
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist','--use-angle=d3d11',...(adapter?[`--use-adapter-luid=${adapter.argument}`]:[])]});
 const page=await browser.newPage({viewport:{width:1280,height:720}});

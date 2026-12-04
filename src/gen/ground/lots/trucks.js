@@ -3,13 +3,13 @@
 // run the lot's long way, stalls lean one way, the lattice is fixed in the lot's own frame, so every tile lays the same rows.
 import {insidePolygon,overlaps} from '../../../data/geography.js';
 import {hashPoint} from '../../../core/rng.js';
-import {collide,corners} from './stalls.js';
+import {collide,comesNear,corners} from './stalls.js';
 import {dominantAngle,extent} from './guess.js';
 
 // Places that serve rigs; lots named for them (rest areas map their truck lots apart, named so).
 export const RIGS=/truck.?stop|truckstop|travel.?(cent|plaza|stop)|truck_gas|service.?plaza/i;
 const NAMED=/truck|hgv|lorry|semi|rig/i;
-const WIDE=4,LONG=22.5,SLANT=55*Math.PI/180,LANE=13,INSET=1.2,CLEAR=18,AREA=2500;
+const WIDE=4,LONG=22.5,SLANT=62*Math.PI/180,LANE=13,INSET=1.2,CLEAR=18,AREA=2500;
 // Across a row: the stall's reach; along it: one stall to the next.
 const DEEP=LONG*Math.sin(SLANT)+WIDE*Math.cos(SLANT),PITCH=WIDE/Math.sin(SLANT),MODULE=DEEP+LANE;
 
@@ -28,7 +28,16 @@ export function rigLots(tile) {
  */
 export function planRigs(tile,{open,set,islands}) {
   const out=[],solid=(tile.vectors.nearBuildings ?? []).filter(b=>b.outer);
-  for (const lot of rigLots(tile)) {
+  const byBuilding=(x,z)=>solid.some(b=>x>b.box[0]-CLEAR && x<b.box[2]+CLEAR && z>b.box[1]-CLEAR && z<b.box[3]+CLEAR);
+  // Rows read off the picture alone, out on a rig lot, are trailers read as cars: rigs take their place. Rows by the doors stay.
+  // A car row inferred from a mapped lane alone says nothing on a rig lot: its lanes are truck lanes. It goes.
+  const lots=rigLots(tile),out_=q=>q.kind==null && !byBuilding(q.x,q.z) && lots.some(l=>insidePolygon(q.x,q.z,l));
+  for (const q of set.list()) if (q.row?.inferred && out_(q)) q.gone=true;
+  const yields=q=>q.row?.aisle==null && out_(q);
+  const free=(ring,x,z)=>{for (const q of set.bins.near(x,z,18)) if (!q.gone && !yields(q) && Math.hypot(q.x-x,q.z-z)<30 && collide(ring,q.ring)) return false;return true;};
+  // No rig stands on a mapped lane through the lot.
+  const lanes=(tile.vectors.roads ?? []).filter(r=>!r.bridge && !r.tunnel),onLane=(x,z)=>lanes.some(r=>x>r.box[0]-5 && x<r.box[2]+5 && z>r.box[1]-5 && z<r.box[3]+5 && comesNear(r.points,x,z,(r.width ?? 6)/2+1));
+  for (const lot of lots) {
     const t=dominantAngle(lot.outer),c=Math.cos(t),s=Math.sin(t),[u0,v0,u1,v1]=extent(lot.outer,t);
     // Which way they lean is the lot's; so is where its lattice starts.
     const lean=hashPoint(Math.round(lot.box[0]),Math.round(lot.box[1]),71)%2?1:-1,fx=-s*Math.sin(SLANT)+c*Math.cos(SLANT)*lean,fz=c*Math.sin(SLANT)+s*Math.cos(SLANT)*lean;
@@ -41,8 +50,7 @@ export function planRigs(tile,{open,set,islands}) {
         const ring=corners(p,0),inside=[...ring,[x,z]].every(([a,b])=>insidePolygon(a,b,lot) && insidePolygon(a+c*INSET,b+s*INSET,lot) && insidePolygon(a-c*INSET,b-s*INSET,lot));
         let paved=0;
         for (const f of [-.45,-.22,0,.22,.45]) for (const r of [-.3,.3]) paved+=open(x+fx*LONG*f+c*PITCH*r,z+fz*LONG*f+s*PITCH*r)?1:0;
-        const clear=!solid.some(b=>x>b.box[0]-CLEAR && x<b.box[2]+CLEAR && z>b.box[1]-CLEAR && z<b.box[3]+CLEAR);
-        if (!inside || paved<9 || !clear || !set.free(ring,x,z,18) || islands.some(i=>Math.hypot(i.x-x,i.z-z)<16 && collide(i.ring,ring))) {flush();continue;}
+        if (!inside || paved<9 || byBuilding(x,z) || [-.45,-.15,.15,.45].some(f=>onLane(x+fx*LONG*f,z+fz*LONG*f)) || !free(ring,x,z) || islands.some(i=>Math.hypot(i.x-x,i.z-z)<16 && collide(i.ring,ring))) {flush();continue;}
         // Most stand taken, day and night: a tractor and its trailer, now and then a tractor alone.
         const roll=hashPoint(x,z,72)%100;
         row.push({...p,rig:roll<68?(roll<6?2:1):0});
@@ -50,6 +58,7 @@ export function planRigs(tile,{open,set,islands}) {
       flush();
     }
   }
+  for (const p of out) {const ring=corners(p,0);for (const q of set.bins.near(p.x,p.z,18)) if (!q.gone && yields(q) && collide(ring,q.ring)) q.gone=true;}
   return out;
 }
 

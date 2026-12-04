@@ -77,7 +77,7 @@ export function createModel() {
       if (!line) import('./model-scene.js').then(m=>{
         scene=m.createModelScene(canvas,{reduced});scene.resize(w,h,dpr);scene.fov=fov;
         let last=performance.now();
-        const loop=now=>{if (!scene) return;scene.draw(Math.min(.05,(now-last)/1000));last=now;there=scene.there;requestAnimationFrame(loop);};
+        const loop=now=>{if (!scene) return;if (now-last>1000/30-4) {scene.draw(Math.min(.05,(now-last)/1000));last=now;there=scene.there;}requestAnimationFrame(loop);};
         requestAnimationFrame(loop);
       });
       addEventListener('resize',size);

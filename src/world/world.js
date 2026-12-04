@@ -7,7 +7,7 @@ import {createWaterQuery} from './water-query.js';
 import {NearDetail} from './near.js';
 import {Reveal,SOON} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
-import {blockOf,chooseWorker,etaTo,gapTo,restAfter,scoutSquares,wantedTiles,worstJob} from './scheduler.js';
+import {blockOf,chooseWorker,etaTo,gapTo,restAfter,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {roadAhead} from './road-ahead.js';
 
@@ -67,6 +67,12 @@ export class World {
     this.distance=Array.from({length:cores>7?2:1},spawn);
     // Reads ahead and builds nothing: whoever waits for what it fetches must not wait for its sums too.
     this.scoutWorker=spawn();
+    // Tile workers read photographs through it: it decodes each once, off their busy threads (data/imagery.js).
+    for (const worker of this.workers) {
+      const line=new MessageChannel();
+      worker.postMessage({type:'photos',port:line.port1},[line.port1]);
+      this.scoutWorker.postMessage({type:'photoClient',port:line.port2},[line.port2]);
+    }
     this.depth=3; // tiles one worker has in hand: two arriving while one is built
     this.homes=new Map(); // 512 m block -> the worker that holds its sources
     this.beyond=new Set();
@@ -165,9 +171,13 @@ export class World {
       for (const p of this.pending.values()) if (p.stage!=='done') soonest=Math.min(soonest,etaTo(p.tx,p.tz,player));
       if (soonest>4+this.latency*2) for (let k=Math.ceil(loads.length/2);k<loads.length;k++) loads[k]=Math.max(loads[k],most);
     }
-    // A tile that is wanted sooner takes the place of one under way far off.
-    if (open.length && loads.every(n=>n>=most)) {
-      const worst=worstJob(this.pending.values(),player,open[0].eta);
+    // A tile that is wanted sooner takes the place of one under way far off; at speed one on the way takes the place of one beside it,
+    // and the last place in each worker is kept for the way.
+    const fast=sideWait(Math.hypot(player.vx,player.vz))>0,way=fast?open.find(t=>t.way):null;
+    // A tile on the way spends most of its time waiting for sources: at speed two more of them wait beside the work in hand.
+    const wide=fast?most+2:most;
+    if (open.length && loads.every(n=>n>=(way?wide:most))) {
+      const worst=worstJob(this.pending.values(),player,(way ?? open[0]).eta,12,Boolean(way));
       if (worst) {this.cancel(worst);loads[worst.worker]--;}
     }
     for (const next of open) {
@@ -177,12 +187,12 @@ export class World {
         this.queue.push(kept);
         continue;
       }
-      const worker=chooseWorker(next.tx,next.tz,loads,this.homes,most);
+      const worker=chooseWorker(next.tx,next.tz,loads,this.homes,fast?next.way?wide:most-1:most);
       if (worker<0) continue;
       loads[worker]++;
       this.homes.set(blockOf(next.tx,next.tz),worker);
       this.pending.set(next.key,{...next,worker,at:now,stage:'sent'});
-      this.workers[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now)});
+      this.workers[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,way:next.way,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now)});
     }
     this.scout(player,now);
     // Letting go costs a little too: one tile a frame, unless they pile up.

@@ -35,7 +35,7 @@ float burnFront=uBurn.x*1.75-.12-vBurnAt.y*.55;
 float burnGap=burnN*.85+.08-burnFront;
 if (vegLeaf>.5 && burnGap<0. && burnN<.93) discard;
 float burnEdge=vegLeaf*smoothstep(.16,.0,burnGap)*step(.001,uBurn.x);`)
-      .replace('vegThrough=diffuseColor.rgb',`diffuseColor.rgb=vegLeaf>.5?mix(diffuseColor.rgb,vec3(.045,.028,.014),smoothstep(.55,.1,burnGap)*step(.001,uBurn.x)):mix(diffuseColor.rgb,vec3(.016,.0145,.0135)*(.6+.9*burnN),.94*smoothstep(0.,.5,uBurn.x*1.5-vBurnAt.y*.3+(burnN-.5)*.35));
+      .replace('vegThrough=diffuseColor.rgb',`diffuseColor.rgb=vegLeaf>.5?mix(mix(diffuseColor.rgb,vec3(.2,.12,.045)*(.7+.6*burnN),smoothstep(1.05,.5,burnGap)*step(.001,uBurn.x)),vec3(.03,.02,.012),smoothstep(.42,.06,burnGap)*step(.001,uBurn.x)):mix(diffuseColor.rgb,vec3(.016,.0145,.0135)*(.6+.9*burnN),.94*smoothstep(0.,.5,uBurn.x*1.5-vBurnAt.y*.3+(burnN-.5)*.35));
 vegThrough=diffuseColor.rgb`)
       .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(1.2,.26,.03)*(burnEdge*burnEdge*.75+(1.-vegLeaf)*smoothstep(.64,.82,burnN)*smoothstep(.2,.7,uBurn.x)*.16)*uBurn.y;');
   };
@@ -55,6 +55,7 @@ export class Felling {
     this.gone=[];            // [x,z] of felled trees: a tile that returns stays without them
     this.materials=new Map();
     this.stumps=null;
+    if (lod.prototypes?.forms && lod.group) for (const g of this.warmers()) lod.group.add(g);
   }
 
   /** The standing tree nearest a point: {cell,o,row} or null. */
@@ -141,7 +142,18 @@ export class Felling {
     return group;
   }
 
-  stump(row,radius,height) {
+  /** Hidden stand-ins of what a fall or a fire draws (stumps, a burning crown), so its programs are made before play. */
+  warmers() {
+    this.stumpMesh();
+    const form=Object.values(this.lod.prototypes.forms).find(f=>f.tiers?.[0]?.geometry && FORM_SIZE[f.name]);
+    if (!form) return [];
+    const row=new Float32Array(STRIDE);row[4]=row[5]=row[6]=1e-4;
+    const g=this.object(form,row,{burn:{value:new THREE.Vector2(0,0)}});
+    g.visible=false;
+    return [g];
+  }
+
+  stumpMesh() {
     if (!this.stumps) {
       const side=new THREE.CylinderGeometry(1,1.5,1,11,1,true).toNonIndexed(),top=new THREE.CircleGeometry(1,11).rotateX(-Math.PI/2).translate(0,.5,0).toNonIndexed();
       const join=(name,n)=>{const a=new Float32Array(side.getAttribute(name).array.length+top.getAttribute(name).array.length);a.set(side.getAttribute(name).array);a.set(top.getAttribute(name).array,side.getAttribute(name).array.length);return new THREE.BufferAttribute(a,n);};
@@ -154,6 +166,11 @@ export class Felling {
       this.lod.group.add(this.stumps);
       this.next=0;
     }
+    return this.stumps;
+  }
+
+  stump(row,radius,height) {
+    this.stumpMesh();
     const m=new THREE.Matrix4().makeScale(radius,height,radius);
     m.setPosition(row[0],row[1]+height*.5-.06,row[2]);
     this.stumps.setMatrixAt(this.next%STUMPS,m);

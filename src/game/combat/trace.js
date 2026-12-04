@@ -35,6 +35,7 @@ export function trace(world,ax,ay,az,bx,by,bz,{vehicles=[],people=[],ignore=null
       if (h>=0 && h<t) {t=h;set(c.kind ?? 'building',{collider:c});}
     }
   }
+  if (world.pieceHit) {const q={},h=world.pieceHit(ax,ay,az,bx,by,bz,t,q);if (h>=0 && h<t) {t=h;n.nx=q.nx;n.ny=q.ny;n.nz=q.nz;set(q.kind,{instance:{kind:q.kind},piece:q.piece,material:'metal'});}}
   for (const v of vehicles) {const h=vehicleHit(v,ax,ay,az,bx,by,bz,t,n);if (h>=0 && h<t) {t=h;set('vehicle',{vehicle:v});}}
   for (const p of people) {
     const h=personHit(p,ax,ay,az,bx,by,bz,t);

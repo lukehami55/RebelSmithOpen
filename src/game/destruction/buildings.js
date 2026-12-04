@@ -2,7 +2,7 @@
 // down with what they carried, porches and canopies on their posts, charring, and drums that topple. The sums are done
 // a slice a frame (ctx.jobs), in the order the blows came.
 import {inRing,keyOf,lift,merge,ringArea,ringGap,holeSolids} from '../../world/destruction.js';
-import {panels} from './panels.js';
+import {panels,panelsIn} from './panels.js';
 import {CORE as BACKS} from './stuff.js';
 import {makeCells,hit as hitCells,settle,standing} from './cells.js';
 import {interiorOf,rimsOf,isTank,THICK} from './interior.js';
@@ -11,6 +11,8 @@ import {hashPoint,rng} from '../../core/rng.js';
 import {clamp} from '../core/math.js';
 import {blastFalloff} from '../combat/weapon.js';
 
+// Share of a shaft's round that may be lost at one height before it buckles.
+const SECTION={metal:.36,wood:.3,brick:.45,glass:.4,concrete:.52};
 const TOUGH={wood:.85,metal:.8,brick:1.25,glass:1.3,concrete:1.7},CUT={wood:1.25,metal:1.15,brick:1,glass:1.1,concrete:.85};
 export const CHIP={wood:[.4,.34,.26],brick:[.3,.15,.11],concrete:[.36,.35,.33],metal:[.4,.4,.4],glass:[.33,.33,.34]};
 const HOLES=80,SHELL=/^bldg(Wall|Roof|Facade|Trim)$/;
@@ -80,7 +82,18 @@ export function createBuildings(ctx) {
   /** Break open a wall or roof at a point. Returns true when it will. */
   function open(b,x,y,z,nx,ny,nz,size,{seed=hashPoint(x,z,Math.round(y*4)),quiet=false,push=3}={}) {
     if (b.gone || holes>=HOLES) return false;
-    for (const h of b.holes) if (Math.hypot(h.x-x,h.y-y,h.z-z)<Math.max(h.rx,size)*.7) return false;
+    const taken=(px,py,pz)=>b.holes.some(h=>Math.hypot(h.x-px,h.y-py,h.z-pz)<Math.max(h.rx,size)*.7);
+    if (taken(x,y,z)) {
+      // A shaft struck where it is already open loses the plate beside the hole: the wound goes round it.
+      const r0=Math.hypot(x-b.x,z-b.z),a0=Math.atan2(z-b.z,x-b.x),step=size*(CUT[b.material] ?? 1)*1.45/Math.max(.8,r0);
+      let found=null;
+      if (b.round && r0>.6) for (let k=1;k<=Math.ceil(Math.PI/step) && !found;k++) for (const sign of [1,-1]) {
+        const a=a0+sign*k*step,px=b.x+Math.cos(a)*r0,pz=b.z+Math.sin(a)*r0;
+        if (!taken(px,y,pz)) {found={x:px,z:pz,nx:Math.cos(a),nz:Math.sin(a)};break;}
+      }
+      if (!found) return false;
+      ({x,z,nx,nz}=found);ny=0;
+    }
     const wide=size*(CUT[b.material] ?? 1),flat=Math.abs(ny)>.6,rx=wide,ry=flat?wide:wide*.86,th=THICK[b.round?'tank':b.material] ?? .2;
     // Never below the floor line: a hole at the foot of a wall would open the ground.
     if (!flat && !b.round) y=Math.max(y,b.base+ry*.72);
@@ -90,7 +103,7 @@ export function createBuildings(ctx) {
     b.holes.push({x,y,z,nx,ny,nz,rx,ry,seed});
     b.cuts.push(hole.solids);
     markOpen(b);
-    ctx.jobs.push(cutting(b,hole,{quiet,push}));
+    ctx.jobs.push(ctx.named?.('cut',cutting(b,hole,{quiet,push})) ?? cutting(b,hole,{quiet,push}));
     effects.decals.clear((px,py,pz)=>Math.hypot(px-x,py-y,pz-z)<Math.max(rx,ry)*.95);
     if (!quiet) {
       effects.masonry(x,y,z,nx,ny,nz,size,b.material,(CHIP[b.material] ?? CHIP.concrete),Math.round((6+size*5)*detail));
@@ -111,17 +124,17 @@ export function createBuildings(ctx) {
     const rims=rimsOf(cut.rims,b.round?'metal':b.material,R,{tank:b.round}).piece();
     if (rims.count && b.inner) b.inner.append(rims);
     if (!quiet) {
-      fling(b,hole,[...cut.fallen,...cut.inner],hole.n,push);
+      yield* fling(b,hole,[...cut.fallen,...cut.inner],hole.n,push);
       ctx.release(hole.x,hole.y,hole.z,Math.max(hole.rx,hole.ry));
     }
     dirty();
   }
   const tonesOf=b=>({wall:(b.colours?.wall ?? [.45,.43,.4]).map(v=>v*.8),roof:(b.colours?.roof ?? [.16,.15,.15]).map(v=>v*.9)});
   /** The bits cut from a hole fall out of it and lie at its foot. */
-  function fling(b,hole,pieces,[nx,ny,nz],push) {
+  function* fling(b,hole,pieces,[nx,ny,nz],push) {
     if (!pieces.length) return;
-    const clusters=panels(byMaterial(pieces),{cell:b.material==='brick' || b.material==='concrete'?.55:.8,seed:pieces.length,limit:2600}),ground=fall.groundCache(b.base),flat=Math.abs(ny)>.6,span=Math.max(hole.rx,hole.ry);
-    wreck.add(clusters,{materialFor,ruin,ground,random:R,parent:groupOf(b.tile.key),core:BACKS[b.round?'metal':b.material] ?? BACKS.concrete,stuff:b.round?'metal':b.material,tones:tonesOf(b),extra:b.round?0:Math.round((5+span*9)*detail),
+    const clusters=yield* panelsIn(byMaterial(pieces),{cell:b.material==='brick' || b.material==='concrete'?.55:.8,seed:pieces.length,limit:2600}),ground=fall.groundCache(b.base),flat=Math.abs(ny)>.6,span=Math.max(hole.rx,hole.ry);
+    yield* wreck.addIn(clusters,{materialFor,ruin,ground,random:R,parent:groupOf(b.tile.key),core:BACKS[b.round?'metal':b.material] ?? BACKS.concrete,stuff:b.round?'metal':b.material,tones:tonesOf(b),extra:b.round?0:Math.round((5+span*9)*detail),
       where:k=>{const a=k()*6.283,d=Math.sqrt(k())*.9;return [0,1,2].map(i=>[hole.x,hole.y,hole.z][i]+hole.u[i]*Math.cos(a)*hole.rx*d+hole.v[i]*Math.sin(a)*hole.ry*d-hole.n[i]*k()*.3);},
       move(c,k) {
         const drop=Math.sqrt(Math.max(.1,(c.c[1]-b.base)*.2)),out=flat?0:.35+push*drop*.28*(.25+k()),back=!flat && k()<.22?-1:1,a=k()*6.283,s=flat?k()*span*1.1:k()*.8,x=c.c[0]+nx*out*back+Math.cos(a)*s,z=c.c[2]+nz*out*back+Math.sin(a)*s;
@@ -181,6 +194,15 @@ export function createBuildings(ctx) {
         const waves=settle(S,hitCells(S,x,y,z,radius,power,blastFalloff));
         if (waves.length) {fall.bays(b,waves,{x,y,z,weapon,push});if (!standing(S)) return true;}
       } else if (b.hp<=0) {fall.drum(b,{x,y,z,weapon,push});return true;}
+      else if (b.round && direct && size) { // a shaft goes when enough of its round is gone at one height: steel first, concrete last
+        const band=b.holes.filter(h=>Math.abs(h.y-y)<1.4+h.ry*.6 && h.y<b.base+b.height*.8),round=h=>2*Math.PI*Math.max(.8,Math.hypot(h.x-b.x,h.z-b.z));
+        const lost=band.reduce((s,h)=>s+2*h.rx/round(h),0);
+        if (band.length>1 && lost>=(SECTION[b.material] ?? .45)) {
+          const mx=band.reduce((s,h)=>s+h.x,0)/band.length,mz=band.reduce((s,h)=>s+h.z,0)/band.length;
+          fall.drum(b,{x:mx,y,z:mz,weapon,push,toward:true});
+          return true;
+        }
+      }
     }
     if (weapon!=='car' && weapon!=='bullet' && weapon!=='fire' && b.hp<b.full*.62 && (b.burning ?? 0)<3 && R()<.8) {
       const h=b.holes[b.holes.length-1];

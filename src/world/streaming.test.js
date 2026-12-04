@@ -196,3 +196,22 @@ test('a resting service holds its line, lets go whoever can ask elsewhere, and i
   queue.done({host:'x.org'});
   assert.deepEqual(sent,['waits','waits too']);
 });
+
+test('at freeway speed the way ahead comes before the country beside it, and nothing passed is asked for',()=>{
+  const car={x:128,z:128,vx:40,vz:0},{list}=wantedTiles(car,640,8),at=key=>list.findIndex(t=>t.key===key);
+  const way=list.filter(t=>t.way),side=list.filter(t=>!t.way);
+  assert.ok(way.length && side.length);
+  assert.ok(at('5,0')<at('1,2'),'a way tile far ahead before a side tile near by');
+  assert.equal(at('-3,0'),-1,'behind');
+  assert.ok(at('-1,0')>=0,'the tile just left');
+  // On foot nothing is put off for being beside the way.
+  const walk=wantedTiles({x:128,z:128,vx:1.5,vz:0},640,8).list;
+  assert.ok(walk.findIndex(t=>t.key==='0,1')<walk.findIndex(t=>t.key==='3,0'));
+});
+
+test('a job beside the way gives its place to one on it at speed, never one being built',()=>{
+  const car={x:128,z:128,vx:40,vz:0};
+  const jobs=[{key:'1,2',tx:1,tz:2,stage:'fetch',worker:0,way:false},{key:'2,-2',tx:2,tz:-2,stage:'build',worker:1,way:false},{key:'3,0',tx:3,tz:0,stage:'fetch',worker:1,way:true}];
+  assert.equal(worstJob(jobs,car,30,12,true).key,'1,2');
+  assert.equal(worstJob(jobs.slice(1),car,30,12,true),null);
+});

@@ -14,7 +14,8 @@ export function createTopple(ctx) {
     if (b.gone || b.toppling) return;
     b.toppling=true;b.gone=true;
     const tile=b.tile,R0=Math.sqrt(b.area/Math.PI),own=belongings(tile,b.id),pieces=[];
-    for (const {packet,triangles} of own.packets) if (!packet.patch && (!packet.fade || triangles.length<6000)) {pieces.push(lift(packet,triangles));ledger.triangles(tile,packet,triangles);ctx.erase(tile,packet,triangles);}
+    // All of it goes over; close detail too large to carry along is let go (it would stand in the air).
+    for (const {packet,triangles} of own.packets) if (!packet.patch) {if (!packet.fade || triangles.length<6000) pieces.push(lift(packet,triangles));ledger.triangles(tile,packet,triangles);ctx.erase(tile,packet,triangles);}
     pieces.push(...shells.strip(tile,b.id));
     for (const c of new Set([...b.colliders,...own.colliders])) {c.gone=true;ledger.collider(tile,c);}
     ledger.building(tile,b.id,{ring:b.ring});
@@ -39,7 +40,7 @@ export function createTopple(ctx) {
       group.add(mesh);
     }
     ctx.groupOf(tile.key).add(group);
-    const top=b.roof-g,t={b,group,pivot,dx,dz,angle:0,rate:.04,height:top,R0,limit:Math.PI/2-Math.atan2(R0*.6,top),water:b.kind==='water_tower'?b.level ?? b.roof-2:null,tile};
+    const top=b.roof-g,tank=b.kind==='water_tower'?Math.max(top*.45,top-R0*1.6):0,t={b,group,pivot,dx,dz,angle:0,rate:.04,height:top,R0,limit:Math.PI/2-Math.atan2(R0*.6,top),water:b.kind==='water_tower'?b.level ?? b.roof-2:null,tile,tank,dent:Math.min(R0*.5,7)};
     list.push(t);
     events.emit('crash',{speed:9,x:pivot.x,y:g+2,z:pivot.z,kind:'pole'});
     effects.dust(pivot.x,g+.5,pivot.z,2.5,'concrete',10);
@@ -59,9 +60,13 @@ export function createTopple(ctx) {
       for (let v=0;v<p.count;v++) {
         const o=v*S;
         V.set(p.data[o]-pivot.x,p.data[o+1]-pivot.y,p.data[o+2]-pivot.z).applyMatrix4(m);
-        const gy=ground(V.x,V.z),over=V.y-gy;
-        // Bent where it met the ground: the low side flattened, wrinkled, and nothing under the land.
-        if (over<1.6) {const w=Math.sin(V.x*2.1+V.z*1.3)*.5+Math.sin(V.x*.7-V.z*2.3)*.5;V.y=gy+.05+Math.max(0,over)*.45+Math.abs(w)*.12;}
+        const gy=ground(V.x,V.z),over=V.y-gy,w=Math.sin(V.x*2.1+V.z*1.3)*.5+Math.sin(V.x*.7-V.z*2.3)*.5;
+        // Bent where it met the ground: the low side flattened, wrinkled, and nothing under the land. A tank full of
+        // water is heavy and thin: its belly folds flat a long way up and spreads, creased.
+        if (t.tank && p.data[o+1]-pivot.y>t.tank && over<t.dent) {
+          const q=1-Math.max(0,over)/t.dent,ax=V.x-pivot.x,az=V.z-pivot.z,side=-ax*t.dz+az*t.dx,s=Math.sign(side)*q*q*t.dent*.22;
+          V.x+=-t.dz*s;V.z+=t.dx*s;V.y=gy+.06+Math.max(0,over)*(.3+.2*(1-q))+Math.abs(w)*.3*q;
+        } else if (over<1.6) V.y=gy+.05+Math.max(0,over)*.45+Math.abs(w)*.12;
         p.data[o]=V.x;p.data[o+1]=V.y;p.data[o+2]=V.z;
         if (hasN) {N.set(p.data[o+3],p.data[o+4],p.data[o+5]);const l=N.length();N.applyMatrix3(nm).normalize().multiplyScalar(l);p.data[o+3]=N.x;p.data[o+4]=N.y;p.data[o+5]=N.z;}
         box.expandByPoint(V);

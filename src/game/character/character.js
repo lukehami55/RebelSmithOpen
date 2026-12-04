@@ -231,7 +231,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
   /** At the wheel of a car whose model has a cabin: the seat from its eye point (the wheel .4 m ahead, .235 below). */
   function drive(model,{steer=0,time=0}={}) {
     const e=model.eye,wy=e.y-.235,wz=e.z+.4;
-    carSeat.hip=[e.x,e.y-.64,e.z-.24];carSeat.feet=e.y-.97;
+    carSeat.hip=[e.x,e.y-.76,e.z-.22];carSeat.feet=e.y-1.05;
     carSeat.hands[0]=[e.x+.17,wy+.03,wz-.03];carSeat.hands[1]=[e.x-.17,wy+.03,wz-.03];
     const g=model.group;
     Object.assign(carPose,{x:g.position.x,y:g.position.y,z:g.position.z,qx:g.quaternion.x,qy:g.quaternion.y,qz:g.quaternion.z,qw:g.quaternion.w});

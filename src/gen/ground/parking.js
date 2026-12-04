@@ -18,7 +18,8 @@ export function planParking(tile,network,blocked,paved) {
     x<=q.box[2] && z<=q.box[3] && insidePolygon(x,z,q)):paved;
   const plan=planLots(tile,network,blocked,passengerPaving);
   // Rig rows where the lot serves trucks (lots/trucks.js), clear of the car rows already planned.
-  plan.stalls.push(...planRigs(tile,plan));
+  const rigs=planRigs(tile,plan);
+  plan.stalls=[...plan.stalls.filter(p=>!p.gone),...rigs];
   const kinds=new Map((tile.buildingPlan?.buildings ?? []).map(b=>[b.id,b]));
   const doors=(tile.buildingPlan?.frontage ?? []).filter(f=>f.door && SHOP.test(f.kind)).map(f=>{
     const area=kinds.get(f.id)?.f?.area ?? 500;

@@ -7,7 +7,7 @@ import {regularize,extentOf} from './regularize.js';
 import {decomposeSkew} from './skew.js';
 import {classify,massing,FAMILY} from './classify.js';
 import {createContext,lotSides} from './context.js';
-import {districtStyle,roofSample,MODELS} from './style.js';
+import {districtStyle,roofSample,MODELS,luminance} from './style.js';
 import {finishOf} from './finishes.js';
 import {designHouse,designTownhouse,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
@@ -26,7 +26,9 @@ import {apronOf} from './frontwalk.js';
 import {massParts} from './masses.js';
 import {markStorage,mobileStyle,overWater} from './special.js';
 import {planSkyways} from './skyways.js';
-import {tradeOf,TRADE_KINDS} from './trades.js';
+import {tradeOf,TRADE_KINDS,plainParts} from './trades.js';
+import {fixedOf} from '../../core/fixed.js';
+import {ROOFS} from './palette.js';
 
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
@@ -85,7 +87,7 @@ function features(b,ctx,shape,tile) {
   const f={id:b.id,area:b.area,...m,verts:b.outer.length,height:b.height,levels:Math.round(b.levels || 0),kind:b.kind,part:b.part,
     round:round(b),zone,near:{count,medianArea,bigger,gap,touching},lonely:ctx.nearBuildings(x,z,60).size<9 && !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-x,q.z-z)<80),
     lot:{parking:0,aisles:aisles.length},road:{cls:main?.road.cls==='service'?main.road.service || 'service':main?.road.cls ?? '',dist:main?.d ?? 99},
-    alley:roads.some(r=>r.road.service==='alley' && r.d<30),dense:count>=7 && medianArea<165,region:tile.region,x,z,seed:hashString(String(b.id))};
+    alley:roads.some(r=>r.road.service==='alley' && r.d<30),dense:count>=7 && medianArea<165,region:tile.region,x,z,fix:fixedOf(x,z,tile.origin),seed:hashString(String(b.id))};
   let perimeter=0;
   for (let i=0;i<24;i++) {
     const a=i/24*Math.PI*2,rx=x+Math.cos(a)*((b.box[2]-b.box[0])/2+9),rz=z+Math.sin(a)*((b.box[3]-b.box[1])/2+9);
@@ -183,7 +185,7 @@ export function planBuildings(tile) {
   readFaces(records,ctx,tile);
   typicalHeights(records);
   for (const r of records) {
-    r.f.rowStoreys=rng(hashPoint(Math.floor(r.f.x/60),Math.floor(r.f.z/60),5))()<.3?3:2;
+    r.f.rowStoreys=rng(hashPoint(Math.floor(r.f.fix[0]/60),Math.floor(r.f.fix[1]/60),5))()<.3?3:2;
     r.kind=classify(r.f);
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
@@ -276,6 +278,23 @@ function markMobileHomes(records) {
   }
 }
 
+// A low wing at the back whose roof reads white over a darker main roof is a sunroom (a three- or four-season porch): glass walls
+// over a knee wall and a white panel roof. Evidence only: the picture of that piece's own roof.
+function sunrooms(p,tile) {
+  const d=p.design;
+  if (!d || !p.seen || !p.owned) return;
+  const rear=(d.front+2)%4,main=luminance(p.seen);
+  d.solids=d.solids.map((s,i)=>{
+    if (i===0 || !s.walls || s.decor || s.porch || s.rot || !(s.low || s.storeys<=1) || s.side!==rear) return s;
+    const [u0,v0,u1,v1]=s.rect,a=(u1-u0)*(v1-v0);
+    if (a<7 || a>48) return s;
+    const ring=[[u0,v0],[u1,v0],[u1,v1],[u0,v1]].map(q=>p.reg.frame.world(q[0],q[1]));
+    const box=[Math.min(...ring.map(q=>q[0])),Math.min(...ring.map(q=>q[1])),Math.max(...ring.map(q=>q[0])),Math.max(...ring.map(q=>q[1]))];
+    const tone=roofSample(tile,ring,(x,z)=>inside(x,z,ring) && edgeDistance(x,z,ring)>.35,box);
+    if (!tone || luminance(tone)<.2 || luminance(tone)<main*2.5 || Math.max(...tone)-Math.min(...tone)>.12) return s;
+    return {...s,sun:true,roofColour:ROOFS.membrane[0]};
+  });
+}
 /** A home on the shore of open water (not a pool or a ditch): within 70 m of a lake or river big enough to see across. */
 function shoreOf(f,water=[]) {
   for (const w of water) {
@@ -285,14 +304,15 @@ function shoreOf(f,water=[]) {
   }
   return false;
 }
-/** When it was built: the census says for its neighbourhood; a house far larger than the houses around it replaced one of theirs. */
-export function builtOf(f,housing,ctx=null) {
+/** When it was built: the census says for its neighbourhood; a house far larger than the houses around it replaced one of theirs.
+ * Lake lots were sold large and built large from the start: on a shore only twice the street's usual house says so. */
+export function builtOf(f,housing,ctx=null,shore=false) {
   const g=housing?.at(f.x,f.z);
   if (!g) return null;
   // The street's usual house, over 90 m: two or three neighbours are too few, a second rebuild among them would hide the first.
   const around=ctx?[...ctx.nearBuildings(f.x,f.z,90)].filter(b=>b.area>60 && b.area<600 && Math.hypot((b.box[0]+b.box[2])/2-f.x,(b.box[1]+b.box[3])/2-f.z)<90).map(b=>b.area).sort((a,b)=>a-b):[];
   const usual=around.length>=6?around[around.length>>1]:f.near.medianArea;
-  const replaced=f.area>300 && usual>60 && f.area>usual*1.55;
+  const replaced=f.area>300 && usual>60 && f.area>usual*(shore?2.1:1.55);
   return {year:replaced?Math.max(g.year+25,2004):g.year,state:g.state,replaced};
 }
 function eraOf(f,built) {
@@ -300,7 +320,7 @@ function eraOf(f,built) {
   const m=f.near.medianArea || f.area;
   if (f.dense && m<150) return 'old';
   if (m>210) return 'new';
-  return m<165?'mid':hashString(Math.floor(f.x/240)+','+Math.floor(f.z/240))%2?'mid':'new';
+  return m<165?'mid':hashString(Math.floor(f.fix[0]/240)+','+Math.floor(f.fix[1]/240))%2?'mid':'new';
 }
 const sizeClass=a=>a<130?0:a<180?1:a<240?2:3;
 
@@ -322,7 +342,7 @@ function planOne(r,tile,ctx,records,owned) {
   const obs=mainEave(streetGrade(r.obs,reg,side,tile,kind),f,kind);
   if (obs!==r.obs) f.seen={...f.seen,eave:obs.eave,ridge:obs.ridge};
   const lift=floorLift(isSlab(tile.region) && kind!=='rowhouse');
-  const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),built=builtOf(f,tile.housing,ctx),era=eraOf(f,built),district=districtStyle(f.x,f.z,tile.region,era,sizeClass(f.area),built);
+  const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),built=builtOf(f,tile.housing,ctx,shore),era=eraOf(f,built),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
   const mine=owned.has(key(b));
   const seen=mine?roofSample(tile,reg.ring,(x,z)=>inside(x,z,reg.ring) && edgeDistance(x,z,reg.ring)>.5,b.box):null;
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
@@ -342,7 +362,7 @@ function planOne(r,tile,ctx,records,owned) {
   p.flat=kind==='house' && (obs?.good?obs.flat && (district.group==='desert' || district.group==='california' || b.area>150 || f.dense):random()<district.flat);
   // A roof on posts is a fuel canopy where a station is recorded, or where nothing is recorded and it has the shape of one.
   p.fuel=kind==='canopy' && !r.slips && b.kind!=='carport' && (p.biz?.fuel || !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-f.x,q.z-f.z)<70) && b.area>110 && f.wid>8 && f.near.gap>2.5 && f.len/f.wid<4 && Boolean(f.zone.commercial || f.zone.retail || f.lot.parking>.1));
-  p.shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water);
+  p.shore=shore;
   Object.assign(p,finishOf(p));
   if (p.brand) brandFinish(p);
   if (['house','mobilehome','rowhouse','townhouse','tripledecker'].includes(kind)) {
@@ -360,6 +380,7 @@ function planOne(r,tile,ctx,records,owned) {
     } else if (kind==='tripledecker') {
       if (obs?.good && !obs.flat) p.design=designHouse({...o,old:true,noGarage:true,massing:{...mass,mapped:0}});
     } else if (!p.flat) p.design=designHouse(o);
+    if (kind==='house' && p.design) sunrooms(p,tile);
     if (kind==='house' && !p.design) ringEntry(p,random);
     else if ((kind==='rowhouse' || kind==='tripledecker') && !p.design) {
       // Door at one end of the street wall, as residential.js builds it.
@@ -371,7 +392,7 @@ function planOne(r,tile,ctx,records,owned) {
   p.door=doorOf(p);p.garage=garageOf(p);
   p.number=addressOf(p,tile);
   p.driveThrough=driveSide(p);
-  if (TRADE_KINDS.has(kind) && !p.parts) p.trade=tradeOf(p);
+  if (TRADE_KINDS.has(kind) && (!p.parts || plainParts(p))) {p.trade=tradeOf(p);if (p.trade && p.parts) p.parts=null;}
   return p;
 }
 
