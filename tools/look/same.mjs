@@ -34,11 +34,12 @@ function decisions(radius) {
     say.water=hash([JSON.stringify(m.waterBodies ?? null,(k,v)=>typeof v==='number'?Math.round(v*5)/5:ArrayBuffer.isView(v)?hash([Array.from(v,q=>Math.round(q*5)).join(' ')]):v) ?? '']);
     say.trees=hash(t.instances.filter(p=>p.kind.startsWith('veg:')).flatMap(p=>Array.from({length:p.count},(_,k)=>p.kind+spot(p.data[k*12],p.data[k*12+2]))).sort());
     say.pieces=hash(t.instances.filter(p=>!p.kind.startsWith('veg:')).flatMap(p=>Array.from({length:p.count},(_,k)=>p.kind+spot(p.data[k*12],p.data[k*12+2]))).sort());
-    say.ground=hash(t.packets.map(p=>`${p.material} ${p.index.length}`).sort());
+    // Close detail is at rest (no arrays) until the player is near it: when it opens is no decision.
+    say.ground=hash(t.packets.filter(p=>!p.fade).map(p=>`${p.material} ${p.index.length}`).sort());
     say.cover=hash([String(t.cover?.data?.reduce?.((a,b,i)=>(a+b*(i%251))%1e9,0))]);
     const kinds={};
     for (const p of t.instances) kinds[p.kind]=hash(Array.from({length:p.count},(_,k)=>Array.from(p.data.subarray(k*12,k*12+8),at).join(' ')).sort());
-    for (const p of t.packets) kinds[`mesh ${p.material}`]=`${p.index.length}`;
+    for (const p of t.packets) if (!p.fade) kinds[`mesh ${p.material}`]=(kinds[`mesh ${p.material}`] ?? '')+' '+p.index.length;
     out[t.key]={say,kinds,counts:{lanes:(m.lanes ?? []).length,buildings:t.colliders.filter(c=>c.kind==='building').length,trees:t.instances.filter(p=>p.kind.startsWith('veg:')).reduce((a,p)=>a+p.count,0)},
       from:m.sources ?? {ground:m.dem,photos:'?',points:m.timing?.lidarError?`failed: ${m.timing.lidarError}`:'?',lacks:(m.errors ?? []).join('; ')}};
   }
@@ -76,7 +77,7 @@ function compare(list) {
     for (const s of what) subjects[s]=(subjects[s] ?? 0)+1;
     const why=Object.keys(held[0].from).filter(s=>new Set(held.map(h=>h.from[s])).size>1).map(s=>`${s}: ${held.map(h=>h.from[s] || 'all').join(' | ')}`);
     const kinds=[...new Set(held.flatMap(h=>Object.keys(h.kinds)))].filter(k=>new Set(held.map(h=>h.kinds[k])).size>1);
-    if (what.length) differ.push({key,what,kinds,why:why.join('; ') || 'same sources',counts:held.map(h=>h.counts)});
+    if (what.length) differ.push({key,what,kinds,values:Object.fromEntries(kinds.slice(0,12).map(k=>[k,held.map(h=>String(h.kinds[k]).slice(0,300))])),why:why.join('; ') || 'same sources',counts:held.map(h=>h.counts)});
   }
   return {tiles:keys.length,same:keys.length-differ.length,missing,subjects,differ};
 }
