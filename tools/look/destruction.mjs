@@ -128,6 +128,7 @@ try {
     const l=await last(),broken=l.chain.filter(c=>!c.blocked),blocked=l.chain.filter(c=>c.blocked),beyond=broken.filter(c=>c.need>l.from*1.75),dts=(await frames).sort((a,b)=>b-a),worst=dts[0];
     if (beyond.length) grewMid=true;
     slowest=Math.max(slowest,worst);
+    console.log(`     on the ground: slid ${(l.slid ?? 0).toFixed(0)} m, broke ${broken.filter(c=>c.mode==='roll').length}; in the air broke ${broken.filter(c=>c.mode!=='roll').length}`);
     console.log(`throw ${k}: ${round(l.from)} -> ${round(l.to)} m, ${l.total.toFixed(1)} m in ${l.time.toFixed(1)} s, ${broken.length} broken, ${beyond.length} too big at launch, end ${l.end || 'stopped'}, worst frames ${dts.slice(0,3).map(v=>v.toFixed(0)).join('/')} ms`);
     console.log('    ',broken.slice(0,12).map(c=>`${c.kind}(${round(c.need)}${c.need>l.from*1.75?'*':''})`).join(' '),blocked.length?'| stopped by '+blocked.slice(0,3).map(c=>`${c.kind}(${round(c.need)})`).join(' '):'');
     {const g=await page.evaluate(()=>window.sight),ok=await page.evaluate(()=>window.sandbox.stage.world.radius*.9),by=i=>g.map(r=>r[i]).sort((a,b)=>a-b),q=(l,k)=>l.length?l[Math.min(l.length-1,Math.floor(l.length*k))]:0;

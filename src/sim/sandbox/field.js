@@ -278,6 +278,8 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
         // It goes over as fast as the disc pushes, so that nothing is passed through while it still stands.
         const t=e.type==='tree' && destruct.trees.at(e.x,e.z);
         if (t) t.rate=Math.max(t.rate,Math.min(11,speed*1.5/Math.max(2,Math.min(t.height,disc.radius*2+1.5))));
+        // One the disc is far larger than is not pushed over but flattened, there and then: nothing still stands inside it.
+        if (t && disc.width>t.height*.6) {t.angle=Math.max(t.angle,t.rest*.92);t.rate=Math.max(t.rate,4);}
         // A body with nothing of its own drawn in it is gone all the same.
         if (!c.gone && e.type!=='part') c.gone=true;
       }

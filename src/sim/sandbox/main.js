@@ -207,7 +207,7 @@ function receive(data) {
   note('shot',{x:Math.round(s.x),z:Math.round(s.z),n:throws});
   tee.x=s.x;tee.z=s.z;tee.y=s.y;
   from=disc.diameter;fromWidth=disc.width;
-  chain.length=0;bumped=-1;
+  chain.length=0;bumped=-1;slid=0;
   hud.keys(false);hud.say('');
   play.place(s.x,foot+disc.radius+(base.ground?0:releaseOf(disc.diameter,l.release-base.radius,base.id)),s.z);
   discView.trail.clear();
@@ -406,7 +406,7 @@ function clockFor(s) {
   }
   return 1;
 }
-let rustled=0,jam={x:0,y:0,z:0,t:0};
+let rustled=0,slid=0,jam={x:0,y:0,z:0,t:0};
 function track(s) {
   // Worked into a corner, it gives up.
   if (s.time<jam.t) {jam.t=0;rustled=0;}
@@ -423,6 +423,7 @@ function track(s) {
     }
   }
   discView.trail.add(s.x,s.y,s.z,s.vx,s.vz,disc.width);
+  if (s.mode==='roll') slid+=Math.hypot(s.x-s.px,s.z-s.pz); // along the ground
   reach=Math.max(reach,Math.hypot(s.x-tee.x,s.z-tee.z));
   return false;
 }
@@ -433,7 +434,7 @@ function broke(e,dx,dz) {
   const k=kept*disc.pace/was;
   s.spin*=size/disc.grown*k;
   s.vx*=k;s.vy*=k;s.vz*=k;
-  if (!still) chain.push({kind:e.kind ?? e.type,type:e.type,need:e.need,matter:e.matter,width:disc.diameter,from,e});
+  if (!still) chain.push({kind:e.kind ?? e.type,type:e.type,need:e.need,matter:e.matter,width:disc.diameter,from,mode:s.mode,e});
   const tall=e.tall ?? 1,y=Math.min(e.y1,Math.max(e.y0,s.y));
   discView.broke({x:e.x,y,z:e.z,q,gain,matter:e.matter,tall,vx:s.vx,vz:s.vz});
   sound.broke(e.matter,q,gain,scaleOf(disc.diameter),e.x,e.y0,e.z);
@@ -473,7 +474,7 @@ function stopped() {
   fall=null;hold=1;held=0;top=1;seer=null;course=[];
   stage.world.also=[];
   become('rest');
-  log.push({from,to:disc.diameter,chain:chain.slice(),end:s.end,total:Math.hypot(s.x-tee.x,s.z-tee.z),time:s.time,tee:{...tee},rest:{x:s.x,z:s.z}});
+  log.push({from,to:disc.diameter,slid,chain:chain.slice(),end:s.end,total:Math.hypot(s.x-tee.x,s.z-tee.z),time:s.time,tee:{...tee},rest:{x:s.x,z:s.z}});
   if (log.length>60) log.shift();
   // Wherever it stops is where the next one is from: only water, or a lie where nothing gives, moves it, and only to the nearest open ground.
   if (s.end==='water' || s.end==='lost') {
