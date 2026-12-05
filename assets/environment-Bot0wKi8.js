@@ -1,0 +1,1 @@
+import{l as e,V as o}from"./settings-C-TFM9BK.js";const a={uNight:{value:0},uSun:{value:new o(.5,.7,.5).normalize()},uSunColor:{value:new e(1,.95,.86)},uTime:{value:0},beams:[],glows:[]};export{a as e};
