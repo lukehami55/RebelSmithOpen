@@ -15,6 +15,7 @@ import {toGeo} from '../../data/geography.js';
 import {bestHeading} from './heading.js';
 import {START,formOf,gainOf,grown,keptOf,limitOf,releaseOf,scaleOf,shape,widthText} from './size.js';
 import {TILE} from '../../world/world.js';
+import {gapTo} from '../../world/scheduler.js';
 
 const params=new URLSearchParams(location.search),base=params.has('projectile')?projectileFrom(params.get('projectile')):PROJECTILES.frisbee,form=formOf(base.id),settings=loadSettings(params),tier=TIERS[settings.quality];
 const canvas=document.getElementById('scene'),keep=createKeep(base.id);
@@ -32,7 +33,7 @@ const SAMPLES={
 // How the world is built ahead of a long one (tools/look/destruction.mjs --load compares them): land: where it comes down and
 // runs on, foreseen at the throw; send: those tiles go to the card before it gets there; aim: along the line while it is aimed;
 // grass: a grown one's eye, crossing the blades too fast to see them, leaves them resting.
-const LOAD=new Set((params.get('load') ?? 'land,send,aim,grass').split(','));
+const LOAD=new Set((params.get('load') ?? 'land,send,aim,grass,lift').split(','));
 const WORD=base.ground?'shot':'throw',ACT=base.ground?'Take your shot':'Throw';
 
 // setup: choosing a place; loading: it is being built; ready: waiting for a throw; moving: the disc is; rest: it stopped
@@ -72,7 +73,7 @@ async function build() {
     water(x,z) {const w=arena.env.water(x,z);return w && w.depth>disc.radius*1.3?w:null;},
     leaves:()=>disc.width<.7 && field.dense>.25});
   discView=createDiscView(made.scene,disc);
-  camera=createCamera(made.camera,view,(x,y,z)=>field.leafy(x,y,z),disc);
+  camera=createCamera(made.camera,view,(x,y,z)=>field.leafy(x,y,z),disc,above);
   stage=made;
   rehearsed=()=>rehearse({stage,destruct,discView,ring:disc.width});
 }
@@ -287,6 +288,28 @@ function built(x,z,r) {
     if (!w.tiles.has(key) && (w.failed.get(key)?.count ?? 0)<=3) return false;
   }
   return true;
+}
+/** Ground not shown yet within this share of the radius is seen from nearer than a player ever sees it. */
+const ROUGH=.9;
+function roughAt(x,z,dx,dz) {
+  const w=stage.world,far=w.radius*ROUGH;
+  let most=0;
+  for (let tz=Math.floor((z-far)/TILE);tz<=Math.floor((z+far)/TILE);tz++) for (let tx=Math.floor((x-far)/TILE);tx<=Math.floor((x+far)/TILE);tx++) {
+    const key=`${tx},${tz}`;
+    if (w.tiles.get(key)?.shown || (w.failed.get(key)?.count ?? 0)>3) continue;
+    // What lies behind the eye is not seen.
+    if (((tx+.5)*TILE-x)*dx+((tz+.5)*TILE-z)*dz<-TILE*.75) continue;
+    const gap=gapTo(x,z,tx,tz);
+    if (gap<far) most=Math.max(most,Math.sqrt(far*far-gap*gap));
+  }
+  return most;
+}
+/** In a grown one's flight: how high over the ground the eye at x,z must be for what is not made yet to lie as far off as a
+ * player ever sees it, there and where it will be shortly. */
+function above(x,z,dx,dz) {
+  if (state!=='moving' || disc.warp<1.5 || !LOAD.has('lift')) return 0;
+  const s=play.state,k=disc.warp*hold*.8;
+  return Math.max(roughAt(x,z,dx,dz),roughAt(x+s.vx*k,z+s.vz*k,dx,dz));
 }
 /** Is it about to reach ground that is not made yet? Then its clock slows until it is. */
 function early(s) {

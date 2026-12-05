@@ -8,10 +8,11 @@ import {boxOf,segmentHit} from '../../game/physics/shapes.js';
 const sizeOf=disc=>Math.max(1,disc.width/.135);
 const damp=(a,b,rate,dt)=>a+(b-a)*(1-Math.exp(-rate*dt)),smooth=t=>t*t*(3-2*t),LITTLE=4;
 
-/** leaves(x,y,z): is a point among leaves, of a tree or a shrub? */
-export function createCamera(camera,view,leaves,disc) {
+/** leaves(x,y,z): is a point among leaves, of a tree or a shrub? above(x,z,dx,dz): how high over the ground an eye there,
+ * looking along dx,dz, has to be in flight (where the ground ahead is not made yet, it is only seen from far off). */
+export function createCamera(camera,view,leaves,disc,above=()=>0) {
   const look=new Vector3(),pos=new Vector3(),eye=new Vector3(),head=new Vector3(),from=new Vector3(),fromLook=new Vector3(),want=new Vector3(),spare=new Vector3(),fov=camera.fov;
-  let mode='aim',yaw=0,blend=1,air=0,dx=0,dz=1,shake=0,kick=0,clock=0,size=1,pace=1,fast=0;
+  let mode='aim',yaw=0,blend=1,air=0,dx=0,dz=1,shake=0,kick=0,clock=0,size=1,pace=1,fast=0,lift=0;
   const K=()=>size**.72,high=()=>1+.75*smooth(Math.min(1,Math.max(0,Math.log2(size)-1)/3));
   const floor=(p,least)=>{const g=view.groundAt(p.x,p.z,p.y+2);if (g) p.y=Math.max(p.y,g.y+least);};
   const edge={nx:0,ny:0,nz:0},bulky=c=>{const b=boxOf(c);return Math.max(b[2]-b[0],b[3]-b[1])>.9;};
@@ -97,6 +98,8 @@ export function createCamera(camera,view,leaves,disc) {
     unblock(back);
     look.set(s.x+dx*2*K(),s.y+.15*K(),s.z+dz*2*K());
   }
+  /** Height of the lift over the ground at p; where the ground is not known, over the disc's. */
+  const lifted=(p,s)=>(view.groundAt(p.x,p.z,p.y+2)?.y ?? s.y-disc.radius)+lift;
   /** Brings a point that trails its goal to within most of it. */
   function lag(p,goal,most) {
     const d=p.distanceTo(goal);
@@ -119,6 +122,7 @@ export function createCamera(camera,view,leaves,disc) {
   return {
     get blending() {return blend<1;},
     get stand() {return {...stand};},
+    get lift() {return lift;},
     clear,
     shake(k) {shake=Math.min(1,Math.max(shake,k));},
     kick(k) {kick=Math.min(1,kick+k);},
@@ -132,7 +136,7 @@ export function createCamera(camera,view,leaves,disc) {
       aimPose(s);pos.copy(eye);want.copy(look);settle(0);
     },
     turn(at) {yaw=at;dx=Math.sin(at);dz=Math.cos(at);},
-    chase() {mode='chase';air=0;blend=1;},
+    chase() {mode='chase';air=0;blend=1;lift=0;},
     update(dt,s) {
       // Room for what it has grown to, without a jump.
       size=Math.exp(damp(Math.log(size),Math.log(sizeOf(disc)),2.6,dt));
@@ -152,6 +156,15 @@ export function createCamera(camera,view,leaves,disc) {
         // The disc leaves the eye behind, then the eye catches up.
         air+=dt;
         chasePose(s);
+        // Over ground not made yet it rises, quickly, and comes down slowly once it is.
+        const need=above(eye.x,eye.z,dx,dz);
+        lift=damp(lift,need,need>lift?3:.6,dt);
+        if (lift>1) {
+          eye.y=Math.max(eye.y,lifted(eye,s));
+          // Back as well as up, so it still looks along the way it goes rather than down on a map.
+          const over=eye.y-s.y,run=Math.hypot(eye.x-s.x,eye.z-s.z),most=over*1.4*Math.min(1,lift/150);
+          if (run<most) {eye.x=s.x-dx*most;eye.z=s.z-dz*most;}
+        }
         const rate=.9+4.6*smooth(Math.min(1,air/1.6));
         pos.x=damp(pos.x,eye.x,rate,dt);pos.y=damp(pos.y,eye.y,rate,dt);pos.z=damp(pos.z,eye.z,rate,dt);
         floor(pos,.7);
@@ -164,6 +177,7 @@ export function createCamera(camera,view,leaves,disc) {
         const room=Math.hypot(eye.x-s.x,eye.y-s.y,eye.z-s.z);
         lag(pos,eye,room*4);lag(want,look,room);
         floor(pos,.7);
+        if (lift>1) pos.y=Math.max(pos.y,lifted(pos,s)-lift*.03);
       }
       settle(dt);
     },
