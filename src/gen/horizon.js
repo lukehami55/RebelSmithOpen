@@ -8,6 +8,7 @@ import {massesOf} from './buildings/parts-horizon.js';
 import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geography.js';
 import {terrariumHeights} from '../data/terrarium.js';
 import {basemap,pseudoInfrared} from '../data/imagery.js';
+import {agreedMosaic} from '../data/imagery-store.js';
 import {loadVectors} from '../data/vectors.js';
 import {RANK} from '../data/net.js';
 import {regionAt} from '../core/region.js';
@@ -47,8 +48,11 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
   // Fields take the crop their tiles will give them; the far ring only says what the map and the picture do.
   const [heights,image,[vectors,crops],coarse]=await Promise.all([
     terrariumHeights(coords,level===0?14:12,signal),
-    basemap(bounds,origin,imageSize,ZOOM[level],signal).catch(spare(null)),
-    level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal)]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
+    // The picture is evidence, never a reason for a void: settled once a visit (imagery-store.js), so a patch made again after the
+    // service returns reads as the one that stood.
+    agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).catch(spare(null)),
+    // Crops are an extra: their failing is no reason to lose the map.
+    level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal).catch(()=>{signal.throwIfAborted();return null;})]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
     // The near field judges open ground by the same mosaic, so a lawn keeps its tone when its tile arrives.
     level===0?source.features.start(bounds,origin,signal).catch(spare(new Map())):new Map(),
   ]);
@@ -62,7 +66,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     const survey={origin,bounds,vectors,region,horizon:true,cdl:crops.cdl,cropBoundaries:crops.boundaries,wholeFields:crops.whole,evidence:createEvidence({imagery:null,height:null,...held})};
     fields=groundOf(readFields(survey));
   }
-  return build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin);
+  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin),pictured:Boolean(image)};
 }
 
 // Bridges over the patch, with the heights under the whole of each.
@@ -293,7 +297,7 @@ function blocks(buildings,heightAt,origin=null) {
 }
 
 // Tree positions where the picture shows crowns.
-function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
+export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
   const out=[],im=tile.imagery;
   if (!im) return out;
   const c=[0,0,0],d=[0,0,0],spacing=8.5,lum=[];
@@ -306,13 +310,14 @@ function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
     const h=hashPoint(u,v,11),[px,pz]=fromAnchor(u+(h%100)/100*spacing,v+((h>>>8)%100)/100*spacing,a);
     if (px<w || pz<n) continue;
     if (px>=e || pz>=s || taken(px,pz) || road(px,pz)) continue;
-    const v=im.ndvi(px,pz);
+    // (Not `v`: that is the row of the loop, and a second one here threw for every patch that had a picture.)
+    const green=im.ndvi(px,pz);
     im.color(px,pz,c);
     const l=c[0]*.3+c[1]*.59+c[2]*.11,wood=woods(px,pz);
     // A wood is crowns from edge to edge, the bright ones too; unmapped it is rough where a field is smooth. Fewer, broader crowns close it.
-    const closed=wood?v>-.02:v>.12 && l>bright*.5 && l<bright*1.3 && !homes(px,pz) && rough(px,pz,l)>.085;
-    if (closed?(h>>>17)%100>44:v<.1 || l>bright*.86) continue;
-    out.push({x:px,y:heightAt(px,pz),z:pz,radius:(closed?3.7:2.6)+((h>>>5)%100)/100*2.4,wooded:closed || v>.2,conifer:l<bright*.5 && (h>>>3)%3===0?.9:.2});
+    const closed=wood?green>-.02:green>.12 && l>bright*.5 && l<bright*1.3 && !homes(px,pz) && rough(px,pz,l)>.085;
+    if (closed?(h>>>17)%100>44:green<.1 || l>bright*.86) continue;
+    out.push({x:px,y:heightAt(px,pz),z:pz,radius:(closed?3.7:2.6)+((h>>>5)%100)/100*2.4,wooded:closed || green>.2,conifer:l<bright*.5 && (h>>>3)%3===0?.9:.2});
   }
   return out;
 }

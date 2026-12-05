@@ -1,7 +1,7 @@
 // Overhead contact lines. Every tram and light-rail line in the United States runs under a contact wire; trolleybus streets
 // (OSM trolley_wire, or a trolleybus route: data/road-facts.js `facts.trolley`) carry a pair of wires over each direction's
 // kerb lane. Wires hang from span wires between steel poles behind the kerbs, or from one pole beside an open track.
-import {pointAt} from '../../core/line.js';
+import {lengthOf,pointAt} from '../../core/line.js';
 
 const STEP=32,CONTACT=5.6,SPAN=6.7,TOP=7.4;
 const STANDS=new Set(['sidewalk','ground','path','hard','gravel','dirt','ballast']),ON=[...STANDS];
@@ -82,13 +82,14 @@ export function contactLines(tile,put,edges) {
   }
   // Trolleybus streets: a pair of wires over the kerb lane each way, ends carried on to the junctions.
   for (const edge of edges) {
-    if (!edge.facts?.trolley || edge.bridge || edge.freeway || edge.length<8) continue;
+    const L=lengthOf(edge.points);
+    if (!edge.facts?.trolley || edge.bridge || edge.freeway || L<8) continue;
     const ways=edge.oneway?[[1,Math.max(1.6,edge.half-2.2)]]:[[1,Math.max(1.4,edge.half*.55)],[-1,Math.max(1.4,edge.half*.55)]];
     const marks=[0];
-    for (let d=STEP/2;d<edge.length-STEP/3;d+=STEP) marks.push(d);
-    marks.push(edge.length);
+    for (let d=STEP/2;d<L-STEP/3;d+=STEP) marks.push(d);
+    marks.push(L);
     const held=marks.map(d=>{
-      if (d===0 || d===edge.length) return false;
+      if (d===0 || d===L) return false;
       const p=pointAt(edge.points,d);
       return hold(p.x,p.z,p.dx,p.dz,true,Math.max(1.5,edge.half*.6));
     });

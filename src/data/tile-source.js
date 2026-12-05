@@ -46,12 +46,13 @@ export class TileSource {
     // Which source the tile waited for.
     const lap=(name,job)=>job.then(v=>{took[name]=Math.round(performance.now()-began);return v;});
     const side=(TILE+2*HALO)/DEM_STEP+1;
-    const blocks=new Map(),want=(bx,bz)=>{
+    const blocks=new Map(),lost=new Set(),want=(bx,bz)=>{
       const key=`${bx},${bz}`;
       if (blocks.has(key)) return;
       netHint(this.imagery.geoOf(bx,bz,origin),geo);
       // Imagery is evidence only: a block that cannot be had is no reason to fail the tile (rules 2 and 3).
-      const job=this.imagery.block(bx,bz,origin,signal).catch(()=>{signal.throwIfAborted();return null;});
+      // null: settled for the visit (none for every tile); thrown: unsettled, so the tile is made again out of sight.
+      const job=this.imagery.block(bx,bz,origin,signal).catch(()=>{signal.throwIfAborted();lost.add(key);return null;});
       job.catch(()=>{}); // a cancelled tile may never await it
       blocks.set(key,job);
     };
@@ -93,8 +94,8 @@ export class TileSource {
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
     // What was made without a source that did not answer: it is made again, out of sight, when the source does. A block settled
     // on the mosaic for the visit is not: made again, it would read the same (lacks says so, for the tools).
-    const degraded=[...vectors.errors,...(factsLost?['road facts']:[]),...(terrain.late?['elevation in a hurry']:[]),...(images.some(b=>!b)?['photographs']:[]),...(features.lost?['photo mosaic']:[])];
-    const lacks=[...new Set(images.map(b=>!b?'photographs':b.degraded?'photographs (mosaic)':'').filter(Boolean))];
+    const degraded=[...vectors.errors,...(factsLost?['road facts']:[]),...(terrain.late?['elevation in a hurry']:[]),...(lost.size?['photographs']:[]),...(features.lost?['photo mosaic']:[])];
+    const lacks=[...new Set(images.map(b=>!b?'photographs (none)':b.degraded?'photographs (mosaic)':'').filter(Boolean))];
     return {key:`${tx},${tz}`,tx,tz,took,degraded,lacks,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint((tx+(origin.tile0?.[0] ?? 0))*64,(tz+(origin.tile0?.[1] ?? 0))*64,7),region:regionAt(lat,lon),
       vectors,crops:this.crops,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
       imageBlocks:images,imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:await still,housing:await housing};

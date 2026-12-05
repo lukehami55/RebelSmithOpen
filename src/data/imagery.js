@@ -5,7 +5,7 @@ import {geoBounds} from './geography.js';
 import {sharedRead,abortableDelay} from './requests.js';
 import {hurried} from './hurry.js';
 import {netFetch,RANK,tileGeo} from './net.js';
-import {agreedPhoto,forgetMisses,heldPhoto,locked} from './imagery-store.js';
+import {agreedMosaic,agreedPhoto,heldPhoto,locked} from './imagery-store.js';
 import {Keep} from './keep.js';
 
 // Two services carry the same photographs. One can hang while the other answers, so each worker
@@ -213,11 +213,11 @@ export class ImagerySource {
     this.blocks=new Keep('photographs',{bytes:42e6});
     this.far=new Keep('mosaic blocks',{bytes:7e6});
     this.pending=new Map();
-    forgetMisses();
   }
 
   /**
-   * One aligned 512 m block: {bounds,size,rgb (RGBA bytes),cir (RGBA bytes: nir,red,green)}. What a block shows is
+   * One aligned 512 m block: {bounds,size,rgb (RGBA bytes),cir (RGBA bytes: nir,red,green)}, or null where this visit has neither
+   * photograph nor mosaic. What a block shows is
    * settled once for all workers (imagery-store.js): two tiles never read two photographs of one place.
    */
   async block(bx,bz,origin,signal,{size=1024}={}) {
@@ -225,6 +225,7 @@ export class ImagerySource {
     if (this.blocks.has(key)) return this.blocks.get(key);
     if (reader && size===1024) return sharedRead(this.pending,key,signal,async shared=>{
       const t0=performance.now(),result=await fromReader(bx,bz,origin,shared);
+      if (!result) return null;
       result.took={...result.took,asked:Math.round(performance.now()-t0)};
       this.blocks.set(key,result);
       return result;
@@ -249,7 +250,9 @@ export class ImagerySource {
       }
       const source=colour?infrared?'naip':'naip without infrared':'basemap';
       if (!colour) {
-        colour=await basemap(bounds,origin,size,16,shared);
+        // Without either, the block is nothing for the whole visit (null): the tile is made on the defaults.
+        colour=await agreedMosaic(`${name},mosaic,${size}`,()=>basemap(bounds,origin,size,16,shared),shared);
+        if (!colour) return null;
         infrared=null;
       }
       infrared??=pseudoInfrared(colour);
@@ -270,13 +273,15 @@ export class ImagerySource {
       agreedPhoto(`${name},cir,512`,()=>request(bounds,origin,512,'3,0,1',signal),signal,e=>e.late)]));
   }
 
-  /** One aligned 1024 m block of the cached national mosaic at 4 m a pixel: {key,bounds,size,rgb}. */
+  /** One aligned 1024 m block of the cached national mosaic at 4 m a pixel: {key,bounds,size,rgb}, or null where this visit goes without it. */
   async coarse(bx,bz,origin,signal) {
     const key=`${bx},${bz}`;
     if (this.far.has(key)) return this.far.get(key);
     return sharedRead(this.pending,`coarse ${key}`,signal,async shared=>{
       const bounds=[bx*COARSE,bz*COARSE,(bx+1)*COARSE,(bz+1)*COARSE],size=COARSE/COARSE_STEP;
-      const result={key,bounds,size,rgb:await basemap(bounds,origin,size,15,shared)};
+      const rgb=await agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},coarse,${key}`,()=>basemap(bounds,origin,size,15,shared),shared);
+      if (!rgb) return null;
+      const result={key,bounds,size,rgb};
       this.far.set(key,result);
       return result;
     });

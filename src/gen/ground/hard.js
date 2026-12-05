@@ -12,6 +12,7 @@ import {mappedPavement} from './airfield.js';
 
 const SURE=.62,SOME=.42,NARROW=2.1,LEAST=70,AREA=8,MAKE_REACH=11,GAP=9,HOLE=48,SLIVER=5.2,LATTICE=2;
 export const HARD=['asphalt','concrete','gravel','dirt'];
+const LAWN=/^(grass|meadow|village_green|garden|grassland)$/;
 
 /**
  * lots: those of `paved` that are lots. taken: regions the map or another kit accounts for; paved: those of them that are pavement; keep: regions left alone besides
@@ -30,7 +31,8 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[]}) {
   if (tile.keepEvidence) tile.hardEvidence={read,grid,reach};
   // Never paved, whatever its colour.
   const never=createGrid(tile.padded,LATTICE,Uint8Array),{vectors:v}=tile;
-  for (const list of [v.sand,v.wetland,v.golf,v.pitches,v.playgrounds]) for (const p of list ?? []) if (p.outer && overlaps(p.box,tile.padded)) fillPolygon(never,[p.outer,...(p.holes ?? [])],1);
+  // Mapped lawns too: the shade of the crowns over a square's or a park's grass reads dark, not paved.
+  for (const list of [v.sand,v.wetland,v.golf,v.pitches,v.playgrounds,(v.land ?? []).filter(p=>LAWN.test(p.kind))]) for (const p of list ?? []) if (p.outer && overlaps(p.box,tile.padded)) fillPolygon(never,[p.outer,...(p.holes ?? [])],1);
   // Judged every other metre.
   const C=cols/LATTICE|0,R=rows/LATTICE|0,size=C*R,score=new Float32Array(size),seen=new Float32Array(size),green=new Uint8Array(size),f=new Float32Array(32),makes=MAKES.map(()=>new Float32Array(size));
   for (let r=0;r<R;r++) for (let c=0;c<C;c++) {

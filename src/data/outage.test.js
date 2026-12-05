@@ -9,7 +9,9 @@ const store=()=>{
     async keys() {return [...held.keys()].map(url=>({url}));},async delete(url) {return held.delete(String(url?.url ?? url));}};
 };
 globalThis.caches={async open(name) {if (!stores.has(name)) stores.set(name,store());return stores.get(name);},async delete(name) {return stores.delete(name);}};
-const {agreedPhoto,forgetMisses}=await import('./imagery-store.js');
+const {agreedPhoto,agreedMosaic,setVisit}=await import('./imagery-store.js');
+// Each worker loads its own copy of the module: two copies over the one shared store are two workers.
+const second=await import('./imagery-store.js?second-worker');
 const {FeatureSource}=await import('../world/feature-evidence.js');
 const {COARSE}=await import('./imagery.js');
 
@@ -23,7 +25,7 @@ test('a photograph given up is settled for the whole visit, the same for every l
   assert.equal(asked,1,'and it is not asked again');
   const other=await agreedPhoto('pgh,other',up,signal,()=>true);
   assert.ok(other,'a block nobody has read yet takes the photograph once it answers');
-  await forgetMisses();
+  await setVisit('next-place');
   assert.ok(await agreedPhoto('pgh,rgb',up,signal,()=>true),'a new place asks again');
 });
 test('a cancelled read settles nothing',async()=>{
@@ -47,4 +49,41 @@ test('a mosaic block that will not come is left out and said to be lost; the til
 test('a cancelled tile is still cancelled while the mosaic is down',async()=>{
   const controller=new AbortController(),source=new FeatureSource(null,{coarse:async ()=>{controller.abort();throw new Error('x');}});
   await assert.rejects(source.blocks([[0,0]],null,controller.signal));
+});
+
+// What a tile reads for a block: the photograph, or the stand-in every worker agreed on.
+const read=async (store,name,fetchBlob)=>await store.agreedPhoto(name,fetchBlob,signal,()=>true)?'photograph':'mosaic';
+test('a worker that hears of the new place late cannot undo what another settled: neighbours read one block alike',async()=>{
+  const first={agreedPhoto,setVisit};
+  let asked=0;
+  const down=async()=>{asked++;throw new Error('NAIP HTTP 502');},up=async()=>{asked++;return new Blob(['jpg'],{type:'image/jpeg'});};
+  await first.setVisit('visit-1');
+  const west=await read(first,'pit,7,-20,rgb',down);
+  // The second worker's reset arrives only now, and the service has come back meanwhile.
+  await second.setVisit('visit-1');
+  const east=await read(second,'pit,7,-20,rgb',up);
+  assert.equal(west,'mosaic');
+  assert.equal(east,west,'the tile beside it reads the same block the same way: no seam');
+  assert.equal(asked,1);
+  // An earlier visit's record is cleared by the late reset; this visit's never is.
+  const misses=await caches.open('rebelsmith-photo-miss-2');
+  await misses.put('https://photo.invalid/visit-0/left-by-an-earlier-page',new Response(''));
+  await second.setVisit('visit-1');
+  const keys=(await (await caches.open('rebelsmith-photo-miss-2')).keys()).map(k=>k.url);
+  assert.ok(keys.every(u=>u.includes('/visit-1/')),keys.join());
+  assert.ok(keys.some(u=>u.endsWith('pit,7,-20,rgb')));
+});
+test('the mosaic is settled once a visit: gone without, it stays without; had, a failure is tried again, never taken as an answer',async()=>{
+  await setVisit('visit-2');await second.setVisit('visit-2');
+  let asked=0;
+  const fail=async()=>{asked++;throw new Error('Basemap HTTP 503');},pixels=async()=>{asked++;return new Uint8ClampedArray(16).fill(9);};
+  assert.equal(await agreedMosaic('patch 0:3,-5',fail,signal),null,'the outage: the far patch is made on its defaults, not left a void');
+  assert.equal(await second.agreedMosaic('patch 0:3,-5',pixels,signal),null,'the service is back: made again, the patch reads as the one that stood');
+  assert.equal(asked,1);
+  assert.ok(await second.agreedMosaic('patch 0:4,-5',pixels,signal),'a patch not yet made takes the picture');
+  await assert.rejects(agreedMosaic('patch 0:4,-5',fail,signal),/503/,'had once, a failure is not an answer');
+  assert.ok(await agreedMosaic('patch 0:4,-5',pixels,signal));
+  const controller=new AbortController();
+  await assert.rejects(agreedMosaic('patch 0:5,-5',async()=>{controller.abort();throw new Error('x');},controller.signal));
+  assert.ok(await agreedMosaic('patch 0:5,-5',pixels,signal),'a cancelled read settles nothing');
 });

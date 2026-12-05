@@ -102,7 +102,9 @@ export class World {
     this.planned=0;
     this.region=null;
     const assetBase=new URL(`${import.meta.env.BASE_URL}assets/`,document.baseURI).href;
-    for (const worker of [...this.workers,...this.distance,this.scoutWorker]) worker.postMessage({type:'reset',assetBase,streets:new URLSearchParams(location.search).get('streets')});
+    // The visit's name: what a worker settles for it (imagery-store.js) is kept under it, so no worker's reset can undo another's.
+    const visit=`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
+    for (const worker of [...this.workers,...this.distance,this.scoutWorker]) worker.postMessage({type:'reset',assetBase,visit,streets:new URLSearchParams(location.search).get('streets')});
     this.net.postMessage({type:'open',origin});
     this.homes.clear();
     this.shelf.clear();

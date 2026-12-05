@@ -183,14 +183,13 @@ async function captureGame(context, site, out, base, suffix = '') {
   const camera = real?.ok ? real.camera : cameraAt(site);
   const previous = await metadata(out, site, suffix);
   const matchesBundle = bundle => !expectedBundle || out === deployedDir || bundle?.endsWith('/' + expectedBundle);
-  const reusable = previous?.settled || flag('reuse-street') && previous?.scene?.localTile && previous.scene.tiles >= 12;
+  const reusable = previous?.settled || flag('reuse-street') && previous?.scene?.localTile;
   if (!flag('refresh') && previous?.ok && reusable && previous.scene?.localTile !== false &&
       matchesBundle(previous.bundle) && JSON.stringify(previous.camera) === JSON.stringify(camera) &&
       existsSync(siteImage(out, site, suffix))) {
     return 'cached';
   }
   const query = new URLSearchParams({qa: 1, at: `${camera.lat},${camera.lon}`, hour: 13});
-  if (arg('season')) query.set('season', arg('season'));
   if (suffix) query.set('streets', 'tags');
   const url = base + '?' + query;
   const page = await context.newPage();
@@ -451,7 +450,6 @@ async function capture() {
     const surveyCache = mode !== 'real' && flag('survey-cache') ? await cache(context) : null;
     console.log('Capturing', mode, 'into', out);
     for (const site of sites) {
-      if (arg('stop-file') && existsSync(resolve(repo, arg('stop-file')))) break;
       if (mode === 'new' && flag('with-deployed')) {
         console.log(site.id, 'DEPLOYED', await captureGame(context, site, deployedDir, live));
       }

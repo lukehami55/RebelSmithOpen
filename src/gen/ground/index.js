@@ -11,6 +11,7 @@ import {gradeApproaches,planStructures} from '../roads/structures.js';
 import {footbridges} from '../roads/footbridges.js';
 import {medianBarriers} from '../roads/barriers.js';
 import {medianDecks,planMedians} from '../roads/medians.js';
+import {buildWalls,gradeWalls,planWalls,wallStrips,withWalls} from '../roads/retaining.js';
 import {jointGround,planJoints,reachOf} from '../roads/joints.js';
 import {planSpans} from '../roads/spans.js';
 import {generateRails,paintCrossings,planRails} from '../rails/index.js';
@@ -79,7 +80,9 @@ export function* groundSteps(tile) {
   tile.railBridges=rails?.bridges ?? [];
   tile.spanPlan=planSpans(structures,vectors.bridges);
   const spans=tile.deckRegions=deckRegions(structures,padded,medianDecks(tile.medians,(edge,end)=>{const j=joints.get(edge)?.[end];return 1.4+(j?Math.abs(j.k)*reachOf(edge)*1.3:0);}),joints);
-  const site={recreation:[...recreationRegions(tile),...(tile.kitRegions ?? [])],yards:yardRegions(tile),rails:rails?.region};
+  // Retaining walls where two roads side by side differ more than a bank can take (roads/retaining.js).
+  const walls=tile.walls=planWalls(tile,network);
+  const site={recreation:[...recreationRegions(tile),...(tile.kitRegions ?? []),...wallStrips(walls)],yards:yardRegions(tile),rails:rails?.region};
   yield;
   const regions=yield* regionSteps(tile,network,tile.buildingPlan?.frontage ?? null,site);
   const controls=tile.earlyControls ?? planControls(network,vectors,tile.origin);
@@ -146,8 +149,9 @@ export function* groundSteps(tile) {
   const base=buildBase(tile.dem,roadDistance,water,[...recreationPads(tile),...yardPads(tile),...(tile.kitPads ?? [])],(out,lattice)=>{
     rails?.grade(out,lattice);
     gradeApproaches(out,lattice,structures.approaches,padded,network.edges);
+    gradeWalls(walls,out,lattice);
   });
-  const field=createField(base,{curb:signed,open:opening,kerb,joint:jointGround(structures,joints,network.edges,padded)});
+  const field=withWalls(createField(base,{curb:signed,open:opening,kerb,joint:jointGround(structures,joints,network.edges,padded)}),walls);
 
   yield;
   const paved=createGrid(area,RASTER,Uint8Array);
@@ -218,8 +222,8 @@ export function* groundSteps(tile) {
   const decks=buildDecks(tile,structures,field,{roads:network.edges.filter(e=>!e.bridge && overlaps(e.box,padded,e.half)),rails:(vectors.rails ?? []).filter(r=>!r.bridge),water:water?(x,z)=>water.distance(x,z):null});
   meshes.push(...decks.meshes);
   const track=generateRails(tile,rails,field,{roads:network.edges.filter(e=>!e.bridge && overlaps(e.box,padded,e.half))});
-  const barriers=medianBarriers(tile.medians,tile,field,structures);
-  meshes.push(...track.meshes,...barriers.meshes);
+  const barriers=medianBarriers(tile.medians,tile,field,structures),retaining=buildWalls(walls,tile);
+  meshes.push(...track.meshes,...barriers.meshes,...retaining.meshes);
   yield;
   const onDrive=(x,z)=>code(x,z)===CODE.driveway;
   const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
@@ -241,7 +245,7 @@ export function* groundSteps(tile) {
   }
   const cover={...packCover(weightMaps(read,coverBounds,COVER_SIZE),age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
   tile.cover=cover; // plants add trunk rings, beds and edges to it
-  tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders];
-  return {cover,meshes,instances:[...cars.instances,...track.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...cars.colliders],
+  tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders];
+  return {cover,meshes,instances:[...cars.instances,...track.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...cars.colliders],
     meta:{lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,streets:{...(tile.streetPlan2?{ms:tile.streetPlan2.ms,error:tile.streetPlan2.error}:{}),edges:streetEdges(network.edges,bounds)},waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
 }
