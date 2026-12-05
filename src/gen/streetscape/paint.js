@@ -1,5 +1,7 @@
 import {pointAt} from '../../core/line.js';
 import {paintWords,paintArrow} from '../ground/lots/lettering.js';
+import {laneOffsets} from '../roads/offsets.js';
+import {layoutOf} from '../roads/sections.js';
 
 const WHITE=[.86,.86,.83],GREEN=[.125,.41,.225],RED=[.50,.13,.09];
 const rect=(a,b,l,r)=>[[a,l],[b,l],[b,r],[a,r]];
@@ -27,9 +29,10 @@ export function paintBands(paint,e,a,b) {
     if (kind!=='sharrow') paint.ribbon(e.points,boundary,.14,WHITE,a,b);
     if (buffer>.2) paint.ribbon(e.points,boundary-side*buffer,.12,WHITE,a,b);
     if (kind==='shoulder' && !band.symbol) continue;
+    const lane=kind==='sharrow'?sharrowAt(e,side):o;
+    if (lane===null) continue;
     for (let s=a+Math.min(9,(b-a)/2);s<b-2;s+=42) {
-      // A shared-lane marking stands in the travel lane, outside any cars parked at that kerb.
-      const q=pointAt(e.points,s),offset=kind==='sharrow'?side*Math.max(1,e.half-(e.kerb?.[side>0?'right':'left']?3.7:2.3)):o;
+      const q=pointAt(e.points,s),offset=lane;
       const p={x:q.x-q.dz*offset,z:q.z+q.dx*offset,dx:q.dx*(band.direction ?? side),dz:q.dz*(band.direction ?? side)};
       // The whole legend on the band's own pavement, tail to tip and side to side.
       if (paint.off && [[-.6,0],[2.4,0],[3.4,0],[.2,-.45],[.2,.45]].some(([f,r])=>paint.off(p.x+p.dx*f-p.dz*r,p.z+p.dz*f+p.dx*r))) continue;
@@ -43,6 +46,18 @@ export function paintBands(paint,e,a,b) {
       }
     }
   }
+}
+
+/** A shared-lane marking stands in the middle of the travel lane at that kerb (outside any cars parked there), and only where the whole
+ *  stencil (1 m wide) clears every painted line; null where it cannot. */
+export function sharrowAt(e,side) {
+  let at=side*Math.max(1,e.half-(e.kerb?.[side>0?'right':'left']?3.7:2.3));
+  if (e.lanes) {
+    const o=laneOffsets(e),list=e.oneway?o.forward:side>0?o.forward:o.backward.map(v=>-v);
+    if (list.length) at=side>0?Math.max(...list):Math.min(...list);
+  }
+  const lines=e.lanes?layoutOf(e):[];
+  return lines.some(l=>Math.abs(l.off-at)<.62)?null:at;
 }
 
 export function crosswalk(paint,p,half,{style='continental',width=2.75,pitch=1.22,colour='white',rainbow=false,skew=false}={}) {

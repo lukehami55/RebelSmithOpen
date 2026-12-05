@@ -43,3 +43,13 @@ for (const type of TYPES) test(`${type}: tiers have bounded size, match in exten
   }
   for (const [name,s] of [['near',near],['mid',far],['low',low]]) {const k=leaks(s,spec,name==='near'?16:20);assert.ok(k<.002,`${name}: ${(k*100).toFixed(1)}% of looks pass through`);}
 });
+
+for (const type of TYPES) test(`${type}: the far body is the low one with less, the same size, and closed`,()=>{
+  const spec=SPECS[type],low=buildBody(type,'low'),far=buildBody(type,'far');
+  assert.ok(far.triangles<=low.triangles && (spec.trailer || far.triangles<low.triangles*.9),`far ${far.triangles} low ${low.triangles}`);
+  assert.ok(far.p.every(Number.isFinite) && far.n.every(Number.isFinite));
+  const ext=s=>[0,1,2].map(k=>{let a=Infinity,b=-Infinity;for (let v=k;v<s.p.length;v+=3) {a=Math.min(a,s.p[v]);b=Math.max(b,s.p[v]);}return [a,b];});
+  const a=ext(low),b=ext(far);
+  for (let k=0;k<3;k++) for (let e=0;e<2;e++) assert.ok(Math.abs(a[k][e]-b[k][e])<.06,`axis ${k} ${a[k]} ${b[k]}`);
+  assert.ok(leaks(far,spec,20)<.002);
+});

@@ -21,7 +21,7 @@ export function buildBody(type,detail='near') {
     if (spec.cargo) boxBody(S,spec,detail);
     if (spec.tractor) frames(S,spec,detail);
   }
-  if (!near) for (const [x,r,z,twin] of wheelsOf(spec)) for (const sx of [1,-1]) S.append(buildWheel({...spec,radius:r},far?'least':low?'low':'far',twin?1.9:1),[sx*x,r,z],sx<0);
+  if (!near) for (const [x,r,z,twin] of wheelsOf(spec)) for (const sx of [1,-1]) S.append(buildWheel({...spec,radius:r},far && !spec.tractor && !spec.trailer?'least':low?'low':'far',twin?1.9:1),[sx*x,r,z],sx<0);
   return S;
 }
 

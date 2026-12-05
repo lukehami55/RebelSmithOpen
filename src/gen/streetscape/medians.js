@@ -25,7 +25,8 @@ const divided=e=>e.oneway && !e.link && !e.roundabout && !e.roundApproach && !e.
 /** One finish for a whole median, from the photograph over all of it (feature-evidence: the same read in every tile that holds it). */
 function finishOf(tile,id,rings,gap) {
   const box=extent(rings.flat()),long=Math.max(box[2]-box[0],box[3]-box[1]),fine=long<=FINE_SPAN,step=fine?.75:1.5;
-  const list=gap<1.6?[]:evidenceOf(tile).samples({id,kind:'median',parts:rings.map(outer=>({outer,holes:[]})),box},{inset:step,step});
+  // A narrow strip is read finely, close to its kerbs.
+  const thin=gap<1.8,list=gap<.9?[]:evidenceOf(tile).samples({id,kind:'median',parts:rings.map(outer=>({outer,holes:[]})),box},thin?{inset:.3,step:.5}:{inset:step,step});
   const t={grass:0,pavers:0,concrete:0,gravel:0,n:0};
   for (const p of list) {
     const c=[p.r,p.g,p.b],hue=colourClass(c),l=lightness(c);
@@ -38,7 +39,8 @@ function finishOf(tile,id,rings,gap) {
   }
   // A raised median wide enough to plant (1.8 m) is planted unless the photograph plainly shows a hard top over most of it: shade,
   // crowns and cars read as anything, so the hard finish needs the stronger evidence. Narrow separators and noses are concrete.
-  if (gap<1.8) return 'concrete';
+  // Narrow ones are planted only where the photograph plainly shows green down most of them (a planted strip), else poured.
+  if (thin) return t.n>=6 && list.known>=.6 && t.grass>t.n*.45?'grass':'concrete';
   if (t.n<9 || list.known<.6) return 'grass';
   if (t.grass>t.n*.25) return 'grass';
   return ['pavers','gravel'].find(key=>t[key]>t.n*.55) ?? (t.concrete>t.n*.7?'concrete':'grass');
@@ -88,24 +90,52 @@ export function medianBodies(tile,network,pavement) {
   for (const list of medians.values()) {
     if (!list.some(r=>r.near)) continue;
     list.sort((a,b)=>a.edge.id<b.edge.id?-1:a.edge.id>b.edge.id?1:a.run[0].s-b.run[0].s);
-    const rings=list.map(({run})=>[...run.map(q=>[q.x,q.z]),...run.map(q=>[q.ox,q.oz]).reverse()]),qs=list.flatMap(r=>r.run);
-    const id=`${list[0].edge.id}@${Math.round(list[0].run[0].s)}`,fill=decide(tile,'median',id,finishOf(tile,id,rings,qs.reduce((n,q)=>n+q.gap,0)/qs.length));
-    if (!byFill.has(fill)) byFill.set(fill,[]);
-    list.forEach((r,i)=>{if (r.near) byFill.get(fill).push({outer:rings[i]});});
+    // Where the median's width changes (a turn pocket's taper, a narrower stretch) its pieces are finished each on its own, so a planted
+    // stretch survives beside a paved turn transition. Pieces meet with a sample's overlap.
+    for (const r of list) {
+      const pieces=widthPieces(r.run).map(piece=>{
+        const ring=[...piece.map(q=>[q.x,q.z]),...piece.map(q=>[q.ox,q.oz]).reverse()],gap=piece.reduce((n,q)=>n+q.gap,0)/piece.length;
+        return {piece,ring,gap,fill:finishOf(tile,`${r.edge.id}@${Math.round(piece[0].s)}`,[ring],gap)};
+      });
+      // A lone piece that differs from both its neighbours (which agree) is read noise: it takes theirs.
+      const read=pieces.map(p=>p.fill);
+      pieces.forEach((p,i)=>{if (i && i<pieces.length-1 && read[i-1]===read[i+1] && read[i]!==read[i-1] && p.gap>=1.8===pieces[i-1].gap>=1.8) p.fill=read[i-1];});
+      for (const {piece,ring,gap,fill:f} of pieces) {
+        if (!r.near && !overlaps(extent(piece.flatMap(q=>[[q.x,q.z],[q.ox,q.oz]])),tile.padded,REACH+8)) continue;
+        const fill=decide(tile,'median',`${r.edge.id}@${Math.round(piece[0].s)}`,f),key=`${fill}|${gap<1.8?1:0}`;
+        if (!byFill.has(key)) byFill.set(key,[]);
+        byFill.get(key).push({outer:ring});
+      }
+    }
   }
   let taken=[];
-  for (const [fill,rings] of [...byFill].sort(([a],[b])=>a<b?-1:1)) {
+  for (const [key,rings] of [...byFill].sort(([a],[b])=>a<b?-1:1)) {
+    const [fill,thin]=key.split('|');
     let body=clip.subtract(clip.polygonRegion(rings),pavement,taken);
     body=clip.dropSmall(clip.clean(body,.02),1.5);
     if (!body.length) continue;
     taken=clip.union(taken,body);
-    // What a mower cannot reach is poured.
-    const wide=fill==='grass'?clip.offset(clip.offset(body,-MOW,{round:true}),MOW+.02,{round:true}):body,narrow=clip.dropSmall(clip.subtract(body,wide),.4);
+    // What a mower cannot reach is poured (a narrow strip the photograph shows planted is planted across).
+    const wide=fill==='grass' && thin!=='1'?clip.offset(clip.offset(body,-MOW,{round:true}),MOW+.02,{round:true}):body,narrow=clip.dropSmall(clip.subtract(body,wide),.4);
     for (const [region,finish] of [[clip.intersect(body,wide),fill],[narrow,'concrete']]) for (const p of clip.toPolygons(region)) {
       const outer=clip.fromRing(p.outer);
       out.push({outer,holes:p.holes.map(clip.fromRing),box:extent(outer),fill:finish});
     }
   }
   return {bodies:out,whole:taken};
+}
+/** A strip's samples cut where its width moves more than a metre from where the piece began, and every LONG samples (24 m) so planted
+ *  stretches and paved turn bays are read apart (each piece at least 3 samples, 6 m). */
+const LONG=12;
+export function widthPieces(run) {
+  const out=[];
+  let piece=[run[0]],ref=run[0].gap;
+  for (let i=1;i<run.length;i++) {
+    const q=run[i];
+    if ((Math.abs(q.gap-ref)>1 && piece.length>=3 || piece.length>LONG) && run.length-i>=3) {out.push(piece);piece=[run[i-1],q];ref=q.gap;}
+    else piece.push(q);
+  }
+  out.push(piece);
+  return out;
 }
 const extent=ring=>ring.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);

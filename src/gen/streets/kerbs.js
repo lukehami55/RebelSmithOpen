@@ -6,7 +6,7 @@ import {hashPoint,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {insidePolygon,overlaps} from '../../data/geography.js';
 import {asPlanned} from '../streets2/section.js';
-import {APPROACH,addParking,specKerb} from '../streets2/kerbside.js';
+import {APPROACH,addParking,slantParking,specKerb} from '../streets2/kerbside.js';
 
 const CLASS=/^(residential|unclassified|living_street|tertiary|secondary|primary)$/,STEP=6,WALL=7.5,LANE=3.2,BAY=2.35,LONG=6.6,SLANT={angle:Math.PI/3,depth:5.3,pitch:3.1};
 
@@ -65,6 +65,7 @@ export function fitKerbs(network,tile) {
       const walled=edge.curbed && !edge.divided && CLASS.test(edge.cls) && Math.max(...shares)>=.5 && shares[0]+shares[1]>=.75;
       // Cars stand at the kerbs of a walled block: the planned street makes room for them, as far as the walls and walks allow.
       if (walled && shares.gap<FAR) addParking(edge,Math.max(edge.half,shares.gap-(shares.gap<6?1.9:shares.gap<9?2.5:3.2)));
+      if (walled) slantParking(edge,shares);
       const k=specKerb(edge,walled);
       if (k) edge.kerb=k;
       continue;

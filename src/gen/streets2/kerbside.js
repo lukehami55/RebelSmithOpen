@@ -83,6 +83,33 @@ export function addParking(edge,limit) {
   return true;
 }
 
+/**
+ * Angled bays where the survey is silent (streets/kerbs.js): on a slow walled street whose kerb room holds cars nose-in (4.8 m), as on
+ * American main streets. Both kerbs if both hold them; else the kerb with more wall behind it (`shares` [right,left]) takes them and the
+ * other keeps a parallel row if 2.4 m is left. The street's width is not changed. Returns true if changed.
+ */
+export function slantParking(edge,shares) {
+  if (edge.rank>5 || edge.freeway || edge.link) return false;
+  const s=edge.laneSpec,R=s.at(-1),L=s[0],silent=k=>!edge.survey?.parking?.[k>0?1:0];
+  const free=(l,k)=>l?.kind==='parking' && silent(k) && !/diag|perp/.test(l.stand ?? '')?l.to-l.from:0;
+  const r=free(R,1),l=free(L,-1),SLANT=4.8,ROW=2.4;
+  const pick=[];
+  if (r>=SLANT && l>=SLANT) pick.push(R,L);
+  else if (r+l>=SLANT+(r && l?ROW:0)) {
+    const first=r && (!l || shares[0]>=shares[1])?1:-1,[a,b]=first>0?[R,L]:[L,R],wa=first>0?r:l,wb=first>0?l:r;
+    // The angled side takes the room it needs from the other kerb; that one keeps a row of parallel bays if it can.
+    if (wa<SLANT) {
+      if (!b || wb-(SLANT-wa)<ROW) return false;
+      const d=SLANT-wa;
+      if (first>0) {a.from-=d;b.to-=d;for (const q of s) if (q!==a && q!==b) {q.from-=d;q.to-=d;}}
+      else {a.to+=d;b.from+=d;for (const q of s) if (q!==a && q!==b) {q.from+=d;q.to+=d;}}
+    }
+    pick.push(a);
+  }
+  for (const q of pick) {q.stand='diagonal';q.mapped=true;}
+  return pick.length>0;
+}
+
 /** Kerbside parking of a planned street (streets/kerbs.js): the survey's parking lanes always; parking room the width left only where walls
  *  line the block (`walled`). {right,left:'along'|'slant'|null,lanes,centre,approach?:[right,left end kept clear]} or null. */
 export function specKerb(edge,walled) {

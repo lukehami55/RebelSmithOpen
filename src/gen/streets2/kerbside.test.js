@@ -55,3 +55,16 @@ test('a roundabout centre is planted unless clearly paved', () => {
   assert.equal(centreOf({fill:'concrete',confidence:.73}).fill,'concrete');
   assert.equal(centreOf(null).fill,'semi');
 });
+
+test('a slow walled street with room for cars nose-in angles them on its more walled side', async () => {
+  const {slantParking}=await import('./kerbside.js');
+  const two=(r,l)=>{const e=edge([['parking',l],['lane',3.3],['lane',3.3],['parking',r]],{rank:5});e.laneSpec[1].dir=-1;e.lanes=[1,1];return e;};
+  const one=two(3.6,3.6);
+  assert.ok(slantParking(one,[.4,.9]));
+  assert.deepEqual(one.laneSpec.map(l=>l.stand ?? ''),['diagonal','','','']);
+  assert.ok(Math.abs(one.laneSpec[0].to-one.laneSpec[0].from-4.8)<1e-9 && Math.abs(one.laneSpec.at(-1).to-one.laneSpec.at(-1).from-2.4)<1e-9);
+  const narrow=two(2.4,2.4);
+  assert.equal(slantParking(narrow,[1,1]),false);
+  const arterial=two(5,5);arterial.rank=6;
+  assert.equal(slantParking(arterial,[1,1]),false);
+});

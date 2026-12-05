@@ -76,7 +76,9 @@ export function plannedSection(road,base,lanes) {
     if (k>=0) list.splice(k+1,0,{kind:'median',dir:0,width:middle.width});
   }
   let total=sum(list);
-  const parks=side=>{const v=base.survey?.parking?.[side>0?1:0];return v==='no'?false:v?true:curbed && rank<7 && !freeway;};
+  // Cars stand at a kerb the survey allows, never outside a bike or bus lane at that kerb.
+  const kerbLane=side=>{const l=(side>0?list.toReversed():list).find(q=>q.kind!=='shoulder');return l?.kind;};
+  const parks=side=>{const v=base.survey?.parking?.[side>0?1:0];return v==='no' || /bike|bus/.test(kerbLane(side) ?? '')?false:v?true:curbed && rank<7 && !freeway;};
   // The width the street is: surveyed, else the old kit's one reading of the whole mapped piece (its middle stretch, which every tile
   // holds: the photograph's kerb to kerb, the inventory's widths, kept off walls and medians). Lanes never change with it: room is added
   // at the kerbs, or taken from shoulders, then parking and bike lanes, then the lanes themselves (to 2.75 m).
@@ -85,7 +87,7 @@ export function plannedSection(road,base,lanes) {
   if (want!=null && want>total+.05) {
     const extra=Math.min(want-total,8),two=!road.oneway || curbed;
     // Room for one row of cars but not two: it parks on one side (the one the survey names, else the right), the other kerb is tight.
-    const one=two && extra>=2.2 && extra<4.4 && parks(1)+parks(-1)===2?(base.survey?.parking?.[0] && base.survey.parking[0]!=='no' && !base.survey.parking[1]?-1:1):0;
+    const one=two && extra>=2.2 && extra<4.4 && parks(1)+parks(-1)>=1?(!parks(1) || base.survey?.parking?.[0] && base.survey.parking[0]!=='no' && !base.survey.parking[1]?-1:1):0;
     if (one) {room(list,one,extra-.3,true);room(list,-one,.3,false);}
     else if (two) {room(list,-1,extra/2,parks(-1));room(list,1,extra/2,parks(1));}
     else room(list,1,extra,parks(1));
