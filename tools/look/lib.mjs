@@ -43,7 +43,7 @@ export async function cache(context,dir=resolve('work/http-cache')) {
   return {get hits() {return hits;},get misses() {return misses;}};
 }
 
-export async function launch({gpu=arg('gpu','nvidia'),dist=arg('dist','work/dist-look'),rebuild=!flag('nobuild'),url=arg('url',''),width=1600,height=900,cached=!flag('nocache')}={}) {
+export async function launch({gpu=arg('gpu','nvidia'),dist=arg('dist','work/dist-look'),rebuild=!flag('nobuild'),url=arg('url',''),width=1600,height=900,cached=!flag('nocache'),video=arg('video','')}={}) {
   let server=null;
   if (!url) {
     const outDir=resolve(dist);
@@ -54,7 +54,7 @@ export async function launch({gpu=arg('gpu','nvidia'),dist=arg('dist','work/dist
   const adapters=JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'}));
   const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[gpu]) && !a.software);
   const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist','--use-angle=d3d11',...(adapter?[`--use-adapter-luid=${adapter.argument}`]:[])]});
-  const context=await browser.newContext({viewport:{width,height}});
+  const context=await browser.newContext({viewport:{width,height},...(video?{recordVideo:{dir:video,size:{width:1280,height:720}}}:{})});
   const held=cached?await cache(context):null;
   return {browser,context,url,held,async close() {await browser.close();await server?.close();}};
 }

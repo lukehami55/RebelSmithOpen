@@ -1,7 +1,7 @@
 // Plays the destruction sandbox without a camera: a stand-in for the Windows launcher sends the tracker's messages.
 //   node tools/look/destruction.mjs --at lat,lon --out work/destruction [--throws 6] [--film 2] [--size 8] [--also cache,read-only] [--dist work/dist --nobuild]
 // --film n takes pictures through throw n; --size starts with a disc that many metres across.
-import {mkdir,readFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {arg,flag,launch} from './lib.mjs';
 
@@ -9,7 +9,7 @@ const at=arg('at','45.02325,-93.47010'),out=arg('out','work/destruction'),want=N
 // An ordinary shot of each: speed, climb (radians), height met.
 const [PACE,UP,MET]={golf:[58,.1,.2],frisbee:[16,.07,1.2],football:[18,.22,2],soccer:[23,.16,.6]}[projectile];
 await mkdir(out,{recursive:true});
-const session=await launch(),page=await session.context.newPage(),logs=[];
+const session=await launch(),page=await session.context.newPage(),logs=[],began=Date.now(),clips=[],clock=()=>+((Date.now()-began)/1000).toFixed(2);
 if (also) await session.context.route(url=>/^https/.test(url.protocol),async route=>{ // what another checkout already holds, without writing there
   const request=route.request(),headers=await request.allHeaders(),key=createHash('sha1').update(request.url()+'|'+(headers.range ?? '')).digest('hex'),path=`${also}/${key.slice(0,2)}/${key}`;
   try {const meta=JSON.parse(await readFile(path+'.json','utf8'));await route.fulfill({status:meta.status,headers:meta.headers,body:await readFile(path)});}
@@ -99,17 +99,22 @@ try {
     if (arg('aim')) await page.waitForTimeout(Number(arg('aim'))*1000); // as long as a player takes to line one up
     const frames=page.evaluate(()=>new Promise(done=>{const dts=[];let t=performance.now(),n=0;window.frameLog=[];const f=()=>{const q=performance.now(),x=window.sandbox,w=x.stage.world;dts.push(q-t);const c=window.cost ?? {},programs=x.stage.renderer.info.programs ?? [];if (programs.length!==window.programs) {const seen=window.seenPrograms ??= new Set(programs.map(p=>p.id));const fresh=programs.filter(p=>!seen.has(p.id));for (const p of fresh) seen.add(p.id);c.programs=fresh.length*100;if (fresh.length) c.made=fresh.map(p=>p.name).join('|').slice(0,160);window.programs=programs.length;}window.frameLog.push([+(q-t).toFixed(0),x.state,x.play.state.mode,+x.hold.toFixed(2),w.tiles.size,w.queue.length,w.pending.size,Object.fromEntries(Object.entries(c).filter(([,v])=>typeof v==='string' || v>4).map(([k,v])=>[k,typeof v==='string'?v:Math.round(v)])),++n]);window.cost={};t=q;if (x.state==='ready' && dts.length>20) done(dts);else requestAnimationFrame(f);};requestAnimationFrame(f);}));
     // How near the eye comes to ground not shown yet, frame by frame in flight: [metres, lift, eye over disc, eye to disc].
-    await page.evaluate(()=>{window.sight=[];const T=256,f=()=>{const x=window.sandbox;if (x.state==='ready' && window.sight.length>5) return;if (x.state==='moving') {const w=x.stage.world,c=x.stage.camera,p=c.position,e=c.matrixWorld.elements,fx=-e[8],fz=-e[10],s=x.play.state,R=1200;let near=1e9;
+    await page.evaluate(()=>{window.sight=[];window.nearest=new Map();window.since=performance.timeOrigin+performance.now();const T=256,f=()=>{const x=window.sandbox;if (x.state==='ready' && window.sight.length>5) return;if (x.state==='moving') {const w=x.stage.world,c=x.stage.camera,p=c.position,e=c.matrixWorld.elements,fx=-e[8],fz=-e[10],s=x.play.state,R=1200;let near=1e9;
       for (let tz=Math.floor((p.z-R)/T);tz<=Math.floor((p.z+R)/T);tz++) for (let tx=Math.floor((p.x-R)/T);tx<=Math.floor((p.x+R)/T);tx++) {const key=`${tx},${tz}`;if (w.tiles.get(key)?.shown || (w.failed.get(key)?.count ?? 0)>3) continue;if (((tx+.5)*T-p.x)*fx+((tz+.5)*T-p.z)*fz<-T*.75) continue;
         const gx=Math.max(tx*T-p.x,0,p.x-(tx+1)*T),gz=Math.max(tz*T-p.z,0,p.z-(tz+1)*T),g=x.arena.env.ground(p.x,p.z,p.y)?.y ?? s.y;near=Math.min(near,Math.hypot(gx,gz,p.y-g));}
-      const gy=x.arena.env.ground(s.x,s.z,s.y)?.y ?? s.y;window.sight.push([Math.round(near),Math.round(x.camera.lift ?? 0),Math.round(p.y-s.y),Math.round(Math.hypot(p.x-s.x,p.y-s.y,p.z-s.z)),+x.hold.toFixed(2),(s.y-gy)/x.disc.width]);}
+      const gy=x.arena.env.ground(s.x,s.z,s.y)?.y ?? s.y;for (const t of w.tiles.values()) {if (!t.shown) continue;const gx=Math.max(t.tx*T-p.x,0,p.x-(t.tx+1)*T),gz=Math.max(t.tz*T-p.z,0,p.z-(t.tz+1)*T),d=Math.hypot(gx,gz,p.y-(x.arena.env.ground(p.x,p.z,p.y)?.y ?? s.y));window.nearest.set(t.key,Math.min(window.nearest.get(t.key) ?? 1e9,d));}
+      window.sight.push([Math.round(near),Math.round(x.camera.lift ?? 0),Math.round(p.y-s.y),Math.round(Math.hypot(p.x-s.x,p.y-s.y,p.z-s.z)),+x.hold.toFixed(2),(s.y-gy)/x.disc.width]);}
       requestAnimationFrame(f);};requestAnimationFrame(f);});
+    const start=clock();
     await send({type:'shot',x:.5,y:.45,speed:v,motion:[wobble*v,v*Number(arg('up',String(UP))),v*.99],depth:3.35,height:MET,contactX:0});
+    // A glancing blow, as it were: the way it goes turns this many degrees, this long after the throw.
+    if (arg('veer') && k===Number(arg('veer').split('#')[1] ?? 1)) {const [deg,sec]=arg('veer').split('#')[0].split('@').map(Number);await page.waitForTimeout(sec*1000);console.log('     veer',await page.evaluate(a=>{const s=window.sandbox.play.state,c=Math.cos(a),q=Math.sin(a),vx=s.vx*c+s.vz*q,vz=-s.vx*q+s.vz*c;s.vx=vx;s.vz=vz;return {mode:s.mode,at:Math.round(Math.hypot(s.x,s.z))};},deg*Math.PI/180));}
     if (k===film) for (let i=0;i<Number(arg('shots','14'));i++) {await page.waitForTimeout(40);await shoot(`t${k}`);if (await page.evaluate(()=>window.sandbox.state!=='moving')) break;}
     await page.waitForFunction(()=>window.sandbox.state!=='moving',null,{timeout:Number(arg('wait','90'))*1000,polling:50});
     await page.waitForTimeout(350);
     if (k<=2 || k===want || k===film) await shoot(`rest${k}`);
     await ready();
+    clips.push([k,start,clock()]);
     const l=await last(),broken=l.chain.filter(c=>!c.blocked),blocked=l.chain.filter(c=>c.blocked),beyond=broken.filter(c=>c.need>l.from*1.75),dts=(await frames).sort((a,b)=>b-a),worst=dts[0];
     if (beyond.length) grewMid=true;
     slowest=Math.max(slowest,worst);
@@ -118,6 +123,8 @@ try {
     {const g=await page.evaluate(()=>window.sight),ok=await page.evaluate(()=>window.sandbox.stage.world.radius*.9),by=i=>g.map(r=>r[i]).sort((a,b)=>a-b),q=(l,k)=>l.length?l[Math.min(l.length-1,Math.floor(l.length*k))]:0;
       console.log(`     sight: rough ground nearer than ${Math.round(ok)} m in ${g.filter(r=>r[0]<ok).length} of ${g.length} flight frames, nearest ${q(by(0),0)} m (tenth ${q(by(0),.1)}), lift most ${q(by(1),1)} m, eye over disc median/most ${q(by(2),.5)}/${q(by(2),1)} m, eye to disc median/most ${q(by(3),.5)}/${q(by(3),1)} m`);
       const low=g.filter(r=>r[5]<3).map(r=>r[3]).sort((a,b)=>a-b),slow=g.filter(r=>r[4]<.9);
+      const built=await page.evaluate(()=>{const x=window.sandbox,w=x.stage.world,s=x.play.state,T=256;return [...w.tiles.values()].filter(t=>t.trace?.asked>window.since).map(t=>[t.key,Math.round(window.nearest.get(t.key) ?? 1e9),Math.round(Math.hypot(Math.max(t.tx*T-s.x,0,s.x-(t.tx+1)*T),Math.max(t.tz*T-s.z,0,s.z-(t.tz+1)*T)))]);}),radius=ok/.9;
+      console.log(`     built in this throw ${built.length} tiles; never nearer the eye in flight than ${Math.round(ok)} m and beyond the radius of where it stopped (built for nothing): ${built.filter(b=>b[1]>ok && b[2]>radius).length}; near where it stopped ${built.filter(b=>b[2]<=radius).length}`);
       console.log(`     low (disc within 3 widths of the ground): eye to disc median/most ${q(low,.5)}/${q(low,1)} m in ${low.length} frames; slow motion ${slow.length} frames, deepest ${Math.min(1,...g.map(r=>r[4]))}`);}
     if (flag('frames')) {const f=await page.evaluate(()=>window.frameLog),moving=f.filter(r=>r[1]==='moving');console.log(`     hitches over 50/100/250 ms: ${[50,100,250].map(t=>moving.filter(r=>r[0]>t).length).join('/')} of ${moving.length} frames in flight, waiting ${(moving.filter(r=>r[3]<.5).reduce((a,r)=>a+r[0],0)/1000).toFixed(1)} s of ${(moving.reduce((a,r)=>a+r[0],0)/1000).toFixed(1)} s`);}
     if (flag('frames')) console.log('     slowest [ms,state,mode,hold,tiles,queue,pending,{part ms},frame]',JSON.stringify(await page.evaluate(()=>[...window.frameLog].sort((a,b)=>b[0]-a[0]).slice(0,6))),'frames',await page.evaluate(()=>window.frameLog.length));
@@ -128,7 +135,7 @@ try {
       const by={};for (const t of list) for (const [k,v] of Object.entries(t.meta?.timing ?? {})) if (k.startsWith('by ') && typeof v==='number') by[k]=Math.max(by[k] ?? 0,v);
       return {n:list.length,asked2done:[s(med(total)),s(Math.max(0,...total))],fetch:[s(med(fetch)),s(Math.max(0,...fetch))],build:[s(med(build)),s(Math.max(0,...build))],slowestSource:Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([k,v])=>k+' '+s(v)),latency:+window.sandbox.stage.world.latency.toFixed(1)};
     })));
-    if (flag('frames')) console.log('     notes',JSON.stringify(await page.evaluate(()=>JSON.parse(localStorage.getItem('rebelsmith-sandbox-log') ?? '[]').filter(n=>n.event==='foresee').slice(-1))));
+    if (flag('frames')) console.log('     notes',JSON.stringify(await page.evaluate(()=>JSON.parse(localStorage.getItem('rebelsmith-sandbox-log') ?? '[]').filter(n=>/foresee|veer/.test(n.event)).slice(-10))));
     before=l.to;
     trail.push(l);
   }
@@ -189,5 +196,6 @@ try {
   await shoot('error').catch(()=>{});
 }
 console.log([...new Set(logs)].slice(0,20).join('\n') || 'no console errors');
-await session.close();
+if (arg('video')) {const path=await page.video()?.path();await session.close();await writeFile(`${out}/clips.json`,JSON.stringify({video:path,clips}));console.log('video',path,JSON.stringify(clips));}
+else await session.close();
 process.exit(process.exitCode ?? 0);

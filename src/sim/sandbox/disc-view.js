@@ -385,7 +385,7 @@ export function createDiscView(scene,disc) {
       }
       lastBottom=bottom;lastBounces=s.bounces;
       // Never smaller on screen than the eye can follow; drawn larger, it still rests on the ground it is on.
-      const seen=clamp(camera.position.distanceTo(body.position)*.0042/radius*(frisbee?radius/shown:1),1,30);
+      const far=camera.position.distanceTo(body.position),seen=clamp(far*(.0042+.0028*clamp((far-150)/400,0,1))/radius*(frisbee?radius/shown:1),1,30); // from high over the city, a little larger still
       body.scale.setScalar(seen);
       if (!air) body.position.y+=(seen-1)*support(ground);
       if (frisbee) body.position.y+=held*(.42+.05*Math.sin(performance.now()/520))*2**(level/2);

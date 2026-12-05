@@ -42,6 +42,8 @@ let throws=0,yaw=0,turning=0,turned=0,next=null,since=0,last=0,solidBy=0,reach=0
 // Where this flight comes down, as foreseen at the throw: {x,z,t (its own seconds),r}; hold: how fast its clock runs while
 // the ground there is still being made; held: seconds it has been waiting.
 let fall=null,hold=1,held=0,seer=null,ready=true;
+// The way the ghost went, [its seconds, x, z], to tell when the disc itself has gone another way; and how often it was foreseen again.
+let course=[],along=0,again=0;
 const disc=shape({...base},base,START),tee={x:0,z:0},blasts=[],chain=[],log=[];
 
 const link=createLink(receive);
@@ -210,6 +212,7 @@ function receive(data) {
   sound.throwing();
   camera.chase();
   become('moving');
+  course=[];along=again=0;
   foresee();
   // It has already crossed the room: it appears where the screen is. The room is as much larger as the ball, so its clock too.
   for (let t=l.time*pace;t>0 && play.moving;t-=.2*pace) play.update(Math.min(.2*pace,t),track);
@@ -217,15 +220,18 @@ function receive(data) {
 }
 /** Where it comes down and runs on to, flown over the bare land from the throw, so the world builds that way first. The ghost
  *  flies a few milliseconds a frame in strides four times as long, so the throw itself never waits for it. */
-function foresee() {
+function foresee(anew=false) {
   const s=play.state,floor=arena.env.ground(tee.x,tee.z,tee.y)?.y ?? tee.y-disc.radius,flat={y:floor,nx:0,ny:1,nz:0,kind:groundOf('ground',undefined,1)};
   const body=Object.assign(Object.create(disc),{step:disc.step*4});
   const ghost=createBall(body,{ground:(x,z,y)=>under(x,z,y) ?? flat,solid:()=>null,water:()=>null});
   ghost.place(s.x,s.y,s.z);
-  Object.assign(ghost.state,{vx:s.vx,vy:s.vy,vz:s.vz,spin:s.spin,mode:'air'});
+  Object.assign(ghost.state,{vx:s.vx,vy:s.vy,vz:s.vz,spin:s.spin,mode:anew?s.mode:'air',time:anew?s.time:0});
   for (let i=0;i<3;i++) ghost.plane[i]=play.plane[i];
-  seer={ghost,body,x:s.x,z:s.z,lx:0,lz:0,landed:false,n:0,ms:0,also:[]};
-  fall=null;hold=1;held=0;
+  const landed=ghost.state.mode!=='air';
+  seer={ghost,body,x:s.x,z:s.z,t:ghost.state.time,lx:s.x,lz:s.z,landed,anew,n:0,ms:0,also:[],path:[[ghost.state.time,s.x,s.z]]};
+  // Foreseen again, what it said before holds until the ghost says otherwise.
+  if (!anew) {fall=null;hold=1;held=0;}
+  else if (landed) fall=null;
   // What was asked for along the aim stays asked for until the ghost says where this one goes.
 }
 /** Flies the ghost on for some milliseconds. */
@@ -235,28 +241,42 @@ function seeAhead(ms) {
   let told=false;
   while (performance.now()-began<ms) {
     if (g.mode==='rest' || ++seer.n>4000 || also.length>24) {
-      note('foresee',{fall:fall?Math.round(Math.hypot(fall.x-seer.x,fall.z-seer.z)):0,rest:Math.round(Math.hypot(g.x-seer.x,g.z-seer.z)),points:also.length,ms:Math.round(seer.ms+performance.now()-began)});
-      seer=null;break;
+      note('foresee',{again:seer.anew,fall:fall?Math.round(Math.hypot(fall.x-seer.x,fall.z-seer.z)):0,rest:Math.round(Math.hypot(g.x-seer.x,g.z-seer.z)),points:also.length,ms:Math.round(seer.ms+performance.now()-began)});
+      course=seer.path;along=0;told||=seer.anew;seer=null;break;
     }
     ghost.update(body.step*4);
+    if (seer.n%6===0) seer.path.push([g.time,g.x,g.z]);
     if (!seer.landed) {
       if (g.mode==='air') continue;
       seer.landed=true;seer.lx=g.x;seer.lz=g.z;
-      if (far(g.x,g.z)) {
-        // Where it comes down before the way over it, which is only seen from high up; then the ground about it, seen as it lands.
-        const eta=g.time/disc.warp;
-        fall={x:g.x,z:g.z,t:g.time,r:Math.max(TILE*.7,disc.width*3),eta:eta*.5,send:LOAD.has('send')};
-        also.push(fall,{x:g.x,z:g.z,r:Math.max(TILE*1.5,disc.width*6),eta:eta*.8,send:false});told=true;
-      }
+      // Where it comes down before the way over it, which is only seen from high up; then the ground about it, seen as it lands.
+      const eta=(g.time-seer.t)/disc.warp;
+      // Near, the world builds there anyway; it is still where it lands, which the eye and the slow motion are timed to.
+      const away=far(g.x,g.z);
+      fall={x:g.x,z:g.z,t:g.time,r:Math.max(TILE*.7,disc.width*3),eta:eta*.5,send:away && LOAD.has('send')};
+      if (away) also.push(fall,{x:g.x,z:g.z,r:Math.max(TILE*1.5,disc.width*6),eta:eta*.8,send:false});
+      told=away || seer.anew;
       continue;
     }
     // Then along the ground it runs over, in the order it gets there.
     if (Math.hypot(g.x-seer.lx,g.z-seer.lz)<TILE*.6) continue;
     seer.lx=g.x;seer.lz=g.z;
-    if (far(g.x,g.z)) {also.push({x:g.x,z:g.z,r:Math.max(TILE*.5,disc.width*2),eta:g.time/disc.warp,send:LOAD.has('send')});told=true;}
+    if (far(g.x,g.z)) {also.push({x:g.x,z:g.z,r:Math.max(TILE*.5,disc.width*2),eta:(g.time-seer.t)/disc.warp,send:LOAD.has('send')});told=true;}
   }
   if (seer) seer.ms+=performance.now()-began;
   if (told && LOAD.has('land')) {stage.world.also=also.slice();stage.world.planned=0;}
+}
+/** Has the disc gone another way than the ghost said, far enough that other ground will be wanted (a glancing blow, what it
+ *  broke taking its pace)? Then it is foreseen again from where it is, and what still lies on the new way stays built. */
+function veered(s) {
+  if (seer || course.length<2 || again>=8) return false;
+  while (along<course.length-2 && course[along+1][0]<=s.time) along++;
+  const [t0,x0,z0]=course[along],[t1,x1,z1]=course[along+1],k=Math.min(1,Math.max(0,(s.time-t0)/Math.max(1e-6,t1-t0)));
+  const off=Math.hypot(s.x-(x0+(x1-x0)*k),s.z-(z0+(z1-z0)*k));
+  if (off<Math.max(TILE*.5,disc.width*4)) return false;
+  again++;
+  note('veer',{off:Math.round(off),at:Math.round(Math.hypot(s.x-tee.x,s.z-tee.z)),n:again});
+  return true;
 }
 /** While it is aimed and held still, the world builds where a full one of this size comes down along that line, so that a
  *  long one lands where the ground is made. Only that stretch, never the whole way: memory is a laptop's. */
@@ -406,7 +426,7 @@ function crumbled(e,dx,dz) {
 function stopped() {
   const s=play.state,broken=chain.filter(c=>!c.blocked).length,short=reach<Math.max(1.6,disc.width*1.4);
   since=0;
-  fall=null;hold=1;held=0;seer=null;ready=true;
+  fall=null;hold=1;held=0;seer=null;ready=true;course=[];
   stage.world.also=[];
   become('rest');
   log.push({from,to:disc.diameter,chain:chain.slice(),end:s.end,total:Math.hypot(s.x-tee.x,s.z-tee.z),time:s.time,tee:{...tee},rest:{x:s.x,z:s.z}});
@@ -523,6 +543,7 @@ function frame(now) {
     since+=real;
     if (state==='moving') {
       // Its own clock, as the player sees it; slowed only where the ground ahead is not made yet.
+      if (veered(s)) foresee(true);
       seeAhead(4);
       trim(s);
       ready=!fall || built(fall.x,fall.z,fall.r,true);
