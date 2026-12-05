@@ -53,7 +53,8 @@ export function tagsOf(r) {
       // The inventory counts through lanes; a continuous turn lane (TURN_LANES_L 3) lies between them.
       const each=Math.max(1,Math.min(4,Math.floor(h.lanes/2)));
       t.lanes=String(each*2+(h.turnL===3?1:0));
-      if (h.turnL===3) t['lanes:both_ways']='1';
+      // The engine plans a shared centre lane only when it is told what the lane is for; else it is a third driving lane.
+      if (h.turnL===3) {t['lanes:both_ways']='1';t['turn:lanes:both_ways']='left';}
     }
   }
   return t;

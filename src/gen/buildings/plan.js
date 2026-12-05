@@ -163,8 +163,9 @@ export function planBuildings(tile) {
       // A flat roof is as high as its main deck; what stands on it is added as pieces.
       const deck=r.obs.levels?.find(l=>l.area>b.area*.18);
       r.f.height=mappedOr(b,r.obs.ridge,deck?deck.y+.5:r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,b.area<480?9:4.5));r.f.seen={eave:r.obs.eave,ridge:r.obs.ridge,flat:r.obs.flat,good:r.obs.good};
-      // Storeys counted on a mast or a spire are worthless; storeys that fit the roof are kept.
-      if (r.f.levels && Math.abs(r.f.levels*3.3-r.obs.ridge)>r.obs.ridge*.6) r.f.levels=0;
+      // Storeys counted on a mast or a spire are worthless (far more than any roof here could hold); a mapped count the roof only
+      // undershoots (an older or lower survey part, a parapet missed) is kept: num_floors outranks a LiDAR guess at storeys.
+      if (r.f.levels && r.f.levels*3.3>r.obs.ridge*2.5+3) r.f.levels=0;
     }
     if (r.parts) {
       // The largest masses say how tall it is, not its spire.

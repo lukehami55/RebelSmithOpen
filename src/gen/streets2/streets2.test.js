@@ -91,3 +91,14 @@ test('bus lanes are red only where the survey tags them red', async () => {
   assert.ok(busRed({'busway:right:colour':'red'}));
   assert.ok(!busRed({'bus:lanes':'yes|yes|designated'}));
 });
+test('angled bays get their depth, or turn parallel where the street cannot hold them', () => {
+  const lanes=[{kind:'parking',dir:-1,width:3,lt:{Parking:'Diagonal'}},{kind:'lane',dir:1,width:3},{kind:'parking',dir:1,width:3,lt:{Parking:'Parallel'}}];
+  const r=road('m',[[0,0],[100,0]],{oneway:1,cls:'residential',facts:{lanes:1,tags:{lanes:'1'}}});
+  const guess=plannedSection(r,{...base,half:4.1,measured:false,room:Infinity,survey:{parking:['diagonal','parallel']}},lanes);
+  const bay=guess.laneSpec.find(l=>l.kind==='parking' && l.stand==='diagonal');
+  assert.ok(bay && bay.to-bay.from>=5,'a guessed width grows to hold the angled stalls');
+  assert.ok(guess.laneSpec.filter(l=>l.kind==='lane').every(l=>l.to-l.from>=3));
+  // Walls 6.5 m from the line each side, less 2.4 m of walk: 8.2 m cannot hold 5 m of stalls, a 3 m lane and a parallel row: they turn parallel.
+  const walled=plannedSection(r,{...base,half:4.1,measured:false,room:6.5,survey:{parking:['diagonal','parallel']}},lanes);
+  assert.ok(!walled.laneSpec.some(l=>l.stand==='diagonal'));
+});

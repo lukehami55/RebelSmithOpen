@@ -123,6 +123,7 @@ export function planRails(tile,network) {
     }
   }
   if (!tracks.length) return null;
+  alignStreetLaid(tracks);
   const strips=tracks.flatMap(t=>stretches(t.list,p=>!p.bridge && !p.street).map(r=>clip.corridor(r.map(p=>[p.x,p.z]),TOE+.35)));
   // No ribbon of grass is left between beds that lie side by side.
   // Street-laid trams on a concrete trackway: where the street as drawn does not reach them, the flats fill in (streets keep theirs).
@@ -260,4 +261,18 @@ function groupCrossings(list) {
     else out.push({edge:c.edge,from:c.s,to:c.s,at:[c]});
   }
   return out;
+}
+
+/** Tracks laid side by side change from paving to ballast on one line across them: a point is street-laid where the track beside it
+ *  (parallel, within 10 m: a centre platform spreads them) is, so neither track runs on in the street while its partner already stands on sleepers. */
+export function alignStreetLaid(tracks) {
+  const trams=tracks.filter(t=>/^(tram|light_rail)$/.test(t.kind ?? ''));
+  for (const t of trams) for (const o of trams) {
+    if (o===t || !overlaps(o.box,t.box,10)) continue;
+    for (const p of t.list) {
+      if (p.street || p.bridge) continue;
+      // Its partner straight across (not ahead along the track, or the street would creep along both).
+      for (const q of o.list) if (q.street && Math.abs(q.x-p.x)<10 && Math.abs(q.z-p.z)<10 && Math.hypot(q.x-p.x,q.z-p.z)<10 && Math.abs((q.x-p.x)*p.dx+(q.z-p.z)*p.dz)<1.6 && Math.abs((q.dx ?? 0)*(p.dx ?? 0)+(q.dz ?? 0)*(p.dz ?? 0))>.9) {p.street=true;break;}
+    }
+  }
 }

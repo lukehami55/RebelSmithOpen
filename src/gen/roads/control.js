@@ -70,8 +70,11 @@ export function planControls(network,vectors,origin=null) {
         const q=arms.filter(a=>a.enters && !a.inner).map(a=>({a,d:Math.hypot(node.x+a.dir[0]*(a.trim+2)-s.point[0],node.z+a.dir[1]*(a.trim+2)-s.point[1])})).sort((a,b)=>a.d-b.d)[0];
         if (q && q.d<q.a.edge.half+5) q.a.control='yield';
       }
+      // Mapped stop signs stop their own approach: the entering arm they stand on (before the junction), or at the junction node
+      // itself the arm whose entering traffic runs the way the tag's direction says. stop=all stops every arm.
+      const signed=stopArms(node,arms,stops.filter(q=>q.kind==='stop' && Math.hypot(q.point[0]-node.x,q.point[1]-node.z)<22));
       for (const arm of arms) {
-        const minor=low<top?arm.edge.rank<top && !(arm.edge.link && arm.edge.rank===top):arms.length===3?!through(arm):
+        const minor=signed?signed.has(arm):low<top?arm.edge.rank<top && !(arm.edge.link && arm.edge.rank===top):arms.length===3?!through(arm):
           mapped || top>=5?true:(Math.abs(arm.dir[0])>.7)===(hashPoint(...fixedOf(node.x,node.z,origin),3)%2===0);
         if (arm.inner) continue;
         if (minor && arm.control!=='yield') arm.control='stop';
@@ -81,4 +84,24 @@ export function planControls(network,vectors,origin=null) {
     plans.set(node.key,{node,type:signal?'signal':'stop',arms,top,cluster:cluster(node.key) ?? node.key});
   }
   return plans;
+}
+
+/** Arms the mapped stop signs at a junction stand on: a Set, or null where there are none to read (or none placed on an arm). */
+export function stopArms(node,arms,signs) {
+  if (!signs.length) return null;
+  const entering=arms.filter(a=>a.enters && !a.inner),out=new Set();
+  for (const s of signs) {
+    const t=s.tags ?? {},dx=s.point[0]-node.x,dz=s.point[1]-node.z,d=Math.hypot(dx,dz);
+    if (t.stop==='all' || t.stop==='all_way') {entering.forEach(a=>out.add(a));continue;}
+    if (d>=3) {
+      // On an approach: the arm it lies along.
+      let best=null;
+      for (const a of entering) {const along=dx*a.dir[0]+dz*a.dir[1],off=Math.abs(-dx*a.dir[1]+dz*a.dir[0]);if (along>0 && off<a.edge.half+2.5 && (!best || off<best.off)) best={a,off};}
+      if (best) out.add(best.a);
+    } else if (/^(forward|backward)$/.test(t.direction ?? '')) {
+      // On the node: traffic entering along an arm the edge leaves from runs against the way.
+      for (const a of entering) if ((a.out?'backward':'forward')===t.direction) out.add(a);
+    }
+  }
+  return out.size?out:null;
 }

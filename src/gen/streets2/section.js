@@ -3,7 +3,9 @@
 // photograph of its middle stretch, walls and medians); it only adds or takes room at the kerbs and in the lanes' widths: no lane comes
 // or goes with what a picture shows.
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1};
-const PARK={parallel:2.4,diagonal:4.8,perpendicular:5.2};
+// Kerb-out depth of a bay: parallel 2.4 m (2.1 at the least); angled stalls 5.0-5.8 m at 45-60 degrees, perpendicular 5.5 m (US practice).
+const PARK={parallel:2.4,diagonal:5.2,perpendicular:5.5},LEAST={parallel:2.1,diagonal:5.0,perpendicular:5.3};
+const angled=l=>l.kind==='parking' && (l.stand==='diagonal' || l.stand==='perpendicular');
 
 /** Lane width of a street: the inventory's measure, else by kind. */
 export function laneWidthOf(road,freeway) {
@@ -98,7 +100,17 @@ export function plannedSection(road,base,lanes) {
   // holds: the photograph's kerb to kerb, the inventory's widths, kept off walls and medians). Lanes never change with it: room is added
   // at the kerbs, or taken from shoulders, then parking and bike lanes, then the lanes themselves (to 2.75 m).
   const surveyed=road.facts?.width ?? road.width;
-  const want=surveyed>=total*.7 && surveyed<=total*1.8?surveyed:base.half>0?base.half*2:null;
+  let want=surveyed>=total*.7 && surveyed<=total*1.8?surveyed:base.half>0?base.half*2:null;
+  // Angled bays need their depth: the street grows to hold them as far as the walls allow; where the width was surveyed, or the walls stop
+  // it, and the bays and lanes of 3 m do not fit, the bays turn parallel. A photograph's kerb-to-kerb reading is no limit here: parked cars
+  // hide the pavement's edges, so it reads narrow on exactly these streets.
+  if (list.some(angled)) {
+    const sure=surveyed>0,cap=Math.min(sure?want ?? Infinity:Infinity,Number.isFinite(base.room)?(base.room-2.4)*2:Infinity);
+    const least=list.reduce((n,l)=>n+(l.kind==='lane'?3:l.kind==='centre'?3:angled(l)?LEAST[l.stand]:l.kind==='parking'?LEAST.parallel:l.kind==='bike'?1.2:l.kind==='shoulder' || l.kind==='buffer'?.3:l.width),0);
+    if (least>cap+.05) for (const l of list) {if (angled(l)) Object.assign(l,{stand:'parallel',width:PARK.parallel});}
+    else if (!sure) want=Math.max(want ?? 0,Math.min(total,cap));
+    total=sum(list);
+  }
   if (want!=null && want>total+.05) {
     const extra=Math.min(want-total,8),two=!road.oneway || curbed;
     // Room for one row of cars but not two: it parks on one side (the one the survey names, else the right), the other kerb is tight.
@@ -112,7 +124,8 @@ export function plannedSection(road,base,lanes) {
   } else if (want!=null && want<total-.05) {
     let short=total-want;
     const give=(kind,least)=>{for (const l of list) if (l.kind===kind && short>0) {const t=Math.min(short,Math.max(0,l.width-least));l.width-=t;short-=t;}};
-    give('shoulder',.3);give('buffer',.3);give('parking',2.1);give('bike',1.2);
+    give('shoulder',.3);give('buffer',.3);give('bike',1.2);
+    for (const l of list) if (l.kind==='parking' && short>0) {const t=Math.min(short,Math.max(0,l.width-LEAST[l.stand ?? 'parallel']));l.width-=t;short-=t;}
     // Lanes keep their width from piece to piece unless the street's width was seen or surveyed: a guess from a lane count is no reason to narrow them.
     const driving=list.filter(l=>l.kind==='lane' || l.kind==='centre');
     if (short>0 && driving.length && (base.measured || surveyed>0)) {const each=Math.min(short/driving.length,Math.max(0,driving[0].width-2.75));for (const l of driving) l.width-=each;}
@@ -127,7 +140,7 @@ export function plannedSection(road,base,lanes) {
   total=sum(list);
   if (base.room<total/2) {
     let short=total-base.room*2;
-    for (const l of list) if (l.kind!=='lane' && l.kind!=='centre' && short>0) {const t=Math.min(short,Math.max(0,l.width-(l.kind==='bike'?1.2:0)));l.width-=t;short-=t;}
+    for (const l of list) if (l.kind!=='lane' && l.kind!=='centre' && short>0) {const t=Math.min(short,Math.max(0,l.width-(l.kind==='bike'?1.2:angled(l)?LEAST[l.stand]:0)));l.width-=t;short-=t;}
     const driving=list.filter(l=>l.kind==='lane' || l.kind==='centre');
     if (short>0) {const each=Math.min(short/driving.length,Math.max(0,driving[0].width-2.75));for (const l of driving) l.width-=each;}
   }

@@ -62,7 +62,9 @@ export function sharrowAt(e,side) {
 }
 
 export function crosswalk(paint,p,half,{style='continental',width=2.75,pitch=1.22,colour='white',rainbow=false,skew=false}={}) {
-  const ink=colour==='yellow'?[.87,.62,.11]:WHITE,poly=(s,c=ink)=>paint.polygon([p.x,p.z],p.dx,p.dz,s,c),room=half-.3;
+  // A bar that would fall inside another crosswalk this one yields to (paint.avoid) is left out: no two crosswalks overlap.
+  const inside=s=>paint.avoid && s.some(([f,r])=>paint.avoid(p.x+p.dx*f-p.dz*r,p.z+p.dz*f+p.dx*r));
+  const ink=colour==='yellow'?[.87,.62,.11]:WHITE,poly=(s,c=ink)=>{if (!inside(s)) paint.polygon([p.x,p.z],p.dx,p.dz,s,c);},room=half-.3;
   // Long transverse bars cross the road crown. Sample the grade between the kerbs.
   const panel=(a,b,l,r,c=ink)=>{
     const nx=Math.ceil((b-a)/1.4),nz=Math.ceil((r-l)/1.4);

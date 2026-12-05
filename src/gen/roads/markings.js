@@ -158,6 +158,8 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
   // Where each arm's crosswalk lies (metres from the junction along the arm, the survey's crossing where mapped), first for every street:
   // a crosswalk an arm paints past its own short piece lies on the next piece of the street too.
   const crossingsOf=new Map(),across=[];
+  // Paint of a crosswalk keyed `key` gives way inside every crosswalk with a lesser key (a corner where two arms' crosswalks meet; loose ones last).
+  const yieldTo=key=>(x,z)=>across.some(c=>c.key<key && Math.abs((x-c.x)*c.dx+(z-c.z)*c.dz)<c.half+.15 && Math.abs(-(x-c.x)*c.dz+(z-c.z)*c.dx)<c.wide);
   for (const edge of network.edges) {
     if (!painted(edge)) continue;
     const crossings=new Map();
@@ -169,7 +171,8 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       const look=mapped?.tags?.['crossing:markings']!=='no'?readCrossing(imagery,at(s0),edge.half,mapped?.tags ?? edge.streetTags):null;
       const c={s0,look,far:s0+(look?.width ?? 2.75)};
       crossings.set(arm,c);
-      if (look) {const m=at((c.s0+c.far)/2);across.push({edge,x:m.x,z:m.z,dx:m.dx,dz:m.dz,half:(c.far-c.s0)/2});}
+      // Each crosswalk is a rectangle on its own arm (`key` orders them alike in every tile: where two meet at a corner, the lesser keeps it).
+      if (look) {const m=at((c.s0+c.far)/2);c.key=`${edge.id}:${arm.end}`;across.push({edge,key:c.key,x:m.x,z:m.z,dx:m.dx,dz:m.dz,half:(c.far-c.s0)/2,wide:edge.half});}
     }
     crossingsOf.set(edge,crossings);
   }
@@ -202,7 +205,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       const away=arm.out;
       const entering=edge.oneway?(away?[]:forward.map(o=>-o)):(away?backward:forward).map(o=>-o);
       const cross=crossings.get(arm);
-      if (cross?.look) crosswalk(paint,at(cross.s0),edge.half,cross.look);
+      if (cross?.look) {paint.avoid=yieldTo(cross.key);crosswalk(paint,at(cross.s0),edge.half,cross.look);paint.avoid=null;}
       // Bars stand behind the crosswalk.
       const bar=cross?Math.max(arm.trim+4.9,cross.far+1):arm.trim+1.3;
       if (entering.length && arm.control!=='signal' && !arm.edge.roundabout && arm.edge.streetTags?.junction!=='roundabout' &&
@@ -242,7 +245,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     if (tags?.['crossing:markings']==='no') continue;
     const obs=readCrossing(imagery,p,l/2,tags);
     if (obs.style!=='continental' || obs.confidence>.7) {
-      crosswalk(paint,p,l/2,obs);continue;
+      paint.avoid=yieldTo('~');crosswalk(paint,p,l/2,obs);paint.avoid=null;continue;
     }
     for (let s=.9;s<l-.6;s+=1.22) {
       const p=pointAt(path.points,s);
