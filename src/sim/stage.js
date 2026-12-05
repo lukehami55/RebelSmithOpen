@@ -85,7 +85,7 @@ export async function createStage({canvas,settings,tier,base,radius=0}) {
     clearanceAt:(x,z)=>world.groundAt(x,z)?.surface==='ground'?1:0,
   }});
   scene.add(grass.object);
-  world.onTile((kind,tile)=>{const p=camera.position,b=tile.bounds;if (p.x>b[0]-80 && p.x<b[2]+80 && p.z>b[1]-80 && p.z<b[3]+80) grass.invalidate();});
+  world.onTile((kind,tile)=>{const p=camera.position,b=tile.bounds;if (p.x>b[0]-80 && p.x<b[2]+80 && p.z>b[1]-80 && p.z<b[3]+80) grass.invalidate(b);});
   const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
   world.plants=plants;
 
@@ -138,7 +138,7 @@ export async function createStage({canvas,settings,tier,base,radius=0}) {
       focus.copy(camera.position);
       const g=world.groundAt(focus.x,focus.z);
       if (g) focus.y=g.y+Math.min(30,Math.max(0,camera.position.y-g.y));
-      sun.update(focus,forward,world.castersDirty || instancer.changed);
+      sun.update(focus,forward,world.castersDirty,instancer.changed);
       world.castersDirty=instancer.changed=false;
       sky.dome.position.copy(camera.position);
       fleet.update(camera,dt,time.value);

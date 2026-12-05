@@ -36,6 +36,19 @@ function chain(pieces) {
   return list.filter(c=>!c.dead && c.points.length>1);
 }
 
+/** The pieces over a box, and every piece of a bridge that reaches it out to both banks (with the piece that meets it there): a bridge is
+ *  the same whole from every tile and from the distant country, wherever its pieces were cut. */
+export function piecesOver(rails,box) {
+  const all=rails.filter(r=>!/subway|monorail|funicular/.test(r.kind ?? '')),out=new Set(all.filter(r=>overlaps(r.box,box)));
+  const ends=r=>[r.points[0],r.points.at(-1)],meets=(a,b)=>ends(a).some(p=>ends(b).some(q=>dist(p,q)<2));
+  const queue=[...out].filter(r=>r.bridge);
+  while (queue.length) {
+    const b=queue.pop();
+    for (const r of all) if (!out.has(r) && r.kind===b.kind && overlaps(r.box,b.box,2) && meets(r,b)) {out.add(r);if (r.bridge) queue.push(r);}
+  }
+  return [...out];
+}
+
 /** Runs of a line near a box, kept at its own vertices so neighbours agree about them. */
 function nearRuns(points,box) {
   const out=[];
@@ -52,7 +65,7 @@ function nearRuns(points,box) {
 /** far(x,z) survey height. Returns {tracks, crossings, region, grade(out,lattice)} or null. */
 export function planRails(tile,network) {
   const {padded}=tile,box=padded.map((v,i)=>i<2?v-MARGIN:v+MARGIN),far=tile.far ?? tile.rawHeight;
-  const pieces=(tile.vectors.rails ?? []).filter(r=>overlaps(r.box,box) && !/subway|monorail|funicular/.test(r.kind ?? ''));
+  const pieces=piecesOver(tile.vectors.rails ?? [],box);
   if (!pieces.length) return null;
   const streets=network.edges.filter(e=>!e.bridge && e.service!=='driveway' && overlaps(e.box,box,e.half)),tracks=[],crossings=[],bridges=[];
   const wet=wetTest(tile.evidence?.around?.water ?? tile.vectors.water);
@@ -87,7 +100,7 @@ export function planRails(tile,network) {
         const [lo,hi]=u.s<v.s?[u.s,v.s]:[v.s,u.s];
         for (const p of list) if (p.s>=lo && p.s<=hi) p.bridge=true;
         const path=whole.find(q=>project(q.line,list.find(p=>p.bridge && p.s>=lo)?.x ?? NaN,list.find(p=>p.bridge && p.s>=lo)?.z ?? NaN)?.distance<2);
-        if (path) for (const p of list) if (p.s>=lo && p.s<=hi) {const q=project(path.line,p.x,p.z);p.path=path;p.fix=path.y0+(path.y1-path.y0)*q.s/path.length;}
+        if (path) for (const p of list) if (p.s>=lo && p.s<=hi) {const q=project(path.line,p.x,p.z);p.path=path;p.fix=deckAt(path,q.s);}
       }
       const track={kind:c.kind,points:run,list,loose:[a===0 && c.loose?.[0],b===line.length-1 && c.loose?.[1]],gauge:/narrow/.test(c.kind ?? '')?GAUGE.narrow:GAUGE.standard,box:run.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};
       profile(track,far);
@@ -136,7 +149,7 @@ export function planRails(tile,network) {
 
 /** The rail bridges over a window, for the distant country. water: mapped bodies. */
 export function railSpans(rails,bounds,far,water,roads=[]) {
-  const box=bounds.map((v,i)=>i<2?v-MARGIN:v+MARGIN),pieces=rails.filter(r=>overlaps(r.box,box) && !/subway|monorail|funicular/.test(r.kind ?? '')),wet=wetTest(water),out=new Map();
+  const box=bounds.map((v,i)=>i<2?v-MARGIN:v+MARGIN),pieces=piecesOver(rails,box),wet=wetTest(water),out=new Map();
   for (const mapped of pieces.length?chain(pieces):[]) {
     const c=overWater(mapped,wet,([x,z])=>x>box[0] && x<box[2] && z>box[1] && z<box[3]);
     if (!c?.bridge.some(Boolean)) continue;
@@ -153,12 +166,15 @@ function spanPath(line,a,b,far,kind,wet=null,roads=[]) {
   if (!u || !v || Math.abs(u.s-v.s)<8) return null;
   const [lo,hi]=u.s<v.s?[u.s,v.s]:[v.s,u.s],part=slice(line,lo,hi);
   if (part.length<2) return null;
-  const at=(s,step)=>{
+  // The ground at each bank, straight on from the bridge's own end (not along the approach: not every tile holds that piece).
+  const at=(e,o)=>{
+    const l=dist(e,o) || 1,ux=(e[0]-o[0])/l,uz=(e[1]-o[1])/l;
     let sum=0,n=0;
-    for (const d of [4,7,10]) {const q=slice(line,Math.max(0,s+step*d-.1),s+step*d+.2)[0],h=q && far(q[0],q[1]);if (h!=null) {sum+=h;n++;}}
+    for (const d of [4,7,10]) {const h=far(e[0]+ux*d,e[1]+uz*d);if (h!=null) {sum+=h;n++;}}
     return n?sum/n:null;
   };
-  let y0=at(lo,-1),y1=at(hi,1);
+  const inward=(e,list)=>list.find(q=>dist(q,e)>=5) ?? list[1];
+  let y0=at(part[0],inward(part[0],part)),y1=at(part.at(-1),inward(part.at(-1),part.toReversed()));
   y0??=y1;y1??=y0;
   if (y0==null) return null;
   const list=samples(part,3),length=list.at(-1).s,key=p=>`${Math.round(p[0])},${Math.round(p[1])}`;
@@ -167,9 +183,37 @@ function spanPath(line,a,b,far,kind,wet=null,roads=[]) {
   if (wet) for (const p of list) {if (!wet(p.x,p.z)) {from=null;continue;}from??=p.s;if (!water || p.s-from>water[1]-water[0]) water=[from,p.s];}
   const box=part.reduce((q,[x,z])=>[Math.min(q[0],x),Math.min(q[1],z),Math.max(q[2],x),Math.max(q[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
   const over=roads.some(e=>overlaps(e.box,box,e.half) && meet(e.points,part).length>0);
-  return {id:[key(a),key(b)].sort().join('>'),line:part,y0:y0+.04,y1:y1+.04,length,kind,rail:true,foot:false,left:2.85,right:2.85,water,over,
-    pts:list.map(p=>({...p,y:y0+.04+(y1-y0)*p.s/(length || 1),ground:far(p.x,p.z)})),
-    box:part.reduce((q,[x,z])=>[Math.min(q[0],x),Math.min(q[1],z),Math.max(q[2],x),Math.max(q[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};
+  const pts=list.map(p=>({...p,y:y0+.04+(y1-y0)*p.s/(length || 1),ground:far(p.x,p.z)}));
+  return {id:[key(a),key(b)].sort().join('>'),line:part,y0:y0+.04,y1:y1+.04,length,kind,rail:true,foot:false,left:2.85,right:2.85,water,over,pts,
+    lifted:liftViaduct(pts,length,kind,water),box:part.reduce((q,[x,z])=>[Math.min(q[0],x),Math.min(q[1],z),Math.max(q[2],x),Math.max(q[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};
+}
+
+// Street headroom, the girders under the deck and the survey's own error under it.
+export const VIADUCT=120,LIFT=8;
+/**
+ * A long viaduct the map draws from ground to ground (its approach fills are not in the survey) would lie on the ground level from end to end.
+ * It rises from each end at the line's ruling grade to a clearance a street could pass beneath, as such viaducts are built; over water it keeps
+ * its ends' line. Near and far plan it alike from the survey heights. Returns true if lifted.
+ */
+export function liftViaduct(pts,L,kind,water) {
+  if (L<VIADUCT || water && water[1]-water[0]>L*.25) return false;
+  if (pts.filter(p=>p.ground!=null && p.y-p.ground<3).length<pts.length*.5) return false;
+  const G=/light_rail|tram|subway/.test(kind ?? '')?.05:.02,y0=pts[0].y,y1=pts.at(-1).y,want=pts.map(p=>p.ground==null?-Infinity:p.ground+LIFT);
+  const ys=pts.map(p=>{
+    let top=-Infinity;
+    for (let j=0;j<pts.length;j++) top=Math.max(top,want[j]-G*Math.abs(pts[j].s-p.s));
+    return Math.max(p.y,Math.min(top,y0+G*p.s,y1+G*(L-p.s)));
+  });
+  pts.forEach((p,i)=>{p.y=ys[i];});
+  return true;
+}
+/** The deck of a bridge path at s along it. */
+export function deckAt(path,s) {
+  const pts=path.pts;
+  let i=1;
+  while (i<pts.length-1 && pts[i].s<s) i++;
+  const a=pts[i-1],b=pts[i],t=Math.max(0,Math.min(1,(s-a.s)/(b.s-a.s || 1)));
+  return a.y+(b.y-a.y)*t;
 }
 
 const separated=e=>e.freeway || e.cls==='motorway' || e.link && e.rank>=8;

@@ -64,3 +64,23 @@ test('a car in an angled stall stands in the middle of its painted stall, square
     assert.ok(Math.abs((left.along+right.along)/2-left.q.l/2)<.1,`centred along: ${((left.along+right.along)/2).toFixed(2)} of ${left.q.l.toFixed(2)}`);
   }
 });
+
+test('short pieces between two walled pieces of a street take their kerbs and lanes (no 4-3-4 across a junction)',()=>{
+  const spec=()=>Object.assign([0,1,2,3].map(i=>({kind:'lane',dir:1,from:-6.6+i*3.3,to:-6.6+(i+1)*3.3})),{half:6.6});
+  const node=()=>({edges:[]});
+  const piece=(x0,x1,a,b)=>{const e={cls:'tertiary',rank:4,name:'8th Street',oneway:true,curbed:true,planned:true,counted:'hpms',facts:{hpms:{lanes:3}},aadt:10000,
+    points:[[x0,0],[x1,0]],length:x1-x0,box:[x0,0,x1,0],half:6.6,lanes:[4,0],laneSpec:spec(),a,b,trimA:6,trimB:6};a.edges.push({edge:e,out:true});b.edges.push({edge:e,out:false});return e;};
+  const run=walledB=>{
+    const n=[node(),node(),node(),node()],A=piece(0,60,n[0],n[1]),S=piece(60,74,n[1],n[2]),B=piece(74,134,n[2],n[3]);
+    const built=[block(2,8,58,26),block(2,-26,58,-8),...(walledB?[block(76,8,132,26),block(76,-26,132,-8)]:[])];
+    fitKerbs({edges:[A,S,B]},{padded:[-50,-50,200,50],vectors:{built}});
+    return {A,S,B};
+  };
+  const key=e=>JSON.stringify(e.laneSpec.map(l=>[l.kind,+(l.to-l.from).toFixed(2)]));
+  const {A,S,B}=run(true);
+  assert.ok(A.kerb && A.lanes[0]<4,'the walled block parks in its kerb lane');
+  assert.equal(key(S),key(A));assert.equal(key(B),key(A));
+  assert.deepEqual(S.lanes,A.lanes);assert.ok(S.kerb);
+  const open=run(false);
+  assert.deepEqual(open.S.lanes,[4,0],'neighbours that differ leave the short piece as it was');
+});

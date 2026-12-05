@@ -43,7 +43,7 @@ export class Reveal {
     tile.group.visible=true;
     for (const mesh of tile.group.children) if (!mesh.userData.packet.fade) mesh.visible=true;
     this.world.instancer?.add(tile.key,tile.instances,tile);
-    this.world.castersDirty=true;
+    this.cast(tile);
     if (this.world.distant) this.world.distant.dirty=true; // the far ground gives way in the same frame
   }
   /** Stands but is not drawn: the far country takes its place again. */
@@ -52,8 +52,19 @@ export class Reveal {
     tile.shown=false;
     tile.group.visible=false;
     this.world.instancer?.remove(tile.key);
-    this.world.castersDirty=true;
+    this.cast(tile);
     if (this.world.distant) this.world.distant.dirty=true;
+  }
+  /** Its casters came or went: only the shadow maps that reach them are drawn again (render/sun.js). */
+  cast(tile) {
+    if (!tile.bounds || !this.world.castersNear) {this.world.castersDirty=true;return;}
+    const b=[tile.bounds[0]-64,Infinity,tile.bounds[1]-64,tile.bounds[2]+64,-Infinity,tile.bounds[3]+64];
+    for (const p of tile.packets ?? []) if (p.bounds) for (let i=0;i<6;i++) b[i]=i<3?Math.min(b[i],p.bounds[i]):Math.max(b[i],p.bounds[i]);
+    // Trees and poles stand on the ground: as tall as the tallest.
+    b[4]+=45;
+    const s=[(b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2,Math.hypot(b[3]-b[0],b[4]-b[1],b[5]-b[2])/2];
+    if (s.every(Number.isFinite)) this.world.castersNear(...s);
+    else this.world.castersDirty=true;
   }
   restore(s) {
     for (const mesh of s.sent.splice(0)) {mesh.visible=false;mesh.frustumCulled=true;mesh.geometry.setDrawRange(0,Infinity);}

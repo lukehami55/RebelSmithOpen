@@ -69,13 +69,14 @@ export function depart() {arrived=false;want=0;}
 
 // --- the background compile ------------------------------------------------------------------------------------------------
 let job=null,scanned=-Infinity,gap=0;
-// Programs linking at once: one in the background, three while the season waits on them (the frame keeps a core).
-const AT_ONCE={1:1,2:1,3:3};
+// Programs linking at once: one in the background, two with the menu open, six while the season waits on them (links do not hold up frames).
+const AT_ONCE={1:1,2:2,3:6};
 
 function keyOf(o,m) {
   const g=o.geometry,a=Object.keys(g.attributes).sort().map(k=>k+g.attributes[k].itemSize+(g.attributes[k].normalized?'n':'')+(g.attributes[k].array?.constructor.name ?? '')).join();
-  // Each material on each kind of object (programs shared by many materials are linked once all the same).
-  return [m.uuid,o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,Boolean(o.morphTargetInfluences),a].join('|');
+  // What decides the full program: the material's key and build, and how the object draws (as render/prepare.js has it).
+  return [m.type,m.customProgramCacheKey?.(),JSON.stringify(fullDefines(m)),m.side,m.transparent,m.vertexColors,m.alphaTest>0,m.alphaToCoverage,m.forceSinglePass,m.flatShading,Boolean(m.map),Boolean(m.normalMap),
+    o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.isBatchedMesh,Boolean(o.morphTargetInfluences),o.receiveShadow,a].join('|');
 }
 /** A copy of m in its full build, with nothing of the original's state touched. */
 function fullCopy(m) {
@@ -91,13 +92,15 @@ function fullCopy(m) {
   return c;
 }
 class Job {
-  constructor() {this.done=new Map();this.queue=[];this.waiting=[];this.programs=new Set();this.copies=[];this.seen=new WeakSet();this.next=0;}
+  constructor() {this.done=new Map();this.queue=[];this.waiting=[];this.programs=new Set();this.copies=[];this.seen=new WeakMap();this.next=0;}
   /** Every kind of object a lean material is drawn on (shown or not, specks too) that has no full program yet. */
   scan(scene) {
     scene.traverse(o=>{
       if (!(o.isMesh || o.isPoints || o.isLine) || !o.geometry?.attributes?.position) return;
-      if (this.seen.has(o)) return;
-      this.seen.add(o);
+      // Looked at again when what decides its program changes (a pool's colours or geometry come later than the pool).
+      const was=this.seen.get(o);
+      if (was && was[0]===o.material && was[1]===o.geometry && was[2]===o.instanceColor) return;
+      this.seen.set(o,[o.material,o.geometry,o.instanceColor]);
       for (const m of [o.material].flat()) {
         if (!m || !live.has(m) || !m.defines || !('SEASON_LEAN' in m.defines)) continue;
         const key=keyOf(o,m);

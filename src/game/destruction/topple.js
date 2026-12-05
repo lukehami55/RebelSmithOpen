@@ -44,7 +44,7 @@ export function createTopple(ctx) {
     list.push(t);
     events.emit('crash',{speed:9,x:pivot.x,y:g+2,z:pivot.z,kind:'pole'});
     effects.dust(pivot.x,g+.5,pivot.z,2.5,'concrete',10);
-    dirty();
+    dirty([pivot.x,pivot.y,pivot.z,t.height+t.R0+4]);
   }
   function byMaterial(pieces) {
     const map=new Map();
@@ -97,7 +97,7 @@ export function createTopple(ctx) {
       for (let k=0;k<10;k++) timers.push({t:0,f:q=>{if (q<k*.25) return false;const a=R()*6.283;effects.dust(far[0]+Math.cos(a)*w,ground(...far)+.2,far[1]+Math.sin(a)*w,2+w*.3,'water',4,Math.cos(a)*2,Math.sin(a)*2,.2,1.2);return true;}});
       events.emit('splash',{x:far[0],y:ground(...far),z:far[1],speed:8,size:w*1.5});
     }
-    dirty();
+    dirty([pivot.x,pivot.y,pivot.z,t.height+t.R0+4]);
   }
   return {
     fall,

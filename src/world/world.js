@@ -529,6 +529,9 @@ export class World {
     return {y,nx:(y-a)/l,ny:4/l,nz:(y-b)/l,surface:'ground',provisional:true};
   }
 
+  /** Casters changed only inside a sphere: the outer shadow maps are redrawn for it only where they are read (render/sun.js). */
+  castersNear(x,y,z,r) {if (this.castersDirty!==true) (this.castersDirty ||= []).push(x,y,z,r);}
+
   /** Takes a destructible thing out of the world: its triangles, colliders and fittings. */
   destroy(id) {
     if (!id || this.destroyed.has(id)) return false;

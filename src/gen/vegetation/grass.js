@@ -7,7 +7,7 @@ import {SEASON_GLSL,seasonUniforms} from '../../render/season-shade.js';
 
 // Must match COVER in plan-planting.js. Ground classes of the ground kit map onto the same codes.
 const CLASS={lawn:1,rough:2,woodland:3,'woodland floor':3,gravel:4,sand:4,crop:5,dry:6,soil:0,none:0};
-const FIELD=128, FINE=2;              // metres across, cover texels per metre
+const FIELD=128, FINE=2, ROWS=16;     // metres across, cover texels per metre, frames to read the field anew
 export const RINGS={
   high:[{patch:3,radius:17,blades:5200,segments:1,width:.62},{patch:6,radius:52,blades:3000,segments:1,width:1.5}],
   balanced:[{patch:3,radius:13,blades:3600,segments:1,width:.74},{patch:6,radius:40,blades:1800,segments:1,width:1.9}],
@@ -121,7 +121,7 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
   const coverAt=(x,z)=>(world.clearanceAt?.(x,z) ?? 1)<.12?0:classAt(x,z) ?? world.coverAt?.(x,z) ?? 1;
   const rings=RINGS[quality].map((spec,index)=>createRing(spec,index,shared));
   for (const r of rings) object.add(r.mesh);
-  let centre=null;
+  let centre=null,redo=null;
 
   const fillHeight=(i,j)=>{height[mod(j,FIELD)*FIELD+mod(i,FIELD)]=heightAt(i+.5,j+.5);};
   const fillCover=(i,j)=>{cover[mod(j,FIELD*FINE)*FIELD*FINE+mod(i,FIELD*FINE)]=coverAt((i+.5)/FINE,(j+.5)/FINE);};
@@ -142,9 +142,30 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
     return true;
   };
 
+  // Read anew a few rows of each lattice a frame, inside `redo.box` [w,n,e,s] (metres): the old texels stand until their row is read.
+  const lattices=[[fillHeight,1,FIELD,heightMap],[fillCover,FINE,FIELD*FINE,coverMap],[fillTint,.5,FIELD/2,tintMap]];
+  const reread=()=>{
+    const [w,n,e,s]=redo.box;
+    redo.cursor.forEach((row,k)=>{
+      const [fill,per,side,map]=lattices[k],a0=Math.floor(centre[0]*per)-side/2,b0=Math.floor(centre[1]*per)-side/2;
+      const i0=Math.max(a0,Math.floor(w*per)-1),i1=Math.min(a0+side,Math.ceil(e*per)+1),j1=Math.min(b0+side,Math.ceil(s*per)+1);
+      if (row===null) row=Math.floor(n*per)-1;
+      row=Math.max(row,b0);
+      for (let left=Math.ceil(side/ROWS);left>0 && row<j1;left--,row++) for (let i=i0;i<i1;i++) fill(i,row);
+      if (i0<i1) map.needsUpdate=true;
+      redo.cursor[k]=row;
+      if (row>=j1) redo.cursor[k]=Infinity;
+    });
+    if (redo.cursor.every(r=>r===Infinity)) redo=null;
+  };
+
   return {object,rings,
-    /** Re-read ground data, e.g. after a tile under the camera changed. */
-    invalidate() {centre=null;},
+    /** Re-read ground data, e.g. after a tile near the camera arrived: inside bounds [w,n,e,s] (metres), or everywhere, over the next frames. */
+    invalidate(bounds=null) {
+      if (!centre) return;
+      const box=bounds ?? [-Infinity,-Infinity,Infinity,Infinity];
+      redo={box:redo?[Math.min(redo.box[0],box[0]),Math.min(redo.box[1],box[1]),Math.max(redo.box[2],box[2]),Math.max(redo.box[3],box[3])]:box,cursor:[null,null,null]};
+    },
     update(camera,time=0) {
       const eye=shared.uEye.value.setFromMatrixPosition(camera.matrixWorld),next=[Math.round(eye.x),Math.round(eye.z)];
       shared.uTime.value=time%3600;
@@ -153,11 +174,13 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
       object.visible=above<RINGS[quality].at(-1).radius;
       if (!object.visible) return;
       if (!centre || centre[0]!==next[0] || centre[1]!==next[1]) {
+        if (!centre || Math.abs(next[0]-centre[0])>=FIELD || Math.abs(next[1]-centre[1])>=FIELD) redo=null; // read whole below
         if (scroll(fillHeight,1,FIELD,centre,next)) heightMap.needsUpdate=true;
         if (scroll(fillCover,FINE,FIELD*FINE,centre,next)) coverMap.needsUpdate=true;
         if (scroll(fillTint,.5,FIELD/2,centre,next)) tintMap.needsUpdate=true;
         centre=next;
       }
+      if (redo) reread();
       for (const r of rings) r.update(camera,eye,ground,(x,z)=>cover[mod(Math.floor(z*FINE),FIELD*FINE)*FIELD*FINE+mod(Math.floor(x*FINE),FIELD*FINE)]);
     },
     dispose() {

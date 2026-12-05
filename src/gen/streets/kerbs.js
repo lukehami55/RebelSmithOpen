@@ -1,7 +1,8 @@
 // Kerbside parking. A street whose blocks stand wall to wall along the walk has cars at its curbs: both sides where its
 // pavement holds them, slanted where it is wide and slow. Judged block by block from the mapped outlines over the whole
 // length of the block, so every tile that meets a block says the same.
-import {pointAt,project,samples} from '../../core/line.js';
+import {offsetLine,pointAt,project,samples} from '../../core/line.js';
+import {heading} from '../roads/network.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {insidePolygon,overlaps} from '../../data/geography.js';
@@ -104,6 +105,7 @@ export function frontageWalks(edges,box) {
 export function fitKerbs(network,tile) {
   const built=tile.vectors.built ?? [];
   if (!built.length) return;
+  const before=new Map(),short=[];
   for (const edge of network.edges) {
     // A trunk through a town (a main street, not a freeway) planned by the engine keeps its kerbs too.
     if (!overlaps(edge.box,tile.padded,4) || !(CLASS.test(edge.cls) || edge.cls==='trunk' && !edge.freeway && asPlanned(edge)) || edge.half<2.7) continue;
@@ -111,8 +113,9 @@ export function fitKerbs(network,tile) {
     // Planned from the survey's tags (gen/streets2): its parking lanes are the bays, and its width already holds them.
     if (asPlanned(edge)) {
       if (edge.link || edge.bridge || edge.freeway) continue;
+      before.set(edge,edge.laneSpec.map(l=>({...l})));
       // A short piece (split at a crossing or a bend) parks where the survey says, as its neighbours do.
-      if (edge.length<34) {const k=specKerb(edge,false);if (k) edge.kerb=k;continue;}
+      if (edge.length<SHORT) {const k=specKerb(edge,false);if (k) edge.kerb=k;short.push(edge);continue;}
       const walled=edge.curbed && !edge.divided && Math.max(...shares)>=.5 && shares[0]+shares[1]>=.75;
       // Cars stand at the kerbs of a walled block: the planned street makes room for them, as far as the walls and walks allow.
       if (walled && shares.gap<FAR) addParking(edge,Math.max(edge.half,shares.gap-(shares.gap<6?1.9:shares.gap<9?2.5:3.2)),{trams:tramSides(edge,tile.vectors.rails),shares});
@@ -133,6 +136,54 @@ export function fitKerbs(network,tile) {
     if (!plan) continue;
     edge.kerb=plan;
     edge.lanes=plan.lanes.slice();edge.centre=plan.centre;
+  }
+  carryKerbs(short,before);
+}
+
+// One street, one section: the short pieces a junction or a crossing splits off (never judged for walls) take what the street's long pieces
+// either side of them made of the same lane list, so lanes and kerbs do not step 4-3-4 across a junction.
+const SHORT=34,CHAIN=60;
+const keyOf=s=>s.map(l=>`${l.kind}${l.dir ?? ''}${l.stand ?? ''}:${(l.to-l.from).toFixed(1)}`).join(' ');
+const turned=s=>Object.assign(s.map(l=>({...l,from:-l.to,to:-l.from,...(l.dir?{dir:-l.dir}:{})})).reverse(),{half:s.half});
+/** The long piece of the same street straight on past `end`, through short pieces planned alike: {o, flip (runs the other way)} or null. */
+function beyond(edge,end,before) {
+  const mine=keyOf(before.get(edge));
+  let at=edge,side=end,flip=false,run=0;
+  for (;;) {
+    const node=at[side],u=heading(at,side);
+    const on=(node?.edges ?? []).map(q=>q.edge).filter(o=>o!==at && before.has(o) && o.cls===edge.cls && o.oneway===edge.oneway && (edge.name?o.name===edge.name:o.osm===edge.osm)
+      && (o.a===node || o.b===node) && (([x,z])=>u[0]*x+u[1]*z<-.8)(heading(o,o.a===node?'a':'b')));
+    if (on.length!==1) return null;
+    const o=on[0],same=side==='b'?o.a===node:o.b===node;
+    if (!same && edge.oneway) return null;
+    flip=flip!==!same;
+    if (keyOf(flip?turned(before.get(o)):before.get(o))!==mine) return null;
+    if (o.length>=SHORT) return {o,flip};
+    if ((run+=o.length)>CHAIN) return null;
+    at=o;side=o.a===node?'b':'a';
+  }
+}
+function carryKerbs(short,before) {
+  const takes=[];
+  for (const edge of short) {
+    const ends=['a','b'].map(end=>beyond(edge,end,before));
+    if (!ends[0] || !ends[1]) continue;
+    const specs=ends.map(({o,flip})=>flip?turned(o.laneSpec):o.laneSpec),key=keyOf(specs[0]);
+    if (key!==keyOf(specs[1]) || key===keyOf(before.get(edge))) continue;
+    takes.push([edge,specs[0],ends.reduce((n,{o,flip})=>n+(o.shift ?? 0)*(flip?-1:1),0)/2]);
+  }
+  // Read from the long pieces only, so the answer does not hang on the order of the short ones.
+  for (const [edge,spec,shift] of takes) {
+    const s=Object.assign(spec.map(({...l})=>l),{half:spec.half});
+    edge.laneSpec=s;edge.half=s.half;
+    edge.lanes=[s.filter(q=>q.kind==='lane' && q.dir>0).length,s.filter(q=>q.kind==='lane' && q.dir<0).length];
+    const d=shift-(edge.shift ?? 0);
+    if (Math.abs(d)>.01) {
+      edge.points=offsetLine(edge.points,d);edge.shift=shift;
+      edge.box=edge.points.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
+    }
+    const k=specKerb(edge,true);
+    if (k) edge.kerb=k;
   }
 }
 

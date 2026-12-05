@@ -1,7 +1,8 @@
 // Deck plate girders on bents: the ordinary railway span over a street or a creek. A bent stands only where no street,
 // shoulder or path runs beneath (kit.taken); a gap too long for girders takes a truss. Near and far tiles build the same.
-import {girderSpans,steelOf} from '../roads/spans.js';
+import {girderSpans,steelOf,viaductSpans} from '../roads/spans.js';
 import {hashString} from '../../core/rng.js';
+import {VIADUCT} from './plan.js';
 
 const CONCRETE=[[.52,.5,.46],[.46,.45,.42],[.56,.53,.48]],DECK=.6,GIRDER=3.22,CURB=.3,CLEAR=4.95,STAND=.6;
 
@@ -20,6 +21,8 @@ export function railGirders(kit,path,{wet=null,colliders=null,depth=1.5}={}) {
   // A bent needs ground clear of every street and its shoulders under the whole of its cap.
   // A river wide enough to be navigated keeps one long span over its middle.
   const channel=path.water && path.water[1]-path.water[0]>=120?(path.water[0]+path.water[1])/2:null;
+  // A long viaduct stands on piers about every 30 m (its low ends on short ones), a longer span only over what crosses beneath.
+  const long=L>=VIADUCT;
   const ground=s=>{
     const F=frame(s),p=at(s);
     if (channel!=null && Math.abs(s-channel)<32) return 0;
@@ -27,7 +30,14 @@ export function railGirders(kit,path,{wet=null,colliders=null,depth=1.5}={}) {
     for (const o of [-GIRDER-.4,-1.4,0,1.4,GIRDER+.4]) for (const f of [-.55,0,.55]) {const q=F(f,o,0);if (kit.taken(q[0],q[2],STAND)) return 0;}
     return wet?.(p.x,p.z)?2:1;
   };
-  const spans=girderSpans(L,ground),deepOf=[];
+  // One column under a hammerhead cap: it needs clear ground only about the line, so it stands beside a road running beneath.
+  const column=s=>{
+    const F=frame(s),p=at(s);
+    if (s<6 || s>L-6 || channel!=null && Math.abs(s-channel)<32) return 0;
+    for (const o of [-1.2,0,1.2]) for (const f of [-.55,0,.55]) {const q=F(f,o,0);if (kit.taken(q[0],q[2],STAND)) return 0;}
+    return wet?.(p.x,p.z)?2:1;
+  };
+  const spans=long?viaductSpans(L,column):girderSpans(L,ground),deepOf=[];
   for (const [a,b,form] of spans) {
     if (form==='truss') {kit.build(path,{form:'truss',a,b,spans:[[a,b]],piers:[]},depth);deepOf.push(depth-DECK);continue;}
     // Deeper with the span, never so deep that a street beneath loses its headroom.
@@ -62,11 +72,11 @@ export function railGirders(kit,path,{wet=null,colliders=null,depth=1.5}={}) {
   spans.slice(1).forEach(([s],i)=>{
     const p=at(s),F=frame(s),D=Math.max(deepOf[i],deepOf[i+1]),top=p.y-DECK-D;
     kit.box(F,-.55,.55,-GIRDER-.45,GIRDER+.45,top-.9,top,stone,'concrete');
-    for (const o of [-GIRDER+.6,GIRDER-.6]) {
-      const q=F(0,o,0),low=kit.base(q[0],q[2])-.4;
+    for (const o of long?[0]:[-GIRDER+.6,GIRDER-.6]) {
+      const q=F(0,o,0),low=kit.base(q[0],q[2])-.4,w=long?.8:.42;
       if (top-.9-low<.3) continue;
-      kit.box(F,-.42,.42,o-.42,o+.42,low,top-.9,stone,'concrete');
-      kit.box(F,-.8,.8,o-.8,o+.8,low-.2,low+.5,stone,null);
+      kit.box(F,-w,w,o-w,o+w,low,top-.9,stone,'concrete');
+      kit.box(F,-w-.4,w+.4,o-w-.4,o+w+.4,low-.2,low+.5,stone,null);
     }
   });
   return spans;

@@ -14,6 +14,7 @@ import {createWaterMirror} from './render/water-mirror.js';
 import {createWaterMaterials,createWaterPrototypes} from './gen/water/prototypes.js';
 import {createView} from './render/view.js';
 import {addSpecks,drawOnce} from './render/warm.js';
+import {prepare,prepareState,prepareTick,prepareWith} from './render/prepare.js';
 import {Instancer} from './render/instancer.js';
 import {createProps} from './render/props.js';
 import {createBuildingMaterials} from './gen/buildings/materials.js';
@@ -186,7 +187,9 @@ const grass=createGrass({quality:settings.quality,world:{
   clearanceAt:(x,z)=>world.groundAt(x,z)?.surface==='ground'?1:0,
 }});
 scene.add(grass.object);
-world.onTile((kind,tile)=>{if (camera.position.x>tile.bounds[0]-80 && camera.position.x<tile.bounds[2]+80 && camera.position.z>tile.bounds[1]-80 && camera.position.z<tile.bounds[3]+80) grass.invalidate();});
+// What a tile brings is linked as it arrives, out of sight, not at its first draw (render/prepare.js).
+world.onTile((kind,tile)=>{if (kind==='add') prepare(tile.group.children);});
+world.onTile((kind,tile)=>{if (camera.position.x>tile.bounds[0]-80 && camera.position.x<tile.bounds[2]+80 && camera.position.z>tile.bounds[1]-80 && camera.position.z<tile.bounds[3]+80) grass.invalidate(tile.bounds);});
 game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,hour:()=>sky.hour,container:document.getElementById('hud'),cull:()=>state==='play' && !glide.on && !reflects,assetBase:`${base}assets/game/`,fov:settings.fov,
   units:settings.units,onPause:pause,onMapPoint(p) {travel({...geoOf(p.x,p.z),name:p.title,title:p.title},p.action);}}});
 game.hud.northUp=settings.compass==='north';
@@ -396,7 +399,7 @@ function step(now) {
   if (state==='play' || state==='pause' || state==='settle') game.update(dt,time.value);
   // A frame left out while the season's shaders change over (render/season-variants.js): the last one stays up.
   let changeOver=false;
-  if (state==='play' || state==='pause') {seasonArrive(view,scene,camera,now);changeOver=seasonTick(now);}
+  if (state==='play' || state==='pause') {seasonArrive(view,scene,camera,now);changeOver=seasonTick(now);prepareWith(view,scene,camera);prepareTick();}
   if ((state==='play' || state==='settle') && !free.on) glide.update(dt,camera,state==='settle'?shell.arrival.pose:null,settings.fov);
   if (free.on) {
     camera.position.set(free.x,free.y,free.z);
@@ -433,7 +436,7 @@ function draw() {
   focus.copy(camera.position);
   const g=world.groundAt(focus.x,focus.z);
   if (g) focus.y=g.y+Math.min(30,Math.max(0,camera.position.y-g.y));
-  sun.update(focus,forward,world.castersDirty || instancer.changed);
+  sun.update(focus,forward,world.castersDirty,instancer.changed);
   world.castersDirty=instancer.changed=false;
   sky.dome.position.copy(camera.position);
   life.update(frameTime);
@@ -457,7 +460,7 @@ ready=true;
 if (wanted) open(wanted);
 
 if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,
-  draw,setHour,env,seasonShaders:{state:variantsState,full:goFull,flip:flipForTools,ask:seasonAsk},setSeason(p) {yearTo=yearWant=null;setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
+  draw,setHour,env,seasonShaders:{state:variantsState,full:goFull,flip:flipForTools,ask:seasonAsk},prepared:prepareState,setSeason(p) {yearTo=yearWant=null;setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
   begin() {free.on=true;free.y=(world.groundAt(free.x,free.z)?.y ?? 0)+200;document.getElementById('hud').hidden=true;},
   release() {free.on=false;document.getElementById('hud').hidden=false;},
   look(from,to,h,th) {

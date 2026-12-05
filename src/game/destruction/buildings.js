@@ -111,7 +111,7 @@ export function createBuildings(ctx) {
       if (!flat) effects.decals.add('soot',x+nx*.02,y+ry*1.4,z+nz*.02,nx,ny,nz,rx*2.6,0,{upright:true,tall:1.35,lift:.035});
     }
     if (b.kind==='water_tower' && !quiet) leak(b,hole);
-    dirty();
+    dirty(b);
     return true;
   }
   function* cutting(b,hole,{quiet,push}) {
@@ -127,7 +127,7 @@ export function createBuildings(ctx) {
       yield* fling(b,hole,[...cut.fallen,...cut.inner],hole.n,push);
       ctx.release(hole.x,hole.y,hole.z,Math.max(hole.rx,hole.ry));
     }
-    dirty();
+    dirty(b);
   }
   const tonesOf=b=>({wall:(b.colours?.wall ?? [.45,.43,.4]).map(v=>v*.8),roof:(b.colours?.roof ?? [.16,.15,.15]).map(v=>v*.9)});
   /** The bits cut from a hole fall out of it and lie at its foot. */
@@ -294,7 +294,7 @@ export function createBuildings(ctx) {
         yield* prepare(b);
         for (const solids of b.cuts) {const cut=yield* shells.cutting(tile,b.id,solids);cut.apply();b.inner?.append(rimsOf(cut.rims,b.round?'metal':b.material,rng(7),{tank:b.round}).piece());}
         for (const [x,y,z,reach,k] of b.chars) char(b,x,y,z,reach,k,false);
-        dirty();
+        dirty(b);
       })());
     }
   }

@@ -59,9 +59,9 @@ def paint_aerial(sheet, draw, photo, left, top, width, height, camera, size_m, f
               fill="#ffffff", stroke_width=2, stroke_fill="#142021")
 
 
-def build_sheet(site, round_dir, tag_mode, naip_dates, alt_mode="tags"):
+def build_sheet(site, round_dir, deployed_dir, tag_mode, naip_dates, alt_mode="tags"):
     audit = round_dir.parent
-    sources = [("REAL", audit / "real", ""), ("DEPLOYED", audit / "deployed", ""), ("NEW", round_dir, "")]
+    sources = [("REAL", audit / "real", ""), ("DEPLOYED", deployed_dir, ""), ("NEW", round_dir, "")]
     if tag_mode:
         sources.append(("NEW+" + alt_mode, round_dir, "-" + alt_mode))
 
@@ -129,7 +129,7 @@ def build_sheet(site, round_dir, tag_mode, naip_dates, alt_mode="tags"):
     return sheet
 
 
-def main(round_dir):
+def main(round_dir, deployed_dir):
     audit = round_dir.parent
     repo = audit.parent.parent
     sites = json.loads((repo / "tools/look/street-sites.json").read_text(encoding="utf-8"))
@@ -141,7 +141,7 @@ def main(round_dir):
     output.mkdir(parents=True, exist_ok=True)
     thumbs = []
     for site in sites:
-        sheet = build_sheet(site, round_dir, tag_mode, naip_dates, alt_mode)
+        sheet = build_sheet(site, round_dir, deployed_dir, tag_mode, naip_dates, alt_mode)
         sheet.save(output / f"{site['id']}.jpg", quality=90)
         sheet.thumbnail((760, 190), Image.Resampling.LANCZOS)
         thumbs.append((site["name"], sheet))
@@ -161,4 +161,6 @@ def main(round_dir):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve())
+    round_dir = Path(sys.argv[1]).resolve()
+    deployed_dir = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else round_dir.parent / "deployed"
+    main(round_dir, deployed_dir)

@@ -9,7 +9,7 @@ import {createLedger} from '../../world/ledger.js';
 import {createHeap} from './heap.js';
 import {createRubble} from './rubble.js';
 import {createWreck} from './wreck.js';
-import {createBodies,hideRow} from './bodies.js';
+import {createBodies,hideRow,reachOf} from './bodies.js';
 import {createPieces} from './pieces.js';
 import {createBuildings,byMaterial} from './buildings.js';
 import {createTrees} from './trees.js';
@@ -28,14 +28,28 @@ const kindOf=c=>c.kind==='deck' && !c.id && /concrete|metal/.test(c.material ?? 
 const FUEL=/^(pump|dispenser|propane)/;
 const DUST={wood:'wood',steel:'concrete',brick:'brick',concrete:'concrete',stone:'concrete',plastic:'plaster',glass:'plaster'};
 
+const sphereOf=at=>{
+  if (!at) return null;
+  if (at.length===4) return at.every(Number.isFinite)?at:null;
+  const b=at.isBox3?[at.min.x,at.min.y,at.min.z,at.max.x,at.max.y,at.max.z]:at.box?.length===6?at.box:null,s=b && [(b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2,Math.hypot(b[3]-b[0],b[4]-b[1],b[5]-b[2])/2+(at.isBox3?0:5)];
+  return s?.every(Number.isFinite)?s:null;
+};
+/** A sphere about nodes ({x,z,y0,y1,r}) and what they may throw, `more` metres. */
+const spanOf=(list,more)=>{
+  const b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+  for (const n of list) {const r=n.r ?? 1;b[0]=Math.min(b[0],n.x-r);b[1]=Math.min(b[1],n.y0);b[2]=Math.min(b[2],n.z-r);b[3]=Math.max(b[3],n.x+r);b[4]=Math.max(b[4],n.y1);b[5]=Math.max(b[5],n.z+r);}
+  return [(b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2,Math.hypot(b[3]-b[0],b[4]-b[1],b[5]-b[2])/2+more];
+};
+
 export function createDestruction({scene,world,effects,events,renderer,camera,detail=1}) {
   const source=world.source,ledger=createLedger(),heap=createHeap(),R=rng(5150),r=(a,b)=>a+R()*(b-a),timers=[],jobs=[],jets=[],groups=new Map(),wear=new Map();
-  const dirty=()=>{source.castersDirty=true;};
+  // Shadows are drawn again only where casters changed (render/sun.js): give a building, a box, [x,y,z,r], or nothing for anywhere.
+  const dirty=at=>{const s=sphereOf(at);if (s && source.castersNear) source.castersNear(...s);else source.castersDirty=true;};
   world.rubble=createRubble(world,heap);
   const ruin=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,side:THREE.DoubleSide});
   world.eye=camera.position;
   const wreck=createWreck(scene,{renderer,camera,heap,noise:effects.particles.map,onDirty:dirty}),bodies=createBodies(scene,world,{heap,onDirty:dirty,limit:Math.round(300*Math.min(1.3,detail))}),pieces=createPieces(world),shells=createShells(world),trees=createTrees(scene,world,{effects,events,onDirty:dirty});
-  let warmed=false,crush=()=>{},hurtCount=0,vehicles=()=>[],alight=()=>[],loud=0;
+  let beat=0,warmed=false,crush=()=>{},hurtCount=0,vehicles=()=>[],alight=()=>[],loud=0;
   const plants=()=>source.plants ?? null;
   // Rays meet a tall piece (a trailer, a boxcar, a bus, a tank) by its own box: its stand-in body stops at 2.1 m.
   world.pieceHit=(ax,ay,az,bx,by,bz,limit=1,n={})=>{
@@ -89,7 +103,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   }
   // Pieces made over the next frames, ahead of the long sums; what they replace goes when they are there.
   const quick=[];
-  function* swap(make,hold) {yield* make;for (const f of hold) f();dirty();}
+  function* swap(make,hold) {const made=yield* make;for (const f of hold) f();dirty(made?.box);}
   // A step of a long sum that ran over its share of a frame is noted (api.slow), so the next slice can be found.
   const slow=[],label=new WeakMap();
   function step(list) {
@@ -188,7 +202,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       if (done) {drop(own,c);if (FUEL.test(c.kind)) pump(...centreOf(c).toSpliced(1,0,c.y0));}
     }
     if (was) timers.push({t:0,f:t=>{if (t<.1) return false;after(was,cx,cz,reach,{dx,dz,speed:Math.min(2,speed*.4),weapon:'fall',burnt});return true;}});
-    dirty();
+    dirty(spanOf(list,4+clamp(speed,0,11)*.5));
     return list.length;
   }
   function thudLater(matter,x,y,z,speed,t) {timers.push({t:0,f:q=>{if (q<t) return false;thud(matter,x,y,z,speed);return true;}});}
@@ -274,7 +288,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     for (const c of world.colliders(x,z,size)) if (!c.gone && (c.id && c.id===n.id || c.material===n.rule.matter) && c.ring && !SHELL.test(c.kind) && !FIXED.test(c.kind)) {const [cx,cz]=centreOf(c);if (Math.hypot(cx-x,cz-z)<size*.9) drop(tileOf(c),c);}
     if (n.rule.matter==='wood') effects.splinters(x,y,z,1.2,0,0); else effects.masonry(x,y,z,nx,.5,nz,size*.5,'concrete',MATTER[n.rule.matter].chip,8);
     thud(n.rule.matter,x,y,z,6,1);
-    dirty();
+    dirty([x,y,z,size+4]);
     return true;
   }
   /** Half way: a post leans, a shell loses its nearest part. The rest stays where it is, still solid. */
@@ -292,7 +306,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       list[0].held=true;w.bodies=list;w.node=n;
       for (const c of colliders) c.leaning={node:n,row,body:list[0],wear:w};
       if (rule.dark && R()<.6) events.emit('dark',{x:n.x,y:n.y1,z:n.z});
-      dirty();
+      dirty([n.x,(n.y0+n.y1)/2,n.z,n.y1-n.y0+(n.r ?? 2)+3]);
       return;
     }
     const row=n.packet.data.slice(n.o,n.o+STRIDE),list=bodies.loosen(n.kind,row,{dx,dz,speed:0,parts:rule.parts,matter:rule.matter});
@@ -304,7 +318,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     list.forEach((o,k)=>{if (k===0) {o.v.set(dx*2.2,1.2,dz*2.2);o.onHit=(x,y,z,s)=>thud(rule.matter,x,y,z,s);} else {o.rest=true;o.held=true;o.v.set(0,0,0);o.w.set(0,0,0);}});
     w.bodies=list.slice(1);w.node=n;
     for (const c of colliders) c.leaning={node:n,row,body:null,wear:w};
-    dirty();
+    dirty([n.x,(n.y0+n.y1)/2,n.z,n.y1-n.y0+(n.r ?? 2)+3]);
   }
   /** A piece that was already half broken goes the rest of the way. */
   function finish(c,how) {
@@ -360,7 +374,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       move:(q,k)=>({x:q.c[0]+hit.nx*(.4+k()*1.6)+(k()-.5),z:q.c[2]+hit.nz*(.4+k()*1.6)+(k()-.5),start:k()*.05,vy:1+k()*2,spin:.8,lean:.4,sink:.1})});
     effects.masonry(hit.x,hit.y,hit.z,hit.nx,0,hit.nz,size,'concrete',null,9);
     events.emit('crash',{speed:7,x:hit.x,y:hit.y,z:hit.z,kind:'wall'});
-    dirty();
+    dirty([hit.x,hit.y,hit.z,size+4]);
     return true;
   }
 
@@ -781,6 +795,12 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     for (let i=timers.length-1;i>=0;i--) {const t=timers[i];if (!t) continue;t.t+=dt;const t0=performance.now(),done=t.f(t.t),d=performance.now()-t0;if (d>12) slow.push(`timer ${d.toFixed(0)}`);if (done) {const k=timers.indexOf(t);if (k>=0) timers.splice(k,1);}}
     {const t0=performance.now();wreck.update(dt);bodies.update(dt);trees.update(dt);const d=performance.now()-t0;if (d>12) slow.push(`pieces ${d.toFixed(0)}`);}
     fire.update(dt);build.update(dt);
+    // Pieces in the air: the outer shadow maps that show them follow them every sixth frame (render/sun.js), whatever else happens.
+    // (Marked 'moving' for tools that replay the old rule, which had no such refresh.)
+    if (++beat%6===0 && source.castersNear) {
+      const flying=bodies.list.filter(o=>!o.rest);
+      for (const s of [...[...wreck.handles].filter(h=>!h.done && wreck.clock<h.until-.8).map(h=>sphereOf(h.box)),flying.length && reachOf(flying,1)]) if (s) source.castersNear(...s,'moving');
+    }
     for (let i=jets.length-1;i>=0;i--) { // a broken main
       const j=jets[i];
       j.t+=dt;

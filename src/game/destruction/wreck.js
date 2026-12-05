@@ -149,7 +149,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     // A heap higher than where it started: it only slides and lies down.
     if (drop<=-.3) data[o+15]=4.905*T;
     record.end=Math.max(record.end,go.start+T);
-    record.box.expandByPoint(E.set(x,y,z));
+    record.box.expandByPoint(E.set(x,drop>-.3?y:c.c[1],z)); // where it comes to rest, as drawn
     return T;
   }
 
@@ -229,10 +229,10 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     record.end+=late;
     texture.needsUpdate=true;
     for (const m of meshes) parent.add(m);
-    const handle={meshes,count:total,at,baked:false,until:record.end+.8,done:false,vertices:meshes.reduce((s,m)=>s+m.geometry.attributes.position.count,0),centre:record.box.getCenter(new THREE.Vector3()),
+    const handle={meshes,count:total,at,baked:false,until:record.end+.8,done:false,box:record.box.clone().expandByScalar(3),vertices:meshes.reduce((s,m)=>s+m.geometry.attributes.position.count,0),centre:record.box.getCenter(new THREE.Vector3()),
       remove() {for (const m of meshes) {m.parent?.remove(m);m.geometry.dispose();}meshes.length=0;if (!handle.baked) give(at,total);handles.delete(handle);handle.gone=true;}};
     handles.add(handle);
-    onDirty();
+    onDirty(handle.box);
     return handle;
   }
   function quad(o,a,b,c,d,n,col,k) {
@@ -308,7 +308,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     update(dt) {
       uClock.value+=dt;
       heap.update(uClock.value);
-      for (const h of handles) if (!h.done && uClock.value>h.until) {h.done=true;onDirty();baking.push(h);}
+      for (const h of handles) if (!h.done && uClock.value>h.until) {h.done=true;onDirty(h.box);baking.push(h);}
       if (baking.length) {
         job??=bake(baking[0]);
         const end=performance.now()+3;

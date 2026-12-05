@@ -42,7 +42,7 @@ export function createFall(ctx) {
     heap.lay(box[0]-3.2,box[1]-3.2,box[2]+3.2,box[3]+3.2,(x,z)=>depth(x,z)*.92,wreck.clock+when,b.base);
     const sunk=-top-1;
     m.mesh.position.y=sunk;m.mesh.updateMatrix();
-    timers.push({t:0,f(t) {const u=clamp((t-when*.4)/(when*.9+.3),0,1);m.mesh.position.y=sunk*(1-u*u*(3-2*u));m.mesh.updateMatrix();if (u>=1) {dirty();return true;}return false;}});
+    timers.push({t:0,f(t) {const u=clamp((t-when*.4)/(when*.9+.3),0,1);m.mesh.position.y=sunk*(1-u*u*(3-2*u));m.mesh.updateMatrix();if (u>=1) {dirty(b);return true;}return false;}});
   }
 
   // --- some bays ------------------------------------------------------------------------
@@ -102,7 +102,7 @@ export function createFall(ctx) {
     timers.push({t:0,f:t=>{if (t<.25) return false;ctx.after(around,cx,cz,reach+3,{dx:0,dz:0,speed:1.5,weapon:'fall'});return true;}});
     keepFew(tile.key,handle);
     b.coming--;
-    dirty();
+    dirty(b);
   }
   const inside=(S,px,py,pz,cells)=>{const [u,v]=gridOf(S,px,pz),i=Math.floor(u),j=Math.floor(v),k=clamp(Math.floor((py-S.base)/S.h),0,S.nk-1);return i>=0 && j>=0 && i<S.nu && j<S.nv && cells.includes(cellAt(S,i,j,k));};
   /** What still stands gets bodies again: one prism for each upright block of standing bays. */
@@ -194,7 +194,7 @@ export function createFall(ctx) {
     // What lit the ground beneath it is out.
     for (const t of source.tiles?.values?.() ?? []) {const covers=t.meta?.buildings?.covers;if (!covers?.length) continue;const keep=covers.filter(q=>{const m=q.outer.reduce((s,p)=>[s[0]+p[0]/q.outer.length,s[1]+p[1]/q.outer.length],[0,0]);return ringGap(b.ring,m[0],m[1])>1;});if (keep.length<covers.length) {covers.splice(0,covers.length,...keep);events.emit('dark',{x:b.x,y:b.roof,z:b.z});}}
     events.emit('collapse',{x:b.x,y:b.base,z:b.z,size:span,height:b.height,ring:b.ring,material:b.material});
-    dirty();
+    dirty(b);
   }
 
   // --- wings, posts, legs, drums -------------------------------------------------------------
@@ -244,7 +244,7 @@ export function createFall(ctx) {
       effects.dust(cx,c.y0+.8,cz,1.6,b.material,7);
     }
     ctx.after(around,cx,cz,R0,{dx,dz,speed,weapon:'fall'});
-    dirty();
+    dirty(b);
     return pieces.length;
   }
   /** One post of several: only its own shaft goes. */
@@ -259,7 +259,7 @@ export function createFall(ctx) {
       cut.apply();
       const pieces=[...cut.fallen,...cut.inner];
       if (pieces.length) yield* wreck.addIn(yield* panelsIn(byMaterial(pieces),{cell:1.3,seed:7,limit:900}),{materialFor,ruin,ground:groundCache(c.y0+.6),random:R,parent:groupOf(b.tile.key),move:(q,k)=>({x:q.c[0]+dx*speed*.15+(k()-.5),z:q.c[2]+dz*speed*.15+(k()-.5),start:k()*.08,vy:1,spin:.4,sink:0})});
-      dirty();
+      dirty(b);
     })();
     jobs.push(ctx.named?.('column',job) ?? job);
   }

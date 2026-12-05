@@ -29,7 +29,7 @@ function venue(v,tile) {
   const f=v.field,random=rng(hashString(`venue ${v.id}`)),out=[],front=0;
   // The outfield, less the building, in artificial turf of two greens, laid in strips across the line of play.
   const field={outer:v.outfield.outer,holes:[]},turf=v.building?cut(field,{outer:v.building.outer,holes:[]}):[field],deg=Math.round(Math.atan2(f.uz,f.ux)*180/Math.PI);
-  const r=base('golf',`venue ${v.id}`,{part:'venue',level:false,regions:turf.map(q=>({kind:'green',...q,finish:'venue-rough'}))});
+  const r=base('golf',`venue ${v.id}`,{part:'venue',level:false,pads:[],regions:turf.map(q=>({kind:'green',...q,finish:'venue-rough'}))});
   // Targets, sand and the lighter turf where the picture shows them; the usual layout only where there is no picture.
   const seen=readOutfield(tile,v),band=d=>['red','yellow','green','blue','orange','white','purple'][Math.max(0,Math.min(6,Math.floor((d/YARD-10)/30)))];
   const targets=seen?.targets.length>2?seen.targets.map(t=>{const d=f.local(t.x,t.z)[1]-front;return {x:t.x,z:t.z,R:Math.min(15,t.r),colour:band(d)};}):
@@ -45,6 +45,8 @@ function venue(v,tile) {
   for (const {x,z,R,colour} of targets) {
     if (depthInside(x,z,field)<R+1 || v.building && insideShape(x,z,{outer:v.building.outer,holes:[]})) continue;
     r.pieces.push({kind:'range.target',x,z,yaw:random()*6.28,sx:R,sz:R,variant:FLAG[colour],r:R,h:.45},{kind:'sport.flag',x,z,yaw:random()*6.28,variant:FLAG[colour],r:0,sy:1.6});
+    // It stands upright on ground graded flat under it (its rim within 8 cm of level), so no side of it sinks into the turf.
+    r.pads.push({outline:{outer:circleRing(x,z,R+.6,24),holes:[]},lift:0,maxSlope:Math.min(.02,.08/R),ease:4});
   }
   // The yardage the bays see, on boards along the left of the outfield.
   for (const yards of [50,100,150,200]) {

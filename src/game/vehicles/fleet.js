@@ -56,7 +56,7 @@ function geometryOf(shell,spec=null) {
 
 /** An instanced mesh that grows and carries paint and light attributes. */
 function instanced(parent,geometry,material,capacity,{paint=true,castShadow=false,receiveShadow=true}={}) {
-  let mesh=null,cap=0,n=0;
+  let mesh=null,cap=0,n=0,mat=null,pa=null,la=null,wa=null;
   const sorting={counts:[0,0,0],at:[],room:REACH-6},make=n=>{
     const old=mesh,g=geometry.clone();
     if (paint) {
@@ -79,6 +79,9 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
       parent.remove(old);old.dispose();old.geometry.dispose();
     }
     parent.add(mesh);
+    // The arrays push writes, held here (a push per car per frame: thousands downtown).
+    mat=mesh.instanceMatrix.array;
+    if (paint) {pa=g.attributes.aPaint.array;la=g.attributes.aLights.array;wa=g.attributes.aWear.array;}
   };
   make(capacity);
   return {
@@ -86,12 +89,13 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     begin() {n=0;},
     push(matrix,car,wear=car.wear) {
       if (n>=cap) {mesh.count=n;make(cap*2);}
-      mesh.instanceMatrix.array.set(matrix,n*16);
+      const m=n*16;
+      for (let k=0;k<16;k++) mat[m+k]=matrix[k];
       if (paint) {
-        const p=mesh.geometry.attributes.aPaint.array,o=n*4,c=car.paint;
-        p[o]=c[0];p[o+1]=c[1];p[o+2]=c[2];p[o+3]=car.who;
-        mesh.geometry.attributes.aLights.array.set(car.lamps,n*4);
-        mesh.geometry.attributes.aWear.array.set(wear,n*4);
+        const o=n*4,c=car.paint,l=car.lamps;
+        pa[o]=c[0];pa[o+1]=c[1];pa[o+2]=c[2];pa[o+3]=car.who;
+        la[o]=l[0];la[o+1]=l[1];la[o+2]=l[2];la[o+3]=l[3];
+        wa[o]=wear[0];wa[o+1]=wear[1];wa[o+2]=wear[2];wa[o+3]=wear[3];
       }
       n++;
     },
@@ -107,14 +111,14 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     /** A cell's cars of one type at once (drawOf): matrices, paint, lamps and wear end to end. */
     fillAll(b) {
       while (n+b.n>cap) {mesh.count=n;make(cap*2);}
-      mesh.instanceMatrix.array.set(b.m,n*16);
-      if (paint) {const a=mesh.geometry.attributes;a.aPaint.array.set(b.paint,n*4);a.aLights.array.set(b.lights,n*4);a.aWear.array.set(b.wear,n*4);}
+      mat.set(b.m,n*16);
+      if (paint) {pa.set(b.paint,n*4);la.set(b.lights,n*4);wa.set(b.wear,n*4);}
       n+=b.n;
     },
     /** Many at once, without paint: matrices end to end. */
     fill(matrices) {
       while (n+matrices.length/16>cap) {mesh.count=n;make(cap*2);}
-      mesh.instanceMatrix.array.set(matrices,n*16);
+      mat.set(matrices,n*16);
       n+=matrices.length/16;
     },
     dispose() {parent.remove(mesh);mesh.dispose();mesh.geometry.dispose();geometry.dispose();},
@@ -123,15 +127,21 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
 
 /** What a cell draws as a whole (all of it in one band): its shown cars not under another deck, by type, as fillAll takes them; those under
  *  a deck go one by one (their sight test asks of the eye). Remade when the cell's cars change (cell.blocks too). */
-function drawOf(list) {
-  const by={},covered=[];
-  for (const car of list) if (!car.hidden) {if (car.under) covered.push(car); else (by[car.type] ??=[]).push(car);}
+function drawOf(list,garages) {
+  const by={},covered=[],up=[],ids=new Set();
+  let low=Infinity;
+  // up: covered cars over their garage's ground deck (its lowest car + 1 m, which only falls as tiles add cars: a car once up stays up).
+  for (const car of list) if (!car.hidden) {
+    if (!car.under) {(by[car.type] ??=[]).push(car);continue;}
+    ids.add(car.garage);
+    if (car.y-(garages.get(car.garage)?.y0 ?? car.y)>1) {up.push(car);low=Math.min(low,car.y);} else covered.push(car);
+  }
   for (const type in by) {
     const cars=by[type],n=cars.length,b={n,m:new Float32Array(n*16),paint:new Float32Array(n*4),lights:new Float32Array(n*4),wear:new Float32Array(n*4)};
     cars.forEach((car,k)=>{b.m.set(car.matrix,k*16);const c=car.paint;b.paint.set([c[0],c[1],c[2],car.who],k*4);b.lights.set(car.lamps,k*4);b.wear.set(car.wear,k*4);});
     by[type]=b;
   }
-  return {by,covered};
+  return {by,covered,up,low,ids};
 }
 // A car and how far a shadow map may move before it is drawn.
 const REACH=26,listsOf=t=>[t.near,t.mid,t.low,t.far,t.shadow,t.shade];
@@ -432,9 +442,13 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       // can reach through them is left out of the low and far bodies (shut()). Past the far body's start (190-220 m), from an eye no higher
       // than its ceiling, it shows at most between the spandrel (1.07 m) and its roof, a strip of 1-4 pixels: it dithers out with the
       // low body (not on the ground deck, which has no spandrel all round). On or in its own garage every car is drawn.
-      const under=d>bands.low[0] && car.under && rule.covered<3 && !atGarage.has(car.garage),shutNow=under && (rule.covered===2 || shut(car,vx,vy,vz));
-      if (d>bands.low[0] && d<bands.low[3] && !shutNow) t.low.push(car.matrix,car);
-      if (d>bands.far[0] && !(shutNow || under && vy-car.y<3.2 && car.y-(garages.get(car.garage)?.y0 ?? car.y)>1)) t.far.push(car.matrix,car);
+      // The sight test (thousands of cars downtown) only where its answer can change what is drawn.
+      const low=d>bands.low[0] && d<bands.low[3],far=d>bands.far[0];
+      const under=d>bands.low[0] && car.under && rule.covered<3 && !atGarage.has(car.garage);
+      const strip=under && far && vy-car.y<3.2 && car.y-(garages.get(car.garage)?.y0 ?? car.y)>1;
+      const shutNow=under && (low || far && !strip) && (rule.covered===2 || shut(car,vx,vy,vz));
+      if (low && !shutNow) t.low.push(car.matrix,car);
+      if (far && !(shutNow || strip)) t.far.push(car.matrix,car);
       if (d<CONTACT && !car.airborne) {
         const b=car.spec;
         M4.fromArray(car.matrix);
@@ -472,13 +486,20 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       }
       if (!seen && (whole && !each || map>2)) continue;
       const plain=d-cell.r>full && d+cell.r<end;
-      // All of the cell past the mid body and inside the far end: every car in it takes the same bodies (show() with the cell's distance),
-      // so those not under a deck are copied as one block a type, not car by car (downtown: thousands of parked cars a frame).
-      if (plain && seen && !each) {
-        cell.draw ??= drawOf(cell.list);
+      // All of the cell past the mid body: every car in it takes the same bodies (show() with the cell's distance), so those not under a deck
+      // are copied as one block a type, not car by car (downtown: thousands of parked cars a frame). A cell across the far end too: a far
+      // body past it is dithered out whole by its band (material.js uBand), so drawing it there changes no pixel; shadows stay car by car.
+      if (d-cell.r>full && seen && !each && (whole || map>2)) {
+        const w=cell.draw ??= drawOf(cell.list,garages);
         const low=d>bands.low[0] && d<bands.low[3],far=d>bands.far[0];
-        for (const type in cell.draw.by) {const b=cell.draw.by[type];if (low) tiers[type].low.fillAll(b);if (far) tiers[type].far.fillAll(b);}
-        for (const car of cell.draw.covered) show(car,d,3,true);
+        for (const type in w.by) {const b=w.by[type];if (low) tiers[type].low.fillAll(b);if (far) tiers[type].far.fillAll(b);}
+        for (const car of w.covered) show(car,d,3,true);
+        // Past the low body, from no higher than any of their ceilings, the upper covered cars all dither out (show()'s strip): skipped
+        // as a whole unless the eye is at one of their garages.
+        let at=false;
+        if (atGarage.size) for (const id of w.ids) if (atGarage.has(id)) {at=true;break;}
+        if (!low && far && rule.covered<3 && !at && vy-w.low<3.2) continue;
+        for (const car of w.up) show(car,d,3,true);
         continue;
       }
       for (const car of cell.list) {

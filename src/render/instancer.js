@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import {STRIDE} from '../core/packets.js';
 import {cascadeAt,cascadeVersion,cascadesNow,innermost,perCascade} from './cascades.js';
+import {joinChanges} from './caster-change.js';
 
 const NOISE='fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))';
 
@@ -54,6 +55,18 @@ export function cells(packet) {
   return out;
 }
 
+/** Kinds whose instances changed, each with where: true (anywhere) or spheres [x,y,z,r,...], so that only the shadow maps that show them are redrawn. */
+class Changes extends Map {
+  add(kind) {this.set(kind,true);return this;}
+  at(kind,x,y,z,r) {const w=this.get(kind);if (w===true) return;if (w) w.push(x,y,z,r);else this.set(kind,[x,y,z,r]);}
+}
+
+function rowChanged(instancer,kind,data,o) {
+  const proto=instancer.prototypes?.[kind],s=Math.max(Math.abs(data[o+4]),Math.abs(data[o+5]),Math.abs(data[o+6]));
+  if (!proto?.tall || proto.wire || !Number.isFinite(s) || !instancer.fresh.at) instancer.fresh.add(kind);
+  else instancer.fresh.at(kind,data[o],data[o+1],data[o+2],proto.tall*s+.5);
+}
+
 export class Instancer {
   /** prototypes: {[kind]: {geometry, material, range, castShadow}} */
   constructor(scene,prototypes,external={}) {
@@ -64,7 +77,7 @@ export class Instancer {
     this.kinds=new Map();
     this.missing=new Set();
     this.dirty=new Set();
-    this.fresh=new Set(); // kinds whose instances really changed, so their shadows must be redrawn
+    this.fresh=new Changes(); // kinds whose instances really changed, so their shadows must be redrawn
     this.eye=null;
     this.sorted=null; // where the shadow maps were when the casters were sorted
     // Every kind gets its buffers and, with them, its shaders while the place is being made: a kind met for the
@@ -82,22 +95,31 @@ export class Instancer {
       }
       const range=this.prototypes[packet.kind].range;
       for (const part of range && range<600?cells(packet):[packet]) {
-        const box=[Infinity,Infinity,-Infinity,-Infinity];
+        const box=[Infinity,Infinity,-Infinity,-Infinity],ys=[Infinity,-Infinity,0];
         for (let k=0;k<part.count;k++) {
-          const x=part.data[k*STRIDE],z=part.data[k*STRIDE+2];
+          const o=k*STRIDE,x=part.data[o],z=part.data[o+2],y=part.data[o+1];
           box[0]=Math.min(box[0],x);box[1]=Math.min(box[1],z);box[2]=Math.max(box[2],x);box[3]=Math.max(box[3],z);
+          if (y>-5e4) {ys[0]=Math.min(ys[0],y);ys[1]=Math.max(ys[1],y);}
+          ys[2]=Math.max(ys[2],Math.abs(part.data[o+4]),Math.abs(part.data[o+5]),Math.abs(part.data[o+6]));
         }
-        const p={...part,box,near:true,y:part.data[1]};
+        const p={...part,box,ys,near:true,y:part.data[1]};
         if (this.eye) p.near=this.reach(p)<ENTER;
         kept.push(p);
+        this.packetChanged(p);
       }
       this.dirty.add(packet.kind);
-      this.fresh.add(packet.kind);
     }
     this.tiles.set(key,kept);
   }
+  /** A packet of instances came or went: its shadows are redrawn only where the maps show them. */
+  packetChanged({kind,box,ys,count}) {
+    if (!count) return;
+    const tall=this.prototypes[kind]?.tall,s=[(box[0]+box[2])/2,(ys[0]+ys[1])/2,(box[1]+box[3])/2,Math.hypot(box[2]-box[0],ys[1]-ys[0],box[3]-box[1])/2+(tall ?? 0)*ys[2]+.5];
+    if (!tall || this.prototypes[kind].wire || !s.every(Number.isFinite)) this.fresh.add(kind);
+    else this.fresh.at(kind,...s);
+  }
   remove(key) {
-    for (const p of this.tiles.get(key) ?? []) {this.dirty.add(p.kind);this.fresh.add(p.kind);}
+    for (const p of this.tiles.get(key) ?? []) {this.dirty.add(p.kind);this.packetChanged(p);}
     this.tiles.delete(key);
     for (const owner of new Set(Object.values(this.external))) owner.remove(key);
   }
@@ -191,7 +213,8 @@ export class Instancer {
       v[i*2]=data[o+7];v[i*2+1]=data[o+11];
     }
     pool.count=count;
-    if (this.fresh.delete(kind)) this.changed=true;
+    const where=this.fresh.get(kind);
+    if (this.fresh.delete(kind)) this.changed=joinChanges(this.changed,where);
     for (const mesh of pool.meshes) {mesh.count=count;mesh.visible=count>0;}
     // Only the rows in use travel to the card.
     for (const a of [pool.matrix,pool.color,pool.variant]) {a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;}
@@ -200,7 +223,7 @@ export class Instancer {
   hide(kind,x,z) {
     for (const list of this.tiles.values()) for (const p of list) if (p.kind===kind) for (let k=0;k<p.count;k++) {
       const o=k*STRIDE;
-      if (Math.abs(p.data[o]-x)<.02 && Math.abs(p.data[o+2]-z)<.02) {p.data[o+4]=p.data[o+5]=p.data[o+6]=0;this.dirty.add(kind);this.fresh.add(kind);return true;}
+      if (Math.abs(p.data[o]-x)<.02 && Math.abs(p.data[o+2]-z)<.02) {rowChanged(this,kind,p.data,o);p.data[o+4]=p.data[o+5]=p.data[o+6]=0;this.dirty.add(kind);return true;}
     }
     return false;
   }
@@ -219,9 +242,12 @@ export class Instancer {
         near=Math.min(near,Math.hypot(x-ax-ux*t,z-az-uz*t));
       }
       if (!inside && near>pad) continue;
+      rowChanged(this,p.kind,p.data,o);
       p.data[o+4]=p.data[o+5]=p.data[o+6]=0;
-      this.dirty.add(p.kind);this.fresh.add(p.kind);
+      this.dirty.add(p.kind);
     }
   }
+  /** One instance row (as it stood) was hidden or put back: its shadow is redrawn only where the maps show it. */
+  changedAt(kind,data,o=0) {rowChanged(this,kind,data,o);}
   stats() {return Object.fromEntries([...this.kinds].map(([k,m])=>[k,m.count]));}
 }

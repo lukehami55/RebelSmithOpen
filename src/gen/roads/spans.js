@@ -107,7 +107,7 @@ export function planForm(path,seen) {
     if (wide>21 || clear>26 && wide>15) return clear>9?made('deckTruss',a,b,spans):null;
     return made('truss',a,b,spans);
   }
-  if (seen.kind==='trestle' || path.rail && !path.over && !path.water && L>70 && wet<L*.25 && clear>3) return made('trestle',0,L,[[0,L]],[]);
+  if (seen.kind==='trestle' || path.rail && !path.lifted && !/light_rail|tram|subway/.test(path.kind ?? '') && !path.over && !path.water && L>70 && wet<L*.25 && clear>3) return made('trestle',0,L,[[0,L]],[]);
   // Railways cross streets and creeks on deck girders; girderSpans gives a truss only to a span no bent can shorten.
   if (path.rail) return made('girder',0,L,[[0,L]],[]);
   // Trails keep the light spans they were given.
@@ -150,12 +150,12 @@ export function planSpans(structures,features) {
 }
 
 /** Where the bents of a girder bridge stand. ground(s): 0 nothing may stand there (a street beneath), 1 dry, 2 in water.
- * [[a,b,form]] from end to end: 'deck' plate girders, or 'truss' where the gap between places to stand is too long for them. */
-export function girderSpans(L,ground) {
+ * [[a,b,form]] from end to end: 'deck' girders about `span` long, or 'truss' where the gap between places to stand is longer than `most`. */
+export function girderSpans(L,ground,{span=18,most=GIRDER}={}) {
   const c=[{s:0,w:0}];
   for (let s=6;s<=L-6;s+=.5) {const g=ground(s);if (g) c.push({s,w:g===2?12:0});}
   c.push({s:L,w:0});
-  const cost=d=>5+(d<=34?(d-18)**2*.04:6+(d-34)*.8)+(d>90?(d-90)*5:0),best=[0],from=[-1];
+  const cost=d=>5+(d<=span+16?(d-span)**2*.04:6+(d-span-16)*.8)+(d>90?(d-90)*5:0),best=[0],from=[-1];
   for (let j=1;j<c.length;j++) {
     best[j]=Infinity;
     for (let i=j-1;i>=0;i--) {
@@ -166,9 +166,21 @@ export function girderSpans(L,ground) {
     }
   }
   const out=[];
-  for (let j=c.length-1;j>0;j=from[j]) {const a=c[from[j]].s,b=c[j].s;out.unshift([a,b,b-a>GIRDER?'truss':'deck']);}
+  for (let j=c.length-1;j>0;j=from[j]) {const a=c[from[j]].s,b=c[j].s;out.unshift([a,b,b-a>most?'truss':'deck']);}
   return out;
 }
 const GIRDER=45;
+/** A long viaduct's piers: about every `span` metres, each moved at most 8 m to where one may stand (stand(s) truthy), else left out (a longer
+ *  span over what crosses there). Each pier is decided by its own ground alone, so every tile that sees it places it alike.
+ *  [[a,b,form]] like girderSpans. */
+export function viaductSpans(L,stand,{span=30,most=70}={}) {
+  const n=Math.max(2,Math.round(L/span)),at=[0];
+  for (let k=1;k<n;k++) {
+    const s0=L*k/n;
+    for (const d of [0,2,-2,4,-4,6,-6,8,-8]) if (stand(s0+d)) {at.push(s0+d);break;}
+  }
+  at.push(L);
+  return at.slice(1).map((b,i)=>[at[i],b,b-at[i]>most?'truss':'deck']);
+}
 
 export const steelOf=(id,rail=false)=>(rail?[[.16,.13,.115],[.23,.22,.21],[.2,.13,.1]]:[[.2,.29,.25],[.36,.38,.39],[.24,.33,.42],[.28,.2,.16],[.42,.43,.42]])[hashString(id)%(rail?3:5)];

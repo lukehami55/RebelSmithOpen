@@ -21,13 +21,20 @@ export function baseGround(p,tile,plan) {
   return {...g,parent};
 }
 
+/** Rows of windows over the podium (near and far alike): the planned storeys, less the one the podium is, where that gives a floor height
+ *  a building has (2.7..5.5 m); else as many as the finish's floor height fills. */
+export function bodyLevels(p,span,podium,floorH,ground) {
+  const planned=(p.massing.storeys ?? 0)-(podium?1:0),fh=span/planned;
+  return ground && planned>=1 && fh>=2.7 && fh<=5.5?planned:Math.max(1,Math.round(span/floorH));
+}
+
 export function buildHighrise(sink,p,tile,plan,ctx) {
   const {reg,seed}=p,ring=reg.ring,s=p.finish,{random}=p,g=baseGround(p,tile,plan),edges=ringEdges(ring,p);
   const floor=Math.max(groundAtFront(tile,edges,g)+.05,g.hi-1.5),min=p.b.minHeight || 0,y0=floor+min;
   const top=Math.max(y0+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,height:p.massing.height ?? 12,seen:Boolean(p.f.seen)}},floor)),height=top-floor,parapet=height>30?1.2:.9,roofY=top-parapet;
   const A=Math.abs(area(ring)),fs=s.style+s.clad*16;
   const ground=min<1.5,podium=ground && height>9?Math.min(5.2,height*.4):0,code=s.code;
-  const bodyTop=roofY-.1,levels=Math.max(1,Math.round((bodyTop-y0-podium)/s.floorH)),fh=(bodyTop-y0-podium)/levels;
+  const bodyTop=roofY-.1,levels=bodyLevels(p,bodyTop-y0-podium,podium,s.floorH,ground),fh=(bodyTop-y0-podium)/levels;
   const {baseCode,baseColour}=s,roof=s.roof.colour;
   flatRoof(sink,{ring,holes:p.b.holes ?? [],y:roofY,parapet,code:s.roof.code,colour:roof,coping:scale(s.colour,.55),seed,frame:reg.frame,inner:scale(s.colour,.75),thick:Math.min(.35,Math.sqrt(A)*.04)});
   const front=mainFront(edges),shut=[],name=ownName(p),brand=p.brand?recipeById(p.brand):null;

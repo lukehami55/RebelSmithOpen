@@ -16,7 +16,7 @@ export function createTrees(scene,world,{effects,events,onDirty=()=>{}}) {
     scene.add(f.object);
     list.push(t);
     if (list.length>KEEP) drop(list.reduce((a,b)=>(a===t?b:Math.hypot(a.x-eye.x,a.z-eye.z)>Math.hypot(b.x-eye.x,b.z-eye.z)?a:b),list[0]));
-    onDirty();
+    onDirty([t.x,t.y,t.z,t.height+t.radius+1]);
     return t;
   }
   /** How far it can lean before the ground or a wall holds it. */
@@ -57,7 +57,7 @@ export function createTrees(scene,world,{effects,events,onDirty=()=>{}}) {
         if (t.angle>=t.rest) {
           t.angle=t.rest;
           const hard=t.rate*t.height;
-          if (t.bounces++<2 && hard>1.6) {t.rate*=-.12;t.onLand?.(t.x+t.dx*t.height*.6,t.z+t.dz*t.height*.6,hard);} else {t.state='lies';t.rate=0;t.onRest?.();onDirty();}
+          if (t.bounces++<2 && hard>1.6) {t.rate*=-.12;t.onLand?.(t.x+t.dx*t.height*.6,t.z+t.dz*t.height*.6,hard);} else {t.state='lies';t.rate=0;t.onRest?.();onDirty([t.x,t.y,t.z,t.height+t.radius+1]);}
         }
         t.object.quaternion.setFromAxisAngle(axis.set(t.dz,0,-t.dx),t.angle);
       }

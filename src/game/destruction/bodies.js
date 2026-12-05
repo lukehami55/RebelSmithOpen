@@ -21,13 +21,23 @@ export function takeInstance(instancer,tile,kind,x,z,reach=.3,y=null) {
   }
   return null;
 }
+/** A sphere about loose bodies, from where each came loose to where it is, and `more` metres: [x,y,z,r] or null. */
+export function reachOf(list,more) {
+  const b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+  for (const o of list) {
+    const h=o.half.length();
+    for (const p of [o.p,o.from ?? o.p]) {b[0]=Math.min(b[0],p.x-h);b[1]=Math.min(b[1],p.y-h);b[2]=Math.min(b[2],p.z-h);b[3]=Math.max(b[3],p.x+h);b[4]=Math.max(b[4],p.y+h);b[5]=Math.max(b[5],p.z+h);}
+  }
+  return list.length?[(b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2,Math.hypot(b[3]-b[0],b[4]-b[1],b[5]-b[2])/2+more]:null;
+}
 /** Hide a row of a packet: returns a copy of it. */
 export function hideRow(instancer,packet,o) {
   const row=packet.data.slice(o,o+STRIDE);
   packet.data[o+4]=packet.data[o+5]=packet.data[o+6]=0;
   // A sheared piece keeps its width and height whatever its scale says: it is put out of sight instead.
   if (instancer?.prototypes?.[packet.kind]?.wire && row[1]>-5e4) packet.data[o+1]=-1e5;
-  instancer?.dirty.add(packet.kind);instancer?.fresh?.add(packet.kind);
+  instancer?.dirty.add(packet.kind);
+  if (instancer?.changedAt) instancer.changedAt(packet.kind,row); else instancer?.fresh?.add(packet.kind);
   return row;
 }
 
@@ -135,6 +145,7 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
     o.yawQ=new THREE.Quaternion().setFromAxisAngle(UP,row[3]);
     o.q.copy(o.yawQ);
     o.p.copy(o.com).applyQuaternion(o.q);o.p.x+=row[0];o.p.y+=row[1];o.p.z+=row[2];
+    o.from=o.p.clone();
     list.push(o);awake.push(o);
     return o;
   }
@@ -156,7 +167,7 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
       const o=spawn(pool,row,tone);
       Object.assign(o,{mode:'hinge',dx,dz,angle:0,rate:Math.min(3.2,.35+speed*.09),foot:new THREE.Vector3(row[0],row[1],row[2]),height:pool.box.max.y*row[5],bounces:0,matter,delay});
       o.limit=restAngle(row[0],row[1],row[2],dx,dz,o.height)*(keep || 1);
-      pose(o);onDirty();
+      pose(o);onDirty([o.foot.x,o.foot.y,o.foot.z,o.height+1]);
       return [o];
     }
     const lists=pieces ?? [base];
@@ -171,7 +182,7 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
       pose(o);
       out.push(o);
     });
-    onDirty();
+    onDirty(reachOf(out,1));
     return out;
   }
   /** How far something of this height can lean before the ground or a wall holds it. */
@@ -204,7 +215,7 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
     o.rest=true;o.v.set(0,0,0);o.w.set(0,0,0);
     if (o.mode==='free' && heap) {const v=o.half.x*o.half.y*o.half.z*1.6;heap.add(o.p.x,o.p.z,v);o.heaped=[o.p.x,o.p.z,v];}
     body(o);
-    o.onRest?.(o);onDirty();
+    o.onRest?.(o);onDirty(reachOf([o],3));
   }
   const plane={x:0,y:0,z:0,nx:0,ny:1,nz:0};
   function floorUnder(o) {

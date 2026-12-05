@@ -1,14 +1,18 @@
 // Three shadow cascades around the viewer. Each box snaps to whole texels in
 // light space and keeps a fixed size, so shadow edges never swim. The two outer
-// maps are redrawn only when their box steps, with identical texels.
+// maps are redrawn only when their box steps, with identical texels, or when
+// casters change where they are read (caster-change.js).
 import * as THREE from 'three';
 import {setCascades,turned} from './cascades.js';
+import {joinChanges,servedBy,within} from './caster-change.js';
 
 const LEVELS={
   low:[[34,1024],[130,1024],[420,1024]],
   balanced:[[38,2048],[150,2048],[520,2048]],
   high:[[42,4096],[170,4096],[640,4096]],
 };
+// Frames between two redraws of a map for changes it alone shows (the widest map draws a kilometre of town).
+const EVERY=[1,1,3],HELD=64;
 
 export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],intensity=3.4) {
   const levels=LEVELS[quality] ?? LEVELS.balanced;
@@ -33,10 +37,20 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
     light.shadow.autoUpdate=false;
     light.shadow.needsUpdate=true;
     scene.add(light,light.target);
-    return {light,half,size,texel:half*2/size,x:NaN,y:NaN,w:NaN,again:0,behind:cam.far-half-450};
+    return {light,half,size,texel:half*2/size,x:NaN,y:NaN,w:NaN,again:0,behind:cam.far-half-450,far:cam.far,drawn:-1e9,stale:[],owed:false};
   });
   setCascades(cascades,right,top,direction);
-  const p=new THREE.Vector3();
+  const p=new THREE.Vector3(),light={right,top,direction};
+  let frame=0;
+  const redraw=(c,x,y,w)=>{
+    Object.assign(c,{x,y,w,drawn:frame,owed:false});
+    c.stale.length=0;
+    c.light.target.position.set(0,0,0).addScaledVector(right,x).addScaledVector(top,y).addScaledVector(direction,w);
+    c.light.position.copy(c.light.target.position).addScaledVector(direction,c.half+450);
+    c.light.target.updateMatrixWorld();
+    c.light.updateMatrixWorld();
+    c.light.shadow.needsUpdate=true;
+  };
   return {
     cascades,direction,
     /** A new hour: aim, colour and strength. */
@@ -50,8 +64,13 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
       }
       turned();
     },
-    /** Focus is the player; casters changed forces a redraw of every map. */
-    update(focus,forward,dirty=false) {
+    /**
+     * Focus is the player. Each of `changes`: true when casters changed anywhere (every map is redrawn), or [x,y,z,r,...] spheres
+     * where they changed: an outer map is redrawn for one only where the maps inside it do not answer for every pixel it can shadow.
+     */
+    update(focus,forward,...changes) {
+      frame++;
+      const dirty=changes.reduce(joinChanges,false),all=dirty===true,list=dirty || null;
       cascades.forEach((c,i)=>{
         // Lean the box ahead of the viewer, where shadows are seen.
         p.copy(focus).addScaledVector(forward,c.half*(i===0?.45:.4));
@@ -60,14 +79,20 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
         const moved=x!==c.x || y!==c.y || w!==c.w;
         // After a leap the casters are sorted anew over the next frames: those maps are drawn again when they have been.
         if (!(Math.hypot(x-c.x,y-c.y)<step*1.6)) c.again=3;
-        if (!moved && !dirty && i>0 && !c.again) return;
-        if (c.again) c.again--;
-        Object.assign(c,{x,y,w});
-        c.light.target.position.set(0,0,0).addScaledVector(right,x).addScaledVector(top,y).addScaledVector(direction,w);
-        c.light.position.copy(c.light.target.position).addScaledVector(direction,c.half+450);
-        c.light.target.updateMatrixWorld();
-        c.light.updateMatrixWorld();
-        c.light.shadow.needsUpdate=true;
+        if (i===0 || moved || all || c.again) {
+          if (c.again) c.again--;
+          redraw(c,x,y,w);
+          return;
+        }
+        const inner=cascades.slice(0,i);
+        // What changed where only inner maps are read waits; it is looked at again every frame, as the inner maps move.
+        if (list) for (let k=0;k<list.length;k+=4) {
+          const s=list.slice(k,k+4);
+          if (!within(c,s,light)) continue;
+          if (inner.some(q=>servedBy(q,s,light,c.texel))) c.stale.push(s); else c.owed=true;
+        }
+        if (!c.owed && c.stale.some(s=>!inner.some(q=>servedBy(q,s,light,c.texel)))) c.owed=true;
+        if (c.owed && frame-c.drawn>=EVERY[i] || c.stale.length>HELD) redraw(c,x,y,w);
       });
     },
     dispose() {for (const {light} of cascades) {scene.remove(light,light.target);light.dispose();}},

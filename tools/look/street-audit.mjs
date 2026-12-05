@@ -30,7 +30,8 @@ const gameTimeout = Number(arg('settle', 130)) * 1000;
 const frameWait = Number(arg('frame-wait', 1200));
 const expectedBundle = arg('expect-bundle');
 const realDir = join(root, 'real');
-const deployedDir = join(root, 'deployed');
+const deployedDir = resolve(root, arg('deployed-dir', 'deployed'));
+const expectedLiveBundle = arg('expect-live-bundle');
 const aerialDir = join(root, 'aerial');
 const json = value => JSON.stringify(value, null, 2) + '\n';
 const siteMeta = (dir, site, suffix = '') => join(dir, site.id + suffix + '.json');
@@ -186,7 +187,8 @@ async function captureGame(context, site, out, base, suffix = '') {
   const real = await metadata(realDir, site);
   const camera = real?.ok ? real.camera : cameraAt(site);
   const previous = await metadata(out, site, suffix);
-  const matchesBundle = bundle => !expectedBundle || out === deployedDir || bundle?.endsWith('/' + expectedBundle);
+  const requiredBundle = out === deployedDir ? expectedLiveBundle : expectedBundle;
+  const matchesBundle = bundle => !requiredBundle || bundle?.endsWith('/' + requiredBundle);
   const reusable = previous?.settled || flag('reuse-street') && previous?.scene?.localTile;
   if (!flag('refresh') && previous?.ok && reusable && previous.scene?.localTile !== false &&
       matchesBundle(previous.bundle) && JSON.stringify(previous.camera) === JSON.stringify(camera) &&
@@ -236,7 +238,7 @@ async function captureGame(context, site, out, base, suffix = '') {
       }
       return {hook: r?.look ? 'rebel' : 'fieldworkQA', bundle: [...document.scripts].find(s => s.type === 'module' && s.src)?.src};
     });
-    if (!matchesBundle(info.bundle)) throw new Error('Unexpected local bundle: ' + info.bundle);
+    if (!matchesBundle(info.bundle)) throw new Error('Unexpected game bundle: ' + info.bundle);
     let settled = true;
     try {
       if (info.hook === 'rebel') {
@@ -317,18 +319,30 @@ async function captureGame(context, site, out, base, suffix = '') {
     const ok = ground || settled;
     if (ok) await page.screenshot({path: siteImage(out, site, suffix), timeout: 25000});
     const probe = !probeSites.length || probeSites.includes(site.id);
+    const probeErrors = [];
+    const probing = name => {
+      const selected = arg(name + '-sites');
+      return out !== deployedDir && (selected ? selected.split(',').includes(site.id) : probe && flag(name));
+    };
+    const probeImage = async label => {
+      try {
+        await page.screenshot({path: siteImage(out, site, suffix + '-' + label), timeout: 25000});
+      } catch (error) {
+        probeErrors.push({label, error: error.message.split('\n')[0]});
+      }
+    };
     const seasonCycle = [];
-    if (probe && scene?.localTile && flag('season-cycle')) {
+    if (scene?.localTile && probing('season-cycle')) {
       for (const [phase, label] of [[0.04, 'winter'], [0.54, 'summer-return']]) {
         const season = await page.evaluate(value => window.rebel?.setSeason?.(value), phase);
         if (!season) break;
         await page.waitForTimeout(frameWait);
-        await page.screenshot({path: siteImage(out, site, suffix + '-' + label), timeout: 25000});
+        await probeImage(label);
         seasonCycle.push({label, season});
       }
     }
     const garageProbe = [];
-    if (probe && scene?.localTile && flag('garage-probe')) {
+    if (scene?.localTile && probing('garage-probe')) {
       for (const distance of [-12, -6, 6, 12]) {
         const [lat, lon] = offset(camera.lat, camera.lon, camera.heading, distance);
         await position(page, {...camera, lat, lon});
@@ -343,13 +357,13 @@ async function captureGame(context, site, out, base, suffix = '') {
         });
         const label = `garage-${distance < 0 ? 'back' : 'forward'}-${Math.abs(distance)}`;
         if (probe.cameraTile) {
-          await page.screenshot({path: siteImage(out, site, suffix + '-' + label), timeout: 25000});
+          await probeImage(label);
         }
         garageProbe.push({label, ...probe});
       }
     }
     const streetScan = [];
-    if (probe && scene?.localTile && flag('street-scan')) {
+    if (scene?.localTile && probing('street-scan')) {
       if (scanMinTiles) {
         await page.waitForFunction(count => window.rebel.world.tiles.size >= count, scanMinTiles,
           {timeout: gameTimeout, polling: 600}).catch(() => {});
@@ -376,13 +390,24 @@ async function captureGame(context, site, out, base, suffix = '') {
           return {cameraTile: tile?.key, shown: Boolean(tile?.shown), tiles: tiles.length,
             detailedTileKeys: tiles.filter(entry => entry.shown).map(entry => entry.key), edges, plannerFailures};
         });
-        if (diagnostic.shown) await page.screenshot({path: siteImage(out, site, suffix + '-scan-' + view.label), timeout: 25000});
+        if (diagnostic.shown) await probeImage('scan-' + view.label);
         streetScan.push({...view, ...diagnostic});
+      }
+    }
+    const motion = [];
+    if (scene?.localTile && probing('motion-probe')) {
+      for (const distance of [0, 6, 12, 24, 45, 90]) {
+        const [lat, lon] = offset(camera.lat, camera.lon, camera.heading, distance);
+        await position(page, {...camera, lat, lon});
+        await page.waitForTimeout(frameWait);
+        await probeImage('motion-' + distance);
+        if (distance === 0 || distance === 45) await probeImage('motion-' + distance + '-repeat');
+        motion.push({distance, lat, lon});
       }
     }
     const reason = ok ? undefined : 'Game failed to reach a loaded street';
     await writeFile(siteMeta(out, site, suffix), json({ok, settled, reason, key: cameraKey(site), camera, realAligned: Boolean(real?.ok),
-      pose, frameWait, ...info, url, scene, seasonCycle, garageProbe, streetScan, wasm: [...wasm],
+      pose, frameWait, ...info, url, scene, seasonCycle, garageProbe, streetScan, motion, probeErrors, wasm: [...wasm],
       imageryErrors: [...imageryErrors], logs: [...logs].slice(0, 15)}));
     return ok ? (settled ? 'captured' : 'captured before settle') : reason;
   } catch (error) {
@@ -488,6 +513,17 @@ async function capture() {
     }
     await mkdir(out, {recursive: true});
     if (mode === 'new' && flag('with-deployed')) await mkdir(deployedDir, {recursive: true});
+    const liveCommit = arg('live-commit');
+    if (liveCommit && (mode === 'deployed' || mode === 'new' && flag('with-deployed'))) {
+      const marker = join(deployedDir, 'run.json');
+      const existing = existsSync(marker) ? JSON.parse(await readFile(marker, 'utf8')) : null;
+      if (existing && (existing.commit !== liveCommit || existing.bundle !== expectedLiveBundle)) {
+        throw new Error('Choose a separate deployed capture directory for a different release');
+      }
+      if (!existing) await writeFile(marker, json({commit: liveCommit, bundle: expectedLiveBundle,
+        provenance: 'gh-pages tip and live HTML; bundle verified on each game capture',
+        startedAt: new Date().toISOString()}));
+    }
     const gpu = arg('gpu', 'nvidia');
     const vendor = {nvidia: 0x10de, radeon: 0x1002}[gpu];
     const adapters = process.platform === 'win32' ? JSON.parse(execFileSync('python',
@@ -534,6 +570,6 @@ if (!mode && !flag('sheet')) throw new Error('Use --capture real|deployed|new|ae
 if (mode) await capture();
 if (flag('sheet')) {
   const round = await currentRound();
-  execFileSync('python', [fileURLToPath(new URL('street-sheets.py', import.meta.url)), round],
+  execFileSync('python', [fileURLToPath(new URL('street-sheets.py', import.meta.url)), round, deployedDir],
     {stdio: 'inherit', cwd: repo});
 }

@@ -15,7 +15,7 @@ import {mainstreetMass} from './mainstreet.js';
 import {measuredPitch,pitchedSolids,roofLevels,wallTop} from './massroof.js';
 import {WALL,ROOF,scale,mix} from './style.js';
 import {apartmentSolids} from './apartment.js';
-import {penthouse,crownOf} from './highrise.js';
+import {bodyLevels,penthouse,crownOf} from './highrise.js';
 import {area,offset,cleanRing,segmentDistance} from './poly.js';
 import {farParts} from './parts.js';
 import earcut from 'earcut';
@@ -146,7 +146,7 @@ function farBlock(sink,p,tile,plan) {
       const s=finish,parent=p.b.part?plan.byId.get(p.b.parentId):null,gg=parent?gradeAlong(tile,parent.reg.ring):g,floor=Math.max(p.b.part?Math.max(front,gg.hi-1.5):front+.05,gg.hi-1.5);
       const y0=floor+(p.b.minHeight || 0),top=Math.max(y0+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,height:p.massing.height ?? 12,seen:Boolean(p.f.seen)}},floor)),h=top-floor;
       const ground=(p.b.minHeight || 0)<1.5,podium=ground && h>9?Math.min(5.2,h*.4):0,parapet=h>30?1.2:.9,body=top-parapet-.1,fs=s.style+s.clad*16;
-      const levels=Math.max(1,Math.round((body-y0-podium)/s.floorH)),fh=(body-y0-podium)/levels,ring=coarse(reg.ring,h>40?.35:.6);
+      const levels=bodyLevels(p,body-y0-podium,podium,s.floorH,ground),fh=(body-y0-podium)/levels,ring=coarse(reg.ring,h>40?.35:.6);
       for (const e of ringEdges(ring,p)) {
         if (ground) {
           const n=Math.max(1,Math.round(e.len/4.8)),c=farWall(s.baseCode,s.baseColour);
