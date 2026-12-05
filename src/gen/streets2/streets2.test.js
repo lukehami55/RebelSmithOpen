@@ -60,3 +60,28 @@ test('the engine plans a crossing from tags alone', async () => {
   const cross=[...plan.junctions.values()].find(q=>q.kind==='Intersection');
   assert.ok(cross && cross.ring.every(([x,z])=>Math.abs(x)<20 && Math.abs(z)<20));
 });
+
+// A block that made the engine panic (Woodstock VT, 2026-12-05): a road cut at the box's edge 6 mm from its vertex, a way of no length.
+const BAD=`<?xml version="1.0" encoding="UTF-8"?><osm version="0.6"><bounds minlat="43.62128721" minlon="-72.53190281" maxlat="43.62877579" maxlon="-72.52161555"/><node id="1" lat="43.62245405" lon="-72.52161562"/><node id="2" lat="43.62245402" lon="-72.52161555"/><way id="1"><nd ref="2"/><nd ref="1"/><tag k="highway" v="residential"/></way></osm>`;
+const BAD_RING=[[-72.53190281,43.62128721],[-72.52161555,43.62128721],[-72.52161555,43.62877579],[-72.53190281,43.62877579],[-72.53190281,43.62128721]];
+test('a panicking block throws, and the engine plans the next block on a fresh instance', async () => {
+  await loadEngine(readFileSync(new URL('../../../public/assets/streets/osm2streets-251002.wasm',import.meta.url)));
+  assert.throws(()=>runEngine(BAD,BAD_RING),WebAssembly.RuntimeError);
+  const j={i:1,key:'x'},a=road('a',[[-150,0],[0,0],[150,0]],{joints:[j],facts:{tags:{lanes:'2'}}}),b=road('b',[[0,-150],[0,0],[0,150]],{cls:'residential',joints:[j],facts:{tags:{}}});
+  const {xml,ring}=osmOf([a,b],[-200,-200,200,200],origin);
+  assert.ok(readPlan(runEngine(xml,ring).json,origin).roads.length>=2);
+});
+test('slivers cut at the box edge never reach the engine', () => {
+  // The street ends 5 mm inside the box; its cut leaves a run of no length.
+  const a=road('a',[[199.995,0],[260,0]],{facts:{tags:{}}}),b=road('b',[[0,-50],[150,-50]],{facts:{tags:{}}});
+  const {ways,xml}=osmOf([a,b],[-200,-200,200,200],origin);
+  assert.equal(ways.size,1);
+  assert.ok(!/<way id="\d+"><nd ref="(\d+)"\/><nd ref="\1"\/>/.test(xml));
+});
+test('bike lanes are green only where the survey tags them green', async () => {
+  const {bikeColour}=await import('./lines.js');
+  assert.equal(bikeColour({'cycleway:right:surface:colour':'green'},1),'green');
+  assert.equal(bikeColour({'cycleway:both:surface:colour':'Green'},-1),'green');
+  assert.equal(bikeColour({'cycleway:right:surface:colour':'green'},-1),null);
+  assert.equal(bikeColour({cycleway:'lane'},1),null);
+});

@@ -134,7 +134,8 @@ export function buildSite(tile) {
           if (!k || k.d<.5) continue;
           const qx=px+k.ux*(k.d-1),qz=pz+k.uz*(k.d-1),q=grid.index(qx,qz);
           if (q<0 || surface(qx,qz)!=='sidewalk' || roofDistance[q]<2.5) continue;
-          if (!sightless && sight[q] || doors.some(d=>Math.hypot(d.x-qx,d.z-qz)<d.r) || space?.standing('tree',{x:qx,z:qz,r:.75},{gap:.6,y1:6})) continue;
+          // A pit is cut in the walk: the walk's own headroom claim does not refuse it (it is on 'sidewalk', so never in a drive).
+          if (!sightless && sight[q] || doors.some(d=>Math.hypot(d.x-qx,d.z-qz)<d.r) || space?.standing('tree',{x:qx,z:qz,r:.75},{gap:.6,y1:6,ignore:['way']})) continue;
           return {x:qx,z:qz,ux:k.ux,uz:k.uz};
         }
       }

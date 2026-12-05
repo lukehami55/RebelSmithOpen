@@ -24,3 +24,9 @@ test('a building is as tall as its tallest part', () => {
   assert.equal(tallOf({levels:3}),9.899999999999999);
   assert.equal(tallOf({}),null);
 });
+test('a county road with farmsteads keeps its line, a sparse subdivision street does not', () => {
+  assert.ok(overheadShare({cls:'unclassified',rural:false,density:.83},{biome:'midwest',year:1996,farm:true})>=.6);
+  assert.ok(overheadShare({cls:'unclassified',rural:false,density:.83},{biome:'midwest',year:1996})<.06,'no fields: a suburb');
+  assert.ok(overheadShare({cls:'residential',rural:false,density:.83},{biome:'midwest',year:1996,farm:true})<.06);
+  assert.ok(overheadShare({cls:'tertiary',rural:false,density:3},{biome:'midwest',year:1996})<.06);
+});

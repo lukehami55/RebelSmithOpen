@@ -8,7 +8,7 @@ import {project,samples} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import * as clip from '../ground/clip.js';
 
-const STEP=3,HOLD=7,LEAST=30,BRIDGE=14,EASE=8,BACK=1.4;
+const STEP=3,NARROW=5.2,HOLD=7,LEAST=30,BRIDGE=14,EASE=8,BACK=1.4;
 // US practice (AASHTO Roadside Design Guide): a median barrier where the median, edge of travelled way to edge of travelled way, is under
 // about 15 m (50 ft); concrete with the middle paved up to about 8 m (two inner shoulders and the barrier), cable in the grass beyond
 // (built-up freeways of three lanes or more a side pave their wide inner shoulders and keep concrete).
@@ -128,7 +128,7 @@ export function planMedians(network,box=null,guards=null) {
     const [x,z]=mids[i][k];
     let best=null;
     mids.forEach((line,m)=>{
-      if (m===i || line.length<2 || runs[m].list[0].edge===p.edge || x<boxes[m][0]-3 || x>boxes[m][2]+3 || z<boxes[m][1]-3 || z>boxes[m][3]+3) return;
+      if (m===i || runs[m].kind!==runs[i].kind || line.length<2 || runs[m].list[0].edge===p.edge || x<boxes[m][0]-3 || x>boxes[m][2]+3 || z<boxes[m][1]-3 || z>boxes[m][3]+3) return;
       const q=project(line,x,z);
       if (q && q.distance<2.5 && q.dx*p.dx+q.dz*p.dz<-.8 && (!best || q.distance<best.distance)) best=q;
     });
@@ -150,11 +150,13 @@ function cut(part,runs,ways,edges) {
   };
   let from=-1,kind=null;
   const barrier=barred(part[0].edge);
-  // Unnamed: concrete in a narrow middle, and in a built-up freeway of three lanes or more a side (paved inner shoulders); cable in the grass otherwise.
-  const form=p=>p.named && p.named!=='any'?p.named:p.width<PAVED+(kind==='barrier'?1:0) || p.many>=3 && !p.edge.rural?'barrier':'cable';
+  // Unnamed: concrete in a narrow middle, where the two pavements all but meet, and in a built-up freeway of three lanes or more a side (paved
+  // inner shoulders); cable in the grass otherwise.
+  const paved=p=>p.width<PAVED+(kind==='barrier'?1:0) || p.gap<(kind==='barrier'?HOLD:NARROW);
+  const form=p=>p.named && p.named!=='any'?p.named:paved(p) || p.many>=3 && !p.edge.rural?'barrier':'cable';
   // A barrier where the median is narrow or one is named; a raised median where an arterial's narrow middle crosses a bridge.
   const want=p=>{
-    if (barrier && (p.named || p.width<WIDE+(from>=0?1.5:0))) {const k=form(p);return p.over && k!=='barrier'?null:k;}
+    if (barrier && (p.named || p.width<WIDE+(from>=0?1.5:0) || paved(p))) {const k=form(p);return p.over && k!=='barrier'?null:k;}
     return !freeway && p.over && p.gap<(from>=0?HOLD:6)?'raised':null;
   };
   const flush=end=>{

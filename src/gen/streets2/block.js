@@ -22,7 +22,8 @@ export const streetsReady=()=>mode==='tags'?loadEngine(url):Promise.resolve(fals
 /** The block a tile belongs to: [bx,bz]. */
 export const blockOf=([w,n,e,s])=>[Math.floor((w+e)/2/BLOCK),Math.floor((n+s)/2/BLOCK)];
 
-const signature=road=>{const t=tagsOf(road);return Object.keys(t).sort().map(k=>`${k}=${t[k]}`).join(';');};
+const signatureOf=t=>Object.keys(t).sort().map(k=>`${k}=${t[k]}`).join(';');
+const signature=road=>signatureOf(tagsOf(road));
 
 /** Which way an engine road runs along our piece: 1 the same, -1 against. */
 function along(road,ref) {
@@ -36,9 +37,10 @@ export function blockPlan(tile) {
   const [bx,bz]=blockOf(tile.bounds),key=`${tile.origin.centerLat},${tile.origin.centerLon}:${bx},${bz}`;
   if (held.has(key)) {const p=held.get(key);held.delete(key);held.set(key,p);return p;}
   const box=[bx*BLOCK-HALO,bz*BLOCK-HALO,(bx+1)*BLOCK+HALO,(bz+1)*BLOCK+HALO],t=performance.now();
-  const lanes=new Map(),bySig=new Map(),junctions=[],out={lanes,bySig,junctions,box,ms:0,error:null};
+  const lanes=new Map(),bySig=new Map(),junctions=[],out={lanes,bySig,junctions,box,ms:0,error:null,changed:new Map()};
   try {
-    const {xml,ring,ways}=osmOf(tile.vectors.roads,box,tile.origin);
+    const {xml,ring,ways,changed}=osmOf(tile.vectors.roads,box,tile.origin);
+    for (const [id,t] of changed) out.changed.set(id,signatureOf(t));
     if (ways.size) {
       const plan=readPlan(runEngine(xml,ring).json,tile.origin),ids=r=>[...new Set(r.ways.map(w=>ways.get(w)?.road.id).filter(Boolean))];
       for (const r of plan.roads) for (const w of r.ways) {
@@ -48,8 +50,8 @@ export function blockPlan(tile) {
         const list=sign>0?r.lanes:r.lanes.map(l=>({...l,dir:-l.dir})).reverse();
         lanes.set(way.road.id,list);
         // The lanes follow from the tags alone: a piece the engine folded into a junction takes those of its likes.
-        const sig=signature(way.road);
-        if (!way.smoothed && !bySig.has(sig)) bySig.set(sig,list);
+        const sig=way.smoothed?signatureOf(way.tags):signature(way.road);
+        if (!bySig.has(sig)) bySig.set(sig,list);
       }
       const roadsOf=new Map(plan.roads.map(r=>[r.id,ids(r)]));
       for (const j of plan.junctions.values()) if (j.ring.length>2 && j.kind!=='MapEdge') junctions.push({ring:j.ring,kind:j.kind,control:j.control,roads:[...new Set(j.roads.flatMap(id=>roadsOf.get(id) ?? []))]});
@@ -67,7 +69,7 @@ export function planner(tile) {
   const plan=blockPlan(tile);
   tile.streetPlan2=plan;
   return (road,base)=>{
-    const lanes=plan.lanes.get(road.id) ?? (planned(road)?plan.bySig.get(signature(road)):null);
+    const lanes=plan.lanes.get(road.id) ?? (planned(road)?plan.bySig.get(plan.changed?.get(road.id) ?? signature(road)):null);
     return lanes?plannedSection(road,base,lanes):null;
   };
 }

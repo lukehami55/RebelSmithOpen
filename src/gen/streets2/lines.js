@@ -73,19 +73,22 @@ export function specLines(edge) {
   return out;
 }
 
-/** Bike and bus lanes as the street-edge kit's bands (streetscape/paint.js, sections.js): green only where they meet turning traffic. */
+/** A bike lane's colour as the survey tags it on that side ('cycleway[:side|:both]:surface:colo(u)r' or ':lane:colour'), or null. */
+export function bikeColour(tags,side) {
+  for (const s of [side>0?'right':'left','both','']) for (const k of ['surface:colour','surface:color','lane:colour']) {
+    const v=tags?.[`cycleway${s?':'+s:''}:${k}`];
+    if (v) return String(v).toLowerCase();
+  }
+  return null;
+}
+/** Bike and bus lanes as the street-edge kit's bands (streetscape/paint.js, sections.js): green only where the survey tags it green. */
 export function specBands(edge) {
   const spec=edge.laneSpec,half=edge.half,out=[];
   spec.forEach((l,i)=>{
     if (l.kind!=='bike' && l.kind!=='bus') return;
     const side=(l.from+l.to)/2>0?1:-1,outer=side>0?l.to:-l.from,buffer=spec[i-side]?.kind==='buffer'?spec[i-side].to-spec[i-side].from:0;
     const direction=l.dir===0?side:l.dir,ranges=[];
-    if (l.kind==='bike') for (const end of ['a','b']) {
-      const node=edge[end],streets=node.edges.filter(q=>q.edge.service!=='driveway' && q.edge.cls!=='track').length;
-      if (streets<3 || edge.length<30) continue;
-      const trim=end==='a'?edge.trimA ?? 0:edge.trimB ?? 0,reach=Math.min(14,edge.length*.3);
-      ranges.push(end==='a'?[trim,trim+reach]:[edge.length-trim-reach,edge.length-trim]);
-    }
+    if (l.kind==='bike' && bikeColour(edge.facts?.tags,side)==='green') ranges.push([0,edge.length]);
     out.push({kind:l.kind,side,direction,width:l.to-l.from,inset:Math.max(0,half-outer),buffer,separator:'',colour:l.kind==='bus'?'red':'green',ranges:l.kind==='bus'?[[0,edge.length]]:ranges,confidence:1,planned:true});
   });
   // The survey's shared lanes (cycleway[:side]=shared_lane): sharrows in the kerbside travel lane (streetscape/paint.js), never guessed.

@@ -284,6 +284,8 @@ async function captureGame(context, site, out, base, suffix = '') {
       }));
       const roadMeta = tiles.map(tile => tile.meta?.streets).filter(Boolean);
       const plannedEdges = roadMeta.flatMap(meta => meta.edges ?? []).filter(edge => edge.planned);
+      const plannerFailureTiles = tiles.filter(tile => tile.meta?.streets?.error)
+        .map(tile => ({key: tile.key, error: tile.meta.streets.error}));
       const garageCars = new Map();
       for (const car of r.game?.fleet?.cars ?? []) {
         if (!car.garage || Math.hypot(car.x-r.free.x, car.z-r.free.z) > 300) continue;
@@ -306,7 +308,8 @@ async function captureGame(context, site, out, base, suffix = '') {
           .map(tile => ({key: tile.key, count: tile.meta.garages.garages})),
         garageCars: [...garageCars.entries()],
         lanes: r.world.network?.lanes?.length,
-        plannedEdges: plannedEdges.length, plannerErrors: [...new Set(roadMeta.map(meta => meta.error).filter(Boolean))]};
+        plannedEdges: plannedEdges.length, plannerErrors: [...new Set(plannerFailureTiles.map(tile => tile.error))],
+        plannerFailureTiles};
     }, {heading: camera.heading});
     const ground = Number.isFinite(pose.ground);
     const ok = ground || settled;

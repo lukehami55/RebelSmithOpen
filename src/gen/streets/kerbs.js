@@ -1,7 +1,7 @@
 // Kerbside parking. A street whose blocks stand wall to wall along the walk has cars at its curbs: both sides where its
 // pavement holds them, slanted where it is wide and slow. Judged block by block from the mapped outlines over the whole
 // length of the block, so every tile that meets a block says the same.
-import {pointAt,samples} from '../../core/line.js';
+import {pointAt,project,samples} from '../../core/line.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {insidePolygon,overlaps} from '../../data/geography.js';
@@ -56,6 +56,18 @@ const fitLanes=edge=>{
   if (edge.centre && edge.half-edge.centre/2<3) edge.centre=0;
   edge.lanes=edge.lanes.map(n=>Math.min(n,each));
 };
+/** [right, left]: a tram or light rail track runs along the street near that kerb (its kerb lane is the track's). */
+export function tramSides(edge,rails) {
+  const out=[false,false],trams=(rails ?? []).filter(r=>/^(tram|light_rail)$/.test(r.kind ?? '') && overlaps(r.box,edge.box,edge.half+6));
+  if (!trams.length) return out;
+  for (const s of samples(edge.points,8)) for (const t of trams) {
+    const q=project(t.points,s.x,s.z);
+    if (!q || Math.abs(q.dx*s.dx+q.dz*s.dz)<.9) continue;
+    const o=(q.x-s.x)*-s.dz+(q.z-s.z)*s.dx;
+    if (Math.abs(o)>edge.half-3.6 && Math.abs(o)<edge.half+3) out[o>0?0:1]=true;
+  }
+  return out;
+}
 /** Before lanes and paint: blocks with parked curbs keep their lanes off them. */
 export function fitKerbs(network,tile) {
   const built=tile.vectors.built ?? [];
@@ -68,7 +80,7 @@ export function fitKerbs(network,tile) {
       if (edge.link || edge.bridge || edge.freeway || edge.length<34) continue;
       const walled=edge.curbed && !edge.divided && CLASS.test(edge.cls) && Math.max(...shares)>=.5 && shares[0]+shares[1]>=.75;
       // Cars stand at the kerbs of a walled block: the planned street makes room for them, as far as the walls and walks allow.
-      if (walled && shares.gap<FAR) addParking(edge,Math.max(edge.half,shares.gap-(shares.gap<6?1.9:shares.gap<9?2.5:3.2)));
+      if (walled && shares.gap<FAR) addParking(edge,Math.max(edge.half,shares.gap-(shares.gap<6?1.9:shares.gap<9?2.5:3.2)),{trams:tramSides(edge,tile.vectors.rails),shares});
       if (walled) {slantParking(edge,shares);fitWalks(edge,shares);}
       const k=specKerb(edge,walled);
       if (k) edge.kerb=k;

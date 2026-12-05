@@ -100,7 +100,8 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   if (room<half) half=Math.max(min*.7,room);
   const pavement=half*2,rural=density<(cls==='residential' || cls==='living_street'?.35:.6);
   const major=RANK[cls]>=5 && !link;
-  const freeway=cls==='motorway' || (cls==='trunk' && rural) || freewayish;
+  // A trunk the inventory counts kerb parking on (HPMS PARKING 1, 2) is a town's street, never a freeway.
+  const freeway=cls==='motorway' || (cls==='trunk' && rural || freewayish) && !(edge.facts?.hpms?.parking===1 || edge.facts?.hpms?.parking===2);
   const curbed=!freeway && !(link && rural) && cls!=='track' && (cls==='service'?false:!rural && cls!=='unknown');
   let lanes,centre=0;
   const laneWidth=freeway?3.65:major?3.45:3.2;

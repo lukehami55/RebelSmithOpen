@@ -72,7 +72,9 @@ export function plannedSection(road,base,lanes) {
   // Kerbs from the survey: the inventory's shoulder type (2-6 paved, gravel or earth shoulders: no kerb; 7 barrier kerb) or OSM shoulder tags.
   // A rural road the survey is silent on keeps the old kit's reading; one with shoulders gets no kerb.
   const st=h?.shoulderType,shouldered=base.survey?.shoulders?.some(v=>v && v!=='no');
-  const curbed=st>=2 && st<=6 || shouldered?false:st===7?!freeway:base.curbed;
+  // A street the inventory counts parking on (HPMS PARKING 1 one side, 2 both) parks at kerbs, whatever its shoulder type says: a town's main street.
+  const parked=h?.parking===1 || h?.parking===2;
+  const curbed=st>=2 && st<=6 && !parked || shouldered?false:st===7?!freeway:base.curbed || parked && !freeway;
   // Shoulders: a freeway carriageway's from the inventory (right, left), a rural highway's both sides.
   const shoulders=list.some(l=>l.kind==='shoulder');
   if (!shoulders && freeway && road.oneway) {
@@ -128,6 +130,11 @@ export function plannedSection(road,base,lanes) {
     for (const l of list) if (l.kind!=='lane' && l.kind!=='centre' && short>0) {const t=Math.min(short,Math.max(0,l.width-(l.kind==='bike'?1.2:0)));l.width-=t;short-=t;}
     const driving=list.filter(l=>l.kind==='lane' || l.kind==='centre');
     if (short>0) {const each=Math.min(short/driving.length,Math.max(0,driving[0].width-2.75));for (const l of driving) l.width-=each;}
+  }
+  // Where the survey or the inventory says cars stand at a kerb, a shoulder there wide enough for them is their parking lane.
+  for (const side of [1,-1]) {
+    const v=base.survey?.parking?.[side>0?1:0],o=list[side>0?list.length-1:0];
+    if (v && v!=='no' && curbed && !freeway && o?.kind==='shoulder' && o.width>=2.1) Object.assign(o,{kind:'parking',stand:PARK[v]?v:'parallel'});
   }
   // Where walls or a median leave less room than the surveyed lanes need even at 2.75 m, the old kit's count that fits stands.
   if (want!=null && base.measured && !(surveyed>0) && !list.some(l=>l.mapped) && sum(list)>want+.4) return null;

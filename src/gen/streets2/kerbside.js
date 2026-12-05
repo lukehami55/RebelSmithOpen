@@ -31,10 +31,18 @@ const kerbIndex=(parts,k)=>{let i=k>0?parts.length-1:0;while (parts[i]?.kind==='
  * count when the rest carry its traffic, a surveyed count only where that lane is a turn lane (its last stretch stays clear to turn from).
  * Sides the survey says 'no', and kerbs with a bike or bus lane, stay as they are. Returns true if changed.
  */
-export function addParking(edge,limit) {
+/** Through lanes one direction of the street has in the federal inventory (HPMS), or null. */
+export function inventoryLanes(edge) {
+  const h=edge.facts?.hpms;
+  if (!(h?.lanes>0)) return null;
+  return edge.oneway?(h.ft===2?h.dirLanes ?? Math.ceil(h.lanes/2):h.lanes):h.dirLanes ?? Math.ceil(h.lanes/2);
+}
+export function addParking(edge,limit,{trams=[false,false],shares=[0,0]}={}) {
   let parts=edge.laneSpec.map(l=>({...l}));
   const no=side=>edge.survey?.parking?.[side>0?1:0]==='no';
-  const sides=[1,-1].filter(k=>!no(k) && !/parking|bike|bus/.test(parts[kerbIndex(parts,k)]?.kind ?? ''));
+  // A kerb with a street-running track beside it is the track's lane; the other kerb, and the more walled one, park first.
+  const sides=[1,-1].filter(k=>!no(k) && !/parking|bike|bus/.test(parts[kerbIndex(parts,k)]?.kind ?? ''))
+    .sort((a,b)=>(trams[a>0?0:1]-trams[b>0?0:1]) || (shares[b>0?0:1]-shares[a>0?0:1]));
   if (!sides.length) return false;
   const outer=k=>k>0?parts.at(-1):parts[0],shoulder=k=>outer(k)?.kind==='shoulder'?outer(k).to-outer(k).from:0;
   const need=k=>Math.max(0,PARK-shoulder(k)),grows=list=>edge.half+list.reduce((n,k)=>n+need(k),0)/2;
@@ -48,14 +56,17 @@ export function addParking(edge,limit) {
     else parts.unshift({kind:'parking',dir:-1,from:o.from-PARK,to:o.from,stand:'parallel',mapped:true});
     changed=true;
   }
-  const needed=lanesNeeded(edge),turns=turnsOf(edge,parts),approach=[null,null];
+  const needed=lanesNeeded(edge),turns=turnsOf(edge,parts),approach=[null,null],inv=inventoryLanes(edge),given=new Map();
   for (const k of sides.filter(s=>!grow.includes(s))) {
     const i=kerbIndex(parts,k),l=parts[i];
-    if (l?.kind!=='lane') continue;
-    // Lanes the survey counts or turns are travel lanes; only an inventory or class count with no turn lanes gives one up.
-    const same=parts.filter(q=>q.kind==='lane' && q.dir===l.dir).length,turning=false;
-    const spare=!/osm|twin/.test(edge.counted ?? '') && !turns.size && same>=2 && same-1>=(needed ?? (edge.lanes[0]+edge.lanes[1]>=3?1:same));
+    if (l?.kind!=='lane' || trams[k>0?0:1]) continue;
+    // Lanes the survey counts or turns are travel lanes; an inventory or class count with no turn lanes gives one up. So does a surveyed
+    // count the federal inventory puts lower (the survey's extra lane is a kerb lane), at most by the difference.
+    const same=parts.filter(q=>q.kind==='lane' && q.dir===l.dir).length,turning=false,surveyed=/osm|twin/.test(edge.counted ?? '');
+    const over=surveyed && inv?same-inv-(given.get(l.dir) ?? 0):0;
+    const spare=!turns.size && same>=2 && same-1>=(needed ?? (edge.lanes[0]+edge.lanes[1]>=3?1:same)) && (!surveyed || over>0);
     if (!spare) continue;
+    given.set(l.dir,(given.get(l.dir) ?? 0)+1);
     // The kerb lane parks; shoulders beyond it are its own; the street keeps its kerbs where the width was seen, else narrows to the bays.
     const outside=k>0?parts.slice(i+1):parts.slice(0,i),room=(l.to-l.from)+outside.reduce((n,q)=>n+q.to-q.from,0);
     parts=k>0?parts.slice(0,i+1):parts.slice(i);

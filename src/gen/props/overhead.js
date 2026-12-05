@@ -12,16 +12,17 @@ export const tallOf=q=>{
 const BIOME={northeast:.75,south:.75,southeast:.75,texas:.75,plains:.75,midwest:.5,california:.35,northwest:.45};
 
 /** 0..1: the share of streets like this one that carry an overhead line on their own verge.
- *  e: {freeway,bridge,link,cls,service,rural}; year: median year the homes about it were built, or null;
- *  tall: mapped buildings over 20 m within 40 m of it; alley: an alley runs behind it (the line is there); cover: share of the frontage (5-20 m back, both sides) under a roof. */
-export function overheadShare(e,{biome,year=null,tall=0,alley=false,cover=0}) {
+ *  e: {freeway,bridge,link,cls,service,rural,density (buildings near it per 100 m)}; year: median year the homes about it were built, or null;
+ *  tall: mapped buildings over 20 m within 40 m of it; farm: fields beside it; alley: an alley runs behind it (the line is there); cover: share of the frontage (5-20 m back, both sides) under a roof. */
+export function overheadShare(e,{biome,year=null,tall=0,alley=false,cover=0,farm=false}) {
   if (e.freeway || e.bridge || e.link || e.cls==='track' || e.service==='driveway' || e.service==='parking_aisle') return 0;
   const lane=e.service==='alley';
   if (isMinor(e) && !lane) return 0;
   // A core: towers or a solid street wall. Distribution is in vaults under the walks.
   if (tall>=2 || cover>.55) return 0;
   let p=BIOME[biome] ?? .3;
-  if (e.rural) return Math.max(p,.6);
+  // Country roads, farmsteads strung along them, carry their line whatever year the houses were built: burying is a subdivision's.
+  if (e.rural || farm && !/^(residential|living_street)$/.test(e.cls) && e.density!=null && e.density<1.5) return Math.max(p,.6);
   if (year!==null) {
     if (year>=1978) p*=.08;
     else if (year>=1968) p*=.35;

@@ -5,6 +5,8 @@ import {WALL,mix,scale} from './style.js';
 
 const ADOBE=['#c9a27a','#bd9468','#d0ad88','#b98a63','#c4a283','#a97f5c'].map(rgb),PAINTED=['#d9d3c4','#e3ded2','#b9b7ad','#8fa09a','#a7b3b5','#8f8375','#5f6a6c','#b48f6a'].map(rgb);
 const WOOD=['#e2ddd0','#cfc6b2','#a9b2a8','#8c9aa2','#b98a5e','#7d5f4a','#8e4a3f','#5f7064'].map(rgb),TRIMS=['#e6e1d6','#d8cfbd','#4d4a45','#2f3b36','#3a3f52','#6a3b33','#7b6b55'].map(rgb);
+// Commercial brick of the 1870s to 1920s ran wider than a house's: pressed deep red, orange-red, salmon, dark iron-spot brown, buff.
+const HISTORIC=['#8c4536','#9c5a3f','#a8705a','#6a3a2f','#5a4034','#b89a72','#93503d'].map(rgb);
 const SHOP=['#2d2f31','#3d4a3f','#2d3d52','#5a2f2b','#6a5a44','#e4dfd3','#7a7f80','#42342a'].map(rgb);
 /** How common each kind of front is. */
 const LOOKS={
@@ -15,11 +17,15 @@ const LOOKS={
   california:[['stucco',3],['mission',2],['pier',2.4],['deco',1.4],['modern',1.4],['plain',1]],florida:[['stucco',4],['deco',2.4],['modern',1],['pier',1]],hawaii:[['front',3],['stucco',2],['modern',1]],
 };
 const BRICKY=/^(bracket|pier|plain)$/;
+const tone=c=>.3*c[0]+.59*c[1]+.11*c[2],warmth=c=>c[0]/(c[2]+.01);
+const alike=(a,b)=>a.code===b.code && Math.abs(tone(a.colour)-tone(b.colour))<.12*tone(b.colour) && Math.abs(warmth(a.colour)-warmth(b.colour))<.12*warmth(b.colour);
 
 function front(look,random,r,top) {
-  const brick=BRICKY.test(look),tan=random()<({texas:.5,plains:.35,midwest:.25,california:.3}[r.biome] ?? .16),paint=brick && random()<.2;
+  // Cream and tan brick is the dry interior's (Hill Country, plains); the humid Gulf plain built in red brick and painted its fronts.
+  const gulf=r.biome==='texas' && r.lon>-97.6 && r.lat<31.4,humid=gulf || /^(south|southeast|florida)$/.test(r.biome);
+  const brick=BRICKY.test(look),tan=random()<(gulf?.2:{texas:.5,plains:.35,midwest:.25,california:.3}[r.biome] ?? .16),paint=brick && random()<(humid?.34:.2);
   const trim=pick(random,TRIMS.slice(0,random()<.6?2:7));
-  let code=WALL.brick,colour=pick(random,tan?WALLS.brickTan:WALLS.brick);
+  let code=WALL.brick,colour=pick(random,tan?WALLS.brickTan:random()<.5?HISTORIC:WALLS.brick);
   if (paint) colour=pick(random,PAINTED);
   if (look==='stucco' || look==='deco' || look==='mission') {code=WALL.stucco;colour=pick(random,look==='deco' || r.biome==='florida'?WALLS.stuccoLight:WALLS.stucco);}
   else if (look==='adobe') {code=WALL.stucco;colour=pick(random,ADOBE);}
@@ -42,7 +48,10 @@ export function mainstreetFinish(p,random,width) {
     if (look==='bracket' && p.massing.storeys<2 && random()<.5) look='pier';
     if (look==='adobe' && p.massing.storeys>3) look='stucco';
     if (i && random()<.35) {fronts.push({...fronts[i-1],awning:pick(random,['#6a2e2a','#2f4a3c','#2b3f5c','#3a3a3c'].map(rgb)),cover:random()<.5?'awning':fronts[i-1].cover});continue;}
-    fronts.push(front(look,random,r,0));
+    // A front built apart from its neighbour reads as apart: one more draw where it came out the same tone of the same material.
+    let f=front(look,random,r,0);
+    if (i && alike(f,fronts[i-1])) f=front(look,random,r,0);
+    fronts.push(f);
   }
   const f0=fronts[0],side=BRICKY.test(f0.look)?{code:WALL.brick,colour:random()<.6?pick(random,WALLS.brick):scale(f0.colour,.92)}:f0.look==='front'?{code:f0.code,colour:f0.colour}:f0.look==='stonefront'?{code:WALL.stone,colour:f0.colour}:
     f0.look==='modern'?{code:WALL.block,colour:pick(random,WALLS.commercial)}:{code:WALL.stucco,colour:f0.colour};

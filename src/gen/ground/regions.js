@@ -128,6 +128,8 @@ export function* regionSteps(tile,network,frontage,site) {
   if (junctions.length) streets.curbed=union(streets.curbed,polygonRegion(junctions));
   // Between the carriageways of a divided street: one body each stretch, kerb to kerb (streetscape/medians.js).
   const median=tile.medianPlan=medianBodies(tile,network,union(pavementRings,...streets.lots));
+  // Left-turn bays cut into a median are kerbed street (streetscape/medians.js bayStrips).
+  if (median.bays?.length) streets.curbed=union(streets.curbed,subtract(median.bays,pavementRings));
   // Crossings cut through it at grade; what that leaves too small to plant is poured.
   const controls=tile.earlyControls=planControls(network,vectors,tile.origin),cuts=median.cuts=medianCuts(crossingLines(controls,vectors.crossings ?? []),vectors.paths,median.whole);
   if (cuts.length) {

@@ -11,7 +11,31 @@ import {kerbAt} from './sides.js';
 
 const STEP=2,MOW=.8,REACH=36,WHOLE=600,JOIN=4.5,OPEN={open:true};
 // A left-turn bay ahead of a median opening: storage and taper, about 60 m (US practice for arterials); its width eases in over the taper.
-export const BAY=60;
+export const BAY=60,BAY_LANE=3.4,TAPER=15,NOSE=1.2;
+
+/**
+ * The left-turn bays of one median run: at each end that is an opening, the carriageway that travels toward it turns left from a lane
+ * cut into the median (US practice: a lane's width, BAY long with a TAPER, leaving a NOSE of median). Rings of pavement, or [].
+ * A sample: {s, x,z (the run's own side, under its kerb), ox,oz (the twin's side), nx,nz (toward the twin), gap}.
+ */
+export function bayStrips(run,open,dir) {
+  const out=[],a=run[0].s,b=run.at(-1).s,lo=Math.min(a,b),hi=Math.max(a,b),up=b>=a?1:-1;
+  for (const [k,end] of [[0,a],[1,b]]) {
+    if (!open[k]) continue;
+    // The carriageway that drives toward this end: the run's own if its traffic runs toward it, else its twin.
+    const toward=(k===1?up:-up)*dir>0,inner=[],outer=[];
+    for (const q of run) {
+      const d=Math.abs(q.s-end);
+      if (d>BAY || q.s<lo || q.s>hi) continue;
+      const w=Math.min(BAY_LANE+.4,Math.max(0,q.gap-NOSE+.4))*Math.min(1,(BAY-d)/TAPER);
+      if (q.gap<BAY_LANE+NOSE) {if (inner.length) break;continue;}
+      const [x,z,sx]=toward?[q.x,q.z,1]:[q.ox,q.oz,-1];
+      inner.push([x,z]);outer.push([x+sx*q.nx*w,z+sx*q.nz*w]);
+    }
+    if (inner.length>=3) out.push([...inner,...outer.reverse()]);
+  }
+  return out;
+}
 const twinOf=(p,others)=>{
   let best=null;
   for (const o of others) {
@@ -92,7 +116,7 @@ export function medianBodies(tile,network,pavement) {
   for (let i=0;i<runs.length;i++) for (let j=i+1;j<runs.length;j++) {
     if (ends(runs[i]).some(a=>ends(runs[j]).some(b=>Math.hypot(a.mx-b.mx,a.mz-b.mz)<JOIN))) root[find(i)]=find(j);
   }
-  const medians=new Map();
+  const medians=new Map(),bays=[];
   runs.forEach((r,i)=>{const k=find(i);if (!medians.has(k)) medians.set(k,[]);medians.get(k).push(r);});
   for (const list of medians.values()) {
     if (!list.some(r=>r.near)) continue;
@@ -108,6 +132,7 @@ export function medianBodies(tile,network,pavement) {
       // A lone piece that differs from both its neighbours (which agree) is read noise: it takes theirs.
       const read=pieces.map(p=>p.fill);
       pieces.forEach((p,i)=>{if (i && i<pieces.length-1 && read[i-1]===read[i+1] && read[i]!==read[i-1] && p.gap>=1.8===pieces[i-1].gap>=1.8) p.fill=read[i-1];});
+      for (const ring of bayStrips(r.run,r.open,r.edge.oneway<0?-1:1)) bays.push({outer:ring});
       for (const {piece,ring,gap,fill:f} of pieces) {
         if (!r.near && !overlaps(extent(piece.flatMap(q=>[[q.x,q.z],[q.ox,q.oz]])),tile.padded,REACH+8)) continue;
         const fill=decide(tile,'median',`${r.edge.id}@${Math.round(piece[0].s)}`,f),key=`${fill}|${gap<1.8?1:0}`;
@@ -116,10 +141,12 @@ export function medianBodies(tile,network,pavement) {
       }
     }
   }
+  // Turn bays are street: the median's body stands beside them.
+  const bay=bays.length?clip.dropSmall(clip.polygonRegion(bays),1):[];
   let taken=[];
   for (const [key,rings] of [...byFill].sort(([a],[b])=>a<b?-1:1)) {
     const [fill,thin]=key.split('|');
-    let body=clip.subtract(clip.polygonRegion(rings),pavement,taken);
+    let body=clip.subtract(clip.polygonRegion(rings),pavement,taken,bay);
     body=clip.dropSmall(clip.clean(body,.02),1.5);
     if (!body.length) continue;
     taken=clip.union(taken,body);
@@ -130,7 +157,7 @@ export function medianBodies(tile,network,pavement) {
       out.push({outer,holes:p.holes.map(clip.fromRing),box:extent(outer),fill:finish});
     }
   }
-  return {bodies:out,whole:taken};
+  return {bodies:out,whole:taken,bays:bay};
 }
 /** Whether a piece of a median run is where a turn bay physically lies: within BAY of an opening the run ends at, or where the median
  *  narrows toward its end (the carriageway's taper into a bay). Elsewhere a wide median is planted unless its middle reads plainly hard. */

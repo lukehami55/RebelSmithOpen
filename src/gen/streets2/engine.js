@@ -1,7 +1,7 @@
 // The street engine: osm2streets (A/B Street project, Apache-2.0, https://github.com/a-b-street/osm2streets), compiled to
 // WebAssembly (build of 2025-10-02, assets/streets/). Given OSM ways with their tags it plans every street's lanes left to right
 // and every junction's outline. This is the wasm-bindgen glue for the few calls we make (worker side, no DOM).
-let wasm=null,loading=null,bytes8=null,view=null,passed=0;
+let wasm=null,module=null,loading=null,bytes8=null,view=null,passed=0;
 const decoder=new TextDecoder('utf-8',{ignoreBOM:true,fatal:true}),encoder=new TextEncoder();
 const mem8=()=>bytes8?.byteLength?bytes8:(bytes8=new Uint8Array(wasm.memory.buffer));
 const memView=()=>(!view || view.buffer.detached===true || view.buffer!==wasm.memory.buffer)?(view=new DataView(wasm.memory.buffer)):view;
@@ -63,25 +63,34 @@ class Network {
   free() {if (this.ptr) wasm.__wbg_jsstreetnetwork_free(this.ptr,0);this.ptr=0;}
 }
 
+function start(instance) {wasm=instance.exports;bytes8=null;view=null;wasm.__wbindgen_start();}
 /** Loads the engine once: `source` is the .wasm bytes (ArrayBuffer/Uint8Array) or its URL. */
 export function loadEngine(source) {
   return loading??=(async ()=>{
     const bytes=typeof source==='string'?await (await fetch(source)).arrayBuffer():source;
-    const {instance}=await WebAssembly.instantiate(bytes,{wbg:imports()});
-    wasm=instance.exports;bytes8=null;view=null;
-    wasm.__wbindgen_start();
+    module=await WebAssembly.compile(bytes);
+    start(await WebAssembly.instantiate(module,{wbg:imports()}));
     return true;
   })().catch(e=>{loading=null;throw e;});
 }
+/** A panic (a WebAssembly trap such as `unreachable`) may leave the instance's memory half-written: a fresh one is made at once
+ *  (synchronously, from the compiled module, in a worker), so the next block plans on a clean engine whatever failed before it. */
+function restart() {if (module) start(new WebAssembly.Instance(module,{wbg:imports()}));}
+export let restarts=0;
 export const engineReady=()=>Boolean(wasm);
 
 const SETTINGS={debug_each_step:false,dual_carriageway_experiment:false,sidepath_zipping_experiment:false,inferred_sidewalks:false,inferred_kerbs:true,date_time:undefined,override_driving_side:'Right'};
 /** OSM XML + clip ring [[lon,lat]...] -> {json, markings?} (strings), or throws. The lane markings (megabytes of GeoJSON) only when asked. */
 export function runEngine(xml,ring,settings={},{markings=false}={}) {
   const clipJson=JSON.stringify({type:'FeatureCollection',features:[{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[ring]}}]});
-  const a=passBytes(encoder.encode(xml)),na=passed,b=passString(clipJson),nb=passed;
-  const r=wasm.jsstreetnetwork_new(a,na,b,nb,{...SETTINGS,...settings});
-  if (r[2]) throw take(r[1]);
-  const net=new Network(r[0]>>>0);
-  try {return {json:net.json(),markings:markings?net.markings():null};} finally {net.free();}
+  try {
+    const a=passBytes(encoder.encode(xml)),na=passed,b=passString(clipJson),nb=passed;
+    const r=wasm.jsstreetnetwork_new(a,na,b,nb,{...SETTINGS,...settings});
+    if (r[2]) throw take(r[1]);
+    const net=new Network(r[0]>>>0);
+    try {return {json:net.json(),markings:markings?net.markings():null};} finally {net.free();}
+  } catch (e) {
+    if (e instanceof WebAssembly.RuntimeError) {restarts++;restart();}
+    throw e;
+  }
 }

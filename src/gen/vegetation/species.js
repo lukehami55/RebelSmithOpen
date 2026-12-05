@@ -164,7 +164,11 @@ export function palmClimate({biome,lat,lon}) {
 const COAST_PALMS=W(['sabal',50],['fan',32],['date',18]);
 export function paletteFor(region) {
   const p=paletteOf(region),mild=palmClimate(region);
-  return mild>0?{...p,palms:p.palms ?? COAST_PALMS,palm:Math.max(p.palm,.05+.18*mild)}:p;
+  // Streets are lined with palms where they are the street tree: the mild Gulf and Atlantic coasts, Florida, the low desert, Hawaii.
+  const streetPalms=mild>0 || ['florida','desert','hawaii'].includes(region.biome);
+  // The cool-summer coast of northern California plants few (lat beyond 35.5: San Francisco, the Bay).
+  const cool=region.biome==='california' && region.lat>35.5;
+  return {...p,...(mild>0?{palms:p.palms ?? COAST_PALMS,palm:Math.max(p.palm,.05+.18*mild)}:{}),...(cool?{palm:Math.min(p.palm,.05)}:{}),streetPalms};
 }
 function paletteOf(region) {
   const p=PALETTE[region.biome] ?? PALETTE.midwest;
@@ -176,11 +180,12 @@ function paletteOf(region) {
   return {...p,broad:hardy(p.broad),woods:hardy(p.woods)};
 }
 
-/** Species for a crown. context: {conifer 0..1 likelihood, wooded, radius, slim (measured height over radius), street (planted by a street), random} */
-export function chooseSpecies(palette,{conifer=null,wooded=false,radius=3,slim=0,street=false,random}) {
-  // Where palms grow, a tall crown on a thin column is one; and streets, verges and medians are where they are planted most.
-  const palm=palette.palm*(street?2.1:1);
-  if (palette.palm && !wooded && radius<3.1 && random()<(slim>4.5?Math.min(.9,palette.palm*2.2+(street?.2:0)):Math.min(.75,palm*(radius<2.4?1:.55)))) return weighted(random,palette.palms);
+/** Species for a crown. context: {conifer 0..1 likelihood, wooded, radius, slim (measured height over radius), street (planted by a street), noPalm (the map names it otherwise), random} */
+export function chooseSpecies(palette,{conifer=null,wooded=false,radius=3,slim=0,street=false,noPalm=false,random}) {
+  // Where palms grow, a tall crown on a thin column is one; and streets, verges and medians are where they are planted most (a street
+  // palm's fronds spread 6 to 9 m: its crown reads up to 4.6 m in radius).
+  const palm=palette.palm*(street && palette.streetPalms?2.1:1);
+  if (palette.palm && !noPalm && !wooded && radius<(street && palette.streetPalms?4.6:3.1) && random()<(slim>4.5?Math.min(.9,palette.palm*2.2+(street && palette.streetPalms?.2:0)):Math.min(.75,palm*(radius<2.4?1:.55)))) return weighted(random,palette.palms);
   // Imagery decides between leaf types, with the region's usual share as prior.
   const prior=palette.conifers;
   // A crown must read clearly coniferous: shade and wet leaves darken broadleaf crowns too.
@@ -220,11 +225,18 @@ export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity}={})
   return {form,height:h,radius:r,scaleY:h/H,scaleXZ:r/R};
 }
 
+// Genera the map names, to the nearest form here; a palm only for palms.
+const GENERA=[[/quercus\s+virginiana|live\s*oak/i,'liveoak'],[/quercus|\boak/i,'oak'],[/platanus|sycamore|plane\s*tree/i,'sycamore'],[/\bacer\s+rubrum|red\s*maple/i,'redmaple'],[/\bacer\b|maple/i,'maple'],
+  [/ulmus|zelkova|\belm/i,'elm'],[/tilia|linden|basswood/i,'linden'],[/fraxinus|\bash\b/i,'ash'],[/gleditsia|robinia|locust/i,'locust'],[/pyrus|\bpear/i,'pear'],[/magnolia/i,'magnolia'],
+  [/ficus/i,'ficus'],[/lagerstroemia|crape|crepe/i,'crepe'],[/liquidambar|sweetgum/i,'sweetgum'],[/betula|birch/i,'birch'],[/populus|cottonwood|poplar/i,'cottonwood'],
+  [/prunus|cherry|plum/i,'cherry'],[/malus|crab/i,'crabapple'],[/celtis|hackberry/i,'hackberry'],[/eucalyptus/i,'eucalyptus'],[/olea|olive/i,'olive'],[/jacaranda/i,'jacaranda'],
+  [/pinus|\bpine/i,'whitepine'],[/picea|spruce/i,'spruce'],[/cupressus|cypress/i,'italian'],[/sequoia|redwood/i,'redwood'],[/pseudotsuga|douglas/i,'douglas']];
 const TAXA=[[/sabal|palmetto/i,'sabal'],[/washingtonia|fan palm/i,'fan'],[/phoenix|date palm/i,'date'],[/roystonea|royal palm/i,'royal'],[/cocos|coconut/i,'coconut'],
   [/syagrus|queen palm/i,'queen'],[/arecaceae|palmae|(^|[^a-z])palm/i,null]];
 /** A species from what the map says of a tree (genus, species, taxon), or null: only palms are told apart this way. */
 export function speciesOfTaxon(taxon,palette) {
   if (!taxon) return null;
   for (const [re,species] of TAXA) if (re.test(taxon)) return species ?? (palette.palms?.[0]?.[0] ?? 'sabal');
+  for (const [re,species] of GENERA) if (re.test(taxon)) return species;
   return null;
 }

@@ -16,7 +16,7 @@ const PURPLE=new Set(['maple','redmaple','pear','crabapple','cherry']);
 /** [{piece:'tree', x,z,yaw,seed, species,form,finish, height,radius,scaleY,scaleXZ, source,wooded}] */
 export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near();
-  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0})=>{
+  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false})=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
     const wide=Math.min(3.2,.9+radius*.3);
@@ -38,7 +38,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     // Wet ground carries willow, alder and reed, seldom spruce.
     if (conifer!=null && marsh.some(p=>within(p,x,z))) conifer*=.35;
     if (cramped && !height) {radius=Math.min(radius,source==='photo'?Math.max(2.7,radius*.86):2.7);conifer=conifer==null?.2:conifer*.6;}
-    species??=chooseSpecies(palette,{conifer,wooded,radius,slim,street:cramped || /row|street/.test(source),random});
+    species??=chooseSpecies(palette,{conifer,wooded,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,random});
     // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';
     if (finish==='blue' && !managed) finish='mid';
@@ -84,7 +84,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   for (const [x,z,t] of tile.vectors.trees ?? []) {
     if (!inside(bounds,x,z) || index.some(x,z,(o,d)=>d<2.2)) continue;
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),5)),near=canopy?.index.nearest(x,z,3);
-    push(x,z,{radius:t.radius ?? near?.radius ?? 2.2+random()*1.8,height:t.height ?? null,finish:near?.finish,species:speciesOfTaxon(t.taxon,palette),
+    push(x,z,{radius:t.radius ?? near?.radius ?? 2.2+random()*1.8,height:t.height ?? null,finish:near?.finish,species:speciesOfTaxon(t.taxon,palette),named:Boolean(t.taxon || t.leafType),
       conifer:/needle/.test(t.leafType ?? '')?1:t.leafType?0:near?.conifer ?? .2,source:'mapped',reach:2.5});
   }
   for (const row of tile.vectors.treeRows ?? []) {

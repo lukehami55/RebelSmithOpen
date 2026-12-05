@@ -31,6 +31,26 @@ test('a mapped genus names the palm', () => {
   assert.equal(speciesOfTaxon('Washingtonia robusta',p),'fan');
   assert.equal(speciesOfTaxon('Sabal palmetto',p),'sabal');
   assert.ok(PALMS.has(SPECIES[speciesOfTaxon('palm',p)][0]));
-  assert.equal(speciesOfTaxon('Quercus virginiana',p),null);
+  assert.equal(speciesOfTaxon('Quercus virginiana',p),'liveoak');
   assert.equal(speciesOfTaxon('',p),null);
+});
+
+test('no street boost where palms are not the street tree, and a named tree is never a palm unless named one', () => {
+  const sf={biome:'california',lat:37.76,lon:-122.43},la={biome:'california',lat:34.05,lon:-118.25};
+  assert.equal(palmClimate(sf),0);
+  assert.ok(share(sf,{street:true})<.08,`SF street ${share(sf,{street:true})}`);
+  assert.ok(share(la,{street:true})<=share(la,{})+.03,'California keeps its own share, no street boost');
+  assert.equal(share({biome:'southeast',lat:29.95,lon:-90.07},{street:true,noPalm:true}),0);
+  const p=paletteFor(sf);
+  assert.equal(speciesOfTaxon('Platanus x acerifolia',p),'sycamore');
+  assert.equal(speciesOfTaxon('Quercus virginiana',p),'liveoak');
+  assert.equal(speciesOfTaxon('Lophostemon confertus',p),null);
+});
+
+test('street palms where they are the street tree read with their full fronds', () => {
+  const miami={biome:'florida',lat:25.79,lon:-80.14},random=rng(4),p=paletteFor(miami);
+  let n=0;
+  for (let i=0;i<1000;i++) if (PALMS.has(SPECIES[chooseSpecies(p,{radius:4,street:true,random})][0])) n++;
+  assert.ok(n>300,`${n}`);
+  assert.equal(share({biome:'california',lat:37.76,lon:-122.43},{radius:4,street:true}),0);
 });

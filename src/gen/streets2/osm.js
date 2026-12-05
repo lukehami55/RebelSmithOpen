@@ -77,13 +77,24 @@ export function osmOf(roads,box,origin) {
   smoothDips(items);
   for (const r of list) {
     const keys=new Map((r.joints ?? []).map(j=>[j.i,j.key])),last=r.points.length-1;
-    clipRuns(r.points,box).forEach((run,k)=>{
+    clipRuns(r.points,box).forEach((raw,k)=>{
+      // Vertices a few millimetres apart (a cut at the box's edge beside a vertex) and slivers under a metre are left out: the engine
+      // panics on a way of zero length.
+      const run=[];
+      for (const q of raw) {
+        const prev=run.at(-1),joint=q.i>=0 && keys.has(q.i);
+        if (prev && Math.hypot(q.p[0]-prev.p[0],q.p[1]-prev.p[1])<.05) {if (joint && !(prev.i>=0 && keys.has(prev.i))) run[run.length-1]=q;continue;}
+        run.push(q);
+      }
+      let length=0;
+      for (let m=1;m<run.length;m++) length+=Math.hypot(run[m].p[0]-run[m-1].p[0],run[m].p[1]-run[m-1].p[1]);
+      if (run.length<2 || length<1) return;
       // A vertex is shared only where the map joins pieces; ends without a connector are this piece's own.
       const refs=run.map(({p,i},m)=>node(i>=0 && keys.has(i)?`j:${keys.get(i)}`:i===0 || i===last?`e:${r.id}:${i}`:`v:${r.id}:${k}:${m}`,p));
       const dedup=refs.filter((id,m)=>!m || id!==refs[m-1]);
       if (dedup.length<2) return;
       const {tags,smoothed}=tagged.get(r);
-      ways.set(++wayId,{road:r,run:k,smoothed});
+      ways.set(++wayId,{road:r,run:k,smoothed,tags});
       lines.push(`<way id="${wayId}">${dedup.map(id=>`<nd ref="${id}"/>`).join('')}${Object.keys(tags).sort().map(k=>`<tag k="${esc(k)}" v="${esc(tags[k])}"/>`).join('')}</way>`);
     });
   }
@@ -92,5 +103,7 @@ export function osmOf(roads,box,origin) {
   const [w,n,e,s]=box,[north,west]=geo([w,n]),[south,east]=geo([e,s]);
   const ring=[[west,south],[east,south],[east,north],[west,north],[west,south]];
   const xml=`<?xml version="1.0" encoding="UTF-8"?><osm version="0.6"><bounds minlat="${south.toFixed(8)}" minlon="${west.toFixed(8)}" maxlat="${north.toFixed(8)}" maxlon="${east.toFixed(8)}"/>${head.join('')}${lines.join('')}</osm>`;
-  return {xml,ring,ways};
+  // Pieces whose tags the dip rule changed: their lane list is looked up by these tags wherever the engine folds them into a junction.
+  const changed=new Map(items.filter(it=>it.smoothed).map(it=>[it.road.id,it.tags]));
+  return {xml,ring,ways,changed};
 }

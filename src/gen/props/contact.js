@@ -7,19 +7,21 @@ const STEP=32,CONTACT=5.6,SPAN=6.7,TOP=7.4;
 const STANDS=new Set(['sidewalk','ground','path','hard','gravel','dirt','ballast']),ON=[...STANDS];
 
 /** Where a line of track crosses the world's 32 m grid lines (across its own run): the same stations from every tile. */
-export function stationsOf(points) {
+export function stationsOf(points,step=STEP) {
   const out=[];
+  let run=0;
   for (let i=1;i<points.length;i++) {
     const [ax,az]=points[i-1],[bx,bz]=points[i],dx=bx-ax,dz=bz-az,l=Math.hypot(dx,dz);
     if (l<1e-6) continue;
     const [a,b,da]=Math.abs(dx)>=Math.abs(dz)?[ax,bx,dx]:[az,bz,dz];
-    for (let k=Math.ceil(Math.min(a,b)/STEP);k*STEP<=Math.max(a,b);k++) {
-      const t=(k*STEP-a)/da;
+    for (let k=Math.ceil(Math.min(a,b)/step);k*step<=Math.max(a,b);k++) {
+      const t=(k*step-a)/da;
       if (t<0 || t>=1) continue;
-      out.push({x:ax+dx*t,z:az+dz*t,dx:dx/l,dz:dz/l});
+      out.push({x:ax+dx*t,z:az+dz*t,dx:dx/l,dz:dz/l,s:run+l*t});
     }
+    run+=l;
   }
-  return out;
+  return out.sort((p,q)=>p.s-q.s);
 }
 
 export function contactLines(tile,put,edges) {
