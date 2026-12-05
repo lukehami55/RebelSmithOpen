@@ -59,5 +59,10 @@ export function specBands(edge) {
     }
     out.push({kind:l.kind,side,direction,width:l.to-l.from,inset:Math.max(0,half-outer),buffer,separator:'',colour:l.kind==='bus'?'red':'green',ranges:l.kind==='bus'?[[0,edge.length]]:ranges,confidence:1,planned:true});
   });
+  // The survey's shared lanes (cycleway[:side]=shared_lane): sharrows in the kerbside travel lane (streetscape/paint.js), never guessed.
+  for (const [side,k] of [[1,1],[-1,0]]) {
+    if (edge.survey?.bikes?.[k]!=='shared_lane' || out.some(b=>b.side===side) || edge.oneway && side<0 && edge.survey?.bikes?.[1]==='shared_lane') continue;
+    out.push({kind:'sharrow',side,direction:edge.oneway?1:side,width:1.55,inset:0,buffer:0,separator:'',colour:'green',ranges:[],confidence:1,planned:true});
+  }
   return out;
 }

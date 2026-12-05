@@ -6,10 +6,12 @@ import {FINISH} from '../buildings/style.js';
 import {frame as makeFrame} from '../buildings/poly.js';
 import {rng,hashPoint} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
-import {DEPTH,PITCH,SLAB,SPANDREL,bayStalls,endY,groundReach,planGarage,rampY} from './plan.js';
+import {DEPTH,PITCH,SLAB,SPANDREL,bayStalls,endY,groundReach,planFlat,planGarage,rampY} from './plan.js';
+import {flatFloors,flatShell} from './flat.js';
 import {CLEAR,cutPolygon,overPassage,passagesOf} from './passage.js';
 
-const NEAR=170,WHITE=[.86,.86,.83],YELLOW=[.85,.62,.1],CAR_TYPES=[[0,30],[1,12],[2,36],[3,17],[4,5]];
+export const NEAR=170;
+const WHITE=[.86,.86,.83],YELLOW=[.85,.62,.1],CAR_TYPES=[[0,30],[1,12],[2,36],[3,17],[4,5]];
 const PAINTS=[[.74,.75,.76],[.012,.012,.014],[.09,.095,.1],[.34,.35,.36],[.02,.045,.14],[.24,.012,.014]];
 
 
@@ -21,18 +23,25 @@ export function layoutOf(p,tile) {
   const ring=p.reg.ring,b=p.b ?? {},f0=p.reg.frame,options={levels:b.levels || 0,height:b.height || 0};
   // Bays run the long way; the door is at the end whose deck lies on the ground, so that end faces the street.
   let best=null;
-  for (const turn of [0,Math.PI/2,Math.PI,Math.PI*1.5]) {
-    const f=makeFrame(f0.cx,f0.cz,f0.angle+turn),g=planGarage(ring.map(q=>f.local(...q)),options);
-    if (!g || g.swap) continue;
-    const score=doorScore(g,f,tile);
-    if (!best || score<best.score-1e-6) best={g,f,score};
+  // The ramped garage where it fits, else level decks (flat.js).
+  for (const plan of [planGarage,planFlat]) {
+    for (const turn of [0,Math.PI/2,Math.PI,Math.PI*1.5]) {
+      const f=makeFrame(f0.cx,f0.cz,f0.angle+turn),g=plan(ring.map(q=>f.local(...q)),options);
+      if (!g || g.swap) continue;
+      const score=doorScore(g,f,tile);
+      if (!best || score<best.score-1e-6) best={g,f,score};
+    }
+    if (best) break;
   }
   if (!best) return null;
   const {g,f}=best;
   // The ground floor lies at the street door, read where every tile the garage covers holds the lattice.
   const [dx,dz]=common(f.world(g.u0-2,g.entrance.v),ring),floor=(tile.rawHeight ?? tile.height)(dx,dz);
   // Streets mapped through the footprint pass under it (passage.js).
-  return {g,f,floor,W:(u,v,y)=>{const [x,z]=f.world(u,v);return [x,floor+y,z];},passages:passagesOf(ring,tile.vectors?.roads)};
+  const passages=passagesOf(ring,tile.vectors?.roads);
+  // Level decks are not cut about a street through them: such a garage stays the closed shell.
+  if (g.flat && passages.length) return null;
+  return {g,f,floor,ring,W:(u,v,y)=>{const [x,z]=f.world(u,v);return [x,floor+y,z];},passages};
 }
 const TILE=256,HALO=64;
 /** The nearest point to (x,z) inside the padded windows of every tile the footprint touches. */
@@ -53,7 +62,7 @@ export function buildGarage(sink_,p,tile,floor_,fh_,colour) {
   mask=lay.passages.length?{list:lay.passages,y:floor+CLEAR}:null;
   const sink=mask?Object.assign(Object.create(sink_),{raw:sink_,colliders:{push:c=>{if (!solidOver(c)) sink_.colliders.push(c);}},
     instance:(kind,x,y,z,...rest)=>{if (!(y<mask.y && overPassage(mask.list,x,z))) sink_.instance(kind,x,y,z,...rest);}}):sink_;
-  try {return shellOf(sink,lay,tile,colour);} finally {mask=null;}
+  try {return (lay.g.flat?flatShell:shellOf)(sink,lay,tile,colour);} finally {mask=null;}
 }
 let mask=null;
 const lowOver=pts=>{
@@ -170,6 +179,7 @@ const BAYSTEP=16.8;
  * Every tile a garage covers makes its own part, so the ground under a wheel is always the tile's own.
  */
 export function floorsOf(lay,p,tile,bounds,id) {
+  if (lay.g.flat) return flatFloors(lay,p,tile,bounds,id);
   const {g,f,W,floor}=lay,{u0,u1,v0,v1,end}=g,a=u0+end,z=u1-end,inside=(x,z2)=>x>=bounds[0] && x<bounds[2] && z2>=bounds[1] && z2<bounds[3];
   const decks=new Surface('apron'),paint=new Surface('paint'),random=rng(hashPoint(...fixedOf(f.cx,f.cz,tile.origin),193));
   const list=lay.passages ?? [],clear=floor+CLEAR,over=(x,y,z2)=>list.length>0 && y<clear && overPassage(list,x,z2);
@@ -210,7 +220,7 @@ function segment(x,z,[ax,az],[bx,bz]) {
 }
 
 /** A low wall along a deck edge, sloped with it: precast panels, or posts and cables. */
-function rail(sink,b,W,out,{ua,ub,v,o,ya,yb},colour,extra,cable) {
+export function rail(sink,b,W,out,{ua,ub,v,o,ya,yb},colour,extra,cable) {
   const n=Math.max(1,Math.round((ub-ua)/8.4)),O=out(0,o),I=out(0,-o);
   for (let i=0;i<n;i++) {
     const s0=ua+(ub-ua)*i/n,s1=ua+(ub-ua)*(i+1)/n,y0=ya+(yb-ya)*i/n,y1=ya+(yb-ya)*(i+1)/n,w0=v-o*.2,w1=v;
@@ -264,19 +274,19 @@ function spine(sink,b,W,out,{ua,ub,v,o,ya,yb},extra) {
     sink.colliders.push({type:'prism',kind:'building',ring:[W(s0,w-.1,0),W(s1,w-.1,0),W(s1,w+o*.45,0),W(s0,w+o*.45,0)].map(q=>[q[0],q[2]]),y0:W(0,0,Math.min(y0,y1)-.2)[1],y1:W(0,0,Math.max(y0,y1)+.95)[1]});
   }
 }
-function column(sink,b,W,f,u,v,y0,y1,colour,extra) {
+export function column(sink,b,W,f,u,v,y0,y1,colour,extra) {
   box(b,(s,yy,o)=>W(u+s,v+o,yy),-.3,.3,y0,y1,-.3,.3,colour,extra,'d');
   sink.colliders.push({type:'prism',kind:'post',ring:[[u-.3,v-.3],[u+.3,v-.3],[u+.3,v+.3],[u-.3,v+.3]].map(([a,c])=>f.world(a,c)),y0:W(0,0,y0)[1],y1:W(0,0,y1)[1]});
 }
 /** A stair and lift core at a corner, a storey over the roof deck, with a strip of glass up the lift. */
-function core(sink,b,W,f,out,u0,v0,u1,v1,y1,colour,extra) {
+export function core(sink,b,W,f,out,u0,v0,u1,v1,y1,colour,extra) {
   box(b,(s,yy,o)=>W(s,o,yy),u0,u1,-.4,y1,v0,v1,colour,extra,'d');
   const side=v0<0?-1:1,v=side<0?v0-.02:v1+.02;
   face(b,[W(u0+1,v,.3),W(u0+2.6,v,.3),W(u0+2.6,v,y1-1),W(u0+1,v,y1-1)],[.08,.1,.12],[FINISH.glass,0],out(0,side));
   sink.colliders.push({type:'prism',kind:'building',ring:[[u0,v0],[u1,v0],[u1,v1],[u0,v1]].map(([a,c])=>f.world(a,c)),y0:W(0,0,-.4)[1],y1:W(0,0,y1)[1]});
 }
 /** The door from the street: a yellow clearance bar hung before it, a gate arm on its post, a pay booth, a lamp. */
-function entrance(sink,b,W,f,door,g,lamp,extra) {
+export function entrance(sink,b,W,f,door,g,lamp,extra) {
   const o=door.end?1:-1,u=door.u-o*.6,h=2.15,v0=door.v-door.width/2,v1=door.v+door.width/2,paintFinish=[FINISH.paint,NEAR];
   box(b,(s,yy,q)=>W(u+s,q,yy),-.08,.08,h,h+.16,v0+.2,v1-.2,YELLOW,paintFinish);
   for (const v of [v0+.4,v1-.4]) box(b,(s,yy,q)=>W(u+s,q,yy),-.012,.012,h+.16,g.fh-SLAB,v-.012,v+.012,[.2,.2,.2],extra);
@@ -288,7 +298,7 @@ function entrance(sink,b,W,f,door,g,lamp,extra) {
   sink.colliders.push({type:'prism',kind:'post',ring:[[ub-.7,v0-1.6],[ub+.7,v0-1.6],[ub+.7,v0-.2],[ub-.7,v0-.2]].map(([a,c])=>f.world(a,c)),y0:W(0,0,0)[1],y1:W(0,0,2.4)[1]});
   box(b,(s,yy,q)=>W(door.u-o*1.2+s,q,yy),-.25,.25,g.fh-SLAB-.3,g.fh-SLAB-.05,door.v-.8,door.v+.8,[1,.95,.85],lamp,'u');
 }
-function stallPaint(paint,W,s,y,lean) {
+export function stallPaint(paint,W,s,y,lean) {
   // Lines on both sides of the stall, along fv, sloping with the deck.
   const h=DEPTH/2,yy=u=>y+lean*(u-s.u)+.015;
   for (const side of [-1,1]) {
@@ -301,7 +311,7 @@ function arrow(paint,W,u,v,y,dir) {
   paint.quad(P(-1.3,-.07),P(.4,-.07),P(.4,.07),P(-1.3,.07),WHITE);
   paint.tri(P(.4,-.34),P(1.35,0),P(.4,.34),WHITE);
 }
-function parkCar(sink,W,f,c,park,random) {
+export function parkCar(sink,W,f,c,park,random) {
   const [x,y,z]=W(c.u+(random()-.5)*.25,c.v+c.fv*(random()-.5)*.4,c.y),nose=random()<.75?1:-1,[dx,dz]=f.dir(0,c.fv*nose);
   let r=random(),t=0;
   for (const [k,w] of CAR_TYPES) {r-=w/100;t=k;if (r<0) break;}
@@ -311,7 +321,7 @@ function parkCar(sink,W,f,c,park,random) {
   sink.colliders.push({type:'prism',kind:'car',y0:y-.2,y1:y+1.5,ring:[[-2.2,-.88],[2.2,-.88],[2.2,.88],[-2.2,.88]].map(([a,b])=>[x+dx*a+ax*b,z+dz*a+az*b])});
 }
 /** Whose cars: 4 work, 5 shop, 2 home (fleet.js HERE), from what the garage serves. */
-function parkOf(p) {
+export function parkOf(p) {
   const n=`${p.biz?.anchor?.text ?? ''} ${p.f?.name ?? ''}`.toLowerCase();
   if (/apartment|residen|condo|tower/.test(n)) return 2;
   if (/mall|shop|retail|center|store|market/.test(n)) return 5;
@@ -319,14 +329,14 @@ function parkOf(p) {
 }
 
 /** A flat face turned toward `out` (a world direction), whatever order its corners came in. */
-function face(b,pts,colour,extra,out,raw=false) {
+export function face(b,pts,colour,extra,out,raw=false) {
   if (!raw && lowOver(pts)) return;
   let nx=0,ny=0,nz=0;
   for (let i=0;i<pts.length;i++) {const a=pts[i],c=pts[(i+1)%pts.length];nx+=(a[1]-c[1])*(a[2]+c[2]);ny+=(a[2]-c[2])*(a[0]+c[0]);nz+=(a[0]-c[0])*(a[1]+c[1]);}
   polygon(b,nx*out[0]+ny*out[1]+nz*out[2]<0?pts.slice().reverse():pts,colour,null,extra);
 }
 /** A box in the garage frame: F(s,y,o) -> world point. Every face looks away from the middle. */
-function box(b,F,s0,s1,y0,y1,o0,o1,colour,extra,skip='') {
+export function box(b,F,s0,s1,y0,y1,o0,o1,colour,extra,skip='') {
   const c=F((s0+s1)/2,(y0+y1)/2,(o0+o1)/2),q=(pts,key)=>{
     if (skip.includes(key)) return;
     const m=pts.reduce((a,p)=>[a[0]+p[0]/4,a[1]+p[1]/4,a[2]+p[2]/4],[0,0,0]);
@@ -338,7 +348,7 @@ function box(b,F,s0,s1,y0,y1,o0,o1,colour,extra,skip='') {
 }
 
 /** Triangles of one ground-kit material, for the decks and their paint. */
-class Surface {
+export class Surface {
   constructor(material) {this.material=material;this.p=[];this.n=[];this.c=[];this.i=[];}
   vertex(q,n,c) {this.p.push(q[0],q[1],q[2]);this.n.push(n[0],n[1],n[2]);this.c.push(...(c ?? [1,1,1]));return this.p.length/3-1;}
   quad(a,b,c,d,colour) {this.tri(a,b,c,colour);this.tri(a,c,d,colour);}

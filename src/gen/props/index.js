@@ -11,6 +11,7 @@ import {isMinor} from '../roads/network.js';
 import {laneOffsets} from '../roads/lanes.js';
 import {Sink} from '../buildings/mesh.js';
 import {overheadShare,tallOf} from './overhead.js';
+import {contactLines} from './contact.js';
 
 export function generateProps(tile) {
   const {bounds:[w,n,e,s],network,vectors,region}=tile,put=new Placer(tile),{rows,own}=put,names=new Sink(),say=roadNames(tile,names,put);
@@ -223,6 +224,7 @@ export function generateProps(tile) {
     }
   }
 
+  contactLines(tile,put,edges.filter(e=>overlaps(e.box,tile.bounds,40)));
   for (const edge of edges) {
     if (edge.bridge || edge.link || !overlaps(edge.box,tile.bounds,20)) continue;
     utility(edge);

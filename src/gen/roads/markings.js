@@ -125,7 +125,18 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     const armAt=(node,end)=>controls.get(node.key)?.arms.find(a=>a.edge===edge && a.end===end);
     const A=armAt(edge.a,'a'),B=armAt(edge.b,'b');
     if ((A?.inner || B?.inner) && ![edge.a,edge.b].some(n=>n.edges.some(q=>q.edge.roundabout))) continue;
-    const inset=arm=>!arm?0:arm.trim+(arm.crosswalk?5.2:arm.control==='none'?.4:1.9);
+    // Where each arm's crosswalk lies (metres from the junction along the arm, the survey's crossing where mapped): every line, band and bar
+    // of the street stops short of it, so no paint runs into crosswalk paint.
+    const crossings=new Map();
+    for (const [arm,points] of [[A,edge.points],[B,edge.points.toReversed()]]) {
+      if (!arm?.crosswalk) continue;
+      const at=d=>pointAt(points,d),mapped=nearestCrossing(vectors,at(arm.trim+2.5),Math.min(11,edge.half+4));
+      let s0=arm.trim+1.1;
+      if (mapped) {const q=project(points,...mapped.point);if (q.distance<edge.half && q.s>1) s0=Math.max(0,q.s-1.375);}
+      const look=mapped?.tags?.['crossing:markings']!=='no'?readCrossing(imagery,at(s0),edge.half,mapped?.tags ?? edge.streetTags):null;
+      crossings.set(arm,{s0,look,far:s0+(look?.width ?? 2.75)});
+    }
+    const inset=arm=>!arm?0:Math.max(arm.trim+(arm.crosswalk?5.2:arm.control==='none'?.4:1.9),(crossings.get(arm)?.far ?? -9)+1.2);
     paintBands(paint,edge,A?inset(A):0,edge.length-(B?inset(B):0));
     if (edge.roundabout) continue;
     edgeLines(paint,edge,Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),edge.length-Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0));
@@ -135,22 +146,17 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       const at=d=>pointAt(points,d),{forward,backward,width}=laneOffsets(edge);
       const away=arm.out;
       const entering=edge.oneway?(away?[]:forward.map(o=>-o)):(away?backward:forward).map(o=>-o);
-      if (arm.crosswalk) {
-        const p=at(arm.trim+1.1),mid=at(arm.trim+2.5);
-        const mapped=nearestCrossing(vectors,mid,Math.min(11,edge.half+4));
-        if (mapped) {
-          const q=project(points,...mapped.point);
-          if (q.distance<edge.half && q.s>1) Object.assign(p,at(Math.max(0,q.s-1.375)));
-        }
-        if (mapped?.tags?.['crossing:markings']!=='no') crosswalk(paint,p,edge.half,readCrossing(imagery,p,edge.half,mapped?.tags ?? edge.streetTags));
-      }
+      const cross=crossings.get(arm);
+      if (cross?.look) crosswalk(paint,at(cross.s0),edge.half,cross.look);
+      // Bars stand behind the crosswalk.
+      const bar=cross?Math.max(arm.trim+4.9,cross.far+1):arm.trim+1.3;
       if (entering.length && arm.control!=='signal' && !arm.edge.roundabout && arm.edge.streetTags?.junction!=='roundabout' &&
         (arm.control==='yield' || arm.edge[arm.end].edges.some(q=>q.edge.roundabout || q.edge.streetTags?.junction==='roundabout') || arm.edge.streetTags?.['give_way']==='yes')) {
-        const d=arm.trim+(arm.crosswalk?4.9:1.3),shift=edge.oneway?0:flareAt(edge,away?d:edge.length-d);
+        const d=bar,shift=edge.oneway?0:flareAt(edge,away?d:edge.length-d);
         yieldTeeth(paint,at(d),Math.min(...entering)-width/2-shift,Math.max(...entering)+width/2-shift);
       }
       if (entering.length && (arm.control==='signal' || arm.control==='stop' && edge.rank>=5)) {
-        const p=at(arm.trim+(arm.crosswalk?4.9:1.3));
+        const p=at(bar);
         const lo=Math.min(...entering)-width/2,hi=Math.max(...entering)+width/2+(edge.centre && arm.control==='signal'?edge.centre*.8:0);
         paint.polygon([p.x,p.z],p.dx,p.dz,[[0,lo],[.5,lo],[.5,hi],[0,hi]],WHITE);
       }
@@ -159,7 +165,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
         const p=at(arm.trim+d);
         arrow(paint,[p.x,p.z],-p.dx,-p.dz,'l');
       }
-      // Surveyed turn lanes (OSM turn:lanes, at the end of the mapped way) paint what each lane may do; else a signal's usual arrows.
+      // Surveyed turn lanes (OSM turn:lanes, at the end of the mapped way) paint what each lane may do.
       const told=surveyedArrows(edge,arm,entering.length);
       if (told && edge.length>arm.trim+30) {
         for (const d of edge.length>arm.trim+60?[12,30]:[12]) entering.forEach((r,i)=>{
@@ -169,13 +175,8 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
           if (!edge.bridge && [-1.6,0,1.7].some(k=>surfaceAt(x-p.dx*k,z-p.dz*k)!=='road')) return;
           arrow(paint,[x,z],-p.dx,-p.dz,told[i]);
         });
-      } else if (arm.control==='signal' && entering.length>1 && edge.length>arm.trim+40) {
-        for (const d of [12,30]) entering.forEach((r,i)=>{
-          const p=at(arm.trim+d);
-          const turns=i===0 && !edge.centre?(entering.length>2 || edge.oneway?'l':'ls'):i===entering.length-1?'sr':'s';
-          arrow(paint,[p.x-p.dz*r,p.z+p.dx*r],-p.dx,-p.dz,turns);
-        });
       }
+      // No surveyed turn lanes: no arrows (what a lane may do is not guessed; a shared centre lane's bay is painted above).
     }
   }
   paint.over=paint.covered=paint.off=null;

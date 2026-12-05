@@ -340,6 +340,18 @@ function warm(now) {
   warmedAt=now;
   warming=view.warm().catch(error=>console.warn('compile',error)).finally(()=>{warming=null;});
 }
+// Ground near the player that its heights or its map will not come for: said plainly, while the stand-in holds and the tile is asked again.
+let outageAt=-Infinity;
+function tellOutage(now,x,z) {
+  if (now-outageAt<15000) return;
+  for (const [key,f] of world.failed) {
+    const [tx,tz]=key.split(',').map(Number);
+    if (f.count<2 || Math.hypot((tx+.5)*256-x,(tz+.5)*256-z)>900) continue;
+    outageAt=now;
+    shell.toast(/elevation|3DEP|terrain|ground/i.test(f.message)?'Elevation data is not answering. Still trying.':'Map data is not answering. Still trying.');
+    return;
+  }
+}
 function updateLoading(now) {
   warm(now);
   findArrival();
@@ -396,6 +408,7 @@ function step(now) {
     world.setAnchors(state==='loading' || free.on?[]:leftBehind());
     world.update(at.x,at.z,vx,vz);
     horizon.update(at.x,at.z,vx,vz);
+    if (state==='play') tellOutage(now,at.x,at.z);
     instancer.update(camera);
   }
   if (shell.arrival.on && (state==='loading' || state==='settle') && !free.on) shell.arrival.draw(now,dt,{world,horizon,home,start:arriveAt,source:game.hud.map.source,settling:state==='settle'});

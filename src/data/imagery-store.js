@@ -2,7 +2,9 @@
 // others wait, and everyone reads the answer back, whether it came or not: were one tile to get the
 // photograph and its neighbour the stand-in, every reading of a field, court or lake would differ
 // along their edge.
-const STORE='rebelsmith-photo-1',MISS='rebelsmith-photo-miss-1',KEEP=700,FORGET=30*60000;
+// A miss holds for the visit (forgetMisses at each new place): asked again later, a block could answer, and a tile made then would
+// disagree along its edge with neighbours already standing that read the mosaic.
+const STORE='rebelsmith-photo-1',MISS='rebelsmith-photo-miss-1',KEEP=700,FORGET=Infinity;
 
 export const locked=(name,signal,work)=>globalThis.navigator?.locks?navigator.locks.request(name,{signal},work):work();
 // Opened once: in a busy worker every await waits for the work in hand, so a read takes as few of them as it can.

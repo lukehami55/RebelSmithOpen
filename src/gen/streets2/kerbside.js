@@ -1,6 +1,8 @@
 // What the kerbs of a planned street hold mid-block. Turn lanes shape only the last stretch before a junction; between corners a curbed
 // street lined with walls keeps cars at its kerbs where the survey maps them, where the walls leave room for them, or in its kerb lane
 // where the street carries few enough cars to spare it (the inventory's daily traffic against its through lanes).
+import {offsetLine} from '../../core/line.js';
+
 const PARK=2.6,LANE_MAX=3.65,APPROACH=30;
 
 /** Through lanes one direction needs at the peak: a tenth of the day's cars, 55% of them one way on a two-way street, 800 an hour a lane at signals. */
@@ -50,8 +52,9 @@ export function addParking(edge,limit) {
   for (const k of sides.filter(s=>!grow.includes(s))) {
     const i=kerbIndex(parts,k),l=parts[i];
     if (l?.kind!=='lane') continue;
-    const same=parts.filter(q=>q.kind==='lane' && q.dir===l.dir).length,turning=turnOnly(turns.get(l),k);
-    const spare=edge.counted==='osm' || edge.counted==='twin'?turning && same>=2:same>=2 && same-1>=(needed ?? (edge.lanes[0]+edge.lanes[1]>=3?1:same));
+    // Lanes the survey counts or turns are travel lanes; only an inventory or class count with no turn lanes gives one up.
+    const same=parts.filter(q=>q.kind==='lane' && q.dir===l.dir).length,turning=false;
+    const spare=!/osm|twin/.test(edge.counted ?? '') && !turns.size && same>=2 && same-1>=(needed ?? (edge.lanes[0]+edge.lanes[1]>=3?1:same));
     if (!spare) continue;
     // The kerb lane parks; shoulders beyond it are its own; the street keeps its kerbs where the width was seen, else narrows to the bays.
     const outside=k>0?parts.slice(i+1):parts.slice(0,i),room=(l.to-l.from)+outside.reduce((n,q)=>n+q.to-q.from,0);
@@ -89,17 +92,18 @@ export function addParking(edge,limit) {
  * other keeps a parallel row if 2.4 m is left. The street's width is not changed. Returns true if changed.
  */
 export function slantParking(edge,shares) {
-  if (edge.rank>5 || edge.freeway || edge.link) return false;
-  const s=edge.laneSpec,R=s.at(-1),L=s[0],silent=k=>!edge.survey?.parking?.[k>0?1:0];
-  const free=(l,k)=>l?.kind==='parking' && silent(k) && !/diag|perp/.test(l.stand ?? '')?l.to-l.from:0;
+  if (edge.freeway || edge.link) return false;
+  // Angled only where the survey says so (parking:<side>:orientation=diagonal|perpendicular); else cars stand along the kerb.
+  const s=edge.laneSpec,R=s.at(-1),L=s[0],angled=k=>/diagonal|perpendicular/.test(edge.survey?.parking?.[k>0?1:0] ?? '');
+  const free=(l,k)=>l?.kind==='parking' && angled(k) && !/diag|perp/.test(l.stand ?? '')?l.to-l.from:0;
   const r=free(R,1),l=free(L,-1),SLANT=4.8,ROW=2.4;
   const pick=[];
   if (r>=SLANT && l>=SLANT) pick.push(R,L);
-  else if (r+l>=SLANT+(r && l?ROW:0)) {
-    const first=r && (!l || shares[0]>=shares[1])?1:-1,[a,b]=first>0?[R,L]:[L,R],wa=first>0?r:l,wb=first>0?l:r;
+  else if (r || l) {
+    const first=r && (!l || shares[0]>=shares[1])?1:-1,[a,b]=first>0?[R,L]:[L,R],wa=first>0?r:l,wb=b?.kind==='parking'?b.to-b.from:0;
     // The angled side takes the room it needs from the other kerb; that one keeps a row of parallel bays if it can.
     if (wa<SLANT) {
-      if (!b || wb-(SLANT-wa)<ROW) return false;
+      if (!b || b.kind!=='parking' || wb-(SLANT-wa)<ROW) return false;
       const d=SLANT-wa;
       if (first>0) {a.from-=d;b.to-=d;for (const q of s) if (q!==a && q!==b) {q.from-=d;q.to-=d;}}
       else {a.to+=d;b.from+=d;for (const q of s) if (q!==a && q!==b) {q.from+=d;q.to+=d;}}
@@ -109,6 +113,46 @@ export function slantParking(edge,shares) {
   for (const q of pick) {q.stand='diagonal';q.mapped=true;}
   return pick.length>0;
 }
+
+/**
+ * Downtown walks (streets/kerbs.js): on a walled side (shares[k] >= .5) the kerb stands at least WALK from the building line, room for a tree
+ * grate 1 m off the kerb and a clear path past it; the walk then fills to the wall. The street gives up room at that kerb (shoulder, parking
+ * wider than a row, buffer, bike lane over 1.5 m), then lane width down to 3 m; never a lane or a row of cars. The line moves so the lanes stay put.
+ */
+export const WALK=3.6;
+export function fitWalks(edge,shares) {
+  const s=edge.laneSpec.map(l=>({...l})),gaps=shares.gaps ?? [shares.gap,shares.gap],cut=[0,0];
+  [1,-1].forEach((k,i)=>{
+    if (shares[i]<.5 || !(gaps[i]<FAR_WALL)) return;
+    let over=(k>0?s.at(-1).to:-s[0].from)-(gaps[i]-WALK);
+    if (over<=.05) return;
+    const least={shoulder:0,buffer:.3,bike:1.5,parking:null};
+    for (const l of k>0?s.toReversed():s) {
+      if (over<=0 || l.kind==='lane' || l.kind==='centre' || l.kind==='median') break;
+      const floor=l.kind==='parking'?(/diag|perp/.test(l.stand ?? '')?4.8:2.4):least[l.kind] ?? l.to-l.from,t=Math.min(over,Math.max(0,l.to-l.from-floor));
+      l.cut=(l.cut ?? 0)+t;over-=t;cut[i]+=t;
+    }
+    if (over>0) {
+      const lanes=s.filter(l=>l.kind==='lane' || l.kind==='centre'),each=Math.min(over/lanes.length,Math.max(0,Math.min(...lanes.map(l=>l.to-l.from))-3));
+      for (const l of lanes) {l.cut=(l.cut ?? 0)+each;cut[i]+=each;}
+    }
+  });
+  if (cut[0]+cut[1]<.05) return false;
+  // Lay the list out again from the left kerb, then stand it about the moved line.
+  let at=s[0].from+cut[1];
+  const kept=s.map(l=>({...l,width:l.to-l.from-(l.cut ?? 0)})).filter(l=>l.width>.05);
+  for (const l of kept) {l.from=at;l.to=at+=l.width;delete l.width;delete l.cut;}
+  const mid=(kept[0].from+kept.at(-1).to)/2;
+  for (const l of kept) {l.from-=mid;l.to-=mid;}
+  kept.half=(kept.at(-1).to-kept[0].from)/2;
+  if (s.approach) kept.approach=s.approach;
+  edge.points=offsetLine(edge.points,mid);
+  edge.shift=(edge.shift ?? 0)+mid;
+  edge.box=edge.points.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
+  edge.laneSpec=kept;edge.half=kept.half;
+  return true;
+}
+const FAR_WALL=15;
 
 /** Kerbside parking of a planned street (streets/kerbs.js): the survey's parking lanes always; parking room the width left only where walls
  *  line the block (`walled`). {right,left:'along'|'slant'|null,lanes,centre,approach?:[right,left end kept clear]} or null. */

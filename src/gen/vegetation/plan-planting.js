@@ -2,6 +2,7 @@
 // ground cover. Beds at buildings and in lots are in plan-beds.js.
 import {hashPoint,rng,weighted} from '../../core/rng.js';
 import {planBuilding,planIslands} from './plan-beds.js';
+import {planMedianBeds} from './plan-medians.js';
 import {SHRUB} from './shrub-size.js';
 import {lattice} from './plan-trees.js';
 import {fixedOf} from '../../core/fixed.js';
@@ -16,6 +17,7 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
   const covers=new Set((tile.buildingPlan?.covers ?? []).map(c=>c.id));
   for (const b of tile.vectors.buildings ?? []) if (!covers.has(b.id) && !(b.minHeight>1)) planBuilding(tile,site,canopy,b,put,beds);
   planIslands(tile,site,observations,put,beds);
+  planMedianBeds(tile,observations,put,beds);
   trunkFeet(tile,observations,trees,put);
   observedShrubs(tile,observations,put);
   understory(tile,observations,put);

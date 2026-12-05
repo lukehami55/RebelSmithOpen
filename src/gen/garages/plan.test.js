@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {SLAB,SPANDREL,bayStalls,endY,garageTop,groundReach,planGarage,rampY} from './plan.js';
+import {DEPTH,PITCH,SLAB,SPANDREL,bayStalls,endY,flatStalls,garageTop,groundReach,planFlat,planGarage,rampY} from './plan.js';
 
 const rect=(L,W)=>[[-L/2,-W/2],[L/2,-W/2],[L/2,W/2],[-L/2,W/2]];
 
@@ -66,5 +66,21 @@ test('the horizon draws a garage as tall as its decks stand',()=>{
   for (const [levels,height] of [[0,6],[2,0],[0,7.47],[3,0],[0,12.4],[5,15]]) {
     const ring=[[0,0],[90,0],[90,40],[0,40]],g=planGarage(ring,{levels,height});
     assert.ok(Math.abs(g.levels*g.fh+SPANDREL-garageTop({levels,height,area:3600}))<1e-9,`${levels} ${height}`);
+  }
+});
+
+test('too small for a ramp: level decks with every stall on an aisle and inside the outline', () => {
+  assert.equal(planFlat(rect(20,14)),null);
+  assert.equal(planFlat(rect(40,10)),null);
+  for (const [L,W] of [[30,36],[70,22],[38,14],[45,52]]) {
+    const g=planFlat(rect(L,W),{height:12});
+    assert.ok(g && g.flat,`${L}x${W}`);
+    assert.ok(g.rows.length>=1 && g.levels>=2);
+    for (const s of flatStalls(g,1)) {
+      assert.ok(s.u-PITCH/2>=g.u0 && s.u+PITCH/2<=g.u1 && s.v-DEPTH/2>=g.v0 && s.v+DEPTH/2<=g.v1);
+      assert.ok(!(s.u-PITCH/2<g.core[2] && s.v-DEPTH/2<g.core[3]),'clear of the core');
+    }
+    // Headroom under each deck.
+    assert.ok(g.fh-SLAB>=2.4);
   }
 });

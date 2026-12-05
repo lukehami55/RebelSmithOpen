@@ -32,6 +32,8 @@ function room(list,side,width,parks) {
   if (width<.05) return;
   const at=side>0?list.length:0,outer=list[side>0?list.length-1:0];
   if (outer && (outer.kind==='shoulder' || outer.kind==='parking' && !outer.fixed)) {outer.width+=width;return;}
+  // Beyond a surveyed parking lane: the bays a little wider, then plain pavement to the kerb (never a second row of cars).
+  if (outer?.kind==='parking') {const g=Math.min(width,.6);outer.width+=g;width-=g;if (width<.05) return;parks=false;}
   list.splice(at,0,{kind:parks && width>=2.1?'parking':'shoulder',dir:side,width,stand:'parallel'});
 }
 
@@ -48,6 +50,17 @@ export function plannedSection(road,base,lanes) {
   if (!list.some(l=>l.kind==='lane')) return null;
   const freeway=base.freeway,rank=RANK[road.cls] ?? 1,W=laneWidthOf(road,freeway),h=road.facts?.hpms,tags=road.facts?.tags ?? {};
   const told=Boolean(road.facts?.lanes || road.facts?.fwd || road.facts?.back || road.facts?.turns);
+  // An inventory count (no survey of lanes) on a curbed town street carrying fewer cars than its lanes hold: the kerb lanes park, as
+  // American streets with that much room and that little traffic do (peak hour a tenth of the day, 55% one way, 800 an hour a lane).
+  if (!told && h?.lanes && h.aadt>0 && !road.oneway && !freeway && !road.link && rank<=6 && base.curbed && !base.rural) {
+    const need=Math.max(1,Math.ceil(h.aadt*.1*.55/800));
+    for (const [dir,side] of [[1,1],[-1,0]]) {
+      if (base.survey?.parking?.[side]==='no') continue;
+      const mine=list.filter(l=>l.kind==='lane' && l.dir===dir);
+      if (mine.length-1<need) continue;
+      Object.assign(dir>0?mine.at(-1):mine[0],{kind:'parking',stand:'parallel'});
+    }
+  }
   for (const l of list) {
     if (l.kind==='lane') l.width=W;
     else if (l.kind==='centre') l.width=Math.min(4.2,Math.max(3,W+.25));
@@ -88,8 +101,11 @@ export function plannedSection(road,base,lanes) {
     const extra=Math.min(want-total,8),two=!road.oneway || curbed;
     // Room for one row of cars but not two: it parks on one side (the one the survey names, else the right), the other kerb is tight.
     const one=two && extra>=2.2 && extra<4.4 && parks(1)+parks(-1)>=1?(!parks(1) || base.survey?.parking?.[0] && base.survey.parking[0]!=='no' && !base.survey.parking[1]?-1:1):0;
+    // A two-way street's room goes first to the side with less, so its centre line stays near the middle of the street.
+    const sideSum=k=>list.filter(l=>(k>0?l.dir>0:l.dir<0) && l.kind!=='shoulder').reduce((n,l)=>n+l.width,0),lean=road.oneway?0:sideSum(1)-sideSum(-1);
+    const toLeft=Math.max(0,Math.min(extra,(extra+lean)/2));
     if (one) {room(list,one,extra-.3,true);room(list,-one,.3,false);}
-    else if (two) {room(list,-1,extra/2,parks(-1));room(list,1,extra/2,parks(1));}
+    else if (two) {room(list,-1,toLeft,parks(-1));room(list,1,extra-toLeft,parks(1));}
     else room(list,1,extra,parks(1));
   } else if (want!=null && want<total-.05) {
     let short=total-want;

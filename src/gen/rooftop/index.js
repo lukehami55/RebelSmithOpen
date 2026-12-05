@@ -1,4 +1,4 @@
-import {planGarage} from '../garages/plan.js';
+import {planFlat,planGarage} from '../garages/plan.js';
 import {sitesOf} from '../../data/sites.js';
 import {hydrate} from '../buildings/plan.js';
 import {frame,centroid} from '../buildings/poly.js';
@@ -109,7 +109,7 @@ export function planRooftop(tile) {
     }
     if (!p.flat && !p.design && !p.parts && !usable.has(p.kind)) continue;
     // An open garage's roof is its top deck (gen/garages): nothing stands on it.
-    if (p.kind==='parking' && planGarage(p.reg.local,{levels:p.massing?.storeys})) continue;
+    if (p.kind==='parking' && (planGarage(p.reg.local,{levels:p.massing?.storeys}) || planFlat(p.reg.local))) continue;
     const entry=evidenceCache(tile,p),observed=marks(tile,p,air,solar,entry);
     if (p.kind==='canopy') {
       const rows=readCanopy(tile,p,solar);

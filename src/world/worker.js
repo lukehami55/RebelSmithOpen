@@ -56,7 +56,8 @@ async function load({key,tx,tz,origin,epoch,allow=false,way}) {
     for (const kit of kits) if (kit.evidence) {
       try {await kit.evidence(tile,controller.signal,started.get(kit));} catch (error) {
         controller.signal.throwIfAborted();
-        if (!allow) throw new Error(`${kit.name}: ${error.message ?? error}`);
+        // Evidence a tile can stand without (laser survey, crop labels) never fails it: made without, it is made again out of sight.
+        if (!allow && !kit.optional) throw new Error(`${kit.name}: ${error.message ?? error}`);
         tile.degraded.push(kit.name);
         timing[`${kit.name}Error`]=String(error.message ?? error);
       }
@@ -105,7 +106,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way}) {
     mark('index');
     const message={type:'tile',epoch,key,tx,tz,bounds:tile.bounds,cover:out.cover,region:tile.region,
       meshes:out.meshes,instances:out.instances,colliders:out.colliders,index,
-      degraded:tile.degraded,trace:at,meta:{...out.meta,timing,dem:tile.dem.source,sources:{ground:tile.dem.source,photos:tile.photos,points:tile.lidar?.project ?? 'none',lacks:tile.degraded.join('; ')},demErrors:tile.dem.errors,errors:tile.vectors.errors},
+      degraded:tile.degraded,lacks:tile.lacks ?? [],trace:at,meta:{...out.meta,timing,dem:tile.dem.source,sources:{ground:tile.dem.source,photos:tile.photos,points:tile.lidar?.project ?? 'none',lacks:[...tile.degraded,...(tile.lacks ?? [])].join('; ')},demErrors:tile.dem.errors,errors:tile.vectors.errors},
       map:{water:tile.vectors.water.map(w=>w.outer),buildings:tile.vectors.buildings.map(b=>b.outer)},
       controls:[...tile.controls.values()].filter(c=>inside(c.node,tile.bounds)).map(({node,type,top})=>({x:node.x,z:node.z,key:node.key,type,top}))};
     postMessage(message,transferables([out.meshes,out.instances,index,out.cover]));

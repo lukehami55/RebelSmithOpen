@@ -150,7 +150,23 @@ const PALETTE={
 const GULF={...PALETTE.texas,broad:W(['liveoak',38],['oak',16],['elm',12],['sweetgum',8],['redmaple',6],['magnolia',6],['pear',4],['hackberry',6],['crepe',4]),
   woods:W(['liveoak',26],['oak',22],['sweetgum',16],['elm',12],['hackberry',10],['redmaple',8],['magnolia',6]),wild:W(['loblolly',80],['juniperus',20]),
   conifer:W(['loblolly',62],['slash',26],['juniperus',12]),small:W(['crepe',8],['pear',3],['citrus',1]),palms:W(['sabal',60],['fan',40]),conifers:.1,palm:.05};
+/**
+ * 0..1: how mild the winters are for palms where the biome alone does not say so: the Gulf coast plain and the Atlantic coast
+ * of the Deep South grade from none (USDA zone 8a) to plenty (9b), south Texas likewise. Florida, the low desert, California and
+ * Hawaii carry their own palm shares.
+ */
+export function palmClimate({biome,lat,lon}) {
+  if (!['texas','southeast','south'].includes(biome) || lat==null) return 0;
+  const ramp=(from,to)=>Math.max(0,Math.min(1,(from-lat)/(from-to)));
+  if (lon<-98) return biome==='texas'?ramp(28.8,26.6):0;
+  return lon>-82?ramp(33.4,30.4):ramp(31,29.4);
+}
+const COAST_PALMS=W(['sabal',50],['fan',32],['date',18]);
 export function paletteFor(region) {
+  const p=paletteOf(region),mild=palmClimate(region);
+  return mild>0?{...p,palms:p.palms ?? COAST_PALMS,palm:Math.max(p.palm,.05+.18*mild)}:p;
+}
+function paletteOf(region) {
   const p=PALETTE[region.biome] ?? PALETTE.midwest;
   // The humid Gulf plain is not the dry hill country: live oaks and water oaks under pines, no cedar brakes or cypress columns.
   if (region.biome==='texas' && region.lon>-97.6 && region.lat<31.4) return GULF;
@@ -160,10 +176,11 @@ export function paletteFor(region) {
   return {...p,broad:hardy(p.broad),woods:hardy(p.woods)};
 }
 
-/** Species for a crown. context: {conifer 0..1 likelihood, wooded, radius, slim (measured height over radius), random} */
-export function chooseSpecies(palette,{conifer=null,wooded=false,radius=3,slim=0,random}) {
-  // Where palms grow, a tall crown on a thin column is one.
-  if (palette.palm && !wooded && radius<3.1 && random()<(slim>4.5?Math.min(.9,palette.palm*2.2):palette.palm*(radius<2.4?1:.55))) return weighted(random,palette.palms);
+/** Species for a crown. context: {conifer 0..1 likelihood, wooded, radius, slim (measured height over radius), street (planted by a street), random} */
+export function chooseSpecies(palette,{conifer=null,wooded=false,radius=3,slim=0,street=false,random}) {
+  // Where palms grow, a tall crown on a thin column is one; and streets, verges and medians are where they are planted most.
+  const palm=palette.palm*(street?2.1:1);
+  if (palette.palm && !wooded && radius<3.1 && random()<(slim>4.5?Math.min(.9,palette.palm*2.2+(street?.2:0)):Math.min(.75,palm*(radius<2.4?1:.55)))) return weighted(random,palette.palms);
   // Imagery decides between leaf types, with the region's usual share as prior.
   const prior=palette.conifers;
   // A crown must read clearly coniferous: shade and wet leaves darken broadleaf crowns too.
@@ -201,4 +218,13 @@ export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity}={})
     if (shape<.62) r=Math.min(h/H*R*.62,radius*1.35);
   }
   return {form,height:h,radius:r,scaleY:h/H,scaleXZ:r/R};
+}
+
+const TAXA=[[/sabal|palmetto/i,'sabal'],[/washingtonia|fan palm/i,'fan'],[/phoenix|date palm/i,'date'],[/roystonea|royal palm/i,'royal'],[/cocos|coconut/i,'coconut'],
+  [/syagrus|queen palm/i,'queen'],[/arecaceae|palmae|(^|[^a-z])palm/i,null]];
+/** A species from what the map says of a tree (genus, species, taxon), or null: only palms are told apart this way. */
+export function speciesOfTaxon(taxon,palette) {
+  if (!taxon) return null;
+  for (const [re,species] of TAXA) if (re.test(taxon)) return species ?? (palette.palms?.[0]?.[0] ?? 'sabal');
+  return null;
 }

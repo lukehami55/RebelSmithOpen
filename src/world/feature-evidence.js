@@ -48,22 +48,25 @@ export class FeatureSource {
   start(padded,origin,signal) {
     return this.blocks(blocksOver(padded.map((v,i)=>i<2?v-REACH:v+REACH)),origin,signal);
   }
+  /** A mosaic block that cannot be had is left out (map.lost): pictures are evidence, never a reason to fail a tile. */
   async blocks(list,origin,signal) {
-    const out=await Promise.all(list.map(([bx,bz])=>this.imagery.coarse(bx,bz,origin,signal)));
-    return new Map(out.filter(Boolean).map(b=>[b.key,b]));
+    let lost=false;
+    const out=await Promise.all(list.map(([bx,bz])=>this.imagery.coarse(bx,bz,origin,signal).catch(()=>{signal.throwIfAborted();lost=true;return null;})));
+    return Object.assign(new Map(out.filter(Boolean).map(b=>[b.key,b])),{lost});
   }
   /** Whole shapes and the coarse blocks under every feature that reaches far past the tile. */
   async gather({vectors,padded,origin,started,signal,kinds=PREFETCH,view=true}) {
-    const coarse=new Map(await started),context={signal,count(){}},wanted=new Set();
+    const first=await started,coarse=new Map(first),context={signal,count(){}},wanted=new Set();
     for (const k of kinds) for (const f of vectors[k] ?? []) if (f.id!=null && overlaps(f.box,padded)) wanted.add(String(f.id));
     const shapes=wanted.size?await this.wholeShapes(wanted,padded,origin,context):new Map(),more=new Map();
     const boxes=[...shapes.values()].map(s=>s.box);
     for (const k of kinds) for (const f of vectors[k] ?? []) if (overlaps(f.box,padded) && !shapes.has(String(f.id))) boxes.push(f.box);
     for (const box of boxes) if (Math.max(box[2]-box[0],box[3]-box[1])>FINE_SPAN) for (const b of coarseBlocks(box)) if (!coarse.has(b.join(','))) more.set(b.join(','),b);
-    for (const [k,b] of await this.blocks([...more.values()],origin,signal)) coarse.set(k,b);
+    const extra=await this.blocks([...more.values()],origin,signal);
+    for (const [k,b] of extra) coarse.set(k,b);
     // What stands round the water, as far as its reflections reach.
     const around=view && vectors.water?.some(f=>overlaps(f.box,padded))?await this.around(padded,origin,context):null;
-    return {coarse,shapes,around};
+    return {coarse,shapes,around,lost:Boolean(first?.lost || extra.lost)};
   }
   async around(padded,origin,context) {
     const box=padded.map((v,i)=>i<2?v-VIEW:v+VIEW),out={water:[],woods:[]};

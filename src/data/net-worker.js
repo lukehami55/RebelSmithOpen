@@ -75,7 +75,7 @@ function again(job,most=TRIES) {
   setTimeout(()=>{
     if (job.wants.length) queue.add(job);
     else if (jobs.get(job.key)===job) jobs.delete(job.key);
-  },300*2**job.tries+Math.random()*200);
+  },300*2**job.tries*(.6+Math.random()*.8));
   return true;
 }
 async function send(job) {

@@ -85,3 +85,11 @@ test('a ramp is moved beside the lane it joins and the node asks for no stop',()
   assert.equal(ramp.trimA,0);
   assert.equal(typeof alignGores,'function');
 });
+
+test('decks side by side join even when a later stage has moved a line and left its length stale',()=>{
+  const net=buildNetwork([road('p',[[0,100],[200,100]],{bridge:true,level:1}),road('q',[[0,108],[200,108]],{bridge:true,level:1})]);
+  net.edges[1].length*=.5;
+  const s=planStructures(net,()=>100);
+  assert.equal(s.edges.length,2);
+  for (const e of s.edges) assert.ok(Number.isFinite(s.yAt(e,e.length/2)));
+});

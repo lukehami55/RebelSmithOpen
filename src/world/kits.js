@@ -23,7 +23,7 @@ let lidar=null;
 const list=[
   // The street engine (gen/streets2, `?streets=tags`): loaded before any tile plans its streets.
   {name:'streets',reset:streetsMode,evidence:()=>streetsReady()},
-  {name:'lidar',
+  {name:'lidar',optional:true,
     reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);},
     early:(tile,signal)=>lidar.load(tile.bounds,tile.origin,{signal:AbortSignal.any([signal,AbortSignal.timeout(45000)]),
       buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),groundHeight:tile.rawHeight}),
@@ -36,7 +36,7 @@ const list=[
   // plan() runs before the ground stage, so a kit can ask it for flats (tile.flats), pads and blocked land.
   {name:'rooftop',plan:planRooftop,generate:generateRooftop},
   {name:'industry',plan:planIndustry,generate:generateIndustry},
-  {name:'rural',early:(tile,signal)=>tile.crops.evidence(tile,signal),async evidence(tile,signal,started) {
+  {name:'rural',optional:true,early:(tile,signal)=>tile.crops.evidence(tile,signal),async evidence(tile,signal,started) {
     const {cdl,boundaries,whole,coarse}=await (started ?? this.early(tile,signal));
     Object.assign(tile,{cdl,cropBoundaries:boundaries,wholeFields:whole});
     tile.evidence.hold(coarse);

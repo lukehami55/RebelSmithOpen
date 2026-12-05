@@ -118,7 +118,7 @@ async function askAll(bounds,origin,size,bands,signal) {
     } catch (error) {
       signal.throwIfAborted();
       last=error;
-      await abortableDelay(250*(attempt+1),signal);
+      await abortableDelay(250*(attempt+1)*(.6+Math.random()*.8),signal);
     }
   }
   throw last;
@@ -196,16 +196,16 @@ export function servePhotos(port,source) {
     const controller=new AbortController(),imagery=source().imagery;
     jobs.set(data.id,controller);
     imagery.blocks.most=Math.max(imagery.blocks.most,84e6);
-    try {port.postMessage({id:data.id,block:await imagery.block(data.bx,data.bz,data.origin,controller.signal,{allow:data.allow})});}
+    try {port.postMessage({id:data.id,block:await imagery.block(data.bx,data.bz,data.origin,controller.signal)});}
     catch (error) {if (!controller.signal.aborted) port.postMessage({id:data.id,error:String(error.message ?? error),late:Boolean(error.late)});}
     finally {jobs.delete(data.id);}
   };
 }
-const fromReader=(bx,bz,origin,signal,allow)=>new Promise((resolve,reject)=>{
+const fromReader=(bx,bz,origin,signal)=>new Promise((resolve,reject)=>{
   const id=++asked;
   answers.set(id,{resolve,reject});
   signal.addEventListener('abort',()=>{if (answers.delete(id)) {reader.postMessage({cancel:id});reject(signal.reason);}},{once:true});
-  reader.postMessage({id,bx,bz,origin,allow});
+  reader.postMessage({id,bx,bz,origin});
 });
 
 export class ImagerySource {
@@ -220,23 +220,25 @@ export class ImagerySource {
    * One aligned 512 m block: {bounds,size,rgb (RGBA bytes),cir (RGBA bytes: nir,red,green)}. What a block shows is
    * settled once for all workers (imagery-store.js): two tiles never read two photographs of one place.
    */
-  async block(bx,bz,origin,signal,{size=1024,allow=false}={}) {
+  async block(bx,bz,origin,signal,{size=1024}={}) {
     const key=`${bx},${bz}`;
     if (this.blocks.has(key)) return this.blocks.get(key);
-    if (reader && size===1024) return sharedRead(this.pending,key+(allow?'!':''),signal,async shared=>{
-      const t0=performance.now(),result=await fromReader(bx,bz,origin,shared,allow);
+    if (reader && size===1024) return sharedRead(this.pending,key,signal,async shared=>{
+      const t0=performance.now(),result=await fromReader(bx,bz,origin,shared);
       result.took={...result.took,asked:Math.round(performance.now()-t0)};
       this.blocks.set(key,result);
       return result;
     });
-    return sharedRead(this.pending,key+(allow?'!':''),signal,async shared=>{
+    return sharedRead(this.pending,key,signal,async shared=>{
       const bounds=[bx*BLOCK-BLOCK_PAD,bz*BLOCK-BLOCK_PAD,(bx+1)*BLOCK+BLOCK_PAD,(bz+1)*BLOCK+BLOCK_PAD],t0=performance.now();
       const name=`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},${key}`;
       // Fetched ahead (a scout or a neighbour): read at once. Otherwise asked for under the lock, so that one asks.
+      // Photographs are evidence a tile can do without: once their own tries are spent (both services, net-worker retries),
+      // the block is settled on the mosaic for the visit (imagery-store.js), the same for every tile, and nothing waits.
       let [rgb,cir]=await Promise.all([heldPhoto(`${name},rgb,${size}`),heldPhoto(`${name},cir,512`)]);
       if (!rgb || !cir) [rgb,cir]=await locked(`naip:${name}`,shared,()=>Promise.all([
-        agreedPhoto(`${name},rgb,${size}`,()=>request(bounds,origin,size,'',shared),shared,e=>allow || e.late),
-        agreedPhoto(`${name},cir,512`,()=>request(bounds,origin,512,'3,0,1',shared),shared,e=>allow || e.late)]));
+        agreedPhoto(`${name},rgb,${size}`,()=>request(bounds,origin,size,'',shared),shared,()=>true),
+        agreedPhoto(`${name},cir,512`,()=>request(bounds,origin,512,'3,0,1',shared),shared,()=>true)]));
       shared.throwIfAborted();
       const t1=performance.now();
       let [colour,infrared]=await Promise.all([rgb?pixels(rgb,size):null,cir?pixels(cir,size):null]);

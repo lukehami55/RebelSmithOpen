@@ -29,17 +29,13 @@ test('a walled block with no room parks in its kerb lanes when the rest carry it
   assert.ok(Math.abs(e.laneSpec[0].from+e.half)<1e-9 && Math.abs(e.laneSpec.at(-1).to-e.half)<1e-9);
 });
 
-test('a busy street keeps its lanes; a surveyed count parks only in a turn lane, clear of its last stretch', () => {
+test('a busy street keeps its lanes; lanes the survey counts or turns stay travel lanes', () => {
   const busy=edge([['lane',3.4],['lane',3.4],['lane',3.4]],{counted:'hpms',aadt:30000});
   assert.equal(addParking(busy,busy.half),false);
   const told=edge([['lane',3.4],['lane',3.4],['lane',3.4]],{counted:'osm',aadt:5000});
   assert.equal(addParking(told,told.half),false);
-  const turning=edge([['lane',3.4],['lane',3.4],['lane',3.4]],{counted:'osm',aadt:5000,turns:{forward:[['left'],['through'],['right']]}});
-  assert.ok(addParking(turning,turning.half));
-  assert.equal(turning.laneSpec.at(-1).kind,'parking');
-  // A one-way street's left-only kerb lane is a turn lane too.
-  assert.deepEqual(specKerb(turning,true).approach,['b','b']);
-  assert.deepEqual(turning.laneSpec.map(l=>l.kind),['parking','lane','parking']);
+  const turning=edge([['lane',3.4],['lane',3.4],['lane',3.4]],{counted:'hpms',aadt:5000,turns:{forward:[['left'],['through'],['right']]}});
+  assert.equal(addParking(turning,turning.half),false);
 });
 
 test('parking is added beside a bus lane only on the other kerb', () => {
@@ -56,15 +52,13 @@ test('a roundabout centre is planted unless clearly paved', () => {
   assert.equal(centreOf(null).fill,'semi');
 });
 
-test('a slow walled street with room for cars nose-in angles them on its more walled side', async () => {
+test('angled bays only where the survey says so; the angled side takes its room from the other kerb', async () => {
   const {slantParking}=await import('./kerbside.js');
-  const two=(r,l)=>{const e=edge([['parking',l],['lane',3.3],['lane',3.3],['parking',r]],{rank:5});e.laneSpec[1].dir=-1;e.lanes=[1,1];return e;};
-  const one=two(3.6,3.6);
+  const two=(r,l,survey)=>{const e=edge([['parking',l],['lane',3.3],['lane',3.3],['parking',r]],{rank:5,survey:{parking:survey}});e.laneSpec[1].dir=-1;e.lanes=[1,1];return e;};
+  assert.equal(slantParking(two(3.6,3.6,[undefined,undefined]),[.4,.9]),false);
+  const one=two(3.6,3.6,['diagonal',undefined]);
   assert.ok(slantParking(one,[.4,.9]));
   assert.deepEqual(one.laneSpec.map(l=>l.stand ?? ''),['diagonal','','','']);
   assert.ok(Math.abs(one.laneSpec[0].to-one.laneSpec[0].from-4.8)<1e-9 && Math.abs(one.laneSpec.at(-1).to-one.laneSpec.at(-1).from-2.4)<1e-9);
-  const narrow=two(2.4,2.4);
-  assert.equal(slantParking(narrow,[1,1]),false);
-  const arterial=two(5,5);arterial.rank=6;
-  assert.equal(slantParking(arterial,[1,1]),false);
+  assert.equal(slantParking(two(2.4,2.4,['diagonal',undefined]),[1,1]),false);
 });

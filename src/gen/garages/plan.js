@@ -35,6 +35,39 @@ export function planGarage(local,{levels=0,height=0,floor=0}={}) {
   return {swap,u0,u1,v0,v1,L,W,fh,levels:n,end,run,bays,cores,columns,entrance,spans};
 }
 
+/**
+ * A garage too small or too short for the two-bay ramp: level decks one over another (its ramps are the speed ramps inside,
+ * not built). Rows of stalls along the long way, each on an aisle. null where not even one aisle and a row fit.
+ * -> {flat:true, swap, u0,u1,v0,v1, fh, levels, rows:[{v,fv}], stalls(k): [{u,v,fv,k}], core:[u0,v0,u1,v1]}
+ */
+export function planFlat(local,{levels=0,height=0}={}) {
+  let u0=Infinity,u1=-Infinity,v0=Infinity,v1=-Infinity;
+  for (const [u,v] of local) {u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v);}
+  const swap=v1-v0>u1-u0;
+  if (swap) [u0,u1,v0,v1]=[v0,v1,-u1,-u0];
+  const L=u1-u0,W=v1-v0;
+  if (L<FLAT_LENGTH || W<FLAT_WIDTH) return null;
+  const {n,fh}=storeys({levels,height,area:W*L});
+  // Back-to-back pairs of rows, each row on its aisle; a last single row on its own aisle where room is left.
+  const rows=[];
+  let v=v0+.2;
+  while (v+DEPTH*2+AISLE<=v1-.2+1e-6) {rows.push({v:v+DEPTH/2,fv:-1},{v:v+DEPTH*1.5+AISLE,fv:1});v+=DEPTH*2+AISLE;}
+  if (v+DEPTH+AISLE<=v1-.2+1e-6) rows.push({v:v+DEPTH/2,fv:-1});
+  const core=[u0,v0,u0+5,v0+6],turn=AISLE+.5;
+  return {flat:true,swap,u0,u1,v0,v1,L,W,fh,levels:n,rows,core,turn,entrance:{u:u0,v:(v0+v1)/2,width:Math.min(7,W-2)}};
+}
+const FLAT_LENGTH=24,FLAT_WIDTH=12,AISLE=6.2;
+/** Stalls of deck k of a flat garage: rows along u, clear of the turning aisles at both ends. */
+export function flatStalls(g,k) {
+  const a=g.u0+g.turn,z=g.u1-g.turn,count=Math.max(0,Math.floor((z-a)/PITCH)),start=(a+z)/2-count*PITCH/2,out=[];
+  for (const r of g.rows) for (let i=0;i<count;i++) {
+    const u=start+(i+.5)*PITCH;
+    if (u-PITCH/2<g.core[2]+.4 && r.v-DEPTH/2<g.core[3]+.4) continue;
+    out.push({u,v:r.v,fu:0,fv:r.fv,k});
+  }
+  return out;
+}
+
 /** Storeys and storey height of a garage: the mapped count, else the height over a usual floor, else the size. */
 export function storeys({levels=0,height=0,area=0}) {
   const deck=height>4?height-SPANDREL:0,n=Math.max(2,Math.min(9,levels || (deck?Math.round(deck/3.1):area>2600?4:3)));

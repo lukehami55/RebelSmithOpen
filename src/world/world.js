@@ -258,7 +258,8 @@ export class World {
    */
   resigned(key,now) {
     const fail=this.failed.get(key),{vx=0,vz=0}=this.player ?? {};
-    if (this.wire?.down?.length && (fail || Math.hypot(vx,vz)>26)) return true;
+    // Photographs never hold a tile (tile-source.js): their being down is no reason to give up waiting for the ground or the map.
+    if (this.wire?.down?.some(host=>!/^(imagery|basemap)\./.test(host)) && (fail || Math.hypot(vx,vz)>26)) return true;
     return Boolean(fail && now-fail.since>LIMIT);
   }
   cancel(job) {

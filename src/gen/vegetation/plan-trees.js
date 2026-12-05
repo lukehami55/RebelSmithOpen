@@ -7,7 +7,7 @@ import {lengthOf,samples} from '../../core/line.js';
 import {Near} from './near.js';
 import {vegetated} from './read.js';
 import {SHRUB} from './shrub-size.js';
-import {chooseSpecies,paletteFor,sizeOf,SPECIES} from './species.js';
+import {chooseSpecies,paletteFor,sizeOf,speciesOfTaxon,SPECIES} from './species.js';
 
 const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
 const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
@@ -38,7 +38,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     // Wet ground carries willow, alder and reed, seldom spruce.
     if (conifer!=null && marsh.some(p=>within(p,x,z))) conifer*=.35;
     if (cramped && !height) {radius=Math.min(radius,source==='photo'?Math.max(2.7,radius*.86):2.7);conifer=conifer==null?.2:conifer*.6;}
-    species??=chooseSpecies(palette,{conifer,wooded,radius,slim,random});
+    species??=chooseSpecies(palette,{conifer,wooded,radius,slim,street:cramped || /row|street/.test(source),random});
     // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';
     if (finish==='blue' && !managed) finish='mid';
@@ -84,7 +84,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   for (const [x,z,t] of tile.vectors.trees ?? []) {
     if (!inside(bounds,x,z) || index.some(x,z,(o,d)=>d<2.2)) continue;
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),5)),near=canopy?.index.nearest(x,z,3);
-    push(x,z,{radius:t.radius ?? near?.radius ?? 2.2+random()*1.8,height:t.height ?? null,finish:near?.finish,
+    push(x,z,{radius:t.radius ?? near?.radius ?? 2.2+random()*1.8,height:t.height ?? null,finish:near?.finish,species:speciesOfTaxon(t.taxon,palette),
       conifer:/needle/.test(t.leafType ?? '')?1:t.leafType?0:near?.conifer ?? .2,source:'mapped',reach:2.5});
   }
   for (const row of tile.vectors.treeRows ?? []) {

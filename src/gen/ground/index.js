@@ -36,7 +36,7 @@ import {chooseDrives,chooseLots} from './finish.js';
 import {paintAirfield} from '../rural/paint-air.js';
 import {pavementAge} from './age.js';
 import {packCover} from '../horizon.js';
-import {fitKerbs,kerbStalls,paintKerbs} from '../streets/kerbs.js';
+import {fitKerbs,kerbKept,kerbStalls,paintKerbs} from '../streets/kerbs.js';
 import {recreationPads,recreationRegions} from '../recreation/index.js';
 import {offTurf} from '../ranges/read.js';
 import {surfaceAttributes} from '../recreation/assemble.js';
@@ -224,7 +224,7 @@ export function* groundSteps(tile) {
   const onDrive=(x,z)=>code(x,z)===CODE.driveway;
   const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
     ...kerbStalls(network.edges,bounds,atKerb,tile.origin),...curbStalls(network.edges.filter(e=>!e.kerb),bounds,(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road,homesOf(tile),tile.origin)];
-  const cars=parkCars([...parking.stalls,...kerbsideClass(extra,tile)],bounds,tile.height,.46,tile.origin);
+  const cars=parkCars([...parking.stalls,...kerbsideClass(extra,tile).filter(kerbKept)],bounds,tile.height,.46,tile.origin);
   const {lanes,links}=buildLanes(network,controls,bounds,{field,padded,structures});
   yield;
   const coverBounds=bounds.map((v,i)=>i<2?v-COVER_PAD:v+COVER_PAD);

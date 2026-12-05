@@ -18,7 +18,8 @@ test('houses set back, freeways and narrow lanes hold none',()=>{
   assert.equal(kerbPlan(edge({freeway:true}),[1,1]),null);
 });
 test('wide slow streets slant; one-way streets park on both sides where they fit',()=>{
-  assert.equal(kerbPlan(edge({half:8.8}),[.8,.6]).right,'slant');
+  assert.equal(kerbPlan(edge({half:8.8,survey:{parking:['diagonal','diagonal']}}),[.8,.6]).right,'slant');
+  assert.equal(kerbPlan(edge({half:8.8}),[.8,.6]).right,'along');
   const one=kerbPlan(edge({cls:'residential',rank:3,oneway:true,half:4,lanes:[2,0]}),[1,1]);
   assert.ok(one.right && one.left);assert.deepEqual(one.lanes,[1,0]);
 });

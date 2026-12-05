@@ -6,25 +6,27 @@ import {hashPoint,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {insidePolygon,overlaps} from '../../data/geography.js';
 import {asPlanned} from '../streets2/section.js';
-import {APPROACH,addParking,slantParking,specKerb} from '../streets2/kerbside.js';
+import {APPROACH,addParking,fitWalks,slantParking,specKerb} from '../streets2/kerbside.js';
 
 const CLASS=/^(residential|unclassified|living_street|tertiary|secondary|primary)$/,STEP=6,WALL=7.5,LANE=3.2,BAY=2.35,LONG=6.6,SLANT={angle:Math.PI/3,depth:5.3,pitch:3.1};
 
 const FAR=15;
 /** Share of a block's length with a wall close behind the curb, on its right and left; `gap`: how far off those walls stand. */
 export function wallShares(edge,built) {
-  const reach=Math.min(FAR,edge.half+WALL),walls=built.filter(b=>b.solid!==false && b.area>45 && overlaps(b.box,edge.box,reach)),hit=[0,0],n=[0,0],gaps=[];
+  const reach=Math.min(FAR,edge.half+WALL),walls=built.filter(b=>b.solid!==false && b.area>45 && overlaps(b.box,edge.box,reach)),hit=[0,0],n=[0,0],gaps=[],sides=[[],[]];
   for (const p of samples(edge.points,STEP)) {
     if (p.s<10 || p.s>edge.length-10) continue;
     [1,-1].forEach((side,k)=>{
       n[k]++;
       for (let d=3;d<=reach;d+=.5) {
         const x=p.x-p.dz*side*d,z=p.z+p.dx*side*d;
-        if (walls.some(b=>x>b.box[0] && z>b.box[1] && x<b.box[2] && z<b.box[3] && (!b.outer || insidePolygon(x,z,{outer:b.outer,holes:[]})))) {hit[k]++;gaps.push(d);break;}
+        if (walls.some(b=>x>b.box[0] && z>b.box[1] && x<b.box[2] && z<b.box[3] && (!b.outer || insidePolygon(x,z,{outer:b.outer,holes:[]})))) {hit[k]++;gaps.push(d);sides[k].push(d);break;}
       }
     });
   }
-  return Object.assign(hit.map((v,k)=>n[k]?v/n[k]:0),{gap:gaps.length?gaps.sort((a,b)=>a-b)[Math.floor(gaps.length*.15)]:Infinity});
+  const low=list=>list.length?list.sort((a,b)=>a-b)[Math.floor(list.length*.15)]:Infinity;
+  // `gaps`: the same, each side ([right,left]).
+  return Object.assign(hit.map((v,k)=>n[k]?v/n[k]:0),{gap:low(gaps),gaps:sides.map(low)});
 }
 
 /** What a block's curbs hold: {right,left: 'along'|'slant'|null} or null; and the lanes that leaves. */
@@ -38,7 +40,9 @@ export function kerbPlan(edge,shares) {
     const two=width>=LANE*.95+2*BAY;
     return {right:two || r>=l?'along':null,left:two || l>r?'along':null,lanes:[Math.max(1,Math.floor((width-(two?2:1)*BAY)/3)),0],centre:0,shift:two?0:r>=l?1:-1};
   }
-  if (slow && both && width>=2*(LANE+SLANT.depth)+.2) return {right:'slant',left:'slant',lanes:[1,1],centre:0};
+  // Angled bays only where the survey says so (parking:<side>:orientation): else cars stand along the kerb.
+  const angled=(edge.survey?.parking ?? []).some(v=>/diagonal|perpendicular/.test(v ?? ''));
+  if (slow && both && angled && width>=2*(LANE+SLANT.depth)+.2) return {right:'slant',left:'slant',lanes:[1,1],centre:0};
   if (width>=2*(LANE+BAY)-.5) {
     const room=width-2*BAY,each=Math.max(1,Math.floor(room/2/3.05)),centre=edge.centre && room-each*2*3.05>=2.9?Math.min(edge.centre,room-each*2*3.05):0;
     return {right:'along',left:'along',lanes:[each,each],centre};
@@ -65,7 +69,7 @@ export function fitKerbs(network,tile) {
       const walled=edge.curbed && !edge.divided && CLASS.test(edge.cls) && Math.max(...shares)>=.5 && shares[0]+shares[1]>=.75;
       // Cars stand at the kerbs of a walled block: the planned street makes room for them, as far as the walls and walks allow.
       if (walled && shares.gap<FAR) addParking(edge,Math.max(edge.half,shares.gap-(shares.gap<6?1.9:shares.gap<9?2.5:3.2)));
-      if (walled) slantParking(edge,shares);
+      if (walled) {slantParking(edge,shares);fitWalks(edge,shares);}
       const k=specKerb(edge,walled);
       if (k) edge.kerb=k;
       continue;
@@ -89,13 +93,15 @@ export function kerbStalls(edges,bounds,blocked,origin=null) {
   for (const edge of edges) if (edge.kerb && overlaps(edge.box,bounds,4)) for (const q of bays(edge)) {
     if (q.x<bounds[0]-3 || q.x>=bounds[2]+3 || q.z<bounds[1]-3 || q.z>=bounds[3]+3 || blocked(q.ox,q.oz,q.x,q.z)) continue;
     const roll=rng(hashPoint(...fixedOf(q.x,q.z,origin),47))();
-    if (roll>(edge.kerb.right==='slant'?.6:.68)) continue;
-    out.push({x:q.x,z:q.z,fx:q.fx,fz:q.fz,occupancy:1,curb:q.kind==='along'});
+    out.push({x:q.x,z:q.z,fx:q.fx,fz:q.fz,occupancy:1,curb:q.kind==='along',roll,slant:q.kind==='slant'});
   }
   return out;
 }
 // Where a side's bays run: clear of the corners, and of the last stretch where its kerb lane turns (`kerb.approach`).
 const runOf=(edge,k)=>{const end=edge.kerb.approach?.[k];return [Math.max(edge.trimA+(end==='a'?APPROACH:8.5),9),edge.length-Math.max(edge.trimB+(end==='b'?APPROACH:8.5),9)];};
+/** After ground/parking.js kerbsideClass: a bay by shops and offices (park 6) is taken nine times in ten before the hour's presence, one by homes
+ *  about two in three (fewer angled). */
+export const kerbKept=p=>!('roll' in p) || p.roll<=(p.park===6?.9:p.slant?.6:.68);
 export function bays(edge) {
   const out=[];
   for (const [kind,side] of [[edge.kerb.right,1],[edge.kerb.left,-1]]) {

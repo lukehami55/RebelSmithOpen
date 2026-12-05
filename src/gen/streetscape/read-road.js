@@ -53,7 +53,7 @@ export function readRoad(tile,edge,tags={},reverse=false) {
         const offsets=laneOffsets(edge),outer=side>0 || !edge.oneway?(side>0?offsets.forward:offsets.backward).at(-1):-offsets.forward[0];
         const width=half-outer-offsets.width/2;
         if (width>=1.3 && width<=2.6 && clearShoulder(tile.imagery,edge,side,width,from,length))
-          bands.push({kind:'shoulder',side,width,inset:0,buffer:0,ranges:[],symbol:edge.density>=9 || tile.vectors?.grounds?.some(g=>/college|university/.test(g.kind) && overlaps(g.box,edge.box,15)),confidence:.72});
+          bands.push({kind:'shoulder',side,width,inset:0,buffer:0,ranges:[],symbol:/shoulder/.test(bike ?? ''),confidence:.72});
       }
       continue;
     }

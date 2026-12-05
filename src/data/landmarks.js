@@ -204,7 +204,7 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
           const key=point.map(n=>Math.round(n*2)).join(',');
           if (contains(bounds,...point) && !seenTrees.has(key)) {
             seenTrees.add(key);
-            trees.push([point[0],point[1],{leafType,height,radius:diameter ? diameter/2 : null}]);
+            trees.push([point[0],point[1],{leafType,height,radius:diameter ? diameter/2 : null,taxon:[raw.genus,raw.species,raw.taxon,raw['species:en'],raw['genus:en'],raw.leaf_type==='palm'?'palm':''].filter(Boolean).join(' ')}]);
           }
         }
         continue;

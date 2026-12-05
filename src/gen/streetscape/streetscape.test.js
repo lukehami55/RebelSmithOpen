@@ -178,11 +178,12 @@ test('a median is one body between the kerbs, planted from 1.8 m across unless t
   assert.ok(bodies.every(b=>b.fill==='grass'),'two metres of median is planted');
 });
 
-test('a measured unoccupied urban shoulder gets a line and dense streets get the stencil',()=>{
+test('a measured unoccupied urban shoulder gets a line, and the stencil only where the survey says it is for bikes',()=>{
   const edge={points:[[-32,0],[32,0]],box:[-32,0,32,0],half:5.8,length:64,rank:5,lanes:[1,1],laneWidth:3.3,centre:0,measured:true};
   const plain={...tile,imagery:survey(()=>[86,88,88])};
   assert.deepEqual(readRoad(plain,edge).map(b=>b.kind),['shoulder','shoulder']);
-  assert.ok(readRoad(plain,{...edge,density:12}).every(b=>b.symbol));
+  assert.ok(readRoad(plain,{...edge,density:12}).every(b=>!b.symbol));
+  assert.ok(readRoad(plain,edge,{cycleway:'shoulder'}).every(b=>b.symbol));
   assert.ok(readRoad(plain,edge).every(b=>!b.symbol));
   const parked={...tile,imagery:survey((x,z)=>Math.abs(z)>3.8 && Math.floor(x/3)%2===0?[190,190,190]:[75,76,76])};
   assert.deepEqual(readRoad(parked,edge),[]);

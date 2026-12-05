@@ -11,7 +11,7 @@ import {netFetch,RANK,tileGeo} from './net.js';
 import {lengthOf,pointAt} from '../core/line.js';
 
 // A new build is a new folder: what net.js keeps of a folder is kept for good.
-const VERSION='osm-261203',Z=12,SZ=7,SIDE=1<<(Z-SZ);
+const VERSION='osm-261203',TROLLEY='trolley-261205.json',Z=12,SZ=7,SIDE=1<<(Z-SZ);
 let assets=null;
 /** The app's assets/ directory, as the workers are told it (world/kits.js). */
 export const roadFactsAssets=base=>{assets=base;};
@@ -146,6 +146,13 @@ export class RoadFacts {
       return new Set((await r.json()).shards);
     }).catch(error=>{this.list=null;throw error;});
   }
+  /** OSM ways under trolleybus wires, the country over (assets/roads/trolley-*.json, OSM, built with Overpass): a Set of way ids. */
+  trolleys(signal) {
+    return this.wires ??= netFetch(new URL(`../${TROLLEY}`,base()).href,{signal,rank:RANK.streets,limit:20000,keep:true,whole:true}).then(async r=>{
+      if (!r.ok) throw new Error(`trolley ways HTTP ${r.status}`);
+      return new Set((await r.json()).ways);
+    }).catch(error=>{this.wires=null;throw error;});
+  }
   /** One z12 bucket: {ways, nodes, islands}; empty where the survey holds nothing (outside the country). Throws when unknown. */
   bucket(x,y,signal) {
     const key=`${x},${y}`;
@@ -200,11 +207,13 @@ export class RoadFacts {
       if (!homes.has(key)) homes.set(key,{x,y,roads:[]});
       homes.get(key).roads.push({r,lat,lon});
     }
+    const wired=await this.trolleys(signal);
     await Promise.all([...homes.values()].map(async ({x,y,roads:list})=>{
       const b=await this.bucket(x,y,signal);
       for (const {r,lat,lon} of list) {
         const way=r.osm?b.ways.get(r.osm):null,h=Array.isArray(way?.hpms)?runAt(way.hpms,lat,lon):way?.hpms ?? null;
         r.facts={...(way?osmFacts(way.tags,r):{}),tags:way?.tags ?? {},known:{osm:true,hpms:true},hpms:h};
+        if (r.osm && wired.has(r.osm)) r.facts.trolley=true;
         if (h) r.aadt=aadtOf(r,h);
       }
     }));

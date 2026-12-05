@@ -198,8 +198,8 @@ for (const slope of [0,.12]) test(`every triangle agrees with its normal and not
   }
   for (const p of out.instances) assert.equal(p.data.length,p.count*STRIDE);
   for (const c of out.colliders) assert.ok(c.y1>c.y0);
-  // Nothing floats: at every footprint corner some wall vertex is below grade.
-  const wall=out.meshes.find(m=>m.material==='bldgWall').position;
+  // Nothing floats: at every footprint corner some wall vertex is below grade (an open garage's walls are its spandrels: trim).
+  const wall=out.meshes.filter(m=>m.material==='bldgWall' || m.material==='bldgTrim').flatMap(m=>[...m.position]);
   for (const p of planBuildings(t).buildings) {
     if (p.b.part || p.kind==='canopy' || p.kind==='tank') continue;
     for (const [x,z] of p.reg.ring) {

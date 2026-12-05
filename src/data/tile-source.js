@@ -50,7 +50,8 @@ export class TileSource {
       const key=`${bx},${bz}`;
       if (blocks.has(key)) return;
       netHint(this.imagery.geoOf(bx,bz,origin),geo);
-      const job=this.imagery.block(bx,bz,origin,signal,{allow}).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return null;});
+      // Imagery is evidence only: a block that cannot be had is no reason to fail the tile (rules 2 and 3).
+      const job=this.imagery.block(bx,bz,origin,signal).catch(()=>{signal.throwIfAborted();return null;});
       job.catch(()=>{}); // a cancelled tile may never await it
       blocks.set(key,job);
     };
@@ -78,7 +79,7 @@ export class TileSource {
     facts.catch(()=>{}); // cancelled while the spans are read, nobody awaits it
     const exposure=loadExposure(vectors,bounds,origin,signal).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return null;});
     exposure.catch(()=>{});
-    const gathering=this.features.gather({vectors,padded,origin,started,signal}).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return {coarse:new Map(),shapes:new Map(),around:null};});
+    const gathering=this.features.gather({vectors,padded,origin,started,signal}).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return {coarse:new Map(),shapes:new Map(),around:null,lost:true};});
     gathering.catch(()=>{});
     const still=gathering.then(f=>loadStill(vectors,f.shapes,padded,origin,signal));
     still.catch(()=>{});
@@ -90,9 +91,11 @@ export class TileSource {
     const images=await lap('photos',Promise.all(blocks.values())),imagery=imagerySampler(images),features=await lap('features',gathering);
     const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing};
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
-    // What was made without a source that did not answer: it is made again, out of sight, when the source does.
-    const degraded=[...vectors.errors,...(factsLost?['road facts']:[]),...(terrain.late?['elevation in a hurry']:[]),...(images.some(b=>!b || b.degraded)?['photographs']:[])];
-    return {key:`${tx},${tz}`,tx,tz,took,degraded,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint((tx+(origin.tile0?.[0] ?? 0))*64,(tz+(origin.tile0?.[1] ?? 0))*64,7),region:regionAt(lat,lon),
+    // What was made without a source that did not answer: it is made again, out of sight, when the source does. A block settled
+    // on the mosaic for the visit is not: made again, it would read the same (lacks says so, for the tools).
+    const degraded=[...vectors.errors,...(factsLost?['road facts']:[]),...(terrain.late?['elevation in a hurry']:[]),...(images.some(b=>!b)?['photographs']:[]),...(features.lost?['photo mosaic']:[])];
+    const lacks=[...new Set(images.map(b=>!b?'photographs':b.degraded?'photographs (mosaic)':'').filter(Boolean))];
+    return {key:`${tx},${tz}`,tx,tz,took,degraded,lacks,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint((tx+(origin.tile0?.[0] ?? 0))*64,(tz+(origin.tile0?.[1] ?? 0))*64,7),region:regionAt(lat,lon),
       vectors,crops:this.crops,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
       imageBlocks:images,imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:await still,housing:await housing};
   }

@@ -173,7 +173,8 @@ export function planStructures(network,far,{rails=[]}={},box=null) {
       // Opposing carriageways a narrow median apart are one bridge.
       const twin=!kin && a.oneway && b.oneway && a.freeway===b.freeway && a.rank>=5 && b.rank>=5 && p.dx*q.dx+p.dz*q.dz<-.94;
       if (q.distance>nominal(a)+nominal(b)+(twin?7:0) || along<.94) return;
-      const u=q.s/(b.length || 1)*(Q.list.length-1),n=Math.round(u);
+      // Measured along the samples themselves: an edge's length goes stale when a later stage moves its line.
+      const last=Q.list.length-1,n=Math.max(0,Math.min(last,Math.round(q.s/(Q.list[last].s || 1)*last)));
       if (P.vars[k]!==Q.vars[n]) {const w=kin?3:1;links[P.vars[k]].push([Q.vars[n],w]);links[Q.vars[n]].push([P.vars[k],w]);}
     });
   }

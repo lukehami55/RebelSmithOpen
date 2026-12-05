@@ -390,7 +390,7 @@ function evenWidths(edges) {
   for (const edge of edges) {
     // A short surveyed piece that walls squeezed below its count says too little about itself too.
     const pinched=edge.squeezed && edge.length<=SHORT;
-    if (isMinor(edge) || edge.bridge || edge.roundabout || edge.roundApproach || edge.sure>=.75 && !pinched || edge.length>(edge.width?0:SHORT) && edge.length>REACH) continue;
+    if (isMinor(edge) || edge.planned || edge.bridge || edge.roundabout || edge.roundApproach || edge.sure>=.75 && !pinched || edge.length>(edge.width?0:SHORT) && edge.length>REACH) continue;
     let best=null;
     for (const node of [edge.a,edge.b]) {
       const on=node.edges.filter(q=>q.edge!==edge && !isMinor(q.edge) && q.edge.cls===edge.cls && q.edge.link===edge.link && q.edge.oneway===edge.oneway);
@@ -410,7 +410,7 @@ function evenWidths(edges) {
 function fillDips(edges) {
   const takes=[];
   for (const edge of edges) {
-    if (isMinor(edge) || edge.link || edge.bridge || edge.roundabout || edge.roundApproach || edge.length>SHORT) continue;
+    if (isMinor(edge) || edge.planned || edge.link || edge.bridge || edge.roundabout || edge.roundApproach || edge.length>SHORT) continue;
     // The neighbour straight on at each end, its lanes turned to run this edge's way.
     const side=end=>{
       const node=edge[end];

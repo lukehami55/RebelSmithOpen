@@ -8,6 +8,7 @@ import {build, preview} from 'vite';
 import {computeWorldOrigin, toWorld} from '../../src/data/geography.js';
 import {cache} from './lib.mjs';
 import {captureMapillary} from './street-mapillary.mjs';
+import {serve} from './survey-server.mjs';
 
 const repo = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const root = join(repo, 'work/p4-streetaudit');
@@ -157,6 +158,10 @@ async function position(page, camera) {
     if (r?.look) {
       r.begin?.();
       r.shell?.arrival?.cut?.();
+      const playerCar = r.game?.garage?.hero?.model;
+      const carGroup = playerCar?.group ?? r.scene?.getObjectByName?.('Player car');
+      carGroup?.removeFromParent();
+      playerCar?.contact?.removeFromParent();
       r.look(from, to, camera.height, camera.height);
       if (r.free) r.free.pitch = camera.pitch * Math.PI / 180;
       if (r.camera) {
@@ -164,6 +169,7 @@ async function position(page, camera) {
         r.camera.updateProjectionMatrix();
       }
       return {x: r.free?.x, z: r.free?.z, y: r.free?.y, state: r.state, hour: r.sky?.hour,
+        playerCarHidden: Boolean(carGroup && !carGroup.parent),
         ground: r.free && r.world?.groundAt?.(r.free.x, r.free.z)?.y};
     }
     const q = window.fieldworkQA;
@@ -177,19 +183,30 @@ async function captureGame(context, site, out, base, suffix = '') {
   const camera = real?.ok ? real.camera : cameraAt(site);
   const previous = await metadata(out, site, suffix);
   const matchesBundle = bundle => !expectedBundle || out === deployedDir || bundle?.endsWith('/' + expectedBundle);
-  if (!flag('refresh') && previous?.ok && previous.settled && previous.scene?.localTile !== false &&
+  const reusable = previous?.settled || flag('reuse-street') && previous?.scene?.localTile && previous.scene.tiles >= 12;
+  if (!flag('refresh') && previous?.ok && reusable && previous.scene?.localTile !== false &&
       matchesBundle(previous.bundle) && JSON.stringify(previous.camera) === JSON.stringify(camera) &&
       existsSync(siteImage(out, site, suffix))) {
     return 'cached';
   }
   const query = new URLSearchParams({qa: 1, at: `${camera.lat},${camera.lon}`, hour: 13});
+  if (arg('season')) query.set('season', arg('season'));
   if (suffix) query.set('streets', 'tags');
   const url = base + '?' + query;
   const page = await context.newPage();
   const logs = new Set();
   const wasm = new Set();
+  const imageryErrors = new Map();
+  const aerialRequest = url => /imagery\.nationalmap\.gov|basemap\.nationalmap\.gov/i.test(url);
+  if (flag('imagery-outage') && !flag('survey-replay')) {
+    await page.route(url => aerialRequest(url.href), route =>
+      route.fulfill({status: 503, headers: {'access-control-allow-origin': '*'}, body: 'Street audit simulated imagery outage'}));
+  }
   page.on('response', response => {
     if (response.url().includes('/assets/streets/') && response.url().endsWith('.wasm')) wasm.add(response.status());
+    if (response.status() >= 400 && aerialRequest(response.url())) {
+      imageryErrors.set(response.url(), response.status());
+    }
   });
   page.on('pageerror', error => logs.add(error.message.slice(0, 320)));
   page.on('console', message => {
@@ -200,13 +217,37 @@ async function captureGame(context, site, out, base, suffix = '') {
     await page.waitForFunction(() => Boolean(window.rebel?.look || window.fieldworkQA?.pose), null, {timeout: 40000, polling: 500});
     const info = await page.evaluate(() => {
       const r = window.rebel;
+      const world = r?.world;
+      if (world?.receive) {
+        const receive = world.receive.bind(world);
+        const failures = world.auditFailures = new Map();
+        world.receive = data => {
+          if (data.epoch === world.epoch && (data.type === 'failed' || data.type === 'horizon' && data.error)) {
+            const message = data.message ?? data.error;
+            const key = JSON.stringify([data.type, data.key, message]);
+            const count = (failures.get(key)?.count ?? 0) + 1;
+            failures.set(key, {type: data.type, key: data.key, message, count});
+          }
+          return receive(data);
+        };
+      }
       return {hook: r?.look ? 'rebel' : 'fieldworkQA', bundle: [...document.scripts].find(s => s.type === 'module' && s.src)?.src};
     });
     if (!matchesBundle(info.bundle)) throw new Error('Unexpected local bundle: ' + info.bundle);
     let settled = true;
     try {
       if (info.hook === 'rebel') {
-        await page.waitForFunction(() => window.rebel.settled?.(), null, {timeout: gameTimeout, polling: 600});
+        const ready = await page.waitForFunction(({near, heading}) => {
+          const r = window.rebel;
+          if (r.settled?.()) return 'play';
+          if (!near || r.world?.tiles?.size < 12 || !r.home) return false;
+          const {x, z} = r.home, a = heading * Math.PI / 180;
+          const ahead = [x + 100 * Math.sin(a), z - 100 * Math.cos(a)];
+          const required = [[x, z], ahead, [x - 32, z], [x + 32, z], [x, z - 32], [x, z + 32]];
+          return required.every(([u, v]) => r.world.tileAt?.(u, v)?.shown) ? 'street' : false;
+        }, {near: flag('near-ready'), heading: camera.heading}, {timeout: gameTimeout, polling: 600});
+        settled = await ready.jsonValue() === 'play';
+        await ready.dispose();
       } else {
         await page.waitForFunction(() => {
           document.querySelector('#open-map-only:not([hidden])')?.click();
@@ -230,20 +271,69 @@ async function captureGame(context, site, out, base, suffix = '') {
       }));
       const roadMeta = tiles.map(tile => tile.meta?.streets).filter(Boolean);
       const plannedEdges = roadMeta.flatMap(meta => meta.edges ?? []).filter(edge => edge.planned);
+      const garageCars = new Map();
+      for (const car of r.game?.fleet?.cars ?? []) {
+        if (!car.garage || Math.hypot(car.x-r.free.x, car.z-r.free.z) > 300) continue;
+        const stats = garageCars.get(car.garage) ?? {covered: 0, uncovered: 0, occupiedCovered: 0};
+        if (car.under) {
+          stats.covered++;
+          if (!car.hidden) stats.occupiedCovered++;
+        } else stats.uncovered++;
+        garageCars.set(car.garage, stats);
+      }
       return {tiles: tiles.length, localTile: typeof r.world.tileAt === 'function' ? Boolean(localTile) : undefined,
-        tileFailures, lanes: r.world.network?.lanes?.length,
+        cameraTile: localTile?.key, tileFailures, failureHistory: [...(r.world.auditFailures?.values() ?? [])],
+        degraded: tiles.filter(tile => tile.degraded?.length || tile.lacks?.length)
+          .map(tile => ({key: tile.key, sources: [...new Set([...(tile.degraded ?? []), ...(tile.lacks ?? [])])]})),
+        pending: [...(r.world.pending?.keys() ?? [])], season: r.env?.season,
+        garages: tiles.filter(tile => tile.meta?.garages?.garages > 0)
+          .map(tile => ({key: tile.key, count: tile.meta.garages.garages})),
+        garageCars: [...garageCars.entries()],
+        lanes: r.world.network?.lanes?.length,
         plannedEdges: plannedEdges.length, plannerErrors: [...new Set(roadMeta.map(meta => meta.error).filter(Boolean))]};
     });
     const ground = Number.isFinite(pose.ground);
     const ok = ground || settled;
     if (ok) await page.screenshot({path: siteImage(out, site, suffix), timeout: 25000});
+    const seasonCycle = [];
+    if (scene?.localTile && flag('season-cycle')) {
+      for (const [phase, label] of [[0.04, 'winter'], [0.54, 'summer-return']]) {
+        const season = await page.evaluate(value => window.rebel?.setSeason?.(value), phase);
+        if (!season) break;
+        await page.waitForTimeout(frameWait);
+        await page.screenshot({path: siteImage(out, site, suffix + '-' + label), timeout: 25000});
+        seasonCycle.push({label, season});
+      }
+    }
+    const garageProbe = [];
+    if (scene?.localTile && flag('garage-probe')) {
+      for (const distance of [-12, -6, 6, 12]) {
+        const [lat, lon] = offset(camera.lat, camera.lon, camera.heading, distance);
+        await position(page, {...camera, lat, lon});
+        await page.waitForTimeout(frameWait);
+        const probe = await page.evaluate(() => {
+          const r = window.rebel;
+          const {x, z} = r.free;
+          const tile = r.world.tileAt?.(x, z);
+          const cars = [...(r.game?.fleet?.cars ?? [])].filter(car =>
+            car.garage && car.under && !car.hidden && Math.hypot(x-car.x, z-car.z) < 300);
+          return {cameraTile: tile?.key, occupiedCovered: cars.length};
+        });
+        const label = `garage-${distance < 0 ? 'back' : 'forward'}-${Math.abs(distance)}`;
+        if (probe.cameraTile) {
+          await page.screenshot({path: siteImage(out, site, suffix + '-' + label), timeout: 25000});
+        }
+        garageProbe.push({label, ...probe});
+      }
+    }
     const reason = ok ? undefined : 'Game failed to reach a loaded street';
     await writeFile(siteMeta(out, site, suffix), json({ok, settled, reason, key: cameraKey(site), camera, realAligned: Boolean(real?.ok),
-      pose, frameWait, ...info, url, scene, wasm: [...wasm], logs: [...logs].slice(0, 15)}));
+      pose, frameWait, ...info, url, scene, seasonCycle, garageProbe, wasm: [...wasm],
+      imageryErrors: [...imageryErrors], logs: [...logs].slice(0, 15)}));
     return ok ? (settled ? 'captured' : 'captured before settle') : reason;
   } catch (error) {
     const reason = error.message.split('\n')[0];
-    await writeFile(siteMeta(out, site, suffix), json({ok: false, key: cameraKey(site), reason, camera, url, logs: [...logs].slice(0, 15)}));
+    await writeFile(siteMeta(out, site, suffix), json({ok: false, key: cameraKey(site), reason, camera, url, imageryErrors: [...imageryErrors], logs: [...logs].slice(0, 15)}));
     return reason;
   } finally {
     await page.close();
@@ -315,7 +405,7 @@ async function capture() {
     for (const site of sites) console.log(site.id, await captureAerial(site));
     return;
   }
-  let server, browser;
+  let server, browser, survey;
   try {
     let out = mode === 'real' ? realDir : deployedDir;
     let base = live;
@@ -349,11 +439,19 @@ async function capture() {
     const adapter = adapters.find(a => a.vendor === vendor && !a.software);
     const args = ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11'];
     if (adapter) args.push(`--use-adapter-luid=${adapter.argument}`);
+    if (mode !== 'real' && flag('survey-replay')) {
+      survey = await serve({
+        think: 0,
+        fail: flag('imagery-outage') ? 'imagery.nationalmap.gov=1,basemap.nationalmap.gov=1' : '',
+      });
+      args.push(...survey.args);
+    }
     browser = await chromium.launch({channel: 'chrome', headless: true, args});
     const context = await browser.newContext({viewport, locale: 'en-US'});
     const surveyCache = mode !== 'real' && flag('survey-cache') ? await cache(context) : null;
     console.log('Capturing', mode, 'into', out);
     for (const site of sites) {
+      if (arg('stop-file') && existsSync(resolve(repo, arg('stop-file')))) break;
       if (mode === 'new' && flag('with-deployed')) {
         console.log(site.id, 'DEPLOYED', await captureGame(context, site, deployedDir, live));
       }
@@ -362,9 +460,14 @@ async function capture() {
       if (run?.tagMode && !flag('default-only')) console.log(site.id, 'NEW+tags', await captureGame(context, site, out, base, '-tags'));
     }
     if (surveyCache) console.log('Survey responses', {cached: surveyCache.hits, fetched: surveyCache.misses});
+    if (survey) {
+      const {held, missed, failed} = await survey.stats();
+      console.log('Survey replay', {held, missed, failed});
+    }
   } finally {
     await browser?.close();
     await server?.close();
+    survey?.close();
   }
 }
 
