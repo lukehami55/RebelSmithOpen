@@ -152,6 +152,7 @@ function begin() {
   else start=findStart();
   note('begin',{resumed:Boolean(was),size:+disc.diameter.toFixed(3)});
   play.place(start.x,start.y+disc.radius,start.z);
+  field.crush(start.x,start.y+disc.radius,start.z);
   discView.show(true);
   hud.closed();hud.play(true);
   yaw=start.yaw;
@@ -502,6 +503,7 @@ function standing(x,z,least) {
 function carryOn() {
   const p=next ?? play.state;
   play.place(p.x,p.y,p.z);
+  field.crush(p.x,p.y,p.z);
   next=null;
   discView.trail.clear();
   // Face what there is to break, and rather ahead than behind.

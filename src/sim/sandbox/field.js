@@ -110,7 +110,29 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
     return list;
   }
 
-  const scatter=createScatter({scene,view,things:built});
+  /** Are there more than few things about a point, trees and buildings aside? The very answer of counting built(x,z,r), given as
+   *  soon as it is known: the scatter asks it of every patch of ground it fills, and most of a town answers at once. */
+  function crowded(x,z,r,few) {
+    const owned=new Map(),counts=e=>e.type!=='tree' && e.type!=='building';
+    let n=0;
+    for (const c of view.colliders(x,z,r)) {
+      if (c.gone || c.kind==='car') continue;
+      // A tree or a house is not counted; it is only looked at when a piece may belong to it.
+      if (!c.instance && (WHOLE.test(kindOf(c)) || /^(tree|saguaro)$/.test(kindOf(c)))) continue;
+      const e=ofCollider(c);
+      if (c.instance) {if (!owned.has(c.instance.kind)) owned.set(c.instance.kind,[]);owned.get(c.instance.kind).push(e);}
+      if (live(e) && counts(e) && ++n>few) return true;
+    }
+    for (const q of destruct.pieces.instances(x,z,r)) {
+      const e=ofInstance(q);
+      if (live(e) && counts(e) && !owned.get(q.kind)?.some(o=>o && Math.hypot(o.x-q.x,o.z-q.z)<o.reach+.4) && ++n>few) return true;
+    }
+    for (const s of plants.shrubs?.(x,z,r) ?? []) if (s.height>.14) {const e=ofShrub(s);if (live(e) && ++n>few) return true;}
+    let more=false;
+    fleet.parkedNear(x,z,r+3,f=>{if (!more) {const e=ofCar(f);if (live(e) && ++n>few) more=true;}});
+    return more;
+  }
+  const scatter=createScatter({scene,view,things:built,crowded});
   function things(x,z,r) {const list=built(x,z,r);scatter.near(x,z,r,list);return list;}
 
   // --- contact --------------------------------------------------------------------
@@ -297,8 +319,27 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
     for (const e of tired.splice(0)) hooks.ploughed?.(e);
     return queue.length;
   }
+  /** A grown disc laid down (where the last one stopped, or on a page loaded again) lies on what stands under it: whatever it is far
+   *  larger than (the rule that flattens a tree in flight) and could break goes down under it, out from its middle. It does not grow
+   *  by it. Nothing stands up through a resting giant. */
+  function crush(x,y,z) {
+    const R=disc.width,lim=limitOf(disc.diameter),bottom=y-disc.radius;
+    if (R<1) return 0;
+    let n=0;
+    for (const e of things(x,z,R+1)) {
+      if (!live(e) || e.type==='fixed' || e.need>lim || (e.tall ?? 0)>R/.6 || e.y1<=bottom+.05 || e.y0>y+disc.radius) continue;
+      if (!meets(e,x,z,R*.95) && !(e.crown && within(e,x,y,z,R)>.35)) continue;
+      const ox=e.x-x,oz=e.z-z,l=Math.hypot(ox,oz) || 1;
+      e.spent=true;
+      if (e.c) e.c.disced=true;
+      queue.push({e,dx:ox/l,dz:oz/l});
+      n++;
+    }
+    if (n) rays.length=0;
+    return n;
+  }
   return {
-    solid,flush,ease,things,scatter,
+    solid,flush,ease,things,scatter,crush,crowded,
     get waiting() {return queue.length;},
     /** Is a point among leaves, of a tree or a shrub? */
     leafy(x,y,z) {

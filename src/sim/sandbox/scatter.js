@@ -47,8 +47,9 @@ function brushShape() { // twigs curling out of a root
   return g;
 }
 
-/** things(x,z,r): what the world itself has there. */
-export function createScatter({scene,view,things}) {
+/** things(x,z,r): what the world itself has there. crowded(x,z,r,few): are there more than few, trees and buildings aside (the
+ *  same answer, sooner)? */
+export function createScatter({scene,view,things,crowded=(x,z,r,few)=>things(x,z,r).filter(e=>e.type!=='tree' && e.type!=='building').length>few}) {
   const world=view.source,cells=new Map(),m=new THREE.Matrix4(),q=new THREE.Quaternion(),p=new THREE.Vector3(),s=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),n=new THREE.Vector3(),t=new THREE.Quaternion(),colour=new THREE.Color();
   const make=(geometry,material,name)=>{
     const mesh=new THREE.InstancedMesh(geometry,material,CAP);
@@ -85,7 +86,7 @@ export function createScatter({scene,view,things}) {
     if (!world.tileAt(x,z)) return false; // asked again when it stands
     const list=[];
     cells.set(key,list);
-    if (things(x,z,ABOUT).filter(e=>e.type!=='tree' && e.type!=='building').length>FEW) return true;
+    if (crowded(x,z,ABOUT,FEW)) return true;
     cellOf(i,j).forEach((o,k)=>{
       if (spent.has(key+k)) return;
       const g=view.groundAt(o.x,o.z),c=g && !g.provisional && g.surface==='ground'?world.coverAt(o.x,o.z):null;
