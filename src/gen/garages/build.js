@@ -176,13 +176,15 @@ export function floorsOf(lay,p,tile,bounds,id) {
   for (const q of deckQuads(g)) for (const piece of cutOf(quadOf(W,q),list,clear+SLAB).pieces) decks.clipped(piece,bounds);
   const reach=groundReach(g);
   const instances=[],colliders=[],park=parkOf(p),sink={instance:(...q)=>instances.push(q),colliders};
+  // Which garage a car is in, the same from every tile (fleet.js: cars under a deck are not drawn far off unless the eye is at the garage).
+  const garage=2+hashPoint(...fixedOf(f.cx,f.cz,tile.origin),197)%8388608;
   for (let k=-1;k<g.levels;k++) for (const b of g.bays.keys()) {
     if (k<0 && !(b%2)) continue;
     for (const s of bayStalls(g,b,k)) {
       const [x,,zz]=W(s.u,s.v,0),y=k<0?0:rampY(g,b,k,s.u),lean=k<0?0:(rampY(g,b,k,s.u+1)-rampY(g,b,k,s.u-1))/2,full=random()<.62;
       if (!inside(x,zz) || over(x,floor+y,zz)) continue;
       stallPaint(paint,W,s,y,lean);
-      if (full) parkCar(sink,W,f,{...s,y,lean},park,random);
+      if (full) parkCar(sink,W,f,{...s,y,lean,garage,under:k<g.levels-1},park,random);
     }
     const bay=g.bays[b],vc=(bay.v0+bay.v1)/2,dir=b%2?-1:1;
     for (let u=a+6;u<(k<0?reach:z)-4;u+=BAYSTEP) {const [x,,zz]=W(u,vc,0);if (inside(x,zz) && !over(x,floor+(k<0?0:rampY(g,b,k,u)),zz)) arrow(paint,W,u,vc,(k<0?0:rampY(g,b,k,u))+.012,dir);}
@@ -304,7 +306,7 @@ function parkCar(sink,W,f,c,park,random) {
   let r=random(),t=0;
   for (const [k,w] of CAR_TYPES) {r-=w/100;t=k;if (r<0) break;}
   const paintColour=PAINTS[Math.floor(random()*PAINTS.length)];
-  sink.instance('car.parked',x,y,z,Math.atan2(dx,dz),1,park,1,t,paintColour,0);
+  sink.instance('car.parked',x,y,z,Math.atan2(dx,dz),c.garage ?? 1,park,c.under?2:1,t,paintColour,0);
   const [ax,az]=f.dir(1,0);
   sink.colliders.push({type:'prism',kind:'car',y0:y-.2,y1:y+1.5,ring:[[-2.2,-.88],[2.2,-.88],[2.2,.88],[-2.2,.88]].map(([a,b])=>[x+dx*a+ax*b,z+dz*a+az*b])});
 }

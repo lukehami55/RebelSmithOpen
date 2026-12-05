@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
 import {build, preview} from 'vite';
 import {computeWorldOrigin, toWorld} from '../../src/data/geography.js';
+import {cache} from './lib.mjs';
 import {captureMapillary} from './street-mapillary.mjs';
 
 const repo = resolve(fileURLToPath(new URL('../../', import.meta.url)));
@@ -321,6 +322,10 @@ async function capture() {
     let run;
     if (mode === 'new') {
       const {source, dist, manifest} = await gameBuild();
+      if (flag('build-only')) {
+        console.log('Built NEW into', dist);
+        return;
+      }
       const name = arg('round', roundName());
       if (!/^new-\d{8}-\d{4}$/.test(name)) throw new Error('Expected --round new-YYYYMMDD-HHMM');
       out = join(root, name);
@@ -346,6 +351,7 @@ async function capture() {
     if (adapter) args.push(`--use-adapter-luid=${adapter.argument}`);
     browser = await chromium.launch({channel: 'chrome', headless: true, args});
     const context = await browser.newContext({viewport, locale: 'en-US'});
+    const surveyCache = mode !== 'real' && flag('survey-cache') ? await cache(context) : null;
     console.log('Capturing', mode, 'into', out);
     for (const site of sites) {
       if (mode === 'new' && flag('with-deployed')) {
@@ -355,6 +361,7 @@ async function capture() {
       console.log(site.id, result);
       if (run?.tagMode && !flag('default-only')) console.log(site.id, 'NEW+tags', await captureGame(context, site, out, base, '-tags'));
     }
+    if (surveyCache) console.log('Survey responses', {cached: surveyCache.hits, fetched: surveyCache.misses});
   } finally {
     await browser?.close();
     await server?.close();

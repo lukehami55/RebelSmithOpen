@@ -190,6 +190,8 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const lamps=createFarLamps(group);
   const contact=instanced(group,new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),contactMaterial,96,{paint:false,receiveShadow:false});
   const cars=new Set(),moving=new Set(),cells=new Map(); // all; those that may move; parked ones by cell
+  // Garages by id: the box their parked cars stand in, and those the eye is at this frame.
+  const garages=new Map(),atGarage=new Set();
 
   const opened=new Map(),spins=new Float32Array(4);
   /** Parts for a vehicle whose door is open: body without it, the door, and where it hangs. */
@@ -214,6 +216,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     return car;
   }
   function remove(car) {
+    if (car.garage) {const b=garages.get(car.garage);if (b && !--b.n) garages.delete(car.garage);car.garage=0;}
     const cell=car.cell;
     if (cell) {
       const i=cell.list.indexOf(car);
@@ -293,6 +296,8 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     contact.begin();
     lamps.begin(camera,camera.view?.fullHeight ?? camera.userData?.height);
     const end=bands.far[3],full=bands.mid[3];
+    atGarage.clear();
+    for (const [id,b] of garages) if (vx>b.x0-12 && vx<b.x1+12 && vz>b.z0-12 && vz<b.z1+12 && vy>b.y0-6 && vy<b.y1+14) atGarage.add(id);
     /** One car at distance d from the eye. map: the innermost shadow map that reaches it. seen: may it be in the picture? */
     const show=(car,d,map,seen)=>{
       const t=tiers[car.type];
@@ -309,7 +314,8 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       }
       if (d>bands.mid[0] && d<bands.mid[3]) t.mid.push(car.matrix,car);
       if (d>bands.low[0] && d<bands.low[3]) t.low.push(car.matrix,car);
-      if (d>bands.far[0]) t.far.push(car.matrix,car);
+      // Under another deck a car shows only through the open sides, at most a few pixels past the low body's end: it fades out with that body.
+      if (d>bands.far[0] && !(car.under && !atGarage.has(car.garage))) t.far.push(car.matrix,car);
       if (d<CONTACT && !car.airborne) {
         const b=car.spec;
         M4.fromArray(car.matrix);
@@ -394,6 +400,12 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       car.parked=true;car.park=d[o+5]>1.5?Math.round(d[o+5]):1;car.chance=Math.abs(Math.sin(d[o]*12.9898+d[o+2]*78.233))*43758.5453%1;
       car.hidden=!presentAt(car,hourNow);
       car.lamps[2]=.25; // left standing: wears the season (render/season-shade.js)
+      if (d[o+4]>1.5) { // in a garage (garages/build.js): its id, and whether a deck lies over it
+        car.garage=d[o+4];car.under=d[o+6]>1.5;
+        let b=garages.get(car.garage);
+        if (!b) garages.set(car.garage,b={x0:car.x,x1:car.x,z0:car.z,z1:car.z,y0:car.y,y1:car.y,n:0});
+        b.x0=Math.min(b.x0,car.x);b.x1=Math.max(b.x1,car.x);b.z0=Math.min(b.z0,car.z);b.z1=Math.max(b.z1,car.z);b.y0=Math.min(b.y0,car.y);b.y1=Math.max(b.y1,car.y);b.n++;
+      }
       settle(car);
       list.push(car);
     }

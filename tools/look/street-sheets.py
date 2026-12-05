@@ -111,6 +111,8 @@ def build_sheet(site, round_dir, tag_mode, naip_dates):
                 info += f"  |  hour {meta['pose']['hour']:g}"
             if meta.get("ok") and not meta.get("settled"):
                 info += "  |  did not settle"
+            if (meta.get("scene") or {}).get("localTile") is False:
+                info += "  |  camera tile missing"
             if meta.get("ok") and pose != expected:
                 info += "  |  camera differs"
         draw.text((left, cols_top + 28), info, font=small, fill="#bcccd3")
