@@ -133,8 +133,7 @@ function receive(data) {
   follow.chase();
   since=0;
   become('moving');
-  // It has already crossed the room: it appears where the screen is.
-  for (let t=launch.time;t>0 && play.moving && !hit;t-=.2) play.update(Math.min(.2,t),track);
+  // It leaves the hand (or the tee) on screen, rather than jumping on by the stretch it crossed in the room.
   return true;
 }
 function track(s) {

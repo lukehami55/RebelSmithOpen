@@ -204,7 +204,7 @@ export function createBall(ball,env) {
     if (!g) {s.mode='air';return;}
     rolling+=dt;
     s.surface=g.kind.name;
-    const pace=K(),speed=Math.hypot(s.vx,s.vz),drag=(ball.disc?Math.max(3,g.kind.drag*1.35):g.kind.drag*ball.roll)+Math.max(0,rolling-12*pace)*.12/pace+(ball.disc?0:.15*AIR*ball.area/ball.mass*speed*speed);
+    const pace=K(),speed=Math.hypot(s.vx,s.vz),drag=(ball.disc?Math.max(3,g.kind.drag*1.35)*(ball.plough ?? 1):g.kind.drag*ball.roll)+Math.max(0,rolling-12*pace)*.12/pace+(ball.disc?0:.15*AIR*ball.area/ball.mass*speed*speed);
     const share=ball.disc?1:5/7,ax=G*g.nx*g.ny*share,az=G*g.nz*g.ny*share,pull=Math.hypot(ax,az);
     if (speed<STILL*pace && pull<=drag) {rest();return;}
     s.vx+=ax*dt;s.vz+=az*dt;

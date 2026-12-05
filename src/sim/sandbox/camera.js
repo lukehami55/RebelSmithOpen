@@ -155,7 +155,8 @@ export function createCamera(camera,view,leaves,disc,heightOf=()=>0) {
         const goal=heightOf(s);
         for (let left=dt;left>1e-6;left-=.05) {const k=Math.min(.05,left);hv+=((goal-h)*5.3-4.6*hv)*k;h=Math.max(0,h+hv*k);}
         chasePose(s);
-        const rate=.9+4.6*smooth(Math.min(1,air/1.6));
+        // Close behind it from the first instant: an eye left standing at the hand made the throw look fast, then slow as it caught up.
+        const rate=2.6+2.9*smooth(Math.min(1,air/1.2));
         pos.x=damp(pos.x,eye.x,rate,dt);pos.y=damp(pos.y,eye.y,rate,dt);pos.z=damp(pos.z,eye.z,rate,dt);
         floor(pos,.7);
         if (size<LITTLE) {

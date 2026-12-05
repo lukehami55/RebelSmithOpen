@@ -40,7 +40,7 @@ const LOAD=new Set((params.get('load') ?? 'land,send,aim,grass,wait').split(',')
 const WORD=base.ground?'shot':'throw',ACT=base.ground?'Take your shot':'Throw';
 
 // setup: choosing a place; loading: it is being built; ready: waiting for a throw; moving: the disc is; rest: it stopped
-let resumed=null,state='setup',paused=false,stage=null,arena=null,play=null,destruct=null,effects=null,field=null,wrecks=null,discView=null,camera=null,sound=null,pin=null,building=null;
+let resumed=null,minimap=null,state='setup',paused=false,stage=null,arena=null,play=null,destruct=null,effects=null,field=null,wrecks=null,discView=null,camera=null,sound=null,pin=null,building=null;
 let throws=0,yaw=0,turning=0,turned=0,next=null,since=0,last=0,solidBy=0,reach=0,slow=0,from=START,fromWidth=0,start=null,bumped=0,flightMs=0,breakMs=0,rehearsed=null,rehearsal=null;
 // Where this flight comes down, as foreseen at the throw: {x,z,t (its own seconds),r}; hold: how fast its clock runs while
 // the ground there is still being made; held: seconds it has been waiting.
@@ -67,8 +67,8 @@ function become(name) {state=name;tell();}
 
 // --- a place -----------------------------------------------------------------
 async function build() {
-  const [{createStage},{createArena},{createDestruction},{createEffects},{createField},{createWrecks},{createDiscView},{createCamera},{createSound},{rehearse}]=await Promise.all([import('../stage.js'),import('../arena.js'),
-    import('../../game/destruction/index.js'),import('../../game/fx/effects.js'),import('./field.js'),import('./wrecks.js'),import('./disc-view.js'),import('./camera.js'),import('./sound.js'),import('./rehearse.js')]);
+  const [{createStage},{createArena},{createDestruction},{createEffects},{createField},{createWrecks},{createDiscView},{createCamera},{createSound},{rehearse},{createMinimap}]=await Promise.all([import('../stage.js'),import('../arena.js'),
+    import('../../game/destruction/index.js'),import('../../game/fx/effects.js'),import('./field.js'),import('./wrecks.js'),import('./disc-view.js'),import('./camera.js'),import('./sound.js'),import('./rehearse.js'),import('./minimap.js')]);
   const made=await createStage({canvas,settings,tier,base:import.meta.env.BASE_URL,radius:Number(params.get('radius')) || 0,rest:restGrass}),detail=tierOf(settings.quality).detail;
   arena=createArena(made.world);
   const {view}=arena;
@@ -83,6 +83,7 @@ async function build() {
     leaves:()=>disc.width<.7 && field.dense>.25});
   discView=createDiscView(made.scene,disc);
   camera=createCamera(made.camera,view,(x,y,z)=>field.leafy(x,y,z),disc,heightOf);
+  minimap=createMinimap(made.world);
   stage=made;
   rehearsed=()=>rehearse({stage,destruct,discView,ring:disc.width});
 }
@@ -154,7 +155,7 @@ function begin() {
   play.place(start.x,start.y+disc.radius,start.z);
   field.crush(start.x,start.y+disc.radius,start.z);
   discView.show(true);
-  hud.closed();hud.play(true);
+  hud.closed();hud.play(true);minimap.show(true);
   yaw=start.yaw;
   stance(false);
 }
@@ -223,8 +224,8 @@ function receive(data) {
   become('moving');
   course=[];along=again=0;waited=0;
   foresee();
-  // It has already crossed the room: it appears where the screen is. The room is as much larger as the ball, so its clock too.
-  for (let t=l.time*pace;t>0 && play.moving;t-=.2*pace) play.update(Math.min(.2*pace,t),track);
+  // It leaves the hand on screen. (It used to be moved on at once by the stretch it crossed in the room, scaled up with it: a grown
+  // one leapt hundreds of metres in a frame.)
   return true;
 }
 /** How it leaves the hand: a launch at this one's scale, along the aim. */
@@ -431,9 +432,10 @@ function track(s) {
 }
 /** It broke something: it is bigger before the next thing is reached. */
 function broke(e,dx,dz) {
-  const s=play.state,limit=limitOf(disc.diameter),q=e.need/limit,still=e.type==='fixed',gain=still?0:gainOf(e.need,limit),was=disc.pace,size=disc.grown,kept=keptOf(e.need,limit);
+  const s=play.state,limit=limitOf(disc.diameter),q=e.need/limit,still=e.type==='fixed',gain=still?0:gainOf(e.need,limit),size=disc.grown,kept=keptOf(e.need,limit);
   if (!still) resize(grown(disc.diameter,e.need));
-  const k=kept*disc.pace/was;
+  // Breaking takes work out of it; growing does not put any back (it was scaled up to a larger one's pace, so it sped up as it grew).
+  const k=kept;
   s.spin*=size/disc.grown*k;
   s.vx*=k;s.vy*=k;s.vz*=k;
   if (!still) chain.push({kind:e.kind ?? e.type,type:e.type,need:e.need,matter:e.matter,width:disc.diameter,from,mode:s.mode,e});
@@ -452,7 +454,7 @@ function blocked(e,h) {
   bumped=since;
   chain.push({blocked:true,kind:e.kind ?? e.type,type:e.type,need:e.need,width:disc.diameter,from});
   const hard=h.speed/disc.pace;
-  discView.blocked(hard);
+  discView.blocked(hard,-h.nx,-h.nz);
   sound.blocked(e.matter,hard,h.x,h.y,h.z);
   camera.shake(Math.min(.45,.06+hard*.02));
   effects.dust(h.x-h.nx*disc.width,h.y,h.z-h.nz*disc.width,.3+disc.width*.6,e.matter==='wood'?'wood':'concrete',Math.round(2+hard*.3),h.nx,h.nz);
@@ -506,9 +508,9 @@ function carryOn() {
   field.crush(p.x,p.y,p.z);
   next=null;
   discView.trail.clear();
-  // Face what there is to break, and rather ahead than behind.
-  const s=play.state,r=range(),h=bestHeading(inPath(field.things(s.x,s.z,r+6),s.y-disc.radius),{x:s.x,z:s.z,width:disc.diameter,reach:r,half:disc.width,prefer:yaw});
-  yaw=h.yaw;
+  // Facing the way the eye already looks: it is never turned for the player.
+  const e=stage.camera.matrixWorld.elements;
+  if (Math.hypot(e[8],e[10])>1e-3) yaw=Math.atan2(-e[8],-e[10]);
   stance(true);
   remember();
 }
@@ -536,7 +538,7 @@ function resume() {
 function startOver() {
   keep.clear(pin);
   note('start over');
-  hud.closed();hud.play(false);
+  hud.closed();hud.play(false);minimap?.show(false);
   paused=false;
   open({start:{...pin}});
 }
@@ -544,7 +546,7 @@ function toSetup() {
   if (pin) keep.clear(pin);
   paused=false;next=null;
   become('setup');
-  hud.closed();hud.loaded();hud.play(false);
+  hud.closed();hud.loaded();hud.play(false);minimap?.show(false);
   setup.show(true);
 }
 document.addEventListener('visibilitychange',tell);
@@ -632,6 +634,7 @@ function frame(now) {
     if (state==='ready' && LOAD.has('aim')) {prefetch(real);seeAhead(4);}
     if (!(++warmTick%20)) warmBreaking();
     camera.update(real,v);
+    {const e=stage.camera.matrixWorld.elements;minimap.update(real,v.x,v.z,Math.atan2(-e[8],-e[10]),form.reach*disc.grown);}
     effects.update(kept,stage.camera);
     discView.update(state==='moving'?dt*disc.warp*hold:dt,v,play.plane,stage.camera,state==='ready',s.mode==='air'?null:under(v.x,v.z,v.y));
   }

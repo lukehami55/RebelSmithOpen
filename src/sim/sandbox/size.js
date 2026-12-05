@@ -40,8 +40,12 @@ export function gainOf(need,limit) {
   return q>1 || q<TINY?0:GAIN*q**KEEN;
 }
 export const grown=(width,need)=>Math.min(MOST,width*(1+gainOf(need,limitOf(width))));
-/** Share of its pace a disc keeps after breaking a thing. */
-export const keptOf=(need,limit)=>1-.15*clamp(need/limit,0,1)**1.5;
+/** Share of its speed a disc keeps after breaking a thing: breaking takes work, the more the nearer the thing is to its limit. */
+export const keptOf=(need,limit)=>1-.3*clamp(need/limit,0,1)**1.5;
+/** How much of its limit a disc meets a thing with at this speed (m/s): all of it at half an ordinary throw's pace or more, at its
+ *  scale, falling as the root of the speed below that: a frisbee coming down to land meets things with about four fifths, a light
+ *  touch breaks only what is far smaller than it. */
+export const forceOf=(speed,pace)=>Math.sqrt(clamp(speed/(8*pace),0,1));
 
 /** Power widths of an ordinary disc: every projectile starts with a disc's. */
 export const scaleOf=width=>width/START;
@@ -76,6 +80,8 @@ export function shape(disc,base,width) {
   disc.mass=base.mass*g**3;disc.area=base.area*g*g;
   // Its own clock: ball.js steps it in like strides at every size, and the player watches it this much faster.
   disc.step=pace/240;disc.warp=g**WARP;
+  // Sliding, a heavy one presses into the ground (its weight over its face grows with its size) and is held back the more.
+  disc.plough=1+.15*Math.log2(Math.max(1,g));
   return disc;
 }
 /** Height over the ground at which one let go at h by a player goes out, as high against its size as from the hand. */

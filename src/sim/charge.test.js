@@ -12,10 +12,11 @@ test('a charged shot is read as a tracker shot at every power and lean', () => {
   }
 });
 
-test('more charge goes faster; about four fifths is the ordinary throw; dragging up climbs more', () => {
+test('more charge goes faster; a tap barely lets go; about nine tenths is the ordinary throw; dragging up climbs more', () => {
   const pace=p=>Math.hypot(...chargedShot(SAMPLE,p).motion);
   assert.ok(pace(.2)<pace(.6) && pace(.6)<pace(1));
-  assert.ok(Math.abs(pace(.78)/Math.hypot(...SAMPLE.motion)-1)<.02);
+  assert.ok(Math.abs(pace(.88)/Math.hypot(...SAMPLE.motion)-1)<.02);
+  assert.ok(pace(.15)<.12*Math.hypot(...SAMPLE.motion)); // a tap of a fifth of a second
   assert.ok(chargedShot(SAMPLE,.5,1).motion[1]>chargedShot(SAMPLE,.5,0).motion[1]);
   assert.ok(chargedShot(SAMPLE,.5,-1).motion[1]<chargedShot(SAMPLE,.5,0).motion[1]);
 });

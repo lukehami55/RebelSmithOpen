@@ -31,7 +31,8 @@ test('growth is most at the limit, less below it, and nothing for what has becom
   assert.equal(grown(w,.4),w);
   assert.ok(w<2,String(w));
   assert.equal(grown(MOST,limitOf(MOST)),MOST);
-  assert.ok(keptOf(.1,5)>keptOf(5,5) && keptOf(5,5)>.8);
+  // Breaking what is at its limit takes a good share of its speed; what is tiny to it, next to none.
+  assert.ok(keptOf(.1,5)>.99 && keptOf(5,5)>.65 && keptOf(5,5)<.75);
 });
 test('a chain within one throw breaks what could not be broken from the hand',()=>{
   const fence=pieceSize('fence','wood',{w:2.4,d:.1,h:1.1}).need;
@@ -55,10 +56,10 @@ function fly(p,width) {
   b.place(0,d.radius+(p.ground?0:releaseOf(width,p.release-p.radius,p.id)),0);
   b.launch({vx:0,vy:up*d.pace,vz:forward*d.pace},3);
   if (p.spin) b.state.spin=ordinaryBackspin(Math.hypot(forward,up),up)*formOf(p.id).spin*d.pace/d.grown;
-  let top=0,carry=0,t=0;
-  for (let k=0;k<60*400 && b.moving;k++) {b.update(d.warp/60);t+=1/60;top=Math.max(top,b.state.y-d.radius);if (!carry && b.state.mode!=='air') carry=b.state.z;}
+  let top=0,carry=0,t=0,air=0;
+  for (let k=0;k<60*400 && b.moving;k++) {b.update(d.warp/60);t+=1/60;top=Math.max(top,b.state.y-d.radius);if (!carry && b.state.mode!=='air') {carry=b.state.z;air=t;}}
   assert.ok(!b.moving,p.id+' comes to rest');
-  return {carry:carry || b.state.z,far:b.state.z,top,t,g:d.grown};
+  return {carry:carry || b.state.z,far:b.state.z,top,t,air:air || t,g:d.grown};
 }
 test('a grown one is the ordinary one larger: the same line at its scale, in a little more time, never slow motion',()=>{
   const d=shape({...base},base,START);
@@ -71,8 +72,10 @@ test('a grown one is the ordinary one larger: the same line at its scale, in a l
       // Carry and height scale with its size, within the play of a different number of strides.
       assert.ok(Math.abs(big.carry/g/one.carry-1)<.06,`${p.id} at ${w}: carry ${big.carry.toFixed(0)} vs ${(one.carry*g).toFixed(0)}`);
       assert.ok(Math.abs(big.top/g/one.top-1)<.08,`${p.id} at ${w}: height ${big.top.toFixed(1)} vs ${(one.top*g).toFixed(1)}`);
-      // Seen by the player it takes g^1/6 as long: a house-wide one about twice the time.
-      assert.ok(Math.abs(big.t/one.t/g**(1/6)-1)<.12,`${p.id} at ${w}: ${big.t.toFixed(1)} s vs ${one.t.toFixed(1)} s`);
+      // Seen by the player its flight takes g^1/6 as long: a house-wide one about twice the time.
+      assert.ok(Math.abs(big.air/one.air/g**(1/6)-1)<.12,`${p.id} at ${w}: ${big.air.toFixed(1)} s vs ${one.air.toFixed(1)} s in the air`);
+      // On the ground a heavy one presses in and is held back: it runs out less far than the ordinary one's run at its scale.
+      if (p.disc) assert.ok((big.far-big.carry)/g<(one.far-one.carry)*.9,`${p.id} at ${w}: slid ${(big.far-big.carry).toFixed(0)} m vs ${((one.far-one.carry)*g).toFixed(0)} m`);
     }
   }
   assert.ok(fly(base,20).carry>2000,'a frisbee as wide as a building flies over the town');

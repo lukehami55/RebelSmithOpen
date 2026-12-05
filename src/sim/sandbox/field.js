@@ -5,7 +5,7 @@ import {boxOf,discOverlap} from '../../game/physics/shapes.js';
 import {ringArea} from '../../world/destruction.js';
 import {SPECIES} from '../../gen/vegetation/species.js';
 import {createScatter} from './scatter.js';
-import {buildingSize,carSize,limitOf,pieceSize,plantSize,treeSize} from './size.js';
+import {buildingSize,carSize,forceOf,limitOf,pieceSize,plantSize,treeSize} from './size.js';
 import {standOff} from './eye.js';
 
 const PART=/^(porch|deck|post|canopy|steps)$/,WHOLE=/^(building|tank|roof)$/,FIXED=/^(wall|pier|abutment|rock|poolwall|span)$/;
@@ -19,6 +19,8 @@ const kindOf=c=>c.kind==='deck' && !c.id && /concrete|metal/.test(c.material ?? 
 export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks}) {
   const {view}=arena,bodies=new WeakMap(),rows=new WeakMap(),shrubs=new Map(),cars=new WeakMap(),crowns=[],queue=[],tired=[];
   let near=[],nx=Infinity,nz=0,reached=0,stale=true,struckKey=null,struckThing=null,dense=0,falling=[];
+  // What the disc can break this step: its limit, as much of it as the speed it meets things at gives (forceOf).
+  let reach=Infinity;
   const rays=[];
 
   // --- things ---------------------------------------------------------------------
@@ -167,6 +169,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
   function solid(ax,ay,az,ux,uy,uz,max) {
     const d=Math.max(0,max-disc.radius*4),x=ax+ux*d,y=ay+uy*d,z=az+uz*d,fine=small();
     refresh(x,z,d/disc.step);
+    reach=limitOf(disc.diameter)*forceOf(d/disc.step,disc.pace);
     let block=null,deep=-1,bx=0,by=0,bz=0;
     dense=0;
     for (let i=0;i<near.length;i++) {
@@ -174,7 +177,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
       if (!live(e)) continue;
       const R=disc.width,give=R*.06+.26;
       if (Math.abs(e.x-x)>e.reach+R+give || Math.abs(e.z-z)>e.reach+R+give) continue;
-      const breaks=e.need<=limitOf(disc.diameter) && e.type!=='fixed';
+      const breaks=e.need<=reach && e.type!=='fixed';
       if (breaks) {
         // A near miss is a hit: forgiving for what can be broken, exact for what cannot.
         if (y-disc.radius-.75-R*.12<e.y1 && y+disc.radius+.3+R*.1>e.y0 && (meets(e,x,z,R+give) || e.crown && R>e.crown.r*.3 && within(e,x,y,z,R)>.35)) spend(e,ux,uz);
@@ -219,11 +222,11 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
       // What a ray found holds while the disc goes on along it.
       if (ray) {
         const gx=ox-ray.x,gy=oy-ray.y,gz=oz-ray.z,s=gx*ray.ux+gy*ray.uy+gz*ray.uz;
-        if (ux*ray.ux+uy*ray.uy+uz*ray.uz<.9994 || s<-1e-3 || s+lead+ahead>ray.length || gx*gx+gy*gy+gz*gz-s*s>.0025*Math.max(1,R*R) || ray.width!==R || ray.hit && ray.thing && !live(ray.thing)) ray=null;
+        if (ux*ray.ux+uy*ray.uy+uz*ray.uz<.9994 || s<-1e-3 || s+lead+ahead>ray.length || gx*gx+gy*gy+gz*gz-s*s>.0025*Math.max(1,R*R) || ray.width!==R || Math.abs(ray.reach-reach)>.05*ray.reach || ray.hit && ray.thing && !live(ray.thing)) ray=null;
         else ray.gone=s;
       }
       if (!ray) {
-        ray=rays[k]={x:ox,y:oy,z:oz,ux,uy,uz,width:R,length:lead+ahead*7+.12,gone:0,hit:null,thing:null};
+        ray=rays[k]={x:ox,y:oy,z:oz,ux,uy,uz,width:R,reach,length:lead+ahead*7+.12,gone:0,hit:null,thing:null};
         // Past what breaks, to what does not.
         for (let n=0,from=0;n<5;n++) {
           const h=arena.env.solid(ox+ux*from,oy+uy*from,oz+uz*from,ux,uy,uz,ray.length-from);
@@ -231,8 +234,8 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
           h.t+=from;
           if (h.kind==='car' || h.collider?.disced) {from=h.t+.12;if (from>=ray.length) break;continue;}
           const e=thingAt(h);
-          if (e && (!live(e) || e.type!=='fixed' && e.need<=limitOf(disc.diameter) && h.t>lead+ahead)) {from=h.t+.12;if (from>=ray.length) break;continue;}
-          if (e && e.type!=='fixed' && e.need<=limitOf(disc.diameter)) {spend(e,ux,uz);from=h.t+.12;if (from>=ray.length) break;continue;}
+          if (e && (!live(e) || e.type!=='fixed' && e.need<=reach && h.t>lead+ahead)) {from=h.t+.12;if (from>=ray.length) break;continue;}
+          if (e && e.type!=='fixed' && e.need<=reach) {spend(e,ux,uz);from=h.t+.12;if (from>=ray.length) break;continue;}
           ray.hit=h;ray.thing=e;
           break;
         }
@@ -272,7 +275,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
   }
   /** Out of what it has grown into, a little a step. */
   function ease(s) {
-    const R=disc.width,lim=limitOf(disc.diameter);
+    const R=disc.width,lim=Math.min(reach,limitOf(disc.diameter));
     for (const e of near) {
       if (!live(e) || !e.solid || e.need<=lim || e.type==='plant' || e.type==='fixed' || small() && drawn(e)) continue;
       if (Math.abs(e.x-s.x)>e.reach+R || Math.abs(e.z-s.z)>e.reach+R || s.y-disc.radius>(e.trunk1 ?? e.y1)-.05 || s.y+disc.radius<e.y0) continue;

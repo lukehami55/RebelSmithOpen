@@ -230,7 +230,11 @@ export function createDiscView(scene,disc) {
   const marks=uniforms.uMarks.value;
   // flash: what breaking gives it; shine: what is shown, which follows flash over a few frames, so that a run of small hits glows and
   // does not strobe.
-  let size=Math.log2(disc.width ?? fallbackWidth),pace=0,spin=0,flash=0,shine=0,wobble=0,wobbled=0,rings=0,held=0;
+  let size=Math.log2(disc.width ?? fallbackWidth),pace=0,spin=0,flash=0,shine=0,rings=0,held=0;
+  // Its tilt off its flying plane, as a horizontal axis whose length is the angle: a hit lifts the edge that met it, then the tilt
+  // goes round with the spin and dies away, as slowly as the disc is large (its own time runs slower by its pace).
+  let tiltX=0,tiltZ=0;
+  const kick=(dx,dz,angle)=>{const l=Math.hypot(dx,dz);if (l<1e-6) return;tiltX+=-dz/l*angle;tiltZ+=dx/l*angle;const a=Math.hypot(tiltX,tiltZ);if (a>.3) {tiltX*=.3/a;tiltZ*=.3/a;}};
   let lastBottom=NaN,lastBounces=0,contactY=0,contactTime=Infinity;
   let stretch=0,side=1;
 
@@ -268,7 +272,7 @@ export function createDiscView(scene,disc) {
     /** Straight to the current drawn size and growth level, without ceremony. */
     set(width) {
       size=Math.log2(disc.width ?? fallbackWidth);
-      pace=flash=shine=wobble=wobbled=spin=held=0;
+      pace=flash=shine=tiltX=tiltZ=spin=held=0;
       orient.identity();
       lastBottom=NaN;lastBounces=0;contactTime=Infinity;
       const level=levelOf(disc.diameter ?? width);
@@ -282,7 +286,7 @@ export function createDiscView(scene,disc) {
     broke({x,y,z,q,gain,matter,tall,vx,vz}) {
       const radius=disc.width ?? fallbackWidth,n=Math.round(3+13*q*Math.min(1,gain*14)),tone=CHIPS[matter] ?? CHIPS.concrete;
       flash=Math.min(1.4,flash+.25+q);
-      wobble=Math.min(.5,wobble+.12+.25*q);
+      kick(vx,vz,.03+.16*Math.min(1,q));
       if (!gain) return;
       for (let k=0;k<n;k++) {
         const a=Math.random()*Math.PI*2,o=radius*(.5+Math.random());
@@ -294,7 +298,8 @@ export function createDiscView(scene,disc) {
       pace+=gain*9;
       pulses.add(radius*1.02,1.5+gain*7,.35+gain*4.5);
     },
-    blocked(hard) {wobble=Math.min(.7,wobble+.15+hard*.03);flash=Math.max(flash,.2);},
+    /** hard: speed into it against an ordinary one's; dx,dz: the way it was going into it. */
+    blocked(hard,dx=0,dz=0) {kick(dx,dz,Math.min(.3,.06+hard*.02));flash=Math.max(flash,.2);},
     /** lie: the ground it is on, for contact and slope. */
     update(dt,s,plane,camera,waiting,lie=null) {
       const width=disc.width ?? fallbackWidth,want=Math.log2(width);
@@ -317,13 +322,13 @@ export function createDiscView(scene,disc) {
       const radius=disc.radius*relative;
       axes.set(frisbee||football?shown:radius,radius,football?(disc.length ?? width*3.294)*relative/2:frisbee?shown:radius);
       held+=((waiting?1:0)-held)*Math.min(1,dt*(waiting?4:20));
-      wobble*=Math.exp(-3.2*dt);
+      {const k=Math.exp(-3.2*dt/(disc.pace ?? 1)),a=dt*26/(disc.pace ?? 1),c=Math.cos(a)*k,q=Math.sin(a)*k,x=tiltX;tiltX=x*c-tiltZ*q;tiltZ=x*q+tiltZ*c;}
       if (frisbee) {
         const flies=air && !s.bounces && plane;
         planeNormal.set(flies?plane[0]:ground.x,flies?plane[1]:ground.y,flies?plane[2]:ground.z).normalize();
         turn.setFromUnitVectors(UP,planeNormal);
-        wobbled+=dt*26*Math.max(.3,slow);
-        lean.setFromAxisAngle(axis.set(Math.cos(wobbled),0,Math.sin(wobbled)),wobble*.5);
+        const tilt=Math.hypot(tiltX,tiltZ);
+        if (tilt>1e-5) lean.setFromAxisAngle(axis.set(tiltX/tilt,0,tiltZ/tilt),tilt);else lean.identity();
         body.quaternion.slerp(turn.multiply(lean),Math.min(1,dt*14));
         spin+=dt*(air?30:s.mode==='roll'?9:2.2*held)*slow;
         orient.copy(body.quaternion).multiply(turn.setFromAxisAngle(UP,spin));
