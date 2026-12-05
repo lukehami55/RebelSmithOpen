@@ -163,7 +163,9 @@ export function createBuildings(ctx) {
   }
   function* falling(b,x,y,z,weapon,push) {
     const tile=b.tile,reach=Math.hypot(b.box[3]-b.box[0],b.box[5]-b.box[2])/2,own=belongings(tile,b.id,{ring:b.ring,box:[b.box[0]-1.6,b.box[1]-.5,b.box[2]-1.6,b.box[3]+1.6,Math.max(b.box[4],b.roof)+7,b.box[5]+1.6],others:others(b)});
-    const pieces=[],random=rng(hashPoint(b.x,b.z,7)),wood=b.material==='wood',w=b.windows;
+    // push.detail (0..1]: a share of the pieces, for one seen only from far off (a giant disc's eye stands well back); push.far:
+    // metres the eye stands off, past which close detail has already dithered away and does not come down.
+    const pieces=[],random=rng(hashPoint(b.x,b.z,7)),wood=b.material==='wood',w=b.windows,fine=push?.detail ?? 1;
     yield;
     const around=ctx.before(b.x,b.z,reach+3);
     yield;
@@ -171,7 +173,7 @@ export function createBuildings(ctx) {
       // Close detail that is only ever seen from near is worth its triangles only on small buildings.
       // Panes already out do not come back for the fall.
       const broke=packet.material==='bldgOpening' && b.broken.size?triangles.filter(t=>{const p=packet.position,q=packet.index[t*3]*3;for (const k of b.broken) if (Math.hypot(p[q]-w[k],p[q+1]-w[k+1],p[q+2]-w[k+2])<1.1) return false;return true;}):triangles;
-      if (broke.length && (!packet.fade || triangles.length<1500)) pieces.push(lift(packet,broke));
+      if (broke.length && (!packet.fade || triangles.length<1500 && !(push?.far>packet.fade[1]))) pieces.push(lift(packet,broke));
       yield;
     }
     pieces.push(...patches.strip(tile,(px,py,pz)=>py>b.box[1]-1 && ringGap(b.ring,px,pz)<1.4));
@@ -180,11 +182,11 @@ export function createBuildings(ctx) {
     const noise=(px,pz)=>{const s=Math.sin(Math.floor(px*.7)*127.1+Math.floor(pz*.7)*311.7+salt)*43758.5453;return s-Math.floor(s);};
     const lay=(px,pz)=>{const g=ringGap(b.ring,px,pz);let d=0;if (g===0) {let e=Infinity;for (let i=0,j=b.ring.length-1;i<b.ring.length;j=i++) {const p=b.ring[j],q=b.ring[i],ux=q[0]-p[0],uz=q[1]-p[1],l=ux*ux+uz*uz || 1,t=clamp(((px-p[0])*ux+(pz-p[1])*uz)/l,0,1);e=Math.min(e,Math.hypot(px-p[0]-ux*t,pz-p[1]-uz*t));}d=.42+.58*clamp(e/inner,0,1);} else d=.42*clamp(1-g/(1.2+pile*.9),0,1);return d*pile*.62*(.72+.5*noise(px,pz));};
     heap.lay(b.box[0]-4,b.box[2]-4,b.box[3]+4,b.box[5]+4,lay);
-    const skin=2*(b.box[3]-b.box[0]+b.box[5]-b.box[2])*b.height+b.area*1.2,most=Math.round((b.height>13?400:wood?300:380)*Math.min(1.3,detail)),cell=clamp(Math.sqrt(skin/most),.9,3.4);
+    const skin=2*(b.box[3]-b.box[0]+b.box[5]-b.box[2])*b.height+b.area*1.2,most=Math.round((b.height>13?400:wood?300:380)*Math.min(1.3,detail)*fine),cell=clamp(Math.sqrt(skin/most),.9,3.4);
     const clusters=yield* panelsIn(byMaterial(pieces),{cell,seed:Math.round(salt*10),limit:16000});
     const tall=b.height>13,hitY=clamp(y,b.base+1,b.roof),last=tall?Math.sqrt(2*Math.max(2,hitY-b.base)/5.4)+.6:1.1+span*.03;
     const handle=yield* wreck.addIn(clusters,{materialFor,ruin,ground,random,parent:groupOf(tile.key),core:BACKS[b.material] ?? BACKS.concrete,stuff:b.material,tones:tonesOf(b),
-      extra:Math.round(clamp(b.area*Math.min(3,b.floors)*(wood?1.2:1.8),150,tall?700:wood?460:620)*Math.min(1.25,detail)),
+      extra:Math.round(clamp(b.area*Math.min(3,b.floors)*(wood?1.2:1.8),150,tall?700:wood?460:620)*Math.min(1.25,detail)*fine),
       where(k) {let px=b.x,pz=b.z;for (let n=0;n<12;n++) {px=b.box[0]+k()*(b.box[3]-b.box[0]);pz=b.box[2]+k()*(b.box[5]-b.box[2]);if (inRing(b.ring,px,pz)) break;}return [b.x+(px-b.x)*.8,b.base+.3+Math.pow(k(),.8)*b.height*.6,b.z+(pz-b.z)*.8];},
       move(c,k) {
         const [px,py,pz]=c.c,ox=px-b.x,oz=pz-b.z,ol=Math.hypot(ox,oz) || 1,h01=clamp((py-b.base)/b.height,0,1.4),dx=px-x,dy=py-y,dz=pz-z,d=Math.hypot(dx,dy,dz) || 1,near=weapon==='car' || weapon==='fire'?0:clamp(1-d/(span*.45+4),0,1),n=c.face?.n,wall=n && Math.abs(n[1])<.5;

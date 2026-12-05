@@ -278,7 +278,7 @@ const FRAGMENTS={
     for (int i=0;i<3;i++) ridge=max(ridge,markBand(r-(.83+float(i)*.031),.0038,1.));
     vec3 plastic=uTint*(.61+.39*smoothstep(-.70,.26,vLocal.y));
     plastic*=1.-ridge*.25*top;
-    float print=texture2D(uPrint,vec2(.5)+vLocal.xz*.55).a*top*(1.-smoothstep(.43,.47,r));
+    float print=texture2D(uPrint,vec2(.5+vLocal.x*.55,.5-vLocal.z*.55)).a*top*(1.-smoothstep(.43,.47,r));
     float angle=atan(vLocal.z,vLocal.x)+.31+(r-.66)*2.2;
     float sector=mod(angle,6.2831853)*1.5915494;
     float segment=1.-smoothstep(.28,.37,abs(fract(sector)-.5));

@@ -228,7 +228,9 @@ export function createDiscView(scene,disc) {
   const turn=new THREE.Quaternion(),orient=new THREE.Quaternion(),lean=new THREE.Quaternion(),inverse=new THREE.Quaternion();
   const affine=new THREE.Matrix4(),rotation=new THREE.Matrix4(),tint=new THREE.Color(),hot=new THREE.Color();
   const marks=uniforms.uMarks.value;
-  let size=Math.log2(disc.width ?? fallbackWidth),pace=0,spin=0,flash=0,wobble=0,wobbled=0,rings=0,held=0;
+  // flash: what breaking gives it; shine: what is shown, which follows flash over a few frames, so that a run of small hits glows and
+  // does not strobe.
+  let size=Math.log2(disc.width ?? fallbackWidth),pace=0,spin=0,flash=0,shine=0,wobble=0,wobbled=0,rings=0,held=0;
   let lastBottom=NaN,lastBounces=0,contactY=0,contactTime=Infinity;
   let stretch=0,side=1;
 
@@ -250,10 +252,10 @@ export function createDiscView(scene,disc) {
     uniforms.uTint.value.copy(tint);
     uniforms.uGrowth.value=smooth(clamp(level,0,1));
     hot.copy(NEON).lerp(tint,.48);
-    skin.emissive.copy(hot).multiplyScalar(Math.min(1.05,flash)*(frisbee?.24:.16));
+    skin.emissive.copy(hot).multiplyScalar(Math.min(1.05,shine)*(frisbee?.24:.16));
     shell.material.uniforms.uHot.value.copy(hot);
-    shell.material.uniforms.uFlash.value=Math.min(.8,flash*.78);
-    shell.visible=flash>.008;
+    shell.material.uniforms.uFlash.value=Math.min(.8,shine*.78);
+    shell.visible=shine>.008;
     trail.uColour.value.copy(NEON).lerp(tint,.30);
     pulses.uColour.value.copy(NEON).lerp(tint,.29);
   }
@@ -266,7 +268,7 @@ export function createDiscView(scene,disc) {
     /** Straight to the current drawn size and growth level, without ceremony. */
     set(width) {
       size=Math.log2(disc.width ?? fallbackWidth);
-      pace=flash=wobble=wobbled=spin=held=0;
+      pace=flash=shine=wobble=wobbled=spin=held=0;
       orient.identity();
       lastBottom=NaN;lastBounces=0;contactTime=Infinity;
       const level=levelOf(disc.diameter ?? width);
@@ -405,6 +407,7 @@ export function createDiscView(scene,disc) {
       }
       pulses.update(dt,body.position,planeNormal);
       flash*=Math.exp(-4.2*dt);
+      shine+=(flash-shine)*Math.min(1,dt*16);
       finish(level);
       for (let k=0;k<marks.length;k++) marks[k]+=((k<count?1:0)-marks[k])*Math.min(1,dt*7);
       ring.visible=waiting;

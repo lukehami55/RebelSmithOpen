@@ -18,6 +18,7 @@ import {START,formOf,gainOf,grown,keptOf,limitOf,releaseOf,scaleOf,shape,widthTe
 import {TILE} from '../../world/world.js';
 import {gapTo} from '../../world/scheduler.js';
 import {standOff} from './eye.js';
+import {clicking,createCharge} from '../charge.js';
 
 const params=new URLSearchParams(location.search),base=params.has('projectile')?projectileFrom(params.get('projectile')):PROJECTILES.frisbee,form=formOf(base.id),settings=loadSettings(params),tier=TIERS[settings.quality];
 const canvas=document.getElementById('scene'),keep=createKeep(base.id);
@@ -25,7 +26,7 @@ note('load',{how:arrival(),url:location.search});
 addEventListener('error',e=>note('error',{message:String(e.message).slice(0,160)}));
 addEventListener('unhandledrejection',e=>note('error',{message:String(e.reason?.message ?? e.reason).slice(0,160)}));
 document.title='Destruction | RebelSmith Simulator';
-// Played by the test button where there is no launcher.
+// Charged and let go by hand with ?click (a computer without the launcher's camera).
 const SAMPLES={
   golf:{type:'shot',x:.53,y:-.025,speed:62,motion:[.2,6,61.6],depth:3.35,height:.11,contactX:.2},
   frisbee:{type:'shot',x:.5,y:.45,speed:16,motion:[0,1.1,15.9],depth:3.35,height:1.2,contactX:0},
@@ -52,8 +53,9 @@ let course=[],along=0,again=0;
 const disc=shape({...base},base,START),tee={x:0,z:0},blasts=[],chain=[],log=[];
 
 const link=createLink(receive);
+const CLICK=clicking(params);
 const hud=createHud({onAim(way) {turning=way;turned=0;},onAimEnd() {turning=0;},onMenu:pause,onResume:resume,onRestart:startOver,onSetup:toSetup,
-  onTest:!link.hosted || params.has('test')?()=>receive(SAMPLES[base.id]):null,word:WORD});
+  charge:CLICK?createCharge({sample:SAMPLES[base.id],word:base.ground?'shoot':'throw',onShot:receive}):null});
 const setup=createSetup({ball:{...base,name:'Destruction'},onPlay:open,target:false,title:'Pick a place'});
 
 /** Throws are wanted whenever there is one to take, on screen and not paused. */
@@ -188,7 +190,7 @@ function stance(glide) {
   camera.aim(play.state,yaw,glide);
   become('ready');
   hud.keys(true);
-  hud.say(throws?`Ready for your next ${WORD}`:`Ready. ${ACT}`,'ready');
+  hud.say(throws?`Ready for your next ${WORD}`:CLICK?`Hold the button or Space, let go to ${base.ground?'shoot':'throw'}. Drag up for higher`:`Ready. ${ACT}`,'ready');
 }
 function aimBy(dt) {
   if (!turning || state!=='ready' || paused || camera.blending) return;
@@ -422,7 +424,6 @@ function track(s) {
       sound.play('rustle',Math.min(1,v/16),1,s.x,s.y,s.z);
     }
   }
-  discView.trail.add(s.x,s.y,s.z,s.vx,s.vz,disc.width);
   if (s.mode==='roll') slid+=Math.hypot(s.x-s.px,s.z-s.pz); // along the ground
   reach=Math.max(reach,Math.hypot(s.x-tee.x,s.z-tee.z));
   return false;
@@ -556,6 +557,17 @@ addEventListener('keydown',event=>{
 addEventListener('keyup',event=>{if (event.code==='ArrowLeft' || event.code==='ArrowRight') turning=0;});
 
 // --- frame -------------------------------------------------------------------
+// The disc moves in whole strides of its own clock, and a grown one's stride is longer than a frame: it is drawn where it is
+// between its last two, so that it goes on smoothly every frame however slow its clock. The sums are untouched.
+const shown={};
+function drawn(s) {
+  Object.assign(shown,s);
+  const k=play.lead;
+  shown.x=s.px+(s.x-s.px)*k;shown.y=s.py+(s.y-s.py)*k;shown.z=s.pz+(s.z-s.pz)*k;
+  return shown;
+}
+// The band it leaves stays inside its rim, so that its bright edge never crosses the disc's own.
+const TRAIL=.9;
 function frame(now) {
   requestAnimationFrame(frame);
   const real=Math.min(.1,Math.max(.001,(now-last)/1000));
@@ -601,12 +613,15 @@ function frame(now) {
       play.update(dt*disc.warp*hold,track);
       if (!play.moving) stopped();
     } else if (state==='rest' && since>(chain.length>3?2.6:1.9)) carryOn();
-    const t1=performance.now();
+    const t1=performance.now(),v=drawn(s);
+    if (state==='moving') discView.trail.add(v.x,v.y,v.z,s.vx,s.vz,disc.width*TRAIL);
     field.flush(Math.hypot(s.vx,s.vz));
     for (let i=blasts.length-1;i>=0;i--) if ((blasts[i].t-=state==='moving'?dt*hold:dt)<0) {const {e}=blasts.splice(i,1)[0];destruct.blast(e.x,e.y,e.z,{radius:e.radius,power:e.power},'fuel');}
     const kept=state==='moving' && hold<1?dt*Math.max(.15,hold):dt; // what breaks keeps its slow motion
     destruct.update(kept);
-    for (const end=performance.now()+9;field.standing(s)>0 && performance.now()<end;) destruct.update(0);
+    // Houses still standing about the disc are worked on further, while a whole slice (6 ms) still fits in what breaking may take
+    // of a frame: never more than that, however many come down at once.
+    for (const end=t1+12;field.standing(s)>0 && performance.now()+6<=end;) destruct.update(0);
     wrecks.update(kept);
     flightMs=Math.max(flightMs*.97,t1-t0);breakMs=Math.max(breakMs*.97,performance.now()-t1);
     arena.prepare(s.x,s.z);
@@ -614,13 +629,13 @@ function frame(now) {
     aimBy(real);
     if (state==='ready' && LOAD.has('aim')) {prefetch(real);seeAhead(4);}
     if (!(++warmTick%20)) warmBreaking();
-    camera.update(real,s);
+    camera.update(real,v);
     effects.update(kept,stage.camera);
-    discView.update(state==='moving'?dt*disc.warp*hold:dt,s,play.plane,stage.camera,state==='ready',s.mode==='air'?null:under(s.x,s.z,s.y));
+    discView.update(state==='moving'?dt*disc.warp*hold:dt,v,play.plane,stage.camera,state==='ready',s.mode==='air'?null:under(v.x,v.z,v.y));
   }
   // In flight the world is told the way it goes, however fast: it builds along it, narrower the faster, and where it comes down first.
   const k=disc.warp*hold;
-  stage.update(s,real,false,state==='moving' && !paused?{x:s.vx*k,z:s.vz*k}:null);
+  stage.update(drawn(s),real,false,state==='moving' && !paused?{x:s.vx*k,z:s.vz*k}:null);
   stage.draw(real);
 }
 requestAnimationFrame(frame);

@@ -246,5 +246,7 @@ export function createBall(ball,env) {
     }
     return s;
   }
-  return {state:s,place,launch,update,plane,dry,get speed() {return Math.hypot(s.vx,s.vy,s.vz);},get moving() {return s.mode!=='rest';}};
+  return {state:s,place,launch,update,plane,dry,get speed() {return Math.hypot(s.vx,s.vy,s.vz);},get moving() {return s.mode!=='rest';},
+    /** How far into its next step the clock already is, 0..1: where it is drawn between px,py,pz and x,y,z. */
+    get lead() {return s.mode==='rest'?1:Math.min(1,debt/(ball.step ?? STEP));}};
 }

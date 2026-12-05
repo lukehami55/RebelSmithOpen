@@ -6,9 +6,13 @@ import {ringArea} from '../../world/destruction.js';
 import {SPECIES} from '../../gen/vegetation/species.js';
 import {createScatter} from './scatter.js';
 import {buildingSize,carSize,limitOf,pieceSize,plantSize,treeSize} from './size.js';
+import {standOff} from './eye.js';
 
 const PART=/^(porch|deck|post|canopy|steps)$/,WHOLE=/^(building|tank|roof)$/,FIXED=/^(wall|pier|abutment|rock|poolwall|span)$/;
 const SMALL=.55,BUDGET=8,CONE=/^(spruce|fir|cypress)$/,overlap={depth:0,nx:0,nz:0,px:0,pz:0},out={depth:0,nx:0,nz:0};
+// A house comes down in as many pieces as the eye can tell apart: all of them from as near as a player stands, fewer as a giant's
+// eye stands further back. far: how far the eye stands off a disc on the ground.
+const NEAR=30,eyeFar=disc=>{const {back,rise}=standOff(disc,0);return Math.hypot(back,rise);};
 const kindOf=c=>c.kind==='deck' && !c.id && /concrete|metal/.test(c.material ?? '')?'span':c.kind ?? 'building';
 
 /** disc: {diameter,width,radius}. hooks: broke(thing,dx,dz) -> void, blocked(thing,hit). */
@@ -266,7 +270,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
       if (e.type==='plant') {if (plants.takeShrub(e.x,e.z,.06)) hooks.torn(e,dx,dz);}
       else if (e.type==='loose') {scatter.take(e);hooks.crumbled(e,dx,dz);}
       else if (e.type==='car') {ghost(e);wrecks.hit(e,dx,dz,speed,q);}
-      else if (e.type==='building') falling.push(e),destruct.build.collapse(e.b,e.x-dx*e.reach*.5,e.b.base+Math.min(e.b.height*.5,disc.radius+2),e.z-dz*e.reach*.5,'car',{x:e.x-dx*(e.reach+disc.width),z:e.z-dz*(e.reach+disc.width),dx,dz,speed:Math.max(6,speed),y:hooks.state().y,r:disc.width,h:disc.radius});
+      else if (e.type==='building') falling.push(e),destruct.build.collapse(e.b,e.x-dx*e.reach*.5,e.b.base+Math.min(e.b.height*.5,disc.radius+2),e.z-dz*e.reach*.5,'car',{x:e.x-dx*(e.reach+disc.width),z:e.z-dz*(e.reach+disc.width),dx,dz,speed:Math.max(6,speed),y:hooks.state().y,r:disc.width,h:disc.radius,far:eyeFar(disc),detail:Math.max(.25,Math.min(1,NEAR/eyeFar(disc)))});
       else if (e.type==='piece') (q<.22 && disc.width>.8?light:loose).push({n:e.n,dx,dz});
       else if (e.type==='fixed') tired.push(e);
       else if (!c.gone) {
