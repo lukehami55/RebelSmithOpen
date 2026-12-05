@@ -12,7 +12,8 @@ let STEM=.25,HEAD_W=.9;
  *  The bike size is a bike lane's own arrow (MUTCD Figure 9C-3, about 1.8 m). */
 export const ARROW_SIZE={
   standard:{through:2.9,turn:2.44,both:3.89,head:.9,side:.78,radius:.55,stem:.2,headW:.9},
-  elongated:{through:7.25,turn:6.1,both:9.7,head:1.8,side:.78,radius:.55,stem:.2,headW:.9},
+  // The narrow elongated design: the standard outline stretched along the direction of travel (ELONGATE), widths unchanged.
+  elongated:{through:7.25,turn:6.1,both:9.725,stretch:2.5},
   bike:{through:1.8,turn:1.6,both:2.4,head:.55,side:.45,radius:.32,stem:.12,headW:.5},
 };
 /** The size for a street: elongated where traffic is posted 40 mph (17.9 m/s) or more, or on an arterial with no posted speed outside a
@@ -54,6 +55,8 @@ function uturn(f0,s) {
 
 /** Outline parts of a lane-use arrow: kind is any of 'l','s','r','u' together (e.g. 'ls', 'lr', 'lsr'). */
 export function arrowParts(kind,size='standard') {
+  // Elongated: every part of the standard symbol stretched along f, so bends sweep forward and heads lengthen with the stem.
+  if (ARROW_SIZE[size].stretch) {const k=ARROW_SIZE[size].stretch;return arrowParts(kind,'standard').map(p=>p.map(([f,r])=>[f*k,r]));}
   const s=ARROW_SIZE[size];
   STEM=s.stem;HEAD_W=s.headW;
   const through=kind.includes('s'),left=kind.includes('l'),right=kind.includes('r'),u=kind.includes('u');

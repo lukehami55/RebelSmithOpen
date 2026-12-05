@@ -222,6 +222,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
         const L=arrowLength(turns,size),tail=d+L,p=at(tail),o=middle(r,d+L/2),x=p.x-p.dz*o,z=p.z+p.dx*o,sym=laneArrow(turns,size);
         // The whole arrow on the street's own pavement, tail to tip and side to side.
         if (!edge.bridge && [[0,0],[L*.5,sym.box[1]],[L*.5,sym.box[3]],[L,0]].some(([f,q])=>surfaceAt(x-p.dx*f+p.dz*q,z-p.dz*f-p.dx*q)!=='road')) return;
+        if (paint.inside(x,z)) (paint.placed ??=[]).push({x:+x.toFixed(2),z:+z.toFixed(2),dx:+(-p.dx).toFixed(3),dz:+(-p.dz).toFixed(3),turns,size});
         arrow(paint,[x,z],-p.dx,-p.dz,turns,size);
       };
       // The shared lane becomes a left-turn bay at a signal.

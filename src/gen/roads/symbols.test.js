@@ -56,3 +56,13 @@ test('a bay has an arrow 6 m behind its stop line and one where it reaches full 
   assert.ok(long.length>=2 && long.length<=4 && Math.max(...long)<=11+120+1e-9,`${long}`);
   for (let i=1;i<long.length;i++) assert.ok(long[i]-long[i-1]>=30-1e-9);
 });
+test('an elongated arrow is the standard one stretched along travel, widths unchanged', async () => {
+  const {arrowParts}=await import('./symbols.js');
+  for (const kind of ['s','r','l','sr','ls','lsr','lr']) {
+    const a=arrowParts(kind,'standard'),b=arrowParts(kind,'elongated');
+    assert.equal(a.length,b.length);
+    a.forEach((part,i)=>part.forEach(([f,r],j)=>{assert.ok(Math.abs(b[i][j][0]-f*2.5)<1e-9 && Math.abs(b[i][j][1]-r)<1e-9);}));
+    const sa=laneArrow(kind,'standard'),sb=laneArrow(kind,'elongated');
+    assert.ok(Math.abs(sb.box[2]-sa.box[2]*2.5)<.03 && Math.abs((sb.box[3]-sb.box[1])-(sa.box[3]-sa.box[1]))<.02,kind);
+  }
+});

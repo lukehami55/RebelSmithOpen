@@ -281,5 +281,7 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
   // Preserve a mapped tower footprint when a provider also has a nearby label point.
   return {features:features.filter(f=>f.kind!=='water_tower' || f.type!==1 ||
     !features.some(g=>g.kind===f.kind && g.outer && contains(g.box,...f.point))),
-    unmodeled:Object.fromEntries(unmodeled),trees,duplicateDockLines};
+    unmodeled:Object.fromEntries(unmodeled),trees,duplicateDockLines,
+    // Distribution lines the map draws (minor lines, and lines under 70 kV): where a road's pole line runs (gen/props).
+    utilityLines:[...utilityAlignments,...lines.filter(l=>l.voltage>0 && l.voltage<70000).map(l=>l.points)]};
 }

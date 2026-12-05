@@ -196,14 +196,37 @@ export function generateProps(tile) {
   // the piece between two drives: whether it has one, and on which side, is decided once by the road's name or way, and its spans run on
   // across nodes. Poles stand where the road crosses the world's 38 m grid lines, the same from every tile.
   const lines=new Map();
+  /** What the survey says of a line along this edge: {side, poles} where mapped poles, mapped distribution lines or the LiDAR's wires
+   *  run beside it, else null. */
+  const wires=tile.lidar?.wires ?? [],mappedLines=vectors.utilityLines ?? [],mappedPoles=vectors.powerPoles ?? [];
+  function evidence(edge) {
+    const score={'-1':0,'1':0},poles={'-1':[],'1':[]},box=[edge.box[0]-edge.half-14,edge.box[1]-edge.half-14,edge.box[2]+edge.half+14,edge.box[3]+edge.half+14];
+    const beside=(x,z,weight,list)=>{
+      if (x<box[0] || x>box[2] || z<box[1] || z>box[3]) return;
+      const q=project(edge.points,x,z),out=q.distance-edge.half;
+      if (out<-1 || out>12 || q.s<1 || q.s>edge.length-1) return;
+      score[q.side]+=weight;
+      list?.[q.side].push([x,z]);
+    };
+    for (const [x,z] of wires) beside(x,z,1);
+    for (const l of mappedLines) if (overlaps(l.box,box)) for (const p of samples(l.points,2)) beside(p.x,p.z,1);
+    for (const [x,z] of mappedPoles) beside(x,z,4,poles);
+    const side=score['1']>=score['-1']?1:-1,need=Math.max(6,Math.min(16,edge.length*.12));
+    return score[side]>=need?{side,poles:poles[side]}:null;
+  }
   function utility(edge) {
     const lane=edge.service==='alley',key=`${edge.cls}|${edge.name || edge.osm || edge.id}`,h=hashString(key);
-    if (edge.oneway && !lane || (h%1000)/1000>=overheadShare(edge,setting(edge))) return;
-    const pref=(h>>>10)%360*Math.PI/180,mid=pointAt(edge.points,edge.length/2),side=-mid.dz*Math.sin(pref)-mid.dx*Math.cos(pref)>=0?1:-1;
+    // Evidence beats the odds: a line the survey shows stands on its side, whatever the setting would say. Only where it is silent does the roll decide.
+    const seen=evidence(edge);
+    if (!seen && (edge.oneway && !lane || (h%1000)/1000>=overheadShare(edge,setting(edge)))) return;
+    const pref=(h>>>10)%360*Math.PI/180,mid=pointAt(edge.points,edge.length/2),side=seen?.side ?? (-mid.dz*Math.sin(pref)-mid.dx*Math.cos(pref)>=0?1:-1);
     // An alley's line just off the pavement, the arms over it; a street's behind the kerb.
     const off=edge.half+(lane?.35:1.6),step=lane?34:38;
     if (!lines.has(key)) lines.set(key,[]);
+    // Mapped poles are the line's own (drawn already with the mapped fixtures); stations near one give way to it.
+    for (const pole of seen?.poles ?? []) {const q=project(edge.points,...pole),p=pointAt(edge.points,q.s);lines.get(key).push({spot:pole,p,mapped:true});}
     for (const st of gridStations(edge.points,step)) {
+      if (seen?.poles.some(([x,z])=>Math.hypot(x-st.x,z-st.z)<14)) continue;
       // Where a drive or a gate is in the way, a step along the line.
       for (const shift of [0,2.5,-2.5,5,-5]) {
         const d=st.s+shift;
@@ -232,7 +255,7 @@ export function generateProps(tile) {
         spans.set(p.join()+'|'+q.join(),[a,best.b,best.d]);
       }
       const carried=new Set([...spans.values()].flatMap(([a,b])=>[a,b]));
-      for (const {spot,p} of carried) if (own(...spot)) {rows.add('pole.utility',spot[0],tile.height(...spot),spot[1],Math.atan2(p.dx,p.dz));put.pole(spot[0],spot[1],.15,10,'pole.utility');}
+      for (const {spot,p,mapped} of carried) if (!mapped && own(...spot)) {rows.add('pole.utility',spot[0],tile.height(...spot),spot[1],Math.atan2(p.dx,p.dz));put.pole(spot[0],spot[1],.15,10,'pole.utility');}
       for (const [{spot:a},{spot:b},d] of spans.values()) {
         if (!own(a[0],a[1])) continue;
         const ya=tile.height(...a)+9.3,yb=tile.height(...b)+9.3,ux=(b[0]-a[0])/d,uz=(b[1]-a[1])/d;

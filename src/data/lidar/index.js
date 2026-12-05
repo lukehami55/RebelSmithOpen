@@ -11,6 +11,7 @@ import {HierarchyCache,readOptional,selectNodes,walkHierarchy} from './ept.js';
 import {loadLaz} from './laz.js';
 import {applyDatum,classProfile,gatherPoints} from './points.js';
 import {rasterFootprints} from './footprints.js';
+import {wiresOf} from './wires.js';
 import {canopyModel,cellFor,measureCrowns,segmentCrowns,treePoints} from './canopy.js';
 import {measureRoof} from './roofs.js';
 import {uprightProfile} from './profile.js';
@@ -206,7 +207,9 @@ export class LidarSource {
       const found=uprightProfile(points,[u.x,u.z],u.reach,datum.base(u.x,u.z));
       if (found) towers[u.id]=found;
     }
-    return {project:project.name,year:project.year || null,canopies,roofs,towers,stats,...(debug?{model,points}:{})};
+    // Overhead wires along the streets (props: where a pole line runs).
+    const wires=wiresOf(points,footprints,bounds);
+    return {project:project.name,year:project.year || null,canopies,roofs,towers,wires,stats,...(debug?{model,points}:{})};
   }
 }
 
