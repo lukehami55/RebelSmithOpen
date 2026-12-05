@@ -9,7 +9,9 @@ import * as clip from '../ground/clip.js';
 import {colourClass,lightness} from '../recreation/palette.js';
 import {kerbAt} from './sides.js';
 
-const STEP=2,MOW=.8,REACH=36,WHOLE=600,JOIN=4.5;
+const STEP=2,MOW=.8,REACH=36,WHOLE=600,JOIN=4.5,OPEN={open:true};
+// A left-turn bay ahead of a median opening: storage and taper, about 60 m (US practice for arterials); its width eases in over the taper.
+export const BAY=60;
 const twinOf=(p,others)=>{
   let best=null;
   for (const o of others) {
@@ -23,10 +25,12 @@ const twinOf=(p,others)=>{
 const divided=e=>e.oneway && !e.link && !e.roundabout && !e.roundApproach && !e.freeway && !e.bridge && e.rank>=4 && e.cls!=='service';
 
 /** One finish for a whole median, from the photograph over all of it (feature-evidence: the same read in every tile that holds it). */
-function finishOf(tile,id,rings,gap) {
+function finishOf(tile,id,rings,gap,bay=true) {
   const box=extent(rings.flat()),long=Math.max(box[2]-box[0],box[3]-box[1]),fine=long<=FINE_SPAN,step=fine?.75:1.5;
-  // A narrow strip is read finely, close to its kerbs.
-  const thin=gap<1.8,list=gap<.9?[]:evidenceOf(tile).samples({id,kind:'median',parts:rings.map(outer=>({outer,holes:[]})),box},thin?{inset:.3,step:.5}:{inset:step,step});
+  // A narrow strip is read finely, close to its kerbs; a wide one away from a turn bay across its middle only (the mapped carriageways may
+  // stand off the real kerbs, so its edges can be lane).
+  const thin=gap<1.8,inset=!bay && gap>=6?Math.max(step,gap*.3):step;
+  const list=gap<.9?[]:evidenceOf(tile).samples({id,kind:'median',parts:rings.map(outer=>({outer,holes:[]})),box},thin?{inset:.3,step:.5}:{inset,step});
   const t={grass:0,pavers:0,concrete:0,gravel:0,n:0};
   for (const p of list) {
     const c=[p.r,p.g,p.b],hue=colourClass(c),l=lightness(c);
@@ -42,7 +46,8 @@ function finishOf(tile,id,rings,gap) {
   // Narrow ones are planted only where the photograph plainly shows green down most of them (a planted strip), else poured.
   if (thin) return t.n>=6 && list.known>=.6 && t.grass>t.n*.45?'grass':'concrete';
   if (t.n<9 || list.known<.6) return 'grass';
-  if (t.grass>t.n*.25) return 'grass';
+  if (t.grass>t.n*(bay?.25:.15)) return 'grass';
+  if (!bay) return ['pavers','gravel'].find(key=>t[key]>t.n*.6) ?? (t.concrete>t.n*.85?'concrete':'grass');
   return ['pavers','gravel'].find(key=>t[key]>t.n*.55) ?? (t.concrete>t.n*.7?'concrete':'grass');
 }
 
@@ -66,18 +71,20 @@ export function medianBodies(tile,network,pavement) {
       if (!t || t.edge.id<e.id) {list.push(null);continue;}
       const nx=p.dz,nz=-p.dx,mine=kerbAt(e,p.s,-1),theirs=kerbAt(t.edge,t.q.s,-1),a=mine-.4,b=t.reach-theirs+.4,gap=t.reach-mine-theirs;
       const mx=p.x+nx*(mine+gap/2),mz=p.z+nz*(mine+gap/2);
-      if (across.some(o=>{if (o===t.edge || mx<o.box[0]-12 || mx>o.box[2]+12 || mz<o.box[1]-12 || mz>o.box[3]+12) return false;const c=project(o.points,mx,mz);return c.distance<(o.half ?? 3)+.5 && Math.abs(c.dx*p.dx+c.dz*p.dz)<.6;})) {list.push(null);continue;}
+      if (across.some(o=>{if (o===t.edge || mx<o.box[0]-12 || mx>o.box[2]+12 || mz<o.box[1]-12 || mz>o.box[3]+12) return false;const c=project(o.points,mx,mz);return c.distance<(o.half ?? 3)+.5 && Math.abs(c.dx*p.dx+c.dz*p.dz)<.6;})) {list.push(OPEN);continue;}
       list.push({s:p.s,x:p.x+nx*a,z:p.z+nz*a,ox:p.x+nx*b,oz:p.z+nz*b,gap,mx,mz,nx,nz});
     }
     // Runs of samples with a twin: one strip each, out to beneath both kerbs.
-    let run=[];
-    const flush=()=>{if (run.length>=3) runs.push({edge:e,run,near:overlaps(extent(run.flatMap(q=>[[q.x,q.z],[q.ox,q.oz]])),tile.padded,REACH+8)});run=[];};
-    for (const q of list) {
-      if (q && q.gap>.3 && (!run.length || Math.abs(q.gap-run.at(-1).gap)<4)) {run.push(q);continue;}
-      flush();
-      if (q && q.gap>.3) run.push(q);
-    }
-    flush();
+    // Each run knows whether a street crosses the median at either end (an opening: traffic turns left there).
+    let run=[],from=0;
+    const opening=(i,d)=>{for (let k=1;k<=6;k++) {const q=list[i+d*k];if (q===OPEN) return true;if (q && q.gap>.3) return false;}return false;};
+    const flush=end=>{if (run.length>=3) runs.push({edge:e,run,open:[opening(from,-1),opening(end,1)],near:overlaps(extent(run.flatMap(q=>[[q.x,q.z],[q.ox,q.oz]])),tile.padded,REACH+8)});run=[];};
+    list.forEach((q,i)=>{
+      if (q && q.gap>.3 && (!run.length || Math.abs(q.gap-run.at(-1).gap)<4)) {if (!run.length) from=i;run.push(q);return;}
+      flush(i-1);
+      if (q && q.gap>.3) {from=i;run.push(q);}
+    });
+    flush(list.length-1);
   }
   // Runs whose ends meet are one median.
   const root=runs.map((_,i)=>i),find=i=>root[i]===i?i:root[i]=find(root[i]);
@@ -93,9 +100,10 @@ export function medianBodies(tile,network,pavement) {
     // Where the median's width changes (a turn pocket's taper, a narrower stretch) its pieces are finished each on its own, so a planted
     // stretch survives beside a paved turn transition. Pieces meet with a sample's overlap.
     for (const r of list) {
+      const typical=[...r.run.map(q=>q.gap)].sort((a,b)=>a-b)[r.run.length>>1];
       const pieces=widthPieces(r.run).map(piece=>{
         const ring=[...piece.map(q=>[q.x,q.z]),...piece.map(q=>[q.ox,q.oz]).reverse()],gap=piece.reduce((n,q)=>n+q.gap,0)/piece.length;
-        return {piece,ring,gap,fill:finishOf(tile,`${r.edge.id}@${Math.round(piece[0].s)}`,[ring],gap)};
+        return {piece,ring,gap,fill:finishOf(tile,`${r.edge.id}@${Math.round(piece[0].s)}`,[ring],gap,turnBay(r,piece,gap,typical))};
       });
       // A lone piece that differs from both its neighbours (which agree) is read noise: it takes theirs.
       const read=pieces.map(p=>p.fill);
@@ -123,6 +131,14 @@ export function medianBodies(tile,network,pavement) {
     }
   }
   return {bodies:out,whole:taken};
+}
+/** Whether a piece of a median run is where a turn bay physically lies: within BAY of an opening the run ends at, or where the median
+ *  narrows toward its end (the carriageway's taper into a bay). Elsewhere a wide median is planted unless its middle reads plainly hard. */
+export function turnBay(r,piece,gap,typical) {
+  const s0=piece[0].s,s1=piece.at(-1).s,a=r.run[0].s,b=r.run.at(-1).s,lo=Math.min(a,b),hi=Math.max(a,b);
+  const near=(open,end)=>open && Math.min(Math.abs(s0-end),Math.abs(s1-end))<BAY;
+  if (near(r.open[0],a) || near(r.open[1],b)) return true;
+  return gap<typical*.75 && Math.min(s0,s1)-lo<BAY+24 || gap<typical*.75 && hi-Math.max(s0,s1)<BAY+24;
 }
 /** A strip's samples cut where its width moves more than a metre from where the piece began, and every LONG samples (24 m) so planted
  *  stretches and paved turn bays are read apart (each piece at least 3 samples, 6 m). */

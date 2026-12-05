@@ -10,9 +10,9 @@ import {plannedSection} from './section.js';
 export const BLOCK=512,HALO=160;
 const KEEP=24,held=new Map();
 let mode='old',url=null;
-/** From the page (world/kits.js): `?streets=tags` plans streets with the engine. */
+/** From the page (world/kits.js): the engine plans the streets; `?streets=old` keeps the old kit's lanes (the fallback). */
 export function streetsMode(assetBase,options={}) {
-  mode=options.streets==='tags'?'tags':'old';
+  mode=options.streets==='old'?'old':'tags';
   url=new URL('streets/osm2streets-251002.wasm',assetBase).href;
 }
 export const streetsOn=()=>mode==='tags';
@@ -49,7 +49,7 @@ export function blockPlan(tile) {
         lanes.set(way.road.id,list);
         // The lanes follow from the tags alone: a piece the engine folded into a junction takes those of its likes.
         const sig=signature(way.road);
-        if (!bySig.has(sig)) bySig.set(sig,list);
+        if (!way.smoothed && !bySig.has(sig)) bySig.set(sig,list);
       }
       const roadsOf=new Map(plan.roads.map(r=>[r.id,ids(r)]));
       for (const j of plan.junctions.values()) if (j.ring.length>2 && j.kind!=='MapEdge') junctions.push({ring:j.ring,kind:j.kind,control:j.control,roads:[...new Set(j.roads.flatMap(id=>roadsOf.get(id) ?? []))]});

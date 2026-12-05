@@ -72,7 +72,7 @@ export function* groundSteps(tile) {
   fitToBuildings(network,tile);
   fitKerbs(network,tile);
   fitStreetLanes(tile,network);
-  tile.medians=planMedians(network,padded);
+  tile.medians=planMedians(network,padded,vectors.guards);
   markDeckWalks(vectors.paths,network.edges);
   const structures=planStructures({edges:[...network.edges,...footbridges(vectors.paths,network.edges,padded,(vectors.decks ?? []).filter(d=>d.kind==='pier'))]},tile.far ?? tile.rawHeight,vectors,padded);
   const rails=planRails(tile,network),joints=tile.joints=planJoints(structures);

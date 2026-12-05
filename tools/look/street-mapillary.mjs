@@ -118,12 +118,13 @@ async function turnPanorama(page, box, desired) {
 
 const hide = 'body * { visibility:hidden !important } canvas.mapillary-canvas { visibility:visible !important }';
 
-export async function captureMapillary(context, site, destination) {
+export async function captureMapillary(context, site, destination, excluded = []) {
   const page = await context.newPage();
   try {
     const {images, map} = await nearestImages(page, site);
     const options = [...images.values()]
-      .filter(image => lateral(site, image) <= 14 && (image.pano || Math.abs(angle(site.heading, image.heading)) <= 15))
+      .filter(image => !excluded.includes(image.id) && lateral(site, image) <= 14 &&
+        (image.pano || Math.abs(angle(site.heading, image.heading)) <= 15))
       .sort((a, b) => priority(site, a) - priority(site, b));
     if (!options.length) return {ok: false, reason: images.size
       ? 'Mapillary has no matching heading within 60 m' : 'Mapillary has no image within 60 m'};

@@ -76,12 +76,12 @@ export function loadEngine(source) {
 export const engineReady=()=>Boolean(wasm);
 
 const SETTINGS={debug_each_step:false,dual_carriageway_experiment:false,sidepath_zipping_experiment:false,inferred_sidewalks:false,inferred_kerbs:true,date_time:undefined,override_driving_side:'Right'};
-/** OSM XML + clip ring [[lon,lat]...] -> {json, markings} (strings), or throws. */
-export function runEngine(xml,ring,settings={}) {
+/** OSM XML + clip ring [[lon,lat]...] -> {json, markings?} (strings), or throws. The lane markings (megabytes of GeoJSON) only when asked. */
+export function runEngine(xml,ring,settings={},{markings=false}={}) {
   const clipJson=JSON.stringify({type:'FeatureCollection',features:[{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[ring]}}]});
   const a=passBytes(encoder.encode(xml)),na=passed,b=passString(clipJson),nb=passed;
   const r=wasm.jsstreetnetwork_new(a,na,b,nb,{...SETTINGS,...settings});
   if (r[2]) throw take(r[1]);
   const net=new Network(r[0]>>>0);
-  try {return {json:net.json(),markings:net.markings()};} finally {net.free();}
+  try {return {json:net.json(),markings:markings?net.markings():null};} finally {net.free();}
 }

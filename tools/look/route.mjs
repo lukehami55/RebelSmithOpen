@@ -20,7 +20,8 @@ import {PLACES} from './route-places.mjs';
 import {confine,pretend} from './laptop.mjs';
 
 const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];},flag=n=>process.argv.includes('--'+n);
-const dists=arg('dists','A=work/dist-look').split(',').map(p=>{const [name,dir]=p.split('=');return {name,dir:resolve(dir)};});
+// A dist may carry its own query after '@' (A=dir@streets=old): one build, two modes.
+const dists=arg('dists','A=work/dist-look').split(',').map(p=>{const [name,spec]=p.split('='),[dir,extra='']=spec.split('@');return {name,dir:resolve(dir),extra};});
 const place=arg('place','plymouth'),at=PLACES[place] ?? place.split(',').map(Number),kind=arg('path','straight'),speed=Number(arg('speed',kind==='car'?'45':'58')),seconds=Number(arg('seconds','45'));
 const net=arg('net','50/40'),passes=Number(arg('passes','1')),query=arg('query','quality=balanced');
 const adapters=JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'}));
@@ -58,7 +59,7 @@ async function fly(dist) {
     page.on('console',m=>{if (m.type()==='error') {const t=m.text().slice(0,160);errors.set(t,(errors.get(t) ?? 0)+1);}});
     page.on('pageerror',e=>{errors.set(String(e.stack).slice(0,300),1);});
     await survey?.reset();
-    await page.goto(`${url}?at=${at.join(',')}&qa=1&${query}`,{waitUntil:'domcontentloaded'});
+    await page.goto(`${url}?at=${at.join(',')}&qa=1&${query}${dist.extra?'&'+dist.extra:''}`,{waitUntil:'domcontentloaded'});
     await confine(system,Number(arg('cores','0')));
     const began=Date.now(),cpu0=await cpu();
     await page.waitForFunction(()=>window.rebel,null,{timeout:60000});

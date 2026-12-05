@@ -13,7 +13,8 @@ import {buildSurfaceIndex,sampleSurface} from '../../world/surface-index.js';
 import {latticeSampler,TILE,HALO,DEM_STEP} from '../../data/tile-source.js';
 
 const box=points=>[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))];
-const road=(id,points,extra={})=>({id,points,cls:'motorway',service:'',link:false,oneway:1,bridge:false,level:0,surface:'',name:'',box:box(points),...extra});
+// Their median has a concrete barrier (HPMS median type 7, rigid), paved to the middle.
+const road=(id,points,extra={})=>({id,points,cls:'motorway',service:'',link:false,oneway:1,bridge:false,level:0,surface:'',name:'',box:box(points),facts:{hpms:{median:7}},...extra});
 // A cut 8 m deep; the carriageways reach it skewed, one 12 m before the other, on ground of different heights.
 const cut=(x,z)=>100+(z-128)*.02-8*Math.max(0,Math.min(1,(24-Math.abs(x-128-(z-128)*.6))/10));
 const twins=[road('a0',[[-400,138],[108,138]]),road('a1',[[108,138],[160,138]],{bridge:true,level:1}),road('a2',[[160,138],[700,138]]),

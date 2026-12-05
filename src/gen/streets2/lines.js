@@ -3,6 +3,29 @@
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11],NARROW=.13;
 const quietOf=edge=>edge.cls==='residential' || edge.cls==='living_street' || edge.cls==='unclassified' && !edge.rural;
 
+const ONLY=t=>Boolean(t?.length) && t.every(v=>/left|right|reverse/.test(v)) && !t.some(v=>/through|none/.test(v));
+const travelLanes=e=>e.laneSpec?e.laneSpec.filter(l=>l.kind==='lane' && l.dir===(e.oneway<0?-1:1)).length:(e.lanes?.[0] ?? 0)+(e.lanes?.[1] ?? 0);
+/**
+ * Where a turn bay begins: a short one-way piece that gains the lanes which become the next piece's turn-only lanes (the survey tags
+ * turn lanes on the last piece before the junction). {left, right}: how many of its lanes, from each side in travel order, are the bay's.
+ */
+export function bayStart(edge) {
+  if (!(edge.oneway && edge.length<150)) return null;
+  const end=edge.oneway>0?'b':'a',start=end==='a'?'b':'a';
+  const along=node=>node.edges.filter(q=>q.edge!==edge && q.edge.oneway && q.edge.cls===edge.cls && (q.edge.name || '')===(edge.name || ''));
+  const down=along(edge[end]),up=along(edge[start]);
+  if (down.length!==1 || up.length!==1) return null;
+  const D=down[0].edge,n=travelLanes(edge),nd=travelLanes(D),gain=n-travelLanes(up[0].edge);
+  const t=D.oneway<0?D.turns?.backward ?? D.turns?.forward:D.turns?.forward;
+  if (gain<1 || t?.length!==nd) return null;
+  let left=0,right=0;
+  while (left<nd && ONLY(t[left]) && !t[left].some(v=>/right/.test(v))) left++;
+  while (right<nd && ONLY(t[nd-1-right]) && !t[nd-1-right].some(v=>/left|reverse/.test(v))) right++;
+  const added=Math.max(0,nd-n),side=k=>Math.min(gain,Math.max(0,k-added));
+  const out={left:side(left),right:side(right)};
+  return out.left || out.right?out:null;
+}
+
 /** [{group, off, color, style, shared}] as sections.js layoutOf. */
 export function specLines(edge) {
   const spec=edge.laneSpec,out=[],line=(group,off,color,style,shared=style==='solid')=>out.push({group,off,color,style,shared});
@@ -18,7 +41,13 @@ export function specLines(edge) {
     const mine=spec.filter(l=>l.kind==='lane' && l.dir===dir),list=edge.turns?.[key];
     if (list?.length===mine.length) (dir>0?mine:mine.toReversed()).forEach((l,k)=>turnOf.set(l,list[k]));
   }
-  const only=l=>{const t=turnOf.get(l);return t && t.length && t.every(v=>/left|right|reverse/.test(v)) && !t.some(v=>/through|none/.test(v));};
+  // A bay that begins on this piece (bayStart): its lanes are turn-only here too, so the line beside them is solid (MUTCD 3B: turn bays).
+  const bay=bayStart(edge);
+  if (bay) {
+    const mine=spec.filter(l=>l.kind==='lane' && l.dir===(edge.oneway<0?-1:1)),order=edge.oneway<0?mine.toReversed():mine;
+    order.forEach((l,k)=>{if (!turnOf.has(l) && (k<bay.left || k>=order.length-bay.right)) turnOf.set(l,[k<bay.left?'left':'right']);});
+  }
+  const only=l=>ONLY(turnOf.get(l));
   for (let i=1;i<spec.length;i++) {
     const a=spec[i-1],b=spec[i],at=a.to;
     if (a.kind==='lane' && b.kind==='lane') {

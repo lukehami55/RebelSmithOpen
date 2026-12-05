@@ -128,28 +128,44 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       (a.dir[0]*(mid.x-c.node.x)+a.dir[1]*(mid.z-c.node.z))/(Math.hypot(mid.x-c.node.x,mid.z-c.node.z) || 1)>.6))) continue;
     loose.push({path,l,mid});
   }
+  const painted=edge=>!(isMinor(edge) && !edge.roundApproach || edge.bridge && !structures?.has(edge) || edge.unpaved || !overlaps(edge.box,bounds,edge.half+2));
+  const armOf=(edge,node,end)=>controls.get(node.key)?.arms.find(a=>a.edge===edge && a.end===end);
+  // Where each arm's crosswalk lies (metres from the junction along the arm, the survey's crossing where mapped), first for every street:
+  // a crosswalk an arm paints past its own short piece lies on the next piece of the street too.
+  const crossingsOf=new Map(),across=[];
   for (const edge of network.edges) {
-    if (isMinor(edge) && !edge.roundApproach || edge.bridge && !structures?.has(edge) || edge.unpaved || !overlaps(edge.box,bounds,edge.half+2)) continue;
-    // Stretches of the street clear of those crosswalks (a crosswalk runs up to 3 m one side of its line, 4.4 m wide at most).
-    const cuts=loose.map(({mid})=>{const q=project(edge.points,mid.x,mid.z);return q && q.distance<edge.half+1.5 && Math.abs(q.dx*mid.dx+q.dz*mid.dz)<.6?[q.s-4.4,q.s+4.4]:null;}).filter(Boolean).sort((a,b)=>a[0]-b[0]);
-    const clear=(a,b)=>{const out=[];let at=a;for (const [c0,c1] of cuts) {if (c1<=at || c0>=b) continue;if (c0>at) out.push([at,c0]);at=Math.max(at,c1);}if (at<b) out.push([at,b]);return out;};
-    paint.covered=edge.oneway?neighbours(edge,network.edges):null;
-    paint.over=surfaceOf(edge,structures,field);
-    paint.off=edge.bridge?null:off;
-    const armAt=(node,end)=>controls.get(node.key)?.arms.find(a=>a.edge===edge && a.end===end);
-    const A=armAt(edge.a,'a'),B=armAt(edge.b,'b');
-    if ((A?.inner || B?.inner) && ![edge.a,edge.b].some(n=>n.edges.some(q=>q.edge.roundabout))) continue;
-    // Where each arm's crosswalk lies (metres from the junction along the arm, the survey's crossing where mapped): every line, band and bar
-    // of the street stops short of it, so no paint runs into crosswalk paint.
+    if (!painted(edge)) continue;
     const crossings=new Map();
-    for (const [arm,points] of [[A,edge.points],[B,edge.points.toReversed()]]) {
+    for (const [arm,points] of [[armOf(edge,edge.a,'a'),edge.points],[armOf(edge,edge.b,'b'),edge.points.toReversed()]]) {
       if (!arm?.crosswalk) continue;
       const at=d=>pointAt(points,d),mapped=nearestCrossing(vectors,at(arm.trim+2.5),Math.min(11,edge.half+4));
       let s0=arm.trim+1.1;
       if (mapped) {const q=project(points,...mapped.point);if (q.distance<edge.half && q.s>1) s0=Math.max(0,q.s-1.375);}
       const look=mapped?.tags?.['crossing:markings']!=='no'?readCrossing(imagery,at(s0),edge.half,mapped?.tags ?? edge.streetTags):null;
-      crossings.set(arm,{s0,look,far:s0+(look?.width ?? 2.75)});
+      const c={s0,look,far:s0+(look?.width ?? 2.75)};
+      crossings.set(arm,c);
+      if (look) {const m=at((c.s0+c.far)/2);across.push({edge,x:m.x,z:m.z,dx:m.dx,dz:m.dz,half:(c.far-c.s0)/2});}
     }
+    crossingsOf.set(edge,crossings);
+  }
+  for (const edge of network.edges) {
+    if (!painted(edge)) continue;
+    // Stretches of the street clear of those crosswalks (a crosswalk runs up to 3 m one side of its line, 4.4 m wide at most), and of the
+    // crosswalks other pieces paint across this one's line.
+    const cuts=loose.map(({mid})=>{const q=project(edge.points,mid.x,mid.z);return q && q.distance<edge.half+1.5 && Math.abs(q.dx*mid.dx+q.dz*mid.dz)<.6?[q.s-4.4,q.s+4.4]:null;})
+      .concat(across.map(c=>{
+        if (c.edge===edge || c.x<edge.box[0]-edge.half-6 || c.x>edge.box[2]+edge.half+6 || c.z<edge.box[1]-edge.half-6 || c.z>edge.box[3]+edge.half+6) return null;
+        const q=project(edge.points,c.x,c.z);
+        return q && q.distance<edge.half+1 && Math.abs(q.dx*c.dx+q.dz*c.dz)>.8?[q.s-c.half-1.2,q.s+c.half+1.2]:null;
+      })).filter(Boolean).sort((a,b)=>a[0]-b[0]);
+    const clear=(a,b)=>{const out=[];let at=a;for (const [c0,c1] of cuts) {if (c1<=at || c0>=b) continue;if (c0>at) out.push([at,c0]);at=Math.max(at,c1);}if (at<b) out.push([at,b]);return out;};
+    paint.covered=edge.oneway?neighbours(edge,network.edges):null;
+    paint.over=surfaceOf(edge,structures,field);
+    paint.off=edge.bridge?null:off;
+    const A=armOf(edge,edge.a,'a'),B=armOf(edge,edge.b,'b');
+    if ((A?.inner || B?.inner) && ![edge.a,edge.b].some(n=>n.edges.some(q=>q.edge.roundabout))) continue;
+    // Every line, band and bar of the street stops short of its arms' crosswalks, so no paint runs into crosswalk paint.
+    const crossings=crossingsOf.get(edge);
     const inset=arm=>!arm?0:Math.max(arm.trim+(arm.crosswalk?5.2:arm.control==='none'?.4:1.9),(crossings.get(arm)?.far ?? -9)+1.2);
     for (const [a,b] of clear(A?inset(A):0,edge.length-(B?inset(B):0))) paintBands(paint,edge,a,b);
     if (edge.roundabout) continue;

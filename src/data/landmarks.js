@@ -3,7 +3,7 @@ import {playgroundEquipment} from './playground-plan.js';
 
 const surfaces = new Set(['playground','beach','plaza','track']);
 const decks = new Set(['pier','dock','boardwalk','footbridge']);
-const barriers = new Set(['fence','retaining_wall','wall','guard_rail','seawall','breakwater']);
+const barriers = new Set(['fence','retaining_wall','wall','guard_rail','jersey_barrier','cable_barrier','seawall','breakwater']);
 const fixtures = new Set(['street_lamp','bench','fire_hydrant','water_tower','bollard','bus_shelter',
   'power_pole','waste_basket','drinking_water','fountain','bicycle_parking','bus_stop','stop','traffic_signals','floodlight']);
 // Tall things with a kit of their own (gen/landmarks).

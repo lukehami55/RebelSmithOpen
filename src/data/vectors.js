@@ -167,6 +167,8 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   // Fences are drawn panel by panel, so every tile a fence crosses must know it.
   const wide=discoverLandmarks(layers[2],[],grow(SITE_REACH),origin).features;
   out.barriers=wide.filter(f=>f.kind==='fence' && f.points);
+  // Road barriers mapped as lines: evidence for a freeway's median barrier (gen/roads/medians.js).
+  out.guards=wide.filter(f=>/^(guard_rail|jersey_barrier|cable_barrier)$/.test(f.kind) && f.points).map(f=>({kind:f.kind,points:f.points,box:f.box ?? extent(f.points)}));
   out.floodlights=wide.filter(f=>f.kind==='floodlight' && f.point).map(f=>f.point);
   out.pylons=wide.filter(f=>f.point && f.kind==='transmission_tower');
   out.busStops=wide.filter(f=>f.point && /^(bus_stop|bus_shelter)$/.test(f.kind));

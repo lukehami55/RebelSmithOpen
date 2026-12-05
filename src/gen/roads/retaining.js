@@ -10,6 +10,11 @@ import {layoutOf} from './sections.js';
 import {sidesAt} from './gores.js';
 
 const HOLD=12,STEP=3,RISE=1.8,LOW=.5,GAP=16,PARAPET=.9,THICK=.4,FADE=6,END=3,LEAST=4,CLEAR=.6,BEYOND=24;
+const within=(p,x,z)=>{
+  let c=false;
+  for (const ring of [p.outer,...(p.holes ?? [])]) for (let i=0,j=ring.length-1;i<ring.length;j=i++) {const [ax,az]=ring[j],[bx,bz]=ring[i];if ((az>z)!==(bz>z) && x<(bx-ax)*(z-az)/(bz-az)+ax) c=!c;}
+  return c;
+};
 const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 
 /** The lower road's outer edge on one side, at s: pavement or the outermost paint, whichever is further out. */
@@ -24,7 +29,7 @@ function edgeOf(a,s,side) {
 /** [{line:[{x,z,s,nx,nz (toward the high side),low,high,yLow,yHigh,taper}], box, length}] */
 export function planWalls(tile,network) {
   const height=tile.rawHeight,edges=network.edges.filter(e=>!e.bridge && !e.tunnel && e.points?.length>1 && e.half>=2 && !e.foot && e.service!=='driveway' && e.service!=='parking_aisle');
-  const runs=[];
+  const runs=[],lots=tile.vectors?.parking ?? [];
   for (const a of edges) {
     if (!overlaps(a.box,tile.padded,24)) continue;
     const others=edges.filter(b=>b!==a && overlaps(b.box,a.box,GAP+a.half+b.half));
@@ -47,12 +52,17 @@ export function planWalls(tile,network) {
       if (!hit) {flush();continue;}
       const side=Math.sign((hit.q.x-p.x)*-p.dz+(hit.q.z-p.z)*p.dx) || 1,nx=-p.dz*side,nz=p.dx*side;
       // Clear of the lower road's pavement and paint, and room left before the upper road's.
-      const o=edgeOf(a,p.s,side)+CLEAR+THICK/2;
-      if (o+THICK/2+.3>hit.q.distance-hit.b.half) {flush();continue;}
+      // Where the two pavements as drawn pinch together the wall may come to .3 m off the lower edge, never onto it.
+      const edge=edgeOf(a,p.s,side),room=hit.q.distance-hit.b.half-THICK/2-.3,o=Math.max(edge+.3+THICK/2,Math.min(edge+CLEAR+THICK/2,room));
+      if (o>room+1e-6) {flush();continue;}
+      // Never on other paving: a lot or another road's pavement (its mesh is not cut along the wall, so the step would tear it).
+      const wx=p.x+nx*o,wz=p.z+nz*o,near=[wx-1,wz-1,wx+1,wz+1];
+      if (lots.some(l=>overlaps(l.box,near,0) && within(l,wx,wz)) || edges.some(c=>c!==a && c!==hit.b && overlaps(c.box,near,c.half+.5) && project(c.points,wx,wz).distance<c.half+.5)) {flush();continue;}
       // One wall while its line runs on unbroken, whichever road stands above it.
       const x=p.x+nx*o,z=p.z+nz*o,last=run?.list.at(-1);
       if (run && (run.side!==side || Math.hypot(last.x-x,last.z-z)>STEP*1.8)) flush();
       run??={side,list:[]};
+      // The upper ground is held at its level to a metre into the upper pavement, no further.
       // Strong: more rise than a 2:1 bank and a metre at its foot can take in the room there.
       run.list.push({x,z,nx,nz,low:o+a.half,high:Math.max(1,hit.q.distance-hit.b.half-o+1),yLow:hit.yLow,yHigh:hit.yHigh,strong:hit.rise>=RISE && hit.need>0});
     }
