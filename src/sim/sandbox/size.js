@@ -48,11 +48,13 @@ export const scaleOf=width=>width/START;
 // How each goes out and grows. grow: how fast its own size follows its power (a golf ball has the furthest to catch up);
 // climb, spin: the share of a shot's climb and backspin it keeps; hand: of the height it was let go at; reach: metres an
 // ordinary one carries, about.
+// Each goes out at the angle it was really thrown, struck or kicked, with its backspin; a thrown one leaves the hand lower,
+// because what is small enough to break stands low.
 const FORMS={
-  frisbee:{grow:1,climb:.45,spin:0,hand:.5,reach:30},
-  football:{grow:1,climb:.5,spin:0,hand:.7,reach:30},
-  soccer:{grow:1.02,climb:.5,spin:0,hand:1,reach:38},
-  golf:{grow:1.36,climb:.5,spin:.3,hand:1,reach:90},
+  frisbee:{grow:1,climb:1,spin:0,hand:.5,reach:32},
+  football:{grow:1,climb:1,spin:0,hand:.7,reach:40},
+  soccer:{grow:1.02,climb:1,spin:0,hand:1,reach:45},
+  golf:{grow:1.36,climb:1,spin:1,hand:1,reach:120},
 };
 export const formOf=id=>FORMS[id] ?? FORMS.frisbee;
 /** Size of the body against an ordinary one of its kind. */

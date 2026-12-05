@@ -79,7 +79,7 @@ the next thing; the rest stops or turns it. The text says disc; golf ball, footb
   A bigger disc is thrown faster and needs more air, so that it flies the same line at its own scale.
 - **Slow motion.** A grown one is in slow motion from the hand until it stops: steady, slower the larger it is (0.65 of real time for a modest one down to 0.3).
   Where the ground ahead is not made yet it slows further for a while, and then eases back only to that steady pace, never to real time.
-- **Flight.** The tracker's shot as everywhere else, released at half height with 45% of its climb, because small things stand low. The balls keep a part of their climb and backspin in the same way. No steering. Near misses of what can be
+- **Flight.** The tracker's shot at the angle and speed it was thrown, struck or kicked, with a golf ball's usual backspin, at the projectile's scale. A frisbee leaves the hand at half its height and a football at 70%, because what is small enough to break stands low. No steering. Near misses of what can be
   broken are hits; what cannot be broken is met exactly.
 - **Where it starts.** The nearest open ground to the pin from which small things stand within a throw, facing a line of them. After each throw it faces the best line again,
   rather ahead than behind; left and right turn it.

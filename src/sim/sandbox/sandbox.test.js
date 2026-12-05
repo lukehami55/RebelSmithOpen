@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {PROJECTILES} from '../projectiles.js';
 import {createBall,ordinaryBackspin} from '../ball.js';
 import {groundOf} from '../projectiles.js';
-import {MOST,START,brushSize,buildingSize,carSize,gainOf,grown,keptOf,limitOf,pieceSize,plantSize,releaseOf,shape,stoneSize,treeSize,widthText} from './size.js';
+import {MOST,START,brushSize,buildingSize,carSize,formOf,gainOf,grown,keptOf,limitOf,pieceSize,plantSize,releaseOf,shape,stoneSize,treeSize,widthText} from './size.js';
 import {bestHeading} from './heading.js';
 import {cellOf,stoneWidth} from './scatter.js';
 
@@ -54,7 +54,7 @@ function fly(p,width) {
   const [forward,up]=SHOTS[p.id];
   b.place(0,d.radius+(p.ground?0:releaseOf(width,p.release-p.radius,p.id)),0);
   b.launch({vx:0,vy:up*d.pace,vz:forward*d.pace},3);
-  if (p.spin) b.state.spin=ordinaryBackspin(Math.hypot(forward,up),up)*.3*d.pace/d.grown;
+  if (p.spin) b.state.spin=ordinaryBackspin(Math.hypot(forward,up),up)*formOf(p.id).spin*d.pace/d.grown;
   let top=0,carry=0,t=0;
   for (let k=0;k<60*400 && b.moving;k++) {b.update(d.warp/60);t+=1/60;top=Math.max(top,b.state.y-d.radius);if (!carry && b.state.mode!=='air') carry=b.state.z;}
   assert.ok(!b.moving,p.id+' comes to rest');
