@@ -12,11 +12,12 @@ import {TARGET,targetHit} from './rules.js';
 import {createLink} from './link.js';
 import {createSetup} from './setup.js';
 import {createHud} from './hud.js';
+import {clicking,createCharge} from './charge.js';
 
 const params=new URLSearchParams(location.search),ball=projectileFrom(params.get('projectile')),settings=loadSettings(params),tier=TIERS[settings.quality];
 const canvas=document.getElementById('scene');
 document.title=`${ball.name} | RebelSmith Simulator`;
-// Played by "Test shot" where there is no launcher.
+// Charged and let go by hand with ?click (a computer without the launcher's camera).
 const SAMPLES={
   golf:{type:'shot',x:.53,y:-.025,speed:62,motion:[.2,7,61.6],depth:3.35,height:.11,contactX:.2},
   frisbee:{type:'shot',x:.5,y:.45,speed:16,motion:[0,2.2,15.85],depth:3.35,height:1.5,contactX:0},
@@ -29,9 +30,9 @@ let state='setup',paused=false,stage=null,arena=null,play=null,ballView=null,tar
 let shots=0,yaw=0,aside=0,start=null,next=null,flown=null,hit=false,since=0,last=0,solidBy=0,reach=0;
 const target={x:0,y:0,z:0,...TARGET},tee={x:0,z:0};
 
-const link=createLink(receive);
+const link=createLink(receive),CLICK=clicking(params);
 const hud=createHud({ball,onAim:aimBy,onMenu:pause,onResume:resume,onRestart:newRound,onSetup:toSetup,
-  onTest:!link.hosted || params.has('test')?()=>receive(SAMPLES[ball.id]):null,onQuiet() {if (state==='ready') ready();}});
+  charge:CLICK?createCharge({sample:SAMPLES[ball.id],word:ball.ground?'shoot':'throw',onShot:receive}):null,onQuiet() {if (state==='ready') ready();}});
 const setup=createSetup({ball,onPlay:open});
 
 /** Shots are wanted whenever a round is being played, on screen and not paused. */
@@ -105,7 +106,7 @@ function face(glide) {
   become('ready');
   ready();
 }
-function ready() {hud.keys(true);hud.say(shots?'Ready for your next shot':'Ready. Take your shot',0,'ready');}
+function ready() {hud.keys(true);hud.say(shots?'Ready for your next shot':CLICK?`Hold the button or Space, let go to ${ball.ground?'shoot':'throw'}. Drag up for higher`:'Ready. Take your shot',0,'ready');}
 /** A way round what stands between the ball and the target. Right on screen is a smaller yaw. */
 function aimBy(way) {
   if (state!=='ready' || paused || follow.blending) return;

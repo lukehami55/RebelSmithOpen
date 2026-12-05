@@ -91,6 +91,10 @@ h1.small{font-size:clamp(1.9rem,3vw,2.7rem);line-height:1}
 .key.wide{padding:0 1.1em;text-transform:uppercase}
 .key:hover:not(:disabled){background:var(--gunmetal)}
 .key:disabled{opacity:.4;cursor:default}
+.key.charge{position:relative;overflow:hidden;min-width:9.5em;display:inline-flex;align-items:center;justify-content:center;gap:.4em;user-select:none}
+.key.charge .charge-fill{position:absolute;inset:0;transform-origin:left;transform:scaleX(0);background:var(--neon);opacity:.55;pointer-events:none}
+.key.charge span,.key.charge small{position:relative}.key.charge small{font-size:.55em;text-transform:none;opacity:.85}
+.key.charge.held{background:var(--gunmetal)}
 .attribution{position:fixed;left:.6rem;bottom:.35rem;z-index:5;font-size:.68rem;color:rgb(255 255 255 / .62);text-shadow:0 1px 2px rgb(0 0 0 / .6);pointer-events:none}
 @media (max-width:1200px){.say{top:calc(var(--u)*150)}}
 @media (max-width:900px){.sheet.setup{grid-template-columns:1fr;grid-template-rows:auto minmax(15rem,1fr)}.sheet-main{border-right:0}.stats{top:auto;bottom:calc(var(--u)*34 + 4rem)}}

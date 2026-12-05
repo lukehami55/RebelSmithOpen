@@ -1,16 +1,16 @@
 // The little there is to read: what to do next, what the last throw did, and the few things to press.
 import {brand,el} from '../dom.js';
 
-export function createHud({onAim,onAimEnd,onMenu,onResume,onRestart,onSetup,onTest=null,word='throw'}) {
+/** charge: the hold-to-throw button of ?click (charge.js), or null. */
+export function createHud({onAim,onAimEnd,onMenu,onResume,onRestart,onSetup,charge=null}) {
   const say=el('p',{className:'say',role:'status'});
   const left=el('button',{type:'button',className:'key','aria-label':'Aim left',textContent:'‹'}),right=el('button',{type:'button',className:'key','aria-label':'Aim right',textContent:'›'}),menu=el('button',{type:'button',className:'key wide',textContent:'Menu',onclick:onMenu});
-  const test=onTest?el('button',{type:'button',className:'key wide',textContent:`Test ${word}`,title:`A ${word} without a camera`,onclick:onTest}):null;
   for (const [node,way] of [[left,-1],[right,1]]) {
     node.addEventListener('pointerdown',()=>onAim(way));
     for (const e of ['pointerup','pointerleave','pointercancel']) node.addEventListener(e,onAimEnd);
     node.addEventListener('click',event=>{if (event.detail===0) {onAim(way);setTimeout(onAimEnd,90);}}); // from the keyboard
   }
-  const root=el('div',{className:'hud',hidden:true},say,el('div',{className:'keys'},test,left,right,menu));
+  const root=el('div',{className:'hud',hidden:true},say,el('div',{className:'keys'},charge?.node,left,right,menu));
 
   const meter=el('i'),count=el('b',{textContent:'0'}),note=el('p',{className:'status'}),title=el('h1',{className:'small'});
   const loading=el('section',{className:'sheet over',hidden:true},el('div',{className:'card'},brand(),el('p',{className:'kicker',textContent:'Building'}),title,el('div',{className:'percent'},count,el('small',{textContent:'%'})),
@@ -25,7 +25,7 @@ export function createHud({onAim,onAimEnd,onMenu,onResume,onRestart,onSetup,onTe
   return {
     play(on) {root.hidden=!on;},
     say(text,tone='') {if (say.textContent!==text) say.textContent=text;say.className=`say ${tone}`;},
-    keys(on) {for (const k of [left,right,test]) if (k) k.disabled=!on;},
+    keys(on) {for (const k of [left,right]) k.disabled=!on;charge?.enable(on);},
     loading(place) {shown=0;loading.hidden=false;title.textContent=place;count.textContent='0';meter.style.transform='scaleX(0)';note.textContent='';},
     progress(p) {
       shown=Math.max(shown,Math.min(1,p.fraction));
