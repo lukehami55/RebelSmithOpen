@@ -1,4 +1,5 @@
 // Words and arrows painted on pavement, built of convex strokes. Letters stand on a 4 x 6 grid.
+import {laneArrow} from '../../roads/symbols.js';
 const G={A:'0006 0626 2620 0323',B:'0006 0016 1615 1323 0313 2321 2110 1625 2523',C:'2606 0600 0020',D:'0006 0616 1624 2422 2210 1000',E:'2606 0600 0020 0313',F:'0006 0626 0313',G:'2606 0600 0020 2023 2313',
   H:'0006 2026 0323',I:'1016',K:'0006 0326 0320',L:'0600 0020',M:'0006 0613 1326 2620',N:'0006 0620 2026',O:'0006 0626 2620 2000',P:'0006 0626 2623 2303',R:'0006 0626 2623 2303 1320',
   S:'2606 0603 0323 2320 2000',T:'0626 1610',U:'0600 0020 2026',V:'0610 1026',W:'0600 0013 1320 2026',X:'0026 0620',Y:'0613 1326 1310'};
@@ -29,6 +30,8 @@ export function paintWords(paint,{x,z,dx,dz,lines,size=1.2},color) {
 
 const bar=(f0,f1,r0,r1)=>[[f0,r0],[f1,r0],[f1,r1],[f0,r1]];
 export function paintArrow(paint,{x,z,dx,dz,turns='s'},color) {
+  // One outline (roads/symbols.js), centred where the parts were: no part painted over another.
+  if (paint.shape) {const sym=laneArrow(turns,'standard'),L=sym.box[2];paint.shape([x-dx*L*.5,z-dz*L*.5],dx,dz,sym,color);return;}
   const part=s=>paint.polygon([x,z],dx,dz,s,color);
   part(bar(-1.3,turns.includes('s')?.5:.45,-.07,.07));
   if (turns.includes('s')) part([[.4,-.34],[1.35,0],[.4,.34]]);

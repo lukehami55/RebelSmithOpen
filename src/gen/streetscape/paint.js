@@ -1,12 +1,15 @@
 import {pointAt} from '../../core/line.js';
-import {paintWords,paintArrow} from '../ground/lots/lettering.js';
+import {paintWords} from '../ground/lots/lettering.js';
 import {laneOffsets} from '../roads/offsets.js';
 import {layoutOf} from '../roads/sections.js';
+import {bikeSymbolShape,chevronShape,laneArrow} from '../roads/symbols.js';
 
 const WHITE=[.86,.86,.83],GREEN=[.125,.41,.225],RED=[.50,.13,.09];
 const rect=(a,b,l,r)=>[[a,l],[b,l],[b,r],[a,r]];
 
 export function bikeSymbol(paint,p) {
+  // One outline, laid once (roads/symbols.js); paint that cannot lay shapes gets the parts.
+  if (paint.shape) {paint.shape([p.x,p.z],p.dx,p.dz,bikeSymbolShape(),WHITE);return;}
   const part=s=>paint.polygon([p.x,p.z],p.dx,p.dz,s,WHITE);
   for (const r of [-.32,.32]) for (let i=0;i<10;i++) {
     const a=i*Math.PI/5,b=(i+1)*Math.PI/5;
@@ -39,10 +42,8 @@ export function paintBands(paint,e,a,b) {
       if (kind==='bus') paintWords(paint,{...p,lines:['BUS'],size:.85},WHITE);
       else {
         bikeSymbol(paint,p);
-        if (kind==='sharrow') for (const f of [.9,1.45]) {
-          for (const s of [-1,1]) paint.polygon([p.x,p.z],p.dx,p.dz,[[f,s*.5],[f+.38,0],[f+.38,-s*.13],[f-.12,s*.45]],WHITE);
-        }
-        else paintArrow(paint,{...p,x:p.x+p.dx*2.2,z:p.z+p.dz*2.2},WHITE);
+        if (kind==='sharrow') paint.shape([p.x,p.z],p.dx,p.dz,chevronShape(),WHITE);
+        else paint.shape([p.x+p.dx*1.2,p.z+p.dz*1.2],p.dx,p.dz,laneArrow('s','bike'),WHITE);
       }
     }
   }

@@ -9,6 +9,7 @@ import {readCrossing} from '../streetscape/read-crossing.js';
 import {paintBands,crosswalk,yieldTeeth} from '../streetscape/paint.js';
 import {laneOffsets} from './lanes.js';
 import {surfaceOf} from './joints.js';
+import {ARROW_SIZE,arrowSize,laneArrow} from './symbols.js';
 import {paintLines} from './sections.js';
 
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11];
@@ -51,6 +52,15 @@ export class Paint {
     const period=on+off,count=Math.max(1,Math.floor((end-s0+off)/period)),start=s0+(end-s0-(count*period-off))/2;
     for (let k=0;k<count;k++) this.ribbon(points,offset,width,color,start+k*period,start+k*period+on,false);
   }
+  /** A prepared symbol (roads/symbols.js: one outline, triangulated) in a local frame: forward f, right r. Each triangle is laid once. */
+  shape(origin,dx,dz,sym,color) {
+    if (!this.inside(origin[0],origin[1]) || this.off?.(origin[0],origin[1])) return;
+    const v=sym.points.map(([f,r])=>this.vertex(origin[0]+dx*f-dz*r,origin[1]+dz*f+dx*r,color)),t=sym.triangles,P=sym.points;
+    for (let i=0;i<t.length;i+=3) {
+      const a=P[t[i]],b=P[t[i+1]],c=P[t[i+2]],cross=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+      if (cross<0) this.index.push(v[t[i]],v[t[i+1]],v[t[i+2]]);else this.index.push(v[t[i]],v[t[i+2]],v[t[i+1]]);
+    }
+  }
   /** Convex polygon in a local frame: forward f, right r. */
   polygon(origin,dx,dz,shape,color) {
     if (!this.inside(origin[0],origin[1]) || this.off?.(origin[0],origin[1])) return;
@@ -70,26 +80,22 @@ export class Paint {
   }
 }
 
-// Arrow outlines: forward is travel direction. Stem plus head, built of convex parts.
-const stem=(f0,f1,w=.14,r=0)=>[[f0,r-w/2],[f1,r-w/2],[f1,r+w/2],[f0,r+w/2]];
-function arrow(paint,origin,dx,dz,turns) {
-  const part=shape=>paint.polygon(origin,dx,dz,shape,WHITE);
-  part(stem(-1.5,turns.includes('s')?.6:.55));
-  if (turns.includes('s')) part([[.5,-.4],[1.6,0],[.5,.4]]);
-  for (const [k,side] of [['l',-1],['r',1]]) if (turns.includes(k)) {
-    part([[.15,0],[.55,0],[.75,side*.45],[.5,side*.5]]);
-    part([[.95,side*.42],[.2,side*.5],[.52,side*1.05]]);
-  }
+// Lane-use arrows (roads/symbols.js, MUTCD proportions): `origin` is the middle of the lane at the arrow's tail; forward is travel.
+function arrow(paint,origin,dx,dz,turns,size='standard') {
+  paint.shape(origin,dx,dz,laneArrow(turns,size),WHITE);
 }
+/** Length of a lane-use arrow. */
+const arrowLength=(turns,size)=>{const s=ARROW_SIZE[size],t=turns.includes('s'),k=/[lr]/.test(turns);return t && k?s.both:t?s.through:s.turn;};
 
 function edgeLines(paint,edge,s0,s1) {
   paintLines(paint,edge,s0,s1);
   if (!edge.centre || edge.oneway) return;
   // Arrows facing both ways in a shared turn lane.
   const end=Math.min(s1,edge.length);
+  const size=arrowSize(edge),L=arrowLength('l',size);
   for (let d=s0+46;d<end-46;d+=92) for (const sign of [1,-1]) {
-    const p=pointAt(edge.points,d+sign*3.4);
-    arrow(paint,[p.x,p.z],p.dx*sign,p.dz*sign,'l');
+    const p=pointAt(edge.points,d+sign*3.4-sign*L/2);
+    arrow(paint,[p.x,p.z],p.dx*sign,p.dz*sign,'l',size);
   }
 }
 
@@ -103,7 +109,7 @@ function nearestCrossing(vectors,p,radius) {
   return best;
 }
 
-const ARROW={left:'l',sharp_left:'l',slight_left:'l',through:'s',right:'r',sharp_right:'r',slight_right:'r'};
+const ARROW={left:'l',sharp_left:'l',slight_left:'l',through:'s',right:'r',sharp_right:'r',slight_right:'r',reverse:'u'};
 /** Arrows of the lanes entering a node at `arm`, as the survey gives them ('l','s','r' and their mixes), or null. */
 function surveyedArrows(edge,arm,count) {
   const list=edge.turns?.[arm.end==='b'?'forward':'backward'];
@@ -111,6 +117,25 @@ function surveyedArrows(edge,arm,count) {
   const out=list.map(t=>{const k=[...new Set(t.map(w=>ARROW[w]).filter(Boolean))].sort((a,b)=>'lsr'.indexOf(a)-'lsr'.indexOf(b)).join('');return k || null;});
   // Every lane straight on says nothing worth painting.
   return out.some(k=>k && k!=='s')?out:null;
+}
+
+/**
+ * Where a bay's arrows stand (metres from the junction to each arrow's tip): one about 6 m back from the stop line or crosswalk, one
+ * where the bay reaches its full width (past the taper where the street gains the lane on this piece), more between on a long bay,
+ * every 30-60 m with the speed. Never inside the taper, never two closer than an arrow and 12 m.
+ */
+export function arrowStations(edge,arm,stop,L,bay) {
+  const v=edge.facts?.speed ?? edge.facts?.hpms?.speed ?? (edge.rank>=6?20:13),first=stop+6;
+  const node=arm.end==='a'?edge.b:edge.a,upstream=node?.edges?.find(q=>q.edge!==edge && q.edge.oneway===edge.oneway && (q.edge.name || '')===(edge.name || ''))?.edge;
+  const count=e=>(e.lanes?.[0] ?? 0)+(e.lanes?.[1] ?? 0),opens=bay && upstream && count(upstream)<count(edge);
+  // A way the survey tags with turn lanes may run far back from the junction: a bay's arrows stay within its likely storage (6 s of travel).
+  const taper=opens?Math.max(15,Math.min(30,v*1.1)):0,full=Math.min(edge.length-taper-2-L,first+Math.max(45,v*6));
+  if (full<first) return edge.length-2-L>=first?[first]:[];
+  const out=[first],spacing=Math.max(30,Math.min(60,v*2.2)),room=full-first;
+  if (room<L+12) return out;
+  const n=Math.max(1,Math.round(room/spacing));
+  for (let k=1;k<=n;k++) out.push(first+room*k/n);
+  return out;
 }
 
 export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures=null,imagery=null) {
@@ -190,22 +215,20 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
         const lo=Math.min(...entering)-width/2,hi=Math.max(...entering)+width/2+(edge.centre && arm.control==='signal'?edge.centre*.8:0);
         paint.polygon([p.x,p.z],p.dx,p.dz,[[0,lo],[.5,lo],[.5,hi],[0,hi]],WHITE);
       }
+      const size=arrowSize(edge),stop=cross?.look || arm.control==='signal' || arm.control==='stop'?bar:arm.trim+1;
+      // Where a lane's middle lies at a station (d from the junction): its offset, moved out with the entry flare of a two-way street.
+      const middle=(r,d)=>edge.oneway || !edge.flareA && !edge.flareB?r:r+Math.sign(r)*flareAt(edge,away?d:edge.length-d);
+      const lay=(r,d,turns)=>{
+        const L=arrowLength(turns,size),tail=d+L,p=at(tail),o=middle(r,d+L/2),x=p.x-p.dz*o,z=p.z+p.dx*o,sym=laneArrow(turns,size);
+        // The whole arrow on the street's own pavement, tail to tip and side to side.
+        if (!edge.bridge && [[0,0],[L*.5,sym.box[1]],[L*.5,sym.box[3]],[L,0]].some(([f,q])=>surfaceAt(x-p.dx*f+p.dz*q,z-p.dz*f-p.dx*q)!=='road')) return;
+        arrow(paint,[x,z],-p.dx,-p.dz,turns,size);
+      };
       // The shared lane becomes a left-turn bay at a signal.
-      if (edge.centre && arm.control==='signal' && edge.length>arm.trim+45) for (const d of [10,24]) {
-        const p=at(arm.trim+d);
-        arrow(paint,[p.x,p.z],-p.dx,-p.dz,'l');
-      }
+      if (edge.centre && arm.control==='signal' && edge.length>arm.trim+45) for (const d of arrowStations(edge,arm,stop,arrowLength('l',size),false)) lay(0,d,'l');
       // Surveyed turn lanes (OSM turn:lanes, at the end of the mapped way) paint what each lane may do.
       const told=surveyedArrows(edge,arm,entering.length);
-      if (told && edge.length>arm.trim+30) {
-        for (const d of edge.length>arm.trim+60?[12,30]:[12]) entering.forEach((r,i)=>{
-          if (!told[i]) return;
-          const p=at(arm.trim+d),x=p.x-p.dz*r,z=p.z+p.dx*r;
-          // The whole arrow on the street's own pavement, tail to tip.
-          if (!edge.bridge && [-1.6,0,1.7].some(k=>surfaceAt(x-p.dx*k,z-p.dz*k)!=='road')) return;
-          arrow(paint,[x,z],-p.dx,-p.dz,told[i]);
-        });
-      }
+      if (told) for (const d of arrowStations(edge,arm,stop,Math.max(...told.filter(Boolean).map(t=>arrowLength(t,size))),true)) entering.forEach((r,i)=>{if (told[i]) lay(r,d,told[i]);});
       // No surveyed turn lanes: no arrows (what a lane may do is not guessed; a shared centre lane's bay is painted above).
     }
   }

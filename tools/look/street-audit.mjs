@@ -24,6 +24,8 @@ const mode = arg('capture');
 const choose = arg('sites', '').split(',').filter(Boolean);
 const sites = choose.length ? choose.map(id => allSites.find(site => site.id === id)) : allSites;
 const probeSites = arg('probe-sites', '').split(',').filter(Boolean);
+const oldSites = arg('old-sites', '').split(',').filter(Boolean);
+const scanMinTiles = Number(arg('scan-min-tiles', 0));
 const gameTimeout = Number(arg('settle', 130)) * 1000;
 const frameWait = Number(arg('frame-wait', 1200));
 const expectedBundle = arg('expect-bundle');
@@ -346,9 +348,41 @@ async function captureGame(context, site, out, base, suffix = '') {
         garageProbe.push({label, ...probe});
       }
     }
+    const streetScan = [];
+    if (probe && scene?.localTile && flag('street-scan')) {
+      if (scanMinTiles) {
+        await page.waitForFunction(count => window.rebel.world.tiles.size >= count, scanMinTiles,
+          {timeout: gameTimeout, polling: 600}).catch(() => {});
+      }
+      const [lat, lon] = offset(camera.lat, camera.lon, camera.heading, 45);
+      const views = [
+        {label: 'junction', camera: {...camera, lat, lon, height: 87, pitch: -89}},
+        {label: 'forward', camera: {...camera, lat, lon}},
+      ];
+      for (const view of views) {
+        await position(page, view.camera);
+        await page.waitForTimeout(frameWait);
+        const diagnostic = await page.evaluate(() => {
+          const r = window.rebel;
+          const {x, z} = r.free;
+          const tile = r.world.tileAt(x, z);
+          const tiles = [...r.world.tiles.values()];
+          const edges = tiles.flatMap(entry => (entry.meta?.streets?.edges ?? [])
+            .filter(edge => Math.hypot(edge.mid[0] - x, edge.mid[1] - z) < 160)
+            .map(edge => ({...edge, tile: entry.key})));
+          const plannerFailures = tiles.filter(entry => entry.meta?.streets?.error)
+            .map(entry => ({key: entry.key, error: entry.meta.streets.error,
+              shown: Boolean(entry.shown), plannedEdges: (entry.meta.streets.edges ?? []).filter(edge => edge.planned).length}));
+          return {cameraTile: tile?.key, shown: Boolean(tile?.shown), tiles: tiles.length,
+            detailedTileKeys: tiles.filter(entry => entry.shown).map(entry => entry.key), edges, plannerFailures};
+        });
+        if (diagnostic.shown) await page.screenshot({path: siteImage(out, site, suffix + '-scan-' + view.label), timeout: 25000});
+        streetScan.push({...view, ...diagnostic});
+      }
+    }
     const reason = ok ? undefined : 'Game failed to reach a loaded street';
     await writeFile(siteMeta(out, site, suffix), json({ok, settled, reason, key: cameraKey(site), camera, realAligned: Boolean(real?.ok),
-      pose, frameWait, ...info, url, scene, seasonCycle, garageProbe, wasm: [...wasm],
+      pose, frameWait, ...info, url, scene, seasonCycle, garageProbe, streetScan, wasm: [...wasm],
       imageryErrors: [...imageryErrors], logs: [...logs].slice(0, 15)}));
     return ok ? (settled ? 'captured' : 'captured before settle') : reason;
   } catch (error) {
@@ -479,7 +513,8 @@ async function capture() {
       const result = mode === 'real' ? await captureReal(context, site) : await captureGame(context, site, out, base);
       console.log(site.id, result);
       const alt = run?.altMode ?? 'tags';
-      if (run?.tagMode && !flag('default-only')) console.log(site.id, 'NEW+' + alt, await captureGame(context, site, out, base, '-' + alt));
+      const captureAlt = alt === 'old' ? oldSites.includes(site.id) : !flag('default-only');
+      if (run?.tagMode && captureAlt) console.log(site.id, 'NEW+' + alt, await captureGame(context, site, out, base, '-' + alt));
     }
     if (surveyCache) console.log('Survey responses', {cached: surveyCache.hits, fetched: surveyCache.misses});
     if (survey) {
