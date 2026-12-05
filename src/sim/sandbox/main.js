@@ -2,6 +2,7 @@
 // once; the rest stops it. No target, no score, no end.
 //   simulator.html?mode=destruction[&projectile=frisbee|golf|football|soccer][&at=lat,lon][&quality=low|balanced|high]
 import '../sim.css';
+import {PerspectiveCamera} from 'three';
 import {loadSettings,TIERS} from '../../settings.js';
 import {tierOf} from '../../game/settings.js';
 import {PROJECTILES,groundOf,projectileFrom} from '../projectiles.js';
@@ -42,7 +43,10 @@ let resumed=null,state='setup',paused=false,stage=null,arena=null,play=null,dest
 let throws=0,yaw=0,turning=0,turned=0,next=null,since=0,last=0,solidBy=0,reach=0,slow=0,from=START,fromWidth=0,start=null,bumped=0,flightMs=0,breakMs=0,rehearsed=null,rehearsal=null;
 // Where this flight comes down, as foreseen at the throw: {x,z,t (its own seconds),r}; hold: how fast its clock runs while
 // the ground there is still being made; held: seconds it has been waiting.
-let fall=null,hold=1,held=0,seer=null,lastLaunch=null;
+// top: how fast its clock may run this throw. A grown one is in slow motion from the hand to where it lies, slower the larger it
+// is; ground not made yet may slow it further, and then it stays as slow as it settled to (never under KEEP) to the end.
+let fall=null,hold=1,held=0,seer=null,lastLaunch=null,top=1;
+const KEEP=.3,steady=()=>disc.warp<1.5?1:Math.max(KEEP,Math.min(1,.9/disc.warp**.8));
 // The way the ghost went, [its seconds, x, z], to tell when the disc itself has gone another way; and how often it was foreseen again.
 let course=[],along=0,again=0;
 const disc=shape({...base},base,START),tee={x:0,z:0},blasts=[],chain=[],log=[];
@@ -243,7 +247,7 @@ function foresee(anew=false,aim=false) {
   const g=ghost.state;
   seer={ghost,body,ground,x:g.x,z:g.z,t:g.time,landed:g.mode!=='air',anew,aim,n:0,ms:0,also:[],asked:new Set(),dx:Math.sin(yaw),dz:Math.cos(yaw),path:[]};
   mark(seer);
-  if (!anew && !aim) {fall=null;hold=1;held=0;}
+  if (!anew && !aim) {fall=null;held=0;hold=top=steady();}
 }
 /** A point of the ghost's way: [its seconds, x, z, y, height over the ground, way x, way z]; and what the eye sees from there. */
 function mark(sr) {
@@ -350,12 +354,23 @@ function trim(s) {
   if (keep.length!==(w.also ?? []).length) {w.also=keep;w.planned=0;if (seer) seer.also=seer.also.filter(a=>keep.includes(a));}
 }
 /** A grown one's flight, and its run while the eye goes faster than grass can be followed: the blades rest till it slows. */
-let resting=false;
+// While they rest, the ground the blades are read from walks a few metres a frame (to where it comes down, then to the eye), so
+// that they wake with all but the last step of it read: never the whole field in one frame.
+let resting=false,shadow=null;
+const SHADE=new PerspectiveCamera(),STRIDE=4;
 function restGrass() {
-  const s=play?.state;
-  if (!LOAD.has('grass') || !s || disc.warp<1.5 || state!=='moving') return resting=false;
+  const s=play?.state,eye=stage?.camera.position;
+  if (!s || !eye) return resting=false;
   const pace=Math.hypot(s.vx,s.vz)*disc.warp*hold;
-  return resting=s.mode==='air' && heightOf(s)>disc.width*6 || pace>(resting?25:40);
+  const want=LOAD.has('grass') && disc.warp>=1.5 && state==='moving' && (s.mode==='air' && heightOf(s)>disc.width*6 || pace>(resting?25:40));
+  if (!want && (!shadow || Math.hypot(eye.x-shadow.x,eye.z-shadow.z)<3)) {shadow=null;return resting=false;}
+  shadow ??= {x:eye.x,z:eye.z};
+  const goal=want && fall?fall:eye,dx=goal.x-shadow.x,dz=goal.z-shadow.z,k=Math.min(1,STRIDE/(Math.hypot(dx,dz) || 1));
+  shadow.x+=dx*k;shadow.z+=dz*k;
+  SHADE.position.set(shadow.x,(arena.view.groundAt(shadow.x,shadow.z,1e4)?.y ?? eye.y)+1.5,shadow.z);
+  SHADE.updateMatrixWorld();
+  stage.grass.update(SHADE,0);
+  return resting=true;
 }
 /** Where it will be, so many of its own seconds on, by the ghost's way: [x,z,h,dx,dz]. */
 function whereAt(s,ahead) {
@@ -399,7 +414,7 @@ function track(s) {
   field.ease(s);
   const thick=field.dense;
   if (thick>.08) { // boughs and leaves take its pace
-    const v=Math.hypot(s.vx,s.vy,s.vz),k=Math.exp(-(1.2+.06*v/disc.pace)*thick*disc.step/disc.pace);
+    const v=Math.hypot(s.vx,s.vy,s.vz),k=Math.exp(-(1.5+.06*v/disc.pace)*thick*disc.step/disc.pace);
     s.vx*=k;s.vz*=k;if (s.vy>0) s.vy*=k;
     if (v>3 && s.time-rustled>.07) {
       rustled=s.time;
@@ -455,7 +470,7 @@ function crumbled(e,dx,dz) {
 function stopped() {
   const s=play.state,broken=chain.filter(c=>!c.blocked).length,short=reach<Math.max(1.6,disc.width*1.4);
   since=0;
-  fall=null;hold=1;held=0;seer=null;course=[];
+  fall=null;hold=1;held=0;top=1;seer=null;course=[];
   stage.world.also=[];
   become('rest');
   log.push({from,to:disc.diameter,chain:chain.slice(),end:s.end,total:Math.hypot(s.x-tee.x,s.z-tee.z),time:s.time,tee:{...tee},rest:{x:s.x,z:s.z}});
@@ -575,10 +590,13 @@ function frame(now) {
       if (veered(s)) foresee(true);
       seeAhead(4);
       trim(s);
-      const want=clockFor(s);
-      hold+=(want-hold)*Math.min(1,real*(want<hold?2.5:1.4));
-      held=want<1?held+real:0;
-      if (want<1) waited+=real;
+      const need=clockFor(s),want=Math.min(need,top);
+      // Down into a deeper wait quickly; back up out of it slowly, by a quarter a second, so it never reads as a speeding up.
+      if (want<hold) hold+=(want-hold)*Math.min(1,real*2.5);
+      else hold=Math.min(want,hold*Math.exp(real*.25));
+      if (need<1) top=Math.min(top,Math.max(KEEP,hold));
+      held=need<1?held+real:0;
+      if (need<1) waited+=real;
       play.update(dt*disc.warp*hold,track);
       if (!play.moving) stopped();
     } else if (state==='rest' && since>(chain.length>3?2.6:1.9)) carryOn();
@@ -622,4 +640,4 @@ if (params.has('qa')) window.sandbox={setup,link,disc,receive,log,chain,START,li
   get state() {return state;},get paused() {return paused;},get throws() {return throws;},get start() {return start;},
   get yaw() {return yaw;},set yaw(v) {yaw=v;camera.turn(v);},
   get stage() {return stage;},get arena() {return arena;},get play() {return play;},get camera() {return camera;},get destruct() {return destruct;},get field() {return field;},get wrecks() {return wrecks;},get discView() {return discView;},
-  get ms() {return {flight:flightMs,breaking:breakMs};},get fall() {return fall;},get hold() {return hold;},get held() {return held;}};
+  get ms() {return {flight:flightMs,breaking:breakMs};},get fall() {return fall;},get hold() {return hold;},get top() {return top;},get held() {return held;}};

@@ -1,13 +1,13 @@
 // The balls the launcher may choose. Sizes and masses are regulation; metres, kilograms, seconds.
 //   ground   a ball struck off the floor; false: released from the hand
-//   cd(v)    drag on the frontal area           bounce  share of its fall a hard surface gives back
+//   cd(v)    drag on the frontal area           bounce  share of its speed a hard floor gives back; give: how little soft ground matters
 //   grip     how firmly a landing takes hold    roll    rolling resistance relative to a ball
 export const PROJECTILES={
-  golf:{id:'golf',name:'Golf Ball',ground:true,radius:.02135,mass:.0459,area:Math.PI*.02135**2,bounce:.62,grip:.46,roll:1,spin:'back',color:'#ffffff'},
+  golf:{id:'golf',name:'Golf Ball',ground:true,radius:.02135,mass:.0459,area:Math.PI*.02135**2,bounce:.88,grip:.46,roll:1,spin:'back',color:'#ffffff'},
   frisbee:{id:'frisbee',name:'Frisbee',ground:false,release:1.15,radius:.03,width:.135,mass:.175,area:.0568,bounce:.16,grip:.62,roll:3.4,disc:true,color:'#ff6a13'},
-  football:{id:'football',name:'Football',ground:false,release:1.85,radius:.085,length:.28,mass:.411,area:Math.PI*.085**2,cd:()=>.16,bounce:.52,grip:.5,roll:4,oval:true,color:'#7a3d1d'},
+  football:{id:'football',name:'Football',ground:false,release:1.85,radius:.085,length:.28,mass:.411,area:Math.PI*.085**2,cd:()=>.16,bounce:.7,give:.35,grip:.5,roll:4,oval:true,color:'#7a3d1d'},
   // Drag falls as the flow round a football goes turbulent, near 12 m/s.
-  soccer:{id:'soccer',name:'Soccer Ball',ground:true,radius:.11,mass:.43,area:Math.PI*.11**2,cd:v=>.22+.24/(1+Math.exp((v-11.5)/1.4)),bounce:.68,grip:.4,roll:1.25,color:'#f2f2f0'},
+  soccer:{id:'soccer',name:'Soccer Ball',ground:true,radius:.11,mass:.43,area:Math.PI*.11**2,cd:v=>.22+.24/(1+Math.exp((v-11.5)/1.4)),bounce:.86,give:.25,grip:.4,roll:.5,color:'#f2f2f0'},
 };
 export const DEFAULT_PROJECTILE='golf';
 
@@ -24,7 +24,7 @@ const GROUND={
   hard:{bounce:1,grip:.75,drag:.55,dig:0},
   wood:{bounce:.8,grip:.8,drag:.9,dig:0},
   court:{bounce:.95,grip:.9,drag:.8,dig:0},
-  green:{bounce:.4,grip:.95,drag:.62,dig:0.22},
+  green:{bounce:.4,grip:.95,drag:.5,dig:0.22},
   fairway:{bounce:.44,grip:1,drag:2,dig:0.26},
   turf:{bounce:.4,grip:1.05,drag:2.6,dig:0.3},
   rough:{bounce:.28,grip:1.2,drag:3.4,dig:0.5},

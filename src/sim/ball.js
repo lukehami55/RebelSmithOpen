@@ -56,14 +56,14 @@ export function createBall(ball,env) {
     if (ball.disc) {
       // Fits to wind-tunnel measurements of a flying disc (Potts and Crowther 2002).
       const along=(vx*plane[0]+vy*plane[1]+vz*plane[2])/v,a=clamp(-Math.asin(clamp(along,-1,1)),-.6,.9);
-      const lift=q*v*(a>.45?Math.max(0,1.46-2*(a-.45)):.15+2.9*a),drag=q*v*(.085+1.9*(a+.052)**2),l=Math.sqrt(Math.max(1e-6,1-along*along));
+      const lift=q*v*(a>.45?Math.max(0,1.46-2*(a-.45)):.15+2.9*a),drag=q*v*(.085+2.72*(a+.052)**2),l=Math.sqrt(Math.max(1e-6,1-along*along));
       for (const [i,k] of [[0,vx],[1,vy],[2,vz]]) acc[i]+=lift*v*(plane[i]-along*k/v)/l-drag*k;
       return acc;
     }
     let cd=ball.cd?.(v) ?? .25,cl=0;
-    if (ball.spin) {
+    if (ball.spin) { // fitted to TrackMan's tour driver and 7-iron: carry, apex and landing angle
       const ratio=Math.min(.6,ball.radius*Math.abs(s.spin)/v);
-      cd=.24+.18*ratio;cl=s.spin>0?.54*ratio**.4*smooth(4,14,v):0;
+      cd=.22+.15*ratio+.08*smooth(.19,.33,ratio);cl=s.spin>0?.56*Math.sqrt(ratio)*smooth(4,14,v):0;
     }
     acc[0]-=q*cd*v*vx;acc[1]-=q*cd*v*vy;acc[2]-=q*cd*v*vz;
     const flat=Math.hypot(vx,vz);
@@ -79,7 +79,9 @@ export function createBall(ball,env) {
     let vn=s.vx*nx+s.vy*ny+s.vz*nz;
     if (vn>=0) return 0;
     const into=-vn,pace=K();
-    let e=ball.bounce*bounce*(1-.35*Math.min(1,into/(25*pace)));
+    // ball.bounce is what a hard floor gives back; soft ground takes more, and more the harder it is struck. A ball that gives
+    // itself (an inflated one) minds soft ground less: ball.give.
+    let e=ball.bounce*bounce**(ball.give ?? 1)*(1-(.2+.8*Math.max(0,1-bounce))*Math.min(1,into/(25*pace)));
     if (ball.oval && into>.8*pace) { // an oval ball comes off at whatever angle it met the ground
       e*=.45+random()*.8;
       const a=random()*6.2832,k=Math.min(.5,into/pace*.06)*random();
@@ -110,7 +112,7 @@ export function createBall(ball,env) {
         const k=Math.max(0,free),push=h.push ?? 0;
         s.x+=ux*k+h.nx*push;s.y+=uy*k+h.ny*push;s.z+=uz*k+h.nz*push;
         const r=h.response,v=r?Math.hypot(s.vx,s.vy,s.vz):0;
-        const into=strike(h.nx,h.ny,h.nz,r?.bounce ?? .72,r?.grip ?? .5,r?.dig);
+        const into=strike(h.nx,h.ny,h.nz,r?.bounce ?? .9,r?.grip ?? .5,r?.dig);
         if (r) {
           const keep=r.keep+(1-r.keep)*.84*(1-(into/(v || 1))**2);
           s.vx*=keep;s.vy*=keep;s.vz*=keep;s.spin*=keep;
@@ -187,7 +189,7 @@ export function createBall(ball,env) {
     let nx=h(s.x-e,s.z)-h(s.x+e,s.z),nz=h(s.x,s.z-e)-h(s.x,s.z+e),l=Math.hypot(nx,nz);
     if (l<.02 || nx*(s.x-x)+nz*(s.z-z)>=0) {nx=x-s.x;nz=z-s.z;l=Math.hypot(nx,nz) || 1;}
     s.x=x;s.y=y;s.z=z;
-    strike(nx/l,0,nz/l,.6,.5);
+    strike(nx/l,0,nz/l,.9,.5);
   }
   function touch(g) {
     if (!s.bounces) s.carry=Math.hypot(s.x-from.x,s.z-from.z);

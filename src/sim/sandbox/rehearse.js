@@ -5,6 +5,7 @@ import {lift} from '../../world/destruction.js';
 import {isLand} from '../../world/matter.js';
 import {byMaterial} from '../../game/destruction/buildings.js';
 import {panels} from '../../game/destruction/panels.js';
+import {buildMound} from '../../game/destruction/walls.js';
 import {STRIDE} from '../../core/packets.js';
 
 /** Returns a function that takes it all away again. */
@@ -12,6 +13,9 @@ export function rehearse({stage,destruct,discView,ring}) {
   const {world,scene,camera}=stage,group=new THREE.Group(),undo=[()=>scene.remove(group)],p=camera.position,at={x:p.x,y:p.y-40,z:p.z};
   scene.add(group);
   const guard=f=>{try {f();} catch (error) {console.warn('rehearsal',error);}};
+  // The picture is drawn into a target and finished after, so programs are made for that, not for the screen.
+  const target=new THREE.WebGLRenderTarget(1,1);undo.push(()=>target.dispose());
+  const compile=(root,target2=scene)=>{const r=stage.renderer,was=r.getRenderTarget();r.setRenderTarget(target);try {r.compile(root,camera,target2);} finally {r.setRenderTarget(was);}};
   // A triangle of each thing walls and fittings are made of, as fallen pieces.
   guard(()=>{
     const seen=new Map(),ruin=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,side:THREE.DoubleSide}),bases=new Set([ruin]);
@@ -39,17 +43,31 @@ export function rehearse({stage,destruct,discView,ring}) {
   });
   // A felled tree of each form, and its stump.
   guard(()=>{
-    const plants=world.plants,forms=new Set();
-    for (const cell of plants?.cells ?? []) {
-      const form=cell.kind.form;
-      if (form.group!=='tree' || !cell.count || forms.has(form)) continue;
-      forms.add(form);
-      const object=plants.felling.object(form,cell.data.slice(0,STRIDE));
+    // Of every form there is, not only those planted yet: the plants may still be arriving.
+    const plants=world.plants,forms=new Set(Object.values(plants?.kinds ?? {}).map(k=>k.form).filter(f=>f.group==='tree'));
+    const rowOf=form=>{const cell=plants.cells.find(c=>c.kind.form===form && c.count);if (cell) return cell.data.slice(0,STRIDE);const row=new Float32Array(STRIDE);row.set([at.x,at.y,at.z,0,1,1,1,1,1,1,1,1]);return row;};
+    for (const form of forms) {
+      const object=plants.felling.object(form,rowOf(form));
       object.position.set(at.x,at.y,at.z);
       scene.add(object);
       undo.push(()=>object.userData.dispose());
     }
     plants?.felling.stump([at.x,at.y,at.z],.1,.1);
+    // Every tree knocked over is drawn with leaves that can burn, near and (past 70 m from the eye, as a grown one's is) far.
+    // Taken away but not disposed, so their programs are kept for them.
+    for (const form of forms) for (const far of [false,true]) {
+      const object=plants.felling.object(form,rowOf(form),{burn:{value:new THREE.Vector2(0,0)},far});
+      object.position.set(at.x,at.y,at.z);
+      scene.add(object);
+      undo.push(()=>object.removeFromParent());
+    }
+  });
+  // The heap a fallen house leaves, of the same stuff as its pieces.
+  guard(()=>{
+    const r=4,ring=[[at.x-r,at.z-r],[at.x+r,at.z-r],[at.x+r,at.z+r],[at.x-r,at.z+r]],ruin=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,side:THREE.DoubleSide});
+    const mound=buildMound({ring,base:at.y-.3,depth:()=>1,ground:()=>at.y,top:1,material:'concrete',seed:1,id:'rehearsal:rubble'},ruin);
+    mound.mesh.frustumCulled=false;
+    group.add(mound.mesh);
   });
   // Every form of plant at every distance, crops' far rows among them: a long flight meets kinds the start has none of.
   guard(()=>{
@@ -62,7 +80,14 @@ export function rehearse({stage,destruct,discView,ring}) {
       for (const m of [pool.mesh,pool.first]) if (m) {swapped.push([m,m.geometry]);m.geometry=g;}
     });
     root.traverse(o=>{was.push([o,o.visible]);o.visible=true;});
-    try {stage.renderer.compile(root,camera,scene);} finally {for (const [o,v] of was) o.visible=v;for (const [m,g] of swapped) m.geometry=g;}
+    try {compile(root);} finally {for (const [o,v] of was) o.visible=v;for (const [m,g] of swapped) m.geometry=g;}
+  });
+  // Everything put out here, whether the eye looks at it or not: a felled tree's burning leaves are made below the picture.
+  // A car's wheels are drawn only once one moves, as a thrown one does.
+  guard(()=>{
+    const was=[];
+    stage.fleet?.group?.traverse(o=>{was.push([o,o.visible]);o.visible=true;});
+    try {compile(scene);} finally {for (const [o,v] of was) o.visible=v;}
   });
   // The disc, with all that it throws off.
   discView.show(true);

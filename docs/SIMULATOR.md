@@ -54,6 +54,11 @@ The two always alternate. The tracker stays connected from shot to shot; a shot 
   room, with `y` up from the lower edge of the screen. A slow ball that met the screen at floor height rolled there.
 - The ball is already `depth` metres into its flight when it appears.
 - Spin is not measured. Golf flight assumes the backspin usual for that speed and launch and no side spin. A frisbee flies flat along its line.
+- The numbers are held to measurements (`node tools/look/physics-check.mjs` prints them): a tour driver (76.4 m/s, 10.4°, 2,545 rpm) carries 256 m with a 32 m apex against
+  TrackMan's 258 m and 32 m, a 7-iron 159 m and 31 m against 161 m and 31 m; a frisbee at 14 m/s goes 26 m in 3.5 s (Hummel's flight model 25 m); dropped 2 m, a soccer ball
+  comes back 0.61 m on grass and 1.23 m on concrete (FIFA: 0.6-1.0 m and 1.35 m), a golf ball 1.36 m on concrete; a putt at 1.83 m/s runs 3.3 m (Stimp 10.8 ft); a soccer
+  ball rolled at 3.43 m/s runs 4.2 m on grass (FIFA: 4-10 m); a golf or soccer ball off a wall at 20 m/s keeps 60% of its speed. A ball's `bounce` is what a hard floor gives
+  back; soft ground takes more, and more of a hard landing than of a soft one; an inflated ball (`give`) minds soft ground less.
 
 ## Rules of play
 
@@ -72,6 +77,8 @@ the next thing; the rest stops or turns it. The text says disc; golf ball, footb
   plants, trees, parked cars and buildings by their own measures. A disc breaks what is no larger than 1.75 times its width. No kind and no place is listed.
 - **Growth.** A break at the limit widens the disc by a fifth; the share falls with the 2.4th power of the thing's size against the limit, and is nothing below 0.16.
   A bigger disc is thrown faster and needs more air, so that it flies the same line at its own scale.
+- **Slow motion.** A grown one is in slow motion from the hand until it stops: steady, slower the larger it is (0.65 of real time for a modest one down to 0.3).
+  Where the ground ahead is not made yet it slows further for a while, and then eases back only to that steady pace, never to real time.
 - **Flight.** The tracker's shot as everywhere else, released at half height with 45% of its climb, because small things stand low. The balls keep a part of their climb and backspin in the same way. No steering. Near misses of what can be
   broken are hits; what cannot be broken is met exactly.
 - **Where it starts.** The nearest open ground to the pin from which small things stand within a throw, facing a line of them. After each throw it faces the best line again,
