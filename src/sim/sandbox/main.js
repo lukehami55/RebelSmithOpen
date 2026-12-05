@@ -41,7 +41,7 @@ let resumed=null,state='setup',paused=false,stage=null,arena=null,play=null,dest
 let throws=0,yaw=0,turning=0,turned=0,next=null,since=0,last=0,solidBy=0,reach=0,slow=0,from=START,fromWidth=0,start=null,bumped=0,flightMs=0,breakMs=0,rehearsed=null,rehearsal=null;
 // Where this flight comes down, as foreseen at the throw: {x,z,t (its own seconds),r}; hold: how fast its clock runs while
 // the ground there is still being made; held: seconds it has been waiting.
-let fall=null,hold=1,held=0,seer=null;
+let fall=null,hold=1,held=0,seer=null,ready=true;
 const disc=shape({...base},base,START),tee={x:0,z:0},blasts=[],chain=[],log=[];
 
 const link=createLink(receive);
@@ -73,7 +73,7 @@ async function build() {
     water(x,z) {const w=arena.env.water(x,z);return w && w.depth>disc.radius*1.3?w:null;},
     leaves:()=>disc.width<.7 && field.dense>.25});
   discView=createDiscView(made.scene,disc);
-  camera=createCamera(made.camera,view,(x,y,z)=>field.leafy(x,y,z),disc,above);
+  camera=createCamera(made.camera,view,(x,y,z)=>field.leafy(x,y,z),disc,above,aloft);
   stage=made;
   rehearsed=()=>rehearse({stage,destruct,discView,ring:disc.width});
 }
@@ -242,7 +242,12 @@ function seeAhead(ms) {
     if (!seer.landed) {
       if (g.mode==='air') continue;
       seer.landed=true;seer.lx=g.x;seer.lz=g.z;
-      if (far(g.x,g.z)) {fall={x:g.x,z:g.z,t:g.time,r:Math.max(TILE*.7,disc.width*3),eta:g.time/disc.warp,send:LOAD.has('send')};also.push(fall);told=true;}
+      if (far(g.x,g.z)) {
+        // Where it comes down before the way over it, which is only seen from high up; then the ground about it, seen as it lands.
+        const eta=g.time/disc.warp;
+        fall={x:g.x,z:g.z,t:g.time,r:Math.max(TILE*.7,disc.width*3),eta:eta*.5,send:LOAD.has('send')};
+        also.push(fall,{x:g.x,z:g.z,r:Math.max(TILE*1.5,disc.width*6),eta:eta*.8,send:false});told=true;
+      }
       continue;
     }
     // Then along the ground it runs over, in the order it gets there.
@@ -278,14 +283,14 @@ function restGrass() {
   const s=play?.state;
   if (!LOAD.has('grass') || !s || disc.warp<1.5 || state!=='moving') return resting=false;
   const pace=Math.hypot(s.vx,s.vz)*disc.warp*hold;
-  return resting=s.mode==='air' || pace>(resting?25:40);
+  return resting=aloft()>.2 || pace>(resting?25:40);
 }
 /** Every tile within r of a point stands, or will never come. */
-function built(x,z,r) {
+function built(x,z,r,shown=false) {
   const w=stage.world;
   for (let tz=Math.floor((z-r)/TILE);tz<=Math.floor((z+r)/TILE);tz++) for (let tx=Math.floor((x-r)/TILE);tx<=Math.floor((x+r)/TILE);tx++) {
-    const key=`${tx},${tz}`;
-    if (!w.tiles.has(key) && (w.failed.get(key)?.count ?? 0)<=3) return false;
+    const key=`${tx},${tz}`,t=w.tiles.get(key);
+    if (!(shown?t?.shown:t) && (w.failed.get(key)?.count ?? 0)<=3) return false;
   }
   return true;
 }
@@ -308,18 +313,34 @@ function roughAt(x,z,dx,dz) {
  * player ever sees it, there and where it will be shortly. */
 function above(x,z,dx,dz) {
   if (state!=='moving' || disc.warp<1.5 || !LOAD.has('lift')) return 0;
-  const s=play.state,k=disc.warp*hold*.8;
+  const s=play.state,k=disc.warp*hold*1.5;
   return Math.max(roughAt(x,z,dx,dz),roughAt(x+s.vx*k,z+s.vz*k,dx,dz));
 }
-/** Is it about to reach ground that is not made yet? Then its clock slows until it is. */
-function early(s) {
+const ease=t=>{t=Math.min(1,Math.max(0,t));return t*t*(3-2*t);};
+/** Seconds the player has, at its full clock, before it comes down. */
+const comingDown=s=>fall && s.mode==='air'?Math.max(0,fall.t-s.time)/disc.warp:Infinity;
+/** How far a grown one is up and away from everything, 0 to 1: high, and not about to come down. Low, the eye comes in close
+ *  to watch what it breaks; high, it stands back over the city. */
+function aloft() {
+  const s=play?.state;
+  if (state!=='moving' || disc.warp<1.5 || !s || s.mode!=='air') return 0;
+  const g=arena.env.ground(s.x,s.z,s.y)?.y ?? s.y-disc.width*12,high=ease(((s.y-g)/disc.width-1.5)/5);
+  // While where it lands is still being made it stays up there with it; once it is made, it comes down to meet it.
+  return ready?Math.min(high,ease((comingDown(s)-.8)/2)):high;
+}
+/** How fast its clock should run: 1, or slower as it nears ground that is not made yet. Coming down, the slowing is timed to
+ *  the landing: a slow motion that deepens while it is still high, so the place it hits has the time to be made, and that
+ *  holds on while the eye comes down from over the city to watch it land. */
+function clockFor(s) {
   const near=Math.max(48,disc.width*1.2),look=1.3*disc.warp; // its own seconds in the next 1.3 the player sees
   if (s.mode==='air') {
-    if (fall && fall.t-s.time<look && !built(fall.x,fall.z,near)) return true;
     const g=arena.env.ground(s.x,s.z,s.y);
-    return Boolean(g?.provisional && s.y-disc.radius-g.y<Math.max(30,disc.width*2) && s.vy<0);
+    if (g?.provisional && s.y-disc.radius-g.y<Math.max(30,disc.width*2) && s.vy<0) return .06;
+    if (!fall) return 1;
+    if (!ready) return .06+.94*ease((comingDown(s)-1.3)/2.2);
+    return comingDown(s)<2.5 && camera.lift>60?.3:1;
   }
-  return !built(s.x+s.vx*look,s.z+s.vz*look,near) || !built(s.x,s.z,near);
+  return !built(s.x+s.vx*look,s.z+s.vz*look,near) || !built(s.x,s.z,near)?.12:1;
 }
 let rustled=0,jam={x:0,y:0,z:0,t:0};
 function track(s) {
@@ -385,7 +406,7 @@ function crumbled(e,dx,dz) {
 function stopped() {
   const s=play.state,broken=chain.filter(c=>!c.blocked).length,short=reach<Math.max(1.6,disc.width*1.4);
   since=0;
-  fall=null;hold=1;held=0;seer=null;
+  fall=null;hold=1;held=0;seer=null;ready=true;
   stage.world.also=[];
   become('rest');
   log.push({from,to:disc.diameter,chain:chain.slice(),end:s.end,total:Math.hypot(s.x-tee.x,s.z-tee.z),time:s.time,tee:{...tee},rest:{x:s.x,z:s.z}});
@@ -504,27 +525,27 @@ function frame(now) {
       // Its own clock, as the player sees it; slowed only where the ground ahead is not made yet.
       seeAhead(4);
       trim(s);
-      const wait=early(s);
-      hold+=((wait?.025:1)-hold)*Math.min(1,real*(wait?5:2.5));
-      held=wait?held+real:0;
-      if (held>.8) hud.say('Building where it comes down','');
-      else if (held===0 && hold<.9) hud.say('');
+      ready=!fall || built(fall.x,fall.z,fall.r,true);
+      const want=clockFor(s);
+      hold+=(want-hold)*Math.min(1,real*(want<hold?2.5:1.4));
+      held=want<1?held+real:0;
       play.update(dt*disc.warp*hold,track);
       if (!play.moving) stopped();
     } else if (state==='rest' && since>(chain.length>3?2.6:1.9)) carryOn();
     const t1=performance.now();
     field.flush(Math.hypot(s.vx,s.vz));
-    for (let i=blasts.length-1;i>=0;i--) if ((blasts[i].t-=dt)<0) {const {e}=blasts.splice(i,1)[0];destruct.blast(e.x,e.y,e.z,{radius:e.radius,power:e.power},'fuel');}
-    destruct.update(dt);
+    for (let i=blasts.length-1;i>=0;i--) if ((blasts[i].t-=state==='moving'?dt*hold:dt)<0) {const {e}=blasts.splice(i,1)[0];destruct.blast(e.x,e.y,e.z,{radius:e.radius,power:e.power},'fuel');}
+    const kept=state==='moving' && hold<1?dt*Math.max(.15,hold):dt; // what breaks keeps its slow motion
+    destruct.update(kept);
     for (const end=performance.now()+9;field.standing(s)>0 && performance.now()<end;) destruct.update(0);
-    wrecks.update(dt);
+    wrecks.update(kept);
     flightMs=Math.max(flightMs*.97,t1-t0);breakMs=Math.max(breakMs*.97,performance.now()-t1);
     arena.prepare(s.x,s.z);
     field.scatter.update(s.x,s.z);
     aimBy(real);
     if (state==='ready' && LOAD.has('aim')) prefetch(real);
     camera.update(real,s);
-    effects.update(dt,stage.camera);
+    effects.update(kept,stage.camera);
     discView.update(state==='moving'?dt*disc.warp*hold:dt,s,play.plane,stage.camera,state==='ready',s.mode==='air'?null:under(s.x,s.z,s.y));
   }
   // In flight the world is told the way it goes, however fast: it builds along it, narrower the faster, and where it comes down first.

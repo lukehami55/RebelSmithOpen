@@ -102,10 +102,10 @@ try {
     await page.evaluate(()=>{window.sight=[];const T=256,f=()=>{const x=window.sandbox;if (x.state==='ready' && window.sight.length>5) return;if (x.state==='moving') {const w=x.stage.world,c=x.stage.camera,p=c.position,e=c.matrixWorld.elements,fx=-e[8],fz=-e[10],s=x.play.state,R=1200;let near=1e9;
       for (let tz=Math.floor((p.z-R)/T);tz<=Math.floor((p.z+R)/T);tz++) for (let tx=Math.floor((p.x-R)/T);tx<=Math.floor((p.x+R)/T);tx++) {const key=`${tx},${tz}`;if (w.tiles.get(key)?.shown || (w.failed.get(key)?.count ?? 0)>3) continue;if (((tx+.5)*T-p.x)*fx+((tz+.5)*T-p.z)*fz<-T*.75) continue;
         const gx=Math.max(tx*T-p.x,0,p.x-(tx+1)*T),gz=Math.max(tz*T-p.z,0,p.z-(tz+1)*T),g=x.arena.env.ground(p.x,p.z,p.y)?.y ?? s.y;near=Math.min(near,Math.hypot(gx,gz,p.y-g));}
-      window.sight.push([Math.round(near),Math.round(x.camera.lift ?? 0),Math.round(p.y-s.y),Math.round(Math.hypot(p.x-s.x,p.y-s.y,p.z-s.z))]);}
+      const gy=x.arena.env.ground(s.x,s.z,s.y)?.y ?? s.y;window.sight.push([Math.round(near),Math.round(x.camera.lift ?? 0),Math.round(p.y-s.y),Math.round(Math.hypot(p.x-s.x,p.y-s.y,p.z-s.z)),+x.hold.toFixed(2),(s.y-gy)/x.disc.width]);}
       requestAnimationFrame(f);};requestAnimationFrame(f);});
     await send({type:'shot',x:.5,y:.45,speed:v,motion:[wobble*v,v*Number(arg('up',String(UP))),v*.99],depth:3.35,height:MET,contactX:0});
-    if (k===film) for (let i=0;i<14;i++) {await page.waitForTimeout(40);await shoot(`t${k}`);if (await page.evaluate(()=>window.sandbox.state!=='moving')) break;}
+    if (k===film) for (let i=0;i<Number(arg('shots','14'));i++) {await page.waitForTimeout(40);await shoot(`t${k}`);if (await page.evaluate(()=>window.sandbox.state!=='moving')) break;}
     await page.waitForFunction(()=>window.sandbox.state!=='moving',null,{timeout:Number(arg('wait','90'))*1000,polling:50});
     await page.waitForTimeout(350);
     if (k<=2 || k===want || k===film) await shoot(`rest${k}`);
@@ -116,7 +116,9 @@ try {
     console.log(`throw ${k}: ${round(l.from)} -> ${round(l.to)} m, ${l.total.toFixed(1)} m in ${l.time.toFixed(1)} s, ${broken.length} broken, ${beyond.length} too big at launch, end ${l.end || 'stopped'}, worst frames ${dts.slice(0,3).map(v=>v.toFixed(0)).join('/')} ms`);
     console.log('    ',broken.slice(0,12).map(c=>`${c.kind}(${round(c.need)}${c.need>l.from*1.75?'*':''})`).join(' '),blocked.length?'| stopped by '+blocked.slice(0,3).map(c=>`${c.kind}(${round(c.need)})`).join(' '):'');
     {const g=await page.evaluate(()=>window.sight),ok=await page.evaluate(()=>window.sandbox.stage.world.radius*.9),by=i=>g.map(r=>r[i]).sort((a,b)=>a-b),q=(l,k)=>l.length?l[Math.min(l.length-1,Math.floor(l.length*k))]:0;
-      console.log(`     sight: rough ground nearer than ${Math.round(ok)} m in ${g.filter(r=>r[0]<ok).length} of ${g.length} flight frames, nearest ${q(by(0),0)} m (tenth ${q(by(0),.1)}), lift most ${q(by(1),1)} m, eye over disc median/most ${q(by(2),.5)}/${q(by(2),1)} m, eye to disc median/most ${q(by(3),.5)}/${q(by(3),1)} m`);}
+      console.log(`     sight: rough ground nearer than ${Math.round(ok)} m in ${g.filter(r=>r[0]<ok).length} of ${g.length} flight frames, nearest ${q(by(0),0)} m (tenth ${q(by(0),.1)}), lift most ${q(by(1),1)} m, eye over disc median/most ${q(by(2),.5)}/${q(by(2),1)} m, eye to disc median/most ${q(by(3),.5)}/${q(by(3),1)} m`);
+      const low=g.filter(r=>r[5]<3).map(r=>r[3]).sort((a,b)=>a-b),slow=g.filter(r=>r[4]<.9);
+      console.log(`     low (disc within 3 widths of the ground): eye to disc median/most ${q(low,.5)}/${q(low,1)} m in ${low.length} frames; slow motion ${slow.length} frames, deepest ${Math.min(1,...g.map(r=>r[4]))}`);}
     if (flag('frames')) {const f=await page.evaluate(()=>window.frameLog),moving=f.filter(r=>r[1]==='moving');console.log(`     hitches over 50/100/250 ms: ${[50,100,250].map(t=>moving.filter(r=>r[0]>t).length).join('/')} of ${moving.length} frames in flight, waiting ${(moving.filter(r=>r[3]<.5).reduce((a,r)=>a+r[0],0)/1000).toFixed(1)} s of ${(moving.reduce((a,r)=>a+r[0],0)/1000).toFixed(1)} s`);}
     if (flag('frames')) console.log('     slowest [ms,state,mode,hold,tiles,queue,pending,{part ms},frame]',JSON.stringify(await page.evaluate(()=>[...window.frameLog].sort((a,b)=>b[0]-a[0]).slice(0,6))),'frames',await page.evaluate(()=>window.frameLog.length));
     if (flag('frames')) console.log('     tiles',JSON.stringify(await page.evaluate(()=>{ // what each tile asked for in this throw waited on
