@@ -162,7 +162,7 @@ export function planBuildings(tile) {
     if (r.obs) {
       // A flat roof is as high as its main deck; what stands on it is added as pieces.
       const deck=r.obs.levels?.find(l=>l.area>b.area*.18);
-      r.f.height=mappedOr(b,deck?deck.y+.5:r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,b.area<480?9:4.5));r.f.seen={eave:r.obs.eave,ridge:r.obs.ridge,flat:r.obs.flat,good:r.obs.good};
+      r.f.height=mappedOr(b,r.obs.ridge,deck?deck.y+.5:r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,b.area<480?9:4.5));r.f.seen={eave:r.obs.eave,ridge:r.obs.ridge,flat:r.obs.flat,good:r.obs.good};
       // Storeys counted on a mast or a spire are worthless; storeys that fit the roof are kept.
       if (r.f.levels && Math.abs(r.f.levels*3.3-r.obs.ridge)>r.obs.ridge*.6) r.f.levels=0;
     }
@@ -190,7 +190,7 @@ export function planBuildings(tile) {
     r.kind=classify(r.f);
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
-      if (r.obs) r.f.height=mappedOr(r.b,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
+      if (r.obs) r.f.height=mappedOr(r.b,r.obs.ridge,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
       r.parts=null;
     } else if (r.parts && ['house','mobilehome','townhouse','rowhouse','tripledecker','garage','shed','strip-garage','barn'].includes(r.kind)) r.kind='civic';
     r.raw=hashString('m'+r.b.id)%MODELS;
@@ -270,12 +270,12 @@ function driveSide(p) {
   return run>3.5?{side:sides[0],x,z,dirX,dirZ}:null;
 }
 /**
- * The returns never make a building lower than the map's own height where the two roughly agree: on a slope, or behind a parapet, they read
- * a storey short. Where they disagree by more the map is wrong (a mast, a typo) and the survey stands. Mapped floors are kept by massing().
+ * The returns never make a building lower than the map's own height where the two roughly agree (the highest returns, `ridge`, within 60%):
+ * on a slope, behind a parapet or under a roof read as pitched, the eave reads a storey or more short. Where they disagree by more the map is wrong (a mast, a typo) and the survey stands. Mapped floors are kept by massing().
  */
-export function mappedOr(b,seen) {
+export function mappedOr(b,ridge,seen) {
   const mapped=b.height>0?b.height:0;
-  return mapped && seen>mapped*.6 && seen<mapped?mapped:seen;
+  return mapped && Math.max(seen,ridge)>mapped*.6 && seen<mapped?mapped:seen;
 }
 
 function markMobileHomes(records) {

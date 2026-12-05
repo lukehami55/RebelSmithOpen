@@ -4,6 +4,7 @@ import {project} from '../../core/line.js';
 import {areaOf,boundsOf,centroid,depthInside,insideShape,rectFrame,ringArea} from '../recreation/geometry.js';
 import {colourClass,lightness} from '../recreation/palette.js';
 import {fromRing} from '../ground/clip.js';
+import {centreOf} from './roundabouts.js';
 
 function opposed(a,b,x,z) {
   const p=project(a.points,x,z),q=project(b.points,x,z);
@@ -33,7 +34,8 @@ export function readIsland(tile,shape,mapped=false) {
   if (veg/n>.48 || dormant/n>.62 && levels.at(-1)-levels[0]>27) return {fill:'semi',planting:veg/n>.72,confidence:veg/n};
   if (/red|brown|orange|tan/.test(hue) && votes[hue]/n>.55) return {fill:median<110?'mulch':hue==='tan'?'infield-tan':'pavers',confidence:votes[hue]/n};
   if (!mapped && white/n>.16 && white/n<.65 && levels.at(-1)-levels[0]>65) return {fill:'asphalt',paint:true,confidence:.72};
-  return mapped || median>153 && levels[Math.floor(n*.2)]>125?{fill:'concrete',confidence:mapped?1:.73}:null;
+  const pale=median>153 && levels[Math.floor(n*.2)]>125;
+  return mapped || pale?{fill:'concrete',confidence:pale?.73:1}:null;
 }
 
 /** Pale concrete is told from pale asphalt only by the pavement right beside it. */
@@ -67,13 +69,13 @@ export function planIslands(tile,network,pavement) {
     const narrow=f.hv<4 && f.hu>f.hv*2.2,slip=f.hu<25 && f.hv>1.2 && near.some(e=>e.link) && area<520;
     if (!map && !round && !narrow && !slip) continue;
     if (narrow && !slip && !near.some(e=>near.some(o=>o!==e && e.oneway && o.oneway && opposed(e,o,x,z)))) continue;
-    const obs=readIsland(tile,shape,Boolean(map));
-    if (!obs) continue;
     const form=round?'roundabout':slip?'channelising':f.hu>12?'median':'splitter';
+    const obs=round?centreOf(readIsland(tile,shape,true)):readIsland(tile,shape,Boolean(map));
+    if (!obs) continue;
     // Open ground between carriageways is turf already; only a different fill is worth laying.
     if (form==='median' && !map && (obs.fill==='semi' || obs.paint)) continue;
     if (form==='channelising' && !map && obs.fill==='concrete' && !standsOut(tile,shape)) continue;
-    out.push({...shape,...obs,box,x,z,form,apron:round?Math.min(2,f.hv*.18):.16,curb:obs.paint?0:round?.105:.15,
+    out.push({...shape,...obs,box,x,z,form,apron:round?Math.min(2,f.hv*.18):.16,...(round?{apronFinish:'concrete'}:{}),curb:obs.paint?0:round?.105:.15,
       mound:obs.fill==='semi' && form!=='median'?Math.min(round?.85:.32,f.hv*.065):0,curbForm:round?'mountable':'barrier',pitch:2});
   }
   return out;

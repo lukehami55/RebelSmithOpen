@@ -59,7 +59,7 @@ def paint_aerial(sheet, draw, photo, left, top, width, height, camera, size_m, f
               fill="#ffffff", stroke_width=2, stroke_fill="#142021")
 
 
-def build_sheet(site, round_dir, tag_mode):
+def build_sheet(site, round_dir, tag_mode, naip_dates):
     audit = round_dir.parent
     sources = [("REAL", audit / "real", ""), ("DEPLOYED", audit / "deployed", ""), ("NEW", round_dir, "")]
     if tag_mode:
@@ -95,7 +95,9 @@ def build_sheet(site, round_dir, tag_mode):
             else:
                 aerial = read_json(audit / "aerial" / f"{stem}.json")
                 if aerial.get("ok"):
-                    draw.text((left, cols_top + 28), "Street-level view unavailable  |  USGS NAIP layout reference", font=small, fill="#bcccd3")
+                    dates = sorted({tile["date"] for tile in naip_dates.get(stem, {}).get("tiles", [])})
+                    date_text = f"  |  {', '.join(dates)} at site center" if dates else ""
+                    draw.text((left, cols_top + 28), "Street-level view unavailable  |  USGS NAIP" + date_text, font=small, fill="#bcccd3")
                     draw.rectangle((left, image_top, left + width - 1, image_top + height - 1), fill="#263842")
                     try:
                         with Image.open(audit / "aerial" / f"{stem}.png") as photo:
@@ -131,11 +133,12 @@ def main(round_dir):
     sites = json.loads((repo / "tools/look/street-sites.json").read_text(encoding="utf-8"))
     manifest = read_json(round_dir / "run.json")
     tag_mode = bool(manifest.get("tagMode"))
+    naip_dates = read_json(audit / "aerial" / "acquisition-dates.json")
     output = audit / "sheets" / round_dir.name
     output.mkdir(parents=True, exist_ok=True)
     thumbs = []
     for site in sites:
-        sheet = build_sheet(site, round_dir, tag_mode)
+        sheet = build_sheet(site, round_dir, tag_mode, naip_dates)
         sheet.save(output / f"{site['id']}.jpg", quality=90)
         sheet.thumbnail((760, 190), Image.Resampling.LANCZOS)
         thumbs.append((site["name"], sheet))

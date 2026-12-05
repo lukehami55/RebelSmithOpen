@@ -9,8 +9,9 @@ export function specLines(edge) {
   // Lots, drives, alleys and service roads carry no lines; nor where the survey says none are painted.
   if (edge.facts?.unmarked || edge.cls==='service' || edge.cls==='unknown' || edge.cls==='track') return out;
   const lanes=spec.filter(l=>l.kind==='lane');
-  // Quiet streets carry no centre line, whatever their count (bike lanes paint their own).
-  if (!edge.oneway && quietOf(edge) && !spec.some(l=>l.kind==='centre')) return out;
+  // Quiet streets carry no centre line (bike lanes paint their own), unless the survey counts their lanes or says they are marked.
+  const told=edge.facts?.lanes>0 || edge.facts?.tags?.lane_markings==='yes';
+  if (!edge.oneway && quietOf(edge) && !told && !spec.some(l=>l.kind==='centre')) return out;
   // The survey's turn lanes, per lane of the list: a lane that only turns is kept from the through lanes by a solid line.
   const turnOf=new Map();
   for (const [dir,key] of [[1,'forward'],[-1,'backward']]) {

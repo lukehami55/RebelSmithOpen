@@ -42,8 +42,8 @@ function room(list,side,width,parks) {
 export function plannedSection(road,base,lanes) {
   // Between two walls both directions share the middle (the old kit's single lane): that stands.
   if (base.single) return null;
-  // Alleys and narrow lot roads: one shared lane down the middle, as the old kit has them (two would run along the walls).
-  if (road.service==='alley' || road.cls==='service' && !road.oneway && base.half<3.2) return null;
+  // Service roads (alleys, lot and garage roads) are the old kit's: it keeps their lanes off the walls and decks they squeeze between.
+  if (road.cls==='service') return null;
   const list=laneList(lanes,road.oneway===-1).map(l=>({...l}));
   if (!list.some(l=>l.kind==='lane')) return null;
   const freeway=base.freeway,rank=RANK[road.cls] ?? 1,W=laneWidthOf(road,freeway),h=road.facts?.hpms,tags=road.facts?.tags ?? {};
@@ -84,14 +84,18 @@ export function plannedSection(road,base,lanes) {
   const want=surveyed>=total*.7 && surveyed<=total*1.8?surveyed:base.half>0?base.half*2:null;
   if (want!=null && want>total+.05) {
     const extra=Math.min(want-total,8),two=!road.oneway || curbed;
-    if (two) {room(list,-1,extra/2,parks(-1));room(list,1,extra/2,parks(1));}
+    // Room for one row of cars but not two: it parks on one side (the one the survey names, else the right), the other kerb is tight.
+    const one=two && extra>=2.2 && extra<4.4 && parks(1)+parks(-1)===2?(base.survey?.parking?.[0] && base.survey.parking[0]!=='no' && !base.survey.parking[1]?-1:1):0;
+    if (one) {room(list,one,extra-.3,true);room(list,-one,.3,false);}
+    else if (two) {room(list,-1,extra/2,parks(-1));room(list,1,extra/2,parks(1));}
     else room(list,1,extra,parks(1));
   } else if (want!=null && want<total-.05) {
     let short=total-want;
     const give=(kind,least)=>{for (const l of list) if (l.kind===kind && short>0) {const t=Math.min(short,Math.max(0,l.width-least));l.width-=t;short-=t;}};
     give('shoulder',.3);give('buffer',.3);give('parking',2.1);give('bike',1.2);
+    // Lanes keep their width from piece to piece unless the street's width was seen or surveyed: a guess from a lane count is no reason to narrow them.
     const driving=list.filter(l=>l.kind==='lane' || l.kind==='centre');
-    if (short>0 && driving.length) {const each=Math.min(short/driving.length,Math.max(0,driving[0].width-2.75));for (const l of driving) l.width-=each;}
+    if (short>0 && driving.length && (base.measured || surveyed>0)) {const each=Math.min(short/driving.length,Math.max(0,driving[0].width-2.75));for (const l of driving) l.width-=each;}
   }
   // A carriageway of a divided street keeps off the middle of its median: its shoulders give way.
   total=sum(list);
@@ -108,7 +112,7 @@ export function plannedSection(road,base,lanes) {
     if (short>0) {const each=Math.min(short/driving.length,Math.max(0,driving[0].width-2.75));for (const l of driving) l.width-=each;}
   }
   // Where walls or a median leave less room than the surveyed lanes need even at 2.75 m, the old kit's count that fits stands.
-  if (want!=null && !(surveyed>0) && !list.some(l=>l.mapped) && sum(list)>want+.4) return null;
+  if (want!=null && base.measured && !(surveyed>0) && !list.some(l=>l.mapped) && sum(list)>want+.4) return null;
   const kept=list.filter(l=>l.width>.05);
   total=sum(kept);
   let at=-total/2;
@@ -133,46 +137,3 @@ export const asPlanned=edge=>{
   const s=edge.laneSpec;
   return Boolean(s) && Math.abs(s.half-edge.half)<1e-6 && s.filter(l=>l.kind==='lane' && l.dir>0).length===edge.lanes[0] && s.filter(l=>l.kind==='lane' && l.dir<0).length===edge.lanes[1];
 };
-
-/** Kerbside parking of a planned street (streets/kerbs.js): the survey's parking lanes always; parking room the width left only where walls
- *  line the block (`walled`). {right,left:'along'|'slant'|null,lanes,centre} or null. */
-export function specKerb(edge,walled) {
-  const s=edge.laneSpec,side=l=>l?.kind==='parking' && (l.mapped || walled)?(/diag|perp/.test(l.stand ?? '')?'slant':'along'):null;
-  const right=side(s.at(-1)),left=side(s[0]);
-  return right || left?{right,left,lanes:edge.lanes.slice(),centre:edge.centre ?? 0}:null;
-}
-
-/** A walled block with cars at its kerbs (streets/kerbs.js): parking lanes are added to a planned street, the width grown for them
- *  (up to `limit`, the half the walls and walks leave), never the lanes squeezed. Sides the survey says 'no' stay clear. Returns true if changed. */
-export function addParking(edge,limit) {
-  const s=edge.laneSpec,no=side=>edge.survey?.parking?.[side>0?1:0]==='no',outer=side=>(side>0?s.at(-1):s[0])?.kind;
-  // One kerb, one use: none where it already parks, nor beside a bike or bus lane at the kerb.
-  let sides=[1,-1].filter(k=>!no(k) && !/parking|bike|bus/.test(outer(k) ?? ''));
-  if (!sides.length) return false;
-  const W=2.4,grow=list=>edge.half+list.length*W/2;
-  if (grow(sides)>limit) sides=sides.filter(k=>k>0 || grow([k])<=limit).slice(0,1);
-  if (!sides.length) return false;
-  const parts=s.map(l=>({...l}));
-  if (grow(sides)>limit) {
-    // No room to grow: an inventory count (through lanes at the peak, PEAK_PARKING) gives its kerb lane to parking, as the old kit did;
-    // a surveyed count stands and the block has no bays.
-    const k=sides[0],at=k>0?parts.length-1:0,l=parts[at]?.kind==='shoulder'?parts[at-k]:parts[at];
-    if (edge.counted!=='hpms' || !l || l.kind!=='lane' || edge.lanes[0]+edge.lanes[1]<3 || parts.filter(q=>q.kind==='lane' && q.dir===l.dir).length<2) return false;
-    Object.assign(l,{kind:'parking',stand:'parallel',mapped:true});
-    edge.lanes=[parts.filter(q=>q.kind==='lane' && q.dir>0).length,parts.filter(q=>q.kind==='lane' && q.dir<0).length];
-    parts.half=edge.half;edge.laneSpec=parts;
-    return true;
-  }
-  for (const k of sides) {
-    const outer=k>0?parts.at(-1):parts[0];
-    // A shoulder at the kerb becomes the parking lane's own width.
-    if (outer?.kind==='shoulder') {outer.kind='parking';outer.stand='parallel';outer.mapped=true;const need=W-(outer.to-outer.from);if (k>0) outer.to+=need;else outer.from-=need;}
-    else if (k>0) parts.push({kind:'parking',dir:1,from:outer.to,to:outer.to+W,stand:'parallel',mapped:true});
-    else parts.unshift({kind:'parking',dir:-1,from:outer.from-W,to:outer.from,stand:'parallel',mapped:true});
-  }
-  const total=parts.at(-1).to-parts[0].from,shift=-(parts[0].from+total/2);
-  for (const l of parts) {l.from+=shift;l.to+=shift;}
-  parts.half=total/2;
-  edge.laneSpec=parts;edge.half=parts.half;
-  return true;
-}

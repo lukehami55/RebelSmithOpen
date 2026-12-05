@@ -20,9 +20,13 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
     const wide=Math.min(3.2,.9+radius*.3);
-    let at=site.settle(x,z,reach,.85,wide,'tree') ?? site.settle(x,z,reach,.6,1.3,'tree'),pit=null;
-    // A tree the map, the LiDAR or a clear crown in the photo shows over a paved walk stands in a pit in it.
-    if (!at && (/^(mapped|lidar|row)$/.test(source) || source==='photo' && radius>=1.8) && (pit=site.pit(x,z,Math.min(3,reach+.5)))) at=[pit.x,pit.z];
+    // A tree the map places stands where it was surveyed, sight line or not: only trunks we place keep out of them.
+    const surveyed=source==='mapped';
+    let at=site.settle(x,z,reach,.85,wide,'tree',surveyed) ?? site.settle(x,z,reach,.6,1.3,'tree',surveyed),pit=null;
+    // A tree the map, the LiDAR or a clear crown in the photo shows over a paved walk stands in a pit in it; a crown that overhangs the
+    // street stands on the walk beneath its edge.
+    // Street trees in pits stay street-tree sized: a taller LiDAR "crown" over a walk is a wall or a sign read as one.
+    if (!at && (/^(mapped|row)$/.test(source) || source==='lidar' && !(height>18) || source==='photo' && radius>=1.8) && (pit=site.pit(x,z,surveyed?Math.min(3,reach+.5):Math.min(5,Math.max(reach+.5,radius+1)),surveyed))) at=[pit.x,pit.z];
     if (!at || !inside(bounds,at[0],at[1])) return;
     const roof=site.roofAt(at[0],at[1]),open=site.openness(at[0],at[1],3);
     // Planting strips and islands hold young street trees, whatever shadow widened the crown in the photo.

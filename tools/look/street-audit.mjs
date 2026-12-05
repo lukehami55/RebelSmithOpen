@@ -22,6 +22,8 @@ const mode = arg('capture');
 const choose = arg('sites', '').split(',').filter(Boolean);
 const sites = choose.length ? choose.map(id => allSites.find(site => site.id === id)) : allSites;
 const gameTimeout = Number(arg('settle', 130)) * 1000;
+const frameWait = Number(arg('frame-wait', 1200));
+const expectedBundle = arg('expect-bundle');
 const realDir = join(root, 'real');
 const deployedDir = join(root, 'deployed');
 const aerialDir = join(root, 'aerial');
@@ -173,8 +175,10 @@ async function captureGame(context, site, out, base, suffix = '') {
   const real = await metadata(realDir, site);
   const camera = real?.ok ? real.camera : cameraAt(site);
   const previous = await metadata(out, site, suffix);
+  const matchesBundle = bundle => !expectedBundle || out === deployedDir || bundle?.endsWith('/' + expectedBundle);
   if (!flag('refresh') && previous?.ok && previous.settled && previous.scene?.localTile !== false &&
-      JSON.stringify(previous.camera) === JSON.stringify(camera) && existsSync(siteImage(out, site, suffix))) {
+      matchesBundle(previous.bundle) && JSON.stringify(previous.camera) === JSON.stringify(camera) &&
+      existsSync(siteImage(out, site, suffix))) {
     return 'cached';
   }
   const query = new URLSearchParams({qa: 1, at: `${camera.lat},${camera.lon}`, hour: 13});
@@ -197,6 +201,7 @@ async function captureGame(context, site, out, base, suffix = '') {
       const r = window.rebel;
       return {hook: r?.look ? 'rebel' : 'fieldworkQA', bundle: [...document.scripts].find(s => s.type === 'module' && s.src)?.src};
     });
+    if (!matchesBundle(info.bundle)) throw new Error('Unexpected local bundle: ' + info.bundle);
     let settled = true;
     try {
       if (info.hook === 'rebel') {
@@ -213,7 +218,7 @@ async function captureGame(context, site, out, base, suffix = '') {
     }
     const pose = await position(page, camera);
     await page.addStyleTag({content: '#flight-menu-button, #hud, .touch-controls { visibility:hidden !important }'});
-    await page.waitForTimeout(1200);
+    await page.waitForTimeout(frameWait);
     const scene = await page.evaluate(() => {
       const r = window.rebel;
       if (!r?.world?.tiles) return null;
@@ -233,7 +238,7 @@ async function captureGame(context, site, out, base, suffix = '') {
     if (ok) await page.screenshot({path: siteImage(out, site, suffix), timeout: 25000});
     const reason = ok ? undefined : 'Game failed to reach a loaded street';
     await writeFile(siteMeta(out, site, suffix), json({ok, settled, reason, key: cameraKey(site), camera, realAligned: Boolean(real?.ok),
-      pose, ...info, url, scene, wasm: [...wasm], logs: [...logs].slice(0, 15)}));
+      pose, frameWait, ...info, url, scene, wasm: [...wasm], logs: [...logs].slice(0, 15)}));
     return ok ? (settled ? 'captured' : 'captured before settle') : reason;
   } catch (error) {
     const reason = error.message.split('\n')[0];
@@ -246,7 +251,7 @@ async function captureGame(context, site, out, base, suffix = '') {
 
 async function gameBuild() {
   const source = resolve(repo, arg('source', '.'));
-  const dist = join(root, 'dist-new');
+  const dist = resolve(repo, arg('dist', join(root, 'dist-new')));
   const marker = join(dist, 'street-audit-build.json');
   if (!flag('nobuild')) {
     const sourceState = git('status', '--short', '--', 'src', 'public', 'index.html', 'vite.config.js');
@@ -348,7 +353,7 @@ async function capture() {
       }
       const result = mode === 'real' ? await captureReal(context, site) : await captureGame(context, site, out, base);
       console.log(site.id, result);
-      if (run?.tagMode) console.log(site.id, 'NEW+tags', await captureGame(context, site, out, base, '-tags'));
+      if (run?.tagMode && !flag('default-only')) console.log(site.id, 'NEW+tags', await captureGame(context, site, out, base, '-tags'));
     }
   } finally {
     await browser?.close();

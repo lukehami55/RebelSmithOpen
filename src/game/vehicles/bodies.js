@@ -9,18 +9,19 @@ import {fittings,frames,boxBody,trailerBody} from './parts.js';
 export {SPECS,TYPES,DRIVEN};
 const seq=(a,b,n)=>Array.from({length:n+1},(_,i)=>a+(b-a)*i/n);
 
-/** One body type. detail: 'near' | 'mid' | 'low'. Returns Shell (wheels included except when near). */
+/** One body type. detail: 'near' | 'mid' | 'low' | 'far' (low, with only what a pixel or two can show). Returns Shell (wheels included except when near). */
 export function buildBody(type,detail='near') {
-  const spec=SPECS[type],near=detail==='near',low=detail==='low',S=new Shell();
+  const spec=SPECS[type],near=detail==='near',far=detail==='far',low=detail==='low' || far,S=new Shell();
+  if (far) detail='low';
   if (spec.trailer) trailerBody(S,spec,detail);
   else {
-    shellOf(S,spec,near,low);
+    shellOf(S,spec,near,low,far);
     const form=formOf(spec);
     fittings(S,spec,form,detail);
     if (spec.cargo) boxBody(S,spec,detail);
     if (spec.tractor) frames(S,spec,detail);
   }
-  if (!near) for (const [x,r,z,twin] of wheelsOf(spec)) for (const sx of [1,-1]) S.append(buildWheel({...spec,radius:r},low?'low':'far',twin?1.9:1),[sx*x,r,z],sx<0);
+  if (!near) for (const [x,r,z,twin] of wheelsOf(spec)) for (const sx of [1,-1]) S.append(buildWheel({...spec,radius:r},far?'least':low?'low':'far',twin?1.9:1),[sx*x,r,z],sx<0);
   return S;
 }
 
@@ -31,7 +32,7 @@ export function wheelsOf(spec) {
   return out;
 }
 
-function shellOf(S,spec,near,low) {
+function shellOf(S,spec,near,low,far=false) {
   const form=formOf(spec),{half,ends,top,belt,wide}=form,{front,rear,clear}=spec,R=spec.radius,Ra=R+.062;
   const axles=spec.axles.filter(a=>a>rear);
   const bowed=(x,z)=>z-spec.bow*(x/half)**2*Math.max(0,1-(front-z)/1.5)+spec.bow*.7*(x/half)**2*Math.max(0,1-(z-rear)/.8);
@@ -43,7 +44,7 @@ function shellOf(S,spec,near,low) {
   const inBed=z=>spec.bed && !low && z>spec.bed[0] && z<spec.bed[1];
   // ---- stations ----
   const zs=new Set([rear,front]);
-  (near?[.012,.035,.07,.13,.22]:low?[.1]:[.035,.14]).forEach(d=>{zs.add(rear+d);zs.add(front-d);});
+  (near?[.012,.035,.07,.13,.22]:far?[]:low?[.1]:[.035,.14]).forEach(d=>{zs.add(rear+d);zs.add(front-d);});
   if (!low) for (const a of axles) {
     const n=near?12:6;
     for (let k=0;k<=n;k++) zs.add(a+Ra*Math.cos(Math.PI*k/n));
@@ -61,7 +62,7 @@ function shellOf(S,spec,near,low) {
     const keep=[stations[0]];
     for (let i=1;i<stations.length-1;i++) {
       const a=keep.at(-1),b=stations[i+1],z=stations[i],t=(z-a)/(b-a);
-      if (Math.abs(top(a)+(top(b)-top(a))*t-top(z))>.035) keep.push(z);
+      if (Math.abs(top(a)+(top(b)-top(a))*t-top(z))>(far?.05:.035)) keep.push(z);
     }
     stations=[...keep,stations.at(-1)];
   }
@@ -71,7 +72,7 @@ function shellOf(S,spec,near,low) {
     const flare=low?0:axles.reduce((s,a)=>s+.016*Math.max(0,1-((z-a)/(Ra+.2))**2),0),wl=w+Math.min(flare,.016);
     const g=Math.max(.02,T-b),re=Math.min(spec.edge,g*.8),cap=T-re,pts=near?
       [[wl*.957,y0],[wl*.985,y0+Math.min(.05,h*.15)],[wl,y0+h*.4],[wl*.996,y0+h*.75],[wl*.985,b-Math.min(.03,h*.1)]]:
-      low?[[wl*.97,y0],[wl,y0+h*.55]]:[[wl*.96,y0],[wl,y0+h*.4],[wl*.994,b-Math.min(.06,h*.2)]];
+      far?[[wl*.985,y0]]:low?[[wl*.97,y0],[wl,y0+h*.55]]:[[wl*.96,y0],[wl,y0+h*.4],[wl*.994,b-Math.min(.06,h*.2)]];
     const W=y=>wide(z,y),lower=pts.length;
     pts.push([W(b),b]);
     if (inBed(z)) {

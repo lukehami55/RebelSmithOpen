@@ -4,6 +4,8 @@
 // with one count is moved sideways as a whole, so its through lanes continue those of the narrower pieces at its ends.
 import {offsetLine} from '../../core/line.js';
 import {heading,isMinor} from './network.js';
+import {laneOffsets} from './offsets.js';
+import {asPlanned} from '../streets2/section.js';
 
 const HOPS=12;
 const through=e=>e.oneway && !e.link && !isMinor(e) && e.rank>=4 && e.lanes?.[0]>0;
@@ -31,11 +33,28 @@ function sideOf(edge,end,link) {
   return along[0]*h[1]-along[1]*h[0]>0?1:-1;
 }
 
-/** Sets edge.shift (metres right of travel the cross-section stands off its mapped line) and moves the line. */
+// The survey's turn lanes of a piece: {L, R} lanes that only turn left at the left, only right at the right, or null.
+function turnSides(e) {
+  const t=e.turns?.forward,n=e.lanes[0];
+  if (t?.length!==n) return null;
+  const only=re=>l=>l.length && l.every(v=>re.test(v)),lead=t.findIndex(l=>!only(/left|reverse/)(l)),trail=t.toReversed().findIndex(l=>!only(/right/)(l));
+  const L=lead<0?n:lead,R=trail<0?n:trail;
+  return L+R<n?{L,R}:null;
+}
+// Through lanes of a piece: its count less the turn lanes the survey names.
+const throughOf=e=>{const t=turnSides(e);return t?e.lanes[0]-t.L-t.R:e.lanes[0];};
+
+/**
+ * Sets edge.shift (metres right of travel the cross-section stands off its mapped line) and moves the line. Every piece keeps its THROUGH
+ * lanes about its mapped line, so they carry on from piece to piece whatever turn lanes open beside them. The through lanes are those the
+ * survey's turn lanes leave, else as many as the pieces on either side carry through (one hop further, so neighbouring tiles agree); where
+ * the extra lanes stand: as the turn lanes say, else on a ramp's side, on a freeway at the right, on a street before a junction at the left.
+ * Lanes are where the cross-section puts them (offsets.js), whatever their widths.
+ */
 export function alignRuns(edges) {
   const done=new Set();
   for (const edge of edges.toSorted((a,b)=>a.id<b.id?-1:1)) {
-    if (done.has(edge) || !through(edge)) continue;
+    if (done.has(edge) || !through(edge) || edge.roundabout) continue;
     const n=edge.lanes[0],run=[edge];
     let up=null,down=null;
     for (const [end,push] of [['a',e=>run.unshift(e)],['b',e=>run.push(e)]]) {
@@ -50,28 +69,30 @@ export function alignRuns(edges) {
       }
     }
     for (const e of run) done.add(e);
-    const counts=[up,down].filter(q=>q?.edge && !q.edge.link).map(q=>q.edge.lanes[0]),base=counts.length?Math.min(...counts):n;
-    if (base>=n) continue;
-    // Which side the extra lanes open on.
-    let side=0;
-    const grew=up?.edge && up.edge.lanes[0]<n,shrank=down?.edge && down.edge.lanes[0]<n;
-    // The survey's turn lanes say where the added lanes are: left-only lanes at the left, right-only at the right (one each side: no shift).
-    const t=run.map(e=>e.turns?.forward).find(l=>l?.length===n),k=n-base,turns=re=>l=>l.length && l.every(v=>re.test(v));
-    const lead=t?t.findIndex(l=>!turns(/left|reverse/)(l)):-1,L=t?(lead<0?n:lead):0,trail=t?t.toReversed().findIndex(l=>!turns(/right/)(l)):-1,R=t?(trail<0?n:trail):0;
-    let kL=null;
-    if (t && (L || R) && L+R>=k) {kL=Math.min(L,k);if (k-kL>R) kL=null;}
-    if (kL!==null) side=0;
-    else if (grew && up.links.length) side=sideOf(up.from,'a',up.links[0]);
-    else if (shrank && down.links.length) side=sideOf(down.from,'b',down.links[0]);
-    else if (edge.freeway || edge.rank>=8) side=1;
-    else {
-      // A pocket before a junction opens toward the middle.
-      const streets=down?.node?.edges.filter(q=>!isMinor(q.edge)).length ?? 0;
-      side=streets>=3?-1:1;
+    // Pieces the survey gives turn lanes keep their own; the others carry what the pieces either side carry through.
+    const counts=[up,down].filter(q=>q?.edge && !q.edge.link && q.edge.lanes?.[0]>0).map(q=>throughOf(q.edge));
+    const T0=Math.max(1,Math.min(n,...counts)),k=n-T0;
+    let kL0=0;
+    if (k) {
+      let side;
+      const grew=up?.edge && up.edge.lanes[0]<n,shrank=down?.edge && down.edge.lanes[0]<n;
+      if (grew && up.links.length) side=sideOf(up.from,'a',up.links[0]);
+      else if (shrank && down.links.length) side=sideOf(down.from,'b',down.links[0]);
+      else if (edge.freeway || edge.rank>=8) side=1;
+      else {
+        // A pocket before a junction opens toward the middle.
+        const streets=down?.node?.edges.filter(q=>!isMinor(q.edge)).length ?? 0;
+        side=streets>=3?-1:1;
+      }
+      kL0=side<0?k:0;
     }
-    const W=edge.laneWidth+.15,shift=kL!==null?(k-2*kL)*W/2:side*(n-base)*W/2;
-    if (Math.abs(shift)<1e-9) continue;
     for (const e of run) {
+      const c=laneOffsets(e).forward,own=turnSides(e),T=own?n-own.L-own.R:T0,kL=own?own.L:kL0,planned=asPlanned(e);
+      if (c.length!==n || T===n && !planned) continue;
+      // A planned piece's through lanes stand about its line (OSM's placement when none is tagged: the middle of the lanes), whatever lies
+      // beyond them at the kerbs; the old kit's cross-section keeps its own offset (a freeway's toward its wide shoulder).
+      const mean=a=>a.reduce((x,y)=>x+y,0)/a.length,shift=(planned?0:mean(c))-mean(c.slice(kL,kL+T));
+      if (Math.abs(shift)<1e-9) continue;
       e.shift=shift;
       e.points=offsetLine(e.points,shift);
     }
@@ -83,7 +104,13 @@ export function alignRuns(edges) {
 export function placementShift(edge) {
   const m=String(edge.facts?.placement ?? '').match(/^(left_of|middle_of|right_of):(\d+)$/),n=edge.lanes?.[0];
   if (!m || !edge.oneway || !(n>0)) return null;
-  const k=Math.max(1,Math.min(n,Number(m[2]))),w=edge.laneWidth+.15,at=(k-1+(m[1]==='left_of'?0:m[1]==='middle_of'?.5:1)-n/2)*w;
+  const k=Math.max(1,Math.min(n,Number(m[2])));
+  // A planned cross-section: the named lane's edge or middle, where its lane list puts it.
+  if (asPlanned(edge)) {
+    const l=edge.laneSpec.filter(q=>q.kind==='lane')[k-1];
+    return l?-(m[1]==='left_of'?l.from:m[1]==='middle_of'?(l.from+l.to)/2:l.to):null;
+  }
+  const w=edge.laneWidth+.15,at=(k-1+(m[1]==='left_of'?0:m[1]==='middle_of'?.5:1)-n/2)*w;
   return -(at+(edge.freeway?-.5:0));
 }
 /** A surveyed placement settles where a carriageway lies; it takes the place of the run's guess. */

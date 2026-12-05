@@ -1,0 +1,93 @@
+// What the kerbs of a planned street hold mid-block. Turn lanes shape only the last stretch before a junction; between corners a curbed
+// street lined with walls keeps cars at its kerbs where the survey maps them, where the walls leave room for them, or in its kerb lane
+// where the street carries few enough cars to spare it (the inventory's daily traffic against its through lanes).
+const PARK=2.6,LANE_MAX=3.65,APPROACH=30;
+
+/** Through lanes one direction needs at the peak: a tenth of the day's cars, 55% of them one way on a two-way street, 800 an hour a lane at signals. */
+export function lanesNeeded(edge) {
+  const a=edge.aadt ?? edge.facts?.hpms?.aadt;
+  return a>0?Math.max(1,Math.ceil(a*.1*(edge.oneway?1:.55)/800)):null;
+}
+
+/** The survey's turn words of each lane of a lane list (left to right along the edge, as lines.js reads them). */
+export function turnsOf(edge,spec) {
+  const out=new Map();
+  for (const [dir,key] of [[1,'forward'],[-1,'backward']]) {
+    const mine=spec.filter(l=>l.kind==='lane' && l.dir===dir),list=edge.turns?.[key];
+    if (list?.length===mine.length) (dir>0?mine:mine.toReversed()).forEach((l,k)=>out.set(l,list[k]));
+  }
+  return out;
+}
+const turnOnly=(t,side)=>Boolean(t?.length) && !t.some(v=>/through|none/.test(v)) && t.every(v=>(side>0?/right/:/left|reverse/).test(v));
+
+/** Index of the outermost part of a side that is not a shoulder. */
+const kerbIndex=(parts,k)=>{let i=k>0?parts.length-1:0;while (parts[i]?.kind==='shoulder' && parts[i-k]) i-=k;return i;};
+
+/**
+ * A walled block of a planned street (streets/kerbs.js): parking lanes are added at kerbs that have none, the width grown for them up to
+ * `limit` (the half the walls and walks leave); where it cannot grow, the kerb lane parks if the street can spare it: an inventory or class
+ * count when the rest carry its traffic, a surveyed count only where that lane is a turn lane (its last stretch stays clear to turn from).
+ * Sides the survey says 'no', and kerbs with a bike or bus lane, stay as they are. Returns true if changed.
+ */
+export function addParking(edge,limit) {
+  let parts=edge.laneSpec.map(l=>({...l}));
+  const no=side=>edge.survey?.parking?.[side>0?1:0]==='no';
+  const sides=[1,-1].filter(k=>!no(k) && !/parking|bike|bus/.test(parts[kerbIndex(parts,k)]?.kind ?? ''));
+  if (!sides.length) return false;
+  const outer=k=>k>0?parts.at(-1):parts[0],shoulder=k=>outer(k)?.kind==='shoulder'?outer(k).to-outer(k).from:0;
+  const need=k=>Math.max(0,PARK-shoulder(k)),grows=list=>edge.half+list.reduce((n,k)=>n+need(k),0)/2;
+  const grow=grows(sides)<=limit?sides:sides.filter(k=>grows([k])<=limit).slice(0,1);
+  let changed=false;
+  for (const k of grow) {
+    const o=outer(k);
+    // A shoulder at the kerb becomes the parking lane's own width.
+    if (o?.kind==='shoulder') {Object.assign(o,{kind:'parking',stand:'parallel',mapped:true});const d=need(k);if (k>0) o.to+=d;else o.from-=d;}
+    else if (k>0) parts.push({kind:'parking',dir:1,from:o.to,to:o.to+PARK,stand:'parallel',mapped:true});
+    else parts.unshift({kind:'parking',dir:-1,from:o.from-PARK,to:o.from,stand:'parallel',mapped:true});
+    changed=true;
+  }
+  const needed=lanesNeeded(edge),turns=turnsOf(edge,parts),approach=[null,null];
+  for (const k of sides.filter(s=>!grow.includes(s))) {
+    const i=kerbIndex(parts,k),l=parts[i];
+    if (l?.kind!=='lane') continue;
+    const same=parts.filter(q=>q.kind==='lane' && q.dir===l.dir).length,turning=turnOnly(turns.get(l),k);
+    const spare=edge.counted==='osm' || edge.counted==='twin'?turning && same>=2:same>=2 && same-1>=(needed ?? (edge.lanes[0]+edge.lanes[1]>=3?1:same));
+    if (!spare) continue;
+    // The kerb lane parks; shoulders beyond it are its own; the street keeps its kerbs where the width was seen, else narrows to the bays.
+    const outside=k>0?parts.slice(i+1):parts.slice(0,i),room=(l.to-l.from)+outside.reduce((n,q)=>n+q.to-q.from,0);
+    parts=k>0?parts.slice(0,i+1):parts.slice(i);
+    const kept=edge.measured || edge.facts?.width?room:PARK,lanes=parts.filter(q=>q.kind==='lane' || q.kind==='centre');
+    // Width the bays do not need widens the lanes left (to 3.65 m), then the bays.
+    let spareWidth=kept-PARK;
+    const wid=[];
+    for (const q of parts) {
+      let w=q.to-q.from;
+      if (q===l) w=PARK;
+      else if (lanes.includes(q) && spareWidth>0) {const t=Math.min(spareWidth,Math.max(0,LANE_MAX-w));w+=t;spareWidth-=t;}
+      wid.push(w);
+    }
+    wid[parts.indexOf(l)]+=Math.max(0,spareWidth);
+    Object.assign(l,{kind:'parking',stand:'parallel',mapped:true});
+    if (turning) approach[k>0?0:1]=l.dir>0?'b':'a';
+    let at=0;
+    parts.forEach((q,j)=>{q.from=at;q.to=at+=wid[j];});
+    changed=true;
+  }
+  if (!changed) return false;
+  const total=parts.at(-1).to-parts[0].from,shift=-(parts[0].from+total/2);
+  for (const l of parts) {l.from+=shift;l.to+=shift;}
+  parts.half=total/2;
+  if (approach[0] || approach[1]) parts.approach=approach;
+  edge.laneSpec=parts;edge.half=parts.half;
+  edge.lanes=[parts.filter(q=>q.kind==='lane' && q.dir>0).length,parts.filter(q=>q.kind==='lane' && q.dir<0).length];
+  return true;
+}
+
+/** Kerbside parking of a planned street (streets/kerbs.js): the survey's parking lanes always; parking room the width left only where walls
+ *  line the block (`walled`). {right,left:'along'|'slant'|null,lanes,centre,approach?:[right,left end kept clear]} or null. */
+export function specKerb(edge,walled) {
+  const s=edge.laneSpec,side=l=>l?.kind==='parking' && (l.mapped || walled)?(/diag|perp/.test(l.stand ?? '')?'slant':'along'):null;
+  const right=side(s.at(-1)),left=side(s[0]);
+  return right || left?{right,left,lanes:edge.lanes.slice(),centre:edge.centre ?? 0,...(s.approach?{approach:s.approach}:{})}:null;
+}
+export {APPROACH};

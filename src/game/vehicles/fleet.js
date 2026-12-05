@@ -1,6 +1,7 @@
-// Instanced vehicle renderer for traffic, parked cars and wrecks. Three detail tiers of
+// Instanced vehicle renderer for traffic, parked cars and wrecks. Four detail tiers of
 // the same body overlap in distance and cross-fade by screen-space dither, so nothing
-// swaps. Shadows come from one unchanging proxy per body at every distance.
+// swaps. Shadows come from one unchanging proxy per body at every distance: the low body
+// in the nearest map, the far body (finer than a texel of the others) in the two beyond.
 //
 //   const fleet=createFleet(scene);
 //   const car=fleet.add({type:'suv',x,y,z,yaw,pitch:0,roll:0,paint:[r,g,b],fixed:false});
@@ -21,7 +22,7 @@ import {cascadesNow,innermost,perCascade} from '../../render/cascades.js';
 
 export {TYPES,SPECS};
 // in start, in end, out start, out end (metres from the camera)
-export const BANDS={near:[-2,-1,36,46],mid:[36,46,110,135],low:[110,135,520,600]};
+export const BANDS={near:[-2,-1,36,46],mid:[36,46,110,135],low:[110,135,190,220],far:[190,220,520,600]};
 const CONTACT=90;
 const FRONT_STYLES=['five','multi','six','steel'];
 
@@ -68,6 +69,8 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     mesh.frustumCulled=false;mesh.castShadow=castShadow;mesh.receiveShadow=receiveShadow;mesh.count=0;mesh.visible=false;
     mesh.name='fleet';
     if (castShadow) perCascade(mesh,()=>sorting);
+    // A stand-in only casts: in the picture itself it would be drawn for nothing (colour and depth are off).
+    if (castShadow && !paint) {let held=0;mesh.onBeforeRender=()=>{held=mesh.count;mesh.count=0;};mesh.onAfterRender=()=>{mesh.count=held;};}
     cap=n;
     if (old) {
       mesh.instanceMatrix.array.set(old.instanceMatrix.array);
@@ -100,6 +103,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
       if (paint) {flag(mesh.geometry.attributes.aPaint,4);flag(mesh.geometry.attributes.aLights,4);flag(mesh.geometry.attributes.aWear,4);}
     },
     get count() {return n;},
+    get mesh() {return mesh;},
     /** Many at once, without paint: matrices end to end. */
     fill(matrices) {
       while (n+matrices.length/16>cap) {mesh.count=n;make(cap*2);}
@@ -111,7 +115,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
 }
 
 // A car and how far a shadow map may move before it is drawn.
-const REACH=26,listsOf=t=>[t.near,t.mid,t.low,t.shadow];
+const REACH=26,listsOf=t=>[t.near,t.mid,t.low,t.far,t.shadow,t.shade];
 /** Matrices of the cars of a cell, end to end, by type. */
 function blocksOf(list) {
   const by={};
@@ -151,7 +155,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   group.matrixAutoUpdate=false;
   scene.add(group);
   const uniforms={uViewer:{value:new THREE.Vector3()},uTime:{value:0}};
-  const bands=Object.fromEntries(Object.entries(BANDS).map(([k,b])=>[k,b.map((v,i)=>k==='low' && i>1?v:v<0?v:v*scale)]));
+  const bands=Object.fromEntries(Object.entries(BANDS).map(([k,b])=>[k,b.map((v,i)=>k==='far' && i>1?v:v<0?v:v*scale)]));
   const skins=Object.fromEntries(TYPES.filter(t=>!SPECS[t].trailer).map(t=>[t,skinUniforms(t)]));
   const plain=Object.fromEntries(Object.entries(bands).map(([k,b])=>[k,vehicleMaterial(uniforms,b)]));
   const dressed={};
@@ -164,11 +168,10 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   function build() {
     built=true;
     for (const type of TYPES) {
-      const g=d=>geometryOf(buildBody(type,d),SPECS[type]);
-      const low=g('low'),proxy=low.clone();
-      proxy.scale(.95,.965,.975);proxy.translate(0,.02,0);
-      tiers[type]={near:instanced(group,g('near'),materialOf(type,'near'),24),mid:instanced(group,g('mid'),materialOf(type,'mid'),48),low:instanced(group,low,materialOf(type,'low'),128),
-        shadow:instanced(group,proxy,proxyMaterial,64,{paint:false,castShadow:true,receiveShadow:false}),cast:[[],[],[]],blocks:[[],[],[]]};
+      const g=d=>geometryOf(buildBody(type,d),SPECS[type]),proxy=b=>b.clone().scale(.95,.965,.975).translate(0,.02,0);
+      const low=g('low'),far=g('far'),stand={paint:false,castShadow:true,receiveShadow:false};
+      tiers[type]={near:instanced(group,g('near'),materialOf(type,'near'),24),mid:instanced(group,g('mid'),materialOf(type,'mid'),48),low:instanced(group,low,materialOf(type,'low'),64),
+        far:instanced(group,far,materialOf(type,'far'),128),shadow:instanced(group,proxy(low),proxyMaterial,32,stand),shade:instanced(group,proxy(far),proxyMaterial,64,stand),cast:[[],[],[]],blocks:[[],[],[]]};
     }
     const styleOf={};
     for (const type of TYPES) styleOf[SPECS[type].wheel]??=type;
@@ -289,7 +292,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     for (const o of opened.values()) {o.body.begin();o.door.begin();}
     contact.begin();
     lamps.begin(camera,camera.view?.fullHeight ?? camera.userData?.height);
-    const end=bands.low[3],full=bands.mid[3];
+    const end=bands.far[3],full=bands.mid[3];
     /** One car at distance d from the eye. map: the innermost shadow map that reaches it. seen: may it be in the picture? */
     const show=(car,d,map,seen)=>{
       const t=tiers[car.type];
@@ -305,7 +308,8 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
         pushWheels(car);
       }
       if (d>bands.mid[0] && d<bands.mid[3]) t.mid.push(car.matrix,car);
-      if (d>bands.low[0]) t.low.push(car.matrix,car);
+      if (d>bands.low[0] && d<bands.low[3]) t.low.push(car.matrix,car);
+      if (d>bands.far[0]) t.far.push(car.matrix,car);
       if (d<CONTACT && !car.airborne) {
         const b=car.spec;
         M4.fromArray(car.matrix);
@@ -334,28 +338,33 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (d-cell.r>end) continue;
       // A cell is in the picture unless all of it lies outside the cone about the view.
       const seen=!cone || inCone(cone,dx,dy,dz,d,cell.r),map=innermost(cell.x,cell.y,cell.z,cell.r+REACH);
-      const whole=d+cell.r<=end;
-      if (map<3 && whole) {
+      // A cell the nearest map reaches only in part gives that map its cars one by one: the map is small, a cell of garages is not.
+      const whole=d+cell.r<=end,each=map===0 && innermost(cell.x,cell.y,cell.z,REACH-cell.r)!==0;
+      if (map<3 && whole && !each) {
         // The shadows of a cell that lies within reach as a whole are one copy.
         cell.blocks ??= blocksOf(cell.list);
         for (const type in cell.blocks) tiers[type].blocks[map].push(cell.blocks[type]);
       }
-      if (!seen && (whole || map>2)) continue;
+      if (!seen && (whole && !each || map>2)) continue;
       const plain=d-cell.r>full && d+cell.r<end;
       for (const car of cell.list) {
         if (car.hidden) continue;
         const q=plain?d:Math.hypot(car.x-vx,car.y-vy,car.z-vz);
-        if (q<=end) show(car,q,whole?3:map,seen && (plain || !cone || inCone(cone,car.x-vx,car.y-vy,car.z-vz,q,6)));
+        if (q<=end) show(car,q,each?innermost(car.x,car.y,car.z,REACH):whole?3:map,seen && (plain || !cone || inCone(cone,car.x-vx,car.y-vy,car.z-vz,q,6)));
       }
     }
     for (const t of Object.values(tiers)) {
-      const {counts}=t.shadow.sorting;
+      // The nearest map takes the low body; all three take the far one, the nearest only when its sorting is out of date.
+      const near=t.shadow.sorting,far=t.shade.sorting;
+      for (const car of t.cast[0]) t.shadow.push(car.matrix,car);
+      for (const block of t.blocks[0]) t.shadow.fill(block);
+      near.counts[0]=t.shadow.count;near.counts[1]=near.counts[2]=far.counts[0]=0;
       for (let k=0;k<3;k++) {
-        for (const car of t.cast[k]) t.shadow.push(car.matrix,car);
-        for (const block of t.blocks[k]) t.shadow.fill(block);
-        counts[k]=t.shadow.count;
+        for (const car of t.cast[k]) t.shade.push(car.matrix,car);
+        for (const block of t.blocks[k]) t.shade.fill(block);
+        if (k) far.counts[k]=t.shade.count;
       }
-      cascadesNow(t.shadow.sorting.at);
+      cascadesNow(near.at);cascadesNow(far.at);
       for (const l of listsOf(t)) l.end();
     }
     for (const l of Object.values(wheels)) l.end();
@@ -406,9 +415,9 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     const cell=cells.get(`${Math.floor(x/SIZE)},${Math.floor(z/SIZE)}`);
     return cell?.list.find(f=>(f.x-x)**2+(f.z-z)**2<.8) ?? null;
   }
-  return {group,add,remove,update,addPacket,hourly,parkedAt,parkedNear,get changes() {return changes;},pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
+  return {group,tiers,add,remove,update,addPacket,hourly,parkedAt,parkedNear,get changes() {return changes;},pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
     removePacket(list) {list.forEach(remove);},
-    counts() {return Object.fromEntries(Object.entries(tiers).map(([k,t])=>[k,[t.near.count,t.mid.count,t.low.count]]));},
+    counts() {return Object.fromEntries(Object.entries(tiers).map(([k,t])=>[k,[t.near.count,t.mid.count,t.low.count,t.far.count]]));},
     /** Blacken and wreck a vehicle for good. */
     wreck(car) {car.wear[3]=Math.max(car.wear[3],.5);car.wear[0]=Math.max(car.wear[0],.45);car.wear[1]=Math.max(car.wear[1],.5);car.lights.head=car.lights.brake=car.lights.turn=car.lights.reverse=0;car.lamps.fill(0);car.wrecked=true;},
     dispose() {

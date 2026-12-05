@@ -5,7 +5,8 @@ import {pointAt,samples} from '../../core/line.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {insidePolygon,overlaps} from '../../data/geography.js';
-import {addParking,asPlanned,specKerb} from '../streets2/section.js';
+import {asPlanned} from '../streets2/section.js';
+import {APPROACH,addParking,specKerb} from '../streets2/kerbside.js';
 
 const CLASS=/^(residential|unclassified|living_street|tertiary|secondary|primary)$/,STEP=6,WALL=7.5,LANE=3.2,BAY=2.35,LONG=6.6,SLANT={angle:Math.PI/3,depth:5.3,pitch:3.1};
 
@@ -92,10 +93,13 @@ export function kerbStalls(edges,bounds,blocked,origin=null) {
   }
   return out;
 }
+// Where a side's bays run: clear of the corners, and of the last stretch where its kerb lane turns (`kerb.approach`).
+const runOf=(edge,k)=>{const end=edge.kerb.approach?.[k];return [Math.max(edge.trimA+(end==='a'?APPROACH:8.5),9),edge.length-Math.max(edge.trimB+(end==='b'?APPROACH:8.5),9)];};
 export function bays(edge) {
-  const out=[],from=Math.max(edge.trimA+8.5,9),to=edge.length-Math.max(edge.trimB+8.5,9);
+  const out=[];
   for (const [kind,side] of [[edge.kerb.right,1],[edge.kerb.left,-1]]) {
     if (!kind) continue;
+    const [from,to]=runOf(edge,side>0?0:1);
     const pitch=kind==='slant'?SLANT.pitch:LONG,n=Math.floor((to-from)/pitch),start=from+(to-from-n*pitch)/2;
     for (let i=0;i<n;i++) {
       const p=pointAt(edge.points,start+pitch*(i+.5)),way=edge.oneway?1:side,nx=-p.dz*side,nz=p.dx*side;
@@ -114,7 +118,7 @@ export function paintKerbs(paint,edges,bounds,blocked,white) {
     if (!edge.kerb || edge.kerb.tight || edge.rank<4 && edge.kerb.right!=='slant' || !overlaps(edge.box,bounds,4)) continue;
     for (const [kind,side] of [[edge.kerb.right,1],[edge.kerb.left,-1]]) {
       if (!kind) continue;
-      const pitch=kind==='slant'?SLANT.pitch:LONG,from=Math.max(edge.trimA+8.5,9),to=edge.length-Math.max(edge.trimB+8.5,9),n=Math.floor((to-from)/pitch),start=from+(to-from-n*pitch)/2;
+      const pitch=kind==='slant'?SLANT.pitch:LONG,[from,to]=runOf(edge,side>0?0:1),n=Math.floor((to-from)/pitch),start=from+(to-from-n*pitch)/2;
       for (let i=0;i<=n;i++) {
         const p=pointAt(edge.points,start+pitch*i),nx=-p.dz*side,nz=p.dx*side,x=p.x+nx*(edge.half-.6),z=p.z+nz*(edge.half-.6);
         if (blocked(p.x+nx*(edge.half+1.2),p.z+nz*(edge.half+1.2),x,z)) continue;

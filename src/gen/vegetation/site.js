@@ -69,7 +69,8 @@ export function buildSite(tile) {
   const roofDistance=distanceInside(open,grid.width,grid.height,grid.step,16);
   const surface=tile.surfaceAt?.bind(tile) ?? null,clearance=tile.clearance?.bind(tile) ?? null,space=surface && tile.buildingPlan?spaceOf(tile):null;
   // Ways in: a tree pit keeps clear of a door and of the canopy or awning that usually stands over it.
-  const doors=(tile.buildingPlan?.frontage ?? []).flatMap(f=>[f.door,...(f.doors ?? [])]).filter(d=>d && Number.isFinite(d.x));
+  // Entrance canopies of hotels, offices and shops reach several metres either side of the door.
+  const HOME=/^(house|mobilehome|rowhouse|tripledecker|townhouse)$/,doors=(tile.buildingPlan?.frontage ?? []).flatMap(f=>[f.door,...(f.doors ?? [])].filter(d=>d && Number.isFinite(d.x)).map(d=>({x:d.x,z:d.z,r:(d.width ?? 0)/2+(HOME.test(f.kind)?3:/^(tower|highrise|midrise|hotel|office)$/.test(f.kind)?10:6)})));
   // Nearest kerb (roadway or curb) within 2.4 m of a point on a walk: {d, ux, uz} toward it, or null.
   const kerb=(x,z)=>{
     let best=null;
@@ -96,10 +97,10 @@ export function buildSite(tile) {
       return surface?!HARD.has(surface(x,z)) && kind[k]<PLAY:kind[k]===FREE;
     },
     /** May something rooted stand here, `margin` metres from paving and `wall` from a building, clear of whatever else stands there? */
-    free(x,z,margin=.5,wall=1,what='plant') {
+    free(x,z,margin=.5,wall=1,what='plant',sightless=false) {
       if (!site.open(x,z)) return false;
       if (roofDistance[grid.index(x,z)]<wall) return false;
-      if (what==='tree' && sight[grid.index(x,z)]) return false;
+      if (what==='tree' && !sightless && sight[grid.index(x,z)]) return false;
       if (clearance && clearance(x,z)<margin) return false;
       // Blocks the ground stage does not know about (rails, decks, play) keep their own margin.
       for (let a=0;a<8;a++) {
@@ -122,7 +123,7 @@ export function buildSite(tile) {
      * A tree pit in a paved walk near (x,z): its centre a metre in from the kerb, a clear walk of 1.5 m left between it and the wall,
      * clear of doors, poles and anything else standing, outside sight lines. {x,z,ux,uz} (toward the kerb) or null.
      */
-    pit(x,z,reach) {
+    pit(x,z,reach,sightless=false) {
       if (!surface) return null;
       for (let r=0;r<=reach;r+=.5) {
         const steps=r?Math.max(8,Math.ceil(r*9)):1;
@@ -132,21 +133,21 @@ export function buildSite(tile) {
           const k=kerb(px,pz);
           if (!k || k.d<.5) continue;
           const qx=px+k.ux*(k.d-1),qz=pz+k.uz*(k.d-1),q=grid.index(qx,qz);
-          if (q<0 || sight[q] || surface(qx,qz)!=='sidewalk' || roofDistance[q]<2.5) continue;
-          if (doors.some(d=>Math.hypot(d.x-qx,d.z-qz)<3.5+(d.width ?? 0)/2) || space?.standing('tree',{x:qx,z:qz,r:.75},{gap:.6,y1:6})) continue;
+          if (q<0 || surface(qx,qz)!=='sidewalk' || roofDistance[q]<2.5) continue;
+          if (!sightless && sight[q] || doors.some(d=>Math.hypot(d.x-qx,d.z-qz)<d.r) || space?.standing('tree',{x:qx,z:qz,r:.75},{gap:.6,y1:6})) continue;
           return {x:qx,z:qz,ux:k.ux,uz:k.uz};
         }
       }
       return null;
     },
     /** Nearest free spot within `reach` metres, or null. */
-    settle(x,z,reach,margin,wall,what='plant') {
-      if (site.free(x,z,margin,wall,what)) return [x,z];
+    settle(x,z,reach,margin,wall,what='plant',sightless=false) {
+      if (site.free(x,z,margin,wall,what,sightless)) return [x,z];
       for (let r=.5;r<=reach;r+=.5) {
         const steps=Math.max(8,Math.ceil(r*9));
         for (let a=0;a<steps;a++) {
           const px=x+Math.cos(a/steps*2*Math.PI)*r,pz=z+Math.sin(a/steps*2*Math.PI)*r;
-          if (site.free(px,pz,margin,wall,what)) return [px,pz];
+          if (site.free(px,pz,margin,wall,what,sightless)) return [px,pz];
         }
       }
       return null;

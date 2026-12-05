@@ -57,7 +57,9 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
         kind<6.5?aColor.rgb*vec3(1.,.5,.3)*.9*aLights.x:kind<7.5?vec3(.02,.1,1.)*6.*flash*beat:vec3(1.,.01,.02)*5.*flash*(1.-beat);
       #ifdef SKIN
       vSkin=aSkin;vWho=aPaint.w;vLamp=vec4(aLights.x,aLights.y,blink*left,blink*right);vReverse=aLights.w;
+      #ifdef INTERIOR
       vFacing=mat3(modelMatrix)*mat3(instanceMatrix);vEye=(uViewer-(modelMatrix*instanceMatrix)[3].xyz)*vFacing;
+      #endif
       #endif`);
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
       uniform vec4 uBand;uniform float uNight;
