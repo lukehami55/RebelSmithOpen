@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import {toGeo,toWorld,withinUsCoverage} from './data/geography.js';
 import {frameOf} from './data/frame.js';
 import {createSky,DEFAULT_HOUR,sunAt} from './render/sky.js';
-import {phaseOf,placeSeason,season,setSeason,SUMMER} from './render/season.js';
+import {phaseOf,placeSeason,season,seasonReady,setSeason,SUMMER} from './render/season.js';
+import {arrive as seasonArrive,ask as seasonAsk,depart as seasonDepart,flipForTools,goFull,seasonTick,variantsState} from './render/season-variants.js';
 import {createSun} from './render/sun.js';
 import {loadGroundTextures} from './render/textures.js';
 import {createGroundMaterials} from './render/ground-materials.js';
@@ -143,6 +144,9 @@ function turnYear(dt) {
   if (d>.5) d-=1;
   if (d<-.5) d+=1;
   const most=step*(yearWant===null?.13:.6),move=Math.abs(d)<.0006?d:Math.sign(d)*Math.min(Math.abs(d),most,Math.max(.0008,Math.abs(d)*step*7));
+  // Summer draws with lean shaders (render/season-variants.js): where it is going asks for the full ones, and the year holds until they are linked.
+  seasonReady(yearWant ?? yearTo);
+  if (!seasonReady(season()+move)) return;
   setYear(season()+move);
   if (Math.abs(d-move)<1e-5) yearWant=yearTo=null;
 }
@@ -214,6 +218,7 @@ function open(next) {
   free.x=home.x;free.z=home.z;
   setAnchor(origin);
   view.air(regionAt(origin.centerLat,origin.centerLon));
+  seasonDepart();
   placeSeason(origin.centerLat,origin.centerLon,0);
   setYear(season());
   state='loading';
@@ -299,6 +304,7 @@ function pause(why='') {
   if (state!=='play') return;
   state='pause';
   pausedAt=performance.now();
+  seasonAsk(2); // the season control is in this menu
   glide.stop();
   game.setPaused(true);
   if (document.pointerLockElement) document.exitPointerLock();
@@ -388,6 +394,9 @@ function step(now) {
   if (state==='loading') updateLoading(now);
   shell.update(now);
   if (state==='play' || state==='pause' || state==='settle') game.update(dt,time.value);
+  // A frame left out while the season's shaders change over (render/season-variants.js): the last one stays up.
+  let changeOver=false;
+  if (state==='play' || state==='pause') {seasonArrive(view,scene,camera,now);changeOver=seasonTick(now);}
   if ((state==='play' || state==='settle') && !free.on) glide.update(dt,camera,state==='settle'?shell.arrival.pose:null,settings.fov);
   if (free.on) {
     camera.position.set(free.x,free.y,free.z);
@@ -414,7 +423,7 @@ function step(now) {
   if (shell.arrival.on && (state==='loading' || state==='settle') && !free.on) shell.arrival.draw(now,dt,{world,horizon,home,start:arriveAt,source:game.hud.map.source,settling:state==='settle'});
   // A menu's own map needs the machine more than a still picture behind it does.
   frames++;
-  if (state==='play' || state==='settle' || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null || yearTo!==null || yearWant!==null) || free.on) draw();
+  if (!changeOver && (state==='play' || state==='settle' || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null || yearTo!==null || yearWant!==null) || free.on)) draw();
   if (state==='settle') settle(dt);
 }
 function draw() {
@@ -448,7 +457,7 @@ ready=true;
 if (wanted) open(wanted);
 
 if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,
-  draw,setHour,env,setSeason(p) {yearTo=yearWant=null;setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
+  draw,setHour,env,seasonShaders:{state:variantsState,full:goFull,flip:flipForTools,ask:seasonAsk},setSeason(p) {yearTo=yearWant=null;setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
   begin() {free.on=true;free.y=(world.groundAt(free.x,free.z)?.y ?? 0)+200;document.getElementById('hud').hidden=true;},
   release() {free.on=false;document.getElementById('hud').hidden=false;},
   look(from,to,h,th) {

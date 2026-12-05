@@ -57,7 +57,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     level===0?source.features.start(bounds,origin,signal).catch(spare(new Map())):new Map(),
   ]);
   const held=level===0 && vectors?await source.features.gather({vectors,padded:bounds,origin,started:coarse,signal,kinds:['water']}).catch(spare({coarse,shapes:new Map()})):{coarse,shapes:new Map()};
-  held.spans=level===0?await spansOver(vectors,bounds,origin,signal).catch(spare(null)):null;
+  held.spans=level===0?await spansOver(vectors,bounds,origin,signal,source).catch(spare(null)):null;
   const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
   const region=regionAt(lat,lon);
   let fields=null;
@@ -70,9 +70,13 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
 }
 
 // Bridges over the patch, with the heights under the whole of each.
-async function spansOver(vectors,bounds,origin,signal) {
+async function spansOver(vectors,bounds,origin,signal,source=null) {
   const found=bridgeBox(vectors,bounds);
   if (!found) return null;
+  // The streets beneath take the widths and lane counts their tiles will give them (road facts), so a bridge's spans and bents are planned
+  // alike near and far: without them a freeway reads a lane wider here and its rail bridge turned into a truss until its tile came.
+  const under=vectors.roads.filter(r=>overlaps(r.box,found.box));
+  if (source?.roadFacts && under.length) await source.roadFacts.join(under,origin,signal).catch(()=>signal.throwIfAborted());
   const {points,over}=bridgeLattice(found),coords=new Float64Array(points.length);
   for (let k=0;k<points.length;k+=2) {const [lat,lon]=toGeo(points[k],points[k+1],origin);coords[k]=wrapLongitude(lon);coords[k+1]=lat;}
   return {found,far:over(await terrariumHeights(coords,14,signal))};

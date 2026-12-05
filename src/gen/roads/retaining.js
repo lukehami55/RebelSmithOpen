@@ -30,6 +30,9 @@ function edgeOf(a,s,side) {
 export function planWalls(tile,network) {
   const height=tile.rawHeight,edges=network.edges.filter(e=>!e.bridge && !e.tunnel && e.points?.length>1 && e.half>=2 && !e.foot && e.service!=='driveway' && e.service!=='parking_aisle');
   const runs=[],lots=tile.vectors?.parking ?? [];
+  // The survey is read only where this tile has it: beyond the window rawHeight holds its edge value, and would stand walls that are not there.
+  const [pw,pn,pe,ps]=tile.dem?.bounds?[tile.dem.bounds[0],tile.dem.bounds[1],tile.dem.bounds[0]+(tile.dem.side-1)*tile.dem.step,tile.dem.bounds[1]+(tile.dem.side-1)*tile.dem.step]:tile.padded;
+  const surveyed=(x,z)=>x>pw+1 && x<pe-1 && z>pn+1 && z<ps-1;
   for (const a of edges) {
     if (!overlaps(a.box,tile.padded,24)) continue;
     const others=edges.filter(b=>b!==a && overlaps(b.box,a.box,GAP+a.half+b.half));
@@ -41,7 +44,9 @@ export function planWalls(tile,network) {
       for (const b of others) {
         const q=project(b.points,p.x,p.z);
         if (!q || Math.abs(q.dx*p.dx+q.dz*p.dz)<.9) continue;
-        const gap=q.distance-a.half-b.half,f=Math.max(0,q.distance-b.half+.5)/(q.distance || 1),yLow=height(p.x,p.z),rise=height(p.x+(q.x-p.x)*f,p.z+(q.z-p.z)*f)-yLow,yHigh=yLow+rise;
+        const gap=q.distance-a.half-b.half,f=Math.max(0,q.distance-b.half+.5)/(q.distance || 1),ux=p.x+(q.x-p.x)*f,uz=p.z+(q.z-p.z)*f;
+        if (!surveyed(p.x,p.z) || !surveyed(ux,uz)) continue;
+        const yLow=height(p.x,p.z),rise=height(ux,uz)-yLow,yHigh=yLow+rise;
         if (gap<1 || gap>GAP || rise<LOW) continue;
         // The rise is read at the upper pavement's near edge (a road climbing away beyond it is not the step). The most pressing neighbour: the most rise the room beside it cannot bank.
         const need=rise-(gap-1.2)/2;

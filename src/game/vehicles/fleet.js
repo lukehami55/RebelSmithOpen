@@ -104,6 +104,13 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     },
     get count() {return n;},
     get mesh() {return mesh;},
+    /** A cell's cars of one type at once (drawOf): matrices, paint, lamps and wear end to end. */
+    fillAll(b) {
+      while (n+b.n>cap) {mesh.count=n;make(cap*2);}
+      mesh.instanceMatrix.array.set(b.m,n*16);
+      if (paint) {const a=mesh.geometry.attributes;a.aPaint.array.set(b.paint,n*4);a.aLights.array.set(b.lights,n*4);a.aWear.array.set(b.wear,n*4);}
+      n+=b.n;
+    },
     /** Many at once, without paint: matrices end to end. */
     fill(matrices) {
       while (n+matrices.length/16>cap) {mesh.count=n;make(cap*2);}
@@ -114,6 +121,18 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
   };
 }
 
+/** What a cell draws as a whole (all of it in one band): its shown cars not under another deck, by type, as fillAll takes them; those under
+ *  a deck go one by one (their sight test asks of the eye). Remade when the cell's cars change (cell.blocks too). */
+function drawOf(list) {
+  const by={},covered=[];
+  for (const car of list) if (!car.hidden) {if (car.under) covered.push(car); else (by[car.type] ??=[]).push(car);}
+  for (const type in by) {
+    const cars=by[type],n=cars.length,b={n,m:new Float32Array(n*16),paint:new Float32Array(n*4),lights:new Float32Array(n*4),wear:new Float32Array(n*4)};
+    cars.forEach((car,k)=>{b.m.set(car.matrix,k*16);const c=car.paint;b.paint.set([c[0],c[1],c[2],car.who],k*4);b.lights.set(car.lamps,k*4);b.wear.set(car.wear,k*4);});
+    by[type]=b;
+  }
+  return {by,covered};
+}
 // A car and how far a shadow map may move before it is drawn.
 const REACH=26,listsOf=t=>[t.near,t.mid,t.low,t.far,t.shadow,t.shade];
 /** Matrices of the cars of a cell, end to end, by type. */
@@ -148,6 +167,19 @@ const HERE={2:[.95,.95,.95,.95,.95,.92,.85,.7,.58,.55,.55,.55,.55,.55,.55,.58,.6
 /** Is a parked car there at hour h? Each car keeps its own chance, so the same ones come and go. */
 export const presentAt=(car,h)=>{const t=HERE[car.park];if (!t) return true;const a=((Math.floor(h)%24)+24)%24,f=h-Math.floor(h);return car.chance<t[a]*(1-f)+t[(a+1)%24]*f;};
 let hourNow=12;
+
+/** Can no line from an eye dy above a covered car's deck (h away, level) reach any of the car through a garage side e metres off, within
+ *  its own bay (fleet gridOf stops a line at a bay's slot and its rows' ends, so it never passes under a split-level neighbour)?
+ *  Eye above: the line to the car's lowest point (its sill, 0.15 m) passes the side higher than the ceiling (3.2 m clear at most, fh 3.5,
+ *  and half a storey more), the deck rising 7% along all of the line.
+ *  Eye below: the line to its roof (top) passes the side lower than the spandrel (spandrel m over the deck). ramp: how much the deck
+ *  can rise or fall between the car and the side along the line (a ramp's grade times the part of the line along it). */
+export function sightShut(e,dy,h,top=2.2,spandrel=0,ramp=.07*e) {
+  if (e<=0 || h<1) return false;
+  // From above a half storey more (measured: some covered rows show under a higher ceiling than their own deck's).
+  if (dy>0) return .15+(dy-.15)*e/h>3.2+1.75+.07*e;
+  return top+(dy-top)*e/h<spandrel-ramp;
+}
 
 export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is the camera given to update() the one the picture is drawn with?
   const group=new THREE.Group();
@@ -191,7 +223,89 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const contact=instanced(group,new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),contactMaterial,96,{paint:false,receiveShadow:false});
   const cars=new Set(),moving=new Set(),cells=new Map(); // all; those that may move; parked ones by cell
   // Garages by id: the box their parked cars stand in, and those the eye is at this frame.
-  const garages=new Map(),atGarage=new Set();
+  // rule.covered (for tools, A/B in one page): 1 the sight test below, 2 near and mid bodies only, 3 no rule (every covered car drawn).
+  const garages=new Map(),atGarage=new Set(),rule={covered:1};
+  /** Where a garage stands, from its own cars on every deck, never past its outline: in each frame its stalls take (cars by yaw, 2 deg),
+   *  a row of cars is its stalls' depth (+-2.4 m of 2.65) along its run (+-1.2 m of 1.35 past the end cars, gaps up to 20 m bridged),
+   *  and two rows facing across an aisle (8-14 m apart) fill it. Rows back to back stay apart (0.5 m): a split-level garage is open
+   *  there. Laid on 0.5 m cells, a cell only where all of it is inside. Remade when the garage's cars change (v). */
+  const GRID=.5,BINS=32;
+  function gridOf(b) {
+    if (b.grid?.v===b.v) return b.grid;
+    const x0=b.x0-4,z0=b.z0-4,nx=Math.ceil((b.x1-b.x0+8)/GRID)+1,nz=Math.ceil((b.z1-b.z0+8)/GRID)+1,cells=new Uint8Array(nx*nz);
+    const byKey=new Map();
+    for (const c of b.cars) {const k=Math.round(((c.yaw%Math.PI)+Math.PI)%Math.PI/(Math.PI/90))%90;if (!byKey.has(k)) byKey.set(k,[]);byKey.get(k).push(c);}
+    // Orientation groups: the most taken 2-degree key and the keys either side of it (never a chain: a row turned further is its own group).
+    const seen=new Set(),groups=[];
+    for (const k of [...byKey.keys()].sort((a,b)=>byKey.get(b).length-byKey.get(a).length || a-b)) {
+      if (seen.has(k)) continue;
+      const g=[k,(k+1)%90,(k+89)%90].filter(q=>byKey.has(q) && !seen.has(q));
+      for (const q of g) seen.add(q);
+      groups.push(g);
+    }
+    for (const g of groups) {
+      const main=g.reduce((m,k)=>byKey.get(k).length>byKey.get(m).length?k:m,g[0]),a=main*Math.PI/90,fx=Math.sin(a),fz=Math.cos(a),sx=fz,sz=-fx;
+      const pts=g.flatMap(k=>byKey.get(k)).map(c=>{c.along=[sx,sz];return {u:c.x*sx+c.z*sz,v:c.x*fx+c.z*fz};}).sort((p,q)=>p.v-q.v);
+      // A row: cars within 0.8 m across (a stall's wobble), never a chain drifting across.
+      const rows=[];
+      for (const p of pts) {const r=rows.at(-1);if (r && p.v-r.first<.8) {r.us.push(p.u);r.sum+=p.v;} else rows.push({us:[p.u],sum:p.v,first:p.v});}
+      const segs=rows.map(r=>{
+        r.v=r.sum/r.us.length;r.us.sort((p,q)=>p-q);
+        const out=[[r.us[0],r.us[0]]];
+        for (const u of r.us) {const l=out.at(-1);if (u-l[1]<=20) l[1]=u; else out.push([u,u]);}
+        return out;
+      });
+      const rects=[];
+      rows.forEach((r,i)=>{
+        for (const [u0,u1] of segs[i]) rects.push([u0-1.2,u1+1.2,r.v-2.4,r.v+2.4]);
+        const n=rows[i+1];
+        if (n && n.v-r.v>8 && n.v-r.v<=14) for (const [a0,a1] of segs[i]) for (const [b0,b1] of segs[i+1]) {const lo=Math.max(a0,b0)-1.2,hi=Math.min(a1,b1)+1.2;if (hi>lo) rects.push([lo,hi,r.v,n.v]);}
+      });
+      const inR=(q,x,z)=>{const u=x*sx+z*sz,v=x*fx+z*fz;return u>=q[0] && u<=q[1] && v>=q[2] && v<=q[3];};
+      for (const q of rects) {
+        let xa=Infinity,xb=-Infinity,za=Infinity,zb=-Infinity;
+        for (const [u,v] of [[q[0],q[2]],[q[1],q[2]],[q[0],q[3]],[q[1],q[3]]]) {const x=u*sx+v*fx,z=u*sz+v*fz;xa=Math.min(xa,x);xb=Math.max(xb,x);za=Math.min(za,z);zb=Math.max(zb,z);}
+        for (let j=Math.max(0,Math.floor((za-z0)/GRID));j<=Math.min(nz-1,Math.floor((zb-z0)/GRID));j++) for (let i=Math.max(0,Math.floor((xa-x0)/GRID));i<=Math.min(nx-1,Math.floor((xb-x0)/GRID));i++) {
+          const cx=x0+i*GRID,cz=z0+j*GRID;
+          if (inR(q,cx,cz) && inR(q,cx+GRID,cz) && inR(q,cx,cz+GRID) && inR(q,cx+GRID,cz+GRID)) cells[j*nx+i]=1;
+        }
+      }
+    }
+    b.grid={v:b.v,x0,z0,nx,nz,cells};
+    for (const c of b.cars) c.inset=null;
+    return b.grid;
+  }
+  /** How far from a car, level, toward compass bin k of BINS, the garage reaches (the cells above; 0.5 m steps, at most 200 m). Null when
+   *  this frame's budget of steps is spent (the car is then drawn: a later frame works it out). */
+  let budget=0;
+  function insetOf(car,b,k) {
+    if (car.inset?.[k]>=0) return car.inset[k];
+    if (budget<=0) return null;
+    const g=gridOf(b),a=k*2*Math.PI/BINS,ux=Math.cos(a),uz=Math.sin(a);
+    car.inset ??=new Float32Array(BINS).fill(-1);
+    let s=0;
+    for (;s<200;s+=GRID) {
+      const i=Math.floor((car.x+ux*s-g.x0)/GRID),j=Math.floor((car.z+uz*s-g.z0)/GRID);
+      if (i<0 || j<0 || i>=g.nx || j>=g.nz || !g.cells[j*g.nx+i]) break;
+    }
+    budget-=s/GRID+1;
+    return car.inset[k]=s;
+  }
+  /** A car under another deck that no line from the eye can reach through the open side: the deck over it (eye above) or the deck edge
+   *  under the line (eye below) stands in the way, all the way across the car. Margins: a split-level neighbour bay half a storey higher
+   *  or lower (fh <= 3.5), the ramp's rise along the line (<= 6%); the cells never reach past the outline. */
+  function shut(car,vx,vy,vz) {
+    const b=garages.get(car.garage);
+    if (!b) return false;
+    const dx=vx-car.x,dz=vz-car.z,h=Math.hypot(dx,dz);
+    if (h<1) return false;
+    // The two bins either side of the line; the lesser, less 2% (a side square to the line between them is at most that nearer).
+    const t=(Math.atan2(dz,dx)/(2*Math.PI/BINS)+BINS)%BINS,k0=Math.floor(t)%BINS,e0=insetOf(car,b,k0),e1=e0===null?null:insetOf(car,b,(k0+1)%BINS);
+    if (e1===null) return false;
+    const e=Math.min(e0,e1)*.98,run=car.along?Math.abs(dx*car.along[0]+dz*car.along[1])/h:1;
+    // Spandrels stand at every deck edge but the ground's (its door, its plinth): 1.07 m (garages/plan.js SPANDREL), 1 m taken.
+    return sightShut(e,vy-car.y,h,car.spec.tall ?? car.spec.height,car.y-b.y0>1?1:0,.07*run*e);
+  }
 
   const opened=new Map(),spins=new Float32Array(4);
   /** Parts for a vehicle whose door is open: body without it, the door, and where it hangs. */
@@ -216,11 +330,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     return car;
   }
   function remove(car) {
-    if (car.garage) {const b=garages.get(car.garage);if (b && !--b.n) garages.delete(car.garage);car.garage=0;}
+    if (car.garage) {const b=garages.get(car.garage);if (b) {b.cars.delete(car);b.v++;if (!--b.n) garages.delete(car.garage);}car.garage=0;}
     const cell=car.cell;
     if (cell) {
       const i=cell.list.indexOf(car);
-      if (i>=0) {cell.list.splice(i,1);cell.blocks=null;changes++;}
+      if (i>=0) {cell.list.splice(i,1);cell.blocks=cell.draw=null;changes++;}
       if (!cell.list.length) cells.delete(cell.key);
       car.cell=null;
     }
@@ -238,7 +352,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     cell.y=(cell.y0+cell.y1)/2;
     cell.r=Math.hypot(SIZE*.7072+4,(cell.y1-cell.y0)/2+2);
     cell.list.push(car);
-    cell.blocks=null;
+    cell.blocks=cell.draw=null;
     car.cell=cell;
     moving.delete(car);
     changes++;
@@ -297,6 +411,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     lamps.begin(camera,camera.view?.fullHeight ?? camera.userData?.height);
     const end=bands.far[3],full=bands.mid[3];
     atGarage.clear();
+    budget=20000;
     for (const [id,b] of garages) if (vx>b.x0-12 && vx<b.x1+12 && vz>b.z0-12 && vz<b.z1+12 && vy>b.y0-6 && vy<b.y1+14) atGarage.add(id);
     /** One car at distance d from the eye. map: the innermost shadow map that reaches it. seen: may it be in the picture? */
     const show=(car,d,map,seen)=>{
@@ -313,9 +428,13 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
         pushWheels(car);
       }
       if (d>bands.mid[0] && d<bands.mid[3]) t.mid.push(car.matrix,car);
-      if (d>bands.low[0] && d<bands.low[3]) t.low.push(car.matrix,car);
-      // Under another deck a car shows only through the open sides, at most a few pixels past the low body's end: it fades out with that body.
-      if (d>bands.far[0] && !(car.under && !atGarage.has(car.garage))) t.far.push(car.matrix,car);
+      // Under another deck a car shows only through the open sides. Past the mid body's start (110-135 m) one that no line from the eye
+      // can reach through them is left out of the low and far bodies (shut()). Past the far body's start (190-220 m), from an eye no higher
+      // than its ceiling, it shows at most between the spandrel (1.07 m) and its roof, a strip of 1-4 pixels: it dithers out with the
+      // low body (not on the ground deck, which has no spandrel all round). On or in its own garage every car is drawn.
+      const under=d>bands.low[0] && car.under && rule.covered<3 && !atGarage.has(car.garage),shutNow=under && (rule.covered===2 || shut(car,vx,vy,vz));
+      if (d>bands.low[0] && d<bands.low[3] && !shutNow) t.low.push(car.matrix,car);
+      if (d>bands.far[0] && !(shutNow || under && vy-car.y<3.2 && car.y-(garages.get(car.garage)?.y0 ?? car.y)>1)) t.far.push(car.matrix,car);
       if (d<CONTACT && !car.airborne) {
         const b=car.spec;
         M4.fromArray(car.matrix);
@@ -353,6 +472,15 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       }
       if (!seen && (whole && !each || map>2)) continue;
       const plain=d-cell.r>full && d+cell.r<end;
+      // All of the cell past the mid body and inside the far end: every car in it takes the same bodies (show() with the cell's distance),
+      // so those not under a deck are copied as one block a type, not car by car (downtown: thousands of parked cars a frame).
+      if (plain && seen && !each) {
+        cell.draw ??= drawOf(cell.list);
+        const low=d>bands.low[0] && d<bands.low[3],far=d>bands.far[0];
+        for (const type in cell.draw.by) {const b=cell.draw.by[type];if (low) tiers[type].low.fillAll(b);if (far) tiers[type].far.fillAll(b);}
+        for (const car of cell.draw.covered) show(car,d,3,true);
+        continue;
+      }
       for (const car of cell.list) {
         if (car.hidden) continue;
         const q=plain?d:Math.hypot(car.x-vx,car.y-vy,car.z-vz);
@@ -403,7 +531,8 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (d[o+4]>1.5) { // in a garage (garages/build.js): its id, and whether a deck lies over it
         car.garage=d[o+4];car.under=d[o+6]>1.5;
         let b=garages.get(car.garage);
-        if (!b) garages.set(car.garage,b={x0:car.x,x1:car.x,z0:car.z,z1:car.z,y0:car.y,y1:car.y,n:0});
+        if (!b) garages.set(car.garage,b={x0:car.x,x1:car.x,z0:car.z,z1:car.z,y0:car.y,y1:car.y,n:0,v:0,cars:new Set(),grid:null});
+        b.cars.add(car);b.v++;
         b.x0=Math.min(b.x0,car.x);b.x1=Math.max(b.x1,car.x);b.z0=Math.min(b.z0,car.z);b.z1=Math.max(b.z1,car.z);b.y0=Math.min(b.y0,car.y);b.y1=Math.max(b.y1,car.y);b.n++;
       }
       settle(car);
@@ -418,7 +547,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     for (const cell of cells.values()) {
       let any=false;
       for (const car of cell.list) {const hide=!presentAt(car,h);if (hide!==car.hidden && !car.owner) {car.hidden=hide;changed.push(car);any=true;}}
-      if (any) {cell.blocks=null;changes++;}
+      if (any) {cell.blocks=cell.draw=null;changes++;}
     }
     return changed;
   }
@@ -427,11 +556,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     const cell=cells.get(`${Math.floor(x/SIZE)},${Math.floor(z/SIZE)}`);
     return cell?.list.find(f=>(f.x-x)**2+(f.z-z)**2<.8) ?? null;
   }
-  return {group,tiers,add,remove,update,addPacket,hourly,parkedAt,parkedNear,get changes() {return changes;},pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
+  return {group,tiers,rule,garages,atGarage,add,remove,update,addPacket,hourly,parkedAt,parkedNear,get changes() {return changes;},pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
     removePacket(list) {list.forEach(remove);},
     counts() {return Object.fromEntries(Object.entries(tiers).map(([k,t])=>[k,[t.near.count,t.mid.count,t.low.count,t.far.count]]));},
     /** Blacken and wreck a vehicle for good. */
-    wreck(car) {car.wear[3]=Math.max(car.wear[3],.5);car.wear[0]=Math.max(car.wear[0],.45);car.wear[1]=Math.max(car.wear[1],.5);car.lights.head=car.lights.brake=car.lights.turn=car.lights.reverse=0;car.lamps.fill(0);car.wrecked=true;},
+    wreck(car) {if (car.cell) car.cell.blocks=car.cell.draw=null;car.wear[3]=Math.max(car.wear[3],.5);car.wear[0]=Math.max(car.wear[0],.45);car.wear[1]=Math.max(car.wear[1],.5);car.lights.head=car.lights.brake=car.lights.turn=car.lights.reverse=0;car.lamps.fill(0);car.wrecked=true;},
     dispose() {
       for (const t of Object.values(tiers)) for (const l of listsOf(t)) l.dispose();
       for (const l of Object.values(wheels)) l.dispose();

@@ -199,16 +199,20 @@ export function generateProps(tile) {
   /** What the survey says of a line along this edge: {side, poles} where mapped poles, mapped distribution lines or the LiDAR's wires
    *  run beside it, else null. */
   const wires=tile.lidar?.wires ?? [],mappedLines=vectors.utilityLines ?? [],mappedPoles=vectors.powerPoles ?? [];
+  const surveyed=(x,z)=>x>=tile.bounds[0] && x<tile.bounds[2] && z>=tile.bounds[1] && z<tile.bounds[3]; // data/lidar/wires.js keeps the tile's own cells
   function evidence(edge) {
     const score={'-1':0,'1':0},poles={'-1':[],'1':[]},box=[edge.box[0]-edge.half-14,edge.box[1]-edge.half-14,edge.box[2]+edge.half+14,edge.box[3]+edge.half+14];
-    const beside=(x,z,weight,list)=>{
+    const beside=(x,z,weight,list,seen=null)=>{
       if (x<box[0] || x>box[2] || z<box[1] || z>box[3]) return;
       const q=project(edge.points,x,z),out=q.distance-edge.half;
       if (out<-1 || out>12 || q.s<1 || q.s>edge.length-1) return;
+      // A side counts only where the other side was looked at too: a street along a tile's edge has one side in each tile's survey,
+      // and each tile would find the line on its own side.
+      if (seen && !seen(2*q.x-x,2*q.z-z)) return;
       score[q.side]+=weight;
       list?.[q.side].push([x,z]);
     };
-    for (const [x,z] of wires) beside(x,z,1);
+    for (const [x,z] of wires) beside(x,z,1,null,surveyed);
     for (const l of mappedLines) if (overlaps(l.box,box)) for (const p of samples(l.points,2)) beside(p.x,p.z,1);
     for (const [x,z] of mappedPoles) beside(x,z,4,poles);
     const side=score['1']>=score['-1']?1:-1,need=Math.max(6,Math.min(16,edge.length*.12));

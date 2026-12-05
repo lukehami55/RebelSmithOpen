@@ -53,9 +53,9 @@ export function buildFence(whole,{build,fabric,tile,collide=()=>{},heightAt=tile
       const g=Math.max(ya,yb)-Math.min(.12,Math.abs(ya-yb)),low=Math.min(ya,yb)-.12,tone=style==='wood'?shade(COLOURS[colour] ?? COLOURS.cedar,.86+.28*rand(Math.round(mx),Math.round(mz))):COLOURS.white,code=style==='wood'?PATTERN.boards:PATTERN.vinyl;
       build.slab(mx,mz,ux,uz,l/2,.011,low,g+H,tone,code,fade,along);
       if (style==='wood') {
-        build.slab(mx,mz,ux,uz,l/2,.035,g+H,g+H+.035,shade(tone,.9),PATTERN.plain,fade);
+        build.slab(mx,mz,ux,uz,l/2,.035,g+H,g+H+.035,shade(tone,.9),PATTERN.plain,fade,0,true);
         for (const h of [.3,H-.3]) build.slab(mx-uz*.03,mz+ux*.03,ux,uz,l/2,.022,g+h-.045,g+h+.045,shade(tone,.85),PATTERN.plain,fade*.5);
-      } else for (const h of [.12,H]) build.slab(mx,mz,ux,uz,l/2,.03,g+h-.07,g+h+.07,tone,PATTERN.plain,fade);
+      } else for (const h of [.12,H]) build.slab(mx,mz,ux,uz,l/2,.03,g+h-.07,g+h+.07,tone,PATTERN.plain,fade,0,h===H);
     } else if (style==='picket') {
       const g=(ya+yb)/2,n2=Math.max(4,Math.round(l/.15));
       for (const h of [.25,.8]) build.box(mx,mz,ux,uz,l/2,.018,g+h-.04,g+h+.04,COLOURS.white,PATTERN.plain,{fade});
@@ -71,7 +71,7 @@ export function buildFence(whole,{build,fabric,tile,collide=()=>{},heightAt=tile
     } else if (style==='block') {
       const g=Math.round(Math.max(ya,yb)*5)/5,low=Math.min(ya,yb)-.3;
       build.slab(mx,mz,ux,uz,l/2,.1,low,g+H,paint,colour==='stucco'?PATTERN.stucco:PATTERN.block,fade,along);
-      build.slab(mx,mz,ux,uz,l/2+.02,.13,g+H,g+H+.07,shade(paint,.92),PATTERN.plain,fade);
+      build.slab(mx,mz,ux,uz,l/2+.02,.13,g+H,g+H+.07,shade(paint,.92),PATTERN.plain,fade,0,true);
     }
     const t=chain?.04:.08,ring=[[a[0]-uz*t,a[1]+ux*t],[b[0]-uz*t,b[1]+ux*t],[b[0]+uz*t,b[1]-ux*t],[a[0]+uz*t,a[1]-ux*t]];
     collide(ring,Math.min(ya,yb)-.3,Math.max(ya,yb)+H,id?`${id}:${index}`:undefined);

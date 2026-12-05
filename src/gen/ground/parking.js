@@ -169,7 +169,8 @@ export function parkCars(stalls,bounds,height,occupancy,origin=null) {
     const random=rng(hashPoint(...fixedOf(p.x,p.z,origin),21));
     if (p.kind==='hatch' || p.kind==='corral' || p.kind==='rig' || p.kind==='accessible' && random()>.35) continue;
     if (p.occupied==null || p.occupancy!=null?random()>(p.occupancy ?? occupancy):random()>(p.occupied?.96:.05)) continue;
-    const nose=p.curb || random()<.72?1:-1,f=(random()-.5)*.5,r=(random()-.5)*(p.curb?.12:.24);
+    // Angled stalls are entered nose first, and the car keeps inside its paint (the stall is 6.1 m along the car, 2.7 m across).
+    const nose=p.curb || random()<.72 || p.slant?1:-1,f=(random()-.5)*(p.slant?.2:.5),r=(random()-.5)*(p.curb?.12:p.slant?.16:.24);
     const x=p.x+p.fx*f-p.fz*r,z=p.z+p.fz*f+p.fx*r,y=height(x,z);
     const slope=Math.atan2(height(x+p.fx*nose*1.35,z+p.fz*nose*1.35)-height(x-p.fx*nose*1.35,z-p.fz*nose*1.35),2.7);
     // Whose car (fleet.js HERE): the hour decides which of them are there.

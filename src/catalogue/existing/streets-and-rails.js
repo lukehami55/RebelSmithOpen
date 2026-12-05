@@ -33,8 +33,8 @@ function rails(o,mode) {
 export const transport=[
   card('street','Street','Mapped pavement, gutter and centre lines.',['roads/network.js:56','ground/index.js:122'],[length,choice('cls','Road class',['residential','tertiary','secondary','primary','trunk','motorway'],'map'),toggle('oneway','One-way traffic')],street((t,o)=>{t.vectors.roads=[line(o.length,{cls:o.cls,oneway:+o.oneway})];})),
   card('junction','Street junction','Corner radii and control paint follow the number and rank of joining roads.',['ground/regions.js:53','roads/control.js:23'],[choice('arms','Road arms',[3,4],'map'),length],street((t,o)=>{t.vectors.roads=[[-1,0],[1,0],[0,-1],[0,1]].slice(0,o.arms).map(([x,z],i)=>road([[0,0],[o.length*x/2,o.length*z/2]],{id:String(i),cls:'secondary'}));}),['Corner radii are 4.2, 6, 8 or 10.5 m.']),
-  card('culDeSac','Cul-de-sac','A dead-end residential street widens where infrared samples find a paved turning circle.',['ground/regions.js:18'],[choice('radius','Paved bulb radius',[9.5,11,13],'observed')],o=>{
-    const t=site(32),r=line(30);t.vectors.roads=[r];t.imagery={ndvi:(x,z)=>Math.hypot(x-15,z)<o.radius*.86?0:1,color:()=>false};
+  card('culDeSac','Cul-de-sac','A dead-end residential street ends in a standard 13 m turning bulb where infrared samples find a paved turning circle; the photo never sizes it.',['ground/regions.js:35'],[toggle('paved','Paved circle in the photo',true)],o=>{
+    const t=site(32),r=line(30);t.vectors.roads=[r];t.imagery={ndvi:(x,z)=>o.paved && Math.hypot(x-15,z)<11?0:1,color:()=>false};
     const n=buildNetwork([r]),reg=buildRegions(t,n);
     return {instances:[],meshes:[surface(t,reg.street.length?reg.street:reg.road,'street')]};
   }),

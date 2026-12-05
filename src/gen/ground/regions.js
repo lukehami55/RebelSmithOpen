@@ -32,14 +32,16 @@ import {frontageWalks} from '../streets/kerbs.js';
 
 const {union,subtract,intersect,corridor,polygonRegion,fillet,circle,clean,dropSmall,rectRegion,offset}=clip;
 
-// A dead end gets a turning bulb when the pixels around it are paved.
-function bulb(node,edge,imagery) {
+// A dead end gets a turning bulb when the pixels around it are paved. The pixels say whether and which way it lies, never
+// how big: it is built at the ordinary local-street turnaround (about 42 ft to the kerb), whatever the photograph's sharpness.
+const BULB=13;
+function bulb(node,edge,imagery,buildings=[]) {
   if (!imagery || edge.cls!=='residential' || edge.length<14) return null;
   const [dx,dz]=heading(edge,edge.a===node?'a':'b');
   for (const r of [13,11,9.5]) {
     // Straight ahead first, then bulbs swung to one side.
-    for (const [back,aside] of [[r*.35,0],[0,0],[r*.7,0],[r*.35,r*.45],[r*.35,-r*.45]]) {
-      const x=node.x+dx*back-dz*aside,z=node.z+dz*back+dx*aside;
+    for (const [back,aside] of [[.35,0],[0,0],[.7,0],[.35,.45],[.35,-.45]]) {
+      const at=k=>[node.x+(dx*back-dz*aside)*k,node.z+(dz*back+dx*aside)*k],[x,z]=at(r);
       let paved=0,total=0;
       for (let k=0;k<20;k++) for (const f of [.55,.85]) {
         const a=k/20*Math.PI*2,v=imagery.ndvi(x+Math.cos(a)*r*f,z+Math.sin(a)*r*f);
@@ -47,13 +49,32 @@ function bulb(node,edge,imagery) {
         total++;
         if (v<.12) paved++;
       }
-      if (total>20 && paved/total>.74) return circle(x,z,r,40);
+      if (total>20 && paved/total>.74) {
+        // Smaller only where a mapped building stands closer: kerb, walk and a step of yard before its wall.
+        const [cx,cz]=at(BULB),R=Math.max(9.5,Math.min(BULB,wallGap(buildings,cx,cz,BULB+6)-4.5));
+        return circle(...at(R),R,40);
+      }
     }
   }
   return null;
 }
 
-function streetCorridors(edges,nodes,imagery,box) {
+/** Metres from a point to the nearest mapped wall within reach (reach where none). */
+function wallGap(buildings,x,z,reach) {
+  let best=reach;
+  for (const q of buildings) {
+    if (x<q.box[0]-reach || x>q.box[2]+reach || z<q.box[1]-reach || z>q.box[3]+reach) continue;
+    if (insidePolygon(x,z,{outer:q.outer,holes:q.holes ?? []})) return 0;
+    const r=q.outer;
+    for (let i=0,j=r.length-1;i<r.length;j=i++) {
+      const [ax,az]=r[j],dx=r[i][0]-ax,dz=r[i][1]-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1)));
+      best=Math.min(best,Math.hypot(x-ax-dx*t,z-az-dz*t));
+    }
+  }
+  return best;
+}
+
+function streetCorridors(edges,nodes,imagery,box,buildings=[]) {
   const curbed=[],open=[],lots=[],drives=[];
   for (const edge of edges) {
     if (!overlaps(edge.box,box,20) || edge.bridge) continue;
@@ -72,7 +93,7 @@ function streetCorridors(edges,nodes,imagery,box) {
     if (node.x<box[0]-20 || node.x>box[2]+20 || node.z<box[1]-20 || node.z>box[3]+20) continue;
     const here=node.edges.filter(({edge})=>!edge.bridge);
     if (node.edges.length===1 && here.length===1) {
-      const shape=bulb(node,here[0].edge,imagery);
+      const shape=bulb(node,here[0].edge,imagery,buildings);
       if (shape) (here[0].edge.curbed?curbed:open).push(fillet(union(shape,corridor(here[0].edge.points,here[0].edge.half)),6));
       continue;
     }
@@ -109,7 +130,7 @@ export function buildRegions(tile,network,frontage=null,site={recreation:[],yard
 export function* regionSteps(tile,network,frontage,site) {
   const {padded,vectors,imagery}=tile,{edges,nodes}=network;
   const window=rectRegion(padded);
-  const streets=streetCorridors(edges,nodes,imagery,padded);
+  const streets=streetCorridors(edges,nodes,imagery,padded,vectors.nearBuildings ?? []);
   // The street engine's junction outlines (gen/streets2, when it plans the streets) close what lies between the arms' corners.
   const held=engineJunctions(tile,edges,padded);
   if (held.length) for (const curbed of [true,false]) {

@@ -70,7 +70,8 @@ export const detailMaterial=make('detail',true);
 
 /** Instanced parts: per-vertex colour times instance tint, dithered by size and collapsed once gone. */
 export function propMaterial(name,uniforms,fade) {
-  return surfaceMaterial('prop-'+name,{uniforms:{...uniforms,uFade:{value:fade}},pars:'uniform float uFade;\nvarying vec3 vPartPos;\n',vertexPars:'uniform float uFade;\nvarying vec3 vPartPos;\n',
+  // One program for every size: they differ only by the uFade uniform.
+  return Object.assign(surfaceMaterial('prop-'+name,{uniforms:{...uniforms,uFade:{value:fade}},pars:'uniform float uFade;\nvarying vec3 vPartPos;\n',vertexPars:'uniform float uFade;\nvarying vec3 vPartPos;\n',
     vertexMain:`vPartPos=position;\n#ifdef USE_INSTANCING
 vWPos=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
 vWNrm=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*objectNormal);
@@ -97,7 +98,7 @@ vTone*=instanceColor;
     gEmissive=vTone*vec3(1.,.81,.55)*uNight*(.65+2.15*bulb);
     gRough=.23;
   }
-}`});
+}`}),{customProgramCacheKey:()=>'bldg-prop-7'});
 }
 
 /** Entrance light on a material whose packets may carry aPorchBulb (see ../porch-light.js). Applied once, at creation. */

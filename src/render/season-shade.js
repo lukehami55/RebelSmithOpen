@@ -4,13 +4,14 @@
 // the roof above go white together and nothing swims. One comparison a pixel while there is no snow anywhere in sight.
 import {env} from './environment.js';
 import {ROWS,SHELTER,SHELTER_AT} from './light-field.js';
+import {leanable} from './season-variants.js';
 
 export const KINDS={road:1,lot:2,walk:3,roof:4,thing:5,land:6,wall:7,car:8,bank:9,paint:10,deck:11,marks:12};
 /** Lets a Lambert or Standard material take the season. Call before its first use. */
 export function seasonal(material,kind) {
   material.defines={...material.defines,SEASON:KINDS[kind] ?? KINDS.thing};
   material.needsUpdate=true;
-  return material;
+  return leanable(material);
 }
 
 const FIELD=/* glsl */`
@@ -41,7 +42,17 @@ export const SEASON_GLSL=`uniform float uSnow,uAutumn,uLeaf,uIce,uBloom,uWet,uLi
 /** Appended to lights_pars_begin: the season arrives in lights that shine on nothing (light-field.js, slots 4 to 6). */
 export const SEASON_PARS=/* glsl */`
 float seasonEdge=99.; // metres in from the edge of the paving, where a material knows it
-#if NUM_RECT_AREA_LIGHTS > 6
+#if NUM_RECT_AREA_LIGHTS > 6 && defined( SEASON_LEAN )
+${FIELD}
+// Summer (season-variants.js): what each function gives while nothing lies; the season block (SEASON_APPLY) is not compiled.
+float snowShelter(vec3 p){return 0.;}
+float snowOpen(vec3 p){return 0.;}
+float snowLie(vec3 p){return 0.;}
+vec3 seasonWet(){return rectAreaLights[5].color;}
+float seasonDormant(){return rectAreaLights[7].color.z;}
+void snowLay(inout vec3 albedo,inout float rough,float cover,vec3 p,float dirt){}
+void leafLay(inout vec3 albedo,vec2 w,float px,float share){}
+#elif NUM_RECT_AREA_LIGHTS > 6
 ${FIELD}
 #define SEASON_LIVE
 // 0 under open sky, 1 under a roof: canopies, porches, decks, bridges (season-shelter.js draws them into the light field's map).
@@ -190,5 +201,9 @@ if (rectAreaLights[6].color.x>=.5)
     #endif
   }
 }
+#elif defined( SEASON ) && defined( SEASON_LEAN ) && NUM_RECT_AREA_LIGHTS > 6 && SEASON != 10 && SEASON != 12
+// Summer: never taken (lean is only drawn with no snow in sight), but while a branch may change the normal the compiler treats it as
+// the full build does, to the last bit (without it one pixel in a million differed by one step).
+if (rectAreaLights[6].color.x>=.5) normal=normalize(mix(normal,nonPerturbedNormal,.5));
 #endif
 `;

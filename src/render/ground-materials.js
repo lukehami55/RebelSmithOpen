@@ -65,7 +65,7 @@ const KINDS={
     // Dry patches: the read condition shifted by noise at three scales, so their edges wander like real ones.
     float wet=clamp(C.r*1.1-.03+(patchy-.5)*.3+(macro-.5)*.2,0.,1.);
     vec3 turf=mix(pal[1],mix(mix(pal[1],pal[0],.62)*vec3(1.04,1.,.9),pal[0],smoothstep(.42,.8,wet)),smoothstep(.12,.5,wet));
-    #ifdef SEASON_LIVE
+    #if defined( SEASON_LIVE ) || defined( SEASON_LEAN )
     // Dormant: turf goes to straw through autumn and greens again in spring, the dry patches first (grass.js does the same to the blades).
     // Cool-season turf stays green well after the trees turn: it goes dormant only late, after hard frost.
     float gDormant=smoothstep(.55,1.,seasonDormant()+(.5-wet)*.25);
@@ -102,7 +102,7 @@ const KINDS={
     // Where the last drawn trees end, a wood is its crowns seen from far off, not its floor.
     if (A.w>.02 && range>1700.) {
       vec3 gCrowns=mix(vec3(.05,.08,.026),pal[2]*.62,.3);
-      #ifdef SEASON_LIVE
+      #if defined( SEASON_LIVE ) || defined( SEASON_LEAN )
       // The same season as the drawn crowns before it: turned, then grey-brown wood as the leaves lie.
       gCrowns=mix(mix(gCrowns,vec3(.085,.055,.022),seasonWet().y*.65),vec3(.052,.046,.04),seasonWet().z*.55);
       #endif
@@ -166,7 +166,7 @@ const KINDS={
       near=flatColor*grown;
       slope=detailSlope(w,1.55,0.)*(A.x+A.y+A.z+B.w)*green+detailSlope(w,1.9,2.)*(A.w+B.x+B.y+B.z+1.-green);
     }
-    #ifdef SEASON_LIVE
+    #if defined( SEASON_LIVE ) || defined( SEASON_LEAN )
     // Fallen leaves: thick under crowns and in woods, a few blown across open lawn.
     float gLitter=seasonWet().z*clamp(.07+.65*under+.55*A.w+.3*A.z,0.,1.);
     if (gLitter>.002) {leafLay(near,w,max(length(gDx),length(gDy))*.7+1e-4,gLitter);leafLay(flatColor,w,1.,gLitter);}

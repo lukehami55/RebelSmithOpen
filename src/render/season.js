@@ -4,6 +4,7 @@
 import {env} from './environment.js';
 import {carried} from './light-field.js';
 import {declination,monthOf,nameOf,phaseOf,yearOf} from './season-climate.js';
+import {canShow,goFull} from './season-variants.js';
 
 export {declination,phaseOf};
 export const SUMMER=.54;
@@ -19,6 +20,8 @@ export function placeSeason(lat,lon,height=0) {
 export function setSeason(next) {
   phase=((next%1)+1)%1;
   const s=year.at(phase),m=monthOf(phase),c=year.climate;
+  // Summer's shaders cannot draw this: the full ones, at once (a jump: loading, tools). The slider asks seasonReady first.
+  if (!canShow(s)) goFull();
   env.uSnow.value=s.snow;env.uAutumn.value=s.autumn;env.uLeaf.value=s.leaf;env.uIce.value=s.ice;
   env.uBloom.value=s.bloom;env.uDormant.value=s.dormant;env.uWet.value=s.wet;env.uLitter.value=s.litter;
   Object.assign(env.season,{phase,month:m.index,label:`${m.name} ${m.day}`,name:nameOf(phase),tempC:s.tempC,snowDepth:s.snowDepth,ice:s.iceDepth,snowy:s.snow,warm:year.keep});
@@ -30,6 +33,8 @@ export function setSeason(next) {
   return s;
 }
 export const season=()=>phase;
+/** May the year turn to this phase now? If its shaders are not linked yet it asks for them, and the season holds until they are. */
+export const seasonReady=next=>canShow(year.at(((next%1)+1)%1));
 export const seasonWords=p=>{const m=monthOf(p);return {name:nameOf(p),month:m.name,day:m.day};};
 
 /** How a water freezes, by kind: ice grows from the shore, sooner in shallow and still water. Shared with the water shader. */

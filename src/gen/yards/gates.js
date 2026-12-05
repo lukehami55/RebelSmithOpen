@@ -25,7 +25,7 @@ export function buildGates(run,{build,tile,own},id) {
       build.bar(q(.08,.3),q(L-.08,H-.32),.03,wood.map(v=>v*.86),PATTERN.timber,fade);
     } else if (run.style==='vinyl') {
       build.slab(mx,mz,ux,uz,L/2,.02,y+.08,y+H-.05,COLOURS.white,PATTERN.vinyl,fade);
-      for (const h of [.1,H-.06]) build.slab(mx,mz,ux,uz,L/2,.03,y+h-.06,y+h+.06,COLOURS.white,PATTERN.plain,fade);
+      for (const h of [.1,H-.06]) build.slab(mx,mz,ux,uz,L/2,.03,y+h-.06,y+h+.06,COLOURS.white,PATTERN.plain,fade,0,h>.5);
     } else if (run.style==='picket' || run.style==='iron') {
       const white=run.style==='picket',c=white?COLOURS.white:COLOURS[run.colour] ?? COLOURS.black,r=white?.035:.012,step=white?.15:.12;
       for (const h of white?[.25,.8]:[.12,H-.12]) build.bar(p(0,h),p(L,h),white?.02:.016,c,PATTERN.plain,fade);

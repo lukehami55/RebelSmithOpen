@@ -165,8 +165,10 @@ export function bays(edge) {
       const p=pointAt(edge.points,start+pitch*(i+.5)),way=edge.oneway?1:side,nx=-p.dz*side,nz=p.dx*side;
       if (kind==='along') out.push({kind,x:p.x+nx*(edge.half-1.2),z:p.z+nz*(edge.half-1.2),fx:p.dx*way,fz:p.dz*way,ox:p.x+nx*(edge.half+1.2),oz:p.z+nz*(edge.half+1.2)});
       else {
-        const c=Math.cos(SLANT.angle),s=Math.sin(SLANT.angle),d=edge.half-SLANT.depth/2;
-        out.push({kind,x:p.x+nx*d,z:p.z+nz*d,fx:p.dx*side*c+nx*s,fz:p.dz*side*c+nz*s,ox:p.x+nx*(edge.half+1.2),oz:p.z+nz*(edge.half+1.2)});
+        // The stall's middle: its lines (paintKerbs) run back from the kerb along the car's heading, so half their length back from this
+        // station's kerb point, not straight out from it (that stood each car across a line, by depth/2/tan(angle) = 1.5 m).
+        const c=Math.cos(SLANT.angle),s=Math.sin(SLANT.angle),fx=p.dx*side*c+nx*s,fz=p.dz*side*c+nz*s,t=SLANT.depth/2/s,d=edge.half-.15;
+        out.push({kind,x:p.x+nx*d-fx*t,z:p.z+nz*d-fz*t,fx,fz,ox:p.x+nx*(edge.half+1.2),oz:p.z+nz*(edge.half+1.2)});
       }
     }
   }

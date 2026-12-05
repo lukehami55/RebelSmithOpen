@@ -47,12 +47,13 @@ export class Build extends Marked {
     if (top) this.quad(at(-hu,hv,y1),at(hu,hv,y1),at(hu,-hv,y1),at(-hu,-hv,y1),[[0,0],[hu*2,0],[hu*2,hv*2],[0,hv*2]],colour,pattern===1?0:pattern,fade);
     if (bottom) this.quad(at(-hu,-hv,y0),at(hu,-hv,y0),at(hu,hv,y0),at(-hu,hv,y0),[[0,0],[hu*2,0],[hu*2,hv*2],[0,hv*2]],colour,pattern,fade);
   }
-  /** Thin upright slab: front, back and top only. */
-  slab(x,z,ux,uz,hu,hv,y0,y1,colour,pattern=0,fade=this.fade,s=0) {
+  /** Thin upright slab: front, back and top only; bottom too where it overhangs what it sits on (a cap seen from below). */
+  slab(x,z,ux,uz,hu,hv,y0,y1,colour,pattern=0,fade=this.fade,s=0,bottom=false) {
     const at=(u,v,y)=>[x+ux*u-uz*v,y,z+uz*u+ux*v],w=hu*2,h=y1-y0;
     this.quad(at(-hu,hv,y0),at(hu,hv,y0),at(hu,hv,y1),at(-hu,hv,y1),[[s,0],[s+w,0],[s+w,h],[s,h]],colour,pattern,fade);
     this.quad(at(hu,-hv,y0),at(-hu,-hv,y0),at(-hu,-hv,y1),at(hu,-hv,y1),[[s+w,0],[s,0],[s,h],[s+w,h]],colour,pattern,fade);
     if (hv>.015) this.quad(at(-hu,hv,y1),at(hu,hv,y1),at(hu,-hv,y1),at(-hu,-hv,y1),[[s,0],[s+w,0],[s+w,hv*2],[s,hv*2]],colour,0,fade);
+    if (bottom) this.quad(at(-hu,-hv,y0),at(hu,-hv,y0),at(hu,hv,y0),at(-hu,hv,y0),[[s,0],[s+w,0],[s+w,hv*2],[s,hv*2]],colour,0,fade);
   }
   /** Bar of square section between two 3D points: four faces. */
   bar(a,b,r,colour,pattern=4,fade=this.fade) {

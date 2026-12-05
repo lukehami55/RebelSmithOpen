@@ -82,6 +82,12 @@ export function createView(canvas,settings,tier) {
       renderer.setRenderTarget(target);
       return done.then(result=>{sendTextures(renderer,scene,sent);return result;});
     },
+    /** Links the programs of root's objects as the frame will draw them (scene: lights, fog), and nothing else. */
+    compileOnly(root,camera,scene) {
+      const target=renderer.getRenderTarget();
+      if (composer) renderer.setRenderTarget(composer.inputBuffer);
+      try {return renderer.compile(root,camera,scene);} finally {renderer.setRenderTarget(target);}
+    },
     render() {
       renderer.info.reset();
       if (composer) composer.render();
