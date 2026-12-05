@@ -13,20 +13,20 @@ const CLASS=/^(residential|unclassified|living_street|tertiary|secondary|primary
 const FAR=15;
 /** Share of a block's length with a wall close behind the curb, on its right and left; `gap`: how far off those walls stand. */
 export function wallShares(edge,built) {
-  const reach=Math.min(FAR,edge.half+WALL),walls=built.filter(b=>b.solid!==false && b.area>45 && overlaps(b.box,edge.box,reach)),hit=[0,0],n=[0,0],gaps=[],sides=[[],[]];
+  const reach=Math.min(FAR,edge.half+WALL),walls=built.filter(b=>b.solid!==false && b.area>45 && overlaps(b.box,edge.box,reach)),hit=[0,0],n=[0,0],gaps=[],sides=[[],[]],hits=[[],[]];
   for (const p of samples(edge.points,STEP)) {
     if (p.s<10 || p.s>edge.length-10) continue;
     [1,-1].forEach((side,k)=>{
       n[k]++;
       for (let d=3;d<=reach;d+=.5) {
         const x=p.x-p.dz*side*d,z=p.z+p.dx*side*d;
-        if (walls.some(b=>x>b.box[0] && z>b.box[1] && x<b.box[2] && z<b.box[3] && (!b.outer || insidePolygon(x,z,{outer:b.outer,holes:[]})))) {hit[k]++;gaps.push(d);sides[k].push(d);break;}
+        if (walls.some(b=>x>b.box[0] && z>b.box[1] && x<b.box[2] && z<b.box[3] && (!b.outer || insidePolygon(x,z,{outer:b.outer,holes:[]})))) {hit[k]++;gaps.push(d);sides[k].push(d);hits[k].push({s:p.s,x,z,ox:-p.dz*side,oz:p.dx*side});break;}
       }
     });
   }
   const low=list=>list.length?list.sort((a,b)=>a-b)[Math.floor(list.length*.15)]:Infinity;
-  // `gaps`: the same, each side ([right,left]).
-  return Object.assign(hit.map((v,k)=>n[k]?v/n[k]:0),{gap:low(gaps),gaps:sides.map(low)});
+  // `gaps`: the same, each side ([right,left]); `hits`: where each side's walls stand ({s, x,z on the wall, ox,oz outward}).
+  return Object.assign(hit.map((v,k)=>n[k]?v/n[k]:0),{gap:low(gaps),gaps:sides.map(low),hits});
 }
 
 /** What a block's curbs hold: {right,left: 'along'|'slant'|null} or null; and the lanes that leaves. */
@@ -68,20 +68,57 @@ export function tramSides(edge,rails) {
   }
   return out;
 }
+/**
+ * The walk of a walled block's side runs from the kerb to the building line (downtown practice: no strip of other ground between), along
+ * each run of walls the block's wall probe met (cut at alleys and open lots). Rings for the ground's walks (ground/regions.js).
+ */
+export function frontageWalks(edges,box) {
+  const out=[];
+  for (const edge of edges) {
+    if (!edge.frontage || !overlaps(edge.box,box,edge.half+FAR)) continue;
+    edge.frontage.forEach((list,k)=>{
+      const side=k?-1:1;
+      for (let i=0;i<list.length;) {
+        let j=i;
+        while (j+1<list.length && list[j+1].s-list[j].s<=STEP*1.5) j++;
+        const run=list.slice(i,j+1);
+        i=j+1;
+        if (run.length<2) continue;
+        const inner=[],outer=[],at=(s,h)=>{
+          const q=pointAt(edge.points,Math.max(0,Math.min(edge.length,s))),o=edge.half-.05;
+          inner.push([q.x-q.dz*o*side,q.z+q.dx*o*side]);
+          // Out to the wall the probe met, and on under it (the footprint cuts the walk off at its face).
+          const d=Math.hypot(h.x-q.x,h.z-q.z)+.8;
+          outer.push([q.x-q.dz*d*side,q.z+q.dx*d*side]);
+        };
+        at(run[0].s-STEP/2,run[0]);
+        for (const h of run) at(h.s,h);
+        at(run.at(-1).s+STEP/2,run.at(-1));
+        out.push({outer:[...inner,...outer.reverse()]});
+      }
+    });
+  }
+  return out;
+}
 /** Before lanes and paint: blocks with parked curbs keep their lanes off them. */
 export function fitKerbs(network,tile) {
   const built=tile.vectors.built ?? [];
   if (!built.length) return;
   for (const edge of network.edges) {
-    if (!overlaps(edge.box,tile.padded,4) || !CLASS.test(edge.cls) || edge.half<2.7) continue;
+    // A trunk through a town (a main street, not a freeway) planned by the engine keeps its kerbs too.
+    if (!overlaps(edge.box,tile.padded,4) || !(CLASS.test(edge.cls) || edge.cls==='trunk' && !edge.freeway && asPlanned(edge)) || edge.half<2.7) continue;
     const shares=wallShares(edge,built);
     // Planned from the survey's tags (gen/streets2): its parking lanes are the bays, and its width already holds them.
     if (asPlanned(edge)) {
-      if (edge.link || edge.bridge || edge.freeway || edge.length<34) continue;
-      const walled=edge.curbed && !edge.divided && CLASS.test(edge.cls) && Math.max(...shares)>=.5 && shares[0]+shares[1]>=.75;
+      if (edge.link || edge.bridge || edge.freeway) continue;
+      // A short piece (split at a crossing or a bend) parks where the survey says, as its neighbours do.
+      if (edge.length<34) {const k=specKerb(edge,false);if (k) edge.kerb=k;continue;}
+      const walled=edge.curbed && !edge.divided && Math.max(...shares)>=.5 && shares[0]+shares[1]>=.75;
       // Cars stand at the kerbs of a walled block: the planned street makes room for them, as far as the walls and walks allow.
       if (walled && shares.gap<FAR) addParking(edge,Math.max(edge.half,shares.gap-(shares.gap<6?1.9:shares.gap<9?2.5:3.2)),{trams:tramSides(edge,tile.vectors.rails),shares});
-      if (walled) {slantParking(edge,shares);fitWalks(edge,shares);}
+      if (walled) slantParking(edge,shares);
+      // A side lined with walls gets its downtown walk whatever the other side is (a garage, a plaza, a lot).
+      if (edge.curbed && !edge.divided && Math.max(...shares)>=.5) {fitWalks(edge,shares);edge.frontage=shares.hits.map((h,k)=>shares[k]>=.5?h:[]);}
       const k=specKerb(edge,walled);
       if (k) edge.kerb=k;
       continue;
@@ -99,18 +136,22 @@ export function fitKerbs(network,tile) {
   }
 }
 
-/** Parked cars, as stalls for parkCars. blocked(x,z,ox,oz): (x,z) is not roadway, or a drive opens behind it. */
-export function kerbStalls(edges,bounds,blocked,origin=null) {
-  const out=[];
+/** Parked cars, as stalls for parkCars. blocked(x,z,ox,oz): (x,z) is not roadway, or a drive opens behind it. crosswalks: mapped crossing
+ *  lines; no car stands within 6 m of one (US practice: 20 ft clear at a crosswalk). */
+export function kerbStalls(edges,bounds,blocked,origin=null,crosswalks=[]) {
+  const out=[],near=(x,z)=>crosswalks.some(c=>x>c.box[0]-7 && x<c.box[2]+7 && z>c.box[1]-7 && z<c.box[3]+7 && project(c.points,x,z).distance<6);
   for (const edge of edges) if (edge.kerb && overlaps(edge.box,bounds,4)) for (const q of bays(edge)) {
-    if (q.x<bounds[0]-3 || q.x>=bounds[2]+3 || q.z<bounds[1]-3 || q.z>=bounds[3]+3 || blocked(q.ox,q.oz,q.x,q.z)) continue;
+    if (q.x<bounds[0]-3 || q.x>=bounds[2]+3 || q.z<bounds[1]-3 || q.z>=bounds[3]+3 || blocked(q.ox,q.oz,q.x,q.z) || near(q.x,q.z)) continue;
     const roll=rng(hashPoint(...fixedOf(q.x,q.z,origin),47))();
     out.push({x:q.x,z:q.z,fx:q.fx,fz:q.fz,occupancy:1,curb:q.kind==='along',roll,slant:q.kind==='slant'});
   }
   return out;
 }
 // Where a side's bays run: clear of the corners, and of the last stretch where its kerb lane turns (`kerb.approach`).
-const runOf=(edge,k)=>{const end=edge.kerb.approach?.[k];return [Math.max(edge.trimA+(end==='a'?APPROACH:8.5),9),edge.length-Math.max(edge.trimB+(end==='b'?APPROACH:8.5),9)];};
+// A joint where the street only carries on (two pieces of one street, no other street) needs no corner clearance.
+const junction=node=>!node?.edges || node.edges.filter(q=>q.edge.service!=='driveway' && q.edge.cls!=='track').length>2;
+const clear=(edge,end,turn)=>!junction(edge[end])?.5:Math.max((end==='a'?edge.trimA:edge.trimB)+(turn?APPROACH:8.5),9);
+const runOf=(edge,k)=>{const end=edge.kerb.approach?.[k];return [clear(edge,'a',end==='a'),edge.length-clear(edge,'b',end==='b')];};
 /** After ground/parking.js kerbsideClass: a bay by shops and offices (park 6) is taken nine times in ten before the hour's presence, one by homes
  *  about two in three (fewer angled). */
 export const kerbKept=p=>!('roll' in p) || p.roll<=(p.park===6?.9:p.slant?.6:.68);

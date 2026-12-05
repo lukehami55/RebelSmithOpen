@@ -85,3 +85,9 @@ test('bike lanes are green only where the survey tags them green', async () => {
   assert.equal(bikeColour({'cycleway:right:surface:colour':'green'},-1),null);
   assert.equal(bikeColour({cycleway:'lane'},1),null);
 });
+test('bus lanes are red only where the survey tags them red', async () => {
+  const {busRed}=await import('./lines.js');
+  assert.ok(busRed({'colour:lanes':'||red'}));
+  assert.ok(busRed({'busway:right:colour':'red'}));
+  assert.ok(!busRed({'bus:lanes':'yes|yes|designated'}));
+});

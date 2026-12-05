@@ -30,3 +30,16 @@ test('cars stand inside the curb, clear of both corners',()=>{
   for (const c of cars) {assert.ok(Math.abs(c.z)<6-.8 && Math.abs(c.z)>4);assert.ok(c.x>13 && c.x<87);}
   assert.ok(bays(e).length>=cars.length);
 });
+
+test('a walled side walks from the kerb to the building line, cut where the walls stop', async () => {
+  const {frontageWalks}=await import('./kerbs.js');
+  // A street along x, kerb 7 m left of its line (z<0 is its right? right of travel along +x is +z), walls at 11 m on its right from x=10..58 and 82..120.
+  const hit=s=>({s,x:s,z:11,ox:0,oz:1});
+  const edge={points:[[0,0],[130,0]],length:130,half:7,box:[0,0,130,0],frontage:[[10,16,22,28,34,40,46,52,58,82,88,94,100,106,112,118].map(hit),[]]};
+  const rings=frontageWalks([edge],[-50,-50,200,200]);
+  assert.equal(rings.length,2,'two runs of wall, split at the opening');
+  for (const {outer} of rings) {
+    const zs=outer.map(p=>p[1]);
+    assert.ok(Math.min(...zs)>6.9 && Math.min(...zs)<7 && Math.max(...zs)>11.7,`${Math.min(...zs)}..${Math.max(...zs)}`);
+  }
+});

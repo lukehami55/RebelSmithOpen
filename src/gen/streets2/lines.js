@@ -81,6 +81,8 @@ export function bikeColour(tags,side) {
   }
   return null;
 }
+/** Whether the survey tags a bus lane red (any colour tag of the way's bus lanes: busway[:side]:colour, colour:lanes, surface:colour:lanes...). */
+export const busRed=tags=>Object.entries(tags ?? {}).some(([k,v])=>/colou?r/.test(k) && /bus|lanes/.test(k) && /red/i.test(String(v)));
 /** Bike and bus lanes as the street-edge kit's bands (streetscape/paint.js, sections.js): green only where the survey tags it green. */
 export function specBands(edge) {
   const spec=edge.laneSpec,half=edge.half,out=[];
@@ -89,7 +91,7 @@ export function specBands(edge) {
     const side=(l.from+l.to)/2>0?1:-1,outer=side>0?l.to:-l.from,buffer=spec[i-side]?.kind==='buffer'?spec[i-side].to-spec[i-side].from:0;
     const direction=l.dir===0?side:l.dir,ranges=[];
     if (l.kind==='bike' && bikeColour(edge.facts?.tags,side)==='green') ranges.push([0,edge.length]);
-    out.push({kind:l.kind,side,direction,width:l.to-l.from,inset:Math.max(0,half-outer),buffer,separator:'',colour:l.kind==='bus'?'red':'green',ranges:l.kind==='bus'?[[0,edge.length]]:ranges,confidence:1,planned:true});
+    out.push({kind:l.kind,side,direction,width:l.to-l.from,inset:Math.max(0,half-outer),buffer,separator:'',colour:l.kind==='bus'?'red':'green',ranges:l.kind==='bus'?busRed(edge.facts?.tags)?[[0,edge.length]]:[]:ranges,confidence:1,planned:true});
   });
   // The survey's shared lanes (cycleway[:side]=shared_lane): sharrows in the kerbside travel lane (streetscape/paint.js), never guessed.
   for (const [side,k] of [[1,1],[-1,0]]) {

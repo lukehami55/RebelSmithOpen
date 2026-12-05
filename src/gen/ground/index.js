@@ -59,7 +59,7 @@ function ownedWalks(paths,[w,n,e,s],plan) {
 // What each street of the tile is, for the look tools (gen/streets2 A/B).
 const streetEdges=(edges,[w,n,e,s])=>edges.filter(q=>{const m=q.points[q.points.length>>1];return m[0]>=w && m[0]<e && m[1]>=n && m[1]<s && q.service!=='driveway';})
   .map(q=>({id:q.id,cls:q.cls,half:+q.half.toFixed(2),lanes:q.lanes.join(),planned:Boolean(q.planned),counted:q.counted,mid:q.points[q.points.length>>1].map(v=>+v.toFixed(1)),
-    ...(q.laneSpec?{spec:q.laneSpec.map(l=>l.kind[0]+(l.to-l.from).toFixed(1)).join(' ')}:{}),...(q.kerb?{kerb:`${q.kerb.left ?? '-'}/${q.kerb.right ?? '-'}`}:{}),measured:q.measured}));
+    ...(q.laneSpec?{spec:q.laneSpec.map(l=>l.kind[0]+(l.to-l.from).toFixed(1)).join(' ')}:{}),...(q.kerb?{kerb:`${q.kerb.left ?? '-'}/${q.kerb.right ?? '-'}`}:{}),...(q.frontage?{front:q.frontage.map(h=>h.length).join('/')}:{}),measured:q.measured,name:q.name}));
 export function generateGround(tile) {
   const steps=groundSteps(tile);
   for (;;) {const {done,value}=steps.next();if (done) return value;}
@@ -227,7 +227,7 @@ export function* groundSteps(tile) {
   yield;
   const onDrive=(x,z)=>code(x,z)===CODE.driveway;
   const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
-    ...kerbStalls(network.edges,bounds,atKerb,tile.origin),...curbStalls(network.edges.filter(e=>!e.kerb),bounds,(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road,homesOf(tile),tile.origin)];
+    ...kerbStalls(network.edges,bounds,atKerb,tile.origin,(vectors.paths ?? []).filter(p=>p.crosswalk)),...curbStalls(network.edges.filter(e=>!e.kerb),bounds,(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road,homesOf(tile),tile.origin)];
   const cars=parkCars([...parking.stalls,...kerbsideClass(extra,tile).filter(kerbKept)],bounds,tile.height,.46,tile.origin);
   const {lanes,links}=buildLanes(network,controls,bounds,{field,padded,structures});
   yield;

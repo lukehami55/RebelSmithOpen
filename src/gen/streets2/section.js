@@ -135,6 +135,8 @@ export function plannedSection(road,base,lanes) {
   for (const side of [1,-1]) {
     const v=base.survey?.parking?.[side>0?1:0],o=list[side>0?list.length-1:0];
     if (v && v!=='no' && curbed && !freeway && o?.kind==='shoulder' && o.width>=2.1) Object.assign(o,{kind:'parking',stand:PARK[v]?v:'parallel'});
+    // Parking the survey or the inventory names is the kerb's (stalls made on any block, not only walled ones).
+    if (v && v!=='no' && o?.kind==='parking') o.mapped=true;
   }
   // Where walls or a median leave less room than the surveyed lanes need even at 2.75 m, the old kit's count that fits stands.
   if (want!=null && base.measured && !(surveyed>0) && !list.some(l=>l.mapped) && sum(list)>want+.4) return null;

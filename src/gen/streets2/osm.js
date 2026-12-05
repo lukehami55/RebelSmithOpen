@@ -1,7 +1,8 @@
 // Our map's streets as OSM for the street engine: one way per mapped piece, with every lane tag the survey holds (data/road-facts.js),
 // nodes shared where pieces meet (the map's connectors), lines clipped to a box. Pure: the same pieces give the same XML.
 import {toGeo} from '../../data/geography.js';
-import {smoothDips} from './dips.js';
+import {DIP,smoothDips} from './dips.js';
+const DIP_REACH=DIP+20;
 
 const DRIVE=/^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|unknown)$/;
 const LINKED=/^(motorway|trunk|primary|secondary|tertiary)$/;
@@ -72,8 +73,10 @@ export function osmOf(roads,box,origin) {
     return id;
   };
   let wayId=0;
-  // Tags once per piece; a one-block dip in the count between equal neighbours is read as theirs (dips.js).
-  const items=list.map(road=>({road,tags:tagsOf(road)})),tagged=new Map(items.map(it=>[it.road,it]));
+  // Tags once per piece; a one-block dip in the count between equal neighbours is read as theirs (dips.js). Each piece is judged among
+  // its own neighbours, however far past the box they run, so every block decides alike for a piece two blocks share.
+  const M=DIP_REACH,wide=roads.filter(r=>planned(r) && r.points.length>1 && r.box[0]<=box[2]+M && r.box[2]>=box[0]-M && r.box[1]<=box[3]+M && r.box[3]>=box[1]-M);
+  const items=wide.map(road=>({road,tags:tagsOf(road)})),tagged=new Map(items.map(it=>[it.road,it]));
   smoothDips(items);
   for (const r of list) {
     const keys=new Map((r.joints ?? []).map(j=>[j.i,j.key])),last=r.points.length-1;

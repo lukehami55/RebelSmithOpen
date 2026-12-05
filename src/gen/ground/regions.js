@@ -28,6 +28,7 @@ import {frontWalks} from '../buildings/frontwalk.js';
 import {waterRegion} from '../water/region.js';
 import {readHardGround} from './hard.js';
 import {engineJunctions} from '../streets2/junctions.js';
+import {frontageWalks} from '../streets/kerbs.js';
 
 const {union,subtract,intersect,corridor,polygonRegion,fillet,circle,clean,dropSmall,rectRegion,offset}=clip;
 
@@ -225,7 +226,7 @@ export function* regionSteps(tile,network,frontage,site) {
     if (/wood|boards|metal_grid|composite/.test(path.surface) && !path.sidewalk) {boards.push(...boardwalk(path));continue;}
     (kind==='walk'?walks:trails).push(corridor(points,half,{cap:'round'}));
   }
-  walks.push(...doorWalks(tile,edges),...frontWalks(tile),median.cuts,polygonRegion(planWalks(tile,network).pavedVerges.map(outer=>({outer}))));
+  walks.push(...doorWalks(tile,edges),...frontWalks(tile),median.cuts,polygonRegion(planWalks(tile,network).pavedVerges.map(outer=>({outer}))),polygonRegion(frontageWalks(network.edges,padded)));
   // Courts and play surfaces give way to pavement only; patios and decks to everything.
   const ballast=site.rails?.length?dropSmall(subtract(intersect(site.rails,window),all,lots,drives,water,offset(footprints,-.05)),.5):[];
   const solid=union(all,lots,drives,water,ballast);

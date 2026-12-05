@@ -71,8 +71,28 @@ function finishOf(tile,id,rings,gap,bay=true) {
   if (thin) return t.n>=6 && list.known>=.6 && t.grass>t.n*.45?'grass':'concrete';
   if (t.n<9 || list.known<.6) return 'grass';
   if (t.grass>t.n*(bay?.25:.15)) return 'grass';
-  if (!bay) return ['pavers','gravel'].find(key=>t[key]>t.n*.6) ?? (t.concrete>t.n*.85?'concrete':'grass');
+  // Away from a turn bay a median wide enough to plant is planted: a light read of its middle is shade, the mapped line standing off the real
+  // kerb, or turn lanes (flushOf); only decorative hardscape plainly seen (pavers, gravel) is kept.
+  if (!bay) return ['pavers','gravel'].find(key=>t[key]>t.n*.6) ?? 'grass';
   return ['pavers','gravel'].find(key=>t[key]>t.n*.55) ?? (t.concrete>t.n*.7?'concrete':'grass');
+}
+
+/** Mean colour of the photograph over a ring, or null where too little of it is known. */
+function meanOf(tile,id,ring,opts) {
+  const list=evidenceOf(tile).samples({id,kind:'median',parts:[{outer:ring,holes:[]}],box:extent(ring)},opts);
+  let r=0,g=0,b=0,n=0;
+  for (const p of list) {r+=p.r;g+=p.g;b+=p.b;n++;}
+  return n>=6 && list.known>=.6?[r/n,g/n,b/n]:null;
+}
+/**
+ * A wide median away from turn bays whose middle the photograph shows as the same pavement as its carriageway beside it is that street's
+ * own pavement (turn lanes and a painted median the lane count does not hold), laid flush: 'street'. Else the finish read.
+ */
+function flushOf(tile,id,piece,ring,gap,fill) {
+  if (gap<6) return fill;
+  const road=[...piece.map(q=>[q.x-q.nx*1,q.z-q.nz*1]),...piece.map(q=>[q.x-q.nx*4,q.z-q.nz*4]).reverse()];
+  const a=meanOf(tile,id,ring,{inset:Math.max(1.5,gap*.3),step:1.5}),b=meanOf(tile,`${id}:road`,road,{inset:.5,step:1});
+  return a && b && Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])<24?'street':fill;
 }
 
 /**
@@ -127,7 +147,8 @@ export function medianBodies(tile,network,pavement) {
       const typical=[...r.run.map(q=>q.gap)].sort((a,b)=>a-b)[r.run.length>>1];
       const pieces=widthPieces(r.run).map(piece=>{
         const ring=[...piece.map(q=>[q.x,q.z]),...piece.map(q=>[q.ox,q.oz]).reverse()],gap=piece.reduce((n,q)=>n+q.gap,0)/piece.length;
-        return {piece,ring,gap,fill:finishOf(tile,`${r.edge.id}@${Math.round(piece[0].s)}`,[ring],gap,turnBay(r,piece,gap,typical))};
+        const id=`${r.edge.id}@${Math.round(piece[0].s)}`,bay=turnBay(r,piece,gap,typical),f=finishOf(tile,id,[ring],gap,bay);
+        return {piece,ring,gap,fill:bay?f:flushOf(tile,id,piece,ring,gap,f)};
       });
       // A lone piece that differs from both its neighbours (which agree) is read noise: it takes theirs.
       const read=pieces.map(p=>p.fill);
@@ -136,6 +157,7 @@ export function medianBodies(tile,network,pavement) {
       for (const {piece,ring,gap,fill:f} of pieces) {
         if (!r.near && !overlaps(extent(piece.flatMap(q=>[[q.x,q.z],[q.ox,q.oz]])),tile.padded,REACH+8)) continue;
         const fill=decide(tile,'median',`${r.edge.id}@${Math.round(piece[0].s)}`,f),key=`${fill}|${gap<1.8?1:0}`;
+        if (fill==='street') {bays.push({outer:ring});continue;}
         if (!byFill.has(key)) byFill.set(key,[]);
         byFill.get(key).push({outer:ring});
       }
