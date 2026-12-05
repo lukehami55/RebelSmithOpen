@@ -82,7 +82,7 @@ export function* groundSteps(tile) {
   const spans=tile.deckRegions=deckRegions(structures,padded,medianDecks(tile.medians,(edge,end)=>{const j=joints.get(edge)?.[end];return 1.4+(j?Math.abs(j.k)*reachOf(edge)*1.3:0);}),joints);
   // Retaining walls where two roads side by side differ more than a bank can take (roads/retaining.js).
   const walls=tile.walls=planWalls(tile,network);
-  const site={recreation:[...recreationRegions(tile),...(tile.kitRegions ?? []),...wallStrips(walls)],yards:yardRegions(tile),rails:rails?.region};
+  const site={recreation:[...recreationRegions(tile),...(tile.kitRegions ?? []),...wallStrips(walls),...(rails?.beds ?? [])],yards:yardRegions(tile),rails:rails?.region};
   yield;
   const regions=yield* regionSteps(tile,network,tile.buildingPlan?.frontage ?? null,site);
   const controls=tile.earlyControls ?? planControls(network,vectors,tile.origin);

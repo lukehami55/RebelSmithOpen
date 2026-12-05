@@ -53,7 +53,8 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
             steel.quad(at(b,c-h,yb),at(b,c-h,yb-foot),at(a,c-h,ya-foot),at(a,c-h,ya));
           }
         }
-        if (buried && !a.street) for (const [o0,o1] of [[-1.5,-gauge/2-.1],[-gauge/2+.1,gauge/2-.1],[gauge/2+.1,1.5]]) {
+        // Crossing panels where a railway is sunk in paving; a tram in paving is simply set in it.
+        if (buried && !a.street && !/^(tram|light_rail)$/.test(track.kind ?? '')) for (const [o0,o1] of [[-1.5,-gauge/2-.1],[-gauge/2+.1,gauge/2-.1],[gauge/2+.1,1.5]]) {
           const lift=.022,y=(p,o)=>{const q=at(p,o,0);return field.base(q[0],q[2])+lift;};
           panel.quad(at(a,o0,y(a,o0)),at(a,o1,y(a,o1)),at(b,o1,y(b,o1)),at(b,o0,y(b,o0)));
         }

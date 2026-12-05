@@ -117,8 +117,22 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
   const paint=new Paint(bounds,field),paved=structures?.paved ?? (()=>false);
   // Nothing is painted where the pavement gave way to something else.
   const off=(x,z)=>!/^(road|parking|driveway|hard|gravel|dirt|curb)$/.test(surfaceAt(x,z)) && !paved(x,z);
+  // Mapped crosswalks away from the junction arms that paint their own (drawn below): the street's lines stop a metre short of them too.
+  const loose=[];
+  for (const path of vectors.paths) {
+    if (!path.crosswalk) continue;
+    const l=lengthOf(path.points);
+    if (l<4 || l>45) continue;
+    const mid=pointAt(path.points,l/2);
+    if ([...controls.values()].some(c=>Math.hypot(c.node.x-mid.x,c.node.z-mid.z)<30 && c.arms.some(a=>a.crosswalk &&
+      (a.dir[0]*(mid.x-c.node.x)+a.dir[1]*(mid.z-c.node.z))/(Math.hypot(mid.x-c.node.x,mid.z-c.node.z) || 1)>.6))) continue;
+    loose.push({path,l,mid});
+  }
   for (const edge of network.edges) {
     if (isMinor(edge) && !edge.roundApproach || edge.bridge && !structures?.has(edge) || edge.unpaved || !overlaps(edge.box,bounds,edge.half+2)) continue;
+    // Stretches of the street clear of those crosswalks (a crosswalk runs up to 3 m one side of its line, 4.4 m wide at most).
+    const cuts=loose.map(({mid})=>{const q=project(edge.points,mid.x,mid.z);return q && q.distance<edge.half+1.5 && Math.abs(q.dx*mid.dx+q.dz*mid.dz)<.6?[q.s-4.4,q.s+4.4]:null;}).filter(Boolean).sort((a,b)=>a[0]-b[0]);
+    const clear=(a,b)=>{const out=[];let at=a;for (const [c0,c1] of cuts) {if (c1<=at || c0>=b) continue;if (c0>at) out.push([at,c0]);at=Math.max(at,c1);}if (at<b) out.push([at,b]);return out;};
     paint.covered=edge.oneway?neighbours(edge,network.edges):null;
     paint.over=surfaceOf(edge,structures,field);
     paint.off=edge.bridge?null:off;
@@ -137,9 +151,9 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       crossings.set(arm,{s0,look,far:s0+(look?.width ?? 2.75)});
     }
     const inset=arm=>!arm?0:Math.max(arm.trim+(arm.crosswalk?5.2:arm.control==='none'?.4:1.9),(crossings.get(arm)?.far ?? -9)+1.2);
-    paintBands(paint,edge,A?inset(A):0,edge.length-(B?inset(B):0));
+    for (const [a,b] of clear(A?inset(A):0,edge.length-(B?inset(B):0))) paintBands(paint,edge,a,b);
     if (edge.roundabout) continue;
-    edgeLines(paint,edge,Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),edge.length-Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0));
+    for (const [a,b] of clear(Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),edge.length-Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0))) edgeLines(paint,edge,a,b);
     for (const [arm,points] of [[A,edge.points],[B,edge.points.toReversed()]]) {
       if (!arm) continue;
       // Frame: travelling away from the junction along `points`; entering traffic is on the left.
@@ -182,13 +196,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
   paint.over=paint.covered=paint.off=null;
   // Tooled joints in walks: streetscape/assemble.js, along the walks as planned.
   // Mapped crosswalk centrelines away from planned arms.
-  for (const path of vectors.paths) {
-    if (!path.crosswalk) continue;
-    const l=lengthOf(path.points);
-    if (l<4 || l>45) continue;
-    const mid=pointAt(path.points,l/2);
-    if ([...controls.values()].some(c=>Math.hypot(c.node.x-mid.x,c.node.z-mid.z)<30 && c.arms.some(a=>a.crosswalk &&
-      (a.dir[0]*(mid.x-c.node.x)+a.dir[1]*(mid.z-c.node.z))/(Math.hypot(mid.x-c.node.x,mid.z-c.node.z) || 1)>.6))) continue;
+  for (const {path,l,mid} of loose) {
     const p={x:mid.x-mid.dz*1.375,z:mid.z+mid.dx*1.375,dx:mid.dz,dz:-mid.dx};
     const tags=nearestCrossing(vectors,mid,Math.min(6,l*.55))?.tags ?? path.streetTags;
     if (tags?.['crossing:markings']==='no') continue;

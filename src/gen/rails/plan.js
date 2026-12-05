@@ -110,10 +110,12 @@ export function planRails(tile,network) {
           const reach=(edge.half+1.2)/Math.max(.4,m.sin);
           for (const p of list) p.cross=Math.max(p.cross,1-smooth(reach,reach+6,Math.abs(p.s-m.t)));
         }
-        // Tram lines run in the street itself.
-        for (const p of list) if (!p.street && p.x>edge.box[0]-edge.half && p.x<edge.box[2]+edge.half && p.z>edge.box[1]-edge.half && p.z<edge.box[3]+edge.half) {
+        // Tram lines run in the street itself: light rail anywhere over a street's pavement, a streetcar also where the map draws it in the kerb lane
+        // a little outside the pavement this street is given (its trackway is paved: streetBeds).
+        const tram=/^(tram|light_rail)$/.test(track.kind ?? ''),reach=track.kind==='tram'?edge.half+2.5:tram?edge.half+.5:edge.half-.6,square=tram?.7:.85;
+        for (const p of list) if (!p.street && p.x>edge.box[0]-edge.half-1 && p.x<edge.box[2]+edge.half+1 && p.z>edge.box[1]-edge.half-1 && p.z<edge.box[3]+edge.half+1) {
           const q=project(edge.points,p.x,p.z);
-          if (q.distance<edge.half-.6 && Math.abs(q.dx*p.dx+q.dz*p.dz)>.85) p.street=true;
+          if (q.distance<reach && Math.abs(q.dx*p.dx+q.dz*p.dz)>square) p.street=true;
         }
       }
       if (track.lifted) profile(track,far);
@@ -123,7 +125,11 @@ export function planRails(tile,network) {
   if (!tracks.length) return null;
   const strips=tracks.flatMap(t=>stretches(t.list,p=>!p.bridge && !p.street).map(r=>clip.corridor(r.map(p=>[p.x,p.z]),TOE+.35)));
   // No ribbon of grass is left between beds that lie side by side.
-  return {tracks,bridges,crossings:groupCrossings(crossings),region:clip.offset(clip.offset(clip.union(...strips),1.1),-1.1),
+  // Street-laid trams on a concrete trackway: where the street as drawn does not reach them, the flats fill in (streets keep theirs).
+  const beds=tracks.filter(t=>/^(tram|light_rail)$/.test(t.kind ?? '')).flatMap(t=>stretches(t.list,p=>p.street && !p.bridge)).filter(r=>r.length>1)
+    .flatMap(r=>clip.toPolygons(clip.corridor(r.map(p=>[p.x,p.z]),1.6))).map(p=>{const outer=clip.fromRing(p.outer);return {outer,holes:p.holes.map(clip.fromRing),kind:'flat',finish:'concrete',
+      box:outer.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};});
+  return {tracks,bridges,beds,crossings:groupCrossings(crossings),region:clip.offset(clip.offset(clip.union(...strips),1.1),-1.1),
     grade(out,lattice) {gradeTracks(out,lattice,tracks,streets);}};
 }
 

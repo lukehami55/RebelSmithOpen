@@ -1,6 +1,6 @@
 // Plan: planting on medians (the bodies the street engine lays, tile.medianPlan; their outlines are not ours to change).
 // A planted median wide enough to hold a bed carries drifts of shrubs and grasses for its climate where the street is a busy
-// built-up one, or where the photograph shows mottled planting rather than smooth mown turf. Within sight of a junction only
+// built-up one, or where the photograph shows mottled planting rather than mown turf. Within sight of a junction only
 // low plants stand.
 import {hashPoint,pick,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
@@ -44,7 +44,6 @@ export function planMedianBeds(tile,{site,canopy},put,beds) {
   for (const body of tile.medianPlan?.bodies ?? []) {
     if (body.fill!=='grass' || body.holes?.length) continue;
     const ring=body.outer,box=body.box,cx=(box[0]+box[2])/2,cz=(box[1]+box[3])/2;
-    if (globalThis.process?.env?.DBG) console.log('body',cx|0,cz|0,body.fill,body.box.map(v=>v|0).join(','));
     if (cx<w || cx>=e || cz<n || cz>=s) continue;
     const long=Math.hypot(box[2]-box[0],box[3]-box[1]),width=areaOf(ring)/Math.max(1,long);
     if (width<WIDE || long<12) continue;
@@ -55,8 +54,8 @@ export function planMedianBeds(tile,{site,canopy},put,beds) {
       for (const p of q.points) {const d=Math.hypot((p.x ?? p[0])-cx,(p.z ?? p[1])-cz);if (d<best) {best=d;street=q;}}
     }
     const busy=(street?.density ?? 0)>=1.2,rough=roughness(canopy,ring,box);
-    if (globalThis.process?.env?.DBG) console.log('median',cx|0,cz|0,'w',width.toFixed(1),'L',long|0,'dens',street?.density?.toFixed(2),'rough',rough?.toFixed(3));
-    if (!(busy && (rough==null || rough>.035) || rough>.06)) continue;
+    // Mown turf reads about .1 here (lawns on the Mall, in Minneapolis); beds of shrubs and grasses well above.
+    if (!(busy && (rough==null || rough>.05) || rough>.18)) continue;
     const random=rng(hashPoint(...fixedOf(cx,cz,tile.origin),87)),main=pick(random,book.row),accent=pick(random,book.accent);
     beds.push({ring,inset:EDGE-.15});
     let count=0;
