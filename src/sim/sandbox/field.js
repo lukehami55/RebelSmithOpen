@@ -140,7 +140,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
   /** ball.js asks once a step what is ahead; what can be broken is broken here, and only the rest is in the way. */
   function solid(ax,ay,az,ux,uy,uz,max) {
     const d=Math.max(0,max-disc.radius*4),x=ax+ux*d,y=ay+uy*d,z=az+uz*d,fine=small();
-    refresh(x,z,d*240);
+    refresh(x,z,d/disc.step);
     let block=null,deep=-1,bx=0,by=0,bz=0;
     dense=0;
     for (let i=0;i<near.length;i++) {
@@ -172,7 +172,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
     let h=null;
     if (block) {
       const face=-(ux*bx+uy*by+uz*bz);
-      if (face>1e-4) {h={t:disc.radius/Math.max(.15,face),nx:bx,ny:by,nz:bz};hooks.blocked(block,{x,y,z,nx:bx,ny:by,nz:bz,speed:d*240*face});}
+      if (face>1e-4) {h={t:disc.radius/Math.max(.15,face),nx:bx,ny:by,nz:bz};hooks.blocked(block,{x,y,z,nx:bx,ny:by,nz:bz,speed:d/disc.step*face});}
     }
     if (h) return h;
     // A small disc meets walls, roofs and wire exactly as they are drawn.
@@ -218,7 +218,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
     if (!best) return null;
     const h=best.hit,face=-(ux*h.nx+uy*h.ny+uz*h.nz);
     if (face<=0) return null;
-    hooks.blocked(best.thing ?? {type:'fixed',need:Infinity,matter:'concrete'},{x:ax,y:ay,z:az,nx:h.nx,ny:h.ny,nz:h.nz,speed:d*240*face});
+    hooks.blocked(best.thing ?? {type:'fixed',need:Infinity,matter:'concrete'},{x:ax,y:ay,z:az,nx:h.nx,ny:h.ny,nz:h.nz,speed:d/disc.step*face});
     return {t:Math.max(0,free)+disc.radius/Math.max(.15,face),nx:h.nx,ny:h.ny,nz:h.nz};
   }
   /** The thing a ray met. */

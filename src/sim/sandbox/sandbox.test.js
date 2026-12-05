@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PROJECTILES} from '../projectiles.js';
-import {createBall} from '../ball.js';
+import {createBall,ordinaryBackspin} from '../ball.js';
 import {groundOf} from '../projectiles.js';
-import {MOST,START,brushSize,buildingSize,carSize,gainOf,grown,keptOf,limitOf,paceOf,pieceSize,plantSize,releaseOf,shape,stoneSize,treeSize,widthText} from './size.js';
+import {MOST,START,brushSize,buildingSize,carSize,gainOf,grown,keptOf,limitOf,pieceSize,plantSize,releaseOf,shape,stoneSize,treeSize,widthText} from './size.js';
 import {bestHeading} from './heading.js';
 import {cellOf,stoneWidth} from './scatter.js';
 
@@ -46,27 +46,43 @@ test('from a frisbee to a house is dozens of good breaks, not thousands',()=>{
   while (limitOf(w)<house) {w=grown(w,limitOf(w)*.75);n++;}
   assert.ok(n>20 && n<70,String(n));
 });
-test('a grown disc is the same disc larger, and flies a like line at its own scale',()=>{
-  const flight=width=>{
-    const d=shape({...base},base,width),b=createBall(d,{ground:()=>({y:0,nx:0,ny:1,nz:0,kind:groundOf('ground',undefined,1)}),solid:()=>null,water:()=>null}),v=16*paceOf(width);
-    b.place(0,d.radius+releaseOf(width,1.15),0);
-    b.launch({vx:0,vy:.5*paceOf(width),vz:v},3);
-    for (let k=0;k<60*60 && b.moving;k++) b.update(1/60);
-    assert.ok(!b.moving);
-    return b.state.z;
-  };
+// An ordinary shot of each, in its own launch frame: speed forward and up, m/s.
+const SHOTS={frisbee:[15.9,1.1*.45],golf:[61.6,6*.5],soccer:[23.6,4*.5],football:[17.5,4*.5]};
+/** Flies one over flat turf at a power width: {far, up, t} = carry and rest in metres, highest point, seconds as the player sees them. */
+function fly(p,width) {
+  const d=shape({...p},p,width),b=createBall(d,{ground:()=>({y:0,nx:0,ny:1,nz:0,kind:groundOf('ground',undefined,1)}),solid:()=>null,water:()=>null});
+  const [forward,up]=SHOTS[p.id];
+  b.place(0,d.radius+(p.ground?0:releaseOf(width,p.release-p.radius,p.id)),0);
+  b.launch({vx:0,vy:up*d.pace,vz:forward*d.pace},3);
+  if (p.spin) b.state.spin=ordinaryBackspin(Math.hypot(forward,up),up)*.3*d.pace/d.grown;
+  let top=0,carry=0,t=0;
+  for (let k=0;k<60*400 && b.moving;k++) {b.update(d.warp/60);t+=1/60;top=Math.max(top,b.state.y-d.radius);if (!carry && b.state.mode!=='air') carry=b.state.z;}
+  assert.ok(!b.moving,p.id+' comes to rest');
+  return {carry:carry || b.state.z,far:b.state.z,top,t,g:d.grown};
+}
+test('a grown one is the ordinary one larger: the same line at its scale, in a little more time, never slow motion',()=>{
   const d=shape({...base},base,START);
-  assert.ok(Math.abs(d.width-base.width)<1e-9 && Math.abs(d.radius-base.radius)<1e-9 && Math.abs(d.mass-base.mass)<1e-9);
-  let was=0;
-  for (const w of [START,1,4,20]) {const z=flight(w);assert.ok(z>was && z<900,`${w} ${z}`);was=z;}
-  assert.ok(flight(START)>12,'an ordinary throw carries');
+  assert.ok(Math.abs(d.width-base.width)<1e-9 && Math.abs(d.radius-base.radius)<1e-9 && Math.abs(d.mass-base.mass)<1e-9 && d.warp===1 && Math.abs(d.step-1/240)<1e-12);
+  for (const p of Object.values(PROJECTILES)) {
+    const one=fly(p,START);
+    assert.ok(one.carry>8,`${p.id} carries ${one.carry}`);
+    for (const w of [1,4,20]) {
+      const big=fly(p,w),g=big.g;
+      // Carry and height scale with its size, within the play of a different number of strides.
+      assert.ok(Math.abs(big.carry/g/one.carry-1)<.06,`${p.id} at ${w}: carry ${big.carry.toFixed(0)} vs ${(one.carry*g).toFixed(0)}`);
+      assert.ok(Math.abs(big.top/g/one.top-1)<.08,`${p.id} at ${w}: height ${big.top.toFixed(1)} vs ${(one.top*g).toFixed(1)}`);
+      // Seen by the player it takes g^1/6 as long: a house-wide one about twice the time.
+      assert.ok(Math.abs(big.t/one.t/g**(1/6)-1)<.12,`${p.id} at ${w}: ${big.t.toFixed(1)} s vs ${one.t.toFixed(1)} s`);
+    }
+  }
+  assert.ok(fly(base,20).carry>2000,'a frisbee as wide as a building flies over the town');
 });
 test('every projectile starts as itself, with a disc\'s power, and catches up as it grows',()=>{
   for (const p of Object.values(PROJECTILES)) {
     const d=shape({...p},p,START);
     assert.ok(Math.abs(d.radius-p.radius)<1e-9 && Math.abs(d.mass-p.mass)<1e-9 && d.level===0,p.id);
     let was=d.width;
-    for (const w of [.5,1,3,8,30]) {shape(d,p,w);assert.ok(d.width>was && d.pace>=1 && d.pace<4.3,p.id);was=d.width;}
+    for (const w of [.5,1,3,8,30]) {shape(d,p,w);assert.ok(d.width>was && Math.abs(d.pace-Math.sqrt(d.grown))<1e-9 && d.warp>1,p.id);was=d.width;}
     shape(d,p,8);
     assert.ok(d.width*2>3.5 && d.width*2<10,`${p.id} is ${(d.width*2).toFixed(1)} m across when it breaks houses`);
   }

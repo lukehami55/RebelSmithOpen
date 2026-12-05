@@ -51,6 +51,19 @@ export function rehearse({stage,destruct,discView,ring}) {
     }
     plants?.felling.stump([at.x,at.y,at.z],.1,.1);
   });
+  // Every form of plant at every distance, crops' far rows among them: a long flight meets kinds the start has none of.
+  guard(()=>{
+    const plants=world.plants,root=plants?.group,was=[],swapped=[];
+    if (!root || !stage.renderer.compile) return;
+    // Each pool's own geometry is empty until it holds a plant: lend it its form's, whose attributes choose the program.
+    for (const k of Object.values(plants.kinds ?? {})) k.pools.forEach((pool,i)=>{
+      const g=k.form.tiers[i]?.geometry;
+      if (!g) return;
+      for (const m of [pool.mesh,pool.first]) if (m) {swapped.push([m,m.geometry]);m.geometry=g;}
+    });
+    root.traverse(o=>{was.push([o,o.visible]);o.visible=true;});
+    try {stage.renderer.compile(root,camera,scene);} finally {for (const [o,v] of was) o.visible=v;for (const [m,g] of swapped) m.geometry=g;}
+  });
   // The disc, with all that it throws off.
   discView.show(true);
   discView.broke({x:at.x,y:at.y,z:at.z,q:1,gain:.1,matter:'wood',tall:1,vx:0,vz:1});

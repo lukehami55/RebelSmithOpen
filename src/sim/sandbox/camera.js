@@ -97,6 +97,11 @@ export function createCamera(camera,view,leaves,disc) {
     unblock(back);
     look.set(s.x+dx*2*K(),s.y+.15*K(),s.z+dz*2*K());
   }
+  /** Brings a point that trails its goal to within most of it. */
+  function lag(p,goal,most) {
+    const d=p.distanceTo(goal);
+    if (d>most) p.lerpVectors(goal,p,most/d);
+  }
   function settle(dt) {
     clock+=dt;
     camera.position.copy(pos);
@@ -155,6 +160,10 @@ export function createCamera(camera,view,leaves,disc) {
           if (pos.distanceTo(head)<26) {const k=Math.min(clear(head,pos,.3),outOfLeaves(head,pos));if (k<1) pos.lerp(spare.lerpVectors(head,pos,Math.max(.14,k)),1-Math.exp(-14*dt));}
         }
         want.lerp(look,1-Math.exp(-(6+air*4)*dt));
+        // However fast a large one goes, it is never left further behind than an ordinary one would be at its scale.
+        const room=Math.hypot(eye.x-s.x,eye.y-s.y,eye.z-s.z);
+        lag(pos,eye,room*4);lag(want,look,room);
+        floor(pos,.7);
       }
       settle(dt);
     },

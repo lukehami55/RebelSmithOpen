@@ -29,13 +29,16 @@ export class Reveal {
       if (tile.shown) continue;
       const gap=gapTo(x,z,tile.tx,tile.tz);
       if (gap<SOON || this.world.quick || tile.sent1 && gap<this.world.radius+SHOW) {this.show(tile);return;}
-      if (!tile.sent1 && gap<this.world.radius+SHOW+AHEAD && gap<least) {least=gap;next=tile;}
+      // A place asked for besides the player's (world.also: where a ball in flight comes down) is sent whole, nearest the way first.
+      const asked=!tile.sent1 && this.world.also?.some(a=>a.send && gapTo(a.x,a.z,tile.tx,tile.tz)<=a.r);
+      if (!tile.sent1 && (asked || gap<this.world.radius+SHOW+AHEAD) && (asked?-1e6+gap:gap)<least) {least=asked?-1e6+gap:gap;next=tile;}
     }
     if (!next) return;
     // Only what will be in the picture: what lies behind is sent if the player ever turns to it.
     for (const mesh of next.group.children) mesh.visible=false;
     next.group.visible=true;
-    this.staging={tile:next,wait:next.group.children.filter(m=>!m.userData.packet.fade && this.ahead(m.geometry.boundingSphere)),sent:[],textured:false};
+    const whole=least<0;
+    this.staging={tile:next,wait:next.group.children.filter(m=>!m.userData.packet.fade && (whole || this.ahead(m.geometry.boundingSphere))),sent:[],textured:false,whole};
   }
   show(tile) {
     if (this.staging?.tile===tile) {this.restore(this.staging);this.staging=null;}
@@ -57,8 +60,17 @@ export class Reveal {
     if (!s.textured) {
       s.textured=true;
       this.world.renderer?.initTexture(tile.source.cover);
+      // Sent whole, ahead of a ball: its shaders are made on the side first, so that neither sending nor showing it waits on them.
+      if (s.whole && this.world.renderer?.compileAsync && this.world.view) {
+        const was=tile.group.children.map(m=>m.visible);
+        for (const m of s.wait) m.visible=true;
+        s.since=performance.now();
+        s.compiling=this.world.renderer.compileAsync(tile.group,this.world.view,this.world.scene).catch(()=>{}).finally(()=>{s.compiling=null;});
+        tile.group.children.forEach((m,i)=>{m.visible=was[i];});
+      }
       return;
     }
+    if (s.compiling && performance.now()-s.since<4000) return;
     if (!s.wait.length) {
       this.staging=null;s.wait=null;
       tile.sent1=true;

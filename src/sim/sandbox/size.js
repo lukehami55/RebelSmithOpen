@@ -46,28 +46,38 @@ export const keptOf=(need,limit)=>1-.15*clamp(need/limit,0,1)**1.5;
 /** Power widths of an ordinary disc: every projectile starts with a disc's. */
 export const scaleOf=width=>width/START;
 // How each goes out and grows. grow: how fast its own size follows its power (a golf ball has the furthest to catch up);
-// fast, most: how much faster a bigger one leaves; climb, spin: the share of a shot's climb and backspin it keeps, for what
-// stands low is what is met; hand: of the height it was let go at; reach: metres an ordinary one carries, about.
+// climb, spin: the share of a shot's climb and backspin it keeps; hand: of the height it was let go at; reach: metres an
+// ordinary one carries, about.
 const FORMS={
-  frisbee:{grow:1,fast:.32,most:4.2,climb:.45,spin:0,hand:.5,reach:30},
-  football:{grow:1,fast:.3,most:3.6,climb:.5,spin:0,hand:.7,reach:30},
-  soccer:{grow:1.02,fast:.3,most:3.6,climb:.5,spin:0,hand:1,reach:38},
-  golf:{grow:1.36,fast:.16,most:1.9,climb:.5,spin:.3,hand:1,reach:90},
+  frisbee:{grow:1,climb:.45,spin:0,hand:.5,reach:30},
+  football:{grow:1,climb:.5,spin:0,hand:.7,reach:30},
+  soccer:{grow:1.02,climb:.5,spin:0,hand:1,reach:38},
+  golf:{grow:1.36,climb:.5,spin:.3,hand:1,reach:90},
 };
 export const formOf=id=>FORMS[id] ?? FORMS.frisbee;
-/** A bigger one is sent faster, and needs more air, so that it flies the same line at its own scale. */
-export const paceOf=(width,id='frisbee')=>Math.min(formOf(id).most,scaleOf(width)**formOf(id).fast);
+/** Size of the body against an ordinary one of its kind. */
+export const sizeOf=(width,id='frisbee')=>scaleOf(width)**formOf(id).grow;
+// A grown one is the same thing g times larger under the same gravity and air, as a giant would throw it: let go g times
+// higher, out g^1/2 times faster, g^3 times the mass behind g^2 times the face, so it flies the very line of the ordinary
+// throw at g times its size (Froude scaling: drag, lift, bounce and roll all keep their share). Its own time runs g^1/2
+// slower; the player sees it g^1/3 faster than that, so a throw a house wide takes about twice as long as one from the
+// hand, not ten times: huge and heavy, never slow motion.
+const WARP=1/3;
+/** Speed against an ordinary one: g^1/2. */
+export const paceOf=(width,id='frisbee')=>Math.sqrt(sizeOf(width,id));
 /** The body ball.js plays with, at a power width. base: the ordinary one. */
 export function shape(disc,base,width) {
-  const k=scaleOf(width),g=k**formOf(base.id).grow,pace=paceOf(width,base.id);
+  const k=scaleOf(width),g=sizeOf(width,base.id),pace=Math.sqrt(g);
   disc.diameter=width;disc.level=Math.log2(k);disc.pace=pace;disc.grown=g;
   disc.width=(base.width ?? base.radius)*g;disc.radius=base.radius*g;
   if (base.length) disc.length=base.length*g;
-  disc.mass=base.mass*pace*pace;
+  disc.mass=base.mass*g**3;disc.area=base.area*g*g;
+  // Its own clock: ball.js steps it in like strides at every size, and the player watches it this much faster.
+  disc.step=pace/240;disc.warp=g**WARP;
   return disc;
 }
-/** Height over the ground at which one let go at h by a player goes out: low, where the small things are. */
-export const releaseOf=(width,h,id='frisbee')=>Math.max(.12,h*formOf(id).hand)*scaleOf(width)**.28;
+/** Height over the ground at which one let go at h by a player goes out, as high against its size as from the hand. */
+export const releaseOf=(width,h,id='frisbee')=>Math.max(.12,h*formOf(id).hand)*sizeOf(width,id);
 
 /** A width as a player reads it. */
 export function widthText(m) {

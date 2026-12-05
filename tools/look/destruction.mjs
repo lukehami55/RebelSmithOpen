@@ -30,7 +30,7 @@ const ready=(ms=60000)=>page.waitForFunction(()=>window.sandbox.state==='ready' 
 const last=()=>page.evaluate(()=>{const l=window.sandbox.log.at(-1);return {...l,chain:l.chain.map(({e,...c})=>c)};});
 const round=v=>Number(v.toPrecision(3));
 try {
-  await page.goto(`${root}simulator.html?mode=destruction&projectile=${projectile}&quality=${quality}&qa=1${flag('setup')?'':`&at=${at}`}`,{waitUntil:'domcontentloaded'});
+  await page.goto(`${root}simulator.html?mode=destruction&projectile=${projectile}&quality=${quality}&qa=1${arg('load')?`&load=${arg('load')}`:''}${flag('setup')?'':`&at=${at}`}`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>window.sandbox,null,{timeout:60000});
   if (flag('setup')) {
     await page.waitForFunction(()=>window.sandbox.setup.map,null,{timeout:60000});
@@ -86,15 +86,21 @@ try {
     await shoot('sized');
   }
   if (flag('phase')) {await page.addScriptTag({path:'tools/look/phase-page.js'});await page.evaluate(()=>{window.phase=window.watchPhase();});}
+  if (flag('frames')) await page.evaluate(()=>{ // time spent in each part of a frame
+    const x=window.sandbox,st=x.stage,w=st.world;window.cost={};
+    const wrap=(o,k,name)=>{const f=o[k].bind(o);o[k]=(...a)=>{const t=performance.now();try {return f(...a);} finally {window.cost[name]=(window.cost[name] ?? 0)+performance.now()-t;}};};
+    wrap(w,'install','install');wrap(w,'drop','drop');wrap(w,'plan','plan');wrap(w,'update','world');wrap(st.horizon,'update','horizon');wrap(st,'draw','draw');wrap(st.view,'render','render');wrap(x.arena,'prepare','solids');wrap(x.field.scatter,'update','scatter');wrap(x.destruct,'update','destruct');wrap(x.field,'flush','flush');wrap(w.plants,'update','plants');wrap(st.renderer,'render','gl');if (st.grass) wrap(st.grass,'update','grass');wrap(st.fleet,'update','fleet');
+  });
   let grewMid=false,kept=true,trail=[],before=await page.evaluate(()=>window.sandbox.disc.diameter),slowest=0;
   for (let k=1;k<=want;k++) {
     const wobble=(k%3-1)*.01,v=PACE-.5+(k%2);
     const now=await page.evaluate(()=>window.sandbox.disc.diameter);
     kept&&=Math.abs(now-before)<1e-9;
-    const frames=page.evaluate(()=>new Promise(done=>{const dts=[];let t=performance.now();const f=()=>{const q=performance.now();dts.push(q-t);t=q;if (window.sandbox.state==='ready' && dts.length>20) done(dts);else requestAnimationFrame(f);};requestAnimationFrame(f);}));
+    if (arg('aim')) await page.waitForTimeout(Number(arg('aim'))*1000); // as long as a player takes to line one up
+    const frames=page.evaluate(()=>new Promise(done=>{const dts=[];let t=performance.now(),n=0;window.frameLog=[];const f=()=>{const q=performance.now(),x=window.sandbox,w=x.stage.world;dts.push(q-t);const c=window.cost ?? {},programs=x.stage.renderer.info.programs ?? [];if (programs.length!==window.programs) {const seen=window.seenPrograms ??= new Set(programs.map(p=>p.id));const fresh=programs.filter(p=>!seen.has(p.id));for (const p of fresh) seen.add(p.id);c.programs=fresh.length*100;if (fresh.length) c.made=fresh.map(p=>p.name).join('|').slice(0,160);window.programs=programs.length;}window.frameLog.push([+(q-t).toFixed(0),x.state,x.play.state.mode,+x.hold.toFixed(2),w.tiles.size,w.queue.length,w.pending.size,Object.fromEntries(Object.entries(c).filter(([,v])=>typeof v==='string' || v>4).map(([k,v])=>[k,typeof v==='string'?v:Math.round(v)])),++n]);window.cost={};t=q;if (x.state==='ready' && dts.length>20) done(dts);else requestAnimationFrame(f);};requestAnimationFrame(f);}));
     await send({type:'shot',x:.5,y:.45,speed:v,motion:[wobble*v,v*Number(arg('up',String(UP))),v*.99],depth:3.35,height:MET,contactX:0});
     if (k===film) for (let i=0;i<14;i++) {await page.waitForTimeout(40);await shoot(`t${k}`);if (await page.evaluate(()=>window.sandbox.state!=='moving')) break;}
-    await page.waitForFunction(()=>window.sandbox.state!=='moving',null,{timeout:90000,polling:50});
+    await page.waitForFunction(()=>window.sandbox.state!=='moving',null,{timeout:Number(arg('wait','90'))*1000,polling:50});
     await page.waitForTimeout(350);
     if (k<=2 || k===want || k===film) await shoot(`rest${k}`);
     await ready();
@@ -103,6 +109,16 @@ try {
     slowest=Math.max(slowest,worst);
     console.log(`throw ${k}: ${round(l.from)} -> ${round(l.to)} m, ${l.total.toFixed(1)} m in ${l.time.toFixed(1)} s, ${broken.length} broken, ${beyond.length} too big at launch, end ${l.end || 'stopped'}, worst frames ${dts.slice(0,3).map(v=>v.toFixed(0)).join('/')} ms`);
     console.log('    ',broken.slice(0,12).map(c=>`${c.kind}(${round(c.need)}${c.need>l.from*1.75?'*':''})`).join(' '),blocked.length?'| stopped by '+blocked.slice(0,3).map(c=>`${c.kind}(${round(c.need)})`).join(' '):'');
+    if (flag('frames')) {const f=await page.evaluate(()=>window.frameLog),moving=f.filter(r=>r[1]==='moving');console.log(`     hitches over 50/100/250 ms: ${[50,100,250].map(t=>moving.filter(r=>r[0]>t).length).join('/')} of ${moving.length} frames in flight, waiting ${(moving.filter(r=>r[3]<.5).reduce((a,r)=>a+r[0],0)/1000).toFixed(1)} s of ${(moving.reduce((a,r)=>a+r[0],0)/1000).toFixed(1)} s`);}
+    if (flag('frames')) console.log('     slowest [ms,state,mode,hold,tiles,queue,pending,{part ms},frame]',JSON.stringify(await page.evaluate(()=>[...window.frameLog].sort((a,b)=>b[0]-a[0]).slice(0,6))),'frames',await page.evaluate(()=>window.frameLog.length));
+    if (flag('frames')) console.log('     tiles',JSON.stringify(await page.evaluate(()=>{ // what each tile asked for in this throw waited on
+      const since=performance.timeOrigin+performance.now()-(window.frameLog.reduce((a,r)=>a+r[0],0)),list=[...window.sandbox.stage.world.tiles.values()].filter(t=>t.trace?.asked>since);
+      const med=a=>a.length?Math.round(a.sort((x,y)=>x-y)[a.length>>1]):0,s=v=>+(v/1000).toFixed(1);
+      const total=list.map(t=>(t.trace.done ?? t.trace.standing)-t.trace.asked),fetch=list.map(t=>t.meta?.timing?.fetch ?? 0),build=list.map(t=>Object.entries(t.meta?.timing ?? {}).filter(([k,v])=>k!=='fetch' && !k.startsWith('by ') && typeof v==='number').reduce((a,[,v])=>a+v,0));
+      const by={};for (const t of list) for (const [k,v] of Object.entries(t.meta?.timing ?? {})) if (k.startsWith('by ') && typeof v==='number') by[k]=Math.max(by[k] ?? 0,v);
+      return {n:list.length,asked2done:[s(med(total)),s(Math.max(0,...total))],fetch:[s(med(fetch)),s(Math.max(0,...fetch))],build:[s(med(build)),s(Math.max(0,...build))],slowestSource:Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([k,v])=>k+' '+s(v)),latency:+window.sandbox.stage.world.latency.toFixed(1)};
+    })));
+    if (flag('frames')) console.log('     notes',JSON.stringify(await page.evaluate(()=>JSON.parse(localStorage.getItem('rebelsmith-sandbox-log') ?? '[]').filter(n=>n.event==='foresee').slice(-1))));
     before=l.to;
     trail.push(l);
   }
