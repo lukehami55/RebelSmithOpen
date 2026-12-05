@@ -55,7 +55,13 @@ export function alignRuns(edges) {
     // Which side the extra lanes open on.
     let side=0;
     const grew=up?.edge && up.edge.lanes[0]<n,shrank=down?.edge && down.edge.lanes[0]<n;
-    if (grew && up.links.length) side=sideOf(up.from,'a',up.links[0]);
+    // The survey's turn lanes say where the added lanes are: left-only lanes at the left, right-only at the right (one each side: no shift).
+    const t=run.map(e=>e.turns?.forward).find(l=>l?.length===n),k=n-base,turns=re=>l=>l.length && l.every(v=>re.test(v));
+    const lead=t?t.findIndex(l=>!turns(/left|reverse/)(l)):-1,L=t?(lead<0?n:lead):0,trail=t?t.toReversed().findIndex(l=>!turns(/right/)(l)):-1,R=t?(trail<0?n:trail):0;
+    let kL=null;
+    if (t && (L || R) && L+R>=k) {kL=Math.min(L,k);if (k-kL>R) kL=null;}
+    if (kL!==null) side=0;
+    else if (grew && up.links.length) side=sideOf(up.from,'a',up.links[0]);
     else if (shrank && down.links.length) side=sideOf(down.from,'b',down.links[0]);
     else if (edge.freeway || edge.rank>=8) side=1;
     else {
@@ -63,7 +69,8 @@ export function alignRuns(edges) {
       const streets=down?.node?.edges.filter(q=>!isMinor(q.edge)).length ?? 0;
       side=streets>=3?-1:1;
     }
-    const W=edge.laneWidth+.15,shift=side*(n-base)*W/2;
+    const W=edge.laneWidth+.15,shift=kL!==null?(k-2*kL)*W/2:side*(n-base)*W/2;
+    if (Math.abs(shift)<1e-9) continue;
     for (const e of run) {
       e.shift=shift;
       e.points=offsetLine(e.points,shift);

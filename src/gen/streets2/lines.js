@@ -1,0 +1,62 @@
+// Painted lines of a planned cross-section, read off its lane list: every line on a boundary between two of its lanes, so paint
+// never runs inside a lane nor off the pavement.
+const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11],NARROW=.13;
+const quietOf=edge=>edge.cls==='residential' || edge.cls==='living_street' || edge.cls==='unclassified' && !edge.rural;
+
+/** [{group, off, color, style, shared}] as sections.js layoutOf. */
+export function specLines(edge) {
+  const spec=edge.laneSpec,out=[],line=(group,off,color,style,shared=style==='solid')=>out.push({group,off,color,style,shared});
+  // Lots, drives, alleys and service roads carry no lines; nor where the survey says none are painted.
+  if (edge.facts?.unmarked || edge.cls==='service' || edge.cls==='unknown' || edge.cls==='track') return out;
+  const lanes=spec.filter(l=>l.kind==='lane');
+  // Quiet streets carry no centre line, whatever their count (bike lanes paint their own).
+  if (!edge.oneway && quietOf(edge) && !spec.some(l=>l.kind==='centre')) return out;
+  // The survey's turn lanes, per lane of the list: a lane that only turns is kept from the through lanes by a solid line.
+  const turnOf=new Map();
+  for (const [dir,key] of [[1,'forward'],[-1,'backward']]) {
+    const mine=spec.filter(l=>l.kind==='lane' && l.dir===dir),list=edge.turns?.[key];
+    if (list?.length===mine.length) (dir>0?mine:mine.toReversed()).forEach((l,k)=>turnOf.set(l,list[k]));
+  }
+  const only=l=>{const t=turnOf.get(l);return t && t.length && t.every(v=>/left|right|reverse/.test(v)) && !t.some(v=>/through|none/.test(v));};
+  for (let i=1;i<spec.length;i++) {
+    const a=spec[i-1],b=spec[i],at=a.to;
+    if (a.kind==='lane' && b.kind==='lane') {
+      if (a.dir===b.dir) line('lane',at,WHITE,only(a)!==only(b)?'solid':'dash',false);
+      else if (edge.rural && edge.rank<=5) line('centre',at,YELLOW,'dash');
+      else for (const o of [-NARROW,NARROW]) line('middle',at+o,YELLOW,'solid');
+    } else if (a.kind==='lane' && b.kind==='centre' || a.kind==='centre' && b.kind==='lane') {
+      // Shared turn lane: solid outside, broken inside.
+      const into=a.kind==='centre'?1:-1;
+      line('middle',at,YELLOW,'solid');line('inner',at-into*.22,YELLOW,'dash');
+    } else if (a.kind==='lane' && b.kind==='median' || a.kind==='median' && b.kind==='lane') line('middle',at+(a.kind==='lane'?-.1:.1),YELLOW,'solid');
+    else if (a.kind==='lane' || b.kind==='lane') {
+      // A travel lane's outer edge beside a shoulder, bike lane, bus lane or parking; the bike and bus lanes paint their own (streetscape/paint.js).
+      if (/bike|bus/.test(a.kind+b.kind)) continue;
+      const side=a.kind==='lane'?1:-1;
+      if (side<0 && edge.oneway && (edge.rank>=5 || edge.link)) line('left',at+.1,YELLOW,'solid');
+      else if (b.kind!=='parking' && a.kind!=='parking' || edge.rank>=5) line(side>0?'right':'left',at-side*.1,WHITE,'solid');
+    }
+  }
+  // A one-way carriageway's left edge where nothing lies beyond its first lane (a freeway's left shoulder is in the list).
+  if (edge.oneway && lanes.length && spec[0].kind==='lane' && edge.half>2.6 && (edge.rank>=5 || edge.link)) line('left',spec[0].from+.35,YELLOW,'solid');
+  if (lanes.length && spec.at(-1).kind==='lane' && (edge.rank>=5 || edge.link) && !edge.curbed) line('right',spec.at(-1).to-.35,WHITE,'solid');
+  return out;
+}
+
+/** Bike and bus lanes as the street-edge kit's bands (streetscape/paint.js, sections.js): green only where they meet turning traffic. */
+export function specBands(edge) {
+  const spec=edge.laneSpec,half=edge.half,out=[];
+  spec.forEach((l,i)=>{
+    if (l.kind!=='bike' && l.kind!=='bus') return;
+    const side=(l.from+l.to)/2>0?1:-1,outer=side>0?l.to:-l.from,buffer=spec[i-side]?.kind==='buffer'?spec[i-side].to-spec[i-side].from:0;
+    const direction=l.dir===0?side:l.dir,ranges=[];
+    if (l.kind==='bike') for (const end of ['a','b']) {
+      const node=edge[end],streets=node.edges.filter(q=>q.edge.service!=='driveway' && q.edge.cls!=='track').length;
+      if (streets<3 || edge.length<30) continue;
+      const trim=end==='a'?edge.trimA ?? 0:edge.trimB ?? 0,reach=Math.min(14,edge.length*.3);
+      ranges.push(end==='a'?[trim,trim+reach]:[edge.length-trim-reach,edge.length-trim]);
+    }
+    out.push({kind:l.kind,side,direction,width:l.to-l.from,inset:Math.max(0,half-outer),buffer,separator:'',colour:l.kind==='bus'?'red':'green',ranges:l.kind==='bus'?[[0,edge.length]]:ranges,confidence:1,planned:true});
+  });
+  return out;
+}

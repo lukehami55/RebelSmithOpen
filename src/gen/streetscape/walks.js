@@ -3,7 +3,7 @@
 // the verge would be too thin to grow, and a cycleway drawn inside the kerbs is a bike lane of the street, not a surface of its own.
 // Away from streets a line is smoothed: corners get radii, the surveyor's jitter goes, and it never strays far from what was drawn.
 import {lengthOf,pointAt,project,roundCorners,samples,tidy} from '../../core/line.js';
-import {overlaps} from '../../data/geography.js';
+import {insidePolygon,overlaps} from '../../data/geography.js';
 import {isMinor} from '../roads/network.js';
 import {kerbAt} from './sides.js';
 
@@ -124,13 +124,16 @@ export function planWalks(tile,network) {
     // The verge between kerb and walk: turf, whatever else the picture may suggest.
     let inner=[],outer=[];
     let paved=false;
-    // Downtown the verge is paved to the kerb (tree pits, furniture zone); elsewhere it is turf.
+    // The verge is paved to the kerb (tree pits, furniture zone) only where the frontage stands at the walk: shopfronts and other
+    // buildings within a few metres behind it on a dense street. Elsewhere, homes set back behind lawns included, it is turf.
+    const fronts=(tile.vectors.built ?? []).filter(f=>f.solid!==false && f.outer && overlaps(f.box,path.box,FAR+10));
+    const frontage=(q,side,d)=>fronts.some(f=>[.6,2,3.5].some(k=>{const x=q.x-q.dz*side*(d+k),z=q.z+q.dx*side*(d+k);return x>f.box[0] && x<f.box[2] && z>f.box[1] && z<f.box[3] && insidePolygon(x,z,{outer:f.outer,holes:[]});}));
     const close=()=>{if (inner.length>2) (paved?pavedVerges:verges).push([...inner,...outer.reverse()]);inner=[];outer=[];};
     list.forEach((p,i)=>{
       const b=offset[i];
       if (!b || b.o-half<.3) {close();return;}
       const q=pointAt(b.edge.points,at[i].s),d0=(at[i].kerb+.1)*b.side,d1=(at[i].kerb+b.o-half-.05)*b.side;
-      const dense=b.edge.curbed && !b.edge.rural && (b.edge.density ?? 0)>=9;
+      const dense=b.edge.curbed && !b.edge.rural && (b.edge.density ?? 0)>=9 && frontage(q,b.side,at[i].kerb+b.o+half);
       if (inner.length && dense!==paved) close();
       paved=dense;
       inner.push([q.x-q.dz*d0,q.z+q.dx*d0]);outer.push([q.x-q.dz*d1,q.z+q.dx*d1]);

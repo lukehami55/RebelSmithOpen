@@ -60,7 +60,8 @@ export function assembleVegetation({trees,planting,cover},ground,origin=null) {
       colliders.push({type:'cylinder',x:p.x,z:p.z,r:p.piece==='rock'?.4*p.sx:.25,y0:y-.3,y1:y+H*p.sy*.8,kind:p.piece});
     }
   }
-  const instances=[];
+  const instances=[],pits=trees.filter(t=>t.pit!=null).flatMap(t=>[t.x,ground(t.x,t.z)+.004,t.z,t.pit,1,1,1,0,1,1,1,0]);
+  if (pits.length) instances.push({kind:'street.treegrate',count:pits.length/12,data:new Float32Array(pits)});
   for (const [form,list] of [...rows].sort(([a],[b])=>a<b?-1:1)) {
     const data=new Float32Array(list.length*STRIDE);
     list.forEach((row,i)=>data.set(row,i*STRIDE));

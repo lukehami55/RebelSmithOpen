@@ -6,6 +6,8 @@ import {heading,isMinor} from './network.js';
 import {laneOffsets} from './offsets.js';
 import {sidesAt} from './gores.js';
 import {corridor} from '../ground/clip.js';
+import {asPlanned} from '../streets2/section.js';
+import {specLines} from '../streets2/lines.js';
 export {sidesAt};
 
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11],ON=3.05,PERIOD=12.2,NARROW=.13;
@@ -13,6 +15,7 @@ const ease=t=>{const u=Math.max(0,Math.min(1,t));return u*u*(3-2*u);};
 
 /** Lines of a cross-section: [{group, off, color, style:'solid'|'dash', shared}] in metres right of the middle. */
 export function layoutOf(edge) {
+  if (asPlanned(edge)) return specLines(edge);
   const out=[],{forward,backward,width}=laneOffsets(edge),line=(group,off,color,style,shared=style==='solid')=>out.push({group,off,color,style,shared});
   // The surveyor says no lines are painted (lane_markings=no).
   if (edge.facts?.unmarked) return out;
@@ -226,6 +229,7 @@ export const edgeRibbon=(edge,options={cap:'round'})=>corridor(edge.points,edge.
  * {left, right, parts:[{kind:'shoulder'|'parking'|'bike'|'bus'|'buffer'|'lane'|'centre'|'median', dir, from, to}]} (dir 1 with the edge, -1 against).
  */
 export function sectionAt(edge,s=edge.length/2) {
+  if (asPlanned(edge)) {const [left,right]=sidesAt(edge,s);return {left,right,parts:edge.laneSpec.map(({kind,dir,from,to})=>({kind,dir,from,to}))};}
   const [left,right]=sidesAt(edge,s),{forward,backward,width}=laneOffsets(edge),parts=[];
   const lanes=[...backward.map(o=>({o:-o,dir:-1})),...forward.map(o=>({o,dir:1}))].sort((a,b)=>a.o-b.o);
   const bands=(edge.streetBands ?? []).filter(b=>b.kind!=='shoulder' && (!b.ranges?.length || b.ranges.some(([a,c])=>s>=a && s<=c)));

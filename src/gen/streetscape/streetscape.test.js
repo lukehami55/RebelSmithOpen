@@ -166,7 +166,7 @@ test('mapped roadside cycleways follow the path bearing and skip perpendicular c
   assert.ok(attached.points.filter(([x])=>Math.abs(x)<30).every(([,z])=>Math.abs(z-5.8)<.05));
 });
 
-test('a median is one body between the kerbs, and narrow where a mower cannot go is poured',()=>{
+test('a median is one body between the kerbs, planted from 1.8 m across unless the photograph shows it hard',()=>{
   const node=k=>({key:k,edges:[]}),a=node('a'),b=node('b');
   const way=(id,points,dir)=>({id,points,box:[-80,-12,80,12],oneway:true,rank:5,half:5,length:160,cls:'secondary',a,b,s:dir});
   const east=way('1',[[-80,6],[80,6]]),west=way('2',[[80,-6],[-80,-6]]);
@@ -174,7 +174,8 @@ test('a median is one body between the kerbs, and narrow where a mower cannot go
   const {bodies}=medianBodies(t,{edges:[east,west]},[]);
   assert.ok(bodies.length>=1);
   for (const body of bodies) for (const [,z] of body.outer) assert.ok(Math.abs(z)<1.45,`${z}`);
-  assert.ok(bodies.every(b=>b.fill==='concrete'),'two metres of median is poured');
+  // Unseen (no photograph), a median this wide is planted (street audit r2: planted medians had turned to concrete).
+  assert.ok(bodies.every(b=>b.fill==='grass'),'two metres of median is planted');
 });
 
 test('a measured unoccupied urban shoulder gets a line and dense streets get the stencil',()=>{

@@ -19,13 +19,16 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0})=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
-    const wide=Math.min(3.2,.9+radius*.3),at=site.settle(x,z,reach,.85,wide,'tree') ?? site.settle(x,z,reach,.6,1.3,'tree');
+    const wide=Math.min(3.2,.9+radius*.3);
+    let at=site.settle(x,z,reach,.85,wide,'tree') ?? site.settle(x,z,reach,.6,1.3,'tree'),pit=null;
+    // A tree the map, the LiDAR or a clear crown in the photo shows over a paved walk stands in a pit in it.
+    if (!at && (/^(mapped|lidar|row)$/.test(source) || source==='photo' && radius>=1.8) && (pit=site.pit(x,z,Math.min(3,reach+.5)))) at=[pit.x,pit.z];
     if (!at || !inside(bounds,at[0],at[1])) return;
     const roof=site.roofAt(at[0],at[1]),open=site.openness(at[0],at[1],3);
     // Planting strips and islands hold young street trees, whatever shadow widened the crown in the photo.
     // Closed canopy well away from any house is a wood, however its crowns were cut.
     if (roof>=15 && canopy?.wood?.[canopy.grid.index(at[0],at[1])]) wooded=true;
-    const cramped=open<.45 && !wooded;
+    const cramped=pit!=null || open<.45 && !wooded;
     // Someone planted and keeps this one: a street, a lot, or the ground about a house. Anything else grew by itself.
     const managed=built && !wooded && (cramped || roof<15 || /row|street|yard/.test(source));
     // Wet ground carries willow, alder and reed, seldom spruce.
@@ -56,6 +59,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       if (!height) {size.scaleY*=(1+k)/2;size.height*=(1+k)/2;}
     }
     const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed};
+    if (pit) tree.pit=Math.atan2(pit.ux,pit.uz);
     trees.push(tree);
     index.add(tree);
   };

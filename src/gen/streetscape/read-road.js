@@ -5,6 +5,8 @@ import {laneOffsets} from '../roads/offsets.js';
 import {planWalks} from './walks.js';
 
 import {sampleBands,clearShoulder} from './read-band.js';
+import {asPlanned} from '../streets2/section.js';
+import {specBands} from '../streets2/lines.js';
 
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
 
@@ -80,12 +82,16 @@ export function fitStreetLanes(tile,network) {
   const inside=planWalks(tile,network).bands;
   for (const e of network.edges) {
     if (e.bridge || e.indoor || !overlaps(e.box,tile.bounds,55)) continue;
+    // Planned from the survey's tags (gen/streets2): bike and bus lanes are in its lane list; the photograph adds none.
+    if (asPlanned(e)) {const b=specBands(e);if (b.length) e.streetBands=b;continue;}
     const bands=readRoad(tile,e,e.streetTags,e.streetReverse);
     const room=[0,0];
     for (const b of inside) if (b.edge===e && !bands.some(o=>o.side===b.side && o.kind==='bike')) {
       bands.push({kind:'bike',side:b.side,direction:e.oneway?1:b.side,width:b.width,inset:Math.max(0,-b.o-b.width/2),buffer:0,separator:'',colour:'green',ranges:[],confidence:.9});
     }
     if (bands.length) e.streetBands=bands;
+    // One kerb, one use: where a bike or bus lane runs at the kerb no cars stand there (streets/kerbs.js planned them first).
+    if (e.kerb) for (const b of bands) if (b.kind==='bike' || b.kind==='bus') e.kerb[b.side>0?'right':'left']=null;
     if (bands.length) decide(tile,'bands',e.id,bands.map(b=>`${b.kind} ${b.side} ${b.width.toFixed(2)} ${b.inset.toFixed(2)} ${b.ranges.flat().map(v=>v.toFixed(0)).join()}`).join(';'));
     for (const b of bands) if (b.kind==='bike' || b.kind==='bus') {
       const side=b.side>0?1:0;

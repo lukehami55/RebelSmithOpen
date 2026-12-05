@@ -2,6 +2,7 @@
 // point queries; the ground stage's own surfaces are consulted when present.
 import {distanceInside,extentOf,fillPolygon,makeGrid,strokeLine} from './raster.js';
 import {spaceOf} from '../../world/clearance.js';
+import {slice} from '../../core/line.js';
 
 const HALF_WIDTH={motorway:8,trunk:7,primary:6.5,secondary:6,tertiary:5.2,residential:4.3,unclassified:4,living_street:4,service:3,
   unknown:3.5,track:2};
@@ -52,10 +53,32 @@ export function buildSite(tile) {
   polygons((v.nearBuildings ?? []).flatMap(b=>[b,...(b.grounds ?? [])]),ROOF);
   // Walls as they will be built, where that differs from the map's outline.
   polygons((tile.buildingPlan?.buildings ?? []).filter(b=>b.reg?.ring?.length>2).map(b=>({outer:b.reg.ring})),ROOF);
+  // Sight lines: no trunk on the verge of the last metres before a junction or a roundabout, where drivers must see across.
+  const sight=new Uint8Array(grid.size);
+  for (const node of tile.network?.nodes?.values?.() ?? []) {
+    const ring=node.edges.some(q=>q.edge.roundabout);
+    if (!ring && node.edges.length<3) continue;
+    for (const {edge} of node.edges) {
+      if (edge.roundabout || edge.bridge || edge.foot || edge.service==='driveway' || !edge.points?.length) continue;
+      const reach=Math.min(edge.length,ring?24:Math.max(10,edge.half+7)),pts=node===edge.a?slice(edge.points,0,reach):slice(edge.points,edge.length-reach,edge.length);
+      if (pts.length>1 && touches(extentOf(pts))) strokeLine(grid,sight,pts,edge.half+(ring?5.5:4.5),1);
+    }
+  }
   const open=new Uint8Array(grid.size);
   for (let k=0;k<open.length;k++) open[k]=kind[k]===ROOF?0:1;
   const roofDistance=distanceInside(open,grid.width,grid.height,grid.step,16);
   const surface=tile.surfaceAt?.bind(tile) ?? null,clearance=tile.clearance?.bind(tile) ?? null,space=surface && tile.buildingPlan?spaceOf(tile):null;
+  // Ways in: a tree pit keeps clear of a door and of the canopy or awning that usually stands over it.
+  const doors=(tile.buildingPlan?.frontage ?? []).flatMap(f=>[f.door,...(f.doors ?? [])]).filter(d=>d && Number.isFinite(d.x));
+  // Nearest kerb (roadway or curb) within 2.4 m of a point on a walk: {d, ux, uz} toward it, or null.
+  const kerb=(x,z)=>{
+    let best=null;
+    for (let a=0;a<16;a++) {
+      const ux=Math.cos(a*Math.PI/8),uz=Math.sin(a*Math.PI/8);
+      for (let d=.25;d<=2.4 && (!best || d<best.d);d+=.25) if (/^(road|curb)$/.test(surface(x+ux*d,z+uz*d))) {best={d,ux,uz};break;}
+    }
+    return best;
+  };
   const site={grid,kind,crop,roofDistance,
     kindAt(x,z) {const k=grid.index(x,z);return k<0?FREE:kind[k];},
     cropAt(x,z) {const k=grid.index(x,z);return k>=0 && crop[k]===1;},
@@ -76,6 +99,7 @@ export function buildSite(tile) {
     free(x,z,margin=.5,wall=1,what='plant') {
       if (!site.open(x,z)) return false;
       if (roofDistance[grid.index(x,z)]<wall) return false;
+      if (what==='tree' && sight[grid.index(x,z)]) return false;
       if (clearance && clearance(x,z)<margin) return false;
       // Blocks the ground stage does not know about (rails, decks, play) keep their own margin.
       for (let a=0;a<8;a++) {
@@ -93,6 +117,27 @@ export function buildSite(tile) {
         yes+=Number(site.open(x+dx,z+dz));
       }
       return yes/all;
+    },
+    /**
+     * A tree pit in a paved walk near (x,z): its centre a metre in from the kerb, a clear walk of 1.5 m left between it and the wall,
+     * clear of doors, poles and anything else standing, outside sight lines. {x,z,ux,uz} (toward the kerb) or null.
+     */
+    pit(x,z,reach) {
+      if (!surface) return null;
+      for (let r=0;r<=reach;r+=.5) {
+        const steps=r?Math.max(8,Math.ceil(r*9)):1;
+        for (let a=0;a<steps;a++) {
+          const px=x+Math.cos(a/steps*2*Math.PI)*r,pz=z+Math.sin(a/steps*2*Math.PI)*r;
+          if (surface(px,pz)!=='sidewalk') continue;
+          const k=kerb(px,pz);
+          if (!k || k.d<.5) continue;
+          const qx=px+k.ux*(k.d-1),qz=pz+k.uz*(k.d-1),q=grid.index(qx,qz);
+          if (q<0 || sight[q] || surface(qx,qz)!=='sidewalk' || roofDistance[q]<2.5) continue;
+          if (doors.some(d=>Math.hypot(d.x-qx,d.z-qz)<3.5+(d.width ?? 0)/2) || space?.standing('tree',{x:qx,z:qz,r:.75},{gap:.6,y1:6})) continue;
+          return {x:qx,z:qz,ux:k.ux,uz:k.uz};
+        }
+      }
+      return null;
     },
     /** Nearest free spot within `reach` metres, or null. */
     settle(x,z,reach,margin,wall,what='plant') {

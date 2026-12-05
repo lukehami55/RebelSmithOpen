@@ -1,0 +1,367 @@
+import {execFileSync} from 'node:child_process';
+import {existsSync} from 'node:fs';
+import {mkdir, readdir, readFile, writeFile} from 'node:fs/promises';
+import {join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {chromium} from 'playwright';
+import {build, preview} from 'vite';
+import {computeWorldOrigin, toWorld} from '../../src/data/geography.js';
+import {captureMapillary} from './street-mapillary.mjs';
+
+const repo = resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const root = join(repo, 'work/p4-streetaudit');
+const viewport = {width: 1280, height: 720};
+const live = 'https://lukehami55.github.io/RebelSmithOpen/';
+const allSites = JSON.parse(await readFile(new URL('street-sites.json', import.meta.url), 'utf8'));
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf('--' + name);
+  return i < 0 ? fallback : process.argv[i + 1];
+};
+const flag = name => process.argv.includes('--' + name);
+const mode = arg('capture');
+const choose = arg('sites', '').split(',').filter(Boolean);
+const sites = choose.length ? choose.map(id => allSites.find(site => site.id === id)) : allSites;
+const gameTimeout = Number(arg('settle', 130)) * 1000;
+const realDir = join(root, 'real');
+const deployedDir = join(root, 'deployed');
+const aerialDir = join(root, 'aerial');
+const json = value => JSON.stringify(value, null, 2) + '\n';
+const siteMeta = (dir, site, suffix = '') => join(dir, site.id + suffix + '.json');
+const siteImage = (dir, site, suffix = '') => join(dir, site.id + suffix + '.png');
+
+function git(...args) {
+  return execFileSync('git', args, {cwd: repo, encoding: 'utf8'}).trim();
+}
+
+function cameraKey(site) {
+  return JSON.stringify([site.lat, site.lon, site.heading, site.pitch ?? 0, site.height ?? 1.7, site.alternates ?? []]);
+}
+
+async function metadata(dir, site, suffix) {
+  try {
+    const data = JSON.parse(await readFile(siteMeta(dir, site, suffix), 'utf8'));
+    return data.key === cameraKey(site) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+function offset(lat, lon, heading, metres) {
+  const angle = heading * Math.PI / 180;
+  return [lat + Math.cos(angle) * metres / 111320, lon + Math.sin(angle) * metres / (111320 * Math.cos(lat * Math.PI / 180))];
+}
+
+function cameraAt(site) {
+  return {lat: site.lat, lon: site.lon, heading: site.heading, pitch: site.pitch ?? 0, height: site.height ?? 1.7};
+}
+
+function mapsPose(url) {
+  const hit = decodeURI(url).match(/@(-?[\d.]+),(-?[\d.]+),(?:3|38)a,([\d.]+)y,([\d.]+)h,([\d.]+)t/);
+  if (!hit) return null;
+  const [, lat, lon, , heading, tilt] = hit.map(Number);
+  return {lat, lon, heading, pitch: 90 - tilt};
+}
+
+const realCss = `
+  #omnibox-container, #pane, #scene .widget-scene-controls,
+  .widget-scene-compass, .widget-scene-steering, .widget-scene-navbar,
+  .widget-scene-zoom, .widget-scene-minimap, .widget-minimap,
+  .app-viewcard-strip, .widget-runway, .app-vertical-item,
+  [aria-label="Keyboard shortcuts"], [aria-label="Exit Street View"],
+  [aria-label="Zoom in"], [aria-label="Zoom out"] { visibility:hidden !important }
+`;
+
+async function captureGoogle(context, site) {
+  const previous = await metadata(realDir, site);
+  if (!flag('refresh') && previous?.ok && existsSync(siteImage(realDir, site))) return 'cached';
+  const base = cameraAt(site);
+  const candidates = [
+    [base.lat, base.lon], ...(site.alternates ?? []),
+    ...[24, -24, 48, -48].map(distance => offset(base.lat, base.lon, base.heading, distance)),
+  ].slice(0, Number(arg('real-attempts', 5)));
+  const page = await context.newPage();
+  const attempts = [];
+  try {
+    for (const [lat, lon] of candidates) {
+      const url = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}` +
+        `&heading=${base.heading}&pitch=${base.pitch}&fov=90`;
+      const responses = {metadata: [], tiles: []};
+      const record = response => {
+        if (/\/maps\/photometa\/si\//.test(response.url())) responses.metadata.push(response.status());
+        if (/streetviewpixels[^/]*\/v1\/tile/.test(response.url())) responses.tiles.push(response.status());
+      };
+      page.on('response', record);
+      try {
+        await page.goto(url, {waitUntil: 'domcontentloaded', timeout: 15000});
+        const decline = page.getByRole('button', {name: /reject all/i}).first();
+        if (await decline.isVisible()) await decline.click();
+        await page.waitForFunction(() => /,(?:0|3|38)a,/.test(location.href), null, {timeout: 7500, polling: 250});
+        const snapped = mapsPose(page.url());
+        // The application can report a valid panorama position before any pixels arrive.
+        if (snapped && !responses.tiles.some(status => status >= 200 && status < 300)) {
+          await page.waitForResponse(r => /streetviewpixels[^/]*\/v1\/tile/.test(r.url()) && r.ok(), {timeout: 5000}).catch(() => {});
+        } else {
+          await page.waitForTimeout(400);
+        }
+        const body = await page.locator('body').innerText({timeout: 5000});
+        const captureDate = body.match(/Image capture:\s*([A-Z][a-z]+\s+\d{4})/)?.[1] ?? null;
+        const attempt = {lat, lon, snapped, captureDate, responses};
+        attempts.push(attempt);
+        if (!snapped || !responses.tiles.some(status => status >= 200 && status < 300) ||
+            /no street view imagery available/i.test(body)) continue;
+        await page.mouse.move(1279, 0);
+        await page.addStyleTag({content: realCss});
+        await page.waitForTimeout(1100);
+        await page.screenshot({path: siteImage(realDir, site), timeout: 12000});
+        const distanceM = +Math.hypot(...toWorld(snapped.lat, snapped.lon, computeWorldOrigin(site.lat, site.lon))).toFixed(1);
+        await writeFile(siteMeta(realDir, site), json({ok: true, key: cameraKey(site), camera: {...base, ...snapped}, captureDate,
+          source: 'Google Maps Street View', distanceM,
+          requestedUrl: url, panoramaUrl: page.url(), attempts}));
+        return captureDate ?? 'captured (date unavailable)';
+      } catch (error) {
+        attempts.push({lat, lon, responses, error: error.message.split('\n')[0]});
+      } finally {
+        page.off('response', record);
+      }
+    }
+    const errors = [...new Set(attempts.flatMap(a => [...a.responses.metadata, ...a.responses.tiles]).filter(s => s >= 400))];
+    const reason = errors.length ? `Panorama lookup or tiles returned HTTP ${errors.join(', ')}` : 'No rendered panorama on the nearby road';
+    await writeFile(siteMeta(realDir, site), json({ok: false, key: cameraKey(site), reason, attempts}));
+    return reason;
+  } finally {
+    await page.close();
+  }
+}
+
+async function captureReal(context, site) {
+  if (arg('provider', 'mapillary') === 'google') return captureGoogle(context, site);
+  const previous = await metadata(realDir, site);
+  if (!flag('refresh') && previous?.ok && existsSync(siteImage(realDir, site))) return 'cached';
+  const result = await captureMapillary(context, site, siteImage(realDir, site));
+  const googleAttempts = previous?.googleAttempts ?? previous?.attempts ?? [];
+  await writeFile(siteMeta(realDir, site), json({...result, key: cameraKey(site), googleAttempts}));
+  return result.ok ? `${result.source}, ${result.captureDate ?? 'date unavailable'}, ${result.distanceM} m` : result.reason;
+}
+
+async function position(page, camera) {
+  const from = [camera.lat, camera.lon];
+  const to = offset(...from, camera.heading, 35);
+  const origin = computeWorldOrigin(...from);
+  const [x, z] = toWorld(...from, origin);
+  const fov = 2 * Math.atan(viewport.height / viewport.width) * 180 / Math.PI;
+  return page.evaluate(({from, to, camera, x, z, fov}) => {
+    const r = window.rebel;
+    if (r?.look) {
+      r.begin?.();
+      r.shell?.arrival?.cut?.();
+      r.look(from, to, camera.height, camera.height);
+      if (r.free) r.free.pitch = camera.pitch * Math.PI / 180;
+      if (r.camera) {
+        r.camera.fov = fov;
+        r.camera.updateProjectionMatrix();
+      }
+      return {x: r.free?.x, z: r.free?.z, y: r.free?.y, state: r.state, hour: r.sky?.hour,
+        ground: r.free && r.world?.groundAt?.(r.free.x, r.free.z)?.y};
+    }
+    const q = window.fieldworkQA;
+    q.pose({x, z, agl: camera.height, heading: camera.heading, pitch: camera.pitch, fov});
+    return {x, z, ground: q.height?.(x, z)};
+  }, {from, to, camera, x, z, fov});
+}
+
+async function captureGame(context, site, out, base, suffix = '') {
+  const real = await metadata(realDir, site);
+  const camera = real?.ok ? real.camera : cameraAt(site);
+  const previous = await metadata(out, site, suffix);
+  if (!flag('refresh') && previous?.ok && previous.settled && previous.scene?.localTile !== false &&
+      JSON.stringify(previous.camera) === JSON.stringify(camera) && existsSync(siteImage(out, site, suffix))) {
+    return 'cached';
+  }
+  const query = new URLSearchParams({qa: 1, at: `${camera.lat},${camera.lon}`, hour: 13});
+  if (suffix) query.set('streets', 'tags');
+  const url = base + '?' + query;
+  const page = await context.newPage();
+  const logs = new Set();
+  const wasm = new Set();
+  page.on('response', response => {
+    if (response.url().includes('/assets/streets/') && response.url().endsWith('.wasm')) wasm.add(response.status());
+  });
+  page.on('pageerror', error => logs.add(error.message.slice(0, 320)));
+  page.on('console', message => {
+    if (message.type() === 'error' && !/X4122|X3595/.test(message.text())) logs.add(message.text().slice(0, 320));
+  });
+  try {
+    await page.goto(url, {waitUntil: 'domcontentloaded', timeout: 25000});
+    await page.waitForFunction(() => Boolean(window.rebel?.look || window.fieldworkQA?.pose), null, {timeout: 40000, polling: 500});
+    const info = await page.evaluate(() => {
+      const r = window.rebel;
+      return {hook: r?.look ? 'rebel' : 'fieldworkQA', bundle: [...document.scripts].find(s => s.type === 'module' && s.src)?.src};
+    });
+    let settled = true;
+    try {
+      if (info.hook === 'rebel') {
+        await page.waitForFunction(() => window.rebel.settled?.(), null, {timeout: gameTimeout, polling: 600});
+      } else {
+        await page.waitForFunction(() => {
+          document.querySelector('#open-map-only:not([hidden])')?.click();
+          return document.getElementById('world-gate')?.hidden;
+        }, null, {timeout: gameTimeout, polling: 600});
+        await page.waitForTimeout(4000);
+      }
+    } catch {
+      settled = false;
+    }
+    const pose = await position(page, camera);
+    await page.addStyleTag({content: '#flight-menu-button, #hud, .touch-controls { visibility:hidden !important }'});
+    await page.waitForTimeout(1200);
+    const scene = await page.evaluate(() => {
+      const r = window.rebel;
+      if (!r?.world?.tiles) return null;
+      const tiles = [...r.world.tiles.values()];
+      const localTile = r.free && r.world.tileAt?.(r.free.x, r.free.z);
+      const tileFailures = [...(r.world.failed ?? [])].map(([key, failure]) => ({
+        key, count: failure.count, message: failure.message,
+      }));
+      const roadMeta = tiles.map(tile => tile.meta?.streets).filter(Boolean);
+      const plannedEdges = roadMeta.flatMap(meta => meta.edges ?? []).filter(edge => edge.planned);
+      return {tiles: tiles.length, localTile: typeof r.world.tileAt === 'function' ? Boolean(localTile) : undefined,
+        tileFailures, lanes: r.world.network?.lanes?.length,
+        plannedEdges: plannedEdges.length, plannerErrors: [...new Set(roadMeta.map(meta => meta.error).filter(Boolean))]};
+    });
+    const ground = Number.isFinite(pose.ground);
+    const ok = ground || settled;
+    if (ok) await page.screenshot({path: siteImage(out, site, suffix), timeout: 25000});
+    const reason = ok ? undefined : 'Game failed to reach a loaded street';
+    await writeFile(siteMeta(out, site, suffix), json({ok, settled, reason, key: cameraKey(site), camera, realAligned: Boolean(real?.ok),
+      pose, ...info, url, scene, wasm: [...wasm], logs: [...logs].slice(0, 15)}));
+    return ok ? (settled ? 'captured' : 'captured before settle') : reason;
+  } catch (error) {
+    const reason = error.message.split('\n')[0];
+    await writeFile(siteMeta(out, site, suffix), json({ok: false, key: cameraKey(site), reason, camera, url, logs: [...logs].slice(0, 15)}));
+    return reason;
+  } finally {
+    await page.close();
+  }
+}
+
+async function gameBuild() {
+  const source = resolve(repo, arg('source', '.'));
+  const dist = join(root, 'dist-new');
+  const marker = join(dist, 'street-audit-build.json');
+  if (!flag('nobuild')) {
+    const sourceState = git('status', '--short', '--', 'src', 'public', 'index.html', 'vite.config.js');
+    const tagMode = /get\(['"]streets['"]\)/.test(await readFile(join(source, 'src/world/world.js'), 'utf8'));
+    const startedAt = new Date().toISOString();
+    await build({root: source, logLevel: 'error', build: {outDir: dist, emptyOutDir: true}});
+    const endState = git('status', '--short', '--', 'src', 'public', 'index.html', 'vite.config.js');
+    await writeFile(marker, json({source: source === repo ? 'working tree' : source, head: git('rev-parse', 'HEAD'),
+      sourceState, endState, tagMode, startedAt, completedAt: new Date().toISOString()}));
+  }
+  return {source, dist, manifest: JSON.parse(await readFile(marker, 'utf8'))};
+}
+
+function roundName() {
+  const date = new Date();
+  const pad = value => String(value).padStart(2, '0');
+  return `new-${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
+}
+
+async function currentRound() {
+  if (arg('round')) return join(root, arg('round'));
+  const dirs = (await readdir(root)).filter(name => /^new-\d{8}-\d{4}$/.test(name)).sort();
+  if (!dirs.length) throw new Error('Capture NEW first or pass --round new-YYYYMMDD-HHMM');
+  return join(root, dirs.at(-1));
+}
+
+async function captureAerial(site) {
+  const real = await metadata(realDir, site);
+  if (real?.ok && !flag('refresh')) return 'street-level reference available';
+  const saved = await metadata(aerialDir, site);
+  if (!flag('refresh') && saved?.ok && existsSync(siteImage(aerialDir, site))) return 'cached';
+  const radius = 140;
+  const [south, west] = offset(site.lat, site.lon, 225, Math.SQRT2 * radius);
+  const [north, east] = offset(site.lat, site.lon, 45, Math.SQRT2 * radius);
+  const url = new URL('https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage');
+  url.search = new URLSearchParams({bbox: [west, south, east, north].join(','), bboxSR: 4326, imageSR: 4326,
+    size: '800,800', format: 'png', adjustAspectRatio: false, interpolation: 'RSP_BilinearInterpolation', f: 'image'});
+  const data = {key: cameraKey(site), camera: cameraAt(site), source: 'USGS NAIP', widthM: radius * 2, url: url.href};
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url, {signal: AbortSignal.timeout(24000)});
+      if (!response.ok || !response.headers.get('content-type')?.includes('image/png')) {
+        throw new Error(`USGS HTTP ${response.status}, ${response.headers.get('content-type')}`);
+      }
+      await writeFile(siteImage(aerialDir, site), Buffer.from(await response.arrayBuffer()));
+      await writeFile(siteMeta(aerialDir, site), json({...data, ok: true}));
+      return 'captured USGS NAIP';
+    } catch (error) {
+      data.reason = error.message;
+    }
+  }
+  await writeFile(siteMeta(aerialDir, site), json({...data, ok: false}));
+  return data.reason;
+}
+
+async function capture() {
+  await mkdir(root, {recursive: true});
+  if (mode === 'aerial') {
+    await mkdir(aerialDir, {recursive: true});
+    for (const site of sites) console.log(site.id, await captureAerial(site));
+    return;
+  }
+  let server, browser;
+  try {
+    let out = mode === 'real' ? realDir : deployedDir;
+    let base = live;
+    let run;
+    if (mode === 'new') {
+      const {source, dist, manifest} = await gameBuild();
+      const name = arg('round', roundName());
+      if (!/^new-\d{8}-\d{4}$/.test(name)) throw new Error('Expected --round new-YYYYMMDD-HHMM');
+      out = join(root, name);
+      await mkdir(out, {recursive: true});
+      const marker = join(out, 'run.json');
+      if (existsSync(marker)) {
+        const previous = JSON.parse(await readFile(marker, 'utf8'));
+        if (previous.startedAt !== manifest.startedAt) throw new Error('Choose a fresh round name for a different build');
+      }
+      run = manifest;
+      await writeFile(marker, json(run));
+      server = await preview({root: source, logLevel: 'error', build: {outDir: dist}, preview: {port: 0, host: '127.0.0.1'}});
+      base = `http://127.0.0.1:${server.httpServer.address().port}/index.html`;
+    }
+    await mkdir(out, {recursive: true});
+    if (mode === 'new' && flag('with-deployed')) await mkdir(deployedDir, {recursive: true});
+    const gpu = arg('gpu', 'nvidia');
+    const vendor = {nvidia: 0x10de, radeon: 0x1002}[gpu];
+    const adapters = process.platform === 'win32' ? JSON.parse(execFileSync('python',
+      [fileURLToPath(new URL('dxgi-adapters.py', import.meta.url))], {encoding: 'utf8'})) : [];
+    const adapter = adapters.find(a => a.vendor === vendor && !a.software);
+    const args = ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11'];
+    if (adapter) args.push(`--use-adapter-luid=${adapter.argument}`);
+    browser = await chromium.launch({channel: 'chrome', headless: true, args});
+    const context = await browser.newContext({viewport, locale: 'en-US'});
+    console.log('Capturing', mode, 'into', out);
+    for (const site of sites) {
+      if (mode === 'new' && flag('with-deployed')) {
+        console.log(site.id, 'DEPLOYED', await captureGame(context, site, deployedDir, live));
+      }
+      const result = mode === 'real' ? await captureReal(context, site) : await captureGame(context, site, out, base);
+      console.log(site.id, result);
+      if (run?.tagMode) console.log(site.id, 'NEW+tags', await captureGame(context, site, out, base, '-tags'));
+    }
+  } finally {
+    await browser?.close();
+    await server?.close();
+  }
+}
+
+if (choose.some(id => !allSites.some(site => site.id === id))) throw new Error('Unknown site ID in --sites');
+if (mode && !['real', 'deployed', 'new', 'aerial'].includes(mode)) throw new Error('Expected --capture real|deployed|new|aerial');
+if (!mode && !flag('sheet')) throw new Error('Use --capture real|deployed|new|aerial, then --sheet [--round new-YYYYMMDD-HHMM]');
+if (mode) await capture();
+if (flag('sheet')) {
+  const round = await currentRound();
+  execFileSync('python', [fileURLToPath(new URL('street-sheets.py', import.meta.url)), round],
+    {stdio: 'inherit', cwd: repo});
+}

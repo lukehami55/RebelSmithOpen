@@ -13,7 +13,7 @@ import {loadHorizon} from '../gen/horizon.js';
 import {kits} from './kits.js';
 
 // Set by the page: workers cannot know where the app is served from.
-let assetBase=new URL('assets/',self.location.origin).href;
+let assetBase=new URL('assets/',self.location.origin).href,options={};
 let source,jobs=new Map();
 const turns=new Turns();
 // How late this worker hears anything (a timer's lateness, ms): what every step of a tile still waiting for its sources pays.
@@ -23,7 +23,7 @@ function reset() {
   for (const job of jobs.values()) job.abort();
   jobs=new Map();
   source=new TileSource();
-  for (const kit of kits) kit.reset?.(assetBase);
+  for (const kit of kits) kit.reset?.(assetBase,options);
 }
 reset();
 
@@ -136,16 +136,25 @@ async function scout({bx,bz,origin,epoch}) {
   jobs.delete(id);
   postMessage({type:'scouted',epoch,key:`${bx},${bz}`});
 }
+// One elevation sheet, read and kept (data/elevation-blocks.js) before any tile on it is begun.
+async function sheet({sx,sz,origin,epoch}) {
+  const controller=new AbortController(),id=`sheet ${sx},${sz}`;
+  jobs.set(id,controller);
+  try {await source.elevation.sheet(sx,sz,origin,controller.signal);} catch {/* the tile that needs it asks again */}
+  jobs.delete(id);
+  postMessage({type:'sheeted',epoch});
+}
 const inside=(p,[w,n,e,s])=>p.x>=w && p.x<e && p.z>=n && p.z<s;
 
 self.onmessage=({data})=>{
   if (data.type==='load') load(data);
   else if (data.type==='horizon') horizon(data);
   else if (data.type==='scout') scout(data);
+  else if (data.type==='sheet') sheet(data);
   else if (data.type==='player') {turns.player=data.player;setTraveller(data.player);setImageryFocus(data.player.x,data.player.z);}
   else if (data.type==='net') attachNet(data.port);
   else if (data.type==='photos') attachPhotos(data.port);
   else if (data.type==='photoClient') servePhotos(data.port,()=>source);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
-  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;reset();}
+  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets};reset();}
 };

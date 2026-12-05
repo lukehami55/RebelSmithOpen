@@ -36,10 +36,12 @@ function finishOf(tile,id,rings,gap) {
     else if (/tan/.test(hue)) t.gravel++;
     else t.concrete+=.5;
   }
-  if (t.n<9 || list.known<.6) return gap>2.5?'grass':'concrete';
-  // Turf where it plainly grows; else the hard finish most of it shows. Shade and cars read as anything, so turf needs less.
-  if (t.grass>t.n*.42) return 'grass';
-  return ['pavers','gravel'].find(key=>t[key]>t.n*.45) ?? 'concrete';
+  // A raised median wide enough to plant (1.8 m) is planted unless the photograph plainly shows a hard top over most of it: shade,
+  // crowns and cars read as anything, so the hard finish needs the stronger evidence. Narrow separators and noses are concrete.
+  if (gap<1.8) return 'concrete';
+  if (t.n<9 || list.known<.6) return 'grass';
+  if (t.grass>t.n*.25) return 'grass';
+  return ['pavers','gravel'].find(key=>t[key]>t.n*.55) ?? (t.concrete>t.n*.7?'concrete':'grass');
 }
 
 /**

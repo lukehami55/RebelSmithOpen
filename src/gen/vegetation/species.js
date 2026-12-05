@@ -147,8 +147,13 @@ const PALETTE={
   hawaii:{...north,broad:W(['ficus',30],['mango',30],['gumbo',24],['jacaranda',16]),woods:W(['ficus',40],['gumbo',30],['eucalyptus',30]),
     conifer:W(['aleppo',40],['italian',10],['slash',50]),small:W(['citrus',3],['crepe',2]),palms:W(['coconut',50],['royal',20],['queen',30]),conifers:.06,palm:.5},
 };
+const GULF={...PALETTE.texas,broad:W(['liveoak',38],['oak',16],['elm',12],['sweetgum',8],['redmaple',6],['magnolia',6],['pear',4],['hackberry',6],['crepe',4]),
+  woods:W(['liveoak',26],['oak',22],['sweetgum',16],['elm',12],['hackberry',10],['redmaple',8],['magnolia',6]),wild:W(['loblolly',80],['juniperus',20]),
+  conifer:W(['loblolly',62],['slash',26],['juniperus',12]),small:W(['crepe',8],['pear',3],['citrus',1]),palms:W(['sabal',60],['fan',40]),conifers:.1,palm:.05};
 export function paletteFor(region) {
   const p=PALETTE[region.biome] ?? PALETTE.midwest;
+  // The humid Gulf plain is not the dry hill country: live oaks and water oaks under pines, no cedar brakes or cypress columns.
+  if (region.biome==='texas' && region.lon>-97.6 && region.lat<31.4) return GULF;
   // Live oaks stop well short of the upland South.
   if (region.biome!=='southeast' || region.lat<33.6) return p;
   const hardy=list=>list.filter(([s])=>s!=='liveoak' && s!=='magnolia');

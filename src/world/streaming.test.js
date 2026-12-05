@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {corridor,etaOf,reachAside} from './arrival.js';
-import {blockOf,chooseWorker,etaTo,restAfter,scoutSquares,wantedTiles,worstJob} from './scheduler.js';
+import {blockOf,chooseWorker,etaTo,nextSheet,restAfter,scoutSquares,wantedTiles,worstJob} from './scheduler.js';
 import {tooLate} from '../data/hurry.js';
 import {Turns} from './turns.js';
 import {Breaker,Health,NetQueue,laneOf} from '../data/net-queue.js';
@@ -214,4 +214,13 @@ test('a job beside the way gives its place to one on it at speed, never one bein
   const jobs=[{key:'1,2',tx:1,tz:2,stage:'fetch',worker:0,way:false},{key:'2,-2',tx:2,tz:-2,stage:'build',worker:1,way:false},{key:'3,0',tx:3,tz:0,stage:'fetch',worker:1,way:true}];
   assert.equal(worstJob(jobs,car,30,12,true).key,'1,2');
   assert.equal(worstJob(jobs.slice(1),car,30,12,true),null);
+});
+
+test('standing, elevation sheets are read nearest first, each once, none past the reach',()=>{
+  const asked=new Set(),order=[];
+  for (let s;(s=nextSheet(still,1740,asked));) {asked.add(s.key);order.push(s.key);}
+  assert.equal(order[0],'0,0');
+  assert.equal(new Set(order).size,order.length);
+  assert.ok(order.length>=9 && order.length<=25);
+  assert.equal(nextSheet(still,1740,asked),null);
 });

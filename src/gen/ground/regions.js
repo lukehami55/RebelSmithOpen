@@ -27,6 +27,7 @@ import {Outline} from './drives/apron.js';
 import {frontWalks} from '../buildings/frontwalk.js';
 import {waterRegion} from '../water/region.js';
 import {readHardGround} from './hard.js';
+import {engineJunctions} from '../streets2/junctions.js';
 
 const {union,subtract,intersect,corridor,polygonRegion,fillet,circle,clean,dropSmall,rectRegion,offset}=clip;
 
@@ -108,6 +109,12 @@ export function* regionSteps(tile,network,frontage,site) {
   const {padded,vectors,imagery}=tile,{edges,nodes}=network;
   const window=rectRegion(padded);
   const streets=streetCorridors(edges,nodes,imagery,padded);
+  // The street engine's junction outlines (gen/streets2, when it plans the streets) close what lies between the arms' corners.
+  const held=engineJunctions(tile,edges,padded);
+  if (held.length) for (const curbed of [true,false]) {
+    const rings=held.filter(j=>j.curbed===curbed).map(j=>({outer:j.ring}));
+    if (rings.length) streets[curbed?'curbed':'open']=union(streets[curbed?'curbed':'open'],polygonRegion(rings));
+  }
   // The paved middle of a freeway carries its barrier.
   streets.open=union(streets.open,medianPavement(tile.medians,padded));
   for (const {region,curbed} of tile.joints?jointPavement(tile.joints,padded):[]) {if (curbed) streets.curbed=union(streets.curbed,region);else streets.open=union(streets.open,region);}

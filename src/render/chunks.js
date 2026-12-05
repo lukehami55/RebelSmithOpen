@@ -21,16 +21,17 @@ const CASCADES=/* glsl */`
 
 const CASCADE_PARS=/* glsl */`
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 2
-  // Fixed 3x3 tent over hardware-filtered taps: no per-pixel noise, so nothing crawls.
+  // Fixed 3x3 tent over hardware-filtered taps: no per-pixel noise, so nothing crawls. The maps have no mip levels: taps at level 0 read
+  // the same, and with no screen derivative in them the branches below are real (only the maps a pixel needs are read).
   float steadyShadow( sampler2DShadow map, vec2 size, float bias, vec4 coord ) {
     vec3 p = coord.xyz / coord.w;
     p.z += bias;
     if ( p.z > 1.0 ) return 1.0;
     vec2 t = 1.0 / size;
     float s = 0.0;
-    s += texture( map, vec3( p.xy + t * vec2( -.95, -.95 ), p.z ) ) + texture( map, vec3( p.xy + t * vec2( .95, -.95 ), p.z ) );
-    s += texture( map, vec3( p.xy + t * vec2( -.95, .95 ), p.z ) ) + texture( map, vec3( p.xy + t * vec2( .95, .95 ), p.z ) );
-    s += 2.0 * texture( map, p );
+    s += textureLod( map, vec3( p.xy + t * vec2( -.95, -.95 ), p.z ), 0.0 ) + textureLod( map, vec3( p.xy + t * vec2( .95, -.95 ), p.z ), 0.0 );
+    s += textureLod( map, vec3( p.xy + t * vec2( -.95, .95 ), p.z ), 0.0 ) + textureLod( map, vec3( p.xy + t * vec2( .95, .95 ), p.z ), 0.0 );
+    s += 2.0 * textureLod( map, p, 0.0 );
     return s / 6.0;
   }
   float cascadeInset( vec4 c ) {

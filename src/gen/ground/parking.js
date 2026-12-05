@@ -140,6 +140,27 @@ export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
   return out;
 }
 
+/**
+ * Whose cars stand at the kerb (fleet.js HERE): beside shops and offices the street fills by day (6), beside homes it empties as people
+ * drive to work (3). Read from the buildings that front the stall, weighted by floor area and nearness. In place.
+ */
+export function kerbsideClass(stalls,tile) {
+  const near=(tile.buildingPlan?.buildings ?? []).filter(b=>PARK[b.kind]).map(b=>({box:b.b.box,area:(b.f?.area ?? 400)*Math.max(1,b.f?.levels || (b.f?.height ?? 0)/3.4),work:PARK[b.kind]>=4}));
+  const shops=(tile.vectors.zones ?? []).filter(z=>z.outer && /commercial|retail|business|downtown/.test(`${z.subtype} ${z.kind}`));
+  for (const p of stalls) {
+    if (!('curb' in p) || p.park) continue;
+    let work=0,home=0;
+    for (const b of near) {
+      const d=Math.max(b.box[0]-p.x,0,p.x-b.box[2])+Math.max(b.box[1]-p.z,0,p.z-b.box[3]);
+      if (d>40) continue;
+      const w=b.area/(1+d/8);
+      if (b.work) work+=w;else home+=w;
+    }
+    p.park=work>home || !home && !work && shops.some(z=>p.x>z.box[0] && p.x<z.box[2] && p.z>z.box[1] && p.z<z.box[3] && insidePolygon(p.x,p.z,z))?6:3;
+  }
+  return stalls;
+}
+
 /** Parked cars as instance rows: x,y,z,yaw,sx,sy,sz,variant,r,g,b,extra. */
 export function parkCars(stalls,bounds,height,occupancy,origin=null) {
   const data=[],colliders=[];

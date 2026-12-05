@@ -69,7 +69,16 @@ export function worstJob(jobs,player,sooner,margin=12,way=false) {
   return worst;
 }
 
-const SQUARE=512;
+const SQUARE=512,SHEET=1024;
+/** The nearest elevation sheet (data/elevation-blocks.js, 1024 m) within reach not yet asked for, or null. */
+export function nextSheet({x,z},reach,asked) {
+  let best=null,least=Infinity;
+  for (let sz=Math.floor((z-reach)/SHEET);sz<=Math.floor((z+reach)/SHEET);sz++) for (let sx=Math.floor((x-reach)/SHEET);sx<=Math.floor((x+reach)/SHEET);sx++) {
+    const key=`${sx},${sz}`,gap=gapToBox(x,z,[sx*SHEET,sz*SHEET,(sx+1)*SHEET,(sz+1)*SHEET]);
+    if (gap<=reach && gap<least && !asked.has(key)) {least=gap;best={key,sx,sz};}
+  }
+  return best;
+}
 /** The 512 m squares whose sources to send for, soonest first: the disc's rim at rest, the way ahead on the move. */
 export function scoutSquares(player,radius,rim=64) {
   const {x,z,vx,vz}=player,speed=Math.hypot(vx,vz),reach=speed>3?Math.min(3000,speed*60):0,span=Math.max(radius+rim,reach),out=[];

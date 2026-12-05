@@ -116,7 +116,8 @@ vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
 vec4 vegTexel=texture(uAlbedo,vegUv);
 vec4 vegSurface=texture(uSurface,vegUv);
 float vegA=vegCover(vegTexel.a,vLeafUv.xy,step(.1,vLeafUv.z-floor(vLeafUv.z+.5)));
-vec2 vegOn=vLeaf.a>.5?vegShed(vegA,vegSurface.a,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
+float vegTwigW=fwidth(vegSurface.a);
+vec2 vegOn=vLeaf.a>.5?vegShed(vegA,vegSurface.a,vegTwigW,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
 diffuseColor.a=max(vegOn.x,vegOn.y);
 if (diffuseColor.a<=0.) discard;
 float vegTwig=vegOn.y/(vegOn.x+vegOn.y+1e-4);
@@ -127,12 +128,14 @@ diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vTone.y)*mix(vec
 if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y),vec3(.13,.112,.095)*(.85+.3*vSeason.w),vegTwig);
 vegThrough=diffuseColor.rgb*vec3(1.35,1.28,.5)*vegLeaf*vegSurface.b;
 #ifdef SEASON_LIVE
-{
+// Snow anywhere in sight (season-shade.js): the same for every pixel, so most of the year all of it is passed by.
+if (rectAreaLights[6].color.x>=.5) {
   // Snow lies on what faces up: deep on the boughs of evergreens, a line along bare twigs, little on leaves still on.
   vec3 vegAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition;
-  float vegLie=snowOpen(vegAt);
+  // The derivative before the branch on the pixel (see SHED).
+  float vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4,vegLie=snowOpen(vegAt);
   if (vegLie>0.) {
-    float vegUp=(vec4(normalize(vNormal),0.)*viewMatrix).y,vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4;
+    float vegUp=(vec4(normalize(vNormal),0.)*viewMatrix).y;
     float vegHold=floor(vSeason.z)<.5?1.:mix(.25,.55,vegTwig),vegSnow=snowCover(vegLie*vegHold,snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);
     diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),vegSnow);
     vegThrough*=1.-vegSnow;
@@ -147,7 +150,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-5'+(field?'-field':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-7'+(field?'-field':'');
   return material;
 }
 
@@ -182,12 +185,13 @@ ${SPRAY}${SHED}`,
       '#include <map_fragment>':`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
 float vegA=vegCover(texture(uAlbedo,vegUv).a,vLeafUv.xy,step(.1,vLeafUv.z-floor(vLeafUv.z+.5)));
-vec2 vegOn=vLeafy>.5 && vSeason.x<.999?vegShed(vegA,texture(uSurface,vegUv).a,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
+float vegTwigs=texture(uSurface,vegUv).a,vegTwigW=fwidth(vegTwigs);
+vec2 vegOn=vLeafy>.5 && vSeason.x<.999?vegShed(vegA,vegTwigs,vegTwigW,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
 diffuseColor.a=max(vegOn.x,vegOn.y);
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-4';
+  material.customProgramCacheKey=()=>'vegetation-prepass-5';
   return material;
 }
 

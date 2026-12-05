@@ -28,7 +28,8 @@ export function paintBands(paint,e,a,b) {
     if (buffer>.2) paint.ribbon(e.points,boundary-side*buffer,.12,WHITE,a,b);
     if (kind==='shoulder' && !band.symbol) continue;
     for (let s=a+Math.min(9,(b-a)/2);s<b-2;s+=42) {
-      const q=pointAt(e.points,s),offset=kind==='sharrow'?side*Math.max(1,e.half-2.3):o;
+      // A shared-lane marking stands in the travel lane, outside any cars parked at that kerb.
+      const q=pointAt(e.points,s),offset=kind==='sharrow'?side*Math.max(1,e.half-(e.kerb?.[side>0?'right':'left']?3.7:2.3)):o;
       const p={x:q.x-q.dz*offset,z:q.z+q.dx*offset,dx:q.dx*(band.direction ?? side),dz:q.dz*(band.direction ?? side)};
       // The whole legend on the band's own pavement, tail to tip and side to side.
       if (paint.off && [[-.6,0],[2.4,0],[3.4,0],[.2,-.45],[.2,.45]].some(([f,r])=>paint.off(p.x+p.dx*f-p.dz*r,p.z+p.dz*f+p.dx*r))) continue;

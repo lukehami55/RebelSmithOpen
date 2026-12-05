@@ -69,21 +69,23 @@ vec2 vegSeason(float code) {
 `;
 // Leaves dropping in patches of a few, card by card; what is left of a card is its twigs (the surface texture's alpha, paint.js).
 // -> (leaf cover, twig cover) of a texel. Shared by the colour and the depth pass, so they never disagree.
+// twigW = fwidth(twigs), taken by the caller before any branch: a derivative inside one makes the compiler run every branch for every pixel.
 export const SHED=`
 float vegShedHash(vec2 p) {p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float vegShedNoise(vec2 p) {vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(vegShedHash(i),vegShedHash(i+vec2(1.,0.)),f.x),mix(vegShedHash(i+vec2(0.,1.)),vegShedHash(i+1.),f.x),f.y);}
-vec2 vegShed(float leafCover,float twigs,vec2 uv,float on,float card) {
+vec2 vegShed(float leafCover,float twigs,float twigW,vec2 uv,float on,float card) {
   if (on>=.999) return vec2(leafCover,0.);
   float n=vegShedNoise(uv*4.+card*37.),kept=smoothstep(n-.08,n+.08,on*1.16-.08);
   // Twigs thinner than a pixel are a haze: their share of it, not a cut.
-  return vec2(leafCover*kept,mix(clamp((twigs-.42)/max(fwidth(twigs),.04)+.5,0.,1.),twigs*.8,smoothstep(.15,.5,fwidth(twigs)))*(1.-kept));
+  return vec2(leafCover*kept,mix(clamp((twigs-.42)/max(twigW,.04)+.5,0.,1.),twigs*.8,smoothstep(.15,.5,twigW))*(1.-kept));
 }
 `;
 // Autumn colour by class: the leaf's own light, turned to its palette; as they fall the last ones brown. Spring leaves come out pale.
 export const TURN=`
 vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy) {
   float c=floor(code),r=fract(code);
-  if (c<.5) return leafy;
+  // Not turned, in full leaf, no blossom: every step below gives back the leaf as it is.
+  if (c<.5 || s.y<=0. && s.x>=.9 && uBloom<=0.) return leafy;
   vec3 hue=c<1.5?mix(vec3(.92,.36,.04),vec3(.74,.12,.03),r):c<2.5?vec3(.72,.07,.03):c<3.5?mix(vec3(.76,.56,.06),vec3(.62,.62,.12),r)
     :c<4.5?mix(vec3(.46,.2,.06),vec3(.33,.15,.05),r):c<5.5?mix(vec3(.58,.07,.07),vec3(.38,.05,.13),r):c<6.5?vec3(.8,.42,.05):vec3(.5,.5,.13);
   hue=mix(hue,vec3(.3,.17,.06),(1.-s.x)*.45);

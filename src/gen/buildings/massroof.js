@@ -65,6 +65,10 @@ export const wallTop=(p,floor,least=3)=>Math.max(floor+least,p.obs && p.massing.
 export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
   const {obs}=p;
   if (!obs?.good || obs.flat || obs.pitch<9) return null;
+  // Planes the returns call a roof, under an eave far below what the map says of the building, are not its roof (a sloped deck, a
+  // setback, equipment): a five-storey block is not one storey under a gable. Spires make church heights say nothing.
+  const mapped=p.b?.height>0?p.b.height:p.f?.levels>0?p.f.levels*3.4:0;
+  if (p.kind!=='church' && mapped>8 && obs.eave<mapped*.55) return null;
   const solids=pitchedSolids({...p,lift:floor-obs.ground},{eave:Math.max(least,obs.ground+obs.eave-floor+.2),slope:Math.tan(Math.min(50,obs.pitch)*Math.PI/180),over,cover:.94,maxRise:14});
   if (!solids) return null;
   const tall=solids.map(s=>s.eave<least?solid({...s,eave:least}):s);

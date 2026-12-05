@@ -133,7 +133,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   }
   return {half,density,measured:Boolean(measured),divided:Boolean(beside?.gap),curbed,rural,freeway,lanes,centre,laneWidth:width,speed,rank:RANK[cls] ?? 1,
     sure:surveyed?.sure ?? (measured?.45:.2),counted:surveyed?.source ?? (measured?'photo':'class'),...(surveyed?.single?{single:true}:{}),...(squeezed?{squeezed}:{}),
-    ...(surveyed?.turns?{turns:surveyed.turns}:{}),...(middle && !centre && lanes[0] && lanes[1]?{median:middle}:{}),survey:sides};
+    ...(surveyed?.turns?{turns:surveyed.turns}:{}),...(middle && !centre && lanes[0] && lanes[1]?{median:middle}:{}),survey:sides,measuredHalf:measured ?? null,room,gap:beside?.gap ?? 0};
 }
 
 /** What the survey says of each side, [left,right] in the edge's direction: walks, bike lanes, parking ('no' or how cars stand), shoulders. */
@@ -249,7 +249,8 @@ const nameAt=(road,i,origin)=>road.joints?.find(j=>j.i===i)?.key ?? (road.joints
 const radiusOf=piece=>piece.service==='driveway'?5:piece.cls==='service'?8:piece.cls==='residential'?22:60;
 
 /** roads: loaded with a generous window. Returns {nodes:Map, edges:[]} */
-export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null) {
+/** plan(road,section) -> a planned section or null (gen/streets2: the street engine's lanes). */
+export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,plan=null) {
   let usable=dropShadows(roads).map(road=>({...road,section:null}));
   const read=readRoads(usable,box);
   if (imagery) usable=usable.filter(road=>!road.construction || !read.has(road) || pavedAlong(road,imagery));
@@ -257,6 +258,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null) {
     // Widths are read where they can be seen from here; further roads only shape the network.
     const seen=read.has(road);
     road.section=sectionFor(road,seen?imagery:null,seen?buildings:[],seen?usable:[]);
+    if (plan) road.section=plan(road,road.section) ?? road.section;
   }
   const uses=new Map(),places=new Map();
   for (const road of usable) {
@@ -339,8 +341,8 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null) {
     if (!edge.bridge) continue;
     const on=abutting(edge);
     if (!on.length) continue;
-    const {half,lanes,centre,laneWidth,curbed,freeway}=on.reduce((p,q)=>q.half>p.half?q:p);
-    Object.assign(edge,{half,lanes,centre,laneWidth,curbed,freeway});
+    const {half,lanes,centre,laneWidth,curbed,freeway,laneSpec}=on.reduce((p,q)=>q.half>p.half?q:p);
+    Object.assign(edge,{half,lanes,centre,laneWidth,curbed,freeway,laneSpec});
   }
   const rings=fitRoundabouts(edges);
   evenWidths(edges);

@@ -129,6 +129,8 @@ const KINDS={
           vec2 centre=(vec2(ij)+.5)/(coverBox.zw*coverMarks)+coverBox.xy+(floor(m.rg*255.+.5)-128.)/32.,rim=min(tx-4.,coverMarks-4.-tx);
           float d=distance(w,centre),kind=floor((code-1.)/51.),r=(mod(code-1.,51.)+1.)*.05,inTile=smoothstep(0.,.8,min(rim.x,rim.y))*close;
           under=exp(-max(0.,d-.4)*.5)*smoothstep(min(3.7,r+1.5),min(3.7,r+1.5)-1.,d)*inTile;
+          // Past r*1.6+.6 no outline, lip or chip reaches (each term below is zero there): their noise is not worked out.
+          if (d<r*1.6+.6) {
           vec2 spoke=normalize(w-centre+1e-4);
           // Spread by hand: a lobed, uneven outline, a soft lip where turf leans over it, and chips kicked out onto the grass.
           float ragged=r*(1.+(kind>3.5?.26:.5)*(gNoise(spoke*1.6+centre*3.)-.5)+(kind>3.5?.1:0.)*(gNoise(spoke*4.3+centre*7.)-.5))+(gNoise(w*2.6)-.5)*(kind>3.5?.12:.34);
@@ -139,6 +141,7 @@ const KINDS={
           else if (kind>1.5) {bare=max(bare,ring*.5);feet=ring*.6;}
           else if (kind>.5) bare=max(bare,ring*.8);
           else bare=max(bare,ring*.35);
+          }
           // Contact: the ground darkens into the foot.
           flatColor*=1.-.5*exp(-max(0.,d-.16)*3.2)*inTile;
         }

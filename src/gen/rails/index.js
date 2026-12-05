@@ -8,6 +8,8 @@ import {hashPoint} from '../../core/rng.js';
 import {BED,HEAD,TOE,stretches} from './plan.js';
 import {planForm,readBridge} from '../roads/spans.js';
 import {SpanKit} from '../roads/span-kit.js';
+import {railGirders} from './girders.js';
+import {wetTest} from './water.js';
 
 export {planRails} from './plan.js';
 const TIE=.56,PANEL=4; // tie spacing, ties in one instanced panel
@@ -24,7 +26,7 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
   const at=(p,o,y)=>[p.x-p.dz*o,y,p.z+p.dx*o];
   const drawn=[],kit=new SpanKit(own,(x,z)=>field.base(x,z),{...standing,built:(x,z)=>tile.surfaceAt(x,z)==='building'});
   for (const path of rails.bridges ?? []) path.plan=planForm(path,readBridge(path,tile.vectors.bridges));
-  const planned=p=>p.path?.plan && p.path.plan.form!=='girder';
+  const planned=p=>p.path?.plan && p.path.plan.form!=='girder',wet=wetTest(tile.evidence?.around?.water ?? tile.vectors.water);
   // Tracks that all stop round one place meet a turntable or a gate: no buffers there.
   const stops=rails.tracks.flatMap(t=>[t.loose?.[0] && t.list[0],t.loose?.[1] && t.list.at(-1)].filter(Boolean));
   for (const track of rails.tracks) {
@@ -70,9 +72,10 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
     // Rails laid in a street's own bridge need no second one.
     const spans=(tile.structures?.edges ?? []).filter(e=>!e.foot),carried=p=>spans.some(e=>p.x>e.box[0]-e.half && p.x<e.box[2]+e.half && p.z>e.box[1]-e.half && p.z<e.box[3]+e.half && project(e.points,p.x,p.z).distance<e.half-.5);
     for (const run of stretches(list,p=>p.bridge)) if (!spans.length || run.filter(carried).length<run.length*.7) {
-      railBridge(run);
-      const path=run.find(planned)?.path;
+      const path=run.find(planned)?.path,plain=path?null:run.find(p=>p.path)?.path ?? lone(run);
+      railBridge(run,Boolean(plain));
       if (path && !path.built) {path.built=true;kit.build(path,path.plan,DEEP);}
+      if (plain && !plain.built) {plain.built=true;railGirders(kit,plain,{wet,colliders,depth:DEEP});}
     }
     drawn.push(track);
   }
@@ -88,25 +91,27 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
     const c=[[-.25,-1.2],[.2,-1.2],[.2,1.2],[-.25,1.2]].map(([f,o])=>F(f,o,0));
     colliders.push({type:'prism',kind:'post',material:'metal',y0:q.y-.2,y1:q.y+1.15,ring:c.map(v=>[v[0],v[2]])});
   }
-  function railBridge(run) {
+  function railBridge(run,plain) {
+    // On girders the deck is a shallow ballast trough with a curb; the girders and their bents are railGirders'.
+    const deep=plain?.6:DEEP,wall=plain?.3:.55;
     for (let i=1;i<run.length;i++) {
       const a=run[i-1],b=run[i];
       if (!own((a.x+b.x)/2,(a.z+b.z)/2)) continue;
       const r=TOE+.15,t=.3;
       for (const side of [-1,1]) {
         const o=side*r,q=side*(r+t),face=(p1,p2,p3,p4)=>side>0?girder.quad(p1,p2,p3,p4):girder.quad(p4,p3,p2,p1);
-        face(at(a,o,a.y-.1),at(a,o,a.y+.55),at(b,o,b.y+.55),at(b,o,b.y-.1));
-        face(at(a,o,a.y+.55),at(a,q,a.y+.55),at(b,q,b.y+.55),at(b,o,b.y+.55));
-        face(at(a,q,a.y+.55),at(a,q,a.y-DEEP),at(b,q,b.y-DEEP),at(b,q,b.y+.55));
-        colliders.push({type:'prism',kind:'wall',material:'metal',y0:Math.min(a.y,b.y)-DEEP,y1:Math.max(a.y,b.y)+.55,
+        face(at(a,o,a.y-.1),at(a,o,a.y+wall),at(b,o,b.y+wall),at(b,o,b.y-.1));
+        face(at(a,o,a.y+wall),at(a,q,a.y+wall),at(b,q,b.y+wall),at(b,o,b.y+wall));
+        face(at(a,q,a.y+wall),at(a,q,a.y-deep),at(b,q,b.y-deep),at(b,q,b.y+wall));
+        colliders.push({type:'prism',kind:'wall',material:'metal',y0:Math.min(a.y,b.y)-deep,y1:Math.max(a.y,b.y)+wall,
           ring:[[a.x-a.dz*o,a.z+a.dx*o],[b.x-b.dz*o,b.z+b.dx*o],[b.x-b.dz*q,b.z+b.dx*q],[a.x-a.dz*q,a.z+a.dx*q]]});
       }
-      girder.quad(at(a,r+t,a.y-DEEP),at(a,-r-t,a.y-DEEP),at(b,-r-t,b.y-DEEP),at(b,r+t,b.y-DEEP));
-      colliders.push({type:'prism',kind:'deck',material:'metal',y0:Math.min(a.y,b.y)-DEEP,y1:Math.min(a.y,b.y)-.2,
+      girder.quad(at(a,r+t,a.y-deep),at(a,-r-t,a.y-deep),at(b,-r-t,b.y-deep),at(b,r+t,b.y-deep));
+      colliders.push({type:'prism',kind:'deck',material:'metal',y0:Math.min(a.y,b.y)-deep,y1:Math.min(a.y,b.y)-.2,
         ring:[[a.x+a.dz*r,a.z-a.dx*r],[b.x+b.dz*r,b.z-b.dx*r],[b.x-b.dz*r,b.z+b.dx*r],[a.x-a.dz*r,a.z+a.dx*r]]});
     }
     // Solid abutments, and a pier wall where the span is long.
-    const stands=[[run[0],1],[run.at(-1),-1]],total=run.at(-1).s-run[0].s,piers=run.some(planned)?0:Math.floor(total/26);
+    const stands=[[run[0],1],[run.at(-1),-1]],total=run.at(-1).s-run[0].s,piers=plain || run.some(planned)?0:Math.floor(total/26);
     for (let k=1;k<=piers;k++) {
       const want=run[0].s+total*k/(piers+1);
       for (const shift of [0,3,-3,6,-6,9,-9]) {
@@ -143,6 +148,12 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
       colliders.push({type:'cylinder',kind:'pole',material:'metal',x:spot[0],z:spot[1],r:major?.3:.08,y0:y-.2,y1:y+3.4});
     }
   }
+}
+/** A span the map did not draw (a track lifted over a freeway): its own path, named by its ends. */
+function lone(run) {
+  const s0=run[0].s,key=p=>`${Math.round(p.x)},${Math.round(p.z)}`;
+  return {id:[key(run[0]),key(run.at(-1))].sort().join('>'),rail:true,foot:false,left:2.85,right:2.85,length:run.at(-1).s-s0,
+    pts:run.map(p=>({x:p.x,z:p.z,y:p.y,dx:p.dx,dz:p.dz,s:p.s-s0}))};
 }
 const fall=toe=>Math.max(0,Math.min(1,(toe-1.62)/(TOE-1.62)));
 /** Per sample [left, right]: how far the shoulder reaches; beds side by side meet halfway. */

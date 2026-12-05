@@ -5,6 +5,7 @@ import {pointAt,samples} from '../../core/line.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {insidePolygon,overlaps} from '../../data/geography.js';
+import {addParking,asPlanned,specKerb} from '../streets2/section.js';
 
 const CLASS=/^(residential|unclassified|living_street|tertiary|secondary|primary)$/,STEP=6,WALL=7.5,LANE=3.2,BAY=2.35,LONG=6.6,SLANT={angle:Math.PI/3,depth:5.3,pitch:3.1};
 
@@ -57,6 +58,16 @@ export function fitKerbs(network,tile) {
   for (const edge of network.edges) {
     if (!overlaps(edge.box,tile.padded,4) || !CLASS.test(edge.cls) || edge.half<2.7) continue;
     const shares=wallShares(edge,built);
+    // Planned from the survey's tags (gen/streets2): its parking lanes are the bays, and its width already holds them.
+    if (asPlanned(edge)) {
+      if (edge.link || edge.bridge || edge.freeway || edge.length<34) continue;
+      const walled=edge.curbed && !edge.divided && CLASS.test(edge.cls) && Math.max(...shares)>=.5 && shares[0]+shares[1]>=.75;
+      // Cars stand at the kerbs of a walled block: the planned street makes room for them, as far as the walls and walks allow.
+      if (walled && shares.gap<FAR) addParking(edge,Math.max(edge.half,shares.gap-(shares.gap<6?1.9:shares.gap<9?2.5:3.2)));
+      const k=specKerb(edge,walled);
+      if (k) edge.kerb=k;
+      continue;
+    }
     // Pavement seen from wall to wall is a street and its walks.
     if (edge.curbed && !edge.divided && shares[0]+shares[1]>=.75 && shares.gap<FAR) {
       const walk=shares.gap<6?1.9:shares.gap<9?2.5:3.2;

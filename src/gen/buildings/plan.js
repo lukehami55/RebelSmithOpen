@@ -162,7 +162,7 @@ export function planBuildings(tile) {
     if (r.obs) {
       // A flat roof is as high as its main deck; what stands on it is added as pieces.
       const deck=r.obs.levels?.find(l=>l.area>b.area*.18);
-      r.f.height=deck?deck.y+.5:r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,b.area<480?9:4.5);r.f.seen={eave:r.obs.eave,ridge:r.obs.ridge,flat:r.obs.flat,good:r.obs.good};
+      r.f.height=mappedOr(b,deck?deck.y+.5:r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,b.area<480?9:4.5));r.f.seen={eave:r.obs.eave,ridge:r.obs.ridge,flat:r.obs.flat,good:r.obs.good};
       // Storeys counted on a mast or a spire are worthless; storeys that fit the roof are kept.
       if (r.f.levels && Math.abs(r.f.levels*3.3-r.obs.ridge)>r.obs.ridge*.6) r.f.levels=0;
     }
@@ -176,11 +176,13 @@ export function planBuildings(tile) {
   }
   markMobileHomes(records);
   // Some sources report heights far above any house. Trust the pattern, not the number.
-  const small=records.filter(r=>!r.obs && r.f.height>0 && !r.f.levels && r.f.area>85 && r.f.area<480 && r.f.near.count>3 && !r.f.zone.commercial && !r.f.zone.industrial).map(r=>r.f.height);
+  // Only house-sized buildings off the main streets are judged, and only they are corrected: a downtown block or a courthouse keeps its height.
+  const homely=r=>!r.obs && r.f.height>0 && !r.f.levels && r.f.area>85 && r.f.area<480 && !r.f.downtown && !r.f.near.touching && !r.f.zone.commercial && !r.f.zone.industrial;
+  const small=records.filter(r=>homely(r) && r.f.near.count>3).map(r=>r.f.height);
   const dense=records.some(r=>r.f.dense),typical=median(small);
   const expect=({florida:4.6,desert:4.6,california:5,hawaii:4.6,texas:5.2})[tile.region.biome] ?? 5.6;
   const scale=small.length>5 && typical>(dense?10.4:7.6)?expect/typical:1;
-  if (scale<1) for (const r of records) if (!r.obs && r.f.height<30 && !r.f.levels) r.f.height*=scale;
+  if (scale<1) for (const r of records) if (homely(r) && r.f.height<30) r.f.height*=scale;
   readFaces(records,ctx,tile);
   typicalHeights(records);
   for (const r of records) {
@@ -188,7 +190,7 @@ export function planBuildings(tile) {
     r.kind=classify(r.f);
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
-      if (r.obs) r.f.height=r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5);
+      if (r.obs) r.f.height=mappedOr(r.b,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
       r.parts=null;
     } else if (r.parts && ['house','mobilehome','townhouse','rowhouse','tripledecker','garage','shed','strip-garage','barn'].includes(r.kind)) r.kind='civic';
     r.raw=hashString('m'+r.b.id)%MODELS;
@@ -267,6 +269,15 @@ function driveSide(p) {
   const {x,z,dirX,dirZ,run}=sideAnchor(p,sides[0]);
   return run>3.5?{side:sides[0],x,z,dirX,dirZ}:null;
 }
+/**
+ * The returns never make a building lower than the map's own height where the two roughly agree: on a slope, or behind a parapet, they read
+ * a storey short. Where they disagree by more the map is wrong (a mast, a typo) and the survey stands. Mapped floors are kept by massing().
+ */
+export function mappedOr(b,seen) {
+  const mapped=b.height>0?b.height:0;
+  return mapped && seen>mapped*.6 && seen<mapped?mapped:seen;
+}
+
 function markMobileHomes(records) {
   const slim=records.filter(r=>/static_caravan|trailer|mobile/.test(r.f.kind) || r.f.wid>3.2 && r.f.wid<8.8 && r.f.len/r.f.wid>1.9 && r.f.area>48 && r.f.area<190 && r.f.fill>.6 && r.f.near.touching===0 && r.f.near.gap>1.4 &&
     (r.f.height===0 && r.f.kind!=='house' || r.f.height>0 && r.f.height<5));

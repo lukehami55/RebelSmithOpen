@@ -25,6 +25,7 @@ World Explorer, Jerry Xie (MIT): vector tile decoding and the local metre projec
 See World-Explorer-LICENSE.txt. Project PLATEAU Tokyo demo by Yong Su (MIT) informed facade and light design.
 MapLibre GL JS (BSD-3-Clause) draws the launch map. three.js, postprocessing, n8ao, clipper-lib, earcut, geotiff, pmtiles, proj4, lerc and laz-perf are bundled;
 see Third-Party-Licenses.txt.
+osm2streets (A/B Street project, Apache-2.0, https://github.com/a-b-street/osm2streets), compiled to WebAssembly (assets/streets/), plans street lanes and junctions from OpenStreetMap tags (?streets=tags).
 
 ASSETS
 Barlow Condensed (The Barlow Project Authors) and Inter (The Inter Project Authors): SIL Open Font License 1.1, see fonts/.

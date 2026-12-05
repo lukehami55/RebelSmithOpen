@@ -2,6 +2,7 @@
 // markings, lots and decks. Adds height/surfaceAt/clearance/network to the tile.
 import {fitStreetLanes} from '../streetscape/read-road.js';
 import {buildNetwork} from '../roads/network.js';
+import {planner} from '../streets2/block.js';
 import {planControls} from '../roads/control.js';
 import {fitToBuildings} from '../roads/indoors.js';
 import {buildLanes} from '../roads/lanes.js';
@@ -20,7 +21,7 @@ import {regionSteps} from './regions.js';
 import {openWalks} from '../roads/walks.js';
 import {paintPads,rampOpenings,rampsOf} from '../roads/ramps.js';
 import {markDeckWalks} from '../roads/deck-walks.js';
-import {curbStalls,drivewayStalls,packStalls,planParking,paintStalls,parkCars} from './parking.js';
+import {curbStalls,drivewayStalls,kerbsideClass,packStalls,planParking,paintStalls,parkCars} from './parking.js';
 import {homesOf} from './drives/plan.js';
 import {buildDecks,deckRegions} from './decks.js';
 import {curbPacket} from './curbs.js';
@@ -54,6 +55,9 @@ function ownedWalks(paths,[w,n,e,s],plan) {
   }).map(points=>samples(points,6).map(q=>[q.x,q.z]));
 }
 
+// What each street of the tile is, for the look tools (gen/streets2 A/B).
+const streetEdges=(edges,[w,n,e,s])=>edges.filter(q=>{const m=q.points[q.points.length>>1];return m[0]>=w && m[0]<e && m[1]>=n && m[1]<s && q.service!=='driveway';})
+  .map(q=>({id:q.id,cls:q.cls,half:+q.half.toFixed(2),lanes:q.lanes.join(),planned:Boolean(q.planned),counted:q.counted,mid:q.points[q.points.length>>1].map(v=>+v.toFixed(1))}));
 export function generateGround(tile) {
   const steps=groundSteps(tile);
   for (;;) {const {done,value}=steps.next();if (done) return value;}
@@ -62,7 +66,7 @@ export function generateGround(tile) {
 export function* groundSteps(tile) {
   tile.vectors.roads=offTurf(tile,tile.vectors.roads);
   const {bounds,padded,vectors,imagery}=tile;
-  const network=buildNetwork(vectors.roads,imagery,vectors.built,padded,tile.origin);
+  const network=buildNetwork(vectors.roads,imagery,vectors.built,padded,tile.origin,planner(tile));
   fitToBuildings(network,tile);
   fitKerbs(network,tile);
   fitStreetLanes(tile,network);
@@ -219,7 +223,7 @@ export function* groundSteps(tile) {
   const onDrive=(x,z)=>code(x,z)===CODE.driveway;
   const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
     ...kerbStalls(network.edges,bounds,atKerb,tile.origin),...curbStalls(network.edges.filter(e=>!e.kerb),bounds,(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road,homesOf(tile),tile.origin)];
-  const cars=parkCars([...parking.stalls,...extra],bounds,tile.height,.46,tile.origin);
+  const cars=parkCars([...parking.stalls,...kerbsideClass(extra,tile)],bounds,tile.height,.46,tile.origin);
   const {lanes,links}=buildLanes(network,controls,bounds,{field,padded,structures});
   yield;
   const coverBounds=bounds.map((v,i)=>i<2?v-COVER_PAD:v+COVER_PAD);
@@ -238,5 +242,5 @@ export function* groundSteps(tile) {
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders];
   return {cover,meshes,instances:[...cars.instances,...track.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...cars.colliders],
-    meta:{lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
+    meta:{lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,streets:{...(tile.streetPlan2?{ms:tile.streetPlan2.ms,error:tile.streetPlan2.error}:{}),edges:streetEdges(network.edges,bounds)},waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
 }

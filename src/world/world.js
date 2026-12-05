@@ -7,7 +7,7 @@ import {createWaterQuery} from './water-query.js';
 import {NearDetail} from './near.js';
 import {Reveal,SOON} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
-import {blockOf,chooseWorker,etaTo,gapTo,restAfter,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
+import {blockOf,chooseWorker,etaTo,gapTo,nextSheet,restAfter,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {roadAhead} from './road-ahead.js';
 
@@ -83,6 +83,8 @@ export class World {
     this.scouted=new Set(); // 512 m squares whose sources were sent for
     this.scouting=0;
     this.scoutAt=0;
+    this.sheets=new Set(); // elevation sheets read while standing
+    this.sheeting=0;
     this.queue=[];
     this.castersDirty=false;
     this.near=new NearDetail(this);
@@ -100,7 +102,7 @@ export class World {
     this.planned=0;
     this.region=null;
     const assetBase=new URL(`${import.meta.env.BASE_URL}assets/`,document.baseURI).href;
-    for (const worker of [...this.workers,...this.distance,this.scoutWorker]) worker.postMessage({type:'reset',assetBase});
+    for (const worker of [...this.workers,...this.distance,this.scoutWorker]) worker.postMessage({type:'reset',assetBase,streets:new URLSearchParams(location.search).get('streets')});
     this.net.postMessage({type:'open',origin});
     this.homes.clear();
     this.shelf.clear();
@@ -109,6 +111,8 @@ export class World {
     this.scouted.clear();
     this.scouting=0;
     this.scoutAt=0;
+    this.sheets.clear();
+    this.sheeting=0;
     this.told=null;
     for (const key of [...this.tiles.keys()]) this.drop(key);
     this.pending.clear();
@@ -213,6 +217,12 @@ export class World {
   scout(player,now) {
     if (now-this.scoutAt<400) return;
     this.scoutAt=now;
+    // Standing (arriving too), the heights of the country about are read one sheet at a time, behind all that is wanted sooner: a new
+    // sheet takes seconds to read, and the first past the arrival would otherwise be asked for only as the player sets off at speed.
+    if (Math.hypot(player.vx,player.vz)<3 && !this.sheeting) {
+      const sheet=nextSheet(player,this.radius+1100,this.sheets);
+      if (sheet) {this.sheets.add(sheet.key);this.sheeting++;this.scoutWorker.postMessage({type:'sheet',sx:sheet.sx,sz:sheet.sz,origin:this.origin,epoch:this.epoch});}
+    }
     for (const next of scoutSquares(player,this.radius,this.pending.size?64:400)) {
       if (this.scouting>=20) return;
       if (this.scouted.has(next.key)) continue;
@@ -269,6 +279,7 @@ export class World {
     if (data.epoch!==this.epoch) return;
     if (data.type==='horizon') {this.onHorizon?.(data);return;}
     if (data.type==='scouted') {this.scouting--;return;}
+    if (data.type==='sheeted') {this.sheeting--;return;}
     if (data.type==='stage') {const p=this.pending.get(data.key);if (p) {p.stage=data.stage;p[data.stage]=performance.now();}return;}
     if (data.type==='failed') {
       this.planned=0;

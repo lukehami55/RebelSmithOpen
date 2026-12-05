@@ -236,11 +236,11 @@ vegObject.xz=vec2(vTurn.x*vegObject.x+vTurn.y*vegObject.z,-vTurn.y*vegObject.x+v
 vegObject=normalize(vegObject);
 vegIrradiance=vegSky(vegObject);
 #ifdef SEASON_LIVE
-{
+if (rectAreaLights[6].color.x>=.5) {
   vec3 vegAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition;
-  float vegLie=snowOpen(vegAt);
+  // The derivative before the branch: with one inside it every pixel pays for the snow.
+  float vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4,vegLie=snowOpen(vegAt);
   if (vegLie>0.) {
-    float vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4;
     float vegSnow=snowCover(vegLie*(vSeason.z<1.?1.:mix(.25,.55,1.-vegLeaf)),snowField(vegAt.xz+vegAt.y*.37,vegPx),vegObject.y,.18);
     diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),vegSnow);
     vegThrough*=1.-vegSnow;
@@ -252,7 +252,7 @@ vegIrradiance=vegSky(vegObject);
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-6-${count}-${far}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-8-${count}-${far}`;
   return material;
 }
 

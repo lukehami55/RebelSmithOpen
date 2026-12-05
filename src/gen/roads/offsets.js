@@ -1,6 +1,9 @@
 // Where the lanes of a cross-section lie.
+import {asPlanned,specOffsets} from '../streets2/section.js';
 /** Lateral offsets (metres right of the centreline) of forward and backward lanes. */
 export function laneOffsets(edge) {
+  // Planned by the street engine (gen/streets2): its lane list says where each lane lies.
+  if (asPlanned(edge)) return specOffsets(edge.laneSpec);
   const [f,b]=edge.lanes;
   // Between two walls both directions share the middle.
   if (edge.single && !edge.oneway) return {width:Math.min(2.8,edge.half*1.6),forward:[0],backward:[0]};

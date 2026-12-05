@@ -66,7 +66,7 @@ export function planRails(tile,network) {
     const spans=[];
     c.bridge.forEach((b,i)=>{if (b) {const last=spans.at(-1);if (last && last.to===i) last.to=i+1;else spans.push({from:i,to:i+1});}});
     // Each bridge whole, from bank to bank, whatever part of it lies here.
-    const whole=spans.map(({from,to})=>spanPath(line,c.points[from],c.points[to],far,c.kind)).filter(Boolean);
+    const whole=spans.map(({from,to})=>spanPath(line,c.points[from],c.points[to],far,c.kind,wet,streets)).filter(Boolean);
     for (const path of whole) if (overlaps(path.box,box) && !bridges.some(b=>b.id===path.id)) bridges.push(path);
     for (const [a,b] of nearRuns(line,box)) {
       const run=line.slice(a,b+1),list=[];
@@ -128,20 +128,20 @@ export function planRails(tile,network) {
 }
 
 /** The rail bridges over a window, for the distant country. water: mapped bodies. */
-export function railSpans(rails,bounds,far,water) {
+export function railSpans(rails,bounds,far,water,roads=[]) {
   const box=bounds.map((v,i)=>i<2?v-MARGIN:v+MARGIN),pieces=rails.filter(r=>overlaps(r.box,box) && !/subway|monorail|funicular/.test(r.kind ?? '')),wet=wetTest(water),out=new Map();
   for (const mapped of pieces.length?chain(pieces):[]) {
     const c=overWater(mapped,wet,([x,z])=>x>box[0] && x<box[2] && z>box[1] && z<box[3]);
     if (!c?.bridge.some(Boolean)) continue;
     const spans=[],line=roundCorners(tidy(c.points,.45),260,5);
     c.bridge.forEach((b,i)=>{if (b) {const last=spans.at(-1);if (last && last.to===i) last.to=i+1;else spans.push({from:i,to:i+1});}});
-    for (const {from,to} of spans) {const path=spanPath(line,c.points[from],c.points[to],far,c.kind);if (path && overlaps(path.box,box)) out.set(path.id,path);}
+    for (const {from,to} of spans) {const path=spanPath(line,c.points[from],c.points[to],far,c.kind,wet,roads);if (path && overlaps(path.box,box)) out.set(path.id,path);}
   }
   return [...out.values()];
 }
 
 /** One rail bridge from end to end, level between its banks: what gen/roads/spans.js plans for. */
-function spanPath(line,a,b,far,kind) {
+function spanPath(line,a,b,far,kind,wet=null,roads=[]) {
   const u=project(line,...a),v=project(line,...b);
   if (!u || !v || Math.abs(u.s-v.s)<8) return null;
   const [lo,hi]=u.s<v.s?[u.s,v.s]:[v.s,u.s],part=slice(line,lo,hi);
@@ -155,7 +155,12 @@ function spanPath(line,a,b,far,kind) {
   y0??=y1;y1??=y0;
   if (y0==null) return null;
   const list=samples(part,3),length=list.at(-1).s,key=p=>`${Math.round(p[0])},${Math.round(p[1])}`;
-  return {id:[key(a),key(b)].sort().join('>'),line:part,y0:y0+.04,y1:y1+.04,length,kind,rail:true,foot:false,left:2.85,right:2.85,
+  // What it crosses: the longest stretch of open water, and whether a street passes beneath.
+  let water=null,from=null;
+  if (wet) for (const p of list) {if (!wet(p.x,p.z)) {from=null;continue;}from??=p.s;if (!water || p.s-from>water[1]-water[0]) water=[from,p.s];}
+  const box=part.reduce((q,[x,z])=>[Math.min(q[0],x),Math.min(q[1],z),Math.max(q[2],x),Math.max(q[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
+  const over=roads.some(e=>overlaps(e.box,box,e.half) && meet(e.points,part).length>0);
+  return {id:[key(a),key(b)].sort().join('>'),line:part,y0:y0+.04,y1:y1+.04,length,kind,rail:true,foot:false,left:2.85,right:2.85,water,over,
     pts:list.map(p=>({...p,y:y0+.04+(y1-y0)*p.s/(length || 1),ground:far(p.x,p.z)})),
     box:part.reduce((q,[x,z])=>[Math.min(q[0],x),Math.min(q[1],z),Math.max(q[2],x),Math.max(q[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};
 }

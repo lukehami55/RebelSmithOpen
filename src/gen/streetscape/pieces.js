@@ -95,6 +95,15 @@ export function createStreetscapePrototypes({make}) {
   put('street.flexPost',m=>{m.post(0,-.03,0,.1,.13,DARK);m.post(0,.06,0,.79,.05,{s:1,m:PLASTIC});m.post(0,.63,0,.12,.052,'#b9bfbc');},150);
   put('street.separator',m=>m.plate([[-1,0],[1,0],[.87,.13],[-.87,.13]],.3,0,-.015,0,CONCRETE),180);
   put('street.chevron',m=>{m.post(0,-.2,0,1.65,.044,STEEL,6);m.box(.67,.75,.04,0,1.45,0,'#e3b325');m.plate([[-.21,-.31],[-.03,-.31],[.24,0],[-.03,.31],[-.21,.31],[.04,0]],.012,0,1.45,.024,'#28292b');},250);
+  // A tree pit in a paved walk (vegetation kit): soil under a cast iron grate, +z toward the kerb.
+  put('street.treegrate',m=>{
+    const IRON={c:'#2f2d2a',m:METAL};
+    m.box(1.34,.012,1.34,0,.006,0,'#3a3029');
+    for (const s of [-1,1]) {m.box(1.42,.03,.06,0,.015,s*.68,IRON);m.box(.06,.03,1.42,s*.68,.015,0,IRON);}
+    for (let k=-4;k<=4;k++) if (Math.abs(k)>1) {m.box(1.3,.022,.035,0,.011,k*.14,IRON);}
+    for (const s of [-1,1]) {m.box(.42,.022,.035,s*.44,.011,-.14,IRON);m.box(.42,.022,.035,s*.44,.011,.14,IRON);m.box(.42,.022,.035,s*.44,.011,0,IRON);}
+    m.torus(0,.012,0,.24,.025,IRON,{n:4,m:16});
+  },140);
   put('street.shrub',m=>{m.ball(0,.27,0,.5,'#586c39',8,4,.68);m.ball(.25,.26,.14,.29,'#697745',6,4);},200);
   put('aquatic.block',m=>{m.box(.44,.48,.43,0,.24,0,STEEL);m.box(.67,.08,.72,0,.53,0,{s:3,m:PLASTIC},{rx:.1});m.bar([-.2,.38,.28],[.2,.38,.28],.024,DARK);});
   for (const closed of [true,false]) put(closed?'aquatic.tube':'aquatic.flume',m=>flume(m,closed));

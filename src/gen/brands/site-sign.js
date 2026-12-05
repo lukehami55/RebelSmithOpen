@@ -28,15 +28,15 @@ function named(p) {
 }
 const SIGNED=/^(strip|retail|bigbox|pad|fuel|hotel|civic|church|school|office|apartment|highrise|medical|warehouse|industrial)$/;
 
-/** One spot along a street: perpendicular first, then turned along it, then smaller. */
+/**
+ * One spot along a street. The faces look up and down the street, at the traffic both ways: the sign is moved along and back, then made
+ * smaller, before it is ever turned edge-on to the street.
+ */
 function* tries(road,ux,uz,form,lines) {
   const across=[-road.tz,road.tx],along=[road.tx,road.tz];
-  for (const scale of [1,.8,.64]) for (const back of [5,6.2,7.4,8.6,10,11.5,13.5,16,19]) for (const k of [0,1,-1,2,-2,3,-3,4,-4,5,-5]) {
-    const x=road.x-ux*back+road.tx*k*4,z=road.z-uz*back+road.tz*k*4;
-    for (const dir of scale>.7?[across,along]:[across]) {
-      const size=signSize(form,lines,scale);
-      yield {x,z,dir,scale,shape:{x,z,ux:dir[0],uz:dir[1],hu:size.hu,hv:size.hv},foot:{x,z,ux:dir[0],uz:dir[1],hu:size.foot,hv:size.hv},size};
-    }
+  for (const dir of [across,along]) for (const scale of dir===across?[1,.8,.64]:[.8,.64]) for (const back of [5,6.2,7.4,8.6,10,11.5,13.5,16,19]) for (const k of [0,1,-1,2,-2,3,-3,4,-4,5,-5]) {
+    const x=road.x-ux*back+road.tx*k*4,z=road.z-uz*back+road.tz*k*4,size=signSize(form,lines,scale);
+    yield {x,z,dir,scale,shape:{x,z,ux:dir[0],uz:dir[1],hu:size.hu,hv:size.hv},foot:{x,z,ux:dir[0],uz:dir[1],hu:size.foot,hv:size.hv},size};
   }
 }
 

@@ -3,6 +3,8 @@
 import {samples} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {railSpans} from '../rails/plan.js';
+import {railGirders} from '../rails/girders.js';
+import {wetTest} from '../rails/water.js';
 import {footbridges} from './footbridges.js';
 import {skywayOfPath} from '../buildings/skyways.js';
 import {planMedians} from './medians.js';
@@ -96,12 +98,13 @@ export function farBridges(v,bounds,found,far,heightAt,origin=null) {
     if (edge.half>1.4) bents(edge);
   }
   for (const {path,plan} of plans.list) if (overlaps(path.box,bounds,30)) kit.build(path,plan,path.foot?.45:DEPTH);
-  for (const path of railSpans(v.rails ?? [],bounds,far,v.water)) {
-    const plan=planForm(path,readBridge(path,v.bridges)),list=cut(path.pts.filter((_,i)=>i%3===0 || i===path.pts.length-1));
+  const soaked=wetTest(v.water);
+  for (const path of railSpans(v.rails ?? [],bounds,far,v.water,streets)) {
+    const plan=planForm(path,readBridge(path,v.bridges)),list=cut(path.pts.filter((_,i)=>i%3===0 || i===path.pts.length-1)),plain=!plan || plan.form==='girder';
     decks.push({half:2.6,rail:true,list});
-    sides(list,2.85,RAILDECK,.55,[.3,.29,.28]);
-    if (plan && plan.form!=='girder') kit.build(path,plan,RAILDECK);
-    else for (let k=1,c=Math.floor(path.length/26);k<=c;k++) kit.pier({path,depth:RAILDECK,L:-2.85,R:2.85,at:at(path.pts),frame:frame(at(path.pts))},path.length*k/(c+1));
+    sides(list,2.85,plain?.6:RAILDECK,plain?.3:.55,[.3,.29,.28]);
+    if (!plain) kit.build(path,plan,RAILDECK);
+    else railGirders(kit,path,{wet:soaked,depth:RAILDECK});
   }
   return {decks,parts:parts.list()};
 

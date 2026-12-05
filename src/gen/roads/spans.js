@@ -107,8 +107,9 @@ export function planForm(path,seen) {
     if (wide>21 || clear>26 && wide>15) return clear>9?made('deckTruss',a,b,spans):null;
     return made('truss',a,b,spans);
   }
-  if (seen.kind==='trestle' || path.rail && L>70 && wet<L*.25 && clear>3) return made('trestle',0,L,[[0,L]],[]);
-  if (path.rail) return wet>34 || L>60 && clear>5?made('truss',...reach(200),spread(...reach(200),48)):made('girder',0,L,spread(0,L,22));
+  if (seen.kind==='trestle' || path.rail && !path.over && !path.water && L>70 && wet<L*.25 && clear>3) return made('trestle',0,L,[[0,L]],[]);
+  // Railways cross streets and creeks on deck girders; girderSpans gives a truss only to a span no bent can shorten.
+  if (path.rail) return made('girder',0,L,[[0,L]],[]);
   // Trails keep the light spans they were given.
   if ((path.foot || path.rank<2 && wide<5) && L>14 && wide<6.5 && !seen.covered) return made('pony',0,L,spread(0,L,30));
   return null;
@@ -147,5 +148,27 @@ export function planSpans(structures,features) {
   const light=new Set(list.filter(({path,plan})=>/pony|covered/.test(plan.form) || path.foot && plan.form==='suspension').flatMap(({path})=>path.edges.map(e=>e.edge)));
   return {list:list.filter(q=>!q.gone),light:edge=>light.has(edge),quiet:(edge,s)=>quietly.get(edge)?.(s) ?? false};
 }
+
+/** Where the bents of a girder bridge stand. ground(s): 0 nothing may stand there (a street beneath), 1 dry, 2 in water.
+ * [[a,b,form]] from end to end: 'deck' plate girders, or 'truss' where the gap between places to stand is too long for them. */
+export function girderSpans(L,ground) {
+  const c=[{s:0,w:0}];
+  for (let s=6;s<=L-6;s+=.5) {const g=ground(s);if (g) c.push({s,w:g===2?12:0});}
+  c.push({s:L,w:0});
+  const cost=d=>5+(d<=34?(d-18)**2*.04:6+(d-34)*.8)+(d>90?(d-90)*5:0),best=[0],from=[-1];
+  for (let j=1;j<c.length;j++) {
+    best[j]=Infinity;
+    for (let i=j-1;i>=0;i--) {
+      const d=c[j].s-c[i].s;
+      if (d>120 && i<j-1) break;
+      const v=best[i]+cost(d)+c[j].w;
+      if (v<best[j]) {best[j]=v;from[j]=i;}
+    }
+  }
+  const out=[];
+  for (let j=c.length-1;j>0;j=from[j]) {const a=c[from[j]].s,b=c[j].s;out.unshift([a,b,b-a>GIRDER?'truss':'deck']);}
+  return out;
+}
+const GIRDER=45;
 
 export const steelOf=(id,rail=false)=>(rail?[[.16,.13,.115],[.23,.22,.21],[.2,.13,.1]]:[[.2,.29,.25],[.36,.38,.39],[.24,.33,.42],[.28,.2,.16],[.42,.43,.42]])[hashString(id)%(rail?3:5)];

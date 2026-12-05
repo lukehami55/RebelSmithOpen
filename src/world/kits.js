@@ -17,9 +17,12 @@ import {planRooftop,generateRooftop} from '../gen/rooftop/index.js';
 import {planIndustry,generateIndustry} from '../gen/industry/index.js';
 import {planRural,generateRural} from '../gen/rural/index.js';
 import {planStreetscape,generateStreetscape} from '../gen/streetscape/index.js';
+import {streetsMode,streetsReady} from '../gen/streets2/block.js';
 
 let lidar=null;
 const list=[
+  // The street engine (gen/streets2, `?streets=tags`): loaded before any tile plans its streets.
+  {name:'streets',reset:streetsMode,evidence:()=>streetsReady()},
   {name:'lidar',
     reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);},
     early:(tile,signal)=>lidar.load(tile.bounds,tile.origin,{signal:AbortSignal.any([signal,AbortSignal.timeout(45000)]),

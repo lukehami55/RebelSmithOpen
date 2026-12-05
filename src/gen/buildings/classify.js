@@ -151,7 +151,7 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
   let h=levels?Math.max(base,levels*3.9+.8):f.height;
   const top={strip:8.5,retail:10.5,bigbox:13,pad:7.2,warehouse:16,barn:11,school:15,civic:22,church:20,canopy:7.5}[kind] ?? 12;
   const low={strip:4.4,retail:4.4,bigbox:6.8,pad:4.2,warehouse:4.6,barn:4.2,school:4.2,civic:4.2,church:5,canopy:4.6}[kind] ?? 3;
-  if (seen && h>2.4) return {storeys:kind==='school' || kind==='civic'?Math.max(1,Math.round((seen.flat?h:seen.eave)/4.4)):1,mapped,height:Math.max(2.8,Math.min(40,h)),seen:true};
+  if (seen && h>2.4) return {storeys:kind==='school' || kind==='civic'?Math.max(1,Math.round((seen.flat || seen.eave<h*.55?h:seen.eave)/4.4)):1,mapped,height:Math.max(2.8,Math.min(40,h)),seen:true};
   if (!h || h>top*1.6) h=base;
   return {storeys:kind==='school' || kind==='civic'?Math.max(1,Math.round(h/4.4)):1,mapped,height:Math.max(low,Math.min(top,h))};
 }
