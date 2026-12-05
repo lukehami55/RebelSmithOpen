@@ -288,12 +288,13 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     }
   }
 
-  let warmed=null;
+  // Each kind of thing is warmed once; one that comes later (a place built since) is warmed when it comes.
+  const warmed=new Set();
   function warm(bases) {
-    if (warmed) return warmed;
     const temp=new THREE.Group();
     for (const base of bases) {
-      if (!base?.isMaterial) continue;
+      if (!base?.isMaterial || warmed.has(base)) continue;
+      warmed.add(base);
       const g=new THREE.BufferGeometry();
       for (const [name,size] of [['position',3],['normal',3],['uv',2],['color',3],['aPiece',1]]) g.setAttribute(name,new THREE.BufferAttribute(new Float32Array(9*size),size));
       for (const look of [variant(base),still(base)]) {
@@ -302,8 +303,9 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
         temp.add(mesh);
       }
     }
-    warmed=renderer?.compileAsync?renderer.compileAsync(temp,camera,scene).catch(()=>{}):Promise.resolve();
-    return warmed.then(()=>{temp.traverse(o=>o.geometry?.dispose());});
+    if (!temp.children.length) return Promise.resolve();
+    const done=renderer?.compileAsync?renderer.compileAsync(temp,camera,scene).catch(()=>{}):Promise.resolve();
+    return done.then(()=>{temp.traverse(o=>o.geometry?.dispose());});
   }
   return {
     group,add,addIn,warm,core:CORE,

@@ -1,7 +1,8 @@
 // Plays the destruction sandbox without a camera: a stand-in for the Windows launcher sends the tracker's messages.
 //   node tools/look/destruction.mjs --at lat,lon --out work/destruction [--throws 6] [--film 2] [--size 8] [--also cache,read-only] [--dist work/dist --nobuild]
 // --film n takes pictures through throw n; --size starts with a disc that many metres across.
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {appendFile,mkdir,readFile,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {arg,flag,launch} from './lib.mjs';
 
@@ -92,6 +93,14 @@ try {
     wrap(w,'install','install');wrap(w,'drop','drop');wrap(w,'plan','plan');wrap(w,'update','world');wrap(st.horizon,'update','horizon');wrap(st,'draw','draw');wrap(st.view,'render','render');wrap(x.arena,'prepare','solids');wrap(x.field.scatter,'update','scatter');wrap(x.destruct,'update','destruct');wrap(x.field,'flush','flush');wrap(w.plants,'update','plants');wrap(st.renderer,'render','gl');if (st.grass) wrap(st.grass,'update','grass');wrap(st.fleet,'update','fleet');
   });
   let grewMid=false,kept=true,trail=[],before=await page.evaluate(()=>window.sandbox.disc.diameter),slowest=0;
+  // The picture as the game draws it, every frame, from the canvas itself (a screen recording drops most of them).
+  let recStart=0;
+  const record=flag('record'),pull=async()=>{const parts=await page.evaluate(async()=>{const r=window.rec,out=[];for (const b of r.chunks.splice(0)) out.push(await new Promise(done=>{const f=new FileReader();f.onload=()=>done(f.result.split(',')[1]);f.readAsDataURL(b);}));return out;});for (const p of parts) await appendFile(`${out}/game.webm`,Buffer.from(p,'base64'));};
+  if (record) {
+    await writeFile(`${out}/game.webm`,Buffer.alloc(0));
+    console.log('     recording',await page.evaluate(()=>{const c=document.getElementById('scene'),stream=c.captureStream(60),type=['video/webm;codecs=h264','video/webm;codecs=vp9','video/webm;codecs=vp8'].find(t=>MediaRecorder.isTypeSupported(t)),r=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:16e6});window.rec={r,chunks:[]};r.ondataavailable=e=>{if (e.data.size) window.rec.chunks.push(e.data);};r.start(1000);return type;}));
+    recStart=clock();
+  }
   for (let k=1;k<=want;k++) {
     const wobble=(k%3-1)*.01,v=PACE-.5+(k%2);
     const now=await page.evaluate(()=>window.sandbox.disc.diameter);
@@ -114,7 +123,8 @@ try {
     await page.waitForTimeout(350);
     if (k<=2 || k===want || k===film) await shoot(`rest${k}`);
     await ready();
-    clips.push([k,start,clock()]);
+    clips.push([k,start-recStart,clock()-recStart]);
+    if (record) await pull();
     const l=await last(),broken=l.chain.filter(c=>!c.blocked),blocked=l.chain.filter(c=>c.blocked),beyond=broken.filter(c=>c.need>l.from*1.75),dts=(await frames).sort((a,b)=>b-a),worst=dts[0];
     if (beyond.length) grewMid=true;
     slowest=Math.max(slowest,worst);
@@ -196,6 +206,7 @@ try {
   await shoot('error').catch(()=>{});
 }
 console.log([...new Set(logs)].slice(0,20).join('\n') || 'no console errors');
+if (flag('record')) await writeFile(`${out}/clips.json`,JSON.stringify({video:resolve(`${out}/game.webm`),clips}));
 if (arg('video')) {const path=await page.video()?.path();await session.close();await writeFile(`${out}/clips.json`,JSON.stringify({video:path,clips}));console.log('video',path,JSON.stringify(clips));}
 else await session.close();
 process.exit(process.exitCode ?? 0);
