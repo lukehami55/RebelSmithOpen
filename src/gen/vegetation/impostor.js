@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {AMBIENT,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,TURN} from './glsl.js';
 import {AZIMUTHS,ELEVATIONS,FRAME} from './atlas.js';
 import {COVERAGE,patch} from './materials.js';
+import {HAZE_FRAGMENT_PARS,HAZE_VERTEX,HAZE_VERTEX_PARS} from '../../render/chunks.js';
 
 const AZ=AZIMUTHS.toFixed(1),EL=ELEVATIONS.length.toFixed(1),TOP=(ELEVATIONS.length-1).toFixed(1);
 
@@ -97,7 +98,10 @@ varying vec4 vD;
 varying float vCover;
 varying vec3 vSeason;
 ${SEASON}
-${PARALLAX}`,
+${PARALLAX}
+${HAZE_VERTEX_PARS}`,
+      // A quad is small against the air in front of it: the haze per corner is the same picture, and cheaper than per pixel.
+      '#include <fog_vertex>':`#include <fog_vertex>\n${HAZE_VERTEX}`,
       '#include <beginnormal_vertex>':'vec3 objectNormal=vec3(0.,1.,0.);',
       '#include <begin_vertex>':`
 vec4 vegForm=uForm[int(iForm+.5)];
@@ -187,6 +191,7 @@ vec4 vegRead(vec4 f,float az,float row,vec2 dx,vec2 dy,float w) {
 }`,
       '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>
 ${LIGHT}`,
+      '#include <fog_pars_fragment>':HAZE_FRAGMENT_PARS,
       '#include <map_fragment>':`
 vec2 vegDx=dFdx(vA.xy)/vec2(${AZ},${EL}),vegDy=dFdy(vA.xy)/vec2(${AZ},${EL});
 // Over a walk the low leaves are pruned (glsl.js); the trunk stands. With the fade, known before any texel is read: what neither keeps costs nothing more.
@@ -228,7 +233,8 @@ float vegGreen=smoothstep(-.004,.02,vegTexel.g-vegTexel.r);
 vegLeaf=vegGreen;
 vegAo=vegN.a;
 diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.),uGain[int(vLayer+.5)],vegGreen);
-if (vSeason.z>=1.) {
+// In full leaf, not turning and nothing in flower (summer) every step below gives the colour back as it is: passed by, its noise not worked.
+if (vSeason.z>=1. && (vSeason.y>0. || vSeason.x<.999 || uBloom>0.)) {
   // Leaves turn; bark does not.
   diffuseColor.rgb=mix(diffuseColor.rgb,vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegBlots(vQuad*2.3,1.)-.5),vegGreen);
   float vegTwig=vegTwigs/(vegLeafCover*vegKept+vegTwigs+1e-4);
@@ -259,7 +265,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-8-${count}-${far}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-9-${count}-${far}`;
   return material;
 }
 
