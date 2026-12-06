@@ -6,6 +6,9 @@
 // material changes over together (the same picture: the season has not moved yet).
 
 const live=new Set(),kinds=new WeakMap(),drawn=[],met=new WeakSet(); // kinds: a lean material's own SEASON; drawn: what lean materials were drawn on
+/** A copy of an object as it is now, for linking only. Never Object.create(object): a scene object made a prototype gets a shape of its
+ *  own in the engine, and with a thousand such every walk of the scene (culling, matrices, shadows) slows to a third. */
+export const standIn=(o,over)=>Object.assign(Object.create(Object.getPrototypeOf(o)),o,over);
 // Lean, the kinds draw alike (only paint and marks keep theirs): programs that differ by nothing else are one.
 const leanKind=k=>k===10 || k===12?k:5;
 function lean(m) {
@@ -32,7 +35,7 @@ export function leanable(material) {
     const before=material.onBeforeRender;
     material.onBeforeRender=function(renderer,scene,camera,geometry,object,group) {
       // As it is at that draw (the warm-up's stand-ins lose their colours a moment later).
-      if (mode!=='full' && !met.has(object)) {met.add(object);drawn.push(Object.create(object,{instanceColor:{value:object.instanceColor},instanceMatrix:{value:object.instanceMatrix},geometry:{value:object.geometry},material:{value:object.material}}));}
+      if (mode!=='full' && !met.has(object)) {met.add(object);drawn.push(standIn(object));}
       before.call(this,renderer,scene,camera,geometry,object,group);
     };
     material.addEventListener('dispose',function gone() {live.delete(material);material.removeEventListener('dispose',gone);});
@@ -128,7 +131,7 @@ class Job {
       this.copies.push(c);
       this.done.set(key,c);
       // The object as it is, with the copy in its place: instancing, colours and skinning decide the program as they will.
-      const stand=Object.create(o,{material:{value:c,writable:true}});
+      const stand=standIn(o,{material:c});
       view.compileOnly({traverse(f) {f(stand);},traverseVisible() {}},camera,scene);
       const p=props.get(c).currentProgram;
       if (p && !this.programs.has(p)) {this.programs.add(p);this.waiting.push({p,t0});n--;}

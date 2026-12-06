@@ -56,6 +56,55 @@ const CASCADE_PARS=/* glsl */`
 `;
 
 /**
+ * The haze below (hazeOver) worked out per vertex, for a material whose faces are small against the air between them and the eye
+ * (tree impostor quads): it is all but linear across one, so the picture is the same to a level or two and a pixel pays one multiply-add.
+ * HAZE_VERTEX_PARS after the vertex shader's declarations, HAZE_VERTEX after <fog_vertex>, HAZE_FRAGMENT_PARS in place of <fog_pars_fragment>.
+ */
+export const HAZE_VERTEX_PARS=/* glsl */`
+#ifdef USE_FOG
+  uniform vec3 fogColor;
+  uniform float fogDensity;
+  varying vec3 vHazeKeep;
+  varying vec3 vHazeAdd;
+  #if NUM_DIR_LIGHTS > 0 && NUM_RECT_AREA_LIGHTS > 3
+    uniform vec3 ambientLightColor;
+    struct RectAreaLight { vec3 color; vec3 position; vec3 halfWidth; vec3 halfHeight; };
+    uniform RectAreaLight rectAreaLights[ NUM_RECT_AREA_LIGHTS ];
+  #endif
+#endif
+`;
+export const HAZE_VERTEX=/* glsl */`
+#ifdef USE_FOG
+{
+  #if NUM_DIR_LIGHTS > 0 && NUM_RECT_AREA_LIGHTS > 3
+    vec3 toward = ambientLightColor, highAway = rectAreaLights[ 0 ].color, highToward = rectAreaLights[ 1 ].color;
+    vec2 sun = vec2( cos( rectAreaLights[ 3 ].color.z ), sin( rectAreaLights[ 3 ].color.z ) );
+  #else
+    vec3 toward = fogColor, highAway = fogColor, highToward = fogColor;
+    vec2 sun = vec2( 1.0, 0.0 );
+  #endif
+  float d = length( mvPosition.xyz );
+  vec3 dir = ( vec4( mvPosition.xyz / max( d, 1e-4 ), 0.0 ) * viewMatrix ).xyz;
+  float climb = dir.y * d;
+  float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 620.0 ) ) * 620.0 / climb );
+  vec3 through = exp( -max( 0.0, thick ) * vec3( .76, .98, 1.32 ) ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
+  float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
+  facing *= facing;
+  vHazeKeep = through;
+  vHazeAdd = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) ) * ( 1.0 - through );
+}
+#endif
+`;
+export const HAZE_FRAGMENT_PARS=/* glsl */`
+#ifdef USE_FOG
+  uniform vec3 fogColor;
+  varying vec3 vHazeKeep;
+  varying vec3 vHazeAdd;
+  vec3 hazeOver( vec3 colour, vec3 toward, vec3 highAway, vec3 highToward, vec2 sun ) { return colour * vHazeKeep + vHazeAdd; }
+#endif
+`;
+
+/**
  * Haze colours are per frame, not compiled in: fogColor is the horizon away from the sun, the ambient light uniform, which
  * lights nothing here, carries the horizon toward it, and two strengthless lights carry the sky a little above both. The sun's
  * own bearing rides along: after sunset the light in the scene is the moon's, and the glow must stay in the west.

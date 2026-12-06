@@ -796,7 +796,8 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     const m=o.material,d=o.customDepthMaterial ?? Object.assign(new THREE.MeshDepthMaterial(),{side:m.shadowSide ?? SHADOW_SIDE[m.side],map:m.map,alphaMap:m.alphaMap,
       alphaTest:m.alphaToCoverage?.5:m.alphaTest,displacementMap:m.displacementMap,displacementScale:m.displacementScale,displacementBias:m.displacementBias});
     if (!o.customDepthMaterial) shades.push(d);
-    return Object.create(o,{material:{value:d,writable:true}});
+    // A copy, not Object.create(o): a scene object made a prototype gets an engine shape of its own and slows every walk of the scene.
+    return Object.assign(Object.create(Object.getPrototypeOf(o)),o,{material:d});
   }
   // A shadow map is drawn into a target of its own (linear, not tone mapped) and with no fog: its programs are linked so, or they are not the same.
   let shadowTarget=null;
