@@ -36,12 +36,32 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   let want=0,weights=[],weighted=[],total=0;
   const target=()=>Math.min(Math.round(60*density),Math.round(want*density+.35));
   /** Of every walk near: how many walk it at this hour; and the total wanted about the eye. */
-  function reckon(cx,cz) {
+  // Walks not worked out yet (a lane's, a mapped one's ground): in play a few a frame (work()), so a refresh never holds a frame up; each
+  // joins the reckoning when its turn has come. Before play, all at once.
+  const owed=[],owing=new Set();
+  const owe=(key,job)=>{if (!owing.has(key)) {owing.add(key);owed.push([key,job]);}};
+  function work(budget) {
+    if (!owed.length) return;
+    const began=performance.now();
+    while (owed.length && performance.now()-began<budget) {const [key,job]=owed.shift();owing.delete(key);job();}
+    if (!owed.length) reckon(camera.position.x,camera.position.z,true,false);
+  }
+  function reckon(cx,cz,later=seeded,queue=true) {
     const h=hour(),k=HOURS[((Math.floor(h)%24)+24)%24]/PEAK*(1-.55*(env.uSnow?.value ?? 0))*(1-.3*(env.uWet?.value ?? 0)),list=[];
-    for (const lane of near) {const p=pathFor(lane);if (p) list.push([p,settingOf(lane)]);}
+    for (const lane of near) {
+      if (later && !paths.has(lane.id)) {if (queue) owe('l'+lane.id,()=>pathFor(lane));continue;}
+      const p=pathFor(lane);if (p) list.push([p,settingOf(lane)]);
+    }
     for (const w of mapped() ?? []) {
       const m=w.points[w.points.length>>1];
       if (Math.hypot(m[0]-cx,m[2]-cz)>200) continue;
+      if (later && (w.setting===undefined || w.road===undefined || w.road<=.25 && w.part===undefined)) {if (queue) owe(w,()=>{
+        w.setting??=(()=>{const n=traffic.index.nearest(m[0],m[2],70,l=>!l.isLink && !l.minor);return n?settingOf(n.lane):1;})();
+        w.road??=roadShare(w);
+        if (w.road<=.25 && w.part===undefined) w.part=offRoad(w);
+      });
+        continue;
+      }
       w.setting??=(()=>{const n=traffic.index.nearest(m[0],m[2],70,l=>!l.isLink && !l.minor);return n?settingOf(n.lane):1;})();
       // A mapped walk that lies along the carriageway (not across it at a crossing) is nobody's footway.
       w.road??=roadShare(w);
@@ -259,6 +279,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     frame++;
     const cx=camera.position.x,cz=camera.position.z;
     if (frame-nearAt>40 || nearAt<0 || !seeded) {nearAt=frame;near=[...traffic.index.nearby(cx,cz,190)].filter(l=>!l.isLink);reckon(cx,cz);}
+    else work(1.5);
     if (!seeded && traffic.index.list.length) {seeded=true;for (let k=0;k<700 && people.length<target();k++) trySpawn(cx,cz,true);}
     for (let k=0;k<2 && people.length<target();k++) trySpawn(cx,cz,false);
     for (let i=people.length-1;i>=0;i--) {
