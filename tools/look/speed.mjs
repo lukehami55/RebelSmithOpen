@@ -125,6 +125,8 @@ async function path({kind,speed,seconds,road,bearing,measured}) {
   for (const k of ['cancels','decodes','lags']) world[k]??=[];
   world.wantedAt??=new Map();
   const c0=world.cancels.length,d0=world.decodes.length,l0=world.lags.length;
+  // Tiles built in stages (perfaudit A): their stage-3 log from here on, and how many staged tiles stood.
+  const s0=world.stages?.log.length ?? 0,m0=world.stages?.made ?? 0,f0=world.stages?.forced ?? 0;
   let ground=null,last=performance.now();
   began=performance.now();
   const t0=Math.round(performance.timeOrigin+began);
@@ -169,7 +171,8 @@ async function path({kind,speed,seconds,road,bearing,measured}) {
   // Everything else made during the flight (beyond 400 m of the route): what held the workers.
   const listed=new Set(tiles.map(t=>t.key)),others=[...events].filter(([k,e])=>!listed.has(k) && e.first>0).map(([key,e])=>({key,first:e.first,gap:e.gap,trace:e.trace,worker:e.worker,shelf:e.shelf,cpu:['plan','ground','buildings','garages','rooftop','industry','rural','streetscape','recreation','yards','water','props','vegetation','index'].reduce((a,k)=>a+(e.timing?.[k] ?? 0),0)}));
   return {kind,speed,seconds,t0,others,frames,under:under.filter(u=>!u).length/under.length,tiles,cancels:world.cancels.slice(c0),decodesFlight:world.decodes.slice(d0),decodesAll:world.decodes.slice(),
-    lags:world.lags.slice(l0),netlog,latency:world.latency,work:world.work,failed:[...world.failed].length,workers:world.workers.length};
+    lags:world.lags.slice(l0),netlog,latency:world.latency,work:world.work,failed:[...world.failed].length,workers:world.workers.length,
+    stages:world.stages?{log:world.stages.log.slice(s0),made:world.stages.made-m0,forced:world.stages.forced-f0,staged:[...world.tiles.values()].filter(t=>t.rest).map(t=>({key:t.key,rest:t.rest}))}:null};
 }
 
 const q=(list,f)=>{const a=list.filter(Number.isFinite).sort((x,y)=>x-y);return a.length?a[Math.min(a.length-1,Math.floor(a.length*f))]:null;};

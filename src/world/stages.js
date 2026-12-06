@@ -15,12 +15,14 @@ export class Stages {
     this.asked=new Map(); // key -> {at, parts, gap, speed}
     this.refills=new Set();
     this.forced=0;
+    this.made=0;
     this.last=null;
     this.log=[]; // for the tools: [key, part, asked at, came at, gap when asked (m), gap when it came (m), worker ms, refilled, closing speed m/s]
   }
   /** A tile message came: a staged one waits for its rest. */
   installed(tile,job) {
     if (!tile.staged) return;
+    this.made++;
     tile.worker=job?.worker ?? -1;
     let lo=Infinity,hi=-Infinity;
     for (const p of tile.packets) {lo=Math.min(lo,p.bounds[1]);hi=Math.max(hi,p.bounds[4]);}
