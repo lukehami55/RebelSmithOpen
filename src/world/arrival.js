@@ -90,9 +90,12 @@ export function needOf(box,player) {
   return Math.min(best+REACH*Math.min(30,etaOf(box,player)),gap*STILL*6);
 }
 
+// The published band (narrowing from 30 m/s) unless the scheduler says otherwise (scheduler.js, ?sched=p4).
+let PUB_ASIDE=true;
+export const publishedAside=on=>{PUB_ASIDE=on;};
 /** How far to either side tiles are asked for: the whole disc at rest, a band when fast. */
 export function reachAside(radius,speed) {
-  const k=Math.max(0,Math.min(1,(speed-15)/30));
+  const k=PUB_ASIDE?Math.max(0,Math.min(1,(speed-30)/28)):Math.max(0,Math.min(1,(speed-15)/30));
   return radius*(1-k)+Math.min(radius,400)*k;
 }
 

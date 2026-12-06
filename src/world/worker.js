@@ -6,6 +6,7 @@ import {attachNet} from '../data/net.js';
 import {setVisit} from '../data/imagery-store.js';
 import {setTraveller} from '../data/hurry.js';
 import {Turns} from './turns.js';
+import {setSched} from './scheduler.js';
 import {transferables} from '../core/packets.js';
 import {foldNear} from '../core/fold.js';
 import {groundSteps,laneSet} from '../gen/ground/index.js';
@@ -188,6 +189,7 @@ self.onmessage=({data})=>{
   else if (data.type==='scout') scout(data);
   else if (data.type==='sheet') sheet(data);
   else if (data.type==='player') {turns.player=data.player;setTraveller(data.player);setImageryFocus(data.player.x,data.player.z);}
+  else if (data.type==='sched') setSched(data.list);
   else if (data.type==='net') attachNet(data.port);
   else if (data.type==='photos') attachPhotos(data.port);
   else if (data.type==='photoClient') servePhotos(data.port,()=>source);

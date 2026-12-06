@@ -8,7 +8,7 @@ import {NearDetail} from './near.js';
 import {Stages,STAGED} from './stages.js';
 import {Reveal,SOON} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
-import {blockOf,chooseWorker,etaTo,gapTo,nextSheet,restAfter,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
+import {blockOf,chooseWorker,etaTo,gapTo,nextSheet,restAfter,sched,SCHED_LIST,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {roadAhead} from './road-ahead.js';
 
@@ -58,6 +58,7 @@ export class World {
       worker.onmessage=({data})=>this.receive(data);
       worker.onerror=event=>console.error('World worker:',event.message);
       worker.postMessage({type:'net',port:line.port1},[line.port1]);
+      worker.postMessage({type:'sched',list:SCHED_LIST});
       this.net.postMessage({type:'client',port:line.port2},[line.port2]);
       return worker;
     };
@@ -202,8 +203,8 @@ export class World {
     const fast=sideWait(Math.hypot(player.vx,player.vz))>0,way=fast?open.find(t=>t.way):null;
     const wide=most;
     if (open.length && loads.every(n=>n>=most)) {
-      const worst=worstJob(this.pending.values(),player,(way ?? open[0]).eta,12,false);
-      if (worst) {this.cancel(worst);loads[worst.worker]--;}
+      const worst=worstJob(this.pending.values(),player,(sched('margin')?open[0]:way ?? open[0]).eta,sched('margin')?8:12,false);
+      if (worst) {this.cancel(worst,'worst',player);loads[worst.worker]--;}
     }
     for (const next of open) {
       const kept=this.shelf.take(next.key);
@@ -212,7 +213,7 @@ export class World {
         this.queue.push(kept);
         continue;
       }
-      const worker=chooseWorker(next.tx,next.tz,loads,this.homes,fast?next.way?wide:most-1:most);
+      const worker=chooseWorker(next.tx,next.tz,loads,this.homes,fast && !sched('last')?next.way?wide:most-1:most);
       if (worker<0) continue;
       loads[worker]++;
       this.homes.set(blockOf(next.tx,next.tz),worker);
@@ -232,7 +233,7 @@ export class World {
     for (const t of resting) this.reveal.hide(t);
     // What is not wanted any more is given up unless it is being built. (Giving up what is still wanted, even behind, only
     // has it asked for again: measured, that churn cost more than it saved.)
-    for (const p of [...this.pending.values()]) if (p.stage!=='build' && !(gapToAnchors(anchors,p.tx,p.tz)<STAND) && !beyond.has(p.key) && away(p.tx,p.tz)>keep && etaTo(p.tx,p.tz,player)>40) this.cancel(p);
+    for (const p of [...this.pending.values()]) if (p.stage!=='build' && !(gapToAnchors(anchors,p.tx,p.tz)<STAND) && !beyond.has(p.key) && away(p.tx,p.tz)>keep && etaTo(p.tx,p.tz,player)>40) this.cancel(p,'stale',player);
   }
   /** Sends for the sources of the country ahead, before its tiles are begun. */
   scout(player,now) {
@@ -283,9 +284,10 @@ export class World {
     if (this.wire?.down?.some(host=>!/^(imagery|basemap)\./.test(host)) && (fail || Math.hypot(vx,vz)>26)) return true;
     return Boolean(fail && now-fail.since>LIMIT);
   }
-  cancel(job) {
+  cancel(job,why='',player=null) {
     this.pending.delete(job.key);
-    if (this.cancels.length<2000) this.cancels.push({key:job.key,stage:job.stage,way:job.way,ms:Math.round(performance.now()-job.at)});
+    if (this.cancels.length<2000) this.cancels.push({key:job.key,stage:job.stage,way:job.way,ms:Math.round(performance.now()-job.at),why,
+      gap:player?Math.round(gapTo(player.x,player.z,job.tx,job.tz)):null,eta:player?+etaTo(job.tx,job.tz,player).toFixed(1):null,at:Math.round(performance.now())});
     this.wasted=(this.wasted ?? 0)+1;
     this.workers[job.worker]?.postMessage({type:'cancel',key:job.key});
   }
@@ -309,6 +311,7 @@ export class World {
     if (data.type==='sheeted') {this.sheeting--;return;}
     if (data.type==='stage') {const p=this.pending.get(data.key);if (p) {p.stage=data.stage;p[data.stage]=performance.now();}return;}
     if (data.type==='failed') {
+      if ((this.failedLog ??=[]).length<500) this.failedLog.push({key:data.key,at:Math.round(performance.now()),message:String(data.message).slice(0,200)});
       this.planned=0;
       this.pending.delete(data.key);
       const fail=this.failed.get(data.key) ?? {count:0};

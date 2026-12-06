@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {corridor,etaOf,reachAside} from './arrival.js';
-import {blockOf,chooseWorker,etaTo,nextSheet,restAfter,scoutSquares,wantedTiles,worstJob} from './scheduler.js';
+import {blockOf,chooseWorker,etaTo,nextSheet,restAfter,scoutSquares,setSched,wantedTiles,worstJob} from './scheduler.js';
 import {tooLate} from '../data/hurry.js';
 import {Turns} from './turns.js';
 import {Breaker,Health,NetQueue,laneOf} from '../data/net-queue.js';
@@ -197,7 +197,16 @@ test('a resting service holds its line, lets go whoever can ask elsewhere, and i
   assert.deepEqual(sent,['waits','waits too']);
 });
 
-test('at freeway speed the way ahead comes before the country beside it, and nothing passed is asked for',()=>{
+test('by default (the published policy) the row beside the way comes before the way far ahead',()=>{
+  const drone={x:128,z:128,vx:58,vz:0},{list}=wantedTiles(drone,640,8),at=key=>list.findIndex(t=>t.key===key);
+  assert.ok(at('2,1')>=0 && at('2,1')<at('5,0'),'a side tile near by before a way tile far ahead');
+});
+
+test('pass 4 policy (?sched=p4): at freeway speed the way ahead comes before the country beside it, and nothing passed is asked for',()=>{
+  setSched(['p4']);
+  try {p4();} finally {setSched(['pub']);}
+});
+function p4() {
   const car={x:128,z:128,vx:40,vz:0},{list}=wantedTiles(car,640,8),at=key=>list.findIndex(t=>t.key===key);
   const way=list.filter(t=>t.way),side=list.filter(t=>!t.way);
   assert.ok(way.length && side.length);
@@ -207,7 +216,7 @@ test('at freeway speed the way ahead comes before the country beside it, and not
   // On foot nothing is put off for being beside the way.
   const walk=wantedTiles({x:128,z:128,vx:1.5,vz:0},640,8).list;
   assert.ok(walk.findIndex(t=>t.key==='0,1')<walk.findIndex(t=>t.key==='3,0'));
-});
+}
 
 test('a job beside the way gives its place to one on it at speed, never one being built',()=>{
   const car={x:128,z:128,vx:40,vz:0};
