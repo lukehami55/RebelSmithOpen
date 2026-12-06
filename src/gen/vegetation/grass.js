@@ -136,15 +136,19 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
     {fill:fillTint,per:.5,side:FIELD/2,map:tintMap}].map(l=>({...l,fresh:[],stale:[]}));
   const reach=Math.max(...RINGS[quality].map(r=>r.radius)),need=reach+3.5;
   const windowOf=(l,c)=>[Math.floor(c[0]*l.per)-l.side/2,Math.floor(c[1]*l.per)-l.side/2];
-  const blank=(l,r)=>{if (l.unread) for (let j=r[2];j<r[3];j++) for (let i=r[0];i<r[1];i++) cover[mod(j,l.side)*l.side+mod(i,l.side)]=UNREAD;};
-  const enter=(l,r)=>{
+  const blank=(l,r)=>{
+    if (!l.unread) return;
+    const s=l.side,i0=mod(r[0],s),n=r[1]-r[0];
+    for (let j=r[2];j<r[3];j++) {const o=mod(j,s)*s;if (i0+n<=s) cover.fill(UNREAD,o+i0,o+i0+n);else {cover.fill(UNREAD,o+i0,o+s);cover.fill(UNREAD,o,o+i0+n-s);}}
+  };
+  const enter=(l,r,join=true)=>{
     if (r[0]>=r[1] || r[2]>=r[3]) return;
-    // A wide and deep rectangle (a jump) goes in bands 8 m across, so that what is owed at once is about the reach, not whole rows of the field.
+    // A wide and deep rectangle (a jump) goes in squares 8 m across, so that what is owed at once is about the reach, not whole lines of the field.
     const w=8*l.per;
-    if (r[1]-r[0]>w && r[3]-r[2]>w) {for (let i=r[0];i<r[1];i+=w) enter(l,[i,Math.min(r[1],i+w),r[2],r[3]]);return;}
+    if (r[1]-r[0]>w && r[3]-r[2]>w) {for (let j=r[2];j<r[3];j+=w) for (let i=r[0];i<r[1];i+=w) enter(l,[i,Math.min(r[1],i+w),j,Math.min(r[3],j+w)],false);return;}
     blank(l,r);
     // A steady eye adds a strip a frame beside the last: one rectangle, while it stays a strip.
-    const q=l.fresh.at(-1),strip=(i0,i1,j0,j1)=>i1-i0<=w || j1-j0<=w;
+    const q=join && l.fresh.at(-1),strip=(i0,i1,j0,j1)=>i1-i0<=w || j1-j0<=w;
     if (q && q[0]===r[0] && q[1]===r[1] && (q[3]===r[2] || q[2]===r[3]) && strip(q[0],q[1],Math.min(q[2],r[2]),Math.max(q[3],r[3]))) {q[2]=Math.min(q[2],r[2]);q[3]=Math.max(q[3],r[3]);}
     else if (q && q[2]===r[2] && q[3]===r[3] && (q[1]===r[0] || q[0]===r[1]) && strip(Math.min(q[0],r[0]),Math.max(q[1],r[1]),q[2],q[3])) {q[0]=Math.min(q[0],r[0]);q[1]=Math.max(q[1],r[1]);}
     else l.fresh.push(r);
@@ -165,25 +169,33 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
     const c0=Math.max(a,p),c1=Math.min(a,p)+s;
     if (b>q) enter(l,[c0,c1,q+s,b+s]);else if (b<q) enter(l,[c0,c1,b,q]);
   };
-  // Rows of a list nearest the eye first. A rectangle the eye's row runs through is split there, so its nearest row is an end.
-  const readRows=(l,list,ex,ez,limit,rows,end)=>{
+  // Lines of a list nearest the eye first: a wide rectangle by rows, a tall one by columns, from the end nearer the eye (one the eye's
+  // row or column runs through is split there, so its nearest line is an end).
+  const readRows=(l,list,ex,ez,limit,quota,end)=>{
     let n=0;
-    const e=Math.floor(ez);
-    for (let k=0;k<list.length;k++) {const r=list[k];if (e>r[2] && e<r[3]-1) {list.push([r[0],r[1],e+1,r[3]]);r[3]=e+1;}}
-    for (;;) {
-      let best=null,row=0,d2=Infinity;
-      for (const r of list) {
-        if (r[2]>=r[3]) continue;
-        const j=Math.abs(r[2]+.5-ez)<=Math.abs(r[3]-.5-ez)?r[2]:r[3]-1,dx=ex<r[0]?r[0]-ex:ex>r[1]?ex-r[1]:0,dz=j+.5-ez,d=dx*dx+dz*dz;
-        if (d<d2) {d2=d;best=r;row=j;}
-      }
-      if (!best || d2>=limit*limit && n>=rows && performance.now()>=end) break;
-      for (let i=best[0];i<best[1];i++) l.fill(i,row);
-      n+=best[1]-best[0];
-      if (row===best[2]) best[2]++;else best[3]--;
-      if (d2<limit*limit) stats.forced+=best[1]-best[0];
+    const ei=Math.floor(ex),ej=Math.floor(ez),L2=limit*limit;
+    for (let k=0;k<list.length;k++) {
+      const r=list[k];
+      if (r[1]-r[0]>=r[3]-r[2]) {if (ej>r[2] && ej<r[3]-1) {list.push([r[0],r[1],ej+1,r[3]]);r[3]=ej+1;}}
+      else if (ei>r[0] && ei<r[1]-1) {list.push([ei+1,r[1],r[2],r[3]]);r[1]=ei+1;}
     }
-    for (let k=list.length-1;k>=0;k--) if (list[k][2]>=list[k][3]) list.splice(k,1);
+    for (;;) {
+      let best=null,line=0,d2=Infinity;
+      for (const r of list) {
+        if (r[0]>=r[1] || r[2]>=r[3]) continue;
+        let d,at;
+        if (r[1]-r[0]>=r[3]-r[2]) {at=Math.abs(r[2]+.5-ez)<=Math.abs(r[3]-.5-ez)?r[2]:r[3]-1;const dx=ex<r[0]?r[0]-ex:ex>r[1]?ex-r[1]:0,dz=at+.5-ez;d=dx*dx+dz*dz;}
+        else {at=Math.abs(r[0]+.5-ex)<=Math.abs(r[1]-.5-ex)?r[0]:r[1]-1;const dz=ez<r[2]?r[2]-ez:ez>r[3]?ez-r[3]:0,dx=at+.5-ex;d=dx*dx+dz*dz;}
+        if (d<d2) {d2=d;best=r;line=at;}
+      }
+      if (!best || d2>=L2 && n>=quota && performance.now()>=end) break;
+      let m;
+      if (best[1]-best[0]>=best[3]-best[2]) {for (let i=best[0];i<best[1];i++) l.fill(i,line);m=best[1]-best[0];if (line===best[2]) best[2]++;else best[3]--;}
+      else {for (let j=best[2];j<best[3];j++) l.fill(line,j);m=best[3]-best[2];if (line===best[0]) best[0]++;else best[1]--;}
+      n+=m;
+      if (d2<L2) stats.forced+=m;
+    }
+    for (let k=list.length-1;k>=0;k--) if (list[k][0]>=list[k][1] || list[k][2]>=list[k][3]) list.splice(k,1);
     if (n) l.map.needsUpdate=true;
     stats.read+=n;
     return n;
