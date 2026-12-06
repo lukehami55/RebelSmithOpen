@@ -16,6 +16,7 @@ export class Stages {
     this.refills=new Set();
     this.forced=0;
     this.made=0;
+    this.skipped=0;
     this.last=null;
     this.log=[]; // for the tools: [key, part, asked at, came at, gap when asked (m), gap when it came (m), worker ms, refilled, closing speed m/s, held back until it came]
   }
@@ -120,6 +121,8 @@ export class Stages {
   }
   /** A tile still waiting for its rest is not kept on the shelf: its worker lets go of what the rest is made from. */
   shelvable(tile) {return !tile.rest;}
-  dropped(tile) {for (const part of ['trim','lanes']) this.asked.delete(tile.key+'|'+part);this.refills.delete(tile.key);}
+  dropped(tile) {
+    if (tile.rest?.trim) this.skipped++; // let go without ever needing its close detail
+   for (const part of ['trim','lanes']) this.asked.delete(tile.key+'|'+part);this.refills.delete(tile.key);}
   reset() {this.asked.clear();this.refills.clear();this.last=null;}
 }
