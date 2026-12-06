@@ -16,6 +16,11 @@ function remember(key,rows) {
 
 /** Rows whose middle lies within `pad` of bounds: [{x,z (middle),ux,uz,fx,fz,pitch,depth,lo,hi (stall numbers seen),phase,score}]. */
 export function solveRows(tile,field,bounds,pad=52) {
+  const steps=solveSteps(tile,field,bounds,pad);
+  for (;;) {const {done,value}=steps.next();if (done) return value;}
+}
+/** The same, yielding after each cell it had to solve (pavement.js; world/turns.js). */
+export function* solveSteps(tile,field,bounds,pad=52) {
   const out=[],{place}=field;
   for (let j=Math.floor((bounds[1]-pad)/CELL);j*CELL<bounds[3]+pad;j++) for (let i=Math.floor((bounds[0]-pad)/CELL);i*CELL<bounds[2]+pad;i++) {
     const key=`${place}|${field.sourceAt?.(Math.floor(i*CELL/CHUNK),Math.floor(j*CELL/CHUNK))}|${i},${j}`;
@@ -27,6 +32,7 @@ export function solveRows(tile,field,bounds,pad=52) {
         remember(key,rows);
         news?.postMessage({key,rows});
       }
+      yield;
     }
     for (const r of rows) out.push({...r});
   }

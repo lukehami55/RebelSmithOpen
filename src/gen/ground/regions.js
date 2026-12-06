@@ -21,7 +21,7 @@ import {jointPavement} from '../roads/joints.js';
 import * as clip from './clip.js';
 import {openRuns} from '../roads/indoors.js';
 import {createGrid,fillRegion} from './raster.js';
-import {detectPavement} from './pavement.js';
+import {pavementSteps} from './pavement.js';
 import {doorWalks,garageDrives} from './drives.js';
 import {Outline} from './drives/apron.js';
 import {frontWalks} from '../buildings/frontwalk.js';
@@ -217,12 +217,13 @@ export function* regionSteps(tile,network,frontage,site) {
   const sand=polygonRegion((vectors.sand ?? []).filter(p=>overlaps(p.box,padded)));
   const blocked=fill([all,water,footprints,planned,track,sand.length?subtract(sand,mapped):sand,...spans],createGrid(padded,1,Uint8Array));
   yield;
-  const seen=detectPavement(tile,blocked,fill([mapped],createGrid(padded,1,Uint8Array)),fill([all],createGrid(padded,1,Uint8Array)));
+  const seen=yield* pavementSteps(tile,blocked,fill([mapped],createGrid(padded,1,Uint8Array)),fill([all],createGrid(padded,1,Uint8Array)));
   yield;
   const lots=dropSmall(subtract(clean(fillet(union(mapped,offset(seen,.3)),1.8)),all,water,track,median.whole),2);
   const own=garageDrives(tile,edges,union(all,lots));
   const drives=dropSmall(subtract(intersect(union(...streets.drives,...own),window),
     all,lots,water,offset(footprints,-.15)),2);
+  yield;
   const decks=edges.filter(e=>e.bridge && overlaps(e.box,padded));
   const walks=[],trails=[],ramps=[],boards=[];
   // A mapped crossing is ramped wherever it meets a kerb: one line drawn round a junction crosses several streets, and its corners each.
@@ -248,6 +249,7 @@ export function* regionSteps(tile,network,frontage,site) {
     (kind==='walk'?walks:trails).push(corridor(points,half,{cap:'round'}));
   }
   walks.push(...doorWalks(tile,edges),...frontWalks(tile),median.cuts,polygonRegion(planWalks(tile,network).pavedVerges.map(outer=>({outer}))),polygonRegion(frontageWalks(network.edges,padded)));
+  yield;
   // Courts and play surfaces give way to pavement only; patios and decks to everything.
   const ballast=site.rails?.length?dropSmall(subtract(intersect(site.rails,window),all,lots,drives,water,offset(footprints,-.05)),.5):[];
   const solid=union(all,lots,drives,water,ballast);

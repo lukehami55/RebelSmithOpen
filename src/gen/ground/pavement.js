@@ -11,7 +11,7 @@ import {halves,joinRows,layStalls,settleFacing} from './lots/rows.js';
 import {StallSet} from './lots/stalls.js';
 import {planService} from './lots/service.js';
 import {lotField} from './lots/field.js';
-import {solveRows} from './lots/solve.js';
+import {solveSteps} from './lots/solve.js';
 import {layRows} from './lots/lay.js';
 import {readAisles} from './lots/aisles.js';
 import {squareRing,streetPads} from './lots/pads.js';
@@ -25,6 +25,11 @@ const REACH=46,ZONE=7;
  * Returns a region (rings) or []. Leaves tile.lotRead = {stalls, solid(x,z)} for the lot planner.
  */
 export function detectPavement(tile,blocked,seeds,streets=null) {
+  const steps=pavementSteps(tile,blocked,seeds,streets);
+  for (;;) {const {done,value}=steps.next();if (done) return value;}
+}
+/** The same in pieces (the ground stage yields between them: world/turns.js). */
+export function* pavementSteps(tile,blocked,seeds,streets=null) {
   tile.lotRead={stalls:[],raw:()=>1};
   const evidence=readEvidence(tile),service=planService(tile);
   const sure=clip.union(...service.lanes.map(l=>clip.corridor(l.points,l.half+.2,{cap:'round'})),clip.polygonRegion(service.forecourts));
@@ -56,18 +61,22 @@ export function detectPavement(tile,blocked,seeds,streets=null) {
   const near=grow(where(i=>reached[i] || seeds.data[i]),1),broad=grow(wide,1);
   const zone=createGrid(blocked.bounds,step,Uint8Array);
   for (let i=0;i<size;i++) if ((near[i]<=ZONE || broad[i]<=ZONE+4) && !bars[i]) zone.data[i]=1;
+  yield;
   const raster=contrastRaster(imagery,zone),rawAt=cellAt({...blocked,data:raw}),blockedAt=cellAt(blocked);
   const solid=distanceTo(blocked,1),wall=cellAt(solid);
   // Rows read whole: along mapped aisles (aisles.js), and across the lot from the photograph alone (solve.js).
   const field=lotField(tile),[pw,pn,pe,ps]=tile.padded,inside=(x,z)=>x>pw+2 && x<pe-2 && z>pn+2 && z<ps-2;
   // A lane is a lot's aisle when the map says so, or when it runs inside a mapped lot.
   const inLot=r=>{const a=r.points[(r.points.length-1)>>1],b=r.points[r.points.length>>1],x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;return tile.vectors.parking.some(q=>overlaps(q.box,[x,z,x,z]) && insidePolygon(x,z,q));};
+  yield;
   const along=readAisles(field,tile.vectors.roads.filter(r=>r.cls==='service' && /^(parking_aisle|)$/.test(r.service) && !r.bridge && !r.tunnel && overlaps(r.box,tile.bounds,40)).map(r=>({...r,lot:r.service==='parking_aisle' || inLot(r)})),inside);
+  yield;
   // Where an aisle has given a module its rows, rows read without it beside them are the same stalls read worse.
-  const loose=solveRows(tile,field,tile.bounds).filter(r=>!along.some(a=>{
+  const loose=(yield* solveSteps(tile,field,tile.bounds)).filter(r=>!along.some(a=>{
     const dx=r.x-a.x,dz=r.z-a.z,across=Math.abs(dx*a.nx+dz*a.nz),on=Math.abs(dx*a.ux+dz*a.uz);
     return Math.abs(r.ux*a.ux+r.uz*a.uz)>.97 && across<a.deep+3 && on<(a.count*a.pitch+r.count*r.pitch)/2;
   }));
+  yield;
   const whole=[...along,...loose],solved=layRows(whole,field),held=new Uint8Array(size);
   for (const p of solved) for (let f=-3.4;f<=3.4;f+=.8) for (const r of [-1,0,1]) {
     const k=Math.floor((p.x+p.fx*f+p.ux*r-w)/step),j=Math.floor((p.z+p.fz*f+p.uz*r-n)/step);
@@ -76,6 +85,7 @@ export function detectPavement(tile,blocked,seeds,streets=null) {
   let left=0;
   for (let r=0;r<raster.rows;r++) for (let k=0;k<raster.cols;k++) {const i=r*raster.cols+k;if (held[(r>>1)*cols+(k>>1)]) raster.on[i]=0;else left+=raster.on[i];}
   // What whole rows leave (small lots off a street, curves, scraps) is read piece by piece, if enough is left to hold a row.
+  yield;
   const nodes=left>1600?joinRows(halves(readRows(raster),raster)):[];
   settleFacing(nodes,(x,z)=>blockedAt(x,z)?0:rawAt(x,z));
   const set=new StallSet();
@@ -113,6 +123,7 @@ export function detectPavement(tile,blocked,seeds,streets=null) {
   // A row of a mapped lot ends with the lot.
   rising=rising.filter(p=>{const t=tally.get(p.row);return !t[0] || t[1]>t[0]*.3 && (t[2]<t[0]*.6 || onLot(p.x,p.z) || onLot(p.x-p.fx*1.6,p.z-p.fz*1.6));});
   // ...and only where a car can get to it (lots/reach.js); a row it turns away is not carried on by the planner either.
+  yield;
   const cars=carReach(tile,cellAt({...blocked,data:core})),before=new Set(rising.map(p=>p.row));
   rising=unbroken(cars.rows(rising));
   for (const p of rising) before.delete(p.row);

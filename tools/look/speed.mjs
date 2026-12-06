@@ -20,6 +20,8 @@ const ROUTES={
   iowa:{at:PLACES.iowa,kind:'straight'},
   ply:{at:PLACES.plymouth,kind:'straight'},
   us169:{at:[45.0300,-93.4010],kind:'car',road:true,bearing:0},
+  // On foot (eye 2.2 m, a gentle weave), for frame times at walking speed: --speeds 1.5
+  walk:{at:PLACES.plymouth,kind:'car'},
 };
 const routes=arg('routes','iowa').split(','),speeds=arg('speeds','26,45,58,80,100').split(',').map(Number),cache=arg('cache','cold'),passes=Number(arg('passes','1'));
 const cores=Number(arg('cores','4')),net=arg('net','50/40'),query=arg('query','quality=balanced'),metres=Number(arg('metres','2600'));
@@ -52,7 +54,8 @@ async function fly({browser,system,url},context,dist,route,speed,measured=true) 
   page.on('console',m=>{if (m.type()==='error') {const t=m.text().slice(0,160);errors.set(t,(errors.get(t) ?? 0)+1);}});
   page.on('pageerror',e=>{errors.set(String(e.stack).slice(0,300),1);});
   await survey.reset();
-  await page.goto(`${url}?at=${route.at.join(',')}&qa=1&${query}${dist.extra?'&'+dist.extra:''}`,{waitUntil:'domcontentloaded'});
+  // A build's own query comes first, so `dir@at=lat,lon` moves its start (the game reads the first at=): e.g. the same row of tiles in two frames.
+  await page.goto(`${url}?${dist.extra?dist.extra+'&':''}at=${route.at.join(',')}&qa=1&${query}`,{waitUntil:'domcontentloaded'});
   await confined(system,cores);
   const began=Date.now();
   await page.waitForFunction(()=>window.rebel,null,{timeout:60000});
@@ -118,6 +121,9 @@ async function path({kind,speed,seconds,road,bearing,measured}) {
   world.netLog=list=>netlog.push(...list);
   world.net.postMessage({type:'log'});
   const poll=setInterval(()=>world.net.postMessage({type:'log'}),1000);
+  // The published build (75447c7) has no instrumentation: it flies with empty lists.
+  for (const k of ['cancels','decodes','lags']) world[k]??=[];
+  world.wantedAt??=new Map();
   const c0=world.cancels.length,d0=world.decodes.length,l0=world.lags.length;
   let ground=null,last=performance.now();
   began=performance.now();

@@ -6,7 +6,7 @@
 //   generateRecreation(tile)  {meshes, instances, colliders, meta}, after the ground stage
 import {overlaps} from '../../data/geography.js';
 import {boundsOf,circleRing} from './geometry.js';
-import {readRecreation} from './read.js';
+import {readRecreation,readSteps} from './read.js';
 import {planFurniture,planRecreation} from './plan.js';
 import {ridingMeshes} from './skate.js';
 import {mergePackets} from '../ground/mesh.js';
@@ -19,6 +19,14 @@ const cache=new WeakMap();
 export function recreationPlan(tile) {
   if (!cache.has(tile)) cache.set(tile,planRecreation(readRecreation(tile),tile));
   return cache.get(tile);
+}
+
+/** Reads the plan in pieces, for the ground stage (world/turns.js); recreationPlan then has it. */
+export function* recreationSteps(tile) {
+  if (cache.has(tile)) return;
+  const read=yield* readSteps(tile);
+  yield;
+  cache.set(tile,planRecreation(read,tile));
 }
 
 export function recreationRegions(tile) {
