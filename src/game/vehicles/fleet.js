@@ -581,6 +581,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (d<near+MOVE) add(t.near,car);
       if (d<near-MOVE) add(wheels[car.spec.wheel],car);else if (d<near+MOVE) edge.push(car);
       if (d>bands.mid[0]-MOVE && d<bands.mid[3]+MOVE) add(t.mid,car);
+      if (d>bands.far[3]+MOVE) continue; // past the far end (cells across it): never drawn
       if (!deep) {if (d>bands.low[0]-MOVE && d<bands.low[3]+MOVE) add(t.low,car);if (d>bands.far[0]-MOVE) add(t.far,car);}
       else if (d>bands.low[0]-MOVE) covered.push(car);
       if (d<CONTACT+MOVE && !car.airborne) add(contact,car);
