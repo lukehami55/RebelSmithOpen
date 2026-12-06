@@ -20,6 +20,31 @@ export function createFall(ctx) {
     const memo=new Map(),bare=world.bareGroundAt ?? world.groundAt,at=(i,j)=>{const k=i*65536+j;let v=memo.get(k);if (v===undefined) memo.set(k,v=bare(i,j,base+1)?.y ?? base-.3);return v;};
     return (x,z)=>{const i=Math.floor(x),j=Math.floor(z),a=x-i,c=z-j;return (at(i,j)*(1-a)+at(i+1,j)*a)*(1-c)+(at(i,j+1)*(1-a)+at(i+1,j+1)*a)*c;};
   };
+  /**
+   * Ground heights as they will be once a building's own triangles are gone (a floor laid into a slope, the hill rising over it where it
+   * stood): read with them hidden from the surface index, a few rows a slice, each slice hiding, reading and putting them back before
+   * anything else asks (nothing is uploaded: the index is only read). Outside their reach, groundCache.
+   */
+  function* groundAfterIn(base,packets) {
+    const later=groundCache(base),bare=world.bareGroundAt ?? world.groundAt,own=packets.filter(q=>!q.packet.patch && q.triangles.length);
+    let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+    for (const {packet:{position:p,index:ix},triangles} of own) for (const t of triangles) for (let k=0;k<3;k++) {const v=ix[t*3+k]*3;x0=Math.min(x0,p[v]);x1=Math.max(x1,p[v]);z0=Math.min(z0,p[v+2]);z1=Math.max(z1,p[v+2]);}
+    if (!(x0<=x1)) return later;
+    const i0=Math.floor(x0)-1,i1=Math.ceil(x1)+1,j0=Math.floor(z0)-1,j1=Math.ceil(z1)+1,w=i1-i0+1,h=new Float32Array(w*(j1-j0+1));
+    const saved=own.map(({packet:{index:ix},triangles})=>{const s=new Uint32Array(triangles.length*2);triangles.forEach((t,k)=>{s[k*2]=ix[t*3+1];s[k*2+1]=ix[t*3+2];});return s;});
+    const hide=on=>own.forEach(({packet:{index:ix},triangles},n)=>{const s=saved[n];triangles.forEach((t,k)=>{ix[t*3+1]=on?ix[t*3]:s[k*2];ix[t*3+2]=on?ix[t*3]:s[k*2+1];});});
+    for (let j=j0;j<=j1;) {
+      hide(true);
+      try {for (const end=j+Math.max(1,Math.floor(1500/w));j<=j1 && j<end;j++) for (let i=i0;i<=i1;i++) h[(j-j0)*w+i-i0]=bare(i,j,base+1)?.y ?? base-.3;} finally {hide(false);}
+      yield;
+    }
+    return (x,z)=>{
+      const i=Math.floor(x),j=Math.floor(z);
+      if (i<i0 || i>=i1 || j<j0 || j>=j1) return later(x,z);
+      const a=x-i,c=z-j,o=(j-j0)*w+i-i0;
+      return (h[o]*(1-a)+h[o+1]*a)*(1-c)+(h[o+w]*(1-a)+h[o+w+1]*a)*c;
+    };
+  }
   /** The floor a piece falling at (x,z) from y lands on, inside what still stands; -Infinity outside. */
   const restAt=(b,x,z,y)=>b.S && !b.gone?restOn(b.S,x,z,y-.25):-Infinity;
   const others=b=>(b.tile.meta?.buildings?.structures ?? []).filter(s=>s.id!==b.id && s.box[0]<b.box[3]+3 && s.box[3]>b.box[0]-3 && s.box[2]<b.box[5]+3 && s.box[5]>b.box[2]-3).map(s=>s.ring);
@@ -152,15 +177,19 @@ export function createFall(ctx) {
     const kept=shells.strip(tile,b.id),rooms=kept.filter(p=>p.material==='ruin');
     pieces.push(...kept.filter(p=>p.material!=='ruin'));
     // How it lies: bulk of what it was made of, deepest in the middle, then piece by piece.
-    const span=Math.sqrt(b.area),ground=groundCache(b.base),volume=b.area*b.floors*(bulkOf[b.material] ?? .28)*(b.height/b.floors>4?1.3:1)*Math.min(1,left+.2),pile=clamp(volume/b.area*1.15,.28,5.5),inner=Math.max(1.2,span*.36),salt=random()*100;
+    // Where it lies is the ground left when it has gone, not its own floor.
+    const ground=yield* groundAfterIn(b.base,own.packets);
+    const span=Math.sqrt(b.area),volume=b.area*b.floors*(bulkOf[b.material] ?? .28)*(b.height/b.floors>4?1.3:1)*Math.min(1,left+.2),pile=clamp(volume/b.area*1.15,.28,5.5),inner=Math.max(1.2,span*.36),salt=random()*100;
     const noise=(px,pz)=>{const s=Math.sin(Math.floor(px*.7)*127.1+Math.floor(pz*.7)*311.7+salt)*43758.5453;return s-Math.floor(s);};
     const lay=(px,pz)=>{const g=ringGap(b.ring,px,pz);let d=0;if (g===0) {let e=Infinity;for (let i=0,j=b.ring.length-1;i<b.ring.length;j=i++) {const p=b.ring[j],q=b.ring[i],ux=q[0]-p[0],uz=q[1]-p[1],l=ux*ux+uz*uz || 1,t=clamp(((px-p[0])*ux+(pz-p[1])*uz)/l,0,1);e=Math.min(e,Math.hypot(px-p[0]-ux*t,pz-p[1]-uz*t));}d=.42+.58*clamp(e/inner,0,1);} else d=.42*clamp(1-g/(1.2+pile*.9),0,1);return d*pile*.62*(.72+.5*noise(px,pz));};
     const skin=2*(b.box[3]-b.box[0]+b.box[5]-b.box[2])*b.height+b.area*1.2,most=Math.round((b.height>13?400:wood?300:380)*Math.min(1.3,detail)*fine),cell=clamp(Math.sqrt(skin/most),.9,3.4);
-    const clusters=[...yield* panelsIn(byMaterial(pieces),{cell,seed:Math.round(salt*10),limit:16000}),...yield* panelsIn(byMaterial(rooms),{cell:Math.max(1.3,cell),seed:5,limit:3000})];
+    // What stood inside the ground (a wall cut into a slope) stays there, out of sight: it does not lie down in the hill to show through it.
+    const sunk=c=>c.tris.every(([,t])=>t.every(v=>v[1]<ground(v[0],v[2])-.3));
+    const clusters=[...yield* panelsIn(byMaterial(pieces),{cell,seed:Math.round(salt*10),limit:16000}),...yield* panelsIn(byMaterial(rooms),{cell:Math.max(1.3,cell),seed:5,limit:3000})].filter(c=>!sunk(c));
     const tall=b.height>13,hitY=clamp(y,b.base+1,b.roof),last=tall?Math.sqrt(2*Math.max(2,hitY-b.base)/5.4)+.6:1.1+span*.03;
     const handle=yield* wreck.addIn(clusters,{materialFor,ruin,ground,random,parent:groupOf(tile.key),core:BACKS[b.material] ?? BACKS.concrete,stuff:b.material,tones:tones(b),
       extra:Math.round(clamp(b.area*Math.min(3,b.floors)*(wood?1.2:1.8)*Math.min(1,left+.2),60,tall?700:wood?460:620)*Math.min(1.25,detail)*fine),
-      where(k) {let px=b.x,pz=b.z;for (let n=0;n<12;n++) {px=b.box[0]+k()*(b.box[3]-b.box[0]);pz=b.box[2]+k()*(b.box[5]-b.box[2]);if (inRing(b.ring,px,pz)) break;}return [b.x+(px-b.x)*.8,b.base+.3+Math.pow(k(),.8)*b.height*.6,b.z+(pz-b.z)*.8];},
+      where(k) {let px=b.x,pz=b.z;for (let n=0;n<12;n++) {px=b.box[0]+k()*(b.box[3]-b.box[0]);pz=b.box[2]+k()*(b.box[5]-b.box[2]);if (inRing(b.ring,px,pz)) break;}const x=b.x+(px-b.x)*.8,z=b.z+(pz-b.z)*.8;return [x,Math.max(b.base+.3+Math.pow(k(),.8)*b.height*.6,ground(x,z)+.3),z];},
       move(c,k) {
         const [px,py,pz]=c.c,ox=px-b.x,oz=pz-b.z,h01=clamp((py-b.base)/b.height,0,1.4),dx=px-x,dy=py-y,dz=pz-z,d=Math.hypot(dx,dy,dz) || 1,near=weapon==='car' || weapon==='fire'?0:clamp(1-d/(span*.45+4),0,1),n=c.face?.n,wall=n && Math.abs(n[1])<.5;
         let tx=px,tz=pz;
