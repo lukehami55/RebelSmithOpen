@@ -253,6 +253,23 @@ export class Horizon {
     if (trees?.length) this.trees?.addTile(data.key,trees);
     this.root.add(group);
     this.dirty=true;
+    // Linked as it comes (render/prepare.js), not at its first draw.
+    this.onInstall?.(group);
+  }
+  /** Hidden stand-ins for every look a patch can carry, drawn as the patches draw them (4-wide normals and colours), so that
+   *  their programs are linked with the place, before play, and never first met in flight. */
+  standIns() {
+    const g=new THREE.BufferGeometry(),set=(name,size,T=Float32Array,n=false)=>g.setAttribute(name,new THREE.BufferAttribute(new T(3*size),size,n));
+    set('position',3);set('normal',4,Int8Array,true);set('color',4,Uint8Array,true);set('shade',3);set('aTone',4);
+    g.setIndex([0,1,2]);g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),0);
+    const group=new THREE.Group();
+    group.name='far looks';group.visible=false;
+    for (const level of [0,1]) for (const m of [...Object.values(this.shared[level]),this.terrain(level,this.none,[0,0,1,1])]) {
+      const mesh=new THREE.Mesh(g,m);
+      Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false});
+      group.add(mesh);
+    }
+    return group;
   }
   drop(key) {
     const p=this.patches.get(key);

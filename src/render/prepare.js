@@ -1,14 +1,17 @@
 // What a tile brings is linked when the tile arrives (out of sight, seconds before it is shown), not when it is first drawn: a
 // program built at its first draw stopped the picture for half a second to two (a bridge's steel, a rail bed, a deck).
-// The links run on the driver's threads (KHR_parallel_shader_compile); nothing here waits for one.
+// The links run on the driver's threads (KHR_parallel_shader_compile); nothing here waits for one. A caster's shadow pass is
+// linked with it, as three's shadow map will draw it; and a program's first question (its uniforms), which waits for every frame
+// the card still has to draw, is asked at the start of a frame once a fence says the card has caught up (then it costs nothing).
+import * as THREE from 'three';
 
-import {readLater} from './later.js';
-
-const done=new Set(),queue=[],met=new WeakMap();
+const done=new Set(),shaded=new Set(),queue=[],met=new WeakMap(),unread=[];
 // Met again when what decides its program changes (a pool's colours or geometry often come after the pool).
 const same=o=>{const w=met.get(o);return w && w[0]===o.material && w[1]===o.geometry && w[2]===o.instanceColor;},meet=o=>met.set(o,[o.material,o.geometry,o.instanceColor]);
-let link=null,looked=0;
-const stats={queued:0,compiled:0,skipped:0,ms:0};
+let link=null,looked=0,fence=null,target=null;
+const stats={queued:0,compiled:0,skipped:0,shadows:0,asked:0,ms:0,askMs:0};
+// (perf audit) ?read=0: first questions asked in the frame that first draws, as before; ?shade=0: shadow passes not linked here.
+const flag=k=>typeof location==='undefined' || new URLSearchParams(location.search).get(k)!=='0',READ=flag('read'),SHADE=flag('shade');
 
 /** What decides a program besides the material's own key: how the object draws (instancing, colours, skinning, its attributes). */
 function signature(o,m) {
@@ -16,35 +19,89 @@ function signature(o,m) {
   return [m.type,m.customProgramCacheKey?.(),JSON.stringify(m.defines ?? {}),m.side,m.transparent,m.vertexColors,m.alphaTest>0,m.alphaToCoverage,m.forceSinglePass,m.flatShading,Boolean(m.map),Boolean(m.normalMap),
     o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.isBatchedMesh,Boolean(o.morphTargetInfluences),o.receiveShadow,a].join('|');
 }
+
+// --- shadow passes: three's WebGLShadowMap getDepthMaterial (PCF), the same state on the same kind of material ------------------
+const SIDE={[THREE.FrontSide]:THREE.BackSide,[THREE.BackSide]:THREE.FrontSide,[THREE.DoubleSide]:THREE.DoubleSide},plain=new THREE.MeshDepthMaterial();
+const unique=m=>m.displacementMap && m.displacementScale!==0 || m.alphaMap && m.alphaTest>0 || m.map && m.alphaTest>0 || m.alphaToCoverage===true;
+const FIELDS=['side','alphaMap','alphaTest','map','displacementMap','displacementScale','displacementBias'];
+const variants=new Map(); // material -> its own depth material, kept (disposed, its program could go before anything else used it)
+function shadeKey(o,m) {
+  const d=o.customDepthMaterial;
+  return [d?d.uuid+'|'+(d.customProgramCacheKey?.() ?? ''):unique(m)?'own':'plain',m.shadowSide ?? SIDE[m.side],m.alphaToCoverage?.5>0:m.alphaTest>0,Boolean(m.map) && (m.alphaTest>0 || m.alphaToCoverage),Boolean(m.alphaMap),
+    Boolean(m.displacementMap),o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.isBatchedMesh,Boolean(o.morphTargetInfluences)].join('|');
+}
+function shadeAll(list) {
+  const {view,scene,camera}=link,r=view.renderer,was=r.getRenderTarget(),fog=scene.fog;
+  target??=new THREE.WebGLRenderTarget(1,1);
+  r.setRenderTarget(target);scene.fog=null;
+  try {
+    for (const [o,m] of list) {
+      const d=o.customDepthMaterial ?? (unique(m)?variants.get(m) ?? variants.set(m,new THREE.MeshDepthMaterial()).get(m):plain);
+      const keep=FIELDS.map(k=>d[k]);
+      Object.assign(d,{side:m.shadowSide ?? SIDE[m.side],alphaMap:m.alphaMap,alphaTest:m.alphaToCoverage?.5:m.alphaTest,map:m.map,displacementMap:m.displacementMap,
+        displacementScale:m.displacementScale,displacementBias:m.displacementBias});
+      // A copy, not Object.create(o): a scene object made a prototype gets an engine shape of its own and slows every walk of the scene.
+      const copy=Object.assign(Object.create(Object.getPrototypeOf(o)),o,{material:d});
+      try {r.compile({traverse(f) {f(copy);},traverseVisible() {}},camera,scene);} finally {FIELDS.forEach((k,i)=>{d[k]=keep[i];});}
+      stats.shadows++;
+    }
+  } finally {r.setRenderTarget(was);scene.fog=fog;}
+}
+
+// --- first questions ---------------------------------------------------------------------------------------------------------
+// The fence is set after the frame's last drawing (the scene's onAfterRender) and looked at before the next frame's first.
+function ask() {
+  if (!unread.length || !fence) return;
+  const gl=link.view.renderer.getContext(),idle=gl.getSyncParameter(fence,gl.SYNC_STATUS)===gl.SIGNALED;
+  gl.deleteSync(fence);fence=null;
+  if (!idle) return;
+  const t0=performance.now(),left=[];
+  for (const p of unread.splice(0)) if (!p.program) continue; else if (p.isReady()) {p.getUniforms();p.getAttributes();stats.asked++;} else left.push(p);
+  unread.push(...left);
+  stats.askMs+=performance.now()-t0;
+}
+
 /** Once the world is shown: view (createView's), its scene and camera. */
-export function prepareWith(view,scene,camera) {link={view,scene,camera};}
-/** Objects about to be drawn for the first time (a tile's meshes as it is installed). */
+export function prepareWith(view,scene,camera) {
+  if (link?.scene===scene) {link.camera=camera;return;}
+  link={view,scene,camera};
+  const gl=view.renderer.getContext(),after=scene.onAfterRender;
+  scene.onAfterRender=function(...a) {
+    after.apply(this,a);
+    if (!unread.length) return;
+    if (fence) gl.deleteSync(fence);
+    fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();
+  };
+}
+/** Objects about to be drawn for the first time (a tile's meshes as it is installed; a group's are looked through). */
 export function prepare(objects,fresh=true) {
-  for (const o of objects) if ((!fresh || !same(o)) && (o.isMesh || o.isPoints || o.isLine) && o.geometry?.attributes?.position) {meet(o);queue.push(o);stats.queued++;}
+  for (const root of objects) root.traverse?.(o=>{
+    if ((!fresh || !same(o)) && (o.isMesh || o.isPoints || o.isLine) && o.geometry?.attributes?.position) {meet(o);queue.push(o);stats.queued++;}
+  });
 }
 /** Each frame: a couple of milliseconds of script at most; the program is linked with the frame's own target bound. */
 export function prepareTick(now=performance.now()) {
   if (!link) return;
+  ask();
   // Anything else made since (a boat's hull, a new kind's pool) is often made before it is shown: looked for once a second.
-  if (now-looked>1000) {looked=now;const t=performance.now(),found=[];link.scene.traverse(o=>{if (!same(o)) {found.push(o);meet(o);}});prepare(found,false);stats.ms+=performance.now()-t;}
+  if (now-looked>1000) {looked=now;const t=performance.now(),found=[];link.scene.traverse(o=>{if (!same(o) && (o.isMesh || o.isPoints || o.isLine)) {found.push(o);meet(o);}});queue.push(...found);stats.ms+=performance.now()-t;}
   if (!queue.length) return;
-  const t0=performance.now(),list=[];
+  const t0=performance.now(),list=[],casts=[];
   while (queue.length && performance.now()-t0<1.5) {
     const o=queue.pop();
-    if (!o.parent) continue;
+    if (!o.parent || !o.geometry?.attributes?.position) continue;
     for (const m of [o.material].flat()) {
       if (!m) continue;
       const key=signature(o,m);
-      if (done.has(key)) {stats.skipped++;continue;}
-      done.add(key);list.push(o);stats.compiled++;
+      if (done.has(key)) stats.skipped++;
+      else {done.add(key);list.push(o);stats.compiled++;}
+      if (SHADE && o.castShadow && m.visible!==false) {const k=shadeKey(o,m);if (!shaded.has(k)) {shaded.add(k);casts.push([o,m]);}}
     }
   }
-  if (list.length) {
-    const programs=link.view.renderer.info.programs,n=programs.length;
-    link.view.compileOnly({traverse(f) {list.forEach(f);},traverseVisible() {}},link.camera,link.scene);
-    // Their first question is asked when the card has caught up (later.js), not in the frame that first draws them.
-    if (programs.length>n) readLater(programs.slice(n));
-  }
+  const programs=link.view.renderer.info.programs,n=programs.length;
+  if (list.length) link.view.compileOnly({traverse(f) {list.forEach(f);},traverseVisible() {}},link.camera,link.scene);
+  if (casts.length) shadeAll(casts);
+  if (READ && programs.length>n) unread.push(...programs.slice(n));
   stats.ms+=performance.now()-t0;
 }
-export const prepareState=()=>({...stats,waiting:queue.length,kinds:done.size});
+export const prepareState=()=>({...stats,waiting:queue.length,kinds:done.size,shadeKinds:shaded.size,unread:unread.length});
