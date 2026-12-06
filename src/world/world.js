@@ -5,6 +5,7 @@ import {coverTexture} from '../render/textures.js';
 import {sampleSurface} from './surface-index.js';
 import {createWaterQuery} from './water-query.js';
 import {NearDetail} from './near.js';
+import {Stages,STAGED} from './stages.js';
 import {Reveal,SOON} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
 import {blockOf,chooseWorker,etaTo,gapTo,nextSheet,restAfter,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
@@ -96,6 +97,7 @@ export class World {
     this.queue=[];
     this.castersDirty=false;
     this.near=new NearDetail(this);
+    this.stages=new Stages(this);
     this.quick=false; // nobody is looking: tiles are put in as fast as they come
     this.reveal=new Reveal(this);
     this.water=createWaterQuery(this);
@@ -121,6 +123,7 @@ export class World {
     this.net.postMessage({type:'open',origin});
     this.homes.clear();
     this.shelf.clear();
+    this.stages.reset();
     this.anchors=[];
     this.summoned=null;
     this.scouted.clear();
@@ -156,6 +159,7 @@ export class World {
     if (performance.now()-this.planned>PLAN) this.plan(ahead,player);
     for (const tile of this.tiles.values()) if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
     this.near.update(x,z,this.eye ?? {x,y:0,z});
+    this.stages.update(this.eye ?? {x,y:0,z});
     // Install at most one tile per frame, the one wanted soonest, and tell of it in the next.
     const idle=!this.fresh && !this.queue.length;
     if (this.rushing(x,z)) this.rush(ahead);
@@ -213,7 +217,7 @@ export class World {
       loads[worker]++;
       this.homes.set(blockOf(next.tx,next.tz),worker);
       this.pending.set(next.key,{...next,worker,at:now,stage:'sent'});
-      this.workers[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,way:next.way,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now)});
+      this.workers[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,way:next.way,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now),stages:STAGED?2:0});
     }
     this.scout(player,now);
     // Letting go costs a little too: one tile a frame, unless they pile up.
@@ -299,6 +303,7 @@ export class World {
     if (data.work?.decodes.length && this.decodes.length<40000) for (const d of data.work.decodes) this.decodes.push([data.work.worker,...d]);
     if (data.work && this.lags.length<20000) this.lags.push([data.work.worker,data.work.at,data.work.lag,data.type]);
     if (data.epoch!==this.epoch) return;
+    if (this.stages.receive(data)) return;
     if (data.type==='horizon') {this.onHorizon?.(data);return;}
     if (data.type==='scouted') {this.scouting--;return;}
     if (data.type==='sheeted') {this.sheeting--;return;}
@@ -335,6 +340,7 @@ export class World {
     tile.fading=this.near.entries(tile);
     for (const id of this.destroyed) this.raze(tile,id);
     this.tiles.set(data.key,tile);
+    this.stages.installed(tile,job);
     this.spillOver(tile,true);
     this.root.add(group);
     lap.push(performance.now());
@@ -343,7 +349,7 @@ export class World {
     tile.trace={...data.trace,wanted:Math.round(performance.timeOrigin+(this.wantedAt.get(data.key) ?? job.at)),asked:Math.round(performance.timeOrigin+job.at),standing:Math.round(performance.timeOrigin+began),here:[]};
     this.wantedAt.delete(data.key);
     this.fresh=tile;
-    if (this.quick || !this.focus || gapTo(this.focus[0],this.focus[1],tile.tx,tile.tz)<SOON) this.reveal.show(tile);
+    if (!tile.waiting && (this.quick || !this.focus || gapTo(this.focus[0],this.focus[1],tile.tx,tile.tz)<SOON)) this.reveal.show(tile);
     // Where this tile's time went: in the worker (epoch ms) and here (ms: meshes, lanes, listeners).
     tile.trace.here.push(...lap.map((t,i)=>+(t-(i?lap[i-1]:began)).toFixed(1)));
   }
@@ -387,7 +393,8 @@ export class World {
     this.instancer?.remove(key);
     this.unmergeLanes(tile);
     // Ground just left is often wanted again: it is kept as it was made for a while.
-    if (tile.epoch===this.epoch && !tile.degraded.length) {
+    this.stages.dropped(tile);
+    if (tile.epoch===this.epoch && !tile.degraded.length && this.stages.shelvable(tile)) {
       this.shelf.put(key,tile.tx,tile.tz,tile.made,weightOf(tile.made));
     }
     for (const f of this.listeners) f('remove',tile);

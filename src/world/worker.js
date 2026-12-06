@@ -121,7 +121,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
       map:{water:tile.vectors.water.map(w=>w.outer),buildings:tile.vectors.buildings.map(b=>b.outer)},
       controls:[...tile.controls.values()].filter(c=>inside(c.node,tile.bounds)).map(({node,type,top})=>({x:node.x,z:node.z,key:node.key,type,top}))};
     if (stages===2) {
-      held.delete(key);held.set(key,{tile,epoch});
+      held.delete(key);held.set(key,{tile,epoch,rest:{trim:true,lanes:true}});
       while (held.size>HOLD) held.delete(held.keys().next().value);
       message.staged=true;
     }
@@ -133,20 +133,24 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     if (jobs.get(key)===controller) jobs.delete(key);
   }
 }
-/** Stage 3 of a tile built in stages: its close detail (building trim) and its lanes, from what stage 2 left. */
-function detail({key,epoch}) {
+/** Stage 3 of a tile built in stages, from what stage 2 left: its close detail (part 'trim') or its lanes (part 'lanes'). */
+function detail({key,epoch,part}) {
   const h=held.get(key);
-  if (!h || h.epoch!==epoch) {postMessage({type:'detail',epoch,key,missing:true,work:work()});return;}
-  held.delete(key);
-  const {tile}=h,t0=performance.now(),timing={};
-  tile.stage=3;
-  const meshes=generateBuildings(tile).meshes;
-  timing.buildings=Math.round(performance.now()-t0);
-  const {lanes,links}=laneSet(tile);
-  timing.lanes=Math.round(performance.now()-t0)-timing.buildings;
-  foldNear(meshes);
-  timing.all=Math.round(performance.now()-t0);
-  postMessage({type:'detail',epoch,key,meshes,meta:{lanes,links},timing,work:work()},transferables([meshes]));
+  if (!h || h.epoch!==epoch || !h.rest[part]) {postMessage({type:'detail',epoch,key,part,missing:true,work:work()});return;}
+  h.rest[part]=false;
+  if (!h.rest.trim && !h.rest.lanes) held.delete(key);
+  const {tile}=h,t0=performance.now();
+  let meshes=[],meta=null;
+  if (part==='trim') {
+    tile.stage=3;
+    meshes=generateBuildings(tile).meshes;
+    tile.stage=2;
+    foldNear(meshes);
+  } else {
+    const {lanes,links}=laneSet(tile);
+    meta={lanes,links};
+  }
+  postMessage({type:'detail',epoch,key,part,meshes,meta,timing:{all:Math.round(performance.now()-t0)},work:work()},transferables([meshes]));
 }
 async function horizon(job) {
   const controller=new AbortController(),id=`horizon ${job.key}`;

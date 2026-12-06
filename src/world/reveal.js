@@ -26,7 +26,8 @@ export class Reveal {
     }
     let next=null,least=Infinity;
     for (const tile of this.world.tiles.values()) {
-      if (tile.shown) continue;
+      // A tile built in stages may wait for its close detail (stages.js).
+      if (tile.shown || tile.waiting) continue;
       const gap=gapTo(x,z,tile.tx,tile.tz);
       if (gap<SOON || this.world.quick || tile.sent1 && gap<this.world.radius+SHOW) {this.show(tile);return;}
       if (!tile.sent1 && gap<this.world.radius+SHOW+AHEAD && gap<least) {least=gap;next=tile;}
