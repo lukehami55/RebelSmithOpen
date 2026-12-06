@@ -17,7 +17,7 @@ export class Stages {
     this.forced=0;
     this.made=0;
     this.last=null;
-    this.log=[]; // for the tools: [key, part, asked at, came at, gap when asked (m), gap when it came (m), worker ms, refilled, closing speed m/s]
+    this.log=[]; // for the tools: [key, part, asked at, came at, gap when asked (m), gap when it came (m), worker ms, refilled, closing speed m/s, held back until it came]
   }
   /** A tile message came: a staged one waits for its rest. */
   installed(tile,job) {
@@ -90,7 +90,8 @@ export class Stages {
     // Whole now: kept on the shelf and put back as a whole tile.
     if (!tile.rest.trim && !tile.rest.lanes) {tile.rest=null;tile.made.staged=false;}
     // tile.packets and tile.meta are the message's own: the shelf keeps the tile whole from now on.
-    if (part==='trim' && tile.waiting) this.show(tile);
+    const held=Boolean(part==='trim' && tile.waiting);
+    if (held) this.show(tile);
     if (meshes.length) {
       tile.packets.push(...meshes);
       for (const packet of meshes) {
@@ -109,7 +110,7 @@ export class Stages {
     }
     if (asked && w.eye) {
       const e=w.eye,flat=gapTo(e.x,e.z,tile.tx,tile.tz),[lo,hi]=tile.heights,gap=Math.hypot(flat,Math.max(0,lo-e.y,e.y-hi));
-      if (this.log.length<20000) this.log.push([key,part,Math.round(asked.at),Math.round(performance.now()),Math.round(asked.gap),Math.round(gap),timing?.all ?? null,refill,Math.round(asked.speed)]);
+      if (this.log.length<20000) this.log.push([key,part,Math.round(asked.at),Math.round(performance.now()),Math.round(asked.gap),Math.round(gap),timing?.all ?? null,refill,Math.round(asked.speed),held]);
     }
   }
   show(tile) {
