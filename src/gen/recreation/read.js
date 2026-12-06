@@ -57,7 +57,18 @@ export function settleOpen(pitches) {
 }
 
 export function readRecreation(tile) {
-  const v=tile.vectors,near=p=>overlaps(p.box,tile.padded),mapped=wholeParts(tile,v.pitches),found=findCourts(tile,mapped),seen=[...mapped,...found,...findRinks(tile,[...mapped,...found])],every=[...seen,...findDiamonds(tile,seen)],roofs=(v.built ?? v.nearBuildings).filter(b=>b.outer && b.solid!==false && (b.minHeight ?? 0)<2),
+  const steps=readSteps(tile);
+  for (;;) {const {done,value}=steps.next();if (done) return value;}
+}
+/** The same in pieces: the ground stage yields between them (world/turns.js). */
+export function* readSteps(tile) {
+  const v=tile.vectors,near=p=>overlaps(p.box,tile.padded),mapped=wholeParts(tile,v.pitches),found=findCourts(tile,mapped);
+  yield;
+  const seen=[...mapped,...found,...findRinks(tile,[...mapped,...found])];
+  yield;
+  const every=[...seen,...findDiamonds(tile,seen)];
+  yield;
+  const roofs=(v.built ?? v.nearBuildings).filter(b=>b.outer && b.solid!==false && (b.minHeight ?? 0)<2),
     // A pitch with a hall about its size over its middle is indoors or on the roof: nothing of it is at ground. (A stadium's bowl is far larger.)
     indoor=p=>{const [cx,cz]=centroid(p.outer),a=areaOf(p);return roofs.some(b=>{if (!(cx>b.box[0] && cx<b.box[2] && cz>b.box[1] && cz<b.box[3])) return false;const A=areaOf({outer:b.outer,holes:[]});return A>a*.6 && A<a*3 && insideShape(cx,cz,{outer:b.outer,holes:[]});});},
     pitches=every.filter(p=>near(p) && !indoor(p)),out={pads:[],diamonds:[],fields:[],tracks:[],playgrounds:[],pools:[],golf:null,rinks:[],skates:[],minor:[],dogParks:[],splash:[]};
@@ -80,6 +91,7 @@ export function readRecreation(tile) {
   for (const p of rest) if (p.kind!=='track') for (const f of readFields(tile,p)) {out.fields.push(f);fieldIds.add(String(p.id));}
   const known=new Set(Object.keys(FIELD));
   for (const p of rest) if (p.kind!=='track' && !fieldIds.has(String(p.id))) {const tags=sportsOf(p.sport);if (tags.length && !tags.some(t=>known.has(t))) out.minor.push({pitch:p,tags});}
+  yield;
   const diamonds=out.diamonds.map(({pitch})=>rectFrame(pitch.outer));
   // Painted fields outrank ones told by their goals, so where there are goals the paint is looked for as far as they could matter.
   const pairs=goalPairs(tile),painted=findFields(tile,pairs.length?140:undefined);

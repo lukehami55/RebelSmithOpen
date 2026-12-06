@@ -38,7 +38,7 @@ import {paintAirfield} from '../rural/paint-air.js';
 import {pavementAge} from './age.js';
 import {packCover} from '../horizon.js';
 import {fitKerbs,kerbKept,kerbStalls,paintKerbs} from '../streets/kerbs.js';
-import {recreationPads,recreationRegions} from '../recreation/index.js';
+import {recreationPads,recreationRegions,recreationSteps} from '../recreation/index.js';
 import {offTurf} from '../ranges/read.js';
 import {surfaceAttributes} from '../recreation/assemble.js';
 import {yardPads,yardRegions} from '../yards/index.js';
@@ -82,7 +82,10 @@ export function* groundSteps(tile) {
   const spans=tile.deckRegions=deckRegions(structures,padded,medianDecks(tile.medians,(edge,end)=>{const j=joints.get(edge)?.[end];return 1.4+(j?Math.abs(j.k)*reachOf(edge)*1.3:0);}),joints);
   // Retaining walls where two roads side by side differ more than a bank can take (roads/retaining.js).
   const walls=tile.walls=planWalls(tile,network);
-  const site={recreation:[...recreationRegions(tile),...(tile.kitRegions ?? []),...wallStrips(walls),...(rails?.beds ?? [])],yards:yardRegions(tile),rails:rails?.region};
+  yield* recreationSteps(tile);
+  const recreation=recreationRegions(tile);
+  yield;
+  const site={recreation:[...recreation,...(tile.kitRegions ?? []),...wallStrips(walls),...(rails?.beds ?? [])],yards:yardRegions(tile),rails:rails?.region};
   yield;
   const regions=yield* regionSteps(tile,network,tile.buildingPlan?.frontage ?? null,site);
   const controls=tile.earlyControls ?? planControls(network,vectors,tile.origin);

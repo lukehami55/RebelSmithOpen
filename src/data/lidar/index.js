@@ -16,6 +16,7 @@ import {canopyModel,cellFor,measureCrowns,segmentCrowns,treePoints} from './cano
 import {measureRoof} from './roofs.js';
 import {uprightProfile} from './profile.js';
 import {decoded} from '../decode-log.js';
+import {breathe} from '../../world/turns.js';
 
 /** Crowns whose centre lies in the tile are kept; this margin lets edge crowns be seen whole. */
 const CANOPY_PAD=10;
@@ -85,9 +86,7 @@ export class LidarSource {
     const decoded=await this.fetchNodes(project,plan.chosen,await decoding,signal,stats,maxBytes,geo);
     stats.ms.nodes=since(t);
     if (!decoded.length) return null;
-    t=performance.now();
-    const result=this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright);
-    stats.ms.interpret=since(t);
+    const result=await this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright);
     stats.ms.total=since(began);
     return result;
   }
@@ -166,7 +165,15 @@ export class LidarSource {
     }
   }
 
-  interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright=[]) {
+  /** In pieces: between them the worker hears its messages and a tile wanted sooner may take its turn (stats.ms.interpret counts work only). */
+  async interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright=[]) {
+    let t=performance.now(),spent=0;
+    const rest=async()=>{spent+=performance.now()-t;await breathe();t=performance.now();};
+    const result=await this.read(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright,rest);
+    stats.ms.interpret=Math.round(spent+performance.now()-t);
+    return result;
+  }
+  async read(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright,rest) {
     const roofBox=grow(bounds,ROOF_PAD),canopyBox=grow(bounds,CANOPY_PAD);
     const points=gatherPoints(decoded,frame,roofBox);
     if (points.n<60) return null;
@@ -180,6 +187,7 @@ export class LidarSource {
       const at=footprints.at(points.x[i],points.z[i]);
       if (at>=0) members[at].push(i);
     }
+    await rest();
     const roofs={},tops=new Float64Array(buildings.length).fill(NaN),absent=[];
     buildings.forEach((building,k)=>{
       const [w,n,e,s]=building.box,cx=(w+e)/2,cz=(n+s)/2;
@@ -191,6 +199,7 @@ export class LidarSource {
       }
     });
 
+    await rest();
     let inside=0;
     for (let i=0;i<points.n;i++) inside+=Number(points.x[i]>=bounds[0] && points.x[i]<bounds[2] && points.z[i]>=bounds[1] && points.z[i]<bounds[3]);
     const density=inside/((bounds[2]-bounds[0])*(bounds[3]-bounds[1])),cell=cellFor(density);
@@ -203,6 +212,7 @@ export class LidarSource {
     Object.assign(stats,{points:points.n,density:+density.toFixed(2),cell,classes:profile.histogram,
       trusted:{vegetation:profile.vegetation,buildings:profile.buildings},absentBuildings:absent,
       datum:{mode:datum.mode,unit:datum.unit,offset:datum.offset,mad:datum.mad,groundClassified:datum.classified}});
+    await rest();
     // Tall structures asked about by place: {[id]: profile}. See profile.js.
     const towers={};
     for (const u of upright) {

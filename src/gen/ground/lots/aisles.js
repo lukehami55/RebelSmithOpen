@@ -191,6 +191,18 @@ function inferred(grid,nu,nv,run,s0,s1,side,V0,trim=0) {
     seen:new Array(k1-k0+1).fill(.04),module:{},double:false,slope:0,inferred:true};
 }
 
+// The comb's wave at each bin depends only on where the bins start and the pitch (a slant and its mirror share both): worked out once.
+const waves=new Map();
+function waveOf(t0,pitch,nb) {
+  const key=`${t0}|${pitch}`;
+  let wave=waves.get(key);
+  if (!wave || wave.cos.length<nb) {
+    const n=Math.max(nb,wave?.cos.length*2 || 256),cos=new Float64Array(n),sin=new Float64Array(n);
+    for (let q=0;q<n;q++) {const angle=2*Math.PI*(t0+(q+.5)*BIN)/pitch;cos[q]=Math.cos(angle);sin[q]=Math.sin(angle);}
+    waves.set(key,wave={cos,sin});
+  }
+  return wave;
+}
 /** Strongest comb over v in [a,b]: {a, pitch, shear, phase}. Samples are binned along t=u-shear*(v-vc). */
 function comb(grid,nu,nv,u0,a,b,V0,shears) {
   const j0=Math.max(0,Math.round((a-V0)/STEP)),j1=Math.min(nv-1,Math.round((b-V0)/STEP)),vc=(a+b)/2,span=nu*STEP+Math.abs(b-a)+2,nb=Math.ceil(span/BIN);
@@ -213,9 +225,9 @@ function comb(grid,nu,nv,u0,a,b,V0,shears) {
     if (n<60) continue;
     const stretch=Math.hypot(1,shear);
     for (const w of WIDTHS) {
-      const pitch=w*stretch;
+      const pitch=w*stretch,{cos,sin}=waveOf(t0,pitch,nb);
       let re=0,im=0;
-      for (let q=0;q<nb;q++) if (count[q]) {const angle=2*Math.PI*(t0+(q+.5)*BIN)/pitch;re+=sum[q]*Math.cos(angle);im+=sum[q]*Math.sin(angle);}
+      for (let q=0;q<nb;q++) if (count[q]) {re+=sum[q]*cos[q];im+=sum[q]*sin[q];}
       // A slant must earn its place: square stalls are the usual answer.
       const amp=Math.hypot(re,im)/n*(shear?.93:1);
       if (!best || amp>best.a) best={a:amp,pitch,shear,phase:Math.atan2(im,re),vc,u0};
