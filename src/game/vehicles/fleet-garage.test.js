@@ -19,7 +19,16 @@ function drawn(eye,look) {
   for (const c of cars) c.hidden=false;
   const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
   camera.position.set(...eye);camera.lookAt(...look);camera.updateMatrixWorld();
-  const count=k=>{f.rule.covered=k;for (let i=0;i<40;i++) f.update(camera,0,0);return Object.values(f.counts()).reduce((a,c)=>a+c[2]+c[3],0);};
+  // What the low and far bodies show: a list may hold a car a little past its band, which its material dithers away whole (fleet picOf).
+  const count=k=>{
+    f.rule.covered=k;for (let i=0;i<40;i++) f.update(camera,0,0);
+    let n=0;
+    for (const t of Object.values(f.tiers)) for (const tier of ['low','far']) {
+      const list=t[tier],a=list.mesh.instanceMatrix.array,b=f.bands[tier];
+      for (let i=0;i<list.count;i++) {const d=Math.hypot(a[i*16+12]-eye[0],a[i*16+13]-eye[1],a[i*16+14]-eye[2]);if (d>b[0] && d<b[3]) n++;}
+    }
+    return n;
+  };
   return {rule:count(1),none:count(3),covered:cars.filter(c=>c.under).length};
 }
 
@@ -90,4 +99,39 @@ test('under a deck, only the cars the sun can reach through the open side cast s
     for (const c of under) if (c.x<45) assert.ok(!with1.has(c),`deep car at ${c.x} does not`);
     assert.ok(under.filter(c=>!with1.has(c)).length>=8*17,'most covered cars are left out');
   } finally {setCascades([],null,null,null);}
+});
+
+test('parked cars stay on the card: a second frame from the same eye, or a step away, writes nothing; a car leaving rewrites only from its block on',()=>{
+  const rows=[];
+  for (let k=0;k<40;k++) rows.push([3+(k%10)*4,0,3+Math.floor(k/10)*8,k*.1,0,4,1,0,.1+k/100,.2,.3,0]);
+  for (let k=0;k<20;k++) rows.push([3+(k%10)*4,0,60+Math.floor(k/10)*8,k*.1,0,4,1,0,.3,.2,.1,0]);
+  const data=new Float32Array(rows.length*STRIDE);rows.forEach((c,i)=>data.set(c,i*STRIDE));
+  const f=createFleet(new THREE.Scene()),cars=f.addPacket({count:rows.length,data});
+  for (const c of cars) c.hidden=false;
+  const camera=new THREE.PerspectiveCamera(60,16/9,1,4000),at=z=>{camera.position.set(24,2,z);camera.lookAt(24,0,40);camera.updateMatrixWorld();f.update(camera,0,0);};
+  const versions=()=>Object.values(f.tiers).flatMap(t=>['near','mid','low','far'].map(k=>t[k].mesh.instanceMatrix.version));
+  at(-60);
+  const a=versions();
+  at(-60);at(-57);
+  assert.deepEqual(versions(),a,'nothing written while the eye stays near where the cells were worked out');
+  const far=Object.values(f.tiers).reduce((n,t)=>n+t.mid.count,0);
+  assert.ok(far>0);
+  f.remove(cars[45]);at(-57);
+  assert.equal(Object.values(f.tiers).reduce((n,t)=>n+t.mid.count,0),far-1);
+});
+
+test('kept decisions for cars under a deck are the ones made frame by frame, at every step of an eye passing the garage',()=>{
+  for (const [y,z] of [[60,-260],[4.5,-200],[2,-330]]) {
+    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());
+    for (const c of cars) c.hidden=false;
+    const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
+    const seen=()=>{const s=new Set();for (const t of Object.values(f.tiers)) for (const k of ['low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) s.add(k+a.slice(i*16+12,i*16+15).join());}return [...s].sort().join('|');};
+    for (let x=-20;x<=60;x+=.5) {
+      camera.position.set(x,y,z);camera.lookAt(30,0,17);camera.updateMatrixWorld();
+      f.rule.keep=false;for (let i=0;i<3;i++) f.update(camera,0,0);
+      const every=seen();
+      f.rule.keep=true;f.update(camera,0,0);
+      assert.equal(seen(),every,`eye at ${x},${y},${z}`);
+    }
+  }
 });

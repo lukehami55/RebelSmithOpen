@@ -406,7 +406,7 @@ function step(now) {
     camera.position.set(free.x,free.y,free.z);
     camera.rotation.set(free.pitch,free.yaw,0,'YXZ');
     camera.updateMatrixWorld();
-    game.fleet.update(camera,0,time.value);
+    game.fleet.update(camera,frameTime,time.value,true);
   }
   const at=free.on?free:state==='loading'?{x:home.x,y:0,z:home.z}:game.focus;
   if (state!=='start') {
