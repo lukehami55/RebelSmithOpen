@@ -123,6 +123,8 @@ export class Stages {
   shelvable(tile) {return !tile.rest;}
   dropped(tile) {
     if (tile.rest?.trim) this.skipped++; // let go without ever needing its close detail
-   for (const part of ['trim','lanes']) this.asked.delete(tile.key+'|'+part);this.refills.delete(tile.key);}
+    for (const part of ['trim','lanes']) this.asked.delete(tile.key+'|'+part);
+    this.refills.delete(tile.key);
+  }
   reset() {this.asked.clear();this.refills.clear();this.last=null;}
 }
