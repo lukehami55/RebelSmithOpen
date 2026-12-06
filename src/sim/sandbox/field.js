@@ -289,9 +289,11 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
   function ghost(e) {for (const c of view.colliders(e.x,e.z,e.hl)) if (c.kind==='car' && discOverlap(c,e.f.x,e.f.z,.1,overlap)) c.gone=true;}
   /** Breaks what was met, for some milliseconds. speed: of the disc, m/s. */
   function flush(speed) {
-    const end=performance.now()+BUDGET,loose=[],light=[],pace=Math.min(13,4+speed*.35),hit=Math.max(8,Math.min(34,speed*1.1));
+    const end=performance.now()+BUDGET,loose=[],light=[],pace=Math.min(13,4+speed*.35),hit=Math.max(8,Math.min(34,speed*1.1)),far=eyeFar(disc);
+    // A part of a house knocked off (a porch, a wing) comes down in as many pieces as the eye can tell apart, as a whole house does.
+    const push={far,detail:Math.max(.25,Math.min(1,NEAR/far))};
     while (queue.length && (performance.now()<end || queue.length>240)) {
-      const {e,dx,dz}=queue.shift(),c=e.c,q=e.need/limitOf(disc.diameter),blow={weapon:'car',collider:c,x:e.x,y:(e.y0+Math.min(e.y1,e.y0+2))/2,z:e.z,nx:-dx,nz:-dz,dx,dz,speed:hit,mass:1e9};
+      const {e,dx,dz}=queue.shift(),c=e.c,q=e.need/limitOf(disc.diameter),blow={weapon:'car',collider:c,x:e.x,y:(e.y0+Math.min(e.y1,e.y0+2))/2,z:e.z,nx:-dx,nz:-dz,dx,dz,speed:hit,mass:1e9,push};
       if (e.type==='plant') {if (plants.takeShrub(e.x,e.z,.06)) hooks.torn(e,dx,dz);}
       else if (e.type==='loose') {scatter.take(e);hooks.crumbled(e,dx,dz);}
       else if (e.type==='car') {ghost(e);wrecks.hit(e,dx,dz,speed,q);}
