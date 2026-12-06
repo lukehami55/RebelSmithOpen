@@ -11,7 +11,8 @@ import {foldNear} from '../core/fold.js';
 import {groundSteps} from '../gen/ground/index.js';
 import {buildSurfaceIndex} from './surface-index.js';
 import {loadHorizon} from '../gen/horizon.js';
-import {kits} from './kits.js';
+import {kits,lidarSource} from './kits.js';
+import {attachLidar,serveLidar} from '../data/lidar/remote.js';
 import {drainDecodes} from '../data/decode-log.js';
 
 // Set by the page: workers cannot know where the app is served from.
@@ -161,6 +162,8 @@ self.onmessage=({data})=>{
   else if (data.type==='net') attachNet(data.port);
   else if (data.type==='photos') attachPhotos(data.port);
   else if (data.type==='photoClient') servePhotos(data.port,()=>source);
+  else if (data.type==='lidar') attachLidar(data.port);
+  else if (data.type==='lidarClient') serveLidar(data.port,lidarSource);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
   else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets};setVisit(data.visit);reset();}
 };

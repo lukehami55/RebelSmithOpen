@@ -71,7 +71,8 @@ export class TileSource {
     for (const {box:[w,n,e,s]} of vectors.buildings) for (let bz=Math.floor(n/BLOCK);bz<=Math.floor(s/BLOCK);bz++) for (let bx=Math.floor(w/BLOCK);bx<=Math.floor(e/BLOCK);bx++) want(bx,bz);
     // Streets are read at their middle, which can lie in the next block.
     for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
-    early?.({bounds,origin,vectors,crops:this.crops,rawHeight:latticeSampler({bounds:padded,side,step:DEM_STEP,heights:terrain.heights})});
+    const lattice={bounds:padded,side,step:DEM_STEP,heights:terrain.heights};
+    early?.({bounds,origin,vectors,crops:this.crops,rawHeight:latticeSampler(lattice),lattice});
     // Lanes, widths and traffic: an extra, settled once per map tile; its wait overlaps the photographs'.
     // Static files (assets/roads): the same every visit. Unread, the tile is made without them and made again later.
     let factsLost=false;

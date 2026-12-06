@@ -1,6 +1,7 @@
 // Worker-side kits in build order. A kit may gather evidence (async), plan
 // before the ground exists, and generate packets after it.
 import {LidarSource} from '../data/lidar/index.js';
+import {loadLidar} from '../data/lidar/remote.js';
 import {planBuildings,generateBuildings} from '../gen/buildings/index.js';
 import {housingAssets} from '../data/housing.js';
 import {roadFactsAssets} from '../data/road-facts.js';
@@ -20,13 +21,15 @@ import {planStreetscape,generateStreetscape} from '../gen/streetscape/index.js';
 import {streetsMode,streetsReady} from '../gen/streets2/block.js';
 
 let lidar=null;
+/** The scout reads the survey for the tile workers (data/lidar/remote.js). */
+export const lidarSource=()=>lidar;
 const list=[
   // The street engine (gen/streets2, `?streets=tags`): loaded before any tile plans its streets.
   {name:'streets',reset:streetsMode,evidence:()=>streetsReady()},
   {name:'lidar',optional:true,
     reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);},
-    early:(tile,signal)=>lidar.load(tile.bounds,tile.origin,{signal:AbortSignal.any([signal,AbortSignal.timeout(45000)]),
-      buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),groundHeight:tile.rawHeight}),
+    early:(tile,signal)=>loadLidar(lidar,tile.bounds,tile.origin,{signal:AbortSignal.any([signal,AbortSignal.timeout(45000)]),
+      buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),groundHeight:tile.rawHeight,lattice:tile.lattice}),
     async evidence(tile,signal,started) {tile.lidar=await (started ?? this.early(tile,signal));}},
   // Where drives arrive, read from the picture before any garage is planned.
   {name:'drives',plan(tile) {tile.driveHints=driveHints(tile);}},

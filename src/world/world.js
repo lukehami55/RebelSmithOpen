@@ -30,6 +30,8 @@ const SERVICES=[[/imagery/,'aerial photographs'],[/elevation|prd-tnm|elevation-t
 
 // Tiles lately left: a city's weigh five times a suburb's, so it is their weight that counts.
 const PLAN=60; // ms
+// The scout reads the laser survey for the tile workers; `?lidar=tile` keeps it on them (for A/B).
+const LIDAR_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('lidar')!=='tile';
 const SHELF=28,SHELF_BYTES=130e6,LIMIT=45000,RUSH=24;
 const ORDER={water:1,waterDeep:1,recPaint:1,paint:2,recFabric:2};
 
@@ -72,6 +74,12 @@ export class World {
       const line=new MessageChannel();
       worker.postMessage({type:'photos',port:line.port1},[line.port1]);
       this.scoutWorker.postMessage({type:'photoClient',port:line.port2},[line.port2]);
+      // and their laser survey (data/lidar/remote.js).
+      if (LIDAR_SCOUT) {
+        const laser=new MessageChannel();
+        worker.postMessage({type:'lidar',port:laser.port1},[laser.port1]);
+        this.scoutWorker.postMessage({type:'lidarClient',port:laser.port2},[laser.port2]);
+      }
     }
     this.depth=3; // tiles one worker has in hand: two arriving while one is built
     this.homes=new Map(); // 512 m block -> the worker that holds its sources

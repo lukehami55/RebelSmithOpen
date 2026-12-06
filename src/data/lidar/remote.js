@@ -1,0 +1,44 @@
+// The laser survey of a tile is read in the scout (world/worker.js), which is idle most of the time: decoding and reading the
+// points is about a sixth of a tile's work, and on a tile worker it holds up the tiles behind it. Same inputs, same code, same answer.
+import {latticeSampler} from '../tile-source.js';
+
+let line=null,asked=0;
+const answers=new Map();
+
+/** Tile worker: its line to the scout. */
+export function attachLidar(port) {
+  line=port;
+  port.onmessage=({data})=>{
+    const a=answers.get(data.id);
+    if (!a) return;
+    answers.delete(data.id);
+    if (data.error) a.reject(new Error(data.error));else a.resolve(data.result);
+  };
+}
+/** Scout: answers a tile worker's line from its own LidarSource (lidar() gives the current one). */
+export function serveLidar(port,lidar) {
+  const jobs=new Map();
+  port.onmessage=async ({data})=>{
+    if (data.cancel) {jobs.get(data.cancel)?.abort();jobs.delete(data.cancel);return;}
+    const controller=new AbortController();
+    jobs.set(data.id,controller);
+    try {
+      const {bounds,origin,buildings,upright,lattice}=data;
+      const result=await lidar().load(bounds,origin,{signal:controller.signal,buildings,upright,groundHeight:latticeSampler(lattice)});
+      port.postMessage({id:data.id,result});
+    } catch (error) {if (!controller.signal.aborted) port.postMessage({id:data.id,error:String(error.message ?? error)});}
+    finally {jobs.delete(data.id);}
+  };
+}
+/** What LidarSource.load reads of a footprint. */
+const plain=b=>({id:b.id,outer:b.outer,holes:b.holes,box:b.box,area:b.area});
+/** lidar.load, in the scout when there is one. lattice: the elevation window rawHeight samples. */
+export function loadLidar(local,bounds,origin,{signal,buildings=[],upright=[],groundHeight,lattice}) {
+  if (!line || !lattice) return local.load(bounds,origin,{signal,buildings,upright,groundHeight});
+  return new Promise((resolve,reject)=>{
+    const id=++asked;
+    answers.set(id,{resolve,reject});
+    signal.addEventListener('abort',()=>{if (answers.delete(id)) {line.postMessage({cancel:id});reject(signal.reason);}},{once:true});
+    line.postMessage({id,bounds,origin,buildings:buildings.map(plain),upright,lattice});
+  });
+}
