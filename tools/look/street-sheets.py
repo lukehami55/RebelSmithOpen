@@ -109,6 +109,8 @@ def build_sheet(site, round_dir, deployed_dir, tag_mode, naip_dates, alt_mode="t
             info += f"  |  {pose['height']:g} m AGL"
             if meta.get("pose", {}).get("hour") is not None:
                 info += f"  |  hour {meta['pose']['hour']:g}"
+            if meta.get("blockExports"):
+                info += "  |  NAIP mosaic control"
             if meta.get("ok") and not meta.get("settled"):
                 info += "  |  did not settle"
             if (meta.get("scene") or {}).get("localTile") is False:

@@ -50,7 +50,8 @@ export function farWater(list,bounds,heightAt,{lon,step,tone}) {
     }
     const put=(x,z)=>{position.push(x,y(x,z),z);tone(p,x,z,q);tones.push(Math.round(Math.max(0,Math.min(2,q[0]))*127.5),Math.round(Math.max(0,Math.min(1,q[1]))*255),Math.round(q[2]),CODE[kind]);};
     if (p.outer.length+p.holes.reduce((a,h)=>a+h.length,0)<MANY) {
-      const mesh=meshRegion(intersect(polygonRegion([p]),window),wide,cell),o=position.length/3;
+      // A sheet of its own (it laps its neighbours): no vertex every 2 m along a shore kilometres off.
+      const mesh=meshRegion(intersect(polygonRegion([p]),window),wide,cell,{joint:false}),o=position.length/3;
       for (let k=0;k<mesh.p.length;k+=2) put(mesh.p[k],mesh.p[k+1]);
       for (const i of mesh.i) index.push(o+i);
       continue;

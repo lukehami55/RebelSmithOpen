@@ -203,8 +203,11 @@ async function captureGame(context, site, out, base, suffix = '') {
   const wasm = new Set();
   const imageryErrors = new Map();
   const aerialRequest = url => /imagery\.nationalmap\.gov|basemap\.nationalmap\.gov/i.test(url);
-  if (flag('imagery-outage') && !flag('survey-replay')) {
-    await page.route(url => aerialRequest(url.href), route =>
+  const blockExports = flag('block-naip-export');
+  const fullOutage = flag('imagery-outage') && !flag('survey-replay');
+  if (blockExports || fullOutage) {
+    await page.route(url => fullOutage ? aerialRequest(url.href) :
+      url.hostname === 'imagery.nationalmap.gov' && url.pathname.endsWith('/exportImage'), route =>
       route.fulfill({status: 503, headers: {'access-control-allow-origin': '*'}, body: 'Street audit simulated imagery outage'}));
   }
   page.on('response', response => {
@@ -238,7 +241,9 @@ async function captureGame(context, site, out, base, suffix = '') {
       }
       return {hook: r?.look ? 'rebel' : 'fieldworkQA', bundle: [...document.scripts].find(s => s.type === 'module' && s.src)?.src};
     });
-    if (!matchesBundle(info.bundle)) throw new Error('Unexpected game bundle: ' + info.bundle);
+    if (!matchesBundle(info.bundle)) {
+      throw Object.assign(new Error('Unexpected game bundle: ' + info.bundle), {code: 'AUDIT_BUNDLE_MISMATCH'});
+    }
     let settled = true;
     try {
       if (info.hook === 'rebel') {
@@ -407,10 +412,11 @@ async function captureGame(context, site, out, base, suffix = '') {
     }
     const reason = ok ? undefined : 'Game failed to reach a loaded street';
     await writeFile(siteMeta(out, site, suffix), json({ok, settled, reason, key: cameraKey(site), camera, realAligned: Boolean(real?.ok),
-      pose, frameWait, ...info, url, scene, seasonCycle, garageProbe, streetScan, motion, probeErrors, wasm: [...wasm],
+      pose, frameWait, ...info, url, blockExports, scene, seasonCycle, garageProbe, streetScan, motion, probeErrors, wasm: [...wasm],
       imageryErrors: [...imageryErrors], logs: [...logs].slice(0, 15)}));
     return ok ? (settled ? 'captured' : 'captured before settle') : reason;
   } catch (error) {
+    if (error.code === 'AUDIT_BUNDLE_MISMATCH') throw error;
     const reason = error.message.split('\n')[0];
     await writeFile(siteMeta(out, site, suffix), json({ok: false, key: cameraKey(site), reason, camera, url, imageryErrors: [...imageryErrors], logs: [...logs].slice(0, 15)}));
     return reason;

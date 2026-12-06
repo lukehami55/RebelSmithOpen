@@ -1,10 +1,11 @@
 // Two builds of the seasonal shaders. While every season weight is neutral (summer in most of the country) a material takes
 // SEASON_LEAN and its program leaves the season's work out (season-shade.js): the same pixels, about half the compile at arrival.
-// After arrival the full build of each is compiled in the background, a program at a time, on copies nobody draws; materials
-// change over only once all of them are linked, a few a frame while the season still holds at summer (same pixels either way).
-// Until then the season holds where it is: turning it asks for them at once.
+// After arrival the full build of each is linked in the background, a program at a time, on copies nobody draws (a link does
+// not hold up frames; any question to the driver does, so none is asked until the change-over). Turning the season asks for them
+// at once and the season holds at summer until they are linked; then, with one frame left out while the card catches up, every
+// material changes over together (the same picture: the season has not moved yet).
 
-const live=new Set(),kinds=new WeakMap(); // kinds: a lean material's own SEASON
+const live=new Set(),kinds=new WeakMap(),drawn=[],met=new WeakSet(); // kinds: a lean material's own SEASON; drawn: what lean materials were drawn on
 // Lean, the kinds draw alike (only paint and marks keep theirs): programs that differ by nothing else are one.
 const leanKind=k=>k===10 || k===12?k:5;
 function lean(m) {
@@ -27,6 +28,13 @@ export function leanable(material) {
   if (mode==='lean') {if (material.defines) delete material.defines.SEASON_LEAN;lean(material);} // seasonal() has just set its own SEASON
   if (!live.has(material)) {
     live.add(material);
+    // What it is drawn on, as it is drawn: pools and tiers that come and go from the scene are linked in their full build too.
+    const before=material.onBeforeRender;
+    material.onBeforeRender=function(renderer,scene,camera,geometry,object,group) {
+      // As it is at that draw (the warm-up's stand-ins lose their colours a moment later).
+      if (mode!=='full' && !met.has(object)) {met.add(object);drawn.push(Object.create(object,{instanceColor:{value:object.instanceColor},instanceMatrix:{value:object.instanceMatrix},geometry:{value:object.geometry},material:{value:object.material}}));}
+      before.call(this,renderer,scene,camera,geometry,object,group);
+    };
     material.addEventListener('dispose',function gone() {live.delete(material);material.removeEventListener('dispose',gone);});
   }
   return material;
@@ -34,9 +42,9 @@ export function leanable(material) {
 export const isLean=()=>mode!=='full';
 /** For tools only (pixel proofs): every material to one build or the other, programs kept. */
 export function flipForTools(toLean,only=()=>true) {for (const m of live) if (only(m)) (toLean?lean:full)(m);}
-/** For tools: where the change-over stands. */
 const events=[]; // [time, what, ms]: the background's own steps, for tools
 const note=(what,t0)=>{const ms=performance.now()-t0;if (ms<1 && what==='poll') return;events.push([Math.round(t0),what,+ms.toFixed(1)]);if (events.length>400) events.shift();};
+/** For tools: where the change-over stands. */
 export const variantsState=()=>({events:events.slice(),mode,want,arrived,queued:job?.queue.length ?? 0,linking:job?.waiting.length ?? 0,copies:job?.copies.length ?? 0,live:live.size});
 
 /** Every material to its full build at once: before anything is drawn (loading, a jump), or when nothing else can be done. */
@@ -95,7 +103,7 @@ class Job {
   constructor() {this.done=new Map();this.queue=[];this.waiting=[];this.programs=new Set();this.copies=[];this.seen=new WeakMap();this.next=0;}
   /** Every kind of object a lean material is drawn on (shown or not, specks too) that has no full program yet. */
   scan(scene) {
-    scene.traverse(o=>{
+    const look=o=>{
       if (!(o.isMesh || o.isPoints || o.isLine) || !o.geometry?.attributes?.position) return;
       // Looked at again when what decides its program changes (a pool's colours or geometry come later than the pool).
       const was=this.seen.get(o);
@@ -108,9 +116,10 @@ class Job {
         this.done.set(key,null);
         this.queue.push({o,m,key});
       }
-    });
+    };
+    scene.traverse(look);
+    for (const o of drawn.splice(0)) look(o);
   }
-  /** Compiles n more; their links finish on the driver's threads. */
   /** Up to n new programs; most materials share one already linked, and those cost only a little script (at most 24 a tick). */
   start(n) {
     const {view,scene,camera}=link,props=view.renderer.properties,t0=performance.now();
@@ -156,12 +165,12 @@ export function seasonTick(now) {
     gl.deleteSync(fence);fence=null;
     for (const m of live) full(m);
     mode='full';
-    const old=job;job=null;
-    // The copies held the programs until the materials took them; a moment later they can go.
-    setTimeout(()=>old?.clear(),2000);
+    // The programs stay for the visit (a material not drawn yet takes its own when it is), and the copies can go.
+    for (const p of job.programs) p.usedTimes++;
+    job.clear();job=null;
     return false;
   }
-  if (want<2 && now<startAt) return;
+  if (want<2 && now<startAt) return false;
   if (!job) job=new Job();
   let t=performance.now();
   if (now-scanned>(want>=3?250:3000)) {scanned=now;job.scan(link.scene);note('scan',t);t=performance.now();}

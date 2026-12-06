@@ -22,10 +22,10 @@ export function baseGround(p,tile,plan) {
 }
 
 /** Rows of windows over the podium (near and far alike): the planned storeys, less the one the podium is, where that gives a floor height
- *  a building has (2.7..5.5 m); else as many as the finish's floor height fills. */
+ *  a building has (2.3..5.5 m); else as many as the finish's floor height fills. */
 export function bodyLevels(p,span,podium,floorH,ground) {
   const planned=(p.massing.storeys ?? 0)-(podium?1:0),fh=span/planned;
-  return ground && planned>=1 && fh>=2.7 && fh<=5.5?planned:Math.max(1,Math.round(span/floorH));
+  return ground && planned>=1 && fh>=2.3 && fh<=5.5?planned:Math.max(1,Math.round(span/floorH));
 }
 
 export function buildHighrise(sink,p,tile,plan,ctx) {

@@ -34,3 +34,21 @@ test('girders are built from end to end, and every bent stands clear of the stre
   assert.ok(kit.colliders.some(c=>c.kind==='pier'));
   assert.ok(colliders.some(c=>c.kind==='girder'));
 });
+
+test('a long viaduct stands on piers about every 30 m, with a longer span only where nothing may stand',async ()=>{
+  const {viaductSpans}=await import('../roads/spans.js');
+  const all=viaductSpans(300,()=>1);
+  assert.equal(all.length,10);assert.ok(all.every(([a,b,f])=>Math.abs(b-a-30)<1e-9 && f==='deck'));
+  const over=viaductSpans(300,s=>s<130 || s>175?1:0),long=over.map(([a,b])=>b-a);
+  assert.ok(Math.max(...long)>40 && Math.max(...long)<100 && over.every(([,,f])=>f==='deck'),String(long));
+});
+test('a long viaduct mapped from ground to ground rises at its grade to street clearance, and is only ever raised',async ()=>{
+  const {liftViaduct}=await import('./plan.js');
+  const pts=Array.from({length:134},(_,i)=>({s:i*3,y:.04,ground:0})),L=399;
+  assert.ok(liftViaduct(pts,L,'light_rail',null));
+  assert.ok(pts[0].y<.1 && pts.at(-1).y<.3);
+  assert.ok(Math.abs(pts[67].y-8)<1e-6,'clears a street in the middle');
+  for (let i=1;i<pts.length;i++) assert.ok(Math.abs(pts[i].y-pts[i-1].y)<=.05*3+1e-9,'no steeper than its grade');
+  const high=Array.from({length:134},(_,i)=>({s:i*3,y:12,ground:0}));
+  assert.equal(liftViaduct(high,L,'light_rail',null),false);
+});

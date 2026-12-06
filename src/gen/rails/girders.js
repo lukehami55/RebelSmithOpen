@@ -21,7 +21,7 @@ export function railGirders(kit,path,{wet=null,colliders=null,depth=1.5}={}) {
   // A bent needs ground clear of every street and its shoulders under the whole of its cap.
   // A river wide enough to be navigated keeps one long span over its middle.
   const channel=path.water && path.water[1]-path.water[0]>=120?(path.water[0]+path.water[1])/2:null;
-  // A long viaduct stands on piers about every 30 m (its low ends on short ones), a longer span only over what crosses beneath.
+  // A long viaduct stands on piers about every 30 m (its low ends on short ones), a longer span (girders to 100 m) only over what crosses beneath.
   const long=L>=VIADUCT;
   const ground=s=>{
     const F=frame(s),p=at(s);

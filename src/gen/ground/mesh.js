@@ -82,11 +82,14 @@ function densify(region) {
   });
 }
 
-/** Returns {points:[x,z...], index:[...]} covering the region (millimetre rings). Upward winding. */
-export function meshRegion(region,bounds,cell) {
+/**
+ * Returns {points:[x,z...], index:[...]} covering the region (millimetre rings). Upward winding. joint:false for a sheet that
+ * meets no other ground piece (far water): its outline is not cut on the joint lattice.
+ */
+export function meshRegion(region,bounds,cell,{joint=true}={}) {
   const s=new Surface(cell);
   if (!region.length) return s;
-  if (cell>=JOINT/1000) region=densify(region);
+  if (joint && cell>=JOINT/1000) region=densify(region);
   const c=Math.round(cell*SCALE);
   const [w,n,e,so]=bounds.map(v=>Math.round(v*SCALE));
   const cols=Math.round((e-w)/c),rows=Math.round((so-n)/c);

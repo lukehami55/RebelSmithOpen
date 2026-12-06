@@ -94,10 +94,14 @@ export function planRails(tile,network) {
         const u=list[Math.max(0,i-1)],v=list[Math.min(list.length-1,i+1)],l=Math.hypot(v.x-u.x,v.z-u.z) || 1;
         p.dx=(v.x-u.x)/l;p.dz=(v.z-u.z)/l;p.bridge=false;p.cross=0;
       });
+      // Bridge ends are found on the whole line (a long bridge reaches past this run) and measured from the run's start.
+      let at0=0;
+      for (let i=1;i<=a;i++) at0+=dist(line[i-1],line[i]);
       for (const {from,to} of spans) {
-        const u=project(run,...c.points[from]),v=project(run,...c.points[to]);
+        const u=project(line,...c.points[from]),v=project(line,...c.points[to]);
         if (u.distance>6 || v.distance>6) continue;
-        const [lo,hi]=u.s<v.s?[u.s,v.s]:[v.s,u.s];
+        const [lo,hi]=u.s<v.s?[u.s-at0,v.s-at0]:[v.s-at0,u.s-at0];
+        if (hi<0 || lo>s) continue;
         for (const p of list) if (p.s>=lo && p.s<=hi) p.bridge=true;
         const path=whole.find(q=>project(q.line,list.find(p=>p.bridge && p.s>=lo)?.x ?? NaN,list.find(p=>p.bridge && p.s>=lo)?.z ?? NaN)?.distance<2);
         if (path) for (const p of list) if (p.s>=lo && p.s<=hi) {const q=project(path.line,p.x,p.z);p.path=path;p.fix=deckAt(path,q.s);}
@@ -191,13 +195,15 @@ function spanPath(line,a,b,far,kind,wet=null,roads=[]) {
 // Street headroom, the girders under the deck and the survey's own error under it.
 export const VIADUCT=120,LIFT=8;
 /**
- * A long viaduct the map draws from ground to ground (its approach fills are not in the survey) would lie on the ground level from end to end.
- * It rises from each end at the line's ruling grade to a clearance a street could pass beneath, as such viaducts are built; over water it keeps
- * its ends' line. Near and far plan it alike from the survey heights. Returns true if lifted.
+ * A long viaduct the map draws from ground to ground (its approach fills are not in the survey) would, level from end to end, lie on or cut
+ * into the ground for a stretch (a tenth of it or more). It rises from each end at the line's ruling grade to a clearance a street could pass
+ * beneath, as such viaducts are built; over water, or where it already clears the ground, it keeps its ends' line (it is only ever raised).
+ * Near and far plan it alike from the survey heights. Returns true if lifted.
  */
 export function liftViaduct(pts,L,kind,water) {
   if (L<VIADUCT || water && water[1]-water[0]>L*.25) return false;
-  if (pts.filter(p=>p.ground!=null && p.y-p.ground<3).length<pts.length*.5) return false;
+  const inner=pts.filter(p=>p.ground!=null && p.s>60 && p.s<L-60);
+  if (inner.filter(p=>p.y-p.ground<1).length<inner.length*.1) return false;
   const G=/light_rail|tram|subway/.test(kind ?? '')?.05:.02,y0=pts[0].y,y1=pts.at(-1).y,want=pts.map(p=>p.ground==null?-Infinity:p.ground+LIFT);
   const ys=pts.map(p=>{
     let top=-Infinity;

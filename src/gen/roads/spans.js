@@ -173,7 +173,7 @@ const GIRDER=45;
 /** A long viaduct's piers: about every `span` metres, each moved at most 8 m to where one may stand (stand(s) truthy), else left out (a longer
  *  span over what crosses there). Each pier is decided by its own ground alone, so every tile that sees it places it alike.
  *  [[a,b,form]] like girderSpans. */
-export function viaductSpans(L,stand,{span=30,most=70}={}) {
+export function viaductSpans(L,stand,{span=30,most=100}={}) {
   const n=Math.max(2,Math.round(L/span)),at=[0];
   for (let k=1;k<n;k++) {
     const s0=L*k/n;
