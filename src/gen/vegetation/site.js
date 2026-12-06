@@ -53,14 +53,20 @@ export function buildSite(tile) {
   polygons((v.nearBuildings ?? []).flatMap(b=>[b,...(b.grounds ?? [])]),ROOF);
   // Walls as they will be built, where that differs from the map's outline.
   polygons((tile.buildingPlan?.buildings ?? []).filter(b=>b.reg?.ring?.length>2).map(b=>({outer:b.reg.ring})),ROOF);
+  const MINOR=/^(service|unknown|track)$/;
   // Sight lines: no trunk on the verge of the last metres before a junction or a roundabout, where drivers must see across.
   const sight=new Uint8Array(grid.size);
   for (const node of tile.network?.nodes?.values?.() ?? []) {
     const ring=node.edges.some(q=>q.edge.roundabout);
     if (!ring && node.edges.length<3) continue;
+    // A lot, garage or alley entry on a street (no more than the street's two pieces are streets) keeps a driveway's clearance along the
+    // street, about 3 m past its mouth (US practice for street trees), not a junction's sight triangle.
+    const mouth=!ring && node.edges.filter(q=>!MINOR.test(q.edge.cls)).length<=2;
+    // Signals give the right of way: drivers need to see the stopped queue, not up the cross street (AASHTO case D), so only the stop line is kept clear.
+    const signal=!ring && tile.controls?.get?.(node.key)?.type==='signal';
     for (const {edge} of node.edges) {
       if (edge.roundabout || edge.bridge || edge.foot || edge.service==='driveway' || !edge.points?.length) continue;
-      const reach=Math.min(edge.length,ring?24:Math.max(10,edge.half+7)),pts=node===edge.a?slice(edge.points,0,reach):slice(edge.points,edge.length-reach,edge.length);
+      const reach=Math.min(edge.length,ring?24:(mouth || signal) && !MINOR.test(edge.cls)?6:Math.max(10,edge.half+7)),pts=node===edge.a?slice(edge.points,0,reach):slice(edge.points,edge.length-reach,edge.length);
       if (pts.length>1 && touches(extentOf(pts))) strokeLine(grid,sight,pts,edge.half+(ring?5.5:4.5),1);
     }
   }

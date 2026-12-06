@@ -61,6 +61,8 @@ class Changes extends Map {
   at(kind,x,y,z,r) {const w=this.get(kind);if (w===true) return;if (w) w.push(x,y,z,r);else this.set(kind,[x,y,z,r]);}
 }
 
+const FRUSTUM=new THREE.Frustum(),PM=new THREE.Matrix4();
+
 function rowChanged(instancer,kind,data,o) {
   const proto=instancer.prototypes?.[kind],s=Math.max(Math.abs(data[o+4]),Math.abs(data[o+5]),Math.abs(data[o+6]));
   if (!proto?.tall || proto.wire || !Number.isFinite(s) || !instancer.fresh.at) instancer.fresh.add(kind);
@@ -80,6 +82,8 @@ export class Instancer {
     this.fresh=new Changes(); // kinds whose instances really changed, so their shadows must be redrawn
     this.eye=null;
     this.sorted=null; // where the shadow maps were when the casters were sorted
+    this.view=true; // the picture draws only the cells in view; false (tools): every resident instance, as the shadow maps do
+    this.seen=null; // the camera the cells were chosen for, and its matrices then
     // Every kind gets its buffers and, with them, its shaders while the place is being made: a kind met for the
     // first time in flight would stop the picture while its program is built.
     this.unprimed=Object.keys(prototypes);
@@ -149,6 +153,61 @@ export class Instancer {
       this.dirty.delete(kind);
       this.rebuild(kind);
     }
+    this.look(camera);
+  }
+  /**
+   * The cells (packets) of each pool that meet the camera's view, end to end in a copy the picture draws: a pool holds every
+   * instance near the eye, most of them behind it. Copied again only when the cells in view change. The shadow maps, and any
+   * other eye or a camera moved since (sees()), are given the whole pool (wholeFor).
+   */
+  look(camera) {
+    camera.updateMatrixWorld();
+    const m=this.seen?.m ?? new Float64Array(32);
+    m.set(camera.matrixWorldInverse.elements);m.set(camera.projectionMatrix.elements,16);
+    this.seen={camera,m};
+    FRUSTUM.setFromProjectionMatrix(PM.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    for (const pool of this.kinds.values()) {
+      const s=pool.seen,list=pool.packets;
+      if (!list) continue;
+      let changed=s.dirty;
+      for (let j=0;j<list.length;j++) {
+        const sphere=list[j].sphere,v=!this.view || !sphere || FRUSTUM.intersectsSphere(sphere)?1:0;
+        if (v!==s.shown[j]) {s.shown[j]=v;changed=true;}
+      }
+      if (!changed) continue;
+      s.dirty=false;
+      let at=0;
+      for (let j=0;j<list.length;j++) if (s.shown[j]) {
+        const {at:a,count:n}=list[j];
+        s.matrix.array.set(pool.matrix.array.subarray(a*16,(a+n)*16),at*16);
+        s.color.array.set(pool.color.array.subarray(a*3,(a+n)*3),at*3);
+        s.variant.array.set(pool.variant.array.subarray(a*2,(a+n)*2),at*2);
+        at+=n;
+      }
+      s.count=at;
+      for (const mesh of pool.meshes) mesh.count=at;
+      for (const a of [s.matrix,s.color,s.variant]) {a.clearUpdateRanges();a.addUpdateRange(0,Math.max(1,at)*a.itemSize);a.needsUpdate=true;}
+    }
+  }
+  /** Was the cells' choice made for this camera as it is now? */
+  sees(camera) {
+    const s=this.seen;
+    if (!this.view || s?.camera!==camera) return false;
+    const a=camera.matrixWorldInverse.elements,b=camera.projectionMatrix.elements;
+    for (let k=0;k<16;k++) if (a[k]!==s.m[k] || b[k]!==s.m[16+k]) return false;
+    return true;
+  }
+  /** Between passes a mesh holds the cells in view; a shadow map (in its per-map order) or another eye gets the whole pool. Both stay on the card. */
+  wholeFor(mesh,poolOf) {
+    const g=mesh.geometry;
+    let whole=false;
+    const all=()=>{const p=poolOf();mesh.instanceMatrix=p.matrix;mesh.instanceColor=p.color;g.attributes.aVariant=p.variant;mesh.count=p.count;whole=true;};
+    const back=()=>{if (!whole) return;const s=poolOf().seen;mesh.instanceMatrix=s.matrix;mesh.instanceColor=s.color;g.attributes.aVariant=s.variant;mesh.count=s.count;whole=false;};
+    const before=mesh.onBeforeShadow,after=mesh.onAfterShadow;
+    mesh.onBeforeShadow=function(...a) {all();before.apply(this,a);};
+    mesh.onAfterShadow=function(...a) {after.apply(this,a);back();};
+    mesh.onBeforeRender=(renderer,scene,camera)=>{if (!this.sees(camera)) all();};
+    mesh.onAfterRender=back;
   }
   /** Heavy casters are put in order again when the shadow maps have moved some way. */
   sort() {
@@ -174,14 +233,18 @@ export class Instancer {
       const capacity=Math.ceil(Math.max(32,count)*1.5);
       const matrix=new THREE.InstancedBufferAttribute(new Float32Array(capacity*16),16),color=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3);
       const variant=new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);
+      const seen={matrix:new THREE.InstancedBufferAttribute(new Float32Array(capacity*16),16),color:new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3),variant:new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2),count:0,shown:null,dirty:true};
       proto.tall ??= Math.max(...parts.map(p=>{p.geometry.computeBoundingSphere();return p.geometry.boundingSphere.radius+p.geometry.boundingSphere.center.length();}))*1.6;
-      pool={capacity,matrix,color,variant,count:0,casts:parts.some(p=>p.castShadow),triangles:parts.reduce((n,p)=>n+(p.castShadow?(p.geometry.index?.count ?? p.geometry.attributes.position.count)/3:0),0),meshes:parts.map(part=>{
+      pool={capacity,matrix,color,variant,seen,count:0,casts:parts.some(p=>p.castShadow),triangles:parts.reduce((n,p)=>n+(p.castShadow?(p.geometry.index?.count ?? p.geometry.attributes.position.count)/3:0),0),meshes:parts.map(part=>{
         const mesh=new THREE.InstancedMesh(part.geometry.clone(),part.material,1);
-        mesh.geometry.setAttribute('aVariant',variant);
-        mesh.instanceMatrix=matrix;
-        mesh.instanceColor=color;
+        // The cells in view are bound as usual; the whole pool rides along under other names, so that it is on the card for the shadow maps.
+        mesh.geometry.setAttribute('aVariant',seen.variant);
+        for (const [name,a] of [['wholeMatrix',matrix],['wholeColor',color],['wholeVariant',variant]]) mesh.geometry.setAttribute(name,a);
+        mesh.instanceMatrix=seen.matrix;
+        mesh.instanceColor=seen.color;
         Object.assign(mesh,{frustumCulled:false,castShadow:Boolean(part.castShadow),receiveShadow:true,matrixAutoUpdate:false,renderOrder:part.renderOrder ?? 0});
         if (part.castShadow) perCascade(mesh,()=>this.kinds.get(kind));
+        this.wholeFor(mesh,()=>this.kinds.get(kind));
         this.scene.add(mesh);
         return mesh;
       })};
@@ -202,6 +265,15 @@ export class Instancer {
       packets.sort((a,b)=>a.map-b.map);
       Object.assign(pool,{counts:[counts[0],counts[0]+counts[1],counts[0]+counts[1]+counts[2]],at:cascadesNow(pool.at),room:ROOM-4});
     }
+    // Where each cell lies in the pool, and the sphere its instances stand in (wires: sheared, at most 1.42 times their longest axis).
+    for (const p of packets) {
+      p.at=i;i+=p.count;
+      if (p.sphere!==undefined) continue;
+      const [x0,z0,x1,z1]=p.box,[y0,y1,s]=p.ys,r=Math.hypot(x1-x0,y1-y0,z1-z0)/2+proto.tall*Math.max(1,s)*1.42+.5;
+      p.sphere=[x0,z0,x1,z1,y0,y1,r].every(Number.isFinite)?new THREE.Sphere(new THREE.Vector3((x0+x1)/2,(y0+y1)/2,(z0+z1)/2),r):null;
+    }
+    i=0;
+    pool.packets=packets;pool.seen.shown=new Uint8Array(packets.length);pool.seen.dirty=true;
     for (const {data,count:n} of packets) for (let k=0;k<n;k++,i++) {
       const o=k*STRIDE,sx=data[o+4],sy=data[o+5],sz=data[o+6],cos=Math.cos(data[o+3]),sin=Math.sin(data[o+3]),q=i*16;
       // Yaw turns +z toward (sin, cos). Wires shear instead: sy is the rise over their length.
@@ -215,7 +287,7 @@ export class Instancer {
     pool.count=count;
     const where=this.fresh.get(kind);
     if (this.fresh.delete(kind)) this.changed=joinChanges(this.changed,where);
-    for (const mesh of pool.meshes) {mesh.count=count;mesh.visible=count>0;}
+    for (const mesh of pool.meshes) mesh.visible=count>0;
     // Only the rows in use travel to the card.
     for (const a of [pool.matrix,pool.color,pool.variant]) {a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;}
   }

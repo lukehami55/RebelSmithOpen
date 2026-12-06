@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import {CORE,loosePiece} from './stuff.js';
 
-const COLS=256,ROWS=128,EACH=4,PER=COLS/EACH,CAP=PER*ROWS;
+// Room for 16384 pieces in flight: ten houses brought down at once need about 9000, and one planned when none is free falls with none.
+const COLS=256,ROWS=256,EACH=4,PER=COLS/EACH,CAP=PER*ROWS;
 const MOVE=/* glsl */`
 attribute float aPiece;uniform float uClock;uniform highp sampler2D uPieces;
 vec4 pieceData(int k) {int i=int(aPiece+.5);return texelFetch(uPieces,ivec2((i%${PER})*${EACH}+k,i/${PER}),0);}
@@ -211,12 +212,20 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     }
     yield;
     if (solid.I.length) {
+      // The backs of a house run to hundreds of thousands of numbers: copied a share a frame (the same values the typed arrays took whole).
+      const P=new Float32Array(solid.P.length),N=new Int8Array(solid.N.length),C=new Uint8Array(solid.C.length),I=new Float32Array(solid.I.length),X=solid.I.length>65535?new Uint32Array(solid.X.length):new Uint16Array(solid.X.length);
+      for (let i=0;i<P.length;i++) {if (i%120000===119999) yield;P[i]=solid.P[i];}
+      for (let i=0;i<N.length;i++) {if (i%120000===119999) yield;N[i]=solid.N[i]*127;}
+      for (let i=0;i<C.length;i++) {if (i%120000===119999) yield;const v=solid.C[i]*255;C[i]=v<0?0:v>255?255:v;}
+      yield;
+      for (let i=0;i<I.length;i++) I[i]=solid.I[i];
+      for (let i=0;i<X.length;i++) {if (i%120000===119999) yield;X[i]=solid.X[i];}
       const g=new THREE.BufferGeometry();
-      g.setAttribute('position',new THREE.Float32BufferAttribute(solid.P,3));
-      g.setAttribute('normal',new THREE.BufferAttribute(Int8Array.from(solid.N,v=>v*127),3,true));
-      g.setAttribute('color',new THREE.BufferAttribute(Uint8Array.from(solid.C,v=>Math.max(0,Math.min(255,v*255))),3,true));
-      g.setAttribute('aPiece',new THREE.Float32BufferAttribute(solid.I,1));
-      g.setIndex(new THREE.BufferAttribute(solid.I.length>65535?new Uint32Array(solid.X):new Uint16Array(solid.X),1));
+      g.setAttribute('position',new THREE.BufferAttribute(P,3));
+      g.setAttribute('normal',new THREE.BufferAttribute(N,3,true));
+      g.setAttribute('color',new THREE.BufferAttribute(C,3,true));
+      g.setAttribute('aPiece',new THREE.BufferAttribute(I,1));
+      g.setIndex(new THREE.BufferAttribute(X,1));
       shape(g);
       const mesh=new THREE.Mesh(g,variant(ruin));
       mesh.userData.base=ruin;
@@ -252,7 +261,11 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
   }
   /** The back of a panel, its broken edges, and the studs, rafters or bars it was built on. */
   function back(c,k,core,o,random) {
-    const n=c.face.n,spec=/Roof/.test(c.tris[0][0].material)?core.roof:core,h=spec.thick,edges=new Map(),q=v=>`${Math.round(v[0]*30)},${Math.round(v[1]*30)},${Math.round(v[2]*30)}`;
+    const n=c.face.n,spec=/Roof/.test(c.tris[0][0].material)?core.roof:core,h=spec.thick,edges=new Map();
+    // Corners met to 1/30 m name an edge whichever way round it was drawn: by number about the panel's middle (it is far under 2 km across).
+    const ids=new Map(),x0=Math.round(c.c[0]*30),y0=Math.round(c.c[1]*30),z0=Math.round(c.c[2]*30),near=Math.hypot(...c.half)<2000;
+    const q=near?v=>{const k=((Math.round(v[0]*30)-x0+65536)*131072+Math.round(v[1]*30)-y0+65536)*131072+Math.round(v[2]*30)-z0+65536;let i=ids.get(k);if (i===undefined) ids.set(k,i=ids.size);return i;}
+      :v=>{const k=`${Math.round(v[0]*30)},${Math.round(v[1]*30)},${Math.round(v[2]*30)}`;let i=ids.get(k);if (i===undefined) ids.set(k,i=ids.size);return i;};
     const shade=.8+random()*.35,rim=spec.rim.map(v=>v*shade),inner=spec.back.map(v=>v*shade);
     const off=v=>[v[0]-n[0]*h,v[1]-n[1]*h,v[2]-n[2]*h],flip=[-n[0],-n[1],-n[2]];
     for (const [piece,tri] of c.tris) {
@@ -260,7 +273,8 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       const [a,b,d]=tri,nx=(b[1]-a[1])*(d[2]-a[2])-(b[2]-a[2])*(d[1]-a[1]),ny=(b[2]-a[2])*(d[0]-a[0])-(b[0]-a[0])*(d[2]-a[2]),nz=(b[0]-a[0])*(d[1]-a[1])-(b[1]-a[1])*(d[0]-a[0]);
       if (nx*n[0]+ny*n[1]+nz*n[2]<=0) continue;
       for (const p of [a,d,b]) {const s=off(p);o.P.push(s[0],s[1],s[2]);o.N.push(...flip);o.C.push(...inner);o.X.push(o.I.length);o.I.push(k);}
-      for (const [p,r] of [[a,b],[b,d],[d,a]]) {const x=q(p),y=q(r),key=x<y?x+'|'+y:y+'|'+x;if (edges.has(key)) edges.set(key,null); else edges.set(key,[p,r]);}
+      const qa=q(a),qb=q(b),qd=q(d);
+      for (const [p,r,x,y] of [[a,b,qa,qb],[b,d,qb,qd],[d,a,qd,qa]]) {const key=x<y?x*33554432+y:y*33554432+x;if (edges.has(key)) edges.set(key,null); else edges.set(key,[p,r]);}
     }
     for (const e of edges.values()) {
       if (!e) continue;

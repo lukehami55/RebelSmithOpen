@@ -41,7 +41,7 @@ const spanOf=(list,more)=>{
   return [(b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2,Math.hypot(b[3]-b[0],b[4]-b[1],b[5]-b[2])/2+more];
 };
 
-export function createDestruction({scene,world,effects,events,renderer,camera,detail=1}) {
+export function createDestruction({scene,world,effects,events,renderer,camera,detail=1,link=null}) {
   const source=world.source,ledger=createLedger(),heap=createHeap(),R=rng(5150),r=(a,b)=>a+R()*(b-a),timers=[],jobs=[],jets=[],groups=new Map(),wear=new Map();
   // Shadows are drawn again only where casters changed (render/sun.js): give a building, a box, [x,y,z,r], or nothing for anywhere.
   const dirty=at=>{const s=sphereOf(at);if (s && source.castersNear) source.castersNear(...s);else source.castersDirty=true;};
@@ -479,7 +479,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     // A vehicle: posts and porches give, walls of light houses open.
     const energy=speed*Math.sqrt((hit.mass ?? 1480)/1480);
     if (hit.weapon==='car' && (kind==='post' && energy>(b.material==='concrete'?17:9) || (kind==='porch' || kind==='deck' || kind==='steps') && energy>12)) {
-      build.breakWing(c,{dx,dz,speed});
+      build.breakWing(c,{dx,dz,speed,push:hit.push ?? null});
       effects.splinters(hit.x,hit.y,hit.z,1,dx,dz);
       events.emit('crash',{speed:7,x:hit.x,y:hit.y,z:hit.z,kind:'wood'});
       build.hurt(b,b.full*.08,{x:hit.x,y:hit.y,z:hit.z,weapon:'car'});
@@ -489,7 +489,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     const soft=b.material==='wood' || b.material==='metal' || b.material==='brick' && b.area<400,size=soft && energy>11?clamp(.55+energy*.03,.7,1.6):0;
     hurtCount++;
     const blow=energy*energy*(soft?.34:.1);
-    build.hurt(b,blow,{x:hit.x,y:b.base+Math.max(.9,hit.y-b.base),z:hit.z,nx:hit.nx ?? -dx,ny:0,nz:hit.nz ?? -dz,weapon:'car',size,reach:energy>12?3.5:0,direct:size>0,power:blow*1.4,radius:2.6});
+    build.hurt(b,blow,{x:hit.x,y:b.base+Math.max(.9,hit.y-b.base),z:hit.z,nx:hit.nx ?? -dx,ny:0,nz:hit.nz ?? -dz,weapon:'car',size,reach:energy>12?3.5:0,direct:size>0,power:blow*1.4,radius:2.6,push:hit.push ?? null});
     return b.gone;
   }
 
@@ -771,9 +771,12 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
   });
 
-  // Every look destruction can show, as stand-ins hidden in the scene from the start: the scene's own first drawing of one of
-  // everything (render/warm.js, before play) links them and their shadow passes, so none is made while something falls.
-  let looks=null;
+  // Every look destruction can show, as stand-ins hidden in the scene. Without `link` they are there from the start, and the scene's
+  // own first drawing of one of everything (render/warm.js, before play) links them and their shadow passes. With `link` (the game's
+  // render/prepare.js, programs linked in the background with the frame's own target bound) they come LATE seconds into play, a few
+  // at a time, long before a weapon is likely out; warm(), when one comes out, links whatever is left at once.
+  let looks=null,waiting=[],played=0,fed=0;
+  const LATE=8,EACH=12,EVERY=.5;
   function stand() {
     if (looks || !source.materials || !Object.keys(source.instancer?.prototypes ?? {}).length) return;
     const bases=[...Object.keys(source.materials).filter(n=>/^(bldg|rec|yard|dock|boat|concrete|deck|stone|rail|bridge|water(Dock|Timber))/.test(n)).map(materialFor),ruin].filter(m=>m?.isMaterial);
@@ -782,12 +785,40 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     const room=new THREE.Mesh(g,ruin);
     Object.assign(room,{castShadow:true,receiveShadow:true,frustumCulled:false});
     looks=new THREE.Group();looks.name='destruction looks';looks.visible=false;
-    looks.add(room,...wreck.warmers(bases),...bodies.warmers());
+    const all=[room,...wreck.warmers(bases),...bodies.warmers()];
+    if (link) waiting=all;else looks.add(...all);
     scene.add(looks);
+  }
+  // A look's shadow pass, as the shadow map will draw it (three's WebGLShadowMap getDepthMaterial, PCF): its own depth material, or
+  // a plain depth material turned and cut as the look is, on the same object. Linked like any look.
+  const SHADOW_SIDE={[THREE.FrontSide]:THREE.BackSide,[THREE.BackSide]:THREE.FrontSide,[THREE.DoubleSide]:THREE.DoubleSide},shades=[];
+  function shadeOf(o) {
+    const m=o.material,d=o.customDepthMaterial ?? Object.assign(new THREE.MeshDepthMaterial(),{side:m.shadowSide ?? SHADOW_SIDE[m.side],map:m.map,alphaMap:m.alphaMap,
+      alphaTest:m.alphaToCoverage?.5:m.alphaTest,displacementMap:m.displacementMap,displacementScale:m.displacementScale,displacementBias:m.displacementBias});
+    if (!o.customDepthMaterial) shades.push(d);
+    return Object.create(o,{material:{value:d,writable:true}});
+  }
+  // A shadow map is drawn into a target of its own (linear, not tone mapped) and with no fog: its programs are linked so, or they are not the same.
+  let shadowTarget=null;
+  function linkShades(list) {
+    if (!list.length) return;
+    shadowTarget??=new THREE.WebGLRenderTarget(1,1);
+    const was=renderer.getRenderTarget(),fog=scene.fog;
+    renderer.setRenderTarget(shadowTarget);scene.fog=null;
+    try {renderer.compile({traverse(f) {list.forEach(f);},traverseVisible() {}},camera,scene);} finally {renderer.setRenderTarget(was);scene.fog=fog;}
+  }
+  function hand(some) {looks.add(...some);link(some);linkShades(some.filter(o=>o.castShadow).map(shadeOf));}
+  function feed(dt) {
+    played+=dt;
+    if (!looks && played>LATE) stand();
+    if (!waiting.length || (fed+=dt)<EVERY) return;
+    fed=0;
+    const some=waiting.splice(0,EACH);
+    hand(some);
   }
   function update(dt) {
     loud=Math.max(0,loud-dt*9);
-    if (!looks) stand();
+    if (link) feed(dt);else if (!looks) stand();
     {const t0=performance.now();pieces.prime(camera.position.x,camera.position.z,jobs.length?.4:1);const d=performance.now()-t0;if (d>12) slow.push(`prime ${d.toFixed(0)}`);}
     // Long sums, a slice a frame; pieces that stand in for what broke first.
     for (const end=performance.now()+3;quick.length && performance.now()<end;) if (step(quick)) quick.shift();
@@ -822,6 +853,8 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       stand();
       if (!looks) return;
       warmed=true;
+      // Whatever has not come yet goes to the linker at once, its shadow passes with it.
+      if (link) {const some=waiting.splice(0);if (some.length) hand(some);return;}
       if (renderer.compileAsync) {looks.visible=true;renderer.compileAsync(looks,camera,scene).catch(()=>{}).finally(()=>{looks.visible=false;});}
     },
     set onCrush(f) {crush=f;},
@@ -830,7 +863,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     /** () -> [{id,x,y,z,size,k}]: what burns and is not ours. */
     set alight(f) {alight=f;},
     state:()=>({holes:build.holes,fires:fire.burning,gone:ledger.events,fallen:build.fallen.length,hurt:hurtCount,loose:bodies.list.length,awake:bodies.awake,vertices:wreck.vertices,heap:heap.cells}),
-    dispose() {off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
+    dispose() {off?.();shadowTarget?.dispose();for (const d of shades) d.dispose();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
   };
   return api;
 }

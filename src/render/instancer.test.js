@@ -16,3 +16,36 @@ test('cells share memory with their packet, so hiding a row in either hides it i
   for (let k=0;k<6;k++) data[k*STRIDE+4]=0;
   for (const p of parts) for (let k=0;k<p.count;k++) assert.equal(p.data[k*STRIDE+4],0);
 });
+
+test('the picture draws only the cells in view; shadow maps and other eyes draw the whole pool',async ()=>{
+  const THREE=await import('three');
+  const {Instancer}=await import('./instancer.js');
+  const scene=new THREE.Scene(),geometry=new THREE.BoxGeometry(1,1,1);
+  const ins=new Instancer(scene,{box:{geometry,material:new THREE.MeshBasicMaterial(),range:300,castShadow:true}});
+  // Four cells of 64 m: two ahead of the eye (-z), two behind it, three posts each.
+  const rows=[];
+  for (const z of [-100,-40,40,100]) for (let k=0;k<3;k++) rows.push([k*3+1,0,z+k,0,1,1,1,0,.5,.5,.5,0]);
+  const data=new Float32Array(rows.length*STRIDE);rows.forEach((r,i)=>data.set(r,i*STRIDE));
+  ins.add('t',[{kind:'box',count:rows.length,data}]);
+  const camera=new THREE.PerspectiveCamera(60,16/9,.5,2000);camera.position.set(0,2,0);camera.lookAt(0,2,-1);
+  for (let i=0;i<4;i++) ins.update(camera);
+  const pool=ins.kinds.get('box'),mesh=pool.meshes[0];
+  assert.equal(pool.count,12);
+  assert.equal(mesh.count,6,'the two cells ahead');
+  const seen=[];for (let i=0;i<mesh.count;i++) seen.push(mesh.instanceMatrix.array[i*16+14]);
+  assert.ok(seen.every(z=>z<0),'only what is ahead');
+  // A shadow map: the whole pool for the pass, the cells in view after it.
+  mesh.onBeforeShadow(null,scene,camera,new THREE.OrthographicCamera());
+  assert.equal(mesh.count,12);assert.equal(mesh.instanceMatrix,pool.matrix);
+  mesh.onAfterShadow(null,scene,camera,new THREE.OrthographicCamera());
+  assert.equal(mesh.count,6);assert.equal(mesh.instanceMatrix,pool.seen.matrix);
+  // The main eye as chosen draws the cells; another eye, or the main one moved since, the whole pool.
+  mesh.onBeforeRender(null,scene,camera);assert.equal(mesh.count,6);mesh.onAfterRender();
+  mesh.onBeforeRender(null,scene,camera.clone());assert.equal(mesh.count,12);mesh.onAfterRender();assert.equal(mesh.count,6);
+  camera.rotation.y+=Math.PI;camera.updateMatrixWorld();
+  mesh.onBeforeRender(null,scene,camera);assert.equal(mesh.count,12);mesh.onAfterRender();
+  // Turned about, the other two cells.
+  ins.update(camera);
+  assert.equal(mesh.count,6);
+  for (let i=0;i<mesh.count;i++) assert.ok(mesh.instanceMatrix.array[i*16+14]>0);
+});

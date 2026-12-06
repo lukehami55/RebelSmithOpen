@@ -7,7 +7,8 @@ import {SEASON_GLSL,seasonUniforms} from '../../render/season-shade.js';
 
 // Must match COVER in plan-planting.js. Ground classes of the ground kit map onto the same codes.
 const CLASS={lawn:1,rough:2,woodland:3,'woodland floor':3,gravel:4,sand:4,crop:5,dry:6,soil:0,none:0};
-const FIELD=128, FINE=2, ROWS=16;     // metres across, cover texels per metre, frames to read the field anew
+// metres across, cover texels per metre, frames to read the field anew at least, ms a frame for reading ahead, cover not read yet
+const FIELD=128, FINE=2, ROWS=16, SPARE=.6, UNREAD=255;
 export const RINGS={
   high:[{patch:3,radius:17,blades:5200,segments:1,width:.62},{patch:6,radius:52,blades:3000,segments:1,width:1.5}],
   balanced:[{patch:3,radius:13,blades:3600,segments:1,width:.74},{patch:6,radius:40,blades:1800,segments:1,width:1.9}],
@@ -121,66 +122,123 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
   const coverAt=(x,z)=>(world.clearanceAt?.(x,z) ?? 1)<.12?0:classAt(x,z) ?? world.coverAt?.(x,z) ?? 1;
   const rings=RINGS[quality].map((spec,index)=>createRing(spec,index,shared));
   for (const r of rings) object.add(r.mesh);
-  let centre=null,redo=null;
+  let centre=null;
+  const stats={read:0,forced:0,fresh:0,stale:0};
 
   const fillHeight=(i,j)=>{height[mod(j,FIELD)*FIELD+mod(i,FIELD)]=heightAt(i+.5,j+.5);};
   const fillCover=(i,j)=>{cover[mod(j,FIELD*FINE)*FIELD*FINE+mod(i,FIELD*FINE)]=coverAt((i+.5)/FINE,(j+.5)/FINE);};
   const fillTint=(i,j)=>{const c=tintAt((i+.5)*2,(j+.5)*2);tint.set([c[0],c[1],c[2],1],(mod(j,FIELD/2)*FIELD/2+mod(i,FIELD/2))*4);};
-  // Scroll one lattice: only rows and columns that entered the window are sampled.
-  const scroll=(fill,per,side,from,to)=>{
-    const a=[Math.floor(to[0]*per)-side/2,Math.floor(to[1]*per)-side/2],b=from && [Math.floor(from[0]*per)-side/2,Math.floor(from[1]*per)-side/2];
-    if (!b || Math.abs(a[0]-b[0])>=side || Math.abs(a[1]-b[1])>=side) {
-      for (let j=0;j<side;j++) for (let i=0;i<side;i++) fill(a[0]+i,a[1]+j);
-      return true;
+  // The field is a window about the eye on three wrapped lattices: what stays in it when the eye moves is kept. Each lattice lists
+  // rectangles [i0,i1,j0,j1) (texels, world-fixed): `fresh` came into the window and is unread (its cover says UNREAD, which grows
+  // nothing); `stale` is read again after a tile came or went, its old texels standing till then. Rows are read nearest first, a
+  // share of a millisecond a frame, and at once where a blade could stand (within the reach of the rings): never a finished row again.
+  const lattices=[{fill:fillHeight,per:1,side:FIELD,map:heightMap},{fill:fillCover,per:FINE,side:FIELD*FINE,map:coverMap,unread:true},
+    {fill:fillTint,per:.5,side:FIELD/2,map:tintMap}].map(l=>({...l,fresh:[],stale:[]}));
+  const reach=Math.max(...RINGS[quality].map(r=>r.radius)),need=reach+3.5;
+  const windowOf=(l,c)=>[Math.floor(c[0]*l.per)-l.side/2,Math.floor(c[1]*l.per)-l.side/2];
+  const blank=(l,r)=>{
+    if (!l.unread) return;
+    const s=l.side,i0=mod(r[0],s),n=r[1]-r[0];
+    for (let j=r[2];j<r[3];j++) {const o=mod(j,s)*s;if (i0+n<=s) cover.fill(UNREAD,o+i0,o+i0+n);else {cover.fill(UNREAD,o+i0,o+s);cover.fill(UNREAD,o,o+i0+n-s);}}
+  };
+  const enter=(l,r,join=true)=>{
+    if (r[0]>=r[1] || r[2]>=r[3]) return;
+    // A wide and deep rectangle (a jump) goes in squares 8 m across, so that what is owed at once is about the reach, not whole lines of the field.
+    const w=8*l.per;
+    if (r[1]-r[0]>w && r[3]-r[2]>w) {for (let j=r[2];j<r[3];j+=w) for (let i=r[0];i<r[1];i+=w) enter(l,[i,Math.min(r[1],i+w),j,Math.min(r[3],j+w)],false);return;}
+    blank(l,r);
+    // A steady eye adds a strip a frame beside the last: one rectangle, while it stays a strip.
+    const q=join && l.fresh.at(-1),strip=(i0,i1,j0,j1)=>i1-i0<=w || j1-j0<=w;
+    if (q && q[0]===r[0] && q[1]===r[1] && (q[3]===r[2] || q[2]===r[3]) && strip(q[0],q[1],Math.min(q[2],r[2]),Math.max(q[3],r[3]))) {q[2]=Math.min(q[2],r[2]);q[3]=Math.max(q[3],r[3]);}
+    else if (q && q[2]===r[2] && q[3]===r[3] && (q[1]===r[0] || q[0]===r[1]) && strip(Math.min(q[0],r[0]),Math.max(q[1],r[1]),q[2],q[3])) {q[0]=Math.min(q[0],r[0]);q[1]=Math.max(q[1],r[1]);}
+    else l.fresh.push(r);
+  };
+  const shift=(l,from,to)=>{
+    const [a,b]=windowOf(l,to),s=l.side,old=from && windowOf(l,from);
+    if (old && old[0]===a && old[1]===b) return;
+    const clip=r=>{r[0]=Math.max(r[0],a);r[1]=Math.min(r[1],a+s);r[2]=Math.max(r[2],b);r[3]=Math.min(r[3],b+s);return r[0]<r[1] && r[2]<r[3];};
+    if (!old || Math.abs(a-old[0])>=s || Math.abs(b-old[1])>=s) {
+      l.fresh=[];l.stale=[];
+      enter(l,[a,a+s,b,b+s]);
+      return;
     }
-    if (a[0]===b[0] && a[1]===b[1]) return false;
-    for (let j=0;j<side;j++) for (let i=0;i<side;i++) {
-      const x=a[0]+i,z=a[1]+j,inside=x>=b[0] && x<b[0]+side && z>=b[1] && z<b[1]+side;
-      if (inside) {i=b[0]+side-1-a[0];continue;}
-      fill(x,z);
+    l.fresh=l.fresh.filter(clip);l.stale=l.stale.filter(clip);
+    const [p,q]=old;
+    // Columns that came in, every row; then rows that came in, over the columns both windows hold.
+    if (a>p) enter(l,[p+s,a+s,b,b+s]);else if (a<p) enter(l,[a,p,b,b+s]);
+    const c0=Math.max(a,p),c1=Math.min(a,p)+s;
+    if (b>q) enter(l,[c0,c1,q+s,b+s]);else if (b<q) enter(l,[c0,c1,b,q]);
+  };
+  // Lines of a list nearest the eye first: a wide rectangle by rows, a tall one by columns, from the end nearer the eye (one the eye's
+  // row or column runs through is split there, so its nearest line is an end).
+  const readRows=(l,list,ex,ez,limit,quota,end)=>{
+    let n=0;
+    const ei=Math.floor(ex),ej=Math.floor(ez),L2=limit*limit;
+    for (let k=0;k<list.length;k++) {
+      const r=list[k];
+      if (r[1]-r[0]>=r[3]-r[2]) {if (ej>r[2] && ej<r[3]-1) {list.push([r[0],r[1],ej+1,r[3]]);r[3]=ej+1;}}
+      else if (ei>r[0] && ei<r[1]-1) {list.push([ei+1,r[1],r[2],r[3]]);r[1]=ei+1;}
     }
-    return true;
+    for (;;) {
+      let best=null,line=0,d2=Infinity;
+      for (const r of list) {
+        if (r[0]>=r[1] || r[2]>=r[3]) continue;
+        let d,at;
+        if (r[1]-r[0]>=r[3]-r[2]) {at=Math.abs(r[2]+.5-ez)<=Math.abs(r[3]-.5-ez)?r[2]:r[3]-1;const dx=ex<r[0]?r[0]-ex:ex>r[1]?ex-r[1]:0,dz=at+.5-ez;d=dx*dx+dz*dz;}
+        else {at=Math.abs(r[0]+.5-ex)<=Math.abs(r[1]-.5-ex)?r[0]:r[1]-1;const dz=ez<r[2]?r[2]-ez:ez>r[3]?ez-r[3]:0,dx=at+.5-ex;d=dx*dx+dz*dz;}
+        if (d<d2) {d2=d;best=r;line=at;}
+      }
+      if (!best || d2>=L2 && n>=quota && performance.now()>=end) break;
+      let m;
+      if (best[1]-best[0]>=best[3]-best[2]) {for (let i=best[0];i<best[1];i++) l.fill(i,line);m=best[1]-best[0];if (line===best[2]) best[2]++;else best[3]--;}
+      else {for (let j=best[2];j<best[3];j++) l.fill(line,j);m=best[3]-best[2];if (line===best[0]) best[0]++;else best[1]--;}
+      n+=m;
+      if (d2<L2) stats.forced+=m;
+    }
+    for (let k=list.length-1;k>=0;k--) if (list[k][0]>=list[k][1] || list[k][2]>=list[k][3]) list.splice(k,1);
+    if (n) l.map.needsUpdate=true;
+    stats.read+=n;
+    return n;
+  };
+  const work=(eye,drawn)=>{
+    const end=performance.now()+SPARE;
+    stats.read=stats.forced=0;
+    for (const l of lattices) readRows(l,l.fresh,eye.x*l.per,eye.z*l.per,drawn?need*l.per:0,0,end);
+    // What is read again goes at least as fast as a sixteenth of the field a frame.
+    for (const l of lattices) readRows(l,l.stale,eye.x*l.per,eye.z*l.per,0,Math.ceil(l.side/ROWS)*l.side,end);
+    stats.fresh=lattices.reduce((s,l)=>s+l.fresh.reduce((t,r)=>t+(r[1]-r[0])*(r[3]-r[2]),0),0);
+    stats.stale=lattices.reduce((s,l)=>s+l.stale.reduce((t,r)=>t+(r[1]-r[0])*(r[3]-r[2]),0),0);
   };
 
-  // Read anew a few rows of each lattice a frame, inside `redo.box` [w,n,e,s] (metres): the old texels stand until their row is read.
-  const lattices=[[fillHeight,1,FIELD,heightMap],[fillCover,FINE,FIELD*FINE,coverMap],[fillTint,.5,FIELD/2,tintMap]];
-  const reread=()=>{
-    const [w,n,e,s]=redo.box;
-    redo.cursor.forEach((row,k)=>{
-      const [fill,per,side,map]=lattices[k],a0=Math.floor(centre[0]*per)-side/2,b0=Math.floor(centre[1]*per)-side/2;
-      const i0=Math.max(a0,Math.floor(w*per)-1),i1=Math.min(a0+side,Math.ceil(e*per)+1),j1=Math.min(b0+side,Math.ceil(s*per)+1);
-      if (row===null) row=Math.floor(n*per)-1;
-      row=Math.max(row,b0);
-      for (let left=Math.ceil(side/ROWS);left>0 && row<j1;left--,row++) for (let i=i0;i<i1;i++) fill(i,row);
-      if (i0<i1) map.needsUpdate=true;
-      redo.cursor[k]=row;
-      if (row>=j1) redo.cursor[k]=Infinity;
-    });
-    if (redo.cursor.every(r=>r===Infinity)) redo=null;
-  };
-
-  return {object,rings,
-    /** Re-read ground data, e.g. after a tile near the camera arrived: inside bounds [w,n,e,s] (metres), or everywhere, over the next frames. */
+  return {object,rings,stats,
+    /** Where the field stands: [x,z] metres, or null before the first look. */
+    get centre() {return centre && [...centre];},
+    /** Re-read ground data, e.g. after a tile near the camera arrived or left: inside bounds [w,n,e,s] (metres), or everywhere, over the next frames. */
     invalidate(bounds=null) {
       if (!centre) return;
-      const box=bounds ?? [-Infinity,-Infinity,Infinity,Infinity];
-      redo={box:redo?[Math.min(redo.box[0],box[0]),Math.min(redo.box[1],box[1]),Math.max(redo.box[2],box[2]),Math.max(redo.box[3],box[3])]:box,cursor:[null,null,null]};
+      for (const l of lattices) {
+        const [a,b]=windowOf(l,centre),s=l.side,p=l.per;
+        const r=bounds?[Math.max(a,Math.floor(bounds[0]*p)-1),Math.min(a+s,Math.ceil(bounds[2]*p)+1),Math.max(b,Math.floor(bounds[1]*p)-1),Math.min(b+s,Math.ceil(bounds[3]*p)+1)]:[a,a+s,b,b+s];
+        if (r[0]>=r[1] || r[2]>=r[3]) continue;
+        l.stale=l.stale.filter(q=>q[0]<r[0] || q[1]>r[1] || q[2]<r[2] || q[3]>r[3]);
+        l.stale.push(r);
+      }
     },
-    update(camera,time=0) {
+    /** seen=false: the field is read toward this eye but nothing is drawn (a stand-in eye walking ahead): no reads are owed at once. */
+    update(camera,time=0,seen=true) {
       const eye=shared.uEye.value.setFromMatrixPosition(camera.matrixWorld),next=[Math.round(eye.x),Math.round(eye.z)];
       shared.uTime.value=time%3600;
       const ground=heightAt(eye.x,eye.z),above=eye.y-ground;
-      // High above the ground every blade has already shrunk away.
-      object.visible=above<RINGS[quality].at(-1).radius;
-      if (!object.visible) return;
+      // High above the ground every blade has already shrunk away; the field follows while the eye may come down to it soon.
+      const drawn=seen && above<reach;
+      object.visible=drawn;
+      if (!drawn && above>=reach*3) return;
       if (!centre || centre[0]!==next[0] || centre[1]!==next[1]) {
-        if (!centre || Math.abs(next[0]-centre[0])>=FIELD || Math.abs(next[1]-centre[1])>=FIELD) redo=null; // read whole below
-        if (scroll(fillHeight,1,FIELD,centre,next)) heightMap.needsUpdate=true;
-        if (scroll(fillCover,FINE,FIELD*FINE,centre,next)) coverMap.needsUpdate=true;
-        if (scroll(fillTint,.5,FIELD/2,centre,next)) tintMap.needsUpdate=true;
+        for (const l of lattices) shift(l,centre,next);
         centre=next;
       }
-      if (redo) reread();
+      work(eye,drawn);
+      if (!drawn) return;
       for (const r of rings) r.update(camera,eye,ground,(x,z)=>cover[mod(Math.floor(z*FINE),FIELD*FINE)*FIELD*FINE+mod(Math.floor(x*FINE),FIELD*FINE)]);
     },
     dispose() {

@@ -40,6 +40,7 @@ import {isPaved,surfaceOf} from './physics/surfaces.js';
 import {discOverlap} from './physics/shapes.js';
 import {clamp} from './core/math.js';
 import {worldView} from './core/world-view.js';
+import {prepare} from '../render/prepare.js';
 
 export {controls};
 export {createFleet} from './vehicles/fleet.js';
@@ -68,7 +69,8 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const rig=createCameraRig(camera,world);
   if (options.fov) rig.fov=options.fov;
   const burner=createBurner({effects,events});
-  const destruct=createDestruction({scene,world,effects,events,renderer,camera,detail:tier.detail});
+  // Destruction's looks are linked in the background after arrival (render/prepare.js), not before play.
+  const destruct=createDestruction({scene,world,effects,events,renderer,camera,detail:tier.detail,link:prepare});
   if (source.tiles) {world.damage=destruct.damage;world.blast=destruct.blast;}
   const waterFx=waterKit.createWaterFx?.({scene,world}) ?? null,swim=waterKit.createSwim?.(world) ?? null;
   const walker=createWalker(world),character=createCharacter(scene,assets,{ground:(x,z,y)=>walker.standAt(x,z,y)}),drone=createDrone({scene,world,assets});

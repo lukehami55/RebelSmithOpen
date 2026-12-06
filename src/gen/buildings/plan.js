@@ -271,12 +271,13 @@ function driveSide(p) {
   return run>3.5?{side:sides[0],x,z,dirX,dirZ}:null;
 }
 /**
- * The returns never make a building lower than the map's own height where the two roughly agree (the highest returns, `ridge`, within 60%):
+ * The returns never make a building lower than the map's own height where the two roughly agree (the highest returns, `ridge`, within 25%):
  * on a slope, behind a parapet or under a roof read as pitched, the eave reads a storey or more short. Where they disagree by more the map is wrong (a mast, a typo) and the survey stands. Mapped floors are kept by massing().
  */
 export function mappedOr(b,ridge,seen) {
   const mapped=b.height>0?b.height:0;
-  return mapped && Math.max(seen,ridge)>mapped*.6 && seen<mapped?mapped:seen;
+  // The eave may read a storey short; the highest returns do not: a ridge more than a quarter under the map's height means the map is high.
+  return mapped && Math.max(seen,ridge)>=mapped*.75 && seen<mapped?mapped:seen;
 }
 
 function markMobileHomes(records) {

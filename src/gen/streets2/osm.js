@@ -2,6 +2,8 @@
 // nodes shared where pieces meet (the map's connectors), lines clipped to a box. Pure: the same pieces give the same XML.
 import {toGeo} from '../../data/geography.js';
 import {DIP,smoothDips} from './dips.js';
+import {centreQuestion} from '../roads/centre-lane.js';
+import {medianOf,surveyedLanes} from '../roads/lane-count.js';
 const DIP_REACH=DIP+20;
 
 const DRIVE=/^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|unknown)$/;
@@ -56,6 +58,10 @@ export function tagsOf(r) {
       // The engine plans a shared centre lane only when it is told what the lane is for; else it is a third driving lane.
       if (h.turnL===3) {t['lanes:both_ways']='1';t['turn:lanes:both_ways']='left';}
     }
+  }
+  // A surveyed count of through lanes only, where the inventory says the middle turns (TURN_LANES_L 3): the shared lane is added.
+  if (t.lanes && centreQuestion(r,surveyedLanes(r),medianOf(h,f.divider))==='hpms') {
+    t.lanes=String(Number(t.lanes)+1);t['lanes:both_ways']='1';t['turn:lanes:both_ways']='left';
   }
   return t;
 }

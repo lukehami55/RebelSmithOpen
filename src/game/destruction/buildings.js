@@ -222,12 +222,10 @@ export function createBuildings(ctx) {
   /** Dust that boils up around a footprint for a while. */
   function cloud(x,y,z,ring,material,seconds,top,big=1) {dusts.push({x,y,z,ring,material,left:seconds,seconds,clock:0,top,big});}
 
-  /** Everything of a building comes down. */
+  /** Everything of a building comes down. Nothing is worked out here: it stands until its job has its pieces ready (fall.js whole). */
   function collapse(b,x,y,z,weapon,push=null) {
     if (b.gone) return;
-    const S=cellsOf(b),left=S?standing(S)/S.total:1;
-    if (S) {for (let c=0;c<S.count;c++) if (S.occ[c] && !S.down[c]) {S.down[c]=1;S.s[c]=0;}}
-    fall.whole(b,x,y,z,weapon,push,Math.max(.15,left));
+    fall.whole(b,x,y,z,weapon,push,null);
   }
 
   /**

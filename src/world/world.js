@@ -94,6 +94,11 @@ export class World {
     this.destroyed=new Set(); // ids of things the player has brought down
     this.told=null;
     this.spill=new Map(); // tile key -> colliders of other tiles that reach into it
+    // For the tools: when each tile was first wanted with no worker for it, what was given up, what was decoded where.
+    this.wantedAt=new Map();
+    this.cancels=[];
+    this.decodes=[];
+    this.lags=[]; // [worker, epoch ms, ms its timer has been late in all]: how busy each worker was
   }
 
   open(origin) {
@@ -123,6 +128,7 @@ export class World {
     this.fresh=null;
     this.reveal.staging=null;
     this.destroyed.clear();
+    this.wantedAt.clear();
   }
 
   /** callback(tile,packet): close detail was brought out; what is gone from it must go again. */
@@ -175,6 +181,7 @@ export class World {
     this.beyond=beyond;
     const open=list.filter(t=>{
       if (this.tiles.has(t.key) || this.pending.has(t.key)) return false;
+      if (!this.wantedAt.has(t.key)) this.wantedAt.set(t.key,now);
       const fail=this.failed.get(t.key);
       return !fail || now-fail.at>restAfter(fail.count);
     });
@@ -279,6 +286,7 @@ export class World {
   }
   cancel(job) {
     this.pending.delete(job.key);
+    if (this.cancels.length<2000) this.cancels.push({key:job.key,stage:job.stage,way:job.way,ms:Math.round(performance.now()-job.at)});
     this.wasted=(this.wasted ?? 0)+1;
     this.workers[job.worker]?.postMessage({type:'cancel',key:job.key});
   }
@@ -292,6 +300,9 @@ export class World {
   }
 
   receive(data) {
+    // For the tools: what each worker decoded ([worker, kind, key, ms]).
+    if (data.work?.decodes.length && this.decodes.length<40000) for (const d of data.work.decodes) this.decodes.push([data.work.worker,...d]);
+    if (data.work && this.lags.length<20000) this.lags.push([data.work.worker,data.work.at,data.work.lag,data.type]);
     if (data.epoch!==this.epoch) return;
     if (data.type==='horizon') {this.onHorizon?.(data);return;}
     if (data.type==='scouted') {this.scouting--;return;}
@@ -334,7 +345,8 @@ export class World {
     lap.push(performance.now());
     this.mergeLanes(tile);
     lap.push(performance.now());
-    tile.trace={...data.trace,asked:Math.round(performance.timeOrigin+job.at),standing:Math.round(performance.timeOrigin+began),here:[]};
+    tile.trace={...data.trace,wanted:Math.round(performance.timeOrigin+(this.wantedAt.get(data.key) ?? job.at)),asked:Math.round(performance.timeOrigin+job.at),standing:Math.round(performance.timeOrigin+began),here:[]};
+    this.wantedAt.delete(data.key);
     this.fresh=tile;
     if (this.quick || !this.focus || gapTo(this.focus[0],this.focus[1],tile.tx,tile.tz)<SOON) this.reveal.show(tile);
     // Where this tile's time went: in the worker (epoch ms) and here (ms: meshes, lanes, listeners).

@@ -3,6 +3,7 @@ import {abortableDelay,sharedRead} from './requests.js';
 import {netFetch,RANK,tileGeo} from './net.js';
 import {decodeMvtTile, latLonToTileXY} from './upstream-geo.js';
 import {Keep} from './keep.js';
+import {decoded as noteDecode} from './decode-log.js';
 
 export const RELEASE = '2026-11-18.0';
 const OVERTURE = 'https://tiles.overturemaps.org';
@@ -136,11 +137,11 @@ export class MapSource {
         input = await new Response(stream).arrayBuffer();
       }
       weight = input.byteLength;
-      if (!this.ahead) decoded = decodeMvtTile(input,z,x,y,OPEN_LAYERS);
+      if (!this.ahead) {const t=performance.now();decoded = decodeMvtTile(input,z,x,y,OPEN_LAYERS);noteDecode('mvt',`open/${z}/${x}/${y}`,performance.now()-t);}
     } else {
       const tile = await archive.getZxy(z,x,y,context.signal);
       if (tile) weight = tile.data.byteLength;
-      if (tile && !this.ahead) decoded = decodeMvtTile(tile.data,z,x,y,THEME_LAYERS[theme]);
+      if (tile && !this.ahead) {const t=performance.now();decoded = decodeMvtTile(tile.data,z,x,y,THEME_LAYERS[theme]);noteDecode('mvt',`${theme}/${z}/${x}/${y}`,performance.now()-t);}
     }
     context.signal.throwIfAborted();
     // Readers know the tile by its address, which is also the name of a layer.

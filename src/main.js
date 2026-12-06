@@ -189,7 +189,8 @@ const grass=createGrass({quality:settings.quality,world:{
 scene.add(grass.object);
 // What a tile brings is linked as it arrives, out of sight, not at its first draw (render/prepare.js).
 world.onTile((kind,tile)=>{if (kind==='add') prepare(tile.group.children);});
-world.onTile((kind,tile)=>{if (camera.position.x>tile.bounds[0]-80 && camera.position.x<tile.bounds[2]+80 && camera.position.z>tile.bounds[1]-80 && camera.position.z<tile.bounds[3]+80) grass.invalidate(tile.bounds);});
+// The grass reads again what it holds of a tile that came or went (it keeps only its own field, wherever its eye stands).
+world.onTile((kind,tile)=>grass.invalidate(tile.bounds));
 game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,hour:()=>sky.hour,container:document.getElementById('hud'),cull:()=>state==='play' && !glide.on && !reflects,assetBase:`${base}assets/game/`,fov:settings.fov,
   units:settings.units,onPause:pause,onMapPoint(p) {travel({...geoOf(p.x,p.z),name:p.title,title:p.title},p.action);}}});
 game.hud.northUp=settings.compass==='north';

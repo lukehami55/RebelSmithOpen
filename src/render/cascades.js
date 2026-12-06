@@ -8,6 +8,8 @@ export function setCascades(list,right,top,toward=null) {Object.assign(held,{lis
 /** Changes whenever the maps turn (a new hour). */
 export const cascadeVersion=()=>held.version;
 export function turned() {held.version++;}
+/** Toward the sun (the maps' w axis), or null before the maps exist. */
+export const sunward=()=>held.toward;
 
 /** The innermost map that reaches a sphere: 0, 1, 2, or 3 for none. Unknown maps reach everything. */
 export function innermost(x,y,z,r) {

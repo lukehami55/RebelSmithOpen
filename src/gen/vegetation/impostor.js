@@ -195,8 +195,15 @@ if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) vegKeep=smoothstep(-.25,.3,vPrun
 if (vFade.x<1. || vFade.y<1.) vegKeep*=vegMelt(vFade.xy,vegBlots(vQuad,vTintSeed.w));
 if (vegKeep<=.12) discard;
 vec4 vw=vec4((1.-vFrames.y)*(1.-vFrames.w),vFrames.y*(1.-vFrames.w),(1.-vFrames.y)*vFrames.w,vFrames.y*vFrames.w);
-// The faintest of the four frames is let go: three at most, and the weights still change smoothly.
-vw=max(vw-min(min(vw.x,vw.y),min(vw.z,vw.w)),0.);
+// The faintest of the four frames is let go: three at most, and the weights still change smoothly. A tree whose frame is under
+// about 35 pixels lets the third go too (two frames, four reads), from about 50 pixels gradually: no switch, nothing to see.
+float vegSmall=smoothstep(3.6,5.2,length(vec2(length(dFdx(vA.xy)),length(dFdy(vA.xy))))*${FRAME.toFixed(1)}); // atlas texels a pixel, x1.4
+float vegFourth=min(min(vw.x,vw.y),min(vw.z,vw.w)),vegThird=0.;
+if (vegSmall>0.) {
+  float hi=max(max(vw.x,vw.y),max(vw.z,vw.w)),second=max(min(max(vw.x,vw.y),max(vw.z,vw.w)),max(min(vw.x,vw.y),min(vw.z,vw.w)));
+  vegThird=vw.x+vw.y+vw.z+vw.w-vegFourth-hi-second;
+}
+vw=max(vw-mix(vegFourth,vegThird,vegSmall),0.);
 vw/=max(vw.x+vw.y+vw.z+vw.w,1e-4);
 vegNormal=vec4(0.);
 vegBare=0.;

@@ -8,6 +8,7 @@ import {terrariumHeights} from './terrarium.js';
 import {abortableDelay,sharedRead} from './requests.js';
 import {hurried} from './hurry.js';
 import {Keep} from './keep.js';
+import {decoded} from './decode-log.js';
 
 export const DEM_BLOCK=512,DEM_PAD=32,DEM_STEP=2;
 export const SHEET=1024;
@@ -86,11 +87,13 @@ export class ElevationBlocks {
     const held=await cache?.match(address).catch(()=>null) ?? await hasty?.match(address).catch(()=>null);
     const bounds=[sx*SHEET-DEM_PAD,sz*SHEET-DEM_PAD,(sx+1)*SHEET+DEM_PAD,(sz+1)*SHEET+DEM_PAD];
     if (held) {
-      const packed=new Float32Array(await held.arrayBuffer());
+      const t=performance.now(),packed=new Float32Array(await held.arrayBuffer());
+      decoded('sheet kept',`${sx},${sz}`,performance.now()-t);
       const label=decodeURIComponent(held.headers.get('x-source') ?? '');
       return {bounds,heights:unpackHeights(packed,WIDE*WIDE),source:label,missing:0,errors:[],late:label==='worldwide terrain'};
     }
-    const read=await this.read(bounds,origin,signal,allow),packed=packHeights(read.heights);
+    const t=performance.now(),read=await this.read(bounds,origin,signal,allow),packed=packHeights(read.heights);
+    decoded('sheet read',`${sx},${sz}`,performance.now()-t);
     if (cache && !read.missing) {
       // Ground made in a hurry holds for this visit only.
       await (read.late?hasty ?? cache:cache).put(address,new Response(packed.slice(),{headers:{'x-source':encodeURIComponent(read.source)}})).catch(()=>{});

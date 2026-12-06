@@ -8,6 +8,7 @@ import {fitRoundabouts} from '../streetscape/roundabouts.js';
 import {alignGores,planTapers} from './gores.js';
 import {wallRoom} from './walls.js';
 import {medianOf,surveyedLanes} from './lane-count.js';
+import {centreQuestion,holdsCentre} from './centre-lane.js';
 import {alignRuns,placeLines} from './runs.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
@@ -79,6 +80,9 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   const sides=sidesOfEdge(edge),h=edge.facts?.hpms,mapped=edge.width ?? edge.facts?.width;
   // A median the inventory knows on a street mapped as one line (a divided street is mapped as two).
   const middle=!oneway && !beside?.gap && !surveyed?.centre?medianOf(h,edge.facts?.divider):null;
+  // A centre turn lane the survey's count left out: the inventory says so, or the pavement is a lane wider than the count (centre-lane.js).
+  const question=centreQuestion(edge,surveyed,middle);
+  if (question==='hpms' || question==='read' && holdsCentre(mapped ?? (measured?measured*2:null),surveyed.lanes[0])) surveyed={...surveyed,centre:true};
   if (surveyed) {
     // The survey says how many lanes; the photograph only how much lies beside them.
     const [f,b]=surveyed.lanes,W=laneOf(edge,freewayish),bike=sides.bikes.some(v=>/lane|track/.test(v ?? ''))?1.8:0;
@@ -134,7 +138,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   }
   return {half,density,measured:Boolean(measured),divided:Boolean(beside?.gap),curbed,rural,freeway,lanes,centre,laneWidth:width,speed,rank:RANK[cls] ?? 1,
     sure:surveyed?.sure ?? (measured?.45:.2),counted:surveyed?.source ?? (measured?'photo':'class'),...(surveyed?.single?{single:true}:{}),...(squeezed?{squeezed}:{}),
-    ...(surveyed?.turns?{turns:surveyed.turns}:{}),...(middle && !centre && lanes[0] && lanes[1]?{median:middle}:{}),survey:sides,measuredHalf:measured ?? null,room,gap:beside?.gap ?? 0};
+    ...(surveyed?.turns?{turns:surveyed.turns}:{}),...(middle && !centre && lanes[0] && lanes[1]?{median:middle}:{}),...(question && surveyed.centre?{addCentre:question}:{}),survey:sides,measuredHalf:measured ?? null,room,gap:beside?.gap ?? 0};
 }
 
 /** What the survey says of each side, [left,right] in the edge's direction: walks, bike lanes, parking ('no' or how cars stand), shoulders. */

@@ -200,17 +200,20 @@ export function paintLines(paint,edge,s0,s1) {
   function strip(p,r,off,q) {
     const line=r-p>.05?slice(edge.points,p,r):[];
     if (line.length<2) return;
-    const list=samples(line,1.6),put=list.map((v,k)=>{
+    // Edge lines of a through road may turn dotted beside a ramp's lane (gores.js neighbours): finer steps for 0.9 m dots.
+    const list=samples(line,q.shared && paint.covered && !edge.link?.45:1.6),put=list.map((v,k)=>{
       let {dx,dz}=v;
       if (k===0 && p<.02 && j.a) [dx,dz]=j.a.tangent;
       if (k===list.length-1 && r>edge.length-.02 && j.b) [dx,dz]=j.b.tangent;
-      return {x:v.x,z:v.z,dx,dz,o:off(p+v.s)};
+      return {x:v.x,z:v.z,s:v.s,dx,dz,o:off(p+v.s)};
     });
     for (let k=1;k<put.length;k++) {
       const u=put[k-1],v=put[k],mx=(u.x-u.dz*u.o+v.x-v.dz*v.o)/2,mz=(u.z+u.dx*u.o+v.z+v.dx*v.o)/2;
-      if (!paint.inside(mx,mz) || paint.covered?.(mx,mz,u.dx,u.dz,q.shared) || paint.off?.(mx,mz)) continue;
-      const ids=[];
-      for (const w of [u,v]) for (const o of [w.o-.055,w.o+.055]) ids.push(paint.vertex(w.x-w.dz*o,w.z+w.dx*o,q.color));
+      const c=paint.inside(mx,mz)?paint.covered?.(mx,mz,u.dx,u.dz,q.shared):true;
+      // Dotted: 0.9 m of paint in every 3.6 m (fixed to the edge's own length, so every tile paints the same dots), 0.2 m wide.
+      if (c && !(c==='dot' && (p+(u.s+v.s)/2)%3.6<.9) || paint.off?.(mx,mz)) continue;
+      const ids=[],w2=c==='dot'?.1:.055;
+      for (const w of [u,v]) for (const o of [w.o-w2,w.o+w2]) ids.push(paint.vertex(w.x-w.dz*o,w.z+w.dx*o,q.color));
       paint.index.push(ids[0],ids[1],ids[2],ids[1],ids[3],ids[2]);
     }
   }

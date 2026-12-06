@@ -129,28 +129,47 @@ export function slantParking(edge,shares) {
  * Downtown walks (streets/kerbs.js): on a walled side (shares[k] >= .5) the kerb stands at least WALK from the building line, room for a tree
  * grate 1 m off the kerb and a clear path past it; the walk then fills to the wall. The street gives up room at that kerb (shoulder, parking
  * wider than a row, buffer, bike lane over 1.5 m), then lane width down to 3 m; never a lane or a row of cars. The line moves so the lanes stay put.
+ * Where both sides are walled and one walk is still short, the street moves across toward the other wall as far as that walk can spare
+ * (giving up its own kerb room first): a mapped line is drawn a metre or two off the middle of its street more often than walls stand wrong.
  */
 export const WALK=3.6;
 export function fitWalks(edge,shares) {
-  const s=edge.laneSpec.map(l=>({...l})),gaps=shares.gaps ?? [shares.gap,shares.gap],cut=[0,0];
-  [1,-1].forEach((k,i)=>{
-    if (shares[i]<.5 || !(gaps[i]<FAR_WALL)) return;
-    let over=(k>0?s.at(-1).to:-s[0].from)-(gaps[i]-WALK);
-    if (over<=.05) return;
-    const least={shoulder:0,buffer:.3,bike:1.5,parking:null};
-    for (const l of k>0?s.toReversed():s) {
+  const s=edge.laneSpec.map(l=>({...l})),gaps=shares.gaps ?? [shares.gap,shares.gap],cut=[0,0],short=[0,0];
+  const walled=i=>shares[i]>=.5 && gaps[i]<FAR_WALL,least={shoulder:0,buffer:.3,bike:1.5,parking:null};
+  const outer=i=>(i===0?s.at(-1).to:-s[0].from)-cut[i];
+  // Kerb room at side i (0 right, 1 left) given up, up to `over`: shoulders, buffers and wide bike lanes, then parking to a row; `lanes` then lanes to 3 m.
+  const give=(i,over,lanes)=>{
+    let t0=0;
+    for (const l of i===0?s.toReversed():s) {
       if (over<=0 || l.kind==='lane' || l.kind==='centre' || l.kind==='median') break;
-      const floor=l.kind==='parking'?(/diag|perp/.test(l.stand ?? '')?4.8:2.4):least[l.kind] ?? l.to-l.from,t=Math.min(over,Math.max(0,l.to-l.from-floor));
-      l.cut=(l.cut ?? 0)+t;over-=t;cut[i]+=t;
+      const floor=l.kind==='parking'?(/diag|perp/.test(l.stand ?? '')?4.8:2.4):least[l.kind] ?? l.to-l.from,t=Math.min(over,Math.max(0,l.to-l.from-(l.cut ?? 0)-floor));
+      l.cut=(l.cut ?? 0)+t;over-=t;cut[i]+=t;t0+=t;
     }
-    if (over>0) {
-      const lanes=s.filter(l=>l.kind==='lane' || l.kind==='centre'),each=Math.min(over/lanes.length,Math.max(0,Math.min(...lanes.map(l=>l.to-l.from))-3));
-      for (const l of lanes) {l.cut=(l.cut ?? 0)+each;cut[i]+=each;}
+    if (over>0 && lanes) {
+      const list=s.filter(l=>l.kind==='lane' || l.kind==='centre'),each=Math.min(over/list.length,Math.max(0,Math.min(...list.map(l=>l.to-l.from-(l.cut ?? 0)))-3));
+      for (const l of list) {l.cut=(l.cut ?? 0)+each;cut[i]+=each;over-=each;}
     }
+    return over;
+  };
+  [0,1].forEach(i=>{
+    if (!walled(i)) return;
+    const over=outer(i)-(gaps[i]-WALK);
+    if (over>.05) short[i]=give(i,over,true);
   });
-  if (cut[0]+cut[1]<.05) return false;
+  // Still short on one walled side: the street moves toward the other wall, which gives up kerb room for it if it must.
+  let move=0;
+  for (const i of [0,1]) {
+    const j=1-i;
+    if (short[i]<=.05 || !walled(j)) continue;
+    let spare=gaps[j]-WALK-outer(j);
+    if (spare<short[i]) {give(j,short[i]-Math.max(0,spare),false);spare=gaps[j]-WALK-outer(j);}
+    // Right (i 0) short: the street moves left (negative).
+    const d=Math.max(0,Math.min(short[i],spare,2.5));
+    move=i===0?-d:d;
+  }
+  if (cut[0]+cut[1]<.05 && Math.abs(move)<.05) return false;
   // Lay the list out again from the left kerb, then stand it about the moved line.
-  let at=s[0].from+cut[1];
+  let at=s[0].from+cut[1]+move;
   const kept=s.map(l=>({...l,width:l.to-l.from-(l.cut ?? 0)})).filter(l=>l.width>.05);
   for (const l of kept) {l.from=at;l.to=at+=l.width;delete l.width;delete l.cut;}
   const mid=(kept[0].from+kept.at(-1).to)/2;

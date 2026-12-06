@@ -9,6 +9,8 @@ let memoryBytes=0;
 const stats={asked:0,sent:0,shared:0,memory:0,stored:0,bytes:0,failed:0,dropped:0,rested:0,hosts:{}};
 // Every request's life for the tools, once one has asked (type 'log'): [host, path, geo, queued, sent, ended, bytes, outcome], epoch ms.
 const log=[],clock=()=>Math.round(performance.timeOrigin+performance.now());
+// Put on the log once it has ended, retried or been given up, so the tools read whole lives.
+const logged=(job,outcome,bytes=0)=>{if (!job.log) return;job.log[5]=clock();job.log[6]=bytes;job.log[7]=outcome;if (log.length<4000) log.push(job.log);job.log=null;};
 let logging=false;
 
 const queue=new NetQueue(send,{refuse(job) {stats.rested++;finish(job,{error:`${job.host} is not answering`});}});
@@ -81,7 +83,7 @@ function again(job,most=TRIES) {
 async function send(job) {
   const host=stats.hosts[job.host] ??={sent:0,ms:0,wait:0,failed:0},lane=queue.lane(job.host),began=performance.now();
   job.sent=true;job.sentAt=began;
-  if (logging && log.length<4000) log.push(job.log=[job.host,job.url.replace(/^https:\/\/[^/]+/,'').slice(0,400),job.geo,Math.round(performance.timeOrigin+job.at),clock(),0,0,'']);
+  if (logging) job.log=[job.host,job.url.replace(/^https:\/\/[^/]+/,'').slice(0,400),job.geo,Math.round(performance.timeOrigin+job.at),clock(),0,0,''];
   for (const want of job.wants) want.port.postMessage({id:want.id,sent:true});
   host.sent++;stats.sent++;host.wait+=began-job.at;
   let entry;
@@ -95,23 +97,23 @@ async function send(job) {
     if (refused(response.status)) {
       host.error=`HTTP ${response.status}`;
       lane.breaker.bad(performance.now());lane.health.bad(performance.now(),began);host.failed++;stats.failed++;
-      if (again(job)) {queue.done(job);return;}
+      if (again(job)) {logged(job,`retry ${response.status}`,body.byteLength);queue.done(job);return;}
     } else {lane.breaker.ok();lane.health.ok(performance.now());}
     if (response.ok && (job.keep || job.range || job.whole)) {
       remember(job.key,entry);
       if (job.range && job.keep && store && !held.has(address(job.key)) && writing.length<400) {writing.push([address(job.key),{...entry,body:body.slice(0)}]);write();}
     }
   } catch (error) {
-    if (job.controller.signal.aborted) {queue.done(job);if (jobs.get(job.key)===job) jobs.delete(job.key);return;}
+    if (job.controller.signal.aborted) {logged(job,'aborted');queue.done(job);if (jobs.get(job.key)===job) jobs.delete(job.key);return;}
     lane.breaker.bad(performance.now());
     lane.health.bad(performance.now(),began);
     host.error=`${error.name} ${error.message}`;
     host.failed++;stats.failed++;
-    if (again(job,error.name==='TimeoutError'?1:TRIES)) {queue.done(job);return;}
+    if (again(job,error.name==='TimeoutError'?1:TRIES)) {logged(job,`retry ${error.name}`);queue.done(job);return;}
     entry={error:error.name==='TimeoutError'?'TimeoutError':String(error.message ?? error)};
   }
   host.ms+=performance.now()-began;
-  if (job.log) {job.log[5]=clock();job.log[6]=entry.body?.byteLength ?? 0;job.log[7]=entry.error ?? entry.status;}
+  logged(job,entry.error ?? entry.status,entry.body?.byteLength ?? 0);
   queue.done(job);
   finish(job,entry);
 }

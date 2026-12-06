@@ -7,6 +7,7 @@ import {hurried} from './hurry.js';
 import {netFetch,RANK,tileGeo} from './net.js';
 import {agreedMosaic,agreedPhoto,heldPhoto,locked} from './imagery-store.js';
 import {Keep} from './keep.js';
+import {decoded} from './decode-log.js';
 
 // Two services carry the same photographs. One can hang while the other answers, so each worker
 // remembers which is down and goes straight past it for a while.
@@ -243,6 +244,7 @@ export class ImagerySource {
       shared.throwIfAborted();
       const t1=performance.now();
       let [colour,infrared]=await Promise.all([rgb?pixels(rgb,size):null,cir?pixels(cir,size):null]);
+      decoded('photo',key,performance.now()-t1);
       if (colour) {
         let low=255,high=0;
         for (let i=0;i<colour.length;i+=388) {low=Math.min(low,colour[i]);high=Math.max(high,colour[i]);}

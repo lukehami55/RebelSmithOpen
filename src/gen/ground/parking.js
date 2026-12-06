@@ -91,6 +91,13 @@ export function lineStyle(tile) {
 const PAINTS=[[[.78,.78,.77],22],[[.02,.02,.022],20],[[.2,.205,.21],15],[[.42,.43,.44],14],[[.04,.09,.2],8],[[.25,.02,.02],7],[[.07,.09,.07],3],[[.3,.24,.16],3],[[.02,.12,.2],4]];
 // Order is the fleet's: sedan, hatch, suv, pickup, van, truck.
 const BODIES=[[0,30],[1,12],[2,36],[3,17],[4,5]];
+// Front and rear of each parked body from its origin (game/vehicles/specs.js: sedan/coupe, hatch, suv/minivan, pickup, van).
+const ENDS=[[2.37,-2.49],[2.1,-2.05],[2.47,-2.68],[2.78,-3.1],[2.62,-2.93]];
+/** An angled stall `long` m along the car: a body whose rear keeps inside the paint with its front bumper over the kerb (.3 m), drawn from those that fit. */
+function bodyFor(random,long) {
+  const fit=BODIES.filter(([k])=>ENDS[k][0]-ENDS[k][1]<=long+.4);
+  return weighted(random,fit.length?fit:BODIES.slice(0,2));
+}
 
 /** A car or two on some drives, clear of the door. drives: tile.drivePlan.drives. */
 export function drivewayStalls(drives,onDrive,origin=null) {
@@ -170,11 +177,15 @@ export function parkCars(stalls,bounds,height,occupancy,origin=null) {
     if (p.kind==='hatch' || p.kind==='corral' || p.kind==='rig' || p.kind==='accessible' && random()>.35) continue;
     if (p.occupied==null || p.occupancy!=null?random()>(p.occupancy ?? occupancy):random()>(p.occupied?.96:.05)) continue;
     // Angled stalls are entered nose first, and the car keeps inside its paint (the stall is 6.1 m along the car, 2.7 m across).
-    const nose=p.curb || random()<.72 || p.slant?1:-1,f=(random()-.5)*(p.slant?.2:.5),r=(random()-.5)*(p.curb?.12:p.slant?.16:.24);
+    const nose=p.curb || random()<.72 || p.slant?1:-1;
+    let f=p.long?0:(random()-.5)*(p.slant?.2:.5);
+    const r=(random()-.5)*(p.curb?.12:p.slant?.16:.24),body=p.long?bodyFor(random,p.long):null;
+    // In an angled kerb stall the car is pulled up until its bumper is just over the kerb, so the tail stays inside the paint whatever its length.
+    if (p.long) f=p.long/2+.3-ENDS[body][0]-random()*.15;
     const x=p.x+p.fx*f-p.fz*r,z=p.z+p.fz*f+p.fx*r,y=height(x,z);
     const slope=Math.atan2(height(x+p.fx*nose*1.35,z+p.fz*nose*1.35)-height(x-p.fx*nose*1.35,z-p.fz*nose*1.35),2.7);
     // Whose car (fleet.js HERE): the hour decides which of them are there.
-    data.push(x,y,z,Math.atan2(p.fx*nose,p.fz*nose)+(random()-.5)*.03,1,p.park ?? ('curb' in p?3:p.occupancy!=null?2:1),1,weighted(random,BODIES),...weighted(random,PAINTS),-slope);
+    data.push(x,y,z,Math.atan2(p.fx*nose,p.fz*nose)+(random()-.5)*.03,1,p.park ?? ('curb' in p?3:p.occupancy!=null?2:1),1,body ?? weighted(random,BODIES),...weighted(random,PAINTS),-slope);
     colliders.push({type:'prism',kind:'car',y0:y-.2,y1:y+1.5,ring:[[-2.2,-.88],[2.2,-.88],[2.2,.88],[-2.2,.88]].map(([a,b])=>[x+p.fx*a-p.fz*b,z+p.fz*a+p.fx*b])});
   }
   const rigs=parkRigs(stalls,bounds,height,origin);

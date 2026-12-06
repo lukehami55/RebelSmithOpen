@@ -65,3 +65,29 @@ test('a cell drawn whole (one block a type) gives the same instances, car for ca
   assert.equal(n,shown.length);
   for (const c of shown) assert.ok(got.has(key(c.matrix,[c.paint[0],c.paint[1],c.paint[2],c.who],c.lamps,c.wear)),'car missing');
 });
+
+test('under a deck, only the cars the sun can reach through the open side cast shadows',async ()=>{
+  const {setCascades}=await import('../../render/cascades.js');
+  // One map over everything; the sun low in the east (+x), 45 degrees up.
+  const map={light:{shadow:{camera:{}}},half:1e5,x:0,y:0,w:0,behind:1e9};
+  setCascades([map,{...map},{...map}],{x:0,y:0,z:1},{x:0,y:1,z:0},{x:Math.SQRT1_2,y:Math.SQRT1_2,z:0});
+  try {
+    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());
+    for (const c of cars) c.hidden=false;
+    const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
+    camera.position.set(30,60,-120);camera.lookAt(30,0,17);camera.updateMatrixWorld();
+    const casting=k=>{
+      f.rule.shade=k;for (let i=0;i<40;i++) f.update(camera,0,0);
+      const at=new Set();
+      for (const t of Object.values(f.tiers)) {const m=t.shadow.mesh.instanceMatrix.array;for (let i=0;i<t.shadow.count;i++) at.add(`${m[i*16+12].toFixed(2)},${m[i*16+13].toFixed(2)},${m[i*16+14].toFixed(2)}`);}
+      return cars.filter(c=>at.has(`${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)}`));
+    };
+    assert.equal(casting(0).length,cars.length,'every car casts without the rule');
+    const with1=new Set(casting(1)),under=cars.filter(c=>c.under);
+    for (const c of cars) if (!c.under) assert.ok(with1.has(c),'the roof deck casts');
+    // The deck reaches 60.6 m east: a car's sill sees the sun under the deck over it only within ~8 m of that side (ceiling 4.95 m with margins).
+    for (const c of under) if (c.x>53) assert.ok(with1.has(c),`sun-side car at ${c.x} casts`);
+    for (const c of under) if (c.x<45) assert.ok(!with1.has(c),`deep car at ${c.x} does not`);
+    assert.ok(under.filter(c=>!with1.has(c)).length>=8*17,'most covered cars are left out');
+  } finally {setCascades([],null,null,null);}
+});

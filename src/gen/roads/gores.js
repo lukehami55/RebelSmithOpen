@@ -104,13 +104,30 @@ export function tapers(nodes) {
   return out;
 }
 
-/** inside(x,z,any): whether a neighbour running the same way covers a point of this edge's paint. */
+/**
+ * inside(x,z,any): whether a neighbour running the same way covers a point of this edge's paint: true, or 'dot' where a junior ramp's
+ * travelled lane runs beside it there (an acceleration, deceleration or collector lane alongside the through lanes): the through road's edge
+ * line is then the lane line between them, a wide dotted line (MUTCD 3B.04), instead of breaking.
+ */
 export function neighbours(edge,edges) {
   const box=edge.box,near=edges.filter(o=>o!==edge && o.rank>=4 && o.oneway && edge.oneway && o.bridge===edge.bridge && o.box[0]-o.half<box[2]+edge.half && o.box[2]+o.half>box[0]-edge.half && o.box[1]-o.half<box[3]+edge.half && o.box[3]+o.half>box[1]-edge.half);
   if (!near.length) return null;
-  return (x,z,dx,dz,any)=>near.some(o=>{
-    if (x<o.box[0]-o.half || x>o.box[2]+o.half || z<o.box[1]-o.half || z>o.box[3]+o.half || !any && senior(edge,o)<0) return false;
-    const q=project(o.points,x,z);
-    return q.distance<o.half-.4 && q.s>.05 && q.s<o.length-.05 && q.dx*dx+q.dz*dz>.82;
-  });
+  const lanesOf=new Map();
+  return (x,z,dx,dz,any)=>{
+    let hit=false;
+    for (const o of near) {
+      if (x<o.box[0]-o.half || x>o.box[2]+o.half || z<o.box[1]-o.half || z>o.box[3]+o.half || !any && senior(edge,o)<0) continue;
+      const q=project(o.points,x,z);
+      if (!(q.distance<o.half-.4 && q.s>.05 && q.s<o.length-.05 && q.dx*dx+q.dz*dz>.82)) continue;
+      if (any) {
+        if (!lanesOf.has(o)) {const f=laneOffsets(o),all=[...f.forward,...f.backward.map(v=>-v)];lanesOf.set(o,all.length?[Math.min(...all)-f.width/2,Math.max(...all)+f.width/2]:null);}
+        const band=lanesOf.get(o),lat=q.side*q.distance;
+        if (o.link && !edge.link && band && lat>band[0]-1.2 && lat<band[1]-1) {hit='dot';continue;}
+        // On the neighbour's shoulder, not its lanes: this is the outer edge of the two together, and stays.
+        if (band && (lat<band[0]-.5 || lat>band[1]+.5)) continue;
+      }
+      return true;
+    }
+    return hit;
+  };
 }
