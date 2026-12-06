@@ -8,7 +8,8 @@ import {setTraveller} from '../data/hurry.js';
 import {Turns} from './turns.js';
 import {transferables} from '../core/packets.js';
 import {foldNear} from '../core/fold.js';
-import {groundSteps} from '../gen/ground/index.js';
+import {groundSteps,laneSet} from '../gen/ground/index.js';
+import {generateBuildings} from '../gen/buildings/index.js';
 import {buildSurfaceIndex} from './surface-index.js';
 import {loadHorizon} from '../gen/horizon.js';
 import {kits,lidarSource} from './kits.js';
@@ -18,6 +19,8 @@ import {drainDecodes} from '../data/decode-log.js';
 // Set by the page: workers cannot know where the app is served from.
 let assetBase=new URL('assets/',self.location.origin).href,options={};
 let source,jobs=new Map();
+// Tiles built in stages (load with stage 2): what their close detail needs, until it is asked for (detail()) or let go.
+const held=new Map(),HOLD=Number(globalThis.HOLD_TILES ?? 12);
 // For the tools: which worker decoded what (data/decode-log.js).
 const me=Math.random().toString(36).slice(2,7),work=()=>({worker:me,decodes:drainDecodes(),lag:Math.round(lagSum),at:Math.round(performance.timeOrigin+performance.now())});
 const turns=new Turns();
@@ -27,12 +30,13 @@ setInterval(()=>{const n=performance.now();lagSum+=Math.max(0,n-lagAt-100);lagN+
 function reset() {
   for (const job of jobs.values()) job.abort();
   jobs=new Map();
+  held?.clear();
   source=new TileSource();
   for (const kit of kits) kit.reset?.(assetBase,options);
 }
 reset();
 
-async function load({key,tx,tz,origin,epoch,allow=false,way}) {
+async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
   const controller=new AbortController(),job={tx,tz,way,signal:controller.signal},timing={},at={};
   jobs.set(key,controller);
   const stage=name=>{at[name]=Math.round(performance.timeOrigin+performance.now());postMessage({type:'stage',epoch,key,stage:name});};
@@ -58,6 +62,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way}) {
     stage('evidence');
     tile.lidar=null;
     tile.buildingPlan=null;
+    tile.stage=stages;
     for (const kit of kits) if (kit.evidence) {
       try {await kit.evidence(tile,controller.signal,started.get(kit));} catch (error) {
         controller.signal.throwIfAborted();
@@ -115,6 +120,11 @@ async function load({key,tx,tz,origin,epoch,allow=false,way}) {
       degraded:tile.degraded,lacks:tile.lacks ?? [],trace:at,work:work(),meta:{...out.meta,timing,dem:tile.dem.source,sources:{ground:tile.dem.source,photos:tile.photos,points:tile.lidar?.project ?? 'none',lacks:[...tile.degraded,...(tile.lacks ?? [])].join('; ')},demErrors:tile.dem.errors,errors:tile.vectors.errors},
       map:{water:tile.vectors.water.map(w=>w.outer),buildings:tile.vectors.buildings.map(b=>b.outer)},
       controls:[...tile.controls.values()].filter(c=>inside(c.node,tile.bounds)).map(({node,type,top})=>({x:node.x,z:node.z,key:node.key,type,top}))};
+    if (stages===2) {
+      held.delete(key);held.set(key,{tile,epoch});
+      while (held.size>HOLD) held.delete(held.keys().next().value);
+      message.staged=true;
+    }
     postMessage(message,transferables([out.meshes,out.instances,index,out.cover]));
   } catch (error) {
     if (!controller.signal.aborted) postMessage({type:'failed',epoch,key,message:String(error.stack ?? error),work:work()});
@@ -122,6 +132,21 @@ async function load({key,tx,tz,origin,epoch,allow=false,way}) {
     turns.give(job);
     if (jobs.get(key)===controller) jobs.delete(key);
   }
+}
+/** Stage 3 of a tile built in stages: its close detail (building trim) and its lanes, from what stage 2 left. */
+function detail({key,epoch}) {
+  const h=held.get(key);
+  if (!h || h.epoch!==epoch) {postMessage({type:'detail',epoch,key,missing:true,work:work()});return;}
+  held.delete(key);
+  const {tile}=h,t0=performance.now(),timing={};
+  tile.stage=3;
+  const meshes=generateBuildings(tile).meshes;
+  timing.buildings=Math.round(performance.now()-t0);
+  const {lanes,links}=laneSet(tile);
+  timing.lanes=Math.round(performance.now()-t0)-timing.buildings;
+  foldNear(meshes);
+  timing.all=Math.round(performance.now()-t0);
+  postMessage({type:'detail',epoch,key,meshes,meta:{lanes,links},timing,work:work()},transferables([meshes]));
 }
 async function horizon(job) {
   const controller=new AbortController(),id=`horizon ${job.key}`;
@@ -163,6 +188,8 @@ self.onmessage=({data})=>{
   else if (data.type==='photos') attachPhotos(data.port);
   else if (data.type==='photoClient') servePhotos(data.port,()=>source);
   else if (data.type==='lidar') attachLidar(data.port);
+  else if (data.type==='detail') detail(data);
+  else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
   else if (data.type==='lidarClient') serveLidar(data.port,lidarSource);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
   else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets};setVisit(data.visit);reset();}

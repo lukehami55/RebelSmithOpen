@@ -25,6 +25,8 @@ export function generateBuildings(tile) {
 }
 function generate(tile) {
   const plan=tile.buildingPlan ?? planBuildings(tile),sink=new Sink(),ctx=createContext(tile),classes={},errors=[],structures=[];
+  // A tile built in stages (world/worker.js): stage 2 leaves the close detail out, stage 3 keeps only it.
+  sink.tally=tile.stage===2;
   sink.ground=(x,z)=>tile.surfaceAt?.(x,z);
   try {sink.keepOff=skywayJoins(tile,plan);} catch (error) {errors.push(`skyway joins: ${error.stack ?? error}`);}
   for (const p of plan.buildings) {
@@ -48,6 +50,7 @@ function generate(tile) {
   try {landmarks=buildLandmarks(sink,tile,structures);} catch (error) {errors.push(`landmarks: ${error.stack ?? error}`);}
   const {signs,fuel,...out}=sink.output();
   bindPorchLamps(out.meshes,out.instances);
+  if (tile.stage===3) return {meshes:out.meshes.filter(p=>p.lod==='near'),instances:[],colliders:[],meta:{}};
   // near packets hold only additive detail that dithers out in the shader over packet.fade; nothing is ever swapped.
   return {...out,meta:{frontage:plan.frontage,covers:plan.covers,signs:signs ?? [],fuel:fuel ?? [],structures,landmarks,classes,errors,lod:{near:'additive',fade:'shader dither over packet.fade [start,end]'}}};
 }
