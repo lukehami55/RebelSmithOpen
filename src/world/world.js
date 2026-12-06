@@ -162,6 +162,16 @@ export class World {
     const listed=new Set(list.map(t=>t.key));
     for (const t of tilesAbout(anchors,STAND)) if (!listed.has(t.key)) list.push({...t,eta:60+t.gap/10});
     this.planned=now;
+    // Places known to be wanted soon besides the player's own, [{x,z,r,eta}] (where a ball in flight comes down and runs on to):
+    // wanted in that order before anything else, and kept while asked for.
+    for (const a of this.also ?? []) for (let tz=Math.floor((a.z-a.r)/TILE);tz<=Math.floor((a.z+a.r)/TILE);tz++) for (let tx=Math.floor((a.x-a.r)/TILE);tx<=Math.floor((a.x+a.r)/TILE);tx++) {
+      const key=`${tx},${tz}`,off=gapTo(a.x,a.z,tx,tz);
+      if (off>a.r) continue;
+      beyond.add(key);
+      const t=list.find(t=>t.key===key),eta=(a.eta ?? 0)+off*.002;
+      if (t) t.eta=Math.min(t.eta,eta);else list.push({key,tx,tz,gap:gapTo(x,z,tx,tz),eta});
+    }
+    if (this.also?.length) list.sort((a,b)=>a.eta-b.eta || a.gap-b.gap);
     this.beyond=beyond;
     const open=list.filter(t=>{
       if (this.tiles.has(t.key) || this.pending.has(t.key)) return false;
@@ -225,7 +235,10 @@ export class World {
       const sheet=nextSheet(player,this.radius+1100,this.sheets);
       if (sheet) {this.sheets.add(sheet.key);this.sheeting++;this.scoutWorker.postMessage({type:'sheet',sx:sheet.sx,sz:sheet.sz,origin:this.origin,epoch:this.epoch});}
     }
-    for (const next of scoutSquares(player,this.radius,this.pending.size?64:400)) {
+    // Where a ball comes down is sent for first: its squares (512 m, as scoutSquares) before the country about the player.
+    const asked=[];
+    for (const a of this.also ?? []) for (let bz=Math.floor((a.z-a.r)/512);bz<=Math.floor((a.z+a.r)/512);bz++) for (let bx=Math.floor((a.x-a.r)/512);bx<=Math.floor((a.x+a.r)/512);bx++) asked.push({key:`${bx},${bz}`,bx,bz});
+    for (const next of [...asked,...scoutSquares(player,this.radius,this.pending.size?64:400)]) {
       if (this.scouting>=20) return;
       if (this.scouted.has(next.key)) continue;
       this.scouted.add(next.key);

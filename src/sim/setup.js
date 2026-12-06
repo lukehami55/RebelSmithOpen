@@ -5,9 +5,11 @@ import {FARTHEST,NEAREST,distanceText} from './rules.js';
 import {brand,el} from './dom.js';
 
 const metres=(a,b)=>Math.hypot((a.lat-b.lat)*111320,(a.lon-b.lon)*111320*Math.cos(a.lat*Math.PI/180));
-const ROWS=[['start','Start','Where you hit from'],['target','Target','What you aim at']];
+const PINS=[['start','Start','Where you hit from'],['target','Target','What you aim at']];
 
-export function createSetup({ball,onPlay}) {
+/** target:false: one pin, the place itself. */
+export function createSetup({ball,onPlay,target=true,title='Pick your shot'}) {
+  const ROWS=target?PINS:[['start','Place','Where you throw from']];
   const pins={start:null,target:null},rows={},lookups={};
   let active='start',map=null,results=[],at=-1,timer=0,query=null,lookup=null;
   const status=el('p',{className:'status',role:'status'}),play=el('button',{type:'button',className:'btn primary play',disabled:true},el('span',{textContent:'Play'}));
@@ -27,18 +29,19 @@ export function createSetup({ball,onPlay}) {
       map?.put(which,p);
     }
     map?.link(pins.start,pins.target);
-    const both=pins.start && pins.target,d=both?metres(pins.start,pins.target):0,close=d<NEAREST,far=d>FARTHEST;
-    play.disabled=!both || close || far;
+    const both=target && pins.start && pins.target,d=both?metres(pins.start,pins.target):0,close=d<NEAREST,far=d>FARTHEST;
+    play.disabled=target?!both || close || far:!pins.start;
     if (both) say(close?'The target is too close. Move one of the pins.':far?`The target is ${distanceText(d)} away. Keep it within ${distanceText(FARTHEST)}.`:`${distanceText(d)} to the target.`,close || far);
-    note.textContent=`Click the map to ${pins[active]?'move':'drop'} the ${active} pin. Drag either pin to adjust it.`;
+    note.textContent=target?`Click the map to ${pins[active]?'move':'drop'} the ${active} pin. Drag either pin to adjust it.`:`Click the map to ${pins.start?'move':'drop'} the pin.`;
   }
   function set(which,lat,lon) {
     if (!withinUsCoverage(lat,lon)) {refresh();say('That spot is outside the lower 48 states.',true);return;}
     lookups[which]?.abort();
     const mine=lookups[which]=new AbortController(),pin=pins[which]={lat,lon,name:null};
-    if (which==='start' && !pins.target) active='target';
+    if (target && which==='start' && !pins.target) active='target';
     refresh();
-    if (!pins.target) say('Now drop the target pin.');
+    if (!target) say('');
+    else if (!pins.target) say('Now drop the target pin.');
     addressAt(lat,lon,mine.signal).then(p=>{
       if (mine.signal.aborted || pins[which]!==pin || !p?.name) return;
       pin.name=p.name;
@@ -60,7 +63,7 @@ export function createSetup({ball,onPlay}) {
   const choose=p=>{
     input.value=p.name;close();
     map?.fly(p,p.exact || !p.kind || p.kind==='house' || p.kind==='other'?16.2:p.kind==='street'?15.5:p.kind==='city' || p.kind==='locality'?13.4:14.5);
-    say(`Click the map to drop the ${active} pin.`);
+    say(target?`Click the map to drop the ${active} pin.`:'Click the map to drop the pin.');
   };
   const show=found=>{
     results=found;
@@ -106,18 +109,18 @@ export function createSetup({ball,onPlay}) {
     } catch (error) {if (!mine.signal.aborted) say(error.message,true);}
     finally {if (lookup===mine) go.disabled=false;}
   };
-  play.onclick=()=>{if (!play.disabled) onPlay({start:{...pins.start},target:{...pins.target}});};
+  play.onclick=()=>{if (!play.disabled) onPlay({start:{...pins.start},target:target?{...pins.target}:null});};
 
   const root=el('section',{className:'sheet setup'},
     el('div',{className:'sheet-main'},brand(),
-      el('div',{},el('p',{className:'kicker',textContent:ball.name}),el('h1',{textContent:'Pick your shot'})),
+      el('div',{},el('p',{className:'kicker',textContent:ball.name}),el('h1',{textContent:title})),
       form,el('div',{className:'pins',role:'group','aria-label':'Pins'},...ROWS.map(([which])=>rows[which].row)),status,play),
     el('div',{className:'sheet-side'},mapBox,note));
   document.body.append(root);
-  import('./setup-map.js').then(m=>m.createSetupMap({container:mapBox,onPick:(lat,lon)=>set(active,lat,lon),onMove:set,onNear:()=>say(`Zooming in. Click again to drop the ${active} pin.`)})).then(made=>{map=made;refresh();},
+  import('./setup-map.js').then(m=>m.createSetupMap({container:mapBox,onPick:(lat,lon)=>set(active,lat,lon),onMove:set,onNear:()=>say(target?`Zooming in. Click again to drop the ${active} pin.`:'Zooming in. Click again to drop the pin.')})).then(made=>{map=made;refresh();},
     error=>{note.textContent='The map could not load. Check the connection and reload.';console.warn(error);});
   refresh();
-  say('Find a place, then drop the start pin and the target pin.');
+  say(target?'Find a place, then drop the start pin and the target pin.':'Find a place, then drop a pin on it.');
   return {
     show(on) {
       root.hidden=!on;

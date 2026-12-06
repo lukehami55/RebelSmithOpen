@@ -5,10 +5,10 @@ import {distanceText} from './rules.js';
 
 const MPH=2.23694;
 
-export function createHud({ball,onAim,onMenu,onResume,onRestart,onSetup,onTest=null,onQuiet}) {
+/** charge: the hold-to-shoot button of ?click (charge.js), or null. */
+export function createHud({ball,onAim,onMenu,onResume,onRestart,onSetup,charge=null,onQuiet}) {
   const shots=el('b',{textContent:'0'}),far=el('b'),state=el('p',{className:'say',role:'status'}),stats=el('div',{className:'stats',hidden:true}),tag=el('div',{className:'tag'},el('i'),el('b'));
   const left=el('button',{type:'button',className:'key','aria-label':'Aim left',textContent:'‹'}),right=el('button',{type:'button',className:'key','aria-label':'Aim right',textContent:'›'}),menu=el('button',{type:'button',className:'key wide',textContent:'Menu',onclick:onMenu});
-  const test=onTest?el('button',{type:'button',className:'key wide',textContent:'Test shot',title:'Plays a sample shot without a camera',onclick:onTest}):null;
   for (const [node,way] of [[left,-1],[right,1]]) {
     let timer=0;
     const stop=()=>{clearInterval(timer);timer=0;};
@@ -18,7 +18,7 @@ export function createHud({ball,onAim,onMenu,onResume,onRestart,onSetup,onTest=n
   }
   const root=el('div',{className:'hud',hidden:true},
     el('div',{className:'board'},el('span',{className:'ball',textContent:ball.name}),el('div',{},el('small',{textContent:'Shots'}),shots),el('div',{},el('small',{textContent:'To target'}),far)),
-    state,stats,tag,el('div',{className:'keys'},test,left,right,menu));
+    state,stats,tag,el('div',{className:'keys'},charge?.node,left,right,menu));
 
   const meter=el('i'),count=el('b',{textContent:'0'}),note=el('p',{className:'status'}),title=el('h1',{className:'small'});
   const loading=el('section',{className:'sheet over',hidden:true},el('div',{className:'card'},brand(),el('p',{className:'kicker',textContent:'Building'}),title,el('div',{className:'percent'},count,el('small',{textContent:'%'})),
@@ -38,7 +38,7 @@ export function createHud({ball,onAim,onMenu,onResume,onRestart,onSetup,onTest=n
     say(text,seconds=0,tone='') {state.textContent=text;state.className=`say ${tone}`;quiet=seconds?performance.now()+seconds*1000:0;},
     stats(list) {stats.hidden=!list;if (list) stats.replaceChildren(...list.map(([label,value])=>el('div',{},el('small',{textContent:label}),el('b',{textContent:value}))));},
     distance(m) {far.textContent=distanceText(m);},
-    keys(on) {for (const k of [left,right,test]) if (k) k.disabled=!on;},
+    keys(on) {for (const k of [left,right]) k.disabled=!on;charge?.enable(on);},
     /** The target's name tag: over it, or at the screen's edge when it is out of sight. */
     tag(camera,x,y,z,m) {
       v.set(x,y,z).applyMatrix4(camera.matrixWorldInverse);
