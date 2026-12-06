@@ -68,14 +68,16 @@ async function fly({browser,system,url},context,dist,route,speed,measured=true) 
   await page.waitForTimeout(3000);
   await survey.reset();
   const cpu0=await cpu(system);
-  const flight=await page.evaluate(path,{kind:route.kind,speed,seconds,road:Boolean(route.road),bearing:route.bearing ?? null,measured});
+  const flight=await page.evaluate(path,{kind:route.kind,speed,seconds,road:Boolean(route.road),bearing:route.bearing ?? null,measured,alt:arg('alt','')});
   const out={arrival,settled,flight,cpu:less(await cpu(system),cpu0),net:await survey.stats(),errors:[...errors]};
   await page.close();
   return out;
 }
 
 // Runs in the page.
-async function path({kind,speed,seconds,road,bearing,measured}) {
+// --alt A,B (perfaudit A): the drone's height above ground goes from A to B over the flight (a descent), instead of 55 m.
+async function path({kind,speed,seconds,road,bearing,measured,alt}) {
+  const [altA,altB]=alt?alt.split(',').map(Number):[55,55];
   const r=window.rebel,{world,horizon}=r,T=256,raf=()=>new Promise(requestAnimationFrame);
   const start=bearing!==null?(r.home ?? {x:0,z:0}):r.game.focus?{x:r.game.focus.x,z:r.game.focus.z}:{x:0,z:0},x0=start.x,z0=start.z;
   const legs={straight:t=>[speed*t,0],car:t=>[speed*t,40*Math.sin(t*speed/400)]};
@@ -136,7 +138,7 @@ async function path({kind,speed,seconds,road,bearing,measured}) {
     const [x,z]=at(t),[ax,az]=at(t+.25),g=world.groundAt(x,z);
     if (g) ground=ground===null?g.y:ground+(g.y-ground)*.2;
     const yaw=Math.hypot(ax-x,az-z)>.2?Math.atan2(-(ax-x),-(az-z)):r.free.yaw;
-    Object.assign(r.free,{on:true,x,z,y:(ground ?? 0)+(low?2.2:55),yaw,pitch:low?-.03:-.22});
+    Object.assign(r.free,{on:true,x,z,y:(ground ?? 0)+(low?2.2:altA+(altB-altA)*Math.min(1,t/seconds)),yaw,pitch:low?-.03:-.22});
     const tile=world.tiles.get(`${Math.floor(x/T)},${Math.floor(z/T)}`);
     under.push(tile?1:0);
     for (const [k] of world.pending) if (!asked.has(k)) asked.set(k,t);
