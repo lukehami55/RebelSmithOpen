@@ -5,10 +5,10 @@
 // the card still has to draw, is asked at the start of a frame once a fence says the card has caught up (then it costs nothing).
 import * as THREE from 'three';
 
-const done=new Set(),shaded=new Set(),queue=[],met=new WeakMap(),unread=[];
+const done=new Set(),shaded=new Set(),queue=[],slow=[],met=new WeakMap(),unread=[];
 // Met again when what decides its program changes (a pool's colours or geometry often come after the pool).
 const same=o=>{const w=met.get(o);return w && w[0]===o.material && w[1]===o.geometry && w[2]===o.instanceColor;},meet=o=>met.set(o,[o.material,o.geometry,o.instanceColor]);
-let link=null,looked=0,fence=null,target=null;
+let link=null,looked=0,fence=null,target=null,linking=null,rest=0;
 const stats={queued:0,compiled:0,skipped:0,shadows:0,asked:0,ms:0,askMs:0};
 // (perf audit) ?read=0: first questions asked in the frame that first draws, as before; ?shade=0: shadow passes not linked here.
 const flag=k=>typeof location==='undefined' || new URLSearchParams(location.search).get(k)!=='0',READ=flag('read'),SHADE=flag('shade');
@@ -73,22 +73,32 @@ export function prepareWith(view,scene,camera) {
     fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();
   };
 }
-/** Objects about to be drawn for the first time (a tile's meshes as it is installed; a group's are looked through). */
-export function prepare(objects,fresh=true) {
+/** Objects about to be drawn for the first time (a tile's meshes as it is installed; a group's are looked through).
+ *  later: what may be needed some time (destruction's looks): a slow lane, one program at a time, resting half as long as each took. */
+export function prepare(objects,fresh=true,later=false) {
   for (const root of objects) root.traverse?.(o=>{
-    if ((!fresh || !same(o)) && (o.isMesh || o.isPoints || o.isLine) && o.geometry?.attributes?.position) {meet(o);queue.push(o);stats.queued++;}
+    if ((!fresh || !same(o)) && (o.isMesh || o.isPoints || o.isLine) && o.geometry?.attributes?.position) {meet(o);(later?slow:queue).push(o);stats.queued++;}
   });
 }
+/** The slow lane at once (a weapon is out). */
+prepare.hurry=()=>{queue.push(...slow.splice(0));};
 /** Each frame: a couple of milliseconds of script at most; the program is linked with the frame's own target bound. */
 export function prepareTick(now=performance.now()) {
   if (!link) return;
   ask();
   // Anything else made since (a boat's hull, a new kind's pool) is often made before it is shown: looked for once a second.
   if (now-looked>1000) {looked=now;const t=performance.now(),found=[];link.scene.traverse(o=>{if (!same(o) && (o.isMesh || o.isPoints || o.isLine)) {found.push(o);meet(o);}});queue.push(...found);stats.ms+=performance.now()-t;}
-  if (!queue.length) return;
+  // The slow lane: only while the quick one is empty, the last of its programs linked, and the rest after it over.
+  let from=queue,one=false;
+  if (!queue.length) {
+    if (!slow.length) return;
+    if (linking) {if (!linking.p.program || linking.p.isReady()) {rest=now+(now-linking.t0)*.5;linking=null;} else return;}
+    if (now<rest) return;
+    from=slow;one=true;
+  }
   const t0=performance.now(),list=[],casts=[];
-  while (queue.length && performance.now()-t0<1.5) {
-    const o=queue.pop();
+  while (from.length && performance.now()-t0<1.5 && !(one && (list.length || casts.length))) {
+    const o=one?from.shift():from.pop();
     if (!o.parent || !o.geometry?.attributes?.position) continue;
     for (const m of [o.material].flat()) {
       if (!m) continue;
@@ -102,6 +112,7 @@ export function prepareTick(now=performance.now()) {
   if (list.length) link.view.compileOnly({traverse(f) {list.forEach(f);},traverseVisible() {}},link.camera,link.scene);
   if (casts.length) shadeAll(casts);
   if (READ && programs.length>n) unread.push(...programs.slice(n));
+  if (one && programs.length>n) linking={p:programs[programs.length-1],t0:now};
   stats.ms+=performance.now()-t0;
 }
-export const prepareState=()=>({...stats,waiting:queue.length,kinds:done.size,shadeKinds:shaded.size,unread:unread.length});
+export const prepareState=()=>({...stats,waiting:queue.length,slow:slow.length,kinds:done.size,shadeKinds:shaded.size,unread:unread.length});
