@@ -391,6 +391,9 @@ function updateLoading(now) {
 let frames=0;
 const forward=new THREE.Vector3(),focus=new THREE.Vector3(),free={on:false,x:0,y:120,z:0,yaw:0,pitch:-.3};
 let vx=0,vz=0,px=0,pz=0,frameTime=0;
+// Background linking (render/prepare.js slow lane, season-variants.js full builds) goes on only while the player is calm: on a laptop a
+// drive or a flight needs every core for the ground ahead. ?calm=0: always, as before (perf audit).
+const CALM=params.get('calm')!=='0',calm=()=>!CALM || Math.hypot(vx,vz)<6 && !world.queue.length && !world.pending.size;
 function step(now) {
   const dt=Math.min(.1,Math.max(.001,(now-last)/1000));
   last=now;
@@ -405,7 +408,7 @@ function step(now) {
   if (state==='play' || state==='pause' || state==='settle') game.update(dt,time.value);
   // A frame left out while the season's shaders change over (render/season-variants.js): the last one stays up.
   let changeOver=false;
-  if (state==='play' || state==='pause') {seasonArrive(view,scene,camera,now);changeOver=seasonTick(now);prepareWith(view,scene,camera);prepareTick();}
+  if (state==='play' || state==='pause') {seasonArrive(view,scene,camera,now,calm);changeOver=seasonTick(now);prepareWith(view,scene,camera,calm);prepareTick();}
   if ((state==='play' || state==='settle') && !free.on) glide.update(dt,camera,state==='settle'?shell.arrival.pose:null,settings.fov);
   if (free.on) {
     camera.position.set(free.x,free.y,free.z);

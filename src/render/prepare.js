@@ -61,10 +61,10 @@ function ask() {
   stats.askMs+=performance.now()-t0;
 }
 
-/** Once the world is shown: view (createView's), its scene and camera. */
-export function prepareWith(view,scene,camera) {
+/** Once the world is shown: view (createView's), its scene and camera; calm(): may the slow lane go on now (main.js: not moving fast, nothing waiting to go in). */
+export function prepareWith(view,scene,camera,calm=null) {
   if (link?.scene===scene) {link.camera=camera;return;}
-  link={view,scene,camera};
+  link={view,scene,camera,calm};
   const gl=view.renderer.getContext(),after=scene.onAfterRender;
   scene.onAfterRender=function(...a) {
     after.apply(this,a);
@@ -91,7 +91,7 @@ export function prepareTick(now=performance.now()) {
   // The slow lane: only while the quick one is empty, the last of its programs linked, and the rest after it over.
   let from=queue,one=false;
   if (!queue.length) {
-    if (!slow.length) return;
+    if (!slow.length || link.calm && !link.calm()) return;
     if (linking) {if (!linking.p.program || linking.p.isReady()) {rest=now+(now-linking.t0)*.5;linking=null;} else return;}
     if (now<rest) return;
     from=slow;one=true;

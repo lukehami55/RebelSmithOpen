@@ -70,11 +70,15 @@ export function canShow(s) {
 export function ask(level) {want=Math.max(want,level);}
 
 /** The player is in the world: the background compile may begin. view: createView's; camera and scene the frame's. */
-export function arrive(view,scene,camera,now=performance.now()) {
+export function arrive(view,scene,camera,now=performance.now(),calm=null) {
   if (arrived) return;
   arrived=true;startAt=now+8000;
   link={view,scene,camera};
+  quiet=calm;
 }
+// calm(): the player is not moving fast and no ground waits to be put in. In the background (nobody has asked) a new full build is
+// begun only then: while the world streams under a drive or a flight, the laptop's cores are the tile workers' (perf audit C).
+let quiet=null;
 /** A new place is being opened: nothing is drawn until arrival, so a change of build then costs nothing to see. */
 export function depart() {arrived=false;want=0;}
 
@@ -179,7 +183,7 @@ export function seasonTick(now) {
   if (now-scanned>(want>=3?250:3000)) {scanned=now;job.scan(link.scene);note('scan',t);t=performance.now();}
   if (job.waiting.length) {job.poll(now);note('poll',t);}
   const room=AT_ONCE[Math.max(1,want)]-job.waiting.length;
-  if (room>0 && job.queue.length && (now>=gap || want>=2)) {t=performance.now();job.start(room);note('start'+room,t);}
+  if (room>0 && job.queue.length && (now>=gap || want>=2) && (want>=2 || !quiet || quiet())) {t=performance.now();job.start(room);note('start'+room,t);}
   if (want>=3 && job.ready) {
     job.scan(link.scene);
     if (job.ready) {mode='swapping';fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();fencedAt=now;return true;}
