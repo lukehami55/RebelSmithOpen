@@ -368,12 +368,13 @@ function restGrass() {
   const pace=Math.hypot(s.vx,s.vz)*disc.warp*hold;
   const want=LOAD.has('grass') && disc.warp>=1.5 && state==='moving' && (s.mode==='air' && heightOf(s)>disc.width*6 || pace>(resting?25:40));
   if (!want && (!shadow || Math.hypot(eye.x-shadow.x,eye.z-shadow.z)<3)) {shadow=null;return resting=false;}
-  shadow ??= {x:eye.x,z:eye.z};
+  // It walks on from where the grass last stood (the engine's own centre, where it has one), so the field slides rather than jumps.
+  shadow ??= stage.grass.centre?{x:stage.grass.centre[0],z:stage.grass.centre[1]}:{x:eye.x,z:eye.z};
   const goal=want && fall?fall:eye,dx=goal.x-shadow.x,dz=goal.z-shadow.z,k=Math.min(1,STRIDE/(Math.hypot(dx,dz) || 1));
   shadow.x+=dx*k;shadow.z+=dz*k;
   SHADE.position.set(shadow.x,(arena.view.groundAt(shadow.x,shadow.z,1e4)?.y ?? eye.y)+1.5,shadow.z);
   SHADE.updateMatrixWorld();
-  stage.grass.update(SHADE,0);
+  stage.grass.update(SHADE,0,false); // read, not drawn from: nothing is seen through this stand-in eye
   return resting=true;
 }
 /** Where it will be, so many of its own seconds on, by the ghost's way: [x,z,h,dx,dz]. */
