@@ -15,7 +15,7 @@ import {PLACES} from './route-places.mjs';
 import {confine,pretend} from './laptop.mjs';
 
 const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];};
-const dists=arg('dists','A=work/dist-look').split(',').map(p=>{const [name,spec]=p.split('='),[dir,extra='']=spec.split('@');return {name,dir:resolve(dir),extra};});
+const dists=arg('dists','A=work/dist-look').split(',').map(p=>{const i=p.indexOf('='),[name,spec]=[p.slice(0,i),p.slice(i+1)],[dir,extra='']=spec.split('@');return {name,dir:resolve(dir),extra};});
 const ROUTES={
   iowa:{at:PLACES.iowa,kind:'straight'},
   ply:{at:PLACES.plymouth,kind:'straight'},
