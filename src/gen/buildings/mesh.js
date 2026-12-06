@@ -79,20 +79,6 @@ class Buffer {
   }
 }
 
-// Close detail of a tile built in stages (world/worker.js): the structure pass counts what the detail would hold, so every
-// decision that reads those counts is the same, but keeps none of it.
-class Tally {
-  constructor(material,fade) {Object.assign(this,{material,lod:'near',castShadow:false,fade,count:0,indices:0,parts:[],owner:''});}
-  vertex() {return this.count++;}
-  tri() {
-    const id=this.sink?.owner ?? '';
-    if (id!==this.owner || !this.parts.length) {this.owner=id;this.parts.push({id,start:this.indices,count:0});}
-    this.parts[this.parts.length-1].count+=3;
-    this.indices+=3;
-  }
-  packet() {return null;}
-}
-
 export class Sink {
   constructor() {this.buffers=new Map();this.kinds=new Map();this.colliders=[];this.stats={};this.kind='other';this.owner='';this.panes=null;}
   /** Everything emitted until the next call belongs to `id` ('' none): index ranges, and colliders with their material. */
@@ -113,7 +99,7 @@ export class Sink {
     if (material==='bldgTrim') material='bldgDetail';
     const key=material+'near'+fade;
     let b=this.buffers.get(key);
-    if (!b) {this.buffers.set(key,b=this.tally?new Tally(material,fade):new Buffer(material,'near',false,fade));b.sink=this;}
+    if (!b) {this.buffers.set(key,b=new Buffer(material,'near',false,fade));b.sink=this;}
     return b;
   }
   instance(kind,x,y,z,yaw,sx=1,sy=1,sz=1,variant=0,color=[1,1,1],extra=0) {
