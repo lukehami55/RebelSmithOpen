@@ -132,28 +132,26 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
       // A block not kept this frame leaves a hole of parked rows (a point far below: nothing drawn); a new block takes the first hole it
       // fits, else goes on the end. Holes past a quarter of the rows: everything closes up once. What is pushed this frame follows the blocks.
       const ranges=[],dirty=(a,k)=>{if (k<=0) return;const l=ranges.at(-1);if (l && a<=l[1] && a+k>=l[0]) {l[0]=Math.min(l[0],a);l[1]=Math.max(l[1],a+k);} else ranges.push([a,a+k]);};
+      const park=(a,k)=>{for (let r=a;r<a+k;r++) {mat.fill(0,r*16,r*16+16);mat[r*16+13]=-1e5;mat[r*16+15]=1;}dirty(a,k);};
       let w=0,fresh=[];
       for (const e of order) {
         if (e.f===frame) {if (e.at<0) fresh.push(e);else order[w++]=e;continue;}
         held.delete(e.b);
-        if (e.at>=0) {for (let r=e.at;r<e.at+e.b.n;r++) {mat.fill(0,r*16,r*16+16);mat[r*16+13]=-1e5;mat[r*16+15]=1;}holes.push([e.at,e.b.n]);dirty(e.at,e.b.n);}
+        if (e.at>=0) {park(e.at,e.b.n);holes.push([e.at,e.b.n]);}
       }
       order.length=w;
-      let gaps=holes.reduce((a,h)=>a+h[1],0);
-      if (gaps>Math.max(256,high/4)) {
-        // Close up: every block down in turn.
+      const move=(e,to)=>{
+        const k=e.b.n;
+        mat.copyWithin(to*16,e.at*16,(e.at+k)*16);
+        if (paint) {pa.copyWithin(to*4,e.at*4,(e.at+k)*4);la.copyWithin(to*4,e.at*4,(e.at+k)*4);wa.copyWithin(to*4,e.at*4,(e.at+k)*4);}
+        dirty(to,k);e.at=to;
+      };
+      if (holes.reduce((a,h)=>a+h[1],0)>Math.max(16,high/8)) {
+        // Many gaps at once (a turn of the head): every block down in turn.
         order.sort((a,b)=>a.at-b.at);
         let at=0;
-        for (const e of order) {
-          if (e.at!==at) {
-            const k=e.b.n;
-            mat.copyWithin(at*16,e.at*16,(e.at+k)*16);
-            if (paint) {pa.copyWithin(at*4,e.at*4,(e.at+k)*4);la.copyWithin(at*4,e.at*4,(e.at+k)*4);wa.copyWithin(at*4,e.at*4,(e.at+k)*4);}
-            dirty(at,k);e.at=at;
-          }
-          at+=e.b.n;
-        }
-        holes.length=0;gaps=0;high=at;
+        for (const e of order) {if (e.at!==at) move(e,at);at+=e.b.n;}
+        holes.length=0;high=at;
       }
       for (const e of fresh) {
         const k=e.b.n,i=holes.findIndex(h=>h[1]>=k);
@@ -165,9 +163,27 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
         dirty(e.at,k);
         order.push(e);
       }
-      // Holes at the end shorten the blocks' run.
+      // What gaps are left are filled from the end, as a list drops an item: the block nearest the end that fits the lowest gap moves into
+      // it (a few a frame), its own rows become a gap, and gaps at the end shorten the run. The rows drawn stay all but whole cars.
       holes.sort((a,b)=>a[0]-b[0]);
-      while (holes.length && holes.at(-1)[0]+holes.at(-1)[1]===high) high=holes.pop()[0];
+      for (let i=0;i<holes.length-1;) {if (holes[i][0]+holes[i][1]===holes[i+1][0]) {holes[i][1]+=holes[i+1][1];holes.splice(i+1,1);} else i++;}
+      order.sort((a,b)=>a.at-b.at);
+      const trim=()=>{while (holes.length && holes.at(-1)[0]+holes.at(-1)[1]===high) high=holes.pop()[0];};
+      trim();
+      for (let moves=0;moves<12 && holes.length && order.length;moves++) {
+        // The lowest gap, and the block nearest the end that fits it.
+        const i=0,gap=holes[0];
+        let last=null;
+        for (let j=order.length-1;j>=0 && order[j].at>gap[0];j--) if (order[j].b.n<=gap[1]) {last=order[j];break;}
+        if (!last) break;
+        const h=holes[i],from=last.at,k=last.b.n;
+        move(last,h[0]);
+        if (h[1]===k) holes.splice(i,1);else {h[0]+=k;h[1]-=k;}
+        park(from,k);holes.push([from,k]);holes.sort((a,b)=>a[0]-b[0]);
+        for (let j=0;j<holes.length-1;) {if (holes[j][0]+holes[j][1]===holes[j+1][0]) {holes[j][1]+=holes[j+1][1];holes.splice(j+1,1);} else j++;}
+        order.sort((a,b)=>a.at-b.at);
+        trim();
+      }
       while (high+n>cap) {mesh.count=Math.min(total,cap);make(cap*2);}
       if (n) {
         mat.set(dm.subarray(0,n*16),high*16);

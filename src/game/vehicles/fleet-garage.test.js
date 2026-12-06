@@ -135,3 +135,20 @@ test('kept decisions for cars under a deck are the ones made frame by frame, at 
     }
   }
 });
+
+test('as cells come and go, a kept list draws every car once and keeps few gaps',()=>{
+  const rows=[];
+  for (let c=0;c<12;c++) for (let k=0;k<(c%3+2)*4;k++) rows.push([c*48+5+(k%4)*9,0,5+Math.floor(k/4)*8,0,0,4,1,0,.5,.5,.5,0]);
+  const data=new Float32Array(rows.length*STRIDE);rows.forEach((c,i)=>data.set(c,i*STRIDE));
+  const f=createFleet(new THREE.Scene()),cars=f.addPacket({count:rows.length,data});
+  for (const c of cars) c.hidden=false;
+  const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
+  for (let x=-300;x<=900;x+=7) {
+    camera.position.set(x,3,-150);camera.lookAt(x+50,0,20);camera.updateMatrixWorld();f.update(camera,0,0);
+    for (const t of Object.values(f.tiers)) for (const k of ['mid','low','far']) {
+      const a=t[k].mesh.instanceMatrix.array,seen=new Set();let gaps=0;
+      for (let i=0;i<t[k].count;i++) {if (a[i*16+13]<-1e4) {gaps++;continue;}const key=`${a[i*16+12]},${a[i*16+14]}`;assert.ok(!seen.has(key),`car twice in ${k} at x ${x}`);seen.add(key);}
+      assert.ok(gaps<=Math.max(16,t[k].count/8),`${gaps} gaps of ${t[k].count} in ${k}`);
+    }
+  }
+});
