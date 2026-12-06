@@ -418,7 +418,9 @@ let rustled=0,slid=0,jam={x:0,y:0,z:0,t:0};
 function track(s) {
   // Worked into a corner, it gives up.
   if (s.time<jam.t) {jam.t=0;rustled=0;}
-  if (s.time-jam.t>1.6*disc.pace) {if (jam.t && Math.hypot(s.x-jam.x,s.y-jam.y,s.z-jam.z)<.05+disc.width*.25) {s.vx=s.vy=s.vz=0;s.mode='rest';}Object.assign(jam,{x:s.x,y:s.y,z:s.z,t:s.time});}
+  // Judged over about a second and a fifth as the player sees it, at any size: its own seconds run slower the larger it is, so a
+  // span of them was several seconds on screen for a giant held still against a roof or among crowns.
+  if (s.time-jam.t>1.2*disc.warp*steady()) {if (jam.t && Math.hypot(s.x-jam.x,s.y-jam.y,s.z-jam.z)<.05+disc.width*.25) {s.vx=s.vy=s.vz=0;s.mode='rest';}Object.assign(jam,{x:s.x,y:s.y,z:s.z,t:s.time});}
   field.ease(s);
   const thick=field.dense;
   if (thick>.08) { // boughs and leaves take its pace
