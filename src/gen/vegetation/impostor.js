@@ -234,9 +234,7 @@ vegLeaf=vegGreen;
 vegAo=vegN.a;
 diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.),uGain[int(vLayer+.5)],vegGreen);
 // In full leaf, not turning and nothing in flower (summer) every step below gives the colour back as it is: passed by, its noise not worked.
-// Asked of the uniforms, not of the tree: with uAutumn 0 a tree's own turn (vSeason.y, up to 0.04) still leaves vegTurn the leaf as it is,
-// and a test the whole draw agrees on is a real branch (on the varying the compiler works the block for every pixel: 1-2 ms at the drone).
-if (vSeason.z>=1. && (uAutumn>0. || uLeaf<1. || uBloom>0.)) {
+if (vSeason.z>=1. && (vSeason.y>0. || vSeason.x<.999 || uBloom>0.)) {
   // Leaves turn; bark does not.
   diffuseColor.rgb=mix(diffuseColor.rgb,vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegBlots(vQuad*2.3,1.)-.5),vegGreen);
   float vegTwig=vegTwigs/(vegLeafCover*vegKept+vegTwigs+1e-4);
@@ -267,7 +265,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-10-${count}-${far}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-9-${count}-${far}`;
   return material;
 }
 
