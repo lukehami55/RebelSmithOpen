@@ -792,9 +792,12 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   // A look and its shadow pass are linked by `link` (render/prepare.js) in its slow lane: one program at a time, resting between,
   // so that linking them never crowds the frames of play; warm() (a weapon out) hands what is left at once.
   function hand(some,now=false) {looks.add(...some);link(some,true,!now);}
+  // Tiles made while the place is built make the looks too (stand() on every tile): they are handed over only LATE seconds into
+  // play all the same, or the warm-up's drawing of everything (render/warm.js, at settle) would link all of them at once.
   function feed(dt) {
     played+=dt;
-    if (!looks && played>LATE) stand();
+    if (played<=LATE) return;
+    if (!looks) stand();
     if (waiting.length) hand(waiting.splice(0));
   }
   function update(dt) {
