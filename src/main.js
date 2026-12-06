@@ -15,6 +15,7 @@ import {createWaterMaterials,createWaterPrototypes} from './gen/water/prototypes
 import {createView} from './render/view.js';
 import {addSpecks,drawOnce} from './render/warm.js';
 import {prepare,prepareState,prepareTick,prepareWith} from './render/prepare.js';
+import {later,laterArrive,laterState,laterTick} from './render/later.js';
 import {Instancer} from './render/instancer.js';
 import {createProps} from './render/props.js';
 import {createBuildingMaterials} from './gen/buildings/materials.js';
@@ -178,7 +179,13 @@ const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(mater
   'veg:':plants.external(),
 });
 const world=new World({scene,renderer,ground,materials,instancer,radius:Number(params.get('radius')) || tier.radius,crew:Number(params.get('crew')) || 0});
-addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint])].filter(m=>m?.isMaterial).map(material=>({material})));
+const specks=addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint])].filter(m=>m?.isMaterial).map(material=>({material})));
+// Before play only what the place holds is linked; the materials and kinds it may lack are linked after arrival (render/later.js),
+// and a tile that brings one first is linked as it is installed (prepare.js). ?later=0: all before play, as before.
+if (params.get('later')!=='0') {
+  scene.remove(specks);
+  later(...specks.children,...instancer.unprimed.splice(0).reverse().map(kind=>()=>{if (!instancer.kinds.has(kind)) instancer.rebuild(kind);return instancer.kinds.get(kind)?.meshes;}));
+}
 const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
 const lamps=createLamps({scene,instancer,world,renderer});
 const grass=createGrass({quality:settings.quality,world:{
@@ -400,7 +407,7 @@ function step(now) {
   if (state==='play' || state==='pause' || state==='settle') game.update(dt,time.value);
   // A frame left out while the season's shaders change over (render/season-variants.js): the last one stays up.
   let changeOver=false;
-  if (state==='play' || state==='pause') {seasonArrive(view,scene,camera,now);changeOver=seasonTick(now);prepareWith(view,scene,camera);prepareTick();}
+  if (state==='play' || state==='pause') {seasonArrive(view,scene,camera,now);changeOver=seasonTick(now);prepareWith(view,scene,camera);laterArrive(view,scene,camera,THREE,now);laterTick(now);prepareTick();}
   if ((state==='play' || state==='settle') && !free.on) glide.update(dt,camera,state==='settle'?shell.arrival.pose:null,settings.fov);
   if (free.on) {
     camera.position.set(free.x,free.y,free.z);
@@ -461,7 +468,7 @@ ready=true;
 if (wanted) open(wanted);
 
 if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,
-  draw,setHour,env,seasonShaders:{state:variantsState,full:goFull,flip:flipForTools,ask:seasonAsk},prepared:prepareState,setSeason(p) {yearTo=yearWant=null;setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
+  draw,setHour,env,seasonShaders:{state:variantsState,full:goFull,flip:flipForTools,ask:seasonAsk},prepared:prepareState,later:laterState,setSeason(p) {yearTo=yearWant=null;setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
   begin() {free.on=true;free.y=(world.groundAt(free.x,free.z)?.y ?? 0)+200;document.getElementById('hud').hidden=true;},
   release() {free.on=false;document.getElementById('hud').hidden=false;},
   look(from,to,h,th) {

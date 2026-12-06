@@ -844,6 +844,15 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   }
   const api={
     damage,blast,update,ram,nudge,shatter:breakNodes,slow,named:(n,g)=>named(n,g),ledger,wreck,bodies,trees,fire,pieces,heap,build,shells,
+    /** More of the long sums for up to ms, nothing else stepped (update() has had its own slice): while the sandbox holds a fall in slow motion. */
+    work(ms) {
+      for (const end=performance.now()+ms;performance.now()<end;) {
+        if (quick.length) {if (step(quick)) quick.shift();}
+        else if (jobs.length) {if (step(jobs)) jobs.shift();}
+        else break;
+      }
+      return quick.length+jobs.length;
+    },
     ignite:(x,y,z,o)=>fire.ignite(x,y,z,o),
     fires:fire.fires,buildingOf:build.buildingOf,
     collapse(collider,weapon='rocket',push=null) {const b=build.buildingOf(collider);if (b) build.collapse(b,b.x,b.base+b.height*.4,b.z,weapon,push);return b;},

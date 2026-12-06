@@ -2,6 +2,8 @@
 // program built at its first draw stopped the picture for half a second to two (a bridge's steel, a rail bed, a deck).
 // The links run on the driver's threads (KHR_parallel_shader_compile); nothing here waits for one.
 
+import {readLater} from './later.js';
+
 const done=new Set(),queue=[],met=new WeakMap();
 // Met again when what decides its program changes (a pool's colours or geometry often come after the pool).
 const same=o=>{const w=met.get(o);return w && w[0]===o.material && w[1]===o.geometry && w[2]===o.instanceColor;},meet=o=>met.set(o,[o.material,o.geometry,o.instanceColor]);
@@ -37,7 +39,12 @@ export function prepareTick(now=performance.now()) {
       done.add(key);list.push(o);stats.compiled++;
     }
   }
-  if (list.length) link.view.compileOnly({traverse(f) {list.forEach(f);},traverseVisible() {}},link.camera,link.scene);
+  if (list.length) {
+    const programs=link.view.renderer.info.programs,n=programs.length;
+    link.view.compileOnly({traverse(f) {list.forEach(f);},traverseVisible() {}},link.camera,link.scene);
+    // Their first question is asked when the card has caught up (later.js), not in the frame that first draws them.
+    if (programs.length>n) readLater(programs.slice(n));
+  }
   stats.ms+=performance.now()-t0;
 }
 export const prepareState=()=>({...stats,waiting:queue.length,kinds:done.size});

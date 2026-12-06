@@ -30,6 +30,7 @@ const SERVICES=[[/imagery/,'aerial photographs'],[/elevation|prd-tnm|elevation-t
 
 // Tiles lately left: a city's weigh five times a suburb's, so it is their weight that counts.
 const PLAN=60; // ms
+const SHEETS_AFTER=typeof location!=='undefined' && new URLSearchParams(location.search).get('sheets')==='play';
 const SHELF=28,SHELF_BYTES=130e6,LIMIT=45000,RUSH=24;
 const ORDER={water:1,waterDeep:1,recPaint:1,paint:2,recFabric:2};
 
@@ -228,7 +229,8 @@ export class World {
     this.scoutAt=now;
     // Standing (arriving too), the heights of the country about are read one sheet at a time, behind all that is wanted sooner: a new
     // sheet takes seconds to read, and the first past the arrival would otherwise be asked for only as the player sets off at speed.
-    if (Math.hypot(player.vx,player.vz)<3 && !this.sheeting) {
+    // (perf audit C experiment) ?sheets=play: not while the place is being made (world.quick), only once it is shown.
+    if (Math.hypot(player.vx,player.vz)<3 && !this.sheeting && !(this.quick && SHEETS_AFTER)) {
       const sheet=nextSheet(player,this.radius+1100,this.sheets);
       if (sheet) {this.sheets.add(sheet.key);this.sheeting++;this.scoutWorker.postMessage({type:'sheet',sx:sheet.sx,sz:sheet.sz,origin:this.origin,epoch:this.epoch});}
     }
