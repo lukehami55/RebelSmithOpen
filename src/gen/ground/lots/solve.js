@@ -2,6 +2,7 @@
 // as one thing: a straight line, one pitch, one phase, both halves of a double row together. A row belongs to the cell that
 // holds its middle, so tiles that share it get the same stalls.
 import {CHUNK,STEP} from './field.js';
+import {decoded} from '../../../data/decode-log.js';
 
 export const CELL=96,REACH=64;
 const SIZE=CELL+REACH*2,WAVES=[2.48,2.62,2.76,2.9,3.05],SPAN=11,DEPTH=5.5,TURNS=24,SHEARS=[-1,-.78,-.58,-.36,.36,.58,.78,1];
@@ -27,7 +28,9 @@ export function* solveSteps(tile,field,bounds,pad=52) {
     let rows=place?solved.get(key):null;
     if (!rows) {
       field.partial=false;
+      const t=performance.now();
       rows=solveCell(field,i,j);
+      decoded('lots',key,performance.now()-t); // the tools count cells solved twice
       if (place && !field.partial) {
         remember(key,rows);
         news?.postMessage({key,rows});
