@@ -213,7 +213,10 @@ function receive(data) {
   from=disc.diameter;fromWidth=disc.width;
   chain.length=0;bumped=-1;slid=0;
   hud.keys(false);hud.say('');
-  play.place(s.x,foot+disc.radius+(base.ground?0:releaseOf(disc.diameter,l.release-base.radius,base.id)),s.z);
+  // A thrown one leaves the hand where it was seen waiting (held up at hand height, as high against its size as from the hand); a
+  // struck or kicked one from the ground. It used to be put at a height worked out from the throw, so a soft one jumped up first.
+  play.place(s.x,foot+disc.radius+(base.ground?0:discView.raised),s.z);
+  discView.launch();
   discView.trail.clear();
   play.launch(launchVelocity(l),throws);
   // Backspin as an ordinary ball would have it, at this one's scale.
@@ -474,7 +477,7 @@ function crumbled(e,dx,dz) {
   else {effects.splinters(e.x,y,e.z,.35+e.r,dx,dz);effects.leaves(e.x,y,e.z,.7,[.34,.27,.15],e.r);}
 }
 function stopped() {
-  const s=play.state,broken=chain.filter(c=>!c.blocked).length,short=reach<Math.max(1.6,disc.width*1.4);
+  const s=play.state,broken=chain.filter(c=>!c.blocked).length;
   since=0;
   fall=null;hold=1;held=0;top=1;seer=null;course=[];
   stage.world.also=[];
@@ -488,7 +491,8 @@ function stopped() {
     return;
   }
   // Wedged where nothing gives: on to open ground.
-  if (short && !broken || !field.clear(s.x,s.z,s.y-disc.radius,disc.width*.8)) next=standing(s.x,s.z,short?3:0);
+  // Only wedged where nothing gives is it moved, to the nearest open ground. A soft throw that went a metre stays where it lies.
+  if (!field.clear(s.x,s.z,s.y-disc.radius,disc.width*.8)) next=standing(s.x,s.z,0);
   hud.say(!broken?'Nothing broken':disc.diameter>from*1.004?`${broken} broken. ${acrossText(fromWidth)} to ${acrossText()}`:`${broken} broken`);
 }
 /** Open ground with room for the disc. */
@@ -637,6 +641,7 @@ function frame(now) {
     camera.update(real,v);
     {const e=stage.camera.matrixWorld.elements;minimap.update(real,v.x,v.z,Math.atan2(-e[8],-e[10]),form.reach*disc.grown);}
     effects.update(kept,stage.camera);
+    discView.lift(base.ground?0:releaseOf(disc.diameter,base.release-base.radius,base.id));
     discView.update(state==='moving'?dt*disc.warp*hold:dt,v,play.plane,stage.camera,state==='ready',s.mode==='air'?null:under(v.x,v.z,v.y));
   }
   // In flight the world is told the way it goes, however fast: it builds along it, narrower the faster, and where it comes down first.

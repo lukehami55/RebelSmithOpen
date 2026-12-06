@@ -231,6 +231,9 @@ export function createDiscView(scene,disc) {
   // flash: what breaking gives it; shine: what is shown, which follows flash over a few frames, so that a run of small hits glows and
   // does not strobe.
   let size=Math.log2(disc.width ?? fallbackWidth),pace=0,spin=0,flash=0,shine=0,rings=0,held=0;
+  // A thrown one waits held up at the height it will leave the hand from (hover, metres over where it lies); raised: how far up it
+  // is drawn now, so that the throw starts exactly there.
+  let hover=0,raised=0;
   // Its tilt off its flying plane, as a horizontal axis whose length is the angle: a hit lifts the edge that met it, then the tilt
   // goes round with the spin and dies away, as slowly as the disc is large (its own time runs slower by its pace).
   let tiltX=0,tiltZ=0;
@@ -299,6 +302,12 @@ export function createDiscView(scene,disc) {
       pulses.add(radius*1.02,1.5+gain*7,.35+gain*4.5);
     },
     /** hard: speed into it against an ordinary one's; dx,dz: the way it was going into it. */
+    /** Metres over where it lies that a thrown one waits at: where it will leave the hand. */
+    lift(h) {hover=h;},
+    /** How far up it is drawn now. */
+    get raised() {return raised;},
+    /** It is let go: drawn where the flight has it from now on, with no settling back to the ground first. */
+    launch() {held=raised=0;},
     blocked(hard,dx=0,dz=0) {kick(dx,dz,Math.min(.3,.06+hard*.02));flash=Math.max(flash,.2);},
     /** lie: the ground it is on, for contact and slope. */
     update(dt,s,plane,camera,waiting,lie=null) {
@@ -395,7 +404,8 @@ export function createDiscView(scene,disc) {
       const far=camera.position.distanceTo(body.position),seen=clamp(far*(.0042+.0028*clamp((far-150)/400,0,1))/radius*(frisbee?radius/shown:1),1,30); // from high over the city, a little larger still
       body.scale.setScalar(seen);
       if (!air) body.position.y+=(seen-1)*support(ground);
-      if (frisbee) body.position.y+=held*(.42+.05*Math.sin(performance.now()/520))*2**(level/2);
+      raised=frisbee || football?held*(hover+.05*Math.sin(performance.now()/520)*2**(level/2)):0;
+      body.position.y+=raised;
 
       const home=motes.update(dt,body.position),count=countAt(level);
       if (home) flash=Math.min(1.4,flash+home*.045);
