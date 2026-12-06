@@ -208,6 +208,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const proxyMaterial=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false});
   const tiers={},wheels={};
   let built=false;
+  const PRIME=typeof location==='undefined' || new URLSearchParams(location.search).get('prime')!=='0'; // (perf audit) ?prime=0: made at the first update, as before
   function build() {
     built=true;
     for (const type of TYPES) {
@@ -620,7 +621,9 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     const cell=cells.get(`${Math.floor(x/SIZE)},${Math.floor(z/SIZE)}`);
     return cell?.list.find(f=>(f.x-x)**2+(f.z-z)**2<.8) ?? null;
   }
-  return {group,tiers,rule,garages,atGarage,add,remove,update,addPacket,hourly,parkedAt,parkedNear,get changes() {return changes;},pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
+  return {group,tiers,rule,garages,atGarage,add,remove,update,addPacket,
+    /** The tiers made now, while the place is being made, so that their programs are linked with it in the background (main.js). */
+    prime() {if (!built && PRIME) build();},hourly,parkedAt,parkedNear,get changes() {return changes;},pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
     removePacket(list) {list.forEach(remove);},
     counts() {return Object.fromEntries(Object.entries(tiers).map(([k,t])=>[k,[t.near.count,t.mid.count,t.low.count,t.far.count]]));},
     /** Blacken and wreck a vehicle for good. */
