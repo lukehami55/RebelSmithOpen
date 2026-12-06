@@ -56,7 +56,9 @@ export function* panelsIn(pieces,{cell=1.5,seed=1,limit=40000}={}) {
       const f=faceOf(unit(n),mid);
       let face=faces.get(f.key);
       if (!face) {
-        const u=Math.abs(f.n[1])>.97?[1,0,0]:unit(cross([0,1,0],f.n));
+        // The face's own frame is square: near flat, east less what lies along the normal (a tilted face given plain east made
+        // measure() put its centre hundreds of metres off, and its pieces fell under the ground or hung in the sky).
+        const u=Math.abs(f.n[1])>.97?unit([1-f.n[0]*f.n[0],-f.n[0]*f.n[1],-f.n[0]*f.n[2]]):unit(cross([0,1,0],f.n));
         faces.set(f.key,face={...f,u,v:cross(f.n,u),salt:faces.size*17+3,v0:0,u0:0,strip:0});
         face.u0=dot(a,u);face.v0=dot(a,face.v);
       }

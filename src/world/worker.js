@@ -12,10 +12,13 @@ import {groundSteps} from '../gen/ground/index.js';
 import {buildSurfaceIndex} from './surface-index.js';
 import {loadHorizon} from '../gen/horizon.js';
 import {kits} from './kits.js';
+import {drainDecodes} from '../data/decode-log.js';
 
 // Set by the page: workers cannot know where the app is served from.
 let assetBase=new URL('assets/',self.location.origin).href,options={};
 let source,jobs=new Map();
+// For the tools: which worker decoded what (data/decode-log.js).
+const me=Math.random().toString(36).slice(2,7),work=()=>({worker:me,decodes:drainDecodes(),lag:Math.round(lagSum),at:Math.round(performance.timeOrigin+performance.now())});
 const turns=new Turns();
 // How late this worker hears anything (a timer's lateness, ms): what every step of a tile still waiting for its sources pays.
 let lagSum=0,lagN=0,lagAt=performance.now();
@@ -64,6 +67,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way}) {
       }
       mark(`${kit.name}.evidence`);
     }
+    for (const [k,v] of Object.entries(tile.lidar?.stats?.ms ?? {})) timing[`lidar ${k}`]=v;
     // From here on it is work, not waiting: one tile at a time, the one wanted soonest.
     await turns.take(job);
     mark('wait');
@@ -107,12 +111,12 @@ async function load({key,tx,tz,origin,epoch,allow=false,way}) {
     mark('index');
     const message={type:'tile',epoch,key,tx,tz,bounds:tile.bounds,cover:out.cover,region:tile.region,
       meshes:out.meshes,instances:out.instances,colliders:out.colliders,index,
-      degraded:tile.degraded,lacks:tile.lacks ?? [],trace:at,meta:{...out.meta,timing,dem:tile.dem.source,sources:{ground:tile.dem.source,photos:tile.photos,points:tile.lidar?.project ?? 'none',lacks:[...tile.degraded,...(tile.lacks ?? [])].join('; ')},demErrors:tile.dem.errors,errors:tile.vectors.errors},
+      degraded:tile.degraded,lacks:tile.lacks ?? [],trace:at,work:work(),meta:{...out.meta,timing,dem:tile.dem.source,sources:{ground:tile.dem.source,photos:tile.photos,points:tile.lidar?.project ?? 'none',lacks:[...tile.degraded,...(tile.lacks ?? [])].join('; ')},demErrors:tile.dem.errors,errors:tile.vectors.errors},
       map:{water:tile.vectors.water.map(w=>w.outer),buildings:tile.vectors.buildings.map(b=>b.outer)},
       controls:[...tile.controls.values()].filter(c=>inside(c.node,tile.bounds)).map(({node,type,top})=>({x:node.x,z:node.z,key:node.key,type,top}))};
     postMessage(message,transferables([out.meshes,out.instances,index,out.cover]));
   } catch (error) {
-    if (!controller.signal.aborted) postMessage({type:'failed',epoch,key,message:String(error.stack ?? error)});
+    if (!controller.signal.aborted) postMessage({type:'failed',epoch,key,message:String(error.stack ?? error),work:work()});
   } finally {
     turns.give(job);
     if (jobs.get(key)===controller) jobs.delete(key);
@@ -136,7 +140,7 @@ async function scout({bx,bz,origin,epoch}) {
   const maps=['buildings','transportation','base','open','places','addresses'].map(t=>source.map.theme(t,geo,{signal,count(){}}));
   await Promise.allSettled([source.elevation.sheet(Math.floor(bx/2),Math.floor(bz/2),origin,signal),source.imagery.prepare(bx,bz,origin,signal),source.roadFacts.ahead(geo,signal),...maps]);
   jobs.delete(id);
-  postMessage({type:'scouted',epoch,key:`${bx},${bz}`});
+  postMessage({type:'scouted',epoch,key:`${bx},${bz}`,work:work()});
 }
 // One elevation sheet, read and kept (data/elevation-blocks.js) before any tile on it is begun.
 async function sheet({sx,sz,origin,epoch}) {
@@ -144,7 +148,7 @@ async function sheet({sx,sz,origin,epoch}) {
   jobs.set(id,controller);
   try {await source.elevation.sheet(sx,sz,origin,controller.signal);} catch {/* the tile that needs it asks again */}
   jobs.delete(id);
-  postMessage({type:'sheeted',epoch});
+  postMessage({type:'sheeted',epoch,work:work()});
 }
 const inside=(p,[w,n,e,s])=>p.x>=w && p.x<e && p.z>=n && p.z<s;
 

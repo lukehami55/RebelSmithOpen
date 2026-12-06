@@ -80,10 +80,11 @@ export function wetPart(material,uniforms) {
   return m;
 }
 
-/** Shared state for one body: set(level, kind) while it is in water, clear() when not. */
+/** Shared state for one body: set(level, kind) while it is in water, clear() when not. The wet copies (meshes) are drawn only
+ *  while it is in water: out of it they would draw nothing, at the cost of every vertex. */
 export function waterline() {
-  const uniforms={uLevel:{value:-1e9},uWet:{value:0},uExtinct:{value:new THREE.Vector3(...WATER.lake)}};
-  return {uniforms,
-    set(level,kind) {uniforms.uLevel.value=level;uniforms.uWet.value=1;uniforms.uExtinct.value.set(...(WATER[kind] ?? WATER.lake));},
-    clear() {uniforms.uWet.value=0;uniforms.uLevel.value=-1e9;}};
+  const uniforms={uLevel:{value:-1e9},uWet:{value:0},uExtinct:{value:new THREE.Vector3(...WATER.lake)}},meshes=[];
+  return {uniforms,meshes,
+    set(level,kind) {uniforms.uLevel.value=level;uniforms.uWet.value=1;uniforms.uExtinct.value.set(...(WATER[kind] ?? WATER.lake));for (const m of meshes) m.visible=true;},
+    clear() {uniforms.uWet.value=0;uniforms.uLevel.value=-1e9;for (const m of meshes) m.visible=false;}};
 }

@@ -85,7 +85,7 @@ export async function createStage({canvas,settings,tier,base,radius=0}) {
     clearanceAt:(x,z)=>world.groundAt(x,z)?.surface==='ground'?1:0,
   }});
   scene.add(grass.object);
-  world.onTile((kind,tile)=>{const p=camera.position,b=tile.bounds;if (p.x>b[0]-80 && p.x<b[2]+80 && p.z>b[1]-80 && p.z<b[3]+80) grass.invalidate(b);});
+  world.onTile((kind,tile)=>grass.invalidate(tile.bounds));
   const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
   world.plants=plants;
 

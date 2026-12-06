@@ -15,6 +15,7 @@ import {wiresOf} from './wires.js';
 import {canopyModel,cellFor,measureCrowns,segmentCrowns,treePoints} from './canopy.js';
 import {measureRoof} from './roofs.js';
 import {uprightProfile} from './profile.js';
+import {decoded} from '../decode-log.js';
 
 /** Crowns whose centre lies in the tile are kept; this margin lets edge crowns be seen whole. */
 const CANOPY_PAD=10;
@@ -126,6 +127,7 @@ export class LidarSource {
             const t=performance.now(),points=decode(buffer);
             const value={...points,bytes:buffer.byteLength};
             stats.ms.decode+=performance.now()-t;
+            decoded('laz',url.slice(-40),performance.now()-t);
             this.keep(url,value);
             return value;
           });

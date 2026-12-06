@@ -71,6 +71,9 @@ void main() {
       near+=texture(uSource,q)*a;n+=a;
     }
     if (n>0.) colour=near/n;
+    // ...but not their depth: off the leaves the impostor's parallax read must not move (impostor.js vegRead), or it finds the
+    // edge leaves again outside the crown, a ragged second outline.
+    colour.z=.5;
   }
   // Colour is kept premultiplied by its cover, so filtering never brings in what lies outside the leaves.
   if (uMean.a<.5) colour=vec4(sum.rgb*.25,w*.25);

@@ -194,7 +194,7 @@ export function kerbStalls(edges,bounds,blocked,origin=null,crosswalks=[]) {
   for (const edge of edges) if (edge.kerb && overlaps(edge.box,bounds,4)) for (const q of bays(edge)) {
     if (q.x<bounds[0]-3 || q.x>=bounds[2]+3 || q.z<bounds[1]-3 || q.z>=bounds[3]+3 || blocked(q.ox,q.oz,q.x,q.z) || near(q.x,q.z)) continue;
     const roll=rng(hashPoint(...fixedOf(q.x,q.z,origin),47))();
-    out.push({x:q.x,z:q.z,fx:q.fx,fz:q.fz,occupancy:1,curb:q.kind==='along',roll,slant:q.kind==='slant'});
+    out.push({x:q.x,z:q.z,fx:q.fx,fz:q.fz,occupancy:1,curb:q.kind==='along',roll,slant:q.kind==='slant',...(q.long?{long:q.long}:{})});
   }
   return out;
 }
@@ -206,6 +206,11 @@ const runOf=(edge,k)=>{const end=edge.kerb.approach?.[k];return [clear(edge,'a',
 /** After ground/parking.js kerbsideClass: a bay by shops and offices (park 6) is taken nine times in ten before the hour's presence, one by homes
  *  about two in three (fewer angled). */
 export const kerbKept=p=>!('roll' in p) || p.roll<=(p.park===6?.9:p.slant?.6:.68);
+/** How deep a side's angled bays are: the planned parking lane's width at that kerb (5.0-5.2 m, section.js), else the kit's. */
+export function slantDepth(edge,side) {
+  const s=edge.laneSpec,l=s?.length?side>0?s.at(-1):s[0]:null;
+  return l?.kind==='parking' && /diag|perp/.test(l.stand ?? '') && Math.abs(s.half-edge.half)<.05?Math.max(4.2,Math.min(SLANT.depth,l.to-l.from)):SLANT.depth;
+}
 export function bays(edge) {
   const out=[];
   for (const [kind,side] of [[edge.kerb.right,1],[edge.kerb.left,-1]]) {
@@ -218,8 +223,9 @@ export function bays(edge) {
       else {
         // The stall's middle: its lines (paintKerbs) run back from the kerb along the car's heading, so half their length back from this
         // station's kerb point, not straight out from it (that stood each car across a line, by depth/2/tan(angle) = 1.5 m).
-        const c=Math.cos(SLANT.angle),s=Math.sin(SLANT.angle),fx=p.dx*side*c+nx*s,fz=p.dz*side*c+nz*s,t=SLANT.depth/2/s,d=edge.half-.15;
-        out.push({kind,x:p.x+nx*d-fx*t,z:p.z+nz*d-fz*t,fx,fz,ox:p.x+nx*(edge.half+1.2),oz:p.z+nz*(edge.half+1.2)});
+        // `long`: the stall's length along the car, so the car can be pulled up to the kerb (ground/parking.js parkCars).
+        const c=Math.cos(SLANT.angle),s=Math.sin(SLANT.angle),fx=p.dx*side*c+nx*s,fz=p.dz*side*c+nz*s,long=slantDepth(edge,side)/s,t=long/2,d=edge.half-.15;
+        out.push({kind,x:p.x+nx*d-fx*t,z:p.z+nz*d-fz*t,fx,fz,long,ox:p.x+nx*(edge.half+1.2),oz:p.z+nz*(edge.half+1.2)});
       }
     }
   }
@@ -236,7 +242,7 @@ export function paintKerbs(paint,edges,bounds,blocked,white) {
         const p=pointAt(edge.points,start+pitch*i),nx=-p.dz*side,nz=p.dx*side,x=p.x+nx*(edge.half-.6),z=p.z+nz*(edge.half-.6);
         if (blocked(p.x+nx*(edge.half+1.2),p.z+nz*(edge.half+1.2),x,z)) continue;
         // Forward towards the curb, from the stall's mouth.
-        const c=kind==='slant'?Math.cos(SLANT.angle):0,s=kind==='slant'?Math.sin(SLANT.angle):1,dx=p.dx*side*c+nx*s,dz=p.dz*side*c+nz*s,l=kind==='slant'?SLANT.depth/s:BAY,mx=p.x+nx*(edge.half-.15)-dx*l,mz=p.z+nz*(edge.half-.15)-dz*l;
+        const c=kind==='slant'?Math.cos(SLANT.angle):0,s=kind==='slant'?Math.sin(SLANT.angle):1,dx=p.dx*side*c+nx*s,dz=p.dz*side*c+nz*s,l=kind==='slant'?slantDepth(edge,side)/s:BAY,mx=p.x+nx*(edge.half-.15)-dx*l,mz=p.z+nz*(edge.half-.15)-dz*l;
         paint.polygon([mx,mz],dx,dz,[[0,-.05],[l-.1,-.05],[l-.1,.05],[0,.05]],white);
         if (kind==='along') paint.polygon([mx,mz],dx,dz,[[-.05,-.45],[.05,-.45],[.05,.45],[-.05,.45]],white);
       }

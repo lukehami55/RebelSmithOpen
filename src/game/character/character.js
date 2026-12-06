@@ -72,7 +72,8 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
         // Under the surface the body is drawn once more, through the water.
         const under=new THREE.SkinnedMesh(m.geometry,wetPart(m.material,wet.uniforms));
         under.bind(m.skeleton,m.bindMatrix);
-        Object.assign(under,{name:'under water',renderOrder:2,frustumCulled:false,castShadow:false,receiveShadow:true});
+        Object.assign(under,{name:'under water',renderOrder:2,frustumCulled:false,castShadow:false,receiveShadow:true,visible:wet.uniforms.uWet.value>.5});
+        wet.meshes.push(under);
         m.parent.add(under);
         dryPart(m.material,wet.uniforms);
       }
