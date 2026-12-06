@@ -295,12 +295,13 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     return b[key];
   }
   /** How far from a car, level, toward compass bin k of BINS, the garage reaches (the cells above; 0.5 m steps, at most 200 m). Null when
-   *  this frame's budget of steps is spent (the car is then drawn: a later frame works it out). */
-  let budget=0;
+   *  this frame's budget of steps is spent (the car is then drawn: a later frame works it out). The decks (dark()) have their own budget,
+   *  so the shadows never hold back the sight test of the picture. */
+  const budget=[0,0];
   function insetOf(car,b,k,deck=false) {
     const key=deck?'deckInset':'inset';
     if (car[key]?.[k]>=0) return car[key][k];
-    if (budget<=0) return null;
+    if (budget[+deck]<=0) return null;
     const g=gridOf(b,deck),a=k*2*Math.PI/BINS,ux=Math.cos(a),uz=Math.sin(a);
     car[key] ??=new Float32Array(BINS).fill(-1);
     let s=0;
@@ -308,7 +309,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const i=Math.floor((car.x+ux*s-g.x0)/GRID),j=Math.floor((car.z+uz*s-g.z0)/GRID);
       if (i<0 || j<0 || i>=g.nx || j>=g.nz || !g.cells[j*g.nx+i]) break;
     }
-    budget-=s/GRID+1;
+    budget[+deck]-=s/GRID+1;
     return car[key][k]=s;
   }
   /** A car under another deck that no line from the eye can reach through the open side: the deck over it (eye above) or the deck edge
@@ -328,8 +329,8 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   }
 
   /** A car under another deck that the sun cannot reach: from all of it, the line toward the sun meets the deck over it before it
-   *  leaves the garage (its sill, 0.15 m, passes the side higher than the ceiling, with shut()'s margins of a half storey and the
-   *  ramp; the side no nearer than the deck inset less the car's own reach). Its shadow lies wholly in the deck's: it casts into no map.
+   *  leaves the garage (its sill, 0.15 m, passes the side higher than the ceiling, the bay beside it and the ramp's rise; the side
+   *  no nearer than the deck inset less the car's own reach). Its shadow lies wholly in the deck's: it casts into no map.
    *  Null while its insets are not worked out (it casts). Kept until the sun turns or the garage's cars change. */
   function dark(car) {
     if (!car.under) return false;
@@ -339,8 +340,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     const l=Math.hypot(s.x,s.z),t=(Math.atan2(s.z,s.x)/(2*Math.PI/BINS)+BINS)%BINS,k0=Math.floor(t)%BINS,e0=insetOf(car,b,k0,true),e1=e0===null?null:insetOf(car,b,(k0+1)%BINS,true);
     if (e1===null) return null;
     const sp=car.spec,e=Math.min(e0,e1)*.98,reach=Math.hypot(Math.max(sp.front,-sp.end),sp.width/2);
+    // A two-bay continuous ramp (garages/plan.js): its cars stand at many heights, and the bay beside a car's lies up to a storey
+    // (3.5 m at most) higher or lower; level decks are one over another, 3.2 m clear at most.
+    if (b.rampOf!==b.v) {const ys=new Set();for (const c of b.cars) ys.add(Math.round((c.y-b.y0)*10));b.ramp=ys.size>12;b.rampOf=b.v;}
     car.darkAt=v;car.darkOf=b.v;
-    return car.dark=s.y>.02 && .15+(e-reach)*s.y/Math.max(l,1e-3)>3.2+1.75+.07*e;
+    return car.dark=s.y>.02 && .15+(e-reach)*s.y/Math.max(l,1e-3)>3.2+(b.ramp?3.5:0)+.07*e;
   }
   /** What a parked car of the cell does not cast under the rule (rule.shade). */
   const shaded=car=>rule.shade===2?car.under:rule.shade===1 && dark(car)===true;
@@ -460,7 +464,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     lamps.begin(camera,camera.view?.fullHeight ?? camera.userData?.height);
     const end=bands.far[3],full=bands.mid[3];
     atGarage.clear();
-    budget=20000;
+    budget[0]=budget[1]=20000;
     for (const [id,b] of garages) if (vx>b.x0-12 && vx<b.x1+12 && vz>b.z0-12 && vz<b.z1+12 && vy>b.y0-6 && vy<b.y1+14) atGarage.add(id);
     /** One car at distance d from the eye. map: the innermost shadow map that reaches it. seen: may it be in the picture? */
     const show=(car,d,map,seen)=>{

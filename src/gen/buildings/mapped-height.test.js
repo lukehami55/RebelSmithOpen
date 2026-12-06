@@ -9,4 +9,7 @@ test('returns that read a storey short never lower a mapped height; a map far of
   assert.equal(mappedOr({levels:2},6.4,6.4),6.4);
   // A roof read as pitched under a low eave: the ridge agrees with the map, the map stands.
   assert.equal(mappedOr({height:23},18.4,11.1),23);
+  // The highest returns a storey under the map's height: the map is high (one-storey bank mapped at 8.2 m, roof read at 5.8 m).
+  assert.equal(mappedOr({height:8.2},5.8,5.8),5.8);
+  assert.equal(mappedOr({height:8.2},7.4,6.1),8.2);
 });

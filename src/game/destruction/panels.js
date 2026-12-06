@@ -95,14 +95,15 @@ export function* panelsIn(pieces,{cell=1.5,seed=1,limit=40000}={}) {
     let key=null,face=null;
     for (const f of list) {
       if (Math.abs(dot(f.n,mid)-f.d)>.75) continue;
-      const u=dot(mid,f.u),v=dot(mid,f.v)-f.v0;
-      for (let i=Math.floor(u/cell)-1;i<=Math.floor(u/cell)+1 && !key;i++) {
-        for (let j=Math.floor(v/cell)-1;j<=Math.floor(v/cell)+1;j++) {
-          const salt=f.salt+j*31;
-          if (v>=edge(j,f.salt+9) && v<edge(j+1,f.salt+9) && u>=edge(i,salt) && u<edge(i+1,salt) && clusters.has(`${f.key}:${i}:${j}`)) {key=`${f.key}:${i}:${j}`;face=f;break;}
-        }
-      }
-      if (key) break;
+      const u=dot(mid,f.u),v=dot(mid,f.v)-f.v0,jf=Math.floor(v/cell),if0=Math.floor(u/cell);
+      // Cuts never cross (each is off its line by under a quarter cell): the one course that holds v, then the one panel of it that holds u.
+      let j=jf-1;
+      while (j<=jf+1 && !(v>=edge(j,f.salt+9) && v<edge(j+1,f.salt+9))) j++;
+      if (j>jf+1) continue;
+      const salt=f.salt+j*31;
+      let i=if0-1;
+      while (i<=if0+1 && !(u>=edge(i,salt) && u<edge(i+1,salt))) i++;
+      if (i<=if0+1 && clusters.has(`${f.key}:${i}:${j}`)) {key=`${f.key}:${i}:${j}`;face=f;break;}
     }
     put(key ?? `s:${Math.floor(mid[0]/cell*1.3)},${Math.floor(mid[1]/cell*1.3)},${Math.floor(mid[2]/cell*1.3)}`,face,piece,tri);
   }

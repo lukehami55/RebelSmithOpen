@@ -80,7 +80,7 @@ export function createBuildings(ctx) {
   function markOpen(b) {for (const c of b.colliders) if (!c.gone && (c.kind ?? 'building')==='building') c.open=true;}
 
   /** Break open a wall or roof at a point. Returns true when it will. */
-  function open(b,x,y,z,nx,ny,nz,size,{seed=hashPoint(x,z,Math.round(y*4)),quiet=false,push=3}={}) {
+  function open(b,x,y,z,nx,ny,nz,size,{seed=hashPoint(x,z,Math.round(y*4)),quiet=false,push=3,fine=1}={}) {
     if (b.gone || holes>=HOLES) return false;
     const taken=(px,py,pz)=>b.holes.some(h=>Math.hypot(h.x-px,h.y-py,h.z-pz)<Math.max(h.rx,size)*.7);
     if (taken(x,y,z)) {
@@ -103,7 +103,7 @@ export function createBuildings(ctx) {
     b.holes.push({x,y,z,nx,ny,nz,rx,ry,seed});
     b.cuts.push(hole.solids);
     markOpen(b);
-    ctx.jobs.push(ctx.named?.('cut',cutting(b,hole,{quiet,push})) ?? cutting(b,hole,{quiet,push}));
+    ctx.jobs.push(ctx.named?.('cut',cutting(b,hole,{quiet,push,fine})) ?? cutting(b,hole,{quiet,push,fine}));
     effects.decals.clear((px,py,pz)=>Math.hypot(px-x,py-y,pz-z)<Math.max(rx,ry)*.95);
     if (!quiet) {
       effects.masonry(x,y,z,nx,ny,nz,size,b.material,(CHIP[b.material] ?? CHIP.concrete),Math.round((6+size*5)*detail));
@@ -114,7 +114,7 @@ export function createBuildings(ctx) {
     dirty(b);
     return true;
   }
-  function* cutting(b,hole,{quiet,push}) {
+  function* cutting(b,hole,{quiet,push,fine=1}) {
     if (b.gone) return;
     yield* prepare(b);
     if (b.gone) return;
@@ -124,17 +124,17 @@ export function createBuildings(ctx) {
     const rims=rimsOf(cut.rims,b.round?'metal':b.material,R,{tank:b.round}).piece();
     if (rims.count && b.inner) b.inner.append(rims);
     if (!quiet) {
-      yield* fling(b,hole,[...cut.fallen,...cut.inner],hole.n,push);
+      yield* fling(b,hole,[...cut.fallen,...cut.inner],hole.n,push,fine);
       ctx.release(hole.x,hole.y,hole.z,Math.max(hole.rx,hole.ry));
     }
     dirty(b);
   }
   const tonesOf=b=>({wall:(b.colours?.wall ?? [.45,.43,.4]).map(v=>v*.8),roof:(b.colours?.roof ?? [.16,.15,.15]).map(v=>v*.9)});
   /** The bits cut from a hole fall out of it and lie at its foot. */
-  function* fling(b,hole,pieces,[nx,ny,nz],push) {
+  function* fling(b,hole,pieces,[nx,ny,nz],push,fine=1) {
     if (!pieces.length) return;
-    const clusters=yield* panelsIn(byMaterial(pieces),{cell:b.material==='brick' || b.material==='concrete'?.55:.8,seed:pieces.length,limit:2600}),ground=fall.groundCache(b.base),flat=Math.abs(ny)>.6,span=Math.max(hole.rx,hole.ry);
-    yield* wreck.addIn(clusters,{materialFor,ruin,ground,random:R,parent:groupOf(b.tile.key),core:BACKS[b.round?'metal':b.material] ?? BACKS.concrete,stuff:b.round?'metal':b.material,tones:tonesOf(b),extra:b.round?0:Math.round((5+span*9)*detail),
+    const clusters=yield* panelsIn(byMaterial(pieces),{cell:(b.material==='brick' || b.material==='concrete'?.55:.8)/Math.sqrt(fine),seed:pieces.length,limit:2600}),ground=fall.groundCache(b.base),flat=Math.abs(ny)>.6,span=Math.max(hole.rx,hole.ry);
+    yield* wreck.addIn(clusters,{materialFor,ruin,ground,random:R,parent:groupOf(b.tile.key),core:BACKS[b.round?'metal':b.material] ?? BACKS.concrete,stuff:b.round?'metal':b.material,tones:tonesOf(b),extra:b.round?0:Math.round((5+span*9)*detail*fine),
       where:k=>{const a=k()*6.283,d=Math.sqrt(k())*.9;return [0,1,2].map(i=>[hole.x,hole.y,hole.z][i]+hole.u[i]*Math.cos(a)*hole.rx*d+hole.v[i]*Math.sin(a)*hole.ry*d-hole.n[i]*k()*.3);},
       move(c,k) {
         const drop=Math.sqrt(Math.max(.1,(c.c[1]-b.base)*.2)),out=flat?0:.35+push*drop*.28*(.25+k()),back=!flat && k()<.22?-1:1,a=k()*6.283,s=flat?k()*span*1.1:k()*.8,x=c.c[0]+nx*out*back+Math.cos(a)*s,z=c.c[2]+nz*out*back+Math.sin(a)*s;
@@ -187,7 +187,7 @@ export function createBuildings(ctx) {
     if (b.gone) return false;
     b.hp-=amount;
     if (reach) windows(b,x,y,z,reach);
-    if (size && direct) open(b,x,y,z,nx,ny,nz,size,{push:weapon==='car'?2:4});
+    if (size && direct) open(b,x,y,z,nx,ny,nz,size,{push:weapon==='car'?2:4,fine:push?.detail ?? 1});
     if (weapon!=='bullet' && weapon!=='fire') {
       const S=cellsOf(b);
       if (S) {
@@ -222,12 +222,10 @@ export function createBuildings(ctx) {
   /** Dust that boils up around a footprint for a while. */
   function cloud(x,y,z,ring,material,seconds,top,big=1) {dusts.push({x,y,z,ring,material,left:seconds,seconds,clock:0,top,big});}
 
-  /** Everything of a building comes down. */
+  /** Everything of a building comes down. Nothing is worked out here: it stands until its job has its pieces ready (fall.js whole). */
   function collapse(b,x,y,z,weapon,push=null) {
     if (b.gone) return;
-    const S=cellsOf(b),left=S?standing(S)/S.total:1;
-    if (S) {for (let c=0;c<S.count;c++) if (S.occ[c] && !S.down[c]) {S.down[c]=1;S.s[c]=0;}}
-    fall.whole(b,x,y,z,weapon,push,Math.max(.15,left));
+    fall.whole(b,x,y,z,weapon,push,null);
   }
 
   /**

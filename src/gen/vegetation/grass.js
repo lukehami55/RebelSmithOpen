@@ -139,11 +139,14 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
   const blank=(l,r)=>{if (l.unread) for (let j=r[2];j<r[3];j++) for (let i=r[0];i<r[1];i++) cover[mod(j,l.side)*l.side+mod(i,l.side)]=UNREAD;};
   const enter=(l,r)=>{
     if (r[0]>=r[1] || r[2]>=r[3]) return;
+    // A wide and deep rectangle (a jump) goes in bands 8 m across, so that what is owed at once is about the reach, not whole rows of the field.
+    const w=8*l.per;
+    if (r[1]-r[0]>w && r[3]-r[2]>w) {for (let i=r[0];i<r[1];i+=w) enter(l,[i,Math.min(r[1],i+w),r[2],r[3]]);return;}
     blank(l,r);
-    // A steady eye adds a strip a frame beside the last: one rectangle.
-    const q=l.fresh.at(-1);
-    if (q && q[0]===r[0] && q[1]===r[1] && (q[3]===r[2] || q[2]===r[3])) {q[2]=Math.min(q[2],r[2]);q[3]=Math.max(q[3],r[3]);}
-    else if (q && q[2]===r[2] && q[3]===r[3] && (q[1]===r[0] || q[0]===r[1])) {q[0]=Math.min(q[0],r[0]);q[1]=Math.max(q[1],r[1]);}
+    // A steady eye adds a strip a frame beside the last: one rectangle, while it stays a strip.
+    const q=l.fresh.at(-1),strip=(i0,i1,j0,j1)=>i1-i0<=w || j1-j0<=w;
+    if (q && q[0]===r[0] && q[1]===r[1] && (q[3]===r[2] || q[2]===r[3]) && strip(q[0],q[1],Math.min(q[2],r[2]),Math.max(q[3],r[3]))) {q[2]=Math.min(q[2],r[2]);q[3]=Math.max(q[3],r[3]);}
+    else if (q && q[2]===r[2] && q[3]===r[3] && (q[1]===r[0] || q[0]===r[1]) && strip(Math.min(q[0],r[0]),Math.max(q[1],r[1]),q[2],q[3])) {q[0]=Math.min(q[0],r[0]);q[1]=Math.max(q[1],r[1]);}
     else l.fresh.push(r);
   };
   const shift=(l,from,to)=>{
@@ -151,8 +154,8 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
     if (old && old[0]===a && old[1]===b) return;
     const clip=r=>{r[0]=Math.max(r[0],a);r[1]=Math.min(r[1],a+s);r[2]=Math.max(r[2],b);r[3]=Math.min(r[3],b+s);return r[0]<r[1] && r[2]<r[3];};
     if (!old || Math.abs(a-old[0])>=s || Math.abs(b-old[1])>=s) {
-      l.fresh=[[a,a+s,b,b+s]];l.stale=[];
-      if (l.unread) cover.fill(UNREAD);
+      l.fresh=[];l.stale=[];
+      enter(l,[a,a+s,b,b+s]);
       return;
     }
     l.fresh=l.fresh.filter(clip);l.stale=l.stale.filter(clip);
