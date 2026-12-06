@@ -62,33 +62,12 @@ function run(type,subject,clip) {
   clipper.execute(type,NONZERO,NONZERO);
   return rings();
 }
-// Rings whose box misses the other side's box cannot change a cut or an overlap: they are left out before Clipper sees them.
-// A ring's holes lie inside its box, so a ring and its holes go together.
-const boxes=new WeakMap();
-function boxOf(ring) {
-  let b=boxes.get(ring);
-  if (b) return b;
-  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
-  for (const {X,Y} of ring) {if (X<x0) x0=X;if (X>x1) x1=X;if (Y<y0) y0=Y;if (Y>y1) y1=Y;}
-  boxes.set(ring,b=[x0,y0,x1,y1]);
-  return b;
-}
-function extentOf(region) {
-  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
-  for (const ring of region) {const b=boxOf(ring);if (b[0]<x0) x0=b[0];if (b[1]<y0) y0=b[1];if (b[2]>x1) x1=b[2];if (b[3]>y1) y1=b[3];}
-  return [x0,y0,x1,y1];
-}
-const meets=(b,e)=>b[0]<=e[2] && b[2]>=e[0] && b[1]<=e[3] && b[3]>=e[1];
-const within=(region,e)=>{let all=true;for (const r of region) if (!meets(boxOf(r),e)) {all=false;break;}return all?region:region.filter(r=>meets(boxOf(r),e));};
 export const union=(...regions)=>run(UNION,regions.flat(),null);
-export const intersect=(a,b)=>PREFILTER && a.length && b.length?run(INTERSECTION,within(a,extentOf(b)),within(b,extentOf(a))):run(INTERSECTION,a,b);
+export const intersect=(a,b)=>run(INTERSECTION,a,b);
 export const subtract=(a,...b)=>{
   const clip=b.flat();
-  return clip.length?run(DIFFERENCE,a,PREFILTER && a.length?within(clip,extentOf(a)):clip):a;
+  return clip.length?run(DIFFERENCE,a,clip):a;
 };
-let PREFILTER=true;
-/** For the bench: Clipper sees every ring. */
-export const prefilter=on=>{PREFILTER=on;};
 
 /** Grow (positive) or shrink (negative) a region. */
 export function offset(region,metres,{round=true,miter=2}={}) {
