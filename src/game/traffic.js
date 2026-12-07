@@ -2,7 +2,7 @@
 // fleet renderer draws. Parked cars that get hit join in as loose vehicles.
 import * as THREE from 'three';
 import {createLaneIndex} from './traffic/lanes.js';
-import {drive,indexCars,lateral,chooseNext,leaderOf} from './traffic/driver.js';
+import {drive,indexCars,lateral,lateralAt,chooseNext,leaderOf} from './traffic/driver.js';
 import {randomPaint,SPECS} from './vehicles/fleet.js';
 import {pickType} from './traffic/demand.js';
 import {createPopulation} from './traffic/population.js';
@@ -115,7 +115,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     const fx=p.x,fy=p.y,fz=p.z,fdx=p.dx,fdz=p.dz;
     pointBack(car,fo+wb,b);
     const side=sideOf(car),side2=side; // both axles share the lane-change offset; heading follows its rate
-    const rate=car.latT>0?(lateral({...car,latT:Math.max(0,car.latT-.05)})-side)/.05/Math.max(3,car.v):0;
+    const rate=car.latT>0?(lateralAt(car,Math.max(0,car.latT-.05))-side)/.05/Math.max(3,car.v):0;
     let ax=fx-fdz*side,az=fz+fdx*side,bx=b.x-b.dz*side2,bz=b.z+b.dx*side2;
     const yaw=Math.atan2(ax-bx,az-bz)+Math.atan(-rate-(car.swing ?? 0));
     car.offX=damp(car.offX,0,1.2,dt);car.offZ=damp(car.offZ,0,1.2,dt);car.offYaw=damp(car.offYaw,0,1.5,dt);

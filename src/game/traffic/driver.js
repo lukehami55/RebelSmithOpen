@@ -244,8 +244,10 @@ function changeLane(car,dt,index,v0,lead,random) {
   }
 }
 /** Current sideways offset (right positive) during a lane change. */
-export function lateral(car) {
-  if (!(car.latT>0)) return 0;
-  const t=car.latT/car.latTime;
+export function lateral(car) {return lateralAt(car,car.latT);}
+/** The same with latT time left of the change (traffic.js looks .05 s ahead without a copy of the car). */
+export function lateralAt(car,latT) {
+  if (!(latT>0)) return 0;
+  const t=latT/car.latTime;
   return car.latFrom*t*t*(3-2*t);
 }
