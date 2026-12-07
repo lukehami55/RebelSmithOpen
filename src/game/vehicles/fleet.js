@@ -58,11 +58,13 @@ function geometryOf(shell,spec=null) {
 let sent=0; // rows sent to the card by kept lists (tools)
 /** An instanced mesh that grows and carries paint and light attributes. persist: blocks kept from frame to frame (keep) stay where they
  *  are on the card; only blocks that come or go are packed again, and what is pushed each frame is written after them. */
+/** quick: a kept list with nothing changed skips end() (tools: false runs it every frame, for an in-page A/B). */
+export const listRule={quick:true};
 function instanced(parent,geometry,material,capacity,{paint=true,castShadow=false,receiveShadow=true,persist=false,inMap=null}={}) {
   let mesh=null,cap=0,n=0,mat=null,pa=null,la=null,wa=null;
   // persist: the blocks held (in order on the card) and this frame's pushes, staged until end() knows where the blocks end.
   const order=[],held=new Map();
-  let frame=0,total=0,high=0,dcap=0,dm=null,dp=null,dl=null,dw=null;
+  let frame=0,total=0,high=0,dcap=0,dm=null,dp=null,dl=null,dw=null,keptNow=0,made=0,lastN=0;
   const holes=[];
   const stage=k=>{
     if (k<=dcap) return;
@@ -101,7 +103,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
   const room=k=>{if (persist) stage(k);else while (k>cap) {mesh.count=n;make(cap*2);}};
   return {
     sorting,
-    begin() {n=0;frame++;},
+    begin() {n=0;frame++;keptNow=0;made=0;},
     push(matrix,car,wear=car.wear) {
       room(n+1);
       const M=persist?dm:mat,P=persist?dp:pa,L=persist?dl:la,R=persist?dw:wa,m=n*16;
@@ -117,10 +119,12 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     /** persist: a block (fillAll's form, never changed while held) is drawn this frame. Written only when it comes or moves. */
     keep(b) {
       let e=held.get(b);
-      if (!e) {e={b,at:-1,f:0};held.set(b,e);order.push(e);}
-      e.f=frame;
+      if (!e) {e={b,at:-1,f:0};held.set(b,e);order.push(e);made++;}
+      if (e.f!==frame) {e.f=frame;keptNow++;}
     },
     end() {
+      // persist, and nothing changed: every block held kept, none new, no gaps being filled, no rows pushed now or last frame.
+      if (listRule.quick && persist && !made && keptNow===order.length && !holes.length && !n && !lastN) return;
       if (!persist) {
         mesh.count=n;mesh.visible=n>0;
         if (!n) return;
@@ -192,7 +196,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
         if (paint) {pa.set(dp.subarray(0,n*4),high*4);la.set(dl.subarray(0,n*4),high*4);wa.set(dw.subarray(0,n*4),high*4);}
         dirty(high,n);
       }
-      total=high+n;
+      total=high+n;lastN=n;
       mesh.count=total;mesh.visible=total>0;
       const send=ranges.filter(r=>r[0]<total).map(r=>[r[0],Math.min(r[1],total)]);
       if (!send.length) return;
@@ -977,7 +981,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     const cell=cells.get(`${Math.floor(x/SIZE)},${Math.floor(z/SIZE)}`);
     return cell?.list.find(f=>(f.x-x)**2+(f.z-z)**2<.8) ?? null;
   }
-  return {group,tiers,rule,stats,garages,atGarage,add,remove,update,addPacket,
+  return {group,tiers,rule,listRule,stats,garages,atGarage,add,remove,update,addPacket,
     /** The tiers made now, while the place is being made, so that their programs are linked with it in the background (main.js). */
     prime() {if (!built && PRIME) build();},hourly,parkedAt,parkedNear,get changes() {return changes;},pose,cars,bands,take,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
     removePacket(list) {list.forEach(remove);},
