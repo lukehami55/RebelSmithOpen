@@ -42,7 +42,8 @@ function onLine(key,{x,z}) {
   return false;
 }
 
-export async function createStage({canvas,settings,tier,base,radius=0}) {
+/** rest(): while true the grass rests, unseen and unread (the sandbox's long flights, whose eye crosses its blades faster than they can be followed). */
+export async function createStage({canvas,settings,tier,base,radius=0,rest=null}) {
   const view=createView(canvas,settings,tier),{renderer,scene,camera}=view,time={value:0};
   const sky=await createSky(renderer,scene,{url:`${base}assets/sky/daylight.hdr`});
   const sun=createSun(scene,sky.light.direction,tier.shadows);
@@ -102,7 +103,7 @@ export async function createStage({canvas,settings,tier,base,radius=0}) {
   let warming=null,warmedAt=0,warmed=null,startedAt=0;
   const forward=new THREE.Vector3(),focus=new THREE.Vector3();
   return {
-    view,renderer,scene,camera,world,horizon,time,sky,
+    view,renderer,scene,camera,world,horizon,time,sky,fleet,grass,
     get origin() {return origin;},
     open(place) {
       origin=computeWorldOrigin(place.lat,place.lon,place.name);
@@ -130,11 +131,12 @@ export async function createStage({canvas,settings,tier,base,radius=0}) {
       return {fraction:done/need.size*.8+(far.size?farDone/far.size:1)*.2,ready,dead,
         note:dead?'The survey services are not answering for this place. Try again shortly or choose another.':elapsed>25?'Survey services are slow right now. Still building.':`${done} of ${need.size} tiles`};
     },
-    /** Streams around a point that may be moving fast (a ball in the air). */
-    update(at,dt,quick=false) {
+    /** Streams around a point that may be moving fast (a ball in the air). heading: its way over the ground, m/s, when the caller knows it better. */
+    update(at,dt,quick=false,heading=null) {
       vx+=((at.x-px)/dt-vx)*Math.min(1,dt*2);vz+=((at.z-pz)/dt-vz)*Math.min(1,dt*2);
       px=at.x;pz=at.z;
       if (Math.hypot(vx,vz)>200) vx=vz=0;
+      if (heading) {vx=heading.x;vz=heading.z;}
       world.eye=camera.position;world.view=camera;world.quick=quick;
       world.update(at.x,at.z,vx,vz);
       horizon.update(at.x,at.z,vx,vz);
@@ -153,7 +155,10 @@ export async function createStage({canvas,settings,tier,base,radius=0}) {
       fleet.update(camera,dt,time.value);
       lamps.update(camera,dt);
       plants.update(camera,time.value);
-      grass.update(camera,time.value);
+      // Blades stand only tens of metres about the eye: one crossing them in a fraction of a second sees none of them, and the
+      // ground under it read again every frame would stop the picture. They rest until it slows, and are read once then.
+      if (rest?.()) grass.object.visible=false;
+      else grass.update(camera,time.value);
       if (sun.cascades.every(c=>c.light.shadow.map)) mirror?.update();
       prepareWith(view,scene,camera);prepareTick();
       view.render();

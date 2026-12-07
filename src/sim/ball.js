@@ -17,9 +17,11 @@ export function ordinaryBackspin(speed,up) {
 }
 
 export function createBall(ball,env) {
+  // A grown ball (sandbox/size.js) is an ordinary one at a larger scale: its speeds go with ball.pace and its strides with ball.step.
+  const K=()=>ball.pace ?? 1;
   const s={x:0,y:0,z:0,vx:0,vy:0,vz:0,mode:'rest',spin:0,time:0,bounces:0,hit:0,carry:0,surface:'',end:'',nx:0,ny:1,nz:0,px:0,py:0,pz:0};
-  const dry={x:0,y:0,z:0},from={x:0,z:0},acc=[0,0,0],plane=[0,1,0];
-  let random=rng(1),debt=0,rolling=0,tick=0;
+  const dry={x:0,y:0,z:0},from={x:0,z:0},acc=[0,0,0],plane=[0,1,0],jam={x:0,y:0,z:0,since:0,hits:0};
+  let random=rng(1),debt=0,rolling=0,tick=0,held=false;
 
   /** {x,y,z}: centre of the ball. */
   function place(x,y,z) {
@@ -32,6 +34,7 @@ export function createBall(ball,env) {
     Object.assign(s,{vx,vy,vz,mode:'air',time:0,bounces:0,hit:0,carry:0,end:'',spin:ball.spin?ordinaryBackspin(speed,vy):0});
     from.x=s.x;from.z=s.z;
     debt=0;rolling=0;tick=0;
+    if (env.foliage) {jam.x=s.x;jam.y=s.y;jam.z=s.z;jam.since=jam.hits=0;}
     if (ball.disc) {
       // A disc keeps the plane it left the hand in: along its line, nose a touch up.
       const flat=Math.hypot(vx,vz) || 1,nose=clamp(Math.atan2(vy,flat)+.02,-.35,.7);
@@ -39,9 +42,9 @@ export function createBall(ball,env) {
     }
     // Struck along the ground: it rolls from the start.
     const g=env.ground(s.x,s.z,s.y);
-    if (ball.ground && g && s.y-ball.radius<g.y+.02) {
+    if (ball.ground && g && s.y-ball.radius<g.y+.02*K()) {
       const vn=vx*g.nx+vy*g.ny+vz*g.nz;
-      if (vn<SETTLE) {slideOn(g,vn);s.mode='roll';}
+      if (vn<SETTLE*K()) {slideOn(g,vn);s.mode='roll';}
     }
   }
   function slideOn(g,vn) {s.vx-=vn*g.nx;s.vy-=vn*g.ny;s.vz-=vn*g.nz;}
@@ -53,14 +56,14 @@ export function createBall(ball,env) {
     if (ball.disc) {
       // Fits to wind-tunnel measurements of a flying disc (Potts and Crowther 2002).
       const along=(vx*plane[0]+vy*plane[1]+vz*plane[2])/v,a=clamp(-Math.asin(clamp(along,-1,1)),-.6,.9);
-      const lift=q*v*(a>.45?Math.max(0,1.46-2*(a-.45)):.15+2.9*a),drag=q*v*(.085+1.9*(a+.052)**2),l=Math.sqrt(Math.max(1e-6,1-along*along));
+      const lift=q*v*(a>.45?Math.max(0,1.46-2*(a-.45)):.15+2.9*a),drag=q*v*(.085+2.72*(a+.052)**2),l=Math.sqrt(Math.max(1e-6,1-along*along));
       for (const [i,k] of [[0,vx],[1,vy],[2,vz]]) acc[i]+=lift*v*(plane[i]-along*k/v)/l-drag*k;
       return acc;
     }
     let cd=ball.cd?.(v) ?? .25,cl=0;
-    if (ball.spin) {
+    if (ball.spin) { // fitted to TrackMan's tour driver and 7-iron: carry, apex and landing angle
       const ratio=Math.min(.6,ball.radius*Math.abs(s.spin)/v);
-      cd=.24+.18*ratio;cl=s.spin>0?.54*ratio**.4*smooth(4,14,v):0;
+      cd=.22+.15*ratio+.08*smooth(.19,.33,ratio);cl=s.spin>0?.56*Math.sqrt(ratio)*smooth(4,14,v):0;
     }
     acc[0]-=q*cd*v*vx;acc[1]-=q*cd*v*vy;acc[2]-=q*cd*v*vz;
     const flat=Math.hypot(vx,vz);
@@ -75,11 +78,13 @@ export function createBall(ball,env) {
   function strike(nx,ny,nz,bounce,grip,dig=0) {
     let vn=s.vx*nx+s.vy*ny+s.vz*nz;
     if (vn>=0) return 0;
-    const into=-vn;
-    let e=ball.bounce*bounce*(1-.35*Math.min(1,into/25));
-    if (ball.oval && into>.8) { // an oval ball comes off at whatever angle it met the ground
+    const into=-vn,pace=K();
+    // ball.bounce is what a hard floor gives back; soft ground takes more, and more the harder it is struck. A ball that gives
+    // itself (an inflated one) minds soft ground less: ball.give.
+    let e=ball.bounce*bounce**(ball.give ?? 1)*(1-(.2+.8*Math.max(0,1-bounce))*Math.min(1,into/(25*pace)));
+    if (ball.oval && into>.8*pace) { // an oval ball comes off at whatever angle it met the ground
       e*=.45+random()*.8;
-      const a=random()*6.2832,k=Math.min(.5,into*.06)*random();
+      const a=random()*6.2832,k=Math.min(.5,into/pace*.06)*random();
       nx+=Math.cos(a)*k;nz+=Math.sin(a)*k;
       const l=Math.hypot(nx,ny,nz);nx/=l;ny/=l;nz/=l;
       vn=Math.min(vn,s.vx*nx+s.vy*ny+s.vz*nz);
@@ -100,15 +105,21 @@ export function createBall(ball,env) {
   function advance(dt) {
     const dx=s.vx*dt,dy=s.vy*dt,dz=s.vz*dt,d=Math.hypot(dx,dy,dz);
     if (d<1e-7) return false;
-    const ux=dx/d,uy=dy/d,uz=dz/d,h=env.solid(s.x,s.y,s.z,ux,uy,uz,d+ball.radius*4);
+    const ux=dx/d,uy=dy/d,uz=dz/d,h=env.solid(s.x,s.y,s.z,ux,uy,uz,d+ball.radius*4,plane,s);
     if (h) {
       const face=-(ux*h.nx+uy*h.ny+uz*h.nz),free=h.t-ball.radius/Math.max(.15,face);
       if (face>0 && free<=d) {
-        const k=Math.max(0,free);
-        s.x+=ux*k;s.y+=uy*k;s.z+=uz*k;
-        strike(h.nx,h.ny,h.nz,.72,.5);
+        const k=Math.max(0,free),push=h.push ?? 0;
+        s.x+=ux*k+h.nx*push;s.y+=uy*k+h.ny*push;s.z+=uz*k+h.nz*push;
+        const r=h.response,v=r?Math.hypot(s.vx,s.vy,s.vz):0;
+        const into=strike(h.nx,h.ny,h.nz,r?.bounce ?? .9,r?.grip ?? .5,r?.dig);
+        if (r) {
+          const keep=r.keep+(1-r.keep)*.84*(1-(into/(v || 1))**2);
+          s.vx*=keep;s.vy*=keep;s.vz*=keep;s.spin*=keep;
+        }
         // A roof or a car is also something to come to rest on.
-        s.onTop=h.ny>.85;
+        s.onTop=h.onTop ?? h.ny>.85;
+        held=Boolean(r);
         if (s.onTop) {const v=Math.hypot(s.vx,s.vz),k=v>1e-6?Math.max(0,v-1.6*ball.roll*dt)/v:0;s.vx*=k;s.vz*=k;}
         return true;
       }
@@ -130,15 +141,34 @@ export function createBall(ball,env) {
   }
   function rest(end='') {s.vx=s.vy=s.vz=0;s.mode='rest';s.end=end;}
 
+  // Repeated contacts can hold a ball in a fork or a corner without ever reporting a floor.
+  function wedged(hit) {
+    if (Math.hypot(s.x-jam.x,s.y-jam.y,s.z-jam.z)>Math.max(.035,ball.radius*.5)) {
+      jam.x=s.x;jam.y=s.y;jam.z=s.z;jam.since=s.time;jam.hits=0;
+    }
+    if (hit) jam.hits++;
+    return hit && s.time-jam.since>.45*K() && jam.hits>=18;
+  }
+
+  function foliage(x,y,z,dt) {
+    const thick=env.foliage(x,y,z,s.x,s.y,s.z,plane,s);
+    if (!thick) return;
+    const speed=Math.hypot(s.vx,s.vy,s.vz),keep=Math.exp(-dt*thick*(1.6+.17*speed)); // leaves are porous: across a whole crown it keeps about half its pace
+    s.vx*=keep;s.vy*=s.vy<0?keep**.22:keep;s.vz*=keep;s.spin*=keep;
+  }
+
   function air(dt) {
     const {x,y,z}=s;
     const a=forces(s.vx,s.vy,s.vz),mx=s.vx+a[0]*dt/2,my=s.vy+a[1]*dt/2,mz=s.vz+a[2]*dt/2,b=forces(mx,my,mz);
     s.vx+=b[0]*dt;s.vy+=b[1]*dt;s.vz+=b[2]*dt;
-    s.spin*=1-.045*dt;
+    s.spin*=1-.045*dt/K();
     const g0=env.ground(x,z,y);
     s.onTop=false;
-    if (advance(dt) && s.onTop && Math.hypot(s.vx,s.vy,s.vz)<.6) {s.surface='building';rest();return;}
-    if (env.leaves?.(s.x,s.y,s.z)) {
+    const hit=advance(dt);
+    if (hit && (s.onTop && Math.hypot(s.vx,s.vy,s.vz)<.6*K() || env.foliage && wedged(hit))) {s.surface=held?'vegetation':'building';rest();return;}
+    if (env.foliage && !hit) wedged(false);
+    if (env.foliage) foliage(x,y,z,dt);
+    else if (env.leaves?.(s.x,s.y,s.z)) {
       const v=Math.hypot(s.vx,s.vy,s.vz),slow=Math.exp(-dt*(1.2+v*.05)*(ball.disc?2:1));
       s.vx*=slow;s.vy*=slow;s.vz*=slow;
       if (random()<v*dt*.1) { // a branch
@@ -159,7 +189,7 @@ export function createBall(ball,env) {
     let nx=h(s.x-e,s.z)-h(s.x+e,s.z),nz=h(s.x,s.z-e)-h(s.x,s.z+e),l=Math.hypot(nx,nz);
     if (l<.02 || nx*(s.x-x)+nz*(s.z-z)>=0) {nx=x-s.x;nz=z-s.z;l=Math.hypot(nx,nz) || 1;}
     s.x=x;s.y=y;s.z=z;
-    strike(nx/l,0,nz/l,.6,.5);
+    strike(nx/l,0,nz/l,.9,.5);
   }
   function touch(g) {
     if (!s.bounces) s.carry=Math.hypot(s.x-from.x,s.z-from.z);
@@ -167,24 +197,25 @@ export function createBall(ball,env) {
     s.surface=g.kind.name;
     strike(g.nx,g.ny,g.nz,g.kind.bounce,g.kind.grip,g.kind.dig);
     const vn=s.vx*g.nx+s.vy*g.ny+s.vz*g.nz;
-    if (vn<SETTLE) {slideOn(g,vn);s.mode='roll';}
+    if (vn<SETTLE*K()) {slideOn(g,vn);s.mode='roll';}
   }
   function roll(dt) {
     const {x,y,z}=s,g=env.ground(x,z,y);
     if (!g) {s.mode='air';return;}
     rolling+=dt;
     s.surface=g.kind.name;
-    const speed=Math.hypot(s.vx,s.vz),drag=(ball.disc?Math.max(2.6,g.kind.drag*2.2):g.kind.drag*ball.roll)+Math.max(0,rolling-12)*.12+(ball.disc?0:.15*AIR*ball.area/ball.mass*speed*speed);
+    const pace=K(),speed=Math.hypot(s.vx,s.vz),drag=(ball.disc?Math.max(3,g.kind.drag*1.35)*(ball.plough ?? 1):g.kind.drag*ball.roll)+Math.max(0,rolling-12*pace)*.12/pace+(ball.disc?0:.15*AIR*ball.area/ball.mass*speed*speed);
     const share=ball.disc?1:5/7,ax=G*g.nx*g.ny*share,az=G*g.nz*g.ny*share,pull=Math.hypot(ax,az);
-    if (speed<STILL && pull<=drag) {rest();return;}
+    if (speed<STILL*pace && pull<=drag) {rest();return;}
     s.vx+=ax*dt;s.vz+=az*dt;
     const v=Math.hypot(s.vx,s.vz),k=v>1e-6?Math.max(0,v-drag*dt)/v:0;
     s.vx*=k;s.vz*=k;s.vy=0;
-    if (ball.oval && v>.6) { // it wobbles off its line
-      const a=(random()-.5)*dt*9*Math.min(1,v/3),c=Math.cos(a),q=Math.sin(a),vx=s.vx;
+    if (ball.oval && v>.6*pace) { // it wobbles off its line
+      const a=(random()-.5)*dt*9/pace*Math.min(1,v/(3*pace)),c=Math.cos(a),q=Math.sin(a),vx=s.vx;
       s.vx=vx*c-s.vz*q;s.vz=vx*q+s.vz*c;
     }
-    advance(dt);
+    const hit=advance(dt);
+    if (env.foliage) foliage(x,y,z,dt);
     s.vy=0;
     const n=env.ground(s.x,s.z,y);
     if (intoWater(n)) return;
@@ -196,22 +227,26 @@ export function createBall(ball,env) {
       return;
     }
     s.y=n.y+ball.radius;
+    if (env.foliage && wedged(hit)) rest();
   }
 
   /** Runs dt seconds. visit(state) is called after every step with its previous position in px,py,pz; true stops. */
   function update(dt,visit=null) {
-    debt=Math.min(.25,debt+dt);
-    while (debt>=STEP && s.mode!=='rest') {
-      debt-=STEP;
+    const step=ball.step ?? STEP;
+    debt=Math.min(60*step,debt+dt);
+    while (debt>=step && s.mode!=='rest') {
+      debt-=step;
       s.px=s.x;s.py=s.y;s.pz=s.z;
-      s.time+=STEP;
-      if (s.mode==='air') air(STEP);else roll(STEP);
-      if (s.mode!=='rest' && s.time>45) rest();
+      s.time+=step;
+      if (s.mode==='air') air(step);else roll(step);
+      if (s.mode!=='rest' && s.time>45*K()) rest();
       if (!Number.isFinite(s.x+s.y+s.z)) {place(dry.x,dry.y,dry.z);rest('lost');}
       if (s.mode!=='rest' && ++tick%8===0 && !env.water(s.x,s.z)) Object.assign(dry,{x:s.x,y:s.y,z:s.z});
       if (visit?.(s)) break;
     }
     return s;
   }
-  return {state:s,place,launch,update,plane,dry,get speed() {return Math.hypot(s.vx,s.vy,s.vz);},get moving() {return s.mode!=='rest';}};
+  return {state:s,place,launch,update,plane,dry,get speed() {return Math.hypot(s.vx,s.vy,s.vz);},get moving() {return s.mode!=='rest';},
+    /** How far into its next step the clock already is, 0..1: where it is drawn between px,py,pz and x,y,z. */
+    get lead() {return s.mode==='rest'?1:Math.min(1,debt/(ball.step ?? STEP));}};
 }

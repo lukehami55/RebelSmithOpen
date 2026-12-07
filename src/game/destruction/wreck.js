@@ -313,8 +313,19 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     }
     return out;
   }
+  // Each kind of thing is warmed once; one that comes later (a place built since) is warmed when it comes (the sandbox asks).
+  const warmed=new Set();
+  function warm(bases) {
+    const fresh=bases.filter(b=>b?.isMaterial && !warmed.has(b));
+    for (const b of fresh) warmed.add(b);
+    const meshes=warmers(fresh);
+    if (!meshes.length) return Promise.resolve();
+    const temp=new THREE.Group();temp.add(...meshes);
+    const done=renderer?.compileAsync?renderer.compileAsync(temp,camera,scene).catch(()=>{}):Promise.resolve();
+    return done.then(()=>{meshes[0].geometry.dispose();});
+  }
   return {
-    group,add,addIn,warmers,core:CORE,
+    group,add,addIn,warmers,warm,core:CORE,
     get clock() {return uClock.value;},
     get moving() {let n=0;for (const h of handles) if (!h.done) n++;return n;},
     get vertices() {let n=0;for (const h of handles) n+=h.vertices;return n;},

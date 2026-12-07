@@ -28,6 +28,15 @@ Shots go in with `CoreWebView2.PostWebMessageAsJson(json)` (`PostWebMessageAsStr
 {"type":"shot","x":0.53,"y":-0.025,"speed":62,"motion":[0.2,7,61.6],"depth":3.35,"height":0.11,"contactX":0.2}
 ```
 
+`mode` chooses the game. Without it, or with one that does not exist, it is the target game above, unchanged.
+
+| `mode` | Game | Also reads |
+|---|---|---|
+| (none) | One shot after another to a target | `projectile`, `quality` |
+| `destruction` | The destruction sandbox, below | `projectile` (missing means frisbee here), `quality`, `at=lat,lon` to skip its setup screen |
+
+Shots and tracker messages are the same in every mode.
+
 Anything that is not a valid shot is ignored. The page posts strings (`TryGetWebMessageAsString`):
 
 | Message | When |
@@ -45,6 +54,11 @@ The two always alternate. The tracker stays connected from shot to shot; a shot 
   room, with `y` up from the lower edge of the screen. A slow ball that met the screen at floor height rolled there.
 - The ball is already `depth` metres into its flight when it appears.
 - Spin is not measured. Golf flight assumes the backspin usual for that speed and launch and no side spin. A frisbee flies flat along its line.
+- The numbers are held to measurements (`node tools/look/physics-check.mjs` prints them): a tour driver (76.4 m/s, 10.4°, 2,545 rpm) carries 256 m with a 32 m apex against
+  TrackMan's 258 m and 32 m, a 7-iron 159 m and 31 m against 161 m and 31 m; a frisbee at 14 m/s goes 26 m in 3.5 s (Hummel's flight model 25 m); dropped 2 m, a soccer ball
+  comes back 0.61 m on grass and 1.23 m on concrete (FIFA: 0.6-1.0 m and 1.35 m), a golf ball 1.36 m on concrete; a putt at 1.83 m/s runs 3.3 m (Stimp 10.8 ft); a soccer
+  ball rolled at 3.43 m/s runs 4.2 m on grass (FIFA: 4-10 m); a golf or soccer ball off a wall at 20 m/s keeps 60% of its speed. A ball's `bounce` is what a hard floor gives
+  back; soft ground takes more, and more of a hard landing than of a soft one; an inflated ball (`give`) minds soft ground less.
 
 ## Rules of play
 
@@ -53,10 +67,37 @@ The two always alternate. The tracker stays connected from shot to shot; a shot 
 - A start pin on a building, water or a car moves to the nearest open ground. Pins must be 4 m to 8 km apart.
 - Left and right (keys or buttons) turn the aim past something in the way. Escape opens the menu.
 
+## Destruction sandbox
+
+`simulator.html?mode=destruction`. One pin, no target, no score, no end. What the projectile is big enough for breaks and makes it bigger before it reaches
+the next thing; the rest stops or turns it. The text says disc; golf ball, football and soccer ball start with a disc's power, grow by the same rules and differ in `FORMS` in
+`sandbox/size.js`. It keeps its size from throw to throw, and what is broken stays broken, until *Start over* or *New location*.
+
+- **Size.** Every thing the world generated has a size in metres from its box and its matter (`sandbox/size.js`): pieces and bodies through `world/matter.js`,
+  plants, trees, parked cars and buildings by their own measures. A disc breaks what is no larger than 1.75 times its width. No kind and no place is listed.
+- **Growth.** A break at the limit widens the disc by a fifth; the share falls with the 2.4th power of the thing's size against the limit, and is nothing below 0.16.
+  A bigger disc is thrown faster and needs more air, so that it flies the same line at its own scale.
+- **Slow motion.** A grown one is in slow motion from the hand until it stops: steady, slower the larger it is (0.65 of real time for a modest one down to 0.3).
+  Where the ground ahead is not made yet it slows further for a while, and then eases back only to that steady pace, never to real time.
+- **Flight.** The tracker's shot at the angle and speed it was thrown, struck or kicked, with a golf ball's usual backspin, at the projectile's scale. A frisbee leaves the hand at half its height and a football at 70%, because what is small enough to break stands low. No steering. Near misses of what can be
+  broken are hits; what cannot be broken is met exactly.
+- **Where it starts.** The nearest open ground to the pin from which small things stand within a throw, facing a line of them. After each throw it faces the best line again,
+  rather ahead than behind; left and right turn it.
+- **Open country.** Where the world has nearly nothing within 42 m, field stones and dry brush lie on open ground (`sandbox/scatter.js`), the same ones every time.
+- **Nothing is passed through while it stands.** Its whole front is felt, not only its centre; shrubs stop what cannot break them, crowns catch it, firs are as wide as their boughs,
+  a house opens along its path, and the flight waits while a house about to fall still stands. `tools/look/destruction.mjs --phase` counts frames with anything standing inside it.
+- **The next shot is from where it stopped**, so a session is a trip across the place. Water or a lie where nothing gives moves it to the nearest open ground; nothing returns it to the start.
+  A reload of the same page (same `at`) goes on from there at its size. `&diag=1` overlays a log of loads, starts, shots and lies (kept in the browser, survives reloads).
+- Retaining walls, bridges and pool walls stand: it rides over low ones and is stopped by the rest. Fires are not lit, but a fuel pump still goes up.
+
+`src/sim/sandbox`: `size`, `heading` and the plan of `scatter` are pure and tested in `sandbox.test.js`. `field` finds what is in the way, decides and hands it to
+`game/destruction`; `wrecks` throws parked cars; `disc-view`, `camera`, `sound` and `hud` are what is seen and heard; `rehearse` draws it all once behind the loading screen; `main` is the sandbox.
+Check it with `node tools/look/destruction.mjs --at lat,lon [--size metres] [--film throw]`.
+
 ## Files
 
 `src/sim`: `shot` (messages to launches), `projectiles`, `ball` (physics) and `rules` are pure and tested in `sim.test.js`. `arena` answers the ball's questions
-from the world, `stage` assembles the world, `follow` is the camera, `link` is the WebView2 line, `main` is the round.
+from the world, `stage` assembles the world, `follow` is the camera, `link` is the WebView2 line, `main` is the round, `entry` picks the mode.
 
 Check it without a camera: `node tools/look/sim.mjs --projectile football --from lat,lon --to lat,lon --stress`. In an ordinary browser a *Test shot* button stands in for
 the tracker; under the launcher it is hidden unless `test` is in the address.
