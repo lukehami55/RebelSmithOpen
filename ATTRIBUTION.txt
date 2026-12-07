@@ -13,11 +13,19 @@ Terrain Tiles on AWS (Mapzen / Tilezen Joerd; sources listed at https://github.c
 Address search and suggestions by Photon and Nominatim, (c) OpenStreetMap contributors. Launch map tiles and lettering by OpenFreeMap.
 Business names by Overture Places (CDLA-Permissive-2.0 and the sources listed there); addresses by Overture Addresses.
 
+DATA (shipped with the game: assets/roads/)
+Road attributes (lanes, turn lanes, widths, sidewalks, bike lanes, parking, crossings, traffic islands): extracted from
+OpenStreetMap, (c) OpenStreetMap contributors, available under the Open Database License (ODbL 1.0),
+https://www.openstreetmap.org/copyright. The extracted database (assets/roads/) is itself made available under the ODbL 1.0;
+tools/roads/ in the source repository rebuilds it. Traffic volumes, medians, shoulders, lane widths and turn-lane codes:
+FHWA Highway Performance Monitoring System 2024 (HPMS Spatial All Sections, data.transportation.gov), U.S. public domain.
+
 CODE
 World Explorer, Jerry Xie (MIT): vector tile decoding and the local metre projection are adapted.
 See World-Explorer-LICENSE.txt. Project PLATEAU Tokyo demo by Yong Su (MIT) informed facade and light design.
 MapLibre GL JS (BSD-3-Clause) draws the launch map. three.js, postprocessing, n8ao, clipper-lib, earcut, geotiff, pmtiles, proj4, lerc and laz-perf are bundled;
 see Third-Party-Licenses.txt.
+osm2streets (A/B Street project, Apache-2.0, https://github.com/a-b-street/osm2streets), compiled to WebAssembly (assets/streets/), plans street lanes and junctions from OpenStreetMap tags (?streets=tags).
 
 ASSETS
 Barlow Condensed (The Barlow Project Authors) and Inter (The Inter Project Authors): SIL Open Font License 1.1, see fonts/.
