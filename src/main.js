@@ -180,6 +180,9 @@ const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(mater
 const world=new World({scene,renderer,ground,materials,instancer,radius:Number(params.get('radius')) || tier.radius,crew:Number(params.get('crew')) || 0});
 addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint])].filter(m=>m?.isMaterial).map(material=>({material})));
 const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
+// The far country's own looks are linked before play too (hidden stand-ins), and a patch's meshes as it is installed.
+scene.add(horizon.standIns());
+horizon.onInstall=group=>prepare([group]);
 const lamps=createLamps({scene,instancer,world,renderer});
 const grass=createGrass({quality:settings.quality,world:{
   heightAt:(x,z)=>world.groundAt(x,z)?.y ?? 0,
@@ -194,6 +197,8 @@ world.onTile((kind,tile)=>grass.invalidate(tile.bounds));
 game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,hour:()=>sky.hour,container:document.getElementById('hud'),cull:()=>state==='play' && !glide.on && !reflects,assetBase:`${base}assets/game/`,fov:settings.fov,
   units:settings.units,onPause:pause,onMapPoint(p) {travel({...geoOf(p.x,p.z),name:p.title,title:p.title},p.action);}}});
 game.hud.northUp=settings.compass==='north';
+// The vehicle tiers stand from the start: their programs are linked while the place is made, not all at once as play begins.
+game.fleet.prime?.();
 if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();
 const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
 const life=createWaterLife({scene,world,camera,assets:game.assets,fx:game.waterFx,time});
@@ -386,6 +391,9 @@ function updateLoading(now) {
 let frames=0;
 const forward=new THREE.Vector3(),focus=new THREE.Vector3(),free={on:false,x:0,y:120,z:0,yaw:0,pitch:-.3};
 let vx=0,vz=0,px=0,pz=0,frameTime=0;
+// Background linking (render/prepare.js slow lane, season-variants.js full builds) goes on only while the player is calm: on a laptop a
+// drive or a flight needs every core for the ground ahead. ?calm=0: always, as before (perf audit).
+const CALM=params.get('calm')!=='0',calm=()=>!CALM || Math.hypot(vx,vz)<6 && !world.queue.length && !world.pending.size;
 function step(now) {
   const dt=Math.min(.1,Math.max(.001,(now-last)/1000));
   last=now;
@@ -400,7 +408,7 @@ function step(now) {
   if (state==='play' || state==='pause' || state==='settle') game.update(dt,time.value);
   // A frame left out while the season's shaders change over (render/season-variants.js): the last one stays up.
   let changeOver=false;
-  if (state==='play' || state==='pause') {seasonArrive(view,scene,camera,now);changeOver=seasonTick(now);prepareWith(view,scene,camera);prepareTick();}
+  if (state==='play' || state==='pause') {seasonArrive(view,scene,camera,now,calm);changeOver=seasonTick(now);prepareWith(view,scene,camera,calm);prepareTick();}
   if ((state==='play' || state==='settle') && !free.on) glide.update(dt,camera,state==='settle'?shell.arrival.pose:null,settings.fov);
   if (free.on) {
     camera.position.set(free.x,free.y,free.z);

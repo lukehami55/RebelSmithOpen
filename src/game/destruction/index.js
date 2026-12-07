@@ -775,8 +775,8 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   // own first drawing of one of everything (render/warm.js, before play) links them and their shadow passes. With `link` (the game's
   // render/prepare.js, programs linked in the background with the frame's own target bound) they come LATE seconds into play, a few
   // at a time, long before a weapon is likely out; warm(), when one comes out, links whatever is left at once.
-  let looks=null,waiting=[],played=0,fed=0;
-  const LATE=8,EACH=12,EVERY=.5;
+  let looks=null,waiting=[],played=0;
+  const LATE=8;
   function stand() {
     if (looks || !source.materials || !Object.keys(source.instancer?.prototypes ?? {}).length) return;
     const bases=[...Object.keys(source.materials).filter(n=>/^(bldg|rec|yard|dock|boat|concrete|deck|stone|rail|bridge|water(Dock|Timber))/.test(n)).map(materialFor),ruin].filter(m=>m?.isMaterial);
@@ -789,33 +789,16 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     if (link) waiting=all;else looks.add(...all);
     scene.add(looks);
   }
-  // A look's shadow pass, as the shadow map will draw it (three's WebGLShadowMap getDepthMaterial, PCF): its own depth material, or
-  // a plain depth material turned and cut as the look is, on the same object. Linked like any look.
-  const SHADOW_SIDE={[THREE.FrontSide]:THREE.BackSide,[THREE.BackSide]:THREE.FrontSide,[THREE.DoubleSide]:THREE.DoubleSide},shades=[];
-  function shadeOf(o) {
-    const m=o.material,d=o.customDepthMaterial ?? Object.assign(new THREE.MeshDepthMaterial(),{side:m.shadowSide ?? SHADOW_SIDE[m.side],map:m.map,alphaMap:m.alphaMap,
-      alphaTest:m.alphaToCoverage?.5:m.alphaTest,displacementMap:m.displacementMap,displacementScale:m.displacementScale,displacementBias:m.displacementBias});
-    if (!o.customDepthMaterial) shades.push(d);
-    // A copy, not Object.create(o): a scene object made a prototype gets an engine shape of its own and slows every walk of the scene.
-    return Object.assign(Object.create(Object.getPrototypeOf(o)),o,{material:d});
-  }
-  // A shadow map is drawn into a target of its own (linear, not tone mapped) and with no fog: its programs are linked so, or they are not the same.
-  let shadowTarget=null;
-  function linkShades(list) {
-    if (!list.length) return;
-    shadowTarget??=new THREE.WebGLRenderTarget(1,1);
-    const was=renderer.getRenderTarget(),fog=scene.fog;
-    renderer.setRenderTarget(shadowTarget);scene.fog=null;
-    try {renderer.compile({traverse(f) {list.forEach(f);},traverseVisible() {}},camera,scene);} finally {renderer.setRenderTarget(was);scene.fog=fog;}
-  }
-  function hand(some) {looks.add(...some);link(some);linkShades(some.filter(o=>o.castShadow).map(shadeOf));}
+  // A look and its shadow pass are linked by `link` (render/prepare.js) in its slow lane: one program at a time, resting between,
+  // so that linking them never crowds the frames of play; warm() (a weapon out) hands what is left at once.
+  function hand(some,now=false) {looks.add(...some);link(some,true,!now);}
+  // Tiles made while the place is built make the looks too (stand() on every tile): they are handed over only LATE seconds into
+  // play all the same, or the warm-up's drawing of everything (render/warm.js, at settle) would link all of them at once.
   function feed(dt) {
     played+=dt;
-    if (!looks && played>LATE) stand();
-    if (!waiting.length || (fed+=dt)<EVERY) return;
-    fed=0;
-    const some=waiting.splice(0,EACH);
-    hand(some);
+    if (played<=LATE) return;
+    if (!looks) stand();
+    if (waiting.length) hand(waiting.splice(0));
   }
   function update(dt) {
     loud=Math.max(0,loud-dt*9);
@@ -844,6 +827,15 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   }
   const api={
     damage,blast,update,ram,nudge,shatter:breakNodes,slow,named:(n,g)=>named(n,g),ledger,wreck,bodies,trees,fire,pieces,heap,build,shells,
+    /** More of the long sums for up to ms, nothing else stepped (update() has had its own slice): while the sandbox holds a fall in slow motion. */
+    work(ms) {
+      for (const end=performance.now()+ms;performance.now()<end;) {
+        if (quick.length) {if (step(quick)) quick.shift();}
+        else if (jobs.length) {if (step(jobs)) jobs.shift();}
+        else break;
+      }
+      return quick.length+jobs.length;
+    },
     ignite:(x,y,z,o)=>fire.ignite(x,y,z,o),
     fires:fire.fires,buildingOf:build.buildingOf,
     collapse(collider,weapon='rocket',push=null) {const b=build.buildingOf(collider);if (b) build.collapse(b,b.x,b.base+b.height*.4,b.z,weapon,push);return b;},
@@ -855,7 +847,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       if (!looks) return;
       warmed=true;
       // Whatever has not come yet goes to the linker at once, its shadow passes with it.
-      if (link) {const some=waiting.splice(0);if (some.length) hand(some);return;}
+      if (link) {const some=waiting.splice(0);if (some.length) hand(some,true);link.hurry?.();return;}
       if (renderer.compileAsync) {looks.visible=true;renderer.compileAsync(looks,camera,scene).catch(()=>{}).finally(()=>{looks.visible=false;});}
     },
     set onCrush(f) {crush=f;},
@@ -864,7 +856,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     /** () -> [{id,x,y,z,size,k}]: what burns and is not ours. */
     set alight(f) {alight=f;},
     state:()=>({holes:build.holes,fires:fire.burning,gone:ledger.events,fallen:build.fallen.length,hurt:hurtCount,loose:bodies.list.length,awake:bodies.awake,vertices:wreck.vertices,heap:heap.cells}),
-    dispose() {off?.();shadowTarget?.dispose();for (const d of shades) d.dispose();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
+    dispose() {off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
   };
   return api;
 }

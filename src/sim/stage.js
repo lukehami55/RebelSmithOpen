@@ -23,7 +23,9 @@ import {createGrass} from '../gen/vegetation/grass.js';
 import {env} from '../render/environment.js';
 import {createLamps} from '../render/lamps.js';
 import {createFleet} from '../game/vehicles/fleet.js';
-import {TILE,World} from '../world/world.js';
+import {GROUND_KINDS,TILE,World} from '../world/world.js';
+import {addSpecks} from '../render/warm.js';
+import {prepare,prepareTick,prepareWith} from '../render/prepare.js';
 import {Horizon} from '../world/horizon.js';
 
 // Every kit of pieces there is: one added to src/gen appears here without being named.
@@ -86,6 +88,13 @@ export async function createStage({canvas,settings,tier,base,radius=0}) {
   }});
   scene.add(grass.object);
   world.onTile((kind,tile)=>grass.invalidate(tile.bounds));
+  // As the game does (main.js): every look a tile or a far patch can carry is linked while the place is made, and what a tile or a
+  // patch brings is linked as it is installed (render/prepare.js), never at its first draw in flight.
+  addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint])].filter(m=>m?.isMaterial).map(material=>({material})));
+  scene.add(horizon.standIns());
+  fleet.prime?.();
+  world.onTile((kind,tile)=>{if (kind==='add') prepare(tile.group.children);});
+  horizon.onInstall=group=>prepare([group]);
   const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
   world.plants=plants;
 
@@ -146,6 +155,7 @@ export async function createStage({canvas,settings,tier,base,radius=0}) {
       plants.update(camera,time.value);
       grass.update(camera,time.value);
       if (sun.cascades.every(c=>c.light.shadow.map)) mirror?.update();
+      prepareWith(view,scene,camera);prepareTick();
       view.render();
     },
   };
