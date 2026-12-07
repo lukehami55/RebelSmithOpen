@@ -21,7 +21,7 @@ export function createArrival({onCancel}) {
   const root=el('section',{className:'arrival',hidden:true,'aria-label':'Arriving'},stage,brand(),el('div',{className:'arrival-words'},kicker,title,lead),
     el('div',{className:'arrival-foot'},el('div',{className:'arrival-meter'},bar,count),el('div',{className:'arrival-row'},list,note,btn('Choose another place',{className:'quiet small',onclick:()=>onCancel()}))));
   const model=createModel();
-  let shown=0,timer=0,at=null,horizon=null;
+  let shown=0,timer=0,at=null,horizon=null,beatAt=0,beat='';
   const set=(e,t)=>{if (e.textContent!==t) e.textContent=t;};
   return {
     root,
@@ -54,6 +54,12 @@ export function createArrival({onCancel}) {
     },
     /** Each frame while arriving. */
     draw(now,dt,sources) {
+      // The busy stage's beat (was a CSS animation, 1.1 s from full to .35 and back, eased): 30 steps a second, written when it changes.
+      if (now-beatAt>=33) {
+        beatAt=now;
+        const k=.5-.5*Math.cos(now/1100*Math.PI*2),v=(1-.65*k*k*(3-2*k)).toFixed(2);
+        if (v!==beat) {beat=v;list.style.setProperty('--beat',v);}
+      }
       if (sources.horizon!==horizon) {horizon=sources.horizon;horizon.onPatch=data=>model.patch(data);}
       model.feed({...sources,descend:sources.settling || shown>.94});
       // The world stands and is being shown: the bar is full.

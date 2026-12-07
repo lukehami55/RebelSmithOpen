@@ -24,12 +24,12 @@
 .stages li::before{content:"";position:absolute;left:.05rem;top:.5em;width:.55rem;height:.55rem;background:var(--gunmetal);transform:skewX(-18deg)}
 .stages em{font-style:normal;color:#a0a7b0}
 .stages .busy{color:var(--ice)}
-.stages .busy::before{background:var(--ice);animation:beat 1.1s ease-in-out infinite}
+/* The beat is set by arrival.js at most 30 times a second: a CSS animation runs the compositor as fast as the display (uncapped, thousands of frames a second). */
+.stages .busy::before{background:var(--ice);opacity:var(--beat,1)}
 .stages .done::before{background:var(--neon)}
-@keyframes beat{50%{opacity:.35}}
 /* Mist clearing: the words go first, then the model, and the world is already there. */
 .arrival.out{opacity:0;transition:opacity 1.15s ease .25s;pointer-events:none}
 .arrival.out .arrival-words,.arrival.out .arrival-foot,.arrival.out .brand{opacity:0;transition:opacity .4s ease}
 @media (max-height:620px){.arrival .brand{top:1rem}.arrival-words{top:4.4rem}.arrival-words h1{font-size:clamp(2rem,10vh,3.6rem)}.arrival-foot{padding-top:2rem}.stages{display:none}}
 @media (max-width:700px){.arrival-words h1{font-size:clamp(2.4rem,12vw,4rem)}.arrival-stage::after{background:radial-gradient(120% 60% at 60% 50%,rgb(118 255 3 / .07),transparent 60%),linear-gradient(rgb(11 12 14 / .7),transparent 45%)}.stages{font-size:.85rem;gap:.2rem 1rem}}
-@media (prefers-reduced-motion:reduce){.arrival,.arrival.out,.run i{transition:none}.stages .busy::before{animation:none}}
+@media (prefers-reduced-motion:reduce){.arrival,.arrival.out,.run i{transition:none}.stages .busy::before{opacity:1}}
