@@ -202,6 +202,15 @@ float vegKeep=1.;
 if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) vegKeep=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vTintSeed.w)-.5)*.8);
 if (vFade.x<1. || vFade.y<1.) vegKeep*=vegMelt(vFade.xy,vegBlots(vQuad,vTintSeed.w));
 if (vegKeep<=.12) discard;
+#ifdef VEG_EARLY
+// (lod.setImpostorEarly) Where the nearest frame is empty even at its mip-4 cover (16 texels square), the pixel is left before the eight
+// reads below: two thirds of impostor fragments are discarded, most of them in such gaps.
+{
+  bool vegR=vFrames.y>=.5,vegU=vFrames.w>=.5;
+  vec4 vegF=vegR?(vegU?vD:vB):(vegU?vC:vA);
+  if (textureLod(uAtlas,vegCellAt(vegF.xy,vFrames.x+(vegR?1.:0.),vFrames.z+(vegU?1.:0.)),4.).a<.02) discard;
+}
+#endif
 vec4 vw=vec4((1.-vFrames.y)*(1.-vFrames.w),vFrames.y*(1.-vFrames.w),(1.-vFrames.y)*vFrames.w,vFrames.y*vFrames.w);
 // The faintest of the four frames is let go: three at most, and the weights still change smoothly. A tree whose frame is under
 // about 35 pixels lets the third go too (two frames, four reads), from about 50 pixels gradually: no switch, nothing to see.

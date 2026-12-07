@@ -76,10 +76,12 @@ class Pool {
 }
 
 export class VegetationLod {
-  constructor({scene,prototypes,shadows=true}) {
+  constructor({scene,prototypes,shadows=true,early=false,farShadow=true}) {
     this.prototypes=prototypes;
     this.scene=scene;
     this.shadows=shadows;
+    // Far trees (520 m on) reading the sun's shadow maps or not (setFarShadow): past the near maps it changes a few pixels.
+    this.farShadow=farShadow;
     this.environment=null;
     this.group=new THREE.Group();
     this.group.name='vegetation';
@@ -92,6 +94,7 @@ export class VegetationLod {
     this.matrix=new THREE.Matrix4();
     this.sphere=new THREE.Sphere();
     this.buckets=Array.from({length:BUCKETS},()=>[]);
+    this.setImpostorEarly(early);
     this.kinds={};
     for (const form of Object.values(prototypes.forms)) {
       const last=form.tiers.at(-1);
@@ -182,7 +185,7 @@ export class VegetationLod {
     g.boundingBox=box.expandByScalar(12);
     g.boundingSphere=box.getBoundingSphere(new THREE.Sphere());
     const mesh=new THREE.Mesh(g,material);
-    Object.assign(mesh,{matrixAutoUpdate:false,receiveShadow:true,castShadow:this.shadows && material===this.prototypes.impostor.material,renderOrder:3,name:`veg:impostor:${key}`});
+    Object.assign(mesh,{matrixAutoUpdate:false,receiveShadow:material!==this.prototypes.impostor.farMaterial || this.farShadow,castShadow:this.shadows && material===this.prototypes.impostor.material,renderOrder:3,name:`veg:impostor:${key}`});
     mesh.customDepthMaterial=this.prototypes.impostor.shadow;
     this.group.add(mesh);
     return mesh;
@@ -199,6 +202,22 @@ export class VegetationLod {
     this.cells=this.cells.filter(c=>c.tile!==key);
   }
 
+  /** Impostors leave pixels their nearest frame has empty before reading it (on), or read every pixel (off). A few hundred pixels differ. */
+  setImpostorEarly(on) {
+    this.early=Boolean(on);
+    for (const m of [this.prototypes.impostor.material,this.prototypes.impostor.farMaterial]) {
+      const d={...m.defines};
+      if (this.early) d.VEG_EARLY='';else delete d.VEG_EARLY;
+      m.defines=d;
+      m.needsUpdate=true;
+    }
+  }
+  /** Far trees read the sun's shadow maps (on, as published) or are lit unshadowed (off). */
+  setFarShadow(on) {
+    this.farShadow=Boolean(on);
+    const far=this.prototypes.impostor.farMaterial;
+    for (const tile of this.tiles.values()) for (const mesh of tile.meshes) if (mesh.material===far) mesh.receiveShadow=this.farShadow;
+  }
   /** Trees fade out between start and end metres. Tiles must be installed beyond `end` to arrive unseen. */
   setHorizon(start,end) {this.prototypes.uniforms.uHorizon.value.set(start,end);}
   /** Far trees (farTrees packets) appear where near trees leave and fade out between start and end metres. */

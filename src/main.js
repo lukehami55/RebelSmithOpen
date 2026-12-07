@@ -93,7 +93,8 @@ const ground=createGroundMaterials(await loadGroundTextures(renderer,`${base}ass
 const reflects=settings.quality==='high';
 const materials={...createRailMaterials(),water:createWaterMaterial(time,{mirror:reflects}),...createWaterMaterials(time,{mirror:reflects}),...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
 const props=createProps(),pieces=pieceFactories();
-const plants=new VegetationLod({scene,prototypes:await createVegetationPrototypes({renderer,quality:settings.quality,base:`${base}assets/vegetation/`})});
+// ?impearly=1: impostors leave empty pixels before reading their frames; ?farshadow=0: far trees (520 m on) lit without the shadow maps.
+const plants=new VegetationLod({scene,early:params.get('impearly')==='1',farShadow:params.get('farshadow')!=='0',prototypes:await createVegetationPrototypes({renderer,quality:settings.quality,base:`${base}assets/vegetation/`})});
 plants.setHorizon(tier.radius-150,tier.radius-10);
 plants.setFarLimit(2300,2900);
 // Foliage is lit by the same sky probe as everything else.
