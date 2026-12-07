@@ -38,7 +38,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   /** Of every walk near: how many walk it at this hour; and the total wanted about the eye. */
   // Walks not worked out yet (a lane's, a mapped one's ground): in play a few a frame (work()), so a refresh never holds a frame up; each
   // joins the reckoning when its turn has come. Before play, all at once.
-  const owed=[],owing=new Set();
+  const owed=[],owing=new Set(),AHEAD=240,WORK=.6; // set-up reach ahead of the reckoning's, ms a frame
   const owe=(key,job)=>{if (!owing.has(key)) {owing.add(key);owed.push([key,job]);}};
   function work(budget) {
     if (!owed.length) return;
@@ -46,6 +46,28 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     // A job not done in time (a long walk) keeps its place and goes on next frame.
     while (owed.length && performance.now()-began<budget) {const [key,job]=owed[0];if (job(began+budget)===false) break;owed.shift();owing.delete(key);}
     if (!owed.length) reckon(camera.position.x,camera.position.z,true,false);
+  }
+  const unready=w=>w.setting===undefined || w.road===undefined || w.road<=.25 && w.part===undefined;
+  const walkJob=w=>until=>{
+    const m=w.points[w.points.length>>1];
+    w.setting??=(()=>{const n=traffic.index.nearest(m[0],m[2],70,l=>!l.isLink && !l.minor);return n?settingOf(n.lane):1;})();
+    w.road??=roadShare(w);
+    if (w.road<=.25 && w.part===undefined) {const part=offRoad(w,until);if (part===undefined) return false;w.part=part;}
+    return true;
+  };
+  // Set-up asked for ahead of need: the lanes and mapped walks a little past the reckoning's reach (190 m, 200 m), where their ground has
+  // come, queued for work() so each is ready before anyone could walk it; the reckoning itself is unchanged.
+  function prefetch(cx,cz) {
+    for (const lane of traffic.index.nearby(cx,cz,AHEAD)) {
+      if (lane.isLink || paths.has(lane.id)) continue;
+      const p=lane.points[lane.points.length>>1];
+      if (world.ready?.(p[0],p[2]) ?? true) owe('l'+lane.id,()=>pathFor(lane));
+    }
+    for (const w of mapped() ?? []) {
+      const m=w.points[w.points.length>>1],d=Math.hypot(m[0]-cx,m[2]-cz);
+      if (d<=200 || d>AHEAD+10 || !unready(w) || !(world.ready?.(m[0],m[2]) ?? true)) continue;
+      owe(w,walkJob(w));
+    }
   }
   function reckon(cx,cz,later=seeded,queue=true) {
     const h=hour(),k=HOURS[((Math.floor(h)%24)+24)%24]/PEAK*(1-.55*(env.uSnow?.value ?? 0))*(1-.3*(env.uWet?.value ?? 0)),list=[];
@@ -56,14 +78,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     for (const w of mapped() ?? []) {
       const m=w.points[w.points.length>>1];
       if (Math.hypot(m[0]-cx,m[2]-cz)>200) continue;
-      if (later && (w.setting===undefined || w.road===undefined || w.road<=.25 && w.part===undefined)) {if (queue) owe(w,until=>{
-        w.setting??=(()=>{const n=traffic.index.nearest(m[0],m[2],70,l=>!l.isLink && !l.minor);return n?settingOf(n.lane):1;})();
-        w.road??=roadShare(w);
-        if (w.road<=.25 && w.part===undefined) {const part=offRoad(w,until);if (part===undefined) return false;w.part=part;}
-        return true;
-      });
-        continue;
-      }
+      if (later && unready(w)) {if (queue) owe(w,walkJob(w));continue;}
       w.setting??=(()=>{const n=traffic.index.nearest(m[0],m[2],70,l=>!l.isLink && !l.minor);return n?settingOf(n.lane):1;})();
       // A mapped walk that lies along the carriageway (not across it at a crossing) is nobody's footway.
       w.road??=roadShare(w);
@@ -201,15 +216,16 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     along(path,s,pt);
     const d=Math.hypot(pt.x-cx,pt.z-cz);
     if (d<(free?9:26) || d>(free?170:205) || !(world.ready?.(pt.x,pt.z) ?? true)) return;
-    if (!free && traffic.visible(pt.x,pt.y,pt.z)) return;
+    // The cheap refusals first, the sight line last (each test is pure: the same people appear, with fewer sight lines cast).
     if (people.some(o=>Math.hypot(o.x-pt.x,o.z-pt.z)<2.5)) return;
+    for (const v of traffic.cars) if (Math.abs(v.x-pt.x)<4 && Math.abs(v.z-pt.z)<4) return;
     // Nobody appears in a wall, a trunk, a car, the lake or the road.
+    if (world.waterAt?.(pt.x,pt.z)?.depth>.2) return;
     const ground=world.groundAt(pt.x,pt.z,pt.y+1);
     if (ground?.surface==='road') return;
     const y=ground?.y ?? pt.y;
     for (const c of world.colliders(pt.x,pt.z,1.2) ?? []) if (!c.gone && c.y1>y+.3 && c.y0<y+1.7 && discOverlap(c,pt.x,pt.z,.75,hit)) return;
-    if (world.waterAt?.(pt.x,pt.z)?.depth>.2) return;
-    for (const v of traffic.cars) if (Math.abs(v.x-pt.x)<4 && Math.abs(v.z-pt.z)<4) return;
+    if (!free && traffic.visible(pt.x,pt.y,pt.z)) return;
     make(path,s);
   }
   /** A driver leaves a car at (x,z) and runs from (fromX,fromZ). */
@@ -285,8 +301,8 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   function update(dt,{vehicles,walker,playerDriving,hazards=[],aim=null}) {
     frame++;
     const cx=camera.position.x,cz=camera.position.z;
-    if (frame-nearAt>40 || nearAt<0 || !seeded) {nearAt=frame;near=[...traffic.index.nearby(cx,cz,190)].filter(l=>!l.isLink);reckon(cx,cz);}
-    else work(1.5);
+    if (frame-nearAt>40 || nearAt<0 || !seeded) {nearAt=frame;near=[...traffic.index.nearby(cx,cz,190)].filter(l=>!l.isLink);reckon(cx,cz);if (seeded) prefetch(cx,cz);}
+    else work(WORK);
     if (!seeded && traffic.index.list.length) {seeded=true;for (let k=0;k<700 && people.length<target();k++) trySpawn(cx,cz,true);}
     for (let k=0;k<2 && people.length<target();k++) trySpawn(cx,cz,false);
     for (let i=people.length-1;i>=0;i--) {
