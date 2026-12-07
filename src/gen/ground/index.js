@@ -175,6 +175,8 @@ export function* groundSteps(tile) {
   Object.assign(tile,{network,controls,regions,field,surfaceAt,parking,structures,openGround,
     height:(x,z)=>field.height(x,z,roadway(x,z)),clearance:(x,z)=>{const c=Math.min(12,clearance(x,z));return c<2.5?Math.max(0,openGround(x,z)):c;},
     buildingDistance:sampler(distanceTo(footprint,1))});
+  // The crown reading may begin elsewhere now (world/remote-canopy.js): what it reads against is settled.
+  tile.canopyAsk?.();
 
   yield;
   const meshes=[];

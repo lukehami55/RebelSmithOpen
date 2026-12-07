@@ -33,6 +33,8 @@ const SERVICES=[[/imagery/,'aerial photographs'],[/elevation|prd-tnm|elevation-t
 const PLAN=60; // ms
 // The scout reads the laser survey for the tile workers; `?lidar=tile` keeps it on them (for A/B).
 const LIDAR_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('lidar')!=='tile';
+// The scout reads the crowns too (remote-canopy.js); `?canopy=tile` keeps that on the tile workers.
+const CANOPY_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('canopy')!=='tile';
 const SHELF=28,SHELF_BYTES=130e6,LIMIT=45000,RUSH=24;
 const ORDER={water:1,waterDeep:1,recPaint:1,paint:2,recFabric:2};
 
@@ -81,6 +83,12 @@ export class World {
         const laser=new MessageChannel();
         worker.postMessage({type:'lidar',port:laser.port1},[laser.port1]);
         this.scoutWorker.postMessage({type:'lidarClient',port:laser.port2},[laser.port2]);
+      }
+      // and their crown reading (remote-canopy.js).
+      if (CANOPY_SCOUT) {
+        const crowns=new MessageChannel();
+        worker.postMessage({type:'canopy',port:crowns.port1},[crowns.port1]);
+        this.scoutWorker.postMessage({type:'canopyClient',port:crowns.port2},[crowns.port2]);
       }
     }
     this.depth=3; // tiles one worker has in hand: two arriving while one is built

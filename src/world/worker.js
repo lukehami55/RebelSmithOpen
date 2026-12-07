@@ -15,6 +15,8 @@ import {buildSurfaceIndex} from './surface-index.js';
 import {loadHorizon} from '../gen/horizon.js';
 import {kits,lidarSource} from './kits.js';
 import {attachLidar,serveLidar} from '../data/lidar/remote.js';
+import {askCanopy,attachCanopy,canopyLine,serveCanopy} from './remote-canopy.js';
+import {buildSite} from '../gen/vegetation/site.js';
 import {drainDecodes} from '../data/decode-log.js';
 
 // Set by the page: workers cannot know where the app is served from.
@@ -64,6 +66,9 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     tile.lidar=null;
     tile.buildingPlan=null;
     tile.stage=stages;
+    // With a line to the scout, the crown reading is done there while the ground is made (remote-canopy.js). Its site is built
+    // without the ground's surfaces and space, which the reading does not use.
+    if (canopyLine()) tile.canopyAsk=()=>{tile.canopyJob=askCanopy(tile,buildSite({...tile,surfaceAt:undefined,clearance:undefined}),controller.signal);};
     for (const kit of kits) if (kit.evidence) {
       try {await kit.evidence(tile,controller.signal,started.get(kit));} catch (error) {
         controller.signal.throwIfAborted();
@@ -91,9 +96,12 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     };
     for (const kit of kits) if (kit.plan) {kit.plan(tile);await rest('plan');}
     const steps=groundSteps(tile);
-    let out;
+    let out,answer;
     for (;;) {
-      const {done,value}=steps.next();
+      const {done,value}=steps.next(answer);
+      answer=undefined;
+      // A step may hand over a promise (the scout's crown reading): what it brings is passed back in.
+      if (!done && value?.then) {mark('ground');answer=await value;mark('scout');}
       await rest('ground');
       if (done) {out=value;break;}
     }
@@ -194,6 +202,8 @@ self.onmessage=({data})=>{
   else if (data.type==='photos') attachPhotos(data.port);
   else if (data.type==='photoClient') servePhotos(data.port,()=>source);
   else if (data.type==='lidar') attachLidar(data.port);
+  else if (data.type==='canopy') attachCanopy(data.port);
+  else if (data.type==='canopyClient') serveCanopy(data.port,()=>source);
   else if (data.type==='detail') detail(data);
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
   else if (data.type==='lidarClient') serveLidar(data.port,lidarSource);
