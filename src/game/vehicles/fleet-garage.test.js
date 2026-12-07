@@ -221,3 +221,21 @@ test('a kept sight-test answer is the one asked afresh, at every step of eyes pa
   }
   assert.ok(kept>1000,`answers kept ${kept}`);
 });
+
+test('a far cell kept with its covered cars decided each frame draws what the car-by-car pass draws, as those decisions flip',()=>{
+  let made=0;
+  for (const [y,z] of [[90,-190],[110,-210],[70,-170],[100,200]]) {
+    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());
+    for (const c of cars) c.hidden=false;
+    const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
+    const seen=()=>{const s=[];for (const t of Object.values(f.tiers)) for (const k of ['low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) if (a[i*16+13]>-1e4) s.push(k+a.slice(i*16+12,i*16+15).join());}return s.sort().join('|');};
+    for (let x=-60;x<=120;x+=.5) {
+      camera.position.set(x,y,z);camera.lookAt(30,0,17);camera.updateMatrixWorld();
+      f.rule.keep=false;for (let i=0;i<3;i++) f.update(camera,0,0);
+      const every=seen();
+      f.rule.keep=true;const m0=f.stats.liveMade;f.update(camera,0,0);made+=f.stats.liveMade-m0;
+      assert.equal(seen(),every,`eye at ${x},${y},${z}`);
+    }
+  }
+  assert.ok(made>20,`live blocks made ${made}`);
+});
