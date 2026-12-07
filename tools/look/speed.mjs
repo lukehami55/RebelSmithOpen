@@ -26,7 +26,8 @@ const ROUTES={
 const routes=arg('routes','iowa').split(','),speeds=arg('speeds','26,45,58,80,100').split(',').map(Number),cache=arg('cache','cold'),passes=Number(arg('passes','1'));
 const cores=Number(arg('cores','4')),net=arg('net','50/40'),query=arg('query','quality=balanced'),metres=Number(arg('metres','2600'));
 const secondsAt=speed=>Number(arg('seconds',''))||Math.max(30,Math.min(60,metres/speed));
-const adapters=JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'}));
+// Which graphics adapter: DXGI is Windows only; elsewhere the browser picks.
+const adapters=process.platform==='win32'?JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'})):[];
 const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[arg('gpu','radeon')]) && !a.software);
 const [mbps,rtt]=net.split('/').map(Number);
 const survey=await serve({mbps,rtt,think:Number(arg('think','1'))});
