@@ -9,6 +9,10 @@ export function createGuard(index,world) {
     const reach=Math.min(36,car.v*2.4+9),n=Math.ceil(reach/3),out=car.route ??=new Float32Array(26);
     let lane=car.lane,next=car.next,q=car.s,k=0;
     const side=lateral(car)+(car.pass ?? 0);
+    // Standing still (at a light, in a queue), nothing it is worked out from has changed: the points are those of last time.
+    // The lanes ahead are linked anew only when the index is (rebuilt counts it; heal runs then too).
+    const was=car.routeOf;
+    if (was && was.lane===lane && was.next===next && was.s===q && was.n===n && was.side===side && was.at===index.rebuilt) {car.routeN=was.k;return;}
     for (;k<n && k<13;k++,q+=3) {
       while (lane && q>lane.length) {q-=lane.length;lane=next;next=lane?.nextLanes?.[0];}
       if (!lane) break;
@@ -16,6 +20,8 @@ export function createGuard(index,world) {
       out[k*2]=p.x-p.dz*side;out[k*2+1]=p.z+p.dx*side;
     }
     car.routeN=k;
+    const keep=car.routeOf ??={lane:null,next:null,s:0,n:0,side:0,at:-1,k:0};
+    keep.lane=car.lane;keep.next=car.next;keep.s=car.s;keep.n=n;keep.side=side;keep.at=index.rebuilt;keep.k=k;
   }
   /** Metres along a's path to where it first meets b's body, or Infinity. */
   function meets(a,b) {
