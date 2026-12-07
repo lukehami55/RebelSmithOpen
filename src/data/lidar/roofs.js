@@ -158,6 +158,7 @@ export function measureRoof(points,list,building,ground,profile) {
   // Rough leftovers (branches, equipment) do not set eave or ridge when planes explain most of the roof.
   const heights=(fitted>.5?[...held]:[...y.keys()]).map(i=>y[i]).sort((a,b)=>a-b);
   const all=[...y].sort((a,b)=>a-b);
+  const localHeights=used.map(i=>points.hag[i]).sort((a,b)=>a-b);
   const perPoint=footprint/used.length;
   const described=planes.map(({a,b,c,members})=>{
     const pitch=Math.atan(Math.hypot(a,b))*180/Math.PI;
@@ -173,9 +174,11 @@ export function measureRoof(points,list,building,ground,profile) {
   const coverage=Math.min(1,used.length*Math.min(3,perPoint)/Math.max(12,footprint*.8));
   const enough=Math.min(1,used.length/40);
   const confidence=Math.max(0,Math.min(1,(.25+.75*fitted)*(1-.75*Math.max(0,multi-.1))*(.4+.6*enough)*(classed?1:.9)*coverage));
+  const roofShare=roofClass.length/raised.length,groundShare=list.reduce((n,i)=>n+Number(points.cls[i]===2),0)/list.length;
   return {ground,eave:eaveY-ground,ridge:ridgeY-ground,p95:quantile(all,.95)-ground,eaveY,ridgeY,
     shape:flat?'flat':'pitched',flat,axis:flat?null:ridgeAxis(pitched),pitch:pitched[0]?.pitch ?? described[0]?.pitch ?? 0,
-    planes:described,cells:heightCells(points,hard,building),confidence,points:used.length,treeCover:multi,fitted};
+    planes:described,cells:heightCells(points,hard,building),confidence,points:used.length,treeCover:multi,fitted,roofShare,groundShare,
+    localHeight:quantile(localHeights,.8),roofCoverage:Math.min(1,described.reduce((s,p)=>s+Math.min(p.area,ringArea(p.polygon)),0)/footprint)};
 }
 
 /** The low edge of the planes that make up the roof proper; a porch or a hedge does not count. */

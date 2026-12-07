@@ -25,6 +25,7 @@ import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
 import {massParts} from './masses.js';
 import {markStorage,mobileStyle,overWater} from './special.js';
+import {doubtfulTallRoof,geologicalFootprint,terrainEvidence} from './terrain-evidence.js';
 
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
@@ -138,8 +139,20 @@ export function planBuildings(tile) {
   for (const b of tile.vectors.buildings) if (!have.has(key(b))) list.push(b);
   const shape=new Map(list.map(b=>[b,measure(b)]));
   const downtown=list.filter(b=>b.height>26 || b.levels>=8 || b.parts?.some(q=>q.height>26)).length>=4;
-  const records=[];
+  const records=[],geology=new Set(),terrainAudit=[];
   for (const b of list) {
+    const rawRoof=tile.lidar?.roofs?.[b.id],hasRock=tile.vectors.rocks?.some(p=>boxGap(p.box,b.box)===0);
+    let doubt=false;
+    if (tile.rawHeight && (hasRock || rawRoof?.ridge>=18)) {
+      const terrain=terrainEvidence(b,(x,z)=>tile.far?.(x,z) ?? tile.rawHeight(x,z),tile.vectors.rocks);
+      const reject=geologicalFootprint(b,terrain,rawRoof ?? tile.lidar?.roofChecks?.[b.id]);
+      doubt=doubtfulTallRoof(rawRoof,terrain,b);
+      if (reject || doubt || terrain.relief>=12) terrainAudit.push({id:b.id,box:b.box,area:b.area,terrain,
+        evidence:rawRoof && {ground:rawRoof.ground,eave:rawRoof.eave,ridge:rawRoof.ridge,confidence:rawRoof.confidence,
+          groundShare:rawRoof.groundShare,roofShare:rawRoof.roofShare,roofCoverage:rawRoof.roofCoverage,localHeight:rawRoof.localHeight},
+        decision:reject?'geological footprint':doubt?'discarded roof height':'kept'});
+      if (reject) {geology.add(b.id);continue;}
+    }
     // Gone since it was mapped.
     if (gone.has(b) || b.towerReplacement || b.area<5.5 || b.outer.length<3 || absent.has(b.id) && !b.parts && !standing(b,ctx) || tile.uprightBuildings?.has(b.id)) continue;
     const r=features(b,ctx,shape,tile);
@@ -148,7 +161,7 @@ export function planBuildings(tile) {
     if (r.reg.ring.length<3 || Math.abs(ringArea(r.reg.ring))<4) continue;
     if (!r.reg.orthogonal && b.area>70 && b.area<1400) skewed(r);
     r.reg.box=extentOf(r.reg.local);
-    r.obs=readRoof(tile.lidar?.roofs?.[b.id],r.reg.frame,b.area);
+    r.obs=doubt?null:readRoof(rawRoof,r.reg.frame,b.area);
     // A mast says nothing about the stands: the survey does.
     if (/^(stadium|grandstand)$/.test(b.kind) && b.parts?.length===1 && r.obs?.cells) {
       const ys=[...r.obs.cells.y].filter(v=>v===v).sort((m,n)=>m-n),top=ys[Math.floor(ys.length*.95)]-r.obs.ground;
@@ -196,7 +209,7 @@ export function planBuildings(tile) {
   for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>700 && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside);
   trade(records,tile.vectors.places ?? []);
   const plans=records.map(r=>planOne(r,tile,ctx,records,owned)).filter(Boolean);
-  const result={buildings:plans,frontage:plans.map(frontage),byId:new Map(plans.map(p=>[p.id,p])),covers:coversOf(plans,tile)};
+  const result={buildings:plans,frontage:plans.map(frontage),byId:new Map(plans.map(p=>[p.id,p])),covers:coversOf(plans,tile),geology,terrainAudit};
   for (const p of plans) strip(p);
   cache.set(tile,result);
   return result;

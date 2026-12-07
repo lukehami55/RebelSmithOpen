@@ -177,7 +177,7 @@ export class LidarSource {
       const at=footprints.at(points.x[i],points.z[i]);
       if (at>=0) members[at].push(i);
     }
-    const roofs={},tops=new Float64Array(buildings.length).fill(NaN),absent=[];
+    const roofs={},roofChecks={},tops=new Float64Array(buildings.length).fill(NaN),absent=[];
     buildings.forEach((building,k)=>{
       const [w,n,e,s]=building.box,cx=(w+e)/2,cz=(n+s)/2;
       const roof=measureRoof(points,members[k],building,datum.base(cx,cz),profile);
@@ -185,6 +185,10 @@ export class LidarSource {
       else if (roof) {
         tops[k]=Math.max(roof.p95,roof.ridge);
         if (cx>=bounds[0] && cx<bounds[2] && cz>=bounds[1] && cz<bounds[3]) roofs[building.id]=roof;
+        else if (!building.name && !building.height && !building.levels && (!building.kind || building.kind==='yes')) {
+          const {ground,eave,ridge,confidence,roofShare,groundShare,roofCoverage,localHeight}=roof;
+          roofChecks[building.id]={ground,eave,ridge,confidence,roofShare,groundShare,roofCoverage,localHeight};
+        }
       }
     });
 
@@ -206,7 +210,7 @@ export class LidarSource {
       const found=uprightProfile(points,[u.x,u.z],u.reach,datum.base(u.x,u.z));
       if (found) towers[u.id]=found;
     }
-    return {project:project.name,year:project.year || null,canopies,roofs,towers,stats,...(debug?{model,points}:{})};
+    return {project:project.name,year:project.year || null,canopies,roofs,roofChecks,towers,stats,...(debug?{model,points}:{})};
   }
 }
 

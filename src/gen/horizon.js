@@ -28,6 +28,7 @@ import {FINISHES,colourClass,courtFinish} from './recreation/palette.js';
 import {createEvidence} from '../world/feature-evidence.js';
 import {createGroundTone} from '../world/evidence-ground.js';
 import {rockTag} from './ground/bedrock.js';
+import {geologicalFootprint,terrainEvidence} from './buildings/terrain-evidence.js';
 
 export const PATCH=[1024,4096];
 const ZOOM=[16,14],STEP=[4,16],CELLS=[72,64],COVER=[256,256];
@@ -154,8 +155,9 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
   tile.yards=evidence?shade=>farHard({imagery:mosaic(evidence.coarseColor),groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
   const spans=held.spans?farBridges(v,bounds,held.spans.found,held.spans.far,heightAt):null;
+  const buildings=v.buildings.filter(b=>!v.rocks?.some(p=>overlaps(p.box,b.box)) || !geologicalFootprint(b,terrainEvidence(b,heightAt,v.rocks)));
   return {level,bounds,bridges:spans?.parts ?? [],cover:packCover(maps),terrain:terrain(level,bounds,heightAt,relief,wet.sink),ribbons:ribbons(v,bounds,heightAt,tile,spans?.decks),
-    water:wet.sheet,blocks:blocks(v.buildings,heightAt),trees:crowns?farTrees(crowns,region):[]};
+    water:wet.sheet,blocks:blocks(buildings,heightAt),trees:crowns?farTrees(crowns,region):[]};
 }
 
 export function packCover({a,b,condition,lie=null,stone=null,size},age=null,open=null,shore=null,reserveMarks=false) {

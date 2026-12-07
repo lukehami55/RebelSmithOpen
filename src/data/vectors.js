@@ -11,6 +11,7 @@ import {ashore} from './piers.js';
 import {openPitches,recreationTags} from './recreation-data.js';
 import {readSites} from './sites.js';
 import {rockTag} from '../gen/ground/bedrock.js';
+import {readVenues} from './venues.js';
 
 const parse=value=>{
   if (!value) return {};
@@ -174,6 +175,14 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   out.landmarks=features;
   out.airways=await wholeAirways(source,out.airways,padded,origin,context);
   out.sites=readSites(layers[2],padded,origin);
+  out.venues=readVenues([
+    ['map',layers[2],['land','land_use','infrastructure']],
+    ['open map',layers[3],['park','landuse','place']],
+    ['places',layers[4],['place']],
+  ],grow(SITE_REACH),origin);
+  if (out.venues.some(f=>f.role==='venue' || f.role==='candidate')) {
+    out.venueBuildings=selectBuildings(layers[0],layers[3],grow(SITE_REACH),origin,{touching:true}).buildings;
+  }
   out.trees=trees;
   return out;
 }

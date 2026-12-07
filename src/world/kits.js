@@ -14,6 +14,8 @@ import {planRooftop,generateRooftop} from '../gen/rooftop/index.js';
 import {planIndustry,generateIndustry} from '../gen/industry/index.js';
 import {planRural,generateRural} from '../gen/rural/index.js';
 import {planStreetscape,generateStreetscape} from '../gen/streetscape/index.js';
+import {planVenues} from '../gen/recreation/venue-plan.js';
+import {generateVenues} from '../gen/recreation/venue-build.js';
 
 let lidar=null;
 const list=[
@@ -34,6 +36,7 @@ const list=[
     tile.evidence.hold(coarse);
   },plan:planRural,generate:generateRural},
   {name:'streetscape',plan:planStreetscape,generate:generateStreetscape},
+  {name:'venues',plan:planVenues,generate:generateVenues},
   // Grounds and lot lines before what lines the street, plants last: see RANK in clearance.js.
   {name:'recreation',generate:generateRecreation},
   {name:'yards',generate:generateYards},

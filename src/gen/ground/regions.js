@@ -157,7 +157,7 @@ export function* regionSteps(tile,network,frontage,site) {
   const water=waterRegion(tile,union(streets.curbed,streets.open,...streets.lots));
   const parking=polygonRegion(vectors.parking.filter(p=>overlaps(p.box,padded)));
   // Roofs on posts shelter pavement: they are no walls.
-  const covers=new Set([...(tile.buildingPlan?.covers ?? []).map(c=>c.id),...(tile.streetPlan?.claimed ?? [])]);
+  const covers=new Set([...(tile.buildingPlan?.covers ?? []).map(c=>c.id),...(tile.streetPlan?.claimed ?? []),...(tile.buildingPlan?.geology ?? [])]);
   const footprints=polygonRegion(vectors.nearBuildings.filter(b=>b.minHeight<2 && !covers.has(b.id)).flatMap(b=>b.grounds ?? [b]));
   const all=union(streets.curbed,streets.open);
   // Aisles and lot streets share one pavement with the lots they serve, mapped or seen.
