@@ -1,11 +1,12 @@
 // Two builds of the seasonal shaders. While every season weight is neutral (summer in most of the country) a material takes
 // SEASON_LEAN and its program leaves the season's work out (season-shade.js): the same pixels, about half the compile at arrival.
-// After arrival the full build of each is linked in the background, a program at a time, on copies nobody draws (a link does
-// not hold up frames; any question to the driver does, so none is asked until the change-over). Turning the season asks for them
-// at once and the season holds at summer until they are linked; then, with one frame left out while the card catches up, every
-// material changes over together (the same picture: the season has not moved yet).
+// Nothing more is linked until the player picks a season summer's shaders cannot draw (the season is picked, not dragged). Then
+// the full builds are linked on copies nobody draws (a link does not hold up frames; any question to the driver does, so none is
+// asked until the change-over), the world keeps the old season meanwhile, and with one frame left out while the card catches up
+// every material changes over together; the picked season follows in one step (main.js pickSeason).
 
-const live=new Set(),kinds=new WeakMap(),drawn=[],met=new WeakSet(); // kinds: a lean material's own SEASON; drawn: what lean materials were drawn on
+// kinds: a lean material's own SEASON; drawn: one copy of an object a lean material was drawn on, by full program
+const live=new Set(),kinds=new WeakMap(),drawn=new Map(),met=new WeakSet();
 /** A copy of an object as it is now, for linking only. Never Object.create(object): a scene object made a prototype gets a shape of its
  *  own in the engine, and with a thousand such every walk of the scene (culling, matrices, shadows) slows to a third. */
 export const standIn=(o,over)=>Object.assign(Object.create(Object.getPrototypeOf(o)),o,over);
@@ -20,7 +21,7 @@ function lean(m) {
 }
 const fullDefines=m=>{const d={...m.defines};delete d.SEASON_LEAN;if (kinds.has(m) && kinds.get(m)!==undefined) d.SEASON=kinds.get(m);return d;};
 function full(m) {if (m.defines && 'SEASON_LEAN' in m.defines) {m.defines=fullDefines(m);m.needsUpdate=true;}}
-let mode='lean',want=0,arrived=false,startAt=0;
+let mode='lean',want=0,arrived=false;
 let link=null; // {view, scene, camera}: the background compile once the player is in the world
 
 /** The season state (season-climate.js at) needs nothing the lean build leaves out. */
@@ -35,7 +36,7 @@ export function leanable(material) {
     const before=material.onBeforeRender;
     material.onBeforeRender=function(renderer,scene,camera,geometry,object,group) {
       // As it is at that draw (the warm-up's stand-ins lose their colours a moment later).
-      if (mode!=='full' && !met.has(object)) {met.add(object);drawn.push(standIn(object));}
+      if (mode!=='full' && !met.has(object)) {met.add(object);const k=keyOf(object,this);if (!drawn.has(k)) drawn.set(k,standIn(object));}
       before.call(this,renderer,scene,camera,geometry,object,group);
     };
     material.addEventListener('dispose',function gone() {live.delete(material);material.removeEventListener('dispose',gone);});
@@ -59,33 +60,29 @@ export function goFull() {
   job?.clear();job=null;
 }
 
-/** Can a season state be drawn now? Asks for the full build when it cannot (level 3: now). */
+/** Can a season state be drawn now? Asks for the full build when it cannot. */
 export function canShow(s) {
   if (mode==='full' || neutral(s)) return true;
   if (!arrived) {goFull();return true;}
   ask(3);
   return false;
 }
-/** 1: in the background; 2: soon (the season control is open); 3: now (the season is about to move). */
-export function ask(level) {want=Math.max(want,level);}
+/** A season that summer cannot draw has been picked: its full builds are linked now (nothing is linked before anyone asks). */
+export function ask(level=3) {want=Math.max(want,level);}
 
 /** The player is in the world: the background compile may begin. view: createView's; camera and scene the frame's. */
-export function arrive(view,scene,camera,now=performance.now(),calm=null) {
+export function arrive(view,scene,camera) {
   if (arrived) return;
-  arrived=true;startAt=now+8000;
+  arrived=true;
   link={view,scene,camera};
-  quiet=calm;
 }
-// calm(): the player is not moving fast and no ground waits to be put in. In the background (nobody has asked) a new full build is
-// begun only then: while the world streams under a drive or a flight, the laptop's cores are the tile workers' (perf audit C).
-let quiet=null;
 /** A new place is being opened: nothing is drawn until arrival, so a change of build then costs nothing to see. */
 export function depart() {arrived=false;want=0;}
 
-// --- the background compile ------------------------------------------------------------------------------------------------
-let job=null,scanned=-Infinity,gap=0;
-// Programs linking at once: one in the background, two with the menu open, six while the season waits on them (links do not hold up frames).
-const AT_ONCE={1:1,2:2,3:6};
+// --- the compile, once a season is picked ------------------------------------------------------------------------------------
+let job=null,scanned=-Infinity;
+// Programs linking at once while the picked season waits on them (links do not hold up frames).
+const AT_ONCE=6;
 
 function keyOf(o,m) {
   const g=o.geometry,a=Object.keys(g.attributes).sort().map(k=>k+g.attributes[k].itemSize+(g.attributes[k].normalized?'n':'')+(g.attributes[k].array?.constructor.name ?? '')).join();
@@ -125,7 +122,7 @@ class Job {
       }
     };
     scene.traverse(look);
-    for (const o of drawn.splice(0)) look(o);
+    for (const o of drawn.values()) look(o);
   }
   /** Up to n new programs; most materials share one already linked, and those cost only a little script (at most 24 a tick). */
   start(n) {
@@ -149,8 +146,6 @@ class Job {
     const w=this.waiting[0];
     if (!w.p.isReady()) return;
     this.waiting.shift();
-    // In the background the driver rests half as long as it worked: one of its threads two thirds of the time.
-    gap=Math.max(gap,now+(now-w.t0)*(want>=2?0:.5));
   }
   get ready() {return !this.queue.length && !this.waiting.length;}
   clear() {for (const c of this.copies) c.dispose();this.copies.length=0;}
@@ -177,14 +172,14 @@ export function seasonTick(now) {
     job.clear();job=null;
     return false;
   }
-  if (want<2 && now<startAt) return false;
+  if (want<3) return false;
   if (!job) job=new Job();
   let t=performance.now();
-  if (now-scanned>(want>=3?250:3000)) {scanned=now;job.scan(link.scene);note('scan',t);t=performance.now();}
+  if (now-scanned>250) {scanned=now;job.scan(link.scene);note('scan',t);t=performance.now();}
   if (job.waiting.length) {job.poll(now);note('poll',t);}
-  const room=AT_ONCE[Math.max(1,want)]-job.waiting.length;
-  if (room>0 && job.queue.length && (now>=gap || want>=2) && (want>=2 || !quiet || quiet())) {t=performance.now();job.start(room);note('start'+room,t);}
-  if (want>=3 && job.ready) {
+  const room=AT_ONCE-job.waiting.length;
+  if (room>0 && job.queue.length) {t=performance.now();job.start(room);note('start'+room,t);}
+  if (job.ready) {
     job.scan(link.scene);
     if (job.ready) {mode='swapping';fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();fencedAt=now;return true;}
   }

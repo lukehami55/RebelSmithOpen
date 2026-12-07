@@ -1,4 +1,4 @@
-// The hour as a strip of sky, and the year as a strip of seasons. Drag or step either; the world behind follows.
+// The hour as a strip of sky (drag or step it; the world behind follows), and the season as four to pick from.
 import {el} from './dom.js';
 import {clock} from './dom.js';
 import {seasonWords} from '../render/season.js';
@@ -38,18 +38,19 @@ export function createTimeControl({get,onDrag,onPreset,onDone}) {
     sync() {const h=get();if (Math.abs(Number(range.value)-h)>.005) range.value=h;paint(h);}};
 }
 
-/** The same for the year. get() the phase, 0..1. */
-export function createSeasonControl({get,onDrag,onPreset}) {
-  const out=el('output',{}),range=el('input',{type:'range',className:'sky year',min:0,max:.9995,step:.0005,'aria-label':'Season','data-jump':'.0055'});
+/** The year: a season picked, not dragged. get() the phase, 0..1; onPick(phase); pending() while the picked season's shaders are being
+ *  made (the world keeps the old one until they are, then changes in one step). */
+export function createSeasonControl({get,onPick,pending=()=>false}) {
+  const out=el('output',{}),note=el('p',{className:'status',role:'status'});
   const paint=p=>{
-    const w=seasonWords(p),t=`${w.name} · ${w.month} ${w.day}`;
-    if (out.textContent!==t) {out.textContent=t;range.setAttribute('aria-valuetext',`${w.name}, ${w.month} ${w.day}`);}
+    const w=seasonWords(p),t=`${w.name} · ${w.month} ${w.day}`,wait=pending();
+    if (out.textContent!==t) out.textContent=t;
     for (const [i,b] of [...chips.children].entries()) b.setAttribute('aria-pressed',String(Math.abs(SEASONS[i][1]-p)<.012));
+    const say=wait?'Loading season…':'';
+    if (note.textContent!==say) note.textContent=say;
   };
-  const chips=el('div',{className:'chips four'},...SEASONS.map(([name,p])=>el('button',{type:'button',textContent:name,onclick() {onPreset(p);}})));
-  range.value=get();
-  range.oninput=()=>{const p=Number(range.value);onDrag(p);paint(p);};
+  const chips=el('div',{className:'chips four',role:'group','aria-label':'Season'},...SEASONS.map(([name,p])=>el('button',{type:'button',textContent:name,onclick() {onPick(p);paint(get());}})));
   paint(get());
-  return {root:el('section',{className:'time'},el('div',{className:'time-head'},el('h2',{textContent:'Season'}),out),range,chips),
-    sync() {const p=get();if (Math.abs(Number(range.value)-p)>.0004) range.value=p;paint(p);}};
+  return {root:el('section',{className:'time'},el('div',{className:'time-head'},el('h2',{textContent:'Season'}),out),chips,note),
+    sync() {paint(get());}};
 }
