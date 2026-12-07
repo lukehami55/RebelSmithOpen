@@ -208,10 +208,15 @@ export function createLaneIndex({full=false}={}) {
     }
     return link.conflicts=out;
   }
+  /** Lanes with a point in the cells about (x,z), each once, in the order first met (as a set would hold them). A stamp on
+   * the lane, not a set: the pool asks for some ten thousand lanes at once. */
+  let stamp=0;
   function nearby(x,z,r) {
-    const out=new Set();
-    for (let i=-Math.ceil(r/CELL);i<=Math.ceil(r/CELL);i++) for (let j=-Math.ceil(r/CELL);j<=Math.ceil(r/CELL);j++)
-      for (const lane of cells.get(key(x+i*CELL,z+j*CELL)) ?? []) out.add(lane);
+    const out=[],now=++stamp,n=Math.ceil(r/CELL);
+    for (let i=-n;i<=n;i++) for (let j=-n;j<=n;j++) {
+      const set=cells.get(key(x+i*CELL,z+j*CELL));
+      if (set) for (const lane of set) if (lane._near!==now) {lane._near=now;out.push(lane);}
+    }
     return out;
   }
   /** Nearest point on any lane within r: {lane,s,x,y,z,d,dx,dz} or null. */
