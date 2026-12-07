@@ -15,7 +15,8 @@ export const sched=k=>SCHED.has(k);
 /** Workers are told by the page (their own location has no query). */
 export const setSched=list=>{SCHED.clear();for (const k of expand(list)) SCHED.add(k);tune();};
 // way300: tiles within 300 m of the way count as on it; wait5: a side tile waits 5 s at speed (tuning, perfaudit A).
-function tune() {publishedAside(SCHED.has('aside'));WAY=120;WAIT=20;for (const k of SCHED) {const m=/^(way|wait)(\d+)$/.exec(k);if (m && m[1]==='way') WAY=Number(m[2]);if (m && m[1]==='wait') WAIT=Number(m[2]);}}
+// side65: the way-first wait (not published) only from 65 m/s, where the workers cannot keep up with the side rows anyway.
+function tune() {publishedAside(SCHED.has('aside'));WAY=120;WAIT=20;FROM=12;for (const k of SCHED) {const m=/^(way|wait|side)(\d+)$/.exec(k);if (m && m[1]==='way') WAY=Number(m[2]);if (m && m[1]==='wait') WAIT=Number(m[2]);if (m && m[1]==='side') FROM=Number(m[2]);}}
 
 export const TILE=256;
 const box=(tx,tz)=>[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE];
@@ -26,8 +27,8 @@ export const etaTo=(tx,tz,player)=>(SCHED.has('eta')?etaOf:needOf)(box(tx,tz),pl
 // Metres from the way ahead within which a tile is ground the player drives through or sees close: such tiles come first.
 export let WAY=120;
 /** Seconds a tile beside the way waits behind the tiles on it, by speed: none on foot, twenty at freeway speed. */
-export const sideWait=speed=>Math.max(0,Math.min(1,(speed-12)/18))*WAIT;
-let WAIT=20;
+export const sideWait=speed=>Math.max(0,Math.min(1,(speed-FROM)/(FROM>12?10:18)))*WAIT;
+let WAIT=20,FROM=12;
 
 /**
  * Tiles wanted around a moving player: [{key,tx,tz,eta,gap,way}] soonest first, and the keys of the
