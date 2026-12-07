@@ -11,6 +11,8 @@ import {etaOf,gapToBox} from './arrival.js';
 import {restAfter} from './scheduler.js';
 
 const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000];
+// (perf audit) ?celled=0: every far triangle drawn and the hidden ones thrown away in the shader, as before.
+const CELLED=typeof location==='undefined' || new URLSearchParams(location.search).get('celled')!=='0';
 const HIDE=level=>`
   {
     vec2 q=(vFar.xz-coverOrigin)/${TILE*CELLS}.;
@@ -50,6 +52,7 @@ export class Horizon {
     this.failed=new Map();
     this.failedAt=new Map();
     this.queue=[];
+    this.uncelled=false; // tools: every cell drawn (set dirty after changing it)
     this.root=new THREE.Group();
     this.root.matrixAutoUpdate=false;
     scene.add(this.root);
@@ -179,7 +182,20 @@ export class Horizon {
     for (const t of this.world.tiles.values()) if (t.shown) mark(t.tx-ox,t.tz-oz,0);
     for (const p of this.patches.values()) if (p.level===0 && !p.rest) for (let j=0;j<4;j++) for (let i=0;i<4;i++) mark(p.px*4+i-ox,p.pz*4+j-oz,1);
     this.coverTexture.needsUpdate=true;
+    // A near-ring cell hides under a shown tile, a far-ring cell under a near-ring patch (as HIDE draws them).
+    const hidden=key=>{if (key[1]===':') {const q=this.patches.get(key);return Boolean(q && !q.rest);}return Boolean(this.world.tiles.get(key)?.shown);};
     for (const p of this.patches.values()) if (!p.rest) for (const part of p.parts) {
+      if (part.cells) {
+        const open=this.uncelled?part.cells:part.cells.filter(c=>!hidden(c.key)),shown=open.map(c=>c.key).join(' ');
+        if (shown===part.shown) continue;
+        part.shown=shown;
+        const g=part.mesh.geometry;
+        g.clearGroups();
+        if (part.mixed) g.addGroup(0,part.mixed,0);
+        for (const c of open) {const last=g.groups.at(-1);if (last && last.start+last.count===c.start) last.count+=c.count;else g.addGroup(c.start,c.count,0);}
+        part.mesh.visible=g.groups.length>0;
+        continue;
+      }
       const open=part.ranges.filter(r=>!this.world.tiles.get(r.key)?.shown),shown=open.map(r=>r.key).join(' ');
       if (shown===part.shown) continue;
       part.shown=shown;
@@ -219,8 +235,8 @@ export class Horizon {
     const own=this.terrain(level,texture,bounds);
     const ground=add(terrain,own);
     if (ground) ground.renderOrder=4+level;
-    add(ribbons,shared.ribbon,{shade:[ribbons.shade,3]});
-    add(water,shared.water,{aTone:[water.tone,4]});
+    const lanes=add(ribbons,shared.ribbon,{shade:[ribbons.shade,3]});
+    const sheet=add(water,shared.water,{aTone:[water.tone,4]});
     // Buildings share one mesh per 512 m; its index leaves out tiles that are finished.
     const groups=new Map();
     for (const [material,pieces] of [[shared.block,blocks],[shared.bridge,bridges]]) for (const b of pieces) {
@@ -248,6 +264,14 @@ export class Horizon {
       group.add(mesh);
       return {mesh,ranges,shown:null};
     });
+    // Ground, streets and water by the cell that hides them (gen/horizon.js byCell): only the open cells are drawn (paintCover).
+    for (const [part,mesh] of [[terrain,ground],[ribbons,lanes],[water,sheet]]) if (mesh && part?.cells?.length && CELLED) {
+      mesh.material=[mesh.material];
+      mesh.geometry.addGroup(0,part.index.length,0); // all of it, as before, until paintCover has looked
+      const cells=[];
+      for (let k=0;k<part.cells.length;k+=4) cells.push({key:level?`0:${part.cells[k]},${part.cells[k+1]}`:`${part.cells[k]},${part.cells[k+1]}`,start:part.cells[k+2],count:part.cells[k+3]});
+      parts.push({mesh,cells,mixed:part.mixed,shown:null});
+    }
     const [px,pz]=data.key.split(':')[1].split(',').map(Number);
     this.patches.set(data.key,{key:data.key,level,px,pz,group,texture,own,bounds,parts,solids:new Map(level?[]:blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}])),ground:{heights:heightsOf(terrain.position,[73,65][level]),side:[73,65][level]}});
     if (trees?.length) this.trees?.addTile(data.key,trees);

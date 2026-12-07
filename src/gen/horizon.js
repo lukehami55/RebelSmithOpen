@@ -153,8 +153,38 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
   tile.yards=evidence?shade=>farHard({imagery:mosaic(evidence.coarseColor),groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
   const spans=held.spans?farBridges(v,bounds,held.spans.found,held.spans.far,heightAt,origin):null;
-  return {level,bounds,bridges:spans?.parts ?? [],cover:packCover(maps),terrain:terrain(level,bounds,heightAt,relief,wet.sink),ribbons:ribbons(v,bounds,heightAt,tile,spans?.decks),
-    water:wet.sheet,blocks:blocks(v.buildings,heightAt,origin),trees:crowns?farTrees(crowns,region,origin):[]};
+  // Triangles in order of the cell that hides them (a near tile for the near ring, a near-ring patch for the far one): the page draws only
+  // the cells still open, not fragments the shader would throw away (world/horizon.js).
+  const cell=level?PATCH[0]:TILE;
+  return {level,bounds,bridges:spans?.parts ?? [],cover:packCover(maps),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
+    water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin),trees:crowns?farTrees(crowns,region,origin):[]};
+}
+
+const TILE=256;
+/** part {position, index}: the index reordered, triangles wholly inside one cell (size m, edges included) together; part.cells =
+ *  [cx, cz, start, count, ...] in index units after the first part.mixed indices, which span cells and are always drawn. */
+export function byCell(part,size) {
+  if (!part?.index?.length) return part;
+  const {position:P,index:I}=part,n=I.length/3,key=new Float64Array(n),order=new Uint32Array(n),e=.01;
+  for (let t=0;t<n;t++) {
+    let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+    for (let k=0;k<3;k++) {const v=I[t*3+k],x=P[v*3],z=P[v*3+2];if (x<x0) x0=x;if (x>x1) x1=x;if (z<z0) z0=z;if (z>z1) z1=z;}
+    const cx=Math.floor((x0+x1)/2/size),cz=Math.floor((z0+z1)/2/size);
+    const whole=x0>=cx*size-e && x1<=(cx+1)*size+e && z0>=cz*size-e && z1<=(cz+1)*size+e;
+    // Mixed first (-Infinity), then by cell.
+    key[t]=whole?(cz+5e5)*1e6+(cx+5e5):-Infinity;order[t]=t;
+  }
+  order.sort((a,b)=>key[a]-key[b] || a-b);
+  const out=new (I.constructor)(I.length),cells=[];
+  let mixed=0,last=null;
+  order.forEach((t,j)=>{
+    out.set(I.subarray(t*3,t*3+3),j*3);
+    const k=key[t];
+    if (k===-Infinity) {mixed+=3;return;}
+    if (k!==last) {last=k;cells.push(Math.round(k%1e6)-5e5,Math.floor(k/1e6)-5e5,j*3,0);}
+    cells[cells.length-1]+=3;
+  });
+  return {...part,index:out,mixed,cells:new Int32Array(cells)};
 }
 
 export function packCover({a,b,condition,lie=null,size},age=null,open=null,shore=null) {
