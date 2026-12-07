@@ -264,7 +264,9 @@ export class Horizon {
     g.setIndex([0,1,2]);g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),0);
     const group=new THREE.Group();
     group.name='far looks';group.visible=false;
-    for (const level of [0,1]) for (const m of [...Object.values(this.shared[level]),this.terrain(level,this.none,[0,0,1,1])]) {
+    // The terrain's cover is an array texture, as a patch's is (a 2D one here would be bound to two targets).
+    const cover=coverTexture(new Uint8Array(8),1);
+    for (const level of [0,1]) for (const m of [...Object.values(this.shared[level]),this.terrain(level,cover,[0,0,1,1])]) {
       const mesh=new THREE.Mesh(g,m);
       Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false});
       group.add(mesh);
