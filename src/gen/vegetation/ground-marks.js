@@ -28,13 +28,14 @@ export function markGround(tile,{trees,beds=[],rings=[]},site) {
   const cover=tile.cover;
   if (!cover?.data) return;
   const {size,bounds:[w,n,e]}=cover,cell=(e-w)/size,plane=size*size*4;
-  const data=new Uint8Array(plane*4);
-  data.set(cover.data.subarray(0,plane*3));
+  const data=cover.hasRock?cover.data:new Uint8Array(plane*4);
+  if (!cover.hasRock) data.set(cover.data.subarray(0,plane*3));
   edges(tile,data.subarray(plane*2,plane*3),{size,w,n,cell},site);
   paintBeds(beds,data.subarray(plane*3),{size,w,n,cell});
   paintRings(trees,rings,data.subarray(plane*3),{size,w,n,cell});
   verge(tile,data,plane,{size,w,n,cell},site);
   cover.data=data;
+  cover.hasMarks=true;
 }
 
 function edges(tile,layer,{size,w,n,cell},site) {
@@ -125,7 +126,7 @@ function verge(tile,data,plane,{size,w,n,cell},site) {
         const x=w+(k+.5)*cell,z=n+(r+.5)*cell,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/l)),d=Math.hypot(x-ax-dx*t,z-az-dz*t)-edge.half;
         if (d>1.5 || d<-.6) continue;
         const o=(r*size+k)*4,amount=Math.round(170*(1-Math.max(0,d)/1.5)*(.55+.45*hash01(x,z,97)));
-        if (data[plane*2+o+2]<128) continue;
+        if (data[plane*2+o+2]<128 || data[plane*4+o+3]>127) continue;
         data[plane+o+1]=Math.max(data[plane+o+1],amount);
         data[o]=Math.round(data[o]*(1-amount/255));
       }

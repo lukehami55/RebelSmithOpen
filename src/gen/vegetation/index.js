@@ -8,6 +8,7 @@ import {tintOf} from './finishes.js';
 import {decksBy,fitToDecks} from './headroom.js';
 import {markGround,ringOf} from './ground-marks.js';
 import {CONIFERS,FORM_SIZE,PALMS,SPECIES} from './species.js';
+import {CLASS as GROUND} from '../ground/cover.js';
 
 export {farTrees} from './far-trees.js';
 export {FORM_SIZE,SPECIES};
@@ -18,7 +19,9 @@ const PIECE_TINT={boxwood:[.9,.96,.84],hedge:[.9,.96,.84]};
 
 /** observations -> recipe: plain data, {trees:[piece], planting:[piece], beds:[outline], cover} */
 export function planVegetation(tile,observations) {
-  const trees=planTrees(tile,observations),beds=[],planting=planPlanting(tile,observations,trees,beds);
+  const onRock=({x,z})=>tile.coverAt?.(x,z)===GROUND.bedrock;
+  const trees=planTrees(tile,observations).filter(t=>/^(mapped|lidar)$/.test(t.source) || !onRock(t));
+  const beds=[],planting=planPlanting(tile,observations,trees,beds).filter(p=>p.piece==='rock' || !onRock(p));
   // The ground kit already knows the cover where it has run.
   return {trees,planting,beds,cover:tile.cover?null:planCover(tile,observations)};
 }

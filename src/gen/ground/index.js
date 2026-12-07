@@ -223,7 +223,7 @@ export function* groundSteps(tile) {
     const x=coverBounds[0]+k+.5,z=coverBounds[1]+r+.5;
     bare[r*COVER_SIZE+k]=code(x,z) || built(x,z)?0:255;
   }
-  const cover={...packCover(weightMaps(read,coverBounds,COVER_SIZE),age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
+  const cover={...packCover(weightMaps(read,coverBounds,COVER_SIZE),age,bare,shoreCode(water,coverBounds,COVER_SIZE),true),bounds:coverBounds};
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders];
   return {cover,meshes,instances:[...cars.instances,...track.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...cars.colliders],

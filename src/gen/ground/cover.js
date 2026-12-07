@@ -7,8 +7,9 @@ import {canopyOf} from '../vegetation/read.js';
 import {evidenceOf} from '../../world/feature-evidence.js';
 import {groundToneOf} from '../../world/evidence-ground.js';
 import {metres,pixelReader} from './pixels.js';
+import {formationFinish,rockLattice,ROCK_COLOURS,ROCK_FINISH_MASK,ROCK_SHARP_EDGE} from './bedrock.js';
 
-export const COVER=['lawn','dry','rough','forest','soil','gravel','sand','crop','mulch','marsh'];
+export const COVER=['lawn','dry','rough','forest','soil','gravel','sand','crop','mulch','marsh','bedrock'];
 export const CLASS=Object.fromEntries(COVER.map((name,i)=>[name,i+1]));
 const UNKNOWN=0,SHADE=254,CANOPY=255;
 
@@ -23,12 +24,27 @@ export function lushness(turf,arid) {
  * tile: needs imagery, vectors, region. taken(x,z): true on pavement, water and buildings.
  * Returns {grid (Uint8 class per metre), condition (Uint8 0 parched .. 255 lush)} over bounds + pad.
  */
-export function readCover(tile,bounds,step,{taken,isRoad}) {
+export function readCover(tile,bounds,step,{taken,isRoad=()=>false}) {
   const {imagery,vectors,region}=tile;
   const grid=createGrid(bounds,step,Uint8Array),{cols,rows,data}=grid,[w,n]=bounds;
   const condition=new Uint8Array(cols*rows).fill(region.arid?90:150),lie=new Uint8Array(cols*rows).fill(255);
   const base=region.arid?CLASS.gravel:CLASS.lawn;
-  if (!imagery) {data.fill(base);mapped(tile,grid,base,condition,lie);return {grid,condition,lie};}
+  const rock=tile.rawHeight || vectors.rocks?.length?new Uint8Array(data.length):null;
+  if (rock) for (const p of vectors.rocks ?? []) {
+    if (overlaps(p.box,bounds)) fillPolygon({...grid,data:rock},[p.outer,...p.holes],(formationFinish(tile,p)+1)|ROCK_SHARP_EDGE);
+  }
+  if (!imagery) {
+    data.fill(base);mapped(tile,grid,base,condition,lie);
+    if (rock) for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
+      const i=r*cols+k;
+      if (!rock[i]) continue;
+      const x=w+(k+.5)*step,z=n+(r+.5)*step;
+      if (taken(x,z) || isRoad(x,z) || [CLASS.sand,CLASS.marsh,CLASS.crop].includes(data[i])) {rock[i]=0;continue;}
+      data[i]=CLASS.bedrock;
+    }
+    return {grid,condition,lie,rock};
+  }
+  const rockAt=rock && tile.rawHeight?rockLattice(tile,bounds):null;
   // Figures drift with position (world/evidence-ground.js): one lawn is never two colours across a tile edge.
   const near=step<=1.01,ground=near?groundToneOf(imagery):tile.groundTone ?? null,wide=evidenceOf(tile).tone,cal={...FAR},mean={};
   const blank=()=>new Float32Array(cols*rows),paved=blank(),span=blank(),bright=blank(),cast=blank(),usual=blank(),lush=blank();
@@ -73,8 +89,13 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
   const finishes=plantedFields(tile,fields);
   for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
     const i=r*cols+k,x=w+(k+.5)*step,z=n+(r+.5)*step;
+    const mappedRock=rock?.[i] ?? 0;
+    if (rock) rock[i]=0;
     if (taken(x,z)) {data[i]=UNKNOWN;continue;}
     const v=veg[i],l=lum[i],glow=bright[i];
+    if (mappedRock && !isRoad(x,z) && !beach.data[i] && !fields.data[i] && !marsh.data[i]) {
+      data[i]=CLASS.bedrock;rock[i]=mappedRock;continue;
+    }
     if (Number.isNaN(v) && fields.data[i]<2) {data[i]=base;condition[i]=lush[i]*255;continue;}
     // Watered turf is leafier in infrared and greener than the ground round it; straw is neither. Only so much either way.
     const apart=Math.max(-.24,Math.min(region.arid?.5:.2,(fresh[i]-usual[i])*(region.arid?4.5:2.4)+(v-.8)*.22));
@@ -89,6 +110,10 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
       // The rim of a crown and the shade it throws tell nothing of the turf.
       if (q>=0 && (canopy.seg.score[q]>.36 || rim(canopy,x,z))) {data[i]=SHADE;continue;}
     } else if (v>.5 && l<glow*.74 && (texture[i]>.1 || l<glow*.6)) {data[i]=CANOPY;continue;}
+    if (rockAt && paved[i]+v*span[i]<.24 && fresh[i]<.09 && !woods.data[i] && !homes.data[i] && !fields.data[i] && !isRoad(x,z)) {
+      const finish=rockAt(x,z);
+      if (finish) {data[i]=CLASS.bedrock;rock[i]=finish;continue;}
+    }
     if (l<glow*.45) {data[i]=SHADE;continue;}
     if (fields.data[i]) {data[i]=v>.3?CLASS.crop:CLASS.soil;continue;}
     // In dry country only watered ground is lawn; a greyish green yard is stone with brush.
@@ -108,7 +133,7 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
   settle(grid,condition,lush);
   inherit(grid,woods,base);
   majority(grid);
-  return {grid,condition,lie};
+  return {grid,condition,lie,rock};
 }
 
 const RIMX=[1.6,-1.6,0,0,1.1,-1.1,1.1,-1.1],RIMZ=[0,0,1.6,-1.6,1.1,1.1,-1.1,-1.1];
@@ -217,7 +242,7 @@ function inherit(grid,woods,base) {
   let from=0,to=0;
   for (let i=0;i<size;i++) if (data[i]!==UNKNOWN && data[i]<SHADE) queue[to++]=i;
   const reachTo=(j,i)=>{
-    if (j<0 || j>=size || data[j]<SHADE) return;
+    if (j<0 || j>=size || data[j]<SHADE || data[i]===CLASS.bedrock) return;
     data[j]=data[j]===CANOPY && (woods.data[j] && depth[j]>2 || depth[j]>3.6)?CLASS.forest:data[i];
     queue[to++]=j;
   };
@@ -241,12 +266,12 @@ function majority(grid) {
     for (let r=0;r<rows;r++) for (let k=1,i=r*cols+1;k<cols;k++,i++) run[i]=src[i]===src[i-1]?Math.min(4,run[i-1]+1):0;
     for (let r=2;r<rows-2;r++) for (let k=2;k<cols-2;k++) {
       const i=r*cols+k,e=i+2;
-      if (!src[i]) continue;
+      if (!src[i] || src[i]===CLASS.bedrock) continue;
       if (run[e]>3 && run[e-cols]>3 && run[e+cols]>3 && run[e-2*cols]>3 && run[e+2*cols]>3 && src[e-cols]===src[i] && src[e+cols]===src[i] && src[e-2*cols]===src[i] && src[e+2*cols]===src[i]) continue;
       votes.fill(0);
       let best=src[i];
       for (let j=-2;j<=2;j++) for (let q=-2,o=i+j*cols-2;q<=2;q++,o++) {const v=src[o];if (v) votes[v]++;}
-      for (let v=1;v<16;v++) if (votes[v]>votes[best]) best=v;
+      for (let v=1;v<16;v++) if (v!==CLASS.bedrock && votes[v]>votes[best]) best=v;
       grid.data[i]=best;
     }
   }
@@ -254,14 +279,15 @@ function majority(grid) {
 
 // Two RGBA weight maps plus condition, softened by a small blur so kits blend.
 // A: lawn, dry, rough, forest.  B: soil, gravel, sand, crop.  Mulch and marsh fold into soil/forest+rough.
-export function weightMaps({grid,condition,lie},bounds,size) {
+export function weightMaps({grid,condition,lie,rock},bounds,size) {
   const {bounds:[w,n],step,cols,rows,data}=grid,a=new Uint8Array(size*size*4),b=new Uint8Array(size*size*4),v=new Uint8Array(size*size),turn=new Uint8Array(size*size).fill(255);
   const cell=(bounds[2]-bounds[0])/size,channels=new Float32Array(8),R=2;
   const weight=[1,4,6,4,1];
+  const stone=rock?.some(Boolean)?new Uint8Array(a.length):null;
   for (let r=0;r<size;r++) for (let k=0;k<size;k++) {
     const x=bounds[0]+(k+.5)*cell,z=bounds[1]+(r+.5)*cell,ci=Math.floor((x-w)/step),cj=Math.floor((z-n)/step);
     channels.fill(0);
-    let total=0,wet=0,wt=0;
+    let total=0,wet=0,wt=0,red=0,green=0,blue=0,stoneWeight=0,sharpWeight=0;
     for (let j=-R;j<=R;j++) for (let i=-R;i<=R;i++) {
       const q=ci+i,p=cj+j;
       if (q<0 || p<0 || q>=cols || p>=rows) continue;
@@ -270,14 +296,33 @@ export function weightMaps({grid,condition,lie},bounds,size) {
       if (!cls) continue;
       total+=g;
       if (cls<=8) channels[cls-1]+=g;
-      else if (cls===CLASS.mulch) channels[4]+=g;
+      else if (cls===CLASS.bedrock) {
+        const code=rock[p*cols+q],colour=ROCK_COLOURS[(code&ROCK_FINISH_MASK)-1];
+        red+=colour[0]*g;green+=colour[1]*g;blue+=colour[2]*g;stoneWeight+=g;
+        if (code&ROCK_SHARP_EDGE) sharpWeight+=g;
+      } else if (cls===CLASS.mulch) channels[4]+=g;
       else {channels[2]+=g*.7;channels[4]+=g*.3;}
     }
     const o=(r*size+k)*4;
-    if (!total) {a[o]=255;total=0;}
-    for (let t=0;t<4;t++) {if (total) {a[o+t]=Math.round(channels[t]/total*255);b[o+t]=Math.round(channels[t+4]/total*255);}}
+    let exposed=stoneWeight?stoneWeight/total:0,landScale=total?255/total:0;
+    const landWeight=total-stoneWeight;
+    if (sharpWeight && landWeight) {
+      // A supported rock face beside a clear surface gets a narrow fringe.
+      // Uncertain rock and mixtures of vegetation and loose ground blend wider.
+      const loose=channels[4]+channels[5]+channels[6],dominant=Math.max(loose,landWeight-loose)/landWeight;
+      const sharp=ramp(sharpWeight/stoneWeight,.45,.8)*ramp(dominant,.62,.9);
+      exposed+=sharp*(ramp(exposed,.25,.75)-exposed);
+      landScale=(1-exposed)*255/landWeight;
+    }
+    if (!total) a[o]=255;
+    for (let t=0;t<4;t++) if (total) {a[o+t]=Math.round(channels[t]*landScale);b[o+t]=Math.round(channels[t+4]*landScale);}
     v[r*size+k]=wt?Math.round(wet/wt):150;
     if (lie && ci>=0 && cj>=0 && ci<cols && cj<rows) turn[r*size+k]=lie[cj*cols+ci];
+    if (stoneWeight) {
+      const scale=exposed*255/stoneWeight;
+      stone[o]=Math.round(red*scale);stone[o+1]=Math.round(green*scale);
+      stone[o+2]=Math.round(blue*scale);stone[o+3]=Math.round(exposed*255);
+    }
   }
-  return {a,b,condition:v,lie:turn,size};
+  return {a,b,condition:v,lie:turn,stone,size};
 }

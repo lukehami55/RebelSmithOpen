@@ -263,7 +263,7 @@ export class World {
     this.failed.delete(data.key);
     if (this.focus) (this.arrivals ??=[]).push(Math.round(gapTo(this.focus[0],this.focus[1],data.tx,data.tz)));
     if (!this.region) {this.region=data.region;this.ground.setRegion(data.region.biome);}
-    const source={key:data.key,bounds:data.cover.bounds,cover:coverTexture(data.cover.data,data.cover.size)},group=new THREE.Group();
+    const source={key:data.key,bounds:data.cover.bounds,cover:coverTexture(data.cover.data,data.cover.size),hasMarks:data.cover.hasMarks,rockLayer:data.cover.rockLayer},group=new THREE.Group();
     group.matrixAutoUpdate=false;
     group.visible=false;
     for (const packet of data.meshes) {

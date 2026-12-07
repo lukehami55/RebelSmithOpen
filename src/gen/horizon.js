@@ -27,6 +27,7 @@ import {readBody} from './water/bodies.js';
 import {FINISHES,colourClass,courtFinish} from './recreation/palette.js';
 import {createEvidence} from '../world/feature-evidence.js';
 import {createGroundTone} from '../world/evidence-ground.js';
+import {rockTag} from './ground/bedrock.js';
 
 export const PATCH=[1024,4096];
 const ZOOM=[16,14],STEP=[4,16],CELLS=[72,64],COVER=[256,256];
@@ -75,13 +76,20 @@ async function spansOver(vectors,bounds,origin,signal) {
 async function far(source,geo,bounds,origin,context) {
   const [base]=await Promise.allSettled([source.map.theme('base',geo,context)]);
   if (base.status!=='fulfilled' && !context.allow) throw base.reason;
-  const empty={water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
+  const empty={water:[],woods:[],rocks:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
   if (base.status!=='fulfilled') return empty;
   for (const tile of base.value.tiles) for (const [list,target] of [[tile.water,'water'],[tile.land,'woods']]) for (const f of list ?? []) {
     if (f.type!==3 || target==='woods' && !/^(wood|forest)$/.test(f.tags.class)) continue;
     for (const p of f.geom) {
       const outer=p.outer.map(([a,b])=>toWorld(a,b,origin)),box=extent(outer);
       if (overlaps(box,bounds)) empty[target].push({outer,holes:p.holes.map(h=>h.map(([a,b])=>toWorld(a,b,origin))),box,kind:target});
+    }
+  }
+  for (const tile of base.value.tiles) for (const f of [...(tile.land ?? []),...(tile.land_cover ?? [])]) {
+    if (f.type!==3 || !rockTag(f.tags.class,f.tags.subtype,f.raw?.natural)) continue;
+    for (const p of f.geom) {
+      const outer=p.outer.map(([a,b])=>toWorld(a,b,origin)),box=extent(outer);
+      if (overlaps(box,bounds)) empty.rocks.push({outer,holes:p.holes.map(h=>h.map(([a,b])=>toWorld(a,b,origin))),box});
     }
   }
   return empty;
@@ -96,7 +104,7 @@ const sampler=(image,size,bounds)=>{
     return out;
   };
   const t=[0,0,0];
-  return {color:(x,z,out=[0,0,0])=>at(image,x,z,out),ndvi:(x,z)=>{const c=at(cir,x,z,t);return (c[0]-c[1])/(c[0]+c[1]+1);},nir:()=>null};
+  return {inferredInfrared:true,color:(x,z,out=[0,0,0])=>at(image,x,z,out),ndvi:(x,z)=>{const c=at(cir,x,z,t);return (c[0]-c[1])/(c[0]+c[1]+1);},nir:()=>null};
 };
 
 // The coarse mosaic read as a photograph without infrared.
@@ -121,9 +129,12 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   for (const p of v.water) fillPolygon(taken,[p.outer,...p.holes],1);
   const at=grid=>(x,z)=>{const i=Math.floor((x-w)/grid.step),j=Math.floor((z-nz)/grid.step);return i<0 || j<0 || i>=grid.cols || j>=grid.rows?0:grid.data[j*grid.cols+i];};
   for (const r of v.roads) if (HALF[r.cls]) fillPolygon(road,corridor(r.points,HALF[r.cls]).map(fromRing),1);
-  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={imagery:sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence};
+  const built=createGrid(bounds,STEP[level],Uint8Array);
+  for (const p of [...v.parking,...v.nearBuildings]) fillPolygon(built,[p.outer,...(p.holes ?? [])],1);
+  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={imagery:sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,rawHeight:heightAt};
   if (evidence) tile.groundTone=createGroundTone(mosaic(evidence.coarseColor),{stride:8});
-  const cover=readCover(tile,bounds,STEP[level],{taken:at(taken),isRoad:at(road)});
+  const onBuilt=at(built),onRoad=at(road);
+  const cover=readCover(tile,bounds,STEP[level],{taken:at(taken),isRoad:(x,z)=>onRoad(x,z) || onBuilt(x,z)});
   const wet=farWater(v.water,bounds,heightAt,{lon:region.lon,step:STEP[level],tone:bodyTone(evidence,held.around?.water ?? v.water)});
   // What lies under a sheet of water is never lawn.
   cover.grid.data.forEach((c,i)=>{if (!c && taken.data[i]) cover.grid.data[i]=CLASS.forest;});
@@ -134,7 +145,8 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
     for (const b of v.nearBuildings) {const [x0,z0,x1,z1]=b.box;fillPolygon(homes,[[[x0-28,z0-28],[x1+28,z0-28],[x1+28,z1+28],[x0-28,z1+28]]],1);}
     for (const p of v.farmland) fillPolygon(homes,[p.outer,...p.holes],1);
   }
-  const crowns=level===0?canopyPoints(tile,bounds,at(taken),at(road),heightAt,at(wooded),at(homes)):null;
+  const onCover=at(cover.grid),onWater=at(taken);
+  const crowns=level===0?canopyPoints(tile,bounds,(x,z)=>onWater(x,z) || onCover(x,z)===CLASS.bedrock,onRoad,heightAt,at(wooded),at(homes)):null;
   // Forest reads as massing in the far ring.
   const relief=level===1?(x,z)=>{const i=Math.floor((x-w)/STEP[1]),j=Math.floor((z-nz)/STEP[1]),q=cover.grid.data[j*cover.grid.cols+i];return q===CLASS.forest && !taken.data[j*cover.grid.cols+i]?9:0;}:()=>0;
   const lots=createGrid(bounds,STEP[level],Uint8Array);
@@ -146,11 +158,12 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
     water:wet.sheet,blocks:blocks(v.buildings,heightAt),trees:crowns?farTrees(crowns,region):[]};
 }
 
-export function packCover({a,b,condition,lie=null,size},age=null,open=null,shore=null) {
-  const out=new Uint8Array(size*size*4*3);
+export function packCover({a,b,condition,lie=null,stone=null,size},age=null,open=null,shore=null,reserveMarks=false) {
+  const rockLayer=stone?(reserveMarks?4:3):0,plane=size*size*4,out=new Uint8Array(plane*(stone?rockLayer+1:3));
   out.set(a,0);out.set(b,size*size*4);
   for (let i=0;i<size*size;i++) {const o=size*size*8+i*4;out[o]=condition[i];out[o+1]=lie && b[i*4+3]>100?lie[i]:age?age[i]:120;out[o+2]=open?open[i]:255;out[o+3]=shore?shore[i]:255;}
-  return {data:out,size};
+  if (stone) out.set(stone,plane*rockLayer);
+  return {data:out,size,hasRock:Boolean(stone),rockLayer};
 }
 
 function terrain(level,bounds,heightAt,relief,sink) {

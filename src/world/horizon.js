@@ -99,9 +99,9 @@ export class Horizon {
     material.customProgramCacheKey=()=>`far:water:${level}`;
     return material;
   }
-  terrain(level,texture,[w,n,e,s]) {
+  terrain(level,texture,[w,n,e,s],rockLayer) {
     const material=new THREE.MeshLambertMaterial();
-    const own={...this.ground.uniforms,cover:{value:texture},coverBox:{value:new THREE.Vector4(w,n,1/(e-w),1/(s-n))}};
+    const own={...this.ground.uniforms,cover:{value:texture},coverRock:{value:rockLayer},coverBox:{value:new THREE.Vector4(w,n,1/(e-w),1/(s-n))}};
     material.onBeforeCompile=p=>{Object.assign(p.uniforms,own);groundProgram(p,'ground');this.hide(p,level);};
     material.customProgramCacheKey=()=>`far:ground:${level}`;
     return material;
@@ -206,7 +206,7 @@ export class Horizon {
       return mesh;
     };
     const texture=shedTexture(coverTexture(cover.data,cover.size));
-    const own=this.terrain(level,texture,bounds);
+    const own=this.terrain(level,texture,bounds,cover.rockLayer);
     const ground=add(terrain,own);
     if (ground) ground.renderOrder=4+level;
     add(ribbons,shared.ribbon,{shade:[ribbons.shade,3]});

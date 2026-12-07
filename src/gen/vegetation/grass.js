@@ -52,8 +52,8 @@ float grassTall=0.,grassThick=1.;
 if (grassKind==1) grassTall=mix(.038,.078,grassRand)*mix(.78,1.2,grassClump);
 else if (grassKind==2) {grassTall=mix(.16,.52,grassRand*grassRand)*mix(.6,1.2,grassPatchy);grassThick=1.5;}
 else if (grassKind==3) {grassTall=grassPatchy>.45?mix(.1,.3,grassRand):0.;grassThick=1.5;}
-else if (grassKind==4) {grassTall=grassPatchy>.9 && grassRand>.35?mix(.12,.32,grassRand):0.;grassThick=1.3;}
-else if (grassKind==6) {grassTall=grassRand>.18?mix(.03,.075,grassRand)*mix(.7,1.2,grassClump):0.;grassThick=.72;}
+else if (grassKind==4) {grassTall=grassRand>1.-.23*smoothstep(.2,.86,grassClump)?mix(.075,.23,grassSeed):0.;grassThick=1.05;}
+else if (grassKind==6) {grassTall=grassRand>mix(.77,.13,grassClump)?mix(.045,.18,grassSeed)*mix(.68,1.23,grassClump):0.;grassThick=.88;}
 else if (grassKind==5) {grassTall=mix(.12,.3,grassRand);grassThick=1.5;}
 else if (grassKind==7) {grassTall=mix(.1,.26,grassRand)*mix(.75,1.15,grassPatchy);grassThick=1.25;}
 else if (grassKind==8) grassTall=mix(.06,.12,grassRand);
@@ -73,8 +73,8 @@ vec3 grassBase=grassTint(grassXZ)*(.8+.5*grassHash(grassXZ*3.1));
 float grassDrift=.5+.5*sin(grassXZ.x*.37+sin(grassXZ.y*.29)*1.7)*sin(grassXZ.y*.41+sin(grassXZ.x*.23)*1.9);
 grassBase*=mix(vec3(.93,1.01,.98),vec3(1.07,1.01,.92),grassDrift);
 grassBase=mix(grassBase,grassBase*vec3(1.22,1.1,.82),step(.9,grassSeed));
-if (grassKind==4) grassBase=mix(grassBase,vec3(.34,.29,.15),.6);
-if (grassKind==6) grassBase=mix(grassBase*vec3(.78,.94,.68),grassBase*vec3(1.06,1.02,.9),step(mix(.62,.2,grassClump),grassRand));
+if (grassKind==4) grassBase=mix(grassBase,vec3(.31,.247,.124),.48);
+if (grassKind==6) grassBase*=mix(vec3(.85,.79,.61),vec3(1.18,1.06,.83),grassSeed);
 if (grassKind==3) grassBase=mix(grassBase,vec3(.07,.12,.03),.6);
 vGrass=grassBase;
 vTip=mix(t,.62,smoothstep(uReach.y*.3,uReach.y*.9,grassFar));

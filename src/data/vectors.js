@@ -10,6 +10,7 @@ import {loadSegments,readWays} from './roads.js';
 import {ashore} from './piers.js';
 import {openPitches,recreationTags} from './recreation-data.js';
 import {readSites} from './sites.js';
+import {rockTag} from '../gen/ground/bedrock.js';
 
 const parse=value=>{
   if (!value) return {};
@@ -90,7 +91,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   const segments=fetched[1].status==='fulfilled'?fetched[1].value.segments:new Map();
   const read=polygonReader(origin,padded),grow=d=>padded.map((v,i)=>i<2?v-d:v+d),readSite=polygonReader(origin,grow(SITE_REACH)),readGolf=polygonReader(origin,grow(GOLF_REACH));
   const out={...readWays(segments,origin,padded),paved:[],airways:[],works:[],water:[],streams:[],woods:[],land:[],zones:[],parking:[],pitches:[],pools:[],
-    playgrounds:[],grounds:[],parkingFar:[],barriers:[],farmland:[],wetland:[],sand:[],golf:[],crossings:[],stops:[],signals:[],treeRows:[],bridges:[],errors};
+    playgrounds:[],grounds:[],parkingFar:[],barriers:[],farmland:[],wetland:[],sand:[],rocks:[],golf:[],crossings:[],stops:[],signals:[],treeRows:[],bridges:[],errors};
   for (const tile of layers[2]) {
     for (const f of tile.water ?? []) {
       if (f.type===3) {
@@ -101,7 +102,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
         if (overlaps(box,padded)) out.streams.push({kind:f.tags.class,points,box});
       }
     }
-    for (const f of [...(tile.land ?? []),...(tile.land_use ?? [])]) {
+    for (const f of [...(tile.land ?? []),...(tile.land_use ?? []),...(tile.land_cover ?? [])]) {
       const tags=(f.raw ?? parse(f.tags.source_tags)),cls=f.tags.class ?? '';
       if (f.type===2 && cls==='tree_row') {
         for (const line of f.geom) out.treeRows.push(line.map(([lat,lon])=>toWorld(lat,lon,origin)));
@@ -109,7 +110,8 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
       }
       if (f.type!==3) continue;
       const crop=cropTag(f.tags,tags);
-      if (/^(wood|forest)$/.test(cls)) read(out.woods,f,cls,{leafType:tags.leaf_type});
+      if (rockTag(tags.natural,cls,f.tags.subtype)) read(out.rocks,f,'rock');
+      else if (/^(wood|forest)$/.test(cls)) read(out.woods,f,cls,{leafType:tags.leaf_type});
       else if (cls==='wetland') read(out.wetland,f,tags.wetland ?? 'wetland');
       else if (/^(beach|sand|dune)$/.test(cls)) read(out.sand,f,cls);
       else if (/parking/.test(cls) && tags.parking!=='underground' && tags.parking!=='multi-storey') {read(out.parking,f,'parking',{surface:tags.surface});readSite(out.parkingFar,f,'parking');}
@@ -138,6 +140,9 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
         if (point[0]>=padded[0] && point[0]<=padded[2] && point[1]>=padded[1] && point[1]<=padded[3]) out[list].push({point,kind:f.tags.class,tags});
       }
     }
+  }
+  for (const tile of layers[3]) for (const f of [...(tile.landuse ?? []),...(tile.landcover ?? [])]) {
+    if (f.type===3 && rockTag(f.tags.class,f.tags.subclass,f.raw?.natural)) read(out.rocks,f,'rock');
   }
   out.pitches.push(...openPitches(layers[3],out.pitches,grow(SITE_REACH),origin));
   // Centres and sizes over a wider reach decide how built-up a street is.

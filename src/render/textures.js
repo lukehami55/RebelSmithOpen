@@ -50,7 +50,7 @@ export function shedTexture(texture) {
   texture.onUpdate=()=>{texture.image.data=null;texture.onUpdate=null;};
   return texture;
 }
-/** Cover of one tile (four layers) or distant patch (three): see gen/ground/cover.js and gen/vegetation/ground-marks.js. */
+/** Cover weights, condition, optional vegetation marks and optional bedrock finish. */
 export function coverTexture(data,size) {
   return arrayTexture(data,size,Math.round(data.length/(size*size*4)),{wrap:THREE.ClampToEdgeWrapping,anisotropy:2});
 }

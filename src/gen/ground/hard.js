@@ -9,6 +9,7 @@ import {boxSum,readHard} from './hard-read.js';
 import {believable} from './hard-shape.js';
 import {MAKES,makeScores,paveScore} from './hard-model.js';
 import {mappedPavement} from './airfield.js';
+import {rockLattice} from './bedrock.js';
 
 const SURE=.62,SOME=.42,NARROW=2.1,LEAST=70,AREA=8,MAKE_REACH=11,GAP=9,HOLE=48,SLIVER=5.2,LATTICE=2;
 export const HARD=['asphalt','concrete','gravel','dirt'];
@@ -30,7 +31,8 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[]}) {
   if (tile.keepEvidence) tile.hardEvidence={read,grid,reach};
   // Never paved, whatever its colour.
   const never=createGrid(tile.padded,LATTICE,Uint8Array),{vectors:v}=tile;
-  for (const list of [v.sand,v.wetland,v.golf,v.pitches,v.playgrounds]) for (const p of list ?? []) if (p.outer && overlaps(p.box,tile.padded)) fillPolygon(never,[p.outer,...(p.holes ?? [])],1);
+  for (const list of [v.sand,v.rocks,v.wetland,v.golf,v.pitches,v.playgrounds]) for (const p of list ?? []) if (p.outer && overlaps(p.box,tile.padded)) fillPolygon(never,[p.outer,...(p.holes ?? [])],1);
+  const rockAt=tile.rawHeight?rockLattice(tile,tile.padded):null;
   // Judged every other metre.
   const C=cols/LATTICE|0,R=rows/LATTICE|0,size=C*R,score=new Float32Array(size),seen=new Float32Array(size),green=new Uint8Array(size),f=new Float32Array(32),makes=MAKES.map(()=>new Float32Array(size));
   for (let r=0;r<R;r++) for (let c=0;c<C;c++) {
@@ -39,6 +41,7 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[]}) {
     if (grid.data[i] || never.data[o] || !read.known(i)) continue;
     // Most open ground is plainly green.
     if (read.veg(i)>.62) {seen[o]=green[o]=1;continue;}
+    if (rockAt?.(w+(c+.5)*LATTICE,n+(r+.5)*LATTICE)) {never.data[o]=1;continue;}
     read.at(i,f);
     score[o]=paveScore(f);seen[o]=1;
     if (f[0]>.4) green[o]=1;

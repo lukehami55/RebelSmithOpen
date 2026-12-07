@@ -82,7 +82,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null}
   const lamps=createLamps({scene,instancer,world,renderer});
   const grass=createGrass({quality:settings.quality,world:{
     heightAt:(x,z)=>world.groundAt(x,z)?.y ?? 0,
-    tintAt:(x,z)=>{const c=world.coverAt(x,z);return c?[...c.tint,c.class]:[.1,.14,.05,0];},
+    tintAt:(x,z)=>{const c=world.coverAt(x,z);return c?[...c.tint,c.grassClass ?? c.class]:[.1,.14,.05,0];},
     clearanceAt:(x,z)=>world.groundAt(x,z)?.surface==='ground'?1:0,
   }});
   scene.add(grass.object);

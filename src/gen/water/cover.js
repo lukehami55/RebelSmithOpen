@@ -21,6 +21,7 @@ export function shoreCover(read,plan) {
     const wx=(noise(x,z,7)-.5)*10,wz=(noise(x+91,z-37,7)-.5)*10,name=SHORE[plan.shore.at(x+wx,z+wz) || plan.shore.at(x,z)],edge=EDGE[name],o=r*cols+c;
     // The bed takes the finish of its shore, so the shallows read as sand, mud or stone.
     if (d<0) {data[o]=name==='beach'?CLASS.sand:name==='marsh' || name==='mud'?CLASS.soil:name==='bare'?CLASS[plan.shore.cover(x,z)]:CLASS.gravel;read.condition[o]=90;continue;}
+    if (data[o]===CLASS.bedrock) continue;
     if (!data[o]) continue;
     // Bare ground along a pale shore is of the shore's own make, not of the country's soil.
     if (data[o]===CLASS.soil && (name==='bare' || name==='beach')) data[o]=CLASS[name==='beach'?'sand':plan.shore.cover(x,z)];
