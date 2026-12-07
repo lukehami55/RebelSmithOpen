@@ -1,11 +1,12 @@
 // Tiles built in stages. A tile is first made without its close detail (building trim) and its lanes: what a tile needs to be seen
 // from beyond that detail's fade is all there, byte for byte as a whole tile has it. The worker that made it holds it, and makes the
 // rest (stage 3) when the eye comes near enough that the detail would start to dither in a few seconds later, or lanes are wanted.
-// What stage 3 adds was never drawn yet, so nothing in view changes. ?stages=0 makes tiles whole, as before.
+// What stage 3 adds was never drawn yet, so nothing in view changes.
 import {gapTo} from './scheduler.js';
 import {SOON} from './reveal.js';
 
-export const STAGED=new URLSearchParams(globalThis.location?.search ?? '').get('stages')!=='0';
+// Off by default: measured, stage 2 saved no worker time and stage 3 added 25-83 ms a tile (perfaudit A-report.md). ?stages=1 for the experiment.
+export const STAGED=new URLSearchParams(globalThis.location?.search ?? '').get('stages')==='1';
 // Building trim has dithered away by 330 m (gen/buildings/shell.js FADE.eave); traffic keeps cars within 610 m (game/traffic.js).
 const TRIM=330,LANES=640,LEAD=2.5,MARGIN=60,WAIT=4000;
 
