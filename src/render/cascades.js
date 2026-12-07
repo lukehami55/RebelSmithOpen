@@ -35,15 +35,15 @@ export function cascadesNow(out=[]) {
 /**
  * For an instanced mesh whose instances are sorted: draws only the first counts[k] into map k. sorting() -> {counts, at
  * (cascadesNow when they were sorted), room (metres a map may have moved since)} or null. A map that has moved further, as
- * when the player turns about, is given them all.
+ * when the player turns about, is given them all. inMap(k): instead of counts, all or none into map k (lists kept per map).
  */
-export function perCascade(mesh,sorting) {
+export function perCascade(mesh,sorting,inMap=null) {
   let whole=0;
   mesh.onBeforeShadow=(renderer,object,camera,shadowCamera)=>{
     whole=mesh.count;
     const k=held.list.findIndex(c=>c.light.shadow.camera===shadowCamera),s=k<0?null:sorting();
     if (!s?.counts || s.at[6]!==held.version || !(Math.hypot(held.list[k].x-s.at[k*2],held.list[k].y-s.at[k*2+1])<s.room)) return;
-    mesh.count=Math.min(whole,s.counts[k]);
+    mesh.count=inMap?(inMap(k)?whole:0):Math.min(whole,s.counts[k]);
   };
   mesh.onAfterShadow=()=>{mesh.count=whole;};
 }
