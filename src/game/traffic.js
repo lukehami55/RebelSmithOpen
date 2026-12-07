@@ -450,7 +450,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     const h=hour();
     if (people_.hourChanged(h)) {
       // Parked cars of the hour: who is home, who is at work. Their bodies come and go with them.
-      for (const f of fleet.hourly(h)) for (const c of world.colliders(f.x,f.z,1,true) ?? []) if (c.kind==='car' && c.ring && discOverlap(c,f.x,f.z,.1,hit) && !fleet.taken(f.x,f.z)) c.gone=f.hidden;
+      for (const f of fleet.hourly(h)) for (const c of world.colliders(f.x,f.z,1,'car') ?? []) if (c.kind==='car' && c.ring && discOverlap(c,f.x,f.z,.1,hit) && !fleet.taken(f.x,f.z)) c.gone=f.hidden;
     }
     if (!seeded && index.list.length) {seeded=true;indexCars(cars);people_.fill(cx,cz);}
     else {indexCars(cars);people_.tick(dt,cx,cz,frame);}

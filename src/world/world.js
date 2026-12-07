@@ -647,7 +647,9 @@ export class World {
   }
   /** Colliders whose boxes meet the square of half-side r about x,z. tight: look only in the cells that square covers (each
    *  collider is filed in every cell its box covers, so the same set is found, in another order); for callers to whom the
-   *  order is nothing, as many as a parking deck holds in the cells about. */
+   *  order is nothing, as many as a parking deck holds in the cells about. tight 'car': of a made tile only its cars, from the
+   *  grid's cars filed again in cells of 4 m (the same cars, where a deck stacks a hundred to a cell of the grid); where no
+   *  tile is made yet, everything, as without. */
   colliders(x,z,r,tight=false) {
     const out=[],x0=x-r,x1=x+r,z0=z-r,z1=z+r,mark=++marks;
     const take=list=>{
@@ -670,6 +672,11 @@ export class World {
       // What was put there since it was installed (rubble) may reach over the edge too.
       if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
       const grid=tile.grid ??=colliderGrid(tile.colliders,this.spill.get(key),tile.bounds),[w,n]=tile.bounds;
+      if (tight==='car') {
+        const cars=grid.cars ??=carGrid(grid,tile.bounds);
+        for (let j=fine(z0-n);j<=fine(z1-n);j++) for (let i=fine(x0-w);i<=fine(x1-w);i++) {const bin=cars.get(j*FINE_N+i);if (bin) take(bin);}
+        continue;
+      }
       const j0=tight?cell(z0-n):Math.max(0,Math.floor((z0-n)/16)-1),j1=tight?cell(z1-n):Math.min(15,Math.floor((z1-n)/16)+1),
         i0=tight?cell(x0-w):Math.max(0,Math.floor((x0-w)/16)-1),i1=tight?cell(x1-w):Math.min(15,Math.floor((x1-w)/16)+1);
       for (let j=j0;j<=j1;j++) for (let i=i0;i<=i1;i++) {const bin=grid[j*16+i];if (bin) take(bin);}
@@ -716,6 +723,18 @@ function weightOf({meshes,instances,index,cover}) {
 const boxOf=c=>c.type==='cylinder'?[c.x-c.r,c.z-c.r,c.x+c.r,c.z+c.r]:c.ring.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
 /** The cell of a collider grid at an offset into its tile, kept on the grid: where colliderGrid files a box's corner. */
 const cell=v=>Math.max(0,Math.min(15,Math.floor(v/16)));
+/** A grid's cars filed again by cells of FINE m (FINE_N a side), made from the grid's own bins: it is thrown away with them. */
+const FINE=4,FINE_N=64,fine=v=>Math.max(0,Math.min(FINE_N-1,Math.floor(v/FINE)));
+function carGrid(grid,[w,n]) {
+  const out=new Map(),seen=new Set();
+  for (const bin of grid) if (bin) for (const c of bin) {
+    if (c.kind!=='car' || seen.has(c)) continue;
+    seen.add(c);
+    const b=c.box;
+    for (let j=fine(b[1]-n);j<=fine(b[3]-n);j++) for (let i=fine(b[0]-w);i<=fine(b[2]-w);i++) {const k=j*FINE_N+i,list=out.get(k);if (list) list.push(c);else out.set(k,[c]);}
+  }
+  return out;
+}
 function colliderGrid(colliders,spill,[w,n]) {
   const grid=new Array(256).fill(null),clamp=cell;
   const put=c=>{

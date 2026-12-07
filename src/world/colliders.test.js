@@ -4,7 +4,8 @@ import {World} from './world.js';
 import {rng} from '../core/rng.js';
 
 // A world of a few tiles of colliders as they stand: small and large, some reaching over the tile's edge (and spilt into the
-// neighbour's grid), parked cars packed as on a deck. The tight lookup must find exactly what the usual one finds.
+// neighbour's grid), parked cars packed as on a deck. The tight lookup must find exactly what the usual one finds, and the
+// lookup of cars the same cars.
 const TILE=256;
 function worldOf(seed) {
   const R=rng(seed),w=Object.create(World.prototype);
@@ -35,17 +36,22 @@ function worldOf(seed) {
   return {w,R};
 }
 
-for (const seed of [1,2,3]) test(`the tight collider lookup finds what the usual one finds (seed ${seed})`,()=>{
+for (const seed of [1,2,3]) test(`the tight and the cars' collider lookups find what the usual one finds (seed ${seed})`,()=>{
   const {w,R}=worldOf(seed);
-  let found=0;
+  let found=0,carsFound=0;
   for (let q=0;q<4000;q++) {
     // Anywhere, on cell and tile edges, off the world, at the sizes callers ask.
     const edge=R()<.3,x=edge?Math.round(R()*32)*16+(R()-.5)*.2:-30+R()*(2*TILE+60),z=edge?Math.round(R()*32)*16+(R()-.5)*.2:-30+R()*(2*TILE+60);
     const r=[.1,.25,1,1,1.5,3,4.8,13][Math.floor(R()*8)];
-    const a=w.colliders(x,z,r),b=w.colliders(x,z,r,true);
+    const a=w.colliders(x,z,r),b=w.colliders(x,z,r,true),c=w.colliders(x,z,r,'car');
     assert.equal(new Set(b).size,b.length,'no collider twice');
     assert.deepEqual(new Set(b),new Set(a),`at ${x},${z} r ${r}`);
+    // Only cars asked for: the same cars (and where no tile is made, what the usual lookup finds there).
+    const cars=l=>new Set(l.filter(q=>q.kind==='car'));
+    assert.equal(new Set(c).size,c.length,'no car twice');
+    assert.deepEqual(cars(c),cars(a),`cars at ${x},${z} r ${r}`);
+    carsFound+=cars(c).size;
     found+=a.length;
   }
-  assert.ok(found>4000,'the queries found something');
+  assert.ok(found>4000 && carsFound>1000,'the queries found something');
 });
