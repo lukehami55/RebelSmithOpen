@@ -70,7 +70,8 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   if (options.fov) rig.fov=options.fov;
   const burner=createBurner({effects,events});
   // Destruction's looks are linked in the background after arrival (render/prepare.js), not before play.
-  const destruct=createDestruction({scene,world,effects,events,renderer,camera,detail:tier.detail,link:prepare});
+  // Destruction's looks are linked while the place is made, not in play (?looksearly=0: after arrival, in the slow lane, as before).
+  const destruct=createDestruction({scene,world,effects,events,renderer,camera,detail:tier.detail,link:prepare,early:new URLSearchParams(location.search).get('looksearly')!=='0'});
   if (source.tiles) {world.damage=destruct.damage;world.blast=destruct.blast;}
   const waterFx=waterKit.createWaterFx?.({scene,world}) ?? null,swim=waterKit.createSwim?.(world) ?? null;
   const walker=createWalker(world),character=createCharacter(scene,assets,{ground:(x,z,y)=>walker.standAt(x,z,y)}),drone=createDrone({scene,world,assets});

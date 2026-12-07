@@ -41,7 +41,7 @@ const spanOf=(list,more)=>{
   return [(b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2,Math.hypot(b[3]-b[0],b[4]-b[1],b[5]-b[2])/2+more];
 };
 
-export function createDestruction({scene,world,effects,events,renderer,camera,detail=1,link=null}) {
+export function createDestruction({scene,world,effects,events,renderer,camera,detail=1,link=null,early=false}) {
   const source=world.source,ledger=createLedger(),heap=createHeap(),R=rng(5150),r=(a,b)=>a+R()*(b-a),timers=[],jobs=[],jets=[],groups=new Map(),wear=new Map();
   // Shadows are drawn again only where casters changed (render/sun.js): give a building, a box, [x,y,z,r], or nothing for anywhere.
   const dirty=at=>{const s=sphereOf(at);if (s && source.castersNear) source.castersNear(...s);else source.castersDirty=true;};
@@ -771,7 +771,9 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
   });
 
-  // Every look destruction can show, as stand-ins hidden in the scene. Without `link` they are there from the start, and the scene's
+  // Every look destruction can show, as stand-ins hidden in the scene. With `early` (the game) they are put there with the first tile, while
+  // the place is made: the loading warm-up links them on the side and the drawing of everything before play (render/warm.js) gives
+  // them their shadow passes and first questions, so a shot straight after arrival makes no program. Without `link` they are there from the start, and the scene's
   // own first drawing of one of everything (render/warm.js, before play) links them and their shadow passes. With `link` (the game's
   // render/prepare.js, programs linked in the background with the frame's own target bound) they come LATE seconds into play, a few
   // at a time, long before a weapon is likely out; warm(), when one comes out, links whatever is left at once.
@@ -786,7 +788,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     Object.assign(room,{castShadow:true,receiveShadow:true,frustumCulled:false});
     looks=new THREE.Group();looks.name='destruction looks';looks.visible=false;
     const all=[room,...wreck.warmers(bases),...bodies.warmers()];
-    if (link) waiting=all;else looks.add(...all);
+    if (link && !early) waiting=all;else looks.add(...all);
     scene.add(looks);
   }
   // A look and its shadow pass are linked by `link` (render/prepare.js) in its slow lane: one program at a time, resting between,
