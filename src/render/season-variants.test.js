@@ -11,11 +11,13 @@ test('midsummer is neutral where summers have no snow in sight, not where they d
   for (const p of [.06,.35,.78]) assert.ok(!neutral(yearOf(44.98,-93.27,260).at(p)),String(p));
 });
 
-test('materials start lean, and a season summer cannot draw turns every one full before arrival', () => {
+test('materials start lean; a season summer cannot draw needs every one full', () => {
   const a=leanable(material()),b=leanable(material());
   assert.ok(isLean() && 'SEASON_LEAN' in a.defines && 'SEASON_LEAN' in b.defines);
   b.dispose();
   assert.ok(canShow(yearOf(44.98,-93.27,260).at(.54)));
+  assert.ok(!canShow(yearOf(44.98,-93.27,260).at(.06)));
+  goFull();
   assert.ok(canShow(yearOf(44.98,-93.27,260).at(.06)));
   assert.ok(!isLean() && !('SEASON_LEAN' in a.defines) && a.needsUpdate);
   assert.ok('SEASON_LEAN' in b.defines, 'a disposed material is let go');
