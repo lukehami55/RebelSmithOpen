@@ -166,20 +166,30 @@ export function createLaneIndex({full=false}={}) {
       mark(n);
     }
   }
+  /** The segment of a lane that s falls in: the binary search's answer, which is the one lo with (lo 0 or cum[lo]<=s) and
+   * (lo the last segment or cum[lo+1]>s). Asked again near where it was last asked (a car frame to frame, a path walked
+   * forward), so the last answer and the one after it are tried first. */
+  function segment(lane,s) {
+    const cum=lane.cum,last=cum.length-2;
+    let h=lane._seg ?? 0;
+    if (h>last) h=0;
+    if ((h===0 || cum[h]<=s) && (h===last || cum[h+1]>s)) return h;
+    h++;
+    if (h<=last && cum[h]<=s && (h===last || cum[h+1]>s)) return lane._seg=h;
+    let lo=0,hi=last+1;
+    while (hi-lo>1) {const m=lo+hi>>1;if (cum[m]<=s) lo=m; else hi=m;}
+    return lane._seg=lo;
+  }
   /** Position and heading at s metres along a lane. */
   function at(lane,s,out) {
-    const {cum,points}=lane,n=cum.length;
-    let lo=0,hi=n-1;
-    while (hi-lo>1) {const m=lo+hi>>1;if (cum[m]<=s) lo=m; else hi=m;}
+    const {cum,points}=lane,lo=segment(lane,s),hi=lo+1;
     const a=points[lo],b=points[hi],d=cum[hi]-cum[lo] || 1,t=(s-cum[lo])/d;
     out.x=a[0]+(b[0]-a[0])*t;out.y=a[1]+(b[1]-a[1])*t;out.z=a[2]+(b[2]-a[2])*t;
     out.dx=(b[0]-a[0])/d;out.dz=(b[2]-a[2])/d;out.i=lo;
     return out;
   }
   const limitAt=(lane,s)=>{
-    const {cum,limit}=lane;
-    let lo=0,hi=cum.length-1;
-    while (hi-lo>1) {const m=lo+hi>>1;if (cum[m]<=s) lo=m; else hi=m;}
+    const {cum,limit}=lane,lo=segment(lane,s),hi=lo+1;
     const t=(s-cum[lo])/(cum[hi]-cum[lo] || 1);
     return limit[lo]+(limit[hi]-limit[lo])*Math.max(0,Math.min(1,t));
   };

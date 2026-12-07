@@ -105,3 +105,23 @@ test('a refresh that changes nothing costs nothing',()=>{
   assert.equal(A.refresh(w.network),true);
   assert.equal(A.refresh(w.network),false);
 });
+
+test('a position along a lane is the binary search\'s, whatever was asked before',()=>{
+  const index=createLaneIndex(),R=rng(17);
+  // The old lookup, searched from scratch every time.
+  const ref=(lane,s)=>{const {cum,points}=lane;let lo=0,hi=cum.length-1;while (hi-lo>1) {const m=lo+hi>>1;if (cum[m]<=s) lo=m; else hi=m;}
+    const a=points[lo],b=points[hi],d=cum[hi]-cum[lo] || 1,t=(s-cum[lo])/d;return [a[0]+(b[0]-a[0])*t,a[2]+(b[2]-a[2])*t,(b[0]-a[0])/d,lo];};
+  for (let k=0;k<60;k++) {
+    // Some points repeated (segments of no length), a few lanes of two points only.
+    const pts=[[0,0,0]],n=2+Math.floor(R()*(k%5?20:1));
+    for (let i=1;i<n;i++) {const p=pts[i-1];pts.push(R()<.15?[...p]:[p[0]+R()*9,0,p[2]+R()*4-2]);}
+    const lane=index.prepare({id:'t'+k,points:pts,speed:12,next:[]}),out={};
+    for (let q=0;q<200;q++) {
+      // Walked forward, jumped about, off either end, not a number.
+      const s=q%50===0?NaN:R()<.6?(q*.7)%(lane.length+8)-4:R()*(lane.length+10)-5;
+      index.at(lane,s,out);
+      const [x,z,dx,lo]=ref(lane,s);
+      assert.ok(Object.is(out.x,x) && Object.is(out.z,z) && Object.is(out.dx,dx) && out.i===lo,`lane ${k} s ${s}`);
+    }
+  }
+});
