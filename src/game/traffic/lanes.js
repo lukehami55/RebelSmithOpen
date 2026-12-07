@@ -1,11 +1,20 @@
 // Lane graph with fast lookups, rebuilt when the resident network changes. Pure.
 import {curveSpeed} from './idm.js';
 
-export function createLaneIndex() {
+// A tile coming or going changes only its own lanes and those that run into them: the index is brought up to date by
+// what changed (incremental), never rebuilt from every lane, and the result is exactly the full rebuild's (lanes.test.js):
+// the same lanes kept or made anew, nextLanes and prevLanes in the same order, the same cells, junctions and conflicts,
+// and heal's bridges let go at a refresh as the full rebuild lets them go. full: the full rebuild, for tests and A/B.
+export function createLaneIndex({full=false}={}) {
   let source=null,count=-1,version=0,rebuilt=0;
   const byId=new Map(),list=[],cells=new Map(),junctions=new Map();
   const CELL=64;
   const key=(x,z)=>Math.floor(x/CELL)*73856093^Math.floor(z/CELL)*19349663;
+  // Incremental state: the prepared lane for each entry of `source` (null where it has too few points), who names each id
+  // in its next (refs), heal's bridges since the last refresh (gaps), and the lanes heal has yet to look at (healable).
+  let prep=[];
+  const refs=new Map(),gaps=[],healable=new Set(),touched=new Set();
+  const mark=lane=>{if (lane.isLink) touched.add(lane.junction);};
 
   function prepare(raw) {
     const p=raw.points,n=p.length,cum=new Float64Array(n);
@@ -53,8 +62,15 @@ export function createLaneIndex() {
   function refresh(network) {
     const lanes=network?.lanes ?? [];
     if (lanes===source && lanes.length===count && network.version===version) return false;
+    const was=source ?? [];
     source=lanes;count=lanes.length;version=network?.version;
-    // Most of the network stood before: only what came or went is worked out.
+    rebuilt++;
+    if (full) {rebuild(lanes);return true;}
+    update(was,lanes);
+    return true;
+  }
+  /** The full rebuild: every lane gone through. Most of the network stood before: only what came or went is prepared. */
+  function rebuild(lanes) {
     const old=new Map(byId);
     byId.clear();list.length=0;
     for (const raw of lanes) {
@@ -71,8 +87,84 @@ export function createLaneIndex() {
       for (const n of lane.nextLanes) n.prevLanes.push(lane);
     }
     for (const links of junctions.values()) for (const l of links) l.conflicts=null;
-    rebuilt++;
-    return true;
+    gaps.length=0;
+  }
+  /** Brought up to date by what changed between two lists of the world's lanes. The world's lanes keep their order (a map's
+   * order: an id set again keeps its place, one taken out and set again goes to the end), so the two are walked side by side. */
+  function update(was,lanes) {
+    const now=new Array(lanes.length),gone=[],away=new Map(),moved=[];
+    let i=0,j=0;
+    for (;i<was.length && j<lanes.length;i++) {
+      const a=was[i],b=lanes[j];
+      if (a===b) {now[j++]=prep[i];continue;}
+      if (a.id===b.id) {if (prep[i]) gone.push(prep[i]);now[j++]=undefined;continue;} // set again in its place: made anew
+      if (prep[i]) away.set(a.id,prep[i]); // out of its place: gone, unless it comes back at the end as it was
+    }
+    for (;i<was.length;i++) if (prep[i]) away.set(was[i].id,prep[i]);
+    for (;j<lanes.length;j++) {
+      const back=away.get(lanes[j].id);
+      if (back && back.raw===lanes[j]) {away.delete(lanes[j].id);now[j]=back;moved.push(back);} else now[j]=undefined;
+    }
+    for (const lane of away.values()) gone.push(lane);
+    // Bridges heal made are let go (the full rebuild works nextLanes and prevLanes out again from next alone).
+    const dirty=new Set();
+    touched.clear();
+    for (const [lane,link,o] of gaps) {
+      lane.nextLanes=lane._base ?? lane.nextLanes;mark(lane);
+      const k=o.prevLanes.lastIndexOf(link);
+      if (k>=0) o.prevLanes.splice(k,1);
+    }
+    gaps.length=0;
+    for (const lane of gone) {
+      leave(lane);mark(lane);
+      if (byId.get(lane.id)===lane) byId.delete(lane.id);
+      unlink(lane);
+      for (const id of lane._named ?? []) refs.get(id)?.delete(lane);
+      for (const l of refs.get(lane.id) ?? []) dirty.add(l);
+    }
+    for (const lane of moved) {unlink(lane);dirty.add(lane);}
+    // New lanes, prepared and entered in the order they stand.
+    list.length=0;
+    for (j=0;j<lanes.length;j++) {
+      let lane=now[j];
+      if (lane===undefined) {
+        const raw=lanes[j];
+        lane=now[j]=raw.points && raw.points.length>=2?prepare(raw):null;
+        if (lane) {byId.set(raw.id,lane);enter(lane);mark(lane);dirty.add(lane);for (const l of refs.get(raw.id) ?? []) dirty.add(l);}
+      }
+      if (lane) {lane._at=list.length;list.push(lane);}
+    }
+    prep=now;
+    // A lane whose next the world added to (a link that came) is worked out again.
+    for (const lane of list) if ((lane.next?.length ?? 0)!==(lane._named?.length ?? 0)) dirty.add(lane);
+    const order=[...dirty].filter(l=>byId.get(l.id)===l).sort((a,b)=>a._at-b._at);
+    for (const lane of order) unlink(lane);
+    for (const lane of order) {
+      for (const id of lane._named ?? []) refs.get(id)?.delete(lane);
+      const ids=lane.next ?? [];
+      lane._named=ids.slice();
+      for (const id of ids) {let set=refs.get(id);if (!set) refs.set(id,set=new Set());set.add(lane);}
+      lane.nextLanes=lane._base=ids.map(id=>byId.get(id)).filter(Boolean);
+      mark(lane);
+      for (const n of lane.nextLanes) {
+        // Into its place among those before it, in the order the lanes stand.
+        const p=n.prevLanes;
+        let k=p.length;
+        while (k>0 && p[k-1]._at>lane._at) k--;
+        p.splice(k,0,lane);
+        mark(n);
+      }
+      healable.add(lane);
+    }
+    for (const id of touched) for (const l of junctions.get(id) ?? []) l.conflicts=null;
+  }
+  /** Out of the prevLanes of the lanes it ran into. */
+  function unlink(lane) {
+    for (const n of lane._base ?? []) {
+      const p=n.prevLanes;
+      for (let k=p.length-1;k>=0;k--) if (p[k]===lane) p.splice(k,1);
+      mark(n);
+    }
   }
   /** Position and heading at s metres along a lane. */
   function at(lane,s,out) {
@@ -135,5 +227,12 @@ export function createLaneIndex() {
     }
     return best;
   }
-  return {byId,list,refresh,at,limitAt,conflicts,nearby,nearest,junctions,prepare,project,get rebuilt() {return rebuilt;}};
+  /** Lanes heal must look at, in the order they stand (null: all of them), handed over once. */
+  function toHeal() {
+    if (full) return null;
+    const out=[...healable].filter(l=>byId.get(l.id)===l).sort((a,b)=>a._at-b._at);
+    healable.clear();
+    return out;
+  }
+  return {byId,list,refresh,at,limitAt,conflicts,nearby,nearest,junctions,prepare,project,gaps,toHeal,full,get rebuilt() {return rebuilt;}};
 }

@@ -18,8 +18,9 @@ import {env} from '../render/environment.js';
 const p={x:0,y:0,z:0,dx:0,dz:0,i:0},b={x:0,y:0,z:0,dx:0,dz:0,i:0},hit={depth:0,nx:0,nz:0,px:0,pz:0};
 const FAR=610,NEAR_POSE=170,SIM=740,SEEN=604,CHECK=1.2; // metres: where cars are kept, where they can be seen; seconds between looks at a lane
 
-export function createTraffic({world,fleet,effects,events,camera,burner,density=1,hour=()=>12}) {
-  const index=createLaneIndex(),cars=[],R=rng(20260),frustum=new THREE.Frustum(),pm=new THREE.Matrix4(),sphere=new THREE.Sphere(new THREE.Vector3(),4),bodies=[],loose=new Set();
+// lanes: 'full' rebuilds the lane index whole at every change (tests, A/B); otherwise it is brought up to date by what changed.
+export function createTraffic({world,fleet,effects,events,camera,burner,density=1,hour=()=>12,lanes=null}) {
+  const index=createLaneIndex({full:lanes==='full'}),cars=[],R=rng(20260),frustum=new THREE.Frustum(),pm=new THREE.Matrix4(),sphere=new THREE.Sphere(new THREE.Vector3(),4),bodies=[],loose=new Set();
   let id=0,seeded=false,horn=0,alarm=0,alarmX=0,alarmZ=0,frame=0,enabled=true;
   const cap=()=>Math.round(280*density),stats={spawned:0,dropped:0,seeded:0};
 

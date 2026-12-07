@@ -1,11 +1,12 @@
 // Gaps in the lane graph: a through lane or a junction link that stops short of the lane it plainly runs on into (a link
 // the map data did not make). Bridged with a short link of our own, so nobody halts in the middle of a freeway. Pure.
 
-/** Bridges every open end it can; returns how many. */
+/** Bridges every open end it can; returns how many. Only lanes the index has changed can have an open end not yet looked
+ * at (index.toHeal); the bridges are told to the index (index.gaps), which lets them go at its next refresh. */
 export function heal(index) {
   let made=0;
   const p={x:0,y:0,z:0,dx:0,dz:0,i:0};
-  for (const lane of index.list) {
+  for (const lane of index.toHeal?.() ?? index.list) {
     if (lane.minor && !lane.isLink || lane.nextLanes.length || lane.temp || lane.bridged===lane.raw) continue;
     lane.bridged=lane.raw;
     const e=lane.points.at(-1),q=lane.points.at(-2),l=Math.hypot(e[0]-q[0],e[2]-q[2]) || 1,dx=(e[0]-q[0])/l,dz=(e[2]-q[2])/l,ey=e[1] ?? 0;
@@ -44,6 +45,7 @@ export function heal(index) {
     const link=index.prepare({id:`gap:${lane.id}`,points:pts,speed:Math.min(lane.speed,o.speed,best.turn?6:Infinity),width:lane.width,next:[]});
     Object.assign(link,{isLink:true,temp:true,turn:best.turn ?? 's',nextLanes:[o],prevLanes:[lane],cars:[],entry:best.at || undefined});
     lane.nextLanes=[link];o.prevLanes.push(link);
+    index.gaps?.push([lane,link,o]);
     made++;
   }
   return made;
