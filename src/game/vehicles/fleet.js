@@ -516,6 +516,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   }
   const SIZE=48;
   let changes=0;
+  const RING=24,ring=[],ringAt=[0,0,0];let ringChanges=-1;
   /** A parked car goes to its cell: it will not move while it is there. */
   function settle(car) {
     const i=Math.floor(car.x/SIZE),j=Math.floor(car.z/SIZE),key=`${i},${j}`;
@@ -767,7 +768,13 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (seen && !car.fixed) lamps.push(car,d,vx,vz);
     }
     // Parked cars by the cell: most are far, behind, or outside every shadow map, and asked of once.
-    for (const cell of cells.values()) {
+    // The cells that can be in reach: worked out again when the eye has gone RING metres or a cell has changed (same order as cells).
+    if (ringChanges!==changes || (ringAt[0]-vx)**2+(ringAt[1]-vy)**2+(ringAt[2]-vz)**2>RING*RING) {
+      ring.length=0;
+      for (const cell of cells.values()) if (Math.hypot(cell.x-vx,cell.y-vy,cell.z-vz)-cell.r<=end+RING) ring.push(cell);
+      ringAt[0]=vx;ringAt[1]=vy;ringAt[2]=vz;ringChanges=changes;
+    }
+    for (const cell of ring) {
       const dx=cell.x-vx,dy=cell.y-vy,dz=cell.z-vz,d=Math.hypot(dx,dy,dz);
       if (d-cell.r>end) continue;
       // A cell is in the picture unless all of it lies outside the cone about the view.
