@@ -202,3 +202,22 @@ test('kept pictures of cells near the eye draw the covered cars the car-by-car p
     assert.ok(n>0);
   }
 });
+
+test('a kept sight-test answer is the one asked afresh, at every step of eyes passing the garage at many heights',()=>{
+  let kept=0;
+  for (const [y,z] of [[2,-150],[4.5,-200],[20,-110],[45,-95],[60,-260],[6.5,-300],[9,140],[30,220]]) {
+    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());
+    for (const c of cars) c.hidden=false;
+    const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
+    const seen=()=>{const s=[];for (const t of Object.values(f.tiers)) for (const k of ['low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) if (a[i*16+13]>-1e4) s.push(k+a.slice(i*16+12,i*16+15).join());}return s.sort().join('|');};
+    f.rule.keep=false;
+    for (let x=-60;x<=120;x+=.25) {
+      camera.position.set(x,y+Math.sin(x/7)*.6,z);camera.lookAt(30,0,17);camera.updateMatrixWorld();
+      f.rule.shutKept=false;for (let i=0;i<3;i++) f.update(camera,0,0);
+      const fresh=seen();
+      f.rule.shutKept=true;const k0=f.stats.shutKept;f.update(camera,0,0);kept+=f.stats.shutKept-k0;
+      assert.equal(seen(),fresh,`eye at ${x},${y},${z}`);
+    }
+  }
+  assert.ok(kept>1000,`answers kept ${kept}`);
+});

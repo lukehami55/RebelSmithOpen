@@ -336,8 +336,8 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   // rule.covered (for tools, A/B in one page): 1 the sight test below, 2 near and mid bodies only, 3 no rule (every covered car drawn).
   // rule.shade (tools, A/B in one page): 1 a car under another deck that the sun cannot reach (dark()) casts into no shadow map,
   // 2 no car under another deck casts (not exact: the sun reaches the outer rows), 0 every car casts into the maps that reach it.
-  const garages=new Map(),atGarage=new Set(),rule={covered:1,shade:1,keep:true};
-  const stats={coveredKept:0,coveredLive:0,loose:0,picMade:0,deepMade:0,deepKept:0,live:0,written:0,why:{}}; // for tools: cells worked out again, cars decided frame by frame, rows sent to the card // keep (tools): false writes every car every frame, as before blocks were kept
+  const garages=new Map(),atGarage=new Set(),rule={covered:1,shade:1,keep:true,shutKept:true};
+  const stats={shutKept:0,coveredKept:0,coveredLive:0,loose:0,picMade:0,deepMade:0,deepKept:0,live:0,written:0,why:{}}; // for tools: cells worked out again, cars decided frame by frame, rows sent to the card // keep (tools): false writes every car every frame, as before blocks were kept
   /** Where a garage stands, from its own cars on every deck, never past its outline: in each frame its stalls take (cars by yaw, 2 deg),
    *  a row of cars is its stalls' depth (+-2.4 m of 2.65) along its run (+-1.2 m of 1.35 past the end cars, gaps up to 20 m bridged),
    *  and two rows facing across an aisle (8-14 m apart) fill it. Rows back to back stay apart (0.5 m): a split-level garage is open
@@ -448,6 +448,21 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     return closed+(Math.abs(g)>change*1.05?2:0);
   }
 
+  /** shut() for a car asked of every frame, kept while the eye stays where shutFor has proved the answer cannot change: within WINDOWS[i]
+   *  metres across and min(that, YMOVE) up or down of where it was asked, and the garage unchanged. Otherwise asked again (exactly shut()). */
+  const WINDOWS=[4,1.5];
+  function shutKept(car,vx,vy,vz) {
+    if (!rule.shutKept) return shut(car,vx,vy,vz);
+    const k=car.kept,b=garages.get(car.garage);
+    if (k && b && k.v===b.v && k.b===b && (k.x-vx)**2+(k.z-vz)**2<k.m*k.m && Math.abs(k.y-vy)<k.ym) {stats.shutKept++;return k.a;}
+    if (b) for (const m of WINDOWS) {
+      const ym=Math.min(m,YMOVE),r=shutFor(car,vx,vy,vz,m,ym);
+      if (r<0) break;
+      if (r>=2) {car.kept={x:vx,y:vy,z:vz,m,ym,a:(r&1)===1,b,v:b.v};return (r&1)===1;}
+    }
+    car.kept=null;
+    return shut(car,vx,vy,vz);
+  }
   /** A car under another deck that the sun cannot reach: from all of it, the line toward the sun meets the deck over it before it
    *  leaves the garage (its sill, 0.15 m, passes the side higher than the ceiling, the bay beside it and the ramp's rise; the side
    *  no nearer than the deck inset less the car's own reach). Its shadow lies wholly in the deck's: it casts into no map.
@@ -732,7 +747,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const low=d>bands.low[0] && d<bands.low[3],far=d>bands.far[0];
       const under=d>bands.low[0] && car.under && rule.covered<3 && !atGarage.has(car.garage);
       const strip=under && far && vy-car.y<3.2 && car.y-(garages.get(car.garage)?.y0 ?? car.y)>1;
-      const shutNow=under && (low || far && !strip) && (rule.covered===2 || shut(car,vx,vy,vz));
+      const shutNow=under && (low || far && !strip) && (rule.covered===2 || shutKept(car,vx,vy,vz));
       if (low && !shutNow) t.low.push(car.matrix,car);
       if (far && !(shutNow || strip)) t.far.push(car.matrix,car);
       if (d<CONTACT && !car.airborne) {
@@ -750,7 +765,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (!low && !far) return;
       const under=car.under && rule.covered<3 && !atGarage.has(car.garage);
       const strip=under && far && vy-car.y<3.2 && car.y-(garages.get(car.garage)?.y0 ?? car.y)>1;
-      const shutNow=under && (low || far && !strip) && (rule.covered===2 || shut(car,vx,vy,vz));
+      const shutNow=under && (low || far && !strip) && (rule.covered===2 || shutKept(car,vx,vy,vz));
       if (low && !shutNow) t.low.push(car.matrix,car);
       if (far && !(shutNow || strip)) t.far.push(car.matrix,car);
     };
