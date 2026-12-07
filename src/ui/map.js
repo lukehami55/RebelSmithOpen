@@ -44,12 +44,17 @@ export function style(release=RELEASE) {
 }
 
 let protocol=null;
+/** maplibre with the pmtiles protocol registered, which style()'s houses layer needs: every map drawn from style() gets maplibre here. */
+export async function mapLibre() {
+  const gl=(await import('maplibre-gl')).default;
+  if (!protocol) {protocol=new Protocol();gl.addProtocol('pmtiles',protocol.tile);}
+  return gl;
+}
 const PIN=`<svg viewBox="0 0 44 56" width="44" height="56" aria-hidden="true"><path d="M22 55 10 37H4L13 3h27L31 37h-5z" fill="#0b0c0e" stroke="#76ff03" stroke-width="2.5" stroke-linejoin="miter"/><path d="M15.5 29 20 11h11l-4.5 18z" fill="#76ff03"/></svg>`;
 
 /** {container, onPin(lat,lon), start, player {lat,lon,heading}, mark {lat,lon}} -> {show(place,{fly}), centre(), resize(), dispose()} */
 export async function createMap({container,onPin,start=null,player=null,mark=null}) {
-  const gl=(await import('maplibre-gl')).default;
-  if (!protocol) {protocol=new Protocol();gl.addProtocol('pmtiles',protocol.tile);}
+  const gl=await mapLibre();
   const release=await new MapSource(()=>{}).release({signal:AbortSignal.timeout(4000),count() {}}).catch(()=>RELEASE);
   const map=new gl.Map({container,style:style(release),center:start?[start.lon,start.lat]:[-96.2,38.4],zoom:start?start.zoom ?? 14:3.85,minZoom:2.6,maxZoom:18.5,maxPitch:0,dragRotate:false,pitchWithRotate:false,
     renderWorldCopies:false,attributionControl:{compact:true,customAttribution:'© OpenStreetMap contributors · OpenFreeMap'},fadeDuration:120});

@@ -1,6 +1,6 @@
 // The setup map: two pins, where the player starts and what they aim at.
 import 'maplibre-gl/dist/maplibre-gl.css';
-import {style} from '../ui/map.js';
+import {mapLibre,style} from '../ui/map.js';
 
 const CLOSE=13; // closer than this a click means a spot, not a region
 const START='<svg viewBox="0 0 44 56" width="44" height="56" aria-hidden="true"><path d="M22 55 10 37H4L13 3h27L31 37h-5z" fill="#0b0c0e" stroke="#76ff03" stroke-width="2.5"/><circle cx="22" cy="20" r="7" fill="#76ff03"/></svg>';
@@ -8,7 +8,7 @@ const TARGET='<svg viewBox="0 0 44 56" width="44" height="56" aria-hidden="true"
 
 /** {container, onPick(lat,lon) a spot was clicked, onMove(which,lat,lon) a pin was dragged, onNear() clicked too far out} */
 export async function createSetupMap({container,onPick,onMove,onNear}) {
-  const gl=(await import('maplibre-gl')).default;
+  const gl=await mapLibre();
   const map=new gl.Map({container,style:style(),center:[-96.2,38.4],zoom:3.85,minZoom:2.6,maxZoom:19.5,maxPitch:0,dragRotate:false,pitchWithRotate:false,
     renderWorldCopies:false,attributionControl:{compact:true,customAttribution:'© OpenStreetMap contributors · OpenFreeMap'},fadeDuration:120});
   map.touchZoomRotate.disableRotation();
