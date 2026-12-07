@@ -114,10 +114,12 @@ test('parked cars stay on the card: a second frame from the same eye, or a step 
   const a=versions();
   at(-60);at(-57);
   assert.deepEqual(versions(),a,'nothing written while the eye stays near where the cells were worked out');
-  const far=Object.values(f.tiers).reduce((n,t)=>n+t.mid.count,0);
+  // Mid bodies drawn: the rows not parked (a block that leaves its place parks its rows until they are filled or closed up).
+  const drawn=()=>Object.values(f.tiers).reduce((n,t)=>{const a=t.mid.mesh.instanceMatrix.array;for (let i=0;i<t.mid.count;i++) if (a[i*16+13]>-1e4) n++;return n;},0);
+  const far=drawn();
   assert.ok(far>0);
   f.remove(cars[45]);at(-57);
-  assert.equal(Object.values(f.tiers).reduce((n,t)=>n+t.mid.count,0),far-1);
+  assert.equal(drawn(),far-1);
 });
 
 test('kept decisions for cars under a deck are the ones made frame by frame, at every step of an eye passing the garage',()=>{
@@ -151,4 +153,33 @@ test('as cells come and go, a kept list draws every car once and keeps few gaps'
       assert.ok(gaps<=Math.max(16,t[k].count/8),`${gaps} gaps of ${t[k].count} in ${k}`);
     }
   }
+});
+
+test('a kept picture draws the cars the car-by-car pass draws, body for body, as the eye walks and turns through a lot',()=>{
+  // An open lot 240 m deep: every band's start and end, and the contact shadow's reach, fall among its rows.
+  const rows=[];
+  for (let i=0;i<24;i++) for (let j=0;j<60;j++) rows.push([i*5-60,0,j*4,(i+j)*.3,0,4,1,0,.4,.3,.2,0]);
+  const data=new Float32Array(rows.length*STRIDE);rows.forEach((c,i)=>data.set(c,i*STRIDE));
+  const f=createFleet(new THREE.Scene()),cars=f.addPacket({count:rows.length,data});
+  for (const c of cars) c.hidden=false;
+  const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
+  const seen=()=>{
+    const s=[];
+    for (const [type,t] of Object.entries(f.tiers)) for (const k of ['near','mid','low','far']) {
+      const a=t[k].mesh.instanceMatrix.array;
+      for (let i=0;i<t[k].count;i++) if (a[i*16+13]>-1e4) s.push(type+k+a.slice(i*16+12,i*16+15).join());
+    }
+    return s.sort().join('|');
+  };
+  let n=0;
+  for (let step=0;step<160;step++) {
+    const z=-40+step*.9,turn=Math.sin(step/9)*1.2;
+    camera.position.set(Math.sin(step/23)*20,1.6,z);camera.lookAt(camera.position.x+Math.sin(turn)*10,1.4,z+Math.cos(turn)*10);camera.updateMatrixWorld();
+    f.rule.keep=false;for (let i=0;i<2;i++) f.update(camera,0,0);
+    const every=seen();
+    f.rule.keep=true;f.update(camera,0,0);
+    assert.equal(seen(),every,`step ${step}`);
+    n+=every.length;
+  }
+  assert.ok(n>0);
 });
