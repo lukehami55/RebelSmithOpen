@@ -28,11 +28,18 @@ export function createGuard(index,world) {
     }
     return Infinity;
   }
-  const cells=new Map(),C=40,key=(i,j)=>i*7919+j;
-  /** Who stands where, once a frame. */
+  const cells=new Map(),used=[],C=40,key=(i,j)=>i*7919+j;
+  /** Who stands where, once a frame. Only the cells filled last time are emptied (every cell ever used stays in the map). */
   function sort(crowd) {
-    for (const list of cells.values()) list.length=0;
-    for (const o of crowd) {const k=key(Math.floor(o.x/C),Math.floor(o.z/C));let list=cells.get(k);if (!list) cells.set(k,list=[]);list.push(o);}
+    for (const list of used) list.length=0;
+    used.length=0;
+    for (const o of crowd) {
+      const k=key(Math.floor(o.x/C),Math.floor(o.z/C));
+      let list=cells.get(k);
+      if (!list) cells.set(k,list=[]);
+      if (!list.length) used.push(list);
+      list.push(o);
+    }
   }
   function crowdFor(car,best) {
     const ci=Math.floor(car.x/C),cj=Math.floor(car.z/C);
