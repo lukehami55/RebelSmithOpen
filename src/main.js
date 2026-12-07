@@ -4,7 +4,7 @@ import {toGeo,toWorld,withinUsCoverage} from './data/geography.js';
 import {frameOf} from './data/frame.js';
 import {createSky,DEFAULT_HOUR,sunAt} from './render/sky.js';
 import {phaseOf,placeSeason,season,seasonReady,setSeason,SUMMER} from './render/season.js';
-import {arrive as seasonArrive,ask as seasonAsk,depart as seasonDepart,flipForTools,goFull,seasonTick,variantsState} from './render/season-variants.js';
+import {flipForTools,goFull,isLean} from './render/season-variants.js';
 import {createSun} from './render/sun.js';
 import {loadGroundTextures} from './render/textures.js';
 import {createGroundMaterials} from './render/ground-materials.js';
@@ -64,7 +64,7 @@ const shell=createShell({
     return {...geoOf(f.x,f.z),heading:bearing(game.state().yaw),street:n?.lane.name ?? ''};
   },
   hour:{get:()=>hourWant ?? sky.hour,onDrag(h) {hourTo=null;hourWant=h;},onPreset(h) {hourWant=null;hourTo=h;},onDone(h) {saveSetting('hour',h);}},
-  season:{get:()=>yearWant ?? season(),onDrag(p) {yearTo=null;yearWant=p;},onPreset(p) {yearWant=null;yearTo=p;}},
+  season:{get:()=>season(),onPick:pickSeason,pending:()=>seasonLoad!==null},
   waypoint:{get mark() {return game.waypoint.mark;},toggle:()=>game.waypoint.toggle(),clear:()=>game.waypoint.clear()},
   onSetting(key,value) {
     settings[key]=value;
@@ -103,7 +103,7 @@ plants.measureSky=function() {
 };
 // --- the hour ----------------------------------------------------------------
 const minAmbient=plants.prototypes.uniforms.uMinAmbient.value.clone();
-let hourAt=0,hourTo=null,hourWant=null,yearTo=null,yearWant=null;
+let hourAt=0,hourTo=null,hourWant=null,seasonLoad=null;
 function setHour(hour) {
   sky.setHour(hour,origin?.centerLat ?? 40);
   sun.set(sky.light.direction,sky.light.colour,sky.light.intensity);
@@ -129,27 +129,27 @@ function nextHour() {
   shell.toast(next[0]);
 }
 function nextSeason() {
-  const at=yearTo ?? season(),next=SEASONS.find(([,p])=>p>at+.02) ?? SEASONS[0];
-  yearTo=next[1];
+  const at=seasonLoad?.phase ?? season(),next=SEASONS.find(([,p])=>p>at+.02) ?? SEASONS[0];
+  pickSeason(next[1]);
   shell.toast(next[0]);
 }
-/** As the hour turns: remade a few times a second while it moves, at a pace of some weeks a second. */
-let yearAt=0;
-function turnYear(dt) {
-  if (yearWant===null && yearTo===null) return;
-  if ((yearAt+=dt)<.045) return;
-  const step=Math.min(yearAt,.12);
-  yearAt=0;
-  // Where the slider is let go, the world catches up; it never leaps there.
-  let d=(yearWant ?? yearTo)-season();
-  if (d>.5) d-=1;
-  if (d<-.5) d+=1;
-  const most=step*(yearWant===null?.13:.6),move=Math.abs(d)<.0006?d:Math.sign(d)*Math.min(Math.abs(d),most,Math.max(.0008,Math.abs(d)*step*7));
-  // Summer draws with lean shaders (render/season-variants.js): where it is going asks for the full ones, and the year holds until they are linked.
-  seasonReady(yearWant ?? yearTo);
-  if (!seasonReady(season()+move)) return;
-  setYear(season()+move);
-  if (Math.abs(d-move)<1e-5) yearWant=yearTo=null;
+/** A season picked (the menu, the Y key). One summer's lean shaders cannot draw (render/season-variants.js) makes every material full and
+ *  links the whole scene behind a short pause, the picture held and the game stopped; then the season changes in one step. Nothing is
+ *  linked for a season nobody picks. */
+function pickSeason(phase) {
+  if (seasonLoad) {seasonLoad.phase=phase;return;}
+  if (seasonReady(phase)) {setYear(phase);return;}
+  shell.toast('Loading season…');
+  const stop=state==='play';
+  if (stop) game.setPaused(true);
+  goFull();
+  const load=seasonLoad={phase};
+  view.warm().catch(()=>{}).then(()=>{
+    drawOnce(scene,()=>view.render());
+    setYear(load.phase);
+    seasonLoad=null;
+    if (stop && state==='play') game.setPaused(false);
+  });
 }
 function turnHour(dt,now) {
   if (hourWant!==null) { // the slider: the sky is remade a few times a second, not for every pixel
@@ -197,8 +197,6 @@ world.onTile((kind,tile)=>grass.invalidate(tile.bounds));
 game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,hour:()=>sky.hour,container:document.getElementById('hud'),cull:()=>state==='play' && !glide.on && !reflects,assetBase:`${base}assets/game/`,fov:settings.fov,
   units:settings.units,onPause:pause,onMapPoint(p) {travel({...geoOf(p.x,p.z),name:p.title,title:p.title},p.action);}}});
 game.hud.northUp=settings.compass==='north';
-// The vehicle tiers stand from the start: their programs are linked while the place is made, not all at once as play begins.
-game.fleet.prime?.();
 if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();
 const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
 const life=createWaterLife({scene,world,camera,assets:game.assets,fx:game.waterFx,time});
@@ -227,7 +225,6 @@ function open(next) {
   free.x=home.x;free.z=home.z;
   setAnchor(origin);
   view.air(regionAt(origin.centerLat,origin.centerLon));
-  seasonDepart();
   placeSeason(origin.centerLat,origin.centerLon,0);
   setYear(season());
   state='loading';
@@ -313,7 +310,6 @@ function pause(why='') {
   if (state!=='play') return;
   state='pause';
   pausedAt=performance.now();
-  seasonAsk(2); // the season control is in this menu
   glide.stop();
   game.setPaused(true);
   if (document.pointerLockElement) document.exitPointerLock();
@@ -353,6 +349,9 @@ let warming=null,warmedAt=0,warmed=null;
 function warm(now) {
   if (warming || now-warmedAt<2500 || world.tiles.size<3) return;
   warmedAt=now;
+  // The vehicle tiers are made with the first warm-up (not at boot, which holds up the place's opening): their programs are linked
+  // while the place is made, not all at once as play begins.
+  game.fleet.prime?.();
   warming=view.warm().catch(error=>console.warn('compile',error)).finally(()=>{warming=null;});
 }
 // Ground near the player that its heights or its map will not come for: said plainly, while the stand-in holds and the tile is asked again.
@@ -391,8 +390,8 @@ function updateLoading(now) {
 let frames=0;
 const forward=new THREE.Vector3(),focus=new THREE.Vector3(),free={on:false,x:0,y:120,z:0,yaw:0,pitch:-.3};
 let vx=0,vz=0,px=0,pz=0,frameTime=0;
-// Background linking (render/prepare.js slow lane, season-variants.js full builds) goes on only while the player is calm: on a laptop a
-// drive or a flight needs every core for the ground ahead. ?calm=0: always, as before (perf audit).
+// Background linking (render/prepare.js slow lane: destruction's looks) goes on only while the player is calm: on a laptop a drive or a
+// flight needs every core for the ground ahead. ?calm=0: always (perf audit).
 const CALM=params.get('calm')!=='0',calm=()=>!CALM || Math.hypot(vx,vz)<6 && !world.queue.length && !world.pending.size;
 function step(now) {
   const dt=Math.min(.1,Math.max(.001,(now-last)/1000));
@@ -401,14 +400,11 @@ function step(now) {
   time.value=window.freezeTime ?? now/1000;
   env.uTime.value=time.value;
   turnHour(dt,now);
-  turnYear(dt);
   props.clock.value=time.value;
   if (state==='loading') updateLoading(now);
   shell.update(now);
   if (state==='play' || state==='pause' || state==='settle') game.update(dt,time.value);
-  // A frame left out while the season's shaders change over (render/season-variants.js): the last one stays up.
-  let changeOver=false;
-  if (state==='play' || state==='pause') {seasonArrive(view,scene,camera,now,calm);changeOver=seasonTick(now);prepareWith(view,scene,camera,calm);prepareTick();}
+  if (state==='play' || state==='pause') {prepareWith(view,scene,camera,calm);prepareTick();}
   if ((state==='play' || state==='settle') && !free.on) glide.update(dt,camera,state==='settle'?shell.arrival.pose:null,settings.fov);
   if (free.on) {
     camera.position.set(free.x,free.y,free.z);
@@ -435,7 +431,8 @@ function step(now) {
   if (shell.arrival.on && (state==='loading' || state==='settle') && !free.on) shell.arrival.draw(now,dt,{world,horizon,home,start:arriveAt,source:game.hud.map.source,settling:state==='settle'});
   // A menu's own map needs the machine more than a still picture behind it does.
   frames++;
-  if (!changeOver && (state==='play' || state==='settle' || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null || yearTo!==null || yearWant!==null) || free.on)) draw();
+  // While a picked season's shaders are linked the picture holds (pickSeason).
+  if (!seasonLoad && (state==='play' || state==='settle' || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null) || free.on)) draw();
   if (state==='settle') settle(dt);
 }
 function draw() {
@@ -469,7 +466,7 @@ ready=true;
 if (wanted) open(wanted);
 
 if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,
-  draw,setHour,env,seasonShaders:{state:variantsState,full:goFull,flip:flipForTools,ask:seasonAsk},prepared:prepareState,setSeason(p) {yearTo=yearWant=null;setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
+  draw,setHour,env,seasonShaders:{lean:isLean,full:goFull,flip:flipForTools},prepared:prepareState,pickSeason,get seasonPending() {return seasonLoad!==null;},setSeason(p) {setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
   begin() {free.on=true;free.y=(world.groundAt(free.x,free.z)?.y ?? 0)+200;document.getElementById('hud').hidden=true;},
   release() {free.on=false;document.getElementById('hud').hidden=false;},
   look(from,to,h,th) {

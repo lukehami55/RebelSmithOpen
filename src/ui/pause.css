@@ -35,9 +35,6 @@ input.sky::-moz-range-thumb{width:1.05rem;height:1.6rem;border:0;border-radius:0
 .chips,.choices{display:flex;flex-wrap:wrap;gap:.35rem}
 .chips{display:grid;grid-template-columns:repeat(3,1fr)}
 .chips.four{grid-template-columns:repeat(4,1fr)}
-.sky.year{--year:linear-gradient(90deg,#e9f1f7 0,#dfe9f2 14%,#9fae8f 22%,#8fc65c 31%,#5fa63a 41%,#3f8a2c 54%,#5a8f2f 64%,#c7902e 72%,#c2571f 79%,#7a5a3c 86%,#b9c4cb 92%,#e9f1f7 98%)}
-input.sky.year::-webkit-slider-runnable-track{background:var(--year)}
-input.sky.year::-moz-range-track{background:var(--year)}
 .chips button{text-align:center;padding:.32rem .3rem}
 .chips button,.choices button{padding:.32rem .72rem;border:0;border-radius:3px;background:rgb(44 50 57 / .9);color:#d9dee2;font-size:.88rem;font-weight:550;cursor:pointer}
 .chips button:hover,.choices button:hover{background:#4a525b}
