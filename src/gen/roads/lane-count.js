@@ -32,8 +32,10 @@ export function surveyedLanes(road) {
     if (road.oneway) return {lanes:[Math.max(1,Math.min(6,h.ft===2?h.dirLanes ?? Math.ceil(h.lanes/2):h.lanes)),0],centre:false,sure:.8,source:'hpms'};
     if (h.ft===1) return null; // the street is two-way, the record is not about it
     const each=Math.max(1,Math.min(4,Math.floor(h.lanes/2)));
-    // Continuous left-turn lanes (TURN_LANES_L 3) are the shared lane in the middle; a known other answer rules it out.
-    return {lanes:[each,each],centre:h.turnL===3,centreKnown:h.turnL>0,sure:.75,source:'hpms'};
+    // Continuous left-turn lanes (TURN_LANES_L 3) are the shared lane in the middle, here or on another run of the way with none
+    // saying otherwise (data/road-facts.js wayTurnOf); a known other answer rules it out.
+    const centre=h.turnL===3 || !h.turnL && f.wayTurn==='centre';
+    return {lanes:[each,each],centre,centreKnown:h.turnL>0 || centre,sure:.75,source:'hpms'};
   }
   return null;
 }

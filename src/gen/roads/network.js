@@ -8,7 +8,7 @@ import {fitRoundabouts} from '../streetscape/roundabouts.js';
 import {alignGores,planTapers} from './gores.js';
 import {wallRoom} from './walls.js';
 import {medianOf,surveyedLanes} from './lane-count.js';
-import {centreQuestion,holdsCentre} from './centre-lane.js';
+import {centreAlong,centreQuestion} from './centre-lane.js';
 import {alignRuns,placeLines} from './runs.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
@@ -80,17 +80,19 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   const sides=sidesOfEdge(edge),h=edge.facts?.hpms,mapped=edge.width ?? edge.facts?.width;
   // A median the inventory knows on a street mapped as one line (a divided street is mapped as two).
   const middle=!oneway && !beside?.gap && !surveyed?.centre?medianOf(h,edge.facts?.divider):null;
-  // A centre turn lane the survey's count left out: the inventory says so, or the pavement is a lane wider than the count (centre-lane.js).
-  const question=centreQuestion(edge,surveyed,middle);
-  if (question==='hpms' || question==='read' && holdsCentre(mapped ?? (measured?measured*2:null),surveyed.lanes[0])) surveyed={...surveyed,centre:true};
+  // A centre turn lane the survey's count left out, on evidence only (centre-lane.js): the inventory says so here, or on the street straight
+  // on with nothing between saying otherwise. A wider pavement alone is not evidence.
+  const question=centreQuestion(edge,surveyed,middle),evidence=question==='hpms'?'hpms':question==='read' && edge.centreNear?'near':null;
+  if (evidence) surveyed={...surveyed,centre:true};
   if (surveyed) {
     // The survey says how many lanes; the photograph only how much lies beside them.
     const [f,b]=surveyed.lanes,W=laneOf(edge,freewayish),bike=sides.bikes.some(v=>/lane|track/.test(v ?? ''))?1.8:0;
     const shoulder=freewayish && h?.shoulderR!=null?Math.max(1,Math.min(6,(h.shoulderR ?? 0)+(h.shoulderL ?? 0))):3.4;
     let need=oneway?(f*W+(freewayish?shoulder:1.1))/2+bike/2:Math.max(f,b)*W+(surveyed.centre?1.8:0)+(middle?.width ?? 0)/2+.35+bike;
     const read=mapped?mapped/2:measured?Math.round(measured*2)/2:null,parked=sides.parking.some(v=>v && v!=='no');
-    // The inventory counts through lanes only: an arterial a lane wider than them, with no parking, turns in its middle (unless it says what turns).
-    if (surveyed.source==='hpms' && !surveyed.centreKnown && !oneway && RANK[cls]>=5 && read!=null && read-need>=1.6 && !parked) {surveyed={...surveyed,centre:true};need+=1.8;}
+    // The inventory counts through lanes only: an arterial whose street straight on turns in its middle (and nothing says otherwise here),
+    // with no parking, gains the lane where it is a lane wider than them.
+    if (surveyed.source==='hpms' && !surveyed.centreKnown && !oneway && RANK[cls]>=5 && edge.centreNear && (read==null || read-need>=1.6) && !parked) {surveyed={...surveyed,centre:true};need+=1.8;}
     else if (surveyed.centre && surveyed.source==='hpms') need+=1.8;
     half=read!=null?Math.max(need,Math.min(read,need+(oneway?1.4:2.6))):need+(oneway?0:parked?2.4:sides.parking.every(v=>v==='no')?.6:RANK[cls]>=5?.6:cls==='residential'?2.2:.9);
     max=Math.max(max,half);
@@ -138,7 +140,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   }
   return {half,density,measured:Boolean(measured),divided:Boolean(beside?.gap),curbed,rural,freeway,lanes,centre,laneWidth:width,speed,rank:RANK[cls] ?? 1,
     sure:surveyed?.sure ?? (measured?.45:.2),counted:surveyed?.source ?? (measured?'photo':'class'),...(surveyed?.single?{single:true}:{}),...(squeezed?{squeezed}:{}),
-    ...(surveyed?.turns?{turns:surveyed.turns}:{}),...(middle && !centre && lanes[0] && lanes[1]?{median:middle}:{}),...(question && surveyed.centre?{addCentre:question}:{}),survey:sides,measuredHalf:measured ?? null,room,gap:beside?.gap ?? 0};
+    ...(surveyed?.turns?{turns:surveyed.turns}:{}),...(middle && !centre && lanes[0] && lanes[1]?{median:middle}:{}),...(evidence?{addCentre:evidence}:{}),survey:sides,measuredHalf:measured ?? null,room,gap:beside?.gap ?? 0};
 }
 
 /** What the survey says of each side, [left,right] in the edge's direction: walks, bike lanes, parking ('no' or how cars stand), shoulders. */
@@ -259,6 +261,8 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
   let usable=dropShadows(roads).map(road=>({...road,section:null}));
   const read=readRoads(usable,box);
   if (imagery) usable=usable.filter(road=>!road.construction || !read.has(road) || pavedAlong(road,imagery));
+  // Pieces whose street, straight on, is surveyed with a shared centre lane their own record is silent on (centre-lane.js).
+  for (const road of centreAlong(usable)) road.centreNear=true;
   for (const road of usable) {
     // Widths are read where they can be seen from here; further roads only shape the network.
     const seen=read.has(road);

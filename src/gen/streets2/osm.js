@@ -53,10 +53,10 @@ export function tagsOf(r) {
     if (r.oneway || r.link || h.ft===4) t.lanes=String(Math.max(1,Math.min(6,r.link || h.ft===4?Math.min(3,h.lanes):h.ft===2?h.dirLanes ?? Math.ceil(h.lanes/2):h.lanes)));
     else if (h.ft!==1) {
       // The inventory counts through lanes; a continuous turn lane (TURN_LANES_L 3) lies between them.
-      const each=Math.max(1,Math.min(4,Math.floor(h.lanes/2)));
-      t.lanes=String(each*2+(h.turnL===3?1:0));
+      const each=Math.max(1,Math.min(4,Math.floor(h.lanes/2))),turns=h.turnL===3 || !h.turnL && f.wayTurn==='centre';
+      t.lanes=String(each*2+(turns?1:0));
       // The engine plans a shared centre lane only when it is told what the lane is for; else it is a third driving lane.
-      if (h.turnL===3) {t['lanes:both_ways']='1';t['turn:lanes:both_ways']='left';}
+      if (turns) {t['lanes:both_ways']='1';t['turn:lanes:both_ways']='left';}
     }
   }
   // A surveyed count of through lanes only, where the inventory says the middle turns (TURN_LANES_L 3): the shared lane is added.
