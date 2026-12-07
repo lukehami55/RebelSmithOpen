@@ -452,20 +452,33 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     return closed+(Math.abs(g)>change*1.05?2:0);
   }
 
-  /** shut() for a car asked of every frame, kept while the eye stays where shutFor has proved the answer cannot change: within WINDOWS[i]
-   *  metres across and min(that, YMOVE) up or down of where it was asked, and the garage unchanged. Otherwise asked again (exactly shut()). */
-  const WINDOWS=[4,1.5];
+  /** shut() for a car asked of every frame, kept while the eye stays where the answer provably cannot change: the widest of WINDOWS
+   *  (metres across; up or down the least of that, YMOVE and the eye's height off the car less a hair) for which shutFor's own test is
+   *  sure, worked out in the same pass as the answer (the insets read once). Past it, or when the garage changes, asked again. */
+  const WINDOWS=[8,4,2,1];
   function shutKept(car,vx,vy,vz) {
     if (!rule.shutKept) return shut(car,vx,vy,vz);
     const k=car.kept,b=garages.get(car.garage);
-    if (k && b && k.v===b.v && k.b===b && (k.x-vx)**2+(k.z-vz)**2<k.m*k.m && Math.abs(k.y-vy)<k.ym) {stats.shutKept++;return k.a;}
-    if (b) for (const m of WINDOWS) {
-      const ym=Math.min(m,YMOVE),r=shutFor(car,vx,vy,vz,m,ym);
-      if (r<0) break;
-      if (r>=2) {car.kept={x:vx,y:vy,z:vz,m,ym,a:(r&1)===1,b,v:b.v};return (r&1)===1;}
-    }
+    if (k && k.b===b && k.v===b?.v && (k.x-vx)**2+(k.z-vz)**2<k.m*k.m && Math.abs(k.y-vy)<k.ym) {stats.shutKept++;return k.a;}
     car.kept=null;
-    return shut(car,vx,vy,vz);
+    if (!b) return false;
+    const dx=vx-car.x,dz=vz-car.z,h=Math.hypot(dx,dz);
+    if (h<1) return false;
+    const t=(Math.atan2(dz,dx)/(2*Math.PI/BINS)+BINS)%BINS,k0=Math.floor(t)%BINS,e0=insetOf(car,b,k0),e1=e0===null?null:insetOf(car,b,(k0+1)%BINS);
+    if (e1===null) return false;
+    const e=Math.min(e0,e1)*.98,run=car.along?Math.abs(dx*car.along[0]+dz*car.along[1])/h:1,dy=vy-car.y,top=car.spec.tall ?? car.spec.height,spandrel=car.y-b.y0>1?1:0;
+    const closed=sightShut(e,dy,h,top,spandrel,.07*run*e);
+    if (e<=0) return closed;
+    // As shutFor(car,vx,vy,vz,m,ym), for each window m from the widest: sure when no step of m can carry the line across the threshold
+    // or into the next pair of bins, nor the eye across the deck's level.
+    const f=t-Math.floor(t),fb=Math.min(f,1-f),g=dy>0?.15+(dy-.15)*e/h-(4.95+.07*e):top+(dy-top)*e/h-(spandrel-.07*run*e);
+    for (const m of WINDOWS) {
+      const ym=Math.min(m,YMOVE);
+      if (Math.abs(dy)<=ym || h<=2*m || fb<=m/(h-m)/(2*Math.PI/BINS)) continue;
+      const change=e/(h-m)*ym+(Math.abs(dy>0?dy-.15:dy-top)+ym)*e/(h*(h-m))*m+(dy>0?0:.07*e/(h-m)*m);
+      if (Math.abs(g)>change*1.05) {car.kept={x:vx,y:vy,z:vz,m,ym,a:closed,b,v:b.v};return closed;}
+    }
+    return closed;
   }
   /** A car under another deck that the sun cannot reach: from all of it, the line toward the sun meets the deck over it before it
    *  leaves the garage (its sill, 0.15 m, passes the side higher than the ceiling, the bay beside it and the ramp's rise; the side
