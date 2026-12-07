@@ -183,3 +183,22 @@ test('a kept picture draws the cars the car-by-car pass draws, body for body, as
   }
   assert.ok(n>0);
 });
+
+test('kept pictures of cells near the eye draw the covered cars the car-by-car pass draws, at every step of an eye passing the garage',()=>{
+  for (const [y,z] of [[2,-100],[4.5,-120],[20,-110],[9,140],[45,-95],[35,-85],[60,-85],[50,120]]) {
+    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());
+    for (const c of cars) c.hidden=false;
+    const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
+    const seen=()=>{const s=[];for (const t of Object.values(f.tiers)) for (const k of ['near','mid','low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) if (a[i*16+13]>-1e4) s.push(k+a.slice(i*16+12,i*16+15).join());}return s.sort().join('|');};
+    let n=0;
+    for (let x=-40;x<=100;x+=.5) {
+      camera.position.set(x,y,z);camera.lookAt(30,0,17);camera.updateMatrixWorld();
+      f.rule.keep=false;for (let i=0;i<3;i++) f.update(camera,0,0);
+      const every=seen();
+      f.rule.keep=true;f.update(camera,0,0);
+      assert.equal(seen(),every,`eye at ${x},${y},${z}`);
+      n+=every.length;
+    }
+    assert.ok(n>0);
+  }
+});
