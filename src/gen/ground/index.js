@@ -243,7 +243,8 @@ export function* groundSteps(tile) {
   yield;
   const coverBounds=bounds.map((v,i)=>i<2?v-COVER_PAD:v+COVER_PAD);
   // The plant kit's crown reading, which the cover reads first, in pieces of its own.
-  if (tile.imagery) for (const step=evidenceSteps(tile);!step.next().done;) yield;
+  // Delegated, so a step can hand a promise to the worker and get its answer back (the scout's crown reading).
+  if (tile.imagery) yield* evidenceSteps(tile);
   const read=readCover(tile,area,1,{taken:(x,z)=>code(x,z)>0 || built(x,z)>0,isRoad:(x,z)=>code(x,z)===CODE.road});
   shoreCover(read,water,tile.origin);
   tile.coverAt=cellAt(read.grid);

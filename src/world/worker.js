@@ -68,7 +68,8 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     tile.stage=stages;
     // With a line to the scout, the crown reading is done there while the ground is made (remote-canopy.js). Its site is built
     // without the ground's surfaces and space, which the reading does not use.
-    if (canopyLine()) tile.canopyAsk=()=>{tile.canopyJob=askCanopy(tile,buildSite({...tile,surfaceAt:undefined,clearance:undefined}),controller.signal);};
+    if (canopyLine()) tile.canopyAsk=()=>{const early=buildSite({...tile,surfaceAt:undefined,clearance:undefined});tile.earlySite=early;tile.canopyJob=askCanopy(tile,early,controller.signal);};
+    if (canopyLine() && options.canopyCheck) tile.canopyCheck=(remote,local,late)=>{timing['canopy check']=canopyDiff(remote,local,tile.earlySite,late);};
     for (const kit of kits) if (kit.evidence) {
       try {await kit.evidence(tile,controller.signal,started.get(kit));} catch (error) {
         controller.signal.throwIfAborted();
@@ -190,6 +191,21 @@ async function sheet({sx,sz,origin,epoch}) {
   postMessage({type:'sheeted',epoch,work:work()});
 }
 const inside=(p,[w,n,e,s])=>p.x>=w && p.x<e && p.z>=n && p.z<s;
+/** For the tools: the first place two crown readings differ, and whether the early and late site rasters agree on roofs and water. */
+function canopyDiff(a,b,early,late) {
+  const out=[];
+  let sites=0;
+  for (let k=0;k<late.kind.length;k++) {const x=early.kind[k],y=late.kind[k];if (x!==y && (x===4 || y===4 || x===7 || y===7)) sites++;}
+  out.push(`site roof/water cells differ ${sites}, crop ${early.crop.some((v,k)=>v!==late.crop[k])}`);
+  if (!a || !b) {out.push(`null ${!a} ${!b}`);return out.join('; ');}
+  for (const [name,x,y] of [['luma',a.layers.luma,b.layers.luma],['veg',a.layers.veg,b.layers.veg],['nir',a.layers.nir,b.layers.nir],['mask',a.seg.mask,b.seg.mask],['score',a.seg.score,b.seg.score],['depth',a.depth,b.depth]]) {
+    let n=0,first=-1;
+    for (let k=0;k<x.length;k++) if (x[k]!==y[k]) {n++;if (first<0) first=k;}
+    if (n) out.push(`${name} ${n} (first ${first})`);
+  }
+  out.push(`floor ${a.seg.floor===b.seg.floor} bright ${a.seg.bright===b.seg.bright} crowns ${a.crowns.length}/${b.crowns.length}`);
+  return out.join('; ');
+}
 
 self.onmessage=({data})=>{
   if (data.type==='load') load(data);
@@ -208,5 +224,5 @@ self.onmessage=({data})=>{
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
   else if (data.type==='lidarClient') serveLidar(data.port,lidarSource);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
-  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets};setVisit(data.visit);reset();}
+  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,canopyCheck:data.canopyCheck};setVisit(data.visit);reset();}
 };
