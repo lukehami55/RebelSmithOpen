@@ -177,9 +177,6 @@ const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(mater
   },
   'veg:':plants.external(),
 });
-// The season's full shaders link in the background only while no tile is being made: flying at 58 m/s they took 15-20 s of the
-// graphics process from the four cores the tile workers share (perfaudit B, A). ?links=always links them regardless, as before.
-const LINKS_WAIT=params.get('links')!=='always';
 const world=new World({scene,renderer,ground,materials,instancer,radius:Number(params.get('radius')) || tier.radius,crew:Number(params.get('crew')) || 0});
 addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint])].filter(m=>m?.isMaterial).map(material=>({material})));
 const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
@@ -403,7 +400,7 @@ function step(now) {
   if (state==='play' || state==='pause' || state==='settle') game.update(dt,time.value);
   // A frame left out while the season's shaders change over (render/season-variants.js): the last one stays up.
   let changeOver=false;
-  if (state==='play' || state==='pause') {seasonArrive(view,scene,camera,now);changeOver=seasonTick(now,LINKS_WAIT && world.pending.size>0);prepareWith(view,scene,camera);prepareTick();}
+  if (state==='play' || state==='pause') {seasonArrive(view,scene,camera,now);changeOver=seasonTick(now);prepareWith(view,scene,camera);prepareTick();}
   if ((state==='play' || state==='settle') && !free.on) glide.update(dt,camera,state==='settle'?shell.arrival.pose:null,settings.fov);
   if (free.on) {
     camera.position.set(free.x,free.y,free.z);

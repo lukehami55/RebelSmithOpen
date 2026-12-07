@@ -154,8 +154,7 @@ class Job {
 
 let fence=null,fencedAt=0;
 /** Each frame while the player is in the world (playing or paused). Returns true when this frame must not be drawn. */
-/** busy: tiles are being made (main.js): the background links wait, as they share the cores the tile workers need. */
-export function seasonTick(now,busy=false) {
+export function seasonTick(now) {
   if (mode==='full' || !arrived || !link) return false;
   const gl=link.view.renderer.getContext();
   if (mode==='swapping') {
@@ -174,7 +173,7 @@ export function seasonTick(now,busy=false) {
     job.clear();job=null;
     return false;
   }
-  if (want<2 && (now<startAt || busy)) return false;
+  if (want<2 && now<startAt) return false;
   if (!job) job=new Job();
   let t=performance.now();
   if (now-scanned>(want>=3?250:3000)) {scanned=now;job.scan(link.scene);note('scan',t);t=performance.now();}
