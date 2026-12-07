@@ -48,6 +48,10 @@ function generate(tile) {
   try {landmarks=buildLandmarks(sink,tile,structures);} catch (error) {errors.push(`landmarks: ${error.stack ?? error}`);}
   const {signs,fuel,...out}=sink.output();
   bindPorchLamps(out.meshes,out.instances);
+  // A tile built in stages (world/worker.js): stage 2 sends no close detail, stage 3 only it. Both build all of it: the trim reads
+  // back its own pieces (gutters for the downspouts, the near budget), so leaving it unbuilt changed the houses (perfaudit A).
+  if (tile.stage===3) return {meshes:out.meshes.filter(p=>p.lod==='near'),instances:[],colliders:[],meta:{}};
+  if (tile.stage===2) out.meshes=out.meshes.filter(p=>p.lod!=='near');
   // near packets hold only additive detail that dithers out in the shader over packet.fade; nothing is ever swapped.
   return {...out,meta:{frontage:plan.frontage,covers:plan.covers,signs:signs ?? [],fuel:fuel ?? [],structures,landmarks,classes,errors,lod:{near:'additive',fade:'shader dither over packet.fade [start,end]'}}};
 }

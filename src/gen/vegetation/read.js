@@ -48,8 +48,17 @@ export function* evidenceSteps(tile) {
   if (EVIDENCE.has(tile)) return;
   const site=buildSite(tile);
   yield;
-  const out={site,canopy:yield* readCanopy(tile,site)};
+  // Read in the scout while the ground was being made (world/remote-canopy.js): the step yields the answer's promise, the worker
+  // awaits it and hands the canopy back. The same reading of the same photographs and the same site.
+  const out={site,canopy:tile.canopyJob?yield tile.canopyJob:yield* readCanopy(tile,site)};
+  // For the tools (tile.canopyCheck): where the scout's reading differs from this worker's own.
+  if (tile.canopyJob && tile.canopyCheck) tile.canopyCheck(out.canopy,yield* readCanopy(tile,site),site);
   EVIDENCE.set(tile,out);
+}
+/** The crown reading alone, from a sampler of the tile's photographs, its bounds and a site ({kindAt, cropAt}). */
+export function canopyFrom(imagery,bounds,site) {
+  const steps=readCanopy({imagery,bounds},site);
+  for (;;) {const {done,value}=steps.next();if (done) return value;}
 }
 
 function* readCanopy(tile,site) {

@@ -5,9 +5,10 @@ import {coverTexture} from '../render/textures.js';
 import {sampleSurface} from './surface-index.js';
 import {createWaterQuery} from './water-query.js';
 import {NearDetail} from './near.js';
+import {Stages,STAGED} from './stages.js';
 import {Reveal,SOON} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
-import {blockOf,chooseWorker,etaTo,gapTo,nextSheet,restAfter,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
+import {blockOf,chooseWorker,etaTo,gapTo,nextSheet,restAfter,sched,SCHED_LIST,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {roadAhead} from './road-ahead.js';
 
@@ -30,6 +31,10 @@ const SERVICES=[[/imagery/,'aerial photographs'],[/elevation|prd-tnm|elevation-t
 
 // Tiles lately left: a city's weigh five times a suburb's, so it is their weight that counts.
 const PLAN=60; // ms
+// The scout reads the laser survey for the tile workers; `?lidar=tile` keeps it on them (for A/B).
+const LIDAR_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('lidar')!=='tile';
+// The scout may read the crowns too (remote-canopy.js): an experiment, off until its sameness is proven; `?canopy=scout` turns it on.
+const CANOPY_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('canopy')==='scout';
 const SHELF=28,SHELF_BYTES=130e6,LIMIT=45000,RUSH=24;
 const ORDER={water:1,waterDeep:1,recPaint:1,paint:2,recFabric:2};
 
@@ -55,6 +60,7 @@ export class World {
       worker.onmessage=({data})=>this.receive(data);
       worker.onerror=event=>console.error('World worker:',event.message);
       worker.postMessage({type:'net',port:line.port1},[line.port1]);
+      worker.postMessage({type:'sched',list:SCHED_LIST});
       this.net.postMessage({type:'client',port:line.port2},[line.port2]);
       return worker;
     };
@@ -72,6 +78,18 @@ export class World {
       const line=new MessageChannel();
       worker.postMessage({type:'photos',port:line.port1},[line.port1]);
       this.scoutWorker.postMessage({type:'photoClient',port:line.port2},[line.port2]);
+      // and their laser survey (data/lidar/remote.js).
+      if (LIDAR_SCOUT) {
+        const laser=new MessageChannel();
+        worker.postMessage({type:'lidar',port:laser.port1},[laser.port1]);
+        this.scoutWorker.postMessage({type:'lidarClient',port:laser.port2},[laser.port2]);
+      }
+      // and their crown reading (remote-canopy.js).
+      if (CANOPY_SCOUT) {
+        const crowns=new MessageChannel();
+        worker.postMessage({type:'canopy',port:crowns.port1},[crowns.port1]);
+        this.scoutWorker.postMessage({type:'canopyClient',port:crowns.port2},[crowns.port2]);
+      }
     }
     this.depth=3; // tiles one worker has in hand: two arriving while one is built
     this.homes=new Map(); // 512 m block -> the worker that holds its sources
@@ -88,6 +106,7 @@ export class World {
     this.queue=[];
     this.castersDirty=false;
     this.near=new NearDetail(this);
+    this.stages=new Stages(this);
     this.quick=false; // nobody is looking: tiles are put in as fast as they come
     this.reveal=new Reveal(this);
     this.water=createWaterQuery(this);
@@ -113,6 +132,7 @@ export class World {
     this.net.postMessage({type:'open',origin});
     this.homes.clear();
     this.shelf.clear();
+    this.stages.reset();
     this.anchors=[];
     this.summoned=null;
     this.scouted.clear();
@@ -148,6 +168,7 @@ export class World {
     if (performance.now()-this.planned>PLAN) this.plan(ahead,player);
     for (const tile of this.tiles.values()) if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
     this.near.update(x,z,this.eye ?? {x,y:0,z});
+    this.stages.update(this.eye ?? {x,y:0,z});
     // Install at most one tile per frame, the one wanted soonest, and tell of it in the next.
     const idle=!this.fresh && !this.queue.length;
     if (this.rushing(x,z)) this.rush(ahead);
@@ -190,8 +211,8 @@ export class World {
     const fast=sideWait(Math.hypot(player.vx,player.vz))>0,way=fast?open.find(t=>t.way):null;
     const wide=most;
     if (open.length && loads.every(n=>n>=most)) {
-      const worst=worstJob(this.pending.values(),player,(way ?? open[0]).eta,12,false);
-      if (worst) {this.cancel(worst);loads[worst.worker]--;}
+      const worst=worstJob(this.pending.values(),player,(sched('margin')?open[0]:way ?? open[0]).eta,sched('margin')?8:12,false);
+      if (worst) {this.cancel(worst,'worst',player);loads[worst.worker]--;}
     }
     for (const next of open) {
       const kept=this.shelf.take(next.key);
@@ -200,12 +221,12 @@ export class World {
         this.queue.push(kept);
         continue;
       }
-      const worker=chooseWorker(next.tx,next.tz,loads,this.homes,fast?next.way?wide:most-1:most);
+      const worker=chooseWorker(next.tx,next.tz,loads,this.homes,fast && !sched('last')?next.way?wide:most-1:most);
       if (worker<0) continue;
       loads[worker]++;
       this.homes.set(blockOf(next.tx,next.tz),worker);
       this.pending.set(next.key,{...next,worker,at:now,stage:'sent'});
-      this.workers[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,way:next.way,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now)});
+      this.workers[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,way:next.way,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now),stages:STAGED?2:0});
     }
     this.scout(player,now);
     // Letting go costs a little too: one tile a frame, unless they pile up.
@@ -220,7 +241,7 @@ export class World {
     for (const t of resting) this.reveal.hide(t);
     // What is not wanted any more is given up unless it is being built. (Giving up what is still wanted, even behind, only
     // has it asked for again: measured, that churn cost more than it saved.)
-    for (const p of [...this.pending.values()]) if (p.stage!=='build' && !(gapToAnchors(anchors,p.tx,p.tz)<STAND) && !beyond.has(p.key) && away(p.tx,p.tz)>keep && etaTo(p.tx,p.tz,player)>40) this.cancel(p);
+    for (const p of [...this.pending.values()]) if (p.stage!=='build' && !(gapToAnchors(anchors,p.tx,p.tz)<STAND) && !beyond.has(p.key) && away(p.tx,p.tz)>keep && etaTo(p.tx,p.tz,player)>40) this.cancel(p,'stale',player);
   }
   /** Sends for the sources of the country ahead, before its tiles are begun. */
   scout(player,now) {
@@ -271,9 +292,10 @@ export class World {
     if (this.wire?.down?.some(host=>!/^(imagery|basemap)\./.test(host)) && (fail || Math.hypot(vx,vz)>26)) return true;
     return Boolean(fail && now-fail.since>LIMIT);
   }
-  cancel(job) {
+  cancel(job,why='',player=null) {
     this.pending.delete(job.key);
-    if (this.cancels.length<2000) this.cancels.push({key:job.key,stage:job.stage,way:job.way,ms:Math.round(performance.now()-job.at)});
+    if (this.cancels.length<2000) this.cancels.push({key:job.key,stage:job.stage,way:job.way,ms:Math.round(performance.now()-job.at),why,
+      gap:player?Math.round(gapTo(player.x,player.z,job.tx,job.tz)):null,eta:player?+etaTo(job.tx,job.tz,player).toFixed(1):null,at:Math.round(performance.now())});
     this.wasted=(this.wasted ?? 0)+1;
     this.workers[job.worker]?.postMessage({type:'cancel',key:job.key});
   }
@@ -291,11 +313,13 @@ export class World {
     if (data.work?.decodes.length && this.decodes.length<40000) for (const d of data.work.decodes) this.decodes.push([data.work.worker,...d]);
     if (data.work && this.lags.length<20000) this.lags.push([data.work.worker,data.work.at,data.work.lag,data.type]);
     if (data.epoch!==this.epoch) return;
+    if (this.stages.receive(data)) return;
     if (data.type==='horizon') {this.onHorizon?.(data);return;}
     if (data.type==='scouted') {this.scouting--;return;}
     if (data.type==='sheeted') {this.sheeting--;return;}
     if (data.type==='stage') {const p=this.pending.get(data.key);if (p) {p.stage=data.stage;p[data.stage]=performance.now();}return;}
     if (data.type==='failed') {
+      if ((this.failedLog ??=[]).length<500) this.failedLog.push({key:data.key,at:Math.round(performance.now()),message:String(data.message).slice(0,200)});
       this.planned=0;
       this.pending.delete(data.key);
       const fail=this.failed.get(data.key) ?? {count:0};
@@ -327,6 +351,7 @@ export class World {
     tile.fading=this.near.entries(tile);
     for (const id of this.destroyed) this.raze(tile,id);
     this.tiles.set(data.key,tile);
+    this.stages.installed(tile,job);
     this.spillOver(tile,true);
     this.root.add(group);
     lap.push(performance.now());
@@ -335,7 +360,7 @@ export class World {
     tile.trace={...data.trace,wanted:Math.round(performance.timeOrigin+(this.wantedAt.get(data.key) ?? job.at)),asked:Math.round(performance.timeOrigin+job.at),standing:Math.round(performance.timeOrigin+began),here:[]};
     this.wantedAt.delete(data.key);
     this.fresh=tile;
-    if (this.quick || !this.focus || gapTo(this.focus[0],this.focus[1],tile.tx,tile.tz)<SOON) this.reveal.show(tile);
+    if (!tile.waiting && (this.quick || !this.focus || gapTo(this.focus[0],this.focus[1],tile.tx,tile.tz)<SOON)) this.reveal.show(tile);
     // Where this tile's time went: in the worker (epoch ms) and here (ms: meshes, lanes, listeners).
     tile.trace.here.push(...lap.map((t,i)=>+(t-(i?lap[i-1]:began)).toFixed(1)));
   }
@@ -379,7 +404,8 @@ export class World {
     this.instancer?.remove(key);
     this.unmergeLanes(tile);
     // Ground just left is often wanted again: it is kept as it was made for a while.
-    if (tile.epoch===this.epoch && !tile.degraded.length) {
+    this.stages.dropped(tile);
+    if (tile.epoch===this.epoch && !tile.degraded.length && this.stages.shelvable(tile)) {
       this.shelf.put(key,tile.tx,tile.tz,tile.made,weightOf(tile.made));
     }
     for (const f of this.listeners) f('remove',tile);

@@ -159,7 +159,7 @@ export class LidarSource {
     this.nodes.set(url,node);
     this.nodePoints+=node.count;
     for (const [old,value] of this.nodes) {
-      if (this.nodePoints<=CACHE_POINTS || old===url) break;
+      if (this.nodePoints<=(this.most ?? CACHE_POINTS) || old===url) break;
       this.nodes.delete(old);
       this.nodePoints-=value.count;
     }

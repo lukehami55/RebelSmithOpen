@@ -115,6 +115,22 @@ function spanLines(e) {
     .filter(p=>p.length>1).map(points=>({points,box:extent(points)}));
 }
 const joints=new WeakMap();
+// Whether two span lines bear on one another, remembered by their exact coordinates: downtown every round of every tile of a block
+// asks the same pairs again (STRUCTURE_REACH), and the answer is a pure function of the two lines.
+const lineIds=new Map(),borne=new Map();
+const lineId=line=>{
+  const key=line.key??=line.points.join(';');
+  let id=lineIds.get(key);
+  if (id===undefined) lineIds.set(key,id=lineIds.size);
+  return id;
+};
+function bearsOnce(a,b) {
+  if (lineIds.size>4094) {lineIds.clear();borne.clear();}
+  const key=lineId(a)*4096+lineId(b);
+  let v=borne.get(key);
+  if (v===undefined) borne.set(key,v=bears(a.points,b.points));
+  return v;
+}
 /** Where a chain of a segment cut by map tiles lies on the whole: at(s) fraction of the segment at s metres along the chain, or null.
  *  Read from connectors the chain shares with ways that are whole (their own position is known), and from an end that is the segment's own. */
 export function locate(chain,tags,known) {
@@ -170,7 +186,7 @@ export async function loadSegments(source,padded,origin,geoBox,context,{whole=tr
         for (const o of at.get(c.id) ?? []) if (o.e!==e && overlaps(o.e.box,reach) &&
           o.e.tags.spans.some(([p,q])=>o.at>=p-1e-6 && o.at<=q+1e-6)) add(o.e);
       }
-      if (spans.has(e)) for (const o of spans) if (!need.has(o.id) && overlaps(o.box,e.box,12) && overlaps(o.box,reach) && spanLines(e).some(a=>spanLines(o).some(b=>overlaps(a.box,b.box,12) && bears(a.points,b.points)))) add(o);
+      if (spans.has(e)) for (const o of spans) if (!need.has(o.id) && overlaps(o.box,e.box,12) && overlaps(o.box,reach) && spanLines(e).some(a=>spanLines(o).some(b=>overlaps(a.box,b.box,12) && bearsOnce(a,b)))) add(o);
     }
     // Marks stand on the last gathering: past the last round a way still cut is read where it is known.
     if (!wanted.size || round>=ROUNDS) break;

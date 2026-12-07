@@ -15,7 +15,7 @@ import {PLACES} from './route-places.mjs';
 import {confine,pretend} from './laptop.mjs';
 
 const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];};
-const dists=arg('dists','A=work/dist-look').split(',').map(p=>{const [name,spec]=p.split('='),[dir,extra='']=spec.split('@');return {name,dir:resolve(dir),extra};});
+const dists=arg('dists','A=work/dist-look').split(',').map(p=>{const i=p.indexOf('='),[name,spec]=[p.slice(0,i),p.slice(i+1)],[dir,extra='']=spec.split('@');return {name,dir:resolve(dir),extra};});
 const ROUTES={
   iowa:{at:PLACES.iowa,kind:'straight'},
   ply:{at:PLACES.plymouth,kind:'straight'},
@@ -26,7 +26,8 @@ const ROUTES={
 const routes=arg('routes','iowa').split(','),speeds=arg('speeds','26,45,58,80,100').split(',').map(Number),cache=arg('cache','cold'),passes=Number(arg('passes','1'));
 const cores=Number(arg('cores','4')),net=arg('net','50/40'),query=arg('query','quality=balanced'),metres=Number(arg('metres','2600'));
 const secondsAt=speed=>Number(arg('seconds',''))||Math.max(30,Math.min(60,metres/speed));
-const adapters=JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'}));
+// Which graphics adapter: DXGI is Windows only; elsewhere the browser picks.
+const adapters=process.platform==='win32'?JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'})):[];
 const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[arg('gpu','radeon')]) && !a.software);
 const [mbps,rtt]=net.split('/').map(Number);
 const survey=await serve({mbps,rtt,think:Number(arg('think','1'))});
@@ -68,14 +69,16 @@ async function fly({browser,system,url},context,dist,route,speed,measured=true) 
   await page.waitForTimeout(3000);
   await survey.reset();
   const cpu0=await cpu(system);
-  const flight=await page.evaluate(path,{kind:route.kind,speed,seconds,road:Boolean(route.road),bearing:route.bearing ?? null,measured});
+  const flight=await page.evaluate(path,{kind:route.kind,speed,seconds,road:Boolean(route.road),bearing:route.bearing ?? null,measured,alt:arg('alt','')});
   const out={arrival,settled,flight,cpu:less(await cpu(system),cpu0),net:await survey.stats(),errors:[...errors]};
   await page.close();
   return out;
 }
 
 // Runs in the page.
-async function path({kind,speed,seconds,road,bearing,measured}) {
+// --alt A,B (perfaudit A): the drone's height above ground goes from A to B over the flight (a descent), instead of 55 m.
+async function path({kind,speed,seconds,road,bearing,measured,alt}) {
+  const [altA,altB]=alt?alt.split(',').map(Number):[55,55];
   const r=window.rebel,{world,horizon}=r,T=256,raf=()=>new Promise(requestAnimationFrame);
   const start=bearing!==null?(r.home ?? {x:0,z:0}):r.game.focus?{x:r.game.focus.x,z:r.game.focus.z}:{x:0,z:0},x0=start.x,z0=start.z;
   const legs={straight:t=>[speed*t,0],car:t=>[speed*t,40*Math.sin(t*speed/400)]};
@@ -125,6 +128,8 @@ async function path({kind,speed,seconds,road,bearing,measured}) {
   for (const k of ['cancels','decodes','lags']) world[k]??=[];
   world.wantedAt??=new Map();
   const c0=world.cancels.length,d0=world.decodes.length,l0=world.lags.length;
+  // Tiles built in stages (perfaudit A): their stage-3 log from here on, and how many staged tiles stood.
+  const s0=world.stages?.log.length ?? 0,m0=world.stages?.made ?? 0,f0=world.stages?.forced ?? 0,k0=world.stages?.skipped ?? 0;
   let ground=null,last=performance.now();
   began=performance.now();
   const t0=Math.round(performance.timeOrigin+began);
@@ -134,7 +139,7 @@ async function path({kind,speed,seconds,road,bearing,measured}) {
     const [x,z]=at(t),[ax,az]=at(t+.25),g=world.groundAt(x,z);
     if (g) ground=ground===null?g.y:ground+(g.y-ground)*.2;
     const yaw=Math.hypot(ax-x,az-z)>.2?Math.atan2(-(ax-x),-(az-z)):r.free.yaw;
-    Object.assign(r.free,{on:true,x,z,y:(ground ?? 0)+(low?2.2:55),yaw,pitch:low?-.03:-.22});
+    Object.assign(r.free,{on:true,x,z,y:(ground ?? 0)+(low?2.2:altA+(altB-altA)*Math.min(1,t/seconds)),yaw,pitch:low?-.03:-.22});
     const tile=world.tiles.get(`${Math.floor(x/T)},${Math.floor(z/T)}`);
     under.push(tile?1:0);
     for (const [k] of world.pending) if (!asked.has(k)) asked.set(k,t);
@@ -169,7 +174,8 @@ async function path({kind,speed,seconds,road,bearing,measured}) {
   // Everything else made during the flight (beyond 400 m of the route): what held the workers.
   const listed=new Set(tiles.map(t=>t.key)),others=[...events].filter(([k,e])=>!listed.has(k) && e.first>0).map(([key,e])=>({key,first:e.first,gap:e.gap,trace:e.trace,worker:e.worker,shelf:e.shelf,cpu:['plan','ground','buildings','garages','rooftop','industry','rural','streetscape','recreation','yards','water','props','vegetation','index'].reduce((a,k)=>a+(e.timing?.[k] ?? 0),0)}));
   return {kind,speed,seconds,t0,others,frames,under:under.filter(u=>!u).length/under.length,tiles,cancels:world.cancels.slice(c0),decodesFlight:world.decodes.slice(d0),decodesAll:world.decodes.slice(),
-    lags:world.lags.slice(l0),netlog,latency:world.latency,work:world.work,failed:[...world.failed].length,workers:world.workers.length};
+    lags:world.lags.slice(l0),netlog,latency:world.latency,work:world.work,failed:[...world.failed].length,workers:world.workers.length,
+    stages:world.stages?{log:world.stages.log.slice(s0),made:world.stages.made-m0,forced:world.stages.forced-f0,skipped:world.stages.skipped-k0,staged:[...world.tiles.values()].filter(t=>t.rest).map(t=>({key:t.key,rest:t.rest}))}:null};
 }
 
 const q=(list,f)=>{const a=list.filter(Number.isFinite).sort((x,y)=>x-y);return a.length?a[Math.min(a.length-1,Math.floor(a.length*f))]:null;};

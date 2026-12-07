@@ -1,16 +1,34 @@
 // Which tiles to make next, and where. Pure: World carries out the orders.
-import {corridor,gapToBox,gapToPath,needOf,reachAside} from './arrival.js';
+import {corridor,etaOf,gapToBox,gapToPath,needOf,publishedAside,reachAside} from './arrival.js';
+// Tile scheduling at speed follows the published policy (75447c7). Pass 4 had added a twenty-second wait for tiles more than 120 m off
+// the way, ordering by when a tile enters the picture (needOf) instead of when it is reached (etaOf), the last worker place kept for the
+// way, a wider swap margin, a narrower side band from 15 m/s and a longer scout reach. On a 4-core laptop at 58 m/s the drone then asked
+// for side-row tiles 0-2 s before passing them (published: 9 s) and gave up 36-92 tiles a flight (published: 0-3): perfaudit A-report.md.
+// ?sched=p4 brings that policy back, or a list of its parts to keep published (eta,side,behind,margin,last,aside,scout) for A/B.
+const PUBLISHED=['eta','side','behind','margin','last','aside','scout'];
+const expand=list=>list.flatMap(k=>k==='pub'?PUBLISHED:k==='p4'?[]:[k]);
+const asked=new URLSearchParams(globalThis.location?.search ?? '').get('sched');
+export const SCHED_LIST=asked===null?['pub']:asked.split(/[,~]/).filter(Boolean);
+const SCHED=new Set(expand(SCHED_LIST));
+queueMicrotask?.(()=>tune());
+export const sched=k=>SCHED.has(k);
+/** Workers are told by the page (their own location has no query). */
+export const setSched=list=>{SCHED.clear();for (const k of expand(list)) SCHED.add(k);tune();};
+// way300: tiles within 300 m of the way count as on it; wait5: a side tile waits 5 s at speed (tuning, perfaudit A).
+// side65: the way-first wait (not published) only from 65 m/s, where the workers cannot keep up with the side rows anyway.
+function tune() {publishedAside(SCHED.has('aside'));WAY=120;WAIT=20;FROM=12;for (const k of SCHED) {const m=/^(way|wait|side)(\d+)$/.exec(k);if (m && m[1]==='way') WAY=Number(m[2]);if (m && m[1]==='wait') WAIT=Number(m[2]);if (m && m[1]==='side') FROM=Number(m[2]);}}
 
 export const TILE=256;
 const box=(tx,tz)=>[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE];
 export const gapTo=(x,z,tx,tz)=>gapToBox(x,z,box(tx,tz));
 /** Seconds until a tile is wanted (arrival.js needOf): everything that orders tiles orders them by it. */
-export const etaTo=(tx,tz,player)=>needOf(box(tx,tz),player);
+export const etaTo=(tx,tz,player)=>(SCHED.has('eta')?etaOf:needOf)(box(tx,tz),player);
 
 // Metres from the way ahead within which a tile is ground the player drives through or sees close: such tiles come first.
-export const WAY=120;
+export let WAY=120;
 /** Seconds a tile beside the way waits behind the tiles on it, by speed: none on foot, twenty at freeway speed. */
-export const sideWait=speed=>Math.max(0,Math.min(1,(speed-12)/18))*20;
+export const sideWait=speed=>Math.max(0,Math.min(1,(speed-FROM)/(FROM>12?10:18)))*WAIT;
+let WAIT=20,FROM=12;
 
 /**
  * Tiles wanted around a moving player: [{key,tx,tz,eta,gap,way}] soonest first, and the keys of the
@@ -28,10 +46,10 @@ export function wantedTiles(player,radius,latency) {
     // What slides past at the rim of a fast flight would only arrive behind.
     if (gap<=radius && aside<radius && off>aside+25 && gap>TILE) continue;
     // Behind a fast player: what is passed is not made (the horizon stands there), but the tile just left is kept.
-    if (speed>15 && gap>TILE && ((tx+.5)*TILE-x)*ux+((tz+.5)*TILE-z)*uz<-TILE) continue;
+    if (!SCHED.has('behind') && speed>15 && gap>TILE && ((tx+.5)*TILE-x)*ux+((tz+.5)*TILE-z)*uz<-TILE) continue;
     const key=`${tx},${tz}`,way=speed>3 && off<WAY,eta=etaTo(tx,tz,player);
     if (gap>radius) beyond.add(key);
-    list.push({key,tx,tz,gap,eta,way,order:eta+(way?0:wait)});
+    list.push({key,tx,tz,gap,eta,way,order:eta+(way || SCHED.has('side')?0:wait)});
   }
   list.sort((a,b)=>a.order-b.order || a.gap-b.gap);
   return {list,beyond};
@@ -81,7 +99,7 @@ export function nextSheet({x,z},reach,asked) {
 }
 /** The 512 m squares whose sources to send for, soonest first: the disc's rim at rest, the way ahead on the move. */
 export function scoutSquares(player,radius,rim=64) {
-  const {x,z,vx,vz}=player,speed=Math.hypot(vx,vz),reach=speed>3?Math.min(3000,speed*60):0,span=Math.max(radius+rim,reach),out=[];
+  const {x,z,vx,vz}=player,speed=Math.hypot(vx,vz),reach=speed>3?(SCHED.has('scout')?Math.min(2600,speed*34):Math.min(3000,speed*60)):0,span=Math.max(radius+rim,reach),out=[];
   for (let bz=Math.floor((z-span)/SQUARE);bz<=Math.floor((z+span)/SQUARE);bz++) for (let bx=Math.floor((x-span)/SQUARE);bx<=Math.floor((x+span)/SQUARE);bx++) {
     const b=[bx*SQUARE,bz*SQUARE,(bx+1)*SQUARE,(bz+1)*SQUARE];
     if (gapToBox(x,z,b)>radius+rim && !(reach>0 && gapToPath(b,player,reach)<300)) continue;

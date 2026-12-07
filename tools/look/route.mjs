@@ -21,10 +21,10 @@ import {confine,pretend} from './laptop.mjs';
 
 const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];},flag=n=>process.argv.includes('--'+n);
 // A dist may carry its own query after '@' (A=dir@streets=old): one build, two modes.
-const dists=arg('dists','A=work/dist-look').split(',').map(p=>{const [name,spec]=p.split('='),[dir,extra='']=spec.split('@');return {name,dir:resolve(dir),extra};});
+const dists=arg('dists','A=work/dist-look').split(',').map(p=>{const i=p.indexOf('='),[name,spec]=[p.slice(0,i),p.slice(i+1)],[dir,extra='']=spec.split('@');return {name,dir:resolve(dir),extra};});
 const place=arg('place','plymouth'),at=PLACES[place] ?? place.split(',').map(Number),kind=arg('path','straight'),speed=Number(arg('speed',kind==='car'?'45':'58')),seconds=Number(arg('seconds','45'));
 const net=arg('net','50/40'),passes=Number(arg('passes','1')),query=arg('query','quality=balanced');
-const adapters=JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'}));
+const adapters=process.platform==='win32'?JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'})):[];
 const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[arg('gpu','nvidia')]) && !a.software);
 const [mbps,rtt]=net.includes('/')?net.split('/').map(Number):[0,0];
 const survey=net==='live'?null:await serve({mbps,rtt,think:net==='fast'?0:Number(arg('think','1')),slow:arg('slow',''),fail:arg('fail',''),offline:flag('offline')});

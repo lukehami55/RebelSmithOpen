@@ -1,6 +1,6 @@
 // Worker side: one tile computes at a time, in pieces, and the piece that runs next belongs to the
 // tile the player reaches first. Between pieces the worker hears its messages.
-import {etaTo,sideWait} from './scheduler.js';
+import {etaTo,sched,sideWait} from './scheduler.js';
 
 let channel=null;
 const later=[];
@@ -40,7 +40,7 @@ export class Turns {
     let best=0,least=Infinity;
     // As the world orders them: at speed a tile beside the way waits behind the tiles on it (job.way false).
     const aside=sideWait(Math.hypot(this.player.vx ?? 0,this.player.vz ?? 0));
-    this.ready.forEach((e,i)=>{const t=this.order(e.job.tx,e.job.tz,this.player)-(e.job.begun?1.5:0)+(e.job.way===false?aside:0);if (t<least) {least=t;best=i;}});
+    this.ready.forEach((e,i)=>{const t=this.order(e.job.tx,e.job.tz,this.player)-(e.job.begun?1.5:0)+(e.job.way===false && !sched('side')?aside:0);if (t<least) {least=t;best=i;}});
     const [entry]=this.ready.splice(best,1);
     this.running=entry.job;
     entry.job.begun=true;

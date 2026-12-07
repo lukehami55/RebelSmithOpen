@@ -6,17 +6,24 @@ import {attachNet} from '../data/net.js';
 import {setVisit} from '../data/imagery-store.js';
 import {setTraveller} from '../data/hurry.js';
 import {Turns} from './turns.js';
+import {setSched} from './scheduler.js';
 import {transferables} from '../core/packets.js';
 import {foldNear} from '../core/fold.js';
-import {groundSteps} from '../gen/ground/index.js';
+import {groundSteps,laneSet} from '../gen/ground/index.js';
+import {generateBuildings} from '../gen/buildings/index.js';
 import {buildSurfaceIndex} from './surface-index.js';
 import {loadHorizon} from '../gen/horizon.js';
-import {kits} from './kits.js';
+import {kits,lidarSource} from './kits.js';
+import {attachLidar,serveLidar} from '../data/lidar/remote.js';
+import {askCanopy,attachCanopy,canopyLine,serveCanopy} from './remote-canopy.js';
+import {buildSite} from '../gen/vegetation/site.js';
 import {drainDecodes} from '../data/decode-log.js';
 
 // Set by the page: workers cannot know where the app is served from.
 let assetBase=new URL('assets/',self.location.origin).href,options={};
 let source,jobs=new Map();
+// Tiles built in stages (load with stage 2): what their close detail needs, until it is asked for (detail()) or let go.
+const held=new Map(),HOLD=Number(globalThis.HOLD_TILES ?? 12);
 // For the tools: which worker decoded what (data/decode-log.js).
 const me=Math.random().toString(36).slice(2,7),work=()=>({worker:me,decodes:drainDecodes(),lag:Math.round(lagSum),at:Math.round(performance.timeOrigin+performance.now())});
 const turns=new Turns();
@@ -26,12 +33,13 @@ setInterval(()=>{const n=performance.now();lagSum+=Math.max(0,n-lagAt-100);lagN+
 function reset() {
   for (const job of jobs.values()) job.abort();
   jobs=new Map();
+  held?.clear();
   source=new TileSource();
   for (const kit of kits) kit.reset?.(assetBase,options);
 }
 reset();
 
-async function load({key,tx,tz,origin,epoch,allow=false,way}) {
+async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
   const controller=new AbortController(),job={tx,tz,way,signal:controller.signal},timing={},at={};
   jobs.set(key,controller);
   const stage=name=>{at[name]=Math.round(performance.timeOrigin+performance.now());postMessage({type:'stage',epoch,key,stage:name});};
@@ -57,6 +65,11 @@ async function load({key,tx,tz,origin,epoch,allow=false,way}) {
     stage('evidence');
     tile.lidar=null;
     tile.buildingPlan=null;
+    tile.stage=stages;
+    // With a line to the scout, the crown reading is done there while the ground is made (remote-canopy.js). Its site is built
+    // without the ground's surfaces and space, which the reading does not use.
+    if (canopyLine()) tile.canopyAsk=()=>{const early=buildSite({...tile,surfaceAt:undefined,clearance:undefined});tile.earlySite=early;tile.canopyJob=askCanopy(tile,early,controller.signal);};
+    if (canopyLine() && options.canopyCheck) tile.canopyCheck=(remote,local,late)=>{timing['canopy check']=canopyDiff(remote,local,tile.earlySite,late);};
     for (const kit of kits) if (kit.evidence) {
       try {await kit.evidence(tile,controller.signal,started.get(kit));} catch (error) {
         controller.signal.throwIfAborted();
@@ -84,9 +97,12 @@ async function load({key,tx,tz,origin,epoch,allow=false,way}) {
     };
     for (const kit of kits) if (kit.plan) {kit.plan(tile);await rest('plan');}
     const steps=groundSteps(tile);
-    let out;
+    let out,answer;
     for (;;) {
-      const {done,value}=steps.next();
+      const {done,value}=steps.next(answer);
+      answer=undefined;
+      // A step may hand over a promise (the scout's crown reading): what it brings is passed back in.
+      if (!done && value?.then) {mark('ground');answer=await value;mark('scout');}
       await rest('ground');
       if (done) {out=value;break;}
     }
@@ -114,6 +130,11 @@ async function load({key,tx,tz,origin,epoch,allow=false,way}) {
       degraded:tile.degraded,lacks:tile.lacks ?? [],trace:at,work:work(),meta:{...out.meta,timing,dem:tile.dem.source,sources:{ground:tile.dem.source,photos:tile.photos,points:tile.lidar?.project ?? 'none',lacks:[...tile.degraded,...(tile.lacks ?? [])].join('; ')},demErrors:tile.dem.errors,errors:tile.vectors.errors},
       map:{water:tile.vectors.water.map(w=>w.outer),buildings:tile.vectors.buildings.map(b=>b.outer)},
       controls:[...tile.controls.values()].filter(c=>inside(c.node,tile.bounds)).map(({node,type,top})=>({x:node.x,z:node.z,key:node.key,type,top}))};
+    if (stages===2) {
+      held.delete(key);held.set(key,{tile,epoch,rest:{trim:true,lanes:true}});
+      while (held.size>HOLD) held.delete(held.keys().next().value);
+      message.staged=true;
+    }
     postMessage(message,transferables([out.meshes,out.instances,index,out.cover]));
   } catch (error) {
     if (!controller.signal.aborted) postMessage({type:'failed',epoch,key,message:String(error.stack ?? error),work:work()});
@@ -121,6 +142,25 @@ async function load({key,tx,tz,origin,epoch,allow=false,way}) {
     turns.give(job);
     if (jobs.get(key)===controller) jobs.delete(key);
   }
+}
+/** Stage 3 of a tile built in stages, from what stage 2 left: its close detail (part 'trim') or its lanes (part 'lanes'). */
+function detail({key,epoch,part}) {
+  const h=held.get(key);
+  if (!h || h.epoch!==epoch || !h.rest[part]) {postMessage({type:'detail',epoch,key,part,missing:true,work:work()});return;}
+  h.rest[part]=false;
+  if (!h.rest.trim && !h.rest.lanes) held.delete(key);
+  const {tile}=h,t0=performance.now();
+  let meshes=[],meta=null;
+  if (part==='trim') {
+    tile.stage=3;
+    meshes=generateBuildings(tile).meshes;
+    tile.stage=2;
+    foldNear(meshes);
+  } else {
+    const {lanes,links}=laneSet(tile);
+    meta={lanes,links};
+  }
+  postMessage({type:'detail',epoch,key,part,meshes,meta,timing:{all:Math.round(performance.now()-t0)},work:work()},transferables([meshes]));
 }
 async function horizon(job) {
   const controller=new AbortController(),id=`horizon ${job.key}`;
@@ -151,6 +191,21 @@ async function sheet({sx,sz,origin,epoch}) {
   postMessage({type:'sheeted',epoch,work:work()});
 }
 const inside=(p,[w,n,e,s])=>p.x>=w && p.x<e && p.z>=n && p.z<s;
+/** For the tools: the first place two crown readings differ, and whether the early and late site rasters agree on roofs and water. */
+function canopyDiff(a,b,early,late) {
+  const out=[];
+  let sites=0;
+  for (let k=0;k<late.kind.length;k++) {const x=early.kind[k],y=late.kind[k];if (x!==y && (x===4 || y===4 || x===7 || y===7)) sites++;}
+  out.push(`site roof/water cells differ ${sites}, crop ${early.crop.some((v,k)=>v!==late.crop[k])}`);
+  if (!a || !b) {out.push(`null ${!a} ${!b}`);return out.join('; ');}
+  for (const [name,x,y] of [['luma',a.layers.luma,b.layers.luma],['veg',a.layers.veg,b.layers.veg],['nir',a.layers.nir,b.layers.nir],['mask',a.seg.mask,b.seg.mask],['score',a.seg.score,b.seg.score],['depth',a.depth,b.depth]]) {
+    let n=0,first=-1;
+    for (let k=0;k<x.length;k++) if (x[k]!==y[k]) {n++;if (first<0) first=k;}
+    if (n) out.push(`${name} ${n} (first ${first})`);
+  }
+  out.push(`floor ${a.seg.floor===b.seg.floor} bright ${a.seg.bright===b.seg.bright} crowns ${a.crowns.length}/${b.crowns.length}`);
+  return out.join('; ');
+}
 
 self.onmessage=({data})=>{
   if (data.type==='load') load(data);
@@ -158,9 +213,16 @@ self.onmessage=({data})=>{
   else if (data.type==='scout') scout(data);
   else if (data.type==='sheet') sheet(data);
   else if (data.type==='player') {turns.player=data.player;setTraveller(data.player);setImageryFocus(data.player.x,data.player.z);}
+  else if (data.type==='sched') setSched(data.list);
   else if (data.type==='net') attachNet(data.port);
   else if (data.type==='photos') attachPhotos(data.port);
   else if (data.type==='photoClient') servePhotos(data.port,()=>source);
+  else if (data.type==='lidar') attachLidar(data.port);
+  else if (data.type==='canopy') attachCanopy(data.port);
+  else if (data.type==='canopyClient') serveCanopy(data.port,()=>source);
+  else if (data.type==='detail') detail(data);
+  else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
+  else if (data.type==='lidarClient') serveLidar(data.port,lidarSource);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
-  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets};setVisit(data.visit);reset();}
+  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,canopyCheck:data.canopyCheck};setVisit(data.visit);reset();}
 };

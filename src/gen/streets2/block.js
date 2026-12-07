@@ -6,6 +6,7 @@ import {osmOf,planned,tagsOf} from './osm.js';
 import {engineReady,loadEngine,runEngine} from './engine.js';
 import {readPlan} from './plan.js';
 import {plannedSection} from './section.js';
+import {decoded} from '../../data/decode-log.js';
 
 export const BLOCK=512,HALO=160;
 const KEEP=24,held=new Map();
@@ -58,6 +59,7 @@ export function blockPlan(tile) {
     }
   } catch (error) {out.error=String(error.message ?? error);}
   out.ms=Math.round(performance.now()-t);
+  decoded('streets',key,out.ms); // the tools count blocks planned twice
   held.set(key,out);
   if (held.size>KEEP) held.delete(held.keys().next().value);
   return out;

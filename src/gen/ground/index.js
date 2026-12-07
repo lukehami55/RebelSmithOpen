@@ -60,6 +60,8 @@ function ownedWalks(paths,[w,n,e,s],plan) {
 const streetEdges=(edges,[w,n,e,s])=>edges.filter(q=>{const m=q.points[q.points.length>>1];return m[0]>=w && m[0]<e && m[1]>=n && m[1]<s && q.service!=='driveway';})
   .map(q=>({id:q.id,cls:q.cls,half:+q.half.toFixed(2),lanes:q.lanes.join(),planned:Boolean(q.planned),counted:q.counted,mid:q.points[q.points.length>>1].map(v=>+v.toFixed(1)),
     ...(q.laneSpec?{spec:q.laneSpec.map(l=>l.kind[0]+(l.to-l.from).toFixed(1)).join(' ')}:{}),...(q.kerb?{kerb:`${q.kerb.left ?? '-'}/${q.kerb.right ?? '-'}`}:{}),...(q.frontage?{front:q.frontage.map(h=>h.length).join('/')}:{}),measured:q.measured,name:q.name}));
+/** The drivable lanes of a tile whose ground stage has run. */
+export const laneSet=tile=>buildLanes(tile.network,tile.controls,tile.bounds,{field:tile.field,padded:tile.padded,structures:tile.structures});
 export function generateGround(tile) {
   const steps=groundSteps(tile);
   for (;;) {const {done,value}=steps.next();if (done) return value;}
@@ -173,6 +175,8 @@ export function* groundSteps(tile) {
   Object.assign(tile,{network,controls,regions,field,surfaceAt,parking,structures,openGround,
     height:(x,z)=>field.height(x,z,roadway(x,z)),clearance:(x,z)=>{const c=Math.min(12,clearance(x,z));return c<2.5?Math.max(0,openGround(x,z)):c;},
     buildingDistance:sampler(distanceTo(footprint,1))});
+  // The crown reading may begin elsewhere now (world/remote-canopy.js): what it reads against is settled.
+  tile.canopyAsk?.();
 
   yield;
   const meshes=[];
@@ -234,11 +238,13 @@ export function* groundSteps(tile) {
   const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
     ...kerbStalls(network.edges,bounds,atKerb,tile.origin,(vectors.paths ?? []).filter(p=>p.crosswalk)),...curbStalls(network.edges.filter(e=>!e.kerb),bounds,(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road,homesOf(tile),tile.origin)];
   const cars=parkCars([...parking.stalls,...kerbsideClass(extra,tile).filter(kerbKept)],bounds,tile.height,.46,tile.origin);
-  const {lanes,links}=buildLanes(network,controls,bounds,{field,padded,structures});
+  // Lanes are for traffic and walkers near the player: a tile built in stages makes them with its close detail (world/worker.js).
+  const {lanes,links}=tile.stage===2?{lanes:[],links:[]}:laneSet(tile);
   yield;
   const coverBounds=bounds.map((v,i)=>i<2?v-COVER_PAD:v+COVER_PAD);
   // The plant kit's crown reading, which the cover reads first, in pieces of its own.
-  if (tile.imagery) for (const step=evidenceSteps(tile);!step.next().done;) yield;
+  // Delegated, so a step can hand a promise to the worker and get its answer back (the scout's crown reading).
+  if (tile.imagery) yield* evidenceSteps(tile);
   const read=readCover(tile,area,1,{taken:(x,z)=>code(x,z)>0 || built(x,z)>0,isRoad:(x,z)=>code(x,z)===CODE.road});
   shoreCover(read,water,tile.origin);
   tile.coverAt=cellAt(read.grid);
