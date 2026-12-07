@@ -24,10 +24,13 @@ let mode='lean',want=0,arrived=false,startAt=0;
 let link=null; // {view, scene, camera}: the background compile once the player is in the world
 
 /** The season state (season-climate.js at) needs nothing the lean build leaves out. */
-export const neutral=s=>s.wet===0 && s.autumn===0 && s.litter===0 && s.dormant===0 && Math.max(s.snow,s.hills)<=.002;
+export const neutral=s=>s.wet===0 && s.autumn===0 && s.litter===0 && s.dormant===0 && Math.max(s.snow,s.hills)<=.002 && (!leafy || s.leaf===1 && s.bloom===0);
+// Plants (leanable(m,'leaf')) lean also leave out the turn, the shedding and the bare wood: their summer is full leaf and no blossom too.
+let leafy=false;
 
-/** A material whose program carries the season (seasonal()). Call before its first use. */
-export function leanable(material) {
+/** A material whose program carries the season (seasonal(); plants: family 'leaf'). Call before its first use. */
+export function leanable(material,family='season') {
+  if (family==='leaf') leafy=true;
   if (mode==='lean') {if (material.defines) delete material.defines.SEASON_LEAN;lean(material);} // seasonal() has just set its own SEASON
   if (!live.has(material)) {
     live.add(material);

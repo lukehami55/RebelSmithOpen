@@ -43,7 +43,8 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   function work(budget) {
     if (!owed.length) return;
     const began=performance.now();
-    while (owed.length && performance.now()-began<budget) {const [key,job]=owed.shift();owing.delete(key);job();}
+    // A job not done in time (a long walk) keeps its place and goes on next frame.
+    while (owed.length && performance.now()-began<budget) {const [key,job]=owed[0];if (job(began+budget)===false) break;owed.shift();owing.delete(key);}
     if (!owed.length) reckon(camera.position.x,camera.position.z,true,false);
   }
   function reckon(cx,cz,later=seeded,queue=true) {
@@ -55,10 +56,11 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     for (const w of mapped() ?? []) {
       const m=w.points[w.points.length>>1];
       if (Math.hypot(m[0]-cx,m[2]-cz)>200) continue;
-      if (later && (w.setting===undefined || w.road===undefined || w.road<=.25 && w.part===undefined)) {if (queue) owe(w,()=>{
+      if (later && (w.setting===undefined || w.road===undefined || w.road<=.25 && w.part===undefined)) {if (queue) owe(w,until=>{
         w.setting??=(()=>{const n=traffic.index.nearest(m[0],m[2],70,l=>!l.isLink && !l.minor);return n?settingOf(n.lane):1;})();
         w.road??=roadShare(w);
-        if (w.road<=.25 && w.part===undefined) w.part=offRoad(w);
+        if (w.road<=.25 && w.part===undefined) {const part=offRoad(w,until);if (part===undefined) return false;w.part=part;}
+        return true;
       });
         continue;
       }
@@ -79,9 +81,14 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
 
   /** Share of a walk's length that lies on the road surface. */
   /** The longest piece of a mapped walk that leaves the road only to cross it (no road at its ends, no road run longer than a street is wide). */
-  function offRoad(w) {
-    const n=Math.max(2,Math.ceil(w.length/1.5)),on=[],at=[];
-    for (let i=0;i<=n;i++) {along(w,w.length*i/n,pt);at.push([pt.x,pt.y,pt.z]);on.push(world.groundAt(pt.x,pt.z,pt.y+1)?.surface==='road');}
+  // until: in play the samples stop at that time and go on at the next call (undefined meanwhile); the walk keeps where they were.
+  function offRoad(w,until=Infinity) {
+    const n=Math.max(2,Math.ceil(w.length/1.5)),o=w.offRoad ??={i:0,on:[],at:[]},{on,at}=o;
+    for (;o.i<=n;o.i++) {
+      if ((o.i&7)===7 && performance.now()>until) return undefined;
+      along(w,w.length*o.i/n,pt);at.push([pt.x,pt.y,pt.z]);on.push(world.groundAt(pt.x,pt.z,pt.y+1)?.surface==='road');
+    }
+    w.offRoad=null;
     let best=null,from=-1;
     const close=end=>{if (from>=0 && (!best || end-from>best[1]-best[0])) best=[from,end];from=-1;};
     for (let i=0;i<=n;) {

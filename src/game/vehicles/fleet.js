@@ -567,10 +567,14 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   // wheels within MOVE of the near band's end (they dither by their own distance), and the low and far bodies of cars under another deck
   // (shut(), the strip). A cell with a car not standing still (door open, not fixed) goes car by car.
   const MOVE=8,YMOVE=1;
+  // Cells worked out again take at most REBUILD ms a frame; past it a cell is drawn car by car that frame (the same picture), so a big garage
+  // coming into reach never holds a frame up.
+  const REBUILD=2;let rebuildUntil=Infinity;
   const same=(a,b)=>{if (!b || a.length!==b.length) return false;for (let i=0;i<a.length;i++) if (a[i]!==b[i]) return false;return true;};
   function picOf(cell,vx,vy,vz) {
     const old=cell.pic;
     if (old && old.rule===rule.covered && (old.x-vx)**2+(old.y-vy)**2+(old.z-vz)**2<MOVE*MOVE) return old;
+    if (performance.now()>rebuildUntil) return null; // this frame's share of working out is spent: car by car, as before
     stats.picMade++;
     const lists=new Map(),covered=[],edge=[],near=bands.near[3],add=(list,car)=>{let l=lists.get(list);if (!l) lists.set(list,l=[]);l.push(car);};
     let live=false;
@@ -612,6 +616,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (!why) {stats.deepKept++;return c;}
       stats.why[why]=(stats.why[why] ?? 0)+1;
     } else stats.why.none=(stats.why.none ?? 0)+1;
+    if (performance.now()>rebuildUntil) return null;
     stats.deepMade++;
     const lists=new Map(),live=[],gs=new Map();
     for (const car of skipUp?w.covered:[...w.covered,...w.up]) {
@@ -658,6 +663,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     const end=bands.far[3],full=bands.mid[3];
     atGarage.clear();
     budget[0]=budget[1]=20000;
+    rebuildUntil=performance.now()+REBUILD;
     for (const [id,b] of garages) if (vx>b.x0-12 && vx<b.x1+12 && vz>b.z0-12 && vz<b.z1+12 && vy>b.y0-6 && vy<b.y1+14) atGarage.add(id);
     /** One car at distance d from the eye. map: the innermost shadow map that reaches it. seen: may it be in the picture? */
     const show=(car,d,map,seen)=>{
@@ -743,9 +749,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
         if (atGarage.size) for (const id of w.ids) if (atGarage.has(id)) {at=true;break;}
         if (rule.keep && !at) {
           const c=coveredOf(w,low,far,vx,vy,vz);
-          for (const [list,b] of c.blocks) list.keep(b);
-          for (const car of c.live) deep(car,d);
-          continue;
+          if (c) {
+            for (const [list,b] of c.blocks) list.keep(b);
+            for (const car of c.live) deep(car,d);
+            continue;
+          }
         }
         for (const car of w.covered) show(car,d,3,true);
         // Past the low body, from no higher than any of their ceilings, the upper covered cars all dither out (show()'s strip): skipped

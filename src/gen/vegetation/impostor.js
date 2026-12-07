@@ -5,6 +5,7 @@ import {AMBIENT,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,TURN} from './glsl.js';
 import {AZIMUTHS,ELEVATIONS,FRAME} from './atlas.js';
 import {COVERAGE,patch} from './materials.js';
 import {HAZE_FRAGMENT_PARS,HAZE_VERTEX,HAZE_VERTEX_PARS} from '../../render/chunks.js';
+import {leanable} from '../../render/season-variants.js';
 
 const AZ=AZIMUTHS.toFixed(1),EL=ELEVATIONS.length.toFixed(1),TOP=(ELEVATIONS.length-1).toFixed(1);
 
@@ -186,7 +187,9 @@ vec4 vegRead(vec4 f,float az,float row,vec2 dx,vec2 dy,float w) {
   c.a*=step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
   vegNormal+=n*w*c.a;
   // The tree bare, where the season has taken leaves.
+  #ifndef SEASON_LEAN
   if (vSeason.x<.999) vegBare+=w*textureGrad(uAtlasBare,vegCellAt(uv,az,row),dx,dy).r*step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
+  #endif
   return c;
 }`,
       '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>
@@ -216,7 +219,9 @@ vec4 ta=vegRead(vA,vFrames.x,vFrames.z,vegDx,vegDy,vw.x),tb=vegRead(vB,vFrames.x
 vec4 tc=vegRead(vC,vFrames.x,vFrames.z+1.,vegDx,vegDy,vw.z),td=vegRead(vD,vFrames.x+1.,vFrames.z+1.,vegDx,vegDy,vw.w);
 vw*=vec4(ta.a,tb.a,tc.a,td.a);
 float vegLeafCover=vw.x+vw.y+vw.z+vw.w,vegKept=1.;
+#ifndef SEASON_LEAN
 if (vSeason.x<.999) {float n=vegBlots(vQuad*1.7,fract(vSeason.z)+.5);vegKept=smoothstep(n-.08,n+.08,vSeason.x*1.16-.08);}
+#endif
 float vegTwigs=vegBare*(1.-vegKept);
 float vegAlpha=max(vegLeafCover*vegKept,vegTwigs)*vCover;
 // The outline is coverage: cut where a texel is larger than a pixel, the share of each pixel it covers where it is smaller, as the
@@ -233,7 +238,9 @@ float vegGreen=smoothstep(-.004,.02,vegTexel.g-vegTexel.r);
 vegLeaf=vegGreen;
 vegAo=vegN.a;
 diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.),uGain[int(vLayer+.5)],vegGreen);
-// In full leaf, not turning and nothing in flower (summer) every step below gives the colour back as it is: passed by, its noise not worked.
+// In full leaf, not turning and nothing in flower (summer) every step below gives the colour back as it is: passed by, its noise not worked;
+// the summer build (SEASON_LEAN, season-variants.js 'leaf') leaves it out.
+#ifndef SEASON_LEAN
 if (vSeason.z>=1. && (vSeason.y>0. || vSeason.x<.999 || uBloom>0.)) {
   // Leaves turn; bark does not.
   diffuseColor.rgb=mix(diffuseColor.rgb,vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegBlots(vQuad*2.3,1.)-.5),vegGreen);
@@ -241,6 +248,7 @@ if (vSeason.z>=1. && (vSeason.y>0. || vSeason.x<.999 || uBloom>0.)) {
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.112,.095)*(.85+.3*fract(vSeason.z)),vegTwig);
   vegLeaf*=1.-vegTwig;
 }
+#endif
 vegThrough=diffuseColor.rgb*vec3(1.35,1.28,.5)*.75*vegLeaf;
 vec2 vegOct=vegN.xy*2.-1.;
 vec3 vegObject=vec3(vegOct.x,1.-abs(vegOct.x)-abs(vegOct.y),vegOct.y);
@@ -265,8 +273,9 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-9-${count}-${far}`;
-  return material;
+  material.customProgramCacheKey=()=>`vegetation-impostor-10-${count}-${far}`;
+  material.defines={...material.defines};
+  return leanable(material,'leaf');
 }
 
 /** Tree shadows: the quad turned to the sun. Two triangles per tree at every range, so no shadow ever changes tier. */
