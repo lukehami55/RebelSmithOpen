@@ -33,8 +33,8 @@ const SERVICES=[[/imagery/,'aerial photographs'],[/elevation|prd-tnm|elevation-t
 const PLAN=60; // ms
 // The scout reads the laser survey for the tile workers; `?lidar=tile` keeps it on them (for A/B).
 const LIDAR_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('lidar')!=='tile';
-// The scout may read the crowns too (remote-canopy.js): an experiment, off until its sameness is proven; `?canopy=scout` turns it on.
-const CANOPY_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('canopy')==='scout';
+// The scout may read the crowns too (remote-canopy.js): an experiment, off until timed; `?crowns=scout` turns it on.
+const CANOPY_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('crowns')==='scout';
 const SHELF=28,SHELF_BYTES=130e6,LIMIT=45000,RUSH=24;
 const ORDER={water:1,waterDeep:1,recPaint:1,paint:2,recFabric:2};
 
