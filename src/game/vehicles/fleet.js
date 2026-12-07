@@ -58,7 +58,7 @@ function geometryOf(shell,spec=null) {
 let sent=0; // rows sent to the card by kept lists (tools)
 /** An instanced mesh that grows and carries paint and light attributes. persist: blocks kept from frame to frame (keep) stay where they
  *  are on the card; only blocks that come or go are packed again, and what is pushed each frame is written after them. */
-function instanced(parent,geometry,material,capacity,{paint=true,castShadow=false,receiveShadow=true,persist=false}={}) {
+function instanced(parent,geometry,material,capacity,{paint=true,castShadow=false,receiveShadow=true,persist=false,inMap=null}={}) {
   let mesh=null,cap=0,n=0,mat=null,pa=null,la=null,wa=null;
   // persist: the blocks held (in order on the card) and this frame's pushes, staged until end() knows where the blocks end.
   const order=[],held=new Map();
@@ -81,7 +81,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled=false;mesh.castShadow=castShadow;mesh.receiveShadow=receiveShadow;mesh.count=0;mesh.visible=false;
     mesh.name='fleet';
-    if (castShadow) perCascade(mesh,()=>sorting);
+    if (castShadow) perCascade(mesh,()=>sorting,inMap);
     // A stand-in only casts: in the picture itself it would be drawn for nothing (colour and depth are off).
     if (castShadow && !paint) {let held=0;mesh.onBeforeRender=()=>{held=mesh.count;mesh.count=0;};mesh.onAfterRender=()=>{mesh.count=held;};}
     cap=n;
@@ -240,7 +240,7 @@ function drawOf(list,garages) {
   return {by,covered,up,low,ids};
 }
 // A car and how far a shadow map may move before it is drawn.
-const REACH=26,listsOf=t=>[t.near,t.mid,t.low,t.far,t.shadow,t.shade];
+const REACH=26,listsOf=t=>[t.near,t.mid,t.low,t.far,t.shadow,...t.shades,t.shadowOld,t.shadeOld];
 /** Matrices of the cars of a cell, end to end, by type, less those out(car) leaves out. */
 function blocksOf(list,out=null) {
   const by={};
@@ -310,10 +310,14 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     built=true;
     for (const type of TYPES) {
       const g=d=>geometryOf(buildBody(type,d),SPECS[type]),proxy=b=>b.clone().scale(.95,.965,.975).translate(0,.02,0);
-      const low=g('low'),far=g('far'),stand={paint:false,castShadow:true,receiveShadow:false};
+      const low=g('low'),far=g('far'),stand={paint:false,castShadow:true,receiveShadow:false,persist:true};
       const kept={persist:true};
       tiers[type]={near:instanced(group,g('near'),materialOf(type,'near'),24,kept),mid:instanced(group,g('mid'),materialOf(type,'mid'),48,kept),low:instanced(group,low,materialOf(type,'low'),64,kept),
-        far:instanced(group,far,materialOf(type,'far'),128,kept),shadow:instanced(group,proxy(low),proxyMaterial,32,stand),shade:instanced(group,proxy(far),proxyMaterial,64,stand),cast:[[],[],[]],blocks:[[],[],[]]};
+        far:instanced(group,far,materialOf(type,'far'),128,kept),shadow:instanced(group,proxy(low),proxyMaterial,32,{...stand,inMap:k=>k===0}),
+        // The far-body stand-ins kept per map: those of map s cast into maps max(s,1) and on (the nearest takes the low body's).
+        shades:[0,1,2].map(s=>instanced(group,proxy(far),proxyMaterial,64,{...stand,inMap:k=>k>=1 && k>=s})),
+        // rule.shadeKept false (tools: A/B in one page): the stand-ins written whole every frame, sorted by map, as before.
+        shadowOld:instanced(group,proxy(low),proxyMaterial,8,{...stand,persist:false}),shadeOld:instanced(group,proxy(far),proxyMaterial,8,{...stand,persist:false}),cast:[[],[],[]],blocks:[[],[],[]]};
     }
     const styleOf={};
     for (const type of TYPES) styleOf[SPECS[type].wheel]??=type;
@@ -334,10 +338,14 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const cars=new Set(),moving=new Set(),cells=new Map(); // all; those that may move; parked ones by cell
   // Garages by id: the box their parked cars stand in, and those the eye is at this frame.
   // rule.covered (for tools, A/B in one page): 1 the sight test below, 2 near and mid bodies only, 3 no rule (every covered car drawn).
+  // rule.sight: false (the default since perf audit B7) asks no sight test: a covered car is drawn and the deck or spandrel of its own
+  // garage, drawn with its tile, hides it where no line reaches it (the picture is the same; the test cost ~2 ms of main thread a
+  // frame downtown and saved a fraction of a millisecond of GPU). The strip (past the far body's start, from an eye no higher than an
+  // upper deck's ceiling) stays: it leaves out 1-4 pixels that are seen. true: the sight test (tools, A/B in one page).
   // rule.shade (tools, A/B in one page): 1 a car under another deck that the sun cannot reach (dark()) casts into no shadow map,
   // 2 no car under another deck casts (not exact: the sun reaches the outer rows), 0 every car casts into the maps that reach it.
-  const garages=new Map(),atGarage=new Set(),rule={covered:1,shade:1,keep:true};
-  const stats={coveredKept:0,coveredLive:0,loose:0,picMade:0,deepMade:0,deepKept:0,live:0,written:0,why:{}}; // for tools: cells worked out again, cars decided frame by frame, rows sent to the card // keep (tools): false writes every car every frame, as before blocks were kept
+  const garages=new Map(),atGarage=new Set(),rule={covered:1,shade:1,keep:true,shutKept:true,shadeKept:true,liveKept:true,sight:false,cellCasts:true};
+  const stats={liveMade:0,shutKept:0,coveredKept:0,coveredLive:0,loose:0,picMade:0,deepMade:0,deepKept:0,live:0,written:0,why:{}}; // for tools: cells worked out again, cars decided frame by frame, rows sent to the card // keep (tools): false writes every car every frame, as before blocks were kept
   /** Where a garage stands, from its own cars on every deck, never past its outline: in each frame its stalls take (cars by yaw, 2 deg),
    *  a row of cars is its stalls' depth (+-2.4 m of 2.65) along its run (+-1.2 m of 1.35 past the end cars, gaps up to 20 m bridged),
    *  and two rows facing across an aisle (8-14 m apart) fill it. Rows back to back stay apart (0.5 m): a split-level garage is open
@@ -448,6 +456,34 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     return closed+(Math.abs(g)>change*1.05?2:0);
   }
 
+  /** shut() for a car asked of every frame, kept while the eye stays where the answer provably cannot change: the widest of WINDOWS
+   *  (metres across; up or down the least of that, YMOVE and the eye's height off the car less a hair) for which shutFor's own test is
+   *  sure, worked out in the same pass as the answer (the insets read once). Past it, or when the garage changes, asked again. */
+  const WINDOWS=[8,4,2,1];
+  function shutKept(car,vx,vy,vz) {
+    if (!rule.shutKept) return shut(car,vx,vy,vz);
+    const k=car.kept,b=garages.get(car.garage);
+    if (k && k.b===b && k.v===b?.v && (k.x-vx)**2+(k.z-vz)**2<k.m*k.m && Math.abs(k.y-vy)<k.ym) {stats.shutKept++;return k.a;}
+    car.kept=null;
+    if (!b) return false;
+    const dx=vx-car.x,dz=vz-car.z,h=Math.hypot(dx,dz);
+    if (h<1) return false;
+    const t=(Math.atan2(dz,dx)/(2*Math.PI/BINS)+BINS)%BINS,k0=Math.floor(t)%BINS,e0=insetOf(car,b,k0),e1=e0===null?null:insetOf(car,b,(k0+1)%BINS);
+    if (e1===null) return false;
+    const e=Math.min(e0,e1)*.98,run=car.along?Math.abs(dx*car.along[0]+dz*car.along[1])/h:1,dy=vy-car.y,top=car.spec.tall ?? car.spec.height,spandrel=car.y-b.y0>1?1:0;
+    const closed=sightShut(e,dy,h,top,spandrel,.07*run*e);
+    if (e<=0) return closed;
+    // As shutFor(car,vx,vy,vz,m,ym), for each window m from the widest: sure when no step of m can carry the line across the threshold
+    // or into the next pair of bins, nor the eye across the deck's level.
+    const f=t-Math.floor(t),fb=Math.min(f,1-f),g=dy>0?.15+(dy-.15)*e/h-(4.95+.07*e):top+(dy-top)*e/h-(spandrel-.07*run*e);
+    for (const m of WINDOWS) {
+      const ym=Math.min(m,YMOVE);
+      if (Math.abs(dy)<=ym || h<=2*m || fb<=m/(h-m)/(2*Math.PI/BINS)) continue;
+      const change=e/(h-m)*ym+(Math.abs(dy>0?dy-.15:dy-top)+ym)*e/(h*(h-m))*m+(dy>0?0:.07*e/(h-m)*m);
+      if (Math.abs(g)>change*1.05) {car.kept={x:vx,y:vy,z:vz,m,ym,a:closed,b,v:b.v};return closed;}
+    }
+    return closed;
+  }
   /** A car under another deck that the sun cannot reach: from all of it, the line toward the sun meets the deck over it before it
    *  leaves the garage (its sill, 0.15 m, passes the side higher than the ceiling, the bay beside it and the ramp's rise; the side
    *  no nearer than the deck inset less the car's own reach). Its shadow lies wholly in the deck's: it casts into no map.
@@ -476,6 +512,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     let pending=0;
     const gs=new Map();
     const by=blocksOf(cell.list,k===1?car=>{if (!car.under) return false;const b=garages.get(car.garage);if (b) gs.set(car.garage,[car.garage,b,b.v]);const d=dark(car);if (d===null) pending++;return d===true;}:k===2?car=>car.under:null);
+    for (const type in by) by[type]={n:by[type].length/16,m:by[type]}; // a block a kept list holds (written when it comes or moves)
     cell.blocks[k]={by,v,pending,gs:[...gs.values()]};
     return by;
   }
@@ -580,7 +617,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const sameCone=(a,b)=>a===b || !!a && !!b && a[3]===b[3] && a[0]*b[0]+a[1]*b[1]+a[2]*b[2]>=COS_TURN;
   function picOf(cell,vx,vy,vz,cone) {
     const old=cell.pic;
-    if (old && old.rule===rule.covered && (old.x-vx)**2+(old.y-vy)**2+(old.z-vz)**2<MOVE*MOVE && sameCone(old.cone,cone)
+    if (old && old.rule===rule.covered && old.sight===rule.sight && (old.x-vx)**2+(old.y-vy)**2+(old.z-vz)**2<MOVE*MOVE && sameCone(old.cone,cone)
       && (!old.gs.length || Math.abs(old.y-vy)<YMOVE && old.gs.every(([b,v])=>garages.get(b.id)===b && b.v===v))) return old;
     if (rebuildSpent>=REBUILD) return null; // this frame's share of working out is spent: car by car, as before
     const t0=performance.now();
@@ -617,7 +654,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
           if (far && car.y-(g?.y0 ?? car.y)>1) {strip=vy-car.y<3.2;if (Math.abs(vy-car.y-3.2)<=YMOVE) sure=false;}
           if (low || far && !strip) {
             if (rule.covered===2) shutNow=true;
-            else {const r=shutFor(car,vx,vy,vz,MOVE,YMOVE);if (r<0) sure=false;else {shutNow=(r&1)===1;if (r<2) sure=false;}}
+            else if (rule.sight) {const r=shutFor(car,vx,vy,vz,MOVE,YMOVE);if (r<0) sure=false;else {shutNow=(r&1)===1;if (r<2) sure=false;}}
           }
           if (!sure) {covered.push(car);stats.coveredLive++;}
           else {stats.coveredKept++;if (low && !shutNow) add(t.low,car);if (far && !(shutNow || strip)) add(t.far,car);}
@@ -638,7 +675,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       blocks.push([list,b]);
     }
     stats.loose+=loose.length;
-    return cell.pic={x:vx,y:vy,z:vz,cone:cone && cone.slice(),rule:rule.covered,gs:[...gs.values()],live,blocks,covered,loose,cars:new Map(blocks.map(([list,b])=>[list,{b,cars:lists.get(list)}]))};
+    return cell.pic={x:vx,y:vy,z:vz,cone:cone && cone.slice(),rule:rule.covered,sight:rule.sight,gs:[...gs.values()],live,blocks,covered,loose,cars:new Map(blocks.map(([list,b])=>[list,{b,cars:lists.get(list)}]))};
   }
   /** A cell past the mid body: its cars under another deck in the low and far bodies, decided as show() decides them with the cell's distance,
    *  kept as blocks while the eye stays within MOVE of where they were decided, the bands the cell is in and its garages unchanged. A car whose
@@ -648,7 +685,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   function coveredOf(w,low,far,vx,vy,vz) {
     const c=w.deep,skipUp=!low && far && rule.covered<3 && vy-w.low<3.2;
     if (c) {
-      const why=c.low!==low || c.far!==far || c.skipUp!==skipUp || c.rule!==rule.covered?'flags':!c.firm?'firm':(c.x-vx)**2+(c.z-vz)**2>=MOVE*MOVE?'move':Math.abs(c.y-vy)>=YMOVE?'height':c.gs.every(([b,v])=>garages.get(b.id)===b && b.v===v)?null:'garage';
+      const why=c.low!==low || c.far!==far || c.skipUp!==skipUp || c.rule!==rule.covered || c.sight!==rule.sight?'flags':!c.firm?'firm':(c.x-vx)**2+(c.z-vz)**2>=MOVE*MOVE?'move':Math.abs(c.y-vy)>=YMOVE?'height':c.gs.every(([b,v])=>garages.get(b.id)===b && b.v===v)?null:'garage';
       if (!why) {stats.deepKept++;return c;}
       stats.why[why]=(stats.why[why] ?? 0)+1;
     } else stats.why.none=(stats.why.none ?? 0)+1;
@@ -666,7 +703,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (under && far && car.y-(g?.y0 ?? car.y)>1) {strip=vy-car.y<3.2;if (Math.abs(vy-car.y-3.2)<=YMOVE) sure=false;}
       if (under && (low || far && !strip)) {
         if (rule.covered===2) shutNow=true;
-        else {const r=shutFor(car,vx,vy,vz,MOVE,YMOVE);if (r<0) sure=false;else {shutNow=(r&1)===1;if (r<2) sure=false;}}
+        else if (rule.sight) {const r=shutFor(car,vx,vy,vz,MOVE,YMOVE);if (r<0) sure=false;else {shutNow=(r&1)===1;if (r<2) sure=false;}}
       }
       if (!sure) {live.push(car);continue;}
       const add=list=>{let l=lists.get(list);if (!l) lists.set(list,l=[]);l.push(car);};
@@ -678,7 +715,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     // Whether the strip's skip itself can change within MOVE (the eye's height against the lowest upper deck's).
     const firm=!(far && !low && rule.covered<3 && Math.abs(vy-w.low-3.2)<=YMOVE);
     stats.live+=live.length;
-    return w.deep={x:vx,y:vy,z:vz,low,far,skipUp,rule:rule.covered,firm,gs:[...gs.values()],blocks,live,cars:new Map(blocks.map(([list,b])=>[list,{b,cars:lists.get(list)}]))};
+    return w.deep={x:vx,y:vy,z:vz,low,far,skipUp,rule:rule.covered,sight:rule.sight,firm,gs:[...gs.values()],blocks,live,cars:new Map(blocks.map(([list,b])=>[list,{b,cars:lists.get(list)}]))};
   }
   // own: the free camera of the tools draws the frame from elsewhere; while it updates the fleet the game's own update (from the
   // player's camera, a frame drawn by nobody) is left out: the lists it wrote were written again before the frame was drawn.
@@ -731,7 +768,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const low=d>bands.low[0] && d<bands.low[3],far=d>bands.far[0];
       const under=d>bands.low[0] && car.under && rule.covered<3 && !atGarage.has(car.garage);
       const strip=under && far && vy-car.y<3.2 && car.y-(garages.get(car.garage)?.y0 ?? car.y)>1;
-      const shutNow=under && (low || far && !strip) && (rule.covered===2 || shut(car,vx,vy,vz));
+      const shutNow=under && (low || far && !strip) && (rule.covered===2 || rule.sight && shutKept(car,vx,vy,vz));
       if (low && !shutNow) t.low.push(car.matrix,car);
       if (far && !(shutNow || strip)) t.far.push(car.matrix,car);
       if (d<CONTACT && !car.airborne) {
@@ -743,13 +780,36 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
         contact.push(M4.elements,car);
       }
     };
+    /** What deep() would draw of a car (bit 1 the low body, bit 2 the far one), without drawing it. */
+    const deepOf=(car,d)=>{
+      const low=d>bands.low[0] && d<bands.low[3],far=d>bands.far[0];
+      if (!low && !far) return 0;
+      const under=car.under && rule.covered<3 && !atGarage.has(car.garage);
+      const strip=under && far && vy-car.y<3.2 && car.y-(garages.get(car.garage)?.y0 ?? car.y)>1;
+      const shutNow=under && (low || far && !strip) && (rule.covered===2 || rule.sight && shutKept(car,vx,vy,vz));
+      return (low && !shutNow?1:0) | (far && !(shutNow || strip)?2:0);
+    };
+    /** A far cell's covered cars decided each frame: their rows kept as blocks, made again only when a decision changes (deep(), as blocks). */
+    const liveKept=(c,d)=>{
+      const n=c.live.length;
+      if (!c.sig || c.sig.length!==n) {c.sig=new Uint8Array(n).fill(255);c.liveBlocks=null;}
+      let same=!!c.liveBlocks;
+      for (let i=0;i<n;i++) {const v=deepOf(c.live[i],d);if (v!==c.sig[i]) {c.sig[i]=v;same=false;}}
+      if (!same) {
+        const by=new Map(),add=(list,car)=>{let l=by.get(list);if (!l) by.set(list,l=[]);l.push(car);};
+        for (let i=0;i<n;i++) {const car=c.live[i],t=tiers[car.type];if (c.sig[i]&1) add(t.low,car);if (c.sig[i]&2) add(t.far,car);}
+        c.liveBlocks=[...by].map(([list,cars])=>[list,blockOf(cars)]);
+        stats.liveMade++;
+      }
+      for (const [list,b] of c.liveBlocks) list.keep(b);
+    };
     /** The low and far bodies of a parked car under another deck, as show() decides them. */
     const deep=(car,d)=>{
       const t=tiers[car.type],low=d>bands.low[0] && d<bands.low[3],far=d>bands.far[0];
       if (!low && !far) return;
       const under=car.under && rule.covered<3 && !atGarage.has(car.garage);
       const strip=under && far && vy-car.y<3.2 && car.y-(garages.get(car.garage)?.y0 ?? car.y)>1;
-      const shutNow=under && (low || far && !strip) && (rule.covered===2 || shut(car,vx,vy,vz));
+      const shutNow=under && (low || far && !strip) && (rule.covered===2 || rule.sight && shutKept(car,vx,vy,vz));
       if (low && !shutNow) t.low.push(car.matrix,car);
       if (far && !(shutNow || strip)) t.far.push(car.matrix,car);
     };
@@ -773,7 +833,10 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       // A cell is in the picture unless all of it lies outside the cone about the view.
       const seen=!cone || inCone(cone,dx,dy,dz,d,cell.r),map=innermost(cell.x,cell.y,cell.z,cell.r+REACH);
       // A cell the nearest map reaches only in part gives that map its cars one by one: the map is small, a cell of garages is not.
-      const whole=d+cell.r<=end,each=map===0 && innermost(cell.x,cell.y,cell.z,REACH-cell.r)!==0;
+      // A cell the nearest map reaches only in part (each) gave that map its cars one by one. With rule.cellCasts (the default since
+      // B7) it casts as one block, as cells wholly in reach do: a car outside a map's box and its reach is outside that map's view from
+      // the sun, so drawing it there changes no texel (far bodies go to maps 1 and 2 as before; the nearest takes low bodies only).
+      const whole=d+cell.r<=end,each=!rule.cellCasts && map===0 && innermost(cell.x,cell.y,cell.z,REACH-cell.r)!==0;
       if (map<3 && whole && !each) {
         // The shadows of a cell that lies within reach as a whole are one copy.
         const b=castsOf(cell);
@@ -794,7 +857,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
           const c=coveredOf(w,low,far,vx,vy,vz);
           if (c) {
             for (const [list,b] of c.blocks) list.keep(b);
-            for (const car of c.live) deep(car,d);
+            if (rule.liveKept) liveKept(c,d);else for (const car of c.live) deep(car,d);
             continue;
           }
         }
@@ -831,17 +894,31 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       }
     }
     for (const t of Object.values(tiers)) {
-      // The nearest map takes the low body; all three take the far one, the nearest only when its sorting is out of date.
-      const near=t.shadow.sorting,far=t.shade.sorting;
-      for (const car of t.cast[0]) t.shadow.push(car.matrix,car);
-      for (const block of t.blocks[0]) t.shadow.fill(block);
-      near.counts[0]=t.shadow.count;near.counts[1]=near.counts[2]=far.counts[0]=0;
-      for (let k=0;k<3;k++) {
-        for (const car of t.cast[k]) t.shade.push(car.matrix,car);
-        for (const block of t.blocks[k]) t.shade.fill(block);
-        if (k) far.counts[k]=t.shade.count;
+      // The nearest map takes the low body; all three take the far one, the nearest only when its sorting is out of date. Whole cells'
+      // copies are kept on the card (written when they come or move), car-by-car casters pushed each frame.
+      if (!rule.shadeKept) {
+        const near=t.shadowOld.sorting,far=t.shadeOld.sorting;
+        for (const car of t.cast[0]) t.shadowOld.push(car.matrix,car);
+        for (const block of t.blocks[0]) t.shadowOld.fill(block.m);
+        near.counts[0]=t.shadowOld.count;near.counts[1]=near.counts[2]=far.counts[0]=0;
+        for (let k=0;k<3;k++) {
+          for (const car of t.cast[k]) t.shadeOld.push(car.matrix,car);
+          for (const block of t.blocks[k]) t.shadeOld.fill(block.m);
+          if (k) far.counts[k]=t.shadeOld.count;
+        }
+        cascadesNow(near.at);cascadesNow(far.at);
+        for (const l of listsOf(t)) l.end();
+        continue;
       }
-      cascadesNow(near.at);cascadesNow(far.at);
+      for (const car of t.cast[0]) t.shadow.push(car.matrix,car);
+      for (const block of t.blocks[0]) t.shadow.keep(block);
+      cascadesNow(t.shadow.sorting.at);
+      for (let k=0;k<3;k++) {
+        const s=t.shades[k];
+        for (const car of t.cast[k]) s.push(car.matrix,car);
+        for (const block of t.blocks[k]) s.keep(block);
+        cascadesNow(s.sorting.at);
+      }
       for (const l of listsOf(t)) l.end();
     }
     for (const l of Object.values(wheels)) l.end();
