@@ -15,7 +15,7 @@ function garage(id=777) {
 }
 // Covered cars drawn in the low and far bodies from an eye, with the rule and without.
 function drawn(eye,look) {
-  const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());
+  const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());f.rule.sight=true;
   for (const c of cars) c.hidden=false;
   const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
   camera.position.set(...eye);camera.lookAt(...look);camera.updateMatrixWorld();
@@ -81,7 +81,7 @@ test('under a deck, only the cars the sun can reach through the open side cast s
   const map={light:{shadow:{camera:{}}},half:1e5,x:0,y:0,w:0,behind:1e9};
   setCascades([map,{...map},{...map}],{x:0,y:0,z:1},{x:0,y:1,z:0},{x:Math.SQRT1_2,y:Math.SQRT1_2,z:0});
   try {
-    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());
+    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());f.rule.sight=true;
     for (const c of cars) c.hidden=false;
     const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
     camera.position.set(30,60,-120);camera.lookAt(30,0,17);camera.updateMatrixWorld();
@@ -124,7 +124,7 @@ test('parked cars stay on the card: a second frame from the same eye, or a step 
 
 test('kept decisions for cars under a deck are the ones made frame by frame, at every step of an eye passing the garage',()=>{
   for (const [y,z] of [[60,-260],[4.5,-200],[2,-330]]) {
-    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());
+    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());f.rule.sight=true;
     for (const c of cars) c.hidden=false;
     const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
     const seen=()=>{const s=new Set();for (const t of Object.values(f.tiers)) for (const k of ['low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) s.add(k+a.slice(i*16+12,i*16+15).join());}return [...s].sort().join('|');};
@@ -186,7 +186,7 @@ test('a kept picture draws the cars the car-by-car pass draws, body for body, as
 
 test('kept pictures of cells near the eye draw the covered cars the car-by-car pass draws, at every step of an eye passing the garage',()=>{
   for (const [y,z] of [[2,-100],[4.5,-120],[20,-110],[9,140],[45,-95],[35,-85],[60,-85],[50,120]]) {
-    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());
+    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());f.rule.sight=true;
     for (const c of cars) c.hidden=false;
     const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
     const seen=()=>{const s=[];for (const t of Object.values(f.tiers)) for (const k of ['near','mid','low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) if (a[i*16+13]>-1e4) s.push(k+a.slice(i*16+12,i*16+15).join());}return s.sort().join('|');};
@@ -206,7 +206,7 @@ test('kept pictures of cells near the eye draw the covered cars the car-by-car p
 test('a kept sight-test answer is the one asked afresh, at every step of eyes passing the garage at many heights',()=>{
   let kept=0;
   for (const [y,z] of [[2,-150],[4.5,-200],[20,-110],[45,-95],[60,-260],[6.5,-300],[9,140],[30,220]]) {
-    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());
+    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());f.rule.sight=true;
     for (const c of cars) c.hidden=false;
     const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
     const seen=()=>{const s=[];for (const t of Object.values(f.tiers)) for (const k of ['low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) if (a[i*16+13]>-1e4) s.push(k+a.slice(i*16+12,i*16+15).join());}return s.sort().join('|');};
@@ -225,7 +225,7 @@ test('a kept sight-test answer is the one asked afresh, at every step of eyes pa
 test('a far cell kept with its covered cars decided each frame draws what the car-by-car pass draws, as those decisions flip',()=>{
   let made=0;
   for (const [y,z] of [[90,-190],[110,-210],[70,-170],[100,200]]) {
-    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());
+    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());f.rule.sight=true;
     for (const c of cars) c.hidden=false;
     const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
     const seen=()=>{const s=[];for (const t of Object.values(f.tiers)) for (const k of ['low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) if (a[i*16+13]>-1e4) s.push(k+a.slice(i*16+12,i*16+15).join());}return s.sort().join('|');};
@@ -238,4 +238,28 @@ test('a far cell kept with its covered cars decided each frame draws what the ca
     }
   }
   assert.ok(made>20,`live blocks made ${made}`);
+});
+
+test('without the sight test every covered car within the low and far bodies is drawn but the strip, and kept pictures still draw what the car-by-car pass draws',()=>{
+  let more=0;
+  for (const [y,z] of [[2,-150],[45,-95],[90,-190],[4.5,-260],[60,-330],[9,140]]) {
+    const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());
+    for (const c of cars) c.hidden=false;
+    const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
+    const seen=()=>{const s=[];for (const t of Object.values(f.tiers)) for (const k of ['low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) if (a[i*16+13]>-1e4) s.push(k+a.slice(i*16+12,i*16+15).join());}return s.sort().join('|');};
+    for (let x=-40;x<=100;x+=1) {
+      camera.position.set(x,y,z);camera.lookAt(30,0,17);camera.updateMatrixWorld();
+      f.rule.keep=false;for (let i=0;i<3;i++) f.update(camera,0,0);
+      const every=seen();
+      f.rule.keep=true;f.update(camera,0,0);
+      assert.equal(seen(),every,`eye at ${x},${y},${z}`);
+      // The sight test only ever leaves cars out: without it the same cars are drawn and more.
+      f.rule.sight=true;f.rule.keep=false;for (let i=0;i<3;i++) f.update(camera,0,0);
+      const tested=seen().split('|').filter(Boolean),all=new Set(every.split('|'));
+      for (const k of tested) assert.ok(all.has(k),`${k} drawn with the sight test, not without, from ${x},${y},${z}`);
+      if (all.size>tested.length) more++;
+      f.rule.sight=false;
+    }
+  }
+  assert.ok(more>50,`views where more is drawn: ${more}`);
 });
