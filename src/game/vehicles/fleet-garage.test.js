@@ -263,3 +263,37 @@ test('without the sight test every covered car within the low and far bodies is 
   }
   assert.ok(more>50,`views where more is drawn: ${more}`);
 });
+
+test('near cells cast as one block: every shadow map gets the same casters within its box and reach as when each car chose its map',async ()=>{
+  const {setCascades}=await import('../../render/cascades.js');
+  const rows=[];
+  for (let i=0;i<24;i++) for (let j=0;j<60;j++) rows.push([i*5-60,0,j*4,(i+j)*.3,0,4,1,0,.4,.3,.2,0]);
+  const data=new Float32Array(rows.length*STRIDE);rows.forEach((c,i)=>data.set(c,i*STRIDE));
+  const f=createFleet(new THREE.Scene()),cars=f.addPacket({count:rows.length,data});
+  for (const c of cars) c.hidden=false;
+  const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
+  // A sun straight above: light space is (x, z), depth is y. Three maps about a point that moves with the eye.
+  const maps=(x,z)=>[{x,y:z,half:22,w:50,behind:1e4},{x,y:z,half:70,w:50,behind:1e4},{x,y:z,half:220,w:50,behind:1e4}];
+  const R=26,inReach=(m,p)=>Math.abs(p[0]-m.x)<=m.half+R && Math.abs(p[2]-m.y)<=m.half+R;
+  const casters=(f,k,mp)=>{
+    const s=new Set(),lists=[[f=>f.shadow,k===0],...[0,1,2].map(q=>[f=>f.shades[q],k>=1 && k>=q])];
+    for (const t of Object.values(f.tiers)) for (const [get,on] of lists) {if (!on) continue;const l=get(t),a=l.mesh.instanceMatrix.array;
+      for (let i=0;i<l.count;i++) if (a[i*16+13]>-1e4) {const p=[a[i*16+12],a[i*16+13],a[i*16+14]];if (inReach(mp[k],p)) s.add((l===t.shadow?'low':'far')+p.join());}}
+    return [...s].sort().join('|');
+  };
+  let extra=0,steps=0;
+  for (let s=0;s<200;s+=2.5) {
+    const ex=-10+Math.sin(s/30)*20,ez=s-20;
+    camera.position.set(ex,1.6,ez);camera.lookAt(ex,1.4,ez+10);camera.updateMatrixWorld();
+    const mp=maps(ex,ez);setCascades(mp.map(m=>({...m,light:{shadow:{camera:{}}}})),new THREE.Vector3(1,0,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,1,0));
+    f.rule.cellCasts=false;for (let i=0;i<2;i++) f.update(camera,0,0);
+    const each=[0,1,2].map(k=>casters(f,k,mp)),allEach=Object.values(f.tiers).reduce((n,t)=>n+t.shadow.count,0);
+    f.rule.cellCasts=true;for (let i=0;i<2;i++) f.update(camera,0,0);
+    for (let k=0;k<3;k++) assert.equal(casters(f,k,mp),each[k],`map ${k}, eye at ${ex.toFixed(1)},${ez}`);
+    let rowsNow=0;for (const t of Object.values(f.tiers)) {const a=t.shadow.mesh.instanceMatrix.array;for (let i=0;i<t.shadow.count;i++) if (a[i*16+13]>-1e4) rowsNow++;}
+    if (rowsNow>allEach) extra++;
+    steps++;
+  }
+  setCascades([],null,null,null);
+  assert.ok(extra>steps/2,`block casting drew more (out-of-reach) casters on ${extra} of ${steps} steps`);
+});

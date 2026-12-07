@@ -344,7 +344,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   // upper deck's ceiling) stays: it leaves out 1-4 pixels that are seen. true: the sight test (tools, A/B in one page).
   // rule.shade (tools, A/B in one page): 1 a car under another deck that the sun cannot reach (dark()) casts into no shadow map,
   // 2 no car under another deck casts (not exact: the sun reaches the outer rows), 0 every car casts into the maps that reach it.
-  const garages=new Map(),atGarage=new Set(),rule={covered:1,shade:1,keep:true,shutKept:true,shadeKept:true,liveKept:true,sight:false};
+  const garages=new Map(),atGarage=new Set(),rule={covered:1,shade:1,keep:true,shutKept:true,shadeKept:true,liveKept:true,sight:false,cellCasts:true};
   const stats={liveMade:0,shutKept:0,coveredKept:0,coveredLive:0,loose:0,picMade:0,deepMade:0,deepKept:0,live:0,written:0,why:{}}; // for tools: cells worked out again, cars decided frame by frame, rows sent to the card // keep (tools): false writes every car every frame, as before blocks were kept
   /** Where a garage stands, from its own cars on every deck, never past its outline: in each frame its stalls take (cars by yaw, 2 deg),
    *  a row of cars is its stalls' depth (+-2.4 m of 2.65) along its run (+-1.2 m of 1.35 past the end cars, gaps up to 20 m bridged),
@@ -833,7 +833,10 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       // A cell is in the picture unless all of it lies outside the cone about the view.
       const seen=!cone || inCone(cone,dx,dy,dz,d,cell.r),map=innermost(cell.x,cell.y,cell.z,cell.r+REACH);
       // A cell the nearest map reaches only in part gives that map its cars one by one: the map is small, a cell of garages is not.
-      const whole=d+cell.r<=end,each=map===0 && innermost(cell.x,cell.y,cell.z,REACH-cell.r)!==0;
+      // A cell the nearest map reaches only in part (each) gave that map its cars one by one. With rule.cellCasts (the default since
+      // B7) it casts as one block, as cells wholly in reach do: a car outside a map's box and its reach is outside that map's view from
+      // the sun, so drawing it there changes no texel (far bodies go to maps 1 and 2 as before; the nearest takes low bodies only).
+      const whole=d+cell.r<=end,each=!rule.cellCasts && map===0 && innermost(cell.x,cell.y,cell.z,REACH-cell.r)!==0;
       if (map<3 && whole && !each) {
         // The shadows of a cell that lies within reach as a whole are one copy.
         const b=castsOf(cell);
