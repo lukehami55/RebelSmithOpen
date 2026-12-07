@@ -337,7 +337,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   // rule.shade (tools, A/B in one page): 1 a car under another deck that the sun cannot reach (dark()) casts into no shadow map,
   // 2 no car under another deck casts (not exact: the sun reaches the outer rows), 0 every car casts into the maps that reach it.
   const garages=new Map(),atGarage=new Set(),rule={covered:1,shade:1,keep:true};
-  const stats={loose:0,picMade:0,deepMade:0,deepKept:0,live:0,written:0,why:{}}; // for tools: cells worked out again, cars decided frame by frame, rows sent to the card // keep (tools): false writes every car every frame, as before blocks were kept
+  const stats={coveredKept:0,coveredLive:0,loose:0,picMade:0,deepMade:0,deepKept:0,live:0,written:0,why:{}}; // for tools: cells worked out again, cars decided frame by frame, rows sent to the card // keep (tools): false writes every car every frame, as before blocks were kept
   /** Where a garage stands, from its own cars on every deck, never past its outline: in each frame its stalls take (cars by yaw, 2 deg),
    *  a row of cars is its stalls' depth (+-2.4 m of 2.65) along its run (+-1.2 m of 1.35 past the end cars, gaps up to 20 m bridged),
    *  and two rows facing across an aisle (8-14 m apart) fill it. Rows back to back stay apart (0.5 m): a split-level garage is open
@@ -573,18 +573,23 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   // bodies of a car under another deck (shut(), the strip). A car that cannot come into the cone (its sphere grown by MOVE, the cone by
   // TURN) is left out. A cell with a car not standing still (door open, not fixed) goes car by car.
   const MOVE=8,YMOVE=1,TURN=.1,COS_TURN=Math.cos(TURN);
-  // Cells worked out again take at most REBUILD ms a frame; past it a cell is drawn car by car that frame (the same picture), so a big garage
-  // coming into reach never holds a frame up.
-  const REBUILD=2;let rebuildUntil=Infinity;
+  // Working cells out again takes at most REBUILD ms a frame (the time spent working them out, not the frame's other fleet work); past it a
+  // cell is drawn car by car that frame (the same picture), so a big garage coming into reach never holds a frame up.
+  const REBUILD=2;let rebuildSpent=0;
   const same=(a,b)=>{if (!b || a.length!==b.length) return false;for (let i=0;i<a.length;i++) if (a[i]!==b[i]) return false;return true;};
   const sameCone=(a,b)=>a===b || !!a && !!b && a[3]===b[3] && a[0]*b[0]+a[1]*b[1]+a[2]*b[2]>=COS_TURN;
   function picOf(cell,vx,vy,vz,cone) {
     const old=cell.pic;
-    if (old && old.rule===rule.covered && (old.x-vx)**2+(old.y-vy)**2+(old.z-vz)**2<MOVE*MOVE && sameCone(old.cone,cone)) return old;
-    if (performance.now()>rebuildUntil) return null; // this frame's share of working out is spent: car by car, as before
+    if (old && old.rule===rule.covered && (old.x-vx)**2+(old.y-vy)**2+(old.z-vz)**2<MOVE*MOVE && sameCone(old.cone,cone)
+      && (!old.gs.length || Math.abs(old.y-vy)<YMOVE && old.gs.every(([b,v])=>garages.get(b.id)===b && b.v===v))) return old;
+    if (rebuildSpent>=REBUILD) return null; // this frame's share of working out is spent: car by car, as before
+    const t0=performance.now();
+    try {return makePic(cell,vx,vy,vz,cone,old);} finally {rebuildSpent+=performance.now()-t0;}
+  }
+  function makePic(cell,vx,vy,vz,cone,old) {
     stats.picMade++;
     const lists=new Map(),covered=[],loose=[],near=bands.near[3],add=(list,car)=>{let l=lists.get(list);if (!l) lists.set(list,l=[]);l.push(car);};
-    const wide=cone && [cone[0],cone[1],cone[2],cone[3]+TURN];
+    const wide=cone && [cone[0],cone[1],cone[2],cone[3]+TURN],gs=new Map();
     let live=false;
     for (const car of cell.list) {
       if (car.hidden) continue;
@@ -600,7 +605,24 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (d<near) {add(t.near,car);add(wheels[car.spec.wheel],car);}
       if (d>bands.mid[0] && d<bands.mid[3]) add(t.mid,car);
       if (!deep) {if (d>bands.low[0] && d<bands.low[3]) add(t.low,car);if (d>bands.far[0]) add(t.far,car);}
-      else if (d>bands.low[0]) covered.push(car);
+      else if (d>bands.low[0]) {
+        // Under another deck, past the mid body: its low and far bodies kept as coveredOf keeps them, where the answer holds for every eye
+        // within MOVE and YMOVE (shutFor sure, the strip's height clear of the eye's). Decided each frame where it may not, and where the
+        // eye could come to its garage within MOVE (there every car is drawn).
+        const g=garages.get(car.garage),low=d<bands.low[3],far=d>bands.far[0];
+        if (g && vx>g.x0-12-MOVE && vx<g.x1+12+MOVE && vz>g.z0-12-MOVE && vz<g.z1+12+MOVE && vy>g.y0-6-MOVE && vy<g.y1+14+MOVE) covered.push(car);
+        else {
+          if (g) gs.set(g,[g,g.v]);
+          let sure=true,strip=false,shutNow=false;
+          if (far && car.y-(g?.y0 ?? car.y)>1) {strip=vy-car.y<3.2;if (Math.abs(vy-car.y-3.2)<=YMOVE) sure=false;}
+          if (low || far && !strip) {
+            if (rule.covered===2) shutNow=true;
+            else {const r=shutFor(car,vx,vy,vz,MOVE,YMOVE);if (r<0) sure=false;else {shutNow=(r&1)===1;if (r<2) sure=false;}}
+          }
+          if (!sure) {covered.push(car);stats.coveredLive++;}
+          else {stats.coveredKept++;if (low && !shutNow) add(t.low,car);if (far && !(shutNow || strip)) add(t.far,car);}
+        }
+      }
       if (d<CONTACT && !car.airborne) add(contact,car);
     }
     const blocks=[];
@@ -616,7 +638,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       blocks.push([list,b]);
     }
     stats.loose+=loose.length;
-    return cell.pic={x:vx,y:vy,z:vz,cone:cone && cone.slice(),rule:rule.covered,live,blocks,covered,loose,cars:new Map(blocks.map(([list,b])=>[list,{b,cars:lists.get(list)}]))};
+    return cell.pic={x:vx,y:vy,z:vz,cone:cone && cone.slice(),rule:rule.covered,gs:[...gs.values()],live,blocks,covered,loose,cars:new Map(blocks.map(([list,b])=>[list,{b,cars:lists.get(list)}]))};
   }
   /** A cell past the mid body: its cars under another deck in the low and far bodies, decided as show() decides them with the cell's distance,
    *  kept as blocks while the eye stays within MOVE of where they were decided, the bands the cell is in and its garages unchanged. A car whose
@@ -630,7 +652,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (!why) {stats.deepKept++;return c;}
       stats.why[why]=(stats.why[why] ?? 0)+1;
     } else stats.why.none=(stats.why.none ?? 0)+1;
-    if (performance.now()>rebuildUntil) return null;
+    if (rebuildSpent>=REBUILD) return null;
+    const t0=performance.now();
+    try {return makeCovered(w,low,far,vx,vy,vz,c,skipUp);} finally {rebuildSpent+=performance.now()-t0;}
+  }
+  function makeCovered(w,low,far,vx,vy,vz,c,skipUp) {
     stats.deepMade++;
     const lists=new Map(),live=[],gs=new Map();
     for (const car of skipUp?w.covered:[...w.covered,...w.up]) {
@@ -677,7 +703,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     const end=bands.far[3],full=bands.mid[3];
     atGarage.clear();
     budget[0]=budget[1]=20000;
-    rebuildUntil=performance.now()+REBUILD;
+    rebuildSpent=0;
     for (const [id,b] of garages) if (vx>b.x0-12 && vx<b.x1+12 && vz>b.z0-12 && vz<b.z1+12 && vy>b.y0-6 && vy<b.y1+14) atGarage.add(id);
     /** One car at distance d from the eye. map: the innermost shadow map that reaches it. seen: may it be in the picture? */
     const show=(car,d,map,seen)=>{
