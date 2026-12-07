@@ -15,12 +15,15 @@ function roofsIn(tile,ci,cj) {
   const f=makeFrame((ci+.5)*CELL,(cj+.5)*CELL,1,0),p=patch(tile,f,CELL/2+EDGE,CELL/2+EDGE,STEP);
   if (!p) return [];
   const {cols,rows,rgb,lum,ndvi,n}=p,mask=new Uint8Array(n),cloth=new Uint8Array(n);
+  // The colour's class is asked only where a test turns on it.
+  const c=[0,0,0];
   for (let o=0;o<n;o++) {
-    const c=[rgb[o*3],rgb[o*3+1],rgb[o*3+2]],max=Math.max(...c),sat=(max-Math.min(...c))/(max+1),cls=colourClass(c);
+    const r=rgb[o*3],g=rgb[o*3+1],b=rgb[o*3+2],max=Math.max(r,g,b),sat=(max-Math.min(r,g,b))/(max+1);
+    c[0]=r;c[1]=g;c[2]=b;
     // Saturated cloth: blue, red, yellow, teal, orange, purple, bright green that is no leaf.
-    if (sat>.38 && lum[o]>55 && /blue|red|yellow|teal|orange|purple/.test(cls)) {mask[o]=1;cloth[o]=1;continue;}
+    if (sat>.38 && lum[o]>55 && /blue|red|yellow|teal|orange|purple/.test(colourClass(c))) {mask[o]=1;cloth[o]=1;continue;}
     if (ndvi[o]>.1) continue;
-    if ((cls==='grey' || cls==='white') && lum[o]>150) continue;
+    if (lum[o]>150) {const cls=colourClass(c);if (cls==='grey' || cls==='white') continue;}
     if (lum[o]<40) continue;
     mask[o]=1;
   }

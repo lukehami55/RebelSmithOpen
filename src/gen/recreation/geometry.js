@@ -22,12 +22,17 @@ export function centroid(ring) {
 export function insideRing(x,z,ring) {
   let result=false;
   for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
-    const [ax,az]=ring[i],[bx,bz]=ring[j];
+    const a=ring[i],b=ring[j],ax=a[0],az=a[1],bx=b[0],bz=b[1];
     if ((az>z)!==(bz>z) && x<(bx-ax)*(z-az)/(bz-az)+ax) result=!result;
   }
   return result;
 }
-export const insideShape=(x,z,p)=>insideRing(x,z,p.outer) && !(p.holes ?? []).some(h=>insideRing(x,z,h));
+export const insideShape=(x,z,p)=>{
+  if (!insideRing(x,z,p.outer)) return false;
+  const holes=p.holes;
+  if (holes) for (let k=0;k<holes.length;k++) if (insideRing(x,z,holes[k])) return false;
+  return true;
+};
 
 export function segmentDistance(x,z,a,b) {
   const dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz || 1)));

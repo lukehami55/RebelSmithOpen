@@ -85,7 +85,7 @@ export function looksLikeRink(tile,p) {
   return r!==null && r>3 || boardsSeen(tile,f,6)>3;
 }
 
-const CELL=96,EDGE=40,STEP=.8;
+const CELL=96,EDGE=40,STEP=.8,BIGGEST=Math.floor(RINK.long[1]*RINK.wide[1]*.985/(STEP*STEP));
 const GROUND=/^(park|recreation_ground|village_green|school|schoolyard|sports_centre)$/;
 /** Paved rounded rectangles of rink size whose middle lies in one world cell, from the picture alone. */
 function sheetsIn(tile,ci,cj) {
@@ -99,11 +99,12 @@ function sheetsIn(tile,ci,cj) {
   // In a dry summer the grass is as dead as pavement: then the sheet is told by being the palest thing about.
   const lums=new Float32Array(count);
   for (let o=0,k=0;o<n;o++) if (mask[o]) lums[k++]=lum[o];
-  lums.sort();
-  const pale=new Uint8Array(n),cut=lums.length?lums[Math.floor(lums.length*.7)]:Infinity;
+  // The value a sort would put at 70%, found without sorting.
+  const pale=new Uint8Array(n),cut=lums.length?kth(lums,Math.floor(lums.length*.7)):Infinity;
   for (let o=0;o<n;o++) if (mask[o] && lum[o]>cut) pale[o]=1;
   // Walks, drives and a pad beside it join a sheet to everything paved about: part what is joined by less than about 3 m.
-  const out=[],found=[mask,pale].flatMap(m=>components(openMask(m,cols,rows,2),cols,rows,STEP,{min:700,diagonal:false,origin:[-p.hu,-p.hv]}).map(c=>({c,m})));
+  // A part larger than the largest rink at the fullest fill kept is turned down below whatever its shape: it is not measured.
+  const out=[],found=[mask,pale].flatMap(m=>components(openMask(m,cols,rows,2),cols,rows,STEP,{min:700,max:BIGGEST,diagonal:false,origin:[-p.hu,-p.hv]}).map(c=>({c,m})));
   for (const {c,m} of found) {
     // The palest cells lose a little round the edge: their outline fills its box less.
     if (c.long<RINK.long[0] || c.long>RINK.long[1] || c.short<RINK.wide[0] || c.short>RINK.wide[1] || c.fill<(m===mask?.88:.8) || c.fill>.985) continue;
@@ -123,21 +124,42 @@ function sheetsIn(tile,ci,cj) {
   }
   return out;
 }
+/** The k-th smallest of a list of numbers (no NaN), as a sort would place it; the list is reordered. */
+export function kth(list,k) {
+  let lo=0,hi=list.length-1;
+  while (lo<hi) {
+    const pivot=list[(lo+hi)>>1];
+    let i=lo,j=hi;
+    while (i<=j) {
+      while (list[i]<pivot) i++;
+      while (list[j]>pivot) j--;
+      if (i<=j) {const t=list[i];list[i]=list[j];list[j]=t;i++;j--;}
+    }
+    if (k<=j) hi=j;
+    else if (k>=i) lo=i;
+    else return list[k];
+  }
+  return list[k];
+}
 /** Erode then grow back by k cells (4-neighbour): what is joined by fewer than 2k cells comes apart, a sheet keeps its shape. */
 export function openMask(mask,cols,rows,k) {
-  let a=mask;
-  const step=(src,keep)=>{
-    const out=new Uint8Array(src.length);
-    for (let j=0;j<rows;j++) for (let i=0,o=j*cols;i<cols;i++,o++) {
-      const w=i>0?src[o-1]:0,e=i<cols-1?src[o+1]:0,n=j>0?src[o-cols]:0,s=j<rows-1?src[o+cols]:0;
-      out[o]=(keep?src[o] && w && e && n && s:src[o] || w || e || n || s)?1:0;
+  // Each row held as bits, 32 cells a word: a pass is a few shifts a word instead of five looks a cell.
+  const words=(cols+31)>>>5,size=words*rows,last=cols&31?(1<<(cols&31))-1:-1;
+  let a=new Int32Array(size),b=new Int32Array(size);
+  for (let j=0;j<rows;j++) for (let i=0,o=j*cols;i<cols;i++,o++) if (mask[o]) a[j*words+(i>>>5)]|=1<<(i&31);
+  for (let r=0;r<2*k;r++) {
+    const keep=r<k;
+    for (let j=0;j<rows;j++) for (let w=0,o=j*words;w<words;w++,o++) {
+      const x=a[o],west=x<<1|(w>0?a[o-1]>>>31:0),east=x>>>1|(w<words-1?a[o+1]<<31:0),north=j>0?a[o-words]:0,south=j<rows-1?a[o+words]:0;
+      let y=keep?x&west&east&north&south:x|west|east|north|south;
+      if (w===words-1) y&=last;
+      b[o]=y;
     }
-    return out;
-  };
-  for (let r=0;r<k;r++) a=step(a,true);
-  for (let r=0;r<k;r++) a=step(a,false);
-  for (let o=0;o<a.length;o++) a[o]&=mask[o];
-  return a;
+    const t=a;a=b;b=t;
+  }
+  const out=new Uint8Array(mask.length);
+  for (let j=0;j<rows;j++) for (let i=0,o=j*cols;i<cols;i++,o++) out[o]=mask[o] && a[j*words+(i>>>5)]>>>(i&31)&1;
+  return out;
 }
 /** Rinks on grounds near the tile that no mapped pitch covers: pseudo pitches {id,outer,sport:'ice_hockey',source:'seen'}. */
 export function findRinks(tile,known,reach=120) {
