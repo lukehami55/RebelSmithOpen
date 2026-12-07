@@ -1,4 +1,4 @@
-// The scout's load, for tools (world.stats.scout): how busy its one thread is and how many asks from the tile workers wait on it.
+// The scout's load, for tools (world.scoutLoad, also world.stats().scout): how busy its one thread is and how many asks from the tile workers wait on it.
 // Counting only: nothing here changes what is asked or answered. Busy time is read from a 20 ms timer's lateness (a thread at work
 // cannot run it), so it is close for the long jobs that matter (photo decodes, the laser survey, crowns) and misses short ones.
 

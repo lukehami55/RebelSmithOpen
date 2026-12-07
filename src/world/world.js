@@ -43,8 +43,8 @@ export class World {
   /** options: {scene, renderer, ground (materials), materials (other), instancer, radius, crew (tile workers)} */
   constructor(options) {
     Object.assign(this,options);
-    // For tools: scout = the scout's load (scout-stats.js), updated every second.
-    this.stats={scout:null};
+    // For tools: the scout's load (scout-stats.js), updated every second; read as world.scoutLoad or world.stats().scout.
+    this.scoutLoad=null;
     this.tiles=new Map();
     this.pending=new Map();
     this.failed=new Map();
@@ -325,8 +325,8 @@ export class World {
   }
 
   receive(data) {
-    // For the tools: the scout's load (scout-stats.js), read as world.stats.scout.
-    if (data.type==='scoutStats') {this.stats.scout=data.stats;return;}
+    // For the tools: the scout's load (scout-stats.js), read as world.scoutLoad (world.stats() is the QA method).
+    if (data.type==='scoutStats') {this.scoutLoad=data.stats;return;}
     // For the tools: what each worker decoded ([worker, kind, key, ms]).
     if (data.work?.decodes.length && this.decodes.length<40000) for (const d of data.work.decodes) this.decodes.push([data.work.worker,...d]);
     if (data.work && this.lags.length<20000) this.lags.push([data.work.worker,data.work.at,data.work.lag,data.type]);
@@ -691,7 +691,7 @@ export class World {
   stats() {
     const timing={};
     for (const t of this.tiles.values()) for (const [k,v] of Object.entries(t.meta.timing)) (timing[k] ??=[]).push(v);
-    return {tiles:this.tiles.size,pending:this.pending.size,failed:[...this.failed].map(([k,f])=>[k,f.message]),
+    return {scout:this.scoutLoad,tiles:this.tiles.size,pending:this.pending.size,failed:[...this.failed].map(([k,f])=>[k,f.message]),
       timing:Object.fromEntries(Object.entries(timing).map(([k,v])=>[k,typeof v[0]==='number'?Math.round(v.reduce((a,b)=>a+b,0)/v.length):v.slice(0,2)])),
       lanes:this.network.lanes.length};
   }
