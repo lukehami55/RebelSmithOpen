@@ -95,6 +95,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null}
   scene.add(horizon.standIns());
   fleet.prime?.();
   world.onTile((kind,tile)=>{if (kind==='add') prepare(tile.group.children);});
+  world.prepares=true; // world/reveal.js leaves the linking to prepare.js
   horizon.onInstall=group=>prepare([group]);
   const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
   world.plants=plants;

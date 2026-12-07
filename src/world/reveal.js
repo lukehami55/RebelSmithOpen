@@ -47,7 +47,8 @@ export class Reveal {
   /** A tile that has come has its shaders made on the side, one tile at a time, so that whenever it is shown nothing waits. */
   prepare() {
     const r=this.world.renderer;
-    if (this.preparing || !r?.compileAsync || !this.world.view) return;
+    // Where render/prepare.js links what a tile brings as it is installed (the game, the sim stage: world.prepares), this would link it again.
+    if (this.world.prepares || this.preparing || !r?.compileAsync || !this.world.view) return;
     for (const tile of this.world.tiles.values()) {
       if (tile.prepared || tile.shown) continue;
       tile.prepared=true;
@@ -101,7 +102,7 @@ export class Reveal {
       s.textured=true;
       this.world.renderer?.initTexture(tile.source.cover);
       // Sent whole, ahead of a ball: its shaders are made on the side first, so that neither sending nor showing it waits on them.
-      if (s.whole && this.world.renderer?.compileAsync && this.world.view) {
+      if (s.whole && !this.world.prepares && this.world.renderer?.compileAsync && this.world.view) {
         const was=tile.group.children.map(m=>m.visible);
         for (const m of s.wait) m.visible=true;
         s.since=performance.now();

@@ -193,6 +193,7 @@ const grass=createGrass({quality:settings.quality,world:{
 scene.add(grass.object);
 // What a tile brings is linked as it arrives, out of sight, not at its first draw (render/prepare.js).
 world.onTile((kind,tile)=>{if (kind==='add') prepare(tile.group.children);});
+world.prepares=true; // world/reveal.js leaves the linking to prepare.js
 // The grass reads again what it holds of a tile that came or went (it keeps only its own field, wherever its eye stands).
 world.onTile((kind,tile)=>grass.invalidate(tile.bounds));
 game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,hour:()=>sky.hour,container:document.getElementById('hud'),cull:()=>state==='play' && !glide.on && !reflects,assetBase:`${base}assets/game/`,fov:settings.fov,
