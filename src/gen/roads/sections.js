@@ -210,8 +210,10 @@ export function paintLines(paint,edge,s0,s1) {
     for (let k=1;k<put.length;k++) {
       const u=put[k-1],v=put[k],mx=(u.x-u.dz*u.o+v.x-v.dz*v.o)/2,mz=(u.z+u.dx*u.o+v.z+v.dx*v.o)/2;
       const c=paint.inside(mx,mz)?paint.covered?.(mx,mz,u.dx,u.dz,q.shared):true;
-      // Dotted: 0.9 m of paint in every 3.6 m (fixed to the edge's own length, so every tile paints the same dots), 0.2 m wide.
-      if (c && !(c==='dot' && (p+(u.s+v.s)/2)%3.6<.9) || paint.off?.(mx,mz)) continue;
+      // Dotted: 0.9 m of paint in every 3.6 m (fixed to the edge's own length, so every tile paints the same dots), 0.2 m wide. Broken
+      // between two ramps' lanes: 3.05 m in every 12.2 m.
+      const at=p+(u.s+v.s)/2;
+      if (c && !(c==='dot' && at%3.6<.9 || c==='lane' && at%12.2<3.05) || paint.off?.(mx,mz)) continue;
       const ids=[],w2=c==='dot'?.1:.055;
       for (const w of [u,v]) for (const o of [w.o-w2,w.o+w2]) ids.push(paint.vertex(w.x-w.dz*o,w.z+w.dx*o,q.color));
       paint.index.push(ids[0],ids[1],ids[2],ids[1],ids[3],ids[2]);
