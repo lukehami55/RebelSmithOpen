@@ -645,7 +645,10 @@ export class World {
       else if (set) {set.delete(c);if (!set.size) this.spill.delete(key);}
     }
   }
-  colliders(x,z,r) {
+  /** Colliders whose boxes meet the square of half-side r about x,z. tight: look only in the cells that square covers (each
+   *  collider is filed in every cell its box covers, so the same set is found, in another order); for callers to whom the
+   *  order is nothing, as many as a parking deck holds in the cells about. */
+  colliders(x,z,r,tight=false) {
     const out=[],x0=x-r,x1=x+r,z0=z-r,z1=z+r,mark=++marks;
     const take=list=>{
       for (const c of list) {
@@ -667,7 +670,8 @@ export class World {
       // What was put there since it was installed (rubble) may reach over the edge too.
       if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
       const grid=tile.grid ??=colliderGrid(tile.colliders,this.spill.get(key),tile.bounds),[w,n]=tile.bounds;
-      const j0=Math.max(0,Math.floor((z0-n)/16)-1),j1=Math.min(15,Math.floor((z1-n)/16)+1),i0=Math.max(0,Math.floor((x0-w)/16)-1),i1=Math.min(15,Math.floor((x1-w)/16)+1);
+      const j0=tight?cell(z0-n):Math.max(0,Math.floor((z0-n)/16)-1),j1=tight?cell(z1-n):Math.min(15,Math.floor((z1-n)/16)+1),
+        i0=tight?cell(x0-w):Math.max(0,Math.floor((x0-w)/16)-1),i1=tight?cell(x1-w):Math.min(15,Math.floor((x1-w)/16)+1);
       for (let j=j0;j<=j1;j++) for (let i=i0;i<=i1;i++) {const bin=grid[j*16+i];if (bin) take(bin);}
     }
     return out;
@@ -710,8 +714,10 @@ function weightOf({meshes,instances,index,cover}) {
   return n;
 }
 const boxOf=c=>c.type==='cylinder'?[c.x-c.r,c.z-c.r,c.x+c.r,c.z+c.r]:c.ring.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
+/** The cell of a collider grid at an offset into its tile, kept on the grid: where colliderGrid files a box's corner. */
+const cell=v=>Math.max(0,Math.min(15,Math.floor(v/16)));
 function colliderGrid(colliders,spill,[w,n]) {
-  const grid=new Array(256).fill(null),clamp=v=>Math.max(0,Math.min(15,Math.floor(v/16)));
+  const grid=new Array(256).fill(null),clamp=cell;
   const put=c=>{
     const b=c.box ??=boxOf(c);
     for (let j=clamp(b[1]-n);j<=clamp(b[3]-n);j++) for (let i=clamp(b[0]-w);i<=clamp(b[2]-w);i++) (grid[j*16+i] ??=[]).push(c);

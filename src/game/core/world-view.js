@@ -20,8 +20,8 @@ function overhanging(tile) {
 }
 
 export function worldView(world) {
-  function colliders(x,z,r) {
-    const list=world.colliders?.(x,z,r) ?? [];
+  function colliders(x,z,r,tight) {
+    const list=world.colliders?.(x,z,r,tight) ?? [];
     if (!world.tiles || world.spill) return list; // the world's own lookup knows what overhangs
     const tx=Math.floor(x/TILE),tz=Math.floor(z/TILE);
     for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) {
