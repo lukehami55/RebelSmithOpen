@@ -20,7 +20,7 @@ export function chooseNext(car,random) {
 }
 
 /** Sort each lane's cars front first. */
-const filled=new Set();
+const filled=new Set(),frontFirst=(a,b)=>b.s-a.s;
 export function indexCars(cars) {
   // Every lane that held someone last time is emptied, not only those that hold someone now: a car that left a lane
   // nobody else is on would otherwise stay listed there, a ghost that holds up the junction behind it.
@@ -28,7 +28,8 @@ export function indexCars(cars) {
   filled.clear();
   for (const c of cars) if (c.lane) c.lane.cars.length=0;
   for (const c of cars) if (c.lane && c.mode==='drive') {c.lane.cars.push(c);filled.add(c.lane);}
-  for (const c of cars) if (c.lane && c.lane.cars.length>1) c.lane.cars.sort((a,b)=>b.s-a.s);
+  // Each lane once: a stable sort of a list already sorted leaves it as it is, so sorting again per car changed nothing.
+  for (const l of filled) if (l.cars.length>1) l.cars.sort(frontFirst);
 }
 
 /** Leader ahead along the route: {gap,v} (gap bumper to bumper). */
