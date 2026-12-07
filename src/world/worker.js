@@ -18,10 +18,14 @@ import {attachLidar,serveLidar} from '../data/lidar/remote.js';
 import {askCanopy,attachCanopy,canopyLine,serveCanopy} from './remote-canopy.js';
 import {buildSite} from '../gen/vegetation/site.js';
 import {drainDecodes} from '../data/decode-log.js';
+import {createScoutStats,startScoutStats} from './scout-stats.js';
 
 // Set by the page: workers cannot know where the app is served from.
 let assetBase=new URL('assets/',self.location.origin).href,options={};
 let source,jobs=new Map();
+// The scout's load for tools (scout-stats.js): its serving ports are counted, and a reading goes to the page every second.
+let scoutStats=null;
+const served=(kind,port)=>{if (!scoutStats) {scoutStats=createScoutStats();startScoutStats(scoutStats,stats=>postMessage({type:'scoutStats',stats}));}return scoutStats.watch(kind,port);};
 // Tiles built in stages (load with stage 2): what their close detail needs, until it is asked for (detail()) or let go.
 const held=new Map(),HOLD=Number(globalThis.HOLD_TILES ?? 12);
 // For the tools: which worker decoded what (data/decode-log.js).
@@ -216,13 +220,13 @@ self.onmessage=({data})=>{
   else if (data.type==='sched') setSched(data.list);
   else if (data.type==='net') attachNet(data.port);
   else if (data.type==='photos') attachPhotos(data.port);
-  else if (data.type==='photoClient') servePhotos(data.port,()=>source);
+  else if (data.type==='photoClient') servePhotos(served('photos',data.port),()=>source);
   else if (data.type==='lidar') attachLidar(data.port);
   else if (data.type==='canopy') attachCanopy(data.port);
-  else if (data.type==='canopyClient') serveCanopy(data.port,()=>source);
+  else if (data.type==='canopyClient') serveCanopy(served('crowns',data.port),()=>source);
   else if (data.type==='detail') detail(data);
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
-  else if (data.type==='lidarClient') serveLidar(data.port,lidarSource);
+  else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
   else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,canopyCheck:data.canopyCheck};setVisit(data.visit);reset();}
 };

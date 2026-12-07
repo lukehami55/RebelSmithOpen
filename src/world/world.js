@@ -42,6 +42,8 @@ export class World {
   /** options: {scene, renderer, ground (materials), materials (other), instancer, radius, crew (tile workers)} */
   constructor(options) {
     Object.assign(this,options);
+    // For tools: scout = the scout's load (scout-stats.js), updated every second.
+    this.stats={scout:null};
     this.tiles=new Map();
     this.pending=new Map();
     this.failed=new Map();
@@ -322,6 +324,8 @@ export class World {
   }
 
   receive(data) {
+    // For the tools: the scout's load (scout-stats.js), read as world.stats.scout.
+    if (data.type==='scoutStats') {this.stats.scout=data.stats;return;}
     // For the tools: what each worker decoded ([worker, kind, key, ms]).
     if (data.work?.decodes.length && this.decodes.length<40000) for (const d of data.work.decodes) this.decodes.push([data.work.worker,...d]);
     if (data.work && this.lags.length<20000) this.lags.push([data.work.worker,data.work.at,data.work.lag,data.type]);
