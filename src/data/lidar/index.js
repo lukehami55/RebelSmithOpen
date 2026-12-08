@@ -37,7 +37,6 @@ export class LidarSource {
     this.nodes=new Map(); // url -> decoded node, oldest first
     this.nodePoints=0;
     this.pending=new Map();
-    this.units=new Map(); // project -> metres per file unit, once a tile settled it
   }
 
   ready() {
@@ -94,13 +93,13 @@ export class LidarSource {
   async plan(project,bounds,frame,groundHeight,signal,stats,maxBytes,geo) {
     const box=frame.box(grow(bounds,CANOPY_PAD));
     const base=groundHeight?groundHeight((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2):NaN;
-    const unit=this.units.get(project.name);
-    const zRange=Number.isFinite(base)?(unit?[unit]:[1,FEET]).map(u=>[(base-25)/u,(base+80)/u]):null;
+    // Both units, always: what this tile finds must not depend on what an earlier tile settled (the reader's history).
+    const zRange=Number.isFinite(base)?[1,FEET].map(u=>[(base-25)/u,(base+80)/u]):null;
     const nodes=await walkHierarchy(project,box,frame.kx,key=>this.hierarchy.read(project,key,signal,bytes=>{
       stats.hierarchyBytes+=bytes;
       stats.requests++;
     },geo),{zRange});
-    const ground=groundHeight && ((mx,my)=>groundHeight(frame.toX(mx),frame.toZ(my))/(unit ?? 1));
+    const ground=groundHeight && ((mx,my)=>groundHeight(frame.toX(mx),frame.toZ(my)));
     return {project,...selectNodes(nodes,box,frame.kx,{ground,maxBytes:Math.min(SOFT_BYTES,maxBytes*.9)})};
   }
 
@@ -177,8 +176,9 @@ export class LidarSource {
     const roofBox=grow(bounds,ROOF_PAD),canopyBox=grow(bounds,CANOPY_PAD);
     const points=gatherPoints(decoded,frame,roofBox);
     if (points.n<60) return null;
-    const datum=applyDatum(points,roofBox,groundHeight,this.units.get(project.name));
-    if (datum.decisive) this.units.set(project.name,datum.unit);
+    // The unit from this tile's own points (applyDatum); where they cannot tell, metres. Never one learned from earlier tiles: a tile's
+    // bytes must not depend on visit order or on which thread read the survey first.
+    const datum=applyDatum(points,roofBox,groundHeight);
     const footprints=rasterFootprints(buildings,roofBox);
     const profile=classProfile(points,footprints.at);
 
