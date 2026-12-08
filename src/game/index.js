@@ -76,7 +76,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const waterFx=waterKit.createWaterFx?.({scene,world}) ?? null,swim=waterKit.createSwim?.(world) ?? null;
   const walker=createWalker(world),character=createCharacter(scene,assets,{ground:(x,z,y)=>walker.standAt(x,z,y)}),drone=createDrone({scene,world,assets});
   walker.external=Boolean(swim);
-  const traffic=createTraffic({world,fleet,effects,events,camera,burner,density:tier.traffic,hour:options.hour});
+  const traffic=createTraffic({world,fleet,effects,events,camera,burner,density:tier.traffic,hour:options.hour,lanes:options.lanes});
   const people=createPeople({scene,world,assets,effects,events,camera,traffic,density:tier.people,hour:options.hour});
   const garage=createGarage({scene,world,assets,effects,events,fleet,traffic,burner,afloat:(x,z,r)=>actors.near(x,z,r,{without:'land'}).filter(b=>b.kind==='boat')}),boats=createBoats({scene,world,effects,events,kit:waterKit,actors,camera});
   actors.join('land',(x,z,r,push)=>{for (const b of traffic.near(x,z,r)) push(b);for (const b of garage.bodies()) if ((b.x-x)**2+(b.z-z)**2<(r+b.length/2)**2) push(b);});

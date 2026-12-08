@@ -2,7 +2,7 @@
 // fleet renderer draws. Parked cars that get hit join in as loose vehicles.
 import * as THREE from 'three';
 import {createLaneIndex} from './traffic/lanes.js';
-import {drive,indexCars,lateral,chooseNext,leaderOf} from './traffic/driver.js';
+import {drive,indexCars,lateral,lateralAt,chooseNext,leaderOf} from './traffic/driver.js';
 import {randomPaint,SPECS} from './vehicles/fleet.js';
 import {pickType} from './traffic/demand.js';
 import {createPopulation} from './traffic/population.js';
@@ -18,8 +18,9 @@ import {env} from '../render/environment.js';
 const p={x:0,y:0,z:0,dx:0,dz:0,i:0},b={x:0,y:0,z:0,dx:0,dz:0,i:0},hit={depth:0,nx:0,nz:0,px:0,pz:0};
 const FAR=610,NEAR_POSE=170,SIM=740,SEEN=604,CHECK=1.2; // metres: where cars are kept, where they can be seen; seconds between looks at a lane
 
-export function createTraffic({world,fleet,effects,events,camera,burner,density=1,hour=()=>12}) {
-  const index=createLaneIndex(),cars=[],R=rng(20260),frustum=new THREE.Frustum(),pm=new THREE.Matrix4(),sphere=new THREE.Sphere(new THREE.Vector3(),4),bodies=[],loose=new Set();
+// lanes: 'full' rebuilds the lane index whole at every change (tests, A/B); otherwise it is brought up to date by what changed.
+export function createTraffic({world,fleet,effects,events,camera,burner,density=1,hour=()=>12,lanes=null}) {
+  const index=createLaneIndex({full:lanes==='full'}),cars=[],R=rng(20260),frustum=new THREE.Frustum(),pm=new THREE.Matrix4(),sphere=new THREE.Sphere(new THREE.Vector3(),4),bodies=[],loose=new Set();
   let id=0,seeded=false,horn=0,alarm=0,alarmX=0,alarmZ=0,frame=0,enabled=true;
   const cap=()=>Math.round(280*density),stats={spawned:0,dropped:0,seeded:0};
 
@@ -114,7 +115,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     const fx=p.x,fy=p.y,fz=p.z,fdx=p.dx,fdz=p.dz;
     pointBack(car,fo+wb,b);
     const side=sideOf(car),side2=side; // both axles share the lane-change offset; heading follows its rate
-    const rate=car.latT>0?(lateral({...car,latT:Math.max(0,car.latT-.05)})-side)/.05/Math.max(3,car.v):0;
+    const rate=car.latT>0?(lateralAt(car,Math.max(0,car.latT-.05))-side)/.05/Math.max(3,car.v):0;
     let ax=fx-fdz*side,az=fz+fdx*side,bx=b.x-b.dz*side2,bz=b.z+b.dx*side2;
     const yaw=Math.atan2(ax-bx,az-bz)+Math.atan(-rate-(car.swing ?? 0));
     car.offX=damp(car.offX,0,1.2,dt);car.offZ=damp(car.offZ,0,1.2,dt);car.offYaw=damp(car.offYaw,0,1.5,dt);
@@ -449,7 +450,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     const h=hour();
     if (people_.hourChanged(h)) {
       // Parked cars of the hour: who is home, who is at work. Their bodies come and go with them.
-      for (const f of fleet.hourly(h)) for (const c of world.colliders(f.x,f.z,1) ?? []) if (c.kind==='car' && c.ring && discOverlap(c,f.x,f.z,.1,hit) && !fleet.taken(f.x,f.z)) c.gone=f.hidden;
+      for (const f of fleet.hourly(h)) for (const c of world.colliders(f.x,f.z,1,'car') ?? []) if (c.kind==='car' && c.ring && discOverlap(c,f.x,f.z,.1,hit) && !fleet.taken(f.x,f.z)) c.gone=f.hidden;
     }
     if (!seeded && index.list.length) {seeded=true;indexCars(cars);people_.fill(cx,cz);}
     else {indexCars(cars);people_.tick(dt,cx,cz,frame);}
