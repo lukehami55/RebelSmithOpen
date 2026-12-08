@@ -1,18 +1,26 @@
-// The map over the whole screen, for a finger as well as a mouse: drag to look about, pinch (or the wheel, or the buttons) to zoom,
-// tap a place, then set a waypoint there or go there with the projectile as it is.
+// The map over the whole screen, for a finger as well as a mouse: search an address or a place (as the game's "Where to?" does),
+// or drag to look about, pinch (or the wheel, or the buttons) to zoom and tap a place; then set a waypoint there or go there with
+// the projectile as it is.
 import {say,compass} from '../../game/nav/geo.js';
+import {addressAt,suggest} from '../../ui/places.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const el=(tag,cls,text='')=>{const e=document.createElement(tag);if (cls) e.className=cls;if (text) e.textContent=text;return e;};
 const button=(cls,text,label=text)=>{const b=el('button',cls,text);b.type='button';b.setAttribute('aria-label',label);return b;};
 
-/** painter: the corner map's (shared pictures). onWaypoint({x,z}|null), onTeleport({x,z}), onToggle(open). */
-export function createFullMap({painter,onWaypoint,onTeleport,onToggle}) {
+/** painter: the corner map's (shared pictures). geo: {toWorld(lat,lon)->[x,z], toGeo(x,z)->[lat,lon]} for the place open now.
+ *  onWaypoint({x,z}|null), onTeleport({x,z,lat,lon}), onToggle(open). */
+export function createFullMap({painter,geo,onWaypoint,onTeleport,onToggle}) {
   const root=el('div','sb-full'),canvas=el('canvas'),ctx=canvas.getContext('2d',{alpha:false});
-  const head=el('div','sb-full-head'),title=el('b','','Map'),hint=el('span','','Drag to move · pinch to zoom · tap a place');
+  const head=el('div','sb-full-head'),title=el('b','','Map');
+  // The search: suggestions as one types, nearest the projectile first.
+  const find=el('form','find sb-find'),field=el('div','field'),input=el('input'),list=el('ul','suggest');
+  Object.assign(input,{type:'search',placeholder:'Search an address or place',autocomplete:'off',spellcheck:false,enterKeyHint:'search'});
+  input.setAttribute('aria-label','Search an address or place');
+  list.hidden=true;field.append(input,list);find.append(field);
   const close=button('sb-full-x','✕','Close the map'),zoomIn=button('sb-zoom','+','Zoom in'),zoomOut=button('sb-zoom','−','Zoom out'),home=button('sb-zoom sb-home','◎','Back to the projectile');
   const zooms=el('div','sb-zooms');zooms.append(zoomIn,zoomOut,home);
-  head.append(title,hint,close);
+  head.append(title,find,close);
   const bar=el('div','sb-full-bar'),where=el('div'),place=el('b'),far=el('span');
   where.append(place,far);
   const mark=button('btn primary','Set waypoint'),go=button('btn','Teleport here'),drop=button('btn quiet','Clear waypoint');
@@ -39,16 +47,54 @@ export function createFullMap({painter,onWaypoint,onTeleport,onToggle}) {
   function describe() {
     if (!pin || !last) return;
     const dx=pin.x-last.x,dz=pin.z-last.z,d=Math.hypot(dx,dz);
-    place.textContent=pin.waypoint?'Waypoint':'This place';
+    place.textContent=pin.waypoint?'Waypoint':pin.title ?? 'This place';
     far.textContent=`${say(d,'imperial')} ${compass(Math.atan2(dx,-dz)*180/Math.PI)} of the projectile`;
   }
-  function pick(p) {
+  let naming=null;
+  function pick(p,named=null) {
     // A tap near the waypoint picks the waypoint itself, to clear it.
-    const near=waypoint && Math.hypot(p.x-waypoint.x,p.z-waypoint.z)*view.scale<28;
-    pin=near?{...waypoint,waypoint:true}:{x:p.x,z:p.z};
+    const near=!named && waypoint && Math.hypot(p.x-waypoint.x,p.z-waypoint.z)*view.scale<28;
+    pin=near?{...waypoint,waypoint:true}:{x:p.x,z:p.z,title:named?.title ?? null};
     bar.hidden=false;mark.hidden=near;drop.hidden=!waypoint;
     describe();
+    // A tapped place is named by its address, when there is one.
+    naming?.abort();
+    if (!near && !named) {
+      const mine=naming=new AbortController(),[lat,lon]=geo.toGeo(p.x,p.z),was=pin;
+      addressAt(lat,lon,mine.signal).then(a=>{if (pin===was && !mine.signal.aborted && a?.title && !/^[-\d., ]+$/.test(a.title)) {pin.title=a.title;describe();}},()=>{});
+    }
   }
+  // Searching: a place found is shown and picked, near or far (a teleport goes anywhere).
+  let results=[],at=-1,timer=0,query=null;
+  const closeList=()=>{list.hidden=true;at=-1;};
+  const mark1=k=>{at=k;[...list.children].forEach((n,i)=>n.setAttribute('aria-selected',String(i===k)));};
+  function choose(p) {
+    input.value=p.name ?? p.title;closeList();input.blur();
+    const [x,z]=geo.toWorld(p.lat,p.lon);
+    view.x=x;view.z=z;view.scale=Math.max(view.scale,(box[0] || 900)/(p.kind==='city' || p.kind==='locality'?6000:900));
+    pick({x,z},{title:p.title ?? p.name});
+  }
+  input.addEventListener('input',()=>{
+    clearTimeout(timer);query?.abort();results=[];
+    const text=input.value.trim();
+    if (text.length<3) {closeList();return;}
+    timer=setTimeout(()=>{
+      const mine=query=new AbortController(),[lat,lon]=last?geo.toGeo(last.x,last.z):[null,null];
+      suggest(text,{signal:mine.signal,near:lat===null?null:{lat,lon}}).then(found=>{
+        if (mine.signal.aborted) return;
+        results=found;
+        list.replaceChildren(...found.map((p,i)=>{const li=el('li');li.append(el('b','',p.title ?? p.name),el('small','',p.detail ?? ''));li.addEventListener('mousedown',e=>{e.preventDefault();choose(p);});li.addEventListener('touchend',e=>{e.preventDefault();choose(p);});li.addEventListener('mouseenter',()=>mark1(i));return li;}));
+        list.hidden=!found.length;at=-1;
+      },()=>{});
+    },220);
+  });
+  input.addEventListener('keydown',e=>{
+    if (e.key==='ArrowDown' || e.key==='ArrowUp') {e.preventDefault();if (results.length) mark1((at+(e.key==='ArrowDown'?1:-1)+results.length+(at<0 && e.key==='ArrowUp'?1:0))%results.length);}
+    else if (e.key==='Enter') {e.preventDefault();if (results.length) choose(results[Math.max(0,at)]);}
+    else if (e.key==='Escape') {e.stopPropagation();if (!list.hidden) closeList();else input.blur();}
+  });
+  input.addEventListener('blur',()=>setTimeout(closeList,150));
+  find.addEventListener('submit',e=>e.preventDefault());
   // Pointers: one drags, two pinch; a touch that hardly moved is a tap.
   const down=new Map();
   let moved=0,spread=0;
@@ -87,9 +133,10 @@ export function createFullMap({painter,onWaypoint,onTeleport,onToggle}) {
   close.addEventListener('click',()=>set(false));
   mark.addEventListener('click',()=>{if (!pin) return;waypoint={x:pin.x,z:pin.z};onWaypoint(waypoint);set(false);});
   drop.addEventListener('click',()=>{waypoint=null;onWaypoint(null);pin=null;bar.hidden=true;});
-  go.addEventListener('click',()=>{if (!pin) return;const p=pin;set(false);onTeleport({x:p.x,z:p.z});});
+  go.addEventListener('click',()=>{if (!pin) return;const p=pin,[lat,lon]=geo.toGeo(p.x,p.z);set(false);onTeleport({x:p.x,z:p.z,lat,lon,title:p.title});});
   addEventListener('keydown',e=>{
     if (!open) return;
+    if (document.activeElement===input) return;
     if (e.code==='Escape') {e.stopImmediatePropagation();set(false);}
     else if (/^(Equal|NumpadAdd)$/.test(e.code)) zoom(1.25);
     else if (/^(Minus|NumpadSubtract)$/.test(e.code)) zoom(.8);
@@ -104,7 +151,8 @@ export function createFullMap({painter,onWaypoint,onTeleport,onToggle}) {
   }
   function set(v,at=last,span=1600) {
     if (v===open) return;
-    open=v;root.hidden=!v;pin=null;bar.hidden=true;
+    open=v;root.hidden=!v;pin=null;bar.hidden=true;naming?.abort();
+    if (!v) {input.value='';closeList();query?.abort();}
     if (v) {last=at;view.x=at.x;view.z=at.z;fit();view.scale=(box[0] || 900)/span;draw();}
     else cancelAnimationFrame(frame);
     onToggle(v);

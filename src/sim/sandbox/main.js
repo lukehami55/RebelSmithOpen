@@ -12,7 +12,7 @@ import {createLink} from '../link.js';
 import {createSetup} from '../setup.js';
 import {createHud} from './hud.js';
 import {arrival,createKeep,note,notes} from './keep.js';
-import {toGeo} from '../../data/geography.js';
+import {toGeo,toWorld} from '../../data/geography.js';
 import {bestHeading} from './heading.js';
 import {COUPLED,HAND,START,formOf,gainOf,grown,keptOf,limitOf,massOf,scaleOf,shape,through,widthText} from './size.js';
 import {TILE} from '../../world/world.js';
@@ -96,7 +96,7 @@ async function build() {
   minimap=createMinimap(made.world,()=>openMap());
   // The waypoint as the game marks it: a soft column of light over the place, seen from anywhere.
   beacon=createBeacon(made.scene,arena.view);
-  fullMap=createFullMap({painter:minimap.painter,onWaypoint:p=>{waypoint=p?{x:p.x,z:p.z,y:null}:null;},onTeleport:teleport,
+  fullMap=createFullMap({painter:minimap.painter,geo:{toWorld:(lat,lon)=>toWorld(lat,lon,stage.origin),toGeo:(x,z)=>toGeo(x,z,stage.origin)},onWaypoint:p=>{waypoint=p?{x:p.x,z:p.z,y:null}:null;},onTeleport:teleport,
     // While the map is open nothing is thrown and nothing moves, as when paused.
     onToggle(on) {paused=on;if (!on) turning=0;tell();}});
   stage=made;
@@ -591,7 +591,7 @@ function openMap() {
 }
 /** Gone there as it is (as large, as many throws), the place made anew about it: as a page loaded again in the middle of play. */
 function teleport(p) {
-  const [lat,lon]=toGeo(p.x,p.z,stage.origin),there={lat,lon,name:null};
+  const [lat,lon]=p.lat!==undefined?[p.lat,p.lon]:toGeo(p.x,p.z,stage.origin),there={lat,lon,name:p.title ?? null};
   note('teleport',{x:Math.round(p.x),z:Math.round(p.z)});
   keep.put(there,{lat,lon,size:disc.diameter,yaw,throws});
   hud.play(false);minimap?.show(false);

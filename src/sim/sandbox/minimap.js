@@ -11,7 +11,20 @@ export function createMinimap(world,onOpen=()=>{}) {
   const box=document.createElement('div'),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{alpha:false});
   box.className='mini-map';box.hidden=true;box.title='Open the map';
   const chip=document.createElement('span');chip.className='mini-way';chip.hidden=true;
-  box.append(canvas,chip);
+  // The street it is on, over the map, as the game shows it.
+  const street=document.createElement('span');street.className='mini-street';
+  box.append(canvas,street,chip);
+  let streetAt=0;
+  /** The name of the nearest named street within 60 m of x,z, or ''. */
+  function streetNear(x,z) {
+    let best='',d2=3600;
+    for (const lane of world.network?.lanes ?? []) {
+      if (!lane.name || lane.isLink) continue;
+      const p=lane.points;
+      for (let i=0;i<p.length;i+=Math.max(1,p.length>40?2:1)) {const dx=p[i][0]-x,dz=p[i][2]-z,q=dx*dx+dz*dz;if (q<d2) {d2=q;best=lane.name;}}
+    }
+    return best;
+  }
   box.addEventListener('click',()=>onOpen());
   document.body.append(box);
   // The lanes of the finished tiles stand in until the worker's first picture.
@@ -42,6 +55,8 @@ export function createMinimap(world,onOpen=()=>{}) {
       fresh=false;
       view.x=x;view.z=z;view.rotation=yaw-Math.PI;
       painter.draw(ctx,w,h,d,view,{player:{x,z,yaw},marks:{},waypoint,now:performance.now(),limit:4,size:Math.max(9.5,w*.046)});
+      const now=performance.now();
+      if (now-streetAt>800) {streetAt=now;const name=streetNear(x,z);if (street.textContent!==name) street.textContent=name;}
       chip.hidden=!waypoint;
       if (waypoint) {const text=`Waypoint · ${say(Math.hypot(waypoint.x-x,waypoint.z-z),'imperial')}`;if (chip.textContent!==text) chip.textContent=text;}
     },

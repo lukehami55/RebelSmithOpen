@@ -3,7 +3,7 @@
 // kept for the whole visit (every place, every reload of this tab), in this window only.
 import {say} from '../../game/nav/geo.js';
 
-const KEY='rebelsmith-sandbox-tally-2',OPEN='rebelsmith-sandbox-tally-open';
+const KEY='rebelsmith-sandbox-tally-2';
 /** Every line, always shown, in sections: [section, [[id, label], ...]]. */
 export const SECTIONS=[
   ['Buildings',[['houses','Houses'],['buildings','Buildings'],['sheds','Garages & sheds'],['porches','Porches & decks'],['towers','Water towers']]],
@@ -61,8 +61,8 @@ export function clock(s) {
 export function createTally() {
   const read=()=>{try {return JSON.parse(sessionStorage.getItem(KEY) ?? 'null');} catch {return null;}};
   const t=Object.assign({time:0,value:0,throws:0,metres:0,counts:{},costs:{}},read() ?? {});
+  // Folded whenever the page opens: it is opened only when wanted.
   let open=false,dirty=true,saved=0;
-  try {open=localStorage.getItem(OPEN)==='1';} catch {/* private window */}
 
   const el=(tag,cls,text='')=>{const e=document.createElement(tag);if (cls) e.className=cls;if (text) e.textContent=text;return e;};
   const root=el('aside','tally'),tab=el('button','tally-tab'),total=el('b','tally-total');
@@ -100,7 +100,6 @@ export function createTally() {
   }
   function set(v) {
     open=v;root.classList.toggle('open',v);tab.setAttribute('aria-expanded',String(v));
-    try {localStorage.setItem(OPEN,v?'1':'0');} catch {/* private window */}
   }
   tab.addEventListener('click',()=>set(!open));
   set(open);draw();
