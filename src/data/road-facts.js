@@ -108,6 +108,19 @@ export function decodeBucket(body,x,y) {
   });
   return {ways,nodes,islands};
 }
+/**
+ * What all the inventory's runs along one way say of its left turns: 'centre' where some run has a continuous turn lane (TURN_LANES_L 3)
+ * and none another answer, else undefined. Turn lanes are surveyed on sample sections only: a silent run between is unknown, not none.
+ */
+export function wayTurnOf(runs) {
+  let centre=false;
+  for (const {h} of runs) {
+    if (!h?.turnL) continue;
+    if (h.turnL!==3 || (h.median ?? 1)>2) return undefined;
+    centre=true;
+  }
+  return centre?'centre':undefined;
+}
 /** The section of a way that crosses several: the run whose chord passes nearest the point. */
 export function runAt(runs,lat,lon) {
   const k=Math.cos(lat*Math.PI/180);
@@ -212,7 +225,7 @@ export class RoadFacts {
       const b=await this.bucket(x,y,signal);
       for (const {r,lat,lon} of list) {
         const way=r.osm?b.ways.get(r.osm):null,h=Array.isArray(way?.hpms)?runAt(way.hpms,lat,lon):way?.hpms ?? null;
-        r.facts={...(way?osmFacts(way.tags,r):{}),tags:way?.tags ?? {},known:{osm:true,hpms:true},hpms:h};
+        r.facts={...(way?osmFacts(way.tags,r):{}),tags:way?.tags ?? {},known:{osm:true,hpms:true},hpms:h,...(Array.isArray(way?.hpms) && wayTurnOf(way.hpms)?{wayTurn:'centre'}:{})};
         if (r.osm && wired.has(r.osm)) r.facts.trolley=true;
         if (h) r.aadt=aadtOf(r,h);
       }

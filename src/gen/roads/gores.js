@@ -107,7 +107,9 @@ export function tapers(nodes) {
 /**
  * inside(x,z,any): whether a neighbour running the same way covers a point of this edge's paint: true, or 'dot' where a junior ramp's
  * travelled lane runs beside it there (an acceleration, deceleration or collector lane alongside the through lanes): the through road's edge
- * line is then the lane line between them, a wide dotted line (MUTCD 3B.04), instead of breaking.
+ * line is then the lane line between them, a wide dotted line (MUTCD 3B.04), instead of breaking. Or 'lane' where two ramps run side by side
+ * in one pavement (two one-lane ramps mapped apart before they merge, a collector road's lanes): the senior's edge line is the broken lane
+ * line between their lanes (MUTCD 3B.04), and the junior's lines there are covered.
  */
 export function neighbours(edge,edges) {
   const box=edge.box,near=edges.filter(o=>o!==edge && o.rank>=4 && o.oneway && edge.oneway && o.bridge===edge.bridge && o.box[0]-o.half<box[2]+edge.half && o.box[2]+o.half>box[0]-edge.half && o.box[1]-o.half<box[3]+edge.half && o.box[3]+o.half>box[1]-edge.half);
@@ -122,7 +124,10 @@ export function neighbours(edge,edges) {
       if (any) {
         if (!lanesOf.has(o)) {const f=laneOffsets(o),all=[...f.forward,...f.backward.map(v=>-v)];lanesOf.set(o,all.length?[Math.min(...all)-f.width/2,Math.max(...all)+f.width/2]:null);}
         const band=lanesOf.get(o),lat=q.side*q.distance;
-        if (o.link && !edge.link && band && lat>band[0]-1.2 && lat<band[1]-1) {hit='dot';continue;}
+        if (o.link && band && lat>band[0]-1.2 && lat<band[1]-1) {
+          if (!edge.link) {hit='dot';continue;}
+          if (senior(edge,o)<0) {hit||='lane';continue;}
+        }
         // On the neighbour's shoulder, not its lanes: this is the outer edge of the two together, and stays.
         if (band && (lat<band[0]-.5 || lat>band[1]+.5)) continue;
       }

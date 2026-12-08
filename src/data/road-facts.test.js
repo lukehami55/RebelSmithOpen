@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {aadtOf,decodeBucket,hpmsOf,metres,osmFacts,parkingOf,runAt,sidesOf,turnsOf} from './road-facts.js';
+import {aadtOf,decodeBucket,hpmsOf,metres,osmFacts,parkingOf,runAt,sidesOf,turnsOf,wayTurnOf} from './road-facts.js';
 
 test('surveyors\' words become numbers, and nonsense becomes nothing',()=>{
   assert.deepEqual(osmFacts({lanes:'3','lanes:forward':'2',width:'12 m',sidewalk:'both'}),{lanes:3,fwd:2,width:12,walks:['yes','yes'],sidewalk:'both'});
@@ -43,4 +43,11 @@ test('a bucket decodes to ways, points and islands, and a way across sections re
   const runs=[{a:[45,-93],b:[45,-92.99],h:'west'},{a:[45,-92.99],b:[45,-92.98],h:'east'}];
   assert.equal(runAt(runs,45.0001,-92.985),'east');
   assert.equal(runAt(runs,44.9999,-92.995),'west');
+});
+
+test('a way turns in its middle where one run says so and none says otherwise', () => {
+  assert.equal(wayTurnOf([{h:{turnL:3}},{h:{}},{h:null}]),'centre');
+  assert.equal(wayTurnOf([{h:{turnL:3}},{h:{turnL:4}}]),undefined);
+  assert.equal(wayTurnOf([{h:{turnL:3,median:3}}]),undefined);
+  assert.equal(wayTurnOf([{h:{}},{h:{}}]),undefined);
 });
