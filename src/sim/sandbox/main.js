@@ -14,7 +14,7 @@ import {createHud} from './hud.js';
 import {arrival,createKeep,note,notes} from './keep.js';
 import {toGeo,toWorld} from '../../data/geography.js';
 import {bestHeading} from './heading.js';
-import {COUPLED,HAND,START,formOf,gainOf,grown,keptOf,limitOf,massOf,scaleOf,shape,through,widthText} from './size.js';
+import {COUPLED,START,formOf,gainOf,grown,keptOf,limitOf,massOf,scaleOf,shape,through,widthText} from './size.js';
 import {TILE} from '../../world/world.js';
 import {gapTo} from '../../world/scheduler.js';
 import {standOff} from './eye.js';
@@ -54,8 +54,6 @@ const KEEP=.3,steady=()=>disc.warp<1.5?1:Math.max(KEEP,Math.min(1,.9/disc.warp**
 // The way the ghost went, [its seconds, x, z], to tell when the disc itself has gone another way; and how often it was foreseen again.
 let course=[],along=0,again=0;
 const disc=shape({...base},base,START),tee={x:0,z:0},blasts=[],chain=[],log=[];
-// Where a thrown one waits and leaves the hand, metres over where it lies; a struck or kicked one stays on the ground.
-disc.hover=base.ground?0:HAND;
 
 const link=createLink(receive);
 const CLICK=clicking(params);
@@ -191,7 +189,7 @@ const acrossText=(w=disc.width)=>widthText(w*2);
 /** How far a throw of this size goes, about. */
 const range=()=>Math.min(130,form.reach*disc.pace**2);
 /** What a throw from a height y can meet: standing about as high as it flies, or lower. */
-const inPath=(list,y)=>list.filter(e=>e.y0<y+disc.radius*2+(base.ground?0:HAND)+.5 && e.y1>y-1.5);
+const inPath=(list,y)=>list.filter(e=>e.y0<y+disc.radius*2+disc.hover+.5 && e.y1>y-1.5);
 /** The nearest open ground from which something small stands within a throw, by the same sizes that decide what breaks. */
 function findStart() {
   const list=field.things(0,0,190),spots=[],lim=limitOf(START),small=list.filter(e=>gainOf(e.need,lim)>0).sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
@@ -273,7 +271,7 @@ function foresee(anew=false,aim=false) {
   const ghost=createBall(body,{ground,solid:()=>null,water:()=>null});
   if (aim) {
     const l=lastLaunch,v=launchVelocity(l);
-    ghost.place(s.x,s.y+(base.ground?0:HAND),s.z);
+    ghost.place(s.x,s.y+disc.hover,s.z);
     Object.assign(ghost.state,{vx:v.vx,vy:v.vy,vz:v.vz,spin:base.spin?ordinaryBackspin(Math.hypot(l.side,l.up,l.forward),l.up)*form.spin*disc.pace/disc.grown:0,mode:'air',time:0});
   } else {
     ghost.place(s.x,s.y,s.z);
@@ -704,7 +702,7 @@ function frame(now) {
     discView.ready(state==='rest'?Math.min(1,since/restFor()):state==='ready'?1:null);
     beacon.update(real,stage.camera,waypoint,v,now/1000);
     effects.update(kept,stage.camera);
-    discView.lift(base.ground?0:HAND);
+    discView.lift(disc.hover);
     discView.update(state==='moving'?dt*disc.warp*hold:dt,v,play.plane,stage.camera,state==='ready',s.mode==='air'?null:under(v.x,v.z,v.y));
   }
   // In flight the world is told the way it goes, however fast: it builds along it, narrower the faster, and where it comes down first.
