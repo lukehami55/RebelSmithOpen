@@ -1,5 +1,5 @@
 // Aerial imagery as evidence (it is never drawn). Nearby: USDA NAIP at full
-// resolution with near infrared, from The National Map. Far away, or when NAIP
+// resolution with near infrared, from the Forest Service or The National Map. Far away, or when NAIP
 // does not answer: the cached USGS basemap.
 import {geoBounds} from './geography.js';
 import {sharedRead,abortableDelay} from './requests.js';
@@ -9,9 +9,15 @@ import {agreedMosaic,agreedPhoto,heldPhoto,locked} from './imagery-store.js';
 import {Keep} from './keep.js';
 import {decoded} from './decode-log.js';
 
-// Two services carry the same photographs. One can hang while the other answers, so each worker
-// remembers which is down and goes straight past it for a while.
-const SERVERS=['USGSNAIPPlus','USGSNAIPImagery'].map(name=>({name,url:`https://imagery.nationalmap.gov/arcgis/rest/services/${name}/ImageServer/exportImage`,strikes:0,until:0}));
+// Three services carry the same NAIP photographs. The Forest Service's copy on the federal GeoPlatform answers first: in
+// Dec 2026 timing it gave a picture in a median 1.6-1.8 s against 9-11 s for The National Map's NAIP Plus, never failed,
+// and held the same year or newer. The National Map's two stand behind it. One can hang while another answers, so each
+// worker remembers which is down and goes straight past it for a while.
+const SERVERS=[
+  ['GeoPlatformNAIP','https://imagery.geoplatform.gov/iipp/rest/services/NAIP/NAIP_plus/ImageServer/exportImage'],
+  ['USGSNAIPImagery','https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage'],
+  ['USGSNAIPPlus','https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage'],
+].map(([name,url])=>({name,url,strikes:0,until:0}));
 const REST=120000,HEDGE=13000;
 const usable=now=>SERVERS.filter(s=>s.until<=now);
 // Every worker hears of a server that is down.
@@ -49,7 +55,7 @@ async function turn(signal,bounds,work) {
   }
 }
 
-// One photograph: the first server, and beside it the second when the first has been silent for long. The two carry the
+// One photograph: the first server, and beside it the next when the first has been silent for long. They carry the
 // same pictures, but not to the last grey level, so a refusal is asked of the first again (net-worker.js) before the second is.
 async function ask(server,query,signal,limit,sent) {
   const response=await netFetch(`${server.url}?${query}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,sent});
