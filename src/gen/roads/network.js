@@ -90,9 +90,9 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     const shoulder=freewayish && h?.shoulderR!=null?Math.max(1,Math.min(6,(h.shoulderR ?? 0)+(h.shoulderL ?? 0))):3.4;
     let need=oneway?(f*W+(freewayish?shoulder:1.1))/2+bike/2:Math.max(f,b)*W+(surveyed.centre?1.8:0)+(middle?.width ?? 0)/2+.35+bike;
     const read=mapped?mapped/2:measured?Math.round(measured*2)/2:null,parked=sides.parking.some(v=>v && v!=='no');
-    // The inventory counts through lanes only: an arterial whose street straight on turns in its middle (and nothing says otherwise here),
-    // with no parking, gains the lane where it is a lane wider than them.
-    if (surveyed.source==='hpms' && !surveyed.centreKnown && !oneway && RANK[cls]>=5 && edge.centreNear && (read==null || read-need>=1.6) && !parked) {surveyed={...surveyed,centre:true};need+=1.8;}
+    // The inventory counts through lanes only: an arterial a lane wider than them, with no parking, keeps that room in its middle (unless it
+    // says what turns). The street engine plans these streets from their tags, so this sets their width, never a turn band (addCentre).
+    if (surveyed.source==='hpms' && !surveyed.centreKnown && !oneway && RANK[cls]>=5 && read!=null && read-need>=1.6 && !parked) {surveyed={...surveyed,centre:true};need+=1.8;}
     else if (surveyed.centre && surveyed.source==='hpms') need+=1.8;
     half=read!=null?Math.max(need,Math.min(read,need+(oneway?1.4:2.6))):need+(oneway?0:parked?2.4:sides.parking.every(v=>v==='no')?.6:RANK[cls]>=5?.6:cls==='residential'?2.2:.9);
     max=Math.max(max,half);
