@@ -37,8 +37,8 @@ export function createFarLamps(parent) {
       if (head<.02 && tail<.05) return;
       const k=Math.min(1,(d-140)/80)*night,s=car.spec,fx=Math.sin(car.yaw),fz=Math.cos(car.yaw),c=Math.cos(car.yaw),dx=ex-car.x,dz=ez-car.z,l=Math.hypot(dx,dz) || 1,face=(dx*fx+dz*fz)/l;
       const y=car.y+(s.light[0]+s.light[1])/2;
-      for (const side of [1,-1]) {
-        const lx=side*s.width*.36;
+      for (let q=0;q<2;q++) {
+        const side=q?-1:1,lx=side*s.width*.36;
         if (face>.05 && head>.02) {
           m.makeTranslation(car.x+c*lx+fx*(s.front+.05),y,car.z-Math.sin(car.yaw)*lx+fz*(s.front+.05));
           mesh.setMatrixAt(n,m);look.setXYZW(n,1.25,1.12,.92,k*head*(.25+face*face*1.6));n++;
