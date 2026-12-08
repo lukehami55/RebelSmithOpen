@@ -62,7 +62,7 @@ function snapshot(index,names) {
     return l.id+'#'+k;
   };
   // Junction rules as a driver would get them now: a kept answer must be the one worked out afresh.
-  const lanes=index.list.map(l=>[tok(l),l.raw.id,l.nextLanes.map(tok),l.prevLanes.map(tok),l.isLink?index.conflicts(l).map(c=>[tok(c.link),c.merge]):null,l.bridged===l.raw,l.points===l.raw.points]);
+  const lanes=index.list.map(l=>[tok(l),l.raw.id,l.nextLanes.map(tok),l.prevLanes.map(tok),l.isLink?index.conflicts(l).map(c=>[tok(c.link),c.merge]):null,l.bridged===l.raw.next,l.points===l.raw.points]);
   const ids=[...index.byId].map(([id,l])=>[id,tok(l)]).sort((a,b)=>a[0]<b[0]?-1:1);
   const cells=[];
   for (let x=-2;x<18;x++) for (let z=-2;z<18;z++) {const s=[...index.nearby(x*64+32,z*64+32,1)].map(tok);if (s.length) cells.push([x,z,s]);}
@@ -141,5 +141,29 @@ test('a link that came before the lane it runs into is joined to it when that la
     // And let go when b goes again.
     w.unmergeLanes(t2);index.refresh(w.network);
     assert.deepEqual(index.byId.get('a|b').nextLanes,[]);
+  }
+});
+
+test('a bridge heal made stands while both its ends do, and is made again when its far end comes back',()=>{
+  const line=(x0,x1,z=0)=>[[x0,z,0],[(x0+x1)/2,z,0],[x1,z,0]]; // as tiles draw them: x, z, height
+  // p stops 4 m short of q: nothing in the map joins them. Another street far off comes and goes.
+  const near={key:'1',meta:{lanes:[{id:'p',points:line(0,40),speed:12,width:3,edge:'e1'}],links:[],walks:[]}};
+  const on={key:'2',meta:{lanes:[{id:'q',points:line(44,90),speed:12,width:3,edge:'e2'}],links:[],walks:[]}};
+  const far={key:'3',meta:{lanes:[{id:'r',points:line(1000,1060,500),speed:12,width:3,edge:'e3'}],links:[],walks:[]}};
+  for (const full of [false,true]) {
+    const w=bare(),index=createLaneIndex({full}),step=()=>{index.refresh(w.network);return heal(index);};
+    w.mergeLanes(near);w.mergeLanes(on);
+    assert.equal(step(),1);
+    const p=()=>index.byId.get('p'),q=()=>index.byId.get('q'),bridge=p().nextLanes[0];
+    assert.ok(bridge.temp && bridge.nextLanes[0]===q());
+    // Something else comes: the same bridge still carries p into q.
+    w.mergeLanes(far);step();
+    assert.equal(p().nextLanes[0],bridge,full?'full':'incremental');
+    assert.ok(q().prevLanes.includes(bridge));
+    // q goes: the bridge goes with it. q comes back: p is bridged to it again.
+    w.unmergeLanes(on);step();
+    assert.deepEqual(p().nextLanes,[]);
+    w.mergeLanes(on);assert.equal(step(),1);
+    assert.ok(p().nextLanes[0].temp && p().nextLanes[0].nextLanes[0]===q());
   }
 });

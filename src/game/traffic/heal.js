@@ -2,13 +2,14 @@
 // the map data did not make). Bridged with a short link of our own, so nobody halts in the middle of a freeway. Pure.
 
 /** Bridges every open end it can; returns how many. Only lanes the index has changed can have an open end not yet looked
- * at (index.toHeal); the bridges are told to the index (index.gaps), which lets them go at its next refresh. */
+ * at (index.toHeal); the bridges are told to the index (index.gaps), which keeps them while both ends stand. A lane is
+ * looked at once for each list of what follows it the world gives it (bridged), and again when its bridge is let go. */
 export function heal(index) {
   let made=0;
   const p={x:0,y:0,z:0,dx:0,dz:0,i:0};
   for (const lane of index.toHeal?.() ?? index.list) {
-    if (lane.minor && !lane.isLink || lane.nextLanes.length || lane.temp || lane.bridged===lane.raw) continue;
-    lane.bridged=lane.raw;
+    if (lane.minor && !lane.isLink || lane.nextLanes.length || lane.temp || lane.bridged===lane.raw.next) continue;
+    lane.bridged=lane.raw.next;
     const e=lane.points.at(-1),q=lane.points.at(-2),l=Math.hypot(e[0]-q[0],e[2]-q[2]) || 1,dx=(e[0]-q[0])/l,dz=(e[2]-q[2])/l,ey=e[1] ?? 0;
     let best=null,score=Infinity;
     for (const o of index.nearby(e[0],e[2],50)) {
