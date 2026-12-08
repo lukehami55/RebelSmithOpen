@@ -156,8 +156,8 @@ export function generateProps(tile) {
       n++;
       if (beside.some(q=>x>q.box[0] && x<q.box[2] && z>q.box[1] && z<q.box[3] && insideRing(q.outer,x,z))) hit++;
     }
-    // Fields beside it (mapped farmland, or the crop survey's): a country road, its farmsteads strung along it.
-    const farm=[...(vectors.farmland ?? []),...(tile.ruralFarmland ?? [])].some(q=>q.box && overlaps(q.box,edge.box,60));
+    // Fields beside it (mapped farmland, or the crop survey's whole fields, bare or sown): a country road, its farmsteads strung along it.
+    const farm=[...(vectors.farmland ?? []),...(tile.ruralFarmland ?? []),...(tile.cropBoundaries ?? [])].some(q=>q.box && overlaps(q.box,edge.box,60));
     return {biome:region.biome,year,tall,alley,farm,cover:n?hit/n:0};
   };
   let mappedLamps=0;

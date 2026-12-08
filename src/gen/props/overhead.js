@@ -22,7 +22,10 @@ export function overheadShare(e,{biome,year=null,tall=0,alley=false,cover=0,farm
   if (tall>=2 || cover>.55) return 0;
   let p=BIOME[biome] ?? .3;
   // Country roads, farmsteads strung along them, carry their line whatever year the houses were built: burying is a subdivision's.
-  if (e.rural || farm && !/^(residential|living_street)$/.test(e.cls) && e.density!=null && e.density<1.5) return Math.max(p,.6);
+  // Rural electrification ran poles down every road with homes on it, and outside subdivisions they still stand: a country road
+  // (not a residential street) with buildings along it has its line. One through empty country may not.
+  const street=/^(residential|living_street)$/.test(e.cls);
+  if (e.rural || farm && !street && e.density!=null && e.density<1.5) return !street && e.density>=.3?1:Math.max(p,.6);
   if (year!==null) {
     if (year>=1978) p*=.08;
     else if (year>=1968) p*=.35;

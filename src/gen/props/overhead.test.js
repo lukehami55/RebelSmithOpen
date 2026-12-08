@@ -30,3 +30,9 @@ test('a county road with farmsteads keeps its line, a sparse subdivision street 
   assert.ok(overheadShare({cls:'residential',rural:false,density:.83},{biome:'midwest',year:1996,farm:true})<.06);
   assert.ok(overheadShare({cls:'tertiary',rural:false,density:3},{biome:'midwest',year:1996})<.06);
 });
+test('a country road with farmsteads along it always has its line; one through empty fields may not', () => {
+  assert.equal(overheadShare({cls:'primary',rural:false,density:1.16},{biome:'midwest',year:1938,farm:true,cover:.002}),1);
+  assert.equal(overheadShare({cls:'secondary',rural:true,density:.4},{biome:'california',year:2001}),1);
+  assert.ok(overheadShare({cls:'secondary',rural:true,density:.1},{biome:'midwest'})<1);
+  assert.ok(overheadShare({cls:'residential',rural:true,density:.4},{biome:'midwest',year:1996})<1,'a sparse residential street rolls');
+});
