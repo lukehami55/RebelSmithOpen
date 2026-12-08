@@ -2,6 +2,7 @@
 // time went (slot wait, sources, evidence, turn wait, build, install), what was given up, what each worker decoded, and the network log.
 // Same page function, emulated line and laptop as route.mjs; builds alternate per speed (and their order flips each pass).
 // node tools/look/speed.mjs --dists A=dir,B=dir --routes iowa,ply,us169 --speeds 26,45,58,80,100 --cache cold|warm --cores 4 --passes 2 --out FILE.json
+//   --live REGEX: addresses always asked of the real service (e.g. the NAIP photo servers)
 //   --settle 1 (default) start once nothing is being made; --boost 1 (default) above-normal priority on a busy machine
 // Tables: node work/p4-stream3/table.mjs FILE.json; per tile and per stage: node work/p4-stream3/analyse.mjs FILE.json --tiles
 import {chromium} from 'playwright';
@@ -30,7 +31,7 @@ const secondsAt=speed=>Number(arg('seconds',''))||Math.max(30,Math.min(60,metres
 const adapters=process.platform==='win32'?JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'})):[];
 const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[arg('gpu','radeon')]) && !a.software);
 const [mbps,rtt]=net.split('/').map(Number);
-const survey=await serve({mbps,rtt,think:Number(arg('think','1'))});
+const survey=await serve({mbps,rtt,think:Number(arg('think','1')),live:arg('live','')});
 // --boost 1 (default): the browser and the line run above normal priority, so other work on this machine takes what the game leaves, as on a laptop running only it.
 const boost=arg('boost','1')==='1';
 if (boost) os.setPriority(survey.pid,os.constants.priority.PRIORITY_ABOVE_NORMAL);

@@ -545,7 +545,8 @@ async function capture() {
       args.push(...survey.args);
     }
     browser = await chromium.launch({channel: 'chrome', headless: true, args});
-    const context = await browser.newContext({viewport, locale: 'en-US'});
+    // A plain browser name: the Forest Service's photo server turns away 'HeadlessChrome' (players' browsers are let through).
+    const context = await browser.newContext({viewport, locale: 'en-US', userAgent: (await browser.newBrowserCDPSession().then(c => c.send('Browser.getVersion'))).userAgent.replace('HeadlessChrome', 'Chrome')});
     const surveyCache = mode !== 'real' && flag('survey-cache') ? await cache(context) : null;
     console.log('Capturing', mode, 'into', out);
     for (const site of sites) {

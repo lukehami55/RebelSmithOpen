@@ -15,7 +15,7 @@ import {fileURLToPath} from 'node:url';
 
 // Object stores speak HTTP/1.1 only (six connections a host); the rest speak HTTP/2.
 const PLAIN=['s3.amazonaws.com','*.s3.amazonaws.com','*.s3.us-west-2.amazonaws.com','s3.us-west-2.amazonaws.com','s3-us-west-2.amazonaws.com'];
-const MODERN=['*.nationalmap.gov','*.overturemaps.org','*.openfreemap.org','*.scinet.usda.gov','*.source.coop'];
+const MODERN=['*.nationalmap.gov','*.geoplatform.gov','*.overturemaps.org','*.openfreemap.org','*.scinet.usda.gov','*.source.coop'];
 // Thinking time in ms where none was recorded: [median, p90], measured from the live services.
 const THINK=[[/imagery\.nationalmap.*bandIds/,[1200,3000]],[/imagery\.nationalmap/,[1500,4000]],[/elevation\.nationalmap/,[2000,6000]],[/basemap/,[60,130]],
   [/tnmaccess/,[700,1500]],[/overturemaps\.org|openfreemap/,[100,220]],[/amazonaws/,[150,400]],[/scinet\.usda/,[450,900]],[/source\.coop/,[200,450]],[/./,[80,200]]];
@@ -98,6 +98,17 @@ async function main(options) {
     stats.requests++;h.requests++;stats.busy++;
     const began=performance.now();
     try {
+      // live: a pattern of addresses always asked of the real service, never kept or replayed (the photo servers' own speed).
+      if (net.live && new RegExp(net.live).test(url)) {
+        const stop=new AbortController();response.on('close',()=>stop.abort());
+        const real=await fetch(url,{headers:request.headers.range?{range:request.headers.range}:{},signal:AbortSignal.any([stop.signal,AbortSignal.timeout(60000)])});
+        const body=Buffer.from(await real.arrayBuffer()),kept=Object.fromEntries(real.headers);
+        if (gone) return;
+        response.writeHead(real.status,{...clean(kept),'access-control-allow-origin':'*','access-control-expose-headers':'*','timing-allow-origin':'*','content-length':body.length});
+        stats.bytes+=body.length;h.bytes+=body.length;
+        response.end(body);
+        return;
+      }
       await sleep(net.rtt);
       const stall=rule(net.slow,host);
       if (stall) await sleep(stall);
