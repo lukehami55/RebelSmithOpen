@@ -32,16 +32,29 @@ export function rasterFootprints(buildings,box,cell=.5) {
 }
 
 function dilate(grid,cols,rows,times) {
-  let current=grid;
-  for (let t=0;t<times;t++) {
-    const next=current.slice();
-    for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
-      const c=j*cols+i;
-      if (current[c]>=0) continue;
-      const found=Math.max(i?current[c-1]:-1,i<cols-1?current[c+1]:-1,j?current[c-cols]:-1,j<rows-1?current[c+cols]:-1);
-      if (found>=0) next[c]=found;
-    }
-    current=next;
+  // Each pass gives a cell nobody holds the largest index among its four neighbours. Only a cell held already can pass one on, and
+  // after a pass only the cells it just gave can still have an empty neighbour: so each pass starts from those alone.
+  const out=grid.slice(),stamp=new Uint8Array(out.length);
+  let edge=[];
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+    const c=j*cols+i;
+    if (out[c]>=0 && (i && out[c-1]<0 || i<cols-1 && out[c+1]<0 || j && out[c-cols]<0 || j<rows-1 && out[c+cols]<0)) edge.push(c);
   }
-  return current;
+  for (let t=1;t<=times && edge.length;t++) {
+    const next=[];
+    // A cell given in this pass (stamp t) still takes the largest offered, as the pass reads only what stood before it.
+    const give=(c,v)=>{
+      if (out[c]<0) {out[c]=v;stamp[c]=t;next.push(c);}
+      else if (stamp[c]===t && v>out[c]) out[c]=v;
+    };
+    for (const c of edge) {
+      const v=out[c],i=c%cols;
+      if (i) give(c-1,v);
+      if (i<cols-1) give(c+1,v);
+      if (c>=cols) give(c-cols,v);
+      if (c<(rows-1)*cols) give(c+cols,v);
+    }
+    edge=next;
+  }
+  return out;
 }

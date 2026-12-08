@@ -1,25 +1,27 @@
 // Read: ball diamonds nobody mapped. A skinned infield is a pale, lifeless disc or wedge of dirt alone on grass; it counts only
 // when the shape of an infield fits it well and turf lies all round, as it never does about a lot, a yard or a building site.
 import {overlaps} from '../../data/geography.js';
-import {boxesOverlap,makeFrame,rectFrame} from './geometry.js';
+import {boxesOverlap,makeFrame,rectFrame,ringMayTouchBox} from './geometry.js';
 import {components,patch} from './evidence.js';
 import {fitInfield,soilCells} from './fit-diamond.js';
 import {mown,playGround} from './find-goals.js';
 import {lifeless} from './find-courts.js';
+import {kth} from './read-rink.js';
 import {oncePerPicture} from '../ground/pixels.js';
 
-const CELL=96,EDGE=34,STEP=1;
+const CELL=96,EDGE=34,STEP=1,SHIFT=Math.round(CELL/STEP);
 
 /** Bare patches whose middle lies in one world cell, and how green the turf of the cell is: from the picture alone. */
-function bareIn(tile,ci,cj) {
-  const f=makeFrame((ci+.5)*CELL,(cj+.5)*CELL,1,0),p=patch(tile,f,CELL/2+EDGE,CELL/2+EDGE,STEP);
+function bareIn(tile,ci,cj,store=null) {
+  const f=makeFrame((ci+.5)*CELL,(cj+.5)*CELL,1,0),p=patch(tile,f,CELL/2+EDGE,CELL/2+EDGE,STEP,store && {store,shift:SHIFT,ci,cj});
   if (!p) return {green:0,list:[]};
   const {cols,rows,lum,rgb,ndvi,n}=p,mask=new Uint8Array(n),turf=[],pale=[];
   for (let o=0;o<n;o+=5) {if (ndvi[o]>.1 || rgb[o*3+1]>rgb[o*3]*1.03) {turf.push(ndvi[o]);pale.push(lum[o]);}}
   if (turf.length<n*.08) return {green:0,list:[]};
   const dead=lifeless(tile,f.x,f.z);
-  turf.sort((a,b)=>a-b);pale.sort((a,b)=>a-b);
-  const green=turf[turf.length>>1],light=pale[pale.length>>1];
+  // The middle values a sort would give, found without sorting: neither list holds NaN (a cell not seen has no colour and is not
+  // counted), and a 0 for a -0 changes nothing below.
+  const green=kth(turf,turf.length>>1),light=kth(pale,pale.length>>1);
   for (let o=0;o<n;o++) if (ndvi[o]<Math.min(Math.max(.14,dead),green-.06) && (lum[o]>light+12 || ndvi[o]<green-.11 && lum[o]>light+2) && rgb[o*3]-rgb[o*3+2]>10 && rgb[o*3]>rgb[o*3+1]*.98) mask[o]=1;
   const list=[];
   for (const c of components(mask,cols,rows,STEP,{min:190,diagonal:false,origin:[-p.hu,-p.hv]})) {
@@ -30,8 +32,9 @@ function bareIn(tile,ci,cj) {
   return {green,list};
 }
 /** Bare patches alone on turf whose middle lies in one world cell: [{x,z,area,long,short}]. */
-export function dirtIn(tile,ci,cj,ground) {
-  const f=makeFrame((ci+.5)*CELL,(cj+.5)*CELL,1,0),reach=CELL/2+EDGE+1,out=[],{green,list}=oncePerPicture(tile.imagery,`dirt ${ci},${cj}`,[f.x-reach,f.z-reach,f.x+reach,f.z+reach],()=>bareIn(tile,ci,cj));
+/** store: samples shared by the cells of one search (evidence.js patch). */
+export function dirtIn(tile,ci,cj,ground,store=null) {
+  const f=makeFrame((ci+.5)*CELL,(cj+.5)*CELL,1,0),reach=CELL/2+EDGE+1,out=[],{green,list}=oncePerPicture(tile.imagery,`dirt ${ci},${cj}`,[f.x-reach,f.z-reach,f.x+reach,f.z+reach],()=>bareIn(tile,ci,cj,store));
   for (const c of list) {
     const {x,z}=c;
     if (!ground.clear(x,z,4)) continue;
@@ -70,10 +73,12 @@ function traceOf(tile,blob) {
 export function findDiamonds(tile,known,reach=110) {
   const ground=tile.imagery && playGround(tile);
   if (!ground) return [];
-  const [w,n,e,s]=tile.bounds.map((v,i)=>i<2?v-reach:v+reach),frames=known.map(p=>rectFrame(p.outer)),out=[];
+  const [w,n,e,s]=tile.bounds.map((v,i)=>i<2?v-reach:v+reach),frames=known.map(p=>rectFrame(p.outer)),out=[],store=new Map();
   for (let j=Math.floor(n/CELL);j*CELL<s;j++) for (let i=Math.floor(w/CELL);i*CELL<e;i++) {
-    if (!ground.grounds.some(p=>overlaps(p.box,[i*CELL,j*CELL,(i+1)*CELL,(j+1)*CELL]))) continue;
-    for (const blob of dirtIn(tile,i,j,ground)) {
+    // An infield's middle lies in the cell and on a ground: a cell no ground reaches holds none.
+    const cell=[i*CELL,j*CELL,(i+1)*CELL,(j+1)*CELL];
+    if (!ground.grounds.some(p=>overlaps(p.box,cell) && ringMayTouchBox(p.outer,cell))) continue;
+    for (const blob of dirtIn(tile,i,j,ground,store)) {
       const f=makeFrame(blob.x,blob.z,1,0,blob.short/2,blob.short/2);
       if (frames.some(k=>boxesOverlap(k,f,1)) || !mown(tile,f,blob.long/2+14,blob.long/2+14,(u,v)=>Math.hypot(u,v)>blob.long/2+3,.1)) continue;
       const outer=outlineOf(tile,blob);

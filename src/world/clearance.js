@@ -39,7 +39,8 @@ const corners=s=>s.ring ?? [[-1,-1],[1,-1],[1,1],[-1,1]].map(([p,q])=>[s.x+s.ux*
 export function insideRing(ring,x,z) {
   let odd=false;
   for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
-    const [ax,az]=ring[j],[bx,bz]=ring[i];
+    // Indexed, not destructured: no iterator per corner (s4).
+    const p=ring[j],q=ring[i],ax=p[0],az=p[1],bx=q[0],bz=q[1];
     if ((az>z)!==(bz>z) && x<(bx-ax)*(z-az)/(bz-az)+ax) odd=!odd;
   }
   return odd;
@@ -47,7 +48,7 @@ export function insideRing(ring,x,z) {
 function ringGap(ring,x,z) {
   let best=Infinity;
   for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
-    const [ax,az]=ring[j],dx=ring[i][0]-ax,dz=ring[i][1]-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1)));
+    const p=ring[j],ax=p[0],az=p[1],dx=ring[i][0]-ax,dz=ring[i][1]-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1)));
     best=Math.min(best,Math.hypot(x-ax-dx*t,z-az-dz*t));
   }
   return best;
@@ -64,10 +65,11 @@ export function meets(a,b,gap=0) {
   if (a.r!==undefined) return gapTo(b,a.x,a.z)<=a.r+gap;
   if (b.r!==undefined) return gapTo(a,b.x,b.z)<=b.r+gap;
   const p=corners(a),q=corners(b);
-  if (p.some(([x,z])=>gapTo(b,x,z)<=gap) || q.some(([x,z])=>gapTo(a,x,z)<=gap)) return true;
+  for (let i=0;i<p.length;i++) if (gapTo(b,p[i][0],p[i][1])<=gap) return true;
+  for (let i=0;i<q.length;i++) if (gapTo(a,q[i][0],q[i][1])<=gap) return true;
   // Neither holds a corner of the other: their edges cross or they are apart.
   for (let i=0;i<p.length;i++) for (let j=0;j<q.length;j++) {
-    const [ax,az]=p[i],[bx,bz]=p[(i+1)%p.length],[cx,cz]=q[j],[dx,dz]=q[(j+1)%q.length],d=(bx-ax)*(dz-cz)-(bz-az)*(dx-cx);
+    const P0=p[i],P1=p[(i+1)%p.length],Q0=q[j],Q1=q[(j+1)%q.length],ax=P0[0],az=P0[1],bx=P1[0],bz=P1[1],cx=Q0[0],cz=Q0[1],dx=Q1[0],dz=Q1[1],d=(bx-ax)*(dz-cz)-(bz-az)*(dx-cx);
     if (Math.abs(d)<1e-9) continue;
     const t=((cx-ax)*(dz-cz)-(cz-az)*(dx-cx))/d,u=((cx-ax)*(bz-az)-(cz-az)*(bx-ax))/d;
     if (t>=0 && t<=1 && u>=0 && u<=1) return true;
@@ -75,16 +77,25 @@ export function meets(a,b,gap=0) {
   return false;
 }
 /** Points that cover a shape grown by `gap`, its rim first. */
-function probes(s,gap) {
+// Each handed to visit(x,z) in that order, none kept, until one answers (s4: the points the list of them held, in its order).
+function probe(s,gap,visit) {
   if (s.r!==undefined) {
-    const r=s.r+gap,n=r<.2?4:r<1?8:16,out=[[s.x,s.z]];
-    for (let k=0;k<n;k++) out.push([s.x+Math.cos(k/n*6.2832)*r,s.z+Math.sin(k/n*6.2832)*r]);
-    return out;
+    const r=s.r+gap,n=r<.2?4:r<1?8:16;
+    if (visit(s.x,s.z)) return true;
+    for (let k=0;k<n;k++) if (visit(s.x+Math.cos(k/n*6.2832)*r,s.z+Math.sin(k/n*6.2832)*r)) return true;
+    return false;
   }
-  if (s.ring) return s.ring.flatMap((p,i)=>{const q=s.ring[(i+1)%s.ring.length],n=Math.max(1,Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/.8));return Array.from({length:n},(_,k)=>[p[0]+(q[0]-p[0])*k/n,p[1]+(q[1]-p[1])*k/n]);});
-  const hu=s.hu+gap,hv=s.hv+gap,n=Math.max(1,Math.ceil(hu/.35)),m=Math.max(1,Math.ceil(hv/.35)),out=[];
-  for (let i=-n;i<=n;i++) for (let j=-m;j<=m;j++) out.push([s.x+s.ux*hu*i/n-s.uz*hv*j/m,s.z+s.uz*hu*i/n+s.ux*hv*j/m]);
-  return out;
+  if (s.ring) {
+    const ring=s.ring;
+    for (let i=0;i<ring.length;i++) {
+      const p=ring[i],q=ring[(i+1)%ring.length],n=Math.max(1,Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/.8));
+      for (let k=0;k<n;k++) if (visit(p[0]+(q[0]-p[0])*k/n,p[1]+(q[1]-p[1])*k/n)) return true;
+    }
+    return false;
+  }
+  const hu=s.hu+gap,hv=s.hv+gap,n=Math.max(1,Math.ceil(hu/.35)),m=Math.max(1,Math.ceil(hv/.35));
+  for (let i=-n;i<=n;i++) for (let j=-m;j<=m;j++) if (visit(s.x+s.ux*hu*i/n-s.uz*hv*j/m,s.z+s.uz*hu*i/n+s.ux*hv*j/m)) return true;
+  return false;
 }
 
 const SOLID={building:'building',porch:'building',post:'building',unit:'building',fence:'fence',wall:'wall',pier:'wall',dock:'dock',pump:'lotFixture'};
@@ -122,9 +133,12 @@ export class Space {
   /** Ground the kind may not stand on, under or too near the shape: {kind:'surface:road',x,z} or null. */
   surface(kind,shape,{on=RULES[kind]?.on ?? OPEN,road=RULES[kind]?.road ?? 0,soft=RULES[kind]?.soft ?? 0}={}) {
     const {tile}=this;
-    for (const [x,z] of probes(shape,0)) {const s=tile.surfaceAt(x,z);if (!on.includes(s)) return {kind:`surface:${s}`,x,z};}
-    if (soft) for (const [x,z] of probes(shape,soft)) {const s=tile.surfaceAt(x,z);if (!on.includes(s)) return {kind:`surface:${s}`,x,z};}
-    if (road) for (const [x,z] of probes(shape,road)) {const s=tile.surfaceAt(x,z);if (TRAVEL.test(s) && !on.includes(s)) return {kind:`surface:${s}`,x,z};}
+    // Probed one point at a time, no list of them made (s4).
+    let hit=null;
+    const off=(x,z)=>{const s=tile.surfaceAt(x,z);if (on.includes(s)) return false;hit={kind:`surface:${s}`,x,z};return true;};
+    if (probe(shape,0,off)) return hit;
+    if (soft && probe(shape,soft,off)) return hit;
+    if (road && probe(shape,road,(x,z)=>{const s=tile.surfaceAt(x,z);if (!TRAVEL.test(s) || on.includes(s)) return false;hit={kind:`surface:${s}`,x,z};return true;})) return hit;
     return null;
   }
   blocker(kind,shape,options={}) {

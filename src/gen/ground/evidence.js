@@ -3,6 +3,7 @@
 // indices mean nothing. Figures come from the whole 512 m block and nothing else: every tile
 // that reads a place reads it with the same figures.
 import {pixelReader} from './pixels.js';
+import {kth,selectable} from './kth.js';
 
 const BLOCK=512,STRIDE=4,cache=new WeakMap(),known=new WeakMap();
 /** Figures of a block, worked out once for all the tiles that stand on it. */
@@ -36,13 +37,20 @@ function castOf(px,n,{paved,green,light}) {
   }
   if (count<60) return [1,1,1];
   // Only a warm tint is taken out: a cold one is mostly shade.
-  const q=new Float64Array(count),[r,g,b]=[2,3,4].map(k=>{for (let i=0;i<count;i++) q[i]=px[i*6+k]/px[i*6+1];q.sort();return 1/Math.max(.93,Math.min(1.08,q[q.length>>1]));});
+  const q=new Float64Array(count),[r,g,b]=[2,3,4].map(k=>{for (let i=0;i<count;i++) q[i]=px[i*6+k]/px[i*6+1];return 1/Math.max(.93,Math.min(1.08,selectable(q)?kth(q,q.length>>1):q.sort()[q.length>>1]));});
   return r<1 && b>1?[r,g,b]:[1,1,1];
 }
 const at=(list,f)=>list[Math.min(list.length-1,Math.floor(list.length*f))];
 /** Pure: index and brightness samples -> {paved,green,light}. */
 export function figures(grey,light,all,lum) {
   if (all.length<60) return {paved:0,green:.35,light:140,known:false};
+  // Typed lists (blockStats) are only asked a few quantiles: selection finds the same values without sorting.
+  if (![grey,light,all,lum].some(Array.isArray) && [grey,light,all,lum].every(selectable)) {
+    const pick=(list,f)=>kth(list,Math.min(list.length-1,Math.floor(list.length*f)));
+    const paved=grey.length>60?pick(grey,.3):pick(all,.05);
+    const spread=pick(all,.95)-pick(all,.05),green=Math.max(paved+Math.max(.06,spread*.35),pick(all,.88));
+    return {paved,green,light:light.length>60?pick(light,.5):pick(lum,.6),known:true};
+  }
   for (const list of [grey,light,all,lum]) if (Array.isArray(list)) list.sort((a,b)=>a-b);else list.sort();
   // Crowns hang over pavement and roofs shine, so read the low side of what is grey.
   const paved=grey.length>60?at(grey,.3):at(all,.05);

@@ -27,7 +27,7 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[]}) {
   fill(taken,grid);fill(paved,pave);fill(built,pave);
   const sureAt=createGrid(tile.padded,LATTICE,Uint8Array);
   MAKES.forEach((name,k)=>{if (known[name]?.length) fillRegion(sureAt,known[name],k+1);});
-  const reach=distanceTo(pave,1).data,read=readHard(tile,grid,reach),{cols,rows,bounds:[w,n]}=grid;
+  const reach=distanceTo(pave,1).data,read=readHard(tile,grid,reach,tile.keepEvidence?{}:{every:LATTICE}),{cols,rows,bounds:[w,n]}=grid;
   if (tile.keepEvidence) tile.hardEvidence={read,grid,reach};
   // Never paved, whatever its colour.
   const never=createGrid(tile.padded,LATTICE,Uint8Array),{vectors:v}=tile;

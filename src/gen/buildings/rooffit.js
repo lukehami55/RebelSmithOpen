@@ -21,8 +21,24 @@ function cost(solids,samples) {
 const snapSlope=t=>Math.max(2/24,Math.min(1.6,Math.round(t*24)/24));
 function median(list) {
   if (!list.length) return null;
-  list.sort((a,b)=>a-b);
-  return list[list.length>>1];
+  const k=list.length>>1;
+  // Finite numbers: the value a sort puts in the middle, found without sorting (a 0 and a -0 may trade places, and every caller
+  // clamps the median to at least 1.9). Anything else is sorted as it always was. The list is reordered either way.
+  for (let i=0;i<list.length;i++) if (list[i]-list[i]!==0) {list.sort((a,b)=>a-b);return list[k];}
+  let lo=0,hi=list.length-1;
+  while (lo<hi) {
+    const pivot=list[(lo+hi)>>1];
+    let i=lo,j=hi;
+    while (i<=j) {
+      while (list[i]<pivot) i++;
+      while (list[j]>pivot) j--;
+      if (i<=j) {const t=list[i];list[i]=list[j];list[j]=t;i++;j--;}
+    }
+    if (k<=j) hi=j;
+    else if (k>=i) lo=i;
+    else return list[k];
+  }
+  return list[k];
 }
 const centre=poly=>{let u=0,v=0;for (const p of poly) {u+=p[0];v+=p[1];}return [u/poly.length,v/poly.length];};
 

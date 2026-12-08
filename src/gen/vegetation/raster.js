@@ -16,7 +16,19 @@ let scratch=new Float32Array(0); // kept between calls: these are the largest ar
 export function boxBlur(source,width,height,r,out=new Float32Array(source.length)) {
   if (scratch.length<source.length) scratch=new Float32Array(source.length);
   const tmp=scratch,n=2*r+1,last=width-1,inner=Math.max(r,width-r-1);
-  for (let j=0;j<height;j++) {
+  // Two rows in step, each with its own sum taken in its own order: the same numbers, twice the work in flight.
+  // (Rows narrower than the window go one at a time below, as their sums run on past the row's end.)
+  let j=0;
+  if (width>2*r+1) for (;j+1<height;j+=2) {
+    const o=j*width,p=o+width;
+    let sum=0,sum2=0;
+    for (let k=-r;k<=r;k++) {const c=Math.min(width-1,Math.max(0,k));sum+=source[o+c];sum2+=source[p+c];}
+    let i=0;
+    for (;i<r;i++) {tmp[o+i]=sum/n;tmp[p+i]=sum2/n;const c=Math.min(last,i+r+1);sum+=source[o+c]-source[o];sum2+=source[p+c]-source[p];}
+    for (;i<inner;i++) {tmp[o+i]=sum/n;tmp[p+i]=sum2/n;sum+=source[o+i+r+1]-source[o+i-r];sum2+=source[p+i+r+1]-source[p+i-r];}
+    for (;i<width;i++) {tmp[o+i]=sum/n;tmp[p+i]=sum2/n;sum+=source[o+last]-source[o+i-r];sum2+=source[p+last]-source[p+i-r];}
+  }
+  for (;j<height;j++) {
     const o=j*width;
     let sum=0;
     for (let k=-r;k<=r;k++) sum+=source[o+Math.min(width-1,Math.max(0,k))];

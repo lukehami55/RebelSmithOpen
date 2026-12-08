@@ -154,3 +154,52 @@ export const boundsOf=ring=>{
   for (const [x,z] of ring) {b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],z);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],z);}
   return b;
 };
+
+/**
+ * Can any point of the closed box [w,n,e,s] lie inside the ring? False only when it surely cannot: no edge comes within half a
+ * metre of the box and the box's middle is outside. Then every point of the box is that far from every edge, where insideRing
+ * gives the true answer, and the true answer is the same all over the box. A cheap no before a search whose every find must
+ * have its middle inside the ring.
+ */
+export function ringMayTouchBox(ring,box) {
+  const w=box[0]-.5,n=box[1]-.5,e=box[2]+.5,s=box[3]+.5;
+  for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+    const ax=ring[j][0],az=ring[j][1],bx=ring[i][0],bz=ring[i][1];
+    if (ax<w && bx<w || ax>e && bx>e || az<n && bz<n || az>s && bz>s) continue;
+    if (segmentMeetsBox(ax,az,bx-ax,bz-az,w,n,e,s)) return true;
+  }
+  return insideRing((w+e)/2,(n+s)/2,ring);
+}
+/** Liang-Barsky: does the segment a + t d, t in [0,1], meet the box. */
+function segmentMeetsBox(ax,az,dx,dz,w,n,e,s) {
+  let t0=0,t1=1;
+  const p=[-dx,dx,-dz,dz],q=[ax-w,e-ax,az-n,s-az];
+  for (let k=0;k<4;k++) {
+    if (p[k]===0) {if (q[k]<0) return false;continue;}
+    const r=q[k]/p[k];
+    if (p[k]<0) {if (r>t1) return false;if (r>t0) t0=r;}
+    else {if (r<t0) return false;if (r<t1) t1=r;}
+  }
+  return true;
+}
+
+/**
+ * Shapes by the cells their boxes cover: near(x,z) -> the shapes whose box could hold the point, in list order, or an empty list.
+ * A test of every shape's box that stops at the first hit gives the same yes or no from these alone.
+ */
+export function boxIndex(list,size=32) {
+  const cells=new Map(),none=[];
+  for (const p of list) {
+    const b=p.box;
+    if (!(b[0]<=b[2] && b[1]<=b[3])) continue;
+    const i0=Math.floor(b[0]/size),i1=Math.floor(b[2]/size),j0=Math.floor(b[1]/size),j1=Math.floor(b[3]/size);
+    if ((i1-i0+1)*(j1-j0+1)>4096) return ()=>list;
+    for (let j=j0;j<=j1;j++) for (let i=i0;i<=i1;i++) {
+      const k=i*131072+j;
+      let at=cells.get(k);
+      if (!at) cells.set(k,at=[]);
+      at.push(p);
+    }
+  }
+  return (x,z)=>cells.get(Math.floor(x/size)*131072+Math.floor(z/size)) ?? none;
+}

@@ -2,7 +2,7 @@
 // nobody mapped is a paved rounded rectangle of rink size standing alone on a park's grass. The photograph says what the sheet is in
 // summer (concrete, asphalt or the lawn it floods) and how round its corners are.
 import {overlaps} from '../../data/geography.js';
-import {areaOf,insideShape,makeFrame,rectFrame} from './geometry.js';
+import {areaOf,insideShape,makeFrame,rectFrame,ringMayTouchBox} from './geometry.js';
 import {components,patch,ridge} from './evidence.js';
 import {lifeless} from './find-courts.js';
 import {oncePerPicture} from '../ground/pixels.js';
@@ -85,11 +85,11 @@ export function looksLikeRink(tile,p) {
   return r!==null && r>3 || boardsSeen(tile,f,6)>3;
 }
 
-const CELL=96,EDGE=40,STEP=.8,BIGGEST=Math.floor(RINK.long[1]*RINK.wide[1]*.985/(STEP*STEP));
+const CELL=96,EDGE=40,STEP=.8,SHIFT=Math.round(CELL/STEP),BIGGEST=Math.floor(RINK.long[1]*RINK.wide[1]*.985/(STEP*STEP));
 const GROUND=/^(park|recreation_ground|village_green|school|schoolyard|sports_centre)$/;
 /** Paved rounded rectangles of rink size whose middle lies in one world cell, from the picture alone. */
-function sheetsIn(tile,ci,cj) {
-  const f=makeFrame((ci+.5)*CELL,(cj+.5)*CELL,1,0),p=patch(tile,f,CELL/2+EDGE,CELL/2+EDGE,STEP);
+function sheetsIn(tile,ci,cj,store=null) {
+  const f=makeFrame((ci+.5)*CELL,(cj+.5)*CELL,1,0),p=patch(tile,f,CELL/2+EDGE,CELL/2+EDGE,STEP,store && {store,shift:SHIFT,ci,cj});
   if (!p) return [];
   const {cols,rows,ndvi,lum,n}=p,dead=lifeless(tile,f.x,f.z)+.03,mask=new Uint8Array(n);
   let count=0;
@@ -165,13 +165,15 @@ export function openMask(mask,cols,rows,k) {
 export function findRinks(tile,known,reach=120) {
   const v=tile.vectors,grounds=(v.grounds ?? []).filter(q=>GROUND.test(q.kind) && areaOf(q)>4000);
   if (!tile.imagery || !grounds.length) return [];
-  const solid=[...(v.built ?? v.nearBuildings),...v.water,...v.parking,...v.playgrounds,...v.pools],frames=known.map(q=>rectFrame(q.outer)),out=[];
+  const solid=[...(v.built ?? v.nearBuildings),...v.water,...v.parking,...v.playgrounds,...v.pools],frames=known.map(q=>rectFrame(q.outer)),out=[],store=new Map();
   const blocked=(x,z)=>solid.some(q=>x>q.box[0] && x<q.box[2] && z>q.box[1] && z<q.box[3] && insideShape(x,z,{outer:q.outer,holes:q.holes ?? []})) || !grounds.some(q=>insideShape(x,z,q));
   const [w,n,e,s]=tile.bounds.map((q,i)=>i<2?q-reach:q+reach);
   for (let j=Math.floor(n/CELL);j*CELL<s;j++) for (let i=Math.floor(w/CELL);i*CELL<e;i++) {
-    if (!grounds.some(q=>overlaps(q.box,[i*CELL,j*CELL,(i+1)*CELL,(j+1)*CELL]))) continue;
+    // A sheet's middle lies in the cell and on a ground: a cell no ground reaches holds none.
+    const cell=[i*CELL,j*CELL,(i+1)*CELL,(j+1)*CELL];
+    if (!grounds.some(q=>overlaps(q.box,cell) && ringMayTouchBox(q.outer,cell))) continue;
     const box=[i*CELL-EDGE,j*CELL-EDGE,(i+1)*CELL+EDGE,(j+1)*CELL+EDGE];
-    for (const g of oncePerPicture(tile.imagery,`rinks ${i},${j}`,box,()=>sheetsIn(tile,i,j))) {
+    for (const g of oncePerPicture(tile.imagery,`rinks ${i},${j}`,box,()=>sheetsIn(tile,i,j,store))) {
       const f=makeFrame(g.x,g.z,g.ux,g.uz,g.hu,g.hv);
       // A mapped pitch beside it may be drawn a little large: only one that holds the sheet's middle stands for it.
       if ([[0,0],[.7,.6],[-.7,-.6],[.7,-.6],[-.7,.6]].some(([a,b])=>blocked(...f.at(a*f.hu,b*f.hv))) || frames.some(k=>{const [u,v]=k.local(f.x,f.z);return Math.abs(u)<k.hu && Math.abs(v)<k.hv;})) continue;
