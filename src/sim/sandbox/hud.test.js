@@ -52,12 +52,13 @@ test('breaking through something heavy takes the disc\'s way along the line to i
   // Moving away from it: nothing taken.
   assert.equal(through(M,house,.5,-5,0,1,0).vx,-5);
 });
-test('a frisbee waits and leaves the hand one metre up, whatever its size', () => {
+test('a thrown projectile waits and leaves the hand one metre up, whatever its size', () => {
   const p=PROJECTILES.frisbee,small=shape({...p},p,.27),big=shape({...p},p,25);
   assert.equal(small.hover,1);
   assert.equal(big.hover,1);
   const {football,golf,soccer}=PROJECTILES;
-  assert.equal(shape({...football},football,.27).hover,2);
+  assert.equal(shape({...football},football,.27).hover,1);
+  assert.equal(shape({...football},football,25).hover,1);
   assert.equal(shape({...golf},golf,.27).hover,0);
   assert.equal(shape({...soccer},soccer,.27).hover,0);
   assert.ok(big.plough>small.plough && small.plough===1,'a heavy one ploughs as it slides');
