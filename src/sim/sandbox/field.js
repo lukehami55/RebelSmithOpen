@@ -328,7 +328,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
   /** A grown disc laid down (where the last one stopped, or on a page loaded again) lies on what stands under it: whatever it is far
    *  larger than (the rule that flattens a tree in flight) and could break goes down under it, out from its middle. It does not grow
    *  by it. Nothing stands up through a resting giant. */
-  function crush(x,y,z) {
+  function crush(x,y,z,counted=true) {
     const R=disc.width,lim=limitOf(disc.diameter),bottom=y-disc.radius;
     if (R<1) return 0;
     let n=0;
@@ -339,7 +339,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
       e.spent=true;
       if (e.c) e.c.disced=true;
       queue.push({e,dx:ox/l,dz:oz/l});
-      hooks.tally?.(e);
+      if (counted) hooks.tally?.(e);
       n++;
     }
     if (n) rays.length=0;

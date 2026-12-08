@@ -8,8 +8,11 @@ const FILL=1.3;
 /** Share of the ordinary throw at no charge and at full. Power goes as the charge to the 1.5: a tap barely lets go of it, about nine
  *  tenths of the way is the ordinary one, a full charge a fifth more. */
 const LEAST=.04,MOST=1.2,CURVE=1.5;
-/** Pixels of drag for the highest or flattest line, and how much higher or flatter that is. */
-const DRAG=120,TILT=.6;
+/** Pixels of drag for the highest or lowest line, and those lines' angles: dragging sets the angle it leaves at, from a little
+ *  under level to steeply up (high enough to clear a house), whatever the ordinary throw's own angle. */
+const DRAG=140,LOWEST=-6*Math.PI/180,HIGHEST=45*Math.PI/180;
+/** The angle it leaves at, for a lean -1..1 from an ordinary angle a0 (no lean). Pure. */
+export const angleOf=(a0,tilt)=>tilt>=0?a0+(HIGHEST-a0)*tilt:a0+(a0-LOWEST)*tilt;
 
 /** Is the page asking for it? */
 export const clicking=params=>params.has('click');
@@ -17,8 +20,9 @@ export const clicking=params=>params.has('click');
 /** A tracker message like sample, at power 0..1 and tilt -1..1 (up: higher). Pure. */
 export function chargedShot(sample,power,tilt=0) {
   const k=LEAST+(MOST-LEAST)*Math.max(0,Math.min(1,power))**CURVE,t=Math.max(-1,Math.min(1,tilt));
-  const [side,up,forward]=sample.motion,motion=[side*k,up*k*(1+TILT*t),forward*k];
-  return {...sample,motion,speed:Math.hypot(...motion)};
+  const [side,up,forward]=sample.motion,flat=Math.hypot(side,forward),v=Math.hypot(side,up,forward)*k,a=angleOf(Math.atan2(up,flat),t),across=Math.cos(a)*v/flat;
+  const motion=[side*across,Math.sin(a)*v,forward*across];
+  return {...sample,motion,speed:v};
 }
 
 /** word: 'throw' or 'shot'. onShot(message). Returns {node, enable(on)}. */
@@ -35,7 +39,9 @@ export function createCharge({sample,word,onShot}) {
     const p=power();
     fill.style.transform=`scaleX(${p.toFixed(3)})`;
     label.textContent=`${Math.round(p*100)}%`;
-    lean.textContent=held.tilt>.15?'higher':held.tilt<-.15?'flatter':'';
+    // The angle it will leave at, once it is leaned off the ordinary one.
+    const deg=Math.round(angleOf(Math.atan2(sample.motion[1],Math.hypot(sample.motion[0],sample.motion[2])),held.tilt)*180/Math.PI);
+    lean.textContent=Math.abs(held.tilt)>.08?`${deg}° ${deg>=0?'up':'down'}`:'';
     frame=requestAnimationFrame(draw);
   }
   function begin(y,at=performance.now()) {

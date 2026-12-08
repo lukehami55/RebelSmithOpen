@@ -118,16 +118,21 @@ h1.small{font-size:clamp(1.9rem,3vw,2.7rem);line-height:1}
 .tally-total{color:var(--neon);font-weight:800}
 .tally-chev{width:.42em;height:.42em;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-.15em) rotate(45deg);opacity:.7;transition:transform .18s}
 .tally.open .tally-chev{transform:translateY(.05em) rotate(225deg)}
-.tally-body{display:none;margin-top:.35em;width:max(196px,calc(var(--u)*300));padding:.7em .95em .8em;background:rgb(11 12 14 / .5);backdrop-filter:blur(8px);border-left:3px solid var(--neon)}
+.tally-body{display:none;margin-top:.4em;width:max(250px,calc(var(--u)*380));max-height:calc(100vh - max(80px,calc(var(--u)*120)) - max(200px,calc(var(--u)*300)));overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgb(255 255 255 / .25) transparent;background:linear-gradient(rgb(11 12 14 / .74),rgb(11 12 14 / .58));backdrop-filter:blur(10px);border-left:3px solid var(--neon);pointer-events:auto}
 .tally.open .tally-body{display:block;animation:tally-in .16s ease-out}
 @keyframes tally-in{from{opacity:0;transform:translateY(-4px)}}
-.tally-facts{display:flex;gap:1.1em;margin-bottom:.55em;padding-bottom:.55em;border-bottom:1px solid rgb(255 255 255 / .14)}
-.tally-fact small{display:block;font-size:max(10px,calc(var(--u)*15));color:rgb(245 247 250 / .62);text-transform:uppercase;letter-spacing:.05em}
-.tally-fact b{font:italic 800 max(16px,calc(var(--u)*28))/1.05 var(--display)}
-.tally-list{display:grid;grid-template-columns:1fr auto;gap:.18em 1em;margin:0;font-size:max(12px,calc(var(--u)*18))}
-.tally-list dt{color:rgb(245 247 250 / .82)}
-.tally-list dd{margin:0;text-align:right;font:italic 800 1.18em/1.1 var(--display)}
-.tally .up{animation:tally-up .5s ease-out}
+.tally-facts{position:sticky;top:0;z-index:1;display:grid;grid-template-columns:repeat(3,1fr);gap:.4em;padding:.75em .95em .7em;background:rgb(11 12 14 / .82);border-bottom:1px solid rgb(255 255 255 / .12)}
+.tally-fact small{display:block;font-size:max(10px,calc(var(--u)*14));color:rgb(245 247 250 / .6);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+.tally-fact b{font:italic 800 max(17px,calc(var(--u)*28))/1.05 var(--display);white-space:nowrap}
+.tally-list{padding:.25em .95em .8em;font-size:max(12px,calc(var(--u)*17))}
+.tally-section{margin:.85em 0 .3em;font:italic 800 max(12px,calc(var(--u)*17))/1 var(--display);letter-spacing:.06em;text-transform:uppercase;color:var(--neon)}
+.tally-row{display:grid;grid-template-columns:1fr minmax(2.2em,auto) 5.1em;align-items:baseline;gap:.7em;padding:.24em 0;border-bottom:1px solid rgb(255 255 255 / .06)}
+.tally-label{color:rgb(245 247 250 / .9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tally-n{text-align:right;font:italic 800 1.15em/1 var(--display)}
+.tally-cost{text-align:right;color:rgb(245 247 250 / .62);font-size:.92em}
+.tally-row.none .tally-label,.tally-row.none .tally-n,.tally-row.none .tally-cost{opacity:.4}
+.tally .up{animation:tally-up .6s ease-out}
+.tally-row.up .tally-n,.tally-row.up .tally-cost{animation:tally-up .6s ease-out}
 @keyframes tally-up{from{color:var(--neon)}}
 /* Destruction: the whole map, for a finger as much as a mouse. */
 .sb-full{position:fixed;inset:max(10px,2.4vh) max(10px,2vw);z-index:20;overflow:hidden;border-radius:4px;background:#171b20;color:var(--ice);box-shadow:0 20px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.14)}

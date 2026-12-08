@@ -74,8 +74,7 @@ export function createCamera(camera,view,leaves,disc,heightOf=()=>0) {
   }
   function aimPose(s) {
     const foot=s.y-disc.radius;
-    // A thrown one waits held up at hand height (disc.hover): the eye stands a little over it, to look down on it and the ring.
-    let h=Math.max(1.62*size**.64*high(),(disc.hover ?? 0)+disc.radius+.75),back=3.1*K();
+    let h=1.62*size**.64*high(),back=3.1*K();
     if (size<LITTLE) {chooseStand(s,foot,h,back);h*=stand.high;back*=stand.back;}
     head.set(s.x,foot+h,s.z);
     eye.set(s.x-Math.sin(yaw)*back,foot+h,s.z-Math.cos(yaw)*back);
@@ -83,8 +82,17 @@ export function createCamera(camera,view,leaves,disc,heightOf=()=>0) {
     if (size<LITTLE) {const k=clear(head,eye,.3);if (k<1) eye.lerpVectors(head,eye,Math.max(.1,k));}
     else unblock(back);
     look.set(s.x+Math.sin(yaw)*30*K(),foot+h-2.4*K()*high()**1.6,s.z+Math.cos(yaw)*30*K());
+    const run=Math.hypot(s.x-eye.x,s.z-eye.z);
+    if (disc.hover) {
+      // A thrown one, held up at hand height: the eye stands where a player stands and looks out through the screen, as level as
+      // lets it see both what it holds and the ring on the ground under it (about ten degrees down from the hand, more for a giant).
+      const held=Math.atan2(foot+disc.hover+disc.radius-eye.y,Math.max(.05,run)),ring=Math.atan2(foot-eye.y,Math.max(.05,run));
+      const pitch=Math.max(-.38,Math.min(-.07,(held+ring)/2)),ahead=30*K();
+      look.set(eye.x+Math.sin(yaw)*ahead,eye.y+Math.tan(pitch)*ahead,eye.z+Math.cos(yaw)*ahead);
+      return;
+    }
     // Standing close, look down far enough that the ball stays in the lower part of the picture.
-    const run=Math.hypot(s.x-eye.x,s.z-eye.z),drop=Math.atan2(eye.y-s.y,Math.max(.05,run)),ahead=Math.hypot(look.x-eye.x,look.z-eye.z),now=Math.atan2(eye.y-look.y,ahead),want=drop-camera.fov*Math.PI/180*.3;
+    const drop=Math.atan2(eye.y-s.y,Math.max(.05,run)),ahead=Math.hypot(look.x-eye.x,look.z-eye.z),now=Math.atan2(eye.y-look.y,ahead),want=drop-camera.fov*Math.PI/180*.3;
     if (want>now) look.y=eye.y-Math.tan(Math.min(1.3,want))*ahead;
   }
   function chasePose(s) {
@@ -135,6 +143,8 @@ export function createCamera(camera,view,leaves,disc,heightOf=()=>0) {
       aimPose(s);pos.copy(eye);want.copy(look);settle(0);
     },
     turn(at) {yaw=at;dx=Math.sin(at);dz=Math.cos(at);},
+    /** Stand at a pose {x,y,z,yaw,pitch} (where the arrival's model came down to), to glide from it to the stance. */
+    from(p) {size=sizeOf(disc);pace=disc.pace;shake=kick=0;pos.set(p.x,p.y,p.z);want.set(p.x+Math.sin(p.yaw)*Math.cos(p.pitch)*100,p.y+Math.sin(p.pitch)*100,p.z+Math.cos(p.yaw)*Math.cos(p.pitch)*100);settle(0);},
     chase() {mode='chase';air=0;blend=1;h=hv=0;},
     update(dt,s) {
       // Room for what it has grown to, without a jump.

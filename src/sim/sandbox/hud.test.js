@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {between,settle,sized,TIMES} from './banner.js';
-import {clock,dollars,priced} from './tally.js';
+import {clock,dollars,KINDS,priced} from './tally.js';
 import {COUPLED,HAND,massOf,shape,through} from './size.js';
 import {PROJECTILES} from '../projectiles.js';
 
@@ -32,7 +32,12 @@ test('every broken thing finds its line and a rough cost; field stones are not c
   assert.equal(priced({type:'piece',kind:'pole.utility'})[0],'poles');
   assert.equal(priced({type:'piece',kind:'hydrant'})[0],'hydrants');
   assert.equal(priced({type:'piece',kind:'signal.head'})[0],'signals');
-  assert.equal(priced({type:'piece',kind:'bench'})[0],'other');
+  assert.equal(priced({type:'piece',kind:'bench'})[0],'furniture');
+  assert.equal(priced({type:'piece',kind:'mailbox'})[0],'mailboxes');
+  assert.equal(priced({type:'building',kind:'building',b:{area:30,floors:1}})[0],'sheds');
+  assert.equal(priced({type:'part',kind:'porch'})[0],'porches');
+  // No line called other: every kind that can be broken has a line of its own in the list.
+  for (const k of ['bench','grill','cabinet.utility','play.swing','yard.chair','industry.dryVan','bin','zzz']) assert.ok(KINDS.some(([id])=>id===priced({type:'piece',kind:k})[0]),k);
   assert.equal(dollars(840),'$840');assert.equal(dollars(12400),'$12.4K');assert.equal(dollars(1240000),'$1.24M');assert.equal(dollars(3.1e9),'$3.10B');
   assert.equal(clock(65),'1:05');assert.equal(clock(3725),'1:02:05');
 });

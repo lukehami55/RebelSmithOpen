@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {chargedShot,clicking} from './charge.js';
+import {angleOf,chargedShot,clicking} from './charge.js';
 import {readShot} from './shot.js';
 
 const SAMPLE={type:'shot',x:.5,y:.45,speed:16,motion:[0,1.1,15.9],depth:3.35,height:1.2,contactX:0};
@@ -19,6 +19,11 @@ test('more charge goes faster; a tap barely lets go; about nine tenths is the or
   assert.ok(pace(.15)<.12*Math.hypot(...SAMPLE.motion)); // a tap of a fifth of a second
   assert.ok(chargedShot(SAMPLE,.5,1).motion[1]>chargedShot(SAMPLE,.5,0).motion[1]);
   assert.ok(chargedShot(SAMPLE,.5,-1).motion[1]<chargedShot(SAMPLE,.5,0).motion[1]);
+  // Dragged all the way up it leaves steeply (over a house), all the way down a little under level; the speed is the charge's.
+  const deg=m=>Math.atan2(m[1],Math.hypot(m[0],m[2]))*180/Math.PI;
+  assert.ok(Math.abs(deg(chargedShot(SAMPLE,.8,1).motion)-45)<.5 && Math.abs(deg(chargedShot(SAMPLE,.8,-1).motion)+6)<.5);
+  assert.ok(Math.abs(Math.hypot(...chargedShot(SAMPLE,.8,1).motion)-Math.hypot(...chargedShot(SAMPLE,.8,0).motion))<1e-9);
+  assert.ok(Math.abs(angleOf(.07,0)-.07)<1e-12);
 });
 
 test('only ?click asks for it', () => {
