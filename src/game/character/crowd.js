@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import {Poser,strideOf} from './pose.js';
 import {readPerson} from './character.js';
+import {hypot3} from '../core/math.js';
 
 export const PEOPLE=['man1','man2','man3','woman1','woman2'];
 // clip: frames, seconds of natural loop (walk and run are driven by distance instead)
@@ -150,7 +151,7 @@ export function createCrowd(scene,assets) {
       uViewer.value.copy(camera.position);
       for (const s of sets.values()) {for (const l of s.lods) l.n=0;s.caster.n=0;}
       for (let i=0;i<people.length;i++) {
-        const p=people[i],d=Math.hypot(p.x-camera.position.x,p.y-camera.position.y,p.z-camera.position.z);
+        const p=people[i],d=hypot3(p.x-camera.position.x,p.y-camera.position.y,p.z-camera.position.z);
         if (d>BANDS[2][3]) continue;
         const s=sets.get(p.type);
         m.compose(v.set(p.x,p.y,p.z),q.setFromEuler(e.set(0,p.yaw,0)),sc.setScalar(p.scale));

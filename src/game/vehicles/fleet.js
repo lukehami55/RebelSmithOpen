@@ -18,7 +18,7 @@ import {buildWheel} from './wheel.js';
 import {splitDoor} from './doors.js';
 import {env} from '../../render/environment.js';
 import {STRIDE} from '../../core/packets.js';
-import {clamp,damp,smoothstep} from '../core/math.js';
+import {clamp,damp,hypot2,hypot3,smoothstep} from '../core/math.js';
 import {cascadeVersion,cascadesNow,innermost,perCascade,sunward} from '../../render/cascades.js';
 
 export {TYPES,SPECS};
@@ -297,7 +297,7 @@ function blocksOf(list,out=null) {
 function contactTexture() {
   const n=64,data=new Uint8Array(n*n*4);
   for (let y=0;y<n;y++) for (let x=0;x<n;x++) {
-    const u=Math.abs(x/(n-1)*2-1),v=Math.abs(y/(n-1)*2-1),d=Math.hypot(Math.max(0,u-.55)/.45,Math.max(0,v-.72)/.28);
+    const u=Math.abs(x/(n-1)*2-1),v=Math.abs(y/(n-1)*2-1),d=hypot2(Math.max(0,u-.55)/.45,Math.max(0,v-.72)/.28);
     const a=Math.pow(clamp(1-d,0,1),1.7)*.78;
     data.set([0,0,0,Math.round(a*255)],(y*n+x)*4);
   }
@@ -473,7 +473,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   function shut(car,vx,vy,vz) {
     const b=garages.get(car.garage);
     if (!b) return false;
-    const dx=vx-car.x,dz=vz-car.z,h=Math.hypot(dx,dz);
+    const dx=vx-car.x,dz=vz-car.z,h=hypot2(dx,dz);
     if (h<1) return false;
     // The two bins either side of the line; the lesser, less 2% (a side square to the line between them is at most that nearer).
     const t=(Math.atan2(dz,dx)/(2*Math.PI/BINS)+BINS)%BINS,k0=Math.floor(t)%BINS,e0=insetOf(car,b,k0),e1=e0===null?null:insetOf(car,b,(k0+1)%BINS);
@@ -488,7 +488,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   function shutFor(car,vx,vy,vz,move,ymove=move) {
     const b=garages.get(car.garage);
     if (!b) return 2;
-    const dx=vx-car.x,dz=vz-car.z,h=Math.hypot(dx,dz);
+    const dx=vx-car.x,dz=vz-car.z,h=hypot2(dx,dz);
     if (h<1) return 0;
     const t=(Math.atan2(dz,dx)/(2*Math.PI/BINS)+BINS)%BINS,k0=Math.floor(t)%BINS,e0=insetOf(car,b,k0),e1=e0===null?null:insetOf(car,b,(k0+1)%BINS);
     if (e1===null) return -1;
@@ -513,7 +513,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     if (k && k.b===b && k.v===b?.v && (k.x-vx)**2+(k.z-vz)**2<k.m*k.m && Math.abs(k.y-vy)<k.ym) {stats.shutKept++;return k.a;}
     car.kept=null;
     if (!b) return false;
-    const dx=vx-car.x,dz=vz-car.z,h=Math.hypot(dx,dz);
+    const dx=vx-car.x,dz=vz-car.z,h=hypot2(dx,dz);
     if (h<1) return false;
     const t=(Math.atan2(dz,dx)/(2*Math.PI/BINS)+BINS)%BINS,k0=Math.floor(t)%BINS,e0=insetOf(car,b,k0),e1=e0===null?null:insetOf(car,b,(k0+1)%BINS);
     if (e1===null) return false;
@@ -540,9 +540,9 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     const b=garages.get(car.garage),v=cascadeVersion(),s=sunward();
     if (!b || !s) return false;
     if (car.darkAt===v && car.darkOf===b.v) return car.dark;
-    const l=Math.hypot(s.x,s.z),t=(Math.atan2(s.z,s.x)/(2*Math.PI/BINS)+BINS)%BINS,k0=Math.floor(t)%BINS,e0=insetOf(car,b,k0,true),e1=e0===null?null:insetOf(car,b,(k0+1)%BINS,true);
+    const l=hypot2(s.x,s.z),t=(Math.atan2(s.z,s.x)/(2*Math.PI/BINS)+BINS)%BINS,k0=Math.floor(t)%BINS,e0=insetOf(car,b,k0,true),e1=e0===null?null:insetOf(car,b,(k0+1)%BINS,true);
     if (e1===null) return null;
-    const sp=car.spec,e=Math.min(e0,e1)*.98,reach=Math.hypot(Math.max(sp.front,-sp.end),sp.width/2);
+    const sp=car.spec,e=Math.min(e0,e1)*.98,reach=hypot2(Math.max(sp.front,-sp.end),sp.width/2);
     // A two-bay continuous ramp (garages/plan.js): its cars stand at many heights, and the bay beside a car's lies up to a storey
     // (3.5 m at most) higher or lower; level decks are one over another, 3.2 m clear at most.
     if (b.rampOf!==b.v) {const ys=new Set();for (const c of b.cars) ys.add(Math.round((c.y-b.y0)*10));b.ramp=ys.size>12;b.rampOf=b.v;}
@@ -618,7 +618,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     if (!cell) cells.set(key,cell={key,x:(i+.5)*SIZE,y:car.y,z:(j+.5)*SIZE,y0:car.y,y1:car.y,r:0,list:[]});
     cell.y0=Math.min(cell.y0,car.y);cell.y1=Math.max(cell.y1,car.y);
     cell.y=(cell.y0+cell.y1)/2;
-    cell.r=Math.hypot(SIZE*.7072+4,(cell.y1-cell.y0)/2+2);
+    cell.r=hypot2(SIZE*.7072+4,(cell.y1-cell.y0)/2+2);
     cell.list.push(car);
     cell.blocks=cell.draw=cell.pic=null;
     car.cell=cell;
@@ -743,7 +743,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const car=all[i];
       if (car.hidden) continue;
       if (!car.fixed || car.door>.005) {live=true;break;}
-      const dx=car.x-vx,dy=car.y-vy,dz=car.z-vz,d=Math.hypot(dx,dy,dz),t=tiers[car.type],deep=car.under && rule.covered<3;
+      const dx=car.x-vx,dy=car.y-vy,dz=car.z-vz,d=hypot3(dx,dy,dz),t=tiers[car.type],deep=car.under && rule.covered<3;
       if (d>bands.far[3]+MOVE) continue; // past the far end (cells across it): never drawn
       if (wide) {
         if (!inCone(wide,dx,dy,dz,d,6+MOVE)) continue; // stays out of the cone while the picture is kept
@@ -925,7 +925,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   /** A car that may move: posed, its lamps eased, drawn and cast. */
   function moveOne(car) {
     if (car.hidden) return;
-    const dx=car.x-VX,dy=car.y-VY,dz=car.z-VZ,d=Math.hypot(dx,dy,dz);
+    const dx=car.x-VX,dy=car.y-VY,dz=car.z-VZ,d=hypot3(dx,dy,dz);
     if (d>END) return;
     if (!car.fixed) {
       pose(car);
@@ -939,7 +939,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   /** A cell of parked cars: most are far, behind, or outside every shadow map, and asked of once. */
   function cellOne(cell) {
     const vx=VX,vy=VY,vz=VZ,cone=CONE,end=END,full=FULL;
-    const dx=cell.x-vx,dy=cell.y-vy,dz=cell.z-vz,d=Math.hypot(dx,dy,dz);
+    const dx=cell.x-vx,dy=cell.y-vy,dz=cell.z-vz,d=hypot3(dx,dy,dz);
     if (d-cell.r>end) return;
     // A cell is in the picture unless all of it lies outside the cone about the view.
     const seen=!cone || inCone(cone,dx,dy,dz,d,cell.r),map=innermost(cell.x,cell.y,cell.z,cell.r+REACH);
@@ -986,18 +986,18 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const pb=p.blocks;
       for (let i=0;i<pb.length;i++) pb[i][0].keep(pb[i][1]);
       for (let i=0;i<p.loose.length;i++) {
-        const car=p.loose[i],q=Math.hypot(car.x-vx,car.y-vy,car.z-vz);
+        const car=p.loose[i],q=hypot3(car.x-vx,car.y-vy,car.z-vz);
         if (q<=end && (!cone || inCone(cone,car.x-vx,car.y-vy,car.z-vz,q,6))) bodies(car,q);
       }
       for (let i=0;i<p.covered.length;i++) {
-        const car=p.covered[i],q=Math.hypot(car.x-vx,car.y-vy,car.z-vz);
+        const car=p.covered[i],q=hypot3(car.x-vx,car.y-vy,car.z-vz);
         if (q<=end && (!cone || inCone(cone,car.x-vx,car.y-vy,car.z-vz,q,6))) deep(car,q);
       }
       // Shadows as the car-by-car pass gave them.
       if (!(whole && !each)) for (let i=0;i<cell.list.length;i++) {
         const car=cell.list[i];
         if (car.hidden) continue;
-        const q=Math.hypot(car.x-vx,car.y-vy,car.z-vz),m=each?innermost(car.x,car.y,car.z,REACH):map;
+        const q=hypot3(car.x-vx,car.y-vy,car.z-vz),m=each?innermost(car.x,car.y,car.z,REACH):map;
         if (q<=end && m<3 && !shaded(car)) {const t=tiers[car.type];t.cast[m][t.castN[m]++]=car;}
       }
       return;
@@ -1005,7 +1005,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     for (let i=0;i<cell.list.length;i++) {
       const car=cell.list[i];
       if (car.hidden) continue;
-      const q=plain?d:Math.hypot(car.x-vx,car.y-vy,car.z-vz);
+      const q=plain?d:hypot3(car.x-vx,car.y-vy,car.z-vz);
       if (q<=end) show(car,q,each?innermost(car.x,car.y,car.z,REACH):whole?3:map,seen && (plain || !cone || inCone(cone,car.x-vx,car.y-vy,car.z-vz,q,6)));
     }
   }
@@ -1080,7 +1080,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const ahead=[0,0,0,0];
   function coneOf(camera) {
     if (!cull() || !camera.fov) return null;
-    const e=camera.matrixWorld.elements,t=Math.tan(camera.fov*Math.PI/360),half=Math.atan(t*Math.hypot(1,camera.aspect))+.16;
+    const e=camera.matrixWorld.elements,t=Math.tan(camera.fov*Math.PI/360),half=Math.atan(t*hypot2(1,camera.aspect))+.16;
     if (half>1.45) return null;
     ahead[0]=-e[8];ahead[1]=-e[9];ahead[2]=-e[10];ahead[3]=half;
     return ahead;
