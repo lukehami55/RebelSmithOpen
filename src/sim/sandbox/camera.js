@@ -74,7 +74,8 @@ export function createCamera(camera,view,leaves,disc,heightOf=()=>0) {
   }
   function aimPose(s) {
     const foot=s.y-disc.radius;
-    let h=1.62*size**.64*high(),back=3.1*K();
+    // A thrown one waits held up at hand height (disc.hover): the eye stands a little over it, to look down on it and the ring.
+    let h=Math.max(1.62*size**.64*high(),(disc.hover ?? 0)+disc.radius+.75),back=3.1*K();
     if (size<LITTLE) {chooseStand(s,foot,h,back);h*=stand.high;back*=stand.back;}
     head.set(s.x,foot+h,s.z);
     eye.set(s.x-Math.sin(yaw)*back,foot+h,s.z-Math.cos(yaw)*back);
@@ -117,6 +118,8 @@ export function createCamera(camera,view,leaves,disc,heightOf=()=>0) {
   }
   return {
     get blending() {return blend<1;},
+    /** How far through its glide to a new stance it is, 0..1. */
+    get glide() {return blend;},
     get stand() {return {...stand};},
     get lift() {return h;},
     clear,

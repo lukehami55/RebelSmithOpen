@@ -162,6 +162,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
     rays.length=0;
     if (e.c) e.c.disced=true;
     queue.push({e,dx,dz});
+    hooks.tally?.(e);
     hooks.broke(e,dx,dz);
   }
   const small=()=>disc.width<SMALL,drawn=e=>e.type==='building' || e.type==='part' || e.type==='fixed' && e.kind!=='rubble'; // met as they are drawn, by a disc that fits under and between
@@ -338,6 +339,7 @@ export function createField({scene,arena,destruct,fleet,plants,wrecks,disc,hooks
       e.spent=true;
       if (e.c) e.c.disced=true;
       queue.push({e,dx:ox/l,dz:oz/l});
+      hooks.tally?.(e);
       n++;
     }
     if (n) rays.length=0;

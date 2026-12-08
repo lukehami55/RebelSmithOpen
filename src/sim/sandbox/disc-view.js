@@ -214,8 +214,25 @@ export function createDiscView(scene,disc) {
   const motes=createMotes(scene),trail=createTrail(scene,frisbee),pulses=createPulses(scene);
   group.matrixAutoUpdate=false;
   body.add(group);
-  const ring=new THREE.Mesh(new THREE.RingGeometry(.86,1,64).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({
-    color:'#76ff03',transparent:true,opacity:.8,toneMapped:false,depthWrite:false,depthTest:false,fog:false,
+  // The ring on the ground beneath it fills round like a loading circle while the next throw is made ready (from the far side, the
+  // way the eye looks, clockwise), then stands whole and breathes: it is the sign that a throw can be taken.
+  const uFill={value:1},ring=new THREE.Mesh(new THREE.RingGeometry(.86,1,96).rotateX(-Math.PI/2),new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,depthTest:false,toneMapped:false,
+    uniforms:{uFill,uColour:{value:NEON.clone()}},
+    vertexShader:`
+      varying vec2 vAt;
+      void main() {vAt=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
+    `,
+    fragmentShader:`
+      uniform float uFill;
+      uniform vec3 uColour;
+      varying vec2 vAt;
+      void main() {
+        float turn=fract(atan(vAt.x,-vAt.y)/6.2831853+1.);
+        float edge=fwidth(turn)*1.5,done=uFill>=1.?1.:1.-smoothstep(uFill-edge,uFill+edge,turn);
+        gl_FragColor=vec4(uColour*mix(.55,1.,done),mix(.1,.95,done));
+      }
+    `,
   }));
   ring.renderOrder=9;
   scene.add(body,ring);
@@ -230,7 +247,7 @@ export function createDiscView(scene,disc) {
   const marks=uniforms.uMarks.value;
   // flash: what breaking gives it; shine: what is shown, which follows flash over a few frames, so that a run of small hits glows and
   // does not strobe.
-  let size=Math.log2(disc.width ?? fallbackWidth),pace=0,spin=0,flash=0,shine=0,rings=0,held=0;
+  let size=Math.log2(disc.width ?? fallbackWidth),pace=0,spin=0,flash=0,shine=0,rings=0,held=0,ready=null,whole=0;
   // A thrown one waits held up at the height it will leave the hand from (hover, metres over where it lies); raised: how far up it
   // is drawn now, so that the throw starts exactly there.
   let hover=0,raised=0;
@@ -302,6 +319,8 @@ export function createDiscView(scene,disc) {
       pulses.add(radius*1.02,1.5+gain*7,.35+gain*4.5);
     },
     /** hard: speed into it against an ordinary one's; dx,dz: the way it was going into it. */
+    /** How far the next throw is from ready, 0..1 (1: it can be taken), or null for no ring. */
+    ready(p) {ready=p===null?null:Math.max(0,Math.min(1,p));},
     /** Metres over where it lies that a thrown one waits at: where it will leave the hand. */
     lift(h) {hover=h;},
     /** How far up it is drawn now. */
@@ -425,10 +444,16 @@ export function createDiscView(scene,disc) {
       shine+=(flash-shine)*Math.min(1,dt*16);
       finish(level);
       for (let k=0;k<marks.length;k++) marks[k]+=((k<count?1:0)-marks[k])*Math.min(1,dt*7);
-      ring.visible=waiting;
-      if (waiting) {
-        ring.scale.setScalar(Math.max(shown,.1)*(1.5+.1*Math.sin(performance.now()/260)));
+      ring.visible=ready!==null;
+      if (ring.visible) {
+        uFill.value=ready;
+        // Whole: it gives one beat as it closes, then breathes as it always has.
+        whole=ready>=1?whole+dt:0;
+        const beat=whole>0 && whole<.35?Math.sin(whole/.35*Math.PI)*.12:0,breathe=ready>=1?.1*Math.sin(performance.now()/260):0;
+        ring.scale.setScalar(Math.max(shown,.1)*(1.5+breathe+beat));
         ring.position.set(s.x,s.y-disc.radius+.03*Math.max(1,shown*2),s.z);
+        const e=camera.matrixWorld.elements;
+        ring.rotation.y=Math.atan2(e[8],e[10]);
       }
       trail.draw();
     },

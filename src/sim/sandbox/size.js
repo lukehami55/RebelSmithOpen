@@ -80,9 +80,34 @@ export function shape(disc,base,width) {
   disc.mass=base.mass*g**3;disc.area=base.area*g*g;
   // Its own clock: ball.js steps it in like strides at every size, and the player watches it this much faster.
   disc.step=pace/240;disc.warp=g**WARP;
-  // Sliding, a heavy one presses into the ground (its weight over its face grows with its size) and is held back the more.
-  disc.plough=1+.15*Math.log2(Math.max(1,g));
+  // Sliding, a heavy one presses into the ground (its weight over its face grows with its size) and is held back the more: a
+  // house-wide one ploughs to a stop at about 1.3 g, in four or five of its widths on open ground.
+  disc.plough=1+.4*Math.log2(Math.max(1,g));
   return disc;
+}
+/** Metres a thrown one is let go above where it lies, whatever its size: from the hand of a player, not of a giant. */
+export const HAND=2;
+/** What a thing weighs, about, in kg, for what is heavy enough to take a disc's way when it is broken through (a house, a car, a
+ *  tree); 0 for the rest. Floor area by floors by what a built floor weighs; a tree by its height. */
+export function massOf(e) {
+  if (e.type==='building' && e.b) return Math.max(10,e.b.area ?? 0)*Math.max(1,e.b.floors ?? 1)*({wood:350,brick:600,concrete:800,metal:300}[e.b.material] ?? 600);
+  if (e.type==='car') return 1500;
+  if (e.type==='tree') return 600*Math.max(.3,(e.tall ?? 8)/10)**2.5;
+  return 0;
+}
+/** Share of a broken thing's mass the disc carries with it through the blow (the rest stays behind, in pieces): a house half, a
+ *  car more, a tree that snaps little. */
+export const COUPLED={building:.5,car:.6,tree:.3};
+/** A disc of mass M at velocity (vx,vz) breaks through a thing of mass m whose middle lies along (nx,nz) from it: the share of its
+ *  speed along that line that is left (momentum shared with what it carries along), and none across it. Pure. */
+export function through(M,m,coupled,vx,vz,nx,nz) {
+  const l=Math.hypot(nx,nz);
+  if (!m || l<1e-6) return {vx,vz};
+  nx/=l;nz/=l;
+  const vn=vx*nx+vz*nz;
+  if (vn<=0) return {vx,vz};
+  const lost=vn*(1-M/(M+coupled*m));
+  return {vx:vx-lost*nx,vz:vz-lost*nz};
 }
 /** Height over the ground at which one let go at h by a player goes out, as high against its size as from the hand. */
 export const releaseOf=(width,h,id='frisbee')=>Math.max(.12,h*formOf(id).hand)*sizeOf(width,id);

@@ -27,6 +27,7 @@ import {GROUND_KINDS,TILE,World} from '../world/world.js';
 import {addSpecks} from '../render/warm.js';
 import {prepare,prepareTick,prepareWith} from '../render/prepare.js';
 import {Horizon} from '../world/horizon.js';
+import {placeSeason,setSeason,SUMMER} from '../render/season.js';
 
 // Every kit of pieces there is: one added to src/gen appears here without being named.
 const KITS=import.meta.glob('../gen/*/pieces.js',{eager:true});
@@ -109,6 +110,9 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null}
     open(place) {
       origin=computeWorldOrigin(place.lat,place.lon,place.name);
       view.air?.(regionAt(origin.centerLat,origin.centerLon));
+      // Always summer here. The season reaches the materials through light colours that start white, which read as snow lying and
+      // water frozen: the game sets them when a place opens, and so must the simulator.
+      setSeason(SUMMER);placeSeason(origin.centerLat,origin.centerLon,0);
       setHour(sky.hour);
       warmed=null;startedAt=performance.now();
       vx=vz=px=pz=0;

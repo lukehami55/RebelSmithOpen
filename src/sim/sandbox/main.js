@@ -14,11 +14,13 @@ import {createHud} from './hud.js';
 import {arrival,createKeep,note,notes} from './keep.js';
 import {toGeo} from '../../data/geography.js';
 import {bestHeading} from './heading.js';
-import {START,formOf,gainOf,grown,keptOf,limitOf,releaseOf,scaleOf,shape,widthText} from './size.js';
+import {COUPLED,HAND,START,formOf,gainOf,grown,keptOf,limitOf,massOf,scaleOf,shape,through,widthText} from './size.js';
 import {TILE} from '../../world/world.js';
 import {gapTo} from '../../world/scheduler.js';
 import {standOff} from './eye.js';
 import {clicking,createCharge} from '../charge.js';
+import {createTally} from './tally.js';
+import {spanOf} from './minimap.js';
 
 const params=new URLSearchParams(location.search),base=params.has('projectile')?projectileFrom(params.get('projectile')):PROJECTILES.frisbee,form=formOf(base.id),settings=loadSettings(params),tier=TIERS[settings.quality];
 const canvas=document.getElementById('scene'),keep=createKeep(base.id);
@@ -37,10 +39,10 @@ const SAMPLES={
 // runs on, foreseen at the throw; send: those tiles go to the card before it gets there; aim: along the line while it is aimed;
 // grass: a grown one's eye, crossing the blades too fast to see them, leaves them resting.
 const LOAD=new Set((params.get('load') ?? 'land,send,aim,grass,wait').split(','));
-const WORD=base.ground?'shot':'throw',ACT=base.ground?'Take your shot':'Throw';
+const WORD=base.ground?'shot':'throw';
 
 // setup: choosing a place; loading: it is being built; ready: waiting for a throw; moving: the disc is; rest: it stopped
-let resumed=null,minimap=null,state='setup',paused=false,stage=null,arena=null,play=null,destruct=null,effects=null,field=null,wrecks=null,discView=null,camera=null,sound=null,pin=null,building=null;
+let resumed=null,minimap=null,fullMap=null,waypoint=null,state='setup',paused=false,stage=null,arena=null,play=null,destruct=null,effects=null,field=null,wrecks=null,discView=null,camera=null,sound=null,pin=null,building=null;
 let throws=0,yaw=0,turning=0,turned=0,next=null,since=0,last=0,solidBy=0,reach=0,slow=0,from=START,fromWidth=0,start=null,bumped=0,flightMs=0,breakMs=0,rehearsed=null,rehearsal=null;
 // Where this flight comes down, as foreseen at the throw: {x,z,t (its own seconds),r}; hold: how fast its clock runs while
 // the ground there is still being made; held: seconds it has been waiting.
@@ -51,11 +53,15 @@ const KEEP=.3,steady=()=>disc.warp<1.5?1:Math.max(KEEP,Math.min(1,.9/disc.warp**
 // The way the ghost went, [its seconds, x, z], to tell when the disc itself has gone another way; and how often it was foreseen again.
 let course=[],along=0,again=0;
 const disc=shape({...base},base,START),tee={x:0,z:0},blasts=[],chain=[],log=[];
+// Where a thrown one waits and leaves the hand, metres over where it lies; a struck or kicked one stays on the ground.
+disc.hover=base.ground?0:HAND;
 
 const link=createLink(receive);
 const CLICK=clicking(params);
-const hud=createHud({onAim(way) {turning=way;turned=0;},onAimEnd() {turning=0;},onMenu:pause,onResume:resume,onRestart:startOver,onSetup:toSetup,
+const hud=createHud({onAim(way) {turning=way;turned=0;},onAimEnd() {turning=0;},onMenu:pause,onResume:resume,onSetup:toSetup,name:base.name,
   charge:CLICK?createCharge({sample:SAMPLES[base.id],word:base.ground?'shoot':'throw',onShot:receive}):null});
+// What has been wrecked this visit, in the upper left.
+const tally=createTally();
 const setup=createSetup({ball:{...base,name:'Destruction'},onPlay:open,target:false,title:'Pick a place'});
 
 /** Throws are wanted whenever there is one to take, on screen and not paused. */
@@ -67,8 +73,8 @@ function become(name) {state=name;tell();}
 
 // --- a place -----------------------------------------------------------------
 async function build() {
-  const [{createStage},{createArena},{createDestruction},{createEffects},{createField},{createWrecks},{createDiscView},{createCamera},{createSound},{rehearse},{createMinimap}]=await Promise.all([import('../stage.js'),import('../arena.js'),
-    import('../../game/destruction/index.js'),import('../../game/fx/effects.js'),import('./field.js'),import('./wrecks.js'),import('./disc-view.js'),import('./camera.js'),import('./sound.js'),import('./rehearse.js'),import('./minimap.js')]);
+  const [{createStage},{createArena},{createDestruction},{createEffects},{createField},{createWrecks},{createDiscView},{createCamera},{createSound},{rehearse},{createMinimap},{createFullMap}]=await Promise.all([import('../stage.js'),import('../arena.js'),
+    import('../../game/destruction/index.js'),import('../../game/fx/effects.js'),import('./field.js'),import('./wrecks.js'),import('./disc-view.js'),import('./camera.js'),import('./sound.js'),import('./rehearse.js'),import('./minimap.js'),import('./fullmap.js')]);
   const made=await createStage({canvas,settings,tier,base:import.meta.env.BASE_URL,radius:Number(params.get('radius')) || 0,rest:restGrass}),detail=tierOf(settings.quality).detail;
   arena=createArena(made.world);
   const {view}=arena;
@@ -77,13 +83,16 @@ async function build() {
   effects=createEffects(made.scene,view,{detail});
   destruct=createDestruction({scene:made.scene,world:view,effects,events:{on() {},emit:heard},renderer:made.renderer,camera:made.camera,detail});
   wrecks=createWrecks({view,fleet:made.fleet,effects,sound:sound.play});
-  field=createField({scene:made.scene,arena,destruct,fleet:made.fleet,plants:made.world.plants,wrecks,disc,hooks:{broke,blocked,crumbled,torn,state:()=>play.state}});
+  field=createField({scene:made.scene,arena,destruct,fleet:made.fleet,plants:made.world.plants,wrecks,disc,hooks:{broke,blocked,crumbled,torn,tally:e=>tally.add(e),state:()=>play.state}});
   play=createBall(disc,{ground:under,solid:field.solid,
     water(x,z) {const w=arena.env.water(x,z);return w && w.depth>disc.radius*1.3?w:null;},
     leaves:()=>disc.width<.7 && field.dense>.25});
   discView=createDiscView(made.scene,disc);
   camera=createCamera(made.camera,view,(x,y,z)=>field.leafy(x,y,z),disc,heightOf);
-  minimap=createMinimap(made.world);
+  minimap=createMinimap(made.world,()=>openMap());
+  fullMap=createFullMap({painter:minimap.painter,onWaypoint:p=>{waypoint=p;},onTeleport:teleport,
+    // While the map is open nothing is thrown and nothing moves, as when paused.
+    onToggle(on) {paused=on;if (!on) turning=0;tell();}});
   stage=made;
   rehearsed=()=>rehearse({stage,destruct,discView,ring:disc.width});
 }
@@ -123,6 +132,8 @@ function heard(type,e) {
 async function open(chosen) {
   pin=chosen.start;
   const mine=pin;
+  waypoint=null;if (fullMap) fullMap.waypoint=null;
+  tally.show(false);
   become('loading');
   setup.show(false);
   hud.loading(pin.name ?? `${pin.lat.toFixed(5)}, ${pin.lon.toFixed(5)}`);
@@ -155,7 +166,7 @@ function begin() {
   play.place(start.x,start.y+disc.radius,start.z);
   field.crush(start.x,start.y+disc.radius,start.z);
   discView.show(true);
-  hud.closed();hud.play(true);minimap.show(true);
+  hud.closed();hud.play(true);minimap.show(true);tally.show(true);tally.grew(disc.width*2,acrossText());
   yaw=start.yaw;
   stance(false);
 }
@@ -165,7 +176,7 @@ const acrossText=(w=disc.width)=>widthText(w*2);
 /** How far a throw of this size goes, about. */
 const range=()=>Math.min(130,form.reach*disc.pace**2);
 /** What a throw from a height y can meet: standing about as high as it flies, or lower. */
-const inPath=(list,y)=>list.filter(e=>e.y0<y+disc.radius*2+releaseOf(disc.diameter,1.15,base.id)+.5 && e.y1>y-1.5);
+const inPath=(list,y)=>list.filter(e=>e.y0<y+disc.radius*2+(base.ground?0:HAND)+.5 && e.y1>y-1.5);
 /** The nearest open ground from which something small stands within a throw, by the same sizes that decide what breaks. */
 function findStart() {
   const list=field.things(0,0,190),spots=[],lim=limitOf(START),small=list.filter(e=>gainOf(e.need,lim)>0).sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
@@ -192,7 +203,8 @@ function stance(glide) {
   camera.aim(play.state,yaw,glide);
   become('ready');
   hud.keys(true);
-  hud.say(throws?`Ready for your next ${WORD}`:CLICK?`Hold the button or Space, let go to ${base.ground?'shoot':'throw'}. Drag up for higher`:`Ready. ${ACT}`,'ready');
+  // No "ready" words: the ring beneath it has closed, and the banner says what it is ("3.6 FT FRISBEE").
+  hud.size(disc.width*2);
 }
 function aimBy(dt) {
   if (!turning || state!=='ready' || paused || camera.blending) return;
@@ -213,6 +225,7 @@ function receive(data) {
   from=disc.diameter;fromWidth=disc.width;
   chain.length=0;bumped=-1;slid=0;
   hud.keys(false);hud.say('');
+  tally.threw();
   // A thrown one leaves the hand where it was seen waiting (held up at hand height, as high against its size as from the hand); a
   // struck or kicked one from the ground. It used to be put at a height worked out from the throw, so a soft one jumped up first.
   play.place(s.x,foot+disc.radius+(base.ground?0:discView.raised),s.z);
@@ -244,7 +257,7 @@ function foresee(anew=false,aim=false) {
   const ghost=createBall(body,{ground,solid:()=>null,water:()=>null});
   if (aim) {
     const l=lastLaunch,v=launchVelocity(l);
-    ghost.place(s.x,s.y+(base.ground?0:releaseOf(disc.diameter,l.release-base.radius,base.id)),s.z);
+    ghost.place(s.x,s.y+(base.ground?0:HAND),s.z);
     Object.assign(ghost.state,{vx:v.vx,vy:v.vy,vz:v.vz,spin:base.spin?ordinaryBackspin(Math.hypot(l.side,l.up,l.forward),l.up)*form.spin*disc.pace/disc.grown:0,mode:'air',time:0});
   } else {
     ghost.place(s.x,s.y,s.z);
@@ -424,7 +437,9 @@ function track(s) {
   field.ease(s);
   const thick=field.dense;
   if (thick>.08) { // boughs and leaves take its pace
-    const v=Math.hypot(s.vx,s.vy,s.vz),k=Math.exp(-(1.5+.06*v/disc.pace)*thick*disc.step/disc.pace);
+    // A small one is slowed by the ball's own leaves (ball.js, `leaves`: about half its pace across a crown, branches that turn it);
+    // only a grown one, which ball.js does not slow there, is slowed here. Both at once took a kicked ball from 22 m/s to 1 in a crown.
+    const v=Math.hypot(s.vx,s.vy,s.vz),k=disc.width<.7?1:Math.exp(-(1.5+.06*v/disc.pace)*thick*disc.step/disc.pace);
     s.vx*=k;s.vz*=k;if (s.vy>0) s.vy*=k;
     if (v>3 && s.time-rustled>.07) {
       rustled=s.time;
@@ -439,6 +454,10 @@ function track(s) {
 /** It broke something: it is bigger before the next thing is reached. */
 function broke(e,dx,dz) {
   const s=play.state,limit=limitOf(disc.diameter),q=e.need/limit,still=e.type==='fixed',gain=still?0:gainOf(e.need,limit),size=disc.grown,kept=keptOf(e.need,limit);
+  // What is heavy (a house, a car, a tree) takes its share of the disc's way along the line to its middle, as momentum shared would:
+  // met square, a lot; at a glance, little; and the lighter the disc against it, the more. Its mass before it grows by it.
+  const m=massOf(e);
+  if (m) {const v=through(disc.mass,m,COUPLED[e.type] ?? .5,s.vx,s.vz,e.x-s.x,e.z-s.z);s.vx=v.vx;s.vz=v.vz;}
   if (!still) resize(grown(disc.diameter,e.need));
   // Breaking takes work out of it; growing does not put any back (it was scaled up to a larger one's pace, so it sped up as it grew).
   const k=kept;
@@ -489,13 +508,17 @@ function stopped() {
   // Wherever it stops is where the next one is from: only water, or a lie where nothing gives, moves it, and only to the nearest open ground.
   if (s.end==='water' || s.end==='lost') {
     next=standing(play.dry.x,play.dry.z,0);
-    hud.say(s.end==='water'?`In the water. Next ${WORD} from the edge`:`Lost. Next ${WORD} from where it was last seen`);
+    hud.result({end:s.end==='water'?'IN THE WATER':'LOST',from:fromWidth*2,to:disc.width*2});
+    tally.grew(disc.width*2,acrossText());
     return;
   }
   // Wedged where nothing gives: on to open ground.
   // Only wedged where nothing gives is it moved, to the nearest open ground. A soft throw that went a metre stays where it lies.
   if (!field.clear(s.x,s.z,s.y-disc.radius,disc.width*.8)) next=standing(s.x,s.z,0);
-  hud.say(!broken?'Nothing broken':disc.diameter>from*1.004?`${broken} broken. ${acrossText(fromWidth)} to ${acrossText()}`:`${broken} broken`);
+  hud.result({broken,from:fromWidth*2,to:disc.width*2});
+  tally.grew(disc.width*2,acrossText());
+  // A waypoint reached is done with.
+  if (waypoint && Math.hypot(s.x-waypoint.x,s.z-waypoint.z)<Math.max(30,disc.width*3)) {waypoint=null;fullMap.waypoint=null;}
 }
 /** Open ground with room for the disc. */
 function standing(x,z,least) {
@@ -541,19 +564,27 @@ function resume() {
   hud.closed();
   tell();
 }
-/** An ordinary disc again, in a place where nothing is broken. */
-function startOver() {
-  keep.clear(pin);
-  note('start over');
-  hud.closed();hud.play(false);minimap?.show(false);
+/** The map over the whole screen, from the corner map or M: only while it is played, not over the menu. */
+function openMap() {
+  if (!fullMap || paused || !['ready','moving','rest'].includes(state)) return;
+  const e=stage.camera.matrixWorld.elements,s=play.state;
+  fullMap.waypoint=waypoint;
+  fullMap.show({x:s.x,z:s.z,yaw:Math.atan2(-e[8],-e[10])},spanOf(form.reach*disc.grown)*1.6);
+}
+/** Gone there as it is (as large, as many throws), the place made anew about it: as a page loaded again in the middle of play. */
+function teleport(p) {
+  const [lat,lon]=toGeo(p.x,p.z,stage.origin),there={lat,lon,name:null};
+  note('teleport',{x:Math.round(p.x),z:Math.round(p.z)});
+  keep.put(there,{lat,lon,size:disc.diameter,yaw,throws});
+  hud.play(false);minimap?.show(false);
   paused=false;
-  open({start:{...pin}});
+  open({start:there});
 }
 function toSetup() {
   if (pin) keep.clear(pin);
   paused=false;next=null;
   become('setup');
-  hud.closed();hud.loaded();hud.play(false);minimap?.show(false);
+  hud.closed();hud.loaded();hud.play(false);minimap?.show(false);tally.show(false);
   setup.show(true);
 }
 document.addEventListener('visibilitychange',tell);
@@ -563,6 +594,7 @@ canvas.addEventListener('webglcontextlost',()=>{note('graphics lost');toSetup();
 addEventListener('keydown',event=>{
   if (/^(INPUT|TEXTAREA)$/.test(event.target.tagName) || event.repeat) return;
   if (event.code==='Escape') {if (paused) resume();else pause();}
+  else if (event.code==='KeyM') openMap();
   else if (event.code==='ArrowLeft' || event.code==='ArrowRight') {turning=event.code==='ArrowLeft'?-1:1;turned=0;}
 });
 addEventListener('keyup',event=>{if (event.code==='ArrowLeft' || event.code==='ArrowRight') turning=0;});
@@ -641,9 +673,12 @@ function frame(now) {
     if (state==='ready' && LOAD.has('aim')) {prefetch(real);seeAhead(4);}
     if (!(++warmTick%20)) warmBreaking();
     camera.update(real,v);
-    {const e=stage.camera.matrixWorld.elements;minimap.update(real,v.x,v.z,Math.atan2(-e[8],-e[10]),form.reach*disc.grown);}
+    {const e=stage.camera.matrixWorld.elements;minimap.update(real,v.x,v.z,Math.atan2(-e[8],-e[10]),form.reach*disc.grown,waypoint);fullMap.follow({x:v.x,z:v.z,yaw:Math.atan2(-e[8],-e[10])});}
+    if (!document.hidden) tally.tick(real);
+    // The ring fills while the next throw is made ready (the pause after it stops, then the eye's glide to it), and closes as it can be taken.
+    discView.ready(state==='rest'?.75*Math.min(1,since/(chain.length>3?2.6:1.9)):state==='ready'?(camera.blending?.75+.25*camera.glide:1):null);
     effects.update(kept,stage.camera);
-    discView.lift(base.ground?0:releaseOf(disc.diameter,base.release-base.radius,base.id));
+    discView.lift(base.ground?0:HAND);
     discView.update(state==='moving'?dt*disc.warp*hold:dt,v,play.plane,stage.camera,state==='ready',s.mode==='air'?null:under(v.x,v.z,v.y));
   }
   // In flight the world is told the way it goes, however fast: it builds along it, narrower the faster, and where it comes down first.

@@ -169,8 +169,9 @@ export function createBall(ball,env) {
     if (env.foliage && !hit) wedged(false);
     if (env.foliage) foliage(x,y,z,dt);
     else if (env.leaves?.(s.x,s.y,s.z)) {
+      // Leaves take its way along, little of its fall (as foliage() does): a ball does not sink through a crown like a balloon.
       const v=Math.hypot(s.vx,s.vy,s.vz),slow=Math.exp(-dt*(1.2+v*.05)*(ball.disc?2:1));
-      s.vx*=slow;s.vy*=slow;s.vz*=slow;
+      s.vx*=slow;s.vy*=s.vy<0?slow**.22:slow;s.vz*=slow;
       if (random()<v*dt*.1) { // a branch
         const k=.25+random()*.45;
         s.vx=(s.vx+(random()-.5)*v*.7)*k;s.vy=(s.vy+(random()-.6)*v*.4)*k;s.vz=(s.vz+(random()-.5)*v*.7)*k;
