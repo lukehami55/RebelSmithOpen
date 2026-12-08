@@ -134,7 +134,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null}
         ready=warmed.done || now-warmed.at>25000;
       }
       return {fraction:done/need.size*.8+(far.size?farDone/far.size:1)*.2,ready,dead,
-        note:dead?'The survey services are not answering for this place. Try again shortly or choose another.':elapsed>25?'Survey services are slow right now. Still building.':`${done} of ${need.size} tiles`};
+        note:dead?'The survey services are not answering for this place. Try again shortly or choose another.':`${done} of ${need.size} tiles`};
     },
     /** Streams around a point that may be moving fast (a ball in the air). heading: its way over the ground, m/s, when the caller knows it better. */
     update(at,dt,quick=false,heading=null) {

@@ -15,6 +15,8 @@
 /* The large bar: a slanted track, a neon run with a bright leading edge. Only its transform moves. */
 .run{position:relative;flex:1;height:.7rem;background:rgb(255 255 255 / .1);clip-path:polygon(.35rem 0,100% 0,calc(100% - .35rem) 100%,0 100%);overflow:hidden}
 .run i{position:absolute;inset:0;background:linear-gradient(90deg,#3c8a06,var(--neon) 85%,#d9ff9a);transform:scaleX(0);transform-origin:0 50%;transition:transform .9s cubic-bezier(.2,.7,.3,1);will-change:transform}
+.run .shine{position:absolute;top:0;bottom:0;left:0;width:calc(var(--fill,0)*100%);overflow:hidden;pointer-events:none;transition:width .9s cubic-bezier(.2,.7,.3,1)}
+.run .shine::before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgb(236 255 205 / 0) 32%,rgb(236 255 205 / .7) 50%,rgb(236 255 205 / 0) 68%);transform:translateX(calc(var(--sweep,1)*100%));will-change:transform}
 .count{flex:none;min-width:4.2ch;text-align:right;font:italic 800 clamp(2.2rem,4vw,3.4rem)/.8 var(--display);font-variant-numeric:tabular-nums;color:var(--ice)}
 .arrival-row{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.6rem;margin-top:1rem;min-height:2.6rem}
 .arrival-row .status{flex:1;min-width:12rem;margin:0}
@@ -32,4 +34,4 @@
 .arrival.out .arrival-words,.arrival.out .arrival-foot,.arrival.out .brand{opacity:0;transition:opacity .4s ease}
 @media (max-height:620px){.arrival .brand{top:1rem}.arrival-words{top:4.4rem}.arrival-words h1{font-size:clamp(2rem,10vh,3.6rem)}.arrival-foot{padding-top:2rem}.stages{display:none}}
 @media (max-width:700px){.arrival-words h1{font-size:clamp(2.4rem,12vw,4rem)}.arrival-stage::after{background:radial-gradient(120% 60% at 60% 50%,rgb(118 255 3 / .07),transparent 60%),linear-gradient(rgb(11 12 14 / .7),transparent 45%)}.stages{font-size:.85rem;gap:.2rem 1rem}}
-@media (prefers-reduced-motion:reduce){.arrival,.arrival.out,.run i{transition:none}.stages .busy::before{opacity:1}}
+@media (prefers-reduced-motion:reduce){.arrival,.arrival.out,.run i{transition:none}.run .shine{display:none}.stages .busy::before{opacity:1}}

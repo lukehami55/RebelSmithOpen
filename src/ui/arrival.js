@@ -16,12 +16,14 @@ export function createArrival({onCancel}) {
     stages[key]={row:el('li',{},el('span',{textContent:label}),value),value};
     return stages[key].row;
   }));
-  const bar=el('div',{className:'run',role:'progressbar','aria-label':'World progress','aria-valuemin':'0','aria-valuemax':'100'},fill);
+  // A soft light runs along the filled part of the bar, left to right, while the world is being built.
+  const shine=el('span',{className:'shine','aria-hidden':'true'});
+  const bar=el('div',{className:'run',role:'progressbar','aria-label':'World progress','aria-valuemin':'0','aria-valuemax':'100'},fill,shine);
   const stage=el('div',{className:'arrival-stage'});
   const root=el('section',{className:'arrival',hidden:true,'aria-label':'Arriving'},stage,brand(),el('div',{className:'arrival-words'},kicker,title,lead),
     el('div',{className:'arrival-foot'},el('div',{className:'arrival-meter'},bar,count),el('div',{className:'arrival-row'},list,note,btn('Choose another place',{className:'quiet small',onclick:()=>onCancel()}))));
   const model=createModel();
-  let shown=0,timer=0,at=null,horizon=null,beatAt=0,beat='';
+  let shown=0,timer=0,at=null,horizon=null,beatAt=0,beat='',sweepAt=0,sweep='';
   const set=(e,t)=>{if (e.textContent!==t) e.textContent=t;};
   return {
     root,
@@ -32,7 +34,7 @@ export function createArrival({onCancel}) {
       shown=0;
       set(kicker,'Arriving at');set(title,a);set(lead,rest.join(', '));set(note,'');set(count,'0%');
       for (const s of Object.values(stages)) {s.row.className='';set(s.value,'');}
-      fill.style.transform='scaleX(0)';
+      fill.style.transform='scaleX(0)';shine.style.setProperty('--fill','0');
       root.className='arrival';root.hidden=false;
       stage.replaceChildren(model.begin({fov,reduced:reduced()}));
       void root.offsetWidth;
@@ -41,7 +43,7 @@ export function createArrival({onCancel}) {
     /** p: {fraction, ground, distance, models: {text,done,busy}, note}. The bar only ever moves forward. */
     progress(p) {
       shown=Math.max(shown,Math.min(1,p.fraction));
-      fill.style.transform=`scaleX(${shown.toFixed(4)})`;
+      fill.style.transform=`scaleX(${shown.toFixed(4)})`;shine.style.setProperty('--fill',shown.toFixed(4));
       bar.setAttribute('aria-valuenow',String(Math.round(shown*100)));
       set(count,`${Math.floor(shown*100)}%`);
       for (const [key] of STAGES) {
@@ -60,10 +62,17 @@ export function createArrival({onCancel}) {
         const k=.5-.5*Math.cos(now/1100*Math.PI*2),v=(1-.65*k*k*(3-2*k)).toFixed(2);
         if (v!==beat) {beat=v;list.style.setProperty('--beat',v);}
       }
+      // The bar's light: a 1.9 s run across the filled part, then a 0.7 s rest; at most 60 steps a second, written when it changes
+      // (hidden by the stylesheet when the player asks for reduced motion).
+      if (now-sweepAt>=15) {
+        sweepAt=now;
+        const t=Math.min(1,(now%2600)/1900),e=t*t*(3-2*t),v=(2*e-1).toFixed(3);
+        if (v!==sweep) {sweep=v;shine.style.setProperty('--sweep',v);}
+      }
       if (sources.horizon!==horizon) {horizon=sources.horizon;horizon.onPatch=data=>model.patch(data);}
       model.feed({...sources,descend:sources.settling || shown>.94});
       // The world stands and is being shown: the bar is full.
-      if (sources.settling && shown<1) {shown=1;fill.style.transform='scaleX(1)';bar.setAttribute('aria-valuenow','100');set(count,'100%');}
+      if (sources.settling && shown<1) {shown=1;fill.style.transform='scaleX(1)';shine.style.setProperty('--fill','1');bar.setAttribute('aria-valuenow','100');set(count,'100%');}
     },
     get place() {return at;},
     get pose() {return model.pose;},

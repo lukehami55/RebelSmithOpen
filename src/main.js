@@ -379,7 +379,7 @@ function updateLoading(now) {
   shell.progress({fraction:work.share*.75+(far.size?farDone/far.size:0)*.2+(modelsReady?.05:0),
     ground:{text:`${done} of ${need.size} tiles`,done:done>=need.size,busy:done<need.size},distance:{text:`${farDone} of ${far.size}`,done:farDone>=far.size,busy:farDone>0},
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
-    note:stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':elapsed>25?'Survey services are slow right now. Still building.':''});
+    note:stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6;
   if (modelsReady && world.tiles.size && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !world.near.wanted && !horizon.queue.length && !instancer.dirty.size) {
     if (!warmed) warmed={at:now,done:false,key:opened,job:Promise.resolve(warming).then(()=>view.warm()).catch(()=>{}).then(()=>{if (warmed) warmed.done=true;})};
