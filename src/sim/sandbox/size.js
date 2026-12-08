@@ -77,7 +77,7 @@ export function shape(disc,base,width) {
   disc.diameter=width;disc.level=Math.log2(k);disc.pace=pace;disc.grown=g;
   disc.width=(base.width ?? base.radius)*g;disc.radius=base.radius*g;
   // Held height in metres above where the projectile lies, independent of its size.
-  disc.hover=base.ground?0:base.id==='frisbee'?1:2;
+  disc.hover=base.ground?0:1;
   if (base.length) disc.length=base.length*g;
   disc.mass=base.mass*g**3;disc.area=base.area*g*g;
   // Its own clock: ball.js steps it in like strides at every size, and the player watches it this much faster.
