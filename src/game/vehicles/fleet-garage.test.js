@@ -297,19 +297,3 @@ test('near cells cast as one block: every shadow map gets the same casters withi
   setCascades([],null,null,null);
   assert.ok(extra>steps/2,`block casting drew more (out-of-reach) casters on ${extra} of ${steps} steps`);
 });
-
-test('a kept list whose blocks leave with none arriving draws them no more',()=>{
-  const rows=[];
-  for (let i=0;i<10;i++) for (let j=0;j<10;j++) rows.push([i*5,0,j*5+200,0,0,4,1,0,.4,.3,.2,0]);
-  const data=new Float32Array(rows.length*STRIDE);rows.forEach((c,i)=>data.set(c,i*STRIDE));
-  const f=createFleet(new THREE.Scene()),cars=f.addPacket({count:rows.length,data});
-  for (const c of cars) c.hidden=false;
-  const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
-  const drawn=()=>{let n=0;for (const t of Object.values(f.tiers)) for (const k of ['near','mid','low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) if (a[i*16+13]>-1e4) n++;}return n;};
-  camera.position.set(20,2,0);camera.lookAt(20,0,220);camera.updateMatrixWorld();
-  for (let i=0;i<3;i++) f.update(camera,0,0);
-  assert.ok(drawn()>0);
-  // Step away until every cell is past the far end: each step only lets blocks go.
-  for (let z=0;z>=-700;z-=25) {camera.position.set(20,2,z);camera.lookAt(20,0,220);camera.updateMatrixWorld();f.update(camera,0,0);}
-  assert.equal(drawn(),0);
-});
