@@ -11,9 +11,10 @@ const BANDS=[[-2,-1,15,20],[15,20,46,56],[46,56,190,220]];
 const ROWS={};
 let total=0;
 for (const [k,[n]] of Object.entries(CLIPS)) {ROWS[k]=total;total+=n;}
-export const clipRow=(clip,t)=>{ // two rows and a blend for phase t 0..1
+export const clipRow=(clip,t,out=[0,0,0])=>{ // two rows and a blend for phase t 0..1 (into out: a frame's people make no arrays)
   const n=CLIPS[clip][0],f=clip==='fall'?Math.min(.999,t)*(n-1):(t-Math.floor(t))*n,i=Math.floor(f);
-  return [ROWS[clip]+i,ROWS[clip]+(clip==='fall'?Math.min(n-1,i+1):(i+1)%n),f-i];
+  out[0]=ROWS[clip]+i;out[1]=ROWS[clip]+(clip==='fall'?Math.min(n-1,i+1):(i+1)%n);out[2]=f-i;
+  return out;
 };
 
 /** How far the ground passes under a planted foot in one cycle of a clip: play it at speed/stride and nothing slides. */
@@ -118,7 +119,7 @@ export function createCrowd(scene,assets) {
       const caster=makeSet(casterGeometry,hidden,32);
       caster.mesh.castShadow=true;caster.mesh.receiveShadow=false;caster.mesh.customDepthMaterial=depth;
       owned.push(depth,hidden);
-      sets.set(name,{lods,caster});
+      sets.set(name,{lods,caster,all:[...lods,caster]});
     }
     ready=true;
   });
@@ -133,6 +134,7 @@ export function createCrowd(scene,assets) {
     return {mesh,cap,n:0};
   }
   const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),v=new THREE.Vector3(),sc=new THREE.Vector3();
+  const flag=(a,size,n)=>{a.clearUpdateRanges();a.addUpdateRange(0,n*size);a.needsUpdate=true;};
   function push(set,p) {
     if (set.n>=set.cap) return;
     const g=set.mesh.geometry,n=set.n++;
@@ -147,18 +149,20 @@ export function createCrowd(scene,assets) {
       if (!ready) return;
       uViewer.value.copy(camera.position);
       for (const s of sets.values()) {for (const l of s.lods) l.n=0;s.caster.n=0;}
-      for (const p of people) {
-        const d=Math.hypot(p.x-camera.position.x,p.y-camera.position.y,p.z-camera.position.z);
+      for (let i=0;i<people.length;i++) {
+        const p=people[i],d=Math.hypot(p.x-camera.position.x,p.y-camera.position.y,p.z-camera.position.z);
         if (d>BANDS[2][3]) continue;
         const s=sets.get(p.type);
         m.compose(v.set(p.x,p.y,p.z),q.setFromEuler(e.set(0,p.yaw,0)),sc.setScalar(p.scale));
         for (let k=0;k<3;k++) if (d>BANDS[k][0] && d<BANDS[k][3]) push(s.lods[k],p);
         push(s.caster,p);
       }
-      for (const s of sets.values()) for (const l of [...s.lods,s.caster]) {
+      for (const s of sets.values()) for (let j=0;j<s.all.length;j++) {
+        const l=s.all[j];
         l.mesh.count=l.n;l.mesh.visible=l.n>0;
         if (!l.n) continue;
-        for (const [a,size] of [[l.mesh.instanceMatrix,16],[l.mesh.geometry.attributes.aAnim,4],[l.mesh.geometry.attributes.aShirt,3],[l.mesh.geometry.attributes.aHair,3]]) {a.clearUpdateRanges();a.addUpdateRange(0,l.n*size);a.needsUpdate=true;}
+        const at=l.mesh.geometry.attributes;
+        flag(l.mesh.instanceMatrix,16,l.n);flag(at.aAnim,4,l.n);flag(at.aShirt,3,l.n);flag(at.aHair,3,l.n);
       }
     },
     dispose() {scene.remove(group);for (const s of sets.values()) for (const l of [...s.lods,s.caster]) {l.mesh.geometry.dispose();l.mesh.dispose();}owned.forEach(o=>o.dispose());},
