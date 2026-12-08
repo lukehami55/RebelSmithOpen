@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {createCrowd,clipRow,PEOPLE,STRIDE} from './character/crowd.js';
 import {discOverlap} from './physics/shapes.js';
 import {rng} from '../core/rng.js';
-import {clamp,damp,dampAngle,wrap} from './core/math.js';
+import {clamp,damp,dampAngle,hypot2,hypot3,wrap} from './core/math.js';
 import {settingOf,weekendNow} from './traffic/demand.js';
 import {doorsOf,footfall} from './traffic/footfall.js';
 import {env} from '../render/environment.js';
@@ -15,6 +15,8 @@ const PEAK=Math.max(...HOURS);
 const SHIRTS=[[.85,.85,.85],[.18,.2,.24],[.1,.16,.34],[.42,.09,.08],[.12,.25,.16],[.6,.5,.34],[.34,.4,.5],[.75,.62,.2],[.35,.2,.32],[.05,.05,.06]];
 const HAIRS=[[1,1,1],[.75,.7,.65],[.55,.5,.45],[1.1,1,.85],[.4,.38,.36]];
 const hit={depth:0,nx:0,nz:0,px:0,pz:0},pt={x:0,y:0,z:0,dx:0,dz:0,i:0};
+// Seconds of a natural loop of the clips not driven by distance; clipRow's rows, written in place.
+const LOOPS={idle:4.6,talk:5,cower:1.4},ROW=[0,0,0];
 
 export function createPeople({scene,world,assets,effects,events,camera,traffic,density=1,hour=()=>12}) {
   const crowd=createCrowd(scene,assets),people=[],R=rng(777),paths=new Map();
@@ -22,15 +24,19 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   const hoses=new THREE.InstancedMesh(new THREE.CylinderGeometry(.022,.022,1,6,1,true).translate(0,.5,0),new THREE.MeshStandardMaterial({color:0x080808,roughness:.8}),32);
   hoses.frustumCulled=false;hoses.castShadow=false;hoses.count=1;hoses.setMatrixAt(0,new THREE.Matrix4().makeTranslation(0,-1e4,0));scene?.add(hoses);
   const hm=new THREE.Matrix4(),hq=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),hv=new THREE.Vector3(),hs=new THREE.Vector3(),ha=new THREE.Vector3();
+  // Per-frame work below makes nothing it does not keep (perf audit B11: garbage collection): helpers at this scope, not closures a frame.
+  let hn=0;
+  const piece=(a,b)=>{if (hn>=32) return;hv.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);const l=hv.length() || 1e-3;hq.setFromUnitVectors(up,hv.multiplyScalar(1/l));hm.compose(ha.set(a[0],a[1],a[2]),hq,hs.set(1,l,1));hoses.setMatrixAt(hn++,hm);};
   function drawHoses() {
-    let n=0;
-    const piece=(a,b)=>{if (n>=32) return;hv.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);const l=hv.length() || 1e-3;hq.setFromUnitVectors(up,hv.multiplyScalar(1/l));hm.compose(ha.set(a[0],a[1],a[2]),hq,hs.set(1,l,1));hoses.setMatrixAt(n++,hm);};
-    for (const p of people) if (p.state==='pump' && p.hose) {
+    hn=0;
+    for (let i=0;i<people.length;i++) {
+      const p=people[i];
+      if (p.state!=='pump' || !p.hose) continue;
       const a=p.hose,b=p.hand,m=[(a[0]+b[0])/2,Math.min(a[1],b[1])-.35,(a[2]+b[2])/2];
       piece(a,m);piece(m,b);
     }
-    if (!n) hoses.setMatrixAt(n++,hm.makeTranslation(0,-1e4,0));
-    hoses.count=n;hoses.instanceMatrix.needsUpdate=true;
+    if (!hn) hoses.setMatrixAt(hn++,hm.makeTranslation(0,-1e4,0));
+    hoses.count=hn;hoses.instanceMatrix.needsUpdate=true;
   }
   let seeded=false,id=0,frame=0;
   let want=0,weights=[],weighted=[],total=0;
@@ -44,7 +50,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     if (!owed.length) return;
     const began=performance.now();
     // A job not done in time (a long walk) keeps its place and goes on next frame.
-    while (owed.length && performance.now()-began<budget) {const [key,job]=owed[0];if (job(began+budget)===false) break;owed.shift();owing.delete(key);}
+    while (owed.length && performance.now()-began<budget) {const o=owed[0],key=o[0],job=o[1];if (job(began+budget)===false) break;owed.shift();owing.delete(key);}
     if (!owed.length) reckon(camera.position.x,camera.position.z,true,false);
   }
   const unready=w=>w.setting===undefined || w.road===undefined || w.road<=.25 && w.part===undefined;
@@ -64,7 +70,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       if (world.ready?.(p[0],p[2]) ?? true) owe('l'+lane.id,()=>pathFor(lane));
     }
     for (const w of mapped() ?? []) {
-      const m=w.points[w.points.length>>1],d=Math.hypot(m[0]-cx,m[2]-cz);
+      const m=w.points[w.points.length>>1],d=hypot2(m[0]-cx,m[2]-cz);
       if (d<=200 || d>AHEAD+10 || !unready(w) || !(world.ready?.(m[0],m[2]) ?? true)) continue;
       owe(w,walkJob(w));
     }
@@ -77,7 +83,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     }
     for (const w of mapped() ?? []) {
       const m=w.points[w.points.length>>1];
-      if (Math.hypot(m[0]-cx,m[2]-cz)>200) continue;
+      if (hypot2(m[0]-cx,m[2]-cz)>200) continue;
       if (later && unready(w)) {if (queue) owe(w,walkJob(w));continue;}
       w.setting??=(()=>{const n=traffic.index.nearest(m[0],m[2],70,l=>!l.isLink && !l.minor);return n?settingOf(n.lane):1;})();
       // A mapped walk that lies along the carriageway (not across it at a crossing) is nobody's footway.
@@ -155,7 +161,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   }
   function measure(points,lane=null) {
     const cum=[0];
-    for (let i=1;i<points.length;i++) cum.push(cum[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][2]-points[i-1][2]));
+    for (let i=1;i<points.length;i++) cum.push(cum[i-1]+hypot2(points[i][0]-points[i-1][0],points[i][2]-points[i-1][2]));
     return {points,cum,length:cum.at(-1),lane};
   }
   function along(path,s,out) {
@@ -214,17 +220,18 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     if (!path) return;
     const s=R()*path.length;
     along(path,s,pt);
-    const d=Math.hypot(pt.x-cx,pt.z-cz);
+    const d=hypot2(pt.x-cx,pt.z-cz);
     if (d<(free?9:26) || d>(free?170:205) || !(world.ready?.(pt.x,pt.z) ?? true)) return;
     // The cheap refusals first, the sight line last (each test is pure: the same people appear, with fewer sight lines cast).
-    if (people.some(o=>Math.hypot(o.x-pt.x,o.z-pt.z)<2.5)) return;
-    for (const v of traffic.cars) if (Math.abs(v.x-pt.x)<4 && Math.abs(v.z-pt.z)<4) return;
+    for (let i=0;i<people.length;i++) if (hypot2(people[i].x-pt.x,people[i].z-pt.z)<2.5) return;
+    const cars=traffic.cars;
+    for (let i=0;i<cars.length;i++) if (Math.abs(cars[i].x-pt.x)<4 && Math.abs(cars[i].z-pt.z)<4) return;
     // Nobody appears in a wall, a trunk, a car, the lake or the road.
     if (world.waterAt?.(pt.x,pt.z)?.depth>.2) return;
     const ground=world.groundAt(pt.x,pt.z,pt.y+1);
     if (ground?.surface==='road') return;
-    const y=ground?.y ?? pt.y;
-    for (const c of world.colliders(pt.x,pt.z,1.2) ?? []) if (!c.gone && c.y1>y+.3 && c.y0<y+1.7 && discOverlap(c,pt.x,pt.z,.75,hit)) return;
+    const y=ground?.y ?? pt.y,cs=world.colliders(pt.x,pt.z,1.2);
+    if (cs) for (let i=0;i<cs.length;i++) {const c=cs[i];if (!c.gone && c.y1>y+.3 && c.y0<y+1.7 && discOverlap(c,pt.x,pt.z,.75,hit)) return;}
     if (!free && traffic.visible(pt.x,pt.y,pt.z)) return;
     make(path,s);
   }
@@ -244,7 +251,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       for (const l of around) {const q=pathFor(l);if (q) options.push(q);}
     } else for (const q of mapped() ?? []) if (q.part && q.part!==p.path) options.push(q.part);
     for (const q of options) {
-      const a=q.points[0],b=q.points.at(-1),da=Math.hypot(a[0]-end[0],a[2]-end[2]),db=Math.hypot(b[0]-end[0],b[2]-end[2]),near=Math.min(da,db);
+      const a=q.points[0],b=q.points.at(-1),da=hypot2(a[0]-end[0],a[2]-end[2]),db=hypot2(b[0]-end[0],b[2]-end[2]),near=Math.min(da,db);
       if (near>(lane?16:4)) continue;
       const start=da<=db?a:b;
       p.joint=near>.6?{x:start[0],z:start[2]}:null;
@@ -288,7 +295,9 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     p.speed=damp(p.speed,speed,6,dt);
     if ((p.look=(p.look ?? 0)-dt)<0) {p.look=.16;p.turn=refused(p,1.6)?aside(p):null;}
     if (p.turn==null || !refused(p,.55)) {p.x+=Math.sin(p.yaw)*p.speed*dt;p.z+=Math.cos(p.yaw)*p.speed*dt;}
-    for (const c of world.colliders(p.x,p.z,1) ?? []) {
+    const cs=world.colliders(p.x,p.z,1);
+    if (cs) for (let i=0;i<cs.length;i++) {
+      const c=cs[i];
       if (c.gone || c.y1<p.y+.4 || c.y0>p.y+1.7 || !discOverlap(c,p.x,p.z,.3,hit)) continue;
       p.x+=hit.nx*hit.depth;p.z+=hit.nz*hit.depth;
       // Slide along the wall.
@@ -306,7 +315,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     if (!seeded && traffic.index.list.length) {seeded=true;for (let k=0;k<700 && people.length<target();k++) trySpawn(cx,cz,true);}
     for (let k=0;k<2 && people.length<target();k++) trySpawn(cx,cz,false);
     for (let i=people.length-1;i>=0;i--) {
-      const p=people[i],d=Math.hypot(p.x-cx,p.z-cz);
+      const p=people[i],d=hypot2(p.x-cx,p.z-cz);
       p.t+=dt;p.fade=Math.min(1,p.fade+dt/.28);
       const spare=people.length>target()+2 && p.state==='walk';
       // A driver at a pump stays with the car (fuel.js lets both go together, out of sight).
@@ -314,9 +323,9 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       if (d>400 || !held && (d>225 && frame%12===i%12 && !traffic.visible(p.x,p.y,p.z) || frame%12===i%12 && (d>(p.state==='down'?60:130) || spare && d>35) && !traffic.visible(p.x,p.y,p.z)) || !(world.ready?.(p.x,p.z) ?? true)) {people.splice(i,1);continue;}
       threats(p,vehicles,dt);
       if (frame%10===i%10 && p.state!=='down') {
-        for (const h of hazards) if (Math.hypot(h.x-p.x,h.z-p.z)<h.r+5 && Math.abs(h.y-p.y)<8) {flee(p,h.x,h.z,4);break;}
+        for (let j=0;j<hazards.length;j++) {const h=hazards[j];if (hypot2(h.x-p.x,h.z-p.z)<h.r+5 && Math.abs(h.y-p.y)<8) {flee(p,h.x,h.z,4);break;}}
         // A rifle pointed this way.
-        if (aim && p.state!=='flee' && p.state!=='cower') {const dx=p.x-aim.x,dz=p.z-aim.z,dd=Math.hypot(dx,dz);if (dd<22 && (dx*aim.dx+dz*aim.dz)/(dd || 1)>.965) flee(p,aim.x,aim.z,6);}
+        if (aim && p.state!=='flee' && p.state!=='cower') {const dx=p.x-aim.x,dz=p.z-aim.z,dd=hypot2(dx,dz);if (dd<22 && (dx*aim.dx+dz*aim.dz)/(dd || 1)>.965) flee(p,aim.x,aim.z,6);}
       }
       if (p.state==='walk') walk(p,dt,walker);
       else if (p.state==='flee') {
@@ -326,7 +335,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
         if (p.fear<=0) settle(p);
       } else if (p.state==='pump') {p.speed=damp(p.speed,0,9,dt);p.yaw=dampAngle(p.yaw,p.face,6,dt);}
       else if (p.state==='board') {
-        const dx=p.tx-p.x,dz=p.tz-p.z,l=Math.hypot(dx,dz);
+        const dx=p.tx-p.x,dz=p.tz-p.z,l=hypot2(dx,dz);
         if (l<.35) {people.splice(i,1);continue;} // in, and the door shut
         p.speed=damp(p.speed,1.25,5,dt);p.yaw=dampAngle(p.yaw,Math.atan2(dx,dz),8,dt);
         p.x+=Math.sin(p.yaw)*p.speed*dt;p.z+=Math.cos(p.yaw)*p.speed*dt;
@@ -337,13 +346,14 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
         const dx=pt.x-p.x,dz=pt.z-p.z;
         moveFree(p,dt,p.pace,Math.atan2(dx,dz));
         p.timer-=dt;
-        if (Math.hypot(dx,dz)<1) p.state='walk';
+        if (hypot2(dx,dz)<1) p.state='walk';
         else if (p.timer<0) {p.s=clamp(p.s+3,0,p.path.length);p.timer=8;}
       } else if (p.state==='down') {
         p.fallT=Math.min(1,p.fallT+dt*(p.rising?-1.1:2.1));
         const k=Math.exp(-3.4*dt);
         p.vx*=k;p.vz*=k;p.x+=p.vx*dt;p.z+=p.vz*dt;
-        for (const c of world.colliders(p.x,p.z,1) ?? []) if (!c.gone && c.y1>p.y+.3 && c.y0<p.y+1 && discOverlap(c,p.x,p.z,.35,hit)) {p.x+=hit.nx*hit.depth;p.z+=hit.nz*hit.depth;p.vx*=.3;p.vz*=.3;}
+        const cs=world.colliders(p.x,p.z,1);
+        if (cs) for (let j=0;j<cs.length;j++) {const c=cs[j];if (!c.gone && c.y1>p.y+.3 && c.y0<p.y+1 && discOverlap(c,p.x,p.z,.35,hit)) {p.x+=hit.nx*hit.depth;p.z+=hit.nz*hit.depth;p.vx*=.3;p.vz*=.3;}}
         p.timer+=dt;
         if (p.hp>0 && p.timer>3.4 && !p.rising) p.rising=true;
         if (p.rising && p.fallT<=0) {p.rising=false;p.down=false;p.fallT=0;flee(p,p.x-Math.sin(p.yaw),p.z-Math.cos(p.yaw),8);}
@@ -358,20 +368,20 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   function settle(p) {
     if (p.path.brief) { // no walk of their own: join the nearest one
       let best=null,d=90;
-      for (const w of mapped() ?? []) {const q=w.part;if (!q) continue;const m=q.points[q.points.length>>1],e=Math.hypot(m[0]-p.x,m[2]-p.z);if (e<d) {d=e;best=q;}}
+      for (const w of mapped() ?? []) {const q=w.part;if (!q) continue;const m=q.points[q.points.length>>1],e=hypot2(m[0]-p.x,m[2]-p.z);if (e<d) {d=e;best=q;}}
       if (best) p.path=best; else {p.fear=6;p.fromX=p.x-Math.sin(p.yaw);p.fromZ=p.z-Math.cos(p.yaw);return;}
     }
     p.state='return';p.timer=9;p.fear=0;nearestOnPath(p);}
   function nearestOnPath(p) {
     let best=Infinity;
-    for (let k=0;k<=16;k++) {const s=p.path.length*k/16;along(p.path,s,pt);const d=Math.hypot(pt.x-p.x,pt.z-p.z);if (d<best) {best=d;p.s=s;}}
+    for (let k=0;k<=16;k++) {const s=p.path.length*k/16;along(p.path,s,pt);const d=hypot2(pt.x-p.x,pt.z-p.z);if (d<best) {best=d;p.s=s;}}
   }
   function threats(p,vehicles,dt) {
     if (p.state==='down') return;
-    for (const v of vehicles) {
-      const dx=p.x-v.x,dz=p.z-v.z,d2=dx*dx+dz*dz;
+    for (let i=0;i<vehicles.length;i++) {
+      const v=vehicles[i],dx=p.x-v.x,dz=p.z-v.z,d2=dx*dx+dz*dz;
       if (d2>20*20) continue;
-      const sp=Math.hypot(v.vx,v.vz),c=Math.cos(v.yaw),s=Math.sin(v.yaw),lx=dx*c-dz*s,lz=dx*s+dz*c;
+      const sp=hypot2(v.vx,v.vz),c=Math.cos(v.yaw),s=Math.sin(v.yaw),lx=dx*c-dz*s,lz=dx*s+dz*c;
       if (Math.abs(lx)<v.width/2+.28 && Math.abs(lz)<v.length/2+.25 && Math.abs(v.y-p.y)<1.5) {
         if (sp>2.6) {
           knock(p,v.vx*.75+(lx>0?c:-c)*1.2,v.vz*.75,sp>13?3:1);
@@ -396,9 +406,15 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     }
     void dt;
   }
+  // walk()'s give-way: where to step and how slow, summed over whoever is just ahead.
+  let giveSide=0,giveWant=0;
+  function giveWay(p,o) {
+    const dx=o.x-p.x,dz=o.z-p.z,f=Math.sin(p.yaw)*dx+Math.cos(p.yaw)*dz,r=-Math.cos(p.yaw)*dx+Math.sin(p.yaw)*dz;
+    if (f>-.2 && f<2.4 && Math.abs(r)<.75) {giveSide+=(r>0?-1:1)*.75*p.dir;if (f<.7 && Math.abs(r)<.45) giveWant=Math.min(giveWant,.35);}
+  }
   function walk(p,dt,walker) {
     if (p.joint) {
-      const dx=p.joint.x-p.x,dz=p.joint.z-p.z,d=Math.hypot(dx,dz);
+      const dx=p.joint.x-p.x,dz=p.joint.z-p.z,d=hypot2(dx,dz);
       p.yaw=dampAngle(p.yaw,Math.atan2(dx,dz),5,dt);
       p.speed=damp(p.speed,p.pace*.9,4,dt);
       p.x+=Math.sin(p.yaw)*p.speed*dt;p.z+=Math.cos(p.yaw)*p.speed*dt;
@@ -407,14 +423,11 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     }
     let want=p.pace;
     if (p.pause>0) {p.pause-=dt;want=0;} else if (R()<dt*.004) p.pause=2+R()*5;
-    let side=p.side;
     // Give way to the player and to each other.
-    const near=o=>{
-      const dx=o.x-p.x,dz=o.z-p.z,f=Math.sin(p.yaw)*dx+Math.cos(p.yaw)*dz,r=-Math.cos(p.yaw)*dx+Math.sin(p.yaw)*dz;
-      if (f>-.2 && f<2.4 && Math.abs(r)<.75) {side+=(r>0?-1:1)*.75*p.dir;if (f<.7 && Math.abs(r)<.45) want=Math.min(want,.35);}
-    };
-    if (walker) near(walker);
-    for (const o of people) if (o!==p && Math.abs(o.x-p.x)<3 && Math.abs(o.z-p.z)<3) near(o);
+    giveSide=p.side;giveWant=want;
+    if (walker) giveWay(p,walker);
+    for (let i=0;i<people.length;i++) {const o=people[i];if (o!==p && Math.abs(o.x-p.x)<3 && Math.abs(o.z-p.z)<3) giveWay(p,o);}
+    let side=giveSide;want=giveWant;
     // Stepping aside never takes anyone off the walk onto the road: on it, back to the walk's middle.
     if (frame%8===p.id%8) p.onRoad=world.groundAt(p.x,p.z,p.y+1)?.surface==='road';
     if (p.onRoad) {side=0;p.side=damp(p.side,0,3,dt);}
@@ -432,7 +445,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   /** Pushed by a body: a walker steps aside and gives way a moment; a hard knock or a drone sends them off. */
   function nudge(p,dx,dz,dvx,dvz,scare=false) {
     if (p.state==='down') return;
-    const hard=Math.hypot(dvx,dvz);
+    const hard=hypot2(dvx,dvz);
     p.x+=dx;p.z+=dz;
     if (scare || hard>2.2) {if (hard>2.6) knock(p,dvx*1.2,dvz*1.2,.4); else flee(p,p.x-dvx,p.z-dvz,4);return;}
     if (p.state==='walk' && !p.joint) {
@@ -454,10 +467,11 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       p.phase+=s*dt/(STRIDE[clip]*p.scale); // the planted foot keeps pace with the ground
       phase=p.phase-Math.floor(p.phase);
     } else if (clip==='fall') phase=p.fallT;
-    else phase=(p.t/({idle:4.6,talk:5,cower:1.4}[clip]))%1;
+    else phase=(p.t/LOOPS[clip])%1;
     p.clipPhase=phase;
-    const [a,b,k]=clipRow(clip,phase);
-    if (p.fade<1) {const [o]=clipRow(p.prev,p.prevPhase);p.anim[0]=o;p.anim[1]=a;p.anim[2]=p.fade*p.fade*(3-2*p.fade);}
+    clipRow(clip,phase,ROW);
+    const a=ROW[0],b=ROW[1],k=ROW[2];
+    if (p.fade<1) {const o=clipRow(p.prev,p.prevPhase,ROW)[0];p.anim[0]=o;p.anim[1]=a;p.anim[2]=p.fade*p.fade*(3-2*p.fade);}
     else {p.anim[0]=a;p.anim[1]=b;p.anim[2]=k;}
   }
   return {
@@ -468,9 +482,9 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     pumped(key) {for (let i=people.length-1;i>=0;i--) if (people[i].pump===key && people[i].state==='pump') people.splice(i,1);},
     hit(p,{dx,dz,power}) {
       knock(p,dx*(1.2+power),dz*(1.2+power),power>1?3:2);
-      for (const o of people) if (o!==p && Math.hypot(o.x-p.x,o.z-p.z)<45) flee(o,p.x,p.z,10);
+      for (const o of people) if (o!==p && hypot2(o.x-p.x,o.z-p.z)<45) flee(o,p.x,p.z,10);
     },
-    scare(x,z,r,t=9) {for (const p of people) if (Math.hypot(p.x-x,p.z-z)<r) flee(p,x,z,t+R()*3);},
+    scare(x,z,r,t=9) {for (const p of people) if (hypot2(p.x-x,p.z-z)<r) flee(p,x,z,t+R()*3);},
     /** People off the sidewalk, for traffic to avoid. */
     onRoad:()=>people.filter(p=>p.state!=='walk' || p.joint),
     near:(x,z,r)=>people.filter(p=>(p.x-x)**2+(p.z-z)**2<r*r),

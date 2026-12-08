@@ -28,7 +28,8 @@ export function cascadeAt() {const c=held.list.at(-1);return c?[c.x,c.y]:[NaN,Na
 
 /** Where every map lies now: to be kept with a sorting, and handed back to perCascade. */
 export function cascadesNow(out=[]) {
-  held.list.forEach((c,k)=>{out[k*2]=c.x;out[k*2+1]=c.y;});
+  const list=held.list;
+  for (let k=0;k<list.length;k++) {out[k*2]=list[k].x;out[k*2+1]=list[k].y;}
   out[6]=held.version;
   return out;
 }
@@ -41,7 +42,10 @@ export function perCascade(mesh,sorting,inMap=null) {
   let whole=0;
   mesh.onBeforeShadow=(renderer,object,camera,shadowCamera)=>{
     whole=mesh.count;
-    const k=held.list.findIndex(c=>c.light.shadow.camera===shadowCamera),s=k<0?null:sorting();
+    let k=0;
+    while (k<held.list.length && held.list[k].light.shadow.camera!==shadowCamera) k++; // findIndex without a closure a mesh a map (perf audit B11)
+    if (k===held.list.length) k=-1;
+    const s=k<0?null:sorting();
     if (!s?.counts || s.at[6]!==held.version || !(Math.hypot(held.list[k].x-s.at[k*2],held.list[k].y-s.at[k*2+1])<s.room)) return;
     mesh.count=inMap?(inMap(k)?whole:0):Math.min(whole,s.counts[k]);
   };
