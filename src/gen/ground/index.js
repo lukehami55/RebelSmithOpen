@@ -60,6 +60,17 @@ function ownedWalks(paths,[w,n,e,s],plan) {
 const streetEdges=(edges,[w,n,e,s])=>edges.filter(q=>{const m=q.points[q.points.length>>1];return m[0]>=w && m[0]<e && m[1]>=n && m[1]<s && q.service!=='driveway';})
   .map(q=>({id:q.id,cls:q.cls,half:+q.half.toFixed(2),lanes:q.lanes.join(),planned:Boolean(q.planned),counted:q.counted,mid:q.points[q.points.length>>1].map(v=>+v.toFixed(1)),
     ...(q.laneSpec?{spec:q.laneSpec.map(l=>l.kind[0]+(l.to-l.from).toFixed(1)).join(' ')}:{}),...(q.kerb?{kerb:`${q.kerb.left ?? '-'}/${q.kerb.right ?? '-'}`}:{}),...(q.frontage?{front:q.frontage.map(h=>h.length).join('/')}:{}),measured:q.measured,name:q.name}));
+// Whole-raster loops, out of the generator below so they run optimised from their first call (s4).
+function orInto(out,a,b) {for (let i=0;i<out.length;i++) out[i]=a[i] || b[i];}
+function nonZero(out,a) {for (let i=0;i<a.length;i++) out[i]=a[i]?1:0;}
+function bareOf(coverBounds,code,built) {
+  const bare=new Uint8Array(COVER_SIZE*COVER_SIZE);
+  for (let r=0;r<COVER_SIZE;r++) for (let k=0;k<COVER_SIZE;k++) {
+    const x=coverBounds[0]+k+.5,z=coverBounds[1]+r+.5;
+    bare[r*COVER_SIZE+k]=code(x,z) || built(x,z)?0:255;
+  }
+  return bare;
+}
 /** The drivable lanes of a tile whose ground stage has run. */
 export const laneSet=tile=>buildLanes(tile.network,tile.controls,tile.bounds,{field:tile.field,padded:tile.padded,structures:tile.structures});
 export function generateGround(tile) {
@@ -136,7 +147,7 @@ export function* groundSteps(tile) {
   regions.openings=clip.union(regions.openings,...rampOpenings(ramps,area));
   fill(regions.openings,openings,1);
   const toCurbed=distanceTo(curbed,1),toPlain=distanceTo(plain,1),either=createGrid(area,1,Uint8Array);
-  for (let i=0;i<either.data.length;i++) either.data[i]=curbed.data[i] || plain.data[i];
+  orInto(either.data,curbed.data,plain.data);
   // Where uncurbed road runs into curbed pavement the curb tapers away along the outline.
   const kerbed=sampler(toCurbed),plainly=sampler(toPlain),decked=createGrid(area,1,Uint8Array);
   const spanned=spans.size?clip.union(...[...spans.values()].map(d=>d.whole)):[];
@@ -160,7 +171,7 @@ export function* groundSteps(tile) {
 
   yield;
   const paved=createGrid(area,RASTER,Uint8Array);
-  for (let i=0;i<codes.data.length;i++) paved.data[i]=codes.data[i]?1:0;
+  nonZero(paved.data,codes.data);
   const clearance=sampler(distanceTo(paved,1));
   const footprint=createGrid(area,RASTER,Uint8Array);
   fill(regions.footprints,footprint,1);
@@ -249,11 +260,7 @@ export function* groundSteps(tile) {
   shoreCover(read,water,tile.origin);
   tile.coverAt=cellAt(read.grid);
   const age=pavementAge(tile,coverBounds,COVER_SIZE);
-  const bare=new Uint8Array(COVER_SIZE*COVER_SIZE);
-  for (let r=0;r<COVER_SIZE;r++) for (let k=0;k<COVER_SIZE;k++) {
-    const x=coverBounds[0]+k+.5,z=coverBounds[1]+r+.5;
-    bare[r*COVER_SIZE+k]=code(x,z) || built(x,z)?0:255;
-  }
+  const bare=bareOf(coverBounds,code,built);
   const cover={...packCover(weightMaps(read,coverBounds,COVER_SIZE),age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders];

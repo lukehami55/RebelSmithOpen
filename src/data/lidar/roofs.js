@@ -74,19 +74,36 @@ export function segmentPlanes(x,z,y,{seed=1,spacing=.8,minPoints=8,maxPlanes=MAX
   const random=rng(seed),planes=[];
   let left=Array.from(x,(_,i)=>i);
   const total=left.length,floor=Math.max(minPoints,total*.035),reach=Math.max(1.6,spacing*2.4);
+  // Points by square cells a little wider than reach, so all within reach of one lie in its cell or the eight about it. Each cell
+  // lists its points in index order, and `left` is always in index order: the neighbours are gathered, then put in that order.
+  const size=reach*1.01,cells=new Map(),alive=new Uint8Array(total).fill(1),cx=new Int32Array(total),cz=new Int32Array(total);
+  for (let k=0;k<total;k++) {
+    cx[k]=Math.floor(x[k]/size);cz[k]=Math.floor(z[k]/size);
+    const key=cx[k]*65536+cz[k];
+    let at=cells.get(key);
+    if (!at) cells.set(key,at=[]);
+    at.push(k);
+  }
   while (planes.length<maxPlanes && left.length>=floor) {
     let best=null,bestScore=0;
     const tries=Math.min(48,12+left.length);
     for (let t=0;t<tries;t++) {
       const i=left[Math.floor(random()*left.length)],near=[];
-      for (const k of left) if (Math.abs(x[k]-x[i])<reach && Math.abs(z[k]-z[i])<reach) near.push(k);
+      for (let b=-1;b<=1;b++) for (let a=-1;a<=1;a++) {
+        const at=cells.get((cx[i]+a)*65536+cz[i]+b);
+        if (at) for (const k of at) if (alive[k] && Math.abs(x[k]-x[i])<reach && Math.abs(z[k]-z[i])<reach) near.push(k);
+      }
       if (near.length<4) continue;
+      near.sort((p,q)=>p-q);
       const plane=fitPlane(x,z,y,near);
       if (!plane || Math.hypot(plane.a,plane.b)>2.4) continue;
+      // Each point adds at most 1: once even all the rest could not lift the score past the best, this plane is not the best.
+      // (The bound is kept a hair wide of rounding.)
       let score=0;
-      for (const k of left) {
-        const r=Math.abs(plane.a*x[k]+plane.b*z[k]+plane.c-y[k]);
+      for (let q=0,m=left.length;q<m;q++) {
+        const k=left[q],r=Math.abs(plane.a*x[k]+plane.b*z[k]+plane.c-y[k]);
         if (r<tolerance) score+=1-.5*r/tolerance;
+        if ((q&63)===63 && score+(m-1-q)*1.000001<bestScore) break;
       }
       if (score>bestScore) {bestScore=score;best=plane;}
     }
@@ -104,11 +121,13 @@ export function segmentPlanes(x,z,y,{seed=1,spacing=.8,minPoints=8,maxPlanes=MAX
       // Too small to stand alone: set it aside so the search can move on.
       const drop=new Set(members.length?members:left.slice(0,4));
       left=left.filter(k=>!drop.has(k));
+      for (const k of drop) alive[k]=0;
       continue;
     }
     planes.push({...best,members});
     const taken=new Set(members);
     left=left.filter(k=>!taken.has(k));
+    for (const k of members) alive[k]=0;
   }
   // Ridges are claimed by whichever plane came first: give each point to its closest plane among its neighbours.
   const all=planes.flatMap(p=>p.members),share=planes.map(()=>[]);
@@ -130,6 +149,11 @@ export function segmentPlanes(x,z,y,{seed=1,spacing=.8,minPoints=8,maxPlanes=MAX
   return planes.map((p,k)=>({...(fitPlane(x,z,y,share[k]) ?? p),members:share[k]})).filter(p=>p.members.length>=floor*.6);
 }
 
+/** list sorted as sort((a,b)=>a-b) sorts it: as numbers in place where nothing tells them apart (no NaN, no -0), else so. */
+function ascending(list) {
+  for (let i=0;i<list.length;i++) if (list[i]!==list[i] || list[i]===0 && 1/list[i]<0) return list.sort((a,b)=>a-b);
+  return Float64Array.from(list).sort();
+}
 const quantile=(sorted,q)=>sorted[Math.min(sorted.length-1,Math.floor(sorted.length*q))];
 
 /**
@@ -156,8 +180,8 @@ export function measureRoof(points,list,building,ground,profile) {
   const held=new Set(planes.flatMap(p=>p.members));
   const fitted=held.size/used.length;
   // Rough leftovers (branches, equipment) do not set eave or ridge when planes explain most of the roof.
-  const heights=(fitted>.5?[...held]:[...y.keys()]).map(i=>y[i]).sort((a,b)=>a-b);
-  const all=[...y].sort((a,b)=>a-b);
+  const heights=ascending((fitted>.5?[...held]:[...y.keys()]).map(i=>y[i]));
+  const all=ascending([...y]);
   const perPoint=footprint/used.length;
   const described=planes.map(({a,b,c,members})=>{
     const pitch=Math.atan(Math.hypot(a,b))*180/Math.PI;
@@ -183,7 +207,7 @@ function eaveHeight(planes,y,total,flat) {
   let best=null;
   for (const {members} of planes) {
     if (members.length<total*(flat?.22:.08)) continue;
-    const edge=quantile(members.map(i=>y[i]).sort((a,b)=>a-b),flat?.15:.05);
+    const edge=quantile(ascending(members.map(i=>y[i])),flat?.15:.05);
     best=best===null?edge:Math.min(best,edge);
   }
   return best;

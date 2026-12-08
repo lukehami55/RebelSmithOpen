@@ -174,6 +174,12 @@ export function segmentCrowns({cols,rows,cell,height}) {
     if (h<2.2 || height[c]<=0) continue;
     const radius=searchRadius(height[c])/cell,reach=Math.ceil(radius);
     let top=true;
+    // The eight neighbours first (those inside the window): most cells have a higher one. The same test, sooner answered.
+    for (let b=-1;b<=1 && top;b++) for (let a=-1;a<=1;a++) {
+      if (a*a+b*b>radius*radius) continue;
+      const q=c+b*cols+a;
+      if (soft[q]>h || soft[q]===h && q<c) {top=false;break;}
+    }
     for (let b=Math.max(0,j-reach);top && b<=Math.min(rows-1,j+reach);b++) for (let a=Math.max(0,i-reach);a<=Math.min(cols-1,i+reach);a++) {
       if ((a-i)**2+(b-j)**2>radius*radius) continue;
       const q=b*cols+a;

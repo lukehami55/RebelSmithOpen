@@ -8,50 +8,77 @@ const CELL=64,NODE=32,RADIUS=3.2,FIELDS=['light','cast','pave','turf','turfLight
 const USUAL={light:118,cast:0,pave:138,turf:.02,turfLight:120,turfSpread:.04};
 const cells=new WeakMap();
 
+import {kth,selectable} from '../gen/ground/kth.js';
+
 const at=(list,f)=>list[Math.min(list.length-1,Math.floor(list.length*f))];
 /** Pure: pixels [r,g,b] of one cell -> {field: [value, weight]}. */
 export function cellFigures(px) {
+  const n=px.length,rgb=new Float64Array(n*3);
+  px.forEach(([r,g,b],i)=>{rgb[i*3]=r;rgb[i*3+1]=g;rgb[i*3+2]=b;});
+  return figuresOf(rgb,n);
+}
+// One cell's lists, kept between cells: a cell holds at most PER*PER pixels.
+let LIGHT=new Float64Array(0),SORTED=LIGHT,GREY=LIGHT,CAST=LIGHT,TURF=LIGHT,TURF_LIGHT=LIGHT;
+/** Where the sorted list's f-th would be, by selection when that is the same value. */
+function quantile(list,f) {
+  if (!list.length) return undefined;
+  const k=Math.min(list.length-1,Math.floor(list.length*f));
+  return selectable(list)?kth(list,k):Array.from(list).sort((a,b)=>a-b)[k];
+}
+/** cellFigures over flat [r,g,b,...] of n pixels. The same sums, tests and quantiles, in the same order. */
+function figuresOf(rgb,n) {
   const out={};
-  if (px.length<24) return out;
-  const light=px.map(([r,g,b])=>r*.3+g*.59+b*.11),sorted=light.slice().sort((a,b)=>a-b),mid=at(sorted,.5);
+  if (n<24) return out;
+  if (LIGHT.length<n) {LIGHT=new Float64Array(n);SORTED=new Float64Array(n);GREY=new Float64Array(n);CAST=new Float64Array(n);TURF=new Float64Array(n);TURF_LIGHT=new Float64Array(n);}
+  const light=LIGHT;
+  for (let i=0;i<n;i++) light[i]=rgb[i*3]*.3+rgb[i*3+1]*.59+rgb[i*3+2]*.11;
+  SORTED.set(light.subarray(0,n));
+  const sorted=SORTED.subarray(0,n),mid=quantile(sorted,.5);
   out.light=[mid,1];
-  const grey=[],cast=[];
-  px.forEach(([r,g,b],i)=>{
-    const max=Math.max(r,g,b),chroma=(max-Math.min(r,g,b))/Math.max(30,max);
-    if (chroma<.12 && light[i]>64 && light[i]<220) {grey.push(light[i]);cast.push((g-r)/Math.max(40,max));}
-  });
-  if (grey.length>9) {
-    grey.sort((a,b)=>a-b);cast.sort((a,b)=>a-b);
-    out.pave=[at(grey,.5),Math.min(1,grey.length/60)];
-    out.cast=[Math.max(-.06,Math.min(.06,at(cast,.5))),Math.min(1,grey.length/60)];
+  let m=0;
+  for (let i=0;i<n;i++) {
+    const r=rgb[i*3],g=rgb[i*3+1],b=rgb[i*3+2],max=Math.max(r,g,b),chroma=(max-Math.min(r,g,b))/Math.max(30,max);
+    if (chroma<.12 && light[i]>64 && light[i]<220) {GREY[m]=light[i];CAST[m]=(g-r)/Math.max(40,max);m++;}
+  }
+  if (m>9) {
+    const grey=GREY.subarray(0,m),cast=CAST.subarray(0,m);
+    out.pave=[quantile(grey,.5),Math.min(1,m/60)];
+    out.cast=[Math.max(-.06,Math.min(.06,quantile(cast,.5))),Math.min(1,m/60)];
   }
   // Open ground: neither shade nor crowns (darker than the middle) nor grey, nor water.
-  const turf=[],turfLight=[],zero=out.cast?.[0] ?? 0;
-  px.forEach(([r,g,b],i)=>{
-    const max=Math.max(r,g,b),chroma=(max-Math.min(r,g,b))/Math.max(30,max);
-    if (light[i]<Math.max(52,mid*.82) || light[i]>205 || chroma<.1 || b>g*1.02) return;
-    turf.push((g-r)/Math.max(40,max)-zero);turfLight.push(light[i]);
-  });
-  if (turf.length>20) {
-    turf.sort((a,b)=>a-b);turfLight.sort((a,b)=>a-b);
-    const w=Math.min(1,turf.length/90);
-    out.turf=[at(turf,.5),w];out.turfLight=[at(turfLight,.5),w];out.turfSpread=[at(turf,.85)-at(turf,.15),w];
+  const zero=out.cast?.[0] ?? 0;
+  let t=0;
+  for (let i=0;i<n;i++) {
+    const r=rgb[i*3],g=rgb[i*3+1],b=rgb[i*3+2],max=Math.max(r,g,b),chroma=(max-Math.min(r,g,b))/Math.max(30,max);
+    if (light[i]<Math.max(52,mid*.82) || light[i]>205 || chroma<.1 || b>g*1.02) continue;
+    TURF[t]=(g-r)/Math.max(40,max)-zero;TURF_LIGHT[t]=light[i];t++;
+  }
+  if (t>20) {
+    const turf=TURF.subarray(0,t),turfLight=TURF_LIGHT.subarray(0,t),w=Math.min(1,t/90);
+    if (selectable(turf) && selectable(turfLight)) {
+      const q=f=>kth(turf,Math.min(t-1,Math.floor(t*f)));
+      const p50=q(.5);
+      out.turf=[p50,w];out.turfLight=[kth(turfLight,Math.min(t-1,Math.floor(t*.5))),w];out.turfSpread=[q(.85)-q(.15),w];
+    } else {
+      const a=Array.from(turf).sort((x,y)=>x-y),b=Array.from(turfLight).sort((x,y)=>x-y);
+      out.turf=[at(a,.5),w];out.turfLight=[at(b,.5),w];out.turfSpread=[at(a,.85)-at(a,.15),w];
+    }
   }
   return out;
 }
 
-const PER=CELL/COARSE_STEP,SIDE=COARSE/CELL;
+const PER=CELL/COARSE_STEP,SIDE=COARSE/CELL,RGB=new Float64Array(PER*PER*3);
 function cellOf(block,c,r) {
   let list=cells.get(block);
   if (!list) cells.set(block,list=new Array(SIDE*SIDE));
   const k=r*SIDE+c;
   if (list[k]) return list[k];
-  const px=[];
+  let n=0;
   for (let j=0;j<PER;j++) for (let i=0;i<PER;i++) {
     const o=((r*PER+j)*block.size+c*PER+i)*4;
-    if (block.rgb[o+3]) px.push([block.rgb[o],block.rgb[o+1],block.rgb[o+2]]);
+    if (block.rgb[o+3]) {RGB[n*3]=block.rgb[o];RGB[n*3+1]=block.rgb[o+1];RGB[n*3+2]=block.rgb[o+2];n++;}
   }
-  return list[k]=cellFigures(px);
+  return list[k]=figuresOf(RGB,n);
 }
 
 /** tone(x,z) -> {light,cast,pave,turf,turfLight,turfSpread}, continuous everywhere. */

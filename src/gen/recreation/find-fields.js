@@ -2,7 +2,7 @@
 // The search is a lattice fixed in the world and every answer depends only on the picture round its own lattice point, so
 // the tiles that share a field agree about it.
 import {contains} from '../../data/geography.js';
-import {areaOf,boxesOverlap,insideShape,makeFrame} from './geometry.js';
+import {areaOf,boxIndex,boxesOverlap,insideShape,makeFrame} from './geometry.js';
 import {patch,ridge} from './evidence.js';
 import {layoutEvidence,paintedRectangles} from './field-lines.js';
 import {lightness} from './palette.js';
@@ -16,8 +16,9 @@ const GRASS=/^(park|recreation_ground|village_green|school|college|university|sc
 function openGround(tile) {
   const v=tile.vectors,grounds=(v.grounds ?? []).filter(p=>GRASS.test(p.kind) && areaOf(p)>3500),solid=[...v.nearBuildings,...v.parking,...v.water,...v.playgrounds,...v.pitches,...v.pools,...v.woods];
   if (!grounds.length) return null;
-  const hit=(list,x,z)=>list.some(p=>x>p.box[0] && x<p.box[2] && z>p.box[1] && z<p.box[3] && insideShape(x,z,p));
-  return (x,z)=>hit(grounds,x,z) && !hit(solid,x,z);
+  const hit=(list,x,z)=>list.some(p=>x>p.box[0] && x<p.box[2] && z>p.box[1] && z<p.box[3] && insideShape(x,z,p)),solidNear=boxIndex(solid);
+  // Only shapes whose box holds the point can hold it: the same answer from those near it.
+  return (x,z)=>hit(grounds,x,z) && !hit(solidNear(x,z),x,z);
 }
 
 /** Thin bright marks on grass, read once per world-fixed cell: windows overlap many times. */
@@ -121,16 +122,21 @@ function grassy(tile,x,z,c=[0,0,0]) {
 function confirm(tile,f,open) {
   const p=patch(tile,f,f.hu,f.hv,2);
   if (!p) return null;
-  const ls=[...p.lum].sort((a,b)=>a-b),q=k=>ls[Math.floor((ls.length-1)*k)];
   let grass=0,inside=0,rough=0;
-  for (let o=0;o<p.n;o++) {
-    if (o%p.cols) rough+=Math.abs(p.lum[o]-p.lum[o-1]);
-    const [x,z]=f.at(p.u(o%p.cols),p.v(Math.floor(o/p.cols)));
+  const {n,cols,lum}=p,needGrass=n*.92,needInside=n*.93,{x:fx,z:fz,ux,uz,hu,hv}=f;
+  for (let o=0;o<n;o++) {
+    const i=o%cols;
+    if (i) rough+=Math.abs(lum[o]-lum[o-1]);
+    // (f.at(p.u(i),p.v(j)), without a pair a cell)
+    const u=-hu+(i+.5)*2,v=-hv+(Math.floor(o/cols)+.5)*2,x=fx+ux*u-uz*v,z=fz+uz*u+ux*v;
     if (grassy(tile,x,z)) grass++;
     if (open(x,z)) inside++;
+    // Too few cells left to reach either share: turned down whatever the rest hold.
+    if (grass+n-1-o<needGrass || inside+n-1-o<needInside) return null;
   }
   // Crowns and shade are far darker than the rest; a mown field is even.
-  if (rough/p.n>q(.5)*.085 || grass<p.n*.92 || inside<p.n*.93 || q(.04)<q(.5)*.62) return null;
+  const ls=[...lum].sort((a,b)=>a-b),q=k=>ls[Math.floor((ls.length-1)*k)];
+  if (rough/n>q(.5)*.085 || grass<needGrass || inside<needInside || q(.04)<q(.5)*.62) return null;
   const e=layoutEvidence(tile,f,soccerFormat(f.hu*2).circle);
   // The smaller the outline, the plainer it has to be.
   const small=f.hu<27;

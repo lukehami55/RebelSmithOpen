@@ -166,17 +166,38 @@ function combOf(cols) {
   combs.set(cols,list);
   return list;
 }
-let knownSum=new Int32Array(0);
+let knownSum=new Int32Array(0),ZEROED=new Float32Array(0),KNOWN=new Uint8Array(0);
 /** One comb over a row of places: at each, the strongest answer so far and whose it was. */
-function answer(data,K,k,spots,whole,from,to,best,at) {
+function answer(data,K,k,spots,whole,from,to,best,at,zeroed,known) {
   const {d,w,n,full}=K,least=n*.22;
-  for (let s=from;s<to;s++) {
+  // Four places at a time against one comb, each summed alone and in its own order. Read through the zeroed copy every
+  // place is summed as a partial one; where all is known that is the very sum of the whole path and its total is full
+  // (combOf sums full the same way), so either reading gives the same answer.
+  let s=from;
+  for (;s+3<to;s+=4) {
+    const o0=spots[s],o1=spots[s+1],o2=spots[s+2],o3=spots[s+3];
+    let r0=0,m0=0,t0=0,r1=0,m1=0,t1=0,r2=0,m2=0,t2=0,r3=0,m3=0,t3=0;
+    for (let i=0,j=0;i<n;i++,j+=3) {
+      const e=d[i],x=w[j],y=w[j+1],g=w[j+2],a=o0+e,b=o1+e,c=o2+e,f=o3+e,v0=zeroed[a],v1=zeroed[b],v2=zeroed[c],v3=zeroed[f];
+      r0+=v0*x;m0+=v0*y;t0+=known[a]*g;
+      r1+=v1*x;m1+=v1*y;t1+=known[b]*g;
+      r2+=v2*x;m2+=v2*y;t2+=known[c]*g;
+      r3+=v3*x;m3+=v3*y;t3+=known[f]*g;
+    }
+    if (t0>=least) {const q=(r0*r0+m0*m0)/(t0*t0);if (q>best[s]) {best[s]=q;at[s]=k;}}
+    if (t1>=least) {const q=(r1*r1+m1*m1)/(t1*t1);if (q>best[s+1]) {best[s+1]=q;at[s+1]=k;}}
+    if (t2>=least) {const q=(r2*r2+m2*m2)/(t2*t2);if (q>best[s+2]) {best[s+2]=q;at[s+2]=k;}}
+    if (t3>=least) {const q=(r3*r3+m3*m3)/(t3*t3);if (q>best[s+3]) {best[s+3]=q;at[s+3]=k;}}
+  }
+  for (;s<to;s++) {
     const o=spots[s];
     let re=0,im=0,total=full;
     if (whole[s]) for (let i=0,j=0;i<n;i++,j+=3) {const v=data[o+d[i]];re+=v*w[j];im+=v*w[j+1];}
     else {
+      // Unknown cells read as 0 and weigh 0: adding a zero leaves a sum as it was (none here is ever -0), so this is the
+      // sum of the known ones alone, without a branch on every sample.
       total=0;
-      for (let i=0,j=0;i<n;i++,j+=3) {const v=data[o+d[i]];if (v===v) {re+=v*w[j];im+=v*w[j+1];total+=w[j+2];}}
+      for (let i=0,j=0;i<n;i++,j+=3) {const q=o+d[i],v=zeroed[q];re+=v*w[j];im+=v*w[j+1];total+=known[q]*w[j+2];}
     }
     if (total<least) continue;
     const a=(re*re+im*im)/(total*total);
@@ -188,8 +209,11 @@ export function directions(raster) {
   const {cols,data}=raster,energy=new Float64Array(TURNS),kernels=combOf(cols),m=18,W=cols+1;
   // How many cells are known in any box: where all are, no weights need summing.
   if (knownSum.length!==W*W) knownSum=new Int32Array(W*W);
+  if (ZEROED.length!==data.length) {ZEROED=new Float32Array(data.length);KNOWN=new Uint8Array(data.length);}
   for (let r=0,o=0;r<cols;r++) for (let q=0,run=0;q<cols;q++,o++) {
-    if (data[o]===data[o]) run++;
+    const v=data[o];
+    if (v===v) {run++;ZEROED[o]=v;KNOWN[o]=1;}
+    else {ZEROED[o]=0;KNOWN[o]=0;}
     knownSum[(r+1)*W+q+1]=knownSum[r*W+q+1]+run;
   }
   let count=0;
@@ -203,7 +227,7 @@ export function directions(raster) {
       SPOTS[count++]=o;
     }
     // One comb after another along the row: both the comb and the ground under it stay close at hand.
-    for (let k=0;k<TURNS;k++) answer(data,kernels[k],k,SPOTS,WHOLE,from,count,BEST,AT);
+    for (let k=0;k<TURNS;k++) answer(data,kernels[k],k,SPOTS,WHOLE,from,count,BEST,AT,ZEROED,KNOWN);
   }
   for (let s=0;s<count;s++) if (BEST[s]>.029) energy[AT[s]]+=BEST[s];
   const smooth=energy.map((_,k)=>energy[k]*.5+(energy[(k+1)%TURNS]+energy[(k+TURNS-1)%TURNS])*.35),out=[];

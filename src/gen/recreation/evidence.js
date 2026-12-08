@@ -10,13 +10,19 @@ const median=list=>{
 };
 export {median};
 
-/** Samples imagery on a local grid: rgb, lightness and ndvi per cell. Null without imagery. */
-export function patch(tile,frame,hu,hv,step=.5) {
+/**
+ * Samples imagery on a local grid: rgb, lightness and ndvi per cell. Null without imagery.
+ * share {store, shift, ci, cj}: the grid of world cell (ci,cj) of a search whose cells lie `shift` samples apart, axis-aligned. Its
+ * samples are kept in `store` by their place in the search's world grid, with the very point read: a neighbour cell that reads the
+ * same point (to the last bit) copies what was read there instead of reading the picture again.
+ */
+export function patch(tile,frame,hu,hv,step=.5,share=null) {
   if (!tile.imagery) return null;
   const cols=Math.max(1,Math.round(hu*2/step)),rows=Math.max(1,Math.round(hv*2/step)),n=cols*rows;
   const rgb=new Float32Array(n*3),lum=new Float32Array(n),ndvi=new Float32Array(n),c=[0,0,0],px=pixelReader(tile.imagery),{x:fx,z:fz,ux,uz}=frame;
   let seen=0;
-  for (let j=0,o=0;j<rows;j++) for (let i=0,v=-hv+(j+.5)*step;i<cols;i++,o++) {
+  if (share) seen=sharedSamples(px,share,cols,rows,fx,fz,ux,uz,hu,hv,step,rgb,lum,ndvi);
+  else for (let j=0,o=0;j<rows;j++) for (let i=0,v=-hv+(j+.5)*step;i<cols;i++,o++) {
     // (frame.at, without a list for each cell)
     const u=-hu+(i+.5)*step;
     if (!px.at(fx+ux*u-uz*v,fz+uz*u+ux*v)) {lum[o]=NaN;ndvi[o]=0;continue;}
@@ -44,6 +50,39 @@ export function patch(tile,frame,hu,hv,step=.5) {
       const c=[median(r),median(g),median(b)];
       return {rgb:c,cls:colourClass(c),l:median(l),ndvi:median(v),n:r.length};
     }};
+}
+
+/** patch's sample loop for a world cell, through the store of its search. Returns how many samples were seen. */
+function sharedSamples(px,{store,shift:S,ci,cj},cols,rows,fx,fz,ux,uz,hu,hv,step,rgb,lum,ndvi) {
+  if (cols>2*S || rows>2*S) throw new Error('patch: a shared grid spans more than two cells');
+  // Sample (i,j) of cell (ci,cj) is (ci*S+i, cj*S+j) of the search's grid: in this cell's block or the next one along.
+  const blocks=[0,1,2,3].map(k=>{
+    const key=(ci+(k&1))*65536+cj+(k>>1);
+    let b=store.get(key);
+    if (!b) store.set(key,b={x:new Float64Array(S*S).fill(NaN),z:new Float64Array(S*S),rgb:new Float32Array(S*S*3),lum:new Float32Array(S*S),ndvi:new Float32Array(S*S),known:new Uint8Array(S*S)});
+    return b;
+  });
+  const c=[0,0,0];
+  let seen=0;
+  for (let j=0,o=0;j<rows;j++) for (let i=0,v=-hv+(j+.5)*step;i<cols;i++,o++) {
+    const u=-hu+(i+.5)*step,x=fx+ux*u-uz*v,z=fz+uz*u+ux*v,b=blocks[(i<S?0:1)+(j<S?0:2)],q=(j<S?j:j-S)*S+(i<S?i:i-S);
+    if (b.x[q]===x && b.z[q]===z) {
+      // The same point, read before: what patch would read again.
+      if (!b.known[q]) {lum[o]=NaN;ndvi[o]=0;continue;}
+      seen++;
+      rgb[o*3]=b.rgb[q*3];rgb[o*3+1]=b.rgb[q*3+1];rgb[o*3+2]=b.rgb[q*3+2];
+      lum[o]=b.lum[q];ndvi[o]=b.ndvi[q];
+      continue;
+    }
+    b.x[q]=x;b.z[q]=z;
+    if (!px.at(x,z)) {lum[o]=NaN;ndvi[o]=0;b.known[q]=0;continue;}
+    seen++;
+    rgb[o*3]=c[0]=px.r;rgb[o*3+1]=c[1]=px.g;rgb[o*3+2]=c[2]=px.b;
+    lum[o]=lightness(c);
+    ndvi[o]=px.v===px.v?px.v:0;
+    b.known[q]=1;b.rgb[q*3]=rgb[o*3];b.rgb[q*3+1]=rgb[o*3+1];b.rgb[q*3+2]=rgb[o*3+2];b.lum[q]=lum[o];b.ndvi[q]=ndvi[o];
+  }
+  return seen;
 }
 
 /** Median tone of a rectangle in a frame, straight from the tile. */

@@ -107,11 +107,26 @@ export function readRows(raster,{floor=.23,strong=.29}={}) {
   // 1. A coarse look everywhere, then a fine one near whatever answered.
   const C=8,cc=Math.floor(cols/C),cr=Math.floor(rows/C),coarse=new Float32Array(cc*cr),lead=new Uint8Array(cc*cr);
   // A row of places at a time and one comb after another along it: both the comb and the ground under it stay close at hand.
-  for (let j=0;j<cr;j++) for (let k=0;k<ANGLES;k++) for (let i=0;i<cc;i++) {
-    const q=i*C+4,r=j*C+4;
-    if (!on[r*cols+q]) continue;
-    const {a}=respond(raster,q,r,quick[k]);
-    if (a>coarse[j*cc+i]) {coarse[j*cc+i]=a;lead[j*cc+i]=k;}
+  // Places well inside are read four at a time against one comb: each sum is still taken alone, in its own order.
+  const inner=new Int32Array(cc),edge=new Int32Array(cc),m=Math.max(...quick.map(K=>K.margin)),{data}=raster;
+  for (let j=0;j<cr;j++) {
+    const r=j*C+4;
+    let ni=0,ne=0;
+    for (let i=0;i<cc;i++) {
+      const q=i*C+4;
+      if (!on[r*cols+q]) continue;
+      if (q>=m && r>=m && q<cols-m && r<rows-m) inner[ni++]=i;else edge[ne++]=i;
+    }
+    if (!ni && !ne) continue;
+    for (let k=0;k<ANGLES;k++) {
+      const K=quick[k];
+      if (K.cols!==cols) {K.cols=cols;K.flat=Int32Array.from(K.du,(d,i)=>d+K.dv[i]*cols);}
+      combRow(data,K,k,inner,ni,r*cols+4,C,coarse,lead,j*cc);
+      for (let g=0;g<ne;g++) {
+        const i=edge[g],{a}=respond(raster,i*C+4,r,K);
+        if (a>coarse[j*cc+i]) {coarse[j*cc+i]=a;lead[j*cc+i]=k;}
+      }
+    }
   }
   const F=4,fc=Math.floor(cols/F),fr=Math.floor(rows/F),fine=new Float32Array(fc*fr),best=new Uint8Array(fc*fr),slant=new Int8Array(fc*fr);
   for (let j=0;j<fr;j++) for (let i=0;i<fc;i++) {
@@ -159,6 +174,32 @@ export function readRows(raster,{floor=.23,strong=.29}={}) {
     if (node && node.score>=strong*.8) nodes.push(node);
   }
   return nodes;
+}
+
+/** One comb over the inner places of a coarse row, four at a time: each sum still taken alone, in its own order. */
+function combRow(data,K,k,inner,ni,row,C,coarse,lead,o) {
+  const flat=K.flat,kr=K.re,ki=K.im,n=K.n;
+  let e=0;
+  for (;e+3<ni;e+=4) {
+    const i0=inner[e],i1=inner[e+1],i2=inner[e+2],i3=inner[e+3],b0=row+i0*C,b1=row+i1*C,b2=row+i2*C,b3=row+i3*C;
+    let r0=0,m0=0,r1=0,m1=0,r2=0,m2=0,r3=0,m3=0;
+    for (let t=0;t<n;t++) {
+      const f=flat[t],x=kr[t],y=ki[t],v0=data[b0+f],v1=data[b1+f],v2=data[b2+f],v3=data[b3+f];
+      r0+=v0*x;m0+=v0*y;r1+=v1*x;m1+=v1*y;r2+=v2*x;m2+=v2*y;r3+=v3*x;m3+=v3*y;
+    }
+    const a0=Math.sqrt(r0*r0+m0*m0),a1=Math.sqrt(r1*r1+m1*m1),a2=Math.sqrt(r2*r2+m2*m2),a3=Math.sqrt(r3*r3+m3*m3);
+    if (a0>coarse[o+i0]) {coarse[o+i0]=a0;lead[o+i0]=k;}
+    if (a1>coarse[o+i1]) {coarse[o+i1]=a1;lead[o+i1]=k;}
+    if (a2>coarse[o+i2]) {coarse[o+i2]=a2;lead[o+i2]=k;}
+    if (a3>coarse[o+i3]) {coarse[o+i3]=a3;lead[o+i3]=k;}
+  }
+  for (;e<ni;e++) {
+    const i=inner[e],b=row+i*C;
+    let re=0,im=0;
+    for (let t=0;t<n;t++) {const v=data[b+flat[t]];re+=v*kr[t];im+=v*ki[t];}
+    const a=Math.sqrt(re*re+im*im);
+    if (a>coarse[o+i]) {coarse[o+i]=a;lead[o+i]=k;}
+  }
 }
 
 function refine(raster,{q,r,theta,lean:guess}) {

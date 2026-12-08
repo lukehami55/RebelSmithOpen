@@ -53,8 +53,45 @@ export function polygonRegion(polygons) {
 export const rectRegion=([w,n,e,s])=>[[{X:Math.round(w*SCALE),Y:Math.round(n*SCALE)},{X:Math.round(e*SCALE),Y:Math.round(n*SCALE)},
   {X:Math.round(e*SCALE),Y:Math.round(s*SCALE)},{X:Math.round(w*SCALE),Y:Math.round(s*SCALE)}]];
 
+// Rows (y) a region spans, and the rings of a region that reach into rows [lo,hi].
+let spanLo=0,spanHi=0;
+function span(region) {
+  let lo=Infinity,hi=-Infinity;
+  for (const ring of region) for (let i=0;i<ring.length;i++) {const y=ring[i].Y;if (y<lo) lo=y;if (y>hi) hi=y;}
+  spanLo=lo;spanHi=hi;
+}
+let wideRing=false;
+const fits=ring=>{for (let i=0;i<ring.length;i++) {const {X,Y}=ring[i];if (X>RANGE || Y>RANGE || X<-RANGE || Y<-RANGE) return false;}return true;};
+function reaching(region,lo,hi) {
+  let out=null;
+  for (let k=0;k<region.length;k++) {
+    const ring=region[k];
+    let a=Infinity,b=-Infinity;
+    for (let i=0;i<ring.length;i++) {const y=ring[i].Y;if (y<a) a=y;if (y>b) b=y;}
+    const keep=b>=lo && a<=hi;
+    // One the quick arithmetic cannot take sends the whole run to the library, as before.
+    if (!keep && !fits(ring)) wideRing=true;
+    if (!keep && !out) out=region.slice(0,k);
+    else if (keep && out) out.push(ring);
+  }
+  return out ?? region;
+}
 function run(type,subject,clip) {
   if (!subject.length && type!==UNION) return [];
+  // A ring wholly above or below every ring of the other operand adds nothing an intersection keeps or a difference takes away,
+  // and no beam (row of events) where the result lies: it is left out, the result unchanged (s4).
+  if (type!==UNION && clip?.length) {
+    span(subject);
+    const slo=spanLo,shi=spanHi,s0=subject,c0=clip;
+    wideRing=false;
+    if (type===INTERSECTION) {
+      span(clip);
+      subject=reaching(subject,spanLo,spanHi);
+    }
+    clip=reaching(clip,slo,shi);
+    if (wideRing) {subject=s0;clip=c0;}
+    else if (!subject.length) return [];
+  }
   // Rings that touch at a point stay joined: separating them costs more than the cutting itself,
   // and the mesher unions each cell again before it triangulates.
   clipper.begin();

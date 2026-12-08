@@ -3,7 +3,7 @@
 // infrared; a fabric canopy is saturated colour and alive in infrared (cloth reflects it), which nothing else in a park is.
 // A pale grey slab is a pad on the ground, not a roof, and is left alone.
 import {overlaps} from '../../data/geography.js';
-import {areaOf,insideShape,lineDistance,makeFrame} from './geometry.js';
+import {areaOf,insideShape,lineDistance,makeFrame,ringMayTouchBox} from './geometry.js';
 import {components,patch} from './evidence.js';
 import {colourClass,lightness} from './palette.js';
 import {oncePerPicture} from '../ground/pixels.js';
@@ -58,7 +58,9 @@ export function findRoofs(tile,reach=8) {
   const blocked=(x,z,m=0)=>solid.some(q=>x>q.box[0]-m && x<q.box[2]+m && z>q.box[1]-m && z<q.box[3]+m && insideShape(x,z,{outer:q.outer,holes:q.holes ?? []})) ||
     v.roads.some(r=>!r.bridge && x>r.box[0]-6 && x<r.box[2]+6 && z>r.box[1]-6 && z<r.box[3]+6 && lineDistance(x,z,r.points)<5);
   for (let j=Math.floor(n/CELL);j*CELL<s;j++) for (let i=Math.floor(w/CELL);i*CELL<e;i++) {
-    if (!grounds.some(q=>overlaps(q.box,[i*CELL,j*CELL,(i+1)*CELL,(j+1)*CELL]))) continue;
+    // A roof's middle lies in the cell and on a ground: a cell no ground reaches holds none.
+    const cell=[i*CELL,j*CELL,(i+1)*CELL,(j+1)*CELL];
+    if (!grounds.some(q=>overlaps(q.box,cell) && ringMayTouchBox(q.outer,cell))) continue;
     const box=[i*CELL-EDGE,j*CELL-EDGE,(i+1)*CELL+EDGE,(j+1)*CELL+EDGE];
     for (const r of oncePerPicture(tile.imagery,`roofs ${i},${j}`,box,()=>roofsIn(tile,i,j))) {
       if (!grounds.some(q=>insideShape(r.x,r.z,q)) || blocked(r.x,r.z)) continue;

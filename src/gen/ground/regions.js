@@ -251,10 +251,11 @@ export function* regionSteps(tile,network,frontage,site) {
   walks.push(...doorWalks(tile,edges),...frontWalks(tile),median.cuts,polygonRegion(planWalks(tile,network).pavedVerges.map(outer=>({outer}))),polygonRegion(frontageWalks(network.edges,padded)));
   yield;
   // Courts and play surfaces give way to pavement only; patios and decks to everything.
-  const ballast=site.rails?.length?dropSmall(subtract(intersect(site.rails,window),all,lots,drives,water,offset(footprints,-.05)),.5):[];
+  const inset=offset(footprints,-.05); // asked three times below; the same each time (s4)
+  const ballast=site.rails?.length?dropSmall(subtract(intersect(site.rails,window),all,lots,drives,water,inset),.5):[];
   const solid=union(all,lots,drives,water,ballast);
   const recreation=cut(site.recreation,solid),courts=union(...recreation.map(r=>r.region));
-  const paved=union(solid,courts,offset(footprints,-.05));
+  const paved=union(solid,courts,inset);
   // What is left of a path beside another surface too thin to walk is let go: no sliver strips along a walk or a kerb.
   const walk=dropSmall(clip.open(subtract(clean(fillet(union(...walks),.9)),paved,median.whole),.3),.6);
   const planks=apart(cut(boards,union(paved,walk))),planked=union(...planks.map(r=>r.region)),trail=dropSmall(clip.open(subtract(clean(fillet(union(...trails),.9)),paved,walk,planked,median.whole),.35),.6);
@@ -264,13 +265,14 @@ export function* regionSteps(tile,network,frontage,site) {
   // A median stands behind a kerb, whatever the carriageways beside it are.
   const curbed=union(street,lots,median.whole.length?intersect(offset(median.whole,.8),road):[]),pavement=clean(union(street,lots,road),.03);
   // Ground no map outlines, seen to be paved or yarded: level with the pavement it meets, and no curb between.
-  const over=spans.length?union(...spans):[],verge=polygonRegion(planWalks(tile,network).verges.map(outer=>({outer}))),taken=[street,road,lots,drives,walk,trail,water,ballast,flat,offset(footprints,-.05),over,median.whole,verge];
+  const over=spans.length?union(...spans):[],verge=polygonRegion(planWalks(tile,network).verges.map(outer=>({outer}))),taken=[street,road,lots,drives,walk,trail,water,ballast,flat,inset,over,median.whole,verge];
   yield;
   const seenHard=tile.imagery?readHardGround(tile,{taken,paved:[street,road,lots,drives],built:[footprints],lots:[lots]}):null,hard=seenHard?seenHard.all:[];
   tile.hard=seenHard;
   // Ground left as a sliver between hard pieces (under 12 cm across) stands at its own height beside them: a step underfoot. The walk it touches takes it.
   let ground=subtract(window,street,road,lots,drives,walk,trail,water,flat,ballast,hard),walked=walk;
-  const thin=intersect(subtract(ground,clip.open(ground,.06)),offset(walk,.1));
+  // With no walk there is nothing for a sliver to join: the cut is not made (s4: an intersection with nothing is empty).
+  const thin=walk.length?intersect(subtract(ground,clip.open(ground,.06)),offset(walk,.1)):[];
   if (thin.length) {walked=union(walk,thin);ground=subtract(ground,thin);}
   return {window,street,road,lots,drives,walk:walked,trail,water,ballast,footprints,curbed,pavement:hard.length?clean(union(pavement,hard),.03):pavement,flats,flat,hard,hardGround:seenHard,
     openings:union(offset(median.cuts,.3),...streets.drives.map(r=>intersect(r,window)),...tile.drivePlan.drives.map(d=>d.opening ?? d.region),...ramps),decks,

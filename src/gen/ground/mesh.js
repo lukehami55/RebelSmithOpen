@@ -190,9 +190,10 @@ export function skirtPacket(region,bounds,cell,material,field,{depth=.35,roadway
     if (l<.01 || rim && !(a.X===b.X && (a.X===w || a.X===e) || a.Y===b.Y && (a.Y===n0 || a.Y===s0))) continue;
     const steps=Math.max(1,Math.ceil(l/cell)),nx=(bz-az)/l,nz=-(bx-ax)/l;
     for (let k=0;k<steps;k++) {
-      const p=[ax+(bx-ax)*k/steps,az+(bz-az)*k/steps],q=[ax+(bx-ax)*(k+1)/steps,az+(bz-az)*(k+1)/steps];
-      const yp=field.height(...p,roadway),yq=field.height(...q,roadway),o=position.length/3;
-      position.push(p[0],yp,p[1],q[0],yq,q[1],q[0],yq-depth,q[1],p[0],yp-depth,p[1]);
+      // Plain numbers, not a pair spread into each call (s4).
+      const px=ax+(bx-ax)*k/steps,pz=az+(bz-az)*k/steps,qx=ax+(bx-ax)*(k+1)/steps,qz=az+(bz-az)*(k+1)/steps;
+      const yp=field.height(px,pz,roadway),yq=field.height(qx,qz,roadway),o=position.length/3;
+      position.push(px,yp,pz,qx,yq,qz,qx,yq-depth,qz,px,yp-depth,pz);
       for (let m=0;m<4;m++) normal.push(nx,.4,nz);
       index.push(o,o+1,o+2,o,o+2,o+3);
     }

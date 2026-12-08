@@ -52,8 +52,11 @@ export function pavementAge(tile,bounds,size) {
   for (let pass=0;pass<2;pass++) {
     for (const [src,dst,dx,dz] of [[a,b,1,0],[b,a,0,1]]) for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
       let s=0;
-      for (let t=-2;t<=2;t++) s+=src[Math.max(0,Math.min(rows-1,r+dz*t))*cols+Math.max(0,Math.min(cols-1,k+dx*t))];
-      dst[r*cols+k]=s/5;
+      // Away from the edges no tap is held in: the same five, in the same order, without the clamps.
+      const d=dx+dz*cols,o=r*cols+k;
+      if (r-2*dz>=0 && r+2*dz<rows && k-2*dx>=0 && k+2*dx<cols) {s+=src[o-2*d];s+=src[o-d];s+=src[o];s+=src[o+d];s+=src[o+2*d];}
+      else for (let t=-2;t<=2;t++) s+=src[Math.max(0,Math.min(rows-1,r+dz*t))*cols+Math.max(0,Math.min(cols-1,k+dx*t))];
+      dst[o]=s/5;
     }
   }
   const cell=(bounds[2]-bounds[0])/size;
