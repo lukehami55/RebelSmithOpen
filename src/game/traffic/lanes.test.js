@@ -125,3 +125,21 @@ test('a position along a lane is the binary search\'s, whatever was asked before
     }
   }
 });
+
+test('a link that came before the lane it runs into is joined to it when that lane comes',()=>{
+  // Tile 1 has lane a and the link from a into b; b comes with tile 2. The world gives the link a new next when b comes.
+  const line=(x0,x1)=>[[x0,0,0],[x1,0,0]];
+  const t1={key:'1',meta:{lanes:[{id:'a',points:line(0,40),speed:12,width:3}],links:[{id:'a|b',from:'a',to:'b',points:line(40,46),speed:8,width:3,junction:'J'}],walks:[]}};
+  const t2={key:'2',meta:{lanes:[{id:'b',points:line(46,90),speed:12,width:3}],links:[],walks:[]}};
+  for (const full of [false,true]) {
+    const w=bare(),index=createLaneIndex({full});
+    w.mergeLanes(t1);index.refresh(w.network);
+    assert.deepEqual(index.byId.get('a|b').nextLanes,[]);
+    w.mergeLanes(t2);index.refresh(w.network);
+    assert.equal(index.byId.get('a|b').nextLanes[0],index.byId.get('b'),full?'full':'incremental');
+    assert.deepEqual(index.byId.get('b').prevLanes,[index.byId.get('a|b')]);
+    // And let go when b goes again.
+    w.unmergeLanes(t2);index.refresh(w.network);
+    assert.deepEqual(index.byId.get('a|b').nextLanes,[]);
+  }
+});

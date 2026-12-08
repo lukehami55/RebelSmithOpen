@@ -83,6 +83,8 @@ export function createLaneIndex({full=false}={}) {
     }
     for (const lane of old.values()) leave(lane);
     for (const lane of list) {
+      // The world's own list of what follows, as it is now: it gives a link a new one when the lane it runs into comes.
+      lane.next=lane.raw.next;
       lane.nextLanes=(lane.next ?? []).map(id=>byId.get(id)).filter(Boolean);
       for (const n of lane.nextLanes) n.prevLanes.push(lane);
     }
@@ -135,14 +137,14 @@ export function createLaneIndex({full=false}={}) {
       if (lane) {lane._at=list.length;list.push(lane);}
     }
     prep=now;
-    // A lane whose next the world added to (a link that came) is worked out again.
-    for (const lane of list) if ((lane.next?.length ?? 0)!==(lane._named?.length ?? 0)) dirty.add(lane);
+    // A lane whose next the world added to, or gave anew (a link whose lane came), is worked out again.
+    for (const lane of list) {const n=lane.raw.next;if (n!==lane._of || (n?.length ?? 0)!==(lane._named?.length ?? 0)) dirty.add(lane);}
     const order=[...dirty].filter(l=>byId.get(l.id)===l).sort((a,b)=>a._at-b._at);
     for (const lane of order) unlink(lane);
     for (const lane of order) {
       for (const id of lane._named ?? []) refs.get(id)?.delete(lane);
-      const ids=lane.next ?? [];
-      lane._named=ids.slice();
+      const ids=lane.next=lane.raw.next ?? [];
+      lane._of=lane.raw.next;lane._named=ids.slice();
       for (const id of ids) {let set=refs.get(id);if (!set) refs.set(id,set=new Set());set.add(lane);}
       lane.nextLanes=lane._base=ids.map(id=>byId.get(id)).filter(Boolean);
       mark(lane);
