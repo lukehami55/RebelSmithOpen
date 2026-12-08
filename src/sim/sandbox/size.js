@@ -76,6 +76,8 @@ export function shape(disc,base,width) {
   const k=scaleOf(width),g=sizeOf(width,base.id),pace=Math.sqrt(g);
   disc.diameter=width;disc.level=Math.log2(k);disc.pace=pace;disc.grown=g;
   disc.width=(base.width ?? base.radius)*g;disc.radius=base.radius*g;
+  // Held height in metres above where the projectile lies, independent of its size.
+  disc.hover=base.ground?0:base.id==='frisbee'?1:2;
   if (base.length) disc.length=base.length*g;
   disc.mass=base.mass*g**3;disc.area=base.area*g*g;
   // Its own clock: ball.js steps it in like strides at every size, and the player watches it this much faster.
@@ -85,8 +87,6 @@ export function shape(disc,base,width) {
   disc.plough=1+.4*Math.log2(Math.max(1,g));
   return disc;
 }
-/** Metres a thrown one is let go above where it lies, whatever its size: from the hand of a player, not of a giant. */
-export const HAND=2;
 /** What a thing weighs, about, in kg, for what is heavy enough to take a disc's way when it is broken through (a house, a car, a
  *  tree); 0 for the rest. Floor area by floors by what a built floor weighs; a tree by its height. */
 export function massOf(e) {
