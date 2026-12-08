@@ -31,8 +31,9 @@ const SERVICES=[[/imagery/,'aerial photographs'],[/elevation|prd-tnm|elevation-t
 
 // Tiles lately left: a city's weigh five times a suburb's, so it is their weight that counts.
 const PLAN=60; // ms
-// The scout reads the laser survey for the tile workers; `?lidar=tile` keeps it on them (for A/B).
-const LIDAR_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('lidar')!=='tile';
+// The tile workers read the laser survey themselves; the scout reads the crowns (below). With both, the scout's one thread (it also decodes
+// every photograph) fell behind at 80 m/s on four cores (perfaudit A3). `?lidar=scout` gives the survey to the scout too (for A/B).
+const LIDAR_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('lidar')==='scout';
 // The scout reads the crowns too (remote-canopy.js), with the same code and the same answer: fewer late tiles at speed (timed on the
 // Mac, 6 of 6 paired runs at 58 and 80 m/s). `?crowns=tile` keeps the reading on the tile workers (for A/B).
 const CANOPY_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('crowns')!=='tile';
