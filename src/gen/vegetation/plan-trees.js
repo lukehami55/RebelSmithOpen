@@ -15,8 +15,8 @@ const PURPLE=new Set(['maple','redmaple','pear','crabapple','cherry']);
 
 /** [{piece:'tree', x,z,yaw,seed, species,form,finish, height,radius,scaleY,scaleXZ, source,wooded}] */
 export function planTrees(tile,{site,canopy,crowns,measured}) {
-  const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near();
-  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false})=>{
+  const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near(),orphans=[];
+  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,confidence=null})=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
     const wide=Math.min(3.2,.9+radius*.3);
@@ -25,8 +25,11 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     let at=site.settle(x,z,reach,.85,wide,'tree',surveyed) ?? site.settle(x,z,reach,.6,1.3,'tree',surveyed),pit=null;
     // A tree the map, the LiDAR or a clear crown in the photo shows over a paved walk stands in a pit in it; a crown that overhangs the
     // street stands on the walk beneath its edge.
-    // Street trees in pits stay street-tree sized: a taller LiDAR "crown" over a walk is a wall or a sign read as one.
-    if (!at && (/^(mapped|row)$/.test(source) || source==='lidar' && !(height>18) || source==='photo' && radius>=1.8) && (pit=site.pit(x,z,surveyed?Math.min(3,reach+.5):Math.min(5,Math.max(reach+.5,radius+1)),surveyed))) at=[pit.x,pit.z];
+    // Street trees in pits stay street-tree sized: a taller LiDAR "crown" over a walk is a wall or a sign read as one, unless the photograph
+    // shows it green over most of it and it spreads like a grown street tree (old planes, elms and oaks top 20 m over downtown walks).
+    const grown=source==='lidar' && height>18 && radius>=3 && height<radius*6 && confidence>=.5;
+    if (!at && (/^(mapped|row)$/.test(source) || source==='lidar' && (!(height>18) || grown) || source==='photo' && radius>=1.8) && (pit=site.pit(x,z,surveyed?Math.min(3,reach+.5):Math.min(5,Math.max(reach+.5,radius+1)),surveyed))) at=[pit.x,pit.z];
+    if (!at && source==='lidar' && height>=6 && confidence>=.5 && inside(bounds,x,z)) orphans.push({x,z,radius,height});
     if (!at || !inside(bounds,at[0],at[1])) return;
     const roof=site.roofAt(at[0],at[1]),open=site.openness(at[0],at[1],3);
     // Planting strips and islands hold young street trees, whatever shadow widened the crown in the photo.
@@ -62,7 +65,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       size.radius*=k;size.scaleXZ*=k;
       if (!height) {size.scaleY*=(1+k)/2;size.height*=(1+k)/2;}
     }
-    const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed};
+    const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed,crownX:x,crownZ:z};
     if (pit) tree.pit=Math.atan2(pit.ux,pit.uz);
     trees.push(tree);
     index.add(tree);
@@ -104,6 +107,19 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     if (index.some(c.x,c.z,(t,d)=>d<(t.radius+c.radius)*.45)) continue;
     push(c.x,c.z,{...c,radius:Math.min(c.radius*(c.solitary>.5?.96:1.1),8.5),wooded:c.solitary<.22,
       reach:Math.max(1.2,Math.min(6,c.radius*.95))});
+  }
+  // LiDAR splits a broad crown into lobes. A measured lobe the photo shows green that has nowhere to stand (it hangs over a street) and
+  // touches the crown of a taller tree beside it is a limb of that tree: its crown reaches over it, as far as its form allows.
+  for (const o of orphans) {
+    let best=null;
+    index.some(o.x,o.z,t=>{
+      const d=Math.hypot(t.crownX-o.x,t.crownZ-o.z);
+      if (t.source==='lidar' && d<t.radius+o.radius && t.height>=o.height*.7 && (!best || d<best.d)) best={t,d};
+      return false;
+    });
+    if (!best) continue;
+    const {t,d}=best,k=Math.min((d+o.radius+t.radius)/2/t.radius,1.4,1.5*t.scaleY/t.scaleXZ);
+    if (k>1) {t.radius*=k;t.scaleXZ*=k;}
   }
   if (!canopy && !measured) ordinary(tile,push,index);
   return trees;

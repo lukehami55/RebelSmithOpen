@@ -64,10 +64,18 @@ export function buildSite(tile) {
     const mouth=!ring && node.edges.filter(q=>!MINOR.test(q.edge.cls)).length<=2;
     // Signals give the right of way: drivers need to see the stopped queue, not up the cross street (AASHTO case D), so only the stop line is kept clear.
     const signal=!ring && tile.controls?.get?.(node.key)?.type==='signal';
+    // A mouth's clearance is on its own side of the street: the walk across the street from a drive keeps its trees.
+    const away=e=>{const p=node===e.a?e.points[1]:e.points.at(-2);return p && [p[0]-node.x,p[1]-node.z];};
+    const drives=mouth && !signal?node.edges.filter(q=>MINOR.test(q.edge.cls) && !q.edge.foot).map(q=>away(q.edge)).filter(Boolean):[];
     for (const {edge} of node.edges) {
       if (edge.roundabout || edge.bridge || edge.foot || edge.service==='driveway' || !edge.points?.length) continue;
       const reach=Math.min(edge.length,ring?24:(mouth || signal) && !MINOR.test(edge.cls)?6:Math.max(10,edge.half+7)),pts=node===edge.a?slice(edge.points,0,reach):slice(edge.points,edge.length-reach,edge.length);
-      if (pts.length>1 && touches(extentOf(pts))) strokeLine(grid,sight,pts,edge.half+(ring?5.5:4.5),1);
+      if (pts.length<2 || !touches(extentOf(pts))) continue;
+      const wide=edge.half+(ring?5.5:4.5);
+      if (!drives.length || MINOR.test(edge.cls)) {strokeLine(grid,sight,pts,wide,1);continue;}
+      // The street either side of the mouth: a band from its middle out past the kerb, on each side a drive leaves from.
+      const [ax,az]=pts[0],[bx,bz]=pts.at(-1),l=Math.hypot(bx-ax,bz-az) || 1,nx=-(bz-az)/l,nz=(bx-ax)/l;
+      for (const side of new Set(drives.map(([dx,dz])=>Math.sign(dx*nx+dz*nz) || 1))) strokeLine(grid,sight,pts.map(([x,z])=>[x+nx*side*wide/2,z+nz*side*wide/2]),wide/2,1);
     }
   }
   const open=new Uint8Array(grid.size);
