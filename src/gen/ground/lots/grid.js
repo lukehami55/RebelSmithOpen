@@ -158,6 +158,30 @@ function makeGrid(lot,{roads,imagery,evidence,blocked}) {
     const read=bandsOf(best.list,ev.cells,theta,alpha,pitch,lot);
     if (read) {halves=read.halves;dv=read.dv;source='photo';}
   }
+  // In a weak photograph an occupied half can disappear from the line
+  // histogram. Repeated mapped drives still locate the complete modules.
+  if (imagery && lot.mapped && byAisle && (!sure || best.score<CLEAR) && alpha===Math.PI/2) {
+    const lanes=aisles.filter(q=>q.mapped && turn(q.a,theta)<5*DEG);
+    const regular=fromAisles(lanes,theta,lot,DEPTH,6.6);
+    if (regular?.length>=5 && lanes.reduce((s,l)=>s+l.l,0)>50) {
+      // A detached wing of the same lot may have no mapped aisles.
+      // At a boundary there can be a second painted half beyond the
+      // outermost mapped aisle. Keep it attached to its shared spine.
+      for (const h of halves ?? []) {
+        const v=h.head>0?h.v1:h.v0;
+        const mate=regular.find(m=>m.head===-h.head && Math.abs((m.head>0?m.v1:m.v0)-v)<1.25);
+        if (!mate || regular.some(q=>q!==mate && q.v0<h.v1+4.8 && q.v1>h.v0-4.8)) continue;
+        const spine=mate.head>0?mate.v1:mate.v0;
+        regular.push({...h,v0:h.head>0?spine-DEPTH:spine,v1:h.head>0?spine:spine+DEPTH,module:mate.module});
+      }
+      const separate=(halves ?? []).filter(h=>!regular.some(q=>q.v0<h.v1+4.8 && q.v1>h.v0-4.8));
+      for (const h of separate) {
+        const v=h.head>0?h.v1:h.v0;
+        regular.push({...h,v0:h.head>0?v-DEPTH:v,v1:h.head>0?v:v+DEPTH,module:'photo'+h.module});
+      }
+      halves=regular.sort((a,b)=>a.v0-b.v0);dv=DEPTH;source='aisles';
+    }
+  }
   if (!halves && byAisle) {halves=fromAisles(aisles,theta,lot,dv);if (halves) source='aisles';}
   // Unmapped paving the photograph does not settle is laid along its drives (driveRuns), never packed by a guess at its outline.
   if (!halves && !lot.mapped) return null;
@@ -180,6 +204,7 @@ function makeGrid(lot,{roads,imagery,evidence,blocked}) {
   }
   const style=hashString(lot.key)%100<20?'hairpin':'single';
   const grid={key:lot.key,theta,c,s,alpha,pitch,phase,depth:dv/sin,dv,halves,source,strength:best?.score ?? 0,style};
+  if (lot.mapped && imagery && source==='aisles' && halves.length>=5 && alpha===Math.PI/2) registerBanks(grid,lot,imagery);
   stripeLimits(grid,lot,imagery);
   grid.runs=sideRuns(lot,roads,grid,ev);
   return grid;
@@ -427,6 +452,113 @@ function fromOutline(lot,theta,dv) {
   return halves;
 }
 export {insideAny};
+
+// Align a repeated series of mapped aisles to the photograph. Cars and paint
+// make the bays busier than the intervening lanes. The map constrains the
+// search to the same module and both halves always move together.
+function registerBanks(grid,lot,imagery) {
+  const {c,s,theta,halves,dv}=grid,[lo,,hi]=spanOf(lot.polys,theta);
+  if (hi-lo>420 || hi-lo<26 || halves.length>60) return;
+  const rgb=[0,0,0],cache=new Map();
+  function at(i) {
+    if (cache.has(i)) return cache.get(i);
+    let sum=0,n=0;
+    const v=i*.5;
+    for (let u=lo+1;u<hi-1;u+=1.25) {
+      const x=c*u-s*v,z=s*u+c*v;
+      if (!insideAny(lot.polys,x,z)) continue;
+      n++;
+      const color=imagery.color(x,z,rgb);
+      if (!color) continue;
+      const L=rgb[0]+rgb[1]+rgb[2];
+      if (!imagery.color(x+c,z+s,rgb)) continue;
+      const plus=rgb[0]+rgb[1]+rgb[2];
+      if (!imagery.color(x-c,z-s,rgb)) continue;
+      sum+=Math.min(25,Math.abs(2*L-plus-rgb[0]-rgb[1]-rgb[2])/6);
+    }
+    const q=sum/Math.max(n,21);
+    cache.set(i,q);
+    return q;
+  }
+  const pairs=[];
+  for (let i=0;i<halves.length-1;i++) {
+    const a=halves[i],b=halves[i+1];
+    if (a.head!==1 || b.head!==-1 || Math.abs(a.v1-b.v0)>4.5) continue;
+    const mid=(a.v1+b.v0)/2,k=Math.round(mid*2),scores=[];
+    for (let d=-7;d<=7;d++) {
+      let value=0;
+      for (const sign of [-1,1]) {
+        for (let j=2;j<=9;j++) value+=at(k+d+j*sign)/16;
+        for (let j=12;j<=16;j++) value-=at(k+d+j*sign)/10;
+      }
+      scores.push(value);
+    }
+    const peak=Math.max(...scores),shift=(scores.indexOf(peak)-7)*.5;
+    pairs.push({a,b,mid,shift,peak,scores,index:i});
+  }
+  if (pairs.length<2) return;
+  const votes=pairs.filter(p=>p.peak>1).map(p=>p.shift).sort((a,b)=>a-b);
+  if (!votes.length) return;
+  const shared=votes[votes.length>>1];
+  for (const {a,b,mid,scores,index} of pairs) {
+    const left=halves[index-1],right=halves[index+2];
+    const min=left?left.v1+4.8+dv:-Infinity;
+    const max=right?right.v0-4.8-dv:Infinity;
+    let best=-Infinity,spine=mid;
+    for (let i=0;i<scores.length;i++) {
+      const shift=(i-7)*.5,fit=scores[i]-.3*Math.abs(shift-shared)-.07*Math.abs(shift);
+      if (mid+shift>=min && mid+shift<=max && fit>best) {best=fit;spine=mid+shift;}
+    }
+    if (best===-Infinity) continue;
+    a.v0=spine-dv;a.v1=b.v0=spine;b.v1=spine+dv;b.module=a.module;
+  }
+  for (const module of new Set(halves.map(h=>h.module))) {
+    const group=halves.filter(h=>h.module===module);
+    const read=bankPhase(group,grid,lot,imagery,lo,hi);
+    if (read && (read.score>1.2 || Math.abs(read.pitch-grid.pitch)<.08 || Math.abs(grid.pitch-PITCH)>.1 || !grid.phase))
+      for (const h of group) h.read=read;
+  }
+}
+
+// A narrow planted break or a cross lane can put the next bank out of
+// phase with the preceding one. Use the same comb for both halves.
+function bankPhase(group,grid,lot,imagery,lo,hi) {
+  const {c,s}=grid,rgb=[0,0,0],width=Math.ceil((hi-lo)*2);
+  const light=new Float32Array(width),field=new Float32Array(width);
+  let count=0;
+  for (const h of group) for (let r=-2;r<=2;r++) {
+    const v=(h.v0+h.v1)/2+r,sample=[];
+    for (let i=0;i<width;i++) {
+      const u=lo+i*.5,x=c*u-s*v,z=s*u+c*v;
+      light[i]=0;
+      if (!insideAny(lot.polys,x,z) || !imagery.color(x,z,rgb)) continue;
+      sample.push(light[i]=(rgb[0]+rgb[1]+rgb[2])/3);
+    }
+    if (sample.length<30) continue;
+    sample.sort((a,b)=>a-b);
+    const base=sample[sample.length>>1];
+    for (let i=2;i<width-2;i++) {
+      const p=light[i],a=light[i-2],b=light[i+2];
+      if (!p || !a || !b) continue;
+      const ridge=p-(a+b)/2;
+      field[i]+=Math.abs(p-base)>24?-Math.min(20,Math.abs(p-base)-18):Math.max(-6,Math.min(20,ridge));
+      count++;
+    }
+  }
+  if (count<200) return null;
+  let best=null;
+  for (let pitch=2.52;pitch<=3.13;pitch+=.01) {
+    const k=2*Math.PI/pitch,dx=Math.cos(k*.5),dy=Math.sin(k*.5);
+    let x=1,y=0,r=0,h=0;
+    for (const q of field) {
+      r+=x*q;h+=y*q;
+      const t=x*dx-y*dy;y=x*dy+y*dx;x=t;
+    }
+    const score=Math.hypot(r,h)/count/(1+Math.abs(pitch-PITCH)*1.5);
+    if (!best || score>best.score) best={pitch,phase:(lo+Math.atan2(h,r)/k)%pitch,score};
+  }
+  return best.score>.35?best:null;
+}
 
 // Exposed edges of a clearly striped lot. Pool the dividers over the whole
 // row. A single has no mate to locate its head line. Choose its setback by

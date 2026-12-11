@@ -57,7 +57,7 @@ export function paintRows(paint,rows,grids,open=()=>true) {
   for (const row of rows) {
     const grid=row.grid ?? grids?.get(row.lot);
     if (!grid) continue;
-    const h=grid.halves[row.half],{c,s,alpha,pitch,phase,depth}=grid,pin=grid.style==='hairpin';
+    const h=grid.halves[row.half],{c,s,alpha,depth}=grid,{pitch,phase}=h.read ?? grid,pin=grid.style==='hairpin';
     const fu=(h.lean || 0)*Math.cos(alpha),fv=h.head*Math.sin(alpha),fx=fu*c-fv*s,fz=fu*s+fv*c,vh=h.head>0?h.v1:h.v0;
     const at=u=>[u*c-vh*s,u*s+vh*c];
     for (let k=row.k0;k<=row.k1+1;k++) {
@@ -89,6 +89,25 @@ export function paintLot(paint,stalls,style=()=>'single') {
   const seen=new Set(),bins=new Map(),key=(x,z)=>`${Math.floor(x/4)},${Math.floor(z/4)}`;
   for (const p of stalls) {const k=key(p.x,p.z);if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(p);}
   for (const p of stalls) {
+    if (p.curvature) {
+      const [a,b,c,d]=p.kitQuad;
+      const stripe=([x,z],[u,v])=>{
+        const k=x.toFixed(3)+','+z.toFixed(3)+'/'+u.toFixed(3)+','+v.toFixed(3);
+        if (seen.has(k)) return;
+        seen.add(k);
+        const l=Math.hypot(u-x,v-z);
+        paint.polygon([x,z],(u-x)/l,(v-z)/l,bar(0,l,-.05,.05),WHITE);
+      };
+      stripe(a,d);stripe(b,c);
+      if (p.paired) stripe(a,b);
+      else if (p.paired==null) {
+        const mate=mateOf(p,(a[0]+b[0])/2,(a[1]+b[1])/2,bins,key);
+        if (mate && (p.x<mate.q.x || p.x===mate.q.x && p.z<mate.q.z)) stripe(a,b);
+      }
+      if (p.kind==='hatch') hatch(paint,p);
+      else if (p.kind==='accessible') access(paint,p);
+      continue;
+    }
     if (p.kind==='parallel') {
       const u=p.pitch/2,d=p.depth/2;
       paint.polygon([p.x,p.z],p.fx,p.fz,bar(-d,-d+.1,-u,u),WHITE);

@@ -5,7 +5,22 @@ const CELL=8;
 /** Corners of a stall, optionally shrunk. The sides follow the painted lines. */
 export function corners(p,shrink=0,ahead=0) {
   const h=p.depth/2-shrink,w=p.pitch/2-shrink;
+  if (p.curvature) {
+    // A bay on a bend is a sector. Offset its two dividers by angle,
+    // so the inner and outer edges have different lengths.
+    const r=1/p.curvature;
+    return [[-h-ahead,-w],[h,-w],[h,w],[-h-ahead,w]].map(([f,u])=>{
+      const a=u/r,d=(r+f)*Math.cos(a)-r,t=(r+f)*Math.sin(a);
+      return [p.x+p.fx*d+p.ux*t,p.z+p.fz*d+p.uz*t];
+    });
+  }
   return [[-h-ahead,-w],[h,-w],[h,w],[-h-ahead,w]].map(([f,u])=>[p.x+p.fx*f+p.ux*u,p.z+p.fz*f+p.uz*u]);
+}
+export function onBend(p,curvature) {
+  p.curvature=curvature;
+  const [a,b,c,d]=corners(p);
+  p.kitQuad=[b,c,d,a];
+  return p;
 }
 /** Do two convex rings overlap? */
 export function collide(a,b) {return !parted(a,b,a) && !parted(a,b,b);}

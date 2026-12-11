@@ -80,7 +80,7 @@ function comb(cols) {
 
 /** A long blank aisle, or a planted median, breaks phase. An empty painted bay
  * belongs to the same run as its occupied neighbours. */
-export function fitRows(cols,frame,{min=3,arc=false,wall=false}={}) {
+export function fitRows(cols,frame,{min=3,arc=false,wall=false,model=null}={}) {
   const out=[];
   function fit(part) {
     if (part.length<16) return;
@@ -89,7 +89,7 @@ export function fitRows(cols,frame,{min=3,arc=false,wall=false}={}) {
     let variation=0;
     for (let i=1;i<part.length;i++) variation+=Math.abs(part[i].car-part[i-1].car);
     if (variation<=1 && !part.some(c=>c.cells.some(p=>p.paint>.2))) return;
-    const fit=comb(part),{pitch,angle,score,phase,shear,sin}=fit;
+    const fit=model ?? comb(part),{pitch,angle,score,phase,shear,sin}=fit;
     const bins=new Map();
     for (const col of part) for (const p of col.cells) {
       const u=(col.t-p.q*shear-phase)/pitch,k=Math.round(u),d=Math.abs(u-k);
@@ -104,7 +104,7 @@ export function fitRows(cols,frame,{min=3,arc=false,wall=false}={}) {
       const b=bins.get(k),n=pitch/STEP*10,t=phase+k*pitch;
       const car=b.car/n,plant=b.plant/n,paint=b.paint/n,aisle=b.aisle/b.n;
       const bad=b.n<n*(wall ? .8 : .47) || plant>.42 || aisle>.52;
-      const seen=car>.155 && b.mid/n>.085 && car>aisle*.67 || paint>.038;
+      const seen=car>.155 && b.mid/n>.085 && car>aisle*.67 || paint>(model ? .018 : .038);
       const {x,z,ux,uz,nx,nz}=frame(t);
       const fx=(nx+shear*ux)*sin,fz=(nz+shear*uz)*sin;
       const stall={x,z,ux,uz,fx,fz,k,pitch,depth:Math.min(6.1,5.4/sin),angled:!!angle,slant:!!angle};
@@ -117,7 +117,7 @@ export function fitRows(cols,frame,{min=3,arc=false,wall=false}={}) {
       if (n>=min) {
         const avg=key=>run.reduce((s,c)=>s+c[key],0)/n;
         const cars=run.filter(c=>c.car>.19).length;
-        const strong=avg('paint')>.032 || cars>=Math.max(2,n*.28) && avg('car')>avg('aisle')+.09;
+        const strong=avg('paint')>(model ? .014 : .032) || cars>=Math.max(2,n*.28) && avg('car')>avg('aisle')+.09;
         if (strong && (arc || score>.031)) out.push({score,angle,stalls:run.map(c=>({...c.stall,support:c.seen}))});
       }
       run=[];
@@ -136,7 +136,7 @@ export function fitRows(cols,frame,{min=3,arc=false,wall=false}={}) {
     plants=c.plant>.53?plants+1:0;
     const support=wall?c.car>.5 && c.aisle<.2:c.car>.12 || c.cells.reduce((a,b)=>a+b.paint,0)>.75;
     if (start>=0 && (plants>=4 || i-last>(wall?9:32))) {fit(cols.slice(start,last+5));start=-1;}
-    if (support && c.plant<.5) {if (start<0) start=Math.max(0,i-4);last=i;}
+    if ((support || model && c.cells.some(p=>p.paint>.16)) && c.plant<.5) {if (start<0) start=Math.max(0,i-4);last=i;}
   }
   if (start>=0) fit(cols.slice(start,last+5));
   return out;

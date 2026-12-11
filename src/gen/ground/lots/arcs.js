@@ -4,9 +4,9 @@
 // (data/tile-source.js loads the blocks under every service drive near its window), reads the same pixels over the same
 // ground and so plans the same rows: a lot that crosses a tile's edge is planned alike on both sides of it, and no tile's
 // own reading of the paving (its outline of the lot, its LiDAR) enters the plan.
-import {fitRows,rowRead} from './row-fit.js';
+import {driveImage,fitRows,rowRead} from './row-fit.js';
 import {DEPTH} from './grid.js';
-import {driveImage} from './row-fit.js';
+import {onBend} from './stalls.js';
 
 const DEG=Math.PI/180,STEP=1.5,REACH=45,NEAR=20,MODULE={A:7.3,D:DEPTH};
 const wrap=a=>{while (a>Math.PI) a-=2*Math.PI;while (a<-Math.PI) a+=2*Math.PI;return a;};
@@ -106,11 +106,20 @@ function family(lead,imagery,open) {
   let mx=0,mz=0;for (let i=0;i<N;i++) {mx+=X[i];mz+=Z[i];}mx/=N;mz/=N;
   let best=null;
   for (let f=0;f<360;f+=8) for (const rho of [60,80,105,135,175,230,300]) {
-    const C=[mx+rho*Math.cos(f*DEG),mz+rho*Math.sin(f*DEG)],sc=byCentre(C);
+    const C=[mx+rho*Math.cos(f*DEG),mz+rho*Math.sin(f*DEG)];
+    // Reject centres that cannot follow the mapped turn before projecting
+    // thousands of image samples. Leave room for the coarse angle step.
+    let lo=Infinity,hi=0;
+    for (const [x,z] of P) {
+      const r=Math.hypot(x-C[0],z-C[1]);
+      lo=Math.min(lo,r);hi=Math.max(hi,r);
+    }
+    if (hi-lo>Math.max(24,.2*lo)) continue;
+    const sc=byCentre(C);
     if (!best || sc>best.sc) best={C,sc};
   }
   // Curved must already beat straight by a margin on the quarter before it is settled on the whole.
-  if (!(best.sc>=straight*1.2)) return null;
+  if (!best || !(best.sc>=straight*1.2)) return null;
   for (const [h,all] of [[16,false],[8,false],[4,false],[2,false],[1,true],[.5,true]]) {
     if (all && !best.all) best={...best,sc:byCentre(best.C,true),all:true};
     let moved=true;
@@ -136,7 +145,10 @@ function family(lead,imagery,open) {
 function moduleFit(dist,V,mean,A,d) {
   const per=A+2*d,nb=Math.round(per*4),na=Math.round(A*4),fold=new Float64Array(nb),wa=-2*d/A,N=V.length;
   let all=0;
-  for (let i=0;i<N;i++) {const v=V[i]-mean;fold[Math.floor(((dist[i]%per+per)%per)*4)%nb]+=v;all+=v;}
+  for (let i=0;i<N;i++) {
+    const v=V[i]-mean,r=dist[i],b=Math.floor((r-per*Math.floor(r/per))*4);
+    fold[b>=nb?0:b]+=v;all+=v;
+  }
   // The aisle's window slides round the folded module: score = all + (wa - 1) * (what the window holds).
   let win=0;for (let b=0;b<na;b++) win+=fold[b];
   let best={sc:-Infinity,ph:0};
@@ -223,7 +235,13 @@ function rowsAbout(C,X,Z,V,along,imagery,base) {
       return {x:C[0]+rx*r-rz*v,z:C[1]+rz*r+rx*v,ux:-rz,uz:rx,nx:rx*head,nz:rz*head};
     };
     const cols=rowRead(frame,ends[0]*r,ends[1]*r,imagery,base);
-    for (const run of fitRows(cols,frame,{arc:true})) if (run.stalls.length>=5 || run.score>.05) rows.push({...run,head,r0:r-2.7,r1:r+2.7});
+    for (const run of fitRows(cols,frame,{arc:true})) if (run.stalls.length>=5 || run.score>.05) {
+      if (!run.angle) for (const p of run.stalls) {
+        const u=wrap(Math.atan2(p.z-C[1],p.x-C[0])-angle);
+        if (u>limits[0] && u<limits[1]) onBend(p,head/r);
+      }
+      rows.push({...run,head,r0:r-2.7,r1:r+2.7});
+    }
   }
   return rows;
 }
