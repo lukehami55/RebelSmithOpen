@@ -78,3 +78,13 @@ test('the oblique approach limits the kerb even within the main road’s measure
   assert.ok(!insideShape(24,4,i));
   assert.ok(areaOf(intersect(polygonRegion(islands),lanes))<.01);
 });
+
+test('an oblique concrete face cuts back the square corner inside both measured spans',()=>{
+  const {islands,lanes}=corner((x,z)=>x>=3 && z>=3 && x<=19 && z<=19 && x+z<=24,
+    36,[[3,3],[3,24],[24,3]]);
+  assert.equal(islands.length,1);
+  const [body]=islands;
+  assert.ok(insideShape(16,5,body) && insideShape(5,16,body));
+  assert.ok(!insideShape(14,14,body));
+  assert.ok(areaOf(intersect(polygonRegion(islands),lanes))<.01);
+});

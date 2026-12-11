@@ -1,7 +1,7 @@
 import {project} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {intersect,offset,polygonRegion,rectRegion,subtract} from '../ground/clip.js';
-import {areaOf,boundsOf,centroid,insideShape,makeFrame,shapes} from '../recreation/geometry.js';
+import {areaOf,boundsOf,centroid,convexHull,insideShape,makeFrame,shapes} from '../recreation/geometry.js';
 import {lightness} from '../recreation/palette.js';
 import {protectedLanes} from './lane-space.js';
 
@@ -63,6 +63,17 @@ function fitConcrete(tile,pocket,bounds,q,across) {
     const outer=frame.rect(u[trim]-margin,v[trim]-margin,u.at(-1-trim)+margin,v.at(-1-trim)+margin);
     room=intersect(room,polygonRegion([{outer}]));
   }
+  // The two spans alone leave square shoulders where a diagonal slip
+  // peels away. Keep the measured oblique faces too, bridging shadows
+  // across the refuge but never extending through the lane envelope.
+  // A stripe beside a large refuge can reach the ends of both spans.
+  // Where enough of the slab survives a metre inset, use its interior
+  // to find the faces, then restore that metre up to the measured limits.
+  const core=across?pale.filter(([x,z])=>[[1,0],[-1,0],[0,1],[0,-1]].every(([a,b])=>
+    tile.imagery.color(x+a,z+b,c) && lightness(c)>threshold)):[];
+  const inset=core.length>=60 && core.length>=pale.length*.4;
+  const hull=polygonRegion([{outer:convexHull(inset?core:pale)}]);
+  room=intersect(room,offset(hull,inset?1.05:.4));
   const bodies=shapes(intersect(room,offset(offset(room,-1.2),1.2)));
   if (bodies.length!==1) return;
   const area=areaOf(bodies[0]);
