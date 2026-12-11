@@ -2,8 +2,38 @@
 // Read sections along the actual kerb. A trail may be split at the crossing,
 // end there, or run under the flare where the planned road widened.
 import {polygonRegion} from '../ground/clip.js';
+import {project} from '../../core/line.js';
 
 const RUN=8,DEPTH=3.2;
+const trail=w=>!w.crossing && w.kind==='path' && w.half>=.9 && w.half<=2 &&
+  !/gravel|dirt|unpaved|ground|wood|boards|metal_grid|composite|sand|grass|earth|mud/.test(w.path?.surface);
+
+// Where a trail runs across a side street, the two ramps share a single
+// corner. Take its back edge from the trail and run the other edges under
+// the streets so the actual kerb radius trims the concrete.
+export function cornerLanding(a,b,walks,outline,width) {
+  if (a.line.edge?.link || b.line.edge?.link || Math.abs(a.ux*b.ux+a.uz*b.uz)>.35) return null;
+  for (const w of walks) {
+    if (!trail(w)) continue;
+    const q=project(w.points,b.x,b.z);
+    if (!q || q.distance>5 || Math.abs(q.dx*b.ux+q.dz*b.uz)>.3) continue;
+    const sign=Math.sign(q.dx*a.ux+q.dz*a.uz),tx=q.dx*sign,tz=q.dz*sign;
+    const side=Math.sign(tz*b.ux-tx*b.uz),nx=tz*side,nz=-tx*side;
+    const depth=(q.x-b.x)*nx+(q.z-b.z)*nz;
+    const run=(b.x-a.x)*tx+(b.z-a.z)*tz;
+    if (depth<-.3 || run<1 || run>RUN) continue;
+    const at=(s,d)=>[b.x+tx*s+nx*d,b.z+tz*s+nz*d];
+    const back=Math.max(DEPTH,depth+w.half+.1);
+    const kerb=outline.enter(at(0,back-.2),at(-run-2,back-.2));
+    if (!kerb || Math.hypot(kerb.x-a.x,kerb.z-a.z)>width || kerb.tz*tx-kerb.tx*tz<.7) continue;
+    const start=(kerb.x-b.x)*tx+(kerb.z-b.z)*tz-.6,end=2*width;
+    const far=project(w.points,...at(end,depth));
+    if (!far || far.distance>.5 || outline.enter(at(0,.05),at(0,back)) ||
+        outline.enter(at(0,back-.2),at(end,back-.2))) continue;
+    return polygonRegion([{outer:[at(start,-.6),at(end,-.6),at(end,back),at(start,back)]}]);
+  }
+  return null;
+}
 
 export function turnLanding(l,walks,outline,width) {
   const {x,z,ux,uz}=l;
@@ -14,8 +44,7 @@ export function turnLanding(l,walks,outline,width) {
   const at=(s,d)=>[x+s*tx+d*tz,z+s*tz-d*tx];
   const segments=[];
   for (const w of walks) {
-    if (w.crossing || w.kind!=='path' || w.half<.9 || w.half>2 ||
-        /gravel|dirt|unpaved|ground|wood|boards|metal_grid|composite|sand|grass|earth|mud/.test(w.path?.surface)) continue;
+    if (!trail(w)) continue;
     for (let i=1;i<w.points.length;i++) {
       const [ax,az]=w.points[i-1],[bx,bz]=w.points[i];
       const dx=bx-ax,dz=bz-az,span=dx*tx+dz*tz,start=(ax-x)*tx+(az-z)*tz;
@@ -74,11 +103,15 @@ export function turnLanding(l,walks,outline,width) {
     }
   }
   const front=[],back=[];
+  // Decide for the whole slab. A verge pinching down to a metre at the
+  // joint leaves grass wedges if each section is tapered independently.
+  const gaps=rows.map(r=>r.d-r.half);
+  const attached=Math.min(...gaps)<=1.05 && Math.max(...gaps)<=2.1;
   for (const {s,k,d,half} of rows) {
     // Ease the last few metres back to the trail's own width at the joint.
     const taper=Math.max(0,(Math.abs(s)-4)/(RUN-4));
     const verge=d-half-.45*(1-taper);
-    front.push(at(s,k+(verge>0?verge:-.25)));
+    front.push(at(s,k+(attached || verge<=0?-.25:verge)));
     back.push(at(s,k+Math.max(DEPTH-.8*taper,d+half)));
   }
   const h=width/2,reach=Math.max(1.5,middle.d);

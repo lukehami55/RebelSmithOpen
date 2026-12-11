@@ -5,7 +5,7 @@
 import {pointAt,project} from '../../core/line.js';
 import {extent,inside} from '../../data/geography.js';
 import {Outline} from '../ground/drives/apron.js';
-import {turnLanding} from './turn-landing.js';
+import {cornerLanding,turnLanding} from './turn-landing.js';
 import * as clip from '../ground/clip.js';
 
 const WIDTH=3.05,PAD=1.5,PAIR=26,REACH=14,BEYOND=9;
@@ -109,7 +109,8 @@ export function planLandings(lines,pavement,islands,walks) {
       landings.push({x,z,ux,uz,line:c});
     }
   }
-  const pads=[],links=[],paired=new Set();
+  const pads=[],links=[],paired=new Set(),corners=new Set();
+  const onIsland=l=>islands.some(i=>inside(l.x+l.ux*.4,l.z+l.uz*.4,i.outer));
   // Pairs: landings of two crossings facing one another (a refuge between two crosswalks, a corner between two) with no pavement between.
   for (let i=0;i<landings.length;i++) for (let j=i+1;j<landings.length;j++) {
     const a=landings[i],b=landings[j];
@@ -120,12 +121,18 @@ export function planLandings(lines,pavement,islands,walks) {
     if (dx*a.ux+dz*a.uz<.1 || dx*b.ux+dz*b.uz>-.1) continue;
     const A=[a.x+a.ux*.6,a.z+a.uz*.6],B=[b.x+b.ux*.6,b.z+b.uz*.6];
     if (outline.enter(A,B) || outline.enter(B,A)) continue;
-    links.push(clip.corridor([A,B],WIDTH/2-.25,{cap:'round'}));
+    const corner=d<10 && !onIsland(a) && !onIsland(b) &&
+      (cornerLanding(a,b,walks,outline,WIDTH) || cornerLanding(b,a,walks,outline,WIDTH));
+    if (corner) {
+      pads.push(corner);
+      corners.add(a);corners.add(b);
+    } else links.push(clip.corridor([A,B],WIDTH/2-.25,{cap:'round'}));
     paired.add(a);paired.add(b);
   }
   // Connect to the nearest reachable walk. A nearer line across a slip lane cannot receive this landing.
   for (const l of landings) {
-    const slip=l.line.edge?.link && !islands.some(i=>inside(l.x+l.ux*.4,l.z+l.uz*.4,i.outer));
+    if (corners.has(l)) continue;
+    const slip=l.line.edge?.link && !onIsland(l);
     const turn=slip && turnLanding(l,walks,outline,WIDTH);
     if (turn) {pads.push(turn);continue;}
     const E=[l.x+l.ux*PAD,l.z+l.uz*PAD];
