@@ -3,6 +3,7 @@
 // end there, or run under the flare where the planned road widened.
 import {polygonRegion} from '../ground/clip.js';
 import {project} from '../../core/line.js';
+import {fitTurnWalk} from './turn-walk.js';
 
 const RUN=8,DEPTH=3.2;
 const trail=w=>!w.crossing && w.kind==='path' && w.half>=.9 && w.half<=2 &&
@@ -35,12 +36,16 @@ export function cornerLanding(a,b,walks,outline,width) {
   return null;
 }
 
-export function turnLanding(l,walks,outline,width) {
+export function turnLanding(l,walks,outline,width,im) {
   const {x,z,ux,uz}=l;
   const hit=outline.enter([x+ux,z+uz],[x-ux,z-uz]);
   if (!hit || Math.hypot(hit.x-x,hit.z-z)>.1) return null;
   const [tx,tz]=outline.along(x,z,hit.tx,hit.tz);
   if (ux*tz-uz*tx<.8) return null;
+  if (im?.ndvi && im.color) {
+    const landing=fitTurnWalk(l,walks.filter(trail),outline,im);
+    if (landing) return landing;
+  }
   const at=(s,d)=>[x+s*tx+d*tz,z+s*tz-d*tx];
   const segments=[];
   for (const w of walks) {
