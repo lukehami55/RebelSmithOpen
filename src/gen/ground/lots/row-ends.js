@@ -29,12 +29,15 @@ function endsOf(rows) {
     for (const dir of [-1,1]) {
       if (dir===1?row.open1:row.open0) continue;
       const k=dir===1?row.k1+1:row.k0,key=row.module+'|'+dir;
+      // Indices belong to this bank's fitted spacing. Multiplying them by
+      // the lot-wide pitch can put the end hundreds of metres away.
+      const {phase,pitch}=g.halves[row.half].read ?? g,edge=phase+k*pitch;
       const last=bands.get(key);
-      if (last && (k-last.k)*dir<=0) continue;
+      if (last && (edge-last.edge)*dir<=0) continue;
       const halves=g.halves.filter(h=>h.module===row.module);
       if (halves.length!==2) continue;
       const lo=Math.min(...halves.map(h=>h.v0)),hi=Math.max(...halves.map(h=>h.v1));
-      bands.set(key,{grid:g,dir,k,lo,hi,edge:g.phase+k*g.pitch,lot:row.lot});
+      bands.set(key,{grid:g,dir,pitch,lo,hi,edge,lot:row.lot});
     }
   }
   for (const bands of grids.values()) ends.push(...bands.values());
@@ -50,7 +53,7 @@ function flushHead(e,photo,hatches) {
     Math.abs(-h.x*s+h.z*c-v)<48);
   if (around.length<2 || around.some(h=>Math.abs(-h.x*s+h.z*c-v)<5)) return;
   // A provisional row may already occupy the first pitch of the painted box.
-  for (const start of [edge,edge-dir*e.grid.pitch]) {
+  for (const start of [edge,edge-dir*e.pitch]) {
     const read=(t,d)=>photo(...at(start+dir*d,v+t))?.L ?? NaN;
     const q=shortHatch(read);
     if (q) return {...rectangle(...at(start+dir*q.length/2,v),c,s,q.length,hi-lo-.3),lot,lean:q.lean*dir};
@@ -91,7 +94,7 @@ function shortHatch(read) {
 // Test a row of tree tops against catalogue beds. The planted strip must continue BETWEEN the
 // trees and stop on the aisle side. This rejects the much commoner case of a crown over asphalt.
 function bed(e,mate,tops,photo,open,companion=false) {
-  const {grid:{c,s,pitch},lo,dir,edge,lot}=e,hi=mate?.hi ?? e.hi;
+  const {grid:{c,s},pitch,lo,dir,edge,lot}=e,hi=mate?.hi ?? e.hi;
   const trees=[];
   for (const t of tops) {
     const v=-t.x*s+t.z*c,u=t.x*c+t.z*s;

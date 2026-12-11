@@ -1,5 +1,5 @@
 import * as clip from '../clip.js';
-import {corners} from './stalls.js';
+import {collide,corners} from './stalls.js';
 
 // A fitted row can extend under the tree shadows that stopped the earlier
 // pavement flood. Its stall mouths already connect to hard ground. Carry the
@@ -7,6 +7,17 @@ import {corners} from './stalls.js';
 // Only claim free ground. A building, path, planted island or mapped surface
 // keeps its own footprint. Never bridge a gap between separate runs.
 export function backFittedRows(regions,parking) {
+  const hard=regions.hardGround;
+  if (hard?.asphalt?.length && parking.plan.borders?.length) {
+    const borders=parking.plan.borders.filter(b=>!parking.stalls.some(p=>collide(b.outer,corners(p))));
+    const strip=clip.intersect(hard.asphalt,clip.polygonRegion(borders));
+    if (strip.length) {
+      hard.asphalt=clip.subtract(hard.asphalt,strip);
+      hard.all=regions.hard=clip.subtract(regions.hard,strip);
+      regions.pavement=clip.subtract(regions.pavement,strip);
+      regions.ground=clip.union(regions.ground,strip);
+    }
+  }
   const rings=[];
   for (const row of parking.plan.rows ?? []) {
     if (row.grid || !row.aisle || row.stalls.length<3) continue;

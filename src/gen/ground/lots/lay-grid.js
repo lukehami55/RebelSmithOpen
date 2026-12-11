@@ -29,7 +29,7 @@ export function layGrid(grid,lot,local) {
   const islandsAt=new Set();
   grid.halves.forEach((h,hi)=>{
     const grid=h.read?{...lotGrid,...h.read}:lotGrid,{pitch,phase}=grid;
-    const k0=Math.floor((u0-phase)/pitch)-2,k1=Math.ceil((u1-phase)/pitch)+2;
+    const k0=grid.pocket?0:Math.floor((u0-phase)/pitch)-2,k1=grid.pocket?grid.pocket-1:Math.ceil((u1-phase)/pitch)+2;
     const cells=[];
     for (let k=k0;k<=k1;k++) cells.push(judge(grid,h,k,local,known));
     // A painted no-parking end (hatchedEnd): the box the photograph shows hatched across a row's head is no stall and no
@@ -343,7 +343,12 @@ function judge(grid,h,k,local,known) {
   }
   // Unpaved anywhere much is no stall; green is planting only over half of it: a crown overhanging a stall leaves it a stall.
   if (shut>(inside?1:0)) return {state:'blocked'};
-  if (green>=6) return {state:'green'};
+  // In a mapped pocket the kerb, rather than an overhanging crown, fixes
+  // the bank's depth. Still require a visible, paved mouth to the stall.
+  if (green>=6 && !(grid.pocket && [-.32,0,.32].filter(r=>{
+    const q=at(-depth*.42,r);
+    return local.open(...q) && !local.green(...q) && !local.planter?.(...q);
+  }).length>=2)) return {state:'green'};
   // Stand clear of walls by a walker's width, and of lanes and streets.
   for (const [f,r] of [[depth*.5+.7,0],[depth*.5+.7,-.5],[depth*.5+.7,.5],[0,-.5-.9/pitch],[0,.5+.9/pitch]]) if (local.building(...at(f,r))) return {state:'blocked'};
   // No lane, street or walk runs through the stall: its middle, its ends and its sides.
