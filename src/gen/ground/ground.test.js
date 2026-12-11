@@ -5,7 +5,7 @@ import {buildNetwork} from '../roads/network.js';
 import {planControls} from '../roads/control.js';
 import {buildLanes} from '../roads/lanes.js';
 import {latticeSampler,TILE,HALO,DEM_STEP} from '../../data/tile-source.js';
-import {areaOf,polygonRegion,intersect,subtract} from './clip.js';
+import {areaOf,polygonRegion,intersect,subtract,trimFolds,toRing} from './clip.js';
 
 const road=(id,points,extra={})=>({id,points,cls:'residential',service:'',link:false,oneway:0,bridge:false,level:0,surface:'',name:'',
   box:[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))],...extra});
@@ -30,6 +30,13 @@ test('regions partition the tile exactly once',()=>{
   const r=t.regions,rect=polygonRegion([{outer:[[0,0],[256,0],[256,256],[0,256]]}]);
   const parts=[r.street,r.road,r.lots,[...r.drives.asphalt,...r.drives.concrete],r.walk,r.trail,r.water,r.flat,r.ground].map(p=>areaOf(intersect(p,rect)));
   assert.ok(Math.abs(parts.reduce((a,b)=>a+b,0)-256*256)<1,`covered ${parts.reduce((a,b)=>a+b,0)}`);
+});
+
+test('a hairline fold attached to an island cannot pull a curb into the turn lane',()=>{
+  const ring=toRing([[0,0],[5,0],[5,2],[11,2.001],[5,2.003],[5,5],[0,5]]);
+  const [rim]=trimFolds([ring]);
+  assert.equal(Math.max(...rim.map(p=>p.X)),5000);
+  assert.equal(Math.abs(areaOf([rim])),25);
 });
 
 test('a shallow bend keeps its pavement edge all the way through the curb sweep',()=>{

@@ -161,7 +161,7 @@ function arcAt(j,k) {
 }
 
 /** Drops points that stand closer than `distance` to others or to the line through their neighbours. */
-export function cleanPath(path,distance) {
+export function cleanPath(path,distance,foldsOnly=false) {
   let cnt=path.length;
   if (!cnt) return [];
   const next=new Int32Array(cnt),prev=new Int32Array(cnt),done=new Uint8Array(cnt),d2=distance*distance;
@@ -173,7 +173,7 @@ export function cleanPath(path,distance) {
     const p=path[prev[i]],o=path[i],q=path[next[i]];
     if (close(o,p)) {i=exclude(i);cnt--;}
     else if (close(p,q)) {exclude(next[i]);i=exclude(i);cnt-=2;}
-    else if (nearLine(p,o,q,d2)) {i=exclude(i);cnt--;}
+    else if ((!foldsOnly || (o.X-p.X)*(q.X-o.X)+(o.Y-p.Y)*(q.Y-o.Y)<0) && nearLine(p,o,q,d2)) {i=exclude(i);cnt--;}
     else {done[i]=1;i=next[i];}
   }
   if (cnt<3) cnt=0;
