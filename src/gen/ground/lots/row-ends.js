@@ -21,7 +21,8 @@ function endsOf(rows) {
   const grids=new Map(),ends=[];
   for (const row of rows) {
     const g=row.grid;
-    if (g.alpha<Math.PI/2-.01 || g.halves.length<2 || row.stalls.length<4) continue;
+    // A perimeter or curved row has no facing half on a rectangular grid.
+    if (!g || g.alpha<Math.PI/2-.01 || g.halves.length<2 || row.stalls.length<4) continue;
     if (!grids.has(g)) grids.set(g,new Map());
     const bands=grids.get(g);
     for (const dir of [-1,1]) {
@@ -274,7 +275,9 @@ export function lotInterfaces(tile,plan,{open,photo,tops}) {
       const dx=p.x-lane.x,dz=p.z-lane.z;
       if (Math.abs(dx*lane.fx+dz*lane.fz)>=lane.long/2 ||
         Math.abs(dz*lane.fx-dx*lane.fz)>=lane.wide/2) continue;
-      const g=p.row.grid,u=p.x*g.c+p.z*g.s;
+      const g=p.row?.grid;
+      if (!g) continue;
+      const u=p.x*g.c+p.z*g.s;
       if (!stripedRun(g,g.halves[p.row.half],u-1.5*g.pitch,u+1.5*g.pitch,tile.imagery)) removed.add(p);
     }
     cuts.push(lane);
