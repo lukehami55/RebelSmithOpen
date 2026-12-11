@@ -4,8 +4,8 @@ import {median} from '../recreation/evidence.js';
 // A single survey across both carriageways can still run over a raised refuge.
 // Look for repeated bright bars in the gap itself, as well as on both sides.
 // Sample along traffic so that a slightly offset stripe still contributes.
-export function dividedBars(imagery,at,lo,hi) {
-  if (!imagery) return null;
+function barPeaks(imagery,at,lo,hi) {
+  if (!imagery) return [];
   const tone=(f,r)=>{
     const c=imagery.color(...at(f,r));
     return c?lightness(c):NaN;
@@ -17,15 +17,40 @@ export function dividedBars(imagery,at,lo,hi) {
     const base=(tone(-3,r)+tone(3,r))/2;
     rows.push({r,mid,base,t});
   }
-  const bars=rows.filter(({mid,base},i)=>mid>base+13 && mid>rows[i-1]?.mid && mid>=rows[i+1]?.mid &&
+  return rows.filter(({mid,base},i)=>mid>base+13 && mid>rows[i-1]?.mid && mid>=rows[i+1]?.mid &&
     mid>Math.min(rows[i-4]?.mid,rows[i+4]?.mid)+10);
-  const gaps=bars.slice(1).map((q,i)=>q.r-bars[i].r).filter(d=>d>=1 && d<=2.35);
-  if (gaps.length<4) return null;
-  const pitch=median(gaps);
+}
+
+function barWidth(bars) {
   // Width at half contrast. The samples measure the bar along traffic, in
   // the same frame the paint uses, even when the crossing leans.
   const width=median(bars.map(({t,base})=>.6*t.filter(v=>v>(base+Math.max(...t))/2).length));
-  return {pitch,width:Math.max(1.8,Math.min(2.75,width)),bars:bars.map(q=>q.r)};
+  return Math.max(1.8,Math.min(2.75,width));
+}
+
+export function dividedBars(imagery,at,lo,hi) {
+  const bars=barPeaks(imagery,at,lo,hi);
+  const gaps=bars.slice(1).map((q,i)=>q.r-bars[i].r).filter(d=>d>=1 && d<=2.35);
+  if (gaps.length<4) return null;
+  return {pitch:median(gaps),width:barWidth(bars),bars:bars.map(q=>q.r)};
+}
+
+// Across an already open mouth, bright concrete at the ends can mimic a
+// stripe. Require contrast along traffic too and count split peaks once.
+export function openBars(imagery,at,lo,hi) {
+  const bars=[];
+  for (const q of barPeaks(imagery,at,lo,hi)) {
+    if (q.mid<(q.t[0]+q.t[4])/2+8) continue;
+    const last=bars.at(-1);
+    if (!last || q.r-last.r>=.8) bars.push(q);
+    else if (q.mid>last.mid) bars[bars.length-1]=q;
+  }
+  if (bars.length<5 || bars[1].r>=0 || bars.at(-2).r<=0) return null;
+  // One wider centre gap should not stretch the whole run. Reject missing
+  // stripes and irregular patterns rather than filling long gaps.
+  const gaps=bars.slice(1).map((q,i)=>q.r-bars[i].r),pitch=median(gaps);
+  if (pitch<1 || pitch>2.35 || gaps.some(g=>Math.abs(g-pitch)>.45*pitch)) return null;
+  return {pitch,width:barWidth(bars)};
 }
 
 // Sample only a mapped or planned crossing. Read the contrast of the paint against the same arm.

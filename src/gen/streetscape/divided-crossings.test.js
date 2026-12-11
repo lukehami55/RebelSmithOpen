@@ -34,6 +34,38 @@ function scene({tip=12,fill='concrete',blank=false,tags={}}={}) {
 }
 const plan=({lines,median,streets,imagery})=>dividedCrossings(lines,median,streets,imagery);
 
+test('an open pair reads one repeat between islands without moving its ramps or exceeding stop clearance',()=>{
+  const lines=[false,true].map(out=>{
+    const z=out?4:-4,edge={oneway:true,half:3,lanes:[1,0],length:40,points:[[40,z],[0,z]]};
+    return {x:10,z,dx:1,dz:0,k:0,left:3,right:3,edge,arm:{edge,out}};
+  });
+  const pavement=rectRegion([0,-6,40,6]);
+  const survey=(centers,offset=0)=>({color(x,z) {
+    const d=Math.min(...centers.map(r=>Math.abs(z-r)));
+    const v=Math.abs(z)>5.7?235:Math.abs(x-10-offset)<1.1?125+90*Math.max(0,1-d/.55):125;
+    return [v,v,v];
+  }});
+  const centers=[-4.8,-3,-1.2,1.2,3,4.8,5.2],paint=survey(centers);
+  const read=imagery=>planLandings(lines,pavement,[],[],imagery).landings;
+  const [a,b]=read(paint);
+  assert.equal(a.line,b.line);
+  assert.deepEqual([a.z,b.z],[-6,6]);
+  assert.ok(Math.abs(a.line.pitch-1.8)<.01 && Math.abs(a.line.width-1.8)<.01);
+  const bars=[];
+  crosswalk({polygon:(_p,_dx,_dz,q)=>bars.push(q)},a.line,0,a.line,a.line);
+  assert.equal(bars.length,6);
+  for (const imagery of [null,survey([]),survey([-4.8,-3,1.2,3,4.8])]) {
+    const [{line}]=read(imagery);
+    assert.equal(line.pitch,undefined);
+    assert.equal(line.width,2.75);
+  }
+  const wider=survey(centers,.2);
+  assert.ok(Math.abs(read(wider)[0].line.width-2.4)<.01);
+  lines[0].arm.bar=12.3;
+  const [{line}]=read(wider);
+  assert.ok(Math.abs(line.width-2.16)<.01);
+});
+
 test('an angled crossing uses one run of bars over a short divider tip, in either arm order',()=>{
   const s=scene(),{crossings,pavement}=plan(s);
   assert.equal(crossings.length,1);
