@@ -1,10 +1,13 @@
 // Where a two-way street parts into the two carriageways of a divided stretch (or they meet again), maps draw the carriageways' lines in a
 // V from the one node. On the ground the kerbs run straight on and the median opens from a nose between the carriageways: each stands at its
 // full distance from the other right from the parting, the two-way stretch tapers its width into theirs, and the yellow lines part over a
-// taper from the double centre line. Read from the node and the three pieces at it only, so every tile does the same.
-import {lengthOf,pointAt,project} from '../../core/line.js';
+// taper from the double centre line. Short connectors also read the adjoining surveyed pocket and the ends of the V.
+import {dist,lengthOf,pointAt,project,slice} from '../../core/line.js';
 import {paintedOn} from '../streetscape/medians.js';
 import {partingAt} from './network.js';
+import {asPlanned} from '../streets2/section.js';
+import {laneOffsets} from './offsets.js';
+import {span} from './curves.js';
 
 const minor=e=>e.cls==='service' || e.cls==='unknown' || e.cls==='track';
 const dirAt=(edge,out)=>{const p=pointAt(edge.points,out?Math.min(20,edge.length*.5):Math.max(0,edge.length-Math.min(20,edge.length*.5))),q=out?edge.points[0]:edge.points.at(-1),l=Math.hypot(p.x-q[0],p.z-q[1]) || 1;return [(p.x-q[0])/l,(p.z-q[1])/l];};
@@ -30,10 +33,66 @@ function farGap(e,eOut,t) {
   return got.length>=2?got.sort((a,b)=>a-b)[got.length>>1]:null;
 }
 
+// A short two-way connector between a collapsed V and a surveyed left
+// pocket has no room to shift the opposing lanes across and back. Project
+// the two through blocks back to the V, keeping the pocket's entry as a
+// painted band until the first station with a surveyed turn lane.
+function splitBay(node,W,twins) {
+  if (!node.fullParting) return;
+  const w=W.edge,n=w.lanes[0],far=W.out?w.b:w.a;
+  if (w.length>24 || w.turns || !asPlanned(w) || n!==w.lanes[1] ||
+      twins.some(t=>t.edge.lanes[0]!==n || t.edge.turns || t.edge.taperB && !t.out)) return;
+  const other=far.edges.filter(q=>q.edge!==w && !minor(q.edge));
+  if (other.length!==1) return;
+  const {edge:e,out}=other[0],dir=out?1:-1,key=out?'forward':'backward',turn=e.turns?.[key]?.[0];
+  if (e.oneway || e.name!==w.name || e.cls!==w.cls || e.length<32 || !e.sideFit || !asPlanned(e) ||
+      !turn?.length || !turn.every(v=>/left|reverse/.test(v)) || e.lanes[out?0:1]!==n+1 || e.lanes[out?1:0]!==n ||
+      [w,e,...twins.map(t=>t.edge)].some(q=>q.bridge || q.link || q.facts?.placement || q.facts?.width ||
+        q.facts?.hpms?.median>=3 || q.laneSpec?.some(l=>!['lane','shoulder'].includes(l.kind)))) return;
+  const same=out===W.out,sign=same?1:-1,wide=out?e.points:e.points.toReversed();
+  const {dx,dz}=pointAt(wide,0),[x,z]=wide[0],base=[x-w.length*dx,z-w.length*dz];
+  const [ux,uz]=dirAt(w,W.out);
+  if (ux*dx+uz*dz<.99) return;
+  const lanes=laneOffsets(e),changes=[];
+  for (const T of twins) {
+    const first=T.edge,at=T.out?first.b:first.a,chain=[T];
+    // An access can split the V itself. Only follow the same survey
+    // through a minor access, and keep the far junction and tangent fixed.
+    if (first.length<40 && first.osm) {
+      const next=at.edges.filter(q=>q.edge!==first && !minor(q.edge));
+      const c=next[0]?.edge;
+      if (next.length===1 && next[0].out===T.out && c.osm===first.osm && c.oneway && !c.turns && !c.bridge && !c.link &&
+          c.lanes[0]===n && c.length+first.length<100) chain.push(next[0]);
+    }
+    const side=T.out?-1:1,list=lanes[T.out===out?'backward':'forward'],own=laneOffsets(first);
+    const offset=side*(list.at(-1)+list.at(-n)-own.forward.at(-1)-own.forward[0])/2;
+    const start=[base[0]-dz*offset,base[1]+dx*offset];
+    const last=chain.at(-1).edge,line=T.out?last.points:last.points.toReversed(),end=line.at(-1);
+    const p=pointAt(line,last.length),L=dist(start,end);
+    if (L<35 || L>120 || -dx*p.dx-dz*p.dz<.98 || Math.abs((end[0]-start[0])*dz-(end[1]-start[1])*dx)>L*.11) return;
+    const path=[start,...span(start,[-dx,-dz],0,L,end,[p.dx,p.dz],0,L)];
+    if (chain.length===1) changes.push([T,path]);
+    else {
+      const total=lengthOf(path),cut=total*first.length/(first.length+last.length);
+      changes.push([T,slice(path,0,cut)],[chain[1],slice(path,cut,total)]);
+    }
+  }
+  const spec=(same?e.laneSpec:e.laneSpec.toReversed()).map(l=>same?{...l}:{...l,from:-l.to,to:-l.from,dir:-l.dir});
+  const bay=spec.filter(l=>l.kind==='lane' && l.dir===sign*dir)[W.out?0:n];
+  Object.assign(bay,{kind:'median',bay:bay.dir,dir:0});
+  spec.half=e.half;
+  w.half=e.half;w.laneSpec=spec;w.shift=sign*e.shift;
+  w.splitBay={centre:W.out?bay.from:-bay.to};
+  changes.push([W,[base,wide[0]]]);
+  return changes;
+}
+
 /** Straightens the V at every split: each carriageway's line moves away from its twin by half of what the pair lacks of its far distance. */
 export function alignSplits(network) {
   const moves=[];
   for (const {node,way,twins:[A,B]} of splitsOf(network.nodes)) {
+    const bay=splitBay(node,way,[A,B]);
+    if (bay) {moves.push(...bay);node.split=true;continue;}
     const measured=Math.min(farGap(A.edge,A.out,B.edge) ?? Infinity,farGap(B.edge,B.out,A.edge) ?? Infinity);
     const G=node.fullParting?Math.max(A.edge.half+B.edge.half,Number.isFinite(measured)?measured:0):measured;
     if (!Number.isFinite(G) || G<2 || G>40) continue;
@@ -86,11 +145,27 @@ export function splitTapers(nodes,taperLength,sidesAt) {
   for (const {node,way:W,twins} of splitsOf(nodes)) {
     if (!node.split) continue;
     const w=W.edge,at=pointAt(w.points,W.out?0:w.length),rim=[];
+    const axis=(w.splitBay?.centre ?? 0)*(W.out?1:-1);
+    const centre=w.splitBay?{x:at.x-at.dz*axis,z:at.z+at.dx*axis}:node;
     for (const T of twins) {
       const e=T.edge,p=pointAt(e.points,T.out?0:e.length),[,R]=sidesAt(e,T.out?0:e.length),x=p.x-p.dz*R,z=p.z+p.dx*R;
       rim.push((x-at.x)*-at.dz+(z-at.z)*at.dx);
       // The node against this carriageway's own line, in its frame.
-      (e.parting??={})[T.out?'a':'b']=(node.x-p.x)*-p.dz+(node.z-p.z)*p.dx;
+      const offset=(centre.x-p.x)*-p.dz+(centre.z-p.z)*p.dx;
+      (e.parting??={})[T.out?'a':'b']=offset;
+      if (w.splitBay && !T.out) {
+        const reach=Math.min(e.length*.8,10*laneOffsets(e).width);
+        e.taperB={reach,lo:offset,hi:R,entry:true};
+        w.splitBay.lead=reach;
+      } else if (w.splitBay && T.out) {
+        // Carry the shoulder out onto the departing branch. Narrowing
+        // the connector instead leaves the wider base ribbon exposed.
+        const extra=w.half-Math.abs(rim.at(-1));
+        if (extra>.1) {
+          e.taperA={reach:Math.min(e.length*.8,taperLength(extra,e.speed)),lo:-e.half,hi:R+extra};
+          rim[rim.length-1]=Math.sign(rim.at(-1))*w.half;
+        }
+      }
     }
     const lo=Math.min(...rim),hi=Math.max(...rim),change=Math.max(Math.abs(lo+w.half),Math.abs(hi-w.half));
     if (change<.1 || w.bridge) continue;
@@ -145,6 +220,10 @@ export function pairCarriageways(network,tile) {
         if (!best || q.distance<best.q.distance) best={t,q};
       }
       if (!best) return [x,z];
+      // A flush turn pocket may share its yellow line with the opposite
+      // carriageway. Remember the actual partner for the entry diagonal.
+      if (!i && e.turns?.forward?.[0]?.includes('left') && e.name && best.t.name===e.name &&
+          best.q.distance<e.half+best.t.half+6) e.pocketTwin=best.t;
       const M=best.t.facts?.hpms?.median===2 && best.t.facts.hpms.medianWidth>=.6?Math.min(6,best.t.facts.hpms.medianWidth):FLUSH;
       const excess=best.q.distance-(e.half+best.t.half+M);
       if (excess<=.05 || raised(e,best.t)) return [x,z];

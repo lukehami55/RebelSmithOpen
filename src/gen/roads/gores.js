@@ -146,6 +146,19 @@ export function planTapers(nodes) {
     const reach=Math.min(edge.length*.8,edge.freeway?30+change*30:same?Math.max(12,L/3):L);
     // In the edge's own direction: seen from its far end the sides change places.
     edge[thin.out?'taperA':'taperB']=thin.out?{reach,lo:lo0,hi:hi0}:{reach,lo:-hi0,hi:-lo0};
+    // A median pocket may gain a lane while losing shoulder at the kerb.
+    // The base ribbon cannot shrink. Carry the surplus shoulder onto the
+    // wider section instead, without moving the outside lane or its line.
+    const next=wide.edge,t=edge.taperB;
+    if (!thin.out && edge.oneway && edge.curbed && !edge.freeway && !next.bridge && t.hi<edge.half-.1 &&
+        next.lanes[0]===edge.lanes[0]+1 && next.turns?.forward?.[0]?.includes('left')) {
+      const extra=edge.half-t.hi;
+      const outer=e=>laneOffsets(e).forward.at(-1)+(e.shift ?? 0);
+      if (extra<2 && Math.abs(outer(edge)-outer(next))<.1) {
+        t.hi=edge.half;
+        next.taperA={reach:Math.min(next.length*.8,Math.max(12,L/3)),lo:-next.half,hi:next.half+extra,shoulder:true};
+      }
+    }
   }
   // Where a two-way street parts into two carriageways it tapers into their outer kerbs (splits.js).
   splitTapers(nodes,taperLength,sidesAt);

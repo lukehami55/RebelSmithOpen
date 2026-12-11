@@ -24,6 +24,7 @@ const ease=t=>{const u=Math.max(0,Math.min(1,t));return u*u*(3-2*u);};
 export function layoutOf(edge) {
   if (edge.facts?.unmarked) return [];
   const lines=asPlanned(edge)?specLines(edge):specLines(edge,partsOf(edge,edge.half,edge.half));
+  if (edge.splitBay!=null) for (const q of lines) if (q.bay) {q.dir=q.bay;q.side=-1;}
   const lanes=laneOffsets(edge);
   for (const [dir,key] of [[1,'forward'],[-1,'backward']]) {
     const list=lanes[key],turns=edge.turns?.[key];
@@ -126,7 +127,8 @@ export function joins(edge) {
     // One transition for pavement and lines (transition test track): where the pavement tapers (gores.js planTapers puts the whole
     // taper on the narrower piece, over the speed's merging or shifting length), the lines take the same stretch and the same easing:
     // the narrower piece's lines run all the way to the wider piece's, which keep their places. Elsewhere, halfway, each its share.
-    const tHere=edge[end==='a'?'taperA':'taperB'],tThere=on.edge[on.out?'taperA':'taperB'];
+    const taper=t=>t?.shoulder?null:t;
+    const tHere=taper(edge[end==='a'?'taperA':'taperB']),tThere=taper(on.edge[on.out?'taperA':'taperB']);
     join.taper=tHere?'thin':tThere?'wide':null;
     // A very short feeder between a divided split and a pocket cannot
     // carry a lane-width shift. Open the pocket inside the wide pavement
@@ -320,6 +322,10 @@ export function bayEntry(edge,dir,length=edge.length) {
   const L=Math.min(length/3,ratio*w);
   return dir>0?[0,L]:[length-L,length];
 }
+// A flush median borrows the opposing yellow line after the taper.
+const flushEntry=(a,b)=>a?.oneway && a.taperB && b?.medianOwnsYellow && b.lanes[0]===a.lanes[0]+1 &&
+  b.turns?.forward?.[0]?.includes('left');
+
 // Measure a queue in travel order, across survey splits. A driveway, slip
 // or intermediate change on the opposite side does not restart the dots.
 export function bayRun(edge,dir,side) {
@@ -331,19 +337,24 @@ export function bayRun(edge,dir,side) {
     return match?{e:next.edge,d:sign}:null;
   };
   const seen=new Set([edge]);
-  let before=0,after=0,last=edge,sign=dir;
+  let before=0,after=0,last=edge,sign=dir,first=edge;
   for (const up of [true,false]) {
     let e=edge,d=dir;
     for (let i=0;i<12;i++) {
       const next=step(e,d,up);
       if (!next || seen.has(next.e) || before+edge.length+after+next.e.length>240) break;
       ({e,d}=next);seen.add(e);
-      if (up) before+=e.length;
+      if (up) {before+=e.length;first=e;}
       else {after+=e.length;last=e;sign=d;}
     }
   }
+  // The widening is already on the incoming carriageway. Count that
+  // distance once, so the dots and the first arrow share one entry.
   const length=before+edge.length+after;
-  return {before,after,length,last,end:sign>0?'b':'a',entry:bayEntry(edge,1,length)[1]};
+  const incoming=side<0 && first.medianOwnsYellow && first.oneway && joins(first).a?.edge;
+  const lead=first.splitBay?.lead ?? (flushEntry(incoming,first)?incoming.taperB.reach:0);
+  const entry=Math.max(0,bayEntry(edge,1,length+lead)[1]-lead);
+  return {before,after,length,last,end:sign>0?'b':'a',entry};
 }
 /** Paints an edge's lines between two distances. */
 export function paintLines(paint,edge,s0,s1,guide=false) {
@@ -354,8 +365,20 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
     // At a raised refuge the kerb bounds the slip. Its through road owns
     // the sole white separator, including the parallel part of the turn.
     if (q.group==='right' && (shoulderOnly(edge) || edge.link && (edge.a.channelised || edge.b.channelised))) return;
-    // A separator owns the yellow boundary over this whole carriageway piece.
-    if (edge.medianOwnsYellow && q.group==='left' && q.color[2]<.3) return;
+    // At the start of a flush pocket, close the incoming yellow taper
+    // against its opposing stripe. The separator owns the rest of it.
+    if (edge.medianOwnsYellow && q.group==='left' && q.color[2]<.3) {
+      const twin=edge.pocketTwin;
+      if (!guide && twin && !twin.medianOwnsYellow && flushEntry(j.a?.edge,edge)) {
+        const stripe=layoutOf(twin).find(l=>l.group==='left' && l.color[2]<.3);
+        const reach=Math.min(edge.length,5),p=pointAt(edge.points,reach),t=project(twin.points,p.x,p.z);
+        if (stripe && t && t.s>5 && t.s<twin.length-5 && t.dx*p.dx+t.dz*p.dz<-.98) {
+          const target=(t.x-t.dz*stripe.off-p.x)*-p.dz+(t.z+t.dx*stripe.off-p.z)*p.dx;
+          if (target<q.off-1 && target>q.off-7) strip(s0,Math.min(end,reach),s=>q.off+(target-q.off)*s/reach,q);
+        }
+      }
+      return;
+    }
     if (guide && (!q.dir || q.side || (at0?j.a:j.b)?.match?.[i]==null)) return;
     const a=j.a?.match?.[i] ?? null,b=j.b?.match?.[i] ?? null;
     // A line the neighbour does not carry on begins where the change is over.
@@ -364,7 +387,13 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
     // An edge line keeps its inset from its own pavement edge, which tapers toward a neighbour's (gores.js planTapers): it follows the
     // kerb or the median and never sweeps across a lane. Only the inset eases toward the neighbour's, halfway at the joint.
     // An inset that differs by more than a shoulder's worth is the neighbour's own (a wider shoulder, a moved run): each keeps its own.
-    const edgeLine=q.group==='left' || q.group==='right',sign=q.group==='left'?-1:1,rim=s=>{const [L,R]=sidesAt(edge,s);return sign<0?-L:R;};
+    const edgeLine=q.group==='left' || q.group==='right',sign=q.group==='left'?-1:1;
+    const rim=s=>{
+      // A shoulder carried past a lane gain ends outside the stripe.
+      if (sign>0 && edge.taperA?.shoulder && s<edge.taperA.reach) return edge.half;
+      const [L,R]=sidesAt(edge,s);
+      return sign<0?-L:R;
+    };
     const own=q.off-sign*edge.half,inset=(m,s)=>m===null || Math.abs(m-rim(s)-own)>.6?null:m-rim(s);
     const along=edgeLine && !j.a?.pocket && !j.b?.pocket?s=>rim(s)+blend(own,inset(a,0),inset(b,edge.length),j,s,edge.length):s=>blend(q.off,a,b,j,s,edge.length);
     // Where a two-way street parts into this carriageway and its twin (roads/splits.js), the yellow left edge parts from the double centre
@@ -374,21 +403,26 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
       return [k,{to,reach:Math.min(edge.length*.9,taperLength(Math.abs(along(at)-to),designSpeed(edge)))}];
     })):null;
     const off=!part?along:s=>{
+      if (edge.taperB?.entry && part.b) return q.off+(part.b.to-q.off)*ease(1-(edge.length-s)/edge.taperB.reach);
       let o=along(s);
       if (part.a) o+=(part.a.to-o)*(1-ease(s/part.a.reach));
       if (part.b) o+=(part.b.to-o)*(1-ease((edge.length-s)/part.b.reach));
       return o;
     };
     const i0=paint.index.length;
-    const dots=(lo,hi,origin,dir)=>{
+    const dots=(lo,hi,origin,dir,offset=off,line=q)=>{
       const start=dir>0?lo-origin:origin-hi,finish=dir>0?hi-origin:origin-lo;
       for (let d=Math.floor(start/1.83)*1.83;d<finish;d+=1.83) {
         const x=origin+dir*d-(dir>0?0:.61);
-        strip(Math.max(lo,x),Math.min(hi,x+.61),off,{...q,wide:true});
+        strip(Math.max(lo,x),Math.min(hi,x+.61),offset,{...line,wide:true});
       }
     };
     const gain=end=>q.dir && j[end]?.match?.[i]===null && j[end].taper==='wide' && !edge.link && !edge.freeway && !edge[end].gore;
-    if (guide) dots(from,to,at0?-.305:edge.length+.305,at0?1:-1);
+    if (sign<0 && q.color[2]<.3 && !guide && (edge.taperB?.entry || flushEntry(edge,j.b?.edge))) {
+      strip(from,to,off,q);
+      const lanes=laneOffsets(edge),boundary=lanes.forward[0]-lanes.width/2;
+      dots(Math.max(from,edge.length-edge.taperB.reach*.75),to,edge.length,1,()=>boundary,{...q,color:WHITE,shared:false});
+    } else if (guide) dots(from,to,at0?-.305:edge.length+.305,at0?1:-1);
     else if (q.bay || q.side) {
       const dir=q.bay || q.dir,run=q.side?bayRun(edge,dir,q.side):{before:0,entry:bayEntry(edge,1)[1]};
       const origin=dir>0?-run.before:edge.length+run.before,cut=origin+dir*run.entry;
