@@ -80,6 +80,17 @@ export class Paint {
       if (cross<0) this.index.push(v[0],v[i-1],v[i]);else this.index.push(v[0],v[i],v[i-1]);
     }
   }
+  // A wide, flat quad can disappear under the crown of the road. Drape
+  // transverse paint in the same short spans as longitudinal ribbons.
+  // All spans share the original owner, even across a tile boundary.
+  stopBar(origin,dx,dz,lo,hi,k,start,depth) {
+    const count=Math.ceil((hi-lo)*Math.hypot(1,k)/1.6);
+    for (let i=0;i<count;i++) {
+      const a=lo+(hi-lo)*i/count,b=lo+(hi-lo)*(i+1)/count;
+      const f=start+k*a,g=start+k*b;
+      this.polygon(origin,dx,dz,[[f,a],[f+depth,a],[g+depth,b],[g,b]],WHITE);
+    }
+  }
   packet(material='paint') {
     if (!this.index.length) return null;
     const position=new Float32Array(this.position),b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
@@ -382,7 +393,10 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       const reach=inset(arm),start=arm.end==='a';
       for (const [a,b] of clear(start?0:edge.length-reach,start?reach:edge.length)) paintLines(paint,edge,a,b,true);
     }
-    if (edge.turns) approachArrows(paint,edge,armOf,surfaceAt,clear);
+    // A long storage lane can run past a side street. Keep a repeated
+    // arrow out of that opening even if the final stop line is far away.
+    if (edge.turns) approachArrows(paint,edge,armOf,surfaceAt,
+      (a,b)=>clear(Math.max(a,inset(A)),Math.min(b,edge.length-inset(B))));
     dropArrows(paint,edge,clear);
     for (const [arm,points] of [[A,edge.points],[B,edge.points.toReversed()]]) {
       if (!arm) continue;
@@ -410,8 +424,8 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
         if (observed) {
           const {lo,hi,d}=observed,{line}=cross;
           const f=Math.min(d,-(cross.look?.width ?? 2.75)/2-.32);
-          paint.polygon([line.x,line.z],dx,dz,[[f+k*lo-.13,lo],[f+k*lo+.13,lo],[f+k*hi+.13,hi],[f+k*hi-.13,hi]],WHITE);
-        } else paint.polygon([p.x,p.z],dx,dz,[[k*lo,lo],[k*lo+.5,lo],[k*hi+.5,hi],[k*hi,hi]],WHITE);
+          paint.stopBar([line.x,line.z],dx,dz,lo,hi,k,f-.13,.26);
+        } else paint.stopBar([p.x,p.z],dx,dz,lo,hi,k,0,.5);
       }
       // Where traffic stops: the bar's furthest point back (a car waits behind all of it).
       const size=arrowSize(edge),stop=cross?.look || arm.control==='signal' || arm.control==='stop'?arm.stop ?? bar:arm.trim+1;
@@ -481,8 +495,15 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     // Its bars run across the path (with the traffic it crosses), its lines along it.
     const a=path.points[0],b=path.points.at(-1),chord=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,w=[(b[0]-a[0])/chord,(b[1]-a[1])/chord];
     const p={x:mid.x+w[1]*1.375,z:mid.z-w[0]*1.375,dx:-w[1],dz:w[0]};
+    // Walking routes across service entrances are often unmarked. Preserve
+    // the crossing and ramps without inventing bars on clear, blank asphalt.
+    const look=readCrossing(imagery,p,l/2,tags);
+    if (!tags?.crossing && !tags?.['crossing:markings'] && look.style==='continental' &&
+        look.confidence===0 && surfaceAt(mid.x,mid.z)==='road' &&
+        network.edges.some(e=>e.cls==='service' && !e.bridge && overlaps(e.box,[mid.x,mid.z,mid.x,mid.z],l/2) &&
+          wayAcross({edge:e,out:true},[path],e.length))) continue;
     paint.off=off;
-    paint.avoid=yieldTo('~');crosswalk(paint,p,l/2,readCrossing(imagery,p,l/2,tags));paint.avoid=null;
+    paint.avoid=yieldTo('~');crosswalk(paint,p,l/2,look);paint.avoid=null;
   }
   paint.off=null;
   return paint;

@@ -31,7 +31,14 @@ export function cornerLanding(a,b,walks,outline,width) {
     const far=project(w.points,...at(end,depth));
     if (!far || far.distance>.5 || outline.enter(at(0,.05),at(0,back)) ||
         outline.enter(at(0,back-.2),at(end,back-.2))) continue;
-    return polygonRegion([{outer:[at(start,-.6),at(end,-.6),at(end,back),at(start,back)]}]);
+    // Keep the whole ramp beside the kerb. Outside the landing splay the
+    // two exposed shoulders back to the actual trail rather than ending
+    // a wider rectangular pad square across the verge.
+    const finish=(far.x-b.x)*nx+(far.z-b.z)*nz;
+    const toe=Math.max(-.6,finish-w.half),heel=Math.min(back,finish+w.half);
+    if (toe>=heel) continue;
+    return polygonRegion([{outer:[at(start,-.6),at(end-1,-.6),at(end,toe),
+      at(end,heel),at(end-1,back),at(start,back)]}]);
   }
   return null;
 }
