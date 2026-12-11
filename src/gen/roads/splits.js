@@ -33,11 +33,30 @@ function farGap(e,eOut,t) {
 /** Straightens the V at every split: each carriageway's line moves away from its twin by half of what the pair lacks of its far distance. */
 export function alignSplits(network) {
   const moves=[];
-  for (const {node,twins:[A,B]} of splitsOf(network.nodes)) {
-    const G=Math.min(farGap(A.edge,A.out,B.edge) ?? Infinity,farGap(B.edge,B.out,A.edge) ?? Infinity);
+  for (const {node,way,twins:[A,B]} of splitsOf(network.nodes)) {
+    const measured=Math.min(farGap(A.edge,A.out,B.edge) ?? Infinity,farGap(B.edge,B.out,A.edge) ?? Infinity);
+    const G=node.fullParting?Math.max(A.edge.half+B.edge.half,Number.isFinite(measured)?measured:0):measured;
     if (!Number.isFinite(G) || G<2 || G>40) continue;
     for (const [E,T] of [[A,B],[B,A]]) {
       const line=E.out?E.edge.points:E.edge.points.toReversed(),far=pointAt(T.out?T.edge.points:T.edge.points.toReversed(),Math.min(40,T.edge.length*.8));
+      if (node.fullParting) {
+        // The first two lane groups share the outgoing tangent. Ease back
+        // onto each original curve before its next joint, without moving it.
+        const [vx,vz]=dirAt(way.edge,way.out),side=E.out?1:-1;
+        const reach=Math.min(65,E.edge.length),pts=[];
+        for (let s=0;s<reach;s+=2) {
+          const p=pointAt(line,s),u=s/reach,t=u*u*(3-2*u);
+          const x=node.x-vx*s+vz*side*G/2,z=node.z-vz*s-vx*side*G/2;
+          pts.push([x+(p.x-x)*t,z+(p.z-z)*t]);
+        }
+        let s=0;
+        for (let i=1;i<line.length;i++) {
+          s+=Math.hypot(line[i][0]-line[i-1][0],line[i][1]-line[i-1][1]);
+          if (s>=reach || i===line.length-1) pts.push(line[i]);
+        }
+        moves.push([E,pts]);
+        continue;
+      }
       const pts=line.map(([x,z],i)=>{
         const q=project(T.edge.points,x,z),d=q?.distance ?? G,need=(G-d)/2;
         if (!(need>.05)) return [x,z];
@@ -51,8 +70,10 @@ export function alignSplits(network) {
     node.split=true;
   }
   for (const [E,pts] of moves) {
+    const old=E.edge.length;
     E.edge.points=E.out?pts:pts.reverse();
     E.edge.length=lengthOf(E.edge.points);
+    if (E.edge.phase && E.edge.length>0) E.edge.phase.scale*=old/E.edge.length;
     E.edge.box=boxOf(E.edge.points);
   }
 }

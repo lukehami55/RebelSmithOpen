@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildNetwork} from './network.js';
+import {alignSplits} from './splits.js';
 import {laneOffsets} from './offsets.js';
 import {bayRun,joins,layoutOf,paintLines,sideLeg} from './sections.js';
 import {planTapers} from './gores.js';
@@ -16,6 +17,22 @@ const road=(id,points,facts,extra={})=>{
 const one=(id,a,b,turns)=>road(id,[[a,0],[b,0]],{lanes:turns.length,turns:{forward:turns}}, {oneway:1});
 const main=(id,a,b,facts={lanes:4})=>road(id,[[a,0],[b,0]],facts);
 const same=(x,y)=>assert.ok(Math.abs(x-y)<.02,`${x} vs ${y}`);
+
+test('a divided road keeps surveyed lanes at a converging V only with corroborating counts',()=>{
+  const make=count=>buildNetwork([
+    road('w',[[-95,0],[0,0]],{lanes:6},{cls:'primary'}),
+    road('out',[[0,0],[30,3],[75,8]],{lanes:3,hpms:{lanes:count}},{oneway:1,cls:'primary'}),
+    road('in',[[75,-8],[30,-3],[0,0]],{lanes:3,hpms:{lanes:count}},{oneway:1,cls:'primary'})
+  ]);
+  const net=make(6),[,a,b]=net.edges;
+  alignSplits(net);
+  assert.deepEqual(a.lanes,[3,0]);
+  assert.deepEqual(b.lanes,[3,0]);
+  assert.ok(Math.hypot(a.points[0][0]-b.points.at(-1)[0],a.points[0][1]-b.points.at(-1)[1])>=a.half+b.half-.01);
+  assert.deepEqual(a.points.at(-1),[75,8]);
+  assert.deepEqual(b.points[0],[75,-8]);
+  assert.equal(make(4).edges[1].lanes[0],2);
+});
 const paint=()=>({index:[],points:[],inside:()=>true,vertex(x,z){this.points.push([x,z]);return this.points.length-1;}});
 
 for (const dir of [1,-1]) for (const side of [-1,1]) {

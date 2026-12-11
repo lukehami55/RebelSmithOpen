@@ -371,6 +371,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
     Object.assign(edge,{half,lanes,centre,laneWidth,curbed,freeway,laneSpec});
   }
   const rings=fitRoundabouts(edges);
+  restorePartingLanes(nodes);
   evenWidths(edges);
   fillDips(edges);
   pockets(edges);
@@ -558,6 +559,34 @@ export function partingAt(node) {
   if (one.some(q=>{const v=dirAt(q.edge,q.out);return u[0]*v[0]+u[1]*v[1]>-.7;})) return null;
   return {way:w,twins:one};
 }
+// A V drawn to one routing node understates the separation of its two
+// branches. Correct only a median-limited width, with matching street and
+// federal counts on both branches and the same count on the undivided road.
+// Keep any wall limit and explicit width. A drive can split a single survey
+// stretch into several graph edges, all of which share the same reading.
+function restorePartingLanes(nodes) {
+  for (const node of nodes.values()) {
+    if (node.edges.length<3) continue;
+    const split=partingAt(node);
+    if (!split) continue;
+    const {way:{edge:w},twins}=split,n=w.lanes[0];
+    if (n<2 || n!==w.lanes[1] || w.rank<5 || w.freeway || w.turns || !w.name ||
+      twins.some(({edge:e})=>e.facts?.lanes!==n || e.facts?.hpms?.lanes!==2*n || e.turns || e.freeway)) continue;
+    for (const {edge:first,out} of twins) {
+      let e=first;
+      while (e && e.lanes[0]<n && e.gap>0 && !e.planned && !e.squeezed && !e.width && !e.facts?.width &&
+        e.facts?.lanes===n && e.facts?.hpms?.lanes===2*n && !e.turns && !e.bridge && !e.link && e.name===w.name) {
+        const W=laneOf(e,false),half=(n*W+1.1)/2;
+        if (e.room<half || e.gap/2-.6>=half || e.half<e.gap/2-.61) break;
+        e.half=half;e.lanes=[n,0];e.laneWidth=W-.15;node.fullParting=true;
+        const at=out?e.b:e.a;
+        const next=at.edges.filter(q=>q.out===out && q.edge.oneway && q.edge.cls===e.cls && !q.edge.link);
+        e=next.length===1 && next[0].edge.gap===first.gap?next[0].edge:null;
+      }
+    }
+  }
+}
+
 /** True when the node interrupts markings and needs right-of-way rules. */
 export function isJunction(node) {
   if (node.gore || partingAt(node)) return false;
