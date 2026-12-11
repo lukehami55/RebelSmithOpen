@@ -4,6 +4,7 @@ import {areaOf,intersect,rectRegion,subtract,union} from '../ground/clip.js';
 import {crossingLines} from './crossings.js';
 import {dividedCrossings} from './divided-crossings.js';
 import {planLandings} from './landings.js';
+import {crosswalk} from './paint.js';
 import {buildMarkings} from '../roads/markings.js';
 
 // A skew crossing over three incoming lanes and two departing lanes.
@@ -60,12 +61,36 @@ test('an angled crossing uses one run of bars over a short divider tip, in eithe
   assert.ok(centers.every((z,i)=>!i || Math.abs(z-centers[i-1]-2)<.01));
 });
 
+test('a flared corner extends the row by whole bars without shifting the opposite half',()=>{
+  const bars=flare=>{
+    const positions=[];
+    crosswalk({polygon:(_p,_dx,_dz,q)=>positions.push((q[0][1]+q[2][1])/2)},
+      {x:0,z:0,dx:1,dz:0},0,{pitch:2},{left:10,right:12,flare});
+    return positions;
+  };
+  const base=bars();
+  assert.deepEqual(bars({left:13}),[-12,-10,...base]);
+  assert.deepEqual(bars({right:13}),[...base,12]);
+  assert.deepEqual(bars({right:12.5}),base);
+});
+
 test('a continuing median, plants, missing paint and explicit refuge or unmarked tags keep the divider',()=>{
   for (const options of [{tip:0},{fill:'grass'},{blank:true},{tags:{'crossing:island':'yes'}},{tags:{'crossing:markings':'no'}}]) {
     const {crossings,pavement}=plan(scene(options));
     assert.equal(crossings.length,2,JSON.stringify(options));
     assert.equal(pavement.length,0);
   }
+});
+
+test('a continuous stripe sequence can disprove inferred grass but cannot erase observed planting',()=>{
+  const s=scene({fill:'grass'});
+  s.median.bodies[0].inferredCover=true;
+  assert.equal(plan(s).crossings.length,1);
+  const original=s.imagery.color;
+  s.imagery.color=(x,z)=>Math.abs(z-7)<.4?[89,157,77]:original(x,z);
+  assert.equal(plan(s).crossings.length,2);
+  s.imagery.color=(x,z)=>Math.abs(z-8)<.5?[125,125,125]:original(x,z);
+  assert.equal(plan(s).crossings.length,2);
 });
 
 test('an open mouth needs no new pavement, a staggered crossing stays separate',()=>{

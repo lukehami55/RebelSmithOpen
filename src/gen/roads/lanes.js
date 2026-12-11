@@ -66,11 +66,13 @@ export function buildLanes(network,controls,bounds,ground={}) {
       // before its arrow. Otherwise the routing node would connect two
       // parallel lanes with a sideways link at the very end of the pocket.
       const approach=to.gore && to.channelised && !edge.link && to.edges.some(q=>q.out && q.edge.pocket);
-      const t1=approach?Math.max(trim,Math.min(30,edge.length*.42)):trim;
+      const fork=to.gore && !edge.link && to.edges.some(q=>q.out && q.edge.turnFit && !q.edge.pocket);
+      const t1=approach || fork?Math.max(trim,Math.min(approach?30:14,edge.length*.42)):trim;
       // A lane turns back within the pavement of a dead end, not beyond it.
       const turn=n=>n.edges.length===1?Math.min(edge.cls==='residential'?2.5:4.2,edge.length*.3):0;
       // What runs on inside a building carries no lane there: a lane ends at the wall and another may start beyond it.
-      const s0=Math.max(t0,turn(from)),s1=edge.length-Math.max(t1,turn(to)),open=openRuns(dir==='f' || !edge.indoor?edge:{indoor:edge.indoor.map(([a,b])=>[edge.length-b,edge.length-a]).reverse()},s0,s1);
+      const openSlip=edge.turnFit && !edge.pocket && from.gore;
+      const s0=Math.max(t0,turn(from),openSlip?Math.min(14,edge.length*.25):0),s1=edge.length-Math.max(t1,turn(to)),open=openRuns(dir==='f' || !edge.indoor?edge:{indoor:edge.indoor.map(([a,b])=>[edge.length-b,edge.length-a]).reverse()},s0,s1);
       for (const [k,[o0,o1]] of open.entries()) {
       const trimmed=slice(base,o0,o1),starts=o0===s0,ends=o1===s1;
       if (trimmed.length<2 || lengthOf(trimmed)<.6) continue;
@@ -119,15 +121,20 @@ export function buildLanes(network,controls,bounds,ground={}) {
         // The other half of a divided roundabout approach is reached by circulating.
         if (dot<-.55 && node.edges.some(q=>q.edge.id===a.edge && q.edge.roundApproach && q.edge.oneway) &&
           node.edges.some(q=>q.edge.id===b.edge && q.edge.roundApproach && q.edge.oneway) && out.length>1) continue;
-        const turn=reverse?'u':node.exchange && b.link?'r':dot>.75?'s':cross>0?'r':'l';
-        options.push({b,turn,ex,ez});
+        // A tangent branch looks straight at its first point. Its lane
+        // assignment comes from the fork and merge, not the local bearing.
+        const slip=b.link && node.gore && node.edges.some(q=>q.edge.id===b.edge && q.edge.turnFit);
+        const merge=a.link && node.merge && node.edges.some(q=>q.edge.id===a.edge && q.edge.turnFit);
+        const turn=reverse?'u':slip || merge || node.exchange && b.link?'r':dot>.75?'s':cross>0?'r':'l';
+        options.push({b,turn,ex,ez,slip});
       }
       const edges=new Set(options.map(o=>o.b.edge)),told=a.turns && options.some(o=>allows(a.turns,o.turn));
       for (const target of edges) {
         const group=options.filter(o=>o.b.edge===target).sort((p,q)=>p.b.index-q.b.index);
         const {turn}=group[0];
         // Surveyed turn lanes say which lane goes where; else lane 0 (nearest the centreline) turns left and the last right.
-        if (told) {if (!allows(a.turns,turn) && !(turn==='u' && allows(a.turns,'l'))) continue;}
+        const implied=group[0].slip && a.index===a.count-1 && a.turns?.every(t=>t==='none');
+        if (told && !implied) {if (!allows(a.turns,turn) && !(turn==='u' && allows(a.turns,'l'))) continue;}
         else if (turn==='l' && a.index!==0) continue;
         else if (turn==='r' && a.index!==a.count-1) continue;
         // Straight on keeps its line: the lane that starts nearest to where this one ends.

@@ -14,6 +14,8 @@ import {kerbAt} from '../streetscape/sides.js';
 import {surfaceOf} from './joints.js';
 import {ARROW_SIZE,arrowSize,laneArrow} from './symbols.js';
 import {sharedArrow} from './divided-entry.js';
+import {dividerBar,mergeGuide,yieldPaint} from './turn-paint.js';
+import {turnOffset} from './slip-turn.js';
 import {bayEntry,bayRun,dashRuns,joins,layoutOf,paintLines,sideLeg} from './sections.js';
 import {bayOf} from './sides.js';
 import {roadLook} from '../../core/roadlook.js';
@@ -245,6 +247,12 @@ export function bayStations(edge,arm,stop,L) {
   return last-first>150?[first,(first+last)/2,last]:[first,last];
 }
 export function arrowStations(edge,arm,stop,L,bay) {
+  // On a long slip the turn arrows belong to the straight storage lane.
+  // Keep them off the opening taper and out of the actual turn.
+  if (edge.turnFit?.start>0 && edge.turns?.forward?.[0]?.includes('right')) {
+    const tip=edge.turnFit.start-12;
+    return [tip,tip-31,tip-62].filter(s=>s>L+20 && s<edge.length-stop-L).map(s=>edge.length-s);
+  }
   const v=edge.facts?.speed ?? edge.facts?.hpms?.speed ?? (edge.rank>=6?20:13),first=stop+6;
   const node=arm.end==='a'?edge.b:edge.a,upstream=node?.edges?.find(q=>q.edge!==edge && q.edge.oneway===edge.oneway && (q.edge.name || '')===(edge.name || ''))?.edge;
   const count=e=>(e.lanes?.[0] ?? 0)+(e.lanes?.[1] ?? 0),opens=bay && upstream && count(upstream)<count(edge);
@@ -313,9 +321,9 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
   for (const line of new Set(landings.map(l=>l.line).filter(c=>c.arms))) {
     const halves=line.arms.map(arm=>crossingsOf.get(arm.edge)?.get(arm));
     if (!halves.every(c=>c?.look && !c.look.rainbow && /^(continental|zebra)$/.test(c.look.style))) continue;
-    const {x,z,dx,dz,width}=line;
+    const {x,z,dx,dz,width,pitch}=line;
     paint.off=off;
-    crosswalk(paint,{x:x-dx*width/2,z:z-dz*width/2,dx,dz},0,{width,colour:halves[0].look.colour},line);
+    crosswalk(paint,{x:x-dx*width/2,z:z-dz*width/2,dx,dz},0,{width,pitch,colour:halves[0].look.colour},line.span ?? line);
     for (const c of halves) c.joined=true;
   }
   // Kerb to kerb: each crosswalk runs on across its corner's flare to where the pavement ends or another crosswalk (as planned) begins;
@@ -362,10 +370,12 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     const barred=arm=>arm.bar!=null && (arm.control==='signal' || arm.control==='stop' && (edge.rank>=5 || arm.barred));
     // The leaving half of a merge belongs to the same intersection
     // cluster, but no traffic stops on it and the crossing is on the slip.
-    const continuous=arm=>arm===B && receiving || arm===A && !edge.link && edge.a.channelised && edge.a.merge && !arm.crosswalk;
+    const continuous=arm=>arm===B && receiving || !edge.link && edge[arm.end].merge && !arm.crosswalk &&
+      (edge[arm.end].channelised || arm.control==='none' && edge[arm.end].edges.some(q=>q.edge.turnFit));
     const inset=arm=>!arm || continuous(arm)?0:Math.max(arm.trim+(arm.crosswalk?5.2:arm.control==='none'?.4:1.9),(crossings.get(arm)?.far ?? -9)+1.2,barred(arm)?arm.stop-.3:0);
     for (const [a,b] of clear(A?inset(A):0,edge.length-(B?inset(B):0))) paintBands(paint,edge,a,b);
     if (edge.roundabout) continue;
+    if (B && edge.turnFit) mergeGuide(paint,edge,crossings.get(B),WHITE);
     for (const [a,b] of clear(Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),edge.length-Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0))) edgeLines(paint,edge,a,b);
     for (const arm of [A,B]) {
       if (!arm || arm.control!=='none' || arm.crosswalk || !sideLeg(edge,arm.end)) continue;
@@ -388,7 +398,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       }
       // Bars stand behind the crosswalk: 4 ft behind it and parallel to it (MUTCD 3B.16), never ahead of where traffic is told to stop.
       const k=cross?arm.k ?? 0:0,bar=arm.bar ?? (cross?cross.s0+CROSSWALK+1.2:arm.trim+1.3);
-      if (entering.length && arm.control!=='signal' && !arm.edge.roundabout && arm.edge.streetTags?.junction!=='roundabout' &&
+      if (entering.length && yieldPaint(arm) && arm.control!=='signal' && !arm.edge.roundabout && arm.edge.streetTags?.junction!=='roundabout' &&
         (arm.control==='yield' || arm.control!=='stop' && arm.edge[arm.end].edges.some(q=>q.edge.roundabout || q.edge.streetTags?.junction==='roundabout') || arm.edge.streetTags?.['give_way']==='yes')) {
         const d=bar,shift=edge.oneway?0:flareAt(edge,away?d:edge.length-d);
         yieldTeeth(paint,at(d),Math.min(...entering)-width/2-shift,Math.max(...entering)+width/2-shift);
@@ -396,12 +406,18 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       if (entering.length && (arm.control==='signal' || arm.control==='stop' && (edge.rank>=5 || arm.barred))) {
         const p=at(bar),[dx,dz]=cross?[cross.line.dx,cross.line.dz]:[p.dx,p.dz];
         const lo=Math.min(...entering)-width/2,hi=Math.max(...entering)+width/2+(!edge.centre?0:bayOf(edge)?(bayOf(edge)==='forward')===(arm.end==='b')?edge.centre-.15:0:arm.control==='signal'?edge.centre*.8:0);
-        paint.polygon([p.x,p.z],dx,dz,[[k*lo,lo],[k*lo+.5,lo],[k*hi+.5,hi],[k*hi,hi]],WHITE);
+        const observed=dividerBar(edge,cross?.line,imagery);
+        if (observed) {
+          const {lo,hi,d}=observed,{line}=cross;
+          const f=Math.min(d,-(cross.look?.width ?? 2.75)/2-.32);
+          paint.polygon([line.x,line.z],dx,dz,[[f+k*lo-.13,lo],[f+k*lo+.13,lo],[f+k*hi+.13,hi],[f+k*hi-.13,hi]],WHITE);
+        } else paint.polygon([p.x,p.z],dx,dz,[[k*lo,lo],[k*lo+.5,lo],[k*hi+.5,hi],[k*hi,hi]],WHITE);
       }
       // Where traffic stops: the bar's furthest point back (a car waits behind all of it).
       const size=arrowSize(edge),stop=cross?.look || arm.control==='signal' || arm.control==='stop'?arm.stop ?? bar:arm.trim+1;
       // Where a lane's middle lies at a station (d from the junction): its offset, moved out with the entry flare of a two-way street.
-      const middle=(r,d)=>edge.oneway || !edge.flareA && !edge.flareB?r:r+Math.sign(r)*flareAt(edge,away?d:edge.length-d);
+      const middle=(r,d)=>edge.turnFit?.parallel!=null?-turnOffset(edge,edge.length-d,-r):
+        edge.oneway || !edge.flareA && !edge.flareB?r:r+Math.sign(r)*flareAt(edge,away?d:edge.length-d);
       const lay=(r,d,turns)=>{
         const L=arrowLength(turns,size),tail=d+L,p=at(tail),o=middle(r,d+L/2),x=p.x-p.dz*o,z=p.z+p.dx*o,sym=laneArrow(turns,size);
         // The whole arrow on the street's own pavement, tail to tip and side to side.

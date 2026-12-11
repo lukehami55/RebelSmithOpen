@@ -215,7 +215,8 @@ export function planControls(network,vectors,origin=null,imagery=null) {
         const minor=signed?signed.has(arm) || arm.edge.rank<=beaconRank:low<top?arm.edge.rank<top && !(arm.edge.link && arm.edge.rank===top):arms.length===3?!through(arm):
           mapped || top>=5?true:(Math.abs(arm.dir[0])>.7)===(hashPoint(...fixedOf(node.x,node.z,origin),3)%2===0);
         if (arm.inner) continue;
-        if (minor && arm.control!=='yield') arm.control='stop';
+        if (arm.enters && arm.edge.turnFit && node.merge && !signed && !judgement.beacon) arm.control='yield';
+        else if (minor && arm.control!=='yield') arm.control='stop';
         // A crossing way mapped across the arm is a crosswalk (its own tags say whether it is painted); a crossing point, in town.
         arm.crosswalk=Boolean(wayAcross(arm,ways,arm.trim+25)) || walkable && arm.edge.density>2.4 && top>=4 && arm.edge.rank>=4 && crossed(arm);
       }

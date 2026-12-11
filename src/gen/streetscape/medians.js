@@ -443,7 +443,7 @@ export function medianBodies(tile,network,pavement) {
     const wide=fill==='grass' && thin!=='1'?clip.offset(clip.offset(body,-MOW,{round:true}),MOW+.02,{round:true}):body,narrow=clip.dropSmall(clip.subtract(body,wide),.4);
     for (const [region,finish] of [[clip.intersect(body,wide),fill],[narrow,'concrete']]) for (const p of clip.toPolygons(region)) {
       const outer=clip.fromRing(p.outer);
-      out.push({outer,holes:p.holes.map(clip.fromRing),box:extent(outer),fill:finish});
+      out.push({outer,holes:p.holes.map(clip.fromRing),box:extent(outer),fill:finish,inferredCover:true});
     }
   }
   const approaches=refuges.map(({lines,bars})=>({lines,bars})).concat(fitted.map(p=>p.paint));

@@ -34,5 +34,7 @@ export function backFittedRows(regions,parking) {
   const add=clip.dropSmall(clip.subtract(lap,regions.footprints,regions.walk,regions.trail),.45);
   if (!add.length) return;
   regions.ground=clip.subtract(regions.ground,add);
-  for (const key of ['lots','curbed','pavement']) regions[key]=clip.clean(clip.union(regions[key],add),.025);
+  // Preserve the shared swept edge here too. A local row must not
+  // simplify unrelated road bends elsewhere in the same tile.
+  for (const key of ['lots','curbed','pavement']) regions[key]=clip.union(regions[key],add);
 }

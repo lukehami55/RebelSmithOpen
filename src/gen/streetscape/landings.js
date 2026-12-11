@@ -106,7 +106,16 @@ export function planLandings(lines,pavement,islands,walks,imagery) {
       }
       const {x,z}=hit;
       // The outer kerb can lie inside the nominal shoulder at a corner island.
-      if (c.arms) c[side>0?'right':'left']=Math.abs((z-c.z)*c.dx-(x-c.x)*c.dz);
+      if (c.arms) {
+        const name=side>0?'right':'left';
+        c[name]=Math.abs((z-c.z)*c.dx-(x-c.x)*c.dz);
+        // A corner can flare well past the travelled width. Record the
+        // local kerb separately so an extra bar never rephases the run.
+        if (c.span && c.pitch && c[name]>c.span[name]) {
+          c.span.flare??={};
+          c.span.flare[name]=Math.min(c[name],c.span[name]+4);
+        }
+      }
       landings.push({x,z,ux,uz,line:c});
     }
   }

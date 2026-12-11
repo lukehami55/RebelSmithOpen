@@ -12,6 +12,7 @@ import {evenLaneTags,medianOf,surveyedLanes} from './lane-count.js';
 import {centreAlong,centreQuestion} from './centre-lane.js';
 import {alignRuns,placeLines} from './runs.js';
 import {fitDividedEntries} from './divided-entry.js';
+import {fitSlipTurns} from './slip-turn.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 // Names of junctions are read on the Earth (core/fixed.js): one street has one name, and one order, from any start.
@@ -381,6 +382,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
   for (const edge of edges) if (edge.shift) edge.box=boxOf(edge.points);
   fitDividedEntries(nodes,imagery);
   alignGores(nodes);
+  fitSlipTurns(edges,heading);
   planTapers(nodes);
   for (const edge of edges) for (const end of ['a','b']) edge[end==='a'?'trimA':'trimB']=trim(edge,end);
   return {nodes,edges,rings};
@@ -517,6 +519,9 @@ const boxOf=points=>points.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),
 
 /** Unit direction leaving the node along an edge. */
 export function heading(edge,end) {
+  // Junction control and the crossing search use the surveyed incidence
+  // angle. A fitted kerb meets the receiver tangentially by construction.
+  if (end==='b' && edge.turnFit?.incidence) return edge.turnFit.incidence;
   const pts=end==='a'?edge.points:edge.points.toReversed();
   let i=1;
   while (i<pts.length-1 && dist(pts[0],pts[i])<9) i++;
