@@ -38,3 +38,67 @@ export function readCrossing(imagery,p,half,tags={}) {
     colour:yellow>=3 && yellow>colours.length*.65?'yellow':'white',width,pitch,confidence:gaps.length/Math.max(1,peaks.length)};
 }
 
+
+/**
+ * Where the photograph shows a crosswalk across a street, between `from` and `to` metres along the street away from the junction (at(s) ->
+ * {x,z,dx,dz} on its centreline): {s (its middle), width, kind:'band'|'lines', contrast} or null. At the photographs' 0.6 m a crosswalk's bars
+ * blur into one band: across most of the carriageway (kerb to kerb less a margin, leaning k), brighter than the asphalt and than the pavement
+ * 2.2 m before or after it (and not darker than the other), 1.2 to 4.5 m long (1.4 where nothing else says it is there) (a stop line is shorter and spans the entering lanes only; a pale junction box is not brighter
+ * than what lies beside it). Two narrow bands 1.8 to 3.6 m apart are a crosswalk of two lines. The one nearest `near` is taken.
+ */
+export function findCrossing(imagery,points,at,{from,to,left,right,k=0,near=from,leans=null,strict=false}) {
+  if (!imagery || to-from<3) return null;
+  // Leaning crosswalks (a skewed junction's) show sharpest read at their own lean: the clearest of the leans asked wins.
+  if (leans) {
+    let best=null;
+    for (const lean of leans) {
+      const f=findCrossing(imagery,points,at,{from,to,left,right,k:lean,near,strict});
+      // Contrast, less the distance from where the map puts it and a little for leaning at all.
+      if (f) f.score=f.contrast-2*Math.abs(f.s-near)-(lean?6:0);
+      if (f && (!best || f.score>best.score)) best=f;
+    }
+    return best;
+  }
+  const STEP=.3,AROUND=2.2,rows=[];
+  const q=(list,f)=>{const v=list.filter(Number.isFinite).sort((a,b)=>a-b);return v.length?v[Math.floor((v.length-1)*f)]:NaN;};
+  for (let s=from-AROUND;s<=to+AROUND+1e-9;s+=STEP) {
+    const p=at(s),row=[];
+    for (let r=-left+.8;r<=right-.8;r+=.35) {
+      const f=k*r,c=imagery.color(p.x+p.dx*f-p.dz*r,p.z+p.dz*f+p.dx*r);
+      row.push(c?lightness(c):NaN);
+    }
+    if (row.length<6 || row.filter(Number.isFinite).length<row.length*.8) return null;
+    const ok=row.filter(Number.isFinite);
+    rows.push({s,row,m:ok.reduce((a,v)=>a+v,0)/ok.length});
+  }
+  // The asphalt: the darker third of each row, the median of those along the scan.
+  const asphalt=q(rows.map(({row})=>q(row,.3)),.5),n=Math.round(AROUND/STEP);
+  const hot=rows.map((it,i)=>{
+    if (i<n || i>=rows.length-n) return false;
+    const frac=it.row.filter(v=>v>asphalt+16).length/it.row.length,a=rows[i-n].m,b=rows[i+n].m;
+    it.frac=frac;
+    // Bars the photograph resolves: separate bright runs no wider than a bar.
+    let runs=0,len=0;
+    for (let j=0;j<=it.row.length;j++) {if (it.row[j]>asphalt+10) {len++;continue;}if (len && len*.35<=1.3) runs++;len=0;}
+    it.bars=runs>=3;
+    // Brighter than the pavement on one side by a margin, and not darker than on the other (a pale junction box may lie before it).
+    return frac>=.25 && it.m>=asphalt+10 && it.m-Math.min(a,b)>=8 && it.m-Math.max(a,b)>=1;
+  });
+  const bands=[];
+  for (let i=0,a=-1;i<=rows.length;i++) {
+    if (hot[i]) {if (a<0) a=i;continue;}
+    if (a>=0) {const run=rows.slice(a,i);bands.push([rows[a].s,rows[i-1].s,run.reduce((v,r)=>v+r.m,0)/(i-a)-asphalt,Math.max(...run.map(r=>r.frac)),run.filter(r=>r.bars).length>=run.length/2]);a=-1;}
+  }
+  const found=[];
+  // Alone (no map to say a crossing is there), a band must be a crosswalk's length and cross most of the street: a stop line is neither.
+  // (blurred: a long band across most of the street; sharp: three or more bars across it).
+  for (const [a,b,c,f,barred] of bands) if (b-a+STEP>=(strict?1.4:1.2) && b-a+STEP<=4.5 && (!strict || barred || f>=.5 && b-a+STEP>=1.8)) found.push({s:(a+b)/2,width:b-a+STEP,kind:'band',contrast:c,k});
+  const thin=strict?[]:bands.filter(([a,b])=>b-a+STEP<1.2);
+  for (let i=0;i<thin.length;i++) for (let j=i+1;j<thin.length;j++) {
+    const gap=(thin[j][0]+thin[j][1]-thin[i][0]-thin[i][1])/2;
+    if (gap>=1.8 && gap<=3.6) found.push({s:(thin[i][0]+thin[j][1])/2,width:gap+.3,kind:'lines',contrast:Math.min(thin[i][2],thin[j][2]),k});
+  }
+  const inside=found.filter(f=>f.s>=from && f.s<=to);
+  if (!inside.length) return null;
+  return inside.sort((a,b)=>Math.abs(a.s-near)-Math.abs(b.s-near))[0];
+}

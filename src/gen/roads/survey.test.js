@@ -45,3 +45,22 @@ test('surveyed turn lanes say which lane turns where the mapped way ends',()=>{
   assert.equal(turns(1),'s');
   assert.equal(turns(2),'rs');
 });
+
+test('a short piece tagged fewer lanes than its street on both sides and the inventory takes their through count (Camelback, int3)',async ()=>{
+  const {evenLaneTags}=await import('./lane-count.js');
+  const h={lanes:6,ft:2};
+  const way=(id,points,facts,oneway=1)=>({id,name:'Camelback',points,oneway,link:false,facts:{hpms:h,...facts}});
+  // Eastbound: four lanes (a left turn and three through), then 84 m tagged two, then the two-way street it joins, three each way.
+  const up=way('u',[[-200,0],[-84,0]],{lanes:4,turns:{forward:[['left'],['none'],['none'],['none']]}});
+  const short=way('s',[[-84,0],[0,0]],{lanes:2});
+  const two=way('t',[[0,0],[200,0]],{lanes:6},0);
+  // Westbound twin, running the other way from the same node: not this street straight on.
+  const wb=way('w',[[0,0],[-200,-14]],{lanes:3});
+  const got=evenLaneTags([up,short,two,wb]);
+  assert.equal(got.get(short),3);
+  assert.equal(got.size,1);
+  // Long enough to be its own stretch, or the inventory agreeing with the tag, or nothing beyond it: the tag stands.
+  assert.equal(evenLaneTags([up,{...short,points:[[-84,0],[-42,100],[0,0]]},two]).size,0);
+  assert.equal(evenLaneTags([up,{...short,facts:{hpms:{lanes:4,ft:2},lanes:2}},two]).size,0);
+  assert.equal(evenLaneTags([up,short]).size,0);
+});

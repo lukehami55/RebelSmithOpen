@@ -12,7 +12,7 @@ import {computeWorldOrigin,geoBounds,toGeo} from './geography.js';
 import {regionAt} from '../core/region.js';
 import {hashPoint} from '../core/rng.js';
 import {CropSource} from './crop-data.js';
-import {RoadFacts} from './road-facts.js';
+import {RoadFacts,addSurveyed} from './road-facts.js';
 import {FeatureSource,createEvidence} from '../world/feature-evidence.js';
 import {loadExposure} from '../gen/water/exposure.js';
 import {loadStill} from '../gen/water/still.js';
@@ -69,6 +69,11 @@ export class TileSource {
       lap('elevation',this.elevation.window(padded,origin,side,signal,allow)),
     ]);
     for (const {box:[w,n,e,s]} of vectors.buildings) for (let bz=Math.floor(n/BLOCK);bz<=Math.floor(s/BLOCK);bz++) for (let bx=Math.floor(w/BLOCK);bx<=Math.floor(e/BLOCK);bx++) want(bx,bz);
+    // A lot is planned whole from the photograph over all of it (gen/ground/lots/grid.js): every tile it reaches holds that photograph.
+    // So is a parking aisle or drive whose rows are read whole along it.
+    // Parking aisles side by side are read as one lot, which may reach further than the window.
+    for (const {cls,service,box:[w,n,e,s]} of vectors.roads) if (cls==='service' && service!=='driveway' && e-w<420 && s-n<420 && (m=>w<padded[2]+m && e>padded[0]-m && n<padded[3]+m && s>padded[1]-m)(service==='parking_aisle'?300:20)) for (let bz=Math.floor((n-12)/BLOCK);bz<=Math.floor((s+12)/BLOCK);bz++) for (let bx=Math.floor((w-12)/BLOCK);bx<=Math.floor((e+12)/BLOCK);bx++) want(bx,bz);
+    for (const {box:[w,n,e,s]} of vectors.parkingFar ?? []) if (e-w<720 && s-n<720 && w<padded[2] && e>padded[0] && n<padded[3] && s>padded[1]) for (let bz=Math.floor(n/BLOCK);bz<=Math.floor(s/BLOCK);bz++) for (let bx=Math.floor(w/BLOCK);bx<=Math.floor(e/BLOCK);bx++) want(bx,bz);
     // Streets are read at their middle, which can lie in the next block.
     for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
     const lattice={bounds:padded,side,step:DEM_STEP,heights:terrain.heights};
@@ -76,7 +81,7 @@ export class TileSource {
     // Lanes, widths and traffic: an extra, settled once per map tile; its wait overlaps the photographs'.
     // Static files (assets/roads): the same every visit. Unread, the tile is made without them and made again later.
     let factsLost=false;
-    const facts=Promise.all([this.roadFacts.join(vectors.roads,origin,signal),this.roadFacts.points(geoBounds(padded,origin),origin,signal).then(p=>{vectors.surveyed=p;})])
+    const facts=Promise.all([this.roadFacts.join(vectors.roads,origin,signal),this.roadFacts.points(geoBounds(padded.map((v,i)=>i<2?v-64:v+64),origin),origin,signal).then(p=>{vectors.surveyed=p;addSurveyed(vectors,p.nodes);})])
       .catch(error=>{signal.throwIfAborted();factsLost=true;return null;});
     facts.catch(()=>{}); // cancelled while the spans are read, nobody awaits it
     const exposure=loadExposure(vectors,bounds,origin,signal).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return null;});

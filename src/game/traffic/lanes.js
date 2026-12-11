@@ -5,6 +5,26 @@ import {curveSpeed} from './idm.js';
 // what changed (incremental), never rebuilt from every lane, and the result is exactly the full rebuild's (lanes.test.js):
 // the same lanes kept or made anew, nextLanes and prevLanes in the same order, the same cells, junctions and conflicts,
 // and heal's bridges kept while they hold. full: the full rebuild, for tests and A/B.
+/** Unit heading at each vertex of a line of [x,y,z] (flat [x0,z0,x1,z1...]): the mean of the segments either side, points on one spot
+ *  counting as one vertex; at an end, its segment's. */
+export function tangentsOf(points) {
+  const n=points.length,T=new Float64Array(n*2),same=(i,j)=>Math.hypot(points[i][0]-points[j][0],points[i][2]-points[j][2])<1e-6;
+  const unit=(a,b)=>{const dx=points[b][0]-points[a][0],dz=points[b][2]-points[a][2],l=Math.hypot(dx,dz);return [dx/l,dz/l];};
+  for (let i=0;i<n;i++) {
+    let a=i,b=i;
+    while (a>0 && same(a-1,i)) a--;
+    while (b<n-1 && same(b+1,i)) b++;
+    // The neighbouring vertices that stand elsewhere.
+    const p=a>0?a-1:-1,q=b<n-1?b+1:-1;
+    let x=0,z=0;
+    if (p>=0) {const u=unit(p,i);x+=u[0];z+=u[1];}
+    if (q>=0) {const v=unit(i,q);x+=v[0];z+=v[1];}
+    const l=Math.hypot(x,z);
+    if (l>1e-9) {T[i*2]=x/l;T[i*2+1]=z/l;} else T[i*2]=1;
+  }
+  return T;
+}
+
 export function createLaneIndex({full=false}={}) {
   let source=null,count=-1,version=0,rebuilt=0;
   const byId=new Map(),list=[],cells=new Map(),junctions=new Map();
@@ -210,6 +230,15 @@ export function createLaneIndex({full=false}={}) {
     out.dx=(b[0]-a[0])/d;out.dz=(b[2]-a[2])/d;out.i=lo;
     return out;
   }
+  /** The same, with the heading eased from vertex to vertex (each vertex's the mean of its two segments'), so a car posed from it turns
+   *  smoothly through a vertex instead of at it. */
+  function smoothAt(lane,s,out) {
+    at(lane,s,out);
+    const T=lane.tangents??=tangentsOf(lane.points),lo=out.i,hi=Math.min(lo+1,lane.points.length-1),{cum}=lane;
+    const t=Math.max(0,Math.min(1,(s-cum[lo])/((cum[hi]-cum[lo]) || 1))),x=T[lo*2]*(1-t)+T[hi*2]*t,z=T[lo*2+1]*(1-t)+T[hi*2+1]*t,l=Math.hypot(x,z);
+    if (l>1e-6) {out.dx=x/l;out.dz=z/l;}
+    return out;
+  }
   const limitAt=(lane,s)=>{
     const {cum,limit}=lane,lo=segment(lane,s),hi=lo+1;
     const t=(s-cum[lo])/(cum[hi]-cum[lo] || 1);
@@ -271,5 +300,5 @@ export function createLaneIndex({full=false}={}) {
     healable.clear();
     return out;
   }
-  return {byId,list,refresh,at,limitAt,conflicts,nearby,nearest,junctions,prepare,project,gaps,toHeal,full,get rebuilt() {return rebuilt;}};
+  return {byId,list,refresh,at,smoothAt,limitAt,conflicts,nearby,nearest,junctions,prepare,project,gaps,toHeal,full,get rebuilt() {return rebuilt;}};
 }

@@ -133,6 +133,30 @@ export function runAt(runs,lat,lon) {
   return best;
 }
 
+// A signal that is not a junction's: flashing beacons, fire-station and ramp-meter lights, level crossings.
+const NOT_JUNCTION=/^(blinker|emergency|ramp_meter|level_crossing|lane_control|traffic_lights_only_at_night)$/;
+/** Is this surveyed point a traffic signal, the point the map puts at the junction or the crossing it stops traffic for? */
+export const signalPoint=t=>t.highway==='traffic_signals'?!NOT_JUNCTION.test(t.traffic_signals ?? ''):
+  t.crossing==='traffic_signals' || t['crossing:signals']==='yes' || t['crossing:signals']==='separate';
+/**
+ * The surveyed points (RoadFacts.points nodes) added to a tile's point lists ({signals, stops, crossings}, as data/vectors.js reads them from
+ * the map): every OSM signal, signalised crossing, stop and give-way sign and crossing, the country over. A point the map already gave (within
+ * 1.5 m, the same kind) is not added twice; the survey's tags join it.
+ */
+export function addSurveyed(lists,nodes) {
+  const put=(list,point,kind,tags)=>{
+    const same=list.find(q=>q.kind===kind && Math.hypot(q.point[0]-point[0],q.point[1]-point[1])<1.5);
+    if (same) same.tags={...tags,...same.tags};else list.push({point,kind,tags,surveyed:true});
+  };
+  for (const {x,z,tags:t} of nodes) {
+    const point=[x,z];
+    if (signalPoint(t)) put(lists.signals,point,'traffic_signals',t);
+    if (t.highway==='stop' || t.highway==='give_way') put(lists.stops,point,t.highway,t);
+    if ((t.highway==='crossing' || t.crossing && !t.highway && !t.railway) && t.crossing!=='no') put(lists.crossings,point,'crossing',t);
+  }
+  return lists;
+}
+
 async function gunzip(buffer) {
   const stream=new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
   return JSON.parse(await new Response(stream).text());
@@ -227,6 +251,8 @@ export class RoadFacts {
         const way=r.osm?b.ways.get(r.osm):null,h=Array.isArray(way?.hpms)?runAt(way.hpms,lat,lon):way?.hpms ?? null;
         r.facts={...(way?osmFacts(way.tags,r):{}),tags:way?.tags ?? {},known:{osm:true,hpms:true},hpms:h,...(Array.isArray(way?.hpms) && wayTurnOf(way.hpms)?{wayTurn:'centre'}:{})};
         if (r.osm && wired.has(r.osm)) r.facts.trolley=true;
+        // A roundabout's ways run one way round it (OSM: junction=roundabout implies oneway=yes) though the map may not say so.
+        if (way?.tags?.junction==='roundabout' && !r.oneway && way.tags.oneway!=='no' && r.cls!=='service') r.oneway=way.tags.oneway==='-1'?-1:1;
         if (h) r.aadt=aadtOf(r,h);
       }
     }));

@@ -11,7 +11,6 @@ import {halves,joinRows,layStalls,settleFacing} from './lots/rows.js';
 import {StallSet} from './lots/stalls.js';
 import {planService} from './lots/service.js';
 import {lotField} from './lots/field.js';
-import {solveSteps} from './lots/solve.js';
 import {layRows} from './lots/lay.js';
 import {readAisles} from './lots/aisles.js';
 import {squareRing,streetPads} from './lots/pads.js';
@@ -60,24 +59,23 @@ export function* pavementSteps(tile,blocked,seeds,streets=null) {
   let reached=flood(core,seeds.data,cols,rows,REACH/step);
   const near=grow(where(i=>reached[i] || seeds.data[i]),1),broad=grow(wide,1);
   const zone=createGrid(blocked.bounds,step,Uint8Array);
-  for (let i=0;i<size;i++) if ((near[i]<=ZONE || broad[i]<=ZONE+4) && !bars[i]) zone.data[i]=1;
+  // Inside a mapped lot the map gives the outline and the lot planner reads its rows itself (lots/grid.js): stall rows are
+  // read here only on paving the map does not outline, where what they stand on is paving too.
+  const outlined=createGrid(blocked.bounds,step,Uint8Array);
+  for (const p of tile.vectors.parking) if (overlaps(p.box,blocked.bounds)) fillPolygon(outlined,[p.outer,...(p.holes ?? [])],1);
+  const depth=grow(outlined.data,0),deepIn=i=>depth[i]>3;
+  for (let i=0;i<size;i++) if ((near[i]<=ZONE || broad[i]<=ZONE+4) && !bars[i] && !deepIn(i)) zone.data[i]=1;
   yield;
   const raster=contrastRaster(imagery,zone),rawAt=cellAt({...blocked,data:raw}),blockedAt=cellAt(blocked);
   const solid=distanceTo(blocked,1),wall=cellAt(solid);
-  // Rows read whole: along mapped aisles (aisles.js), and across the lot from the photograph alone (solve.js).
+  // Rows read whole along mapped aisles outside mapped lots (aisles.js): evidence of what is paving. The lot planner reads rows itself.
   const field=lotField(tile),[pw,pn,pe,ps]=tile.padded,inside=(x,z)=>x>pw+2 && x<pe-2 && z>pn+2 && z<ps-2;
   // A lane is a lot's aisle when the map says so, or when it runs inside a mapped lot.
   const inLot=r=>{const a=r.points[(r.points.length-1)>>1],b=r.points[r.points.length>>1],x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;return tile.vectors.parking.some(q=>overlaps(q.box,[x,z,x,z]) && insidePolygon(x,z,q));};
   yield;
-  const along=readAisles(field,tile.vectors.roads.filter(r=>r.cls==='service' && /^(parking_aisle|)$/.test(r.service) && !r.bridge && !r.tunnel && overlaps(r.box,tile.bounds,40)).map(r=>({...r,lot:r.service==='parking_aisle' || inLot(r)})),inside);
+  const along=readAisles(field,tile.vectors.roads.filter(r=>r.cls==='service' && /^(parking_aisle|)$/.test(r.service) && !r.bridge && !r.tunnel && overlaps(r.box,tile.bounds,40) && !inLot(r)).map(r=>({...r,lot:r.service==='parking_aisle'})),inside);
   yield;
-  // Where an aisle has given a module its rows, rows read without it beside them are the same stalls read worse.
-  const loose=(yield* solveSteps(tile,field,tile.bounds)).filter(r=>!along.some(a=>{
-    const dx=r.x-a.x,dz=r.z-a.z,across=Math.abs(dx*a.nx+dz*a.nz),on=Math.abs(dx*a.ux+dz*a.uz);
-    return Math.abs(r.ux*a.ux+r.uz*a.uz)>.97 && across<a.deep+3 && on<(a.count*a.pitch+r.count*r.pitch)/2;
-  }));
-  yield;
-  const whole=[...along,...loose],solved=layRows(whole,field),held=new Uint8Array(size);
+  const whole=along,solved=layRows(whole,field),held=new Uint8Array(size);
   for (const p of solved) for (let f=-3.4;f<=3.4;f+=.8) for (const r of [-1,0,1]) {
     const k=Math.floor((p.x+p.fx*f+p.ux*r-w)/step),j=Math.floor((p.z+p.fz*f+p.uz*r-n)/step);
     if (k>=0 && j>=0 && k<cols && j<rows && !blocked.data[j*cols+k]) held[j*cols+k]=1;
@@ -129,7 +127,7 @@ export function* pavementSteps(tile,blocked,seeds,streets=null) {
   for (const p of rising) before.delete(p.row);
   const stalls=cars.rows(loose_);
   const padsOf=far=>where(i=>far[i]<=2.5 && !bars[i]);
-  tile.lotRead={stalls,decided:along.decided,pads:pads?clip.toPolygons(regionOfMask(contour(padsOf(grow(pads,1)),cols,rows,w,n,step))).map(q=>{const outer=squareRing(clip.fromRing(q.outer));return {outer,holes:[],box:extent(outer)};}):[],solved:rising,rows:whole.filter(r=>!before.has(r)),shows,raw:rawAt,wall,raster,nodes};
+  tile.lotRead={stalls,pads:pads?clip.toPolygons(regionOfMask(contour(padsOf(grow(pads,1)),cols,rows,w,n,step))).map(q=>{const outer=squareRing(clip.fromRing(q.outer));return {outer,holes:[],box:extent(outer)};}):[]};
   // Their ground, and the aisle each is entered from, is pavement too.
   const extra=new Uint8Array(size);
   for (const p of rising) ownGround(p,blocked,extra,evidence);

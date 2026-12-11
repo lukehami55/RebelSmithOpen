@@ -10,6 +10,7 @@ import {loadSegments,readWays} from './roads.js';
 import {ashore} from './piers.js';
 import {openPitches,recreationTags} from './recreation-data.js';
 import {readSites} from './sites.js';
+import {signalPoint} from './road-facts.js';
 
 const parse=value=>{
   if (!value) return {};
@@ -51,6 +52,9 @@ const GREEN=/^(park|grass|meadow|recreation_ground|cemetery|garden|village_green
 const GROUNDS=/^(park|recreation_ground|village_green|dog_park|stadium|school|college|university|schoolyard|kindergarten|sports_centre)$/;
 const ZONES=new Set(['residential','developed','education','medical','religious','campground','military','transportation','entertainment']);
 const POINT_LISTS={crossing:'crossings',stop:'stops',give_way:'stops',traffic_signals:'signals'};
+// Signs and signals are read a little past the halo: a junction at the halo's edge is decided from what stands around all of it, as the
+// tile that owns it decides it (gen/roads/control.js reads 26 m from its nodes).
+const POINT_REACH=64;
 
 // Ground that airfields pave, and what is built in and across water.
 function workOrField(out,f,tags,read,origin,padded) {
@@ -100,7 +104,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   const segments=fetched[1].status==='fulfilled'?fetched[1].value.segments:new Map();
   const read=polygonReader(origin,padded),grow=d=>padded.map((v,i)=>i<2?v-d:v+d),readSite=polygonReader(origin,grow(SITE_REACH)),readGolf=polygonReader(origin,grow(GOLF_REACH));
   const out={...readWays(segments,origin,padded),paved:[],airways:[],works:[],water:[],streams:[],woods:[],land:[],zones:[],parking:[],pitches:[],pools:[],
-    playgrounds:[],grounds:[],parkingFar:[],garages:[],barriers:[],farmland:[],wetland:[],sand:[],golf:[],crossings:[],stops:[],signals:[],treeRows:[],bridges:[],errors};
+    playgrounds:[],grounds:[],parkingFar:[],garages:[],barriers:[],farmland:[],wetland:[],sand:[],golf:[],crossings:[],stops:[],signals:[],kitPoints:{crossings:[],stops:[],signals:[]},treeRows:[],bridges:[],errors};
   for (const tile of layers[2]) {
     for (const f of tile.water ?? []) {
       if (f.type===3) {
@@ -145,9 +149,13 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
       workOrField(out,f,tags,read,origin,padded);
       const list=POINT_LISTS[f.tags.class];
       if (f.type!==1 || !list) continue;
+      if (list==='signals' && !signalPoint({...tags,highway:'traffic_signals'})) continue;
       for (const g of f.geom) {
-        const point=toWorld(g[0],g[1],origin);
-        if (point[0]>=padded[0] && point[0]<=padded[2] && point[1]>=padded[1] && point[1]<=padded[3]) out[list].push({point,kind:f.tags.class,tags});
+        const point=toWorld(g[0],g[1],origin),R=POINT_REACH;
+        if (point[0]>=padded[0]-R && point[0]<=padded[2]+R && point[1]>=padded[1]-R && point[1]<=padded[3]+R) out[list].push({point,kind:f.tags.class,tags});
+        // the road kit's window reaches past the tile's halo (its build holds a block plus 160 m): it reads its map
+        // points from everything the wide fetch holds, so a stop sign just outside the halo is seen by every tile alike
+        if (point[0]>=padded[0]-SITE_REACH && point[0]<=padded[2]+SITE_REACH && point[1]>=padded[1]-SITE_REACH && point[1]<=padded[3]+SITE_REACH) out.kitPoints[list].push({point,kind:f.tags.class,tags});
       }
     }
   }

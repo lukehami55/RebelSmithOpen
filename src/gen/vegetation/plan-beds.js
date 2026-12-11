@@ -109,6 +109,7 @@ export function planIslands(tile,site,observations,put,beds) {
     // One landlord, one finish: islands within a block agree.
     const lot=rng(hashPoint(...fixedOf(x,z,tile.origin).map(v=>Math.floor(v/160)*160),68))(),k=canopy?.grid.index(x,z) ?? -1;
     const green=k>=0 && canopy.seg.vegMean[k]>canopy.seg.floor;
+    if (island.fill) {kitIsland(island,tile,site,put,beds,book,random);continue;}
     const finish=tile.region.arid || lot<.2?'rock':green && lot>.62?'turf':'mulch';
     if (finish!=='turf') beds.push({ring,inset:.12});
     if (island.planted===false || x<w || x>=e || z<n || z>=s || finish==='turf') continue;
@@ -120,5 +121,22 @@ export function planIslands(tile,site,observations,put,beds) {
       const q=.55+.3*random();
       put(kind[Math.floor(random()*kind.length)],px,pz,{yaw:random()*6.28,sx:q,sy:q*(.8+.3*random()),sz:q});
     }
+  }
+}
+
+/** A lot-kit island (gen/roads/kit/lots/choose.js islandFills): its fill and shrub count were read from the photo and
+ *  LiDAR. Mulch is a bed kept 0.2 m inside the outline (the curb top covers 0.17 m); rock and concrete are surfaces of
+ *  their own (gen/ground/index.js); grass is the ground's turf. Its shrubs, and only those, stand evenly along the middle. */
+function kitIsland(island,tile,site,put,beds,book,random) {
+  const [w,n,e,s]=tile.bounds,{x,z,ring,fill}=island;
+  if (fill==='mulch') beds.push({ring,inset:.2});
+  const count=island.shrubs ?? 0;
+  if (!count || island.tree || x<w || x>=e || z<n || z>=s) return;
+  const fx=island.fx ?? 0,fz=island.fz ?? 1,half=Math.max(0,(island.depth ?? 5)/2-.9),piece=pick(random,book.row);
+  for (let i=0;i<count;i++) {
+    const d=count>1?-half+2*half*i/(count-1):0,px=x+fx*d+(random()-.5)*.2,pz=z+fz*d+(random()-.5)*.2;
+    if (!site.free(px,pz,.6,1)) continue;
+    const q=.6+.3*random();
+    put(random()<.75?piece:pick(random,book.accent),px,pz,{yaw:random()*6.28,sx:q,sy:q*(.8+.3*random()),sz:q});
   }
 }

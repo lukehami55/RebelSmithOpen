@@ -42,6 +42,9 @@ export function planWalls(tile,network) {
     for (const p of samples(a.points,STEP)) {
       let hit=null;
       for (const b of others) {
+        // Further from b's box than the widest gap a wall stands in: b is no neighbour here (the same answer, without the projection).
+        const R=GAP+a.half+b.half;
+        if (p.x<b.box[0]-R || p.x>b.box[2]+R || p.z<b.box[1]-R || p.z>b.box[3]+R) continue;
         const q=project(b.points,p.x,p.z);
         if (!q || Math.abs(q.dx*p.dx+q.dz*p.dz)<.9) continue;
         const gap=q.distance-a.half-b.half,f=Math.max(0,q.distance-b.half+.5)/(q.distance || 1),ux=p.x+(q.x-p.x)*f,uz=p.z+(q.z-p.z)*f;

@@ -36,3 +36,12 @@ test('a country road with farmsteads along it always has its line; one through e
   assert.ok(overheadShare({cls:'secondary',rural:true,density:.1},{biome:'midwest'})<1);
   assert.ok(overheadShare({cls:'residential',rural:true,density:.4},{biome:'midwest',year:1996})<1,'a sparse residential street rolls');
 });
+
+test('a signal mast may stand on a kerbed street island, not on a painted one or a court elsewhere (Bass Lake/Northwest)',async ()=>{
+  const {islandGround}=await import('./index.js');
+  const island={outer:[[0,0],[10,0],[10,6],[0,6]],box:[0,0,10,6]};
+  assert.ok(islandGround([island],4,3).on?.includes('court'));
+  assert.deepEqual(islandGround([{...island,paint:true}],4,3),{});
+  assert.deepEqual(islandGround([island],20,3),{});
+  assert.deepEqual(islandGround(undefined,4,3),{});
+});

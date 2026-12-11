@@ -10,11 +10,70 @@ export function paintMarks(paint,marks) {
   for (const b of marks.bars) paint.polygon([b.x,b.z],b.dx,b.dz,b.long?bar(1.2,1.2+b.long,b.r0,b.r1):bar(0,.5,b.r0,b.r1),b.yellow?YELLOW:WHITE);
   for (const a of marks.arrows) paintArrow(paint,a,WHITE);
   for (const w of marks.words) paintWords(paint,w,w.yellow?YELLOW:WHITE);
+  for (const h of marks.hatches ?? []) hatchArea(paint,h);
+}
+
+/** A hatched no-parking box (lots/lay-grid.js hatchedEnd): its outline and white diagonals 0.15 m wide, 0.9 m apart. */
+export function hatchArea(paint,h) {
+  const o=[h.x,h.z],a=h.long/2,b=h.wide/2;
+  for (const shape of [bar(-a,a,-b,-b+.1),bar(-a,a,b-.1,b),bar(-a,-a+.1,-b,b),bar(a-.1,a,-b,b)]) paint.polygon(o,h.fx,h.fz,shape,WHITE);
+  for (let k=-a-b;k<a+b;k+=.9*Math.SQRT2) {
+    const strip=clipBox([[k-b,-b],[k-b+.15*Math.SQRT2,-b],[k+b+.15*Math.SQRT2,b],[k+b,b]],a,b);
+    if (strip.length>=3) paint.polygon(o,h.fx,h.fz,strip,WHITE);
+  }
+}
+/** A polygon (f, r) cut to the box |f| <= a, |r| <= b. */
+function clipBox(poly,a,b) {
+  for (const [axis,lim,sign] of [[0,a,1],[0,a,-1],[1,b,1],[1,b,-1]]) {
+    const out=[],inside=p=>sign*p[axis]<=lim;
+    for (let i=0;i<poly.length;i++) {
+      const p=poly[i],q=poly[(i+1)%poly.length];
+      if (inside(p)) out.push(p);
+      if (inside(p)!==inside(q)) {const t=(sign*lim-p[axis])/(q[axis]-p[axis]);out.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t]);}
+    }
+    poly=out;
+    if (!poly.length) break;
+  }
+  return poly;
 }
 
 /**
- * Stall lines. Rows that meet nose to nose share a stripe along their heads; a hairpin lot doubles every line and
- * closes it at the aisle. style(p) -> 'single' | 'hairpin'.
+ * Stall lines of planned rows (lots/plan.js): every line of a row at its grid position, straight from head to foot; one stripe
+ * along the heads of a module wherever they stand on open lot (two rows nose to nose share it). Hairpin lots double every
+ * line and close it at the aisle. open(x,z): lot pavement.
+ */
+export function paintRows(paint,rows,grids,open=()=>true) {
+  const spine=new Set();
+  for (const row of rows) {
+    const grid=row.grid ?? grids?.get(row.lot);
+    if (!grid) continue;
+    const h=grid.halves[row.half],{c,s,alpha,pitch,phase,depth}=grid,pin=grid.style==='hairpin';
+    const fu=(h.lean || 0)*Math.cos(alpha),fv=h.head*Math.sin(alpha),fx=fu*c-fv*s,fz=fu*s+fv*c,vh=h.head>0?h.v1:h.v0;
+    const at=u=>[u*c-vh*s,u*s+vh*c];
+    for (let k=row.k0;k<=row.k1+1;k++) {
+      const [hx,hz]=at(phase+k*pitch),mid=[hx-fx*depth/2,hz-fz*depth/2],d=depth/2;
+      if (!pin) {paint.polygon(mid,fx,fz,bar(-d,d,-.05,.05),WHITE);continue;}
+      paint.polygon(mid,fx,fz,bar(-d+.1,d,-.3,-.2),WHITE);
+      paint.polygon(mid,fx,fz,bar(-d+.1,d,.2,.3),WHITE);
+      paint.polygon(mid,fx,fz,bar(-d,-d+.1,-.3,.3),WHITE);
+    }
+    for (const p of row.stalls) {
+      const key=`${row.lot}|${h.module}|${h.head>0?h.v1.toFixed(3):h.v0.toFixed(3)}|${p.k}`;
+      if (spine.has(key)) continue;
+      const [ax,az]=at(phase+(p.k+.5)*pitch);
+      if (!open(ax+fx*.45,az+fz*.45)) continue;
+      spine.add(key);
+      paint.polygon([ax,az],c,s,bar(-pitch/2-.05,pitch/2+.05,-.05,.05),WHITE);
+    }
+    for (const p of row.stalls) {
+      if (p.kind==='hatch') hatch(paint,p);
+      else if (p.kind==='accessible') access(paint,p);
+    }
+  }
+}
+
+/**
+ * Stall lines of loose stalls (rigs): each stall's own side lines; rows that meet nose to nose share a stripe along their heads.
  */
 export function paintLot(paint,stalls,style=()=>'single') {
   const seen=new Set(),bins=new Map(),key=(x,z)=>`${Math.floor(x/4)},${Math.floor(z/4)}`;

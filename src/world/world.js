@@ -1,5 +1,6 @@
 // Streams tiles around the player, installs their packets and answers physics
 // and navigation queries. Tiles arrive complete, beyond the visible limit.
+import {roadLookParam} from '../core/roadlook.js';
 import * as THREE from 'three';
 import {coverTexture} from '../render/textures.js';
 import {sampleSurface} from './surface-index.js';
@@ -38,7 +39,7 @@ const LIDAR_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('li
 // Mac, 6 of 6 paired runs at 58 and 80 m/s). `?crowns=tile` keeps the reading on the tile workers (for A/B).
 const CANOPY_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('crowns')!=='tile';
 const SHELF=28,SHELF_BYTES=130e6,LIMIT=45000,RUSH=24;
-const ORDER={water:1,waterDeep:1,recPaint:1,paint:2,recFabric:2};
+const ORDER={water:1,waterDeep:1,recPaint:1,paint:2,wear:2,recFabric:2};
 
 export class World {
   /** options: {scene, renderer, ground (materials), materials (other), instancer, radius, crew (tile workers)} */
@@ -132,7 +133,7 @@ export class World {
     const assetBase=new URL(`${import.meta.env.BASE_URL}assets/`,document.baseURI).href;
     // The visit's name: what a worker settles for it (imagery-store.js) is kept under it, so no worker's reset can undo another's.
     const visit=`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
-    for (const worker of [...this.workers,...this.distance,this.scoutWorker]) worker.postMessage({type:'reset',assetBase,visit,streets:new URLSearchParams(location.search).get('streets')});
+    for (const worker of [...this.workers,...this.distance,this.scoutWorker]) worker.postMessage({type:'reset',assetBase,visit,streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()});
     this.net.postMessage({type:'open',origin});
     this.homes.clear();
     this.shelf.clear();
@@ -385,7 +386,7 @@ export class World {
   }
 
   mesh(packet,source) {
-    const material=packet.material==='paint'?this.ground.paint:GROUND.has(packet.material)?this.ground.get(packet.material,source):this.materials[packet.material];
+    const material=packet.material==='paint'?this.ground.paint:packet.material==='wear'?this.ground.wear:GROUND.has(packet.material)?this.ground.get(packet.material,source):this.materials[packet.material];
     if (!material) {
       this.missing ??=new Set();
       if (!this.missing.has(packet.material)) {this.missing.add(packet.material);console.warn('No material for',packet.material);}

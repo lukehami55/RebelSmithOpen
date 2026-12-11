@@ -2,6 +2,8 @@
 // decided once for the mapped piece: the survey's carriageway width, else the old kit's one reading of the piece (inventory widths, the
 // photograph of its middle stretch, walls and medians); it only adds or takes room at the kerbs and in the lanes' widths: no lane comes
 // or goes with what a picture shows.
+import {centreLine,isDivided} from '../roads/marking-rules.js';
+
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1};
 // Kerb-out depth of a bay: parallel 2.4 m (2.1 at the least); angled stalls 5.0-5.8 m at 45-60 degrees, perpendicular 5.5 m (US practice).
 const PARK={parallel:2.4,diagonal:5.2,perpendicular:5.5},LEAST={parallel:2.1,diagonal:5.0,perpendicular:5.3};
@@ -59,7 +61,10 @@ export function plannedSection(road,base,lanes) {
   const told=Boolean(road.facts?.lanes || road.facts?.fwd || road.facts?.back || road.facts?.turns);
   // An inventory count (no survey of lanes) on a curbed town street carrying fewer cars than its lanes hold: the kerb lanes park, as
   // American streets with that much room and that little traffic do (peak hour a tenth of the day, 55% one way, 800 an hour a lane).
-  if (!told && h?.lanes && h.aadt>0 && !road.oneway && !freeway && !road.link && rank<=6 && base.curbed && !base.rural) {
+  // Only where the inventory or the survey says cars park at its kerbs (HPMS PARKING, OSM parking:*): with no word of parking a counted
+  // lane is a lane.
+  const parkTold=h?.parking===1 || h?.parking===2 || base.survey?.parking?.some(v=>v && v!=='no');
+  if (!told && parkTold && h?.lanes && h.aadt>0 && !road.oneway && !freeway && !road.link && rank<=6 && base.curbed && !base.rural) {
     const need=Math.max(1,Math.ceil(h.aadt*.1*.55/800));
     for (const [dir,side] of [[1,1],[-1,0]]) {
       if (base.survey?.parking?.[side]==='no') continue;
@@ -117,9 +122,16 @@ export function plannedSection(road,base,lanes) {
     total=sum(list);
   }
   if (want!=null && want>total+.05) {
-    const extra=Math.min(want-total,8),two=!road.oneway || curbed;
+    // What the lanes leave of a width read off the photograph is bounded: up to two rows of parked cars on a local street or where the
+    // survey says cars stand, else a little shoulder (the photograph also sees islands, turn bays and slip lanes). A carriageway beside a
+    // median keeps its left edge at the median: its room goes to the right.
+    const told=base.survey?.parking?.some(v=>v && v!=='no') || h?.parking===1 || h?.parking===2,cap=surveyed>0?8:rank<=4 || told?4.4:base.kerbRead?3.2:1.2;
+    const extra=Math.min(want-total,cap),two=!road.oneway || curbed && !isDivided({...road,...base,oneway:road.oneway});
     // Room for one row of cars but not two: it parks on one side (the one the survey names, else the right), the other kerb is tight.
-    const one=two && extra>=2.2 && extra<4.4 && parks(1)+parks(-1)>=1?(!parks(1) || base.survey?.parking?.[0] && base.survey.parking[0]!=='no' && !base.survey.parking[1]?-1:1):0;
+    // A street with a centre line keeps it on its middle: room for one row it shares out evenly unless the survey names the side.
+    const named=base.survey?.parking?.some(v=>v && v!=='no'),lanesW=list.filter(l=>l.kind==='lane').reduce((n,l)=>n+l.width,0);
+    const marked=!road.oneway && !named && centreLine({...road,...base,oneway:false},lanesW,Math.max(1,list.filter(l=>l.kind==='lane' && l.dir>0).length));
+    const one=two && !marked && extra>=2.2 && extra<4.4 && parks(1)+parks(-1)>=1?(!parks(1) || base.survey?.parking?.[0] && base.survey.parking[0]!=='no' && !base.survey.parking[1]?-1:1):0;
     // A two-way street's room goes first to the side with less, so its centre line stays near the middle of the street.
     const sideSum=k=>list.filter(l=>(k>0?l.dir>0:l.dir<0) && l.kind!=='shoulder').reduce((n,l)=>n+l.width,0),lean=road.oneway?0:sideSum(1)-sideSum(-1);
     const toLeft=Math.max(0,Math.min(extra,(extra+lean)/2));
@@ -128,7 +140,11 @@ export function plannedSection(road,base,lanes) {
     else room(list,1,extra,parks(1));
   } else if (want!=null && want<total-.05) {
     let short=total-want;
-    const give=(kind,least)=>{for (const l of list) if (l.kind===kind && short>0) {const t=Math.min(short,Math.max(0,l.width-least));l.width-=t;short-=t;}};
+    // Each kind gives way evenly on both sides (a road keeps its lanes in the middle of its shoulders).
+    const give=(kind,least)=>{
+      const all=list.filter(l=>l.kind===kind);
+      for (let k=0;k<4 && short>1e-6;k++) {const left=all.filter(l=>l.width>least+1e-6);if (!left.length) break;const each=short/left.length;for (const l of left) {const t=Math.min(each,l.width-least);l.width-=t;short-=t;}}
+    };
     give('shoulder',.3);give('buffer',.3);give('bike',1.2);
     for (const l of list) if (l.kind==='parking' && short>0) {const t=Math.min(short,Math.max(0,l.width-LEAST[l.stand ?? 'parallel']));l.width-=t;short-=t;}
     // Lanes keep their width from piece to piece unless the street's width was seen or surveyed: a guess from a lane count is no reason to narrow them.

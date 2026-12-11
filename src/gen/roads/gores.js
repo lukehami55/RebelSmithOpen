@@ -3,8 +3,12 @@
 // one street meets a wider or narrower stretch of itself.
 import {dist,lengthOf,pointAt,project,samples,slice} from '../../core/line.js';
 import {laneOffsets} from './offsets.js';
+import {splitTapers} from './splits.js';
+import {isSlip} from './marking-rules.js';
+import {fitSides} from './sides.js';
 
-const REACH=150,STEP=3;
+// Moved stretches are laid every FINE metres so they bend as smoothly as the line they follow.
+const REACH=150,STEP=3,FINE=1;
 const boxOf=points=>points.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
 const bearing=(points,out)=>{
   const line=out?points:points.toReversed(),p=pointAt(line,Math.min(25,lengthOf(line)*.6));
@@ -15,6 +19,10 @@ const senior=(a,b)=>Number(a.link)-Number(b.link) || b.rank-a.rank || b.half-a.h
 
 /** Marks gore nodes and moves the junior branch of each beside the senior's outer lane. */
 export function alignGores(nodes) {
+  // alignRuns can split a long approach at the head of a median pocket.
+  for (const node of nodes.values()) for (const {edge} of node.edges) {
+    if (edge.a?.bayJoint) nodes.set(edge.a.key,edge.a);
+  }
   for (const node of [...nodes.values()].sort((a,b)=>a.key<b.key?-1:1)) {
     const list=node.edges.filter(({edge})=>edge.cls!=='track' && edge.service!=='driveway');
     if (list.some(q=>q.edge.roundabout || q.edge.roundApproach) || list.length!==3 || list.some(({edge})=>!edge.oneway || edge.rank<4) || node.edges.length!==3) continue;
@@ -22,7 +30,15 @@ export function alignGores(nodes) {
     if (!starts.length || !ends.length) continue;
     const diverge=starts.length===2,trunk=(diverge?ends:starts)[0],branches=(diverge?starts:ends).map(q=>({...q,dir:bearing(q.edge.points,q.out)}));
     const back=bearing(trunk.edge.points,trunk.out);
-    if (branches.some(b=>b.dir[0]*back[0]+b.dir[1]*back[1]>-.72)) continue;
+    // A gore parts at a shallow angle (both branches within 30 degrees of the trunk); a branch turning further away is a junction's arm
+    // (a slip lane, a turn), which stops its lines at the junction.
+    if (branches.some(b=>b.dir[0]*back[0]+b.dir[1]*back[1]>-.87)) continue;
+    // A slip lane (a junction's link, no ramp) joining a street merges under its yield: no gore, no peeled-off line. Smooth (G2) streets
+    // bring a slip in at a shallow angle, so it had read as a gore (int audit: an angular white outline and a pointed curb at Bass Lake Rd
+    // and Zachary Ln's east merge, which deployed never drew). A slip parting from a street keeps its gore (deployed's diverge paint).
+    // The street itself runs on through the merge (node.merge): its lane lines and median edge are not stopped there as at a junction
+    // (network.js trim); only the slip's own guide ends (int2 audit: Zachary's east departure lost both for 16 m either side).
+    if (!diverge && !trunk.edge.freeway && branches.some(b=>isSlip(b.edge))) {node.merge=true;continue;}
     node.gore=true;
     branches.sort((a,b)=>senior(a.edge,b.edge));
     const [main,ramp]=branches;
@@ -37,40 +53,77 @@ export function alignGores(nodes) {
     if (want<.4) continue;
     const moved=[];
     let met=false,s=0;
-    for (;s<=reach;s+=STEP) {
+    for (;s<=reach;s+=FINE) {
       const p=pointAt(line,Math.max(.001,s)),q=project(through,p.x,p.z),lat=q.side===side?q.distance:-q.distance;
-      const k=1.6,h=Math.max(0,Math.min(1,.5+.5*(lat-want)/k)),next=want+(lat-want)*h+k*h*(1-h);
+      const k=Math.max(1.6,want*1.2),h=Math.max(0,Math.min(1,.5+.5*(lat-want)/k)),next=want+(lat-want)*h+k*h*(1-h);
       // Follow the senior line where the ramp would cross it, and itself once it is clear.
       moved.push(h>=1?[p.x,p.z]:[q.x-q.dz*side*next,q.z+q.dx*side*next]);
       if (h>=1) {met=true;break;}
     }
     if (!met) continue;
-    const rest=slice(line,s+STEP*.5,total),points=[...moved,...rest].filter((p,i,all)=>!i || dist(p,all[i-1])>.3);
+    const rest=slice(line,s+FINE*.5,total),points=[...moved,...rest].filter((p,i,all)=>!i || dist(p,all[i-1])>.3);
     ramp.edge.points=ramp.out?points:points.reverse();
     ramp.edge.length=lengthOf(ramp.edge.points);
     ramp.edge.box=boxOf(ramp.edge.points);
   }
 }
 
+/** Length of a taper that moves a pavement edge `change` metres at `speed` m/s: the MUTCD merging length (L = WS^2/60 under 45 mph,
+ *  WS at 45 or more, feet and mph), at least 12 m. */
+/** The speed a transition is designed for (m/s): the posted limit the survey tags (OSM maxspeed, then the inventory's), else the
+ *  class's running speed. Taper lengths are the posted speed's (MUTCD 3B / 6C.08); edge.speed stays traffic's running speed. */
+export const designSpeed=(e,fallback=15)=>e?.facts?.speed ?? e?.facts?.hpms?.speed ?? e?.speed ?? fallback;
+export function taperLength(change,speed) {
+  const W=Math.abs(change)/.3048,S=speed*2.23694;
+  return Math.max(12,(S<45?W*S*S/60:W*S)*.3048);
+}
 /** Where a stretch widens toward a wider one it continues: edge.taperA / taperB = {reach, lo, hi} (offsets right of the edge's own
  *  direction of its pavement edges at the joint, easing to its own over reach). A stretch a run has moved (runs.js) widens on the
- *  side its new lane opens. */
+ *  side its new lane opens. Of three streets at a gore, the two that run straight on into one another. Clears earlier tapers
+ *  first, so it can be asked again after widths change (streets/kerbs.js). */
 export function planTapers(nodes) {
+  // Two-way sections about their through lanes first (sides.js): the tapers below join those pavements.
+  fitSides([...new Set([...nodes.values()].flatMap(n=>n.edges.map(q=>q.edge)))]);
+  for (const node of nodes.values()) for (const {edge} of node.edges) {delete edge.taperA;delete edge.taperB;}
   for (const node of nodes.values()) {
     const list=node.edges.filter(({edge})=>edge.rank>=4 && !edge.link);
+    // Only where a street runs straight on from one piece into the next, or parts at a gore: at a junction the corners' kerbs are the
+    // junction's, and a taper would pave its verges.
     if (list.some(q=>q.edge.roundabout || q.edge.roundApproach) || list.length<2 || list.length>3 || list.length===3 && !node.gore) continue;
-    const [a,b]=list.map(q=>({...q,dir:bearing(q.edge.points,q.out)}));
-    if (a.edge.oneway!==b.edge.oneway || a.dir[0]*b.dir[0]+a.dir[1]*b.dir[1]>-.85) continue;
-    const thin=a.edge.half<b.edge.half || a.edge.half===b.edge.half && a.edge.id<b.edge.id?a:b,wide=thin===a?b:a,edge=thin.edge;
+    const dirs=list.map(q=>({...q,dir:bearing(q.edge.points,q.out)}));
+    let pair=null;
+    for (let i=0;i<dirs.length;i++) for (let k=i+1;k<dirs.length;k++) {
+      const a=dirs[i],b=dirs[k],dot=a.dir[0]*b.dir[0]+a.dir[1]*b.dir[1];
+      if (a.edge===b.edge || a.edge.oneway!==b.edge.oneway || a.edge.oneway && a.out===b.out || dot>-.85) continue;
+      if (dirs.length>2 && (a.edge.name ?? '')!==(b.edge.name ?? '')) continue;
+      if (!pair || dot<pair.dot-1e-9) pair={a,b,dot};
+    }
+    if (!pair) continue;
+    const {a,b}=pair;
+    const thin0=a.edge.half<b.edge.half || a.edge.half===b.edge.half && a.edge.id<b.edge.id?a:b,wide0=thin0===a?b:a;
+    // Where both carry the same lanes the difference is shoulder or parking room, which the photograph and the class guess: it tapers
+    // over a shoulder taper (MUTCD L/3), so little verge is paved. A lane gained tapers over the merging length.
+    const count=e=>(e.lanes?.[0] ?? 0)+(e.lanes?.[1] ?? 0)+(e.centre>0?1:0),same=count(a.edge)===count(b.edge);
+    const thin=thin0,wide=wide0,edge=thin.edge;
     // Pavement on the ground widens toward a wider deck; a deck keeps its own width.
     if (edge.bridge) continue;
     const line0=thin.out?edge.points:edge.points.toReversed(),start=pointAt(line0,0);
     const end=wide.out?wide.edge.points[0]:wide.edge.points.at(-1),d=(end[0]-start.x)*-start.dz+(end[1]-start.z)*start.dx;
     const lo0=d-wide.edge.half,hi0=d+wide.edge.half,change=Math.max(Math.abs(lo0+edge.half),Math.abs(hi0-edge.half));
-    if (change<.3) continue;
-    const reach=Math.min(edge.length*.8,edge.freeway?30+change*30:8+change*12);
+    if (change<.1) continue;
+    // A freeway widens for the lane its ramp brings over the ramp's own length (its gore paint and dotted lines are laid against that).
+    const L=taperLength(change,Math.max(designSpeed(edge,11),designSpeed(wide.edge,11)));
+    const reach=Math.min(edge.length*.8,edge.freeway?30+change*30:same?Math.max(12,L/3):L);
     // In the edge's own direction: seen from its far end the sides change places.
     edge[thin.out?'taperA':'taperB']=thin.out?{reach,lo:lo0,hi:hi0}:{reach,lo:-hi0,hi:-lo0};
+  }
+  // Where a two-way street parts into two carriageways it tapers into their outer kerbs (splits.js).
+  splitTapers(nodes,taperLength,sidesAt);
+  // Keep a joint exact even on a short link with tapers at both ends.
+  for (const node of nodes.values()) for (const {edge:e,out} of node.edges) {
+    if (!out || !e.taperA || !e.taperB) continue;
+    const k=e.length/(e.taperA.reach+e.taperB.reach);
+    if (k<1) {e.taperA.reach*=k;e.taperB.reach*=k;}
   }
 }
 /** [left, right] half-widths of an edge's pavement s metres along it. */
@@ -114,22 +167,28 @@ export function tapers(nodes) {
 export function neighbours(edge,edges) {
   const box=edge.box,near=edges.filter(o=>o!==edge && o.rank>=4 && o.oneway && edge.oneway && o.bridge===edge.bridge && o.box[0]-o.half<box[2]+edge.half && o.box[2]+o.half>box[0]-edge.half && o.box[1]-o.half<box[3]+edge.half && o.box[3]+o.half>box[1]-edge.half);
   if (!near.length) return null;
-  const lanesOf=new Map();
+  const lanesOf=new Map(),shared=new Map();
+  for (const o of near) for (const n of [edge.a,edge.b]) if (n?.gore && (o.a===n || o.b===n)) shared.set(o,n);
   return (x,z,dx,dz,any)=>{
     let hit=false;
     for (const o of near) {
       if (x<o.box[0]-o.half || x>o.box[2]+o.half || z<o.box[1]-o.half || z>o.box[3]+o.half || !any && senior(edge,o)<0) continue;
-      const q=project(o.points,x,z);
-      if (!(q.distance<o.half-.4 && q.s>.05 && q.s<o.length-.05 && q.dx*dx+q.dz*dz>.82)) continue;
+      const q=project(o.points,x,z),band=o=>{if (!lanesOf.has(o)) {const f=laneOffsets(o),all=[...f.forward,...f.backward.map(v=>-v)];lanesOf.set(o,all.length?[Math.min(...all)-f.width/2,Math.max(...all)+f.width/2]:null);}return lanesOf.get(o);};
+      // The twin carriageway beyond a median's nose, where the two pavements run into one another before a junction: an edge line lying
+      // on its lanes is not painted (each carriageway's yellow keeps to the ground between the two).
+      if (any && q.dx*dx+q.dz*dz<-.82 && q.distance<o.half && q.s>.05 && q.s<o.length-.05) {const b=band(o),lat=q.side*q.distance;if (b && lat>b[0]+.3 && lat<b[1]-.3) return true;continue;}
+      // Near a gore both share, a branch still turning away from the senior road is covered on the senior's lanes whatever its heading:
+      // no branch line is painted across the main road.
+      const parting=shared.get(o),near=parting && Math.hypot(x-parting.x,z-parting.z)<60 && senior(edge,o)>0;
+      if (!(q.distance<o.half-.4 && q.s>.05 && q.s<o.length-.05 && q.dx*dx+q.dz*dz>(near?.3:.82))) continue;
       if (any) {
-        if (!lanesOf.has(o)) {const f=laneOffsets(o),all=[...f.forward,...f.backward.map(v=>-v)];lanesOf.set(o,all.length?[Math.min(...all)-f.width/2,Math.max(...all)+f.width/2]:null);}
-        const band=lanesOf.get(o),lat=q.side*q.distance;
-        if (o.link && band && lat>band[0]-1.2 && lat<band[1]-1) {
+        const lanes=band(o),lat=q.side*q.distance;
+        if (o.link && lanes && lat>lanes[0]-1.2 && lat<lanes[1]-1) {
           if (!edge.link) {hit='dot';continue;}
           if (senior(edge,o)<0) {hit||='lane';continue;}
         }
         // On the neighbour's shoulder, not its lanes: this is the outer edge of the two together, and stays.
-        if (band && (lat<band[0]-.5 || lat>band[1]+.5)) continue;
+        if (lanes && (lat<lanes[0]-.5 || lat>lanes[1]+.5)) continue;
       }
       return true;
     }

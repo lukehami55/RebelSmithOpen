@@ -22,6 +22,27 @@ export function pointAt(points,distance) {
   return {x,z,dx:1,dz:0};
 }
 
+/** pointAt for distances asked in increasing order, each answered where the last left off: the same answers, without walking the line
+ *  from its start every time (a smaller distance starts again from the start). */
+export function walker(points) {
+  let i=1,before=0;
+  return distance=>{
+    if (distance<before) {i=1;before=0;}
+    for (;i<points.length;i++) {
+      const [ax,az]=points[i-1],[bx,bz]=points[i],l=Math.hypot(bx-ax,bz-az);
+      if (l<1e-6) continue;
+      const left=distance-before;
+      if (left<=l || i===points.length-1) {
+        const t=left/l;
+        return {x:ax+(bx-ax)*t,z:az+(bz-az)*t,dx:(bx-ax)/l,dz:(bz-az)/l};
+      }
+      before+=l;
+    }
+    const [x,z]=points[0];
+    return {x,z,dx:1,dz:0};
+  };
+}
+
 /** Sub-line between two distances. */
 export function slice(points,from,to) {
   const out=[],total=lengthOf(points),a=Math.max(0,from),b=Math.min(total,to);
@@ -64,9 +85,10 @@ export function samples(points,spacing) {
   return out;
 }
 
-/** Parallel line at a signed lateral offset (positive = right of travel), mitred. */
+/** Parallel line at a signed lateral offset (positive = right of travel), mitred. Where the offset is more than a bend's radius on its
+ *  inner side the parallel line would fold back on itself: the folded stretch is drawn together to the point where it crosses. */
 export function offsetLine(points,offset) {
-  const out=[];
+  const out=[],from=[];
   for (let i=0;i<points.length;i++) {
     const a=points[Math.max(0,i-1)],b=points[i],c=points[Math.min(points.length-1,i+1)];
     let n1=null,n2=null;
@@ -80,6 +102,24 @@ export function offsetLine(points,offset) {
     if (m<1e-6) {mx=n1[0];mz=n1[1];} else {mx/=m;mz/=m;}
     const k=Math.min(2.2,1/Math.max(.35,mx*n1[0]+mz*n1[1]));
     out.push([b[0]+mx*offset*k,b[1]+mz*offset*k]);
+    from.push([i,i]);
+  }
+  return offset?unfold(points,out,from):out;
+}
+// A step of the parallel line that runs against the stretch of centreline it stands for is folded: its two ends become one, at their
+// middle, standing for the whole stretch; until no step runs backwards.
+function unfold(points,out,from) {
+  for (let pass=0;pass<64 && out.length>2;pass++) {
+    let folded=false;
+    for (let k=1;k<out.length;k++) {
+      const a=points[from[k-1][0]],b=points[from[k][1]],ox=out[k][0]-out[k-1][0],oz=out[k][1]-out[k-1][1];
+      if ((b[0]-a[0])*ox+(b[1]-a[1])*oz>=0 || from[k][1]===from[k-1][0]) continue;
+      out.splice(k-1,2,[(out[k-1][0]+out[k][0])/2,(out[k-1][1]+out[k][1])/2]);
+      from.splice(k-1,2,[from[k-1][0],from[k][1]]);
+      folded=true;
+      if (out.length<=2) break;
+    }
+    if (!folded) break;
   }
   return out;
 }

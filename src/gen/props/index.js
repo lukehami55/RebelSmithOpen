@@ -13,46 +13,80 @@ import {Sink} from '../buildings/mesh.js';
 import {overheadShare,tallOf} from './overhead.js';
 import {contactLines,stationsOf as gridStations} from './contact.js';
 
+// A mast stands on a kerbed street island as on a walk: a slip lane's refuge is often the only corner a far-side mast has (Bass
+// Lake/Northwest lost its mast arms so). Islands are laid as flat courts, which the clearance rules keep masts off; a painted island is road.
+const ISLAND_ON=['ground','sidewalk','path','hard','gravel','dirt','court'];
+export const islandGround=(islands,x,z)=>(islands ?? []).some(i=>!i.paint && (!i.box || overlaps(i.box,[x,z,x,z],.5)) && insideRing(i.outer,x,z))?{on:ISLAND_ON}:{};
+
 export function generateProps(tile) {
   const {bounds:[w,n,e,s],network,vectors,region}=tile,put=new Placer(tile),{rows,own}=put,names=new Sink(),say=roadNames(tile,names,put);
   const clear=(x,z,r)=>put.clear(x,z,r),place=(...a)=>put.place(...a);
   // What stands first is told by name, never by the order a tile happened to read its streets.
   const edges=network.edges.toSorted((a,b)=>a.id<b.id?-1:1),controls=new Map([...tile.controls].sort((a,b)=>a[0]<b[0]?-1:1));
 
-  // Mast arm on the far right corner of the whole junction, one head per lane.
-  const centres=new Map(),cabinets=new Set();
+  // Signals as US junctions carry them: for every approach a mast arm from the far-right corner (beyond the leg straight ahead, or
+  // across the junction where there is none), one head over each lane and one on the pole; where that corner has no room, a pole
+  // with its head on the far-left corner (a median or the far kerb).
+  const legs=new Map(),cabinets=new Set();
   for (const plan of controls.values()) {
-    const c=centres.get(plan.cluster) ?? {x:0,z:0,n:0};
-    c.x+=plan.node.x;c.z+=plan.node.z;c.n++;
-    centres.set(plan.cluster,c);
+    if (!legs.has(plan.cluster)) legs.set(plan.cluster,[]);
+    for (const arm of plan.arms) if (!arm.inner) legs.get(plan.cluster).push({arm,node:plan.node});
   }
+  function farSide(plan,arm,p,ex,ez) {
+    // The leg straight ahead: where it leaves the junction, past its crosswalk.
+    let best=null;
+    for (const q of legs.get(plan.cluster) ?? []) {
+      if (q.arm===arm || q.arm.edge===arm.edge || !q.arm.leaves) continue;
+      const d=q.arm.dir[0]*ex+q.arm.dir[1]*ez;
+      if (d>.75 && (!best || d>best.d)) best={...q,d};
+    }
+    if (best) {
+      const {arm:o}=best,pts=o.out?o.edge.points:o.edge.points.toReversed(),q=pointAt(pts,Math.min(o.edge.length,o.crosswalk && o.line?o.line.s+2.4:o.trim+1.5));
+      return {x:q.x,z:q.z,half:o.edge.half};
+    }
+    // None (a tee): across the junction, as far beyond its middle as the approach stops before it; the middle of the nodes near this one.
+    const near=(legs.get(plan.cluster) ?? []).map(q=>q.node).filter((n,i,a)=>a.indexOf(n)===i && Math.hypot(n.x-plan.node.x,n.z-plan.node.z)<25);
+    const cx=near.reduce((v,n)=>v+n.x,0)/near.length,cz=near.reduce((v,n)=>v+n.z,0)/near.length;
+    const depth=Math.max(6,2*((cx-p.x)*ex+(cz-p.z)*ez)-1);
+    return {x:p.x+ex*depth,z:p.z+ez*depth,half:arm.edge.half};
+  }
+  const mastFits=(x,z)=>put.fits('signal.mast',x,z,0,islandGround(tile.streetIslands,x,z));
   function signal(plan,arm,at) {
     const {edge}=arm;
     if (edge.link) return;
-    const c=centres.get(plan.cluster),p=at(arm.trim+2),ex=-p.dx,ez=-p.dz,rx=p.dz,rz=-p.dx;
-    const depth=Math.max(6,2*((c.x/c.n-p.x)*ex+(c.z/c.n-p.z)*ez)-1),far=[p.x+ex*depth,p.z+ez*depth];
+    const p=at(arm.bar ?? arm.trim+1.3),ex=-p.dx,ez=-p.dz,rx=p.dz,rz=-p.dx;
     const {forward,backward}=laneOffsets(edge),lanes=edge.oneway?forward:arm.out?backward:forward;
-    let corner=null;
-    for (let out=edge.half+.7;out<edge.half+16 && !corner;out+=.4) for (const back of [0,2,4,-2]) {
-      const x=far[0]+rx*out-ex*back,z=far[1]+rz*out-ez*back;
-      if (put.fits('signal.mast',x,z)) {corner=[x,z,out];break;}
+    if (!lanes.length) return;
+    const far=farSide(plan,arm,p,ex,ez),along=(far.x-p.x)*ex+(far.z-p.z)*ez,lat=(far.x-p.x)*rx+(far.z-p.z)*rz;
+    // On the approach's own line, at the far side; lateral offsets from the approach's centreline (right positive).
+    const base=[p.x+ex*along,p.z+ez*along],yaw=Math.atan2(p.dx,p.dz),inner=Math.min(...lanes),offset=hashString(plan.cluster)%1000/1000*42.4;
+    let corner=null,left=null;
+    for (let out=lat+far.half+.7;out<lat+far.half+9 && !corner;out+=.4) for (const back of [0,1.5,3,-1.5]) {
+      const x=base[0]+rx*out-ex*back,z=base[1]+rz*out-ez*back;
+      if (mastFits(x,z)) {corner=[x,z,out];break;}
     }
-    if (!corner || !lanes.length) return;
-    const yaw=Math.atan2(p.dx,p.dz),inner=Math.min(...lanes),reach=corner[2]-inner+.4;
-    if (reach>24) return;
-    const mine=place('signal.mast',corner.slice(0,2),yaw,{variant:reach,extra:arm.phase},.16,6);
-    if (mine) say.mast(plan,arm,corner,yaw);
-    // One controller cabinet for the junction, behind its first mast.
-    if (!cabinets.has(plan.cluster)) {
+    if (!corner) for (let out=lat-far.half-.7;out>lat-far.half-9 && !left;out-=.4) for (const back of [0,1.5,3]) {
+      const x=base[0]+rx*out-ex*back,z=base[1]+rz*out-ez*back;
+      if (mastFits(x,z)) {left=[x,z,out];break;}
+    }
+    const pole=corner ?? left;
+    if (!pole) return;
+    // From the right a mast arm reaches over the lanes (24 m at most); from the left a pole stands with its head on it.
+    const reach=corner?Math.min(24,corner[2]-inner+.4):.6,mine=place('signal.mast',pole.slice(0,2),yaw,{variant:reach,extra:arm.phase},.16,6);
+    if (mine && corner) say.mast(plan,arm,corner,yaw);
+    if (!cabinets.has(plan.cluster) && corner) {
       const spot=put.settle('utility.cabinet',corner[0]+rx*1.6+ex*1.2,corner[1]+rz*1.6+ez*1.2,rx,rz,{yaw,max:4});
       if (spot) {place('utility.cabinet',spot,yaw,{},.45,1.5);cabinets.add(plan.cluster);}
     }
     if (!mine) return;
-    const offset=hashString(plan.cluster)%1000/1000*42.4,y=tile.height(corner[0],corner[1])+5.35;
-    for (const lane of lanes.slice(0,4)) {
+    const g=tile.height(pole[0],pole[1]);
+    if (corner) for (const lane of lanes.slice(0,5)) {
       const d=corner[2]-lane;
-      rows.add('signal.head',corner[0]-rx*d,y,corner[1]-rz*d,yaw,{variant:arm.phase,extra:offset});
+      if (d<=reach) rows.add('signal.head',corner[0]-rx*d,g+5.35,corner[1]-rz*d,yaw,{variant:arm.phase,extra:offset});
     }
+    // A head on the pole, facing the approach at eye height.
+    const side=corner?-.32:.32;
+    rows.add('signal.head',pole[0]+rx*side,g+3.3,pole[1]+rz*side,yaw,{variant:arm.phase,extra:offset});
   }
 
   for (const plan of controls.values()) {

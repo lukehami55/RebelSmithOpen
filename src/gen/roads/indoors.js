@@ -1,6 +1,7 @@
 // Streets and walls settled against each other. A drive or aisle drawn too close to a wall moves over, as the pavement
 // really lies; what runs on inside a building (a ramp, a garage, rows drawn before it was built) carries no lanes there.
 import {lengthOf,samples,tidy} from '../../core/line.js';
+import {easeEnds} from './curves.js';
 import {laneOffsets} from './offsets.js';
 import {isMinor} from './network.js';
 import {wallIndex} from './walls.js';
@@ -96,13 +97,9 @@ function fresh(edge) {
   edge.length=lengthOf(edge.points);
   edge.box=edge.points.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
 }
-/** Ends that moved take the line with them over its first few metres. */
+/** Ends that moved take the line with them over its first few metres, eased in and out (curves.js), so it bends without a corner. */
 function ease(edge,[a,b]) {
-  const total=edge.length,out=samples(edge.points,3).map(p=>{
-    const ka=a?Math.max(0,1-p.s/12):0,kb=b?Math.max(0,1-(total-p.s)/12):0;
-    return [p.x+(a?a[0]*ka:0)+(b?b[0]*kb:0),p.z+(a?a[1]*ka:0)+(b?b[1]*kb:0)];
-  });
-  edge.points=tidy(out,.1);
+  edge.points=easeEnds(edge.points,a ?? [0,0],b ?? [0,0],12);
   fresh(edge);
 }
 /** Stretches of an edge between s0 and s1 that lie in the open. */

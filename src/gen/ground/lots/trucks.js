@@ -5,7 +5,6 @@ import {insidePolygon,overlaps} from '../../../data/geography.js';
 import {hashPoint} from '../../../core/rng.js';
 import {fixedOf} from '../../../core/fixed.js';
 import {collide,comesNear,corners} from './stalls.js';
-import {dominantAngle,extent} from './guess.js';
 
 // Places that serve rigs; lots named for them (rest areas map their truck lots apart, named so).
 export const RIGS=/truck.?stop|truckstop|travel.?(cent|plaza|stop)|truck_gas|service.?plaza/i;
@@ -77,4 +76,26 @@ export function parkRigs(stalls,bounds,height,origin=null) {
     colliders.push({type:'prism',kind:'car',y0:height(hx,hz)-.2,y1:height(hx,hz)+4.1,ring});
   }
   return {data,colliders};
+}
+
+/** The way a lot's rows run: its outline's strongest direction, along the longer side. */
+function dominantAngle(ring) {
+  const bins=new Float64Array(90);
+  ring.forEach(([x,z],i)=>{
+    const [a,b]=ring[(i+1)%ring.length],l=Math.hypot(a-x,b-z);
+    if (l<1) return;
+    const deg=((Math.atan2(b-z,a-x)*180/Math.PI)%90+90)%90;
+    for (let k=-2;k<=2;k++) bins[(Math.round(deg)+k+90)%90]+=l*(3-Math.abs(k));
+  });
+  let best=0;
+  bins.forEach((v,i)=>{if (v>bins[best]) best=i;});
+  // Rows run the longer way.
+  const t=best*Math.PI/180,[u0,v0,u1,v1]=extent(ring,t);
+  return u1-u0>=v1-v0?t:t+Math.PI/2;
+}
+function extent(ring,t) {
+  const c=Math.cos(t),s=Math.sin(t);
+  let u0=Infinity,u1=-Infinity,v0=Infinity,v1=-Infinity;
+  for (const [x,z] of ring) {const u=x*c+z*s,v=-x*s+z*c;u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v);}
+  return [u0,v0,u1,v1];
 }

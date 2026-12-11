@@ -1,7 +1,7 @@
 import {spaceOf} from '../../world/clearance.js';
 import {grow,cut,rectFrame,insideShape,makeFrame} from '../recreation/geometry.js';
 import {assemble} from '../recreation/assemble.js';
-import {lengthOf,pointAt,project} from '../../core/line.js';
+import {lengthOf,pointAt,project,walker} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {sitesOf} from '../../data/sites.js';
 import {neighbours} from '../roads/gores.js';
@@ -80,8 +80,9 @@ export function shoulderRumbles(paint,e,pitch=1.15) {
   for (const side of offsets?[-1,1]:[1]) {
     const r=(e.half-.42)*side;
     if (offsets && Math.max(...lanes.map(o=>side*o))+offsets.width/2>e.half-.68) continue;
+    const along=walker(e.points);
     for (let s=e.trimA+2;s<e.length-e.trimB;s+=pitch) {
-      const p=pointAt(e.points,s);
+      const p=along(s);
       if (paint.covered?.(p.x-p.dz*r,p.z+p.dx*r,p.dx,p.dz,true)) continue;
       paint.polygon([p.x,p.z],p.dx,p.dz,[[-.09,r-.15],[.09,r-.15],[.09,r+.15],[-.09,r+.15]],[.13,.13,.13]);
     }
@@ -177,6 +178,7 @@ export function assembleStreet(tile,plan) {
   // Median bodies whose middle the tile holds, for the audit (tools/look/audit-page.js, E rules).
   const [w,n,e,so]=tile.bounds;
   meta.medians=(tile.medianPlan?.bodies ?? []).filter(b=>{const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2;return x>=w && x<e && z>=n && z<so;}).map(b=>({fill:b.fill,ring:b.outer.map(([x,z])=>[Math.round(x*100)/100,Math.round(z*100)/100])}));
+  meta.islands=(tile.streetIslands ?? []).filter(i=>i.x>=w && i.x<e && i.z>=n && i.z<so).map(i=>({form:i.form,fill:i.fill,paint:Boolean(i.paint),x:Math.round(i.x),z:Math.round(i.z),ring:i.outer.map(([x,z])=>[Math.round(x*10)/10,Math.round(z*10)/10])}));
   meta.drives=(tile.drivePlan?.drives ?? []).filter(d=>d.x>=w && d.x<e && d.z>=n && d.z<so).map(d=>d.points.map(([x,z])=>[Math.round(x*100)/100,Math.round(z*100)/100]));
   out.meta={...meta,shade:plan.shade.length,stands:plan.stands.length,bands:tile.network.edges.reduce((n,e)=>n+(e.streetBands?.length ?? 0),0)};
   return out;

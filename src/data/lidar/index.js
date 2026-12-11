@@ -221,8 +221,31 @@ export class LidarSource {
     }
     // Overhead wires along the streets (props: where a pole line runs).
     const wires=wiresOf(points,footprints,bounds);
-    return {project:project.name,year:project.year || null,canopies,roofs,towers,wires,stats,...(debug?{model,points}:{})};
+    const vehicles=vehicleCells(points,roofBox,footprints,profile);
+    return {project:project.name,year:project.year || null,canopies,roofs,towers,wires,vehicles,stats,...(debug?{model,points}:{})};
   }
 }
 
 const nodeUrl=(project,key)=>`${project.url}ept-data/${key}.laz`;
+
+/**
+ * What stands on open ground at a vehicle's height, by the metre: car-height returns (0.8-2.4 m above ground), trailer-height
+ * returns (2.8-4.6 m) and returns from the ground itself, counted per cell outside buildings and, where the survey classifies
+ * vegetation, outside it. Lots read parked rows from it (gen/ground/lots). {bounds, step, cols, rows, car, tall, bare}
+ */
+function vehicleCells(points,box,footprints,profile) {
+  const step=1,[w,n,e,s]=box,cols=Math.ceil((e-w)/step),rows=Math.ceil((s-n)/step),car=new Uint8Array(cols*rows),tall=new Uint8Array(cols*rows),bare=new Uint8Array(cols*rows);
+  for (let i=0;i<points.n;i++) {
+    const h=points.hag[i];
+    if (!(h<4.6) || footprints.at(points.x[i],points.z[i])>=0) continue;
+    const c=points.cls[i];
+    if (profile.vegetation && c>=3 && c<=5) continue;
+    const k=Math.floor((points.x[i]-w)/step),j=Math.floor((points.z[i]-n)/step);
+    if (k<0 || j<0 || k>=cols || j>=rows) continue;
+    const o=j*cols+k;
+    if (h<.35) {if (bare[o]<255) bare[o]++;}
+    else if (h>=.8 && h<=2.4) {if (car[o]<255) car[o]++;}
+    else if (h>=2.8) {if (tall[o]<255) tall[o]++;}
+  }
+  return {bounds:box,step,cols,rows,car,tall,bare};
+}
