@@ -9,6 +9,7 @@ import * as clip from '../ground/clip.js';
 import {colourClass,lightness} from '../recreation/palette.js';
 import {kerbAt} from './sides.js';
 import {bedNose,railPocket,splitRefuge} from './separators.js';
+import {accessPocket} from './access-pockets.js';
 
 const STEP=2,MOW=.8,REACH=36,WHOLE=600,JOIN=4.5,OPEN={open:true};
 
@@ -140,7 +141,7 @@ export function accessOpening(e,image) {
       }
       return piece;
     };
-    return {tips:[at(-l,left),at(r,right)],outer:[...nose(r,right),...nose(-l,left).reverse()]};
+    return {staggered:true,tips:[at(-l,left),at(r,right)],outer:[...nose(r,right),...nose(-l,left).reverse()]};
   }
   return {tips:[at(-l,0),at(r,0)],outer:[at(-l-3,-w),at(r+3,-w),at(r+.35,-1),at(r,0),at(r+.35,1),at(r+3,w),
     at(-l-3,w),at(-l-.35,1),at(-l,0),at(-l-.35,-1)]};
@@ -303,15 +304,35 @@ export function medianBodies(tile,network,pavement) {
   for (let i=0;i<runs.length;i++) for (let j=i+1;j<runs.length;j++) {
     if (ends(runs[i]).some(a=>ends(runs[j]).some(b=>Math.hypot(a.mx-b.mx,a.mz-b.mz)<JOIN))) root[find(i)]=find(j);
   }
-  const medians=new Map(),bays=[],refuges=[];
-  for (const e of network.edges) if (e.cls==='service' && overlaps(e.box,tile.padded,36)) {
+  const medians=new Map(),bays=[],refuges=[],fitted=[];
+  for (const e of ways) {
+    delete e.medianOwnsYellow;
+    delete e.medianPocket;
+    delete e.medianPocketStart;
+  }
+  for (const e of network.edges) if (e.cls==='service' && overlaps(e.box,tile.padded,100)) {
     const opening=accessOpening(e,tile.imagery);
     if (opening) {
       bays.push(opening);
       e.a.medianAccess=e.b.medianAccess=opening.tips;
+      if (!opening.staggered) continue;
+      for (const [i,node] of [e.a,e.b].entries()) {
+        const edge=node.edges.find(q=>!q.out && divided(q.edge)).edge;
+        const other=(i?e.a:e.b).edges.find(q=>q.out && divided(q.edge) && q.edge.name===edge.name)?.edge;
+        const pocket=accessPocket(edge,other,opening.tips[i],tile.imagery);
+        if (!pocket || railOn(tile,pocket.outer) || paintedOn([edge,other])) continue;
+        edge.medianPocket=true;
+        other.medianPocketStart=pocket.start;
+        fitted.push(pocket);
+        bays.push(pocket.pavement);
+        // Bridge the last sample to the next run under the existing
+        // kerbs. The normal pavement subtraction still cuts any crossing.
+        const key=pocket.fill+'|0';
+        if (!byFill.has(key)) byFill.set(key,[]);
+        byFill.get(key).push(pocket.seam);
+      }
     }
   }
-  for (const e of ways) delete e.medianOwnsYellow;
   runs.forEach((r,i)=>{const k=find(i);if (!medians.has(k)) medians.set(k,[]);medians.get(k).push(r);});
   for (const list of medians.values()) {
     if (!list.some(r=>r.near)) continue;
@@ -405,9 +426,13 @@ export function medianBodies(tile,network,pavement) {
   // Turn bays are street: the median's body stands beside them. A painted median is one pour with its carriageways: its strips (one per
   // piece) are grown a metre so no sliver of ground is left where two pieces' strips meet.
   const painted=bays.filter(b=>b.painted),paved=bays.length?clip.dropSmall(clip.union(clip.polygonRegion(bays.filter(b=>!b.painted)),painted.length?clip.offset(clip.polygonRegion(painted),1,{round:true}):[]),1):[];
-  let taken=clip.polygonRegion(refuges);
-  const bay=refuges.length?clip.subtract(paved,taken):paved;
+  // At a staggered opening the carriageway taper can cross the nose.
+  // Replace that short stretch of pavement and median together.
+  const restored=clip.polygonRegion(fitted);
+  let taken=refuges.length?clip.union(clip.polygonRegion(refuges),restored):restored;
+  const bay=taken.length?clip.subtract(paved,taken):paved;
   for (const {outer} of refuges) out.push({outer,holes:[],box:extent(outer),fill:'concrete'});
+  for (const {outer,fill} of fitted) out.push({outer,holes:[],box:extent(outer),fill});
   for (const [key,rings] of [...byFill].sort(([a],[b])=>a<b?-1:1)) {
     const [fill,thin]=key.split('|');
     let body=clip.subtract(clip.polygonRegion(rings),pavement,taken,bay);
@@ -421,7 +446,8 @@ export function medianBodies(tile,network,pavement) {
       out.push({outer,holes:p.holes.map(clip.fromRing),box:extent(outer),fill:finish});
     }
   }
-  return {bodies:out,whole:taken,bays:bay,approaches:refuges.map(({lines,bars})=>({lines,bars}))};
+  const approaches=refuges.map(({lines,bars})=>({lines,bars})).concat(fitted.map(p=>p.paint));
+  return {bodies:out,whole:taken,bays:bay,restored,approaches};
 }
 /** Whether a piece of a median run is where a turn bay physically lies: within BAY of an opening the run ends at, or where the median
  *  narrows toward its end (the carriageway's taper into a bay). Elsewhere a wide median is planted unless its middle reads plainly hard. */
