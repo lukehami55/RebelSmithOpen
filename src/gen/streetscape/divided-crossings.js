@@ -6,6 +6,25 @@ const eligible=c=>c.arm && c.edge.oneway && !c.edge.link && !c.edge.bridge && !c
 const separate=t=>t?.['crossing:island']==='yes' || t?.crossing==='unmarked' || t?.crossing_ref==='none' ||
   t?.['crossing:markings'] && !/^(continental|zebra|yes)$/.test(t['crossing:markings']);
 
+// Median finish is sampled over a much longer run than a painted crossing.
+// Override a grass estimate only for an uninterrupted sequence of bright
+// strokes over neutral pavement, including a stroke on the nose itself.
+function paintedTip(read,imagery,at,lo,hi) {
+  const {pitch,bars}=read;
+  const sample=r=>{
+    const c=imagery.color(...at(0,r));
+    if (!c || Math.max(...c)-Math.min(...c)>28) return NaN;
+    return (c[0]+c[1]+c[2])/3;
+  };
+  const start=bars.findLastIndex(r=>r<lo),end=bars.findIndex(r=>r>hi);
+  if (start<0 || end-start<2) return false;
+  for (let i=start;i<end;i++) {
+    const a=bars[i],b=bars[i+1],gap=sample((a+b)/2);
+    if (Math.abs(b-a-pitch)>.35*pitch || !(gap>75 && Math.min(sample(a),sample(b))>Math.max(175,gap+15))) return false;
+  }
+  return true;
+}
+
 // An inbound arm and its departure across the median. Keep the fitted line
 // through both centres, with bars parallel to the entering traffic. In
 // particular the two carriageways need not carry the same number of lanes.
@@ -26,16 +45,19 @@ function pair(a,b,median,streets,imagery) {
   const box=(lo,hi)=>clip.polygonRegion([{outer:[at(lo,0),at(lo,d),at(hi,d),at(hi,0)]}]);
   const read=dividedBars(imagery,at,-a.left+.4,d+b.right-.4);
   // Never span an unknown gap between streets, or cut through a continuing
-  // divider. Only a short concrete nose backed by visible paint may recede.
+  // divider. Only a short nose backed by visible paint may recede.
   const mouth=box(-6,2.1),nose=clip.intersect(median.whole,mouth);
   if (clip.areaOf(clip.subtract(nose.length?mouth:box(-1.6,1.6),streets.curbed,streets.open,median.whole))>.1) return;
   if (nose.length) {
     if (!read || clip.intersect(median.whole,box(-6.5,-6)).length) return;
-    if (median.bodies.some(p=>p.fill!=='concrete' && clip.intersect(clip.polygonRegion([p]),nose).length)) return;
     const rs=nose.flatMap(ring=>clip.fromRing(ring).map(([u,v])=>(v-z)*dx-(u-x)*dz));
     const lo=Math.min(...rs),hi=Math.max(...rs);
     if (!read.bars.some(r=>r<lo) || !read.bars.some(r=>r>hi) ||
         !read.bars.some(r=>r>=lo && r<=hi)) return;
+    for (const p of median.bodies) {
+      if (p.fill==='concrete' || !clip.intersect(clip.polygonRegion([p]),nose).length) continue;
+      if (!p.inferredCover || p.fill!=='grass' || !paintedTip(read,imagery,at,lo,hi)) return;
+    }
   }
   const [mx,mz]=at(0,d/2);
   // The far kerb may be outside this tile's island survey. Anchor the

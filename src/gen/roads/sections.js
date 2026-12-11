@@ -9,6 +9,8 @@ import {corridor} from '../ground/clip.js';
 import {asPlanned} from '../streets2/section.js';
 import {specLines} from '../streets2/lines.js';
 import {bayOf} from './sides.js';
+import {shoulderOnly,turnGuide} from './turn-paint.js';
+import {turnOffset} from './slip-turn.js';
 export {sidesAt};
 
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11],ON=3.05,PERIOD=12.2,NARROW=.13;
@@ -223,6 +225,10 @@ const blend=(own,a,b,j,s,length)=>{
 
 /** A lane's line where its piece changes toward its neighbours. points: a trimmed stretch that begins `from` along the edge, in the lane's direction. */
 export function easedLane(edge,points,offset,dir,index,from,plain,flare=null) {
+  if (edge.turnFit?.parallel!=null && dir==='f') return samples(points,1).map(p=>{
+    const o=turnOffset(edge,from+p.s,offset);
+    return [p.x-p.dz*o,p.z+p.dx*o];
+  });
   if (edge.pocket && edge.a.gore && dir==='f') {
     const pocket=edge.pocket;
     return samples(points,1).map(p=>{
@@ -267,6 +273,11 @@ function tyreTracks(wear,edge,lines,j,s0,s1) {
   const [left,right]=sidesAt(edge,mid),gutter=edge.curbed?.5:.3;
   for (const o of [-left+gutter,right-gutter,...(!edge.oneway && !lines.length?[0]:[])]) if (!offs.some(f=>Math.abs(f(mid)-o)<1.1)) offs.push(()=>o);
   const order=offs.map((f,i)=>[f(mid),i]).sort((p,q)=>p[0]-q[0]);
+  if (edge.turnFit) {
+    const {width,forward}=laneOffsets(edge);
+    offs.splice(0,offs.length,...[-.5,.5].map(side=>s=>turnOffset(edge,s,forward[0])+side*width));
+    order.splice(0,order.length,[0,0],[width,1]);
+  }
   // HPMS counts both directions. Scale wear by approximate traffic per lane
   // and keep a class-based estimate where the survey has no counts.
   const lanes=Math.max(1,(edge.lanes?.[0] ?? 1)+(edge.lanes?.[1] ?? 0))*(edge.oneway?2:1);
@@ -275,6 +286,9 @@ function tyreTracks(wear,edge,lines,j,s0,s1) {
   const yellow=i=>i<lines.length && lines[i].color[2]<.4;
   for (let k=1;k<order.length;k++) {
     const A=offs[order[k-1][1]],B=offs[order[k][1]],gap=order[k][0]-order[k-1][0];
+    // The wide shoulder beyond a merge is not a second travelled lane.
+    if (edge.oneway && !edge.link && edge.lanes[0]===1 && shoulderOnly(edge) &&
+        A(mid)>laneOffsets(edge).forward[0]) continue;
     if (gap<2.7 || gap>5.2 || yellow(order[k-1][1]) && yellow(order[k][1])) continue;
     const list=samples(slice(edge.points,s0,s1),6);
     if (list.length<2) continue;
@@ -334,10 +348,12 @@ export function bayRun(edge,dir,side) {
 /** Paints an edge's lines between two distances. */
 export function paintLines(paint,edge,s0,s1,guide=false) {
   const j=joins(edge),lines=layoutOf(edge),end=Math.min(s1,edge.length),at0=s0<.02,at1=end>edge.length-.02;
+  if (edge.turnFit && !guide) turnGuide(paint,edge,s0,end,WHITE);
   lines.forEach((q,i)=>{
+    if (edge.medianPocket && (q.side===-1 || q.group==='left' && q.color[2]<.3)) return;
     // At a raised refuge the kerb bounds the slip. Its through road owns
     // the sole white separator, including the parallel part of the turn.
-    if (edge.link && q.group==='right' && (edge.a.channelised || edge.b.channelised)) return;
+    if (q.group==='right' && (shoulderOnly(edge) || edge.link && (edge.a.channelised || edge.b.channelised))) return;
     // A separator owns the yellow boundary over this whole carriageway piece.
     if (edge.medianOwnsYellow && q.group==='left' && q.color[2]<.3) return;
     if (guide && (!q.dir || q.side || (at0?j.a:j.b)?.match?.[i]==null)) return;
@@ -357,13 +373,7 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
       const at=k==='a'?0:edge.length,to=edge.parting[k]+NARROW;
       return [k,{to,reach:Math.min(edge.length*.9,taperLength(Math.abs(along(at)-to),designSpeed(edge)))}];
     })):null;
-    let slipStart=null;
-    if (edge.link && q.group==='right' && edge.a.exchange && edge.pocket) {
-      const trunk=edge.a.edges.find(q=>!q.out).edge;
-      const line=layoutOf(trunk).find(q=>q.group==='right');
-      if (line) slipStart=edge.half-trunk.half+line.off;
-    }
-    const off=slipStart!=null?s=>along(s)+(slipStart-along(0))*(1-ease(s/edge.pocket.reach)):!part?along:s=>{
+    const off=!part?along:s=>{
       let o=along(s);
       if (part.a) o+=(part.a.to-o)*(1-ease(s/part.a.reach));
       if (part.b) o+=(part.b.to-o)*(1-ease((edge.length-s)/part.b.reach));
@@ -391,14 +401,19 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
       const lo=gain('a')?reach:0,hi=gain('b')?edge.length-reach:edge.length;
       dots(from,Math.min(to,lo),0,1);dots(Math.max(from,hi),to,edge.length,-1);
       for (const [p,r] of dashRuns(edge,Math.max(from,lo),Math.min(to,hi))) strip(p,r,off,q);
-    } else if (q.style==='solid' && q.group==='right' && edge.accessGuide) {
-      strip(from,Math.min(to,edge.length-edge.accessGuide.cut),off,q);
+    } else if (q.style==='solid' && q.group==='right' && (edge.accessGuide || edge.accessExit)) {
+      const last=Math.min(to,edge.length-(edge.accessGuide?.cut ?? 0)),gap=edge.accessExit;
+      if (!gap) strip(from,last,off,q);
+      else {
+        strip(from,Math.min(last,gap.stop),off,q);
+        strip(Math.max(from,gap.resume),last,s=>q.off+(off(s)-q.off)*ease((s-gap.resume)/Math.max(.01,edge.length-gap.resume)),q);
+      }
     } else if (q.style==='solid' && edge.oneway && q.group==='left' && q.color[2]<.3 &&
       (edge.a.medianAccess || edge.b.medianAccess)) {
       // Use the same two noses as the curb. The service path crosses
       // diagonally, so neither of its endpoints defines the paint break.
       const station=([x,z])=>project(edge.points,x,z).s;
-      const lo=edge.a.medianAccess?Math.max(from,...edge.a.medianAccess.map(station)):from;
+      const lo=edge.a.medianAccess?Math.max(from,edge.medianPocketStart ?? 0,...edge.a.medianAccess.map(station)):from;
       const hi=edge.b.medianAccess?Math.min(to,...edge.b.medianAccess.map(station)):to;
       strip(lo,hi,off,q);
     } else if (q.style==='solid') strip(from,to,off,q);

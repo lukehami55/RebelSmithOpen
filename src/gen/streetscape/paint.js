@@ -9,7 +9,9 @@ const rect=(a,b,l,r)=>[[a,l],[b,l],[b,r],[a,r]];
 
 export function paintSeparators(paint,approaches) {
   const yellow=[.87,.62,.11];
-  for (const {lines,bars} of approaches ?? []) {
+  for (const {lines,bars,guides=[],arrow} of approaches ?? []) {
+    if (arrow) paint.shape(arrow.origin,arrow.dx,arrow.dz,laneArrow('l','standard'),WHITE);
+    for (const line of guides) paint.ribbon(line,0,.17,WHITE);
     for (const line of lines) paint.ribbon(line,0,.12,yellow);
     for (const bar of bars) paint.ribbon(bar,0,.24,yellow);
   }
@@ -106,7 +108,11 @@ export function crosswalk(paint,p,half,{style='continental',width=2.75,pitch=1.2
   } else if (style!=='lines') {
     // Bars centred on the street's middle, as many as fit between the kerbs.
     const n=Math.floor((hi-lo)/pitch),shift=style==='zebra' || skew?pitch*.35:0,w=pitch*.245,first=(lo+hi)/2-(n-1)/2*pitch;
-    for (let i=0;i<n;i++) {
+    // Continue by whole repeats up to each measured ramp. Keep all
+    // original centres fixed even if only one end is visible on a tile.
+    const extra=(side,last)=>shape.flare?.[side]?Math.max(0,Math.floor((shape.flare[side]-last-w-.3)/pitch)):0;
+    const before=extra('left',-first),after=extra('right',first+(n-1)*pitch);
+    for (let i=-before;i<n+after;i++) {
       const r=first+i*pitch;
       poly([[0,r-w-shift/2],[width,r-w+shift/2],[width,r+w+shift/2],[0,r+w-shift/2]]);
     }

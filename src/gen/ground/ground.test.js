@@ -5,7 +5,7 @@ import {buildNetwork} from '../roads/network.js';
 import {planControls} from '../roads/control.js';
 import {buildLanes} from '../roads/lanes.js';
 import {latticeSampler,TILE,HALO,DEM_STEP} from '../../data/tile-source.js';
-import {areaOf,polygonRegion,intersect} from './clip.js';
+import {areaOf,polygonRegion,intersect,subtract} from './clip.js';
 
 const road=(id,points,extra={})=>({id,points,cls:'residential',service:'',link:false,oneway:0,bridge:false,level:0,surface:'',name:'',
   box:[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))],...extra});
@@ -30,6 +30,17 @@ test('regions partition the tile exactly once',()=>{
   const r=t.regions,rect=polygonRegion([{outer:[[0,0],[256,0],[256,256],[0,256]]}]);
   const parts=[r.street,r.road,r.lots,[...r.drives.asphalt,...r.drives.concrete],r.walk,r.trail,r.water,r.flat,r.ground].map(p=>areaOf(intersect(p,rect)));
   assert.ok(Math.abs(parts.reduce((a,b)=>a+b,0)-256*256)<1,`covered ${parts.reduce((a,b)=>a+b,0)}`);
+});
+
+test('a shallow bend keeps its pavement edge all the way through the curb sweep',()=>{
+  const line=Array.from({length:121},(_,i)=>[8+2*i,128+.6*Math.sin(Math.PI*i/120)]);
+  const t=tile(0,0,{roads:[road('bend',line,{cls:'secondary'})],buildings:houses});
+  const out=generateGround(t);
+  const {street,pavement}=t.regions;
+  assert.ok(out.meshes.some(m=>m.material==='curb'));
+  assert.ok(areaOf(street)>1000);
+  const gap=areaOf(subtract(street,pavement))+areaOf(subtract(pavement,street));
+  assert.ok(gap<.01,`mismatched swept area ${gap}`);
 });
 
 test('meshes are finite, wind upward and never overlap in area',()=>{
