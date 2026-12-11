@@ -35,6 +35,7 @@ import {readCover,weightMaps} from './cover.js';
 import {evidenceSteps} from '../vegetation/read.js';
 import {chooseDrives,chooseLots} from './finish.js';
 import {looseLots} from './lots/finish.js';
+import {backFittedRows} from './lots/backing.js';
 import {paintAirfield} from '../rural/paint-air.js';
 import {pavementAge} from './age.js';
 import {packCover} from '../horizon.js';
@@ -126,6 +127,7 @@ export function* groundSteps(tile) {
   const hardMask=createGrid(padded,1,Uint8Array);
   fill(regions.hard ?? [],hardMask,1);
   const parking=planParking(tile,network,cellAt(block),cellAt(lotMask),{region:regions.lots,building:cellAt(footprintMask),hard:cellAt(hardMask)});
+  backFittedRows(regions,parking);
   if (parking.islands.length) {
     const islands=clip.polygonRegion(parking.islands.map(i=>({outer:i.ring})));
     regions.lots=clip.subtract(regions.lots,islands);

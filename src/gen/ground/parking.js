@@ -82,6 +82,7 @@ export function paintStalls(paint,parking,tile) {
 export function lineStyle(tile) {
   const lots=tile.vectors.parking ?? [],memo=new Map(),hash=t=>{let h=2166136261;for (let i=0;i<t.length;i++) h=Math.imul(h^t.charCodeAt(i),16777619);return (h>>>0)%100;};
   return p=>{
+    if (p.style) return p.style;
     const lot=lots.find(q=>p.x>q.box[0] && p.x<q.box[2] && p.z>q.box[1] && p.z<q.box[3] && insidePolygon(p.x,p.z,q)),id=lot?.id ?? p.row?.aisle;
     if (id==null) return 'single';
     if (!memo.has(id)) memo.set(id,hash(String(id))<20?'hairpin':'single');

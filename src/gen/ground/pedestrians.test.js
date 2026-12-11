@@ -157,3 +157,18 @@ test('a refuge inside the nominal shoulder takes the ramp before the slip lane',
   const {landings}=planLandings([c],surface,[],[]);
   assert.deepEqual(landings.map(l=>l.z),[-4,3]);
 });
+
+test('a splayed pair shares the line through its mouth, while an asymmetric turn bay keeps its own bearing',()=>{
+  const c=(x,z,angle,out)=>{
+    const dx=Math.sin(angle),dz=Math.cos(angle),edge={oneway:true,half:2.5,lanes:[1,0]};
+    const k=(dx-.12*dz)/(-dz-.12*dx);
+    return {x,z,k,dx,dz,left:2.5,right:2.5,edge,arm:{edge,out}};
+  };
+  const lines=[c(-3,.36,-.25,true),c(3,-.36,.11,false)];
+  const surface=rectRegion([-6,-20,6,20]);
+  const {landings}=planLandings(lines,surface,[],[]);
+  assert.equal(landings.length,2);
+  assert.ok(landings.every(l=>l.line.arms?.length===2 && l.line.k===0));
+  lines[0].edge.lanes=[2,0];
+  assert.ok(planLandings(lines,surface,[],[]).landings.every(l=>!l.line.arms));
+});
