@@ -7,7 +7,7 @@ const MIN_RUN=3;
 
 /** Corners of slot k of half h, and its middle: {x,z,fx,fz,ring}. */
 export function slotOf(grid,h,k) {
-  const {c,s,alpha,pitch,phase,depth}=grid,cos=Math.cos(alpha),sin=Math.sin(alpha);
+  const {c,s,alpha,depth}=grid,{pitch,phase}=h.read ?? grid,cos=Math.cos(alpha),sin=Math.sin(alpha);
   const fu=(h.lean || 0)*cos,fv=h.head*sin,vh=h.head>0?h.v1:h.v0,uh=phase+(k+.5)*pitch;
   const uc=uh-fu*depth/2,vc=vh-fv*depth/2;
   return {x:uc*c-vc*s,z:uc*s+vc*c,fx:fu*c-fv*s,fz:fu*s+fv*c,ux:c,uz:s};
@@ -21,14 +21,15 @@ export function slotOf(grid,h,k) {
  * [{lot, half, module, k0, k1, stalls}] and islands where the photograph shows planting in a row.
  */
 export function layGrid(grid,lot,local) {
-  const {c,s,pitch,phase,depth,alpha}=grid,rows=[],islands=[],hatches=[],[w,n,e,s0]=local.window;
+  const lotGrid=grid,{c,s,depth,alpha}=grid,rows=[],islands=[],hatches=[],[w,n,e,s0]=local.window;
   // u range of the lot.
   let u0=Infinity,u1=-Infinity;
   for (const p of [...lot.polys,...(lot.more ?? [])]) for (const [x,z] of p.outer) {const u=x*c+z*s;u0=Math.min(u0,u);u1=Math.max(u1,u);}
-  const k0=Math.floor((u0-phase)/pitch)-2,k1=Math.ceil((u1-phase)/pitch)+2;
   const known=(x,z)=>x>w+3 && x<e-3 && z>n+3 && z<s0-3;
   const islandsAt=new Set();
   grid.halves.forEach((h,hi)=>{
+    const grid=h.read?{...lotGrid,...h.read}:lotGrid,{pitch,phase}=grid;
+    const k0=Math.floor((u0-phase)/pitch)-2,k1=Math.ceil((u1-phase)/pitch)+2;
     const cells=[];
     for (let k=k0;k<=k1;k++) cells.push(judge(grid,h,k,local,known));
     // A painted no-parking end (hatchedEnd): the box the photograph shows hatched across a row's head is no stall and no

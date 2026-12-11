@@ -13,11 +13,13 @@ import {dressForecourt,dressLane,planService} from './service.js';
 import {planExits,planFireLanes} from './marks.js';
 import {rigLots} from './trucks.js';
 import {mappedLots,seenLots} from './whole.js';
-import {AISLE as GRID_AISLE,PITCH as GRID_PITCH,insideAny,planGrid} from './grid.js';
+import {AISLE as GRID_AISLE,PITCH as GRID_PITCH,insideAny,planGrid,spanOf,outlineAxis} from './grid.js';
 import {occupied,parkedAt} from './read-lot.js';
 import {PIECE,aisleGroups,canopyRows,driveRows,stripedRun} from './loose.js';
 import {layGrid} from './lay-grid.js';
 import {lotInterfaces} from './row-ends.js';
+import {mappedBend} from './radial.js';
+import {angledBanks} from './bands.js';
 import {edgeRows,wallRows} from './edges.js';
 import {arcFamilies} from './arcs.js';
 import {decide} from '../../../world/feature-evidence.js';
@@ -241,17 +243,43 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
   // tangent extensions. A later, weaker grid cannot occupy the spaces between
   // the rows, or fill a break that a tree or a crossing drive made.
   const inFitted=(x,z)=>reserved.some(x,z,5,q=>Math.hypot(q.x-x,q.z-z)<4.6);
+  const groups=aisleGroups(tile.vectors.roads,tile.padded,inMapped,tile.imagery,tile.lidar?.vehicles,tile.bounds);
   const layFitted=()=>{
     const args=[tile.vectors.roads,tile.padded,inMapped,tile.imagery];
     const curves=arcFamilies(...args),edges=edgeRows(...args);
     edges.push(...wallRows(solid,...args));
+    for (const {key,grid,u0,u1} of groups) {
+      const h=grid.halves;
+      if (grid.strength || !h.some((q,i)=>i && q.v0-h[i-1].v1>9)) continue;
+      const rows=angledBanks(tile.imagery,grid.theta,u0,u1,h[0].v0-2,h.at(-1).v1+2);
+      if (rows.length) edges.push({key:'b:'+key,rows});
+    }
+    for (const lot of lots) if (lot.whole && !lot.mapped && lot.area>700 && lot.area<6500) {
+      const axis=outlineAxis(lot.polys);
+      const [u0,v0,u1,v1]=spanOf(lot.polys,axis);
+      // Only a compact, largely rectangular apron supplies its own axes.
+      // A crescent between drives belongs to the curved family instead.
+      if (lot.area<(u1-u0)*(v1-v0)*.65) continue;
+      for (const theta of [axis,axis+Math.PI/2]) {
+        const [a,b,c,d]=spanOf(lot.polys,theta);
+        const rows=angledBanks(tile.imagery,theta,a,c,b,d);
+        if (rows.length) {
+          for (const row of rows) row.boundary=lot.polys;
+          edges.push({key:'b:'+lot.key,rows});break;
+        }
+      }
+    }
     const candidates=edges.flatMap(f=>f.rows.map(row=>({key:f.key,rows:[row]})));
     candidates.sort((a,b)=>b.rows[0].score-a.rows[0].score || (a.key<b.key?-1:a.key>b.key?1:0));
-    for (const f of [...curves,...candidates]) for (const row of f.rows) {
+    for (const f of [...curves,...candidates]) placeRows(f,inMapped);
+  };
+  const placeRows=(f,excluded)=>{
+    for (const row of f.rows) {
       const keep=row.stalls.filter(p=>{
-        if (inMapped(p.x,p.z) || hatched(p.x,p.z) || roofed(p.x,p.z) || blocked(p.x,p.z)) return false;
+        if (excluded(p.x,p.z) || hatched(p.x,p.z) || roofed(p.x,p.z) || blocked(p.x,p.z)) return false;
         const ring=corners(p,.45);
         if (ring.some(([x,z])=>blocked(x,z))) return false;
+        if (row.boundary && ring.some(([x,z])=>!insideAny(row.boundary,x,z))) return false;
         // Tree cover often hides the head kerb from the paving classifier.
         // Never extend the mouth or the approach off a hard surface.
         if (row.parallel) {
@@ -263,7 +291,7 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
         if (onIsland(p) || placed.some(p.x,p.z,9,q=>collide(corners(p,.18),q.ring))) return false;
         for (const q of lines.near(p.x,p.z,14)) {
           const across=Math.abs(((q.bx-q.ax)*p.ux+(q.bz-q.az)*p.uz)/(q.l || 1))<.8;
-          if (segDistance(q,p.x,p.z)<q.half+(row.parallel?1:across?1.2:1.45)) return false;
+          if (segDistance(q,p.x,p.z)<q.half+(row.parallel?1:across?1.2:q.aisle && p.angled ? .9 : 1.45)) return false;
         }
         return true;
       });
@@ -286,7 +314,10 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
     const grid=lot.mapped || lot.whole?planGrid(lot,{roads:tile.vectors.roads,imagery:tile.imagery,evidence,place}):null;
     if (!grid) return;
     decide(tile,'lot',lot.key,`${grid.source} ${grid.theta.toFixed(4)} ${grid.alpha.toFixed(3)} ${grid.pitch.toFixed(3)} ${grid.phase.toFixed(2)} ${grid.halves.length}`);
-    const claims=(x,z)=>insideAny(parts,x,z) && !earlier.some(l=>insideAny(l.polys,x,z)) && (lot.mapped || !inFitted(x,z));
+    const owns=(x,z)=>insideAny(parts,x,z) && !earlier.some(l=>insideAny(l.polys,x,z));
+    const bend=mappedBend(grid,lot,tile.vectors.roads,tile.imagery);
+    if (bend) placeRows(bend,(x,z)=>!owns(x,z));
+    const claims=(x,z)=>owns(x,z) && (lot.mapped?!bend?.covers(x,z):!inFitted(x,z));
     // A row drawn a little past the outline (its stalls' centres within 1.5 m outside) is the lot's where no other lot
     // holds that ground and the whole stall stands on paving (lay-grid.js judge).
     const grown=lot.mapped?grow(parts,1.5):null;
@@ -303,7 +334,7 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
     if (set?.byCars?.has(i)) p.byCars=true;
     return (!set || set.has(i)) && (!range || u>range[0] && u<range[1]);
   };
-  for (const q of aisleGroups(tile.vectors.roads,tile.padded,inMapped,tile.imagery,tile.lidar?.vehicles,tile.bounds)) {
+  for (const q of groups) {
     lay(span(q.key,q.grid,q.u0,q.u1),q.grid,(x,z)=>within(q.grid,q.u0,q.u1)(x,z) && !inMapped(x,z) && !inFitted(x,z),shown(q),anyPaving);
   }
   for (const q of driveRows(tile.vectors.roads,tile.padded,inMapped,tile.imagery,tile.lidar?.vehicles,tile.bounds)) lay(span(q.key,q.grid,q.u0,q.u1),q.grid,(x,z)=>within(q.grid,q.u0-1,q.u1+1)(x,z) && !inMapped(x,z) && !inFitted(x,z),shown(q),anyPaving);
