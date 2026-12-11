@@ -179,7 +179,9 @@ export function driveRows(roads,padded,inLot,imagery,vehicles=null,own=null) {
       }
       if (!sides.length) return;
       const lead=sides.reduce((a,b)=>b.score>a.score?b:a).read,key=`d:${r.id ?? r.points[0].join(',')}:${index}`;
-      const grid=runGrid(key,theta,lead,sides.map(q=>({...q.h,lean:q.read.halves[0]?.lean || lead.halves[0]?.lean || 0})),undefined,'drive');
+      // A run admitted by parked cars alone has no observed paint. Use
+      // the same plain dividers as the fitted banks along the drive.
+      const grid=runGrid(key,theta,lead,sides.map(q=>({...q.h,lean:q.read.halves[0]?.lean || lead.halves[0]?.lean || 0})),lead.source?undefined:'single','drive');
       const pieces=new Map(grid.halves.map((h,i)=>[i,seenPieces(ev,grid,h,u0,u1,vehicles,false,own,imagery)]));
       if ([...pieces.values()].every(p=>!p.size)) return;
       out.push({key,grid,u0,u1,length:q.l,pieces});
