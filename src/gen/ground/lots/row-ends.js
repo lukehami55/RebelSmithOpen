@@ -4,8 +4,9 @@
 import {rectangle,reserved,storefrontWalks,hasCar} from './storefront.js';
 import {Bins,comesNear} from './stalls.js';
 import {stripedRun} from './loose.js';
+import {curveBeds,oppositeBed} from './curve-beds.js';
 
-function planter(x,z,fx,fz,width,depth,lot,tree=true) {
+function planter(x,z,fx,fz,width,depth,lot,tree=true,fill='rock') {
   const ring=[],r=Math.min(width/2-.05,1.6);
   for (let i=0;i<4;i++) {
     const f=(i===0 || i===3?1:-1)*(width/2-r),t=(i<2?1:-1)*(depth/2-r);
@@ -14,7 +15,7 @@ function planter(x,z,fx,fz,width,depth,lot,tree=true) {
       ring.push([x+fx*u-fz*v,z+fz*u+fx*v]);
     }
   }
-  return {x,z,ring,fx:-fz,fz:fx,width,depth,lot,tree,planted:tree,fill:'rock'};
+  return {x,z,ring,fx:-fz,fz:fx,width,depth,lot,tree,planted:tree,fill};
 }
 
 function endsOf(rows) {
@@ -221,7 +222,7 @@ function aisleSides(w,photo,open) {
 
 // Resolve all grids together, before finalising the rows, short caps and accessibility assignments.
 // Only provisional stalls can yield. Preserve even a short remainder if it has confirmed parking.
-export function lotInterfaces(tile,plan,{open,photo,tops}) {
+export function lotInterfaces(tile,plan,{open,photo,tops,clearBed=open}) {
   if (!photo || !plan.rows.length) return plan;
   const {stalls,rows,hatches,islands}=plan,ends=endsOf(rows),cuts=[],beds=[],walks=[],removed=new Set();
   const bins=new Bins(12);
@@ -305,6 +306,19 @@ export function lotInterfaces(tile,plan,{open,photo,tops}) {
         Math.abs(-b.x*s+b.z*c-(e.lo+e.hi)/2)<55)) continue;
       const mid=(e.lo+e.hi)/2;
       for (const band of [e,{...e,lo:mid},{...e,hi:mid}]) add(bed(band,null,tops,photo,open,true));
+    }
+  }
+  const addCurve=b=>{
+    const q=planter(b.x,b.z,b.ux,b.uz,b.width,b.depth,b.lot,true,'grass');
+    if (q.ring.some(p=>!clearBed(...p)) || reserved(q,hatches)) return false;
+    if (!reserve({...q,long:q.width,wide:q.depth})) return false;
+    beds.push(q);
+    return true;
+  };
+  for (const b of curveBeds(rows,bins,photo,open,clearBed)) {
+    if (addCurve(b) && b.interior) {
+      const repeat=oppositeBed(b,bins,photo,clearBed);
+      if (repeat) addCurve(repeat);
     }
   }
   if (!cuts.length) return plan;

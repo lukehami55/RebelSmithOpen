@@ -348,7 +348,9 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
   for (const q of driveRows(tile.vectors.roads,tile.padded,inMapped,tile.imagery,tile.lidar?.vehicles,tile.bounds)) lay(span(q.key,q.grid,q.u0,q.u1),q.grid,(x,z)=>within(q.grid,q.u0-1,q.u1+1)(x,z) && !inMapped(x,z) && !inFitted(x,z),shown(q),anyPaving);
   // A mulch or gravel end stands clear of every stall, whichever grid laid it.
   const clear=islands.filter(i=>(!i.mulch || !placed.near(i.x,i.z,i.width+i.depth).some(q=>collide(i.ring,q.ring))) && !hatches.some(q=>Math.hypot(q.x-i.x,q.z-i.z)<q.long+q.wide+i.width+i.depth && collide(i.ring,q.ring)));
-  return lotInterfaces(tile,{stalls,islands:clear,rows,grids,hatches},{open,photo,tops});
+  const clearBed=(x,z)=>!blocked(x,z) && !roofed(x,z) &&
+    !lines.some(x,z,10,q=>segDistance(q,x,z)<q.half);
+  return lotInterfaces(tile,{stalls,islands:clear,rows,grids,hatches},{open,photo,tops,clearBed});
 }
 /**
  * The drive lane along a large store's front (a fire lane: no stall stands in it). For each lot-facing wall of a shop over
@@ -497,6 +499,9 @@ export function planCorrals(plan,shop) {
     const near=p=>islands.some(p.x,p.z,p.pitch+4,i=>Math.hypot(i.x-p.x,i.z-p.z)<p.pitch+2.4);
     for (const [at,cut] of [[row.stalls[0],row.open0],[row.stalls.at(-1),row.open1]]) {
       if (cut || at.kind || !shop(at.x,at.z)) continue;
+      // An inferred curb can split a continuous arc. Preserve the observed
+      // bays beside it instead of turning each new end into a cart corral.
+      if (row.arc && (at.support || at.occupied)) continue;
       const roll=hashPoint(...fixedOf(at.x,at.z,plan.origin).map(v=>Math.round(v*4)),61)%100;
       if (roll<(near(at)?55:22)) at.kind='corral';
     }
