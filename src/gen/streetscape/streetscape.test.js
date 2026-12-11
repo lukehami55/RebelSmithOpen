@@ -245,6 +245,11 @@ test('a ramp nose starts between parted travel lanes without a photograph',()=>{
   assert.ok(rows.length>2 && rows[0].s>10 && rows.at(-1).gap>rows[0].gap);
   assert.ok(rows.every(r=>r.b[1]>r.a[1] && !r.yellow));
   assert.deepEqual(goreSections({...nose,gore:false}),[]);
+  const slip={...ramp,freeway:false,length:46,b:{channelised:true}};
+  const corner={...nose,edges:[...nose.edges.slice(0,2),{out:true,edge:slip}]};
+  assert.deepEqual(goreSections(corner),[]);
+  slip.b.channelised=false;
+  assert.ok(goreSections(corner).length>0);
   for (const arm of nose.edges) {arm.out=!arm.out;arm.edge.points.reverse();}
   const entrance=goreSections(nose);
   assert.ok(entrance.length>2 && entrance.every(r=>r.yellow && !r.exit));
