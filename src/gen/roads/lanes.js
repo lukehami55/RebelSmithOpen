@@ -5,6 +5,7 @@ import {isMinor} from './network.js';
 import {laneOffsets} from './offsets.js';
 import {openRuns} from './indoors.js';
 import {easedLane,joins} from './sections.js';
+import {accessRoutes} from './access-routes.js';
 export {laneOffsets};
 
 /** Enough points that straight lines between them stay on the road; decks carry their own height. */
@@ -107,7 +108,8 @@ export function buildLanes(network,controls,bounds,ground={}) {
       }
     }
   }
-  for (const {node,in:incoming,out} of ends.values()) {
+  accessRoutes(network.edges,ends,inside,lanes,links);
+  for (const {node,in:incoming,out,junction=node.key} of ends.values()) {
     if (!inside(node.x,node.z)) continue;
     for (const a of incoming) {
       const end=a.points.at(-1),prev=a.points.at(-2),l=Math.hypot(end[0]-prev[0],end[1]-prev[1]) || 1;
@@ -158,7 +160,7 @@ export function buildLanes(network,controls,bounds,ground={}) {
         const decks=[deckOf.get(a.id),deckOf.get(pickOne.b.id)].filter(Boolean);
         if (decks.length) for (const p of points) for (const d of decks) if (project(d.points,p[0],p[1]).distance<d.half) {p[2]=structures.height(d,p[0],p[1])+.015;break;}
         links.push({id:`${a.id}=>${pickOne.b.id}`,from:a.id,to:pickOne.b.id,turn,points,length:Math.max(.5,lengthOf(points)),level:decks.length?1:0,
-          speed:turn==='s'?Math.min(a.speed,pickOne.b.speed):turn==='u'?3:turn==='r'?5.5:6.5,width:a.width,cls:a.cls,junction:node.key,name:a.name});
+          speed:turn==='s'?Math.min(a.speed,pickOne.b.speed):turn==='u'?3:turn==='r'?5.5:6.5,width:a.width,cls:a.cls,junction,name:a.name});
       }
     }
   }

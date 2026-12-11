@@ -10,6 +10,7 @@ import {colourClass,lightness} from '../recreation/palette.js';
 import {kerbAt} from './sides.js';
 import {bedNose,railPocket,splitRefuge} from './separators.js';
 import {accessPocket} from './access-pockets.js';
+import {medianShoulders} from './median-shoulders.js';
 
 const STEP=2,MOW=.8,REACH=36,WHOLE=600,JOIN=4.5,OPEN={open:true};
 
@@ -321,7 +322,7 @@ export function medianBodies(tile,network,pavement) {
         const other=(i?e.a:e.b).edges.find(q=>q.out && divided(q.edge) && q.edge.name===edge.name)?.edge;
         const pocket=accessPocket(edge,other,opening.tips[i],tile.imagery);
         if (!pocket || railOn(tile,pocket.outer) || paintedOn([edge,other])) continue;
-        edge.medianPocket=true;
+        edge.medianPocket=pocket.paint;
         other.medianPocketStart=pocket.start;
         fitted.push(pocket);
         bays.push(pocket.pavement);
@@ -341,7 +342,7 @@ export function medianBodies(tile,network,pavement) {
     // about the rail's line (int2 audit: two raised noses left at the ends of Phoenix Central's flush strip).
     const ringOf=piece=>[...piece.map(q=>[q.x,q.z]),...piece.map(q=>[q.ox,q.oz]).reverse()];
     const rail=list.some(r=>widthPieces(r.run).some(piece=>railOn(tile,ringOf(piece))));
-    const pockets=new Set(rail?railPocket(list,tile.railPlan?.crossings ?? []):[]),flushEnds=[],concreteEnds=[];
+    const pockets=new Set(rail?railPocket(list,tile.railPlan?.crossings ?? []):[]),flushEnds=[],concreteEnds=[],poured=[];
     if (!rail) {
       const refuge=splitRefuge(list,tile.imagery);
       if (refuge && !clip.intersect(clip.polygonRegion([refuge]),pavement).length &&
@@ -397,18 +398,22 @@ export function medianBodies(tile,network,pavement) {
       }
       const told=(own,k)=>leftBay(own?r.edge:(k?r.run.at(-1):r.run[0]).twin);
       for (const ring of bayStrips(r.run,r.open,r.edge.oneway<0?-1:1,told)) bays.push({outer:ring});
+      const concrete=new Set();
       for (const {piece,ring,gap,fill:f} of pieces) {
         if (!r.near && !overlaps(extent(piece.flatMap(q=>[[q.x,q.z],[q.ox,q.oz]])),tile.padded,REACH+8)) continue;
         const fill=decide(tile,'median',`${r.edge.id}@${Math.round(piece[0].s)}`,f),key=`${fill}|${gap<1.8?1:0}`;
         if (fill==='street') {bays.push({outer:ring,painted:true});continue;}
         if (!byFill.has(key)) byFill.set(key,[]);
         byFill.get(key).push({outer:ring});
+        if (!rail && fill==='concrete') for (const q of piece) concrete.add(q);
         if (!rail && fill==='concrete') for (const [i,tip] of ends(r).entries()) {
           if (r.open[i] || tip!==(i?piece.at(-1):piece[0])) continue;
           concreteEnds.push({name:r.edge.name,tip,back:r.run.at(i?-2:1),key});
         }
       }
+      if (concrete.size) poured.push({edge:r.edge,run:[...concrete],open:ends(r).map((q,k)=>r.open[k] && concrete.has(q))});
     }
+    bays.push(...medianShoulders(poured,tile.imagery));
     for (const [i,a] of concreteEnds.entries()) for (const b of concreteEnds.slice(i+1)) {
       const joint=medianJoint(a,b);
       // Final pavement and bay subtraction still owns actual openings.
