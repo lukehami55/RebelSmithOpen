@@ -376,7 +376,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
   fillDips(edges);
   pockets(edges);
   pairTwins(edges);
-  alignRuns(edges);
+  alignRuns(edges,imagery);
   placeLines(edges);
   for (const edge of edges) if (edge.shift) edge.box=boxOf(edge.points);
   fitDividedEntries(nodes,imagery);

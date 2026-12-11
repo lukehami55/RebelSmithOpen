@@ -16,7 +16,7 @@ const parallel=(a,b)=>a.dx*b.dx+a.dz*b.dz;
  * exclusive left on the opposite approach at the same opening, an outgoing
  * cross street, matching through counts and clear room for a lane plus refuge.
  * Split before alignment so pavement, median, markings and routing all see it. */
-export function completeApproaches(edges) {
+export function completeApproaches(edges,imagery) {
   for (const e of edges.slice()) {
     const h=e.facts?.hpms,n=e.lanes?.[0];
     if (!major(e) || !e.oneway || !e.name || n<2 || e.length<240 || e.turns?.forward ||
@@ -56,13 +56,64 @@ export function completeApproaches(edges) {
     });
     laneSpec.half=e.half+w/2;
     laneSpec.splice(first,0,{kind:'lane',dir:1,from:lane.from-w/2,to:lane.from+w/2});
-    const pocket={...e,id:node.key+'>'+e.b.key,a:node,half:laneSpec.half,laneSpec,lanes:[n+1,0],
-      turns:{forward:[['left'],...Array.from({length:n},()=>[])],inferred:true},length:storage,
+    const forward=[['left'],...Array.from({length:n},()=>[])];
+    // A curbside turn bay may serve even a short access road. The national
+    // through count excludes it. Require the exit AND repeated arrowheads
+    // in an independent strip of pavement outside the through lanes.
+    const p=pointAt(e.points,e.length);
+    const exit=e.b.edges.some(q=>{
+      const o=q.edge;
+      if (!q.out || o.link || o===cross.edge || o.length<12 || o.service==='driveway') return false;
+      const t=pointAt(o.points,Math.min(10,o.length));
+      return p.dx*t.dz-p.dz*t.dx>.77;
+    });
+    const marks=exit && outerTurnMarks(tail,storage,w*(n+1)/2,imagery);
+    if (marks) {
+      const i=first+n+1;
+      laneSpec.forEach((l,k)=>{const d=k<i?-w/2:w/2;l.from+=d;l.to+=d;});
+      const from=laneSpec[i-1].to;
+      laneSpec.splice(i,0,{kind:'lane',dir:1,from,to:from+w});
+      laneSpec.half+=w/2;
+      forward.push(['right']);
+    }
+    const pocket={...e,id:node.key+'>'+e.b.key,a:node,half:laneSpec.half,laneSpec,lanes:[forward.length,0],
+      turns:{forward,inferred:true,...(marks?{marks}:{})},length:storage,
       phase:{...e.phase,at:e.phase.at+e.phase.dir*s*e.phase.scale}};
     e.b.edges.find(q=>q.edge===e).edge=pocket;
     e.b=node;node.edges.push({edge:e,out:false},{edge:pocket,out:true});
     e.length=s;setLine(e,head);setLine(pocket,tail);edges.push(pocket);
   }
+}
+
+// Vote in the carriageway frame. Look for a bright head toward the kerb,
+// a narrower stem behind and ordinary pavement in front and on both sides.
+// Isolated cars, long edge stripes and a uniformly pale walk cannot vote.
+export function outerTurnMarks(path,length,offset,imagery) {
+  if (!imagery?.color) return false;
+  const rows=[],rgb=[];
+  for (let d=18;d<length-9;d+=.5) {
+    const p=pointAt(path,length-d),row=[];
+    for (let i=-5;i<=5;i++) {
+      const r=offset+i*.3,x=p.x-p.dz*r,z=p.z+p.dx*r,c=imagery.color(x,z,rgb);
+      const l=c && !(imagery.ndvi?.(x,z)>.13)?(c[0]+c[1]+c[2])/3:0;
+      row.push(l);
+    }
+    rows.push(row);
+  }
+  if (rows.filter(r=>r.every(v=>v>65)).length<rows.length*.8) return false;
+  let first=null;
+  for (let i=4;i<rows.length-8;i++) {
+    const floor=rows.slice(i-4,i+9).flat().sort((a,b)=>a-b)[62];
+    if (floor<85) continue;
+    const lit=(k,j,t)=>rows[i+k][j]>Math.max(156,floor+t);
+    for (let j=2;j<=5;j++) {
+      if (!lit(0,j+3,21) || !lit(0,j+4,17) || lit(-3,j+3,10) || lit(4,j+3,10)) continue;
+      if ([1,2,3,4,5,6].filter(k=>lit(k,j,8) || lit(k,j-1,8)).length<4) continue;
+      if (first!=null && i-first>=32) return [18+first*.5,18+i*.5];
+      first??=i;
+    }
+  }
+  return false;
 }
 
 // A short diagonal between two long tangents (or two arcs of the same

@@ -7,6 +7,7 @@ import {heading,isMinor} from '../roads/network.js';
 import {busBays} from '../streetscape/bays.js';
 import {transitStrips} from '../streetscape/transit.js';
 import {medianBodies} from '../streetscape/medians.js';
+import {accessApron} from '../streetscape/access.js';
 import {approachIslands} from '../streetscape/approach-islands.js';
 import {junctionIslands} from '../streetscape/splitters.js';
 import {roundaboutIslands} from '../streetscape/roundabouts.js';
@@ -172,6 +173,16 @@ export function* regionSteps(tile,network,frontage,site) {
   if (junctions.length) streets.curbed=union(streets.curbed,polygonRegion(junctions));
   // Between the carriageways of a divided street: one body each stretch, kerb to kerb (streetscape/medians.js).
   const median=tile.medianPlan=medianBodies(tile,network,union(pavementRings,...streets.lots));
+  const entries=[];
+  for (const e of edges) if (e.service==='driveway' && overlaps(e.box,padded,16)) {
+    const entry=accessApron(e,imagery);
+    if (!entry) continue;
+    const box=extent(entry.outer);
+    if (vectors.nearBuildings.some(b=>overlaps(b.box,box))) continue;
+    entries.push(entry);
+    entry.main.accessGuide=entry;
+  }
+  if (entries.length) streets.curbed=union(streets.curbed,polygonRegion(entries));
   // Left-turn bays cut into a median are kerbed street (streetscape/medians.js bayStrips).
   if (median.bays?.length) streets.curbed=union(streets.curbed,subtract(median.bays,pavementRings));
   // A continuous refuge survives the pavement fillets at both slip forks.

@@ -61,7 +61,12 @@ export function buildLanes(network,controls,bounds,ground={}) {
     for (const [dir,list] of [['f',forward],['b',backward]]) {
       const base=dir==='f'?edge.points:edge.points.toReversed();
       const [from,to]=dir==='f'?[edge.a,edge.b]:[edge.b,edge.a];
-      const [t0,t1]=dir==='f'?[edge.trimA,edge.trimB]:[edge.trimB,edge.trimA];
+      const [t0,trim]=dir==='f'?[edge.trimA,edge.trimB]:[edge.trimB,edge.trimA];
+      // Start the two routes far enough back to enter the turn pocket
+      // before its arrow. Otherwise the routing node would connect two
+      // parallel lanes with a sideways link at the very end of the pocket.
+      const approach=to.gore && to.channelised && !edge.link && to.edges.some(q=>q.out && q.edge.pocket);
+      const t1=approach?Math.max(trim,Math.min(30,edge.length*.42)):trim;
       // A lane turns back within the pavement of a dead end, not beyond it.
       const turn=n=>n.edges.length===1?Math.min(edge.cls==='residential'?2.5:4.2,edge.length*.3):0;
       // What runs on inside a building carries no lane there: a lane ends at the wall and another may start beyond it.
@@ -114,7 +119,7 @@ export function buildLanes(network,controls,bounds,ground={}) {
         // The other half of a divided roundabout approach is reached by circulating.
         if (dot<-.55 && node.edges.some(q=>q.edge.id===a.edge && q.edge.roundApproach && q.edge.oneway) &&
           node.edges.some(q=>q.edge.id===b.edge && q.edge.roundApproach && q.edge.oneway) && out.length>1) continue;
-        const turn=reverse?'u':dot>.75?'s':cross>0?'r':'l';
+        const turn=reverse?'u':node.exchange && b.link?'r':dot>.75?'s':cross>0?'r':'l';
         options.push({b,turn,ex,ez});
       }
       const edges=new Set(options.map(o=>o.b.edge)),told=a.turns && options.some(o=>allows(a.turns,o.turn));

@@ -1,6 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {widthPieces} from './medians.js';
+import {widthPieces,medianJoint} from './medians.js';
+import {accessApron} from './access.js';
+
+test('concrete median joints face each other on the same axis and street',()=>{
+  const end=(x,z,dir)=>({name:'Main',tip:{mx:x,mz:z,nx:0,nz:dir,gap:4,x,z:z-dir*2,ox:x,oz:z+dir*2},back:{mx:x-dir*2,mz:z}});
+  const a=end(0,0,1);
+  assert.deepEqual(medianJoint(a,end(4,0,-1)).outer,[[0,-2],[4,-2],[4,2],[0,2]]);
+  assert.ok(!medianJoint(a,end(4,0,1)));
+  assert.ok(!medianJoint(a,end(6,0,-1)));
+  assert.ok(!medianJoint(a,end(3,1,-1)));
+  assert.ok(!medianJoint(a,{...end(3,0,-1),name:'Other'}));
+});
+
+test('a wide lot throat needs a median opening and a sustained pair of planted borders',()=>{
+  const road={half:6,oneway:true,rank:7,length:70,points:[[-70,0],[0,0]]};
+  const node={x:0,z:0,edges:[{out:false,edge:road}]};
+  const e={a:{},b:node,service:'driveway',length:28,points:[[0,28],[0,0]]};
+  const photo={ndvi:x=>Math.abs(x)>7?.24:-.04};
+  assert.ok(!accessApron(e,photo));
+  node.medianAccess=[];
+  const a=accessApron(e,photo);
+  assert.ok(a && a.outer[11][0]===-7.5 && a.outer[12][0]===7.5);
+  assert.ok(!a.path);
+  const split=accessApron(e,{...photo,color:(x,z)=>Array(3).fill(x>2 && x<5 && z<10?184:99)});
+  assert.equal(split.arrows.length,3);
+  assert.ok(Math.abs(split.path[0][0]+split.cut)<.001);
+  assert.ok(split.path.at(-1)[1]>split.path[0][1]+8);
+  assert.ok(!accessApron(e,{ndvi:x=>x>7?.24:-.04}));
+  assert.ok(!accessApron(e,{ndvi:x=>Math.abs(x)>3?.24:-.04}));
+});
 
 test('a median is finished piece by piece where its width changes (a turn pocket beside a planted stretch)', () => {
   const run=[...Array(20)].map((_,i)=>({s:i*2,gap:i<10?6:2.5}));

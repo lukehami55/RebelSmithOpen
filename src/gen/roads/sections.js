@@ -90,6 +90,19 @@ export function joins(edge) {
     // Does the partner run the same way as I do? Offsets are read from each piece's own line, which a run may have moved (runs.js).
     const same=on.out===(end==='b'),lean=(same?on.edge.shift ?? 0:-(on.edge.shift ?? 0))-(edge.shift ?? 0);
     const mine=layoutOf(edge),theirs=layoutOf(on.edge).map(q=>({...q,dir:same?q.dir:-q.dir,off:(same?q.off:-q.off)+lean,group:same || !/left|right/.test(q.group)?q.group:q.group==='left'?'right':'left'}));
+    if (edge[end].exchange) {
+      // The through separators keep their offsets. Only the median
+      // boundary moves with the taper, using the regular edge inset.
+      join.match=mine.map(q=>q.off);
+      join.lanes=laneOffsets(edge);
+      join.fixed=0;
+      // The old outer-lane divider becomes the new through edge.
+      if (end==='a') {
+        const i=mine.findIndex(q=>q.group==='right'),line=theirs.find(q=>q.side===1);
+        if (i>=0 && line) {join.match[i]=line.off;join.fixed=8;}
+      }
+      continue;
+    }
     join.match=mine.map(()=>null);
     let most=0;
     const family=q=>q.group==='lane' && q.dir?'lane'+q.dir:q.group;
@@ -210,6 +223,13 @@ const blend=(own,a,b,j,s,length)=>{
 
 /** A lane's line where its piece changes toward its neighbours. points: a trimmed stretch that begins `from` along the edge, in the lane's direction. */
 export function easedLane(edge,points,offset,dir,index,from,plain,flare=null) {
+  if (edge.pocket && edge.a.gore && dir==='f') {
+    const pocket=edge.pocket;
+    return samples(points,1).map(p=>{
+      const o=offset+(pocket.offset-offset)*(1-ease((from+p.s)/pocket.reach));
+      return [p.x-p.dz*o,p.z+p.dx*o];
+    });
+  }
   const j=joins(edge),list=dir==='f'?'forward':'backward',a=j.a?.lanes?.[list][index] ?? null,b=j.b?.lanes?.[list][index] ?? null;
   if (!(j.a?.reach && a!==null) && !(j.b?.reach && b!==null)) return plain(points,offset);
   return samples(points,2).map(p=>{
@@ -315,6 +335,9 @@ export function bayRun(edge,dir,side) {
 export function paintLines(paint,edge,s0,s1,guide=false) {
   const j=joins(edge),lines=layoutOf(edge),end=Math.min(s1,edge.length),at0=s0<.02,at1=end>edge.length-.02;
   lines.forEach((q,i)=>{
+    // At a raised refuge the kerb bounds the slip. Its through road owns
+    // the sole white separator, including the parallel part of the turn.
+    if (edge.link && q.group==='right' && (edge.a.channelised || edge.b.channelised)) return;
     // A separator owns the yellow boundary over this whole carriageway piece.
     if (edge.medianOwnsYellow && q.group==='left' && q.color[2]<.3) return;
     if (guide && (!q.dir || q.side || (at0?j.a:j.b)?.match?.[i]==null)) return;
@@ -334,7 +357,13 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
       const at=k==='a'?0:edge.length,to=edge.parting[k]+NARROW;
       return [k,{to,reach:Math.min(edge.length*.9,taperLength(Math.abs(along(at)-to),designSpeed(edge)))}];
     })):null;
-    const off=!part?along:s=>{
+    let slipStart=null;
+    if (edge.link && q.group==='right' && edge.a.exchange && edge.pocket) {
+      const trunk=edge.a.edges.find(q=>!q.out).edge;
+      const line=layoutOf(trunk).find(q=>q.group==='right');
+      if (line) slipStart=edge.half-trunk.half+line.off;
+    }
+    const off=slipStart!=null?s=>along(s)+(slipStart-along(0))*(1-ease(s/edge.pocket.reach)):!part?along:s=>{
       let o=along(s);
       if (part.a) o+=(part.a.to-o)*(1-ease(s/part.a.reach));
       if (part.b) o+=(part.b.to-o)*(1-ease((edge.length-s)/part.b.reach));
@@ -362,6 +391,8 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
       const lo=gain('a')?reach:0,hi=gain('b')?edge.length-reach:edge.length;
       dots(from,Math.min(to,lo),0,1);dots(Math.max(from,hi),to,edge.length,-1);
       for (const [p,r] of dashRuns(edge,Math.max(from,lo),Math.min(to,hi))) strip(p,r,off,q);
+    } else if (q.style==='solid' && q.group==='right' && edge.accessGuide) {
+      strip(from,Math.min(to,edge.length-edge.accessGuide.cut),off,q);
     } else if (q.style==='solid' && edge.oneway && q.group==='left' && q.color[2]<.3 &&
       (edge.a.medianAccess || edge.b.medianAccess)) {
       // Use the same two noses as the curb. The service path crosses
