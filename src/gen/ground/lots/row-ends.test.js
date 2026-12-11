@@ -6,6 +6,14 @@ import {paintMarks} from './paint.js';
 
 const open=()=>true;
 const photo=()=>({L:105,ndvi:0});
+test('fitted arc rows coexist with the storefront planner without a rectangular grid',()=>{
+  const row={arc:true,stalls:[]};
+  for(let k=0;k<6;k++) row.stalls.push({x:3*k,z:5,k,row});
+  const plan={stalls:row.stalls,rows:[row],hatches:[],islands:[]};
+  const result=lotInterfaces({},plan,{open,photo,tops:[]});
+  assert.equal(result.stalls.length,6);
+  assert.equal(result.rows[0].arc,true);
+});
 function shop(luma) {
   const reg={cx:30,cz:-25,ring:[[0,0],[60,0],[60,-50],[0,-50]]};
   return {imagery:{color(x,z) {const L=luma(x,z);return L==null?null:[L,L,L];}},
