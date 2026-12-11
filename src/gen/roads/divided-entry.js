@@ -3,7 +3,7 @@
 // like a V. Fit a single cross-section through the forks before fitting the
 // slip lanes themselves. Only a continuous narrow bright divider between
 // paved lanes can replace the map's wide gap.
-import {lengthOf,pointAt,samples} from '../../core/line.js';
+import {lengthOf,pointAt,samples,slice} from '../../core/line.js';
 import {extent} from '../../data/geography.js';
 
 const single=e=>e.oneway && !e.link && !e.freeway && !e.roundabout && !e.bridge && !e.tunnel &&
@@ -16,7 +16,7 @@ function arm(q) {
   const link=fork.edges.find(p=>p.edge.link && p.out!==out);
   const next=fork.edges.find(p=>p.out===out && p.edge.name===e.name && single(p.edge))?.edge;
   if (!link || !next || next.length<45 || next.length>220) return null;
-  return {e,next,out,fork};
+  return {e,next,out,fork,link:link.edge};
 }
 
 const away=(a,s)=>pointAt(a.next.points,a.out?s:a.next.length-s);
@@ -73,6 +73,47 @@ export function dividerOffset(colour,at) {
   return offsets.filter(o=>Math.abs(o-m)<=.5).length>=12?m:null;
 }
 
+// The routing node sits on the through road. The kerb of a slip starts at
+// the outside of the parallel pocket, at the same heading as that kerb.
+// Fit in the approach frame. Keep the surveyed crossing and far end intact.
+export function slipMouth(main,link,exit,turnCentre=null) {
+  if (!link.oneway || link.freeway || link.lanes[0]!==1 || link.width ||
+      link.length<28 || link.length>(turnCentre==null?80:105) || link.half>main.half || link.bridge || link.tunnel) return;
+  const path=exit?link.points:link.points.toReversed(),reach=Math.min(exit?26:10,link.length*.44);
+  const p=pointAt(main.points,exit && turnCentre==null?0:main.length),q=pointAt(path,reach);
+  const sign=exit?1:-1,dx=p.dx*sign,dz=p.dz*sign,nx=-p.dz,nz=p.dx;
+  const x=p.x+nx*(main.half-link.half),z=p.z+nz*(main.half-link.half);
+  const run=(q.x-x)*dx+(q.z-z)*dz,rise=(q.x-x)*nx+(q.z-z)*nz;
+  const cos=q.dx*dx+q.dz*dz,sin=q.dx*nx+q.dz*nz;
+  if (run<reach*.65 || rise<1 || rise>run*.7 || cos<.45 || sin<.15) return;
+  // End handles cannot cross along either axis, even on a tight turn.
+  const b=Math.min(run*.34,rise/sin),a=Math.min(run*.52,run-b*cos);
+  const points=[],steps=Math.ceil(reach);
+  for (let i=0;i<steps;i++) {
+    const t=i/steps,u=1-t;
+    const f=t*(3*u*u*a+t*(3*u*(run-b*cos)+t*run));
+    const g=t*t*(3*u*(rise-b*sin)+t*rise);
+    points.push([x+dx*f+nx*g,z+dz*f+nz*g]);
+  }
+  points.push(...slice(path,reach,link.length));
+  points[points.length-1]=path.at(-1);
+  const length=lengthOf(points);
+  if (Math.abs(link.length-length)>3) return;
+  link.points=exit?points:points.reverse();
+  if (link.phase) link.phase.scale*=link.length/length;
+  link.length=length;
+  link.box=extent(link.points);
+  if (turnCentre!=null) {
+    link.pocket={offset:turnCentre-main.half+link.half,reach:Math.min(reach,18)};
+    return;
+  }
+  const pocket=main.laneSpec[1],width=pocket.to-pocket.from;
+  if (exit && width>=2.95) {
+    link.pocket={offset:link.half-width/2,reach:Math.min(reach,18)};
+    main.pocketCentre=(pocket.to+pocket.from)/2;
+  }
+}
+
 function fit(a,at,along,half) {
   const side=a.out?1:-1;
   const end=along(away(a,a.next.length)),join=along(away(a,0)),lane=3.65;
@@ -98,6 +139,7 @@ function fit(a,at,along,half) {
   // the through lane's median edge.
   if (a.out) a.fork.merge=true;
   a.fork.channelised=true;
+  slipMouth(a.e,a.link,!a.out);
 }
 
 export function fitDividedEntries(nodes,imagery) {

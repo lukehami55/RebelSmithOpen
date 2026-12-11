@@ -11,6 +11,22 @@ import {kerbAt} from './sides.js';
 import {bedNose,railPocket,splitRefuge} from './separators.js';
 
 const STEP=2,MOW=.8,REACH=36,WHOLE=600,JOIN=4.5,OPEN={open:true};
+
+// The two carriageways can both stop sampling just short of a survey
+// split. Connect only matching concrete faces looking across that gap.
+export function medianJoint(a,b) {
+  const p=a.tip,q=b.tip,dx=q.mx-p.mx,dz=q.mz-p.mz,d=Math.hypot(dx,dz);
+  if (d<.1 || d>JOIN || !a.name || a.name!==b.name || Math.abs(p.gap-q.gap)>1.25) return;
+  const dot=p.nx*q.nx+p.nz*q.nz;
+  if (Math.abs(dot)<.97 || Math.abs(dx*p.nx+dz*p.nz)>.65 || Math.abs(dx*q.nx+dz*q.nz)>.65) return;
+  const faces=(e,s)=>{
+    const x=e.tip.mx-e.back.mx,z=e.tip.mz-e.back.mz;
+    return s*(x*dx+z*dz)>.92*d*Math.hypot(x,z);
+  };
+  if (!faces(a,1) || !faces(b,-1)) return;
+  const left=[q.x,q.z],right=[q.ox,q.oz];
+  return {outer:[[p.x,p.z],...(dot>0?[left,right]:[right,left]),[p.ox,p.oz]]};
+}
 // A left-turn bay ahead of a median opening where a survey says the carriageway turns left from a lane of its own: storage and taper,
 // about 60 m (US practice for arterials); its width eases in over the taper.
 export const BAY=60,BAY_LANE=3.4,TAPER=15,NOSE=1.2;
@@ -100,6 +116,32 @@ export function accessOpening(e,image) {
   if (!l || !r || l+r<22) return null;
   // A short rounded tip, flaring away from the path of turning cars.
   const w=span*.38;
+  // Opposite turn bays displace the two noses to different sides of
+  // the median. Require both offsets, measured over the first few metres
+  // of each return. Ignore outliers such as a single bright vehicle.
+  const axisOf=s=>{
+    const mid=[];
+    for (let i=0;i<6;i++) {
+      const hits=[];
+      for (let j=-6;j<=6;j++) if (level(s+Math.sign(s)*i,j/2)>base+23) hits.push(j/2);
+      if (hits.length>=3) mid.push(hits[hits.length>>1]);
+    }
+    return mid.length>=4?mid.sort((a,b)=>a-b)[mid.length>>1]:0;
+  };
+  const left=axisOf(-l),right=axisOf(r);
+  if (left*right<0 && Math.abs(left-right)>=2) {
+    const nose=(s,t)=>{
+      const piece=[];
+      for (let i=-8;i<=8;i++) {
+        const u=i/8,side=u<0?-1:1;
+        // A tight rounded end followed by the longer flare on the bay side.
+        const d=side*t<0?13:6;
+        piece.push(at(s+Math.sign(s)*d*u*u,t+(side*w-t)*Math.abs(u)));
+      }
+      return piece;
+    };
+    return {tips:[at(-l,left),at(r,right)],outer:[...nose(r,right),...nose(-l,left).reverse()]};
+  }
   return {tips:[at(-l,0),at(r,0)],outer:[at(-l-3,-w),at(r+3,-w),at(r+.35,-1),at(r,0),at(r+.35,1),at(r+3,w),
     at(-l-3,w),at(-l-.35,1),at(-l,0),at(-l-.35,-1)]};
 }
@@ -278,7 +320,7 @@ export function medianBodies(tile,network,pavement) {
     // about the rail's line (int2 audit: two raised noses left at the ends of Phoenix Central's flush strip).
     const ringOf=piece=>[...piece.map(q=>[q.x,q.z]),...piece.map(q=>[q.ox,q.oz]).reverse()];
     const rail=list.some(r=>widthPieces(r.run).some(piece=>railOn(tile,ringOf(piece))));
-    const pockets=new Set(rail?railPocket(list,tile.railPlan?.crossings ?? []):[]),flushEnds=[];
+    const pockets=new Set(rail?railPocket(list,tile.railPlan?.crossings ?? []):[]),flushEnds=[],concreteEnds=[];
     if (!rail) {
       const refuge=splitRefuge(list,tile.imagery);
       if (refuge && !clip.intersect(clip.polygonRegion([refuge]),pavement).length &&
@@ -340,7 +382,16 @@ export function medianBodies(tile,network,pavement) {
         if (fill==='street') {bays.push({outer:ring,painted:true});continue;}
         if (!byFill.has(key)) byFill.set(key,[]);
         byFill.get(key).push({outer:ring});
+        if (!rail && fill==='concrete') for (const [i,tip] of ends(r).entries()) {
+          if (r.open[i] || tip!==(i?piece.at(-1):piece[0])) continue;
+          concreteEnds.push({name:r.edge.name,tip,back:r.run.at(i?-2:1),key});
+        }
       }
+    }
+    for (const [i,a] of concreteEnds.entries()) for (const b of concreteEnds.slice(i+1)) {
+      const joint=medianJoint(a,b);
+      // Final pavement and bay subtraction still owns actual openings.
+      if (joint) byFill.get(a.key).push(joint);
     }
     for (const e of pockets) e.medianOwnsYellow=true;
     // The twin search skips exact map endpoints. Close the resulting

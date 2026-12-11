@@ -6,6 +6,7 @@ import {laneOffsets} from './offsets.js';
 import {splitTapers} from './splits.js';
 import {isSlip} from './marking-rules.js';
 import {fitSides} from './sides.js';
+import {slipMouth} from './divided-entry.js';
 
 // Moved stretches are laid every FINE metres so they bend as smoothly as the line they follow.
 const REACH=150,STEP=3,FINE=1;
@@ -40,8 +41,16 @@ export function alignGores(nodes) {
     // (network.js trim); only the slip's own guide ends (int2 audit: Zachary's east departure lost both for 16 m either side).
     if (!diverge && !trunk.edge.freeway && branches.some(b=>isSlip(b.edge))) {node.merge=true;continue;}
     node.gore=true;
+    if (node.channelised) continue; // divided-entry already fitted the outside kerb
     branches.sort((a,b)=>senior(a.edge,b.edge));
     const [main,ramp]=branches;
+    // The outside lane leaves as a slip exactly where a new median
+    // pocket starts. Equal lane counts here do not mean equal roles.
+    if (diverge && exchangesBays(trunk.edge,main.edge,ramp.edge)) {
+      node.exchange=true;
+      slipMouth(trunk.edge,ramp.edge,true,laneOffsets(trunk.edge).forward.at(-1));
+      continue;
+    }
     // The senior line through the node, in the direction of travel.
     const first=diverge?trunk.edge.points:main.edge.points,second=diverge?main.edge.points:trunk.edge.points,through=[...first,...second.slice(1)];
     const line=ramp.out?ramp.edge.points:ramp.edge.points.toReversed(),total=ramp.edge.length,reach=Math.min(REACH,total*.6);
@@ -66,6 +75,19 @@ export function alignGores(nodes) {
     ramp.edge.length=lengthOf(ramp.edge.points);
     ramp.edge.box=boxOf(ramp.edge.points);
   }
+}
+
+export function exchangesBays(before,after,link) {
+  if (!link.link || link.freeway || !link.oneway || link.lanes?.[0]!==1 ||
+      before.freeway || after.freeway || after.link || !before.name || before.name!==after.name) return false;
+  const a=before.turns?.forward,b=after.turns?.forward;
+  const only=(t,v)=>t?.length===1 && t[0]===v;
+  if (!a || !b || a.length!==b.length || a.length<2 || a.length!==before.lanes[0] || b.length!==after.lanes[0] ||
+      !only(a.at(-1),'right') || !only(b[0],'left') ||
+      [...a.slice(0,-1),...b.slice(1)].some(t=>t.some(v=>v!=='none' && v!=='through'))) return false;
+  const from=laneOffsets(before).forward,to=laneOffsets(after).forward;
+  return from.length===a.length && to.length===b.length && from.slice(0,-1).every((o,i)=>
+    Math.abs(o+(before.shift ?? 0)-to[i+1]-(after.shift ?? 0))<.5);
 }
 
 /** Length of a taper that moves a pavement edge `change` metres at `speed` m/s: the MUTCD merging length (L = WS^2/60 under 45 mph,
@@ -100,6 +122,14 @@ export function planTapers(nodes) {
     }
     if (!pair) continue;
     const {a,b}=pair;
+    if (node.exchange) {
+      // Widen into the median only. The outside kerb runs into the
+      // turning branch, so narrowing it here would fold across that lane.
+      const e=(a.out?b:a).edge,next=(a.out?a:b).edge;
+      const lo=(next.shift ?? 0)-(e.shift ?? 0)-next.half;
+      e.taperB={reach:Math.min(e.length*.8,taperLength(Math.abs(lo+e.half),designSpeed(e))),lo,hi:e.half};
+      continue;
+    }
     const thin0=a.edge.half<b.edge.half || a.edge.half===b.edge.half && a.edge.id<b.edge.id?a:b,wide0=thin0===a?b:a;
     // Where both carry the same lanes the difference is shoulder or parking room, which the photograph and the class guess: it tapers
     // over a shoulder taper (MUTCD L/3), so little verge is paved. A lane gained tapers over the merging length.
@@ -166,6 +196,12 @@ export function tapers(nodes) {
  */
 export function neighbours(edge,edges) {
   const box=edge.box,near=edges.filter(o=>o!==edge && o.rank>=4 && o.oneway && edge.oneway && o.bridge===edge.bridge && o.box[0]-o.half<box[2]+edge.half && o.box[2]+o.half>box[0]-edge.half && o.box[1]-o.half<box[3]+edge.half && o.box[3]+o.half>box[1]-edge.half);
+  // The outer stripe on a fitted divided entry separates parallel paths
+  // all the way to the refuge. A mapped slip is not a freeway weaving lane.
+  if (!edge.link) for (const n of [edge.a,edge.b]) if (n?.channelised || n?.exchange) {
+    const i=near.findIndex(o=>o.link && (o.a===n || o.b===n));
+    if (i>=0) near.splice(i,1);
+  }
   if (!near.length) return null;
   const lanesOf=new Map(),shared=new Map();
   for (const o of near) for (const n of [edge.a,edge.b]) if (n?.gore && (o.a===n || o.b===n)) shared.set(o,n);

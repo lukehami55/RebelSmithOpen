@@ -33,6 +33,9 @@ test('a drive through a median has two visible noses and a confirmed turn',()=>{
   const gap=accessOpening(e,photo);
   assert.deepEqual(gap.outer[3],[16,0]);
   assert.deepEqual(gap.outer[8],[-20,0]);
+  const offset=accessOpening(e,{color:(x,z)=>Array(3).fill((x<=-20 || x>=16) && Math.abs(z-1.5*Math.sign(x))<1.2?170:100)});
+  assert.deepEqual(offset.tips,[[-20,-1.5],[16,1.5]]);
+  assert.ok(offset.outer.length>gap.outer.length);
 });
 import {crossingOf,medianCuts} from './crossings.js';
 import {corridor,areaOf,rectRegion,intersect,subtract,polygonRegion,toPolygons} from '../ground/clip.js';

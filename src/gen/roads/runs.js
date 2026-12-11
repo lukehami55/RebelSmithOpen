@@ -53,8 +53,8 @@ const throughOf=e=>{const t=turnSides(e);return t?e.lanes[0]-t.L-t.R:e.lanes[0];
  * the extra lanes stand: as the turn lanes say, else on a ramp's side, on a freeway at the right, on a street before a junction at the left.
  * Lanes are where the cross-section puts them (offsets.js), whatever their widths.
  */
-export function alignRuns(edges) {
-  completeApproaches(edges);
+export function alignRuns(edges,imagery) {
+  completeApproaches(edges,imagery);
   fitShifts(edges);
   const done=new Set(),inferred=[];
   for (const edge of edges.toSorted((a,b)=>a.id<b.id?-1:1)) {

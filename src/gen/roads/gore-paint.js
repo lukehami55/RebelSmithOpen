@@ -17,7 +17,7 @@ function outer(edge,side) {
 export function goreSections(node) {
   // A slip with a raised refuge already has a physical nose. A second
   // hatched gore here would overlap the shoulder and the pedestrian route.
-  if (!node.gore || node.channelised || !node.edges.some(q=>q.edge.freeway || q.edge.link)) return [];
+  if (!node.gore || node.channelised || node.exchange || !node.edges.some(q=>q.edge.freeway || q.edge.link)) return [];
   // The same short slip can have a gore at its other end on the cross
   // street. Keep the whole corner clear of ramp hatching, in both directions.
   if (node.edges.some(({edge:e,out})=>e.link && !e.freeway && e.length<80 &&
