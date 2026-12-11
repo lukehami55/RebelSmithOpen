@@ -27,7 +27,12 @@ function candidate(p,offset,count,bins,photo,base,open,clear) {
     if (Math.abs(v)>depth || Math.abs(t)>pitch*3) continue;
     if (q.lot===lot && q.row?.arc && q.fx*p.fx+q.fz*p.fz<-.97 && Math.abs(v-depth/2)<.6) mate=true;
     if (q.lot===lot && q.row?.arc && t*offset>half && v<0) continues=true;
-    if (Math.abs(t)<half-.25 && q.lot===lot && q.row?.arc) continue;
+    if (Math.abs(t)<half-.25 && q.lot===lot && q.row?.arc) {
+      // A confirmed continuation beneath a canopy may have green pixels
+      // across both heads. Its open aisle and visible rears define the edge.
+      if (q.shade) return;
+      continue;
+    }
     for (const pt of corners(q)) {
       if (t<0) lo=Math.max(lo,along(...pt));
       else hi=Math.min(hi,along(...pt));

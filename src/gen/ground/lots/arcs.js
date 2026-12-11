@@ -7,6 +7,7 @@
 import {driveImage,fitRows,rowRead} from './row-fit.js';
 import {DEPTH} from './grid.js';
 import {onBend} from './stalls.js';
+import {extendShade,innerStrip,outerPitch,turnBanks} from './arc-ends.js';
 
 const DEG=Math.PI/180,STEP=1.5,REACH=45,NEAR=20,MODULE={A:7.3,D:DEPTH};
 const wrap=a=>{while (a>Math.PI) a-=2*Math.PI;while (a<-Math.PI) a+=2*Math.PI;return a;};
@@ -57,7 +58,7 @@ export function arcFamilies(roads,padded,inLot,imagery) {
         if (memo.size>64) memo.delete(memo.keys().next().value);
       }
       const f=memo.get(id);
-      if (f) out.push({key,...f});
+      if (f) out.push({key,...f,rows:[...f.rows,...turnBanks(f,roads,imagery)]});
     }
   }
   return out.sort((a,b)=>b.score/b.straight-a.score/a.straight || (a.key<b.key?-1:1));
@@ -137,7 +138,7 @@ function family(lead,imagery,open) {
   const along={points:P,radius:rr,a0:t0,lo:Math.min(...sp)-12/rr,hi:Math.max(...sp)+12/rr};
   const ok=best.sc>=straight*1.25 && best.sc>=.08 && spread<=Math.max(8,.08*Math.min(...radii)),rows=ok?rowsAbout(best.C,X,Z,V,along,imagery,base):[];
   if (!ok || rows.filter(r=>r.stalls.length>=8).length<2) return null;
-  return {C:best.C,score:best.sc,straight,rows};
+  return {C:best.C,score:best.sc,straight,rows,base};
 }
 
 /** The module (aisle A, then two rows D deep nose to nose) across distances D[i]: folded onto one module's width, its best
@@ -227,21 +228,30 @@ function rowsAbout(C,X,Z,V,along,imagery,base) {
     if (q>ends[0] && q<ends[1] && Math.abs(q-ends[side])<span*.7) limits[side]=q;
   }
   if (limits[0]>=limits[1] || ends[1]<=ends[0]) return [];
-  for (let j=-2;j<=2;j++) for (const head of [1,-1]) {
+  for (let j=-2;j<=2;j++) {
+    const outer=half(j,-1);
+    rows.push(...half(j,1,outer),...outer);
+  }
+  return rows;
+
+  function half(j,head,outer) {
     const r=spine+j*per-head*2.7;
-    if (r<45) continue;
+    if (r<45) return [];
     const frame=t=>{
       const u=Math.max(limits[0],Math.min(limits[1],t/r)),a=angle+u,rx=Math.cos(a),rz=Math.sin(a),v=t-u*r;
       return {x:C[0]+rx*r-rz*v,z:C[1]+rz*r+rx*v,ux:-rz,uz:rx,nx:rx*head,nz:rz*head};
     };
-    const cols=rowRead(frame,ends[0]*r,ends[1]*r,imagery,base);
+    const strip=rowRead(frame,ends[0]*r,ends[1]*r,imagery,base);
+    const cols=outer?innerStrip(strip,frame,outer):strip,runs=[];
     for (const run of fitRows(cols,frame,{arc:true})) if (run.stalls.length>=5 || run.score>.05) {
+      if (head<0) outerPitch(run,frame,cols,r,limits);
+      extendShade(run,frame,cols);
       if (!run.angle) for (const p of run.stalls) {
         const u=wrap(Math.atan2(p.z-C[1],p.x-C[0])-angle);
         if (u>limits[0] && u<limits[1]) onBend(p,head/r);
       }
-      rows.push({...run,head,r0:r-2.7,r1:r+2.7});
+      runs.push({...run,head,r0:r-2.7,r1:r+2.7});
     }
+    return runs;
   }
-  return rows;
 }
