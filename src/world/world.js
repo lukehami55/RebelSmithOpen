@@ -9,7 +9,7 @@ import {NearDetail} from './near.js';
 import {Stages,STAGED} from './stages.js';
 import {Reveal,SOON} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
-import {blockOf,chooseWorker,etaTo,gapTo,nextSheet,restAfter,sched,SCHED_LIST,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
+import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,restAfter,sched,SCHED_LIST,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {roadAhead} from './road-ahead.js';
 
@@ -212,7 +212,8 @@ export class World {
       return !fail || now-fail.at>restAfter(fail.count);
     });
     const loads=this.workers.map(()=>0),most=this.depth;
-    for (const p of this.pending.values()) if (p.worker>=0) loads[p.worker]++;
+    const installing=installingKeys(this.queue,this.quick,most*loads.length);
+    for (const p of this.pending.values()) if (p.worker>=0 && !installing?.has(p.key)) loads[p.worker]++;
     // Workers and a card that shares their memory slow each other: while nothing is wanted within
     // twice the time a tile takes here and now, half of them rest.
     if (!this.quick && this.workers.length>3) {

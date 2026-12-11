@@ -8,7 +8,7 @@ import {env} from '../render/environment.js';
 import {groundProgram} from '../render/ground-materials.js';
 import {TILE} from './world.js';
 import {etaOf,gapToBox} from './arrival.js';
-import {restAfter} from './scheduler.js';
+import {installingKeys,restAfter} from './scheduler.js';
 
 const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000];
 // (perf audit) ?celled=0: every far triangle drawn and the hidden ones thrown away in the shader, as before.
@@ -153,11 +153,12 @@ export class Horizon {
       }
     });
     wanted.sort((a,b)=>a.order-b.order);
-    const loads=this.world.distance.map(()=>0);
-    for (const w of this.pending.values()) loads[w]++;
+    const loads=this.world.distance.map(()=>0),depth=4;
+    const installing=installingKeys(this.queue,this.world.quick,depth*loads.length);
+    for (const [key,w] of this.pending) if (!installing?.has(key)) loads[w]++;
     while (wanted.length) {
       const worker=loads.indexOf(Math.min(...loads)),next=wanted.shift();
-      if (loads[worker]>=4) break;
+      if (loads[worker]>=depth) break;
       loads[worker]++;
       this.pending.set(next.key,worker);
       this.world.distance[worker].postMessage({type:'horizon',key:next.key,level:next.level,px:next.px,pz:next.pz,origin:this.world.origin,epoch:this.world.epoch,allow:(this.failed.get(next.key) ?? 0)>=(this.world.wire?.down?.length?1:3)});

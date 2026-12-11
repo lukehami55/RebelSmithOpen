@@ -4,6 +4,8 @@ import {corridor,etaOf,reachAside} from './arrival.js';
 import {blockOf,chooseWorker,etaTo,nextSheet,restAfter,scoutSquares,setSched,wantedTiles,worstJob} from './scheduler.js';
 import {tooLate} from '../data/hurry.js';
 import {Turns} from './turns.js';
+import {World} from './world.js';
+import {Horizon} from './horizon.js';
 import {Breaker,Health,NetQueue,laneOf} from '../data/net-queue.js';
 
 const still={x:128,z:128,vx:0,vz:0},east={x:128,z:128,vx:58,vz:0};
@@ -54,6 +56,45 @@ test('work goes to the least busy worker, and home when that costs nothing',()=>
   assert.equal(chooseWorker(4,4,[0,0,1],homes,3),2);
   assert.equal(chooseWorker(4,4,[0,1,2],homes,3),0);
   assert.equal(chooseWorker(4,4,[3,3,3],homes,3),-1);
+});
+
+test('during loading a worker can start the next batch while finished tiles await installation',()=>{
+  const sent=[],w=Object.assign(Object.create(World.prototype),{
+    radius:640,latency:7,anchors:[],tiles:new Map(),pending:new Map(),failed:new Map(),wantedAt:new Map(),homes:new Map(),
+    workers:[{postMessage:m=>sent.push(m)}],depth:2,queue:[],shelf:{take(){}},scout(){},
+  });
+  w.plan(still);
+  assert.equal(sent.length,2);
+  const finish=job=>{w.pending.get(job.key).stage='build';w.queue.push(job);};
+  finish(sent[0]);
+  w.plan(still);
+  assert.equal(sent.length,2,'normal play still waits for installation');
+  w.quick=true;
+  w.plan(still);
+  assert.equal(sent.length,3,'only the finished job frees a slot');
+  finish(sent[1]);
+  w.plan(still);
+  finish(sent[2]);
+  w.plan(still);
+  assert.equal(sent.length,4,'at most one extra batch can wait');
+  assert.equal(new Set(sent.map(m=>m.key)).size,4,'queued tiles are never requested twice');
+  assert.equal(w.pending.size,4);
+  assert.ok(sent.every(m=>!m.allow));
+});
+
+test('horizon workers can refill during loading without asking again for queued patches',()=>{
+  const sent=[],world={quick:true,distance:[{postMessage:m=>sent.push(m)}]};
+  const h=Object.assign(Object.create(Horizon.prototype),{
+    world,patches:new Map(),pending:new Map(),failed:new Map(),queue:[],origin:[0,0],paintCover(){},
+    install({key}){this.pending.delete(key);this.patches.set(key,{level:0,px:0,pz:0});},
+  });
+  h.update(128,128);
+  assert.equal(sent.length,4);
+  h.queue.push(...sent.slice(0,2));
+  h.update(128,128);
+  assert.equal(sent.length,6);
+  assert.equal(new Set(sent.map(m=>m.key)).size,6);
+  assert.equal(h.queue.length,1,'installation still takes one patch per frame');
 });
 
 test('only far work that is still waiting is given up',()=>{
