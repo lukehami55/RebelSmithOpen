@@ -58,9 +58,10 @@ function joinCarriageways(lines,outline) {
 
 /**
  * lines: crossing lines; pavement: the streets' region (islands already cut out); islands: the tile's street islands; walks: the walk
- * plan's lines. -> {landings:[{x,z,ux,uz,line}], walks:[region], islands (with passages cut through), cuts:[region]}
+ * plan's lines. Where imagery supports an attached trail, update its points in the plan before ground surfaces are cut.
+ * -> {landings:[{x,z,ux,uz,line}], walks:[region], islands (with passages cut through), cuts:[region]}
  */
-export function planLandings(lines,pavement,islands,walks) {
+export function planLandings(lines,pavement,islands,walks,imagery) {
   if (!lines.length || !pavement.length) return {landings:[],walks:[],islands,cuts:[]};
   // Overlapping pavement pieces can leave hairline holes. A crack is not a receiving kerb.
   const outline=new Outline(clip.dropSmall(pavement,.1)),landings=[];
@@ -133,7 +134,7 @@ export function planLandings(lines,pavement,islands,walks) {
   for (const l of landings) {
     if (corners.has(l)) continue;
     const slip=l.line.edge?.link && !onIsland(l);
-    const turn=slip && turnLanding(l,walks,outline,WIDTH);
+    const turn=slip && turnLanding(l,walks,outline,WIDTH,imagery);
     if (turn) {pads.push(turn);continue;}
     const E=[l.x+l.ux*PAD,l.z+l.uz*PAD];
     let best=null;
