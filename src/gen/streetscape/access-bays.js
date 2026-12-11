@@ -84,7 +84,7 @@ export function accessBay(edge,sign,cut,photo) {
     inside.push(at(q,edge.half-.4));
     outside.push(at(q,r+WALK));
   }
-  const bay={outer:[...inside,...curb.toReversed()],walk:{outer:[...curb,...outside.reverse()]},width};
+  const bay={outer:[...inside,...curb.toReversed()],walk:{outer:[...curb,...outside.reverse()]},width,full,end};
   if (sign>0) {
     const gap=mergeGap(photo,(d,r)=>at(axis(d),line.off+r),cut,last);
     if (gap) bay.merge={edge,gap};
