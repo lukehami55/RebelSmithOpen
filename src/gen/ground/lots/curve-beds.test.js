@@ -46,6 +46,14 @@ test('a matching perimeter break needs its own planting signal',()=>{
   assert.equal(q.stalls.length,30);
 });
 
+test('canopy spanning both heads does not erase a row traced through shade',()=>{
+  const plan=bend();
+  plan.rows[0].stalls.find(p=>p.k===0).shade=true;
+  const result=lotInterfaces({},plan,{open,photo:strip,tops:[]});
+  assert.equal(result.islands.length,0);
+  assert.equal(result.stalls.length,22);
+});
+
 test('a double-width end follows the last divider and stays out of circulation',()=>{
   const photo=(x,z)=>z>14 && z<20 && Math.abs(x-89)<6?grass:asphalt;
   const a=lotInterfaces({},bend(),{open,photo,tops:[]});
