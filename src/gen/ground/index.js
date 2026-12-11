@@ -14,7 +14,7 @@ import {medianDecks,planMedians} from '../roads/medians.js';
 import {buildWalls,gradeWalls,planWalls,wallStrips,withWalls} from '../roads/retaining.js';
 import {jointGround,planJoints,reachOf} from '../roads/joints.js';
 import {planSpans} from '../roads/spans.js';
-import {generateRails,paintCrossings,planRails} from '../rails/index.js';
+import {generateRails,paintCrossings,paintRailLeadIns,planRails} from '../rails/index.js';
 import {overlaps} from '../../data/geography.js';
 import {samples} from '../../core/line.js';
 import * as clip from './clip.js';
@@ -88,7 +88,7 @@ export function* groundSteps(tile) {
   tile.medians=planMedians(network,padded,vectors.guards);
   markDeckWalks(vectors.paths,network.edges);
   const structures=planStructures({edges:[...network.edges,...footbridges(vectors.paths,network.edges,padded,(vectors.decks ?? []).filter(d=>d.kind==='pier'))]},tile.far ?? tile.rawHeight,vectors,padded);
-  const rails=planRails(tile,network),joints=tile.joints=planJoints(structures);
+  const rails=tile.railPlan=planRails(tile,network),joints=tile.joints=planJoints(structures);
   structures.joints=joints;
   tile.railBridges=rails?.bridges ?? [];
   tile.spanPlan=planSpans(structures,vectors.bridges);
@@ -101,7 +101,7 @@ export function* groundSteps(tile) {
   const site={recreation:[...recreation,...(tile.kitRegions ?? []),...wallStrips(walls),...(rails?.beds ?? [])],yards:yardRegions(tile),rails:rails?.region};
   yield;
   const regions=yield* regionSteps(tile,network,tile.buildingPlan?.frontage ?? null,site);
-  const controls=tile.earlyControls ?? planControls(network,vectors,tile.origin);
+  const controls=tile.earlyControls ?? planControls(network,vectors,tile.origin,tile.imagery);
   yield;
   const standing=createGrid(padded,2,Uint8Array);
   for (const region of [regions.street,regions.road,regions.lots,regions.footprints,regions.hard ?? []]) if (region.length) fillRegion(standing,region,1);
@@ -115,13 +115,23 @@ export function* groundSteps(tile) {
   for (const region of [regions.street,regions.road,regions.water,regions.footprints]) fill(region,block,1);
   const lotMask=createGrid(padded,1,Uint8Array);
   fill(regions.lots,lotMask,1);
-  const parking=planParking(tile,network,cellAt(block),cellAt(lotMask));
+  const footprintMask=createGrid(padded,1,Uint8Array);
+  fill(regions.footprints,footprintMask,1);
+  const hardMask=createGrid(padded,1,Uint8Array);
+  fill(regions.hard ?? [],hardMask,1);
+  const parking=planParking(tile,network,cellAt(block),cellAt(lotMask),{region:regions.lots,building:cellAt(footprintMask),hard:cellAt(hardMask)});
   if (parking.islands.length) {
     const islands=clip.polygonRegion(parking.islands.map(i=>({outer:i.ring})));
     regions.lots=clip.subtract(regions.lots,islands);
     regions.curbed=clip.subtract(regions.curbed,islands);
     regions.pavement=clip.subtract(regions.pavement,islands);
     regions.ground=clip.union(regions.ground,clip.subtract(islands,regions.street,regions.road,drives,regions.walk,regions.trail,regions.water));
+    // a concrete top is its own surface, kept 0.17 m inside the outline so the curb top (curbs.js PROFILE) covers its edge.
+    for (const [fill,key] of [['rock','islandRock'],['concrete','islandConcrete']]) {
+      const rings=parking.islands.filter(i=>i.fill===fill).map(i=>({outer:i.ring}));
+      regions[key]=rings.length?clip.intersect(clip.offset(clip.polygonRegion(rings),-.17),regions.ground):[];
+      if (regions[key].length) regions.ground=clip.subtract(regions.ground,regions[key]);
+    }
   }
 
   yield;
@@ -200,7 +210,8 @@ export function* groundSteps(tile) {
     [clip.subtract(regions.street,gutter),'street',2,true],[gutter,'gutter',2,true],[regions.road,'street',2,true],
     [lotFinish.asphalt,'lot',4,true],[lotFinish.concrete,'driveConcrete',4,true],[regions.drives.asphalt,'driveAsphalt',2,false],[regions.drives.concrete,'driveConcrete',2,false],[regions.walk,'sidewalk',2,false],[regions.trail,'trail',2,false],
     ...(hard?[[hard.asphalt,'lot',4,true],[hard.concrete,'apron',4,true],[hard.gravel,'gravelYard',4,true],[hard.dirt,'dirtYard',4,true]]:[]),
-    [regions.ballast,'ballast',4,false],[regions.ground,'ground',4,false]];
+    [regions.ballast,'ballast',4,false],[regions.ground,'ground',4,false],
+    [regions.islandRock ?? [],'gravelYard',2,false],[regions.islandConcrete ?? [],'concrete',2,false]];
   const triangles={};
   for (const [region,material,cell,level] of layers) {
     const local=within(region);
@@ -231,12 +242,18 @@ export function* groundSteps(tile) {
   const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures,imagery);
   paintStalls(paint,parking,tile);
   const atKerb=(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road;
+  const k0=paint.index.length;
   paintKerbs(paint,network.edges,bounds,atKerb,WHITE);
-  paintCrossings(paint,rails,WHITE);
+  (paint.symbols ??=[]).push([k0,paint.index.length]);
   paintPads(paint,ramps,vectors.paths,surfaceAt);
   paintAirfield(paint,tile);
+  // A quiet street's no-passing lead-in at a level crossing; before the rails are marked.
+  paintRailLeadIns(paint,rails,YELLOW);
+  // level-crossing marks (MUTCD 8B.27: stop line, RXR, X and bars) go on top: above the carriageway paint
+  paintCrossings(paint,rails,WHITE);
   railLetters(paint,rails);
   push(paint.packet());
+  push(paint.wear?.packet('wear'));
   const decks=buildDecks(tile,structures,field,{roads:network.edges.filter(e=>!e.bridge && overlaps(e.box,padded,e.half)),rails:(vectors.rails ?? []).filter(r=>!r.bridge),water:water?(x,z)=>water.distance(x,z):null});
   meshes.push(...decks.meshes);
   // A rail bridge's bents keep clear of every street beneath the whole of it, as the distant country's plan of it does (far-bridges.js).
@@ -265,5 +282,5 @@ export function* groundSteps(tile) {
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders];
   return {cover,meshes,instances:[...cars.instances,...track.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...cars.colliders],
-    meta:{arrows:paint.placed ?? [],lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,streets:{...(tile.streetPlan2?{ms:tile.streetPlan2.ms,error:tile.streetPlan2.error}:{}),edges:streetEdges(network.edges,bounds)},waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
+    meta:{arrows:paint.placed ?? [],...(paint.wear?{wear:paint.wear.log ?? []}:{}),lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,streets:{...(tile.streetPlan2?{ms:tile.streetPlan2.ms,error:tile.streetPlan2.error}:{}),edges:streetEdges(network.edges,bounds)},waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
 }

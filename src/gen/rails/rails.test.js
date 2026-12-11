@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {planRails,profile,stretches} from './plan.js';
-import {generateRails} from './index.js';
+import {generateRails,paintRailLeadIns} from './index.js';
 import {buildNetwork} from '../roads/network.js';
 import {areaOf} from '../ground/clip.js';
 
@@ -56,4 +56,40 @@ test('ties and ballast stop at the street; panels and gates stand there instead'
   assert.ok(out.meshes.some(m=>m.material==='railPanel'));
   assert.equal(stretches([{a:1},{a:0},{a:1},{a:1}],p=>p.a).length,1);
   assert.equal(typeof profile,'function');
+});
+
+test('a quiet street gets a short no-passing lead-in at a level crossing; a marked street keeps its own centre line',()=>{
+  const lead=road=>{
+    const t=tile(0,[rail('a',[[-300,100],[600,100]])]),plan=planRails(t,buildNetwork([road])),out=[];
+    paintRailLeadIns({polygon:(o,dx,dz,shape,ink)=>out.push({o,shape,ink})},plan,[1,.8,0]);
+    return out;
+  };
+  const quiet=lead({...street,cls:'residential',name:'Larch'});
+  assert.ok(quiet.length>=8,`${quiet.length} pieces`);
+  // Within 30 m either side of the track, never across it.
+  assert.ok(quiet.every(p=>Math.abs(p.o[1]-100)<=32 && Math.abs(p.o[1]-100)>=3.4),quiet.map(p=>p.o[1].toFixed(1)).join());
+  assert.equal(lead(street).length,0,'an arterial already carries its double yellow');
+});
+
+test('a level crossing warns ahead of the junction before it, and stops 15 ft short of the nearest rail however skewed (MUTCD 8B.27-28)',async ()=>{
+  const {railApproaches}=await import('./index.js');
+  const {pointAt}=await import('../../core/line.js');
+  const main={...street,points:[[100,-200],[100,80],[100,400]],box:[100,-200,100,400]};
+  const side={...street,id:'x',name:'Side',points:[[100,80],[300,80]],box:[100,80,300,80]};
+  const t=tile(0,[rail('a',[[-300,100],[600,100]])]),plan=planRails(t,buildNetwork([main,side]));
+  const [fwd,back]=railApproaches(plan.crossings[0]),z=a=>pointAt(a.street.points,a.mark+a.street.at).z,at=plan.crossings[0].at[0];
+  // From the south a side street meets 15 m short of the standard warning: the RXR goes before its mouth, wholly clear of it.
+  assert.ok(z(fwd)+4.5+2<=80-(plan.crossings[0].edge.half+6)+1e-6,`${z(fwd)}`);
+  assert.ok(fwd.stop<=at.s-4.6);
+  // From the north nothing is in the way: 24 m short of the stop line.
+  assert.ok(Math.abs(back.mark-(back.stop+24))<1e-6);
+  // A track at 53 degrees: both ends of the stop line stand 4.6 m clear of the nearer rail, measured along the street.
+  const skew=planRails(tile(0,[rail('b',[[100-300*.6,100-300*.8],[100+300*.6,100+300*.8]])]),buildNetwork([street])).crossings[0];
+  const [f]=railApproaches(skew),e=skew.edge,c=skew.at[0];
+  for (const r of [f.lo,f.hi]) {
+    const p=pointAt(e.points,f.stop),x=p.x-p.dz*r,zz=p.z+p.dx*r;
+    // Along the street from that end to the track's centre line (x-100)*.8/.6 metres from z=100, less half a gauge across it.
+    const railZ=100+(x-100)*.8/.6;
+    assert.ok(railZ-zz-.75/c.sin>=4.6-1e-6,`${r} ${railZ-zz}`);
+  }
 });

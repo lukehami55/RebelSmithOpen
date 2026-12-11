@@ -4,7 +4,7 @@ import {insidePolygon,overlaps} from '../../data/geography.js';
 import {hashPoint,rng,weighted} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {planAccessible,planCorrals,planLamps,planLots} from './lots/plan.js';
-import {paintLot,paintMarks} from './lots/paint.js';
+import {paintLot,paintMarks,paintRows} from './lots/paint.js';
 import {paintJoints,paintWear} from './lots/wear.js';
 import {auditStalls} from './lots/audit.js';
 import {parkRigs,planRigs} from './lots/trucks.js';
@@ -12,12 +12,12 @@ import {parkRigs,planRigs} from './lots/trucks.js';
 const PARK={house:2,rowhouse:2,townhouse:2,tripledecker:2,apartment:2,midrise:2,office:4,tower:4,school:4,civic:4,warehouse:4,retail:5,strip:5,bigbox:5,pad:5,mainstreet:5,hotel:5,church:5};
 const SHOP=/^(strip|retail|bigbox|pad|mainstreet|hotel|civic|church|school|office|apartment)$/;
 
-/** Plans one window. blocked(x,z) is true on through roads, buildings and water; paved(x,z) on lots. */
-export function planParking(tile,network,blocked,paved) {
+/** Plans one window. blocked(x,z) is true on through roads, buildings and water; paved(x,z) on lots; lots: {region, building(x,z)}. */
+export function planParking(tile,network,blocked,paved,lots={}) {
   const terminals=tile.industryTerminals ?? [];
   const passengerPaving=terminals.length?(x,z)=>paved(x,z) && !terminals.some(q=>x>=q.box[0] && z>=q.box[1] &&
     x<=q.box[2] && z<=q.box[3] && insidePolygon(x,z,q)):paved;
-  const plan=planLots(tile,network,blocked,passengerPaving);
+  const plan=planLots(tile,network,blocked,passengerPaving,lots);
   plan.origin=tile.origin;
   // Rig rows where the lot serves trucks (lots/trucks.js), clear of the car rows already planned.
   const rigs=planRigs(tile,plan);
@@ -73,7 +73,8 @@ export function paintStalls(paint,parking,tile) {
   const inCourt=(x,z)=>box.some(([ring])=>insidePolygon(x,z,{outer:ring,holes:[]}));
   paintWear(paint,plan,paint.bounds,inCourt);
   if (tile) paintJoints(paint,tile.drivePlan?.drives ?? [],courts,(x,z)=>tile.surfaceAt(x,z)==='driveway',plan?.open ?? (()=>false));
-  paintLot(paint,parking.stalls,tile?lineStyle(tile):undefined);
+  if (plan?.rows) paintRows(paint,plan.rows,plan.grids,plan.open);
+  paintLot(paint,parking.stalls.filter(p=>!p.row?.lot),tile?lineStyle(tile):undefined);
   paintMarks(paint,plan?.marks);
 }
 

@@ -39,12 +39,14 @@ export function paintBands(paint,e,a,b) {
       const p={x:q.x-q.dz*offset,z:q.z+q.dx*offset,dx:q.dx*(band.direction ?? side),dz:q.dz*(band.direction ?? side)};
       // The whole legend on the band's own pavement, tail to tip and side to side.
       if (paint.off && [[-.6,0],[2.4,0],[3.4,0],[.2,-.45],[.2,.45]].some(([f,r])=>paint.off(p.x+p.dx*f-p.dz*r,p.z+p.dz*f+p.dx*r))) continue;
+      const i0=paint.index.length;
       if (kind==='bus') paintWords(paint,{...p,lines:['BUS'],size:.85},WHITE);
       else {
         bikeSymbol(paint,p);
         if (kind==='sharrow') paint.shape([p.x,p.z],p.dx,p.dz,chevronShape(),WHITE);
         else paint.shape([p.x+p.dx*1.2,p.z+p.dz*1.2],p.dx,p.dz,laneArrow('s','bike'),WHITE);
       }
+      (paint.symbols ??=[]).push([i0,paint.index.length]);   // curbside legends: the road kit keeps them (kit/game-hook.js)
     }
   }
 }
@@ -61,33 +63,66 @@ export function sharrowAt(e,side) {
   return lines.some(l=>Math.abs(l.off-at)<.62)?null:at;
 }
 
-export function crosswalk(paint,p,half,{style='continental',width=2.75,pitch=1.22,colour='white',rainbow=false,skew=false}={}) {
-  // A bar that would fall inside another crosswalk this one yields to (paint.avoid) is left out: no two crosswalks overlap.
-  const inside=s=>paint.avoid && s.some(([f,r])=>paint.avoid(p.x+p.dx*f-p.dz*r,p.z+p.dz*f+p.dx*r));
-  const ink=colour==='yellow'?[.87,.62,.11]:WHITE,poly=(s,c=ink)=>{if (!inside(s)) paint.polygon([p.x,p.z],p.dx,p.dz,s,c);},room=half-.3;
-  // Long transverse bars cross the road crown. Sample the grade between the kerbs.
+/**
+ * A crosswalk from p (the middle of its near edge on the street's centreline; p.dx,p.dz along the street, away from the near edge) across
+ * the street: `half` each way, or shape {left,right} kerbs, leaning shape.k metres along the street per metre to the right (a skewed
+ * junction's crosswalk runs from corner to corner). Its bars run with the traffic and its lines along it, as MUTCD 3B.18 draws them.
+ * Nothing is painted where the pavement gives way to walk or grass (paint.off), nor inside a crosswalk this one yields to (paint.avoid).
+ */
+export function crosswalk(paint,p,half,{style='continental',width=2.75,pitch=1.22,colour='white',rainbow=false,skew=false}={},shape={}) {
+  const k=shape.k ?? 0;
+  let lo=-(shape.left ?? half)+.3,hi=(shape.right ?? half)-.3;
+  // Local (f along the street, r across) to the leaning frame, and to the ground.
+  const lean=([f,r])=>[f+k*r,r],world=([f,r])=>[p.x+p.dx*(f+k*r)-p.dz*r,p.z+p.dz*(f+k*r)+p.dx*r];
+  const off=q=>paint.off?.(...world(q)),inside=q=>paint.avoid?.(...world(q));
+  if (hi-lo<1) return;
+  const ink=colour==='yellow'?[.87,.62,.11]:WHITE;
+  // A piece is laid whole on the pavement, or not at all (corners a hair inside, so a bar meets the kerb, not the walk).
+  const poly=(s,c=ink)=>{
+    const m=s.reduce((a,q)=>[a[0]+q[0]/s.length,a[1]+q[1]/s.length],[0,0]),probe=s.map(q=>[q[0]+(m[0]-q[0])*.15,q[1]+(m[1]-q[1])*.15]);
+    if (probe.some(q=>off(q) || inside(q))) return;
+    paint.polygon([p.x,p.z],p.dx,p.dz,s.map(lean),c);
+  };
+  // Long transverse lines cross the road crown: laid in short cells that follow the grade and stop at the kerb.
   const panel=(a,b,l,r,c=ink)=>{
-    const nx=Math.ceil((b-a)/1.4),nz=Math.ceil((r-l)/1.4);
+    const nx=Math.ceil((b-a)/1.4),nz=Math.ceil((r-l)/.7);
     for (let i=0;i<nx;i++) for (let j=0;j<nz;j++)
       poly(rect(a+(b-a)*i/nx,a+(b-a)*(i+1)/nx,l+(r-l)*j/nz,l+(r-l)*(j+1)/nz),c);
   };
   if (rainbow) {
     const colours=[[.61,.095,.09],[.76,.28,.06],[.8,.62,.09],[.12,.42,.18],[.085,.26,.53],[.37,.14,.48]];
-    colours.forEach((c,i)=>panel(width*i/6,width*(i+1)/6,-room,room,c));
+    colours.forEach((c,i)=>panel(width*i/6,width*(i+1)/6,lo,hi,c));
   } else if (style==='brick' || style==='decorative') {
-    panel(0,width,-room,room,style==='brick'?[.39,.18,.115]:[.15,.28,.39]);
-    for (let v=-room+.4;v<room-.2;v+=pitch/2) poly([[.12,v-.06],[width-.12,v+.08],[width-.12,v+.18],[.12,v+.04]],[.56,.5,.39]);
+    panel(0,width,lo,hi,style==='brick'?[.39,.18,.115]:[.15,.28,.39]);
+    for (let v=lo+.4;v<hi-.2;v+=pitch/2) poly([[.12,v-.06],[width-.12,v+.08],[width-.12,v+.18],[.12,v+.04]],[.56,.5,.39]);
   } else if (style!=='lines') {
-    const n=Math.floor(2*room/pitch),shift=style==='zebra' || skew?pitch*.35:0;
+    // Bars centred on the street's middle, as many as fit between the kerbs.
+    const n=Math.floor((hi-lo)/pitch),shift=style==='zebra' || skew?pitch*.35:0,w=pitch*.245,first=(lo+hi)/2-(n-1)/2*pitch;
     for (let i=0;i<n;i++) {
-      const r=(i-(n-1)/2)*pitch,w=pitch*.245;
-      // A bar that would lie on the corner's grass or walk is left out.
-      const f=width/2,x=p.x+p.dx*f-p.dz*r,z=p.z+p.dz*f+p.dx*r;
-      if (paint.off?.(x,z) || paint.off?.(p.x+p.dx*.2-p.dz*r,p.z+p.dz*.2+p.dx*r)) continue;
+      const r=first+i*pitch;
       poly([[0,r-w-shift/2],[width,r-w+shift/2],[width,r+w+shift/2],[0,r+w-shift/2]]);
     }
   }
-  if (style==='lines' || style==='ladder' || style==='brick' || style==='decorative') for (const d of [0,width]) panel(d-.1,d+.1,-room,room);
+  if (style==='lines' || style==='ladder' || style==='brick' || style==='decorative') for (const d of [0,width]) panel(d-.1,d+.1,lo,hi);
+}
+
+/**
+ * Kerb to kerb: how far a crosswalk (as crosswalk() lays it: from p, leaning k, kerbs left and right) runs on past its street's own kerbs
+ * where the pavement does (a corner's flare), until the pavement ends (off) or another crosswalk begins (blocked), at most 7 m.
+ * Returns {left,right}.
+ */
+export function kerbReach(p,width,{k=0,left,right},off,blocked=()=>false) {
+  const world=(f,r)=>[p.x+p.dx*(f+k*r)-p.dz*r,p.z+p.dz*(f+k*r)+p.dx*r],out={left,right};
+  for (const side of [-1,1]) {
+    let edge=side<0?-left:right;
+    for (let d=.25;d<=4;d+=.25) {
+      const r=edge+side*.25;
+      if ([.25,width/2,width-.25].some(f=>off(...world(f,r+side*.3)) || blocked(...world(f,r+side*.3)))) break;
+      edge=r;
+    }
+    if (side<0) out.left=-edge;else out.right=edge;
+  }
+  return out;
 }
 
 export function schoolLegend(paint,p,width=2.7) {

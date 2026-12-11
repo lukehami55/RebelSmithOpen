@@ -1,13 +1,14 @@
 // Turns mapped centrelines into a connected street network: nodes, edges with a
 // cross-section, and junction trims. Purely local: an edge depends on its own
 // vertices, the roads touching it and the pixels beside it.
-import {dist,lengthOf,pointAt,project,roundCorners,samples,slice,tidy} from '../../core/line.js';
+import {dist,lengthOf,pointAt,project,samples,slice} from '../../core/line.js';
+import {smoothPieces} from './curves.js';
 import {fixedOf} from '../../core/fixed.js';
 
 import {fitRoundabouts} from '../streetscape/roundabouts.js';
 import {alignGores,planTapers} from './gores.js';
 import {wallRoom} from './walls.js';
-import {medianOf,surveyedLanes} from './lane-count.js';
+import {evenLaneTags,medianOf,surveyedLanes} from './lane-count.js';
 import {centreAlong,centreQuestion} from './centre-lane.js';
 import {alignRuns,placeLines} from './runs.js';
 
@@ -33,36 +34,49 @@ function segmentDistance(x,z,[ax,az],[bx,bz]) {
   return Math.hypot(x-ax-dx*t,z-az-dz*t);
 }
 
-/** Half width to the visible pavement edge, from infrared contrast. Null when unclear. */
+/**
+ * Half width to the visible pavement edge, from infrared contrast. Null when unclear. The reading leaves out what lies about a street
+ * but is not its carriageway: the first and last 12 m (junction mouths and corners), pavement past a neighbouring road (`blocked`:
+ * slip lanes, the twin carriageway), and a walk or island poured against the kerb (concrete is brighter than asphalt: a bright band
+ * reaching the edge wider than a gutter pan ends the street at the gutter). The infrared edge lies about half a metre out from the kerb's
+ * face (the kerb's top, and the photograph's blur over the grass beyond): readings are taken that much in.
+ */
 export function measureHalfWidth(points,imagery,min,max,blocked=null) {
+  const [a,b]=measureSides(points,imagery,min,max,blocked) ?? [null,null];
+  if (a==null && b==null) return null;
+  const value=a!=null && b!=null?(a+b)/2:a ?? b;
+  return value<min-.6 || value>max+1?null:Math.max(min,Math.min(max,value));
+}
+/** The same reading each side, [left, right] of the drawn line (metres to the kerb's face), each null when unclear; null without a photograph. */
+export function measureSides(points,imagery,min,max,blocked=null) {
   if (!imagery) return null;
-  const reach=[[],[]];
+  const reach=[[],[]],total=lengthOf(points),lum=(x,z)=>{const c=imagery.color?.(x,z);return c?(c[0]+c[1]+c[2])/(c[0]>1 || c[1]>1 || c[2]>1?3:3/255):null;};
   for (const p of samples(points,7).slice(1,-1)) {
+    if (total>40 && (p.s<12 || p.s>total-12)) continue;
     const centre=[-1,0,1].map(o=>imagery.ndvi(p.x-p.dz*o,p.z+p.dx*o));
     if (centre.some(v=>v==null) || Math.min(...centre)>.08) continue;
-    const base=Math.min(.06,median(centre));
+    const base=Math.min(.06,median(centre)),bright=lum(p.x,p.z);
     for (const [side,list] of [[-1,reach[0]],[1,reach[1]]]) {
       // Pavement that belongs to a neighbouring road says nothing about this one.
       const limit=blocked?blocked(p,side):Infinity;
+      let lit=null;
       for (let d=Math.max(1.5,min-.8);d<=Math.min(limit,max+1.5);d+=.25) {
-        const v=imagery.ndvi(p.x-p.dz*d*side,p.z+p.dx*d*side);
+        const x=p.x-p.dz*d*side,z=p.z+p.dx*d*side,v=imagery.ndvi(x,z);
         if (v==null) break;
-        if (v-base>.13) {list.push(d-.2);break;}
+        if (bright!=null) {const l=lum(x,z);if (l!=null && l-bright>38) lit??=d;else lit=null;}
+        if (v-base>.13) {list.push(lit!=null && d-lit>1.2?lit+.45:d-.45);break;}
       }
     }
   }
   // Crowns overhang the curb and shorten readings, so use the upper half of them.
   const settle=list=>list.length<3?null:list.toSorted((a,b)=>a-b)[Math.floor(list.length*.7)];
-  const [a,b]=reach.map(settle);
-  if (a==null && b==null) return null;
-  const value=a!=null && b!=null?(a+b)/2:a ?? b;
-  return value<min-.6 || value>max+1?null:Math.max(min,Math.min(max,value));
+  return reach.map(settle);
 }
 
 const DEFAULTS={
   // half width, min, max, speed m/s
   motorway:[7.6,5.2,15,29],trunk:[6.2,4.4,11,24],primary:[6.6,4.4,11,18],secondary:[6,4.2,10.5,18],tertiary:[5.4,4,8.5,15],
-  unclassified:[4.2,3,7,14],residential:[4.5,3.2,6.2,11],living_street:[3.6,2.6,5.5,7],unknown:[2.6,1.8,4.5,7],
+  unclassified:[4.2,3,6,14],residential:[4.5,3.2,5.25,11],living_street:[3.6,2.6,4.6,7],unknown:[2.6,1.8,4.5,7],
   service:[3,2,5.5,6],track:[1.7,1.3,3,6],
 };
 
@@ -74,7 +88,13 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   else if (service==='parking_aisle') {half=3.3;min=2.8;max=3.9;}
   else if (service==='alley') {half=2.4;min=1.9;max=3.4;}
   if (oneway && cls==='residential') half=3.4;
-  const measured=service==='parking_aisle'?null:measureHalfWidth(edge.points,imagery,min,max,beside?.blocked);
+  let measured=service==='parking_aisle'?null:measureHalfWidth(edge.points,imagery,min,max,beside?.blocked);
+  // A one-way carriageway's outer kerb, read on its own (toward its median the photograph may see a painted median and its twin).
+  const sides2=oneway && service!=='parking_aisle'?measureSides(edge.points,imagery,min,max+3,beside?.blocked):null;
+  let kerbRead=false;
+  // A local street is built to its town's standard width: a reading within the photograph's noise of it (0.75 m a side: crowns, cars,
+  // driveways) is that standard, so one street keeps one width from piece to piece; only a plainly different street keeps its reading.
+  if (measured!=null && !link && !service && (cls==='residential' || cls==='living_street' || cls==='unclassified') && Math.abs(measured-half)<=.75) measured=half;
   const freewayish=cls==='motorway' || cls==='trunk' && !link && (edge.facts?.hpms?.fsys ?? 9)<=2;
   let surveyed=isMinor(edge) || cls==='living_street'?null:surveyedLanes(edge);
   const sides=sidesOfEdge(edge),h=edge.facts?.hpms,mapped=edge.width ?? edge.facts?.width;
@@ -94,7 +114,18 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     // says what turns). The street engine plans these streets from their tags, so this sets their width, never a turn band (addCentre).
     if (surveyed.source==='hpms' && !surveyed.centreKnown && !oneway && RANK[cls]>=5 && read!=null && read-need>=1.6 && !parked) {surveyed={...surveyed,centre:true};need+=1.8;}
     else if (surveyed.centre && surveyed.source==='hpms') need+=1.8;
-    half=read!=null?Math.max(need,Math.min(read,need+(oneway?1.4:2.6))):need+(oneway?0:parked?2.4:sides.parking.every(v=>v==='no')?.6:RANK[cls]>=5?.6:cls==='residential'?2.2:.9);
+    // The lanes set the width; the photograph only adjusts it within what may lie beside them: parking where the survey says cars stand
+    // or on a local street (US local streets park), else half a metre each side (it also sees islands, turn bays and slip lanes).
+    // A road with shoulders (the inventory's paved or gravel shoulder types, or out of town) keeps them: as wide as the inventory says.
+    const local=RANK[cls]<=4,st=h?.shoulderType,open=st>=2 && st<=6 || density<(cls==='residential' || cls==='living_street'?.35:.6);
+    const shoulders=open?Math.max(.6,Math.min(3,h?.shoulderR ?? 1.8)):0;
+    const aside=oneway?(parked?2.4:Math.max(.3,shoulders)):parked || local && !sides.parking.every(v=>v==='no')?2.2:Math.max(.5,shoulders);
+    half=read!=null?Math.max(need,Math.min(read,need+aside)):need+(oneway?0:parked?2.4:sides.parking.every(v=>v==='no')?.6:RANK[cls]>=5?.6:cls==='residential'?2.2:.9);
+    // A one-way street (no twin beside it) is as wide as it reads kerb to kerb: its lanes and whatever lies beside them (parking, bike
+    // lanes, room to turn), up to 3.2 m more than the lanes (W 12th in Kansas City: two lanes between two rows of cars, int2 audit).
+    // A divided street's carriageway keeps the width its lanes and shoulder give it (as deployed): the wider reading moved slip gores and
+    // merges off their deployed paint at Bass Lake/Northwest and Zachary (int audit).
+    if (oneway && !freewayish && !mapped && !beside?.gap && sides2?.[0]!=null && sides2[1]!=null) {half=Math.max(need,Math.min(need+1.6,(sides2[0]+sides2[1])/2));kerbRead=true;}
     max=Math.max(max,half);
   } else if (mapped) half=Math.max(min,Math.min(max,mapped/2));
   // Snap to half metres so one street keeps one width from block to block.
@@ -140,7 +171,9 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   }
   return {half,density,measured:Boolean(measured),divided:Boolean(beside?.gap),curbed,rural,freeway,lanes,centre,laneWidth:width,speed,rank:RANK[cls] ?? 1,
     sure:surveyed?.sure ?? (measured?.45:.2),counted:surveyed?.source ?? (measured?'photo':'class'),...(surveyed?.single?{single:true}:{}),...(squeezed?{squeezed}:{}),
-    ...(surveyed?.turns?{turns:surveyed.turns}:{}),...(middle && !centre && lanes[0] && lanes[1]?{median:middle}:{}),...(evidence?{addCentre:evidence}:{}),survey:sides,measuredHalf:measured ?? null,room,gap:beside?.gap ?? 0};
+    ...(surveyed?.turns?{turns:surveyed.turns}:{}),...(middle && !centre && lanes[0] && lanes[1]?{median:middle}:{}),...(evidence?{addCentre:evidence}:{}),survey:sides,measuredHalf:measured ?? null,room,gap:beside?.gap ?? 0,...(kerbRead?{kerbRead}:{}),
+    // The photograph's outer kerb of a one-way carriageway, metres right of travel from its mapped line (roads/splits.js pairCarriageways).
+    ...(sides2?.[oneway<0?0:1]!=null?{outerRead:sides2[oneway<0?0:1]}:{})};
 }
 
 /** What the survey says of each side, [left,right] in the edge's direction: walks, bike lanes, parking ('no' or how cars stand), shoulders. */
@@ -253,8 +286,6 @@ function besides(road,stretch,roads) {
 // connectors (tests, other providers) meet where their vertices coincide.
 const nameAt=(road,i,origin)=>road.joints?.find(j=>j.i===i)?.key ?? (road.joints?.length?`${key(road.points[i],origin)}:${road.segment ?? road.id}`:key(road.points[i],origin));
 
-const radiusOf=piece=>piece.service==='driveway'?5:piece.cls==='service'?8:piece.cls==='residential'?22:60;
-
 /** roads: loaded with a generous window. Returns {nodes:Map, edges:[]} */
 /** plan(road,section) -> a planned section or null (gen/streets2: the street engine's lanes). */
 export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,plan=null) {
@@ -263,6 +294,8 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
   if (imagery) usable=usable.filter(road=>!road.construction || !read.has(road) || pavedAlong(road,imagery));
   // Pieces whose street, straight on, is surveyed with a shared centre lane their own record is silent on (centre-lane.js).
   for (const road of centreAlong(usable)) road.centreNear=true;
+  // A short piece tagged fewer lanes than its street on both sides and the inventory (lane-count.js evenLaneTags).
+  for (const [road,lanes] of evenLaneTags(usable)) road.facts={...road.facts,lanes,lanesFrom:'street'};
   for (const road of usable) {
     // Widths are read where they can be seen from here; further roads only shape the network.
     const seen=read.has(road);
@@ -305,34 +338,17 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
       }
     }
   }
-  // Pieces stay as mapped, so every tile names them alike; only the corner where one
-  // continues another is rounded, half on each.
-  const at=new Map();
-  for (const piece of pieces) for (const k of [piece.from,piece.to]) {
-    if (!at.has(k)) at.set(k,[]);
-    at.get(k).push(piece);
-  }
-  for (const k of [...at.keys()].sort()) {
-    const list=at.get(k),[a,b]=list;
-    if (list.length!==2 || a===b || a.cls!==b.cls || a.link!==b.link || a.service!==b.service || a.bridge!==b.bridge) continue;
-    const P=a.to===k?a.points:a.points.toReversed(),Q=b.from===k?b.points:b.points.toReversed();
-    const bend=roundCorners([P.at(-2),P.at(-1),Q[1]],radiusOf(a));
-    if (bend.length<5) continue;
-    const m=bend.length>>1,first=[...P.slice(0,-1),...bend.slice(1,m+1)],second=[...bend.slice(m,-1),...Q.slice(1)];
-    a.points=a.to===k?first:first.reverse();
-    b.points=b.from===k?second:second.reverse();
-    places.set(k,{id:'',p:bend[m]});
-  }
+  // Each street followed straight on through its pieces is one smooth curve (curves.js); nodes it passes move onto it.
+  for (const piece of pieces) piece.asMapped=piece.points;
+  smoothPieces(pieces,places);
   const edges=[],named=new Set();
   for (const piece of pieces) {
     const flip=piece.oneway===-1;
     let points=flip?piece.points.toReversed():piece.points;
     if (piece.from===piece.to && lengthOf(points)<8) continue;
     const a=node(flip?piece.to:piece.from),b=node(flip?piece.from:piece.to);
-    points=tidy(points,.28);
-    points=roundCorners(points,radiusOf(piece));
     const edge={id:`${a.key}>${b.key}:${piece.cls}${piece.service ?? ''}${piece.bridge?'^':''}`+(named.has(`${a.key}>${b.key}`)?`~${piece.id}`:''),a,b,cls:piece.cls,service:piece.service ?? '',link:Boolean(piece.link),
-      reading:readingStretch(piece.read ?? piece.points),streetTags:withFacts(piece.streetTags ?? {},piece.facts),facts:piece.facts ?? null,aadt:piece.aadt,streetReverse:flip,cycleDesignated:piece.cycleDesignated,busDesignated:piece.busDesignated,name:piece.name,oneway:Boolean(piece.oneway),bridge:Boolean(piece.bridge),level:piece.level ?? 0,surface:piece.surface,width:piece.width,osm:piece.osm,
+      reading:readingStretch(piece.read ?? piece.asMapped),streetTags:withFacts(piece.streetTags ?? {},piece.facts),facts:piece.facts ?? null,aadt:piece.aadt,streetReverse:flip,cycleDesignated:piece.cycleDesignated,busDesignated:piece.busDesignated,name:piece.name,oneway:Boolean(piece.oneway),bridge:Boolean(piece.bridge),level:piece.level ?? 0,surface:piece.surface,width:piece.width,osm:piece.osm,
       points,length:lengthOf(points),box:boxOf(points)};
     if (piece.passage) edge.passage=true;
     if (piece.routes) Object.assign(edge,{routes:piece.routes,leads:piece.leads});
@@ -408,9 +424,12 @@ function evenWidths(edges) {
       for (const {edge:o} of on) if ((o.sure>=.75 && !o.squeezed || !pinched && o.length>edge.length && edge.length<=SHORT && !edge.width) && (!edge.oneway || (o.a===node)!==(edge.a===node)) && straight(edge,o,node) && (!best || rank(o)>rank(best)+.01 || Math.abs(rank(o)-rank(best))<=.01 && o.id<best.id)) best=o;
     }
     if (!best) continue;
+    // Sections are in travel order. Matching endpoints on two bidirectional
+    // ways mean they were digitised in opposite directions.
+    const lanes=!edge.oneway && (edge.a===best.a || edge.b===best.b)?best.lanes.toReversed():best.lanes;
     // From a surveyed neighbour a long piece takes the lanes, and keeps its own pavement if it holds them.
-    if (best.sure>=.75 && edge.length>SHORT) {if (String(best.lanes)!==String(edge.lanes) || best.centre!==edge.centre) takes.push([edge,{lanes:best.lanes,centre:best.centre,laneWidth:best.laneWidth,half:Math.max(edge.half,best.half),sure:.7,counted:'neighbour'}]);}
-    else if (best.half!==edge.half || String(best.lanes)!==String(edge.lanes)) takes.push([edge,{...Object.fromEntries(SECTION.map(k=>[k,best[k]])),sure:Math.min(.7,best.sure),counted:'neighbour'}]);
+    if (best.sure>=.75 && edge.length>SHORT) {if (String(lanes)!==String(edge.lanes) || best.centre!==edge.centre) takes.push([edge,{lanes,centre:best.centre,laneWidth:best.laneWidth,half:Math.max(edge.half,best.half),sure:.7,counted:'neighbour'}]);}
+    else if (best.half!==edge.half || String(lanes)!==String(edge.lanes)) takes.push([edge,{...Object.fromEntries(SECTION.map(k=>[k,best[k]])),lanes,sure:Math.min(.7,best.sure),counted:'neighbour'}]);
   }
   // Read from what was measured, not from what was taken: an answer depends on neighbours alone.
   for (const [edge,section] of takes) Object.assign(edge,section);
@@ -465,11 +484,12 @@ export function pockets(edges) {
 function pairTwins(edges) {
   const takes=[];
   for (const e of edges) {
-    if (!e.oneway || e.link || isMinor(e) || e.sure>=.75 || e.rank<5 || e.length<30) continue;
+    if (!e.oneway || e.link || isMinor(e) || e.planned || e.sure>=.75 || e.rank<5 || e.length<30) continue;
     const m=pointAt(e.points,e.length/2);
     let best=null;
     for (const o of edges) {
       if (o===e || !o.oneway || o.link || o.cls!==e.cls || o.box[0]>m.x+40 || o.box[2]<m.x-40 || o.box[1]>m.z+40 || o.box[3]<m.z-40) continue;
+      if (o.level!==e.level || o.bridge!==e.bridge || o.name && e.name && o.name!==e.name) continue;
       const q=project(o.points,m.x,m.z);
       if (!q || q.distance>40 || q.distance<3 || q.dx*m.dx+q.dz*m.dz>-.9) continue;
       const score=(o.sure ?? 0)*1e4+o.lanes[0]*100+o.length/1e3;
@@ -478,6 +498,9 @@ function pairTwins(edges) {
     const o=best?.o;
     if (!o || o.lanes[0]===e.lanes[0] || (o.sure ?? 0)<(e.sure ?? 0) || (o.sure ?? 0)===(e.sure ?? 0) && o.lanes[0]<e.lanes[0]) continue;
     const W=e.laneWidth+.15,need=(o.lanes[0]*W+(e.freeway?3.4:1.1))/2;
+    // Never grow a carriageway across its mapped median to match an
+    // unmeasured class default on the other side of the image window.
+    if (e.gap>0 && need>e.gap/2-.6 && o.sure<.75) continue;
     takes.push([e,{lanes:[o.lanes[0],0],half:Math.max(e.half,need),sure:Math.min(.7,o.sure ?? .4),counted:'twin'}]);
   }
   for (const [e,q] of takes) Object.assign(e,q);
@@ -501,7 +524,7 @@ export function heading(edge,end) {
 // Distance from the node at which this edge's own cross-section clears the junction.
 function trim(edge,end) {
   const node=edge[end];
-  if (node.edges.length<2 || node.gore) return 0;
+  if (node.edges.length<2 || node.gore || node.merge && !edge.link || partingAt(node)) return 0;
   if (node.edges.some(q=>q.edge.roundabout)) return edge.roundabout?0:Math.min(edge.length*.2,2.3);
   const [ux,uz]=heading(edge,end);
   let result=0;
@@ -518,9 +541,24 @@ function trim(edge,end) {
   return Math.min(result,edge.length*.45);
 }
 
+/** Where one two-way piece of a street parts into the two one-way carriageways of its divided stretch (or they meet again): the same
+ *  street running on, no junction (int3 audit: Camelback's eastbound lines stopped 26 m short of where it parts, west of Central). Reads the
+ *  node and its pieces only, as roads/splits.js splitsOf does. */
+export function partingAt(node) {
+  const streets=node.edges.filter(q=>!/^(service|unknown|track)$/.test(q.edge.cls) && !q.edge.link);
+  if (streets.length!==3 || node.edges.some(q=>q.edge.roundabout || q.edge.bridge)) return null;
+  const two=streets.filter(q=>!q.edge.oneway),one=streets.filter(q=>q.edge.oneway);
+  if (two.length!==1 || one.length!==2 || one[0].out===one[1].out) return null;
+  const w=two[0],name=e=>e.name ?? '';
+  if (one.some(q=>name(q.edge)!==name(w.edge) || q.edge.cls!==w.edge.cls)) return null;
+  const dirAt=(edge,out)=>{const p=pointAt(edge.points,out?Math.min(20,edge.length*.5):Math.max(0,edge.length-Math.min(20,edge.length*.5))),q=out?edge.points[0]:edge.points.at(-1),l=Math.hypot(p.x-q[0],p.z-q[1]) || 1;return [(p.x-q[0])/l,(p.z-q[1])/l];};
+  const u=dirAt(w.edge,w.out);
+  if (one.some(q=>{const v=dirAt(q.edge,q.out);return u[0]*v[0]+u[1]*v[1]>-.7;})) return null;
+  return {way:w,twins:one};
+}
 /** True when the node interrupts markings and needs right-of-way rules. */
 export function isJunction(node) {
-  if (node.gore) return false;
+  if (node.gore || partingAt(node)) return false;
   const streets=node.edges.filter(({edge})=>!isMinor(edge));
   return streets.length>=3;
 }

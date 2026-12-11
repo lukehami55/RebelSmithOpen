@@ -17,6 +17,9 @@ export function settleLine(points,{field,padded,structures}={},deck=null) {
   for (let i=1;i<list.length;i++) {
     const last=i===list.length-1;
     let keep=last || list[i+1].s-list[from].s>14 || height[i+1]===null && list[i+1].s-list[from].s>5;
+    // Nor a chord more than a degree off the curve where it ends (about 2 degrees of turn at a kept point), so a curve stays a curve for the cars
+    // that follow it.
+    if (!keep) {const a=list[from],b=list[i+1],ux=b.x-a.x,uz=b.z-a.z;keep=Math.abs(Math.atan2(ux*list[i+1].dz-uz*list[i+1].dx,ux*list[i+1].dx+uz*list[i+1].dz))>.018;}
     if (!keep) {
       const a=list[from],b=list[i+1],flat=height[from]!==null;
       for (let k=from+1;k<=i && !keep;k++) {
@@ -37,7 +40,7 @@ const allows=(turns,turn)=>turns.some(t=>(TURN[t] ?? 's').includes(turn));
  *  at the end of the mapped way only: where the same way carries on past a node, the lane goes on as it is. */
 function turnsOf(edge,dir,count,i) {
   const list=edge.turns?.[dir==='f'?'forward':'backward'],node=dir==='f'?edge.b:edge.a;
-  if (list?.length!==count || edge.osm && node.edges.some(q=>q.edge!==edge && q.edge.osm===edge.osm)) return null;
+  if (list?.length!==count || !edge.a.bayJoint && edge.osm && node.edges.some(q=>q.edge!==edge && q.edge.osm===edge.osm)) return null;
   return list[i];
 }
 
@@ -77,7 +80,8 @@ export function buildLanes(network,controls,bounds,ground={}) {
         const arm=controls.get(to.key)?.arms.find(a=>a.edge===edge && a.end===(dir==='f'?'b':'a'));
         if (ends && (arm?.control==='stop' || arm?.control==='signal' || arm?.control==='yield')) {
           lane.control=arm.control;
-          lane.stopAt=Math.max(1,lane.length-(arm.crosswalk?4.6:1.4));
+          // Behind the painted bar (roads/control.js stopLine), measured from the lane's end at the arm's trim.
+          lane.stopAt=Math.max(1,lane.length-(arm.stop!=null?arm.stop-arm.trim:arm.crosswalk?4.6:1.4));
           if (arm.control==='signal') lane.signal={node:controls.get(to.key).cluster,phase:arm.phase,x:to.x,z:to.z};
         }
         deckOf.set(lane.id,onDeck(edge));
@@ -121,7 +125,11 @@ export function buildLanes(network,controls,bounds,ground={}) {
         if (turn==='s' && a.count>group.length && !a.minor && aside(pickOne)>a.width*.7) continue;
         const s=pickOne.b.points[0],gap=Math.hypot(s[0]-end[0],s[1]-end[1]);
         const points=[],k=turn==='u'?Math.max(4,gap):gap*.42,steps=Math.max(2,Math.ceil(gap/1.8));
+        // Straight on where the next lane begins a hand's breadth behind where this one ends (the inside of a bend whose pieces
+        // differ in offset): a curve between them would run backwards, so the link has no length and traffic steps the gap.
+        const behind=turn==='s' && gap<.6 && (s[0]-end[0])*dx+(s[1]-end[1])*dz<.02;
         for (let i=0;i<=steps;i++) {
+          if (behind) {points.push([...end],[...end]);break;}
           const t=i/steps,q=1-t;
           const c1=[end[0]+dx*k,end[1]+dz*k],c2=[s[0]-pickOne.ex*k,s[1]-pickOne.ez*k];
           const at=[0,1].map(j=>end[j]*q*q*q+3*c1[j]*q*q*t+3*c2[j]*q*t*t+s[j]*t*t*t);

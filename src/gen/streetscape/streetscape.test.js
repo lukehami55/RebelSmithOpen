@@ -56,6 +56,10 @@ test('islands distinguish green fill, painted stripes, uniform asphalt and missi
   assert.equal(readIsland({...tile,imagery:survey((x,z)=>Math.abs(x)<2?[224,224,224]:[80,80,80])},p)?.paint,true);
   assert.equal(readIsland({...tile,imagery:survey(()=>[80,80,80])},p),null);
   assert.equal(readIsland(tile,p,true).fill,'concrete');
+  // A pale read is concrete as pale as the walks (Bass Lake/Northwest east refuge); a mapped island with no photograph is not called pale.
+  const pale=readIsland({...tile,imagery:survey(()=>[204,201,194])},p);
+  assert.deepEqual([pale?.fill,pale?.pale],['concrete',true]);
+  assert.ok(!readIsland(tile,p,true).pale);
 });
 
 test('only a mapped open structure within park grounds is claimed and its posts meet sloping grade',()=>{
@@ -168,9 +172,16 @@ test('mapped roadside cycleways follow the path bearing and skip perpendicular c
 
 test('a median is one body between the kerbs, planted from 1.8 m across unless the photograph shows it hard',()=>{
   const node=k=>({key:k,edges:[]}),a=node('a'),b=node('b');
-  const way=(id,points,dir)=>({id,points,box:[-80,-12,80,12],oneway:true,rank:5,half:5,length:160,cls:'secondary',a,b,s:dir});
-  const east=way('1',[[-80,6],[80,6]]),west=way('2',[[80,-6],[-80,-6]]);
+  const way=(id,points,raised)=>({id,points,box:[-80,-12,80,12],oneway:true,rank:5,half:5,length:160,cls:'secondary',a,b,facts:raised==null?null:{tags:{},hpms:{median:raised?3:2}}});
   const t={...tile,bounds:[-64,-64,64,64],padded:[-128,-128,128,128],imagery:null,decisions:{}};
+  // The inventory's unprotected median (HPMS MEDIAN_TYPE 2): the twin carriageways share a painted, flush one: no body, pavement between them.
+  const flat=medianBodies(t,{edges:[way('1',[[-80,6],[80,6]],false),way('2',[[80,-6],[-80,-6]],false)]},[]);
+  assert.equal(flat.bodies.length,0);
+  assert.ok(flat.bays.length>=1);
+  // Silent sources: the mapped median keeps its raised body (as deployed; a pale poured median reads like paint in a photograph).
+  assert.ok(medianBodies(t,{edges:[way('1',[[-80,6],[80,6]]),way('2',[[80,-6],[-80,-6]])]},[]).bodies.length>=1);
+  // The inventory's curbed median (HPMS MEDIAN_TYPE 3) stands raised.
+  const east=way('1',[[-80,6],[80,6]],true),west=way('2',[[80,-6],[-80,-6]],true);
   const {bodies}=medianBodies(t,{edges:[east,west]},[]);
   assert.ok(bodies.length>=1);
   for (const body of bodies) for (const [,z] of body.outer) assert.ok(Math.abs(z)<1.45,`${z}`);
@@ -235,4 +246,41 @@ test('a crosswalk, its ramps and a median cut-through lie on one line from kerb 
   assert.ok(Math.abs(crossingOf(arm,[{point:[13,1]}]).x-13)<1e-6);
   const cut=medianCuts([c],[],corridor([[0,8],[60,8]],1.5));
   assert.ok(areaOf(cut)>2.6*3*.9 && areaOf(cut)<2.6*3*1.1);
+});
+
+test('a rail separator lies flush: a track in it, a crossing within 60 m, or one ahead on its own line (the rail approach)', async () => {
+  const {railOn}=await import('./medians.js');
+  const ring=[[-2,0],[2,0],[2,40],[-2,40]];   // a median 40 m long along z
+  const track=pts=>({vectors:{rails:[{kind:'light_rail',points:pts}]}});
+  assert.equal(railOn(track([[0,-50],[0,90]]),ring),'track');   // holds the track
+  assert.equal(railOn(track([[40,-50],[40,90]]),ring),false);   // a track 38 m off beside it
+  const xing=(x,z)=>({vectors:{rails:[]},railPlan:{crossings:[{at:[{x,z}]}]}});
+  assert.equal(railOn(xing(30,60),ring),'near');   // within 60 m
+  assert.equal(railOn(xing(0,160),ring),'near');   // 120 m on along its line
+  assert.equal(railOn(xing(100,140),ring),false);   // as far, but off its line
+  assert.equal(railOn({vectors:{}},ring),false);
+});
+
+test('a rail separator lies flush nose to nose: its end pieces go with it (Phoenix Central, int2 audit)',()=>{
+  const node=k=>({key:k,edges:[]}),a=node('a'),b=node('b');
+  const way=(id,points)=>({id,points,box:[-80,-12,80,12],oneway:true,rank:5,half:5,length:160,cls:'secondary',a,b,facts:{tags:{}}});
+  const edges=[way('1',[[-80,6],[80,6]]),way('2',[[80,-6],[-80,-6]])];
+  // A track in only the west end of a median 160 m long that nothing shows raised: every piece of it lies flush, none keeps a raised body.
+  const t={...tile,bounds:[-64,-64,64,64],padded:[-128,-128,128,128],imagery:null,decisions:{},vectors:{...tile.vectors,rails:[{kind:'light_rail',points:[[-72,0],[-60,0]]}]}};
+  assert.equal(medianBodies(t,{edges},[]).bodies.length,0);
+  // On the approach only (a crossing 40 m off its west end), a stretch with trees standing in it keeps its raised body: Central's planted
+  // median between its side street and the track (int3 registered aerial). The rest still lies flush.
+  const near={...t,vectors:{...tile.vectors,rails:[]},railPlan:{crossings:[{at:[{x:-110,z:0}]}]},lidar:{canopies:[20,36,52,68,76].map(x=>({x,z:0}))}};
+  const {bodies}=medianBodies(near,{edges},[]);
+  assert.ok(bodies.length>=1 && bodies.every(q=>q.box[0]>0),JSON.stringify(bodies.map(q=>q.box)));
+});
+
+test('a raised median the photograph shows pale is poured concrete; planting needs green (Northwest Boulevard, int3 audit)',()=>{
+  const node=k=>({key:k,edges:[]}),a=node('a'),b=node('b');
+  const way=(id,points)=>({id,points,box:[-80,-14,80,14],oneway:true,rank:5,half:5,length:160,cls:'secondary',a,b,facts:{tags:{},hpms:{median:3}}});
+  const edges=[way('1',[[-80,7],[80,7]]),way('2',[[80,-7],[-80,-7]])];
+  const at=imagery=>({...tile,bounds:[-64,-64,64,64],padded:[-128,-128,128,128],decisions:{},vectors:{},imagery});
+  const fills=imagery=>[...new Set(medianBodies(at(imagery),{edges},[]).bodies.map(q=>q.fill))];
+  assert.deepEqual(fills(survey(()=>[205,203,196])),['concrete']);
+  assert.ok(fills(survey(()=>[70,120,60],()=>.45)).includes('grass'));
 });

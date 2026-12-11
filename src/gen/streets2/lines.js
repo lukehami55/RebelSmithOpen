@@ -1,7 +1,7 @@
-// Painted lines of a planned cross-section, read off its lane list: every line on a boundary between two of its lanes, so paint
-// never runs inside a lane nor off the pavement.
+// Painted lines of a cross-section, read off its lane list: every line on a boundary between two of its lanes, so paint
+// never runs inside a lane nor off the pavement. Which lines a street carries is roads/marking-rules.js, for every planner alike.
+import {centreLine,crossesBetween,isDivided,isSlip,leftYellow} from '../roads/marking-rules.js';
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11],NARROW=.13;
-const quietOf=edge=>edge.cls==='residential' || edge.cls==='living_street' || edge.cls==='unclassified' && !edge.rural;
 
 const ONLY=t=>Boolean(t?.length) && t.every(v=>/left|right|reverse/.test(v)) && !t.some(v=>/through|none/.test(v));
 const travelLanes=e=>e.laneSpec?e.laneSpec.filter(l=>l.kind==='lane' && l.dir===(e.oneway<0?-1:1)).length:(e.lanes?.[0] ?? 0)+(e.lanes?.[1] ?? 0);
@@ -26,15 +26,17 @@ export function bayStart(edge) {
   return out.left || out.right?out:null;
 }
 
-/** [{group, off, color, style, shared}] as sections.js layoutOf. */
-export function specLines(edge) {
-  const spec=edge.laneSpec,out=[],line=(group,off,color,style,shared=style==='solid')=>out.push({group,off,color,style,shared});
-  // Lots, drives, alleys and service roads carry no lines; nor where the survey says none are painted.
-  if (edge.facts?.unmarked || edge.cls==='service' || edge.cls==='unknown' || edge.cls==='track') return out;
+/** [{group, off, color, style, shared}] as sections.js layoutOf; `spec` the lane list left to right (the planned one by default). */
+export function specLines(edge,spec=edge.laneSpec) {
+  const out=[],line=(group,off,color,style,shared=style==='solid')=>out.push({group,off,color,style,shared});
+  // Lots, drives, alleys and service roads carry no lines; nor where the survey says none are painted; nor a crossover inside a junction.
+  if (!spec?.length || edge.facts?.unmarked || edge.cls==='service' || edge.cls==='unknown' || edge.cls==='track' || edge.single || crossesBetween(edge)) return out;
   const lanes=spec.filter(l=>l.kind==='lane');
-  // Quiet streets carry no centre line (bike lanes paint their own), unless the survey counts their lanes or says they are marked.
-  const told=edge.facts?.lanes>0 || edge.facts?.tags?.lane_markings==='yes';
-  if (!edge.oneway && quietOf(edge) && !told && !spec.some(l=>l.kind==='centre')) return out;
+  const travelled=spec.reduce((n,l)=>n+(l.kind==='lane' || l.kind==='centre'?l.to-l.from:0),0),each=Math.max(lanes.filter(l=>l.dir>0).length,lanes.filter(l=>l.dir<0).length);
+  const centre=centreLine(edge,travelled,each),middle=spec.some(l=>l.kind==='centre' || l.kind==='median');
+  // A two-way street with no centre line carries no edge lines either (MUTCD 3B.07: edge lines go with marked arterials and collectors).
+  if (!edge.oneway && !centre && !middle) return out;
+  const yellowLeft=leftYellow(edge),slip=isSlip(edge);
   // The survey's turn lanes, per lane of the list: a lane that only turns is kept from the through lanes by a solid line.
   const turnOf=new Map();
   for (const [dir,key] of [[1,'forward'],[-1,'backward']]) {
@@ -42,7 +44,7 @@ export function specLines(edge) {
     if (list?.length===mine.length) (dir>0?mine:mine.toReversed()).forEach((l,k)=>turnOf.set(l,list[k]));
   }
   // A bay that begins on this piece (bayStart): its lanes are turn-only here too, so the line beside them is solid (MUTCD 3B: turn bays).
-  const bay=bayStart(edge);
+  const bay=edge.a?.edges?bayStart(edge):null;
   if (bay) {
     const mine=spec.filter(l=>l.kind==='lane' && l.dir===(edge.oneway<0?-1:1)),order=edge.oneway<0?mine.toReversed():mine;
     order.forEach((l,k)=>{if (!turnOf.has(l) && (k<bay.left || k>=order.length-bay.right)) turnOf.set(l,[k<bay.left?'left':'right']);});
@@ -52,7 +54,13 @@ export function specLines(edge) {
     const a=spec[i-1],b=spec[i],at=a.to;
     if (a.kind==='lane' && b.kind==='lane') {
       if (a.dir===b.dir) line('lane',at,WHITE,only(a)!==only(b)?'solid':'dash',false);
-      else if (edge.rural && edge.rank<=5) line('centre',at,YELLOW,'dash');
+      else if (centre==='dash') line('centre',at,YELLOW,'dash');
+      else for (const o of [-NARROW,NARROW]) line('middle',at+o,YELLOW,'solid');
+    } else if (a.kind==='lane' && b.bay || a.bay && b.kind==='lane') {
+      // A left-turn bay used one way (roads/sides.js bayOf): a solid white line keeps it from the through lanes it serves (its first
+      // stretch dotted, where traffic enters it: sections.js paintLines), a double yellow from the other way's lanes (MUTCD 3B.04, 3B.20).
+      const lane=a.kind==='lane'?a:b,bay=a.bay?a:b;
+      if (lane.dir===bay.bay) {line('lane',at,WHITE,'solid',false);out.at(-1).bay=bay.bay;}
       else for (const o of [-NARROW,NARROW]) line('middle',at+o,YELLOW,'solid');
     } else if (a.kind==='lane' && b.kind==='centre' || a.kind==='centre' && b.kind==='lane') {
       // Shared turn lane: solid outside, broken inside.
@@ -63,12 +71,19 @@ export function specLines(edge) {
       // A travel lane's outer edge beside a shoulder, bike lane, bus lane or parking; the bike and bus lanes paint their own (streetscape/paint.js).
       if (/bike|bus/.test(a.kind+b.kind)) continue;
       const side=a.kind==='lane'?1:-1;
-      if (side<0 && edge.oneway && (edge.rank>=5 || edge.link)) line('left',at+.1,YELLOW,'solid');
-      else if (b.kind!=='parking' && a.kind!=='parking' || edge.rank>=5) line(side>0?'right':'left',at-side*.1,WHITE,'solid');
+      // A one-way carriageway's left: yellow beside a median, on a freeway or a ramp; nothing on a slip lane or a one-way street.
+      if (side<0 && edge.oneway) {if (yellowLeft) line('left',at+.1,YELLOW,'solid');}
+      else if (side<0 && slip) continue;
+      // White edge lines on a marked street out of town (no kerb) or on a tertiary or greater; a kerbed lesser street's kerb is its edge.
+      else if (!edge.curbed || edge.rank>=5) {
+        line(side>0?'right':'left',at-side*.1,WHITE,'solid');
+        if (/parking/.test(a.kind+b.kind)) out.at(-1).parking=true;   // the parking lane's edge line: the road kit keeps it with the stall marks
+      }
     }
   }
-  // A one-way carriageway's left edge where nothing lies beyond its first lane (a freeway's left shoulder is in the list).
-  if (edge.oneway && lanes.length && spec[0].kind==='lane' && edge.half>2.6 && (edge.rank>=5 || edge.link)) line('left',spec[0].from+.35,YELLOW,'solid');
+  // A one-way carriageway's left edge where nothing lies beyond its first lane (a freeway's left shoulder is in the list);
+  // a divided street's one-lane carriageway beside its median too (MUTCD 3B.06: its left edge line is yellow).
+  if (yellowLeft && lanes.length && spec[0].kind==='lane' && (edge.half>2.6 || isDivided(edge))) line('left',spec[0].from+.35,YELLOW,'solid');
   if (lanes.length && spec.at(-1).kind==='lane' && (edge.rank>=5 || edge.link) && !edge.curbed) line('right',spec.at(-1).to-.35,WHITE,'solid');
   return out;
 }

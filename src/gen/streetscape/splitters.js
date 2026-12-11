@@ -30,7 +30,7 @@ export function junctionIslands(tile,network) {
       for (const q of shapes(subtract(polygonRegion([p]),...lanes))) {
         if (areaOf(q)<3.5 || rectFrame(q.outer).hv<.65) continue;
         const [x,z]=centroid(q.outer),obs=readIsland(tile,q);
-        if (obs && !onRound && !obs.paint && obs.fill==='concrete' && !standsOut(tile,q)) continue;
+        if (obs && !onRound && !obs.paint && obs.fill==='concrete' && !obs.tan && !standsOut(tile,q)) continue;
         if (!obs || [...tile.vectors.nearBuildings,...tile.vectors.water,...tile.vectors.parking].some(p=>insideShape(x,z,p))) continue;
         out.push({...q,...obs,box:boundsOf(q.outer),x,z,form:onRound?'splitter':'channelising',curb:obs.paint?0:.14,mound:0,apron:.16,pitch:1.8});
       }

@@ -64,7 +64,10 @@ test('lines of a street agree where its pieces meet, and broken ones keep their 
   assert.ok( Math.abs(A.tangent[0]-B.tangent[0])<1e-6);
   const yellow=(e,j)=>layoutOf(e).map((l,i)=>[l,j.match[i]]).filter(([l,m])=>l.group==='middle' && m!==null).map(([,m])=>m).sort();
   assert.deepEqual(yellow(a,A).map(v=>v.toFixed(4)),yellow(b,B).map(v=>v.toFixed(4)));
-  assert.ok(A.reach>10 && B.reach>10);
+  // One transition for pavement and lines (transition test track): the narrower piece carries the whole change over its pavement's
+  // taper, the wider keeps its lines where they are.
+  assert.ok(A.reach>10 && B.reach===0,`${A.reach} ${B.reach}`);
+  assert.equal(A.reach,a.taperB.reach);
   // Dashes of the two pieces, put on the whole segment, are one even row.
   const runs=[...dashRuns(a,0,a.length),...dashRuns(b,0,b.length).map(([p,q])=>[p+300,q+300])].filter(r=>r[1]-r[0]>3).map(r=>(r[0]+r[1])/2);
   for (let i=1;i<runs.length;i++) {const d=(runs[i]-runs[i-1])/(600/49);assert.ok(Math.abs(d-Math.round(d))<.02,`${runs.slice(i-1,i+1)}`);}
@@ -101,4 +104,35 @@ test('track over open water is a bridge, and ends at the bank where the far side
   const stub=overWater({points:[[0,0],[100,0]],bridge:[false]},wet);
   assert.ok(stub.points.at(-1)[0]<56);
   assert.equal(overWater({points:[[0,0],[40,0]],bridge:[false]},wet).points.length,2);
+});
+
+test('a street runs on through a slip merge: no gore, no junction trim on it; only the slip stops short (Zachary east departure)',()=>{
+  const st={cls:'secondary',facts:null};
+  const net=buildNetwork([road('m1',[[-200,0],[0,0]],st),road('m2',[[0,0],[200,0]],st),road('k',[[-90,30],[-45,9],[0,0]],{...st,link:true})]);
+  const m1=net.edges.find(q=>q.points[0][0]<-150 && Math.abs(q.points[0][1])<1),m2=net.edges.find(q=>q.points.at(-1)[0]>150),k=net.edges.find(q=>q.link);
+  assert.ok(m1 && m2 && k);
+  const node=m1.b;
+  assert.ok(node.merge && !node.gore);
+  assert.equal(m1.trimB,0);assert.equal(m2.trimA,0);
+  assert.ok(k.trimB>0);
+});
+
+test('a one-way street reads kerb to kerb (W 12th, Kansas City); a divided street carriageway keeps its lane width (Bass Lake Rd)',()=>{
+  const st={cls:'secondary',facts:{lanes:2}};
+  // Asphalt 14 m across the drawn line, grass beyond; with a twin, its own 14 m band too.
+  const imagery=bands=>({ndvi:(x,z)=>bands.some(c=>Math.abs(z-c)<7)?0:.5,color:()=>[90,90,90]});
+  const solo=buildNetwork([road('w',[[-200,0],[200,0]],st)],imagery([0])).edges[0];
+  assert.ok(solo.kerbRead && solo.half>5,`half ${solo.half}`);
+  const pair=buildNetwork([road('e',[[-200,0],[200,0]],st),road('v',[[200,-17],[-200,-17]],st)],imagery([0,-17])).edges.find(q=>q.points[0][0]<0);
+  assert.ok(!pair.kerbRead);
+});
+
+test('where a two-way street parts into its own carriageways its lines run on: no junction there, no trim (Camelback west of Central, int3)',async ()=>{
+  const {isJunction}=await import('./network.js');
+  const st={cls:'primary',facts:null,name:'Camelback'};
+  const net=buildNetwork([road('w',[[-200,0],[0,0]],{...st,oneway:0}),road('e',[[0,0],[40,6],[200,7]],{...st,oneway:1}),road('v',[[200,-7],[40,-6],[0,0]],{...st,oneway:1})]);
+  const e=net.edges.find(q=>q.oneway && q.points[0][0]<5),v=net.edges.find(q=>q.oneway && q.points.at(-1)[0]<5),w=net.edges.find(q=>!q.oneway);
+  assert.ok(e && v && w && e.a===w.b);
+  assert.ok(!isJunction(e.a));
+  assert.equal(e.trimA,0);assert.equal(v.trimB,0);assert.equal(w.trimB,0);
 });

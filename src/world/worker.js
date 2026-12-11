@@ -1,4 +1,5 @@
 // Loads sources and runs every generator for one tile at a time.
+import {setRoadLook} from '../core/roadlook.js';
 import {TileSource} from '../data/tile-source.js';
 import {geoBounds} from '../data/geography.js';
 import {attachPhotos,servePhotos,setImageryFocus} from '../data/imagery.js';
@@ -228,5 +229,5 @@ self.onmessage=({data})=>{
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
   else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
-  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,canopyCheck:data.canopyCheck};setVisit(data.visit);reset();}
+  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,canopyCheck:data.canopyCheck};setRoadLook(data.roadlook);setVisit(data.visit);reset();}
 };

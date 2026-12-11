@@ -4,47 +4,26 @@
 import {lengthOf,pointAt,samples,slice} from '../../core/line.js';
 import {heading,isMinor} from './network.js';
 import {laneOffsets} from './offsets.js';
-import {sidesAt} from './gores.js';
+import {designSpeed,sidesAt,taperLength} from './gores.js';
 import {corridor} from '../ground/clip.js';
 import {asPlanned} from '../streets2/section.js';
 import {specLines} from '../streets2/lines.js';
+import {bayOf} from './sides.js';
 export {sidesAt};
 
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11],ON=3.05,PERIOD=12.2,NARROW=.13;
 const ease=t=>{const u=Math.max(0,Math.min(1,t));return u*u*(3-2*u);};
 
-/** Lines of a cross-section: [{group, off, color, style:'solid'|'dash', shared}] in metres right of the middle. */
+/**
+ * Lines of a cross-section: [{group, off, color, style:'solid'|'dash', shared}] in metres right of the middle. One rule set for every
+ * piece (streets2/lines.js specLines with roads/marking-rules.js): a planned piece reads its lane list, an old kit's piece the list
+ * of its lanes as they lie (partsOf), so a street keeps its lines whichever planner drew each piece.
+ */
 export function layoutOf(edge) {
   if (asPlanned(edge)) return specLines(edge);
-  const out=[],{forward,backward,width}=laneOffsets(edge),line=(group,off,color,style,shared=style==='solid')=>out.push({group,off,color,style,shared});
-  // The surveyor says no lines are painted (lane_markings=no).
-  if (edge.facts?.unmarked) return out;
-  if (edge.oneway) {
-    const left=forward[0]-width/2,right=forward.at(-1)+width/2;
-    for (let i=1;i<forward.length;i++) line('lane',forward[i]-width/2,WHITE,'dash');
-    if (edge.rank>=5 || edge.link) {
-      if (edge.half>2.6) line('left',Math.max(left,-edge.half+.35),YELLOW,'solid');
-      line('right',Math.min(right,edge.half-(edge.curbed?.75:.45)),WHITE,'solid');
-    }
-    return out;
-  }
-  const quiet=edge.cls==='residential' || edge.cls==='living_street' || edge.cls==='unclassified' && !edge.rural;
-  if (quiet || edge.half<2.9) return out;
-  if (edge.centre) {
-    // Shared turn lane: solid outside, broken inside.
-    const c=edge.centre/2;
-    for (const side of [-1,1]) {line('middle',side*c,YELLOW,'solid');line('inner',side*(c-.22),YELLOW,'dash');}
-  } else if (edge.median) for (const side of [-1,1]) line('middle',side*Math.max(NARROW,edge.median.width/2-.1),YELLOW,'solid');
-  else if (edge.rural && edge.rank<=5) line('centre',0,YELLOW,'dash');
-  else for (const o of [-NARROW,NARROW]) line('middle',o,YELLOW,'solid');
-  for (const [list,sign] of [[forward,1],[backward,-1]]) {
-    for (let i=1;i<list.length;i++) line('lane',sign*(list[i]-width/2),WHITE,'dash');
-    const at=list.at(-1)+width/2;
-    if (edge.rural || edge.half-at>.75) line(sign>0?'right':'left',sign*Math.min(at,edge.half-.35),WHITE,'solid');
-  }
-  return out;
+  if (edge.facts?.unmarked) return [];
+  return specLines(edge,partsOf(edge,edge.half,edge.half));
 }
-
 /** The piece that carries an edge on through one of its ends: {edge,out} or null. */
 export function continues(edge,end) {
   const node=edge[end];
@@ -86,15 +65,29 @@ export function joins(edge) {
     let most=0;
     for (const group of new Set(mine.map(q=>q.group))) {
       const I=mine.map((q,i)=>i).filter(i=>mine[i].group===group).sort((p,q)=>mine[p].off-mine[q].off),J=theirs.filter(q=>q.group===group).sort((p,q)=>p.off-q.off);
+      // A turn lane that begins (or ends) at the joint (MUTCD 3B.20: a lane added for turns): the solid line beside it is the line the other
+      // piece lacks, and the rest meet one to one and in order, whatever the two pieces' widths (int3 audit: Camelback eastbound west
+      // of Central lost its kerb-side guide to a nearest-offset match).
+      const turn=list=>list.filter(q=>q.group==='lane' && q.style==='solid');
+      const [ti,tj]=[turn(I.map(i=>mine[i])),turn(J)];
       if (I.length===J.length) I.forEach((i,k)=>{join.match[i]=J[k].off;});
+      else if (group==='lane' && I.length===J.length+1 && ti.length===1 && !tj.length) {I.filter(i=>mine[i]!==ti[0]).forEach((i,k)=>{join.match[i]=J[k].off;});join.turn=mine.indexOf(ti[0]);}
+      else if (group==='lane' && J.length===I.length+1 && tj.length===1 && !ti.length) {const K=J.filter(q=>q!==tj[0]);I.forEach((i,k)=>{join.match[i]=K[k].off;});}
       else {
         const at=align(I.map(i=>mine[i].off),J.map(q=>q.off),2.2);
         I.forEach((i,k)=>{if (at[k]>=0) join.match[i]=J[at[k]].off;});
       }
     }
+    // One transition for pavement and lines (transition test track): where the pavement tapers (gores.js planTapers puts the whole
+    // taper on the narrower piece, over the speed's merging or shifting length), the lines take the same stretch and the same easing:
+    // the narrower piece's lines run all the way to the wider piece's, which keep their places. Elsewhere, halfway, each its share.
+    const tHere=edge[end==='a'?'taperA':'taperB'],tThere=on.edge[on.out?'taperA':'taperB'];
+    join.taper=tHere?'thin':tThere?'wide':null;
     // Halfway, but never off this piece's own pavement.
     const keep=(o,room)=>Math.max(-Math.max(0,edge.half-room),Math.min(Math.max(0,edge.half-room),o));
-    mine.forEach((q,i)=>{if (join.match[i]!==null) join.match[i]=keep((join.match[i]+q.off)/2,.3);});
+    if (join.taper==='thin') join.fixed=tHere.reach;
+    else if (join.taper==='wide') {mine.forEach((q,i)=>{if (join.match[i]!==null) join.match[i]=q.off;});join.fixed=0;}
+    else mine.forEach((q,i)=>{if (join.match[i]!==null) join.match[i]=keep((join.match[i]+q.off)/2,.3);});
     mine.forEach((q,i)=>{if (join.match[i]!==null) most=Math.max(most,Math.abs(join.match[i]-q.off));});
     const own=laneOffsets(edge),their=laneOffsets(on.edge),[tf,tb]=(same?[their.forward,their.backward]:[their.backward,their.forward]).map((l,k)=>l.map(o=>o+(k?-lean:lean)));
     // Lanes meet one to one and in order; a lane the other piece lacks moves with its nearest paired neighbour, a lane apart (its stop line staggers, lanes never squeeze).
@@ -104,6 +97,8 @@ export function joins(edge) {
       const at=alignBlock(p,q),mid=p.map((o,i)=>at[i]<0?null:(q[at[i]]+o)/2),out=p.map((o,i)=>{
         if (at[i]<0) return null;
         const n=q[at[i]],m=mid[i];
+        if (join.taper==='thin') return n;
+        if (join.taper==='wide') return o;
         if (!(Math.sign(n)===Math.sign(o) && Math.abs(n)>Math.abs(o))) return m;
         // Held on the pavement only while it stays a lane from its neighbours.
         const held=Math.sign(o)*Math.max(Math.abs(o),Math.abs(on(m)));
@@ -120,9 +115,9 @@ export function joins(edge) {
     join.most=most;
   }
   // Where both ends change, each takes its share of a short piece.
-  const want=j=>j && j.most>.02?12+j.most*26:0,a=want(out.a),b=want(out.b),k=Math.min(1,edge.length*.96/(a+b || 1));
-  if (out.a) out.a.reach=a*k;
-  if (out.b) out.b.reach=b*k;
+  const want=j=>j?.fixed!=null?0:j && j.most>.02?12+j.most*26:0,a=want(out.a),b=want(out.b),k=Math.min(1,edge.length*.96/(a+b || 1));
+  if (out.a) out.a.reach=out.a.fixed ?? a*k;
+  if (out.b) out.b.reach=out.b.fixed ?? b*k;
   return out;
 }
 /** Monotone one-to-one pairing of two sorted offset lists: index into q for each of p, -1 alone. Pairs nearer than `limit`; ties go to the inner pairs, so both pieces find the same. */
@@ -186,17 +181,101 @@ export function dashRuns(edge,s0,s1) {
   return out.sort((a,b)=>a[0]-b[0]);
 }
 
+// (roads-y3 wear) World-fixed value noise, so a track's strength agrees whichever tile lays it.
+const wHash=(i,j)=>{let h=Math.imul(i|0,374761393)+Math.imul(j|0,668265263);h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967296;};
+function wNoise(x,z) {
+  const i=Math.floor(x),j=Math.floor(z),u=x-i,v=z-j,a=u*u*(3-2*u),b=v*v*(3-2*v);
+  return (wHash(i,j)*(1-a)+wHash(i+1,j)*a)*(1-b)+(wHash(i,j+1)*(1-a)+wHash(i+1,j+1)*a)*b;
+}
+const TRACK=[.03,.03,.03],RIM=.45,GAUGE=.88;
+/** Two soft dark tracks down the middle of every lane between adjacent lines (0.88 m either side of its middle), worn to a different
+ *  depth along the way (world-fixed noise), faded in and out at the ends. The lines' own easing is followed, so tracks stay in lane. */
+function tyreTracks(wear,edge,lines,j,s0,s1) {
+  const m=pointAt(edge.points,(s0+s1)/2);
+  (wear.log ??=[]).push({id:edge.id,cls:edge.cls,x:Math.round(m.x),z:Math.round(m.z),s0:Math.round(s0),s1:Math.round(s1),len:Math.round(edge.length),lines:lines.map(q=>+q.off.toFixed(1)).join(' ')});
+  if (s1-s0<8) return;
+  const offs=lines.map((q,i)=>{const a=j.a?.match?.[i] ?? null,b=j.b?.match?.[i] ?? null;return s=>blend(q.off,a,b,j,s,edge.length);});
+  const mid=(s0+s1)/2;
+  // A lane bounded by the kerb, not a line: the pavement's edge (less its gutter) bounds it. An unmarked two-way street: its middle.
+  const [left,right]=sidesAt(edge,mid),gutter=edge.curbed?.5:.3;
+  for (const o of [-left+gutter,right-gutter,...(!edge.oneway && !lines.length?[0]:[])]) if (!offs.some(f=>Math.abs(f(mid)-o)<1.1)) offs.push(()=>o);
+  const order=offs.map((f,i)=>[f(mid),i]).sort((p,q)=>p[0]-q[0]);
+  const busy=Math.min(1,.3+.1*(edge.rank ?? 4));
+  // Between two yellow lines is a median or a shared turn lane, not a travelled lane.
+  const yellow=i=>i<lines.length && lines[i].color[2]<.4;
+  for (let k=1;k<order.length;k++) {
+    const A=offs[order[k-1][1]],B=offs[order[k][1]],gap=order[k][0]-order[k-1][0];
+    if (gap<2.7 || gap>5.2 || yellow(order[k-1][1]) && yellow(order[k][1])) continue;
+    const list=samples(slice(edge.points,s0,s1),6);
+    if (list.length<2) continue;
+    for (const side of [-1,1]) {
+      const put=list.map(v=>{
+        const s=s0+v.s,c=(A(s)+B(s))/2,half=(B(s)-A(s))/2,o=c+side*Math.min(GAUGE,half-.7),x=v.x-v.dz*o,z=v.z+v.dx*o;
+        const ends=Math.min(1,(s-s0)/10,(s1-s)/10),n=wNoise(x*.06,z*.06)*.65+wNoise(x*.21+17,z*.21+5)*.35;
+        return {x:v.x,z:v.z,dx:v.dx,dz:v.dz,o,k:Math.max(0,ends)*busy*(.4+.6*n)};
+      });
+      for (let i=1;i<put.length;i++) {
+        const u=put[i-1],v=put[i],mx=(u.x-u.dz*u.o+v.x-v.dz*v.o)/2,mz=(u.z+u.dx*u.o+v.z+v.dx*v.o)/2;
+        if (!wear.inside(mx,mz)) continue;
+        // Across: clear rim, worn middle, clear rim (alpha by vertex).
+        const ids=[];
+        for (const w of [u,v]) for (const [d,a] of [[-RIM,0],[0,.3],[RIM,0]]) ids.push(wear.vertex(w.x-w.dz*(w.o+d),w.z+w.dx*(w.o+d),[...TRACK,a*w.k]));
+        for (let q=0;q<2;q++) wear.index.push(ids[q],ids[q+1],ids[q+3],ids[q+1],ids[q+4],ids[q+3]);
+      }
+    }
+  }
+}
+
+/**
+ * Where traffic enters a one-way left-turn bay on its piece (sides.js bayOf; `dir` 1 forward): [s0,s1] along the edge, over the bay
+ * taper from the end it is entered at (the map splits the way where the bay begins). AASHTO 9.7.2: a bay's taper about 8:1 at 30 mph
+ * to 15:1 at 50 mph and more, of the bay's width; never more than a third of the piece.
+ */
+export function bayEntry(edge,dir) {
+  const mph=designSpeed(edge)*2.23694,ratio=8+7*Math.max(0,Math.min(1,(mph-30)/20)),w=edge.centre || 3.3;
+  const L=Math.max(9,Math.min(edge.length/3,ratio*w));
+  return dir>0?[0,L]:[edge.length-L,edge.length];
+}
 /** Paints an edge's lines between two distances. */
 export function paintLines(paint,edge,s0,s1) {
   const j=joins(edge),lines=layoutOf(edge),end=Math.min(s1,edge.length),at0=s0<.02,at1=end>edge.length-.02;
   lines.forEach((q,i)=>{
     const a=j.a?.match?.[i] ?? null,b=j.b?.match?.[i] ?? null;
     // A line the neighbour does not carry on begins where the change is over.
-    const from=j.a?.match && a===null && at0?Math.max(s0,j.a.reach):s0,to=j.b?.match && b===null && at1?Math.min(end,edge.length-j.b.reach):end;
-    const off=s=>blend(q.off,a,b,j,s,edge.length);
-    if (q.style==='solid') strip(from,to,off,q);
+    // A turn lane's line that begins at the joint is drawn from it: the lane is there, its taper lies on the neighbour.
+    const from=j.a?.match && a===null && at0 && j.a.turn!==i?Math.max(s0,j.a.reach):s0,to=j.b?.match && b===null && at1 && j.b.turn!==i?Math.min(end,edge.length-j.b.reach):end;
+    // An edge line keeps its inset from its own pavement edge, which tapers toward a neighbour's (gores.js planTapers): it follows the
+    // kerb or the median and never sweeps across a lane. Only the inset eases toward the neighbour's, halfway at the joint.
+    // An inset that differs by more than a shoulder's worth is the neighbour's own (a wider shoulder, a moved run): each keeps its own.
+    const edgeLine=q.group==='left' || q.group==='right',sign=q.group==='left'?-1:1,rim=s=>{const [L,R]=sidesAt(edge,s);return sign<0?-L:R;};
+    const own=q.off-sign*edge.half,inset=(m,s)=>m===null || Math.abs(m-rim(s)-own)>.6?null:m-rim(s);
+    const along=edgeLine?s=>rim(s)+blend(own,inset(a,0),inset(b,edge.length),j,s,edge.length):s=>blend(q.off,a,b,j,s,edge.length);
+    // Where a two-way street parts into this carriageway and its twin (roads/splits.js), the yellow left edge parts from the double centre
+    // line over a MUTCD taper (a median's nose).
+    const part=sign<0 && q.color[2]<.3 && edge.parting?Object.fromEntries(['a','b'].filter(k=>edge.parting[k]!=null).map(k=>{
+      const at=k==='a'?0:edge.length,to=edge.parting[k]+NARROW;
+      return [k,{to,reach:Math.min(edge.length*.9,taperLength(Math.abs(along(at)-to),designSpeed(edge)))}];
+    })):null;
+    const off=!part?along:s=>{
+      let o=along(s);
+      if (part.a) o+=(part.a.to-o)*(1-ease(s/part.a.reach));
+      if (part.b) o+=(part.b.to-o)*(1-ease((edge.length-s)/part.b.reach));
+      return o;
+    };
+    const i0=paint.index.length;
+    const entry=q.bay?bayEntry(edge,q.bay):null;
+    if (entry) {
+      // The bay's line where traffic enters it: a dotted extension, 2 ft dots with 4 ft gaps (MUTCD 3A.06; the Camelback source
+      // measures 1.9 m from dot to dot), wide, over the bay taper; solid along the storage.
+      const [e0,e1]=entry;
+      for (let d=e0;d<e1-.01;d+=1.83) if (d+.61>from && d<to) strip(Math.max(from,d),Math.min(to,d+.61),off,{...q,wide:true});
+      if (e0>from) strip(from,Math.min(to,e0),off,q);
+      if (e1<to) strip(Math.max(from,e1),to,off,q);
+    } else if (q.style==='solid') strip(from,to,off,q);
     else for (const [p,r] of dashRuns(edge,from,to)) strip(p,r,off,q);
+    if (q.parking) (paint.symbols ??=[]).push([i0,paint.index.length]);   // kept beside the road kit's kerbs (kit/game-hook.js)
   });
+  if (paint.wear && !edge.bridge && !edge.tunnel) tyreTracks(paint.wear,edge,lines,j,s0,end);
   function strip(p,r,off,q) {
     const line=r-p>.05?slice(edge.points,p,r):[];
     if (line.length<2) return;
@@ -214,7 +293,7 @@ export function paintLines(paint,edge,s0,s1) {
       // between two ramps' lanes: 3.05 m in every 12.2 m.
       const at=p+(u.s+v.s)/2;
       if (c && !(c==='dot' && at%3.6<.9 || c==='lane' && at%12.2<3.05) || paint.off?.(mx,mz)) continue;
-      const ids=[],w2=c==='dot'?.1:.055;
+      const ids=[],w2=c==='dot' || q.wide?.1:.055;
       for (const w of [u,v]) for (const o of [w.o-w2,w.o+w2]) ids.push(paint.vertex(w.x-w.dz*o,w.z+w.dx*o,q.color));
       paint.index.push(ids[0],ids[1],ids[2],ids[1],ids[3],ids[2]);
     }
@@ -234,8 +313,13 @@ export const edgeRibbon=(edge,options={cap:'round'})=>corridor(edge.points,edge.
  * {left, right, parts:[{kind:'shoulder'|'parking'|'bike'|'bus'|'buffer'|'lane'|'centre'|'median', dir, from, to}]} (dir 1 with the edge, -1 against).
  */
 export function sectionAt(edge,s=edge.length/2) {
-  if (asPlanned(edge)) {const [left,right]=sidesAt(edge,s);return {left,right,parts:edge.laneSpec.map(({kind,dir,from,to})=>({kind,dir,from,to}))};}
-  const [left,right]=sidesAt(edge,s),{forward,backward,width}=laneOffsets(edge),parts=[];
+  const [left,right]=sidesAt(edge,s);
+  if (asPlanned(edge)) return {left,right,parts:edge.laneSpec.map(({kind,dir,from,to})=>({kind,dir,from,to}))};
+  return {left,right,parts:partsOf(edge,left,right,s)};
+}
+/** The old kit's lanes of an edge as a list left to right (kinds as a planned lane list), between pavement edges `left` and `right`. */
+export function partsOf(edge,left,right,s=edge.length/2) {
+  const {forward,backward,width}=laneOffsets(edge),parts=[],bay={forward:1,backward:-1}[bayOf(edge)];
   const lanes=[...backward.map(o=>({o:-o,dir:-1})),...forward.map(o=>({o,dir:1}))].sort((a,b)=>a.o-b.o);
   const bands=(edge.streetBands ?? []).filter(b=>b.kind!=='shoulder' && (!b.ranges?.length || b.ranges.some(([a,c])=>s>=a && s<=c)));
   const side=sign=>{
@@ -258,12 +342,15 @@ export function sectionAt(edge,s=edge.length/2) {
   const push=q=>{if (q && q.to-q.from>.02) parts.push(q);};
   for (const q of L.out.toReversed()) push({...q,from:-q.to,to:-q.from});
   push(outer(-L.at,Math.max(-L.at,edgeL),-1));
+  // Two ways that meet with no shared lane nor median between them meet at the middle (offsets.js keeps them a hair apart).
+  const span=lanes.map(l=>({from:l.o-width/2,to:l.o+width/2}));
+  lanes.forEach((l,i)=>{const n=lanes[i+1];if (n && l.dir!==n.dir && !edge.centre && !edge.median && span[i+1].from-span[i].to<.6) {const m=(span[i].to+span[i+1].from)/2;span[i].to=m;span[i+1].from=m;}});
   lanes.forEach((l,i)=>{
-    push({kind:'lane',dir:l.dir,from:l.o-width/2,to:l.o+width/2});
+    push({kind:'lane',dir:l.dir,from:span[i].from,to:span[i].to});
     const next=lanes[i+1];
-    if (next && next.o-width/2-(l.o+width/2)>.05) push({kind:edge.centre && l.dir!==next.dir?'centre':'median',from:l.o+width/2,to:next.o-width/2,dir:0});
+    if (next && span[i+1].from-span[i].to>.05) push({kind:edge.centre && l.dir!==next.dir?'centre':'median',from:span[i].to,to:span[i+1].from,dir:0,...(bay && edge.centre && l.dir!==next.dir?{bay}:{})});
   });
   push(outer(Math.min(R.at,edgeR),R.at,1));
   for (const q of R.out) push(q);
-  return {left,right,parts};
+  return parts;
 }

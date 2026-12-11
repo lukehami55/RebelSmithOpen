@@ -159,7 +159,12 @@ export function drive(car,dt,index,time,random,obstacle,haste=1) {
   let v0=Math.min(lane.speed*car.style*haste,index.limitAt(lane,car.s)*(.85+.15*car.style));
   if (!car.next) car.next=chooseNext(car,random);
   const left=lane.length-car.s;
-  if (car.next) v0=Math.min(v0,Math.sqrt(index.limitAt(car.next,0)**2+2*1.8*Math.max(0,left)));
+  // The bends ahead, past a link that has next to no length (where one piece of a street carries on another) to the lane after it.
+  for (let at=car.next,d=Math.max(0,left),k=0;at && k<3 && d<120;k++) {
+    v0=Math.min(v0,Math.sqrt(index.limitAt(at,0)**2+2*1.8*d));
+    if (at.length>8) break;
+    d+=at.length;at=at.nextLanes?.[0];
+  }
   const lead=leaderOf(car);
   let a=idm(car.v,v0,lead.gap,lead.v,DRIVER),why=lead.gap<60?'lead':'',by=lead.who;
   // Let through a knot (traffic.js unknot): who it was held by does not hold it for a while.
@@ -192,6 +197,8 @@ export function drive(car,dt,index,time,random,obstacle,haste=1) {
   while (car.s>car.lane.length && car.next) {
     car.s-=car.lane.length;
     car.s+=car.lane.entry ?? 0; // a way in from off the street joins part way along
+    // The lanes behind, nearest first, for the axles that trail the front over a joint (traffic.js pointBack).
+    car.back=[car.lane,...(car.prev && car.back?.[0]===car.prev?car.back.slice(0,3):[])];
     car.prev=car.lane;car.lane=car.next;car.next=chooseNext(car,random);
     car.stopped=0;car.wait=0;
   }
@@ -238,7 +245,7 @@ function changeLane(car,dt,index,v0,lead,random) {
     index.at(other,s,p);
     // Signed sideways distance, positive to the right of travel (-left).
     const side=(p.x-x)*-dz+(p.z-z)*dx;
-    car.lane=other;car.s=s;car.next=chooseNext(car,random);car.prev=null;
+    car.lane=other;car.s=s;car.next=chooseNext(car,random);car.prev=null;car.back=null;
     car.latFrom=-side;car.latT=car.latTime=Math.min(4.5,Math.max(2.2,car.v*.13));
     return;
   }

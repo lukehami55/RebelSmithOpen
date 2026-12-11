@@ -41,3 +41,17 @@ test('a cut stretch of a long way is found on the whole from shared connectors',
   assert.ok(Math.abs(at(1000)-.2)<1e-9 && Math.abs(at(2500)-.35)<1e-9);
   assert.equal(locate(chain,tags,new Map([['a',[1000,0]]])),null);
 });
+
+test('a left-turn lane that begins at a joint is the lane the other piece lacks: the kerb-side guide runs on (Camelback, int3)',async ()=>{
+  const {buildNetwork}=await import('./network.js');
+  const {joins,layoutOf}=await import('./sections.js');
+  const box=points=>[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))];
+  const road=(id,points,facts)=>({id,points,cls:'primary',service:'',link:false,oneway:0,bridge:false,level:0,surface:'',name:'Camelback',box:box(points),facts});
+  // Four lanes one way (a left turn beside the centre, three through), then three through on a narrower piece.
+  const net=buildNetwork([road('a',[[0,0],[120,0]],{lanes:7,fwd:3,back:4,turns:{backward:[['left'],['none'],['none'],['none']]}}),road('b',[[120,0],[260,0]],{lanes:6,fwd:3,back:3})]);
+  const a=net.edges.find(e=>e.points[0][0]<1),lines=layoutOf(a),m=joins(a).b.match;
+  const lanes=lines.map((q,i)=>({...q,i})).filter(q=>q.group==='lane' && q.off<0).sort((p,q)=>p.off-q.off);
+  assert.equal(lanes.length,3);
+  assert.ok(m[lanes[0].i]!==null && m[lanes[1].i]!==null,'the through lines carry on');
+  assert.equal(lanes[2].style,'solid');assert.equal(m[lanes[2].i],null,'the turn lane line begins at the joint');
+});

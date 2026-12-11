@@ -10,7 +10,8 @@ import {colourClass,lightness} from '../recreation/palette.js';
 import {kerbAt} from './sides.js';
 
 const STEP=2,MOW=.8,REACH=36,WHOLE=600,JOIN=4.5,OPEN={open:true};
-// A left-turn bay ahead of a median opening: storage and taper, about 60 m (US practice for arterials); its width eases in over the taper.
+// A left-turn bay ahead of a median opening where a survey says the carriageway turns left from a lane of its own: storage and taper,
+// about 60 m (US practice for arterials); its width eases in over the taper.
 export const BAY=60,BAY_LANE=3.4,TAPER=15,NOSE=1.2;
 
 /**
@@ -18,12 +19,14 @@ export const BAY=60,BAY_LANE=3.4,TAPER=15,NOSE=1.2;
  * cut into the median (US practice: a lane's width, BAY long with a TAPER, leaving a NOSE of median). Rings of pavement, or [].
  * A sample: {s, x,z (the run's own side, under its kerb), ox,oz (the twin's side), nx,nz (toward the twin), gap}.
  */
-export function bayStrips(run,open,dir) {
+export function bayStrips(run,open,dir,told=null) {
   const out=[],a=run[0].s,b=run.at(-1).s,lo=Math.min(a,b),hi=Math.max(a,b),up=b>=a?1:-1;
   for (const [k,end] of [[0,a],[1,b]]) {
     if (!open[k]) continue;
     // The carriageway that drives toward this end: the run's own if its traffic runs toward it, else its twin.
     const toward=(k===1?up:-up)*dir>0,inner=[],outer=[];
+    // Only where a survey says that carriageway turns left from a lane of its own (told(toward) false: no bay is assumed).
+    if (told && !told(toward,k)) continue;
     for (const q of run) {
       const d=Math.abs(q.s-end);
       if (d>BAY || q.s<lo || q.s>hi) continue;
@@ -46,6 +49,15 @@ const twinOf=(p,others)=>{
   }
   return best;
 };
+/** Does a carriageway turn left from a lane of its own: the survey's turn lanes (a lane that only turns left), or the inventory's exclusive
+ *  left-turn lanes (HPMS TURN_LANES_L 1 multiple, 2 single). Silent: no. */
+export function leftBay(e) {
+  if (!e) return false;
+  const t=e.turns?.forward ?? e.facts?.turns?.forward;
+  if (t?.some(l=>l.length && l.every(v=>/left|reverse/.test(v)))) return true;
+  const h=e.facts?.hpms?.turnL;
+  return h===1 || h===2;
+}
 const divided=e=>e.oneway && !e.link && !e.roundabout && !e.roundApproach && !e.freeway && !e.bridge && e.rank>=4 && e.cls!=='service';
 
 /** One finish for a whole median, from the photograph over all of it (feature-evidence: the same read in every tile that holds it). */
@@ -55,13 +67,13 @@ function finishOf(tile,id,rings,gap,bay=true) {
   // stand off the real kerbs, so its edges can be lane).
   const thin=gap<1.8,inset=!bay && gap>=6?Math.max(step,gap*.3):step;
   const list=gap<.9?[]:evidenceOf(tile).samples({id,kind:'median',parts:rings.map(outer=>({outer,holes:[]})),box},thin?{inset:.3,step:.5}:{inset,step});
-  const t={grass:0,pavers:0,concrete:0,gravel:0,n:0};
+  const t={grass:0,pavers:0,concrete:0,gravel:0,bright:0,warm:0,n:0};
   for (const p of list) {
     const c=[p.r,p.g,p.b],hue=colourClass(c),l=lightness(c);
     t.n++;
     if (p.v!=null?p.v>.16 || p.v>.07 && p.g>=p.r*.98:/green|olive/.test(hueOf(p.r,p.g,p.b))) t.grass++;
     else if (/red|brown|orange/.test(hue)) t.pavers++;
-    else if (l>140) t.concrete++;
+    else if (l>140) {t.concrete++;t.bright++;if (hue==='tan') t.warm++;}
     else if (/tan/.test(hue)) t.gravel++;
     else t.concrete+=.5;
   }
@@ -73,10 +85,79 @@ function finishOf(tile,id,rings,gap,bay=true) {
   if (t.grass>t.n*(bay?.25:.15)) return 'grass';
   // Away from a turn bay a median wide enough to plant is planted: a light read of its middle is shade, the mapped line standing off the real
   // kerb, or turn lanes (flushOf); only decorative hardscape plainly seen (pavers, gravel) is kept.
-  if (!bay) return ['pavers','gravel'].find(key=>t[key]>t.n*.6) ?? 'grass';
+  // A median the photograph shows bright and not green over most of its middle is poured, not planted (roads-y3 islands; int3 audit:
+  // Northwest Boulevard's pale divider drew as long planted beds): planted, its cover reads the concrete as bare soil and it draws as a bed.
+  // Planting goes where the photograph shows green (above) or a dark middle (shade over a bed).
+  if (!bay) return ['pavers','gravel'].find(key=>t[key]>t.n*.6) ?? (t.bright>t.n*.5?tile.region?.arid && t.warm>t.bright*.5?'gravel':'concrete':'grass');
   return ['pavers','gravel'].find(key=>t[key]>t.n*.55) ?? (t.concrete>t.n*.7?'concrete':'grass');
 }
 
+const RAISED=/kerb|curb|barrier|guard_rail|jersey|grass|hedge|wall|island/;
+/** A survey or inventory that calls the middle between twin carriageways painted: the survey's divider a line (divider=line|dashed...)
+ *  or the inventory's unprotected median (HPMS MEDIAN_TYPE 2). Silent sources say nothing: the median keeps its mapped, raised body
+ *  (as deployed), since a pale poured median and a painted one read alike in a summer photograph. */
+/** Rail separators (the road kit's rule, lead r7): a median that holds a mapped track (rail, light rail, tram) or has one running beside it
+ *  (10 m or more of track within 3 m of its outline) is the track's own way: 'track'. One with a level crossing within 60 m, or up to APPROACH
+ *  on along its line (ground/index.js tile.railPlan), is on the rail approach: 'near'. Else false. */
+const APPROACH=150;
+export function railOn(tile,ring) {
+  const tracks=(tile.vectors?.rails ?? []).filter(t=>!t.bridge && !t.tunnel && t.points?.length>1),xs=(tile.railPlan?.crossings ?? []).flatMap(c=>c.at);
+  if (!tracks.length && !xs.length) return false;
+  const [x0,z0,x1,z1]=extent(ring);
+  const inR=(x,z)=>{let c=false;for (let i=0,j=ring.length-1;i<ring.length;j=i++) {const a=ring[i],b=ring[j];if ((a[1]>z)!==(b[1]>z) && x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0]) c=!c;}return c;};
+  const dSeg=(x,z,a,b)=>{const ex=b[0]-a[0],ez=b[1]-a[1],L=ex*ex+ez*ez,t=L>0?Math.max(0,Math.min(1,((x-a[0])*ex+(z-a[1])*ez)/L)):0;return Math.hypot(x-a[0]-t*ex,z-a[1]-t*ez);};
+  const dRing=(x,z)=>{let d=Infinity;for (let i=0,j=ring.length-1;i<ring.length;j=i++) d=Math.min(d,dSeg(x,z,ring[j],ring[i]));return d;};
+  let near=false;
+  for (const c of xs) if (c.x>x0-60 && c.x<x1+60 && c.z>z0-60 && c.z<z1+60 && (inR(c.x,c.z) || dRing(c.x,c.z)<=60)) near=true;
+  // the rail approach (MUTCD 8B.27: its warning paint and painted separator): a crossing up to APPROACH m on along the median's own
+  // line (within 15 m of it), the street running on to the track
+  let cx=0,cz=0;for (const [x,z] of ring) {cx+=x/ring.length;cz+=z/ring.length;}
+  let sxx=0,szz=0,sxz=0;for (const [x,z] of ring) {sxx+=(x-cx)**2;szz+=(z-cz)**2;sxz+=(x-cx)*(z-cz);}
+  const th=.5*Math.atan2(2*sxz,sxx-szz),ux=Math.cos(th),uz=Math.sin(th);
+  let half=0;for (const [x,z] of ring) half=Math.max(half,Math.abs((x-cx)*ux+(z-cz)*uz));
+  for (const c of xs) {const along=Math.abs((c.x-cx)*ux+(c.z-cz)*uz),lat=Math.abs(-(c.x-cx)*uz+(c.z-cz)*ux);if (lat<=15 && along<=half+APPROACH) near=true;}
+  for (const t of tracks) {
+    let beside=0;
+    for (let i=1;i<t.points.length;i++) {
+      const a=t.points[i-1],b=t.points[i],L=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(L));
+      if (Math.max(a[0],b[0])<x0-3 || Math.min(a[0],b[0])>x1+3 || Math.max(a[1],b[1])<z0-3 || Math.min(a[1],b[1])>z1+3) continue;
+      for (let j=0;j<n;j++) {
+        const x=a[0]+(b[0]-a[0])*(j+.5)/n,z=a[1]+(b[1]-a[1])*(j+.5)/n;
+        if (x<x0-3 || x>x1+3 || z<z0-3 || z>z1+3) continue;
+        if (inR(x,z)) return 'track';
+        if (dRing(x,z)<=3 && (beside+=L/n)>=10) return 'track';
+      }
+    }
+  }
+  return near?'near':false;
+}
+export function paintedOn(ways) {
+  return ways.some(e=>e?.facts?.hpms?.median===2 || /line|dashed/.test(String(e?.facts?.tags?.divider ?? '')));
+}
+/** Evidence that a median strip between twin carriageways stands raised (see medianBodies). */
+export function raisedOn(tile,id,ring,gap,r,piece) {
+  if (gap>=8) return true;
+  const ways=[r.edge,piece[0]?.twin,piece.at(-1)?.twin].filter(Boolean);
+  if (ways.some(e=>e.facts?.hpms?.median>=3 || RAISED.test(String(e.facts?.tags?.divider ?? '')))) return true;
+  if (ways.some(e=>/line|dashed/.test(String(e.facts?.tags?.divider ?? '')))) return false;
+  const box=extent(ring),islands=[...(tile.vectors.sites ?? []).filter(s=>s.kind==='street' && s.outer && /island/.test([s.cls,s.raw?.traffic_calming,s.raw?.highway].join(' '))),...(tile.vectors.surveyed?.islands ?? []).filter(i=>i.outer.length>=4 && i.tags?.['area:highway']==='traffic_island')];
+  if (islands.some(i=>{const b=i.box ?? extent(i.outer);return b[0]<box[2] && b[2]>box[0] && b[1]<box[3] && b[3]>box[1];})) return true;
+  if (gap<.9) return false;
+  // Trees the LiDAR finds standing in it.
+  const inRing=(x,z)=>{let c=false;for (let i=0,j=ring.length-1;i<ring.length;j=i++) {const [xi,zi]=ring[i],[xj,zj]=ring[j];if ((zi>z)!==(zj>z) && x<(xj-xi)*(z-zi)/(zj-zi)+xi) c=!c;}return c;};
+  if ((tile.lidar?.canopies ?? []).some(c=>c.x>box[0] && c.x<box[2] && c.z>box[1] && c.z<box[3] && inRing(c.x,c.z))) return true;
+  // The photograph: planted (green), or dormant grass, mulch or gravel (darker tan, brown) over most of it. Paint and poured concrete read
+  // as pavement: grey or light.
+  const list=evidenceOf(tile).samples({id,kind:'median',parts:[{outer:ring,holes:[]}],box},gap<1.8?{inset:.3,step:.5}:{inset:Math.min(1,gap*.25),step:.75});
+  let n=0,soft=0;
+  for (const p of list) {
+    n++;
+    if (p.v!=null?p.v>.16 || p.v>.07 && p.g>=p.r*.98:/green|olive/.test(hueOf(p.r,p.g,p.b))) soft++;
+    // Dormant grass, mulch and gravel are darker than poured concrete, which reads light and warm too.
+    else if (/tan|brown|orange|red/.test(colourClass([p.r,p.g,p.b])) && lightness([p.r,p.g,p.b])<160) soft++;
+  }
+  return n>=6 && list.known>=.6 && soft>n*.45;
+}
 /** Mean colour of the photograph over a ring, or null where too little of it is known. */
 function meanOf(tile,id,ring,opts) {
   const list=evidenceOf(tile).samples({id,kind:'median',parts:[{outer:ring,holes:[]}],box:extent(ring)},opts);
@@ -116,7 +197,7 @@ export function medianBodies(tile,network,pavement) {
       const nx=p.dz,nz=-p.dx,mine=kerbAt(e,p.s,-1),theirs=kerbAt(t.edge,t.q.s,-1),a=mine-.4,b=t.reach-theirs+.4,gap=t.reach-mine-theirs;
       const mx=p.x+nx*(mine+gap/2),mz=p.z+nz*(mine+gap/2);
       if (across.some(o=>{if (o===t.edge || mx<o.box[0]-12 || mx>o.box[2]+12 || mz<o.box[1]-12 || mz>o.box[3]+12) return false;const c=project(o.points,mx,mz);return c.distance<(o.half ?? 3)+.5 && Math.abs(c.dx*p.dx+c.dz*p.dz)<.6;})) {list.push(OPEN);continue;}
-      list.push({s:p.s,x:p.x+nx*a,z:p.z+nz*a,ox:p.x+nx*b,oz:p.z+nz*b,gap,mx,mz,nx,nz});
+      list.push({s:p.s,x:p.x+nx*a,z:p.z+nz*a,ox:p.x+nx*b,oz:p.z+nz*b,gap,mx,mz,nx,nz,twin:t.edge});
     }
     // Runs of samples with a twin: one strip each, out to beneath both kerbs.
     // Each run knows whether a street crosses the median at either end (an opening: traffic turns left there).
@@ -141,30 +222,43 @@ export function medianBodies(tile,network,pavement) {
   for (const list of medians.values()) {
     if (!list.some(r=>r.near)) continue;
     list.sort((a,b)=>a.edge.id<b.edge.id?-1:a.edge.id>b.edge.id?1:a.run[0].s-b.run[0].s);
+    // A rail separator lies flush nose to nose: when any piece of the median qualifies, so do its end pieces, whose short rings say little
+    // about the rail's line (int2 audit: two raised noses left at the ends of Phoenix Central's flush strip).
+    const ringOf=piece=>[...piece.map(q=>[q.x,q.z]),...piece.map(q=>[q.ox,q.oz]).reverse()];
+    const rail=list.some(r=>widthPieces(r.run).some(piece=>railOn(tile,ringOf(piece))));
     // Where the median's width changes (a turn pocket's taper, a narrower stretch) its pieces are finished each on its own, so a planted
     // stretch survives beside a paved turn transition. Pieces meet with a sample's overlap.
     for (const r of list) {
       const typical=[...r.run.map(q=>q.gap)].sort((a,b)=>a-b)[r.run.length>>1];
       const pieces=widthPieces(r.run).map(piece=>{
-        const ring=[...piece.map(q=>[q.x,q.z]),...piece.map(q=>[q.ox,q.oz]).reverse()],gap=piece.reduce((n,q)=>n+q.gap,0)/piece.length;
+        const ring=ringOf(piece),gap=piece.reduce((n,q)=>n+q.gap,0)/piece.length;
         const id=`${r.edge.id}@${Math.round(piece[0].s)}`,bay=turnBay(r,piece,gap,typical),f=finishOf(tile,id,[ring],gap,bay);
+        // A flush, painted median only where a survey or the inventory calls it painted, and nothing says it stands raised (planted, a
+        // curbed or barrier median, a mapped island, too wide to be paint). Where the sources are silent the median keeps its raised body.
+        // A rail separator lies flush: the road kit's rule (round 7). The track's own way always; on the approach, every piece but one that
+        // stands raised on physical evidence (planted, trees, a mapped island, too wide to be paint), as Central's planted median between
+        // its side street and the track does (int3 registered aerial).
+        if (rail && (railOn(tile,ring)==='track' || !raisedOn(tile,id,ring,gap,r,piece))) return {piece,ring,gap,fill:'street'};
+        if (paintedOn([r.edge,piece[0]?.twin,piece.at(-1)?.twin]) && !raisedOn(tile,id,ring,gap,r,piece)) return {piece,ring,gap,fill:'street'};
         return {piece,ring,gap,fill:bay?f:flushOf(tile,id,piece,ring,gap,f)};
       });
       // A lone piece that differs from both its neighbours (which agree) is read noise: it takes theirs.
       const read=pieces.map(p=>p.fill);
       pieces.forEach((p,i)=>{if (i && i<pieces.length-1 && read[i-1]===read[i+1] && read[i]!==read[i-1] && p.gap>=1.8===pieces[i-1].gap>=1.8) p.fill=read[i-1];});
-      for (const ring of bayStrips(r.run,r.open,r.edge.oneway<0?-1:1)) bays.push({outer:ring});
+      const told=(own,k)=>leftBay(own?r.edge:(k?r.run.at(-1):r.run[0]).twin);
+      for (const ring of bayStrips(r.run,r.open,r.edge.oneway<0?-1:1,told)) bays.push({outer:ring});
       for (const {piece,ring,gap,fill:f} of pieces) {
         if (!r.near && !overlaps(extent(piece.flatMap(q=>[[q.x,q.z],[q.ox,q.oz]])),tile.padded,REACH+8)) continue;
         const fill=decide(tile,'median',`${r.edge.id}@${Math.round(piece[0].s)}`,f),key=`${fill}|${gap<1.8?1:0}`;
-        if (fill==='street') {bays.push({outer:ring});continue;}
+        if (fill==='street') {bays.push({outer:ring,painted:true});continue;}
         if (!byFill.has(key)) byFill.set(key,[]);
         byFill.get(key).push({outer:ring});
       }
     }
   }
-  // Turn bays are street: the median's body stands beside them.
-  const bay=bays.length?clip.dropSmall(clip.polygonRegion(bays),1):[];
+  // Turn bays are street: the median's body stands beside them. A painted median is one pour with its carriageways: its strips (one per
+  // piece) are grown a metre so no sliver of ground is left where two pieces' strips meet.
+  const painted=bays.filter(b=>b.painted),bay=bays.length?clip.dropSmall(clip.union(clip.polygonRegion(bays.filter(b=>!b.painted)),painted.length?clip.offset(clip.polygonRegion(painted),1,{round:true}):[]),1):[];
   let taken=[];
   for (const [key,rings] of [...byFill].sort(([a],[b])=>a<b?-1:1)) {
     const [fill,thin]=key.split('|');

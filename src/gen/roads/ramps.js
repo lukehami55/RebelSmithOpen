@@ -10,10 +10,14 @@ export function rampsOf(controls,crossings=[]) {
   const out=[];
   for (const {arms} of controls.values()) for (const arm of arms) {
     const {edge}=arm;
-    if (!arm.crosswalk || arm.inner || !edge.curbed || edge.bridge) continue;
+    if (!arm.crosswalk || !edge.curbed || edge.bridge) continue;
     // At both kerbs of the line the crosswalk is painted on (streetscape/crossings.js).
     const c=crossingOf(arm,crossings);
-    for (const [side,reach] of [[-1,c.left],[1,c.right]]) out.push({x:c.x-c.dz*side*reach,z:c.z+c.dx*side*reach,dx:c.dz*side,dz:-c.dx*side});
+    // A skewed crosswalk meets each kerb further along the street on one side (c.k metres per metre to the right).
+    for (const [side,reach] of [[-1,c.left],[1,c.right]]) {
+      const f=(c.k ?? 0)*side*reach;
+      out.push({x:c.x+c.dx*f-c.dz*side*reach,z:c.z+c.dz*f+c.dx*side*reach,dx:c.dz*side,dz:-c.dx*side});
+    }
   }
   return out;
 }

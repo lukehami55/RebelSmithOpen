@@ -58,3 +58,50 @@ export function shoulders({freeway,link,rural,curbed,oneway,rank}) {
   if (curbed) return [.45,oneway?.45:0];
   return rank>=5?[1.5,oneway?.6:0]:[.6,oneway?.3:0];
 }
+
+/**
+ * A short one-way piece (under 150 m) whose surveyed count falls below the inventory's through lanes for its direction, and below the
+ * through lanes of the same street's pieces straight on at both its ends, carries a stale tag: it takes the smallest of those counts
+ * (int3 audit: Camelback eastbound west of Central, an 84 m piece tagged two lanes between three-lane pieces, three in the photograph).
+ * Pure: reads the roads' facts and points. -> Map(road -> lanes).
+ */
+export function evenLaneTags(roads) {
+  const out=new Map(),near=(p,q)=>Math.abs(p[0]-q[0])<.5 && Math.abs(p[1]-q[1])<.5;
+  const turnOnly=l=>l?.length && l.every(v=>/left|right|reverse/.test(v)) && !l.some(v=>/through|none/.test(v));
+  const through=(r,dir)=>{
+    const s=surveyedLanes(r);
+    if (!s) return null;
+    const count=(n,t)=>n-(t?.filter(turnOnly).length ?? 0);
+    return r.oneway?count(s.lanes[0],s.turns?.forward):count(s.lanes[dir],dir?s.turns?.backward:s.turns?.forward);
+  };
+  // A way's travel: its points in the direction traffic goes.
+  const travel=r=>r.oneway===-1?r.points.toReversed():r.points;
+  const heading=(a,b)=>{const l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1;return [(b[0]-a[0])/l,(b[1]-a[1])/l];};
+  for (const r of roads) {
+    const f=r.facts,h=f?.hpms;
+    if (!r.oneway || r.link || !f?.lanes || !h?.lanes || h.ft!==2 || !r.name || r.points.length<2) continue;
+    const pts=travel(r),L=pts.slice(1).reduce((n,p,i)=>n+Math.hypot(p[0]-pts[i][0],p[1]-pts[i][1]),0);
+    const H=Math.max(1,Math.min(6,h.dirLanes ?? Math.ceil(h.lanes/2)));
+    if (L>=150 || f.lanes>=H) continue;
+    const u0=heading(pts[0],pts[1]),u1=heading(pts.at(-2),pts.at(-1));
+    // The same street straight on at an end: a one-way piece carrying the same traffic on, or the two-way piece it parts from or joins.
+    const on=(at,u,ahead)=>roads.filter(o=>o!==r && o.name===r.name && !o.link && o.points.length>1).map(o=>{
+      const q=o.oneway?travel(o):o.points;
+      for (const [k,end] of [[0,q[0]],[1,q.at(-1)]]) {
+        if (!near(end,at)) continue;
+        // Its direction away from (ahead) or into (behind) this end, along the traffic's way.
+        const v=k===0?heading(q[0],q[1]):heading(q.at(-1),q.at(-2)),w=ahead?v:[-v[0],-v[1]];
+        if (w[0]*u[0]+w[1]*u[1]<.5) continue;
+        if (o.oneway) return (k===0)===ahead?through(o,0):null;
+        // A two-way piece: the lanes running the same way as this one.
+        return through(o,(k===0)===ahead?0:1);
+      }
+      return null;
+    }).filter(n=>n!=null);
+    const before=on(pts[0],u0,false),after=on(pts.at(-1),u1,true);
+    if (!before.length || !after.length) continue;
+    const n=Math.min(H,...before,...after);
+    if (n>f.lanes) out.set(r,n);
+  }
+  return out;
+}

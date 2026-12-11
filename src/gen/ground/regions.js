@@ -1,5 +1,6 @@
 // Partitions the window into non-overlapping ground regions. Order of ownership:
 // water, streets, lots, driveways, walks, courts, then open ground.
+import {roadLook} from '../../core/roadlook.js';
 import {samples,slice,lengthOf,project} from '../../core/line.js';
 import {overlaps,insidePolygon} from '../../data/geography.js';
 import {heading,isMinor} from '../roads/network.js';
@@ -9,7 +10,7 @@ import {medianBodies} from '../streetscape/medians.js';
 import {approachIslands} from '../streetscape/approach-islands.js';
 import {junctionIslands} from '../streetscape/splitters.js';
 import {roundaboutIslands} from '../streetscape/roundabouts.js';
-import {planIslands,mappedRefuges,junctionPavement} from '../streetscape/islands.js';
+import {planIslands,mappedRefuges,junctionPavement,raisedPart} from '../streetscape/islands.js';
 import {protectedLanes} from '../streetscape/lane-space.js';
 import {planWalks} from '../streetscape/walks.js';
 import {crossingLines,medianCuts} from '../streetscape/crossings.js';
@@ -29,6 +30,10 @@ import {waterRegion} from '../water/region.js';
 import {readHardGround} from './hard.js';
 import {engineJunctions} from '../streets2/junctions.js';
 import {frontageWalks} from '../streets/kerbs.js';
+// (roads-y3 islands) Street concrete is the walks' concrete, not a court's.
+// An island the photograph reads pale (streetscape/islands.js readIsland) is poured like the walks too: the court's concrete renders as
+// dark as the asphalt beside it, so a refuge the photograph shows standing out read as road (Bass Lake/Northwest east slip, int2 audit).
+const poured=(fill,pale)=>fill==='concrete' && (pale || roadLook('islands'))?'kerb-concrete':fill;
 
 const {union,subtract,intersect,corridor,polygonRegion,fillet,circle,clean,dropSmall,rectRegion,offset}=clip;
 
@@ -104,8 +109,10 @@ function streetCorridors(edges,nodes,imagery,box,buildings=[]) {
     const minor=streets.some(({edge})=>isMinor(edge));
     const radius=streets.some(q=>q.edge.roundabout || q.edge.roundApproach)?1.55:minor?4.2:ranks[0]>=6 && ranks[2]>=5?10.5:ranks[0]>=5?8:6;
     const reach=Math.max(...streets.map(({edge})=>edge.half))*1.6+radius*2.4;
-    const arms=streets.map(({edge,out})=>corridor(out?slice(edge.points,0,reach+12):slice(edge.points,edge.length-reach-12,edge.length),edge.half,{cap:'round'}));
-    const joined=intersect(fillet(union(...arms),radius),circle(node.x,node.z,reach,36));
+    const arm=({edge,out})=>corridor(out?slice(edge.points,0,reach+12):slice(edge.points,edge.length-reach-12,edge.length),edge.half,{cap:'round'});
+    // Slip lanes (links) are not rounded into the corner: the fillet would pave the island between a carriageway and its slip lane.
+    const kerbed=streets.filter(q=>!q.edge.link),slips=kerbed.length>=2?streets.filter(q=>q.edge.link):[];
+    const joined=intersect(union(fillet(union(...(slips.length?kerbed:streets).map(arm)),radius),...slips.map(arm)),circle(node.x,node.z,reach,36));
     const main=streets.reduce((best,s)=>s.edge.rank>best.edge.rank?s:best,streets[0]).edge;
     (isMinor(main)?lots:main.curbed?curbed:open).push(joined);
   }
@@ -153,7 +160,7 @@ export function* regionSteps(tile,network,frontage,site) {
   // Left-turn bays cut into a median are kerbed street (streetscape/medians.js bayStrips).
   if (median.bays?.length) streets.curbed=union(streets.curbed,subtract(median.bays,pavementRings));
   // Crossings cut through it at grade; what that leaves too small to plant is poured.
-  const controls=tile.earlyControls=planControls(network,vectors,tile.origin),cuts=median.cuts=medianCuts(crossingLines(controls,vectors.crossings ?? []),vectors.paths,median.whole);
+  const controls=tile.earlyControls=planControls(network,vectors,tile.origin,tile.imagery),cuts=median.cuts=medianCuts(crossingLines(controls,vectors.crossings ?? []),vectors.paths,median.whole);
   if (cuts.length) {
     median.whole=subtract(median.whole,cuts);
     median.bodies=median.bodies.flatMap(b=>clip.toPolygons(subtract(polygonRegion([b]),cuts)).map(p=>{const outer=clip.fromRing(p.outer),area=clip.areaOf([p.outer]);return {...b,outer,holes:p.holes.map(clip.fromRing),fill:area<4?'concrete':b.fill};}));
@@ -174,7 +181,8 @@ export function* regionSteps(tile,network,frontage,site) {
     islands.push(pocket);
   }
   for (const refuge of mappedRefuges(tile,network)) {
-    if (islands.some(i=>Math.hypot(i.x-refuge.x,i.z-refuge.z)<2)) continue;
+    // A mapped island that is a divided street's median is that median's (its body and finish are the median kit's).
+    if (islands.some(i=>Math.hypot(i.x-refuge.x,i.z-refuge.z)<2) || inMedian(refuge)) continue;
     const lanes=[];
     for (const edge of edges) if (!edge.bridge && overlaps(edge.box,refuge.box,edge.half)) {
       lanes.push(...protectedLanes(edge));
@@ -186,6 +194,14 @@ export function* regionSteps(tile,network,frontage,site) {
     }
     streets.curbed=subtract(streets.curbed,free);streets.open=subtract(streets.open,free);
   }
+  if (roadLook('junctions')) for (let k=islands.length-1;k>=0;k--) {
+    const island=islands[k];
+    if (island.form!=='channelising' || island.paint) continue;
+    const parts=raisedPart(tile,island);
+    if (!parts) continue;
+    streets.open=union(streets.open,subtract(polygonRegion([island]),...(parts.length?[polygonRegion(parts)]:[])));
+    islands.splice(k,1,...parts);
+  }
   tile.streetIslands=islands;
   for (const island of islands) {
     if (island.paint) {
@@ -195,9 +211,9 @@ export function* regionSteps(tile,network,frontage,site) {
     (tile.kitOutlines ??= []).push(island);
     // A kerbed island is ground at kerb height, finished; only a roundabout's mountable apron rises on its own.
     if (island.form==='roundabout') site.recreation.push({...island,kind:'island',finish:island.fill});
-    else if (island.fill!=='semi') site.recreation.push({...island,kind:'flat',finish:island.fill});
+    else if (island.fill!=='semi') site.recreation.push({...island,kind:'flat',finish:poured(island.fill,island.pale)});
   }
-  for (const b of median.bodies) if (b.fill!=='grass') site.recreation.push({...b,kind:'flat',finish:b.fill});
+  for (const b of median.bodies) if (b.fill!=='grass') site.recreation.push({...b,kind:'flat',finish:poured(b.fill)});
   // Water gives way to every street on the ground: those cross on a bank.
   const water=waterRegion(tile,union(streets.curbed,streets.open,...streets.lots));
   const parking=polygonRegion(vectors.parking.filter(p=>overlaps(p.box,padded)));

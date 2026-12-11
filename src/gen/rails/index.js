@@ -3,6 +3,7 @@ import {MeshBuilder} from '../../core/packets.js';
 import {lengthOf,pointAt,project} from '../../core/line.js';
 import {isMinor} from '../roads/network.js';
 import {laneOffsets} from '../roads/offsets.js';
+import {centreLine} from '../roads/marking-rules.js';
 import {fixedOf} from '../../core/fixed.js';
 import {hashPoint} from '../../core/rng.js';
 import {BED,HEAD,TOE,stretches} from './plan.js';
@@ -174,42 +175,106 @@ function toesOf(track,tracks) {
 }
 const nearBounds=(p,[w,n,e,s],pad)=>p.x>w-pad && p.x<e+pad && p.z>n-pad && p.z<s+pad;
 
-// The street through a crossing, carried on past the lot entrances that divide it. `at` is where the edge begins on it.
+// The street through a crossing, carried on past the lot entrances that divide it and through junctions by its name. `at` is where the edge begins on it; `nodes` the nodes on it
+// with where they stand along it.
 function streetLine(edge,reach=60) {
   let points=edge.points,at=0;
+  const reached=[],line=new Set([edge]);
   for (const ahead of [true,false]) {
     let last=edge,node=ahead?edge.b:edge.a,gone=0;
+    reached.push({node,gone,ahead});
     for (let k=0;k<5 && gone<reach;k++) {
-      const on=node.edges.filter(({edge:o})=>o!==last && o.cls===edge.cls && o.oneway===edge.oneway && !o.bridge);
+      let on=node.edges.filter(({edge:o})=>o!==last && o.cls===edge.cls && o.oneway===edge.oneway && !o.bridge);
+      // Through a junction: the street of the same name.
+      if (on.length>1 && edge.name) on=on.filter(({edge:o})=>o.name===edge.name);
       if (on.length!==1) break;
       const more=(on[0].out?on[0].edge.points:on[0].edge.points.toReversed()).slice(1);
       if (ahead) points=[...points,...more];
       else {points=[...more.toReversed(),...points];at+=on[0].edge.length;}
-      gone+=on[0].edge.length;last=on[0].edge;node=on[0].out?last.b:last.a;
+      gone+=on[0].edge.length;last=on[0].edge;line.add(last);node=on[0].out?last.b:last.a;
+      reached.push({node,gone,ahead});
     }
   }
-  return {points,at};
+  return {points,at,line,nodes:reached.map(({node,gone,ahead})=>({node,s:ahead?at+edge.length+gone:at-gone}))};
 }
 
+/**
+ * The no-passing lead-in at a level crossing (MUTCD 8B.27 with 3B.02): on a two-way street the marking rules leave without a centre line
+ * (a quiet local street), a double yellow centre line from just outside the crossing to LEAD metres back on each approach, as the road kit
+ * draws it (kit/area.js). Painted before the road kit's paint filter, so inside the kit's zone the kit's own lead-in stands instead.
+ */
+const LEAD=30;
+export function paintRailLeadIns(paint,rails,yellow) {
+  for (const {edge,from,to} of rails?.crossings ?? []) {
+    if (edge.oneway || isMinor(edge) || edge.half<2.6) continue;
+    const {forward,backward,width}=laneOffsets(edge);
+    if (!forward.length || !backward.length || centreLine(edge,width*(forward.length+backward.length),Math.max(forward.length,backward.length))) continue;
+    // The line between the two directions, right of the edge's own line: halfway between the innermost lanes (backward offsets lie left).
+    const street=streetLine(edge),total=lengthOf(street.points),c=(Math.min(...forward)-Math.min(...backward))/2,mouths=mouthsOf(street);
+    for (const [s0,sign] of [[from,-1],[to,1]]) {
+      // From just outside the crossing (3.5 m from the outermost track's centre, past its panel) to LEAD back.
+      for (let d=3.5;d<LEAD;d+=3) {
+        const a=s0+sign*d+street.at,b=s0+sign*Math.min(LEAD,d+3)+street.at;
+        if (Math.min(a,b)<1 || Math.max(a,b)>total-1 || mouths.some(([u,v])=>u+street.at<Math.max(a,b) && v+street.at>Math.min(a,b))) continue;
+        const p=pointAt(street.points,Math.min(a,b)),l=Math.abs(b-a);
+        for (const o of [-.13,.13]) paint.polygon([p.x,p.z],p.dx,p.dz,[[0,c+o-.05],[l,c+o-.05],[l,c+o+.05],[0,c+o+.05]],yellow);
+      }
+    }
+  }
+}
+// The mouth of a way meeting the street at a node: its half-width and a kerb return (AASHTO urban returns 15-25 ft).
+const RETURN=6;
+/** Junction mouths on a street line, as [from, to] in its edge's own s. */
+function mouthsOf(street) {
+  return street.nodes.map(({node,s})=>{
+    const w=Math.max(0,...node.edges.filter(({edge:o})=>!street.line.has(o) && o.service!=='driveway').map(({edge:o})=>(o.half ?? 3)+RETURN));
+    return w>0?[s-street.at-w,s-street.at+w]:null;
+  }).filter(Boolean);
+}
+/**
+ * Each approach of a level crossing (MUTCD 8B.27-28), in the crossing edge's own s: {sign, lanes, width, lo, hi, stop, mark, street}.
+ * The stop line stands 4.6 m (15 ft) short of the nearest rail across every lane it spans, however skewed the track; the RXR warning 24 m
+ * short of the stop line, but never in the mouth of a way that meets the street: there it goes on the street before that junction, where
+ * a driver meets it before the last turn onto the approach (int3 audit: Central south of Camelback, ahead of its side street).
+ */
+export function railApproaches({edge,from,to,at}) {
+  if (isMinor(edge) || edge.half<2.6 || at[0].track.kind==='tram') return [];
+  const {forward,backward,width}=laneOffsets(edge),street=streetLine(edge),total=lengthOf(street.points),out=[];
+  const mouths=mouthsOf(street);
+  for (const [s0,sign,lanes] of [[from,1,forward],[to,-1,edge.oneway?[]:backward]]) {
+    if (!lanes.length) continue;
+    const c=sign>0?at[0]:at.at(-1),sin=Math.max(.45,c.sin),lo=Math.min(...lanes)-width/2,hi=Math.max(...lanes)+width/2;
+    // Where the track's centre crosses each side of the lanes (edge-frame lateral sign*r), the nearer rail half a gauge before it.
+    const p=pointAt(edge.points,Math.max(0,Math.min(edge.length,s0))),dl=c.dx*-p.dz+c.dz*p.dx,dt=c.dx*p.dx+c.dz*p.dz;
+    const reach=[lo,hi].map(r=>s0+(Math.abs(dl)>.2?sign*r*dt/dl:0)),near=sign>0?Math.min(...reach):Math.max(...reach);
+    const stop0=s0-sign*4.6/sin,stop1=near-sign*(.75/sin+4.6),stop=sign>0?Math.min(stop0,stop1):Math.max(stop0,stop1);
+    // The RXR group: its bars 4.4 m before and 4 m past its middle (+ a bar's .5 m), kept 2 m clear of a mouth.
+    const span=m=>[Math.min(m-sign*4.9,m+sign*4.5)-2,Math.max(m-sign*4.9,m+sign*4.5)+2];
+    let mark=stop-sign*24;
+    for (let k=0;k<4;k++) {
+      const [a,b]=span(mark),hit=mouths.find(([u,v])=>u<b && v>a);
+      if (!hit) break;
+      mark=(sign>0?hit[0]:hit[1])-sign*6.5;
+    }
+    const [a,b]=span(mark);
+    if (a+street.at<1 || b+street.at>total-1 || mouths.some(([u,v])=>u<b && v>a)) mark=stop-sign*24;
+    out.push({sign,lanes,width,lo,hi,stop,mark,street,total});
+  }
+  return out;
+}
 /** Stop line, and the X and bars ahead of it, on each approach of a level crossing. */
 export function paintCrossings(paint,rails,white) {
-  for (const {edge,from,to,at} of rails?.crossings ?? []) {
-    if (isMinor(edge) || edge.half<2.6 || at[0].track.kind==='tram') continue;
-    const {forward,backward,width}=laneOffsets(edge),street=streetLine(edge),total=lengthOf(street.points);
-    for (const [s0,sign,lanes] of [[from,1,forward],[to,-1,edge.oneway?[]:backward]]) {
-      if (!lanes.length) continue;
-      const c=sign>0?at[0]:at.at(-1),stop=s0-sign*4.6/Math.max(.45,c.sin),put=(s,shape,r=0)=>{
-        if (s+street.at<1 || s+street.at>total-1) return;
-        const p=pointAt(street.points,s+street.at),dx=p.dx*sign,dz=p.dz*sign;
-        paint.polygon([p.x-dz*r,p.z+dx*r],dx,dz,shape,white);
-      };
-      const lo=Math.min(...lanes)-width/2,hi=Math.max(...lanes)+width/2;
-      put(stop,[[-.6,lo],[0,lo],[0,hi],[-.6,hi]]);
-      for (const o of lanes) {
-        const k=Math.min(1.1,width*.36),m=stop-sign*24;
-        for (const q of [-1,1]) put(m,[[-2.4,q*k-.17],[-2.4,q*k+.17],[2.4,-q*k+.17],[2.4,-q*k-.17]],o);
-        for (const f of [-4.4,4]) put(m+sign*f,[[0,-k-.2],[.5,-k-.2],[.5,k+.2],[0,k+.2]],o);
-      }
+  for (const crossing of rails?.crossings ?? []) for (const {sign,lanes,width,lo,hi,stop,mark:m,street,total} of railApproaches(crossing)) {
+    const put=(s,shape,r=0)=>{
+      if (s+street.at<1 || s+street.at>total-1) return;
+      const p=pointAt(street.points,s+street.at),dx=p.dx*sign,dz=p.dz*sign;
+      paint.polygon([p.x-dz*r,p.z+dx*r],dx,dz,shape,white);
+    };
+    put(stop,[[-.6,lo],[0,lo],[0,hi],[-.6,hi]]);
+    for (const o of lanes) {
+      const k=Math.min(1.1,width*.36);
+      for (const q of [-1,1]) put(m,[[-2.4,q*k-.17],[-2.4,q*k+.17],[2.4,-q*k+.17],[2.4,-q*k-.17]],o);
+      for (const f of [-4.4,4]) put(m+sign*f,[[0,-k-.2],[.5,-k-.2],[.5,k+.2],[0,k+.2]],o);
     }
   }
 }

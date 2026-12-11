@@ -6,11 +6,17 @@ import {paintWords} from '../ground/lots/lettering.js';
 import {flareAt} from './flare.js';
 import {neighbours} from './gores.js';
 import {readCrossing} from '../streetscape/read-crossing.js';
-import {paintBands,crosswalk,yieldTeeth} from '../streetscape/paint.js';
+import {paintBands,crosswalk,kerbReach,yieldTeeth} from '../streetscape/paint.js';
 import {laneOffsets} from './lanes.js';
+import {crossingOf,reachOf,tangentAt} from '../streetscape/crossings.js';
+import {CROSSWALK} from './control.js';
+import {kerbAt} from '../streetscape/sides.js';
 import {surfaceOf} from './joints.js';
 import {ARROW_SIZE,arrowSize,laneArrow} from './symbols.js';
-import {paintLines} from './sections.js';
+import {bayEntry,paintLines} from './sections.js';
+import {bayOf} from './sides.js';
+import {roadLook} from '../../core/roadlook.js';
+import {railApproaches} from '../rails/index.js';
 
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11];
 const LIFT=.013;
@@ -76,7 +82,7 @@ export class Paint {
     const position=new Float32Array(this.position),b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
     for (let k=0;k<position.length;k+=3) for (let a=0;a<3;a++) {b[a]=Math.min(b[a],position[k+a]);b[a+3]=Math.max(b[a+3],position[k+a]);}
     return {material,position,normal:Int16Array.from(this.normal,v=>Math.round(v*32767)),uv:null,
-      color:Uint8Array.from(this.color,v=>Math.round(v*255)),index:new Uint32Array(this.index),castShadow:false,receiveShadow:true,lod:'all',bounds:b};
+      color:Uint8Array.from(this.color,v=>Math.round(v*255)),...(this.alpha?{colorSize:4}:{}),index:new Uint32Array(this.index),castShadow:false,receiveShadow:true,lod:'all',bounds:b};
   }
 }
 
@@ -89,7 +95,7 @@ const arrowLength=(turns,size)=>{const s=ARROW_SIZE[size],t=turns.includes('s'),
 
 function edgeLines(paint,edge,s0,s1) {
   paintLines(paint,edge,s0,s1);
-  if (!edge.centre || edge.oneway) return;
+  if (!edge.centre || edge.oneway || bayOf(edge)) return;
   // Arrows facing both ways in a shared turn lane.
   const end=Math.min(s1,edge.length);
   const size=arrowSize(edge),L=arrowLength('l',size);
@@ -97,6 +103,23 @@ function edgeLines(paint,edge,s0,s1) {
     const p=pointAt(edge.points,d+sign*3.4-sign*L/2);
     arrow(paint,[p.x,p.z],p.dx*sign,p.dz*sign,'l',size);
   }
+}
+
+/** A mapped crossing that says it has no paint. */
+const unmarked=tags=>tags?.['crossing:markings']==='no' || tags?.crossing==='unmarked' || tags?.crossing_ref==='none';
+
+/** The painted street a mapped crossing path runs across: {edge, q (its projection on the centreline), t (the street's direction there)}. */
+function crossedStreet(edges,mid,w) {
+  let best=null;
+  for (const edge of edges) {
+    if (isMinor(edge) || mid.x<edge.box[0]-edge.half-2 || mid.x>edge.box[2]+edge.half+2 || mid.z<edge.box[1]-edge.half-2 || mid.z>edge.box[3]+edge.half+2) continue;
+    const q=project(edge.points,mid.x,mid.z);
+    if (!q || q.distance>edge.half+1.5 || q.s<1 || q.s>edge.length-1) continue;
+    const t=tangentAt(edge.points,edge.length,q.s);
+    if (Math.abs(t[0]*w[0]+t[1]*w[1])>.77) continue;
+    if (!best || q.distance<best.q.distance) best={edge,q,t};
+  }
+  return best;
 }
 
 function nearestCrossing(vectors,p,radius) {
@@ -124,6 +147,17 @@ function surveyedArrows(edge,arm,count) {
  * where the bay reaches its full width (past the taper where the street gains the lane on this piece), more between on a long bay,
  * every 30-60 m with the speed. Never inside the taper, never two closer than an arrow and 12 m.
  */
+/**
+ * A one-way left-turn bay's arrows (metres from the junction to each tip): one 6 m back from the stop line, one where the storage
+ * begins past the bay taper (sections.js bayEntry), a third between on storage longer than 150 m (MUTCD 3B.20, Fig. 3B-21:
+ * near the stop line and at the bay's upstream end, not repeated along it).
+ */
+export function bayStations(edge,arm,stop,L) {
+  const [e0,e1]=bayEntry(edge,arm.end==='b'?1:-1),taper=e1-e0,first=stop+6,last=edge.length-taper-4-L;
+  if (last<first) return edge.length-2-L>=first?[first]:[];
+  if (last-first<L+12) return [first];
+  return last-first>150?[first,(first+last)/2,last]:[first,last];
+}
 export function arrowStations(edge,arm,stop,L,bay) {
   const v=edge.facts?.speed ?? edge.facts?.hpms?.speed ?? (edge.rank>=6?20:13),first=stop+6;
   const node=arm.end==='a'?edge.b:edge.a,upstream=node?.edges?.find(q=>q.edge!==edge && q.edge.oneway===edge.oneway && (q.edge.name || '')===(edge.name || ''))?.edge;
@@ -140,6 +174,8 @@ export function arrowStations(edge,arm,stop,L,bay) {
 
 export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures=null,imagery=null) {
   const paint=new Paint(bounds,field),paved=structures?.paved ?? (()=>false);
+  // (roads-y3 wear) Tyre tracks: their own see-through layer (colour and alpha per vertex), laid with the lane lines (sections.js).
+  if (roadLook('wear')) {paint.wear=new Paint(bounds,field);paint.wear.alpha=true;}
   // Nothing is painted where the pavement gave way to something else.
   const off=(x,z)=>!/^(road|parking|driveway|hard|gravel|dirt|curb)$/.test(surfaceAt(x,z)) && !paved(x,z);
   // Mapped crosswalks away from the junction arms that paint their own (drawn below): the street's lines stop a metre short of them too.
@@ -153,28 +189,49 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       (a.dir[0]*(mid.x-c.node.x)+a.dir[1]*(mid.z-c.node.z))/(Math.hypot(mid.x-c.node.x,mid.z-c.node.z) || 1)>.6))) continue;
     loose.push({path,l,mid});
   }
-  const painted=edge=>!(isMinor(edge) && !edge.roundApproach || edge.bridge && !structures?.has(edge) || edge.unpaved || !overlaps(edge.box,bounds,edge.half+2));
+  const painted=(edge,margin=2)=>!(isMinor(edge) && !edge.roundApproach && !edge.leg || edge.bridge && !structures?.has(edge) || edge.unpaved || !overlaps(edge.box,bounds,edge.half+margin));
   const armOf=(edge,node,end)=>controls.get(node.key)?.arms.find(a=>a.edge===edge && a.end===end);
   // Where each arm's crosswalk lies (metres from the junction along the arm, the survey's crossing where mapped), first for every street:
   // a crosswalk an arm paints past its own short piece lies on the next piece of the street too.
   const crossingsOf=new Map(),across=[];
   // Paint of a crosswalk keyed `key` gives way inside every crosswalk with a lesser key (a corner where two arms' crosswalks meet; loose ones last).
-  const yieldTo=key=>(x,z)=>across.some(c=>c.key<key && Math.abs((x-c.x)*c.dx+(z-c.z)*c.dz)<c.half+.15 && Math.abs(-(x-c.x)*c.dz+(z-c.z)*c.dx)<c.wide);
+  const yieldTo=key=>(x,z)=>across.some(c=>{
+    if (c.key>=key) return false;
+    const r=-(x-c.x)*c.dz+(z-c.z)*c.dx,f=(x-c.x)*c.dx+(z-c.z)*c.dz-c.k*r;
+    return Math.abs(f)<c.half+.15 && r>-c.left && r<c.right;
+  });
+  // Planned a little past the tile, so a crosswalk at its edge meets the same neighbours here as in the next tile.
   for (const edge of network.edges) {
-    if (!painted(edge)) continue;
+    if (!painted(edge,30)) continue;
     const crossings=new Map();
     for (const [arm,points] of [[armOf(edge,edge.a,'a'),edge.points],[armOf(edge,edge.b,'b'),edge.points.toReversed()]]) {
       if (!arm?.crosswalk) continue;
-      const at=d=>pointAt(points,d),mapped=nearestCrossing(vectors,at(arm.trim+2.5),Math.min(11,edge.half+4));
-      let s0=arm.trim+1.1;
-      if (mapped) {const q=project(points,...mapped.point);if (q.distance<edge.half && q.s>1) s0=Math.max(0,q.s-1.375);}
-      const look=mapped?.tags?.['crossing:markings']!=='no'?readCrossing(imagery,at(s0),edge.half,mapped?.tags ?? edge.streetTags):null;
-      const c={s0,look,far:s0+(look?.width ?? 2.75)};
+      // The same line the ramps stand at and medians open on (streetscape/crossings.js): corner to corner, the mapped crossing where there is one.
+      const line=crossingOf(arm,vectors.crossings ?? []),mapped=nearestCrossing(vectors,line,Math.min(6,edge.half+2)),tags=mapped?.tags ?? edge.streetTags;
+      const o=pointAt(points,Math.max(0,line.s-1.375)),look=unmarked(mapped?.tags)?null:readCrossing(imagery,{x:o.x,z:o.z,dx:line.dx,dz:line.dz},edge.half,tags);
+      // As wide as the survey reads it, within the room before the stop line (control.js plans 10 ft).
+      const width=Math.min(look?.width ?? 2.75,CROSSWALK),[near,far]=reachOf(line,width);
+      if (look) look.width=width;
+      // s0: the near edge on the centreline; far: the furthest the crosswalk reaches along the street.
+      const c={line,s0:line.s-width/2,look,near:line.s+near,far:line.s+far};
       crossings.set(arm,c);
       // Each crosswalk is a rectangle on its own arm (`key` orders them alike in every tile: where two meet at a corner, the lesser keeps it).
-      if (look) {const m=at((c.s0+c.far)/2);c.key=`${edge.id}:${arm.end}`;across.push({edge,key:c.key,x:m.x,z:m.z,dx:m.dx,dz:m.dz,half:(c.far-c.s0)/2,wide:edge.half});}
+      if (look) {c.key=`${edge.id}:${arm.end}`;across.push({edge,key:c.key,x:line.x,z:line.z,dx:line.dx,dz:line.dz,k:line.k,half:width/2,left:line.left,right:line.right,reach:(far-near)/2,ends:arm.line?.ends ?? null});}
     }
     crossingsOf.set(edge,crossings);
+  }
+  // Kerb to kerb: each crosswalk runs on across its corner's flare to where the pavement ends or another crosswalk (as planned) begins;
+  // what it reaches is known to every crosswalk that yields to it.
+  const base=across.map(c=>({...c})),inBase=(c,x,z)=>{const r=-(x-c.x)*c.dz+(z-c.z)*c.dx,f=(x-c.x)*c.dx+(z-c.z)*c.dz-c.k*r;return Math.abs(f)<c.half+.15 && r>-c.left && r<c.right;};
+  for (const c of across) {
+    if (c.edge.bridge) continue;
+    // Only over the street's own pavement (not a lot or a drive beside it), never into another way's carriageway (an adjacent approach
+    // at a many-legged junction, an access), nor past the mapped crossing's ends.
+    const others=network.edges.filter(e=>e!==c.edge && !e.bridge && e.box[0]<c.x+30 && e.box[2]>c.x-30 && e.box[1]<c.z+30 && e.box[3]>c.z-30);
+    const street=(x,z)=>others.some(e=>{const q=project(e.points,x,z);return q && q.distance<e.half-.3 && q.s>.5 && q.s<e.length-.5;});
+    const o={x:c.x-c.dx*c.half,z:c.z-c.dz*c.half,dx:c.dx,dz:c.dz},spans=kerbReach(o,c.half*2,c,(x,z)=>surfaceAt(x,z)!=='road' && !paved(x,z),(x,z)=>street(x,z) || base.some(b=>b.key!==c.key && inBase(b,x,z)));
+    if (c.ends) {spans.left=Math.min(spans.left,Math.max(c.left,c.ends.left));spans.right=Math.min(spans.right,Math.max(c.right,c.ends.right));}
+    c.left=spans.left;c.right=spans.right;
   }
   for (const edge of network.edges) {
     if (!painted(edge)) continue;
@@ -184,17 +241,27 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       .concat(across.map(c=>{
         if (c.edge===edge || c.x<edge.box[0]-edge.half-6 || c.x>edge.box[2]+edge.half+6 || c.z<edge.box[1]-edge.half-6 || c.z>edge.box[3]+edge.half+6) return null;
         const q=project(edge.points,c.x,c.z);
-        return q && q.distance<edge.half+1 && Math.abs(q.dx*c.dx+q.dz*c.dz)>.8?[q.s-c.half-1.2,q.s+c.half+1.2]:null;
+        return q && q.distance<edge.half+1 && Math.abs(q.dx*c.dx+q.dz*c.dz)>.8?[q.s-c.reach-1.2,q.s+c.reach+1.2]:null;
       })).filter(Boolean).sort((a,b)=>a[0]-b[0]);
     const clear=(a,b)=>{const out=[];let at=a;for (const [c0,c1] of cuts) {if (c1<=at || c0>=b) continue;if (c0>at) out.push([at,c0]);at=Math.max(at,c1);}if (at<b) out.push([at,b]);return out;};
     paint.covered=edge.oneway?neighbours(edge,network.edges):null;
     paint.over=surfaceOf(edge,structures,field);
     paint.off=edge.bridge?null:off;
     const A=armOf(edge,edge.a,'a'),B=armOf(edge,edge.b,'b');
-    if ((A?.inner || B?.inner) && ![edge.a,edge.b].some(n=>n.edges.some(q=>q.edge.roundabout))) continue;
+    if ((A?.inner || B?.inner) && ![edge.a,edge.b].some(n=>n.edges.some(q=>q.edge.roundabout))) {
+      // A carriageway inside a junction carries no lines, only the crosswalk the junction lays across it.
+      for (const [arm,points] of [[A,edge.points],[B,edge.points.toReversed()]]) {
+        const cross=arm && crossingsOf.get(edge)?.get(arm);
+        if (!cross?.look) continue;
+        const spans=across.find(q=>q.key===cross.key),o=pointAt(points,cross.s0),{line}=cross;
+        paint.avoid=yieldTo(cross.key);crosswalk(paint,{x:o.x,z:o.z,dx:line.dx,dz:line.dz},edge.half,cross.look,{k:line.k,left:spans?.left ?? line.left,right:spans?.right ?? line.right});paint.avoid=null;
+      }
+      continue;
+    }
     // Every line, band and bar of the street stops short of its arms' crosswalks, so no paint runs into crosswalk paint.
     const crossings=crossingsOf.get(edge);
-    const inset=arm=>!arm?0:Math.max(arm.trim+(arm.crosswalk?5.2:arm.control==='none'?.4:1.9),(crossings.get(arm)?.far ?? -9)+1.2);
+    const barred=arm=>arm.bar!=null && (arm.control==='signal' || arm.control==='stop' && (edge.rank>=5 || arm.barred));
+    const inset=arm=>!arm?0:Math.max(arm.trim+(arm.crosswalk?5.2:arm.control==='none'?.4:1.9),(crossings.get(arm)?.far ?? -9)+1.2,barred(arm)?arm.stop-.3:0);
     for (const [a,b] of clear(A?inset(A):0,edge.length-(B?inset(B):0))) paintBands(paint,edge,a,b);
     if (edge.roundabout) continue;
     for (const [a,b] of clear(Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),edge.length-Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0))) edgeLines(paint,edge,a,b);
@@ -205,20 +272,25 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       const away=arm.out;
       const entering=edge.oneway?(away?[]:forward.map(o=>-o)):(away?backward:forward).map(o=>-o);
       const cross=crossings.get(arm);
-      if (cross?.look) {paint.avoid=yieldTo(cross.key);crosswalk(paint,at(cross.s0),edge.half,cross.look);paint.avoid=null;}
-      // Bars stand behind the crosswalk.
-      const bar=cross?Math.max(arm.trim+4.9,cross.far+1):arm.trim+1.3;
+      if (cross?.look) {
+        const {line}=cross,o=at(cross.s0);
+        const spans=across.find(q=>q.key===cross.key);
+        paint.avoid=yieldTo(cross.key);crosswalk(paint,{x:o.x,z:o.z,dx:line.dx,dz:line.dz},edge.half,cross.look,{k:line.k,left:spans?.left ?? line.left,right:spans?.right ?? line.right});paint.avoid=null;
+      }
+      // Bars stand behind the crosswalk: 4 ft behind it and parallel to it (MUTCD 3B.16), never ahead of where traffic is told to stop.
+      const k=cross?arm.k ?? 0:0,bar=arm.bar ?? (cross?cross.s0+CROSSWALK+1.2:arm.trim+1.3);
       if (entering.length && arm.control!=='signal' && !arm.edge.roundabout && arm.edge.streetTags?.junction!=='roundabout' &&
-        (arm.control==='yield' || arm.edge[arm.end].edges.some(q=>q.edge.roundabout || q.edge.streetTags?.junction==='roundabout') || arm.edge.streetTags?.['give_way']==='yes')) {
+        (arm.control==='yield' || arm.control!=='stop' && arm.edge[arm.end].edges.some(q=>q.edge.roundabout || q.edge.streetTags?.junction==='roundabout') || arm.edge.streetTags?.['give_way']==='yes')) {
         const d=bar,shift=edge.oneway?0:flareAt(edge,away?d:edge.length-d);
         yieldTeeth(paint,at(d),Math.min(...entering)-width/2-shift,Math.max(...entering)+width/2-shift);
       }
-      if (entering.length && (arm.control==='signal' || arm.control==='stop' && edge.rank>=5)) {
-        const p=at(bar);
-        const lo=Math.min(...entering)-width/2,hi=Math.max(...entering)+width/2+(edge.centre && arm.control==='signal'?edge.centre*.8:0);
-        paint.polygon([p.x,p.z],p.dx,p.dz,[[0,lo],[.5,lo],[.5,hi],[0,hi]],WHITE);
+      if (entering.length && (arm.control==='signal' || arm.control==='stop' && (edge.rank>=5 || arm.barred))) {
+        const p=at(bar),[dx,dz]=cross?[cross.line.dx,cross.line.dz]:[p.dx,p.dz];
+        const lo=Math.min(...entering)-width/2,hi=Math.max(...entering)+width/2+(!edge.centre?0:bayOf(edge)?(bayOf(edge)==='forward')===(arm.end==='b')?edge.centre-.15:0:arm.control==='signal'?edge.centre*.8:0);
+        paint.polygon([p.x,p.z],dx,dz,[[k*lo,lo],[k*lo+.5,lo],[k*hi+.5,hi],[k*hi,hi]],WHITE);
       }
-      const size=arrowSize(edge),stop=cross?.look || arm.control==='signal' || arm.control==='stop'?bar:arm.trim+1;
+      // Where traffic stops: the bar's furthest point back (a car waits behind all of it).
+      const size=arrowSize(edge),stop=cross?.look || arm.control==='signal' || arm.control==='stop'?arm.stop ?? bar:arm.trim+1;
       // Where a lane's middle lies at a station (d from the junction): its offset, moved out with the entry flare of a two-way street.
       const middle=(r,d)=>edge.oneway || !edge.flareA && !edge.flareB?r:r+Math.sign(r)*flareAt(edge,away?d:edge.length-d);
       const lay=(r,d,turns)=>{
@@ -229,44 +301,52 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
         arrow(paint,[x,z],-p.dx,-p.dz,turns,size);
       };
       // The shared lane becomes a left-turn bay at a signal.
-      if (edge.centre && arm.control==='signal' && edge.length>arm.trim+45) for (const d of arrowStations(edge,arm,stop,arrowLength('l',size),false)) lay(0,d,'l');
+      // A bay used one way (sides.js bayOf): its arrows in the bay's middle, for the way it serves only, whatever the control.
+      const bay=bayOf(edge),mid=(edge.axis ?? 0)*(away?1:-1);
+      if (bay) {if ((bay==='forward')===(arm.end==='b')) for (const d of bayStations(edge,arm,stop,arrowLength('l',size))) lay(mid,d,'l');}
+      else if (edge.centre && arm.control==='signal' && edge.length>arm.trim+45) for (const d of arrowStations(edge,arm,stop,arrowLength('l',size),false)) lay(mid,d,'l');
       // Surveyed turn lanes (OSM turn:lanes, at the end of the mapped way) paint what each lane may do.
       const told=surveyedArrows(edge,arm,entering.length);
       if (told) for (const d of arrowStations(edge,arm,stop,Math.max(...told.filter(Boolean).map(t=>arrowLength(t,size))),true)) entering.forEach((r,i)=>{if (told[i]) lay(r,d,told[i]);});
       // No surveyed turn lanes: no arrows (what a lane may do is not guessed; a shared centre lane's bay is painted above).
     }
   }
-  paint.over=paint.covered=paint.off=null;
+  paint.over=paint.covered=null;
   // Tooled joints in walks: streetscape/assemble.js, along the walks as planned.
-  // Mapped crosswalk centrelines away from planned arms.
+  // Mapped crosswalks away from planned arms: across the street they cross, kerb to kerb, its bars with its traffic, leaning along the
+  // mapped path where that crosses aslant. Clipped to the pavement like every other crosswalk.
   for (const {path,l,mid} of loose) {
-    const p={x:mid.x-mid.dz*1.375,z:mid.z+mid.dx*1.375,dx:mid.dz,dz:-mid.dx};
     const tags=nearestCrossing(vectors,mid,Math.min(6,l*.55))?.tags ?? path.streetTags;
-    if (tags?.['crossing:markings']==='no') continue;
-    const obs=readCrossing(imagery,p,l/2,tags);
-    if (obs.style!=='continental' || obs.confidence>.7) {
-      paint.avoid=yieldTo('~');crosswalk(paint,p,l/2,obs);paint.avoid=null;continue;
+    if (unmarked(tags)) continue;
+    const a=path.points[0],b=path.points.at(-1),chord=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,w=[(b[0]-a[0])/chord,(b[1]-a[1])/chord];
+    const street=crossedStreet(network.edges,mid,w);
+    if (street) {
+      const {edge,q,t}=street,n=[-t[1],t[0]],wt=w[0]*t[0]+w[1]*t[1],wn=w[0]*n[0]+w[1]*n[1];
+      const k=Math.max(-.84,Math.min(.84,wt/wn)),obs=readCrossing(imagery,{x:q.x,z:q.z,dx:t[0],dz:t[1]},edge.half,tags),width=obs.width ?? 2.75;
+      // The middle of the crosswalk on the street's centreline lies where the path crosses it.
+      const along=((mid.x-q.x)*t[0]+(mid.z-q.z)*t[1])-k*((mid.x-q.x)*n[0]+(mid.z-q.z)*n[1]);
+      const right=kerbAt(edge,q.s,1),left=kerbAt(edge,q.s,-1);
+      paint.off=edge.bridge?null:off;
+      paint.avoid=yieldTo('~');crosswalk(paint,{x:q.x+t[0]*(along-width/2),z:q.z+t[1]*(along-width/2),dx:t[0],dz:t[1]},edge.half,obs,{k,left,right});paint.avoid=null;
+      continue;
     }
-    for (let s=.9;s<l-.6;s+=1.22) {
-      const p=pointAt(path.points,s);
-      paint.polygon([p.x,p.z],p.dx,p.dz,[[-.3,-1.35],[.3,-1.35],[.3,1.35],[-.3,1.35]],WHITE);
-    }
+    // No street under it (a lot, a drive): along the path's own chord, never bending with it.
+    // Its bars run across the path (with the traffic it crosses), its lines along it.
+    const p={x:mid.x+w[1]*1.375,z:mid.z-w[0]*1.375,dx:-w[1],dz:w[0]};
+    paint.off=off;
+    paint.avoid=yieldTo('~');crosswalk(paint,p,l/2,readCrossing(imagery,p,l/2,tags));paint.avoid=null;
   }
+  paint.off=null;
   return paint;
 }
-// Complete the mapped rail kit's X on ordinary approaches with room for the warning.
+// Complete the mapped rail kit's X on ordinary approaches with room for the warning: the R either side of it, where rails/index.js sites it.
 export function railLetters(paint,rails) {
-  for (const {edge,from,to,at} of rails?.crossings ?? []) {
-    if (isMinor(edge) || edge.half<2.6 || at[0].track.kind==='tram') continue;
-    const {forward,backward,width}=laneOffsets(edge);
-    for (const [s,sign,lanes,c] of [[from,1,forward,at[0]],[to,-1,edge.oneway?[]:backward,at.at(-1)]]) {
-      const mark=s-sign*(24+4.6/Math.max(.45,c.sin));
-      if (mark<3 || mark>edge.length-3) continue;
-      const q=pointAt(edge.points,mark),dx=q.dx*sign,dz=q.dz*sign;
-      for (const lane of lanes) for (const side of [-1,1]) {
-        const o=lane+side*Math.min(1.12,width*.35);
-        paintWords(paint,{x:q.x-dz*o-dx*.55,z:q.z+dx*o-dz*.55,dx,dz,lines:['R'],size:.57},WHITE);
-      }
+  for (const crossing of rails?.crossings ?? []) for (const {sign,lanes,width,mark,street,total} of railApproaches(crossing)) {
+    if (mark+street.at<3 || mark+street.at>total-3) continue;
+    const q=pointAt(street.points,mark+street.at),dx=q.dx*sign,dz=q.dz*sign;
+    for (const lane of lanes) for (const side of [-1,1]) {
+      const o=lane+side*Math.min(1.12,width*.35);
+      paintWords(paint,{x:q.x-dz*o-dx*.55,z:q.z+dx*o-dz*.55,dx,dz,lines:['R'],size:.57},WHITE);
     }
   }
 }

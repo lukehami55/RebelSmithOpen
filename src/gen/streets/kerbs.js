@@ -8,6 +8,8 @@ import {fixedOf} from '../../core/fixed.js';
 import {insidePolygon,overlaps} from '../../data/geography.js';
 import {asPlanned} from '../streets2/section.js';
 import {APPROACH,addParking,fitWalks,slantParking,specKerb} from '../streets2/kerbside.js';
+import {planTapers} from '../roads/gores.js';
+import {alignSplits,pairCarriageways} from '../roads/splits.js';
 
 const CLASS=/^(residential|unclassified|living_street|tertiary|secondary|primary)$/,STEP=6,WALL=7.5,LANE=3.2,BAY=2.35,LONG=6.6,SLANT={angle:Math.PI/3,depth:5.3,pitch:3.1};
 
@@ -15,13 +17,17 @@ const FAR=15;
 /** Share of a block's length with a wall close behind the curb, on its right and left; `gap`: how far off those walls stand. */
 export function wallShares(edge,built) {
   const reach=Math.min(FAR,edge.half+WALL),walls=built.filter(b=>b.solid!==false && b.area>45 && overlaps(b.box,edge.box,reach)),hit=[0,0],n=[0,0],gaps=[],sides=[[],[]],hits=[[],[]];
+  // The decision (shares, gaps) is read over the piece's middle 200 m only, which every tile that paints the piece holds the buildings of
+  // (vectors.js keeps buildings 240 m past a tile's window): one street, one decision in every tile. Walls are found along all of it.
+  const mid=edge.length/2,inMiddle=s=>Math.abs(s-mid)<=100;
   for (const p of samples(edge.points,STEP)) {
     if (p.s<10 || p.s>edge.length-10) continue;
+    const counted=inMiddle(p.s);
     [1,-1].forEach((side,k)=>{
-      n[k]++;
+      if (counted) n[k]++;
       for (let d=3;d<=reach;d+=.5) {
         const x=p.x-p.dz*side*d,z=p.z+p.dx*side*d;
-        if (walls.some(b=>x>b.box[0] && z>b.box[1] && x<b.box[2] && z<b.box[3] && (!b.outer || insidePolygon(x,z,{outer:b.outer,holes:[]})))) {hit[k]++;gaps.push(d);sides[k].push(d);hits[k].push({s:p.s,x,z,ox:-p.dz*side,oz:p.dx*side});break;}
+        if (walls.some(b=>x>b.box[0] && z>b.box[1] && x<b.box[2] && z<b.box[3] && (!b.outer || insidePolygon(x,z,{outer:b.outer,holes:[]})))) {if (counted) {hit[k]++;gaps.push(d);sides[k].push(d);}hits[k].push({s:p.s,x,z,ox:-p.dz*side,oz:p.dx*side});break;}
       }
     });
   }
@@ -103,8 +109,16 @@ export function frontageWalks(edges,box) {
 }
 /** Before lanes and paint: blocks with parked curbs keep their lanes off them. */
 export function fitKerbs(network,tile) {
+  // The carriageways of a divided stretch stand apart from the node where the map parts them (roads/splits.js).
+  if (network.nodes) alignSplits(network);
   const built=tile.vectors.built ?? [];
-  if (!built.length) return;
+  if (built.length) fitWalls(network,tile,built);
+  // Carriageways of a painted median stand side by side whatever the map's line spacing (roads/splits.js).
+  if (network.nodes) pairCarriageways(network,tile);
+  // Widths changed here taper into their neighbours' as those set by the network do (no step from one piece to the next).
+  if (network.nodes) planTapers(network.nodes);
+}
+function fitWalls(network,tile,built) {
   const before=new Map(),short=[];
   for (const edge of network.edges) {
     // A trunk through a town (a main street, not a freeway) planned by the engine keeps its kerbs too.
