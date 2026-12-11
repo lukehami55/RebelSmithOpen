@@ -20,8 +20,8 @@ export function backFittedRows(regions,parking) {
   }
   const rings=[];
   for (const row of parking.plan.rows ?? []) {
-    if (row.grid || !row.aisle || row.stalls.length<3) continue;
-    for (const p of row.stalls) rings.push({outer:corners(p,-.16,.55)});
+    if (row.grid || !row.aisle || row.stalls.length<(row.inset?2:3)) continue;
+    for (const p of row.stalls) rings.push({outer:corners(p,-.16,row.inset?1.55:.55)});
   }
   if (!rings.length) return;
   const parts=clip.fillet(clip.polygonRegion(rings),.4);

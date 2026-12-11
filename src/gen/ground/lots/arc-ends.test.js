@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {extendShade,innerStrip,outerPitch,turnBanks} from './arc-ends.js';
+import {extendShade,innerStrip,insetPair,outerPitch,turnBanks} from './arc-ends.js';
 import {rowRead} from './row-fit.js';
 
 const base={L:130,ndvi:-.1};
@@ -55,6 +55,24 @@ test('wide outer dividers correct a narrow initial pitch only with periodic evid
     outerPitch(row,arc,rowRead(arc,-2,46,im,base),r,[-Infinity,Infinity]);
     assert.ok(Math.abs(row.stalls[0].pitch-(visible?2.9:2.7))<.04);
   }
+});
+
+test('an inset pair needs two car bodies, planted ends, an open aisle and road clearance',()=>{
+  const row=run(2);
+  row.score=.09;
+  for (const p of row.stalls) {p.x+=.9;p.support=true;}
+  const road={points:[[-10,-8],[10,-8]]};
+  const check=(cars=2,plant=true,blocked=false)=>{
+    const im=photo((x,z)=>Math.abs(z)<2 && row.stalls.slice(0,cars).some(p=>Math.abs(x-p.x)<.92)?210:130,
+      (x,z)=>plant && (x<-.55 || x>5.1) || blocked && z< -3);
+    return insetPair(row,rowRead(frame,-5,9,im,base),road,0,0);
+  };
+  assert.ok(check()?.inset);
+  assert.equal(check(1),undefined);
+  assert.equal(check(2,false),undefined);
+  assert.equal(check(2,true,true),undefined);
+  road.points=[[-10,-4],[10,-4]];
+  assert.equal(check(),undefined);
 });
 
 test('a radial entrance admits separate offset banks only beside sustained curved rows',()=>{

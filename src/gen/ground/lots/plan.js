@@ -297,7 +297,7 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
         if (row.parallel) {
           if (!anyPaving(p.x-p.ux*2,p.z-p.uz*2)) return false;
         } else if (ring.filter(([x,z])=>standAny(x,z)).length<3 || !anyPaving(p.x,p.z)) {
-          if (row.score<.045 || (!p.shade && !standAny(p.x-p.fx*2.1,p.z-p.fz*2.1)) || !anyPaving(p.x-p.fx*4,p.z-p.fz*4)) return false;
+          if (row.score<.045 || (!p.shade && !row.inset && !standAny(p.x-p.fx*2.1,p.z-p.fz*2.1)) || !anyPaving(p.x-p.fx*4,p.z-p.fz*4)) return false;
         }
         if (!f.C && !row.wall && nearBuilding(p.x,p.z,3) && !p.support) return false;
         if (onIsland(p)) {
@@ -316,7 +316,8 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
       });
       for (const part of splitRuns({aisle:f.key,arc:!!f.C,head:row.head,stalls:row.stalls},keep)) {
         if (part.stalls.filter(p=>p.support).length<Math.max(2,part.stalls.length*.42)) continue;
-        if (part.stalls.length<3 || f.C && part.stalls.length<5 && row.score<.055) continue;
+        if (part.stalls.length<(row.inset?2:3) || f.C && part.stalls.length<5 && row.score<.055) continue;
+        if (row.inset) part.inset=true;
         part.stalls=part.stalls.map(p=>({...p}));
         for (const p of part.stalls) {
           p.row=part;p.lot=f.key;p.style='single';stalls.push(p);
