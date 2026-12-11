@@ -143,6 +143,9 @@ export function* groundSteps(tile) {
   }
 
   yield;
+  // The final lot and hard-ground unions can also introduce tiny rings.
+  // Keep them out of both the height field and the curb profile.
+  regions.pavement=clip.dropSmall(regions.pavement,.01);
   // Distance rasters drive the curb step, shoulder easing and clearances.
   const area=bounds.map((v,i)=>i<2?v-RIM:v+RIM);
   const codes=createGrid(area,RASTER,Uint8Array);

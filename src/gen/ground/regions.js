@@ -355,7 +355,11 @@ export function* regionSteps(tile,network,frontage,site) {
   const walk=dropSmall(clip.open(subtract(clean(fillet(union(...walks),.9)),paved,median.whole),.3),.6);
   const planks=apart(cut(boards,union(paved,walk))),planked=union(...planks.map(r=>r.region)),trail=dropSmall(clip.open(subtract(clean(fillet(union(...trails),.9)),paved,walk,planked,median.whole),.35),.6);
   const yards=cut(site.yards,union(solid,walk,trail,courts,planked)),flats=[...recreation,...yards,...planks],flat=union(courts,planked,...yards.map(r=>r.region));
-  const street=subtract(streets.curbed,water),road=subtract(streets.open,streets.curbed,water);
+  // Sub-millimetre cracks between fitted bays and the arterial can close
+  // into tiny rings. Remove those before assigning the underlying ground,
+  // or an imperceptible hole grows a full curb in the travelling lane.
+  const sealed=dropSmall(streets.curbed,.01);
+  const street=subtract(sealed,water),road=subtract(streets.open,sealed,water);
   // One outline around all travelled pavement; a curb stands on the parts that are curbed (see index.js).
   // A median stands behind a kerb, whatever the carriageways beside it are.
   // Keep the very same edge as the street and ground meshes. Cleaning
