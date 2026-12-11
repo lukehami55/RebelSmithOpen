@@ -131,6 +131,9 @@ export const fillet=(region,r)=>offset(offset(region,r),-r);
 export const open=(region,r)=>offset(offset(region,-r,{round:false}),r,{round:false});
 
 export const clean=(region,metres=.02)=>region.map(ring=>cleanPath(ring,metres*SCALE)).filter(r=>r.length>2);
+// Narrow cracks that run out from a larger ring double back on themselves.
+// Prune those reversals without straightening shallow forward bends.
+export const trimFolds=region=>region.map(ring=>cleanPath(ring,.01*SCALE,true)).filter(r=>r.length>2);
 export const dropSmall=(region,least)=>region.filter(r=>Math.abs(area(r))>least*SCALE*SCALE);
 export const areaOf=region=>region.reduce((sum,r)=>sum+area(r),0)/(SCALE*SCALE);
 
