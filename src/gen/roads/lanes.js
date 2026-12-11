@@ -44,6 +44,16 @@ function turnsOf(edge,dir,count,i) {
 export function buildLanes(network,controls,bounds,ground={}) {
   const {structures}=ground,onDeck=edge=>edge.bridge && structures?.has(edge)?edge:null,deckOf=new Map();
   const lanes=[],links=[];
+  // ?roadkit=tiled: lanes on the kit's lane centres (gen/roads/kit/game-hook.js kitLaneIndex); a lane that only turns
+  // left (right) by its survey takes the kit's left (right) bay where there is one
+  let keeps=false;   // the edge's lanes are this tile's (counters only)
+  const {kit}=ground,onKit=(points,edge,dir,count,i)=>{
+    if (!kit || edge.bridge) return points;
+    const t=turnsOf(edge,dir,count,i),only=w=>t?.length && t.every(x=>x.includes(w));
+    const out=kit.snap(points,only('left')?'L':only('right')?'R':'T');
+    if (keeps) {const c=((globalThis.__kitLanesCls ??= {})[edge.cls] ??= [0,0]);c[0]++;if (out!==points) c[1]++;}   // tools/kit/tour.mjs: lanes this tile keeps
+    return out;
+  };
   // Round a corner a lane swings wider than its street: keep it off the walls there.
   const offWalls=(points,edge)=>network.clear && isMinor(edge) && !edge.bridge?tidy(samples(points,1.6).map((p,i,l)=>i && i<l.length-1?network.clear(p.x,p.z):[p.x,p.z]),.06):points;
   const inside=(x,z)=>x>=bounds[0] && x<bounds[2] && z>=bounds[1] && z<bounds[3];
@@ -66,7 +76,8 @@ export function buildLanes(network,controls,bounds,ground={}) {
       for (const [k,[o0,o1]] of open.entries()) {
       const trimmed=slice(base,o0,o1),starts=o0===s0,ends=o1===s1;
       if (trimmed.length<2 || lengthOf(trimmed)<.6) continue;
-      const group=list.map((offset,i)=>({id:`${edge.id}/${dir}${i}${starts?'':`~${k}`}`,points:settleLine(offWalls(easedLane(edge,trimmed,offset,dir,i,o0,(points,off)=>laneLine(edge,points,off,o0,dir==='b'),!edge.oneway && (edge.flareA || edge.flareB)?flareAt:null),edge),ground,onDeck(edge)),speed:edge.speed,width,cls:edge.cls,
+      {const m=pointAt(edge.points,edge.length/2);keeps=inside(m.x,m.z);}
+      const group=list.map((offset,i)=>({id:`${edge.id}/${dir}${i}${starts?'':`~${k}`}`,points:settleLine(onKit(offWalls(easedLane(edge,trimmed,offset,dir,i,o0,(points,off)=>laneLine(edge,points,off,o0,dir==='b'),!edge.oneway && (edge.flareA || edge.flareB)?flareAt:null),edge),edge,dir,list.length,i),ground,onDeck(edge)),speed:edge.speed,width,cls:edge.cls,
         edge:edge.id,name:edge.name,index:i,count:list.length,level:edge.bridge?edge.level || 1:0,left:null,right:null,next:[],control:'none',stopAt:0,signal:null,
         rank:edge.rank,minor:isMinor(edge),aadt:edge.aadt,counted:edge.counted,density:edge.density,rural:edge.rural,freeway:edge.freeway,link:edge.link,oneway:edge.oneway,service:edge.service || undefined,
         ...(turnsOf(edge,dir,list.length,i)?{turns:turnsOf(edge,dir,list.length,i)}:{})}));
@@ -78,6 +89,8 @@ export function buildLanes(network,controls,bounds,ground={}) {
         if (ends && (arm?.control==='stop' || arm?.control==='signal' || arm?.control==='yield')) {
           lane.control=arm.control;
           lane.stopAt=Math.max(1,lane.length-(arm.crosswalk?4.6:1.4));
+          // the kit's stop line, where it drew one across this lane near its end
+          const kd=kit?.stopOn(lane.points);if (kd!=null && kd>lane.length-40) lane.stopAt=Math.max(1,kd-0.8);
           if (arm.control==='signal') lane.signal={node:controls.get(to.key).cluster,phase:arm.phase,x:to.x,z:to.z};
         }
         deckOf.set(lane.id,onDeck(edge));

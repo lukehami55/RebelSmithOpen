@@ -7,6 +7,7 @@ import {planControls} from '../roads/control.js';
 import {fitToBuildings} from '../roads/indoors.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
+import {applyKitPaint,kitLaneIndex} from '../roads/kit/game-hook.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
 import {footbridges} from '../roads/footbridges.js';
 import {medianBarriers} from '../roads/barriers.js';
@@ -72,7 +73,7 @@ function bareOf(coverBounds,code,built) {
   return bare;
 }
 /** The drivable lanes of a tile whose ground stage has run. */
-export const laneSet=tile=>buildLanes(tile.network,tile.controls,tile.bounds,{field:tile.field,padded:tile.padded,structures:tile.structures});
+export const laneSet=tile=>buildLanes(tile.network,tile.controls,tile.bounds,{field:tile.field,padded:tile.padded,structures:tile.structures,kit:kitLaneIndex(tile.roadKit)});
 export function generateGround(tile) {
   const steps=groundSteps(tile);
   for (;;) {const {done,value}=steps.next();if (done) return value;}
@@ -231,12 +232,17 @@ export function* groundSteps(tile) {
   const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures,imagery);
   paintStalls(paint,parking,tile);
   const atKerb=(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road;
+  const k0=paint.index.length;
   paintKerbs(paint,network.edges,bounds,atKerb,WHITE);
-  paintCrossings(paint,rails,WHITE);
+  (paint.symbols ??=[]).push([k0,paint.index.length]);   // parking stall marks: curbside, the road kit keeps them
   paintPads(paint,ramps,vectors.paths,surfaceAt);
   paintAirfield(paint,tile);
+  applyKitPaint(tile,paint,WHITE,YELLOW);   // ?roadkit=1 (gen/roads/kit/game-hook.js)
+  // level-crossing marks (MUTCD 8B.27: stop line, RXR, X and bars) go on top: the kit keeps them on its own surface
+  paintCrossings(paint,rails,WHITE);
   railLetters(paint,rails);
   push(paint.packet());
+  push(paint.wear?.packet('wear'));
   const decks=buildDecks(tile,structures,field,{roads:network.edges.filter(e=>!e.bridge && overlaps(e.box,padded,e.half)),rails:(vectors.rails ?? []).filter(r=>!r.bridge),water:water?(x,z)=>water.distance(x,z):null});
   meshes.push(...decks.meshes);
   // A rail bridge's bents keep clear of every street beneath the whole of it, as the distant country's plan of it does (far-bridges.js).
@@ -265,5 +271,5 @@ export function* groundSteps(tile) {
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders];
   return {cover,meshes,instances:[...cars.instances,...track.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...cars.colliders],
-    meta:{arrows:paint.placed ?? [],lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,streets:{...(tile.streetPlan2?{ms:tile.streetPlan2.ms,error:tile.streetPlan2.error}:{}),edges:streetEdges(network.edges,bounds)},waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
+    meta:{arrows:paint.placed ?? [],...(paint.wear?{wear:paint.wear.log ?? []}:{}),lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,streets:{...(tile.streetPlan2?{ms:tile.streetPlan2.ms,error:tile.streetPlan2.error}:{}),edges:streetEdges(network.edges,bounds)},waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
 }

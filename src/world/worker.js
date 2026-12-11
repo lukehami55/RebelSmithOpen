@@ -1,4 +1,5 @@
 // Loads sources and runs every generator for one tile at a time.
+import {setRoadLook} from '../core/roadlook.js';
 import {TileSource} from '../data/tile-source.js';
 import {geoBounds} from '../data/geography.js';
 import {attachPhotos,servePhotos,setImageryFocus} from '../data/imagery.js';
@@ -10,6 +11,8 @@ import {setSched} from './scheduler.js';
 import {transferables} from '../core/packets.js';
 import {foldNear} from '../core/fold.js';
 import {groundSteps,laneSet} from '../gen/ground/index.js';
+import {roadKitFor} from '../gen/roads/kit/game-hook.js';
+import {roadKitTiled} from '../gen/roads/kit/runtime.js';
 import {generateBuildings} from '../gen/buildings/index.js';
 import {buildSurfaceIndex} from './surface-index.js';
 import {loadHorizon} from '../gen/horizon.js';
@@ -66,6 +69,9 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     for (const [name,ms] of Object.entries(tile.took ?? {})) timing[`by ${name}`]=ms;
     // How the photographs were read here: the slowest block's waits for its lock, the shared store and the decoding.
     for (const b of tile.imageBlocks ?? []) for (const [k,v] of Object.entries(b?.took ?? {})) timing[`photo ${k}`]=Math.max(timing[`photo ${k}`] ?? 0,v);
+    // The road kit's records (?roadkit=1, gen/roads/kit/game-hook.js) for the tiles they reach; the tiled kit
+    // (?roadkit=tiled) is work, done in this tile's turn below.
+    if (options.roadkit && options.roadkit!=='0' && options.roadkit!=='tiled') tile.roadKit=await roadKitFor(tile,assetBase);
     stage('evidence');
     tile.lidar=null;
     tile.buildingPlan=null;
@@ -89,6 +95,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     await turns.take(job);
     mark('wait');
     stage('build');
+    if (options.roadkit==='tiled') {tile.roadKit=roadKitTiled(tile);mark('roadkit');}
     let spent=performance.now();
     const rest=async name=>{
       mark(name);
@@ -228,5 +235,5 @@ self.onmessage=({data})=>{
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
   else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
-  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,canopyCheck:data.canopyCheck};setVisit(data.visit);reset();}
+  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,canopyCheck:data.canopyCheck,roadkit:data.roadkit};setRoadLook(data.roadlook);setVisit(data.visit);reset();}
 };

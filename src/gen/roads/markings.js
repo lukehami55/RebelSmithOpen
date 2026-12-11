@@ -11,6 +11,7 @@ import {laneOffsets} from './lanes.js';
 import {surfaceOf} from './joints.js';
 import {ARROW_SIZE,arrowSize,laneArrow} from './symbols.js';
 import {paintLines} from './sections.js';
+import {roadLook} from '../../core/roadlook.js';
 
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11];
 const LIFT=.013;
@@ -76,7 +77,7 @@ export class Paint {
     const position=new Float32Array(this.position),b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
     for (let k=0;k<position.length;k+=3) for (let a=0;a<3;a++) {b[a]=Math.min(b[a],position[k+a]);b[a+3]=Math.max(b[a+3],position[k+a]);}
     return {material,position,normal:Int16Array.from(this.normal,v=>Math.round(v*32767)),uv:null,
-      color:Uint8Array.from(this.color,v=>Math.round(v*255)),index:new Uint32Array(this.index),castShadow:false,receiveShadow:true,lod:'all',bounds:b};
+      color:Uint8Array.from(this.color,v=>Math.round(v*255)),...(this.alpha?{colorSize:4}:{}),index:new Uint32Array(this.index),castShadow:false,receiveShadow:true,lod:'all',bounds:b};
   }
 }
 
@@ -140,6 +141,8 @@ export function arrowStations(edge,arm,stop,L,bay) {
 
 export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures=null,imagery=null) {
   const paint=new Paint(bounds,field),paved=structures?.paved ?? (()=>false);
+  // (roads-y3 wear) Tyre tracks: their own see-through layer (colour and alpha per vertex), laid with the lane lines (sections.js).
+  if (roadLook('wear')) {paint.wear=new Paint(bounds,field);paint.wear.alpha=true;}
   // Nothing is painted where the pavement gave way to something else.
   const off=(x,z)=>!/^(road|parking|driveway|hard|gravel|dirt|curb)$/.test(surfaceAt(x,z)) && !paved(x,z);
   // Mapped crosswalks away from the junction arms that paint their own (drawn below): the street's lines stop a metre short of them too.

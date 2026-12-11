@@ -93,7 +93,7 @@ export function pieceRule(kind,material,size) {
 export const flammable=matter=>MATTER[matter]?.burn ?? 0;
 
 /** Packets whose triangles are land, water, paint or a building's own shell, never loose things. */
-const LAND=/^(ground|street|gutter|lot|drive|sidewalk|curb|trail|bed|ballast|paint|water(Deep|Far)?$|recPaint|recSurface|recPool|poolShell|deck|bridge|railBed|court|crop|field|horizon)/i;
+const LAND=/^(ground|street|gutter|lot|drive|sidewalk|curb|trail|bed|ballast|paint|wear$|water(Deep|Far)?$|recPaint|recSurface|recPool|poolShell|deck|bridge|railBed|court|crop|field|horizon)/i;
 export const isLand=material=>LAND.test(material);
 /** Lettering and trim that only goes with what it is fixed to. */
 export const isDecor=material=>/Sign$|Decal|Letter/.test(material);

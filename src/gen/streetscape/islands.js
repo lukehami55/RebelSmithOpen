@@ -3,8 +3,9 @@ import {overlaps} from '../../data/geography.js';
 import {project} from '../../core/line.js';
 import {areaOf,boundsOf,centroid,depthInside,insideShape,rectFrame,ringArea} from '../recreation/geometry.js';
 import {colourClass,lightness} from '../recreation/palette.js';
-import {fromRing} from '../ground/clip.js';
+import {fromRing,polygonRegion,intersect,offset,dropSmall,toPolygons} from '../ground/clip.js';
 import {centreOf} from './roundabouts.js';
+import {roadLook} from '../../core/roadlook.js';
 
 function opposed(a,b,x,z) {
   const p=project(a.points,x,z),q=project(b.points,x,z);
@@ -32,7 +33,8 @@ export function readIsland(tile,shape,mapped=false) {
   if (n<6) return mapped?{fill:'concrete',confidence:1}:null;
   const hue=Object.keys(votes).sort((a,b)=>votes[b]-votes[a])[0],median=levels.sort((a,b)=>a-b)[n>>1];
   if (veg/n>.48 || dormant/n>.62 && levels.at(-1)-levels[0]>27) return {fill:'semi',planting:veg/n>.72,confidence:veg/n};
-  if (/red|brown|orange|tan/.test(hue) && votes[hue]/n>.55) return {fill:median<110?'mulch':hue==='tan'?'infield-tan':'pavers',confidence:votes[hue]/n};
+  // (roads-y3 islands) A tan street island is weathered concrete, or rock landscaping where the land is arid: never infield clay.
+  if (/red|brown|orange|tan/.test(hue) && votes[hue]/n>.55) return {fill:median<110?'mulch':hue==='tan'?roadLook('islands')?tile.region?.arid?'gravel':'concrete':'infield-tan':'pavers',confidence:votes[hue]/n,...(hue==='tan' && roadLook('islands')?{tan:true}:{})};
   if (!mapped && white/n>.16 && white/n<.65 && levels.at(-1)-levels[0]>65) return {fill:'asphalt',paint:true,confidence:.72};
   const pale=median>153 && levels[Math.floor(n*.2)]>125;
   return mapped || pale?{fill:'concrete',confidence:pale?.73:1}:null;
@@ -74,11 +76,54 @@ export function planIslands(tile,network,pavement) {
     if (!obs) continue;
     // Open ground between carriageways is turf already; only a different fill is worth laying.
     if (form==='median' && !map && (obs.fill==='semi' || obs.paint)) continue;
-    if (form==='channelising' && !map && obs.fill==='concrete' && !standsOut(tile,shape)) continue;
+    // A warm (tan) read already differs from asphalt: only a grey concrete read must stand out to be kept.
+    if (form==='channelising' && !map && obs.fill==='concrete' && !obs.tan && !standsOut(tile,shape)) continue;
     out.push({...shape,...obs,box,x,z,form,apron:round?Math.min(2,f.hv*.18):.16,...(round?{apronFinish:'concrete'}:{}),curb:obs.paint?0:round?.105:.15,
       mound:obs.fill==='semi' && form!=='median'?Math.min(round?.85:.32,f.hv*.065):0,curbForm:round?'mountable':'barrier',pitch:2});
   }
   return out;
+}
+
+// (roads-y3 junctions) A channelising island is kerbed only where the photograph shows it poured. A slip road's space often
+// tapers back a long way along the through lanes, but only its wide end, at the crossing, is a kerbed island: the taper behind
+// stays asphalt with painted edges. Slices across the long axis read concrete (paler than the asphalt beside it, or tan); the
+// longest run of them is the island. The cut nose gets the usual 0.6 m radius; a piece under 50 sq ft (AASHTO minimum curbed
+// island) is not built. Returns null to keep the island whole, or the kerbed pieces ([] = all flush).
+export function raisedPart(tile,island) {
+  if (!tile.imagery) return null;
+  const f=rectFrame(island.outer),road=[];
+  for (let i=-6;i<=6;i++) for (const s of [-1,1]) {
+    const p=f.at(f.hu*i/6,s*(f.hv+2.5)),c=tile.imagery.color(...p);
+    if (c && !insideShape(...p,island) && (tile.imagery.ndvi(...p) ?? 1)<.1) road.push(lightness(c));
+  }
+  if (road.length<5) return null;
+  const base=road.sort((a,b)=>a-b)[road.length>>1],slices=[],c=[];
+  for (let u=-f.hu+.5;u<=f.hu-.5+1e-6;u+=1) {
+    let n=0,k=0;
+    for (let j=-4;j<=4;j++) {
+      const p=f.at(u,f.hv*j/4.5);
+      if (!insideShape(...p,island) || !tile.imagery.color(...p,c)) continue;
+      n++;k+=lightness(c)>base+16 || colourClass(c)==='tan';
+    }
+    slices.push(n>0 && k/n>=.5);
+  }
+  let best=null;
+  for (let i=0;i<slices.length;i++) {
+    if (!slices[i]) continue;
+    let j=i;
+    while (j+1<slices.length && (slices[j+1] || slices[j+2])) j++;
+    if (!best || j-i>best[1]-best[0]) best=[i,j];
+    i=j;
+  }
+  if (best && best[1]-best[0]+1>=slices.length*.85) return null;
+  if (!best) return [];
+  const u0=-f.hu+best[0],u1=-f.hu+best[1]+1;
+  const cut=intersect(polygonRegion([island]),polygonRegion([{outer:f.rect(u0,-f.hv-3,u1,f.hv+3)}]));
+  const kept=dropSmall(offset(offset(cut,-.6),.6),4.6);
+  return toPolygons(kept).map(p=>{
+    const outer=fromRing(p.outer),[x,z]=centroid(outer);
+    return {...island,outer,holes:p.holes.map(fromRing),box:boundsOf(outer),x,z};
+  });
 }
 
 // Four separately mapped carriageways can leave a small hole in the middle of a junction.

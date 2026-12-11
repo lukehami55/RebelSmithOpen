@@ -179,7 +179,7 @@ const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(mater
   'veg:':plants.external(),
 });
 const world=new World({scene,renderer,ground,materials,instancer,radius:Number(params.get('radius')) || tier.radius,crew:Number(params.get('crew')) || 0});
-addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint])].filter(m=>m?.isMaterial).map(material=>({material})));
+addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint,ground.wear])].filter(m=>m?.isMaterial).map(material=>({material})));
 const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
 // The far country's own looks are linked before play too (hidden stand-ins), and a patch's meshes as it is installed.
 scene.add(horizon.standIns());
