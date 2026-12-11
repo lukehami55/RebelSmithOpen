@@ -19,6 +19,7 @@ import {PIECE,aisleGroups,canopyRows,driveRows,stripedRun} from './loose.js';
 import {fitCaps,layGrid} from './lay-grid.js';
 import {pocketBorders} from './pockets.js';
 import {lotInterfaces} from './row-ends.js';
+import {flushApproach} from './storefront.js';
 import {mappedBend} from './radial.js';
 import {angledBanks} from './bands.js';
 import {edgeRows,wallRows} from './edges.js';
@@ -180,6 +181,7 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
     grids.set(grid.key ?? lot.key,grid);
     const laid=layGrid(grid,lot,localFor(lot,grid,claims,ground,near,ground===open?stand:ground===anyPaving?standAny:ground));
     for (const row of laid.rows) {
+      const approach=flushApproach(row,grid,laid.hatches);
       // Where two grids meet, the one laid first keeps its stalls.
       let keep=row.stalls.filter(p=>{
         if (confirm && !confirm(p,row)) return false;
@@ -187,7 +189,7 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
         const h=grid.halves[row.half];
         // Keep a car obscuring the last separator. Resolve these end
         // reservations after the broad hatch and cap planners saw the row.
-        if ((p.k<h.first || p.k>h.last) && !occupied(p,true,tile.imagery)) return false;
+        if ((p.k<h.first && approach!==-1 || p.k>h.last && approach!==1) && !occupied(p,true,tile.imagery)) return false;
         if (!lot.mapped && grid.source!=='canopy' && onIsland(p)) return false;
         if (hatched(p.x,p.z)) return false;
         const ring=corners(p,.2);for (const q of placed.near(p.x,p.z,9)) if (collide(ring,q.ring)) return false;return true;});
@@ -478,16 +480,30 @@ export function planAccessible(plan,doors) {
     let lot=0,have=0;
     for (const p of set.bins.near(d.x,d.z,d.reach*2.5)) if (!p.gone && Math.hypot(p.x-d.x,p.z-d.z)<d.reach*2.5) {lot++;if (p.kind==='accessible') have++;}
     // One count for the lot, shared by its doors: what the doors nearby already have counts.
-    const want=Math.min(d.large?12:6,accessibleCount(lot))-have;
+    // A large store may have a single inferred door midway between two
+    // entrances. Distribute pairs among observed walks, on their receiving
+    // side. Pairs serving another shop in the same lot don't cover a walk.
+    const walks=d.large?(plan.marks?.walks ?? []).filter(w=>Math.hypot(w.x-d.x,w.z-d.z)<d.reach*.75):[];
+    const want=Math.max(Math.min(d.large?12:6,accessibleCount(lot))-have,Math.min(12,walks.length*2));
+    const served=new Map();
     let made=0,vans=0;
     while (made+1<want || made===0 && want>0) {
       let best=null;
       for (const p of set.bins.near(d.x,d.z,d.reach)) {
         if (p.gone || p.kind || p.angled) continue;
         const l=Math.hypot(p.x-d.x,p.z-d.z),a=set.beside(p,1),b=set.beside(p,-1);
-        if (l<d.reach && a && b && !a.kind && !b.kind && (!best || l<best.l)) best={l,p,a,b};
+        if (l>=d.reach || !a || !b || a.kind || b.kind) continue;
+        let score=l,walk;
+        for (const w of walks) {
+          const dx=p.x-w.x,dz=p.z-w.z,along=dx*w.fx+dz*w.fz-w.long/2,across=Math.abs(dx*w.fz-dz*w.fx);
+          if (along<0 || along>24 || across>w.wide/2+3 || Math.abs(p.ux*w.fx+p.uz*w.fz)<.95) continue;
+          const cost=along+across+(served.get(w) ?? 0)*30-d.reach;
+          if (cost<score) {score=cost;walk=w;}
+        }
+        if (!best || score<best.score) best={score,p,a,b,walk};
       }
       if (!best) break;
+      if (best.walk) served.set(best.walk,(served.get(best.walk) ?? 0)+1);
       best.p.kind='hatch';best.a.kind='accessible';best.b.kind='accessible';made+=2;
       // A van needs a wider aisle: a second hatched stall beside the first pair.
       if (made>=2 && vans*6<made) {

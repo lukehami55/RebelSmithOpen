@@ -98,12 +98,13 @@ function bed(e,mate,tops,photo,open,companion=false) {
   const trees=[];
   for (const t of tops) {
     const v=-t.x*s+t.z*c,u=t.x*c+t.z*s;
-    if (v>lo && v<hi && Math.abs(u-edge)<7) trees.push({u,v});
+    // A turning aisle can separate the last stripe from a long bed.
+    if (v>lo && v<hi && Math.abs(u-edge)<(mate?4*pitch:7)) trees.push({u,v});
   }
   if (!companion && trees.length<(mate?2:1)) return;
   const at=(u,v)=>[u*c-v*s,u*s+v*c];
   let best;
-  for (let k=companion?-2:-3;k<=1;k++) for (const count of [1,2]) {
+  for (let k=companion?-2:-3;k<=(mate || companion?2:1);k++) for (const count of [1,2]) {
     const u=edge+dir*(k+count/2)*pitch,width=count*pitch-.2;
     const within=trees.filter(t=>Math.abs(t.u-u)<=width/2+.5);
     if (!companion && !within.length || mate && (!within.some(t=>t.v<e.hi+.75) || !within.some(t=>t.v>mate.lo-.75))) continue;
@@ -119,7 +120,8 @@ function bed(e,mate,tops,photo,open,companion=false) {
         const rock=q.L>base.L+12 && q.L<base.L+45 && green>.035;
         // Some surveys compress the vegetation contrast under crowns. Require a tree in
         // each bank and continuous support through the closed aisle for that weaker signal.
-        if (companion?rock:green>(mate ? .065 : .1) || green>.045 && q.L>base.L+10) {
+        const planted=green>(mate ? .065 : .1) || green>.045 && q.L>base.L+10;
+        if (companion?rock || within.length && green>.055:planted) {
           score++;
           if (mate && v>e.hi && v<mate.lo) bridge++;
         }
@@ -128,9 +130,9 @@ function bed(e,mate,tops,photo,open,companion=false) {
     if (n<(hi-lo)*2 || score*3<n*2 || mate && bridge<(mate.lo-e.hi)*1.5) continue;
     if (companion && score<(hi-lo)*2) continue;
     const support=score*width;
-    if (!best || support>best.support) best={support,u,width};
+    if (!best || support>best.support) best={support,u,width,tree:within.length>0};
   }
-  if (best) return {...planter(...at(best.u,(lo+hi)/2),c,s,best.width,hi-lo-.3,lot,!companion),end:dir};
+  if (best) return {...planter(...at(best.u,(lo+hi)/2),c,s,best.width,hi-lo-.3,lot,best.tree),end:dir};
 }
 
 // A pair of trees just beyond a marked walk stands in a narrow, rounded storefront nose.
@@ -152,6 +154,47 @@ function noses(walk,tops) {
     i++;
   }
   return out;
+}
+
+// At a marked frontage the line of crowns can be wider than the kerb.
+// Fit a shallow nose to the walk's landing, leaving the crossing itself
+// to the two separate wells. Look for foliage across both half-rows.
+function frontageNose(e,w,photo) {
+  const {grid:{c,s},lo,hi,dir,edge,lot}=e,v=(lo+hi)/2;
+  if (-dir*(c*w.fx+s*w.fz)<.98) return;
+  const side=Math.abs(v-(-w.x*s+w.z*c));
+  if (side<12 || side>40) return;
+  const u=w.x*c+w.z*s-dir*(w.long/2+2.7);
+  if ((u-edge)*dir<1.5 || (u-edge)*dir>7) return;
+  const at=(d,t)=>[(u+d*dir)*c-t*s,(u+d*dir)*s+t*c];
+  let count=0;
+  for (let t=lo+.5;t<hi;t++) {
+    const base=photo(...at(6,t)),q=photo(...at(0,t));
+    if (q && base && !base.dark && q.ndvi>base.ndvi+.12) count++;
+  }
+  if (count<(hi-lo)*.7) return;
+  return {...planter(...at(0,v),c,s,2.8,hi-lo-.3,lot),end:dir};
+}
+
+// Low rock-filled noses have no trunk, and can be too pale to trip the
+// mulch test. Require a broad warm ridge, bounded by darker asphalt both
+// along and across the bank. A white stop line has no such interior.
+function gravelHead(e,photo,clear) {
+  const {grid:{c,s},lo,hi,dir,edge,lot}=e;
+  const at=(d,t)=>[(edge+dir*d)*c-t*s,(edge+dir*d)*s+t*c];
+  const mid=(lo+hi)/2;
+  let hits=0;
+  for (let t=lo+.75;t<hi-.25;t++) {
+    const base=photo(...at(3,t)),a=photo(...at(.5,t)),b=photo(...at(1,t));
+    if (!base || !a || !b || base.dark || !a.warm || !b.warm) continue;
+    const contrast=(a.L+b.L)/2-base.L;
+    if (contrast>14 && contrast<55 && Math.min(a.sat,b.sat)>.1 && Math.max(a.ndvi,b.ndvi)<.1) hits++;
+  }
+  if (hits<(hi-lo)*.65) return;
+  const centre=photo(...at(.75,mid));
+  if (!centre || ![lo-2,hi+2].every(t=>photo(...at(.75,t))?.L<centre.L-8)) return;
+  const b=planter(...at(.85,mid),c,s,1.5,hi-lo-.3,lot,false);
+  if (b.ring.every(p=>clear(...p))) return b;
 }
 
 // lay-grid can see a large hatch as one long head and a shorter wing. Replace their internal
@@ -198,13 +241,31 @@ function meetHead(q,hatches) {
   return {...q,...rectangle(q.x+fx*gap/2,q.z+fz*gap/2,fx,fz,q.long+gap,q.wide)};
 }
 
+// Each half reads the same box independently. Their union may extend up to
+// 60 cm over the last divider (the tolerance in lay-grid). End the paint
+// at that divider without sacrificing a surveyed car on the other side.
+function trimHead(h,bins) {
+  if (h.long>4 || h.wide<8) return h;
+  let lo=-h.long/2,hi=h.long/2;
+  for (const p of bins.near(h.x,h.z,h.wide/2+5)) {
+    if (p.lot!==h.lot || Math.abs(p.ux*h.fx+p.uz*h.fz)<.9999) continue;
+    const dx=p.x-h.x,dz=p.z-h.z,u=dx*h.fx+dz*h.fz;
+    if (Math.abs(dx*h.fz-dz*h.fx)>h.wide/2) continue;
+    if (u<0) lo=Math.max(lo,u+p.pitch/2);
+    else hi=Math.min(hi,u-p.pitch/2);
+  }
+  if (hi-lo<1.2 || hi-lo>=h.long || h.long-(hi-lo)>.61) return h;
+  const d=(lo+hi)/2;
+  return {...h,...rectangle(h.x+h.fx*d,h.z+h.fz*d,h.fx,h.fz,hi-lo,h.wide)};
+}
+
 // A marked crossing establishes the circulation lane at its two sides. Only the contiguous
 // stretches of plain asphalt qualify. A painted stall, a vehicle or a planted verge ends the run.
 function aisleSides(w,photo,open) {
   const out=[];
   for (const sign of [-1,1]) {
     let length=0;
-    for (let i=0;i<20;i++) {
+    for (let i=0;i<40;i++) {
       const t=(w.wide/2+i+.5)*sign,values=[];
       for (let j=-2;j<=2;j++) {
         const d=j*w.long*.15,x=w.x+w.fx*d-w.fz*t,z=w.z+w.fz*d+w.fx*t;
@@ -230,6 +291,7 @@ export function lotInterfaces(tile,plan,{open,photo,tops,clearBed=open}) {
   const {stalls,rows,hatches,islands}=plan,ends=endsOf(rows),cuts=[],beds=[],walks=[],removed=new Set();
   const bins=new Bins(12);
   for (const p of stalls) bins.add(p);
+  for (let i=0;i<hatches.length;i++) hatches[i]=trimHead(hatches[i],bins);
   const reserve=(q,terminal=0)=>{
     if (!q || reserved(q,cuts)) return false;
     const hits=bins.near(q.x,q.z,Math.max(q.long,q.wide)+5).filter(p=>{
@@ -274,10 +336,14 @@ export function lotInterfaces(tile,plan,{open,photo,tops,clearBed=open}) {
   }
   for (const w of walks) for (const lane of aisleSides(w,photo,open)) {
     // The side meets the crossing edge exactly. Keep the two reservations independent.
-    for (const p of bins.near(lane.x,lane.z,18)) {
+    for (const p of bins.near(lane.x,lane.z,lane.wide/2+6)) {
       if (!reserved(p,[lane]) || hasCar(tile,p)) continue;
       const dx=p.x-lane.x,dz=p.z-lane.z;
-      if (Math.abs(dx*lane.fx+dz*lane.fz)>=lane.long/2 ||
+      // A short secondary grid may follow an oblique bend in the mapped
+      // aisle. A bay straddling the wall-side edge still blocks the lane.
+      const along=dx*lane.fx+dz*lane.fz;
+      const follows=p.row?.grid?.source==='aisle' && Math.abs(p.fx*lane.fx+p.fz*lane.fz)>.95;
+      if (along>=lane.long/2 || along<-(follows?w.long*.6:lane.long/2) ||
         Math.abs(dz*lane.fx-dx*lane.fz)>=lane.wide/2) continue;
       const g=p.row?.grid;
       if (!g) continue;
@@ -286,29 +352,55 @@ export function lotInterfaces(tile,plan,{open,photo,tops,clearBed=open}) {
     }
     cuts.push(lane);
   }
+  const heads=[];
+  for (const e of ends) {
+    if (e.grid.source!=='aisles') continue;
+    const b=gravelHead(e,photo,clearBed);
+    if (b) heads.push({b,e});
+  }
+  for (const {b,e} of heads) {
+    if (!heads.some(({e:m})=>m.grid===e.grid && m.dir===e.dir && Math.abs(m.edge-e.edge)<1.5 &&
+      Math.abs(m.lo-e.lo)>15 && Math.abs(m.lo-e.lo)<23)) continue;
+    if (!reserved(b,hatches) && reserve({...b,long:b.width,wide:b.depth})) beds.push(b);
+  }
   if (tops.length) {
     const add=b=>{
       if (!b) return;
       const q={...b,long:b.width,wide:b.depth};
       if (!open(b.x,b.z) || (tile.vectors?.roads ?? []).some(r=>r.cls==='service' && !r.bridge && !r.tunnel &&
         [-.4,0,.4].some(t=>comesNear(r.points,b.x+b.fx*t*b.depth,b.z+b.fz*t*b.depth,b.width/2)))) return;
-      if (!reserved(q,hatches) && reserve(q,b.end)) beds.push(b);
+      if (!reserved(q,hatches) && reserve(q,b.end)) {
+        beds.push(b);
+        return true;
+      }
     };
     for (const e of ends) {
       const mate=ends.find(m=>m.grid===e.grid && m.dir===e.dir && m.lo-e.hi>4 && m.lo-e.hi<10 && Math.abs(m.edge-e.edge)<16);
       if (mate) add(bed(e,mate,tops,photo,open));
     }
     for (const w of walks) for (const b of noses(w,tops)) add(b);
+    for (const w of walks) for (const e of ends) {
+      const b=frontageNose(e,w,photo);
+      if (!add(b)) continue;
+      // The head moved out to the tree line. Retire any provisional
+      // narrow kerb between it and the last divider on this same bank.
+      const {c,s}=e.grid,d=b.x*c+b.z*s-e.edge;
+      cuts.push(rectangle(b.x-c*d/2,b.z-s*d/2,c,s,Math.abs(d),b.depth));
+    }
     for (const e of ends) add(bed(e,null,tops,photo,open));
     // A long landscaped end may be flanked by unplanted, pale gravel caps. Require the same
     // alignment, continuous rock colour and a clear aisle. Try whole and half-module sizes.
     const long=beds.filter(b=>b.depth>20);
     for (const e of ends) {
       const {c,s}=e.grid;
-      if (!long.some(b=>b.lot===e.lot && b.end===e.dir && Math.abs(b.x*c+b.z*s-e.edge)<5 &&
-        Math.abs(-b.x*s+b.z*c-(e.lo+e.hi)/2)<55)) continue;
+      const anchor=long.find(b=>b.lot===e.lot && b.end===e.dir && Math.abs(b.x*c+b.z*s-e.edge)<4*e.pitch &&
+        Math.abs(-b.x*s+b.z*c-(e.lo+e.hi)/2)<55);
+      if (!anchor) continue;
       const mid=(e.lo+e.hi)/2;
-      for (const band of [e,{...e,lo:mid},{...e,hi:mid}]) add(bed(band,null,tops,photo,open,true));
+      for (const band of [e,{...e,lo:mid},{...e,hi:mid}]) {
+        const cap=bed(band,null,tops,photo,open,true);
+        if (cap && Math.abs((cap.x-anchor.x)*c+(cap.z-anchor.z)*s)<e.pitch) add(cap);
+      }
     }
   }
   const addCurve=b=>{
