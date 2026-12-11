@@ -16,7 +16,7 @@ import {mappedLots,seenLots} from './whole.js';
 import {AISLE as GRID_AISLE,PITCH as GRID_PITCH,insideAny,planGrid,spanOf,outlineAxis} from './grid.js';
 import {occupied,parkedAt} from './read-lot.js';
 import {PIECE,aisleGroups,canopyRows,driveRows,stripedRun} from './loose.js';
-import {layGrid} from './lay-grid.js';
+import {fitCaps,layGrid} from './lay-grid.js';
 import {lotInterfaces} from './row-ends.js';
 import {mappedBend} from './radial.js';
 import {angledBanks} from './bands.js';
@@ -58,14 +58,22 @@ export function planLots(tile,network,blocked,paved,{region=null,building=null,h
   const anyPaving=hard?(x,z)=>(paved(x,z) || hard(x,z)) && !blocked(x,z):open;
   const stand=edge?(x,z)=>(paved(x,z) || edge(x,z)) && !blocked(x,z):open;
   const standAny=edge && hard?(x,z)=>(paved(x,z) || hard(x,z) || edge(x,z)) && !blocked(x,z):hard?anyPaving:stand;
-  const {stalls,islands,rows,grids,hatches,walks}=layLots(tile,{open,blocked,anyPaving,stand,standAny,region,building:building ?? blocked,evidence,service,roofed});
-  for (const p of stalls) p.occupied=occupied(p,evidence,tile.imagery);
+  const {stalls,islands:offered,rows,grids,hatches,walks}=layLots(tile,{open,blocked,anyPaving,stand,standAny,region,building:building ?? blocked,evidence,service,roofed});
   const set=new StallSet(stalls);
+  // The car spacing check shrinks bays by 22 cm. A raised island must
+  // respect the paint itself, including the splayed end of a radial bay.
+  const clear=(ring,x,z)=>{
+    let reach=0;
+    for (const [a,b] of ring) reach=Math.max(reach,Math.hypot(a-x,b-z));
+    return !set.bins.some(x,z,reach+8,p=>Math.hypot(p.x-x,p.z-z)<reach+p.reach+.1 && collide(ring,corners(p,.015)));
+  };
+  const islands=fitCaps(offered,clear);
+  for (const p of stalls) p.occupied=occupied(p,evidence,tile.imagery);
   const marks=planExits(tile,network,paved),furniture=[];
   marks.hatches=hatches;
   marks.walks=walks;
   for (const lane of service.lanes) {
-    const free=(ring,x,z,r)=>set.free(ring,x,z,r) && !islands.some(i=>Math.hypot(i.x-x,i.z-z)<r+4 && collide(i.ring,ring));
+    const free=(ring,x,z,r)=>clear(ring,x,z) && !islands.some(i=>Math.hypot(i.x-x,i.z-z)<r+4 && collide(i.ring,ring));
     const dress=dressLane(lane,open,free);
     islands.push(...dress.islands);furniture.push(...dress.furniture);marks.arrows.push(...dress.arrows);marks.words.push(...dress.words);
   }
