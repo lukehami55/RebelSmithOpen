@@ -19,7 +19,6 @@ import {turnOffset} from './slip-turn.js';
 import {bayEntry,bayRun,dashRuns,joins,layoutOf,paintLines,sideLeg} from './sections.js';
 import {bayOf} from './sides.js';
 import {roadLook} from '../../core/roadlook.js';
-import {railApproaches} from '../rails/index.js';
 
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11];
 const LIFT=.013;
@@ -509,13 +508,14 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
   return paint;
 }
 // Complete the mapped rail kit's X on ordinary approaches with room for the warning: the R either side of it, where rails/index.js sites it.
-export function railLetters(paint,rails) {
-  for (const crossing of rails?.crossings ?? []) for (const {sign,lanes,width,mark,street,total} of railApproaches(crossing)) {
+export function railLetters(paint,approaches) {
+  for (const {sign,lanes,width,mark,street,total,span} of approaches) {
+    if (span) continue;
     if (mark+street.at<3 || mark+street.at>total-3) continue;
     const q=pointAt(street.points,mark+street.at),dx=q.dx*sign,dz=q.dz*sign;
     for (const lane of lanes) for (const side of [-1,1]) {
-      const o=lane+side*Math.min(1.12,width*.35);
-      paintWords(paint,{x:q.x-dz*o-dx*.55,z:q.z+dx*o-dz*.55,dx,dz,lines:['R'],size:.57},WHITE);
+      const o=lane+side*Math.min(1.12,width*.30),size=Math.min(.57,width*.17);
+      paintWords(paint,{x:q.x-dz*o-dx*size*.95,z:q.z+dx*o-dz*size*.95,dx,dz,lines:['R'],size},WHITE);
     }
   }
 }
