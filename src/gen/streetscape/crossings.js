@@ -117,7 +117,7 @@ export const reachOf=(c,width)=>[-width/2+Math.min(-c.k*c.left,c.k*c.right),widt
 /** Every crossing line of a tile's plan: [{x,z,dx,dz (along the street, away from the node),left,right,edge}]. */
 export function crossingLines(controls,crossings) {
   const out=[];
-  for (const {arms} of controls.values()) for (const arm of arms) if (arm.crosswalk && !arm.edge.bridge) out.push(crossingOf(arm,crossings));
+  for (const {arms,cluster} of controls.values()) for (const arm of arms) if (arm.crosswalk && !arm.edge.bridge) out.push({...crossingOf(arm,crossings),arm,cluster});
   return out;
 }
 

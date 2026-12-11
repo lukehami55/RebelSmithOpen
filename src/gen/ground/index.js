@@ -260,7 +260,7 @@ export function* groundSteps(tile) {
   if (flats.length) push(mergePackets(flats));
   if (water) meshes.push(...waterMeshes(tile,water,field));
   push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water));
-  const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures,imagery);
+  const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures,imagery,tile.landings);
   paintStalls(paint,parking,tile);
   const atKerb=(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road;
   const k0=paint.index.length;
