@@ -96,25 +96,30 @@ function planPockets(tile,network,pavement,aprons,slips) {
     const near=network.edges.filter(e=>!e.bridge && overlaps(e.box,box,e.half+2) && e.oneway && project(e.points,x,z).distance<f.hu+e.half+3);
     if (!near.length || f.hu>90 || [...tile.vectors.nearBuildings,...tile.vectors.parking,...tile.vectors.water].some(p=>overlaps(p.box,box) && (insideShape(x,z,p) || p.outer.some(q=>insideShape(...q,shape))))) continue;
     const round=f.hv>3 && f.hv/f.hu>.66 && area/(4*f.hu*f.hv)>.65 && (near.some(e=>e.streetTags?.junction==='roundabout') || near.length>=3 && near.every(e=>!e.freeway) && near.filter(e=>e.a.edges.length>=3 || e.b.edges.length>=3).length>=3);
-    const narrow=f.hv<4 && f.hu>f.hv*2.2,slip=f.hu<25 && f.hv>1.2 && near.some(e=>e.link) && area<520;
-    if (!map && !round && !narrow && !slip) continue;
-    if (narrow && !slip && !near.some(e=>near.some(o=>o!==e && e.oneway && o.oneway && opposed(e,o,x,z)))) continue;
+    const narrow=f.hv<4 && f.hu>f.hv*2.2,links=f.hu<25 && area<520?near.filter(e=>e.link):[];
+    const slip=f.hv>1.2 && links.length>0;
+    // A thin fillet remnant can locate a much wider refuge. It cannot
+    // itself become a raised slip island if the photograph fails.
+    const probe=slips && !map && !round && f.hv>.65 && links.some(e=>!e.freeway && e.lanes);
+    const eligible=slip || (narrow?near.some(e=>near.some(o=>o!==e && opposed(e,o,x,z))):map || round);
+    if (!probe && !eligible) continue;
     const form=round?'roundabout':slip?'channelising':f.hu>12?'median':'splitter';
     const obs=round?centreOf(readIsland(tile,shape,true)):readIsland(tile,shape,Boolean(map));
     if (!obs) continue;
     let pocket=shape;
-    if (slips && form==='channelising' && !map && obs.pale && near.some(e=>e.link && !e.freeway && e.lanes)) {
+    if (probe && obs.pale) {
       const {fit:body,clear}=slipRefuge(tile,network,shape,f.hv<4) ?? {};
-      if (body && standsOut(tile,body)) {
+      if (body && standsOut(tile,body,areaOf(body)>=50?12:20)) {
         // Fill the old hole. The junction pass cuts the new refuge from
         // the road, including the part previously covered by the fillet.
         aprons.push(shape);
         const [x,z]=centroid(body.outer);
-        slips.push({...body,...obs,box:boundsOf(body.outer),x,z,form,apron:.16,curb:.15,mound:0,curbForm:'barrier',pitch:2});
+        slips.push({...body,...obs,box:boundsOf(body.outer),x,z,form:'channelising',apron:.16,curb:.15,mound:0,curbForm:'barrier',pitch:2});
         continue;
       }
-      if (clear && areaOf(clear)<area-.01) pocket=clear;
+      if (slip && clear && areaOf(clear)<area-.01) pocket=clear;
     }
+    if (!eligible) continue;
     // Open ground between carriageways is turf already; only a different fill is worth laying.
     if (form==='median' && !map && (obs.fill==='semi' || obs.paint)) continue;
     // A warm (tan) read already differs from asphalt: only a grey concrete read must stand out to be kept.
