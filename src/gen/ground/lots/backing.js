@@ -1,6 +1,28 @@
 import * as clip from '../clip.js';
 import {collide,corners} from './stalls.js';
 
+// A straight bank beside a radial entrance can meet the existing lot at
+// an angle. Join its outer head to the first supporting point on the lot
+// rim. Only close a shallow notch with an unbroken paved base.
+function headReturn(p,side,lots) {
+  const h=p.depth/2+.16,w=p.pitch/2+.16;
+  const at=(u,f)=>[p.x+p.ux*side*(w+u)+p.fx*(h-f),p.z+p.uz*side*(w+u)+p.fz*(h-f)];
+  const [x,z]=at(0,0);
+  let best;
+  for (const ring of lots) for (const v of ring) {
+    const a=v.X/clip.SCALE-x,b=v.Y/clip.SCALE-z;
+    if (Math.abs(a)>5 || Math.abs(b)>5) continue;
+    const u=side*(a*p.ux+b*p.uz),f=-(a*p.fx+b*p.fz);
+    if (u<1 || u>3.5 || f<1 || f>3.6 || f/u<.45 || f/u>1.6) continue;
+    if (!best || f/u<best.slope) best={u,f,slope:f/u};
+  }
+  if (!best) return;
+  const {u,f}=best;
+  const base=clip.polygonRegion([{outer:[at(0,f),at(u,f),at(u,f+.5),at(0,f+.5)]}]);
+  if (clip.areaOf(clip.subtract(base,lots))>.06) return;
+  return {outer:[at(0,0),at(u,f),at(0,f+.1)]};
+}
+
 // A fitted row can extend under the tree shadows that stopped the earlier
 // pavement flood. Its stall mouths already connect to hard ground. Carry the
 // parking surface up to the heads before the curb and height field are made.
@@ -22,6 +44,14 @@ export function backFittedRows(regions,parking) {
   for (const row of parking.plan.rows ?? []) {
     if (row.grid || !row.aisle || row.stalls.length<(row.inset?2:3)) continue;
     for (const p of row.stalls) rings.push({outer:corners(p,-.16,row.inset?1.55:.55)});
+    if (row.arc && row.head===1 && !row.inset) {
+      for (const side of [-1,1]) {
+        const p=row.stalls.at(side<0?0:-1);
+        if (p.curvature || p.angled) continue;
+        const end=headReturn(p,side,regions.lots);
+        if (end) rings.push(end);
+      }
+    }
   }
   if (!rings.length) return;
   const parts=clip.fillet(clip.polygonRegion(rings),.4);
