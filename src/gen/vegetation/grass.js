@@ -56,6 +56,14 @@ float grassFar=distance(uEye,vec3(grassXZ.x,grassGround,grassXZ.y)),grassLimit=u
 if (grassFar>=grassLimit) {gl_Position=vec4(2.,2.,2.,1.);return;}
 int grassKind=grassClass(grassXZ);
 if (grassKind==0) {gl_Position=vec4(2.,2.,2.,1.);return;}
+// A cover cell is half a metre wide. Its centre may be lawn even when
+// the blade is on a curb. Check adjacent cell centres at close range.
+if (grassFar<16.+6.*blade.w) {
+  vec2 stepToEdge=sign(fract(grassXZ*${FINE}.)-.5)*.5;
+  if (grassClass(grassXZ+vec2(stepToEdge.x,0.))==0 || grassClass(grassXZ+vec2(0.,stepToEdge.y))==0) {
+    gl_Position=vec4(2.,2.,2.,1.);return;
+  }
+}
 // Where kinds of cover meet, each blade asks a little way off, by noise at the scale of tufts: the border frays blade by blade.
 // What grows nothing (paving, beds, anything standing on the ground) is asked exactly, so no blade crosses onto it.
 if (grassKind>0) {
