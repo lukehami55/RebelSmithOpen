@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {areaOf,intersect,rectRegion,subtract,union} from '../ground/clip.js';
+import {crossingLines} from './crossings.js';
+import {dividedCrossings} from './divided-crossings.js';
+import {planLandings} from './landings.js';
+import {buildMarkings} from '../roads/markings.js';
+
+// A skew crossing over three incoming lanes and two departing lanes.
+function scene({tip=12,fill='concrete',blank=false,tags={}}={}) {
+  const k=.25,at=z=>12+k*z;
+  const way={points:[[at(-6),-6],[at(18),18]],crosswalk:true,streetTags:tags};
+  const controls=new Map(),edges=[];
+  for (const out of [false,true]) {
+    const z=out?14:0,half=out?4:6,end=out?'a':'b',id=end;
+    const points=out?[[0,z],[40,z]]:[[40,z],[0,z]];
+    const [a,b]=points.map(([x,z])=>({x,z,key:id+x,edges:[]}));
+    const edge={id,a,b,oneway:true,points,length:40,half,box:[0,z,40,z],lanes:[out?2:3,0],laneWidth:3.25,rank:5,cls:'secondary'};
+    a.edges.push({edge,out:true});b.edges.push({edge,out:false});edges.push(edge);
+    const arm={edge,out,end,dir:[1,0],trim:8,ways:[way],crosswalk:true,control:'signal',line:{s:at(z),k},k,bar:at(z)+3,stop:at(z)+5};
+    controls.set(edge[end].key,{cluster:'junction',node:edge[end],arms:[arm]});
+  }
+  const lines=crossingLines(controls,[]);
+  const body={outer:[[tip,6],[40,6],[40,10],[tip,10]],fill};
+  const median={whole:rectRegion([tip,6,40,10]),bodies:[body]};
+  const streets={curbed:subtract(rectRegion([0,-6,40,18]),median.whole),open:[]};
+  const imagery={color(x,z) {
+    const bar=Math.abs(x-at(z))<1 && Math.abs(z-2*Math.round(z/2))<.45;
+    const v=bar && !(blank && z>=5.5 && z<=10.5)?215:125;
+    return [v,v,v];
+  }};
+  return {lines,median,streets,imagery,controls,edges};
+}
+const plan=({lines,median,streets,imagery})=>dividedCrossings(lines,median,streets,imagery);
+
+test('an angled crossing uses one run of bars over a short divider tip, in either arm order',()=>{
+  const s=scene(),{crossings,pavement}=plan(s);
+  assert.equal(crossings.length,1);
+  assert.deepEqual(plan({...s,lines:s.lines.toReversed()}).crossings,crossings);
+  assert.equal(crossings[0].k,.25);
+  assert.ok(Math.abs(crossings[0].pitch-2)<.01);
+  assert.ok(areaOf(intersect(pavement,s.median.whole))>10);
+  assert.equal(areaOf(intersect(pavement,rectRegion([18,6,40,10]))),0);
+  const {landings}=planLandings(crossings,union(s.streets.curbed,pavement),[],[]);
+  assert.deepEqual(landings.map(p=>p.z),[-6,18]);
+  const field={base:()=>0,normal:()=>{}};
+  const draw=()=>buildMarkings({edges:s.edges},s.controls,{paths:[]},[0,-8,40,20],field,()=>'road',null,null,landings);
+  const paint=draw();
+  assert.ok(paint.position.every(Number.isFinite));
+  // A neighbouring tile may see the far kerb beyond a slip island.
+  crossings[0].right+=3;
+  assert.deepEqual(draw().position,paint.position);
+  const centers=[];
+  for (let i=0;i+11<paint.position.length;i+=12) {
+    const [x,,z,x1,,,x2,,z2]=paint.position.slice(i,i+12);
+    if (x1-x<1.7 || Math.abs((x+x2)/2-12-.25*(z+z2)/2)>.01) continue;
+    centers.push((z+z2)/2);
+  }
+  assert.equal(centers.length,11);
+  assert.ok(centers.every((z,i)=>!i || Math.abs(z-centers[i-1]-2)<.01));
+});
+
+test('a continuing median, plants, missing paint and explicit refuge or unmarked tags keep the divider',()=>{
+  for (const options of [{tip:0},{fill:'grass'},{blank:true},{tags:{'crossing:island':'yes'}},{tags:{'crossing:markings':'no'}}]) {
+    const {crossings,pavement}=plan(scene(options));
+    assert.equal(crossings.length,2,JSON.stringify(options));
+    assert.equal(pavement.length,0);
+  }
+});
+
+test('an open mouth needs no new pavement, a staggered crossing stays separate',()=>{
+  const s=scene({tip:22});
+  const {crossings,pavement}=plan({...s,imagery:null});
+  assert.equal(crossings.length,1);
+  assert.equal(pavement.length,0);
+  s.lines[1].x+=2;
+  assert.equal(plan(s).crossings.length,2);
+});
+
+test('a refuge point in the centre or an unaccounted strip of ground blocks a join',()=>{
+  const s=scene();
+  s.lines[0].arm.near=[{point:[14,8],tags:{'crossing:island':'yes'}}];
+  assert.equal(plan(s).crossings.length,2);
+  s.lines[0].arm.near=[];
+  s.streets.curbed=subtract(s.streets.curbed,rectRegion([0,5,40,6]));
+  assert.equal(plan(s).crossings.length,2);
+});

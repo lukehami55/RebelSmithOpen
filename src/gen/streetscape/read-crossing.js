@@ -1,6 +1,33 @@
 import {colourClass,lightness} from '../recreation/palette.js';
 import {median} from '../recreation/evidence.js';
 
+// A single survey across both carriageways can still run over a raised refuge.
+// Look for repeated bright bars in the gap itself, as well as on both sides.
+// Sample along traffic so that a slightly offset stripe still contributes.
+export function dividedBars(imagery,at,lo,hi) {
+  if (!imagery) return null;
+  const tone=(f,r)=>{
+    const c=imagery.color(...at(f,r));
+    return c?lightness(c):NaN;
+  };
+  const rows=[];
+  for (let r=lo;r<hi;r+=.2) {
+    const t=[-1.2,-.6,0,.6,1.2].map(f=>tone(f,r));
+    const mid=(t[2]+Math.max(t[0]+t[1],t[1]+t[3],t[3]+t[4]))/3;
+    const base=(tone(-3,r)+tone(3,r))/2;
+    rows.push({r,mid,base,t});
+  }
+  const bars=rows.filter(({mid,base},i)=>mid>base+13 && mid>rows[i-1]?.mid && mid>=rows[i+1]?.mid &&
+    mid>Math.min(rows[i-4]?.mid,rows[i+4]?.mid)+10);
+  const gaps=bars.slice(1).map((q,i)=>q.r-bars[i].r).filter(d=>d>=1 && d<=2.35);
+  if (gaps.length<4) return null;
+  const pitch=median(gaps);
+  // Width at half contrast. The samples measure the bar along traffic, in
+  // the same frame the paint uses, even when the crossing leans.
+  const width=median(bars.map(({t,base})=>.6*t.filter(v=>v>(base+Math.max(...t))/2).length));
+  return {pitch,width:Math.max(1.8,Math.min(2.75,width)),bars:bars.map(q=>q.r)};
+}
+
 // Sample only a mapped or planned crossing. Read the contrast of the paint against the same arm.
 export function readCrossing(imagery,p,half,tags={}) {
   const mapped=tags?.['crossing:markings']?.split(':')[0],rainbow=tags?.colour==='rainbow';
