@@ -124,6 +124,24 @@ function bankCandidate(row,part,side,road,x,z) {
   return {...row,quality,head:1};
 }
 
+// A planted bed across the entrance may contain a recess just two cars
+// wide. Its short run alone cannot establish a heading. Borrow the bank
+// opposite and require both cars, clear access and planting at both ends.
+export function insetPair(row,cols,road,x,z) {
+  if (row.angle || row.stalls.length!==2 || row.score<.065) return;
+  const centres=row.stalls.map(p=>(p.x-x)*p.ux+(p.z-z)*p.uz);
+  const band=(lo,hi)=>cols.filter(c=>c.t>=lo && c.t<=hi);
+  const mean=(cols,key)=>cols.reduce((s,c)=>s+c[key],0)/cols.length;
+  const [start,end]=centres;
+  if (![band(start-3,start-1.6),band(end+1.6,end+3)].every(b=>b.length>=3 && mean(b,'plant')>.32)) return;
+  for (const [i,p] of row.stalls.entries()) {
+    const mid=centres[i],body=band(mid-1.2,mid+1.2);
+    if (!p.support || body.length<7 || mean(body,'car')<.27 || mean(body,'plant')>.23 ||
+        mean(body,'aisle')>.13 || comesNear(road.points,p.x,p.z,(road.width || 7.3)/2+2.7)) return;
+  }
+  return {...row,inset:true,quality:row.score+mean(band(start,end),'car')*.2};
+}
+
 // Where a radial drive turns across the ends of the arcs, its mapped
 // centreline can cut the corner. Fit each straight bank independently,
 // starting with the tangent of the approaching rows.
@@ -147,7 +165,19 @@ function banksAt(x,z,theta,length,imagery,base,road) {
         }
       }
     }
-    if (best) rows.push(best);
+    if (!best) continue;
+    rows.push(best);
+    let pair;
+    const {ux,uz,fx:nx,fz:nz}=best.stalls[0];
+    for (let d=-13;d<=-6;d+=.5) {
+      const frame=t=>({x:x+ux*t+nx*d,z:z+uz*t+nz*d,ux,uz,nx,nz});
+      const cols=rowRead(frame,lo,hi,imagery,base);
+      for (const row of fitRows(cols,frame,{arc:true,min:2})) {
+        const q=insetPair(row,cols,road,x,z);
+        if (q && (!pair || q.quality>pair.quality)) pair=q;
+      }
+    }
+    if (pair) rows.push(pair);
   }
   return rows;
 }
