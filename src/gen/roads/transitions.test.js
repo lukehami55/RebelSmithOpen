@@ -125,6 +125,17 @@ test('a separator replaces only the median-side yellow, leaving the through guid
   assert.ok(colours.length>0 && colours.every(c=>c>.3));
 });
 
+test('yellow edge paint stops at the median noses without cutting the white guides',()=>{
+  const [e]=buildNetwork([road('divided',[[0,0],[200,0]],{lanes:2,hpms:{ft:2}},{oneway:1})]).edges;
+  e.a.medianAccess=[[-12,5],[19,5]];
+  e.b.medianAccess=[[182,5],[214,5]];
+  const yellow=[],white=[];
+  paintLines({...paint(),vertex(x,z,c){return (c[2]<.3?yellow:white).push(x)-1;}},e,0,e.length);
+  same(Math.min(...yellow),19);
+  same(Math.max(...yellow),182);
+  assert.ok(Math.min(...white)<10 && Math.max(...white)>190);
+});
+
 test('a single inferred gain at a slip keeps the divided approach clear of the refuge',()=>{
   const way=(id,a,b,lanes)=>road(id,[[a,0],[b,0]],{lanes,hpms:{ft:2,lanes:4}},{oneway:1});
   const build=slip=>buildNetwork([way('up',-300,-135,2),way('lead',-135,-110,2),way('queue',-110,0,3),way('down',0,280,2),
