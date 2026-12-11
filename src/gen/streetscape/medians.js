@@ -61,6 +61,49 @@ export function leftBay(e) {
 }
 const divided=e=>e.oneway && !e.link && !e.roundabout && !e.roundApproach && !e.freeway && !e.bridge && e.rank>=4 && e.cls!=='service';
 
+// A service connector shows the turn path through a divided road. Its
+// own width is a poor estimate of the opening. Require two opposing
+// carriageways, a turn bay and a visible return of the median at both ends.
+export function accessOpening(e,image) {
+  if (e.cls!=='service' || e.bridge || e.tunnel || e.length<11 || e.length>32 || !image?.color) return null;
+  const main=n=>n?.edges?.find(q=>!q.out && divided(q.edge))?.edge;
+  const a=main(e.a),b=main(e.b);
+  if (!a?.name || a.name!==b?.name || !leftBay(a) && !leftBay(b)) return null;
+  const axis=r=>{
+    const p=r.points.at(-1),q=r.points[0],x=p[0]-q[0],z=p[1]-q[1],d=Math.hypot(x,z)||1;
+    return [x/d,z/d];
+  };
+  const [dx,dz]=axis(a),[tx,tz]=axis(b);
+  if (tx*dx+tz*dz>-.96) return null;
+  const x=(e.a.x+e.b.x)/2,z=(e.a.z+e.b.z)/2;
+  const span=Math.abs((e.b.x-e.a.x)*dz-(e.b.z-e.a.z)*dx);
+  if (span<13 || span>26 || span<e.length*.8) return null;
+  const at=(s,t)=>[x+dx*s-dz*t,z+dz*s+dx*t],rgb=[];
+  const level=(s,t)=>{
+    const p=at(s,t),c=image.color(p[0],p[1],rgb);
+    return c?(c[0]+c[1]+c[2])/3:NaN;
+  };
+  const samples=[-6,-3,0,3,6].flatMap(s=>[-2,0,2].map(t=>level(s,t))).sort((a,b)=>a-b);
+  const base=samples[7];
+  if (!(base>50 && base<200 && samples[12]-samples[2]<32)) return null;
+  const end=side=>{
+    let hit=0;
+    for (let s=8;s<=29;s++) {
+      let bright=0;
+      for (let t=-3;t<=3;t++) if (level(s*side,t)>base+23) bright++;
+      hit=bright>=2?hit+1:0;
+      if (hit===4) return s-3;
+    }
+    return null;
+  };
+  const l=end(-1),r=end(1);
+  if (!l || !r || l+r<22) return null;
+  // A short rounded tip, flaring away from the path of turning cars.
+  const w=span*.38;
+  return {outer:[at(-l-3,-w),at(r+3,-w),at(r+.35,-1),at(r,0),at(r+.35,1),at(r+3,w),
+    at(-l-3,w),at(-l-.35,1),at(-l,0),at(-l-.35,-1)]};
+}
+
 /** One finish for a whole median, from the photograph over all of it (feature-evidence: the same read in every tile that holds it). */
 function finishOf(tile,id,rings,gap,bay=true) {
   const box=extent(rings.flat()),long=Math.max(box[2]-box[0],box[3]-box[1]),fine=long<=FINE_SPAN,step=fine?.75:1.5;
@@ -219,6 +262,10 @@ export function medianBodies(tile,network,pavement) {
     if (ends(runs[i]).some(a=>ends(runs[j]).some(b=>Math.hypot(a.mx-b.mx,a.mz-b.mz)<JOIN))) root[find(i)]=find(j);
   }
   const medians=new Map(),bays=[],refuges=[];
+  for (const e of network.edges) if (e.cls==='service' && overlaps(e.box,tile.padded,36)) {
+    const opening=accessOpening(e,tile.imagery);
+    if (opening) bays.push(opening);
+  }
   for (const e of ways) delete e.medianOwnsYellow;
   runs.forEach((r,i)=>{const k=find(i);if (!medians.has(k)) medians.set(k,[]);medians.get(k).push(r);});
   for (const list of medians.values()) {

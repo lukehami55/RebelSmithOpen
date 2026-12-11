@@ -19,7 +19,21 @@ import {flareAt,laneLine} from '../roads/flare.js';
 import {goreSections} from '../roads/gore-paint.js';
 import {cycleTracks} from './cycle-tracks.js';
 import {planWalks} from './walks.js';
-import {medianBodies} from './medians.js';
+import {accessOpening,medianBodies} from './medians.js';
+
+test('a drive through a median has two visible noses and a confirmed turn',()=>{
+  const arm=side=>({name:'Main',oneway:true,rank:6,points:[[-60*side,9*side],[0,9*side]]});
+  const a=arm(1),b=arm(-1),node=(edge,z)=>({x:0,z,edges:[{out:false,edge}]});
+  const e={cls:'service',length:18,a:node(a,9),b:node(b,-9)};
+  const photo={color:(x,z)=>Array(3).fill((x<=-20 || x>=16) && Math.abs(z)<2?170:100)};
+  assert.equal(accessOpening(e,photo),null);
+  b.turns={forward:[['left'],['through']]};
+  assert.equal(accessOpening(e,{color:()=>[100,100,100]}),null);
+  assert.equal(accessOpening(e,{color:(x,z)=>photo.color(Math.max(x,0),z)}),null);
+  const gap=accessOpening(e,photo);
+  assert.deepEqual(gap.outer[3],[16,0]);
+  assert.deepEqual(gap.outer[8],[-20,0]);
+});
 import {crossingOf,medianCuts} from './crossings.js';
 import {corridor,areaOf,rectRegion,intersect,subtract,polygonRegion,toPolygons} from '../ground/clip.js';
 import {planLandings} from './landings.js';
