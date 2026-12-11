@@ -6,7 +6,7 @@ import {planner} from '../streets2/block.js';
 import {planControls} from '../roads/control.js';
 import {fitToBuildings} from '../roads/indoors.js';
 import {buildLanes} from '../roads/lanes.js';
-import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
+import {Paint,buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
 import {footbridges} from '../roads/footbridges.js';
 import {medianBarriers} from '../roads/barriers.js';
@@ -50,7 +50,7 @@ const CODE=Object.fromEntries(SURFACES.map((name,i)=>[name,i]));
 
 // Footways a tile owns (by midpoint), for pedestrians: as planned (streetscape/walks.js), crossings as mapped.
 function ownedWalks(paths,[w,n,e,s],plan) {
-  const lines=[...(plan?.lines ?? []).filter(l=>l.path.cls!=='steps').map(l=>l.points),...paths.filter(p=>p.crosswalk && !p.bridge).map(p=>p.points)];
+  const lines=[...(plan?.lines ?? []).filter(l=>l.path.cls!=='steps' && !l.crossing).map(l=>l.points),...paths.filter(p=>p.crosswalk && !p.bridge).map(p=>p.points)];
   return lines.filter(points=>{
     const [x,z]=points[points.length>>1];
     return x>=w && x<e && z>=n && z<s;
@@ -162,7 +162,8 @@ export function* groundSteps(tile) {
   fill(regions.curbed,curbed,1);
   fill(regions.road,plain,1);
   fill(regions.hard,plain,1);
-  const ramps=rampsOf(controls,vectors.crossings ?? []);
+  // Use the actual pavement exit for both the lowered kerb and the tactile pad, including flared corners.
+  const ramps=tile.landings?tile.landings.filter(l=>l.line.edge.curbed).map(l=>({x:l.x,z:l.z,dx:-l.ux,dz:-l.uz})):rampsOf(controls,vectors.crossings ?? []);
   regions.openings=clip.union(regions.openings,...rampOpenings(ramps,area));
   fill(regions.openings,openings,1);
   const toCurbed=distanceTo(curbed,1),toPlain=distanceTo(plain,1),either=createGrid(area,1,Uint8Array);
@@ -245,6 +246,17 @@ export function* groundSteps(tile) {
     const packet=surfacePacket(meshRegion(within(g.region),bounds,4),'recSurface',field);
     if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4)));
   }
+  // Tactile tiles are coloured concrete on the walk. Keep them with the other
+  // surface finishes so that replacing a street's paint cannot erase a ramp.
+  const tactile=new Paint(bounds,field);
+  paintPads(tactile,ramps,vectors.paths,surfaceAt);
+  const panel=tactile.packet('recSurface');
+  if (panel) {
+    panel.uv=surfaceAttributes('concrete',panel.position.length/3).uv;
+    // The surface shader decodes square-root vertex colours.
+    panel.color=Uint8Array.from(tactile.color,v=>Math.round(Math.sqrt(v)*255));
+    flats.push(panel);
+  }
   if (flats.length) push(mergePackets(flats));
   if (water) meshes.push(...waterMeshes(tile,water,field));
   push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water));
@@ -254,7 +266,6 @@ export function* groundSteps(tile) {
   const k0=paint.index.length;
   paintKerbs(paint,network.edges,bounds,atKerb,WHITE);
   (paint.symbols ??=[]).push([k0,paint.index.length]);
-  paintPads(paint,ramps,vectors.paths,surfaceAt);
   paintAirfield(paint,tile);
   // A quiet street's no-passing lead-in at a level crossing; before the rails are marked.
   paintRailLeadIns(paint,rails,YELLOW);

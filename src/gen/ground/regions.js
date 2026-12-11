@@ -1,8 +1,8 @@
 // Partitions the window into non-overlapping ground regions. Order of ownership:
-// water, streets, lots, driveways, walks, courts, then open ground.
+// water, streets, through walks, lots, driveways, other walks, courts, then open ground.
 import {roadLook} from '../../core/roadlook.js';
 import {samples,slice,lengthOf,project} from '../../core/line.js';
-import {overlaps,insidePolygon} from '../../data/geography.js';
+import {overlaps,insidePolygon,extent} from '../../data/geography.js';
 import {heading,isMinor} from '../roads/network.js';
 import {busBays} from '../streetscape/bays.js';
 import {transitStrips} from '../streetscape/transit.js';
@@ -13,6 +13,7 @@ import {roundaboutIslands} from '../streetscape/roundabouts.js';
 import {planIslands,mappedRefuges,junctionPavement,raisedPart} from '../streetscape/islands.js';
 import {protectedLanes} from '../streetscape/lane-space.js';
 import {planWalks} from '../streetscape/walks.js';
+import {planLandings} from '../streetscape/landings.js';
 import {crossingLines,medianCuts} from '../streetscape/crossings.js';
 import {planControls} from '../roads/control.js';
 import {flaredMouth} from '../roads/flare.js';
@@ -86,7 +87,7 @@ export function junctionArms(here) {
   return arms.some(({edge})=>!isMinor(edge))?arms.filter(({edge})=>edge.service!=='parking_aisle'):arms;
 }
 
-function streetCorridors(edges,nodes,imagery,box,buildings=[]) {
+function streetCorridors(edges,nodes,imagery,box,buildings,through) {
   const curbed=[],open=[],lots=[],drives=[];
   for (const edge of edges) {
     if (!overlaps(edge.box,box,20) || edge.bridge) continue;
@@ -121,7 +122,12 @@ function streetCorridors(edges,nodes,imagery,box,buildings=[]) {
     const kerbed=streets.filter(q=>!q.edge.link),slips=kerbed.length>=2?streets.filter(q=>q.edge.link):[];
     const joined=intersect(union(fillet(union(...(slips.length?kerbed:streets).map(arm)),radius),...slips.map(arm)),circle(node.x,node.z,reach,36));
     const main=streets.reduce((best,s)=>s.edge.rank>best.edge.rank?s:best,streets[0]).edge;
-    (isMinor(main)?lots:main.curbed?curbed:open).push(joined);
+    // At a service entrance the fillet includes the aisle itself. Let the through
+    // walk own its strip of that apron. The main carriageway has its own uncut
+    // corridor above, including any width transition added below.
+    const target=isMinor(main)?lots:main.curbed?curbed:open;
+    const entrance=minor && target!==lots && streets.filter(q=>!isMinor(q.edge)).length<=2;
+    target.push(entrance && through.length?subtract(joined,through):joined);
   }
   for (const {edge,ring} of tapers(nodes)) if (!edge.bridge && overlaps(edge.box,box,20)) (edge.curbed?curbed:open).push(polygonRegion([{outer:ring}]));
   return {curbed:union(...curbed),open:union(...open),lots,drives};
@@ -144,7 +150,9 @@ export function buildRegions(tile,network,frontage=null,site={recreation:[],yard
 export function* regionSteps(tile,network,frontage,site) {
   const {padded,vectors,imagery}=tile,{edges,nodes}=network;
   const window=rectRegion(padded);
-  const streets=streetCorridors(edges,nodes,imagery,padded,vectors.nearBuildings ?? []);
+  const plan=planWalks(tile,network);
+  const through=union(...plan.lines.filter(l=>l.beside || l.crossing).map(l=>corridor(l.points,l.half,{cap:'round'})));
+  const streets=streetCorridors(edges,nodes,imagery,padded,vectors.nearBuildings ?? [],through);
   // The street engine's junction outlines (gen/streets2, when it plans the streets) close what lies between the arms' corners.
   const held=engineJunctions(tile,edges,padded);
   if (held.length) for (const curbed of [true,false]) {
@@ -166,8 +174,26 @@ export function* regionSteps(tile,network,frontage,site) {
   const median=tile.medianPlan=medianBodies(tile,network,union(pavementRings,...streets.lots));
   // Left-turn bays cut into a median are kerbed street (streetscape/medians.js bayStrips).
   if (median.bays?.length) streets.curbed=union(streets.curbed,subtract(median.bays,pavementRings));
+  // A continuous refuge survives the pavement fillets at both slip forks.
+  // Trim it once at the crossing, not once for each carriageway segment.
+  for (const node of network.nodes.values()) if (node.divider && overlaps(extent(node.divider),padded,8)) {
+    const strip=corridor(node.divider,.75,{cap:'round'}),joint=corridor(node.divider,1.2,{cap:'round'});
+    const mouth=corridor([[node.x,node.z],node.divider[0]],1.3,{cap:'round'});
+    const replace=union(joint,mouth);
+    median.bodies=median.bodies.flatMap(b=>!overlaps(b.box,extent(node.divider),16)?[b]:
+      clip.toPolygons(subtract(polygonRegion([b]),replace)).map(p=>{
+        const outer=clip.fromRing(p.outer);return {...b,outer,holes:p.holes.map(clip.fromRing),box:extent(outer)};
+      }));
+    for (const p of clip.toPolygons(strip)) {
+      const outer=clip.fromRing(p.outer);median.bodies.push({outer,holes:[],box:extent(outer),fill:'concrete'});
+    }
+    median.whole=union(subtract(median.whole,replace),strip);
+    streets.curbed=subtract(union(streets.curbed,replace),strip);
+    streets.open=subtract(streets.open,strip);
+  }
   // Crossings cut through it at grade; what that leaves too small to plant is poured.
-  const controls=tile.earlyControls=planControls(network,vectors,tile.origin,tile.imagery),cuts=median.cuts=medianCuts(crossingLines(controls,vectors.crossings ?? []),vectors.paths,median.whole);
+  const controls=tile.earlyControls=planControls(network,vectors,tile.origin,tile.imagery),crossings=crossingLines(controls,vectors.crossings ?? []);
+  const cuts=median.cuts=medianCuts(crossings,vectors.paths,median.whole);
   if (cuts.length) {
     median.whole=subtract(median.whole,cuts);
     median.bodies=median.bodies.flatMap(b=>clip.toPolygons(subtract(polygonRegion([b]),cuts)).map(p=>{const outer=clip.fromRing(p.outer),area=clip.areaOf([p.outer]);return {...b,outer,holes:p.holes.map(clip.fromRing),fill:area<4?'concrete':b.fill};}));
@@ -209,6 +235,11 @@ export function* regionSteps(tile,network,frontage,site) {
     streets.open=union(streets.open,subtract(polygonRegion([island]),...(parts.length?[polygonRegion(parts)]:[])));
     islands.splice(k,1,...parts);
   }
+  // Crosswalk landings (streetscape/landings.js): each end lands behind its kerb; facing landings join through their refuge (cut at grade)
+  // or corner, and the rest join the nearest walk.
+  const landed=planLandings(crossings,union(streets.curbed,streets.open),islands,plan.lines);
+  islands.splice(0,islands.length,...landed.islands);
+  tile.landings=landed.landings;
   tile.streetIslands=islands;
   for (const island of islands) {
     if (island.paint) {
@@ -226,6 +257,7 @@ export function* regionSteps(tile,network,frontage,site) {
   const parking=polygonRegion(vectors.parking.filter(p=>overlaps(p.box,padded)));
   // Roofs on posts shelter pavement: they are no walls.
   const covers=new Set([...(tile.buildingPlan?.covers ?? []).map(c=>c.id),...(tile.streetPlan?.claimed ?? [])]);
+  for (const pad of plan.pads) if (pad.coverId!=null) covers.add(pad.coverId);
   const footprints=polygonRegion(vectors.nearBuildings.filter(b=>b.minHeight<2 && !covers.has(b.id)).flatMap(b=>b.grounds ?? [b]));
   const all=union(streets.curbed,streets.open);
   // Aisles and lot streets share one pavement with the lots they serve, mapped or seen.
@@ -242,10 +274,20 @@ export function* regionSteps(tile,network,frontage,site) {
   yield;
   const seen=yield* pavementSteps(tile,blocked,fill([mapped],createGrid(padded,1,Uint8Array)),fill([all],createGrid(padded,1,Uint8Array)));
   yield;
-  const lots=dropSmall(subtract(clean(fillet(union(mapped,offset(seen,.3)),1.8)),all,water,track,median.whole),2);
+  // A walk beside a street runs on across a lot's frontage and a drive's mouth (AASHTO 4.17.1): the lot or drive stops at the walk and
+  // resumes behind it, and where an aisle or a drive crosses the walk the kerbs either side of it are lowered (openings, below).
+  const pads=polygonRegion(plan.pads.flatMap(p=>p.rings).map(outer=>({outer})));
+  const verge=polygonRegion(plan.verges.map(outer=>({outer}))),pavedVerge=polygonRegion(plan.pavedVerges.map(outer=>({outer})));
+  const front=union(through,pads,pavedVerge,...landed.walks);
+  const paved0=dropSmall(subtract(clean(fillet(union(mapped,offset(seen,.3)),1.8)),all,water,track,median.whole),2);
+  // Stop a lot at the back of the verge. Only an actual aisle can carry its pavement
+  // across the planting strip. A lot polygon touching the street is not a driveway.
+  const buffer=verge.length?subtract(offset(verge,.18),...streets.lots):[];
+  const lots=front.length?dropSmall(subtract(paved0,front,buffer),2):paved0;
   const own=garageDrives(tile,edges,union(all,lots));
-  const drives=dropSmall(subtract(intersect(union(...streets.drives,...own),window),
-    all,lots,water,offset(footprints,-.15)),2);
+  const drives0=dropSmall(subtract(intersect(union(...streets.drives,...own),window),
+    all,lots,water,offset(footprints,-.15)),2),drives=front.length?dropSmall(subtract(drives0,front),2):drives0;
+  const mouths=front.length?offset(intersect(front,union(...streets.lots,drives0)),.6):[];
   yield;
   const decks=edges.filter(e=>e.bridge && overlaps(e.box,padded));
   const walks=[],trails=[],ramps=[],boards=[];
@@ -263,7 +305,7 @@ export function* regionSteps(tile,network,frontage,site) {
     }
   }
   // Walks and paths as planned along their streets (streetscape/walks.js); one that crosses a street is ramped at both kerbs.
-  for (const {path,points,half,kind} of planWalks(tile,network).lines) {
+  for (const {path,points,half,kind} of plan.lines) {
     if (overlaps(path.box,padded,2)) for (const line of [points,points.toReversed()]) for (let i=1;i<line.length;i++) {
       const hit=kerbLine.enter(line[i-1],line[i]);
       if (hit) ramps.push(circle(hit.x,hit.z,Math.max(1.2,half+.4),12));
@@ -271,7 +313,7 @@ export function* regionSteps(tile,network,frontage,site) {
     if (/wood|boards|metal_grid|composite/.test(path.surface) && !path.sidewalk) {boards.push(...boardwalk(path));continue;}
     (kind==='walk'?walks:trails).push(corridor(points,half,{cap:'round'}));
   }
-  walks.push(...doorWalks(tile,edges),...frontWalks(tile),median.cuts,polygonRegion(planWalks(tile,network).pavedVerges.map(outer=>({outer}))),polygonRegion(frontageWalks(network.edges,padded)));
+  walks.push(...landed.walks,...doorWalks(tile,edges),...frontWalks(tile),median.cuts,pads,pavedVerge,polygonRegion(frontageWalks(network.edges,padded)));
   yield;
   // Courts and play surfaces give way to pavement only; patios and decks to everything.
   const inset=offset(footprints,-.05); // asked three times below; the same each time (s4)
@@ -288,7 +330,7 @@ export function* regionSteps(tile,network,frontage,site) {
   // A median stands behind a kerb, whatever the carriageways beside it are.
   const curbed=union(street,lots,median.whole.length?intersect(offset(median.whole,.8),road):[]),pavement=clean(union(street,lots,road),.03);
   // Ground no map outlines, seen to be paved or yarded: level with the pavement it meets, and no curb between.
-  const over=spans.length?union(...spans):[],verge=polygonRegion(planWalks(tile,network).verges.map(outer=>({outer}))),taken=[street,road,lots,drives,walk,trail,water,ballast,flat,inset,over,median.whole,verge];
+  const over=spans.length?union(...spans):[],taken=[street,road,lots,drives,walk,trail,water,ballast,flat,inset,over,median.whole,verge];
   yield;
   const seenHard=tile.imagery?readHardGround(tile,{taken,paved:[street,road,lots,drives],built:[footprints],lots:[lots]}):null,hard=seenHard?seenHard.all:[];
   tile.hard=seenHard;
@@ -298,7 +340,7 @@ export function* regionSteps(tile,network,frontage,site) {
   const thin=walk.length?intersect(subtract(ground,clip.open(ground,.06)),offset(walk,.1)):[];
   if (thin.length) {walked=union(walk,thin);ground=subtract(ground,thin);}
   return {window,street,road,lots,drives,walk:walked,trail,water,ballast,footprints,curbed,pavement:hard.length?clean(union(pavement,hard),.03):pavement,flats,flat,hard,hardGround:seenHard,
-    openings:union(offset(median.cuts,.3),...streets.drives.map(r=>intersect(r,window)),...tile.drivePlan.drives.map(d=>d.opening ?? d.region),...ramps),decks,
+    openings:union(offset(median.cuts,.3),mouths,...streets.drives.map(r=>intersect(r,window)),...tile.drivePlan.drives.map(d=>d.opening ?? d.region),...ramps),decks,
     ground};
 }
 // Stretches that meet do not lie over one another.

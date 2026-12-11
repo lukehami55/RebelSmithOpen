@@ -1,0 +1,117 @@
+// Where a crosswalk lands, as a piece (MUTCD 3C; PROWAG R304-R305; AASHTO 4.17.3): the crosswalk, its curb ramps and the walks meet.
+// At each end of a crossing, where its line leaves the pavement (past a corner's flare as the paint is), a landing as wide as the crosswalk
+// stands behind the kerb. Landings that face each other across one refuge or corner, with no pavement between, are joined: a passage
+// through the refuge, cut at grade, or the corner's own walk. A landing with no walk under it is joined to the nearest walk or path.
+import {project} from '../../core/line.js';
+import {extent} from '../../data/geography.js';
+import {Outline} from '../ground/drives/apron.js';
+import * as clip from '../ground/clip.js';
+
+const WIDTH=3.05,PAD=1.5,PAIR=26,REACH=14,BEYOND=9;
+
+/** The across-the-street frame of a crossing line (crossings.js crossingLines): P(r) on its middle, r metres to the right of the street. */
+const frameOf=c=>{const k=c.k ?? 0,nx=-c.dz+c.dx*k,nz=c.dx+c.dz*k;return [r=>[c.x+nx*r,c.z+nz*r],Math.hypot(nx,nz),nx,nz];};
+
+/**
+ * lines: crossing lines; pavement: the streets' region (islands already cut out); islands: the tile's street islands; walks: the walk
+ * plan's lines. -> {landings:[{x,z,ux,uz,line}], walks:[region], islands (with passages cut through), cuts:[region]}
+ */
+export function planLandings(lines,pavement,islands,walks) {
+  if (!lines.length || !pavement.length) return {landings:[],walks:[],islands,cuts:[]};
+  // Overlapping pavement pieces can leave hairline holes. A crack is not a receiving kerb.
+  const outline=new Outline(clip.dropSmall(pavement,.1)),landings=[];
+  for (const c of lines) {
+    if (c.edge?.bridge) continue;
+    const [P,nl,nx,nz]=frameOf(c);
+    for (const side of [-1,1]) {
+      const r0=side>0?c.right:-c.left;
+      // Coming back from beyond the kerb, the last place the line comes onto the pavement before its end: the crosswalk's end, past any
+      // flare (not the far side of a refuge or of another carriageway beyond it).
+      const exit=(from,to)=>{
+        let hit=null;
+        for (let n=0;n<6;n++) {
+          const h=outline.enter(from,to);
+          if (!h) break;
+          hit=h;
+          from=[h.x+(to[0]-h.x)*.02,h.z+(to[1]-h.z)*.02];
+        }
+        return hit;
+      };
+      const to=P(r0-side*.5/nl);
+      let hit=exit(P(r0+side*BEYOND/nl),to),ux=nx/nl*side,uz=nz/nl*side;
+      // At a flare the crossing axis can run down the next carriageway. Fan to a
+      // receiving walk within the corner instead. An internal joint between two
+      // continuous pavement sections has no kerb and needs no landing.
+      if (!hit) {
+        const [x,z]=P(r0);
+        let best=REACH;
+        for (const w of walks) {
+          if (w.crossing) continue;
+          const q=project(w.points,x,z);
+          if (!q || q.distance>=best || (q.x-x)*ux+(q.z-z)*uz<.5) continue;
+          const h=exit([q.x,q.z],to);
+          if (h) {best=q.distance;hit=h;}
+        }
+        if (!hit) continue;
+        const d=Math.hypot(hit.x-to[0],hit.z-to[1]);
+        if (d>.1) {ux=(hit.x-to[0])/d;uz=(hit.z-to[1])/d;}
+      }
+      const {x,z}=hit;
+      landings.push({x,z,ux,uz,line:c});
+    }
+  }
+  const pads=[],links=[];
+  for (const l of landings) pads.push(clip.corridor([[l.x-l.ux*.3,l.z-l.uz*.3],[l.x+l.ux*PAD,l.z+l.uz*PAD]],WIDTH/2));
+  // Pairs: landings of two crossings facing one another (a refuge between two crosswalks, a corner between two) with no pavement between.
+  for (let i=0;i<landings.length;i++) for (let j=i+1;j<landings.length;j++) {
+    const a=landings[i],b=landings[j];
+    if (a.line===b.line) continue;
+    const d=Math.hypot(b.x-a.x,b.z-a.z);
+    if (d>PAIR || d<.5) continue;
+    const dx=(b.x-a.x)/d,dz=(b.z-a.z)/d;
+    if (dx*a.ux+dz*a.uz<.1 || dx*b.ux+dz*b.uz>-.1) continue;
+    const A=[a.x+a.ux*.6,a.z+a.uz*.6],B=[b.x+b.ux*.6,b.z+b.uz*.6];
+    if (outline.enter(A,B) || outline.enter(B,A)) continue;
+    links.push(clip.corridor([A,B],WIDTH/2-.25,{cap:'round'}));
+  }
+  // Connect to the nearest reachable walk. A nearer line across a slip lane cannot receive this landing.
+  for (const l of landings) {
+    const E=[l.x+l.ux*PAD,l.z+l.uz*PAD];
+    let best=null;
+    for (const w of walks) {
+      if (w.crossing || w.points.length<2) continue;
+      const q=project(w.points,...E);
+      if (!q || q.distance>REACH || (q.x-l.x)*l.ux+(q.z-l.z)*l.uz<-1) continue;
+      if ((!best || q.distance<best.q.distance) && !outline.enter(E,[q.x,q.z])) best={q,w};
+    }
+    if (!best || best.q.distance<best.w.half) continue;
+    const Q=[best.q.x,best.q.z];
+    links.push(clip.corridor([E,Q],.9,{cap:'round'}));
+  }
+  const walk=links.length || pads.length?clip.union(...pads,...links):[];
+  // A single crossing can span an entire refuge. Its interior is part of the passage too,
+  // even when there are no separate approach arms ending on the island.
+  const passages=lines.filter(c=>!c.edge?.bridge).map(c=>{
+    const [P]=frameOf(c);
+    return clip.corridor([P(-c.left),P(c.right)],WIDTH/2-.25);
+  });
+  const route=clip.union(walk,...passages);
+  // A refuge the landings' passage runs through is cut at grade: what is left either side stays the island it was.
+  const out=[],cuts=[];
+  for (const island of islands) {
+    if (island.paint || island.form==='roundabout' || !route.length) {out.push(island);continue;}
+    const region=clip.polygonRegion([island]),cut=clip.intersect(region,route);
+    if (!cut.length || clip.areaOf(cut)<1) {out.push(island);continue;}
+    cuts.push(cut);
+    for (const p of clip.toPolygons(clip.subtract(region,cut))) {
+      // A small wedge between adjacent cut-throughs belongs to their shared floor.
+      if (clip.areaOf([p.outer])<1.5 || !clip.offset([p.outer],-.65).length) {
+        cuts.push([p.outer,...p.holes]);
+        continue;
+      }
+      const outer=clip.fromRing(p.outer),box=extent(outer);
+      out.push({...island,outer,box,x:(box[0]+box[2])/2,z:(box[1]+box[3])/2,holes:p.holes.map(clip.fromRing)});
+    }
+  }
+  return {landings,walks:walk.length?[walk,...cuts]:[],islands:out,cuts};
+}

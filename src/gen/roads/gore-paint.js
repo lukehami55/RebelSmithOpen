@@ -15,7 +15,9 @@ function outer(edge,side) {
 // Walk from the mapped branch to the physical nose. The pocket begins where the
 // travelled lane envelopes part and ends where the two paved shoulders separate.
 export function goreSections(node) {
-  if (!node.gore || !node.edges.some(q=>q.edge.freeway || q.edge.link)) return [];
+  // A slip with a raised refuge already has a physical nose. A second
+  // hatched gore here would overlap the shoulder and the pedestrian route.
+  if (!node.gore || node.channelised || !node.edges.some(q=>q.edge.freeway || q.edge.link)) return [];
   const starts=node.edges.filter(q=>q.out),exit=starts.length===2;
   const arms=(exit?starts:node.edges.filter(q=>!q.out)).map(q=>q.edge).sort((a,b)=>Number(a.link)-Number(b.link) || b.half-a.half);
   if (arms.length!==2) return [];

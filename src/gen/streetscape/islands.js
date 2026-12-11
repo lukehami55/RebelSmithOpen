@@ -5,6 +5,7 @@ import {areaOf,boundsOf,centroid,depthInside,insideShape,rectFrame,ringArea} fro
 import {colourClass,lightness} from '../recreation/palette.js';
 import {fromRing,polygonRegion,intersect,offset,dropSmall,toPolygons,subtract} from '../ground/clip.js';
 import {centreOf} from './roundabouts.js';
+import {slipRefuge} from './slip-refuge.js';
 import {roadLook} from '../../core/roadlook.js';
 
 function opposed(a,b,x,z) {
@@ -72,12 +73,17 @@ export function roundSlip(shape) {
 // The ground pass asks for the paved tips before it places the bodies.
 // Both passes see the same pre-median pavement rings.
 const plans=new WeakMap();
+const recovered=new WeakMap();
+export function recoveredSlips(tile,network) {
+  const held=recovered.get(tile);
+  return held?.network===network?held.slips:[];
+}
 export function planIslands(tile,network,pavement) {
   const held=plans.get(pavement);
   if (held?.tile===tile && held.network===network) return held.islands;
   return planPockets(tile,network,pavement,[]);
 }
-function planPockets(tile,network,pavement,aprons) {
+function planPockets(tile,network,pavement,aprons,slips) {
   const mapped=[...sitesOf(tile,'street'),...surveyedIslands(tile)].filter(s=>s.outer && /island|roundabout/.test([s.cls,s.raw?.highway,s.raw?.traffic_calming].join(' ')));
   const out=[];
   for (const path of pavement) {
@@ -96,6 +102,19 @@ function planPockets(tile,network,pavement,aprons) {
     const form=round?'roundabout':slip?'channelising':f.hu>12?'median':'splitter';
     const obs=round?centreOf(readIsland(tile,shape,true)):readIsland(tile,shape,Boolean(map));
     if (!obs) continue;
+    let pocket=shape;
+    if (slips && form==='channelising' && !map && obs.pale && near.some(e=>e.link && !e.freeway && e.lanes)) {
+      const {fit:body,clear}=slipRefuge(tile,network,shape,f.hv<4) ?? {};
+      if (body && standsOut(tile,body)) {
+        // Fill the old hole. The junction pass cuts the new refuge from
+        // the road, including the part previously covered by the fillet.
+        aprons.push(shape);
+        const [x,z]=centroid(body.outer);
+        slips.push({...body,...obs,box:boundsOf(body.outer),x,z,form,apron:.16,curb:.15,mound:0,curbForm:'barrier',pitch:2});
+        continue;
+      }
+      if (clear && areaOf(clear)<area-.01) pocket=clear;
+    }
     // Open ground between carriageways is turf already; only a different fill is worth laying.
     if (form==='median' && !map && (obs.fill==='semi' || obs.paint)) continue;
     // A warm (tan) read already differs from asphalt: only a grey concrete read must stand out to be kept.
@@ -104,7 +123,7 @@ function planPockets(tile,network,pavement,aprons) {
     // distinct contrast there. A uniformly light road remains uncurbed.
     const refuge=obs.pale && area>=50 && near.filter(e=>!e.link && e.rank>=5).length>=2;
     if (form==='channelising' && !map && obs.fill==='concrete' && !obs.tan && !standsOut(tile,shape,refuge?12:20)) continue;
-    const body=form==='channelising' && !map && obs.fill==='concrete'?roundSlip(shape):shape;
+    const body=form==='channelising' && !map && obs.fill==='concrete'?roundSlip(pocket):shape;
     if (body!==shape) {
       const tips=subtract(polygonRegion([shape]),polygonRegion([body]));
       for (const p of toPolygons(tips)) aprons.push({outer:fromRing(p.outer),holes:p.holes.map(fromRing)});
@@ -160,8 +179,9 @@ export function raisedPart(tile,island) {
 // Four separately mapped carriageways can leave a small hole in the middle of a junction.
 export function junctionPavement(tile,network,pavement) {
   if (!tile.imagery) return [];
-  const out=[];
-  const islands=planPockets(tile,network,pavement,out);
+  const out=[],slips=[];
+  const islands=planPockets(tile,network,pavement,out,slips);
+  recovered.set(tile,{network,slips});
   plans.set(pavement,{tile,network,islands});
   for (const path of pavement) {
     const outer=fromRing(path),area=-ringArea(outer);

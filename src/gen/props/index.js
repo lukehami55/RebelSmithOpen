@@ -8,7 +8,7 @@ import {fixedOf} from '../../core/fixed.js';
 import {insideRing} from '../../world/clearance.js';
 import {overlaps} from '../../data/geography.js';
 import {isMinor} from '../roads/network.js';
-import {laneOffsets} from '../roads/lanes.js';
+import {signalSite} from './signals.js';
 import {Sink} from '../buildings/mesh.js';
 import {overheadShare,tallOf} from './overhead.js';
 import {contactLines,stationsOf as gridStations} from './contact.js';
@@ -30,49 +30,18 @@ export function generateProps(tile) {
   const legs=new Map(),cabinets=new Set();
   for (const plan of controls.values()) {
     if (!legs.has(plan.cluster)) legs.set(plan.cluster,[]);
-    for (const arm of plan.arms) if (!arm.inner) legs.get(plan.cluster).push({arm,node:plan.node});
-  }
-  function farSide(plan,arm,p,ex,ez) {
-    // The leg straight ahead: where it leaves the junction, past its crosswalk.
-    let best=null;
-    for (const q of legs.get(plan.cluster) ?? []) {
-      if (q.arm===arm || q.arm.edge===arm.edge || !q.arm.leaves) continue;
-      const d=q.arm.dir[0]*ex+q.arm.dir[1]*ez;
-      if (d>.75 && (!best || d>best.d)) best={...q,d};
-    }
-    if (best) {
-      const {arm:o}=best,pts=o.out?o.edge.points:o.edge.points.toReversed(),q=pointAt(pts,Math.min(o.edge.length,o.crosswalk && o.line?o.line.s+2.4:o.trim+1.5));
-      return {x:q.x,z:q.z,half:o.edge.half};
-    }
-    // None (a tee): across the junction, as far beyond its middle as the approach stops before it; the middle of the nodes near this one.
-    const near=(legs.get(plan.cluster) ?? []).map(q=>q.node).filter((n,i,a)=>a.indexOf(n)===i && Math.hypot(n.x-plan.node.x,n.z-plan.node.z)<25);
-    const cx=near.reduce((v,n)=>v+n.x,0)/near.length,cz=near.reduce((v,n)=>v+n.z,0)/near.length;
-    const depth=Math.max(6,2*((cx-p.x)*ex+(cz-p.z)*ez)-1);
-    return {x:p.x+ex*depth,z:p.z+ez*depth,half:arm.edge.half};
+    for (const arm of plan.arms) legs.get(plan.cluster).push({arm,node:plan.node});
   }
   const mastFits=(x,z)=>put.fits('signal.mast',x,z,0,islandGround(tile.streetIslands,x,z));
   function signal(plan,arm,at) {
     const {edge}=arm;
     if (edge.link) return;
     const p=at(arm.bar ?? arm.trim+1.3),ex=-p.dx,ez=-p.dz,rx=p.dz,rz=-p.dx;
-    const {forward,backward}=laneOffsets(edge),lanes=edge.oneway?forward:arm.out?backward:forward;
-    if (!lanes.length) return;
-    const far=farSide(plan,arm,p,ex,ez),along=(far.x-p.x)*ex+(far.z-p.z)*ez,lat=(far.x-p.x)*rx+(far.z-p.z)*rz;
-    // On the approach's own line, at the far side; lateral offsets from the approach's centreline (right positive).
-    const base=[p.x+ex*along,p.z+ez*along],yaw=Math.atan2(p.dx,p.dz),inner=Math.min(...lanes),offset=hashString(plan.cluster)%1000/1000*42.4;
-    let corner=null,left=null;
-    for (let out=lat+far.half+.7;out<lat+far.half+9 && !corner;out+=.4) for (const back of [0,1.5,3,-1.5]) {
-      const x=base[0]+rx*out-ex*back,z=base[1]+rz*out-ez*back;
-      if (mastFits(x,z)) {corner=[x,z,out];break;}
-    }
-    if (!corner) for (let out=lat-far.half-.7;out>lat-far.half-9 && !left;out-=.4) for (const back of [0,1.5,3]) {
-      const x=base[0]+rx*out-ex*back,z=base[1]+rz*out-ez*back;
-      if (mastFits(x,z)) {left=[x,z,out];break;}
-    }
-    const pole=corner ?? left;
-    if (!pole) return;
-    // From the right a mast arm reaches over the lanes (24 m at most); from the left a pole stands with its head on it.
-    const reach=corner?Math.min(24,corner[2]-inner+.4):.6,mine=place('signal.mast',pole.slice(0,2),yaw,{variant:reach,extra:arm.phase},.16,6);
+    const site=signalSite(plan,arm,legs.get(plan.cluster),p,mastFits);
+    if (!site) return;
+    const {pole,distances,reach}=site,corner=distances.length?pole:null;
+    const yaw=Math.atan2(p.dx,p.dz),offset=hashString(plan.cluster)%1000/1000*42.4;
+    const mine=place('signal.mast',pole,yaw,{variant:reach,extra:arm.phase},.16,6);
     if (mine && corner) say.mast(plan,arm,corner,yaw);
     if (!cabinets.has(plan.cluster) && corner) {
       const spot=put.settle('utility.cabinet',corner[0]+rx*1.6+ex*1.2,corner[1]+rz*1.6+ez*1.2,rx,rz,{yaw,max:4});
@@ -80,10 +49,7 @@ export function generateProps(tile) {
     }
     if (!mine) return;
     const g=tile.height(pole[0],pole[1]);
-    if (corner) for (const lane of lanes.slice(0,5)) {
-      const d=corner[2]-lane;
-      if (d<=reach) rows.add('signal.head',corner[0]-rx*d,g+5.35,corner[1]-rz*d,yaw,{variant:arm.phase,extra:offset});
-    }
+    for (const d of distances) rows.add('signal.head',pole[0]-rx*d,g+5.35,pole[1]-rz*d,yaw,{variant:arm.phase,extra:offset});
     // A head on the pole, facing the approach at eye height.
     const side=corner?-.32:.32;
     rows.add('signal.head',pole[0]+rx*side,g+3.3,pole[1]+rz*side,yaw,{variant:arm.phase,extra:offset});
@@ -219,6 +185,16 @@ export function generateProps(tile) {
     // A seat faces the open, never a wall at arm's length.
     const walled=a=>[1,2,2.8].some(d=>tile.surfaceAt(x+Math.sin(a)*d,z+Math.cos(a)*d)==='building');
     if (kind==='bench' && walled(yaw)) {const other=[Math.PI,Math.PI/2,-Math.PI/2].map(d=>yaw+d).find(a=>!walled(a));if (other!==undefined) yaw=other;}
+    // A stop's shelter and sign stand on its pads (streetscape/walks.js busPads): the shelter on the shelter pad facing the street, the
+    // sign at the head of the boarding area.
+    const pad=kind==='shelter' || kind==='sign.bus'?(tile.walkPlan?.pads ?? []).find(p=>p.stops.some(s=>s.x===x && s.z===z) && (kind!=='shelter' || p.shelter)):null;
+    if (pad) {
+      const at=kind==='shelter'?pad.shelter:pad.sign;
+      // A mapped roof already supplies the shelter. The stop point still owns the sign.
+      if (kind==='shelter' && pad.coverId==null) place(kind,[at.x,at.z],at.yaw,{},0,1.2);
+      place('sign.bus',[pad.sign.x,pad.sign.z],yaw,{},.1,1.2);
+      continue;
+    }
     // Where the map puts it, or the nearest room for it.
     let spot=null;
     for (const [dx,dz] of [[0,0],...Array.from({length:8},(_,k)=>[Math.cos(k*.785),Math.sin(k*.785)])]) for (const d of dx || dz?[.6,1.2,1.9]:[0]) if (!spot && put.fits(kind,x+dx*d,z+dz*d,yaw)) spot=[x+dx*d,z+dz*d];
