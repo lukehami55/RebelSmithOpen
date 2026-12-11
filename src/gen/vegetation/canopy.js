@@ -236,12 +236,13 @@ export function splitCrowns(layers,mask,{minRadius=1,typical=4,bright=0}={}) {
     take(i?k-1:-1);take(i<width-1?k+1:-1);take(j?k-width:-1);take(j<height-1?k+width:-1);
   }
   absorbSlivers(label,seeds.length,width,height,1.5/step);
-  const acc=seeds.map(()=>({n:0,x:0,z:0,veg:0,nir:0,luma:0,r:0,g:0,b:0,w:0,open:0,rim:0,edge:false}));
+  const acc=seeds.map(()=>({n:0,x:0,z:0,xx:0,xz:0,zz:0,veg:0,nir:0,luma:0,r:0,g:0,b:0,w:0,open:0,rim:0,edge:false}));
   for (let k=0;k<size;k++) {
     const s=label[k];
     if (s<0) continue;
     const a=acc[s],i=k%width,j=(k-i)/width,w=.25+Math.max(0,luma[k])/60;
     a.n++;a.x+=i;a.z+=j;a.veg+=veg[k];a.nir+=nir[k];a.luma+=luma[k];
+    a.xx+=i*i;a.xz+=i*j;a.zz+=j*j;
     a.r+=rgb[k*3]*w;a.g+=rgb[k*3+1]*w;a.b+=rgb[k*3+2]*w;a.w+=w;
     if (!i || !j || i===width-1 || j===height-1) {a.edge=true;continue;}
     if (label[k-1]!==s) {a.rim++;if (!mask[k-1]) a.open++;}
@@ -256,7 +257,12 @@ export function splitCrowns(layers,mask,{minRadius=1,typical=4,bright=0}={}) {
     if (radius<minRadius) continue;
     // Building shade beside a lawn: dark in infrared, with no lit crown anywhere.
     if (bright && a.nir/a.n<bright*.56 && a.luma/a.n<62 && radius<3) continue;
-    crowns.push({x:grid.w+(a.x/a.n+.5)*step,z:grid.n+(a.z/a.n+.5)*step,radius,area,vigor:a.veg/a.n,nir:a.nir/a.n,luma:a.luma/a.n,
+    // Principal axes of the footprint. Integer products before division keep the same answer in either tile's grid.
+    // Scale one axis up and the other down, preserving area. A long fragment may be several trees.
+    const xx=a.n*a.xx-a.x*a.x,zz=a.n*a.zz-a.z*a.z,xz=a.n*a.xz-a.x*a.z;
+    const skew=Math.hypot(xx-zz,2*xz)/(xx+zz || 1);
+    const aspect=1+clamp((skew-.06)*.48,0,.23),yaw=-.5*Math.atan2(2*xz,xx-zz);
+    crowns.push({x:grid.w+(a.x/a.n+.5)*step,z:grid.n+(a.z/a.n+.5)*step,radius,area,aspect,yaw,vigor:a.veg/a.n,nir:a.nir/a.n,luma:a.luma/a.n,
       rgb:[a.r/a.w,a.g/a.w,a.b/a.w],solitary:a.rim?a.open/a.rim:1,edge:a.edge});
   }
   return {crowns,label,depth:inside};

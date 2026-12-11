@@ -78,7 +78,8 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
     if (Number.isNaN(v) && fields.data[i]<2) {data[i]=base;condition[i]=lush[i]*255;continue;}
     // Watered turf is leafier in infrared and greener than the ground round it; straw is neither. Only so much either way.
     const apart=Math.max(-.24,Math.min(region.arid?.5:.2,(fresh[i]-usual[i])*(region.arid?4.5:2.4)+(v-.8)*.22));
-    condition[i]=Math.round(Math.max(region.arid?.02:.16,Math.min(.96,lush[i]+apart))*255);
+    const wet=turfCondition(lush[i]+apart,fresh[i],warm[i],v*span[i]+paved[i],region.arid);
+    condition[i]=Math.round(wet*255);
     if (beach.data[i]) {data[i]=CLASS.sand;continue;}
     if (marsh.data[i] && v>.2) {data[i]=CLASS.marsh;continue;}
     if (fields.data[i]>1) {const f=finishes[fields.data[i]];data[i]=f.cls;condition[i]=f.depth;lie[i]=f.lie;continue;}
@@ -134,6 +135,15 @@ function latticeRow(nodes,t,qc,out,r,cols,w,n,w0,n0,step,Q) {
 }
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
 
+// In a dry spell even straw can be the greenest open ground in the neighbourhood.
+// Only lower the turf condition when warmth, lack of green and weak infrared agree.
+function turfCondition(wet,green,warm,ndvi,arid) {
+  wet=Math.max(arid?.02:.16,Math.min(.96,wet));
+  if (arid || green>=.03 || warm<=.06 || ndvi>=.18) return wet;
+  const straw=ramp(warm,.06,.22)*ramp(-green,-.03,.055)*ramp(-ndvi,-.18,.015);
+  return wet-Math.max(0,wet-.2)*straw;
+}
+
 // Pixels beside walls and paving mix both, and a picture is never quite in register: bare readings there are not
 // believed unless the ground all round is bare as well.
 function margins(grid,arid) {
@@ -164,8 +174,13 @@ function patches({data,cols,rows,step},homes) {
 function settle({data,cols,rows,step},condition,lush) {
   const R=Math.max(1,Math.round(3/step)),n=cols*rows,sum=new Float32Array(n),w=new Float32Array(n);
   for (let i=0;i<n;i++) if (data[i]>0 && data[i]<SHADE) {sum[i]=condition[i]-lush[i]*255;w[i]=1;}
-  const a=box(box(sum,cols,rows,R),cols,rows,R),b=box(box(w,cols,rows,R),cols,rows,R);
-  for (let i=0;i<n;i++) condition[i]=Math.round(Math.max(0,Math.min(255,lush[i]*255+a[i]/Math.max(.22,b[i]))));
+  const local=box(sum,cols,rows,R),weight=box(w,cols,rows,R),a=box(local,cols,rows,R),b=box(weight,cols,rows,R);
+  for (let i=0;i<n;i++) {
+    // Keep the condition of a narrow verge or yard where we can see it. Under a crown fade to the wider estimate.
+    const blend=step<=1.01?Math.min(.65,weight[i]*2):0;
+    const delta=blend*local[i]/Math.max(.12,weight[i])+(1-blend)*a[i]/Math.max(.22,b[i]);
+    condition[i]=Math.round(Math.max(0,Math.min(255,lush[i]*255+delta)));
+  }
 }
 function box(src,cols,rows,r) {
   const tmp=new Float32Array(src.length),out=new Float32Array(src.length),n=2*r+1;

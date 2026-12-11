@@ -17,6 +17,8 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
   const foot={depth:0,nx:0,nz:0,px:0,pz:0};
   /** Can a car be put here without anyone seeing it come, and without it standing in something? */
   function canStand(lane,s,free,L=5) {
+    if (index.byId.get(lane.id)!==lane) return false; // a tile left since the pool was made
+    if (lane.stopAt>0 && s>=lane.stopAt) return false;
     index.at(lane,s,p);
     const c=camera.position,d=Math.hypot(p.x-c.x,p.z-c.z);
     if (d>SIM || d<(free?14:40)) return false;

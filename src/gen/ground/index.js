@@ -34,6 +34,7 @@ import {signedDistance} from './distance.js';
 import {readCover,weightMaps} from './cover.js';
 import {evidenceSteps} from '../vegetation/read.js';
 import {chooseDrives,chooseLots} from './finish.js';
+import {looseLots} from './lots/finish.js';
 import {paintAirfield} from '../rural/paint-air.js';
 import {pavementAge} from './age.js';
 import {packCover} from '../horizon.js';
@@ -115,6 +116,11 @@ export function* groundSteps(tile) {
   for (const region of [regions.street,regions.road,regions.water,regions.footprints]) fill(region,block,1);
   const lotMask=createGrid(padded,1,Uint8Array);
   fill(regions.lots,lotMask,1);
+  const loose=looseLots(tile);
+  for (const area of [loose.gravel,loose.dirt]) {
+    fill(area,block,1);
+    fill(area,lotMask,0);
+  }
   const footprintMask=createGrid(padded,1,Uint8Array);
   fill(regions.footprints,footprintMask,1);
   const hardMask=createGrid(padded,1,Uint8Array);
@@ -147,6 +153,9 @@ export function* groundSteps(tile) {
   fill(regions.walk,codes,CODE.sidewalk);
   fill(drives,codes,CODE.driveway);
   fill(regions.lots,codes,CODE.parking);
+  const lotFinish=chooseLots(regions.lots,tile,loose);
+  fill(lotFinish.gravel,codes,CODE.gravel);
+  fill(lotFinish.dirt,codes,CODE.dirt);
   fill(regions.road,codes,CODE.road);
   fill(regions.street,codes,CODE.road);
   const curbed=createGrid(area,1,Uint8Array),plain=createGrid(area,1,Uint8Array),openings=createGrid(area,1,Uint8Array);
@@ -205,8 +214,8 @@ export function* groundSteps(tile) {
   const within=region=>clip.intersect(region,clip.rectRegion(bounds));
   // [region, material, cell, on roadway level]
   const gutter=clip.subtract(regions.street,clip.offset(regions.pavement,-.48));
-  const lotFinish=chooseLots(regions.lots,tile);
   const layers=[
+    [lotFinish.gravel,'gravelYard',4,true],[lotFinish.dirt,'dirtYard',4,true],
     [clip.subtract(regions.street,gutter),'street',2,true],[gutter,'gutter',2,true],[regions.road,'street',2,true],
     [lotFinish.asphalt,'lot',4,true],[lotFinish.concrete,'driveConcrete',4,true],[regions.drives.asphalt,'driveAsphalt',2,false],[regions.drives.concrete,'driveConcrete',2,false],[regions.walk,'sidewalk',2,false],[regions.trail,'trail',2,false],
     ...(hard?[[hard.asphalt,'lot',4,true],[hard.concrete,'apron',4,true],[hard.gravel,'gravelYard',4,true],[hard.dirt,'dirtYard',4,true]]:[]),

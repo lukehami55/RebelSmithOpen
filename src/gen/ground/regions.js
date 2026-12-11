@@ -79,6 +79,13 @@ function wallGap(buildings,x,z,reach) {
   return best;
 }
 
+// Access across the curb belongs to the lot. Rounding an aisle into a through road
+// creates a second, wider junction on top of the street planner's lane transition.
+export function junctionArms(here) {
+  const arms=here.filter(({edge})=>edge.service!=='driveway' && edge.cls!=='unknown');
+  return arms.some(({edge})=>!isMinor(edge))?arms.filter(({edge})=>edge.service!=='parking_aisle'):arms;
+}
+
 function streetCorridors(edges,nodes,imagery,box,buildings=[]) {
   const curbed=[],open=[],lots=[],drives=[];
   for (const edge of edges) {
@@ -103,7 +110,7 @@ function streetCorridors(edges,nodes,imagery,box,buildings=[]) {
       continue;
     }
     if (here.length<2 || node.gore) continue;
-    const streets=here.filter(({edge})=>edge.service!=='driveway' && edge.cls!=='unknown');
+    const streets=junctionArms(here);
     if (streets.length<3 && !(streets.length===2 && sharpTurn(streets))) continue;
     const ranks=streets.map(({edge})=>edge.rank).sort((a,b)=>b-a);
     const minor=streets.some(({edge})=>isMinor(edge));

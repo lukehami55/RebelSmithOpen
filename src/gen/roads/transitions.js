@@ -49,9 +49,13 @@ export function completeApproaches(edges) {
     if (!fits) continue;
     const s=e.length-storage,head=slice(e.points,0,s),tail=slice(e.points,s,e.length);
     const node={key:e.id+'~bay',x:tail[0][0],z:tail[0][1],edges:[],bayJoint:true};
-    const laneSpec=e.laneSpec.map(l=>({...l,from:l.from+w/2,to:l.to+w/2}));
+    const first=e.laneSpec.indexOf(lane);
+    const laneSpec=e.laneSpec.map((l,i)=>{
+      const offset=i<first?-w/2:w/2;
+      return {...l,from:l.from+offset,to:l.to+offset};
+    });
     laneSpec.half=e.half+w/2;
-    laneSpec.unshift({kind:'lane',dir:1,from:-laneSpec.half,to:-laneSpec.half+w});
+    laneSpec.splice(first,0,{kind:'lane',dir:1,from:lane.from-w/2,to:lane.from+w/2});
     const pocket={...e,id:node.key+'>'+e.b.key,a:node,half:laneSpec.half,laneSpec,lanes:[n+1,0],
       turns:{forward:[['left'],...Array.from({length:n},()=>[])],inferred:true},length:storage,
       phase:{...e.phase,at:e.phase.at+e.phase.dir*s*e.phase.scale}};

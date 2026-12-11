@@ -4,6 +4,7 @@
 import {extent,insidePolygon,overlaps} from '../../data/geography.js';
 import {cellAt,createGrid,distanceTo,fillPolygon} from './raster.js';
 import {readEvidence,toneOf} from './evidence.js';
+import {boxSum} from './hard-read.js';
 import {metres} from './pixels.js';
 import {contour,regionOfMask} from './contour.js';
 import {combAt,contrastRaster,readRows} from './lots/texture.js';
@@ -18,6 +19,14 @@ import {carReach} from './lots/reach.js';
 import * as clip from './clip.js';
 
 const REACH=46,ZONE=7;
+
+// Low infrared alone also admits bare earth. Require a neighbourhood of bright,
+// warm mineral ground so individual vehicles and coloured lines cannot cut holes.
+export function excludeSoil(paved,soil,seeds,cols,rows) {
+  if (!soil.includes(1)) return;
+  const votes=boxSum(soil,cols,rows,4);
+  for (let i=0;i<paved.length;i++) if (!seeds[i] && votes[i]>=36) paved[i]=0;
+}
 
 /**
  * blocked: Uint8 grid (1 m) of streets, buildings and water; seeds: Uint8 grid of service pavement.
@@ -34,18 +43,22 @@ export function* pavementSteps(tile,blocked,seeds,streets=null) {
   const sure=clip.union(...service.lanes.map(l=>clip.corridor(l.points,l.half+.2,{cap:'round'})),clip.polygonRegion(service.forecourts));
   if (!evidence) return sure;
   const {imagery}=tile,{cols,rows,step,bounds:[w,n]}=blocked,size=cols*rows;
-  const paved=new Uint8Array(size),raw=new Uint8Array(size);
+  const paved=new Uint8Array(size),raw=new Uint8Array(size),soil=new Uint8Array(size);
   const px=metres(imagery,blocked.bounds),bars=blocked.data;
   for (let r=0,i=0;r<rows;r++) for (let k=0;k<cols;k++,i++) {
     const index=px.v[i];
     if (!px.known[i] || index!==index) continue;
     const s=evidence.stats(w+(k+.5)*step,n+(r+.5)*step),v=(index-s.paved)/(s.green-s.paved);
     if (v>=.17) continue;
-    const {chroma,warm}=toneOf(px.r[i],px.g[i],px.b[i],s.cast);
+    const {chroma,warm,l}=toneOf(px.r[i],px.g[i],px.b[i],s.cast);
+    if (!bars[i] && warm>.05 && l>105 && px.r[i]-px.g[i]>7 && px.r[i]-px.b[i]>25) soil[i]=1;
     // Painted stalls and cars are bright or coloured; let them through when infrared is low.
     if (chroma<.2 && warm<.17 || v<.06 && warm<.12) {raw[i]=1;if (!bars[i]) paved[i]=1;}
   }
   const grid={...blocked,data:paved},grow=(source,value)=>distanceTo({...grid,data:source},value).data,where=test=>{const out=new Uint8Array(size);for (let i=0;i<size;i++) if (test(i)) out[i]=1;return out;};
+  // The flood and pad finder respect soil. Independent rows can still reclaim
+  // their ground through raw and ownGround, as can an explicit mapped lot.
+  excludeSoil(paved,soil,seeds.data,cols,rows);
   // Close car-sized holes, then remove thin strips.
   let d=grow(paved,1);
   const closed=new Uint8Array(size),core=new Uint8Array(size),wide=new Uint8Array(size);

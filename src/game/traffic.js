@@ -2,6 +2,7 @@
 // fleet renderer draws. Parked cars that get hit join in as loose vehicles.
 import * as THREE from 'three';
 import {createLaneIndex} from './traffic/lanes.js';
+import {aheadAt,axleAt} from './traffic/path.js';
 import {drive,indexCars,lateral,lateralAt,chooseNext,leaderOf} from './traffic/driver.js';
 import {randomPaint,SPECS} from './vehicles/fleet.js';
 import {pickType} from './traffic/demand.js';
@@ -42,6 +43,9 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       x:0,y:0,z:0,yaw:0,pitch:0,roll:0,vx:0,vz:0,wy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,stuck:0,rest:0,fire:burner.state(),offX:0,offZ:0,offYaw:0,tilt:0,blocked:0,hornT:0,smoke:0,lag:0,trip:0};
     car.v=Math.min(index.limitAt(lane,s),lane.speed*car.style)*(lane.control==='signal'?.6:.9);
     car.next=chooseNext(car,R);
+    // Leave braking distance when seeded just before a stop or a tight turn.
+    if (lane.stopAt>0 && lane.control==='stop') car.v=Math.min(car.v,Math.sqrt(4*Math.max(0,lane.stopAt-s)));
+    if (car.next) car.v=Math.min(car.v,Math.sqrt(index.limitAt(car.next,0)**2+4*Math.max(0,lane.length-s)));
     // Never faster than it could stop behind whoever is ahead.
     const lead=leaderOf(car);
     if (lead.gap<200) car.v=Math.min(car.v,lead.v+Math.sqrt(2*2*Math.max(0,lead.gap-3)));
@@ -105,12 +109,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   /** The point `dist` behind the front bumper along the way the car came: back over as many lanes and links as it takes (a link
    *  where one piece of a street carries on another has no length), so an axle crosses a joint where the front did, not after it. */
   function pointBack(car,dist,out) {
-    let s=car.s-dist,lane=car.lane;
-    const back=car.back?.[0]===car.prev && car.prev?car.back:car.prev?[car.prev]:[];
-    for (let k=0;s<0 && k<back.length;k++) {lane=back[k];s+=lane.length;}
-    // Past every lane it knows of (a car just placed), or on a link of no length: along its own lane, at its start.
-    index.smoothAt(lane.length>1e-6?lane:car.lane,lane.length>1e-6?Math.max(0,s):0,out);
-    return out;
+    return axleAt(car,dist,index,out);
   }
   /** Pose from the path: front and rear axle both ride the lane. */
   function place(car,dt,snap=false) {
@@ -255,7 +254,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     const n=index.nearest(car.x,car.z,6,l=>!l.isLink);
     if (!n || Math.abs(wrap(Math.atan2(n.dx,n.dz)-car.yaw))>.8 || n.lane.length-n.s<8) return;
     const x=car.x,z=car.z,yaw=car.yaw;
-    car.lane=n.lane;car.prev=null;car.back=null;car.coasted=0;car.next=chooseNext(car,R);car.s=Math.min(n.lane.length-.5,n.s+car.len/2);car.v=0;car.latT=0;car.offX=car.offZ=car.offYaw=0;
+    car.lane=n.lane;car.prev=null;car.back=null;car.lag=0;car.next=chooseNext(car,R);car.s=Math.min(n.lane.length-.5,n.s+car.len/2);car.v=0;car.latT=0;car.offX=car.offZ=car.offYaw=0;
     if (!clearAt(car.lane,car.s,2)) return;
     car.mode='drive';loose.delete(car);
     place(car,0,true);
@@ -373,11 +372,9 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   const PASS=24;
   /** Is the strip beside the lane free for passing? side in metres, right positive. */
   function roomBeside(car,side,reach) {
-    let lane=car.lane,next=car.next,q=Math.max(0,car.s-car.len);
-    for (let d=-car.len;d<reach;d+=2.4,q+=2.4) {
-      while (lane && q>lane.length) {q-=lane.length;lane=next;next=lane?.nextLanes?.[0];}
+    for (let d=-car.len;d<reach;d+=2.4) {
+      const lane=aheadAt(car,Math.max(-car.s,d),index,p);
       if (!lane || lane.isLink && d>6) return false;
-      index.at(lane,q,p);
       const x=p.x-p.dz*side,z=p.z+p.dx*side,g=world.groundAt(x,z,p.y+.8);
       if (!g || Math.abs(g.y-p.y)>.6 || !/^(road|parking|driveway)$/.test(g.surface ?? '')) return false;
       for (const o of obstacles) if (o!==car && Math.hypot(o.x-x,o.z-z)<(o.r ?? o.width/2+.3)+car.width/2) return false;
@@ -425,11 +422,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       const dx=o.x-car.x,dz=o.z-car.z;
       if (dx*dx+dz*dz>(reach+9)**2) continue;
       // Walk the path ahead of the bumper.
-      let lane=car.lane,next=car.next,q=car.s;
-      for (let d=0;d<reach;d+=2.2,q+=2.2) {
-        while (lane && q>lane.length) {q-=lane.length;lane=next;next=lane?.nextLanes?.[0];}
-        if (!lane) break;
-        index.at(lane,Math.max(0,q),p);
+      for (let d=0;d<reach;d+=2.2) {
+        if (!aheadAt(car,d,index,p)) break;
         const ex=o.x-p.x,ez=o.z-p.z,along=ex*p.dx+ez*p.dz,side=-ex*p.dz+ez*p.dx-(lateral(car)+(car.pass ?? 0));
         const turnAway=Math.abs(wrap((o.yaw ?? 0)-Math.atan2(p.dx,p.dz))),across=o.r?o.r:Math.abs(Math.sin(turnAway))*o.length/2+Math.abs(Math.cos(turnAway))*o.width/2,depth=o.r?o.r:Math.abs(Math.cos(turnAway))*o.length/2+Math.abs(Math.sin(turnAway))*o.width/2;
         if (along>-1.2-depth && along<1.2+depth && Math.abs(side)<across+car.width/2+(o.r?.5:.15)) {
@@ -447,7 +441,22 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     if (!enabled) return;
     frame++;
     index.refresh(world.network);
-    if (healedAt!==index.rebuilt) {healedAt=index.rebuilt;healed+=heal(index);}
+    if (healedAt!==index.rebuilt) {
+      healedAt=index.rebuilt;healed+=heal(index);
+      // Links and their approaches can be owned by different tiles. Rebind
+      // before indexing cars, even when only the next tile was replaced.
+      for (const car of cars) if (car.mode==='drive' && !car.lane.temp) {
+        const lane=index.byId.get(car.lane.id);
+        if (!lane) continue;
+        if (lane!==car.lane) {
+          index.at(car.lane,car.s,p);
+          car.s=index.project(lane,p.x,p.z,car.s);car.lane=lane;
+          // Keep the driven history while the rear axle is still on it.
+        }
+        if (car.next && !lane.nextLanes.includes(car.next)) car.next=lane.nextLanes.find(l=>l.id===car.next.id) ?? chooseNext(car,R);
+        if (lane.nextLanes.length) car.done=false;
+      }
+    }
     pm.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(pm);
     const cx=camera.position.x,cz=camera.position.z;
@@ -477,23 +486,24 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       if (car.mode==='fuel') {if (d>SIM+40) drop(car); else sync(car);continue;}
       if (car.mode==='towed') continue; // posed with its tractor
       if (car.lane && car.mode==='drive' && !car.lane.temp && index.byId.get(car.lane.id)!==car.lane) { // its tile left
-        const again=index.byId.get(car.lane.id);
-        if (again && again.length>=car.s) {car.lane=again;car.next=chooseNext(car,R);car.prev=null;car.back=null;car.coasted=0;} else if (!visible(car.x,car.y,car.z)) {drop(car);continue;} else {car.v=0;sync(car);continue;}
+        if (!visible(car.x,car.y,car.z)) {drop(car);continue;}
+        car.v=0;sync(car);continue;
       }
       if (car.mode==='drive') {
         // Far off, decisions are made less often; the pose follows every frame.
         const every=d<220?1:d<420?2:4;
         car.lag+=dt;
-        if ((frame+car.id)%every) {coast(car,dt);continue;}
-        // The decision step moves the car over the whole time since the last one: what coasting already moved is taken back first.
-        const step=car.lag;car.lag=0;car.s-=car.coasted ?? 0;car.coasted=0;
+        const line=car.lane.stopAt || car.lane.length;
+        if ((frame+car.id)%every && car.s+car.v*dt<Math.min(line,car.lane.length)) {coast(car,dt);continue;}
+        // Decide for the elapsed interval, but travel just this frame. Rewinding
+        // the previous frames at the new speed made a braking car jump back.
+        const step=car.lag;car.lag=0;
         const near=d<150,obstacle=car.route?obstacleFor(car,near):null;
         let haste=(car.haste ?? 1)*(1-.16*(env.uSnow?.value ?? 0)); // slower on snow
         if (alarm>0 && Math.hypot(car.x-alarmX,car.z-alarmZ)<70) haste=1.5;
-        car.clearAhead=!obstacle || obstacle.gap>12;
         if (!car.next && !car.lane.nextLanes.length) {const e=car.lane.points.at(-1);car.sink=Math.hypot(e[0]-cx,e[2]-cz)>SEEN-30 || edgeOf(car.lane) && (frame+car.id)%8===0 && !visible(e[0],e[1],e[2]) || car.sink && car.lane===car.sinkLane;car.sinkLane=car.lane;}
         passing(car,obstacle,dt);
-        drive(car,step,index,time,R,obstacle,car.pass?Math.min(haste,4.5/Math.max(4.5,car.lane.speed)):haste);
+        drive(car,step,index,time,R,obstacle,car.pass?Math.min(haste,4.5/Math.max(4.5,car.lane.speed)):haste,dt);
         place(car,dt);
         const f=car.fleet;
         f.lights.brake=car.a<-.7 || car.v<.25?1:0;f.lights.turn=car.turn;
@@ -552,8 +562,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   }
   /** A frame without a decision: carry on at the same speed along the path. */
   function coast(car,dt) {
-    car.s+=car.v*dt;car.coasted=(car.coasted ?? 0)+car.v*dt;
-    if (car.s>car.lane.length && car.next) {car.lag+=0;} // the turn waits for the next decision
+    car.s+=car.v*dt;car.latT=Math.max(0,car.latT-dt);
     place(car,dt);
   }
   const burnPose={};
