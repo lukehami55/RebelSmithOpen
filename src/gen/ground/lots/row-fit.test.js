@@ -5,9 +5,24 @@ import {curvedStretches} from './arcs.js';
 import {edgeRows,wallRows} from './edges.js';
 import {paintLot} from './paint.js';
 import {backFittedRows} from './backing.js';
+import {fitCaps} from './lay-grid.js';
+import {collide,corners} from './stalls.js';
 import {areaOf,intersect,rectRegion} from '../clip.js';
 
 const frame=t=>({x:t,z:0,ux:1,uz:0,nx:0,nz:1}),base={L:128,ndvi:-.12};
+
+test('a row cap closes only the unoccupied half of a double row',()=>{
+  const bed={x:0,z:0,fx:0,fz:1,width:2.6,depth:11,ring:[[-1.3,-5.5],[1.3,-5.5],[1.3,5.5],[-1.3,5.5]]};
+  assert.deepEqual(fitCaps([bed],()=>true),[bed]);
+  assert.deepEqual(fitCaps([bed],()=>false),[]);
+  for (const side of [-1,1]) {
+    const bay=corners({x:0,z:side*2.75,fx:0,fz:1,ux:1,uz:0,pitch:2.7,depth:5.5});
+    const kept=fitCaps([bed],ring=>!collide(ring,bay));
+    assert.equal(kept.length,1);
+    assert.equal(kept[0].z,-side*2.75);
+    assert.ok(!collide(kept[0].ring,bay));
+  }
+});
 const sample=(value,plant=()=>false)=>({
   blocks:new Map([['0,0',{key:'test'}]]),
   color(x,z,out=[0,0,0]) {out.fill(value(x,z));return out;},

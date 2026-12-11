@@ -355,6 +355,25 @@ function judge(grid,h,k,local,known) {
   return {state:'stall',stall};
 }
 
+// A gap on one side of a double row need not continue into the opposite
+// row. Check the final stall footprints from all grids before pouring the
+// curb. Keep a rounded half-length bed on the free side where possible.
+export function fitCaps(islands,free) {
+  const kept=[];
+  for (const i of islands) {
+    const {x,z,fx,fz,width,depth,ring}=i;
+    if (free(ring,x,z)) {kept.push(i);continue;}
+    if (!(depth>=8 && depth<=14 && width>1 && width<=7)) continue;
+    const at=(u,v)=>[x+u*fz+v*fx,z-u*fx+v*fz];
+    for (const sign of [-1,1]) {
+      const mid=sign*depth/4,[cx,cz]=at(0,mid);
+      const half=roundedBand(at,-width/2,width/2,mid-depth/4+.1,mid+depth/4-.1,Math.min(1.2,width/2-.05));
+      if (free(half,cx,cz)) kept.push({...i,x:cx,z:cz,depth:depth/2-.2,ring:half});
+    }
+  }
+  return kept;
+}
+
 function roundedBand(at,u0,u1,v0,v1,r) {
   const ring=[],m=Math.max(.05,Math.min(r,(v1-v0)/2-.05));
   for (const [u,v,a0] of [[u1-m,v1-m,0],[u0+m,v1-m,90],[u0+m,v0+m,180],[u1-m,v0+m,270]]) for (let k=0;k<=4;k++) {
