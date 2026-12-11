@@ -45,6 +45,22 @@ test('shade-obscured row gets pavement up to its heads without covering a path o
   }
 });
 
+test('the radial bank closes a shallow sawtooth only over continuous existing pavement',()=>{
+  const row={arc:true,head:1,aisle:'curve',stalls:[0,1,2].map(k=>({
+    x:2.8*k,z:0,fx:0,fz:1,ux:1,uz:0,depth:5.4,pitch:2.88,
+  }))};
+  const join=left=>{
+    const aisle=rectRegion([left,-6,9,.4]),ground=rectRegion([-6,.4,9,5]);
+    const regions={ground,lots:aisle,pavement:aisle,curbed:aisle,walk:[],trail:[],footprints:[]};
+    backFittedRows(regions,{plan:{rows:[row]}});
+    return areaOf(intersect(regions.curbed,rectRegion([-2.4,.65,-2.1,1.2])));
+  };
+  assert.ok(join(-4)>.16);
+  assert.equal(join(-1.5),0);
+  row.inset=true;
+  assert.equal(join(-4),0);
+});
+
 test('a shaded row stops at the last visible car and never bridges a blocked approach',()=>{
   function end({pair=true,far=true,blocked=false,rear=false}={}) {
     const road={id:'shade'+[pair,far,blocked,rear],box:[50,100,120,100],points:[[50,100],[120,100]],cls:'service'};
