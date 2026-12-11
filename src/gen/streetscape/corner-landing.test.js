@@ -18,6 +18,7 @@ test('perpendicular ramps share the trail edge as the carriageway widens',()=>{
     const region=corner(lines,walk);
     const target=clip.subtract(clip.rectRegion([3,-9.35,13,north]),pave);
     assert.ok(clip.areaOf(clip.subtract(target,region))<.01);
+    if (north===-4) assert.equal(area(region,[13.9,-5.6,14.1,north]),0);
     assert.equal(area(region,[15,-10,20,north]),0);
     assert.deepEqual(region,corner(lines.toReversed(),trail(walk.points.toReversed())));
     assert.equal(area(corner(lines,{...walk,crossing:true}),[11,-9,13,-8]),0);

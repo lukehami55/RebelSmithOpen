@@ -5,6 +5,8 @@ import {buildLanes} from './lanes.js';
 import {fitSlipTurns,tangentBend,turnOffset} from './slip-turn.js';
 import {dividerBar,shoulderOnly,transverseStroke,yieldPaint} from './turn-paint.js';
 import {heading} from './network.js';
+import {neighbours} from './gores.js';
+import {extent} from '../../data/geography.js';
 
 const quarter=Array.from({length:13},(_,i)=>[30*Math.sin(i*Math.PI/24),30*(1-Math.cos(i*Math.PI/24))]);
 test('a sparse right turn gets tangent ends and one curvature sign in either orientation',()=>{
@@ -40,6 +42,16 @@ function junction() {
   const link=add('turn',a,b,quarter,{lanes:[1,0],half:3,link:true,trimB:15});
   return {edges,a,b,trunk,straight,out,link};
 }
+
+test('the through edge waits for the inside of a fitted turn before resuming its stripe',()=>{
+  const {straight,link}=junction();
+  link.pocket={offset:0};
+  link.turnFit={};
+  for (const e of [straight,link]) e.box=extent(e.points);
+  const covered=neighbours(straight,[straight,link]);
+  for (const x of [1,4,8,12]) assert.equal(covered(x,2.8,1,0,true),true);
+  assert.ok(!covered(17,2.8,1,0,true));
+});
 
 test('a tangential slip connects only the two outside lanes and preserves surveyed control incidence',()=>{
   const net=junction(),before=heading(net.link,'b');

@@ -229,6 +229,16 @@ export function neighbours(edge,edges) {
       // Near a gore both share, a branch still turning away from the senior road is covered on the senior's lanes whatever its heading:
       // no branch line is painted across the main road.
       const parting=shared.get(o),near=parting && Math.hypot(x-parting.x,z-parting.z)<60 && senior(edge,o)>0;
+      // A fitted right-turn pocket owns one continuous guide around the
+      // bend. Before the split, the nominal outer stripe of the through
+      // road can start *outside* the turn, then cross the turning lane.
+      // Resume it only on the inside of the bend, at the moving divider.
+      if (any && parting===edge.a && o.a===parting && o.turnFit && o.pocket && !edge.link &&
+          !edge.facts?.cycleway && q.s<o.length*.68) {
+        const lanes=band(o);
+        if (lanes && q.side*q.distance>lanes[0]+.25) return true;
+        continue;
+      }
       if (!(q.distance<o.half-.4 && q.s>.05 && q.s<o.length-.05 && q.dx*dx+q.dz*dz>(near?.3:.82))) continue;
       if (any) {
         const lanes=band(o),lat=q.side*q.distance;

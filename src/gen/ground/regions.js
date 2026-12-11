@@ -8,6 +8,8 @@ import {busBays} from '../streetscape/bays.js';
 import {transitStrips} from '../streetscape/transit.js';
 import {medianBodies} from '../streetscape/medians.js';
 import {accessApron} from '../streetscape/access.js';
+import {pairedAccess} from '../streetscape/paired-access.js';
+import {oppositeDrive} from '../roads/access-routes.js';
 import {BAY_REACH} from '../streetscape/access-bays.js';
 import {approachIslands} from '../streetscape/approach-islands.js';
 import {junctionIslands} from '../streetscape/splitters.js';
@@ -140,6 +142,39 @@ function sharpTurn([a,b]) {
   return u[0]*v[0]+u[1]*v[1]>-.5;
 }
 
+// An open field beside one corner can make a divided urban approach
+// look rural. Use the two divided legs around a signal and the fitted
+// turn, all available beyond the tile. The refuge mesh itself might
+// only exist on the neighbouring tile.
+export function turnKerbs(edges,controls,box) {
+  const mask=[];
+  for (const e of edges) {
+    if (!e.turnFit || !overlaps(e.box,box,100)) continue;
+    const first=e.a.edges.find(q=>q.out && !q.edge.link)?.edge;
+    const from=e.b.edges.find(q=>!q.out && !q.edge.link)?.edge;
+    // A short feeder beside a long slip may end where the left lane
+    // opens. Follow that surveyed split to the signal, never a fork.
+    let into=first;
+    if (first?.turnAlongside && first.length<36 && first.b.edges.length===2 &&
+        first.b!==from?.a) into=first.b.edges.find(q=>q.out && q.edge.turnAlongside &&
+          q.edge.name===first.name && q.edge!==first)?.edge;
+    if (!into?.divided || !from?.divided || into.b!==from.a || into.lanes[0]<2 || from.lanes[0]<2 ||
+        !controls.get(into.b.key)?.arms.some(a=>a.control==='signal')) continue;
+    const arms=[into,...[...e.a.edges,...e.b.edges].map(q=>q.edge)];
+    for (const road of new Set(arms)) {
+      if (road.curbed || road.bridge || road.freeway || road!==e && !road.divided ||
+          road.streetTags?.shoulder==='yes' || road.streetTags?.kerb==='no') continue;
+      const end=road.b===e.a || road.b===e.b;
+      // Limit the change to the junction and adjacent approach. Keep the
+      // remainder of a long rural segment on its measured shoulder.
+      const points=road===e || road===first || road===into || road===from?road.points:
+        slice(end?road.points.toReversed():road.points,0,80);
+      mask.push(corridor(points,road.half+2,{cap:'round'}));
+    }
+  }
+  return union(...mask);
+}
+
 
 /**
  * frontage: [{id,garage,door}] from the building plan (optional).
@@ -190,9 +225,34 @@ export function* regionSteps(tile,network,frontage,site) {
     entry.main.accessGuide=entry;
     for (const {merge} of entry.bays) if (merge) merge.edge.accessExit=merge.gap;
   }
-  const accessWalks=polygonRegion(entries.flatMap(e=>e.walks));
-  const accessIslands=entries.flatMap(e=>e.islands),accessBeds=polygonRegion(accessIslands);
-  if (entries.length) streets.curbed=union(streets.curbed,polygonRegion(entries.flatMap(e=>[e,...e.bays])));
+  const pairs=[];
+  for (const edge of edges) if (edge.length<=14 && overlaps(edge.box,padded,54)) {
+    const pair=pairedAccess(edge,imagery,plan.lines);
+    if (!pair) continue;
+    const box=extent(pair.outer);
+    if (vectors.nearBuildings.some(b=>overlaps(b.box,box) &&
+        intersect(polygonRegion([b]),polygonRegion([pair])).length)) continue;
+    pairs.push(pair);
+  }
+  if (pairs.length) streets.curbed=union(streets.curbed,polygonRegion(pairs));
+  const accesses=[...entries,...pairs];
+  const accessWalks=polygonRegion(accesses.flatMap(e=>e.walks));
+  const accessIslands=accesses.flatMap(e=>e.islands),accessBeds=polygonRegion(accessIslands);
+  if (entries.length) {
+    // The matching parking connector at a two-sided opening carries traffic
+    // through the walk in the same way as the main entrance.
+    const opposite=entries.map(e=>oppositeDrive(e.main)).filter(Boolean).map(drive=>{
+      const node=drive.a.medianAccess?drive.a:drive.b;
+      const street=node.edges.filter(({edge:e})=>!isMinor(e) && !e.bridge).map(({edge:e,out})=>
+        corridor(slice(out?e.points:e.points.toReversed(),0,18),e.half));
+      const lane=corridor(drive.points,drive.half,{cap:'butt'});
+      const mouth=intersect(circle(node.x,node.z,14),fillet(union(lane,...street),3));
+      // Add only the two returns. The adjacent median and pocket retain
+      // their fitted widths even when the routing line is off centre.
+      return union(lane,subtract(mouth,...street));
+    });
+    streets.curbed=union(streets.curbed,polygonRegion(entries.flatMap(e=>[e,...e.bays])),...opposite);
+  }
   // Left-turn bays cut into a median are kerbed street (streetscape/medians.js bayStrips).
   if (median.bays?.length) streets.curbed=union(streets.curbed,subtract(median.bays,pavementRings));
   if (median.restored?.length) streets.curbed=subtract(streets.curbed,median.restored);
@@ -264,6 +324,11 @@ export function* regionSteps(tile,network,frontage,site) {
     streets.curbed=subtract(streets.curbed,accessBeds);
     streets.open=subtract(streets.open,accessBeds);
     islands.push(...accessIslands);
+  }
+  const kerbs=turnKerbs(edges,controls,padded);
+  if (kerbs.length) {
+    streets.curbed=union(streets.curbed,intersect(kerbs,streets.open));
+    streets.open=subtract(streets.open,kerbs);
   }
   // Crosswalk landings (streetscape/landings.js): each end lands behind its kerb; facing landings join through their refuge (cut at grade)
   // or corner, and the rest join the nearest walk.
