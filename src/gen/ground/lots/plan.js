@@ -17,6 +17,7 @@ import {AISLE as GRID_AISLE,PITCH as GRID_PITCH,insideAny,planGrid,spanOf,outlin
 import {occupied,parkedAt} from './read-lot.js';
 import {PIECE,aisleGroups,canopyRows,driveRows,stripedRun} from './loose.js';
 import {fitCaps,layGrid} from './lay-grid.js';
+import {pocketBorders} from './pockets.js';
 import {lotInterfaces} from './row-ends.js';
 import {mappedBend} from './radial.js';
 import {angledBanks} from './bands.js';
@@ -58,7 +59,7 @@ export function planLots(tile,network,blocked,paved,{region=null,building=null,h
   const anyPaving=hard?(x,z)=>(paved(x,z) || hard(x,z)) && !blocked(x,z):open;
   const stand=edge?(x,z)=>(paved(x,z) || edge(x,z)) && !blocked(x,z):open;
   const standAny=edge && hard?(x,z)=>(paved(x,z) || hard(x,z) || edge(x,z)) && !blocked(x,z):hard?anyPaving:stand;
-  const {stalls,islands:offered,rows,grids,hatches,walks}=layLots(tile,{open,blocked,anyPaving,stand,standAny,region,building:building ?? blocked,evidence,service,roofed});
+  const {stalls,islands:offered,rows,grids,hatches,walks,borders}=layLots(tile,{open,blocked,anyPaving,stand,standAny,region,building:building ?? blocked,evidence,service,roofed});
   const set=new StallSet(stalls);
   // The car spacing check shrinks bays by 22 cm. A raised island must
   // respect the paint itself, including the splayed end of a radial bay.
@@ -79,7 +80,7 @@ export function planLots(tile,network,blocked,paved,{region=null,building=null,h
   }
   for (const court of service.forecourts) furniture.push(...dressForecourt(court,open,(x,z)=>open(x,z)?'parking':blocked(x,z)?'blocked':'ground'));
   marks.words.push(...planFireLanes(tile,open).filter(q=>{let n=0;for (const s of set.bins.near(q.x,q.z,30)) if (!s.gone && ++n>7) return true;return false;}).filter(q=>set.free([[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>[q.x+a,q.z+b]),q.x,q.z,6)));
-  return {stalls,islands,set,open,nearEdges,marks,furniture,service,rows,grids};
+  return {stalls,islands,set,open,nearEdges,marks,furniture,service,rows,grids,borders};
 }
 
 /** Lines a row may not run across: service roads, footways, and aisles that cross the rows. Streets are paving of their own (blocked). */
@@ -182,6 +183,7 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
       // Where two grids meet, the one laid first keeps its stalls.
       let keep=row.stalls.filter(p=>{
         if (confirm && !confirm(p,row)) return false;
+        if (grid.pocket && parkedAt(tile.lidar?.vehicles,p.x,p.z,p.fx,p.fz,p.ux,p.uz)?.tall) return false;
         const h=grid.halves[row.half];
         // Keep a car obscuring the last separator. Resolve these end
         // reservations after the broad hatch and cap planners saw the row.
@@ -336,6 +338,7 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
     // A row drawn a little past the outline (its stalls' centres within 1.5 m outside) is the lot's where no other lot
     // holds that ground and the whole stall stands on paving (lay-grid.js judge).
     const grown=lot.mapped?grow(parts,1.5):null;
+    for (const pocket of grid.pockets) lay(lot,pocket,claims);
     lay(lot,grid,claims,null,open,grown && ((x,z)=>insideAny(grown,x,z) && !inMapped(x,z)));
     // Sections that run another way, along their own aisles.
     // Rows along an aisle reach the paving beside the lot's drawn edge too, where no other lot holds it.
@@ -357,7 +360,9 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
   const clear=islands.filter(i=>(!i.mulch || !placed.near(i.x,i.z,i.width+i.depth).some(q=>collide(i.ring,q.ring))) && !hatches.some(q=>Math.hypot(q.x-i.x,q.z-i.z)<q.long+q.wide+i.width+i.depth && collide(i.ring,q.ring)));
   const clearBed=(x,z)=>!blocked(x,z) && !roofed(x,z) &&
     !lines.some(x,z,10,q=>segDistance(q,x,z)<q.half);
-  return lotInterfaces(tile,{stalls,islands:clear,rows,grids,hatches},{open,photo,tops,clearBed});
+  const plan=lotInterfaces(tile,{stalls,islands:clear,rows,grids,hatches},{open,photo,tops,clearBed});
+  plan.borders=pocketBorders(plan.rows,planter,clearBed);
+  return plan;
 }
 /**
  * The drive lane along a large store's front (a fire lane: no stall stands in it). For each lot-facing wall of a shop over

@@ -81,6 +81,14 @@ test('a narrow diagonal row head needs both local stripes and neighbouring flush
 });
 
 const grove={open,tops:[{x:25,z:4},{x:25,z:24}],photo:(x,z)=>x>22 && x<27.5 && z>0 && z<29?{L:155,ndvi:.16}:photo()};
+test('a bank registered to its own paint keeps its end bed at the fitted station',()=>{
+  const p=lot(),g=p.rows[0].grid;
+  for (const h of g.halves) h.read={pitch:g.pitch,phase:g.phase};
+  g.phase=30;g.pitch=2.95;
+  const q=lotInterfaces({},p,grove);
+  assert.ok(q.islands.some(i=>i.depth>28 && Math.abs(i.x-24.75)<.1));
+});
+
 test('a continuous two-bank planter wins over short caps and ends both rows at a whole stall',()=>{
   const p=lot();
   p.islands.push(rectangle(24,5,1,0,2,4));

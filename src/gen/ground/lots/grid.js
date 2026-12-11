@@ -4,6 +4,7 @@
 // Axis: mapped aisles first, then the photograph's lines, then the outline. Bands: the photograph, else the aisles, else the
 // ordinary packing of the outline (perimeter rows, double rows between aisles).
 import {hashString} from '../../../core/rng.js';
+import {aislePockets} from './pockets.js';
 import {lineEvidence,peaks,project,bestPitch,across,phaseOf,wrap,turn,DEG} from './read-lot.js';
 
 export const DEPTH=5.5,AISLE=7.3,PITCH=2.74;
@@ -206,6 +207,7 @@ function makeGrid(lot,{roads,imagery,evidence,blocked}) {
   const grid={key:lot.key,theta,c,s,alpha,pitch,phase,depth:dv/sin,dv,halves,source,strength:best?.score ?? 0,style};
   if (lot.mapped && imagery && source==='aisles' && halves.length>=5 && alpha===Math.PI/2) registerBanks(grid,lot,imagery);
   stripeLimits(grid,lot,imagery);
+  grid.pockets=[];
   grid.runs=sideRuns(lot,roads,grid,ev);
   return grid;
 }
@@ -227,6 +229,11 @@ function sideRuns(lot,roads,main,ev) {
       // An aisle along the lot's rows keeps the lot's axis; its rows are the grid's own where the grid has them.
       const parallel=main.source!=='outline' && turn(own,main.theta)<8*DEG,theta=parallel?main.theta:own;
       const c=Math.cos(theta),s=Math.sin(theta),v=(-ax*s+az*c-bx*s+bz*c)/2,ua=ax*c+az*s,ub=bx*c+bz*s,u0=Math.min(ua,ub),u1=Math.max(ua,ub);
+      const key=`${lot.key}|a:${r.id ?? ''}:${Math.round(ax)},${Math.round(az)}`;
+      // Even a parallel row may step back from its module where a short
+      // bank has its own kerb. Keep these separate from the long runs.
+      if (lot.mapped && r.service==='parking_aisle' && main.source==='aisles' && main.alpha===Math.PI/2)
+        main.pockets.push(...aislePockets(lot,{u0,u1,v},{key,theta,c,s,pitch:PITCH,depth:DEPTH,alpha:Math.PI/2,style:main.style,source:'aisle'}));
       const sides=[{v0:v-A-DEPTH,v1:v-A,head:-1,lean:0,module:0},{v0:v+A,v1:v+A+DEPTH,head:1,lean:0,module:1}].filter(h=>!parallel ||
         !main.halves.some(m=>Math.abs((m.head>0?m.v0:m.v1)-(h.head>0?h.v0:h.v1))<2.6 || m.v0<h.v1-.5 && m.v1>h.v0+.5));
       if (!sides.length) continue;
@@ -236,7 +243,6 @@ function sideRuns(lot,roads,main,ev) {
       let {halves}=read;
       if (r.service==='parking_aisle' && !(main.source==='photo' && main.strength>=CLEAR)) for (const h of sides) if (!halves.some(q=>q.module===h.module)) halves.push({...h,lean:halves[0]?.lean ?? 0});
       if (!halves.length) continue;
-      const key=`${lot.key}|a:${r.id ?? ''}:${Math.round(ax)},${Math.round(az)}`;
       out.push({key,run:{u0,u1,v},length:l,grid:runGrid(key,theta,read,halves,main.style,read.source ?? 'aisle')});
     }
   }
