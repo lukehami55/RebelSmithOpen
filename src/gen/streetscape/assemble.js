@@ -9,7 +9,8 @@ import {laneOffsets} from '../roads/offsets.js';
 import {paintGores} from '../roads/gore-paint.js';
 import {Paint,WHITE,YELLOW} from '../roads/markings.js';
 import {cycleTracks,paintTracks} from './cycle-tracks.js';
-import {schoolLegend} from './paint.js';
+import {schoolLegend,paintSeparators} from './paint.js';
+import {railSeparators} from './separators.js';
 import {reliefMesh} from './relief.js';
 import {islandHeight} from './islands.js';
 import {shadePieces,standPieces} from './forms.js';
@@ -140,6 +141,8 @@ export function assembleStreet(tile,plan) {
     pieces.push({kind:'street.noticeboard',x,z,yaw,box:[.95,.12],h:2});
   }
   for (const i of tile.streetIslands ?? []) {assembleIsland(i,tile,paint,relief,pieces);meta[i.form]=(meta[i.form] ?? 0)+1;}
+  paintSeparators(paint,tile.medianPlan?.approaches);
+  pieces.push(...railSeparators(tile));
   for (const e of tile.network.edges) {
     if (!overlaps(e.box,tile.bounds,e.half+4)) continue;
     for (const band of e.streetBands ?? []) if (band.separator) {

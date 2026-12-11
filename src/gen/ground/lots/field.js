@@ -5,6 +5,7 @@ import {insidePolygon,overlaps} from '../../../data/geography.js';
 import {createGrid,distanceTo,fillPolygon} from '../raster.js';
 import {readEvidence,toneOf} from '../evidence.js';
 import {pixelReader} from '../pixels.js';
+import {photosUnder} from './grid.js';
 import {localContrast} from './local.js';
 
 export const CHUNK=64,STEP=.5,FINE=CHUNK/STEP;
@@ -20,7 +21,8 @@ export function lotField(tile) {
   const streets=vectors.roads.filter(r=>!r.bridge && r.cls!=='service' && r.cls!=='unknown' && r.cls!=='track'),ways=vectors.roads.filter(r=>!r.bridge && r.cls==='service' && r.service!=='driveway');
   const solid=vectors.built?.length?vectors.built.filter(b=>b.solid!==false && b.outer):vectors.nearBuildings ?? [];
   const lots=vectors.parkingFar ?? vectors.parking ?? [],sites=(vectors.pitches ?? []).concat(vectors.playgrounds ?? []);
-  const sourceAt=(cx,cz)=>tile.imagery?.blocks?.get(`${Math.floor(cx/8)},${Math.floor(cz/8)}`)?.source ?? '';
+  // A chunk's contrast and paving also read the margin in neighbouring blocks.
+  const sourceAt=(cx,cz)=>photosUnder(tile.imagery?.blocks,[cx*CHUNK-MARGIN,cz*CHUNK-MARGIN,(cx+1)*CHUNK+MARGIN,(cz+1)*CHUNK+MARGIN]);
   const out={place,partial:false},pixels=tile.imagery?pixelReader(tile.imagery):null;
   const make=(cx,cz)=>{
     const box=[cx*CHUNK,cz*CHUNK,(cx+1)*CHUNK,(cz+1)*CHUNK],wide=box.map((v,i)=>i<2?v-MARGIN:v+MARGIN);

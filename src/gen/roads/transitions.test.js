@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildNetwork} from './network.js';
 import {laneOffsets} from './offsets.js';
@@ -106,4 +106,15 @@ test('a separator replaces only the median-side yellow, leaving the through guid
   draw();assert.ok(colours.some(c=>c<.3));
   colours.length=0;e.medianOwnsYellow=true;draw();
   assert.ok(colours.length>0 && colours.every(c=>c>.3));
+});
+
+test('a single inferred gain at a slip keeps the divided approach clear of the refuge',()=>{
+  const way=(id,a,b,lanes)=>road(id,[[a,0],[b,0]],{lanes,hpms:{ft:2,lanes:4}},{oneway:1});
+  const build=slip=>buildNetwork([way('up',-300,-135,2),way('lead',-135,-110,2),way('queue',-110,0,3),way('down',0,280,2),
+    ...(slip?[road('slip',[[-135,0],[-50,8],[0,65]],{lanes:1},{oneway:1,link:true,name:''})]:[]),
+    road('cross',[[0,-120],[0,0],[0,65],[0,180]],{lanes:2},{name:'Side'})]).edges.find(e=>e.name==='Main' && e.lanes[0]===3);
+  const approach=build(true);
+  assert.ok(approach.turns?.inferred && approach.turns.forward[0].includes('left'));
+  assert.ok(approach.shift>0);
+  assert.ok(build(false).shift<0);
 });

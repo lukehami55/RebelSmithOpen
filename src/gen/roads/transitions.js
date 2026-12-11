@@ -1,4 +1,4 @@
-﻿// Local pieces chosen before the road is offset. No raster coordinates enter the alignment.
+// Local pieces chosen before the road is offset. No raster coordinates enter the alignment.
 import {dist,lengthOf,pointAt,project,slice} from '../../core/line.js';
 import {span} from './curves.js';
 import {designSpeed,taperLength} from './gores.js';

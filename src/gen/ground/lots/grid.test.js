@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planGrid,straightRuns,DEPTH} from './grid.js';
+import {photosUnder,planGrid,straightRuns,DEPTH} from './grid.js';
+import {lotField} from './field.js';
 import {aisleGroups,canopyRows} from './loose.js';
 import {layGrid,slotOf} from './lay-grid.js';
 import {paintRows} from './paint.js';
@@ -127,4 +128,21 @@ test('a traced edge comes out straight with its corners kept',()=>{
   const out=smooth(ring);
   for (const [x,z] of out) if (x>6 && x<54 && z<20) assert.ok(Math.abs(z)<.3,`edge ${z}`);
   assert.ok(out.some(([x,z])=>Math.hypot(x-60,z-40)<2.4),'corner kept');
+});
+
+test('the default grid memo preserves block positions, holes and survey revisions',()=>{
+  const lot=box([-1,10,520,65]),A={source:'naip',survey:'geo',stamp:'2023'},B={source:'naip',survey:'backup'};
+  const plan=blocks=>planGrid(lot,{roads:[],place:'survey-test',imagery:{color:()=>null,blocks:new Map(blocks)}});
+  const left=[['-1,0',A],['0,0',A],['1,0',B]],right=[['-1,0',A],['0,0',B],['1,0',B]];
+  const grid=plan(left);
+  assert.ok(grid);
+  assert.equal(plan([...left].reverse()),grid);
+  assert.notEqual(plan(right),grid);
+  assert.notEqual(plan([left[0],left[2]]),grid);
+  assert.notEqual(plan([left[0],['0,0',{...A,stamp:'2025'}],left[2]]),grid);
+  assert.notEqual(photosUnder(new Map(left),lot.box),photosUnder(new Map(right),lot.box));
+  const field=blocks=>lotField({imagery:{blocks:new Map(blocks)},vectors:{roads:[]}});
+  const a=field(left),b=field([['-1,0',B],left[1],left[2]]);
+  assert.notEqual(a.sourceAt(0,1),b.sourceAt(0,1),'margin crosses the western block edge');
+  assert.equal(a.sourceAt(1,1),b.sourceAt(1,1),'the changed block is outside this margin');
 });

@@ -28,6 +28,7 @@ import {markStorage,mobileStyle,overWater} from './special.js';
 import {planSkyways} from './skyways.js';
 import {tradeOf,TRADE_KINDS,plainParts} from './trades.js';
 import {fixedOf} from '../../core/fixed.js';
+import {approach,bayCentre,driveFront,shopDoor,singleLane} from './frontage.js';
 
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
@@ -333,7 +334,8 @@ function modelIndex(r,records) {
 function planOne(r,tile,ctx,records,owned) {
   const {b,f,roads,aisles,kind,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
   const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(kind));
-  const seenSide=streetSide(kind,reg,reg.box,roads,lots),score=seenSide.score,side=r.front ?? seenSide.side;
+  const seenSide=streetSide(kind,reg,reg.box,roads,lots),score=seenSide.score,hint=tile.driveHints?.get(b.id);
+  const side=r.front ?? (kind==='house'?driveFront(reg,seenSide.side,hint):seenSide.side);
   const obs=mainEave(streetGrade(r.obs,reg,side,tile,kind),f,kind);
   if (obs!==r.obs) f.seen={...f.seen,eave:obs.eave,ridge:obs.ridge};
   const lift=floorLift(isSlab(tile.region) && kind!=='rowhouse');
@@ -363,7 +365,7 @@ function planOne(r,tile,ctx,records,owned) {
   if (['house','mobilehome','rowhouse','townhouse','tripledecker'].includes(kind)) {
     const hasDetached=records.some(o=>o.kind==='garage' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<24);
     const drives=roads.filter(q=>q.road.service==='driveway' && q.d<26).map(q=>q.road);
-    const o={reg,f:reg.frame,front:side,massing:mass,district,model:p.model,style:p.style,area:b.area,random,tile,old:era==='old',hasDetached,drives,hint:tile.driveHints?.get(b.id) ?? null,obs,lift,skew,slab:isSlab(tile.region)};
+    const o={reg,f:reg.frame,front:side,massing:mass,district,model:p.model,style:p.style,area:b.area,random,tile,old:era==='old',hasDetached,drives,hint,obs,lift,skew,slab:isSlab(tile.region)};
     if (kind==='townhouse') p.design=designTownhouse(o);
     else if (kind==='mobilehome') {
       Object.assign(p.style,mobileStyle(p,rng((f.seed^0x51d)>>>0)));
@@ -375,7 +377,7 @@ function planOne(r,tile,ctx,records,owned) {
     } else if (kind==='tripledecker') {
       if (obs?.good && !obs.flat) p.design=designHouse({...o,old:true,noGarage:true,massing:{...mass,mapped:0}});
     } else if (!p.flat) p.design=designHouse(o);
-    if (kind==='house' && !p.design) ringEntry(p,random);
+    if (kind==='house' && !p.design) ringEntry(p,random,hint);
     else if ((kind==='rowhouse' || kind==='tripledecker') && !p.design) {
       // Door at one end of the street wall, as residential.js builds it.
       const a=sideAnchor(p,side),s=Math.max(0,a.run/2-(kind==='rowhouse'?1.05:1.2))*(p.seed&1?1:-1);
@@ -387,6 +389,9 @@ function planOne(r,tile,ctx,records,owned) {
   p.number=addressOf(p,tile);
   p.driveThrough=driveSide(p);
   if (TRADE_KINDS.has(kind) && (!p.parts || plainParts(p))) {p.trade=tradeOf(p);if (p.trade && p.parts) p.parts=null;}
+  if (!p.parts && !p.trade && !brand?.bays && (kind==='bigbox' || kind==='pad' || kind==='retail' && p.biz?.anchor && p.biz.tenants.length<2)) {
+    p.door=shopDoor(p,tile.vectors.paths) ?? p.door;
+  }
   return p;
 }
 
@@ -447,10 +452,18 @@ export function sideAnchor(p,side) {
   return {x,z,dirX:dx,dirZ:dz,run:best.l};
 }
 /** Door and garage of a house without wings: both on its main street wall. */
-function ringEntry(p,random) {
+function ringEntry(p,random,hint) {
   const a=sideAnchor(p,p.front),rx=a.dirZ,rz=-a.dirX,flip=random()<.5?1:-1;
   const at=s=>({x:a.x+rx*s,z:a.z+rz*s,dirX:a.dirX,dirZ:a.dirZ});
   if (p.f.area>125 && a.run>8.6 && p.era!=='old') {
+    const h=approach(hint,a.x,a.z,a.dirX,a.dirZ);
+    if (h) {
+      const width=singleLane(hint)?2.74:4.88;
+      const s=bayCentre(a.run,width,h.s+a.run/2,true)-a.run/2;
+      p.ringGarage={...at(s),width};
+      p.ringDoor=at(s-Math.sign(s || 1)*Math.min(width/2+2,a.run/2+Math.abs(s)-1.2));
+      return;
+    }
     p.ringGarage={...at(flip*(a.run/2-3.15)),width:4.88};
     p.ringDoor=at(-flip*Math.min(a.run*.14,2.2)+flip*(a.run<10?-.6:0));
   } else p.ringDoor=at(flip*a.run*.12);

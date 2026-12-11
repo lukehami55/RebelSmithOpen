@@ -6,10 +6,43 @@
 // neighbours already standing that read the mosaic. The records of a visit are filed under its id (the page names it at each new
 // place, the same for every worker) and only ever added to while it lasts: a worker that hears of the place late clears what is
 // left of earlier visits, never what another worker has settled in this one.
-const STORE='rebelsmith-photo-1',MISS='rebelsmith-photo-miss-2',KEEP=700;
+// A photograph is kept for later visits only when it is the one every visit should read (imagery.js: the preferred survey, colour
+// and infrared both). One a fallback answered holds for this visit alone: kept, it would stand in for the preferred survey on every
+// later load once that answers again. (rebelsmith-photo-1 was filled by a race of three servers, two of them an older survey, so it
+// is dropped unread.)
+const STORE='rebelsmith-photo-2',VISIT='rebelsmith-photo-visit-1',MISS='rebelsmith-photo-miss-2',KEEP=700;
 let visit='';
+export const currentVisit=()=>visit;
+// The scout rereads a block after its large pixel arrays have been evicted. Keep
+// recent compressed pairs, including answers Cache Storage could not accept.
+const local=new Map();
+function remember(url,pair,id) {
+  if (id===visit) {
+    if (local.size>=32) local.delete(local.keys().next().value);
+    local.set(url,pair);
+  }
+  return pair;
+}
 
-export const locked=(name,signal,work)=>globalThis.navigator?.locks?navigator.locks.request(name,{signal},work):work();
+// In a browser the lock spans workers. Without Web Locks (including node), at least
+// serialize the scout's own competing prepare and block calls.
+const waiting=new Map();
+export async function locked(name,signal,work) {
+  if (globalThis.navigator?.locks) return navigator.locks.request(name,{signal},work);
+  signal.throwIfAborted();
+  const previous=waiting.get(name);
+  let release;
+  const turn=new Promise(done=>{release=done;});
+  waiting.set(name,turn);
+  try {
+    if (previous) await previous;
+    signal.throwIfAborted();
+    return await work();
+  } finally {
+    if (waiting.get(name)===turn) waiting.delete(name);
+    release();
+  }
+}
 // Opened once: in a busy worker every await waits for the work in hand, so a read takes as few of them as it can.
 const handles=new Map();
 const opened=name=>{
@@ -18,31 +51,74 @@ const opened=name=>{
 };
 const address=name=>`https://photo.invalid/${name}`,missOf=name=>address(`${visit}/${name}`);
 
-/** A photograph already settled and stored, or null: read without the lock, which only guards the asking. */
-export async function heldPhoto(name) {
-  const held=await (await opened(STORE))?.match(address(name)).catch(()=>null);
-  return held?Object.assign(await held.blob(),{from:held.headers.get('x-from') ?? ''}):null;
+// One Cache.put is the commit point for both bands. A cancelled write, eviction or prune
+// can never expose a lone band. Old, separately stored bands are never read as a pair.
+const match=async (store,url)=>(await opened(store))?.match(url).catch(()=>null);
+export async function heldPair(name,id,preferred) {
+  const url=address(`${id}/${name}`);
+  if (local.has(url)) return local.get(url);
+  // Another page may since have obtained the preferred pair. Our settled exception wins.
+  const [exception,kept]=await Promise.all([match(VISIT,url),match(STORE,address(name))]);
+  const held=exception ?? kept;
+  if (!held) return null;
+  const from=held.headers.get('x-from'),split=Number(held.headers.get('x-rgb')),length=Number(held.headers.get('x-length'));
+  if (exception && from==='none') return remember(url,{rgb:null,cir:null},id);
+  if (!from || !(split>0 && split<=length) || (!exception && (from!==preferred || split===length))) return null;
+  const body=await held.blob().catch(()=>null);
+  if (body?.size!==length) return null;
+  const part=(start,end)=>Object.assign(body.slice(start,end,'image/jpeg'),{from});
+  return remember(url,{rgb:part(0,split),cir:split<length?part(split,length):null,stamp:held.headers.get('x-stamp')},id);
 }
 
-/**
- * Blob, or null where the photograph was given up for this visit. A service that did not answer is unknown: the
- * error goes to the caller, who tries again later, unless giveUp(error) says the stated limit has passed.
- */
+/** A complete preferred pair lasts. Anything else, including a settled miss, belongs to one visit. */
+export async function agreedPair(name,preferred,fetchPair,signal,giveUp) {
+  const id=visit,read=()=>heldPair(name,id,preferred);
+  const found=await read();
+  if (found) return found;
+  return locked(`naip:${name}`,signal,async ()=>{
+    const held=await read();
+    if (held) return held;
+    signal.throwIfAborted();
+    let pair;
+    try {pair=await fetchPair();} catch (error) {
+      signal.throwIfAborted();
+      if (!giveUp(error)) throw error;
+      pair={rgb:null,cir:null};
+    }
+    const {rgb,cir}=pair,lasting=rgb?.from===preferred && cir?.from===preferred;
+    const body=new Blob(cir?[rgb,cir]:rgb?[rgb]:[]);
+    // The same service can publish a new flight at the same URL. Fingerprint the bytes once on write.
+    if (rgb && globalThis.crypto?.subtle) {
+      const hash=await crypto.subtle.digest('SHA-256',await body.arrayBuffer());
+      pair.stamp=[...new Uint8Array(hash,0,12)].map(b=>b.toString(16).padStart(2,'0')).join('');
+    }
+    const headers={'x-from':rgb?.from ?? 'none','x-rgb':String(rgb?.size ?? 0),'x-length':String(body.size),'x-stamp':pair.stamp ?? ''};
+    const store=await opened(lasting?STORE:VISIT),url=address(`${id}/${name}`);
+    signal.throwIfAborted();
+    const written=await store?.put(lasting?address(name):url,new Response(body,{headers})).then(()=>true,()=>false);
+    if (written && lasting && Math.random()<.04) await prune(store);
+    return remember(url,pair,id);
+  });
+}
+
+// Single-file crop evidence has no alternative survey.
 export async function agreedPhoto(name,fetchBlob,signal,giveUp=()=>false) {
-  const [store,misses]=await Promise.all([opened(STORE),opened(MISS)]),url=address(name);
+  const url=address(name),miss=missOf(name);
+  const [store,misses]=await Promise.all([opened(STORE),opened(MISS)]);
   const held=await store?.match(url).catch(()=>null);
-  if (held) return Object.assign(await held.blob(),{from:held.headers.get('x-from') ?? ''});
-  if (await misses?.match(missOf(name)).catch(()=>null)) return null;
+  if (held) return held.blob();
+  if (await misses?.match(miss).catch(()=>null)) return null;
   let blob=null;
   try {blob=await fetchBlob();} catch (error) {
     signal.throwIfAborted();
     if (!giveUp(error)) throw error;
   }
+  signal.throwIfAborted();
   if (blob && store) {
-    await store.put(url,new Response(blob,{headers:{'content-type':blob.type,'x-from':blob.from ?? ''}})).catch(()=>{});
+    await store.put(url,new Response(blob)).catch(()=>{});
     if (Math.random()<.04) await prune(store);
   }
-  if (!blob) await misses?.put(missOf(name),new Response('',{headers:{'x-at':String(Date.now())}})).catch(()=>{});
+  if (!blob) await misses?.put(miss,new Response('')).catch(()=>{});
   return blob;
 }
 
@@ -52,7 +128,7 @@ export async function agreedPhoto(name,fetchBlob,signal,giveUp=()=>false) {
  * from what stands. Had, a failure is thrown to be tried again, never taken for an answer.
  */
 export async function agreedMosaic(name,make,signal) {
-  const misses=await opened(MISS),url=missOf(`mosaic/${name}`),read=async ()=>(await misses?.match(url).catch(()=>null))?.headers.get('x-had') ?? null;
+  const url=missOf(`mosaic/${name}`),misses=await opened(MISS),read=async ()=>(await misses?.match(url).catch(()=>null))?.headers.get('x-had') ?? null;
   const known=await read();
   if (known==='0') return null;
   if (known==='1') return make();
@@ -69,12 +145,32 @@ export async function agreedMosaic(name,make,signal) {
   });
 }
 
-/** A new place (or a new page): records of this visit are filed under `id`; whatever earlier visits left is cleared. */
-export async function setVisit(id) {
-  visit=String(id ?? '');
-  globalThis.caches?.delete('rebelsmith-photo-miss-1').catch(()=>{}); // the record of the old form, cleared at a place's start
-  const misses=await opened(MISS),own=address(`${visit}/`);
-  for (const key of await misses?.keys().catch(()=>[]) ?? []) if (!key.url.startsWith(own)) await misses.delete(key).catch(()=>{});
+// Only the scout sweeps old visit records. A shared lock marks a live page so another tab
+// cannot erase its exceptions. Worker termination also releases the lock on page close.
+let leave;
+export async function setVisit(id,cleanup=true) {
+  const own=String(id ?? '');
+  if (visit!==own) local.clear();
+  visit=own;
+  if (!cleanup) return;
+  leave?.();
+  const locks=globalThis.navigator?.locks;
+  if (locks?.query) {
+    const staying=new Promise(done=>{leave=done;});
+    locks.request(`photo-visit:${own}`,{mode:'shared'},()=>staying).catch(()=>{});
+  }
+  for (const old of ['rebelsmith-photo-miss-1','rebelsmith-photo-1']) globalThis.caches?.delete(old).catch(()=>{});
+  for (const records of await Promise.all([opened(MISS),opened(VISIT)])) {
+    const keys=await records?.keys().catch(()=>[]) ?? [];
+    if (!keys.length || visit!==own) continue;
+    const active=await locks?.query?.().catch(()=>null);
+    if (locks?.query && !active) continue;
+    const live=new Set(active?.held.map(l=>l.name));
+    for (const key of keys) {
+      const other=key.url.slice(address('').length).split('/')[0];
+      if (other!==own && !live.has(`photo-visit:${other}`)) await records.delete(key).catch(()=>{});
+    }
+  }
 }
 
 async function prune(store) {

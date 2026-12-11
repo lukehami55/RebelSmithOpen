@@ -3,7 +3,7 @@ import {overlaps} from '../../data/geography.js';
 import {project} from '../../core/line.js';
 import {areaOf,boundsOf,centroid,depthInside,insideShape,rectFrame,ringArea} from '../recreation/geometry.js';
 import {colourClass,lightness} from '../recreation/palette.js';
-import {fromRing,polygonRegion,intersect,offset,dropSmall,toPolygons} from '../ground/clip.js';
+import {fromRing,polygonRegion,intersect,offset,dropSmall,toPolygons,subtract} from '../ground/clip.js';
 import {centreOf} from './roundabouts.js';
 import {roadLook} from '../../core/roadlook.js';
 
@@ -55,8 +55,29 @@ export function standsOut(tile,shape,by=20) {
   return inner.length>2 && outer.length>5 && mid(inner)-mid(outer)>by;
 }
 
-// These negative rings are the spaces LEFT by the final, filleted street corridors.
+// A standard radius rolls inside the slip pocket. Only the tight corners
+// change, and the wedges outside the kerb belong to the running surface.
+// Reject a cut that splits the island, or cannot retain a usable refuge.
+export function roundSlip(shape) {
+  const area=areaOf(shape);
+  if (area<8 || area>520) return shape;
+  const r=area>=60?1.2:.6,room=polygonRegion([shape]);
+  const body=toPolygons(intersect(room,offset(offset(room,-r),r)));
+  if (body.length!==1 || body[0].holes.length) return shape;
+  const rounded={outer:fromRing(body[0].outer),holes:[]};
+  if (areaOf(rounded)<area*.78) return shape;
+  return rounded;
+}
+
+// The ground pass asks for the paved tips before it places the bodies.
+// Both passes see the same pre-median pavement rings.
+const plans=new WeakMap();
 export function planIslands(tile,network,pavement) {
+  const held=plans.get(pavement);
+  if (held?.tile===tile && held.network===network) return held.islands;
+  return planPockets(tile,network,pavement,[]);
+}
+function planPockets(tile,network,pavement,aprons) {
   const mapped=[...sitesOf(tile,'street'),...surveyedIslands(tile)].filter(s=>s.outer && /island|roundabout/.test([s.cls,s.raw?.highway,s.raw?.traffic_calming].join(' ')));
   const out=[];
   for (const path of pavement) {
@@ -78,8 +99,17 @@ export function planIslands(tile,network,pavement) {
     // Open ground between carriageways is turf already; only a different fill is worth laying.
     if (form==='median' && !map && (obs.fill==='semi' || obs.paint)) continue;
     // A warm (tan) read already differs from asphalt: only a grey concrete read must stand out to be kept.
-    if (form==='channelising' && !map && obs.fill==='concrete' && !obs.tan && !standsOut(tile,shape)) continue;
-    out.push({...shape,...obs,box,x,z,form,apron:round?Math.min(2,f.hv*.18):.16,...(round?{apronFinish:'concrete'}:{}),curb:obs.paint?0:round?.105:.15,
+    // On a large pale refuge between arterial arms some comparison points
+    // land on the concrete walk and crosswalks. Require a smaller but still
+    // distinct contrast there. A uniformly light road remains uncurbed.
+    const refuge=obs.pale && area>=50 && near.filter(e=>!e.link && e.rank>=5).length>=2;
+    if (form==='channelising' && !map && obs.fill==='concrete' && !obs.tan && !standsOut(tile,shape,refuge?12:20)) continue;
+    const body=form==='channelising' && !map && obs.fill==='concrete'?roundSlip(shape):shape;
+    if (body!==shape) {
+      const tips=subtract(polygonRegion([shape]),polygonRegion([body]));
+      for (const p of toPolygons(tips)) aprons.push({outer:fromRing(p.outer),holes:p.holes.map(fromRing)});
+    }
+    out.push({...body,...obs,box,x,z,form,apron:round?Math.min(2,f.hv*.18):.16,...(round?{apronFinish:'concrete'}:{}),curb:obs.paint?0:round?.105:.15,
       mound:obs.fill==='semi' && form!=='median'?Math.min(round?.85:.32,f.hv*.065):0,curbForm:round?'mountable':'barrier',pitch:2});
   }
   return out;
@@ -131,6 +161,8 @@ export function raisedPart(tile,island) {
 export function junctionPavement(tile,network,pavement) {
   if (!tile.imagery) return [];
   const out=[];
+  const islands=planPockets(tile,network,pavement,out);
+  plans.set(pavement,{tile,network,islands});
   for (const path of pavement) {
     const outer=fromRing(path),area=-ringArea(outer);
     if (area<1 || area>80) continue;

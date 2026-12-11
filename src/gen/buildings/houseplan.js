@@ -7,6 +7,7 @@ import {nearestOnLine} from './poly.js';
 import {fitRoofs} from './rooffit.js';
 import {addFrontGable,addPorch,addBrow} from './entryplan.js';
 import {readEvidence} from '../ground/evidence.js';
+import {approach,bayCentre,singleLane} from './frontage.js';
 
 export const STOREY=2.74;
 export const eaveFor=storeys=>storeys===1?2.74:storeys===1.5?4.08:storeys===2.5?6.3:storeys*STOREY+.14;
@@ -58,16 +59,23 @@ export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hin
   const reachMax=list[0]?.reach ?? 0,total=list.reduce((s,r)=>s+r.len,0);
   for (const run of list) {
     if (run.len<3.5) continue;
+    const h=hint?.strong?approach(hint,...f.world(run.u0,run.v0),...f.dir(run.nu,run.nv)):null;
     const two=run.len>=6 && area>138,three=run.len>=10.2 && area>265 && total>run.len+3.5;
-    const split=two && random()<.16,doors=three?[4.88,2.6]:split?[2.6,2.6]:two?[4.88]:[2.74],w=doors.reduce((s,d)=>s+d,0)+(doors.length-1)*.5;
-    const wing=run.len<w+3.4;
-    for (const end of wing?[.5]:[0,1]) {
-      const c=wing?run.len/2:end?run.len-.75-w/2:.75+w/2;
-      if (total-w<2.2 || run.len<w+.8) continue;
-      // A drive that was read in the picture says where the door is (ground/drives/hints.js).
-      const [gx,gz]=f.world(run.u0+run.ru*c,run.v0+run.rv*c),off=hint?.strong?Math.hypot(gx-hint.x,gz-hint.z):0;
+    const split=two && random()<.16,lone=!list.some(q=>q!==run && q.len>=2.1);
+    const single=h && (singleLane(hint) || lone && run.len<7.8);
+    const pair=split && (!h || run.len>=(lone?8.6:6.7));
+    const doors=single?[2.74]:three && (!h || hint.house>=7.6)?[4.88,2.6]:pair?[2.6,2.6]:two?[4.88]:[2.74];
+    const w=doors.reduce((s,d)=>s+d,0)+(doors.length-1)*.5;
+    if (total-w<2.2 || run.len<w+.8) continue;
+    const wing=run.len<w+3.4,at=h && bayCentre(run.len,w,h.s,lone);
+    if (h && at===null) continue;
+    for (const c of at!==null?[at]:wing?[run.len/2]:[.75+w/2,run.len-.75-w/2]) {
+      const [gx,gz]=f.world(run.u0+run.ru*c,run.v0+run.rv*c);
+      const off=h?Math.hypot(c-h.s,(h.out-2)*.7):hint?.strong?Math.hypot(gx-hint.x,gz-hint.z):0;
       const paved=hint?.strong?Math.max(.22,1-off/9):pavedInFront(tile,f,run,c-w/2,c+w/2,drives);
-      const score=paved*(hint?.strong?4.5:3)+(wing && reachMax-run.reach<3?1.1:0)+(reachMax-run.reach<.5?.35:-.1*(reachMax-run.reach))+(two?.4:0)+random()*.3;
+      // Keep the same draw per end so fitting a bay doesn't reroll the roof.
+      const tie=h && !wing?Math.max(random(),random()):random();
+      const score=paved*(hint?.strong?4.5:3)+(wing && reachMax-run.reach<3?1.1:0)+(reachMax-run.reach<.5?.35:-.1*(reachMax-run.reach))+(two?.4:0)+tie*.3+(h?.dot ?? 0);
       if (!best || score>best.score) best={score,run,s:c,w,doors,paved,wing,off};
     }
   }
