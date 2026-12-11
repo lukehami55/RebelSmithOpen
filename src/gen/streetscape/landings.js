@@ -2,7 +2,7 @@
 // At each end of a crossing, where its line leaves the pavement (past a corner's flare as the paint is), a landing as wide as the crosswalk
 // stands behind the kerb. Landings that face each other across one refuge or corner, with no pavement between, are joined: a passage
 // through the refuge, cut at grade, or the corner's own walk. A landing with no walk under it is joined to the nearest walk or path.
-import {project} from '../../core/line.js';
+import {pointAt,project} from '../../core/line.js';
 import {extent} from '../../data/geography.js';
 import {Outline} from '../ground/drives/apron.js';
 import * as clip from '../ground/clip.js';
@@ -12,6 +12,46 @@ const WIDTH=3.05,PAD=1.5,PAIR=26,REACH=14,BEYOND=9;
 /** The across-the-street frame of a crossing line (crossings.js crossingLines): P(r) on its middle, r metres to the right of the street. */
 const frameOf=c=>{const k=c.k ?? 0,nx=-c.dz+c.dx*k,nz=c.dx+c.dz*k;return [r=>[c.x+nx*r,c.z+nz*r],Math.hypot(nx,nz),nx,nz];};
 
+// Where opposing carriageways meet the same junction, a crossing over an open
+// median mouth has one pair of ramps and a single stripe pattern. Keep separate
+// crossings wherever the centre actually contains a kerb or a refuge.
+function joinCarriageways(lines,outline) {
+  const used=new Set(),out=[];
+  for (const a of lines) {
+    if (used.has(a)) continue;
+    let line=a;
+    if (a.arm && a.edge.oneway && !a.edge.link && !a.edge.bridge) for (const b of lines) {
+      if (!b.arm || b.cluster!==a.cluster || used.has(b) || a.arm.out===b.arm.out || !b.edge.oneway || b.edge.link || b.edge.bridge ||
+          a.edge===b.edge || a.dx*b.dx+a.dz*b.dz<.9) continue;
+      const vx=a.dx+b.dx,vz=a.dz+b.dz,L=Math.hypot(vx,vz),dx=vx/L,dz=vz/L;
+      const x=(a.x+b.x)/2,z=(a.z+b.z)/2;
+      const r=(b.z-a.z)*dx-(b.x-a.x)*dz,d=Math.abs(r);
+      if (d<3 || d>4+a.edge.half+b.edge.half || Math.abs((b.x-a.x)*dx+(b.z-a.z)*dz)>1) continue;
+      // Both arms must already describe the same crossing, including its bearing.
+      if ([a,b].some(c=>Math.abs((x-c.x)*c.dx+(z-c.z)*c.dz-(c.k ?? 0)*((z-c.z)*c.dx-(x-c.x)*c.dz))>.25)) continue;
+      const A=[a.x,a.z],B=[b.x,b.z];
+      if (outline.enter(A,B) || outline.enter(B,A)) continue;
+      const [l,h]=r>0?[a,b]:[b,a],arms=[l.arm,h.arm];
+      // The nearest end of the inbound stop bar limits the width of the band.
+      const arm=arms.find(q=>!q.out);
+      let width=2.75;
+      if (arm.bar!=null) {
+        const c=arm===a.arm?a:b,p=pointAt(arm.edge.points,arm.edge.length-arm.bar);
+        const slope=(arm.k ?? 0)*(dx*c.dx+dz*c.dz)+dz*c.dx-dx*c.dz;
+        const room=(p.x-x)*dx+(p.z-z)*dz-Math.abs(slope)*arm.edge.half-1.22;
+        if (room<1) continue;
+        width=Math.min(width,2*room);
+      }
+      line={x,z,dx,dz,k:0,left:d/2+l.left,right:d/2+h.right,edge:a.edge,arms,width};
+      used.add(b);
+      break;
+    }
+    used.add(a);
+    out.push(line);
+  }
+  return out;
+}
+
 /**
  * lines: crossing lines; pavement: the streets' region (islands already cut out); islands: the tile's street islands; walks: the walk
  * plan's lines. -> {landings:[{x,z,ux,uz,line}], walks:[region], islands (with passages cut through), cuts:[region]}
@@ -20,6 +60,7 @@ export function planLandings(lines,pavement,islands,walks) {
   if (!lines.length || !pavement.length) return {landings:[],walks:[],islands,cuts:[]};
   // Overlapping pavement pieces can leave hairline holes. A crack is not a receiving kerb.
   const outline=new Outline(clip.dropSmall(pavement,.1)),landings=[];
+  lines=joinCarriageways(lines,outline);
   for (const c of lines) {
     if (c.edge?.bridge) continue;
     const [P,nl,nx,nz]=frameOf(c);
@@ -37,7 +78,9 @@ export function planLandings(lines,pavement,islands,walks) {
         }
         return hit;
       };
-      const to=P(r0-side*.5/nl);
+      // An island can take part of a one-way road's nominal shoulder. Cast
+      // into the lane so we cannot jump across a refuge to the far side of a slip.
+      const to=P(c.arms?0:c.edge?.oneway?r0*.5:r0-side*.5/nl);
       let hit=exit(P(r0+side*BEYOND/nl),to),ux=nx/nl*side,uz=nz/nl*side;
       // At a flare the crossing axis can run down the next carriageway. Fan to a
       // receiving walk within the corner instead. An internal joint between two
@@ -57,6 +100,8 @@ export function planLandings(lines,pavement,islands,walks) {
         if (d>.1) {ux=(hit.x-to[0])/d;uz=(hit.z-to[1])/d;}
       }
       const {x,z}=hit;
+      // The outer kerb can lie inside the nominal shoulder at a corner island.
+      if (c.arms) c[side>0?'right':'left']=Math.abs((z-c.z)*c.dx-(x-c.x)*c.dz);
       landings.push({x,z,ux,uz,line:c});
     }
   }

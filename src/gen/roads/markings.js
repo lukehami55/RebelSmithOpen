@@ -244,7 +244,7 @@ export function arrowStations(edge,arm,stop,L,bay) {
   return out;
 }
 
-export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures=null,imagery=null) {
+export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures=null,imagery=null,landings=[]) {
   const paint=new Paint(bounds,field),paved=structures?.paved ?? (()=>false);
   // (roads-y3 wear) Tyre tracks: their own see-through layer (colour and alpha per vertex), laid with the lane lines (sections.js).
   if (roadLook('wear')) {paint.wear=new Paint(bounds,field);paint.wear.alpha=true;}
@@ -292,6 +292,16 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     }
     crossingsOf.set(edge,crossings);
   }
+  // One set of bars on the open pavement between two refuges. Both arms keep
+  // their own stop controls and approach cutbacks. An unmarked half stays so.
+  for (const line of new Set(landings.map(l=>l.line).filter(c=>c.arms))) {
+    const halves=line.arms.map(arm=>crossingsOf.get(arm.edge)?.get(arm));
+    if (!halves.every(c=>c?.look && !c.look.rainbow && /^(continental|zebra)$/.test(c.look.style))) continue;
+    const {x,z,dx,dz,width}=line;
+    paint.off=off;
+    crosswalk(paint,{x:x-dx*width/2,z:z-dz*width/2,dx,dz},0,{width,colour:halves[0].look.colour},line);
+    for (const c of halves) c.joined=true;
+  }
   // Kerb to kerb: each crosswalk runs on across its corner's flare to where the pavement ends or another crosswalk (as planned) begins;
   // what it reaches is known to every crosswalk that yields to it.
   const base=across.map(c=>({...c})),inBase=(c,x,z)=>{const r=-(x-c.x)*c.dz+(z-c.z)*c.dx,f=(x-c.x)*c.dx+(z-c.z)*c.dz-c.k*r;return Math.abs(f)<c.half+.15 && r>-c.left && r<c.right;};
@@ -325,7 +335,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       // A carriageway inside a junction carries no lines, only the crosswalk the junction lays across it.
       for (const [arm,points] of [[A,edge.points],[B,edge.points.toReversed()]]) {
         const cross=arm && crossingsOf.get(edge)?.get(arm);
-        if (!cross?.look) continue;
+        if (!cross?.look || cross.joined) continue;
         const spans=across.find(q=>q.key===cross.key),o=pointAt(points,cross.s0),{line}=cross;
         paint.avoid=yieldTo(cross.key);crosswalk(paint,{x:o.x,z:o.z,dx:line.dx,dz:line.dz},edge.half,cross.look,{k:line.k,left:spans?.left ?? line.left,right:spans?.right ?? line.right});paint.avoid=null;
       }
@@ -352,7 +362,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       const away=arm.out;
       const entering=edge.oneway?(away?[]:forward.map(o=>-o)):(away?backward:forward).map(o=>-o);
       const cross=crossings.get(arm);
-      if (cross?.look) {
+      if (cross?.look && !cross.joined) {
         const {line}=cross,o=at(cross.s0);
         const spans=across.find(q=>q.key===cross.key);
         paint.avoid=yieldTo(cross.key);crosswalk(paint,{x:o.x,z:o.z,dx:line.dx,dz:line.dz},edge.half,cross.look,{k:line.k,left:spans?.left ?? line.left,right:spans?.right ?? line.right});paint.avoid=null;

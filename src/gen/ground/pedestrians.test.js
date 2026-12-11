@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extent} from '../../data/geography.js';
+import {crossingLines} from '../streetscape/crossings.js';
+import {buildMarkings} from '../roads/markings.js';
 import {planWalks} from '../streetscape/walks.js';
 import {planLandings} from '../streetscape/landings.js';
 import {areaOf,intersect,polygonRegion,rectRegion,subtract,union} from './clip.js';
@@ -114,4 +116,44 @@ test('a wider tiled street carries the walk and boarding pad together, with no s
   assert.ok(has(board,0,8.7) && has(board,0,9.5));
   const narrow=plan([strip(-60,60,5),strip(-3,3,9)]);
   assert.ok(narrow.lines[0].points.every(([,z])=>Math.abs(z-8)<.1));
+});
+
+test('opposing carriageways share perpendicular bars up to both refuges and stay clear of the stop line',()=>{
+  const east=road('east','tertiary',null,[[4,40],[4,0]],3.25);
+  const west=road('west','tertiary',null,[[-4,0],[-4,40]],3.25);
+  const controls=new Map();
+  for (const edge of [east,west]) {
+    const out=edge===west,end=out?'a':'b';
+    edge.oneway=true;edge.lanes=[1,0];edge.laneWidth=3.25;edge[end].key=edge.id;
+    const arm={edge,out,end,dir:[0,1],control:'signal',trim:5,bar:10.5,stop:11.3,crosswalk:true,line:{s:8,k:0}};
+    controls.set(edge.id,{node:edge[end],arms:[arm]});
+  }
+  const pavement=rectRegion([-7,0,7,40]),lines=crossingLines(controls,[]);
+  const {landings}=planLandings(lines,pavement,[],[]);
+  assert.equal(landings.length,2);
+  assert.deepEqual(landings.map(l=>Math.round(l.x)).sort((a,b)=>a-b),[-7,7]);
+  const field={base:()=>0,normal:()=>{}};
+  const paint=buildMarkings({edges:[east,west]},controls,{paths:[]},[-20,-10,20,42],field,()=>'road',null,null,landings);
+  assert.ok(paint.position.every(Number.isFinite));
+  const bars=[];
+  for (let i=0;i<paint.position.length;i+=12) {
+    const [x,,z,x1,,z1,x2,,z2]=paint.position.slice(i,i+12);
+    if (z<6 || z>10 || z1-z<1.9) continue;
+    assert.ok(Math.abs(x-x1)<.001 && Math.abs(z1-z2)<.001);
+    assert.ok(z1<=10.5-1.22+.001);
+    bars.push((x+x2)/2);
+  }
+  assert.equal(bars.length,10);
+  assert.ok(bars.every((x,i)=>!i || Math.abs(Math.abs(x-bars[i-1])-1.22)<.001));
+  const median=rectRegion([-.75,0,.75,40]);
+  const split=planLandings(lines,subtract(pavement,median),[],[]);
+  assert.equal(split.landings.length,4);
+  assert.ok(split.landings.every(l=>!l.line.arms));
+});
+
+test('a refuge inside the nominal shoulder takes the ramp before the slip lane',()=>{
+  const surface=union(rectRegion([-20,-4,20,3]),rectRegion([-20,7,20,12]));
+  const c={x:0,z:0,dx:1,dz:0,k:0,left:4,right:4,edge:{oneway:true}};
+  const {landings}=planLandings([c],surface,[],[]);
+  assert.deepEqual(landings.map(l=>l.z),[-4,3]);
 });

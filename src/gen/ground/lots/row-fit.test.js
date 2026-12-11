@@ -14,6 +14,15 @@ const sample=(value,plant=()=>false)=>({
 const dist=(x,p)=>Math.abs(x-p*Math.round(x/p));
 const fit=im=>fitRows(rowRead(frame,0,54,im,base),frame);
 
+test('drive caches distinguish repeat surveys from the same imagery server',()=>{
+  const im=sample(()=>110),key=()=>driveImage([40,50,90,100],im).signature;
+  const block=im.blocks.get('0,0');
+  Object.assign(block,{source:'naip',survey:'summer',stamp:'one'});
+  const first=key();
+  block.stamp='two';
+  assert.notEqual(key(),first);
+});
+
 test('a blank apron or a single shadow does not establish a row',()=>{
   assert.deepEqual(fit(sample(()=>128)),[]);
   assert.deepEqual(fit(sample((x,z)=>Math.abs(z)<2 && x<8?60:128)),[]);

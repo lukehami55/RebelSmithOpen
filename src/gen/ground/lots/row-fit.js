@@ -2,6 +2,7 @@
 // pitch and phase per uninterrupted run. The image is sampled in metres in the row's frame.
 // t runs along the row, q across it. Positive q points to the heads of the cars.
 import {BLOCK} from '../../../data/imagery.js';
+import {photoOf} from './grid.js';
 
 const STEP=1/3,TAU=2*Math.PI,DEG=Math.PI/180;
 const clamp=v=>Math.max(0,Math.min(1,v));
@@ -149,7 +150,7 @@ export function driveImage([w,n,e,s],imagery) {
   for (let j=z0;j<=z1;j++) for (let i=x0;i<=x1;i++) {
     const b=imagery.blocks.get(i+','+j);
     if (!b) return null;
-    keys.push([b.key,b.source,b.from].join('/'));
+    keys.push(i+','+j+'='+photoOf(b));
   }
   const held=(x,z)=>x>=x0*BLOCK && x<(x1+1)*BLOCK && z>=z0*BLOCK && z<(z1+1)*BLOCK;
   return {signature:keys.join(','),color:(x,z,c)=>held(x,z)?imagery.color(x,z,c):null,
