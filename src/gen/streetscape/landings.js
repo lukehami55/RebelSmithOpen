@@ -3,8 +3,9 @@
 // stands behind the kerb. Landings that face each other across one refuge or corner, with no pavement between, are joined: a passage
 // through the refuge, cut at grade, or the corner's own walk. A landing with no walk under it is joined to the nearest walk or path.
 import {pointAt,project} from '../../core/line.js';
-import {extent} from '../../data/geography.js';
+import {extent,inside} from '../../data/geography.js';
 import {Outline} from '../ground/drives/apron.js';
+import {turnLanding} from './turn-landing.js';
 import * as clip from '../ground/clip.js';
 
 const WIDTH=3.05,PAD=1.5,PAIR=26,REACH=14,BEYOND=9;
@@ -108,8 +109,7 @@ export function planLandings(lines,pavement,islands,walks) {
       landings.push({x,z,ux,uz,line:c});
     }
   }
-  const pads=[],links=[];
-  for (const l of landings) pads.push(clip.corridor([[l.x-l.ux*.3,l.z-l.uz*.3],[l.x+l.ux*PAD,l.z+l.uz*PAD]],WIDTH/2));
+  const pads=[],links=[],paired=new Set();
   // Pairs: landings of two crossings facing one another (a refuge between two crosswalks, a corner between two) with no pavement between.
   for (let i=0;i<landings.length;i++) for (let j=i+1;j<landings.length;j++) {
     const a=landings[i],b=landings[j];
@@ -121,9 +121,13 @@ export function planLandings(lines,pavement,islands,walks) {
     const A=[a.x+a.ux*.6,a.z+a.uz*.6],B=[b.x+b.ux*.6,b.z+b.uz*.6];
     if (outline.enter(A,B) || outline.enter(B,A)) continue;
     links.push(clip.corridor([A,B],WIDTH/2-.25,{cap:'round'}));
+    paired.add(a);paired.add(b);
   }
   // Connect to the nearest reachable walk. A nearer line across a slip lane cannot receive this landing.
   for (const l of landings) {
+    const slip=l.line.edge?.link && !islands.some(i=>inside(l.x+l.ux*.4,l.z+l.uz*.4,i.outer));
+    const turn=slip && turnLanding(l,walks,outline,WIDTH);
+    if (turn) {pads.push(turn);continue;}
     const E=[l.x+l.ux*PAD,l.z+l.uz*PAD];
     let best=null;
     for (const w of walks) {
@@ -132,6 +136,10 @@ export function planLandings(lines,pavement,islands,walks) {
       if (!q || q.distance>REACH || (q.x-l.x)*l.ux+(q.z-l.z)*l.uz<-1) continue;
       if ((!best || q.distance<best.q.distance) && !outline.enter(E,[q.x,q.z])) best={q,w};
     }
+    // A mapped crossing already supplies its own end. Without a receiving
+    // path or a second crossing, don't add an isolated slab on the lawn.
+    if (slip && !best && !paired.has(l)) continue;
+    pads.push(clip.corridor([[l.x-l.ux*.3,l.z-l.uz*.3],E],WIDTH/2));
     if (!best || best.q.distance<best.w.half) continue;
     const Q=[best.q.x,best.q.z];
     links.push(clip.corridor([E,Q],.9,{cap:'round'}));
@@ -161,5 +169,5 @@ export function planLandings(lines,pavement,islands,walks) {
       out.push({...island,outer,box,x:(box[0]+box[2])/2,z:(box[1]+box[3])/2,holes:p.holes.map(clip.fromRing)});
     }
   }
-  return {landings,walks:walk.length?[walk,...cuts]:[],islands:out,cuts};
+  return {landings,walks:walk.length?[walk,...cuts]:cuts,islands:out,cuts};
 }
