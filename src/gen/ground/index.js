@@ -6,7 +6,7 @@ import {planner} from '../streets2/block.js';
 import {planControls} from '../roads/control.js';
 import {fitToBuildings} from '../roads/indoors.js';
 import {buildLanes} from '../roads/lanes.js';
-import {Paint,buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
+import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
 import {footbridges} from '../roads/footbridges.js';
 import {medianBarriers} from '../roads/barriers.js';
@@ -20,7 +20,7 @@ import {samples} from '../../core/line.js';
 import * as clip from './clip.js';
 import {regionSteps} from './regions.js';
 import {openWalks} from '../roads/walks.js';
-import {paintPads,rampOpenings,rampsOf} from '../roads/ramps.js';
+import {warningPads,rampOpenings,rampsOf} from '../roads/ramps.js';
 import {markDeckWalks} from '../roads/deck-walks.js';
 import {curbStalls,drivewayStalls,kerbsideClass,packStalls,planParking,paintStalls,parkCars} from './parking.js';
 import {homesOf} from './drives/plan.js';
@@ -165,7 +165,8 @@ export function* groundSteps(tile) {
   fill(regions.road,plain,1);
   fill(regions.hard,plain,1);
   // Use the actual pavement exit for both the lowered kerb and the tactile pad, including flared corners.
-  const ramps=tile.landings?tile.landings.filter(l=>l.line.edge.curbed).map(l=>({x:l.x,z:l.z,dx:-l.ux,dz:-l.uz})):rampsOf(controls,vectors.crossings ?? []);
+  // A density estimate on one arm can miss a kerbed island or a concrete landing on the opposite bank.
+  const ramps=tile.landings?tile.landings.map(l=>({x:l.x,z:l.z,dx:-l.ux,dz:-l.uz})):rampsOf(controls,vectors.crossings ?? []);
   regions.openings=clip.union(regions.openings,...rampOpenings(ramps,area));
   fill(regions.openings,openings,1);
   const toCurbed=distanceTo(curbed,1),toPlain=distanceTo(plain,1),either=createGrid(area,1,Uint8Array);
@@ -248,17 +249,8 @@ export function* groundSteps(tile) {
     const packet=surfacePacket(meshRegion(within(g.region),bounds,4),'recSurface',field);
     if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4)));
   }
-  // Tactile tiles are coloured concrete on the walk. Keep them with the other
-  // surface finishes so that replacing a street's paint cannot erase a ramp.
-  const tactile=new Paint(bounds,field);
-  paintPads(tactile,ramps,vectors.paths,surfaceAt);
-  const panel=tactile.packet('recSurface');
-  if (panel) {
-    panel.uv=surfaceAttributes('concrete',panel.position.length/3).uv;
-    // The surface shader decodes square-root vertex colours.
-    panel.color=Uint8Array.from(tactile.color,v=>Math.round(Math.sqrt(v)*255));
-    flats.push(panel);
-  }
+  const panel=warningPads(meshes,ramps,vectors.paths,bounds,regions,signed,surfaceAt);
+  if (panel) flats.push(panel);
   if (flats.length) push(mergePackets(flats));
   if (water) meshes.push(...waterMeshes(tile,water,field));
   push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water));

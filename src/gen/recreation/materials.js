@@ -207,7 +207,7 @@ export function buildMaterial() {
       }`});
 }
 
-/** Flat regions. color gamma 2, uv=(pattern code, seed). World position drives the pattern. */
+/** Flat regions. color gamma 2, uv=(pattern code, seed), or (-1-u,v) in metres on a warning panel. */
 export function surfaceMaterial() {
   return inject(new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}),'surface',{
     vertexPars:'varying vec3 vTone,vAt;varying vec2 vKind;',
@@ -220,7 +220,22 @@ export function surfaceMaterial() {
         float broad=rFbm(w*.13+vKind.y),mid=rFbm(w*.9+vKind.y);
         vec3 c=vTone;
         gRough=.9;
-        if (code<.5) {                                    // acrylic court
+        if (code<0.) {                                    // curb ramp: ten rows of flat-topped domes per 61 cm module
+          vec2 panel=vec2(-1.-vKind.x,vKind.y),cell=panel/.061;
+          vec2 d=(fract(cell)-.5)*.061,fw=fwidth(panel);
+          float r=length(d),aa=max(.0005,.5*max(fw.x,fw.y)),fade=1.-smoothstep(.006,.017,aa);
+          float top=1.-smoothstep(.006-aa,.006+aa,r),base=1.-smoothstep(.013-aa,.013+aa,r);
+          float rim=1.-smoothstep(.017-aa,.017+aa,r);
+          vec2 q=panel/.61;
+          float joint=max(rLine(q.x,.012,fwidth(q.x)),rLine(q.y,.012,fwidth(q.y)));
+          c*=(.92+.1*mid)*(1.-.58*joint)*(1.+fade*(.17*top-.14*(base-top)-.42*(rim-base)));
+          // Rotate the radial slope into the walk's world frame using the local UV gradients.
+          vec2 dx=dFdx(w),dy=dFdy(w),g=vec2(dot(d,dFdx(panel)),dot(d,dFdy(panel)));
+          float det=dx.x*dy.y-dx.y*dy.x;
+          vec2 radial=vec2(g.x*dy.y-g.y*dx.y,g.y*dx.x-g.x*dy.x)*sign(det)/max(abs(det),1e-10);
+          gBump=vec3(radial.x,0.,radial.y)*(.7*fade*(base-top)/max(r,.001));
+          gRough=.73-.22*top*fade;
+        } else if (code<.5) {                             // acrylic court
           c*=.92+.14*broad;c*=.95+.1*rFine(w*46.,px*46.);
           c*=1.-.1*smoothstep(.62,.8,mid)*broad;
           gRough=.82;
