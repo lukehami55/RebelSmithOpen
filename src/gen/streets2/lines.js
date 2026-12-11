@@ -64,7 +64,10 @@ export function specLines(edge) {
       if (/bike|bus/.test(a.kind+b.kind)) continue;
       const side=a.kind==='lane'?1:-1;
       if (side<0 && edge.oneway && (edge.rank>=5 || edge.link)) line('left',at+.1,YELLOW,'solid');
-      else if (b.kind!=='parking' && a.kind!=='parking' || edge.rank>=5) line(side>0?'right':'left',at-side*.1,WHITE,'solid');
+      else if (b.kind!=='parking' && a.kind!=='parking' || edge.rank>=5) {
+        line(side>0?'right':'left',at-side*.1,WHITE,'solid');
+        if (/parking/.test(a.kind+b.kind)) out.at(-1).parking=true;   // the parking lane's edge line: the road kit keeps it with the stall marks
+      }
     }
   }
   // A one-way carriageway's left edge where nothing lies beyond its first lane (a freeway's left shoulder is in the list).

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {marksAt} from '../gen/vegetation/ground-marks.js';
 import {seasonal} from './season-shade.js';
 import {uAnchor} from './anchor.js';
+import {roadLook} from '../core/roadlook.js';
 
 // Linear reflectances. parched..lush for turf; one value for the rest.
 const PALETTES={
@@ -340,8 +341,22 @@ export function createGroundMaterials(textures) {
   seasonal(paint,'paint');
   paint.customProgramCacheKey=()=>'ground:paint';
   paint.name='ground.paint';
+  // (roads-y3 wear) Tyre tracks only darken what lies beneath them: no light, no colour, one multiply (framebuffer × (1 − alpha)).
+  // Vertex alpha says how worn; they fade out by 260 m, past which a 0.9 m track is under a pixel.
+  let wear=null;
+  if (roadLook('wear')) {
+    wear=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,fog:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6,
+      blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.ZeroFactor,blendDst:THREE.OneMinusSrcAlphaFactor});
+    wear.onBeforeCompile=program=>{
+      program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying float vRange;').replace('#include <project_vertex>','#include <project_vertex>\nvRange=-mvPosition.z;');
+      program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\nvarying float vRange;')
+        .replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.a*=.7*(1.-smoothstep(150.,260.,vRange));');
+    };
+    wear.customProgramCacheKey=()=>'ground:wear';
+    wear.name='ground.wear';
+  }
   return {
-    paint,uniforms:shared,
+    paint,wear,uniforms:shared,
     /** The turf colour the shader settles to, for things that grow out of it. cls: cover channel (0 lawn, 1 dry, 2 rough, 3 forest ...). */
     turf(lushness,cls) {
       const p=shared.pal.value.map(v=>[v.x,v.y,v.z]),s=(e0,e1,v)=>{const t=Math.max(0,Math.min(1,(v-e0)/(e1-e0)));return t*t*(3-2*t);},mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k);

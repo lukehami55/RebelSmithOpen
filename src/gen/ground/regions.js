@@ -1,15 +1,17 @@
 // Partitions the window into non-overlapping ground regions. Order of ownership:
 // water, streets, lots, driveways, walks, courts, then open ground.
+import {roadLook} from '../../core/roadlook.js';
 import {samples,slice,lengthOf,project} from '../../core/line.js';
 import {overlaps,insidePolygon} from '../../data/geography.js';
 import {heading,isMinor} from '../roads/network.js';
 import {busBays} from '../streetscape/bays.js';
 import {transitStrips} from '../streetscape/transit.js';
 import {medianBodies} from '../streetscape/medians.js';
+import {applyKitRegions} from '../roads/kit/game-hook.js';
 import {approachIslands} from '../streetscape/approach-islands.js';
 import {junctionIslands} from '../streetscape/splitters.js';
 import {roundaboutIslands} from '../streetscape/roundabouts.js';
-import {planIslands,mappedRefuges,junctionPavement} from '../streetscape/islands.js';
+import {planIslands,mappedRefuges,junctionPavement,raisedPart} from '../streetscape/islands.js';
 import {protectedLanes} from '../streetscape/lane-space.js';
 import {planWalks} from '../streetscape/walks.js';
 import {crossingLines,medianCuts} from '../streetscape/crossings.js';
@@ -29,6 +31,8 @@ import {waterRegion} from '../water/region.js';
 import {readHardGround} from './hard.js';
 import {engineJunctions} from '../streets2/junctions.js';
 import {frontageWalks} from '../streets/kerbs.js';
+// (roads-y3 islands) Street concrete is the walks' concrete, not a court's.
+const poured=fill=>fill==='concrete' && roadLook('islands')?'kerb-concrete':fill;
 
 const {union,subtract,intersect,corridor,polygonRegion,fillet,circle,clean,dropSmall,rectRegion,offset}=clip;
 
@@ -186,6 +190,15 @@ export function* regionSteps(tile,network,frontage,site) {
     }
     streets.curbed=subtract(streets.curbed,free);streets.open=subtract(streets.open,free);
   }
+  if (roadLook('junctions')) for (let k=islands.length-1;k>=0;k--) {
+    const island=islands[k];
+    if (island.form!=='channelising' || island.paint) continue;
+    const parts=raisedPart(tile,island);
+    if (!parts) continue;
+    streets.open=union(streets.open,subtract(polygonRegion([island]),...(parts.length?[polygonRegion(parts)]:[])));
+    islands.splice(k,1,...parts);
+  }
+  applyKitRegions(tile,streets,median,islands,site,padded);   // ?roadkit=1 (gen/roads/kit/game-hook.js)
   tile.streetIslands=islands;
   for (const island of islands) {
     if (island.paint) {
@@ -195,9 +208,9 @@ export function* regionSteps(tile,network,frontage,site) {
     (tile.kitOutlines ??= []).push(island);
     // A kerbed island is ground at kerb height, finished; only a roundabout's mountable apron rises on its own.
     if (island.form==='roundabout') site.recreation.push({...island,kind:'island',finish:island.fill});
-    else if (island.fill!=='semi') site.recreation.push({...island,kind:'flat',finish:island.fill});
+    else if (island.fill!=='semi') site.recreation.push({...island,kind:'flat',finish:poured(island.fill)});
   }
-  for (const b of median.bodies) if (b.fill!=='grass') site.recreation.push({...b,kind:'flat',finish:b.fill});
+  for (const b of median.bodies) if (b.fill!=='grass') site.recreation.push({...b,kind:'flat',finish:poured(b.fill)});
   // Water gives way to every street on the ground: those cross on a bank.
   const water=waterRegion(tile,union(streets.curbed,streets.open,...streets.lots));
   const parking=polygonRegion(vectors.parking.filter(p=>overlaps(p.box,padded)));

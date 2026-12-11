@@ -100,7 +100,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   const segments=fetched[1].status==='fulfilled'?fetched[1].value.segments:new Map();
   const read=polygonReader(origin,padded),grow=d=>padded.map((v,i)=>i<2?v-d:v+d),readSite=polygonReader(origin,grow(SITE_REACH)),readGolf=polygonReader(origin,grow(GOLF_REACH));
   const out={...readWays(segments,origin,padded),paved:[],airways:[],works:[],water:[],streams:[],woods:[],land:[],zones:[],parking:[],pitches:[],pools:[],
-    playgrounds:[],grounds:[],parkingFar:[],garages:[],barriers:[],farmland:[],wetland:[],sand:[],golf:[],crossings:[],stops:[],signals:[],treeRows:[],bridges:[],errors};
+    playgrounds:[],grounds:[],parkingFar:[],garages:[],barriers:[],farmland:[],wetland:[],sand:[],golf:[],crossings:[],stops:[],signals:[],kitPoints:{crossings:[],stops:[],signals:[]},treeRows:[],bridges:[],errors};
   for (const tile of layers[2]) {
     for (const f of tile.water ?? []) {
       if (f.type===3) {
@@ -148,6 +148,9 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
       for (const g of f.geom) {
         const point=toWorld(g[0],g[1],origin);
         if (point[0]>=padded[0] && point[0]<=padded[2] && point[1]>=padded[1] && point[1]<=padded[3]) out[list].push({point,kind:f.tags.class,tags});
+        // the road kit's window reaches past the tile's halo (its build holds a block plus 160 m): it reads its map
+        // points from everything the wide fetch holds, so a stop sign just outside the halo is seen by every tile alike
+        if (point[0]>=padded[0]-SITE_REACH && point[0]<=padded[2]+SITE_REACH && point[1]>=padded[1]-SITE_REACH && point[1]<=padded[3]+SITE_REACH) out.kitPoints[list].push({point,kind:f.tags.class,tags});
       }
     }
   }

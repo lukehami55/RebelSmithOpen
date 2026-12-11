@@ -186,6 +186,51 @@ export function dashRuns(edge,s0,s1) {
   return out.sort((a,b)=>a[0]-b[0]);
 }
 
+// (roads-y3 wear) World-fixed value noise, so a track's strength agrees whichever tile lays it.
+const wHash=(i,j)=>{let h=Math.imul(i|0,374761393)+Math.imul(j|0,668265263);h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967296;};
+function wNoise(x,z) {
+  const i=Math.floor(x),j=Math.floor(z),u=x-i,v=z-j,a=u*u*(3-2*u),b=v*v*(3-2*v);
+  return (wHash(i,j)*(1-a)+wHash(i+1,j)*a)*(1-b)+(wHash(i,j+1)*(1-a)+wHash(i+1,j+1)*a)*b;
+}
+const TRACK=[.03,.03,.03],RIM=.45,GAUGE=.88;
+/** Two soft dark tracks down the middle of every lane between adjacent lines (0.88 m either side of its middle), worn to a different
+ *  depth along the way (world-fixed noise), faded in and out at the ends. The lines' own easing is followed, so tracks stay in lane. */
+function tyreTracks(wear,edge,lines,j,s0,s1) {
+  const m=pointAt(edge.points,(s0+s1)/2);
+  (wear.log ??=[]).push({id:edge.id,cls:edge.cls,x:Math.round(m.x),z:Math.round(m.z),s0:Math.round(s0),s1:Math.round(s1),len:Math.round(edge.length),lines:lines.map(q=>+q.off.toFixed(1)).join(' ')});
+  if (s1-s0<8) return;
+  const offs=lines.map((q,i)=>{const a=j.a?.match?.[i] ?? null,b=j.b?.match?.[i] ?? null;return s=>blend(q.off,a,b,j,s,edge.length);});
+  const mid=(s0+s1)/2;
+  // A lane bounded by the kerb, not a line: the pavement's edge (less its gutter) bounds it. An unmarked two-way street: its middle.
+  const [left,right]=sidesAt(edge,mid),gutter=edge.curbed?.5:.3;
+  for (const o of [-left+gutter,right-gutter,...(!edge.oneway && !lines.length?[0]:[])]) if (!offs.some(f=>Math.abs(f(mid)-o)<1.1)) offs.push(()=>o);
+  const order=offs.map((f,i)=>[f(mid),i]).sort((p,q)=>p[0]-q[0]);
+  const busy=Math.min(1,.3+.1*(edge.rank ?? 4));
+  // Between two yellow lines is a median or a shared turn lane, not a travelled lane.
+  const yellow=i=>i<lines.length && lines[i].color[2]<.4;
+  for (let k=1;k<order.length;k++) {
+    const A=offs[order[k-1][1]],B=offs[order[k][1]],gap=order[k][0]-order[k-1][0];
+    if (gap<2.7 || gap>5.2 || yellow(order[k-1][1]) && yellow(order[k][1])) continue;
+    const list=samples(slice(edge.points,s0,s1),6);
+    if (list.length<2) continue;
+    for (const side of [-1,1]) {
+      const put=list.map(v=>{
+        const s=s0+v.s,c=(A(s)+B(s))/2,half=(B(s)-A(s))/2,o=c+side*Math.min(GAUGE,half-.7),x=v.x-v.dz*o,z=v.z+v.dx*o;
+        const ends=Math.min(1,(s-s0)/10,(s1-s)/10),n=wNoise(x*.06,z*.06)*.65+wNoise(x*.21+17,z*.21+5)*.35;
+        return {x:v.x,z:v.z,dx:v.dx,dz:v.dz,o,k:Math.max(0,ends)*busy*(.4+.6*n)};
+      });
+      for (let i=1;i<put.length;i++) {
+        const u=put[i-1],v=put[i],mx=(u.x-u.dz*u.o+v.x-v.dz*v.o)/2,mz=(u.z+u.dx*u.o+v.z+v.dx*v.o)/2;
+        if (!wear.inside(mx,mz)) continue;
+        // Across: clear rim, worn middle, clear rim (alpha by vertex).
+        const ids=[];
+        for (const w of [u,v]) for (const [d,a] of [[-RIM,0],[0,.3],[RIM,0]]) ids.push(wear.vertex(w.x-w.dz*(w.o+d),w.z+w.dx*(w.o+d),[...TRACK,a*w.k]));
+        for (let q=0;q<2;q++) wear.index.push(ids[q],ids[q+1],ids[q+3],ids[q+1],ids[q+4],ids[q+3]);
+      }
+    }
+  }
+}
+
 /** Paints an edge's lines between two distances. */
 export function paintLines(paint,edge,s0,s1) {
   const j=joins(edge),lines=layoutOf(edge),end=Math.min(s1,edge.length),at0=s0<.02,at1=end>edge.length-.02;
@@ -194,9 +239,12 @@ export function paintLines(paint,edge,s0,s1) {
     // A line the neighbour does not carry on begins where the change is over.
     const from=j.a?.match && a===null && at0?Math.max(s0,j.a.reach):s0,to=j.b?.match && b===null && at1?Math.min(end,edge.length-j.b.reach):end;
     const off=s=>blend(q.off,a,b,j,s,edge.length);
+    const i0=paint.index.length;
     if (q.style==='solid') strip(from,to,off,q);
     else for (const [p,r] of dashRuns(edge,from,to)) strip(p,r,off,q);
+    if (q.parking) (paint.symbols ??=[]).push([i0,paint.index.length]);   // kept beside the road kit's kerbs (kit/game-hook.js)
   });
+  if (paint.wear && !edge.bridge && !edge.tunnel) tyreTracks(paint.wear,edge,lines,j,s0,end);
   function strip(p,r,off,q) {
     const line=r-p>.05?slice(edge.points,p,r):[];
     if (line.length<2) return;

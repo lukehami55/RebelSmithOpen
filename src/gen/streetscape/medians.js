@@ -2,6 +2,7 @@
 // carriageways themselves, so its outline is as smooth as theirs. Its finish is chosen once per median from the
 // photograph of all of it; where it is too narrow to mow it is concrete. Map lines and pictures inside it are evidence
 // for that choice, never surfaces of their own.
+import {roadLook} from '../../core/roadlook.js';
 import {overlaps} from '../../data/geography.js';
 import {project,samples} from '../../core/line.js';
 import {FINE_SPAN,decide,evidenceOf,hueOf} from '../../world/feature-evidence.js';
@@ -55,13 +56,13 @@ function finishOf(tile,id,rings,gap,bay=true) {
   // stand off the real kerbs, so its edges can be lane).
   const thin=gap<1.8,inset=!bay && gap>=6?Math.max(step,gap*.3):step;
   const list=gap<.9?[]:evidenceOf(tile).samples({id,kind:'median',parts:rings.map(outer=>({outer,holes:[]})),box},thin?{inset:.3,step:.5}:{inset,step});
-  const t={grass:0,pavers:0,concrete:0,gravel:0,n:0};
+  const t={grass:0,pavers:0,concrete:0,gravel:0,bright:0,warm:0,n:0};
   for (const p of list) {
     const c=[p.r,p.g,p.b],hue=colourClass(c),l=lightness(c);
     t.n++;
     if (p.v!=null?p.v>.16 || p.v>.07 && p.g>=p.r*.98:/green|olive/.test(hueOf(p.r,p.g,p.b))) t.grass++;
     else if (/red|brown|orange/.test(hue)) t.pavers++;
-    else if (l>140) t.concrete++;
+    else if (l>140) {t.concrete++;t.bright++;if (hue==='tan') t.warm++;}
     else if (/tan/.test(hue)) t.gravel++;
     else t.concrete+=.5;
   }
@@ -73,7 +74,9 @@ function finishOf(tile,id,rings,gap,bay=true) {
   if (t.grass>t.n*(bay?.25:.15)) return 'grass';
   // Away from a turn bay a median wide enough to plant is planted: a light read of its middle is shade, the mapped line standing off the real
   // kerb, or turn lanes (flushOf); only decorative hardscape plainly seen (pavers, gravel) is kept.
-  if (!bay) return ['pavers','gravel'].find(key=>t[key]>t.n*.6) ?? 'grass';
+  // (roads-y3 islands) A median the photograph shows bright and not green over most of its middle is poured, not planted: planted, its
+  // cover reads the concrete as bare soil and it draws as a brown bed.
+  if (!bay) return ['pavers','gravel'].find(key=>t[key]>t.n*.6) ?? (roadLook('islands') && t.bright>t.n*.5?tile.region?.arid && t.warm>t.bright*.5?'gravel':'concrete':'grass');
   return ['pavers','gravel'].find(key=>t[key]>t.n*.55) ?? (t.concrete>t.n*.7?'concrete':'grass');
 }
 

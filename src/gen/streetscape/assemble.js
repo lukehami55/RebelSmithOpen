@@ -177,6 +177,7 @@ export function assembleStreet(tile,plan) {
   // Median bodies whose middle the tile holds, for the audit (tools/look/audit-page.js, E rules).
   const [w,n,e,so]=tile.bounds;
   meta.medians=(tile.medianPlan?.bodies ?? []).filter(b=>{const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2;return x>=w && x<e && z>=n && z<so;}).map(b=>({fill:b.fill,ring:b.outer.map(([x,z])=>[Math.round(x*100)/100,Math.round(z*100)/100])}));
+  meta.islands=(tile.streetIslands ?? []).filter(i=>i.x>=w && i.x<e && i.z>=n && i.z<so).map(i=>({form:i.form,fill:i.fill,paint:Boolean(i.paint),x:Math.round(i.x),z:Math.round(i.z),ring:i.outer.map(([x,z])=>[Math.round(x*10)/10,Math.round(z*10)/10])}));
   meta.drives=(tile.drivePlan?.drives ?? []).filter(d=>d.x>=w && d.x<e && d.z>=n && d.z<so).map(d=>d.points.map(([x,z])=>[Math.round(x*100)/100,Math.round(z*100)/100]));
   out.meta={...meta,shade:plan.shade.length,stands:plan.stands.length,bands:tile.network.edges.reduce((n,e)=>n+(e.streetBands?.length ?? 0),0)};
   return out;
