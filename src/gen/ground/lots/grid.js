@@ -180,6 +180,7 @@ function makeGrid(lot,{roads,imagery,evidence,blocked}) {
   }
   const style=hashString(lot.key)%100<20?'hairpin':'single';
   const grid={key:lot.key,theta,c,s,alpha,pitch,phase,depth:dv/sin,dv,halves,source,strength:best?.score ?? 0,style};
+  stripeLimits(grid,lot,imagery);
   grid.runs=sideRuns(lot,roads,grid,ev);
   return grid;
 }
@@ -426,3 +427,53 @@ function fromOutline(lot,theta,dv) {
   return halves;
 }
 export {insideAny};
+
+// Exposed edges of a clearly striped lot. Pool the dividers over the whole
+// row. A single has no mate to locate its head line. Choose its setback by
+// how well a standard depth covers the stripe band. At an end, stop where
+// the repeated dividers stop (often before the outline, at a flush bed).
+function stripeLimits(grid,lot,imagery) {
+  if (!lot.mapped || !imagery || grid.source!=='photo' || grid.strength<CLEAR || grid.alpha<89*DEG) return;
+  const {theta,c,s,phase,pitch,dv,halves}=grid,[lo,,hi]=spanOf(lot.polys,theta);
+  if (hi-lo<40 || hi-lo>420) return;
+  const rgb=[0,0,0],lum=(u,v)=>{
+    const p=imagery.color(c*u-s*v,s*u+c*v,rgb);
+    return p?(p[0]+p[1]+p[2])/3:NaN;
+  };
+  for (const h of halves) {
+    const mid=(h.v0+h.v1)/2,lines=[],profile=new Float64Array(17);
+    for (let k=Math.floor((lo-phase)/pitch);k<=Math.ceil((hi-phase)/pitch);k++) {
+      const u=k*pitch+phase;
+      if (!insideAny(lot.polys,u*c-mid*s,u*s+mid*c)) continue;
+      let strength=0;
+      for (let i=0;i<17;i++) {
+        const v=mid+(i-8)*.5;
+        const ridge=lum(u,v)-(lum(u-.75,v)+lum(u+.75,v))/2;
+        if (!Number.isFinite(ridge)) continue;
+        const w=Math.max(-20,Math.min(20,ridge));
+        profile[i]+=w;
+        if (i>=4 && i<=12) strength+=w/9;
+      }
+      lines.push({k,strength});
+    }
+    const strong=lines.filter(q=>q.strength>=6);
+    if (strong.length<12 || strong.length<lines.length*.55) continue;
+    const peak=Math.max(...profile);
+    if (peak<lines.length*6) continue;
+    if (!halves.some(q=>q!==h && q.module===h.module)) {
+      const a=profile.findIndex(v=>v>peak*.45),b=profile.findLastIndex(v=>v>peak*.45);
+      const shift=(a+b-16)*.25;
+      if (a>0 && b<16 && Math.abs((b-a)*.5-dv)<=1 && Math.abs(shift)>=.5 && Math.abs(shift)<=1.25 &&
+          !halves.some(q=>q!==h && q.v0<h.v1+shift+4.8 && q.v1>h.v0+shift-4.8)) {
+        h.v0+=shift;h.v1+=shift;
+      }
+    }
+    // Require a second stripe at the expected pitch before treating a bright
+    // kerb as an end. Leave a lone weak end alone.
+    const ends=strong.filter((q,i)=>strong[i-1]?.k===q.k-1 || strong[i+1]?.k===q.k+1);
+    if (ends.length>=10) {
+      if (ends[0].k-lines[0].k>=2) h.first=ends[0].k;
+      if (lines.at(-1).k-ends.at(-1).k>=2) h.last=ends.at(-1).k-1;
+    }
+  }
+}

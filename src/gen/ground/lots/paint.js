@@ -1,5 +1,6 @@
 // Paint of a lot: stall lines, hatched aisles, the sign of access, arrows and words.
 import {paintArrow,paintWords} from './lettering.js';
+import {rectangle,reserved} from './storefront.js';
 
 const WHITE=[.86,.86,.83],BLUE=[.04,.17,.5],HATCH=[.8,.8,.77];
 const bar=(f0,f1,r0,r1)=>[[f0,r0],[f1,r0],[f1,r1],[f0,r1]];
@@ -9,7 +10,16 @@ export function paintMarks(paint,marks) {
   if (!marks) return;
   for (const b of marks.bars) paint.polygon([b.x,b.z],b.dx,b.dz,b.long?bar(1.2,1.2+b.long,b.r0,b.r1):bar(0,.5,b.r0,b.r1),b.yellow?YELLOW:WHITE);
   for (const a of marks.arrows) paintArrow(paint,a,WHITE);
-  for (const w of marks.words) paintWords(paint,w,w.yellow?YELLOW:WHITE);
+  const crossings=[...(marks.walks ?? []),...(marks.hatches ?? []).filter(q=>q.long>5)];
+  for (const w of marks.words) {
+    if (w.lines[0]==='FIRE LANE' && reserved(rectangle(w.x,w.z,w.dx,w.dz,1.6,6),crossings)) continue;
+    paintWords(paint,w,w.yellow?YELLOW:WHITE);
+  }
+  for (const w of marks.walks ?? []) {
+    const a=w.long/2,b=w.wide/2,o=[w.x,w.z];
+    paint.polygon(o,w.fx,w.fz,bar(-a,a,-b,b),[.45,.44,.42]);
+    for (const r of [-b,b-.25]) paint.polygon(o,w.fx,w.fz,bar(-a,a,r,r+.25),WHITE);
+  }
   for (const h of marks.hatches ?? []) hatchArea(paint,h);
 }
 
@@ -19,7 +29,7 @@ export function hatchArea(paint,h) {
   for (const shape of [bar(-a,a,-b,-b+.1),bar(-a,a,b-.1,b),bar(-a,-a+.1,-b,b),bar(a-.1,a,-b,b)]) paint.polygon(o,h.fx,h.fz,shape,WHITE);
   for (let k=-a-b;k<a+b;k+=.9*Math.SQRT2) {
     const strip=clipBox([[k-b,-b],[k-b+.15*Math.SQRT2,-b],[k+b+.15*Math.SQRT2,b],[k+b,b]],a,b);
-    if (strip.length>=3) paint.polygon(o,h.fx,h.fz,strip,WHITE);
+    if (strip.length>=3) paint.polygon(o,h.fx,h.fz,h.lean===1?strip.map(([f,r])=>[f,-r]).reverse():strip,WHITE);
   }
 }
 /** A polygon (f, r) cut to the box |f| <= a, |r| <= b. */
@@ -79,6 +89,12 @@ export function paintLot(paint,stalls,style=()=>'single') {
   const seen=new Set(),bins=new Map(),key=(x,z)=>`${Math.floor(x/4)},${Math.floor(z/4)}`;
   for (const p of stalls) {const k=key(p.x,p.z);if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(p);}
   for (const p of stalls) {
+    if (p.kind==='parallel') {
+      const u=p.pitch/2,d=p.depth/2;
+      paint.polygon([p.x,p.z],p.fx,p.fz,bar(-d,-d+.1,-u,u),WHITE);
+      paint.polygon([p.x,p.z],p.fx,p.fz,bar(d-.1,d,-u,u),WHITE);
+      continue;
+    }
     const h=p.depth/2,pin=style(p)==='hairpin',hx=p.x+p.fx*h,hz=p.z+p.fz*h,mate=mateOf(p,hx,hz,bins,key);
     // Two rows nose to nose: the lines run on to the stripe midway between their heads.
     const reach=mate?h+mate.gap/2:h;

@@ -9,13 +9,3 @@ Saved road inputs per place, then the network rebuilt in node from them. Places 
 - `agree.mjs --root <tree>` the largest gap between two neighbouring tiles' centrelines of the same edge.
 - `jitter.mjs --root <tree> --place p` runs the real traffic on the merged lanes and measures posed cars' sideways acceleration and
   yaw-rate jumps (near cars), and far cars' pose speed against their own.
-
-## Aerial checks (`aerial/`), evidence only: nothing here is ever drawn or read by the game
-
-Files go to `work/roads-a/aerial`, `work/roads-a/sheets`, `work/roads-a/checks`.
-- `aerial.mjs NAME lat,lon metres px [3,0,1]` NAIP true colour (or colour infrared) of a north-up square.
-- `overlay.mjs NAME place` the generated streets in that square (pixels for sheets, metres for the check).
-- `topdown.mjs --dist D --nobuild --names a,b --tag t` the game straight down over each square, with its ground corners on screen.
-- `sheet.py NAME t` aerial | game (warped to the same square) | aerial with generated kerbs, centrelines and paint.
-- `check.py NAME` measured: kerb offset (cross-sections every 2 m, pavement-to-vegetation edge by NDVI), centre offset, how evenly a
-  side's kerb stands off the real edge (shape spread), heading jumps; JSON scorecard and a full-resolution crop.

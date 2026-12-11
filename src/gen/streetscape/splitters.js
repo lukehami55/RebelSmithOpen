@@ -2,11 +2,11 @@ import {overlaps} from '../../data/geography.js';
 import {protectedLanes} from './lane-space.js';
 import {polygonRegion,subtract} from '../ground/clip.js';
 import {areaOf,boundsOf,centroid,insideShape,rectFrame,shapes} from '../recreation/geometry.js';
-import {readIsland,standsOut,roundSlip} from './islands.js';
+import {readIsland,standsOut,roundSlip,recoveredSlips} from './islands.js';
 
 // A slip and its two junction arms enclose a triangular pocket, even when the fillets cover it.
 export function junctionIslands(tile,network) {
-  const out=[],seen=new Set();
+  const fitted=recoveredSlips(tile,network),out=[...fitted],seen=new Set();
   for (const node of network.nodes.values()) {
     if (node.edges.length<3 || !overlaps([node.x,node.z,node.x,node.z],tile.bounds,55)) continue;
     const arms=node.edges.filter(q=>q.edge.oneway && !q.edge.bridge && !q.edge.roundabout && q.edge.length<62);
@@ -29,6 +29,7 @@ export function junctionIslands(tile,network) {
       }
       for (const q of shapes(subtract(polygonRegion([p]),...lanes))) {
         if (areaOf(q)<3.5 || rectFrame(q.outer).hv<.65) continue;
+        if (fitted.some(i=>insideShape(i.x,i.z,q))) continue;
         const [x,z]=centroid(q.outer),obs=readIsland(tile,q);
         if (obs && !onRound && !obs.paint && obs.fill==='concrete' && !obs.tan && !standsOut(tile,q)) continue;
         if (!obs || [...tile.vectors.nearBuildings,...tile.vectors.water,...tile.vectors.parking].some(p=>insideShape(x,z,p))) continue;

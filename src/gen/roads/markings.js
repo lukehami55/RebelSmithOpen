@@ -13,6 +13,7 @@ import {CROSSWALK} from './control.js';
 import {kerbAt} from '../streetscape/sides.js';
 import {surfaceOf} from './joints.js';
 import {ARROW_SIZE,arrowSize,laneArrow} from './symbols.js';
+import {sharedArrow} from './divided-entry.js';
 import {bayEntry,bayRun,dashRuns,joins,layoutOf,paintLines,sideLeg} from './sections.js';
 import {bayOf} from './sides.js';
 import {roadLook} from '../../core/roadlook.js';
@@ -319,7 +320,8 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     paint.over=surfaceOf(edge,structures,field);
     paint.off=edge.bridge?null:off;
     const A=armOf(edge,edge.a,'a'),B=armOf(edge,edge.b,'b');
-    if ((A?.inner || B?.inner) && ![edge.a,edge.b].some(n=>n.edges.some(q=>q.edge.roundabout))) {
+    const receiving=edge.a.divider && edge.b.channelised && !edge.link;
+    if (!receiving && (A?.inner || B?.inner) && ![edge.a,edge.b].some(n=>n.edges.some(q=>q.edge.roundabout))) {
       // A carriageway inside a junction carries no lines, only the crosswalk the junction lays across it.
       for (const [arm,points] of [[A,edge.points],[B,edge.points.toReversed()]]) {
         const cross=arm && crossingsOf.get(edge)?.get(arm);
@@ -332,7 +334,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     // Every line, band and bar of the street stops short of its arms' crosswalks, so no paint runs into crosswalk paint.
     const crossings=crossingsOf.get(edge);
     const barred=arm=>arm.bar!=null && (arm.control==='signal' || arm.control==='stop' && (edge.rank>=5 || arm.barred));
-    const inset=arm=>!arm?0:Math.max(arm.trim+(arm.crosswalk?5.2:arm.control==='none'?.4:1.9),(crossings.get(arm)?.far ?? -9)+1.2,barred(arm)?arm.stop-.3:0);
+    const inset=arm=>!arm || arm===B && receiving?0:Math.max(arm.trim+(arm.crosswalk?5.2:arm.control==='none'?.4:1.9),(crossings.get(arm)?.far ?? -9)+1.2,barred(arm)?arm.stop-.3:0);
     for (const [a,b] of clear(A?inset(A):0,edge.length-(B?inset(B):0))) paintBands(paint,edge,a,b);
     if (edge.roundabout) continue;
     for (const [a,b] of clear(Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),edge.length-Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0))) edgeLines(paint,edge,a,b);
@@ -392,7 +394,13 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
           entering.forEach((r,i)=>{if (mixed[i]) lay(r,d,mixed[i]);});
         }
       }
-      // No surveyed turn lanes: no arrows (what a lane may do is not guessed; a shared centre lane's bay is painted above).
+      // Only the remaining through/left approach of a separated right turn.
+      // The map must allow the continuation and the image must show the mark.
+      if (!told && !edge.turns && !away && arm.control==='signal' && edge.b.divider && entering.length===1 &&
+          edge.b.edges.some(q=>q.out && !q.edge.oneway && q.edge.name===edge.name)) {
+        const L=arrowLength('ls',size),d=sharedArrow(imagery,at,entering[0],stop+4,edge.length);
+        if (d!=null) lay(entering[0],Math.min(d,edge.length-L-.15),'ls');
+      }
     }
   }
   paint.over=paint.covered=null;

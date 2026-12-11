@@ -11,6 +11,7 @@ import {wallRoom} from './walls.js';
 import {evenLaneTags,medianOf,surveyedLanes} from './lane-count.js';
 import {centreAlong,centreQuestion} from './centre-lane.js';
 import {alignRuns,placeLines} from './runs.js';
+import {fitDividedEntries} from './divided-entry.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 // Names of junctions are read on the Earth (core/fixed.js): one street has one name, and one order, from any start.
@@ -377,6 +378,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
   alignRuns(edges);
   placeLines(edges);
   for (const edge of edges) if (edge.shift) edge.box=boxOf(edge.points);
+  fitDividedEntries(nodes,imagery);
   alignGores(nodes);
   planTapers(nodes);
   for (const edge of edges) for (const end of ['a','b']) edge[end==='a'?'trimA':'trimB']=trim(edge,end);

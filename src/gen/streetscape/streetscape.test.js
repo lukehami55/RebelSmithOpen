@@ -21,7 +21,8 @@ import {cycleTracks} from './cycle-tracks.js';
 import {planWalks} from './walks.js';
 import {medianBodies} from './medians.js';
 import {crossingOf,medianCuts} from './crossings.js';
-import {corridor,areaOf} from '../ground/clip.js';
+import {corridor,areaOf,rectRegion,intersect,subtract,polygonRegion,toPolygons} from '../ground/clip.js';
+import {planLandings} from './landings.js';
 import {readCrossing} from './read-crossing.js';
 import {fitDiamondFixtures} from '../recreation/fixtures.js';
 import {shadowBowls} from '../recreation/read-transition.js';
@@ -158,8 +159,9 @@ test('mapped roadside cycleways follow the path bearing and skip perpendicular c
   const edge={id:'e',points:[[-60,0],[60,0]],box:[-60,0,60,0],rank:5,half:5,length:120,cls:'secondary'},path={cls:'cycleway',oneway:1,points:[[-50,7.4],[0,6.6],[50,7.2]],box:[-50,6.6,50,7.4]};
   const plan=p=>{const t={...tile,bounds:[-64,-64,64,64],padded:[-128,-128,128,128],surfaceAt:()=>'path',vectors:{paths:[p]}};planWalks(t,{edges:[edge]});return t;};
   const t=plan(path),line=t.walkPlan.lines[0];
-  // Beside the street it keeps one offset from the kerb: the surveyor's wobble is gone.
-  for (const [x,z] of line.points) if (Math.abs(x)<30) assert.ok(Math.abs(Math.abs(z)-7.1)<.35,`z ${z}`);
+  // Beside the street it keeps one offset from the kerb, end to end: the surveyor's wobble is gone. Mapped 1.6-2.4 m from the kerb to its
+  // middle, a 2.8 m cycleway leaves under .7 m of verge, so it is the attached piece (the kerb at 5 m, its middle at 6.4 m).
+  assert.ok(line.points.length>=2 && line.points.every(([,z])=>Math.abs(z-6.4)<.05),`z ${line.points.map(p=>p[1])}`);
   assert.ok(cycleTracks(t)[0].marks.every(p=>p.dx>0));assert.ok(cycleTracks(t)[0].marks.length);
   assert.deepEqual(cycleTracks(plan({...path,oneway:0})),[],'a shared two-way path keeps its own finish');
   // Drawn inside the kerbs: the street's bike lane, not a path.
@@ -168,6 +170,38 @@ test('mapped roadside cycleways follow the path bearing and skip perpendicular c
   // Too close to the kerb to leave a verge: it joins the kerb.
   const attached=plan({cls:'footway',sidewalk:true,points:[[-50,6.1],[50,6.1]],box:[-50,6.1,50,6.1]}).walkPlan.lines[0];
   assert.ok(attached.points.filter(([x])=>Math.abs(x)<30).every(([,z])=>Math.abs(z-5.8)<.05));
+});
+
+test('a bus stop beside a walk gets a boarding pad from the kerb and a shelter pad behind the walk, of standard sizes',()=>{
+  const edge={id:'e',points:[[-60,0],[60,0]],box:[-60,0,60,0],rank:5,half:5,length:120,cls:'secondary'};
+  const walk={id:'w',cls:'footway',points:[[-50,7.1],[50,7.1]],box:[-50,7.1,50,7.1]};
+  const t={...tile,bounds:[-64,-64,64,64],padded:[-128,-128,128,128],surfaceAt:()=>'path',vectors:{paths:[walk],busStops:[{kind:'bus_stop',point:[3,6.2],tags:{shelter:'yes'}}]}};
+  const {pads,lines}=planWalks(t,{edges:[edge]});
+  assert.equal(pads.length,1);
+  // The walk keeps its own line past the stop: the pads are pieces of their own.
+  assert.ok(lines[0].points.every(([,z])=>Math.abs(z-lines[0].points[0][1])<.01));
+  const [shelter,board]=pads[0].rings,span=(r,i)=>[Math.min(...r.map(q=>q[i])),Math.max(...r.map(q=>q[i]))];
+  // Boarding area: 9.1 m along the kerb, from the kerb at least 2.44 m deep (PROWAG R309.2.1).
+  assert.ok(Math.abs(span(board,0)[1]-span(board,0)[0]-9.1)<.05 && span(board,1)[0]<5.01 && span(board,1)[1]>=5+2.44-.01,JSON.stringify(span(board,1)));
+  // Shelter pad behind the walk (its back at 5 + 2.85 + .8), one of the standard depths and lengths; the shelter stands on it facing the street.
+  const back=lines[0].points[0][1]+.8,[z0,z1]=span(shelter,1);
+  assert.ok(Math.abs(z0-(back-.2))<.05 && [2.4,3,3.6,4.6].some(d=>Math.abs(z1-back-d)<.05),`${z0} ${z1} ${back}`);
+  assert.ok(pads[0].shelter.z>z0 && pads[0].shelter.z<z1 && Math.abs(Math.cos(pads[0].shelter.yaw)+1)<1e-6 || Math.abs(Math.sin(pads[0].shelter.yaw))<1e-6);
+});
+
+test('a crosswalk lands behind its kerbs; facing landings join through their refuge, cut at grade; a lone landing joins the walk',()=>{
+  // A 10 m street along x with a 4 m refuge island halfway across the crosswalk's line, and a walk 3 m behind the far kerb.
+  const pavement=rectRegion([-30,-5,30,5]),island={form:'channelising',fill:'grass',x:0,z:0,outer:[[-6,-1],[6,-1],[6,1],[-6,1]]};
+  const lines=[{x:0,z:-3,dx:1,dz:0,k:0,left:2,right:2,edge:{}},{x:0,z:3,dx:1,dz:0,k:0,left:2,right:2,edge:{}}];
+  const walk={points:[[-30,8],[30,8]],half:.9};
+  const out=planLandings(lines,subtract(pavement,polygonRegion([island])),[island],[walk]);
+  assert.equal(out.landings.length,4);
+  // The refuge is cut through between the two crosswalks: two pieces of island either side of a passage.
+  assert.equal(out.islands.length,2);
+  assert.ok(out.islands.every(i=>Math.max(...i.outer.map(q=>Math.abs(q[0])))>5.9 && Math.min(...i.outer.map(q=>Math.abs(q[0])))>1.2));
+  const at=(x,z)=>toPolygons(intersect(out.walks[0],rectRegion([x-.1,z-.1,x+.1,z+.1]))).length>0;
+  assert.ok(at(0,0),'the passage through the refuge');
+  assert.ok(at(0,6.2) && at(0,7.5),'the landing behind the far kerb and its connector to the walk');
 });
 
 test('a median is one body between the kerbs, planted from 1.8 m across unless the photograph shows it hard',()=>{
