@@ -7,6 +7,7 @@ import {canopyOf} from '../vegetation/read.js';
 import {evidenceOf} from '../../world/feature-evidence.js';
 import {groundToneOf} from '../../world/evidence-ground.js';
 import {metres,pixelReader} from './pixels.js';
+import {plantedVerges} from './planted-verges.js';
 
 export const COVER=['lawn','dry','rough','forest','soil','gravel','sand','crop','mulch','marsh'];
 export const CLASS=Object.fromEntries(COVER.map((name,i)=>[name,i+1]));
@@ -109,7 +110,10 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
   settle(grid,condition,lush);
   inherit(grid,woods,base);
   majority(grid);
-  return {grid,condition,lie};
+  // Only the finish uses this evidence. Keep the class grid used for placement intact.
+  const verge=region.arid && step===1 && plantedVerges(grid,CLASS,{isRoad,surfaceAt:tile.surfaceAt,
+    woods,fields,beach,marsh,veg,span,paved,fresh,lum,bright});
+  return {grid,condition,lie,verge};
 }
 
 const RIMX=[1.6,-1.6,0,0,1.1,-1.1,1.1,-1.1],RIMZ=[0,0,1.6,-1.6,1.1,1.1,-1.1,-1.1];
@@ -269,8 +273,16 @@ function majority(grid) {
 
 // Two RGBA weight maps plus condition, softened by a small blur so kits blend.
 // A: lawn, dry, rough, forest.  B: soil, gravel, sand, crop.  Mulch and marsh fold into soil/forest+rough.
-export function weightMaps({grid,condition,lie},bounds,size) {
-  const {bounds:[w,n],step,cols,rows,data}=grid,a=new Uint8Array(size*size*4),b=new Uint8Array(size*size*4),v=new Uint8Array(size*size),turn=new Uint8Array(size*size).fill(255);
+export function weightMaps({grid,condition,lie,verge},bounds,size) {
+  const {bounds:[w,n],step,cols,rows}=grid,a=new Uint8Array(size*size*4),b=new Uint8Array(size*size*4),v=new Uint8Array(size*size),turn=new Uint8Array(size*size).fill(255);
+  let data=grid.data;
+  if (verge) {
+    data=data.slice();condition=condition.slice();
+    for (let i=0;i<data.length;i++) if (verge[i] && data[i] && data[i]!==CLASS.marsh && data[i]!==CLASS.sand) {
+      data[i]=CLASS.lawn;
+      condition[i]=Math.max(condition[i],verge[i]);
+    }
+  }
   const cell=(bounds[2]-bounds[0])/size,channels=new Float32Array(8),R=2;
   const weight=[1,4,6,4,1];
   for (let r=0;r<size;r++) for (let k=0;k<size;k++) {
