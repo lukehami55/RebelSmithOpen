@@ -1,7 +1,7 @@
 // One street through all the pieces it is mapped in. Where two pieces continue one another their lines agree at the joint
 // (same direction, same offsets: halfway between the two) and each piece carries its half of the change; broken lines keep one rhythm along the whole
 // mapped segment. A piece asks only its own two neighbours, so every tile paints and drives the same street.
-import {lengthOf,pointAt,samples,slice} from '../../core/line.js';
+import {lengthOf,pointAt,project,samples,slice} from '../../core/line.js';
 import {heading,isMinor} from './network.js';
 import {laneOffsets} from './offsets.js';
 import {designSpeed,sidesAt,taperLength} from './gores.js';
@@ -362,6 +362,14 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
       const lo=gain('a')?reach:0,hi=gain('b')?edge.length-reach:edge.length;
       dots(from,Math.min(to,lo),0,1);dots(Math.max(from,hi),to,edge.length,-1);
       for (const [p,r] of dashRuns(edge,Math.max(from,lo),Math.min(to,hi))) strip(p,r,off,q);
+    } else if (q.style==='solid' && edge.oneway && q.group==='left' && q.color[2]<.3 &&
+      (edge.a.medianAccess || edge.b.medianAccess)) {
+      // Use the same two noses as the curb. The service path crosses
+      // diagonally, so neither of its endpoints defines the paint break.
+      const station=([x,z])=>project(edge.points,x,z).s;
+      const lo=edge.a.medianAccess?Math.max(from,...edge.a.medianAccess.map(station)):from;
+      const hi=edge.b.medianAccess?Math.min(to,...edge.b.medianAccess.map(station)):to;
+      strip(lo,hi,off,q);
     } else if (q.style==='solid') strip(from,to,off,q);
     else for (const [p,r] of dashRuns(edge,from,to)) strip(p,r,off,q);
     if (q.parking) (paint.symbols ??=[]).push([i0,paint.index.length]);   // kept beside the road kit's kerbs (kit/game-hook.js)

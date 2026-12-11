@@ -100,7 +100,7 @@ export function accessOpening(e,image) {
   if (!l || !r || l+r<22) return null;
   // A short rounded tip, flaring away from the path of turning cars.
   const w=span*.38;
-  return {outer:[at(-l-3,-w),at(r+3,-w),at(r+.35,-1),at(r,0),at(r+.35,1),at(r+3,w),
+  return {tips:[at(-l,0),at(r,0)],outer:[at(-l-3,-w),at(r+3,-w),at(r+.35,-1),at(r,0),at(r+.35,1),at(r+3,w),
     at(-l-3,w),at(-l-.35,1),at(-l,0),at(-l-.35,-1)]};
 }
 
@@ -264,7 +264,10 @@ export function medianBodies(tile,network,pavement) {
   const medians=new Map(),bays=[],refuges=[];
   for (const e of network.edges) if (e.cls==='service' && overlaps(e.box,tile.padded,36)) {
     const opening=accessOpening(e,tile.imagery);
-    if (opening) bays.push(opening);
+    if (opening) {
+      bays.push(opening);
+      e.a.medianAccess=e.b.medianAccess=opening.tips;
+    }
   }
   for (const e of ways) delete e.medianOwnsYellow;
   runs.forEach((r,i)=>{const k=find(i);if (!medians.has(k)) medians.set(k,[]);medians.get(k).push(r);});
