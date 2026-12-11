@@ -18,6 +18,10 @@ export function goreSections(node) {
   // A slip with a raised refuge already has a physical nose. A second
   // hatched gore here would overlap the shoulder and the pedestrian route.
   if (!node.gore || node.channelised || !node.edges.some(q=>q.edge.freeway || q.edge.link)) return [];
+  // The same short slip can have a gore at its other end on the cross
+  // street. Keep the whole corner clear of ramp hatching, in both directions.
+  if (node.edges.some(({edge:e,out})=>e.link && !e.freeway && e.length<80 &&
+    (out?e.b:e.a)?.channelised)) return [];
   const starts=node.edges.filter(q=>q.out),exit=starts.length===2;
   const arms=(exit?starts:node.edges.filter(q=>!q.out)).map(q=>q.edge).sort((a,b)=>Number(a.link)-Number(b.link) || b.half-a.half);
   if (arms.length!==2) return [];
