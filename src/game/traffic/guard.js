@@ -1,6 +1,7 @@
 // Nobody drives through anybody: each driver near the player looks along its own path for other vehicles off its lane
 // (crossing, merging, turning) and for rubble, and gives way by who reaches whom first. Pure; no three.
 import {lateral} from './driver.js';
+import {aheadAt} from './path.js';
 
 export function createGuard(index,world) {
   const p={x:0,y:0,z:0,dx:0,dz:0,i:0};
@@ -13,10 +14,8 @@ export function createGuard(index,world) {
     // The lanes ahead are linked anew only when the index is (rebuilt counts it; heal runs then too).
     const was=car.routeOf;
     if (was && was.lane===lane && was.next===next && was.s===q && was.n===n && was.side===side && was.at===index.rebuilt) {car.routeN=was.k;return;}
-    for (;k<n && k<13;k++,q+=3) {
-      while (lane && q>lane.length) {q-=lane.length;lane=next;next=lane?.nextLanes?.[0];}
-      if (!lane) break;
-      index.at(lane,q,p);
+    for (;k<n && k<13;k++) {
+      if (!aheadAt(car,k*3,index,p)) break;
       out[k*2]=p.x-p.dz*side;out[k*2+1]=p.z+p.dx*side;
     }
     car.routeN=k;

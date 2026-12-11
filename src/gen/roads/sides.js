@@ -44,8 +44,12 @@ export function fitSides(edges) {
   // assigns it to one approach, restore the actual routable lane and its
   // ordered turns before deriving the divider, stop line and arrows.
   for (const e of edges) {
-    const bay=bayOf(e),k=bay==='forward'?0:1;
-    if (!bay || e.bridge || e.link || e.turns[bay].length!==e.lanes[k]+1) continue;
+    if (e.oneway || !(e.centre>0) || e.bridge || e.link || e.facts?.both || e.facts?.turns?.both || e.turns?.both) continue;
+    const k=['forward','backward'].findIndex((key,i)=>{
+      const t=e.turns?.[key];
+      return t?.length===e.lanes[i]+1 && (leftOnly(t[0]) || t.at(-1)?.length && t.at(-1).every(v=>/right/.test(v)));
+    });
+    if (k<0) continue;
     e.lanes=e.lanes.slice();e.lanes[k]++;e.centre=0;
   }
   for (const e of edges) {

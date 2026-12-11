@@ -52,8 +52,14 @@ export function roadsAt(arms) {
 export function junctionTraffic(arms) {
   const roads=roadsAt(arms),[major,minor]=roads;
   // Where a freeway meets something, it merges: no signal stands on a motorway or a road with full control of access (HPMS 1).
-  if (!minor || major.arms.some(a=>a.cls==='motorway' && !a.link || a.access===1 && !a.link)) return null;
+  if (!minor || major.arms.some(a=>!a.link && (a.cls==='motorway' || a.access===1))) return null;
   const along=(a,b)=>a.dir[0]*b.dir[0]+a.dir[1]*b.dir[1];
+  // A ramp and a mainline merging in the same direction have no crossing
+  // movement. A one-way tee can have the same counts, but meets at an angle.
+  if (arms.length===3 && arms.every(a=>a.oneway)) {
+    const incoming=arms.filter(a=>a.enters),outgoing=arms.filter(a=>!a.enters);
+    if ((incoming.length===1 || outgoing.length===1) && incoming.every(a=>outgoing.every(b=>along(a,b)<-.85))) return null;
+  }
   // A divided road whose two carriageways meet here leaves it twice on each side; one carriageway alone is a right-in, right-out.
   const divided=major.arms.every(a=>a.oneway) && major.arms.some(a=>a.ft===2);
   const oneSide=divided && !major.arms.some((a,i)=>major.arms.some((b,j)=>j>i && along(a,b)>.9));

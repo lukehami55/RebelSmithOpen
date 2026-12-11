@@ -13,7 +13,7 @@ import {CROSSWALK} from './control.js';
 import {kerbAt} from '../streetscape/sides.js';
 import {surfaceOf} from './joints.js';
 import {ARROW_SIZE,arrowSize,laneArrow} from './symbols.js';
-import {bayEntry,paintLines} from './sections.js';
+import {bayEntry,bayRun,dashRuns,joins,layoutOf,paintLines,sideLeg} from './sections.js';
 import {bayOf} from './sides.js';
 import {roadLook} from '../../core/roadlook.js';
 import {railApproaches} from '../rails/index.js';
@@ -142,6 +142,77 @@ function surveyedArrows(edge,arm,count) {
   return out.some(k=>k && k!=='s')?out:null;
 }
 
+// One set of stations for the whole approach. Split pieces own their own
+// arrows, even when the stop line is on a different tile.
+function approachArrows(paint,edge,armOf,surfaceAt,clear) {
+  const lanes=laneOffsets(edge),size=arrowSize(edge);
+  for (const q of layoutOf(edge)) {
+    if (!q.side) continue;
+    const dir=q.dir,key=dir>0?'forward':'backward',list=lanes[key];
+    const run=bayRun(edge,dir,q.side),arm=armOf(run.last,run.last[run.end],run.end);
+    if (!arm || arm.inner || run.last.osm && !run.last.a.bayJoint &&
+        run.last[run.end].edges.some(o=>o.edge!==run.last && o.edge.osm===run.last.osm)) continue;
+    const stop=arm.stop ?? arm.bar ?? arm.trim+1;
+    const line=dir>0?edge.points:edge.points.toReversed();
+    for (let i=q.side<0?0:q.index;i<(q.side<0?q.index:list.length);i++) {
+      const words=edge.turns[key][i],turns=[...new Set(words.map(w=>ARROW[w]).filter(Boolean))].join('');
+      if (!turns || turns.includes('s')) continue;
+      const L=arrowLength(turns,size),first=stop+6,last=Math.min(run.length-run.entry-L-3,first+120);
+      if (first>last) continue;
+      // On busy divided approaches repeat midway when each pair has at
+      // least 20 m. Short or lightly travelled pockets use the two ends.
+      // HPMS is the two-direction total. edge.aadt on a carriageway is
+      // already apportioned to its own direction.
+      const busy=(edge.facts?.hpms?.aadt ?? edge.aadt)>=18000;
+      const count=last-first>90 || busy && last-first>=40?3:last-first>=L+12?2:1;
+      for (let k=0;k<count;k++) {
+        const tip=first+(last-first)*k/Math.max(1,count-1)-run.after,tail=tip+L;
+        if (tip<0 || tail>edge.length) continue;
+        const s=dir>0?edge.length-tail:tip;
+        if (!clear(s,s+L).some(([a,b])=>b-a>=L-.01)) continue;
+        const p=pointAt(line,edge.length-tail),o=list[i],x=p.x-p.dz*o,z=p.z+p.dx*o;
+        if (!paint.inside(x,z) || paint.off?.(x,z)) continue;
+        const sym=laneArrow(turns,size);
+        if (!edge.bridge && [[0,0],[L/2,sym.box[1]],[L/2,sym.box[3]],[L,0]].some(([f,r])=>surfaceAt(x+p.dx*f-p.dz*r,z+p.dz*f+p.dx*r)!=='road')) continue;
+        (paint.placed ??=[]).push({x:+x.toFixed(2),z:+z.toFixed(2),dx:+p.dx.toFixed(3),dz:+p.dz.toFixed(3),turns,size});
+        arrow(paint,[x,z],p.dx,p.dz,turns,size);
+      }
+    }
+  }
+}
+
+// A disappearing through lane directs traffic into its surviving neighbour.
+// A turn-only lane, a ramp or an ordinary width change is not a lane drop.
+function dropArrows(paint,edge,clear) {
+  if (edge.link || edge.freeway || edge.rank<5 || edge.length<55 || edge.bridge) return;
+  const j=joins(edge),lanes=laneOffsets(edge);
+  for (const [dir,key,end] of [[1,'forward','b'],[-1,'backward','a']]) {
+    const join=j[end],list=lanes[key];
+    if (list.length<2 || join?.taper!=='wide' || edge[end].gore || edge.turns?.[key] || join.edge.link) continue;
+    const next=laneOffsets(join.edge)[join.edge.a===edge[end]?'forward':'backward'];
+    if (next.length!==list.length-1) continue;
+    const line=dir>0?edge.points:edge.points.toReversed(),p=pointAt(line,edge.length);
+    const other=join.edge.a===edge[end]?join.edge.points[0]:join.edge.points.at(-1);
+    const lean=(other[0]-p.x)*-p.dz+(other[1]-p.z)*p.dx;
+    const left=Math.abs(lean+next[0]-list[1])<Math.abs(lean+next[0]-list[0]),sign=left?1:-1;
+    for (const station of [25,65]) {
+      // Keep the upstream symbol beside a dash, centred on its station,
+      // so the head cannot read as the next segment of a broken line.
+      const from=dir>0?Math.max(0,edge.length-75):50,to=dir>0?edge.length-50:Math.min(edge.length,75);
+      const runs=station>40?dashRuns(edge,from,to):[];
+      const centres=runs.filter(([a,b])=>b-a>3).map(([a,b])=>dir>0?edge.length-(a+b)/2:(a+b)/2);
+      const d=centres.length?centres.reduce((a,b)=>Math.abs(a-62)<Math.abs(b-62)?a:b)+3:station;
+      if (d+10>edge.length) continue;
+      const s=dir>0?edge.length-d:d-6;
+      if (!clear(s,s+6).some(([a,b])=>b-a>=5.99)) continue;
+      const t=pointAt(line,edge.length-d),o=left?list[0]:list.at(-1),origin=[t.x-t.dz*o,t.z+t.dx*o];
+      const part=pts=>paint.polygon(origin,t.dx,t.dz,pts.map(([f,r])=>[f,sign*r]),WHITE);
+      part([[0,-.65],[0,-.4],[4.4,.49],[4.4,.24]]);
+      part([[4.5,-.25],[4.25,.94],[6,.72]]);
+    }
+  }
+}
+
 /**
  * Where a bay's arrows stand (metres from the junction to each arrow's tip): one about 6 m back from the stop line or crosswalk, one
  * where the bay reaches its full width (past the taper where the street gains the lane on this piece), more between on a long bay,
@@ -265,6 +336,13 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     for (const [a,b] of clear(A?inset(A):0,edge.length-(B?inset(B):0))) paintBands(paint,edge,a,b);
     if (edge.roundabout) continue;
     for (const [a,b] of clear(Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),edge.length-Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0))) edgeLines(paint,edge,a,b);
+    for (const arm of [A,B]) {
+      if (!arm || arm.control!=='none' || arm.crosswalk || !sideLeg(edge,arm.end)) continue;
+      const reach=inset(arm),start=arm.end==='a';
+      for (const [a,b] of clear(start?0:edge.length-reach,start?reach:edge.length)) paintLines(paint,edge,a,b,true);
+    }
+    if (edge.turns) approachArrows(paint,edge,armOf,surfaceAt,clear);
+    dropArrows(paint,edge,clear);
     for (const [arm,points] of [[A,edge.points],[B,edge.points.toReversed()]]) {
       if (!arm) continue;
       // Frame: travelling away from the junction along `points`; entering traffic is on the left.
@@ -307,7 +385,13 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       else if (edge.centre && arm.control==='signal' && edge.length>arm.trim+45) for (const d of arrowStations(edge,arm,stop,arrowLength('l',size),false)) lay(mid,d,'l');
       // Surveyed turn lanes (OSM turn:lanes, at the end of the mapped way) paint what each lane may do.
       const told=surveyedArrows(edge,arm,entering.length);
-      if (told) for (const d of arrowStations(edge,arm,stop,Math.max(...told.filter(Boolean).map(t=>arrowLength(t,size))),true)) entering.forEach((r,i)=>{if (told[i]) lay(r,d,told[i]);});
+      if (told) {
+        const roles=layoutOf(edge).filter(q=>q.side && q.dir===(away?-1:1));
+        const mixed=told.map((t,i)=>!t || roles.length && (t==='s' || roles.some(q=>q.side<0?i<q.index:i>=q.index))?null:t);
+        if (mixed.some(Boolean)) for (const d of arrowStations(edge,arm,stop,Math.max(...mixed.filter(Boolean).map(t=>arrowLength(t,size))),true)) {
+          entering.forEach((r,i)=>{if (mixed[i]) lay(r,d,mixed[i]);});
+        }
+      }
       // No surveyed turn lanes: no arrows (what a lane may do is not guessed; a shared centre lane's bay is painted above).
     }
   }

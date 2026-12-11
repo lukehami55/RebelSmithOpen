@@ -20,9 +20,37 @@ const ease=t=>{const u=Math.max(0,Math.min(1,t));return u*u*(3-2*u);};
  * of its lanes as they lie (partsOf), so a street keeps its lines whichever planner drew each piece.
  */
 export function layoutOf(edge) {
-  if (asPlanned(edge)) return specLines(edge);
   if (edge.facts?.unmarked) return [];
-  return specLines(edge,partsOf(edge,edge.half,edge.half));
+  const lines=asPlanned(edge)?specLines(edge):specLines(edge,partsOf(edge,edge.half,edge.half));
+  const lanes=laneOffsets(edge);
+  for (const [dir,key] of [[1,'forward'],[-1,'backward']]) {
+    const list=lanes[key],turns=edge.turns?.[key];
+    for (let i=1;i<list.length;i++) {
+      const off=dir*(list[i-1]+list[i])/2;
+      const q=lines.find(l=>l.group==='lane' && Math.abs(l.off-off)<.15);
+      if (!q) continue;
+      q.dir=dir;q.index=i;
+      if (q.style!=='solid' || turns?.length!==list.length) continue;
+      const only=(l,re)=>l?.length && l.every(v=>re.test(v));
+      if (only(turns[i-1],/left|reverse/)) q.side=-1;
+      else if (only(turns[i],/right/)) q.side=1;
+    }
+  }
+  return lines;
+}
+// A low-rank side street does not terminate the two halves of a major road.
+// Exclude four-way crossings, splits, ambiguous forks and signal approaches
+// (the latter are still trimmed by the control plan when drawing).
+export function sideLeg(edge,end) {
+  if (edge.rank<5 || edge.link || edge.roundabout || edge.freeway) return null;
+  const list=edge[end].edges.filter(q=>!isMinor(q.edge));
+  if (list.length!==3) return null;
+  const other=list.find(q=>q.edge!==edge && q.edge.cls===edge.cls && q.edge.name===edge.name &&
+    !q.edge.link && q.edge.oneway===edge.oneway && (!edge.oneway || q.out===(end==='b')));
+  const side=list.find(q=>q!==other && q.edge!==edge);
+  if (!other || side.edge.rank>=edge.rank || side.edge.link || side.edge.rank>5) return null;
+  const u=heading(edge,end),v=heading(other.edge,other.out?'a':'b');
+  return u[0]*v[0]+u[1]*v[1]<-.95?other:null;
 }
 /** The piece that carries an edge on through one of its ends: {edge,out} or null. */
 export function continues(edge,end) {
@@ -30,7 +58,8 @@ export function continues(edge,end) {
   const streets=node.edges.filter(q=>!isMinor(q.edge));
   // A junction carries no street on; a split or merge of one-way roads does, like a gore.
   const ins=streets.filter(q=>!q.out).length,split=streets.every(q=>q.edge.oneway) && (ins===1 || ins===streets.length-1);
-  if (isMinor(edge) || streets.length<2 || streets.length>2 && !node.gore && !split) return null;
+  if (isMinor(edge) || streets.length<2) return null;
+  if (streets.length>2 && !node.gore && !split) return sideLeg(edge,end);
   const me=heading(edge,end);
   let best=null;
   for (const q of streets) {
@@ -60,19 +89,20 @@ export function joins(edge) {
     out[end]=join;
     // Does the partner run the same way as I do? Offsets are read from each piece's own line, which a run may have moved (runs.js).
     const same=on.out===(end==='b'),lean=(same?on.edge.shift ?? 0:-(on.edge.shift ?? 0))-(edge.shift ?? 0);
-    const mine=layoutOf(edge),theirs=layoutOf(on.edge).map(q=>({...q,off:(same?q.off:-q.off)+lean,group:same || !/left|right/.test(q.group)?q.group:q.group==='left'?'right':'left'}));
+    const mine=layoutOf(edge),theirs=layoutOf(on.edge).map(q=>({...q,dir:same?q.dir:-q.dir,off:(same?q.off:-q.off)+lean,group:same || !/left|right/.test(q.group)?q.group:q.group==='left'?'right':'left'}));
     join.match=mine.map(()=>null);
     let most=0;
-    for (const group of new Set(mine.map(q=>q.group))) {
-      const I=mine.map((q,i)=>i).filter(i=>mine[i].group===group).sort((p,q)=>mine[p].off-mine[q].off),J=theirs.filter(q=>q.group===group).sort((p,q)=>p.off-q.off);
+    const family=q=>q.group==='lane' && q.dir?'lane'+q.dir:q.group;
+    for (const group of new Set(mine.map(family))) {
+      const I=mine.map((q,i)=>i).filter(i=>family(mine[i])===group).sort((p,q)=>mine[p].off-mine[q].off),J=theirs.filter(q=>family(q)===group).sort((p,q)=>p.off-q.off);
       // A turn lane that begins (or ends) at the joint (MUTCD 3B.20: a lane added for turns): the solid line beside it is the line the other
       // piece lacks, and the rest meet one to one and in order, whatever the two pieces' widths (int3 audit: Camelback eastbound west
       // of Central lost its kerb-side guide to a nearest-offset match).
       const turn=list=>list.filter(q=>q.group==='lane' && q.style==='solid');
       const [ti,tj]=[turn(I.map(i=>mine[i])),turn(J)];
       if (I.length===J.length) I.forEach((i,k)=>{join.match[i]=J[k].off;});
-      else if (group==='lane' && I.length===J.length+1 && ti.length===1 && !tj.length) {I.filter(i=>mine[i]!==ti[0]).forEach((i,k)=>{join.match[i]=J[k].off;});join.turn=mine.indexOf(ti[0]);}
-      else if (group==='lane' && J.length===I.length+1 && tj.length===1 && !ti.length) {const K=J.filter(q=>q!==tj[0]);I.forEach((i,k)=>{join.match[i]=K[k].off;});}
+      else if (group.startsWith('lane') && I.length===J.length+1 && ti.length===1 && !tj.length) {I.filter(i=>mine[i]!==ti[0]).forEach((i,k)=>{join.match[i]=J[k].off;});join.turn=mine.indexOf(ti[0]);}
+      else if (group.startsWith('lane') && J.length===I.length+1 && tj.length===1 && !ti.length) {const K=J.filter(q=>q!==tj[0]);I.forEach((i,k)=>{join.match[i]=K[k].off;});}
       else {
         const at=align(I.map(i=>mine[i].off),J.map(q=>q.off),2.2);
         I.forEach((i,k)=>{if (at[k]>=0) join.match[i]=J[at[k]].off;});
@@ -83,9 +113,26 @@ export function joins(edge) {
     // the narrower piece's lines run all the way to the wider piece's, which keep their places. Elsewhere, halfway, each its share.
     const tHere=edge[end==='a'?'taperA':'taperB'],tThere=on.edge[on.out?'taperA':'taperB'];
     join.taper=tHere?'thin':tThere?'wide':null;
+    // A very short feeder between a divided split and a pocket cannot
+    // carry a lane-width shift. Open the pocket inside the wide pavement
+    // instead, using its dotted entry. The served through block stays put.
+    const wide=tHere?on.edge:edge,thin=tHere?edge:on.edge;
+    const pocket=(tHere?theirs:mine).find(q=>q.side===-1);
+    const inside=pocket && (tHere || tThere) && !wide.oneway && !thin.oneway &&
+      (thin.a.split || thin.b.split) && thin.length<24 && wide.length>=32 &&
+      wide.lanes[0]+wide.lanes[1]===thin.lanes[0]+thin.lanes[1]+1;
     // Halfway, but never off this piece's own pavement.
     const keep=(o,room)=>Math.max(-Math.max(0,edge.half-room),Math.min(Math.max(0,edge.half-room),o));
-    if (join.taper==='thin') join.fixed=tHere.reach;
+    if (inside) {
+      join.pocket=true;
+      if (tHere) {
+        mine.forEach((q,i)=>{if (join.match[i]!==null) join.match[i]=q.off;});
+        join.fixed=0;
+      } else {
+        join.fixed=Math.min(edge.length*.94,Math.max(30,10*laneOffsets(edge).width));
+        join.opens=true;
+      }
+    } else if (join.taper==='thin') join.fixed=tHere.reach;
     else if (join.taper==='wide') {mine.forEach((q,i)=>{if (join.match[i]!==null) join.match[i]=q.off;});join.fixed=0;}
     else mine.forEach((q,i)=>{if (join.match[i]!==null) join.match[i]=keep((join.match[i]+q.off)/2,.3);});
     mine.forEach((q,i)=>{if (join.match[i]!==null) most=Math.max(most,Math.abs(join.match[i]-q.off));});
@@ -97,6 +144,7 @@ export function joins(edge) {
       const at=alignBlock(p,q),mid=p.map((o,i)=>at[i]<0?null:(q[at[i]]+o)/2),out=p.map((o,i)=>{
         if (at[i]<0) return null;
         const n=q[at[i]],m=mid[i];
+        if (inside) return tHere?o:n;
         if (join.taper==='thin') return n;
         if (join.taper==='wide') return o;
         if (!(Math.sign(n)===Math.sign(o) && Math.abs(n)>Math.abs(o))) return m;
@@ -115,7 +163,8 @@ export function joins(edge) {
     join.most=most;
   }
   // Where both ends change, each takes its share of a short piece.
-  const want=j=>j?.fixed!=null?0:j && j.most>.02?12+j.most*26:0,a=want(out.a),b=want(out.b),k=Math.min(1,edge.length*.96/(a+b || 1));
+  const want=j=>j?.fixed!=null?0:j && j.most>.02?12+j.most*26:0,a=want(out.a),b=want(out.b);
+  const free=Math.max(0,edge.length-(out.a?.fixed ?? 0)-(out.b?.fixed ?? 0)),k=Math.min(1,free*.96/(a+b || 1));
   if (out.a) out.a.reach=out.a.fixed ?? a*k;
   if (out.b) out.b.reach=out.b.fixed ?? b*k;
   return out;
@@ -231,15 +280,43 @@ function tyreTracks(wear,edge,lines,j,s0,s1) {
  * taper from the end it is entered at (the map splits the way where the bay begins). AASHTO 9.7.2: a bay's taper about 8:1 at 30 mph
  * to 15:1 at 50 mph and more, of the bay's width; never more than a third of the piece.
  */
-export function bayEntry(edge,dir) {
+export function bayEntry(edge,dir,length=edge.length) {
   const mph=designSpeed(edge)*2.23694,ratio=8+7*Math.max(0,Math.min(1,(mph-30)/20)),w=edge.centre || 3.3;
-  const L=Math.max(9,Math.min(edge.length/3,ratio*w));
-  return dir>0?[0,L]:[edge.length-L,edge.length];
+  const L=Math.min(length/3,ratio*w);
+  return dir>0?[0,L]:[length-L,length];
+}
+// Measure a queue in travel order, across survey splits. A driveway, slip
+// or intermediate change on the opposite side does not restart the dots.
+export function bayRun(edge,dir,side) {
+  const step=(e,d,up)=>{
+    const end=(d>0)===up?'a':'b',next=continues(e,end);
+    if (!next || next.edge.name!==edge.name || next.edge.link || next.edge.bridge!==edge.bridge) return null;
+    const sign=next.out===up?-1:1;
+    const match=layoutOf(next.edge).find(q=>q.dir===sign && q.side===side);
+    return match?{e:next.edge,d:sign}:null;
+  };
+  const seen=new Set([edge]);
+  let before=0,after=0,last=edge,sign=dir;
+  for (const up of [true,false]) {
+    let e=edge,d=dir;
+    for (let i=0;i<12;i++) {
+      const next=step(e,d,up);
+      if (!next || seen.has(next.e) || before+edge.length+after+next.e.length>240) break;
+      ({e,d}=next);seen.add(e);
+      if (up) before+=e.length;
+      else {after+=e.length;last=e;sign=d;}
+    }
+  }
+  const length=before+edge.length+after;
+  return {before,after,length,last,end:sign>0?'b':'a',entry:bayEntry(edge,1,length)[1]};
 }
 /** Paints an edge's lines between two distances. */
-export function paintLines(paint,edge,s0,s1) {
+export function paintLines(paint,edge,s0,s1,guide=false) {
   const j=joins(edge),lines=layoutOf(edge),end=Math.min(s1,edge.length),at0=s0<.02,at1=end>edge.length-.02;
   lines.forEach((q,i)=>{
+    // A separator owns the yellow boundary over this whole carriageway piece.
+    if (edge.medianOwnsYellow && q.group==='left' && q.color[2]<.3) return;
+    if (guide && (!q.dir || q.side || (at0?j.a:j.b)?.match?.[i]==null)) return;
     const a=j.a?.match?.[i] ?? null,b=j.b?.match?.[i] ?? null;
     // A line the neighbour does not carry on begins where the change is over.
     // A turn lane's line that begins at the joint is drawn from it: the lane is there, its taper lies on the neighbour.
@@ -249,7 +326,7 @@ export function paintLines(paint,edge,s0,s1) {
     // An inset that differs by more than a shoulder's worth is the neighbour's own (a wider shoulder, a moved run): each keeps its own.
     const edgeLine=q.group==='left' || q.group==='right',sign=q.group==='left'?-1:1,rim=s=>{const [L,R]=sidesAt(edge,s);return sign<0?-L:R;};
     const own=q.off-sign*edge.half,inset=(m,s)=>m===null || Math.abs(m-rim(s)-own)>.6?null:m-rim(s);
-    const along=edgeLine?s=>rim(s)+blend(own,inset(a,0),inset(b,edge.length),j,s,edge.length):s=>blend(q.off,a,b,j,s,edge.length);
+    const along=edgeLine && !j.a?.pocket && !j.b?.pocket?s=>rim(s)+blend(own,inset(a,0),inset(b,edge.length),j,s,edge.length):s=>blend(q.off,a,b,j,s,edge.length);
     // Where a two-way street parts into this carriageway and its twin (roads/splits.js), the yellow left edge parts from the double centre
     // line over a MUTCD taper (a median's nose).
     const part=sign<0 && q.color[2]<.3 && edge.parting?Object.fromEntries(['a','b'].filter(k=>edge.parting[k]!=null).map(k=>{
@@ -263,19 +340,32 @@ export function paintLines(paint,edge,s0,s1) {
       return o;
     };
     const i0=paint.index.length;
-    const entry=q.bay?bayEntry(edge,q.bay):null;
-    if (entry) {
-      // The bay's line where traffic enters it: a dotted extension, 2 ft dots with 4 ft gaps (MUTCD 3A.06; the Camelback source
-      // measures 1.9 m from dot to dot), wide, over the bay taper; solid along the storage.
-      const [e0,e1]=entry;
-      for (let d=e0;d<e1-.01;d+=1.83) if (d+.61>from && d<to) strip(Math.max(from,d),Math.min(to,d+.61),off,{...q,wide:true});
-      if (e0>from) strip(from,Math.min(to,e0),off,q);
-      if (e1<to) strip(Math.max(from,e1),to,off,q);
+    const dots=(lo,hi,origin,dir)=>{
+      const start=dir>0?lo-origin:origin-hi,finish=dir>0?hi-origin:origin-lo;
+      for (let d=Math.floor(start/1.83)*1.83;d<finish;d+=1.83) {
+        const x=origin+dir*d-(dir>0?0:.61);
+        strip(Math.max(lo,x),Math.min(hi,x+.61),off,{...q,wide:true});
+      }
+    };
+    const gain=end=>q.dir && j[end]?.match?.[i]===null && j[end].taper==='wide' && !edge.link && !edge.freeway && !edge[end].gore;
+    if (guide) dots(from,to,at0?-.305:edge.length+.305,at0?1:-1);
+    else if (q.bay || q.side) {
+      const dir=q.bay || q.dir,run=q.side?bayRun(edge,dir,q.side):{before:0,entry:bayEntry(edge,1)[1]};
+      const origin=dir>0?-run.before:edge.length+run.before,cut=origin+dir*run.entry;
+      if (dir>0) {dots(j.a?.opens?Math.max(from,5):from,Math.min(to,cut),origin,1);strip(Math.max(from,cut),to,off,q);}
+      else {dots(Math.max(from,cut),j.b?.opens?Math.min(to,edge.length-5):to,origin,-1);strip(from,Math.min(to,cut),off,q);}
+    } else if (q.style==='dash' && (gain('a') || gain('b'))) {
+      // The extra boundary on the wide side of a lane add/drop. Keep the
+      // normal dash phase everywhere outside its short dotted extension.
+      const reach=Math.min(edge.length/2,Math.max(18,designSpeed(edge)*2));
+      const lo=gain('a')?reach:0,hi=gain('b')?edge.length-reach:edge.length;
+      dots(from,Math.min(to,lo),0,1);dots(Math.max(from,hi),to,edge.length,-1);
+      for (const [p,r] of dashRuns(edge,Math.max(from,lo),Math.min(to,hi))) strip(p,r,off,q);
     } else if (q.style==='solid') strip(from,to,off,q);
     else for (const [p,r] of dashRuns(edge,from,to)) strip(p,r,off,q);
     if (q.parking) (paint.symbols ??=[]).push([i0,paint.index.length]);   // kept beside the road kit's kerbs (kit/game-hook.js)
   });
-  if (paint.wear && !edge.bridge && !edge.tunnel) tyreTracks(paint.wear,edge,lines,j,s0,end);
+  if (!guide && paint.wear && !edge.bridge && !edge.tunnel) tyreTracks(paint.wear,edge,lines,j,s0,end);
   function strip(p,r,off,q) {
     const line=r-p>.05?slice(edge.points,p,r):[];
     if (line.length<2) return;

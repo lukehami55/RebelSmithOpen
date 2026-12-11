@@ -5,13 +5,28 @@ import {overlaps} from '../../../data/geography.js';
 import {decide,evidenceOf} from '../../../world/feature-evidence.js';
 import {planService} from './service.js';
 
-/** lots region -> {asphalt, concrete} regions. Pads found beside streets count as features of their own. */
-export function chooseLots(lots,tile) {
-  if (!lots.length) return {asphalt:lots,concrete:[]};
+// A mapped parking area may have no sealed surface at all. Use the same
+// footprint for paint exclusion and the material split, respecting holes.
+export function looseLots(tile) {
+  const gravel=[],dirt=[];
+  for (const lot of tile.vectors.parking) {
+    const kind=lot.surface;
+    if (!kind || !overlaps(lot.box,tile.padded)) continue;
+    if (/^(gravel|fine_gravel|compacted|pebblestone|unpaved)$/.test(kind)) gravel.push(lot);
+    else if (/^(ground|dirt|earth|mud|sand)$/.test(kind)) dirt.push(lot);
+  }
+  return {gravel:polygonRegion(gravel),dirt:polygonRegion(dirt)};
+}
+
+export function chooseLots(lots,tile,loose=looseLots(tile)) {
+  const dirt=loose.dirt.length?intersect(lots,loose.dirt):[];
+  const gravel=loose.gravel.length?intersect(lots,subtract(loose.gravel,dirt)):[];
+  if (gravel.length || dirt.length) lots=subtract(lots,gravel,dirt);
+  if (!lots.length) return {asphalt:lots,concrete:[],gravel,dirt};
   const pale=[polygonRegion(planService(tile).forecourts)],ev=evidenceOf(tile);
   for (const lot of [...tile.vectors.parking,...(tile.lotRead?.pads ?? [])]) if (overlaps(lot.box,tile.bounds,8) && concrete(lot,ev,tile)) pale.push(polygonRegion([lot]));
   const all=union(...pale.filter(r=>r.length)),found=all.length?intersect(intersect(all,lots),rectRegion(tile.bounds)):[];
-  return {asphalt:found.length?subtract(lots,found):lots,concrete:found};
+  return {asphalt:found.length?subtract(lots,found):lots,concrete:found,gravel,dirt};
 }
 
 export function concrete(lot,ev,tile) {

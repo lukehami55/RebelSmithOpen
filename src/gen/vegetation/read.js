@@ -1,6 +1,6 @@
 // Read: evidence -> observations. What the photo, LiDAR and map show growing here.
-import {coniferLikelihood,crownStats,sampleImagery,segmentCanopy,splitCrowns} from './canopy.js';
-import {finishOf,toneOf} from './finishes.js';
+import {coniferLikelihood,sampleImagery,segmentCanopy,splitCrowns} from './canopy.js';
+import {finishOf} from './finishes.js';
 import {boxBlur} from './raster.js';
 import {Near} from './near.js';
 import {fuseCrowns} from './fuse.js';
@@ -17,8 +17,15 @@ export function readVegetation(tile) {
   const {site,canopy}=evidenceOf(tile),crowns=[];
   if (tile.playOutlines?.length) site.addPlay(tile.playOutlines);
   if (canopy) {
-    const stats=crownStats(canopy.crowns),tone=toneOf(canopy.crowns);
+    // Compare with lit vegetation and open turf at this position. Ranking against a tile's
+    // own trees made the same grove change species and finish along a tile boundary.
+    const figures=groundToneOf(tile.imagery),local={},stats={},tone={rg:[.87,.055],bg:[.76,.085],luma:[0,0]};
     for (const c of canopy.crowns) {
+      figures(c.x,c.z,local);
+      stats.nir=.89*local.bright;stats.nirSpread=.12*local.bright;
+      stats.luma=.68*local.lawn;stats.lumaSpread=.13*local.lawn;
+      tone.luma[0]=stats.luma;tone.luma[1]=stats.lumaSpread;
+      tone.rg[0]=.87-local.cast;
       c.conifer=coniferLikelihood(c,stats);
       c.finish=finishOf(c,tone);
     }
@@ -30,7 +37,7 @@ export function readVegetation(tile) {
   else for (const c of canopy?.crowns ?? []) {
     // Without infrared a dark patch of a crop looks like a crown.
     if (blind && c.radius<4.5 && site.cropAt(c.x,c.z)) continue;
-    crowns.push({x:c.x,z:c.z,radius:c.radius,height:null,conifer:c.conifer,finish:c.finish,solitary:c.solitary,source:'photo',
+    crowns.push({x:c.x,z:c.z,radius:c.radius,aspect:c.aspect,yaw:c.yaw,height:null,conifer:c.conifer,finish:c.finish,solitary:c.solitary,source:'photo',
       confidence:Math.min(1,.4+c.radius*.15)});
   }
   return {site,canopy,crowns,measured:lidar.length>0};

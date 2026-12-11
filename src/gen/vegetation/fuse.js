@@ -79,7 +79,7 @@ export function fuseCrowns(tile,canopy,lidar) {
     if (held>(c.radius>=2.6?.4:c.radius>=1.45?.16:.05)) continue;
     // The ragged rim of a crown already standing is not another tree.
     if (c.radius<2.2 && index.some(x,z,(t,d)=>d<t.radius+c.radius*.75+(trusted?.4:0))) continue;
-    const crown={x,z,radius:c.radius,height:null,conifer:c.conifer,finish:c.finish,solitary:c.solitary,source:'photo',
+    const crown={x,z,radius:c.radius,aspect:c.aspect,yaw:c.yaw,height:null,conifer:c.conifer,finish:c.finish,solitary:c.solitary,source:'photo',
       confidence:Math.min(1,.4+c.radius*.15),young:trusted,ratio:trusted?ratio:Math.max(.85,ratio)};
     crowns.push(crown);
     index.add(crown);

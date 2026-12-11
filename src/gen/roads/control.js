@@ -2,7 +2,7 @@
 import {heading,isJunction,isMinor,sidesOfEdge} from './network.js';
 import {hashPoint} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
-import {junctionTraffic,signalCase} from './signal-infer.js';
+import {junctionTraffic,roadsAt,signalCase} from './signal-infer.js';
 import {cornerLean,crossingCandidate,crossingOf,tangentAt,wayAcross} from '../streetscape/crossings.js';
 import {findCrossing} from '../streetscape/read-crossing.js';
 import {pointAt} from '../../core/line.js';
@@ -85,7 +85,8 @@ function junctionArms(group,inner) {
     out.push({edge,name:edge.name,cls:edge.cls,rank:edge.rank,link:edge.link,oneway:edge.oneway,enters:!edge.oneway || !leaving,dir:heading(edge,leaving?'a':'b'),
       aadt:h?.aadt ?? null,ft:h?.ft ?? null,access:h?.access ?? null,lanes:h?.lanes ?? null});
   }
-  return out;
+  // Break equal-volume and equal-rank ties the same way in every tile.
+  return out.sort((a,b)=>a.edge.id<b.edge.id?-1:a.edge.id>b.edge.id?1:0);
 }
 
 /**
@@ -117,6 +118,9 @@ export function planControls(network,vectors,origin=null,imagery=null) {
       const traffic=junctionTraffic(arms),why=signalCase(traffic);
       if (why) out={...out,why,traffic,x:group.reduce((v,n)=>v+n.x,0)/group.length,z:group.reduce((v,n)=>v+n.z,0)/group.length};
     }
+    // The clock belongs to the cluster. Even a mapped signal needs one common
+    // choice of axis, especially where each corner sees just one incoming road.
+    if (out.why) out.major=out.traffic?.major ?? roadsAt(arms)[0];
     judged.set(key,out);
     return out;
   };
@@ -179,12 +183,15 @@ export function planControls(network,vectors,origin=null,imagery=null) {
       continue;
     }
     if (signal) {
-      // Phase 0 runs along the major road (the busiest, or the highest-ranked arm where the junction was not weighed), phase 1 across it.
-      const major=judgement.traffic?.major.arms.map(a=>a.dir) ?? [arms.reduce((a,b)=>b.edge.rank>a.edge.rank?b:a).dir];
+      // A slip lane rejoining the departure beyond the lights yields at the
+      // merge. There is no crossing movement or signal head at that node.
+      const merge=arms.every(a=>a.edge.oneway) && arms.filter(a=>a.leaves).length===1 && arms.some(a=>a.inner && a.enters);
+      const major=judgement.major?.arms ?? [];
       for (const arm of arms) {
         if (arm.inner) continue;
+        if (merge && arm.enters && arm.edge.link) {arm.control='yield';arm.crosswalk=crossed(arm);continue;}
         arm.control='signal';
-        arm.phase=major.some(d=>Math.abs(arm.dir[0]*d[0]+arm.dir[1]*d[1])>.7)?0:1;
+        arm.phase=major.some(a=>a.edge===arm.edge || Math.abs(dot(arm.dir,a.dir))>.7)?0:1;
         // A signal's crosswalks: where the map has crossings, and on every other arm people walk along (a drive's leg: where walks meet it).
         // Where the map has crossings here, those and any the photograph shows (planCrossings); where it has none, every arm walked along;
         // a drive's leg wherever walks meet it (a walk along the street runs across its mouth).

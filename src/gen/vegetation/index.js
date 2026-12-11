@@ -50,7 +50,8 @@ export function assembleVegetation({trees,planting,cover},ground,origin=null) {
   };
   for (const t of trees) {
     const random=rng(hashPoint(...fixedOf(t.x,t.z,origin),17)),[r,g,b]=tintOf(SPECIES[t.species],t.finish,random),y=ground(t.x,t.z),sunk=y-.05-footDrop(ground,t,y);
-    put(t.form,[t.x,sunk,t.z,t.yaw,t.scaleXZ*(.95+.1*random()),t.scaleY,t.scaleXZ*(.95+.1*random()),t.limb ?? 0,r,g,b,seasonSeed(t.species,t.seed)]);
+    const sx=t.aspect ?? .95+.1*random(),sz=t.aspect?1/t.aspect:.95+.1*random();
+    put(t.form,[t.x,sunk,t.z,t.yaw,t.scaleXZ*sx,t.scaleY,t.scaleXZ*sz,t.limb ?? 0,r,g,b,seasonSeed(t.species,t.seed)]);
     colliders.push({type:'cylinder',x:t.x,z:t.z,r:trunkRadius(t),y0:y-.5,y1:y+Math.min(t.height*.6,8),kind:'tree',material:'wood',id:treeId(t.x,t.z),species:t.species});
   }
   for (const p of planting) {
@@ -73,7 +74,7 @@ export function assembleVegetation({trees,planting,cover},ground,origin=null) {
 // What must pass beneath a crown, in metres above the ground.
 const HEADROOM={sidewalk:2.5,path:2.5,driveway:2.6,parking:2.9,road:4.2,curb:3,court:3,pool:2.5,ballast:5.2,hard:2.9,gravel:2.6,water:0,building:0};
 // A crown as drawn: its form at its scale reaches past what was measured where the form is broad.
-const drawn=t=>({x:t.x,z:t.z,height:t.height,radius:Math.max(t.radius,(FORM_SIZE[t.form]?.[1] ?? 0)*(t.scaleXZ ?? 1)*1.03)});
+const drawn=t=>({x:t.x,z:t.z,height:t.height,radius:Math.max(t.radius,(FORM_SIZE[t.form]?.[1] ?? 0)*(t.scaleXZ ?? 1)*(t.aspect ?? 1.03))});
 /** Crowns over walks and lanes are pruned up, never past half the tree: 0 where nothing passes beneath. */
 export function limbOver(t,surfaceAt) {
   let need=0;

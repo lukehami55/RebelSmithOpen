@@ -7,7 +7,7 @@ import {lengthOf,samples} from '../../core/line.js';
 import {Near} from './near.js';
 import {vegetated} from './read.js';
 import {SHRUB} from './shrub-size.js';
-import {chooseSpecies,paletteFor,sizeOf,speciesOfTaxon,SPECIES} from './species.js';
+import {chooseSpecies,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,SPECIES} from './species.js';
 
 const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
 const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
@@ -16,7 +16,7 @@ const PURPLE=new Set(['maple','redmaple','pear','crabapple','cherry']);
 /** [{piece:'tree', x,z,yaw,seed, species,form,finish, height,radius,scaleY,scaleXZ, source,wooded}] */
 export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near(),orphans=[];
-  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,confidence=null})=>{
+  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,confidence=null,aspect=1,yaw=0})=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
     const wide=Math.min(3.2,.9+radius*.3);
@@ -66,6 +66,11 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       if (!height) {size.scaleY*=(1+k)/2;size.height*=(1+k)/2;}
     }
     const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed,crownX:x,crownZ:z};
+    // Once a stem moves well away from the centre its old outline no longer fits.
+    if (aspect>1.03 && !CONIFERS.has(size.form) && !PALMS.has(size.form) && size.form!=='saguaro' &&
+        roof>size.radius*aspect && Math.hypot(x-at[0],z-at[1])<size.radius*.35) {
+      tree.aspect=aspect;tree.yaw=yaw+(tree.yaw>Math.PI?Math.PI:0);
+    }
     if (pit) tree.pit=Math.atan2(pit.ux,pit.uz);
     trees.push(tree);
     index.add(tree);

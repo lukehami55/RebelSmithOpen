@@ -1,0 +1,109 @@
+﻿import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildNetwork} from './network.js';
+import {laneOffsets} from './offsets.js';
+import {bayRun,joins,layoutOf,paintLines,sideLeg} from './sections.js';
+import {planTapers} from './gores.js';
+import {buildLanes} from './lanes.js';
+import {buildMarkings} from './markings.js';
+import {plannedSection} from '../streets2/section.js';
+
+const road=(id,points,facts,extra={})=>{
+  const x=points.map(p=>p[0]),z=points.map(p=>p[1]);
+  return {id,name:'Main',points,cls:'secondary',oneway:0,level:0,facts,
+    box:[Math.min(...x),Math.min(...z),Math.max(...x),Math.max(...z)],...extra};
+};
+const one=(id,a,b,turns)=>road(id,[[a,0],[b,0]],{lanes:turns.length,turns:{forward:turns}}, {oneway:1});
+const main=(id,a,b,facts={lanes:4})=>road(id,[[a,0],[b,0]],facts);
+const same=(x,y)=>assert.ok(Math.abs(x-y)<.02,`${x} vs ${y}`);
+const paint=()=>({index:[],points:[],inside:()=>true,vertex(x,z){this.points.push([x,z]);return this.points.length-1;}});
+
+for (const dir of [1,-1]) for (const side of [-1,1]) {
+  const key=dir>0?'forward':'backward';
+  test(`${key} ${side<0?'left':'right'} bay keeps both through lanes on a reverse-digitised join`,()=>{
+    const list=side<0?[['left'],[],[]]:[[],[],['right']];
+    const facts={lanes:5,fwd:dir>0?3:2,back:dir>0?2:3,turns:{[key]:list}};
+    const net=buildNetwork([main('a',0,-350),main('b',dir>0?0:140,dir>0?140:0,facts),main('c',140,490)]);
+    const [a,b]=net.edges;
+    const before=laneOffsets(a).backward,after=laneOffsets(b)[key];
+    assert.equal(after.length,3);
+    before.forEach((o,i)=>same(o,after[i+(side<0?1:0)]+dir*b.shift));
+    const q=layoutOf(b).find(l=>l.side===side);
+    assert.equal(q.dir,dir);
+    const j=joins(b)[dir>0?'a':'b'];
+    assert.equal(j.match[layoutOf(b).findIndex(l=>l.side===side)],null);
+    const p=paint();paintLines(p,b,0,b.length);
+    const dots=p.points.filter(([x,z])=>x<25 && Math.abs(z-dir*(q.off+b.shift))<.13);
+    assert.ok(dots.length>=40);
+    const saved=JSON.stringify(b.points);planTapers(net.nodes);
+    assert.equal(JSON.stringify(b.points),saved);
+  });
+}
+
+test('a later outside turn label completes a split queue without moving its through block',()=>{
+  const net=buildNetwork([one('a',-300,0,[[],[]]),one('b',0,55,[[],[],['right']]),
+    one('c',55,80,[['left'],[],[],[]]),one('d',80,150,[['left'],[],[],['right']])]);
+  const [a,b,c,d]=net.edges;
+  same(c.shift ?? 0,d.shift ?? 0);
+  const world=(e,i)=>laneOffsets(e).forward[i]+(e.shift ?? 0);
+  same(world(a,0),world(b,0));same(world(a,0),world(c,1));same(world(c,2),world(d,2));
+  same(bayRun(c,1,-1).length,95);same(bayRun(d,1,-1).before,25);
+  same(bayRun(c,1,1).before,55);
+});
+
+test('a short diagonal becomes a long smooth shift, with the junctions of a real side street pinned',()=>{
+  const roads=[main('a',-400,-10),road('b',[[-10,0],[10,3.6]],{lanes:4,speed:24.6}),road('c',[[10,3.6],[400,3.6]],{lanes:4})];
+  const [a,b,c]=buildNetwork(roads).edges;
+  assert.ok(b.points.at(-1)[1]-b.points[0][1]<1);
+  same(a.points.at(-1)[1],b.points[0][1]);same(c.points[0][1],b.points.at(-1)[1]);
+  const t=road('t',[[-10,0],[-10,-90]],{lanes:2},{name:'Side',cls:'residential'});
+  const pinned=buildNetwork([...roads,t]).edges[1];
+  assert.ok(pinned.points.at(-1)[1]-pinned.points[0][1]>2);
+});
+
+test('only the through lane guides extend at a minor T',()=>{
+  const side=road('t',[[0,0],[0,80]],{lanes:2},{name:'Side',cls:'residential'});
+  const roads=[main('a',-100,0),main('b',0,100)];
+  const [a,b]=buildNetwork([...roads,side]).edges;
+  assert.equal(sideLeg(a,'b').edge,b);
+  const p=paint();paintLines(p,a,94,100,true);
+  assert.ok(p.points.length>=16 && p.points.every(([,z])=>Math.abs(z)>2 && Math.abs(z)<5));
+  assert.equal(sideLeg(buildNetwork([...roads,{...side,cls:'secondary'}]).edges[0],'b'),null);
+});
+
+test('a divided crossover can take a matching left bay only with space and a surveyed opposite turn',()=>{
+  const build=(gap,told=true)=>{
+    const way=(id,x,y,z,facts)=>road(id,[[x,z],[y,z]],facts,{oneway:1,osm:id});
+    const base={hpms:{ft:2,lanes:4,fsys:4}};
+    const roads=[way('in',500,0,0,base),way('out',0,-450,0,base),
+      way('opposite',-120,0,gap,{lanes:3,...(told?{turns:{forward:[['left'],[],[]]}}:{})}),
+      way('depart',0,450,gap,base),road('cross',[[0,0],[0,gap],[0,200]],{lanes:2},{cls:'tertiary',name:'Side'})];
+    return buildNetwork(roads,null,[],null,null,(r,s)=>r.oneway?plannedSection(r,s,Array.from({length:r.facts.lanes ?? 2},()=>({kind:'lane',dir:1,width:3.35}))):null);
+  };
+  const net=build(16),bay=net.edges.find(e=>e.a.bayJoint);
+  assert.ok(bay && net.nodes.has(bay.a.key));
+  assert.deepEqual(bay.lanes,[3,0]);
+  const {lanes}=buildLanes(net,new Map(),[-600,-600,600,600]);
+  assert.deepEqual(lanes.find(l=>l.edge===bay.id && !l.index).turns,['left']);
+  // The lane must receive arrows even if the through road keeps the same
+  // way ID across the junction. A tile seam cuts across this arrow group.
+  bay.facts.hpms.aadt=21000;bay.aadt=10500;
+  bay.b.edges.find(q=>q.out && q.edge.name===bay.name).edge.osm=bay.osm;
+  const arm={edge:bay,end:'b',out:false,stop:12,trim:6,control:'none'};
+  const paint=bounds=>buildMarkings(net,new Map([[bay.b.key,{arms:[arm]}]]),{paths:[]},bounds,
+    {base:()=>0,normal:()=>{}},()=>'road').placed ?? [];
+  const all=paint([-600,-600,600,600]);
+  assert.equal(all.length,3);
+  assert.ok(all.every(a=>a.turns==='l' && a.dx<0));
+  assert.deepEqual([...paint([-600,-600,45,600]),...paint([45,-600,600,600])],all);
+  for (const n of [build(10),build(16,false)]) assert.ok(!n.edges.some(e=>e.a.bayJoint));
+});
+
+test('a separator replaces only the median-side yellow, leaving the through guide intact',()=>{
+  const [e]=buildNetwork([road('divided',[[0,0],[200,0]],{lanes:2,hpms:{ft:2}},{oneway:1})]).edges;
+  const colours=[];
+  const draw=()=>paintLines({...paint(),vertex(x,z,c){colours.push(c[2]);return colours.length-1;}},e,0,e.length);
+  draw();assert.ok(colours.some(c=>c<.3));
+  colours.length=0;e.medianOwnsYellow=true;draw();
+  assert.ok(colours.length>0 && colours.every(c=>c>.3));
+});
