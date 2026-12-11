@@ -240,16 +240,17 @@ const TRACK=[.03,.03,.03],RIM=.45,GAUGE=.88;
 /** Two soft dark tracks down the middle of every lane between adjacent lines (0.88 m either side of its middle), worn to a different
  *  depth along the way (world-fixed noise), faded in and out at the ends. The lines' own easing is followed, so tracks stay in lane. */
 function tyreTracks(wear,edge,lines,j,s0,s1) {
-  const m=pointAt(edge.points,(s0+s1)/2);
-  (wear.log ??=[]).push({id:edge.id,cls:edge.cls,x:Math.round(m.x),z:Math.round(m.z),s0:Math.round(s0),s1:Math.round(s1),len:Math.round(edge.length),lines:lines.map(q=>+q.off.toFixed(1)).join(' ')});
-  if (s1-s0<8) return;
+  if (s1-s0<8 || /^(unpaved|gravel|ground|dirt|sand|compacted|fine_gravel)$/.test(edge.surface)) return;
   const offs=lines.map((q,i)=>{const a=j.a?.match?.[i] ?? null,b=j.b?.match?.[i] ?? null;return s=>blend(q.off,a,b,j,s,edge.length);});
   const mid=(s0+s1)/2;
   // A lane bounded by the kerb, not a line: the pavement's edge (less its gutter) bounds it. An unmarked two-way street: its middle.
   const [left,right]=sidesAt(edge,mid),gutter=edge.curbed?.5:.3;
   for (const o of [-left+gutter,right-gutter,...(!edge.oneway && !lines.length?[0]:[])]) if (!offs.some(f=>Math.abs(f(mid)-o)<1.1)) offs.push(()=>o);
   const order=offs.map((f,i)=>[f(mid),i]).sort((p,q)=>p[0]-q[0]);
-  const busy=Math.min(1,.3+.1*(edge.rank ?? 4));
+  // HPMS counts both directions. Scale wear by approximate traffic per lane
+  // and keep a class-based estimate where the survey has no counts.
+  const lanes=Math.max(1,(edge.lanes?.[0] ?? 1)+(edge.lanes?.[1] ?? 0))*(edge.oneway?2:1);
+  const busy=edge.aadt>0?Math.min(1,.24+.68*Math.sqrt(edge.aadt/(lanes*5500))):Math.min(1,.12+.12*(edge.rank ?? 4));
   // Between two yellow lines is a median or a shared turn lane, not a travelled lane.
   const yellow=i=>i<lines.length && lines[i].color[2]<.4;
   for (let k=1;k<order.length;k++) {

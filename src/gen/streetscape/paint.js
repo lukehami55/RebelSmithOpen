@@ -7,6 +7,14 @@ import {bikeSymbolShape,chevronShape,laneArrow} from '../roads/symbols.js';
 const WHITE=[.86,.86,.83],GREEN=[.125,.41,.225],RED=[.50,.13,.09];
 const rect=(a,b,l,r)=>[[a,l],[b,l],[b,r],[a,r]];
 
+export function paintSeparators(paint,approaches) {
+  const yellow=[.87,.62,.11];
+  for (const {lines,bars} of approaches ?? []) {
+    for (const line of lines) paint.ribbon(line,0,.12,yellow);
+    for (const bar of bars) paint.ribbon(bar,0,.24,yellow);
+  }
+}
+
 export function bikeSymbol(paint,p) {
   // One outline, laid once (roads/symbols.js); paint that cannot lay shapes gets the parts.
   if (paint.shape) {paint.shape([p.x,p.z],p.dx,p.dz,bikeSymbolShape(),WHITE);return;}

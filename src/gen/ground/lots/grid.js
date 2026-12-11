@@ -76,13 +76,27 @@ export function spanOf(polys,theta) {
   return [u0,v0,u1,v1];
 }
 
+/** Which photograph a block is, for keys of what is read from it: kind (naip, basemap) and survey (data/imagery.js). */
+export const photoOf=b=>b?`${b.source} ${b.survey ?? b.from ?? ''}${b.stamp?'@'+b.stamp:''}`:'-';
+
+/** Preserve positions, including holes. The same set of surveys can cover different parts of a lot. */
+export function photosUnder(blocks,box) {
+  if (!blocks) return 'none';
+  const at=k=>`${k}=${photoOf(blocks.get(k))}`;
+  if (!box) return [...blocks.keys()].sort().map(at).join(';');
+  const [w,n,e,s]=box,out=[];
+  for (let z=Math.floor(n/512);z<=Math.floor(s/512);z++)
+    for (let x=Math.floor(w/512);x<=Math.floor(e/512);x++) out.push(at(`${x},${z}`));
+  return out.join(';');
+}
+
 /**
  * The plan of one lot, the same from every tile: {key, theta, c, s, alpha, pitch, phase, depth (along the stall), dv (across the band),
  * halves:[{v0,v1,head (+1: heads at v1),lean (-1,0,1),module}], source, strength, style}, or null where no row fits.
- * context: {roads, imagery, place (origin key), sig (photograph sources under the lot), blocked(x,z) for the reading}.
+ * context: {roads, imagery, place (origin key), blocked(x,z) for the reading}.
  */
 export function planGrid(lot,context) {
-  const key=`${VERSION}|${context.place}|${lot.key}|${context.sig ?? ''}|${lot.polys.length}|${lot.box.map(v=>Math.round(v*10)).join(',')}`;
+  const key=`${VERSION}|${context.place}|${lot.key}|${photosUnder(context.imagery?.blocks,lot.box)}|${lot.polys.length}|${lot.box.map(v=>Math.round(v*10)).join(',')}`;
   if (context.place && plans.has(key)) return plans.get(key);
   const plan=makeGrid(lot,context);
   if (context.place) {

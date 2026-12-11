@@ -2,38 +2,32 @@
 // resolution with near infrared, from the Forest Service or The National Map. Far away, or when NAIP
 // does not answer: the cached USGS basemap.
 import {geoBounds} from './geography.js';
-import {sharedRead,abortableDelay} from './requests.js';
+import {sharedRead} from './requests.js';
 import {hurried} from './hurry.js';
 import {netFetch,RANK,tileGeo} from './net.js';
-import {agreedMosaic,agreedPhoto,heldPhoto,locked} from './imagery-store.js';
+import {agreedMosaic,agreedPair,currentVisit} from './imagery-store.js';
 import {Keep} from './keep.js';
 import {decoded} from './decode-log.js';
 
-// Three services carry the same NAIP photographs. The Forest Service's copy on the federal GeoPlatform answers first: in
-// Dec 2026 timing it gave a picture in a median 1.6-1.8 s against 9-11 s for The National Map's NAIP Plus, never failed,
-// and held the same year or newer. The National Map's two stand behind it. One can hang while another answers, so each
-// worker remembers which is down and goes straight past it for a while.
+// Three services carry NAIP, but not the same survey: the Forest Service's NAIP_plus on the federal GeoPlatform holds the newest
+// (Plymouth MN: the sharp 2023 flight, the one the node tools and the audit aerials read), The National Map's two an older, softer
+// one (other cars; hatching only a pale box). Raced, a block took whichever answered first, and every reading of the photograph
+// (stalls, hatches, islands, paint) changed with it. So they are asked in this fixed order, never raced: the next only once the one
+// before has really failed (a refusal, a band left out, no answer in time, after the network worker's own retries), and colour and
+// infrared always from one service. Only the shared network queue tracks outages. A bad block never blacklists a survey for its neighbours.
+// GeoPlatform answers 403 to a browser that calls itself headless: tools must launch with an ordinary agent (tools/look/agent.mjs).
 const SERVERS=[
   ['GeoPlatformNAIP','https://imagery.geoplatform.gov/iipp/rest/services/NAIP/NAIP_plus/ImageServer/exportImage'],
   ['USGSNAIPImagery','https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage'],
   ['USGSNAIPPlus','https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage'],
-].map(([name,url])=>({name,url,strikes:0,until:0}));
-const REST=120000,HEDGE=13000;
-const usable=now=>SERVERS.filter(s=>s.until<=now);
-// Every worker hears of a server that is down.
-const news=globalThis.BroadcastChannel && globalThis.WorkerGlobalScope?new BroadcastChannel('rebelsmith-naip'):null;
-if (news) news.onmessage=({data})=>{const s=SERVERS[data.server];if (s) {s.until=data.until;s.strikes=1;}};
-function struck(server) {
-  if (++server.strikes>=2) {
-    server.until=Date.now()+REST;server.strikes=1;
-    news?.postMessage({server:SERVERS.indexOf(server),until:server.until});
-  }
-}
+].map(([name,url])=>({name,url}));
+/** The survey every block should read; a photograph from another holds for its visit only (imagery-store.js). */
+export const PREFERRED=SERVERS[0].name;
 const TILES='https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile';
 export const BLOCK=512, BLOCK_PAD=16;
 
-// The network worker keeps the services' queues; this only bounds what one worker holds at once.
-const LIMIT=24;
+// The network worker keeps the services' queues; this only bounds what one worker holds at once (pairs: colour and infrared).
+const LIMIT=12;
 let active=0,focus=[0,0];
 const waiting=[];
 /** Where the player is: the nearest block in the queue goes next. */
@@ -55,14 +49,14 @@ async function turn(signal,bounds,work) {
   }
 }
 
-// One photograph: the first server, and beside it the next when the first has been silent for long. They carry the
-// same pictures, but not to the last grey level, so a refusal is asked of the first again (net-worker.js) before the second is.
-async function ask(server,query,signal,limit,sent) {
-  const response=await netFetch(`${server.url}?${query}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,sent});
+// One photograph from one server. A refusal is asked of it again (net-worker.js) before the next server is.
+async function ask(server,query,signal,limit) {
+  const response=await netFetch(`${server.url}?${query}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:true});
   if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error(`NAIP HTTP ${response.status}`);
   const blob=await response.blob();
-  if (await dropped(blob)) throw new Error('NAIP band missing');
-  server.strikes=0;
+  const sample=await pixels(blob,256);
+  if (bandMissing(sample)) throw new Error('NAIP band missing');
+  if (blank(sample)) throw new Error('NAIP blank image');
   blob.from=server.name;
   return blob;
 }
@@ -77,60 +71,60 @@ export function bandMissing(data) {
   }
   return lost>n*.004;
 }
-const dropped=async blob=>bandMissing(await pixels(blob,256));
-async function either(list,query,signal,limit) {
-  const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]);
-  // The second waits from when the first was really sent: standing in line is not slowness.
-  let begun;
-  const first=new Promise(r=>{begun=r;});
-  const job=async (server,i)=>{
-    try {
-      if (i) {await first;await abortableDelay(HEDGE*i,until);}
-      return await ask(server,query,until,limit,begun);
-    } catch (error) {
-      begun(); // it may have been refused before it was ever sent
-      if (!until.aborted) struck(server);
-      throw error;
+function blank(data) {
+  // Over water infrared alone can be black. Reject an image only if all channels are flat.
+  for (let channel=0;channel<3;channel++) {
+    let low=255,high=0;
+    for (let i=channel;i<data.length;i+=388) {
+      low=Math.min(low,data[i]);high=Math.max(high,data[i]);
+      if (high-low>=20) return false;
     }
-  };
-  try {return await Promise.any(list.map(job));}
-  catch (error) {signal.throwIfAborted();throw error.errors?.[0] ?? error;}
-  finally {controller.abort();}
+  }
+  return true;
+}
+/**
+ * Colour and infrared of one block, both from the first server in the fixed order that gives both: {rgb, cir}. Where none gives
+ * both, colour alone from the first that gave it ({rgb, cir:null, lost}); a mix of two surveys is never made.
+ */
+async function inOrder(list,rgbQuery,cirQuery,signal,limit) {
+  let last=new Error('NAIP service went down'),partial=null;
+  for (const server of list) {
+    signal.throwIfAborted();
+    const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]);
+    // Without colour the infrared is no use: its wait is cut short.
+    const rgb=ask(server,rgbQuery,until,limit).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit);
+    const [colour,infrared]=await Promise.allSettled([rgb,cir]);
+    signal.throwIfAborted();
+    if (colour.status==='fulfilled' && infrared.status==='fulfilled') return {rgb:colour.value,cir:infrared.value};
+    last=colour.reason ?? infrared.reason;
+    if (colour.status==='fulfilled') partial??={rgb:colour.value,cir:null,lost:infrared.reason};
+  }
+  if (partial) return partial;
+  throw last;
 }
 // At speed a photograph that will not come in time is given up: the mosaic's answer now is worth more.
-async function request(bounds,origin,size,bands,signal) {
+async function request(bounds,origin,size,signal) {
   const until=hurried(signal,bounds);
-  try {return await askAll(bounds,origin,size,bands,until.signal);}
+  try {
+    const {rgb,cir}=blockQueries(geoBounds(bounds,origin),size);
+    return await turn(until.signal,bounds,()=>inOrder(SERVERS,rgb,cir,until.signal,19000));
+  }
   catch (error) {
     if (until.late) throw Object.assign(new Error('photograph too late'),{late:true});
     throw error;
   }
   finally {until.done();}
 }
-async function askAll(bounds,origin,size,bands,signal) {
-  const bbox=geoBounds(bounds,origin);
-  const query=new URLSearchParams({bbox:bbox.join(','),bboxSR:'4326',imageSR:'4326',size:`${size},${size}`,
-    format:'jpg',adjustAspectRatio:'false',interpolation:'RSP_BilinearInterpolation',f:'image',compressionQuality:'82'});
-  if (bands) query.set('bandIds',bands);
-  let last=new Error('No NAIP service is answering');
-  for (let attempt=0;attempt<3;attempt++) {
-    if (!usable(Date.now()).length) break;
-    try {
-      return await turn(signal,bounds,()=>{
-        // The wait for a turn may have outlived a server.
-        const list=usable(Date.now());
-        if (!list.length) throw new Error('NAIP service went down');
-        return either(list,query,signal,19000+attempt*5000);
-      });
-    } catch (error) {
-      signal.throwIfAborted();
-      last=error;
-      await abortableDelay(250*(attempt+1)*(.6+Math.random()*.8),signal);
-    }
-  }
-  throw last;
+/** The export requests of a block: colour at `size`, colour infrared (bands nir, red, green) at 512. */
+export function blockQueries(bbox,size) {
+  const query=(side,bands)=>{
+    const q=new URLSearchParams({bbox:bbox.join(','),bboxSR:'4326',imageSR:'4326',size:`${side},${side}`,
+      format:'jpg',adjustAspectRatio:'false',interpolation:'RSP_BilinearInterpolation',f:'image',compressionQuality:'82'});
+    if (bands) q.set('bandIds',bands);
+    return q;
+  };
+  return {rgb:query(size,''),cir:query(512,'3,0,1')};
 }
-
 async function pixels(blob,size) {
   const bitmap=await createImageBitmap(blob);
   const canvas=new OffscreenCanvas(size,size),ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -200,6 +194,8 @@ export function servePhotos(port,source) {
   const jobs=new Map();
   port.onmessage=async ({data})=>{
     if (data.cancel) {jobs.get(data.cancel)?.abort();jobs.delete(data.cancel);return;}
+    // The page resets the scout and tile workers over different message ports.
+    if (data.visit!==currentVisit()) {port.postMessage({id:data.id,error:'photograph from a previous visit'});return;}
     const controller=new AbortController(),imagery=source().imagery;
     jobs.set(data.id,controller);
     imagery.blocks.most=Math.max(imagery.blocks.most,84e6);
@@ -212,7 +208,7 @@ const fromReader=(bx,bz,origin,signal)=>new Promise((resolve,reject)=>{
   const id=++asked;
   answers.set(id,{resolve,reject});
   signal.addEventListener('abort',()=>{if (answers.delete(id)) {reader.postMessage({cancel:id});reject(signal.reason);}},{once:true});
-  reader.postMessage({id,bx,bz,origin});
+  reader.postMessage({id,bx,bz,origin,visit:currentVisit()});
 });
 
 export class ImagerySource {
@@ -228,34 +224,22 @@ export class ImagerySource {
    * settled once for all workers (imagery-store.js): two tiles never read two photographs of one place.
    */
   async block(bx,bz,origin,signal,{size=1024}={}) {
-    const key=`${bx},${bz}`;
-    if (this.blocks.has(key)) return this.blocks.get(key);
-    if (reader && size===1024) return sharedRead(this.pending,key,signal,async shared=>{
+    const key=`${bx},${bz}`,name=pairName(bx,bz,origin,size),memo=`${currentVisit()}/${name}`;
+    if (this.blocks.has(memo)) return this.blocks.get(memo);
+    if (reader && size===1024) return sharedRead(this.pending,memo,signal,async shared=>{
       const t0=performance.now(),result=await fromReader(bx,bz,origin,shared);
       if (!result) return null;
       result.took={...result.took,asked:Math.round(performance.now()-t0)};
-      this.blocks.set(key,result);
+      this.blocks.set(memo,result);
       return result;
     });
-    return sharedRead(this.pending,key,signal,async shared=>{
+    return sharedRead(this.pending,memo,signal,async shared=>{
       const bounds=[bx*BLOCK-BLOCK_PAD,bz*BLOCK-BLOCK_PAD,(bx+1)*BLOCK+BLOCK_PAD,(bz+1)*BLOCK+BLOCK_PAD],t0=performance.now();
-      const name=`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},${key}`;
-      // Fetched ahead (a scout or a neighbour): read at once. Otherwise asked for under the lock, so that one asks.
-      // Photographs are evidence a tile can do without: once their own tries are spent (both services, net-worker retries),
-      // the block is settled on the mosaic for the visit (imagery-store.js), the same for every tile, and nothing waits.
-      let [rgb,cir]=await Promise.all([heldPhoto(`${name},rgb,${size}`),heldPhoto(`${name},cir,512`)]);
-      if (!rgb || !cir) [rgb,cir]=await locked(`naip:${name}`,shared,()=>Promise.all([
-        agreedPhoto(`${name},rgb,${size}`,()=>request(bounds,origin,size,'',shared),shared,()=>true),
-        agreedPhoto(`${name},cir,512`,()=>request(bounds,origin,512,'3,0,1',shared),shared,()=>true)]));
+      const {rgb,cir,stamp}=await agreedPair(name,PREFERRED,()=>request(bounds,origin,size,shared),shared,()=>true);
       shared.throwIfAborted();
       const t1=performance.now();
       let [colour,infrared]=await Promise.all([rgb?pixels(rgb,size):null,cir?pixels(cir,size):null]);
       decoded('photo',key,performance.now()-t1);
-      if (colour) {
-        let low=255,high=0;
-        for (let i=0;i<colour.length;i+=388) {low=Math.min(low,colour[i]);high=Math.max(high,colour[i]);}
-        if (high-low<20) colour=null;
-      }
       const source=colour?infrared?'naip':'naip without infrared':'basemap';
       if (!colour) {
         // Without either, the block is nothing for the whole visit (null): the tile is made on the defaults.
@@ -264,8 +248,10 @@ export class ImagerySource {
         infrared=null;
       }
       infrared??=pseudoInfrared(colour);
-      const result={key,bounds,size,rgb:colour,cir:infrared,source,from:[rgb?.from,cir?.from].join('+'),degraded:!rgb || !cir,took:{got:Math.round(t1-t0),decoded:Math.round(performance.now()-t1)}};
-      this.blocks.set(key,result);
+      // survey: which photograph this block is (a server's survey, or the mosaic). Whatever is read from it is keyed by it.
+      const survey=source==='basemap'?'basemap':rgb.from;
+      const result={key,bounds,size,rgb:colour,cir:infrared,source,survey,stamp,from:[rgb?.from,cir?.from].join('+'),degraded:!rgb || !cir,took:{got:Math.round(t1-t0),decoded:Math.round(performance.now()-t1)}};
+      this.blocks.set(memo,result);
       return result;
     });
   }
@@ -275,27 +261,27 @@ export class ImagerySource {
 
   /** Fetches a block's photographs into the shared store, and reads nothing: they will be there when a tile asks. */
   async prepare(bx,bz,origin,signal,size=1024) {
-    const bounds=[bx*BLOCK-BLOCK_PAD,bz*BLOCK-BLOCK_PAD,(bx+1)*BLOCK+BLOCK_PAD,(bz+1)*BLOCK+BLOCK_PAD],name=`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},${bx},${bz}`;
-    await locked(`naip:${name}`,signal,()=>Promise.all([
-      agreedPhoto(`${name},rgb,${size}`,()=>request(bounds,origin,size,'',signal),signal,e=>e.late),
-      agreedPhoto(`${name},cir,512`,()=>request(bounds,origin,512,'3,0,1',signal),signal,e=>e.late)]));
+    const bounds=[bx*BLOCK-BLOCK_PAD,bz*BLOCK-BLOCK_PAD,(bx+1)*BLOCK+BLOCK_PAD,(bz+1)*BLOCK+BLOCK_PAD];
+    await agreedPair(pairName(bx,bz,origin,size),PREFERRED,()=>request(bounds,origin,size,signal),signal,e=>e.late);
   }
 
   /** One aligned 1024 m block of the cached national mosaic at 4 m a pixel: {key,bounds,size,rgb}, or null where this visit goes without it. */
   async coarse(bx,bz,origin,signal) {
-    const key=`${bx},${bz}`;
-    if (this.far.has(key)) return this.far.get(key);
-    return sharedRead(this.pending,`coarse ${key}`,signal,async shared=>{
+    const key=`${bx},${bz}`,memo=`${currentVisit()}/${origin.centerLat},${origin.centerLon},${key}`;
+    if (this.far.has(memo)) return this.far.get(memo);
+    return sharedRead(this.pending,`coarse ${memo}`,signal,async shared=>{
       const bounds=[bx*COARSE,bz*COARSE,(bx+1)*COARSE,(bz+1)*COARSE],size=COARSE/COARSE_STEP;
       const rgb=await agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},coarse,${key}`,()=>basemap(bounds,origin,size,15,shared),shared);
       if (!rgb) return null;
       const result={key,bounds,size,rgb};
-      this.far.set(key,result);
+      this.far.set(memo,result);
       return result;
     });
   }
 }
 export const COARSE=1024,COARSE_STEP=4;
+
+const pairName=(bx,bz,origin,size)=>`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},${bx},${bz},pair,${size}`;
 
 // Without infrared, greenness stands in for it: coarser, but the same meaning.
 export function pseudoInfrared(rgb) {

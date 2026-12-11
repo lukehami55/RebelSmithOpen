@@ -8,6 +8,7 @@ import {FINE_SPAN,decide,evidenceOf,hueOf} from '../../world/feature-evidence.js
 import * as clip from '../ground/clip.js';
 import {colourClass,lightness} from '../recreation/palette.js';
 import {kerbAt} from './sides.js';
+import {bedNose,railPocket,splitRefuge} from './separators.js';
 
 const STEP=2,MOW=.8,REACH=36,WHOLE=600,JOIN=4.5,OPEN={open:true};
 // A left-turn bay ahead of a median opening where a survey says the carriageway turns left from a lane of its own: storage and taper,
@@ -217,7 +218,8 @@ export function medianBodies(tile,network,pavement) {
   for (let i=0;i<runs.length;i++) for (let j=i+1;j<runs.length;j++) {
     if (ends(runs[i]).some(a=>ends(runs[j]).some(b=>Math.hypot(a.mx-b.mx,a.mz-b.mz)<JOIN))) root[find(i)]=find(j);
   }
-  const medians=new Map(),bays=[];
+  const medians=new Map(),bays=[],refuges=[];
+  for (const e of ways) delete e.medianOwnsYellow;
   runs.forEach((r,i)=>{const k=find(i);if (!medians.has(k)) medians.set(k,[]);medians.get(k).push(r);});
   for (const list of medians.values()) {
     if (!list.some(r=>r.near)) continue;
@@ -226,6 +228,20 @@ export function medianBodies(tile,network,pavement) {
     // about the rail's line (int2 audit: two raised noses left at the ends of Phoenix Central's flush strip).
     const ringOf=piece=>[...piece.map(q=>[q.x,q.z]),...piece.map(q=>[q.ox,q.oz]).reverse()];
     const rail=list.some(r=>widthPieces(r.run).some(piece=>railOn(tile,ringOf(piece))));
+    const pockets=new Set(rail?railPocket(list,tile.railPlan?.crossings ?? []):[]),flushEnds=[];
+    if (!rail) {
+      const refuge=splitRefuge(list,tile.imagery);
+      if (refuge && !clip.intersect(clip.polygonRegion([refuge]),pavement).length &&
+          !list.some(r=>widthPieces(r.run).some(piece=>raisedOn(tile,r.edge.id+'@refuge',ringOf(piece),piece[0].gap,r,piece)))) {
+        for (const e of refuge.ways) e.medianOwnsYellow=true;
+        for (const r of list) {
+          decide(tile,'median',r.edge.id+'@'+Math.round(r.run[0].s),'split-refuge');
+          bays.push({outer:ringOf(r.run),painted:true});
+        }
+        refuges.push(refuge);
+        continue;
+      }
+    }
     // Where the median's width changes (a turn pocket's taper, a narrower stretch) its pieces are finished each on its own, so a planted
     // stretch survives beside a paved turn transition. Pieces meet with a sample's overlap.
     for (const r of list) {
@@ -245,6 +261,27 @@ export function medianBodies(tile,network,pavement) {
       // A lone piece that differs from both its neighbours (which agree) is read noise: it takes theirs.
       const read=pieces.map(p=>p.fill);
       pieces.forEach((p,i)=>{if (i && i<pieces.length-1 && read[i-1]===read[i+1] && read[i]!==read[i-1] && p.gap>=1.8===pieces[i-1].gap>=1.8) p.fill=read[i-1];});
+      if (rail) {
+        for (const [i,q] of ends(r).entries()) {
+          if (!r.open[i] && (i?pieces.at(-1):pieces[0]).fill==='street') flushEnds.push(q);
+        }
+        for (const {piece,fill} of pieces) if (fill!=='street') {
+          pockets.delete(r.edge);
+          for (const q of piece) pockets.delete(q.twin);
+        }
+        // A short widening beyond a flush lead-in is one tapered entry.
+        const forward=pieces[0].fill==='street',order=forward?pieces:pieces.toReversed();
+        const first=order.findIndex(p=>p.fill!=='street');
+        if (first>0 && order.slice(first).every(p=>p.fill!=='street')) {
+          const seam=forward?order[first].piece[0]:order[first].piece.at(-1);
+          const rows=forward?r.run.slice(r.run.indexOf(seam)):r.run.slice(0,r.run.indexOf(seam)+1).reverse();
+          const cap=bedNose(rows);
+          if (cap) {
+            const tips=clip.subtract(clip.polygonRegion([{outer:ringOf(rows)}]),clip.polygonRegion([cap]));
+            for (const p of clip.toPolygons(tips)) bays.push({outer:clip.fromRing(p.outer),holes:p.holes.map(clip.fromRing)});
+          }
+        }
+      }
       const told=(own,k)=>leftBay(own?r.edge:(k?r.run.at(-1):r.run[0]).twin);
       for (const ring of bayStrips(r.run,r.open,r.edge.oneway<0?-1:1,told)) bays.push({outer:ring});
       for (const {piece,ring,gap,fill:f} of pieces) {
@@ -255,11 +292,21 @@ export function medianBodies(tile,network,pavement) {
         byFill.get(key).push({outer:ring});
       }
     }
+    for (const e of pockets) e.medianOwnsYellow=true;
+    // The twin search skips exact map endpoints. Close the resulting
+    // short gap only between two matching flush ends, never an opening.
+    for (const [i,a] of flushEnds.entries()) for (const b of flushEnds.slice(i+1)) {
+      const d=Math.hypot(a.mx-b.mx,a.mz-b.mz),dot=a.nx*b.nx+a.nz*b.nz;
+      if (d<1.8 || d>JOIN || Math.abs(dot)<.96 || Math.abs(a.gap-b.gap)>1.5) continue;
+      bays.push({outer:ringOf([a,dot>0?b:{x:b.ox,z:b.oz,ox:b.x,oz:b.z}]),painted:true});
+    }
   }
   // Turn bays are street: the median's body stands beside them. A painted median is one pour with its carriageways: its strips (one per
   // piece) are grown a metre so no sliver of ground is left where two pieces' strips meet.
-  const painted=bays.filter(b=>b.painted),bay=bays.length?clip.dropSmall(clip.union(clip.polygonRegion(bays.filter(b=>!b.painted)),painted.length?clip.offset(clip.polygonRegion(painted),1,{round:true}):[]),1):[];
-  let taken=[];
+  const painted=bays.filter(b=>b.painted),paved=bays.length?clip.dropSmall(clip.union(clip.polygonRegion(bays.filter(b=>!b.painted)),painted.length?clip.offset(clip.polygonRegion(painted),1,{round:true}):[]),1):[];
+  let taken=clip.polygonRegion(refuges);
+  const bay=refuges.length?clip.subtract(paved,taken):paved;
+  for (const {outer} of refuges) out.push({outer,holes:[],box:extent(outer),fill:'concrete'});
   for (const [key,rings] of [...byFill].sort(([a],[b])=>a<b?-1:1)) {
     const [fill,thin]=key.split('|');
     let body=clip.subtract(clip.polygonRegion(rings),pavement,taken,bay);
@@ -273,7 +320,7 @@ export function medianBodies(tile,network,pavement) {
       out.push({outer,holes:p.holes.map(clip.fromRing),box:extent(outer),fill:finish});
     }
   }
-  return {bodies:out,whole:taken,bays:bay};
+  return {bodies:out,whole:taken,bays:bay,approaches:refuges.map(({lines,bars})=>({lines,bars}))};
 }
 /** Whether a piece of a median run is where a turn bay physically lies: within BAY of an opening the run ends at, or where the median
  *  narrows toward its end (the carriageway's taper into a bay). Elsewhere a wide median is planted unless its middle reads plainly hard. */

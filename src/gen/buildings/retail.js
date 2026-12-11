@@ -12,6 +12,7 @@ import {shopWall,soleFront,driveWindow,putSign,skirt2,tenantsOn} from './shopfro
 import {Face,band as region} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
 import {mansard,stripes} from '../brands/pieces.js';
+import {mainFront} from './frontage.js';
 
 export function buildRetail(sink,p,tile,ctx) {
   const {random,reg,seed,kind}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),r=p.brand?recipeById(p.brand):null;
@@ -74,7 +75,7 @@ export function plinth(sink,e,tile,base,floor,code,colour,seed,top) {
   wallQuad(sink,e,0,e.len,base,y,WALL.concrete,rgb('#8f8b84'),seed,{top,floor});
   if (floor>y) wallQuad(sink,e,0,e.len,y,floor,code,colour,seed,{top,floor});
 }
-export const mainFront=edges=>edges.filter(e=>e.role==='front').sort((a,b)=>b.len-a.len)[0];
+export {mainFront};
 export function groundAtFront(tile,edges,g) {
   const f=mainFront(edges);
   if (!f) return g.mean;
@@ -120,11 +121,15 @@ export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
   wallQuad(sink,e,0,e.len,low,hi,code,pal.wall,seed,{top,floor});
   wallQuad(sink,e,0,e.len,hi,top,code,pal.upper,seed,{top,floor});
   const n=Math.max(1,Math.round(e.len/9.2)),b=sink.buf('bldgTrim','all',false),x=[FINISH.concrete,0];
-  if (e.role!=='rear') for (let i=0;i<=n;i++) box(b,e.F,e.len*i/n-.4,e.len*i/n+.4,floor,hi-.1,0,.16,mix(pal.wall,pal.upper,.5),x,'bd');
+  if (e.role!=='rear') for (let i=0;i<=n;i++) {
+    const s=e.len*i/n;
+    if (main && Math.abs(s-p.door?.s)<Math.min(e.len*.36*.31,4.5)+.4) continue;
+    box(b,e.F,s-.4,s+.4,floor,hi-.1,0,.16,mix(pal.wall,pal.upper,.5),x,'bd');
+  }
   box(b,e.F,0,e.len,hi-.1,hi+.1,0,.2,pal.upper,x,'bd');
   if (main && e.len>14) {
     // Entrance portal standing proud of the box.
-    const w=Math.min(e.len*.36,20),s=e.len*(.3+.4*random()),c=Math.max(w/2+1,Math.min(e.len-w/2-1,s)),d=1.6,up=top+1.3,B=sink.buf('bldgWall');
+    const w=Math.min(e.len*.36,20),s=p.door?.s ?? e.len*(.3+.4*random()),c=Math.max(w/2+1,Math.min(e.len-w/2-1,s)),d=1.6,up=top+1.3,B=sink.buf('bldgWall');
     const G=e.F,a=c-w/2,z=c+w/2,head=floor+3.6,gap=Math.min(w*.62,9);
     const quad=(pts,u)=>polygon(B,pts,pal.accent,(_,i)=>u[i],[1,WALL.eifs*256+seed]);
     const uv=(x0,y0,x1,y1)=>[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];

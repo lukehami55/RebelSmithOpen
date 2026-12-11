@@ -281,13 +281,27 @@ function cutNear(points,[x,z]) {
   return rest.length?rest:[points.at(-1)];
 }
 
+/** A walk from a recessed door turns only once it has cleared the garage.
+ * Project onto the drive in front of the door, never the pad under its sill. */
+export function turnByGarage(b,d,g,half) {
+  if (!g || d.dirX*g.dirX+d.dirZ*g.dirZ<.95) return b;
+  const reach=(g.x-b[0])*d.dirX+(g.z-b[1])*d.dirZ+half+.65;
+  if (reach<=0 || reach>9) return b;
+  return [b[0]+d.dirX*reach,b[1]+d.dirZ*reach];
+}
+
 /** Front walks: door to the drive beside it, else to the street. */
 export function planWalks(tile,edges) {
   const out=[],mine=new Map();
   for (const d of tile.drivePlan?.drives ?? []) if (!mine.has(d.id)) mine.set(d.id,d);
   for (const f of tile.buildingPlan?.frontage ?? []) {
     for (const d of f.doors?.length?f.doors:f.door?[f.door]:[]) {
-      const s=d.walk ?? d,a=[s.x+d.dirX*.1,s.z+d.dirZ*.1],b=[s.x+d.dirX*1.8,s.z+d.dirZ*1.8],drive=mine.get(f.id),half=(d.walk?.width ?? 1.2)/2;
+      const s=d.walk ?? d,a=[s.x+d.dirX*.1,s.z+d.dirZ*.1],drive=mine.get(f.id),half=(d.walk?.width ?? 1.2)/2;
+      if (d.path) {
+        if (Math.hypot(d.path[0]-a[0],d.path[1]-a[1])>.1) out.push(corridor([a,d.path],half,{cap:'round'}));
+        continue;
+      }
+      const b=turnByGarage([s.x+d.dirX*1.8,s.z+d.dirZ*1.8],d,drive && f.kind==='house'?f.garage:null,half);
       if (drive) {
         const p=drive.points,h=project(p.length>2?p.slice(0,3):p,b[0],b[1]);
         if (h.distance<15) {

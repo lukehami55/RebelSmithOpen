@@ -2,7 +2,7 @@ import {overlaps} from '../../data/geography.js';
 import {protectedLanes} from './lane-space.js';
 import {polygonRegion,subtract} from '../ground/clip.js';
 import {areaOf,boundsOf,centroid,insideShape,rectFrame,shapes} from '../recreation/geometry.js';
-import {readIsland,standsOut} from './islands.js';
+import {readIsland,standsOut,roundSlip} from './islands.js';
 
 // A slip and its two junction arms enclose a triangular pocket, even when the fillets cover it.
 export function junctionIslands(tile,network) {
@@ -32,7 +32,8 @@ export function junctionIslands(tile,network) {
         const [x,z]=centroid(q.outer),obs=readIsland(tile,q);
         if (obs && !onRound && !obs.paint && obs.fill==='concrete' && !obs.tan && !standsOut(tile,q)) continue;
         if (!obs || [...tile.vectors.nearBuildings,...tile.vectors.water,...tile.vectors.parking].some(p=>insideShape(x,z,p))) continue;
-        out.push({...q,...obs,box:boundsOf(q.outer),x,z,form:onRound?'splitter':'channelising',curb:obs.paint?0:.14,mound:0,apron:.16,pitch:1.8});
+        const body=!onRound && obs.fill==='concrete'?roundSlip(q):q;
+        out.push({...body,...obs,box:boundsOf(body.outer),x,z,form:onRound?'splitter':'channelising',curb:obs.paint?0:.14,mound:0,apron:.16,pitch:1.8});
       }
     }
   }

@@ -1,0 +1,230 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+// The browser's shared store, as the workers see it (as in outage.test.js).
+const stores=new Map();
+const store=()=>{
+  const held=new Map();
+  return {async match(url) {const r=held.get(String(url));return r?r.clone():undefined;},async put(url,r) {held.set(String(url),r.clone());},
+    async keys() {return [...held.keys()].map(url=>({url}));},async delete(url) {return held.delete(String(url?.url ?? url));}};
+};
+globalThis.caches={async open(name) {if (!stores.has(name)) stores.set(name,store());return stores.get(name);},async delete(name) {return stores.delete(name);}};
+// Decoding: every picture is the same varied grey (no band left out, not blank).
+globalThis.createImageBitmap=async ()=>({width:256,height:256,close() {}});
+globalThis.OffscreenCanvas=class {
+  constructor(w,h) {this.width=w;this.height=h;}
+  getContext() {return {drawImage() {},getImageData(x,y,w,h) {
+    const data=new Uint8ClampedArray(w*h*4);
+    data.fill(60);data.fill(180,data.length/2);
+    return {data};
+  }};}
+};
+// The three servers, answering as each test says; every request is noted.
+let asked=[],answer=()=>({status:200,ms:0});
+const serverOf=url=>/basemap/.test(url)?'map':/geoplatform/.test(url)?'geo':/USGSNAIPImagery/.test(url)?'nmI':'nmP';
+globalThis.fetch=async (url,{signal}={})=>{
+  const who=serverOf(String(url)),band=new URL(url).searchParams.get('bandIds')?'cir':'rgb';
+  asked.push(`${who} ${band}`);
+  const {status,ms,version=''}=answer(who,band);
+  await new Promise((done,fail)=>{const t=setTimeout(done,ms);signal?.addEventListener('abort',()=>{clearTimeout(t);fail(signal.reason);},{once:true});});
+  return new Response(status===200?new Blob([`${who} ${band}${version}`],{type:'image/jpeg'}):'no',{status,headers:{'content-type':status===200?'image/jpeg':'text/plain'}});
+};
+const {frameOf}=await import('./frame.js');
+const {heldPair,setVisit,currentVisit}=await import('./imagery-store.js');
+const {origin}=frameOf(45.0315,-93.4482);
+const signal=new AbortController().signal;
+let n=0;
+// A fresh copy of the worker module over the shared store.
+const worker=async ()=>new (await import(`./imagery.js?worker-${++n}`)).ImagerySource();
+const held=async (bx,bz)=>{
+  const name=`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},${bx},${bz}`;
+  const pair=await heldPair(`${name},pair,1024`,currentVisit(),'GeoPlatformNAIP');
+  return [pair?.rgb?.from ?? null,pair?.cir?.from ?? null];
+};
+
+test('the preferred survey is taken however much faster the others are: they are never asked',async ()=>{
+  await setVisit('a');asked=[];
+  answer=who=>({status:200,ms:who==='geo'?400:0});
+  await (await worker()).prepare(0,0,origin,signal);
+  assert.deepEqual(await held(0,0),['GeoPlatformNAIP','GeoPlatformNAIP']);
+  assert.deepEqual(asked.sort(),['geo cir','geo rgb']);
+});
+
+test('a refusal falls to the next in the fixed order, colour and infrared together, for this visit only',async ()=>{
+  await setVisit('b');asked=[];
+  answer=who=>({status:who==='geo'?403:200,ms:0});
+  await (await worker()).prepare(1,0,origin,signal);
+  assert.deepEqual(await held(1,0),['USGSNAIPImagery','USGSNAIPImagery']);
+  assert.ok(!asked.some(a=>a.startsWith('nmP')),'the third is not asked while the second answers');
+  // The next visit (a reload) asks the preferred survey again, and keeps its answer.
+  await setVisit('c');
+  assert.deepEqual(await held(1,0),[null,null],'a fallback photograph is not kept beyond its visit');
+  answer=()=>({status:200,ms:0});
+  await (await worker()).prepare(1,0,origin,signal);
+  assert.deepEqual(await held(1,0),['GeoPlatformNAIP','GeoPlatformNAIP']);
+  await setVisit('d');
+  assert.deepEqual(await held(1,0),['GeoPlatformNAIP','GeoPlatformNAIP'],'the preferred survey is kept for later visits');
+});
+
+test('colour from one server is never paired with infrared from another',async ()=>{
+  await setVisit('e');asked=[];
+  // GeoPlatform gives colour but its infrared keeps failing; The National Map's first gives both.
+  answer=(who,band)=>({status:who==='geo' && band==='cir'?400:200,ms:0});
+  await (await worker()).prepare(2,0,origin,signal);
+  assert.deepEqual(await held(2,0),['USGSNAIPImagery','USGSNAIPImagery']);
+});
+
+test('a block reads which survey it is, for whatever is keyed by its photograph',async ()=>{
+  await setVisit('f');
+  answer=who=>({status:who==='geo'?503:200,ms:0});
+  const source=await worker(),block=await source.block(3,0,origin,signal);
+  assert.equal(block.source,'naip');
+  assert.equal(block.survey,'USGSNAIPImagery');
+  const {photoOf}=await import('../gen/ground/lots/grid.js');
+  assert.match(photoOf(block),/^naip USGSNAIPImagery@[a-f0-9]{24}$/);
+  answer=()=>({status:200,ms:0});
+  await setVisit('g');
+  assert.equal((await (await worker()).block(3,0,origin,signal)).survey,'GeoPlatformNAIP');
+});
+
+test('two local failures do not suppress the preferred server on other blocks or later visits',async ()=>{
+  await setVisit('strikes');
+  const source=await worker();
+  answer=who=>({status:who==='nmP'?200:403});
+  for (const bx of [4,5]) assert.equal((await source.block(bx,0,origin,signal)).survey,'USGSNAIPPlus');
+  answer=()=>({status:200});
+  assert.equal((await source.block(6,0,origin,signal)).survey,'GeoPlatformNAIP');
+  await setVisit('recovered');
+  assert.equal((await source.block(4,0,origin,signal)).survey,'GeoPlatformNAIP');
+});
+
+test('colour only from the first usable server survives scout preparation and a late worker',async ()=>{
+  await setVisit('partial');
+  answer=(_,band)=>({status:band==='cir'?403:200});
+  await (await worker()).prepare(7,0,origin,signal);
+  await setVisit('partial');
+  asked=[];answer=()=>({status:200});
+  const b=await (await worker()).block(7,0,origin,signal);
+  assert.equal(b.source,'naip without infrared');
+  assert.equal(b.survey,'GeoPlatformNAIP');
+  assert.deepEqual(asked,[]);
+  await setVisit('whole');
+  assert.equal((await (await worker()).block(7,0,origin,signal)).source,'naip');
+});
+
+test('scout failure is retryable, a tile settles mosaic for its visit, a new visit can recover',async ()=>{
+  await setVisit('outage');
+  answer=who=>({status:who==='map'?200:503});
+  const source=await worker();
+  await assert.rejects(source.prepare(8,0,origin,signal),/503/);
+  assert.equal((await source.block(8,0,origin,signal)).source,'basemap');
+  asked=[];answer=()=>({status:200});
+  assert.equal((await (await worker()).block(8,0,origin,signal)).survey,'basemap');
+  assert.ok(asked.every(a=>a.startsWith('map')));
+  await setVisit('after-outage');
+  assert.equal((await source.block(8,0,origin,signal)).source,'naip');
+});
+
+test('separate legacy bands, even with conflicting provenance, cannot complete an atomic pair',async ()=>{
+  const old=await caches.open('rebelsmith-photo-1'),current=await caches.open('rebelsmith-photo-2');
+  const prefix=`https://photo.invalid/${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},9,0,`;
+  await old.put(prefix+'rgb,1024',new Response('legacy'));
+  await current.put(prefix+'cir,512',new Response('stale',{headers:{'x-from':'USGSNAIPPlus'}}));
+  await setVisit('migration');
+  assert.ok(!stores.has('rebelsmith-photo-1'));
+  asked=[];answer=()=>({status:200});
+  const source=await worker(),block=await source.block(9,0,origin,signal);
+  assert.deepEqual(asked.sort(),['geo cir','geo rgb']);
+  const url=prefix+'pair,1024',stored=await current.match(url);
+  assert.equal(await stored.text(),'geo rgbgeo cir');
+  await current.put(url,new Response('truncated',{headers:stored.headers}));
+  await setVisit('repair');
+  answer=()=>({status:200,version:'new'});
+  const replacement=await (await worker()).block(9,0,origin,signal);
+  assert.notEqual(replacement.stamp,block.stamp);
+  assert.equal(replacement.survey,block.survey);
+  asked=[];
+  await setVisit('warm');
+  assert.equal((await source.block(9,0,origin,signal)).stamp,replacement.stamp);
+  assert.deepEqual(asked,[]);
+});
+
+test('cache write denial retains the complete fallback locally only within the visit',async t=>{
+  await setVisit('quota');
+  t.mock.method(await caches.open('rebelsmith-photo-visit-1'),'put',async()=>{throw Error('quota');});
+  answer=who=>({status:who==='geo'?403:200});
+  await (await worker()).prepare(10,0,origin,signal);
+  answer=()=>({status:200});
+  assert.equal((await (await worker()).block(10,0,origin,signal)).survey,'USGSNAIPImagery');
+  await setVisit('quota-retry');
+  assert.equal((await (await worker()).block(10,0,origin,signal)).survey,'GeoPlatformNAIP');
+});
+
+test('cancellation commits neither a pair nor a miss, and request sizes have separate identities',async ()=>{
+  await setVisit('cancel');
+  const source=await worker(),controller=new AbortController();
+  answer=()=>({status:200,ms:200});
+  const job=source.prepare(11,0,origin,controller.signal);
+  setTimeout(()=>controller.abort(),20);
+  await assert.rejects(job,{name:'AbortError'});
+  assert.deepEqual(await held(11,0),[null,null]);
+  answer=()=>({status:200});
+  assert.equal((await source.block(11,0,origin,signal,{size:256})).size,256);
+  assert.deepEqual(await held(11,0),[null,null]);
+  assert.equal((await source.block(11,0,origin,signal)).size,1024);
+});
+
+test('a preparation and a concurrent block reader agree even without Web Locks',async ()=>{
+  await setVisit('local-lock');asked=[];
+  answer=who=>({status:who==='geo'?403:200,ms:5});
+  const source=await worker();
+  const [,b]=await Promise.all([source.prepare(12,0,origin,signal),source.block(12,0,origin,signal)]);
+  assert.equal(b.survey,'USGSNAIPImagery');
+  assert.deepEqual(asked.sort(),['geo cir','geo rgb','nmI cir','nmI rgb']);
+});
+
+test('an old request finishing after reset cannot settle the new visit',async ()=>{
+  const {agreedPair}=await import('./imagery-store.js');
+  let started,finish;
+  const ready=new Promise(resolve=>{started=resolve;}),reply=new Promise(resolve=>{finish=resolve;});
+  await setVisit('old');
+  const job=agreedPair('delayed','preferred',()=>{started();return reply;},signal,()=>true);
+  await ready;
+  await setVisit('new');
+  finish({rgb:Object.assign(new Blob(['old']),{from:'backup'}),cir:null});
+  await job;
+  assert.equal(await heldPair('delayed','new','preferred'),null);
+  assert.equal((await heldPair('delayed','old','preferred')).rgb.from,'backup');
+});
+
+test('a delayed tile request from a previous visit is refused by the scout',async ()=>{
+  const {servePhotos}=await import('./imagery.js');
+  const port={postMessage(m){this.reply=m;}};
+  await setVisit('new-place');
+  servePhotos(port,()=>assert.fail('old request reached the new source'));
+  await port.onmessage({data:{id:17,visit:'old-place'}});
+  assert.equal(port.reply.id,17);
+  assert.match(port.reply.error,/previous visit/);
+});
+
+test('an undecodable or blank image falls through before it can be kept',async t=>{
+  await setVisit('blank');
+  const original=globalThis.createImageBitmap;
+  t.mock.method(globalThis,'createImageBitmap',async blob=>{
+    const text=await blob.text();
+    if (text==='geo rgb') throw Error('invalid image');
+    return {...await original(blob),blank:text==='nmI cir'};
+  });
+  const canvas=globalThis.OffscreenCanvas;
+  t.mock.method(canvas.prototype,'getContext',function(){
+    let blank=false;
+    return {drawImage(b){blank=b.blank;},getImageData(x,y,w,h){
+      const data=new Uint8ClampedArray(w*h*4);
+      data.fill(60);if (!blank) data.fill(180,data.length/2);
+      return {data};
+    }};
+  });
+  answer=()=>({status:200});
+  assert.equal((await (await worker()).block(13,0,origin,signal)).survey,'USGSNAIPPlus');
+  assert.deepEqual(await held(13,0),['USGSNAIPPlus','USGSNAIPPlus']);
+});

@@ -7,6 +7,7 @@ import {heading,isMinor} from './network.js';
 import {laneOffsets} from './offsets.js';
 import {asPlanned} from '../streets2/section.js';
 import {completeApproaches,fitShifts} from './transitions.js';
+import {isDivided,isSlip} from './marking-rules.js';
 
 const HOPS=12;
 const through=e=>e.oneway && !e.link && !isMinor(e) && e.rank>=4 && e.lanes?.[0]>0;
@@ -86,6 +87,10 @@ export function alignRuns(edges) {
     // A survey often labels the outside turn only on the final piece of a queue.
     // Carry that role back through blank lanes, never over an explicit movement.
     const last=run.at(-1),final=turnSides(last);
+    // At a channelised corner the mapped slip fixes the outer kerb. A
+    // guessed single pocket must not move the carriageway a lane across
+    // the refuge. Preserve the divided-road fit there unless surveyed.
+    const slip=n-T0===1 && [...run.map(e=>e.a),last.b,up?.edge?.a].some(node=>node?.edges.some(q=>isSlip(q.edge)));
     let distance=0;
     for (const e of run.toReversed()) {
       distance+=e.length;
@@ -97,7 +102,7 @@ export function alignRuns(edges) {
       if (streetsAt(e.a)>2) distance=Infinity;
       // A median-side gain and a kerb-side gain must cancel. Use the same
       // ordered through block for the geometry as for the inferred turn list.
-      const c=laneOffsets(e).forward,own=turnSides(e),T=own?n-own.L-own.R:T0,kL=own?own.L:kL0,planned=asPlanned(e);
+      const c=laneOffsets(e).forward,own=turnSides(e),T=own?n-own.L-own.R:T0,kL=own?own.L:slip && isDivided(e)?0:kL0,planned=asPlanned(e);
       if (c.length!==n || T===n && !planned) continue;
       // A planned piece's through lanes stand about its line (OSM's placement when none is tagged: the middle of the lanes), whatever lies
       // beyond them at the kerbs; the old kit's cross-section keeps its own offset (a freeway's toward its wide shoulder).

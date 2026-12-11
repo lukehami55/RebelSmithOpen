@@ -101,7 +101,10 @@ test('under a deck, only the cars the sun can reach through the open side cast s
   } finally {setCascades([],null,null,null);}
 });
 
-test('parked cars stay on the card: a second frame from the same eye, or a step away, writes nothing; a car leaving rewrites only from its block on',()=>{
+test('parked cars stay on the card: a second frame from the same eye, or a step away, writes nothing; a car leaving rewrites only from its block on',t=>{
+  // A descheduled test can spend the entire 2 ms rebuild budget on one
+  // cell. Make the first frame deterministic before checking cache reuse.
+  t.mock.method(performance,'now',()=>0);
   const rows=[];
   for (let k=0;k<40;k++) rows.push([3+(k%10)*4,0,3+Math.floor(k/10)*8,k*.1,0,4,1,0,.1+k/100,.2,.3,0]);
   for (let k=0;k<20;k++) rows.push([3+(k%10)*4,0,60+Math.floor(k/10)*8,k*.1,0,4,1,0,.3,.2,.1,0]);

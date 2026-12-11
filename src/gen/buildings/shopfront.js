@@ -121,7 +121,8 @@ export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,grou
   if (!pitch && !skirt) copingEdge(sink,e,top,pal.coping);
   // A tower or a blade stands up through a parapet; under a sloped roof's eave only a gable or a plain canopy fits.
   const wanted=primary && !skirt || primary && r?.entry==='gable'?r?.entry ?? (H>4.4?'tower':'plain'):'plain',entry=pitch && wanted!=='gable'?'plain':wanted;
-  const w=Math.min(e.len*.42,entry==='gable'?8:5.6,Math.max(3.4,e.len*.3)),s=e.len<9?e.len/2:e.len*(.34+.32*random()),c=Math.max(w/2+.4,Math.min(e.len-w/2-.4,s)),text=skirt?Math.min(1,(floor+high-top)*.4):Math.min(.85,H*.16);
+  const w=Math.min(e.len*.42,entry==='gable'?8:5.6,Math.max(3.4,e.len*.3)),s=primary && p.door?.s!=null?p.door.s:e.len<9?e.len/2:e.len*(.34+.32*random());
+  const c=Math.max(w/2+.4,Math.min(e.len-w/2-.4,s)),text=skirt?Math.min(1,(floor+high-top)*.4):Math.min(.85,H*.16);
   const face=new Face(e),regions=[],low=head+.24,eave=skirt?floor+Math.min(3.1,H):Math.min(top-.2,floor+3.2),crest=r?.stripes && !skirt?r.stripes.length*.2+.3:.26;
   if (!skirt && r?.stripes) face.block(0,e.len,top-.3-r.stripes.length*.2,top);
   if (pitch) face.block(0,e.len,top-.3,top+1);
