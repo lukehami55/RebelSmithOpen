@@ -23,10 +23,13 @@ function joinCarriageways(lines,outline) {
     if (a.arm && a.edge.oneway && !a.edge.link && !a.edge.bridge) for (const b of lines) {
       if (!b.arm || b.cluster!==a.cluster || used.has(b) || a.arm.out===b.arm.out || !b.edge.oneway || b.edge.link || b.edge.bridge ||
           a.edge===b.edge || a.dx*b.dx+a.dz*b.dz<.9) continue;
+      // Unequal lane counts can put one stop line on a flared turn bay. Do
+      // not replace those independently fitted bearings with their bisector.
+      if (a.edge.lanes?.[0]!==b.edge.lanes?.[0]) continue;
       const vx=a.dx+b.dx,vz=a.dz+b.dz,L=Math.hypot(vx,vz),dx=vx/L,dz=vz/L;
       const x=(a.x+b.x)/2,z=(a.z+b.z)/2;
       const r=(b.z-a.z)*dx-(b.x-a.x)*dz,d=Math.abs(r);
-      if (d<3 || d>4+a.edge.half+b.edge.half || Math.abs((b.x-a.x)*dx+(b.z-a.z)*dz)>1) continue;
+      if (d<3 || d>4+a.edge.half+b.edge.half || Math.abs((b.x-a.x)*dx+(b.z-a.z)*dz)>WIDTH/2) continue;
       // Both arms must already describe the same crossing, including its bearing.
       if ([a,b].some(c=>Math.abs((x-c.x)*c.dx+(z-c.z)*c.dz-(c.k ?? 0)*((z-c.z)*c.dx-(x-c.x)*c.dz))>.25)) continue;
       const A=[a.x,a.z],B=[b.x,b.z];

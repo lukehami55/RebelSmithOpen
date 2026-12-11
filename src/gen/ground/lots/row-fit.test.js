@@ -4,6 +4,8 @@ import {driveImage,fitRows,rowRead} from './row-fit.js';
 import {curvedStretches} from './arcs.js';
 import {edgeRows,wallRows} from './edges.js';
 import {paintLot} from './paint.js';
+import {backFittedRows} from './backing.js';
+import {areaOf,intersect,rectRegion} from '../clip.js';
 
 const frame=t=>({x:t,z:0,ux:1,uz:0,nx:0,nz:1}),base={L:128,ndvi:-.12};
 const sample=(value,plant=()=>false)=>({
@@ -13,6 +15,18 @@ const sample=(value,plant=()=>false)=>({
 });
 const dist=(x,p)=>Math.abs(x-p*Math.round(x/p));
 const fit=im=>fitRows(rowRead(frame,0,54,im,base),frame);
+
+test('shade-obscured row gets pavement up to its heads without covering a path or closing the planting gap',()=>{
+  const aisle=rectRegion([0,0,24,6]),ground=rectRegion([0,6,24,15]),walk=rectRegion([0,11,24,13]);
+  const row=x=>({aisle:'curve',stalls:[0,1,2].map(k=>({x:x+2.8*k,z:9,fx:0,fz:1,ux:1,uz:0,depth:5.6,pitch:2.8}))});
+  const regions={ground,lots:aisle,pavement:aisle,curbed:aisle,walk,trail:[],footprints:[]};
+  backFittedRows(regions,{plan:{rows:[row(2),row(16)]}});
+  for (const surface of [regions.pavement,regions.curbed,regions.lots]) {
+    assert.equal(areaOf(intersect(surface,rectRegion([1,7,8,10]))),21);
+    assert.equal(areaOf(intersect(surface,rectRegion([10,7,14,10]))),0);
+    assert.equal(areaOf(intersect(surface,walk)),0);
+  }
+});
 
 test('drive caches distinguish repeat surveys from the same imagery server',()=>{
   const im=sample(()=>110),key=()=>driveImage([40,50,90,100],im).signature;
