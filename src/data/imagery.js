@@ -125,8 +125,30 @@ export function blockQueries(bbox,size) {
   };
   return {rgb:query(size,''),cir:query(512,'3,0,1')};
 }
+// The 512px infrared partner needs a twofold enlargement. Canvas filtering
+// varies by browser and GPU. Even a one-level change can move vegetation
+// over a threshold and change the set of samples used to fit an entire lot.
+// Interpolate at pixel centres with one rounding step, as in the CPU reader.
+export function doubleBand(data,n) {
+  const side=n*2,out=new Uint8ClampedArray(side*side*4);
+  for (let z=0;z<side;z++) {
+    const j=z>>1,k=(z&1)?Math.min(j+1,n-1):Math.max(j-1,0);
+    for (let x=0;x<side;x++) {
+      const i=x>>1,h=(x&1)?Math.min(i+1,n-1):Math.max(i-1,0);
+      const a=(j*n+i)*4,b=(j*n+h)*4,c=(k*n+i)*4,d=(k*n+h)*4,o=(z*side+x)*4;
+      for (let v=0;v<4;v++) out[o+v]=(9*data[a+v]+3*(data[b+v]+data[c+v])+data[d+v])/16;
+    }
+  }
+  return out;
+}
 async function pixels(blob,size) {
   const bitmap=await createImageBitmap(blob);
+  if (bitmap.width*2===size && bitmap.height*2===size) {
+    const n=bitmap.width,canvas=new OffscreenCanvas(n,n),ctx=canvas.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(bitmap,0,0);
+    bitmap.close();
+    return doubleBand(lift(canvas,ctx,n),n);
+  }
   const canvas=new OffscreenCanvas(size,size),ctx=canvas.getContext('2d',{willReadFrequently:true});
   ctx.imageSmoothingQuality='high';
   // At its own size it is copied, not resampled: the same bytes for a third less time (measured in a worker).
