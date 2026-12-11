@@ -110,7 +110,11 @@ export class CropSource {
     const want=box=>{
       for (let j=index(box[1]);j<=index(box[3]-.01);j++) for (let i=index(box[0]);i<=index(box[2]-.01);i++) {
         const key=`${i},${j}`;
-        if (!jobs.has(key)) jobs.set(key,Promise.resolve(this.labelBlock(i,j,origin,signal)).then(data=>{if (data) blocks.set(key,data);}));
+        if (jobs.has(key)) continue;
+        const job=Promise.resolve(this.labelBlock(i,j,origin,signal)).then(data=>{if (data) blocks.set(key,data);});
+        // Field discovery can abort before the join below. Keep the original job so a live tile still sees failures.
+        job.catch(()=>{});
+        jobs.set(key,job);
       }
     };
     want(near);
