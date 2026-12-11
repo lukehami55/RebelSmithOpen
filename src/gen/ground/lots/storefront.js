@@ -21,6 +21,28 @@ export function hasCar(tile,p) {
   return p.byCars || parkedAt(tile.lidar?.vehicles,p.x,p.z,p.fx,p.fz,p.ux,p.uz)?.car;
 }
 
+// A painted head and the ordinary dividers can be separated by a short run of
+// wider accessible bays. The first visible regular stripe is not the row end
+// when a repeated, flush head closes that same uninterrupted run.
+export function flushApproach(row,grid,hatches) {
+  const h=grid.halves[row.half];
+  if (hatches.length<2 || !(row.k0<h.first || row.k1>h.last)) return 0;
+  const {c,s}=grid;
+  for (const dir of [-1,1]) {
+    const p=dir<0?row.stalls[0]:row.stalls.at(-1);
+    const gap=dir<0?h.first-p.k:p.k-h.last;
+    if (!(gap>0 && gap<=7 && gap<row.stalls.length)) continue;
+    for (const q of hatches) {
+      const dx=q.x-p.x,dz=q.z-p.z;
+      if (q.long>4 || q.wide<8 || Math.abs(dx*s-dz*c)>q.wide/2) continue;
+      const space=dir*(dx*c+dz*s)-(q.long+p.pitch)/2;
+      if (space<-.1 || space>p.pitch) continue;
+      if (hatches.some(m=>m!==q && m.long<=4 && Math.abs((m.x-q.x)*c+(m.z-q.z)*s)<2)) return dir;
+    }
+  }
+  return 0;
+}
+
 // Compare the two 45 degree diagonals on the same patches. Along a stripe the luma stays nearly
 // constant, across it the two samples span about half a stripe period. A solid walk has neither signal.
 function diagonal(read,t0,t1,d0,d1) {
