@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {planRails,profile,stretches} from './plan.js';
-import {generateRails,paintRailLeadIns} from './index.js';
+import {generateRails,paintRailLeadIns,sharedWarning} from './index.js';
 import {buildNetwork} from '../roads/network.js';
 import {areaOf} from '../ground/clip.js';
 
@@ -10,6 +10,22 @@ const rail=(id,points,extra={})=>({id,points,kind:'standard_gauge',bridge:false,
 const street={id:'s',points:[[100,-200],[100,400]],cls:'secondary',service:'',link:false,oneway:0,bridge:false,level:0,name:'Main',box:[100,-200,100,400]};
 const tile=(tx,rails,far=()=>50)=>({bounds:[tx*256,0,tx*256+256,256],padded:[tx*256-64,-64,tx*256+320,320],far,rawHeight:far,vectors:{rails},surfaceAt:x=>Math.abs(x-100)<6?'road':'ballast',height:()=>50});
 const lattice={bounds:[-64,-64],side:193,step:2};
+
+test('paired warning bars need full-width contrast, intervening strokes and a clear street',()=>{
+  const street={points:[[0,0],[100,0]],at:0,nodes:[],line:new Set()};
+  const approach={street,sign:1,mark:50,total:100,lo:-3.2,hi:3.2,stop:85};
+  const photo=(both,strokes)=>({color(x,z){
+    const bright=Math.abs(x-37)<.1 || both && Math.abs(x-55)<.1 || strokes && Math.abs(x-46)<2.5 && Math.abs(z)>1.6;
+    return Array(3).fill(bright?170:70);
+  }});
+  const q=sharedWarning(approach,photo(true,true));
+  assert.equal(q.span,18);
+  assert.equal(q.mark,46);
+  assert.equal(sharedWarning(approach,photo(false,true)),undefined);
+  assert.equal(sharedWarning(approach,photo(true,false)),undefined);
+  street.nodes.push({s:48,node:{edges:[{edge:{half:3}}]}});
+  assert.equal(sharedWarning(approach,photo(true,true)),undefined);
+});
 
 test('a level crossing is found once per street, whatever the number of tracks',()=>{
   const t=tile(0,[rail('a',[[-300,100],[600,100]]),rail('b',[[-300,104.3],[600,104.3]])]),plan=planRails(t,buildNetwork([street]));

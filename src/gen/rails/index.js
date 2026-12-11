@@ -262,18 +262,72 @@ export function railApproaches({edge,from,to,at}) {
   }
   return out;
 }
+// A pair of light-rail lanes can share two transverse bars instead of
+// separate warning boxes. Require full-width paint with darker road on
+// both sides, a clear approach and bright strokes between the bars.
+export function sharedWarning({street,mark,sign,lo,hi,total,stop},photo) {
+  const rgb=[],mouths=mouthsOf(street),bars=[];
+  const sample=s=>{
+    const p=pointAt(street.points,street.at+s),values=[];
+    for (let i=0;i<16;i++) {
+      const r=sign*(lo+(hi-lo)*(i+.5)/16);
+      const c=photo.color(p.x-p.dz*r,p.z+p.dx*r,rgb);
+      if (!c) return;
+      values.push((c[0]+c[1]+c[2])/3);
+    }
+    return values.sort((a,b)=>a-b);
+  };
+  const rows=[];
+  for (let k=-80;k<=80;k++) {
+    const s=mark+sign*k*.25;
+    rows.push(s+street.at>=1 && s+street.at<total-1 && sign*(stop-s)>6?sample(s):null);
+  }
+  for (let i=4;i<rows.length-4;i++) {
+    const v=rows[i],a=rows[i-4],b=rows[i+4];
+    if (!v || !a || !b || v[2]<110) continue;
+    const contrast=v[2]-Math.max(a[8],b[8]);
+    if (contrast>23) bars.push({i,contrast});
+  }
+  let best;
+  for (const a of bars) for (const b of bars) {
+    const length=(b.i-a.i)*.25;
+    if (length<12 || length>22) continue;
+    const mid=(a.i+b.i)>>1,m=mark+sign*(mid-80)*.25;
+    if (mouths.some(([u,v])=>u<m+length/2+1 && v>m-length/2-1)) continue;
+    const strokes=rows.slice(mid-10,mid+11).filter(v=>v && v[13]-v[3]>27).length;
+    if (strokes<10) continue;
+    const score=a.contrast+b.contrast+strokes;
+    if (!best || score>best.score) best={score,mark:m,span:length};
+  }
+  return best;
+}
+
+export function railWarnings(rails,imagery) {
+  const out=[];
+  for (const c of rails?.crossings ?? []) for (const a of railApproaches(c)) {
+    if (imagery?.color && c.edge.oneway && a.lanes.length===2 && c.at.some(q=>q.track.kind==='light_rail')) {
+      const fit=sharedWarning(a,imagery);
+      if (fit) {a.mark=fit.mark;a.span=fit.span;}
+    }
+    out.push(a);
+  }
+  return out;
+}
+
 /** Stop line, and the X and bars ahead of it, on each approach of a level crossing. */
-export function paintCrossings(paint,rails,white) {
-  for (const crossing of rails?.crossings ?? []) for (const {sign,lanes,width,lo,hi,stop,mark:m,street,total} of railApproaches(crossing)) {
+export function paintCrossings(paint,rails,white,approaches=railWarnings(rails)) {
+  for (const {sign,lanes,width,lo,hi,stop,mark:m,street,total,span} of approaches) {
     const put=(s,shape,r=0)=>{
       if (s+street.at<1 || s+street.at>total-1) return;
       const p=pointAt(street.points,s+street.at),dx=p.dx*sign,dz=p.dz*sign;
       paint.polygon([p.x-dz*r,p.z+dx*r],dx,dz,shape,white);
     };
     put(stop,[[-.6,lo],[0,lo],[0,hi],[-.6,hi]]);
+    if (span) for (const f of [-span/2,span/2]) put(m+sign*f,[[-.25,lo],[.25,lo],[.25,hi],[-.25,hi]]);
     for (const o of lanes) {
-      const k=Math.min(1.1,width*.36);
-      for (const q of [-1,1]) put(m,[[-2.4,q*k-.17],[-2.4,q*k+.17],[2.4,-q*k+.17],[2.4,-q*k-.17]],o);
+      const k=Math.min(1.1,width*.33),h=span?Math.min(3.3,span*.18):2.4;
+      for (const q of [-1,1]) put(m,[[-h,q*k-.17],[-h,q*k+.17],[h,-q*k+.17],[h,-q*k-.17]],o);
+      if (span) continue;
       for (const f of [-4.4,4]) put(m+sign*f,[[0,-k-.2],[.5,-k-.2],[.5,k+.2],[0,k+.2]],o);
     }
   }

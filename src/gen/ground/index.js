@@ -14,7 +14,7 @@ import {medianDecks,planMedians} from '../roads/medians.js';
 import {buildWalls,gradeWalls,planWalls,wallStrips,withWalls} from '../roads/retaining.js';
 import {jointGround,planJoints,reachOf} from '../roads/joints.js';
 import {planSpans} from '../roads/spans.js';
-import {generateRails,paintCrossings,paintRailLeadIns,planRails} from '../rails/index.js';
+import {generateRails,paintCrossings,paintRailLeadIns,planRails,railWarnings} from '../rails/index.js';
 import {overlaps} from '../../data/geography.js';
 import {samples} from '../../core/line.js';
 import * as clip from './clip.js';
@@ -267,8 +267,9 @@ export function* groundSteps(tile) {
   // A quiet street's no-passing lead-in at a level crossing; before the rails are marked.
   paintRailLeadIns(paint,rails,YELLOW);
   // level-crossing marks (MUTCD 8B.27: stop line, RXR, X and bars) go on top: above the carriageway paint
-  paintCrossings(paint,rails,WHITE);
-  railLetters(paint,rails);
+  const warnings=railWarnings(rails,imagery);
+  paintCrossings(paint,rails,WHITE,warnings);
+  railLetters(paint,warnings);
   push(paint.packet());
   push(paint.wear?.packet('wear'));
   const decks=buildDecks(tile,structures,field,{roads:network.edges.filter(e=>!e.bridge && overlaps(e.box,padded,e.half)),rails:(vectors.rails ?? []).filter(r=>!r.bridge),water:water?(x,z)=>water.distance(x,z):null});
