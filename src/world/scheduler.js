@@ -58,6 +58,12 @@ export function wantedTiles(player,radius,latency) {
 /** How long a tile that failed is left alone: it is never given up for good. */
 export const restAfter=count=>Math.min(45000,[0,2500,7000,18000][count] ?? 45000);
 
+// While loading, let workers refill as packets arrive, even when the page is busy installing earlier ones.
+// Keep their keys pending to prevent duplicates. Only one batch can wait without counting against worker capacity.
+export function installingKeys(queue,quick,capacity) {
+  return quick && queue.length?new Set(queue.slice(0,capacity).map(packet=>packet.key)):null;
+}
+
 /**
  * The worker for a tile: the least busy one, and among near equals the one that lately made its
  * neighbours, whose sources it still holds. loads: jobs in hand per worker; homes: block -> worker.
