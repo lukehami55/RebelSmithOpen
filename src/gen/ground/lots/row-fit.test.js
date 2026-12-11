@@ -32,15 +32,38 @@ const dist=(x,p)=>Math.abs(x-p*Math.round(x/p));
 const fit=im=>fitRows(rowRead(frame,0,54,im,base),frame);
 
 test('shade-obscured row gets pavement up to its heads without covering a path or closing the planting gap',()=>{
-  const aisle=rectRegion([0,0,24,6]),ground=rectRegion([0,6,24,15]),walk=rectRegion([0,11,24,13]);
+  // Independently simplified boundaries miss by 18 mm.
+  const aisle=rectRegion([0,0,24,6]),ground=rectRegion([0,6.018,24,15]),walk=rectRegion([0,11,24,13]);
   const row=x=>({aisle:'curve',stalls:[0,1,2].map(k=>({x:x+2.8*k,z:9,fx:0,fz:1,ux:1,uz:0,depth:5.6,pitch:2.8}))});
   const regions={ground,lots:aisle,pavement:aisle,curbed:aisle,walk,trail:[],footprints:[]};
   backFittedRows(regions,{plan:{rows:[row(2),row(16)]}});
   for (const surface of [regions.pavement,regions.curbed,regions.lots]) {
+    assert.equal(surface.length,1,'no internal curb across the mouths');
     assert.equal(areaOf(intersect(surface,rectRegion([1,7,8,10]))),21);
     assert.equal(areaOf(intersect(surface,rectRegion([10,7,14,10]))),0);
     assert.equal(areaOf(intersect(surface,walk)),0);
   }
+});
+
+test('a shaded row stops at the last visible car and never bridges a blocked approach',()=>{
+  function end({pair=true,far=true,blocked=false,rear=false}={}) {
+    const road={id:'shade'+[pair,far,blocked,rear],box:[50,100,120,100],points:[[50,100],[120,100]],cls:'service'};
+    const im=sample((x,z)=>{
+      if (blocked && x>89 && x<94 && z<103 && z>100) return 60;
+      if (Math.abs(z-106.5)>2.45) return 128;
+      if (x<78) return dist(x,2.76)<.9?65:128;
+      if (Math.abs(x-82.8)<1 || pair && Math.abs(x-85.56)<1) return 210;
+      if (rear && Math.abs(x-99.36)<1 && z<105) return x<99.36?75:155;
+      return far && Math.abs(x-96.6)<1?168:100;
+    },(x,z)=>x>=78 && z>103);
+    return edgeRows([road],road.box,()=>false,im)[0].rows[0].stalls.at(-1).x;
+  }
+  assert.ok(Math.abs(end()-96.6)<.1);
+  assert.ok(Math.abs(end({rear:true})-99.36)<.1);
+  assert.ok(Math.abs(end({rear:true,far:false})-85.56)<.1);
+  assert.ok(Math.abs(end({far:false})-85.56)<.1);
+  assert.ok(Math.abs(end({blocked:true})-85.56)<.1);
+  assert.ok(end({pair:false})<78);
 });
 
 test('drive caches distinguish repeat surveys from the same imagery server',()=>{

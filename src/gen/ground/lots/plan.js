@@ -296,7 +296,14 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
           if (row.score<.045 || (!p.shade && !standAny(p.x-p.fx*2.1,p.z-p.fz*2.1)) || !anyPaving(p.x-p.fx*4,p.z-p.fz*4)) return false;
         }
         if (!f.C && !row.wall && nearBuilding(p.x,p.z,3) && !p.support) return false;
-        if (onIsland(p) || placed.some(p.x,p.z,9,q=>collide(corners(p,.18),q.ring))) return false;
+        if (onIsland(p)) {
+          // A canopy peak can be several metres off the trunk. Only
+          // bridge it inside a row confirmed on both sides, with bare
+          // ground returns throughout the middle of the bay.
+          const survey=p.shade && !p.support && parkedAt(tile.lidar?.vehicles,p.x,p.z,p.fx,p.fz,p.ux,p.uz);
+          if (!survey || survey.c || survey.t) return false;
+        }
+        if (placed.some(p.x,p.z,9,q=>collide(corners(p,.18),q.ring))) return false;
         for (const q of lines.near(p.x,p.z,14)) {
           const across=Math.abs(((q.bx-q.ax)*p.ux+(q.bz-q.az)*p.uz)/(q.l || 1))<.8;
           if (segDistance(q,p.x,p.z)<q.half+(row.parallel?1:across?1.2:q.aisle && p.angled ? .9 : 1.45)) return false;

@@ -185,24 +185,38 @@ function shadeExtension(row,frame,imagery,base,length) {
   for (const dir of [-1,1]) {
     const end=dir<0?stalls[0]:stalls.at(-1);
     const u=(end.x-origin.x)*p.ux+(end.z-origin.z)*p.uz,extra=[];
-    let last=0,shade=0;
-    for (let j=1;j<=10;j++) {
+    let last=0,shade=0,obscured=0;
+    for (let j=1;j<=(last?Math.min(last+4,16):10);j++) {
       const t=u+dir*j*p.pitch;
       if (t<0 || t>length) break;
       const {x,z,nx,nz}=frame(t);
-      let bright=0,leaves=0,lane=0;
-      for (const v of [-.65,0,.65]) for (const q of [-5,-2,-1,0,1,2]) {
+      let bright=0,pale=0,leaves=0,lane=0,approach=0;
+      let low=Infinity,high=-Infinity;
+      for (const v of [-.65,0,.65]) for (const q of [-5,-4,-2,-1,0,1,2]) {
         const a=x+v*p.ux+q*nx,b=z+v*p.uz+q*nz,c=imagery.color(a,b,rgb);
         if (!c) return;
         const L=(c[0]+c[1]+c[2])/3,n=imagery.ndvi(a,b) ?? -1;
         if (q===-5) {lane+=Math.abs(L-base.L)<25;continue;}
+        if (q===-4) {approach+=Math.abs(L-base.L)<25;continue;}
+        if (q===-2) {low=Math.min(low,L);high=Math.max(high,L);}
         if (n>base.ndvi+.17) leaves++;
-        if (L>base.L+45 && Math.max(...c)-Math.min(...c)<50) bright++;
+        const tone=Math.max(...c)-Math.min(...c);
+        if (L>base.L+45 && tone<50) bright++;
+        if (L>base.L+30 && tone<30) pale++;
       }
-      if (lane<2 || j===1 && leaves<6) break;
+      // Beyond a confirmed pair, a passing car may hide the centre
+      // of the drive. Require a clear approach and another bright body
+      // within four bays, with no more than one such gap.
+      if (lane<2 && (!last || approach<3 || ++obscured>1)) break;
+      if ((j===1 || last) && leaves<6 || last && approach<2) break;
       shade+=leaves>=6;
-      extra.push({...end,x,z,k:end.k+dir*j,shade:true,support:bright>=2});
-      if (bright>=2 && shade>=2 && j>=3 && extra[j-2].support) last=j;
+      // Under dense foliage the rear of a dark car can be all that
+      // shows. Count it only beside a confirmed car, with a light edge
+      // and a dark body across the same narrow strip at the mouth.
+      const rear=last===j-1 && last>0 && low<base.L-30 && high>base.L+10 && high-low>50;
+      const support=bright>=2 || last>0 && (pale>=4 || rear);
+      extra.push({...end,x,z,k:end.k+dir*j,shade:true,support});
+      if (support && (last || shade>=2 && j>=3 && extra[j-2].support)) last=j;
     }
     if (last) {
       const extension=extra.slice(0,last);

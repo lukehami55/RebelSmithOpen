@@ -14,8 +14,13 @@ export function backFittedRows(regions,parking) {
   }
   if (!rings.length) return;
   const parts=clip.fillet(clip.polygonRegion(rings),.4);
-  const free=clip.subtract(regions.ground,regions.footprints,regions.walk,regions.trail);
-  const add=clip.dropSmall(clip.intersect(parts,free),.45);
+  // The flood and pavement outlines are simplified separately. A shared
+  // edge can miss by millimetres and leave a second curb across the mouths.
+  // Lap into the existing paving, keeping the protected cuts exact.
+  const fill=clip.intersect(parts,regions.ground);
+  if (!fill.length) return;
+  const lap=clip.intersect(parts,clip.offset(fill,.04));
+  const add=clip.dropSmall(clip.subtract(lap,regions.footprints,regions.walk,regions.trail),.45);
   if (!add.length) return;
   regions.ground=clip.subtract(regions.ground,add);
   for (const key of ['lots','curbed','pavement']) regions[key]=clip.clean(clip.union(regions[key],add),.025);
