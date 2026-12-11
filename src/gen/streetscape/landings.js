@@ -6,6 +6,7 @@ import {pointAt,project} from '../../core/line.js';
 import {extent,inside} from '../../data/geography.js';
 import {Outline} from '../ground/drives/apron.js';
 import {cornerLanding,turnLanding} from './turn-landing.js';
+import {openBars} from './read-crossing.js';
 import * as clip from '../ground/clip.js';
 
 const WIDTH=3.05,PAD=1.5,PAIR=26,REACH=14,BEYOND=9;
@@ -16,7 +17,7 @@ const frameOf=c=>{const k=c.k ?? 0,nx=-c.dz+c.dx*k,nz=c.dx+c.dz*k;return [r=>[c.
 // Where opposing carriageways meet the same junction, a crossing over an open
 // median mouth has one pair of ramps and a single stripe pattern. Keep separate
 // crossings wherever the centre actually contains a kerb or a refuge.
-function joinCarriageways(lines,outline) {
+function joinCarriageways(lines,outline,imagery) {
   const used=new Set(),out=[];
   for (const a of lines) {
     if (used.has(a)) continue;
@@ -47,6 +48,10 @@ function joinCarriageways(lines,outline) {
         width=Math.min(width,2*room);
       }
       line={x,z,dx,dz,k:0,left:d/2+l.left,right:d/2+h.right,edge:a.edge,arms,width};
+      // Survey before local island kerbs trim the span differently on adjacent tiles.
+      const at=(f,r)=>[x+dx*f-dz*r,z+dz*f+dx*r];
+      const read=openBars(imagery,at,-line.left+.4,line.right-.4);
+      if (read) {line.pitch=read.pitch;line.width=Math.min(width,read.width);}
       used.add(b);
       break;
     }
@@ -65,7 +70,7 @@ export function planLandings(lines,pavement,islands,walks,imagery) {
   if (!lines.length || !pavement.length) return {landings:[],walks:[],islands,cuts:[]};
   // Overlapping pavement pieces can leave hairline holes. A crack is not a receiving kerb.
   const outline=new Outline(clip.dropSmall(pavement,.1)),landings=[];
-  lines=joinCarriageways(lines,outline);
+  lines=joinCarriageways(lines,outline,imagery);
   for (const c of lines) {
     if (c.edge?.bridge) continue;
     const [P,nl,nx,nz]=frameOf(c);
