@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildNetwork} from './network.js';
-import {alignSplits} from './splits.js';
+import {alignSplits,pairCarriageways} from './splits.js';
 import {laneOffsets} from './offsets.js';
 import {bayRun,joins,layoutOf,paintLines,sideLeg} from './sections.js';
-import {planTapers} from './gores.js';
+import {planTapers,sidesAt} from './gores.js';
 import {buildLanes} from './lanes.js';
 import {buildMarkings} from './markings.js';
 import {plannedSection} from '../streets2/section.js';
@@ -34,6 +34,71 @@ test('a divided road keeps surveyed lanes at a converging V only with corroborat
   assert.equal(make(4).edges[1].lanes[0],2);
 });
 const paint=()=>({index:[],points:[],inside:()=>true,vertex(x,z){this.points.push([x,z]);return this.points.length-1;}});
+
+for (const reverse of [true,false]) test(`a short ${reverse?'reverse':'forward'} connector carries the through lanes past a painted pocket entrance`,()=>{
+  const primary={cls:'primary'},divided={...primary,oneway:1};
+  const build=(raised=false)=>{
+    const roads=[
+      road('feed',reverse?[[12,0],[0,0]]:[[0,0],[12,0]],{lanes:6},primary),
+      road('queue',[[12,0],[115,0]],{lanes:7,fwd:4,back:3,turns:{forward:[['left'],[],[],[]]}},primary),
+      road('in',[[-75,6],[-30,3],[0,0]],{lanes:3,hpms:{lanes:6,median:raised?3:0}},divided),
+      road('out',[[0,0],[-30,-3],[-75,-9]],{lanes:3,hpms:{lanes:6}},divided)
+    ];
+    const net=buildNetwork(roads,null,[],null,null,(r,s)=>r.oneway?null:plannedSection(r,s,
+      Array.from({length:r.facts.lanes},(_,i)=>({kind:'lane',dir:i<3?-1:1,width:3.35}))));
+    alignSplits(net);planTapers(net.nodes);
+    return net;
+  };
+  const net=build(),[feed,queue,inbound]=net.edges;
+  assert.ok(feed.splitBay && inbound.taperB.entry);
+  assert.deepEqual(feed.lanes,[3,3]);
+  const run=bayRun(queue,1,-1);
+  same(run.before,feed.length);
+  assert.ok(run.entry<feed.length+5);
+  const {lanes,links}=buildLanes(net,new Map(),[-150,-100,150,100]);
+  const through=links.filter(l=>l.turn==='s' && (l.from.startsWith(inbound.id+'/') || l.to.startsWith(queue.id+'/')));
+  assert.equal(through.length,6);
+  for (const l of through) {
+    const a=lanes.find(q=>q.id===l.from),b=lanes.find(q=>q.id===l.to);
+    assert.ok(Math.abs(a.points.at(-1)[1]-b.points[0][1])<.15);
+    assert.equal(b.index,a.index+(b.edge===queue.id?1:0));
+  }
+  assert.ok(!build(true).edges[0].splitBay);
+});
+
+test('a flush median gain keeps the outside stripe straight as the shoulder runs out',()=>{
+  const net=buildNetwork([one('lead',-65,0,[[],[],['right']]),one('bay',0,85,[['left'],[],[],['right']])],
+    null,[],null,null,(r,s)=>plannedSection(r,{...s,curbed:true},[
+      ...Array.from({length:r.facts.lanes},()=>({kind:'lane',dir:1,width:3.35})),
+      {kind:'shoulder',dir:1,width:r.id==='lead'?1.2:.2}]));
+  const [a,b]=net.edges;
+  assert.ok(b.taperA?.shoulder);
+  same(a.shift+sidesAt(a,a.length)[1],b.shift+sidesAt(b,0)[1]);
+  const p=paint();
+  for (const e of [a,b]) paintLines(p,e,0,e.length);
+  const stripe=p.points.filter(([,z])=>z>6).map(([,z])=>z);
+  assert.ok(stripe.length>50 && Math.max(...stripe)-Math.min(...stripe)<.12);
+  const original=bayRun(b,1,-1);
+  b.medianOwnsYellow=true;
+  const flush=bayRun(b,1,-1);
+  same(flush.length,original.length);
+  assert.ok(flush.entry<original.entry);
+});
+
+test('a flush left pocket closes only the taper onto the opposing stripe',()=>{
+  const way=(id,x,y,z,turns)=>road(id,[[x,z],[y,z]],{lanes:turns.length,hpms:{ft:2},turns:{forward:turns}},{oneway:1});
+  const net=buildNetwork([way('lead',-70,0,0,[[],[],['right']]),way('bay',0,75,0,[['left'],[],[],['right']]),
+    way('twin',100,-100,-15,[[],[]])]);
+  pairCarriageways(net);
+  const [,bay,twin]=net.edges;
+  assert.equal(bay.pocketTwin?.id,twin.id);
+  bay.medianOwnsYellow=true;
+  const yellow=[];
+  paintLines({...paint(),vertex(x,z,c){if (c[2]<.3) yellow.push([x,z]);return 0;}},bay,0,bay.length);
+  const target=twin.points[0][1]-layoutOf(twin).find(l=>l.group==='left').off;
+  assert.ok(yellow.length && yellow.every(([x])=>x<=5.01));
+  same((yellow.at(-1)[1]+yellow.at(-2)[1])/2,target);
+});
 
 for (const dir of [1,-1]) for (const side of [-1,1]) {
   const key=dir>0?'forward':'backward';
