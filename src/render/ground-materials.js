@@ -6,6 +6,8 @@ import {marksAt} from '../gen/vegetation/ground-marks.js';
 import {seasonal} from './season-shade.js';
 import {uAnchor} from './anchor.js';
 import {roadLook} from '../core/roadlook.js';
+import {FIELD_SURFACE} from '../gen/rural/field-surface.js';
+import {env} from './environment.js';
 
 // Linear reflectances. parched..lush for turf; one value for the rest.
 const PALETTES={
@@ -28,6 +30,7 @@ uniform mediump sampler2DArray cover;
 uniform vec4 coverBox; // west, north, 1/width, 1/height
 uniform vec3 pal[9];   // lush parched rough forest soil gravel sand crop bed
 uniform float coverMarks; // texels across, 0 where the cover has no marks layer
+uniform float roadFilm,roadRain;
 uniform mediump sampler2DArray detailColor;
 uniform mediump sampler2DArray detailNormal;
 vec2 gDx,gDy;float gNear;
@@ -94,12 +97,7 @@ const KINDS={
     float deposit=smoothstep(.32,.7,.52*macro+.31*broad+.17*patchy);
     cSoil=mix(cSoil*.91,cGravel,.38*deposit);
     cGravel=mix(cGravel*1.04,pal[4],.34*(1.-deposit));
-    // Rows lie as the field does: its turn is kept where pavement keeps its age.
-    if (B.w>.02) {
-      float turn=C.g*3.2044,along=w.x*cos(turn)-w.y*sin(turn),fine=max(abs(gDx.x)+abs(gDy.x),abs(gDx.y)+abs(gDy.y));
-      float tramline=mix(.035,.055,macro*.65+patchy*.35)*smoothstep(.93,.99,sin(along*.5236));
-      cCrop=mix(cCrop,pal[4],(.5+.5*sin(along*8.27))*.30*(1.-smoothstep(.12,.34,fine)))*(1.-tramline*(1.-smoothstep(.6,2.,fine)));
-    }
+    ${FIELD_SURFACE}
     // Mowing leaves faint stripes; each lawn its own way.
     if (A.x>.3 && range<70.) {
       vec2 lawn=w/38.,id=floor(lawn),at=fract(lawn);
@@ -135,22 +133,26 @@ const KINDS={
         if (code>0.) {
           vec2 centre=(vec2(ij)+.5)/(coverBox.zw*coverMarks)+coverBox.xy+(floor(m.rg*255.+.5)-128.)/32.,rim=min(tx-4.,coverMarks-4.-tx);
           float d=distance(w,centre),kind=floor((code-1.)/51.),r=(mod(code-1.,51.)+1.)*.05,inTile=smoothstep(0.,.8,min(rim.x,rim.y))*close;
-          under=exp(-max(0.,d-.4)*.5)*smoothstep(min(3.7,r+1.5),min(3.7,r+1.5)-1.,d)*inTile;
-          // Past r*1.6+.6 no outline, lip or chip reaches (each term below is zero there): their noise is not worked out.
-          if (d<r*1.6+.6) {
-          vec2 spoke=normalize(w-centre+1e-4);
-          // Spread by hand: a lobed, uneven outline, a soft lip where turf leans over it, and chips kicked out onto the grass.
-          float ragged=r*(1.+(kind>3.5?.26:.5)*(gNoise(spoke*1.6+centre*3.)-.5)+(kind>3.5?.1:0.)*(gNoise(spoke*4.3+centre*7.)-.5))+(gNoise(w*2.6)-.5)*(kind>3.5?.12:.34);
-          float soft=kind>3.5?.09:kind<.5?.1:.34*r;
-          float ring=smoothstep(ragged+soft,ragged-soft,d)*inTile;
-          if (kind>3.5) bed=max(bed,max(ring,smoothstep(.72,.86,gNoise(w*9.)*.6+gNoise(w*23.)*.4)*smoothstep(ragged+.45,ragged+.05,d)*inTile*.85));
-          else if (kind>2.5) needle=ring*.86;
-          else if (kind>1.5) {bare=max(bare,ring*.5);feet=ring*.6;}
-          else if (kind>.5) bare=max(bare,ring*.8);
-          else bare=max(bare,ring*.35);
+          if (mod(code,51.)<.5) {
+            flatColor*=1.-.45*(1.-smoothstep(0.,.64,max(0.,d-code/510.)))*inTile;
+          } else {
+            under=exp(-max(0.,d-.4)*.5)*smoothstep(min(3.7,r+1.5),min(3.7,r+1.5)-1.,d)*inTile;
+            // Past r*1.6+.6 no outline, lip or chip reaches (each term below is zero there): their noise is not worked out.
+            if (d<r*1.6+.6) {
+              vec2 spoke=normalize(w-centre+1e-4);
+              // Spread by hand: a lobed, uneven outline, a soft lip where turf leans over it, and chips kicked out onto the grass.
+              float ragged=r*(1.+(kind>3.5?.26:.5)*(gNoise(spoke*1.6+centre*3.)-.5)+(kind>3.5?.1:0.)*(gNoise(spoke*4.3+centre*7.)-.5))+(gNoise(w*2.6)-.5)*(kind>3.5?.12:.34);
+              float soft=kind>3.5?.09:kind<.5?.1:.34*r;
+              float ring=smoothstep(ragged+soft,ragged-soft,d)*inTile;
+              if (kind>3.5) bed=max(bed,max(ring,smoothstep(.72,.86,gNoise(w*9.)*.6+gNoise(w*23.)*.4)*smoothstep(ragged+.45,ragged+.05,d)*inTile*.85));
+              else if (kind>2.5) needle=ring*.86;
+              else if (kind>1.5) {bare=max(bare,ring*.5);feet=ring*.6;}
+              else if (kind>.5) bare=max(bare,ring*.8);
+              else bare=max(bare,ring*.35);
+            }
+            // Contact: the ground darkens into the foot.
+            flatColor*=1.-.5*exp(-max(0.,d-.16)*3.2)*inTile;
           }
-          // Contact: the ground darkens into the foot.
-          flatColor*=1.-.5*exp(-max(0.,d-.16)*3.2)*inTile;
         }
       }
       flatColor=mix(flatColor,mix(pal[3]*1.15,cSoil,.35),feet);
@@ -191,11 +193,38 @@ const KINDS={
       // Abraded aggregate at the rim, interrupted by darker sealed
       // patches on older pavement. Paint is laid separately over this.
       float rim=step(0.,seasonEdge)*(1.-smoothstep(.12,.78,seasonEdge+(grit-.5)*.42));
-      float seal=smoothstep(.62,.72,wear*.75+drift*.25);
+      float seal=smoothstep(.62,.72,wear*.75+drift*.25)*smoothstep(.42,.76,age);
       float fade=1.-smoothstep(44.,112.,range);
       near*=1.+fade*(rim*(.11+.32*(grit-.5))-(.04+.18*age)*seal);
       slope=detailSlope(w,1.15,5.);
       slope.xy*=.44+.23*age+.23*rim;
+      // A narrow dark join at the boundary between two age classes. Gradual
+      // transitions between roads have too little contrast to make a seam.
+      if (range<92. && age>.39 && age<.76) {
+        vec3 atAge=vec3((w-coverBox.xy)*coverBox.zw,2.);
+        float across=abs(textureLodOffset(cover,atAge,0.,ivec2(1,0)).g-textureLodOffset(cover,atAge,0.,ivec2(-1,0)).g);
+        float along=abs(textureLodOffset(cover,atAge,0.,ivec2(0,1)).g-textureLodOffset(cover,atAge,0.,ivec2(0,-1)).g);
+        float join=1.-smoothstep(.012,.06,abs(age-.55+.04*(grit-.5)));
+        near*=1.-.28*join*smoothstep(.16,.33,max(across,along))*fade;
+      }
+    }
+    // Fresh seals hold a smoother film. The full season pass supplies
+    // wet darkening and sky reflection. Summer has no such pass.
+    if (roadFilm>.004) {
+      float exposed=1.;
+      #if NUM_RECT_AREA_LIGHTS > 6
+        exposed-=snowShelter(vGround);
+      #endif
+      float film=roadFilm*exposed*(1.-.32*age)*(.72+.28*drift);
+      float shade=1.-.10*film;
+      #ifdef SEASON_LEAN
+        shade*=1.-.38*film;
+        float grazing=1.-abs(dot(normalize(vViewPosition),viewMatrix[1].xyz));
+        shade+=.62*film*grazing*grazing;
+      #endif
+      near*=shade;
+      flatColor*=shade;
+      slope.xy*=1.-film*(.55-.2*roadRain);
     }`},
   lot:{range:[90,300],body:/* glsl */`
     vec4 C=coverAt(w,2.);
@@ -272,7 +301,21 @@ const KINDS={
     if (f<1.) near=flatColor*detail(w,2.,B.z>.5?3.:2.);`},
 };
 // Kinds whose finish does not depend on a tile's cover map share one material.
-const FIXED=new Set(['apron','gravelYard','dirtYard','ballast','concrete','gutter','trail','driveAsphalt','driveConcrete']);
+const FIXED=new Set(['gravelYard','dirtYard','ballast','concrete','gutter','trail','driveAsphalt','driveConcrete']);
+
+// Ground-marks stores exact centres and reserved support codes. Never
+// interpolate these bytes across texels or apply them to a bridge above.
+const CONTACT=/* glsl */`
+    if (coverMarks>0. && range<90.) {
+      vec2 tx=(w-coverBox.xy)*coverBox.zw*coverMarks;
+      ivec2 ij=ivec2(clamp(floor(tx),vec2(0.),vec2(coverMarks-1.)));
+      vec3 m=floor(texelFetch(cover,ivec3(ij,3),0).rgb*255.+.5);
+      if (m.b>0.) {
+        vec2 foot=(vec2(ij)+.5)/(coverBox.zw*coverMarks)+coverBox.xy+(m.rg-128.)/32.;
+        float radius=mod(m.b,51.)<.5?m.b/510.:.16;
+        diffuseColor.rgb*=1.-.46*(1.-smoothstep(radius,radius+.64,distance(w,foot)))*(1.-smoothstep(48.,90.,range));
+      }
+    }`;
 
 // What snow, melt and fallen leaves do to each hard kind (season-shade.js); soft ground has its own way.
 const SEASON={street:'road',deck:'road',lot:'lot',apron:'lot',driveAsphalt:'walk',driveConcrete:'walk',sidewalk:'walk',concrete:'walk',trail:'walk',curb:'bank',gutter:'bank',gravelYard:'land',dirtYard:'land',ballast:'land',ground:'land',bed:'land'};
@@ -288,7 +331,7 @@ const WET=/* glsl */`
     }`;
 // Noise, grain and joints are read at n, fixed on the Earth (render/anchor.js); the cover map and tree rings stay at w.
 const anchored=t=>t.replace(/\b(gNoise|gFbm|detail|detailSlope)\(w\b/g,'$1(n').replace(/\bw\/(38|2\.7|6\.1)\./g,'n/$1.')
-  .replace('dot(w,vec2','dot(n,vec2').replace('along=w.x*cos(turn)-w.y*sin(turn)','along=n.x*cos(turn)-n.y*sin(turn)');
+  .replace('dot(w,vec2','dot(n,vec2');
 const fragment=kind=>/* glsl */`
   {
     vec2 w=vGround.xz,n=w*uAnchor.xy+uAnchor.zw;
@@ -297,6 +340,7 @@ const fragment=kind=>/* glsl */`
     vec3 near=vec3(.2),flatColor=vec3(.2),slope=vec3(0.,0.,1.);
     ${anchored(KINDS[kind].body)}
     diffuseColor.rgb*=f<1.?mix(near,flatColor,f):flatColor;
+    ${kind==='concrete' || kind==='lot' || kind==='apron'?CONTACT:''}
     ${kind==='ground' || kind==='bed'?anchored(WET):''}
     groundSlope=slope.xy*gNear;
   }
@@ -319,7 +363,7 @@ export function createGroundMaterials(textures) {
   const cache=new Map();
   const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
   blank.needsUpdate=true;
-  const shared={uAnchor,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
+  const shared={uAnchor,roadFilm:env.uWet,roadRain:env.uRain,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
   function build(kind,source) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
@@ -416,7 +460,7 @@ export function createGroundMaterials(textures) {
     },
     setRegion(biome) {const p=paletteFor(biome);NAMES.forEach((n,i)=>shared.pal.value[i].set(...p[n]));},
     get(kind,source) {
-      const fixed=FIXED.has(kind) || kind==='curb' || kind==='sidewalk',key=`${kind}|${fixed?'':source?.key ?? 'none'}`;
+      const fixed=FIXED.has(kind) || kind==='curb',key=`${kind}|${fixed?'':source?.key ?? 'none'}`;
       if (!cache.has(key)) cache.set(key,build(kind,fixed?null:source));
       return cache.get(key);
     },

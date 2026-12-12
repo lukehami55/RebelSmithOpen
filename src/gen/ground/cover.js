@@ -1,7 +1,10 @@
 // Reads what covers the open ground. Imagery, infrared and map evidence become a
 // class and a condition per cell; kit materials are then laid from the classes.
 // No pixel colour leaves this module.
-import {createGrid,fillPolygon,distanceTo} from './raster.js';
+import {createGrid,fillPolygon,fillRegion,distanceTo} from './raster.js';
+import {corridor} from './clip.js';
+import {boxSum} from './hard-read.js';
+import {S} from '../water/shore.js';
 import {overlaps} from '../../data/geography.js';
 import {canopyOf} from '../vegetation/read.js';
 import {evidenceOf} from '../../world/feature-evidence.js';
@@ -113,12 +116,61 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
   margins(grid,region.arid);
   if (!region.arid) patches(grid,homes);
   settle(grid,condition,lush);
+  const shadow=step===1 && tile.surfaceAt && !region.arid?data.slice():null;
   inherit(grid,woods,base);
   majority(grid);
   // Only the finish uses this evidence. Keep the class grid used for placement intact.
   const verge=region.arid && step===1 && plantedVerges(grid,CLASS,{isRoad,surfaceAt:tile.surfaceAt,
     woods,fields,beach,marsh,veg,span,paved,fresh,lum,bright});
-  return {grid,condition,lie,verge};
+  const finish=step===1 && tile.surfaceAt?openFinish(grid,region.arid,{shadow,fields,woods,beach,marsh,
+    warm,lum,veg,span,paved,texture,fresh,cast,condition,surfaceAt:tile.surfaceAt}):null;
+  return {grid,condition,lie,verge,finish};
+}
+
+// Keep coherent differences that a vote on broad land-cover classes loses.
+// This is a finish only. Placement still uses the original cover grid.
+export function openFinish(grid,arid,q) {
+  const {cols,rows,data,bounds:[w,n]}=grid;
+  const mask=new Uint8Array(data.length),finish=new Uint8Array(data.length);
+  if (arid) {
+    // Three grades of smooth mineral ground. A 5 m neighbourhood must agree
+    // on the grade and a larger one on the presence of a bare parcel.
+    const mineral=new Uint8Array(data.length);
+    for (let i=0;i<data.length;i++) {
+      if (data[i]!==CLASS.gravel && data[i]!==CLASS.soil || q.fields.data[i] || q.beach.data[i] || q.marsh.data[i] || q.woods.data[i]) continue;
+      if (!(q.texture[i]<.085 && q.veg[i]<.36 && q.warm[i]>.065 && q.lum[i]>104 && q.lum[i]<205)) continue;
+      mask[i]=q.lum[i]>154 && q.fresh[i]+q.cast[i]<-.04?3:q.lum[i]<143?1:2;
+      mineral[i]=1;
+    }
+    const bare=boxSum(mineral,cols,rows,5);
+    for (let z=2;z<rows-2;z++) for (let x=2;x<cols-2;x++) {
+      const i=z*cols+x;
+      if (!mask[i] || bare[i]<65) continue;
+      let same=0;
+      for (let j=-2;j<=2;j++) for (let k=-2;k<=2;k++) if (mask[i+j*cols+k]===mask[i]) same++;
+      if (same>=15) finish[i]=mask[i]===3?CLASS.sand:mask[i]===1?CLASS.soil:CLASS.gravel;
+    }
+    return finish;
+  }
+  // Only foot routes and play surfaces, never roofs, roads or parked cars.
+  for (let i=0;i<data.length;i++) if (!data[i]) {
+    const kind=q.surfaceAt(w+i%cols+.5,n+Math.floor(i/cols)+.5);
+    if (kind==='path' || kind==='sidewalk' || kind==='court') mask[i]=1;
+  }
+  const foot=mask.includes(1)?distanceTo({...grid,data:mask},1).data:null;
+  for (let i=0;i<data.length;i++) {
+    if (data[i]!==CLASS.lawn || q.fields.data[i] || q.marsh.data[i]) continue;
+    if (q.shadow[i]===CANOPY) {
+      // A garden tree can stand on mown grass. Leave its shade to the
+      // trunk pass, and roughen only the edge of a mapped wood.
+      if (q.woods.data[i] && (!foot || foot[i]>3)) finish[i]=CLASS.rough;
+      continue;
+    }
+    if (!foot || foot[i]>4 || q.shadow[i]===SHADE || q.lum[i]<115 || q.warm[i]<.12 || q.fresh[i]+q.cast[i]>-.025) continue;
+    if (q.veg[i]<.48 && q.condition[i]<122) finish[i]=CLASS.dry;
+    if (foot[i]<=2.5 && q.veg[i]*q.span[i]+q.paved[i]<.1 && q.warm[i]>.19) finish[i]=CLASS.soil;
+  }
+  return finish;
 }
 
 const RIMX=[1.6,-1.6,0,0,1.1,-1.1,1.1,-1.1],RIMZ=[0,0,1.6,-1.6,1.1,1.1,-1.1,-1.1];
@@ -278,9 +330,30 @@ function majority(grid) {
 
 // Two RGBA weight maps plus condition, softened by a small blur so kits blend.
 // A: lawn, dry, rough, forest.  B: soil, gravel, sand, crop.  Mulch and marsh fold into soil/forest+rough.
-export function weightMaps({grid,condition,lie,verge},bounds,size) {
+export function weightMaps({grid,condition,lie,verge,finish},bounds,size,water=null) {
   const {bounds:[w,n],step,cols,rows}=grid,a=new Uint8Array(size*size*4),b=new Uint8Array(size*size*4),v=new Uint8Array(size*size),turn=new Uint8Array(size*size).fill(255);
   let data=grid.data;
+  if (finish) {
+    // Shore cover has the last word. Extend the rough bank behind a wild
+    // waterline, stopping at open lawn on managed or armoured shores.
+    data=data.slice();
+    for (let i=0;i<data.length;i++) {
+      const cls=data[i];
+      if (!cls) continue;
+      if (cls!==CLASS.lawn && cls!==CLASS.dry && cls!==CLASS.soil && cls!==CLASS.gravel) continue;
+      if (water && (cls===CLASS.lawn || cls===CLASS.dry || finish[i])) {
+        const x=w+i%cols+.5,z=n+Math.floor(i/cols)+.5,d=water.distance(x,z);
+        if (d<5) {
+          if (d>0 && (cls===CLASS.lawn || cls===CLASS.dry)) {
+            const bank=water.shore.at(x,z);
+            if (bank===S.wild || bank===S.marsh) data[i]=CLASS.rough;
+          }
+          continue;
+        }
+      }
+      if (finish[i]) data[i]=finish[i];
+    }
+  }
   if (verge) {
     data=data.slice();condition=condition.slice();
     for (let i=0;i<data.length;i++) if (verge[i] && data[i] && data[i]!==CLASS.marsh && data[i]!==CLASS.sand) {
@@ -318,21 +391,36 @@ export function weightMaps({grid,condition,lie,verge},bounds,size) {
 // swale. Use the finished road outline so the band follows junctions too.
 // Only the cover weights change. No new geometry or continuous ditch on
 // the height field; the actual survey determines where the low spots are.
-export function shoulders({a,b,size},[w,n],tile,{grid,verge},road,curbed,clearance) {
+export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curbed,clearance) {
   const {cols,bounds,data}=grid,offset=(n-bounds[1])*cols+w-bounds[0];
   const arid=tile.region.arid,h=tile.rawHeight;
+  // The mask selects the type of road. Distances still start at the
+  // finished pavement, including the extra width of a ramp or merge.
+  let highway=null;
+  for (const edge of tile.network?.edges ?? []) {
+    if (!edge.freeway || edge.bridge || edge.tunnel || edge.curbed || !overlaps(edge.box,bounds,edge.half+15)) continue;
+    highway??=createGrid(bounds,1,Uint8Array);
+    fillRegion(highway,corridor(edge.points,edge.half+15,{cap:'round'}),1);
+  }
   for (let r=0;r<size;r++) for (let k=0;k<size;k++) {
     const i=offset+r*cols+k,d=road.data[i],cls=data[i];
-    if (d<=0 || d>6 || d>=curbed.data[i] || !cls || verge?.[i] || cls===CLASS.forest || cls>=CLASS.sand) continue;
+    const wide=highway?.data[i];
+    if (d<=0 || d>(wide?14:6) || d>=curbed.data[i] || !cls || verge?.[i] || cls===CLASS.forest || cls>=CLASS.sand) continue;
     const x=w+k+.5,z=n+r+.5;
     // A walk, driveway, lot or other intervening surface ends the shoulder.
     if (clearance(x,z)<=d-1) continue;
     const o=(r*size+k)*4,y=h(x,z);
-    const fall=(h(x-3,z)+h(x+3,z)+h(x,z-3)+h(x,z+3))*.25-y;
+    const west=h(x-3,z),east=h(x+3,z),north=h(x,z-3),south=h(x,z+3);
+    const fall=(west+east+north+south)*.25-y;
     const low=ramp(fall,-.06,.18),width=1.3+.65*low;
-    const stone=(1-ramp(d-.5,width-.85,width+.85))*.92;
-    const bank=ramp(d,1,3)*(1-ramp(d,3,6))*(.18+.45*low);
+    const grade=Math.hypot(west-east,north-south)/6,strip=ramp(d,1,3)*(1-ramp(d,wide?10:3,wide?14:6));
+    // Expose a stony cut only on a steep mineral bank. A grassy slope
+    // keeps its vegetation, even where there is a substantial drop.
+    const cut=cls===CLASS.gravel || cls===CLASS.soil?strip*ramp(grade,.21,.42)*.67:0;
+    const stone=Math.max(cut,(1-ramp(d-.5,width-.85,width+.85))*.92);
+    const bank=strip*(wide?.14+.68*ramp(fall,.005,.19):.18+.45*low);
     const ditch=bank*(1-stone),keep=1-stone-ditch;
+    if (wide && !arid && cls<=CLASS.rough) condition[o/4]=Math.min(255,condition[o/4]+Math.round(ditch*32));
     for (let t=0;t<4;t++) {
       a[o+t]=Math.round(a[o+t]*keep+(!arid && t===2?255*ditch:0));
       b[o+t]=Math.round(b[o+t]*keep+255*(t===1?stone:arid && t===0?ditch:0));

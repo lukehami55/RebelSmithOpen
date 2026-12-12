@@ -123,7 +123,10 @@ export function planDrives(tile,edges,outline=null) {
       at=outline.enter(p,q);
       if (at) Object.assign(at,{run:at.t*l,ux:(q[0]-p[0])/l,uz:(q[1]-p[1])/l});
     }
-    if (outline && !at) return false;
+    // A mapped private driveway is laid with the other drives, outside
+    // the street/lot outline. A short connection to it needs no new curb
+    // opening. Keep it only where the whole approach is clear.
+    if (outline && !at && !privateJoin(kind,points,hit.edge,field)) return false;
     let opening=null,apronRegion=null,mouth={x:end[0]-ux*(half+.6),z:end[1]-uz*(half+.6),dirX:ux,dirZ:uz,width:throat+1.2};
     if (at) {
       const [tx,tz]=outline.along(at.x,at.z,at.tx,at.tz),wing=hit.edge.service==='driveway' || isMinor(hit.edge)?.6:1.15;
@@ -240,6 +243,20 @@ export function planDrives(tile,edges,outline=null) {
     const end=project(best.edge.points,pick.line[1][0],pick.line[1][1]);
     return push(f,'beside','implied',[pick.line[0],[end.x,end.z]],2.9,2.9,{hit:{...end,edge:best.edge}});
   }
+}
+
+export function privateJoin(kind,points,edge,field) {
+  if (kind!=='garage' || edge.service!=='driveway' || total(points)>16) return false;
+  const end=points.at(-1);
+  if (project(edge.points,...end).distance>edge.half-.4) return false;
+  for (const p of samples(points,.65)) {
+    if (p.s<1.5) continue;
+    for (const off of [-1,0,1]) {
+      const i=field.cell(p.x-off*p.dz,p.z+off*p.dx);
+      if (i<0 || field.blocked[i]) return false;
+    }
+  }
+  return true;
 }
 
 /**

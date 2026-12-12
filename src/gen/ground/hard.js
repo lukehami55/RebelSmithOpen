@@ -9,6 +9,8 @@ import {boxSum,readHard} from './hard-read.js';
 import {believable} from './hard-shape.js';
 import {MAKES,makeScores,paveScore} from './hard-model.js';
 import {mappedPavement} from './airfield.js';
+import {enclosedPads} from './pads.js';
+import {metres} from './pixels.js';
 
 const SURE=.62,SOME=.42,NARROW=2.1,LEAST=70,AREA=8,MAKE_REACH=11,GAP=9,HOLE=48,SLIVER=5.2,LATTICE=2;
 export const HARD=['asphalt','concrete','gravel','dirt'];
@@ -104,6 +106,16 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[]}) {
   for (const [name,rings] of by) {
     const more=clip.subtract(clip.union(rings),everything);
     if (more.length) {out[name]=clip.union(out[name],clip.offset(more,.02));used=clip.union(used,more);}
+  }
+  if (tile.region.arid) {
+    // A small standalone pad need not connect to a drive. It cannot
+    // extend the flood, invite parking, or replace a mapped surface.
+    const pads=enclosedPads(grid,metres(tile.imagery,grid.bounds),never);
+    if (pads.length) {
+      const extra=clip.dropSmall(clip.subtract(clip.union(...pads.map(clip.rectRegion)),used,everything),32);
+      out.concrete=clip.union(out.concrete,extra);
+      used=clip.union(used,extra);
+    }
   }
   out.all=used;
   return used.length?out:null;

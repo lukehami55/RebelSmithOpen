@@ -1,7 +1,8 @@
 // What plants do to the ground they stand in, written into the tile's cover texture:
 // a ring round every trunk, planting beds, and the distance to the nearest paving.
 // The ground shader (render/ground-materials.js) and the grass read it back.
-// Layer 3: RG offset to the nearest trunk (1/32 m), B ring (kind*51 + radius in 5 cm steps, 0 = none), A signed distance into a bed.
+// Layer 3: RG offset to the nearest trunk or support (1/32 m), B ring
+// (kind*51 + 1..50 radius steps, multiples of 51 for supports), A bed distance.
 import {hashPoint} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {gapTo} from '../../world/clearance.js';
@@ -42,7 +43,7 @@ export function markGround(tile,{trees,beds=[],rings=[]},site) {
   data.set(cover.data.subarray(0,plane*3));
   edges(tile,data.subarray(plane*2,plane*3),{size,w,n,cell},site);
   paintBeds(beds,data.subarray(plane*3),{size,w,n,cell});
-  paintRings(trees,rings,data.subarray(plane*3),{size,w,n,cell});
+  paintRings(trees,rings,data.subarray(plane*3),{size,w,n,cell},tile.space?.claims);
   verge(tile,data,plane,{size,w,n,cell},site);
   cover.data=data;
 }
@@ -137,7 +138,7 @@ export function ringDistance(ring,x,z) {
 }
 
 // Each texel holds the offset to its nearest trunk, so the shader can draw exact circles.
-function paintRings(trees,rings,layer,{size,w,n,cell}) {
+function paintRings(trees,rings,layer,{size,w,n,cell},claims) {
   const nearest=new Float32Array(size*size).fill(Infinity);
   trees.forEach((t,i)=>{
     // Only this tile draws its trees' rings: one that would cross the edge is drawn small enough to stay whole.
@@ -156,6 +157,31 @@ function paintRings(trees,rings,layer,{size,w,n,cell}) {
         layer[q*4+2]=(RING[ring.kind]-1)*51+Math.max(1,Math.min(50,Math.round(ring.r*20)));
       }
   });
+  // Use the unused radius codes for actual feet. Keep trunk and bed data,
+  // and ignore overhead boxes and reservations for walking or turning.
+  function support(x,z,radius) {
+    const code=51*Math.max(1,Math.round(radius*10));
+    for (let j=Math.max(0,Math.floor((z-n-2)/cell));j<Math.min(size,(z-n+2)/cell);j++)
+      for (let i=Math.max(0,Math.floor((x-w-2)/cell));i<Math.min(size,(x-w+2)/cell);i++) {
+        const q=j*size+i,o=q*4,dx=x-w-(i+.5)*cell,dz=z-n-(j+.5)*cell,d=Math.hypot(dx,dz);
+        if (d>1.9 || layer[o+2]%51 || d>=nearest[q]) continue;
+        nearest[q]=d;
+        layer[o]=Math.round(128+dx*32);
+        layer[o+1]=Math.round(128+dz*32);
+        layer[o+2]=code;
+      }
+  }
+  for (const {kind,shape,id,y0} of claims ?? []) {
+    if (y0>.2 || !/^(pole|signal|lamp|hydrant|cabinet|sign|building)$/.test(kind) &&
+        !(kind==='furniture' && /planter|pot/i.test(id))) continue;
+    if (shape.ring) {
+      for (const [x,z] of shape.ring) support(x,z,.1);
+      continue;
+    }
+    const {x,z,r,hu,hv}=shape;
+    if (!Number.isFinite(x) || !Number.isFinite(z) || (r ?? Math.max(hu,hv))>1.25) continue;
+    support(x,z,kind==='furniture' || kind==='cabinet'?Math.min(.5,r ?? Math.min(hu,hv)):.15);
+  }
 }
 
 // Beside a road with no curb the turf gives way to a ragged gravel edge.
@@ -194,7 +220,7 @@ export function marksAt({data,size,bounds},x,z) {
   };
   const m=plane*3+o,code=data[m+2];
   let trunk=null;
-  if (code>0) {
+  if (code%51) {
     const tx=bounds[0]+(i+.5)*cell+(data[m]-128)/32,tz=bounds[1]+(j+.5)*cell+(data[m+1]-128)/32;
     trunk={d:Math.hypot(x-tx,z-tz),r:((code-1)%51+1)/20,kind:Math.floor((code-1)/51)+1};
   }

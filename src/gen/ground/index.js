@@ -14,7 +14,7 @@ import {medianDecks,planMedians} from '../roads/medians.js';
 import {buildWalls,gradeWalls,planWalls,wallStrips,withWalls} from '../roads/retaining.js';
 import {jointGround,planJoints,reachOf} from '../roads/joints.js';
 import {planSpans} from '../roads/spans.js';
-import {generateRails,paintCrossings,paintRailLeadIns,planRails,railWarnings} from '../rails/index.js';
+import {generateRails,paintCrossings,paintRailLeadIns,planRails,railLayers,railWarnings} from '../rails/index.js';
 import {overlaps} from '../../data/geography.js';
 import {samples} from '../../core/line.js';
 import * as clip from './clip.js';
@@ -25,7 +25,7 @@ import {markDeckWalks} from '../roads/deck-walks.js';
 import {curbStalls,drivewayStalls,kerbsideClass,packStalls,planParking,paintStalls,parkCars} from './parking.js';
 import {homesOf} from './drives/plan.js';
 import {buildDecks,deckRegions} from './decks.js';
-import {curbPacket} from './curbs.js';
+import {curbPacket,gutterRegion} from './curbs.js';
 import {buildBase,createField} from './field.js';
 import {meshRegion,mergePackets,skirtPacket,surfacePacket} from './mesh.js';
 import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
@@ -38,6 +38,8 @@ import {looseLots} from './lots/finish.js';
 import {backFittedRows} from './lots/backing.js';
 import {paintAirfield} from '../rural/paint-air.js';
 import {pavementAge} from './age.js';
+import {repairStrips} from './road-wear.js';
+import {workApron} from './work-apron.js';
 import {packCover} from '../horizon.js';
 import {fitKerbs,kerbKept,kerbStalls,paintKerbs} from '../streets/kerbs.js';
 import {recreationPads,recreationRegions,recreationSteps} from '../recreation/index.js';
@@ -117,6 +119,9 @@ export function* groundSteps(tile) {
   for (const region of [regions.street,regions.road,regions.water,regions.footprints]) fill(region,block,1);
   const lotMask=createGrid(padded,1,Uint8Array);
   fill(regions.lots,lotMask,1);
+  const apron=workApron(tile,network.edges,regions.lots);
+  fill(apron,block,1);
+  fill(apron,lotMask,0);
   const loose=looseLots(tile);
   for (const area of [loose.gravel,loose.dirt]) {
     fill(area,block,1);
@@ -158,7 +163,9 @@ export function* groundSteps(tile) {
   fill(regions.walk,codes,CODE.sidewalk);
   fill(drives,codes,CODE.driveway);
   fill(regions.lots,codes,CODE.parking);
-  const lotFinish=chooseLots(regions.lots,tile,loose);
+  const yard=apron.length?clip.intersect(apron,regions.lots):[];
+  const lotFinish=chooseLots(yard.length?clip.subtract(regions.lots,yard):regions.lots,tile,loose);
+  fill(yard,codes,CODE.hard);
   fill(lotFinish.gravel,codes,CODE.gravel);
   fill(lotFinish.dirt,codes,CODE.dirt);
   fill(regions.road,codes,CODE.road);
@@ -221,14 +228,15 @@ export function* groundSteps(tile) {
   const push=packet=>{if (packet) meshes.push(packet);};
   const within=region=>clip.intersect(region,clip.rectRegion(bounds));
   // [region, material, cell, on roadway level]
-  const gutter=clip.subtract(regions.street,clip.offset(regions.pavement,-.48));
+  const gutter=gutterRegion(regions,ramps);
   const layers=[
+    [yard,'apron',4,true],
     [lotFinish.gravel,'gravelYard',4,true],[lotFinish.dirt,'dirtYard',4,true],
     [clip.subtract(regions.street,gutter),'street',2,true],[gutter,'gutter',2,true],[regions.road,'street',2,true],
     [lotFinish.asphalt,'lot',4,true],[lotFinish.concrete,'driveConcrete',4,true],[regions.drives.asphalt,'driveAsphalt',2,false],[regions.drives.concrete,'driveConcrete',2,false],[regions.walk,'sidewalk',2,false],[regions.trail,'trail',2,false],
     ...(hard?[[hard.asphalt,'lot',4,true],[hard.concrete,'apron',4,true],[hard.gravel,'gravelYard',4,true],[hard.dirt,'dirtYard',4,true]]:[]),
     [regions.drives.gravel,'gravelYard',2,false],
-    [regions.ballast,'ballast',4,false],[regions.ground,'ground',4,false],
+    ...railLayers(regions.ballast,rails),[regions.ground,'ground',4,false],
     [regions.islandRock ?? [],'gravelYard',2,false],[regions.islandConcrete ?? [],'concrete',2,false]];
   const triangles={};
   for (const [region,material,cell,level] of layers) {
@@ -258,7 +266,7 @@ export function* groundSteps(tile) {
   if (panel) flats.push(panel);
   if (flats.length) push(mergePackets(flats));
   if (water) meshes.push(...waterMeshes(tile,water,field));
-  push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water));
+  push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water,surfaceAt));
   const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures,imagery,tile.landings);
   paintStalls(paint,parking,tile);
   const atKerb=(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road;
@@ -297,12 +305,13 @@ export function* groundSteps(tile) {
   shoreCover(read,water,tile.origin);
   tile.coverAt=cellAt(read.grid);
   const age=pavementAge(tile,coverBounds,COVER_SIZE);
+  repairStrips(tile,age,coverBounds,COVER_SIZE);
   const bare=bareOf(coverBounds,code,built);
-  const maps=weightMaps(read,coverBounds,COVER_SIZE);
+  const maps=weightMaps(read,coverBounds,COVER_SIZE,water);
   if (regions.road.length) shoulders(maps,coverBounds,tile,read,roadOnly ?? toPlain,toCurbed,clearance);
   const cover={...packCover(maps,age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders];
   return {cover,meshes,instances:[...cars.instances,...track.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...cars.colliders],
-    meta:{arrows:paint.placed ?? [],lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,streets:{...(tile.streetPlan2?{ms:tile.streetPlan2.ms,error:tile.streetPlan2.error}:{}),edges:streetEdges(network.edges,bounds)},waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
+    meta:{railOps:track.railOps,arrows:paint.placed ?? [],lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,streets:{...(tile.streetPlan2?{ms:tile.streetPlan2.ms,error:tile.streetPlan2.error}:{}),edges:streetEdges(network.edges,bounds)},waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
 }
