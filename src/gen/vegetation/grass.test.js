@@ -12,6 +12,20 @@ const field=()=>{
   return {grass,read,look};
 };
 const reach=RINGS.balanced.at(-1).radius;
+
+test('both grass rings shade the resting lean and interpolate the blade tint before fragment lighting',()=>{
+  const {grass}=field();
+  for (const {material} of grass.object.children) {
+    const shader={...THREE.ShaderLib.lambert,uniforms:{}};
+    material.onBeforeCompile(shader);
+    assert.match(shader.vertexShader,/grassTilt=grassLean\*grassDetail[^;]*;\s*vec3 objectNormal=[^;]*;\s*#include <morphnormal_vertex>/);
+    assert.match(shader.vertexShader,/vGrass=[^;]*grassTip\)/);
+    assert.match(shader.fragmentShader,/diffuseColor.rgb=vGrass;/);
+    assert.doesNotMatch(shader.fragmentShader,/vTip|grassHash|grassNoise/);
+    assert.equal(material.transparent,false);
+  }
+  grass.dispose();
+});
 const near=(x,z,r)=>{const out=[];for (let j=Math.floor(z-r);j<=z+r;j++) for (let i=Math.floor(x-r);i<=x+r;i++) if (Math.hypot(i+.5-x,j+.5-z)<r) out.push(`${i+.5},${j+.5}`);return out;};
 
 test('the first look reads at once all a blade can stand on, the rest of the field over the next frames, each texel once',()=>{

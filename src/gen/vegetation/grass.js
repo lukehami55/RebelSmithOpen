@@ -27,7 +27,6 @@ uniform float uTime;
 uniform vec2 uReach;
 uniform float uWidth;
 varying vec3 vGrass;
-varying float vTip;
 float grassHeight(vec2 p) {
   vec2 q=p-.5,i=floor(q),f=q-i;
   ivec2 a=ivec2(mod(i,${FIELD}.)),b=ivec2(mod(i+1.,${FIELD}.));
@@ -95,18 +94,25 @@ vec2 grassBend=grassLean*(.28+.5*grassRand)*t*t+vec2(.8,.45)*grassGust*t*t*.22*s
 vec3 transformed=vec3(grassXZ.x,grassGround-.012,grassXZ.y);
 transformed.xz+=grassFace*position.x*uWidth*.017*grassThick*(1.-.75*t)*step(.004,grassTall)*(1.+grassFar*.028)+grassBend*grassTall;
 transformed.y+=t*grassTall;
-vec3 grassBase=grassTint(grassXZ)*(.8+.5*grassHash(grassXZ*3.1));
-// Drifts of finer, bluer grass and of yellower, coarser grass; among them an occasional dry blade.
-float grassDrift=.5+.5*sin(grassXZ.x*.37+sin(grassXZ.y*.29)*1.7)*sin(grassXZ.y*.41+sin(grassXZ.x*.23)*1.9);
-grassBase*=mix(vec3(.93,1.01,.98),vec3(1.07,1.01,.92),grassDrift);
-grassBase=mix(grassBase,grassBase*vec3(1.22,1.1,.82),step(.9,grassSeed));
+// Use the same tufts for colour and growth. As individual blades shrink
+// below a pixel, retain the tuft colour and lose their lighting contrast.
+float grassDetail=1.-smoothstep(uReach.y*.22,uReach.y*.77,grassFar);
+float grassDrift=mix(grassClump,grassPatchy,.57);
+vec3 grassBase=grassTint(grassXZ)*(1.+.32*grassDetail*(grassHash(grassXZ*3.1)-.5));
+grassBase*=mix(vec3(1.18,1.055,.83),vec3(.82,.96,1.1),grassDrift);
+grassBase*=1.+vec3(.22,.1,-.18)*step(.9,grassSeed)*grassDetail;
 if (grassKind==4) grassBase=mix(grassBase,vec3(.34,.29,.15),.6);
 if (grassKind==6) grassBase=mix(grassBase*vec3(.78,.94,.68),grassBase*vec3(1.06,1.02,.9),step(mix(.62,.2,grassClump),grassRand));
 if (grassKind==3) grassBase=mix(grassBase,vec3(.07,.12,.03),.6);
 // Dormant after hard frost, late in autumn, the dry and thin first (as ground-materials.js does to the turf); green again from the roots in spring.
-grassBase=mix(grassBase,mix(vec3(.25,.215,.115),grassBase,.2)*mix(.85,1.1,grassRand),smoothstep(.55,1.,uDormant+(grassPatchy-.5)*.25)*.75);
-vGrass=grassBase;
-vTip=mix(t,.62,smoothstep(uReach.y*.3,uReach.y*.9,grassFar));
+float grassTip=mix(.62,t,grassDetail);
+float grassDry=smoothstep(.55,1.,uDormant+(.5-grassPatchy)*.25+(grassTip-.62)*.22);
+grassBase=mix(grassBase,mix(vec3(.25,.215,.115),grassBase,.2)*mix(.85,1.1,grassRand),grassDry*.75);
+// Sheltered roots and straw-coloured tips. Interpolate the finished tint
+// across the blade, and tilt the lighting gently with its resting lean.
+vGrass=grassBase*mix(vec3(.55,.64,.72),vec3(1.29,1.22,1.09),grassTip);
+vec2 grassTilt=grassLean*grassDetail*(.09+.18*grassTall);
+vec3 objectNormal=vec3(grassTilt.x,1.,grassTilt.y);
 `;
 
 export function createGrass({world,quality='balanced',uniforms={}}={}) {
@@ -285,15 +291,15 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,shared,own);
     shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+vertexHead)
-      .replace('#include <beginnormal_vertex>','vec3 objectNormal=vec3(0.,1.,0.);')
-      .replace('#include <begin_vertex>',vertexBody);
+      .replace('#include <beginnormal_vertex>',vertexBody)
+      .replace('#include <begin_vertex>','');
     shader.fragmentShader=shader.fragmentShader
-      .replace('#include <common>','#include <common>\nvarying vec3 vGrass;\nvarying float vTip;')
-      .replace('#include <map_fragment>','diffuseColor.rgb=vGrass*mix(.74,1.24,vTip);')
+      .replace('#include <common>','#include <common>\nvarying vec3 vGrass;')
+      .replace('#include <map_fragment>','diffuseColor.rgb=vGrass;')
       .replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
       .replace('#include <envmap_fragment>','');
   };
-  material.customProgramCacheKey=()=>'vegetation-grass-5';
+  material.customProgramCacheKey=()=>'vegetation-grass-6';
   const mesh=new THREE.Mesh(g,material);
   Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false,receiveShadow:true,castShadow:false,name:`grass:${index}`});
   const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),sphere=new THREE.Sphere();

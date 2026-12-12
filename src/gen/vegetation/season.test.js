@@ -4,7 +4,7 @@ import {ShaderLib,Vector2,Vector4} from 'three';
 import {createVegetationUniforms,createFoliageMaterial,createFoliagePrepass} from './materials.js';
 import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
 import {FORM_SIZE,TREES} from './species.js';
-import {SEASON,TREE_REFERENCE} from './glsl.js';
+import {LIGHT,SEASON,TREE_REFERENCE,TURN} from './glsl.js';
 import {yearOf} from '../../render/season-climate.js';
 
 function compile(material,kind) {
@@ -32,8 +32,25 @@ test('foliage, prepass, both impostors and shadow share the same seasonal state 
     assert.match(shader.vertexShader,/12\.0\*vegForm.x\*iScale.y\/vegForm.z/);
     assert.match(shader.fragmentShader,/vegRetained\(vQuad,/);
   }
+  for (const {fragmentShader} of [near,mid,far]) {
+    assert.ok(fragmentShader.includes(LIGHT) && fragmentShader.includes(TURN));
+    assert.match(fragmentShader,/vegTurn\(diffuseColor.rgb,[^;]*,vegAo\)/);
+    assert.match(fragmentShader,/vegSnowRetention\(vSeason.z,vegAo,/);
+    assert.match(fragmentShader,/vegThrough\*=1\.-vegSnow/);
+  }
+  assert.match(pre.fragmentShader,/diffuseColor.a=vegA;[^{}]*if \(uLeaf<1\.\) \{[^{}]*texture\(uSurface,[^{}]*vegShed\(/);
   for (const kind of TREES) {
     const nominal=FORM_SIZE[kind][0],extent=nominal*1.16,ref=TREE_REFERENCE*extent/nominal;
     for (const scale of [.5,1,1.6]) assert.ok(Math.abs(nominal*scale-TREE_REFERENCE*extent*scale/ref)<1e-6);
   }
+});
+
+test('field rows keep their distance fade before the shared leaf lighting',()=>{
+  const options={uniforms:createVegetationUniforms(),textures:{},size:new Vector2(2,2),range:new Vector4(8,16,74,145)};
+  const field=createFoliageMaterial({...options,field:true}),near=createFoliageMaterial(options);
+  assert.notEqual(field.customProgramCacheKey(),near.customProgramCacheKey());
+  const {vertexShader,fragmentShader}=compile(field,'lambert');
+  assert.match(vertexShader,/vFieldVisibility=1\.-smoothstep\([^;]+rowDistance\)/);
+  assert.match(fragmentShader,/if \(vFieldVisibility<=rowNoise\) discard;[\s\S]+vegThrough=diffuseColor.rgb/);
+  assert.doesNotMatch(compile(near,'lambert').fragmentShader,/vFieldVisibility/);
 });

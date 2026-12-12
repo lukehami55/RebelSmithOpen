@@ -204,7 +204,10 @@ vec4 vegRead(vec4 f,float az,float row,vec2 dx,vec2 dy,float w) {
 ${LIGHT}`,
       '#include <fog_pars_fragment>':HAZE_FRAGMENT_PARS,
       '#include <map_fragment>':`
-vec2 vegDx=dFdx(vA.xy)/vec2(${AZ},${EL}),vegDy=dFdy(vA.xy)/vec2(${AZ},${EL});
+vec2 vegDx=dFdx(vA.xy),vegDy=dFdy(vA.xy);
+float vegTexels=sqrt(dot(vegDx,vegDx)+dot(vegDy,vegDy))*${FRAME.toFixed(1)};
+vegDx/=vec2(${AZ},${EL});
+vegDy/=vec2(${AZ},${EL});
 // Over a walk the low leaves are pruned (glsl.js); the trunk stands. With the fade, known before any texel is read: what neither keeps costs nothing more.
 float vegKeep=1.;
 if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) vegKeep=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vTintSeed.w)-.5)*.8);
@@ -222,7 +225,7 @@ if (vegKeep<=.12) discard;
 vec4 vw=vec4((1.-vFrames.y)*(1.-vFrames.w),vFrames.y*(1.-vFrames.w),(1.-vFrames.y)*vFrames.w,vFrames.y*vFrames.w);
 // The faintest of the four frames is let go: three at most, and the weights still change smoothly. A tree whose frame is under
 // about 35 pixels lets the third go too (two frames, four reads), from about 50 pixels gradually: no switch, nothing to see.
-float vegSmall=smoothstep(3.6,5.2,length(vec2(length(dFdx(vA.xy)),length(dFdy(vA.xy))))*${FRAME.toFixed(1)}); // atlas texels a pixel, x1.4
+float vegSmall=smoothstep(3.6,5.2,vegTexels);
 float vegFourth=min(min(vw.x,vw.y),min(vw.z,vw.w)),vegThird=0.;
 if (vegSmall>0.) {
   float hi=max(max(vw.x,vw.y),max(vw.z,vw.w)),second=max(min(max(vw.x,vw.y),max(vw.z,vw.w)),max(min(vw.x,vw.y),min(vw.z,vw.w)));
@@ -243,7 +246,6 @@ float vegTwigs=vegBare*(1.-vegKept);
 float vegAlpha=max(vegLeafCover*vegKept,vegTwigs)*vCover;
 // The outline is coverage: cut where a texel is larger than a pixel, the share of each pixel it covers where it is smaller, as the
 // leaves of the model it was baked from are drawn.
-float vegTexels=length(vec2(length(dFdx(vA.xy)),length(dFdy(vA.xy))))*${FRAME.toFixed(1)};
 diffuseColor.a=mix(clamp((vegAlpha-.46)/max(fwidth(vegAlpha),.18)+.5,0.,1.),clamp((vegAlpha-.18)*1.5,0.,1.),smoothstep(.45,1.1,vegTexels));
 diffuseColor.a*=vegKeep;
 if (diffuseColor.a<=.12) discard;
@@ -262,13 +264,14 @@ diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.
 #ifndef SEASON_LEAN
 if (vSeason.z>=1. && (vSeason.y>0. || vSeason.x<.999 || uBloom>0.)) {
   // Leaves turn; bark does not.
-  diffuseColor.rgb=mix(diffuseColor.rgb,vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegBlots(vQuad*2.3,1.)-.5),vegGreen);
+  float vegPatch=(vegBlots(vQuad*1.5,fract(vSeason.z))-.5)*(1.-smoothstep(1.8,5.,vegTexels));
+  diffuseColor.rgb=mix(diffuseColor.rgb,vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegPatch,vegAo),vegGreen);
   float vegTwig=vegTwigs/(vegLeafCover*vegKept+vegTwigs+1e-4);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.112,.095)*(.85+.3*fract(vSeason.z)),vegTwig);
   vegLeaf*=1.-vegTwig;
 }
 #endif
-vegThrough=diffuseColor.rgb*vec3(1.35,1.28,.5)*.75*vegLeaf;
+vegThrough=diffuseColor.rgb*vegFilter*(.75*vegLeaf);
 vec2 vegOct=vegN.xy*2.-1.;
 vec3 vegObject=vec3(vegOct.x,1.-abs(vegOct.x)-abs(vegOct.y),vegOct.y);
 if (vegObject.y<0.) vegObject.xz=(1.-abs(vegObject.zx))*vec2(vegObject.x>=0.?1.:-1.,vegObject.z>=0.?1.:-1.);
@@ -293,7 +296,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-10-${count}-${far}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-11-${count}-${far}`;
   material.defines={...material.defines};
   return leanable(material,'leaf');
 }

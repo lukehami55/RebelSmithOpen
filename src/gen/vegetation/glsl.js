@@ -18,8 +18,7 @@ uniform vec3 uEye;
 uniform vec4 uRange;
 uniform vec2 uSize;
 float vegStretch(float scaleY) {return clamp(uSize.x*scaleY/uSize.y,.5,1.3);}
-vec2 vegFade(vec3 root,float scaleY) {
-  float d=distance(uEye,root)/vegStretch(scaleY);
+vec2 vegFade(float d) {
   return vec2(uRange.y>0.?smoothstep(uRange.x,uRange.y,d):1.,uRange.w>0.?1.-smoothstep(uRange.z,uRange.w,d):1.);
 }
 `;
@@ -33,8 +32,8 @@ attribute vec4 vegRoot;
 attribute float vegRank;
 uniform vec4 uDetail;
 float vegKeep(float d) {return uDetail.x>0.?clamp(pow(uDetail.x/max(d,uDetail.x),uDetail.y),uDetail.w,1.):1.;}
-float vegGrown(vec2 fade,float d,float scaleY,float limb,float leaf) {
-  float keep=vegKeep(d),k=keep*1.28,s=smoothstep(0.,1.,(k-vegRank)/(k*.22+.002));
+float vegGrown(vec2 fade,float keep,float scaleY,float limb,float leaf) {
+  float k=keep*1.28,s=smoothstep(0.,1.,(k-vegRank)/(k*.22+.002));
   if (leaf>0.) {
     s*=pow(keep,-uDetail.z);
     if (fade.x<1. || fade.y<1.) {
@@ -74,10 +73,11 @@ vec2 vegSeason(float code,float height) {
   if (c==5. || c==6.) leaf=max(leaf,uBloom*.85);
   return vec2(leaf,turned);
 }
-// Needles stay visible beneath snowy boughs. Both levels of detail
-// carry the same baked occlusion and the world-facing normal.
+// Needles show beneath snowy boughs. Thin bare sprays hold a dusting,
+// with bark visible even when the open ground is completely white.
 float vegSnowRetention(float code,float ao,float up) {
-  return code<1.?mix(.28,.87,smoothstep(.32,.94,ao)*smoothstep(.0,.72,up)):1.;
+  float openSky=smoothstep(.32,.94,ao)*smoothstep(.0,.72,up);
+  return code<1.?mix(.24,.86,openSky):mix(.18,.62,openSky);
 }
 `;
 // Leaves dropping in patches of a few, card by card; what is left of a card is its twigs (the surface texture's alpha, paint.js).
@@ -95,18 +95,20 @@ vec2 vegShed(float leafCover,float twigs,float twigW,vec2 uv,float on,float card
 `;
 // Autumn colour by class: the leaf's own light, turned to its palette; as they fall the last ones brown. Spring leaves come out pale.
 export const TURN=`
-vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy) {
+vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float ao) {
   float c=floor(code),r=fract(code);
   // Not turned, in full leaf, no blossom: every step below gives back the leaf as it is.
   if (c<.5 || s.y<=0. && s.x>=.9 && uBloom<=0.) return leafy;
-  vec3 hue=c<1.5?mix(vec3(.92,.36,.04),vec3(.74,.12,.03),r):c<2.5?vec3(.72,.07,.03):c<3.5?mix(vec3(.76,.56,.06),vec3(.62,.62,.12),r)
+  float flush=clamp(.65*patchy+.95*(ao-.68),-1.,1.);
+  float gold=clamp(r-.28*flush,0.,1.);
+  vec3 hue=c<1.5?mix(vec3(.88,.32,.045),vec3(.68,.095,.035),r):c<2.5?vec3(.72,.07,.03):c<3.5?mix(vec3(.75,.39,.045),vec3(.61,.54,.105),gold)
     :c<4.5?mix(vec3(.46,.2,.06),vec3(.33,.15,.05),r):c<5.5?mix(vec3(.58,.07,.07),vec3(.38,.05,.13),r):c<6.5?vec3(.8,.42,.05):vec3(.5,.5,.13);
   hue=mix(hue,vec3(.3,.17,.06),(1.-s.x)*.45);
-  float light=dot(leafy,vec3(.2126,.7152,.0722))*3.3*(1.+patchy*.18);
+  float light=dot(leafy,vec3(.2126,.7152,.0722))*3.05*(1.+flush*.15);
   // Not all at once inside one crown: the outer, sunnier leaves first.
-  vec3 turned=mix(leafy,hue*light,clamp(s.y*1.25-.12+patchy*.21,0.,1.));
+  vec3 turned=mix(leafy,hue*light,smoothstep(.18,.82,s.y+flush*.17));
   turned=mix(turned*mix(vec3(1.22,1.16,.72),vec3(1.),smoothstep(.2,.9,s.x)),turned,step(.05,uAutumn));
-  if ((c==5. || c==6.) && uBloom>0.) turned=mix(turned,(c==6.?vec3(.78,.46,.56):vec3(.8,.8,.74))*(.8+.4*patchy),uBloom*smoothstep(-.2,.5,patchy+.3));
+  if ((c==5. || c==6.) && uBloom>0.) turned=mix(turned,(c==6.?vec3(.78,.46,.56):vec3(.8,.8,.74))*(.72+.27*flush),uBloom*smoothstep(-.2,.5,flush+.3));
   return turned;
 }
 `;
@@ -135,6 +137,7 @@ vec3 vegSky(vec3 n) {
 // the viewer, occlusion by depth in the crown, and a floor so nothing goes black.
 export const LIGHT=`
 vec3 vegThrough=vec3(0.);
+const vec3 vegFilter=vec3(1.34,1.16,.58);
 float vegAo=1.;
 float vegLeaf=0.;
 vec3 vegIrradiance=vec3(0.);
@@ -144,9 +147,15 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
   float nl=dot(geometryNormal,directLight.direction);
   float lit=mix(saturate(nl),pow2(saturate((nl+.3)/1.3))*.86+.14*saturate(nl),vegLeaf);
-  reflectedLight.directDiffuse+=directLight.color*lit*(.1+.9*vegAo)*BRDF_Lambert(material.diffuseColor);
-  float toward=saturate(dot(geometryViewDir,-directLight.direction)),thru=saturate(.55-.6*nl);
-  reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*vegThrough*(.16+.84*vegAo)*thru*(.26+.7*pow3(toward));
+  // The outer leaves transmit a low sun. Several layers inside the crown
+  // absorb it. Keep the waxy grazing reflection broad and in the shadow test.
+  float toward=saturate(dot(geometryViewDir,-directLight.direction));
+  float thin=vegAo*vegAo;
+  float back=thin*saturate(.5-.65*nl)*(.17+.83*pow3(toward));
+  float rim=1.-abs(dot(geometryNormal,geometryViewDir));
+  float sheen=.08*min(.2,vegThrough.g)*thin*lit*rim*rim;
+  vec3 light=material.diffuseColor*(lit*(.1+.9*vegAo))+vegThrough*back;
+  reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*(light+sheen);
 }
 void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
@@ -155,9 +164,11 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   vec3 sky=max(mix((irradiance+vegIrradiance)*1.15,vegIrradiance*1.05,uNight),uMinAmbient)*(.3+.7*vegAo);
   // Sunlight scattered from leaf to leaf reaches shaded crowns too: a shadow map alone makes them black.
 #if NUM_DIR_LIGHTS > 0
-  sky+=directionalLights[0].color*mix(.3,1.,vegLeaf)*(.03+.17*vegAo)*(.7+.3*geometryNormal.y);
+  // Normals in the light loop are in view space. Use world up even when the camera pitches.
+  float up=dot(geometryNormal,viewMatrix[1].xyz);
+  sky+=directionalLights[0].color*mix(.3,1.,vegLeaf)*(.03+.14*vegAo)*(.7+.3*up);
 #endif
-  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*.3);
+  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.21*vegAo));
 }
 #undef RE_Direct
 #undef RE_IndirectDiffuse
@@ -168,7 +179,8 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
 /** Leaf colour from texture, instance tint and depth in the crown. */
 export const LEAF_COLOUR=`
 vec3 vegColour(vec3 texel,vec3 tint,float leaf,float ao,float patchy) {
-  vec3 leafy=texel*tint*mix(vec3(.9,.96,.86),vec3(1.07,1.03,.94),ao)*(1.+patchy*vec3(.12,.06,-.05));
+  // Cooler sheltered clusters and warmer growing tips, on the same scale in the atlas.
+  vec3 leafy=texel*tint*mix(vec3(.77,.89,1.12),vec3(1.12,1.045,.89),ao)*(1.+patchy*vec3(.13,.045,-.065));
   // Summer leaves in full sun read darker and greyer than their scans.
   leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,.86)*vec3(.7,.69,.72);
   return mix(texel*mix(vec3(1.),tint,.15)*vec3(.66,.63,.6),leafy,leaf);

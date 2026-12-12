@@ -41,10 +41,11 @@ const PLACE='mat2 vegTurn=mat2(cos(iPlace.w),-sin(iPlace.w),sin(iPlace.w),cos(iP
 const STAND=`
 float vegD=distance(uEye,iPlace.xyz)/vegStretch(iScale.y);
 float vegCalm=uAnimate*(1.-smoothstep(uSize.y*3.5,uSize.y*6.,vegD));
-vec2 vegF=vegFade(iPlace.xyz,iScale.y);
+vec2 vegF=vegFade(vegD);
 float vegLeafy=step(.5,vegData.w)*step(.9,vegRoot.w);
 vSeason=vec4(vegSeason(iTint.w,uSize.x*iScale.y),iTint.w,fract(sin(dot(vegRoot.xyz,vec3(7.13,3.31,5.77)))*4375.5453));
-float vegG=vegGrown(vegF,vegD,iScale.y,iScale.w,vegLeafy);
+float vegFraction=vegKeep(vegD);
+float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
 // The far ridges retain their full width while sinking into the painted rows.
 if (iScale.w<0. && uDetail.w==1.) vegG=vegF.x;
 // Bare, a plant keeps a third of its cards, for their twigs.
@@ -103,7 +104,7 @@ objectNormal.xz=vegTurn*objectNormal.xz;
 objectNormal=normalize(objectNormal);`,
       '#include <begin_vertex>':`${STAND}
 vLeaf=vec4(iTint.rgb*vegCropTint,vegData.w/255.);
-vTone=vec3(vegData.y/255.,sin(dot(position,vec3(.9,1.3,1.1))/uSize.x*9.+iTint.w*40.),uDetail.x>0.?(1.-vegKeep(vegD))/(1.-uDetail.w):uDetail.w);
+vTone=vec3(vegData.y/255.,sin(dot(position,vec3(.9,1.3,1.1))/uSize.x*9.+iTint.w*40.),uDetail.x>0.?(1.-vegFraction)/(1.-uDetail.w):uDetail.w);
 vIrradiance=vegSky(objectNormal);
 ${field?`// Height alone cannot hide a horizontal canopy seen from above.
 float rowDistance=length(uEye-transformed)/vegStretch(iScale.y);
@@ -147,9 +148,9 @@ vegLeaf=vLeaf.a*(1.-vegTwig);
 vegAo=vTone.x;
 vegIrradiance=vIrradiance;
 diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vTone.y)*mix(vec3(1.),uGain,vLeaf.a*vTone.z);
-if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y),vec3(.13,.112,.095)*(.85+.3*vSeason.w),vegTwig);
+if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y,vegAo),vec3(.13,.112,.095)*(.85+.3*vSeason.w),vegTwig);
 ${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibility);':''}
-vegThrough=diffuseColor.rgb*vec3(1.35,1.28,.5)*vegLeaf*vegSurface.b;
+vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*vegSurface.b);
 #ifdef SEASON_LIVE
 // Snow anywhere in sight (season-shade.js): the same for every pixel, so most of the year all of it is passed by.
 if (rectAreaLights[6].color.x>=.5) {
@@ -159,7 +160,7 @@ if (rectAreaLights[6].color.x>=.5) {
   float vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4,vegLie=snowOpen(vegAt);
   if (vegLie>0.) {
     float vegUp=(vec4(normalize(vNormal),0.)*viewMatrix).y;
-    float vegHold=floor(vSeason.z)<.5?1.:mix(.25,.55,vegTwig),vegSnow=snowCover(vegLie*vegHold,snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);
+    float vegHold=vSeason.z<1.?1.:mix(.25,.55,1.-vegLeaf),vegSnow=snowCover(vegLie*vegHold,snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);
     vegSnow*=vegSnowRetention(vSeason.z,vegAo,vegUp);
     diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),vegSnow);
     vegThrough*=1.-vegSnow;
@@ -167,14 +168,16 @@ if (rectAreaLights[6].color.x>=.5) {
 }
 #endif`,
       '#include <normal_fragment_begin>':`
-vec3 normal=normalize(vNormal);
-normal=normalize(normal+vec3((vegSurface.xy*2.-1.)*vec2(1.,-1.)*mix(.6,.42,vegLeaf),0.));
+// Keep the painted tilt fixed in the world as the view turns. Let the
+// bent crown normal take over as the model thins into its atlas.
+vec2 vegTilt=(vegSurface.xy*2.-1.)*vec2(1.,-1.)*mix(.6,.39-.17*vTone.z,vegLeaf);
+vec3 normal=normalize(normalize(vNormal)+viewMatrix[0].xyz*vegTilt.x+viewMatrix[1].xyz*vegTilt.y);
 vec3 nonPerturbedNormal=normal;`,
       '#include <normal_fragment_maps>':'',
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-9'+(field?'-field':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-10'+(field?'-field':'');
   return material;
 }
 
@@ -203,6 +206,7 @@ varying vec3 vLeafUv;`,
 precision highp sampler2DArray;
 uniform sampler2DArray uAlbedo;
 uniform sampler2DArray uSurface;
+uniform float uLeaf;
 varying vec4 vSeason;
 varying float vLeafy;
 varying vec3 vLeafUv;
@@ -210,13 +214,18 @@ ${SPRAY}${SHED}`,
       '#include <map_fragment>':`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
 float vegA=vegCover(texture(uAlbedo,vegUv).a,vLeafUv.xy,step(.1,vLeafUv.z-floor(vLeafUv.z+.5)));
-float vegTwigs=texture(uSurface,vegUv).a,vegTwigW=fwidth(vegTwigs);
-vec2 vegOn=vLeafy>.5 && vSeason.x<.999?vegShed(vegA,vegTwigs,vegTwigW,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
-diffuseColor.a=max(vegOn.x,vegOn.y);
+diffuseColor.a=vegA;
+// At full leaf every species keeps every card. This branch is uniform,
+// so the texture gradients and twig width stay valid during shedding.
+if (uLeaf<1.) {
+  float vegTwigs=texture(uSurface,vegUv).a,vegTwigW=fwidth(vegTwigs);
+  vec2 vegOn=vLeafy>.5 && vSeason.x<.999?vegShed(vegA,vegTwigs,vegTwigW,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
+  diffuseColor.a=max(vegOn.x,vegOn.y);
+}
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-5';
+  material.customProgramCacheKey=()=>'vegetation-prepass-6';
   return material;
 }
 
