@@ -5,6 +5,14 @@ const CELL=8;
 /** Corners of a stall, optionally shrunk. The sides follow the painted lines. */
 export function corners(p,shrink=0,ahead=0) {
   const h=p.depth/2-shrink,w=p.pitch/2-shrink;
+  if (p.kitQuad && !p.curvature) {
+    // A varying bend or a slanted row has no single radius. Interpolate
+    // between the same four paint ends used by the renderer.
+    const [a,b,c,d]=p.kitQuad;
+    const point=(u,v)=>a.map((x,i)=>(x*(1-u)+b[i]*u)*v+(d[i]*(1-u)+c[i]*u)*(1-v));
+    const u=shrink/p.pitch,v=shrink/p.depth,t=v-ahead/p.depth;
+    return [point(u,t),point(u,1-v),point(1-u,1-v),point(1-u,t)];
+  }
   if (p.curvature) {
     // A bay on a bend is a sector. Offset its two dividers by angle,
     // so the inner and outer edges have different lengths.

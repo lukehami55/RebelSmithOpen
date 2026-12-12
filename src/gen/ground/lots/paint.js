@@ -8,6 +8,7 @@ const bar=(f0,f1,r0,r1)=>[[f0,r0],[f1,r0],[f1,r1],[f0,r1]];
 const YELLOW=[.87,.62,.11];
 export function paintMarks(paint,marks) {
   if (!marks) return;
+  for (const edge of marks.queues ?? []) paint.ribbon(edge,0,.14,WHITE);
   for (const b of marks.bars) paint.polygon([b.x,b.z],b.dx,b.dz,b.long?bar(1.2,1.2+b.long,b.r0,b.r1):bar(0,.5,b.r0,b.r1),b.yellow?YELLOW:WHITE);
   for (const a of marks.arrows) paintArrow(paint,a,WHITE);
   const crossings=[...(marks.walks ?? []),...(marks.hatches ?? []).filter(q=>q.long>5)];
@@ -89,7 +90,7 @@ export function paintLot(paint,stalls,style=()=>'single') {
   const seen=new Set(),bins=new Map(),key=(x,z)=>`${Math.floor(x/4)},${Math.floor(z/4)}`;
   for (const p of stalls) {const k=key(p.x,p.z);if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(p);}
   for (const p of stalls) {
-    if (p.curvature) {
+    if (p.kitQuad) {
       const [a,b,c,d]=p.kitQuad;
       const stripe=([x,z],[u,v])=>{
         const k=x.toFixed(3)+','+z.toFixed(3)+'/'+u.toFixed(3)+','+v.toFixed(3);

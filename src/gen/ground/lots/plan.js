@@ -2,7 +2,7 @@
 // and laid on the ground this tile sees (lots/lay-grid.js): every stall is a slot of its lot's grid, rows are runs of whole
 // stalls between real obstacles, islands stand where the photograph shows planting. The photograph chooses the plan's
 // parameters. On open paving, require an observed row before filling a run.
-import {project} from '../../../core/line.js';
+import {pointAt,project,samples} from '../../../core/line.js';
 import {insidePolygon,overlaps} from '../../../data/geography.js';
 import {hashPoint} from '../../../core/rng.js';
 import {fixedOf} from '../../../core/fixed.js';
@@ -21,13 +21,13 @@ import {pocketBorders} from './pockets.js';
 import {lotInterfaces} from './row-ends.js';
 import {flushApproach} from './storefront.js';
 import {mappedBend} from './radial.js';
+import {aisleBays} from './aisle-bays.js';
 import {angledBanks} from './bands.js';
 import {edgeRows,wallRows} from './edges.js';
 import {arcFamilies} from './arcs.js';
 import {decide} from '../../../world/feature-evidence.js';
 import * as clip from '../clip.js';
 import {cellAt,createGrid,fillRegion} from '../raster.js';
-import {samples} from '../../../core/line.js';
 
 export const PITCH=GRID_PITCH,AISLE=GRID_AISLE;
 /** Math.hypot(...)<r, with the root left out where it is plain. */
@@ -76,7 +76,13 @@ export function planLots(tile,network,blocked,paved,{region=null,building=null,h
   marks.walks=walks;
   for (const lane of service.lanes) {
     const free=(ring,x,z,r)=>clear(ring,x,z) && !islands.some(i=>Math.hypot(i.x-x,i.z-z)<r+4 && collide(i.ring,ring));
-    const dress=dressLane(lane,open,free);
+    const crossings=[...(tile.vectors.roads ?? []),...(tile.vectors.paths ?? [])].filter(q=>
+      q!==lane.way && !q.bridge && !q.tunnel && overlaps(q.box,lane.box,8));
+    const reserved=[...hatches,...(walks ?? [])];
+    const clearSite=(x,z)=>!crossings.some(q=>comesNear(q.points,x,z,q.cls==='service'?2.7:1.4)) &&
+      !reserved.some(q=>insidePolygon(x,z,{outer:q.ring,holes:[]}));
+    const dress=dressLane(lane,open,free,clearSite);
+    if (dress.edge.length>=2) (marks.queues??=[]).push(dress.edge);
     islands.push(...dress.islands);furniture.push(...dress.furniture);marks.arrows.push(...dress.arrows);marks.words.push(...dress.words);
   }
   for (const court of service.forecourts) furniture.push(...dressForecourt(court,open,(x,z)=>open(x,z)?'parking':blocked(x,z)?'blocked':'ground'));
@@ -105,12 +111,29 @@ function segs(points,add) {
   }
 }
 const segDistance=({ax,az,bx,bz},x,z)=>{const dx=bx-ax,dz=bz-az,l=dx*dx+dz*dz || 1,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/l));return Math.hypot(ax+dx*t-x,az+dz*t-z);};
+function stripOf(q,half) {
+  const a=half*(q.bz-q.az)/q.l,b=half*(q.bx-q.ax)/q.l;
+  return [[q.ax-a,q.az+b],[q.bx-a,q.bz+b],[q.bx+a,q.bz-b],[q.ax+a,q.az-b]];
+}
 
 /** Every lot reaching the window, planned whole and laid on what the window shows. */
 function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,region,building,evidence,service,roofed}) {
   const mapped=mappedLots(tile),courts=service.forecourts.length?clip.polygonRegion(service.forecourts.map(c=>({outer:c.outer}))):[];
   const lots=[...mapped,...seenLots(tile,region,mapped,courts.length?[courts]:[])];
   const lines=linesOf(tile),place=tile.origin && !tile.degraded?.length?`${tile.origin.centerLat},${tile.origin.centerLon}`:null;
+  // Reserve the swept lane before fitting either a rectangular grid or
+  // individual rows. A stall centre alone misses the corners at a bend.
+  const queue=new Bins(12);
+  for (const lane of service.lanes) {
+    // At the merge the car's nose has travelled half a body past the
+    // centreline endpoint. A perpendicular bay can otherwise close it.
+    const end=pointAt(lane.points,lane.total);
+    const through=[...lane.points,[end.x+end.dx*2.5,end.z+end.dz*2.5]];
+    segs(through,q=>{
+      if (q.l>.01) queue.add({...q,ring:stripOf(q,lane.half)});
+    });
+  }
+  const inQueue=(x,z,ring)=>queue.some(x,z,12,q=>collide(q.ring,ring));
   // Planting is green on the block's own scale and green in itself: pale concrete can read half green on the first alone.
   const green=(x,z)=>(evidence?.veg(x,z) ?? 0)>.42 && (tile.imagery?.ndvi(x,z) ?? 1)>.02;
   // A planter at the photograph's own resolution (a row's end cap, lay-grid.js): rock, mulch or leaves, not grey paving. Asphalt
@@ -157,7 +180,7 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
   // frame, not the canopy radius (a crown can shade a parked car).
   const trunks=new Bins(8),reserved=new Bins(12);
   for (const t of tops) trunks.add(t);
-  const onIsland=p=>trunks.some(p.x,p.z,5,t=>{
+  const onIsland=p=>trunks.some(p.x,p.z,p.kind==='tow'?9:5,t=>{
     const dx=t.x-p.x,dz=t.z-p.z,sin=Math.abs(p.fx*p.uz-p.fz*p.ux);
     return Math.abs(dx*p.uz-dz*p.ux)<=p.depth*.51*sin && Math.abs(dx*p.fz-dz*p.fx)<=p.pitch*.54*sin;
   });
@@ -192,7 +215,10 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
         if ((p.k<h.first && approach!==-1 || p.k>h.last && approach!==1) && !occupied(p,true,tile.imagery)) return false;
         if (!lot.mapped && grid.source!=='canopy' && onIsland(p)) return false;
         if (hatched(p.x,p.z)) return false;
-        const ring=corners(p,.2);for (const q of placed.near(p.x,p.z,9)) if (collide(ring,q.ring)) return false;return true;});
+        const ring=corners(p,.2);
+        if (service.lanes.length && inQueue(p.x,p.z,corners(p))) return false;
+        return !placed.some(p.x,p.z,12,q=>collide(ring,q.ring));
+      });
       // A store front's drive lane (storefrontLanes: only where the photograph shows the lane bare) holds no stall, unless this run
       // shows parking there itself: cars in more than one of its stalls in five (read-lot.js occupied), or stripes along it.
       const lane=keep.filter(inLane);
@@ -285,12 +311,14 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
     candidates.sort((a,b)=>b.rows[0].score-a.rows[0].score || (a.key<b.key?-1:a.key>b.key?1:0));
     for (const f of [...curves,...candidates]) placeRows(f,inMapped);
   };
-  const placeRows=(f,excluded)=>{
+  const placeRows=(f,excluded,alongAisle=false)=>{
     for (const row of f.rows) {
       const keep=row.stalls.filter(p=>{
         if (excluded(p.x,p.z) || hatched(p.x,p.z) || roofed(p.x,p.z) || blocked(p.x,p.z)) return false;
+        if (service.lanes.length && inQueue(p.x,p.z,corners(p))) return false;
         const ring=corners(p,.45);
         if (ring.some(([x,z])=>blocked(x,z))) return false;
+        if (alongAisle && (ring.some(([x,z])=>!standAny(x,z)) || !anyPaving(p.x-p.fx*p.depth/2,p.z-p.fz*p.depth/2))) return false;
         if (row.boundary && ring.some(([x,z])=>!insideAny(row.boundary,x,z))) return false;
         // Tree cover often hides the head kerb from the paving classifier.
         // Never extend the mouth or the approach off a hard surface.
@@ -307,8 +335,10 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
           const survey=p.shade && !p.support && parkedAt(tile.lidar?.vehicles,p.x,p.z,p.fx,p.fz,p.ux,p.uz);
           if (!survey || survey.c || survey.t) return false;
         }
-        if (placed.some(p.x,p.z,9,q=>collide(corners(p,.18),q.ring))) return false;
+        if (placed.some(p.x,p.z,12,q=>collide(corners(p,.18),q.ring))) return false;
+        const paint=alongAisle && corners(p,.05);
         for (const q of lines.near(p.x,p.z,14)) {
+          if (paint && q.l>.01 && collide(paint,stripOf(q,q.half))) return false;
           const across=Math.abs(((q.bx-q.ax)*p.ux+(q.bz-q.az)*p.uz)/(q.l || 1))<.8;
           if (segDistance(q,p.x,p.z)<q.half+(row.parallel?1:across?1.2:q.aisle && p.angled ? .9 : 1.45)) return false;
         }
@@ -339,6 +369,13 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
     const owns=(x,z)=>insideAny(parts,x,z) && !earlier.some(l=>insideAny(l.polys,x,z));
     const bend=mappedBend(grid,lot,tile.vectors.roads,tile.imagery);
     if (bend) placeRows(bend,(x,z)=>!owns(x,z));
+    else if (lot.mapped) {
+      const bays=aisleBays(tile,lot);
+      if (bays) {
+        placeRows(bays,(x,z)=>!owns(x,z),true);
+        if (bays.tow && rows.some(r=>r.aisle===bays.key)) return;
+      }
+    }
     const claims=(x,z)=>owns(x,z) && (lot.mapped?!bend?.covers(x,z):!inFitted(x,z));
     // A row drawn a little past the outline (its stalls' centres within 1.5 m outside) is the lot's where no other lot
     // holds that ground and the whole stall stands on paving (lay-grid.js judge).
@@ -366,6 +403,10 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
   const clearBed=(x,z)=>!blocked(x,z) && !roofed(x,z) &&
     !lines.some(x,z,10,q=>segDistance(q,x,z)<q.half);
   const plan=lotInterfaces(tile,{stalls,islands:clear,rows,grids,hatches},{open,photo,tops,clearBed});
+  if (service.lanes.length) {
+    plan.islands=plan.islands.filter(i=>!inQueue(i.x,i.z,i.ring));
+    plan.hatches=plan.hatches.filter(h=>!inQueue(h.x,h.z,h.ring));
+  }
   plan.borders=pocketBorders(plan.rows,planter,clearBed);
   return plan;
 }
