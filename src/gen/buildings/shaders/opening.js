@@ -2,9 +2,11 @@
 // back to a recessed plane (real reveal, sun shadow of the wall on the glass) and
 // into a room box behind it. Interior mapping after jeantimex/tokyo (MIT).
 import {surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,SHOP_LIGHT,REVEAL} from './common.js';
+import {LOCAL_SKY} from '../../../render/local-sky.js';
 
 // Directional daylight is shared by sash glass, canted returns and transoms.
 export const GLASS_OUTSIDE=/* glsl */`
+${LOCAL_SKY}
 vec3 glassOutside(vec3 ray,vec2 lateral,float elevation) {
   vec2 horizon=normalize(ray.xz+lateral+vec2(.00001));
   float mass=bNoise(horizon*12.),leaf=bNoise(horizon*57.);
@@ -17,7 +19,13 @@ vec3 glassOutside(vec3 ray,vec2 lateral,float elevation) {
   #ifdef ENVMAP_TYPE_CUBE_UV
   radiance=textureCubeUV(envMap,envMapRotation*ray,.10).rgb*envMapIntensity;
   #endif
-  return radiance*mix(vec3(1.),vec3(.27,.32,.32)*(.65+.7*leaf),canopy);
+  vec3 farTint=mix(vec3(1.),vec3(.27,.32,.32)*(.65+.7*leaf),canopy);
+  float closePane=1.-smoothstep(27.,63.,distance(cameraPosition,vWPos));
+  if (closePane>.001 && localBox.w>0.) {
+    vec2 hit=localBlock(vWPos+gN*.6,ray);
+    return radiance*mix(farTint,min(farTint,localTint(hit)),closePane);
+  }
+  return radiance*farTint;
 }
 `;
 

@@ -67,20 +67,23 @@ export function createProps() {
           // Only stand-alone catalogue heads carry a preview clock.
           float s=mod(clock+vKind.y+vKind.x*21.2,42.4);
           float state=vKind.y<0.?-vKind.y:(s<16.?3.:s<19.6?2.:1.);
-          float lit=abs(vSheet.y-state)<.25?1.:.06;
+          float lit=abs(vSheet.y-state)<.25?1.:0.;
           if (vKind.y<0. && vKind.x>.5) {
             vec2 p=vOptic/.14;
             float shaft=max(abs(p.y)-.14,abs(p.x)-.72);
             float head=max(abs(abs(p.y)-p.x-.70)-.20,p.x+.06);
-            lit*=1.-.96*smoothstep(-.04,.04,min(shaft,head));
+            lit*=1.-smoothstep(-.04,.04,min(shaft,head));
           }
-          vec3 hue=vSheet.y<1.5?vec3(1.,.05,.03):vSheet.y<2.5?vec3(1.,.55,.04):vec3(.06,1.,.45);
+          // The dark lens reflects light under the visor. Only the
+          // selected LEDs emit, with less drive after dark so the
+          // film curve keeps red distinct from amber.
+          vec3 hue=vSheet.y<1.5?vec3(1.,.004,.002):vSheet.y<2.5?vec3(1.,.36,.006):vec3(.008,1.,.29);
           float radial=length(vOptic)/.14;
           vec2 dots=fract(vOptic/.016+.5)-.5;
           float cells=mix(1.,1.-smoothstep(.20,.46,length(dots)),1.-smoothstep(.005,.013,fwidth(vOptic.x)));
           float optic=(1.-.38*smoothstep(.62,1.,radial))*(.79+.21*cells);
-          diffuseColor.rgb=hue*(.055+.045*optic);
-          totalEmissiveRadiance+=hue*lit*2.4*optic;
+          diffuseColor.rgb=vec3(.006)+hue*(.012+.02*optic);
+          totalEmissiveRadiance+=hue*lit*mix(2.65,.81,uNight)*optic;
         }
         // 5: lamp lenses, lit after dark. Boards in the fourth row of the sheet are lit from within.
         if (vSheet.x > -1.5 && vSheet.x < -.5 && vSheet.y>4.5 && vSheet.y<5.5) totalEmissiveRadiance+=vec3(1.,.86,.66)*uNight*3.2;

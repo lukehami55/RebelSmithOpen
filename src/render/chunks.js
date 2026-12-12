@@ -10,7 +10,14 @@ import {SEASON_APPLY,SEASON_PARS} from './season-shade.js';
 // the extra optical depth bounded at long range, and share the expression
 // between the impostors and the detailed geometry during their handoff.
 const STREET_AIR=/* glsl */`
-  thick += min(fogDensity,.00016) * d * 1.55 / (1. + .0028*d + .014*abs(climb));
+  // Forward scattering through the warm layer at sunrise and sunset.
+  // The horizon chroma follows the weather and fades away under cloud.
+  float warmth = smoothstep(.18,.98,toward.r-toward.b);
+  float scatter = max(0.,dot(dir.xz,sun));
+  scatter *= scatter;
+  scatter *= scatter;
+  float air = 1.77 + 5.3 * warmth * scatter * scatter;
+  thick += min(fogDensity,.00016) * d * air / (1. + .0036*d + .014*abs(climb));
 `;
 
 const CASCADES=/* glsl */`
@@ -136,7 +143,7 @@ export function installChunks() {
   const area=ShaderChunk.lights_fragment_begin.indexOf('#if ( NUM_RECT_AREA_LIGHTS > 0 )'),after=ShaderChunk.lights_fragment_begin.indexOf('#if defined( RE_IndirectDiffuse )');
   ShaderChunk.lights_fragment_begin=ShaderChunk.lights_fragment_begin.slice(0,area)+`
 #if NUM_RECT_AREA_LIGHTS > 3 && defined( RE_Direct )
-  if ( rectAreaLights[ 3 ].color.x > 0.0 ) reflectedLight.directDiffuse += lampLight( geometryPosition, geometryNormal ) * BRDF_Lambert( material.diffuseColor );
+  if ( rectAreaLights[ 3 ].color.x > 0.0 ) reflectedLight.directDiffuse += lampLight( geometryPosition, geometryNormal, BRDF_Lambert( material.diffuseColor ) );
 #endif
 `+ShaderChunk.lights_fragment_begin.slice(after);
   ShaderChunk.lights_fragment_maps=ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );','');

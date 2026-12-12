@@ -11,6 +11,7 @@ import {createGroundMaterials} from './render/ground-materials.js';
 import {createWaterMaterial} from './render/water.js';
 import {setAnchor} from './render/anchor.js';
 import {createWaterMirror} from './render/water-mirror.js';
+import {createLocalSky} from './render/local-sky.js';
 import {createWaterMaterials,createWaterPrototypes} from './gen/water/prototypes.js';
 import {createView} from './render/view.js';
 import {addSpecks,drawOnce} from './render/warm.js';
@@ -183,6 +184,7 @@ const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(mater
   'veg:':plants.external(),
 });
 const world=new World({scene,renderer,ground,materials,instancer,radius:Number(params.get('radius')) || tier.radius,crew:Number(params.get('crew')) || 0});
+const localSky=createLocalSky(world,settings.quality!=='low');
 addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint,ground.wear])].filter(m=>m?.isMaterial).map(material=>({material})));
 const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
 // The far country's own looks are linked before play too (hidden stand-ins), and a patch's meshes as it is installed.
@@ -461,6 +463,7 @@ function draw() {
   focus.copy(camera.position);
   const g=world.groundAt(focus.x,focus.z);
   if (g) focus.y=g.y+Math.min(30,Math.max(0,camera.position.y-g.y));
+  localSky?.update(focus);
   sun.update(focus,forward,world.castersDirty,instancer.changed);
   world.castersDirty=instancer.changed=false;
   sky.dome.position.copy(camera.position);
@@ -484,7 +487,7 @@ requestAnimationFrame(frame);
 ready=true;
 if (wanted) open(wanted);
 
-if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,
+if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,localSky,
   draw,setHour,env,weather,seasonShaders:{lean:isLean,full:goFull,flip:flipForTools},prepared:prepareState,pickSeason,get seasonPending() {return seasonLoad!==null;},setSeason(p) {setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
   begin() {free.on=true;free.y=(world.groundAt(free.x,free.z)?.y ?? 0)+200;document.getElementById('hud').hidden=true;},
   release() {free.on=false;document.getElementById('hud').hidden=false;},

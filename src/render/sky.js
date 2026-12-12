@@ -19,9 +19,9 @@ const TABLE=[
   [-14,[.006,.0098,.0215],[.0185,.0215,.034],[.034,.03,.037]],
   [-8,[.008,.019,.054],[.034,.049,.088],[.23,.09,.072]],
   [-4,[.015,.042,.118],[.104,.105,.17],[.78,.236,.099]],
-  [0,[.038,.092,.225],[.29,.209,.24],[1.4,.426,.13]],
-  [4,[.058,.145,.333],[.395,.313,.334],[1.65,.69,.246]],
-  [10,[.083,.21,.49],[.425,.45,.55],[1.43,.88,.49]],
+  [0,[.028,.077,.205],[.275,.168,.235],[1.47,.33,.105]],
+  [4,[.042,.117,.302],[.38,.259,.34],[1.79,.602,.191]],
+  [10,[.069,.188,.49],[.418,.434,.56],[1.48,.846,.42]],
   [20,[.103,.274,.62],[.48,.57,.72],[1.02,.92,.78]],
   [90,[.105,.288,.64],[.48,.59,.75],[.95,.92,.86]],
 ];
@@ -155,11 +155,13 @@ vec3 skyColour(vec3 d){
   air+=toward*(aureole*.72+pow(disc,9.)*.19)*dusk;
   // The bright fine edges catch low sunlight before the cloud base.
   float edgeLight=smoothstep(.42,1.36,body);
-  vec3 lit=mix(away*.84,toward*1.12,pow(t,1.5))*(.36+.68*body);
-  lit+=toward*edgeLight*dusk*(.16+.59*near);
+  vec3 lit=mix(away*.84,toward*1.12,pow(t,1.5))*(.21+.78*body);
+  // Cooler self-shadow on thick cloud below the sunlit rim.
+  lit=mix(lit,lit*vec3(.53,.59,.85)+zenith*.21,dusk*(1.-edgeLight));
+  lit+=toward*edgeLight*dusk*(.19+.72*near);
   vec3 late=mix(air,lit,cloud*.82*contrast*(1.-night*.35));
   vec3 clear=max(vec3(0.),mix(away,p,contrast));
-  clear*=mix(vec3(.63,.91,1.075),vec3(1.04,1.026,1.),cloud);
+  clear*=mix(vec3(.54,.87,1.1),vec3(1.04,1.026,1.),cloud);
   vec3 c=mix(late,clear,day);
   // Pull isolated cloud back to clear air at altitude. Under an overcast sky the
   // same photographed cloud relief shows through the grey underside.
@@ -257,12 +259,16 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
         rgb=cell.p.map((p,k)=>Math.max(0,state.away[k]+(p-state.away[k])*state.contrast));
         const t=Math.max(0,Math.min(1,.5+.5*(Math.cos(a)*sx+Math.sin(a)*sz)/sl)),rise=Math.pow(Math.max(0,1-d.y),3.2);
         const cloud=(1-smooth(1.02,1.75,cell.p[2]/Math.max(cell.p[0],.01)))*smooth(.02,.16,d.y),body=Math.min(1.6,(cell.p[0]+cell.p[1]+cell.p[2])/3);
-        rgb=rgb.map((v,k)=>v*([.63,.91,1.075][k]+[.41,.116,-.075][k]*cloud));
+        rgb=rgb.map((v,k)=>v*([.54,.87,1.1][k]+[.5,.156,-.10][k]*cloud));
         if (state.day<1 || state.thin*cloud>0) {
           const air=mix(state.zenith,mix(state.away,state.toward,t*t*.95),rise);
           if (state.day<1) {
+            const edge=smooth(.42,1.36,body),dusk=u.dusk.value;
             const lit=mix(state.away.map(w=>w*.84),state.toward.map(w=>w*1.12),Math.pow(t,1.5))
-              .map((w,k)=>w*(.36+.68*body)+state.toward[k]*smooth(.42,1.36,body)*u.dusk.value*(.16+.59*t*t));
+              .map((w,k)=>{
+                const v=w*(.21+.78*body);
+                return v+dusk*(1-edge)*(v*[-.47,-.41,-.15][k]+state.zenith[k]*.21)+state.toward[k]*edge*dusk*(.19+.72*t*t);
+              });
             rgb=mix(mix(air,lit,cloud*.82*state.contrast*(1-state.night*.35)),rgb,state.day);
           }
           rgb=mix(rgb,air,state.thin*cloud*(1-Math.pow(Math.max(0,d.dot(state.sun)),90)));
@@ -295,6 +301,7 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
       u.turn.value=state.turn;u.day.value=day;u.night.value=night;u.dusk.value=dusk;
       u.sun.value.copy(sun);u.moon.value.copy(moon);u.zenith.value.set(...state.zenith);u.away.value.set(...state.away);u.toward.value.set(...state.toward);
       sky.sun.copy(sun);
+      sky.cloudCover=cover;
       // The air at the horizon and a little above it, away from the sun and toward it: the sky and all haze share them.
       const air=w=>mix(state.zenith,w,.55),low=[mix(state.away,info.away,day),mix(state.toward,info.toward,day)],high=[mix(air(state.away),info.highAway,day),mix(air(state.toward),info.highToward,day)];
       // Keep horizontal distance cues cool across the sun, warm into it.

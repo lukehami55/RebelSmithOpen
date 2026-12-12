@@ -8,6 +8,7 @@ import {uAnchor} from './anchor.js';
 import {roadLook} from '../core/roadlook.js';
 import {FIELD_SURFACE} from '../gen/rural/field-surface.js';
 import {env} from './environment.js';
+import {LOCAL_SKY,localUniforms} from './local-sky.js';
 
 // Linear reflectances. parched..lush for turf; one value for the rest.
 const PALETTES={
@@ -25,6 +26,8 @@ const NAMES=['lush','parched','rough','forest','soil','gravel','sand','crop','be
 
 const PARS=/* glsl */`
 varying vec3 vGround;
+${LOCAL_SKY}
+uniform float dropTime;
 uniform vec4 uAnchor;
 uniform mediump sampler2DArray cover;
 uniform vec4 coverBox; // west, north, 1/width, 1/height
@@ -112,8 +115,8 @@ const KINDS={
     // blades have faded into the ground. Dry and shaded patches differ.
     vec3 cLawn=turf*mix(.81,1.17,macro)*mix(.92,1.07,broad)*mix(.89,1.07,patchy);
     vec3 cDry=dryTurf*mix(.78,1.15,macro)*mix(.87,1.1,patchy);
-    cLawn*=vec3(.88,.98,.95);
-    cDry*=vec3(.94,.99,.94);
+    cLawn*=mix(vec3(.89,.99,.94),vec3(.68,.96,.83),smoothstep(.22,.68,wet));
+    cDry*=vec3(.93,.98,.92);
     vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet))*mix(.72,1.2,clump)*mix(.92,1.08,broad);
     vec3 cForest=mix(mix(pal[3],pal[2],.22)*1.2,pal[2]*.86,.12+.62*smoothstep(.4,.72,clump))*mix(.82,1.16,patchy);
     vec3 cSoil=pal[4]*mix(.82,1.14,patchy),cGravel=pal[5]*mix(.88,1.1,patchy)*mix(.95,1.05,macro),cSand=pal[6]*mix(.9,1.07,macro),cCrop=pal[7]*mix(.85,1.15,macro)*mix(vec3(1.24,1.12,1.),vec3(.76,.9,.98),wet);
@@ -210,7 +213,7 @@ const KINDS={
     vec4 C=coverAt(w,2.);
     float age=C.g,drift=gFbm(w*.035);
     seasonEdge=(128.-C.b*255.)/32.;
-    float tone=mix(.058,.2,smoothstep(.1,.9,age))*mix(.92,1.08,drift);
+    float tone=mix(.051,.166,smoothstep(.1,.9,age))*mix(.91,1.09,drift);
     flatColor=mix(vec3(1.,.985,.955),vec3(1.,.972,.925),smoothstep(.6,.9,age))*tone;
     if (f<1.) {
       ${ASPHALT}
@@ -237,9 +240,10 @@ const KINDS={
       float film=roadFilm*exposed*(1.-.32*age)*(.72+.28*drift);
       // Water settles in shallow depressions and next to the gutter.
       // Reuse the pavement grain and repair mask, even as the film dries.
-      float basin=.57*drift+.43*gNoise(n*.64)+.08*(1.-smoothstep(.0,.8,abs(seasonEdge)));
-      float pool=smoothstep(.78,.87,basin+.21*film);
-      roadSheen=film*(.16+.84*pool)*(1.-smoothstep(75.,240.,range));
+      float gutter=1.-smoothstep(.1,1.1,abs(seasonEdge));
+      float basin=.46*drift+.54*gFbm(n*1.17)+.16*gutter;
+      float pool=smoothstep(.69,.82,basin+.19*film);
+      roadSheen=film*(.37+.63*pool)*(1.-smoothstep(65.,165.,range));
       float shade=1.-.10*film-.23*roadSheen;
       #ifdef SEASON_LEAN
         shade*=1.-.38*film;
@@ -386,6 +390,18 @@ const fragment=kind=>/* glsl */`
     diffuseColor.rgb*=f<1.?mix(near,flatColor,f):flatColor;
     ${kind==='concrete' || kind==='lot' || kind==='apron'?CONTACT:''}
     ${kind==='ground' || kind==='bed'?anchored(WET):''}
+    if (localBox.w>0. && range<95.) {
+      vec2 uv=(w-localBox.xz)*localBox.w;
+      float fade=localFade(uv)*(1.-smoothstep(54.,95.,range));
+      // Sky blocked by the nearest wall and the broader canopy. The
+      // two footprints come from the same filtered map as reflections.
+      vec4 contact=textureLod(localHeights,uv,1.15);
+      vec4 area=textureLod(localHeights,uv,3.05);
+      float trees=area.b*(.24+.76*localLeaves);
+      float shade=.46*(contact.a-contact.b)+.36*(area.a-area.b)+.31*trees;
+      float above=area.r*255.-(vGround.y-localBox.y)*area.a;
+      diffuseColor.rgb*=1.-shade*fade*smoothstep(-.2,.8,above)*vec3(1.,.92,.79);
+    }
     groundSlope=slope.xy*gNear;
   }
 `;
@@ -400,18 +416,42 @@ export function groundProgram(program,kind) {
         vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
         normal=normalize(normal+(tx*groundSlope.x-tz*groundSlope.y)*.55);
       }`);
-  if (kind==='street') program.fragmentShader=program.fragmentShader.replace('#include <opaque_fragment>',`
+  if (kind==='street' || kind==='lot' || kind==='driveAsphalt' || kind==='apron') program.fragmentShader=program.fragmentShader.replace('#include <opaque_fragment>',`
     #if NUM_RECT_AREA_LIGHTS > 6
+    ${kind==='street'?'':`if (roadFilm>.004) {
+      float basin=gFbm((vGround.xz*uAnchor.xy+uAnchor.zw)*1.28);
+      roadSheen=roadFilm*(1.-snowShelter(vGround))*(.28+.41*smoothstep(.51,.8,basin))*(1.-smoothstep(40.,100.,length(vViewPosition)));
+    }`}
     if (roadSheen>.001) {
       // Return the sky on the reflected bearing. Limit the lobe where
       // the view becomes nearly parallel to a road on the horizon.
       vec3 eye=normalize(vViewPosition);
       vec3 ray=(vec4(reflect(-eye,normal),0.)*viewMatrix).xyz;
+      // A drop briefly tips a ring of normals. Integrate out rings
+      // smaller than a pixel rather than sparkling down the street.
+      float closeRain=roadRain*(1.-smoothstep(.017,.08,max(length(gDx),length(gDy))));
+      if (closeRain>.01) {
+        vec2 cell=(vGround.xz*uAnchor.xy+uAnchor.zw)*2.25;
+        vec2 id=floor(cell);
+        float seed=gHash(id),age=fract(dropTime*1.7+seed);
+        vec2 r=fract(cell)-.5-.39*(vec2(gHash(id+seed),gHash(id+6.))-.5);
+        float radius=length(r);
+        float wave=(radius-age*.32)*29.;
+        float ripple=wave*exp(-wave*wave)*smoothstep(.0,.16,age)*(1.-age);
+        ray=normalize(ray+vec3(r.x,.55,r.y)*ripple*.39*closeRain);
+      }
       float az=rectAreaLights[3].color.z;
       float alignment=.5+.5*dot(normalize(ray.xz+1e-5),vec2(cos(az),sin(az)));
       vec3 reflection=mix(rectAreaLights[0].color,rectAreaLights[1].color,alignment*alignment);
       float graze=1.-clamp(dot(normal,eye),0.,1.);
-      float film=roadSheen*(.025+.46*pow4(graze))*smoothstep(-.15,.04,ray.y);
+      // Below twilight the sky is too dark to resolve these silhouettes.
+      // Lamp reflections still come from the live light field.
+      float skyWeight=smoothstep(.035,.12,reflection.r+reflection.g);
+      if (skyWeight>0. && localBox.w>0. && length(vViewPosition)<68.) {
+        vec2 hit=localBlock(vGround,ray);
+        reflection*=mix(vec3(1.),localTint(hit),skyWeight*(1.-smoothstep(42.,68.,length(vViewPosition))));
+      }
+      float film=roadSheen*(.054+.62*pow4(graze))*smoothstep(-.15,.04,ray.y);
       #ifdef SEASON_LIVE
         film*=1.-smoothstep(.01,.22,snowOpen(vGround));
       #endif
@@ -427,7 +467,7 @@ export function createGroundMaterials(textures) {
   const cache=new Map();
   const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
   blank.needsUpdate=true;
-  const shared={uAnchor,roadFilm:env.uWet,roadRain:env.uRain,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
+  const shared={uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
   function build(kind,source) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};

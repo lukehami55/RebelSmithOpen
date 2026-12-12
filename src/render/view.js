@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import {BloomEffect,BlendFunction,EffectComposer,EffectPass,RenderPass,SMAAEffect,SMAAPreset,ToneMappingEffect,ToneMappingMode} from 'postprocessing';
 import {N8AOPostPass} from 'n8ao';
+import {sunScatter} from './sun-scatter.js';
 
 const EXPOSURE=.92;
 // Extinction per metre: dry western air lets a range stand clear at thirty miles, humid summer air does not.
@@ -36,7 +37,7 @@ export function createView(canvas,settings,tier) {
   scene.fog.color.getRGB=function(out) {out.r=this.r;out.g=this.g;out.b=this.b;return out;};
   const camera=new THREE.PerspectiveCamera(settings.fov,1,.22,16000);
   camera.rotation.order='YXZ';
-  let composer=null,ao=null;
+  let composer=null,ao=null,skyState=null;
   const sent=new WeakSet();
   if (tier.post) {
     composer=new EffectComposer(renderer,{frameBufferType:THREE.HalfFloatType,multisampling:4});
@@ -47,7 +48,7 @@ export function createView(canvas,settings,tier) {
     composer.addPass(ao);
     // Scatter only HDR highlights, before the film curve. The HUD stays crisp.
     const glow=new BloomEffect({blendFunction:BlendFunction.ADD,luminanceThreshold:1.08,luminanceSmoothing:.42,intensity:.14,levels:4,radius:.55});
-    composer.addPass(new EffectPass(camera,glow,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
+    composer.addPass(new EffectPass(camera,sunScatter(camera,()=>skyState),glow,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
   }
   function resize() {
     const w=innerWidth,h=innerHeight;
@@ -61,6 +62,7 @@ export function createView(canvas,settings,tier) {
   return {
     renderer,scene,camera,
     light(sky) {
+      skyState=sky;
       scene.environmentIntensity=.8;
       sky.probe.intensity=.86*sky.ambient;
       renderer.toneMappingExposure=EXPOSURE*sky.exposure;

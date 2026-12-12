@@ -6,6 +6,7 @@ import {bakedGeometry} from '../assets.js';
 import {CAR} from '../physics/car.js';
 import {ENGINE} from '../physics/engine.js';
 import {env} from '../../render/environment.js';
+import {LOCAL_SKY,localUniforms} from '../../render/local-sky.js';
 import {damp,smoothstep} from '../core/math.js';
 import {burnOf,WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
 import {contactTexture} from './contact.js';
@@ -248,8 +249,23 @@ export function createPlayerCar(scene,assets) {
       return out;
     };
     const front0=CAR.half[2]+.12,worn=(m,glass)=>{
+      const reflect=glass || /^Paint/i.test(m.name);
       m.onBeforeCompile=s=>{
         s.uniforms.uWear=uWear;
+        if (reflect) {
+          Object.assign(s.uniforms,localUniforms);
+          s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+LOCAL_SKY)
+            .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+              #ifndef FLIP_SIDED
+                vec3 panelAt=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
+                vec3 panelRay=(vec4(reflect(-geometryViewDir,normal),0.)*viewMatrix).xyz;
+                vec3 panelTint=localTint(localBlock(panelAt,panelRay));
+                reflectedLight.indirectSpecular*=panelTint;
+                #ifdef USE_CLEARCOAT
+                  clearcoatSpecularIndirect*=panelTint;
+                #endif
+              #endif`);
+        }
         if (lamps.brake.includes(m)) {
           // Split the high stop pair from the bumper running lights in
           // body space. Both use the same material and draw submission.
@@ -272,7 +288,7 @@ export function createPlayerCar(scene,assets) {
         s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\nuniform vec4 uWear;varying vec3 vWearAt;\n${WEAR_FRAGMENT}`)
           .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>\nif (dot(uWear,uWear)>1e-6) wearSurface(vWearAt,vec2(vWearAt.z/${front0.toFixed(2)},vWearAt.x/.98),uWear,${glass},diffuseColor.rgb,roughnessFactor,metalnessFactor);`);
       };
-      m.customProgramCacheKey=()=>'player-car-3'+(glass?'g':lamps.brake.includes(m)?'s':'');
+      m.customProgramCacheKey=()=>'player-car-4'+(glass?'g':reflect?'p':lamps.brake.includes(m)?'s':'');
     };
     const gather=(filter,matrix,into,name,shadow=true)=>{
       const by=new Map();

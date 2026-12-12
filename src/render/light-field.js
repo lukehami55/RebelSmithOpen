@@ -4,6 +4,7 @@
 // Costs nothing by day. Texels are fixed to the world, so a pool never swims.
 import * as THREE from 'three';
 import {env} from './environment.js';
+import {BUILDING_HASH,WINDOW_LIGHT,SHOP_LIGHT} from '../gen/buildings/shaders/common.js';
 
 export const FIELD=896;
 const TEXELS=896,STEP=16;
@@ -56,6 +57,9 @@ export function beamStops(world,b,out=new Float32Array(9),offset=0) {
 }
 
 const VERTEX=/* glsl */`
+${BUILDING_HASH}
+${WINDOW_LIGHT}
+${SHOP_LIGHT}
 in vec3 position;
 in vec4 place;in vec4 tone;in vec4 aim;
 in vec4 stopsA;in vec4 stopsB;
@@ -64,6 +68,13 @@ uniform vec3 field;uniform float night;
 out vec2 vAt;out vec4 vTone;flat out vec4 vPlace;flat out vec4 vAim;
 void main() {
   vTone=vec4(tone.rgb*night,tone.a);vPlace=place;vAim=aim;
+  // The store's own window shader sets its hours. The first unused
+  // beam-stop component carries the same suite number for these cards.
+  if (aim.z>3.5) {
+    float k=shopLight(stopsA.x,shopTrade(stopsA.x));
+    if (aim.z>4.5) k=mix(.38,.93,tenantLight(shopTrade(stopsA.x),true));
+    vTone.rgb*=k;
+  }
   vStopsA=stopsA;vStopsB=stopsB;
   vec2 q=position.xz*2.;
   // A beam's card runs from the bumper forward; a lamp's is centred beneath it; an aimed lamp's about where it is aimed.
@@ -123,7 +134,7 @@ export function createLightField({renderer,scene,world}) {
   shelterMap.value=target.textures[0];
   THREE.UniformsLib.LTC_FLOAT_2=THREE.UniformsLib.LTC_HALF_2=target.textures[1];
   scene.add(...slots);
-  const uniforms={field:{value:new THREE.Vector3()},night:env.uNight},geometry=new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2));
+  const uniforms={field:{value:new THREE.Vector3()},night:env.uNight,uHour:env.uHour},geometry=new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2));
   const material=new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:VERTEX,fragmentShader:FRAGMENT,uniforms,depthTest:false,depthWrite:false,side:THREE.DoubleSide,
     blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneFactor,transparent:true});
   const mesh=new THREE.Mesh(geometry,material),own=new THREE.Scene(),camera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
@@ -154,7 +165,11 @@ export function createLightField({renderer,scene,world}) {
     /** Lamps that stand still: replaced as a whole. list of {x,y,z (the lens),r,high (above its ground),rgb,k}, aimed ones with {ux,uz,throw,wall?}. */
     still(list) {
       count=0;
-      for (const l of list) put(l.x,l.y,l.z,l.r,l.rgb,l.k,l.high,l.ux ?? 0,l.uz ?? 0,l.wall?3:l.throw?2:0,l.throw ?? 0);
+      for (const l of list) {
+        const style=l.suite!=null?(l.lobby?5:4):l.wall?3:l.throw?2:0;
+        put(l.x,l.y,l.z,l.r,l.rgb,l.k,l.high,l.ux ?? 0,l.uz ?? 0,style,l.throw ?? 0);
+        if (l.suite!=null) data[count*stride-8]=l.suite;
+      }
       fixed=count;
     },
     /** What draws the shelter strip: draw(renderer,x,z,y) -> whether anything shelters there (season-shelter.js). */
@@ -206,7 +221,7 @@ export const LAMP_LIGHT=/* glsl */`
 #if NUM_RECT_AREA_LIGHTS > 3
   ${SHELTER_GLSL}
   float lampFilm = 0.0;
-  vec3 lampLight( vec3 viewPoint, vec3 n ) {
+  vec3 lampLight( vec3 viewPoint, vec3 n, vec3 albedo ) {
     vec3 p = ( vec4( viewPoint, 0.0 ) * viewMatrix ).xyz + cameraPosition;
     vec2 at = ( p.xz - rectAreaLights[ 2 ].color.xy ) * ${(1/FIELD).toFixed(9)}, q = abs( at * 2.0 - 1.0 );
     float rim = 1.0 - smoothstep( .78, .97, max( q.x, q.y ) );
@@ -239,10 +254,15 @@ export const LAMP_LIGHT=/* glsl */`
     float streak = 0.;
     if (lampFilm > .004) {
       vec3 reflected = reflect(normalize(p-cameraPosition),wn);
-      float along = max(0.,dot(reflected,to));
-      streak = lampFilm * smoothstep(.65,.95,wn.y) * (1.6*pow(along,14.)+4.*pow(along,65.));
+      float along = clamp(dot(reflected,to),0.,1.);
+      // Slopes aligned with the eye admit a longer range of angles.
+      // Keep the cross-street lobe tight so the pool breaks into streaks.
+      float side = reflected.x*to.z-reflected.z*to.x;
+      float core = clamp(along-.68*side*side,0.,1.);
+      streak = lampFilm * smoothstep(.65,.95,wn.y) * (.049*pow(along,11.)+.37*pow(core,47.));
     }
-    return a.rgb * rim * under * (diffuse + streak);
+    // The film reflects the source before the light reaches the asphalt.
+    return a.rgb * rim * under * (diffuse * albedo + streak);
   }
 #endif
 `;

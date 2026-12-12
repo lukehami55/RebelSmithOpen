@@ -39,8 +39,8 @@ const SURFACE=/* glsl */`
     float y=p.y/e,f=fract(y),w=fw.y/e,keep=1.-smoothstep(.14,.45,w);
     float row=floor(y);
     float shadow=bStripe(y,.85,.985,w);
-    tone*=1.-shadow*.42;
-    tone*=1.+(bHash(vec2(row,seed*91.))-.5)*.035*keep;
+    tone*=1.-shadow*.56+.095*keep*(.5-f);
+    tone*=1.+(bHash(vec2(row,seed*91.))-.5)*.079*keep;
     // Butt joints every few metres, staggered by course.
     float jx=(p.x+bHash(vec2(row,seed*17.))*3.66)/3.66;
     tone*=1.-bLine(jx,.0009,fw.x/3.66)*.22*keep*(1.-smoothstep(.004,.02,fw.x));
@@ -59,7 +59,8 @@ const SURFACE=/* glsl */`
     diffuseColor.rgb=mix(brick*.94,mortar*(.92+.16*fine),m.x*.78);
     vec2 bev=masonryBevel(p,size,.0105);
     gNm.xy=bev*.5*joint+vec2(0.,(fine-.5)*.12*keep);
-    tone*=1.-m.x*.12*keep;
+    tone*=1.-m.x*.19*keep;
+    tone*=.93+.14*large;
     base=diffuseColor.rgb;
     gRough=.9;
   } else if (code<2.5) {                           // stucco
@@ -149,9 +150,10 @@ const SURFACE=/* glsl */`
   float streak=bNoise(vec2(p.x*1.9,p.y*.11+seed*43.));
   float head=max(0.,vWallA.x);
   tone*=wallWeather(large,streak,p.y,head,px);
-  float under=exp(-head*2.6);
-  gAO=1.-.46*under-.14*(1.-smoothstep(0.,.32,p.y));
-  tone*=1.-.10*under-.13*bBand(head,-.08,.055,px);
+  float under=exp(-head*2.05);
+  float toe=1.-smoothstep(0.,.44,p.y);
+  gAO=1.-.5*under-.19*toe;
+  tone*=1.-.19*under-.15*bBand(head,-.08,.055,px)-.08*toe;
   gRough=clamp(gRough+(large-.5)*.075,.36,1.);
   diffuseColor.rgb=base*tone;
   gNm=normalize(gNm);

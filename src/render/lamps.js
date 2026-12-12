@@ -27,6 +27,37 @@ const KINDS={
 };
 export const LAMP_KINDS=Object.keys(KINDS);
 
+// Read the finished public glazing, including the exact suite identifier,
+// sill and exterior normal. Shop windows are owned by a single building
+// packet. Split wide glass into short lengths so light follows the wall.
+export function displayLights(tile) {
+  const list=[];
+  for (const p of tile.packets ?? []) {
+    if (p.material!=='bldgOpening') continue;
+    const opening=p.extra.aOpen.array,frame=p.extra.aCase.array;
+    let part=0;
+    for (let i=0;i+5<p.index.length;i+=6) {
+      const k=p.index[i],tag=opening[4*k+2],style=Math.floor(tag/256)%32;
+      if (style!==10 && style!==18 || p.index[i]===p.index[i+1]) continue;
+      const w=opening[4*k],h=opening[4*k+1];
+      if (w<.85 || h<1.35) continue;
+      const j=k*3,ux=p.normal[j]/32767,uz=p.normal[j+2]/32767;
+      if (ux*ux+uz*uz<.95) continue;
+      const unit=frame[2*k+1],suite=unit<0?-1-unit:tag%256;
+      while (p.parts?.[part] && p.parts[part].start+p.parts[part].count<=i) part++;
+      const owner=p.parts?.[part]?.start<=i?p.parts[part].id:null;
+      const y=p.position[j+1]-p.uv[2*k+1]+Math.min(1.7,h*.6);
+      const count=Math.min(12,Math.ceil(w/4.6)),span=w/count;
+      for (let a=0;a<count;a++) {
+        const s=(a+.5)*span-p.uv[k*2],x=p.position[j]+uz*s+ux*.12,z=p.position[j+2]-ux*s+uz*.12;
+        list.push({x,y,z,ux,uz,high:2.25,r:10,throw:2.1,k:.88*Math.min(1,span/3.4),
+          rgb:style===18?SOFT:[1,.65,.34],suite,lobby:style===18,wall:true,owner});
+      }
+    }
+  }
+  return list;
+}
+
 export function createLamps({scene,instancer,world,renderer}) {
   const field=createLightField({renderer,scene,world});
   field.shelter=createShelter(world,renderer);
@@ -79,7 +110,7 @@ export function createLamps({scene,instancer,world,renderer}) {
   function doorsOf(tile) {
     let list=doors.get(tile);
     if (list) return list;
-    doors.set(tile,list=[]);
+    doors.set(tile,list=displayLights(tile));
     const [west,north,east,south]=tile.bounds;
     for (const f of tile.meta.buildings?.frontage ?? []) {
       const shop=/strip|retail|mainstreet|pad|bigbox|fuel|hotel|mall|restaurant/.test(f.kind),lobby=/apartment|office|tower|midrise|highrise|civic|school|church|medical/.test(f.kind);
@@ -93,13 +124,13 @@ export function createLamps({scene,instancer,world,renderer}) {
         if (g) {
           const high=(shop?3:lobby?2.8:2.4)+(d.lift ?? 0);
           list.push({x:d.x+d.dirX*.3,y:g.y+high,z:d.z+d.dirZ*.3,r:shop?10:6,high,rgb,k:shop?.76:lobby?.56:.42,
-            ux:d.dirX,uz:d.dirZ,throw:shop?2.2:lobby?1.8:1.3,wall:true});
+            ux:d.dirX,uz:d.dirZ,throw:shop?2.2:lobby?1.8:1.3,wall:true,owner:'b:'+f.id});
         }
       }
     }
     return list;
   }
-  let eye=null,clock=0,dirty=true;
+  let eye=null,clock=0,dirty=true,removed=0;
   world.onTile(()=>{dirty=true;});
   const turn=(c,s,[x,y,z])=>[c*x+s*z,y,-s*x+c*z];
   function rebuild(x,z) {
@@ -143,7 +174,9 @@ export function createLamps({scene,instancer,world,renderer}) {
     }
     for (const tile of world.tiles.values()) {
       const [w,n,e,s]=tile.bounds;
-      if (w<x+NEAR && e>x-NEAR && n<z+NEAR && s>z-NEAR) still.push(...doorsOf(tile));
+      if (w<x+NEAR && e>x-NEAR && n<z+NEAR && s>z-NEAR) {
+        for (const light of doorsOf(tile)) if (!world.destroyed?.has(light.owner)) still.push(light);
+      }
     }
     geometry.setAttribute('place',new THREE.InstancedBufferAttribute(new Float32Array(lens),4));
     geometry.setAttribute('tone',new THREE.InstancedBufferAttribute(new Float32Array(tones),3));
@@ -161,6 +194,7 @@ export function createLamps({scene,instancer,world,renderer}) {
       shafts.visible=on && cone.instanceCount>0;
       clock+=dt;
       const {x,z}=camera.position;
+      if (removed!==world.destroyed?.size) {removed=world.destroyed?.size;dirty=true;}
       if (on && (!eye || clock>2.5 && dirty || Math.hypot(x-eye[0],z-eye[1])>24)) {eye=[x,z];clock=0;dirty=false;rebuild(x,z);}
       field.update(camera.position);
     },

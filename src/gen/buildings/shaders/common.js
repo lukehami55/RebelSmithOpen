@@ -2,13 +2,16 @@
 // is computed in metres, so lights, shadows, fog and environment stay three's own.
 import * as THREE from 'three';
 import {seasonal} from '../../../render/season-shade.js';
+import {localUniforms} from '../../../render/local-sky.js';
 
-export const NOISE=/* glsl */`
+export const BUILDING_HASH=/* glsl */`
 float bHash(vec2 p) {
   vec3 q=fract(vec3(p.xyx)*.1031);
   q+=dot(q,q.yzx+33.33);
   return fract((q.x+q.y)*q.z);
-}
+}`;
+export const NOISE=/* glsl */`
+${BUILDING_HASH}
 // Value noise from one bilinear fetch of a table of random bytes.
 uniform sampler2D uBldgNoise;
 float bNoise(vec2 p) {
@@ -102,7 +105,7 @@ export function surfaceMaterial(name,{vertexPars='',vertexMain='',pars='',surfac
   const m=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,...options});
   m.name=name;
   m.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,uniforms,{uBldgNoise:{value:noiseTable()}});
+    Object.assign(shader.uniforms,uniforms,localUniforms,{uBldgNoise:{value:noiseTable()}});
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\n'+VERT_PARS+vertexPars)
       .replace('#include <color_vertex>','')

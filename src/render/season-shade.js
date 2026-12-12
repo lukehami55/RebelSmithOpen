@@ -234,9 +234,11 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
 // Summer: never taken (lean is only drawn with no snow in sight), but while a branch may change the normal the compiler treats it as
 // the full build does, to the last bit (without it one pixel in a million differed by one step).
 if (rectAreaLights[6].color.x>=.5) normal=normalize(mix(normal,nonPerturbedNormal,.5));
-if (seasonEdge<90. && seasonWet().x>.004 && rectAreaLights[3].color.x>.5) {
+#if SEASON < 4 || SEASON == 11
+if (seasonWet().x>.004 && rectAreaLights[3].color.x>.5) {
   vec3 sAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition;
   lampFilm=seasonWet().x*(1.-snowShelter(sAt));
 }
+#endif
 #endif
 `;

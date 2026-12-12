@@ -21,7 +21,11 @@ const SURFACE=/* glsl */`
     float x=(p.x+bHash(vec2(row,seed*37.))*.9)/.17,id=floor(x),kx=1.-smoothstep(.14,.45,max(fw.x/.17,w));
     float h=bHash(vec2(id,row)+seed*11.),tab=step(.45,bHash(vec2(id,row)*1.31+seed*7.));
     float k=keep*kx;
-    tone*=1.+(h-.5)*.34*k;
+    // Packs span several courses. Keep this larger change of value when
+    // the individual cutouts have disappeared at driving distance.
+    float pack=bHash(vec2(floor(p.x/.94+.5*mod(floor(y/2.),2.)),floor(y/2.))+seed*27.);
+    float blend=1.-smoothstep(.23,.86,max(w*.5,fw.x/.94));
+    tone*=.86+(h-.5)*.41*k+(pack-.5)*.19*blend;
     tone*=1.-tab*.1*k;
     // Shadow line where the course above ends, deeper under the laminated tabs.
     float lap=bStripe(y,.86,.99,w);
@@ -32,7 +36,7 @@ const SURFACE=/* glsl */`
     gNm.y=(.055-.29*lap)*keep;
     // Streaks that follow the water down.
     float run=bNoise(vec2(p.x*1.1+seed*9.,p.y*.07));
-    tone*=1.-smoothstep(.49,.93,run)*(.09+.09*(1.-large));
+    tone*=1.-smoothstep(.49,.93,run)*(.14+.13*(1.-large));
     gRough=.95;
   } else if (code<1.5) {                           // barrel tile
     float per=.29,x=p.x/per,w=fw.x/per,keep=1.-smoothstep(.12,.42,w),f=fract(x);
@@ -61,7 +65,7 @@ const SURFACE=/* glsl */`
     float pond=smoothstep(.56,.8,bNoise(p*.16+seed*91.)),dirt=bNoise(p*.55+seed*13.);
     diffuseColor.rgb=vTone*mix(vec3(1.),vec3(.86,.83,.78),pond*.6+dirt*.18);
     tone*=1.+((px<.2?bNoise(p*4.):.5)-.5)*.05;
-    tone*=1.-.09*pond;
+    tone*=1.-.16*pond-.065*(1.-large);
     gRough=.81-.19*pond;
   } else {                                         // gravel on built-up roof
     float g=px<.03?bHash(floor(p*45.)):.5,g2=px<.3?bNoise(p*3.):.5;
