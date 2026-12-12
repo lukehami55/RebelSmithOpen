@@ -174,15 +174,33 @@ function buildTrack(points,clear,{build,own,tile,collide}) {
   const bend=roundCorners(points,6,1.5),length=lengthOf(bend);
   if (bend.length<2 || length<1) return;
   const rise=Math.min(11,length*.043),line=samples(bend,2.8);
+  // The mapped height is a fallback. A settled commercial roof can be
+  // several metres above it, especially where a hall spans sloping ground.
+  const roofs=new Map();
+  function roofAt(hall) {
+    if (!roofs.has(hall)) {
+      const [w,n,e,s]=hall.box;
+      const datum=(tile.rawHeight ?? tile.height)((w+e)/2,(n+s)/2);
+      const plan=tile.buildingPlan?.byId?.get(hall.id);
+      const decks=plan?.reg && plan.f && !plan.design?decksOf(hydrate(plan),tile):[];
+      const top=Math.max(datum+(plan?.massing?.height || hall.height || 4),
+        ...decks.filter(d=>!d.slope && !d.plantRoom).map(d=>d.y+1));
+      // Only the owning tile may have roof returns. Reserve up to three
+      // commercial storeys over a broad unmeasured hall on both sides.
+      // Supports still penetrate the actual roof, never the clearance plane.
+      const reserve=hall.height || (Math.min(e-w,s-n)>=12?13.5:7);
+      roofs.set(hall,{top,clear:Math.max(top,datum+reserve)});
+    }
+    return roofs.get(hall);
+  }
   // More samples through hairpins. A straight needs only every third one.
   const rails=[];
   for (let i=0;i<line.length;i++) {
     const {x,z,s,dx,dz}=line[i],prev=rails.at(-1);
-    if (prev && i<line.length-1 && s-prev.s<7 && dx*prev.dx+dz*prev.dz>.987) continue;
+    const hall=tile.vectors.nearBuildings.find(q=>on(q,x,z) || on(q,x-dz,z+dx) || on(q,x+dz,z-dx));
+    if (!hall && prev && i<line.length-1 && s-prev.s<7 && dx*prev.dx+dz*prev.dz>.987) continue;
     const ground=pierTop(tile,x,z) ?? tile.height(x,z);
-    const hall=tile.vectors.nearBuildings.find(q=>on(q,x,z));
-    const roof=hall?(tile.buildingPlan?.byId?.get(hall.id)?.massing.height || hall.height || 4):0;
-    const y=ground+Math.max(roof+2.5,10+rise*Math.sin(Math.PI*s/length)**2);
+    const y=Math.max(hall?roofAt(hall).clear+2.5:ground,ground+10+rise*Math.sin(Math.PI*s/length)**2);
     rails.push({x,z,y,s,dx,dz,at(u,h) {return [x-dz*u,this.y+h,z+dx*u];}});
   }
   // Enforce a grade limit on either side of raised roofs.
@@ -216,7 +234,7 @@ function buildTrack(points,clear,{build,own,tile,collide}) {
       // Supports through a mapped hall start at its roof. Never plant a foot on a route.
       const hall=tile.vectors.nearBuildings.find(q=>on(q,p[0],p[2]));
       if (!hall && !clear(p[0],p[2],deck!=null)) continue;
-      const foot=hall?ground+Math.max(2,(tile.buildingPlan?.byId?.get(hall.id)?.massing.height || hall.height || 4)-1):ground-.2;
+      const foot=hall?roofAt(hall).top-1.2:ground-.2;
       if (foot>=a.y-.8) continue;
       if (!hall) collide({type:'cylinder',kind:'support',material:'metal',x:p[0],z:p[2],r:.18,y0:foot,y1:a.y-.22},i+'-'+s);
       build.bar([p[0],foot,p[2]],a.at(.83*s,-.26),.14,IVORY);

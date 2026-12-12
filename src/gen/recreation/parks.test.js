@@ -46,6 +46,32 @@ test('surveyed track batches once, including across a tile edge, with no support
   assert.ok(all.colliders.length>0 && all.colliders.every(p=>lineDistance(p.x,p.z,path.points)>1.6));
 });
 
+test('a track crosses the settled hall roof even when the source height is low',()=>{
+  const track=line([[-25,0],[25,0]],{type:'line',cls:'roller_coaster',raw:{roller_coaster:'track'},id:'ride'});
+  const hall=area('commercial',rect(-7,-6,7,6));
+  const t=tile({sites:[track],nearBuildings:[hall]});
+  t.buildingPlan={byId:new Map([[hall.id,{reg:{cx:0,cz:0,angle:0},f:{seed:1},massing:{height:4},exposedDecks:[{y:18,slope:0}]}]])};
+  const bars=[];
+  planPromenade(t)[0].build({build:{bar:(a,b,r)=>{if (r===.115) bars.push(a,b);}},own:()=>true,collide:()=>{},tile:t});
+  const over=bars.filter(([x])=>Math.abs(x)<7);
+  assert.ok(over.length>0 && over.every(([,y])=>y>20));
+});
+
+test('a broad hall reserves the same crossing height with and without roof returns',()=>{
+  const track=line([[-31,0],[31,0]],{type:'line',cls:'roller_coaster',raw:{roller_coaster:'track'},id:'ride'});
+  const hall=area('commercial',rect(-17,-11,17,11));
+  function over(height) {
+    const t=tile({sites:[track],nearBuildings:[hall]});
+    t.buildingPlan={byId:new Map([[hall.id,{massing:{height}}]])};
+    const bars=[];
+    planPromenade(t)[0].build({build:{bar:(a,b,r)=>{if (r===.115) bars.push(a,b);}},own:()=>true,collide:()=>{},tile:t});
+    return bars.filter(([x])=>Math.abs(x)<10);
+  }
+  const surveyed=over(11.6);
+  assert.ok(surveyed.length>0);
+  assert.deepEqual(over(4.7),surveyed);
+});
+
 test('light fill follows the observed rim, with a flush approach reserved before equipment',()=>{
   const p=area('playground',circleRing(0,0,11,8).map(([x,z])=>[x*1.9,z]));
   const bare=(x,z)=>Math.hypot(x/20,z/11)<1;
