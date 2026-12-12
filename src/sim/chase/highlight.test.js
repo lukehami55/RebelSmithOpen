@@ -36,6 +36,17 @@ test('the best incident retains a bounded lead-in, plays once per viewing and ne
   assert.equal(JSON.stringify(game),before);
 });
 
+test('replay chooses the unobstructed side for the entire clip without moving its saved camera',()=>{
+  const car={x:0,y:0,z:0},frames=Array.from({length:31},(_,i)=>({
+    time:i/30,truck:{...car,id:1},cars:[{...car,id:2}],strips:[],
+  }));
+  const clip={frames,subject:2,heading:0,orbit:1,at:.6};
+  const playback=createPlayback(clip,{view:{raycast:()=>null},env:{leaves:x=>x>4}});
+  let shot;
+  do {shot=playback.step(.05,assert.fail);assert.equal(shot.orbit,-1);} while (!shot.done);
+  assert.equal(clip.orbit,1);
+});
+
 test('the replay camera frames the subject and pulls in ahead of a wall',()=>{
   const camera=new PerspectiveCamera(60,1.6,.2,3000);
   const shot={focus:{x:5,y:4,z:8,side:-1},heading:1,progress:.5};

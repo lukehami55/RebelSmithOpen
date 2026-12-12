@@ -44,8 +44,29 @@ export function createHighlight(onSelect=()=>{}) {
 
 // Rebuild poses in a separate set of objects. Never rewind the real game or
 // fire another physics event (which would damage scenery and alter the score).
-export function createPlayback({frames,subject,heading,orbit,at}) {
+export function createPlayback({frames,subject,heading,orbit,at},arena) {
   const actors=new Map(),duration=frames.at(-1).time-frames[0].time;
+  // Choose once, while the cut is covered. A tree crown isn't solid, but
+  // can hide the whole rollover. Weight the frames around ignition most.
+  if (arena) {
+    function blocked(side) {
+      let cost=0;
+      for (let i=0;i<frames.length;i+=4) {
+        const frame=frames[i],car=frame.cars.find(c=>c.id===subject);
+        if (!car) continue;
+        const p=(frame.time-frames[0].time)/duration;
+        const {x,y,z,dx,dz,up,radius}=orbitPose(arena.view,car,p,heading,side);
+        const weight=Math.abs(frame.time-at)<.6?3:1;
+        if (radius<6) cost+=weight;
+        for (let r=radius;r>1;r-=1.25) {
+          if (arena.env.leaves(x+dx*r,y+1.2+up*r,z+dz*r)) {cost+=weight;break;}
+        }
+      }
+      return cost;
+    }
+    const cost=blocked(orbit);
+    if (cost && blocked(-orbit)<cost) orbit=-orbit;
+  }
   let index=0,position=0;
   function pose(a,b,k) {
     let actor=actors.get(a.id);
@@ -83,13 +104,17 @@ export function createPlayback({frames,subject,heading,orbit,at}) {
 
 // Swing from the front quarter towards the side, keeping the lens on the
 // original line of travel as the cruiser spins. Pull in ahead of obstructions.
-export function trackHighlight(camera,view,{focus,progress,heading,orbit=1}) {
+function orbitPose(view,focus,progress,heading,orbit) {
   const {x,z,lift=0}=focus,angle=heading+orbit*(.37+progress*.97);
   const y=focus.y+lift*.74;
   const dx=Math.sin(angle),dz=Math.cos(angle),up=.24+.26*progress;
   const d=Math.hypot(1,up),reach=(10.8-2.1*Math.sin(progress*Math.PI)+lift*.7)*d;
   const hit=view.raycast(x,y+1.2,z,dx/d,up/d,dz/d,reach,{ground:false});
   const radius=clamp((hit?.t ?? reach)-.45,3.3,reach)/d;
+  return {x,y,z,dx,dz,up,radius};
+}
+export function trackHighlight(camera,view,{focus,progress,heading,orbit=1}) {
+  const {x,y,z,dx,dz,up,radius}=orbitPose(view,focus,progress,heading,orbit);
   camera.position.set(x+dx*radius,y+1.2+up*radius,z+dz*radius);
   camera.lookAt(x,y+1,z);
   camera.fov=47+5*progress;

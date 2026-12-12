@@ -131,7 +131,7 @@ function transition(now,dt) {
     beginRun();pose=null;glide=1;
     become('playing');
   } else {
-    playback=createPlayback(highlight.clip);hud.replay();
+    playback=createPlayback(highlight.clip,arena);hud.replay();
     become('replay');sound.replay();
   }
   hud.reveal();
