@@ -179,7 +179,11 @@ function frame(now) {
   }
   if (state==='playing' || waiting>.35) {
     hud.show(game,route.length,!thrown && elapsed<8,waiting>.35);
-    if (game.result) {become('finished');hud.menu(game,route.length);}
+    if (game.result) {
+      become('finished');
+      hud.finish(game,route.length);
+      sound.finish(game.result);
+    }
   }
   arena.prepare(truck.x,truck.z);
   stage.update(truck,dt,false,{x:truck.vx,z:truck.vz});

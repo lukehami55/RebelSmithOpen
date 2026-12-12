@@ -78,5 +78,41 @@ export function createSound({enabled=true}={}) {
       case 'splash': at('splash',.8);break;
     }
   }
-  return {unlock,update,event,setPaused:audio.setPaused};
+  // The engine and sirens fade out on pause. Give the title its own short
+  // envelope on the same audio clock, cut on retry, route change or tab hide.
+  let cue;
+  function setPaused(value) {
+    cue?.disconnect();
+    cue=null;
+    audio.setPaused(value);
+  }
+  function finish(result) {
+    if (audio.muted || !audio.running) return;
+    const ctx=audio.bus.context,now=ctx.currentTime;
+    cue=ctx.createGain();
+    cue.connect(ctx.destination);
+    function note(delay,from,to,peak,duration) {
+      const tone=ctx.createOscillator(),env=ctx.createGain(),t=now+delay;
+      tone.type='triangle';
+      tone.frequency.setValueAtTime(from,t);
+      tone.frequency.exponentialRampToValueAtTime(to,t+duration*.45);
+      env.gain.setValueAtTime(0,t);
+      env.gain.linearRampToValueAtTime(peak,t+.018);
+      env.gain.exponentialRampToValueAtTime(.0001,t+duration);
+      tone.connect(env).connect(cue);
+      tone.start(t);tone.stop(t+duration);
+    }
+    if (result==='lost') {
+      note(.02,330,78,.07,.7);
+      note(.4,112,38,.23,1.65);
+      note(.4,164,73,.09,1.16);
+    } else {
+      note(.12,220,220,.085,.72);
+      note(.27,330,330,.08,.8);
+      note(.43,110,110,.15,1.6);
+      note(.43,554,554,.065,1.2);
+      note(.58,660,660,.05,1.26);
+    }
+  }
+  return {unlock,update,event,setPaused,finish};
 }

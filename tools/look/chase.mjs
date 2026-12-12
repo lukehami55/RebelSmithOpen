@@ -46,6 +46,7 @@ try {
   await shoot('bed');
   await page.keyboard.press('Escape');
   assert.equal(await state(),'paused');
+  assert.equal(await page.locator('.chase-end').isVisible(),false);
   await page.evaluate(()=>window.send({type:'shot',x:.5,y:.4,speed:11}));
   assert.equal(await page.evaluate(()=>window.chase.game.strips.length),0);
   await page.keyboard.press('Escape');
@@ -57,6 +58,14 @@ try {
   await page.waitForFunction(()=>window.chase.game.strips.length>0);
   await shoot('throw');
   await page.waitForFunction(()=>window.chase.game.result,null,{timeout:240000});
+  const ending=page.locator('.chase-end');
+  await ending.waitFor({state:'visible'});
+  await ending.evaluate(node=>Promise.all(node.getAnimations({subtree:true}).map(a=>a.finished)));
+  assert.equal(await ending.locator('h1').textContent(),flag('lose')?'Busted':'Escaped');
+  assert.equal(await ending.locator('img').evaluate(img=>img.complete && img.naturalWidth>0),true);
+  assert.equal(await ending.locator('.chase-actions :focus').textContent(),'Retry route');
+  assert.deepEqual(await ending.locator('.chase-totals b').allTextContents().then(v=>v.slice(1)),
+    await page.evaluate(()=>[String(window.chase.game.score),Math.ceil(window.chase.game.health)+'%']));
   await shoot('result');
   const result=await page.evaluate(()=>{const {score,result,health}=window.chase.game;return {score,result,health,posts:window.posts};});
   console.log(result);
@@ -70,6 +79,7 @@ try {
   }
   await page.getByRole('button',{name:'New route'}).click();
   assert.equal(await state(),'setup');
+  assert.equal(await ending.isVisible(),false);
   assert.deepEqual(errors,[]);
 } finally {
   console.log('Final state',await state().catch(()=>null),await page.locator('.arrival .status').textContent({timeout:1500}).catch(()=>null));
