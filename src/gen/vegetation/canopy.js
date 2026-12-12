@@ -82,17 +82,19 @@ export function segmentCanopy(layers,{farm=null,block=null,figures=null}={}) {
       if (!(k%5)) {if (field) seen++;else vigour.push(nirMean[k]);}
     }
   }
-  const empty={mask:new Uint8Array(size),score:new Float32Array(size),floor,count,vegMean,rough:new Float32Array(size),lawn:120,bright:120};
-  if (!count || (field?seen:vigour.length)<20) return empty;
+  if (!count || (field?seen:vigour.length)<20) return {mask:new Uint8Array(size),score:new Float32Array(size),floor,count,vegMean,rough:new Float32Array(size),lawn:120,bright:120};
   photo/=count;
   if (!field) vigour.sort((a,b)=>a-b);
   const bright=field?field.mean[3]:vigour[Math.floor(vigour.length*.7)],brightAt=field?field.at[3]:flat_(bright);
   // Roughness among vegetation only, so a kerb or wall beside a lawn does not count.
-  const n=blur(green,3),m=blur(lumaGreen,3),q=blur(squareGreen,3),rough=new Float32Array(size),mean=new Float32Array(size),soft=[];
+  // The horizontal pass reads the whole source into scratch before the
+  // vertical pass writes its result. Reuse only private, last-use layers.
+  const inPlace=(a,r)=>boxBlur(a,width,height,r,a);
+  const n=blur(green,3),m=inPlace(lumaGreen,3),q=inPlace(squareGreen,3),rough=new Float32Array(size),soft=[];
   for (let k=0;k<size;k++) if (n[k]>.04) {
-    mean[k]=m[k]/n[k];
-    rough[k]=Math.sqrt(Math.max(0,q[k]/n[k]-mean[k]*mean[k]))/(mean[k]+18);
-    if (!field && green[k] && rough[k]<.05 && !(k%3)) soft.push(mean[k]);
+    const mean=Math.fround(m[k]/n[k]);
+    rough[k]=Math.sqrt(Math.max(0,q[k]/n[k]-mean*mean))/(mean+18);
+    if (!field && green[k] && rough[k]<.05 && !(k%3)) soft.push(mean);
   }
   // What lawn looks like here: the smooth part of the vegetation.
   if (!field) soft.sort((a,b)=>a-b);
@@ -102,7 +104,7 @@ export function segmentCanopy(layers,{farm=null,block=null,figures=null}={}) {
   // Grain at leaf scale: one hard edge (a wall's shadow on a lawn) adds little, a crown is grain all through.
   const near=blur(luma,1),grain=new Float32Array(size);
   for (let k=0;k<size;k++) grain[k]=Math.abs(luma[k]-near[k])/(near[k]+18);
-  const speck=blur(grain,3),tone=blur(luma,2),wide=blur(luma,8),cast=blur(shade,7),shut=blur(shade,1),score=new Float32Array(size),lush=[];
+  const speck=inPlace(grain,3),tone=blur(luma,2),wide=blur(luma,8),cast=blur(shade,7),shut=inPlace(shade,1),score=new Float32Array(size),lush=[];
   if (!field) {
     for (let k=0;k<size;k+=5) if (vegMean[k]>floor) lush.push(vegMean[k]);
     lush.sort((a,b)=>a-b);
@@ -122,14 +124,15 @@ export function segmentCanopy(layers,{farm=null,block=null,figures=null}={}) {
     if (farm?.[k]) s*=.5;
     score[k]=s;
   }
-  const smooth=blur(score,2),mask=new Uint8Array(size);
+  const smooth=inPlace(score,2),mask=new Uint8Array(size);
   // Trim the blur's fringe: lit lawn beside a crown, and the shadow it throws.
   const fine=near,fineNir=blur(nir,1),fine2=new Float32Array(size);
   for (let k=0;k<size;k++) fine2[k]=luma[k]*luma[k];
-  blur(fine2,1).forEach((v,k)=>{fine2[k]=Math.sqrt(Math.max(0,v-fine[k]*fine[k]))/(fine[k]+18);});
-  const flat=blur(fine2,1),shadow=new Float32Array(size);
+  inPlace(fine2,1);
+  for (let k=0;k<size;k++) fine2[k]=Math.sqrt(Math.max(0,fine2[k]-fine[k]*fine[k]))/(fine[k]+18);
+  const flat=inPlace(fine2,1),shadow=new Float32Array(size);
   for (let k=0;k<size;k++) shadow[k]=valid[k] && nir[k]<brightAt[k]*.34?1:0;
-  const rim=blur(shadow,2);
+  const rim=inPlace(shadow,2);
   for (let k=0;k<size;k++) {
     const fringe=fine[k]>lawnAt[k]*.9 && flat[k]<.034 || fineNir[k]<brightAt[k]*.34 || rim[k]>.1 && (fine[k]>lawnAt[k]*.8 || fineNir[k]<brightAt[k]*.5);
     mask[k]=smooth[k]>.5 && green[k] && !fringe?1:0;

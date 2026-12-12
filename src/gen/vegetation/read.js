@@ -79,11 +79,19 @@ function* readCanopy(tile,site) {
   if (!tile.imagery) return null;
   const [w,n,e,s]=tile.bounds,layers=sampleImagery(tile.imagery,[w-HALO,n-HALO,e+HALO,s+HALO]);
   const {grid}=layers,farm=new Uint8Array(grid.size),block=new Uint8Array(grid.size);
-  for (let j=0,k=0;j<grid.height;j++) for (let i=0;i<grid.width;i++,k++) {
-    const x=grid.x(i),z=grid.z(j),kind=site.kindAt(x,z);
-    farm[k]=site.cropAt(x,z)?1:0;
-    // Crowns hang over roofs and kerbs; the deep interior of roofs and water cannot be canopy.
-    block[k]=kind===WATER || (kind===ROOF && deepRoof(site,x,z))?2:0;
+  // The normal site is a slightly wider crop of this same half-metre grid.
+  // Read its rows directly only when every centre coincides and is covered.
+  const g=site.grid,dx=g && (grid.w-g.w)/grid.step,dz=g && (grid.n-g.n)/grid.step;
+  const aligned=site.kind && site.crop && g?.step===grid.step && Number.isInteger(dx) && Number.isInteger(dz)
+    && dx>=0 && dz>=0 && dx+grid.width<=g.width && dz+grid.height<=g.height;
+  for (let j=0,k=0;j<grid.height;j++) {
+    const z=grid.z(j),row=aligned?(j+dz)*g.width+dx:0;
+    for (let i=0;i<grid.width;i++,k++) {
+      const kind=aligned?site.kind[row+i]:site.kindAt(grid.x(i),z);
+      farm[k]=(aligned?site.crop[row+i]===1:site.cropAt(grid.x(i),z))?1:0;
+      // Crowns hang over roofs and kerbs; only the deep interior of roofs is excluded.
+      if (kind===WATER || (kind===ROOF && deepRoof(site,grid.x(i),z))) block[k]=2;
+    }
   }
   yield;
   const seg=segmentCanopy(layers,{farm,block,figures:groundToneOf(tile.imagery)});

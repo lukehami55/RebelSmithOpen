@@ -14,7 +14,7 @@ const HARD=new Set(['road','curb','sidewalk','driveway','parking','path','water'
 
 const rings=p=>[p.outer,...(p.holes ?? [])].filter(r=>r?.length>2);
 
-export function buildSite(tile) {
+export function buildSite(tile,{masksOnly=false}={}) {
   const [w,n,e,s]=tile.bounds,grid=makeGrid([w-REACH,n-REACH,e+REACH,s+REACH],.5),v=tile.vectors;
   const kind=new Uint8Array(grid.size),box=[w-REACH,n-REACH,e+REACH,s+REACH];
   const touches=b=>!b || (b[0]<box[2]+20 && b[2]>box[0]-20 && b[1]<box[3]+20 && b[3]>box[1]-20);
@@ -59,6 +59,9 @@ export function buildSite(tile) {
   polygons((v.nearBuildings ?? []).flatMap(b=>[b,...(b.grounds ?? [])]),ROOF);
   // Walls as they will be built, where that differs from the map's outline.
   polygons((tile.buildingPlan?.buildings ?? []).filter(b=>b.reg?.ring?.length>2).map(b=>({outer:b.reg.ring})),ROOF);
+  // The scout receives only these masks. Sight lines and distances are for
+  // placing vegetation later, after the finished ground is available.
+  if (masksOnly) return {grid,kind,crop};
   const MINOR=/^(service|unknown|track)$/;
   // Sight lines: no trunk on the verge of the last metres before a junction or a roundabout, where drivers must see across.
   const sight=new Uint8Array(grid.size);

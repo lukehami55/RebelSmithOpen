@@ -44,10 +44,17 @@ export function serveCanopy(port,source) {
     try {
       const {bounds,origin,keys,box,step,kind,crop}=data,imagery=source().imagery;
       const blocks=await Promise.all(keys.map(k=>{const [bx,bz]=k.split(',').map(Number);return imagery.block(bx,bz,origin,controller.signal);}));
-      const grid=makeGrid(box,step),site={kindAt:(x,z)=>{const k=grid.index(x,z);return k<0?0:kind[k];},cropAt:(x,z)=>{const k=grid.index(x,z);return k>=0 && crop[k]===1;}};
+      const grid=makeGrid(box,step),site={grid,kind,crop,kindAt:(x,z)=>{const k=grid.index(x,z);return k<0?0:kind[k];},cropAt:(x,z)=>{const k=grid.index(x,z);return k>=0 && crop[k]===1;}};
       const canopy=canopyFrom(imagerySampler(blocks),bounds,site);
-      // Copied, not handed over: some arrays may be views of the reader's scratch buffers.
-      port.postMessage({id:data.id,canopy:flat(canopy)});
+      // Only transfer arrays allocated for this answer. The shared survey
+      // blocks, blur scratch, and the site's masks stay with their owners.
+      const transfer=[];
+      if (canopy) {
+        const {layers,seg,depth}=canopy;
+        for (const a of [layers.luma,layers.veg,layers.nir,layers.warm,layers.rgb,layers.valid,
+          seg.mask,seg.score,seg.vegMean,seg.rough,depth]) transfer.push(a.buffer);
+      }
+      port.postMessage({id:data.id,canopy:flat(canopy)},transfer);
     } catch (error) {if (!controller.signal.aborted) port.postMessage({id:data.id,error:String(error.message ?? error)});}
     finally {jobs.delete(data.id);}
   };

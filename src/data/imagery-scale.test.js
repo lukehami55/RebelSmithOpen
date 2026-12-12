@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import {doubleBand} from './imagery.js';
 
 test('infrared enlargement matches bilinear sampling with clamped edges and one rounding step',()=>{
-  for (const n of [1,2,13]) {
-    const data=Uint8ClampedArray.from({length:n*n*4},(_,i)=>i*37%256);
+  for (const [n,offset] of [[1,0],[2,0],[13,0],[31,1],[32,4]]) {
+    const data=new Uint8ClampedArray(new ArrayBuffer(n*n*4+offset),offset);
+    let seed=17;
+    for (let i=0;i<data.length;i++) {
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      data[i]=offset?seed>>>24:i*37%256;
+    }
     const sample=(x,y,c)=>data[(Math.max(0,Math.min(n-1,y))*n+Math.max(0,Math.min(n-1,x)))*4+c];
     const expected=new Uint8ClampedArray(data.length*4);
     for (let z=0;z<2*n;z++) for (let x=0;x<2*n;x++) {

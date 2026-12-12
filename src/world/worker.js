@@ -74,7 +74,11 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     tile.stage=stages;
     // With a line to the scout, the crown reading is done there while the ground is made (remote-canopy.js). Its site is built
     // without the ground's surfaces and space, which the reading does not use.
-    if (canopyLine()) tile.canopyAsk=()=>{const early=buildSite({...tile,surfaceAt:undefined,clearance:undefined});tile.earlySite=early;tile.canopyJob=askCanopy(tile,early,controller.signal);};
+    if (canopyLine()) tile.canopyAsk=()=>{
+      const early=buildSite(tile,{masksOnly:true});
+      if (options.canopyCheck) tile.earlySite=early;
+      tile.canopyJob=askCanopy(tile,early,controller.signal);
+    };
     if (canopyLine() && options.canopyCheck) tile.canopyCheck=(remote,local,late)=>{timing['canopy check']=canopyDiff(remote,local,tile.earlySite,late);};
     for (const kit of kits) if (kit.evidence) {
       try {await kit.evidence(tile,controller.signal,started.get(kit));} catch (error) {

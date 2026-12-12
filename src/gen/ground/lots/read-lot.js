@@ -115,32 +115,52 @@ export function project(pixels,theta,alpha,tol=10*DEG) {
   return out;
 }
 
-/** Comb strength at pitch p (along the row): slabs of v summed without phase, so modules laid apart still add. */
-export function comb(list,p,slab=SLAB) {
-  const sums=new Map();
+// Every trial pitch uses the same pixels and slab membership. Keep the first
+// appearance order of slabs and the original addition order inside each one.
+function prepareComb(list,slab) {
+  const groups=new Map();
   let total=0;
   for (const q of list) {
     if (q.lean===2) continue;
-    const k=Math.floor(q.v/slab)*4+(q.lean+1),t=TAU*q.up/p;
-    let e=sums.get(k);
-    if (!e) sums.set(k,e=[0,0,0]);
-    e[0]+=q.w*Math.cos(t);e[1]+=q.w*Math.sin(t);e[2]+=q.w*q.w;
+    const k=Math.floor(q.v/slab)*4+(q.lean+1);
+    let e=groups.get(k);
+    if (!e) groups.set(k,e={samples:[],norm:0});
+    e.samples.push(TAU*q.up,q.w);
+    e.norm+=q.w*q.w;
     total+=q.w;
   }
-  let power=0,norm=0;
-  for (const e of sums.values()) {power+=e[0]*e[0]+e[1]*e[1];norm+=e[2];}
-  return {power:norm?power/norm:0,total};
+  const slabs=[...groups.values()];
+  let norm=0;
+  for (const e of slabs) norm+=e.norm;
+  return {total,power(p) {
+    if (!norm) return 0;
+    let power=0;
+    for (const {samples} of slabs) {
+      let re=0,im=0;
+      for (let i=0;i<samples.length;i+=2) {
+        const t=samples[i]/p,w=samples[i+1];
+        re+=w*Math.cos(t);im+=w*Math.sin(t);
+      }
+      power+=re*re+im*im;
+    }
+    return power/norm;
+  }};
+}
+
+export function comb(list,p,slab=SLAB) {
+  const {power,total}=prepareComb(list,slab);
+  return {power:power(p),total};
 }
 
 /** The best pitch in [lo,hi] (along the row), refined: {pitch, strength (peak over the median of the range)}. */
 export function bestPitch(list,lo,hi) {
-  const coarse=[];
-  for (let p=lo;p<=hi+1e-9;p+=.03) coarse.push([p,comb(list,p).power]);
+  const coarse=[],{power}=prepareComb(list,SLAB);
+  for (let p=lo;p<=hi+1e-9;p+=.03) coarse.push([p,power(p)]);
   if (!coarse.length) return null;
   const sorted=coarse.map(q=>q[1]).sort((a,b)=>a-b),median=sorted[sorted.length>>1] || 1e-9;
   let [p,best]=coarse.reduce((m,q)=>q[1]>m[1]?q:m);
   for (const step of [.01,.0033]) {
-    for (const t of [p-step*2,p-step,p+step,p+step*2]) {const v=comb(list,t).power;if (v>best) {best=v;p=t;}}
+    for (const t of [p-step*2,p-step,p+step,p+step*2]) {const v=power(t);if (v>best) {best=v;p=t;}}
   }
   return {pitch:p,strength:best/Math.max(median,1e-9),power:best};
 }

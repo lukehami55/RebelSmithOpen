@@ -130,15 +130,31 @@ export function blockQueries(bbox,size) {
 // varies by browser and GPU. Even a one-level change can move vegetation
 // over a threshold and change the set of samples used to fit an entire lot.
 // Interpolate at pixel centres with one rounding step, as in the CPU reader.
+// Two byte channels in separate 16-bit lanes. The largest weighted sum is
+// 16*255, so the lanes never carry. Round to nearest even as Uint8ClampedArray
+// does: at an exact half, add the eighth unit only for an odd quotient.
+const PAIR=0x00ff00ff;
+function rounded(v) {return ((v+0x00070007+((v>>>4)&0x00010001))>>>4)&PAIR;}
+function blend(a,b) {return rounded(a)|(rounded(b)<<8);}
 export function doubleBand(data,n) {
   const side=n*2,out=new Uint8ClampedArray(side*side*4);
+  const bytes=data.BYTES_PER_ELEMENT===1 && !(data.byteOffset%4)?data:new Uint8ClampedArray(data);
+  const src=new Uint32Array(bytes.buffer,bytes.byteOffset,n*n),dst=new Uint32Array(out.buffer);
   for (let z=0;z<side;z++) {
     const j=z>>1,k=(z&1)?Math.min(j+1,n-1):Math.max(j-1,0);
-    for (let x=0;x<side;x++) {
-      const i=x>>1,h=(x&1)?Math.min(i+1,n-1):Math.max(i-1,0);
-      const a=(j*n+i)*4,b=(j*n+h)*4,c=(k*n+i)*4,d=(k*n+h)*4,o=(z*side+x)*4;
-      for (let v=0;v<4;v++) out[o+v]=(9*data[a+v]+3*(data[b+v]+data[c+v])+data[d+v])/16;
+    let a=j*n,b=k*n,o=z*side;
+    // Reuse the vertical 3:1 interpolation for both neighbours. Loading and
+    // storing in the same native word order works on either byte order.
+    let x=src[a],y=src[b],u=3*(x&PAIR)+(y&PAIR),v=3*((x>>>8)&PAIR)+((y>>>8)&PAIR);
+    dst[o++]=blend(4*u,4*v);
+    for (let i=1;i<n;i++) {
+      x=src[++a];y=src[++b];
+      const p=3*(x&PAIR)+(y&PAIR),q=3*((x>>>8)&PAIR)+((y>>>8)&PAIR);
+      dst[o++]=blend(3*u+p,3*v+q);
+      dst[o++]=blend(u+3*p,v+3*q);
+      u=p;v=q;
     }
+    dst[o]=blend(4*u,4*v);
   }
   return out;
 }
