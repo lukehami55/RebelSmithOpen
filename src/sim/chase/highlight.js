@@ -2,12 +2,12 @@
 // selected incident owns its lead-in and tail even after the history rolls on.
 import {clamp,lerp,wrap} from '../../game/core/math.js';
 
-const BEFORE=1.55,LONG=2.45,AFTER=1.75;
+const BEFORE=1.55,LONG=3.45,AFTER=1.75;
 const fields=['x','y','z','s','speed','vx','vz','yaw','pitch','roll','lift','steer','age','width','wreckTime','spin'];
 function snapshot(car) {
   const {kind,variant,bodyType,wreck,crashed,exploded,parts,damaged,yielding,deployed,side}=car;
   const copy={id:car,kind,variant,bodyType,paint:car.paint,wreck,crashed,exploded,parts,damaged,yielding,deployed,side,
-    tumbling:car.tumbling,landed:car.landed,vault:car.vault};
+    tumbling:car.tumbling,struck:car.struck,landed:car.landed,vault:car.vault};
   for (const field of fields) copy[field]=car[field];
   return copy;
 }
@@ -17,9 +17,10 @@ export function createHighlight(onSelect=()=>{}) {
   const recent=[];
   function mark(type,{car,speed=0}) {
     if (car?.kind!=='police') return;
-    const rank={ram:1,spike:2,crash:3,collision:4,explosion:car.vault?8:car.tumbling?6:4,roll:car.vault?7:5}[type];
+    const rank={ram:1,spike:2,crash:3,collision:4,explosion:car.vault?8:car.tumbling?6:4,
+      roll:car.vault?7:5,landing:car.vault?7.5:5.5}[type];
     if (!rank || recent.length<2) return;
-    const extended=type==='explosion' && (car.halfTurns>=4 || car.chain);
+    const extended=type==='landing' || type==='explosion' && (car.tumbling || car.chain);
     const value=rank*100+Math.min(60,speed)+(extended?75:0)+(car.chain?90:0);
     if (chosen && chosen.value>=value) return;
     const approach=recent.findLast(frame=>frame.cars.some(c=>c.id===car && !c.wreck));
@@ -88,11 +89,13 @@ export function createPlayback({frames,subject,heading,orbit,at},arena) {
       const truck=pose(a.truck,b?.truck,k);
       const cars=a.cars.map(c=>{
         const previous=actors.get(c.id);
+        const strike=previous && !previous.struck && c.struck;
         const ignite=previous && !previous.exploded && c.exploded;
         const landing=previous && !previous.landed && c.landed;
         const car=pose(c,b?.cars.find(other=>other.id===c.id),k);
-        if (ignite) explode({car});
+        if (strike) land?.({car,strike:true});
         if (landing) land?.({car});
+        if (ignite) explode({car});
         return car;
       });
       const strips=a.strips.map(s=>pose(s,b?.strips.find(other=>other.id===s.id),k));

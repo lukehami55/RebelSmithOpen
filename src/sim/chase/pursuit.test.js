@@ -53,9 +53,9 @@ test('a tracked throw flies, unfolds on the road, disables one officer and sends
   assert.ok(car.wreck && car.crashed && game.focus!==car);
   assert.equal(game.strips.length,0);
   const action=events.filter(e=>e.type!=='horn');
-  assert.deepEqual(action.map(e=>e.type),['throw','deploy','spike','roll','crash']);
-  assert.equal(action.at(-1).hit,wall);
-  assert.ok(action.at(-1).speed>12);
+  assert.deepEqual(action.map(e=>e.type),['throw','deploy','spike','roll','crash','strike']);
+  assert.equal(action[4].hit,wall);
+  assert.ok(action[4].speed>12);
   game.update(2);
   assert.equal(events.filter(e=>e.type==='landing').length,1);
   assert.ok(car.settled && car.lift===0 && Math.abs(car.roll)>=2*Math.PI);

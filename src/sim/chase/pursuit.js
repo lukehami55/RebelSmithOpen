@@ -303,7 +303,7 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,parked=()=>n
     if (car.tumbling) tumble(car,dt,car.y-roadY,emit);
     else car.roll=car.spin*.042;
     car.spin=damp(car.spin,0,.95,dt);
-    const drag=car.tumbling && !car.landed?.8:car.landed?9:6;
+    const drag=car.landed?9:car.struck?4:car.tumbling?.8:6;
     const v=Math.hypot(car.vx,car.vz),k=Math.max(0,1-drag*dt/v);
     const dx=car.vx/v,dz=car.vz/v;
     car.speed=v*k;car.vx*=k;car.vz*=k;
@@ -311,7 +311,19 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,parked=()=>n
     const hit=obstacle(car.x,y,car.z,1.65);
     if (!hit) return;
     trip(car,emit,v);
-    car.crashed=true;car.speed=car.vx=car.vz=0;
+    // Keep sliding along a barrier instead of rotating in place against it.
+    if (car.tumbling && hit.depth>0 && hit.nx!=null && hit.nz!=null) {
+      const {nx,nz,depth}=hit,normal=car.vx*nx+car.vz*nz;
+      car.x+=nx*(depth+.03);car.z+=nz*(depth+.03);
+      if (normal>=0) return;
+      car.vx=(car.vx-1.25*normal*nx)*.68;
+      car.vz=(car.vz-1.25*normal*nz)*.68;
+      car.speed=Math.hypot(car.vx,car.vz);
+      if (-normal<2 || car.wreckTime<(car.nextCrash ?? 0)) return;
+      car.nextCrash=car.wreckTime+.22;
+    } else {
+      car.crashed=true;car.speed=car.vx=car.vz=0;
+    }
     emit('crash',{car,hit,x:car.x,y,z:car.z,dx,dz,speed:v});
   }
 
@@ -480,7 +492,10 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,parked=()=>n
     }
     for (let i=cars.length-1;i>=0;i--) {
       const c=cars[i];
-      if (c.s<truck.s-145 || c.s>=route.length) cars.splice(i,1);
+      // A wreck's route distance freezes when it starts skidding. Give
+      // extended pileups time to finish the roll and its ground effects.
+      const rolling=c.tumbling && c.wreckTime<7 && (!c.landed || c.wreckTime-c.landedAt<.8);
+      if (!rolling && (c.s<truck.s-145 || c.s>=route.length)) cars.splice(i,1);
       else if (c.wreck) coast(c,dt);
       else if (c.kind==='civilian') civilian(c,dt);
     }

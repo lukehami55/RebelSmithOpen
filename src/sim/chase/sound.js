@@ -78,7 +78,8 @@ export function createSound({enabled=true}={}) {
       case 'buffet': at('thump',Math.min(.82,speed*.12),.75);break;
       case 'collision': at('crash',1.35,.72);at('glass',1.1,1.18);at('thump',1.2,.68);break;
       case 'roll': at('body',.85,.84);at('thump',.65);break;
-      case 'landing': at('crash',1.35,.76);at('thump',1.45,.74);break;
+      case 'strike': at('crash',1.35,.76);at('thump',1.45,.74);break;
+      case 'landing': at('body',1.12,.72);at('thump',1.05,.85);break;
       case 'horn': at('honk',.72,.94+speed*.008);break;
       case 'crash':
         if (car) {at('crash',1.4,.82);at('glass',.85);break;}

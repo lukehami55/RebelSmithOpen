@@ -164,7 +164,7 @@ function aftermath(dt) {
   impacts.update(dt,game);
   highlight.record(dt,game);
   stage.draw(dt);
-  if (shot.tail>.28 || shot.age>2.3) finish();
+  if (shot.tail>.68 || shot.age>3.7) finish();
 }
 
 async function open(chosen,path) {

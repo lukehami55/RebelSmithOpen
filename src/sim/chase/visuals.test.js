@@ -5,21 +5,24 @@ import {SPECS} from '../../game/vehicles/specs.js';
 import {createVisuals} from './visuals.js';
 import {ignition} from './impacts.js';
 
-test('a moving police wreck can burst without a collision, once only, or be ignited earlier by a hard impact',()=>{
+test('a skid alone never burns and a hard collision can ignite only after impact',()=>{
   const car=()=>({kind:'police',speed:18,wreck:true,wreckTime:.1,spin:1});
   const skid=car();
   assert.equal(ignition(skid,0,()=>.5),false);
   skid.wreckTime=.75;
-  assert.equal(ignition(skid,0,()=>assert.fail('must not roll the chance every frame')),true);
-  assert.ok(skid.exploded && skid.parts);
-  assert.equal(ignition(skid,19,()=>0),false);
+  assert.equal(ignition(skid,0,assert.fail),false);
   const hit=car();
   assert.equal(ignition(hit,0,()=>.95),false);
-  assert.equal(ignition(hit,14,()=>.8),true);
+  assert.equal(ignition(hit,14,()=>0),false);
+  hit.wreckTime+=.25;
+  assert.equal(ignition(hit,0,()=>0),true);
+  assert.ok(hit.exploded && hit.parts);
   assert.equal(ignition(hit,0,()=>0),false);
   const traffic={...car(),kind:'civilian',wreckTime:1};
   assert.equal(ignition(traffic,0,()=>0),false);
-  assert.equal(ignition(traffic,8,()=>0),false);
+  assert.equal(ignition(traffic,24,()=>0),false);
+  traffic.wreckTime++;
+  assert.equal(ignition(traffic,0,()=>0),false);
 });
 
 test('police body styles, missing panels, truck damage and the independent replay camera reset cleanly',()=>{

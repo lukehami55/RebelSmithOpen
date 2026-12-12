@@ -6,18 +6,28 @@ import {createWrecks} from '../sandbox/wrecks.js';
 import {SPECS} from '../../game/vehicles/specs.js';
 import {PARTS} from '../../game/vehicles/wear.js';
 import {contact} from './contact.js';
+import {support} from './tumble.js';
 
-// Pick once per wreck, not per rendered frame. A hard crash can bring
-// forward the burst or turn an otherwise unremarkable spin into one.
+// Remember how hard the wreck hit, but wait for the last bounce before
+// deciding whether it burns. Repeated contacts get no extra lottery draws.
 export function ignition(car,impactSpeed=0,random=Math.random) {
-  if (car.exploded || !car.wreck) return false;
-  if (car.tumbling && car.wreckTime<car.fireAt && !car.landed) return false;
-  if (car.fireAt===undefined) {
-    const chance=car.speed>13?.56:.32;
-    car.fireAt=car.kind==='police' && random()<chance ? .42+.28*random() : Infinity;
+  if (car.exploded || !car.wreck || car.kind!=='police') return false;
+  if (impactSpeed>=12) {
+    car.impactAt ??= car.wreckTime;
+    car.impactSpeed=Math.max(car.impactSpeed ?? 0,impactSpeed);
   }
-  const chance=car.kind==='police'?(impactSpeed>11?.83:.52):impactSpeed>12?.32:0;
-  if (car.wreckTime<car.fireAt && !car.landed && !(impactSpeed>0 && random()<chance)) return false;
+  if (car.tumbling) {
+    if (!car.landed || car.wreckTime-car.landedAt<.18 || car.lift>.08 || car.vy>0) return false;
+  } else {
+    if (car.impactAt===undefined || car.wreckTime-car.impactAt<.22) return false;
+    if (Number.isFinite(car.tripAt) && !car.crashed && car.speed>=12) return false;
+  }
+  const hard=car.impactSpeed>18;
+  const chance=car.tumbling
+    ? .28+Math.min(.16,car.strikeSpeed*.025)+(car.halfTurns>=4?.09:0)+(hard?.06:0)
+    : hard?.26:.12;
+  car.burns ??= random()<chance;
+  if (!car.burns) return false;
   car.exploded=true;
   car.parts=PARTS.bonnet | PARTS.screen | (car.spin<0?PARTS.leftFront:PARTS.rightFront);
   if (car.tumbling) car.parts|=PARTS.boot | (car.spin<0?PARTS.rightRear:PARTS.leftRear);
@@ -102,11 +112,12 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
     visuals.impact(car.tumbling?.38:.22);
     onExplosion?.(e);
   }
-  function landing({car}) {
-    const {x,y,z,yaw}=car,dx=-Math.sin(yaw),dz=-Math.cos(yaw);
-    effects.crash(x,y+.2,z,dx,dz,1.25,'vehicle');
-    effects.sparks(x,y+.12,z,dx,dz,1.6,24);
-    effects.dust(x,y+.12,z,1.9,'concrete',16,dx,dz);
+  function landing({car,strike=false}) {
+    const {x,y,z,vx,vz}=car,v=Math.max(1,Math.hypot(vx,vz)),dx=-vx/v,dz=-vz/v;
+    if (strike) effects.glass(x,y+.65,z,dx,.5,dz,1.25,18);
+    effects.crash(x,y+.2,z,dx,dz,strike?1.45:.85,'vehicle');
+    effects.sparks(x,y+.12,z,dx,dz,strike?1.8:1.1,strike?28:15);
+    effects.dust(x,y+.12,z,strike?2.1:1.4,'concrete',16,dx,dz);
   }
   function emit(type,e) {
     sound.event(type,e);
@@ -130,8 +141,8 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
     } else if (type==='buffet') {
       effects.tyreSmoke(x,y,z,e.car.vx,e.car.vz,.85,'road');
       effects.sparks(x,y+.15,z,0,0,.7,9);
-    } else if (type==='landing') {
-      landing(e);
+    } else if (type==='strike' || type==='landing') {
+      landing({car:e.car,strike:type==='strike'});
     } else if (type==='roll') {
       effects.sparks(x,y+.1,z,0,0,1.25,17);
       effects.tyreSmoke(x,y,z,e.car.vx,e.car.vz,1.3,'road');
@@ -167,12 +178,14 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
       effects.smoke({x:x-2.86*s+.82*c,y:y+1.1,z:z-2.86*c-.82*s,vx:vx*.46,vy:1.2,vz:vz*.46,
         size:.15,sizeEnd:1.2,r:.12,g:.13,b:.14,alpha:.36,life:.9,drag:1.4,lift:.4,spin:.6});
     }
-    for (const car of game.cars) if (car.wreck && car.speed>2 && !(car.lift>.09)) {
+    for (const car of game.cars) if (car.wreck && car.speed>2) {
       const {x,y,z,yaw,vx,vz}=car,dx=Math.sin(yaw),dz=Math.cos(yaw);
-      if (car.landed && Math.cos(car.roll)<0) {
-        effects.sparks(x,y+.12,z,-vx/car.speed,-vz/car.speed,1,5);
+      if (car.tumbling && (!car.landed || Math.cos(car.roll)<0)) {
+        if (car.struck && car.lift<=support(car)+.035 && Math.random()<dt*36)
+          effects.sparks(x,y+.12,z,-vx/car.speed,-vz/car.speed,1,6);
         continue;
       }
+      if (car.lift>.09) continue;
       const {track,axles}=SPECS[car.bodyType] ?? SPECS.police;
       const side=(car.spin<0?1:-1)*track*.5,tx=x+dx*axles[0]+dz*side,tz=z+dz*axles[0]-dx*side;
       if (Math.random()<dt*18) effects.sparks(tx,y+.08,tz,-vx/car.speed,-vz/car.speed,.92,4);

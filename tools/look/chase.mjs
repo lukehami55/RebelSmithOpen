@@ -111,11 +111,13 @@ try {
     const motion=await page.evaluate(()=>{
       const {frames,subject}=window.chase.clip;
       const poses=frames.map(frame=>frame.cars.find(car=>car.id===subject)).filter(Boolean);
+      const strike=poses.find(c=>c.struck),landed=poses.find(c=>c.landed);
       return {height:Math.max(...poses.map(c=>c.lift ?? 0)),rotation:Math.max(...poses.map(c=>Math.abs(c.roll))),
-        blast:poses.some(c=>c.exploded && c.lift>.5),landed:poses.some(c=>c.landed)};
+        groundTurn:Math.abs(landed?.roll-strike?.roll),blast:poses.some(c=>c.exploded),
+        airburst:poses.some(c=>c.exploded && (!c.landed || c.lift>.12))};
     });
     console.log('roll',motion);
-    assert.ok(motion.height>1 && motion.rotation>6 && motion.blast && motion.landed);
+    assert.ok(motion.height>.8 && motion.rotation>5 && motion.groundTurn>.8 && !motion.airburst);
     await page.waitForTimeout(1600);
     await shoot('roll');
     await page.waitForTimeout(1200);

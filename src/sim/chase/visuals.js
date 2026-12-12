@@ -68,6 +68,8 @@ export function createVisuals({stage,arena}) {
         entry.wear[3]=packWear(.9,car.parts);
         entry.lost=car.spin<0?1:2;
       }
+    } else if (car.struck && entry.wear) {
+      entry.wear[0]=.72;entry.wear[1]=.6;
     } else if (car.damaged && entry.wear) entry.wear[0]=.36;
     if (detail) {
       detail.position.copy(origin);detail.quaternion.copy(q);
@@ -112,7 +114,7 @@ export function createVisuals({stage,arena}) {
     // promptly if a second driver is already making a run at the truck.
     const gap=focus?Math.hypot(focus.x-truck.x,focus.z-truck.z):Infinity;
     const closing=Math.max(4,(focus?.speed ?? 0)-truck.speed);
-    const dwell=throwing?0:(tracked?.halfTurns>=4 && tracked.tumbling?2.6:tracked?.tumbling?2.15:1.55)*smoothstep(0,2.6,(gap-8)/closing);
+    const dwell=throwing?0:(tracked?.halfTurns>=4 && tracked.tumbling?3.2:tracked?.tumbling?2.65:1.55)*smoothstep(0,2.6,(gap-8)/closing);
     if (tracked?.wreck && cars.has(tracked) && hold<dwell) {
       hold+=dt;
     } else {tracked=focus;hold=0;}
