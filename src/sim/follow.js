@@ -45,6 +45,18 @@ export function createFollow(camera,view,leaves) {
   function settle() {camera.position.copy(pos);camera.up.set(0,1,0);camera.lookAt(want);camera.updateMatrixWorld();}
   return {
     get blending() {return blend<1;},
+    /** Bring the model down behind the tee, staying on this side of any wall. */
+    arrival(s,at,radius) {
+      aimPose(s,at,radius);
+      const end=want2.set(s.x-Math.sin(at)*18,s.y-radius+10,s.z-Math.cos(at)*18);
+      end.lerpVectors(eye,end,clearFraction(view,eye,end,.4));
+      return {x:s.x,y:s.y-radius,z:s.z,yaw:at,back:Math.hypot(end.x-s.x,end.z-s.z),up:end.y-s.y+radius};
+    },
+    from(p) {
+      pos.set(p.x,p.y,p.z);
+      want.set(p.x+Math.sin(p.yaw)*32,p.y+Math.tan(p.pitch)*32,p.z+Math.cos(p.yaw)*32);
+      settle();
+    },
     /** Take a stance at once or glide to it. */
     aim(s,at,radius,glide=true) {
       from.copy(pos);fromLook.copy(want);

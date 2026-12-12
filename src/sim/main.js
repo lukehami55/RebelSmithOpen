@@ -13,6 +13,9 @@ import {createLink} from './link.js';
 import {createSetup} from './setup.js';
 import {createHud} from './hud.js';
 import {clicking,createCharge} from './charge.js';
+import {createArrival} from '../ui/arrival.js';
+import {reduced} from '../ui/dom.js';
+import {createMapSource} from '../game/nav/map-source.js';
 
 const params=new URLSearchParams(location.search),ball=projectileFrom(params.get('projectile')),settings=loadSettings(params),tier=TIERS[settings.quality];
 const canvas=document.getElementById('scene');
@@ -25,8 +28,9 @@ const SAMPLES={
   soccer:{type:'shot',x:.5,y:.3,speed:24,motion:[-.2,6.5,23.1],depth:3.35,height:.95,contactX:0},
 };
 
-// setup: choosing pins; loading: the place is being built; ready: waiting for a shot; moving: a ball is; rest: it stopped; won: target hit
+// setup: choosing pins; loading: building the place; arriving: glide to the tee; ready: waiting for a shot; moving: a ball is; rest: it stopped; won: target hit
 let state='setup',paused=false,stage=null,arena=null,play=null,ballView=null,targetView=null,follow=null,pins=null,building=null;
+let source=null,arrivalStart=null,arrivalAt=0;
 let shots=0,yaw=0,aside=0,start=null,next=null,flown=null,hit=false,since=0,last=0,solidBy=0,reach=0;
 const target={x:0,y:0,z:0,...TARGET},tee={x:0,z:0};
 
@@ -34,6 +38,8 @@ const link=createLink(receive),CLICK=clicking(params);
 const hud=createHud({ball,onAim:aimBy,onMenu:pause,onResume:resume,onRestart:newRound,onSetup:toSetup,
   charge:CLICK?createCharge({sample:SAMPLES[ball.id],word:ball.ground?'shoot':'throw',onShot:receive}):null,onQuiet() {if (state==='ready') ready();}});
 const setup=createSetup({ball,onPlay:open});
+const arriving=createArrival({onCancel:toSetup});
+document.body.append(arriving.root);
 
 /** Shots are wanted whenever a round is being played, on screen and not paused. */
 function tell() {
@@ -47,6 +53,7 @@ async function build() {
   const [{createStage},{createArena},{createBallView},{createTargetView},{createFollow}]=await Promise.all([import('./stage.js'),import('./arena.js'),import('./ball-view.js'),import('./target-view.js'),import('./follow.js')]);
   const made=await createStage({canvas,settings,tier,base:import.meta.env.BASE_URL,radius:Number(params.get('radius')) || 0});
   arena=createArena(made.world);
+  source=createMapSource(made.world);
   play=createBall(ball,createContact(ball,arena));
   ballView=createBallView(made.scene,ball);
   ballView.show(false);
@@ -60,7 +67,9 @@ async function open(chosen) {
   pins=chosen;
   become('loading');
   setup.show(false);
-  hud.loading(pins.start.name ?? `${pins.start.lat.toFixed(5)}, ${pins.start.lon.toFixed(5)}`);
+  arrivalStart=null;
+  const {lat,lon,name}=pins.start,place={lat,lon,name:name ?? `${lat.toFixed(5)}, ${lon.toFixed(5)}`};
+  arriving.begin(place,{fov:stage?.camera.fov ?? settings.fov});
   try {await (building ??= build());} catch (error) {
     building=null;
     console.error(error);
@@ -71,7 +80,8 @@ async function open(chosen) {
   if (state!=='loading' || pins!==chosen) return;
   ballView.show(false);targetView.hide();
   solidBy=0;
-  stage.open({...pins.start,name:pins.start.name ?? 'Start'});
+  stage.open(place);
+  source.open(stage.origin);
   [target.x,target.z]=toWorld(pins.target.lat,pins.target.lon,stage.origin);
 }
 /** The target stands on whatever is at its pin: ground, water or a roof. */
@@ -80,21 +90,23 @@ function seat() {
   if (top) target.y=top.y;
   if (state!=='loading') targetView.place(target.x,target.y,target.z);
 }
-function begin() {
-  hud.loaded();
+function placeStart() {
   const spot=arena.openNear(0,0);
   start={x:spot.x,y:spot.y,z:spot.z};
   seat();
   targetView.place(target.x,target.y,target.z);
-  newRound();
-  if (spot.moved>1.5) hud.say('You start beside the pin: something stands on it',4);
+  resetRound();
+  arrivalStart=follow.arrival(play.state,Math.atan2(target.x-start.x,target.z-start.z),ball.radius);
 }
-function newRound() {
+function resetRound() {
   shots=0;hit=false;paused=false;next=null;
   targetView.win(false);
-  hud.closed();hud.play(true);hud.shots(0);hud.stats(null);
+  hud.closed();hud.shots(0);hud.stats(null);
   play.place(start.x,start.y+ball.radius,start.z);
   ballView.show(true);
+}
+function newRound() {
+  resetRound();
   face(false);
 }
 /** Stand at the ball, facing the target. */
@@ -103,8 +115,15 @@ function face(glide) {
   aside=0;
   yaw=Math.atan2(target.x-s.x,target.z-s.z);
   follow.aim(s,yaw,ball.radius,glide);
+  if (state==='arriving' && follow.blending) return;
+  atTee();
+}
+function atTee() {
+  const first=state==='arriving';
+  hud.play(true);
   become('ready');
   ready();
+  if (first && Math.hypot(start.x,start.z)>1.5) hud.say('You start beside the pin: something stands on it',4);
 }
 function ready() {hud.keys(true);hud.say(shots?'Ready for your next shot':CLICK?`Hold the button or Space, let go to ${ball.ground?'shoot':'throw'}. Drag up for higher`:'Ready. Take your shot',0,'ready');}
 /** A way round what stands between the ball and the target. Right on screen is a smaller yaw. */
@@ -188,7 +207,7 @@ function resume() {
 function toSetup() {
   paused=false;hit=false;next=null;
   become('setup');
-  hud.closed();hud.loaded();hud.play(false);
+  arriving.cut();hud.closed();hud.play(false);
   setup.show(true);
 }
 document.addEventListener('visibilitychange',tell);
@@ -197,7 +216,10 @@ addEventListener('pageshow',event=>{if (event.persisted) tell();});
 canvas.addEventListener('webglcontextlost',()=>{toSetup();setup.say('The graphics card was reset. Reload to play again.',true);});
 addEventListener('keydown',event=>{
   if (/^(INPUT|TEXTAREA)$/.test(event.target.tagName)) return;
-  if (event.code==='Escape' && !event.repeat) {if (paused) resume();else pause();}
+  if (event.code==='Escape' && !event.repeat) {
+    if (state==='loading' || state==='arriving') toSetup();
+    else if (paused) resume();else pause();
+  }
   else if (event.code==='ArrowLeft') aimBy(-1);
   else if (event.code==='ArrowRight') aimBy(1);
 });
@@ -213,11 +235,23 @@ function frame(now) {
     stage.update({x:0,z:0},dt,true);
     arena.prepare(0,0,6);
     const p=stage.loading(now,target);
-    hud.progress(p);
-    if (!p.ready) return;
+    arriving.progress(p);
     // Everything a ball can meet is indexed before the first one is struck.
-    solidBy ||= now+6000;
-    if (!arena.view.solids.pending || now>solidBy) begin();
+    if (p.ready && !arrivalStart) {
+      solidBy ||= now+6000;
+      if (!arena.view.solids.pending || now>solidBy) {placeStart();arrivalAt=now;}
+    }
+    arriving.draw(now,dt,{world:stage.world,horizon:stage.horizon,source,start:arrivalStart,settling:Boolean(arrivalStart)});
+    if (!arrivalStart) return;
+    // Render the matching view under the model before it fades away.
+    follow.from(arriving.pose);
+    ballView.update(dt,play.state,play.plane,stage.camera,true);
+    targetView.update(stage.camera,now);
+    stage.draw(dt);
+    if (!arriving.ready && now-arrivalAt<7000) return;
+    arriving.leave();
+    become('arriving');
+    face(!reduced());
     return;
   }
   const s=play.state;
@@ -233,13 +267,14 @@ function frame(now) {
     }
     arena.prepare(s.x,s.z);
     follow.update(dt,s,ball.radius);
+    if (state==='arriving' && !follow.blending) atTee();
   }
   stage.update(s,dt);
   const far=Math.hypot(target.x-s.x,target.z-s.z);
   hud.distance(far);
   hud.tag(stage.camera,target.x,target.y+TARGET.h+.3,target.z,far);
   hud.update(now);
-  ballView.update(paused?0:dt,s,play.plane,stage.camera,state==='ready');
+  ballView.update(paused?0:dt,s,play.plane,stage.camera,state==='ready' || state==='arriving');
   targetView.update(stage.camera,now);
   stage.draw(dt);
 }
