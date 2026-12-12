@@ -10,7 +10,7 @@ import {hypot3} from '../core/math.js';
 
 export const PEOPLE=['man1','man2','man3','woman1','woman2'];
 // clip: frames, seconds of natural loop (walk and run are driven by distance instead)
-export const CLIPS={idle:[32,4.6],walk:[32,1],run:[24,1],cower:[12,1.4],fall:[22,1],talk:[32,5],sit:[18,5],shamble:[32,1],lunge:[18,1]};
+export const CLIPS={idle:[32,4.6],walk:[32,1],run:[24,1],cower:[12,1.4],fall:[22,1],talk:[32,5],sit:[18,5],shamble:[32,1],lunge:[24,1],rush:[24,1],stagger:[12,1]};
 const BANDS=[[-2,-1,15,20],[15,20,46,56],[46,56,190,220]];
 const ROWS={};
 let total=0;
@@ -52,15 +52,25 @@ function bake(bones,stride,gear,height) {
       seatPose(poser,seat,{time:u*Math.PI*2/1.6,steer:.7*Math.sin(u*Math.PI*2)});
       poser.root.y=seat.hip[1]-poser.offset[0].y;poser.solve();
     }
-    else if (clip==='shamble' || clip==='lunge') {
-      const sway=Math.sin(u*Math.PI*2),reach=clip==='lunge'?Math.sin(u*Math.PI):0;
-      poser.locomotion({speed:clip==='lunge'?0:1.65,phase:u,lean:.22*sway,armsFree:0});
-      poser.rot('spine',new THREE.Vector3(1,0,0),.28+.25*reach);
-      poser.rot('head',new THREE.Vector3(0,0,1),-.26+.12*sway);
+    else if (['shamble','lunge','rush','stagger'].includes(clip)) {
+      const rush=clip==='rush',attack=clip==='lunge',wave=u*Math.PI*2,sway=Math.sin(wave);
+      const flinch=clip==='stagger'?Math.sin(Math.sqrt(u)*Math.PI):0;
+      // Contact at 0.42 s, after drawing the right shoulder back.
+      const wind=attack?Math.max(0,Math.sin(Math.min(1,u/.43)*Math.PI)):0;
+      const reach=attack?Math.exp(-((u-.48)**2)/.024):0;
+      const X=new THREE.Vector3(1,0,0),Y=new THREE.Vector3(0,1,0),Z=new THREE.Vector3(0,0,1);
+      poser.locomotion({speed:rush?4:clip==='shamble'?1.65:0,phase:u,lean:.18*sway,armsFree:0});
+      poser.rot('spine',X,.24+.36*reach-.24*wind-.62*flinch);
+      poser.rot('chest',Y,.14*sway+.56*(wind-reach)+flinch*.28);
+      poser.rot('chest',Z,.1+.09*sway);
+      poser.rot('head',X,-.18-.27*flinch+.07*Math.sin(2*wave));
+      poser.rot('head',Z,-.32+.13*sway);
       for (const side of 'LR') {
         const k=side==='L'?1:-1;
-        poser.arm(side,new THREE.Vector3(k*.18,.06+k*.26*sway+.48*reach,1),new THREE.Vector3(-k*.15,.45+reach*.35,1));
-        poser.curl(side,.6);
+        const lift=k<0?.92*wind+.62*reach:.23*reach;
+        poser.arm(side,new THREE.Vector3(k*(.24+.36*wind),-.5+.26*k+.22*k*sway+lift,
+          .57+k*sway*(rush?.78:.29)+reach-wind*.65-flinch*.7),new THREE.Vector3(-k*.13,.16+.25*k+lift,.84));
+        poser.curl(side,.38+.22*sway);
       }
       poser.solve();
     }
@@ -142,19 +152,42 @@ export function createCrowd(scene,assets) {
         const band={value:new THREE.Vector4(...BANDS[k])};
         const material=new THREE.MeshStandardMaterial({map:base.map,roughness:.82,metalness:0,alphaTest:.45,side:THREE.DoubleSide,envMapIntensity:.8});
         material.onBeforeCompile=sh=>{
-          Object.assign(sh.uniforms,{uBones,uViewer,uBand:band});
+          Object.assign(sh.uniforms,{uBones,uViewer,uBand:band,uCrown:{value:geometry.boundingBox.max.y}});
           sh.vertexShader=sh.vertexShader.replace('#include <common>',`#include <common>\n${HEAD}\nattribute vec4 aDye;attribute vec3 aShirt;attribute vec3 aHair;uniform vec3 uViewer;varying vec3 vDye;varying float vDist;`)
             .replace('#include <beginnormal_vertex>','mat4 skinM=skinNow();vec3 objectNormal=mat3(skinM)*normal;')
+            .replace('varying vec3 vDye;', 'uniform float uCrown; varying vec4 vRot; varying vec3 vDye;')
             .replace('#include <begin_vertex>',`vec3 transformed=(skinM*vec4(position,1.)).xyz;
               float part=floor(aDye.y*5.+.5);
               vDye=part>1.5&&part<2.5?aHair:mix(vec3(1.),aShirt,aDye.x);
-              if(aAnim.w>0.5) vDye*=vec3(.47,1.18,.65);
+              vRot=vec4(position.x,position.y-uCrown,position.z,aAnim.w);
               vDist=distance((modelMatrix*instanceMatrix)[3].xyz,uViewer);`);
           sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec4 uBand;varying vec3 vDye;varying float vDist;')
             .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
               float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
               if(dither>=clamp((vDist-uBand.x)/(uBand.y-uBand.x),0.,1.)||dither<clamp((vDist-uBand.z)/(uBand.w-uBand.z),0.,1.))discard;`)
-            .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=vDye;');
+            .replace('varying vec3 vDye;', 'varying vec4 vRot; varying vec3 vDye;')
+            .replace('#include <map_fragment>',`#include <map_fragment>
+              diffuseColor.rgb*=vDye;
+              float ember=0.;
+              if(vRot.w>.5){
+                // Bind-space mottling sticks to the skin as the bones move.
+                vec3 p=vRot.xyz;
+                vec3 grain=fract(floor(p*126.)*vec3(.1031,.103,.0973));
+                grain+=dot(grain,grain.yzx+33.33);
+                float fleck=fract((grain.x+grain.y)*grain.z);
+                float stain=sin(p.y*39.+vRot.w+sin(p.x*82.))+sin(p.z*48.+p.x*27.)+fleck;
+                vec3 base=diffuseColor.rgb;
+                float grey=dot(base,vec3(.27,.63,.1));
+                base=mix(base,grey*vec3(.83,.92,.85),.69)*(.66+.35*fleck);
+                base=mix(base,vec3(.115,.012,.006),smoothstep(1.5,2.6,stain)*.84);
+                float eye=length(vec2(abs(p.x)-.032,(p.y+.122)*1.65));
+                float face=smoothstep(.065,.12,p.z);
+                base*=1.-.85*face*(1.-smoothstep(.016,.053,eye));
+                ember=face*(1.-smoothstep(.007,.017,eye));
+                diffuseColor.rgb=base;
+              }`)
+            .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+              totalEmissiveRadiance+=vec3(3.8,.66,.11)*ember;`);
         };
         material.customProgramCacheKey=()=>'game-crowd';
         owned.push(material);

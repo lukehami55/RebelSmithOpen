@@ -1,0 +1,85 @@
+// Short, locally synthesized cues routed through the game's master controls.
+const TAU=Math.PI*2;
+export function cue(kind,rate) {
+  const samples=new Float32Array(Math.round(rate*({pulse:.45,alarm:3.1,snarl:.48,groan:1.4}[kind])));
+  let phase=0,breath=0;
+  for (let i=0;i<samples.length;i++) {
+    const t=i/rate,u=i/samples.length;
+    if (kind==='pulse') {
+      const beat=t<.17?t:t-.17;
+      samples[i]=Math.sin(TAU*beat*(76-68*beat))*Math.exp(-beat*25)*(t<.17?1:.61);
+    } else if (kind==='alarm') {
+      // Two distant, slightly detuned horns, with a falling tail.
+      phase+=TAU*(84+8*Math.sin(Math.PI*u)-15*u*u)/rate;
+      samples[i]=(.48*Math.sin(phase)+.3*Math.sin(phase*1.49)+.14*Math.sin(phase*3.02))
+        *Math.min(1,t*5)*(1-u)**1.6;
+    } else {
+      const fast=kind==='snarl';
+      breath+=(Math.random()*2-1-breath)*.18;
+      phase+=TAU*((fast?139:84)+26*Math.sin(Math.PI*u)-u*32+7*Math.sin(t*51)+breath*23)/rate;
+      const throat=Math.tanh(2*Math.sin(phase)+.73*Math.sin(phase*.49));
+      const rasp=.32*Math.sin(phase*4.1+throat)+.24*Math.sin(phase*7.03)+breath*1.45;
+      const env=Math.min(1,t*(fast?40:5))*(1-u)**.8*(.78+.22*Math.sin(t*24));
+      samples[i]=Math.tanh(.5*throat+rasp*(.62+.38*throat))*env;
+    }
+  }
+  return samples;
+}
+
+export function createSoundscape(audio) {
+  const buffers=new Map(),voices=new Set(),swings=new Set();
+  let heartbeat=0,groan=0,round=0,step=-1;
+  function play(kind,gain,pan=0,rate=1) {
+    if (voices.size>=8) return;
+    const bus=audio.bus,ctx=bus.context;
+    if (!buffers.has(kind)) {
+      const data=cue(kind,ctx.sampleRate);
+      const buffer=ctx.createBuffer(1,data.length,ctx.sampleRate);
+      buffer.copyToChannel(data,0);buffers.set(kind,buffer);
+    }
+    const source=ctx.createBufferSource(),level=ctx.createGain(),stereo=ctx.createStereoPanner();
+    source.buffer=buffers.get(kind);source.playbackRate.value=rate;
+    level.gain.value=gain;stereo.pan.value=pan;
+    source.connect(level).connect(stereo).connect(bus);
+    voices.add(source);
+    source.onended=()=>{voices.delete(source);stereo.disconnect();};
+    source.start();
+  }
+  function stop() {for (const s of voices) s.stop();voices.clear();}
+  function update(dt,session,pose) {
+    if (!dt || !audio.running || !audio.bus || audio.muted) {stop();return;}
+    const {state,player,remote}=session;
+    if (round!==state.round) {round=state.round;play('alarm',.22,0,.93+Math.random()*.13);}
+    if (state.over) return;
+    if (player.hp<=35 && (heartbeat-=dt)<=0) {
+      play('pulse',.27);heartbeat=player.hp?.74:1.05;
+    }
+    if (remote && !remote.air && session.state.players[1-session.slot].hp) {
+      const foot=Math.floor(remote.phase*2);
+      if (step!==foot && step>=0) audio.play('hard',{x:remote.x,y:remote.y,z:remote.z,rate:.9+Math.random()*.16,gain:.6});
+      step=foot;
+    }
+    let closest=null,range=27;
+    const current=new Set();
+    function voice(e,kind,volume) {
+      const x=e.x-pose.x,z=e.z-pose.z,d=Math.max(1,Math.hypot(x,z));
+      const pan=(z*Math.sin(pose.yaw)-x*Math.cos(pose.yaw))/d;
+      play(kind,volume/(1+d*.18),pan*.9,.75+(e.id%7)*.06);
+    }
+    for (const e of state.enemies) {
+      if (e.fall!==null) continue;
+      const d=Math.hypot(e.x-pose.x,e.z-pose.z);
+      if (d<range) {range=d;closest=e;}
+      if (e.victim>=0 && d<8) {
+        current.add(e.id);
+        if (!swings.has(e.id)) voice(e,'snarl',.34);
+      }
+    }
+    swings.clear();for (const id of current) swings.add(id);
+    if (closest && (groan-=dt)<=0) {
+      voice(closest,'groan',.39);
+      groan=1+Math.random()*1.2+range*.045;
+    }
+  }
+  return {update,dispose:stop};
+}

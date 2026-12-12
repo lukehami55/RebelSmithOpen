@@ -83,6 +83,11 @@ function cancel() {
   match?.room?.close();
   if (match) {
     game?.endZombies();
+    if (previousHour!==null) {
+      hourTo=hourWant=null;
+      setHour(previousHour);
+      previousHour=null;
+    }
     match=null;
     if (document.pointerLockElement) document.exitPointerLock();
     document.title='RebelSmith OpenWorld';
@@ -109,7 +114,7 @@ const plants=new VegetationLod({scene,early:params.get('impearly')==='1',farShad
 plants.setHorizon(tier.radius-150,tier.radius-10);
 plants.setFarLimit(2300,2900);
 const lightWorld=worldClock({scene,sky,sun,view,plants});
-let hourAt=0,hourTo=null,hourWant=null,seasonLoad=null;
+let hourAt=0,hourTo=null,hourWant=null,seasonLoad=null,previousHour=null;
 function setHour(hour) {
   lightWorld(hour,origin);
   settings.hour=sky.hour;
@@ -233,6 +238,13 @@ function open(next) {
   view.air(regionAt(origin.centerLat,origin.centerLon));
   placeSeason(origin.centerLat,origin.centerLon,0);
   setYear(season());
+  if (match && !params.has('hour')) {
+    previousHour ??= sky.hour;
+    hourTo=hourWant=null;
+    const [,gold]=getPresets().find(([name])=>name==='Golden hour');
+    const [,dusk]=getPresets().find(([name])=>name==='Dusk');
+    setHour(gold+(dusk-gold)*.76);
+  }
   state='loading';
   warmed=null;lastWarm=null;arriveAt=null;glide.stop();
   startedAt=performance.now();
@@ -301,7 +313,8 @@ function settle(dt) {
   }
   settling.even=dt<.085?settling.even+1:0;
   if (settling.even>5 && shell.arrival.ready || late) {
-    glide.begin(shell.arrival.pose,settings.fov);
+    if (match) shell.arrival.cut();
+    else glide.begin(shell.arrival.pose,settings.fov);
     resume();
   }
 }
@@ -428,7 +441,7 @@ function step(now) {
   shell.update(now);
   if (state==='play' || state==='pause' || state==='settle') game.update(dt,time.value);
   if (state==='play' || state==='pause') {prepareWith(view,scene,camera,calm);prepareTick();}
-  if ((state==='play' || state==='settle') && !free.on) glide.update(dt,camera,state==='settle'?shell.arrival.pose:null,settings.fov);
+  if (!match && (state==='play' || state==='settle') && !free.on) glide.update(dt,camera,state==='settle'?shell.arrival.pose:null,settings.fov);
   if (free.on) {
     camera.position.set(free.x,free.y,free.z);
     camera.rotation.set(free.pitch,free.yaw,0,'YXZ');
@@ -479,8 +492,14 @@ function draw() {
   wildlife.update(frameTime,time.value,camera,game.events);
   // Shadow maps exist once the first frame has drawn them.
   if (sun.cascades.every(c=>c.light.shadow.map)) mirror?.update();
-  if (settling && !settling.all) {settling.all=true;drawOnce(scene,()=>view.render());}
-  else view.render();
+  // Weather and the sky own the base density. Limit visibility for the
+  // survival pass only, without feeding the haze back into the weather model.
+  const density=scene.fog.density;
+  if (game.zombies) scene.fog.density=Math.max(density,.014);
+  try {
+    if (settling && !settling.all) {settling.all=true;drawOnce(scene,()=>view.render());}
+    else view.render();
+  } finally {scene.fog.density=density;}
 }
 function frame(now) {
   requestAnimationFrame(frame);

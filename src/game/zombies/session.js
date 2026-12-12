@@ -7,6 +7,8 @@ function validSnapshot(s) {
       [0,1,2].includes(p.gun) && Array.isArray(p.levels) && p.levels.length===3 && p.levels.every(Number.isInteger)) &&
     [s.round,s.delay,s.left].every(Number.isFinite) && Array.isArray(s.enemies) && s.enemies.length<=MAX_ACTIVE &&
     s.enemies.every(e=>validPosition(e) && Number.isSafeInteger(e.id) && e.id>0 && Number.isFinite(e.phase) && Number.isFinite(e.cool) &&
+      (!e.burst || (e.burst.gun===1 || e.burst.gun===2) && Number.isSafeInteger(e.burst.id) &&
+        Array.isArray(e.burst.links) && e.burst.links.length<=2 && e.burst.links.every(Number.isSafeInteger)) &&
       (e.fall===null || Number.isFinite(e.fall)));
 }
 
@@ -31,7 +33,10 @@ export function createSession(room,terrain,onRestart,onFlash) {
     if (data.type==='flash' && remote && validPosition(data.end)) {onFlash?.(remote,data.end);return;}
     if (data.type==='frame' && validPosition(data.pose)) {
       const {x,y,z,yaw,help}=data.pose;
-      remote={x,y,z,yaw,help:!!help};
+      const {pitch,phase,reload,aim,air}=data.pose;
+      const bounded=(n,max)=>Number.isFinite(n)?Math.min(max,Math.max(-max,n)):0;
+      remote={x,y,z,yaw,help:!!help,pitch:bounded(pitch,1.57),phase:bounded(phase,1),
+        reload:bounded(reload,1),aim:!!aim,air:!!air};
       if (slot===1 && validSnapshot(data.state)) {state=data.state;received=true;}
     } else if (slot===0 && !frozen()) {
       if (data.type==='hit') run.hit(1,data.id);
@@ -44,7 +49,8 @@ export function createSession(room,terrain,onRestart,onFlash) {
     get remote() {return remote;},
     get player() {return state.players[slot];},
     ready() {started=true;},
-    flash({hit}) {
+    flash({hit,end}) {
+      hit ??= end;
       if (!hit || !room || frozen()) return;
       const {x,y,z}=hit;
       room.send({type:'flash',attempt,end:{x,y,z,yaw:0}},true);
@@ -71,8 +77,9 @@ export function createSession(room,terrain,onRestart,onFlash) {
     update(dt,pose) {
       if (!started) return;
       if (!frozen() && slot===0) run.tick(dt,room?[pose,remote]:[pose]);
-      if (room && (sendIn-=dt)<=0) {
-        sendIn=.05;
+      if (room && (sendIn-=dt)<=1e-8) {
+        // Preserve fractional frames without queuing bursts after a stall.
+        sendIn=sendIn<=-.05?.05:.05+sendIn;
         room.send({type:'frame',attempt,pose,state:slot===0?state:undefined},true);
       }
     },

@@ -1,5 +1,6 @@
 // The player's body: skinned mesh, procedural motion, rifle in hand.
 import * as THREE from 'three';
+import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {Poser} from './pose.js';
 import {energyCells} from '../zombies/energy.js';
 import {seatPose} from './seated.js';
@@ -51,7 +52,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
   const group=new THREE.Group();
   group.name='Player character';
   scene.add(group);
-  let ghost=false,poser=null,nodes=null,rifle=null,height=1.8;
+  let disposed=false,ghost=false,poser=null,nodes=null,rifle=null,height=1.8;
   const wet=waterline(),feet=createFeet();
   let fc=1,fs=0,fx=0,fy=0,fz=0;
   const toWorld=v=>v.set(v.x*fc+v.z*fs+fx,v.y+fy,-v.x*fs+v.z*fc+fz),toModel=v=>{const dx=v.x-fx,dz=v.z-fz;return v.set(dx*fc-dz*fs,v.y-fy,dx*fs+dz*fc);};
@@ -63,11 +64,15 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
   const prev=[],tmpQ=new THREE.Quaternion(),aimQ=new THREE.Quaternion(),handQ=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ'),grip=new THREE.Vector3(),fore=new THREE.Vector3(),stock=new THREE.Vector3(),pole=new THREE.Vector3(),dir=new THREE.Vector3(),palm=new THREE.Vector3(),origin=new THREE.Vector3(),muzzle=new THREE.Vector3();
   const FLIP=new THREE.Quaternion().setFromAxisAngle(UP,Math.PI);
   const loading=Promise.all([assets.load('people.glb'),assets.load('fps-m4a1-arms.glb')]).then(([people,gun])=>{
+    if (disposed) return false;
     if (people) {
-      const p=readPerson(people,'player');
+      // Keep the cached rig in bind pose. Each player owns their bones and
+      // waterline uniforms, while the immutable skin geometry stays shared.
+      const p=readPerson({scene:clone(people.scene.getObjectByName('player'))},'player');
       poser=new Poser(p.bones);
       nodes=p.bones.map(b=>b.node);
       for (const m of p.meshes) {
+        m.material=m.material.clone();
         m.castShadow=true;m.receiveShadow=true;m.frustumCulled=false;
         m.material.roughness=.8;m.material.envMapIntensity=.7;
         m.material.side=THREE.DoubleSide;m.material.alphaToCoverage=false;m.material.shadowSide=THREE.DoubleSide;
@@ -204,6 +209,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
       for (let i=0;i<save.length;i++) poser.q[i].copy(save[i].slerp(poser.q[i],k));
       poser.root.y=lerp(rootY,0,k);poser.root.x*=1-k;
     }
+    if (w.downed) {poser.fall(w.downed);rifleHolder.visible=false;}
     apply();
     if (w.swimming || w.wade>0) wet.set(w.waterY,w.swim?.kind ?? w.waterKind); else wet.clear();
     group.position.set(w.x,w.y+(w.lag ?? 0),w.z);
@@ -262,6 +268,14 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     },
     height:()=>height,
     smoothstep,
-    dispose() {cells.dispose();scene.remove(group);group.traverse(o=>{if (o.isMesh) {o.geometry.dispose();}});},
+    dispose() {
+      disposed=true;cells.dispose();scene.remove(group);
+      group.traverse(o=>{
+        if (!o.isMesh) return;
+        if (o.isSkinnedMesh) o.skeleton.dispose();
+        else o.geometry.dispose();
+        o.material.dispose();
+      });
+    },
   };
 }

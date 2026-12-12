@@ -5,12 +5,58 @@ import {createSession} from './session.js';
 import {zombieTerrain} from './terrain.js';
 import {buy,survivor} from './arsenal.js';
 import {validCode,makeCode} from '../room.js';
+import {cue} from './soundscape.js';
 
 const a={x:0,y:0,z:0,yaw:0},b={...a,x:2};
 const terrain={spawn:()=>({...a,x:20}),move(e,others,dt){e.x+=Math.sin(e.yaw)*dt*.1;},visible:()=>true};
 function step(run,seconds,poses=[a]) {
   for (let i=0;i<seconds*20;i++) run.tick(.05,poses);
 }
+
+test('an incoming swipe commits to one player and can be dodged, blocked or interrupted',()=>{
+  for (const action of ['stay','dodge','cover','interrupt']) {
+    let clear=true;
+    const run=createSurvival(2,{spawn:()=>({...a,z:1}),move(){},visible:()=>clear});
+    const {players,enemies}=run.state;
+    run.state.delay=.01;
+    step(run,.15,[a,b]);
+    assert.equal(enemies[0].victim,0);
+    assert.equal(players[0].hp,100);
+    if (action==='interrupt') run.hit(1,enemies[0].id);
+    if (action==='cover') clear=false;
+    step(run,.45,[action==='dodge'?{...a,z:-2}:a,a]);
+    assert.equal(players[0].hp,action==='stay'?74:100,action);
+    assert.equal(players[1].hp,100);
+  }
+});
+
+test('the host preserves the 20 Hz budget across uneven render frames and skips catch-up bursts',()=>{
+  for (const fps of [30,47,60,144]) {
+    const sent=[];
+    const host=createSession({host:true,send:m=>sent.push(m)},terrain);
+    host.ready();
+    for(let i=0;i<fps*5;i++) host.update(1/fps,a);
+    assert.ok(Math.abs(sent.length-100)<=1);
+    const before=sent.length;
+    host.update(.6,a);
+    assert.equal(sent.length,before+1);
+  }
+});
+
+test('the spawn search prefers a clear approach outside both players’ view',()=>{
+  const t=zombieTerrain({groundAt:()=>({y:0}),colliders:()=>[],raycast:()=>null});
+  const at=t.spawn(a,[a,b],()=>0);
+  assert.ok(at.z<0);
+});
+
+test('survival sound cues have finite, bounded samples and decay to silence',()=>{
+  for (const kind of ['pulse','alarm','groan','snarl']) {
+    const data=cue(kind,24000);
+    assert.ok(data.some(n=>Math.abs(n)>.1));
+    assert.ok(data.every(n=>Math.abs(n)<=1));
+    assert.ok(Math.abs(data.at(-1))<.01);
+  }
+});
 
 test('round quota, points and restock are applied once, even for duplicate hits',()=>{
   const run=createSurvival(1,terrain),s=run.state;
@@ -45,12 +91,26 @@ test('Arc chains, Nova has an area effect, and upgrades stay with the equipped g
     assert.equal(p.levels[0],1);
     run.hit(0,1);
     assert.equal(p.kills,kills);
+    assert.deepEqual(run.state.enemies[0].burst,{id:1,gun:item,links:item===1?[2,3]:[]});
   }
   const p=survivor();p.points=2000;
   assert.ok(buy(p,4));assert.equal(p.hp,150);
   assert.ok(!buy(p,4));assert.ok(!buy(p,-1));
   assert.ok(buy(p,5));assert.equal(p.refills,1);
   assert.equal(p.points,900);
+});
+
+test('a room mirrors the partner pose, selected discharge targets and attack state',()=>{
+  const h={host:true,send:m=>g.receive(structuredClone(m))},g={host:false,send:m=>h.receive(structuredClone(m))};
+  const host=createSession(h,terrain),guest=createSession(g,terrain);
+  const pose={...b,help:false,pitch:.35,reload:.2,aim:true,phase:.47,air:false};
+  host.ready();guest.ready();
+  for(let i=0;i<200;i++){guest.update(.05,pose);host.update(.05,a);}
+  assert.deepEqual(host.remote,pose);
+  host.state.players[1].points=700;
+  guest.buy(1);guest.hit(1);host.update(.05,a);
+  assert.deepEqual(guest.state.enemies[0].burst,{id:1,gun:1,links:[2,3]});
+  assert.deepEqual(guest.state,host.state);
 });
 
 test('nearest survivor goes down, interrupted revives reset, a wipe ends the run',()=>{

@@ -3,12 +3,13 @@ import {GUNS,survivor,buy} from './arsenal.js';
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 export const REVIVE_SECONDS=2.5;
 export const MAX_ACTIVE=24;
+export const WINDUP=.42, RECOVERY=.73, FLINCH=.27;
 
 export function createSurvival(count,terrain,random=Math.random) {
   const players=Array.from({length:count},survivor);
   const enemies=[];
   const state={players,enemies,round:1,delay:6,left:0,over:false};
-  let serial=0,spawnIn=0;
+  let serial=0,spawnIn=0,burst=0;
   function hit(slot,id) {
     const p=players[slot],enemy=enemies.find(e=>e.id===id);
     if (!p?.hp || state.over || !enemy || enemy.fall!==null) return;
@@ -18,10 +19,15 @@ export function createSurvival(count,terrain,random=Math.random) {
     const arc=p.gun===1;
     const near=enemies.filter(e=>e!==enemy && e.fall===null && distance(e,enemy)<(arc?6:3.5) && terrain.visible(e,enemy));
     near.sort((a,b)=>distance(a,enemy)-distance(b,enemy));
-    for (const e of near.slice(0,arc?2:near.length)) hurt(p,e,Math.ceil(damage*.6));
+    const linked=arc?near.slice(0,2):near;
+    enemy.burst={id:++burst,gun:p.gun,links:arc?linked.map(e=>e.id):[]};
+    for (const e of linked) hurt(p,e,Math.ceil(damage*.6));
   }
   function hurt(p,enemy,damage) {
     p.points+=10;
+    enemy.flinch=FLINCH;
+    enemy.victim=-1;
+    enemy.cool=Math.max(enemy.cool,FLINCH);
     if ((enemy.hp-=damage)<=0) {
       enemy.fall=0;
       p.points+=90;p.kills++;
@@ -50,6 +56,7 @@ export function createSurvival(count,terrain,random=Math.random) {
     }
     for (let i=enemies.length-1;i>=0;i--) {
       const e=enemies[i];
+      if (e.burst && (e.fall===null?!e.flinch:e.fall>.3)) delete e.burst;
       if (e.fall!==null && (e.fall+=dt)>1.5) enemies.splice(i,1);
     }
     if (state.delay>0) {
@@ -64,26 +71,40 @@ export function createSurvival(count,terrain,random=Math.random) {
       const at=terrain.spawn(target,poses,random);
       spawnIn=at?Math.max(.23,1.15-.07*state.round)/count:.25;
       if (at) enemies.push({...at,id:++serial,hp:2+Math.floor((state.round-1)/2),fall:null,
-        speed:Math.min(5,1.25+state.round*.22+random()*.55),yaw:0,phase:random(),cool:0,stuck:0});
+        speed:Math.min(5,1.25+state.round*.22+random()*.55+(state.round>=2 && serial%4===0?1.45:0)),
+        yaw:Math.atan2(target.x-at.x,target.z-at.z),phase:random(),cool:0,stuck:0,flinch:0,victim:-1});
     }
 
     for (const e of active) {
+      e.cool=Math.max(0,e.cool-dt);
+      e.flinch=Math.max(0,e.flinch-dt);
+      if (e.flinch) continue;
+      // Lock direction and victim on the backswing. A sidestep, cover or a
+      // stagger before contact makes the swing miss on both clients.
+      if (e.victim>=0) {
+        if (e.cool>RECOVERY) continue;
+        const p=players[e.victim],target=poses[e.victim];
+        e.victim=-1;
+        const reach=(target.x-e.x)*Math.sin(e.yaw)+(target.z-e.z)*Math.cos(e.yaw);
+        if (p.hp && !p.shield && distance(e,target)<1.8 && reach>-.05 && terrain.visible(e,target)) {
+          p.shield=.4;
+          p.hurtYaw=Math.atan2(e.x-target.x,e.z-target.z);
+          p.hp=Math.max(0,p.hp-26);p.rest=0;
+          if (players.every(player=>!player.hp)) {state.over=true;break;}
+        }
+        continue;
+      }
+      if (e.cool>FLINCH) continue;
       let slot=-1,range=Infinity;
       poses.forEach((pose,i)=>{
         const d=distance(e,pose);
         if (players[i].hp && d<range) {range=d;slot=i;}
       });
       if (slot<0) break;
-      const target=poses[slot],p=players[slot];
+      const target=poses[slot];
       e.yaw=Math.atan2(target.x-e.x,target.z-e.z);
-      e.cool-=dt;
       if (range<1.45 && terrain.visible(e,target)) {
-        if (e.cool<=0 && !p.shield) {
-          e.cool=1.15;
-          p.shield=.4;
-          p.hp=Math.max(0,p.hp-26);p.rest=0;
-          if (players.every(player=>!player.hp)) {state.over=true;break;}
-        }
+        if (!e.cool) {e.cool=WINDUP+RECOVERY;e.victim=slot;}
         continue;
       }
       terrain.move(e,active,dt);

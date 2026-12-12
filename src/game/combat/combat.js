@@ -94,7 +94,7 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
     if (hit) strikeBullet(hit,mx/ml,my/ml,mz/ml);
     cameraRig.recoil(CARBINE.kick*(s.aiming?.7:1)*(.8+R()*.4));
     cameraRig.turn((R()-.5)*.006,-CARBINE.kick*.32);
-    events.emit('shot',{x:muzzle.x,y:muzzle.y,z:muzzle.z,hit});
+    events.emit('shot',{x:muzzle.x,y:muzzle.y,z:muzzle.z,hit,end});
   }
   function strikeBullet(hit,dx,dy,dz) {
     const kind=impactKind(hit);

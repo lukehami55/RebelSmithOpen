@@ -358,7 +358,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       h.model.setVisible(false);
       traffic.clear();traffic.setEnabled(false);
       person='foot';
-      zombies=createZombies({room:match.room,world,container,camera,walker,combat,people,rig,audio,hud,effects,events,respawn() {
+      zombies=createZombies({room:match.room,world,scene,assets,container,camera,walker,combat,people,rig,audio,hud,effects,events,respawn() {
         setWalker(x,z,match.room?.spawn?.y);
         character.facing=heading;
         setMode('walk',{yaw:heading,time:.01});
@@ -549,7 +549,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       character.update(dt,walker.state,{facing:rig.look.yaw,pitch:rig.look.pitch,weapon:c,strafe:aimed || eyes});
       character.setGhost(eyes);
     }
-    if (mode==='walk' && eyes && !walker.state.swimming) firstPerson.update(dt,camera,c,Object.assign(walker.state,{strafe:i.moveX}),lookX,lookY,combat.blocked); else firstPerson.hide();
+    if (mode==='walk' && eyes && !walker.state.swimming && !walker.state.downed) firstPerson.update(dt,camera,c,Object.assign(walker.state,{strafe:i.moveX}),lookX,lookY,combat.blocked); else firstPerson.hide();
     const shown=traffic.near(focus.x,focus.z,30).slice(),mine=garage.bodies();
     shown.push(...mine);
     const onRoad=people.onRoad();
