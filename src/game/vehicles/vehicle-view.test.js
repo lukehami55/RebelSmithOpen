@@ -37,7 +37,7 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
   t.after(()=>model.dispose());
   assert.ok(await model.loading);
   model.group.updateMatrixWorld(true);
-  const ray=new THREE.Raycaster(model.cockpit,new THREE.Vector3(-.005,.18,1.121).sub(model.cockpit).normalize());
+  const ray=new THREE.Raycaster(model.cockpit.clone(),new THREE.Vector3(-.005,.18,1.121).sub(model.cockpit).normalize());
   assert.equal(ray.intersectObject(model.body,true)[0].object.name,'body Dashboard');
   for (const [kind,name] of [['head','Headlight'],['tail','Brakelight']]) {
     const lens=model.body.getObjectByName('body '+name).geometry;
@@ -46,11 +46,33 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
     assert.ok(left.x<0 && right.x>0 && [left,right].every(p=>lens.boundingBox.containsPoint(p)));
   }
   assert.ok(model.body.getObjectByName('Fascia inserts').geometry.index.count<=300);
-  const paint=model.body.getObjectByName('body Paint 1 Carmine').material;
+  const shell=model.body.getObjectByName('body Paint 1 Carmine'),paint=shell.material;
+  const {uv,uv1}=shell.geometry.attributes;
+  assert.equal(uv1.count,uv.count);
+  assert.notDeepEqual(uv1.array,uv.array);
+  assert.ok(paint.clearcoatRoughness<paint.roughness && paint.aoMapIntensity>0);
+  const glass=model.body.getObjectByName('body Glass').material;
+  assert.equal(glass.side,THREE.FrontSide);
+  const outside=glass.opacity;
+  const tail=model.body.getObjectByName('body Brakelight');
+  assert.equal(model.body.children.filter(o=>o.material===tail.material).length,1);
+  // The new guides must sit in front of the insert on both curved corners.
+  // Keep bloom centred on the original high-mounted pair.
+  assert.ok(model.lenses.tail.every(p=>p.y>.37));
+  for (const side of [-1,1]) for (const [x,y] of [[.36,.146],[.69,.17]]) {
+    ray.set(new THREE.Vector3(side*x,y,-3),new THREE.Vector3(0,0,1));
+    const [guide,insert,body]=ray.intersectObject(model.body,true);
+    assert.equal(guide.object,tail);
+    assert.equal(insert.object.name,'Fascia inserts');
+    assert.equal(body.object,shell);
+    assert.ok(body.distance-guide.distance<.03);
+  }
+  assert.deepEqual(labels,['624 TKR']);labels.length=0;
   const gloves=model.body.getObjectByName('Driving gloves');
   assert.equal(gloves.visible,false);
   assert.ok(gloves.geometry.index.count<=3000);
   model.setInside(true);
+  assert.equal(glass.side,THREE.BackSide);assert.ok(glass.opacity<outside);
   assert.equal(gloves.visible,true);
   model.setHands(false);assert.equal(gloves.visible,false);
   model.setHands(true);
@@ -70,6 +92,10 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
   }
   checkGlances(car,model);
   model.setInside(false);assert.equal(gloves.visible,false);
+  assert.equal(glass.opacity,outside);
+  const {data,width,height}=model.contact.material.map.image;
+  const shade=(x,z)=>data[4*(Math.floor((.5-z/(CAR.length*1.16))*height)*width+Math.floor((.5+x/(CAR.width*1.5))*width))+3];
+  assert.ok(shade(0,-2.1)<shade(0,2.1));
   let tyres=0;
   model.group.traverse(o=>{
     if (o.name!=='wheel Tiretread') return;
@@ -78,6 +104,8 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
     let r=0;
     for (let k=0;k<p.count;k++) r=Math.max(r,Math.hypot(p.getY(k),p.getZ(k)));
     assert.ok(Math.abs(r*o.parent.parent.scale.y-CAR.radius)<1e-5);
+    const hub=o.parent.parent.position;
+    assert.ok(shade(hub.x,hub.z)>245);
   });
   assert.equal(tyres,4);
 });
