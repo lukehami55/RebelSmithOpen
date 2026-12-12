@@ -33,9 +33,10 @@ export function createBeams(scene) {
         const d=Math.hypot(v.x-camera.position.x,v.z-camera.position.z);
         if (d>REACH || !(v.head>.02)) continue;
         const near=clamp((REACH-d)/60,0,1),fx=Math.sin(v.yaw),fz=Math.cos(v.yaw);
-        // The road, and whatever stands ahead up to the height of a van, is lit through the light field.
+        // Use the lens for the vertical cutoff as well as the obstruction rays.
+        // Raising the source to roof height floods the back of the next car.
         const lensY=v.y+v.lamp;
-        env.beams.push({x:v.x+fx*(v.front-.5),y:v.y+2.6,z:v.z+fz*(v.front-.5),ux:fx,uz:fz,reach:42,rgb:COLD,k:1.7*v.head*near,high:2.6,lensY});
+        env.beams.push({x:v.x+fx*(v.front-.5),y:lensY,z:v.z+fz*(v.front-.5),ux:fx,uz:fz,reach:42,rgb:COLD,k:1.7*v.head*near,high:v.lamp,lensY});
         if (v.brake>.02) env.beams.push({x:v.x+fx*v.rear,y:lensY,z:v.z+fz*v.rear,ux:-fx,uz:-fz,reach:6,rgb:RED,k:.85*v.brake*near,high:v.lamp,lensY});
         const c=Math.cos(v.yaw),sn=Math.sin(v.yaw);
         for (const side of [1,-1]) {

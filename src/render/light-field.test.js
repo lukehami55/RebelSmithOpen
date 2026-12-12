@@ -85,7 +85,8 @@ test('opposing cars aim their headlight and brake pools in opposite directions a
   const scene=new THREE.Scene(),beams=createBeams(scene),camera=new THREE.PerspectiveCamera();
   const car={x:1,y:0,z:-8,yaw:0,front:2,rear:-2,width:1.8,head:1,brake:1,lamp:.76};
   env.uNight.value=1;
-  beams.update([car,{...car,yaw:Math.PI,x:-1,z:8,brake:0}],camera);
+  beams.update([car,{...car,yaw:Math.PI,x:-1,y:3,z:8,brake:0,lamp:1.1}],camera);
+  assert.deepEqual(env.beams.filter(b=>b.reach===42).map(b=>[b.y,b.high,b.lensY]),[[.76,.76,.76],[4.1,1.1,4.1]]);
   assert.deepEqual(env.beams.map(b=>[b.uz,b.z,b.reach]),[[1,-6.5,42],[-1,-10,6],[-1,6.5,42]]);
   assert.ok(env.beams[1].rgb[0]>env.beams[1].rgb[2]*10);
   beams.update([{...car,brake:0}],camera);
