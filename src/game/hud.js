@@ -38,7 +38,7 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
   const pill=el('div','gk-pill',root),ask=el('div','gk-prompt',root);
   const place=el('div','gk-place',root),street=el('b','',place),toast=el('div','gk-toast',root);
   const hint=el('div','gk-hint',root),seen=new Set();
-  const tips={drive:'{throttle} Accelerate · {cycle} Switch modes',walk:'{move} Walk · {boost} Sprint',fly:'{rise} Rise · {descend} Descend · {view} Clean view'};
+  const tips={drive:'{throttle} Accelerate · {view} Camera · {cycle} Switch modes',walk:'{move} Walk · {boost} Sprint',fly:'{rise} Rise · {descend} Descend · {view} Clean view'};
   const marker=createMarker({root,camera});
   // Minimap
   const mapBox=el('div','gk-map',root),canvas=el('canvas','',mapBox),ctx=canvas.getContext('2d',{alpha:false}),mapStreet=el('span','gk-street',mapBox);
