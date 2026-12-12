@@ -94,9 +94,10 @@ export function signalSite(plan,arm,legs,p,fits) {
       }
       if (!fits(x,z)) continue;
       if (side===-1) return {pole:[x,z],distances:[],reach:.6};
-      const distances=q.heads.slice(0,5).map(v=>out-v).filter(d=>d>=.6 && d<=24);
+      const indices=[],distances=[];
+      q.heads.slice(0,5).forEach((v,i)=>{if (out-v>=.6 && out-v<=24) {indices.push(i);distances.push(out-v);}});
       if (distances.length<=(partial?.distances.length ?? 0)) continue;
-      const site={pole:[x,z],distances,reach:Math.min(24,Math.max(...distances)+.4)};
+      const site={pole:[x,z],distances,indices,reach:Math.min(24,Math.max(...distances)+.4)};
       if (distances.length===Math.min(5,lanes.length)) return site;
       // A wider stance may also carry the outer turn head. Keep the best safe arm if it cannot.
       partial=site;

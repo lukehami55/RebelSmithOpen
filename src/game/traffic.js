@@ -10,6 +10,10 @@ import {createPopulation} from './traffic/population.js';
 import {createFuel} from './traffic/fuel.js';
 import {createGuard} from './traffic/guard.js';
 import {serviceStop} from './traffic/bus.js';
+import {createSignals} from './traffic/signals.js';
+import {updateLamps} from './traffic/lamps.js';
+import {walkGap} from './traffic/negotiation.js';
+import {createErrands} from './traffic/errands.js';
 import {heal} from './traffic/heal.js';
 import {rng} from '../core/rng.js';
 import {clamp,damp,dampAngle,wrap} from './core/math.js';
@@ -24,7 +28,10 @@ const FAR=610,NEAR_POSE=170,SIM=740,SEEN=604,CHECK=1.2; // metres: where cars ar
 export function createTraffic({world,fleet,effects,events,camera,burner,density=1,hour=()=>12,lanes=null}) {
   const index=createLaneIndex({full:lanes==='full'}),cars=[],R=rng(20260),frustum=new THREE.Frustum(),pm=new THREE.Matrix4(),sphere=new THREE.Sphere(new THREE.Vector3(),4),bodies=[],loose=new Set();
   let id=0,seeded=false,horn=0,alarm=0,alarmX=0,alarmZ=0,frame=0,enabled=true;
-  const cap=()=>Math.round(280*density),stats={spawned:0,dropped:0,seeded:0};
+  const cap=()=>Math.round(280*density),stats={spawned:0,dropped:0,seeded:0,visibleBirths:0,visibleDrops:0,returned:0};
+  let elapsed=0,filling=false,updating=false;
+  const signals=createSignals(index);
+  let busBoard=null;
 
   const inView=(x,y,z,r=5)=>{sphere.center.set(x,y+1,z);sphere.radius=r;return frustum.intersectsSphere(sphere);};
   /** Could the player see something appear here now? */
@@ -35,6 +42,16 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     const eye={x:c.x,y:c.y,z:c.z};
     // Occluded only if roof and sills are both hidden.
     return clearFraction(world,eye,{x,y:y+2,z},.01)>=1 || clearFraction(world,eye,{x,y:y+.6,z},.01)>=1;
+  }
+  const seen=car=>visible(car.x,car.y,car.z) || !!car.trailer && visible(car.trailer.x,car.trailer.y,car.trailer.z);
+  // Keep the same car, trailer, commitments and speed across a brief camera
+  // excursion. It still counts against the population cap. Missing lanes
+  // are rebound by id when the streaming tile returns.
+  function retire(car) {
+    const d=Math.hypot(car.x-camera.position.x,car.z-camera.position.z);
+    if (seen(car)) {car.awaySince=null;return;}
+    if (d<SIM+300 && elapsed-(car.awaySince??=elapsed)<8) return;
+    drop(car);
   }
   function make(lane,s,type=pickType(lane,hour(),R)) {
     const spec=SPECS[type],len=spec.front-spec.end,heavy=spec.mass>4000;
@@ -56,6 +73,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     cars.push(car);
     if (SPECS[type].tractor) hitch(car);
     place(car,0,true);
+    if (!filling && seen(car)) stats.visibleBirths++;
     lane.cars.push(car);lane.cars.sort((a,b)=>b.s-a.s);
     stats.spawned++;
     return car;
@@ -95,6 +113,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     sync(tr);
   }
   function drop(car) {
+    if (updating && (car.mode==='drive' || car.mode==='lot') && seen(car)) stats.visibleDrops++;
     if (car.trailer && car.trailer.mode==='towed') drop(car.trailer);
     fleet.remove(car.fleet);
     const i=cars.indexOf(car);
@@ -104,7 +123,18 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     stats.dropped++;
   }
   const crowd=[];
-  const people_=createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats,rigOf,make:(...a)=>make(...a),drop:(...a)=>drop(...a),visible:(...a)=>visible(...a),SIM,SEEN});
+  const errands=createErrands({world,index,fleet,cars,events,drop,visible,cap,random:R,
+    make({x,y,z,dx,dz}) {
+      // Start on a short tangent so a lot car has the same pose, contact
+      // and ownership as any other driver, including after a player takeover.
+      const type=R()<.55?'hatch':'sedan',s=SPECS[type].front+4;
+      const lane=index.prepare({id:'lot',cls:'service',speed:3,points:[[x-dx*4,y,z-dz*4],[x+dx*4,y,z+dz*4]]});
+      lane.nextLanes=[];
+      const car=make(lane,s,type);
+      return Object.assign(car,{mode:'lot',lane:null,v:0,vx:0,vz:0});
+    },
+  });
+  const people_=createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats,rigOf,make,drop:retire,visible,SIM,SEEN});
   const {clearAt}=people_;
 
   /** The point `dist` behind the front bumper along the way the car came: back over as many lanes and links as it takes (a link
@@ -163,7 +193,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     if (by) crush(car,by.x,by.z,speed);
     if (car.mode==='wreck') return;
     if (speed>1.2) {
-      if (car.mode==='drive') {unhitch(car);car.mode='loose';loose.add(car);car.v=0;}
+      if (car.mode==='drive' || car.mode==='lot') {unhitch(car);car.mode='loose';loose.add(car);car.v=0;}
       car.rest=0;
       if (speed>7) damage(car,(speed-6)*2.4,{x:by?.x ?? car.x,y:car.y+1,z:by?.z ?? car.z});
     } else if (car.mode==='drive') {car.v=0;car.blocked=1;}
@@ -422,16 +452,19 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       if (o===car || Math.abs(o.y-car.y)>2.5) continue;
       const dx=o.x-car.x,dz=o.z-car.z;
       if (dx*dx+dz*dz>(reach+9)**2) continue;
+      if (o.walks) {
+        const gap=walkGap(car,o,index,reach);
+        if (gap<(best?.gap ?? Infinity)) best={gap,v:0,what:o};
+        continue;
+      }
       // Walk the path ahead of the bumper.
       for (let d=0;d<reach;d+=2.2) {
         if (!aheadAt(car,d,index,p)) break;
         const ex=o.x-p.x,ez=o.z-p.z,along=ex*p.dx+ez*p.dz,side=-ex*p.dz+ez*p.dx-(lateral(car)+(car.pass ?? 0));
         const turnAway=Math.abs(wrap((o.yaw ?? 0)-Math.atan2(p.dx,p.dz))),across=o.r?o.r:Math.abs(Math.sin(turnAway))*o.length/2+Math.abs(Math.cos(turnAway))*o.width/2,depth=o.r?o.r:Math.abs(Math.cos(turnAway))*o.length/2+Math.abs(Math.sin(turnAway))*o.width/2;
         if (along<=-1.2-depth || along>=1.2+depth) continue;
-        // Include the swept width of a crossing walker up to our arrival.
-        const shift=o.walks?((o.vz || 0)*p.dx-(o.vx || 0)*p.dz)*Math.min(1.6,Math.max(0,d+along)/Math.max(2,car.v)):0;
         const margin=across+car.width/2+(o.r?.5:.15);
-        if (Math.min(side,side+shift)<margin && Math.max(side,side+shift)>-margin) {
+        if (Math.abs(side)<margin) {
           const gap=Math.max(.05,d+along-depth),v=(o.vx || 0)*p.dx+(o.vz || 0)*p.dz;
           if (!best || gap<best.gap) best={gap,v:Math.max(0,v),what:o};
           break;
@@ -444,7 +477,9 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   /** own: the player's vehicles near here, walker: {x,z,...}|null, people: [{x,z}] near. */
   function update(dt,time,{own=[],driving,walker,people,hazards=[]}) {
     if (!enabled) return;
+    updating=true;
     frame++;
+    elapsed+=dt;
     index.refresh(world.network);
     if (healedAt!==index.rebuilt) {
       healedAt=index.rebuilt;healed+=heal(index);
@@ -470,8 +505,13 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       // Parked cars of the hour: who is home, who is at work. Their bodies come and go with them.
       for (const f of fleet.hourly(h)) for (const c of world.colliders(f.x,f.z,1,'car') ?? []) if (c.kind==='car' && c.ring && discOverlap(c,f.x,f.z,.1,hit) && !fleet.taken(f.x,f.z)) c.gone=f.hidden;
     }
-    if (!seeded && index.list.length) {seeded=true;indexCars(cars);people_.fill(cx,cz);}
-    else {indexCars(cars);people_.tick(dt,cx,cz,frame);}
+    indexCars(cars);
+    signals.update(time);
+    updateLamps(signals);
+    const initial=!seeded && index.list.length>0;
+    filling=initial;
+    if (initial) {seeded=true;people_.fill(cx,cz);}
+    else people_.tick(dt,cx,cz,frame);
     alarm=Math.max(0,alarm-dt);
     obstacles.length=0;
     for (const b of own) obstacles.push(b);
@@ -480,6 +520,9 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     for (const car of loose) obstacles.push(car);
     for (const h of hazards) if (index.nearest(h.x,h.z,h.r+3)) obstacles.push(h);
     fuel.update(dt,cx,cz,hour());
+    errands.update(dt,cx,cz,h,initial,obstacles);
+    filling=false;
+    for (const car of cars) if (car.mode==='lot') obstacles.push(car);
     crowd.length=0;
     for (const car of cars) if ((car.mode==='drive' || car.mode==='towed') && (car.x-cx)**2+(car.z-cz)**2<SEEN*SEEN) {if (car.mode==='drive') guard.routeOf(car); else car.routeN=0;crowd.push(car);}
     guard.sort(crowd);
@@ -489,12 +532,16 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       if (!car) continue; // a rig dropped whole
       const d=Math.hypot(car.x-cx,car.z-cz);
       if (car.mode==='fuel') {if (d>SIM+40) drop(car); else sync(car);continue;}
+      if (car.mode==='lot') {sync(car);continue;}
       if (car.mode==='towed') continue; // posed with its tractor
       if (car.lane && car.mode==='drive' && !car.lane.temp && index.byId.get(car.lane.id)!==car.lane) { // its tile left
-        if (!visible(car.x,car.y,car.z)) {drop(car);continue;}
-        car.v=0;sync(car);continue;
+        if (!seen(car)) {retire(car);continue;}
+        car.awaySince=null;sync(car);continue;
       }
       if (car.mode==='drive') {
+        if (car.awaySince!=null && d<SIM && !car.done && car.stuck<145 && inView(car.x,car.y,car.z)) {
+          car.awaySince=null;stats.returned++;
+        }
         // Far off, decisions are made less often; the pose follows every frame.
         const every=d<220?1:d<420?2:4;
         car.lag+=dt;
@@ -508,7 +555,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         if (alarm>0 && Math.hypot(car.x-alarmX,car.z-alarmZ)<70) haste=1.5;
         if (!car.next && !car.lane.nextLanes.length) {const e=car.lane.points.at(-1);car.sink=Math.hypot(e[0]-cx,e[2]-cz)>SEEN-30 || edgeOf(car.lane) && (frame+car.id)%8===0 && !visible(e[0],e[1],e[2]) || car.sink && car.lane===car.sinkLane;car.sinkLane=car.lane;}
         passing(car,obstacle,dt);
-        if (car.type==='bus') serviceStop(car,index,world,step);
+        if (car.type==='bus') serviceStop(car,index,world,step,busBoard);
         drive(car,step,index,time,R,obstacle,car.pass?Math.min(haste,4.5/Math.max(4.5,car.lane.speed)):haste,dt);
         const f=car.fleet;
         car.brakeTime=car.a<-.7 || car.v<.25?.28:Math.max(0,(car.brakeTime ?? 0)-step);
@@ -516,14 +563,13 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         place(car,dt);
         // Someone is in the way: sound the horn now and then.
         car.blocked=obstacle && car.v<.6 && obstacle.gap<6?car.blocked+dt:Math.max(0,car.blocked-dt);
-        if (car.blocked>2.2 && horn===0 && d<60) {horn=1.4+R()*2;car.blocked=0;events.emit('horn',{x:car.x,y:car.y+1,z:car.z});}
+        if (car.blocked>2.2 && !obstacle?.what?.walks && horn===0 && d<60) {horn=1.4+R()*2;car.blocked=0;events.emit('horn',{x:car.x,y:car.y+1,z:car.z});}
         car.stuck=car.v<.1?car.stuck+step:0;
         if (car.hp<58 || car.fire.lit) {if (burnTick(car,dt)) {explode(car);continue;}}
         car.trip+=car.v*step;
-        if (d>SIM+40) {drop(car);continue;}
-        // Gone off the end of the map, home, or hopelessly stuck: out, where nobody sees.
-        if ((car.done || car.stuck>45 && d>60 || d>SEEN+20) && frame%8===i%8 && (d>SEEN+20 || !visible(car.x,car.y,car.z))) {if (car.done || car.stuck>45) drop(car);}
-        else if (car.done && car.sink && (d>FAR || frame%8===i%8 && !visible(car.x,car.y,car.z))) drop(car); // off the edge of the world, out of sight
+        // A protected turn can legitimately wait longer than 45 seconds.
+        const stale=car.stuck>145 && d>60 && car.why!=='rail';
+        if (d>SIM+40 || (car.done || stale) && frame%8===i%8) retire(car);
       } else if (car.mode!=='parked') {
         // Asleep once settled; a wreck still burns.
         if (car.rest<1.5 || car.lane && !car.empty || car.fleet.door>0) slide(car,dt);
@@ -532,6 +578,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       }
     }
     if (frame%30===0) unknot();
+    updating=false;
     void driving;
   }
   /** Gridlock: drivers who each wait for the next in a ring never move. One of them goes where nobody sees; if all are
@@ -548,7 +595,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       if (!x || at<0) continue;
       const ring=path.slice(at);
       knots++;
-      const hidden=ring.filter(c=>!visible(c.x,c.y,c.z)).sort((a,b)=>Math.hypot(b.x-camera.position.x,b.z-camera.position.z)-Math.hypot(a.x-camera.position.x,a.z-camera.position.z));
+      const hidden=ring.filter(c=>!seen(c)).sort((a,b)=>Math.hypot(b.x-camera.position.x,b.z-camera.position.z)-Math.hypot(a.x-camera.position.x,a.z-camera.position.z));
       if (hidden.length) {drop(hidden[0]);continue;}
       const free=ring.filter(c=>c.why!=='lead' && c.why!=='red' && c.stuck>30).sort((a,b)=>b.stuck-a.stuck)[0];
       if (free) {free.force=free.by;free.forceT=6;}
@@ -589,6 +636,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   }
   const still={x:0,z:0,r:0,changes:-1,list:[]};
   return {index,cars,near,update,damage,adopt,
+    signals,canCross:signals.canCross,setBusBoard(fn) {busBoard=fn;},
     /** Everything a bullet or blast can reach. */
     reachable(x,z,r) {
       const out=[];
@@ -625,10 +673,10 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     },
     explode,flee,ghost,
     scare(x,z,t=8) {alarm=t;alarmX=x;alarmZ=z;},
-    reset() {for (const c of [...cars]) if ((c.lane || c.mode==='fuel') && !c.kept) drop(c);fuel.clear();seeded=false;people_.reset();},
+    reset() {for (const c of [...cars]) if ((c.lane || c.mode==='fuel' || c.mode==='lot') && !c.kept) drop(c);fuel.clear();errands.clear();seeded=false;people_.reset();},
     /** Another place: nobody left here follows. */
-    clear() {for (const c of [...cars]) drop(c);fuel.clear();seeded=false;people_.reset();},
-    stats,fuel,get healed() {return healed;},get pool() {return people_.pool;},set weekend(v) {people_.weekend=v;},
+    clear() {for (const c of [...cars]) drop(c);fuel.clear();errands.clear();signals.clear();seeded=false;people_.reset();},
+    stats,fuel,errands,get healed() {return healed;},get pool() {return people_.pool;},set weekend(v) {people_.weekend=v;},
     /** A tile came back: cars that left it must not leave their colliders behind. */
     tileAdded(tile) {for (const c of tile.colliders ?? []) if (c.kind==='car' && c.ring) {const x=c.ring.reduce((s,p)=>s+p[0],0)/c.ring.length,z=c.ring.reduce((s,p)=>s+p[1],0)/c.ring.length;if (fleet.taken(x,z) || fleet.parkedAt(x,z)?.hidden) c.gone=true;}},
     setEnabled(v) {enabled=v;},
@@ -636,6 +684,6 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     visible,
     nearestLane:(x,z,r)=>index.nearest(x,z,r,l=>!l.isLink),
     nearestAny:(x,z,r)=>index.nearest(x,z,r),
-    dispose() {for (const c of [...cars]) drop(c);},
+    dispose() {for (const c of [...cars]) drop(c);signals.clear();errands.clear();},
   };
 }

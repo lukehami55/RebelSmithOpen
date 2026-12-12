@@ -2,8 +2,9 @@
 // lane changes. Pure: no three, no rendering. One `car` per vehicle:
 //   {lane,prev,next,s (front bumper),v,a,len,spec,lat,latV,turn,wait,stopped,...}
 import {idm,stopping,worthChanging} from './idm.js';
-import {signalState,greenLeft} from './signals.js';
+import {approachState} from './signals.js';
 import {following} from './path.js';
+import {railStop} from '../trains/traffic.js';
 
 const ROAD={a:1.7,b:2.2,T:1.3,s0:2.1},CITY={a:2.2,b:2.4,T:1.0,s0:1.8}; // town drivers close up and pull away briskly at lights
 const p={x:0,y:0,z:0,dx:0,dz:0,i:0};
@@ -11,6 +12,12 @@ const p={x:0,y:0,z:0,dx:0,dz:0,i:0};
 export function chooseNext(car,random) {
   const options=car.lane.nextLanes;
   if (!options?.length) return null;
+  // With no route feed, keep a bus on its corridor and beside the curb.
+  if (car.type==='bus' && options.length>1) {
+    const through=options.find(o=>o.turn==='s' && o.nextLanes.length && !o.nextLanes[0].right) ??
+      options.find(o=>o.turn==='s' && o.nextLanes.length);
+    if (through) return through;
+  }
   if (!car.lane.isLink && options.some(o=>o.turn)) {
     // By the turn, and by how much traffic the street beyond takes at this hour.
     const on=o=>o.nextLanes[0],weight=o=>(o.nextLanes.length?on(o).nextLanes?.length?1:.05:.02)*(o.turn==='s'?5:o.turn==='r'?2.2:o.turn==='l'?1.8:o.turn==='u'?(options.length>1?.02:1):1)*((o.nextLanes[0]?.q ?? 60)+1);
@@ -64,11 +71,12 @@ const ruled=lane=>lane && (lane.control==='stop' || lane.control==='signal' || l
 export function mustWait(car,link,index,time) {
   const lane=car.lane,control=lane.control,d=lineOf(lane)-car.s;
   if (control==='signal' && lane.signal) {
-    const state=signalState(lane.signal.node,lane.signal.phase,time);
-    // A left turn that waited through the green at the line goes on the yellow, when the other way stops.
-    const sneak=state==='yellow' && (link.turn==='l' || link.turn==='u') && car.stopped>2 && d<3.2 && greenLeft(lane.signal.node,lane.signal.phase,time)>2;
-    const red=state==='red' || state==='yellow' && !sneak && stopping(car.v,Math.max(.1,d))<3.1;
-    if (red && link.turn==='r' && car.stopped>.9 && state==='red') {/* right on red after a stop, if clear */} else if (red) return hold('red');
+    const state=approachState(lane,time),c=lane.controller;
+    const red=state==='red' || state==='yellow' && stopping(car.v,Math.max(.1,d))<3.1;
+    // No right on red through a protected turn, pedestrian lead or clearance.
+    const right=link.turn==='r' && car.stopped>.9 && state==='red' &&
+      (!c || !c.stage.left && c.color==='green' && time-c.since>=6);
+    if (red && !right) return hold('red');
   }
   if (control==='stop' && car.stopped<.75) return hold('stop');
   // Don't block the box: in only when there is room for the whole car beyond it.
@@ -95,12 +103,12 @@ export function mustWait(car,link,index,time) {
     let priority;
     if (from.control==='signal' && from.signal) {
       // Red: it stops. Yellow: it stops unless it is too close and quick to.
-      const st=signalState(from.signal.node,from.signal.phase,time);
+      const st=approachState(from,time);
       if (st==='red' || st==='yellow' && stopping(o.v,Math.max(.1,(from.stopAt || from.length)-o.s))<3.1) continue;
       priority=rank(link.turn)<rank(other.turn);
       // Equals (two lanes into one, or two turns that cross): whoever is nearer goes first, the earlier on a tie.
       if (rank(link.turn)===rank(other.turn)) {const mine=lane.length-car.s,theirs=from.length-o.s;priority=theirs<mine-.5 || Math.abs(theirs-mine)<=.5 && o.id<car.id;}
-      if (control==='signal' && lane.signal && signalState(lane.signal.node,lane.signal.phase,time)==='red') priority=true;
+      if (control==='signal' && lane.signal && approachState(lane,time)==='red') priority=true;
     } else if (from.control==='stop') {
       if (control!=='stop') priority=false;
       else priority=o.stopped>car.stopped+.05 || (Math.abs(o.stopped-car.stopped)<=.05 && o.id<car.id);
@@ -182,7 +190,7 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
   const beyond=car.next?.isLink?car.next.nextLanes[0]:null;
   if (beyond && beyond.length<60 && beyond.nextLanes.length>1 && left<120 &&
       (car.plan?.lane!==beyond || !beyond.nextLanes.includes(car.plan.next))) {
-    car.plan={lane:beyond,next:chooseNext({lane:beyond},random)};
+    car.plan={lane:beyond,next:chooseNext({lane:beyond,type:car.type},random)};
   }
   let stop=Infinity,turnBrake=0;
   for (let at=car.next,d=Math.max(0,left),k=0,entry=lane.entry ?? 0;at && k<12 && d<120;k++) {
@@ -191,7 +199,7 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
     if (at.isLink && at.turn!=='s' && car.v**2>target**2+4*d) turnBrake=Math.min(turnBrake,(target**2-car.v**2)/(2*Math.max(1,d)));
     // A short approach may begin inside the braking distance. See the line
     // through the preceding pieces, without guessing a turn at a fork.
-    if (at.control==='stop' || at.control==='signal' && at.signal && signalState(at.signal.node,at.signal.phase,time)==='red') {
+    if (at.control==='stop' || at.control==='signal' && at.signal && approachState(at,time)==='red') {
       stop=d+lineOf(at)-entry;
       break;
     }
@@ -209,11 +217,18 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
   // Junction line.
   car.waiting=false;
   if (stop<Math.max(26,car.v*car.v/3.4+8)) least(idm(car.v,v0,Math.max(.05,stop+1.4),0,{...DRIVER,s0:1.5}),'approach');
-  let barrier=Infinity;
+  // A walker may appear inside comfortable braking distance. Never move
+  // the front bumper through them in a coarse simulation step.
+  let barrier=obstacle?.what?.walks?car.s+Math.max(0,obstacle.gap-.4):Infinity;
   if (car.stop) {
     const d=car.stop.gap;
     least(idm(car.v,v0,Math.max(.05,d+1.4),0,{...DRIVER,s0:1.5}),'bus');
-    if (car.stop.lane===lane) barrier=car.stop.dwell?car.s:car.stop.s;
+    if (car.stop.lane===lane) barrier=Math.min(barrier,car.stop.dwell?car.s:car.stop.s);
+  }
+  const rail=railStop(car,lead);
+  if (rail<Infinity) {
+    least(idm(car.v,v0,Math.max(.05,rail+1.4),0,{...DRIVER,s0:1.5}),'rail');
+    barrier=Math.min(barrier,car.s+rail);
   }
   if (!lane.isLink && car.next?.isLink) {
     const line=lineOf(lane),d=line-car.s;

@@ -23,6 +23,11 @@ export const islandGround=(islands,x,z)=>(islands ?? []).some(i=>!i.paint && (!i
 export function generateProps(tile) {
   const {bounds:[w,n,e,s],network,vectors,region}=tile,put=new Placer(tile),{rows,own}=put,names=new Sink(),say=roadNames(tile,names,put);
   const clear=(x,z,r)=>put.clear(x,z,r),place=(...a)=>put.place(...a);
+  // ux,uz point away from the carriageway. Keep the ramp and the first
+  // two metres of landing clear while nudging masts and signs into place.
+  for (const {x,z,ux,uz} of tile.landings ?? []) {
+    put.space.claim('queue',{x:x+ux,z:z+uz,ux,uz,hu:1,hv:1.1},{id:'landing',y1:2.2});
+  }
   // What stands first is told by name, never by the order a tile happened to read its streets.
   const edges=network.edges.toSorted((a,b)=>a.id<b.id?-1:1),controls=new Map([...tile.controls].sort((a,b)=>a[0]<b[0]?-1:1));
 
@@ -42,7 +47,8 @@ export function generateProps(tile) {
     const site=signalSite(plan,arm,legs.get(plan.cluster),p,mastFits);
     if (!site) return;
     const {pole,distances,reach}=site,corner=distances.length?pole:null;
-    const yaw=Math.atan2(p.dx,p.dz),offset=hashString(plan.cluster)%1000/1000*42.4;
+    const yaw=Math.atan2(p.dx,p.dz),key=hashString(plan.cluster+'|'+edge.id);
+    const head=i=>({variant:((key>>>16)+1)*8+i,extra:key&65535});
     const mine=place('signal.mast',pole,yaw,{variant:reach,extra:arm.phase},.16,6);
     if (mine && corner) say.mast(plan,arm,corner,yaw);
     if (!cabinets.has(plan.cluster) && corner) {
@@ -51,10 +57,10 @@ export function generateProps(tile) {
     }
     if (!mine) return;
     const g=tile.height(pole[0],pole[1]);
-    for (const d of distances) rows.add('signal.head',pole[0]-rx*d,g+5.35,pole[1]-rz*d,yaw,{variant:arm.phase,extra:offset});
+    distances.forEach((d,i)=>rows.add('signal.head',pole[0]-rx*d,g+5.35,pole[1]-rz*d,yaw,head(site.indices[i])));
     // A head on the pole, facing the approach at eye height.
     const side=corner?-.32:.32;
-    rows.add('signal.head',pole[0]+rx*side,g+3.3,pole[1]+rz*side,yaw,{variant:arm.phase,extra:offset});
+    rows.add('signal.head',pole[0]+rx*side,g+3.3,pole[1]+rz*side,yaw,head(5));
   }
 
   for (const plan of controls.values()) {
@@ -388,5 +394,21 @@ export function generateProps(tile) {
     if (spot && clear(spot[0],spot[1],3)) place('sign.stop',spot,q.yaw,{},.05,2.3);
   }
   names.own('');
-  return {meshes:names.output().meshes,instances:rows.packets(),colliders:[...put.colliders,...names.colliders],meta:{}};
+  // Keep just the driving stations. The planning records also reference
+  // source roads and their neighbourhood, which stay in the worker.
+  const pickup=[];
+  for (const {id,points,order,waiting,window,total,bypass} of tile.parking.plan?.service?.lanes ?? []) {
+    const p=pointAt(points,window);
+    if (own(p.x,p.z)) pickup.push({id,points,order,waiting,window,total,bypass});
+  }
+  // Indices use the same tile ownership as packStalls. Exclude accessible
+  // bays, corrals, trailers and every other dedicated space from turnover.
+  const bays=[],uses=new Map();
+  let ordinal=0;
+  for (const p of tile.parking.stalls ?? []) if (own(p.x,p.z)) {
+    if ((!p.kind || p.kind==='car') && p.pitch>=2.5 && p.depth>=4.8 && p.depth<7 && !p.slant && !p.angled) bays.push(ordinal);
+    if (p.use) uses.set(Math.floor(p.x/32)+','+Math.floor(p.z/32),[p.x,p.z,p.use]);
+    ordinal++;
+  }
+  return {meshes:names.output().meshes,instances:rows.packets(),colliders:[...put.colliders,...names.colliders],meta:{pickup,bays:Uint32Array.from(bays),uses:[...uses.values()]}};
 }

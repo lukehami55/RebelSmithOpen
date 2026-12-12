@@ -104,7 +104,7 @@ test('bus stops once at its curb, holds with flashers, then pulls away',()=>{
       drive(c,1/fps,index,i/fps,random);
       if (c.turn===2) {assert.ok(c.v<.2 && c.lane.id==='out' && Math.abs(c.s-45)<.7);still++;}
     }
-    assert.ok(still/fps>=5.9 && still/fps<=6.1,`held ${still/fps}s`);
+    assert.ok(still/fps>=2.9 && still/fps<=3.1,`empty stop held ${still/fps}s`);
     assert.ok(c.s>70 && c.turn===0 && scans<50);
   }
 });

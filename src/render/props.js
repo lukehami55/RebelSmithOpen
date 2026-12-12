@@ -9,6 +9,7 @@ import {signKinds} from './props-signs.js';
 import {poleKinds} from './props-poles.js';
 import {furnitureKinds} from './props-furniture.js';
 import {lotKinds} from './props-lot.js';
+import {lampTable,lensShader} from '../game/traffic/lamps.js';
 
 export function createProps() {
   const atlas=signAtlas();
@@ -16,8 +17,9 @@ export function createProps() {
   material.onBeforeCompile=p=>{
     p.uniforms.atlas={value:atlas};
     p.uniforms.clock=clock;
+    p.uniforms.uSignals={value:lampTable};
     p.uniforms.uNight=env.uNight;
-    p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vSheet;varying vec2 vKind;varying vec2 vOptic;attribute vec2 aVariant;')
+    p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nuniform highp sampler2D uSignals;varying vec2 vSheet;varying vec2 vKind;varying vec2 vOptic;attribute vec2 aVariant;')
       .replace('#include <begin_vertex>',`#include <begin_vertex>
         if (uv.x == -1. && uv.y == 9.) transformed.x *= aVariant.x;
         if (uv.x <= -6.) {
@@ -41,6 +43,7 @@ export function createProps() {
         if (uv.x == -6. && aVariant.x > 1.5) vColor.rgb *= vec3(.48,1.11,2.47);`)
       .replace('#include <uv_vertex>',`#include <uv_vertex>
         vSheet=uv;vKind=aVariant;vOptic=vec2(position.x,position.y-(2.-uv.y)*.35);
+        ${lensShader}
         // The worker sends mph; the atlas stores the normal road speeds first.
         if (uv.x >= .5 && uv.x < .75 && uv.y >= 0. && uv.y < .125 && aVariant.x>0.) {
           float mph=clamp(floor(aVariant.x/5.+.5)*5.,10.,85.);
@@ -61,10 +64,16 @@ export function createProps() {
         }`)
       .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
         if (vSheet.x > -1.5 && vSheet.x < -.5 && vSheet.y>.5 && vSheet.y<4.) {
-          // Signal lamps: 1 red, 2 amber, 3 green. Same clock as game/traffic/signals.js.
+          // Only stand-alone catalogue heads carry a preview clock.
           float s=mod(clock+vKind.y+vKind.x*21.2,42.4);
-          float state=s<16.?3.:s<19.6?2.:1.;
+          float state=vKind.y<0.?-vKind.y:(s<16.?3.:s<19.6?2.:1.);
           float lit=abs(vSheet.y-state)<.25?1.:.06;
+          if (vKind.y<0. && vKind.x>.5) {
+            vec2 p=vOptic/.14;
+            float shaft=max(abs(p.y)-.14,abs(p.x)-.72);
+            float head=max(abs(abs(p.y)-p.x-.70)-.20,p.x+.06);
+            lit*=1.-.96*smoothstep(-.04,.04,min(shaft,head));
+          }
           vec3 hue=vSheet.y<1.5?vec3(1.,.05,.03):vSheet.y<2.5?vec3(1.,.55,.04):vec3(.06,1.,.45);
           float radial=length(vOptic)/.14;
           vec2 dots=fract(vOptic/.016+.5)-.5;

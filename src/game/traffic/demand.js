@@ -59,7 +59,7 @@ export function speedOf(lane,q) {
 /** What a lane lets through in an hour at most: its line (signal, stop sign) or its free flow. */
 export function capacityOf(lane) {
   if (lane.freeway || lane.cls==='motorway') return 1900;
-  if (lane.control==='signal') return 620; // about 16 s of green in 42 at 1800 an hour
+  if (lane.control==='signal') return lane.signalCapacity ?? 620;
   if (lane.control==='stop') return 420;
   return lane.minor?500:1300;
 }
@@ -81,6 +81,26 @@ export function truckShare(lane,h) {
 
 // Light vehicles by share: suburbs and towns; pickups gain in the country.
 const LIGHT=[['sedan',26],['suv',30],['pickup',15],['hatch',7],['minivan',6],['coupe',3],['van',5]];
+const LOCAL={
+  warehouse:[14,17,32,5,3,1,28],office:[40,27,8,12,5,5,3],
+  school:[22,33,9,7,21,2,6],launch:[12,38,31,5,9,1,4],
+};
+// Weight several neighbouring rows. A single small outlier should not
+// determine a whole block's traffic. Through freeways keep the highway mix.
+export function localUse(lane,tiles) {
+  if (lane.freeway || lane.speed>21 || lane.isLink) return null;
+  const [x,,z]=lane.points[lane.points.length>>1],weights=new Map();
+  let best=0,kind=null;
+  for (const tile of tiles ?? []) for (const [px,pz,use] of tile.meta?.props?.uses ?? []) {
+    const d2=(px-x)**2+(pz-z)**2;
+    if (d2>90**2) continue;
+    const k=use==='tower'?'office':use;
+    const w=(weights.get(k) || 0)+1/(400+d2);
+    weights.set(k,w);
+    if (w>best) {best=w;kind=k;}
+  }
+  return kind;
+}
 /** A kind of vehicle for a lane: heavy, bus, police, or the light mix. */
 export function pickType(lane,h,random) {
   const r=random();
@@ -91,9 +111,14 @@ export function pickType(lane,h,random) {
     return free?(q<.72?tractor:'truck'):q<.3?tractor:q<.75?'truck':'van';
   }
   const s=settingOf(lane),q=random();
-  if (!lane.freeway && /primary|secondary|tertiary/.test(lane.cls) && s>=2 && q<.02 && h>5.5 && h<23) return 'bus';
+  if (!lane.freeway && !lane.right && /primary|secondary|tertiary/.test(lane.cls) && s>=2 && q<.02 && h>5.5 && h<23) return 'bus';
   if (q>.993) return /primary|secondary|tertiary|motorway|trunk/.test(lane.cls)?'police':'sedan';
   if (q>.9985 && s>0) return 'ambulance';
+  const mix=LOCAL[lane.localUse];
+  if (mix) {
+    let w=random()*100;
+    for (let i=0;i<mix.length;i++) if ((w-=mix[i])<=0) return LIGHT[i][0];
+  }
   let w=random()*LIGHT.reduce((t,[,v],i)=>t+v*(i===2 && s===0?2:1),0);
   for (const [i,[k,v]] of LIGHT.entries()) if ((w-=v*(i===2 && s===0?2:1))<=0) return k;
   return 'sedan';

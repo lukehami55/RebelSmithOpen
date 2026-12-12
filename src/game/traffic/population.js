@@ -1,13 +1,20 @@
 // How many vehicles there are, and where they come from: every lane the player could reach holds its share for the hour
 // (demand.js), filled when it comes within reach, fed where the network begins, nudged back toward its share now and then,
 // and only ever where nobody can see a car appear or go.
-import {capacityOf,densityOf,flowOf,pickType,weekendNow} from './demand.js';
+import {capacityOf,densityOf,flowOf,pickType,weekendNow,localUse} from './demand.js';
 import {discOverlap} from '../physics/shapes.js';
 
 const CHECK=1.2; // seconds between looks at a lane
 
 export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats,rigOf,make,drop,visible,SIM,SEEN}) {
   let pool=[],poolAt=-99,turn=0,demandKey='',weekend=weekendNow();
+  function typeFor(lane) {
+    if (lane.useAt!==index.rebuilt) {
+      lane.localUse=localUse(lane,world.source?.tiles?.values?.());
+      lane.useAt=index.rebuilt;
+    }
+    return pickType(lane,hour(),R);
+  }
   const p={x:0,y:0,z:0,dx:0,dz:0,i:0},gauss=()=>(R()+R()+R()-1.5)*1.15;
   /** Room on the lane at s for a car arriving at speed v. */
   function clearAt(lane,s,gap=13) {
@@ -19,12 +26,13 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
   function canStand(lane,s,free,L=5) {
     if (index.byId.get(lane.id)!==lane) return false; // a tile left since the pool was made
     if (lane.stopAt>0 && s>=lane.stopAt) return false;
+    if (lane.railStops?.some(q=>s>q.stop-3 && s-L<q.clear)) return false;
     index.at(lane,s,p);
     const c=camera.position,d=Math.hypot(p.x-c.x,p.z-c.z);
     if (d>SIM || d<(free?14:40)) return false;
     if (!(world.ready?.(p.x,p.z) ?? true)) return false;
     // Unseen nose to tail (a rig's trailer is 15 m behind its cab).
-    if (!free && d<SEEN) for (let f=0;f<=L+.1;f+=Math.max(3,L/3)) if (visible(p.x-p.dx*f,p.y,p.z-p.dz*f)) return false;
+    if (!free && d<SEEN+L+10) for (let i=0;i<=3;i++) if (visible(p.x-p.dx*L*i/3,p.y,p.z-p.dz*L*i/3)) return false;
     // The whole body, nose to tail, clear of everyone.
     for (let f=0;f<=L;f+=Math.max(2.5,L/4)) {const x=p.x-p.dx*f,z=p.z-p.dz*f;for (const o of cars) if (Math.abs(o.x-x)<12 && Math.abs(o.z-z)<12 && Math.hypot(o.x-x,o.z-z)<Math.min(o.len,6)/2+3.2) return false;}
     // Test the whole vehicle, including a trailer well behind the nose.
@@ -86,7 +94,7 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
     lane.seen=true;
     const n=poisson(demand(lane,hour())*(lane.share ?? 1));
     for (let k=0;k<n && cars.length<cap();k++) {
-      const type=pickType(lane,hour(),R),L=rigOf(type),s=L+2+R()*(lane.length-L-6);
+      const type=typeFor(lane),L=rigOf(type),s=L+2+R()*(lane.length-L-6);
       if (s<lane.length-2 && clearAt(lane,s,Math.max(7,L)) && canStand(lane,s,free,L)) {make(lane,s,type);stats.seeded++;}
     }
   }
@@ -105,11 +113,11 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
     if (cars.length>cap()*.8 && lane.far>420) return;
     // Where the network (or the part of it kept full) begins, cars come in at the lane's flow.
     const inflow=lane.q*share*(1-fed(lane));
-    if (inflow>0 && R()<inflow/3600*dt*1.15) {const type=pickType(lane,hour(),R),L=rigOf(type),s=Math.min(lane.length-2,L+1+R()*4);if (clearAt(lane,s,Math.max(10,L)) && canStand(lane,s,false,L)) make(lane,s,type);return;}
+    if (inflow>0 && R()<inflow/3600*dt*1.15) {const type=typeFor(lane),L=rigOf(type),s=Math.min(lane.length-2,L+1+R()*4);if (clearAt(lane,s,Math.max(10,L)) && canStand(lane,s,false,L)) make(lane,s,type);return;}
     // Elsewhere only a slow correction: the flow does the rest.
     const short=want-have;
     if (short>0 && R()<Math.min(1,short*dt/(lane.freeway?18:22))) {
-      const type=pickType(lane,hour(),R),L=rigOf(type),s=L+2+R()*(lane.length-L-6);
+      const type=typeFor(lane),L=rigOf(type),s=L+2+R()*(lane.length-L-6);
       if (s<lane.length-2 && clearAt(lane,s,Math.max(lane.speed>20?18:9,L)) && canStand(lane,s,false,L)) make(lane,s,type);
     } else if (have>want*1.6+1.2 && R()<dt/20) {
       let worst=null;
