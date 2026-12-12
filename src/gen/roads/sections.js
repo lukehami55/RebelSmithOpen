@@ -2,6 +2,7 @@
 // (same direction, same offsets: halfway between the two) and each piece carries its half of the change; broken lines keep one rhythm along the whole
 // mapped segment. A piece asks only its own two neighbours, so every tile paints and drives the same street.
 import {lengthOf,pointAt,project,samples,slice} from '../../core/line.js';
+import {overlaps} from '../../data/geography.js';
 import {heading,isMinor} from './network.js';
 import {laneOffsets} from './offsets.js';
 import {designSpeed,sidesAt,taperLength} from './gores.js';
@@ -336,7 +337,7 @@ export function bayRun(edge,dir,side) {
     const match=layoutOf(next.edge).find(q=>q.dir===sign && q.side===side);
     return match?{e:next.edge,d:sign}:null;
   };
-  const seen=new Set([edge]);
+  const seen=new Set([edge]),parts=[edge];
   let before=0,after=0,last=edge,sign=dir,first=edge;
   for (const up of [true,false]) {
     let e=edge,d=dir;
@@ -344,8 +345,8 @@ export function bayRun(edge,dir,side) {
       const next=step(e,d,up);
       if (!next || seen.has(next.e) || before+edge.length+after+next.e.length>240) break;
       ({e,d}=next);seen.add(e);
-      if (up) {before+=e.length;first=e;}
-      else {after+=e.length;last=e;sign=d;}
+      if (up) {before+=e.length;first=e;parts.unshift(e);}
+      else {after+=e.length;last=e;sign=d;parts.push(e);}
     }
   }
   // The widening is already on the incoming carriageway. Count that
@@ -353,8 +354,79 @@ export function bayRun(edge,dir,side) {
   const length=before+edge.length+after;
   const incoming=side<0 && first.medianOwnsYellow && first.oneway && joins(first).a?.edge;
   const lead=first.splitBay?.lead ?? (flushEntry(incoming,first)?incoming.taperB.reach:0);
-  const entry=Math.max(0,bayEntry(edge,1,length+lead)[1]-lead);
-  return {before,after,length,last,end:sign>0?'b':'a',entry};
+  let entry=Math.max(0,bayEntry(edge,1,length+lead)[1]-lead);
+  if (side<0 && first.leftHeads)
+    entry=Math.min(entry,Math.max(0,length-first.leftHeads.at(-1)-6));
+  return {before,after,length,last,end:sign>0?'b':'a',entry,parts};
+}
+
+// Read a surveyed left bay in the direction of travel, across all its
+// pieces. A short bright transverse head on the median side must repeat
+// at least three times at a consistent pitch. Cars and stop bars alone
+// give no rhythm. Retain this evidence only on a fully widened approach.
+export function readBayHeads(edges,imagery,box) {
+  if (!imagery?.color) return;
+  const done=new Set(),rgb=[];
+  for (const e of edges) {
+    if (done.has(e) || !e.oneway || e.link || e.freeway || e.bridge || e.turns?.inferred ||
+        e.turns?.forward?.[0]?.join()!=='left' || box && !overlaps(e.box,box,15)) continue;
+    const run=bayRun(e,1,-1),first=run.parts[0];
+    if (run.length<55 || run.length>200 || !first.a.edges.some(q=>!q.out && q.edge.taperB &&
+        q.edge.lanes[0]<first.lanes[0]) || !run.parts.every(p=>p.oneway && !p.turns?.inferred)) continue;
+    const peaks=[];
+    let after=0;
+    for (const p of run.parts.toReversed()) {
+      done.add(p);
+      const off=laneOffsets(p).forward[0];
+      const light=(s,r)=>{
+        const q=pointAt(p.points,p.length-s),c=imagery.color(q.x-q.dz*(off+r),q.z+q.dx*(off+r),rgb);
+        return c?(c[0]+c[1]+c[2])/3:0;
+      };
+      for (let d=2;d<p.length-3;d+=.35) {
+        if (d+after<14) continue;
+        const a=light(d,-1.2),b=light(d,-.75);
+        if (Math.min(a,b)<155 || (a+b)/2<light(d,.95)+16) continue;
+        const base=Math.max(light(d-1.5,-1.2),light(d+1.5,-1.2));
+        if (base<75 || a<base+17 || b<base+10) continue;
+        const last=peaks.at(-1),score=a+b-2*base;
+        if (!last || d+after-last.d>4) peaks.push({d:d+after,score});
+        else if (last.score<score) Object.assign(last,{d:d+after,score});
+      }
+      after+=p.length;
+    }
+    let best=[];
+    for (let i=0;i<peaks.length-2;i++) {
+      const pitch=peaks[i+1].d-peaks[i].d;
+      if (pitch<14 || pitch>38) continue;
+      const heads=[peaks[i].d,peaks[i+1].d];
+      for (let j=i+2;j<peaks.length;j++) {
+        if (Math.abs(peaks[j].d-heads.at(-1)-pitch)>pitch*.18) break;
+        heads.push(peaks[j].d);
+      }
+      if (heads.length>best.length) best=heads;
+    }
+    if (best.length>=3) for (const p of run.parts) p.leftHeads=best;
+  }
+}
+
+// Distances from the stop end of the full bay. Keep each symbol on one
+// piece, even if a split falls right under an otherwise valid arrow.
+export function approachStations(run,edge,q,first,last,L,marks) {
+  if (q.side<0 && edge.leftHeads) return edge.leftHeads;
+  if (marks) return q.side<0?[2*marks[0]-marks[1],...marks]:marks;
+  const busy=(run.last.facts?.hpms?.aadt ?? run.last.aadt)>=18000;
+  const count=last-first>90 || busy && last-first>=40?3:last-first>=L+12?2:1;
+  const cuts=[];
+  let at=run.length;
+  for (const p of run.parts.slice(0,-1)) cuts.push(at-=p.length);
+  const out=[];
+  for (let i=0;i<count;i++) {
+    const d=first+(last-first)*i/Math.max(1,count-1);
+    const choices=[d,...cuts.flatMap(c=>[c+.6,c-L-.6])].filter(s=>s>=first && s<=last &&
+      (!out.length || s-out.at(-1)>=L+12) && !cuts.some(c=>s<c+.5 && s+L>c-.5));
+    if (choices.length) out.push(choices.sort((a,b)=>Math.abs(a-d)-Math.abs(b-d))[0]);
+  }
+  return out;
 }
 /** Paints an edge's lines between two distances. */
 export function paintLines(paint,edge,s0,s1,guide=false) {

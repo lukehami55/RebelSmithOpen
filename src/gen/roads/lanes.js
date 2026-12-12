@@ -1,5 +1,5 @@
 // Drivable lanes with connections. Points are [x,z], with a height on decks; World adds the rest.
-import {slice,lengthOf,pointAt,project,samples,tidy} from '../../core/line.js';
+import {dist,slice,lengthOf,pointAt,project,samples,tidy} from '../../core/line.js';
 import {flareAt,laneLine} from './flare.js';
 import {isMinor} from './network.js';
 import {laneOffsets} from './offsets.js';
@@ -45,9 +45,80 @@ function turnsOf(edge,dir,count,i) {
   return list[i];
 }
 
+// Paint and stop lines continue past minor entrances. Vehicle paths need
+// space to turn before reaching the centre of the opening, on BOTH roads.
+function laneTrim(e,n,trim) {
+  if (!n.accessRadius) return trim;
+  const reach=isMinor(e)?Math.max(...n.edges.map(q=>q.edge.half))+2:n.accessRadius+2.8;
+  return Math.max(trim,Math.min(e.length*.4,reach));
+}
+
+// At a skew crossing of two divided streets the two left turns may
+// have very unequal room on a short internal lane. Balance its ends
+// along the same tangent, keeping the lane and both connections intact.
+function balanceTurns(ends,short) {
+  const along=(p,v,d)=>[p[0]+v.dx*d,p[1]+v.dz*d];
+  const moves=[];
+  for (const {lane,from,to} of short) {
+    const p=lane.points[0],q=lane.points.at(-1),v=pointAt(lane.points,0);
+    const room=(list,start)=>{
+      let reach=Infinity;
+      for (const other of list) {
+        if (other.index || other.minor || other.link || other.edge===lane.edge) continue;
+        const u=pointAt(other.points,start?other.length:0),cross=v.dx*u.dz-v.dz*u.dx;
+        if (start?cross<.6:cross>-.6) continue;
+        const [x,z]=start?p:q;
+        const t=((u.x-x)*u.dz-(u.z-z)*u.dx)/cross;
+        reach=Math.min(reach,start?-t:t);
+      }
+      return reach;
+    };
+    const before=room(ends.get(from.key).in,true),after=room(ends.get(to.key).out,false);
+    if (Math.min(before,after)>=2 || Math.max(before,after)<1) continue;
+    const d=Math.max(-1.8,Math.min(1.8,(Math.min(4,after)-Math.min(4,before))/2));
+    moves.push([lane,[along(p,v,d),along(q,v,d)]]);
+  }
+  for (const [lane,points] of moves) lane.points=points;
+}
+
+// Connect two travel tangents with a circular return, extending the
+// shorter sweep with straight leads. A single chord-scaled Bezier bulges
+// backwards when one tangent intersects very near the end of the other.
+export function turnArc(p,q,dx,dz,ex,ez) {
+  const cross=dx*ez-dz*ex,dot=dx*ex+dz*ez;
+  if (Math.abs(cross)<.55) return null;
+  const x=q[0]-p[0],z=q[1]-p[1],a=(x*ez-z*ex)/cross,b=(dx*z-dz*x)/cross;
+  const reach=Math.min(a,b);
+  if (reach<1 || Math.max(a,b)>30) return null;
+  const angle=Math.atan2(cross,dot),radius=reach/Math.tan(Math.abs(angle)/2);
+  const points=[],start=a-reach,finish=b-reach;
+  const lead=[p[0]+dx*start,p[1]+dz*start],r=radius*Math.sign(cross);
+  for (let i=0,m=Math.ceil(start/1.5);i<m;i++) points.push([p[0]+dx*start*i/m,p[1]+dz*start*i/m]);
+  const steps=Math.max(Math.ceil(Math.abs(angle)/.15),Math.ceil(radius*Math.abs(angle)/1.4));
+  for (let i=0;i<=steps;i++) {
+    const t=angle*i/steps,u=r*Math.sin(t),v=r*(1-Math.cos(t));
+    points.push([lead[0]+dx*u-dz*v,lead[1]+dz*u+dx*v]);
+  }
+  for (let i=Math.ceil(finish/1.5)-1,m=i+1;i>=0;i--) points.push([q[0]-ex*finish*i/m,q[1]-ez*finish*i/m]);
+  points[points.length-1]=q.slice(0,2);
+  return {points,radius};
+}
+
+// The two tangents can miss at an acute fork. Use the tightest sampled
+// radius to slow the vehicle through the fallback curve as well.
+function minimumRadius(points) {
+  let radius=Infinity;
+  for (let i=2;i<points.length;i++) {
+    const a=points[i-2],b=points[i-1],c=points[i];
+    const area2=Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]));
+    if (area2>.0001) radius=Math.min(radius,dist(a,b)*dist(b,c)*dist(a,c)/(2*area2));
+  }
+  return radius;
+}
+
 export function buildLanes(network,controls,bounds,ground={}) {
   const {structures}=ground,onDeck=edge=>edge.bridge && structures?.has(edge)?edge:null,deckOf=new Map();
-  const lanes=[],links=[];
+  const lanes=[],links=[],short=[];
   // Round a corner a lane swings wider than its street: keep it off the walls there.
   const offWalls=(points,edge)=>network.clear && isMinor(edge) && !edge.bridge?tidy(samples(points,1.6).map((p,i,l)=>i && i<l.length-1?network.clear(p.x,p.z):[p.x,p.z]),.06):points;
   const inside=(x,z)=>x>=bounds[0] && x<bounds[2] && z>=bounds[1] && z<bounds[3];
@@ -62,7 +133,13 @@ export function buildLanes(network,controls,bounds,ground={}) {
     for (const [dir,list] of [['f',forward],['b',backward]]) {
       const base=dir==='f'?edge.points:edge.points.toReversed();
       const [from,to]=dir==='f'?[edge.a,edge.b]:[edge.b,edge.a];
-      const [t0,trim]=dir==='f'?[edge.trimA,edge.trimB]:[edge.trimB,edge.trimA];
+      let t0=laneTrim(edge,from,dir==='f'?edge.trimA:edge.trimB);
+      const trim=laneTrim(edge,to,dir==='f'?edge.trimB:edge.trimA);
+      // A median crossover may have only a couple of metres between
+      // the trims. Let each direction enter a little farther along it,
+      // so the left turn can meet its tangent before the lane starts.
+      const inner=!edge.link && !edge.bridge && edge.length<32 && controls.get(from.key)?.arms.some(a=>a.edge===edge && a.inner);
+      if (inner) t0+=Math.min(2.5,Math.max(0,edge.length-t0-trim-1));
       // Start the two routes far enough back to enter the turn pocket
       // before its arrow. Otherwise the routing node would connect two
       // parallel lanes with a sideways link at the very end of the pocket.
@@ -92,11 +169,14 @@ export function buildLanes(network,controls,bounds,ground={}) {
         lane.left=group[i-1]?.id ?? null;
         lane.right=group[i+1]?.id ?? null;
         lane.length=lengthOf(lane.points);
+        if (inner && !i && starts && ends && lane.points.length===2 && lane.length<4)
+          short.push({lane,from,to});
         const arm=controls.get(to.key)?.arms.find(a=>a.edge===edge && a.end===(dir==='f'?'b':'a'));
         if (ends && (arm?.control==='stop' || arm?.control==='signal' || arm?.control==='yield')) {
           lane.control=arm.control;
           // Behind the painted bar (roads/control.js stopLine), measured from the lane's end at the arm's trim.
-          lane.stopAt=Math.max(1,lane.length-(arm.stop!=null?arm.stop-arm.trim:arm.crosswalk?4.6:1.4));
+          const stop=arm.stop ?? arm.trim+(arm.crosswalk?4.6:1.4);
+          lane.stopAt=Math.max(1,lane.length-Math.max(0,stop-(to.accessRadius?t1:arm.trim)));
           if (arm.control==='signal') lane.signal={node:controls.get(to.key).cluster,phase:arm.phase,x:to.x,z:to.z};
         }
         deckOf.set(lane.id,onDeck(edge));
@@ -108,6 +188,7 @@ export function buildLanes(network,controls,bounds,ground={}) {
       }
     }
   }
+  balanceTurns(ends,short);
   accessRoutes(network.edges,ends,inside,lanes,links);
   for (const {node,in:incoming,out,junction=node.key} of ends.values()) {
     if (!inside(node.x,node.z)) continue;
@@ -127,7 +208,9 @@ export function buildLanes(network,controls,bounds,ground={}) {
         // assignment comes from the fork and merge, not the local bearing.
         const slip=b.link && node.gore && node.edges.some(q=>q.edge.id===b.edge && q.edge.turnFit);
         const merge=a.link && node.merge && node.edges.some(q=>q.edge.id===a.edge && q.edge.turnFit);
-        const turn=reverse?'u':slip || merge || node.exchange && b.link?'r':dot>.75?'s':cross>0?'r':'l';
+        const returnLeg=dot<-.94 && a.oneway && b.oneway && !a.link && !b.link && a.name && a.name===b.name;
+        if (returnLeg && a.index!==0) continue;
+        const turn=reverse || returnLeg?'u':slip || merge || node.exchange && b.link?'r':dot>.75?'s':cross>0?'r':'l';
         options.push({b,turn,ex,ez,slip});
       }
       const edges=new Set(options.map(o=>o.b.edge)),told=a.turns && options.some(o=>allows(a.turns,o.turn));
@@ -145,22 +228,29 @@ export function buildLanes(network,controls,bounds,ground={}) {
         // A lane that ends where its street narrows leads nowhere straight on: traffic changes lanes before it (left/right).
         if (turn==='s' && a.count>group.length && !a.minor && aside(pickOne)>a.width*.7) continue;
         const s=pickOne.b.points[0],gap=Math.hypot(s[0]-end[0],s[1]-end[1]);
-        const points=[],k=turn==='u'?Math.max(4,gap):gap*.42,steps=Math.max(2,Math.ceil(gap/1.8));
+        const corner=(turn==='l' || turn==='r') && !(a.minor && pickOne.b.minor) && !a.level && !pickOne.b.level;
+        const arc=corner && !(a.link || pickOne.b.link) &&
+          turnArc(end,s,dx,dz,pickOne.ex,pickOne.ez);
+        const points=arc?.points ?? [],k=turn==='u'?Math.max(4,gap):gap*.42;
+        const steps=turn==='u' && a.edge!==pickOne.b.edge?18:corner?Math.max(16,Math.ceil(gap/.8)):Math.max(2,Math.ceil(gap/1.8));
         // Straight on where the next lane begins a hand's breadth behind where this one ends (the inside of a bend whose pieces
         // differ in offset): a curve between them would run backwards, so the link has no length and traffic steps the gap.
         const behind=turn==='s' && gap<.6 && (s[0]-end[0])*dx+(s[1]-end[1])*dz<.02;
-        for (let i=0;i<=steps;i++) {
+        if (!arc) for (let i=0;i<=steps;i++) {
           if (behind) {points.push([...end],[...end]);break;}
           const t=i/steps,q=1-t;
           const c1=[end[0]+dx*k,end[1]+dz*k],c2=[s[0]-pickOne.ex*k,s[1]-pickOne.ez*k];
           const at=[0,1].map(j=>end[j]*q*q*q+3*c1[j]*q*q*t+3*c2[j]*q*t*t+s[j]*t*t*t);
-          points.push(a.minor && i && i<steps && network.clear?network.clear(...at):at);
+          points.push(at);
         }
+        if (a.minor && network.clear) for (let i=1;i<points.length-1;i++) points[i]=network.clear(...points[i]);
         // A link on or onto a deck rides it.
         const decks=[deckOf.get(a.id),deckOf.get(pickOne.b.id)].filter(Boolean);
         if (decks.length) for (const p of points) for (const d of decks) if (project(d.points,p[0],p[1]).distance<d.half) {p[2]=structures.height(d,p[0],p[1])+.015;break;}
+        let speed=turn==='s'?Math.min(a.speed,pickOne.b.speed):turn==='u'?3:turn==='r'?5.5:6.5;
+        if (corner) speed=Math.min(speed,Math.max(1.5,Math.sqrt(2.8*(arc?.radius ?? minimumRadius(points)))));
         links.push({id:`${a.id}=>${pickOne.b.id}`,from:a.id,to:pickOne.b.id,turn,points,length:Math.max(.5,lengthOf(points)),level:decks.length?1:0,
-          speed:turn==='s'?Math.min(a.speed,pickOne.b.speed):turn==='u'?3:turn==='r'?5.5:6.5,width:a.width,cls:a.cls,junction,name:a.name});
+          speed,width:a.width,cls:a.cls,junction,name:a.name});
       }
     }
   }
