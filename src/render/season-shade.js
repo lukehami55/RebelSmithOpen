@@ -21,7 +21,7 @@ float snNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 // How readily a spot holds snow, 0..1; px: metres to a pixel.
 float snowField(vec2 w,float px){
   float broad=px<9.?mix(snNoise(w*.085+13.),.5,smoothstep(2.5,9.,px)):.5;
-  if (px>1.6) return .5+(broad-.5)*.55;
+  if (px>1.6) return .5+(broad-.5)*.5;
   float mid=mix(snNoise(w*.41+3.),.5,smoothstep(.5,1.6,px)),fine=px<.22?mix(snNoise(w*2.3),.5,smoothstep(.07,.22,px)):.5;
   return broad*.5+mid*.32+fine*.18;
 }
@@ -88,7 +88,7 @@ void snowLay(inout vec3 albedo,inout float rough,float cover,vec3 p,float dirt){
     // Crystals that face the eye just so; which ones changes as the eye moves.
     vec3 q=p*46.,eye=normalize(cameraPosition-p);
     float g=snHash(floor(q.xz)+floor(q.y)*17.),turn=fract(g*7.13+dot(eye,vec3(3.1,5.7,4.3))*1.7);
-    tone*=1.+(1.-dirt*2.5)*step(.965,g)*smoothstep(.35,.0,abs(turn-.5))*1.1*(1.-smoothstep(9.,22.,d));
+    tone*=1.+(1.-dirt*2.5)*step(.965,g)*(1.-smoothstep(.0,.35,abs(turn-.5)))*1.1*(1.-smoothstep(9.,22.,d));
   }
   albedo=mix(albedo,tone,cover);
   rough=mix(rough,.82,cover);
@@ -104,7 +104,7 @@ void leafLay(inout vec3 albedo,vec2 w,float px,float share){
   if (far<1.) {
     vec2 q=w*9.+vec2(snNoise(w*3.1),snNoise(w*3.1+9.))*2.2,id=floor(q);
     vec2 f=fract(q)-.5;
-    float h=snHash(id),on=step(1.-share,h)*smoothstep(.46,.34,length(f*vec2(1.,1.5)));
+    float h=snHash(id),on=step(1.-share,h)*(1.-smoothstep(.34,.46,length(f*vec2(1.,1.5))));
     vec3 leaf=h*31.-floor(h*31.)<.4?vec3(.27,.115,.028):fract(h*31.)<.75?vec3(.3,.19,.045):vec3(.13,.07,.03);
     albedo=mix(albedo,leaf,on*(1.-far));
   }
@@ -118,51 +118,54 @@ export const SEASON_APPLY=standard=>/* glsl */`
 #if defined( SEASON ) && defined( SEASON_LIVE )
 // No snow anywhere in sight, nothing wet or lying: the same for every pixel, so all of it is passed by at once (most of the year).
 #if SEASON < 4 || SEASON == 9
-if (rectAreaLights[6].color.x>=.5 || rectAreaLights[5].color.x>.004 || rectAreaLights[5].color.z>.004)
+vec3 sWet=seasonWet();
+#elif SEASON == 4 || SEASON == 6 || SEASON == 11
+vec3 sWet=vec3(seasonWet().x,0.,0.);
 #else
-if (rectAreaLights[6].color.x>=.5)
+vec3 sWet=vec3(0.);
 #endif
+if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
 {
   vec3 sAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition,sN=(vec4(nonPerturbedNormal,0.)*viewMatrix).xyz;
   // Every screen derivative here, before any branch: inside one, a block of pixels that its edge cuts has none to give (black dots along the edge).
   vec3 sDx=dFdx(-vViewPosition),sDy=dFdy(-vViewPosition);
   float sPx=max(length((vec4(sDx,0.)*viewMatrix).xz),length((vec4(sDy,0.)*viewMatrix).xz))*.7+1e-4;
-  float sLie=snowLie(sAt);
-  vec3 sWet=seasonWet();
-  #if SEASON < 4 || SEASON == 9
+  float sLie=snowOpen(sAt);
+  // One shelter lookup shared by snow and meltwater. A bridge can have a wet deck and a dry road underneath.
+  if (sLie>0. || sWet.x>.004) {
+    float openSky=1.-snowShelter(sAt);
+    sLie*=openSky;
+    sWet.x*=openSky;
+  }
   if (sLie>0. || sWet.x>.004 || sWet.z>.004)
-  #else
-  if (sLie>0.)
-  #endif
   {
     float sField=snowField(sAt.xz,sPx),sCover=0.,sDirt=0.,sRough=${standard?'roughnessFactor':'1.'};
     #if SEASON == 1 || SEASON == 2
       // Plowed: bare wheel ways with a film of salt, what the blade left along the edge, and thin packed snow on some stretches.
       float sEdge=seasonEdge+(sField-.5)*(SEASON == 2?1.5:.9)+(snNoise(sAt.xz*.13+2.)-.5)*.6;
-      float sHeld=snowCover(sLie,sField,sN.y,.4),sSide=smoothstep(SEASON == 2?1.6:.95,SEASON == 2?.4:.15,sEdge)*smoothstep(.12,.5,sLie);
+      float sHeld=snowCover(sLie,sField,sN.y,.4),sSide=(1.-smoothstep(SEASON == 2?.4:.15,SEASON == 2?1.6:.95,sEdge))*smoothstep(.12,.5,sLie);
       float sPacked=smoothstep(.5,.78,snNoise(sAt.xz*.019+5.)*.75+sField*.25)*(SEASON == 2?.55:.38);
       float sNew=sHeld*(1.-smoothstep(.15,.6,sLie))*.5;
       sCover=max(max(sSide,sNew),sPacked*sHeld*smoothstep(.32,.62,sField+.06));
       sDirt=mix(.25,.55,smoothstep(.2,.9,sSide))*(.7+.6*sField);
-      diffuseColor.rgb*=mix(1.,.7,sWet.x*(.55+.45*sField));
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.22,.215,.205),.26*sLie*(1.-sWet.x*.75)*(.6+.8*sField));
-      if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(.015+.5*smoothstep(1.5,.0,seasonEdge)*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.)))*(1.-sCover));
+      if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(.015+.5*(1.-smoothstep(.0,1.5,seasonEdge))*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.)))*(1.-sCover));
     #elif SEASON == 3
       // Shovelled, by some more than others.
       float sCare=smoothstep(.4,.6,snNoise(sAt.xz*.043+71.));
       float sHeld=snowCover(sLie,sField,sN.y,.4);
       sCover=sHeld*mix(smoothstep(.5,.72,sField)*.75,.94,sCare*smoothstep(.1,.5,sLie));
       sDirt=.1+.16*sField;
-      diffuseColor.rgb*=mix(1.,.72,sWet.x*(1.-sCover));
       if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*.16*smoothstep(.35,.7,snNoise(sAt.xz*.06+31.))*(1.-sCover));
     #elif SEASON == 9
       // Curb and gutter: the bank the plow leaves.
       sCover=snowCover(sLie,.5+(sField-.5)*.7,sN.y,-.2)*smoothstep(.16,.42,sField+sLie*.3);
       sDirt=(.12+.5*smoothstep(.35,.75,snNoise(sAt.xz*1.3+7.)))*(.7+.6*sField);
-      diffuseColor.rgb*=mix(1.,.7,sWet.x);
       if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*.42*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.))*(1.-sCover)*smoothstep(.6,.9,sN.y));
     #elif SEASON == 4
-      sCover=snowCover(sLie,.5+(sField-.5)*.75+.07,sN.y,.46);
+      // South-facing pitches shed first during thaw. Keep level roofs and the shaded pitch cooler.
+      float sMelt=sWet.x*max(0.,sN.z);
+      sCover=snowCover(sLie*(1.-.36*sMelt),.5+(sField-.5)*.75+.07,sN.y,.46+.17*sMelt);
     #elif SEASON == 6
       sCover=snowCover(sLie,sField,sN.y,.4);
     #elif SEASON == 11
@@ -182,18 +185,37 @@ if (rectAreaLights[6].color.x>=.5)
       sCover=snowCover(sLie,.5+(sField-.5)*.5,sN.y,.62);
     #endif
     #if SEASON != 10 && SEASON != 12
+    if (sWet.x>.004) {
+      // Water collects first in the same hollows that held snow. Dirty banks turn to slush.
+      float sFilm=sWet.x*(.42+.58*smoothstep(.26,.7,sField))*smoothstep(.18,.86,sN.y);
+      float sSlush=sWet.x*smoothstep(.04,.42,sDirt);
+      sDirt+=.23*sSlush;
+      #if SEASON == 6
+        diffuseColor.rgb*=1.-.25*sFilm;
+      #else
+        diffuseColor.rgb*=1.-.42*sFilm;
+        // Lambert paving has no specular term. Use the existing horizon radiance at glancing angles.
+        ${standard?'roughnessFactor=sRough=mix(sRough,min(.32,sRough),sFilm);':`
+        float grazing=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+        totalEmissiveRadiance+=rectAreaLights[0].color*(.012+.14*pow4(grazing))*sFilm*(1.-sCover+.35*sCover*sSlush);
+        `}
+      #endif
+    }
     // The lumps' slope: taken where the lie begins it may be nothing to go by, so anything wild is let go.
     float sH=sField*.05*(1.-smoothstep(.03,.12,sPx)),sHx=dFdx(sH),sHy=dFdy(sH);
     sHx=abs(sHx)<.02?sHx:0.;sHy=abs(sHy)<.02?sHy:0.;
     if (sCover>0.) {
       snowLay(diffuseColor.rgb,sRough,sCover,sAt,clamp(sDirt,0.,1.));
+      // The underlying field still shows through unbroken snow, even beyond the range of bumps.
+      diffuseColor.rgb*=1.+sCover*(sField-.58)*.18;
+      sRough-=.33*sCover*sWet.x*smoothstep(.05,.55,sDirt);
       // Snow fills the grain under it and has a soft surface of its own.
       // Its soft lumps, bumped from the same field by screen derivatives: no more noise to look up.
       vec3 sN0=nonPerturbedNormal;
       if (sPx<.12) {
         vec3 r1=cross(sDy,sN0),r2=cross(sN0,sDx);
         float det=dot(sDx,r1);
-        sN0=normalize(abs(det)*sN0-sign(det)*(sHx*r1+sHy*r2));
+        if (abs(det)>1e-12) sN0=normalize(abs(det)*sN0-sign(det)*(sHx*r1+sHy*r2));
       }
       normal=normalize(mix(normal,sN0,sCover));
       ${standard?'roughnessFactor=sRough;metalnessFactor*=1.-sCover;':''}

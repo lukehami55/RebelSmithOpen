@@ -93,8 +93,10 @@ export function yearOf(lat,lon,height=0) {
     at(phase) {
       const d=ring(phase*DAYS),t=warmth(here,d),swe=sample(own.swe,d),cover=sample(own.cover,d);
       const late=d>=MID,grown=sample(warm,d)/short,down=sample(chill,d),grow=(a,b)=>late?0:ramp(a,b,grown);
-      const leaf=1-ramp(270,500,down)*(1-grow(170,430))*(1-keep);
-      const autumn=ramp(75,255,down)*(1-grow(45,175))*(1-mild*.8)*(1-arid*.4);
+      // The first trees shed while late crowns are still turning. Keep the
+      // transition broad even where a cold upland autumn accumulates chill fast.
+      const leaf=1-ramp(205,520,down)*(1-grow(170,430))*(1-keep);
+      const autumn=ramp(45,318,down)*(1-grow(45,175))*(1-mild*.8)*(1-arid*.4);
       const bloom=grow(90,240)*(late?0:1-grow(280,500))*(1-keep*.85)*(1-arid*.5);
       const litter=ramp(120,420,down)*(1-.3*ramp(500,1100,down))*(1-grow(0,150))*(1-keep)*(1-arid*.6);
       // The height at which half the ground is white, and how fast that changes with height.
@@ -105,10 +107,12 @@ export function yearOf(lat,lon,height=0) {
       // The odds of snow change evenly with height near here, and jump at the snow line where that is a mountain away.
       const slope=clamp(-base*gap/(gap*gap+3600)+.004*3600/(gap*gap+3600),0,.02)*(1-ramp(300,900,Math.abs(gap)));
       const snow=lying(base),depth=sample(thick,d),dormant=sample(dormancy,d);
+      // As the last banks recede, their runoff still wets the exposed paving.
+      const runoff=Math.max(0,lying(logit(sample(own.cover,d-5)))-snow);
+      const wet=clamp(ramp(.01,.9,snow)*(.1+.9*ramp(-9,2,t))+.75*runoff*ramp(-2,4,t));
       return {phase,day:d,tempC:t,snow,snowDepth:swe*.0042+snow*.04,snowBase:base,snowSlope:slope,snowLine:high,autumn,leaf,bloom,litter,dormant,
         hills:lying(Math.max(base+slope*300,(height+(lon<-102?2000:400)-high)/SHED)),ice:sample(ice,d),iceDepth:depth,
-        // Meltwater: some snow about and a day above freezing.
-        wet:ramp(.01,.9,snow)*(.1+.9*ramp(-9,2,t)),cold:ramp(3,-2,t)};
+        wet,cold:ramp(3,-2,t)};
     }};
 }
 

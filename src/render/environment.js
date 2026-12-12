@@ -3,6 +3,7 @@ import * as THREE from 'three';
 
 export const env={
   uNight:{value:0},
+  uHour:{value:10.2}, // local clock for lighting schedules, even after the sun is fully down
   uSun:{value:new THREE.Vector3(.5,.7,.5).normalize()},
   uSunColor:{value:new THREE.Color(1,.95,.86)},
   uTime:{value:0},
@@ -16,7 +17,7 @@ export const env={
   uWet:{value:0},    // meltwater on paving
   uLitter:{value:0}, // leaves lying
   uDormant:{value:0}, // lawns brown: cool-season grass after hard cold, warm-season (the South) after frost; green where winters are mild
-  season:{phase:.54,month:6,name:'Midsummer',label:'July 16',tempC:22,snowDepth:0,ice:0,snowy:0,warm:0}, // phase 0..1 through the year; what the region allows
+  season:{phase:.54,month:6,name:'Midsummer',label:'July 16',tempC:22,height:0,rain:1.3,snowDepth:0,ice:0,snowy:0,warm:0}, // phase 0..1 through the year; what the region allows
   // What shines besides standing lamps, drawn by render/light-field.js. Whoever fills a list empties it: beams are the
   // headlamps (game/fx/beams.js) {x,y,z,ux,uz,reach,rgb,k}; glows are free for anything else {x,y,z,r,high,rgb,k}.
   beams:[],glows:[],

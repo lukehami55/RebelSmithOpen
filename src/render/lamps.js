@@ -46,7 +46,7 @@ export function createLamps({scene,instancer,world,renderer}) {
         // Drawn just before the lens, not through its housing.
         vec4 m=viewMatrix*vec4(place.xyz,1.);m.xyz*=1.-min(aimed>.5?.06:.4,(aimed>.5?.08:.35)/max(far,.5));m.xy+=position.xy*2.*s;gl_Position=projectionMatrix*m;
       }`,
-    fragmentShader:`varying vec2 vUv;varying vec3 vTone;varying float vCore;void main(){float d=length(vUv);if (d>1.) discard;float k=1.-d;gl_FragColor=vec4(vTone*k*k*(k*.42+smoothstep(vCore,0.,d)*1.5),1.);\n#include <colorspace_fragment>\n}`});
+    fragmentShader:`varying vec2 vUv;varying vec3 vTone;varying float vCore;void main(){float d=length(vUv);if (d>1.) discard;float k=1.-d;gl_FragColor=vec4(vTone*k*k*(k*.42+(1.-smoothstep(0.,vCore,d))*1.5),1.);\n#include <colorspace_fragment>\n}`});
   const glow=new THREE.Mesh(geometry,material);
   Object.assign(glow,{frustumCulled:false,matrixAutoUpdate:false,renderOrder:5,visible:false,name:'lamp glow'});
   scene.add(glow);
@@ -80,13 +80,21 @@ export function createLamps({scene,instancer,world,renderer}) {
     let list=doors.get(tile);
     if (list) return list;
     doors.set(tile,list=[]);
+    const [west,north,east,south]=tile.bounds;
     for (const f of tile.meta.buildings?.frontage ?? []) {
-      const shop=/strip|retail|mainstreet|pad|bigbox|fuel|hotel|mall|restaurant/.test(f.kind),every=shop || /apartment|office|civic|school|church|medical/.test(f.kind);
+      const shop=/strip|retail|mainstreet|pad|bigbox|fuel|hotel|mall|restaurant/.test(f.kind),lobby=/apartment|office|tower|midrise|highrise|civic|school|church|medical/.test(f.kind);
+      const rgb=/office|medical|fuel|bigbox/.test(f.kind)?WHITE:shop || lobby?SOFT:WARM;
       for (const d of f.doors ?? (f.door?[f.door]:[])) {
-        if (!d || !every && hashPoint(...fixedOf(d.x,d.z,world.origin),7)%5>1) continue;
+        // Neighbours also list the frontage. Only the tile holding the threshold supplies its pool.
+        if (!d || d.x<west || d.x>=east || d.z<north || d.z>=south) continue;
+        if (!shop && !lobby && hashPoint(...fixedOf(d.x,d.z,world.origin),7)%5>1) continue;
         // Wall lamps throw their light out from the wall, not into the house.
-        const x=d.x+d.dirX*(shop?2:1.2),z=d.z+d.dirZ*(shop?2:1.2),g=world.groundAt(x,z);
-        if (g) list.push({x:d.x+d.dirX*.3,y:g.y+(shop?3.2:2.6),z:d.z+d.dirZ*.3,r:shop?10:6,high:shop?3:2.4,rgb:SOFT,k:shop?.7:.42,ux:d.dirX,uz:d.dirZ,throw:shop?2.2:1.3});
+        const x=d.x+d.dirX*(shop?2:1.2),z=d.z+d.dirZ*(shop?2:1.2),g=world.groundAt(x,z) ?? world.groundAt(d.x,d.z);
+        if (g) {
+          const high=(shop?3:lobby?2.8:2.4)+(d.lift ?? 0);
+          list.push({x:d.x+d.dirX*.3,y:g.y+high,z:d.z+d.dirZ*.3,r:shop?10:6,high,rgb,k:shop?.76:lobby?.56:.42,
+            ux:d.dirX,uz:d.dirZ,throw:shop?2.2:lobby?1.8:1.3,wall:true});
+        }
       }
     }
     return list;
