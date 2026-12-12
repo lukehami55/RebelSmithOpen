@@ -27,6 +27,7 @@ export const controls=[
   ['Drone','Rise','rise','rise'],
   ['Drone','Descend','descend','descend'],
   ['Drone','Fast','boost','boost'],
+  ['Drone','Clean view on or off','view','view'],
   ['Drone','Aim a strike','attack','attack'],
   ['Drone','Confirm strike','confirm','confirm'],
   ['Drone','Cancel strike','cancel','cancel'],

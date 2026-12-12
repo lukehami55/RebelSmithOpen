@@ -165,7 +165,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   }
   if (waterFx) {
     events.on('splash',e=>{waterFx.splash(e.x,e.z,clamp((e.size ?? 1)*(e.speed ?? 3)*.16,.2,5),e.y);audio.play('splash',{gain:clamp((e.speed ?? 3)/9,.25,1.2),x:e.x,y:e.y,z:e.z});});
-    events.on('wake',e=>waterFx.wake(e.id ?? 'wake',e.x,e.z,Math.atan2(e.vx,e.vz),e.speed,e.size,e.y));
+    events.on('wake',e=>waterFx.wake(e.id ?? 'wake',e.x,e.z,Math.atan2(e.vx,e.vz),e.speed,e.size,e.y,e.hull));
   } else events.on('splash',e=>{effects.splash(e.x,e.y,e.z,clamp((e.speed ?? 3)*.4,.4,5));audio.play('splash',{gain:clamp((e.speed ?? 3)/9,.25,1.2),x:e.x,y:e.y,z:e.z});});
 
   // --- tiles arriving --------------------------------------------------------------
@@ -396,7 +396,10 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       if (mode==='drive') requestMode('walk');
       else if (mode==='walk' && found) {if (found.moving) hud?.note('It has to stop first'); else board(found);}
     }
-    if (i.view) rig.toggleView();
+    if (i.view) {
+      if (mode==='fly') hud?.toggleCapture();
+      else rig.toggleView();
+    }
     if (i.wheel) rig.zoomBy(Math.exp(i.wheel*.001));
     const locked=input.locked,aimSlow=mode==='walk' && combat.carbine.state.aiming?.55:1,k=mode==='drive'?.005:locked?.0021*aimSlow:.004;
     lookX=i.lookX*k+i.stickX*2.7*dt*aimSlow;lookY=i.lookY*k*.9+i.stickY*2.0*dt*aimSlow;
@@ -446,7 +449,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     w.landed=0;
     if (w.pushed>3) {rig.shake(.5);audio.play('body',{gain:.7});}
     w.pushed=0;
-    if (w.steps!==lastSteps) {lastSteps=w.steps;const step=walker.step();audio.play(step==='wood'?'step_wood':step,{gain:clamp(.45+w.speed*.1,.4,1.1)});}
+    if (w.steps!==lastSteps) {lastSteps=w.steps;audio.footstep(w);effects.footstep(w);}
     found=transit.busy?null:garage.near(w.x,w.y,w.z) ?? boats.near(w.x,w.y,w.z);
   }
   function update(dt,now=time+dt) {
@@ -479,7 +482,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       if (d.wet>0) {events.emit('splash',{x:d.x,y:d.y-.3,z:d.z,speed:clamp(d.wet,1,7),size:.6});d.wet=0;}
       d.bump=0;
     }
-    drone.setVisible(droneOut);
+    drone.setVisible(droneOut && !(mode==='fly' && hud?.capturing));
     drone.render(dt,mode==='fly');
     setFocus();
     const v=ride(),s=v.state;
@@ -581,6 +584,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     return {mode,time,listener:{x:camera.position.x,y:camera.position.y,z:camera.position.z,fx:dirV.x,fz:dirV.z},speed:mode==='drive'?s.speed:mode==='walk'?w.speed:Math.hypot(d.vx,d.vy,d.vz),rpm:s.rpm,throttle:s.throttle,boosting:s.boosting,voice:v.spec.voice,dead:v.wrecked,
       slide:v.slideAmount(),grounded:s.grounded>0,paved:isPaved(v.surface),surface:v.surface,inCar:rig.inCar,horn:i.horn,vy:mode==='walk'?w.vy:0,
       effort:mode==='fly'?clamp(Math.hypot(d.ax,d.az)/18+Math.abs(d.vy)/14,0,1):0,altitude:g?focus.y-g.y:0,carDistance:Math.hypot(s.x-focus.x,s.z-focus.z),droneDistance:Math.hypot(d.x-focus.x,d.y-focus.y,d.z-focus.z),droneOn:droneOut,
+      traffic:traffic.cars,wheels:s.wheels,
       town:clamp(traffic.cars.length/40,0,1),green:clamp(1-(surfaceOf(g?.surface).grip-.6)*1.6,.3,1)};
   }
   function state() {
@@ -590,7 +594,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     marks.target=cs.target;
     return {mode,paused,time,focus,yaw:activeYaw(),speed:mode==='drive'?s.speed:mode==='walk'?Math.hypot(w.vx,w.vz):Math.hypot(d.vx,d.vz),altitude:g?Math.max(0,focus.y-g.y):0,
       surface:mode==='drive'?v.surface:w.surface,firstPerson:rig.eyes,view:mode==='drive'?rig.driveView:rig.walkView,prompt,sprinting:w.sprinting,
-      car:{x:s.x,y:s.y,z:s.z,yaw:v.heading(),forward:s.forward,rpm:s.rpm,gear:s.gear,throttle:s.throttle,brake:s.brake,nitro:s.nitro,boosting:s.boosting,health:v.health,fire:v.fire?.lit ?? 0,wrecked:v.wrecked,own:v.hero,type:v.type ?? 'own',grounded:s.grounded,airTime:s.airTime,upY:s.upY,slide:v.slideAmount(),recovered:s.recovered ?? 0},
+      car:{x:s.x,y:s.y,z:s.z,yaw:v.heading(),forward:s.forward,rpm:s.rpm,gear:s.gear,throttle:s.throttle,brake:s.brake,nitro:s.nitro,boosting:s.boosting,health:v.health,fire:v.fire?.lit ?? 0,wrecked:v.wrecked,own:v.hero,dashboard:!!(v.hero && v.model?.ready),type:v.type ?? 'own',grounded:s.grounded,airTime:s.airTime,upY:s.upY,slide:v.slideAmount(),recovered:s.recovered ?? 0},
       walker:{x:w.x,y:w.y,z:w.z,vx:w.vx,vy:w.vy,vz:w.vz,grounded:w.grounded,phase:w.phase,surface:w.surface,swimming:w.swimming,under:w.swim?.under ?? 0,breath:swim?.state.breath ?? 1},drone:{x:d.x,y:d.y,z:d.z,vx:d.vx,vy:d.vy,vz:d.vz,recovered:d.recovered},
       combat:cs,marks,traffic:traffic.cars.length,people:people.people.length,particles:effects.particles.live,ruins:destruct.state(),waypoint:waypoint.mark,hold};
   }
@@ -604,7 +608,10 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     get near() {return found;},
     setMode:requestMode,board,
     /** What shows over the world whether or not time passes. */
-    overlay(dt,now) {beacon.update(dt,camera,spawned?waypoint.mark:null,focus,now);},
+    overlay(dt,now) {
+      if (mode==='fly' && hud?.capturing) beacon.group.visible=false;
+      else beacon.update(dt,camera,spawned?waypoint.mark:null,focus,now);
+    },
     /** After a menu closes by a gesture: the mouse steers again. */
     grab() {if (!paused) input.relock();},
     setPaused(v) {paused=!!v;waypoint.cancel();input.setEnabled(!paused);audio.setPaused(paused);events.emit('paused',{paused});},
