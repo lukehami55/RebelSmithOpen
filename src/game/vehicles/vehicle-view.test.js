@@ -59,6 +59,10 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
   // The new guides must sit in front of the insert on both curved corners.
   // Keep bloom centred on the original high-mounted pair.
   assert.ok(model.lenses.tail.every(p=>p.y>.37));
+  const stop={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};
+  tail.material.onBeforeCompile(stop);
+  assert.match(stop.fragmentShader,/totalEmissiveRadiance\*=uHighStop/);
+  assert.equal(stop.uniforms.uHighStop.value,0);
   for (const side of [-1,1]) for (const [x,y] of [[.36,.146],[.69,.17]]) {
     ray.set(new THREE.Vector3(side*x,y,-3),new THREE.Vector3(0,0,1));
     const [guide,insert,body]=ray.intersectObject(model.body,true);
@@ -80,6 +84,14 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
   model.update(car,.016,{wear:[0,0,0,1]});assert.equal(paint.clearcoat,0);
   model.update(car,.016,{wear:[0,0,0,0]});assert.ok(paint.clearcoat>.8);
   assert.deepEqual(labels,['4','RPM','BOOST']);
+  car.state.brake=1;
+  model.update(car,.25,{night:1,lights:true});
+  const braking=tail.material.emissiveIntensity;
+  assert.ok(stop.uniforms.uHighStop.value>.95);
+  car.state.brake=0;
+  model.update(car,.25,{night:1,lights:true});
+  assert.ok(stop.uniforms.uHighStop.value<.05);
+  assert.ok(tail.material.emissiveIntensity>0 && tail.material.emissiveIntensity<braking*.35);
   const eye=model.cockpit.clone().add(car.state);
   for (const steer of [-.6,0,.6]) {
     model.update(car,.016,{steer});model.group.updateMatrixWorld(true);

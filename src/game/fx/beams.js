@@ -43,7 +43,7 @@ export function createBeams(scene) {
           if (k<SPOTS) {const anchor=lens(v,'head',side),px=anchor?.x ?? v.x+c*lx+fx*(v.front-.06),pz=anchor?.z ?? v.z-sn*lx+fz*(v.front-.06),dx=camera.position.x-px,dz=camera.position.z-pz,l=Math.hypot(dx,dz) || 1,face=clamp((dx*fx+dz*fz)/l,0,1);
             if (face>.02) {spots.setMatrixAt(k,m.makeScale(.75,.75,.75).setPosition(px,anchor?.y ?? v.y+v.lamp,pz));aSpot.setXYZW(k,1.2,1.1,.9,night*v.head*near*(.12+face*face*face*1.1));k++;}}
           if (k<SPOTS) {const anchor=lens(v,'tail',side),px=anchor?.x ?? v.x+c*lx+fx*(v.rear+.05),pz=anchor?.z ?? v.z-sn*lx+fz*(v.rear+.05),dx=camera.position.x-px,dz=camera.position.z-pz,l=Math.hypot(dx,dz) || 1,face=clamp(-(dx*fx+dz*fz)/l,0,1);
-            if (face>.02) {spots.setMatrixAt(k,m.makeScale(.42,.42,.42).setPosition(px,anchor?.y ?? v.y+v.lamp+.1,pz));aSpot.setXYZW(k,1,.02,.012,night*near*face*face*(.2+.75*v.brake));k++;}}
+            if (face>.02) {spots.setMatrixAt(k,m.makeScale(.42,.42,.42).setPosition(px,anchor?.y ?? v.y+v.lamp+.1,pz));aSpot.setXYZW(k,1,.02,.012,night*near*face*face*((anchor?0:.13)+.56*v.brake));k++;}}
         }
       }
       spots.count=k;spots.visible=k>0;

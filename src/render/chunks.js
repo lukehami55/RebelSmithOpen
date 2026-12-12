@@ -6,6 +6,13 @@ import {ShaderChunk} from 'three';
 import {LAMP_LIGHT} from './light-field.js';
 import {SEASON_APPLY,SEASON_PARS} from './season-shade.js';
 
+// Near-ground aerosols pick out successive blocks and tree lines. Keep
+// the extra optical depth bounded at long range, and share the expression
+// between the impostors and the detailed geometry during their handoff.
+const STREET_AIR=/* glsl */`
+  thick += min(fogDensity,.00016) * d * 1.55 / (1. + .0028*d + .014*abs(climb));
+`;
+
 const CASCADES=/* glsl */`
 #if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
   {
@@ -87,6 +94,7 @@ export const HAZE_VERTEX=/* glsl */`
   vec3 dir = ( vec4( mvPosition.xyz / max( d, 1e-4 ), 0.0 ) * viewMatrix ).xyz;
   float climb = dir.y * d;
   float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 620.0 ) ) * 620.0 / climb );
+  ${STREET_AIR}
   vec3 through = exp( -max( 0.0, thick ) * vec3( .76, .98, 1.32 ) ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
   float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
   facing *= facing;
@@ -151,6 +159,7 @@ export function installChunks() {
     // Extinction thins with height above the viewer, so flights look out over it.
     float climb = dir.y * d;
     float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 620.0 ) ) * 620.0 / climb );
+    ${STREET_AIR}
     // Where the drawn country ends the air closes over it.
     vec3 through = exp( -max( 0.0, thick ) * vec3( .76, .98, 1.32 ) ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
     float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );

@@ -163,6 +163,7 @@ export function createPlayerCar(scene,assets) {
     }
     if (counts.every(Boolean)) lenses[kind]=pair.map((v,i)=>v.divideScalar(counts[i]));
   }
+  const highStop={value:0};
   const lamps={brake:[],head:[],reverse:[]},levels={brake:0,head:0,reverse:0};
   let inside=false,display=null,ready=false,steeringWheel=null,wheelAxis=null;
   let gloves=null,hands=true,glass=null;
@@ -249,6 +250,14 @@ export function createPlayerCar(scene,assets) {
     const front0=CAR.half[2]+.12,worn=(m,glass)=>{
       m.onBeforeCompile=s=>{
         s.uniforms.uWear=uWear;
+        if (lamps.brake.includes(m)) {
+          // Split the high stop pair from the bumper running lights in
+          // body space. Both use the same material and draw submission.
+          s.uniforms.uHighStop=highStop;
+          s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nuniform float uHighStop;')
+            .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+            if (vWearAt.y>${(CAR.cg+.29).toFixed(3)}) totalEmissiveRadiance*=uHighStop;`);
+        }
         s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>\nuniform vec4 uWear;varying vec3 vWearAt;\n${WEAR_VERTEX}`)
           .replace('#include <begin_vertex>',`#include <begin_vertex>\nvWearAt=vec3(transformed.x,transformed.y+${CAR.cg},transformed.z);transformed=wearCrush(transformed,vec2(transformed.z/${front0.toFixed(2)},transformed.x/.98),uWear);`);
         // Alpha blending attenuates both lobes. Keep the exterior pane's
@@ -263,7 +272,7 @@ export function createPlayerCar(scene,assets) {
         s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\nuniform vec4 uWear;varying vec3 vWearAt;\n${WEAR_FRAGMENT}`)
           .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>\nif (dot(uWear,uWear)>1e-6) wearSurface(vWearAt,vec2(vWearAt.z/${front0.toFixed(2)},vWearAt.x/.98),uWear,${glass},diffuseColor.rgb,roughnessFactor,metalnessFactor);`);
       };
-      m.customProgramCacheKey=()=>'player-car-2'+(glass?'g':'');
+      m.customProgramCacheKey=()=>'player-car-3'+(glass?'g':lamps.brake.includes(m)?'s':'');
     };
     const gather=(filter,matrix,into,name,shadow=true)=>{
       const by=new Map();
@@ -390,7 +399,8 @@ export function createPlayerCar(scene,assets) {
       levels.brake=damp(levels.brake,s.brake>.08 || s.handbrake?1:0,20,dt);
       levels.head=damp(levels.head,lights?1:0,5,dt);
       levels.reverse=damp(levels.reverse,reversing?1:0,12,dt);
-      for (const m of lamps.brake) m.emissiveIntensity=(levels.brake*1.5+levels.head*.3+.055)*(1+night)*intact;
+      highStop.value=levels.brake;
+      for (const m of lamps.brake) m.emissiveIntensity=(levels.brake*.89+levels.head*.19+.035)*(1-.28*night)*intact;
       for (const m of lamps.head) m.emissiveIntensity=(levels.head*4.5+.13)*(1+night)*intact;
       for (const m of lamps.reverse) m.emissiveIntensity=levels.reverse*2.4;
       if (ground) {

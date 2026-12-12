@@ -108,7 +108,12 @@ const KINDS={
       clump=mix(.5,clump,max(1.-smoothstep(105.,150.,range),smoothstep(.02,.08,A.z+A.w)));
     }
     if (A.z>.02) strawy=smoothstep(.45,.75,gNoise(w*.19+9.)*.62+gNoise(w*.44+3.)*.38);
-    vec3 cLawn=turf*mix(.88,1.12,macro)*mix(.94,1.06,broad),cDry=dryTurf*mix(.86,1.1,macro);
+    // Keep visible variation across mown yards even after individual
+    // blades have faded into the ground. Dry and shaded patches differ.
+    vec3 cLawn=turf*mix(.81,1.17,macro)*mix(.92,1.07,broad)*mix(.89,1.07,patchy);
+    vec3 cDry=dryTurf*mix(.78,1.15,macro)*mix(.87,1.1,patchy);
+    cLawn*=vec3(.88,.98,.95);
+    cDry*=vec3(.94,.99,.94);
     vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet))*mix(.72,1.2,clump)*mix(.92,1.08,broad);
     vec3 cForest=mix(mix(pal[3],pal[2],.22)*1.2,pal[2]*.86,.12+.62*smoothstep(.4,.72,clump))*mix(.82,1.16,patchy);
     vec3 cSoil=pal[4]*mix(.82,1.14,patchy),cGravel=pal[5]*mix(.88,1.1,patchy)*mix(.95,1.05,macro),cSand=pal[6]*mix(.9,1.07,macro),cCrop=pal[7]*mix(.85,1.15,macro)*mix(vec3(1.24,1.12,1.),vec3(.76,.9,.98),wet);
@@ -122,7 +127,7 @@ const KINDS={
     if (A.x>.3 && range<70.) {
       vec2 lawn=w/38.,id=floor(lawn),at=fract(lawn);
       float a=gHash(id+11.)*3.1416,s=dot(w,vec2(cos(a),sin(a)))*2.9,edge=at.x*(1.-at.x)*at.y*(1.-at.y)*16.;
-      cLawn*=1.+.045*sin(s)*smoothstep(.1,.5,edge)*smoothstep(.35,.7,wet)*(1.-smoothstep(28.,66.,range))*step(.4,gHash(id+5.));
+      cLawn*=1.+.083*sin(s)*smoothstep(.1,.5,edge)*smoothstep(.2,.6,wet)*(1.-smoothstep(35.,69.,range))*step(.25,gHash(id+5.));
     }
     // Where the last drawn trees end, a wood is its crowns seen from far off, not its floor.
     if (A.w>.02 && range>1700.) {
@@ -230,11 +235,16 @@ const KINDS={
         exposed-=snowShelter(vGround);
       #endif
       float film=roadFilm*exposed*(1.-.32*age)*(.72+.28*drift);
-      float shade=1.-.10*film;
+      // Water settles in shallow depressions and next to the gutter.
+      // Reuse the pavement grain and repair mask, even as the film dries.
+      float basin=.57*drift+.43*gNoise(n*.64)+.08*(1.-smoothstep(.0,.8,abs(seasonEdge)));
+      float pool=smoothstep(.78,.87,basin+.21*film);
+      roadSheen=film*(.16+.84*pool)*(1.-smoothstep(75.,240.,range));
+      float shade=1.-.10*film-.23*roadSheen;
       #ifdef SEASON_LEAN
         shade*=1.-.38*film;
         float grazing=1.-abs(dot(normalize(vViewPosition),viewMatrix[1].xyz));
-        shade+=.62*film*grazing*grazing;
+        shade+=.24*film*grazing*grazing;
       #endif
       near*=shade;
       flatColor*=shade;
@@ -383,13 +393,33 @@ const fragment=kind=>/* glsl */`
 export function groundProgram(program,kind) {
   program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGround;')
     .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvGround=(modelMatrix*vec4(transformed,1.)).xyz;');
-  program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}\nvec2 groundSlope=vec2(0.);`)
+  program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}\nvec2 groundSlope=vec2(0.);float roadSheen=0.;`)
     .replace('#include <map_fragment>',fragment(kind))
     .replace('#include <normal_fragment_maps>',`
       {
         vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
         normal=normalize(normal+(tx*groundSlope.x-tz*groundSlope.y)*.55);
       }`);
+  if (kind==='street') program.fragmentShader=program.fragmentShader.replace('#include <opaque_fragment>',`
+    #if NUM_RECT_AREA_LIGHTS > 6
+    if (roadSheen>.001) {
+      // Return the sky on the reflected bearing. Limit the lobe where
+      // the view becomes nearly parallel to a road on the horizon.
+      vec3 eye=normalize(vViewPosition);
+      vec3 ray=(vec4(reflect(-eye,normal),0.)*viewMatrix).xyz;
+      float az=rectAreaLights[3].color.z;
+      float alignment=.5+.5*dot(normalize(ray.xz+1e-5),vec2(cos(az),sin(az)));
+      vec3 reflection=mix(rectAreaLights[0].color,rectAreaLights[1].color,alignment*alignment);
+      float graze=1.-clamp(dot(normal,eye),0.,1.);
+      float film=roadSheen*(.025+.46*pow4(graze))*smoothstep(-.15,.04,ray.y);
+      #ifdef SEASON_LIVE
+        film*=1.-smoothstep(.01,.22,snowOpen(vGround));
+      #endif
+      outgoingLight=mix(outgoingLight,reflection,film);
+    }
+    #endif
+    #include <opaque_fragment>`);
+
 }
 
 /** source: {key, cover: texture|null, bounds} of the tile; null for fixed kinds. */

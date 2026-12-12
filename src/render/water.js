@@ -215,7 +215,11 @@ const WAVES=/* glsl */`
       tone=mix(tone,tone*1.5+vec3(.012,.022,.016),(1.-smoothstep(.2,2.4,body))*step(0.,body)*(code==2 || code>5?1.:.2));
       tone=mix(tone,vec3(.037,.053,.022),max(0.,-wBed)*.67);
       tone+=vec3(.032,.037,.012)*max(0.,wBed);
-      if (code==7) tone=mix(tone,vec3(.05,.085,.072),smoothstep(60.,4.,off)*.6);
+      // A short green path through clear shallows. Silt, plants and
+      // deep water keep the tint read from the overhead survey.
+      float shallows=(1.-smoothstep(.5,3.,body))*(1.-smoothstep(.24,1.16,vTone.x));
+      tone+=vec3(.002,.034,.019)*shallows*smoothstep(.04,.42,body);
+      if (code==7) tone=mix(tone,vec3(.032,.105,.094),(1.-smoothstep(4.,60.,off))*.62);
       tone*=mix(.86,1.12,gust);
       if (wMat>0.) tone=mix(tone,mix(mix(vec3(.07,.112,.028),vec3(.128,.172,.045),smoothstep(.3,.7,wLeaf.x)),vec3(.145,.145,.06),smoothstep(.5,.72,wLeaf.y)*.55),wMat);
       diffuseColor.rgb=mix(tone,vec3(.74,.77,.78),wFoam);
@@ -231,9 +235,13 @@ const LIGHT=/* glsl */`
   vec3 geometryNormal=normal,geometryViewDir=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition);
   roughnessFactor=mix(min(.42,sqrt(roughness*roughness+wSpread*wSpread*.35)),.9,max(wFoam,wMat));
   roughnessFactor=mix(roughnessFactor,mix(.21,.86,wIceSnow),wIce);
-  vec3 irradiance=getAmbientLightIrradiance(ambientLightColor),radiance=vec3(0.),sunColor=vec3(0.);
+  // ambientLightColor carries the down-sun horizon in this renderer.
+  // Adding it here would light the lake twice and turn it orange at dusk.
+  vec3 irradiance=vec3(0.),radiance=vec3(0.),sunColor=vec3(0.);
   #if defined( USE_LIGHT_PROBES )
-    irradiance+=getLightProbeIrradiance(lightProbe,geometryNormal);
+    irradiance=getLightProbeIrradiance(lightProbe,geometryNormal);
+  #else
+    irradiance=getAmbientLightIrradiance(ambientLightColor);
   #endif
   #if NUM_DIR_LIGHTS > 0
   {
