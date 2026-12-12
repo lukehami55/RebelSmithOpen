@@ -9,6 +9,21 @@ test('small or narrow footprints stay closed shells', () => {
   assert.equal(planGarage(rect(70,22)),null);
 });
 
+test('the drive through the street door clears the core, columns and ticket reader', async()=>{
+  const {Sink}=await import('../buildings/mesh.js'),{frame}=await import('../buildings/poly.js');
+  const {layoutOf,buildGarage}=await import('./build.js'),{meets}=await import('../../world/clearance.js');
+  for (const [l,w] of [[32,12],[42,16],[40,23],[68,30],[64,36],[90,52]]) {
+    const f=frame(0,0,.37),ring=rect(l,w).map(q=>f.world(...q));
+    const p={b:{levels:3},reg:{ring,frame:f}},tile={vectors:{roads:[]},rawHeight:()=>0},sink=new Sink();
+    const {g,f:axis}=layoutOf(p,tile),d=g.entrance,[x,z]=axis.world(d.u+2.2,d.v);
+    assert.ok(d.width>=4.7);
+    const lane={x,z,ux:axis.c,uz:axis.s,hu:3,hv:d.width/2-.25};
+    buildGarage(sink,p,tile,0,3,[.5,.5,.5]);
+    for (const c of sink.colliders) if (c.y0<2.1 && c.y1>.1)
+      assert.ok(!meets(lane,c),`${l}x${w} blocked by ${c.kind}`);
+  }
+});
+
 test('laps meet the flat ends: one lap climbs one storey and every deck is reached', () => {
   const g=planGarage(rect(64,36),{levels:4});
   const a=g.u0+g.end,z=g.u1-g.end;

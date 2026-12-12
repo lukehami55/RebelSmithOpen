@@ -5,6 +5,13 @@
 export const SPANDREL=1.07,SLAB=.3,PITCH=2.7,DEPTH=5.3;
 const END=7,BAY=8.4,MIN_LENGTH=40,MIN_WIDTH=30;
 
+// The stair core occupies the first six metres of the street wall. Let the
+// entry slide along that wall and narrow before it clips the core or column.
+function streetDoor(u,lo,hi,target) {
+  const a=lo+6.4,b=hi-.85,width=Math.min(7,b-a);
+  return {u,v:Math.max(a+width/2,Math.min(b-width/2,target)),width,end:0};
+}
+
 /**
  * local: footprint ring in a frame (u along, v across); levels: decks under the roof (0 = guess); height: mapped metres (0 unknown).
  * -> null when no ramped deck fits (the building stays a plain shell), else
@@ -31,7 +38,7 @@ export function planGarage(local,{levels=0,height=0,floor=0}={}) {
   const spans=Math.max(1,Math.round(run/BAY));
   for (let i=0;i<=spans;i++) for (let b=0;b<=n2;b++) columns.push([u0+end+run*i/spans,v0+b*M]);
   for (const u of [u0,u1]) for (let b=1;b<n2;b++) columns.push([u,v0+b*M]);
-  const entrance={u:u0,v:(bays[0].v0+bays[0].v1)/2,width:Math.min(7,M-2),end:0};
+  const entrance=streetDoor(u0,v0,bays[0].v1,v0+M/2);
   return {swap,u0,u1,v0,v1,L,W,fh,levels:n,end,run,bays,cores,columns,entrance,spans};
 }
 
@@ -54,7 +61,9 @@ export function planFlat(local,{levels=0,height=0}={}) {
   while (v+DEPTH*2+AISLE<=v1-.2+1e-6) {rows.push({v:v+DEPTH/2,fv:-1},{v:v+DEPTH*1.5+AISLE,fv:1});v+=DEPTH*2+AISLE;}
   if (v+DEPTH+AISLE<=v1-.2+1e-6) rows.push({v:v+DEPTH/2,fv:-1});
   const core=[u0,v0,u0+5,v0+6],turn=AISLE+.5;
-  return {flat:true,swap,u0,u1,v0,v1,L,W,fh,levels:n,rows,core,turn,entrance:{u:u0,v:(v0+v1)/2,width:Math.min(7,W-2)}};
+  const aisles=rows.map(r=>r.v-r.fv*(DEPTH+AISLE)/2),mid=(v0+v1)/2;
+  const target=aisles.sort((a,b)=>Math.abs(a-mid)-Math.abs(b-mid))[0] ?? mid;
+  return {flat:true,swap,u0,u1,v0,v1,L,W,fh,levels:n,rows,core,turn,entrance:streetDoor(u0,v0,v1,target)};
 }
 const FLAT_LENGTH=24,FLAT_WIDTH=12,AISLE=6.2;
 /** Stalls of deck k of a flat garage: rows along u, clear of the turning aisles at both ends. */

@@ -44,7 +44,10 @@ export function flatShell(sink,lay,tile,colour) {
     const ground=tile.height ?? tile.rawHeight,ga=ground(...e.a)-floor,gb=ground(...e.f.world(e.len,0))-floor;
     if (Math.min(ga,gb)<-.5) face(shell,[e.W(0,0,Math.min(ga,-.55)-.3),e.W(e.len,0,Math.min(gb,-.55)-.3),e.W(e.len,0,-.55),e.W(0,0,-.55)],tone,concrete,e.out(0,-1));
     const n=Math.max(1,Math.round(e.len/8.4));
-    for (let i=0;i<n;i++) column(sink,shell,e.W,e.f,e.len*i/n,.5,-.4,top+SPANDREL-.05,bare,concrete);
+    for (let i=0;i<n;i++) {
+      const at=e.len*i/n,inDoor=gap && at>gap[0]-.35 && at<gap[1]+.35;
+      column(sink,shell,e.W,e.f,at,.5,inDoor?fh-SLAB:-.4,top+SPANDREL-.05,bare,concrete);
+    }
   }
   const [c0,d0,c1,d1]=g.core;
   core(sink,shell,W,f,out,c0,d0,c1,d1,top+3.2,bare,concrete);

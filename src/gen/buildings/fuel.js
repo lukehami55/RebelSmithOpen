@@ -10,7 +10,7 @@ import {hashString} from '../../core/rng.js';
 const PAINT=[FINISH.paint,0],METAL=[FINISH.metal,0],DARK=[FINISH.dark,0],GLASS=[FINISH.glass,0],SIGN=[FINISH.sign,0],CONCRETE=[FINISH.concrete,0];
 const FINE=[FINISH.metal,FADE.fine],FINE_DARK=[FINISH.dark,FADE.fine],FINE_PAINT=[FINISH.paint,FADE.fine];
 const GRADES=['#2f6fb5','#3c8d3a','#c43c2d','#e3b524'].map(rgb),YELLOW=rgb('#e4b51c'),SHELL=rgb('#e9e8e3'),STEEL=rgb('#9a9c9e'),HOSE=[.035,.035,.04];
-// Dispenser: 1.25 m along the island, .52 across, 2.25 high with its valance; cars stand 1.95 m out from the island's middle.
+// Dimensions in metres. Car centres stand 1.95 m outside the kerb.
 export const DISPENSER={along:1.25,across:.52,high:2.25},LANE=2.05;
 
 /** Where each dispenser of an island stands, along it: [u]. Two in a row on a long island. */
@@ -25,8 +25,7 @@ export function fuelSpots(i,id) {
   const c=Math.cos(i.angle),s=Math.sin(i.angle),out=[],W=(u,v)=>[i.x+c*u-s*v,i.z+s*u+c*v];
   dispensersOf(i).forEach((u,k)=>{
     for (const q of [-1,1]) {
-      // A car on the +v side facing +u has the island on its right.
-      const [x,z]=W(u-.3,q*(i.width/2+LANE-.1)),dir=q>0?[c,s]:[-c,-s],stand=W(u,q*(i.width/2+.55));
+      const [x,z]=W(u-.3*q,q*(i.width/2+LANE-.1)),dir=q>0?[c,s]:[-c,-s],stand=W(u,q*(i.width/2+.55));
       out.push({x,z,heading:Math.atan2(dir[0],dir[1]),dir,side:'left',pump:`${id}${k}`,stand,island:id});
     }
   });
@@ -34,7 +33,7 @@ export function fuelSpots(i,id) {
 }
 
 /** Island, dispensers, bollards and the bin of one island. look: {stripe, fascia}. */
-export function island(sink,i,tile,look,id,seed) {
+export function island(sink,i,tile,look,id,seed,first=1) {
   const c=Math.cos(i.angle),s=Math.sin(i.angle),gy=tile.height(i.x,i.z),T=sink.buf('bldgTrim'),N=sink.near('bldgTrim',FADE.fine),F=(u,y,v)=>[i.x+c*u-s*v,y,i.z+s*u+c*v];
   const L=i.length/2,W=i.width/2,top=gy+.18,band=look?.stripe ?? rgb('#c43c2d');
   // The island: a kerbed slab with rounded ends, painted where cars come close.
@@ -52,16 +51,18 @@ export function island(sink,i,tile,look,id,seed) {
     sink.colliders.push({type:'cylinder',x,z,r:.1,y0:gy,y1:top+1.1,kind:'post',material:'metal'});
   }
   // Bin, squeegee bucket and towels on one post.
-  const bu=(dispensersOf(i).at(-1)>0?1:-1)*(L-1.1),[bx,,bz]=F(bu,0,0);
-  post(T,bx,bz,top,top+.82,.24,.24,12,rgb('#4b4d50'),PAINT);
-  post(T,bx,bz,top+.82,top+.92,.25,.2,12,rgb('#3a3c3f'),PAINT);
-  box(T,F,bu-.11,bu+.11,top+.92,top+1.25,-.06,.06,STEEL,METAL,'');
-  box(N,F,bu-.16,bu+.16,top+.55,top+.78,.24,.4,rgb('#2d5fa5'),FINE_PAINT,'');
-  box(N,F,bu-.13,bu+.13,top+1.25,top+1.5,-.12,.12,SHELL,FINE_PAINT,'');
-  sink.colliders.push({type:'cylinder',x:bx,z:bz,r:.28,y0:gy,y1:top+1.3,kind:'post',material:'metal'});
+  if (Number.isFinite(i.bin)) {
+    const bu=i.bin,[bx,,bz]=F(bu,0,0);
+    post(T,bx,bz,top,top+.82,.24,.24,12,rgb('#4b4d50'),PAINT);
+    post(T,bx,bz,top+.82,top+.92,.25,.2,12,rgb('#3a3c3f'),PAINT);
+    box(T,F,bu-.11,bu+.11,top+.92,top+1.25,-.06,.06,STEEL,METAL,'');
+    box(N,F,bu-.16,bu+.16,top+.55,top+.78,.24,.4,rgb('#2d5fa5'),FINE_PAINT,'');
+    box(N,F,bu-.13,bu+.13,top+1.25,top+1.5,-.12,.12,SHELL,FINE_PAINT,'');
+    sink.colliders.push({type:'cylinder',x:bx,z:bz,r:.28,y0:gy,y1:top+1.3,kind:'post',material:'metal'});
+  }
   dispensersOf(i).forEach((u,k)=>{
     sink.own(`${id}${k}`,'metal');
-    dispenser(sink,F,u,top,band,look,seed+k);
+    dispenser(sink,F,u,top,band,look,seed+k,first+k);
     const [x,,z]=F(u,0,0);
     sink.colliders.push({type:'prism',ring:[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>{const p=F(u+a*DISPENSER.along/2,0,b*DISPENSER.across/2);return [p[0],p[2]];}),y0:top,y1:top+DISPENSER.high,kind:'pump',material:'metal',explosive:true,fuel:true,x,z});
   });
@@ -69,7 +70,7 @@ export function island(sink,i,tile,look,id,seed) {
 }
 
 /** One multi-product dispenser: cabinet, screens and readers each side, grade buttons, nozzles in their boots, hoses. */
-function dispenser(sink,F,u,y,band,look,seed) {
+function dispenser(sink,F,u,y,band,look,seed,number) {
   const T=sink.buf('bldgTrim'),N=sink.near('bldgTrim',FADE.fine),D=sink.near('bldgDetail',FADE.trim),a=DISPENSER.along/2,d=DISPENSER.across/2,H=DISPENSER.high;
   const body=seed%3?SHELL:rgb('#d9d7d0'),trim=look?.fascia && Math.max(...look.fascia)<.85?look.fascia:band;
   box(T,F,u-a-.04,u+a+.04,y,y+.12,-d-.04,d+.04,rgb('#5b5d60'),PAINT,'d');
@@ -103,7 +104,7 @@ function dispenser(sink,F,u,y,band,look,seed) {
   // Pump number over the valance on each end.
   for (const q of [-1,1]) {
     const G=(s,h,w)=>F(u+q*(a+.03+w),h,-q*s);
-    lettering(sink,G,0,y+H-.3,.16,String(seed%8+1),[.97,.96,.93],.3,.002,.1);
+    lettering(sink,G,0,y+H-.3,.16,String(number),[.97,.96,.93],.3,.002,.1);
   }
 }
 
@@ -140,8 +141,8 @@ export function forecourtExtras(sink,{cover,tile,store,free,seed}) {
   let k=0;
   for (const t of spots) {
     if (k>2) break;
-    const sA=wall.len*t,[x,z]=wall.at(sA,.9),yaw=Math.atan2(wall.nx,wall.nz),need=[.6,1.1,.6][k];
-    if (!free(x,z,need)) continue;
+    const sA=wall.len*t,[x,z]=wall.at(sA,.6),yaw=Math.atan2(wall.nx,wall.nz),need=[.6,1.1,.6][k];
+    if (sA<need+.15 || wall.len-sA<need+.15 || !free(x,z,need,{x,z,ux:wall.rx,uz:wall.rz,hu:need,hv:.5})) continue;
     const g=Math.min(floor,tile.height(x,z)),G=(a,y,b)=>wall.F(sA+a,y,b);
     if (own(x,z)) {
       if (k===0) {

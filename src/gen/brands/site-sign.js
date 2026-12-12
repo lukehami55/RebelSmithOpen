@@ -29,8 +29,8 @@ function named(p) {
 const SIGNED=/^(strip|retail|bigbox|pad|fuel|hotel|civic|church|school|office|apartment|highrise|medical|warehouse|industrial)$/;
 
 const BACKS=[5,6.2,7.4,8.6,10,11.5,13.5,16,19],ALONG=[0,1,-1,2,-2,3,-3,4,-4,5,-5];
-const at=(road,ux,uz,form,lines,back,k,dir,scale)=>{
-  const x=road.x-ux*back+road.tx*k*4,z=road.z-uz*back+road.tz*k*4,size=signSize(form,lines,scale);
+const at=(road,ux,uz,size,back,k,dir,scale)=>{
+  const x=road.x-ux*back+road.tx*k*4,z=road.z-uz*back+road.tz*k*4;
   return {x,z,dir,scale,shape:{x,z,ux:dir[0],uz:dir[1],hu:size.hu,hv:size.hv},foot:{x,z,ux:dir[0],uz:dir[1],hu:size.foot,hv:size.hv},size};
 };
 /**
@@ -38,13 +38,14 @@ const at=(road,ux,uz,form,lines,back,k,dir,scale)=>{
  * smaller, before it is ever turned edge-on. A monument stands low by the walk and is read from the street it fronts: at each spot it is
  * tried across the street first, then square to it, then smaller.
  */
-function* tries(road,ux,uz,form,lines) {
+function* tries(road,ux,uz,form,lines,price) {
   const across=[-road.tz,road.tx],along=[road.tx,road.tz];
+  const sizes=new Map([1,.8,.64].map(k=>[k,signSize(form,lines,k,price)]));
   if (form==='pylon') {
-    for (const dir of [across,along]) for (const scale of dir===across?[1,.8,.64]:[.8,.64]) for (const back of BACKS) for (const k of ALONG) yield at(road,ux,uz,form,lines,back,k,dir,scale);
+    for (const dir of [across,along]) for (const scale of dir===across?[1,.8,.64]:[.8,.64]) for (const back of BACKS) for (const k of ALONG) yield at(road,ux,uz,sizes.get(scale),back,k,dir,scale);
     return;
   }
-  for (const scale of [1,.8,.64]) for (const back of BACKS) for (const k of ALONG) for (const dir of scale>.7?[across,along]:[across]) yield at(road,ux,uz,form,lines,back,k,dir,scale);
+  for (const scale of [1,.8,.64]) for (const back of BACKS) for (const k of ALONG) for (const dir of scale>.7?[across,along]:[across]) yield at(road,ux,uz,sizes.get(scale),back,k,dir,scale);
 }
 
 /** Every sign of the tile. Signs of buildings next door are claimed too, so both tiles know what stands by the seam. */
@@ -59,7 +60,7 @@ export function placeSiteSigns(sink,plan,tile,ctx) {
     if (!road) continue;
     const l=Math.hypot(road.x-cx,road.z-cz) || 1,ux=(road.x-cx)/l,uz=(road.z-cz)/l,wanted=r?.site ?? (lines.length>2 || p.kind==='bigbox'?'pylon':'monument');
     const form=wanted==='pylon' && road.weight<.5 && lines.length<2?'monument':wanted;
-    for (const t of tries(road,ux,uz,form,lines)) {
+    for (const t of tries(road,ux,uz,form,lines,p.biz?.fuel)) {
       if (!space.known(t.x,t.z) || tile.surfaceAt(t.x,t.z)!=='ground') continue;
       // Only the foot need be on open ground under a raised cabinet, but nothing of it hangs over the street or a walk.
       if (space.surface('siteSign',t.shape) || space.standing('siteSign',t.shape,{gap:.5,y1:t.size.top,ignore:['tree']})) continue;

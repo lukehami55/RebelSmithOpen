@@ -2,7 +2,7 @@
 // building and its surroundings comes to the same answer.
 import {CATALOGUE} from './catalogue.js';
 import {departmentOf,fold,kindWord,sameBusiness,signText,unfit} from './names.js';
-import {edgeDistance,inside} from '../buildings/poly.js';
+import {edgeDistance,inside,orientedBox} from '../buildings/poly.js';
 
 /** The recipe a place record supports, or null. Its own brand speaks first, then its name. */
 const recipes=new WeakMap();
@@ -82,13 +82,17 @@ export function assignPlaces(buildings,places) {
   // A filling station is a roof on posts and a shop: whichever holds the record, both belong to it.
   const fuel=new Map();
   for (const b of shops) {
-    if (b.kind!=='canopy') continue;
+    if (b.kind!=='canopy' || b.area<38 || !stations.length) continue;
     let found=null;
     for (const place of stations) {
       const d=inside(place.x,place.z,b.ring)?0:edgeDistance(place.x,place.z,b.ring);
       if (d<46 && (!found || rank(place,d)>rank(found.place,found.d))) found={place,d};
     }
-    if (found) fuel.set(b,found.place);
+    if (found) {
+      // An awning or narrow link beside the same shop is not a pump roof.
+      const {w,d}=orientedBox(b.ring);
+      if (d>=4.6 && w>=7 && (d>=7 || w/d<4)) fuel.set(b,found.place);
+    }
   }
   for (const b of shops) {
     const list=(given.get(b) ?? []).slice(),mapped=fold(b.name);
@@ -121,16 +125,27 @@ export function assignPlaces(buildings,places) {
     out.set(b.id,{anchor,tenants:shared?tenants:b.kind==='bigbox'?tenants.slice(0,4).filter((t,i)=>!i || t.brand && t.place.confidence>.9 && fits(t.place,'bigbox',b.area)<.5):tenants.slice(0,1),centre,fuel:false});
   }
   onceInARow(shops,out);
-  // The station's shop: the nearest unnamed small building beside its canopy.
+  // A place point in the shop is at least as useful as one under the canopy.
+  // Do not lend a brand to a nearby shed, school or occupied strip.
   for (const [canopy,place] of fuel) {
-    if (shops.some(b=>b.kind!=='canopy' && out.get(b.id)?.anchor && sameBusiness(out.get(b.id).anchor.place,place))) continue;
-    let best=null,least=34;
+    let best=null,least=34,known=null,named=null;
+    const brand=recipeFor(place);
     for (const b of shops) {
-      if (b.kind==='canopy' || b.area<45 || b.area>1500 || out.get(b.id)?.anchor) continue;
-      const d=Math.min(...b.ring.map(q=>edgeDistance(q[0],q[1],canopy.ring)));
-      if (d<least) {least=d;best=b;}
+      if (!/^(pad|retail|strip|warehouse|commercial|fuel|civic)$/.test(b.kind) || b.area<45 || b.area>1500) continue;
+      const biz=out.get(b.id),match=biz?.anchor && sameBusiness(biz.anchor.place,place);
+      if (!match && (biz || b.kind==='civic')) continue;
+      const [w,n,e,s]=canopy.box;
+      if (b.box[0]>e+46 || b.box[2]<w-46 || b.box[1]>s+46 || b.box[3]<n-46) continue;
+      const agrees=b.name && (sameBusiness(b,place) || brand && fold(b.name)===fold(brand.text));
+      if (!match && b.name && !agrees) continue;
+      const d=Math.min(...b.ring.map(q=>edgeDistance(...q,canopy.ring)),...canopy.ring.map(q=>edgeDistance(...q,b.ring)));
+      if (match && d<46 && (!known || d<known.d)) known={biz,d};
+      if (agrees && d<34 && (!named || d<named.d)) named={b,d};
+      if (!match && d<least) {least=d;best=b;}
     }
-    if (best) out.set(best.id,{anchor:tenant(place),tenants:[tenant(place)],centre:out.get(best.id)?.centre ?? '',fuel:true});
+    if (named) best=named.b;
+    if (known) known.biz.fuel=true;
+    else if (best) out.set(best.id,{anchor:tenant(place),tenants:[tenant(place)],centre:'',fuel:true});
   }
   return out;
 }

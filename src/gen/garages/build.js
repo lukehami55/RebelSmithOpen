@@ -285,17 +285,19 @@ export function core(sink,b,W,f,out,u0,v0,u1,v1,y1,colour,extra) {
   face(b,[W(u0+1,v,.3),W(u0+2.6,v,.3),W(u0+2.6,v,y1-1),W(u0+1,v,y1-1)],[.08,.1,.12],[FINISH.glass,0],out(0,side));
   sink.colliders.push({type:'prism',kind:'building',ring:[[u0,v0],[u1,v0],[u1,v1],[u0,v1]].map(([a,c])=>f.world(a,c)),y0:W(0,0,-.4)[1],y1:W(0,0,y1)[1]});
 }
-/** The door from the street: a yellow clearance bar hung before it, a gate arm on its post, a pay booth, a lamp. */
+/** A striped clearance bar and a ticket reader tucked against the stair core.
+ * Keep the drive-through opening free even on the narrowest level decks. */
 export function entrance(sink,b,W,f,door,g,lamp,extra) {
   const o=door.end?1:-1,u=door.u-o*.6,h=2.15,v0=door.v-door.width/2,v1=door.v+door.width/2,paintFinish=[FINISH.paint,NEAR];
   box(b,(s,yy,q)=>W(u+s,q,yy),-.08,.08,h,h+.16,v0+.2,v1-.2,YELLOW,paintFinish);
   for (const v of [v0+.4,v1-.4]) box(b,(s,yy,q)=>W(u+s,q,yy),-.012,.012,h+.16,g.fh-SLAB,v-.012,v+.012,[.2,.2,.2],extra);
-  const ug=door.u-o*3;
-  box(b,(s,yy,q)=>W(ug+s,q,yy),-.04,.04,1,1.08,door.v,v1-.3,[.9,.9,.88],paintFinish);
-  box(b,(s,yy,q)=>W(ug+s,q,yy),-.18,.18,0,1.1,door.v-.4,door.v,[.75,.1,.08],paintFinish);
-  const ub=door.u-o*4.5;
-  box(b,(s,yy,q)=>W(ub+s,q,yy),-.7,.7,0,2.4,v0-1.6,v0-.2,[.8,.8,.76],extra);
-  sink.colliders.push({type:'prism',kind:'post',ring:[[ub-.7,v0-1.6],[ub+.7,v0-1.6],[ub+.7,v0-.2],[ub-.7,v0-.2]].map(([a,c])=>f.world(a,c)),y0:W(0,0,0)[1],y1:W(0,0,2.4)[1]});
+  const dark=[.035,.036,.04],front=u+o*.087,out=[f.c*o,0,f.s*o];
+  for (let v=v0+.28;v<v1-.51;v+=.52) face(b,[W(front,v,h),W(front,v+.19,h),W(front,v+.3,h+.16),W(front,v+.11,h+.16)],dark,paintFinish,out);
+  const ug=door.u-o*2.6,F=(s,y,q)=>W(ug+s,v0+q,y);
+  box(b,F,-.22,.22,0,1.28,-.36,-.035,YELLOW,paintFinish,'d');
+  box(b,F,-.17,.17,.82,1.2,-.035,-.01,dark,paintFinish,'b');
+  box(b,F,-.10,.10,1.02,1.12,-.01,0,[.55,.85,.74],lamp,'b');
+  sink.colliders.push({type:'prism',kind:'post',ring:[[-.22,-.36],[.22,-.36],[.22,0],[-.22,0]].map(([a,c])=>f.world(ug+a,v0+c)),y0:W(0,0,0)[1],y1:W(0,0,1.28)[1]});
   box(b,(s,yy,q)=>W(door.u-o*1.2+s,q,yy),-.25,.25,g.fh-SLAB-.3,g.fh-SLAB-.05,door.v-.8,door.v+.8,[1,.95,.85],lamp,'u');
 }
 export function stallPaint(paint,W,s,y,lean) {

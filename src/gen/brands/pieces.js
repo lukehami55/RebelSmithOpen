@@ -125,9 +125,12 @@ export function sign(sink,F,s,y,h,text,{ink,panel=null,maxW=9,o=.06,depth=.16,mi
 
 /** How wide and tall a site sign is: {w, hu, hv, foot, top} with hu, hv half extents in plan of all of it. */
 export function signSize(form,lines,fit=1,price=false) {
-  const main=lines[0],rows=lines.slice(1,form==='monument'?4:6).length,long=layoutText(main.text).width;
-  const w=(form==='monument'?Math.min(4.2,Math.max(2.4,1.1+long*.42)):Math.min(4.4,Math.max(2.7,1.2+long*.4)))*fit;
-  return {w,hu:w/2+(form==='monument'?.27:.1),hv:.36,foot:form==='monument'?w/2+.27:w>3?w*.36+.2:.25,top:form==='monument'?4:9};
+  const monument=form==='monument',rows=lines.slice(1,monument?4:6).length,long=layoutText(lines[0].text).width;
+  const w=(monument?Math.min(4.2,Math.max(2.4,1.1+long*.42)):Math.min(4.4,Math.max(2.7,1.2+long*.4)))*fit;
+  const mainH=(monument?1.05:1.7)*(.4+.6*fit),rowH=.62,priceH=price?1.32:0;
+  const base=monument?.75:form==='pole'?5.4:rows>2?3:4.3;
+  const top=base+mainH+rows*rowH+priceH+(monument?.14:.08);
+  return {w,hu:w/2+(monument?.27:.1),hv:.36,foot:monument?w/2+.27:w>3?w*.36+.2:.25,top,base,mainH,rowH,priceH};
 }
 
 /**
@@ -138,19 +141,23 @@ export function siteSign(sink,at,form,lines,{stone=rgb('#8f877a'),trim=[.05,.05,
   const [dx,dz]=at.dir,nx=-dz,nz=dx,g=at.ground,T=sink.buf('bldgTrim');
   // Two faces back to back; each is a face frame of its own.
   const face=sgn=>(s,y,o=0)=>[at.x+dx*s*sgn+nx*(o)*sgn,y,at.z+dz*s*sgn+nz*(o)*sgn],F=face(1),B=face(-1);
-  const main=lines[0],rest=lines.slice(1,form==='monument'?4:6),{w}=signSize(form,lines,fit);
-  const mainH=(form==='monument'?1.05:1.7)*(.4+.6*fit),rowH=.62,total=mainH+rest.length*rowH+(price?1.1:0),y0=g+(form==='monument'?.75:form==='pole'?5.4:rest.length>2?3:4.3),y1=y0+total;
+  const main=lines[0],rest=lines.slice(1,form==='monument'?4:6),{w,base,mainH,rowH,priceH,top}=signSize(form,lines,fit,price);
+  const y0=g+base,y1=y0+mainH+rest.length*rowH+priceH;
   const extra=[FINISH.sign,0];
   if (form==='monument') {
     box(sink.buf('bldgWall'),F,-w/2-.25,w/2+.25,g-.4,y0,-.34,.34,stone,[.3,WALL.stone*256+seed],'d');
     box(T,F,-w/2-.12,w/2+.12,y0,y1+.14,-.2,.2,trim,METAL,'d');
   } else {
     const legs=w>3?[-w*.36,w*.36]:[0],t=w>3?.14:.2;
-    for (const c of legs) box(T,F,c-t,c+t,g-.4,y0+.05,-t,t,trim,METAL,'ud');
+    for (const c of legs) {
+      box(T,F,c-t,c+t,g-.4,y0+.05,-t,t,trim,METAL,'ud');
+      const [x,,z]=F(c,g);
+      sink.colliders.push({type:'cylinder',x,z,r:t*1.3,y0:g-.4,y1:y0,kind:'post'});
+    }
     box(T,F,-w/2-.08,w/2+.08,y0-.08,y1+.08,-.22,.22,trim,METAL,'');
   }
-  let y=y1-mainH;
-  for (const [q,list] of [[F,lines],[B,lines]]) {
+  const y=y1-mainH,grades=price===true?prices(null,seed):price;
+  for (const q of [F,B]) {
     const b=sink.buf('bldgTrim','all',false);
     box(b,q,-w/2,w/2,y,y1,.2,.26,hex(main.panel ?? '#e8e6e0'),extra,'b');
     lettering(sink,q,0,y+mainH*.22,mainH*.56,main.text,hex(main.ink),w*.86,.28);
@@ -159,20 +166,22 @@ export function siteSign(sink,at,form,lines,{stone=rgb('#8f877a'),trim=[.05,.05,
       box(b,q,-w/2,w/2,yy+.03,yy+rowH-.02,.2,.25,hex(l.panel ?? '#e2dfd7'),extra,'b');
       lettering(sink,q,0,yy+.15,.32,l.text,hex(l.ink),w*.88,.27);
     });
-    // Prices in lit figures, two grades to a row: plausible for the region, read from nowhere.
+    // Stacked labels leave the full cell width for each simulated price,
+    // even on a narrow pylon. Grade and amount used to overprint one another.
     if (price) {
-      const yy=y-rest.length*rowH-1.1;
-      box(b,q,-w/2,w/2,yy+.04,yy+1.06,.2,.25,[.02,.02,.022],[FINISH.glass,0],'b');
-      (price===true?prices(null,seed):price).slice(0,4).forEach(([grade,cost],k)=>{
-        const cx=(k%2?.25:-.25)*w,cy=yy+(k<2?.58:.1);
-        lettering(sink,q,cx-w*.12,cy+.08,.1,grade.toUpperCase(),[.85,.84,.8],w*.2,.26,.06);
-        lettering(sink,q,cx+w*.07,cy,.3,cost,grade==='Diesel'?[.1,.75,.25]:[.95,.18,.1],w*.26,.26,.1);
-        lettering(sink,q,cx+w*.22,cy+.18,.09,'9/10',grade==='Diesel'?[.1,.75,.25]:[.95,.18,.1],w*.06,.26,.05);
+      const white=[.85,.84,.8];
+      box(b,q,-w/2,w/2,y0,y0+priceH,.2,.25,[.02,.02,.022],[FINISH.glass,0],'b');
+      lettering(sink,q,0,y0+1.15,.105,'SIMULATED PRICES',white,w*.88,.27,.06);
+      grades.slice(0,4).forEach(([grade,cost],k)=>{
+        const cx=(k%2?.25:-.25)*w,cy=y0+(k<2?.61:.065),ink=grade==='Diesel'?[.1,.75,.25]:[.95,.18,.1];
+        lettering(sink,q,cx,cy+.33,.105,grade.toUpperCase(),white,w*.42,.27,.06);
+        lettering(sink,q,cx-w*.035,cy,.27,cost,ink,w*.32,.27,.1);
+        lettering(sink,q,cx+w*.175,cy+.16,.085,'9/10',ink,w*.09,.27,.05);
       });
     }
   }
-  sink.colliders.push({type:'prism',ring:[[-w/2,-.3],[w/2,-.3],[w/2,.3],[-w/2,.3]].map(([s,o])=>[at.x+dx*s+nx*o,at.z+dz*s+nz*o]),y0:form==='monument'?g-.4:y0,y1,kind:'sign'});
-  if (form!=='monument') sink.colliders.push({type:'cylinder',x:at.x,z:at.z,r:w>3?w*.3:.25,y0:g-.4,y1:y0,kind:'post'});
+  const low=form==='monument',hw=w/2+(low?.25:.08),hd=low?.34:.26;
+  sink.colliders.push({type:'prism',ring:[[-hw,-hd],[hw,-hd],[hw,hd],[-hw,hd]].map(([s,o])=>[at.x+dx*s+nx*o,at.z+dz*s+nz*o]),y0:low?g-.4:y0-.08,y1:g+top,kind:'sign'});
   return {y1,w};
 }
 /** Letter colour that reads on a wall. */

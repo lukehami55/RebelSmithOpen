@@ -59,6 +59,20 @@ test('a filling station names its canopy and its shop',()=>{
   assert.equal(out.get('shop').anchor.brand,out.get('roof').anchor.brand);
 });
 
+test('a station mapped in the shop keeps the forecourt and leaves unrelated buildings alone',()=>{
+  const station=place('Holiday',24,1,{category:'gas_station'}),roof=box('roof','canopy',-10,-10,10,10);
+  const list=[roof,box('shop','pad',18,-8,36,8),box('school','school',-26,-10,-11,10)];
+  const out=assignPlaces(list,[station]);
+  assert.equal(out.get('shop').fuel,true);
+  assert.equal(out.get('roof').anchor.brand,out.get('shop').anchor.brand);
+  const lone=assignPlaces([roof,list[2],box('clinic','retail',-10,12,10,24,'Medical Center'),box('walk','canopy',-12,11,12,13)],[{...station,x:0}]);
+  assert.deepEqual([...lone.keys()],['roof']);
+  const named=assignPlaces([roof,box('other','pad',12,-8,25,8),box('shop','pad',-28,-8,-16,8,'Holiday')],
+    [{...station,name:'Holiday Stationstores',x:0}]);
+  assert.equal(named.get('shop').fuel,true);
+  assert.equal(named.has('other'),false);
+});
+
 test('tenants keep their order along a strip and share it evenly when their points coincide',()=>{
   const list=['a','b','c','d'].map((text,i)=>({item:{text},s:i*10+3}));
   assert.deepEqual(shareBays(list,4,40).map(q=>q.i),[0,1,2,3]);
