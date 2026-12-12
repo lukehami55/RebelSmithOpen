@@ -1,5 +1,6 @@
 // Main-thread water kit. Hulls point along +z with the waterline at y=0.
 import {seasonal} from '../../render/season-shade.js';
+import {env} from '../../render/environment.js';
 import * as THREE from 'three';
 import {Model,STONE,MATTE} from '../recreation/model.js';
 import {buildMaterial,pieceMaterial} from '../recreation/materials.js';
@@ -103,6 +104,7 @@ export function floatMaterial(time) {
   material.onBeforeCompile=(p,r)=>{
     base(p,r);
     p.uniforms.uFloat=time;
+    p.uniforms.uFloatIce=env.uIce;
     // The cold smoked-glass swatch takes a sharp sky reflection. Keep the
     // glazing in the opaque instanced draw, alongside the frames and fittings.
     p.fragmentShader=p.fragmentShader.replace('diffuseColor.rgb=c;',`
@@ -121,7 +123,7 @@ export function floatMaterial(time) {
         gRough=mix(.82,.36,smoothstep(.28,.68,vLocal.z));
       }
       diffuseColor.rgb=c;`);
-    p.vertexShader=p.vertexShader.replace('attribute vec2 aVariant;','attribute vec2 aVariant;uniform float uFloat;')
+    p.vertexShader=p.vertexShader.replace('attribute vec2 aVariant;','attribute vec2 aVariant;uniform float uFloat,uFloatIce;')
       .replace('vTone*=instanceColor;','vTone=uv.x>6.5?color*instanceColor:color;')
       .replace('if (uv.x>.5) vTone=','if (uv.x>.5 && uv.x<6.5) vTone=')
       .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
@@ -135,7 +137,7 @@ export function floatMaterial(time) {
         #ifdef USE_INSTANCING
         if (uv.y==5.) transformed.x+=transformed.y*.23*mod(floor(aVariant.x+.5),3.);
         if (aVariant.y>0.) {
-          float seed=instanceMatrix[3].x*.37+instanceMatrix[3].z*.53,k=aVariant.y;
+          float seed=instanceMatrix[3].x*.37+instanceMatrix[3].z*.53,k=aVariant.y*(1.-smoothstep(.02,.45,uFloatIce));
           float roll=sin(uFloat*1.13+seed)*.028*k,pitch=sin(uFloat*.83+seed*1.7)*.016*k;
           transformed.y+=sin(uFloat*.95+seed*.6)*.035*k+transformed.x*roll+transformed.z*pitch;
           transformed.x-=transformed.y*roll;

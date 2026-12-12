@@ -6,8 +6,42 @@ import {cellAt,createGrid,fillPolygon} from '../ground/raster.js';
 import {KINDS,SHAPE,kindOf} from './kinds.js';
 import {streamRegions} from './lines.js';
 import {evidenceOf} from '../../world/feature-evidence.js';
+import {segmentDistance} from '../recreation/geometry.js';
 
 const SHOULDER=1.3,cache=new WeakMap();
+
+// Round a surveyed bend locally. Opening and closing the whole polygon can seal
+// narrow channels or swallow a spit. Keep hard corners, short returns and works.
+export function roundBank(region,tile,radius) {
+  const works=[...(tile.vectors.landmarks ?? []),...(tile.vectors.works ?? [])]
+    .filter(f=>/pier|dock|wall|breakwater|dam|weir|jetty/.test(f.kind) && (f.points || f.outer));
+  const ramps=(tile.ruralPlan ?? []).filter(r=>r.ramp).map(r=>r.ramp);
+  const fixed=(x,z)=>ramps.some(r=>Math.hypot(x-r.x,z-r.z)<r.w/2+4) || works.some(f=>{
+    if (f.box && !overlaps(f.box,[x,z,x,z],6)) return false;
+    const line=f.points ?? f.outer;
+    for (let i=f.points?1:0;i<line.length;i++) if (segmentDistance(x,z,line[i-1] ?? line.at(-1),line[i])<6) return true;
+    return false;
+  });
+  const [w,n,e,s]=tile.padded;
+  return clip.union(region.map(ring=>{
+    const out=[],m=clip.SCALE;
+    for (let i=0;i<ring.length;i++) {
+      const a=ring[i-1] ?? ring.at(-1),b=ring[i],c=ring[(i+1)%ring.length],x=b.X/m,z=b.Y/m;
+      const ax=a.X-b.X,az=a.Y-b.Y,cx=c.X-b.X,cz=c.Y-b.Y,l=Math.hypot(ax,az),r=Math.hypot(cx,cz);
+      const dot=(ax*cx+az*cz)/(l*r);
+      if (x<w+.01 || x>e-.01 || z<n+.01 || z>s-.01 || Math.min(l,r)<2*m || dot>-.25 || dot<-.998 || fixed(x,z)) {
+        out.push(b);continue;
+      }
+      // Quadratic tangent to both source edges, limited to 1.25 m at its middle.
+      const d=Math.min(l*.42,r*.42,radius*m*3.4,5*m/Math.sqrt(2+2*dot));
+      for (let j=0;j<=4;j++) {
+        const u=(1-j/4)**2*d/l,v=(j/4)**2*d/r;
+        out.push({X:Math.round(b.X+ax*u+cx*v),Y:Math.round(b.Y+az*u+cz*v)});
+      }
+    }
+    return out;
+  }));
+}
 
 /** {byKind: Map(kind -> region), all} of one tile. streets: region of pavement on the ground. */
 export function waterRegions(tile,streets=[]) {
@@ -33,7 +67,7 @@ export function waterRegions(tile,streets=[]) {
     let region=clip.intersect(clip.union(clip.polygonRegion(list.filter(f=>f.outer)),...list.filter(f=>f.lines).flatMap(f=>f.lines)),window);
     const r=SHAPE[kind].round;
     // Mapped outlines are cut corners; water rounds them.
-    if (r>1) region=clip.offset(clip.offset(clip.offset(region,-r*.6),r*1.2),-r*.6);
+    if (r>1) region=roundBank(region,tile,r);
     region=clip.dropSmall(clip.subtract(region,keep,...taken),kind==='stream'?4:10);
     if (!region.length) continue;
     byKind.set(kind,clip.clean(region,.015));

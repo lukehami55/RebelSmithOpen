@@ -13,6 +13,8 @@ import {classifyWater} from './tone.js';
 import {seeDock} from './docks.js';
 import {generateWater} from './generate.js';
 import {poolShell} from './pools.js';
+import {planShore} from '../rural/plan-shore.js';
+import {minorGround} from '../rural/grade.js';
 
 const empty=['streams','woods','land','zones','pitches','pools','playgrounds','farmland','wetland','sand','golf','crossings','stops','signals','treeRows','landmarks','trees','rails','places','addresses'];
 function tile(tx,tz,height,{water=[],roads=[],buildings=[],streams=[],imagery=null}={}) {
@@ -71,6 +73,22 @@ test('a street on the ground crosses on a bank; the water gives way to it',()=>{
   const t=tile(0,0,(x,z)=>Math.abs(z-128)<8?102:lakeGround(x,z),{water:[lake],roads:[road]});
   generateGround(t);
   for (let x=180;x<250;x+=6) {assert.equal(t.surfaceAt(x,128),'road');assert.ok(t.height(x,128)>LEVEL+1.2);}
+});
+
+test('the low bank eases into a floodplain and the graded launch reaches an unobstructed channel',()=>{
+  const water=body('lake',[[-200,128],[500,128],[500,500],[-200,500]]);
+  const t=tile(0,0,(x,z)=>LEVEL+(x<170?Math.max(0,128-z)*.11:0),{water:[water]});
+  const recipe=planShore({kind:'ramp',id:'launch',x:90,z:128,yaw:0,length:26,width:7,slope:.13});
+  t.ruralPlan=[recipe];minorGround(t,recipe);
+  const world=worldOf([t]),query=createWaterQuery(world);
+  const bank=d=>t.water.carve(200,128-d,LEVEL,10);
+  assert.ok(Math.abs(bank(9.99)-bank(10.01))<.001,JSON.stringify([9.99,10.01].map(d=>[bank(d),t.water.distance(200,128-d)])));
+  assert.ok(world.list[0].colliders.some(c=>c.id==='dock:launch-launch'));
+  for (const x of [88,90,92]) {
+    for (let d=-12;d<=8;d+=.5) assert.ok(Math.abs(t.height(x,128+d)-(LEVEL-d*.11))<.055);
+    assert.ok(query.waterAt(x,136).depth>.7);
+    assert.equal(query.waterAt(x,126),null);
+  }
 });
 
 test('flattened dams keep their step; noise from a bank does not tilt a river',()=>{

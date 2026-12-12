@@ -21,6 +21,13 @@ export function docksOf(tile) {
   if (!tile.water) return [];
   if (!tile.docks) {
     tile.mappedDocks=recreationPlan(tile).recipes.flatMap(r=>r.dock?[r.dock]:[]);
+    // Rural launches can have a courtesy finger when no pier is mapped.
+    for (const r of tile.ruralPlan ?? []) if (r.ramp && r.dock) {
+      const [a,b]=r.dock.points;
+      if (tile.water.distance(...b)>-2 || underBridge(tile,...b,2)) continue;
+      if (tile.mappedDocks.some(d=>project(d.points ?? [...d.outer,d.outer[0]],...b)?.distance<4)) continue;
+      if (tile.water.distance(...a)>-1) tile.mappedDocks.push({...r.dock,launch:true});
+    }
     // A pier also mapped as a walk on a bridge is that bridge.
     const walks=(tile.structures?.edges ?? []).filter(e=>e.foot),under=d=>{
       const list=d.points?samples(d.points,2):d.outer.map(([x,z])=>({x,z}));
@@ -115,7 +122,7 @@ export function planDocks(tile,plan) {
     const ocean=soaked.some(p=>plan.kindAt(p.x,p.z)===CODE.ocean),length=d.points?lengthOf(d.points):0,[x,z]=d.outer?centroid(d.outer):points[0];
     // Out over surf a pier stands high.
     const span=d.outer?Math.max(...d.outer.map(p=>p[0]))-Math.min(...d.outer.map(p=>p[0]))+Math.max(...d.outer.map(p=>p[1]))-Math.min(...d.outer.map(p=>p[1])):length,high=ocean && span>70 && d.kind!=='dock';
-    out.push({id:`dock:${d.id}`,points:d.points,outer:d.outer,holes:d.holes,width:high?Math.max(4.6,d.width ?? 0):Math.max(1.1,d.width ?? 1.6),mapped:true,probe:soaked,
+    out.push({id:`dock:${d.id}`,points:d.points,outer:d.outer,holes:d.holes,width:high?Math.max(4.6,d.width ?? 0):Math.max(1.1,d.width ?? 1.6),mapped:true,probe:soaked,launch:d.launch,
       style:high?'ocean':d.width>=2.3?'public':'plain',rise:high?4.8:d.floating?.42:d.width>=2.3?.75:.55,rail:high,lone:d.width>=2.3 && length>25,x,z,fetch:plan.fetch(x,z)});
   }
   // The same pier is sometimes mapped twice, as an area and as a line or a second area.
@@ -237,8 +244,14 @@ export function assembleDock(dock,{tile,plan,build,put,collide}) {
   const strip=(points,width,close)=>{
     const list=samples(points,1.6),h=width/2,y=list.map(p=>Math.max(top,ground(p.x,p.z)+.07));
     // A ramp, not a step, where the deck comes off the bank.
-    for (let i=1;i<y.length;i++) y[i]=Math.max(y[i],y[i-1]-.45);
-    for (let i=y.length-2;i>=0;i--) y[i]=Math.max(y[i],y[i+1]-.45);
+    for (let i=1;i<y.length;i++) y[i]=Math.max(y[i],y[i-1]-.16*(list[i].s-list[i-1].s));
+    for (let i=y.length-2;i>=0;i--) y[i]=Math.max(y[i],y[i+1]-.16*(list[i+1].s-list[i].s));
+    if (dock.style!=='ocean') for (const p of [list[0],list.at(-1)]) {
+      if (wet(p.x,p.z)) continue;
+      const foot=ground(p.x,p.z)+.07;
+      // A low beach needs a gangway up to a floating deck as well.
+      list.forEach((q,i)=>{y[i]=Math.max(ground(q.x,q.z)+.07,Math.min(y[i],foot+Math.abs(q.s-p.s)*.16));});
+    }
     // A high pier is walked up to from the land.
     if (dock.style==='ocean') for (const p of [list[0],list.at(-1)]) {
       const [a,b,c,d]=tile.padded;

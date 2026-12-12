@@ -12,6 +12,7 @@ import {POSES,figureSet} from './figures.js';
 import {SEATS} from './seats.js';
 import {PADDLES,oarPose,oarGeometry,paddleGeometry} from './oars.js';
 import {BOATS} from '../../gen/water/moorings.js';
+import {env} from '../../render/environment.js';
 
 const CAP=14,FAR=430,NEAR_FIGURES=['man2','woman1'];
 const HULLS=[[1,1,1],[1,1,1],[.12,.16,.3],[.5,.07,.06],[.08,.2,.24],[.3,.32,.34]],CRAFT=[[.75,.2,.05],[.82,.6,.06],[.1,.36,.12],[.06,.2,.42],[.62,.07,.08]];
@@ -96,6 +97,7 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
     if (boats.some(b=>Math.hypot(b.p.state.x-s.x,b.p.state.z-s.z)<30)) return;
     const p=createBoatPhysics(world,{kind});
     p.place(s.x,s.z,R()*6.28);
+    if (p.state.level===null || world.waterAt(s.x,s.z)?.ice>.02 || !p.floats() || blocked(s.x,s.z,s.y,p.size.l*.55)) return;
     const crew=crewOf(kind).filter((_,i)=>i===0 || R()<.6).map(([pose,x,y,z,yaw])=>person(pose,{seat:[x,POSES[pose].hip===undefined?y:y-POSES[pose].hip,z,yaw]}));
     const tints=/kayak|canoe|paddle/.test(kind)?CRAFT:HULLS,slow=/kayak|canoe|paddle|rowboat|sailboat/.test(kind);
     const size=BOATS[kind] ?? {l:3.2,b:.8,h:.3},body={kind:'boat',life:true,name:kind,x:s.x,y:s.y,z:s.z,yaw:p.state.yaw,vx:0,vz:0,wy:0,speed:0,length:size.l,width:size.b,height:.2+(size.h ?? .4),deck:s.y+.4,mass:p.mass};
@@ -112,24 +114,25 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
   }
   function enterWater(s) {
     const out=r(4,14),x=s.x+s.nx*out+r(-8,8)*s.nz,z=s.z+s.nz*out-r(-8,8)*s.nx,w=world.waterAt(x,z);
-    if (!w || w.depth<.35 || blocked(x,z,w.y,1.2)) return;
+    if (!w || w.ice>.02 || w.depth<.35 || blocked(x,z,w.y,1.2)) return;
     const swims=w.depth>1.3;
-    people.push(person(swims?'swim':'wade',{x,z,y:swims?w.y-.14:w.y-Math.min(1.15,w.depth),yaw:R()*6.28,kind:swims?'swim':'wade',home:{x,z},speed:swims?r(.4,.7):0,bob:R()*6.28}));
+    people.push(person(swims?'swim':'wade',{x,z,y:swims?w.y-.14:w.y-Math.min(1.15,w.depth),yaw:R()*6.28,kind:swims?'swim':'wade',bather:true,home:{x,z},speed:swims?r(.4,.7):0,bob:R()*6.28}));
   }
 
   // --- each frame ------------------------------------------------------------
   function populate() {
     pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(pv);
-    for (let i=boats.length-1;i>=0;i--) {const {x,y,z}=boats[i].p.state,d=away(x,z);if (d>FAR+60 || d>FAR*.95 && !inView(x,y,z,8) || !world.tileAt(x,z)) boats.splice(i,1);}
-    for (let i=people.length-1;i>=0;i--) {const q=people[i],d=away(q.x,q.z);if (d>330 || d>270 && !inView(q.x,q.y,q.z,4) || !world.tileAt(q.x,q.z)) people.splice(i,1);}
+    const frozen=(x,z)=>env.season.ice>0 && world.waterAt(x,z)?.ice>.02;
+    for (let i=boats.length-1;i>=0;i--) {const {x,y,z}=boats[i].p.state,d=away(x,z);if (d>FAR+60 || d>FAR*.95 && !inView(x,y,z,8) || !world.tileAt(x,z) || frozen(x,z)) boats.splice(i,1);}
+    for (let i=people.length-1;i>=0;i--) {const q=people[i],d=away(q.x,q.z);if (d>330 || d>270 && !inView(q.x,q.y,q.z,4) || !world.tileAt(q.x,q.z) || q.kind!=='dock' && (frozen(q.x,q.z) || q.bather && env.season.tempC<13)) people.splice(i,1);}
     const open=spots('open');
     if (open.length) {
       const want=Math.min(11,Math.round(Math.min(11,1+open.length*.12)*density));
       for (let k=0;k<(seeded?2:30) && boats.length<want;k++) {const s=open[Math.floor(R()*open.length)];if (hidden(s)) launch(s);}
     }
     const docks=spots('dock'),beaches=spots('beach');
-    const anglers=Math.min(6,Math.ceil(docks.length*.12*density)),bathers=Math.min(12,Math.round(beaches.length*.35*density));
+    const anglers=Math.min(6,Math.ceil(docks.length*.12*density)),bathers=env.season.tempC<13?0:Math.min(12,Math.round(beaches.length*.35*density));
     const close=s=>away(s.x,s.z)<260 && hidden(s);
     for (let k=0;k<(seeded?1:14) && people.filter(q=>q.kind==='dock').length<anglers && docks.length;k++) {const s=docks[Math.floor(R()*docks.length)];if (close(s)) standOn(s,'fish');}
     for (let k=0;k<(seeded?1:24) && people.filter(q=>q.kind!=='dock').length<bathers && beaches.length;k++) {const s=beaches[Math.floor(R()*beaches.length)];if (close(s)) enterWater(s);}
@@ -164,7 +167,7 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
     for (const [o,x,z,vx,vz] of keep) if (o.x!==x || o.z!==z || o.vx!==vx || o.vz!==vz) give(o,o.x-x,o.z-z,o.vx-vx,o.vz-vz);
     if (s.hit>3) b.throttle*=.4; // a knock makes a careful skipper
     show(b);
-    fx?.wake(b.id,s.x,s.z,s.yaw,b.kind==='paddleboard' || b.kind==='kayak' || b.kind==='canoe'?s.speed*.6:s.speed,b.p.size.b*.5,s.y);
+    if (s.afloat && !s.aground) fx?.wake(b.id,s.x,s.z,s.yaw,s.speed,b.p.size.b*.5,s.level ?? s.y,b.kind);
   }
   const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ'),v=new THREE.Vector3(),k=new THREE.Vector3(),local=new THREE.Matrix4(),M=new THREE.Matrix4();
   function put(o,matrix) {
@@ -192,8 +195,9 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
     }
   }
   const boatM=new THREE.Matrix4(),seatM=new THREE.Matrix4();
+  let ice=env.season.ice;
   function update(dt) {
-    if (frame++%20===0) populate();
+    if (frame++%20===0 || ice!==env.season.ice) {ice=env.season.ice;populate();}
     for (const o of meshes.values()) o.n=0;
     for (const b of boats) {
       const s=b.p.state,far=away(s.x,s.z),every=far>240?6:far>120?3:far>50?2:1;

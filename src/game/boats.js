@@ -119,7 +119,7 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
         draw(boat,m);
         Object.assign(body,{x:b.x,y:b.y-.2,z:b.z,yaw:b.yaw,vx:b.vx,vz:b.vz,wy:b.spin,deck:b.y+(DECK[name] ?? .4),speed:state.speed});
         if (wrecked) return;
-        if (state.speed>.6) events.emit('wake',{id,x:b.x,y:b.level ?? b.y,z:b.z,speed:state.speed,size:size.b*.55,vx:b.vx,vz:b.vz});
+        if (b.afloat && !b.aground && state.speed>.6) events.emit('wake',{id,x:b.x,y:b.level ?? b.y,z:b.z,speed:state.speed,size:size.b*.5,vx:b.vx,vz:b.vz,hull:name});
         if (b.hit>1.2) {
           const kind=b.struck?.length?'vehicle':b.struck?.kind ?? (b.aground?'ground':'dock');
           if (boat.knock===undefined || boat.knock<=0) {events.emit('crash',{speed:b.hit,x:b.x,y:b.y,z:b.z,kind});boat.knock=.35;if (on) boat.shake=Math.min(1,b.hit/10);}
@@ -170,7 +170,7 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
       if (c.gone || c.kind!=='boat' || !c.instance || c.fixed) continue;
       const [cx,cz]=centre(c),ring=c.ring;
       if (!ring) continue;
-      const yaw=Math.atan2(ring[2][0]-ring[1][0],ring[2][1]-ring[1][1]),len=Math.hypot(ring[2][0]-ring[1][0],ring[2][1]-ring[1][1]),wide=Math.hypot(ring[1][0]-ring[0][0],ring[1][1]-ring[0][1]);
+      const yaw=Math.atan2(ring[1][0]-ring[0][0],ring[1][1]-ring[0][1]),len=Math.hypot(ring[1][0]-ring[0][0],ring[1][1]-ring[0][1]),wide=Math.hypot(ring[2][0]-ring[1][0],ring[2][1]-ring[1][1]);
       if (!hullOverlap(body,{x:cx,z:cz,yaw,length:len+.6,width:wide+.6})) continue;
       const row=rowOf(c.instance.kind,cx,cz);
       if (!row || !(row[11]>0)) {c.fixed=true;continue;} // on a lift or a rack

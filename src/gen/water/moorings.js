@@ -5,7 +5,7 @@ import {samples,lengthOf} from '../../core/line.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {anchorOf,toAnchor,fromAnchor} from '../../core/anchor.js';
-import {boxesOverlap} from '../recreation/geometry.js';
+import {boxesOverlap,insideShape} from '../recreation/geometry.js';
 import {CODE} from './kinds.js';
 import {SHORE} from './shore.js';
 import {deckBoxes,underBridge} from './docks.js';
@@ -28,46 +28,111 @@ export function fleetFor(fetch,kind,salt=false) {
 }
 const choose=(random,list)=>{let total=0;for (const [,w] of list) total+=w;let r=random()*total;for (const [k,w] of list) if ((r-=w)<=0) return k;return list[0][0];};
 
+/** Adjacent fingers crossing the same walk define one or two usable slips.
+ * Project onto the walk so reversed lines and through fingers work alike. */
+export function fingerSlips(walk,segments,side) {
+  const fingers=[];
+  for (const f of segments) {
+    if (f===walk || Math.abs(f.ux*walk.ux+f.uz*walk.uz)>.32) continue;
+    const dx=f.x-walk.x,dz=f.z-walk.z,across=(dz*walk.ux-dx*walk.uz)*side;
+    const reach=across+f.hu-walk.hv;
+    if (reach<3 || across-f.hu>walk.hv+.7) continue;
+    const u=dx*walk.ux+dz*walk.uz;
+    if (Math.abs(u)<=walk.hu+1) fingers.push({u,reach,half:f.hv,segment:f});
+  }
+  fingers.sort((a,b)=>a.u-b.u);
+  const slots=[];
+  for (let i=1;i<fingers.length;i++) {
+    const a=fingers[i-1],b=fingers[i],start=a.u+a.half,gap=b.u-b.half-start;
+    if (gap<2.2 || gap>10.5) continue;
+    const count=gap>=5.7?2:1;
+    for (let k=0;k<count;k++) slots.push({u:start+gap*(k+.5)/count,beam:gap/count-.46,length:Math.min(a.reach,b.reach)+1.4,left:a.segment,right:b.segment});
+  }
+  return slots;
+}
+
 export function planMoorings(tile,plan,docks,{put,collide}) {
   const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s,used=[],salt=plan.hasSalt;
   const bed=(x,z)=>plan.bed(x,z,tile.height(x,z)),depth=(x,z)=>plan.level(x,z)-bed(x,z),count={boats:0,lifts:0,docks:docks.length};
-  const solids=docks.flatMap(d=>deckBoxes(d));
+  const segments=new Map(docks.map(d=>[d,deckBoxes(d)])),solids=[...segments.values()].flat();
+  const fingers=docks.filter(d=>d.mapped && d.points && !d.rail && !d.launch).flatMap(d=>segments.get(d));
+  const areas=docks.filter(d=>d.outer);
+  // Clear the slab and room to float off the trailer, even at a busy marina.
+  for (const {ramp} of tile.ruralPlan ?? []) if (ramp) {
+    const {x,z,l,w,yaw}=ramp,ux=Math.sin(yaw),uz=Math.cos(yaw),run=l*.34+10;
+    solids.push({x:x+ux*run/2,z:z+uz*run/2,ux,uz,hu:run/2,hv:w/2+.65});
+  }
   /** Places a boat if it floats, fits and is owned. */
   const moor=(kind,x,z,yaw,{dy=0,bob=1,gap=.25,random}={})=>{
     const size=BOATS[kind],ux=Math.sin(yaw),uz=Math.cos(yaw),box={x,z,ux,uz,hu:size.l/2,hv:size.b/2};
-    if (!own(x,z)) return false;
-    for (const [u,v] of [[0,0],[.5,0],[-.5,0],[0,.5],[0,-.5]]) {
+    // Reserve the neighbouring tile's end of a shared slip too. Lifts and
+    // their canopies overhang the hull and must fit between deck edges.
+    if (x<w-12 || z<n-12 || x>=e+12 || z>=s+12) return false;
+    if (dy>0) {box.hv=1.6*(size.b/2.4+.14);box.hu*=1.04;}
+    const level=plan.level(x,z);
+    if (!Number.isFinite(level) || areas.some(d=>insideShape(x,z,d))) return false;
+    for (const [u,v] of [[0,0],[.5,0],[-.5,0],[0,.5],[0,-.5],[.4,.4],[-.4,.4],[.4,-.4],[-.4,-.4]]) {
       const px=x+ux*u*size.l-uz*v*size.b,pz=z+uz*u*size.l+ux*v*size.b;
-      if (!(plan.distance(px,pz)<-.5) || depth(px,pz)<size.draft) return false;
+      if (!(plan.distance(px,pz)<-.5 && level-bed(px,pz)>=size.draft && Math.abs(plan.level(px,pz)-level)<.22)) return false;
     }
     if (underBridge(tile,x,z,size.l/2+2) || used.some(b=>boxesOverlap(b,box,gap)) || solids.some(b=>boxesOverlap(b,box,.08))) return false;
     used.push(box);
-    const y=plan.level(x,z)+dy,tints=kind==='kayak' || kind==='canoe'?CRAFT:HULLS;
-    put({kind:`boat.${kind}`,x,y,z,yaw,tint:tints[Math.floor(random()*tints.length)],variant:Math.floor(random()*6),extra:bob});
+    const y=level+dy,tints=kind==='kayak' || kind==='canoe'?CRAFT:HULLS,tint=tints[Math.floor(random()*tints.length)],variant=Math.floor(random()*6);
+    if (!own(x,z)) return true;
+    put({kind:`boat.${kind}`,x,y,z,yaw,tint,variant,extra:bob});
     collide({type:'prism',kind:'boat',id:`w:${kind}:${Math.round(x*10)}:${Math.round(z*10)}`,material:'metal',y0:y-.3,y1:y+size.h,instance:{kind:`boat.${kind}`},x,z,
       ring:[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>[x+ux*a*size.l*.47-uz*b*size.b*.46,z+uz*a*size.l*.47+ux*b*size.b*.46])});
     count.boats++;
     return true;
   };
+  // Fit the regular berths first, before filling spare edges alongside.
+  const fitted=new Set();
+  for (const d of docks) if (d.mapped && d.points && !d.rail && !d.launch) for (const walk of segments.get(d)) {
+    if (walk.hu<7) continue;
+    for (const side of [-1,1]) {
+      const slots=fingerSlips(walk,fingers,side);
+      if (slots.length<2) continue;
+      fitted.add(walk);
+      const fleet=fleetFor(d.fetch,plan.kindAt(walk.x,walk.z),salt);
+      for (const slot of slots) {
+        // A finger serving a row must not sprout a second row into empty slips.
+        fitted.add(slot.left);fitted.add(slot.right);
+        const list=fleet.filter(([k])=>BOATS[k].b<=slot.beam && BOATS[k].l<=slot.length);
+        if (!list.length) continue;
+        const x=walk.x+walk.ux*slot.u,z=walk.z+walk.uz*slot.u,dx=-walk.uz*side,dz=walk.ux*side;
+        const random=rng(hashPoint(...fixedOf(x+dx*3,z+dz*3,tile.origin),110)),kind=choose(random,list);
+        const off=walk.hv+BOATS[kind].l/2+.42,px=x+dx*off,pz=z+dz*off,seen=brightAt(tile.imagery,px,pz,plan);
+        if (random()<(seen===null?.76:seen?.96:.28)) moor(kind,px,pz,Math.atan2(dx,dz)+(random()<.4?Math.PI:0),{random});
+      }
+    }
+  }
   for (const d of docks) {
     const random=rng(d.seed ?? hashPoint(...fixedOf(d.x,d.z,tile.origin),91)),list=fleetFor(d.fetch,plan.kindAt(d.x,d.z),salt);
     if (d.home) homeBoats(d,random,list);
-    else if (d.points && d.style!=='ocean' && !d.rail) slips(d,random,list);
+    else if (d.points && !d.launch && !segments.get(d).some(s=>fitted.has(s)) && d.style!=='ocean' && !d.rail) slips(d,random,list);
   }
   function homeBoats(d,random,list) {
     const {base,dx,dz,reach,side,free}=d.home,at=(u,v)=>[base.x+dx*u-dz*v,base.z+dz*u+dx*v],yaw=Math.atan2(dx,dz)+(random()<.5?Math.PI:0);
     for (const v of [side,...(free && random()<.55?[-side]:[])]) {
       if (random()<.16) continue;
       const kind=choose(random,list),size=BOATS[kind],lift=d.fetch>90 && random()<.55 && /runabout|pontoon|fishing|jetski/.test(kind);
-      const off=d.width/2+size.b/2+(lift?.75:.35);
+      const off=d.width/2+(lift?1.6*(size.b/2.4+.14)+.2:size.b/2+.35);
       for (let u=reach-size.l/2-.4;u>2;u-=1.2) {
         const [x,z]=at(u,v*off);
         if (!moor(kind,x,z,yaw,{random,dy:lift?.55:0,bob:lift?0:1,gap:lift?.7:.25})) continue;
         if (lift) {
-          const y=plan.level(x,z);
-          put({kind:'water.lift',x,y,z,yaw,sx:size.b/2.4+.12,sz:size.l/6.2});
-          if (random()<.5) put({kind:'water.canopy',x,y:y+.05,z,yaw,sx:size.b/2.4+.14,sz:size.l/6.2,tint:CANVAS[Math.floor(random()*CANVAS.length)]});
-          count.lifts++;
+          const y=plan.level(x,z),sx=size.b/2.4+.12,sz=size.l/6.2;
+          const canopy=random()<.5?CANVAS[Math.floor(random()*CANVAS.length)]:null;
+          if (own(x,z)) {
+            put({kind:'water.lift',x,y,z,yaw,sx,sz});
+            if (canopy) put({kind:'water.canopy',x,y:y+.05,z,yaw,sx:sx+.02,sz,tint:canopy});
+            for (const a of [-1.45,1.45]) for (const b of [-2.2,2.2]) {
+              const px=x+dz*a*sx+dx*b*sz,pz=z-dx*a*sx+dz*b*sz,foot=bed(px,pz)-.08;
+              if (foot<y-1.47) put({kind:'water.pile',x:px,y:foot,z:pz,sx:.47,sz:.47,sy:y-1.46-foot});
+              collide({type:'cylinder',kind:'pier',x:px,z:pz,r:.08,y0:foot,y1:y+(canopy?2.8:1.7)});
+            }
+            count.lifts++;
+          }
         }
         break;
       }

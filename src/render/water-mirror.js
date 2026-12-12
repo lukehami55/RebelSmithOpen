@@ -19,7 +19,7 @@ export function createWaterMirror({renderer,scene,camera,world,skip=()=>[],scale
     const l=Math.hypot(forward.x,forward.z) || 1;
     for (const d of [0,6,14,28,50,85,130,190]) for (const a of d?[0,.35,-.35]:[0]) {
       const c=Math.cos(a),s=Math.sin(a),dx=(forward.x*c-forward.z*s)/l,dz=(forward.x*s+forward.z*c)/l,w=world.waterAt?.(camera.position.x+dx*d,camera.position.z+dz*d);
-      if (w && !w.pool) return w.y;
+      if (w && !w.pool && !(w.ice>.04)) return w.y;
     }
     return null;
   }

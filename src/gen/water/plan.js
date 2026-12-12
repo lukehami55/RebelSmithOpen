@@ -32,7 +32,13 @@ export function planWater(tile,ground={}) {
   const inside=distanceTo(mask,v=>v===0),outside=distanceTo(mask,v=>v>0),core=new Uint8Array(mask.data.length);
   for (let i=0;i<core.length;i++) core[i]=inside.data[i]>3.1?1:0;
   const a=sampler(inside),b=sampler(outside),rough=(x,z)=>{const o=b(x,z),q=a(x,z);return o>q?o-step/2:step/2-q;};
-  const distance=signedDistance(regions.all,tile.padded,EASE,rough);
+  // Across the last few metres ease from vector to raster distance. Switching
+  // at the bank limit can move the edge by half a DEM cell and cut a ledge.
+  const reach=EASE+step*2,exact=signedDistance(regions.all,tile.padded,reach,rough);
+  const distance=(x,z)=>{
+    const d=exact(x,z),off=Math.abs(d);
+    return off<=EASE || off>=reach?d:d+(rough(x,z)-d)*smooth(EASE,reach,off);
+  };
   let rim;
   const hasSalt=[...regions.byKind.keys()].some(k=>SALT.has(k)),nine=new Float32Array(9),rimAt=()=>rim===undefined?rim=waterRim(tile,hasSalt):rim;
   // Mean open water in eight directions, metres.
@@ -46,11 +52,13 @@ export function planWater(tile,ground={}) {
   const salt=new Set([...SALT].map(k=>CODE[k])),levels=waterLevels(dem,mask.data,core,{flats,sea:seaLevel(tile.region.lon),salt});
   // Swell reaches a shore that is open to the sea and not shut in by what lies round it.
   const surf=(x,z)=>tile.exposure?tile.exposure(x,z)*smooth(190,290,fetch(x,z)):0;
-  const shore=readShores(tile,{distance,kindAt:(x,z)=>KINDS[kindAt(x,z)],hard:ground.hard,surf,fetch,level:levels.sample});
   if (tile.still?.size) {
     const ev=evidenceOf(tile);
     holdStill(levels,[w,n],LATTICE,tile.vectors.water.flatMap(f=>{const level=overlaps(f.box,tile.padded)?tile.still.get(keyOf(f.id,ev.shape(f).box)):undefined;return level===undefined?[]:[{outer:f.outer,holes:f.holes,box:f.box,level}];}));
   }
+  // The bank, launch slab and collision surface all use the settled level.
+  fitLaunches(tile,levels.sample);
+  const shore=readShores(tile,{distance,kindAt:(x,z)=>KINDS[kindAt(x,z)],hard:ground.hard,surf,fetch,level:levels.sample});
   const lines=flowLines(tile),moving=new Set([...MOVING].map(k=>CODE[k]));
   const flow=(x,z,out)=>{
     out[0]=out[1]=0;
@@ -82,7 +90,10 @@ export function planWater(tile,ground={}) {
     let target;
     if (d>=0) {
       const bank=level+slope*d,k=1-smooth(1.8,EASE,d);
-      target=Math.max(y*(1-k)+bank*k,level+slope*d*.4);
+      target=y+(bank-y)*k;
+      // Ease the minimum bank height back into low floodplains too. A hard
+      // floor right up to EASE leaves a second cliff inland of the shore.
+      target+=Math.max(0,level+slope*d*.4-target)*(1-smooth(5,EASE,d));
     } else {
       const most=deep(x,z),off=Math.min(40,-d);
       if (still(kindAt(x,z)) && most>2.2) {
@@ -113,6 +124,24 @@ export function planWater(tile,ground={}) {
   tile.water=plan;
   tile.waterLevel=levels.sample;
   return plan;
+}
+
+// The rural plan precedes the water survey. Re-anchor its grading plane before
+// ground/field levels the pads, using the median dry approach to reject kerbs.
+export function fitLaunches(tile,level) {
+  for (const recipe of tile.ruralPlan ?? []) {
+    const ramp=recipe.ramp;
+    if (!ramp) continue;
+    const {x,z,yaw,l,w}=ramp,dx=Math.sin(yaw),dz=Math.cos(yaw),run=l*.66,y=level(x,z);
+    const outline=recipe.flats.find(f=>f.ramp)?.shape,pad=tile.kitPads?.find(p=>p.outline===outline);
+    if (!pad || !Number.isFinite(y)) continue;
+    const approach=[-.34,0,.34].map(u=>tile.rawHeight(x-run*dx+u*w*dz,z-run*dz-u*w*dx)).sort((a,b)=>a-b)[1];
+    // The rural plan defaults to .13. A mapped 13% grade also has that value.
+    const tagged=tile.vectors?.sites?.some(p=>p.kind==='ramp' && p.id===recipe.id && parseFloat(p.raw?.incline));
+    if (!tagged && ramp.slope===.13 && Number.isFinite(approach)) ramp.slope=Math.min(.18,Math.max(.075,(approach-y)/run));
+    pad.plane={x,z,y,sx:-dx*ramp.slope,sz:-dz*ramp.slope};
+    pad.ease=Math.min(6,3+w*.2);
+  }
 }
 
 // Kind codes carried a few cells ashore, so banks know their water.

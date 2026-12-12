@@ -27,16 +27,24 @@ export function shoreCover(read,plan,origin=null) {
     if (!data[o]) continue;
     // Bare ground along a pale shore is of the shore's own make, not of the country's soil.
     if (data[o]===CLASS.soil && (name==='bare' || name==='beach')) data[o]=CLASS[name==='beach'?'sand':plan.shore.cover(x,z)];
-    const reach=(name==='bare'?Math.min(24,Math.max(edge.bare,plan.shore.width(x,z))):edge.bare)*(.55+noise(x,z,5)*.95);
+    // An equal change of lake level exposes less stone on a steep bank.
+    const spread=Math.sqrt(edge.slope/plan.shore.slope(x,z));
+    const reach=(name==='bare'?Math.min(24,Math.max(edge.bare,plan.shore.width(x,z))):edge.bare)
+      *spread*(.47+noise(x,z,5)*.54+noise(x,z,21)*.66);
     if (d<reach) data[o]=CLASS[name==='bare'?plan.shore.cover(x,z):edge.cover];
     else if (name==='marsh' && d<reach+2.5 && data[o]===CLASS.lawn || (name==='mud' || name==='none') && d<reach+1.2 && data[o]===CLASS.lawn) data[o]=CLASS.rough;
   }
 }
 
-/** Byte map of distance to the waterline: 128 at the edge, 255 from 8 m inland, 0 from 8 m out. */
+/** Wetness distance, 128 at the edge, adjusted for bank slope on the dry side. */
 export function shoreCode(plan,bounds,size) {
   if (!plan) return null;
   const out=new Uint8Array(size*size).fill(255),cell=(bounds[2]-bounds[0])/size;
-  for (let r=0;r<size;r++) for (let c=0;c<size;c++) out[r*size+c]=Math.max(0,Math.min(255,Math.round(128+plan.distance(bounds[0]+(c+.5)*cell,bounds[1]+(r+.5)*cell)*16)));
+  for (let r=0;r<size;r++) for (let c=0;c<size;c++) {
+    const x=bounds[0]+(c+.5)*cell,z=bounds[1]+(r+.5)*cell,d=plan.distance(x,z);
+    // The ground material uses this distance for damp ground and the wrack line.
+    const wet=d>0 && d<8?d*Math.max(.63,Math.min(1.8,plan.shore.slope(x,z)/.15)):d;
+    out[r*size+c]=Math.max(0,Math.min(255,Math.round(128+wet*16)));
+  }
   return out;
 }

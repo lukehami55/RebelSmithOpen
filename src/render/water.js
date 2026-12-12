@@ -62,7 +62,7 @@ vec3 wTone(vec2 t){
 const float wExtinct[10]=${list('float',EXTINCT)};
 const float wWind[10]=${list('float',WIND)};
 const float wFreeze[10]=${list('float',FREEZE_CODES)};
-float wIce=0.,wIceSnow=0.;
+float wIce=0.,wIceSnow=0.,wDrift=.5,wMargin=0.,wBed=0.;
 vec4 wBody,wMove;vec2 wLeaf=vec2(.5);float wSlack,wFoam,wSpread,wMat,wFine;
 // One explicit level for every lookup, so a layer that cannot be seen can be skipped outright.
 vec4 wT(vec2 uv,float scale){return textureLod(waves,uv,max(0.,wFine-log2(scale)));}
@@ -106,10 +106,20 @@ const WAVES=/* glsl */`
       #ifdef FAR_WATER
       off0=60.;deep=3.;
       #endif
-      float thick=depth*k*(1.+.12*exp(-off0/9.))-.05*(1.-exp(-off0/30.))*min(1.4,deep/3.)*(k<1.?1.6:1.)-length(wMove.xy)*.3;
-      float px0=max(foot.x,foot.y),rag=mix(snNoise(p*.09+3.)*.6+snNoise(p*.43)*.4,.5,smoothstep(2.,12.,px0));
-      wIce=smoothstep(.0,.03,thick+(rag-.5)*.05);
-      if (wIce>0.) wIceSnow=snowCover(snowLie(vGround),snowField(p,px0),1.,.4)*smoothstep(.04,.12,thick);
+      if (depth>0. && k>0.) {
+        float thick=depth*k*(1.+.12*exp(-off0/9.))-.05*(1.-exp(-off0/30.))*min(1.4,deep/3.)*(k<1.?1.6:1.)-length(wMove.xy)*.3;
+        float px0=max(foot.x,foot.y),rag=mix(snNoise(p*.09+3.)*.6+snNoise(p*.43)*.4,.5,smoothstep(2.,12.,px0));
+        wIce=smoothstep(.0,.03,thick+(rag-.5)*.036);
+        if (wIce>0.) {
+          // Wind scours the sheet in long streaks. Keep a darker slush margin
+          // even under complete snow cover, and fade the drift at distance.
+          vec2 wind=wRot(p,.8,.6);
+          wDrift=mix(snNoise(wind*vec2(.026,.104))*.63+rag*.37,.5,smoothstep(3.,15.,px0));
+          wMargin=1.-smoothstep(.1,1.6+rag*3.,off0);
+          float held=snowCover(snowLie(vGround),snowField(p,px0),1.,.4)*smoothstep(.04,.12,thick);
+          wIceSnow=held*(.61+.34*smoothstep(.2,.74,wDrift))*(1.-.54*wMargin);
+        }
+      }
     }
     #endif
     float wide=max(max(foot.x,foot.y),1e-4),thin=max(min(foot.x,foot.y),1e-4),px=exp2(mix(log2(thin),log2(wide),.6)),off=-wBody.y;
@@ -125,13 +135,13 @@ const WAVES=/* glsl */`
     vec2 s=vec2(0.);
     float near=1.-smoothstep(60.,190.,range),mid_=1.-smoothstep(130.,400.,range),big=1.-smoothstep(170.,640.,range);
     #ifndef FAR_WATER
-    if (near>0.) {
+    if (near>0. && wIce<1.) {
       vec2 fine=pace>.04?wCarried(p,2.1,flow,vec2(.05,.018)):wLayer(p,2.1,vec2(.16,.055));
       vec2 mid=pace>.04?wCarried(q,5.3,wRot(flow,.8,.6),vec2(.02,.03)):wLayer(q,5.3,vec2(.075,.06));
       s+=(fine*.052+mid*.05)*near;
     }
-    if (mid_>0.) s+=wLayer(wRot(p,.94,-.34),17.,vec2(.028,.013))*.038*mid_;
-    if (big>0.) s+=(wLayer(q,53.,vec2(.011,.008))+wLayer(wRot(p,-.36,.93),89.,vec2(.007,-.009)))*.017*big*mix(.4,1.5,gust);
+    if (mid_>0. && wIce<1.) s+=wLayer(wRot(p,.94,-.34),17.,vec2(.028,.013))*.038*mid_;
+    if (big>0. && wIce<1.) s+=(wLayer(q,53.,vec2(.011,.008))+wLayer(wRot(p,-.36,.93),89.,vec2(.007,-.009)))*.017*big*mix(.4,1.5,gust);
     #endif
     s*=amp*(1.-wIce);
     s*=1.+wMove.z*2.2;
@@ -146,17 +156,22 @@ const WAVES=/* glsl */`
     #ifndef DEEP_WATER
     float beach=wMove.w;
     vec2 toShore=vec2(dFdx(wBody.y),dFdy(wBody.y)),gx=dFdx(p),gy=dFdy(p);
+    float det=gx.x*gy.y-gx.y*gy.x;
+    vec2 grad=abs(det)>1e-9?clamp(vec2(toShore.x*gy.y-toShore.y*gx.y,toShore.y*gx.x-toShore.x*gy.x)/det,-1.,1.):vec2(0.);
+    if (off<16.) {
+      float shallows=(1.-smoothstep(.12,1.85,wBody.x))*(1.-smoothstep(6.,16.,off));
+      wBed=(vTone.w*2.-1.)*shallows;
+      // Ripples turn parallel to the bank and die among emergent vegetation.
+      s=mix(s,grad*dot(grad,s),shallows*.39);
+      s*=1.+min(0.,wBed)*.55;
+    }
     if (beach>.02 && off>-10.) {
       float bend=wT(p/131.,131.).z;
       float phase=off/12.5+time*.145+bend*.75,crest=fract(phase),set=textureLod(waves,vec2(floor(phase)*.137,p.x*.004+p.y*.003),0.).z;
       float zone=smoothstep(29.,15.,off)*smoothstep(-1.,3.,off),lace=wT(p/5.3+time*.012,5.3).z*.42+wT(wRot(p,.6,.8)/1.9-time*.02,1.9).z*.36+wT(wRot(p,.28,-.96)/.83+time*.03,.83).z*.26*near+.13*(1.-near);
       float spill=smoothstep(.0,.05,crest)*(1.-smoothstep(.06,mix(.22,.75,smoothstep(26.,4.,off)),crest));
       wFoam=beach*zone*spill*smoothstep(.5,.68,lace+spill*.26)*smoothstep(.25,.5,set)*(1.-smoothstep(260.,620.,range)*.65);
-      float det=gx.x*gy.y-gx.y*gy.x;
-      if (abs(det)>1e-9) {
-        vec2 grad=vec2(toShore.x*gy.y-toShore.y*gx.y,toShore.y*gx.x-toShore.x*gy.x)/det;
-        s+=clamp(grad,-1.2,1.2)*beach*zone*(smoothstep(.0,.06,crest)-smoothstep(.86,1.,crest)*.6-.12)*.16;
-      }
+      s+=grad*beach*zone*(smoothstep(.0,.06,crest)-smoothstep(.86,1.,crest)*.6-.12)*.16;
     }
     if (wMove.z>.01) wFoam=max(wFoam,min(.8,wMove.z)*smoothstep(.47,.7,wLace(p,flow)+wMove.z*.07)*mix(1.,.6,smoothstep(120.,420.,range)));
     #endif
@@ -164,7 +179,7 @@ const WAVES=/* glsl */`
     if (wBody.x<.3 && near>0.) wFoam=max(wFoam,near*.55*amp*smoothstep(.4,.9,wBody.w)*smoothstep(.17,.02,abs(wBody.x-.05-.035*sin(time*1.3+gust*21.)))*smoothstep(.46,.62,wT(p/1.3+time*.03,1.3).z));
     // Floating plants: rafts with ragged rims that fray into specks and lie still. The outline comes from noise at four
     // unrelated scales, so neither the mesh nor the reading shows; each scale settles to its mean with distance.
-    if (vTone.z>.012) {
+    if (vTone.z>.012 && wIce<1.) {
       vec2 pa=p*uAnchor.xy+uAnchor.zw; // fixed on the Earth (render/anchor.js)
       float broad=wNoise(pa*.031)*.5+wNoise(pa*.083+7.)*.32+wNoise(pa*.21+3.)*.18,fray=mix(.5,wNoise(pa*.74+11.)*.6+wNoise(pa*2.1)*.4,1.-smoothstep(.2,1.2,px));
       float speck=px<.3?mix(wNoise(pa*7.3+5.)*.55+wNoise(pa*19.)*.45,.5,smoothstep(.03,.3,px)):.5;
@@ -190,6 +205,8 @@ const WAVES=/* glsl */`
       vec3 tone=wTone(vTone.xy);
       // Shallow water over sand is paler; stirred-up water off a beach is greener.
       tone=mix(tone,tone*1.5+vec3(.012,.022,.016),(1.-smoothstep(.2,2.4,body))*step(0.,body)*(code==2 || code>5?1.:.2));
+      tone=mix(tone,vec3(.037,.053,.022),max(0.,-wBed)*.67);
+      tone+=vec3(.032,.037,.012)*max(0.,wBed);
       if (code==7) tone=mix(tone,vec3(.05,.085,.072),smoothstep(60.,4.,off)*.6);
       tone*=mix(.86,1.12,gust);
       if (wMat>0.) tone=mix(tone,mix(mix(vec3(.07,.112,.028),vec3(.128,.172,.045),smoothstep(.3,.7,wLeaf.x)),vec3(.145,.145,.06),smoothstep(.5,.72,wLeaf.y)*.55),wMat);
@@ -205,6 +222,7 @@ const WAVES=/* glsl */`
 const LIGHT=/* glsl */`
   vec3 geometryNormal=normal,geometryViewDir=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition);
   roughnessFactor=mix(min(.42,sqrt(roughness*roughness+wSpread*wSpread*.35)),.9,max(wFoam,wMat));
+  roughnessFactor=mix(roughnessFactor,mix(.21,.86,wIceSnow),wIce);
   vec3 irradiance=getAmbientLightIrradiance(ambientLightColor),radiance=vec3(0.),sunColor=vec3(0.);
   #if defined( USE_LIGHT_PROBES )
     irradiance+=getLightProbeIrradiance(lightProbe,geometryNormal);
@@ -254,7 +272,7 @@ const FINISH=/* glsl */`
     #if defined(WATER_MIRROR) && !defined(FAR_WATER)
     {
       // Ripples smear the mirror image mostly toward the eye.
-      float range=length(vViewPosition),hold=mirrorOn*(1.-smoothstep(.12,.5,abs(vGround.y-mirrorY)))*(1.-smoothstep(260.,520.,range))*(1.-wFoam);
+      float range=length(vViewPosition),hold=mirrorOn*(1.-smoothstep(.12,.5,abs(vGround.y-mirrorY)))*(1.-smoothstep(260.,520.,range))*(1.-wFoam)*(1.-wIce);
       if (hold>.01) {
         vec4 m=mirrorMatrix*vec4(vGround,1.);
         vec2 uv=m.xy/m.w+wSlope*vec2(.35,.85)*min(1.,9./range+.12);
@@ -273,7 +291,7 @@ const FINISH=/* glsl */`
       int code=int(clamp(wBody.z+.5,0.,9.));
       float off=-wBody.y,beach=wMove.w;
       float slant=sqrt(1.-.56*(1.-cosine*cosine));
-      haze=1.-exp(-wExtinct[code]*max(0.,wBody.x)*(.55+.75/slant));
+      haze=1.-exp(-wExtinct[code]*(1.-.36*wBed)*max(0.,wBody.x)*(.55+.75/slant));
       haze=max(haze,max(smoothstep(17.,27.,off),max(wFoam,wMat*.96)));
       float edge=smoothstep(.0,.075,wBody.x);
       if (beach>.02) {
@@ -298,14 +316,15 @@ const FINISH=/* glsl */`
     if (wIce>0.) {
       // Black ice where it is new, grey where it is old and white where snow lies on it; it holds the sky dully.
       vec2 p=vGround.xz;
-      float crack=1.-smoothstep(.0,.035,abs(snNoise(p*.35)-.5))*(1.-smoothstep(.1,1.,length(fwidth(p))));
-      vec3 albedo=mix(vec3(.045,.06,.07),vec3(.2,.23,.25),smoothstep(.3,.8,snNoise(p*.05)))*mix(.7,1.,crack);
-      albedo=mix(albedo,snowTone(p,.04),wIceSnow);
+      float seam=(1.-smoothstep(.0,.032,abs(wNoise(p*.35)-.5)))*(1.-smoothstep(.1,1.,exp2(wFine)/256.));
+      vec3 albedo=mix(vec3(.05,.084,.098),vec3(.23,.31,.36),smoothstep(.24,.77,wDrift))*(1.-.26*seam);
+      albedo=mix(albedo,vec3(.052,.081,.092),wMargin*.7);
+      albedo=mix(albedo,vec3(.65,.72,.79),wIceSnow);
       vec3 sunLit=reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.002));
       vec3 iceLit=albedo*(sunLit+amb)+radiance*mix(.06,.01,wIceSnow);
       totalWater=mix(totalWater,iceLit,wIce);
       #if !defined(FAR_WATER) && !defined(DEEP_WATER)
-      diffuseColor.a=mix(diffuseColor.a,1.,wIce);
+      diffuseColor.a=mix(diffuseColor.a,smoothstep(-.025,.04,wBody.x),wIce);
       wSlack=1.;
       #endif
     }
@@ -318,6 +337,8 @@ const FINISH=/* glsl */`
  */
 export function createWaterMaterial(time,{far=false,deep=false,mirror=false}={}) {
   const material=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.07,metalness:0,envMapIntensity:1,transparent:!far && !deep,side:THREE.DoubleSide});
+  // The sheet has no thickness. Both sides can share a draw above and below it.
+  material.forceSinglePass=true;
   const uniforms={time,uAnchor,...textures(),...(mirror?waterMirror:{})};
   if (mirror) material.defines={...material.defines,WATER_MIRROR:''};
   if (far) material.defines={...material.defines,FAR_WATER:''};

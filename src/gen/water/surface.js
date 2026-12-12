@@ -8,6 +8,7 @@ import {waterField} from './field.js';
 import {wetAt} from './around.js';
 import {evidenceOf} from '../../world/feature-evidence.js';
 import {bodyFields} from './bodies.js';
+import {S} from './shore.js';
 
 const BAND=9,DEEP=30,TUCK=.9,SWASH=9;
 
@@ -64,7 +65,11 @@ function surface(tile,plan,field,parts,material) {
       motion.set([f[0],f[1],Math.min(1,Math.max(0,fall-.014)*20)*Math.max(0,Math.min(1,(-d-1)/4)),beach],v*4);
       const own=fields.body(x,z)?.tone;
       if (own) {q2[0]=own[0];q2[1]=own[1];} else tint(x,z,KINDS[code],q2);
-      tone[v*4]=Math.round(q2[0]*127.5);tone[v*4+1]=Math.round(q2[1]*255);tone[v*4+2]=salt?0:Math.round(fields.plants(x,z,d,plan.fetch(x,z))*255);tone[v*4+3]=255;
+      tone[v*4]=Math.round(q2[0]*127.5);tone[v*4+1]=Math.round(q2[1]*255);tone[v*4+2]=salt?0:Math.round(fields.plants(x,z,d,plan.fetch(x,z))*255);
+      // Far patches carry their kind here. The near mesh has a spare byte for
+      // the substrate, from organic shallows through gravel to pale sand.
+      const bank=d>-18?plan.shore.at(x,z):S.none;
+      tone[v*4+3]=bank===S.marsh?0:bank===S.mud?40:bank===S.wild?84:bank===S.beach?255:bank===S.bare?170:128;
       if (rim) {
         rim(x,z,r);
         for (let q=0;q<4;q++) {rimA[v*4+q]=Math.round(r[q]*255);rimB[v*4+q]=Math.round(r[q+4]*255);}
