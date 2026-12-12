@@ -20,17 +20,13 @@ export function createHud({ball,onAim,onMenu,onResume,onRestart,onSetup,charge=n
     el('div',{className:'board'},el('span',{className:'ball',textContent:ball.name}),el('div',{},el('small',{textContent:'Shots'}),shots),el('div',{},el('small',{textContent:'To target'}),far)),
     state,stats,tag,el('div',{className:'keys'},charge?.node,left,right,menu));
 
-  const meter=el('i'),count=el('b',{textContent:'0'}),note=el('p',{className:'status'}),title=el('h1',{className:'small'});
-  const loading=el('section',{className:'sheet over',hidden:true},el('div',{className:'card'},brand(),el('p',{className:'kicker',textContent:'Building'}),title,el('div',{className:'percent'},count,el('small',{textContent:'%'})),
-    el('div',{className:'bar',role:'progressbar','aria-label':'World progress'},meter),note,el('button',{type:'button',className:'btn quiet',onclick:onSetup},el('span',{textContent:'Change the pins'}))));
-
   const button=(text,f,primary=false)=>el('button',{type:'button',className:primary?'btn primary':'btn',onclick:f},el('span',{textContent:text}));
   const kicker=el('p',{className:'kicker'}),heading=el('h1'),line=el('p',{className:'lead'}),resume=button('Resume',onResume,true),again=button('Play again',onRestart),elsewhere=button('New location',onSetup);
   const card=el('section',{className:'sheet over',hidden:true,role:'dialog','aria-modal':'true'},el('div',{className:'card'},brand(),kicker,heading,line,el('div',{className:'row'},resume,again,elsewhere)));
-  document.body.append(root,loading,card,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));
+  document.body.append(root,card,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));
 
   const v=new THREE.Vector3();
-  let shown=0,quiet=0;
+  let quiet=0;
   const plural=n=>`${n} ${n===1?'shot':'shots'}`;
   return {
     play(on) {root.hidden=!on;},
@@ -52,15 +48,6 @@ export function createHud({ball,onAim,onMenu,onResume,onRestart,onSetup,charge=n
       tag.lastChild.textContent=distanceText(m);
     },
     update(now) {if (quiet && now>quiet) {quiet=0;state.textContent='';onQuiet();}},
-    loading(place) {shown=0;loading.hidden=false;title.textContent=place;count.textContent='0';meter.style.transform='scaleX(0)';note.textContent='';},
-    progress(p) {
-      shown=Math.max(shown,Math.min(1,p.fraction));
-      const whole=Math.floor(shown*100);
-      count.textContent=String(whole);meter.style.transform=`scaleX(${shown})`;
-      meter.parentElement.setAttribute('aria-valuenow',String(whole));
-      note.textContent=p.note ?? '';
-    },
-    loaded() {loading.hidden=true;},
     menu(n) {
       kicker.textContent='Paused';heading.textContent=ball.name;line.textContent=n?`${plural(n)} so far. Shots are not read while this is open.`:'Shots are not read while this is open.';
       resume.hidden=false;again.firstChild.textContent='Start over';card.hidden=false;resume.focus();
