@@ -5,6 +5,7 @@ import {discOverlap} from '../../game/physics/shapes.js';
 import {createWrecks} from '../sandbox/wrecks.js';
 import {SPECS} from '../../game/vehicles/specs.js';
 import {PARTS} from '../../game/vehicles/wear.js';
+import {contact} from './contact.js';
 
 // Pick once per wreck, not per rendered frame. A hard crash can bring
 // forward the burst or turn an otherwise unremarkable spin into one.
@@ -55,6 +56,21 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
     }
     return null;
   }
+  function parkedContact(car) {
+    let best=null;
+    fleet.parkedNear(car.x,car.z,8,f=>{
+      const h=contact(car,f);
+      if (h && (!best || h.depth>best.depth)) best={...h,f};
+    });
+    return best;
+  }
+  function dislodge(f,dx,dz,speed) {
+    const {x,y,z,yaw}=f;
+    for (const c of view.colliders(x,z,1)) {
+      if (c.kind==='car' && !c.gone && c.y1>y && c.y0<y+1 && discOverlap(c,x,z,.1,{})) c.gone=true;
+    }
+    wrecks.hit({f,x,z,y0:y,ux:Math.sin(yaw),uz:Math.cos(yaw)},dx,dz,speed,1);
+  }
   function parked(hit,dx,dz,speed) {
     const ring=hit.collider.ring;
     if (!ring) return;
@@ -66,13 +82,13 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
     });
     if (!found) return;
     hit.collider.gone=true;
-    wrecks.hit({f:found,x,z,y0:found.y,ux:Math.sin(found.yaw),uz:Math.cos(found.yaw)},dx,dz,speed,1);
+    dislodge(found,dx,dz,speed);
   }
   // Replays rebuild the spectacle without applying another blast to the world.
   function replayExplosion({car}) {
     const {x,z,vx,vz,parts,paint,yaw}=car,{length,width,radius}=SPECS[car.bodyType] ?? SPECS.police;
     const y=car.y+(car.lift ?? 0);
-    effects.explosion(x,y+.7,z,car.tumbling?5.9:Math.min(5,length),{kind:'fuel',vx,vz});
+    effects.explosion(x,y+.7,z,car.vault?7:car.tumbling?5.9:Math.min(5,length),{kind:'fuel',vx,vz});
     if (car.tumbling) effects.glass(x,y+1,z,0,1,0,1.6,28);
     effects.wreckage(x,y+.6,z,{vx,vz,parts,paint,length,width,radius,fx:Math.sin(yaw),fz:Math.cos(yaw)});
     fires.push({car,t:4});
@@ -99,6 +115,18 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
       const force=.38+.62*(e.strength ?? .8);
       visuals.impact(force);hud.impact();
       effects.crash(x,y+.65,z,0,0,force,'vehicle');
+    } else if (type==='collision' || type==='scrape') {
+      const {dx,dz}=e,hard=type==='collision';
+      if (e.parked) dislodge(e.parked,dx,dz,speed);
+      effects.sparks(x,y+.46,z,-dx,-dz,hard?1.6:.75,hard?25:10);
+      if (hard) {
+        effects.crash(x,y+.66,z,-dx,-dz,1.45,'vehicle');
+        effects.glass(x,y+1,z,-dx,.3,-dz,1.5,25);
+        effects.tyreSmoke(x,y,z,dx*speed,dz*speed,1.2,'road');
+        const distance=Math.hypot(camera.position.x-x,camera.position.z-z);
+        visuals.impact(.46*Math.max(0,1-distance/45));
+        explode(e.car,speed);
+      }
     } else if (type==='landing') {
       landing(e);
     } else if (type==='roll') {
@@ -153,5 +181,5 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
     }
     effects.update(dt,camera);
   }
-  return {obstacle,emit,update,reset,clearTransient,replayExplosion,landing,updateReplay};
+  return {obstacle,parkedContact,emit,update,reset,clearTransient,replayExplosion,landing,updateReplay};
 }

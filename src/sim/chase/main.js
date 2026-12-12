@@ -78,7 +78,7 @@ function beginRun() {
   const home=route.at(0);
   stage.world.setAnchors([home]);
   highlight=createHighlight(spot=>stage.world.setAnchors([home,spot]));
-  game=createPursuit({route,ground,obstacle:impacts.obstacle,emit(type,e) {
+  game=createPursuit({route,ground,obstacle:impacts.obstacle,parked:impacts.parkedContact,emit(type,e) {
     highlight.mark(type,e);
     if (type==='roll') slowWreck();
     impacts.emit(type,e);

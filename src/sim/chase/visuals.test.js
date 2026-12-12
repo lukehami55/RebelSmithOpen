@@ -44,13 +44,15 @@ test('police body styles, missing panels, truck damage and the independent repla
   const bed=scene.getObjectByName('Ribbed bed liner'),attr=bed.geometry.attributes;
   const before=attr.position.array.slice(),clean=attr.color.array.slice();
   game.health=18;
-  Object.assign(cars[0],{wreck:true,exploded:true,parts:5,spin:-1});
+  Object.assign(cars[0],{wreck:true,exploded:true,parts:5,spin:-1,tumbling:true,roll:Math.PI,lift:2});
   camera.position.set(5,7,9);
   visuals.update(1/60,game,null,1,false);
   assert.deepEqual(camera.position.toArray(),[5,7,9]);
   assert.notDeepEqual(attr.position.array,before);
   assert.notDeepEqual(attr.color.array,clean);
   const patrol=[...entries][1];
+  const base=scene.getObjectByName('Patrol undercarriage');
+  assert.ok(base.visible && base.position.y>3 && base.geometry.attributes.position.count>500);
   assert.ok(patrol.wrecked && patrol.lost && patrol.wear[3]>10);
   visuals.reset();
   assert.deepEqual(attr.position.array,before);

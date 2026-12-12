@@ -2,6 +2,7 @@
 // (screen left from the tailgate). Only a wreck leaves the road entirely.
 import {approach,clamp,damp,dampAngle,lerp,smoothstep,wrap} from '../../game/core/math.js';
 import {prepareTumble,trip,tumble} from './tumble.js';
+import {contact} from './contact.js';
 
 const edge=p=>clamp(p.width/2-1.22,0,3.5);
 const lane=p=>Math.min(edge(p),1.65);
@@ -15,8 +16,9 @@ const unitsByType={
   pickup:     {closing:5.5,mass:1.32,reaction:.45,flanking:.12},
 };
 const variants=Object.keys(unitsByType);
+const civilians=['sedan','suv','hatch','sedan','minivan','coupe','suv'];
 
-export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},random=Math.random}) {
+export function createPursuit({route,ground=()=>0,obstacle=()=>null,parked=()=>null,emit=()=>{},random=Math.random}) {
   const cars=[],strips=[];
   const stats={throws:0,hits:0,civilians:0,streak:0};
   // A sprint goes straight into the chase. Longer escapes have breathing
@@ -24,7 +26,7 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
   const sprint=1-smoothstep(200,860,route.length);
   const dash=1-smoothstep(200,380,route.length);
   let health=100,score=0,result=null,time=0,backup=0,traffic=56,invulnerable=4.15;
-  let ready=0,streak=0,intensity=0,finale=false,previous='patrol';
+  let ready=0,streak=0,intensity=0,finale=false,previous='patrol',serial=0;
   const pending=[];
 
   function vehicle(kind,s,speed,side) {
@@ -77,6 +79,13 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
     car.speed=approach(car.speed,speed,(speed<car.speed?10:5.6)*dt);
     for (const other of cars) {
       if (other.kind!=='civilian' || other.wreck || other.s<=s || Math.abs(other.side-car.side)>2.15) continue;
+      // A pursuing driver can misjudge a closing gap. Brake, but don't
+      // instantaneously match the speed of traffic at the bumper.
+      if (car.kind==='police') {
+        if (other.s-s<7+Math.max(0,car.speed-other.speed)*.7)
+          car.speed=approach(car.speed,Math.min(car.speed,other.speed),18*dt);
+        continue;
+      }
       limit=Math.min(limit,other.s-5.7);
     }
     car.s=Math.max(s,Math.min(s+car.speed*dt,limit));
@@ -131,12 +140,13 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
   function dispatch(units) {
     if (time<backup || units.length>=2) return;
     const first=backup===0,gap=first?7:units.length?72-36*sprint:64-20*sprint,s=truck.s-gap;
-    if (s<0 || units.some(c=>c.s<s+7) || cars.some(c=>Math.abs(c.s-s)<7)) return;
+    if (s<0 || units.some(c=>c.s<s+7) || cars.some(c=>!c.wreck && Math.abs(c.s-s)<7)) return;
     const flank=units.length?-units[0].flank:first || random()<.5?1:-1;
     const opening=first?clamp(6+(pace(0)-16)*sprint,4,19):truck.speed+7;
     const car=vehicle('police',s,opening,flank*lane(route.at(s)));
     // Avoid two identical units arriving in succession.
     car.variant=first?'patrol':variants[(variants.indexOf(previous)+1+Math.floor(random()*(variants.length-1)))%variants.length];
+    if (cars.some(c=>contact(c,car))) return;
     previous=car.variant;
     car.flank=flank;
     car.flanking=!first && random()<unitsByType[car.variant].flanking;
@@ -184,12 +194,16 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
     // Keep a clear first shot as the moving camera settles, even when
     // the start pin is right beside a tight corner.
     const limit=stagger?leader.s-5.7:truck.s-(time<2.75?Math.min(13,truck.s*.5):beside?3.55:5.05);
-    const approachSpeed=car.speed-truck.speed;
+    car.approachSpeed=car.speed-truck.speed;
     drive(car,speed,pass(car,evade(car,profile,aim)),dt,limit);
-    if (car.cooldown>0 || invulnerable>0 || truck.s-car.s>5.1 || Math.abs(car.side-truck.side)>1.95) return;
+  }
+
+  function ram(car) {
+    if (car.cooldown>0 || invulnerable>0) return;
+    const profile=unitsByType[car.variant];
     const dir=car.side>truck.side?-1:1;
-    const overlap=1-Math.abs(car.side-truck.side)/2;
-    const impactSpeed=Math.max(approachSpeed,truck.s-car.s<4.8?Math.abs(car.lateral)*1.8:0);
+    const overlap=Math.max(0,1-Math.abs(car.side-truck.side)/2);
+    const impactSpeed=Math.max(car.approachSpeed,truck.s-car.s<4.8?Math.abs(car.lateral)*1.8:0);
     const strength=clamp((.2+clamp(impactSpeed,0,10)*.065+.28*overlap)*profile.mass,.2,1);
     const damage=Math.round((7+16*strength)*(1+sprint*.96+dash*1.14));
     health=Math.max(0,health-damage);
@@ -223,7 +237,7 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
     return true;
   }
 
-  function disable(car,dir) {
+  function disable(car,dir,collision=false) {
     if (car.kind==='police') {
       score++;
       backup=Math.max(backup,time+2.45-1.5*intensity);
@@ -231,6 +245,9 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
     const variation=random();
     car.wreck=true;car.spin=dir*(2.8+variation*1.6);
     prepareTumble(car,variation,score===1);
+    // On contact the other vehicle supplies the impulse. A tyre blowout
+    // instead kicks the tail out on its own.
+    if (collision) return;
     const kick=Math.min(9,car.speed*.46);
     car.vx=car.speed*Math.sin(car.yaw)+dir*kick*Math.cos(car.yaw);
     car.vz=car.speed*Math.cos(car.yaw)-dir*kick*Math.sin(car.yaw);
@@ -280,12 +297,119 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
     car.speed=v*k;car.vx*=k;car.vz*=k;
     const y=car.y+(car.lift ?? 0);
     const hit=obstacle(car.x,y,car.z,1.65);
-    const other=!result && cars.find(c=>c!==car && !c.wreck && Math.abs(c.y-y)<2 && Math.hypot(c.x-car.x,c.z-car.z)<2.8);
-    if (!hit && !other) return;
-    if (other) disable(other,-Math.sign(car.spin));
+    if (!hit) return;
     trip(car,emit,v);
     car.crashed=true;car.speed=car.vx=car.vz=0;
-    emit('crash',{car,other,hit,x:car.x,y,z:car.z,dx,dz,speed:v});
+    emit('crash',{car,hit,x:car.x,y,z:car.z,dx,dz,speed:v});
+  }
+
+  // Correct both the world pose and the driver's route coordinates. Otherwise
+  // next frame's steering would put the vehicle straight back inside its neighbour.
+  function push(car,nx,nz,depth,impulse) {
+    if (car.crashed || !depth && !impulse) return;
+    if (car.wreck) {
+      car.x+=depth*nx;car.z+=depth*nz;
+      car.vx+=impulse*nx;car.vz+=impulse*nz;
+      car.speed=Math.hypot(car.vx,car.vz);
+      return;
+    }
+    const p=route.at(car.s),along=nx*p.dx+nz*p.dz,across=nz*p.dx-nx*p.dz;
+    if (car!==truck) car.s=clamp(car.s+depth*along,0,route.length);
+    const q=route.at(car.s),bound=edge(q);
+    car.side=clamp(car.side+depth*across,-bound,bound);
+    const pos=position(q,car.side);
+    car.x=pos.x;car.z=pos.z;car.y=ground(car.x,car.z,car.y);
+    car.speed=clamp(car.speed+impulse*along,0,42);
+    car.kick=clamp(car.kick+impulse*across,-8,8);
+    car.vx+=impulse*nx;car.vz+=impulse*nz;
+  }
+
+  function collide(a,b,h,pass) {
+    const {nx,nz,depth,x,y,z,above,vertical}=h;
+    const roof=above.tumbling && !above.landed && above.lift>.5 && vertical<depth;
+    const closing=Math.max(0,h.closing,roof?-above.vy:0);
+    const player=a===truck,unit=player && b.kind==='police' && !b.wreck;
+    if (unit) ram(b);
+    const pileup=a.wreck || b.wreck;
+    const hard=!player && closing>=(pileup?6:11);
+    const newWreck=hard && (!a.wreck || !b.wreck);
+    const fresh=time>=(a.contactAt ?? 0) && time>=(b.contactAt ?? 0);
+    if (newWreck) {
+      // Trip the fast car off the slower one. The struck car carries on
+      // with its share of the momentum instead of freezing at the impact.
+      for (const car of [a,b]) {
+        const sign=car===a?-1:1;
+        if (!car.wreck) disable(car,sign,true);
+        if (!car.crashed && car.speed>15) trip(car,emit,closing,true);
+      }
+    }
+    if (!unit && (newWreck || fresh && closing>1.8)) {
+      a.contactAt=b.contactAt=time+.38;
+      const car=b.kind==='police' && (a.kind!=='police' || b.speed>a.speed)?b:a;
+      emit(hard?'collision':'scrape',{car,other:car===a?b:a,x,y,z,dx:nx,dz:nz,speed:closing});
+    }
+    if (roof) {
+      above.lift+=vertical;
+      above.vy=Math.max(above.vy,-above.vy*.38);
+      return;
+    }
+    const share=a.crashed?0:b.crashed?1:player?0:h.share;
+    const impulse=unit?0:Math.min(34,closing*(hard?1.32:1.06));
+    const bx=b.x,bz=b.z;
+    push(a,-nx,-nz,(depth+.005)*share,impulse*share);
+    push(b,nx,nz,(depth+.005)*(1-share),impulse*(1-share));
+    // Traffic pinned against the kerb can't move any farther sideways.
+    // Take up that part of the correction with the getaway driver's steering.
+    if (player && !b.wreck) {
+      const blocked=depth-(b.x-bx)*nx-(b.z-bz)*nz;
+      if (blocked>0) push(truck,-nx,-nz,blocked,0);
+    }
+    // On narrow turns both drivers may already be at the road edges.
+    // Contact straightens the sliding bodies and forces a staggered pass.
+    if (pass>=3 && !a.wreck && !b.wreck && depth>.015 && contact(a,b)) {
+      const road=heading(route.at((a.s+b.s)/2));
+      for (const car of [a,b]) {
+        car.yaw+=wrap(road-car.yaw)*.3;
+        car.slip*=.7;
+      }
+      if (Math.abs(b.s-a.s)>1.8) {
+        const yielding=!player && a.s<b.s?a:b;
+        const p=route.at(yielding.s),dir=player && b.s>a.s?1:-1;
+        push(yielding,dir*p.dx,dir*p.dz,Math.min(.25,depth),0);
+      }
+    }
+  }
+
+  function collisions() {
+    for (const car of cars) {
+      if (car.kind!=='police' || car.wreck) continue;
+      const h=parked(car);
+      if (!h) continue;
+      const {x,y,z,nx,nz,depth,closing,f}=h;
+      const hard=closing>9;
+      if (hard) {
+        disable(car,nz*Math.sin(car.yaw)>nx*Math.cos(car.yaw)?1:-1,true);
+        trip(car,emit,closing,true);
+      }
+      push(car,-nx,-nz,depth+.01,Math.max(0,closing)*.72);
+      emit(hard?'collision':'scrape',{car,parked:f,x,y,z,dx:nx,dz:nz,speed:Math.max(2,closing)});
+    }
+    // Resolve again after a shove into a third car, including stopped wrecks.
+    for (let pass=0;pass<10;pass++) {
+      let touched=false;
+      for (let i=-1;i<cars.length;i++) {
+        const a=i<0?truck:cars[i];
+        for (let j=i+1;j<cars.length;j++) {
+          const b=cars[j];
+          if (a.crashed && b.crashed) continue;
+          const h=contact(a,b);
+          if (!h) continue;
+          touched=true;
+          collide(a,b,h,pass);
+        }
+      }
+      if (!touched) break;
+    }
   }
 
   function step(dt) {
@@ -298,6 +422,7 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
       const p=route.at(traffic);
       if (edge(p)>1.15 && !cars.some(c=>Math.abs(c.s-traffic)<32)) {
         const car=vehicle('civilian',traffic,9.5+random()*3.5,lane(p));
+        car.bodyType=civilians[serial++%civilians.length];
         car.brake=.57+.43*random();
         cars.push(car);
       }
@@ -313,6 +438,7 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
     const units=police();
     dispatch(units);
     for (let i=0;i<units.length;i++) pursue(units[i],units[i-1],dt);
+    collisions();
     for (let i=strips.length-1;i>=0;i--) if (deploy(strips[i],dt)) {
       strips[i].settled=true;
       strips.splice(i,1);

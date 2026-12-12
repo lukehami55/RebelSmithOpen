@@ -7,7 +7,7 @@ const fields=['x','y','z','s','speed','vx','vz','yaw','pitch','roll','lift','ste
 function snapshot(car) {
   const {kind,variant,bodyType,wreck,crashed,exploded,parts,damaged,yielding,deployed,side}=car;
   const copy={id:car,kind,variant,bodyType,paint:car.paint,wreck,crashed,exploded,parts,damaged,yielding,deployed,side,
-    tumbling:car.tumbling,landed:car.landed};
+    tumbling:car.tumbling,landed:car.landed,vault:car.vault};
   for (const field of fields) copy[field]=car[field];
   return copy;
 }
@@ -17,7 +17,7 @@ export function createHighlight(onSelect=()=>{}) {
   const recent=[];
   function mark(type,{car,speed=0}) {
     if (car?.kind!=='police') return;
-    const rank={ram:1,spike:2,crash:3,explosion:car.tumbling?6:4,roll:5}[type];
+    const rank={ram:1,spike:2,crash:3,collision:4,explosion:car.vault?8:car.tumbling?6:4,roll:car.vault?7:5}[type];
     if (!rank || recent.length<2) return;
     const value=rank*100+Math.min(60,speed);
     if (chosen && chosen.value>=value) return;

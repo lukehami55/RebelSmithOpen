@@ -125,6 +125,36 @@ function policeTrim(type,spec) {
   return finish('Patrol markings',.52,.1);
 }
 
+// Visible on a roll, including after the lights and trim have broken away.
+// Share one merged mesh per body style and align the axles to the fleet wheels.
+export function undercarriage(spec) {
+  const {bar,part,finish}=kit(),[front,rear]=spec.axles,y=spec.clear-.035;
+  const rail=0x35393c,steel=0x777670,iron=0x48494b,pipe=0x998872;
+  const tube=(r,d)=>new THREE.CylinderGeometry(r,r,d,10);
+  for (const s of [-1,1]) {
+    bar(rail,s*.53,y,0,.105,.1,spec.length-.52);
+    for (const z of [rear+.4,0,front-.47]) {
+      bar(iron,s*.32,y,z,.7,.075,.09);
+      part(tube(.025,.023),steel,s*.54,y-.055,z);
+    }
+  }
+  for (const z of spec.axles) {
+    part(tube(.066,spec.track).rotateZ(Math.PI/2),iron,0,y,z);
+    for (const s of [-1,1]) {
+      part(new THREE.BoxGeometry(.52,.065,.09).rotateY(s*.56),steel,s*.48,y-.028,z+.16);
+    }
+  }
+  part(tube(.059,front-rear).rotateX(Math.PI/2),steel,0,y-.02,(front+rear)/2);
+  part(new THREE.SphereGeometry(.18,10,6).scale(1.15,.76,1),iron,0,y,rear);
+  bar(iron,0,y,front-.28,.58,.19,.69,.065);
+  for (let i=0;i<6;i++) bar(steel,0,y-.1,front-.48+i*.08,.43,.019,.022);
+  const length=front-spec.end-.06;
+  part(tube(.042,length).rotateX(Math.PI/2),pipe,.33,y-.035,front-length/2);
+  bar(steel,.33,y-.044,rear+.57,.26,.13,.66,.06);
+  for (const z of [rear+.37,rear+.77]) bar(rail,.33,y-.112,z,.23,.015,.041);
+  return finish('Patrol undercarriage',.58,.42);
+}
+
 // A bright core and soft falloff. The lightbar itself is part of the fleet model.
 export function cruisers() {
   const n=64,texels=new Uint8Array(n*n*4).fill(255);

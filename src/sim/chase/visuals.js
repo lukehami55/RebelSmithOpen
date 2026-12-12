@@ -3,22 +3,22 @@ import * as THREE from 'three';
 import {clamp,damp,lerp,smoothstep,wrap} from '../../game/core/math.js';
 import {randomPaint} from '../../game/vehicles/fleet.js';
 import {packWear} from '../../game/vehicles/wear.js';
-import {bedLiner,cruisers,stripModel} from './fittings.js';
-import {policeBodies} from './tumble.js';
+import {bedLiner,cruisers,stripModel,undercarriage} from './fittings.js';
+import {bodyOf} from './contact.js';
 
-const CIVILIANS=['sedan','suv','hatch','sedan','minivan','coupe','suv'];
 const RED=[.36,.032,.012],INK=[.009,.012,.019];
 
 export function createVisuals({stage,arena}) {
   const {scene,camera,fleet}=stage,fov=camera.fov;
   const bed=bedLiner(),lights=cruisers(),model=stripModel(),cars=new Map(),strips=new Map();
+  const chassis=new Map();
   const eye=new THREE.Vector3(),origin=new THREE.Vector3(),rotation=new THREE.Euler(0,0,0,'YXZ'),q=new THREE.Quaternion();
-  let clock=0,bump=0,lean=0,heading=0,turnRate=0,tilt=0,bank=0,serial=0,frame=0,tracked=null;
+  let clock=0,bump=0,lean=0,heading=0,turnRate=0,tilt=0,bank=0,frame=0,tracked=null;
   let approachDistance=0,approachHeight=0;
 
   function add(car) {
     const pickup=car.kind==='truck',police=car.kind==='police';
-    const type=pickup?'pickup':police?(policeBodies[car.variant] ?? 'police'):car.bodyType ?? CIVILIANS[serial++%CIVILIANS.length];
+    const type=bodyOf(car);
     car.bodyType=type;
     const paint=car.paint ??= pickup?RED:police?INK:randomPaint(Math.random);
     const entry=fleet.add({type,paint,basePaint:paint});
@@ -72,6 +72,15 @@ export function createVisuals({stage,arena}) {
     if (detail) {
       detail.position.copy(origin);detail.quaternion.copy(q);
       detail.visible=!car.crashed && !car.exploded;
+    }
+    if (police && car.tumbling) {
+      if (!record.base) {
+        if (!chassis.has(entry.type)) chassis.set(entry.type,undercarriage(entry.spec));
+        record.base=chassis.get(entry.type).clone();
+        scene.add(record.base);
+      }
+      record.base.position.copy(origin);record.base.quaternion.copy(q);
+      record.base.visible=!car.settled || Math.cos(roll)<0;
     }
   }
 
@@ -159,8 +168,8 @@ export function createVisuals({stage,arena}) {
   }
 
   function prune() {
-    for (const [car,{entry,detail,seen}] of cars) if (seen!==frame) {
-      fleet.remove(entry);detail?.removeFromParent();cars.delete(car);
+    for (const [car,{entry,detail,base,seen}] of cars) if (seen!==frame) {
+      fleet.remove(entry);detail?.removeFromParent();base?.removeFromParent();cars.delete(car);
     }
     for (const [s,obj] of strips) if (obj.userData.seen!==frame) {
       obj.removeFromParent();strips.delete(s);
@@ -182,7 +191,7 @@ export function createVisuals({stage,arena}) {
     impact(strength) {bump=Math.max(bump,clamp(strength,0,1));},
     reset() {
       frame=0;prune();bed.damage(100);bed.material.emissive.set(0);
-      clock=bump=lean=heading=turnRate=tilt=bank=serial=hold=0;tracked=null;
+      clock=bump=lean=heading=turnRate=tilt=bank=hold=0;tracked=null;
       camera.fov=fov;camera.updateProjectionMatrix();
     },
   };

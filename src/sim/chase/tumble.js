@@ -14,22 +14,26 @@ export function prepareTumble(car,variation,first) {
   car.tripAt=trip?.16+.14*(1-energy):Infinity;
   car.launchSpeed=4.8+energy*1.65+variation*.75;
   car.halfTurns=energy>.75 && variation<.18?4:variation>.72?3:2;
+  car.corkscrew=trip && energy>.44 && (variation<.23 || first && tall);
 }
 
-export function trip(car,emit,impact=0) {
+export function trip(car,emit,impact=0,vault=false) {
   if (car.tripAt===undefined || car.tumbling) return;
-  if (car.wreckTime<car.tripAt && impact<21) return;
+  if (!vault && car.wreckTime<car.tripAt && impact<21) return;
   if (car.exploded || car.speed<12) return;
-  const vy=car.launchSpeed+(impact>0?.45:0);
+  // A bumper catching another body pitches the nose down as the rear
+  // comes over. Keep the original momentum and time the rotation to gravity.
+  car.vault=vault && impact>=10 || car.corkscrew;
+  const vy=car.vault?Math.max(7.8,car.launchSpeed+1.75):car.launchSpeed+(impact>0?.45:0);
   const angle=Math.sign(car.spin)*car.halfTurns*Math.PI;
   car.tumbling=true;
   car.lift=0;
   car.vy=vy;
   car.rollRate=(angle-car.roll)*G/(2*vy);
-  car.pitchRate=Math.sign(car.spin)*.42;
+  car.pitchRate=car.vault?(Math.PI*2-car.pitch)*G/(2*vy):Math.sign(car.spin)*.42;
   car.spin*=.55;
   // Once the wheels are up the shell is visible for most of the first turn.
-  car.fireAt=car.wreckTime+(2*vy/G)*.68;
+  car.fireAt=car.wreckTime+(2*vy/G)*(car.vault?.6:.68);
   emit('roll',{car,x:car.x,y:car.y,z:car.z,speed:car.speed});
 }
 
@@ -47,14 +51,14 @@ export function tumble(car,dt,rise,emit) {
   if (!car.landed) {
     car.roll+=car.rollRate*dt;
     car.pitch+=car.pitchRate*dt;
-    car.pitchRate-=car.pitch*5*dt;
+    if (!car.vault) car.pitchRate-=car.pitch*5*dt;
   } else {
     // The first strike takes out most of the spin. Rock about the nearest
     // roof or wheel contact while the smaller vertical bounces die away.
     car.rollRate+=(car.restAngle-car.roll)*92*dt;
     car.rollRate*=Math.exp(-9*dt);
     car.roll+=car.rollRate*dt;
-    car.pitch=damp(car.pitch,0,7,dt);
+    car.pitch=damp(car.pitch,car.restPitch,7,dt);
   }
   car.lift+=(car.vy-.5*G*dt)*dt-rise;
   car.vy-=G*dt;
@@ -65,13 +69,14 @@ export function tumble(car,dt,rise,emit) {
   if (!car.landed) {
     car.landed=true;
     car.restAngle=Math.round(car.roll/Math.PI)*Math.PI;
+    car.restPitch=Math.round(car.pitch/(2*Math.PI))*2*Math.PI;
     car.rollRate*=.37;
     car.spin*=.36;
     car.vx*=.68;car.vz*=.68;car.speed*=.68;
     emit('landing',{car,x:car.x,y:car.y,z:car.z,speed:-car.vy});
   }
   car.vy=car.vy<-.95?-car.vy*.31:0;
-  if (!car.vy && Math.abs(car.rollRate)<.09 && Math.abs(car.restAngle-car.roll)<.02 && Math.abs(car.pitch)<.01) {
-    car.roll=car.restAngle;car.pitch=car.lift=0;car.settled=true;
+  if (!car.vy && Math.abs(car.rollRate)<.09 && Math.abs(car.restAngle-car.roll)<.02 && Math.abs(car.pitch-car.restPitch)<.01) {
+    car.roll=car.restAngle;car.pitch=car.restPitch;car.lift=0;car.settled=true;
   }
 }
