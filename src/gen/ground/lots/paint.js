@@ -152,8 +152,9 @@ function hatch(paint,p) {
 }
 function access(paint,p) {
   const o=[p.x,p.z],part=(shape,c=WHITE)=>paint.polygon(o,p.fx,p.fz,shape,c),s=.72;
-  part(bar(-s-.5,s-.5,-s,s),BLUE);
-  const at=(f,r)=>[f-.5,r],dot=(f,r,q,c)=>{const ring=[];for (let k=0;k<10;k++) ring.push(at(f+Math.cos(k*Math.PI/5)*q,r+Math.sin(k*Math.PI/5)*q));part(ring,c);};
+  const shift=p.symbolOffset ?? -.5;
+  part(bar(shift-s,shift+s,-s,s),BLUE);
+  const at=(f,r)=>[f+shift,r],dot=(f,r,q,c)=>{const ring=[];for (let k=0;k<10;k++) ring.push(at(f+Math.cos(k*Math.PI/5)*q,r+Math.sin(k*Math.PI/5)*q));part(ring,c);};
   dot(-.16,.02,.36,WHITE);dot(-.16,.02,.26,BLUE);
   dot(.5,-.1,.1,WHITE);
   part([at(.38,-.16),at(.38,-.04),at(-.1,-.04),at(-.1,-.16)]);

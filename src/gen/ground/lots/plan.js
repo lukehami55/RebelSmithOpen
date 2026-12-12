@@ -314,7 +314,9 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
         }
         return true;
       });
+      if (row.pairedAccess && keep.length!==row.stalls.length) continue;
       for (const part of splitRuns({aisle:f.key,arc:!!f.C,head:row.head,stalls:row.stalls},keep)) {
+        if (row.pairedAccess) part.pairedAccess=true;
         if (part.stalls.filter(p=>p.support).length<Math.max(2,part.stalls.length*.42)) continue;
         if (part.stalls.length<(row.inset?2:3) || f.C && part.stalls.length<5 && row.score<.055) continue;
         if (row.inset) part.inset=true;

@@ -8,6 +8,67 @@ import {driveImage,fitRows,rowRead} from './row-fit.js';
 const memo=new Map();
 const median=a=>a.sort((a,b)=>a-b)[a.length>>1];
 
+// A pair of accessible spaces shares a narrow striped aisle. Require
+// two repeats, four compact symbols and all five internal dividers.
+// A row of cars or the kerb line alone is insufficient evidence.
+export function accessibleBank([[x,z],[a,b],[c,d]],image) {
+  const length=Math.hypot(a-x,b-z),turn=Math.hypot(c-a,d-b);
+  if (length<7 || length>23 || turn<7) return;
+  const ux=(a-x)/length,uz=(b-z)/length;
+  if (Math.abs(ux*(c-a)+uz*(d-b))>.18*turn) return;
+  const sign=Math.sign(uz*(c-a)-ux*(d-b)),fx=-uz*sign,fz=ux*sign;
+  const rgb=[],at=(s,u)=>[x+s*ux+u*fx,z+s*uz+u*fz];
+  const light=(s,u)=>{
+    const v=image.color(...at(s,u),rgb);
+    return v?(v[0]+2*v[1]+v[2])/4:NaN;
+  };
+  let best;
+  for (let u=4.5;u<=6.5;u+=.5) {
+    const peaks=[];
+    for (let s=-4;s<=length+5;s+=.25) {
+      const v=light(s,u);
+      if (!(v>150 && v-light(s,u+1.5)>22 && v-light(s,u-1.5)>20)) continue;
+      const score=v-Math.max(light(s-1.15,u),light(s+1.15,u));
+      if (!(score>18)) continue;
+      if (peaks.length && s-peaks.at(-1).s<1.5) {
+        if (score>peaks.at(-1).score) peaks.pop();else continue;
+      }
+      peaks.push({s,score});
+    }
+    for (let i=3;i<peaks.length;i++) {
+      const [l,m,n,r]=peaks.slice(i-3,i+1).map(p=>p.s);
+      const pitch=n-m,space=(r-l-3*pitch)/2;
+      if (pitch<2.8 || pitch>3.75 || space<1.15 || space>2.3 || Math.abs((m-l)-(r-n))>.6) continue;
+      const mid=(m+n)/2;
+      let min=Infinity;
+      for (const edge of [-pitch-space,-pitch,0,pitch,pitch+space]) {
+        // Symbol centroids can drift by one survey pixel. Move the
+        // whole probe together, keeping the resulting layout regular.
+        let strongest=-Infinity;
+        for (const shift of [-.3,0,.3]) {
+          let contrast=0;
+          for (let j=1;j<=8;j++) {
+            const s=mid+edge+shift,q=u+.5*j;
+            contrast+=light(s,q)-(light(s-.65,q)+light(s+.65,q))/2;
+          }
+          strongest=Math.max(strongest,contrast/8);
+        }
+        min=Math.min(min,strongest);
+      }
+      if (min>3 && (!best || min>best.min)) best={min,pitch,space,mid,u};
+    }
+  }
+  if (!best) return;
+  const {pitch,space,mid,u}=best,stalls=[];
+  let s=mid-2*pitch-space;
+  for (const kind of ['accessible','hatch','accessible','accessible','hatch','accessible']) {
+    const w=kind==='hatch'?space:pitch,[x,z]=at(s+w/2,u+1.6);
+    stalls.push({x,z,ux,uz,fx,fz,pitch:w,depth:5.6,k:stalls.length,kind,symbolOffset:-1.6,support:true,score:1});
+    s+=w;
+  }
+  return {stalls,score:1,pairedAccess:true};
+}
+
 export function edgeRows(roads,padded,inLot,photo) {
   const out=[];
   if (!photo?.blocks) return out;
@@ -29,6 +90,14 @@ export function edgeRows(roads,padded,inLot,photo) {
 
 function alongDrive(r,inLot,imagery) {
   const out=[];
+  // The outside of a terminal elbow can carry a bank longer than
+  // the short mapped arm. Either end may be the end of the drive.
+  if (r.points.length>=3) for (const points of [r.points.slice(0,3),r.points.slice(-3).reverse()]) {
+    const bank=accessibleBank(points,imagery);
+    if (bank && !bank.stalls.some(p=>inLot(p.x,p.z))) {
+      out.push({key:'access:'+r.id+':'+points[0].join(','),rows:[bank]});
+    }
+  }
   for (const [i,run] of straightRuns(r.points,12,1).entries()) {
     const {ax,az,bx,bz,l}=run;
     const ux=(bx-ax)/l,uz=(bz-az)/l;
