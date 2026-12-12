@@ -4,8 +4,72 @@ import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {bakedGeometry} from '../assets.js';
 import {CAR} from '../physics/car.js';
+import {ENGINE} from '../physics/engine.js';
 import {damp,smoothstep} from '../core/math.js';
-import {WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
+import {burnOf,WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
+import {contactTexture} from './contact.js';
+import {colouredMesh} from './cabin.js';
+import {plate} from './parts.js';
+import {Shell,M} from './shell.js';
+
+// The source emissive texture has a fixed digital speed of zero. Use its
+// existing trapezoidal UV island for live instruments, leaving speed and units
+// to the HUD. No updates outside the cockpit or between segment changes.
+function instruments(material) {
+  const canvas=document.createElement('canvas');canvas.width=384;canvas.height=80;
+  const ctx=canvas.getContext('2d'),map=new THREE.CanvasTexture(canvas);
+  map.flipY=false;map.generateMipmaps=false;map.minFilter=THREE.LinearFilter;map.colorSpace=THREE.SRGBColorSpace;
+  material.emissiveMap=map;material.emissive.setHex(0xffffff);material.emissiveIntensity=1.35;
+  let previous=-1;
+  function read(s) {
+    const gear=s.gear<0?-1:s.speed<.3 && s.throttle<.05?0:s.gear;
+    const rpm=Math.round(Math.min(1,s.rpm/ENGINE.redline)*14),boost=Math.round(s.nitro*14);
+    const key=(gear+1)*256+rpm*16+boost;
+    if (key===previous) return;
+    previous=key;
+    ctx.fillStyle='#000';ctx.fillRect(0,0,384,80);
+    ctx.textAlign='center';ctx.fillStyle='#ffce83';ctx.font='bold 54px sans-serif';
+    ctx.fillText(gear<0?'R':gear===0?'N':String(gear),192,60);
+    ctx.font='bold 16px sans-serif';
+    ctx.fillText('RPM',99,34);ctx.fillText('BOOST',285,34);
+    for (let i=0;i<14;i++) {
+      ctx.fillStyle=i>=rpm?'#473628':i>=12?'#ff4732':'#ffb655';
+      ctx.fillRect(47+i*7.5,43,5,16);
+      ctx.fillStyle=i>=boost?'#243943':'#79cbdc';
+      ctx.fillRect(233+i*7.5,43,5,16);
+    }
+    map.needsUpdate=true;
+  }
+  return {read,map};
+}
+
+// Measured in the GLB's axle frame after scaling. Keep the existing licence
+// and lamp meshes, adding both fascias in a single wear-aware draw.
+function fascia() {
+  const S=new Shell();
+  plate(S,-.236,2.218,1);
+  for (const side of [-1,1]) {
+    const strip=(points,m,front=false)=>{
+      const face=points.map(([x,y,z])=>[x*side,y,z]);
+      S.face((side>0)===front?face:face.reverse(),m);
+    };
+    // Tapered brake cooling ducts, recessed vanes and reflector surrounds.
+    strip([[.26,-.323,2.2],[.548,-.313,2.148],[.62,-.187,2.145],[.34,-.208,2.202]],M.gloss,true);
+    for (let i=0;i<3;i++) {
+      const y=-.295+i*.032,x=.315+i*.02;
+      strip([[x,y,2.203],[x+.214,y,2.164],[x+.219,y+.009,2.164],[x+.005,y+.009,2.203]],M.dark,true);
+    }
+    strip([[.36,-.118,-1.933],[.752,-.08,-1.889],[.794,-.018,-1.881],[.408,-.055,-1.933]],M.gloss);
+    strip([[.393,-.102,-1.936],[.745,-.069,-1.892],[.765,-.04,-1.889],[.418,-.07,-1.936]],M.red);
+    for (const [y,z,front] of [[.016,2.16,true],[.133,-1.93,false]]) {
+      const slope=front?-.89:.24;
+      strip([[0,y-.022,z-.022*slope],[.068,y+.014,z+.014*slope],[.068,y+.027,z+.027*slope],[0,y-.005,z-.005*slope]],M.chrome,front);
+    }
+  }
+  const mesh=colouredMesh(S,new THREE.MeshStandardMaterial({vertexColors:true,metalness:.32,roughness:.32}));
+  mesh.name='Fascia inserts';
+  return mesh;
+}
 
 const BLUR=(()=>{ // radial streaks of a turning wheel
   let t=null;
@@ -29,19 +93,14 @@ export function createPlayerCar(scene,assets) {
   const uWear={value:new THREE.Vector4()},coated=[],discs=[];
   let door=null;
   const lamps={brake:[],head:[],reverse:[]},levels={brake:0,head:0,reverse:0};
-  let interior=null,ready=false,steeringWheel=null,wheelAxis=null;
-  const owned=[],eye=new THREE.Vector3(.36,.335,-.1);
+  let inside=false,display=null,ready=false,steeringWheel=null,wheelAxis=null;
+  const owned=[],eye=new THREE.Vector3(.36,.335,-.1),cockpit=eye.clone();
   const stand=new THREE.Mesh(new THREE.BoxGeometry(1.8,.6,4.3).translate(0,.1,0),new THREE.MeshStandardMaterial({color:0x6b1016,roughness:.4}));
   body.add(stand);
   scene.add(group);
   // Soft contact shadow, separate so it stays on the ground when the body leans or jumps.
-  const tex=(()=>{
-    const c=document.createElement('canvas');c.width=c.height=128;
-    const g=c.getContext('2d');
-    g.filter='blur(13px)';g.fillStyle='rgba(0,0,0,.85)';g.fillRect(30,22,68,84);
-    return new THREE.CanvasTexture(c);
-  })();
-  const contact=new THREE.Mesh(new THREE.PlaneGeometry(2.7,5.6).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,color:0}));
+  const tex=contactTexture([{front:CAR.length/2,end:-CAR.length/2,radius:CAR.radius,axles:[CAR.wheels[0].z,CAR.wheels[2].z],track:2*CAR.wheels[0].x,width:CAR.width}]);
+  const contact=new THREE.Mesh(new THREE.PlaneGeometry(CAR.width*1.5,CAR.length*1.16).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,color:0}));
   contact.renderOrder=2;contact.name='car contact shadow';
   scene.add(contact);
 
@@ -71,13 +130,21 @@ export function createPlayerCar(scene,assets) {
       if (mats.has(m)) return mats.get(m);
       let out=m;
       const n=m.name;
-      if (/^Glass/i.test(n)) out=new THREE.MeshStandardMaterial({name:'Glass',color:0x10161a,roughness:.05,metalness:0,transparent:true,opacity:.5,envMapIntensity:1.5,depthWrite:false});
+      if (/^Glass/i.test(n)) out=new THREE.MeshStandardMaterial({name:'Glass',color:0x31454c,roughness:.105,metalness:0,transparent:true,opacity:.32,envMapIntensity:1.12,depthWrite:false});
       else {
         out=m.clone();
         out.transmission=0;out.iridescence=0;
-        if (/^Paint/i.test(n)) {out.metalness=Math.min(out.metalness ?? .4,.45);out.envMapIntensity=1.05;if (out.isMeshPhysicalMaterial) {out.clearcoat=1;out.clearcoatRoughness=.05;}}
-        if (/^Brakelight/i.test(n)) {out.emissive=new THREE.Color(1,.008,.006);out.emissiveIntensity=0;out.emissiveMap=null;lamps.brake.push(out);}
-        if (/^Headlight/i.test(n)) {out.emissive=new THREE.Color(1,.96,.88);out.emissiveIntensity=0;lamps.head.push(out);}
+        if (n==='Dashboard') {display=instruments(out);owned.push(display.map);}
+        if (/^Paint/i.test(n)) {out.metalness=Math.min(out.metalness ?? .4,.36);out.envMapIntensity=1;if (out.isMeshPhysicalMaterial) {out.clearcoat=.86;out.clearcoatRoughness=.14;}}
+        if (/^Rim1/i.test(n)) {out.color.setHex(0x535960);out.roughness=.28;out.metalness=.76;}
+        if (/^Brakelight/i.test(n)) {
+          out.color.setHex(0xb20711);out.roughness=.15;
+          out.emissive=new THREE.Color(1,.008,.006);out.emissiveIntensity=0;out.emissiveMap=null;lamps.brake.push(out);
+        }
+        if (/^Headlight/i.test(n)) {
+          out.color.setHex(0xa8c3ce);out.roughness=.13;
+          out.emissive=new THREE.Color(1,.96,.88);out.emissiveIntensity=0;lamps.head.push(out);
+        }
         if (/^Signallight/i.test(n)) {out.emissive=new THREE.Color(1,.9,.8);out.emissiveIntensity=0;lamps.reverse.push(out);}
       }
       if (!/^(Rim|Tire|Disc|Brake$)/i.test(n)) worn(out,/^Glass/i.test(n));
@@ -117,6 +184,8 @@ export function createPlayerCar(scene,assets) {
     const steering=find(/^InteriorSteeringCylinder/),steerSet=new Set();
     steering?.traverse(o=>steerSet.add(o));
     body.remove(stand);
+    const inserts=fascia();
+    worn(inserts.material,false);owned.push(inserts.geometry,inserts.material);body.add(inserts);
     // The driver's door, on its own hinge.
     const doorNode=['BodyDoorLColor1','BodyDoorRColor1'].map(n=>source.getObjectByName(n)).filter(Boolean).sort((a,b)=>b.getWorldPosition(new THREE.Vector3()).applyMatrix4(base).x-a.getWorldPosition(new THREE.Vector3()).applyMatrix4(base).x)[0],doorSet=new Set();
     doorNode?.traverse(o=>doorSet.add(o));
@@ -130,6 +199,9 @@ export function createPlayerCar(scene,assets) {
     if (steering) {
       const p=centre(steering).applyMatrix4(base),holder=new THREE.Group();
       holder.position.copy(p);eye.set(p.x,p.y+.235,p.z-.4);
+      // Keep the driver's hand targets on the authored wheel. Move the
+      // viewpoint independently, just under the sloping glass.
+      cockpit.set(p.x,p.y+.283,p.z-.525);
       gather(o=>steerSet.has(o),new THREE.Matrix4().makeTranslation(-p.x,-p.y,-p.z).multiply(base),holder,'steering',false);
       body.add(holder);
       steeringWheel=holder;wheelAxis=new THREE.Vector3(0,-.42,.9).normalize();
@@ -148,19 +220,20 @@ export function createPlayerCar(scene,assets) {
       disc.rotation.y=p.x>0?Math.PI/2:-Math.PI/2;disc.position.x=Math.sign(p.x)*.139;disc.visible=false;disc.renderOrder=4;
       wheels[i].pivot.add(disc);discs.push(disc);owned.push(disc.geometry,disc.material);
     });
-    interior=body;
     ready=true;
     return true;
   });
   const Q=new THREE.Quaternion(),N=new THREE.Vector3(),UP=new THREE.Vector3(0,1,0),QY=new THREE.Quaternion();
 
   return {
-    group,body,loading,contact,eye,
+    group,body,loading,contact,eye,cockpit,hood:{x:0,y:.495,z:1.07},
     get ready() {return ready;},
-    hideStandIn() {void interior;},
+    setInside(v) {inside=v;},
+    hideStandIn() {},
     /** Copy the physics pose. ground: {y,nx,ny,nz} under the car. */
     update(car,dt,{lights=false,ground=null,steer=0,wear=null,doorAngle=0,night=0,lost=0}={}) {
       const s=car.state;
+      if (inside) display?.read(s);
       group.position.set(s.x,s.y,s.z);
       group.quaternion.set(s.qx,s.qy,s.qz,s.qw);
       s.wheels.forEach((w,i)=>{
@@ -172,15 +245,16 @@ export function createPlayerCar(scene,assets) {
         const d=discs[i];
         if (d) {const k=smoothstep(14,40,Math.abs(w.spin));d.visible=k>.01;d.material.opacity=k*.92;}
       });
-      if (wear) {uWear.value.fromArray(wear);const k=1-Math.min(1,wear[3]%2);if (k<1) for (const m of coated) m.clearcoat=k;}
+      const intact=1-burnOf(wear?.[3] ?? 0);
+      if (wear) {uWear.value.fromArray(wear);for (const m of coated) m.clearcoat=.86*intact;}
       if (door) door.rotation.y=-doorAngle;
       if (steeringWheel) steeringWheel.quaternion.setFromAxisAngle(wheelAxis,-steer*3.2);
       const reversing=s.gear===-1 && s.throttle>.05;
       levels.brake=damp(levels.brake,s.brake>.08 || s.handbrake?1:0,20,dt);
       levels.head=damp(levels.head,lights?1:0,5,dt);
       levels.reverse=damp(levels.reverse,reversing?1:0,12,dt);
-      for (const m of lamps.brake) m.emissiveIntensity=(levels.brake*1.5+levels.head*.3)*(1+night)*(1-(wear?.[3] ?? 0));
-      for (const m of lamps.head) m.emissiveIntensity=levels.head*4.5*(1+night)*(1-(wear?.[3] ?? 0));
+      for (const m of lamps.brake) m.emissiveIntensity=(levels.brake*1.5+levels.head*.3+.055)*(1+night)*intact;
+      for (const m of lamps.head) m.emissiveIntensity=(levels.head*4.5+.13)*(1+night)*intact;
       for (const m of lamps.reverse) m.emissiveIntensity=levels.reverse*2.4;
       if (ground) {
         const lift=Math.max(0,s.y-s.wheels[0].len-ground.y);

@@ -2,6 +2,7 @@
 // the glass, the dither between tiers, and snow on cars left standing.
 import * as THREE from 'three';
 import {SPECS} from './bodies.js';
+import {cabinOf} from './cabin.js';
 import {skinOf} from './paint.js';
 import {SIZE} from './skin.js';
 import {SKIN_EMISSIVE,SKIN_FRAGMENT,SKIN_PARS} from './skin-shader.js';
@@ -16,12 +17,13 @@ export function skinUniforms(type) {
     t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=4;t.needsUpdate=true;
     return t;
   };
-  const [l0,l1]=spec.light,half=spec.width/2,deep=spec.bed || spec.cargo || spec.tractor,style={none:0,bars:1,mesh:2,chrome:3}[spec.grille] ?? 1,[sf,sh]=spec.screen,last=spec.panes[0] ?? [0,0];
-  const belt=spec.panes.length?spec.belt.reduce((s,[z,y])=>Math.abs(z)<.9?Math.max(s,y):s,spec.belt[1][1]):1;
+  const [l0,l1]=spec.light,half=spec.width/2,deep=spec.bed || spec.cargo || spec.tractor,style={none:0,bars:1,mesh:2,chrome:3}[spec.grille] ?? 1;
+  const seat=cabinOf(spec);
   return {uSkin0:{value:sheet(0)},uSkin1:{value:sheet(1)},uReach:{value:layout.reach},uSecond:{value:new THREE.Vector3(...(SECOND[spec.livery] ?? [-1,0,0]))},
     uGrille:{value:new THREE.Vector4(l0-(deep?.16:.1),l1-.01,half,spec.bus?0:style)},
-    uCabinA:{value:new THREE.Vector4(half*.86,spec.clear+.1,spec.height-.07,spec.bus?sf-.2:sf-.22)},
-    uCabinB:{value:new THREE.Vector4(spec.back?(spec.back[0]*.4+spec.back[1]*.6):last[0]-.35,spec.bus?0:spec.cargo || spec.panel || spec.tractor?1:spec.doors===1?2:spec.seats,belt,spec.bus?0:1)},
+    uSeat:{value:new THREE.Vector3(seat.x,seat.y,seat.z)},
+    uCabinA:{value:new THREE.Vector4(half*.89,Math.max(spec.clear+.08,seat.y-1.1),seat.high+.04,seat.foot)},
+    uCabinB:{value:new THREE.Vector4(spec.back?(spec.back[0]*.4+spec.back[1]*.6):spec.rear+.075,spec.bus || spec.cargo || spec.panel || spec.tractor?1:spec.seats,seat.belt,spec.bus?0:1)},
     dispose() {this.uSkin0.value.dispose();this.uSkin1.value.dispose();}};
 }
 const SECOND={police:[.72,.73,.74],ambulance:[.5,.03,.03],bus:[.03,.12,.32]};
@@ -102,6 +104,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-3'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'');
+  m.customProgramCacheKey=()=>'game-vehicle-4'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'');
   return m;
 }

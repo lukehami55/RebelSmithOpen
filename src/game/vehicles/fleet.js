@@ -12,6 +12,7 @@
 //   fleet.removePacket(group)
 import * as THREE from 'three';
 import {buildBody,SPECS,TYPES,wheelsOf} from './bodies.js';
+import {contactTexture} from './contact.js';
 import {createFarLamps} from './far-lamps.js';
 import {skinUniforms,vehicleMaterial} from './material.js';
 import {buildWheel} from './wheel.js';
@@ -37,6 +38,21 @@ export function randomPaint(random) {
 export function randomType(random) {
   const r=random();
   return r<.34?'sedan':r<.64?'suv':r<.8?'pickup':r<.92?'hatch':r<.97?'van':'truck';
+}
+
+// Assign finishes without consuming traffic RNG or creating more draw lists.
+// Service blue and cab yellow carry the matching marks in the shared skin.
+const freight=[[.65,.68,.7],[.085,.19,.29],[.47,.5,.51],[.34,.044,.028],[.77,.75,.68],[.055,.18,.16],[.23,.27,.31]];
+const service=[[.57,.68,.75],[.32,.57,.66],[.66,.69,.71]],taxi=[.92,.46,.014];
+export function fleetPaint(type,paint,route,seed) {
+  if (type==='trailer') return freight[Math.floor(seed*freight.length)];
+  const urban=/^(primary|secondary|tertiary|residential|living_street)$/.test(route);
+  if ((type==='sedan' || type==='minivan') && urban && seed<.055) return taxi;
+  if (type==='van' || type==='pickup' || type==='truck') {
+    const share=type==='pickup'?.16:type==='van'?.52:.62;
+    if (seed<share) return service[Math.floor(seed/share*service.length)];
+  }
+  return paint;
 }
 
 function geometryOf(shell,spec=null) {
@@ -294,19 +310,18 @@ function blocksOf(list,out=null) {
   }
   return by;
 }
-function contactTexture() {
-  const n=64,data=new Uint8Array(n*n*4);
-  for (let y=0;y<n;y++) for (let x=0;x<n;x++) {
-    const u=Math.abs(x/(n-1)*2-1),v=Math.abs(y/(n-1)*2-1),d=hypot2(Math.max(0,u-.55)/.45,Math.max(0,v-.72)/.28);
-    const a=Math.pow(clamp(1-d,0,1),1.7)*.78;
-    data.set([0,0,0,Math.round(a*255)],(y*n+x)*4);
-  }
-  const t=new THREE.DataTexture(data,n,n);
-  t.magFilter=t.minFilter=THREE.LinearFilter;t.needsUpdate=true;
-  return t;
-}
-
 const M4=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(0,0,0,'YXZ'),V=new THREE.Vector3(),ONE=new THREE.Vector3(1,1,1),W=new THREE.Matrix4(),S3=new THREE.Vector3();
+
+// The footprint is flat. Use the unused Y scale for its 1-based atlas row,
+// keeping all families in the existing single draw and cached matrix stream.
+const contactRows=new Map(TYPES.map((t,i)=>[SPECS[t],i+1]));
+function footprint(car) {
+  const b=car.spec;
+  M4.fromArray(car.contactMatrix ?? car.matrix);
+  W.makeScale(b.width*1.5,contactRows.get(b),(b.front-b.end)*1.16);
+  W.setPosition(0,.015,(b.front+b.end)/2);
+  return M4.multiply(W).elements;
+}
 
 // Of the cars that park at each kind of place, how many are there at an hour (weekday): home, curb by homes, work, shop, curb by shops and offices.
 const HERE={2:[.95,.95,.95,.95,.95,.92,.85,.7,.58,.55,.55,.55,.55,.55,.55,.58,.65,.75,.85,.9,.92,.94,.95,.95],3:[.92,.92,.92,.92,.92,.9,.85,.75,.65,.62,.62,.62,.62,.62,.62,.65,.7,.78,.85,.88,.9,.91,.92,.92],
@@ -373,9 +388,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     }
     wheelAll.push(...Object.values(wheels));
   }
-  const contactMaterial=new THREE.MeshBasicMaterial({map:contactTexture(),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  const contactMaterial=new THREE.MeshBasicMaterial({map:contactTexture(TYPES.map(t=>SPECS[t])),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
   contactMaterial.onBeforeCompile=s=>{ // fades with distance before its cut-off
     s.uniforms.uViewer=uniforms.uViewer;
+    s.vertexShader=s.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
+      vMapUv.y=(vMapUv.y+floor(length(instanceMatrix[1].xyz)+.5)-1.)/${TYPES.length}.;`);
     s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nuniform vec3 uViewer;varying float vDist;').replace('#include <begin_vertex>','#include <begin_vertex>\nvDist=distance((modelMatrix*instanceMatrix)[3].xyz,uViewer);');
     s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying float vDist;').replace('#include <alphamap_fragment>',`diffuseColor.a*=1.-smoothstep(${CONTACT*.55},${CONTACT-4}.,vDist);`);
   };
@@ -589,8 +606,15 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     M4.compose(V.set(car.x,car.y,car.z),Q,ONE);
     M4.toArray(car.matrix);
   }
-  function add({type='sedan',x=0,y=0,z=0,yaw=0,pitch=0,roll=0,paint=[.5,.5,.5],fixed=false}) {
+  const serial={};
+  function add({type='sedan',x=0,y=0,z=0,yaw=0,pitch=0,roll=0,paint=[.5,.5,.5],fixed=false,route=null,basePaint=null}) {
     if (!SPECS[type]) type='sedan';
+    // Packet order can change with tile loads. Keep parked finishes tied to
+    // their spot and preserve them when take() promotes one to a live car.
+    if (!basePaint) {
+      const seed=fixed?Math.abs(Math.sin(x*43.71+z*17.83)*8191)%1:((serial[type]=(serial[type] ?? 0)+1)*.61803398875)%1;
+      paint=fleetPaint(type,paint,route,seed);
+    }
     const car={type,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,who:fixed?-1-Math.abs(Math.sin(x*12.9+z*78.2)):0,char:0,basePaint:paint};
     pose(car);
     cars.add(car);
@@ -779,7 +803,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const g=gOrder[i],list=g.list,was=old?.cars.get(list);
       if (sameGather(g,was?.cars)) {blocks.push([list,was.b]);ents[en++]=list;ents[en++]=was;continue;}
       rk=0;
-      if (list===contact) for (let k=0;k<g.n;k++) {const car=g.a[k],b=car.spec;M4.fromArray(car.matrix);W.makeScale(b.width*1.5,1,(b.front-b.end)*1.16);W.setPosition(0,.02,(b.front+b.end)/2);M4.multiply(W);row(M4.elements,car,car.wear);}
+      if (list===contact) for (let k=0;k<g.n;k++) {const car=g.a[k];row(footprint(car),car,car.wear);}
       else if (wheelAll.includes(list)) for (let k=0;k<g.n;k++) pushWheels(g.a[k],wheelRow);
       else for (let k=0;k<g.n;k++) {const car=g.a[k];row(car.matrix,car,car.wear);}
       const b=cut();
@@ -874,14 +898,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     const shutNow=under && (low || far && !strip) && (rule.covered===2 || rule.sight && shutKept(car,VX,VY,VZ));
     if (low && !shutNow) t.low.push(car.matrix,car);
     if (far && !(shutNow || strip)) t.far.push(car.matrix,car);
-    if (d<CONTACT && !car.airborne) {
-      const b=car.spec;
-      M4.fromArray(car.matrix);
-      W.makeScale(b.width*1.5,1,(b.front-b.end)*1.16);
-      W.setPosition(0,.02,(b.front+b.end)/2);
-      M4.multiply(W);
-      contact.push(M4.elements,car);
-    }
+    if (d<CONTACT && !car.airborne) contact.push(footprint(car),car);
   }
   /** What deep() would draw of a car (bit 1 the low body, bit 2 the far one), without drawing it. */
   function deepOf(car,d) {
@@ -1137,7 +1154,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       for (const l of Object.values(wheels)) l.dispose();
       for (const o of opened.values()) {o.body.dispose();o.door.dispose();}
       wheelMaterial.dispose();
-      contact.dispose();lamps.dispose();scene.remove(group);
+      contact.dispose();contactMaterial.map.dispose();contactMaterial.dispose();lamps.dispose();scene.remove(group);
       for (const m of [...Object.values(plain),...Object.values(dressed)]) m.dispose();
       for (const k of Object.values(skins)) k.dispose();
       proxyMaterial.dispose();

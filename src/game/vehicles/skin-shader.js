@@ -5,7 +5,7 @@ export const SKIN_PARS=/* glsl */`
 uniform sampler2D uSkin0,uSkin1;
 uniform float uReach;
 uniform vec4 uGrille,uCabinA,uCabinB;
-uniform vec3 uSecond;
+uniform vec3 uSecond,uSeat;
 varying vec2 vSkin;varying vec3 vEye;varying float vWho;
 float skinGlass,skinLamp;vec3 skinGlow;
 float edgeOf(float d,float px) {return smoothstep(-px,px,d);}
@@ -23,7 +23,7 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
   float far=max(0.,min(min(bm.x,bm.y),bm.z)),seed=fract(abs(who)*7.13),t=far;
   vec3 at=p+d*far,e=vec3(0.);
   // The far wall: door cards and floor are dark, above the shoulder there is a window again.
-  float fabric=seed<.55?.028:seed<.8?.075:.13;
+  float fabric=seed<.55?.058:seed<.8?.105:.17;
   vec3 cloth=vec3(fabric)*(seed>.8?vec3(1.15,1.,.82):vec3(1.));
   float belt=uCabinB.z;
   vec3 c=cloth*.6;
@@ -33,15 +33,15 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
   else if (at.y>belt+.03 && at.y<uCabinA.z-.06) {
     float post=side?smoothstep(.03,.05,abs(fract((at.z-uCabinB.x)/1.05)-.5)*1.05):1.;
     vec3 out_=mix(ground,sky,smoothstep(-.04,.1,d.y));
-    c=mix(vec3(.02),out_*(uCabinB.w>.5?.16:.34),post);
+    c=mix(vec3(.02),out_*(uCabinB.w>.5?.32:.4),post);
     e=vec3(1.);
   }
   // Dash, seats, wheel, whoever drives.
   vec3 hn;float h;
   #define THING(L,H,C) h=slab(p,i,L,H,hn);if (h<t) {t=h;n=hn;c=(C)*(.55+.45*n.y+.12*n.x);e=vec3(0.);}
-  float front=uCabinA.w,seat=uCabinA.y+.28,x0=uCabinA.x*.5,w=min(.25,uCabinA.x*.4);
-  THING(vec3(-uCabinA.x,uCabinA.y,front-.42),vec3(uCabinA.x,uCabinB.z-.015,front+1.4),vec3(.022))
-  float z0=front-1.18;
+  float front=uCabinA.w,seat=uSeat.y-.66,x0=uSeat.x,w=min(.25,uCabinA.x*.4);
+  THING(vec3(-uCabinA.x,uCabinA.y,uSeat.z+.52),vec3(uCabinA.x,uCabinB.z-.015,front+1.4),vec3(.022))
+  float z0=uSeat.z-.14;
   for (int r=0;r<3;r++) {
     if (float(r)>=uCabinB.y) break;
     float z=z0-float(r)*.86;
@@ -58,7 +58,7 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
     }
   }
   // Steering wheel: a ring in a leaning plane.
-  vec3 wc=vec3(x0,uCabinB.z+.02,front-.5),wn=normalize(vec3(0.,.42,-.9));
+  vec3 wc=uSeat+vec3(0.,-.29,.43),wn=normalize(vec3(0.,.42,-.9));
   float wt=dot(wc-p,wn)/dot(d,wn);
   if (wt>0. && wt<t) {vec3 v=p+d*wt-wc;float rr=length(v);if (abs(rr-.18)<.018 || rr<.05 || rr<.18 && abs(v.x)<.02 && v.y<.0) {t=wt;c=vec3(.016);e=vec3(0.);}}
   if (who>.0) {
@@ -73,7 +73,7 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
       }
     }
   }
-  vec3 light=sky*.62+ground*.2;
+  vec3 light=sky*.78+ground*.35;
   return mix(c*light,c,e);
 }
 `;
@@ -81,10 +81,25 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
 export const SKIN_FRAGMENT=/* glsl */`
 skinGlass=0.;skinLamp=0.;skinGlow=vec3(0.);
 if (vSkin.x>=0.) {
+  // Stable per instance across all four tiers. Older paint scatters the
+  // highlight and loses saturation, with a matching haze on the glass.
+  float age=fract(abs(vWho)*19.37+dot(vPaint,vec3(1.3,3.7,2.1)));
+  bodyRough=mix(.245,.475,age);
+  bodyMetal=mix(.26,.14,age);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.32,.314,.29),age*age*.09);
   vec4 s0=(texture2D(uSkin0,vSkin)*255.-128.)/127.*uReach,s1=(texture2D(uSkin1,vSkin)*255.-128.)/127.*uReach;
   float px=clamp(length(fwidth(vAt))*.55,.0011,uReach*.45);
   bool ahead=vAt.z>0.;
-  diffuseColor.rgb=mix(diffuseColor.rgb,uSecond,edgeOf(s1.a,px)*step(.0,uSecond.r));
+  float marking=edgeOf(s1.a,px);
+  if (uSecond.r>=0.) diffuseColor.rgb=mix(diffuseColor.rgb,uSecond,marking);
+  else if (marking>0.) {
+    if (vPaint.r>.81 && vPaint.g>.3 && vPaint.b<.04) {
+      float tile=mod(floor(vAt.z*16.)+floor(vAt.y*16.),2.);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.014),marking*mix(tile,.5,smoothstep(.008,.03,px)));
+    } else if (vPaint.b>.4 && vPaint.r<.7) {
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.025,.115,.185),marking);
+    }
+  }
   // Shut lines: a dark groove with the panel's edge rolling into it.
   float da=abs(s0.r),db=abs(s0.g),g=min(da,db),hw=.0032,groove=(1.-smoothstep(hw,hw+px,g))*min(1.,hw*2.4/px);
   diffuseColor.rgb*=1.-.3*(1.-smoothstep(.0,.013,g))*min(1.,.02/px);
@@ -114,20 +129,24 @@ if (vSkin.x>=0.) {
   skinGlow=mix(skinGlow,vec3(1.,.3,.01)*1.7*turnOn,amber*lamp);
   skinGlass=glass;skinLamp=lamp;
   if (glass>.001) {
-    vec3 pane=vec3(.0085,.0105,.0115);
-    diffuseColor.rgb=mix(diffuseColor.rgb,pane,glass);bodyRough=mix(bodyRough,.05,glass);bodyMetal*=1.-glass;
+    vec3 pane=mix(vec3(.014,.024,.036),vec3(.036,.052,.054),age);
+    diffuseColor.rgb=mix(diffuseColor.rgb,pane,glass);bodyRough=mix(bodyRough,.085+age*.09,glass);bodyMetal*=1.-glass;
   }
 }
 `;
 /** In the emissive chunk, where the sky's light can be read. */
 export const SKIN_EMISSIVE=/* glsl */`
-#if defined(INTERIOR) && defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
+#ifdef INTERIOR
 if (skinGlass>.001 && vDist<40.) {
   vec3 d=normalize(vAt-vEye);
+  #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
   vec3 sky=textureCubeUV(envMap,envMapRotation*normalize(vFacing*d+vec3(0.,.25,0.)),.75).rgb*envMapIntensity,low=textureCubeUV(envMap,envMapRotation*vec3(0.,-1.,0.),1.).rgb*envMapIntensity;
-  vec3 room=cabinOf(vAt+d*.01,d,vWho,sky,low)*.8;
+  #else
+  vec3 sky=vec3(.42,.49,.55)*(1.-.94*uNight),low=sky*.34;
+  #endif
+  vec3 room=cabinOf(vAt+d*.01,d,vWho,sky,low);
   float k=(1.-smoothstep(24.,38.,vDist))*(1.-smoothstep(.2,.5,vWear.w));
-  totalEmissiveRadiance+=room*skinGlass*k;
+  totalEmissiveRadiance+=min(room,vec3(.38))*skinGlass*k;
 }
 #endif
 `;

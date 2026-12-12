@@ -63,6 +63,11 @@ function sides(S,spec,form) {
     if (spec.panel) {
       S.add('side','seamB',rect(-1.1,sill,.2,spec.height-.16,.06));
       S.add('side','seamA',[[rear+.25,1.22],[-.9,1.22],[-.9,1.235],[rear+.25,1.235]]);
+      S.add('side','second',[[rear+.12,1.28],[rear+.12,1.55],[-1.96,1.55],[-1.25,1.06],[1.82,1.06],[1.82,.93],[-1.38,.93],[-2.06,1.28]]);
+    } else if (spec.bed) {
+      S.add('side','second',rect(rear+.22,.99,1.56,1.105,.024));
+    } else if (!spec.livery && spec.doors===2) {
+      S.add('side','second',rect(-1.06,.6875,.95,.8125,.014));
     }
     if (spec.bed) { // cab and bed are two bodies
       S.add('side','seamB',[[spec.bed[1]-.02,clear],[spec.bed[1]+.012,clear],[spec.bed[1]+.012,2],[spec.bed[1]-.02,2]]);

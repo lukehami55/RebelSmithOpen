@@ -111,6 +111,8 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
 
   /** active: the player is driving. others: traffic vehicles near the car. */
   function update(dt,input,active,others=[]) {
+    // The garage already gathered moving and parked bodies for this frame.
+    self.cameraBodies=active?others:null;
     if (!placed && world.groundAt(s.x,s.z)) place(s.x,s.z,car.heading());
     weather.snow=env.uSnow?.value ?? 0;weather.ice=env.uIce?.value ?? 0;
     const drive=wrecked?{brake:.4}:active?drowned?{...input,throttle:0,boost:false}:input:{brake:1};
@@ -162,7 +164,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     door=damp(door,doorTarget,doorTarget>door?9:11,dt);
     if (doorTarget===0 && door<.01) door=0;
     wear[3]=wrecked?fire.soot:damp(wear[3],fire.soot,2,dt); // a wreck chars as it burns (vehicles/burn.js)
-    model.update(view,dt,{lights:!wrecked && (lights || active && env.uNight.value>.4),ground:onGround?contactGround:null,steer:s.steer,wear,doorAngle:door,night:env.uNight.value,lost});
+    model.update(view,dt,{occupied:active && !wrecked,lights:!wrecked && (lights || active && env.uNight.value>.4),ground:onGround?contactGround:null,steer:s.steer,wear,doorAngle:door,night:env.uNight.value,lost});
     contactGround.y-=lift;
     shake=Math.max(0,shake-dt*3);
     fx(dt,active);
@@ -218,7 +220,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
       if (!w.contact || lost>>i&1) {effects.skids.lift(name+i);continue;}
       slide=Math.max(slide,w.slide);
       const surf=surfaceOf(w.surface),paved=surf.dust<=.1,strength=paved?w.slide:Math.max(w.slide*.8,s.speed>4?.22:0);
-      effects.skids.add(name+i,w.px,w.py,w.pz,w.nx,w.ny,w.nz,A[6],A[8],.21,strength);
+      effects.skids.add(name+i,w.px,w.py,w.pz,w.nx,w.ny,w.nz,A[6],A[8],.21,w.surface==='water'?0:strength);
       if (!tick) continue;
       if (w.slide>.22) effects.tyreSmoke(w.px,w.py,w.pz,s.vx,s.vz,w.slide,w.surface);
       else if (!paved && s.speed>5 && i>1) effects.rollingDust(w.px,w.py,w.pz,s.vx,s.vz,clamp(s.speed/22,.2,1)*surf.dust*1.6,w.surface);
@@ -251,7 +253,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
   }
 
   const self={
-    car,spec,state:s,model,place,update,view:view.state,broken,fire,wear,
+    car,spec,state:s,model,place,update,view:view.state,broken,fire,wear,cameraBodies:null,
     heading:()=>heading,
     get health() {return health;},
     set health(v) {if (!wrecked) health=clamp(v,0,100);},

@@ -105,8 +105,22 @@ function shellOf(S,spec,near,low,far=false) {
   S.dress(layoutOf(spec),0,skinUv);
   // The belly: the shell closed from sill to sill, over the wheels too.
   const belly=S.count,w=rows[0].length;
-  rows.forEach(row=>{for (const p of [row[0],row[w-1]]) S.vertex(p[0],p[1],p[2],M.under,0,[0,-1,0]);});
-  for (let r=0;r<rows.length-1;r++) {const a=belly+r*2;S.quad(a,a+2,a+3,a+1);}
+  rows.forEach((row,r)=>{
+    const z=stations[r],a=axles.find(a=>Math.abs(z-a)<=Ra+.005);
+    const dz=a===undefined?0:(a-z)/Ra,ny=-Math.sqrt(Math.max(0,1-dz*dz));
+    // Roll the sill into the wheel well. The inner lip follows the same bowed
+    // stations as the body, so light cannot leak through at the arch ends.
+    for (const p of [row[0],row[w-1]]) {
+      const s=Math.sign(p[0]);
+      if (near && s<0) S.vertex(p[0]+.038,p[1]+.012,p[2],M.under,0,[0,ny,dz]);
+      S.vertex(p[0],p[1],p[2],near && a!==undefined?M.rubber:M.under,0,[0,ny,dz]);
+      if (near && s>0) S.vertex(p[0]-.038,p[1]+.012,p[2],M.under,0,[0,ny,dz]);
+    }
+  });
+  const stride=near?4:2;
+  for (let r=0;r<rows.length-1;r++) for (let j=0;j<stride-1;j++) {
+    const a=belly+r*stride+j;S.quad(a,a+stride,a+stride+1,a+1);
+  }
   // Between the wheels, so that no light shows through the arches.
   const core=spec.track/2-(near?.16:.12),y1=Math.max(...axles.map(()=>R+Ra-.02),clear+.2);
   if (!low) for (const a of axles) S.box(-core,clear-.03,a-Ra-.02,core,y1,a+Ra+.02,M.under,0,'Y');

@@ -39,13 +39,20 @@ function pod(S,[cx,cy,cz],[rx,ry,rz],m,{n=10,rows=5,power=.6,back=1}={}) {
   S.smooth(start,S.count,.2);
 }
 
-const plate=(S,y,z,dir)=>{
+export function plate(S,y,z,dir,near=true) {
   const w=.152,h=.076,f=(x,v,d)=>[x,v,z+dir*d];
   const quad=(a,b,c,e,d,m)=>S.face(dir>0?[f(a,b,d),f(c,b,d),f(c,e,d),f(a,e,d)]:[f(c,b,d),f(a,b,d),f(a,e,d),f(c,e,d)],m);
-  quad(-w,y-h,w,y+h,.004,M.plate);
-  quad(-w*.82,y-h*.42,w*.82,y+h*.5,.006,[.06,.1,.22,0,.5,0]);
-  quad(-w*.6,y+h*.66,w*.6,y+h*.86,.006,[.3,.05,.06,0,.5,0]);
-};
+  S.box(-w-.014,y-h-.012,z-.012,w+.014,y+h+.012,z+.012,M.gloss,0,dir>0?'z':'Z');
+  quad(-w,y-h,w,y+h,.014,M.plate);
+  quad(-w,y+h*.58,w,y+h,.016,[.035,.085,.19,0,.5,0]);
+  if (near) {
+    for (const x of [-.098,-.063,-.028,.028,.063,.098]) {
+      quad(x-.012,y-.033,x+.012,y+.026,.016,M.dark);
+      quad(x-.005,y-.003,x+.005,y+.016,.018,M.plate);
+    }
+    for (const x of [-.126,.126]) quad(x-.006,y-.006,x+.006,y+.006,.016,M.alloy);
+  }
+}
 
 export function fittings(S,spec,form,detail) {
   const near=detail==='near',low=detail==='low',{half,top,belt,wide}=form,{front,rear,clear,screen:[sf]}=spec;
@@ -62,8 +69,8 @@ export function fittings(S,spec,form,detail) {
     S.box(-.5,clear+.28,front+.02,.5,clear+.34,front+.08,M.black);S.box(-.5,clear+.5,front+.02,.5,clear+.56,front+.08,M.black);
   }
   if (!spec.tractor && !low) { // plates go as far as the middle tier: they are what one sees change otherwise
-    plate(S,clear+.24,front+.004,1);
-    if (!spec.cargo) plate(S,spec.bed?spec.tail[0]-.24:spec.panel?clear+.51:Math.max(clear+.32,spec.tail[0]-.15)+.06,rear-.006,-1);
+    plate(S,clear+.24,front+.004,1,near);
+    if (!spec.cargo) plate(S,spec.bed?spec.tail[0]-.24:spec.panel?clear+.51:Math.max(clear+.32,spec.tail[0]-.15)+.06,rear-.006,-1,near);
   }
   if (!near) return;
   // Wipers: an arm from the cowl and a blade lying on the glass.
@@ -111,6 +118,8 @@ function mirrors(S,spec,form,detail) {
     S.box(Math.min(s*(x-.05),s*(x+.07)),cy-.05,z-.015,Math.max(s*(x-.05),s*(x+.07)),cy-.015,z+.045,M.black);
     const h=.052*big*tall,w=.08*big;
     S.face([[cx-w,cy-h,z-.034],[cx-w,cy+h,z-.034],[cx+w,cy+h,z-.034],[cx+w,cy-h,z-.034]],M.chrome);
+    const mid=cx+s*.036*big;
+    lamp(S,mid-.045*big,cy-.012,z+.065,mid+.045*big,cy+.002,z+.087,M.lamp,s>0?LIGHT.left:LIGHT.right);
   }
 }
 
@@ -122,10 +131,29 @@ function lightbar(S,spec,top,low) {
   lamp(S,-w-.02,y+.045,z-.15,-w*.12,y+.11,z+.15,[.5,.01,.015,0,.15,.05],LIGHT.beaconB);
 }
 
+// Paintable ribbon and contrasting pinstripe. The same silhouette survives
+// every LOD, while corner posts and hardware remain near details.
+function freightSides(S,x,rear,front,y,h) {
+  for (const s of [-1,1]) {
+    const band=(height,size,mat)=>{
+      const start=rear+.055,end=front-.055,turn=start+(end-start)*.66;
+      const p=(z,d)=>[s*(x+.009),height+d,z];
+      for (const [a,b,lo,hi] of [[start,turn,0,0],[turn,turn+.7,0,.35],[turn+.7,end,.35,.35]]) {
+        const pts=[p(b,hi),p(a,lo),p(a,lo+size),p(b,hi+size)];
+        S.face(s>0?pts:pts.reverse(),mat);
+      }
+    };
+    const mid=y+(h-y)*.39;
+    band(mid,.28,[.16,.25,.32,.68,.48,.06]);
+    band(mid-.086,.044,M.white);
+  }
+}
+
 /** A box on a frame behind a cab. */
 export function boxBody(S,spec,detail) {
   const near=detail==='near',[z0,z1,w,h]=spec.cargo,amb=spec.box==='ambulance',y0=amb?.5:1.02,x=w/2,b=near?.03:0,c=M.boxWhite,stripe=[.5,.03,.03,0,.45,.05];
-  S.box(-x,y0,z0,x,h,z1,c);
+  S.box(-x,y0,z0,x,h,z1,amb?c:[.83,.85,.86,.36,.48,.07]);
+  if (!amb) freightSides(S,x,z0,z1,y0,h);
   const ax=spec.axles[1],r=spec.radius+.09;
   if (amb) for (const sx of [1,-1]) {
     const f=(a,b0,d,e,m,l=0,lift=.004)=>S.face(sx>0?[[x+lift,b0,d],[x+lift,b0,a],[x+lift,e,a],[x+lift,e,d]]:[[-x-lift,b0,a],[-x-lift,b0,d],[-x-lift,e,d],[-x-lift,e,a]],m,l);
@@ -158,6 +186,10 @@ export function boxBody(S,spec,detail) {
   }
 }
 function rearLamps(S,x,y,z0,detail) {
+  if (detail!=='low') {
+    S.box(-x+.04,y-.09,z0-.005,x-.04,y+.09,z0+.07,M.black);
+    plate(S,y,z0-.012,-1,detail==='near');
+  }
   for (const sx of [-1,1]) {
     const f=(a,b,lo,hi,m,l,d)=>S.face([[b,lo,z0-d],[a,lo,z0-d],[a,hi,z0-d],[b,hi,z0-d]],m,l);
     f(sx*(x-.18)-.12,sx*(x-.18)+.12,y-.06,y+.08,M.red,LIGHT.tail,.012);
@@ -225,6 +257,7 @@ export function frames(S,spec,detail) {
 export function trailerBody(S,spec,detail) {
   const near=detail==='near',low=detail==='low',x=spec.width/2,{rear,front,height:h}=spec,y0=1.12,box=[1,1,1,1,.45,.08];
   S.box(-x,y0,rear,x,h,front,box);
+  freightSides(S,x,rear,front,y0,h);
   S.box(-x*.94,.94,rear+.1,x*.94,y0,front-.1,M.under);
   for (const s of [1,-1]) S.box(s*.5-.08,.7,rear+.4,s*.5+.08,.98,spec.axles[0]+1.2,M.under);
   if (!low) {
@@ -240,6 +273,10 @@ export function trailerBody(S,spec,detail) {
     }
     S.box(-.012,y0+.1,rear-.02,.012,h-.1,rear,M.black);
     for (const q of [-.75,-.35,.35,.75]) S.box(q-.02,y0+.1,rear-.045,q+.02,h-.1,rear-.015,M.alloy);
+    if (near) for (const s of [-1,1]) {
+      for (const y of [1.48,2.55,3.64]) S.box(s*1.15-.12,y-.035,rear-.032,s*1.15+.12,y+.035,rear,M.alloy);
+      for (const x of [.35,.75]) S.box(s*x-.11,1.62,rear-.065,s*x+.11,1.665,rear-.044,M.dark);
+    }
     S.box(-1.15,.45,rear,1.15,.56,rear+.08,M.chrome);
     for (const s of [1,-1]) S.box(s*.6-.04,.5,rear+.02,s*.6+.04,1,rear+.08,M.dark);
   }

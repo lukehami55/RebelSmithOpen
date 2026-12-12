@@ -8,40 +8,77 @@ const DRIVE_VIEWS=['chase','hood','cockpit'];
 const normal={nx:0,ny:0,nz:0};
 
 /** How far along a -> b the camera may go (0..1). Buildings, decks and ground block; trunks and posts do not. */
-export function clearFraction(world,a,b,radius=.3) {
+export function clearFraction(world,a,b,radius=.3,minimum=.06) {
   const length=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z) || 1;
   if (world.raycast && world.solids.indexed(a.x,a.z)) {
     const h=world.raycast(a.x,a.y,a.z,(b.x-a.x)/length,(b.y-a.y)/length,(b.z-a.z)/length,length+radius,{posts:false,sheer:false});
-    return h?Math.max(.06,Math.min(1,(h.t-radius)/length)):1;
+    return h?Math.max(minimum,Math.min(1,(h.t-radius)/length)):1;
   }
   let t=1;
   for (const c of world.colliders((a.x+b.x)/2,(a.z+b.z)/2,length/2+1) ?? []) {
-    if (c.type!=='prism' || c.kind==='fence') continue;
+    if (c.gone || c.open || c.type!=='prism' || c.kind==='fence') continue;
     const h=segmentHit(c,a.x,a.y,a.z,b.x,b.y,b.z,t,normal);
     if (h>=0) t=Math.min(t,h);
   }
   const g=groundHit((x,z,y)=>world.groundAt(x,z,y),a.x,a.y,a.z,b.x,b.y-radius,b.z,t,1.2);
   if (g>=0) t=Math.min(t,g);
-  return t<1?Math.max(.06,t-radius/length):1;
+  return t<1?Math.max(minimum,t-radius/length):1;
+}
+
+// Clip the boom against a traffic body's oriented bounds, expanded by the lens radius.
+// Fleet origins are between axles, sometimes several metres from the box centre.
+export function trafficFraction(a,b,bodies,radius) {
+  let free=1;
+  if (!bodies) return free;
+  for (const o of bodies) {
+    if (o.fleet?.hidden || !o.width || !o.length) continue;
+    const c=Math.cos(o.yaw),s=Math.sin(o.yaw),dx=a.x-o.x,dz=a.z-o.z,vx=b.x-a.x,vz=b.z-a.z;
+    const end=o.spec?.end ?? -o.length/2,front=o.spec?.front ?? o.length/2;
+    const x=c*dx-s*dz,z=s*dx+c*dz,w=o.width/2+radius;
+    const ix=1/(c*vx-s*vz || 1e-10),iz=1/(s*vx+c*vz || 1e-10),iy=1/(b.y-a.y || 1e-10);
+    const x0=(-w-x)*ix,x1=(w-x)*ix,z0=(end-radius-z)*iz,z1=(front+radius-z)*iz;
+    const y0=(o.y-a.y-radius)*iy,y1=(o.y-a.y+(o.spec?.tall ?? o.height ?? 1.6)+radius)*iy;
+    const enter=Math.max(Math.min(x0,x1),Math.min(z0,z1),Math.min(y0,y1),0);
+    if (enter<free && enter<=Math.min(Math.max(x0,x1),Math.max(z0,z1),Math.max(y0,y1))) free=enter;
+  }
+  return free;
+}
+
+// Sample the swept near plane as well as the sight line. Keep the cheap shared
+// line test for traffic visibility, the simulator and the other camera rigs.
+const probeA=new THREE.Vector3(),probeB=new THREE.Vector3(),offset=new THREE.Vector3();
+export function chaseFraction(world,a,b,bodies,radius=.32) {
+  let free=Math.min(clearFraction(world,a,b,radius,0),trafficFraction(a,b,bodies,radius));
+  const dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz) || 1;
+  for (let i=0;i<4 && free>.01;i++) {
+    const side=(i&1?1:-1)*radius*.88/len;
+    offset.set(dz*side,(i&2?1:-1)*radius*.58,-dx*side);
+    free=Math.min(free,clearFraction(world,probeA.copy(a).add(offset),probeB.copy(b).add(offset),radius,0));
+  }
+  return free;
 }
 
 export function createCameraRig(camera,world) {
   const look={yaw:0,pitch:.18,orbit:0};
+  let flyReach=null,cabinZoom=0,followBlend=false;
+  const lastDrive=new THREE.Vector3();
   const pos=new THREE.Vector3(),quat=new THREE.Quaternion(),from=new THREE.Vector3(),fromQ=new THREE.Quaternion(),target=new THREE.Vector3(),pivot=new THREE.Vector3(),want=new THREE.Vector3(),m=new THREE.Matrix4(),up=new THREE.Vector3(0,1,0),q=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ'),carQ=new THREE.Quaternion();
   let mode='drive',driveView='chase',walkView='third',followYaw=0,boom=1,zoom=1,fov=60,fromFov=60,blend=1,blendTime=.8,droneZoom=1,aim=0,shakeT=0,bob=0,swimK=0,baseFov=60,ySmooth=null,close=false,recoil=0,lastAccel=0,dist=6,kick=0,flip=new THREE.Quaternion().setFromAxisAngle(up,Math.PI);
 
   function startBlend(time=.8) {
+    followBlend=false;
     from.copy(camera.position);fromQ.copy(camera.quaternion);fromFov=camera.fov;blend=0;blendTime=time;ySmooth=null;
   }
   function setMode(next,{yaw=null,time=.8}={}) {
     if (next!==mode) startBlend(time);
     mode=next;
     if (yaw!==null) {look.yaw=yaw;followYaw=yaw;look.orbit=0;}
-    look.pitch=next==='drive'?.2:next==='fly'?.28:.06;
+    look.pitch=next==='drive'?(driveView==='chase'?.2:0):next==='fly'?.28:.06;
   }
   function toggleView() {
     if (mode==='fly') return;
     startBlend(.35);
+    followBlend=mode==='drive';
     if (mode==='drive') {driveView=DRIVE_VIEWS[(DRIVE_VIEWS.indexOf(driveView)+1)%3];look.orbit=0;look.pitch=driveView==='chase'?.2:0;}
     else {walkView=walkView==='third'?'first':'third';}
   }
@@ -72,27 +109,31 @@ export function createCameraRig(camera,world) {
     ySmooth=ySmooth===null?s.y:damp(ySmooth,s.y,s.airTime>.1?5:11,dt);
     ySmooth=clamp(ySmooth,s.y-.45,s.y+.45);
     const tall=Math.max(0,(car.spec?.height ?? 1.4)-1.5);
-    pivot.set(s.x,ySmooth+1.0+tall*.55,s.z);
+    const height=Math.max(1+tall*.55,(car.spec?.height ?? 1.4)-(car.spec?.cg ?? .52)+.16);
+    pivot.set(s.x,Math.max(ySmooth+height,s.y+height-.08),s.z);
     const p=look.pitch,cp=Math.cos(p);
     want.set(pivot.x-Math.sin(yaw)*cp*dist,pivot.y+Math.sin(p)*dist+.12,pivot.z-Math.cos(yaw)*cp*dist);
-    const free=clearFraction(world,pivot,want,.32);
+    const free=chaseFraction(world,pivot,want,car.cameraBodies,clamp(camera.near*Math.hypot(camera.aspect,1)*Math.tan(fov*Math.PI/360),.29,.48));
     boom=free<boom?free:damp(boom,free,2.6,dt);
     pos.lerpVectors(pivot,want,boom);
-    target.set(s.x+Math.sin(head)*.5,ySmooth+.72+tall*.4+.1*(1-boom),s.z+Math.cos(head)*.5);
+    const tight=1-smoothstep(.2,.62,boom);
+    target.set(s.x+Math.sin(head)*.5+Math.sin(yaw)*tight,lerp(ySmooth+.72+tall*.4,pivot.y-.08,tight),s.z+Math.cos(head)*.5+Math.cos(yaw)*tight);
     m.lookAt(pos,target,up);
     quat.setFromRotationMatrix(m);
     fov=damp(fov,baseFov-2+13*smoothstep(8,62,speed),3,dt);
     void input;
   }
   function inCar(dt,car) {
-    const s=car.view,cock=driveView==='cockpit',A=car.car.axes;
-    const hood=car.model.hood,x=cock?car.model.eye.x:hood?.x ?? 0,y=cock?car.model.eye.y:hood?.y ?? .44,z=cock?car.model.eye.z:hood?.z ?? 1.22;
-    pos.set(s.x+A[0]*x+A[3]*y+A[6]*z,s.y+A[1]*x+A[4]*y+A[7]*z,s.z+A[2]*x+A[5]*y+A[8]*z);
-    carQ.set(s.qx,s.qy,s.qz,s.qw).multiply(flip);
-    q.setFromEuler(e.set(-look.pitch+(cock?-.02:-.06),look.orbit,0,'YXZ'));
+    const s=car.view,cock=driveView==='cockpit',seat=car.model.cockpit ?? car.model.eye;
+    const hood=car.model.hood,point=cock?seat:hood;
+    carQ.set(s.qx,s.qy,s.qz,s.qw);
+    pos.set(point?.x ?? 0,point?.y ?? .44,point?.z ?? 1.22).applyQuaternion(carQ).add(s);
+    carQ.multiply(flip);
+    q.setFromEuler(e.set(-look.pitch-(cock?.035:.06),look.orbit,0,'YXZ'));
     quat.copy(carQ).multiply(q);
     followYaw=car.heading();
-    fov=damp(fov,(cock?baseFov+8:baseFov+6)+8*smoothstep(10,62,s.speed),4,dt);
+    const narrow=1-smoothstep(.55,1.3,camera.aspect);
+    fov=damp(fov,clamp(baseFov+cabinZoom+(cock?10:6)+narrow*(cock?12:6)+7*smoothstep(10,62,s.speed),54,96),4,dt);
   }
   function walk(dt,walker) {
     const w=walker.state;
@@ -132,7 +173,8 @@ export function createCameraRig(camera,world) {
   }
   function fly(dt,drone) {
     const d=drone.state;
-    const p=look.pitch,cp=Math.cos(p),reach=(4.2+Math.min(2.2,Math.hypot(d.vx,d.vz)*.04))*droneZoom;
+    const p=look.pitch,cp=Math.cos(p),goal=(4.2+Math.min(2.2,Math.hypot(d.vx,d.vz)*.04))*droneZoom;
+    const reach=flyReach=damp(flyReach ?? goal,goal,5,dt);
     pivot.set(d.x,d.y+.25,d.z);
     want.set(d.x-Math.sin(look.yaw)*cp*reach,d.y+.5+Math.sin(p)*reach,d.z-Math.cos(look.yaw)*cp*reach);
     const free=clearFraction(world,pivot,want,.3);
@@ -145,7 +187,13 @@ export function createCameraRig(camera,world) {
   function update(dt,{vehicle,walker,drone,input,shake=0}) {
     shakeT+=dt;
     recoil=damp(recoil,0,9,dt);
-    if (mode==='drive') {if (driveView==='chase') chase(dt,vehicle,input); else inCar(dt,vehicle);}
+    if (mode==='drive') {
+      // Carry the outgoing point with the car while changing views. A fixed
+      // world point would fall a car length behind in a fraction of a second.
+      if (blend<1 && followBlend) from.sub(lastDrive).add(vehicle.view);
+      lastDrive.copy(vehicle.view);
+      if (driveView==='chase') chase(dt,vehicle,input); else inCar(dt,vehicle);
+    }
     else if (mode==='walk') walk(dt,walker);
     else fly(dt,drone);
     // Never in the ground, however the ray there was stepped.
@@ -162,6 +210,11 @@ export function createCameraRig(camera,world) {
       blend=Math.min(1,blend+dt/blendTime);
       const t=blend*blend*blend*(blend*(blend*6-15)+10);
       camera.position.lerpVectors(from,pos,t);
+      if (mode==='drive') {
+        if (driveView!=='chase') pivot.copy(pos);
+        const free=chaseFraction(world,pivot,camera.position,vehicle.cameraBodies);
+        if (free<1) camera.position.lerp(pivot,1-free);
+      }
       camera.quaternion.slerpQuaternions(fromQ,quat,t);
       camera.fov=lerp(fromFov,fov,t);
     } else {camera.position.copy(pos);camera.quaternion.copy(quat);camera.fov=fov;}
@@ -174,16 +227,20 @@ export function createCameraRig(camera,world) {
     get mode() {return mode;},
     get driveView() {return driveView;},
     get walkView() {return walkView;},
-    setView(v) {if (DRIVE_VIEWS.includes(v)) driveView=v; else if (v==='first' || v==='third') walkView=v;},
+    setView(v) {if (DRIVE_VIEWS.includes(v)) {driveView=v;look.orbit=0;look.pitch=v==='chase'?.2:0;} else if (v==='first' || v==='third') walkView=v;},
     /** Seeing from the walker's eyes, by choice or because the boom is squeezed. */
     get eyes() {return mode==='walk' && blend>.55 && close;},
     get inCar() {return mode==='drive' && driveView!=='chase';},
     get aimAmount() {return aim;},
-    zoomBy(f) {if (mode==='fly') droneZoom=clamp(droneZoom*f,.6,5); else if (mode==='drive') zoom=clamp(zoom*f,.7,4);},
+    zoomBy(f) {
+      if (mode==='fly') droneZoom=clamp(droneZoom*f,.6,5);
+      else if (mode==='drive' && driveView!=='chase') cabinZoom=clamp(cabinZoom+35*Math.log(f),-15,15);
+      else if (mode==='drive') zoom=clamp(zoom*f,.7,4);
+    },
     recoil(v) {recoil=Math.min(.16,recoil+v);},
     shake(v) {kick=Math.min(1.4,Math.max(kick,v));},
     set fov(v) {baseFov=v;},
-    snap() {blend=1;ySmooth=null;boom=1;},
+    snap() {blend=1;ySmooth=null;boom=1;flyReach=null;},
     get blending() {return blend<1;},
   };
 }
