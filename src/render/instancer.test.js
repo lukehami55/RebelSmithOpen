@@ -1,7 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {STRIDE} from '../core/packets.js';
-import {cells} from './instancer.js';
+import {cells,Instancer,withDissolve} from './instancer.js';
+
+test('skip dissolved cells, preserving shadows, mixed parts and rapid close approaches',async()=>{
+  const T=await import('three'),scene=new T.Scene(),geometry=new T.BoxGeometry(1,1,1);
+  const faded={geometry,material:withDissolve(new T.MeshBasicMaterial(),50),castShadow:true};
+  const ins=new Instancer(scene,{short:{...faded,range:50},mixed:{parts:[faded,{geometry,material:new T.MeshBasicMaterial()}],range:50}});
+  const row=new Float32Array([0,0,-70,0,1,1,1,0,.5,.5,.5,0]);
+  ins.add('a',['short','mixed'].map(kind=>({kind,data:row,count:1})));
+  const cam=new T.PerspectiveCamera(70,1,.1,200);
+  ins.update(cam);
+  const mesh=ins.kinds.get('short').meshes[0];
+  assert.equal(mesh.count,0);
+  assert.equal(ins.kinds.get('mixed').seen.count,1);
+  mesh.onBeforeShadow(null,scene,cam,new T.OrthographicCamera());
+  assert.equal(mesh.count,1);
+  mesh.onAfterShadow();
+  assert.equal(mesh.count,0);
+  cam.position.z=-20.1;
+  ins.update(cam);
+  assert.equal(mesh.count,1);
+});
 
 test('cells share memory with their packet, so hiding a row in either hides it in both',()=>{
   const data=new Float32Array(6*STRIDE);

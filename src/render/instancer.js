@@ -6,9 +6,13 @@ import {cascadeAt,cascadeVersion,cascadesNow,innermost,perCascade} from './casca
 import {joinChanges} from './caster-change.js';
 
 const NOISE='fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))';
+// A residency range alone says nothing about visibility. Only skip cells
+// when every part uses the actual camera-distance discard below.
+const fades=new WeakMap();
 
 /** Adds a distance dissolve to any instanced material. */
 export function withDissolve(material,range) {
+  fades.set(material,range);
   const previous=material.onBeforeCompile;
   material.onBeforeCompile=(p,r)=>{
     previous?.(p,r);
@@ -61,7 +65,16 @@ class Changes extends Map {
   at(kind,x,y,z,r) {const w=this.get(kind);if (w===true) return;if (w) w.push(x,y,z,r);else this.set(kind,[x,y,z,r]);}
 }
 
-const FRUSTUM=new THREE.Frustum(),PM=new THREE.Matrix4();
+const FRUSTUM=new THREE.Frustum(),PM=new THREE.Matrix4(),EYE=new THREE.Vector3();
+
+// The shader uses the instance origin, even for elongated props. A box of
+// origins gives a conservative bound. Allow a metre for floating point error.
+function inRange(p,r2) {
+  const b=p.box,h=p.ys;
+  const dx=Math.max(0,b[0]-EYE.x,EYE.x-b[2]),dz=Math.max(0,b[1]-EYE.z,EYE.z-b[3]);
+  const dy=Math.max(0,h[0]-EYE.y,EYE.y-h[1]);
+  return dx*dx+dy*dy+dz*dz<=r2;
+}
 
 function rowChanged(instancer,kind,data,o) {
   const proto=instancer.prototypes?.[kind],s=Math.max(Math.abs(data[o+4]),Math.abs(data[o+5]),Math.abs(data[o+6]));
@@ -166,12 +179,14 @@ export class Instancer {
     m.set(camera.matrixWorldInverse.elements);m.set(camera.projectionMatrix.elements,16);
     this.seen={camera,m};
     FRUSTUM.setFromProjectionMatrix(PM.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    EYE.setFromMatrixPosition(camera.matrixWorld);
     for (const pool of this.kinds.values()) {
       const s=pool.seen,list=pool.packets;
       if (!list) continue;
       let changed=s.dirty;
       for (let j=0;j<list.length;j++) {
-        const sphere=list[j].sphere,v=!this.view || !sphere || FRUSTUM.intersectsSphere(sphere)?1:0;
+        const p=list[j],v=!this.view || !p.sphere ||
+          (FRUSTUM.intersectsSphere(p.sphere) && (!pool.fade2 || inRange(p,pool.fade2)))?1:0;
         if (v!==s.shown[j]) {s.shown[j]=v;changed=true;}
       }
       if (!changed) continue;
@@ -248,6 +263,8 @@ export class Instancer {
         this.scene.add(mesh);
         return mesh;
       })};
+      const fade=Math.max(...parts.map(p=>fades.get(p.material) ?? Infinity));
+      pool.fade2=Number.isFinite(fade)?(fade+1)**2:0;
       this.kinds.set(kind,pool);
     }
     const m=pool.matrix.array,c=pool.color.array,v=pool.variant.array;
