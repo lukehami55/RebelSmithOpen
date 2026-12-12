@@ -27,7 +27,7 @@ export function stepGround(a,dt,ctx) {
   a.timer-=dt;
   if (a.state==='climb' || a.state==='cling' || a.state==='descend') return onTrunk(a,dt,ctx,danger);
   if (danger && a.state!=='flee') {
-    a.state='flee';a.timer=2.5+R()*2;
+    a.state='flee';a.timer=2.5+R()*2;a.avoiding=false;
     const tree=a.kind==='squirrel'?treeNear(world,a.x,a.z,16):null;
     if (tree) {a.tree=tree;a.tx=tree.x;a.tz=tree.z;} else {
       a.tree=null;
@@ -49,17 +49,32 @@ export function stepGround(a,dt,ctx) {
       a.state='idle';a.timer=1+R()*4;want=0;
     } else {
       a.yaw=turnTo(a.yaw,Math.atan2(dx,dz),dt*(a.state==='flee'?9:5));
-      if (!open(a.x+Math.sin(a.yaw)*.8,a.z+Math.cos(a.yaw)*.8) && !a.tree) {
+      if (!open(a.x+Math.sin(a.yaw)*.8,a.z+Math.cos(a.yaw)*.8)) {
         // Stopped by a wall or a road: think again.
-        if (a.state==='flee') {const h=a.yaw+(R()<.5?1.4:-1.4);a.tx=a.x+Math.sin(h)*9;a.tz=a.z+Math.cos(h)*9;a.timer=Math.min(a.timer,2);}
+        if (a.state==='flee') {
+          // A tree across a road is not a refuge. Hold a single escape
+          // direction while turning instead of rolling a new one each frame.
+          if (!a.avoiding) {
+            const h=a.yaw+(R()<.5?1.65:-1.65);
+            a.tree=null;a.tx=a.x+Math.sin(h)*9;a.tz=a.z+Math.cos(h)*9;a.timer=Math.min(a.timer,2);
+          }
+          a.avoiding=true;want=0;
+        }
         else {a.state='idle';a.timer=.6+R();want=0;}
-      }
+      } else a.avoiding=false;
     }
   }
   a.speed+=(want-a.speed)*Math.min(1,dt*(want>a.speed?7:5));
-  a.x+=Math.sin(a.yaw)*a.speed*dt;a.z+=Math.cos(a.yaw)*a.speed*dt;
-  const g=world.groundAt(a.x,a.z,a.y+1.2);
-  if (g) a.y+=(g.y-a.y)*Math.min(1,dt*12);
+  const nx=a.x+Math.sin(a.yaw)*a.speed*dt,nz=a.z+Math.cos(a.yaw)*a.speed*dt;
+  const g=world.groundAt(nx,nz,a.y+1.2);
+  // Check the actual landing point too. A fast deer can coast past the
+  // lookahead while braking, and a narrow stream can lie between samples.
+  if (!g || g.provisional || !soft(g.surface) || Math.abs(g.y-a.y)>1.6 || a.speed>.01 && world.waterAt?.(nx,nz)) {
+    a.speed=a.lift=a.gait=0;
+    return;
+  }
+  a.x=nx;a.z=nz;
+  a.y+=(g.y-a.y)*Math.min(1,dt*12);
   const stride=a.kind==='deer'?(a.speed>4?2.6:1.2):a.kind==='rabbit'?.75:.5;
   a.phase+=a.speed/stride*6.283*dt;
   a.gait=Math.min(a.kind==='deer'?(a.speed>4?.75:.4):.9,a.speed*.5);

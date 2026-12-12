@@ -9,6 +9,7 @@ import {pickType} from './traffic/demand.js';
 import {createPopulation} from './traffic/population.js';
 import {createFuel} from './traffic/fuel.js';
 import {createGuard} from './traffic/guard.js';
+import {serviceStop} from './traffic/bus.js';
 import {heal} from './traffic/heal.js';
 import {rng} from '../core/rng.js';
 import {clamp,damp,dampAngle,wrap} from './core/math.js';
@@ -50,7 +51,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     const lead=leaderOf(car);
     if (lead.gap<200) car.v=Math.min(car.v,lead.v+Math.sqrt(2*2*Math.max(0,lead.gap-3)));
     car.onBump=(speed,by)=>bump(car,speed,by);
-    car.fleet=fleet.add({type,paint:spec.fixedPaint ?? (type==='police'?R()<.6?[.012,.012,.014]:[.74,.75,.76]:randomPaint(R))});
+    car.fleet=fleet.add({type,route:lane.cls,paint:spec.fixedPaint ?? (type==='police'?R()<.6?[.012,.012,.014]:[.74,.75,.76]:randomPaint(R))});
     car.fleet.who=.05+R()*.95;
     cars.push(car);
     if (SPECS[type].tractor) hitch(car);
@@ -64,7 +65,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   /** A trailer on a tractor's fifth wheel: its own body, posed from the hitch. */
   function hitch(car) {
     const tr={id:++id,mode:'towed',lane:null,spec:T,type:'trailer',x:car.x,y:car.y,z:car.z,yaw:car.yaw,pitch:0,roll:0,vx:0,vz:0,wy:0,vy:0,length:T.front-T.end,width:T.width,height:T.height,mass:T.mass,rest:0,fire:burner.state(),smoke:0,len:T.front-T.end,v:0,a:0,hp:100,tractor:car};
-    tr.fleet=fleet.add({type:'trailer',paint:T.fixedPaint});
+    tr.fleet=fleet.add({type:'trailer',route:car.lane?.cls,paint:T.fixedPaint});
     tr.onBump=(speed,by)=>{if (speed>1.2) unhitch(car);bump(tr,speed,by);};
     car.trailer=tr;car.len=rigOf(car.type);
     cars.push(tr);
@@ -118,7 +119,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     const fx=p.x,fy=p.y,fz=p.z,fdx=p.dx,fdz=p.dz;
     pointBack(car,fo+wb,b);
     const side=sideOf(car),side2=side; // both axles share the lane-change offset; heading follows its rate
-    const rate=car.latT>0?(lateralAt(car,Math.max(0,car.latT-.05))-side)/.05/Math.max(3,car.v):0;
+    const rate=car.latT>0?(lateralAt(car,Math.max(0,car.latT-.05))-lateral(car))/.05/Math.max(3,car.v):0;
     let ax=fx-fdz*side,az=fz+fdx*side,bx=b.x-b.dz*side2,bz=b.z+b.dx*side2;
     const yaw=Math.atan2(ax-bx,az-bz)+Math.atan(-rate-(car.swing ?? 0));
     car.offX=damp(car.offX,0,1.2,dt);car.offZ=damp(car.offZ,0,1.2,dt);car.offYaw=damp(car.offYaw,0,1.5,dt);
@@ -418,7 +419,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     if (!near) return best;
     const reach=Math.min(44,car.v*2.6+9);
     for (const o of obstacles) {
-      if (o===car) continue;
+      if (o===car || Math.abs(o.y-car.y)>2.5) continue;
       const dx=o.x-car.x,dz=o.z-car.z;
       if (dx*dx+dz*dz>(reach+9)**2) continue;
       // Walk the path ahead of the bumper.
@@ -426,7 +427,11 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         if (!aheadAt(car,d,index,p)) break;
         const ex=o.x-p.x,ez=o.z-p.z,along=ex*p.dx+ez*p.dz,side=-ex*p.dz+ez*p.dx-(lateral(car)+(car.pass ?? 0));
         const turnAway=Math.abs(wrap((o.yaw ?? 0)-Math.atan2(p.dx,p.dz))),across=o.r?o.r:Math.abs(Math.sin(turnAway))*o.length/2+Math.abs(Math.cos(turnAway))*o.width/2,depth=o.r?o.r:Math.abs(Math.cos(turnAway))*o.length/2+Math.abs(Math.sin(turnAway))*o.width/2;
-        if (along>-1.2-depth && along<1.2+depth && Math.abs(side)<across+car.width/2+(o.r?.5:.15)) {
+        if (along<=-1.2-depth || along>=1.2+depth) continue;
+        // Include the swept width of a crossing walker up to our arrival.
+        const shift=o.walks?((o.vz || 0)*p.dx-(o.vx || 0)*p.dz)*Math.min(1.6,Math.max(0,d+along)/Math.max(2,car.v)):0;
+        const margin=across+car.width/2+(o.r?.5:.15);
+        if (Math.min(side,side+shift)<margin && Math.max(side,side+shift)>-margin) {
           const gap=Math.max(.05,d+along-depth),v=(o.vx || 0)*p.dx+(o.vz || 0)*p.dz;
           if (!best || gap<best.gap) best={gap,v:Math.max(0,v),what:o};
           break;
@@ -493,7 +498,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         // Far off, decisions are made less often; the pose follows every frame.
         const every=d<220?1:d<420?2:4;
         car.lag+=dt;
-        const line=car.lane.stopAt || car.lane.length;
+        const line=Math.min(car.lane.stopAt || car.lane.length,car.stop?.lane===car.lane?car.stop.s:Infinity);
         if ((frame+car.id)%every && car.s+car.v*dt<Math.min(line,car.lane.length)) {coast(car,dt);continue;}
         // Decide for the elapsed interval, but travel just this frame. Rewinding
         // the previous frames at the new speed made a braking car jump back.
@@ -503,10 +508,12 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         if (alarm>0 && Math.hypot(car.x-alarmX,car.z-alarmZ)<70) haste=1.5;
         if (!car.next && !car.lane.nextLanes.length) {const e=car.lane.points.at(-1);car.sink=Math.hypot(e[0]-cx,e[2]-cz)>SEEN-30 || edgeOf(car.lane) && (frame+car.id)%8===0 && !visible(e[0],e[1],e[2]) || car.sink && car.lane===car.sinkLane;car.sinkLane=car.lane;}
         passing(car,obstacle,dt);
+        if (car.type==='bus') serviceStop(car,index,world,step);
         drive(car,step,index,time,R,obstacle,car.pass?Math.min(haste,4.5/Math.max(4.5,car.lane.speed)):haste,dt);
-        place(car,dt);
         const f=car.fleet;
-        f.lights.brake=car.a<-.7 || car.v<.25?1:0;f.lights.turn=car.turn;
+        car.brakeTime=car.a<-.7 || car.v<.25?.28:Math.max(0,(car.brakeTime ?? 0)-step);
+        f.lights.brake=car.brakeTime>0?1:0;f.lights.turn=car.turn;
+        place(car,dt);
         // Someone is in the way: sound the horn now and then.
         car.blocked=obstacle && car.v<.6 && obstacle.gap<6?car.blocked+dt:Math.max(0,car.blocked-dt);
         if (car.blocked>2.2 && horn===0 && d<60) {horn=1.4+R()*2;car.blocked=0;events.emit('horn',{x:car.x,y:car.y+1,z:car.z});}

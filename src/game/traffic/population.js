@@ -27,12 +27,26 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
     if (!free && d<SEEN) for (let f=0;f<=L+.1;f+=Math.max(3,L/3)) if (visible(p.x-p.dx*f,p.y,p.z-p.dz*f)) return false;
     // The whole body, nose to tail, clear of everyone.
     for (let f=0;f<=L;f+=Math.max(2.5,L/4)) {const x=p.x-p.dx*f,z=p.z-p.dz*f;for (const o of cars) if (Math.abs(o.x-x)<12 && Math.abs(o.z-z)<12 && Math.hypot(o.x-x,o.z-z)<Math.min(o.len,6)/2+3.2) return false;}
+    // Test the whole vehicle, including a trailer well behind the nose.
+    // A legal parallel space or a garage one floor up leaves the lane free.
     let hit=false;
-    fleet.parkedNear(p.x,p.z,4,()=>{hit=true;});
+    const half=L/2,x=p.x-p.dx*half,z=p.z-p.dz*half,width=L>6?1.35:1.06;
+    fleet.parkedNear(x,z,half+7,f=>{
+      if (hit || Math.abs(f.y-p.y)>2.3) return;
+      const dx=f.x-x,dz=f.z-z,s=Math.sin(f.yaw),c=Math.cos(f.yaw);
+      const along=Math.abs(s*p.dx+c*p.dz),across=Math.abs(c*p.dx-s*p.dz);
+      const length=(f.spec.front-f.spec.end)/2,w=f.spec.width/2;
+      hit=Math.abs(dx*p.dx+dz*p.dz)<half+length*along+w*across+.3 &&
+        Math.abs(dz*p.dx-dx*p.dz)<width+w*along+length*across+.2;
+    });
     if (hit) return false;
-    for (const col of world.colliders(p.x,p.z,3) ?? []) {
+    for (const col of world.colliders(x,z,half+1.5) ?? []) {
       if (col.gone || col.y0>p.y+1.6 || col.y1<p.y+.3) continue;
-      for (const k of [-1.6,0,1.6]) if (discOverlap(col,p.x+p.dx*k,p.z+p.dz*k,.85,foot)) return false;
+      const n=Math.max(1,Math.ceil((L-1.6)/1.5));
+      for (let j=0;j<=n;j++) {
+        const k=.8+(L-1.6)*j/n;
+        if (discOverlap(col,p.x-p.dx*k,p.z-p.dz*k,width,foot)) return false;
+      }
     }
     if (world.waterAt?.(p.x,p.z)?.depth>.3) return false;
     return true;

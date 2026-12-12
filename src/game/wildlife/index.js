@@ -56,7 +56,8 @@ export function createWildlife({scene,world,env,quality='balanced'}) {
     place=survey(world,eye.x,eye.z);
     region=world.region ?? world.tiles?.values?.().next?.().value?.region ?? null;
     const night=env?.uNight?.value ?? 0,lon=region?.lon ?? -90;
-    want=census({...place,night,day:Math.max(0,1-night*1.4),east:lon>-101,arid:Boolean(region?.arid),warm:Boolean(region?.warm)},scale);
+    want=census({...place,night,day:Math.max(0,1-night*1.4),east:lon>-101,arid:Boolean(region?.arid),warm:Boolean(region?.warm),
+      snow:env?.uSnow?.value,tempC:env?.season?.tempC},scale);
   }
   // A spot in a ring round the eye that the camera is not looking at.
   function hidden(near,far,high) {

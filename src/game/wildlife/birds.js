@@ -1,6 +1,11 @@
 // Birds on lawns, wires, lots and water. They peck, perch, swim, flush and fly off.
 import {treeNear,wireNear} from './habitat.js';
 import {turnTo} from './ground.js';
+import {iceAt} from '../../render/season.js';
+
+function swimmable(w) {
+  return w && !w.pool && w.kind!=='pool' && w.depth>.15 && (w.ice ?? iceAt(w.kind,20,w.depth))<.02;
+}
 
 export const BIRDS={
   songbird:{see:75,keep:100,alarm:8.5,size:.5,tints:[[.2,.15,.1],[.12,.12,.13],[.42,.17,.09],[.15,.19,.3]],cruise:9,beat:17},
@@ -35,10 +40,10 @@ export function stepBird(b,dt,ctx) {
   }
   if (b.state==='swim') {
     const w=world.waterAt?.(b.x,b.z);
-    if (!w) {b.state='walk';b.timer=1;return;}
+    if (!swimmable(w)) {flush(b,{x:b.x-1,z:b.z},ctx);return;}
     if (b.timer<=0) {b.timer=3+R()*6;b.want=b.yaw+(R()-.5)*1.8;b.speed=R()<.4?0:.25+.3*R();}
     const ahead=world.waterAt?.(b.x+Math.sin(b.yaw)*3,b.z+Math.cos(b.yaw)*3);
-    if (!ahead) b.want=b.yaw+2.2;
+    if (!swimmable(ahead)) b.want=b.yaw+2.2;
     b.yaw=turnTo(b.yaw,b.want ?? b.yaw,dt*.9);
     b.x+=Math.sin(b.yaw)*b.speed*dt;b.z+=Math.cos(b.yaw)*b.speed*dt;
     b.y=w.y+.035*b.size+Math.sin(time*1.3+b.phase)*.012;
@@ -129,10 +134,10 @@ export function roost(kind,world,x,z,R) {
   const g=world.groundAt(x,z);
   if (!g || g.provisional) return null;
   const w=world.waterAt?.(x,z);
-  if (kind==='duck') return w && w.depth>.15?{x,y:w.y,z,state:'swim'}:null;
+  if (kind==='duck') return swimmable(w)?{x,y:w.y,z,state:'swim'}:null;
   if (kind==='gull') return w || g.surface==='parking'?{x,y:g.y+22,z,state:'circle'}:null;
   if (kind==='goose') {
-    if (w && w.depth>.3) return {x,y:w.y,z,state:'swim'};
+    if (w) return swimmable(w) && w.depth>.3?{x,y:w.y,z,state:'swim'}:null;
     return g.surface==='ground' && world.coverAt?.(x,z)?.class===1?{x,y:g.y+.2,z,state:'stand'}:null;
   }
   if (w) return null;

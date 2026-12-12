@@ -46,6 +46,7 @@ export function createWalker(world) {
   }
 
   function place(x,z,y=null) {
+    walker.approach=null;
     const g=ground(x,z,y===null?undefined:y+1);
     Object.assign(s,{lag:0,x,z,y:g?g.y:y ?? 0,vx:0,vy:0,vz:0,grounded:true,airTime:0,landing:0});
     floorY=smoothY=s.y;
@@ -59,12 +60,11 @@ export function createWalker(world) {
     drawn(x0,y0,z0);
     // Foot cadence from distance, so feet match the ground.
     s.speed=Math.hypot(s.vx,s.vz);
-    const before=s.phase;
-    if (s.grounded) s.phase+=cadenceOf(s.speed)*dt;
+    const travel=Math.hypot(s.x-x0,s.z-z0);
+    if (s.grounded && dt>0) s.phase+=cadenceOf(Math.min(s.speed,travel/dt))*dt;
     const half=Math.floor(s.phase*2);
     if (half!==lastHalf && s.grounded && s.speed>.4) s.steps++;
     lastHalf=half;
-    void before;
     s.landing=damp(s.landing,0,7,dt);
     s.lag=Math.abs(s.lag ?? 0)<.004?0:damp(s.lag,0,5,dt);
   }
@@ -98,6 +98,10 @@ export function createWalker(world) {
   function sub(dt,input,yaw,bodies,first) {
     const near=world.colliders(s.x,s.z,2.2) ?? [];
     let mx=input.moveX || 0,my=input.moveY || 0;
+    if (walker.approach) {
+      const dx=walker.approach.x-s.x,dz=walker.approach.z-s.z,d=Math.hypot(dx,dz);
+      yaw=Math.atan2(dx,dz);mx=0;my=Math.min(.8,d*1.6);
+    }
     const l=Math.hypot(mx,my);
     if (l>1) {mx/=l;my/=l;}
     s.aiming=!!input.aim;
@@ -215,7 +219,7 @@ export function createWalker(world) {
     const vn=(s.vx-bvx)*h.nx+(s.vz-bvz)*h.nz;
     if (vn<0) {s.vx-=vn*h.nx;s.vz-=vn*h.nz;}
   }
-  const walker={external:false,state:s,place,update,
+  const walker={external:false,approach:null,state:s,place,update,
     /** The ground here was replaced. */
     settle(rescue) {
       const g=world.groundAt(s.x,s.z,s.y+1);

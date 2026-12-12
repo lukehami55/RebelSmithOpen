@@ -71,6 +71,25 @@ test('birds settle only where they belong',()=>{
   assert.equal(roost('pigeon',flat,10,50,R),null);
 });
 
+test('winter keeps insects dormant and waterfowl off ice, with open water still available',()=>{
+  const cold=census({...base,snow:.65,tempC:-4});
+  assert.equal(cold.butterfly+cold.firefly,0);
+  for (const kind of ['duck','goose']) {
+    const at=w=>roost(kind,{...flat,waterAt:()=>({y:0,depth:2,...w})},0,0,rng(9));
+    assert.equal(at({ice:.08}),null);
+    assert.equal(at({kind:'pool'}),null);
+    assert.equal(at({ice:0}).state,'swim');
+  }
+});
+
+test('a squirrel fleeing toward a real tree cannot cross a road to get to it',()=>{
+  const a=makeGround('squirrel',17,0,0,rng(8));
+  const world={...flat,groundAt:x=>({surface:x<14 && x>12?'road':'ground',y:0})};
+  const c=ctx({world,threatNear:()=>({x:20,z:0})});
+  for (let k=0;k<120;k++) {stepGround(a,.05,c);assert.ok(a.x>=14);}
+  assert.ok(Math.abs(a.z)>1);
+});
+
 test('butterflies are fixed to the world and never leap',()=>{
   const take=camera=>{const out=new Map();eachButterfly(camera,1,()=>true,f=>out.set(`${f.hx},${f.hz}`,f));return out;};
   const a=take({x:0,z:0}),b=take({x:1,z:0});

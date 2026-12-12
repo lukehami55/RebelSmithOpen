@@ -1,6 +1,7 @@
 // Pedestrians: walk the sidewalks, turn corners, dodge cars, flee gunfire, get knocked down.
 import * as THREE from 'three';
 import {createCrowd,clipRow,PEOPLE,STRIDE} from './character/crowd.js';
+import {clearSide,clearStep,unsafeCrossing} from './character/sidewalk.js';
 import {discOverlap} from './physics/shapes.js';
 import {rng} from '../core/rng.js';
 import {clamp,damp,dampAngle,hypot2,hypot3,wrap} from './core/math.js';
@@ -254,7 +255,8 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       const a=q.points[0],b=q.points.at(-1),da=hypot2(a[0]-end[0],a[2]-end[2]),db=hypot2(b[0]-end[0],b[2]-end[2]),near=Math.min(da,db);
       if (near>(lane?16:4)) continue;
       const start=da<=db?a:b;
-      p.joint=near>.6?{x:start[0],z:start[2]}:null;
+      if (Math.abs(start[1]-end[1])>1.2) continue;
+      p.joint=near>.6?{x:start[0],z:start[2],from:p.path,s:p.s,dir:p.dir}:null;
       p.path=q;p.dir=da<=db?1:-1;p.s=da<=db?0:q.length;
       return;
     }
@@ -327,7 +329,12 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
         // A rifle pointed this way.
         if (aim && p.state!=='flee' && p.state!=='cower') {const dx=p.x-aim.x,dz=p.z-aim.z,dd=hypot2(dx,dz);if (dd<22 && (dx*aim.dx+dz*aim.dz)/(dd || 1)>.965) flee(p,aim.x,aim.z,6);}
       }
-      if (p.state==='walk') walk(p,dt,walker);
+      const x0=p.x,z0=p.z;
+      if (p.state==='walk') {
+        const s=p.s,path=p.path,dir=p.dir;
+        walk(p,dt,walker,vehicles);
+        if (clearStep(p,world,x0,z0,dt) && path===p.path && dir===p.dir) p.s=s;
+      }
       else if (p.state==='flee') {
         p.fear-=dt;
         if (p.delay>0) p.delay-=dt;
@@ -358,9 +365,14 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
         if (p.hp>0 && p.timer>3.4 && !p.rising) p.rising=true;
         if (p.rising && p.fallT<=0) {p.rising=false;p.down=false;p.fallT=0;flee(p,p.x-Math.sin(p.yaw),p.z-Math.cos(p.yaw),8);}
       }
-      if (d<70 || frame%4===i%4) {const g=world.groundAt(p.x,p.z,p.y+.8);if (g) p.gy=g.y;}
+      if (d<70 || frame%4===i%4) {
+        const g=world.groundAt(p.x,p.z,p.y+.8);
+        if (g) {p.gy=g.y;p.onRoad=g.surface==='road';}
+      }
       p.y=damp(p.y,p.gy ?? p.y,12,dt);
-      animate(p,dt);
+      const travel=hypot2(p.x-x0,p.z-z0);
+      if (p.state!=='down' && dt>0) {p.vx=(p.x-x0)/dt;p.vz=(p.z-z0)/dt;}
+      animate(p,dt,travel);
     }
     crowd.draw(people,camera);drawHoses();
     void playerDriving;
@@ -380,7 +392,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     if (p.state==='down') return;
     for (let i=0;i<vehicles.length;i++) {
       const v=vehicles[i],dx=p.x-v.x,dz=p.z-v.z,d2=dx*dx+dz*dz;
-      if (d2>20*20) continue;
+      if (d2>20*20 || Math.abs(v.y-p.y)>2) continue;
       const sp=hypot2(v.vx,v.vz),c=Math.cos(v.yaw),s=Math.sin(v.yaw),lx=dx*c-dz*s,lz=dx*s+dz*c;
       if (Math.abs(lx)<v.width/2+.28 && Math.abs(lz)<v.length/2+.25 && Math.abs(v.y-p.y)<1.5) {
         if (sp>2.6) {
@@ -393,11 +405,12 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
         return;
       }
       // Coming this way fast?
-      if (sp>5 && p.state!=='dodge') {
+      if (sp>5 && p.state!=='dodge' && !(p.state==='walk' && p.curb && !p.onRoad)) {
         const t=((p.x-v.x)*v.vx+(p.z-v.z)*v.vz)/(sp*sp);
         if (t>.05 && t<1.5) {
           const mx=p.x-v.x-v.vx*t,mz=p.z-v.z-v.vz*t;
-          if (mx*mx+mz*mz<2.1*2.1) {
+          const reach=p.state==='walk' && !p.onRoad?v.width/2+.45:2.1;
+          if (mx*mx+mz*mz<reach*reach) {
             p.state='dodge';p.timer=.9;p.fromX=v.x;p.fromZ=v.z;p.fear=3;
             p.dodgeYaw=mx*mx+mz*mz<.01?Math.atan2(-v.vz,v.vx):Math.atan2(mx,mz);
           }
@@ -410,32 +423,40 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   let giveSide=0,giveWant=0;
   function giveWay(p,o) {
     const dx=o.x-p.x,dz=o.z-p.z,f=Math.sin(p.yaw)*dx+Math.cos(p.yaw)*dz,r=-Math.cos(p.yaw)*dx+Math.sin(p.yaw)*dz;
-    if (f>-.2 && f<2.4 && Math.abs(r)<.75) {giveSide+=(r>0?-1:1)*.75*p.dir;if (f<.7 && Math.abs(r)<.45) giveWant=Math.min(giveWant,.35);}
+    if (f>-.2 && f<2.4 && Math.abs(r)<.75 && Math.abs(o.y-p.y)<1.8) {giveSide+=(r>0?-1:1)*.75*p.dir;if (f<.7 && Math.abs(r)<.45) giveWant=Math.min(giveWant,.35);}
   }
-  function walk(p,dt,walker) {
+  function walk(p,dt,walker,vehicles) {
+    if (p.onRoad || p.path.lane && !p.joint) p.curb=false;
+    else if (!(p.curbAt>p.t)) {
+      const reach=Math.max(1,p.pace*.55);
+      p.curb=world.groundAt(p.x+Math.sin(p.yaw)*reach,p.z+Math.cos(p.yaw)*reach,p.y+1)?.surface==='road';
+      p.curbAt=p.t+.15;
+    }
+    const wait=p.curb && !p.onRoad && unsafeCrossing(p,vehicles);
     if (p.joint) {
       const dx=p.joint.x-p.x,dz=p.joint.z-p.z,d=hypot2(dx,dz);
       p.yaw=dampAngle(p.yaw,Math.atan2(dx,dz),5,dt);
-      p.speed=damp(p.speed,p.pace*.9,4,dt);
+      p.speed=damp(p.speed,wait?0:p.pace*.9,wait?10:4,dt);
       p.x+=Math.sin(p.yaw)*p.speed*dt;p.z+=Math.cos(p.yaw)*p.speed*dt;
       if (d<.9) p.joint=null;
       return;
     }
     let want=p.pace;
-    if (p.pause>0) {p.pause-=dt;want=0;} else if (R()<dt*.004) p.pause=2+R()*5;
+    if (p.onRoad || p.curb) p.pause=0;
+    else if (p.pause>0) {p.pause-=dt;want=0;} else if (R()<dt*.004) p.pause=2+R()*5;
     // Give way to the player and to each other.
     giveSide=p.side;giveWant=want;
     if (walker) giveWay(p,walker);
     for (let i=0;i<people.length;i++) {const o=people[i];if (o!==p && Math.abs(o.x-p.x)<3 && Math.abs(o.z-p.z)<3) giveWay(p,o);}
     let side=giveSide;want=giveWant;
     // Stepping aside never takes anyone off the walk onto the road: on it, back to the walk's middle.
-    if (frame%8===p.id%8) p.onRoad=world.groundAt(p.x,p.z,p.y+1)?.surface==='road';
     if (p.onRoad) {side=0;p.side=damp(p.side,0,3,dt);}
     else if (p.path.half) side=clamp(side,-p.path.half,p.path.half);
-    p.speed=damp(p.speed,want,4,dt);
+    p.speed=damp(p.speed,wait?0:want,wait?10:4,dt);
     p.s+=p.dir*p.speed*dt;
     if (p.s>p.path.length || p.s<0) {p.s=clamp(p.s,0,p.path.length);nextPath(p);return;}
     along(p.path,p.s,pt);
+    side=clearSide(p,world,pt,side);
     p.off=damp(p.off ?? p.side,side,2.4,dt);
     const x=pt.x-pt.dz*p.off,z=pt.z+pt.dx*p.off,mx=x-p.x,mz=z-p.z;
     p.x=damp(p.x,x,9,dt);p.z=damp(p.z,z,9,dt);
@@ -455,8 +476,8 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       p.pause=Math.max(p.pause,.5);p.bumped=1.2;
     }
   }
-  function animate(p,dt) {
-    const s=p.speed;
+  function animate(p,dt,travel) {
+    const s=p.gaitSpeed=damp(p.gaitSpeed ?? p.speed,dt>0?travel/dt:0,14,dt);
     if (p.state==='down') setClip(p,'fall');
     else if (p.state==='cower' && s<.6) setClip(p,'cower');
     else if (s<.3) setClip(p,p.id%4===0?'talk':'idle');
@@ -464,7 +485,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     const clip=p.clip;
     let phase;
     if (clip==='walk' || clip==='run') {
-      p.phase+=s*dt/(STRIDE[clip]*p.scale); // the planted foot keeps pace with the ground
+      p.phase+=travel/((crowd.strides[p.type] ?? STRIDE)[clip]*p.scale);
       phase=p.phase-Math.floor(p.phase);
     } else if (clip==='fall') phase=p.fallT;
     else phase=(p.t/LOOPS[clip])%1;
@@ -486,7 +507,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     },
     scare(x,z,r,t=9) {for (const p of people) if (hypot2(p.x-x,p.z-z)<r) flee(p,x,z,t+R()*3);},
     /** People off the sidewalk, for traffic to avoid. */
-    onRoad:()=>people.filter(p=>p.state!=='walk' || p.joint),
+    onRoad:()=>people.filter(p=>p.state!=='walk' || p.joint || p.onRoad || p.curb),
     near:(x,z,r)=>people.filter(p=>(p.x-x)**2+(p.z-z)**2<r*r),
     reset() {people.length=0;seeded=false;paths.clear();},
     clearPaths() {paths.clear();},

@@ -2,8 +2,9 @@
 export const TILE=256;
 
 /** How many of each kind a place wants nearby. place: see survey(). Pure. */
-export function census({trees,buildings,lawn,rough,paved,water,night,day,east,arid,warm},scale=1) {
+export function census({trees,buildings,lawn,rough,paved,water,night,day,east,arid,warm,snow=0,tempC=22},scale=1) {
   const n=v=>Math.max(0,Math.round(v*scale)),suburb=buildings>4,wild=buildings<3,park=trees>25 && buildings<14;
+  const insects=Math.max(0,Math.min(1,(tempC-10)/8))*(1-snow);
   return {
     squirrel:arid?0:n(day*(trees>8?(park?6:suburb?4:3):0)),
     rabbit:n((suburb || rough>.12)?(lawn>.12 || arid?2:0)+(night>.3?1:0):0),
@@ -13,8 +14,8 @@ export function census({trees,buildings,lawn,rough,paved,water,night,day,east,ar
     gull:n(day*(water>.05 && !arid?4:0)),
     duck:n(water>.03?5:0),
     goose:n(day*(water>.03 && lawn>.15 && !warm?4:0)),
-    butterfly:n(day*(arid?3:rough>.08?10:lawn>.15?6:0)),
-    firefly:east && !arid?Math.min(1,(lawn+rough)*2.2):0,
+    butterfly:n(day*insects*(arid?3:rough>.08?10:lawn>.15?6:0)),
+    firefly:east && !arid?insects*Math.min(1,(lawn+rough)*2.2):0,
   };
 }
 

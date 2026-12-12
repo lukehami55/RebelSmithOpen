@@ -20,20 +20,21 @@ export const clipRow=(clip,t,out=[0,0,0])=>{ // two rows and a blend for phase t
 
 /** How far the ground passes under a planted foot in one cycle of a clip: play it at speed/stride and nothing slides. */
 export const STRIDE={walk:strideOf(1.35),run:strideOf(5)};
-function measure(poser,clip,speed) {
+export function measureStride(poser,speed) {
   const n=64,f=['footL','footR'].map(k=>poser.index.get(k)),feet=[];
   for (let i=0;i<n;i++) {poser.locomotion({speed,phase:i/n,sway:0});feet.push(f.map(b=>poser.wp[b].clone()));}
+  const floor=[0,1].map(k=>Math.min(...feet.map(q=>q[k].y)));
   let travel=0,count=0;
   for (let i=0;i<n;i++) {
     const a=feet[i],b=feet[(i+1)%n],low=a[0].y<a[1].y?0:1;
-    if (b[low].y>Math.min(...feet.map(q=>q[low].y))+.02) continue;
+    if (b[low].y>floor[low]+.02) continue;
     travel+=(a[low].z-b[low].z)*n;count++;
   }
-  if (count>4 && travel/count>.3) STRIDE[clip]=travel/count;
+  return count>4 && travel/count>.3?travel/count:strideOf(speed);
 }
-function bake(bones) {
+function bake(bones,stride) {
   const poser=new Poser(bones),w=bones.length*3,data=new Float32Array(w*total*4),m=new THREE.Matrix4(),t=new THREE.Matrix4();
-  measure(poser,'walk',1.35);measure(poser,'run',5);
+  stride.walk=measureStride(poser,1.35);stride.run=measureStride(poser,5);
   for (const [clip,[n,seconds]] of Object.entries(CLIPS)) for (let f=0;f<n;f++) {
     const u=f/n;
     if (clip==='idle') poser.locomotion({speed:0,sway:u*Math.PI*2/1.7});
@@ -76,12 +77,14 @@ export function createCrowd(scene,assets) {
   group.name='People';
   scene.add(group);
   const uViewer={value:new THREE.Vector3()},sets=new Map();
-  const owned=[];
+  const owned=[],strides={};
   let ready=false;
   assets.load('people.glb').then(gltf=>{
     if (!gltf) return;
     for (const name of PEOPLE) {
-      const person=readPerson(gltf,name),uBones={value:bake(person.bones.map(({name:n,parent,at})=>({name:n,parent,at})))};
+      const person=readPerson(gltf,name),bones=person.bones.map(({name:n,parent,at})=>({name:n,parent,at}));
+      strides[name]={};
+      const uBones={value:bake(bones,strides[name])};
       owned.push(uBones.value);
       const base=person.meshes[0].material;
       const lods=person.meshes.map((mesh,k)=>{
@@ -143,7 +146,7 @@ export function createCrowd(scene,assets) {
     g.attributes.aAnim.array.set(p.anim,n*4);g.attributes.aShirt.array.set(p.shirt,n*3);g.attributes.aHair.array.set(p.hair,n*3);
   }
   return {
-    group,strideOf,
+    group,strideOf,strides,
     get ready() {return ready;},
     /** people: [{type,x,y,z,yaw,scale,anim:[rowA,rowB,mix,0],shirt,hair}] */
     draw(people,camera) {

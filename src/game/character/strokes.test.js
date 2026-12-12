@@ -3,19 +3,30 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Vector3} from 'three';
 import {Poser} from './pose.js';
+import {measureStride,PEOPLE} from './crowd.js';
 
 // The player's skeleton straight from people.glb (bones carry translations only).
-function skeleton() {
+function skeleton(model='player') {
   const b=readFileSync(new URL('../../../public/assets/game/people.glb',import.meta.url)),j=JSON.parse(b.slice(20,20+b.readUInt32LE(12)).toString()),n=j.nodes,out=[];
   const visit=(i,parent,at)=>{
     const x=n[i],t=x.translation ?? [0,0,0],p=[at[0]+t[0],at[1]+t[1],at[2]+t[2]];
-    if (!x.name.startsWith('player:')) return;
-    out.push({name:x.name.slice(7),parent,at:p});
-    for (const c of x.children ?? []) visit(c,x.name.slice(7),p);
+    if (!x.name.startsWith(model+':')) return;
+    const name=x.name.slice(model.length+1);
+    out.push({name,parent,at:p});
+    for (const c of x.children ?? []) visit(c,name,p);
   };
-  for (const c of n[n.findIndex(x=>x.name==='player')].children) visit(c,null,[0,0,0]);
+  for (const c of n.find(x=>x.name===model).children) visit(c,null,[0,0,0]);
   return out;
 }
+
+test('the five crowd skeletons have distinct measured strides in both gaits',()=>{
+  const models=PEOPLE.map(name=>new Poser(skeleton(name)));
+  for (const speed of [1.35,5]) {
+    const lengths=models.map(poser=>measureStride(poser,speed));
+    assert.ok(lengths.every(n=>n>1 && n<3));
+    assert.ok(Math.max(...lengths)>1.1*Math.min(...lengths));
+  }
+});
 const P=new Poser(skeleton()),at=name=>P.wp[P.index.get(name)].clone();
 const angle=(a,b,c)=>{const u=a.clone().sub(b).normalize(),v=c.clone().sub(b).normalize();return Math.acos(Math.max(-1,Math.min(1,u.dot(v))))*180/Math.PI;};
 
