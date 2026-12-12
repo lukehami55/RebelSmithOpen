@@ -23,16 +23,23 @@ export function setSeason(next) {
   // Summer's shaders cannot draw this: the full ones, at once (loading, tools). A season picked in play asks seasonReady first (main.js).
   if (!canShow(s)) goFull();
   env.uSnow.value=s.snow;env.uAutumn.value=s.autumn;env.uLeaf.value=s.leaf;env.uIce.value=s.ice;
-  env.uBloom.value=s.bloom;env.uDormant.value=s.dormant;env.uWet.value=s.wet;env.uLitter.value=s.litter;
+  env.uBloom.value=s.bloom;env.uDormant.value=s.dormant;env.uLitter.value=s.litter;
   Object.assign(env.season,{phase,month:m.index,label:`${m.name} ${m.day}`,name:nameOf(phase),tempC:s.tempC,height:c.height,rain:c.rain,snowDepth:s.snowDepth,ice:s.iceDepth,snowy:s.snow,warm:year.keep});
   carried[4].setRGB(s.snowBase,s.snowSlope,c.height);
-  carried[5].setRGB(s.wet,s.autumn,s.litter);
+  env.season.lon=c.lon;
+  env.season.thaw=s.wet;
+  carried[5].g=s.autumn;carried[5].b=s.litter;
+  updateWetness();
   carried[6].setRGB(Math.max(s.snow,s.hills)>.002?1:0,s.snowLine,s.ice);
   // Outdoor pools are covered while the water would be cold; ice in metres on still water.
   carried[7].setRGB(1-ramp(13,18,s.tempC),s.iceDepth,s.dormant);
   return s;
 }
 export const season=()=>phase;
+/** Both the clock and the storm can change the film. Neither can erase the other's contribution. */
+export function updateWetness() {
+  carried[5].r=env.uWet.value=env.season.thaw+(1-env.season.thaw)*env.weather.film;
+}
 /** Can this phase be drawn with the materials as they are (summer's lean build, or full)? */
 export const seasonReady=next=>canShow(year.at(((next%1)+1)%1));
 export const seasonWords=p=>{const m=monthOf(p);return {name:nameOf(p),month:m.name,day:m.day};};

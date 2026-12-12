@@ -14,14 +14,57 @@ const slots=Array.from({length:8},()=>{const l=new THREE.RectAreaLight(0xffffff,
 /** Values every lit material reads: 0 and 1 the sky a little above the horizon (away from the sun, toward it); 2 the light field's place; 3 lamps on, shelter drawn,
  *  the sun's bearing; 4 to 7 the season (season.js). */
 export const carried=slots.map(l=>l.color);
+// The same atlas is available to unlit particles without adding a texture to lit materials.
+export const shelterMap={value:null};
+export const SHELTER_GLSL=/* glsl */`
+// Returns cover and ceiling height. Edges soften over one texel, then fade out at the rim of the map.
+vec2 ceilingAt(sampler2D atlas,vec3 origin,vec2 point){
+  vec2 at=point-origin.xy-${SHELTER_AT.toFixed(1)};
+  float edge=max(abs(at.x-${SHELTER/2}.),abs(at.y-${SHELTER/2}.));
+  if(edge>=${(SHELTER*.48).toFixed(1)}) return vec2(0.);
+  vec2 s=textureLod(atlas,(at+vec2(0.,${TEXELS}.))/vec2(${TEXELS}.,${ROWS}.),0.).rg;
+  float cover=smoothstep(.15,.75,s.r)*(1.-smoothstep(${(SHELTER*.38).toFixed(1)},${(SHELTER*.48).toFixed(1)},edge));
+  return vec2(cover,s.g/max(s.r,.05)-512.+origin.z);
+}`;
+
+// Nine angles in bumper space. Intersect the opaque wall edges once per beam,
+// keeping undisturbed lobes on either side of an obstruction. Lens height is
+// distinct from the taller virtual source used to light the face of the wall.
+const SPLAY=.12;
+export function beamStops(world,b,out=new Float32Array(9),offset=0) {
+  const {x,z,ux,uz,reach}=b,y=b.lensY ?? b.y-(b.high ?? 2.6)+.82;
+  out.fill(reach,offset,offset+9);
+  if (!world?.colliders) return out;
+  const mid=reach*.5;
+  for (const c of world.colliders(x+ux*mid,z+uz*mid,mid*1.17,true)) {
+    if (c.gone || c.type!=='prism' || c.material==='glass' || c.y0>y || c.y1<y ||
+        !(c.kind==='building' || c.kind==='wall' || c.kind==='poolwall')) continue;
+    const ring=c.ring;
+    for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+      const a=ring[j],p=ring[i],ax=a[0]-x,az=a[1]-z,dx=p[0]-a[0],dz=p[1]-a[1];
+      const s=ax*ux+az*uz,t=ax*uz-az*ux,ds=dx*ux+dz*uz,dt=dx*uz-dz*ux;
+      if (Math.max(s,s+ds)<0 || Math.min(s,s+ds)>reach || Math.min(t,t+dt)>reach*.3 || Math.max(t,t+dt)<-reach*.3) continue;
+      for (let k=0;k<9;k++) {
+        const slope=(k-4)*SPLAY,q=(s*slope-t)/(dt-ds*slope);
+        if (!(q>=0 && q<=1)) continue;
+        const d=s+ds*q;
+        if (d>=0 && d<out[offset+k]) out[offset+k]=d;
+      }
+    }
+  }
+  return out;
+}
 
 const VERTEX=/* glsl */`
 in vec3 position;
 in vec4 place;in vec4 tone;in vec4 aim;
+in vec4 stopsA;in vec4 stopsB;
+flat out vec4 vStopsA;flat out vec4 vStopsB;
 uniform vec3 field;uniform float night;
 out vec2 vAt;out vec4 vTone;flat out vec4 vPlace;flat out vec4 vAim;
 void main() {
   vTone=vec4(tone.rgb*night,tone.a);vPlace=place;vAim=aim;
+  vStopsA=stopsA;vStopsB=stopsB;
   vec2 q=position.xz*2.;
   // A beam's card runs from the bumper forward; a lamp's is centred beneath it; an aimed lamp's about where it is aimed.
   vec2 at=aim.z>1.5?aim.xy*aim.w+q*place.w:aim.z>0.?vec2(aim.y,-aim.x)*q.x*place.w*.3+aim.xy*(q.y*.5+.5)*place.w:q*place.w;
@@ -31,6 +74,8 @@ void main() {
 const FRAGMENT=/* glsl */`
 precision highp float;
 in vec2 vAt;in vec4 vTone;flat in vec4 vPlace;flat in vec4 vAim;
+flat in vec4 vStopsA;flat in vec4 vStopsB;
+float stopAt(int i){return i==0?vAim.w:i<=4?vStopsA[i-1]:vStopsB[i-5];}
 uniform vec3 field;
 layout(location=0) out vec4 outA;layout(location=1) out vec4 outB;
 void main() {
@@ -54,6 +99,11 @@ void main() {
     vec2 lobes=(x+vec2(-.65,.65))/wide;
     vec2 light=exp(-lobes*lobes);
     w=(light.x+light.y)*.5*smoothstep(.01,.13,s)*pow(1.-s,1.5)*1.25;
+    // Keep the wall lit. Blend visibility (not range) at the edges of doorways.
+    float ahead=s*vPlace.w,ray=clamp(4.+x/(max(.1,ahead)*${SPLAY}),0.,7.999);
+    int i=int(ray);
+    vec2 blocked=smoothstep(vec2(.22),vec2(1.05),ahead-vec2(stopAt(i),stopAt(i+1)));
+    w*=1.-mix(blocked.x,blocked.y,fract(ray));
   } else {
     float q=d/vPlace.w;
     if (q>=1.) discard;
@@ -67,9 +117,10 @@ void main() {
   outB=vec4(to/max(d,.01)*l,d*l,l*vTone.w);
 }`;
 
-export function createLightField({renderer,scene}) {
+export function createLightField({renderer,scene,world}) {
   const target=new THREE.WebGLRenderTarget(TEXELS,ROWS,{count:2,type:THREE.HalfFloatType,depthBuffer:false,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:false});
   THREE.UniformsLib.LTC_FLOAT_1=THREE.UniformsLib.LTC_HALF_1=target.textures[0];
+  shelterMap.value=target.textures[0];
   THREE.UniformsLib.LTC_FLOAT_2=THREE.UniformsLib.LTC_HALF_2=target.textures[1];
   scene.add(...slots);
   const uniforms={field:{value:new THREE.Vector3()},night:env.uNight},geometry=new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2));
@@ -78,22 +129,23 @@ export function createLightField({renderer,scene}) {
   const mesh=new THREE.Mesh(geometry,material),own=new THREE.Scene(),camera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
   mesh.frustumCulled=false;
   own.add(mesh);
+  const stride=20;
   let capacity=0,data=null,buffer=null,count=0,fixed=0,clear=true,shelter=null;
   function room(n) {
     if (n<=capacity) return;
     capacity=Math.max(512,n*2);
     const old=data;
-    data=new Float32Array(capacity*12);
+    data=new Float32Array(capacity*stride);
     if (old) data.set(old);
     buffer?.dispose?.();
-    buffer=new THREE.InstancedInterleavedBuffer(data,12,1);
+    buffer=new THREE.InstancedInterleavedBuffer(data,stride,1);
     buffer.setUsage(THREE.DynamicDrawUsage);
-    ['place','tone','aim'].forEach((name,i)=>geometry.setAttribute(name,new THREE.InterleavedBufferAttribute(buffer,4,i*4)));
+    ['place','tone','aim','stopsA','stopsB'].forEach((name,i)=>geometry.setAttribute(name,new THREE.InterleavedBufferAttribute(buffer,4,i*4)));
   }
   room(1);
   const put=(x,y,z,r,rgb,k,high,ux,uz,beam,throw_=0)=>{
     room(count+1);
-    data.set([x,y,z,r,rgb[0]*k,rgb[1]*k,rgb[2]*k,high,ux,uz,beam,throw_],count++*12);
+    data.set([x,y,z,r,rgb[0]*k,rgb[1]*k,rgb[2]*k,high,ux,uz,beam,throw_],count++*stride);
   };
   const saved=new THREE.Color();
   // Each pass draws, and clears, only its own part of the map.
@@ -109,9 +161,9 @@ export function createLightField({renderer,scene}) {
     set shelter(s) {shelter=s;},
     /** Once a frame, before the scene is drawn. */
     update(eye) {
-      const on=env.uNight.value>.02,weather=carried[6].r>.5 || carried[5].r>.004;
+      const on=env.uNight.value>.02,weather=on || carried[6].r>.5 || carried[5].r>.004 || env.uRain.value>0;
       const x=Math.round(eye.x/STEP)*STEP-FIELD/2,z=Math.round(eye.z/STEP)*STEP-FIELD/2,y=Math.round(eye.y/64)*64;
-      if (on || weather) {uniforms.field.value.set(x,z,y);carried[2].setRGB(x,z,y);}
+      if (weather) {uniforms.field.value.set(x,z,y);carried[2].setRGB(x,z,y);}
       let under=0;
       if (weather && shelter) {
         region(0,TEXELS,SHELTER,SHELTER);
@@ -125,11 +177,14 @@ export function createLightField({renderer,scene}) {
       }
       clear=false;
       count=fixed;
-      for (const b of env.beams) put(b.x,b.y,b.z,b.reach,b.rgb,b.k,b.high ?? 2.6,b.ux,b.uz,1);
+      for (const b of env.beams) {
+        put(b.x,b.y,b.z,b.reach,b.rgb,b.k,b.high ?? 2.6,b.ux,b.uz,1);
+        beamStops(world,b,data,count*stride-9);
+      }
       for (const g of env.glows) put(g.x,g.y,g.z,g.r,g.rgb,g.k,g.high ?? 2,0,0,0);
       geometry.instanceCount=count;
       buffer.clearUpdateRanges();
-      buffer.addUpdateRange(0,count*12);
+      buffer.addUpdateRange(0,count*stride);
       buffer.needsUpdate=true;
       const {autoClear,toneMapping}=renderer,shadows=renderer.shadowMap.autoUpdate,alpha=renderer.getClearAlpha();
       renderer.getClearColor(saved);
@@ -149,6 +204,8 @@ export function createLightField({renderer,scene}) {
 /** GLSL for chunks.js: the light of every lamp at a point, in the light loop. Needs lights_pars_begin. */
 export const LAMP_LIGHT=/* glsl */`
 #if NUM_RECT_AREA_LIGHTS > 3
+  ${SHELTER_GLSL}
+  float lampFilm = 0.0;
   vec3 lampLight( vec3 viewPoint, vec3 n ) {
     vec3 p = ( vec4( viewPoint, 0.0 ) * viewMatrix ).xyz + cameraPosition;
     vec2 at = ( p.xz - rectAreaLights[ 2 ].color.xy ) * ${(1/FIELD).toFixed(9)}, q = abs( at * 2.0 - 1.0 );
@@ -165,6 +222,10 @@ export const LAMP_LIGHT=/* glsl */`
     // Nor what lies well below the ground the lamps stand on: the road under a bridge, the floor under a deck lamp.
     float high = b.w;
     float under = smoothstep( -.5, .7, above ) * ( 1.0 - smoothstep( 17.0, 25.0, above ) ) * ( 1.0 - smoothstep( high + 1.8, high + 4.5, above ) );
+    if ( rectAreaLights[3].color.y > .5 && above > .5 ) {
+      vec2 roof = ceilingAt(ltc_1, rectAreaLights[2].color, p.xz);
+      under *= 1. - roof.x * smoothstep(.15,.7,roof.y-p.y) * smoothstep(.3,1.,p.y+above-roof.y);
+    }
     vec3 to = normalize( vec3( b.x * b.z, max( above, .5 ), b.y * b.z ) );
     // Where pools pile up (a lit field, a lot under many heads) the eye takes them in as a film does: a soft shoulder, never white, the hue kept.
     float most = max( a.r, max( a.g, a.b ) ), over = max( 0.0, most - .7 );
@@ -172,7 +233,16 @@ export const LAMP_LIGHT=/* glsl */`
     // A small bounce off the pavement picks out curb faces and people under a lamp.
     // Keep the pool underfoot unchanged and limit headlight glare on walls.
     float wrap = .16 + .09 * ( 1.0 - abs( wn.y ) );
-    return a.rgb * rim * under * max( 0.0, mix( dot( wn, to ), 1.0, wrap ) ) / max( .41, to.y * .84 + .16 );
+    float diffuse = max( 0.0, mix( dot( wn, to ), 1.0, wrap ) ) / max( .41, to.y * .84 + .16 );
+    // Stretched wet highlights follow the field's weighted bearing. Use the receiver's
+    // perturbed normal and leave the specular term off protected and snow-covered paving.
+    float streak = 0.;
+    if (lampFilm > .004) {
+      vec3 reflected = reflect(normalize(p-cameraPosition),wn);
+      float along = max(0.,dot(reflected,to));
+      streak = lampFilm * smoothstep(.65,.95,wn.y) * (1.6*pow(along,14.)+4.*pow(along,65.));
+    }
+    return a.rgb * rim * under * (diffuse + streak);
   }
 #endif
 `;

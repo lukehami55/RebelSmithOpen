@@ -3,7 +3,6 @@
 // in every kind and at every distance (it settles to its mean as it shrinks under a pixel), so a yard, the walk beside it and
 // the roof above go white together and nothing swims. One comparison a pixel while there is no snow anywhere in sight.
 import {env} from './environment.js';
-import {ROWS,SHELTER,SHELTER_AT} from './light-field.js';
 import {leanable} from './season-variants.js';
 
 export const KINDS={road:1,lot:2,walk:3,roof:4,thing:5,land:6,wall:7,car:8,bank:9,paint:10,deck:11,marks:12};
@@ -42,10 +41,17 @@ export const SEASON_GLSL=`uniform float uSnow,uAutumn,uLeaf,uIce,uBloom,uWet,uLi
 /** Appended to lights_pars_begin: the season arrives in lights that shine on nothing (light-field.js, slots 4 to 6). */
 export const SEASON_PARS=/* glsl */`
 float seasonEdge=99.; // metres in from the edge of the paving, where a material knows it
+#if NUM_RECT_AREA_LIGHTS > 6
+// Even the summer build needs dry patches in a downpour.
+float snowShelter(vec3 p){
+  if (rectAreaLights[3].color.y<.5) return 0.;
+  vec2 roof=ceilingAt(ltc_1,rectAreaLights[2].color,p.xz);
+  return roof.x*(1.-smoothstep(roof.y-.75,roof.y-.3,p.y));
+}
+#endif
 #if NUM_RECT_AREA_LIGHTS > 6 && defined( SEASON_LEAN )
 ${FIELD}
 // Summer (season-variants.js): what each function gives while nothing lies; the season block (SEASON_APPLY) is not compiled.
-float snowShelter(vec3 p){return 0.;}
 float snowOpen(vec3 p){return 0.;}
 float snowLie(vec3 p){return 0.;}
 vec3 seasonWet(){return rectAreaLights[5].color;}
@@ -55,16 +61,6 @@ void leafLay(inout vec3 albedo,vec2 w,float px,float share){}
 #elif NUM_RECT_AREA_LIGHTS > 6
 ${FIELD}
 #define SEASON_LIVE
-// 0 under open sky, 1 under a roof: canopies, porches, decks, bridges (season-shelter.js draws them into the light field's map).
-float snowShelter(vec3 p){
-  if (rectAreaLights[3].color.y<.5) return 0.;
-  vec2 at=p.xz-rectAreaLights[2].color.xy-${SHELTER_AT.toFixed(1)};
-  if (min(at.x,at.y)<1. || max(at.x,at.y)>${(SHELTER-1).toFixed(1)}) return 0.;
-  vec4 s=textureLod(ltc_1,vec2(at.x*${(1/(ROWS-SHELTER)).toFixed(9)},(${(ROWS-SHELTER).toFixed(1)}+at.y)*${(1/ROWS).toFixed(9)}),0.);
-  if (s.r<.05) return 0.;
-  float under=s.g/s.r-512.+rectAreaLights[2].color.z;
-  return smoothstep(.15,.75,s.r)*(1.-smoothstep(under-.75,under-.3,p.y))*(1.-smoothstep(${(SHELTER*.38).toFixed(1)},${(SHELTER*.48).toFixed(1)},max(abs(at.x-${(SHELTER/2).toFixed(1)}),abs(at.y-${(SHELTER/2).toFixed(1)}))));
-}
 // How much lies at this height under open sky.
 float snowOpen(vec3 p){
   if (rectAreaLights[6].color.x<.5) return 0.;
@@ -147,6 +143,14 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
       float sPacked=smoothstep(.5,.78,snNoise(sAt.xz*.019+5.)*.75+sField*.25)*(SEASON == 2?.55:.38);
       float sNew=sHeld*(1.-smoothstep(.15,.6,sLie))*.5;
       sCover=max(max(sSide,sNew),sPacked*sHeld*smoothstep(.32,.62,sField+.06));
+      #if SEASON == 1
+        // Paired tire paths relative to the curb. Drop out where the distance channel saturates
+        // (4 m), at junction centres and once the tracks fall under a pixel.
+        float lateral=abs(seasonEdge-1.83+(sField-.5)*.14);
+        float tracks=(1.-smoothstep(.115,.29,abs(lateral-.78)))*(1.-smoothstep(.1,.38,sPx));
+        sCover*=1.-.83*tracks;
+        diffuseColor.rgb*=1.-.24*tracks*sLie;
+      #endif
       sDirt=mix(.25,.55,smoothstep(.2,.9,sSide))*(.7+.6*sField);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.22,.215,.205),.26*sLie*(1.-sWet.x*.75)*(.6+.8*sField));
       if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(.015+.5*(1.-smoothstep(.0,1.5,seasonEdge))*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.)))*(1.-sCover));
@@ -188,6 +192,9 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
     if (sWet.x>.004) {
       // Water collects first in the same hollows that held snow. Dirty banks turn to slush.
       float sFilm=sWet.x*(.42+.58*smoothstep(.26,.7,sField))*smoothstep(.18,.86,sN.y);
+      #if SEASON < 4 || SEASON == 11
+        lampFilm=sFilm*(1.-sCover);
+      #endif
       float sSlush=sWet.x*smoothstep(.04,.42,sDirt);
       sDirt+=.23*sSlush;
       #if SEASON == 6
@@ -207,7 +214,7 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
     if (sCover>0.) {
       snowLay(diffuseColor.rgb,sRough,sCover,sAt,clamp(sDirt,0.,1.));
       // The underlying field still shows through unbroken snow, even beyond the range of bumps.
-      diffuseColor.rgb*=1.+sCover*(sField-.58)*.18;
+      diffuseColor.rgb*=1.+sCover*(sField-.58)*.27;
       sRough-=.33*sCover*sWet.x*smoothstep(.05,.55,sDirt);
       // Snow fills the grain under it and has a soft surface of its own.
       // Its soft lumps, bumped from the same field by screen derivatives: no more noise to look up.
@@ -227,5 +234,9 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
 // Summer: never taken (lean is only drawn with no snow in sight), but while a branch may change the normal the compiler treats it as
 // the full build does, to the last bit (without it one pixel in a million differed by one step).
 if (rectAreaLights[6].color.x>=.5) normal=normalize(mix(normal,nonPerturbedNormal,.5));
+if (seasonEdge<90. && seasonWet().x>.004 && rectAreaLights[3].color.x>.5) {
+  vec3 sAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition;
+  lampFilm=seasonWet().x*(1.-snowShelter(sAt));
+}
 #endif
 `;

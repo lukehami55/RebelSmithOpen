@@ -1,4 +1,4 @@
-// What every lit material shares. 0 = day, 1 = night. Values change only when the player changes the hour.
+// What every lit material shares. 0 = day, 1 = night.
 import * as THREE from 'three';
 
 export const env={
@@ -14,10 +14,12 @@ export const env={
   uLeaf:{value:1},   // leaf on broadleaf crowns: 1 full, 0 bare (evergreens and palms never drop)
   uIce:{value:0},    // still water and rinks frozen over
   uBloom:{value:0},  // blossom about leaf-out
-  uWet:{value:0},    // meltwater on paving
+  uRain:{value:0},   // falling precipitation outdoors
+  uWet:{value:0},    // surface film from melting snow and rain
+  weather:{mode:'clear',cloud:0,film:0,shelter:0,localRain:0},
   uLitter:{value:0}, // leaves lying
   uDormant:{value:0}, // lawns brown: cool-season grass after hard cold, warm-season (the South) after frost; green where winters are mild
-  season:{phase:.54,month:6,name:'Midsummer',label:'July 16',tempC:22,height:0,rain:1.3,snowDepth:0,ice:0,snowy:0,warm:0}, // phase 0..1 through the year; what the region allows
+  season:{phase:.54,month:6,name:'Midsummer',label:'July 16',tempC:22,height:0,rain:1.3,thaw:0,lon:-93,snowDepth:0,ice:0,snowy:0,warm:0}, // phase 0..1 through the year; what the region allows
   // What shines besides standing lamps, drawn by render/light-field.js. Whoever fills a list empties it: beams are the
   // headlamps (game/fx/beams.js) {x,y,z,ux,uz,reach,rgb,k}; glows are free for anything else {x,y,z,r,high,rgb,k}.
   beams:[],glows:[],

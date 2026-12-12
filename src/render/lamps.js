@@ -28,7 +28,7 @@ const KINDS={
 export const LAMP_KINDS=Object.keys(KINDS);
 
 export function createLamps({scene,instancer,world,renderer}) {
-  const field=createLightField({renderer,scene});
+  const field=createLightField({renderer,scene,world});
   field.shelter=createShelter(world,renderer);
   const geometry=new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1,1));
   // Near, the lamp's own shape shows and the halo is small; far off it is a point that never falls under a pixel and a half.

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import {env} from '../../render/environment.js';
 import {clamp} from '../core/math.js';
 
-const SPOTS=260,REACH=230,COLD=[1,.95,.84];
+const SPOTS=260,REACH=230,COLD=[1,.95,.84],RED=[1,.025,.012];
 
 export function createBeams(scene) {
   const look=size=>new THREE.InstancedBufferAttribute(new Float32Array(size*4),4);
@@ -30,7 +30,9 @@ export function createBeams(scene) {
         if (d>REACH || !(v.head>.02)) continue;
         const near=clamp((REACH-d)/60,0,1),fx=Math.sin(v.yaw),fz=Math.cos(v.yaw);
         // The road, and whatever stands ahead up to the height of a van, is lit through the light field.
-        env.beams.push({x:v.x+fx*(v.front-.5),y:v.y+2.6,z:v.z+fz*(v.front-.5),ux:fx,uz:fz,reach:42,rgb:COLD,k:1.7*v.head*near,high:2.6});
+        const lensY=v.y+v.lamp;
+        env.beams.push({x:v.x+fx*(v.front-.5),y:v.y+2.6,z:v.z+fz*(v.front-.5),ux:fx,uz:fz,reach:42,rgb:COLD,k:1.7*v.head*near,high:2.6,lensY});
+        if (v.brake>.02) env.beams.push({x:v.x+fx*v.rear,y:lensY,z:v.z+fz*v.rear,ux:-fx,uz:-fz,reach:6,rgb:RED,k:.85*v.brake*near,high:v.lamp,lensY});
         const c=Math.cos(v.yaw),sn=Math.sin(v.yaw);
         for (const side of [1,-1]) {
           const lx=side*v.width*.36;

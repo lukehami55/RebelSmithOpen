@@ -55,14 +55,16 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
     cascades,direction,
     /** A new hour: aim, colour and strength. */
     set(next,colour,strength) {
+      // The front changes light strength without changing the direction or any shadow texel.
+      const moved=!direction.equals(next);
       direction.copy(next);
-      aim();
+      if (moved) aim();
       for (const [i,c] of cascades.entries()) {
         c.light.color.copy(colour);
         if (i===0) c.light.intensity=strength;
-        c.x=c.y=c.w=NaN;
+        if (moved) c.x=c.y=c.w=NaN;
       }
-      turned();
+      if (moved) turned();
     },
     /**
      * Focus is the player. Each of `changes`: true when casters changed anywhere (every map is redrawn), or [x,y,z,r,...] spheres

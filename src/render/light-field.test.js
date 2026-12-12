@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {env} from './environment.js';
 import {createLamps} from './lamps.js';
-import {createLightField,carried,SHELTER} from './light-field.js';
+import {beamStops,createLightField,carried,SHELTER} from './light-field.js';
+import {createBeams} from '../game/fx/beams.js';
 
 test('a shared threshold lights once, and fixed and moving lights use the same dusk weight',()=>{
   const frontage=[{kind:'tower',door:{x:0,z:2,dirX:0,dirZ:1,lift:.5}}];
@@ -54,4 +55,43 @@ test('runoff still uses the shelter strip in daylight after snow recedes',()=>{
     assert.equal(carried[3].g,wet?1:0);
   }
   assert.equal(draws,1);
+});
+
+test('a beam crossing an opening only loses the lobes intercepted at lens height',()=>{
+  const wall=(a,b,z,y0=0)=>({kind:'wall',type:'prism',y0,y1:y0+3,ring:[[a,z],[b,z],[b,z+.25],[a,z+.25]]});
+  const b={x:0,y:2.6,z:0,ux:0,uz:1,lensY:.8,reach:42};
+  const solids=[wall(-30,-1.5,10),wall(1.5,30,10),wall(-30,30,10,2),wall(-30,30,3,-4),
+    {...wall(-30,30,6),gone:true},{...wall(-30,30,8),material:'glass'}];
+  const world={colliders:()=>solids};
+  assert.deepEqual([...beamStops(world,b)],[10,10,10,42,42,42,10,10,10]);
+  for (const x of [-8,-4,4,8]) assert.equal(beamStops(world,{...b,x})[4],10);
+  // Other headings, offsets and winding. Count the transmission at every sampled bearing,
+  // at a receiver two metres beyond an opaque wall (outside the field's 1 m filter).
+  let leaks=0,n=0;
+  for (const angle of [.12,1.3,2.67,3.83,5.3,6.2]) for (const depth of [4,11,21]) {
+    const ux=Math.sin(angle),uz=Math.cos(angle),x=316,z=-44,c=wall(-20,20,depth);
+    c.ring=c.ring.reverse().map(([a,s])=>[x+ux*s+uz*a,z+uz*s-ux*a]);
+    for (const limit of beamStops({colliders:()=>[c]},{...b,ux,uz,x,z})) {
+      n++;
+      if (limit>depth+2) leaks++;
+      assert.ok(Math.abs(limit-depth)<1e-4);
+    }
+  }
+  assert.equal(n,162);
+  assert.equal(leaks,0);
+});
+
+test('opposing cars aim their headlight and brake pools in opposite directions and release the brake',()=>{
+  const scene=new THREE.Scene(),beams=createBeams(scene),camera=new THREE.PerspectiveCamera();
+  const car={x:1,y:0,z:-8,yaw:0,front:2,rear:-2,width:1.8,head:1,brake:1,lamp:.76};
+  env.uNight.value=1;
+  beams.update([car,{...car,yaw:Math.PI,x:-1,z:8,brake:0}],camera);
+  assert.deepEqual(env.beams.map(b=>[b.uz,b.z,b.reach]),[[1,-6.5,42],[-1,-10,6],[-1,6.5,42]]);
+  assert.ok(env.beams[1].rgb[0]>env.beams[1].rgb[2]*10);
+  beams.update([{...car,brake:0}],camera);
+  assert.equal(env.beams.length,1);
+  env.uNight.value=0;
+  beams.update([car],camera);
+  assert.equal(env.beams.length,0);
+  beams.dispose();
 });
