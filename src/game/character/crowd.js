@@ -10,7 +10,7 @@ import {hypot3} from '../core/math.js';
 
 export const PEOPLE=['man1','man2','man3','woman1','woman2'];
 // clip: frames, seconds of natural loop (walk and run are driven by distance instead)
-export const CLIPS={idle:[32,4.6],walk:[32,1],run:[24,1],cower:[12,1.4],fall:[22,1],talk:[32,5],sit:[18,5],shamble:[32,1],lunge:[24,1],rush:[24,1],stagger:[12,1]};
+export const CLIPS={idle:[32,4.6],walk:[32,1],run:[24,1],cower:[12,1.4],fall:[22,1],talk:[32,5],sit:[18,5],shamble:[32,1],lunge:[24,1],rush:[24,1],stagger:[12,1],limp:[32,1],heave:[32,1]};
 const BANDS=[[-2,-1,15,20],[15,20,46,56],[46,56,190,220]];
 const ROWS={};
 let total=0;
@@ -52,14 +52,26 @@ function bake(bones,stride,gear,height) {
       seatPose(poser,seat,{time:u*Math.PI*2/1.6,steer:.7*Math.sin(u*Math.PI*2)});
       poser.root.y=seat.hip[1]-poser.offset[0].y;poser.solve();
     }
-    else if (['shamble','lunge','rush','stagger'].includes(clip)) {
+    else if (['shamble','lunge','rush','stagger','limp','heave'].includes(clip)) {
+      const limp=clip==='limp',heavy=clip==='heave';
       const rush=clip==='rush',attack=clip==='lunge',wave=u*Math.PI*2,sway=Math.sin(wave);
       const flinch=clip==='stagger'?Math.sin(Math.sqrt(u)*Math.PI):0;
       // Contact at 0.42 s, after drawing the right shoulder back.
       const wind=attack?Math.max(0,Math.sin(Math.min(1,u/.43)*Math.PI)):0;
       const reach=attack?Math.exp(-((u-.48)**2)/.024):0;
       const X=new THREE.Vector3(1,0,0),Y=new THREE.Vector3(0,1,0),Z=new THREE.Vector3(0,0,1);
-      poser.locomotion({speed:rush?4:clip==='shamble'?1.65:0,phase:u,lean:.18*sway,armsFree:0});
+      const gait=limp?u+.037*(1-Math.cos(wave)):u;
+      poser.locomotion({speed:rush?4:heavy?2.1:clip==='shamble'||limp?1.65:0,phase:gait,lean:.18*sway,armsFree:0});
+      if(limp) {
+        poser.rot('spine',Z,-.23-.17*sway);
+        poser.rot('head',Z,.65);
+        poser.rot('spine',X,.16);
+      }
+      if(heavy) {
+        poser.rot('chest',X,.16);
+        poser.rot('spine',Y,.21*Math.sin(wave+1));
+        poser.rot('head',Z,.27);
+      }
       poser.rot('spine',X,.24+.36*reach-.24*wind-.62*flinch);
       poser.rot('chest',Y,.14*sway+.56*(wind-reach)+flinch*.28);
       poser.rot('chest',Z,.1+.09*sway);
@@ -67,7 +79,7 @@ function bake(bones,stride,gear,height) {
       poser.rot('head',Z,-.32+.13*sway);
       for (const side of 'LR') {
         const k=side==='L'?1:-1;
-        const lift=k<0?.92*wind+.62*reach:.23*reach;
+        const lift=limp?-.63*k:heavy?-.22:k<0?.92*wind+.62*reach:.23*reach;
         poser.arm(side,new THREE.Vector3(k*(.24+.36*wind),-.5+.26*k+.22*k*sway+lift,
           .57+k*sway*(rush?.78:.29)+reach-wind*.65-flinch*.7),new THREE.Vector3(-k*.13,.16+.25*k+lift,.84));
         poser.curl(side,.38+.22*sway);
@@ -126,13 +138,23 @@ export function createCrowd(scene,assets) {
   const pack=accessory([new RoundedBoxGeometry(.32,.42,.16,1,.05),
     new RoundedBoxGeometry(.255,.17,.065,1,.028).translate(0,-.09,-.09),
     ...[-1,1].map(s=>new THREE.TorusGeometry(.18,.018,4,12).scale(.8,1.24,1).rotateY(Math.PI/2).translate(s*.105,0,.15))]);
+  // Asymmetric calcified growths follow the baked chest, including the fall.
+  // The pack anchor is behind the spine, so the collar wraps toward +Z.
+  const mantle=accessory(Array.from({length:24},(_,i)=>{
+    const a=i*2.4,r=.045+.026*(1+Math.sin(i*7)),x=Math.sin(a)*.19;
+    return new THREE.DodecahedronGeometry(r).scale(1,1.15+.48*Math.cos(a),.87)
+      .rotateZ(-x*2.7).rotateY(a)
+      .translate(x,.255+.054*Math.sin(i*4)+x*.24,.219+.154*Math.cos(a));
+  }));
   const gearMatrix=new THREE.Matrix4(),color=new THREE.Color();
   function wear(mesh,rows,p) {
     if (mesh.count>=mesh.instanceMatrix.count) return;
     const [a,b,k]=p.anim,from=rows[a].elements,to=rows[b].elements;
     for (let i=0;i<16;i++) gearMatrix.elements[i]=from[i]+(to[i]-from[i])*k;
     mesh.setMatrixAt(mesh.count,gearMatrix.premultiply(m));
-    mesh.setColorAt(mesh.count++,color.fromArray(mesh===hat?p.shirt:p.hair).multiplyScalar(mesh===hat?.68:.13));
+    if (mesh===mantle) color.setHex(0x834f40);
+    else color.fromArray(mesh===hat?p.shirt:p.hair).multiplyScalar(mesh===hat?.68:.13);
+    mesh.setColorAt(mesh.count++,color);
   }
   let ready=false;
   assets.load('people.glb').then(gltf=>{
@@ -169,7 +191,7 @@ export function createCrowd(scene,assets) {
             .replace('#include <map_fragment>',`#include <map_fragment>
               diffuseColor.rgb*=vDye;
               float ember=0.;
-              if(vRot.w>.5){
+              if(abs(vRot.w)>.5){
                 // Bind-space mottling sticks to the skin as the bones move.
                 vec3 p=vRot.xyz;
                 vec3 grain=fract(floor(p*126.)*vec3(.1031,.103,.0973));
@@ -179,15 +201,24 @@ export function createCrowd(scene,assets) {
                 vec3 base=diffuseColor.rgb;
                 float grey=dot(base,vec3(.27,.63,.1));
                 base=mix(base,grey*vec3(.83,.92,.85),.69)*(.66+.35*fleck);
-                base=mix(base,vec3(.115,.012,.006),smoothstep(1.5,2.6,stain)*.84);
+                float bruise=smoothstep(1.18,2.28,stain);
+                base=mix(base,vec3(.087,.009,.004),bruise*.84);
+                float seam=abs(sin(42.*p.x+17.*p.y+sin(61.*p.y)+vRot.w));
+                base*=1.-.57*(1.-smoothstep(.018,.11,seam))*bruise;
+                if(vRot.w<0.) base=mix(base,vec3(.085,.025,.012),.57);
                 float eye=length(vec2(abs(p.x)-.032,(p.y+.122)*1.65));
                 float face=smoothstep(.065,.12,p.z);
-                base*=1.-.85*face*(1.-smoothstep(.016,.053,eye));
-                ember=face*(1.-smoothstep(.007,.017,eye));
+                float socket=1.-smoothstep(.013,.055,eye);
+                float mouth=length(vec2(p.x,1.62*(p.y+.192+.004*sin(87.*p.x))));
+                float jaw=(1.-smoothstep(.028,.05,mouth))*face;
+                float teeth=step(.62,fract((p.x+.1)*111.))*(1.-smoothstep(.013,.027,abs(p.y+.187)));
+                base*=1.-.94*face*socket;
+                base=mix(base,vec3(.012,.005,.004)+teeth*vec3(.19,.14,.09),jaw);
+                ember=face*(1.-smoothstep(.004,.012,eye)+.005*socket);
                 diffuseColor.rgb=base;
               }`)
             .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-              totalEmissiveRadiance+=vec3(3.8,.66,.11)*ember;`);
+              totalEmissiveRadiance+=(vRot.w<0.?vec3(5.,.09,.02):vec3(3.8,.66,.11))*ember;`);
         };
         material.customProgramCacheKey=()=>'game-crowd';
         owned.push(material);
@@ -234,19 +265,22 @@ export function createCrowd(scene,assets) {
     draw(people,camera) {
       if (!ready) return;
       uViewer.value.copy(camera.position);
-      hat.count=pack.count=0;
+      hat.count=pack.count=mantle.count=0;
       for (const s of sets.values()) {for (const l of s.lods) l.n=0;s.caster.n=0;}
       for (let i=0;i<people.length;i++) {
         const p=people[i],d=hypot3(p.x-camera.position.x,p.y-camera.position.y,p.z-camera.position.z);
         if (d>BANDS[2][3]) continue;
         const s=sets.get(p.type);
-        m.compose(v.set(p.x,p.y+(p.state==='bus'?p.boardLift:0),p.z),q.setFromEuler(e.set(0,p.yaw,0)),sc.setScalar(p.scale));
+        sc.setScalar(p.scale);
+        if (p.brute) {sc.x*=1.32;sc.z*=1.22;}
+        m.compose(v.set(p.x,p.y+(p.state==='bus'?p.boardLift:0),p.z),q.setFromEuler(e.set(0,p.yaw,0)),sc);
         if (d<56 && p.hat) wear(hat,s.gear.hat,p);
         if (d<56 && p.pack) wear(pack,s.gear.pack,p);
+        if (d<56 && p.brute) wear(mantle,s.gear.pack,p);
         for (let k=0;k<3;k++) if (d>BANDS[k][0] && d<BANDS[k][3]) push(s.lods[k],p);
         push(s.caster,p);
       }
-      for (const mesh of [hat,pack]) {
+      for (const mesh of [hat,pack,mantle]) {
         mesh.visible=mesh.count>0;
         if (mesh.visible) {flag(mesh.instanceMatrix,16,mesh.count);flag(mesh.instanceColor,3,mesh.count);}
       }

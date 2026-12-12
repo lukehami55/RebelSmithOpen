@@ -39,10 +39,21 @@
 .z-banner b,.z-shop h2{font:italic 800 2.35em/.98 var(--display);text-transform:uppercase;letter-spacing:.025em}
 .z-banner span{font-size:.9em;color:#f7e2ca;line-height:1.4}
 .z-banner span:empty{display:none}
+.z-banner.countdown{top:15%;width:min(47vw,35em);background:radial-gradient(ellipse,#0d101597 15%,transparent 72%)}
+.z-banner.countdown b{font-size:2.05em}
+@media(max-width:650px){.z-banner.countdown{top:23%;width:88vw}}
+@media(max-height:510px){.z-banner.countdown{top:23%}.z-banner.countdown span{display:none}}
 .z-target{transform:translate(-50%,-100%);color:var(--aqua);font-weight:750;letter-spacing:.07em;
   background:#091519bc;padding:.32em .6em;font-size:.88em;white-space:nowrap;text-transform:uppercase}
 .z-target:after{content:"";position:absolute;top:100%;left:50%;transform:translateX(-50%);border:.45em solid transparent;border-top-color:currentColor}
 .z-target.last{color:#ffac88}
+.z-boosts{position:absolute;top:max(20px,3.3vh);right:max(20px,2.3vw);display:grid;gap:.45em}
+.z-boosts div{display:flex;gap:1.2em;align-items:center;justify-content:space-between;position:relative;
+  background:linear-gradient(90deg,#1014158c,#11171cef);padding:.48em .72em;text-transform:uppercase}
+.z-boosts b{font:700 1.2em/1 var(--display);letter-spacing:.05em}
+.z-boosts i{position:absolute;bottom:0;left:0;width:100%;height:2px;background:currentColor;transform-origin:left;transition:transform .1s linear}
+.z-pickup{font-size:.8em;letter-spacing:.05em}
+@media(max-width:600px){.z-boosts{top:14vh;font-size:.83em}}
 .z-shop{top:50%;padding:1.5em;width:min(31em,91vw);border-top:3px solid var(--rust);background:linear-gradient(130deg,#1a1b1dfc,#0c0e11ef);box-shadow:0 1em 4em #0006}
 .z-shop h2{margin:0 0 .5em;color:var(--warm);text-align:left}
 .z-shop div{border-top:1px solid #ffffff24;display:flex;align-items:center;gap:1em;padding:.64em .85em;text-align:left}

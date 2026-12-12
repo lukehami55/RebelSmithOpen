@@ -43,7 +43,7 @@ export function zombieTerrain(world) {
       if (!clear(x,e.y,z,walls)) continue;
       const g=world.groundAt(x,z,e.y+.6);
       if (!g || g.provisional || g.surface==='water' || Math.abs(g.y-e.y)>.55) continue;
-      e.x=x;e.y=g.y;e.z=z;e.yaw=yaw;e.phase+=step/(e.speed>3?2.65:1.65);
+      e.x=x;e.y=g.y;e.z=z;e.yaw=yaw;e.phase+=step/(e.brute?2.15:e.speed>3?2.65:1.65);
       break;
     }
   }

@@ -358,7 +358,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       h.model.setVisible(false);
       traffic.clear();traffic.setEnabled(false);
       person='foot';
-      zombies=createZombies({room:match.room,world,scene,assets,container,camera,walker,combat,people,rig,audio,hud,effects,events,respawn() {
+      zombies=createZombies({room:match.room,world,scene,assets,container,camera,walker,character,combat,people,rig,audio,hud,effects,events,respawn() {
         setWalker(x,z,match.room?.spawn?.y);
         character.facing=heading;
         setMode('walk',{yaw:heading,time:.01});

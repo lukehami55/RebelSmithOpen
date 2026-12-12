@@ -8,12 +8,12 @@ const n={nx:0,ny:0,nz:0};
 export const vehicleHit=(v,ax,ay,az,bx,by,bz,limit,out)=>rayHull(v,ax,ay,az,bx,by,bz,limit,out);
 
 export function personHit(p,ax,ay,az,bx,by,bz,limit) {
-  const dx=bx-ax,dz=bz-az,fx=ax-p.x,fz=az-p.z,A=dx*dx+dz*dz,B=2*(fx*dx+fz*dz),C=fx*fx+fz*fz-.09,D=B*B-4*A*C;
+  const dx=bx-ax,dz=bz-az,fx=ax-p.x,fz=az-p.z,A=dx*dx+dz*dz,B=2*(fx*dx+fz*dz),C=fx*fx+fz*fz-(p.brute?.2025:.09),D=B*B-4*A*C;
   if (A<1e-9 || D<0) return -1;
   const t=(-B-Math.sqrt(D))/(2*A);
   if (t<0 || t>limit) return -1;
   const y=ay+(by-ay)*t-p.y;
-  return y>0 && y<(p.down?.4:1.78)?t:-1;
+  return y>0 && y<(p.down?.4:p.brute?2.17:1.78)?t:-1;
 }
 
 /** Nearest hit from a to b. result: {t,x,y,z,nx,ny,nz,kind,material,surface,collider,vehicle,person} or null. */

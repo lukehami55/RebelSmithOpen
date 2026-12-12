@@ -6,6 +6,7 @@ import {energyCells} from '../zombies/energy.js';
 import {seatPose} from './seated.js';
 import {dryPart,waterline,wetPart} from './submerged.js';
 import {createFeet} from './feet.js';
+import {createFieldKit} from './field-kit.js';
 import {bakedGeometry} from '../assets.js';
 import {clamp,damp,dampAngle,lerp,smoothstep,wrap} from '../core/math.js';
 
@@ -53,6 +54,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
   group.name='Player character';
   scene.add(group);
   let disposed=false,ghost=false,poser=null,nodes=null,rifle=null,height=1.8;
+  let outfit=null,slot=-1;
   const wet=waterline(),feet=createFeet();
   let fc=1,fs=0,fx=0,fy=0,fz=0;
   const toWorld=v=>v.set(v.x*fc+v.z*fs+fx,v.y+fy,-v.x*fs+v.z*fc+fz),toModel=v=>{const dx=v.x-fx,dz=v.z-fz;return v.set(dx*fc-dz*fs,v.y-fy,dx*fs+dz*fc);};
@@ -84,6 +86,8 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
         m.parent.add(under);
         dryPart(m.material,wet.uniforms);
       }
+      outfit=createFieldKit(p);
+      outfit.set(slot);
       group.add(p.root);
       p.bones.forEach(()=>prev.push(new THREE.Quaternion()));
       height=1.81;
@@ -254,6 +258,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     get facing() {return st.face;},
     set facing(v) {st.face=st.lastYaw=v;},
     setVisible(v) {group.visible=v;},
+    setKit(value) {slot=value;outfit?.set(slot);},
     /** Seen from inside: keep the shadow, draw nothing. */
     setGhost(v) {
       if (ghost===v) return;
@@ -269,7 +274,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     height:()=>height,
     smoothstep,
     dispose() {
-      disposed=true;cells.dispose();scene.remove(group);
+      disposed=true;outfit?.dispose();cells.dispose();scene.remove(group);
       group.traverse(o=>{
         if (!o.isMesh) return;
         if (o.isSkinnedMesh) o.skeleton.dispose();

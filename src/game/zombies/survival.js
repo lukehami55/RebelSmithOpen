@@ -4,33 +4,66 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 export const REVIVE_SECONDS=2.5;
 export const MAX_ACTIVE=24;
 export const WINDUP=.42, RECOVERY=.73, FLINCH=.27;
+export const POWERS=[
+  {name:'Double points',color:0xffbc52,seconds:25},
+  {name:'Overdrive',color:0x61dbe1,seconds:16},
+  {name:'Second wind',color:0x8ce599,seconds:8},
+];
+export const MAX_DROPS=3;
 
 export function createSurvival(count,terrain,random=Math.random) {
   const players=Array.from({length:count},survivor);
   const enemies=[];
-  const state={players,enemies,round:1,delay:6,left:0,over:false};
-  let serial=0,spawnIn=0,burst=0;
+  const drops=[],powers=POWERS.map(()=>0);
+  const state={players,enemies,drops,powers,round:1,delay:6,left:0,over:false};
+  let serial=0,spawnIn=0,burst=0,kills=0;
+
+  function supplies(dt,poses) {
+    for (let k=0;k<powers.length;k++) powers[k]=Math.max(0,powers[k]-dt);
+    for (let i=drops.length-1;i>=0;i--) {
+      const item=drops[i];
+      if ((item.ttl-=dt)<=0) {drops.splice(i,1);continue;}
+      // The host consumes a case once even when both survivors touch it.
+      if (!poses.some((pose,j)=>players[j].hp && distance(item,pose)<1.85 && terrain.visible(item,pose))) continue;
+      powers[item.kind]=POWERS[item.kind].seconds;
+      if (item.kind===2) for (const p of players) if (p.hp) {
+        p.hp=p.max;p.refills++;
+      }
+      drops.splice(i,1);
+    }
+  }
   function hit(slot,id) {
     const p=players[slot],enemy=enemies.find(e=>e.id===id);
     if (!p?.hp || state.over || !enemy || enemy.fall!==null) return;
-    const damage=GUNS[p.gun].damage*p.levels[p.gun];
+    const damage=GUNS[p.gun].damage*p.levels[p.gun]*(powers[1]?3:1);
     hurt(p,enemy,damage);
     if (p.gun===0) return;
     const arc=p.gun===1;
     const near=enemies.filter(e=>e!==enemy && e.fall===null && distance(e,enemy)<(arc?6:3.5) && terrain.visible(e,enemy));
     near.sort((a,b)=>distance(a,enemy)-distance(b,enemy));
     const linked=arc?near.slice(0,2):near;
-    enemy.burst={id:++burst,gun:p.gun,links:arc?linked.map(e=>e.id):[]};
+    // A brute never flinches. Keep its effect in the snapshot independently
+    // so a second client still sees the hit between network frames.
+    enemy.burst={id:++burst,gun:p.gun,links:arc?linked.map(e=>e.id):[],ttl:.3};
     for (const e of linked) hurt(p,e,Math.ceil(damage*.6));
   }
   function hurt(p,enemy,damage) {
-    p.points+=10;
-    enemy.flinch=FLINCH;
-    enemy.victim=-1;
-    enemy.cool=Math.max(enemy.cool,FLINCH);
+    const multiplier=powers[0]?2:1;
+    p.points+=10*multiplier;
+    if (!enemy.brute) {
+      enemy.flinch=FLINCH;
+      enemy.victim=-1;
+      enemy.cool=FLINCH;
+    }
     if ((enemy.hp-=damage)<=0) {
       enemy.fall=0;
-      p.points+=90;p.kills++;
+      p.points+=(enemy.brute?290:90)*multiplier;p.kills++;
+      kills++;
+      if ((kills-3)%7===0 || enemy.brute) {
+        if (drops.length>=MAX_DROPS) drops.shift();
+        const kind=enemy.brute?2:Math.floor(kills/7)%POWERS.length;
+        drops.push({id:enemy.id,kind,x:enemy.x,y:enemy.y,z:enemy.z,ttl:22});
+      }
       if (--state.left===0) {
         state.round++;
         state.delay=8;
@@ -42,6 +75,7 @@ export function createSurvival(count,terrain,random=Math.random) {
 
   function tick(dt,poses) {
     if (state.over) return;
+    supplies(dt,poses);
     for (let i=0;i<count;i++) {
       const p=players[i],other=players[1-i];
       p.shield=Math.max(0,p.shield-dt);
@@ -56,7 +90,7 @@ export function createSurvival(count,terrain,random=Math.random) {
     }
     for (let i=enemies.length-1;i>=0;i--) {
       const e=enemies[i];
-      if (e.burst && (e.fall===null?!e.flinch:e.fall>.3)) delete e.burst;
+      if (e.burst && (e.burst.ttl-=dt)<=0) delete e.burst;
       if (e.fall!==null && (e.fall+=dt)>1.5) enemies.splice(i,1);
     }
     if (state.delay>0) {
@@ -70,9 +104,13 @@ export function createSurvival(count,terrain,random=Math.random) {
       const target=alive[serial%alive.length];
       const at=terrain.spawn(target,poses,random);
       spawnIn=at?Math.max(.23,1.15-.07*state.round)/count:.25;
-      if (at) enemies.push({...at,id:++serial,hp:2+Math.floor((state.round-1)/2),fall:null,
-        speed:Math.min(5,1.25+state.round*.22+random()*.55+(state.round>=2 && serial%4===0?1.45:0)),
-        yaw:Math.atan2(target.x-at.x,target.z-at.z),phase:random(),cool:0,stuck:0,flinch:0,victim:-1});
+      if (at) {
+        const id=++serial,brute=state.round>=3 && id%8===0;
+        const speed=Math.min(5,1.25+state.round*.22+random()*.55+(state.round>=2 && id%4===0?1.45:0));
+        enemies.push({...at,id,brute,hp:(2+Math.floor((state.round-1)/2))*(brute?4:1),fall:null,
+          speed:brute?Math.min(2.6,speed*.64):speed,
+          yaw:Math.atan2(target.x-at.x,target.z-at.z),phase:random(),cool:0,stuck:0,flinch:0,victim:-1});
+      }
     }
 
     for (const e of active) {
@@ -86,10 +124,10 @@ export function createSurvival(count,terrain,random=Math.random) {
         const p=players[e.victim],target=poses[e.victim];
         e.victim=-1;
         const reach=(target.x-e.x)*Math.sin(e.yaw)+(target.z-e.z)*Math.cos(e.yaw);
-        if (p.hp && !p.shield && distance(e,target)<1.8 && reach>-.05 && terrain.visible(e,target)) {
+        if (p.hp && !p.shield && !powers[2] && distance(e,target)<(e.brute?2.15:1.8) && reach>-.05 && terrain.visible(e,target)) {
           p.shield=.4;
           p.hurtYaw=Math.atan2(e.x-target.x,e.z-target.z);
-          p.hp=Math.max(0,p.hp-26);p.rest=0;
+          p.hp=Math.max(0,p.hp-(e.brute?46:26));p.rest=0;
           if (players.every(player=>!player.hp)) {state.over=true;break;}
         }
         continue;
@@ -103,7 +141,7 @@ export function createSurvival(count,terrain,random=Math.random) {
       if (slot<0) break;
       const target=poses[slot];
       e.yaw=Math.atan2(target.x-e.x,target.z-e.z);
-      if (range<1.45 && terrain.visible(e,target)) {
+      if (range<(e.brute?1.72:1.45) && terrain.visible(e,target)) {
         if (!e.cool) {e.cool=WINDUP+RECOVERY;e.victim=slot;}
         continue;
       }

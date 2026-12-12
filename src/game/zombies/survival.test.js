@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSurvival,MAX_ACTIVE} from './survival.js';
+import {createSurvival,MAX_ACTIVE,POWERS} from './survival.js';
 import {createSession} from './session.js';
 import {zombieTerrain} from './terrain.js';
 import {buy,survivor} from './arsenal.js';
@@ -50,12 +50,66 @@ test('the spawn search prefers a clear approach outside both players’ view',()
 });
 
 test('survival sound cues have finite, bounded samples and decay to silence',()=>{
-  for (const kind of ['pulse','alarm','groan','snarl']) {
+  for (const kind of ['pulse','alarm','groan','snarl','strings','drum','bonus']) {
     const data=cue(kind,24000);
     assert.ok(data.some(n=>Math.abs(n)>.1));
     assert.ok(data.every(n=>Math.abs(n)<=1));
     assert.ok(Math.abs(data.at(-1))<.01);
   }
+});
+
+test('squad bonuses require a living player and an unobstructed approach and expire on the host',()=>{
+  let clear=false;
+  const run=createSurvival(2,{...terrain,visible:()=>clear}),s=run.state;
+  step(run,11,[a,b]);
+  for(const e of s.enemies.slice(0,3)) {run.hit(0,e.id);run.hit(0,e.id);}
+  assert.equal(s.drops.length,1);
+  const item=s.drops[0],p=s.players[1];
+  assert.equal(item.kind,0);
+  step(run,.15,[a,item]);
+  assert.equal(s.powers[0],0);
+  clear=true;p.hp=0;
+  step(run,.1,[a,item]);
+  assert.equal(s.powers[0],0);
+  p.hp=74;
+  run.tick(.01,[a,item]);
+  assert.equal(s.drops.length,0);
+  assert.equal(s.powers[0],POWERS[0].seconds);
+  run.hit(1,4);run.hit(1,4);
+  assert.equal(p.points,220);
+  s.delay=35;
+  step(run,26,[a,b]);
+  assert.equal(s.powers[0],0);
+});
+
+test('overdrive multiplies damage and second wind restores both players exactly once',()=>{
+  const run=createSurvival(2,terrain),s=run.state;
+  step(run,9,[a,b]);
+  for(const p of s.players) p.hp=20;
+  for (const kind of [1,2]) s.drops.push({...a,id:kind,kind,ttl:5});
+  s.drops.push({...a,id:3,kind:0,ttl:.01});
+  run.tick(.05,[a,a]);run.tick(.05,[a,a]);
+  assert.equal(s.powers[0],0);
+  assert.equal(s.drops.length,0);
+  for(const p of s.players) {
+    assert.equal(p.hp,p.max);
+    assert.equal(p.refills,1);
+  }
+  run.hit(0,1);run.hit(1,2);
+  assert.deepEqual(s.players.map(p=>p.kills),[1,1]);
+});
+
+test('round three brutes resist stagger and leave a recovery case',()=>{
+  const run=createSurvival(1,terrain),s=run.state;
+  s.round=3;
+  step(run,15);
+  const brute=s.enemies.find(e=>e.brute);
+  assert.equal(brute.hp,12);
+  run.hit(0,brute.id);
+  assert.equal(brute.flinch,0);
+  for(let i=0;i<11;i++) run.hit(0,brute.id);
+  assert.equal(s.players[0].points,410);
+  assert.equal(s.drops[0].kind,2);
 });
 
 test('round quota, points and restock are applied once, even for duplicate hits',()=>{
@@ -91,7 +145,7 @@ test('Arc chains, Nova has an area effect, and upgrades stay with the equipped g
     assert.equal(p.levels[0],1);
     run.hit(0,1);
     assert.equal(p.kills,kills);
-    assert.deepEqual(run.state.enemies[0].burst,{id:1,gun:item,links:item===1?[2,3]:[]});
+    assert.deepEqual(run.state.enemies[0].burst,{id:1,gun:item,links:item===1?[2,3]:[],ttl:.3});
   }
   const p=survivor();p.points=2000;
   assert.ok(buy(p,4));assert.equal(p.hp,150);
@@ -109,8 +163,16 @@ test('a room mirrors the partner pose, selected discharge targets and attack sta
   assert.deepEqual(host.remote,pose);
   host.state.players[1].points=700;
   guest.buy(1);guest.hit(1);host.update(.05,a);
-  assert.deepEqual(guest.state.enemies[0].burst,{id:1,gun:1,links:[2,3]});
+  assert.deepEqual(guest.state.enemies[0].burst,{id:1,gun:1,links:[2,3],ttl:.25});
   assert.deepEqual(guest.state,host.state);
+  assert.equal(guest.state.drops.length,1);
+  guest.update(.05,{...pose,x:20});host.update(.05,a);
+  assert.equal(guest.state.drops.length,0);
+  assert.equal(guest.state.powers[0],POWERS[0].seconds);
+  assert.deepEqual(guest.state,host.state);
+  guest.pause(true);
+  host.update(.1,a);
+  assert.equal(host.state.powers[0],POWERS[0].seconds);
 });
 
 test('nearest survivor goes down, interrupted revives reset, a wipe ends the run',()=>{

@@ -1,0 +1,109 @@
+import * as THREE from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {KITS} from './field-kit.js';
+
+// Coordinates here are in the support arm asset's local decimetres. The
+// cuff is a child of the arm and follows the rig through a reload.
+function cuffGeometry() {
+  const parts=[];
+  const add=(geometry,color,index=0)=>{
+    const g=geometry.index?geometry.toNonIndexed():geometry;
+    const count=g.attributes.position.count,rgb=new Float32Array(count*3),c=new THREE.Color(color);
+    for(let i=0;i<count;i++) c.toArray(rgb,3*i);
+    g.setAttribute('color',new THREE.BufferAttribute(rgb,3));
+    g.setAttribute('led',new THREE.BufferAttribute(new Float32Array(count).fill(index),1));
+    parts.push(g);
+  };
+  const band=(z,r,w,c)=>add(new THREE.CylinderGeometry(r,r,w,36).rotateX(Math.PI/2).translate(0,0,z),c);
+  band(0,.512,.49,0x262726);
+  for(const z of [-.24,.24]) band(z,.527,.037,0x55544a);
+  for(let i=-3;i<=3;i++) band(i*.053,.518,.018,0x383d3b);
+  const pad=(w,h,d,x,y,z,col,index=0)=>add(new RoundedBoxGeometry(w,h,d,1,.027).translate(x,y,z),col,index);
+  pad(.59,.178,.516,0,.49,0,0x181c1c);
+  pad(.534,.123,.465,0,.546,0,0x63645d);
+  pad(.468,.072,.408,0,.588,0,0x252b29);
+  pad(.4,.042,.317,0,.611,0,0x0b1113);
+  for (const x of [-.23,.23]) for (const z of [-.18,.18])
+    add(new THREE.CylinderGeometry(.018,.018,.026,8).translate(x,.608,z),0xa3a998);
+  for(let i=0;i<5;i++) pad(.049,.01,.132,(i-2)*.068,.635,-.04,0x21302c,i+1);
+  pad(.15,.01,.024,-.078,.635,.094,0x253a32,6);
+  pad(.055,.01,.024,.119,.635,.094,0x253a32,6);
+  return mergeGeometries(parts);
+}
+
+export function createSleeves(prepare) {
+  const enabled={value:false},color={value:new THREE.Color()},trim={value:new THREE.Color()},vitality={value:1};
+  let cuff=null,support=null;
+  function attach(arm) {
+    const left=/left/i.test(arm.name);
+    if (left) support=arm;
+    const m=arm.material,previous=m.onBeforeCompile;
+    m.onBeforeCompile=(shader,renderer)=>{
+      previous(shader,renderer);
+      Object.assign(shader.uniforms,{uSleeves:enabled,uFabric:color,uTrim:trim});
+      shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
+        varying vec3 vArm;uniform bool uSleeves;`)
+        .replace('#include <begin_vertex>',`#include <begin_vertex>
+          vArm=position;
+          if (uSleeves) {
+            float sleeve=1.-smoothstep(3.66,4.22,position.z);
+            float fold=sin(position.z*21.+position.x*4.+position.y*2.);
+            transformed+=normal*(.012+${left?'.06*sleeve*(1.+.48*fold)':'.008'});
+          }`);
+      shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
+        varying vec3 vArm;uniform bool uSleeves;uniform vec3 uFabric,uTrim;`)
+        .replace('#include <map_fragment>',`#include <map_fragment>
+          if(uSleeves){
+            vec3 p=vArm;
+            float grain=sin(p.z*284.)*sin((p.y+p.x)*243.);
+            float fibre=grain*(1.-smoothstep(.005,.023,length(fwidth(p))));
+            float f=sin(p.z*18.+p.y*3.2)+sin(9.*p.x-5.*p.z)+sin(11.*p.y+.6*sin(p.x*19.));
+            float seam=p.z+.16*p.x-.14*p.y;
+            float glove=${left?'smoothstep(4.18,4.19,seam)':'1.'};
+            float seamLine=1.-smoothstep(.014,.029,abs(seam-4.33));
+            float camo=.71+.29*smoothstep(-.2,.1,f)+.3*smoothstep(.68,.85,f);
+            float leather=.49+diffuseColor.r*.68+.1*sin(p.x*63.+p.y*31.);
+            vec3 tex=mix(uFabric*camo,vec3(.048,.052,.049)*leather,glove);
+            tex*=1.+fibre*.18;
+            ${left?'tex=mix(tex,uTrim*.75,seamLine);':''}
+            diffuseColor.rgb=tex;
+          }`);
+    };
+    m.customProgramCacheKey=()=>left?'sleeve-left-v1':'sleeve-right-v1';
+  }
+  function makeCuff() {
+    const m=prepare(new THREE.MeshStandardMaterial({vertexColors:true,metalness:.24,roughness:.62}));
+    const before=m.onBeforeCompile;
+    m.onBeforeCompile=(s,r)=>{
+      before(s,r);
+      Object.assign(s.uniforms,{uVitals:vitality,uTrim:trim});
+      s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>
+        attribute float led; varying float vLed;`).replace('#include <begin_vertex>','#include <begin_vertex>\nvLed=led;');
+      s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
+        varying float vLed;uniform float uVitals;uniform vec3 uTrim;`)
+        .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+          if(vLed>5.5)totalEmissiveRadiance+=uTrim;
+          else if(vLed>.5 && vLed<=ceil(5.*uVitals))totalEmissiveRadiance+=uVitals<.36?vec3(2.,.09,.012):vec3(.15,1.2,.74);`);
+    };
+    m.customProgramCacheKey=()=>'field-monitor-v1';
+    cuff=new THREE.Mesh(cuffGeometry(),m);
+    cuff.name='Vital signs';cuff.frustumCulled=false;cuff.renderOrder=21;
+    cuff.position.set(1.425,.58,4.065);
+    cuff.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),new THREE.Vector3(-.36,.49,1).normalize());
+    cuff.rotateZ(-.64);
+    support.add(cuff);
+  }
+  return {
+    attach,
+    update(w) {
+      enabled.value=w?.slot===0 || w?.slot===1;
+      if(enabled.value) {
+        color.value.setHex(KITS[w.slot].cloth);trim.value.setHex(KITS[w.slot].trim);
+        vitality.value=w.healthRatio ?? 1;
+        if (!cuff && support) makeCuff();
+      }
+      if(cuff) cuff.visible=enabled.value;
+    },
+  };
+}

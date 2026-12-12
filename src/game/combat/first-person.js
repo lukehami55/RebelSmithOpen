@@ -5,6 +5,7 @@ import {clamp,damp,lerp,smoothstep} from '../core/math.js';
 import {MUZZLE} from '../character/character.js';
 import {RELOAD} from './weapon.js';
 import {energyCells} from '../zombies/energy.js';
+import {createSleeves} from '../character/sleeves.js';
 
 const patched=new WeakSet();
 export function squeezeDepth(material) {
@@ -50,6 +51,7 @@ const HAND_E=[
 export function createFirstPerson(scene,assets) {
   const group=new THREE.Group(),pivot=new THREE.Group();
   const cells=energyCells(pivot,squeezeDepth);
+  const sleeves=createSleeves(squeezeDepth);
   group.add(pivot);group.name='First-person carbine';group.visible=false;
   scene.add(group);
   let magazine=null,leftArm=null,stock=null,bolt=null,handle=null,trigger=null,ready=false,lastRound=0;
@@ -64,6 +66,7 @@ export function createFirstPerson(scene,assets) {
       if (/skin/i.test(o.material.name)) {o.material.metalness=0;o.material.roughness=.7;}
       o.material.envMapIntensity=.8;
       squeezeDepth(o.material);
+      if (/skin/i.test(o.material.name)) sleeves.attach(o);
       o.castShadow=false;o.receiveShadow=false;o.frustumCulled=false;o.renderOrder=20;
       if (o.name==='Magazine') magazine=o;
       if (o.name==='Stock') stock=o;
@@ -80,6 +83,7 @@ export function createFirstPerson(scene,assets) {
   /** w: weapon state; move: {speed, phase, grounded, landing, sprinting}; look: mouse motion this frame (radians). */
   function update(dt,camera,w,move,lookX=0,lookY=0,blocked=0) {
     cells.update(w);
+    sleeves.update(w);
     st.draw=damp(st.draw,w.drawn?1:0,w.drawn?9:13,dt);
     st.ads=damp(st.ads,w.aiming?1:0,13,dt);
     st.block=damp(st.block,blocked,blocked>st.block?18:8,dt);
@@ -104,8 +108,9 @@ export function createFirstPerson(scene,assets) {
     const rt=w.reloading?w.rt:0,e=w.reloading && w.empty,roll=w.reloading?(e?ROLL_E:ROLL)(rt):0,pitch=w.reloading?(e?PITCH_E:PITCH)(rt):0,up=w.reloading?LIFT(rt):0;
     const jolt=w.reloading?Math.exp(-Math.abs(rt-R.in)*40)*.02+(e?Math.exp(-Math.abs(rt-R.bolt)*45)*.016:0):0;
     const breath=Math.sin(w.time*1.6)*.0016*(1-a*.55),drift=Math.sin(w.time*.83)*.0012*(1-a*.4),s=st.sprint;
-    pivot.position.set(lerp(.205,.00076,a)+Math.sin(ph)*.011*amp+st.swayX*.35+s*.03+st.side*.06+drift-roll*.03+Math.sin(ph)*.022*run*s,
-      lerp(-.205,-.0862,a)-(1-st.draw)*.34-Math.abs(Math.cos(ph))*.012*amp-(move.landing || 0)*.05-st.block*.22+breath-s*.05+st.swayY*.3+up+jolt-Math.abs(Math.sin(ph))*.02*run*s,
+    const survivor=w.slot!==undefined;
+    pivot.position.set(lerp(survivor?.172:.205,.00076,a)+Math.sin(ph)*.011*amp+st.swayX*.35+s*.03+st.side*.06+drift-roll*.03+Math.sin(ph)*.022*run*s,
+      lerp(survivor?-.174:-.205,-.0862,a)-(1-st.draw)*.34-Math.abs(Math.cos(ph))*.012*amp-(move.landing || 0)*.05-st.block*.22+breath-s*.05+st.swayY*.3+up+jolt-Math.abs(Math.sin(ph))*.02*run*s,
       lerp(-.42,-.28,a)+st.kick*lerp(1,.6,a)+st.block*.16+s*.05+(w.reloading?.035*Math.sin(Math.PI*clamp(rt/1.6,0,1)):0));
     pivot.rotation.set(st.kick*lerp(1.5,.5,a)+st.climb*lerp(1,.25,a)-(1-st.draw)*.6-st.block*.65-s*.24+st.swayY*.6+pitch,
       st.swayX*1.2+s*.62+(1-a)*-.02+st.side*lerp(1,.35,a)-roll*.28,

@@ -10,18 +10,20 @@ import {WINDUP,RECOVERY,FLINCH} from './survival.js';
 import {createSoundscape} from './soundscape.js';
 import {createAtmosphere} from './atmosphere.js';
 import {createDischarges} from './discharges.js';
+import {createCases} from './cases.js';
 
 const shirts=[[.47,.12,.08],[.28,.27,.17],[.15,.24,.24],[.42,.34,.22],[.22,.14,.23]];
 const hair=[.32,.35,.31];
 
 const downPose=(w,hp,dt)=>w.downed=Math.min(1,Math.max(0,(w.downed || 0)+(hp?-3:1.85)*dt));
 
-export function createZombies({room,world,scene,assets,container,camera,walker,combat,people,rig,audio,hud,respawn,effects,events}) {
+export function createZombies({room,world,scene,assets,container,camera,walker,character,combat,people,rig,audio,hud,respawn,effects,events}) {
   const original=combat.carbine,view=rig.walkView;
   const ui=createZombieHud(container,camera),models=new Map();
   const companion=room?createCharacter(scene,assets,{ground:(x,z,y)=>walker.standAt(x,z,y)}):null;
   const atmosphere=createAtmosphere(scene,world),sound=createSoundscape(audio);
   const discharges=createDischarges(scene,audio);
+  const cases=createCases(scene);
   const origin=new Vector3(),direction=new Vector3();
   let kick=0;
   let shop=false,selection=0,latched=false,guns=[],refills=0,health=100,targets=[];
@@ -32,6 +34,7 @@ export function createZombies({room,world,scene,assets,container,camera,walker,c
     guns=GUNS.map((g,i)=>{
       const gun=createCarbine({...CARBINE,...g});
       gun.state.energy=i;
+      gun.state.slot=session.slot;
       gun.state.glow=g.color;
       return gun;
     });
@@ -49,6 +52,8 @@ export function createZombies({room,world,scene,assets,container,camera,walker,c
     effects.tracer(x,y,z,end.x,end.y,end.z);
   });
   const unsubscribe=events.on('shot',session.flash);
+  character.setKit(session.slot);
+  companion?.setKit(1-session.slot);
   rig.setView('first');
   reset();
 
@@ -56,7 +61,8 @@ export function createZombies({room,world,scene,assets,container,camera,walker,c
   function model(id,pose,dt) {
     let m=models.get(id);
     if (!m) {
-      m={x:pose.x,y:pose.y,z:pose.z,yaw:pose.yaw,type:PEOPLE[id%PEOPLE.length],scale:1,anim:[0,0,0,id],
+      m={x:pose.x,y:pose.y,z:pose.z,yaw:pose.yaw,type:PEOPLE[id%PEOPLE.length],
+        scale:pose.brute?1.22:1,brute:pose.brute,anim:[0,0,0,pose.brute?-id:id],
         shirt:shirts[(id*7+Math.floor(id/5))%shirts.length],hair,phase:pose.phase,time:0};
       models.set(id,m);
       if (!id) companion.facing=m.yaw;
@@ -86,7 +92,7 @@ export function createZombies({room,world,scene,assets,container,camera,walker,c
         targets.push(m);
         if (e.flinch) clipRow('stagger',1-e.flinch/FLINCH,m.anim);
         else if (e.cool>FLINCH) clipRow('lunge',WINDUP+RECOVERY-e.cool,m.anim);
-        else clipRow(e.speed>3?'rush':'shamble',m.phase,m.anim);
+        else clipRow(e.brute?'heave':e.speed>3?'rush':e.id%3===1?'limp':'shamble',m.phase,m.anim);
       } else clipRow('fall',Math.min(1,e.fall*1.7),m.anim);
       bodies.push(m);live.add(e.id);
     }
@@ -134,12 +140,14 @@ export function createZombies({room,world,scene,assets,container,camera,walker,c
     }
     if (p.refills!==refills) {for (const gun of guns) gun.resupply();refills=p.refills;}
     const gun=guns[p.gun];
+    gun.state.healthRatio=p.hp/p.max;
     if (gun!==combat.carbine) combat.equip(gun);
     if (!gun.state.drawn && !w.swimming) gun.toggle();
     ui.update(session,pose,shop,selection,i.gamepad,!gun.state.ammo && !gun.state.reserve);
     draw(elapsed);
     atmosphere.update(elapsed,models,w);
     discharges.update(elapsed);
+    cases.draw(session.state.drops);
     return shop || !p.hp || session.state.over || session.frozen();
   }
   return {
@@ -148,8 +156,8 @@ export function createZombies({room,world,scene,assets,container,camera,walker,c
     get targets() {return targets;},
     hit:e=>session.hit(e.id),
     dispose() {
-      companion?.dispose();delete walker.state.downed;
-      sound.dispose();atmosphere.dispose();discharges.dispose();
+      character.setKit(-1);companion?.dispose();delete walker.state.downed;
+      sound.dispose();atmosphere.dispose();discharges.dispose();cases.dispose();
       unsubscribe();combat.equip(original);rig.setView(view);
       people.drawSurvivors([]);ui.dispose();
       if (room) room.receive=null;

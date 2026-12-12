@@ -1,4 +1,4 @@
-import {createSurvival,MAX_ACTIVE} from './survival.js';
+import {createSurvival,MAX_ACTIVE,MAX_DROPS,POWERS} from './survival.js';
 import {validPosition} from '../room.js';
 
 function validSnapshot(s) {
@@ -6,6 +6,9 @@ function validSnapshot(s) {
     s.players.every(p=>p && [p.hp,p.max,p.points,p.kills,p.revive,p.refills].every(Number.isFinite) &&
       [0,1,2].includes(p.gun) && Array.isArray(p.levels) && p.levels.length===3 && p.levels.every(Number.isInteger)) &&
     [s.round,s.delay,s.left].every(Number.isFinite) && Array.isArray(s.enemies) && s.enemies.length<=MAX_ACTIVE &&
+    Array.isArray(s.powers) && s.powers.length===POWERS.length && s.powers.every(Number.isFinite) &&
+    Array.isArray(s.drops) && s.drops.length<=MAX_DROPS && s.drops.every(d=>d && Number.isSafeInteger(d.id) && [d.x,d.y,d.z,d.ttl].every(Number.isFinite) &&
+      Number.isInteger(d.kind) && d.kind>=0 && d.kind<POWERS.length) &&
     s.enemies.every(e=>validPosition(e) && Number.isSafeInteger(e.id) && e.id>0 && Number.isFinite(e.phase) && Number.isFinite(e.cool) &&
       (!e.burst || (e.burst.gun===1 || e.burst.gun===2) && Number.isSafeInteger(e.burst.id) &&
         Array.isArray(e.burst.links) && e.burst.links.length<=2 && e.burst.links.every(Number.isSafeInteger)) &&

@@ -3,7 +3,9 @@ import {withinUsCoverage} from '../data/geography.js';
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const makeCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>alphabet[n%32]).join('');
 export const validCode=code=>/^[A-HJ-NP-Z2-9]{6}$/.test(code);
-const prefix='rebelsmith-open-v1-';
+// The second snapshot format includes supply cases and squad timers.
+// Match only clients that understand the same state and enemy types.
+const prefix='rebelsmith-open-v2-';
 export const validPosition=p=>p && [p.x,p.y,p.z,p.yaw].every(n=>Number.isFinite(n) && Math.abs(n)<1e6);
 
 // Signaling only finds the other player. The address and gameplay go over their data channel.

@@ -1,13 +1,25 @@
 // Short, locally synthesized cues routed through the game's master controls.
 const TAU=Math.PI*2;
 export function cue(kind,rate) {
-  const samples=new Float32Array(Math.round(rate*({pulse:.45,alarm:3.1,snarl:.48,groan:1.4}[kind])));
+  const samples=new Float32Array(Math.round(rate*({pulse:.45,alarm:3.1,snarl:.48,groan:1.4,bonus:1.05,drum:.83,strings:3.8}[kind])));
   let phase=0,breath=0;
   for (let i=0;i<samples.length;i++) {
     const t=i/rate,u=i/samples.length;
     if (kind==='pulse') {
       const beat=t<.17?t:t-.17;
       samples[i]=Math.sin(TAU*beat*(76-68*beat))*Math.exp(-beat*25)*(t<.17?1:.61);
+    } else if (kind==='bonus') {
+      for (const [delay,hz] of [[0,440],[.095,659.26],[.2,880]]) {
+        const s=t-delay;
+        if (s>=0) samples[i]+=.55*(Math.sin(TAU*hz*s)+.18*Math.sin(TAU*hz*s*2.02))*Math.exp(-6.8*s)*(1-u);
+      }
+    } else if (kind==='drum') {
+      phase+=TAU*(54+90*Math.exp(-33*t))/rate;
+      samples[i]=Math.sin(phase)*Math.exp(-6.3*t)*(1-u);
+    } else if (kind==='strings') {
+      phase+=TAU*(110+.54*Math.sin(4.5*t))/rate;
+      samples[i]=(.37*Math.sin(phase)+.22*Math.sin(phase*1.006)+.19*Math.sin(phase*1.498)
+        +.12*Math.sin(phase*3.005)+.055*Math.sin(phase*6.03)) * Math.sin(Math.PI*u)**1.4;
     } else if (kind==='alarm') {
       // Two distant, slightly detuned horns, with a falling tail.
       phase+=TAU*(84+8*Math.sin(Math.PI*u)-15*u*u)/rate;
@@ -29,6 +41,8 @@ export function cue(kind,rate) {
 export function createSoundscape(audio) {
   const buffers=new Map(),voices=new Set(),swings=new Set();
   let heartbeat=0,groan=0,round=0,step=-1;
+  let measure=0,beat=0,drum=0,bar=0;
+  const powers=[];
   function play(kind,gain,pan=0,rate=1) {
     if (voices.size>=8) return;
     const bus=audio.bus,ctx=bus.context;
@@ -51,6 +65,10 @@ export function createSoundscape(audio) {
     const {state,player,remote}=session;
     if (round!==state.round) {round=state.round;play('alarm',.22,0,.93+Math.random()*.13);}
     if (state.over) return;
+    state.powers.forEach((t,i)=>{
+      if(t>(powers[i] || 0)) play('bonus',.22,0,1+i*.11);
+      powers[i]=t;
+    });
     if (player.hp<=35 && (heartbeat-=dt)<=0) {
       play('pulse',.27);heartbeat=player.hp?.74:1.05;
     }
@@ -64,7 +82,7 @@ export function createSoundscape(audio) {
     function voice(e,kind,volume) {
       const x=e.x-pose.x,z=e.z-pose.z,d=Math.max(1,Math.hypot(x,z));
       const pan=(z*Math.sin(pose.yaw)-x*Math.cos(pose.yaw))/d;
-      play(kind,volume/(1+d*.18),pan*.9,.75+(e.id%7)*.06);
+      play(kind,volume/(1+d*.18),pan*.9,e.brute?.57:.75+(e.id%7)*.06);
     }
     for (const e of state.enemies) {
       if (e.fall!==null) continue;
@@ -79,6 +97,17 @@ export function createSoundscape(audio) {
     if (closest && (groan-=dt)<=0) {
       voice(closest,'groan',.39);
       groan=1+Math.random()*1.2+range*.045;
+    }
+    // Keep the score sparse until the pack gets close. Breathing and the
+    // critical-health heartbeat have priority over percussion.
+    if ((measure-=dt)<=0) {
+      play('strings',closest?.102:.053,0,[1,.944,.75,.89][bar++%4]);
+      measure=2.84;
+    }
+    if (range<13 && player.hp>35 && (drum-=dt)<=0) {
+      const pressure=1-range/13;
+      play('drum',(.06+.12*pressure)*(beat%4===0?1:.64),0,beat%4===3?1.5:1);
+      drum=(.6-.21*pressure)*[1,1,1.5,.5][beat++%4];
     }
   }
   return {update,dispose:stop};
