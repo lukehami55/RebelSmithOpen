@@ -91,7 +91,19 @@ try {
   console.log('highlight',await page.evaluate(()=>({value:window.chase.clip?.value,frames:window.chase.clip?.frames.length,stats:window.chase.game.stats})));
   await page.getByRole('button',{name:'Watch replay'}).click();
   await page.waitForFunction(()=>window.chase.state==='replay');
-  await page.waitForTimeout(2900);
+  if (flag('roll')) {
+    const motion=await page.evaluate(()=>{
+      const {frames,subject}=window.chase.clip;
+      const poses=frames.map(frame=>frame.cars.find(car=>car.id===subject)).filter(Boolean);
+      return {height:Math.max(...poses.map(c=>c.lift ?? 0)),rotation:Math.max(...poses.map(c=>Math.abs(c.roll))),
+        blast:poses.some(c=>c.exploded && c.lift>.5),landed:poses.some(c=>c.landed)};
+    });
+    console.log('roll',motion);
+    assert.ok(motion.height>1 && motion.rotation>6 && motion.blast && motion.landed);
+    await page.waitForTimeout(1600);
+    await shoot('roll');
+    await page.waitForTimeout(1200);
+  } else await page.waitForTimeout(2900);
   await shoot('replay');
   await page.waitForFunction(()=>window.chase.state==='finished');
   assert.equal(await page.evaluate(()=>JSON.stringify(window.chase.game.stats)),snapshot);

@@ -63,6 +63,9 @@ function become(next) {state=next;syncTracker();}
 function onExplosion(e) {
   if (state!=='playing' || e.car?.kind!=='police') return;
   highlight.mark('explosion',e);
+  slowWreck();
+}
+function slowWreck() {
   // Give a big wreck a beat, but never delay the player's next defence.
   if (!reduced() && !game.finale && slowCooldown<=0 && (!game.focus || game.truck.s-game.focus.s>25)) {
     slow=.65;slowCooldown=7;
@@ -75,6 +78,7 @@ function beginRun() {
   highlight=createHighlight(spot=>stage.world.setAnchors([home,spot]));
   game=createPursuit({route,ground,obstacle:impacts.obstacle,emit(type,e) {
     highlight.mark(type,e);
+    if (type==='roll') slowWreck();
     impacts.emit(type,e);
   }});
 }
@@ -123,7 +127,7 @@ function transition(now,dt) {
   hud.reveal();
 }
 function playHighlight(dt) {
-  const shot=playback.step(dt,e=>{impacts.replayExplosion(e);sound.replayBlast();});
+  const shot=playback.step(dt,e=>{impacts.replayExplosion(e);sound.replayBlast();},impacts.landing);
   trackHighlight(stage.camera,arena.view,shot);
   visuals.update(shot.dt,shot,null,1,false);
   impacts.updateReplay(shot.dt,shot);

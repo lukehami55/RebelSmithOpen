@@ -4,21 +4,21 @@ import {clamp,damp,lerp,smoothstep,wrap} from '../../game/core/math.js';
 import {randomPaint} from '../../game/vehicles/fleet.js';
 import {packWear} from '../../game/vehicles/wear.js';
 import {bedLiner,cruisers,stripModel} from './fittings.js';
+import {policeBodies} from './tumble.js';
 
 const CIVILIANS=['sedan','suv','hatch','sedan','minivan','coupe','suv'];
 const RED=[.36,.032,.012],INK=[.009,.012,.019];
-const POLICE={patrol:'police',interceptor:'coupe',unmarked:'sedan',pickup:'pickup',suv:'suv'};
 
 export function createVisuals({stage,arena}) {
   const {scene,camera,fleet}=stage,fov=camera.fov;
   const bed=bedLiner(),lights=cruisers(),model=stripModel(),cars=new Map(),strips=new Map();
-  const eye=new THREE.Vector3(),rotation=new THREE.Euler(0,0,0,'YXZ'),q=new THREE.Quaternion();
+  const eye=new THREE.Vector3(),origin=new THREE.Vector3(),rotation=new THREE.Euler(0,0,0,'YXZ'),q=new THREE.Quaternion();
   let clock=0,bump=0,lean=0,heading=0,turnRate=0,tilt=0,bank=0,serial=0,frame=0,tracked=null;
   let approachDistance=0,approachHeight=0;
 
   function add(car) {
     const pickup=car.kind==='truck',police=car.kind==='police';
-    const type=pickup?'pickup':police?(POLICE[car.variant] ?? 'police'):car.bodyType ?? CIVILIANS[serial++%CIVILIANS.length];
+    const type=pickup?'pickup':police?(policeBodies[car.variant] ?? 'police'):car.bodyType ?? CIVILIANS[serial++%CIVILIANS.length];
     car.bodyType=type;
     const paint=car.paint ??= pickup?RED:police?INK:randomPaint(Math.random);
     const entry=fleet.add({type,paint,basePaint:paint});
@@ -37,11 +37,20 @@ export function createVisuals({stage,arena}) {
     // The body and the eye ride the same suspension. Keep it close to
     // the measured surface on hills, even when a frame runs long.
     record.height=clamp(damp(record.height,car.y,16,dt),car.y-.12,car.y+.12);
-    // A skidding body rolls about the loaded tyres rather than its centre.
-    const y=record.height+(car.wreck?Math.abs(Math.sin(roll))*entry.spec.track*.5:0);
     q.setFromEuler(rotation.set(pitch,yaw,roll));
     q.toArray(entry.q);
-    entry.x=x;entry.y=y;entry.z=z;entry.yaw=yaw;
+    if (car.tumbling) {
+      // The fleet origin is on the road. Rotate the car about its middle,
+      // so the lightbar and wheels follow the same arc as the body.
+      const h=entry.spec.height*.5;
+      origin.set(0,-h,0).applyQuaternion(q);
+      origin.x+=x;origin.y+=car.y+car.lift+h;origin.z+=z;
+    } else {
+      const lean=car.wreck?Math.abs(Math.sin(roll))*entry.spec.track*.5:0;
+      origin.set(x,record.height+lean,z);
+    }
+    entry.x=origin.x;entry.y=origin.y;entry.z=origin.z;entry.yaw=yaw;
+    entry.airborne=Boolean(car.tumbling && (!car.settled || Math.cos(roll)<0));
     entry.spin=speed/entry.spec.radius;
     entry.wheelAngle=(entry.wheelAngle+dt*entry.spin)%(Math.PI*2);
     entry.steer=car.steer ?? 0;
@@ -61,7 +70,7 @@ export function createVisuals({stage,arena}) {
       }
     } else if (car.damaged && entry.wear) entry.wear[0]=.36;
     if (detail) {
-      detail.position.set(x,y,z);detail.quaternion.copy(q);
+      detail.position.copy(origin);detail.quaternion.copy(q);
       detail.visible=!car.crashed && !car.exploded;
     }
   }
@@ -94,7 +103,7 @@ export function createVisuals({stage,arena}) {
     // promptly if a second driver is already making a run at the truck.
     const gap=focus?Math.hypot(focus.x-truck.x,focus.z-truck.z):Infinity;
     const closing=Math.max(4,(focus?.speed ?? 0)-truck.speed);
-    const dwell=throwing?0:1.55*smoothstep(0,2.6,(gap-8)/closing);
+    const dwell=throwing?0:(tracked?.tumbling?2.15:1.55)*smoothstep(0,2.6,(gap-8)/closing);
     if (tracked?.wreck && cars.has(tracked) && hold<dwell) {
       hold+=dt;
     } else {tracked=focus;hold=0;}
@@ -127,8 +136,8 @@ export function createVisuals({stage,arena}) {
     const pace=clamp(speed/26,0,1),rise=.005*pace*Math.sin(clock*10)+bump*.035*Math.sin(clock*34);
     eye.set(lean,2.18+rise,-1.4).applyQuaternion(bed.quaternion).add(bed.position);
     const range=Math.max(2.7,Math.hypot(side-lean,back-1.4));
-    const down=tracked?Math.atan2(tracked.y+1.06-eye.y,range):truck.pitch ?? 0;
-    const pitch=clamp(down*.75-.134,-.37,.08);
+    const down=tracked?Math.atan2(tracked.y+(tracked.lift ?? 0)+1.06-eye.y,range):truck.pitch ?? 0;
+    const pitch=clamp(down*.75-.134,-.37,tracked?.tumbling?.23:.08);
     tilt=frame===1?pitch:damp(tilt,pitch,6,dt);
     bank=damp(bank,clamp((truck.roll ?? 0)*.22+lean*.016,-.04,.04),5,dt);
     let facing=heading+bump*.014*Math.sin(clock*26),angle=tilt+rise*.2,roll=bank+bump*.022*Math.sin(clock*29);

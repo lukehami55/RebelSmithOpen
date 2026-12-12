@@ -3,10 +3,11 @@
 import {clamp,lerp,wrap} from '../../game/core/math.js';
 
 const BEFORE=1.55,AFTER=1.75;
-const fields=['x','y','z','s','speed','vx','vz','yaw','pitch','roll','steer','age','width','wreckTime','spin'];
+const fields=['x','y','z','s','speed','vx','vz','yaw','pitch','roll','lift','steer','age','width','wreckTime','spin'];
 function snapshot(car) {
   const {kind,variant,bodyType,wreck,crashed,exploded,parts,damaged,yielding,deployed,side}=car;
-  const copy={id:car,kind,variant,bodyType,paint:car.paint,wreck,crashed,exploded,parts,damaged,yielding,deployed,side};
+  const copy={id:car,kind,variant,bodyType,paint:car.paint,wreck,crashed,exploded,parts,damaged,yielding,deployed,side,
+    tumbling:car.tumbling,landed:car.landed};
   for (const field of fields) copy[field]=car[field];
   return copy;
 }
@@ -16,7 +17,7 @@ export function createHighlight(onSelect=()=>{}) {
   const recent=[];
   function mark(type,{car,speed=0}) {
     if (car?.kind!=='police') return;
-    const rank={ram:1,spike:2,crash:3,explosion:4}[type];
+    const rank={ram:1,spike:2,crash:3,explosion:car.tumbling?6:4,roll:5}[type];
     if (!rank || recent.length<2) return;
     const value=rank*100+Math.min(60,speed);
     if (chosen && chosen.value>=value) return;
@@ -56,7 +57,7 @@ export function createPlayback({frames,subject,heading,orbit,at}) {
     return actor;
   }
   return {
-    step(dt,explode) {
+    step(dt,explode,land) {
       const previous=position,now=frames[0].time+position;
       position=Math.min(duration,position+dt*(Math.abs(now-at)<.55?.4:.84));
       const t=frames[0].time+position;
@@ -64,9 +65,12 @@ export function createPlayback({frames,subject,heading,orbit,at}) {
       const a=frames[index],b=frames[index+1],k=b?(t-a.time)/(b.time-a.time):0;
       const truck=pose(a.truck,b?.truck,k);
       const cars=a.cars.map(c=>{
-        const ignited=actors.has(c.id)?actors.get(c.id).exploded:c.exploded;
+        const previous=actors.get(c.id);
+        const ignite=previous && !previous.exploded && c.exploded;
+        const landing=previous && !previous.landed && c.landed;
         const car=pose(c,b?.cars.find(other=>other.id===c.id),k);
-        if (car.exploded && !ignited) explode({car});
+        if (ignite) explode({car});
+        if (landing) land?.({car});
         return car;
       });
       const strips=a.strips.map(s=>pose(s,b?.strips.find(other=>other.id===s.id),k));
@@ -79,9 +83,10 @@ export function createPlayback({frames,subject,heading,orbit,at}) {
 // Swing from the front quarter towards the side, keeping the lens on the
 // original line of travel as the cruiser spins. Pull in ahead of obstructions.
 export function trackHighlight(camera,view,{focus,progress,heading,orbit=1}) {
-  const {x,y,z}=focus,angle=heading+orbit*(.37+progress*.97);
+  const {x,z,lift=0}=focus,angle=heading+orbit*(.37+progress*.97);
+  const y=focus.y+lift*.74;
   const dx=Math.sin(angle),dz=Math.cos(angle),up=.24+.26*progress;
-  const d=Math.hypot(1,up),reach=(10.8-2.1*Math.sin(progress*Math.PI))*d;
+  const d=Math.hypot(1,up),reach=(10.8-2.1*Math.sin(progress*Math.PI)+lift*.7)*d;
   const hit=view.raycast(x,y+1.2,z,dx/d,up/d,dz/d,reach,{ground:false});
   const radius=clamp((hit?.t ?? reach)-.45,3.3,reach)/d;
   camera.position.set(x+dx*radius,y+1.2+up*radius,z+dz*radius);

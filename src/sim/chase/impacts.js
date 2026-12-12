@@ -10,14 +10,16 @@ import {PARTS} from '../../game/vehicles/wear.js';
 // forward the burst or turn an otherwise unremarkable spin into one.
 export function ignition(car,impactSpeed=0,random=Math.random) {
   if (car.exploded || !car.wreck) return false;
+  if (car.tumbling && car.wreckTime<car.fireAt && !car.landed) return false;
   if (car.fireAt===undefined) {
     const chance=car.speed>13?.56:.32;
     car.fireAt=car.kind==='police' && random()<chance ? .42+.28*random() : Infinity;
   }
   const chance=car.kind==='police'?(impactSpeed>11?.83:.52):impactSpeed>12?.32:0;
-  if (car.wreckTime<car.fireAt && !(impactSpeed>0 && random()<chance)) return false;
+  if (car.wreckTime<car.fireAt && !car.landed && !(impactSpeed>0 && random()<chance)) return false;
   car.exploded=true;
   car.parts=PARTS.bonnet | PARTS.screen | (car.spin<0?PARTS.leftFront:PARTS.rightFront);
+  if (car.tumbling) car.parts|=PARTS.boot | (car.spin<0?PARTS.rightRear:PARTS.leftRear);
   return true;
 }
 
@@ -68,19 +70,27 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
   }
   // Replays rebuild the spectacle without applying another blast to the world.
   function replayExplosion({car}) {
-    const {x,y,z,vx,vz,parts,paint,yaw}=car,{length,width,radius}=SPECS[car.bodyType] ?? SPECS.police;
-    effects.explosion(x,y+.7,z,Math.min(5,length),{kind:'fuel',vx,vz});
+    const {x,z,vx,vz,parts,paint,yaw}=car,{length,width,radius}=SPECS[car.bodyType] ?? SPECS.police;
+    const y=car.y+(car.lift ?? 0);
+    effects.explosion(x,y+.7,z,car.tumbling?5.9:Math.min(5,length),{kind:'fuel',vx,vz});
+    if (car.tumbling) effects.glass(x,y+1,z,0,1,0,1.6,28);
     effects.wreckage(x,y+.6,z,{vx,vz,parts,paint,length,width,radius,fx:Math.sin(yaw),fz:Math.cos(yaw)});
     fires.push({car,t:4});
   }
   function explode(car,impactSpeed=0) {
     if (!ignition(car,impactSpeed)) return;
-    const {x,y,z}=car,e={car,x,y,z,speed:impactSpeed || car.speed};
+    const {x,z}=car,y=car.y+(car.lift ?? 0),e={car,x,y,z,speed:impactSpeed || car.speed};
     replayExplosion(e);
     sound.event('explosion',e);
     fuel.push({x,y:y+.7,z,radius:5,power:125,t:.12});
-    visuals.impact(.22);
+    visuals.impact(car.tumbling?.38:.22);
     onExplosion?.(e);
+  }
+  function landing({car}) {
+    const {x,y,z,yaw}=car,dx=-Math.sin(yaw),dz=-Math.cos(yaw);
+    effects.crash(x,y+.2,z,dx,dz,1.25,'vehicle');
+    effects.sparks(x,y+.12,z,dx,dz,1.6,24);
+    effects.dust(x,y+.12,z,1.9,'concrete',16,dx,dz);
   }
   function emit(type,e) {
     sound.event(type,e);
@@ -89,6 +99,11 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
       const force=.38+.62*(e.strength ?? .8);
       visuals.impact(force);hud.impact();
       effects.crash(x,y+.65,z,0,0,force,'vehicle');
+    } else if (type==='landing') {
+      landing(e);
+    } else if (type==='roll') {
+      effects.sparks(x,y+.1,z,0,0,1.25,17);
+      effects.tyreSmoke(x,y,z,e.car.vx,e.car.vz,1.3,'road');
     } else if (type==='spike') {
       effects.sparks(x,y+.1,z,0,0,1);
     } else if (type==='crash') {
@@ -114,15 +129,19 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
       const f=fires[i],{x,y,z,yaw,vx,vz}=f.car;
       f.t-=dt;
       if (f.t<=0) fires.splice(i,1);
-      else effects.blaze(f,{x,y:y+.4,z,fx:Math.sin(yaw),fz:Math.cos(yaw),vx,vz,length:3.5,width:1.55,k:Math.min(1,f.t)},dt);
+      else effects.blaze(f,{x,y:y+.4+(f.car.lift ?? 0),z,fx:Math.sin(yaw),fz:Math.cos(yaw),vx,vz,length:3.5,width:1.55,k:Math.min(1,f.t)},dt);
     }
     if (game.health<29 && Math.random()<dt*12) {
       const {x,y,z,vx,vz,yaw}=game.truck,s=Math.sin(yaw),c=Math.cos(yaw);
       effects.smoke({x:x-2.86*s+.82*c,y:y+1.1,z:z-2.86*c-.82*s,vx:vx*.46,vy:1.2,vz:vz*.46,
         size:.15,sizeEnd:1.2,r:.12,g:.13,b:.14,alpha:.36,life:.9,drag:1.4,lift:.4,spin:.6});
     }
-    for (const car of game.cars) if (car.wreck && car.speed>2) {
+    for (const car of game.cars) if (car.wreck && car.speed>2 && !(car.lift>.09)) {
       const {x,y,z,yaw,vx,vz}=car,dx=Math.sin(yaw),dz=Math.cos(yaw);
+      if (car.landed && Math.cos(car.roll)<0) {
+        effects.sparks(x,y+.12,z,-vx/car.speed,-vz/car.speed,1,5);
+        continue;
+      }
       const {track,axles}=SPECS[car.bodyType] ?? SPECS.police;
       const side=(car.spin<0?1:-1)*track*.5,tx=x+dx*axles[0]+dz*side,tz=z+dz*axles[0]-dx*side;
       if (Math.random()<dt*18) effects.sparks(tx,y+.08,tz,-vx/car.speed,-vz/car.speed,.92,4);
@@ -134,5 +153,5 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
     }
     effects.update(dt,camera);
   }
-  return {obstacle,emit,update,reset,clearTransient,replayExplosion,updateReplay};
+  return {obstacle,emit,update,reset,clearTransient,replayExplosion,landing,updateReplay};
 }

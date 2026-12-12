@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {prepareTumble,trip,tumble,support} from './tumble.js';
+import {ignition} from './impacts.js';
+import {createHighlight,createPlayback} from './highlight.js';
+
+const wreck=(speed=30)=>({kind:'police',variant:'patrol',speed,x:0,y:0,z:0,vx:3,vz:speed,
+  yaw:0,pitch:.03,roll:.12,spin:3,side:1,wreck:true,wreckTime:.3});
+
+test('civilian and low-speed wrecks stay down, while a hard collision can trip an ordinary skid',()=>{
+  for (const car of [{...wreck(),kind:'civilian'},wreck(11)]) {
+    prepareTumble(car,.2,true);
+    trip(car,assert.fail,28);
+    assert.ok(!car.tumbling);
+  }
+  const car=wreck();
+  prepareTumble(car,.85,false);
+  trip(car,assert.fail);
+  let count=0;
+  for (let i=0;i<3;i++) trip(car,()=>count++,27);
+  assert.equal(count,1);
+  assert.ok(car.tumbling);
+});
+
+test('single, inverted and double rolls clear the road and lose energy after one landing',()=>{
+  for (const [variation,turns] of [[.5,2],[.9,3],[.1,4]]) for (const hz of [60,120]) {
+    const car=wreck(34),events=[];
+    const emit=type=>events.push(type);
+    prepareTumble(car,variation,true);
+    trip(car,emit);
+    let peak=0,rebound=0;
+    for (let i=0;i<3*hz;i++) {
+      tumble(car,1/hz,0,emit);
+      assert.ok(car.lift+.0001>=support(car));
+      if (car.landed) rebound=Math.max(rebound,car.lift);
+      else peak=Math.max(peak,car.lift);
+    }
+    assert.deepEqual(events,['roll','landing']);
+    assert.ok(peak>2 && rebound>0 && rebound<peak);
+    assert.ok(car.settled && !car.lift && car.speed<34);
+    assert.equal(car.roll,turns*Math.PI);
+  }
+});
+
+test('the fireball follows the rotation and a replay reproduces the airborne burst and landing once',()=>{
+  const car=wreck(),rec=createHighlight(),game={truck:{...wreck(),kind:'truck'},cars:[car],strips:[],health:100};
+  for (let i=0;i<30;i++) rec.record(1/60,game);
+  prepareTumble(car,.5,true);
+  trip(car,rec.mark);
+  assert.equal(ignition(car,25,()=>0),false);
+  let bursts=0;
+  for (let i=0;i<180;i++) {
+    car.wreckTime+=1/60;
+    tumble(car,1/60,0,rec.mark);
+    if (ignition(car)) {
+      assert.ok(car.lift>1 && car.roll>Math.PI);
+      bursts++;rec.mark('explosion',{car,speed:car.speed});
+    }
+    rec.record(1/60,game);
+  }
+  assert.equal(bursts,1);
+  const playback=createPlayback(rec.clip),events=[];
+  let frame;
+  do {
+    frame=playback.step(1/60,({car})=>{assert.ok(car.lift>1);events.push('boom');},()=>events.push('landing'));
+  } while (!frame.done);
+  assert.deepEqual(events,['boom','landing']);
+  assert.equal(frame.focus.roll,2*Math.PI);
+});

@@ -74,6 +74,8 @@ export function createSound({enabled=true}={}) {
       case 'deploy': at('bolt',1.2,.8);at('hard',.7);break;
       case 'spike': at('body',1.3,1.4);at('hiss',1.65,.75);break;
       case 'ram': at('crash',1.05,.85);at('thump',.85);break;
+      case 'roll': at('body',.85,.84);at('thump',.65);break;
+      case 'landing': at('crash',1.35,.76);at('thump',1.45,.74);break;
       case 'horn': at('honk',.72,.94+speed*.008);break;
       case 'crash':
         if (car) {at('crash',1.4,.82);at('glass',.85);break;}

@@ -1,6 +1,7 @@
 // s is distance along the connected road. Positive side is the driver's right
 // (screen left from the tailgate). Only a wreck leaves the road entirely.
 import {approach,clamp,damp,dampAngle,lerp,smoothstep,wrap} from '../../game/core/math.js';
+import {prepareTumble,trip,tumble} from './tumble.js';
 
 const edge=p=>clamp(p.width/2-1.22,0,3.5);
 const lane=p=>Math.min(edge(p),1.65);
@@ -227,7 +228,9 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
       score++;
       backup=Math.max(backup,time+2.45-1.5*intensity);
     } else stats.civilians++;
-    car.wreck=true;car.spin=dir*(2.8+random()*1.6);
+    const variation=random();
+    car.wreck=true;car.spin=dir*(2.8+variation*1.6);
+    prepareTumble(car,variation,score===1);
     const kick=Math.min(9,car.speed*.46);
     car.vx=car.speed*Math.sin(car.yaw)+dir*kick*Math.cos(car.yaw);
     car.vz=car.speed*Math.cos(car.yaw)-dir*kick*Math.sin(car.yaw);
@@ -259,20 +262,30 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
 
   function coast(car,dt) {
     car.wreckTime+=dt;
-    if (car.crashed || !car.speed) return;
+    if (car.crashed || !car.speed) {
+      if (car.tumbling) tumble(car,dt,0,emit);
+      return;
+    }
+    trip(car,emit);
+    const roadY=car.y;
     car.x+=car.vx*dt;car.z+=car.vz*dt;
     car.y=ground(car.x,car.z,car.y);
-    car.yaw+=car.spin*dt;car.roll=car.spin*.042;
+    car.yaw+=car.spin*dt;
+    if (car.tumbling) tumble(car,dt,car.y-roadY,emit);
+    else car.roll=car.spin*.042;
     car.spin=damp(car.spin,0,.95,dt);
-    const v=Math.hypot(car.vx,car.vz),k=Math.max(0,1-6*dt/v);
+    const drag=car.tumbling && !car.landed?.8:car.landed?9:6;
+    const v=Math.hypot(car.vx,car.vz),k=Math.max(0,1-drag*dt/v);
     const dx=car.vx/v,dz=car.vz/v;
     car.speed=v*k;car.vx*=k;car.vz*=k;
-    const hit=obstacle(car.x,car.y,car.z,1.65);
-    const other=cars.find(c=>c!==car && !c.wreck && Math.abs(c.y-car.y)<2 && Math.hypot(c.x-car.x,c.z-car.z)<2.8);
+    const y=car.y+(car.lift ?? 0);
+    const hit=obstacle(car.x,y,car.z,1.65);
+    const other=cars.find(c=>c!==car && !c.wreck && Math.abs(c.y-y)<2 && Math.hypot(c.x-car.x,c.z-car.z)<2.8);
     if (!hit && !other) return;
     if (other) disable(other,-Math.sign(car.spin));
+    trip(car,emit,v);
     car.crashed=true;car.speed=car.vx=car.vz=0;
-    emit('crash',{car,other,hit,x:car.x,y:car.y,z:car.z,dx,dz,speed:v});
+    emit('crash',{car,other,hit,x:car.x,y,z:car.z,dx,dz,speed:v});
   }
 
   function step(dt) {
