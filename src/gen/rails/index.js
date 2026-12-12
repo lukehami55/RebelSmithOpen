@@ -323,7 +323,12 @@ export function paintCrossings(paint,rails,white,approaches=railWarnings(rails))
       paint.polygon([p.x-dz*r,p.z+dx*r],dx,dz,shape,white);
     };
     put(stop,[[-.6,lo],[0,lo],[0,hi],[-.6,hi]]);
-    if (span) for (const f of [-span/2,span/2]) put(m+sign*f,[[-.25,lo],[.25,lo],[.25,hi],[-.25,hi]]);
+    if (span) for (const f of [-span/2,span/2]) {
+      // The inner lane includes the shoulder up to the yellow edge.
+      // Keep the shared bar clear of both bounding stripes.
+      const a=lo+.48,b=hi-.22;
+      put(m+sign*f,[[-.25,a],[.25,a],[.25,b],[-.25,b]]);
+    }
     for (const o of lanes) {
       const k=Math.min(1.1,width*.33),h=span?Math.min(3.3,span*.18):2.4;
       for (const q of [-1,1]) put(m,[[-h,q*k-.17],[-h,q*k+.17],[h,-q*k+.17],[h,-q*k-.17]],o);

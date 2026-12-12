@@ -11,6 +11,7 @@ import {kerbAt} from './sides.js';
 import {bedNose,railPocket,splitRefuge} from './separators.js';
 import {accessPocket} from './access-pockets.js';
 import {medianShoulders} from './median-shoulders.js';
+import {railFlare} from './rail-flare.js';
 
 const STEP=2,MOW=.8,REACH=36,WHOLE=600,JOIN=4.5,OPEN={open:true};
 
@@ -310,6 +311,8 @@ export function medianBodies(tile,network,pavement) {
     delete e.medianOwnsYellow;
     delete e.medianPocket;
     delete e.medianPocketStart;
+    delete e.flareGuide;
+    delete e.flareThrough;
   }
   for (const e of network.edges) if (e.cls==='service' && overlaps(e.box,tile.padded,100)) {
     const opening=accessOpening(e,tile.imagery);
@@ -427,6 +430,13 @@ export function medianBodies(tile,network,pavement) {
       if (d<1.8 || d>JOIN || Math.abs(dot)<.96 || Math.abs(a.gap-b.gap)>1.5) continue;
       bays.push({outer:ringOf([a,dot>0?b:{x:b.ox,z:b.oz,ox:b.x,oz:b.z}]),painted:true});
     }
+  }
+  for (const edge of ways) if (edge.pocketTwin && edge.medianOwnsYellow) {
+    const flare=railFlare(edge,tile.railPlan?.crossings ?? [],tile.imagery);
+    if (!flare) continue;
+    edge.flareGuide=flare.feed.flareGuide=true;
+    flare.before.flareThrough=true;
+    fitted.push(flare);bays.push(flare.pavement);
   }
   // Turn bays are street: the median's body stands beside them. A painted median is one pour with its carriageways: its strips (one per
   // piece) are grown a metre so no sliver of ground is left where two pieces' strips meet.

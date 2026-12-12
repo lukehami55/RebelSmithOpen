@@ -369,7 +369,7 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
     // against its opposing stripe. The separator owns the rest of it.
     if (edge.medianOwnsYellow && q.group==='left' && q.color[2]<.3) {
       const twin=edge.pocketTwin;
-      if (!guide && twin && !twin.medianOwnsYellow && flushEntry(j.a?.edge,edge)) {
+      if (!guide && !edge.flareGuide && twin && !twin.medianOwnsYellow && flushEntry(j.a?.edge,edge)) {
         const stripe=layoutOf(twin).find(l=>l.group==='left' && l.color[2]<.3);
         const reach=Math.min(edge.length,5),p=pointAt(edge.points,reach),t=project(twin.points,p.x,p.z);
         if (stripe && t && t.s>5 && t.s<twin.length-5 && t.dx*p.dx+t.dz*p.dz<-.98) {
@@ -377,6 +377,12 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
           if (target<q.off-1 && target>q.off-7) strip(s0,Math.min(end,reach),s=>q.off+(target-q.off)*s/reach,q);
         }
       }
+      return;
+    }
+    // The small side street meets the outside edge. The median edge
+    // continues past it to the start of the flare on the next section.
+    if (guide && at1 && edge.flareThrough && q.group==='left' && q.color[2]<.3) {
+      strip(s0,end,()=>q.off,q);
       return;
     }
     if (guide && (!q.dir || q.side || (at0?j.a:j.b)?.match?.[i]==null)) return;
@@ -419,7 +425,7 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
     };
     const gain=end=>q.dir && j[end]?.match?.[i]===null && j[end].taper==='wide' && !edge.link && !edge.freeway && !edge[end].gore;
     if (sign<0 && q.color[2]<.3 && !guide && (edge.taperB?.entry || flushEntry(edge,j.b?.edge))) {
-      strip(from,to,off,q);
+      if (!edge.flareGuide) strip(from,to,off,q);
       const lanes=laneOffsets(edge),boundary=lanes.forward[0]-lanes.width/2;
       dots(Math.max(from,edge.length-edge.taperB.reach*.75),to,edge.length,1,()=>boundary,{...q,color:WHITE,shared:false});
     } else if (guide) dots(from,to,at0?-.305:edge.length+.305,at0?1:-1);
