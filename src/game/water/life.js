@@ -13,6 +13,7 @@ import {SEATS} from './seats.js';
 import {PADDLES,oarPose,oarGeometry,paddleGeometry} from './oars.js';
 import {BOATS} from '../../gen/water/moorings.js';
 import {env} from '../../render/environment.js';
+import {frozenAt} from '../../render/water-occupancy.js';
 
 const CAP=14,FAR=430,NEAR_FIGURES=['man2','woman1'];
 const HULLS=[[1,1,1],[1,1,1],[.12,.16,.3],[.5,.07,.06],[.08,.2,.24],[.3,.32,.34]],CRAFT=[[.75,.2,.05],[.82,.6,.06],[.1,.36,.12],[.06,.2,.42],[.62,.07,.08]];
@@ -123,7 +124,7 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
   function populate() {
     pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(pv);
-    const frozen=(x,z)=>env.season.ice>0 && world.waterAt(x,z)?.ice>.02;
+    const frozen=(x,z)=>frozenAt(world,x,z);
     for (let i=boats.length-1;i>=0;i--) {const {x,y,z}=boats[i].p.state,d=away(x,z);if (d>FAR+60 || d>FAR*.95 && !inView(x,y,z,8) || !world.tileAt(x,z) || frozen(x,z)) boats.splice(i,1);}
     for (let i=people.length-1;i>=0;i--) {const q=people[i],d=away(q.x,q.z);if (d>330 || d>270 && !inView(q.x,q.y,q.z,4) || !world.tileAt(q.x,q.z) || q.kind!=='dock' && (frozen(q.x,q.z) || q.bather && env.season.tempC<13)) people.splice(i,1);}
     const open=spots('open');
@@ -152,7 +153,7 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
     b.turn-=dt;
     if (b.turn<=0) {
       b.turn=.22;
-      const look=b.slow?14:24+s.speed*2.2,probe=a=>{let worst=99;for (const k of [.4,.75,1]) {const x=s.x+Math.sin(s.yaw+a)*look*k,z=s.z+Math.cos(s.yaw+a)*look*k,c=-shoreAt(x,z);worst=Math.min(worst,c);if (worst>3 && (world.colliders(x,z,3) ?? []).some(q=>q.y1>s.y+.1 && q.y0<s.y+1)) worst=1;if (others.some(o=>Math.hypot(o.x-x,o.z-z)<o.length/2+b.p.size.l*.45)) worst=Math.min(worst,1);}return worst;};
+      const look=b.slow?14:24+s.speed*2.2,probe=a=>{let worst=99;for (const k of [.4,.75,1]) {const x=s.x+Math.sin(s.yaw+a)*look*k,z=s.z+Math.cos(s.yaw+a)*look*k,c=-shoreAt(x,z);worst=Math.min(worst,c);if (worst>3 && (world.colliders(x,z,3) ?? []).some(q=>!q.gone && q.y1>s.y+.1 && q.y0<s.y+1)) worst=1;if (others.some(o=>Math.hypot(o.x-x,o.z-z)<o.length/2+b.p.size.l*.45)) worst=Math.min(worst,1);}return worst;};
       const need=b.slow?3.5:9,ahead=probe(0);
       if (ahead>need) b.steer=Math.sin(b.wander)*.28;
       else {const l=probe(.75),q=probe(-.75);b.steer=l>q?-1:1;b.tight=Math.max(0,1-ahead/need);}
@@ -167,7 +168,8 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
     for (const [o,x,z,vx,vz] of keep) if (o.x!==x || o.z!==z || o.vx!==vx || o.vz!==vz) give(o,o.x-x,o.z-z,o.vx-vx,o.vz-vz);
     if (s.hit>3) b.throttle*=.4; // a knock makes a careful skipper
     show(b);
-    if (s.afloat && !s.aground) fx?.wake(b.id,s.x,s.z,s.yaw,s.speed,b.p.size.b*.5,s.level ?? s.y,b.kind);
+    const vx=s.vx-s.flowX,vz=s.vz-s.flowZ;
+    if (s.afloat && !s.aground) fx?.wake(b.id,s.x,s.z,Math.atan2(vx,vz),Math.hypot(vx,vz),b.p.size.b*.5,s.level ?? s.y,b.kind);
   }
   const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ'),v=new THREE.Vector3(),k=new THREE.Vector3(),local=new THREE.Matrix4(),M=new THREE.Matrix4();
   function put(o,matrix) {

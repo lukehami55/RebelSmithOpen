@@ -3,6 +3,7 @@
 // lines hold it if it was tied, and it stays where it is left. Seen by the rest of the game as one more vehicle.
 import * as THREE from 'three';
 import {boatGeometry} from '../gen/water/prototypes.js';
+import {bindMoorings,frozenAt,syncMoorings} from '../render/water-occupancy.js';
 import {seatOf} from './water/seats.js';
 import {hullOverlap} from './water/hulls.js';
 import {insideRing} from './physics/shapes.js';
@@ -14,6 +15,11 @@ const centre=c=>[c.x ?? c.ring.reduce((t,r)=>t+r[0],0)/c.ring.length,c.z ?? c.ri
 
 export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera=null}) {
   const boats=[],pools=new Map();
+  const unbind=bindMoorings(world.source,actors);
+  function reconcile(x,z) {
+    const tile=world.tileAt?.(x,z);
+    if (tile) syncMoorings(world.source,tile);
+  }
   let active=null,serial=0,life=null;
   const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ'),p=new THREE.Vector3(),s=new THREE.Vector3(),color=new THREE.Color(),none=new THREE.Matrix4().makeScale(0,0,0);
 
@@ -119,7 +125,8 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
         draw(boat,m);
         Object.assign(body,{x:b.x,y:b.y-.2,z:b.z,yaw:b.yaw,vx:b.vx,vz:b.vz,wy:b.spin,deck:b.y+(DECK[name] ?? .4),speed:state.speed});
         if (wrecked) return;
-        if (b.afloat && !b.aground && state.speed>.6) events.emit('wake',{id,x:b.x,y:b.level ?? b.y,z:b.z,speed:state.speed,size:size.b*.5,vx:b.vx,vz:b.vz,hull:name});
+        const vx=b.vx-b.flowX,vz=b.vz-b.flowZ,speed=Math.hypot(vx,vz);
+        if (b.afloat && !b.aground && speed>.6 && state.speed>.1) events.emit('wake',{id,x:b.x,y:b.level ?? b.y,z:b.z,speed,size:size.b*.5,vx,vz,hull:name});
         if (b.hit>1.2) {
           const kind=b.struck?.length?'vehicle':b.struck?.kind ?? (b.aground?'ground':'dock');
           if (boat.knock===undefined || boat.knock<=0) {events.emit('crash',{speed:b.hit,x:b.x,y:b.y,z:b.z,kind});boat.knock=.35;if (on) boat.shake=Math.min(1,b.hit/10);}
@@ -156,13 +163,18 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
   function retire(boat) {
     const back=boat.key && boat.tied;
     free(boat);
-    if (back) actors.giveBack(boat.key);
+    if (back) {actors.giveBack(boat.key);reconcile(boat.row[0],boat.row[2]);}
   }
   /** The moored boat of a collider becomes a body of its own, still tied. */
   function adopt(c) {
-    const [x,z]=centre(c),got=actors.take(c.instance.kind,x,z);
+    const [x,z]=centre(c);
+    if (c.gone || frozenAt(world,x,z)) return null;
+    const got=actors.take(c.instance.kind,x,z);
     if (!got) return null;
-    return create(c.instance.kind,got.row,{key:got.key,tied:true});
+    reconcile(x,z);
+    const boat=create(c.instance.kind,got.row,{key:got.key,tied:true});
+    if (!boat) {actors.giveBack(got.key);reconcile(x,z);}
+    return boat;
   }
   /** Moored boats a hull is about to touch must be able to give way. */
   function wakeMoored(x,z,r,body) {
@@ -198,23 +210,25 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
       if (!kit.createBoatPhysics) return null;
       let best=null,gap=2.1;
       for (const b of boats) {
-        if (b.wrecked) continue;
+        if (b.wrecked || frozenAt(world,b.body.x,b.body.z)) continue;
         const d=reachTo(b.body,x,z);
         if (d<gap && Math.abs(b.state.y-y)<2.6) {gap=d;best={boat:b,name:b.name,moving:false};}
       }
       for (const c of world.colliders(x,z,4) ?? []) {
-        if (c.gone || c.kind!=='boat' || !c.instance || Math.abs(c.y0+.3-y)>2.6) continue;
+        if (c.gone || c.kind!=='boat' || !c.instance || Math.abs(c.y0+.3-y)>2.6 || frozenAt(world,c.x,c.z)) continue;
         const [cx,cz]=centre(c),inside=c.ring && insideRing(c.ring,x,z);
         let d=inside?0:9;
         if (!inside) for (let i=0,n=c.ring?.length ?? 0;i<n;i++) {const a=c.ring[i],b=c.ring[(i+1)%n],ux=b[0]-a[0],uz=b[1]-a[1],t=clamp(((x-a[0])*ux+(z-a[1])*uz)/(ux*ux+uz*uz || 1),0,1);d=Math.min(d,Math.hypot(x-a[0]-ux*t,z-a[1]-uz*t));}
         if (d<gap) {gap=d;best={boat:{collider:c,x:cx,z:cz},name:c.instance.kind.slice(5),moving:false};}
       }
-      if (life) life.each(x,z,4,b=>{const d=reachTo(b,x,z);if (d<gap && Math.abs(b.y-y)<2.6) {gap=d;best={boat:{life:b},name:b.name,moving:b.speed>2.2};}});
+      if (life) life.each(x,z,4,b=>{const d=reachTo(b,x,z);if (d<gap && Math.abs(b.y-y)<2.6 && !frozenAt(world,b.x,b.z)) {gap=d;best={boat:{life:b},name:b.name,moving:b.speed>2.2};}});
       if (best) {const t=best.boat.body ?? best.boat.life ?? best.boat;if (!clear(x,y+1.1,z,t.x,y+1.1,t.z)) return null;}
       return best;
     },
     /** Take the helm. Returns the boat, or null when it is no longer there to take. */
     board(target) {
+      const at=target.life ?? target.body ?? target;
+      if (frozenAt(world,at.x,at.z)) return null;
       let boat=target;
       if (target.collider) boat=target.collider.gone?null:adopt(target.collider);
       else if (target.life) {
@@ -231,6 +245,7 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
       for (const b of [...boats]) {
         const mine=on && b===active,st=b.state,d=far(b);
         if (b.sunk) {free(b);continue;}
+        if (b.tied && frozenAt(world,b.tied.x,b.tied.z)) {retire(b);continue;}
         if (!mine && !world.tileAt?.(st.x,st.z)) continue; // its water is not here now
         if (b!==active && (d>520 || boats.length>KEEP && d>170) && b.age>4) {if (b.key && b.tied) {retire(b);continue;}if (d>520) continue;}
         // A boat at rest rides the water and nothing more.
@@ -255,7 +270,7 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
       for (const b of boats) if (b.state.x>w && b.state.x<es && b.state.z>n && b.state.z<so) b.settle();
     },
     reset() {active=null;for (const b of [...boats]) free(b);},
-    dispose() {for (const entry of pools.values()) for (const mesh of entry.meshes) {scene.remove(mesh);mesh.geometry.dispose();mesh.dispose();}},
+    dispose() {unbind();for (const entry of pools.values()) for (const mesh of entry.meshes) {scene.remove(mesh);mesh.geometry.dispose();mesh.dispose();}},
   };
   /** Hand what a collision did to a body back to whatever it stands for. */
   function give(o,dx,dz,dvx,dvz,dw) {

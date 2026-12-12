@@ -120,7 +120,7 @@ export function planWater(tile,ground={}) {
     const level=levels.sample(x,z);
     return Number.isNaN(level)?y:y+(Math.min(y,level-Math.min(1.15,deep(x,z)*.6))-y)*smooth(.25,.75,k);
   };
-  const plan={fetch,surf,bed,rim:rimAt,hasSalt,regions,distance,level:levels.sample,steep:levels.steep,kindAt,shore,flow,carve,deep};
+  const plan={origin:tile.origin,fetch,surf,bed,rim:rimAt,hasSalt,regions,distance,level:levels.sample,steep:levels.steep,kindAt,shore,flow,carve,deep};
   tile.water=plan;
   tile.waterLevel=levels.sample;
   return plan;

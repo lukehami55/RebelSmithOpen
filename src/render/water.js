@@ -5,6 +5,7 @@
 import {uAnchor} from './anchor.js';
 import * as THREE from 'three';
 import {FREEZE_CODES} from './season.js';
+import {env} from './environment.js';
 
 const SIZE=256;
 // Tiling field of wind waves: slope x, slope z, height. Mipmaps average it to calm.
@@ -48,7 +49,7 @@ varying vec3 vGround;
 varying vec4 vBody,vMotion,vRimA,vRimB;
 #endif
 varying vec4 vTone;
-uniform float time;
+uniform float time,wRain,wWet;
 uniform vec4 uAnchor;
 uniform sampler2D waves;
 #ifdef WATER_MIRROR
@@ -111,13 +112,16 @@ const WAVES=/* glsl */`
         float px0=max(foot.x,foot.y),rag=mix(snNoise(p*.09+3.)*.6+snNoise(p*.43)*.4,.5,smoothstep(2.,12.,px0));
         wIce=smoothstep(.0,.03,thick+(rag-.5)*.036);
         if (wIce>0.) {
-          // Wind scours the sheet in long streaks. Keep a darker slush margin
-          // even under complete snow cover, and fade the drift at distance.
-          vec2 wind=wRot(p,.8,.6);
-          wDrift=mix(snNoise(wind*vec2(.026,.104))*.63+rag*.37,.5,smoothstep(3.,15.,px0));
-          wMargin=1.-smoothstep(.1,1.6+rag*3.,off0);
+          // Long drifts stay legible farther out than the loose snow streaks.
+          // The rough margin retains a broken band of darker refrozen slush.
+          vec2 wind=wRot(p*uAnchor.xy+uAnchor.zw,.8,.6);
+          float broad=mix(snNoise(wind*vec2(.009,.032)),.5,smoothstep(9.,36.,px0));
+          float streak=mix(snNoise(wind*vec2(.042,.31)+broad*2.),.5,smoothstep(.8,4.,px0));
+          wDrift=broad*.54+streak*.24+rag*.22;
+          wMargin=1.-smoothstep(.3,1.6+rag*3.+broad*2.,off0);
           float held=snowCover(snowLie(vGround),snowField(p,px0),1.,.4)*smoothstep(.04,.12,thick);
-          wIceSnow=held*(.61+.34*smoothstep(.2,.74,wDrift))*(1.-.54*wMargin);
+          float scoured=smoothstep(.28,.65,wDrift);
+          wIceSnow=held*(.18+.77*scoured)*(1.-.7*wMargin)*(1.-.22*wWet*(1.-scoured));
         }
       }
     }
@@ -139,6 +143,10 @@ const WAVES=/* glsl */`
       vec2 fine=pace>.04?wCarried(p,2.1,flow,vec2(.05,.018)):wLayer(p,2.1,vec2(.16,.055));
       vec2 mid=pace>.04?wCarried(q,5.3,wRot(flow,.8,.6),vec2(.02,.03)):wLayer(q,5.3,vec2(.075,.06));
       s+=(fine*.052+mid*.05)*near;
+      if (wRain>.01 && range<80.) {
+        float drops=wRain*(1.-smoothstep(32.,80.,range))*(1.-smoothstep(.03,.19,px));
+        s+=wLayer(wRot(p,.6,-.8),.93,vec2(.31,-.27))*.085*drops;
+      }
     }
     if (mid_>0. && wIce<1.) s+=wLayer(wRot(p,.94,-.34),17.,vec2(.028,.013))*.038*mid_;
     if (big>0. && wIce<1.) s+=(wLayer(q,53.,vec2(.011,.008))+wLayer(wRot(p,-.36,.93),89.,vec2(.007,-.009)))*.017*big*mix(.4,1.5,gust);
@@ -317,9 +325,9 @@ const FINISH=/* glsl */`
       // Black ice where it is new, grey where it is old and white where snow lies on it; it holds the sky dully.
       vec2 p=vGround.xz;
       float seam=(1.-smoothstep(.0,.032,abs(wNoise(p*.35)-.5)))*(1.-smoothstep(.1,1.,exp2(wFine)/256.));
-      vec3 albedo=mix(vec3(.05,.084,.098),vec3(.23,.31,.36),smoothstep(.24,.77,wDrift))*(1.-.26*seam);
-      albedo=mix(albedo,vec3(.052,.081,.092),wMargin*.7);
-      albedo=mix(albedo,vec3(.65,.72,.79),wIceSnow);
+      vec3 albedo=mix(vec3(.045,.083,.1),vec3(.19,.29,.36),smoothstep(.24,.77,wDrift))*(1.-.26*seam);
+      albedo=mix(albedo,vec3(.062,.096,.118),wMargin*.7);
+      albedo=mix(albedo,vec3(.58,.67,.75),wIceSnow);
       vec3 sunLit=reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.002));
       vec3 iceLit=albedo*(sunLit+amb)+radiance*mix(.06,.01,wIceSnow);
       totalWater=mix(totalWater,iceLit,wIce);
@@ -339,7 +347,7 @@ export function createWaterMaterial(time,{far=false,deep=false,mirror=false}={})
   const material=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.07,metalness:0,envMapIntensity:1,transparent:!far && !deep,side:THREE.DoubleSide});
   // The sheet has no thickness. Both sides can share a draw above and below it.
   material.forceSinglePass=true;
-  const uniforms={time,uAnchor,...textures(),...(mirror?waterMirror:{})};
+  const uniforms={time,uAnchor,wRain:env.uRain,wWet:env.uWet,...textures(),...(mirror?waterMirror:{})};
   if (mirror) material.defines={...material.defines,WATER_MIRROR:''};
   if (far) material.defines={...material.defines,FAR_WATER:''};
   if (deep) material.defines={...material.defines,DEEP_WATER:''};

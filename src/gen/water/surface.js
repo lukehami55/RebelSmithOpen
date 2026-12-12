@@ -11,6 +11,7 @@ import {bodyFields} from './bodies.js';
 import {S} from './shore.js';
 
 const BAND=9,DEEP=30,TUCK=.9,SWASH=9;
+const BED_TONE={sand:248,gravel:185,soil:101};
 
 /** Packets for one tile. field: the finished ground. */
 export function waterMeshes(tile,plan,field) {
@@ -69,7 +70,9 @@ function surface(tile,plan,field,parts,material) {
       // Far patches carry their kind here. The near mesh has a spare byte for
       // the substrate, from organic shallows through gravel to pale sand.
       const bank=d>-18?plan.shore.at(x,z):S.none;
-      tone[v*4+3]=bank===S.marsh?0:bank===S.mud?40:bank===S.wild?84:bank===S.beach?255:bank===S.bare?170:128;
+      const exposed=bank===S.bare || (bank===S.wild || bank===S.lawn) && plan.shore.width(x,z)>1.5;
+      tone[v*4+3]=bank===S.marsh?0:bank===S.mud?40:bank===S.beach?255:exposed?
+        BED_TONE[plan.shore.cover(x,z)]:bank===S.wild?84:128;
       if (rim) {
         rim(x,z,r);
         for (let q=0;q<4;q++) {rimA[v*4+q]=Math.round(r[q]*255);rimB[v*4+q]=Math.round(r[q+4]*255);}

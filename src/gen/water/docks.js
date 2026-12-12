@@ -6,7 +6,8 @@ import {samples,lengthOf,project} from '../../core/line.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {COLOURS,PATTERN} from '../recreation/builder.js';
-import {centroid,insideShape,ringArea,segmentDistance} from '../recreation/geometry.js';
+import {boxesOverlap,centroid,insideShape,ringArea,segmentDistance} from '../recreation/geometry.js';
+import {launchLanes} from './launch.js';
 import {recreationPlan} from '../recreation/index.js';
 import {CODE} from './kinds.js';
 import {SHORE} from './shore.js';
@@ -131,8 +132,9 @@ export function planDocks(tile,plan) {
   const single=out.filter(d=>(d.probe.length || d.points) && !areas.some(a=>a!==d && (!d.outer || areas.indexOf(a)<areas.indexOf(d)) && within(d,a)) && (!d.outer || d.probe.length>=d.outer.length*.4));
   // A lone public pier is for walking and fishing: it has rails, and no boats.
   for (const d of single) if (d.lone && !single.some(q=>q!==d && Math.hypot(q.x-d.x,q.z-d.z)<70)) d.rail=true;
-  const homes=homeDocks(tile,plan,single);
-  return [...single,...homes,...marinaDocks(tile,plan,[...single,...homes])];
+  const lanes=launchLanes(tile),clear=d=>!lanes.length || !deckBoxes(d).some(b=>lanes.some(l=>boxesOverlap(l,b)));
+  const homes=homeDocks(tile,plan,single).filter(clear);
+  return [...single,...homes,...marinaDocks(tile,plan,[...single,...homes]).filter(clear)];
 }
 
 // Nobody ties up in the breakers.

@@ -165,7 +165,10 @@ export function readShores(tile,{distance,kindAt,hard=()=>0,surf=()=>1,fetch=()=
     let best=raw[o],kind=covers[o];
     if (!locked[o]) for (let v=1;v<votes.length;v++) if (votes[v]>votes[best]) best=v;
     for (let v=0;v<kinds.length;v++) if (kinds[v]>kinds[kind]) kind=v;
-    data[o]=best;width[o]=sum/total;cover[o]=kind;
+    // Ground exposed along a low shore can be narrower than the reach used
+    // for voting. Keep local pockets of pale soil even along a grassy bank.
+    data[o]=best;width[o]=.62*widths[o]+.38*sum/total;
+    cover[o]=widths[o]>=2?covers[o]:kind;
     const base=EDGE[SHORE[best]].slope;
     grade[o]=base*.48+.52*Math.max(base*.48,Math.min(base*1.85,slope/total));
   }

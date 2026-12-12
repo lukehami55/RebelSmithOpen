@@ -27,7 +27,8 @@ export function createBoatPhysics(world,{kind='runabout'}={}) {
   const open={y:0,depth:4,kind:'lake',flowX:0,flowZ:0};
   function place(x,z,yaw=0) {
     const w=world.waterAt(x,z);
-    Object.assign(s,{x,z,yaw,vx:0,vz:0,spin:0,pitch:0,roll:0,aground:false,y:w?.y ?? s.y,level:w?.y ?? null});
+    Object.assign(s,{x,z,yaw,vx:0,vz:0,spin:0,speed:0,plane:0,pitch:0,roll:0,aground:false,y:w?.y ?? s.y,level:w?.y ?? null,
+      flowX:w?.flowX ?? 0,flowZ:w?.flowZ ?? 0});
   }
   function update(dt,{throttle=0,steer=0}={},others=[]) {
     s.hit=0;s.struck=null;
@@ -42,16 +43,38 @@ export function createBoatPhysics(world,{kind='runabout'}={}) {
   function floats(x,z,yaw) {
     for (const u of [reach,-reach,0]) {
       const q=water(x+Math.sin(yaw)*u,z+Math.cos(yaw)*u);
-      if (!q || q.depth<=size.draft || s.level!==null && q!==open && Math.abs(q.y-s.level)>STEP_LEVEL) return u || 1e-6;
+      if (!q || q.depth<=size.draft || q.ice>.02 || s.level!==null && q!==open && Math.abs(q.y-s.level)>STEP_LEVEL) return u || 1e-6;
     }
     return 0;
+  }
+  // Estimate a bank normal only on contact. Cancel the inward motion while
+  // preserving the way along the bank. Keep the old pose at a blind corner.
+  function slide(x,z,u,dt) {
+    const px=x+Math.sin(s.yaw)*u,pz=z+Math.cos(s.yaw)*u;
+    const room=(x,z)=>{
+      const q=water(x,z);
+      return !q || q.ice>.02 || Math.abs(q.y-s.level)>STEP_LEVEL?0:Math.min(size.draft+1,q.depth);
+    };
+    const gx=room(px+.65,pz)-room(px-.65,pz),gz=room(px,pz+.65)-room(px,pz-.65),l=Math.hypot(gx,gz);
+    if (l<.001) return false;
+    const nx=gx/l,nz=gz/l,vn=s.vx*nx+s.vz*nz;
+    if (vn>=0) return false;
+    const vx=(s.vx-1.08*vn*nx)*.92,vz=(s.vz-1.08*vn*nz)*.92;
+    if (floats(x+vx*dt,z+vz*dt,s.yaw)) return false;
+    s.x=x+vx*dt;s.z=z+vz*dt;s.vx=vx;s.vz=vz;
+    s.hit=Math.max(s.hit,-vn);
+    return true;
   }
   function step(dt,throttle,steer,others) {
     s.time+=dt;
     open.y=s.level ?? s.y;
     const fx=Math.sin(s.yaw),fz=Math.cos(s.yaw),rx=fz,rz=-fx,w=water(s.x,s.z);
     s.afloat=!!w;
-    let ahead=s.vx*fx+s.vz*fz,side=s.vx*rx+s.vz*rz;
+    // Drag acts on speed through the water. A drifting boat approaches the
+    // current independently of its heading, and carries momentum out of it.
+    s.flowX=w?.flowX ?? 0;s.flowZ=w?.flowZ ?? 0;
+    const vx=s.vx-s.flowX,vz=s.vz-s.flowZ;
+    let ahead=vx*fx+vz*fz,side=vx*rx+vz*rz;
     // Drag rises until the hull climbs onto the plane, then eases.
     s.plane+=(clamp((ahead/top-.32)/.3,0,1)-s.plane)*Math.min(1,dt*1.6);
     ahead+=(throttle*thrust-ahead*Math.abs(ahead)*thrust/(top*top)*(1+.35*Math.sin(Math.PI*s.plane)))*dt;
@@ -61,15 +84,17 @@ export function createBoatPhysics(world,{kind='runabout'}={}) {
     s.spin+=(-steer*turn*bite*(1-.35*s.plane)-s.spin)*Math.min(1,dt*2.6);
     const oyaw=s.yaw,ox=s.x,oz=s.z;
     s.yaw+=s.spin*dt;
-    s.vx=fx*ahead+rx*side+(w?.flowX ?? 0)*dt*.5;s.vz=fz*ahead+rz*side+(w?.flowZ ?? 0)*dt*.5;
+    s.vx=fx*ahead+rx*side+s.flowX;s.vz=fz*ahead+rz*side+s.flowZ;
     s.x+=s.vx*dt;s.z+=s.vz*dt;
     s.aground=false;
     const end=floats(s.x,s.z,s.yaw);
     if (end) {
       s.aground=true;
-      s.hit=Math.max(s.hit,Math.hypot(s.vx,s.vz));
       // It may still turn, or still slide, if one of the two keeps it afloat.
-      if (!floats(s.x,s.z,oyaw)) {s.yaw=oyaw;s.spin*=.5;} else {
+      if (!floats(s.x,s.z,oyaw)) {s.yaw=oyaw;s.spin*=.5;}
+      else if (slide(ox,oz,end,dt)) s.spin*=.5;
+      else {
+        s.hit=Math.max(s.hit,Math.hypot(s.vx,s.vz));
         s.x=ox;s.z=oz;s.vx*=-.2;s.vz*=-.2;s.spin*=.5;
         if (floats(s.x,s.z,s.yaw)) s.yaw=oyaw;
         // Hard aground at one end: it works off toward the other.

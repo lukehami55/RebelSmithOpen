@@ -3,6 +3,22 @@ import {alloy,steel,teak,rubber,cleat,rod,path} from './pieces-hull.js';
 
 const timber={c:'#82705e',s:7,m:3},tarp={c:'#eee9de',s:7,m:4},rope={c:'#bea983',m:4};
 
+// A pair of dock cleats, short slack warps and suspended vinyl fenders.
+// Local +z goes onto the deck. Scale x to the span and y to the deck rise.
+export function tackle(m) {
+  for (const side of [-1,1]) {
+    m.box(.15,.06,.084,side,1.03,.115,steel);
+    m.box(.053,.1,.06,side,1.09,.115,steel);
+    m.box(.22,.055,.05,side,1.15,.115,alloy);
+    m.tube([[side,1.13,.115],[side*.92,1.06,.015],[side*.73,.83,-.36],[side*.53,.96,-1.25]],.018,rope,{n:4,steps:6});
+    const x=side*.85;
+    m.bar([side,1.12,.11],[x,.84,-.103],.012,rope,4);
+    m.post(x,.2,-.103,.52,.064,{c:'#e0e4dc',m:2},8);
+    m.post(x,.72,-.103,.12,.064,{c:'#2f4568',m:2},8,.029);
+    m.post(x,.12,-.103,.08,.04,{c:'#2f4568',m:2},8,.064);
+  }
+}
+
 export function pile(m) {
   // Y is scaled from bed to pile head. Keep piling hardware inside the dock margin.
   m.post(0,0,0,.966,.113,timber,9,.106);

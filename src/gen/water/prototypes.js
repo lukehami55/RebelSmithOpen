@@ -9,12 +9,12 @@ import {createWaterMaterial} from '../../render/water.js';
 import {deepBedMaterial} from './bed-material.js';
 import {runabout,pontoon,fishing,cruiser} from './pieces-power.js';
 import {jetski,kayak,canoe,paddleboard,rowboat,sailboat} from './pieces-light.js';
-import {pile,lift,canopy,raft,buoy} from './pieces-shore.js';
+import {pile,lift,canopy,raft,buoy,tackle} from './pieces-shore.js';
 export {hull} from './pieces-hull.js';
 
 const models={
   runabout,pontoon,fishing,rowboat,jetski,kayak,canoe,paddleboard,sailboat,cruiser,rowed:m=>rowboat(m,false),
-  pile,lift,canopy,raft,buoy,
+  pile,lift,canopy,raft,buoy,tackle,
   stone(m) {
     // Rounded glacial cobble. Broad lobes change its outline, mineral bands follow the stone.
     const g=new THREE.IcosahedronGeometry(1,4),p=g.attributes.position,normals=new Map();
@@ -74,7 +74,7 @@ function blades(m,n,R,h,w,low,tip,segments) {
   m.parts.at(-1).setAttribute('color',new THREE.Float32BufferAttribute(c,3));
 }
 
-const RANGE={runabout:420,pontoon:460,fishing:420,rowboat:420,jetski:420,kayak:420,canoe:420,paddleboard:420,sailboat:560,cruiser:560,pile:340,lift:300,canopy:460,raft:300,buoy:200,stone:150,reeds:150,cordgrass:150,lily:110};
+const RANGE={runabout:420,pontoon:460,fishing:420,rowboat:420,jetski:420,kayak:420,canoe:420,paddleboard:420,sailboat:560,cruiser:560,pile:340,lift:300,canopy:460,raft:300,buoy:200,tackle:135,stone:150,reeds:150,cordgrass:150,lily:110};
 const BOAT=new Set(['runabout','pontoon','fishing','rowboat','jetski','kayak','canoe','paddleboard','sailboat','cruiser']);
 
 /** Geometry of one boat or piece, for modules that move their own. */
@@ -136,6 +136,8 @@ export function floatMaterial(time) {
       .replace('#include <project_vertex>',`
         #ifdef USE_INSTANCING
         if (uv.y==5.) transformed.x+=transformed.y*.23*mod(floor(aVariant.x+.5),3.);
+        // Tackle has the hull's origin for ownership but stays on the dock.
+        if (aVariant.y<0.) transformed.z-=aVariant.y;
         if (aVariant.y>0.) {
           float seed=instanceMatrix[3].x*.37+instanceMatrix[3].z*.53,k=aVariant.y*(1.-smoothstep(.02,.45,uFloatIce));
           float roll=sin(uFloat*1.13+seed)*.028*k,pitch=sin(uFloat*.83+seed*1.7)*.016*k;

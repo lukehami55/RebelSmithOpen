@@ -9,6 +9,7 @@ import {boxesOverlap,insideShape} from '../recreation/geometry.js';
 import {CODE} from './kinds.js';
 import {SHORE} from './shore.js';
 import {deckBoxes,underBridge} from './docks.js';
+import {inLaunch,launchLanes} from './launch.js';
 
 // length, beam, water needed, freeboard for the collider. Hulls point along +z.
 export const BOATS={
@@ -51,17 +52,45 @@ export function fingerSlips(walk,segments,side) {
   return slots;
 }
 
+// A line must end on an actual deck, with space for both cleats. Prefer a
+// finger running alongside the hull over the head of the slip.
+export function tieAt(hull,decks) {
+  let best=null,score=Infinity;
+  for (const d of decks) {
+    const dx=hull.x-d.x,dz=hull.z-d.z,along=dx*d.ux+dz*d.uz,across=dz*d.ux-dx*d.uz;
+    const dot=Math.abs(hull.ux*d.ux+hull.uz*d.uz),side=dot>.98;
+    if (!side && dot>.18) continue;
+    const reach=Math.abs(across)-d.hv,gap=reach-(side?hull.hv:hull.hu);
+    const span=Math.min(d.hu-Math.abs(along)-.18,side?hull.hu*.67:hull.hv*.88);
+    if (gap<.14 || gap>.72 || span<.5 || gap+(side?0:1)>=score) continue;
+    score=gap+(side?0:1);
+    best={kind:'water.tackle',yaw:Math.atan2(d.uz*Math.sign(across),-d.ux*Math.sign(across)),
+      sx:span,sy:d.rise ?? .55,extra:-reach};
+  }
+  return best;
+}
+
+// The corner swept by a yawed bow must fit in the remaining beam.
+export function berthFit(slot,fleet,random) {
+  const list=fleet.filter(([k])=>BOATS[k].b<=slot.beam && BOATS[k].l<=slot.length);
+  if (!list.length) return null;
+  const large=slot.length>=8 && slot.beam>=2.7;
+  const kind=choose(random,list.map(([k,w])=>[k,w*(large && BOATS[k].l>=7?1.55:1)])),size=BOATS[kind];
+  const spare=slot.beam-size.b,slack=Math.min(.32,spare*.28);
+  return {kind,offset:(random()*2-1)*slack,angle:(random()*2-1)*Math.min(.064,(spare-2*slack)/size.l),
+    gap:.29+random()*.29,fill:large?.83:.7};
+}
+
 export function planMoorings(tile,plan,docks,{put,collide}) {
   const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s,used=[],salt=plan.hasSalt;
   const bed=(x,z)=>plan.bed(x,z,tile.height(x,z)),depth=(x,z)=>plan.level(x,z)-bed(x,z),count={boats:0,lifts:0,docks:docks.length};
   const segments=new Map(docks.map(d=>[d,deckBoxes(d)])),solids=[...segments.values()].flat();
+  const ties=docks.filter(d=>d.points && !d.launch && !d.rail).flatMap(d=>segments.get(d).map(s=>({...s,rise:d.rise})));
   const fingers=docks.filter(d=>d.mapped && d.points && !d.rail && !d.launch).flatMap(d=>segments.get(d));
   const areas=docks.filter(d=>d.outer);
   // Clear the slab and room to float off the trailer, even at a busy marina.
-  for (const {ramp} of tile.ruralPlan ?? []) if (ramp) {
-    const {x,z,l,w,yaw}=ramp,ux=Math.sin(yaw),uz=Math.cos(yaw),run=l*.34+10;
-    solids.push({x:x+ux*run/2,z:z+uz*run/2,ux,uz,hu:run/2,hv:w/2+.65});
-  }
+  const lanes=launchLanes(tile);
+  solids.push(...lanes);
   /** Places a boat if it floats, fits and is owned. */
   const moor=(kind,x,z,yaw,{dy=0,bob=1,gap=.25,random}={})=>{
     const size=BOATS[kind],ux=Math.sin(yaw),uz=Math.cos(yaw),box={x,z,ux,uz,hu:size.l/2,hv:size.b/2};
@@ -79,8 +108,10 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
     used.push(box);
     const y=level+dy,tints=kind==='kayak' || kind==='canoe'?CRAFT:HULLS,tint=tints[Math.floor(random()*tints.length)],variant=Math.floor(random()*6);
     if (!own(x,z)) return true;
+    const tie=bob && size.b>=1.4 && tieAt(box,ties);
+    if (tie) put({...tie,x,y,z});
     put({kind:`boat.${kind}`,x,y,z,yaw,tint,variant,extra:bob});
-    collide({type:'prism',kind:'boat',id:`w:${kind}:${Math.round(x*10)}:${Math.round(z*10)}`,material:'metal',y0:y-.3,y1:y+size.h,instance:{kind:`boat.${kind}`},x,z,
+    collide({type:'prism',kind:'boat',id:`w:${kind}:${Math.round(x*10)}:${Math.round(z*10)}`,material:'metal',y0:y-.3,y1:y+size.h,instance:{kind:`boat.${kind}`},x,z,tackle:!!tie,
       ring:[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>[x+ux*a*size.l*.47-uz*b*size.b*.46,z+uz*a*size.l*.47+ux*b*size.b*.46])});
     count.boats++;
     return true;
@@ -97,12 +128,11 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
       for (const slot of slots) {
         // A finger serving a row must not sprout a second row into empty slips.
         fitted.add(slot.left);fitted.add(slot.right);
-        const list=fleet.filter(([k])=>BOATS[k].b<=slot.beam && BOATS[k].l<=slot.length);
-        if (!list.length) continue;
         const x=walk.x+walk.ux*slot.u,z=walk.z+walk.uz*slot.u,dx=-walk.uz*side,dz=walk.ux*side;
-        const random=rng(hashPoint(...fixedOf(x+dx*3,z+dz*3,tile.origin),110)),kind=choose(random,list);
-        const off=walk.hv+BOATS[kind].l/2+.42,px=x+dx*off,pz=z+dz*off,seen=brightAt(tile.imagery,px,pz,plan);
-        if (random()<(seen===null?.76:seen?.96:.28)) moor(kind,px,pz,Math.atan2(dx,dz)+(random()<.4?Math.PI:0),{random});
+        const random=rng(hashPoint(...fixedOf(x+dx*3,z+dz*3,tile.origin),110)),fit=berthFit(slot,fleet,random);
+        if (!fit) continue;
+        const off=walk.hv+BOATS[fit.kind].l/2+fit.gap,px=x+dx*off+walk.ux*fit.offset,pz=z+dz*off+walk.uz*fit.offset,seen=brightAt(tile.imagery,px,pz,plan);
+        if (random()<(seen===null?fit.fill:seen?.96:.28)) moor(fit.kind,px,pz,Math.atan2(dx,dz)+fit.angle+(random()<.4?Math.PI:0),{random});
       }
     }
   }
@@ -140,14 +170,14 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
     // A rack or a hull pulled up on the grass.
     if (random()<.4) {
       const [x,z]=at(-4.2,(random()<.5?-1:1)*(2.2+random()*2));
-      if (own(x,z) && tile.surfaceAt(x,z)==='ground' && tile.clearance(x,z)>1 && plan.distance(x,z)>1) {
+      if (own(x,z) && !inLaunch(lanes,x,z,2.5) && tile.surfaceAt(x,z)==='ground' && tile.clearance(x,z)>1 && plan.distance(x,z)>1) {
         const kind=random()<.6?'kayak':'canoe';
         put({kind:`boat.${kind}`,x,y:tile.height(x,z)+.2,z,yaw:yaw+Math.PI/2+(random()-.5)*.6,tint:CRAFT[Math.floor(random()*CRAFT.length)],variant:6,extra:0});
       }
     }
     if (d.fetch>120 && random()<.22) {
       const [x,z]=at(reach+9+random()*9,(random()-.5)*14);
-      if (own(x,z) && plan.distance(x,z)<-7 && !used.some(b=>Math.hypot(b.x-x,b.z-z)<8)) {
+      if (own(x,z) && !inLaunch(lanes,x,z,1.8) && plan.distance(x,z)<-7 && !used.some(b=>Math.hypot(b.x-x,b.z-z)<8)) {
         put({kind:'water.raft',x,y:plan.level(x,z),z,yaw:random()*3,extra:.6});
         collide({type:'prism',kind:'dock',id:`w:raft:${Math.round(x)}:${Math.round(z)}`,material:'wood',y0:plan.level(x,z)-.2,y1:plan.level(x,z)+.42,ring:[[x-1.2,z-1.2],[x+1.2,z-1.2],[x+1.2,z+1.2],[x-1.2,z+1.2]]});
       }
@@ -164,17 +194,17 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
         for (let s=length-.6;s>3;) {
           const kind=s>length-1?kind0:choose(random,list),size=BOATS[kind],p=rows[Math.min(rows.length-1,Math.round((s-size.l/2)/.8))];
           if (!p || s<size.l*.75) break;
-          const off=d.width/2+size.b/2+.3,x=p.x-p.dz*off*side,z=p.z+p.dx*off*side,v=seen(x,z);
-          if (random()<(v===null?fill:v?.92:.22)) moor(kind,x,z,Math.atan2(p.dx,p.dz)+(random()<.5?Math.PI:0),{random});
+          const off=d.width/2+size.b/2+.27+.19*random(),x=p.x-p.dz*off*side,z=p.z+p.dx*off*side,v=seen(x,z);
+          if (random()<(v===null?fill:v?.92:.22)) moor(kind,x,z,Math.atan2(p.dx,p.dz)+(random()<.5?Math.PI:0)+(random()-.5)*.06,{random});
           s-=size.l+.8;
         }
         continue;
       }
-      for (let s=2.2;s<length-1.5;s+=3.7) {
+      for (let s=2.2;s<length-1.5;s+=3.36+random()*.84) {
         const p=rows[Math.round(s/.8)];
         if (!p) break;
-        const kind=choose(random,list),size=BOATS[kind],off=d.width/2+size.l/2+.5,x=p.x-p.dz*off*side,z=p.z+p.dx*off*side,v=seen(x,z);
-        if (random()<(v===null?fill*(marina?1:.5):v?.94:.12)) moor(kind,x,z,Math.atan2(-p.dz*side,p.dx*side)+(random()<.5?Math.PI:0),{random,gap:.35});
+        const kind=choose(random,list),size=BOATS[kind],off=d.width/2+size.l/2+.3+random()*.34,x=p.x-p.dz*off*side,z=p.z+p.dx*off*side,v=seen(x,z);
+        if (random()<(v===null?fill*(marina?1:.5):v?.94:.12)) moor(kind,x,z,Math.atan2(-p.dz*side,p.dx*side)+(random()<.5?Math.PI:0)+(random()-.5)*.13,{random,gap:.35});
       }
     }
   }
@@ -194,7 +224,8 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
       const v=brightAt(tile.imagery,px,pz,plan,7);
       if (random()>(v?.5:.02) || docks.length<1) continue;
       const boat=random()<.6?'sailboat':'runabout';
-      if (moor(boat,px,pz,.6+random()*.5,{random,gap:5})) put({kind:'water.buoy',x:px+Math.sin(.8)*5.6,y:plan.level(px,pz),z:pz+Math.cos(.8)*5.6,tint:[.9,.9,.88],extra:1});
+      const x=px+Math.sin(.8)*5.6,z=pz+Math.cos(.8)*5.6;
+      if (!inLaunch(lanes,x,z,.3) && moor(boat,px,pz,.6+random()*.5,{random,gap:5})) put({kind:'water.buoy',x,y:plan.level(px,pz),z,tint:[.9,.9,.88],extra:1});
     }
     const {shore}=plan,done=new Set();
     for (let k=0;k<shore.data.length;k++) {
@@ -203,12 +234,12 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
       if (kind!==CODE.lake && kind!==CODE.pond) continue;
       const g=plan.distance(x+4,z)-plan.distance(x-4,z),q=plan.distance(x,z+4)-plan.distance(x,z-4),l=Math.hypot(g,q) || 1,d=plan.distance(x,z),px=x-g/l*(d+17),pz=z-q/l*(d+17);
       const cell=`${Math.round(px/5)},${Math.round(pz/5)}`;
-      if (done.has(cell) || !own(px,pz) || plan.distance(px,pz)>-12) continue;
+      if (done.has(cell) || !own(px,pz) || inLaunch(lanes,px,pz,.3) || plan.distance(px,pz)>-12) continue;
       done.add(cell);
       put({kind:'water.buoy',x:px,y:plan.level(px,pz),z:pz,sx:.6,sy:.6,sz:.6,tint:hashPoint(...fixedOf(px,pz,tile.origin),3)%2?[.85,.85,.82]:[.8,.22,.05],extra:1});
       if (hashPoint(...fixedOf(px,pz,tile.origin),6)%9===0 && plan.distance(px,pz)<-15) {
         const x2=px+g/l*5,z2=pz+q/l*5;
-        put({kind:'water.raft',x:x2,y:plan.level(x2,z2),z:z2,yaw:Math.atan2(g,q),extra:.6});
+        if (!inLaunch(lanes,x2,z2,1.8)) put({kind:'water.raft',x:x2,y:plan.level(x2,z2),z:z2,yaw:Math.atan2(g,q),extra:.6});
       }
     }
   }
@@ -224,7 +255,7 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
       const [fx,fz]=fixedOf(cx,cz,tile.origin),random=rng(hashPoint(fx,fz,29)),tries=name==='rock'?26:name==='marsh'?20:name==='mud'?3:name==='wild'?(hashPoint(Math.floor(fx/24),Math.floor(fz/24),5)%5<2?14:2):name==='bare'?5:6;
       for (let i=0;i<tries;i++) {
         const x=cx+(random()-.5)*8,z=cz+(random()-.5)*8,size=random(),yaw=random()*6.28,pickOne=random(),d=plan.distance(x,z);
-        if (!own(x,z)) continue;
+        if (!own(x,z) || inLaunch(lanes,x,z,1)) continue;
         const code=tile.surfaceAt(x,z);
         if (code!=='water' && code!=='ground') continue;
         const kind=plan.kindAt(x,z);
@@ -249,7 +280,7 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
         }
         if (name==='marsh' && (kind===CODE.pond || kind===CODE.lake) && i%3===0) {
           const gx=plan.distance(x+3,z)-plan.distance(x-3,z),gz=plan.distance(x,z+3)-plan.distance(x,z-3),l=Math.hypot(gx,gz) || 1,o=4+size*6,px=x-gx/l*o,pz=z-gz/l*o;
-          if (own(px,pz) && plan.distance(px,pz)<-3.5 && plan.distance(px,pz)>-11) put({kind:'water.lily',x:px,y:plan.level(px,pz)+.012,z:pz,yaw,sx:.8+pickOne*.6,sy:1,sz:.8+pickOne*.6,tint:[1,1,1],extra:.12});
+          if (own(px,pz) && !inLaunch(lanes,px,pz,.7) && plan.distance(px,pz)<-3.5 && plan.distance(px,pz)>-11) put({kind:'water.lily',x:px,y:plan.level(px,pz)+.012,z:pz,yaw,sx:.8+pickOne*.6,sy:1,sz:.8+pickOne*.6,tint:[1,1,1],extra:.12});
         }
       }
     }

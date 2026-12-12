@@ -117,6 +117,10 @@ export function createWaterFx({scene,world=null}) {
       const w=world.waterAt(x,z);
       if (!w || w.ice>.02 || Math.abs(w.y-y)>.6) return false;
       y=w.y;
+      // Foam rides the local current even after the hull has crossed into
+      // still water. Include the full drift in the reserved clear disc.
+      options.vx=(options.vx ?? 0)+(w.flowX ?? 0);
+      options.vz=(options.vz ?? 0)+(w.flowZ ?? 0);
       const tile=world.tileAt?.(x,z),sample=tile?.meta?.waterBodies && sampleLattice(tile.meta.waterBodies,tile.bounds,x,z);
       const reach=end*options.stretch+Math.hypot(options.vx ?? 0,options.vz ?? 0)*life;
       let room=sample?Math.min(reach,-sample.distance-.18):Math.min(reach,w.depth*5);
@@ -136,7 +140,7 @@ export function createWaterFx({scene,world=null}) {
   }
   function wake(id,x,z,heading,speed,width=1.2,y,hull) {
     let w=wakes.get(id);
-    if (!w) wakes.set(id,w={x,z,s:0,seen:0,heading});
+    if (!w || w.seen>.45) wakes.set(id,w={x,z,s:0,seen:0,heading});
     w.seen=0;
     const moved=Math.hypot(x-w.x,z-w.z),ox=w.x,oz=w.z;
     w.x=x;w.z=z;
@@ -146,19 +150,20 @@ export function createWaterFx({scene,world=null}) {
     if (w.s+moved<step) {w.s+=moved;return;}
     const h=level(x,z,y);
     if (h===null) {w.s=0;return;}
-    const dx=Math.sin(heading),dz=Math.cos(heading),sx=-dz,sz=dx,turn=Math.sin(heading-w.heading);
+    const delta=Math.atan2(Math.sin(heading-w.heading),Math.cos(heading-w.heading)),turn=Math.sin(delta);
     w.heading=heading;
     // Evenly along the path, however long the frame was.
     for (let left=w.s+moved;left>=step;left-=step) {
       const back=moved>1e-4?Math.min(1,(left-step)/moved):0,px=x+(ox-x)*back,pz=z+(oz-z)*back;
+      const yaw=heading-delta*back,dx=Math.sin(yaw),dz=Math.cos(yaw),sx=-dz,sz=dx;
       // Churned water astern, and an arm of foam spreading to each side.
       const drift=width*r(-.13,.13);
-      wash(px-dx*stern+sx*drift,pz-dz*stern+sz*drift,h,churn*.46,churn*r(.86,1.2),life*r(.76,1.12),alpha*r(.68,1.1),{yaw:heading,stretch:1.55});
+      wash(px-dx*stern+sx*drift,pz-dz*stern+sz*drift,h,churn*.46,churn*r(.86,1.2),life*r(.76,1.12),alpha*r(.68,1.1),{yaw,stretch:1.55});
       if (speed>1.6) for (const side of [-1,1]) {
         const push=side*spread*r(.82,1.16)*(1+side*turn*.48),bow=stern*r(.08,.54);
         const ax=px+dx*bow+sx*side*width*.82,az=pz+dz*bow+sz*side*width*.82;
         const clear=wash(ax,az,h,width*.22,width*r(.54,.93),life*r(.58,.9),alpha*r(.44,.88),
-          {yaw:heading+Math.atan2(push,speed),stretch:2.3,vx:sx*push,vz:sz*push});
+          {yaw:yaw+Math.atan2(push,speed),stretch:2.3,vx:sx*push,vz:sz*push});
         if (clear && speed>5 && R()<.68) drop(ax,h+.1,az,sx*side*r(1,2.4),r(.6,1.8)*clamp01(speed/9),sz*side*r(1,2.4),r(.06,.13),.8,h);
       }
     }
