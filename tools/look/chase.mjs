@@ -11,6 +11,20 @@ page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
 page.on('console',m=>{if (m.type()==='error') console.error(m.text().slice(0,250));});
 const shoot=name=>page.screenshot({path:out+'/'+name+'.jpg',quality:88});
 const state=()=>page.evaluate(()=>window.chase.state);
+async function checkRoute() {
+  const coverage=await page.evaluate(()=>{
+    const {stage:{world},route}=window.chase,sections=new Set(),outside=new Set();
+    const initial=world.needed(0,0);
+    for (let s=0;s<=Math.ceil(route.length);s++) {
+      const {x,z}=route.at(s),tile=world.tileAt(x,z);
+      if (!tile) throw new Error(`Missing road at ${s} m`);
+      sections.add(tile.key);
+      if (!initial.has(tile.key)) outside.add(tile.key);
+    }
+    return {metres:Math.round(route.length),sections:sections.size,outsideStart:outside.size};
+  });
+  console.log('Route coverage',coverage);
+}
 try {
   await page.addInitScript(()=>{
     const posts=[];
@@ -34,6 +48,7 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.posts),[]);
   await page.waitForFunction(()=>['arrival','playing','setup'].includes(window.chase.state),null,{timeout:260000});
   assert.notEqual(await state(),'setup',await page.locator('.setup .status').textContent());
+  await checkRoute();
   const start=await page.evaluate(()=>({s:window.chase.game.truck.s,speed:window.chase.game.truck.speed,posts:window.posts,phase:window.chase.state}));
   assert.ok(start.speed>0);
   if (start.phase==='arrival') assert.deepEqual(start.posts,[]);
@@ -86,6 +101,7 @@ try {
   console.log(result);
   assert.deepEqual(result.posts,['tracker:connect','tracker:pause','tracker:connect','tracker:pause']);
   assert.equal(result.result,flag('lose')?'lost':'won');
+  await checkRoute();
   assert.match(await ending.locator('.chase-rating strong').textContent(),/^[SABCD]$/);
   const snapshot=await page.evaluate(()=>JSON.stringify(window.chase.game.stats));
   console.log('highlight',await page.evaluate(()=>({value:window.chase.clip?.value,frames:window.chase.clip?.frames.length,stats:window.chase.game.stats})));
@@ -113,6 +129,7 @@ try {
     await page.getByRole('button',{name:'Retry route'}).click();
     await page.waitForFunction(()=>window.chase.state==='playing',null,{timeout:10000});
     assert.equal(await page.evaluate(()=>window.chase.stage.world.epoch),epoch);
+    await checkRoute();
     await page.keyboard.press('Escape');
     assert.deepEqual(await page.evaluate(()=>[window.chase.game.score,window.chase.game.health]),[0,100]);
     assert.equal(await page.evaluate(()=>window.chase.game.stats.throws),0);

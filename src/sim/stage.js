@@ -143,7 +143,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null}
       if (Math.hypot(vx,vz)>200) vx=vz=0;
       if (heading) {vx=heading.x;vz=heading.z;}
       world.eye=camera.position;world.view=camera;world.quick=quick;
-      world.update(at.x,at.z,vx,vz);
+      world.update(at.x,at.z,vx,vz,heading?.road);
       horizon.update(at.x,at.z,vx,vz);
       instancer.update(camera);
     },

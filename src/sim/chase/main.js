@@ -13,6 +13,7 @@ import {distanceText} from '../rules.js';
 import {createHud} from './hud.js';
 import {createSound} from './sound.js';
 import {planRoute} from './route.js';
+import {chaseCorridor} from './corridor.js';
 import {createPursuit} from './pursuit.js';
 import {createHighlight,createPlayback,trackHighlight} from './highlight.js';
 
@@ -26,7 +27,7 @@ const hud=createHud({hosted:link.hosted,onPause:pause,onResume:resume,onRetry:re
 let state='setup',building,stage,arena,source,visuals,impacts,game,pins,route;
 let visit=0,last=0,start=null,placedAt=0,pose=null,glide=0,elapsed=0,thrown=false,waiting=0;
 let highlight,playback,transitionAt=0,slow=0,slowCooldown=0;
-let finalShot;
+let finalShot,corridor;
 
 async function plan({start,target,signal}) {
   const route=await planRoute({start,target,signal,net:stage?.world.net});
@@ -111,7 +112,7 @@ function transition(now,dt) {
   const again=state==='restarting',at=again?route.at(0):highlight.clip.spot;
   stage.update(at,dt,true,{x:0,z:0});
   arena.prepare(at.x,at.z,5);
-  const ready=stage.world.tileAt(at.x,at.z)?.shown;
+  const ready=stage.world.tileAt(at.x,at.z)?.shown && (!again || corridor.progress(stage.world,now).ready);
   if (!ready || (stage.world.arriving(at.x,at.z) && now-transitionAt<350)) {
     if (now-transitionAt>3500) {
       if (again) open(pins,route);else endReplay();
@@ -172,6 +173,8 @@ async function open(chosen,path) {
     if (id!==visit) return;
     visuals.reset();impacts.reset();
     stage.open(place);
+    corridor=chaseCorridor(route);
+    stage.world.reserved=corridor.cells;
     source.open(stage.origin);
     become('loading');
   } catch (error) {
@@ -181,6 +184,8 @@ async function open(chosen,path) {
 }
 function toSetup(message) {
   visit++;become('setup');
+  if (stage) stage.world.reserved=null;
+  corridor=null;
   highlight=playback=null;
   arriving.cut();hud.hide();setup.show(true);
   if (message) setup.say(message,true);
@@ -227,16 +232,19 @@ function loading(now,dt) {
   const home=route.at(0);
   stage.update({x:0,z:0},dt,true);
   arena.prepare(home.x,home.z,5);
+  const road=corridor.progress(stage.world,now);
   const p=stage.loading(now,home);
   if (p.dead) {toSetup(p.note);return;}
-  if (p.ready && !game) {
-    if (!stage.world.tileAt(home.x,home.z)) {toSetup('The start road could not load. Try again or move the start pin.');return;}
+  if (road.dead) {toSetup('Part of the route could not load. Try again or choose another route.');return;}
+  if (p.ready && road.ready && !stage.world.fresh && !game) {
     beginRun();
     const {x,y,z,yaw}=game.truck;
     start={x,y,z,yaw:yaw+Math.PI,back:14,up:8};
     placedAt=now;
   }
-  arriving.progress({fraction:p.fraction,note:p.note});
+  const fraction=.45*p.fraction+.55*road.done/road.total;
+  arriving.progress({fraction:game?1:Math.min(.93,fraction),
+    note:road.ready?p.note:`Preparing route · ${road.done} of ${road.total} sections`});
   arriving.draw(now,dt,{world:stage.world,horizon:stage.horizon,source,start,settling:Boolean(game)});
   if (!game) return;
   pose=arriving.pose;
@@ -246,7 +254,7 @@ function loading(now,dt) {
   arriving.leave();become('arrival');
 }
 
-// On a slow connection keep streaming, but never drive out onto a missing tile.
+// Defensive guard if a loaded tile ever goes missing during play.
 function roadReady() {
   for (const distance of [0,4,10]) {
     const p=route.at(game.truck.s+distance);
@@ -305,7 +313,7 @@ function frame(now) {
     }
   }
   arena.prepare(truck.x,truck.z);
-  stage.update(truck,dt,false,{x:truck.vx,z:truck.vz});
+  stage.update(truck,dt,false,{x:truck.vx,z:truck.vz,road:corridor.ahead(truck.s)});
   stage.draw(dt);
 }
 requestAnimationFrame(frame);

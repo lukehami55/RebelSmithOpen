@@ -133,6 +133,7 @@ export class World {
   open(origin) {
     this.stream=new StreamStats();
     this.road=this.heading=null;
+    this.reserved=null;
     this.origin=origin;
     this.epoch++;
     this.planned=0;
@@ -171,11 +172,11 @@ export class World {
   markPlayable(startedAt) {this.stream.start(this,startedAt);}
 
   /** Requests what the player will reach first, gives up what is no longer wanted, installs what is ready. */
-  update(x,z,vx=0,vz=0) {
+  update(x,z,vx=0,vz=0,road=null) {
     const start=performance.now();
     syncMoorings(this);
     this.focus=[x,z];
-    const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz),view:this.radius+70,road:this.ahead(x,z,vx,vz)},s=this.summoned;
+    const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz),view:this.radius+70,road:road ?? this.ahead(x,z,vx,vz)},s=this.summoned;
     // Where the player is about to be is where work is ordered from; what stands here stays until they have gone.
     const ahead=s?{x:s.x,z:s.z,vx:0,vz:0,turn:0}:player;
     if (s && (performance.now()-s.at>12000 || s.ready && Math.hypot(x-s.x,z-s.z)<80)) this.summoned=null;
@@ -197,6 +198,14 @@ export class World {
     const {x,z}=player,{list,beyond}=wantedTiles(player,this.radius,this.latency),keep=this.radius+TILE*1.2,now=performance.now(),anchors=this.anchors;
     // The ground about a place left behind is made again when nothing else is wanted, should it ever have gone.
     const listed=new Set(list.map(t=>t.key));
+    // A scripted drive can reserve exact cells in travel order. Fill the starting
+    // view first, then the road. Resident cells need no extra scheduling.
+    if (this.reserved) for (const [key,{tx,tz}] of this.reserved) {
+      if (this.tiles.has(key) || listed.has(key)) continue;
+      beyond.add(key);
+      listed.add(key);
+      list.push({key,tx,tz,gap:gapTo(x,z,tx,tz),eta:etaTo(tx,tz,player),way:true});
+    }
     for (const t of tilesAbout(anchors,STAND)) if (!listed.has(t.key)) list.push({...t,eta:60+t.gap/10});
     this.planned=now;
     // Places known to be wanted soon besides the player's own, [{x,z,r,eta}] (where a ball in flight comes down and runs on to):
@@ -233,7 +242,7 @@ export class World {
     const wide=most;
     if (open.length && loads.every(n=>n>=most)) {
       const worst=worstJob(this.pending.values(),player,(sched('margin')?open[0]:way ?? open[0]).eta,sched('margin')?8:12,false);
-      if (worst) {this.cancel(worst,'worst',player);loads[worst.worker]--;}
+      if (worst && !this.reserved?.has(worst.key)) {this.cancel(worst,'worst',player);loads[worst.worker]--;}
     }
     for (const next of open) {
       const kept=this.shelf.take(next.key);
@@ -255,7 +264,9 @@ export class World {
     const stale=[],resting=[];
     for (const t of this.tiles.values()) {
       const gap=away(t.tx,t.tz),home=gapToAnchors(anchors,t.tx,t.tz)<STAND;
-      if (home && gap>keep) {if (t.shown) resting.push(t);}
+      if (this.reserved?.has(t.key)) {
+        if (!this.quick && gap>keep && t.shown) resting.push(t);
+      } else if (home && gap>keep) {if (t.shown) resting.push(t);}
       else if (!beyond.has(t.key) && gap>keep || !home && t.degraded.length && gap>this.radius+40) stale.push(t);
     }
     for (const t of stale.slice(0,Math.ceil(stale.length/12))) this.drop(t.key);
