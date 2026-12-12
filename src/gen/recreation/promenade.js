@@ -12,6 +12,7 @@ import {pierTop} from '../water/docks.js';
 import {gradeAlong} from '../buildings/site.js';
 import {hydrate} from '../buildings/plan.js';
 import {decksOf} from '../rooftop/decks.js';
+import {rideCircuit,roofClearance} from './ride.js';
 
 const RED=linear('#a43f2e'),BLUE=linear('#257392'),GOLD=linear('#de9224'),IVORY=COLOURS.white;
 const recipe=id=>({kind:'promenade',id,regions:[],paint:[],pieces:[],fences:[]});
@@ -29,7 +30,7 @@ export function planPromenade(tile) {
   for (const p of tracks) {
     const r=recipe('track '+p.id);
     r.part='coaster';
-    r.build=args=>buildTrack(p.points,clear,args);
+    r.build=args=>buildTrack(p,clear,args);
     out.push(r);
   }
   if (!parks.length) return out;
@@ -169,7 +170,8 @@ function crown(build,x,z,y,r) {
 
 // The alignment is surveyed. Where elevation is absent use a continuous rise
 // with matching end heights across the adjoining ways. All parts batch in recBuild.
-function buildTrack(points,clear,{build,own,tile,collide}) {
+function buildTrack(site,clear,{build,own,tile,collide,meta}) {
+  const {points}=site;
   if (points.length<2 || lengthOf(points)<1) return;
   const bend=roundCorners(points,6,1.5),length=lengthOf(bend);
   if (bend.length<2 || length<1) return;
@@ -203,20 +205,28 @@ function buildTrack(points,clear,{build,own,tile,collide}) {
     const y=Math.max(hall?roofAt(hall).clear+2.5:ground,ground+10+rise*Math.sin(Math.PI*s/length)**2);
     rails.push({x,z,y,s,dx,dz,at(u,h) {return [x-dz*u,this.y+h,z+dx*u];}});
   }
-  // Enforce a grade limit on either side of raised roofs.
-  for (let i=1;i<rails.length;i++) {
-    const a=rails[i-1],b=rails[i];
-    b.y=Math.max(b.y,a.y-.44*(b.s-a.s));
-  }
-  for (let i=rails.length-2;i>=0;i--) {
-    const a=rails[i],b=rails[i+1];
-    a.y=Math.max(a.y,b.y-.44*(b.s-a.s));
-  }
   // The station can be absent from a loop. Only close a short gap whose
   // ends point at each other, never bridge unrelated track fragments.
   const first=rails[0],last=rails.at(-1),gap=dist(points[0],points.at(-1));
   const alignment=q=>q.dx*(first.x-last.x)+q.dz*(first.z-last.z);
   if (gap>0 && gap<Math.min(15,length*.07) && alignment(first)>.8*gap && alignment(last)>.8*gap) rails.push(first);
+  const loop=gap===0 || rails.at(-1)===first;
+  if (loop) for (let i=1;i<rails.length;i++) {
+    const a=rails[i-1],b=rails[i],y=roofClearance(a,b,tile.vectors.nearBuildings,roofAt);
+    a.y=Math.max(a.y,y);b.y=Math.max(b.y,y);
+  }
+  // A second pass carries the grade limit across the station seam.
+  const lift=(a,b)=>{b.y=Math.max(b.y,a.y-.44*Math.hypot(a.x-b.x,a.z-b.z));};
+  for (let pass=0;pass<(loop?2:1);pass++) {
+    if (!gap) first.y=last.y=Math.max(first.y,last.y);
+    for (let i=1;i<rails.length;i++) lift(rails[i-1],rails[i]);
+    if (!gap) first.y=last.y=Math.max(first.y,last.y);
+    for (let i=rails.length-2;i>=0;i--) lift(rails[i+1],rails[i]);
+  }
+  if (meta && (meta.rides?.length ?? 0)<3 && !meta.rides?.some(r=>Math.hypot(r.path[0].x-first.x,r.path[0].z-first.z)<8)) {
+    const ride=rideCircuit(site,rails,tile,roofAt,own);
+    if (ride) (meta.rides ??= []).push(ride);
+  }
   let support=-Infinity;
   for (let i=0;i<rails.length;i++) {
     const a=rails[i],b=rails[i+1];

@@ -74,7 +74,7 @@ export function assemble(recipes,tile) {
     for (const pool of recipe.pools ?? []) {const packet=buildPool(pool,{build,tile,level:level(pool.ring)});if (packet) {const solid=poolShell(pool,tile,level(pool.ring));meshes.push(packet,solid.mesh);colliders.push(...solid.colliders);}}
     if (recipe.dock) buildDock(recipe.dock,{build,tile,pieces:recipe.pieces});
     // A build may hand back packets of its own (things that must not cast shadows, say).
-    const extra=recipe.build?.({build,fabric,tile,own,put,collide:(q,id)=>colliders.push({...q,id:`${owner}:${id}`})});
+    const extra=recipe.build?.({build,fabric,tile,own,put,meta,collide:(q,id)=>colliders.push({...q,id:`${owner}:${id}`})});
     if (extra) meshes.push(...[extra].flat().filter(Boolean));
     for (const q of recipe.solids ?? []) {const c=q.ring[0];if (own(...c)) colliders.push({type:'prism',kind:q.material==='net'?'net':recipe.kind,id:`${owner}:${q.id}`,material:q.material,ring:q.ring,y0:tile.height(...c)+(q.lift ?? -.4),y1:tile.height(...c)+q.h});}
     for (const p of recipe.pieces) put(p);
