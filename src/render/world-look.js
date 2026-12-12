@@ -1,0 +1,65 @@
+// The same world materials, prototypes and lighting in every mode.
+import * as THREE from 'three';
+import {env} from './environment.js';
+import {addSpecks} from './warm.js';
+import {createSky} from './sky.js';
+import {loadGroundTextures} from './textures.js';
+import {createVegetationPrototypes} from '../gen/vegetation/prototypes.js';
+import {GROUND_KINDS,World} from '../world/world.js';
+import {createWaterMaterial} from './water.js';
+import {createWaterMaterials,createWaterPrototypes} from '../gen/water/prototypes.js';
+import {createProps} from './props.js';
+import {createBuildingMaterials} from '../gen/buildings/materials.js';
+import {createBuildingKinds} from '../gen/buildings/prototypes.js';
+import {createRecreationMaterials} from '../gen/recreation/materials.js';
+import {createRecreationPrototypes,pieceFactories} from '../gen/recreation/pieces.js';
+import {createYardPrototypes} from '../gen/yards/pieces.js';
+import {createRooftopPrototypes} from '../gen/rooftop/pieces.js';
+import {createIndustryPrototypes} from '../gen/industry/pieces.js';
+import {createRuralPrototypes} from '../gen/rural/pieces.js';
+import {createStreetscapePrototypes} from '../gen/streetscape/pieces.js';
+import {createRailKinds,createRailMaterials} from '../gen/rails/materials.js';
+
+// Worker modules parse while the three independent texture sets load. No
+// survey requests or tile installation until the caller opens the world.
+export async function loadWorld({scene,renderer,base,quality,radius,crew}) {
+  const world=new World({scene,renderer,radius,crew});
+  try {
+    const [sky,textures,prototypes]=await Promise.all([
+      createSky(renderer,scene,{url:base+'assets/sky/daylight.hdr'}),
+      loadGroundTextures(renderer,base+'assets/ground/'),
+      createVegetationPrototypes({renderer,quality,base:base+'assets/vegetation/'}),
+    ]);
+    return {world,sky,textures,prototypes};
+  } catch (error) {
+    for (const worker of [...world.workers,...world.distance,world.scoutWorker,world.net]) worker.terminate();
+    throw error;
+  }
+}
+
+export function worldLook(time,reflects) {
+  const materials={...createRailMaterials(),water:createWaterMaterial(time,{mirror:reflects}),...createWaterMaterials(time,{mirror:reflects}),...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
+  const props=createProps(),pieces=pieceFactories();
+  const kinds={...props.kinds,...createBuildingKinds(materials),...createRecreationPrototypes(pieces),...createYardPrototypes(pieces),...createRooftopPrototypes(pieces),...createIndustryPrototypes(pieces),...createRuralPrototypes(pieces),...createStreetscapePrototypes(pieces),...createRailKinds(),...createWaterPrototypes(time)};
+  return {materials,props,kinds};
+}
+
+export function warmWorld(scene,materials,ground) {
+  addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint,ground.wear])].filter(m=>m?.isMaterial).map(material=>({material})));
+}
+
+export function worldClock({scene,sky,sun,view,plants}) {
+  plants.measureSky=function() {
+    this.environment=scene.environment;this.intensity=scene.environmentIntensity;
+    [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].forEach((n,i)=>sky.probe.sh.getIrradianceAt(new THREE.Vector3(...n),this.prototypes.uniforms.uSky.value[i]).multiplyScalar(sky.probe.intensity));
+  };
+  const minAmbient=plants.prototypes.uniforms.uMinAmbient.value.clone();
+  return (hour,origin)=>{
+    sky.setHour(hour,origin?.centerLat ?? 40);
+    sun.set(sky.light.direction,sky.light.colour,sky.light.intensity);
+    view.light(sky);
+    plants.setSun(sky.light.direction);
+    plants.prototypes.uniforms.uMinAmbient.value.copy(minAmbient).multiplyScalar(1-sky.night*.82);
+    plants.measureSky();
+  };
+}

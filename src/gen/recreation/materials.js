@@ -290,7 +290,10 @@ export function surfaceMaterial() {
         } else if (code<10.5) {                           // synthetic turf
           c*=.9+.16*mid;c*=.7+.6*rFine(w*70.,px*70.);c*=.9+.2*rFine(w*13.,px*13.);
         } else if (code<11.5 || code==18.) {              // mown grass, including golf rough
-          c*=.88+.2*broad;c*=.8+.4*rFine(w*34.,px*34.);c*=.92+.14*mid;
+          float tuft=rFine(w*34.,px*34.)-.5;
+          c*=.88+.2*broad;c*=1.+.4*tuft;c*=.92+.14*mid;
+          c+=c*vec3(.16,.035,-.12)*(mid-.5);
+          gBump=vec3(tuft,0.,mid-.5)*(.32*(1.-smoothstep(.015,.09,px)));
         } else if (code<12.5) {                           // gravel
           float s=rFine(w*30.,px*30.);
           c*=.68+.6*s;c*=.9+.16*broad;gRough=1.;
@@ -308,9 +311,18 @@ export function surfaceMaterial() {
           if (profiled) fade*=1.-smoothstep(15.1,15.4,vKind.x);
           float s=smoothstep(-.12,.12,abs(fract(u)-.5)-.25)*2.-1.;
           if (code>15.5 && code<16.5) {float t=dot(w,dir)/width;s=(s+(smoothstep(-.12,.12,abs(fract(t)-.5)-.25)*2.-1.))*.5;}
-          c*=1.+s*fade*(fair?.045:.035);
+          // Reverse the sheen with the eye across successive mower passes.
+          // On curved fairways recover the tangent from the fitted stripe field.
+          vec2 dx=dFdx(w),dy=dFdy(w);
+          vec2 grad=vec2(dFdx(u)*dy.y-dFdy(u)*dx.y,dFdy(u)*dx.x-dFdx(u)*dy.x);
+          vec2 along=vec2(grad.y,-grad.x)*sign(dx.x*dy.y-dx.y*dy.x);
+          vec2 look=cameraPosition.xz-w;
+          float nap=clamp(dot(along,look)*inversesqrt(max(1.e-16,dot(along,along)*dot(look,look))),-1.,1.);
+          c*=1.+s*fade*((fair?.045:.035)+nap*.055);
           float blade=rFine(w*(fair?46.:88.),px*(fair?46.:88.));
           c*=.9+.2*blade;c*=.91+.12*broad;c*=.95+.1*mid;
+          c+=c*vec3(.17,.055,-.09)*(broad-.5);
+          gBump=vec3(blade-.5,0.,mid-.5)*(.18*(1.-smoothstep(.012,.07,px)));
           gRough=.95;
         }
         diffuseColor.rgb=c;

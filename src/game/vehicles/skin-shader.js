@@ -118,12 +118,24 @@ if (vSkin.x>=0.) {
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.6,.62,.64),chrome);bodyRough=mix(bodyRough,.2,chrome);bodyMetal=mix(bodyMetal,.92,chrome);
   // Lamps.
   float bulb=bright*lamp,ring=smoothstep(.0,.022,s1.b),turnOn=vAt.x>0.?vLamp.z:vLamp.w;
-  vec3 lens=ahead?mix(vec3(.028,.029,.032),vec3(.5,.52,.55),bulb*(.35+.65*ring)):vec3(.24,.006,.008)*(.75+.25*smoothstep(.2,.8,abs(fract(vAt.y*46.)-.5)*2.));
+  vec3 lens=ahead?mix(vec3(.028,.029,.032),vec3(.5,.52,.55),bulb*(.35+.65*ring)):vec3(.24,.006,.008);
+  float rearLight=1.;
+  if (!ahead && lamp>0.) {
+    // The existing signed distance follows both the back and wraparound
+    // faces. Keep a dark gasket outside a narrow light guide. Subpixel
+    // lenses converge to the original signal strength at distance.
+    float nearLens=1.-smoothstep(.009,.028,px);
+    float rim=smoothstep(.003-px,.013+px,s1.r);
+    float guide=1.-smoothstep(.004,.013+px,abs(s1.r-.021));
+    float flute=(1.-smoothstep(.002,.009,px))*(abs(fract(vAt.y*46.)-.5)-.25);
+    lens*=mix(.87,(.42+.48*rim+.16*guide+flute),nearLens);
+    rearLight=mix(1.,(.14+.49*rim+.61*guide)*(1.+flute),nearLens);
+  }
   lens=mix(lens,ahead?lens:vec3(.6,.6,.62),bulb*(ahead?0.:1.));
   diffuseColor.rgb=mix(diffuseColor.rgb,lens,lamp);
   bodyRough=mix(bodyRough,.1,lamp);bodyMetal=mix(bodyMetal,ahead?.25*bulb:.04,lamp);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.17,.02),amber*lamp);
-  skinGlow+=ahead?vec3(1.,.93,.82)*5.*vLamp.x*bulb*(.25+.75*ring)+vec3(1.,.93,.82)*.12*vLamp.x*lamp:vec3(1.,.008,.006)*(.3*vLamp.x+1.15*vLamp.y)*lamp*(1.-bulb)*(1.-amber);
+  skinGlow+=ahead?vec3(1.,.93,.82)*5.*vLamp.x*bulb*(.25+.75*ring)+vec3(1.,.93,.82)*.12*vLamp.x*lamp:vec3(1.,.008,.006)*(.3*vLamp.x+1.15*vLamp.y)*lamp*(1.-bulb)*(1.-amber)*rearLight;
   skinGlow+=ahead?vec3(0.):vec3(1.,.97,.92)*2.2*vReverse*bulb;
   skinGlow=mix(skinGlow,vec3(1.,.3,.01)*1.7*turnOn,amber*lamp);
   skinGlass=glass;skinLamp=lamp;

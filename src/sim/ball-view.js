@@ -1,4 +1,5 @@
 // The ball as seen: its own shape, never smaller than the eye can follow, and the line it flew.
+import {matchBall} from './sandbox/bodies.js';
 import * as THREE from 'three';
 
 const TRAIL=720,LEAST=.0032;
@@ -11,22 +12,10 @@ function meshOf(p) {
     add(new THREE.LatheGeometry(shape,40),lit(p.color,{side:THREE.DoubleSide,roughness:.4}));
     const band=add(new THREE.RingGeometry(r*.32,r*.4,36),lit('#ffffff',{side:THREE.DoubleSide}));
     band.rotation.x=-Math.PI/2;band.position.y=.0135;
-  } else if (p.id==='football') {
-    const profile=Array.from({length:21},(_,i)=>{const t=i/20*2-1;return new THREE.Vector2(p.radius*Math.max(0,1-Math.abs(t)**2.1)**.8,t*p.length/2);});
-    const body=add(new THREE.LatheGeometry(profile,24),lit(p.color,{roughness:.7}));
-    body.rotation.x=Math.PI/2;
-    for (const s of [-1,1]) {const ring=add(new THREE.CylinderGeometry(p.radius*.74,p.radius*.67,.014,24,1,true),lit('#f3f1ea'));ring.rotation.x=Math.PI/2*s;ring.position.z=s*p.length*.29;}
-    const lace=add(new THREE.BoxGeometry(.012,.006,.1),lit('#f3f1ea'));lace.position.y=p.radius;
+  } else if (p.id==='football' || p.id==='soccer') {
+    group.add(matchBall(p));
   } else {
-    add(new THREE.SphereGeometry(p.radius,28,18),lit(p.color,{roughness:p.id==='golf'?.35:.45}));
-    if (p.id==='soccer') {
-      const g=(1+Math.sqrt(5))/2,dark=lit('#17191c');
-      for (const [x,y,z] of [[0,1,g],[0,1,-g],[0,-1,g],[0,-1,-g],[1,g,0],[1,-g,0],[-1,g,0],[-1,-g,0],[g,0,1],[g,0,-1],[-g,0,1],[-g,0,-1]]) {
-        const patch=add(new THREE.CircleGeometry(p.radius*.37,5),dark);
-        patch.position.set(x,y,z).setLength(p.radius*.985);
-        patch.lookAt(patch.position.clone().multiplyScalar(2));
-      }
-    }
+    add(new THREE.SphereGeometry(p.radius,28,18),lit(p.color,{roughness:.35})).receiveShadow=true;
   }
   return group;
 }

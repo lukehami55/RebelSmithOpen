@@ -48,6 +48,25 @@ test('local silhouettes keep concave corners, upper and lower bounds and canopy 
   assert.equal(data.some(Boolean),false);
 });
 
+test('indexed silhouettes match raw footprints across split rows, clipping and overlaps',()=>{
+  const ring=[[-4,0],[-4,9],[12,9],[12,0],[8,0],[8,6],[3,6],[3,0]];
+  const wings={...house,ring,y1:28,box:[-4,0,12,9]};
+  const indexed={...tile(),colliders:[wings,{...house,box:[0,0,6,6]}]};
+  const raw={...indexed,colliders:indexed.colliders.map(({box,...c})=>c)};
+  const a=new Uint8Array(256*256*4),b=a.slice();
+  for (const x of [-192,-186,-12,0,12]) for (const z of [-192,-186,0,12]) {
+    drawHeights(a,[indexed],x,0,z);
+    drawHeights(b,[raw],x,0,z);
+    assert.deepEqual(a,b);
+    if (x===0 && z===0) {
+      assert.equal(at(a,1,2)[0],28);
+      assert.equal(at(a,5,2)[0],18);
+      assert.equal(at(a,9,2)[0],0);
+      assert.equal(at(a,9,10)[0],28);
+    }
+  }
+});
+
 test('the camera crosses a snap boundary without moving the house or re-uploading on every frame',()=>{
   const t=tile(),world={tiles:new Map([['a',t]]),destroyed:new Set(),onTile(fn){this.change=fn;return ()=>this.change=null;}};
   assert.equal(createLocalSky(world,false),null);

@@ -1,34 +1,20 @@
+import {loadWorld,worldLook,worldClock,warmWorld} from './render/world-look.js';
 // Boot: renderer, sky, kits, world, game and menus.
 import * as THREE from 'three';
 import {toGeo,toWorld,withinUsCoverage} from './data/geography.js';
 import {frameOf} from './data/frame.js';
-import {createSky,DEFAULT_HOUR,sunAt} from './render/sky.js';
+import {DEFAULT_HOUR,sunAt} from './render/sky.js';
 import {phaseOf,placeSeason,season,seasonReady,setSeason,SUMMER} from './render/season.js';
 import {flipForTools,goFull,isLean} from './render/season-variants.js';
 import {createSun} from './render/sun.js';
-import {loadGroundTextures} from './render/textures.js';
 import {createGroundMaterials} from './render/ground-materials.js';
-import {createWaterMaterial} from './render/water.js';
 import {setAnchor} from './render/anchor.js';
 import {createWaterMirror} from './render/water-mirror.js';
 import {createLocalSky} from './render/local-sky.js';
-import {createWaterMaterials,createWaterPrototypes} from './gen/water/prototypes.js';
 import {createView} from './render/view.js';
-import {addSpecks,drawOnce} from './render/warm.js';
+import {drawOnce} from './render/warm.js';
 import {prepare,prepareState,prepareTick,prepareWith} from './render/prepare.js';
 import {Instancer} from './render/instancer.js';
-import {createProps} from './render/props.js';
-import {createBuildingMaterials} from './gen/buildings/materials.js';
-import {createBuildingKinds} from './gen/buildings/prototypes.js';
-import {createRecreationMaterials} from './gen/recreation/materials.js';
-import {createRecreationPrototypes,pieceFactories} from './gen/recreation/pieces.js';
-import {createYardPrototypes} from './gen/yards/pieces.js';
-import {createRooftopPrototypes} from './gen/rooftop/pieces.js';
-import {createIndustryPrototypes} from './gen/industry/pieces.js';
-import {createRuralPrototypes} from './gen/rural/pieces.js';
-import {createStreetscapePrototypes} from './gen/streetscape/pieces.js';
-import {createRailKinds,createRailMaterials} from './gen/rails/materials.js';
-import {createVegetationPrototypes} from './gen/vegetation/prototypes.js';
 import {VegetationLod} from './gen/vegetation/lod.js';
 import {createGrass} from './gen/vegetation/grass.js';
 import {roadStart} from './game/core/road-start.js';
@@ -37,7 +23,6 @@ import {env} from './render/environment.js';
 import {createLamps} from './render/lamps.js';
 import {createWaterLife} from './game/water/life.js';
 import {createWildlife} from './game/wildlife/index.js';
-import {GROUND_KINDS,World} from './world/world.js';
 import {Horizon} from './world/horizon.js';
 import {createGame} from './game/index.js';
 import {createShell} from './ui/shell.js';
@@ -92,31 +77,20 @@ const linked=params.get('at')?.split(',').map(Number);
 if (linked?.length===2 && withinUsCoverage(...linked)) go({name:params.get('name') || `${linked[0].toFixed(4)}, ${linked[1].toFixed(4)}`,lat:linked[0],lon:linked[1]});
 else shell.start();
 
-const sky=await createSky(renderer,scene,{url:`${base}assets/sky/daylight.hdr`});
+const {world,sky,textures,prototypes}=await loadWorld({scene,renderer,base,quality:settings.quality,
+  radius:Number(params.get('radius')) || tier.radius,crew:Number(params.get('crew')) || 0});
 const sun=createSun(scene,sky.light.direction,tier.shadows);
-const ground=createGroundMaterials(await loadGroundTextures(renderer,`${base}assets/ground/`));
+const ground=createGroundMaterials(textures);
 const reflects=settings.quality==='high';
-const materials={...createRailMaterials(),water:createWaterMaterial(time,{mirror:reflects}),...createWaterMaterials(time,{mirror:reflects}),...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
-const props=createProps(),pieces=pieceFactories();
+const {materials,props,kinds}=worldLook(time,reflects);
 // ?impearly=1: impostors leave empty pixels before reading their frames; ?farshadow=0: far trees (520 m on) lit without the shadow maps.
-const plants=new VegetationLod({scene,early:params.get('impearly')==='1',farShadow:params.get('farshadow')!=='0',prototypes:await createVegetationPrototypes({renderer,quality:settings.quality,base:`${base}assets/vegetation/`})});
+const plants=new VegetationLod({scene,early:params.get('impearly')==='1',farShadow:params.get('farshadow')!=='0',prototypes});
 plants.setHorizon(tier.radius-150,tier.radius-10);
 plants.setFarLimit(2300,2900);
-// Foliage is lit by the same sky probe as everything else.
-plants.measureSky=function() {
-  this.environment=scene.environment;this.intensity=scene.environmentIntensity;
-  [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].forEach((n,i)=>sky.probe.sh.getIrradianceAt(new THREE.Vector3(...n),this.prototypes.uniforms.uSky.value[i]).multiplyScalar(sky.probe.intensity));
-};
-// --- the hour ----------------------------------------------------------------
-const minAmbient=plants.prototypes.uniforms.uMinAmbient.value.clone();
+const lightWorld=worldClock({scene,sky,sun,view,plants});
 let hourAt=0,hourTo=null,hourWant=null,seasonLoad=null;
 function setHour(hour) {
-  sky.setHour(hour,origin?.centerLat ?? 40);
-  sun.set(sky.light.direction,sky.light.colour,sky.light.intensity);
-  view.light(sky);
-  plants.setSun(sky.light.direction);
-  plants.prototypes.uniforms.uMinAmbient.value.copy(minAmbient).multiplyScalar(1-sky.night*.82);
-  plants.measureSky();
+  lightWorld(hour,origin);
   settings.hour=sky.hour;
 }
 /** The time of year; the sun's way and everything lit by it follow. */
@@ -127,7 +101,7 @@ function setYear(phase) {
 }
 setSeason(phaseOf(params.get('season')) ?? SUMMER);
 setPresets(h=>sunAt(h,40).elevation);
-setHour(Number(params.get('hour')) || settings.hour || DEFAULT_HOUR);
+setHour(settings.hour ?? DEFAULT_HOUR);
 /** The next named time of day, reached over a couple of seconds. */
 function nextHour() {
   const at=hourTo ?? sky.hour,list=getPresets(),next=list.find(([,h])=>h>at+.05) ?? list[0];
@@ -176,16 +150,16 @@ addEventListener('keydown',event=>{if (event.code==='KeyT' && state==='play' && 
 addEventListener('keydown',event=>{if (event.code==='KeyY' && state==='play' && !event.repeat && !game.hud.mapOpen && !event.ctrlKey && !event.altKey && !event.metaKey && !/INPUT|SELECT/.test(event.target.tagName)) nextSeason();});
 const glide=createGlide({colliders:(x,z,r)=>world.colliders(x,z,r),ground:(x,z)=>world.groundAt(x,z)?.y});
 const parked=new Map();
-const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(materials),...createRecreationPrototypes(pieces),...createYardPrototypes(pieces),...createRooftopPrototypes(pieces),...createIndustryPrototypes(pieces),...createRuralPrototypes(pieces),...createStreetscapePrototypes(pieces),...createRailKinds(),...createWaterPrototypes(time)},{
+const instancer=new Instancer(scene,kinds,{
   'car.parked':{
     add(key,packet) {if (!parked.has(key)) parked.set(key,[]);parked.get(key).push(game.fleet.addPacket(packet));},
     remove(key) {for (const group of parked.get(key) ?? []) game.fleet.removePacket(group);parked.delete(key);},
   },
   'veg:':plants.external(),
 });
-const world=new World({scene,renderer,ground,materials,instancer,radius:Number(params.get('radius')) || tier.radius,crew:Number(params.get('crew')) || 0});
+Object.assign(world,{ground,materials,instancer});
 const localSky=createLocalSky(world,settings.quality!=='low');
-addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint,ground.wear])].filter(m=>m?.isMaterial).map(material=>({material})));
+warmWorld(scene,materials,ground);
 const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
 // The far country's own looks are linked before play too (hidden stand-ins), and a patch's meshes as it is installed.
 scene.add(horizon.standIns());

@@ -38,18 +38,24 @@ export function drawHeights(data,tiles,x,y,z) {
           }
         }
       } else if (c.kind==='building' && c.ring && !c.gone && !c.standin && c.y1>y && c.y1-c.y0>1) {
+        // A visible tile can reach far outside the reflection map. The
+        // collider index has already measured these footprints.
+        const b=c.box;
+        if (b && (b[2]<x || b[0]>=x+SPAN || b[3]<z || b[1]>=z+SPAN)) continue;
         const ring=c.ring,top=code(c.y1),bottom=code(c.y0);
-        let min=Infinity,max=-Infinity;
-        for (const p of ring) {min=Math.min(min,p[1]);max=Math.max(max,p[1]);}
+        let min=b?.[1] ?? Infinity,max=b?.[3] ?? -Infinity;
+        if (!b) for (const p of ring) {min=Math.min(min,p[1]);max=Math.max(max,p[1]);}
         for (let j=Math.max(0,Math.ceil((min-z)/CELL-.5));j<SIZE && z+(j+.5)*CELL<max;j++) {
-          xs.length=0;
+          let n=0;
           const row=z+(j+.5)*CELL;
-          for (let i=0,a=ring.at(-1);i<ring.length;a=ring[i++]) {
+          for (let i=0,a=ring[ring.length-1];i<ring.length;a=ring[i++]) {
             const b=ring[i];
-            if ((a[1]>row)!==(b[1]>row)) xs.push((a[0]+(row-a[1])*(b[0]-a[0])/(b[1]-a[1])-x)/CELL-.5);
+            if ((a[1]>row)!==(b[1]>row)) xs[n++]=(a[0]+(row-a[1])*(b[0]-a[0])/(b[1]-a[1])-x)/CELL-.5;
           }
-          xs.sort((a,b)=>a-b);
-          for (let h=1;h<xs.length;h+=2) for (let i=Math.max(0,Math.ceil(xs[h-1]));i<SIZE && i<xs[h];i++) {
+          // A single span is the common case, even on concave buildings.
+          if (n>2) {xs.length=n;xs.sort((a,b)=>a-b);}
+          else if (n===2 && xs[0]>xs[1]) {const tmp=xs[1];xs[1]=xs[0];xs[0]=tmp;}
+          for (let h=1;h<n;h+=2) for (let i=Math.max(0,Math.ceil(xs[h-1]));i<SIZE && i<xs[h];i++) {
             const k=(j*SIZE+i)*4,occupied=data[k+3] && !data[k+2];
             data[k]=occupied?Math.max(data[k],top):top;
             data[k+1]=occupied?Math.min(data[k+1],bottom):bottom;

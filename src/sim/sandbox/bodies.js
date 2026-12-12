@@ -107,7 +107,7 @@ function golfGeometry() {
   });
 }
 
-function soccerGeometry() {
+function soccerGeometry(compact=false) {
   const {vertices,faces}=icosahedron(0),neighbors=vertices.map(()=>new Set()),patches=[];
   const cut=(a,b)=>vertices[a].clone().lerp(vertices[b],1/3).normalize();
   faces.forEach(([a,b,c])=>{
@@ -127,13 +127,14 @@ function soccerGeometry() {
   vertices.forEach((center,i)=>{
     patches.push({center,corners:sortAround(center,Array.from(neighbors[i],j=>cut(i,j))),part:1});
   });
+  const steps=compact?2:5;
   for (const patch of patches) {
     const {corners}=patch;
-    patch.edge=corners.flatMap((corner,i)=>Array.from({length:5},(_,j)=>
-      corner.clone().lerp(corners[(i+1)%corners.length],j/5).normalize()));
+    patch.edge=corners.flatMap((corner,i)=>Array.from({length:steps},(_,j)=>
+      corner.clone().lerp(corners[(i+1)%corners.length],j/steps).normalize()));
   }
   const tangent=new THREE.Vector3();
-  return sphericalPatches(patches,[.24,.48,.70,.86,.94,.976,1],({center},edge,row,dir,point,normal)=>{
+  return sphericalPatches(patches,compact?[.55,.93,1]:[.24,.48,.70,.86,.94,.976,1],({center},edge,row,dir,point,normal)=>{
     dir.copy(center).lerp(edge,row).normalize();
     const seam=Math.max(0,(row-.94)/.06);
     point.copy(dir).multiplyScalar(1-.012*seam**2);
@@ -149,12 +150,12 @@ function withPart(geometry,id) {
   return geometry;
 }
 
-function footballGeometry() {
-  const skin=withPart(lathe(FOOTBALL_PROFILE,72).rotateX(Math.PI/2),0);
+function footballGeometry(compact=false) {
+  const skin=withPart(lathe(compact?FOOTBALL_PROFILE.filter((_,i)=>i%2===0):FOOTBALL_PROFILE,compact?32:72).rotateX(Math.PI/2),0);
   const pieces=[skin];
   const tube=(points,radius)=>{
     const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
-    const lace=withPart(new THREE.TubeGeometry(curve,14,radius,7),1);
+    const lace=withPart(new THREE.TubeGeometry(curve,compact?5:14,radius,compact?4:7),1);
     // With constant UVs the lace stays free of the leather's bump map.
     lace.attributes.uv.array.fill(0);
     pieces.push(lace);
@@ -325,6 +326,32 @@ function skinMaterial(id,uniforms) {
     `+shader.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+FRAGMENTS[id]);
   };
   return material;
+}
+
+// Regulation balls subtend only a few pixels in flight. Share cut panels
+// and laces with the large models, baking colours once into a single draw.
+export function matchBall(p) {
+  const soccer=p.id==='soccer',g=soccer?soccerGeometry(true):footballGeometry(true);
+  const {position,bodyPart}=g.attributes,colors=new Float32Array(position.count*3);
+  const leather=new THREE.Color(p.color),cream=new THREE.Color('#f3efe1'),dark=new THREE.Color('#17191c');
+  const tint=new THREE.Color();
+  for (let i=0;i<position.count;i++) {
+    const part=bodyPart.getX(i);
+    if (soccer) {
+      tint.copy(part===1?dark:cream);
+      if (bodyPart.getY(i)===1) tint.multiplyScalar(.38);
+    } else {
+      const z=Math.abs(position.getZ(i));
+      tint.copy(part===1 || Math.abs(z-.655)<.055?cream:leather);
+    }
+    tint.toArray(colors,3*i);
+  }
+  g.deleteAttribute('bodyPart');
+  g.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  g.scale(p.radius,p.radius,soccer?p.radius:p.length/2);
+  const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:soccer?.48:.74}));
+  mesh.castShadow=mesh.receiveShadow=true;
+  return mesh;
 }
 
 /** Body and finish in local units. The football's longitudinal axis is +Z and the disc's normal is +Y. */

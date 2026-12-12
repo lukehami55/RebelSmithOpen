@@ -32,6 +32,8 @@ export function loadSettings(params) {
   const out={...DEFAULTS,quality:saved.quality ?? guess(),...saved};
   if (TIERS[params.get('quality')]) out.quality=params.get('quality');
   if (!TIERS[out.quality]) out.quality='balanced';
+  const hour=params.get('hour');
+  if (hour?.trim() && Number.isFinite(Number(hour))) out.hour=Number(hour);
   const weather=params.get('weather') ?? out.weather;
   out.weather=weather==='storm'?'storm':'clear';
   return out;

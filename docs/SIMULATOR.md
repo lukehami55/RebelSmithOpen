@@ -2,7 +2,12 @@
 
 `simulator.html` is a second entry point for a room with a projector screen and a ball tracker. It opens on its own setup screen: find a place,
 drop the pins and play. It shares the world (`src/gen`, `src/world`, `src/render`) with the game. Players never need to steer or move the camera.
-`index.html` is the ordinary game and is unchanged.
+Driving (`index.html`), the four sports, Destruction and Getaway use the same generation workers, world materials and lighting.
+The simulator keeps pin-relative coordinates and summer conditions. Its intersection lights use the driving signal clock without starting civilian traffic.
+Both entries accept `?hour=0` for midnight and fractional hours such as `?hour=17.5`.
+
+Build and publish both pages together. Run `npm run check:world -- dist` on the final publication directory before deployment.
+This follows the scripts referenced by each page and rejects a simulator staged with an older world, even when both generations of assets are present.
 
 ## For the launcher
 

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
+    "check:world": "node tools/check-world.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "test": "node --test \"src/**/*.test.js\"",
     "look": "node tools/look/shoot-new.mjs --sites",

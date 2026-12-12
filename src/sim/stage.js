@@ -1,37 +1,25 @@
+import {loadWorld,worldLook,worldClock,warmWorld} from '../render/world-look.js';
+import {createLocalSky} from '../render/local-sky.js';
+import {stageSignals} from './stage-signals.js';
 // The same world the game draws (renderer, sky, kits, streaming), without its player, traffic or combat.
 import * as THREE from 'three';
 import {computeWorldOrigin} from '../data/geography.js';
 import {regionAt} from '../core/region.js';
-import {createSky,DEFAULT_HOUR} from '../render/sky.js';
+import {DEFAULT_HOUR} from '../render/sky.js';
 import {createSun} from '../render/sun.js';
-import {loadGroundTextures} from '../render/textures.js';
 import {createGroundMaterials} from '../render/ground-materials.js';
-import {createWaterMaterial} from '../render/water.js';
 import {createWaterMirror} from '../render/water-mirror.js';
-import {createWaterMaterials,createWaterPrototypes} from '../gen/water/prototypes.js';
 import {createView} from '../render/view.js';
 import {Instancer} from '../render/instancer.js';
-import {createProps} from '../render/props.js';
-import {createBuildingMaterials} from '../gen/buildings/materials.js';
-import {createBuildingKinds} from '../gen/buildings/prototypes.js';
-import {createRecreationMaterials} from '../gen/recreation/materials.js';
-import {pieceFactories} from '../gen/recreation/pieces.js';
-import {createRailKinds,createRailMaterials} from '../gen/rails/materials.js';
-import {createVegetationPrototypes} from '../gen/vegetation/prototypes.js';
 import {VegetationLod} from '../gen/vegetation/lod.js';
 import {createGrass} from '../gen/vegetation/grass.js';
 import {env} from '../render/environment.js';
 import {createLamps} from '../render/lamps.js';
 import {createFleet} from '../game/vehicles/fleet.js';
-import {GROUND_KINDS,TILE,World} from '../world/world.js';
-import {addSpecks} from '../render/warm.js';
+import {TILE} from '../world/world.js';
 import {prepare,prepareTick,prepareWith} from '../render/prepare.js';
 import {Horizon} from '../world/horizon.js';
 import {placeSeason,setSeason,SUMMER} from '../render/season.js';
-
-// Every kit of pieces there is: one added to src/gen appears here without being named.
-const KITS=import.meta.glob('../gen/*/pieces.js',{eager:true});
-const piecesOf=factories=>Object.assign({},...Object.values(KITS).flatMap(kit=>Object.entries(kit).filter(([name,f])=>/^create\w+Prototypes$/.test(name) && typeof f==='function').map(([,f])=>f(factories))));
 
 /** Is a tile about the start, the target or the way between them? */
 function onLine(key,{x,z}) {
@@ -46,47 +34,29 @@ function onLine(key,{x,z}) {
 /** rest(): while true the grass rests, unseen and unread (the sandbox's long flights, whose eye crosses its blades faster than they can be followed). */
 export async function createStage({canvas,settings,tier,base,radius=0,rest=null,initialRadius=Infinity}) {
   const view=createView(canvas,settings,tier),{renderer,scene,camera}=view,time={value:0};
-  // Fetch independent texture sets together. The renderer is shared, but
-  // none of these loaders needs the result of either of the others.
-  const [sky,textures,prototypes]=await Promise.all([
-    createSky(renderer,scene,{url:`${base}assets/sky/daylight.hdr`}),
-    loadGroundTextures(renderer,`${base}assets/ground/`),
-    createVegetationPrototypes({renderer,quality:settings.quality,base:`${base}assets/vegetation/`}),
-  ]);
+  const {world,sky,textures,prototypes}=await loadWorld({scene,renderer,base,quality:settings.quality,radius:radius || tier.radius});
   const sun=createSun(scene,sky.light.direction,tier.shadows);
   const ground=createGroundMaterials(textures);
   const reflects=settings.quality==='high';
-  const materials={...createRailMaterials(),water:createWaterMaterial(time,{mirror:reflects}),...createWaterMaterials(time,{mirror:reflects}),
-    ...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
-  const props=createProps(),factories=pieceFactories();
+  const {materials,props,kinds}=worldLook(time,reflects);
   const plants=new VegetationLod({scene,prototypes});
   plants.setHorizon(tier.radius-150,tier.radius-10);
   plants.setFarLimit(2300,2900);
-  plants.measureSky=function() {
-    this.environment=scene.environment;this.intensity=scene.environmentIntensity;
-    [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].forEach((n,i)=>sky.probe.sh.getIrradianceAt(new THREE.Vector3(...n),this.prototypes.uniforms.uSky.value[i]).multiplyScalar(sky.probe.intensity));
-  };
-  const minAmbient=plants.prototypes.uniforms.uMinAmbient.value.clone();
   let origin=null,vx=0,vz=0,px=0,pz=0;
-  function setHour(hour) {
-    sky.setHour(hour,origin?.centerLat ?? 40);
-    sun.set(sky.light.direction,sky.light.colour,sky.light.intensity);
-    view.light(sky);
-    plants.setSun(sky.light.direction);
-    plants.prototypes.uniforms.uMinAmbient.value.copy(minAmbient).multiplyScalar(1-sky.night*.9);
-    plants.measureSky();
-  }
-  setHour(settings.hour || DEFAULT_HOUR);
+  const lightWorld=worldClock({scene,sky,sun,view,plants});
+  lightWorld(settings.hour ?? DEFAULT_HOUR,origin);
 
   const fleet=createFleet(scene),parked=new Map();
-  const instancer=new Instancer(scene,{...props.kinds,...createBuildingKinds(materials),...piecesOf(factories),...createRailKinds(),...createWaterPrototypes(time)},{
+  const instancer=new Instancer(scene,kinds,{
     'car.parked':{
       add(key,packet) {if (!parked.has(key)) parked.set(key,[]);parked.get(key).push(fleet.addPacket(packet));},
       remove(key) {for (const group of parked.get(key) ?? []) fleet.removePacket(group);parked.delete(key);},
     },
     'veg:':plants.external(),
   });
-  const world=new World({scene,renderer,ground,materials,instancer,radius:radius || tier.radius});
+  Object.assign(world,{ground,materials,instancer});
+  const localSky=createLocalSky(world,settings.quality!=='low');
+  const signals=stageSignals(world);
   const fullRadius=world.radius;
   const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
   const lamps=createLamps({scene,instancer,world,renderer});
@@ -99,7 +69,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
   world.onTile((kind,tile)=>grass.invalidate(tile.bounds));
   // As the game does (main.js): every look a tile or a far patch can carry is linked while the place is made, and what a tile or a
   // patch brings is linked as it is installed (render/prepare.js), never at its first draw in flight.
-  addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint])].filter(m=>m?.isMaterial).map(material=>({material})));
+  warmWorld(scene,materials,ground);
   scene.add(horizon.standIns());
   fleet.prime?.();
   let revision=0,compiled=-1;
@@ -114,7 +84,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
   let warming=null,warmedAt=0,warmed=null,startedAt=0;
   const forward=new THREE.Vector3(),focus=new THREE.Vector3();
   return {
-    view,renderer,scene,camera,world,horizon,time,sky,fleet,grass,
+    view,renderer,scene,camera,world,horizon,time,sky,fleet,grass,localSky,signals,
     get origin() {return origin;},
     open(place) {
       origin=computeWorldOrigin(place.lat,place.lon,place.name);
@@ -122,10 +92,11 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
       // Always summer here. The season reaches the materials through light colours that start white, which read as snow lying and
       // water frozen: the game sets them when a place opens, and so must the simulator.
       setSeason(SUMMER);placeSeason(origin.centerLat,origin.centerLon,0);
-      setHour(sky.hour);
+      lightWorld(sky.hour,origin);
       warmed=null;compiled=-1;warmedAt=0;startedAt=performance.now();
       vx=vz=px=pz=0;
       plants.resetFelled?.();
+      signals.reset();
       world.open(origin);
       // Getaway reserves the entire road separately. Let workers start it
       // before filling in the outer corners of the starting neighbourhood.
@@ -180,6 +151,8 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
       focus.copy(camera.position);
       const g=world.groundAt(focus.x,focus.z);
       if (g) focus.y=g.y+Math.min(30,Math.max(0,camera.position.y-g.y));
+      signals.update(time.value);
+      localSky?.update(focus);
       sun.update(focus,forward,world.castersDirty,instancer.changed);
       world.castersDirty=instancer.changed=false;
       sky.dome.position.copy(camera.position);
