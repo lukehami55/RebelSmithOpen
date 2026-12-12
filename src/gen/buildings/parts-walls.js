@@ -12,6 +12,9 @@ const rim=(s,x,z)=>Math.min(edgeDistance(x,z,s.ring),...s.holes.map(h=>edgeDista
 /** Solids ready for measuring: {...solid, top (roofOf)}. */
 export const raise=solids=>solids.map(s=>({...s,top:s.seating?rakeOf(s):roofOf(s)}));
 
+/** Parapet height above a settled flat deck, shared by both shells and equipment. */
+export const deckRim=(s,style)=>s.area>30 && s.span>3.5?Math.min(style==='tower' && s.y1-s.y0>20?1.1:.7,(s.y1-s.foot)*.2):0;
+
 function samples(s,want=26) {
   const [w,n,e,d]=s.box,k=Math.max(.35,Math.sqrt(s.area/want)),out=[];
   for (let z=n+k/2;z<d;z+=k) for (let x=w+k/2;x<e;x+=k) if (within(s,x,z)) out.push([x,z]);

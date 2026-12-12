@@ -1,14 +1,16 @@
 // Buildings drawn as 3D parts: capitols, churches, stadiums, towers with setbacks. One recipe, one floor, one finish
 // family, one id. plan -> {solids, style, finish}; buildParts (near) and farParts share the same solids.
-import {area,centroid,clip,edgeDistance,frame as makeFrame,inside} from './poly.js';
+import {centroid,edgeDistance,frame as makeFrame,inside} from './poly.js';
+import {courtPrisms} from './parts-roof.js';
 import {readParts,partAngle,shapely} from './parts-read.js';
-import {exposedWalls,openDeck,raise,samples,settleParts,within} from './parts-walls.js';
+import {deckRim,exposedWalls,openDeck,raise,samples,settleParts,within} from './parts-walls.js';
 import {partFinish,partStyle,roofFinish,wallFinish} from './parts-style.js';
 import {column,facets,finial,grid,loft,panel,ribs,stairs,STONE,trim} from './parts-emit.js';
 import {churchWall,classicalWall,drum,facadeWall} from './parts-dress.js';
 import {piers,streetLevel,towerBalconies} from './highrise.js';
 import {seats,stadiumParts} from './parts-stadium.js';
-import {ringEdges,cap,rooftopUnits} from './flat.js';
+import {ringEdges,cap} from './flat.js';
+import {emitPlant} from '../rooftop/plant.js';
 import {gradeAlong,groundAt} from './site.js';
 import {pane,OPEN} from './openings.js';
 import {polygon,post} from './mesh.js';
@@ -21,6 +23,7 @@ import {WALLS} from './palette.js';
 import {box} from './mesh.js';
 import {kindWall,lookOf,portal,skinOf,useOf} from './parts-kinds.js';
 import {storeysBelow} from './ground-storeys.js';
+import {formalApproach,portico,porticoWall} from './parts-portico.js';
 
 const STONES=WALLS.stone.map(c=>mix(c,[.72,.69,.62],.35)),BRICKS=[...WALLS.brick,...WALLS.brickTan],SILVER=rgb('#c9cac6');
 const HOMES=new Set(['house','mobilehome','townhouse','rowhouse','tripledecker','garage','shed','strip-garage','barn']);
@@ -28,7 +31,7 @@ const LOW=new Set(['strip','retail','bigbox','pad','mainstreet','warehouse']);
 /** Parts of a building record, when they say more than its outline does: the read, or null. */
 export function partsOf(b,frame,obs) {
   if (!b.parts?.length && !b.passages?.length || b.area<40 && !(b.minHeight>2.2)) return null;
-  const f=makeFrame(frame.cx,frame.cz,partAngle(b)),read=readParts(b,f,{obs});
+  const f=makeFrame(frame.cx,frame.cz,partAngle(b)),read=readParts(b,f,{obs,surveyFrame:frame});
   return read && {...read,angle:f.angle,form:shapely(read,b)};
 }
 /** The kit is used where the parts change the form. Homes and plain shops keep the kits that know them. */
@@ -65,9 +68,12 @@ export function planParts(p,read,tile,mine) {
     // Twins are roofed alike.
     const twin=shaped && solids.find(q=>q!==s && q.roofF && q.shape===s.shape && Math.abs(q.area-s.area)<s.area*.15 && Math.abs(q.y1-s.y1)<1.5 && q.roof===s.roof);
     s.roofF=twin?twin.roofF:shaped?roofFinish(s,fin,mine?roofSample(tile,s.ring,(x,z)=>inside(x,z,s.ring) && !solids.some(q=>q!==s && q.y0>s.y0+1 && inside(x,z,q.ring)),s.box):null):null;
+    if (!shaped && s.roof) s.deckColour=roofFinish(s,fin).colour;
   }
   if (style==='stadium') stadiumParts(solids,p,tile,read);
-  return {style,finish:fin,tower:style==='tower' || style==='plain'?towerOf(p,read,solids,fin):null,solids,body:read.body,top:read.top,angle:read.angle,use,masses:Boolean(read.masses),ground:read.masses?read.ground:null};
+  if (style==='classical' && p.tint?.share>.3 && p.finish?.painted) fin.painted=p.finish.painted;
+  const entry=style==='classical' && read.form.crown?formalApproach(p,solids,read.body,tile):null;
+  return {style,finish:fin,tower:style==='tower' || style==='plain'?towerOf(p,read,solids,fin):null,solids,body:read.body,top:read.top,angle:read.angle,use,masses:Boolean(read.masses),ground:read.masses?read.ground:null,approach:entry};
 }
 /** Masses are one building: they wear what its kind was given. */
 function massFinish(p,fin) {
@@ -148,6 +154,15 @@ function settled(p,tile,floor) {
 function doorsOf(p,list,walls) {
   const out=new Map(),add=(w,door)=>{if (!out.has(w)) out.set(w,[]);out.get(w).push(door);};
   const main=walls.filter(w=>!w.hole && list[w.solid].y1>3.2 && w.edge.len>3);
+  const a=p.parts.approach;
+  if (a) {
+    const w=main.find(w=>w.solid===a.solid && w.edge.i===a.edge);
+    if (w) {
+      const bay=(a.half-.85)*2/a.bays;
+      for (let i=-1;i<=1;i++) add(w,{s:a.s+i*bay,y:a.rise+.02,w:Math.min(2.3,bay*.58),h:Math.min(4.5,(list[w.solid].y1-a.rise)*.55),main:i===0});
+      return out;
+    }
+  }
   for (const s of list) {
     if (!s.steps || s.area<7 || Math.max(s.length,s.span)<3) continue;
     const pl=s.top.planes[0],g=Math.hypot(pl[0],pl[1]),d=[-pl[0]/g,-pl[1]/g],[cx,cz]=centroid(s.ring);
@@ -219,6 +234,10 @@ export function buildParts(sink,p,tile,ctx) {
       const o={e,s0:q.s0,s1:q.s1,y0,y1,ground:q.ground,floor,wall:wall.code===WALL.concrete && style!=='tower'?{...wall,code:STONE}:wall,fin,seed,budget,crown:crowned(s) && Math.abs(Math.min(q.t0,q.t1)-s.top.eave)<.12,
         sign:q2=>{w.sign=q2;},temple:style==='classical' && s.y1>parts.body*.7 && e.len<46 && (doors.get(w)?.some(d=>d.stairs && d.s>q.s0 && d.s<q.s1) || pediment(list,e,q,s)),
         grade:t=>{const [x,z]=e.at(t,.5);return groundAt(tile,x,z);},main:q===mainSpan?.q,doors:doors.get(w)?.map(d=>({...d,y:floor+d.y}))};
+      // Exposed walls start at the neighbouring parapet. The actual deck
+      // is lower, so return the wall down to it along the foot of a setback.
+      const reveal=deckReturn(list,e,q,style);
+      if (reveal) panel(sink,e,q.s0,q.s1,y0-reveal,y0-reveal,y0,y0,{code:WALL.concrete,colour:scale(wall.colour,.72)},{floor,seed});
       if (s.steps || drums.has(s) && q.b0>1) {panel(sink,e,q.s0,q.s1,floor+q.b0,floor+q.b1,floor+q.t0,floor+q.t1,o.wall,{floor,seed});continue;}
       if (!level) {
         // Uneven below or above: the level middle is dressed, the rest is plain.
@@ -252,7 +271,15 @@ export function buildParts(sink,p,tile,ctx) {
       kindWall(to,o,{p,s,use:parts.use,skin:skinOf(p),role,sub:{...e,side,role,len:o.s1-o.s0,F:(t,y,q)=>e.F(t+o.s0,y,q),at:(t,q)=>e.at(t+o.s0,q)},body:parts.body,main:o.main});
       return;
     }
-    if (style==='classical') classicalWall(to,o);
+    if (style==='classical') {
+      const a=parts.approach;
+      if (a && list[a.solid]===s && o.e.i===a.edge && o.ground && a.s>o.s0 && a.s<o.s1) {
+        if (a.s-a.half>o.s0) classicalWall(to,{...o,s1:a.s-a.half});
+        if (a.s+a.half<o.s1) classicalWall(to,{...o,s0:a.s+a.half});
+        porticoWall(to,o,a);
+        portico(to,o.e,a,floor,o.y1,stone,tile);
+      } else classicalWall(to,{...o,formal:Boolean(a)});
+    }
     else if (style==='church') churchWall(to,{...o,tower:s.y1-s.y0>s.span*1.9 && s.area<260});
     else if (style==='stadium') seats.wall(to,{...o,s});
     else towerWall(to,o,s,{...o,f:wallLook(parts.tower,s,style),bare:s.span<2.4 && s.area<16 || o.y1-o.y0<2.6 || s.kind==='roof' || s.length<9 && s.area<90 && s.y1-s.y0>s.span*9});
@@ -290,8 +317,22 @@ const wallLook=(f,s,style)=>{
   return {...f,style:style==='plain' && k===3 && !s.wallF.glass?1:k,clad,colour:s.wallF.glass?s.wallF.colour:colour};
 };
 
+function deckReturn(list,e,q,style) {
+  if (q.b0<.5 || Math.abs(q.b0-q.b1)>.01) return 0;
+  const [x,z]=e.at((q.s0+q.s1)*.5,.14);
+  const lower=list.find(s=>s.top.kind==='flat' && Math.abs(s.y1-q.b0)<.05 && within(s,x,z));
+  return lower?deckRim(lower,style):0;
+}
+
+function deckFinish(s,parts) {
+  const fin=parts.finish,formal=parts.style==='classical',warm=formal && fin.pitched.colour[0]>fin.pitched.colour[2]*1.4;
+  const base=s.deckColour ?? fin.painted ?? (warm?fin.pitched.colour:fin.flat);
+  return {colour:s.deckColour || s.y1===parts.body?base:scale(base,s.y1<parts.body?.82:1.09),
+    code:warm || fin.painted?ROOF.seam:parts.style==='tower' || parts.style==='plain'?ROOF.gravel:ROOF.membrane};
+}
+
 function roofs(sink,p,list,walls,floor,frame,tile) {
-  const {parts,seed}=p,fin=parts.finish,deck=[fin.flat,parts.style==='tower' || parts.style==='plain'?ROOF.gravel:ROOF.membrane];
+  const {parts,seed}=p,plant=[];
   list.forEach((s,i)=>{
     if (s.finial || s.column || s.steps) return;
     if (s.seating) {seats.bowl(sink,s,floor,seed,'all',tile);return;}
@@ -308,17 +349,24 @@ function roofs(sink,p,list,walls,floor,frame,tile) {
         box(sink.buf('bldgTrim','all',false),F,-.6,.6,y+1.5,y+1.65,-.06,.06,[.5,.45,.3],[FINISH.metal,0],'');
       }
     } else {
-      const rim=s.area>30 && s.span>3.5?Math.min(parts.style==='tower' && s.y1-s.y0>20?1.1:.7,(s.y1-s.foot)*.2):0;
-      for (const q of openDeck(list,i)) cap(sink.buf('bldgRoof'),q.outer,q.holes,floor+s.y1-rim,s.roof?s.wallF.colour:fin.flat,[deck[1]*256+seed],true,frame);
+      const rim=deckRim(s,parts.style);
+      const deck=deckFinish(s,parts),y=floor+s.y1-rim;
+      for (const q of openDeck(list,i)) {
+        cap(sink.buf('bldgRoof'),q.outer,q.holes,y,deck.colour,[deck.code*256+seed],true,frame);
+        if (s.area>160 && (parts.style==='tower' || parts.style==='plain' || parts.style==='stadium')) plant.push({...q,y});
+      }
       if (rim>.1) for (const w of walls) if (w.solid===i) for (const q of w.spans) if (Math.abs(q.t0-s.y1)<.05 && Math.abs(q.t1-s.y1)<.05) {
         const e=w.edge,y=floor+s.y1,x=[FINISH.concrete,0],c=mix(s.wallF.colour,[.6,.58,.54],.3);
         polygon(sink.buf('bldgTrim','all',false),[e.F(q.s0,y),e.F(q.s1,y),e.F(q.s1,y,-.32),e.F(q.s0,y,-.32)],c,null,x);
         polygon(sink.buf('bldgWall','all',false),[e.F(q.s1,y-rim,-.32),e.F(q.s0,y-rim,-.32),e.F(q.s0,y,-.32),e.F(q.s1,y,-.32)],scale(c,.85),(_,k)=>[k%3?1:0,k<2?0:rim],[2,WALL.concrete*256+seed]);
       }
-      if ((parts.style==='tower' || parts.style==='plain' || parts.style==='stadium') && s.area>160 && !list.some(q=>q!==s && q.y0<=s.y1+.5 && q.y1>s.y1+2 && inside(...centroid(q.ring),s.ring)))
-        rooftopUnits(sink,{...p,b:{holes:s.holes}},s.ring,floor+s.y1-rim,p.random,{per:340,max:6,size:1.2});
     }
   });
+  let left=12;
+  for (const d of plant.sort((a,b)=>b.y-a.y)) {
+    left-=emitPlant(sink,p,d,frame,left);
+    if (!left) break;
+  }
   // Undersides of what stands clear of the ground.
   list.forEach((s,i)=>{
     if (s.foot<2 || s.finial) return;
@@ -386,7 +434,7 @@ function colliders(sink,p,list,floor,g,slabs) {
     n++;
     if (s.seating) {seats.colliders(sink,s,floor,g);continue;}
     if (s.column && s.round) sink.colliders.push({type:'cylinder',x:s.round.x,z:s.round.z,r:s.round.r,y0:g.lo-1,y1:floor+s.y1,kind:'post'});
-    else if (s.holes.length) for (const ring of slices(s)) sink.colliders.push({type:'prism',ring,y0:ground?g.lo-1:floor+s.foot,y1:top,kind:'building'});
+    else if (s.holes.length) for (const ring of courtPrisms(s.ring,s.holes)) sink.colliders.push({type:'prism',ring,y0:ground?g.lo-1:floor+s.foot,y1:top,kind:'building'});
     else if (s.top.kind==='loft') {
       // A dome narrows as it rises.
       const [cx,cz]=s.top.centre,body=ground?g.lo-1:floor+s.foot;
@@ -397,19 +445,6 @@ function colliders(sink,p,list,floor,g,slabs) {
   }
   for (const q of slabs) sink.colliders.push({type:'prism',ring:q.ring,y0:g.lo-1,y1:q.y,kind:'steps'});
 }
-/** A ring with a court in it, in pieces a collider can be. */
-function slices(s) {
-  const out=[],holes=s.holes.map(h=>h.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity]));
-  // Cut along the box of each court: what is left of the outline on every side of it.
-  let rest=[s.ring];
-  for (const [w,n,e,d] of holes) {
-    const next=[];
-    for (const r of rest) for (const c of [clip(r,-1,0,w),clip(r,1,0,-e),clip(clip(clip(r,1,0,-w),-1,0,e),0,-1,n),clip(clip(clip(r,1,0,-w),-1,0,e),0,1,-d)]) if (c.length>2 && Math.abs(area(c))>1) next.push(c);
-    rest=next;
-  }
-  out.push(...rest);
-  return out;
-}
 
 /** Distant shell: the same solids, roofs and colours. */
 export function farParts(sink,p,tile,{farWall,farRoof}) {
@@ -418,10 +453,14 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
   for (const w of walls) {
     const s=list[w.solid],e=w.edge;
     if (s.finial && s.y1-s.foot<4) continue;
+    const a=parts.approach;
+    if (a && a.solid===w.solid && a.edge===e.i && !w.hole) portico(sink,e,a,floor,floor+s.y1,farWall(WALL.concrete,fin.trim),tile,true);
     const skin=parts.use?skinOf(p):null,kindLook=skin && (parts.use==='school' || parts.use==='terminal')?lookOf(parts.use,skin,p.seed):null;
     const look=skin?kindLook && {...kindLook,style:kindLook.style%16,colour:parts.use==='terminal'?kindLook.colour:farWall(skin.code,skin.colour)}:parts.tower?wallLook(parts.tower,s,parts.style):null,colour=look?look.colour:skin?farWall(skin.code,skin.colour):farWall(s.wallF.code===WALL.brick?WALL.brick:WALL.concrete,s.wallF.colour);
     for (const q of w.spans) {
       const b0=q.ground?base:floor+q.b0,b1=q.ground?base:floor+q.b1,y0=floor+Math.max(q.b0,q.b1),y1=floor+Math.min(q.t0,q.t1),H=y1-y0,len=q.s1-q.s0;
+      const reveal=deckReturn(list,e,q,parts.style);
+      if (reveal) polygon(b,[e.F(q.s0,y0-reveal),e.F(q.s1,y0-reveal),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
       const hall=parts.use==='school' && s.y1>parts.body+2.2 && s.area>240 && s.area<3600 && s.span>13,plain=hall || skin && !kindLook || s.seating || s.steps || s.column || s.finial || H<2.6 || len<2 && !s.round;
       if (plain) {polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,floor+q.t1),e.F(q.s0,floor+q.t0)],colour,null,PLAIN);continue;}
       if (q.ground) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
@@ -438,7 +477,10 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
     const roof=s.roofF?farRoof(s.roofF.code,s.roofF.colour):null;
     if (s.top.kind==='loft') loft(sink,s,s.top,floor,{...s.roofF,colour:roof},0,'far');
     else if (s.top.kind!=='flat') for (const q of s.top.pieces()) polygon(b,q.poly.map(([x,z])=>[x,floor+q.at(x,z),z]).reverse(),s.steps?farWall(WALL.concrete,s.wallF.colour):roof,null,ROOFED);
-    else for (const q of openDeck(list,i)) cap(b,q.outer,q.holes,floor+s.y1-(s.area>30?.7:0),farRoof(ROOF.gravel,fin.flat),ROOFED,true);
+    else {
+      const deck=deckFinish(s,parts);
+      for (const q of openDeck(list,i)) cap(b,q.outer,q.holes,floor+s.y1-deckRim(s,parts.style),farRoof(deck.code,deck.colour),ROOFED,true);
+    }
     if (s.foot>2) for (const q of openDeck(list,i,false)) cap(b,q.outer,q.holes,floor+s.foot,scale(s.wallF.colour,.6),ROOFED,false);
   });
 }

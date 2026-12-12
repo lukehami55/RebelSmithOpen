@@ -14,20 +14,20 @@ export function storeys(h,each) {return Math.max(1,Math.round(h/each));}
  * Classical wall of one span. v: {e,s0,s1,y0,y1,ground,crown (its top carries a cornice),floor,wall,fin,seed,doors:[{s,w,y}],budget}
  */
 export function classicalWall(sink,v) {
-  const {e,s0,s1,y0,y1,wall,fin,seed}=v,len=s1-s0,H=y1-y0,ent=v.crown?entablature(H):0,n0=storeys(H-ent-.5,H>17?5.4:4.8),fh=(H-ent)/n0;
+  const {e,s0,s1,y0,y1,wall,fin,seed}=v,len=s1-s0,H=y1-y0,ent=v.crown?entablature(H):0,n0=storeys(H-ent-.5,v.formal?6.4:H>17?5.4:4.8),fh=(H-ent)/n0;
   const stone=fin.brick?fin.trim:mix(wall.colour,[.74,.72,.67],.25),rough=scale(wall.colour,.9);
   if (v.ground && n0>1) {
     panel(sink,e,s0,s1,y0,y0,y0+fh,y0+fh,fin.brick?{colour:fin.trim,code:STONE}:{...wall,colour:rough},{floor:v.floor,seed});
     panel(sink,e,s0,s1,y0+fh,y0+fh,y1,y1,wall,{floor:v.floor,seed});
-    if (len>.7) trim(sink,e,s0,s1,y0+fh-.18,y0+fh+.2,0,.16,stone);
+    if (len>.7) trim(sink,e,s0,s1,y0+fh-.18,y0+fh+.2,0,v.formal?.42:.16,stone);
   } else panel(sink,e,s0,s1,y0,y0,y1,y1,wall,{floor:v.floor,seed});
   if (v.ground && len>.7) trim(sink,e,s0-.02,s1+.02,y0-.4,y0+.75,0,.2,scale(stone,.94));
   if (v.crown && H>2.2) cornice(sink,e,s0,s1,y1,ent,stone,v.balustrade);
   if (len<1.9 || H<2.8) return;
-  const bay=H>14?4.1:3.6,n=Math.max(1,Math.round(len/bay)),w=len/n,ww=Math.min(1.7,w*.46),order=v.budget.columns>0 && len>9 && H>9 && n0>1 && w>2.6;
+  const bay=v.formal?4.6:H>14?4.1:3.6,n=Math.max(1,Math.round(len/bay)),w=len/n,ww=Math.min(1.7,w*.46),order=v.budget.columns>0 && len>9 && H>9 && n0>1 && w>2.6;
   const first=v.ground && n0>1?1:0;
   for (let k=0;k<n0;k++) {
-    const yf=y0+k*fh,tall=k===first && n0>1,hh=Math.min(tall?3.7:2.9,fh-(k===0 && v.ground?2:1.5));
+    const yf=y0+k*fh,tall=k===first && n0>1,hh=Math.min(v.formal?(tall?4.7:k===0?1.95:3.35):tall?3.7:2.9,fh-(k===0 && v.ground?2:1.5));
     if (hh<.7) continue;
     for (let i=0;i<n;i++) {
       const s=s0+w*(i+.5),y=yf+(k===0 && v.ground?1.35:.95),door=v.doors?.find(q=>Math.abs(q.s-s)<q.w/2+ww/2+.2 && y<q.y+q.h && y+hh>q.y);

@@ -1,7 +1,8 @@
 // Masses of a large flat-roofed building, cut from the surveyed heights of its roof: towers, wings, halls and low links,
 // each a straight-sided piece of the outline with one height. Plain data in the form readParts gives.
-import {area,cleanRing,orientedBox} from './poly.js';
-import {fromRing,intersect,offset,polygonRegion,toPolygons,union} from '../ground/clip.js';
+import {area,cleanRing,edgeDistance,orientedBox} from './poly.js';
+import {convexHull} from './roof.js';
+import {areaOf,fromRing,intersect,offset,polygonRegion,subtract,toPolygons,union} from '../ground/clip.js';
 
 const STEP=1.5,LEAST=70,MOST=14;
 
@@ -15,8 +16,9 @@ export function roofLattice(cells,frame,ring,isInside) {
     const near=[];
     for (let b=-1;b<=1;b++) for (let a=-1;a<=1;a++) {const v=i+a>=0 && i+a<cols && j+b>=0 && j+b<rows?y[(j+b)*cols+i+a]:NaN;if (v===v) near.push(v);}
     const [u,v]=frame.local(x,z),h=near.length>2?near.sort((p,q)=>p-q)[near.length>>1]:NaN;
-    if (h===h) known.push({u,v,y:h});
-    out.push({u,v,y:h});
+    const p={u,v,y:h,index:j*cols+i,seen:h===h && Number.isFinite(y[j*cols+i])};
+    if (h===h) known.push(p);
+    out.push(p);
   }
   if (known.length<out.length*.35 || known.length<30) return null;
   const thin=known.filter((_,i)=>i%Math.ceil(known.length/900)===0);
@@ -61,12 +63,57 @@ export function cutMasses(points,box,cell,lines) {
   return done;
 }
 
+// A compact upper level surrounded on all sides by one lower roof can
+// disappear in the 8th/92nd percentiles, or become a staircase of cuts.
+// Lift it out first, retaining the hull of the actual connected returns.
+function upperDecks(lattice,cells,whole,frame,ground,isInside) {
+  const {cols,rows,step}=cells,grid=new Array(cols*rows),seen=new Uint8Array(grid.length),decks=[];
+  for (const p of lattice) if (p.seen) grid[p.index]=p;
+  for (const start of lattice) {
+    if (!start.seen || seen[start.index] || decks.length>=4) continue;
+    const group=[start],edge=new Set();
+    seen[start.index]=1;
+    let missing=0;
+    for (let k=0;k<group.length;k++) {
+      const i=group[k].index;
+      for (const j of [i-cols,i+cols,i%cols?i-1:-1,(i+1)%cols?i+1:-1]) {
+        const p=grid[j];
+        if (!p) {missing++;continue;}
+        if (Math.abs(p.y-start.y)>.75) edge.add(p);
+        else if (!seen[j]) {seen[j]=1;group.push(p);}
+      }
+    }
+    const coverage=group.length*step*step;
+    if (group.length<12 || coverage<80 || group.length>lattice.length*.28 || edge.size<10 || missing>edge.size*.28) continue;
+    const collar=[...edge],base=middle(collar),top=middle(group);
+    if (top-base<2.1 || base-ground<2.5 || collar.filter(p=>Math.abs(p.y-base)<.9).length<edge.size*.85) continue;
+    const hull=convexHull(group.map(p=>frame.world(p.u,p.v)));
+    if (hull.length<3 || hull.length>24 || orientedBox(hull).d<step*1.8) continue;
+    const region=offset(polygonRegion([{outer:hull}]),step*.45,{round:false}),size=areaOf(region);
+    if (size>coverage*1.14 || size<coverage*.82 || areaOf(intersect(whole,region))<size-.1) continue;
+    // A light well, another level or a deep notch inside the hull rules it out.
+    const ring=fromRing(region[0]);
+    if (collar.some(p=>{
+      const pt=frame.world(p.u,p.v);
+      return isInside(...pt,ring) && edgeDistance(...pt,ring)>step*.4;
+    })) continue;
+    decks.push({region,y:top});
+    for (const p of group) p.y=base;
+  }
+  return decks;
+}
+
 /** -> {solids, body, top, angle, form, masses:true, ground} or null where the roof is one level. */
 export function massParts(b,reg,obs,isInside) {
   const cells=obs?.cells;
   if (!cells) return null;
   const frame=reg.frame,lattice=roofLattice(cells,frame,b.outer,(x,z,r)=>isInside(x,z,r) && !(b.holes ?? []).some(h=>isInside(x,z,h)));
   if (!lattice) return null;
+  let lowest=Infinity,highest=-Infinity;
+  for (const p of lattice) {lowest=Math.min(lowest,p.y);highest=Math.max(highest,p.y);}
+  if (highest-lowest<2.1) return null;
+  const whole=polygonRegion([{outer:reg.ring,holes:b.holes ?? []}]);
+  const upper=obs.tree>.25 || lattice.length<55?[]:upperDecks(lattice,cells,whole,frame,obs.ground,isInside);
   const lines={u:[],v:[]},R=reg.local;
   for (let i=0;i<R.length;i++) {
     const p=R[i],q=R[(i+1)%R.length];
@@ -84,16 +131,20 @@ export function massParts(b,reg,obs,isInside) {
     if (l && p.y-l.y<STEP) {l.y=(l.y*l.n+p.y*p.n)/(l.n+p.n);l.n+=p.n;l.list.push(p);}
     else levels.push({y:p.y,n:p.n,list:[p]});
   }
-  if (levels.length<2) return null;
-  const whole=polygonRegion([{outer:reg.ring,holes:b.holes ?? []}]),solids=[];
-  for (const l of levels) {
-    const rects=l.list.map(p=>polygonRegion([{outer:[[p.rect[0],p.rect[1]],[p.rect[2],p.rect[1]],[p.rect[2],p.rect[3]],[p.rect[0],p.rect[3]]].map(([u,v])=>frame.world(u,v)),holes:[]}]));
-    const region=offset(offset(intersect(whole,union(...rects.map(r=>offset(r,.02)))),.03),-.03);
+  if (levels.length<2 && !upper.length) return null;
+  const solids=[],lower=subtract(whole,...upper.map(q=>q.region));
+  for (const l of [...levels,...upper]) {
+    let region=l.region;
+    if (!region) {
+      const rects=l.list.map(p=>polygonRegion([{outer:[[p.rect[0],p.rect[1]],[p.rect[2],p.rect[1]],[p.rect[2],p.rect[3]],[p.rect[0],p.rect[3]]].map(([u,v])=>frame.world(u,v)),holes:[]}]));
+      region=levels.length===1?lower:offset(offset(intersect(lower,union(...rects.map(r=>offset(r,.02)))),.03),-.03);
+    }
     for (const p of toPolygons(region)) {
-      const ring=cleanRing(fromRing(p.outer),.12),A=Math.abs(area(ring));
+      const ring=cleanRing(fromRing(p.outer),.12),holes=p.holes.map(q=>cleanRing(fromRing(q),.12)).filter(q=>q.length>2 && Math.abs(area(q))>4);
+      const A=Math.abs(area(ring))-holes.reduce((sum,h)=>sum+Math.abs(area(h)),0);
       if (ring.length<3 || A<12) continue;
       const o=orientedBox(ring);
-      solids.push({id:`m${solids.length}`,ring,holes:p.holes.map(q=>cleanRing(fromRing(q),.12)).filter(q=>q.length>2 && Math.abs(area(q))>4),y0:0,y1:Math.max(3,l.y-obs.ground+.55),stated:true,shape:'flat',rh:0,dir:null,across:false,
+      solids.push({id:`m${solids.length}`,ring,holes,y0:0,y1:Math.max(3,l.y-obs.ground+.55),stated:true,shape:'flat',rh:0,dir:null,across:false,
         flatSaid:true,wall:'',roof:'',wallMat:'',roofMat:'',name:'',kind:'',round:null,area:A,span:o.d,length:o.w,
         box:ring.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity])});
     }

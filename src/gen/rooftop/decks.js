@@ -13,7 +13,7 @@ import {groundAtFront} from '../buildings/retail.js';
 import {baseGround,penthouse} from '../buildings/highrise.js';
 import {roofLevels,wallTop,measuredPitch,tintedPitch} from '../buildings/massroof.js';
 import {partFloor} from '../buildings/parts.js';
-import {raise,settleParts,openDeck} from '../buildings/parts-walls.js';
+import {deckRim,raise,settleParts,openDeck} from '../buildings/parts-walls.js';
 import {fits,rectangle} from './geometry.js';
 
 // Return the exposed surfaces in world metres. House planes use the same
@@ -26,7 +26,7 @@ export function decksOf(p,tile) {
     const {floor}=partFloor(p,tile),list=settleParts(raise(p.parts.solids));
     return list.flatMap((s,i)=>{
       if (s.top.kind!=='flat' || s.finial || s.steps || s.column || s.seating) return [];
-      const rim=s.area>30 && s.span>3.5?Math.min(p.parts.style==='tower' && s.y1-s.y0>20?1.1:.7,(s.y1-s.foot)*.2):0;
+      const rim=deckRim(s,p.parts.style);
       return openDeck(list,i).map(q=>deck(floor+s.y1-rim,q.outer,q.holes));
     });
   }

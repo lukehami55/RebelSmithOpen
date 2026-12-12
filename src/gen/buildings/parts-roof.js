@@ -2,6 +2,7 @@
 import earcut from 'earcut';
 import {area,centroid,clip,frame as makeFrame,inside,orientedBox} from './poly.js';
 import {decompose} from './wings.js';
+import {fromRing,intersect,polygonRegion,rectRegion,toPolygons} from '../ground/clip.js';
 import {envelope,planeAt,solid,topAt,within,heightAt} from './roof.js';
 
 export const PROFILE={
@@ -17,6 +18,29 @@ export const triangles=(ring,holes=[])=>{
   for (let i=0;i<t.length;i+=3) out.push([t[i],t[i+1],t[i+2]].map(k=>[flat[k*2],flat[k*2+1]]));
   return out;
 };
+// A prism has no inner rings. Cut through each court, not around its
+// bounding box, so the solid corners of a rotated or curved wing remain.
+export function courtPrisms(ring,holes) {
+  const whole=polygonRegion([{outer:ring,holes}]);
+  const cuts=holes.map(h=>{
+    const xs=h.map(p=>p[0]);
+    return (Math.min(...xs)+Math.max(...xs))/2;
+  }).sort((a,b)=>a-b);
+  const xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]),lo=Math.min(...zs)-1,hi=Math.max(...zs)+1;
+  let start=Math.min(...xs)-1;
+  const out=[];
+  for (const end of [...cuts,Math.max(...xs)+1]) {
+    if (end-start<.001) continue;
+    for (const p of toPolygons(intersect(whole,rectRegion([start,lo,end,hi])))) {
+      const outer=fromRing(p.outer);
+      if (p.holes.length) out.push(...triangles(outer,p.holes.map(fromRing)));
+      else if (Math.abs(area(outer))>.02) out.push(outer);
+    }
+    start=end;
+  }
+  return out;
+}
+
 /** Ridge direction of a solid: a frame at its middle, u along the ridge, with half extents. */
 function ridgeFrame(s) {
   const o=orientedBox(s.ring);

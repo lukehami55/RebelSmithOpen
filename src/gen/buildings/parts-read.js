@@ -100,7 +100,7 @@ const finite=v=>Number.isFinite(v)?v:null;
  * -> {solids, body (height of the main mass), top, angle} or null.
  * b: building with `parts`; frame: the building's; obs: what the survey shows of its roof.
  */
-export function readParts(b,frame,{obs=null,level=LEVEL}={}) {
+export function readParts(b,frame,{obs=null,surveyFrame=frame,level=LEVEL}={}) {
   if (!b.parts?.length && !b.passages?.length) return null;
   const list=[];
   for (const p of b.parts ?? []) {
@@ -117,7 +117,7 @@ export function readParts(b,frame,{obs=null,level=LEVEL}={}) {
   const known=list.filter(s=>s.y1>0),tallest=Math.max(b.height || 0,(b.levels || 0)*level,...known.map(s=>s.y1));
   for (const s of list) {
     if (s.stated) continue;
-    const seen=surveyTop(obs,frame,s.ring,others(s));
+    const seen=surveyTop(obs,surveyFrame,s.ring,[...s.holes,...others(s)]);
     if (seen!==null && seen>s.y0+1.5) s.y1=seen+(s.shape==='flat'?.5:s.rh*.4 || 0);
     else if (!(s.y1>s.y0)) s.y1=s.shape==='flat'?0:s.shape==='dome' || s.shape==='onion'?tallest:(b.height || (b.levels || 2)*level)+(s.rh || 0);
   }
@@ -141,7 +141,8 @@ export function readParts(b,frame,{obs=null,level=LEVEL}={}) {
   let k=0;
   for (const s of straight) {s.ring=welded[k++];s.holes=s.holes.map(()=>welded[k++]);}
   solids=solids.filter(s=>s.ring.length>2 && Math.abs(area(s.ring))>.25);
-  addBody(b,solids,frame,obs,level);
+  if (solids.length>1 && !b.passages?.length) solids=recesses(solids,obs,surveyFrame);
+  addBody(b,solids,surveyFrame,obs,level);
   if (b.passages?.length) solids=opened(solids,b.passages);
   if (!solids.length) return null;
   for (const s of solids) {
@@ -155,6 +156,44 @@ export function readParts(b,frame,{obs=null,level=LEVEL}={}) {
   let left=sum*.5,body=low[0]?.y1 ?? solids[0].y1;
   for (const s of low) {body=s.y1;if ((left-=s.area)<=0) break;}
   return {solids,body,top:Math.max(...solids.map(s=>s.y1))};
+}
+
+// Some flat parts outline a *lower* roof inside a taller one, not a buried
+// podium. Require a surveyed depression or a second, nested intermediate
+// roof and a shared facade. A pair of overlapping blocks alone is ambiguous.
+function recesses(solids,obs,frame) {
+  const decks=solids.filter(s=>s.y0<.3 && s.stated && s.shape==='flat' && s.y1>5 && Math.abs(area(s.ring))>40);
+  if (decks.length<2 || decks.length>48) return solids;
+  const sizes=new Map(decks.map(s=>[s,Math.abs(area(s.ring))]));
+  const region=s=>polygonRegion([{outer:s.ring,holes:s.holes}]);
+  return solids.flatMap(high=>{
+    if (high.round || !(sizes.get(high)>180)) return high;
+    const cuts=[];
+    for (const low of decks) {
+      const a=sizes.get(low);
+      if (low.y1>high.y1-2 || a>sizes.get(high)*.72 || a<Math.max(64,sizes.get(high)*.055) || low.holes.length) continue;
+      const [x,z]=centroid(low.ring);
+      if (!inside(x,z,high.ring) || high.holes.some(h=>inside(x,z,h))) continue;
+      let shared=0;
+      for (let i=0;i<low.ring.length;i++) {
+        const a=low.ring[i],b=low.ring[(i+1)%low.ring.length];
+        if ([a,b,[(a[0]+b[0])/2,(a[1]+b[1])/2]].every(p=>edgeDistance(...p,high.ring)<.18))
+          shared+=Math.hypot(a[0]-b[0],a[1]-b[1]);
+      }
+      const inner=decks.filter(m=>m.y1>low.y1+1 && m.y1<high.y1-1 && sizes.get(m)<a*.7 &&
+        m.ring.every(([x,z])=>inside(x,z,low.ring)));
+      const measured=surveyTop(obs,frame,low.ring,inner.map(s=>s.ring));
+      if (measured===null ? !(inner.length && shared>=5 && low.flatSaid) :
+          Math.abs(measured-low.y1)>Math.min(3,(high.y1-low.y1)*.4)) continue;
+      const cut=region(low);
+      if (areaOf(intersect(region(high),cut))>=a*.97) cuts.push(cut);
+    }
+    if (!cuts.length) return high;
+    const kept=toPolygons(subtract(region(high),...cuts));
+    if (kept.length!==1) return high;
+    const p=kept[0];
+    return {...high,ring:cleanRing(fromRing(p.outer),.05),holes:p.holes.map(h=>cleanRing(fromRing(h),.05)).filter(h=>h.length>2)};
+  });
 }
 
 /** A passage splits what stands in its way: walls either side, the rest of the height above. */
@@ -199,7 +238,7 @@ function addBody(b,solids,frame,obs,level) {
   for (const p of toPolygons(rest)) {
     const ring=cleanRing(fromRing(p.outer),.1);
     if (ring.length<3 || Math.abs(area(ring))<10) continue;
-    const seen=surveyTop(obs,frame,ring,solids.filter(s=>s.y0<2.6).map(s=>s.ring));
+    const seen=surveyTop(obs,frame,ring,[...p.holes.map(fromRing),...solids.filter(s=>s.y0<2.6).map(s=>s.ring)]);
     let h=seen!==null && seen>2.4?seen+.5:own || middle() || Math.min(12,tall || 7);
     // What stands on the body says how high it is.
     if (seen===null && roost>4 && Math.abs(roost-h)>1.5 && high.some(s=>s.y0===roost && inside(...centroid(s.ring),ring))) h=roost;
