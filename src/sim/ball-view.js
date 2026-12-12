@@ -84,18 +84,36 @@ function createTrail(scene) {
   };
 }
 
+// A dark keyline around both edges keeps the marker legible against sky, grass and shade.
+function marker(color,flat) {
+  const group=new THREE.Group();
+  for (const [inner,outer,ink] of [[.64,1,'#0b0c0e'],[.73,.92,color]]) {
+    const m=new THREE.Mesh(new THREE.RingGeometry(inner,outer,48),new THREE.MeshBasicMaterial({
+      color:ink,transparent:true,fog:false,toneMapped:false,depthWrite:false,depthTest:false,side:THREE.DoubleSide,
+    }));
+    m.renderOrder=10+group.children.length;
+    group.add(m);
+  }
+  if (flat) group.rotation.x=-Math.PI/2;
+  return group;
+}
+
 export function createBallView(scene,p) {
   const body=new THREE.Group(),shape=meshOf(p),trail=createTrail(scene);
   body.add(shape);
   // Where the ball lies, when it is too small to see in the grass.
-  const ring=new THREE.Mesh(new THREE.RingGeometry(.8,1,48).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#76ff03',transparent:true,opacity:.8,fog:false,toneMapped:false,depthWrite:false,depthTest:false}));
-  ring.renderOrder=9;
-  scene.add(body,ring);
+  const ring=marker('#76ff03',true),halo=marker('#ffffff',false),landing=marker('#ffbf47',true);
+  scene.add(body,ring,halo,landing);
+  landing.visible=false;
   const axis=new THREE.Vector3(),turn=new THREE.Quaternion(),ahead=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),m=new THREE.Matrix4(),q=new THREE.Quaternion(),zero=new THREE.Vector3();
   let spiral=0;
   return {
     trail,
-    show(on) {body.visible=on;if (!on) {ring.visible=false;trail.clear();trail.draw(1);}},
+    show(on) {body.visible=on;if (!on) {ring.visible=halo.visible=landing.visible=false;trail.clear();trail.draw(1);}},
+    landed(point) {
+      landing.visible=Boolean(point);
+      if (point) landing.position.set(point.x,point.y-p.radius+.025,point.z);
+    },
     /** s: ball state; plane: a disc's normal; waiting: it lies ready to be played. */
     update(dt,s,plane,camera,waiting) {
       body.position.set(s.x,s.y,s.z);
@@ -120,10 +138,14 @@ export function createBallView(scene,p) {
         turn.setFromAxisAngle(axis,back*dt);
         body.quaternion.premultiply(turn);
       }
-      ring.visible=waiting;
-      if (waiting) {
+      halo.visible=true;
+      halo.position.copy(body.position);halo.quaternion.copy(camera.quaternion);
+      halo.scale.setScalar(Math.max(size*scale*1.65,far*.018));
+      if (landing.visible) landing.scale.setScalar(Math.max(.28,camera.position.distanceTo(landing.position)*.039));
+      ring.visible=waiting || s.mode==='rest';
+      if (ring.visible) {
         const beat=1+.12*Math.sin(performance.now()/260);
-        ring.scale.setScalar(Math.max(p.width ?? p.radius,.1)*1.9*beat);
+        ring.scale.setScalar(Math.max(size*2.7,.21,far*.05)*beat);
         ring.position.set(s.x,s.y-p.radius+.03,s.z);
       }
       trail.draw(camera.aspect);

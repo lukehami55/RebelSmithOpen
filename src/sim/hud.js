@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import {brand,el} from './dom.js';
 import {distanceText} from './rules.js';
+import {createShotPlan} from './shot-plan.js';
 
 const MPH=2.23694;
 
@@ -16,9 +17,10 @@ export function createHud({ball,onAim,onMenu,onResume,onRestart,onSetup,charge=n
     for (const e of ['pointerup','pointerleave','pointercancel']) node.addEventListener(e,stop);
     node.addEventListener('click',event=>{if (event.detail===0) onAim(way);}); // from the keyboard
   }
-  const root=el('div',{className:'hud',hidden:true},
+  const plan=createShotPlan();
+  const root=el('div',{className:'hud target-hud',hidden:true},
     el('div',{className:'board'},el('span',{className:'ball',textContent:ball.name}),el('div',{},el('small',{textContent:'Shots'}),shots),el('div',{},el('small',{textContent:'To target'}),far)),
-    state,stats,tag,el('div',{className:'keys'},charge?.node,left,right,menu));
+    state,stats,tag,plan.node,el('div',{className:'keys'},charge?.node,left,right,menu));
 
   const button=(text,f,primary=false)=>el('button',{type:'button',className:primary?'btn primary':'btn',onclick:f},el('span',{textContent:text}));
   const kicker=el('p',{className:'kicker'}),heading=el('h1'),line=el('p',{className:'lead'}),resume=button('Resume',onResume,true),again=button('Play again',onRestart),elsewhere=button('New location',onSetup);
@@ -29,6 +31,7 @@ export function createHud({ball,onAim,onMenu,onResume,onRestart,onSetup,charge=n
   let quiet=0;
   const plural=n=>`${n} ${n===1?'shot':'shots'}`;
   return {
+    plan,
     play(on) {root.hidden=!on;},
     shots(n) {shots.textContent=String(n);},
     say(text,seconds=0,tone='') {state.textContent=text;state.className=`say ${tone}`;quiet=seconds?performance.now()+seconds*1000:0;},

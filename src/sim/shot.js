@@ -8,7 +8,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const number=v=>typeof v==='number' && Number.isFinite(v)?v:null;
 
 /** A message from the launcher (an object, or its JSON text) as a shot, or null when it is anything else. */
-export function readShot(data) {
+export function readShot(data,rejected=null) {
   let m=data;
   if (typeof m==='string') {try {m=JSON.parse(m);} catch {return null;}}
   if (!m || typeof m!=='object' || m.type!=='shot') return null;
@@ -16,7 +16,7 @@ export function readShot(data) {
   // A ball that reached the screen was moving toward it; a reading that says otherwise measured nothing.
   const pace=v?Math.hypot(...v):0,motion=v && v[2]>0 && pace>=SLOWEST && pace<=FASTEST?v:null;
   const speed=number(m.speed),fast=speed!==null && speed>=SLOWEST && speed<=FASTEST;
-  if (!motion && !fast) return null;
+  if (!motion && !fast) {rejected?.();return null;}
   return {motion,speed:fast?speed:pace,x:number(m.x),y:number(m.y),depth:number(m.depth),height:number(m.height),contactX:number(m.contactX)};
 }
 

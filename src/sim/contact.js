@@ -38,7 +38,7 @@ function outward(c,x,y,z,hit) {
   else {hit.nx=overlap.nx;hit.ny=0;hit.nz=overlap.nz;}
 }
 
-export function createContact(ball,arena) {
+export function createContact(ball,arena,onObstacle=null) {
   const {env,view}=arena,R=ball.width ?? ball.radius,H=ball.radius,skin=.0002+R*.015;
   const plants=new Map(),trees=new Map(),found=[],rays=[],samples=[],soup=view.solids.soup?.();
   const contact={t:0,nx:0,ny:0,nz:0,push:0,onTop:false,response:null},lie={x:0,y:0,z:0};
@@ -209,6 +209,7 @@ export function createContact(ball,arena) {
     contact.nx=best.nx;contact.ny=best.ny;contact.nz=best.nz;
     contact.t=free+H/Math.max(.15,face);contact.response=best.soft?SOFT:null;contact.onTop=best.ny>(best.soft?.45:.65);
     contact.push=best.soft?0:Math.min(bound*.45,Math.max(0,-free*face));
+    onObstacle?.(best.soft?'vegetation':best.kind ?? 'solid',s);
     return contact;
   }
 
@@ -233,6 +234,7 @@ export function createContact(ball,arena) {
       const a=(mx-p.x)/(p.radius+r),b=(my-p.cy)/(p.ry+h),c=(mz-p.z)/(p.radius+r);
       density=Math.max(density,Math.max(0,1-dot(a,b,c,a,b,c))*(p.low?.035:.85));
     }
+    if (density>.1) onObstacle?.('foliage',s);
     return density;
   }
   return {...env,solid,foliage};

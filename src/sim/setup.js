@@ -3,6 +3,7 @@ import {searchAddress,withinUsCoverage} from '../data/geography.js';
 import {addressAt,suggest} from '../ui/places.js';
 import {FARTHEST,NEAREST,distanceText} from './rules.js';
 import {brand,el} from './dom.js';
+import {grade} from './lie.js';
 
 const metres=(a,b)=>Math.hypot((a.lat-b.lat)*111320,(a.lon-b.lon)*111320*Math.cos(a.lat*Math.PI/180));
 const PINS=[['start','Start','Where you hit from'],['target','Target','What you aim at']];
@@ -21,6 +22,26 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
   const form=el('form',{className:'find'},el('div',{className:'field'},input,list),go);
   const mapBox=el('div',{className:'map','aria-label':'Map. Click to drop the pins.'}),note=el('p',{className:'map-note'});
   const say=(text,bad=false)=>{status.textContent=text;status.className='status'+(bad?' bad':'');};
+  const estimate=target && !plan?el('div',{className:'status',hidden:true}):null;
+  let survey=null;
+  function describe() {
+    if (!survey || !map || root.hidden) return;
+    const info=map.survey(pins.start,pins.target);
+    estimate.hidden=false;
+    estimate.replaceChildren(`Map estimate · ${info?.start ?? 'Surface unknown'} · ${survey.grade}`,
+      el('p',{className:info?.warning?'status bad':'status',textContent:info?.warning?`${info.warning}. Aim around it or move a pin.`:'Check the sight line at the start.'}));
+  }
+  function preview(d,valid) {
+    survey?.request.abort();
+    survey=null;estimate.hidden=true;
+    if (!valid) return;
+    const a=pins.start,b=pins.target,mine=survey={...pins,request:new AbortController(),grade:'Checking grade…'};
+    describe();
+    // Reuse the horizon's coarse heights. A slow or unavailable survey never holds up Play.
+    import('../data/terrarium.js').then(m=>m.terrariumHeights([a.lon,a.lat,b.lon,b.lat],14,mine.request.signal)).then(h=>{
+      mine.grade=grade(h[1]-h[0],d);
+    },()=>{mine.grade='Grade unknown';}).then(()=>{if (survey===mine) describe();});
+  }
 
   // --- pins ---
   function refresh() {
@@ -43,6 +64,7 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
       return;
     }
     play.disabled=target?!both || close || far:!pins.start;
+    if (estimate && (survey?.start!==pins.start || survey?.target!==pins.target)) preview(d,!play.disabled);
     if (both) say(close?'The target is too close. Move one of the pins.':far?`The target is ${distanceText(d)} away. Keep it within ${distanceText(FARTHEST)}.`:`${distanceText(d)} to the target.`,close || far);
   }
   async function findRoute() {
@@ -138,10 +160,10 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
   const root=el('section',{className:'sheet setup'},
     el('div',{className:'sheet-main'},brand(),
       el('div',{},el('p',{className:'kicker',textContent:ball.name}),el('h1',{textContent:title})),
-      form,el('div',{className:'pins',role:'group','aria-label':'Pins'},...ROWS.map(([which])=>rows[which].row)),status,play),
+      form,el('div',{className:'pins',role:'group','aria-label':'Pins'},...ROWS.map(([which])=>rows[which].row)),estimate?el('div',{},status,estimate):status,play),
     el('div',{className:'sheet-side'},mapBox,note));
   document.body.append(root);
-  import('./setup-map.js').then(m=>m.createSetupMap({container:mapBox,route:Boolean(plan),onPick:(lat,lon)=>set(active,lat,lon),onMove:set,onNear:()=>say(target?`Zooming in. Click again to drop the ${pinName()} pin.`:'Zooming in. Click again to drop the pin.')})).then(made=>{map=made;refresh();},
+  import('./setup-map.js').then(m=>m.createSetupMap({container:mapBox,route:Boolean(plan),onIdle:estimate?describe:null,onPick:(lat,lon)=>set(active,lat,lon),onMove:set,onNear:()=>say(target?`Zooming in. Click again to drop the ${pinName()} pin.`:'Zooming in. Click again to drop the pin.')})).then(made=>{map=made;refresh();},
     error=>{note.textContent='The map could not load. Check the connection and reload.';console.warn(error);});
   refresh();
   if (!plan) say(target?'Find a place, then drop the start pin and the target pin.':'Find a place, then drop a pin on it.');
