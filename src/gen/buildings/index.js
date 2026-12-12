@@ -31,6 +31,8 @@ function generate(tile) {
     // A golf venue's bay building is the ranges kit's (gen/ranges).
     if (!p.owned || claimedByRanges(tile,p.id)) continue;
     const before=sink.counts(),first=sink.colliders.length,id=`b:${p.id}`,material=materialOf(p);
+    // Apartment and civic stairs define a raised landing of their own.
+    sink.grade=p.kind==='apartment' || p.parts?.approach?null:tile.height;
     sink.own(id,material);
     try {
       buildBlock(sink,p,tile,ctx,plan);

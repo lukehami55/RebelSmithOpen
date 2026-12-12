@@ -1,5 +1,5 @@
 // Street walls of shops: one bay per tenant, each with the sign its record supports and nothing where none does.
-import {wallQuad,copingEdge} from './flat.js';
+import {wallQuad,copingEdge,ringEdges} from './flat.js';
 import {pane,OPEN} from './openings.js';
 import {box,polygon} from './mesh.js';
 import {number} from './signs.js';
@@ -12,6 +12,7 @@ import {Face,band,gable} from '../brands/fit.js';
 import {hashString} from '../../core/rng.js';
 import {joinsOn} from './skyways.js';
 import {awning} from './retail.js';
+import {mainFront,nearestDoor} from './frontage.js';
 
 /** Tenants along one wall: [{tenant, i}] for n bays. */
 export function tenantsOn(p,e,edges,n) {
@@ -29,8 +30,28 @@ export function tenantsOn(p,e,edges,n) {
   return shareBays(mine,n,e.len);
 }
 
-const glazing=(sink,e,pal,seed,{s0,s1,floor,head,pier,doorLeft,sill,primary,i})=>{
-  const w=s1-s0,gw=w-2*pier,doorW=Math.min(1.9,gw*.4),ds=doorLeft?s0+pier+doorW/2+.1:s1-pier-doorW/2-.1;
+// Keep entrance positions independent of roof equipment and sign choices.
+function shopBays(p,e,edges,primary) {
+  const single=e.len<9,unit=(p.kind==='strip'?7:8)*(1+(p.seed%31)/60);
+  let n=single?1:Math.max(1,Math.round(e.len/unit));
+  const shown=p.biz?.tenants?.length ?? 0;
+  if (primary && shown>1) {
+    const front=edges.filter(q=>q.role==='front' && q.len>4.2).reduce((s,q)=>s+q.len,0);
+    n=Math.max(n,Math.min(Math.floor(e.len/5),Math.ceil(shown*e.len/Math.max(1,front))));
+  }
+  const w=e.len/n,pier=single?.9:.55,width=Math.min(1.9,(w-2*pier)*.4);
+  return Array.from({length:n},(_,i)=>{
+    const doorLeft=((p.seed>>2)+i)%2===0;
+    return {s:w*i+(doorLeft?pier+width/2+.1:w-pier-width/2-.1),width,doorLeft,pier};
+  });
+}
+
+export function stripDoor(p,paths) {
+  const edges=ringEdges(p.reg.ring,p),e=mainFront(edges);
+  return e?.len>4.2?nearestDoor(p,e,paths,shopBays(p,e,edges,true)):null;
+}
+
+const glazing=(sink,e,pal,seed,{s0,s1,floor,head,pier,doorLeft,sill,primary,i,s:ds,width:doorW})=>{
   const g0=doorLeft?s0+pier+doorW+.2:s0+pier,g1=doorLeft?s1-pier:s1-pier-doorW-.2;
   if (primary || i%2===0) pane(sink,e.F,ds,floor+.02,doorW,head-floor-.02,OPEN.entrance,pal.frame,seed+i*3&255,.16);
   if (g1-g0>.6) pane(sink,e.F,(g0+g1)/2,floor+sill,g1-g0,head-floor-sill,OPEN.store,pal.frame,seed+i*7&255,.16);
@@ -74,11 +95,7 @@ export function skirt2(high,top,floor) {
 }
 /** A row of bays: piers, glazing, sign band, canopy. */
 export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,pitch}) {
-  const H=top-floor,single=e.len<9,unit=kind==='strip'?7+random()*3.5:8+random()*4,shown=p.biz?.tenants?.length ?? 0;
-  const front=edges.filter(q=>q.role==='front' && q.len>4.2).reduce((s,q)=>s+q.len,0);
-  let n=single?1:Math.max(1,Math.round(e.len/unit));
-  // Records show more shops than the usual width gives: units get narrower, down to 5 m.
-  if (primary && shown>1) n=Math.max(n,Math.min(Math.floor(e.len/5),Math.ceil(shown*e.len/Math.max(1,front))));
+  const H=top-floor,single=e.len<9,bays=shopBays(p,e,edges,primary),n=bays.length;
   const w=e.len/n,head=floor+Math.min(H-1.5,H>5.4?3.1:2.75),mid=Math.floor(n/2),held=new Map(tenantsOn(p,e,edges,n).map(q=>[q.i,q.item]));
   const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.metal,FADE.trim],face=new Face(e);
   // Gutters and downpipes hang below a sloped roof's eave; piers and lamps stand out from the wall.
@@ -86,7 +103,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
   if (!single) face.block(e.len-.3,e.len+.3,floor,top+2);
   if (p.number && primary && e.len>5) number(sink,face,p.number,{s:1.1,y0:head+.22,y1:top-.3,h:.32,wall:pal.wall});
   for (let i=0;i<n;i++) {
-    const s0=w*i,s1=w*(i+1),pier=single?.9:.55,t=held.get(i) ?? null,raisedBay=!pitch && primary && n>2 && (i===mid || i%4===1) && kind==='strip';
+    const s0=w*i,s1=w*(i+1),{pier}=bays[i],t=held.get(i) ?? null,raisedBay=!pitch && primary && n>2 && (i===mid || i%4===1) && kind==='strip';
     const colour=raisedBay?pal.upper:i%3===1 && kind==='strip'?mix(pal.wall,pal.upper,.5):pal.wall,up=raisedBay?top+.9:top;
     const bandTo=pal.base?floor+.95:floor;
     if (pal.base) wallQuad(sink,e,s0,s1,floor,bandTo,pal.base.code,pal.base.colour,seed,{top:up,floor});
@@ -101,7 +118,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
       box(b,e.F,s0-.03,s1+.03,up-.22,up+.02,0,.06,pal.coping,x,'b');
     }
     const r=t?.brand?recipeById(t.brand):null,awned=r?Boolean(r.awning):random()<.4 && up-head>1.75,signY=head+(awned?.95:.28);
-    glazing(sink,e,pal,seed,{s0,s1,floor,head,pier,doorLeft:random()<.5,sill:random()<.35?.55:.04,primary,i});
+    glazing(sink,e,pal,seed,{s0,s1,floor,head,...bays[i],sill:random()<.35?.55:.04,primary,i});
     if (t) putSign(sink,face,t,[band(s0+.12,s1-.12,signY,up-(raisedBay?.3:.26),{wall:colour,at:.4,margin:.1})],{h:Math.min(.62,(up-signY)*.42),hang:{s:s0+.45,y:floor+2.75,top:up-.3}});
     else if (primary && up-signY>.9) box(sink.buf('bldgTrim','all',false),e.F,s0+w*.18,s1-w*.18,signY+.1,signY+Math.min(.7,(up-signY)*.5),0,.05,mix(colour,pal.upper,.6),[FINISH.paint,0],'b');
     if (awned) awning(sink,e,s0+pier-.15,s1-pier+.15,head+.05,r?.awning?hex(r.awning):pal.accent);
@@ -175,12 +192,10 @@ export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,grou
     if (!on) putSign(sink,face,who,flush,{h:primary?text:text*.85,seed,hang:skirt?null:{s:.5,y:floor+2.75,top:top-.2}});
   }
 }
-/** Pick-up window, its shelf and roof, and a menu board round the corner. */
-export function driveWindow(sink,p,e,{floor,top,pal,tile,seed}) {
-  const s=e.len*.36,y=floor+.95,T=sink.buf('bldgTrim');
+/** Pick-up window, shelf and roof on the lane's wall. */
+export function driveWindow(sink,p,e,{floor,top,pal,seed,grade}) {
+  const s=p.driveThrough.s,y=Math.min(top-1.65,grade(s)+.99),T=sink.buf('bldgTrim');
   pane(sink,e.F,s,y,1.7,1.35,OPEN.punched,pal.frame,seed+5&255,.1);
   box(T,e.F,s-1,s+1,y-.08,y,0,.35,scale(pal.coping,.8),[FINISH.metal,0],'b');
   box(T,e.F,s-1.7,s+1.7,Math.min(top-.6,floor+3),Math.min(top-.42,floor+3.18),0,1.5,pal.coping,[FINISH.metal,0],'b');
-  const [x,z]=e.at(Math.min(e.len-.5,s+e.len*.45),3.9);
-  if (tile.surfaceAt?.(x,z)==='building') return;
 }

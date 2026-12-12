@@ -35,19 +35,19 @@ export function buildRetail(sink,p,tile,ctx) {
     const avoid=raisedDecks(sink,p,{y0:roofY,code:pal.code,colour:pal.wall,roof});
     rooftopUnits(sink,p,ring,roofY,random,{per:kind==='bigbox'?420:150,max:kind==='bigbox'?26:14,avoid});
   }
-  const main=mainFront(edges),sole=kind==='pad' || kind==='retail' && p.biz?.anchor && p.biz.tenants.length<2,drive=p.driveThrough?edges.filter(e=>e.side===p.driveThrough.side && e.len>3.5).sort((m,n)=>n.len-m.len)[0]:null;
+  const main=mainFront(edges),sole=kind==='pad' || kind==='retail' && p.biz?.anchor && p.biz.tenants.length<2,drive=edges[p.driveThrough?.edge];
   for (const e of edges) {
     const grade=s=>{const [x,z]=e.at(s,.4);return tile.height(x,z);},o={floor,top,roofY,pal,random,seed,kind,pitch,grade,form,high};
     const front=e.role==='front' && e.len>4.2,visibleSide=e.role==='side' && e.len>4 && (kind==='pad' || kind==='retail') && (p.lots?.[e.side] ?? 0)>.1;
-    const shop=front || visibleSide;
+    const shop=front || visibleSide && e!==drive;
     if (!pitch && !skirt && !shop && kind!=='bigbox') copingEdge(sink,e,top,pal.coping);
     plinth(sink,e,tile,base,floor,kind==='bigbox'?WALL.block:pal.base?.code ?? pal.code,pal.base?.colour ?? pal.wall,seed,top);
     if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
     else if (shop && r?.bays && front) serviceBays(sink,p,e,{...o,r});
     else if (shop && sole) soleFront(sink,p,e,{...o,primary:front && e===main,ground:Math.min(floor,grade(e.len/2))});
     else if (shop) shopWall(sink,p,e,edges,{...o,primary:front});
-    else backWall(sink,p,e,o);
-    if (e===drive) driveWindow(sink,p,e,{...o,tile});
+    else backWall(sink,p,e,{...o,pickup:e===drive});
+    if (e===drive) driveWindow(sink,p,e,o);
   }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:skirt?deck+.8:top,kind:'building'});
   return {floor,top};
@@ -93,23 +93,37 @@ export function awning(sink,e,s0,s1,y,colour,h=.75) {
   polygon(b,[e.F(s1,y,d),e.F(s0,y,d),e.F(s0,y+h,.02),e.F(s1,y+h,.02)],scale(colour,.5),null,x);
 }
 
-export function backWall(sink,p,e,{floor,top,pal,random,seed,grade,kind}) {
+function access(sink,e,s,half,reach) {
+  if (!sink.ground) return true;
+  const offsets=reach>2?[.8,reach*.5,reach]:[.8,reach];
+  for (const t of [s-half,s,s+half]) for (const d of offsets) {
+    const surface=sink.ground(...e.at(t,d));
+    if (surface==='building' || surface==='water' || surface==='pool' || reach>2 && surface==='road') return false;
+  }
+  return true;
+}
+
+export function backWall(sink,p,e,{floor,top,pal,random,seed,grade,kind,pickup}) {
   const band=pal.base && e.role!=='rear'?floor+.95:floor;
   if (band>floor) wallQuad(sink,e,0,e.len,floor,band,pal.base.code,pal.base.colour,seed,{top,floor});
   wallQuad(sink,e,0,e.len,band,top,e.role==='rear' && pal.code===WALL.eifs?WALL.block:pal.code,pal.wall,seed,{top,floor});
-  if (e.role!=='rear' || e.len<5) return;
-  const n=Math.max(1,Math.round(e.len/(kind==='pad'?12:9)));
+  if (pickup || e.role!=='rear' || e.len<5) return;
+  const n=Math.max(1,Math.round(e.len/(kind==='pad'?12:9))),keep=[];
   for (let i=0;i<n;i++) {
-    const s=e.len*(i+.4+random()*.2)/n,y=Math.max(floor-.2,Math.min(floor+.02,grade(s)+.02));
+    const s=e.len*(i+.4+random()*.2)/n,y=grade(s)+.03,meter=random()<.4;
+    if (y+2.85>=top || !access(sink,e,s,.65,1.6)) continue;
+    keep.push(s);
     pane(sink,e.F,s,y,.98,2.12,OPEN.service,scale(pal.wall,.55),seed,.05);
     const [x,z]=e.at(s,.02);
     sink.instance('bldgWallPack',x,y+2.65,z,Math.atan2(e.nx,e.nz));
-    if (random()<.4) {const [mx,mz]=e.at(Math.min(e.len-.4,s+1.5),.01);sink.instance('bldgMeter',mx,y+1.4,mz,Math.atan2(e.nx,e.nz));}
+    if (meter) {const at=Math.min(e.len-.4,s+1.5),[mx,mz]=e.at(at,.01);keep.push(at);sink.instance('bldgMeter',mx,y+1.4,mz,Math.atan2(e.nx,e.nz));}
   }
   // Scuppers and leaders.
   const b=sink.near('bldgTrim',FADE.fine),m=Math.max(1,Math.round(e.len/11));
   for (let i=0;i<m;i++) {
-    const s=e.len*(i+.5)/m;
+    const centre=e.len*(i+.5)/m;
+    const s=[centre,centre-1.2,centre+1.2].find(t=>t>.25 && t<e.len-.25 && keep.every(a=>Math.abs(a-t)>.91));
+    if (s==null) continue;
     box(b,e.F,s-.06,s+.06,floor+.1,top-1.15,0,.12,scale(pal.wall,.8),[FINISH.metal,FADE.fine],'bud');
     box(b,e.F,s-.17,s+.17,top-1.15,top-.8,0,.2,scale(pal.wall,.8),[FINISH.metal,FADE.fine],'b');
   }
@@ -167,17 +181,38 @@ export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
 }
 
 /** A bank of dock doors with seals, and man doors. */
-export function docks(sink,p,e,{floor,top,pal,random,seed,grade,share=.5}) {
-  const n=Math.max(1,Math.min(14,Math.floor(e.len*share/4.2))),start=(e.len-n*4.2)*(random()<.5?.15:.85);
-  for (let i=0;i<n;i++) {
-    const s=start+4.2*(i+.5),g=grade(s),sill=Math.max(floor,g+1.1)>floor+.6?g+1.15:floor;
-    if (sill+3.1>top-.5) continue;
+export function docks(sink,p,e,{floor,top,pal,random,seed,grade=()=>floor,share=.5}) {
+  const n=Math.max(1,Math.min(14,Math.floor(e.len*share/4.2))),gap=e.len-n*4.2;
+  const left=random()<.5,starts=[left?.15:.85,.5,left?.85:.15];
+  // Prefer the stretch with a clear apron. A short shed gets a grade door
+  // where a raised seal would project above its eaves.
+  let best=null;
+  for (const shift of starts) {
+    const start=gap*shift,spots=[];
+    for (let i=0;i<n;i++) {
+      const s=start+4.2*(i+.5);
+      if (access(sink,e,s,1.68,5.5)) spots.push(s);
+    }
+    if (!best || spots.length>best.spots.length) best={start,spots};
+    if (spots.length===n) break;
+  }
+  const {start,spots}=best;
+  for (const [i,s] of spots.entries()) {
+    const g=grade(s),sill=g+1.15;
+    if (sill+3.6>top) {
+      if (top-g>3.2) pane(sink,e.F,s,g+.035,3.15,Math.min(3.6,top-g-.35),OPEN.dock,[.48,.49,.49],seed+i&255,.12);
+      continue;
+    }
     pane(sink,e.F,s,sill,2.7,3,OPEN.dock,[.62,.62,.6],seed+i&255,.12);
     const [x,z]=e.at(s);
     sink.instance('bldgDockGear',x,sill,z,Math.atan2(e.nx,e.nz),1,1,1);
   }
-  const s=start+n*4.2+1.4;
-  if (s<e.len-.8) pane(sink,e.F,s,floor+.02,1,2.12,OPEN.service,scale(pal.wall,.5),seed,.05);
+  const s=[start+n*4.2+1.4,start-1.4].find(t=>t>.8 && t<e.len-.8 && access(sink,e,t,.65,1.6));
+  if (s!=null && grade(s)+2.8<top) {
+    const y=grade(s)+.035,[x,z]=e.at(s,.02);
+    pane(sink,e.F,s,y,1,2.12,OPEN.service,scale(pal.wall,.5),seed,.05);
+    sink.instance('bldgWallPack',x,y+2.53,z,Math.atan2(e.nx,e.nz));
+  }
 }
 
 export {ringArea,roofBox};

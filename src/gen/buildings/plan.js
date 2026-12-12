@@ -28,7 +28,10 @@ import {markStorage,mobileStyle,overWater} from './special.js';
 import {planSkyways} from './skyways.js';
 import {tradeOf,TRADE_KINDS,plainParts} from './trades.js';
 import {fixedOf} from '../../core/fixed.js';
-import {approach,bayCentre,driveFront,shopDoor,singleLane} from './frontage.js';
+import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoor,warehouseOffice,mainFront,pickupWindow} from './frontage.js';
+import {ringEdges} from './flat.js';
+import {mainstreetDoor} from './mainstreet.js';
+import {stripDoor} from './shopfront.js';
 
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
@@ -263,14 +266,6 @@ function addressOf(p,tile) {
   }
   return best && /^\d{1,6}[A-Z]?$/i.test(best.number)?best.number:'';
 }
-/** Which end a drive-through window is on: the side with less of the car park. */
-function driveSide(p) {
-  const r=p.brand?recipeById(p.brand):null;
-  if (!r?.drive || !['pad','retail'].includes(p.kind) || p.f.area>2300) return null;
-  const sides=[(p.front+1)%4,(p.front+3)%4].sort((a,b)=>(p.lots?.[a] ?? 0)-(p.lots?.[b] ?? 0));
-  const {x,z,dirX,dirZ,run}=sideAnchor(p,sides[0]);
-  return run>3.5?{side:sides[0],x,z,dirX,dirZ}:null;
-}
 /**
  * The returns never make a building lower than the map's own height where the two roughly agree (the highest returns, `ridge`, within 25%):
  * on a slope, behind a parapet or under a roof read as pitched, the eave reads a storey or more short. Where they disagree by more the map is wrong (a mast, a typo) and the survey stands. Mapped floors are kept by massing().
@@ -385,12 +380,23 @@ function planOne(r,tile,ctx,records,owned) {
     }
   }
   if (r.parts) p.parts=planParts(p,r.parts,tile,mine);
-  p.door=doorOf(p);p.garage=garageOf(p);
+  p.door=doorOf(p);
+  if (p.parts?.approach) p.door=p.parts.approach.door;
+  p.garage=garageOf(p);
   p.number=addressOf(p,tile);
-  p.driveThrough=driveSide(p);
+  p.driveThrough=['pad','retail'].includes(kind) && f.area<=2300?pickupWindow(p,tile.vectors.roads,p.brand && brand?.drive):null;
   if (TRADE_KINDS.has(kind) && (!p.parts || plainParts(p))) {p.trade=tradeOf(p);if (p.trade && p.parts) p.parts=null;}
-  if (!p.parts && !p.trade && !brand?.bays && (kind==='bigbox' || kind==='pad' || kind==='retail' && p.biz?.anchor && p.biz.tenants.length<2)) {
-    p.door=shopDoor(p,tile.vectors.paths) ?? p.door;
+  if (!p.parts && !p.trade && !brand?.bays) {
+    const paths=tile.vectors.paths ?? [];
+    if (kind==='bigbox' || kind==='pad' || kind==='retail' && p.biz?.anchor && p.biz.tenants.length<2) p.door=shopDoor(p,paths) ?? p.door;
+    else if (kind==='strip' || kind==='retail') p.door=stripDoor(p,paths) ?? p.door;
+    else if (kind==='mainstreet') p.door=mainstreetDoor(p,paths) ?? p.door;
+    else if (kind==='apartment') p.door=apartmentDoor(p,paths) ?? p.door;
+    else if (['office','tower','hotel','midrise'].includes(kind)) p.door=lobbyDoor(p,paths) ?? p.door;
+    else if (kind==='warehouse' && !p.storage) {
+      const e=mainFront(ringEdges(p.reg.ring,p));
+      if (e?.len>6) p.door=warehouseOffice(p,e,paths).door;
+    }
   }
   return p;
 }

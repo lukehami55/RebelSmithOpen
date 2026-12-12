@@ -179,3 +179,18 @@ test('frontage tells the ground stage where walks begin',()=>{
     assert.ok(Math.abs(d-s.door.stoop.reach)<1e-6);
   }
 });
+
+test('two facing rows of equal lots keep distinct finishes without imagery or heights',()=>{
+  const homes=Array.from({length:10},(_,i)=>B('lot-'+i,turn([[0,0],[16,0],[16,11],[0,11]],0,12+27*(i%5),i<5?38:78),{kind:'house',height:0}));
+  const make=()=>tile(homes,{lat:40,lon:-82,slope:0});
+  const first=planBuildings(make()).buildings;
+  const signature=p=>JSON.stringify([p.style.wall,p.style.trim,p.style.garage,p.model.garage]);
+  assert.equal(first.length,10);
+  assert.deepEqual(first.map(signature),planBuildings(make()).buildings.map(signature));
+  for (const ids of [homes.slice(0,5),homes.slice(5)]) {
+    const row=ids.map(({id})=>first.find(p=>p.id===id));
+    assert.ok(row.every(p=>p.kind==='house' && p.door));
+    assert.ok(new Set(row.map(signature)).size>=4);
+    assert.ok(new Set(row.map(p=>p.style.garage.join())).size>=2);
+  }
+});

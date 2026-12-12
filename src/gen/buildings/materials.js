@@ -47,7 +47,7 @@ function signMaterial(uniforms) {
 }
 
 export function createBuildingMaterials({uniforms={}}={}) {
-  const u={uNight:uniforms.uNight ?? env.uNight,uAnchor};
+  const u={uNight:uniforms.uNight ?? env.uNight,uHour:uniforms.uHour ?? env.uHour,uAnchor};
   return {bldgWall:porchLit(wallMaterial(u)),bldgRoof:roofMaterial(u),bldgOpening:porchLit(openingMaterial(u)),bldgFacade:facadeMaterial(u),
     bldgTrim:porchLit(trimMaterial(u)),bldgDetail:porchLit(detailMaterial(u)),bldgSign:signMaterial(u),bldgFar:farMaterial(u),
     bldgPropFine:propMaterial('fine',u,120),bldgPropLarge:propMaterial('large',u,520)};

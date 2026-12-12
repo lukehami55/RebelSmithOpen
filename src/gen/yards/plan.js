@@ -154,17 +154,33 @@ function sideThings(recipe,h,random,{blocked,surfaceAt,attached,clear:open}) {
   next();
   function next() {
     if (!g) return;
-    const gx=-g.dirZ,gz=g.dirX;
+    // Use the verge opposite the front walk. Check the full footprint
+    // against the estimated lot, even before the drive is paved.
+    const drive=makeFrame(g.x,g.z,g.dirX,g.dirZ),d=h.door;
+    const side=d?-Math.sign(drive.local(d.x,d.z)[1]):0;
+    const clearVerge=b=>open(b) && corners(b).every(([x,z])=>{
+      const v=f.local(x,z)[1];
+      if (Math.abs(v)>f.hv+(h.sides[Math.sign(v)]?.reach ?? 0)-.3 || !clear(x,z)) return false;
+      if (!d) return true;
+      const dx=x-d.x,dz=z-d.z;
+      return Math.abs(dx*d.dirZ-dz*d.dirX)>1 || dx*d.dirX+dz*d.dirZ<-.4;
+    });
     if (random()<.34) {
-      const s=random()<.5?-1:1,n=1+Math.floor(random()*2);
+      const s=side || (random()<.5?-1:1),n=1+Math.floor(random()*2);
       for (let k=0;k<n;k++) {
-        const o=s*(g.width/2+.55+k*.75),x=g.x+gx*o+g.dirX*.55,z=g.z+gz*o+g.dirZ*.55;
-        if (clear(x,z)) recipe.pieces.push({kind:'yard.cart',x,z,yaw:yawZ(g.dirX,g.dirZ)+(random()-.5)*.2,variant:[8,9,0,11][(hashPoint(Math.round((h.fix ?? [f.x])[0]/300),Math.round((h.fix ?? [0,f.z])[1]/300),5)+k)%4],r:.35,h:1});
+        const b=drive.shift(.8,s*(g.width/2+.83+k*.78),.44,.35);
+        if (!clearVerge(b)) break;
+        const variant=(hashPoint(Math.round((h.fix ?? [f.x])[0]/300),Math.round((h.fix ?? [0,f.z])[1]/300),5)+k)%4;
+        recipe.pieces.push({kind:'yard.cart',x:b.x,z:b.z,yaw:yawZ(g.dirX,g.dirZ)+(random()-.5)*.13,variant:[8,9,0,11][variant],box:[.32,.41],h:1.04});
       }
     }
     if (g.width>3.4 && random()<.09) {
-      const s=random()<.5?-1:1,o=s*(g.width/2+.9),x=g.x+gx*o+g.dirX*4.5,z=g.z+gz*o+g.dirZ*4.5;
-      if (clear(x,z) && (!surfaceAt || surfaceAt(x,z)==='ground')) recipe.pieces.push({kind:'yard.driveHoop',x,z,yaw:yawZ(-gx*s,-gz*s),variant:0,r:.1,h:3});
+      const s=side || (random()<.5?-1:1),o=s*(g.width/2+.83),b=drive.shift(4.5,o,.67,.55);
+      if (clearVerge(b) && (!surfaceAt || surfaceAt(b.x,b.z)==='ground')) {
+        const pole=drive.shift(4.5,o+s*.45,.075,.075);
+        recipe.pieces.push({kind:'yard.driveHoop',x:b.x,z:b.z,yaw:yawZ(g.dirZ*s,-g.dirX*s),variant:0,
+          colliderRing:corners(pole),clearBelow:-.25,r:.1,h:2.62});
+      }
     }
   }
 }

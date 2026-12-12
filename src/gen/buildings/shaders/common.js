@@ -49,6 +49,17 @@ function noiseTable() {
   return noise;
 }
 
+// Shared by individual openings, facade grids and distant shells. A tenant's
+// rooms dim together over a few minutes. Midnight is inside the quiet period.
+export const WINDOW_LIGHT=/* glsl */`
+uniform float uHour;
+float tenantLight(float tenant,bool home) {
+  float start=(home?5.4:6.)+tenant*2.2;
+  float end=(home?21.:17.)+tenant*(home?2.8:5.);
+  return smoothstep(start-.18,start+.18,uHour)*(1.-smoothstep(end-.18,end+.18,uHour));
+}
+`;
+
 /** layout: {vertexPars, vertexMain, pars, surface, lit} GLSL pieces. `surface` sets the g* globals. */
 export function surfaceMaterial(name,{vertexPars='',vertexMain='',pars='',surface,afterLights='',options={},uniforms={}}) {
   const m=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,...options});

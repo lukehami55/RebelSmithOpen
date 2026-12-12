@@ -13,6 +13,7 @@ import {recipeById} from '../brands/catalogue.js';
 import {drawSign,hex,hangingSign} from '../brands/pieces.js';
 import {Face,band as region} from '../brands/fit.js';
 import {awning,mainFront,plinth} from './retail.js';
+import {nearestDoor} from './frontage.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],PARAPET=.95;
 /** Shared with the far shell. */
@@ -30,6 +31,32 @@ function sill(tile,edges,g) {
   return m;
 }
 
+function frontCount(p,e,primary) {
+  const total=p.reg.box[p.front%2?2:3]-p.reg.box[p.front%2?0:1],count=p.finish.main.fronts.length;
+  return primary || e.len>9?Math.max(1,Math.min(count,Math.round(count*e.len/Math.max(1,total)))):1;
+}
+
+// Divide the street wall before laying walks. Leave a separate stair to
+// the upper flats on some fronts. Its entrance is not a shop destination.
+function shopsOf(p,e,edges,i,n) {
+  const w=e.len/n,per=Math.max(1,Math.round(w/6.4));
+  const mine=tenantsOn(p,e,edges,n*per).filter(q=>Math.floor(q.i/per)===i).sort((a,b)=>a.i-b.i);
+  const units=w>10 || mine.length>1?per:1,shown=mine.slice(0,units),first=Math.max(0,Math.floor((units-shown.length)/2));
+  const stair=p.massing.storeys>1 && w>5.6 && (p.seed+i)%2===0,a=w*i+(stair?1.35:0),uw=(w*(i+1)-a)/units;
+  const f=p.finish.main.fronts[i],iw=uw-.84,width=Math.min(1.15,iw*.4);
+  const offset=f.door===0 || iw>5.6?uw/2:f.door===1?.47+width/2:uw-.47-width/2;
+  const shops=Array.from({length:units},(_,k)=>({s0:a+uw*k,s1:a+uw*(k+1),s:a+uw*k+offset,width,t:shown[k-first]?.item}));
+  return {stair,shops};
+}
+
+export function mainstreetDoor(p,paths) {
+  const edges=ringEdges(p.reg.ring,p),e=mainFront(edges);
+  if (!e || e.len<=2.6) return null;
+  const n=frontCount(p,e,true);
+  const doors=Array.from({length:n},(_,i)=>shopsOf(p,e,edges,i,n).shops).flat().filter(q=>q.s1-q.s0>=2.04);
+  return nearestDoor(p,e,paths,doors);
+}
+
 export function buildMainstreet(sink,p,tile,ctx) {
   const {random,seed}=p,{ring,g,edges,floor,top,roofY,storeys}=mainstreetMass(p,tile),{fronts,side}=p.finish.main,roof=p.finish.roof,holes=p.b.holes ?? [],base=g.lo-.6;
   flatRoof(sink,{ring,holes,y:roofY,parapet:PARAPET,code:roof.code,colour:roof.colour,coping:scale(side.colour,.6),seed,frame:p.reg.frame,inner:scale(side.colour,.8)});
@@ -41,7 +68,7 @@ export function buildMainstreet(sink,p,tile,ctx) {
     const street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,random,seed,grade,base,tile,open};
     plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top);
     if (e.role==='front' && e.len>2.6 && open>1.2) {
-      const total=p.reg.box[p.front%2?2:3]-p.reg.box[p.front%2?0:1],n=e===main || e.len>9?Math.max(1,Math.min(fronts.length,Math.round(fronts.length*e.len/Math.max(1,total)))):1,w=e.len/n;
+      const n=frontCount(p,e,e===main),w=e.len/n;
       for (let i=0;i<n;i++) facade(sink,p,e,w*i,w*(i+1),fronts[i%fronts.length],{...o,n,i,edges,primary:e===main});
     } else if (street && e.len>4 && open>2.5) corner(sink,p,e,fronts[0],o);
     else blank(sink,p,e,side,o);
@@ -111,15 +138,12 @@ function facade(sink,p,e,s0,s1,f,o) {
   if (y0<floor) wallQuad(sink,e,s0,s1,y0,floor,f.code,f.colour,seed,{top,floor});
   shell(sink,e,s0,s1,f,o,head+band+.25);
   // Shops: one or two to a front, each with its own door.
-  const held=new Map(tenantsOn(p,e,o.edges,Math.max(1,n*Math.max(1,Math.round(w/6.4)))).map(q=>[q.i,q.item])),per=Math.max(1,Math.round(w/6.4)),mine=[...held].filter(([q])=>Math.floor(q/per)===i).sort((p2,q)=>p2[0]-q[0]).map(q=>q[1]),units=w>10 || mine.length>1?per:1;
-  // Each name once.
-  const shown=mine.slice(0,units),first=Math.max(0,Math.floor((units-shown.length)/2));
-  const stair=o.storeys>1 && w>5.6 && (seed+i)%2===0,a=s0+(stair?1.35:0),uw=(s1-a)/units;
+  const {stair,shops}=shopsOf(p,e,o.edges,i,n);
   if (stair) {
     pane(sink,e.F,s0+.82,y0+.03,.95,2.15,OPEN.doorLite,scale(f.shop,.85),seed+i&255,.2);
     if (head-y0>2.9) pane(sink,e.F,s0+.82,y0+2.28,.95,.45,OPEN.small,f.shop,seed,.12);
   }
-  for (let k=0;k<units;k++) shop(sink,p,e,a+uw*k,a+uw*(k+1),f,{...o,y0,head,band,t:shown[k-first] ?? null,name:units*n===1 && !shown.length && !p.biz?.tenants?.length?ownName(p):''});
+  for (const q of shops) shop(sink,p,e,q.s0,q.s1,f,{...o,y0,head,band,t:q.t,d:q.s,dw:q.width,name:shops.length*n===1 && !q.t && !p.biz?.tenants?.length?ownName(p):''});
   // Piers at the party lines.
   const T=sink.buf('bldgTrim','all',false);
   if (/pier|stonefront|deco|bracket/.test(f.look)) for (const s of [s0+.2,s1-.2]) box(T,e.F,s-.22,s+.22,y0,top-.75,0,f.look==='pier'?.14:.09,f.look==='deco'?mix(f.colour,f.trim,.6):scale(f.colour,f.code===WALL.brick?.93:1.04),STONE,'bd');
@@ -130,12 +154,11 @@ function facade(sink,p,e,s0,s1,f,o) {
   void tile;
 }
 
-function shop(sink,p,e,s0,s1,f,{y0,floor,head,band,top,random,seed,t,name,tile,primary}) {
+function shop(sink,p,e,s0,s1,f,{y0,floor,head,band,top,random,seed,t,name,tile,primary,d,dw}) {
   const w=s1-s0,adobe=f.look==='adobe',br=t?.brand?recipeById(t.brand):null,T=sink.buf('bldgTrim'),frame=adobe?f.trim:scale(f.shop,luminance(f.shop)>.4?.75:.9),pier=.42,in0=s0+pier,in1=s1-pier,iw=in1-in0;
   if (iw<1.2) return;
-  const trans=head-y0>3.15 && !adobe?.62:0,gh=head-trans-.06,dw=Math.min(1.15,iw*.4),bulk=adobe?.75:.52,vary=seed+Math.round(s0*7)&255;
-  const spots=f.door===0 || iw>5.6?[(in0+in1)/2]:f.door===1?[in0+dw/2+.05]:[in1-dw/2-.05],d=spots[0];
-  pane(sink,e.F,d,y0+.02,dw,Math.min(2.4,gh-y0-.02),OPEN.doorLite,br?.panel?hex(br.panel):scale(f.shop,.9),vary,.42);
+  const trans=head-y0>3.15 && !adobe?.62:0,gh=head-trans-.06,bulk=adobe?.75:.52,vary=seed+Math.round(s0*7)&255;
+  pane(sink,e.F,d,y0+.02,dw,Math.min(2.4,gh-y0-.02),adobe?OPEN.doorLite:OPEN.entrance,br?.panel?hex(br.panel):scale(f.shop,.9),vary,.28);
   if (gh-y0>2.75) pane(sink,e.F,d,y0+2.46,dw,gh-y0-2.5,OPEN.small,frame,vary,.42);
   for (const [a,b] of [[in0,d-dw/2-.08],[d+dw/2+.08,in1]]) {
     if (b-a<.45) continue;

@@ -2,6 +2,7 @@
 // garage. The fitted strip, several metres out from the eave, is a better centre.
 import {SIDE} from './roof.js';
 import {ringEdges} from './flat.js';
+import {inside} from './poly.js';
 
 /** Project the approach into wall coordinates (s along the wall, out in front). */
 export function approach(hint,x,z,nx,nz) {
@@ -40,12 +41,99 @@ export function bayCentre(len,w,s,lone) {
 
 export const mainFront=edges=>edges.filter(e=>e.role==='front').sort((a,b)=>b.len-a.len)[0];
 
+// Look for a lane running alongside a wall, including a long rear wall.
+// An unnamed service way needs sustained close contact. A signed queue
+// can be a little further out. Neither may reach through another wing.
+export function pickupWindow(p,roads,branded) {
+  const edges=ringEdges(p.reg.ring,p).filter(e=>e.role!=='front' && e.len>3.5 && e.facing>.85);
+  const at=(e,s)=>({...anchor(e,s),side:e.side,edge:e.i});
+  let best=null;
+  for (const r of roads ?? []) {
+    if (r.cls!=='service' || r.tunnel || r.bridge || !r.points?.length) continue;
+    const queue=/^drive[-_ ]?thr(ough|u)$/.test(r.service ?? '');
+    if (!queue && (!branded || r.service && r.service!=='service' || r.name)) continue;
+    if (r.box && p.b?.box && (r.box[0]>p.b.box[2]+7 || r.box[2]<p.b.box[0]-7 || r.box[1]>p.b.box[3]+7 || r.box[3]<p.b.box[1]-7)) continue;
+    for (const e of edges) {
+      let support=0,weight=0,centre=0;
+      for (let i=1;i<r.points.length;i++) {
+        const [x,z]=r.points[i-1],[u,v]=r.points[i],dx=u-x,dz=v-z;
+        const ds=dx*e.rx+dz*e.rz,dn=dx*e.nx+dz*e.nz;
+        if (Math.abs(ds)<.1 || Math.abs(dn)>.32*Math.abs(ds)) continue;
+        const a=(x-e.b[0])*e.rx+(z-e.b[1])*e.rz,b=a+ds;
+        const lo=Math.max(0,Math.min(a,b)),hi=Math.min(e.len,Math.max(a,b)),s=(lo+hi)/2;
+        if (hi<=lo) continue;
+        const gap=(x-e.b[0])*e.nx+(z-e.b[1])*e.nz+dn*(s-a)/ds;
+        if (gap<1.35 || gap>(queue?6.4:5.1)) continue;
+        const w=(hi-lo)/(1+Math.abs(gap-2.5)+Math.abs(dn/ds)*4);
+        support+=hi-lo;weight+=w;centre+=s*w;
+      }
+      if (support<(queue?3:6)) continue;
+      const s=Math.max(1.75,Math.min(e.len-1.75,centre/weight)),score=weight+(queue?20:0);
+      if ((!best || score>best.score) && ![1,2.5,4].some(d=>inside(...e.at(s,d),p.reg.ring))) best={score,window:at(e,s)};
+    }
+  }
+  if (best) return best.window;
+  if (!branded) return null;
+  const side=edges.filter(e=>e.role==='side').sort((a,b)=>(p.lots?.[a.side] ?? 0)-(p.lots?.[b.side] ?? 0) || b.len-a.len)[0];
+  return side?at(side,side.len/2):null;
+}
+
+// The sign, the lobby and the end of the walk share one complete ground-floor bay.
+export function lobbyBay(p,e,n) {
+  const s=p.door?.s;
+  return s==null?Math.floor(n/2):Math.max(0,Math.min(n-1,Math.floor(s*n/e.len)));
+}
+
+function anchor(e,s,path=null) {
+  const [x,z]=e.at(s);
+  return {x,z,dirX:e.nx,dirZ:e.nz,s,path};
+}
+
+export function lobbyDoor(p,paths) {
+  const e=mainFront(ringEdges(p.reg.ring,p));
+  if (!e || e.len<3.5 || p.b.minHeight>=1.5 || p.massing.height<=9) return null;
+  const n=Math.max(1,Math.round(e.len/(p.finish.residential?5.2:4.6)));
+  const target=pathAt(p,e,paths,1.3),i=lobbyBay({door:target},e,n);
+  return {...anchor(e,(i+.5)*e.len/n,target.path),width:Math.min(3.6,e.len/n-1.1)};
+}
+
+export const apartmentBays=(p,len)=>Math.max(1,Math.round((len-.6)/(3.7+.1*(p.seed%8))));
+
+export function apartmentDoor(p,paths) {
+  const e=mainFront(ringEdges(p.reg.ring,p));
+  if (!e || e.len<5) return null;
+  const n=apartmentBays(p,e.len),w=(e.len-.6)/n;
+  return nearestDoor(p,e,paths,Array.from({length:n},(_,i)=>({s:.3+(i+.5)*w,width:2.2})));
+}
+
+// Choose an actual shop door, never the middle of the display between two shops.
+export function nearestDoor(p,e,paths,doors) {
+  if (!doors.length) return null;
+  const target=pathAt(p,e,paths,.8);
+  const {s,width}=doors.reduce((a,b)=>Math.abs(a.s-target.s)<=Math.abs(b.s-target.s)?a:b);
+  return {...anchor(e,s,Math.abs(s-target.s)<3?target.path:null),width};
+}
+
+// The office occupies a short strip of the warehouse front, with one glazed
+// entrance and the remaining bays used for windows.
+export function warehouseOffice(p,e,paths) {
+  const w=Math.min(e.len-1,10),n=Math.max(2,Math.round(w/2.4)),offset=w/(2*n);
+  const target=paths?pathAt(p,e,paths,1.5):p.door;
+  const s0=target?.path || !paths && target?.s!=null?Math.max(.5,Math.min(e.len-w-.5,target.s-offset)):(p.seed&1)?.5:e.len-w-.5;
+  const s=s0+offset;
+  return {w,n,s0,door:{...anchor(e,s,Math.abs(s-target?.s)<3?target.path:null),width:1.9}};
+}
+
 /** A footpath that ends at the shop is a better clue than the middle of its
  * frontage. Keep the whole portal, including its cheeks, on the same wall. */
 export function shopDoor(p,paths) {
   const box=p.kind==='bigbox',e=mainFront(ringEdges(p.reg.ring,p));
   if (!e || e.len<=(box?14:5)) return null;
   const margin=box?Math.min(e.len*.18,10)+1:Math.min(e.len*.21,4)+.4;
+  return pathAt(p,e,paths,margin);
+}
+
+function pathAt(p,e,paths,margin) {
   let s=e.len/2,best=Infinity,path=null;
   for (const q of paths ?? []) {
     if (q.bridge || q.crosswalk || q.sidewalk || q.indoor || q.cls==='cycleway' || !q.points || q.points.length<2) continue;
@@ -59,6 +147,5 @@ export function shopDoor(p,paths) {
       if (cost<best) {s=t;best=cost;path=[x,z];}
     }
   }
-  const [x,z]=e.at(s);
-  return {x,z,dirX:e.nx,dirZ:e.nz,s,path};
+  return anchor(e,s,path);
 }

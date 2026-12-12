@@ -144,7 +144,12 @@ export function houseStyle(district,model,random,{storeys=1,roofSeen=null,mapped
   const roof=painted?painted:roofSeen?nearest(entries,roofSeen):entries[allowed?allowed[(i+shift)%allowed.length]:(i+shift)%entries.length];
   const trim=m.darkTrim?TRIM_DARK[(i+shift)%TRIM_DARK.length]:TRIM[i%TRIM.length];
   const frame=m.darkTrim && i%2?trim:random()<.12?rgb('#3a3733'):g==='desert' && i%3===0?rgb('#8d7f6d'):TRIM[(i+1)%TRIM.length];
-  const garage=luminance(wall)>.45 || random()<.7?TRIM[(i+2)%TRIM.length]:wall;
+  // Replacements follow the panel design and the local trim palette. Timber
+  // carriage doors and modern flush panels break up rows of white doors.
+  const stock=luminance(wall)>.45 || random()<.7?TRIM[(i+2)%TRIM.length]:wall;
+  const garage=m.garage===3 && tint<.68?stain(warm,lean,false):
+    m.garage===4 && (m.darkTrim || tint<.56)?TRIM_DARK[(i+shift)%TRIM_DARK.length]:
+    m.garage===2 && tint<.65?WALLS.siding[district.siding[(i+shift)%district.siding.length]]:stock;
   return {main,code:WALL[main],wall,accent,wainscot,gable,roofCode,roof,trim,frame,door:DOORS[Math.floor(random()*DOORS.length)],garage,
     shutters:m.shutters?SHUTTERS[(i+shift)%SHUTTERS.length]:null,foundation:WALLS.foundation[i%3],muntins:m.muntins,
     metalGutter:mix(trim,rgb('#d9d6cf'),.3),stone,model:m};

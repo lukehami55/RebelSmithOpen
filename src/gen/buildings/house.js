@@ -42,12 +42,20 @@ export function buildHouse(sink,p,tile,ctx) {
       const g=Math.max(grade(f,s-G.w/3),grade(f,s+G.w/3),grade(f,s)),y=g+.015;
       const solidTop=Math.min(...[-.5,0,.5].map(k=>topOf(f,s+G.w*k)));
       const h=Math.max(1.95,Math.min(2.16,solidTop-y-.3));
-      const style2=garageStyle;
       anchors.push({...G,w:G.w+.3,top:y+h+.15});
       G.doors.forEach((w,i)=>{
         const c=left+w/2;
-        pane(sink,F,c,y,w,h,style2,style.garage,seed,.16);
+        pane(sink,F,c,y,w,h,garageStyle,style.garage,seed,.16);
         casing(sink,F,c,y,w,h,{kind:trimKind==='sill'?'none':'board',colour:trimColour,width:.12,door:true});
+        // Grade-following concrete lip with a dark compression seal. Stop at
+        // the jambs and only extend onto the actual driveway.
+        const [x,,z]=F(c,y,.35);
+        if (tile.surfaceAt?.(x,z)==='driveway') {
+          const b=sink.near('bldgTrim',FADE.fine),a=left+.03,r=left+w-.03;
+          polygon(b,[F(a,grade(f,a,.43)+.018,.43),F(r,grade(f,r,.43)+.018,.43),F(r,y,.025),F(a,y,.025)],
+            [.43,.40,.36],null,[FINISH.concrete,FADE.fine]);
+          polygon(b,[F(a,y,.03),F(r,y,.03),F(r,y+.04,.03),F(a,y+.04,.03)],[.036,.033,.03],null,[FINISH.dark,FADE.fine]);
+        }
         if (masonry) lintel(sink,F,c,y+h,w,style);
         left+=w+.5;
       });

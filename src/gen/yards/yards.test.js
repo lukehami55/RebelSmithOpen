@@ -93,3 +93,30 @@ test('a whole tile is restrained, deterministic and a partition',()=>{
   assert.ok(yardPlan(a).summary.houses===12);
   assert.deepEqual(yardPads(a),[]);
 });
+
+test('drive furniture stays on its own verge opposite the walk and the hoop collides at its pole',()=>{
+  const tile=block(),blocked=blockerIndex(tile),houses=readLots(readHouses(tile),blocked);
+  let carts=0,hoops=0;
+  for (const h of houses) {
+    const f=h.frame,obs=readYard(tile,h),anchor=v=>{
+      const [x,z]=f.at(f.hu,v);
+      return {x,z,dirX:f.ux,dirZ:f.uz};
+    };
+    for (const side of [-1,1]) for (let seed=1;seed<=12;seed++) {
+      const home={...h,seed:h.seed+seed,garage:{...anchor(side*2.6),width:4.9},door:anchor(-side*2)};
+      const r=planYard(home,obs,[],{region:tile.region,blocked,avoid:[],attached:true});
+      for (const p of r.pieces.filter(q=>q.kind==='yard.cart' || q.kind==='yard.driveHoop')) {
+        const [,v]=f.local(p.x,p.z);
+        assert.ok(v*side>2.6+2.45+.5 && v*side<f.hv+h.sides[side].reach-.5);
+        if (p.kind==='yard.cart') {carts++;assert.deepEqual(p.box,[.32,.41]);}
+        else {
+          hoops++;
+          const x=p.x-.45*Math.sin(p.yaw),z=p.z-.45*Math.cos(p.yaw);
+          assert.ok(insideShape(x,z,{outer:p.colliderRing,holes:[]}));
+          assert.ok(!insideShape(p.x,p.z,{outer:p.colliderRing,holes:[]}));
+        }
+      }
+    }
+  }
+  assert.ok(carts>0 && hoops>0,`${carts} carts, ${hoops} hoops`);
+});

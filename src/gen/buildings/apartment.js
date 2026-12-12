@@ -9,6 +9,7 @@ import {railing,steps} from './porch.js';
 import {box} from './mesh.js';
 import {WALL,FINISH,rgb,scale,mix,ROOF} from './style.js';
 import {groundAtFront} from './retail.js';
+import {apartmentBays} from './frontage.js';
 import {offset} from './poly.js';
 
 const STOREY=2.95;
@@ -67,7 +68,7 @@ export function buildApartment(sink,p,tile,ctx) {
     }
   }
   const brick=pal.lower.code===WALL.brick,stucco=pal.lower.code===WALL.stucco,trim=brick || stucco?'sill':'board',muntin=style.muntins && random()<.5?MUNTIN:0;
-  const balconies=random()<.86,wood=!solids?false:random()<.5,bay=3.7+random()*.7,rail=random()<.5?rgb('#26282a'):wood?rgb('#8c7a64'):style.trim;
+  const balconies=random()<.86,wood=!solids?false:random()<.5,rail=random()<.5?rgb('#26282a'):wood?rgb('#8c7a64'):style.trim;
   let entries=0;
   for (const r of runsList) {
     const len=r.s1-r.s0;
@@ -75,10 +76,17 @@ export function buildApartment(sink,p,tile,ctx) {
     const m=r.at((r.s0+r.s1)/2);
     if (neighbourClearance(ctx,p.id,m[0],m[1],r.nx,r.nz,3)<1.5) continue;
     const grade=(s,o=.4)=>{const [x,z]=r.at(s,o);return tile.height(x,z)-floor;};
-    const n=Math.max(1,Math.round((len-.6)/bay)),w=(len-.6)/n,long=len>12,phase=Math.floor(random()*3);
-    const entry=r.role!=='side' && long?Math.floor(n/2):-1;
+    const n=apartmentBays(p,len),w=(len-.6)/n,long=len>12,phase=Math.floor(random()*3);
+    // Pitched wings use their own wall origins. Project the walk onto the
+    // exposed run before choosing which unit gives way to the lobby.
+    const dx=p.door?.x-m[0],dz=p.door?.z-m[1],along=dx*r.nz-dz*r.nx;
+    const main=r.role==='front' && Math.abs(dx*r.nx+dz*r.nz)<.35 && Math.abs(along)<len/2-1.9;
+    const entry=main?Math.floor(n/2+along/w):r.role!=='side' && long?Math.floor(n/2):-1;
+    const lobbyS=main?(r.s0+r.s1)/2+along:r.s0+.3+w*(entry+.5);
     for (let i=0;i<n;i++) {
-      const s=r.s0+.3+w*(i+.5),isEntry=i===entry && entries<4,living=(long || r.role!=='side') && balconies && (i+phase)%3===0 && !isEntry && i>0 && i<n-1;
+      const isEntry=i===entry && (main || entries<4),s=isEntry?lobbyS:r.s0+.3+w*(i+.5);
+      const living=(long || r.role!=='side') && balconies && (i+phase)%3===0 && !isEntry && i>0 && i<n-1 &&
+        (entry<0 || Math.abs(s-lobbyS)>1.9+Math.min(w*.47,1.8));
       if (isEntry) {
         entries++;
         lobby({sink,r,s,grade,style,storeys,seed,pal,floor});

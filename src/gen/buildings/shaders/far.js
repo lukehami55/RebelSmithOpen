@@ -3,11 +3,12 @@
 // uv: x bays, y storeys (below 0 is foundation). aFar: window width, height, sill as
 // fractions of the bay and storey (0..1); w: kind/255 (0 plain, 1 windows in light casings, 2 roof, 3 panel, 4 windows in dark frames).
 import * as THREE from 'three';
-import {surfaceMaterial} from './common.js';
+import {surfaceMaterial,WINDOW_LIGHT} from './common.js';
 
 const PARS=/* glsl */`
 varying vec2 vUV2;
 varying vec4 vFar;
+${WINDOW_LIGHT}
 `;
 const SURFACE=/* glsl */`
 {
@@ -26,8 +27,10 @@ const SURFACE=/* glsl */`
     gF0=mix(.04,.085,glass);
     gRough=mix(gRough,.2,glass*.8);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.26,.25,.235),step(vUV2.y,-.02));
-    float lit=step(.7,bHash(floor(vUV2)+floor((vWPos.xz*uAnchor.xy+uAnchor.zw)*.05)));
-    gEmissive=glass*lit*uNight*vec3(.5,.36,.2);
+    vec2 room=floor(vUV2)+floor((vWPos.xz*uAnchor.xy+uAnchor.zw)*.05);
+    float shift=tenantLight(bHash(floor(room*vec2(.33,1.))),kind<1.5);
+    float lit=mix(step(.96,bHash(room)),step(.55,bHash(room)),shift);
+    gEmissive=glass*lit*uNight*vec3(.18,.14,.095);
   }
 }
 `;

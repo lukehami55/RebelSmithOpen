@@ -11,12 +11,37 @@ export const OPEN={hung:0,pair:1,triple:2,slider:3,small:4,patio:5,door:6,doorLi
   punched:13,entrance:14,louver:15,sidelite:16,casement:17,lobby:18};
 export const MUNTIN=32;
 
+// Narrow extrusions inside the opening's own limits. Keep the entire floor
+// clear, including the return of a shop next to its window or a loading bay.
+function portal(sink,F,s,y,w,h,publicDoor,colour) {
+  const b=sink.near('bldgTrim',FADE.trim),metal=[FINISH.metal,FADE.trim];
+  const l=s-w/2,r=s+w/2,depth=publicDoor?.125:.07,head=y+h;
+  const frame=publicDoor?mix(colour,[.47,.45,.40],.45):scale(colour,.48);
+  for (const a of [l,r-.067]) box(b,F,a,a+.067,y,head-.08,.01,depth,frame,metal,'bud');
+  box(b,F,l,r,head-.08,head,.01,depth+.035,frame,metal,'bu');
+  box(b,F,l,r,y-.07,y+.012,0,.20,[.33,.32,.29],metal,'bd');
+  if (publicDoor) {
+    const d=depth+.037;
+    polygon(b,[F(l+.09,head-.068,d),F(r-.09,head-.068,d),F(r-.09,head-.032,d),F(l+.09,head-.032,d)],
+      [.72,.57,.37],null,[FINISH.lamp,FADE.trim]);
+  }
+}
+
 export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014) {
+  const type=style%32;
+  if ((type===OPEN.entrance || type===OPEN.service) && w>.75 && h>1.85) {
+    // Follow modest grade changes at street doors without moving the lintel
+    // or pulling raised landings down to the street.
+    if (sink.grade) {
+      const [x,base,z]=F(s,y,.26),delta=sink.grade(x,z)+.035-base;
+      if (Math.abs(delta)<.5 && h-delta>=2) {y+=delta;h-=delta;}
+    }
+    portal(sink,F,s,y,w,h,type===OPEN.entrance,colour);
+  }
   const b=sink.buf('bldgOpening','all',false),e=[w,h,style*256+seed,depth];
   const base=b.count;
   polygon(b,[F(s-w/2,y,o),F(s+w/2,y,o),F(s+w/2,y+h,o),F(s-w/2,y+h,o)],colour,(_,i)=>[[0,0],[w,0],[w,h],[0,h]][i],e);
   if (b.count===base+4) sink.lastPane={b,base,F,s,y,w,h,o};
-  const type=style%32;
   if (type===OPEN.door || type===OPEN.doorLite || type===OPEN.sidelite) entryFittings(sink,F,s,y,w,type===OPEN.sidelite);
   // Where glass can break: a few positions per building are enough.
   if (sink.panes && sink.panes.length<48*3 && w*h>.5 && style%32<15) sink.panes.push(...F(s,y+h/2,0));

@@ -6,12 +6,13 @@
 // Styles: 0 punched (residential), 1 punched pair (office), 2 ribbon, 3 curtain wall,
 // 4 vertical piers with glass, 5 loft (big industrial sash), 6 parking deck, 7 hotel with grille,
 // 8 balcony door. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
-import {surfaceMaterial,SUN_LOCAL} from './common.js';
+import {surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT} from './common.js';
 
 const PARS=/* glsl */`
 varying vec2 vUV2;
 varying vec4 vFac;
 ${SUN_LOCAL}
+${WINDOW_LIGHT}
 `;
 const SURFACE=/* glsl */`
 {
@@ -170,10 +171,13 @@ const SURFACE=/* glsl */`
       vec2 pane=vec2(floor(mx)+col*7.,row+seed*91.);
       vec2 tilt=(vec2(bHash(pane),bHash(pane+5.))-.5)*.016+(vec2(bNoise(st*.8),bNoise(st*.8+31.))-.5)*.01;
       gNm=normalize(mix(vec3(0.,0.,1.),vec3(tilt*(1.-far*.6),1.),glass));
-      float rate=style<.5 || style>6.5?.3:mix(.08,.7,step(.55,bHash(vec2(row*3.+sid,5.))));
-      float lit=step(1.-rate,bHash(room+23.))*uNight*(1.-spandrel);
-      vec3 lamp=style<.5 || style>6.5?mix(vec3(1.,.62,.32),vec3(1.,.85,.62),r3):mix(vec3(1.,.84,.62),vec3(.88,.94,.92),step(.7,fract(seed*6.1)));
-      gEmissive=glass*lit*lamp*(.2+.4*fall)*(.2+.4*r1);
+      bool home=style<.5 || style>6.5;
+      float tenant=bHash(vec2(floor(col/(home?2.:5.))+sid,row+53.));
+      float shift=tenantLight(tenant,home);
+      float rate=home?.57:mix(.15,.86,step(.32,bHash(vec2(row*3.+sid,5.))));
+      float lit=mix(step(.965,r2),step(1.-rate,r2),shift)*uNight*(1.-spandrel);
+      vec3 lamp=home?mix(vec3(1.,.62,.32),vec3(1.,.85,.62),tenant):mix(vec3(1.,.84,.62),vec3(.88,.94,.92),step(.7,tenant));
+      gEmissive=glass*lit*lamp*(.19+.32*fall)*(.2+.31*r1)*(1.-.45*blindOn*step(1.-drop,wy));
     }
   }
 }

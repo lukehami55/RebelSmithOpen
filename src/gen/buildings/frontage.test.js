@@ -1,10 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {frame} from './poly.js';
-import {driveFront,shopDoor} from './frontage.js';
+import {driveFront,shopDoor,lobbyDoor,apartmentDoor,pickupWindow,warehouseOffice} from './frontage.js';
 import {chooseDoor,chooseGarage} from './houseplan.js';
 import {ringEdges} from './flat.js';
-import {bigBoxWall,mainFront} from './retail.js';
+import {bigBoxWall,mainFront,docks,backWall} from './retail.js';
+import {shopWall,stripDoor,driveWindow} from './shopfront.js';
+import {mainstreetDoor,buildMainstreet} from './mainstreet.js';
+import {mainstreetFinish} from './mainstreet-style.js';
+import {streetLevel} from './highrise.js';
+import {buildApartment} from './apartment.js';
+import {OPEN,pane} from './openings.js';
+import {rng} from '../../core/rng.js';
+import {planWalks} from '../ground/drives/plan.js';
 import {Sink} from './mesh.js';
 
 const rect=[[0,0],[20,0],[20,10],[0,10]];
@@ -59,4 +67,106 @@ test('the rendered shop doorway and the opening between the portal colliders mee
   const [left,right]=sink.colliders;
   assert.ok(Math.max(...left.ring.map(q=>q[0]))<p.door.x-1);
   assert.ok(Math.min(...right.ring.map(q=>q[0]))>p.door.x+1);
+});
+
+const grey=[.45,.46,.47],pal={wall:grey,upper:grey,accent:grey,coping:grey,frame:grey,code:1};
+function building(width,angle=0,seed=7) {
+  const f=frame(250,-5,angle),ring=[[0,0],[width,0],[width,12],[0,12]].map(q=>f.world(...q));
+  return {b:{minHeight:0},f:{area:width*12},reg:{frame:f,ring,box:[0,0,width,12]},front:1,
+    seed,random:rng(seed),finish:{frame:grey,roof:{colour:grey,code:0}},massing:{height:18,storeys:4}};
+}
+// Inspect the emitted quad rather than the planner's own answer.
+function centres(sink,type) {
+  const b=sink.buf('bldgOpening','all',false),out=[];
+  for (let i=0;i<b.count;i+=4) if (Math.floor(b.x[4*i+2]/256)%32===type) {
+    out.push([(b.p[i*3]+b.p[i*3+3])/2,(b.p[i*3+2]+b.p[i*3+5])/2]);
+  }
+  return out;
+}
+
+test('rotated lobby, main street and strip frontage share the doorway with the walk',()=>{
+  for (const kind of ['office','mainstreet','strip']) for (const [width,angle] of [[18.4,.61],[34,2.8],[53,-1.1]]) {
+    const p=building(width,angle),edges=ringEdges(p.reg.ring,p),e=mainFront(edges),sink=new Sink();
+    p.kind=kind;
+    const paths=[{points:[e.at(4.6,1.2),e.at(4.6,9)]}];
+    if (kind==='office') {
+      p.door=lobbyDoor(p,paths);
+      assert.ok(p.door.s<width/2);
+      streetLevel({sink,p,e,y0:0,podium:5,baseCode:1,baseColour:grey,random:p.random,seed:p.seed,s:p.finish,main:true,tile:{},top:18});
+    } else if (kind==='strip') {
+      p.door=stripDoor(p,paths);
+      shopWall(sink,p,e,edges,{floor:0,top:5,pal,random:p.random,seed:p.seed,kind,primary:true});
+    } else {
+      p.finish.main=mainstreetFinish(p,p.random,width);
+      p.door=mainstreetDoor(p,paths);
+      buildMainstreet(sink,p,{height:()=>0},{nearBuildings:()=>[]});
+    }
+    const d=p.door,doors=centres(sink,OPEN.entrance);
+    assert.ok(doors.some(([x,z])=>Math.hypot(x-d.x,z-d.z)<.02),kind+' '+width);
+    if (d.path) assert.equal(planWalks({buildingPlan:{frontage:[{door:d}]}},[]).length,1);
+  }
+});
+
+test('a glazed entry follows grade under a fixed head, with one quad and limited near trim',()=>{
+  const sink=new Sink();
+  sink.grade=()=>.21;
+  pane(sink,(s,y,o)=>[s,y,o],0,.05,2.8,3,OPEN.entrance,grey,7,.3);
+  const {all,near}=sink.counts(),b=sink.buf('bldgOpening','all',false);
+  assert.equal(all,2);
+  assert.ok(near>0 && near<=32);
+  assert.ok(Math.abs(b.p[1]-.245)<1e-5 && Math.abs(b.p[7]-3.05)<1e-5);
+  assert.equal(sink.colliders.length,0);
+});
+
+test('an apartment bay follows its walk even when the exposed run changes slightly',()=>{
+  const p=building(31,.4),sink=new Sink(),e=mainFront(ringEdges(p.reg.ring,p));
+  p.kind='apartment';
+  p.door=apartmentDoor(p,[{points:[e.at(8,1),e.at(8,5)]}]);
+  p.reg.ring[2]=p.reg.frame.world(31.6,12);
+  p.district={group:'midwest'};
+  p.style={trim:grey,frame:grey,foundation:grey};
+  const skin={code:1,colour:grey};
+  Object.assign(p.finish,{flatChance:0,pal:{lower:skin,upper:skin}});
+  buildApartment(sink,p,{height:()=>0},{nearBuildings:()=>[]});
+  assert.ok(centres(sink,OPEN.entrance).some(([x,z])=>Math.hypot(x-p.door.x,z-p.door.z)<.02));
+});
+
+test('warehouse office follows a mapped path and opposing loading doors avoid a blocked apron',()=>{
+  const p=building(42),e=mainFront(ringEdges(p.reg.ring,p)),sink=new Sink();
+  p.door=warehouseOffice(p,e,[{points:[e.at(12,1),e.at(12,8)]}]).door;
+  assert.equal(warehouseOffice(p,e).door.s,12);
+  sink.ground=(x,z)=>x<267?'building':'parking';
+  docks(sink,p,e,{floor:0,top:7,pal,random:()=>0,seed:7,grade:()=>0,share:.4});
+  const doors=centres(sink,OPEN.dock);
+  assert.equal(doors.length,4);
+  assert.ok(doors.every(([x])=>x>268.65));
+  assert.equal(centres(sink,OPEN.service).length,1);
+  const blocked=new Sink();
+  blocked.ground=()=>'water';
+  docks(blocked,p,e,{floor:0,top:7,pal,random:()=>0,seed:7,grade:()=>0});
+  assert.equal(blocked.counts().all,0);
+});
+
+test('a downpipe cannot run through the centre of a service door',()=>{
+  const p=building(9),e=ringEdges(p.reg.ring,p).find(q=>q.role==='rear'),sink=new Sink();
+  backWall(sink,p,e,{floor:0,top:5,pal,random:()=>.5,seed:1,grade:()=>0,kind:'pad'});
+  const [[x]]=centres(sink,OPEN.service);
+  const b=[...sink.buffers.values()].find(q=>q.fade===110);
+  for (let i=0;i<b.count;i++) assert.ok(Math.abs(b.p[i*3]-x)>.75);
+});
+
+test('pickup chooses a parallel mapped queue and renders on that exact wall',()=>{
+  for (const angle of [0,.48,2.6]) {
+    const p=building(32,angle),sink=new Sink(),edges=ringEdges(p.reg.ring,p),rear=edges.find(e=>e.role==='rear');
+    const lane={cls:'service',points:[rear.at(2,3.5),rear.at(9,3.2),rear.at(14,3.2)]};
+    assert.equal(pickupWindow(p,[lane],false),null);
+    for (const service of ['driveway','alley','parking_aisle']) assert.equal(pickupWindow(p,[{...lane,service}],false),null);
+    const at=p.driveThrough=pickupWindow(p,[lane],true);
+    assert.equal(at.edge,rear.i);
+    assert.deepEqual(pickupWindow(p,[{...lane,service:'drive_through'}],false),at);
+    assert.ok(at.s>5 && at.s<11);
+    driveWindow(sink,p,rear,{floor:0,top:5,seed:7,pal,grade:()=>0});
+    const [[x,z]]=centres(sink,OPEN.punched);
+    assert.ok(Math.hypot(x-at.x,z-at.z)<.02);
+  }
 });

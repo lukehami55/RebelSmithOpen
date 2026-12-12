@@ -99,10 +99,13 @@ export function generateYards(tile) {
     }
     for (const r of plan.recipes) r.pieces=r.pieces.filter(p=>{
       const s=tile.surfaceAt(p.x,p.z);
-      if (p.kind==='yard.driveHoop'?s!=='ground':p.kind==='yard.cart'?s==='road' || s==='sidewalk' || s==='building':['road','parking','driveway','sidewalk','path','water','building'].includes(s)) return false;
+      if (p.kind==='yard.driveHoop' || p.kind==='yard.cart') {
+        if (s!=='ground') return false;
+        if (p.kind==='yard.driveHoop' && tile.surfaceAt(p.x+Math.sin(p.yaw)*1.5,p.z+Math.cos(p.yaw)*1.5)!=='driveway') return false;
+      } else if (['road','parking','driveway','sidewalk','path','water','building'].includes(s)) return false;
       if (p.y!==undefined || !space.known(p.x,p.z)) return true;
       const owner=`yard:${r.id}`,shape=p.box?{x:p.x,z:p.z,ux:Math.cos(p.yaw ?? 0),uz:-Math.sin(p.yaw ?? 0),hu:p.box[0],hv:p.box[1]}:{x:p.x,z:p.z,r:Math.max(.15,p.r ?? .2)};
-      if (space.surface('furniture',shape,{on:p.kind==='yard.cart'?['ground','driveway','parking']:['ground','court'],road:0}) || space.standing('furniture',shape,{gap:.06,y0:.1,y1:p.h ?? 1,owner})) return false;
+      if (space.surface('furniture',shape,{on:['ground','court'],road:0}) || space.standing('furniture',shape,{gap:.06,y0:.1,y1:p.h ?? 1,owner})) return false;
       // Broad things are dug into a gentle slope and kept off a steep one.
       if (p.box && !p.follows && p.box[0]>.6) {
         const h=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>tile.height(p.x+shape.ux*shape.hu*a-shape.uz*shape.hv*b,p.z+shape.uz*shape.hu*a+shape.ux*shape.hv*b)),low=Math.min(...h),fall=Math.max(...h)-low;
