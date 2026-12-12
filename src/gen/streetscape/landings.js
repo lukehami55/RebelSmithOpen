@@ -116,12 +116,12 @@ export function planLandings(lines,pavement,islands,walks,imagery) {
         c[name]=Math.abs((z-c.z)*c.dx-(x-c.x)*c.dz);
         // A corner can flare well past the travelled width. Record the
         // local kerb separately so an extra bar never rephases the run.
-        if (c.span && c.pitch && c[name]>c.span[name]) {
+        if (c.span && c[name]>c.span[name]) {
           c.span.flare??={};
           c.span.flare[name]=Math.min(c[name],c.span[name]+4);
         }
       }
-      landings.push({x,z,ux,uz,line:c});
+      landings.push({x,z,ux,uz,line:c,hit});
     }
   }
   const pads=[],links=[],paired=new Set(),corners=new Set();
@@ -160,7 +160,7 @@ export function planLandings(lines,pavement,islands,walks,imagery) {
     }
     // A mapped crossing already supplies its own end. Without a receiving
     // path or a second crossing, don't add an isolated slab on the lawn.
-    if (slip && !best && !paired.has(l)) continue;
+    if (slip && !best && !paired.has(l) && !walks.some(w=>w.crossing && project(w.points,l.x,l.z)?.distance<w.half+1.2)) continue;
     pads.push(clip.corridor([[l.x-l.ux*.3,l.z-l.uz*.3],E],WIDTH/2));
     if (!best || best.q.distance<best.w.half) continue;
     const Q=[best.q.x,best.q.z];
@@ -190,6 +190,13 @@ export function planLandings(lines,pavement,islands,walks,imagery) {
       const outer=clip.fromRing(p.outer),box=extent(outer);
       out.push({...island,outer,box,x:(box[0]+box[2])/2,z:(box[1]+box[3])/2,holes:p.holes.map(clip.fromRing)});
     }
+  }
+  // The shared corner fits the crossing axes. The ramp itself faces
+  // the local kerb on a return, so its full throat reaches the walk.
+  for (const l of landings) {
+    const [tx,tz]=outline.along(l.x,l.z,l.hit.tx,l.hit.tz,1.2);
+    if (l.ux*tz-l.uz*tx<.94) {l.ux=tz;l.uz=-tx;}
+    delete l.hit;
   }
   return {landings,walks:walk.length?[walk,...cuts]:cuts,islands:out,cuts};
 }

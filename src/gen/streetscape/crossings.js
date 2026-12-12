@@ -124,12 +124,41 @@ export function crossingLines(controls,crossings) {
 /** Where crossings pass through medians: the strips to open, at grade. */
 export function medianCuts(lines,paths,whole,width=2.6) {
   if (!whole.length) return [];
-  const strips=[];
+  const strips=[],registered=new Map();
   for (const c of lines) {
     // Along the crosswalk: across the street, leaning with its skew.
     const k=c.k ?? 0,nx=-c.dz+c.dx*k,nz=c.dx+c.dz*k,far=c.right+30,near=c.left+30;
-    strips.push(clip.corridor([[c.x-nx*near,c.z-nz*near],[c.x+nx*far,c.z+nz*far]],width/2));
+    const way=c.way ?? (c.edge?.oneway && !c.edge.link && c.arm?.ways?.length?
+      wayAcross(c.arm,c.arm.ways,c.arm.trim+25)?.way:null);
+    if (way) {
+      if (!registered.has(way)) registered.set(way,[]);
+      registered.get(way).push(c);
+    }
+    // Retained refuge passages include a shoulder beyond each edge of
+    // the zebra. A joined crossing already has a setback in the road.
+    const half=way && !c.arms?Math.max(width/2,1.9):width/2;
+    strips.push(clip.corridor([[c.x-nx*near,c.z-nz*near],[c.x+nx*far,c.z+nz*far]],half));
   }
-  for (const p of paths) if (p.crosswalk && p.points.length>1) strips.push(clip.corridor(p.points,Math.max(1.2,(p.width ?? width)/2),{cap:'square'}));
-  return strips.length?clip.intersect(clip.union(...strips),whole):[];
+  for (const p of paths) if (p.crosswalk && p.points.length>1) {
+    // Where the survey has already been registered to a joined crossing,
+    // its uncorrected trace must not punch a second slot behind the nose.
+    // Keep other legs of a long way (e.g. continuing across a slip).
+    let strip=clip.corridor(p.points,Math.max(1.2,(p.width ?? width)/2),{cap:'square'});
+    const matches=registered.get(p) ?? [];
+    for (const c of matches) if (c.arms || matches.some(b=>b!==c && b.cluster===c.cluster && b.arm?.out!==c.arm?.out &&
+        b.dx*c.dx+b.dz*c.dz>.9 && Math.hypot(b.x-c.x,b.z-c.z)<c.right+b.left+10)) {
+      const at=r=>[c.x+(c.dx*c.k-c.dz)*r,c.z+(c.dz*c.k+c.dx)*r];
+      strip=clip.subtract(strip,clip.corridor([at(-c.left-5),at(c.right+5)],7,{cap:'butt'}));
+    }
+    strips.push(strip);
+  }
+  if (!strips.length) return [];
+  const cuts=clip.intersect(clip.union(...strips),whole);
+  if (!cuts.length) return [];
+  // A pair of close slots can leave a tiny raised shard. Only absorb
+  // fragments adjacent to a cut, never another island elsewhere.
+  const rim=clip.offset(cuts,.04);
+  const shards=clip.toPolygons(clip.subtract(whole,cuts)).filter(p=>
+    clip.areaOf([p.outer])<1.5 && clip.intersect([p.outer],rim).length);
+  return shards.length?clip.union(cuts,...shards.map(p=>clip.offset([p.outer,...p.holes],.01))):cuts;
 }

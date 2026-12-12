@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {areaOf,intersect,rectRegion,subtract,union} from '../ground/clip.js';
-import {crossingLines} from './crossings.js';
+import {crossingLines,medianCuts} from './crossings.js';
 import {dividedCrossings} from './divided-crossings.js';
 import {planLandings} from './landings.js';
 import {crosswalk} from './paint.js';
@@ -132,6 +132,29 @@ test('an open mouth needs no new pavement, a staggered crossing stays separate',
   assert.equal(pavement.length,0);
   s.lines[1].x+=2;
   assert.equal(plan(s).crossings.length,2);
+});
+
+test('turn lanes can fan apart over an open mouth while the same walking axis and its two ramps remain straight',()=>{
+  const s=scene({tip:22}),b=s.lines[1],angle=.32;
+  b.dx=Math.cos(angle);b.dz=Math.sin(angle);
+  b.k=(.25*b.dx+b.dz)/(b.dx-.25*b.dz);
+  const {crossings}=plan(s);
+  assert.equal(crossings.length,1);
+  const {landings}=planLandings(crossings,s.streets.curbed,[],[]);
+  assert.equal(landings.length,2);
+  for (const l of landings) assert.ok(Math.abs(l.x-.25*l.z-12)<.01);
+  b.x+=2;
+  assert.equal(plan(s).crossings.length,2);
+});
+
+test('a registered crossing gets one setback and no second cut from the offset survey',()=>{
+  const s=scene(),{crossings,pavement}=plan(s);
+  const median=subtract(s.median.whole,pavement);
+  assert.ok(areaOf(intersect(median,rectRegion([15,7,17,9])))<.01);
+  const way=crossings[0].way;
+  way.points=way.points.map(([x,z])=>[x+4,z]);
+  assert.ok(areaOf(medianCuts(crossings,[way],median))<.01);
+  assert.ok(areaOf(medianCuts(crossings,[{...way}],median))>1);
 });
 
 test('a refuge point in the centre or an unaccounted strip of ground blocks a join',()=>{

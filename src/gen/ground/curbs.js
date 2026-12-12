@@ -1,10 +1,24 @@
 // Curbs, swept along the outline of curbed pavement. The face height comes from
 // the shared height function, so it sinks to nothing at driveways and ramps.
-import {SCALE} from './clip.js';
+import {SCALE,circle,offset,subtract,union} from './clip.js';
+
+// A driveway changes the height of the face, not the drainage run.
+// At crossings carry ordinary roadway up to the flush ramp. The round
+// ends taper the gutter where a curbed road meets an open shoulder.
+export function gutterRegion({street,pavement,road},ramps) {
+  if (!street.length) return [];
+  const breaks=ramps.map(r=>circle(r.x,r.z,1.35,16));
+  if (road.length) breaks.push(offset(road,.6,{round:true}));
+  return subtract(street,offset(pavement,-.48),...(breaks.length?[union(...breaks)]:[]));
+}
 
 // [outward metres, fraction of curb height, extra metres]
 const LIP=.018,FLUSH=.003;
-const PROFILE=[[-.085,0,-.08],[-.06,.8,0],[-.02,1,.006],[.14,1,.014],[.17,1,-.12]];
+const UPRIGHT=[[-.085,0,-.08],[-.06,.8,0],[-.02,1,.006],[.14,1,.014],[.17,1,-.12]];
+// Keep the back edge over the ground skirt. A battered face beside a
+// grass verge and a rolled parking kerb meet the same gutter at grade.
+const VERGE=[[-.16,0,-.06],[-.11,.48,0],[-.01,1,.004],[.13,1,.006],[.17,1,-.12]];
+const ROLLED=[[-.24,0,-.045],[-.16,.37,0],[.015,1,.002],[.12,1,.004],[.17,1,-.12]];
 
 function clipToBounds(a,b,[w,n,e,s]) {
   let t0=0,t1=1;
@@ -25,10 +39,10 @@ function thin(list) {
     let to=from+1;
     grow:for (let j=from+2;j<list.length && list[j].s-list[from].s<=REACH;j++) {
       const a=list[from],b=list[j],span=b.s-a.s || 1;
-      if (a.nx*b.nx+a.nz*b.nz<TURN || (a.h>.012)!==(b.h>.012) || (a.low==null)!==(b.low==null)) break;
+      if (a.profile!==b.profile || a.nx*b.nx+a.nz*b.nz<TURN || (a.h>.012)!==(b.h>.012) || (a.low==null)!==(b.low==null)) break;
       for (let k=from+1;k<j;k++) {
         const q=list[k],t=(q.s-a.s)/span;
-        if ((q.h>.012)!==(a.h>.012) || Math.abs(a.y+(b.y-a.y)*t-q.y)>FIT || Math.abs(a.h+(b.h-a.h)*t-q.h)>FIT ||
+        if (q.profile!==a.profile || (q.h>.012)!==(a.h>.012) || Math.abs(a.y+(b.y-a.y)*t-q.y)>FIT || Math.abs(a.h+(b.h-a.h)*t-q.h)>FIT ||
           Math.abs((a.x+(b.x-a.x)*t-q.x)*q.nx+(a.z+(b.z-a.z)*t-q.z)*q.nz)>FIT) break grow;
       }
       to=j;
@@ -39,7 +53,7 @@ function thin(list) {
   return out;
 }
 
-export function curbPacket(region,bounds,field,material,skip=()=>false) {
+export function curbPacket(region,bounds,field,material,skip=()=>false,surfaceAt) {
   const position=[],normal=[],uv=[],index=[];
   for (const ring of region) {
     const pts=ring.map(p=>[p.X/SCALE,p.Y/SCALE]),count=pts.length;
@@ -71,7 +85,10 @@ export function curbPacket(region,bounds,field,material,skip=()=>false) {
         nx/=m;nz/=m;
         // Where the curb comes down for a drive or a ramp it runs on flush (3 mm over the apron: what a wheel or a foot may meet), so that no joint opens between gutter and apron.
         const on=skip(x+nx*.3,z+nz*.3)?0:field.kerbStep(x+nx*.06,z+nz*.06),step=on>.012?field.curbStep(x+nx*.06,z+nz*.06):0;
-        return {x,z,nx,nz,y:field.base(x,z),h:on>.012?Math.max(step,Math.min(on,LIP)):0,low:on>.012 && step<LIP?Math.max(0,step):null};
+        const back=surfaceAt?.(x+nx*.55,z+nz*.55);
+        const profile=back==='sidewalk' || back==='path'?UPRIGHT:
+          surfaceAt?.(x-nx*.55,z-nz*.55)==='parking'?ROLLED:back==='ground'?VERGE:UPRIGHT;
+        return {x,z,nx,nz,profile,y:field.base(x,z),h:on>.012?Math.max(step,Math.min(on,LIP)):0,low:on>.012 && step<LIP?Math.max(0,step):null};
       };
       if (span[0]>0) flush();
       for (let k=chain.length?1:0;k<=steps;k++) {
@@ -90,17 +107,17 @@ export function curbPacket(region,bounds,field,material,skip=()=>false) {
       if (prev.h<=.012 && next.h<=.012) {last=-1;continue;}
       const put=q=>{
         const o=position.length/3;
-        PROFILE.forEach(([out,f,extra],m)=>{
-          const y=q.low==null?q.h*f+extra:m===0 || m===4?q.low*f+extra:Math.min(q.low*f+FLUSH,q.h*f+extra);
+        q.profile.forEach(([out,f,extra],m)=>{
+          const y=q.low==null?q.h*f+(extra>0?extra*Math.min(1,q.h/.1):extra):m===0 || m===4?q.low*f+extra:Math.min(q.low*f+FLUSH,q.h*f+extra);
           position.push(q.x+q.nx*out,q.y+y,q.z+q.nz*out);
-          const up=m===0 || m===4?.05:m===1?.5:m===2?.85:1;
+          const up=m===0 || m===4?.05:m===1?(q.profile===ROLLED?.85:q.profile===VERGE?.67:.5):m===2?.85:1;
           const side=Math.sqrt(Math.max(0,1-up*up))*(m===4?1:-1);
           normal.push(q.nx*side,up,q.nz*side);
           uv.push(q.s,m*.1);
         });
         return o;
       };
-      const a=last<0?put(prev):last,b=put(next),n=PROFILE.length;
+      const a=last<0?put(prev):last,b=put(next),n=UPRIGHT.length;
       for (let m=0;m<n-1;m++) index.push(a+m,b+m,a+m+1,a+m+1,b+m,b+m+1);
       last=b;
     }

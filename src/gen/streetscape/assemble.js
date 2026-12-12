@@ -115,6 +115,10 @@ function calms(tile,paint,relief) {
 
 export function assembleStreet(tile,plan) {
   const pieces=[],relief=[],meta={},paint=new Paint(tile.bounds,tile.field),space=spaceOf(tile);
+  const inLanding=(x,z,r)=>tile.landings?.some(l=>{
+    const a=x-l.x,b=z-l.z,s=a*l.ux+b*l.uz;
+    return s>=-r && s<=2+r && Math.abs(b*l.ux-a*l.uz)<1.1+r;
+  });
   paint.off=(x,z)=>!paint.over && !/^(road|parking|driveway|hard|gravel|dirt|curb|court)$/.test(tile.surfaceAt(x,z));
   for (const o of plan.shade) {
     const f=makeFrame(o.x,o.z,o.ux,o.uz,o.width/2,o.depth/2);
@@ -134,7 +138,7 @@ export function assembleStreet(tile,plan) {
   for (const p of tile.vectors.landmarks ?? []) if (p.kind==='information_board' && p.point) {
     const [x,z]=p.point;
     const board={x,z,r:.5};
-    if (space.blocker('siteSign',board,{road:.3,soft:0,on:['ground','hard','gravel','dirt','path','sidewalk']})) continue;
+    if (inLanding(x,z,board.r) || space.blocker('siteSign',board,{road:.3,soft:0,on:['ground','hard','gravel','dirt','path','sidewalk']})) continue;
     space.claim('siteSign',board,{id:'noticeboard'});
     const path=(tile.vectors.paths ?? []).filter(w=>overlaps(w.box,[x,z,x,z],8)).map(w=>project(w.points,x,z)).filter(Boolean).sort((a,b)=>a.distance-b.distance)[0];
     const yaw=Number.isFinite(p.orientation)?Math.PI-p.orientation*Math.PI/180:path?Math.atan2(path.x-x,path.z-z):0;
@@ -142,14 +146,14 @@ export function assembleStreet(tile,plan) {
   }
   for (const i of tile.streetIslands ?? []) {assembleIsland(i,tile,paint,relief,pieces);meta[i.form]=(meta[i.form] ?? 0)+1;}
   paintSeparators(paint,tile.medianPlan?.approaches);
-  pieces.push(...railSeparators(tile));
+  pieces.push(...railSeparators(tile).filter(p=>!inLanding(p.x,p.z,1)));
   for (const e of tile.network.edges) {
     if (!overlaps(e.box,tile.bounds,e.half+4)) continue;
     for (const band of e.streetBands ?? []) if (band.separator) {
       const curb=/kerb|curb|barrier/.test(band.separator),o=(e.half-(band.inset ?? .12)-band.width-band.buffer/2)*band.side;
       for (let s=e.trimA+3;s<e.length-e.trimB-3;s+=curb?3.1:6) {
         const p=pointAt(e.points,s),x=p.x-p.dz*o,z=p.z+p.dx*o;
-        if (tile.surfaceAt(x,z)==='road') pieces.push({kind:curb?'street.separator':'street.flexPost',variant:3,x,z,yaw:Math.atan2(-p.dz,p.dx),box:curb?[1,.15]:[.06,.06],h:curb?.14:.84});
+        if (tile.surfaceAt(x,z)==='road' && !inLanding(x,z,curb?1:.1)) pieces.push({kind:curb?'street.separator':'street.flexPost',variant:3,x,z,yaw:Math.atan2(-p.dz,p.dx),box:curb?[1,.15]:[.06,.06],h:curb?.14:.84});
       }
     }
     if (e.streetTags?.school_zone==='yes' && e.length>35) {

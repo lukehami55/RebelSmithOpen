@@ -10,6 +10,8 @@ import {kerbAt} from './sides.js';
 import {Outline} from '../ground/drives/apron.js';
 import {polygonRegion} from '../ground/clip.js';
 import {lightness} from '../recreation/palette.js';
+import {branchHalf,walkRoute} from './walk-links.js';
+import {wayAcross} from './crossings.js';
 
 const STEP=2,FAR=10,THIN=.7,EASE=8,HOLD=12;
 export const PATH_HALF={footway:.8,cycleway:1.4,path:1.1,pedestrian:2.2,steps:1,bridleway:1.1};
@@ -218,9 +220,15 @@ export function planWalks(tile,network) {
   const lines=[],bands=[],verges=[],pavedVerges=[],sides=new Map(),items=[];
   sides.roofs=(tile.vectors.built ?? []).filter(f=>f.solid!==false && f.outer && overlaps(f.box,tile.padded,80));
   // First every walk's runs beside its streets, and what each says of where the walk lies on that side.
-  for (const path of tile.vectors.paths ?? []) {
-    if (path.bridge || path.points.length<2 || !overlaps(path.box,tile.padded,30)) continue;
-    const half=halfOf(path),kind=path.cls==='cycleway' && path.oneway?'track':concreteOf(path)?'walk':'path';
+  const paths=(tile.vectors.paths ?? []).filter(p=>!p.bridge && p.points.length>=2 && overlaps(p.box,tile.padded,30));
+  const drives=network.edges.filter(e=>e.privateRun && !e.bridge);
+  for (const source of paths) {
+    const neighbours=tile.imagery && !source.crosswalk && !source.width && /^(footway|cycleway)$/.test(source.cls)?
+      paths.filter(w=>w!==source && overlaps(w.box,source.box,5)):[];
+    const points=walkRoute(source,neighbours,tile);
+    if (!points) continue;
+    const path=points===source.points?source:{...source,points};
+    const half=path.crosswalk?halfOf(path):branchHalf(path,neighbours,tile.imagery,halfOf(path)),kind=path.cls==='cycleway' && path.oneway?'track':concreteOf(path)?'walk':'path';
     if (path.crosswalk) {items.push({path,half,kind:'walk',crossing:true});continue;}
     if (/wood|boards|metal_grid|composite/.test(path.surface) && !path.sidewalk || path.cls==='steps') {items.push({path,half,kind,fixed:true});continue;}
     const list=samples(path.points,STEP),near=edges.filter(e=>overlaps(e.box,path.box,e.half+FAR+half));
@@ -355,7 +363,17 @@ export function planWalks(tile,network) {
     }
     const beside=shift.some(Boolean),aligned=beside?fitTangents(mixed,item.at,half,stops):mixed;
     const smooth=beside?roundCorners(tidy(aligned,.12),kind==='walk'?10:18,1.2):roundCorners(tidy(mixed,.25),kind==='walk'?3.5:9,1.2);
-    lines.push({path,points:smooth,half,kind,beside});
+    // A winding access can pass a trail before it reaches its service
+    // street. Carry the through trail across this private mouth even if
+    // the service street itself was too short to determine a walk offset.
+    const access=!beside && (path.sidewalk || path.cls==='cycleway') && drives.some(e=>{
+      if (!overlaps(e.box,path.box,2)) return false;
+      const hit=wayAcross({edge:e,out:true},[smooth],e.length);
+      if (!hit || Math.min(hit.s,e.length-hit.s)>18) return false;
+      const q=pointAt(e.points,hit.s);
+      return Math.abs(q.dx*hit.w[1]-q.dz*hit.w[0])>.7;
+    });
+    lines.push({path,points:smooth,half,kind,beside:beside || access});
   }
   return tile.walkPlan={lines,bands,verges,pavedVerges,pads:busPads(stops,items,lines,outline)};
 }

@@ -9,14 +9,14 @@ import {readCrossing} from '../streetscape/read-crossing.js';
 import {paintBands,crosswalk,kerbReach,yieldTeeth} from '../streetscape/paint.js';
 import {laneOffsets} from './lanes.js';
 import {crossingOf,reachOf,tangentAt,wayAcross} from '../streetscape/crossings.js';
-import {CROSSWALK} from './control.js';
+import {BAR_GAP,CROSSWALK} from './control.js';
 import {kerbAt} from '../streetscape/sides.js';
 import {surfaceOf} from './joints.js';
 import {ARROW_SIZE,arrowSize,laneArrow} from './symbols.js';
 import {sharedArrow} from './divided-entry.js';
 import {dividerBar,mergeGuide,yieldPaint} from './turn-paint.js';
 import {turnOffset} from './slip-turn.js';
-import {bayEntry,bayRun,dashRuns,joins,layoutOf,paintLines,sideLeg} from './sections.js';
+import {approachStations,bayEntry,bayRun,dashRuns,joins,layoutOf,paintLines,sideLeg} from './sections.js';
 import {bayOf} from './sides.js';
 import {roadLook} from '../../core/roadlook.js';
 
@@ -162,7 +162,7 @@ function surveyedArrows(edge,arm,count) {
 // One set of stations for the whole approach. Split pieces own their own
 // arrows, even when the stop line is on a different tile.
 function approachArrows(paint,edge,armOf,surfaceAt,clear) {
-  const lanes=laneOffsets(edge),marks=edge.turns.marks,size=marks?'standard':arrowSize(edge);
+  const lanes=laneOffsets(edge),marks=edge.turns.marks,size=marks || edge.leftHeads?'standard':arrowSize(edge);
   for (const q of layoutOf(edge)) {
     if (!q.side) continue;
     const dir=q.dir,key=dir>0?'forward':'backward',list=lanes[key];
@@ -181,16 +181,7 @@ function approachArrows(paint,edge,armOf,surfaceAt,clear) {
       if (!turns || turns.includes('s')) continue;
       const L=arrowLength(turns,size),first=stop+6,last=Math.min(run.length-run.entry-L-3,first+120);
       if (first>last) continue;
-      // On busy divided approaches repeat midway when each pair has at
-      // least 20 m. Short or lightly travelled pockets use the two ends.
-      // HPMS is the two-direction total. edge.aadt on a carriageway is
-      // already apportioned to its own direction.
-      const busy=(edge.facts?.hpms?.aadt ?? edge.aadt)>=18000;
-      const count=last-first>90 || busy && last-first>=40?3:last-first>=L+12?2:1;
-      // When the paint establishes a repeat, carry that spacing across
-      // the approach. The median bay can store one more turn at the front.
-      const stations=marks?(q.side<0?[2*marks[0]-marks[1],...marks]:marks):
-        Array.from({length:count},(_,k)=>first+(last-first)*k/Math.max(1,count-1));
+      const stations=approachStations(run,edge,q,first,last,L,marks);
       for (const station of stations) {
         if (station<first) continue;
         const tip=station-run.after,tail=tip+L;
@@ -334,7 +325,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     const {x,z,dx,dz,width,pitch}=line;
     paint.off=off;
     crosswalk(paint,{x:x-dx*width/2,z:z-dz*width/2,dx,dz},0,{width,pitch,colour:halves[0].look.colour},line.span ?? line);
-    for (const c of halves) c.joined=true;
+    for (const c of halves) c.joined=line;
   }
   // Kerb to kerb: each crosswalk runs on across its corner's flare to where the pavement ends or another crosswalk (as planned) begins;
   // what it reaches is known to every crosswalk that yields to it.
@@ -424,7 +415,22 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
           const {lo,hi,d}=observed,{line}=cross;
           const f=Math.min(d,-(cross.look?.width ?? 2.75)/2-.32);
           paint.stopBar([line.x,line.z],dx,dz,lo,hi,k,f-.13,.26);
-        } else paint.stopBar([p.x,p.z],dx,dz,lo,hi,k,0,.5);
+        } else {
+          // A bend or flare between the two stations can shift the bar
+          // towards the crossing. Check the actual gap at BOTH lane edges
+          // in the crossing frame, retaining a more conservative stop.
+          const c=cross?.joined || cross?.line;
+          let back=0;
+          if (c && cross.look) {
+            const along=dx*c.dx+dz*c.dz-c.k*(dz*c.dx-dx*c.dz);
+            if (along>.7) for (const r of [lo,hi]) {
+              const x=p.x+dx*k*r-dz*r-c.x,z=p.z+dz*k*r+dx*r-c.z;
+              const gap=x*c.dx+z*c.dz-c.k*(z*c.dx-x*c.dz)-(c.width ?? cross.look.width)/2;
+              back=Math.max(back,(BAR_GAP-gap)/along);
+            }
+          }
+          paint.stopBar([p.x,p.z],dx,dz,lo,hi,k,back,.5);
+        }
       }
       // Where traffic stops: the bar's furthest point back (a car waits behind all of it).
       const size=arrowSize(edge),stop=cross?.look || arm.control==='signal' || arm.control==='stop'?arm.stop ?? bar:arm.trim+1;
@@ -497,12 +503,20 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     // Walking routes across service entrances are often unmarked. Preserve
     // the crossing and ramps without inventing bars on clear, blank asphalt.
     const look=readCrossing(imagery,p,l/2,tags);
-    if (!tags?.crossing && !tags?.['crossing:markings'] && look.style==='continental' &&
-        look.confidence===0 && surfaceAt(mid.x,mid.z)==='road' &&
-        network.edges.some(e=>e.cls==='service' && !e.bridge && overlaps(e.box,[mid.x,mid.z,mid.x,mid.z],l/2) &&
-          wayAcross({edge:e,out:true},[path],e.length))) continue;
+    const access=!tags?.crossing && !tags?.['crossing:markings'] && look.style==='continental' &&
+      network.edges.some(e=>e.cls==='service' && !e.bridge && overlaps(e.box,[mid.x,mid.z,mid.x,mid.z],l/2) &&
+        wayAcross({edge:e,out:true},[path],e.length));
+    if (access && look.confidence===0) continue;
     paint.off=off;
-    paint.avoid=yieldTo('~');crosswalk(paint,p,l/2,look);paint.avoid=null;
+    paint.avoid=yieldTo('~');
+    if (access) {
+      // A sliver of visible pavement between two aprons does not support
+      // a zebra. Require a coherent row before emitting inferred paint.
+      const bars=[];
+      crosswalk({off,avoid:paint.avoid,polygon:(...args)=>bars.push(args)},p,l/2,look);
+      if (bars.length>=3) for (const bar of bars) paint.polygon(...bar);
+    } else crosswalk(paint,p,l/2,look);
+    paint.avoid=null;
   }
   paint.off=null;
   return paint;

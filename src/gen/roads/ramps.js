@@ -19,12 +19,15 @@ export function rampsOf(controls,crossings=[]) {
     // A skewed crosswalk meets each kerb further along the street on one side (c.k metres per metre to the right).
     for (const [side,reach] of [[-1,c.left],[1,c.right]]) {
       const f=(c.k ?? 0)*side*reach;
-      out.push({x:c.x+c.dx*f-c.dz*side*reach,z:c.z+c.dz*f+c.dx*side*reach,dx:c.dz*side,dz:-c.dx*side});
+      const k=c.k ?? 0,n=side/Math.hypot(1,k);
+      out.push({x:c.x+c.dx*f-c.dz*side*reach,z:c.z+c.dz*f+c.dx*side*reach,dx:(c.dz-c.dx*k)*n,dz:-(c.dx+c.dz*k)*n});
     }
   }
   return out;
 }
-export const rampOpenings=(ramps,[w,n,e,s])=>ramps.filter(r=>r.x>w-4 && r.x<e+4 && r.z>n-4 && r.z<s+4).map(r=>circle(r.x-r.dx*.6,r.z-r.dz*.6,1.5,12));
+// Centre the flush opening on the actual kerb. Offsetting a disk up the
+// ramp narrowed its usable throat, especially where the curb bends away.
+export const rampOpenings=(ramps,[w,n,e,s])=>ramps.filter(r=>r.x>w-4 && r.x<e+4 && r.z>n-4 && r.z<s+4).map(r=>circle(r.x,r.z,1.65,16));
 
 // Clip a sidewalk triangle in panel coordinates, interpolating height at every cut.
 // The walk is triangulated on a 2 m grid. Re-sampling the continuous curb slope

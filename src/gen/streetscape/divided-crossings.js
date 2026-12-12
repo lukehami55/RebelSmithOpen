@@ -30,7 +30,9 @@ function paintedTip(read,imagery,at,lo,hi) {
 // particular the two carriageways need not carry the same number of lanes.
 function pair(a,b,median,streets,imagery) {
   const {x,z,dx,dz,k}=a,d=(b.z-z)*dx-(b.x-x)*dz;
-  if (d<3 || d>a.right+b.left+8 || a.dx*b.dx+a.dz*b.dz<.97) return;
+  // A through crossing can span a fan of unequal turn lanes. The test is
+  // agreement of the two *walking* axes, not parallel vehicle approaches.
+  if (d<3 || d>a.right+b.left+8 || a.dx*b.dx+a.dz*b.dz<.9) return;
   const misses=(p,q)=>Math.abs((q.x-p.x)*p.dx+(q.z-p.z)*p.dz-p.k*((q.z-p.z)*p.dx-(q.x-p.x)*p.dz))>.25;
   if (misses(a,b) || misses(b,a)) return;
   const way=c=>wayAcross(c.arm,c.arm.ways ?? [],c.arm.trim+25)?.way;
@@ -63,11 +65,14 @@ function pair(a,b,median,streets,imagery) {
   // The far kerb may be outside this tile's island survey. Anchor the
   // stripe repeat to the shared centres, clipping whole bars at the kerbs.
   const span={k,left:d/2+a.left,right:d/2+b.right};
-  const line={x:mx,z:mz,dx,dz,edge:a.edge,arms:[a.arm,b.arm],...span,span,
+  const line={x:mx,z:mz,dx,dz,edge:a.edge,arms:[a.arm,b.arm],way:path,...span,span,
     width:read?.width ?? 2.75,pitch:read?.pitch};
   // Overlap both carriageways. A millimetre slit along the old outline
   // can otherwise be mistaken for a kerb in the middle of the crossing.
-  return {line,pavement:nose.length?mouth:[]};
+  // Set the end of a confirmed nose back from the entire stripe band.
+  // Keep the extra setback inside the divider so it cannot pave a verge.
+  const setback=read?clip.offset(clip.intersect(median.whole,box(2.09,line.width/2+2.4)),.02):[];
+  return {line,pavement:nose.length?clip.union(mouth,setback):[]};
 }
 
 /** Plan single mapped crossings before the median is cut. A shortened
