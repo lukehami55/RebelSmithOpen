@@ -5,6 +5,7 @@ import {PLAY_SCHEMES,SCHEMES,colourClass} from './palette.js';
 import {lineDistance} from './geometry.js';
 import {samples} from '../../core/line.js';
 import {readExposed,blobHue} from './read-play-pieces.js';
+import {playAccess,playOutline} from './play-pad.js';
 import {components,patch} from './evidence.js';
 
 const STEP=.5;
@@ -44,13 +45,15 @@ function approach(tile,frame,shape) {
   const roads=(v.roads ?? []).filter(w=>!w.bridge && near(w));
   for (const w of roads) if (w.cls!=='service') for (const [x,z] of shape.outer) street=Math.min(street,lineDistance(x,z,w.points));
   const solid=[...(v.nearBuildings ?? []),...(v.parking ?? []),...(v.water ?? []),...(v.pitches ?? [])].filter(near),paths=(v.paths ?? []).filter(near);
-  const blocked=(x,z)=>solid.some(p=>x>p.box[0] && x<p.box[2] && z>p.box[1] && z<p.box[3] && insideShape(x,z,p)) || roads.some(w=>lineDistance(x,z,w.points)<4.5) || paths.some(w=>lineDistance(x,z,w.points)<1.4);
-  return {entry,street,blocked};
+  const occupied=(x,z)=>solid.some(p=>x>p.box[0] && x<p.box[2] && z>p.box[1] && z<p.box[3] && insideShape(x,z,p)) || roads.some(w=>lineDistance(x,z,w.points)<4.5);
+  const {access,zones}=playAccess(paths,shape,occupied);
+  const blocked=(x,z)=>occupied(x,z) || paths.some(w=>lineDistance(x,z,w.points)<1.4) || access.some(w=>lineDistance(x,z,w.points)<w.half+1);
+  return {entry,street,blocked,access,accessZones:zones};
 }
 
 /** -> {outline, frame, finish, zones:[{shape,finish}], blobs:[{x,z,ux,uz,long,short,area,dark}], hues, mapped} */
 export function readPlayground(tile,p) {
-  const shape={outer:p.outer,holes:p.holes ?? []},frame=rectFrame(p.outer),area=areaOf(shape);
+  const shape={outer:playOutline(p,tile.imagery),holes:p.holes ?? []},frame=rectFrame(shape.outer),area=areaOf(shape);
   const mapped=tile.vectors.landmarks.filter(f=>f.profile==='play-equipment' && f.point && insideShape(...f.point,shape))
     .map(f=>({x:f.point[0],z:f.point[1],equipment:f.equipment}));
   const base={id:String(p.id),shape,frame,area,finish:finishOf('none',null,tile.region),zones:[],blobs:[],hues:{},mapped,region:tile.region,seen:false,canopy:tile.streetPlan?.shade.some(c=>insideShape(c.x,c.z,shape)),...approach(tile,frame,shape)};
@@ -62,7 +65,7 @@ export function readPlayground(tile,p) {
   const count={};
   for (let o=0;o<n;o++) {
     const [x,z]=frame.at(look.u(o%cols),look.v(Math.floor(o/cols)));
-    if (!insideShape(x,z,shape)) continue;
+    if (!insideShape(x,z,shape) || !Number.isFinite(look.lum[o])) continue;
     inside[o]=1;total++;
     const rgb=[look.rgb[o*3],look.rgb[o*3+1],look.rgb[o*3+2]];
     fam[o]=look.lum[o]<52?'dark':family(colourClass(rgb),look.lum[o],look.ndvi[o]);
@@ -76,6 +79,8 @@ export function readPlayground(tile,p) {
   // A pale main surface is bleached chips, not a slab: play areas are not paved through.
   const mainName=main[0]==='pale' && (count.loose ?? 0)>total*.12?'loose':main[0];
   base.finish=mainName==='pale'?(loose(tile.region)==='playsand'?'playsand':'woodchips-pale'):finishOf(mainName,toneOf(mainName),tile.region);
+  const fill=look.tone((u,v,o)=>inside[o] && (fam[o]==='pale' || fam[o]==='loose'));
+  if (fill?.n>total*.45 && fill.l>167 && base.finish==='woodchips-pale') base.finish='woodchips-bleached';
   base.seen=true;
   // Majority filter, then large patches of a different family become their own zone.
   const smooth=majority(fam,inside,cols,rows);

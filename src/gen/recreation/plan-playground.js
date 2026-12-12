@@ -2,7 +2,7 @@
 // ordinary arrangement for the area. Use zones never overlap and stay inside the border.
 import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
-import {boundsOf,boxInside,boxesOverlap,cut,depthInside,grow,insideShape,makeFrame,yawX,yawZ,areaOf} from './geometry.js';
+import {boundsOf,boxInside,boxesOverlap,cut,depthInside,grow,insideShape,lineDistance,makeFrame,yawX,yawZ,areaOf} from './geometry.js';
 import {schemeSlot} from './read-play-pieces.js';
 import {schemeFor} from './read-playground.js';
 import {runFence} from './fence.js';
@@ -53,7 +53,8 @@ const MAPPED={swing:['swing',1],slide:['structure',2],climbingframe:['dome'],see
 
 export function planPlayground(obs) {
   const {shape,frame,area}=obs,random=rng(hashPoint(...fixedOf(frame.x,frame.z,obs.origin),61)),scheme=schemeFor(obs.hues,random(),obs.region);
-  const plants=obs.zones.filter(z=>!z.finish).map(z=>z.shape),slabs=obs.zones.filter(z=>z.finish==='concrete').map(z=>z.shape),open=plants.length?cut(shape,...plants).filter(s=>areaOf(s)>25):[shape];
+  const access=obs.access ?? [],surfaces=[...(obs.accessZones ?? []),...obs.zones];
+  const plants=obs.zones.filter(z=>!z.finish).map(z=>z.shape),slabs=surfaces.filter(z=>z.access || z.finish==='concrete').map(z=>z.shape),open=plants.length?cut(shape,...plants).filter(s=>areaOf(s)>25):[shape];
   const room=(open.length?open:[shape]).slice().sort((a,b)=>areaOf(b)-areaOf(a)),safe=room.flatMap(s=>slabs.length?cut(s,...slabs):[s]).flatMap(s=>grow(s,-.55)).filter(s=>areaOf(s)>12);
   const pieces=[],placed=[],used=safe.reduce((s,q)=>s+areaOf(q),0),warm=obs.region.arid || ['florida','california','texas','hawaii'].includes(obs.region.biome),shade=warm && random()<.6;
 
@@ -168,7 +169,7 @@ export function planPlayground(obs) {
     const t=.3+.4*random(),dx=(b[0]-a[0])/l,dz=(b[1]-a[1])/l;
     for (const [nx,nz] of [[-dz,dx],[dz,-dx]]) {
       const x=a[0]+(b[0]-a[0])*t+nx*.95,z=a[1]+(b[1]-a[1])*t+nz*.95;
-      if (depthInside(x,z,room[0])<.6) continue;
+      if (depthInside(x,z,room[0])<.6 || access.some(w=>lineDistance(x,z,w.points)<w.half+1.2)) continue;
       const body={x,z,ux:dx,uz:dz,hu:1,hv:.4};
       if (!placed.every(p=>!boxesOverlap(body,{...p,hu:p.hu+.7,hv:p.hv+.7}))) continue;
       placed.push({...body,zone:[.2,.2]});
@@ -179,7 +180,7 @@ export function planPlayground(obs) {
   }
   // A ramp over the border where the path arrives, and a fence where a street is close.
   const fences=[];
-  if (obs.entry && looseFill(obs.finish)) {
+  if (!access.length && obs.entry && looseFill(obs.finish)) {
     let best=null;
     for (let i=0;i<ring.length;i++) {
       const a=ring[i],b=ring[(i+1)%ring.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
@@ -201,14 +202,16 @@ export function planPlayground(obs) {
   }
   // Zones in order, each minus those before it, so the surfaces are a partition.
   const regions=[],zones=[];
-  for (const z of obs.zones) {
+  for (const z of surfaces) {
     if (!z.finish) continue;
-    const others=[...plants,...zones];
-    for (const q of others.length?cut(z.shape,...others):[z.shape]) {if (areaOf(q)>3) regions.push({kind:'playground',...q,finish:z.finish});}
-    zones.push(z.shape);
+    const others=z.access?zones:[...plants,...zones];
+    for (const q of others.length?cut(z.shape,...others):[z.shape]) {
+      if (areaOf(q)<(z.access?.1:3)) continue;
+      regions.push({kind:'playground',...q,finish:z.finish});zones.push(q);
+    }
   }
   for (const s of room) for (const q of zones.length?cut(s,...zones):[s]) regions.push({kind:'playground',...q,finish:obs.finish});
-  const loose=/chips|sand|gravel/.test(obs.finish);
-  return {kind:'playground',id:obs.id,regions,paint:[],pieces,fences,borders:loose?room.map(s=>({ring:s.outer,style:'timber'})):room.map(s=>({ring:s.outer,style:'curb'})),
+  const style=looseFill(obs.finish)?'timber':'curb';
+  return {kind:'playground',id:obs.id,regions,paint:[],pieces,fences,borders:room.map(s=>({ring:s.outer,style,access})),
     scheme,placed,counts,level:true,outline:shape};
 }

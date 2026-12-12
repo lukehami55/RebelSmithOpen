@@ -1,5 +1,6 @@
 import {colourClass,lightness} from './palette.js';
 import {schemeSlot} from './read-play-pieces.js';
+import {components,patch} from './evidence.js';
 import {makeFrame} from './geometry.js';
 
 export function fixtureParts(kind,{x=0,z=0,yaw=0,width,depth,height,variant=11}) {
@@ -7,6 +8,30 @@ export function fixtureParts(kind,{x=0,z=0,yaw=0,width,depth,height,variant=11})
   const common={x,z,yaw,sx:width/w,sz:depth/d,sy:height/h,variant};
   return [{...common,kind:'sport.'+kind,box:[width/2,depth/2],h:height,loose:true,open:!dug},
     ...(dug?[{...common,kind:'sport.dugoutNet',variant:0,follows:true}]:[])];
+}
+
+// A small roof can miss the nominal dugout centre entirely. Search along
+// the foul line for a compact, coloured rectangle parallel to the fence.
+// The caller fits the fence opening and the shelter to this same reading.
+export function teamRoof(tile,p) {
+  if (!tile?.imagery) return null;
+  const f=makeFrame(p.x,p.z,Math.cos(p.yaw),-Math.sin(p.yaw)),q=patch(tile,f,12,6,.5);
+  if (q) {
+    const mask=new Uint8Array(q.n);
+    for (let i=0;i<q.n;i++) {
+      if (q.lum[i]<65 || q.ndvi[i]>.1) continue;
+      const r=q.rgb[3*i],g=q.rgb[3*i+1],b=q.rgb[3*i+2];
+      if (b>r+5 && b>g-3 || r>g+35 && r>b+38 || g>r+17 && g>b+12) mask[i]=1;
+    }
+    for (const b of components(mask,q.cols,q.rows,.5,{origin:[-12,-6],min:30})) {
+      if (b.long<4.5 || b.long>12 || b.short<1.6 || b.short>4.7 || b.long<b.short*1.65 ||
+          b.fill<.56 || Math.abs(b.uz)>.24 || Math.abs(b.v)>3.6 || Math.abs(b.u)>7) continue;
+      const [x,z]=f.at(b.u,b.v),color=tile.imagery.color(x,z);
+      if (!color) continue;
+      return {x,z,yaw:p.yaw,width:b.long,depth:b.short,height:2.68,variant:schemeSlot(colourClass(color),3,p.variant)};
+    }
+  }
+  return readDugout(tile,p);
 }
 
 function readDugout(tile,p) {
@@ -52,7 +77,7 @@ export function fitDiamondFixtures(recipe,tile) {
   for (let i=0;i<recipe.pieces.length;i++) {
     const p=recipe.pieces[i];
     if (p.kind==='sport.dugout') {
-      const o=readDugout(tile,p);
+      const o=p.roof===undefined?readDugout(tile,p):p.roof;
       if (o) {out.push(...fixtureParts('dugout',o));if (recipe.pieces[i+1]?.kind==='sport.dugoutNet') i++;continue;}
       if (!recipe.big) {
         if (recipe.pieces[i+1]?.kind==='sport.dugoutNet') i++;

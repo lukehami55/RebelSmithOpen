@@ -2,13 +2,13 @@
 import earcut from 'earcut';
 import {samples} from '../../core/line.js';
 import {COLOURS,PATTERN,boundsOf} from './builder.js';
-import {insideShape,ringArea,ringDistance} from './geometry.js';
+import {insideShape,lineDistance,ringArea,ringDistance} from './geometry.js';
 
 const owner=tile=>{const [w,n,e,s]=tile.bounds;return (x,z)=>x>=w && x<e && z>=n && z<s;};
 const clockwise=ring=>ringArea(ring)<0?ring:ring.slice().reverse();
 
 /** Timber or concrete edge round a play surface. */
-export function buildBorder({ring,style},{build,tile}) {
+export function buildBorder({ring,style,access=[]},{build,tile}) {
   const own=owner(tile),timber=style==='timber',w=timber?.09:.075,top=timber?.16:.045;
   for (let i=0;i<ring.length;i++) {
     const a=ring[i],b=ring[(i+1)%ring.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
@@ -16,7 +16,7 @@ export function buildBorder({ring,style},{build,tile}) {
     const n=Math.max(1,Math.round(l/2.4));
     for (let k=0;k<n;k++) {
       const p=[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],q=[a[0]+(b[0]-a[0])*(k+1)/n,a[1]+(b[1]-a[1])*(k+1)/n],mx=(p[0]+q[0])/2,mz=(p[1]+q[1])/2;
-      if (!own(mx,mz)) continue;
+      if (!own(mx,mz) || access.some(w=>lineDistance(mx,mz,w.points)<w.half+l/n*.5)) continue;
       const g=Math.max(tile.height(...p),tile.height(...q)),lo=Math.min(tile.height(...p),tile.height(...q));
       build.box(mx,mz,(b[0]-a[0])/l,(b[1]-a[1])/l,l/n/2+(timber?.04:0),w,lo-.25,g+top,timber?COLOURS.timber:COLOURS.concrete,timber?PATTERN.timber:PATTERN.stone,{fade:260});
     }

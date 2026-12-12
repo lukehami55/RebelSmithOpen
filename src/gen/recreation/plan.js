@@ -20,6 +20,8 @@ import {planPool,planPoolDeck} from './plan-pool.js';
 import {nearRink,planRink,roofed} from './rink.js';
 import {buildRink,rinkSolids} from './rink-build.js';
 import {openGates} from './gates.js';
+import {halfOf} from '../streetscape/walks.js';
+import {planPromenade} from './promenade.js';
 import {planDocks,planParks} from './plan-park.js';
 import {runFence} from './fence.js';
 
@@ -30,7 +32,7 @@ export function planRecreation(input,tile) {
   const recipes=[],buildings=tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2);
   const around=box=>buildings.filter(b=>overlaps(b.box,box,1)).map(b=>({outer:b.outer,holes:[]}));
   for (const pad of obs.pads) recipes.push(planCourt(pad));
-  for (const {obs:o,pitch} of obs.diamonds) recipes.push(fitDiamondFixtures(planDiamond(o,pitch),tile));
+  for (const {obs:o,pitch} of obs.diamonds) recipes.push(fitDiamondFixtures(planDiamond(o,pitch,tile),tile));
   for (const t of obs.tracks) recipes.push(planTrack(t,obs.fields.find(f=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25)));
   for (const f of obs.fields) recipes.push(planField(f,{inTrack:obs.tracks.some(t=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25)}));
   const grounds=obs.playgrounds.map(planPlayground);
@@ -63,7 +65,7 @@ export function planRecreation(input,tile) {
     }
     recipes.push(recipe);
   }
-  recipes.push(...planDocks(tile),...mappedFences(tile));
+  recipes.push(...planPromenade(tile),...planDocks(tile),...mappedFences(tile));
   const off=site(tile,buildings);
   for (const p of obs.dogParks) {const r=planDogPark(p,off);if (r) recipes.push(r);}
   poolyards(recipes,off);
@@ -92,7 +94,7 @@ export function poolyards(recipes,off) {
 /** Regions from different recipes must not overlap: earlier kinds keep the ground. */
 function settle(recipes) {
   const rank={pool:0,court:1,rink:1,skate:1,lane:1,tables:1,pad:1,cage:1,lawn:1,splash:1,playground:2,diamond:3,track:4,field:5,arena:5,golf:6},kept=[];
-  const golf={bunker:0,green:1,collar:2,tee:3,'turf-green':3.4,concrete:3.5,fairway:4,cartpath:3.8,semi:5},cutOf=g=>golf[String(g.finish).split('@')[0]] ?? 0;
+  const golf={bunker:0,green:1,collar:2,tee:3,'turf-green':3.4,concrete:3.5,fairway:4,cartpath:3.8,'golf-rough':5},cutOf=g=>golf[String(g.finish).split('@')[0]] ?? 0;
   const list=recipes.flatMap(r=>r.regions.map(g=>({r,g,box:boundsOf(g.outer)}))).sort((a,b)=>(rank[a.r.kind] ?? 9)-(rank[b.r.kind] ?? 9) || cutOf(a.g)-cutOf(b.g));
   for (const r of recipes) r.regions=[];
   for (const {r,g,box} of list) {
@@ -121,7 +123,9 @@ function tidy(recipes,tile,buildings) {
       const f=makeFrame(p.x,p.z,Math.cos(p.yaw),-Math.sin(p.yaw),p.box[0],p.box[1]);
       // Mapped masts light a field: no kit adds its own; and neighbours share one between them.
       if (/lightPole|courtLight/.test(p.kind) && ((tile.vectors.floodlights ?? []).some(m=>Math.hypot(m[0]-p.x,m[1]-p.z)<32) || lights.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<7))) return false;
-      const ok=f.rect(-f.hu,-f.hv,f.hu,f.hv).concat([[p.x,p.z]]).every(([x,z])=>!bad(r,x,z)) && placed.every(q=>!boxesOverlap(f,q,.4));
+      const team=r.kind==='diamond' || r.kind==='court';
+      const ok=f.rect(-f.hu,-f.hv,f.hu,f.hv).concat([[p.x,p.z]]).every(([x,z])=>!bad(r,x,z) &&
+        (!team || !tile.vectors.paths.some(w=>!w.bridge && overlaps(w.box,[x,z,x,z],3) && lineDistance(x,z,w.points)<halfOf(w)))) && placed.every(q=>!boxesOverlap(f,q,.4));
       dropped=!ok;
       if (ok) placed.push(f);
       if (ok && /lightPole|courtLight/.test(p.kind)) lights.push(p);

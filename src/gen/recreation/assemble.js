@@ -1,4 +1,5 @@
 // Assemble: recipes to packets. Shared by the recreation and yard kits.
+import {stripeCoordinates} from '../golf/mowing.js';
 import {FINISHES} from './palette.js';
 import {Build,Fabric,Paint} from './builder.js';
 import {buildFence} from './build-fence.js';
@@ -73,7 +74,7 @@ export function assemble(recipes,tile) {
     for (const pool of recipe.pools ?? []) {const packet=buildPool(pool,{build,tile,level:level(pool.ring)});if (packet) {const solid=poolShell(pool,tile,level(pool.ring));meshes.push(packet,solid.mesh);colliders.push(...solid.colliders);}}
     if (recipe.dock) buildDock(recipe.dock,{build,tile,pieces:recipe.pieces});
     // A build may hand back packets of its own (things that must not cast shadows, say).
-    const extra=recipe.build?.({build,fabric,tile,own,put});
+    const extra=recipe.build?.({build,fabric,tile,own,put,collide:(q,id)=>colliders.push({...q,id:`${owner}:${id}`})});
     if (extra) meshes.push(...[extra].flat().filter(Boolean));
     for (const q of recipe.solids ?? []) {const c=q.ring[0];if (own(...c)) colliders.push({type:'prism',kind:q.material==='net'?'net':recipe.kind,id:`${owner}:${q.id}`,material:q.material,ring:q.ring,y0:tile.height(...c)+(q.lift ?? -.4),y1:tile.height(...c)+q.h});}
     for (const p of recipe.pieces) put(p);
@@ -83,14 +84,15 @@ export function assemble(recipes,tile) {
 }
 
 /** Colour and uv arrays for a recSurface packet: gamma-2 bytes and (pattern, seed) per vertex. */
-export function surfaceAttributes(finish,count,seed=0) {
+export function surfaceAttributes(finish,count,seed=0,position=null) {
   // 'fairway@45' is a fairway mown along 45 degrees.
-  const [name,turn]=String(finish).split('@'),{rgb,code}=FINISHES[name] ?? FINISHES.concrete;
+  const [name,turn,...profile]=String(finish).split('@'),{rgb,code}=FINISHES[name] ?? FINISHES.concrete;
   if (turn!==undefined) seed=Number(turn)*Math.PI/180;
   const color=new Uint8Array(count*3),uv=new Float32Array(count*2);
   for (let i=0;i<count;i++) {
     for (let k=0;k<3;k++) color[i*3+k]=Math.round(Math.sqrt(rgb[k])*255);
     uv[i*2]=code;uv[i*2+1]=seed;
   }
+  if (name==='fairway' && position && profile.length>=8) stripeCoordinates([turn,...profile],position,uv,color,FINISHES['golf-rough'].rgb);
   return {color,uv};
 }

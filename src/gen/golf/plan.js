@@ -2,8 +2,12 @@
 // flag and cup, and what stands round them.
 import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
-import {areaOf,centroid,depthInside,grow,insideShape,lineDistance,rectFrame,ringDistance,yawX,yawZ} from '../recreation/geometry.js';
+import {areaOf,centroid,cut,depthInside,grow,insideShape,lineDistance,rectFrame,ringDistance,shapes,yawX,yawZ} from '../recreation/geometry.js';
+import {fairwayFinish,turfOutline} from './mowing.js';
 import {soften} from './outline.js';
+import {overlaps} from '../../data/geography.js';
+import {corridor} from '../ground/clip.js';
+import {halfOf} from '../streetscape/walks.js';
 import {rangeOf} from '../ranges/plan.js';
 
 const YARD=.9144,COLOURS=[0,5,3,4];
@@ -31,10 +35,17 @@ export function planGolf(obs,tile) {
   for (const p of obs.greens) if (near(p)) out.push(green(p));
   for (const p of obs.tees) if (near(p)) out.push(...tee(p));
   for (const p of obs.fairways) if (near(p)) {
-    const outer=soften(p.outer,p.seen?0:2,-.2),shape={outer,holes:(p.holes ?? []).map(h=>soften(h,1))},f=rectFrame(outer);
-    const r=base('golf',p.id,{part:'fairway',regions:[{kind:'green',...shape,finish:`fairway@${p.seen?45:along(f)}`}]});
+    const outer=turfOutline(p,tile.imagery,false),shape={outer,holes:p.holes ?? []};
+    const r=base('golf',p.id,{part:'fairway',regions:[{kind:'green',...shape,finish:p.seen?'fairway@45':fairwayFinish(p.outer)}]});
     // A fairway read from the picture is cut off where a tile stops looking, so its stripes may not follow its outline.
-    for (const s of grow({outer,holes:[]},1.5)) r.regions.push({kind:'green',...s,finish:'semi'});
+    for (const s of grow(shape,1.5)) r.regions.push({kind:'green',...s,finish:'golf-rough'});
+    // Recreation surfaces otherwise mask the walks cut by the ground kit.
+    // A surveyed cart path crossing the approach keeps its mapped width.
+    const paths=v.paths.filter(w=>!w.bridge && overlaps(w.box,p.box,5));
+    if (paths.length) {
+      const gaps=paths.flatMap(w=>shapes(corridor(w.points,halfOf(w),{cap:'round'})));
+      if (gaps.length) r.regions=r.regions.flatMap(g=>cut(g,...gaps).map(q=>({...g,...q})));
+    }
     out.push(r);
   }
   for (const p of obs.tracks) if (near(p)) out.push(base('golf',p.id,{part:'track',regions:[{kind:'court',outer:p.outer,holes:p.holes,finish:'cartpath'}]}));
@@ -50,9 +61,14 @@ export function planGolf(obs,tile) {
   }
   /** Collar, close-mown surface, one hole. */
   function green(p) {
-    const outer=soften(p.outer,p.seen?0:2),shape={outer,holes:[]},random=rng(hashPoint(...fixedOf(...centroid(outer),tile.origin),31)),f=rectFrame(outer);
-    const r=base('golf',p.id,{part:'green',pads:[{outline:shape,lift:.05,maxSlope:.035,ease:5}],regions:[{kind:'green',...shape,finish:`green@${along(f)}`}]});
-    for (const s of grow(shape,1.1)) r.regions.push({kind:'green',...s,finish:`collar@${along(f)}`});
+    const outer=turfOutline(p,tile.imagery,true),shape={outer,holes:p.holes ?? []},random=rng(hashPoint(...fixedOf(...centroid(outer),tile.origin),31)),f=rectFrame(outer);
+    // Prefer a shared hole number, then the nearest approach reaching the green.
+    const approach=obs.fairways.filter(q=>areaOf(q)>250 && (!q.ref || !p.ref || q.ref===p.ref))
+      .map(q=>({q,d:insideShape(f.x,f.z,q)?0:ringDistance(f.x,f.z,q.outer)}))
+      .filter(o=>o.d<45).sort((a,b)=>(p.ref?Number(!!b.q.ref)-Number(!!a.q.ref):0) || a.d-b.d || areaOf(b.q)-areaOf(a.q))[0]?.q;
+    const direction=approach?along(rectFrame(approach.outer)):along(f);
+    const r=base('golf',p.id,{part:'green',pads:[{outline:shape,lift:.05,maxSlope:.035,ease:5}],regions:[{kind:'green',...shape,finish:`green@${direction}`}]});
+    for (const s of grow(shape,1.1)) r.regions.push({kind:'green',...s,finish:`collar@${direction}`});
     const practice=/practice|putting/i.test(p.name ?? '') || areaOf(shape)>1400 && obs.fairways.every(q=>ringDistance(f.x,f.z,q.outer)>60),holes=practice?Math.min(6,3+Math.floor(areaOf(shape)/300)):1,placed=[];
     for (let k=0;k<60 && placed.length<holes;k++) {
       const [x,z]=f.at((random()*2-1)*f.hu*.6,(random()*2-1)*f.hv*.6);
@@ -63,7 +79,7 @@ export function planGolf(obs,tile) {
     }
     if (!practice && !p.seen) {
       // Yardage posts stand at the edge of the fairway that leads here.
-      const fair=obs.fairways.filter(q=>ringDistance(f.x,f.z,q.outer)<45 || insideShape(f.x,f.z,q))[0];
+      const fair=approach;
       if (fair) for (const [yards,variant] of [[100,5],[150,3],[200,0]]) {
         const spot=yardSpot(fair,[f.x,f.z],yards*YARD);
         if (spot && clearOf(...spot,1)) r.pieces.push({kind:'golf.yardPost',x:spot[0],z:spot[1],yaw:0,variant,r:.06,h:1.2});

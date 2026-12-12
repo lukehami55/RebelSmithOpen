@@ -217,7 +217,9 @@ export function surfaceMaterial() {
       {
         vec2 w=vAt.xz;
         float px=max(sqrt(length(dFdx(w))*length(dFdy(w)))*1.3,1e-4),code=floor(vKind.x+.5);
-        float broad=rFbm(w*.13+vKind.y),mid=rFbm(w*.9+vKind.y);
+        bool profiled=vKind.x>15.05 && vKind.x<15.45;
+        float seed=profiled?0.:vKind.y;
+        float broad=rFbm(w*.13+seed),mid=rFbm(w*.9+seed);
         vec3 c=vTone;
         gRough=.9;
         if (code<0.) {                                    // curb ramp: ten rows of flat-topped domes per 61 cm module
@@ -287,7 +289,7 @@ export function surfaceMaterial() {
           gRough=1.;
         } else if (code<10.5) {                           // synthetic turf
           c*=.9+.16*mid;c*=.7+.6*rFine(w*70.,px*70.);c*=.9+.2*rFine(w*13.,px*13.);
-        } else if (code<11.5) {                           // mown grass
+        } else if (code<11.5 || code==18.) {              // mown grass, including golf rough
           c*=.88+.2*broad;c*=.8+.4*rFine(w*34.,px*34.);c*=.92+.14*mid;
         } else if (code<12.5) {                           // gravel
           float s=rFine(w*30.,px*30.);
@@ -299,12 +301,15 @@ export function surfaceMaterial() {
           c*=1.-.6*rLine(b,.06,fwidth(b));
         } else if (code<14.5) {c*=.95+.1*mid;gRough=.3;}
         else {                                            // close-mown turf, striped along its own direction
-          vec2 dir=vec2(cos(vKind.y),sin(vKind.y)),across=vec2(-dir.y,dir.x);
-          float width=code<15.5?5.2:code<16.5?1.5:2.1,u=dot(w,across)/width,fade=smoothstep(.9,.25,fwidth(u));
+          vec2 dir=vec2(cos(seed),sin(seed)),across=vec2(-dir.y,dir.x);
+          bool fair=code<15.5;
+          float width=fair?5.2:code<16.5?1.5:2.1;
+          float u=(profiled?vKind.y:dot(w,across))/width,fade=1.-smoothstep(.25,.9,fwidth(u));
+          if (profiled) fade*=1.-smoothstep(15.1,15.4,vKind.x);
           float s=smoothstep(-.12,.12,abs(fract(u)-.5)-.25)*2.-1.;
           if (code>15.5 && code<16.5) {float t=dot(w,dir)/width;s=(s+(smoothstep(-.12,.12,abs(fract(t)-.5)-.25)*2.-1.))*.5;}
-          c*=1.+s*fade*(code<15.5?.085:.06);
-          float blade=rFine(w*(code<15.5?46.:88.),px*(code<15.5?46.:88.));
+          c*=1.+s*fade*(fair?.045:.035);
+          float blade=rFine(w*(fair?46.:88.),px*(fair?46.:88.));
           c*=.9+.2*blade;c*=.91+.12*broad;c*=.95+.1*mid;
           gRough=.95;
         }

@@ -55,7 +55,7 @@ export const lightness=c=>c[0]*.21+c[1]*.72+c[2]*.07;
 // --- Ground finishes -------------------------------------------------------
 // code picks a pattern in the surface material; rgb is linear reflectance.
 const hex=h=>[1,3,5].map(i=>{const v=parseInt(h.slice(i,i+2),16)/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
-export const PATTERN={acrylic:0,asphalt:1,concrete:2,pavers:3,brick:4,flagstone:5,soil:6,chips:7,rubber:8,sand:9,turf:10,mown:11,gravel:12,wood:13,tile:14,fairway:15,putting:16,teebox:17};
+export const PATTERN={acrylic:0,asphalt:1,concrete:2,pavers:3,brick:4,flagstone:5,soil:6,chips:7,rubber:8,sand:9,turf:10,mown:11,gravel:12,wood:13,tile:14,fairway:15,putting:16,teebox:17,golfRough:18};
 // Swatches are picked by eye on a lit screen; ground in full sun reflects rather less, and weather greys it.
 const F=(h,p)=>{
   const c=hex(h),l=c[0]*.21+c[1]*.72+c[2]*.07,k=.5+.22*Math.min(1,Math.max(0,(.16-l)/.14)),grey=p==='acrylic' || p==='rubber'?.16:.06;
@@ -71,14 +71,14 @@ export const FINISHES={
   brick:F('#8b5443','brick'),flagstone:F('#9c9080','flagstone'),gravel:F('#9a9080','gravel'),woodDeck:F('#8a6a4a','wood'),
   'clay-green':F('#5c7263','soil'),'clay-red':F('#a2573a','soil'),
   'infield-tan':F('#c3ad88','soil'),'infield-pale':F('#e0d2b6','soil'),'infield-red':F('#a4694a','soil'),'infield-brown':F('#8c6b4f','soil'),
-  woodchips:F('#8a6a48','chips'),'woodchips-pale':F('#b59a76','chips'),playsand:F('#c8b48e','sand'),peagravel:F('#a8998a','gravel'),
+  woodchips:F('#8a6a48','chips'),'woodchips-pale':F('#b59a76','chips'),'woodchips-bleached':F('#d3c8ad','chips'),playsand:F('#c8b48e','sand'),peagravel:F('#a8998a','gravel'),
   'rubber-black':F('#34363a','rubber'),'rubber-blue':F('#3c6aa0','rubber'),'rubber-green':F('#4c7a50','rubber'),
   'rubber-red':F('#8e4338','rubber'),'splash-blue':F('#4f86b0','rubber'),'splash-sand':F('#cdb68a','rubber'),'rubber-tan':F('#a88f6c','rubber'),'rubber-teal':F('#3f8484','rubber'),
   'venue-rough':F('#3a7a2e','turf'),'venue-fair':F('#5c9f37','fairway'),'turf-green':F('#3d6a34','turf'),'turf-dark':F('#2f5530','turf'),'turf-light':F('#5b8a3f','turf'),
   'turf-teal':F('#2c8a7e','turf'),'turf-red':F('#a8322a','turf'),'turf-yellow':F('#d6b22a','turf'),'turf-blue':F('#2f5fa8','turf'),'turf-white':F('#e2e2da','turf'),'turf-orange':F('#d4702a','turf'),'turf-purple':F('#6a4a9a','turf'),'turf-black':F('#1e2022','turf'),
   'track-red':F('#97503f','rubber'),'track-black':F('#3a3b3e','rubber'),'track-blue':F('#40618f','rubber'),'track-cinder':F('#8a7158','soil'),
   bunker:F('#d8c9a3','sand'),'beach-court':F('#d3bd92','sand'),
-  green:F('#93b066','putting'),collar:F('#819a52','fairway'),fairway:F('#8a9f59','fairway'),semi:F('#788a4a','mown'),tee:F('#8aa45a','teebox'),cartpath:F('#8f8c84','asphalt'),
+  green:F('#93b066','putting'),collar:F('#819a52','fairway'),fairway:F('#8a9f59','fairway'),semi:F('#788a4a','mown'),'golf-rough':F('#788a4a','golfRough'),tee:F('#8aa45a','teebox'),cartpath:F('#8f8c84','asphalt'),
   pool:F('#7fc4cf','tile'),bed:F('#4d3c2c','soil'),mulch:F('#5a3f2c','chips'),rink:F('#b3b1a8','tile'),
 };
 

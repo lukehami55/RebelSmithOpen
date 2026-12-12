@@ -1,7 +1,8 @@
 // Plan: baseball and softball diamonds. Local frame: u from home plate toward second base, v square to it.
-import {circleRing,cut,grow,insideRing,join,makeFrame,meet,yawX,yawZ} from './geometry.js';
+import {circleRing,cut,grow,insideRing,insideShape,join,makeFrame,meet,yawX,yawZ} from './geometry.js';
 import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
+import {teamRoof} from './fixtures.js';
 import {runFence} from './fence.js';
 
 export const FOOT_BASES=[18.29,21.34,27.43];
@@ -25,7 +26,7 @@ export function infieldTemplate(x,y,{base,arc:radius,foul,grass}) {
 const SOIL={tan:'infield-tan',white:'infield-tan',grey:'infield-tan',yellow:'infield-tan',orange:'infield-red',red:'infield-red',brown:'infield-brown',dark:'infield-brown',black:'infield-brown'};
 
 /** obs from read-diamond; pitch {id, outer}. */
-export function planDiamond(obs,pitch) {
+export function planDiamond(obs,pitch,tile=null) {
   const {home,bx,bz,base,foul,grass}=obs,f=makeFrame(home[0],home[1],bx,bz),random=rng(hashPoint(...fixedOf(home[0],home[1],obs.origin),11));
   const radius=Math.max(obs.arc,base*Math.SQRT2*.5*.75),half=base*Math.SQRT2/2,rubber=rubberOf(base),mid=obs.disc ?? rubber,angle=Math.atan2(bz,bx);
   const field={outer:pitch.outer,holes:[]},wide=grow(field,3.2);
@@ -44,7 +45,16 @@ export function planDiamond(obs,pitch) {
   } else for (const q of skin) regions.push({kind:'infield',...q,finish:soil});
 
   const paint=[],pieces=[],fences=[],side=s=>[(bx-bz*s)/Math.SQRT2,(bz+bx*s)/Math.SQRT2];
-  const line=(points,width=.08,wear=.28)=>paint.push({points,width,color:'chalk',wear});
+  // The plate, sliding pits and rubber interrupt an otherwise uniform skin.
+  if (obs.sure) for (const [u,v,ru,rv] of [[0,0,2.2,2.45],[half,-half,1.65,1.55],[half,half,1.65,1.55],[2*half,0,1.95,1.65],[rubber,0,1.9,1.3]]) {
+    const [x,z]=f.at(u,v);
+    if (regions.some(q=>insideShape(x,z,q))) paint.push({worn:{x,z,ux:bx,uz:bz,ru,rv,strength:pale?.45:.28}});
+  }
+  const line=(points,width=.08,wear=.28)=>paint.push({points,width,color:pale?'white':'chalk',wear});
+  if (/softball/.test(pitch.sport)) {
+    const circle=circleRing(...f.at(rubber,0),2.44,24);
+    line([...circle,circle[0]],.085,.18);
+  }
   // Foul lines stop at the fence or the mapped edge.
   for (const s of [-1,1]) {
     const [dx,dz]=side(s);
@@ -81,11 +91,21 @@ export function planDiamond(obs,pitch) {
     for (let i=1;i<poly.length && !meets[s<0?0:1];i++) {const x=cross(p0,p1,poly[i-1],poly[i]);if (x) meets[s<0?0:1]={x,i:s<0?Math.max(0,i-1):i-1};}
   }
   for (const s of [-1,1]) {
-    const lane=laneOf(s),gap=[dug-3.9,dug+3.9],meet=meets[s<0?0:1];
+    const lane=laneOf(s),meet=meets[s<0?0:1];
+    const [x,z]=at(s,dug,lane+1.2),[ix,iz]=at(s,dug,0),l=Math.hypot(ix-x,iz-z),yaw=yawZ((ix-x)/l,(iz-z)/l);
+    const candidate={kind:'sport.dugout',x,z,yaw,roof:tile?null:undefined,variant:pitchScheme(pitch),box:[3.7,1.3],h:2.6,loose:true};
+    const roof=teamRoof(tile,candidate),[dx,dz]=side(s);
+    let centre=dug,extent=3.9;
+    if (roof) {
+      const along=(roof.x-home[0])*dx+(roof.z-home[1])*dz,outside=((roof.z-home[1])*dx-(roof.x-home[0])*dz)*s;
+      if (along-roof.width/2>3 && along+roof.width/2<end && outside>roof.depth/2+2.5) {
+        candidate.roof=roof;centre=along;extent=roof.width/2+.3;
+      }
+    }
+    const gap=[centre-extent,centre+extent];
     if (gap[0]>4.4) fences.push(runFence({points:[at(s,3.2,lane),at(s,gap[0],lane)],style:'chain',height:2.4}));
     fences.push(runFence({points:[at(s,gap[1],lane),meet?meet.x:at(s,end,lane)],style:'chain',height:meet?(base>26?2.4:1.8):2.4,gate:meet?{at:.5,width:3}:null}));
-    const [x,z]=at(s,dug,lane+1.2),[ix,iz]=at(s,dug,0),l=Math.hypot(ix-x,iz-z),yaw=yawZ((ix-x)/l,(iz-z)/l);
-    pieces.push({kind:'sport.dugout',x,z,yaw,variant:pitchScheme(pitch),box:[3.7,1.3],h:2.6,loose:true},{kind:'sport.dugoutNet',x,z,yaw,variant:0,follows:true});
+    pieces.push(candidate,{kind:'sport.dugoutNet',x,z,yaw,variant:0,follows:true});
   }
   // Stands look at the plate from behind the wings: on complex fields, or wherever the picture shows them.
   for (const s of [-1,1]) for (let k=0;k<(base>26?2:1);k++) {
