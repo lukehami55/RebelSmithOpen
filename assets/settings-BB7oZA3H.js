@@ -1,0 +1,1 @@
+const e={low:{traffic:.6,people:.5,detail:.6,fleet:.8,lights:!1},balanced:{traffic:1,people:1,detail:1,fleet:1,lights:!1},high:{traffic:1.5,people:1.6,detail:1.5,fleet:1.35,lights:!0}},l=t=>e[t]??e.balanced;export{l as t};
