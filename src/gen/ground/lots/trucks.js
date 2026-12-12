@@ -65,8 +65,30 @@ export function planRigs(tile,{open,set,islands}) {
 /** Rigs as parked-vehicle rows (fleet TYPES 11 semi, 12 trailer): x,y,z,yaw,1,1,1,type,r,g,b,pitch. */
 export function parkRigs(stalls,bounds,height,origin=null) {
   const data=[],colliders=[],PAINT=[[.75,.06,.05],[.92,.92,.9],[.08,.1,.22],[.1,.1,.11],[.12,.3,.16],[.85,.6,.08],[.55,.57,.6]];
+  const boats=[];
   for (const p of stalls) {
-    if (p.kind!=='rig' || !p.rig || p.x<bounds[0] || p.x>=bounds[2] || p.z<bounds[1] || p.z>=bounds[3]) continue;
+    if (p.x<bounds[0] || p.x>=bounds[2] || p.z<bounds[1] || p.z>=bounds[3]) continue;
+    if (p.kind==='tow') {
+      // The stall centre owns both packets even when the hitch crosses a
+      // tile boundary. Keep the tow car present at every hour like a rig.
+      const key=fixedOf(p.x,p.z,origin);
+      if (p.depth<12.3 || p.pitch*Math.abs(p.fx*p.uz-p.fz*p.ux)<3.1 ||
+          hashPoint(...key,74)%100>=(p.occupied?76:24)) continue;
+      const at=(f,r=0)=>[p.x+p.fx*f-p.fz*r,p.z+p.fz*f+p.fx*r];
+      const [x,z]=at(3.08),[ax,az]=at(-3.84),y=height(x,z),ground=height(ax,az);
+      const pitch=-Math.atan2(height(...at(4.55))-height(...at(1.61)),2.94);
+      // A prop has yaw only. Decline steep or broken bays instead of
+      // suspending the coupler or a wheel above the ground.
+      if (!(Math.abs(y+2.9*Math.sin(pitch)-ground)<.1 &&
+          [-1,1].every(r=>Math.abs(height(...at(-3.84,r))-ground)<.055))) continue;
+      const yaw=Math.atan2(p.fx,p.fz);
+      data.push(x,y,z,yaw,1,1,1,2,...PAINT[hashPoint(...key,75)%PAINT.length],pitch);
+      boats.push(ax,ground,az,yaw,1,1,1,0,1,1,1,0);
+      const ring=[at(-5.6,-1.1),at(5.6,-1.1),at(5.6,1.1),at(-5.6,1.1)];
+      colliders.push({type:'prism',kind:'car',y0:Math.min(y,ground)-.2,y1:Math.max(y,ground)+1.9,ring});
+      continue;
+    }
+    if (p.kind!=='rig' || !p.rig) continue;
     // Pulled through: the cab at the far end of the stall, the trailer behind it.
     const yaw=Math.atan2(p.fx,p.fz),cab=LONG/2-4.1,hx=p.x+p.fx*cab,hz=p.z+p.fz*cab,paint=PAINT[hashPoint(...fixedOf(p.x,p.z,origin),73)%PAINT.length];
     const put=(x,z,type,col)=>{const y=height(x,z),pitch=-Math.atan2(height(x+p.fx*2,z+p.fz*2)-height(x-p.fx*2,z-p.fz*2),4);data.push(x,y,z,yaw,1,1,1,type,...col,pitch);};
@@ -75,7 +97,8 @@ export function parkRigs(stalls,bounds,height,origin=null) {
     const back=p.rig===1?-18.6:-3.4,ring=[[-1.35,4],[1.35,4],[1.35,back],[-1.35,back]].map(([a,b])=>[hx+p.fz*a+p.fx*b,hz-p.fx*a+p.fz*b]);
     colliders.push({type:'prism',kind:'car',y0:height(hx,hz)-.2,y1:height(hx,hz)+4.1,ring});
   }
-  return {data,colliders};
+  const instances=boats.length?[{kind:'lot.trailer',count:boats.length/12,data:Float32Array.from(boats)}]:[];
+  return {data,colliders,instances};
 }
 
 /** The way a lot's rows run: its outline's strongest direction, along the longer side. */

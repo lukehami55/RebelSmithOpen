@@ -19,7 +19,9 @@ import {PIECE,aisleGroups,canopyRows,driveRows,stripedRun} from './loose.js';
 import {fitCaps,layGrid} from './lay-grid.js';
 import {pocketBorders} from './pockets.js';
 import {lotInterfaces} from './row-ends.js';
-import {flushApproach} from './storefront.js';
+import {flushApproach,rectangle,reserved as overlapsWalk} from './storefront.js';
+import {shopFrontages} from './frontage.js';
+import {bankCaps} from './bank-caps.js';
 import {mappedBend} from './radial.js';
 import {aisleBays} from './aisle-bays.js';
 import {angledBanks} from './bands.js';
@@ -60,7 +62,8 @@ export function planLots(tile,network,blocked,paved,{region=null,building=null,h
   const anyPaving=hard?(x,z)=>(paved(x,z) || hard(x,z)) && !blocked(x,z):open;
   const stand=edge?(x,z)=>(paved(x,z) || edge(x,z)) && !blocked(x,z):open;
   const standAny=edge && hard?(x,z)=>(paved(x,z) || hard(x,z) || edge(x,z)) && !blocked(x,z):hard?anyPaving:stand;
-  const {stalls,islands:offered,rows,grids,hatches,walks,borders}=layLots(tile,{open,blocked,anyPaving,stand,standAny,region,building:building ?? blocked,evidence,service,roofed});
+  const inTraffic=travelSpace(network.edges,tile.padded);
+  const {stalls,islands:offered,rows,grids,hatches,walks,borders,aprons}=layLots(tile,{open,blocked,anyPaving,stand,standAny,region,building:building ?? blocked,evidence,service,roofed,inTraffic});
   const set=new StallSet(stalls);
   // The car spacing check shrinks bays by 22 cm. A raised island must
   // respect the paint itself, including the splayed end of a radial bay.
@@ -74,20 +77,40 @@ export function planLots(tile,network,blocked,paved,{region=null,building=null,h
   const marks=planExits(tile,network,paved),furniture=[];
   marks.hatches=hatches;
   marks.walks=walks;
+  marks.aprons=aprons;
+  for (const a of aprons) if (a.front) {
+    for (const k of [-1,1]) {
+      const offset=k*(a.wide/2-.45);
+      const x=a.x+a.fx*.55-a.fz*offset,z=a.z+a.fz*.55+a.fx*offset;
+      if (Math.hypot(x-a.door.x,z-a.door.z)>2.2)
+        furniture.push({kind:'lot.bollard',x,z,yaw:0,solid:true,radius:.1,height:1});
+    }
+  }
   for (const lane of service.lanes) {
     const free=(ring,x,z,r)=>clear(ring,x,z) && !islands.some(i=>Math.hypot(i.x-x,i.z-z)<r+4 && collide(i.ring,ring));
     const crossings=[...(tile.vectors.roads ?? []),...(tile.vectors.paths ?? [])].filter(q=>
-      q!==lane.way && !q.bridge && !q.tunnel && overlaps(q.box,lane.box,8));
-    const reserved=[...hatches,...(walks ?? [])];
+      q!==lane.way && q!==lane.entry && !q.bridge && !q.tunnel && overlaps(q.box,lane.box,8));
+    const reserved=[...hatches,...(walks ?? []),...aprons];
     const clearSite=(x,z)=>!crossings.some(q=>comesNear(q.points,x,z,q.cls==='service'?2.7:1.4)) &&
       !reserved.some(q=>insidePolygon(x,z,{outer:q.ring,holes:[]}));
     const dress=dressLane(lane,open,free,clearSite);
     if (dress.edge.length>=2) (marks.queues??=[]).push(dress.edge);
     islands.push(...dress.islands);furniture.push(...dress.furniture);marks.arrows.push(...dress.arrows);marks.words.push(...dress.words);
   }
-  for (const court of service.forecourts) furniture.push(...dressForecourt(court,open,(x,z)=>open(x,z)?'parking':blocked(x,z)?'blocked':'ground'));
+  for (const court of service.forecourts) {
+    const roads=tile.vectors.roads.filter(r=>!r.bridge && !r.tunnel && r.cls==='service');
+    const addNose=q=>{
+      if (!q.ring.every(([x,z])=>open(x,z)) || !clear(q.ring,q.x,q.z) ||
+          roads.some(r=>comesNear(r.points,q.x,q.z,2.8)) ||
+          overlapsWalk(q,[...court.approaches,...aprons,...hatches,...(walks ?? [])]) ||
+          islands.some(i=>collide(i.ring,q.ring))) return false;
+      islands.push(q);
+      return true;
+    };
+    furniture.push(...dressForecourt(court,open,(x,z)=>open(x,z)?'parking':blocked(x,z)?'blocked':'ground',addNose));
+  }
   marks.words.push(...planFireLanes(tile,open).filter(q=>{let n=0;for (const s of set.bins.near(q.x,q.z,30)) if (!s.gone && ++n>7) return true;return false;}).filter(q=>set.free([[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>[q.x+a,q.z+b]),q.x,q.z,6)));
-  return {stalls,islands,set,open,nearEdges,marks,furniture,service,rows,grids,borders};
+  return {stalls,islands,set,open,nearEdges,marks,furniture,service,rows,grids,borders,aprons};
 }
 
 /** Lines a row may not run across: service roads, footways, and aisles that cross the rows. Streets are paving of their own (blocked). */
@@ -116,8 +139,58 @@ function stripOf(q,half) {
   return [[q.ax-a,q.az+b],[q.bx-a,q.bz+b],[q.bx+a,q.bz-b],[q.ax+a,q.az-b]];
 }
 
+// Service drives share the parking surface, so the street raster does
+// not exclude them. Protect the smoothed travel lanes at bends and
+// junctions too. A parallel bay needs a shoulder outside the carriageway.
+export function travelSpace(edges,box) {
+  const bins=new Bins(16);
+  const street=node=>node?.edges?.some(({edge})=>!isMinor(edge) && !edge.bridge && !edge.tunnel);
+  for (const e of edges) {
+    if (e.cls!=='service' || e.bridge || e.tunnel || !(e.half>0) || !overlaps(e.box,box,12)) continue;
+    // The aerial width of a parking aisle often includes the mouths
+    // of the bays. Its mapped centre can drift from their painted line.
+    // Through drives need the full two-way clearance.
+    const half=Math.min(e.half,e.oneway || e.service==='parking_aisle' || e.service==='driveway'?1.65:2.6);
+    const entrance=street(e.a) || street(e.b),wide=e.half>=4;
+    if (!entrance && !wide) continue;
+    segs(e.points,q=>{
+      if (q.l<.01) return;
+      bins.add({...q,half,wideHalf:e.half,road:entrance && stripOf(q,half),shoulder:wide && stripOf(q,e.half)});
+    });
+  }
+  return p=>{
+    const parallel=p.kind==='parallel';
+    let ring;
+    return bins.some(p.x,p.z,16,q=>{
+      // Internal aisles already have a centreline cut. A wider drive
+      // can fit another travel lane where a parallel row was inferred,
+      // including beyond a split at the first junction.
+      const strip=parallel?q.shoulder:q.road;
+      if (!strip || parallel && Math.abs((q.bx-q.ax)*p.fx+(q.bz-q.az)*p.fz)<=.82*q.l) return false;
+      const half=parallel?q.wideHalf:q.half;
+      if (!within(q,p.x,p.z,half+p.depth/2+p.pitch/2+4) ||
+          segDistance(q,p.x,p.z)>half+p.depth/2+p.pitch/2) return false;
+      ring??=corners(p,parallel?.05:.28);
+      return collide(ring,strip);
+    });
+  };
+}
+
+// A trailer reverses toward the water. Reserve the dry apron and two
+// combinations behind it before accepting paint or survey detections.
+export function launchApproaches(recipes) {
+  const turns=[];
+  for (const {ramp} of recipes ?? []) {
+    if (!(ramp?.l>0 && ramp.w>0)) continue;
+    const {x,z,yaw,l,w}=ramp,dx=Math.sin(yaw),dz=Math.cos(yaw);
+    const reach=l*.66+26;
+    turns.push(rectangle(x-dx*reach/2,z-dz*reach/2,dx,dz,reach,w+4));
+  }
+  return turns;
+}
+
 /** Every lot reaching the window, planned whole and laid on what the window shows. */
-function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,region,building,evidence,service,roofed}) {
+function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,region,building,evidence,service,roofed,inTraffic}) {
   const mapped=mappedLots(tile),courts=service.forecourts.length?clip.polygonRegion(service.forecourts.map(c=>({outer:c.outer}))):[];
   const lots=[...mapped,...seenLots(tile,region,mapped,courts.length?[courts]:[])];
   const lines=linesOf(tile),place=tile.origin && !tile.degraded?.length?`${tile.origin.centerLat},${tile.origin.centerLon}`:null;
@@ -133,7 +206,9 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
       if (q.l>.01) queue.add({...q,ring:stripOf(q,lane.half)});
     });
   }
-  const inQueue=(x,z,ring)=>queue.some(x,z,12,q=>collide(q.ring,ring));
+  for (const c of service.forecourts) for (const q of c.approaches) queue.add(q);
+  const circulation=service.lanes.length || service.forecourts.length;
+  const inQueue=(x,z,ring)=>queue.some(x,z,19,q=>collide(q.ring,ring));
   // Planting is green on the block's own scale and green in itself: pale concrete can read half green on the first alone.
   const green=(x,z)=>(evidence?.veg(x,z) ?? 0)>.42 && (tile.imagery?.ndvi(x,z) ?? 1)>.02;
   // A planter at the photograph's own resolution (a row's end cap, lay-grid.js): rock, mulch or leaves, not grey paving. Asphalt
@@ -174,6 +249,12 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
   // A hatched no-parking end (lay-grid.js hatchedEnd) is flush paint: no stall of a later grid stands on it, and no island.
   const hatched=(x,z)=>hatches.some(q=>Math.hypot(q.x-x,q.z-z)<(q.long+q.wide)/2 && insidePolygon(x,z,{outer:q.ring,holes:[]}));
   const lanes=storefrontLanes(tile,open);
+  const {banks,aprons}=shopFrontages(tile,service,photo,anyPaving);
+  const turns=[...launchApproaches(tile.ruralPlan),...banks.flatMap(b=>b.turns ?? [])];
+  // The canopy shadow and pump markings can resemble a short bank.
+  // Leave a full vehicle length beyond the ends of the covered area.
+  const pumpEnds=service.forecourts.filter(c=>c.islands.length).map(c=>[...c.outer,c.outer[0]]);
+  const inTurn=p=>overlapsWalk(p,turns) || pumpEnds.some(line=>comesNear(line,p.x,p.z,5.2));
   // A stall stands in the lane where its middle does (a whole-stall test cost Denver a real stall at a band's edge).
   const inLane=p=>lanes.some(l=>p.x>l.box[0] && p.x<l.box[2] && p.z>l.box[1] && p.z<l.box[3] && insidePolygon(p.x,p.z,l));
   // A surveyed tree stands on an island. Check the trunk in the stall
@@ -214,9 +295,10 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
         // reservations after the broad hatch and cap planners saw the row.
         if ((p.k<h.first && approach!==-1 || p.k>h.last && approach!==1) && !occupied(p,true,tile.imagery)) return false;
         if (!lot.mapped && grid.source!=='canopy' && onIsland(p)) return false;
-        if (hatched(p.x,p.z)) return false;
+        if (hatched(p.x,p.z) || inTraffic(p) || inTurn(p)) return false;
+        if (aprons.length && overlapsWalk(p,aprons)) return false;
         const ring=corners(p,.2);
-        if (service.lanes.length && inQueue(p.x,p.z,corners(p))) return false;
+        if (circulation && inQueue(p.x,p.z,corners(p))) return false;
         return !placed.some(p.x,p.z,12,q=>collide(ring,q.ring));
       });
       // A store front's drive lane (storefrontLanes: only where the photograph shows the lane bare) holds no stall, unless this run
@@ -314,8 +396,9 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
   const placeRows=(f,excluded,alongAisle=false)=>{
     for (const row of f.rows) {
       const keep=row.stalls.filter(p=>{
-        if (excluded(p.x,p.z) || hatched(p.x,p.z) || roofed(p.x,p.z) || blocked(p.x,p.z)) return false;
-        if (service.lanes.length && inQueue(p.x,p.z,corners(p))) return false;
+        if (excluded(p.x,p.z) || hatched(p.x,p.z) || roofed(p.x,p.z) || blocked(p.x,p.z) || inTraffic(p) || inTurn(p)) return false;
+        if (aprons.length && overlapsWalk(p,aprons)) return false;
+        if (circulation && inQueue(p.x,p.z,corners(p))) return false;
         const ring=corners(p,.45);
         if (ring.some(([x,z])=>blocked(x,z))) return false;
         if (alongAisle && (ring.some(([x,z])=>!standAny(x,z)) || !anyPaving(p.x-p.fx*p.depth/2,p.z-p.fz*p.depth/2))) return false;
@@ -360,6 +443,7 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
       }
     }
   };
+  for (const bank of banks) placeRows(bank,inMapped,true);
   lots.forEach((lot,index)=>{
     if (!lot.mapped && index===lots.findIndex(l=>!l.mapped)) layFitted();
     const earlier=lots.slice(0,index).filter(l=>l.mapped && overlaps(l.box,lot.box,2)),parts=[...lot.polys,...(lot.more ?? [])];
@@ -403,11 +487,18 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
   const clearBed=(x,z)=>!blocked(x,z) && !roofed(x,z) &&
     !lines.some(x,z,10,q=>segDistance(q,x,z)<q.half);
   const plan=lotInterfaces(tile,{stalls,islands:clear,rows,grids,hatches},{open,photo,tops,clearBed});
-  if (service.lanes.length) {
+  plan.islands.push(...bankCaps(plan,mapped,tile.vectors.paths ?? [],open,clearBed));
+  if (circulation) {
     plan.islands=plan.islands.filter(i=>!inQueue(i.x,i.z,i.ring));
     plan.hatches=plan.hatches.filter(h=>!inQueue(h.x,h.z,h.ring));
+    if (plan.walks) plan.walks=plan.walks.filter(w=>!inQueue(w.x,w.z,w.ring));
   }
   plan.borders=pocketBorders(plan.rows,planter,clearBed);
+  plan.aprons=aprons;
+  if (aprons.length) {
+    plan.islands=plan.islands.filter(i=>!overlapsWalk(i,aprons));
+    plan.hatches=plan.hatches.filter(i=>!overlapsWalk(i,aprons));
+  }
   return plan;
 }
 /**
@@ -519,6 +610,19 @@ export function accessibleCount(n) {
  */
 export function planAccessible(plan,doors) {
   const {set}=plan;
+  // Reserve a pair at the receiving walk before a neighbouring shop
+  // can claim this bank. A full pitch already fits the shared access aisle.
+  for (const row of plan.rows ?? []) {
+    const door=row.stalls[0]?.frontage;
+    if (!door || row.stalls.length<3) continue;
+    const choices=row.stalls.slice(1,-1).filter(p=>!p.kind && !p.gone);
+    const dist=p=>Math.hypot(p.x-door.x,p.z-door.z);
+    const h=choices.sort((a,b)=>dist(a)-dist(b))[0];
+    if (!h || dist(h)>12) continue;
+    const i=row.stalls.indexOf(h),a=row.stalls[i-1],b=row.stalls[i+1];
+    if (a.gone || b.gone || a.kind || b.kind) continue;
+    h.kind='hatch';a.kind=b.kind='accessible';
+  }
   for (const d of doors) {
     if (set.list().some(p=>p.kind==='accessible' && Math.hypot(p.x-d.x,p.z-d.z)<26)) continue;
     let lot=0,have=0;
@@ -587,7 +691,7 @@ export function planCorrals(plan,shop) {
 export function planLamps(plan) {
   const list=[],bins=new Bins(24),add=(x,z,yaw,rank)=>{const l={x,z,yaw,key:rank+(hashPoint(...fixedOf(x,z,plan.origin),83)%1000)/1000};list.push(l);bins.add(l);};
   // An island kept for a standing tree (the lot kit's tree caps and wells) gives the trunk its room: no lamp.
-  for (const i of plan.islands) if (i.planted && !i.tree) add(i.x,i.z,Math.atan2(i.fx,i.fz),i.depth>8?3:2);
+  for (const i of plan.islands) if (i.planted && !i.tree && !i.queue) add(i.x,i.z,Math.atan2(i.fx,i.fz),i.depth>8?3:2);
   for (const p of plan.stalls) {
     if (hashPoint(...fixedOf(p.x,p.z,plan.origin),84)%3) continue;
     // On the line between two stalls, past their noses.
@@ -601,6 +705,7 @@ export function planLamps(plan) {
   const stands=l=>{
     for (const e of plan.nearEdges(l.x,l.z,4)) if (project(e.points,l.x,l.z).distance<(e.half ?? 3)*.8) return false;
     const foot=[[-.16,-.16],[.16,-.16],[.16,.16],[-.16,.16]].map(([a,b])=>[l.x+a,l.z+b]);
+    if (plan.aprons?.some(a=>collide(a.ring,foot)) || plan.marks?.walks?.some(w=>collide(w.ring,foot))) return false;
     for (const q of plan.set.bins.near(l.x,l.z,5)) if (!q.gone && collide(corners(q,.2),foot)) return false;
     return true;
   };

@@ -29,6 +29,22 @@ function headReturn(p,side,lots) {
 // Only claim free ground. A building, path, planted island or mapped surface
 // keeps its own footprint. Never bridge a gap between separate runs.
 export function backFittedRows(regions,parking) {
+  // Reclassify the finished pavement at the door without inserting a
+  // raised curb between a hatched access aisle and its receiving walk.
+  const aprons=parking.plan.aprons;
+  if (aprons?.length) {
+    const apron=clip.polygonRegion(aprons.map(a=>({outer:a.ring})));
+    // A sub-metre outline setback between building and lot can otherwise
+    // leave grass across the door sill. Only use unclaimed ground there.
+    const fill=clip.subtract(clip.intersect(apron,regions.ground ?? []),regions.footprints ?? []);
+    const walk=clip.union(clip.intersect(apron,regions.lots),fill);
+    if (fill.length) {
+      regions.ground=clip.subtract(regions.ground,fill);
+      regions.pavement=clip.union(regions.pavement,fill);
+    }
+    regions.lots=clip.subtract(regions.lots,walk);
+    regions.walk=clip.union(regions.walk,walk);
+  }
   const hard=regions.hardGround;
   if (hard?.asphalt?.length && parking.plan.borders?.length) {
     const borders=parking.plan.borders.filter(b=>!parking.stalls.some(p=>collide(b.outer,corners(p))));

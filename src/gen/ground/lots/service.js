@@ -4,12 +4,15 @@ import {pointAt,project,samples,slice,lengthOf,roundCorners,offsetLine} from '..
 import {overlaps} from '../../../data/geography.js';
 import {orientedBox,frame as makeFrame} from '../../buildings/poly.js';
 import {readEvidence} from '../evidence.js';
+import {rectangle} from './storefront.js';
+import {collide} from './stalls.js';
 
 const OUT=3.1,HALF=1.75;
 const COUNTER=/fast_food|bank_or_credit|^bank$|pharmacy|drive_through|drive_thru/;
 const cache=new WeakMap();
 
-/** tile -> {lanes:[{id,points,half,window,box}], forecourts:[{id,outer}]} */
+/** Lane order, window and waiting places are distances along points in metres.
+ *  A bypass is a separate ordered polyline, empty when there is no clear route. */
 export function planService(tile) {
   if (cache.has(tile)) return cache.get(tile);
   const out={lanes:[],forecourts:[]};
@@ -25,7 +28,18 @@ export function planService(tile) {
     const lane=layLane(tile,b,at,evidence);
     if (lane) out.lanes.push({id:f.id,...lane});
   }
-  for (const c of plan.covers ?? []) if (c.kind==='fuel') out.forecourts.push({id:c.id,outer:grow(c.outer,3.2),islands:c.islands ?? [],canopy:c.outer});
+  for (const c of plan.covers ?? []) if (c.kind==='fuel') {
+    const islands=c.islands ?? [],approaches=[];
+    for (const i of islands) {
+      const fx=Math.cos(i.angle),fz=Math.sin(i.angle);
+      for (const side of [-1,1]) {
+        const r=side*((i.width ?? 1.2)/2+1.95);
+        // One vehicle length clear of the pump at both ends.
+        approaches.push(rectangle(i.x-fz*r,i.z+fx*r,fx,fz,(i.length ?? 4)+11,3.1));
+      }
+    }
+    out.forecourts.push({id:c.id,outer:grow(c.outer,3.2),islands,canopy:c.outer,approaches});
+  }
   return out;
 }
 
@@ -73,7 +87,7 @@ function layLane(tile,b,at,evidence) {
   const full=[world(s0-OUT,back+Math.min(3,-back*.2)),world(s0-OUT,off),world(s1+4.5,off)];
   let points=roundCorners(full,5.2,1.2),source='laid';
   // A mapped way that already does this is the lane.
-  let mapped=null;
+  let mapped=null,entry=null;
   for (const e of tile.vectors.roads) {
     if (e.cls!=='service' || e.bridge || e.tunnel || /parking_aisle|alley|driveway/.test(e.service) || !overlaps(e.box,boxOf(full),6)) continue;
     const h=project(e.points,c[0]+n[0]*off,c[1]+n[1]*off);
@@ -81,10 +95,28 @@ function layLane(tile,b,at,evidence) {
   }
   if (mapped) {
     const {e,h}=mapped,forward=h.dx*t[0]+h.dz*t[1]>0,line=forward?e.points:e.points.toReversed(),s=forward?h.s:lengthOf(e.points)-h.s;
+    if (e.oneway && !forward) return null;
     // Carry the queue to the far corner of the window wall. Leave the
     // merge clear even when the window is well before that corner.
-    const exit=Math.min(28,Math.max(12,s1+4));
-    points=roundCorners(slice(line,Math.max(0,s-30),Math.min(lengthOf(line),s+exit)),5,1.2);
+    // A split at a driveway often cuts off the bend before the order
+    // point. Follow the straightest inbound service arm, stopping before
+    // its previous junction. Never recruit a street into the queue.
+    let path=line,station=s,alignment=.56;
+    if (s<30) {
+      const a=pointAt(line,0);
+      for (const r of tile.vectors.roads) {
+        if (r===e || r.cls!=='service' || r.bridge || r.tunnel || r.service && r.service!=='drive-through') continue;
+        const near=([x,z])=>Math.hypot(x-a.x,z-a.z)<.65;
+        const before=near(r.points.at(-1))?r.points:!r.oneway && near(r.points[0])?r.points.toReversed():null;
+        if (!before) continue;
+        const length=lengthOf(before),end=pointAt(before,length),dot=a.dx*end.dx+a.dz*end.dz;
+        if (dot<=alignment || length<9) continue;
+        const arm=slice(before,Math.max(3,length-(46-s)),length);
+        alignment=dot;entry=r;path=[...arm.slice(0,-1),...line];station=s+lengthOf(arm);
+      }
+    }
+    const exit=Math.min(42,Math.max(12,s1+14));
+    points=roundCorners(slice(path,Math.max(0,station-(entry?46:30)),station+exit),6.5,1);
     source='mapped';
   }
   if (points.length<2) return null;
@@ -107,7 +139,32 @@ function layLane(tile,b,at,evidence) {
   for (let i=w;i<list.length;i++) if (bad(list[i])) {to=i-1;break;}
   if (to-from<7) return null;
   const kept=list.slice(from,to+1).map(p=>[p.x,p.z]),window=list[w].s-list[from].s,total=lengthOf(kept);
-  return {points:kept,half:HALF,window,total,source,way:mapped?.e,wall:{x:c[0],z:c[1],nx:n[0],nz:n[1]},box:boxOf(kept)};
+  const order=Math.max(2.2,window-Math.min(18,window*.75)),waiting=[];
+  // Keep room for a car to turn in and a clear merge after pickup.
+  // Reject places that straddle a crossing or a branch even on a bend.
+  const branches=[...tile.vectors.roads,...(tile.vectors.paths ?? [])].filter(r=>r!==mapped?.e && r!==entry &&
+    !r.bridge && !r.tunnel && overlaps(r.box,boxOf(kept),6));
+  for (let s=window;s>=4.5;s-=6) {
+    const q=pointAt(kept,s);
+    if (branches.some(r=>project(r.points,q.x,q.z).distance<(r.cls==='service'?5:4))) continue;
+    waiting.push(s);
+  }
+  // A through aisle joining the inbound and outbound arms is a real
+  // bypass, even when no parallel lane fits against the pickup wall.
+  let bypass=[];
+  if (entry) for (const r of tile.vectors.roads) {
+    if (r===entry || r===mapped.e || r.cls!=='service' || r.bridge || r.tunnel ||
+        r.service && r.service!=='parking_aisle' || lengthOf(r.points)<10) continue;
+    for (const path of r.oneway?[r.points]:[r.points,r.points.toReversed()]) {
+      const start=project(entry.points,...path[0]),end=project(mapped.e.points,...path.at(-1));
+      if (start.distance>.8 || end.distance>.8 ||
+          Math.hypot(path[0][0]-kept[0][0],path[0][1]-kept[0][1])>12 ||
+          project(kept,...path.at(-1)).s<window+6) continue;
+      if (!bypass.length || lengthOf(path)<lengthOf(bypass)) bypass=path;
+    }
+  }
+  return {points:kept,half:HALF,window,total,source,way:mapped?.e,entry,order,waiting,bypass,
+    wall:{x:c[0],z:c[1],nx:n[0],nz:n[1]},box:boxOf(kept)};
 }
 function within(x,z,ring) {
   let v=false;
@@ -121,11 +178,23 @@ export function dressLane(lane,open,free,clear=()=>true) {
   // Outer kerb along the window wall, where the lane would otherwise run into open lot.
   const strip=(s0,s1,r,width)=>{
     if (s1-s0<3) return;
-    const left=[],right=[];
-    for (let s=s0;s<=s1+1e-6;s+=1.2) {const p=at(Math.min(s,s1));left.push([p.x-p.dz*r,p.z+p.dx*r]);right.push([p.x-p.dz*(r+width),p.z+p.dx*(r+width)]);}
-    const ring=[...left,...right.reverse()],m=at((s0+s1)/2),x=m.x-m.dz*(r+width/2),z=m.z+m.dx*(r+width/2);
-    if (ring.every(([a,b])=>open(a,b) && clear(a,b)) && free(ring,x,z,(s1-s0)/2+6))
-      islands.push({x,z,ring,fx:m.dx,fz:m.dz,width,depth:s1-s0,planted:width>.85});
+    // Bent strips must stay convex for the lot collision tests. Adjacent
+    // sections reuse their two end points and are united before kerbing.
+    const n=Math.ceil((s1-s0)/2.4);
+    const ends=s=>{
+      const p=at(s);
+      return [r,r+width].map(d=>[p.x-p.dz*d,p.z+p.dx*d]);
+    };
+    let prev=ends(s0);
+    for (let j=1;j<=n;j++) {
+      const depth=(s1-s0)/n,next=ends(s0+depth*j);
+      const ring=[...prev,next[1],next[0]],m=at(s0+depth*(j-.5));
+      const x=m.x-m.dz*(r+width/2),z=m.z+m.dx*(r+width/2);
+      if (ring.every(([a,b])=>open(a,b) && clear(a,b) && project(lane.points,a,b).distance>=HALF) &&
+          free(ring,x,z,depth/2+width+2))
+        islands.push({x,z,ring,fx:m.dx,fz:m.dz,width,depth,fill:'grass',planted:width>.85,queue:true});
+      prev=next;
+    }
   };
   // Is there lot on the far side, room for a kerb and a car beyond it?
   const beside=s=>{const p=at(s);return clear(p.x-p.dz*2.4,p.z+p.dx*2.4) && [2,3.2,5,7].every(r=>open(p.x-p.dz*r,p.z+p.dx*r));};
@@ -137,7 +206,8 @@ export function dressLane(lane,open,free,clear=()=>true) {
   }
   if (run!==null) strip(run+.4,end,HALF+.15,.9);
   // The order board stands at the driver's side, a few cars before the window.
-  const s=Math.max(2.2,lane.window-Math.min(17,lane.window*.75)),p=at(s),board=[p.x+p.dz*(HALF+.75),p.z-p.dx*(HALF+.75)];
+  const s=lane.order ?? Math.max(2.2,lane.window-Math.min(17,lane.window*.75)),p=at(s),board=[p.x+p.dz*(HALF+.75),p.z-p.dx*(HALF+.75)];
+  if (lane.entry && s>13) strip(3.6,s-4.2,-HALF-3.6,3.25);
   if (lane.window>7) {
     const pad=2.6,ring=[[-pad,HALF+.15],[pad,HALF+.15],[pad,HALF+1.25],[-pad,HALF+1.25]].map(([f,r])=>[p.x+p.dx*f+p.dz*r,p.z+p.dz*f-p.dx*r]);
     if ([...ring,board].every(([a,b])=>open(a,b) && clear(a,b) && project(lane.points,a,b).distance>=HALF) && free(ring,...board,4)) {
@@ -160,12 +230,24 @@ export function dressLane(lane,open,free,clear=()=>true) {
     break;
   }
   // The painted edge continues past the raised divider to the merge.
-  const edge=mapped?offsetLine(slice(lane.points,2,lane.total-3),HALF-.1):[];
+  const limit=Math.min(lane.total-3,lane.window+18);
+  const edge=mapped?offsetLine(slice(lane.points,2,limit),HALF-.1):[];
+  // A bypass is useful only if it clears the whole ordering and pickup
+  // segment. A truncated offset is not an alternate route.
+  if (mapped && lane.window>10 && limit>lane.window+5) {
+    const alt=lane.bypass?.length?lane.bypass:offsetLine(slice(lane.points,Math.max(2,s-3),lane.window+3),4.65);
+    const fits=q=>{
+      const body=rectangle(q.x,q.z,q.dx,q.dz,5,2.3);
+      return body.ring.every(([x,z])=>open(x,z) && project(lane.points,x,z).distance>HALF) &&
+        free(body.ring,q.x,q.z,3) && !islands.some(i=>collide(i.ring,body.ring));
+    };
+    lane.bypass=alt.length>1 && samples(alt,1).every(fits)?alt:[];
+  } else lane.bypass=[];
   return {islands,furniture,arrows,words,edge};
 }
 
 /** Air and vacuum at the edge of a forecourt, bollards at its pump islands. */
-export function dressForecourt(court,open,surface) {
+export function dressForecourt(court,open,surface,addNose=()=>false) {
   const furniture=[],o=orientedBox(court.outer),f=makeFrame(o.cx,o.cz,o.angle);
   let best=null;
   for (let a=0;a<48;a++) for (const r of [10,13,16,19,23]) {
@@ -181,7 +263,17 @@ export function dressForecourt(court,open,surface) {
   if (best) furniture.push({kind:'lot.air',x:best.x,z:best.z,yaw:best.yaw,solid:true,radius:.4,height:1.7});
   for (const i of court.islands) {
     const c=Math.cos(i.angle),s=Math.sin(i.angle),h=(i.length ?? 4)/2+.75;
-    for (const k of [1,-1]) furniture.push({kind:'lot.bollard',x:i.x+c*h*k,z:i.z+s*h*k,yaw:0,solid:true,radius:.1,height:1,raise:0});
+    for (const k of [1,-1]) {
+      const x=i.x+c*h*k,z=i.z+s*h*k,ring=[];
+      // Extend each pump kerb under the impact post. Leave the
+      // cross-drive and both approach lanes clear of raised concrete.
+      for (let j=0;j<12;j++) {
+        const u=.82*Math.cos(j*Math.PI/6),v=.55*Math.sin(j*Math.PI/6);
+        ring.push([x+c*u-s*v,z+s*u+c*v]);
+      }
+      const raised=addNose({x,z,ring,fx:c,fz:s,width:1.1,depth:1.64,fill:'concrete'});
+      furniture.push({kind:'lot.bollard',x,z,yaw:0,solid:true,radius:.1,height:1,raise:raised?.13:0});
+    }
   }
   return furniture;
 }
