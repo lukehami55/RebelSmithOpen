@@ -40,10 +40,16 @@ export function backFittedRows(regions,parking) {
       regions.ground=clip.union(regions.ground,strip);
     }
   }
-  const rings=[];
+  const rings=[],painted=[];
   for (const row of parking.plan.rows ?? []) {
     if (row.grid || !row.aisle || row.stalls.length<(row.inset?2:3)) continue;
-    for (const p of row.stalls) rings.push({outer:corners(p,-.16,row.inset?1.55:.55)});
+    for (const p of row.stalls) {
+      // A half-metre surface cell centred outside a stripe can still
+      // cover it. Support the full cell diagonal at the exposed ends.
+      const ring={outer:corners(p,row.pairedAccess?-.4:-.16,row.inset?1.55:.55)};
+      rings.push(ring);
+      if (row.pairedAccess) painted.push(ring);
+    }
     if (row.arc && row.head===1 && !row.inset) {
       for (const side of [-1,1]) {
         const p=row.stalls.at(side<0?0:-1);
@@ -54,6 +60,16 @@ export function backFittedRows(regions,parking) {
     }
   }
   if (!rings.length) return;
+  // The mineral-ground mask can run diagonally through an empty row.
+  // Only repeated, confirmed paint can supersede that material guess.
+  // Explicit dirt and gravel lots are excluded before row fitting.
+  if (painted.length && hard?.dirt?.length) {
+    const patch=clip.intersect(hard.dirt,clip.polygonRegion(painted));
+    if (patch.length) {
+      hard.dirt=clip.subtract(hard.dirt,patch);
+      hard.asphalt=clip.union(hard.asphalt,patch);
+    }
+  }
   const parts=clip.fillet(clip.polygonRegion(rings),.4);
   // The flood and pavement outlines are simplified separately. A shared
   // edge can miss by millimetres and leave a second curb across the mouths.

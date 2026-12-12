@@ -36,6 +36,35 @@ function entrance(angle=0,reverse=false) {
   return {main,next,drive,photo,at};
 }
 
+test('a planted aisle spine needs a persistent strip, a clear cross aisle and two flanking routes',()=>{
+  for (const angle of [0,1.2,-2.4]) {
+    const {drive,photo,at}=entrance(angle),lot=drive.b;
+    const aisle=(u,reverse=false)=>{
+      const points=[at(u,30),at(u,85)];
+      return {out:!reverse,edge:{service:'parking_aisle',half:3.3,length:55,points:reverse?points.reverse():points}};
+    };
+    const arm=lot.edges[0].edge;
+    arm.length=13;arm.points[1]=at(-13,30);arm.b={edges:[aisle(-13,true)]};
+    lot.edges.push(aisle(0));
+    const beds=()=>accessApron(drive,photo).islands.filter(i=>i.planting);
+    assert.equal(beds().length,2);
+    const original=photo.ndvi;
+    let from=34;
+    photo.ndvi=(x,z)=>{
+      const d=z*Math.cos(angle)-x*Math.sin(angle),u=x*Math.cos(angle)+z*Math.sin(angle);
+      return d>from && d<60 && Math.abs(u+6.5)<2?.25:original(x,z);
+    };
+    const spine=beds()[2];
+    assert.ok(inside(...at(-6.5,37),spine.outer));
+    assert.ok(!inside(...at(-6.5,34),spine.outer));
+    assert.ok(!inside(...at(-6.5,61),spine.outer));
+    from=29;
+    assert.equal(beds().length,2);
+    from=34;arm.b.edges=[];
+    assert.equal(beds().length,2);
+  }
+});
+
 test('two attached walks, a clear lane around the raised exit and two planted aisle ends',()=>{
   for (const [angle,reverse] of [[0,false],[1.3,true],[-2.5,false]]) {
     const {drive,photo,at}=entrance(angle,reverse),entry=accessApron(drive,photo);

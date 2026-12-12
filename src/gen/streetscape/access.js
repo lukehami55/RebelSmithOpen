@@ -78,6 +78,56 @@ function endIslands(lot,photo,at,p,node,l,r,end,front) {
   return {beds,returns};
 }
 
+// A narrow planted spine can resume beyond the cross aisle. Follow
+// the neighbouring aisle, allowing the entrance aisle to fan away.
+function aisleBeds(lot,p,photo) {
+  const arms=node=>(node?.edges ?? []).filter(({edge})=>edge.service==='parking_aisle' &&
+    !edge.oneway && !edge.bridge && !edge.tunnel).map(({edge,out})=>{
+    const points=out?edge.points:edge.points.toReversed(),v=pointAt(points,Math.min(5,edge.length));
+    return {points,far:out?edge.b:edge.a,half:edge.half,length:edge.length,
+      dot:v.dx*p.dx+v.dz*p.dz,forward:v.dz*p.dx-v.dx*p.dz};
+  });
+  const forward=a=>a.forward>.97 && a.length>=22;
+  const ways=arms(lot),through=ways.filter(forward),beds=[];
+  if (through.length!==1) return beds;
+  const [main]=through;
+  for (const cross of ways) {
+    if (Math.abs(cross.dot)<.99 || cross.length<11 || cross.length>16) continue;
+    const parallel=arms(cross.far).filter(forward);
+    if (parallel.length!==1) continue;
+    const [other]=parallel,sign=Math.sign(cross.dot),offset=(cross.length+other.half-main.half)/2;
+    const radius=Math.min(2,offset-other.half-1);
+    if (!(radius>=1.3)) continue;
+    const at=(s,u=0)=>{
+      const q=pointAt(other.points,s),d=sign*(offset+u);
+      return [q.x-d*q.dz,q.z+d*q.dx];
+    };
+    const front=cross.half+1.1,limit=Math.min(main.length,other.length)-5;
+    const clear=photo.ndvi(...at(0));
+    if (!Number.isFinite(clear) || clear>.1) continue;
+    let end=front,hits=0;
+    for (let s=front+1;s<=limit;s++) {
+      const q=pointAt(main.points,s),v=pointAt(other.points,s),[x,z]=at(s);
+      const gap=sign*((v.x-q.x)*v.dz-(v.z-q.z)*v.dx);
+      if (v.dz*p.dx-v.dx*p.dz<.995 || q.dx*v.dx+q.dz*v.dz<.95 ||
+          gap>18.5 || gap-offset-radius<main.half+.6) break;
+      if (photo.ndvi(x,z)>.14 && [-1,1].every(u=>photo.ndvi(...at(s,u))>.1)) {
+        hits++;end=s;
+      } else if (s-end>3) break;
+    }
+    if (hits<12 || hits<(end-front)*.7) continue;
+    const rim=[];
+    for (const [s,dir] of [[front+radius,-1],[end-radius,1]]) {
+      for (let i=0;i<=12;i++) {
+        const a=Math.PI*i/12;
+        rim.push(at(s+dir*radius*Math.sin(a),dir*radius*Math.cos(a)));
+      }
+    }
+    beds.push({...island(rim,at((front+end)/2),'semi'),planting:true});
+  }
+  return beds;
+}
+
 // A mapped driveway continuing a median crossover can be a multi-lane
 // entrance. Infer the width between two planted verges, never from the
 // painted opening in the median (which is often several times wider).
@@ -118,7 +168,7 @@ export function accessApron(edge,photo) {
   const bays=[],walks=[],islands=[];
   let exit;
   const pair=endIslands(start?edge.b:edge.a,photo,at,p,node,l,r,end,main.half+radius+4.5);
-  if (pair) islands.push(...pair.beds);
+  if (pair) islands.push(...pair.beds,...aisleBeds(start?edge.b:edge.a,p,photo));
   const side=(sign,width,road)=>{
     const row=[];
     const bay=accessBay(road,sign,width+radius,photo);
