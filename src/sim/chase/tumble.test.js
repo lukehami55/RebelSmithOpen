@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {prepareTumble,trip,tumble,support} from './tumble.js';
 import {ignition} from './impacts.js';
 import {createHighlight,createPlayback} from './highlight.js';
+import {createPursuit} from './pursuit.js';
 
 const wreck=(speed=30)=>({kind:'police',variant:'patrol',speed,x:0,y:0,z:0,vx:3,vz:speed,
   yaw:0,pitch:.03,roll:.12,spin:3,side:1,wreck:true,wreckTime:.3});
@@ -66,4 +67,23 @@ test('the fireball follows the rotation and a replay reproduces the airborne bur
   } while (!frame.done);
   assert.deepEqual(events,['boom','landing']);
   assert.equal(frame.focus.roll,2*Math.PI);
+});
+
+test('a finish-line roll completes without changing the result, score, or other drivers',()=>{
+  const route={length:200,at:s=>({x:0,z:s,width:9,dx:0,dz:1})};
+  const game=createPursuit({route,random:()=>.5});
+  game.truck.s=199.95;
+  const car={...wreck(),z:173,s:173};
+  prepareTumble(car,.5,true);
+  game.cars.push(car);
+  game.update(1/60);
+  assert.equal(game.result,'won');
+  assert.equal(game.airborne,car);
+  const other={...car,kind:'civilian',wreck:false};
+  game.cars.push(other);
+  const end=JSON.stringify([game.truck,game.stats,game.score,game.health,other]);
+  game.settleWrecks(2.5);
+  assert.ok(car.landed && !game.airborne);
+  assert.equal(game.result,'won');
+  assert.equal(JSON.stringify([game.truck,game.stats,game.score,game.health,other]),end);
 });

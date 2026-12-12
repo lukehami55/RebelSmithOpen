@@ -26,6 +26,7 @@ const hud=createHud({hosted:link.hosted,onPause:pause,onResume:resume,onRetry:re
 let state='setup',building,stage,arena,source,visuals,impacts,game,pins,route;
 let visit=0,last=0,start=null,placedAt=0,pose=null,glide=0,elapsed=0,thrown=false,waiting=0;
 let highlight,playback,transitionAt=0,slow=0,slowCooldown=0;
+let finalShot;
 
 async function plan({start,target,signal}) {
   const route=await planRoute({start,target,signal,net:stage?.world.net});
@@ -56,12 +57,12 @@ async function build() {
 function syncTracker() {
   const live=state==='playing' && !waiting && !document.hidden;
   if (live) link.connect();else link.pause();
-  sound.setPaused(!live && (state!=='arrival' || document.hidden || Boolean(waiting)));
+  sound.setPaused(!live && (state!=='arrival' && state!=='aftermath' || document.hidden || Boolean(waiting)));
 }
 function become(next) {state=next;syncTracker();}
 
 function onExplosion(e) {
-  if (state!=='playing' || e.car?.kind!=='police') return;
+  if ((state!=='playing' && state!=='aftermath') || e.car?.kind!=='police') return;
   highlight.mark('explosion',e);
   slowWreck();
 }
@@ -135,6 +136,26 @@ function playHighlight(dt) {
   stage.draw(shot.dt);
   hud.scrub(shot.progress);
   if (shot.done) endReplay();
+}
+
+function finish() {
+  finalShot=null;
+  become('finished');
+  hud.finish(game,route.length,Boolean(highlight.clip));
+  sound.finish(game.result);
+}
+function aftermath(dt) {
+  const shot=finalShot;
+  game.settleWrecks(dt);
+  shot.age+=dt;
+  if (shot.focus.landed) shot.tail+=dt;
+  shot.progress=Math.min(1,shot.age/2);
+  trackHighlight(stage.camera,arena.view,shot);
+  visuals.update(dt,game,null,1,false);
+  impacts.update(dt,game);
+  highlight.record(dt,game);
+  stage.draw(dt);
+  if (shot.tail>.28 || shot.age>2.3) finish();
 }
 
 async function open(chosen,path) {
@@ -237,8 +258,9 @@ function frame(now) {
   requestAnimationFrame(frame);
   let dt=Math.min(.1,Math.max(.001,(now-last)/1000));
   last=now;
-  if (!stage || document.hidden || !['loading','arrival','playing','seeking','restarting','replay'].includes(state)) return;
+  if (!stage || document.hidden || !['loading','arrival','playing','seeking','restarting','replay','aftermath'].includes(state)) return;
   stage.tick(now);
+  if (state==='aftermath') {aftermath(dt);return;}
   if (state==='seeking' || state==='restarting') {
     transition(now,dt);
     if (state!=='playing' && state!=='replay') return;
@@ -275,9 +297,11 @@ function frame(now) {
   if (state==='playing' || waiting>.35) {
     hud.show(game,route.length,!thrown && elapsed<8,waiting>.35);
     if (game.result) {
-      become('finished');
-      hud.finish(game,route.length,Boolean(highlight.clip));
-      sound.finish(game.result);
+      const focus=game.airborne;
+      if (focus) {
+        finalShot={focus,age:0,tail:0,heading:truck.yaw,orbit:focus.side>0?1:-1};
+        hud.hide();become('aftermath');
+      } else finish();
     }
   }
   arena.prepare(truck.x,truck.z);

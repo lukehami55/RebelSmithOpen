@@ -280,7 +280,7 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
     car.speed=v*k;car.vx*=k;car.vz*=k;
     const y=car.y+(car.lift ?? 0);
     const hit=obstacle(car.x,y,car.z,1.65);
-    const other=cars.find(c=>c!==car && !c.wreck && Math.abs(c.y-y)<2 && Math.hypot(c.x-car.x,c.z-car.z)<2.8);
+    const other=!result && cars.find(c=>c!==car && !c.wreck && Math.abs(c.y-y)<2 && Math.hypot(c.x-car.x,c.z-car.z)<2.8);
     if (!hit && !other) return;
     if (other) disable(other,-Math.sign(car.spin));
     trip(car,emit,v);
@@ -328,6 +328,16 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
   }
 
   return {truck,cars,strips,throwStrip,stats,
+    // Once the outcome is locked, let the last airborne cruiser land.
+    // No new throws, pursuit decisions, secondary takedowns or points.
+    settleWrecks(dt) {
+      if (!result) return;
+      const n=Math.ceil(dt*60);
+      for (let i=0;i<n;i++) for (const car of cars) if (car.wreck) coast(car,dt/n);
+    },
+    get airborne() {
+      return cars.find(c=>c.wreck && !c.landed && (c.tumbling || Number.isFinite(c.tripAt) && !c.crashed && c.speed>=12));
+    },
     update(dt) {
       const n=Math.ceil(dt*60);
       for (let i=0;i<n && !result;i++) step(dt/n);
