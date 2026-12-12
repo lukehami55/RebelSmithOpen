@@ -1,0 +1,82 @@
+// The pickup uses the game's engine, road and wind mix. Two independent sirens
+// stay with their cars when the camera turns or one passes the other.
+import {createAudio} from '../../game/audio.js';
+import {clamp,damp} from '../../game/core/math.js';
+
+function siren(bus,second) {
+  const ctx=bus.context,tone=ctx.createOscillator(),sweep=ctx.createOscillator(),depth=ctx.createGain(),level=ctx.createGain(),pan=ctx.createStereoPanner();
+  // Run the pitch sweep on the audio clock, even on a slow frame.
+  tone.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(6),new Float32Array([0,1,.16,.23,.04,.07])));
+  tone.frequency.value=second?960:915;
+  sweep.frequency.value=second?.38:.25;
+  depth.gain.value=570; // cents either side of centre
+  sweep.connect(depth).connect(tone.detune);
+  level.gain.value=0;
+  tone.connect(level).connect(pan).connect(bus);
+  sweep.start();tone.start();
+  return {
+    car:null,
+    update(ear,truck) {
+      const c=this.car,t=ctx.currentTime;
+      if (!c) {level.gain.setTargetAtTime(0,t,.12);return;}
+      const x=c.x-ear.x,z=c.z-ear.z,d=Math.max(3,Math.hypot(x,z));
+      const away=((c.vx-truck.vx)*x+(c.vz-truck.vz)*z)/d;
+      tone.detune.setTargetAtTime(clamp(-5*away,-150,150),t,.08);
+      pan.pan.setTargetAtTime(clamp((z*ear.fx-x*ear.fz)/d,-.85,.85),t,.05);
+      level.gain.setTargetAtTime(.058/(1+d*.056),t,.12);
+    },
+  };
+}
+
+export function createSound({enabled=true}={}) {
+  const audio=createAudio({enabled}),voices=[];
+  let time=0,lastTruck=null,lastSpeed=0,gear=0,throttle=0;
+  function unlock() {
+    if (!enabled) return;
+    audio.unlock();
+    if (audio.bus && !voices.length) voices.push(siren(audio.bus,false),siren(audio.bus,true));
+  }
+  function update(dt,{truck,cars},camera) {
+    if (!audio.running) return;
+    const {speed,yaw,vx,vz}=truck,{x,y,z}=camera.position,m=camera.matrixWorld.elements;
+    const listener={x,y,z,fx:-m[8],fz:-m[10]};
+    if (lastTruck!==truck) {lastTruck=truck;gear=0;lastSpeed=speed;throttle=0;}
+    time+=dt;
+    // Shift up under load and hold that gear through small changes in speed.
+    if (speed>13 && gear===0 || speed>23 && gear===1) gear++;
+    if (speed<9 && gear===1 || speed<17 && gear===2) gear--;
+    const accel=(speed-lastSpeed)/Math.max(.001,dt);
+    lastSpeed=speed;
+    throttle=damp(throttle,clamp(.38+accel*.13,0,1),7,dt);
+    const rpm=clamp(speed*[360,217,153][gear]+throttle*450,850,5800);
+    const slide=clamp(Math.abs(vx*Math.cos(yaw)-vz*Math.sin(yaw))/6,0,1);
+    audio.update(dt,{mode:'drive',time,listener,speed,rpm,throttle,slide,grounded:true,paved:true,surface:'road',
+      quickStart:true,voice:'eight',carDistance:1,effort:0,town:.35,green:0});
+
+    for (const v of voices) if (v.car && (v.car.wreck || !cars.includes(v.car))) v.car=null;
+    for (const c of cars) if (c.kind==='police' && !c.wreck && !voices.some(v=>v.car===c)) {
+      const free=voices.find(v=>!v.car);
+      if (free) free.car=c;
+    }
+    for (const v of voices) v.update(listener,truck);
+  }
+  function event(type,{x,y,z,speed=10,kind,k,car}={}) {
+    const at=(sound,gain=1,rate=1)=>audio.play(sound,{x,y,z,gain,rate});
+    switch (type) {
+      case 'throw': audio.play('rustle',{gain:.65,rate:1.45});break;
+      case 'deploy': at('bolt',1.2,.8);at('hard',.7);break;
+      case 'spike': at('body',1.3,1.4);at('hiss',1.65,.75);break;
+      case 'ram': at('crash',1.05,.85);at('thump',.85);break;
+      case 'crash':
+        if (car) {at('crash',1.4,.82);at('glass',.85);break;}
+        at(/fence|wood|tree/.test(kind)?'wood':/wall/.test(kind)?'wall':/pole/.test(kind)?'pole':'crash',clamp(speed/16,.12,.7));
+        break;
+      case 'collapse': at('crumble',1);at('glass',.6);break;
+      case 'fuel': case 'explosion': at('boom',1.25,.88);break;
+      case 'glass': at('glass',.65);break;
+      case 'thump': at('thump',k);break;
+      case 'splash': at('splash',.8);break;
+    }
+  }
+  return {unlock,update,event,setPaused:audio.setPaused};
+}

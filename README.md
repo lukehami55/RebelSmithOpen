@@ -60,7 +60,7 @@ onto the next.
 
 ## Simulator
 
-`simulator.html` plays real shots from a projector-room ball tracker into the same world. See [docs/SIMULATOR.md](docs/SIMULATOR.md).
+`simulator.html` plays real shots from a projector-room ball tracker into the same world. Choose the target game, Destruction, or Getaway (`simulator.html?mode=chase`). See [docs/SIMULATOR.md](docs/SIMULATOR.md).
 
 ## Check it
 

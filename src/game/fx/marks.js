@@ -53,7 +53,10 @@ export function createSkids(scene) {
     for (const a of [aPos,aInfo]) {a.clearUpdateRanges();a.addUpdateRange(dirty0*12,(dirty1-dirty0+1)*12);a.needsUpdate=true;}
     dirty0=SEGMENTS;dirty1=-1;
   }
-  return {add,update,lift:key=>{const t=tracks.get(key);if (t) t.on=false;},dispose() {scene.remove(mesh);g.dispose();material.dispose();}};
+  function clear() {
+    tracks.clear();head=order=0;info.fill(0);dirty0=0;dirty1=SEGMENTS-1;update();
+  }
+  return {add,update,clear,lift:key=>{const t=tracks.get(key);if (t) t.on=false;},dispose() {scene.remove(mesh);g.dispose();material.dispose();}};
 }
 
 function splat(n,fn) {

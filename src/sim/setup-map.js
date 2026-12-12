@@ -7,7 +7,7 @@ const START='<svg viewBox="0 0 44 56" width="44" height="56" aria-hidden="true">
 const TARGET='<svg viewBox="0 0 44 56" width="44" height="56" aria-hidden="true"><path d="M22 55 10 37H4L13 3h27L31 37h-5z" fill="#0b0c0e" stroke="#ff5a4f" stroke-width="2.5"/><circle cx="22" cy="20" r="11" fill="#fff"/><circle cx="22" cy="20" r="7.5" fill="#d3202a"/><circle cx="22" cy="20" r="3.4" fill="#fff"/></svg>';
 
 /** {container, onPick(lat,lon) a spot was clicked, onMove(which,lat,lon) a pin was dragged, onNear() clicked too far out} */
-export async function createSetupMap({container,onPick,onMove,onNear}) {
+export async function createSetupMap({container,onPick,onMove,onNear,route=false}) {
   const gl=await mapLibre();
   const map=new gl.Map({container,style:style(),center:[-96.2,38.4],zoom:3.85,minZoom:2.6,maxZoom:19.5,maxPitch:0,dragRotate:false,pitchWithRotate:false,
     renderWorldCopies:false,attributionControl:{compact:true,customAttribution:'© OpenStreetMap contributors · OpenFreeMap'},fadeDuration:120});
@@ -18,7 +18,7 @@ export async function createSetupMap({container,onPick,onMove,onNear}) {
   for (const [which,svg] of [['start',START],['target',TARGET]]) {
     const node=document.createElement('div');
     node.className=`pin pin-${which}`;node.innerHTML=svg;
-    node.setAttribute('aria-label',which==='start'?'Start pin':'Target pin');
+    node.setAttribute('aria-label',which==='start'?'Start pin':route?'Finish pin':'Target pin');
     const marker=new gl.Marker({element:node,anchor:'bottom',draggable:true});
     marker.on('dragend',()=>{const p=marker.getLngLat();onMove(which,p.lat,p.lng);});
     node.addEventListener('click',event=>event.stopPropagation());
@@ -28,7 +28,8 @@ export async function createSetupMap({container,onPick,onMove,onNear}) {
   const data=()=>({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:line}});
   map.on('load',()=>{
     map.addSource('line',{type:'geojson',data:data()});
-    map.addLayer({id:'line',type:'line',source:'line',paint:{'line-color':'#76ff03','line-width':2.5,'line-dasharray':[2,2]}});
+    if (route) map.addLayer({id:'outline',type:'line',source:'line',paint:{'line-color':'#11171a','line-width':7}});
+    map.addLayer({id:'line',type:'line',source:'line',paint:{'line-color':'#76ff03',...route?{'line-width':4}:{'line-width':2.5,'line-dasharray':[2,2]}}});
     drawn=true;
   });
   map.on('click',event=>{
@@ -42,8 +43,8 @@ export async function createSetupMap({container,onPick,onMove,onNear}) {
       pin.marker.setLngLat([p.lon,p.lat]);
       if (!pin.on) {pin.marker.addTo(map);pin.on=true;}
     },
-    link(a,b) {
-      line=a && b?[[a.lon,a.lat],[b.lon,b.lat]]:[];
+    link(a,b,path) {
+      line=route?path ?? []:a && b?[[a.lon,a.lat],[b.lon,b.lat]]:[];
       if (drawn) map.getSource('line').setData(data());
     },
     fly(p,zoom) {map.flyTo({center:[p.lon,p.lat],zoom,speed:1.7,curve:1.4});},

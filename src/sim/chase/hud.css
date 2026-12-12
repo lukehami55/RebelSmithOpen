@@ -1,0 +1,15 @@
+.chase{--pad:clamp(12px,2vw,38px);--health:var(--neon);font-size:clamp(14px,1.14vw,23px)}
+.chase.critical{--health:var(--red)}
+.chase-vitals,.chase-goal{position:absolute;top:var(--pad);background:rgb(10 13 16 / .76);backdrop-filter:blur(6px)}
+.chase-vitals{left:var(--pad);width:clamp(120px,14vw,280px);padding:.6em 1.1em .85em;clip-path:polygon(0 0,100% 0,calc(100% - .7em) 100%,0 100%)}
+.chase-vitals>div:first-child,.chase-goal{display:flex;align-items:center;justify-content:space-between;gap:.8em}
+.chase-vitals span,.chase-goal b{font:italic 800 1.42em/1 var(--display);text-transform:uppercase}
+.chase-vitals b{color:var(--health);font-size:.95em}
+.chase-meter{height:.35em;margin-top:.48em;background:rgb(255 255 255 / .22)}
+.chase-meter i{display:block;height:100%;background:var(--health);transform-origin:left;transition:transform .24s}
+.chase-goal{right:var(--pad);text-align:right;padding-left:1.4em;clip-path:polygon(.7em 0,100% 0,100% 100%,0 100%)}
+.chase-goal small{margin-top:.18em;font-size:.82em}
+.chase-goal .key{pointer-events:auto;display:flex;align-items:center;justify-content:center;gap:4px;font-size:inherit;height:max(46px,3.8em);min-width:max(42px,3em);background:#ffffff12}
+.chase-goal .key i{width:4px;height:1.1em;background:currentColor}
+.chase-hint{position:absolute;bottom:8%;left:50%;transform:translateX(-50%);padding:.55em 1.5em;text-align:center;clip-path:var(--slant);background:rgb(10 13 16 / .82);font-weight:550;width:max-content;max-width:94%}
+.chase-hint:empty{display:none}
