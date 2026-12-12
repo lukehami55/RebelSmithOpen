@@ -2,6 +2,7 @@
 // resolution with near infrared, from the Forest Service or The National Map. Far away, or when NAIP
 // does not answer: the cached USGS basemap.
 import {geoBounds} from './geography.js';
+import {surveyKey} from './frame.js';
 import {sharedRead} from './requests.js';
 import {hurried} from './hurry.js';
 import {netFetch,RANK,tileGeo} from './net.js';
@@ -303,7 +304,7 @@ export class ImagerySource {
 }
 export const COARSE=1024,COARSE_STEP=4;
 
-const pairName=(bx,bz,origin,size)=>`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},${bx},${bz},pair,${size}`;
+const pairName=(bx,bz,origin,size)=>`${surveyKey(origin,bx,bz,BLOCK)},pair,${size}`;
 
 // Without infrared, greenness stands in for it: coarser, but the same meaning.
 export function pseudoInfrared(rgb) {

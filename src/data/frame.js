@@ -8,6 +8,17 @@ import {computeWorldOrigin,toWorld} from './geography.js';
 
 export const CELL=12288;
 
+// Address the survey, not a mesh. Two origins on the same Earth lattice can
+// ask for exactly the same block under different local indices. Simulator
+// pins have their own scale and sampling phase. Never snap those requests.
+export function surveyKey(origin,bx,bz,metres) {
+  if (origin.tile0 && origin.band!=null) {
+    const [x,z]=origin.tile0;
+    return `earth,${origin.band},${metres},${x*256/metres+bx},${z*256/metres+bz}`;
+  }
+  return `${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},${bx},${bz}`;
+}
+
 export function frameOf(lat,lon) {
   const band=Math.floor(lat)+.5,{mPerDegLat,mPerDegLon}=computeWorldOrigin(band,0);
   const i=Math.round(lon*mPerDegLon/CELL),j=Math.round(-lat*mPerDegLat/CELL);

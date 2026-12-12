@@ -22,7 +22,17 @@ export const TILE=256;
 const box=(tx,tz)=>[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE];
 export const gapTo=(x,z,tx,tz)=>gapToBox(x,z,box(tx,tz));
 /** Seconds until a tile is wanted (arrival.js needOf): everything that orders tiles orders them by it. */
-export const etaTo=(tx,tz,player)=>(SCHED.has('eta')?etaOf:needOf)(box(tx,tz),player);
+export function etaTo(tx,tz,player) {
+  const usual=(SCHED.has('eta')?etaOf:needOf)(box(tx,tz),player);
+  return player.deadlines?Math.min(usual,player.deadlines.get(`${tx},${tz}`) ?? Infinity):usual;
+}
+
+// History is a hint only. Never retain one entry for every kilometre travelled.
+export function rememberRecent(collection,key,value,limit) {
+  collection.delete(key);
+  if (collection instanceof Map) collection.set(key,value);else collection.add(key);
+  if (collection.size>limit) collection.delete(collection.keys().next().value);
+}
 
 // Metres from the way ahead within which a tile is ground the player drives through or sees close: such tiles come first.
 export let WAY=120;

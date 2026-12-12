@@ -186,7 +186,7 @@ test('during loading a worker can start the next batch while finished tiles awai
 test('horizon workers can refill during loading without asking again for queued patches',()=>{
   const sent=[],world={quick:true,distance:[{postMessage:m=>sent.push(m)}]};
   const h=Object.assign(Object.create(Horizon.prototype),{
-    world,patches:new Map(),pending:new Map(),failed:new Map(),queue:[],origin:[0,0],paintCover(){},
+    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),queue:[],origin:[0,0],paintCover(){},
     install({key}){this.pending.delete(key);this.patches.set(key,{level:0,px:0,pz:0});},
   });
   h.update(128,128);
@@ -245,6 +245,67 @@ test('requests leave in the order their ground is reached',()=>{
   const done=[first];
   for (let i=0;i<3;i++) queue.done(done.at(-1));
   assert.deepEqual(sent,['first','behind','ahead','far ahead']);
+});
+
+test('a flight deadline reaches pending worker turns and shared survey requests, then expires',async()=>{
+  const player={...still,deadlines:new Map([['10,0',.2]])};
+  const turns=new Turns(),busy={tx:0,tz:0},near={tx:2,tz:0},landing={tx:10,tz:0};
+  turns.player=player;
+  await turns.take(busy);
+  const first=turns.take(near),second=turns.take(landing);
+  turns.give(busy);
+  assert.equal(turns.running,landing);
+  turns.give(landing);await Promise.all([first,second]);turns.give(near);
+  const q=new NetQueue(()=>{}),photo=at(4096,512),job={wants:[{geo:photo,rank:1}]};
+  q.player=player;q.origin=origin;
+  const old=q.score(job);
+  for (let i=0;i<50;i++) q.hint(photo,at(2560,0));
+  assert.equal(q.score(job),1.2);
+  assert.equal([...q.hints.values()][0].length,1);
+  q.player=still;
+  assert.ok(q.score(job)>1.2 && q.score(job)<old);
+});
+
+test('a survey sheet inherits the earliest flight deadline across all its tiles, excluding padding',()=>{
+  const q=new NetQueue(()=>{});
+  q.origin=origin;
+  const sheet=[-93+(2048-32)/78800,45-(1024+32)/111000,-93+(3072+32)/78800,45+32/111000];
+  const deadlines=new Map([['7,0',0],['8,0',.4],['11,3',.2]]);
+  q.player={...still,deadlines};
+  assert.equal(q.need(sheet),.2);
+  const many=new Map(deadlines);
+  for (let i=0;i<30;i++) many.set(`${i},-1`,.1);
+  q.player={...still,deadlines:many};
+  assert.equal(q.need(sheet),.2);
+  q.player=still;
+  assert.ok(q.need(sheet)>.4);
+});
+
+test('a 500 mile route bounds scheduler history and reopens the starting area',()=>{
+  // Exercise the real planner with immediate, empty responses instead of
+  // making tens of thousands of requests to live survey services.
+  const w=Object.assign(Object.create(World.prototype),{
+    radius:640,latency:7,anchors:[],tiles:new Map(),pending:new Map(),failed:new Map(),wantedAt:new Map(),homes:new Map(),
+    workers:Array.from({length:4},()=>({postMessage(){}})),depth:3,queue:[],shelf:{take(){}},
+    scouted:new Set(),sheets:new Set(),scoutWorker:{postMessage(){}},drop(k){this.tiles.delete(k);}
+  });
+  const visit=(x,vx)=>{
+    const player={x,z:128,vx,vz:0};
+    w.scoutAt=-Infinity;w.scouting=w.sheeting=0;
+    w.plan(player);
+    for (const [key,t] of w.pending) {
+      w.tiles.set(key,{...t,degraded:[]});
+      w.wantedAt.delete(key);
+    }
+    w.pending.clear();
+    assert.ok(w.tiles.size<200 && w.wantedAt.size<150);
+    assert.ok(w.homes.size<=256 && w.scouted.size<=256 && w.sheets.size<=128);
+  };
+  for (let i=0;i<=3150;i++) visit(128+i*256,i%8?58:0);
+  assert.equal(w.tiles.has('0,0'),false);
+  assert.equal(w.scouted.has('0,0'),false);
+  visit(128,0);
+  assert.ok(w.tiles.has('0,0') && w.scouted.has('0,0'));
 });
 test('a request wanted by two tiles counts for the sooner one',()=>{
   const queue=new NetQueue(()=>{});

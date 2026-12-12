@@ -3,6 +3,7 @@
 // 512 m blocks are cut from the sheets and blended where they overlap, so two tiles can never hold
 // different ground on their shared edge.
 import {canonicalBoxes,geoBounds,toGeo,wrapLongitude} from './geography.js';
+import {surveyKey} from './frame.js';
 import {readElevationExport} from './elevation-export.js';
 import {terrariumHeights} from './terrarium.js';
 import {abortableDelay,sharedRead} from './requests.js';
@@ -66,7 +67,7 @@ export class ElevationBlocks {
     const key=`${sx},${sz}`;
     if (this.sheets.has(key)) return this.sheets.get(key);
     return sharedRead(this.pending,key+(allow?'!':''),signal,async shared=>{
-      const name=`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},${key}`;
+      const name=surveyKey(origin,sx,sz,SHEET);
       const sheet=await locked(`ground:${name}`,shared,()=>this.resolve(name,sx,sz,origin,shared,allow));
       this.sheets.set(key,sheet);
       return sheet;
@@ -111,9 +112,15 @@ export class ElevationBlocks {
    */
   async read(bounds,origin,signal,allow=false) {
     const coords=new Float64Array(WIDE*WIDE*2),errors=[],geo=geoBounds(bounds,origin);
-    for (let r=0;r<WIDE;r++) for (let c=0;c<WIDE;c++) {
-      const [lat,lon]=toGeo(bounds[0]+c*DEM_STEP,bounds[1]+r*DEM_STEP,origin);
-      coords[(r*WIDE+c)*2]=wrapLongitude(lon);coords[(r*WIDE+c)*2+1]=lat;
+    // This projection is separable. Compute each longitude and latitude once
+    // per sheet instead of repeating both conversions for all 296,000 samples.
+    const longitudes=new Float64Array(WIDE);
+    for (let c=0;c<WIDE;c++) longitudes[c]=wrapLongitude(toGeo(bounds[0]+c*DEM_STEP,bounds[1],origin)[1]);
+    for (let r=0;r<WIDE;r++) {
+      const lat=toGeo(bounds[0],bounds[1]+r*DEM_STEP,origin)[0];
+      for (let c=0;c<WIDE;c++) {
+        coords[(r*WIDE+c)*2]=longitudes[c];coords[(r*WIDE+c)*2+1]=lat;
+      }
     }
     const haste=hurried(signal,bounds,{patience:7000,before:13}),until=haste.signal;
     const again=async (tries,work)=>{

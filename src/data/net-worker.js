@@ -36,6 +36,12 @@ async function write() {
     try {
       await store.put(url,new Response(entry.body,{headers:{'x-status':String(entry.status),'x-headers':JSON.stringify(entry.headers)}}));
       held.add(url);
+      // A single long drive can cross the budget without another page load.
+      while (held.size>KEEP) {
+        const oldest=held.keys().next().value;
+        held.delete(oldest);
+        await store.delete(oldest).catch(()=>{});
+      }
     } catch {broken++;}
   }
   writing.length=0;
@@ -45,6 +51,8 @@ async function write() {
 function remember(key,entry) {
   const size=entry.body.byteLength;
   if (size>12e6) return;
+  const previous=memory.get(key);
+  if (previous) {memoryBytes-=previous.body.byteLength;memory.delete(key);}
   memory.set(key,entry);
   memoryBytes+=size;
   for (const [old,e] of memory) {
@@ -101,7 +109,8 @@ async function send(job) {
     } else {lane.breaker.ok();lane.health.ok(performance.now());}
     if (response.ok && (job.keep || job.range || job.whole)) {
       remember(job.key,entry);
-      if (job.range && job.keep && store && !held.has(address(job.key)) && writing.length<400) {writing.push([address(job.key),{...entry,body:body.slice(0)}]);write();}
+      // answer() transfers copies, so the writer can share the immutable body.
+      if (job.range && job.keep && store && !held.has(address(job.key)) && writing.length<400) {writing.push([address(job.key),entry]);write();}
     }
   } catch (error) {
     if (job.controller.signal.aborted) {logged(job,'aborted');queue.done(job);if (jobs.get(job.key)===job) jobs.delete(job.key);return;}

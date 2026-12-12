@@ -73,6 +73,7 @@ export class Horizon {
     for (const key of [...this.patches.keys()]) this.drop(key);
     this.pending.clear();
     this.failed.clear();
+    this.failedAt.clear();
     this.queue.length=0;
   }
   hide(program,level) {
@@ -141,6 +142,13 @@ export class Horizon {
   /** vx,vz: travel in metres per second; patches ahead come first. */
   update(x,z,vx=0,vz=0) {
     const wanted=[],now=performance.now(),player={x,z,vx,vz};
+    for (const [key,at] of this.failedAt) {
+      if (now-at<45000 || this.pending.has(key)) continue;
+      const [level,coords]=key.split(':'),[px,pz]=coords.split(',').map(Number),size=PATCH[level];
+      if (gapToBox(x,z,[px*size,pz*size,(px+1)*size,(pz+1)*size])>RINGS[level]+size) {
+        this.failed.delete(key);this.failedAt.delete(key);
+      }
+    }
     RINGS.forEach((radius,level)=>{
       const size=PATCH[level];
       for (let pz=Math.floor((z-radius)/size);pz<=Math.floor((z+radius)/size);pz++) for (let px=Math.floor((x-radius)/size);px<=Math.floor((x+radius)/size);px++) {
@@ -214,6 +222,7 @@ export class Horizon {
     this.pending.delete(data.key);
     if (data.error) {this.lastError=data.error;this.failed.set(data.key,(this.failed.get(data.key) ?? 0)+1);this.failedAt.set(data.key,performance.now());return;}
     this.failed.delete(data.key);
+    this.failedAt.delete(data.key);
     // Whoever wants the patch as it came (the arriving model) has it before the card takes its arrays.
     this.onPatch?.(data.patch);
     const {level,terrain,ribbons,water,blocks,bridges=[],cover,bounds,trees}=data.patch,group=new THREE.Group(),shared=this.shared[level];

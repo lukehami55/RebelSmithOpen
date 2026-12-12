@@ -88,6 +88,12 @@ let inverse=halves(1024);
 /** Distance in metres from each cell to the nearest cell where test(value) holds (test: a predicate, or the value itself). */
 export function distanceTo(grid,test) {
   const {cols,rows,data,step}=grid,size=cols*rows,out=new Float32Array(size);
+  // Empty categories (openings, buildings, roads) are common away from towns.
+  // Use exactly the same sentinel as an empty row of the distance transform.
+  if (data instanceof Uint8Array && typeof test==='number' && !data.includes(test)) {
+    out.fill(Math.sqrt(FAR)*step);
+    return {...grid,data:out};
+  }
   // Cells that hold: bytes are judged once per value.
   if (typeof test!=='function') for (let i=0;i<size;i++) out[i]=data[i]===test?0:FAR;
   else if (data instanceof Uint8Array) {

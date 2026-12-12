@@ -9,7 +9,7 @@ import {NearDetail} from './near.js';
 import {Stages,STAGED} from './stages.js';
 import {Reveal,SOON} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
-import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,restAfter,sched,SCHED_LIST,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
+import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,rememberRecent,restAfter,sched,SCHED_LIST,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {roadAhead} from './road-ahead.js';
 import {StreamStats,coverage} from './stream-stats.js';
@@ -179,6 +179,14 @@ export class World {
     const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz),view:this.radius+70,road:road ?? this.ahead(x,z,vx,vz)},s=this.summoned;
     // Where the player is about to be is where work is ordered from; what stands here stays until they have gone.
     const ahead=s?{x:s.x,z:s.z,vx:0,vz:0,turn:0}:player;
+    // Keep the same deadlines when a job moves from the page to a worker,
+    // waits for its survey, or comes back for installation.
+    if (this.forecast!==this.also) {
+      this.forecast=this.also;
+      this.deadlines=this.also?.some(a=>a.key)?new Map(this.also.filter(a=>a.key).map(a=>[a.key,a.eta])):null;
+      this.told=null;
+    }
+    if (!s && this.deadlines) player.deadlines=this.deadlines;
     if (s && (performance.now()-s.at>12000 || s.ready && Math.hypot(x-s.x,z-s.z)<80)) this.summoned=null;
     this.tell(ahead);
     if (!this.askedWire || performance.now()-this.askedWire>1000) {this.askedWire=performance.now();this.net.postMessage({type:'stats'});}
@@ -197,16 +205,22 @@ export class World {
   plan(player,here=player) {
     const {x,z}=player,{list,beyond}=wantedTiles(player,this.radius,this.latency),keep=this.radius+TILE*1.2,now=performance.now(),anchors=this.anchors;
     // The ground about a place left behind is made again when nothing else is wanted, should it ever have gone.
-    const listed=new Set(list.map(t=>t.key));
+    const listed=new Map();
+    for (const t of list) listed.set(t.key,t);
     // A scripted drive can reserve exact cells in travel order. Fill the starting
     // view first, then the road. Resident cells need no extra scheduling.
     if (this.reserved) for (const [key,{tx,tz}] of this.reserved) {
       if (this.tiles.has(key) || listed.has(key)) continue;
       beyond.add(key);
-      listed.add(key);
-      list.push({key,tx,tz,gap:gapTo(x,z,tx,tz),eta:etaTo(tx,tz,player),way:true});
+      const entry={key,tx,tz,gap:gapTo(x,z,tx,tz),eta:etaTo(tx,tz,player),way:true};
+      listed.set(key,entry);
+      list.push(entry);
     }
-    for (const t of tilesAbout(anchors,STAND)) if (!listed.has(t.key)) list.push({...t,eta:60+t.gap/10});
+    for (const t of tilesAbout(anchors,STAND)) if (!listed.has(t.key)) {
+      const entry={...t,eta:60+t.gap/10};
+      listed.set(t.key,entry);
+      list.push(entry);
+    }
     this.planned=now;
     // Places known to be wanted soon besides the player's own, [{x,z,r,eta}] (where a ball in flight comes down and runs on to):
     // wanted in that order before anything else, and kept while asked for.
@@ -214,11 +228,18 @@ export class World {
       const key=`${tx},${tz}`,off=gapTo(a.x,a.z,tx,tz);
       if (off>a.r) continue;
       beyond.add(key);
-      const t=list.find(t=>t.key===key),eta=(a.eta ?? 0)+off*.002;
-      if (t) t.eta=Math.min(t.eta,eta);else list.push({key,tx,tz,gap:gapTo(x,z,tx,tz),eta});
+      const t=listed.get(key),eta=(a.eta ?? 0)+off*.002;
+      if (t) t.eta=Math.min(t.eta,eta);
+      else {
+        const entry={key,tx,tz,gap:gapTo(x,z,tx,tz),eta};
+        listed.set(key,entry);
+        list.push(entry);
+      }
     }
     if (this.also?.length) list.sort((a,b)=>a.eta-b.eta || a.gap-b.gap);
     this.beyond=beyond;
+    for (const key of this.wantedAt.keys()) if (!listed.has(key) && !this.pending.has(key)) this.wantedAt.delete(key);
+    for (const [key,f] of this.failed) if (!listed.has(key) && now-f.at>LIMIT) this.failed.delete(key);
     const open=list.filter(t=>{
       if (this.tiles.has(t.key) || this.pending.has(t.key)) return false;
       if (!this.wantedAt.has(t.key)) this.wantedAt.set(t.key,now);
@@ -254,7 +275,7 @@ export class World {
       const worker=chooseWorker(next.tx,next.tz,loads,this.homes,fast && !sched('last')?next.way?wide:most-1:most);
       if (worker<0) continue;
       loads[worker]++;
-      this.homes.set(blockOf(next.tx,next.tz),worker);
+      rememberRecent(this.homes,blockOf(next.tx,next.tz),worker,256);
       this.pending.set(next.key,{...next,worker,at:now,stage:'sent'});
       this.workers[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,way:next.way,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now),stages:STAGED?2:0});
     }
@@ -283,7 +304,7 @@ export class World {
     // sheet takes seconds to read, and the first past the arrival would otherwise be asked for only as the player sets off at speed.
     if (Math.hypot(player.vx,player.vz)<3 && !this.sheeting) {
       const sheet=nextSheet(player,this.radius+1100,this.sheets);
-      if (sheet) {this.sheets.add(sheet.key);this.sheeting++;this.scoutWorker.postMessage({type:'sheet',sx:sheet.sx,sz:sheet.sz,origin:this.origin,epoch:this.epoch});}
+      if (sheet) {rememberRecent(this.sheets,sheet.key,null,128);this.sheeting++;this.scoutWorker.postMessage({type:'sheet',sx:sheet.sx,sz:sheet.sz,origin:this.origin,epoch:this.epoch});}
     }
     // Where a ball comes down is sent for first: its squares (512 m, as scoutSquares) before the country about the player.
     const asked=[];
@@ -291,7 +312,7 @@ export class World {
     for (const next of [...asked,...scoutSquares(player,this.radius,this.pending.size?64:400)]) {
       if (this.scouting>=20) return;
       if (this.scouted.has(next.key)) continue;
-      this.scouted.add(next.key);
+      rememberRecent(this.scouted,next.key,null,256);
       this.scouting++;
       this.scoutWorker.postMessage({type:'scout',bx:next.bx,bz:next.bz,origin:this.origin,epoch:this.epoch});
     }
@@ -340,7 +361,7 @@ export class World {
     if (t && now-t.at<150 && Math.hypot(player.x-t.x,player.z-t.z)<40 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<6 && Math.abs(player.turn-(t.turn ?? 0))<.05) return;
     if (t && now-t.at<2000 && Math.hypot(player.x-t.x,player.z-t.z)<12 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<3) return;
     this.told={...player,at:now};
-    for (const worker of [...this.workers,...this.distance,this.scoutWorker,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,road:player.road ?? null}});
+    for (const worker of [...this.workers,...this.distance,this.scoutWorker,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,road:player.road ?? null,deadlines:player.deadlines}});
   }
 
   receive(data) {
@@ -374,7 +395,10 @@ export class World {
     // How long a tile takes here and now; the corridor is sized from it.
     if (job.worker>=0) this.latency+=(Math.min(20,(performance.now()-job.at)/1000)-this.latency)*.12;
     this.failed.delete(data.key);
-    if (this.focus) (this.arrivals ??=[]).push(Math.round(gapTo(this.focus[0],this.focus[1],data.tx,data.tz)));
+    if (this.focus) {
+      (this.arrivals ??=[]).push(Math.round(gapTo(this.focus[0],this.focus[1],data.tx,data.tz)));
+      if (this.arrivals.length>4096) this.arrivals.splice(0,1024);
+    }
     if (!this.region) {this.region=data.region;this.ground.setRegion(data.region.biome);}
     const source={key:data.key,bounds:data.cover.bounds,cover:coverTexture(data.cover.data,data.cover.size)},group=new THREE.Group();
     group.matrixAutoUpdate=false;

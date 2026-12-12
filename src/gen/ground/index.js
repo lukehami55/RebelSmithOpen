@@ -116,7 +116,10 @@ export function* groundSteps(tile) {
 
   const block=createGrid(padded,1,Uint8Array);
   const fill=(region,grid,value)=>{if (region.length) fillRegion(grid,region,value);};
-  for (const region of [regions.street,regions.road,regions.water,regions.footprints]) fill(region,block,1);
+  const footprintMask=createGrid(padded,1,Uint8Array);
+  fill(regions.footprints,footprintMask,1);
+  block.data.set(footprintMask.data);
+  for (const region of [regions.street,regions.road,regions.water]) fill(region,block,1);
   const lotMask=createGrid(padded,1,Uint8Array);
   fill(regions.lots,lotMask,1);
   const apron=workApron(tile,network.edges,regions.lots);
@@ -127,11 +130,11 @@ export function* groundSteps(tile) {
     fill(area,block,1);
     fill(area,lotMask,0);
   }
-  const footprintMask=createGrid(padded,1,Uint8Array);
-  fill(regions.footprints,footprintMask,1);
   const hardMask=createGrid(padded,1,Uint8Array);
   fill(regions.hard ?? [],hardMask,1);
+  yield;
   const parking=planParking(tile,network,cellAt(block),cellAt(lotMask),{region:regions.lots,building:cellAt(footprintMask),hard:cellAt(hardMask)});
+  yield;
   backFittedRows(regions,parking);
   if (parking.islands.length) {
     const islands=clip.polygonRegion(parking.islands.map(i=>({outer:i.ring})));
@@ -188,7 +191,9 @@ export function* groundSteps(tile) {
   if (spanned.length) fill(clip.offset(spanned,.45),decked,1);
   // No curb runs on beneath a deck.
   const under=cellAt(decked),kerb=(x,z)=>under(x,z)?0:Math.max(0,Math.min(1,(plainly(x,z)-kerbed(x,z)+.4)/2.4));
-  const outside=sampler(distanceTo(either,1)),inside=sampler(distanceTo(either,0)),open=sampler(distanceTo(openings,1));
+  // When one class is absent its union with the other has the same distances.
+  const exterior=!curbed.data.includes(1)?toPlain:!plain.data.includes(1)?toCurbed:distanceTo(either,1);
+  const outside=sampler(exterior),inside=sampler(distanceTo(either,0)),open=sampler(distanceTo(openings,1));
   const near=(x,z)=>{const o=outside(x,z);return o>1.2?o-.5:o-inside(x,z);};
   yield;
   const signed=signedDistance(regions.pavement,area,4,near);

@@ -167,7 +167,7 @@ export class RoadFacts {
   constructor() {
     this.pending=new Map();
     this.held=new Keep('road facts',{bytes:6e6,of:v=>v?.weight ?? 16});
-    this.rows=new Map();
+    this.rows=new Keep('road index rows',{count:128,of:()=>SIDE*8});
     this.list=null;
   }
   async range(url,from,length,signal,geo) {
@@ -203,7 +203,7 @@ export class RoadFacts {
         if (!row) {
           row=this.range(url,8+(y%SIDE)*SIDE*8,SIDE*8,shared,geo).then(b=>new Uint32Array(b));
           this.rows.set(rowKey,row);
-          row.catch(()=>this.rows.delete(rowKey));
+          row.catch(()=>{if (this.rows.get(rowKey)===row) this.rows.delete(rowKey);});
         }
         const index=await row,at=index[(x%SIDE)*2],length=index[(x%SIDE)*2+1];
         if (length) {

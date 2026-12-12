@@ -1,16 +1,16 @@
 // Clipper's offsets (see clipper.js): every path is drawn at a distance, then the union tidies what overlaps.
-import {NEGATIVE,POSITIVE,RANGE,UNION,addPath,begin,execute} from './clipper.js';
+import {NEGATIVE,POSITIVE,RANGE,UNION,addPath,begin,execute,windowCentre} from './clipper.js';
 import {rings} from './clipper-out.js';
 
 export const ROUND=0,MITER=1,CLOSED=0,BUTT=1,CAP=2,SQUARE=3;
 const TWO_PI=6.28318530717959;
 const round=a=>a<0?Math.ceil(a-.5):Math.floor(a+.5);
 let xy=new Int32Array(4096),n=0,nx=new Float64Array(512),ny=new Float64Array(512),sx=new Int32Array(512),sy=new Int32Array(512);
-let delta=0,sin=0,cos=0,perRad=0,miter=.5,sine=0,wide=false;
+let delta=0,sin=0,cos=0,perRad=0,miter=.5,sine=0,wide=false,cx=0,cy=0;
 
 function put(x,y) {
   if (n+2>xy.length) {const b=new Int32Array(xy.length*2);b.set(xy);xy=b;}
-  if (x>RANGE || x<-RANGE || y>RANGE || y<-RANGE) wide=true;
+  if (Math.abs(x-cx)>RANGE || Math.abs(y-cy)>RANGE) wide=true;
   xy[n++]=x;xy[n++]=y;
 }
 const area=p=>{
@@ -22,17 +22,20 @@ const area=p=>{
 /** paths offset by delta, or null where numbers are too large for this arithmetic. */
 export function offsetPaths(paths,by,join,end,miterLimit,arc) {
   delta=by;n=0;wide=false;
+  cx=windowCentre(paths[0]?.[0]?.X ?? 0);cy=windowCentre(paths[0]?.[0]?.Y ?? 0);
   // Repeats are dropped first; the lowest point says which way round the outlines run.
   const list=[];
   let lowX=-1,low=null;
   for (const path of paths) {
     let high=path.length-1;
     if (high<0) continue;
+    if (Math.abs(path[0].X-cx)>RANGE || Math.abs(path[0].Y-cy)>RANGE) return null;
     if (end===CLOSED) while (high>0 && path[0].X===path[high].X && path[0].Y===path[high].Y) high--;
     const q=[path[0]];
     let k=0;
     for (let i=1;i<=high;i++) {
       const p=path[i],l=q[q.length-1];
+      if (Math.abs(p.X-cx)>RANGE || Math.abs(p.Y-cy)>RANGE) return null;
       if (l.X===p.X && l.Y===p.Y) continue;
       q.push(p);
       if (p.Y>q[k].Y || p.Y===q[k].Y && p.X<q[k].X) k=q.length-1;

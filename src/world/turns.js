@@ -26,10 +26,11 @@ export class Turns {
     const entry={job};
     entry.mine=new Promise((resolve,reject)=>{
       entry.resolve=resolve;
-      job.signal?.addEventListener('abort',()=>{
+      entry.abort=()=>{
         const i=this.ready.indexOf(entry);
         if (i>=0) {this.ready.splice(i,1);reject(job.signal.reason);}
-      },{once:true});
+      };
+      job.signal?.addEventListener('abort',entry.abort,{once:true});
     });
     this.ready.push(entry);
     this.next();
@@ -42,6 +43,7 @@ export class Turns {
     const aside=sideWait(Math.hypot(this.player.vx ?? 0,this.player.vz ?? 0));
     this.ready.forEach((e,i)=>{const t=this.order(e.job.tx,e.job.tz,this.player)-(e.job.begun?1.5:0)+(e.job.way===false && !sched('side')?aside:0);if (t<least) {least=t;best=i;}});
     const [entry]=this.ready.splice(best,1);
+    entry.job.signal?.removeEventListener('abort',entry.abort);
     this.running=entry.job;
     entry.job.begun=true;
     entry.resolve();

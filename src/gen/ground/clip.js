@@ -18,14 +18,14 @@ function area(ring) {
 const orientation=ring=>area(ring)>=0;
 let xy=new Int32Array(8192);
 /** Hands a region to Clipper; false where numbers are too large for its quick arithmetic. */
-function feed(region,type) {
+function feed(region,type,cx,cy) {
   for (const ring of region) {
     const n=ring.length;
     if (n*2>xy.length) xy=new Int32Array(n*4);
     const a=xy;
     for (let i=0,o=0;i<n;i++,o+=2) {
       const {X,Y}=ring[i];
-      if (X>RANGE || Y>RANGE || X<-RANGE || Y<-RANGE) return false;
+      if (Math.abs(X-cx)>RANGE || Math.abs(Y-cy)>RANGE) return false;
       a[o]=X;a[o+1]=Y;
     }
     clipper.addPath(a,0,n,type);
@@ -95,7 +95,8 @@ function run(type,subject,clip) {
   // Rings that touch at a point stay joined: separating them costs more than the cutting itself,
   // and the mesher unions each cell again before it triangulates.
   clipper.begin();
-  if (!feed(subject,0) || clip?.length && !feed(clip,1)) return wide.run(type,subject,clip);
+  const p=subject[0]?.[0],cx=clipper.windowCentre(p?.X ?? 0),cy=clipper.windowCentre(p?.Y ?? 0);
+  if (!feed(subject,0,cx,cy) || clip?.length && !feed(clip,1,cx,cy)) return wide.run(type,subject,clip);
   clipper.execute(type,NONZERO,NONZERO);
   return rings();
 }
@@ -141,7 +142,8 @@ export const areaOf=region=>region.reduce((sum,r)=>sum+area(r),0)/(SCALE*SCALE);
 export function toPolygons(region) {
   if (!region.length) return [];
   clipper.begin();
-  if (!feed(region,0)) return wide.toPolygons(region);
+  const p=region[0]?.[0];
+  if (!feed(region,0,clipper.windowCentre(p?.X ?? 0),clipper.windowCentre(p?.Y ?? 0))) return wide.toPolygons(region);
   clipper.execute(UNION,NONZERO,NONZERO,{asTree:true});
   return polygons();
 }

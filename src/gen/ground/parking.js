@@ -8,6 +8,7 @@ import {paintLot,paintMarks,paintRows} from './lots/paint.js';
 import {paintJoints,paintWear} from './lots/wear.js';
 import {auditStalls} from './lots/audit.js';
 import {parkRigs,planRigs} from './lots/trucks.js';
+import {Bins} from './lots/stalls.js';
 
 const PARK={house:2,rowhouse:2,townhouse:2,tripledecker:2,apartment:2,midrise:2,office:4,tower:4,school:4,civic:4,warehouse:4,retail:5,strip:5,bigbox:5,pad:5,mainstreet:5,hotel:5,church:5};
 const SHOP=/^(strip|retail|bigbox|pad|mainstreet|hotel|civic|church|school|office|apartment)$/;
@@ -37,14 +38,34 @@ export function planParking(tile,network,blocked,paved,lots={}) {
   auditStalls(tile,plan.stalls);
   // Who parks here, by what the lot serves: homes, work or shops.
   const served=(tile.buildingPlan?.buildings ?? []).filter(b=>PARK[b.kind]).map(b=>({x:(b.b.box[0]+b.b.box[2])/2,z:(b.b.box[1]+b.b.box[3])/2,park:PARK[b.kind],kind:b.kind,r:Math.max(60,Math.sqrt(b.f?.area ?? 400)*2.2)}));
+  const serving=parkingCatchments(served,plan.stalls.length);
   for (const p of plan.stalls) {
-    let best=null,d=Infinity;
-    for (const q of served) {const e=Math.hypot(q.x-p.x,q.z-p.z)/q.r;if (e<d) {d=e;best=q;}}
-    p.park=best && d<1.6?best.park:5;
-    if (best && d<1.6) p.use=best.kind;
+    const best=serving(p.x,p.z);
+    p.park=best?best.park:5;
+    if (best) p.use=best.kind;
     if (tile.ruralPlan?.some(q=>q.ramp && Math.hypot(p.x-q.ramp.x,p.z-q.ramp.z)<85)) p.use='launch';
   }
   return {stalls:plan.stalls,islands:plan.islands,lamps,furniture:[...lotFurniture(plan),...plan.furniture],signs:plan.marks.signs,plan};
+}
+
+// Buildings farther than 1.6 radii cannot serve a stall. Keep the original
+// order on ties, even when two candidates come from different bins.
+export function parkingCatchments(buildings,stalls) {
+  let reach=0;
+  for (const b of buildings) reach=Math.max(reach,b.r*1.6);
+  const bins=buildings.length*stalls>4096 && reach<500?new Bins(100):null;
+  if (bins) for (const [index,b] of buildings.entries()) bins.add({...b,index});
+  return (x,z)=>{
+    let best=null,d=1.6;
+    const candidates=bins?bins.near(x,z,reach):buildings;
+    for (const q of candidates) {
+      const dx=q.x-x,dz=q.z-z;
+      if (Math.abs(dx)>q.r*1.6 || Math.abs(dz)>q.r*1.6) continue;
+      const e=Math.hypot(dx,dz)/q.r;
+      if (e<d || e===d && bins && best && q.index<best.index) {d=e;best=q;}
+    }
+    return best;
+  };
 }
 
 /** Things that stand in lots: {kind,x,z,yaw}. */

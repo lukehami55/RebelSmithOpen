@@ -102,9 +102,11 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
   addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint])].filter(m=>m?.isMaterial).map(material=>({material})));
   scene.add(horizon.standIns());
   fleet.prime?.();
-  world.onTile((kind,tile)=>{if (kind==='add') prepare(tile.group.children);});
+  let revision=0,compiled=-1;
+  world.onTile((kind,tile)=>{if (kind==='add') {revision++;prepare(tile.group.children);}});
+  world.onNear(()=>revision++);
   world.prepares=true; // world/reveal.js leaves the linking to prepare.js
-  horizon.onInstall=group=>prepare([group]);
+  horizon.onInstall=group=>{revision++;prepare([group]);};
   const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
   world.plants=plants;
 
@@ -121,7 +123,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
       // water frozen: the game sets them when a place opens, and so must the simulator.
       setSeason(SUMMER);placeSeason(origin.centerLat,origin.centerLon,0);
       setHour(sky.hour);
-      warmed=null;startedAt=performance.now();
+      warmed=null;compiled=-1;warmedAt=0;startedAt=performance.now();
       vx=vz=px=pz=0;
       plants.resetFelled?.();
       world.open(origin);
@@ -132,7 +134,6 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
     },
     /** {fraction, note, ready}: how much of the place around the origin stands. Slow services may leave gaps, but never along the line to the target. */
     loading(now,target) {
-      if (!warming && now-warmedAt>=2500 && world.tiles.size>=3) {warmedAt=now;warming=view.warm().catch(error=>console.warn('compile',error)).finally(()=>{warming=null;});}
       const need=world.needed(0,0),done=[...need].filter(k=>world.tiles.has(k)).length,stuck=[...need].filter(k=>(world.failed.get(k)?.count ?? 0)>3).length;
       // Cover the skyline around the start and keep the old reach for long
       // shots. Horizon continues streaming beyond this during the fade.
@@ -142,9 +143,17 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
       const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6 && [...need].every(k=>world.tiles.has(k) || (world.failed.get(k)?.count ?? 0)>3 || !onLine(k,target));
       let ready=false;
       if (world.tiles.size && (complete || enough) && !dead && !world.queue.length && !world.fresh && !world.near?.wanted && !instancer.dirty.size) {
-        if (!warmed) {const mine=warmed={at:now,done:false};Promise.resolve(warming).then(()=>view.warm()).catch(()=>{}).then(()=>{mine.done=true;});}
+        if (!warmed) {
+          const mine=warmed={at:now,done:false};
+          Promise.resolve(warming).then(()=>{if (warmed===mine) return view.warm();}).catch(()=>{}).then(()=>{mine.done=true;});
+        }
         // A driver that never reports must not keep the player waiting.
         ready=warmed.done || now-warmed.at>25000;
+      } else if (!warmed && !warming && revision!==compiled && now-warmedAt>=2500 && world.tiles.size>=3) {
+        // A slow survey can leave the same scene standing for several seconds.
+        // Save repeated full scene walks, but always compile the final scene above.
+        compiled=revision;warmedAt=now;
+        warming=view.warm().catch(error=>{compiled=-1;console.warn('compile',error);}).finally(()=>{warming=null;});
       }
       return {fraction:done/need.size*.8+(far.size?farDone/far.size:1)*.2,ready,dead,
         note:dead?'The survey services are not answering for this place. Try again shortly or choose another.':`${done} of ${need.size} tiles`};

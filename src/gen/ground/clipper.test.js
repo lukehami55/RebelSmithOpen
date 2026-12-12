@@ -49,3 +49,22 @@ test('shapes far from the origin still cut',()=>{
   const at=(x,z,s)=>clip.polygonRegion([{outer:[[x,z],[x+s,z],[x+s,z+s],[x,z+s]]}]);
   assert.equal(Math.round(clip.areaOf(clip.subtract(at(90000,90000,100),at(90050,90000,100)))),5000);
 });
+
+test('local cuts hundreds of miles away match wide coordinates, including holes and offsets',()=>{
+  const next=random(96721);
+  for (const [x,y] of [[47453133,0],[-160934400,452000000],[950000000,-810000000],[-1500000000,1300000000]]) {
+    const move=paths=>paths.map(r=>r.map(p=>({X:x+p.X,Y:y+p.Y})));
+    for (let i=0;i<80;i++) {
+      const a=move(region(next,420000,1,8)),b=move(region(next,370000,10,4));
+      assert.deepEqual(plain(clip.intersect(a,b)),plain(wide.run(0,a,b)));
+      assert.deepEqual(plain(clip.subtract(a,b)),plain(wide.run(2,a,b)));
+      const tidy=clip.union(a);
+      assert.deepEqual(plain(tidy),plain(wide.run(1,a,null)));
+      assert.deepEqual(trees(clip.toPolygons(a)),trees(wide.toPolygons(a)));
+      const by=i%2?840:-650;
+      assert.deepEqual(plain(clip.offset(tidy,by/1000)),plain(wide.offset(tidy,by,true,2,20)));
+    }
+  }
+  const long=clip.rectRegion([-200000,-500,800000,500]);
+  assert.deepEqual(plain(clip.union(long)),plain(wide.run(1,long,null)));
+});

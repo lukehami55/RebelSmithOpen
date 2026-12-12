@@ -9,6 +9,12 @@ export const INTERSECTION=0,UNION=1,DIFFERENCE=2;
 export const NONZERO=1,POSITIVE=2,NEGATIVE=3;
 /** Beyond this, products of differences no longer fit a double: the library's wide arithmetic is needed (clip.js). */
 export const RANGE=47453132;
+// The products are of coordinate differences. Keep all operands of a cut
+// inside one window of width 2*RANGE, without translating or rounding any
+// vertices. Leave room for the window on either side in signed Int32 storage.
+export function windowCentre(mm) {
+  return Math.abs(mm)<=RANGE?0:Math.max(-2000000000,Math.min(2000000000,mm));
+}
 const HORIZONTAL=-9007199254740992;
 
 // One edge: 32 ints. What every beam reads lies in the first sixteen; slots 14 and 15 are the slope, read as a double.

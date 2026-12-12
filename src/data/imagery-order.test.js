@@ -29,7 +29,7 @@ globalThis.fetch=async (url,{signal}={})=>{
   await new Promise((done,fail)=>{const t=setTimeout(done,ms);signal?.addEventListener('abort',()=>{clearTimeout(t);fail(signal.reason);},{once:true});});
   return new Response(status===200?new Blob([`${who} ${band}${version}`],{type:'image/jpeg'}):'no',{status,headers:{'content-type':status===200?'image/jpeg':'text/plain'}});
 };
-const {frameOf}=await import('./frame.js');
+const {frameOf,surveyKey}=await import('./frame.js');
 const {heldPair,setVisit,currentVisit}=await import('./imagery-store.js');
 const {origin}=frameOf(45.0315,-93.4482);
 const signal=new AbortController().signal;
@@ -37,7 +37,7 @@ let n=0;
 // A fresh copy of the worker module over the shared store.
 const worker=async ()=>new (await import(`./imagery.js?worker-${++n}`)).ImagerySource();
 const held=async (bx,bz)=>{
-  const name=`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},${bx},${bz}`;
+  const name=surveyKey(origin,bx,bz,512);
   const pair=await heldPair(`${name},pair,1024`,currentVisit(),'GeoPlatformNAIP');
   return [pair?.rgb?.from ?? null,pair?.cir?.from ?? null];
 };
@@ -47,6 +47,22 @@ test('the preferred survey is taken however much faster the others are: they are
   answer=who=>({status:200,ms:who==='geo'?400:0});
   await (await worker()).prepare(0,0,origin,signal);
   assert.deepEqual(await held(0,0),['GeoPlatformNAIP','GeoPlatformNAIP']);
+  assert.deepEqual(asked.sort(),['geo cir','geo rgb']);
+});
+
+test('a different aligned origin reuses both bands only for the same ground',async()=>{
+  await setVisit('aligned-first');
+  answer=()=>({status:200});
+  const other=frameOf(45.4,-93.25).origin;
+  const [x,z]=origin.tile0.map((v,i)=>(v-other.tile0[i])/2);
+  const first=await (await worker()).block(70,-50,origin,signal);
+  await setVisit('aligned-return');
+  asked=[];
+  const second=await (await worker()).block(70+x,-50+z,other,signal);
+  assert.deepEqual(asked,[]);
+  assert.equal(second.stamp,first.stamp);
+  assert.notDeepEqual(second.bounds,first.bounds);
+  await (await worker()).prepare(70+x+1,-50+z,other,signal);
   assert.deepEqual(asked.sort(),['geo cir','geo rgb']);
 });
 
@@ -127,8 +143,8 @@ test('scout failure is retryable, a tile settles mosaic for its visit, a new vis
 
 test('separate legacy bands, even with conflicting provenance, cannot complete an atomic pair',async ()=>{
   const old=await caches.open('rebelsmith-photo-1'),current=await caches.open('rebelsmith-photo-2');
-  const prefix=`https://photo.invalid/${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},9,0,`;
-  await old.put(prefix+'rgb,1024',new Response('legacy'));
+  const prefix=`https://photo.invalid/${surveyKey(origin,9,0,512)},`;
+  await old.put(`https://photo.invalid/${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},9,0,rgb,1024`,new Response('legacy'));
   await current.put(prefix+'cir,512',new Response('stale',{headers:{'x-from':'USGSNAIPPlus'}}));
   await setVisit('migration');
   assert.ok(!stores.has('rebelsmith-photo-1'));

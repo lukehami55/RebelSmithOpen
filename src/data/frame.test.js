@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {CELL,frameOf} from './frame.js';
+import {CELL,frameOf,surveyKey} from './frame.js';
 import {toWorld} from './geography.js';
 import {anchorOf} from '../core/anchor.js';
 
@@ -36,4 +36,16 @@ test('the anchored frame is the world frame moved', () => {
 test('tile indices of the origin are whole', () => {
   const {origin}=frameOf(37.77,-122.42);
   for (const v of origin.tile0) assert.equal(v,Math.round(v));
+});
+
+test('the same survey block is shared across aligned frames only',()=>{
+  const a=frameOf(45.1,-93.4).origin,b=frameOf(45.4,-93.1).origin;
+  for (const m of [512,1024]) {
+    const [x,z]=a.tile0.map((v,i)=>(v-b.tile0[i])*256/m);
+    assert.notEqual(x,0);
+    assert.equal(surveyKey(a,2,-1,m),surveyKey(b,2+x,-1+z,m));
+    assert.notEqual(surveyKey(a,2,-1,m),surveyKey(b,2,-1,m));
+    assert.notEqual(surveyKey(a,2,-1,m),surveyKey({...a,band:a.band+1},2,-1,m));
+    assert.notEqual(surveyKey(a,2,-1,m),surveyKey({...a,tile0:null},2,-1,m));
+  }
 });

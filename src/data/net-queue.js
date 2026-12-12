@@ -1,5 +1,6 @@
 // The order of requests. Pure: net-worker.js supplies the sending.
 import {needOf} from '../world/arrival.js';
+import {TILE} from '../world/scheduler.js';
 
 // Connections per service. Object stores allow six; the photograph and elevation services slow
 // sharply when asked for more at once, whoever is asking.
@@ -76,7 +77,11 @@ export class NetQueue {
   }
   hint(geo,forGeo) {
     const key=hintKey(geo),list=this.hints.get(key) ?? [];
-    if (list.length<24) list.push(forGeo);else list[Math.floor(Math.random()*24)]=forGeo;
+    // Several spans and adjacent workers often send the same dependency.
+    if (!list.some(box=>box.every((v,i)=>v===forGeo[i]))) {
+      if (list.length===24) list.shift();
+      list.push(forGeo);
+    }
     this.hints.delete(key);
     this.hints.set(key,list);
     if (this.hints.size>500) this.hints.delete(this.hints.keys().next().value);
@@ -85,12 +90,46 @@ export class NetQueue {
     if (!this.lanes.has(host)) this.lanes.set(host,{waiting:[],active:0,limit:laneLimit(host),breaker:new Breaker(),health:new Health()});
     return this.lanes.get(host);
   }
+  // A pump may compare the same block hundreds of times between player updates.
+  // Cache only the geometry score, so a new hint or caller takes effect at once.
+  need(geo) {
+    if (this.scoredPlayer!==this.player || this.scoredOrigin!==this.origin) {
+      this.scoredPlayer=this.player;this.scoredOrigin=this.origin;this.scores=new WeakMap();
+    }
+    const held=this.scores.get(geo);
+    if (held!==undefined) return held;
+    const box=this.metres(geo);
+    let eta=needOf(box,this.player);
+    const deadlines=this.player.deadlines;
+    if (deadlines?.size) {
+      // One photo covers four tile centres and a height sheet covers sixteen.
+      // Ignore the narrow sampling apron. Small reads use their own centre.
+      const [w,n,e,s]=box;
+      const left=Math.ceil(w/TILE-.5),right=Math.floor(e/TILE-.5);
+      const top=Math.ceil(n/TILE-.5),bottom=Math.floor(s/TILE-.5);
+      if (right<left || bottom<top) {
+        eta=Math.min(eta,deadlines.get(`${Math.floor((w+e)/(2*TILE))},${Math.floor((n+s)/(2*TILE))}`) ?? Infinity);
+      } else if ((right-left+1)*(bottom-top+1)<=deadlines.size) {
+        for (let z=top;z<=bottom;z++) for (let x=left;x<=right;x++)
+          eta=Math.min(eta,deadlines.get(`${x},${z}`) ?? Infinity);
+      } else {
+        // Large geographic extents: only visit the bounded flight forecast.
+        for (const [key,t] of deadlines) {
+          if (t>=eta) continue;
+          const [x,z]=key.split(',').map(Number);
+          if (x>=left && x<=right && z>=top && z<=bottom) eta=t;
+        }
+      }
+    }
+    this.scores.set(geo,eta);
+    return eta;
+  }
   /** Seconds until a job matters. Jobs with no place are wanted by everyone. */
   score(job) {
     let best=Infinity;
     for (const {geo,rank} of job.wants) {
-      best=Math.min(best,(geo && this.origin?needOf(this.metres(geo),this.player):-30)+rank);
-      if (geo && this.origin) for (const other of this.hints.get(hintKey(geo)) ?? []) best=Math.min(best,needOf(this.metres(other),this.player)+rank);
+      best=Math.min(best,(geo && this.origin?this.need(geo):-30)+rank);
+      if (geo && this.origin) for (const other of this.hints.get(hintKey(geo)) ?? []) best=Math.min(best,this.need(other)+rank);
     }
     return best;
   }
@@ -138,8 +177,14 @@ export class NetQueue {
   }
   /** Takes the job wanted soonest out of the line. */
   best(lane) {
-    let best=0,least=Infinity;
-    for (let i=0;i<lane.waiting.length;i++) {const s=this.score(lane.waiting[i]);if (s<least) {least=s;best=i;}}
+    let best=0,least=Infinity,most=0;
+    for (let i=0;i<lane.waiting.length;i++) {
+      const job=lane.waiting[i],s=this.score(job);
+      if (s>least) continue;
+      // At equal urgency, unblock the most survey readers first.
+      const readers=job.wants.length+(job.geo?this.hints.get(hintKey(job.geo))?.length ?? 0:0);
+      if (s<least || readers>most) {least=s;best=i;most=readers;}
+    }
     return lane.waiting.splice(best,1)[0];
   }
 }

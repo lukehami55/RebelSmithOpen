@@ -16,8 +16,7 @@ import {toGeo,toWorld} from '../../data/geography.js';
 import {bestHeading} from './heading.js';
 import {COUPLED,START,formOf,gainOf,grown,keptOf,limitOf,massOf,scaleOf,shape,through,widthText} from './size.js';
 import {TILE} from '../../world/world.js';
-import {gapTo} from '../../world/scheduler.js';
-import {standOff} from './eye.js';
+import {flightWindow,forecastTiles,NEAR,pointAtTime,readyAround} from './flight-tiles.js';
 import {clicking,createCharge} from '../charge.js';
 import {createTally} from './tally.js';
 import {createArrival} from '../../ui/arrival.js';
@@ -52,7 +51,7 @@ let throws=0,yaw=0,turning=0,turned=0,next=null,since=0,last=0,solidBy=0,reach=0
 let fall=null,hold=1,held=0,seer=null,lastLaunch=null,top=1;
 const KEEP=.3,steady=()=>disc.warp<1.5?1:Math.max(KEEP,Math.min(1,.9/disc.warp**.8));
 // The way the ghost went, [its seconds, x, z], to tell when the disc itself has gone another way; and how often it was foreseen again.
-let course=[],along=0,again=0;
+let course=[],along=0,again=0,prediction=null;
 const disc=shape({...base},base,START),tee={x:0,z:0},blasts=[],chain=[],log=[];
 
 const link=createLink(receive);
@@ -156,6 +155,7 @@ async function open(chosen) {
   // The page was loaded again in the middle of a session: on from where the ball lay, as big as it was.
   resumed=keep.get(pin);
   note('open',{pin:[pin.lat,pin.lon],resumed:Boolean(resumed)});
+  seer=prediction=null;course=[];stage.world.also=[];
   stage.open(resumed?{lat:resumed.lat,lon:resumed.lon,name:pin.name ?? 'Start'}:{...pin,name:pin.name ?? 'Start'});
 }
 /** Where the first throw is from, and how big it is: as soon as the ground is made, so the arrival's model can come down to it. */
@@ -279,7 +279,8 @@ function foresee(anew=false,aim=false) {
     for (let i=0;i<3;i++) ghost.plane[i]=play.plane[i];
   }
   const g=ghost.state;
-  seer={ghost,body,ground,x:g.x,z:g.z,t:g.time,landed:g.mode!=='air',anew,aim,n:0,ms:0,also:[],asked:new Set(),dx:Math.sin(yaw),dz:Math.cos(yaw),path:[]};
+  seer={ghost,body,ground,x:g.x,z:g.z,landed:g.mode!=='air',anew,aim,n:0,ms:0,tiles:new Map(),dx:Math.sin(yaw),dz:Math.cos(yaw),path:[]};
+  prediction={tiles:seer.tiles,aim,published:-Infinity};
   mark(seer);
   if (!anew && !aim) {fall=null;held=0;hold=top=steady();}
 }
@@ -289,50 +290,39 @@ function mark(sr) {
   if (v>1e-3) {sr.dx=g.vx/v;sr.dz=g.vz/v;}
   const h=Math.max(0,g.y-disc.radius-sr.ground(g.x,g.z,g.y).y);
   sr.path.push([g.time,g.x,g.z,g.y,h,sr.dx,sr.dz]);
-  const w=stage.world,lead=sr.aim?2:0,{back}=standOff(disc,h),ex=g.x-sr.dx*back,ez=g.z-sr.dz*back;
-  let told=false;
-  seen(g.x,g.z,h,sr.dx,sr.dz,(key,tx,tz)=>{
-    if (sr.asked.has(key)) return;
-    sr.asked.add(key);
-    if (w.tiles.has(key)) return;
-    // What lies about the disc and just before the eye first, in the order it is reached; the rest of the view after.
-    const close=gapTo(g.x,g.z,tx,tz)<=NEAR || gapTo(ex,ez,tx,tz)<=NEAR;
-    sr.also.push({x:(tx+.5)*TILE,z:(tz+.5)*TILE,r:1,eta:lead+(g.time-sr.t)/disc.warp+(close?0:6),send:LOAD.has('send')});told=true;
-  });
-  return told;
+  forecastTiles(sr.tiles,sr.path.at(-1),disc,stage.world.radius,LOAD.has('send'));
+}
+function publishFlight(force=false) {
+  if (!prediction || !LOAD.has('land')) return;
+  const w=stage.world,now=prediction.aim?0:play.state.time;
+  if (!force && now-prediction.published<.25*disc.warp) return;
+  prediction.published=now;
+  w.also=flightWindow(prediction.tiles,now,disc.warp,w.latency,prediction.touch,prediction.aim);
+  w.planned=0;
 }
 /** Flies the ghost on for some milliseconds. */
 function seeAhead(ms) {
-  if (!seer) return;
-  const began=performance.now(),{ghost,body,also}=seer,g=ghost.state;
-  let told=false;
+  if (!seer) return publishFlight();
+  const began=performance.now(),{ghost,body,tiles}=seer,g=ghost.state;
   while (performance.now()-began<ms) {
     if (g.mode==='rest' || ++seer.n>6000) {
-      told=mark(seer) || told;
-      note('foresee',{again:seer.anew,aim:seer.aim,fall:fall?Math.round(Math.hypot(fall.x-seer.x,fall.z-seer.z)):0,rest:Math.round(Math.hypot(g.x-seer.x,g.z-seer.z)),tiles:also.length,ms:Math.round(seer.ms+performance.now()-began)});
+      mark(seer);
+      note('foresee',{again:seer.anew,aim:seer.aim,fall:fall?Math.round(Math.hypot(fall.x-seer.x,fall.z-seer.z)):0,rest:Math.round(Math.hypot(g.x-seer.x,g.z-seer.z)),tiles:tiles.size,ms:Math.round(seer.ms+performance.now()-began)});
       if (!seer.aim) {course=seer.path;along=0;}
-      told||=seer.anew;seer=null;break;
+      seer=null;break;
     }
     ghost.update(body.step*4);
-    if (seer.n%6===0) told=mark(seer) || told;
+    if (seer.n%6===0) mark(seer);
     if (!seer.landed && g.mode!=='air') {
       seer.landed=true;
-      if (!seer.aim) fall={x:g.x,z:g.z,t:g.time};
+      prediction.touch={x:g.x,z:g.z,t:g.time};
+      // Reserve the touchdown without changing the path sampled by clockFor.
+      forecastTiles(tiles,[g.time,g.x,g.z,g.y,0,seer.dx,seer.dz],disc,stage.world.radius,LOAD.has('send'));
+      if (!seer.aim) fall=prediction.touch;
     }
   }
   if (seer) seer.ms+=performance.now()-began;
-  if (told && LOAD.has('land')) {stage.world.also=also.slice();stage.world.planned=0;}
-}
-/** The tiles the eye sees from near enough to tell them apart (as near as a player standing ever sees them) when the disc is at
- *  x,z, h over the ground, going along dx,dz: each to f(key,tx,tz). What lies behind the eye is not seen. */
-function seen(x,z,h,dx,dz,f) {
-  const {back,rise}=standOff(disc,h),ex=x-dx*back,ez=z-dz*back,over=h+rise,near=stage.world.radius*.9;
-  if (over>=near) return;
-  const flat=Math.sqrt(near*near-over*over);
-  for (let tz=Math.floor((ez-flat)/TILE);tz<=Math.floor((ez+flat)/TILE);tz++) for (let tx=Math.floor((ex-flat)/TILE);tx<=Math.floor((ex+flat)/TILE);tx++) {
-    if (gapTo(ex,ez,tx,tz)>flat || ((tx+.5)*TILE-ex)*dx+((tz+.5)*TILE-ez)*dz<-TILE*.75) continue;
-    f(`${tx},${tz}`,tx,tz);
-  }
+  publishFlight(true);
 }
 /** What a place built since loading is made of is made ready to break, on the side, before anything of it breaks. */
 const breakable=new Set();
@@ -376,16 +366,11 @@ function prefetch(dt) {
   if (Math.abs(yaw-aimed)>=1e-4) {aimed=yaw;return;}
   if (still<.6 || still-dt>=.6) return; // once each time it comes to rest on a line
   if (lastLaunch) {foresee(false,true);note('prefetch',{ghost:true});return;}
+  prediction=null;
   const s=play.state,dx=Math.sin(yaw),dz=Math.cos(yaw),also=[],r=Math.max(TILE*.5,disc.width*2);
   for (let d=Math.max(near,carry*.7);d<=carry*1.3 && also.length<12;d+=TILE*.6) also.push({x:s.x+dx*d,z:s.z+dz*d,r,eta:2+also.length*.4,send:LOAD.has('send')});
   stage.world.also=also;stage.world.planned=0;
   note('prefetch',{from:Math.round(also[0]?.x-s.x ?? 0),points:also.length,carry:Math.round(carry)});
-}
-/** What it has passed is no longer asked for. */
-function trim(s) {
-  // The eye stands behind it: what it still sees stays asked for.
-  const w=stage.world,behind=standOff(disc,heightOf(s)).back+TILE,keep=(w.also ?? []).filter(a=>Math.hypot(a.x-tee.x,a.z-tee.z)>Math.hypot(s.x-tee.x,s.z-tee.z)-a.r-behind);
-  if (keep.length!==(w.also ?? []).length) {w.also=keep;w.planned=0;if (seer) seer.also=seer.also.filter(a=>keep.includes(a));}
 }
 /** A grown one's flight, and its run while the eye goes faster than grass can be followed: the blades rest till it slows. */
 // While they rest, the ground the blades are read from walks a few metres a frame (to where it comes down, then to the eye), so
@@ -411,24 +396,13 @@ function restGrass() {
 function whereAt(s,ahead) {
   const p=course.length>1?course:seer && !seer.aim && seer.path.length>1?seer.path:null;
   if (!ahead || !p) {const v=Math.hypot(s.vx,s.vz) || 1;return [s.x,s.z,heightOf(s),s.vx/v,s.vz/v];}
-  const t=s.time+ahead;
-  let i=p.findIndex(q=>q[0]>=t);
-  if (i<0) i=p.length-1;
-  return [p[i][1],p[i][2],p[i][4],p[i][5],p[i][6]];
-}
-/** Is all ground ready within r of the disc at this point, and within r of the eye in front of it? */
-function clearAt([x,z,h,dx,dz],r) {
-  const {back}=standOff(disc,h),ex=x-dx*back,ez=z-dz*back,R=r+back;
-  for (let tz=Math.floor((z-R)/TILE);tz<=Math.floor((z+R)/TILE);tz++) for (let tx=Math.floor((x-R)/TILE);tx<=Math.floor((x+R)/TILE);tx++) {
-    const near=gapTo(x,z,tx,tz)<=r || gapTo(ex,ez,tx,tz)<=r && ((tx+.5)*TILE-ex)*dx+((tz+.5)*TILE-ez)*dz>-TILE*.75;
-    if (near && !readyTile(`${tx},${tz}`)) return false;
-  }
-  return true;
+  const [,x,z,,h,dx,dz]=pointAtTime(p,s.time+ahead);
+  return [x,z,h,dx,dz];
 }
 /** How fast its clock should run: 1, or slower the sooner the disc and the eye would come near ground that is not ready, a slow
  *  motion that deepens as it comes closer and lifts as the ground is made. Only a grown one goes fast enough to need it. However
  *  slow the ground, it is never waited on for long: what must be ready narrows, then nothing is waited for. */
-const WAITS=[[0,.1],[.5,.14],[1,.22],[1.6,.4],[2.4,.7]],NEAR=300;
+const WAITS=[[0,.1],[.5,.14],[1,.22],[1.6,.4],[2.4,.7]];
 let waited=0,warmTick=0;
 function clockFor(s) {
   if (disc.warp<1.5 || !LOAD.has('wait')) return 1;
@@ -437,7 +411,7 @@ function clockFor(s) {
     const p=whereAt(s,ahead*disc.warp);
     // Where it is down, or about to be, is always waited for: there it must have something to meet and to break.
     const rr=p[2]<disc.width*2?Math.max(r,NEAR/2):r;
-    if (rr && !clearAt(p,rr)) return slow;
+    if (rr && !readyAround(p,disc,rr,readyTile)) return slow;
   }
   return 1;
 }
@@ -514,7 +488,7 @@ function crumbled(e,dx,dz) {
 function stopped() {
   const s=play.state,broken=chain.filter(c=>!c.blocked).length;
   since=0;
-  fall=null;hold=1;held=0;top=1;seer=null;course=[];
+  fall=null;hold=1;held=0;top=1;seer=prediction=null;course=[];
   stage.world.also=[];
   become('rest');
   log.push({from,to:disc.diameter,slid,chain:chain.slice(),end:s.end,total:Math.hypot(s.x-tee.x,s.z-tee.z),time:s.time,tee:{...tee},rest:{x:s.x,z:s.z}});
@@ -668,7 +642,6 @@ function frame(now) {
       // Its own clock, as the player sees it; slowed only where the ground ahead is not made yet.
       if (veered(s)) foresee(true);
       seeAhead(4);
-      trim(s);
       const need=clockFor(s),want=Math.min(need,top);
       // Down into a deeper wait quickly; back up out of it slowly, by a quarter a second, so it never reads as a speeding up.
       if (want<hold) hold+=(want-hold)*Math.min(1,real*2.5);

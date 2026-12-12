@@ -1,8 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {blockSampler,blockWeight,cutBlock,cutWindow,DEM_BLOCK,DEM_PAD,DEM_STEP,packHeights,SHEET,unpackHeights} from './elevation-blocks.js';
+import {blockSampler,blockWeight,cutBlock,cutWindow,DEM_BLOCK,DEM_PAD,DEM_STEP,ElevationBlocks,packHeights,SHEET,unpackHeights} from './elevation-blocks.js';
+import {computeWorldOrigin,toGeo,wrapLongitude} from './geography.js';
 
 const side=(DEM_BLOCK+2*DEM_PAD)/DEM_STEP+1;
+
+test('separable terrain sampling preserves every coordinate far from the pin',async()=>{
+  const origin=computeWorldOrigin(45.02325,-93.4701),w=804864-DEM_PAD,n=-462848-DEM_PAD;
+  const wide=(SHEET+2*DEM_PAD)/DEM_STEP+1;
+  let sampled;
+  const source=new ElevationBlocks({seamless(coords) {sampled=coords;return new Float32Array(wide*wide);}}, {stored:false});
+  await source.read([w,n,w+SHEET+2*DEM_PAD,n+SHEET+2*DEM_PAD],origin,new AbortController().signal);
+  assert.equal(sampled.length,wide*wide*2);
+  for (let i=0;i<wide*wide;i++) {
+    const [lat,lon]=toGeo(w+i%wide*DEM_STEP,n+Math.floor(i/wide)*DEM_STEP,origin);
+    assert.equal(sampled[2*i],wrapLongitude(lon));
+    assert.equal(sampled[2*i+1],lat);
+  }
+});
 function block(bx,bz,height) {
   const bounds=[bx*DEM_BLOCK-DEM_PAD,bz*DEM_BLOCK-DEM_PAD,(bx+1)*DEM_BLOCK+DEM_PAD,(bz+1)*DEM_BLOCK+DEM_PAD],heights=new Float32Array(side*side);
   for (let j=0;j<side;j++) for (let i=0;i<side;i++) heights[j*side+i]=height(bounds[0]+i*DEM_STEP,bounds[1]+j*DEM_STEP);
