@@ -11,6 +11,7 @@ import {apartmentSolids} from '../buildings/apartment.js';
 import {roofSpots,ringEdges} from '../buildings/flat.js';
 import {groundAtFront} from '../buildings/retail.js';
 import {baseGround,penthouse} from '../buildings/highrise.js';
+import {mainstreetMass} from '../buildings/mainstreet.js';
 import {roofLevels,wallTop,measuredPitch,tintedPitch} from '../buildings/massroof.js';
 import {partFloor} from '../buildings/parts.js';
 import {deckRim,raise,settleParts,openDeck} from '../buildings/parts-walls.js';
@@ -23,11 +24,12 @@ export function decksOf(p,tile) {
   const f=p.reg.frame,ring=p.reg.ring,holes=p.b.holes ?? [];
   const deck=(y,outer=ring,voids=holes)=>({outer,holes:voids,y,slope:0,angle:f.angle});
   if (p.parts) {
-    const {floor}=partFloor(p,tile),list=settleParts(raise(p.parts.solids));
+    const {floor,parts}=partFloor(p,tile),list=settleParts(raise(parts.solids));
     return list.flatMap((s,i)=>{
       if (s.top.kind!=='flat' || s.finial || s.steps || s.column || s.seating) return [];
       const rim=deckRim(s,p.parts.style);
-      return openDeck(list,i).map(q=>deck(floor+s.y1-rim,q.outer,q.holes));
+      return openDeck(list,i).map(q=>({...deck(floor+s.y1-rim,q.outer,q.holes),
+        plantRoom:s.roofMat==='glass' || /penthouse|plant_room/.test(s.kind)}));
     });
   }
   if (p.design) {
@@ -77,7 +79,7 @@ export function decksOf(p,tile) {
     y=Math.max(front+.16,g.hi-.9)+eave;
   } else if (p.kind==='warehouse') {
     const floor=Math.max(front+.08,g.hi-.8);
-    if (measuredPitch(p,floor,{over:.15,least:3}) || p.finish.metal && !p.obs?.good && p.reg.orthogonal && p.reg.local.length<=8 && p.f.wid<38) return [];
+    if (!holes.length && (measuredPitch(p,floor,{over:.15,least:3}) || p.finish.metal && !p.f.courts && !p.obs?.good && p.reg.orthogonal && p.reg.local.length<=8 && p.f.wid<38)) return [];
     y=wallTop(p,floor)-.6;
   } else if (p.kind==='civic' || p.kind==='school') {
     const floor=Math.max(front+.12,g.hi-.8),top=wallTop(p,floor);
@@ -90,7 +92,7 @@ export function decksOf(p,tile) {
   } else if (['strip','bigbox','retail','pad','mainstreet'].includes(p.kind)) {
     const floor=front+.06;
     if (p.finish.form==='mansard' || p.kind!=='mainstreet' && measuredPitch(p,floor)) return [];
-    y=wallTop(p,floor,3.6)-(p.kind==='bigbox'?1:.75);
+    y=p.kind==='mainstreet'?mainstreetMass(p,tile).roofY:wallTop(p,floor,3.6)-(p.kind==='bigbox'?1:.75);
   } else return [];
   const upper=p.b.part?[]:raised.filter(q=>p.obs.ground+q.y+.45>=y+1.4).map(q=>({...deck(p.obs.ground+q.y,rectangle(q.u,q.v,q.w,q.d).map(pt=>f.world(...pt)),[]),plantRoom:true}));
   return [deck(y,ring,[...holes,...upper.map(q=>q.outer)]),...upper];

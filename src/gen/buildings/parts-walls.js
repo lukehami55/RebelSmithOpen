@@ -13,7 +13,13 @@ const rim=(s,x,z)=>Math.min(edgeDistance(x,z,s.ring),...s.holes.map(h=>edgeDista
 export const raise=solids=>solids.map(s=>({...s,top:s.seating?rakeOf(s):roofOf(s)}));
 
 /** Parapet height above a settled flat deck, shared by both shells and equipment. */
-export const deckRim=(s,style)=>s.area>30 && s.span>3.5?Math.min(style==='tower' && s.y1-s.y0>20?1.1:.7,(s.y1-s.foot)*.2):0;
+export function deckRim(s,style) {
+  if (!(s.area>30 && s.span>3.5)) return 0;
+  // A finished grade can move a measured 20 m block across the threshold.
+  // Choose its coping from survey height in every tile and detail pass.
+  const height=s.surveyHeight ?? s.y1;
+  return Math.min(s.screen?2.8:style==='tower' && height-s.y0>20?1.1:.7,(height-s.foot)*(s.screen?.24:.2));
+}
 
 function samples(s,want=26) {
   const [w,n,e,d]=s.box,k=Math.max(.35,Math.sqrt(s.area/want)),out=[];

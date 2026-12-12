@@ -5,13 +5,13 @@ import {area} from '../buildings/poly.js';
 import {coveredByRoofPiece} from '../buildings/flat.js';
 import {bounds,fits,overlapsRect} from './geometry.js';
 
-export function plantBank(deck,frame,seed,limit,reserved=[]) {
+export function plantBank(deck,frame,seed,limit,reserved=[],cooling=false) {
   const {outer,holes=[]}=deck;
   const net=Math.abs(area(outer))-holes.reduce((a,h)=>a+Math.abs(area(h)),0);
   if (net<160 || limit<1) return [];
   const box=bounds(outer.map(p=>frame.local(...p))),w=box[2]-box[0],d=box[3]-box[1];
-  const count=Math.min(limit,6,Math.max(1,Math.round(net/245)));
-  const size=net>950?1.3:1,unit=3.05*size,depth=1.85*size,pitch=unit+1.25,gap=depth+1.6;
+  const count=Math.min(limit,6,Math.max(1,Math.round(net/(cooling?136:245))));
+  const size=cooling?1.5:net>950?1.3:1,unit=3.05*size,depth=1.85*size,pitch=unit+1.25,gap=depth+1.6;
   const anchors=[[.5,.5],[.28,.5],[.72,.5],[.5,.28],[.5,.72],[.25,.25],[.75,.75],[.25,.75],[.75,.25],
     [.15,.5],[.85,.5],[.5,.15],[.5,.85]];
   let best=[];

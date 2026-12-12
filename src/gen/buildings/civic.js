@@ -21,13 +21,15 @@ import {area,centroid} from './poly.js';
 import {stack} from './houseparts.js';
 import {storageDoors} from './special.js';
 import {warehouseOffice} from './frontage.js';
+import {courtStock} from './service-courts.js';
+import {courtPrisms} from './parts-roof.js';
 import {emitPitch,tintedPitch,measuredPitch,pitchedSolids,raisedDecks,wallTop} from './massroof.js';
 
 export function buildWarehouse(sink,p,tile) {
   const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=Math.max(groundAtFront(tile,edges,g)+.08,g.hi-.8);
   const A=Math.abs(area(ring)),top=wallTop(p,floor),h=top-floor,{code,colour,metal,pal,roof}=p.finish;
   const W=reg.box[2]-reg.box[0],D=reg.box[3]-reg.box[1];
-  const measured=measuredPitch(p,floor,{over:.15,least:3}),pitchedRoof=measured || metal && !p.obs?.good && reg.orthogonal && reg.local.length<=8 && Math.min(W,D)<38;
+  const measured=!b.holes?.length && measuredPitch(p,floor,{over:.15,least:3}),pitchedRoof=measured || metal && !b.holes?.length && !p.f.courts && !p.obs?.good && reg.orthogonal && reg.local.length<=8 && Math.min(W,D)<38;
   const accent=scale(colour,.5);
   if (pitchedRoof) {
     const place=placement(reg.frame,floor),dec=decompose(reg.local);
@@ -64,7 +66,8 @@ export function buildWarehouse(sink,p,tile) {
       }
     }
   }
-  sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
+  courtStock(sink,p,tile);
+  for (const footprint of b.holes?.length?courtPrisms(ring,b.holes):[ring]) sink.colliders.push({type:'prism',ring:footprint.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
 }
 function officeCorner(sink,e,{floor,top,seed,pal,p}) {
   const {w,n,s0}=warehouseOffice(p,e),left=s0<(e.len-w)/2,rows=top-floor>7?2:1,face=new Face(e);

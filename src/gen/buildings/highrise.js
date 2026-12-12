@@ -11,7 +11,7 @@ import {lettering,ownName} from './signs.js';
 import {recipeById} from '../brands/catalogue.js';
 import {raised,recordSign} from '../brands/pieces.js';
 import {Face,band as region} from '../brands/fit.js';
-import {putSign} from './shopfront.js';
+import {putSign,supportedBays} from './shopfront.js';
 import {area,centroid,inside,offset} from './poly.js';
 import {raisedDecks,wallTop} from './massroof.js';
 import {lobbyBay} from './frontage.js';
@@ -125,7 +125,7 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
   // Street-level names only for what trades at street level.
   const out={door:null,shut:[]},face=new Face(e);
   const mid=main?lobbyBay(p,e,n):Math.floor(n/2),street=(p.biz?.tenants ?? []).filter(t=>t.food || t.brand),shops=!s.residential && ((p.seed&3)<2 || street.length>0),held=[];
-  street.slice(0,n-1).forEach((t,k)=>{held[k>=mid?k+1:k]=t;});
+  if (main) for (const {item,i} of supportedBays(street,e,n)) if (i!==mid) held[i]=item;
   for (let i=0;i<n;i++) {
     const c=w*(i+.5),gw=w-1.1;
     if (gw<1) continue;

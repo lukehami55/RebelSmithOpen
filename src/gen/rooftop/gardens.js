@@ -12,12 +12,12 @@ const finishes=['#72765a','#85835b','#896756','#73796e'].map(rgb);
 // Exclude its whole footprint wherever it stands above the planting plane.
 function obstacles(p,tile) {
   if (!p.parts) return [];
-  const {floor}=partFloor(p,tile);
-  return p.parts.solids.filter(s=>{
+  const {floor,parts}=partFloor(p,tile);
+  return parts.solids.filter(s=>{
     if (s.roofMat==='glass' || /penthouse|plant_room/.test(s.kind ?? '')) return true;
     if (s.area>=Math.min(1200,p.b.area*.1)) return false;
     const [x,z]=centroid(s.ring);
-    return p.parts.solids.some(base=>base.area>s.area*8 && base.y1<s.y1-1 && contains(base.ring,[],x,z));
+    return parts.solids.some(base=>base.area>s.area*8 && base.y1<s.y1-1 && contains(base.ring,[],x,z));
   }).map(s=>({outer:s.ring,holes:s.holes ?? [],box:s.box,top:floor+s.y1}));
 }
 

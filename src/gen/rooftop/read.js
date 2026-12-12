@@ -101,8 +101,10 @@ export function readRoofObjects(tile,p,grid=null) {
       const hull=convexHull(Array.from(b.waterCells,k=>at(k%nx,Math.floor(k/nx))));
       if (hull.length<3) continue;
       const r=orientedBox(hull),[x,z]=f.world(r.cx,r.cz),w=r.w+step*.5,d=r.d+step*.5;
-      if (d>2.3 && b.n*step*step/(w*d)>.75 && fits(r.cx,r.cz,w,d,r.angle,local,holes,.55))
-        out.push({x,z,w,d,angle:angle+r.angle,type:'pool',confidence:.89});
+      // Keep the measured patch. An edge pixel can cross a parapet or a
+      // recessed bay. Fit its interior to a single exposed level at assembly.
+      if (d>2.3 && b.n*step*step/(w*d)>.75 && contains(local,holes,r.cx,r.cz))
+        out.push({x,z,w,d,angle:angle+r.angle,type:'pool',confidence:.89,pixel:step});
       continue;
     }
     if (b.cls===5) continue;

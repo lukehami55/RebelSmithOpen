@@ -13,7 +13,8 @@ import {hospitalMark} from './read-helipad.js';
 import {roofPieces} from './plan-roof.js';
 import {planSites,glassBays,nurseryRoof} from './sites.js';
 import {assembleRooftop,groundPieces} from './assemble.js';
-import {greenhouse} from './recipe.js';
+import {greenhouse,piece} from './recipe.js';
+import {spaceOf} from '../../world/clearance.js';
 
 const photoCache=new WeakMap(),blockIds=new WeakMap();
 let serial=0;
@@ -131,15 +132,35 @@ export function planRooftop(tile) {
         objects.push(...skylightGrid(tile,p,objects,grid));
         if (entry) Object.assign(entry,{objects,survey});
       }
-      const amenities=p.kind==='hotel' || p.kind==='apartment' || p.kind==='parking' || p.b.kind==='apartments' || p.finish.residential;
+      const amenities=p.kind==='hotel' || p.kind==='apartment' || p.kind==='parking' || p.b.kind==='apartments' || p.finish.residential || p.parts?.style==='tower' || p.kind==='tower';
       observed.push(...objects.filter(q=>(q.type!=='pool' || amenities) && (q.type!=='solar' || !shaded(tile,p,q)) && (q.type!=='green' || onRoof(q,tile,p))));
     }
     if (!observed.some(q=>q.type==='helipad')) {const mark=hospitalMark(tile,p);if (mark) observed.push(mark);}
     const patio=terrace(tile,p,observed);if (patio) observed.push(patio);
-    if (observed.length) p.roofObjects=observed;
+    if (observed.length || p.parts?.style==='tower' && p.parts.top>=65) p.roofObjects=observed;
   }
   tile.rooftopPlan=sites;
   return sites;
+}
+// Continue a shop division into the rear service apron only where a
+// short screen still leaves a full traffic lane behind both businesses.
+export function rearScreens(tile,p) {
+  if (p.kind!=='mainstreet' || p.f?.courts || !p.f?.roofBreaks || !tile.surfaceAt) return [];
+  const space=spaceOf(tile),out=[],front=p.reg.angle+p.front*Math.PI/2;
+  for (const q of p.f.roofBreaks) {
+    const dot=Math.cos(q.angle-front);
+    if (Math.abs(dot)<.92) continue;
+    const angle=q.angle+(dot>0?Math.PI:0),ux=Math.cos(angle),uz=Math.sin(angle);
+    const at=t=>[q.x+ux*(q.w/2+.275+t),q.z+uz*(q.w/2+.275+t)];
+    const [x,z]=at(2.15);
+    if (!['hard','gravel'].includes(tile.surfaceAt(x,z))) continue;
+    if (space.blocker('fence',{x,z,ux,uz,hu:1.55,hv:.16},{gap:.6,y1:1.6})) continue;
+    if ([4,5.5,7,8.5].some(t=>!['hard','gravel','driveway','road'].includes(tile.surfaceAt(...at(t))))) continue;
+    const a=tile.height(...at(.6)),b=tile.height(...at(3.7));
+    if (Math.abs(a-b)>.14) continue;
+    out.push(piece('fence',x,z,3.1,1.45,.15,angle,{base:true,y:Math.min(a,b)}));
+  }
+  return out;
 }
 export function generateRooftop(tile) {
   if (!tile.rooftopPlan) planRooftop(tile);
@@ -147,6 +168,7 @@ export function generateRooftop(tile) {
   for (const p of tile.buildingPlan?.buildings ?? []) {
     if (p.owned===false) continue;
     const start=pieces.length;
+    if (p.f?.roofBreaks) pieces.push(...rearScreens(tile,p));
     if (p.panelBays) pieces.push(...canopyPieces(tile,p.panelBays,p.panelTop));
     // Its ground is left as it lies (only this tile knows the house): the frame stands on the lowest corner.
     if (p.glassBays?.length) for (const o of p.glassBays) {

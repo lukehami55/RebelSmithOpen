@@ -109,9 +109,14 @@ function coarse(ring,eps) {
   }
 }
 
+function courtWalls(b,holes,base,top,colour) {
+  for (const hole of holes ?? []) for (const e of ringEdges(area(hole)>0?hole.slice().reverse():hole))
+    polygon(b,[e.F(0,base),e.F(e.len,base),e.F(e.len,top),e.F(0,top)],colour(e),null,PLAIN);
+}
+
 /** Ring block: walls with a window grid and a flat or polygon roof. */
 function block(sink,p,o) {
-  const ring=coarse(p.reg.ring,o.eps ?? .45),edges=ringEdges(ring,p),b=sink.buf('bldgFar','far',false);
+  const ring=p.b.holes?.length?p.reg.ring:coarse(p.reg.ring,o.eps ?? .45),edges=ringEdges(ring,p),b=sink.buf('bldgFar','far',false);
   for (const e of edges) {
     const w=o.windows?.(e),colour=o.colour(e);
     const F=(s,y)=>e.F(s,y);
@@ -121,19 +126,22 @@ function block(sink,p,o) {
     for (const [y0,y1,c] of cuts) polygon(b,[F(0,y0),F(e.len,y0),F(e.len,y1),F(0,y1)],c,(_,i)=>[i%3?n:0,((i<2?y0:y1)-o.floor)/w.fh],[byte(Math.min(.94,w.w/bay)),byte(Math.min(.94,w.h/w.fh)),byte(w.sill/w.fh),w.bare?4:1]);
     if (o.top-top>.1) wall(sink,F,[[0,top],[e.len,top],[e.len,o.top],[0,o.top]],o.upper?.(e) ?? colour,PLAIN,0,0);
   }
-  if (o.roofY!==undefined) cap(b,ring,[],o.roofY,o.roof,ROOFED,true,p.reg.frame);
+  if (o.roofY!==undefined) {
+    cap(b,ring,p.b.holes ?? [],o.roofY,o.roof,ROOFED,true,p.reg.frame);
+    courtWalls(b,p.b.holes,o.base,o.top,o.colour);
+  }
   return {ring,edges};
 }
 function decks(sink,p,o) {
   for (const r of roofLevels(p)?.raised ?? []) {
-    const top=p.obs.ground+r.y+.4;
+    const top=p.obs.ground+r.y+.45;
     if (top<o.y0+1.4) continue;
     const ring=[[r.u-r.w/2,r.v-r.d/2],[r.u+r.w/2,r.v-r.d/2],[r.u+r.w/2,r.v+r.d/2],[r.u-r.w/2,r.v+r.d/2]].map(q=>p.reg.frame.world(...q));
     for (const e of ringEdges(ring)) {
       if (o.facade && top-o.y0>5 && r.w*r.d>110) facadeQuad(sink,e,0,e.len,o.y0,top,{floorH:(top-o.y0)/Math.max(1,Math.round((top-o.y0)/o.facade.floorH)),bay:o.facade.bay,style:o.facade.style,colour:o.facade.colour,seed:p.seed},'far');
       else wall(sink,(s,y)=>e.F(s,y),[[0,o.y0],[e.len,o.y0],[e.len,top],[0,top]],o.colour,PLAIN,0,0);
     }
-    cap(sink.buf('bldgFar','far',false),ring,[],top-.3,o.roof,ROOFED,true,p.reg.frame);
+    cap(sink.buf('bldgFar','far',false),ring,[],top-.45,o.roof,ROOFED,true,p.reg.frame);
   }
 }
 
@@ -181,7 +189,7 @@ function farBlock(sink,p,tile,plan) {
       return;
     }
     case 'mainstreet': {
-      const {edges:walls,floor,top,roofY,storeys}=mainstreetMass(p,tile),{fronts,side}=finish.main,b=sink.buf('bldgFar','far',false),ring=coarse(reg.ring,.4);
+      const {edges:walls,floor,top,roofY,storeys}=mainstreetMass(p,tile),{fronts,side}=finish.main,b=sink.buf('bldgFar','far',false),ring=p.b.holes?.length?reg.ring:coarse(reg.ring,.4);
       for (const e of walls) {
         const shop=e.role==='front' && e.len>2.6,n=shop && e.len>9?Math.max(1,Math.min(fronts.length,Math.round(e.len/8.4))):1,w=e.len/n;
         for (let i=0;i<n;i++) {
@@ -196,15 +204,16 @@ function farBlock(sink,p,tile,plan) {
           } else wall(sink,(s,y)=>e.F(s,y),[[s0,head],[s1,head],[s1,top+up],[s0,top+up]],c,PLAIN,0,0);
         }
       }
-      cap(b,ring,[],roofY,roof,ROOFED,true,reg.frame);
+      cap(b,ring,p.b.holes ?? [],roofY,roof,ROOFED,true,reg.frame);
+      courtWalls(b,p.b.holes,base,top,()=>farWall(side.code,side.colour));
       decks(sink,p,{y0:roofY,colour:farWall(side.code,side.colour),roof});
       return;
     }
     case 'strip': case 'retail': case 'pad': case 'bigbox': case 'warehouse': case 'school': case 'civic': case 'church': case 'barn': {
-      const floor=kind==='barn'?g.hi+.05:kind==='church'?Math.max(g.mean+.3,g.hi-.5):Math.max(front+.06,g.hi-1.1);
+      const floor=kind==='barn'?g.hi+.05:kind==='church'?Math.max(g.mean+.3,g.hi-.5):kind==='warehouse'?Math.max(front+.08,g.hi-.8):Math.max(front+.06,g.hi-1.1);
       const code=kind==='church'?finish.church.code:finish.pal?.code ?? finish.code,colour=kind==='church'?finish.church.colour:finish.pal?.wall ?? finish.colour,c=farWall(code,colour);
-      const pitch=p.trade?null:kind==='church'?measuredPitch(p,floor,{over:.4,least:3}) ?? steep(p,kind):kind==='barn'?steep(p,kind):measuredPitch(p,floor);
-      const top=p.trade?tradeTop(p,floor):pitch?floor+pitch.eave:wallTop(p,floor,3.2),shop=['strip','retail','pad'].includes(kind),parapet=kind==='bigbox'?1:.7;
+      const pitch=p.trade || kind==='warehouse' && p.b.holes?.length?null:kind==='church'?measuredPitch(p,floor,{over:.4,least:3}) ?? steep(p,kind):kind==='barn'?steep(p,kind):measuredPitch(p,floor);
+      const top=p.trade?tradeTop(p,floor):pitch?floor+pitch.eave:wallTop(p,floor,kind==='warehouse'?3:3.2),shop=['strip','retail','pad'].includes(kind),parapet=kind==='bigbox'?1:kind==='warehouse'?.6:.7;
       const windows=e=>shop && e.role==='front' && e.len>4?{bay:kind==='strip'?8.5:7.2,fh:Math.max(3.6,top-floor),rows:1,w:kind==='strip'?7:6,h:2.6,sill:.15,bare:true}:
         (kind==='school' || kind==='civic') && e.len>5?{bay:3.6,fh:(top-floor-.8)/Math.max(1,p.massing.storeys),rows:Math.max(1,p.massing.storeys),w:2.1,h:1.6,sill:.95,bare:true}:null;
       block(sink,p,{base,floor,top,roofY:pitch?undefined:top-parapet,roof,colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5});

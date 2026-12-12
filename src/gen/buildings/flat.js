@@ -4,6 +4,8 @@ import {area,inside,edgeDistance,offset,segmentDistance} from './poly.js';
 import {polygon,box} from './mesh.js';
 import {FADE} from './shell.js';
 import {FINISH,WALL,scale} from './style.js';
+import {divisionCaps} from './service-courts.js';
+import {overlapsRect} from '../rooftop/geometry.js';
 
 /** Edges of a positive-area ring as face frames. y is absolute here. */
 export function ringEdges(ring,p=null) {
@@ -133,7 +135,10 @@ export function rooftopUnits(sink,p,ring,y,random,{per=260,max=14,min=1,size=1,a
   const A=Math.abs(area(ring));
   if (A<55) return;
   const frame=p.reg.frame,count=Math.min(max,Math.max(min,Math.round(A/per)));
+  const seams=p.f?.roofBreaks;
+  if (seams) divisionCaps(sink,p,y,avoid);
   const emit=(kind,x,y,z,...args)=>{
+    if (seams?.some(q=>overlapsRect(q,{x,z,w:args[1],d:args[3],angle:-args[0]},.35))) return;
     if (p.roofPhoto && !p.roofPhoto.color(x,z)) return;
     if (p.deferredUnits) p.deferredUnits.push({kind,x,y,z,args,ring});
     else if (!coveredByRoofPiece(p.roofPieces,ring,y,x,z)) sink.instance(kind,x,y,z,...args);

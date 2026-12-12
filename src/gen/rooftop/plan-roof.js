@@ -3,6 +3,8 @@ import {flushRows} from './flush.js';
 import {decksOf,level,onDeck} from './decks.js';
 import {clamp,overlapsRect,fits,rectangle,photographed,bounds} from './geometry.js';
 import {TABLES,piece,mounted} from './recipe.js';
+import {plantBank} from './plant.js';
+import {frame} from '../buildings/poly.js';
 
 function panels(q,d,limit,used) {
   if (d.slope) return flushRows(q,d,used,limit);
@@ -50,15 +52,37 @@ function occupancy() {
   };
 }
 
+// Only trim the photograph's fringe. Never translate water across a
+// setback, bridge a void, or put a pool on an enclosed mechanical core.
+export function poolFit(q,decks) {
+  const c=Math.cos(q.angle),s=Math.sin(q.angle),step=Math.min(1,q.pixel ?? 0);
+  let best=null;
+  for (const d of decks) {
+    if (d.slope || d.plantRoom || !onDeck({...q,w:.1,d:.1},d)) continue;
+    if (onDeck(q,d)) return {q,d};
+    if (!step) continue;
+    for (const a of [-2,-1.5,-1,-.5,0,.5,1,1.5,2]) for (const b of [-1,-.5,0,.5,1]) {
+      const w=q.w-Math.abs(a)*step,h=q.d-Math.abs(b)*step;
+      if (w*h<Math.max(12,q.w*q.d*.68) || h<2.25 || best && best.q.w*best.q.d>=w*h) continue;
+      const t={...q,x:q.x+(a*c-b*s)*step/2,z:q.z+(a*s+b*c)*step/2,w,d:h};
+      if (onDeck(t,d)) best={q:t,d};
+    }
+  }
+  return best;
+}
+
 export function roofPieces(tile,p,decks=null) {
-  const observations=p.roofObjects ?? [];if (!observations.length) return [];
+  const observations=p.roofObjects ?? [];
+  const tower=p.parts?.style==='tower' && p.parts.top>=65;
+  if (!observations.length && !tower) return [];
   decks ??=decksOf(p,tile);
   const out=[],used=occupancy(),units=[];
   for (const d of decks) d.box ??=bounds(d.outer);
   const nearby=(q,d,r)=>q.x+r>d.box[0] && q.z+r>d.box[1] && q.x-r<d.box[2] && q.z-r<d.box[3];
   const limit=Math.max(185,Math.ceil(p.b.area/32));
   const rank={helipad:0,pool:1,solar:2,hvac:3,stack:3,skylight:4,green:5,terrace:6};
-  for (const q of observations.slice().sort((a,b)=>rank[a.type]-rank[b.type])) {
+  const pools=new Set();
+  for (let q of observations.slice().sort((a,b)=>rank[a.type]-rank[b.type])) {
     if (out.length>=limit) break;
     if (q.shape && q.type==='green' || tile.imagery && !photographed(tile.imagery,q)) continue;
     if (q.block) {
@@ -78,8 +102,13 @@ export function roofPieces(tile,p,decks=null) {
       }
       continue;
     }
-    const d=decks.find(d=>!d.slope && nearby(q,d,0) && onDeck(q,d));
+    const pool=q.type==='pool'?poolFit(q,decks):null;
+    if (q.type==='pool' && !pool) continue;
+    if (pool) q=pool.q;
+    const d=pool?.d ?? decks.find(d=>!d.slope && nearby(q,d,0) && onDeck(q,d));
     if (!d || used.near(q).some(k=>overlapsRect(q,k))) continue;
+    if (pool) pools.add(d);
+    if (q.type==='terrace' && observations.some(t=>t.type==='pool') && !pools.has(d)) continue;
     const y=level(d,q.x,q.z),wide=Math.max(q.w,q.d),size=q.w*q.d;
     let name,h,variant=11;
     switch(q.type) {
@@ -100,6 +129,24 @@ export function roofPieces(tile,p,decks=null) {
     if (out.length+parts.length>limit) continue;
     used.add(parts[0]);out.push(...parts);if (q.type==='hvac') units.push({q:parts[0],d});
   }
+  // On tall, stepped towers a single photographed cabinet used to suppress
+  // the whole mechanical floor. Fill the remaining clear space in paired
+  // banks, checking the exact cap after clipping upper rooms and setbacks.
+  if (tower && decks.length && !observations.some(q=>['pool','green','helipad','solar'].includes(q.type))) {
+    const axes=frame(p.reg.cx,p.reg.cz,p.parts.angle),top=Math.max(...decks.map(d=>d.y));
+    let left=10;
+    for (const d of decks.slice().sort((a,b)=>b.y-a.y)) {
+      if (d.slope || d.y<top-22 || left<2 || d.plantRoom) continue;
+      const reserved=out.filter(q=>Math.abs(q.y-d.y)<2);
+      const bank=plantBank(d,axes,p.seed,left,reserved,true);
+      if (bank.length<2) continue;
+      for (const q of bank) {
+        if (out.length+2>limit || tile.imagery && !photographed(tile.imagery,q)) continue;
+        const parts=equipment('coolingCell',q.x,q.z,q.w,2.35,q.d,q.angle,{y:d.y,curb:.32});
+        used.add(parts[0]);units.push({q:parts[0],d});out.push(...parts);left--;
+      }
+    }
+  }
   // A short service connection between neighbouring cabinets on the same deck.
   const paired=new Set();
   for (const {q,d} of units) {
@@ -112,7 +159,7 @@ export function roofPieces(tile,p,decks=null) {
     if (gap<.7 || gap>6.5) continue;
     const x=q.x+dx*(r+gap/2)/l,z=q.z+dz*(r+gap/2)/l;
     for (const [name,offset,h,w] of [['duct',0,.52,.65],['walkway',1.15,.08,.67]]) {
-      const part=piece(name,x-dz/l*offset,z+dx/l*offset,gap,h,w,a,{y:q.y,tint:name==='duct'?serviceTint(x,z):undefined});
+      const part=piece(name,x-dz/l*offset,z+dx/l*offset,gap,h,w,a,{y:d.y,tint:name==='duct'?serviceTint(x,z):undefined});
       if (onDeck(part,d) && !used.near(part).some(v=>v!==q && v!==p && overlapsRect(v,part))) {out.push(part);used.add(part);}
     }
     paired.add(q);paired.add(p);

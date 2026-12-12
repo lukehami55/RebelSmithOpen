@@ -8,6 +8,7 @@ import {wallFaces} from './faces.js';
 import {emitRoof,placement,wallPolygon} from './shell.js';
 import {ringEdges,wallQuad,facadeQuad,flatRoof,copingEdge,cap} from './flat.js';
 import {scale,ROOF} from './style.js';
+import {fits,overlapsRect} from '../rooftop/geometry.js';
 
 /**
  * Pitched solids over a rectilinear plan, floor-relative, or null.
@@ -42,7 +43,7 @@ export function roofLevels(p) {
   if (!levels?.length) return null;
   const foot=Math.abs(area(p.reg.ring)),big=levels.filter(l=>l.area>foot*.18);
   if (!big.length) return null;
-  const base=big[0],raised=[];
+  const base=big[0],raised=[],holes=(p.b.holes ?? []).map(h=>h.map(q=>p.reg.frame.local(...q)));
   for (const l of levels) {
     if (l.y<base.y+1.3) continue;
     for (const part of l.parts) {
@@ -52,10 +53,16 @@ export function roofLevels(p) {
       if ((u1-u0)*(v1-v0)>part.area*1.9 || part.area<Math.max(26,foot*.03)) continue;
       const inset=.15,ring=p.reg.local,corners=[[u0,v0],[u1,v0],[u1,v1],[u0,v1]];
       const shrink=corners.every(([u,v])=>inside(u,v,ring))?inset:inset+.4;
-      raised.push({u:(u0+u1)/2,v:(v0+v1)/2,w:u1-u0-shrink*2,d:v1-v0-shrink*2,y:l.y});
+      const u=(u0+u1)/2,v=(v0+v1)/2,w=u1-u0-shrink*2,d=v1-v0-shrink*2;
+      if (w>3 && d>3 && fits(u,v,w,d,0,ring,holes,.1)) raised.push({u,v,w,d,y:l.y});
     }
   }
-  return {base:base.y,raised:raised.filter(r=>r.w>3 && r.d>3).sort((a,b)=>b.w*b.d-a.w*a.d).slice(0,6)};
+  const rect=r=>({x:r.u,z:r.v,w:r.w,d:r.d,angle:0}),kept=[];
+  for (const r of raised.sort((a,b)=>b.y-a.y || b.w*b.d-a.w*a.d)) {
+    if (!kept.some(q=>overlapsRect(rect(q),rect(r),.1))) kept.push(r);
+    if (kept.length===6) break;
+  }
+  return {base:base.y,raised:kept};
 }
 
 /** Top of the walls: a measured roof keeps its own height over the sea. */
