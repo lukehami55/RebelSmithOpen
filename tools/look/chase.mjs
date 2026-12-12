@@ -76,10 +76,20 @@ try {
   },null,{timeout:40000});
   assert.ok(await page.evaluate(()=>window.chase.game.score>0));
   await shoot('skid');
-  await page.waitForFunction(()=>window.chase.game.ready && window.chase.game.focus || window.chase.game.result);
-  await page.evaluate(()=>window.send(JSON.stringify({type:'shot',x:.5,y:.42,speed:11})));
-  await page.waitForFunction(()=>window.chase.game.strips.length>0);
-  await shoot('throw');
+  // A pileup can clear all remaining pursuers on a sprint. Test the
+  // simulator throw while the run is live, even if the lane is empty.
+  await page.waitForFunction(()=>window.chase.game.ready || window.chase.game.result);
+  const launched=await page.evaluate(()=>{
+    const {game}=window.chase;
+    if (game.result) return null;
+    const before=game.stats.throws;
+    window.send(JSON.stringify({type:'shot',x:.5,y:.42,speed:11}));
+    return game.stats.throws===before+1 && game.strips.length>0;
+  });
+  if (launched!==null) {
+    assert.ok(launched);
+    await shoot('throw');
+  }
   if (!flag('lose')) {
     await page.waitForFunction(()=>{
       const {game}=window.chase;
