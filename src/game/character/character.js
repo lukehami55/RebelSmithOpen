@@ -122,7 +122,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     if (!poser) return;
     const speed=Math.hypot(w.vx,w.vz),travel=Math.atan2(w.vx,w.vz);
     st.speed=damp(st.speed,speed,12,dt);
-    let want=strafe?facing:speed>.25?travel:st.face;
+    const want=w.doorFacing ?? (strafe?facing:speed>.25?travel:st.face);
     const turn=wrap(want-st.face);
     st.face=dampAngle(st.face,want,strafe?16:9,dt);
     const yawRate=wrap(st.face-st.lastYaw)/Math.max(dt,1e-3);
@@ -131,7 +131,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     void turn;
     // Walking backwards or sideways while facing the aim: legs follow the movement.
     let dir=0,back=false;
-    if (strafe && speed>.25) {
+    if ((strafe || w.doorFacing!=null) && speed>.25) {
       dir=wrap(travel-st.face);
       if (Math.abs(dir)>1.75) {back=true;dir=wrap(dir+Math.PI);}
       dir=clamp(dir,-1.1,1.1);

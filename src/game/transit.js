@@ -1,7 +1,5 @@
 // Getting in and out: to the door, door open, in, door shut, engine. Short, and never blocks for long.
-import {clamp} from './core/math.js';
-
-export function createTransit({garage,walker,character,rig,audio,events,world=null}) {
+export function createTransit({garage,walker,audio,events,world=null}) {
   let now=null;
   const spot={x:0,y:0,z:0},closing=[];
   /** How far the driver's door can swing before it meets something. */
@@ -15,7 +13,7 @@ export function createTransit({garage,walker,character,rig,audio,events,world=nu
   const at=v=>({x:v.state.x,y:v.state.y,z:v.state.z});
   return {
     get busy() {return now!==null;},
-    stop() {if (now) now.v.door=0;walker.approach=null;now=null;for (const c of closing) c.v.door=0;closing.length=0;},
+    stop() {if (now) now.v.door=0;walker.approach=null;walker.state.doorFacing=null;now=null;for (const c of closing) c.v.door=0;closing.length=0;},
     /** hooks: seated() when the body is in, look() when the camera may follow. */
     enter(v,hooks) {
       for (let i=closing.length-1;i>=0;i--) if (closing[i].v===v) closing.splice(i,1);
@@ -37,7 +35,7 @@ export function createTransit({garage,walker,character,rig,audio,events,world=nu
       if (!now) return;
       const n=now,w=walker.state,v=n.v;
       // Hit, burnt or driven off before they were in: they stay where they stand.
-      if (!n.in && (v.wrecked || v.state.speed>4 || n.approaching>4)) {now=null;walker.approach=null;v.door=0;n.hooks.lost?.();return;}
+      if (!n.in && (v.wrecked || v.state.speed>4 || n.approaching>4)) {now=null;walker.approach=null;w.doorFacing=null;v.door=0;n.hooks.lost?.();return;}
       garage.doorSpot(v,spot,n.side);
       if (!n.looked) {
         // Use normal capsule motion and stride while walking round a bumper.
@@ -49,14 +47,15 @@ export function createTransit({garage,walker,character,rig,audio,events,world=nu
           spot.x=w.x+side*c*n.side;spot.z=w.z-side*s*n.side;
         }
         n.approaching+=dt;
-        if (far>.8 || n.t>.38 && far>.4) return;
-        const face=yaw-n.side*Math.PI/2-character.facing;
-        character.facing+=clamp(Math.atan2(Math.sin(face),Math.cos(face)),-6*dt,6*dt);
+        // Let the character blend its final step into a turn at the door.
+        // Updating facing directly fights the gait's travel heading.
+        w.doorFacing=far<.65?yaw-n.side*Math.PI/2:null;
+        if (far>.65 || n.t>.38 && (far>.4 || w.speed>.48)) return;
       }
       n.t+=dt;
       if (!n.opened && n.t>.12) {n.opened=true;if (n.side>0) v.door=swing(v);audio.play('door_open',at(v));}
       if (!n.looked && n.t>.42) {n.looked=true;walker.approach=null;w.vx=w.vz=w.speed=0;n.hooks.look();}
-      if (!n.in && n.t>.58) {n.in=true;n.hooks.seated();events.emit('boarded',{vehicle:v});}
+      if (!n.in && n.t>.58) {n.in=true;w.doorFacing=null;n.hooks.seated();events.emit('boarded',{vehicle:v});}
       if (!n.shut && n.t>.82) {n.shut=true;v.door=0;audio.play('door',at(v));}
       if (n.t>1.0) {if (!v.wrecked) audio.play('ignition',{gain:.8,rate:v.spec.voice==='diesel'?.7:v.spec.voice==='four'?1.15:1});now=null;}
     },

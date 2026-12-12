@@ -6,6 +6,7 @@ import {Quaternion,Vector3} from 'three';
 import {clamp,smoothstep} from '../core/math.js';
 
 const v0=new Vector3(),v1=new Vector3(),v2=new Vector3(),v3=new Vector3(),q0=new Quaternion(),q1=new Quaternion();
+const keep=new Quaternion(),knee=new Vector3();
 
 /** Turn bone i so that its child at `child` points at `to` (both model space), keeping its twist. */
 function aim(p,i,child,to) {
@@ -19,11 +20,12 @@ function aim(p,i,child,to) {
 /** Two-bone leg to put the ankle at `target` (model space); pole: where the knee goes. Returns how far it fell short. */
 export function legTo(p,side,target,pole) {
   const t=p.index.get('thigh'+side),s=p.index.get('shin'+side),f=p.index.get('foot'+side);
-  const keep=q1.copy(p.wq[f]);
+  // aim() uses q1 as scratch. Keep the ankle orientation separate.
+  keep.copy(p.wq[f]);
   const L1=p.offset[s].length(),L2=p.offset[f].length(),hip=p.wp[t],d=v2.copy(target).sub(hip),reach=d.length(),L=clamp(reach,.12,(L1+L2)*.999);
   d.normalize();
   const A=Math.acos(clamp((L1*L1+L*L-L2*L2)/(2*L1*L),-1,1)),bend=v3.copy(pole).addScaledVector(d,-pole.dot(d)).normalize();
-  const knee=new Vector3().copy(d).multiplyScalar(Math.cos(A)).addScaledVector(bend,Math.sin(A)).multiplyScalar(L1).add(hip);
+  knee.copy(d).multiplyScalar(Math.cos(A)).addScaledVector(bend,Math.sin(A)).multiplyScalar(L1).add(hip);
   aim(p,t,s,knee);
   p.wq[s].multiplyQuaternions(p.wq[t],p.q[s]);
   p.wp[s].copy(p.offset[s]).applyQuaternion(p.wq[t]).add(hip);
@@ -37,63 +39,67 @@ export function legTo(p,side,target,pole) {
 }
 
 export function createFeet() {
-  const legs={L:{lock:null,w:0,was:0,seen:false},R:{lock:null,w:0,was:0,seen:false}};
-  const at=new Vector3(),pole=new Vector3(),aimAt=new Vector3(),proc={L:new Vector3(),R:new Vector3()};
-  let ready=false;
+  const leg=()=>({lock:null,w:0,target:new Vector3(),lift:0});
+  const legs={L:leg(),R:leg()},at=new Vector3(),pole=new Vector3();
+  let ready=false,resting=false,pivot=null,step=0;
   return {
     legs,
-    /** Forget every planted foot (a jump, a seat, a swim, a teleport). */
-    reset() {for (const l of Object.values(legs)) {l.lock=null;l.w=0;}ready=false;},
-    /**
-     * After the gait has posed p and solved it. phase: of the gait; run 0..1; speed m/s; moving: legs are stepping.
-     * world(v)/model(v) convert in place; ground(x,z,y) -> height or null. Returns how far the hips were lowered.
-     */
+    reset() {for (const l of Object.values(legs)) {l.lock=null;l.w=0;l.lift=0;}ready=resting=false;pivot=null;},
+    /** After locomotion and FK. world/model are rigid transforms in place. */
     update(p,{phase,run,speed,dt,world,model,ground,still=false}) {
-      const stanceEnd=.62-.26*run;
-      // Where the gait wants each ankle, and the ground under it.
-      let drop=0;
-      const want={};
+      const end=.62-.26*run,base=world(at.set(0,0,0)).y;
+      if (!still) pivot=null;
+      let sink=0;
       for (const side of 'LR') {
-        const f=p.index.get('foot'+side);
-        proc[side].copy(p.wp[f]);
-        const wp=world(at.copy(p.wp[f])),g=ground(wp.x,wp.z,wp.y+.5);
-        // The ankle stands as high above the ground under it as the gait has it above the floor.
-        const lift=g===null?0:g-world(v3.set(0,0,0)).y;
-        want[side]={lift,ankle:proc[side].clone()};
-        if (-lift>drop) drop=Math.min(.32,-lift);
-      }
-      const l={L:legs.L,R:legs.R};
-      for (const side of 'LR') {
-        const leg=l[side],u=((phase+(side==='L'?0:.5))%1+1)%1,stance=still?1:u<stanceEnd?1:0;
-        // Planted from heel strike; let go a little before toe-off, and at once if the leg cannot reach.
-        const hold=still?1:smoothstep(0,.05,u)*(1-smoothstep(stanceEnd-.1,stanceEnd,u));
-        if (stance && !leg.lock && (!ready || u<.12 || still)) {
-          const a=world(at.copy(want[side].ankle));
-          leg.lock={x:a.x,z:a.z,lift:want[side].lift};
+        const l=legs[side],f=p.index.get('foot'+side),t=p.index.get('thigh'+side),s=p.index.get('shin'+side);
+        const u=((phase+(side==='L'?0:.5))%1+1)%1;
+        const a=world(at.copy(p.wp[f])),stance=still || u<end;
+        // Pivot in small steps at rest. Never drag both feet along with a turn.
+        const drift=l.lock?(a.x-l.lock.x)**2+(a.z-l.lock.z)**2:0;
+        if (!stance || speed>9 || drift>.48**2) {l.lock=null;if (pivot===l) pivot=null;}
+        if (still && !pivot && l.lock && drift>.08**2) {pivot=l;step=0;}
+        if (stance && !l.lock && speed<=9 && (!ready || u<.12 || still || resting)) l.lock={x:a.x,z:a.z};
+        l.w=!l.lock?0:still?1:smoothstep(0,.05,u)*(1-smoothstep(end-.1,end,u));
+        let rise=0;
+        if (pivot===l) {
+          step=Math.min(1,step+dt/.18);
+          rise=.04*Math.sin(step*Math.PI);
+          l.w=1-smoothstep(0,1,step);
+          if (step===1) {pivot=null;l.lock.x=a.x;l.lock.z=a.z;l.w=1;}
         }
-        if (!stance || speed>9) leg.lock=null;
-        // Standing a while, a foot left wide is brought in under the hip.
-        if (still && leg.lock) {const a=world(at.copy(want[side].ankle)),k=Math.min(1,dt*3.5);leg.lock.x+=(a.x-leg.lock.x)*k;leg.lock.z+=(a.z-leg.lock.z)*k;}
-        leg.w=leg.lock?hold:0;
-      }
-      ready=true;
-      // Hips down for the lower foot.
-      const sink=Math.max(0,drop);
-      p.root.y-=sink;
-      p.solve();
-      for (const side of 'LR') {
-        const leg=l[side],f=p.index.get('foot'+side),w=want[side];
-        aimAt.copy(p.wp[f]);
-        aimAt.y+=w.lift+sink;
-        if (leg.w>.001) {
-          const m=model(at.set(leg.lock.x,0,leg.lock.z));
-          aimAt.x+=(m.x-aimAt.x)*leg.w;aimAt.z+=(m.z-aimAt.z)*leg.w;
+        if (l.w) {
+          a.x+=(l.lock.x-a.x)*l.w;a.z+=(l.lock.z-a.z)*l.w;
         }
-        if (Math.abs(aimAt.x-p.wp[f].x)+Math.abs(aimAt.y-p.wp[f].y)+Math.abs(aimAt.z-p.wp[f].z)<1e-4) continue;
-        const t=p.index.get('thigh'+side);
-        pole.set(p.wp[t].x*.4,0,1);
-        const short=legTo(p,side,aimAt,pole);
-        if (short>.04 && leg.lock) leg.lock=null; // stretched past its length: it steps
+        // Sample the *planted* position, not the free gait's ankle, which
+        // can cross a kerb while the shoe is still on the lower pavement.
+        const g=ground(a.x,a.z,base+.06),lift=g==null?0:clamp(g-base,-.38,.42);
+        const target=l.target.copy(model(a));
+        l.lift+=(!ready || l.w>.9?1:Math.min(1,dt*16))*(lift-l.lift);
+        target.y+=l.lift;
+        if (l.w) {
+          // Match the heel/toe contact used by Poser.ground. The ankle
+          // rises with the roll of the sole, even on a stationary step.
+          const toe=p.index.get('toe'+side);
+          const heelY=v0.set(0,-p.at[f].y,-.055).applyQuaternion(p.wq[f]).y;
+          const toeY=v1.set(0,-p.at[toe].y,.06).applyQuaternion(p.wq[toe]).y+p.wp[toe].y-p.wp[f].y;
+          const ballY=v2.set(0,-p.at[toe].y,0).applyQuaternion(p.wq[f]).y+p.wp[toe].y-p.wp[f].y;
+          target.y+=(lift-Math.min(heelY,toeY,ballY)-target.y)*l.w;
+        }
+        target.y+=rise;
+        // Lower only as far as needed to reach either target at its actual
+        // horizontal extension. This avoids dropping the body a full step.
+        const hip=p.wp[t],reach=(p.offset[s].length()+p.offset[f].length())*.999;
+        const horizontal=(target.x-hip.x)**2+(target.z-hip.z)**2;
+        sink=Math.max(sink,hip.y-target.y-Math.sqrt(Math.max(0,reach*reach-horizontal)));
+      }
+      ready=true;resting=still;
+      sink=Math.min(.32,sink);
+      if (sink>0) {p.root.y-=sink;p.solve();}
+      for (const side of 'LR') {
+        const l=legs[side],f=p.index.get('foot'+side);
+        if (p.wp[f].distanceToSquared(l.target)<1e-9) continue;
+        pole.set(side==='L'?.04:-.04,0,1).applyQuaternion(p.wq[p.index.get('hips')]);
+        if (legTo(p,side,l.target,pole)>.04) l.lock=null;
       }
       p.solve();
       return sink;

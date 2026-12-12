@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Vector3} from 'three';
-import {Poser} from './pose.js';
+import {Poser,cadenceOf} from './pose.js';
+import {createFeet} from './feet.js';
 import {measureStride,PEOPLE} from './crowd.js';
 
 // The player's skeleton straight from people.glb (bones carry translations only).
@@ -18,6 +19,59 @@ function skeleton(model='player') {
   for (const c of n.find(x=>x.name===model).children) visit(c,null,[0,0,0]);
   return out;
 }
+
+test('stance remains planted up a curb, diagonally on a slope, turning and standing',t=>{
+  for (const fps of [24,60]) {
+    const feet=createFeet(),p=new Poser(skeleton()),dt=1/fps;
+    let x=0,z=0,y=0,yaw=.65,phase=0,max=0,low=0,held=0,steps=0;
+    const ground=(x,z)=>.065*x-.04*z+(z>=1.35?.165:0);
+    const world=v=>v.set(x+v.x*Math.cos(yaw)+v.z*Math.sin(yaw),v.y+y,z-v.x*Math.sin(yaw)+v.z*Math.cos(yaw));
+    const model=v=>v.set((v.x-x)*Math.cos(yaw)-(v.z-z)*Math.sin(yaw),v.y-y,(v.x-x)*Math.sin(yaw)+(v.z-z)*Math.cos(yaw));
+    for (let i=0;i<fps*9;i++) {
+      const time=i*dt,speed=time<6?.88:0;
+      if (time>3 && time<4.5) yaw-=dt*.75;
+      x+=Math.sin(yaw)*speed*dt;z+=Math.cos(yaw)*speed*dt;
+      y+=(ground(x,z)-y)*(1-Math.exp(-18*dt));
+      phase+=cadenceOf(speed)*dt;
+      p.locomotion({speed,phase,sway:time});
+      const before=['L','R'].map(s=>p.wq[p.index.get('foot'+s)].clone());
+      feet.update(p,{phase,run:0,speed,dt,world,model,ground,still:!speed});
+      for (const s of 'LR') {
+        const {lock,w}=feet.legs[s],f=p.index.get('foot'+s);
+        assert.ok(p.wq[f].angleTo(before[s==='L'?0:1])<1e-5,'solver preserves ankle roll');
+        if (w<.999 || !lock) continue;
+        const a=world(p.wp[f].clone());
+        held++;
+        if (z<1.35 && a.z>1.35 || z>=1.35 && a.z<1.35) steps++;
+        max=Math.max(max,Math.hypot(a.x-lock.x,a.z-lock.z));
+        const heel=new Vector3(0,-p.at[f].y,-.055).applyQuaternion(p.wq[f]);
+        low=Math.min(low,a.y+heel.y-ground(a.x,a.z));
+      }
+    }
+    t.diagnostic(`${fps} fps, ${held} planted samples, ${steps} straddling curb, maximum drift ${(max*1000).toFixed(3)} mm, heel minimum ${(low*1000).toFixed(3)} mm`);
+    assert.ok(steps>0 && held>fps*7 && max<.003 && low>-.003);
+  }
+});
+
+test('a standing quarter turn steps one foot at a time without snapping to a new lock',()=>{
+  const p=new Poser(skeleton()),feet=createFeet(),prior={};
+  let steps=0;
+  for (let i=0;i<100;i++) {
+    const yaw=Math.min(1,i/60)*Math.PI/2;
+    const rotate=a=>v=>v.set(v.x*Math.cos(a)+v.z*Math.sin(a),v.y,v.z*Math.cos(a)-v.x*Math.sin(a));
+    const world=rotate(yaw);
+    p.locomotion({speed:0,sway:i/60});
+    feet.update(p,{phase:0,run:0,speed:0,dt:1/60,world,model:rotate(-yaw),ground:()=>0,still:true});
+    assert.ok(feet.legs.L.w===1 || feet.legs.R.w===1);
+    for (const side of 'LR') {
+      const a=world(p.wp[p.index.get('foot'+side)].clone());
+      if (prior[side]) assert.ok(a.distanceTo(prior[side])<.045);
+      if (feet.legs[side].w<1) steps++;
+      prior[side]=a;
+    }
+  }
+  assert.ok(steps>10);
+});
 
 test('the five crowd skeletons have distinct measured strides in both gaits',()=>{
   const models=PEOPLE.map(name=>new Poser(skeleton(name)));

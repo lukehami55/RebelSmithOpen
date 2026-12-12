@@ -51,18 +51,53 @@ export function clearStep(p,world,x,z,dt) {
   return blocked;
 }
 
-// At a curb let a car already too close to stop pass before stepping out.
-export function unsafeCrossing(p,vehicles) {
+// Sweep the next steps through each car's moving footprint. Include its tail
+// after the centre has passed and slow turns across the mouth of a slip lane.
+export function unsafeCrossing(p,vehicles,dx=Math.sin(p.yaw),dz=Math.cos(p.yaw)) {
   for (const v of vehicles) {
-    const dx=p.x-v.x,dz=p.z-v.z;
-    if (Math.abs(p.y-v.y)>2 || dx*dx+dz*dz>36*36) continue;
-    const vv=v.vx*v.vx+v.vz*v.vz;
-    if (vv<4) continue;
-    const t=(dx*v.vx+dz*v.vz)/vv;
-    if (t<0 || t>1.8) continue;
-    const reach=Math.min(2.5,p.pace*t);
-    const x=dx-v.vx*t+Math.sin(p.yaw)*reach,z=dz-v.vz*t+Math.cos(p.yaw)*reach;
-    if (x*x+z*z<(v.width*.5+1)**2) return true;
+    const x=p.x-v.x,z=p.z-v.z;
+    if (Math.abs(p.y-v.y)>2 || x*x+z*z>45*45) continue;
+    const c=Math.cos(v.yaw),s=Math.sin(v.yaw),vx=dx*p.pace-v.vx,vz=dz*p.pace-v.vz;
+    let enter=0,leave=2;
+    for (let axis=0;axis<2;axis++) {
+      const a=axis?x*s+z*c:x*c-z*s,b=axis?vx*s+vz*c:vx*c-vz*s,r=(axis?v.length:v.width)*.5+.48;
+      if (Math.abs(b)<.001) {if (Math.abs(a)>r) leave=-1;}
+      else {
+        const t=-a/b,h=r/Math.abs(b);
+        enter=Math.max(enter,t-h);leave=Math.min(leave,t+h);
+      }
+    }
+    if (leave>=enter) {p.watch=Math.atan2(-x,-z);return true;}
   }
   return false;
+}
+
+// Face the traffic while waiting, but keep testing along the route. Once
+// committed, clear the road even if the signal changes during the crossing.
+export function waitAtCurb(p,world,traffic,vehicles,dt,dx,dz) {
+  if (p.onRoad || p.path.lane && !p.joint) {
+    p.curb=false;p.crossing=p.intent=null;p.clearIn=0;
+    return false;
+  }
+  if (!(p.curbAt>p.t)) {
+    const reach=Math.max(1.4,p.pace*.85);
+    p.curb=world.groundAt(p.x+dx*reach,p.z+dz*reach,p.y+1)?.surface==='road';
+    if (p.curb) {
+      let length=reach;
+      while (length<24 && world.groundAt(p.x+dx*(length+.65),p.z+dz*(length+.65),p.y+1)?.surface==='road') length+=.65;
+      const intent=p.intent ??= {};
+      intent.dx=dx;intent.dz=dz;intent.length=length+.65;
+      intent.permitted=traffic.canCross?.(p.x,p.z,dx,dz,intent.length,p.pace) ?? true;
+    } else p.intent=null;
+    p.curbAt=p.t+.15;
+  }
+  const intent=p.intent;
+  if (!intent) {p.crossing=null;p.clearIn=0;return false;}
+  const permitted=intent.permitted;
+  p.crossing=permitted?intent:null;
+  p.watch=null;
+  const unsafe=unsafeCrossing(p,vehicles,dx,dz) || traffic.cars && unsafeCrossing(p,traffic.cars,dx,dz);
+  if (!permitted || unsafe) p.clearIn=.32;
+  else p.clearIn=Math.max(0,(p.clearIn ?? 0)-dt);
+  return p.clearIn>0;
 }

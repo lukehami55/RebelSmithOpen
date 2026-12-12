@@ -1,7 +1,8 @@
 // Pedestrians: walk the sidewalks, turn corners, dodge cars, flee gunfire, get knocked down.
 import * as THREE from 'three';
 import {createCrowd,clipRow,PEOPLE,STRIDE} from './character/crowd.js';
-import {clearSide,clearStep,unsafeCrossing} from './character/sidewalk.js';
+import {clearSide,clearStep,waitAtCurb} from './character/sidewalk.js';
+import {createVisits,visitStep} from './character/visits.js';
 import {discOverlap} from './physics/shapes.js';
 import {rng} from '../core/rng.js';
 import {clamp,damp,dampAngle,hypot2,hypot3,wrap} from './core/math.js';
@@ -17,10 +18,11 @@ const SHIRTS=[[.85,.85,.85],[.18,.2,.24],[.1,.16,.34],[.42,.09,.08],[.12,.25,.16
 const HAIRS=[[1,1,1],[.75,.7,.65],[.55,.5,.45],[1.1,1,.85],[.4,.38,.36]];
 const hit={depth:0,nx:0,nz:0,px:0,pz:0},pt={x:0,y:0,z:0,dx:0,dz:0,i:0};
 // Seconds of a natural loop of the clips not driven by distance; clipRow's rows, written in place.
-const LOOPS={idle:4.6,talk:5,cower:1.4},ROW=[0,0,0];
+const LOOPS={idle:4.6,talk:5,sit:5,cower:1.4},ROW=[0,0,0];
 
 export function createPeople({scene,world,assets,effects,events,camera,traffic,density=1,hour=()=>12}) {
   const crowd=createCrowd(scene,assets),people=[],R=rng(777),paths=new Map();
+  const visits=createVisits({world,traffic,people,make,measure,R:rng(778)});
   // Fuel hoses, from the dispenser to the hand at the filler: two pieces of rubber tube each, one instanced mesh.
   const hoses=new THREE.InstancedMesh(new THREE.CylinderGeometry(.022,.022,1,6,1,true).translate(0,.5,0),new THREE.MeshStandardMaterial({color:0x080808,roughness:.8}),32);
   hoses.frustumCulled=false;hoses.castShadow=false;hoses.count=1;hoses.setMatrixAt(0,new THREE.Matrix4().makeTranslation(0,-1e4,0));scene?.add(hoses);
@@ -40,7 +42,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     hoses.count=hn;hoses.instanceMatrix.needsUpdate=true;
   }
   let seeded=false,id=0,frame=0;
-  let want=0,weights=[],weighted=[],total=0;
+  let want=0,weights=[],weighted=[],total=0,visitors=0;
   const target=()=>Math.min(Math.round(60*density),Math.round(want*density+.35));
   /** Of every walk near: how many walk it at this hour; and the total wanted about the eye. */
   // Walks not worked out yet (a lane's, a mapped one's ground): in play a few a frame (work()), so a refresh never holds a frame up; each
@@ -98,7 +100,10 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     weighted=list;weights=list.map(([p,s])=>ON_FOOT[s]*k*p.length*footfall(usesOf(p,doors),h,weekend));
     total=weights.reduce((a,b)=>a+b,0);
     // Only part of a path lies within reach: about half.
-    want=total*.55;
+    visitors=visits.survey(cx,cz,h,weekend,env,weighted);
+    // Reserve space inside the same crowd cap. A furnished, car-free park
+    // can support its own visitors without miles of adjoining traffic lanes.
+    want=Math.max(total*.55,visitors+total*.28);
   }
 
   /** Share of a walk's length that lies on the road surface. */
@@ -126,7 +131,17 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   }
   function roadShare(w) {
     let on=0,n=0;
-    for (let s=1;s<w.length;s+=4) {along(w,s,pt);const g=world.groundAt(pt.x,pt.z,pt.y+1);if (!g) continue;n++;if (g.surface==='road') on++;}
+    for (let s=1;s<w.length;s+=4) {
+      along(w,s,pt);
+      const g=world.groundAt(pt.x,pt.z,pt.y+1);
+      if (!g) continue;
+      n++;
+      if (g.surface!=='road') continue;
+      // A short mapped crossing can be mostly asphalt. Keep it if it cuts
+      // across the lane. offRoad still checks both banks and the span.
+      const lane=traffic.index.nearest(pt.x,pt.z,6,l=>!l.freeway);
+      if (!lane || Math.abs(pt.dx*lane.dx+pt.dz*lane.dz)>.56) on++;
+    }
     return n?on/n:undefined; // no ground yet: asked again
   }
   /** The walk beside a lane: {points,cum,length,lane} or null. */
@@ -213,6 +228,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     along(path,s,pt);
     p.x=pt.x-pt.dz*p.side;p.z=pt.z+pt.dx*p.side;p.y=world.groundAt(p.x,p.z,pt.y+1)?.y ?? pt.y;
     p.yaw=Math.atan2(pt.dx*p.dir,pt.dz*p.dir);p.speed=p.pace;
+    p.hat=env.season.tempC<10 && R()<.75;
     people.push(p);
     return p;
   }
@@ -314,14 +330,15 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     const cx=camera.position.x,cz=camera.position.z;
     if (frame-nearAt>40 || nearAt<0 || !seeded) {nearAt=frame;near=[...traffic.index.nearby(cx,cz,190)].filter(l=>!l.isLink);reckon(cx,cz);if (seeded) prefetch(cx,cz);}
     else work(WORK);
-    if (!seeded && traffic.index.list.length) {seeded=true;for (let k=0;k<700 && people.length<target();k++) trySpawn(cx,cz,true);}
+    if (visitors && people.length<target()) visits.populate(Math.round(visitors*density+.35),target()-people.length,!seeded);
+    if (!seeded && (traffic.index.list.length || visitors || total)) {seeded=true;for (let k=0;k<700 && total && people.length<target();k++) trySpawn(cx,cz,true);}
     for (let k=0;k<2 && people.length<target();k++) trySpawn(cx,cz,false);
     for (let i=people.length-1;i>=0;i--) {
       const p=people[i],d=hypot2(p.x-cx,p.z-cz);
-      p.t+=dt;p.fade=Math.min(1,p.fade+dt/.28);
-      const spare=people.length>target()+2 && p.state==='walk';
+      p.t+=dt;p.fade=Math.min(1,p.fade+dt/(p.prev==='sit'?.48:.28));
+      const spare=people.length>target()+2 && (p.state==='walk' || p.state==='visit');
       // A driver at a pump stays with the car (fuel.js lets both go together, out of sight).
-      const held=p.state==='pump' || p.state==='board';
+      const held=p.state==='pump' || p.state==='board' || p.state==='bus';
       if (d>400 || !held && (d>225 && frame%12===i%12 && !traffic.visible(p.x,p.y,p.z) || frame%12===i%12 && (d>(p.state==='down'?60:130) || spare && d>35) && !traffic.visible(p.x,p.y,p.z)) || !(world.ready?.(p.x,p.z) ?? true)) {people.splice(i,1);continue;}
       threats(p,vehicles,dt);
       if (frame%10===i%10 && p.state!=='down') {
@@ -330,10 +347,23 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
         if (aim && p.state!=='flee' && p.state!=='cower') {const dx=p.x-aim.x,dz=p.z-aim.z,dd=hypot2(dx,dz);if (dd<22 && (dx*aim.dx+dz*aim.dz)/(dd || 1)>.965) flee(p,aim.x,aim.z,6);}
       }
       const x0=p.x,z0=p.z;
+      if (p.state!=='visit') {p.seated=false;p.visit=null;p.talking=false;}
+      if (p.state!=='walk') {p.crossing=p.intent=null;p.curb=false;}
       if (p.state==='walk') {
         const s=p.s,path=p.path,dir=p.dir;
         walk(p,dt,walker,vehicles);
         if (clearStep(p,world,x0,z0,dt) && path===p.path && dir===p.dir) p.s=s;
+      }
+      else if (p.state==='visit') visitStep(p,dt,walker,people);
+      else if (p.state==='bus' || p.state==='parkWalk') {
+        const dx=p.tx-p.x,dz=p.tz-p.z,d=hypot2(dx,dz);
+        if (d<.15) {people.splice(i,1);continue;}
+        p.yaw=dampAngle(p.yaw,Math.atan2(dx,dz),10,dt);
+        p.delay-=dt;
+        p.speed=damp(p.speed,p.delay>0?0:p.pace,8,dt);
+        const step=Math.min(d,p.speed*dt);
+        p.x+=dx/d*step;p.z+=dz/d*step;
+        p.boardLift=p.state==='bus'?.28*clamp(1-d/.7,0,1):0;
       }
       else if (p.state==='flee') {
         p.fear-=dt;
@@ -369,7 +399,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
         const g=world.groundAt(p.x,p.z,p.y+.8);
         if (g) {p.gy=g.y;p.onRoad=g.surface==='road';}
       }
-      p.y=damp(p.y,p.gy ?? p.y,12,dt);
+      p.y=damp(p.y,p.seated?p.visit.site.y:p.gy ?? p.y,12,dt);
       const travel=hypot2(p.x-x0,p.z-z0);
       if (p.state!=='down' && dt>0) {p.vx=(p.x-x0)/dt;p.vz=(p.z-z0)/dt;}
       animate(p,dt,travel);
@@ -393,6 +423,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     for (let i=0;i<vehicles.length;i++) {
       const v=vehicles[i],dx=p.x-v.x,dz=p.z-v.z,d2=dx*dx+dz*dz;
       if (d2>20*20 || Math.abs(v.y-p.y)>2) continue;
+      if (p.state==='bus' && v.type==='bus' && hypot2(v.vx,v.vz)<.3) continue;
       const sp=hypot2(v.vx,v.vz),c=Math.cos(v.yaw),s=Math.sin(v.yaw),lx=dx*c-dz*s,lz=dx*s+dz*c;
       if (Math.abs(lx)<v.width/2+.28 && Math.abs(lz)<v.length/2+.25 && Math.abs(v.y-p.y)<1.5) {
         if (sp>2.6) {
@@ -426,18 +457,19 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     if (f>-.2 && f<2.4 && Math.abs(r)<.75 && Math.abs(o.y-p.y)<1.8) {giveSide+=(r>0?-1:1)*.75*p.dir;if (f<.7 && Math.abs(r)<.45) giveWant=Math.min(giveWant,.35);}
   }
   function walk(p,dt,walker,vehicles) {
-    if (p.onRoad || p.path.lane && !p.joint) p.curb=false;
-    else if (!(p.curbAt>p.t)) {
-      const reach=Math.max(1,p.pace*.55);
-      p.curb=world.groundAt(p.x+Math.sin(p.yaw)*reach,p.z+Math.cos(p.yaw)*reach,p.y+1)?.surface==='road';
-      p.curbAt=p.t+.15;
+    along(p.path,p.s,pt);
+    const ax=p.joint?p.joint.x-p.x:pt.dx*p.dir,az=p.joint?p.joint.z-p.z:pt.dz*p.dir,n=hypot2(ax,az) || 1;
+    const wait=waitAtCurb(p,world,traffic,vehicles,dt,ax/n,az/n);
+    if (wait && p.speed<.25) {
+      const yaw=Math.atan2(ax,az),look=p.watch==null?Math.sin(p.t*1.8)*.6:clamp(wrap(p.watch-yaw),-1,1);
+      p.yaw=dampAngle(p.yaw,yaw+look,5,dt);p.speed=0;
+      return;
     }
-    const wait=p.curb && !p.onRoad && unsafeCrossing(p,vehicles);
     if (p.joint) {
       const dx=p.joint.x-p.x,dz=p.joint.z-p.z,d=hypot2(dx,dz);
       p.yaw=dampAngle(p.yaw,Math.atan2(dx,dz),5,dt);
       p.speed=damp(p.speed,wait?0:p.pace*.9,wait?10:4,dt);
-      p.x+=Math.sin(p.yaw)*p.speed*dt;p.z+=Math.cos(p.yaw)*p.speed*dt;
+      p.x+=dx/n*p.speed*dt;p.z+=dz/n*p.speed*dt;
       if (d<.9) p.joint=null;
       return;
     }
@@ -480,7 +512,8 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     const s=p.gaitSpeed=damp(p.gaitSpeed ?? p.speed,dt>0?travel/dt:0,14,dt);
     if (p.state==='down') setClip(p,'fall');
     else if (p.state==='cower' && s<.6) setClip(p,'cower');
-    else if (s<.3) setClip(p,p.id%4===0?'talk':'idle');
+    else if (p.seated) setClip(p,'sit');
+    else if (s<.3 || p.visit?.stage==='pause') setClip(p,p.talking?'talk':'idle');
     else setClip(p,s>2.4?'run':'walk');
     const clip=p.clip;
     let phase;
@@ -496,7 +529,13 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     else {p.anim[0]=a;p.anim[1]=b;p.anim[2]=k;}
   }
   return {
-    people,update,knock,eject,nudge,
+    people,update,knock,eject,nudge,busBoard:visits.busBoard,
+    parkWalk({x,y,z,tx,tz}) {
+      const path=measure([[x,y,z],[tx,y,tz]]);
+      if (path.length<.15) return;
+      const p=make(path,0);
+      Object.assign(p,{state:'parkWalk',x,y,z,tx,tz,delay:0,yaw:Math.atan2(tx-x,tz-z),pace:1.2+R()*.3,speed:0,pack:R()<.35});
+    },
     /** A driver at a pump, and back to the car when it is full. */
     pump({key,x,y,z,yaw,hose,hand}) {const p=make({points:[[x,y,z],[x+Math.sin(yaw),y,z+Math.cos(yaw)]],cum:[0,1],length:1,lane:null,brief:true},0);Object.assign(p,{x,y,z,yaw,face:yaw,state:'pump',speed:0,pump:key,side:0,hose,hand});},
     pumpBoard({key,x,z}) {for (const p of people) if (p.pump===key && p.state==='pump') {p.state='board';p.tx=x;p.tz=z;}},
@@ -507,7 +546,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     },
     scare(x,z,r,t=9) {for (const p of people) if (hypot2(p.x-x,p.z-z)<r) flee(p,x,z,t+R()*3);},
     /** People off the sidewalk, for traffic to avoid. */
-    onRoad:()=>people.filter(p=>p.state!=='walk' || p.joint || p.onRoad || p.curb),
+    onRoad:()=>people.filter(p=>p.state==='walk'?p.onRoad || p.crossing || p.joint && !p.curb:p.state!=='visit' && p.state!=='bus'),
     near:(x,z,r)=>people.filter(p=>(p.x-x)**2+(p.z-z)**2<r*r),
     reset() {people.length=0;seeded=false;paths.clear();},
     clearPaths() {paths.clear();},

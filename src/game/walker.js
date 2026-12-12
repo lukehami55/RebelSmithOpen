@@ -48,7 +48,7 @@ export function createWalker(world) {
   function place(x,z,y=null) {
     walker.approach=null;
     const g=ground(x,z,y===null?undefined:y+1);
-    Object.assign(s,{lag:0,x,z,y:g?g.y:y ?? 0,vx:0,vy:0,vz:0,grounded:true,airTime:0,landing:0});
+    Object.assign(s,{lag:0,x,z,y:g?g.y:y ?? 0,vx:0,vy:0,vz:0,grounded:true,airTime:0,landing:0,doorFacing:null});
     floorY=smoothY=s.y;
   }
   /** input: {moveX,moveY,sprint,jump,aim}; yaw of the view; bodies: vehicles as {x,y,z,yaw,length,width,vx,vz}. */
@@ -100,7 +100,7 @@ export function createWalker(world) {
     let mx=input.moveX || 0,my=input.moveY || 0;
     if (walker.approach) {
       const dx=walker.approach.x-s.x,dz=walker.approach.z-s.z,d=Math.hypot(dx,dz);
-      yaw=Math.atan2(dx,dz);mx=0;my=Math.min(.8,d*1.6);
+      yaw=Math.atan2(dx,dz);mx=0;my=Math.min(WALK/JOG,d*1.2);
     }
     const l=Math.hypot(mx,my);
     if (l>1) {mx/=l;my/=l;}

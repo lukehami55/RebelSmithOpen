@@ -1,13 +1,16 @@
 // Instanced skinned people. Motion is baked once into bone textures; the GPU blends two
 // rows per instance. Tiers cross-fade by dither exactly like vehicles.
 import * as THREE from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {Poser,strideOf} from './pose.js';
+import {seatPose} from './seated.js';
 import {readPerson} from './character.js';
 import {hypot3} from '../core/math.js';
 
 export const PEOPLE=['man1','man2','man3','woman1','woman2'];
 // clip: frames, seconds of natural loop (walk and run are driven by distance instead)
-export const CLIPS={idle:[32,4.6],walk:[32,1],run:[24,1],cower:[12,1.4],fall:[22,1],talk:[32,5]};
+export const CLIPS={idle:[32,4.6],walk:[32,1],run:[24,1],cower:[12,1.4],fall:[22,1],talk:[32,5],sit:[18,5]};
 const BANDS=[[-2,-1,15,20],[15,20,46,56],[46,56,190,220]];
 const ROWS={};
 let total=0;
@@ -32,8 +35,10 @@ export function measureStride(poser,speed) {
   }
   return count>4 && travel/count>.3?travel/count:strideOf(speed);
 }
-function bake(bones,stride) {
+function bake(bones,stride,gear,height) {
   const poser=new Poser(bones),w=bones.length*3,data=new Float32Array(w*total*4),m=new THREE.Matrix4(),t=new THREE.Matrix4();
+  const head=poser.index.get('head'),chest=poser.index.get('chest');
+  const seat={hip:[0,.55,0],feet:0,yaw:0};
   stride.walk=measureStride(poser,1.35);stride.run=measureStride(poser,5);
   for (const [clip,[n,seconds]] of Object.entries(CLIPS)) for (let f=0;f<n;f++) {
     const u=f/n;
@@ -43,6 +48,10 @@ function bake(bones,stride) {
       const g=Math.sin(u*Math.PI*4),k=new THREE.Vector3(-.15,-.75,.5),q=new THREE.Vector3(.1+g*.12,.25+Math.cos(u*Math.PI*2)*.25,.9);
       poser.arm('R',k,q);poser.solve();
     }
+    else if (clip==='sit') {
+      seatPose(poser,seat,{time:u*Math.PI*2/1.6,steer:.7*Math.sin(u*Math.PI*2)});
+      poser.root.y=seat.hip[1]-poser.offset[0].y;poser.solve();
+    }
     else if (clip==='walk') poser.locomotion({speed:1.35,phase:u,sway:0});
     else if (clip==='run') poser.locomotion({speed:5,phase:u,sway:0});
     else if (clip==='cower') poser.cower(u*seconds);
@@ -51,6 +60,11 @@ function bake(bones,stride) {
       m.makeRotationFromQuaternion(poser.wq[b]).setPosition(poser.wp[b]).multiply(t.makeTranslation(-poser.at[b].x,-poser.at[b].y,-poser.at[b].z));
       const e=m.elements,o=((ROWS[clip]+f)*w+b*3)*4;
       data.set([e[0],e[4],e[8],e[12],e[1],e[5],e[9],e[13],e[2],e[6],e[10],e[14]],o);
+      // The same rows drive accessories and the skinned mesh through fades.
+      if (b===head || b===chest) {
+        const base=b===head?t.makeTranslation(0,height-.061,poser.at[b].z):t.makeTranslation(0,poser.at[b].y-.015,poser.at[b].z-.176);
+        gear[b===head?'hat':'pack'][ROWS[clip]+f]=m.clone().multiply(base);
+      }
     }
   }
   const tex=new THREE.DataTexture(data,w,total,THREE.RGBAFormat,THREE.FloatType);
@@ -78,13 +92,35 @@ export function createCrowd(scene,assets) {
   scene.add(group);
   const uViewer={value:new THREE.Vector3()},sets=new Map();
   const owned=[],strides={};
+  const accessory=parts=>{
+    const geometry=mergeGeometries(parts.map(g=>g.index?g.toNonIndexed():g));
+    const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({roughness:.93}),96);
+    mesh.frustumCulled=false;mesh.count=0;mesh.visible=false;mesh.castShadow=true;
+    group.add(mesh);owned.push(mesh,geometry,mesh.material);
+    return mesh;
+  };
+  const hat=accessory([new THREE.SphereGeometry(1,12,7,0,Math.PI*2,0,Math.PI*.54).scale(.118,.119,.137),
+    new THREE.CylinderGeometry(.123,.12,.052,12).scale(1,1,1.15)]);
+  const pack=accessory([new RoundedBoxGeometry(.32,.42,.16,1,.05),
+    new RoundedBoxGeometry(.255,.17,.065,1,.028).translate(0,-.09,-.09),
+    ...[-1,1].map(s=>new THREE.TorusGeometry(.18,.018,4,12).scale(.8,1.24,1).rotateY(Math.PI/2).translate(s*.105,0,.15))]);
+  const gearMatrix=new THREE.Matrix4(),color=new THREE.Color();
+  function wear(mesh,rows,p) {
+    if (mesh.count>=mesh.instanceMatrix.count) return;
+    const [a,b,k]=p.anim,from=rows[a].elements,to=rows[b].elements;
+    for (let i=0;i<16;i++) gearMatrix.elements[i]=from[i]+(to[i]-from[i])*k;
+    mesh.setMatrixAt(mesh.count,gearMatrix.premultiply(m));
+    mesh.setColorAt(mesh.count++,color.fromArray(mesh===hat?p.shirt:p.hair).multiplyScalar(mesh===hat?.68:.13));
+  }
   let ready=false;
   assets.load('people.glb').then(gltf=>{
     if (!gltf) return;
     for (const name of PEOPLE) {
       const person=readPerson(gltf,name),bones=person.bones.map(({name:n,parent,at})=>({name:n,parent,at}));
       strides[name]={};
-      const uBones={value:bake(bones,strides[name])};
+      const gear={hat:[],pack:[]},geometry=person.meshes[0].geometry;
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      const uBones={value:bake(bones,strides[name],gear,geometry.boundingBox.max.y)};
       owned.push(uBones.value);
       const base=person.meshes[0].material;
       const lods=person.meshes.map((mesh,k)=>{
@@ -123,7 +159,7 @@ export function createCrowd(scene,assets) {
       const caster=makeSet(casterGeometry,hidden,32);
       caster.mesh.castShadow=true;caster.mesh.receiveShadow=false;caster.mesh.customDepthMaterial=depth;
       owned.push(depth,hidden);
-      sets.set(name,{lods,caster,all:[...lods,caster]});
+      sets.set(name,{lods,caster,gear,all:[...lods,caster]});
     }
     ready=true;
   });
@@ -152,14 +188,21 @@ export function createCrowd(scene,assets) {
     draw(people,camera) {
       if (!ready) return;
       uViewer.value.copy(camera.position);
+      hat.count=pack.count=0;
       for (const s of sets.values()) {for (const l of s.lods) l.n=0;s.caster.n=0;}
       for (let i=0;i<people.length;i++) {
         const p=people[i],d=hypot3(p.x-camera.position.x,p.y-camera.position.y,p.z-camera.position.z);
         if (d>BANDS[2][3]) continue;
         const s=sets.get(p.type);
-        m.compose(v.set(p.x,p.y,p.z),q.setFromEuler(e.set(0,p.yaw,0)),sc.setScalar(p.scale));
+        m.compose(v.set(p.x,p.y+(p.state==='bus'?p.boardLift:0),p.z),q.setFromEuler(e.set(0,p.yaw,0)),sc.setScalar(p.scale));
+        if (d<56 && p.hat) wear(hat,s.gear.hat,p);
+        if (d<56 && p.pack) wear(pack,s.gear.pack,p);
         for (let k=0;k<3;k++) if (d>BANDS[k][0] && d<BANDS[k][3]) push(s.lods[k],p);
         push(s.caster,p);
+      }
+      for (const mesh of [hat,pack]) {
+        mesh.visible=mesh.count>0;
+        if (mesh.visible) {flag(mesh.instanceMatrix,16,mesh.count);flag(mesh.instanceColor,3,mesh.count);}
       }
       for (const s of sets.values()) for (let j=0;j<s.all.length;j++) {
         const l=s.all[j];
