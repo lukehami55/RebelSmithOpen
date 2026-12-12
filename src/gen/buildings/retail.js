@@ -107,9 +107,27 @@ function access(sink,e,s,half,reach) {
 }
 
 export function backWall(sink,p,e,{floor,top,pal,random,seed,grade,kind,pickup}) {
-  const band=pal.base && e.role!=='rear'?floor+.95:floor;
+  const band=pal.base && (e.role!=='rear' || pickup)?Math.min(top,floor+(pickup ? .76 : .95)):floor;
   if (band>floor) wallQuad(sink,e,0,e.len,floor,band,pal.base.code,pal.base.colour,seed,{top,floor});
   wallQuad(sink,e,0,e.len,band,top,e.role==='rear' && pal.code===WALL.eifs?WALL.block:pal.code,pal.wall,seed,{top,floor});
+  // Pull the base course round the service corner. Break long blind
+  // elevations into structural bays without manufacturing shop entrances.
+  if ((pickup || e.role==='side') && e.len>8 && top-floor>2.55) {
+    const b=sink.near('bldgTrim',FADE.trim),metal=[FINISH.metal,FADE.trim];
+    const colour=mix(pal.coping,pal.wall,.35),n=Math.min(16,Math.ceil(e.len/6.6));
+    const sill=band>floor?band:floor+.68;
+    if (band===floor) wallQuad(sink,e,.02,e.len-.02,floor,sill,pal.code,scale(pal.wall,.53),seed,{top,floor,o:.008});
+    box(b,e.F,.02,e.len-.02,sill-.04,sill+.035,0,.065,colour,metal,'b');
+    for (let i=0;i<=n;i++) {
+      const at=.19+i*(e.len-.38)/n;
+      if (pickup && Math.abs(at-p.driveThrough.s)<1.95) continue;
+      box(b,e.F,at-.125,at+.125,floor,top-.09,0,.10,mix(pal.wall,colour,.42),[FINISH.concrete,FADE.trim],'bud');
+      if (i>0 && i<n) {
+        const [x,z]=e.at(at,.111);
+        sink.instance('bldgWallPack',x,Math.min(top-.33,sill+2.16),z,Math.atan2(e.nx,e.nz));
+      }
+    }
+  }
   if (pickup || e.role!=='rear' || e.len<5) return;
   const n=Math.max(1,Math.round(e.len/(kind==='pad'?12:9))),keep=[];
   for (let i=0;i<n;i++) {

@@ -2,6 +2,22 @@ import {noiseSource} from './synth.js';
 import {passingTraffic} from './contact.js';
 import {createPlaces} from './places.js';
 
+// Six uneven exhaust pulses per cycle. Integer cycles and harmonics keep
+// the sample periodic, including the slow variation between revolutions.
+export function dieselLoop(rate) {
+  const data=new Float32Array(rate),bank=[1,.92,.88,.97,.91,.95],tau=Math.PI*2;
+  for (let i=0;i<rate;i++) {
+    const phase=i/rate*72,t=phase%1,a=bank[Math.floor(phase)%6];
+    const pulse=Math.exp(-5.8*t)*Math.sin(tau*t*1.32);
+    const knock=Math.exp(-13*t)*Math.sin(tau*t*7)*Math.sin(tau*t*2);
+    const load=.94+.06*Math.sin(tau*i/rate*3);
+    data[i]=load*(.31*Math.sin(phase*tau)+.16*Math.sin(phase*tau*2)+a*(.9*pulse+.29*knock));
+  }
+  const mean=data.reduce((s,x)=>s+x,0)/rate;
+  for (let i=0;i<rate;i++) data[i]-=mean;
+  return data;
+}
+
 // Short irregular impacts above the continuous rain wash. The quiet ends
 // of the buffer meet at zero, and no per-drop nodes or timers are needed.
 export function patter(rate) {
@@ -54,6 +70,24 @@ export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,ho
     if (!c || !v.car && !c.active) return;
     c.active=!!v.car;
     set(c.motor.g.gain,v.engine);set(c.road.g.gain,v.tyre);
+    if (v.diesel && !c.diesel) {
+      c.diesel=loop(buffer('traffic-diesel',()=>dieselLoop(ctx.sampleRate)),c.p);
+      const air=filter('bandpass',3700,.55);
+      air.connect(c.p);c.air=loop(noise,air);
+    }
+    if (c.diesel) {
+      set(c.diesel.g.gain,v.diesel);
+      set(c.air.g.gain,v.air,.026);
+      if (v.diesel) set(c.diesel.s.playbackRate,v.pitch,.075);
+    }
+    if (v.trailer && !c.axle) {
+      const p=pan(),f=filter('bandpass',940,.65);
+      f.connect(p);c.axle={...loop(noise,f),p};
+    }
+    if (c.axle) {
+      set(c.axle.g.gain,v.trailer);
+      if (v.trailer && c.axle.p.pan) set(c.axle.p.pan,v.trailerPan,.05);
+    }
     if (!c.active) return;
     set(c.motor.s.playbackRate,v.pitch,.045);set(c.f.frequency,v.hz);
     if (c.p.pan) set(c.p.pan,v.pan,.045);

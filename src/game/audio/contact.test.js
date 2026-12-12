@@ -1,6 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {footstepKind,passingTraffic,tyreMix} from './contact.js';
+import {dieselLoop} from './exterior.js';
+
+test('heavy vehicle release follows a stop and trailer noise follows the articulated axle',()=>{
+  const eye={x:0,y:1,z:0,fx:0,fz:1},out={};
+  const rig={mode:'drive',mass:8900,v:10,a:-2,x:5,y:1,z:0,trailer:{mode:'towed',x:-5,y:1,z:0}};
+  const step=()=>passingTraffic([rig],eye,out,1/60).voices.find(v=>v.car===rig);
+  const voice=step();
+  assert.ok(voice.diesel>0 && voice.trailer>0 && voice.trailerPan*voice.pan<0);
+  rig.trailer.mode='loose';
+  assert.equal(step().trailer,0);
+  rig.v=.5;
+  const peak=step().air;
+  assert.ok(peak>0 && step().air<peak);
+  for (let i=0;i<100;i++) step();
+  assert.ok(voice.air<.001 && voice.diesel>0 && !voice.tyre);
+  rig.mode='parked';
+  assert.equal(step(),undefined);
+  assert.equal(voice.air,0);
+  assert.equal(voice.diesel,0);
+  for (const rate of [24000,44100,48000]) {
+    const d=dieselLoop(rate);
+    assert.ok(d.every(v=>Math.abs(v)<1));
+    assert.ok(Math.abs(d[0]-d.at(-1))<.04);
+    assert.ok(Math.abs(d.reduce((a,b)=>a+b)/d.length)<.0001);
+  }
+});
 import {oneShot} from './synth.js';
 
 test('foot contact uses the floor until wading, with renderable grain and ice sounds',()=>{

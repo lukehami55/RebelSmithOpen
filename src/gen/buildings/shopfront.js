@@ -158,7 +158,8 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
 /** The customers' side of a building with one business: an entrance piece, long glazing, its name. */
 export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,ground,form,high}) {
   const r=p.brand?recipeById(p.brand):null,H=top-floor,t=p.biz?.anchor ?? null,name=r?.text || t?.text || '';
-  const display=shopPane(sink,e.F,floor,seed,t?.food);
+  const food=Boolean(t?.food || r?.food);
+  const display=shopPane(sink,e.F,floor,seed,food);
   const skirt=form==='mansard',head=floor+Math.min(skirt?H-.35:H-1.45,2.85),bandTo=pal.base?Math.min(floor+.9,head):floor;
   if (pal.base) wallQuad(sink,e,0,e.len,floor,bandTo,pal.base.code,pal.base.colour,seed,{top,floor});
   wallQuad(sink,e,0,e.len,bandTo,top,pal.code,pal.wall,seed,{top,floor});
@@ -181,6 +182,21 @@ export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,grou
     } else if (entry==='gable') {
       const slope=pitch?.solids?.[0]?.slope ?? 0,rise=Math.max(1.2,Math.min(3,w*.36,skirt?floor+high-eave+.2:9,pitch?top-eave+1.4*slope-.15:9)),g=gableEntry(sink,e,c,w,{floor,eave,rise,depth:1.7,tint:p.finish.tint ?? pal.coping,wall:pal.upper,code:pal.code,trim:rgb('#e6e2d8'),seed,ground,base:pal.base?.colour,baseCode:pal.base?.code,back:skirt?2.2:1.4});
       sink.colliders.push(...g.colliders);
+      // Finish the sheltered return. Sidelights flank the public threshold,
+      // leaving the posts, accessible approach and clear door width intact.
+      const T=sink.near('bldgTrim',FADE.trim),metal=[FINISH.metal,FADE.trim];
+      const jamb=Math.min(1,w*.25)+.075,glass=Math.min(1.15,w*.5-jamb-.85);
+      if (glass>.46 && head-floor>2) for (const k of [-1,1]) {
+        const at=c+k*(jamb+glass*.5);
+        display(at,floor+.18,glass,head-floor-.21,OPEN.store,pal.frame,(seed+k*7)&255,.12);
+        box(T,e.F,at-glass*.5,at+glass*.5,floor+.13,floor+.18,0,.1,pal.coping,metal,'b');
+      }
+      for (const k of [-1,1]) {
+        const at=c+k*(w*.5-.22);
+        box(T,e.F,at-.28,at+.28,floor+.9,floor+.98,1.25,1.83,pal.coping,metal);
+        box(T,e.F,at-.09,at+.09,eave-.75,eave-.37,1.69,1.785,pal.frame,metal,'b');
+        box(T,e.F,at-.061,at+.061,eave-.69,eave-.43,1.78,1.805,[.82,.71,.53],[-513-(seed&255)-(food?256:0),FADE.trim],'b');
+      }
       face.block(c-w/2-.4,c+w/2+.4,floor,eave+rise+.1);
       // Inside the rakes, above the beam.
       regions.push({...gable(c,w/2*(rise-.22)/rise,eave,rise-.22,{o:1.73,wall:pal.upper,margin:.12}),own:true,h:Math.min(.8,rise*.4)});
@@ -221,8 +237,39 @@ export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,grou
 }
 /** Pick-up window, shelf and roof on the lane's wall. */
 export function driveWindow(sink,p,e,{floor,top,pal,seed,grade}) {
-  const s=p.driveThrough.s,y=Math.min(top-1.65,grade(s)+.99),T=sink.buf('bldgTrim');
-  pane(sink,e.F,s,y,1.7,1.35,OPEN.punched,pal.frame,seed+5&255,.1);
-  box(T,e.F,s-1,s+1,y-.08,y,0,.35,scale(pal.coping,.8),[FINISH.metal,0],'b');
-  box(T,e.F,s-1.7,s+1.7,Math.min(top-.6,floor+3),Math.min(top-.42,floor+3.18),0,1.5,pal.coping,[FINISH.metal,0],'b');
+  const food=Boolean(p.biz?.anchor?.food || recipeById(p.brand)?.food);
+  const s=p.driveThrough.s,T=sink.buf('bldgTrim'),F=e.F,unit=(seed&255)+(food?256:0);
+  const ground=grade(s);
+  if (top-ground<2.25) return;
+  const y=Math.min(top-1.54,ground+1.02);
+  const canopy=Math.min(top-.215,ground+2.84),head=Math.min(y+1.35,canopy-.12);
+  const metal=[FINISH.metal,0],frame=mix(pal.frame,rgb('#17212a'),.52),accent=p.finish.tint ?? pal.accent;
+  shopPane(sink,F,floor,seed,food)(s,y,1.7,head-y,OPEN.punched,frame,seed+5&255,.08);
+  // Sliding sash, worktop and drip edge. A low eave gets a close hood
+  // instead of a canopy hanging out into the queue at vehicle height.
+  const trim=(a,b,lo,hi,d,colour)=>box(T,F,s+a,s+b,lo,hi,0,d,colour,metal,'b');
+  trim(-1,1,y-.09,y,.31,frame);
+  trim(-.98,.98,y-.025,y+.012,.335,rgb('#9da4a4'));
+  for (const x of [-.895,.895]) trim(x-.055,x+.055,y,canopy,.12,frame);
+  trim(-.94,.94,head,canopy,.13,accent);
+  for (const x of [-.36,.36]) trim(x-.024,x+.024,y,head,.056,frame);
+  const projection=canopy-ground>=2.52?1.23:.32;
+  trim(-1.63,1.63,canopy,canopy+.16,projection,accent);
+  trim(-1.66,1.66,canopy+.145,canopy+.19,projection+.035,pal.coping);
+  box(T,F,s-.78,s+.78,canopy-.018,canopy,.15,Math.min(projection-.025,.45),[.86,.79,.61],[-513-unit,0],'u');
+  // Keep any dining windows on the entrance end of a food outlet. Reuse
+  // the blind wall's module, leaving a solid bay beside the kitchen.
+  if (!p.door || !food || e.len<12 || top-floor<2.7) return;
+  const dist=at=>{const [x,z]=e.at(at);return Math.hypot(x-p.door.x,z-p.door.z);};
+  const fromStart=dist(0)<dist(e.len);
+  if (Math.abs(dist(0)-dist(e.len))<2) return;
+  const n=Math.min(16,Math.ceil(e.len/6.6)),step=(e.len-.38)/n;
+  const display=shopPane(sink,F,floor,seed,true);
+  for (let i=0;i<Math.min(2,Math.ceil(n*.35));i++) {
+    const at=.19+(i+.5)*step,c=fromStart?at:e.len-at;
+    if (Math.abs(s-c)<step*.5+2.4) break;
+    const w=Math.min(4.25,step-.92),h=Math.min(1.65,top-floor-1.28);
+    display(c,floor+.92,w,h,OPEN.store,frame,(seed+13*i)&255,.14);
+    box(T,F,c-w*.5-.09,c+w*.5+.09,floor+.84,floor+.92,0,.13,pal.coping,metal,'b');
+  }
 }

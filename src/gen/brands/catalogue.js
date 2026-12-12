@@ -7,7 +7,7 @@
 //   entry  'tower' | 'portal' | 'gable' | 'awning' | 'blade' | 'plain'     accent entrance colour    stripes cornice bands
 //   awning colour over glazing  site   'pylon' | 'monument' | 'pole'      fuel   canopy colours {fascia, stripe}
 //   fit    footprint range (m2) the building recipe suits; outside it only the sign is used
-const R=(id,match,o)=>({id,match,...o});
+const R=(id,match,o)=>({id,match,...o,food:o.fit===food});
 const food=[120,900],box=[1800,40000],small=[60,1600],store=[300,4000];
 
 export const CATALOGUE=[

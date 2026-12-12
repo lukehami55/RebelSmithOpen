@@ -385,7 +385,8 @@ const SURFACE=/* glsl */`
       float id=seedI+mod(corner.x*7.+corner.z*13.+corner.y*5.,977.);
       if (windowStyle || entry || dark) id=seedI+style*83.;
       float r1=bHash(vec2(id,3.1)),r2b=bHash(vec2(id,7.7)),r3=bHash(vec2(id,13.3));
-      bool shop=style==10. || style==14. || style==18.;
+      bool pickup=style==13. && vCase.y<0.;
+      bool shop=style==10. || style==14. || style==18. || pickup;
       bool suite=shop && vCase.y<0.;
       float floorY=suite?-max(0.,vCase.x):shop || entry || style>4.5 && style<5.5?0.:-.85;
       float roomH=max(suite?3.15:2.5,h+.6-floorY);
@@ -438,26 +439,74 @@ const SURFACE=/* glsl */`
           decor+=panel*mix(vec3(.16,.19,.19),vec3(.31,.18,.09),trade)*wash*(.45+.55*fall)+.022;
         }
         float depthDesk=1.65+1.4*r3;
+        if (style==18. || (style==14. && !suite)) {
+          // A recessed timber feature wall and a suspended light over the
+          // reception desk. Stop both at the first room boundary.
+          float depth=3.85;
+          vec2 wall=p+slope*depth-vec2(0.,floorY);
+          float visible=smoothstep(depth,depth+.15,-hit.z);
+          float panel=bBand(wall.x,-.45,w+.45,aa)*bBand(wall.y,.13,2.87,aa);
+          float slats=bStripe(wall.x*7.5,.13,.93,aa*7.5);
+          vec3 oak=mix(vec3(.041,.022,.014),vec3(.19,.102,.052),slats);
+          float wash=bBand(wall.y,2.63,2.72,aa);
+          decor=mix(decor,oak*(.61+.64*smoothstep(1.4,2.62,wall.y))+vec3(.74,.61,.42)*wash,panel*visible);
+          float span=depthDesk-.25;
+          vec2 bar=p+slope*span-vec2(0.,floorY);
+          float light=bBand(bar.x,.15,w-.15,aa)*bBand(bar.y,2.27,2.34,aa);
+          decor+=vec3(1.,.88,.73)*light*smoothstep(span,span+.16,-hit.z);
+        }
         vec2 desk=p+slope*depthDesk-vec2(0.,floorY);
         float mask=smoothstep(depthDesk,depthDesk+.10,-hit.z);
-        if (style!=10. || cafe) {
+        if (pickup) {
+          // Through the sliding sash, shelves against a lit kitchen wall,
+          // a stainless pass and a small terminal behind the counter.
+          float row=bBand(desk.y,1.09,2.13,aa);
+          float pile=bHash(vec2(floor(desk.x*4.),id));
+          float stack=bStripe(desk.x*4.,.09,.87,aa*4.)*bBand(desk.y,1.23,1.31+.37*pile,aa);
+          float hood=bBand(desk.y,1.86,2.13,aa);
+          vec3 steel=mix(vec3(.068,.068,.059),vec3(.28,.29,.27),hood);
+          steel+=vec3(.27,.25,.22)*bBand(desk.y,1.17,1.23,aa);
+          decor=mix(decor,mix(steel,vec3(.39,.33,.23),stack),row*mask);
+          decor+=vec3(.73,.64,.48)*mask*bBand(desk.y,1.81,1.86,aa);
+          vec2 till=p+slope*.48;
+          float registerMask=bBand(till.x,.09,.54,aa)*bBand(till.y,.0,.39,aa);
+          decor=mix(decor,vec3(.012,.021,.026),registerMask*smoothstep(.48,.55,-hit.z));
+        } else if (style!=10. || cafe) {
           float left=r1<.5?-.7:.39*w,right=r1<.5?.61*w:w+.7;
           float span=mask*bBand(desk.x,left,right,aa);
           float counter=bBand(desk.y,0.,1.03,aa);
           float screen=bBand(abs(desk.x-.5*(left+right)),0.,.22,aa)*bBand(desk.y,1.03,1.36,aa);
           decor=mix(decor,vec3(.106,.056,.032),span*max(counter,screen));
           decor+=vec3(.32,.28,.21)*span*bBand(desk.y,.955,1.03,aa);
+          decor+=vec3(.13,.072,.032)*span*bStripe(desk.x*6.,.13,.88,aa*6.)*bBand(desk.y,.18,.89,aa);
           if (cafe) {
-            float x=abs(fract(desk.x*.69)-.5);
-            float shade=bBand(x,0.,.13,aa)*bBand(desk.y,2.03,2.24,aa);
-            decor+=vec3(.82,.55,.24)*mask*shade;
+            float x=abs(fract(desk.x*.6+trade*.7)-.5);
+            float shade=bBand(x,0.,.16-(desk.y-2.)*.31,aa)*bBand(desk.y,2.03,2.24,aa);
+            float wire=bBand(x,0.,.009,aa)*bBand(desk.y,2.24,3.35,aa);
+            decor=mix(decor,vec3(.024,.019,.014),mask*max(shade,wire));
+            decor+=vec3(1.1,.69,.3)*mask*bBand(x,0.,.145,aa)*bBand(desk.y,1.99,2.05,aa);
+            // Booth backs at the glass, with a lower table between them.
+            // A second depth plane lets them move past the counter as the
+            // viewer walks. The entrance and high transoms stay clear.
+            if (style==10. && floorY<-.5) {
+              vec2 seat=p+slope*.79-vec2(0.,floorY);
+              float dx=abs(fract(seat.x*.48+trade)-.5);
+              float back=bBand(dx,.38,.5,aa)*bBand(seat.y,.16,1.14,aa);
+              float table=bBand(dx,0.,.28,aa)*bBand(seat.y,.7,.81,aa);
+              float trim=bBand(seat.y,1.06,1.12,aa);
+              vec3 booth=mix(vec3(.09,.034,.016),vec3(.22,.14,.084),max(table,trim));
+              decor=mix(decor,booth,max(back,table)*smoothstep(.79,.89,-hit.z));
+            }
           }
         } else {
           float cell=desk.x*.82+r1;
           float shelf=mask*bStripe(cell,.05,.97,aa)*bBand(desk.y,.12,1.74,aa);
-          float goods=bStripe(desk.y*2.52,.08,.83,aa*2.52)*bStripe(desk.x*4.,.09,.97,aa*4.);
           float tint=bHash(floor(vec2(desk.x*4.,desk.y*2.52))+id);
-          decor=mix(decor,vec3(.03)+goods*mix(vec3(.052,.12,.14),vec3(.34,.17,.06),tint),shelf);
+          float goods=bStripe(desk.y*2.52,.08,.49+.43*tint,aa*2.52)*bStripe(desk.x*4.,.09,.97,aa*4.);
+          vec3 stock=mix(vec3(.036,.11,.135),vec3(.39,.143,.044),tint);
+          stock+=vec3(.21,.19,.14)*bStripe(desk.y*2.52,.22,.38,aa*2.52);
+          decor=mix(decor,vec3(.019)+goods*stock,shelf);
+          decor+=vec3(.32,.27,.18)*shelf*bStripe(desk.y*2.52,.01,.09,aa*2.52);
           vec2 stand=p+slope*.66-vec2(0.,floorY);
           float base=bBand(stand.x,.14*w,.52*w,aa)*bBand(stand.y,0.,.64,aa);
           float item=bBand(stand.x,.22*w,.39*w,aa)*bBand(stand.y,.64,.95+.43*r1,aa);

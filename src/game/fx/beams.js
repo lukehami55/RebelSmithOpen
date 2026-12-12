@@ -35,16 +35,24 @@ export function createBeams(scene) {
         const near=clamp((REACH-d)/60,0,1),fx=Math.sin(v.yaw),fz=Math.cos(v.yaw);
         // Use the lens for the vertical cutoff as well as the obstruction rays.
         // Raising the source to roof height floods the back of the next car.
-        const lensY=v.y+v.lamp;
-        env.beams.push({x:v.x+fx*(v.front-.5),y:lensY,z:v.z+fz*(v.front-.5),ux:fx,uz:fz,reach:42,rgb:COLD,k:1.7*v.head*near,high:v.lamp,lensY});
-        if (v.brake>.02) env.beams.push({x:v.x+fx*v.rear,y:lensY,z:v.z+fz*v.rear,ux:-fx,uz:-fz,reach:6,rgb:RED,k:.85*v.brake*near,high:v.lamp,lensY});
+        // A towed body inherits its tractor's running-light switch. It owns the
+        // rear pool at its articulated pose and has no forward emitters.
+        const trailer=v.spec?.trailer,classic=v.spec?.classic;
+        const lamp=classic?1.24:v.lamp,lensY=v.y+lamp,back=trailer?1.02:lamp;
+        const front=classic?v.spec.axles[0]+.667:v.front-.06;
+        // The combined road pool starts beyond the nose. Otherwise the
+        // recessed fender lamps cast their own pool across the bumper.
+        const origin=classic?v.front+.08:v.front-.5;
+        if (!trailer) env.beams.push({x:v.x+fx*origin,y:lensY,z:v.z+fz*origin,ux:fx,uz:fz,reach:42,rgb:COLD,k:1.7*v.head*near,high:lamp,lensY});
+        if (!v.towing && v.brake>.02) env.beams.push({x:v.x+fx*v.rear,y:v.y+back,z:v.z+fz*v.rear,ux:-fx,uz:-fz,reach:6,rgb:RED,k:.85*v.brake*near,high:back,lensY:v.y+back});
         const c=Math.cos(v.yaw),sn=Math.sin(v.yaw);
         for (const side of [1,-1]) {
-          const lx=side*v.width*.36;
-          if (k<SPOTS) {const anchor=lens(v,'head',side),px=anchor?.x ?? v.x+c*lx+fx*(v.front-.06),pz=anchor?.z ?? v.z-sn*lx+fz*(v.front-.06),dx=camera.position.x-px,dz=camera.position.z-pz,l=Math.hypot(dx,dz) || 1,face=clamp((dx*fx+dz*fz)/l,0,1);
-            if (face>.02) {spots.setMatrixAt(k,m.makeScale(.75,.75,.75).setPosition(px,anchor?.y ?? v.y+v.lamp,pz));aSpot.setXYZW(k,1.2,1.1,.9,night*v.head*near*(.12+face*face*face*1.1));k++;}}
-          if (k<SPOTS) {const anchor=lens(v,'tail',side),px=anchor?.x ?? v.x+c*lx+fx*(v.rear+.05),pz=anchor?.z ?? v.z-sn*lx+fz*(v.rear+.05),dx=camera.position.x-px,dz=camera.position.z-pz,l=Math.hypot(dx,dz) || 1,face=clamp(-(dx*fx+dz*fz)/l,0,1);
-            if (face>.02) {spots.setMatrixAt(k,m.makeScale(.42,.42,.42).setPosition(px,anchor?.y ?? v.y+v.lamp+.1,pz));aSpot.setXYZW(k,1,.02,.012,night*near*face*face*((anchor?0:.13)+.56*v.brake));k++;}}
+          const lx=side*(classic?.97:v.width*.36);
+          if (!trailer && k<SPOTS) {const anchor=lens(v,'head',side),px=anchor?.x ?? v.x+c*lx+fx*front,pz=anchor?.z ?? v.z-sn*lx+fz*front,dx=camera.position.x-px,dz=camera.position.z-pz,l=Math.hypot(dx,dz) || 1,face=clamp((dx*fx+dz*fz)/l,0,1);
+            if (face>.02) {spots.setMatrixAt(k,m.makeScale(.75,.75,.75).setPosition(px,anchor?.y ?? lensY,pz));aSpot.setXYZW(k,1.2,1.1,.9,night*v.head*near*face*(.12+face*face*1.1));k++;}}
+          const tx=trailer?side*(v.width*.5-.18):lx,rear=trailer?v.rear-.012:v.rear+.05;
+          if (!v.towing && k<SPOTS) {const anchor=lens(v,'tail',side),px=anchor?.x ?? v.x+c*tx+fx*rear,pz=anchor?.z ?? v.z-sn*tx+fz*rear,dx=camera.position.x-px,dz=camera.position.z-pz,l=Math.hypot(dx,dz) || 1,face=clamp(-(dx*fx+dz*fz)/l,0,1);
+            if (face>.02) {spots.setMatrixAt(k,m.makeScale(.42,.42,.42).setPosition(px,anchor?.y ?? v.y+back+(trailer?0:.1),pz));aSpot.setXYZW(k,1,.02,.012,night*near*face*face*((anchor?0:.13)+.56*v.brake));k++;}}
         }
       }
       spots.count=k;spots.visible=k>0;

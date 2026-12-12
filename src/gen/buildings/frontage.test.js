@@ -155,6 +155,24 @@ test('a downpipe cannot run through the centre of a service door',()=>{
   for (let i=0;i<b.count;i++) assert.ok(Math.abs(b.p[i*3]-x)>.75);
 });
 
+test('a pickup keeps dining bays on the public end and out of a pharmacy',()=>{
+  const p=building(36,.37),e=ringEdges(p.reg.ring,p).find(e=>e.role==='rear');
+  p.driveThrough={s:20};
+  const [x,z]=e.at(0,4);
+  p.door={x,z};
+  for (const food of [true,false]) {
+    const sink=new Sink();
+    p.biz={anchor:{food}};
+    driveWindow(sink,p,e,{floor:0,top:3,seed:7,pal,grade:()=>0});
+    const panes=centres(sink,OPEN.store);
+    assert.equal(panes.length,food?2:0);
+    assert.ok(panes.every(([u,v])=>Math.hypot(u-x,v-z)<13));
+    assert.equal(centres(sink,OPEN.punched).length,1);
+    const b=sink.buf('bldgOpening','all',false);
+    assert.equal(b.y[1],food?-264:-8);
+  }
+});
+
 test('pickup chooses a parallel mapped queue and renders on that exact wall',()=>{
   for (const angle of [0,.48,2.6]) {
     const p=building(32,angle),sink=new Sink(),edges=ringEdges(p.reg.ring,p),rear=edges.find(e=>e.role==='rear');

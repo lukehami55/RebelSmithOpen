@@ -26,7 +26,6 @@ export {TYPES,SPECS};
 // in start, in end, out start, out end (metres from the camera)
 export const BANDS={near:[-2,-1,36,46],mid:[36,46,110,135],low:[110,135,190,220],far:[190,220,520,600]};
 const CONTACT=90;
-const FRONT_STYLES=['five','multi','six','steel'];
 
 // Real US paint mix, linear rgb.
 export const PAINTS=[[[.74,.75,.76],24],[[.012,.012,.014],18],[[.09,.095,.1],17],[[.34,.35,.36],13],[[.02,.045,.14],8],[[.24,.012,.014],8],[[.035,.1,.17],3],[[.03,.07,.05],2.5],[[.14,.1,.07],2],[[.42,.36,.26],2],[[.3,.06,.015],1.5],[[.06,.02,.03],1.5]];
@@ -395,7 +394,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     for (const t of Object.values(tiers)) {tierAll.push(t);listsAll.push(listsOf(t));}
     const styleOf={};
     for (const type of TYPES) styleOf[SPECS[type].wheel]??=type;
-    for (const style of FRONT_STYLES) if (styleOf[style]) {
+    for (const style of Object.keys(styleOf)) {
       const shell=buildWheel({...SPECS[styleOf[style]],radius:1});
       wheels[style]=instanced(group,geometryOf(shell),wheelMaterial,96,{persist:true});
     }

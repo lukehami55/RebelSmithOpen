@@ -36,6 +36,26 @@ export function buildWheel(spec,detail='near',deep=1) {
   orient(S,barrel,true);
   S.smooth(barrel,S.count,.2);
   disc(S,-w*.1,rim*.92,14,M.dark); // brake disc and well
+  if (spec.wheel==='freight') {
+    // Pressed disc with ten ventilation holes, a recessed well and lug ring.
+    // The holes look through to the dark brake drum. Share the existing draw.
+    const polar=(x,r,a)=>[x*w,rim*r*Math.sin(a),rim*r*Math.cos(a)];
+    const face=[.29,.305,.32,0,.37,.71];
+    disc(S,w*.54,rim*.52,20,face);
+    disc(S,w*.59,rim*.25,12,M.dark);
+    disc(S,w*.64,rim*.19,10,metal);
+    for (let i=0;i<10;i++) {
+      const d=Math.PI/10,a=2*d*i;
+      const hull=[polar(.535,.51,a-d),polar(.535,.51,a+d),polar(.83,.96,a+d),polar(.83,.96,a-d)];
+      const hole=[polar(.62,.61,a-.13),polar(.62,.61,a+.13),polar(.73,.8,a+.11),polar(.73,.8,a-.11)];
+      for (let j=0;j<4;j++) {
+        const k=(j+1)%4;
+        out(S,[hull[j],hull[k],hole[k],hole[j]],face);
+      }
+      out(S,[polar(.58,.33,a-.14),polar(.58,.33,a+.14),polar(.62,.43,a+.11),polar(.62,.43,a-.11)],M.dark);
+    }
+    return S;
+  }
   disc(S,w*.1,rim*.5,12,[.2,.2,.21,0,.4,.8]);
   // Spokes: raised wedges from hub to rim.
   const step=Math.PI*2/count;

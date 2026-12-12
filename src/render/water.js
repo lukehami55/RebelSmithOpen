@@ -13,14 +13,18 @@ function waveTexture() {
   const waves=[];
   let s=7;
   const random=()=>{s=(s*16807)%2147483647;return s/2147483647;};
-  for (let i=0;i<64;i++) {
+  for (let i=0;i<88;i++) {
     const k=1.6+20*random()**1.7,a=(random()-.5)*2.5,kx=Math.round(Math.cos(a)*k),kz=Math.round(Math.sin(a)*k);
-    if (kx || kz) waves.push({kx,kz,amp:Math.hypot(kx,kz)**-1.45,phase:random()*6.283});
+    // A few integer harmonics near zero can dominate every octave and
+    // stamp a lattice in the sun path. Keep long waves for foam and gusts,
+    // with a broad, shorter spectrum for the reflecting facets.
+    const f=Math.hypot(kx,kz);
+    if (f) waves.push({kx,kz,amp:f**-1.45,slope:f*f/(f*f+18),phase:random()*6.283});
   }
   const sx=new Float32Array(SIZE*SIZE),sz=new Float32Array(SIZE*SIZE),h=new Float32Array(SIZE*SIZE);
   const turn=Math.PI*2/SIZE,sin=Float32Array.from({length:SIZE*4},(_,i)=>Math.sin(i*turn/4));
   for (const w of waves) for (let j=0;j<SIZE;j++) for (let i=0;i<SIZE;i++) {
-    const at=Math.round(((w.kx*i+w.kz*j)+w.phase/turn)*4),q=((at%(SIZE*4))+SIZE*4)%(SIZE*4),v=sin[q],c=sin[(q+SIZE)%(SIZE*4)],o=j*SIZE+i;
+    const at=Math.round(((w.kx*i+w.kz*j)+w.phase/turn)*4),q=((at%(SIZE*4))+SIZE*4)%(SIZE*4),v=sin[q],c=sin[(q+SIZE)%(SIZE*4)]*w.slope,o=j*SIZE+i;
     h[o]+=v*w.amp;sx[o]+=c*w.amp*w.kx;sz[o]+=c*w.amp*w.kz;
   }
   let rms=0,top=0;
@@ -71,11 +75,19 @@ vec2 wSlope;
 float wHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float wNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(wHash(i),wHash(i+vec2(1,0)),f.x),mix(wHash(i+vec2(0,1)),wHash(i+vec2(1,1)),f.x),f.y);}
 vec2 wRot(vec2 p,float c,float s){return vec2(p.x*c-p.y*s,p.x*s+p.y*c);}
-vec2 wLayer(vec2 p,float scale,vec2 drift){return (wT(p/scale+drift*time,scale).xy*2.-1.)*3.2;}
+// The footprint of a grazing pixel is long in just one direction. Keep its
+// short axis sharp, even in a conditional sample. Transform slopes back to
+// lake coordinates so the crests agree with their direction of travel.
+vec2 wDx,wDy;
+vec2 wLayer(vec2 p,float scale,vec2 drift,vec2 turn){
+  mat2 r=mat2(turn,vec2(-turn.y,turn.x));
+  vec2 slope=textureGrad(waves,r*p/scale+drift*time,r*wDx/scale,r*wDy/scale).xy*2.-1.;
+  return (slope*r)*3.2;
+}
 // Two phases of the same pattern carried by the current, cross-faded, so it streams without stretching.
-vec2 wCarried(vec2 p,float scale,vec2 flow,vec2 drift){
+vec2 wCarried(vec2 p,float scale,vec2 flow,vec2 drift,vec2 turn){
   float span=3.2,a=fract(time/span),b=fract(time/span+.5);
-  return mix(wLayer(p-flow*(a-.5)*span,scale,drift),wLayer(p-flow*(b-.5)*span+scale*.37,scale,drift),abs(a*2.-1.));
+  return mix(wLayer(p-flow*(a-.5)*span,scale,drift,turn),wLayer(p-flow*(b-.5)*span+scale*.37,scale,drift,turn),abs(a*2.-1.));
 }
 // Torn foam at three unrelated scales, carried by the current.
 float wLace(vec2 p,vec2 flow){
@@ -99,7 +111,9 @@ const WAVES=/* glsl */`
       wBody=vBody;wMove=vMotion;
     #endif
     int code=int(clamp(wBody.z+.5,0.,9.));
-    vec2 p=vGround.xz,foot=vec2(length(dFdx(p)),length(dFdy(p)));
+    vec2 p=vGround.xz;
+    wDx=dFdx(p);wDy=dFdy(p);
+    vec2 foot=vec2(length(wDx),length(wDy));
     #if NUM_RECT_AREA_LIGHTS > 7
     {
       // Ice in metres as season.js iceAt has it: thickest by the shore, none on the sea, little on running water.
@@ -129,33 +143,38 @@ const WAVES=/* glsl */`
     float wide=max(max(foot.x,foot.y),1e-4),thin=max(min(foot.x,foot.y),1e-4),px=exp2(mix(log2(thin),log2(wide),.6)),off=-wBody.y;
     wFine=log2(px*256.);
     // Wind builds with fetch and drops in the lee of the bank.
-    float gust=wT(p/190.+time*vec2(.0035,.0012),190.).z*.5+wT(wRot(p,.77,.64)/437.-time*vec2(.0011,.0016),437.).z*.5;
+    vec2 windField=vec2(wT(p/190.+time*vec2(.0035,.0012),190.).z,wT(wRot(p,.77,.64)/437.-time*vec2(.0011,.0016),437.).z);
+    float gust=dot(windField,vec2(.5));
     // Beyond the horizon of detail the gust pattern settles too, so its repeat is never seen.
     gust=mix(gust,.5,smoothstep(420.,1500.,range));
     float amp=wWind[code]*mix(.42,1.,smoothstep(.0,.55,wBody.w))*mix(.5,1.,smoothstep(0.,22.,off))*mix(.55,1.35,smoothstep(.3,.72,gust));
     vec2 flow=wMove.xy;
     float pace=length(flow);
-    vec2 q=wRot(p,.8,.6);
+    // Long swells steer the short ripples. Perturb phase in metres, with
+    // different bearings for each band, so neighbouring repeats drift apart.
+    vec2 swell=windField-.5;
+    vec2 q=p+vec2(1.8,3.2)*swell;
     vec2 s=vec2(0.);
     float near=1.-smoothstep(60.,190.,range),mid_=1.-smoothstep(130.,400.,range),big=1.-smoothstep(170.,640.,range);
     #ifndef FAR_WATER
     if (near>0. && wIce<1.) {
-      vec2 fine=pace>.04?wCarried(p,2.1,flow,vec2(.05,.018)):wLayer(p,2.1,vec2(.16,.055));
-      vec2 mid=pace>.04?wCarried(q,5.3,wRot(flow,.8,.6),vec2(.02,.03)):wLayer(q,5.3,vec2(.075,.06));
-      s+=(fine*.052+mid*.05)*near;
+      vec2 riff=q+wRot(swell,.28,-.96)*1.3;
+      vec2 fine=pace>.04?wCarried(riff,2.39,flow,vec2(.05,.018),vec2(.96,-.28)):wLayer(riff,2.39,vec2(.14,-.034),vec2(.96,-.28));
+      vec2 mid=pace>.04?wCarried(q,6.13,flow,vec2(.02,.03),vec2(.8,.6)):wLayer(q,6.13,vec2(.068,.052),vec2(.8,.6));
+      s+=(fine*.044+mid*.041)*near;
       if (wRain>.01 && range<80.) {
         float drops=wRain*(1.-smoothstep(32.,80.,range))*(1.-smoothstep(.03,.19,px));
-        s+=wLayer(wRot(p,.6,-.8),.93,vec2(.31,-.27))*.085*drops;
+        s+=wLayer(riff,.93,vec2(.31,-.27),vec2(.6,-.8))*.085*drops;
       }
     }
-    if (mid_>0. && wIce<1.) s+=wLayer(wRot(p,.94,-.34),17.,vec2(.028,.013))*.038*mid_;
-    if (big>0. && wIce<1.) s+=(wLayer(q,53.,vec2(.011,.008))+wLayer(wRot(p,-.36,.93),89.,vec2(.007,-.009)))*.017*big*mix(.4,1.5,gust);
+    if (mid_>0. && wIce<1.) s+=wLayer(p-wRot(swell,.6,.8)*2.1,19.7,vec2(.029,.013),vec2(.94,-.34))*.034*mid_;
+    if (big>0. && wIce<1.) s+=(wLayer(q,53.,vec2(.011,.008),vec2(.8,.6))+wLayer(p,89.,vec2(.007,-.009),vec2(-.36,.93)))*.017*big*mix(.4,1.5,gust);
     #endif
     s*=amp*(1.-wIce);
     s*=1.+wMove.z*2.2;
     // Slope lost to the pixel or to distance comes back as roughness.
-    float lost=.0027*smoothstep(.1,.7,px/.5)+.0025*smoothstep(.1,.7,px/1.3)+.0015*smoothstep(.1,.7,px/4.)+.0007*smoothstep(.1,.7,px/15.);
-    lost=max(lost,(1.-near)*.0052+(1.-mid_)*.0015+(1.-big)*.0007)*amp*amp;
+    float lost=.00194*smoothstep(.1,.7,px/.58)+.00168*smoothstep(.1,.7,px/1.5)+.00116*smoothstep(.1,.7,px/4.8)+.0007*smoothstep(.1,.7,px/15.);
+    lost=max(lost,(1.-near)*.00362+(1.-mid_)*.00116+(1.-big)*.0007)*amp*amp;
     wSpread=sqrt(lost)*2.2;
     // Breakers: crests roll in, steepen and spill.
     wFoam=0.;
@@ -191,11 +210,11 @@ const WAVES=/* glsl */`
       vec2 pa=p*uAnchor.xy+uAnchor.zw; // fixed on the Earth (render/anchor.js)
       float broad=wNoise(pa*.031)*.5+wNoise(pa*.083+7.)*.32+wNoise(pa*.21+3.)*.18,fray=mix(.5,wNoise(pa*.74+11.)*.6+wNoise(pa*2.1)*.4,1.-smoothstep(.2,1.2,px));
       float speck=px<.3?mix(wNoise(pa*7.3+5.)*.55+wNoise(pa*19.)*.45,.5,smoothstep(.03,.3,px)):.5;
-      float field=vTone.z+(broad-.5)*1.15+(fray-.5)*.42,soft=.05+.2*smoothstep(.15,2.5,px);
+      float field=min(vTone.z,.73)+(broad-.5)*1.23+(fray-.5)*.68,soft=.095+.23*smoothstep(.15,2.5,px);
       float raft=smoothstep(.5-soft,.5+soft,field+(speck-.5)*.2);
       // Loose leaves round the rafts.
       float loose=smoothstep(.22,.5,field)*smoothstep(.6,.72,speck)*(1.-smoothstep(.04,.25,px));
-      wMat=max(raft*mix(.8,1.,smoothstep(.3,.62,speck)),loose*.75)*smoothstep(.012,.1,vTone.z);
+      wMat=max(raft*mix(.58,.94,smoothstep(.25,.71,fray*.65+speck*.35)),loose*.75)*smoothstep(.012,.1,vTone.z);
       wLeaf=vec2(speck,broad*.6+fray*.4);
       s*=1.-wMat*.9;
     }

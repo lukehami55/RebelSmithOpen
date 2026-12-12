@@ -85,8 +85,10 @@ function sides(S,spec,form) {
   }
   // Lamps wrapped round from both ends.
   const [l0,l1]=spec.light,[t0,t1]=spec.tail,long=spec.bus?.16:.4;
-  S.add('side','lamp',round([[front+.1,l0],[front-.12,l0+.005],[front-long,l1-.05],[front-long-.06,l1+.02],[front+.1,l1+.005]],.015));
-  S.add('side','amber',rect(front-long*.82,l1-.045,front-long*.5,l1-.01,.008));
+  if (!spec.classic) { // conventional tractors carry both lenses on the separate fenders
+    S.add('side','lamp',round([[front+.1,l0],[front-.12,l0+.005],[front-long,l1-.05],[front-long-.06,l1+.02],[front+.1,l1+.005]],.015));
+    S.add('side','amber',rect(front-long*.82,l1-.045,front-long*.5,l1-.01,.008));
+  }
   if (!spec.cargo && !spec.tractor) {
     const tall=t1-t0>.2,len=tall?.13:.34;
     S.add('side','lamp',round([[rear-.1,t0],[rear+.1,t0+.005],[rear+len,t0+(tall?.03:.05)],[rear+len,t1-.015],[rear-.1,t1]],.015));

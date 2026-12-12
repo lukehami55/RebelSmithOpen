@@ -225,6 +225,13 @@ function arch(S,x0,x1,z,y,r,a0,a1,n,m) {
   }
 }
 
+function optic(S,x,y,z,r,side,m,light=0,n=10) {
+  S.face(Array.from({length:n},(_,i)=>{
+    const a=2*Math.PI*i/n;
+    return [x+side*r*Math.cos(a),y+r*Math.sin(a),z];
+  }),m,light);
+}
+
 /** Under and behind a tractor's cab: rails, fifth wheel, tanks, steps, fenders, flaps, stacks; a classic's own front fenders and lamps. */
 export function frames(S,spec,detail) {
   const near=detail==='near',low=detail==='low',e=spec.end,ax=spec.axles[1],R=spec.radius,form=formOf(spec),n=near?8:4;
@@ -256,15 +263,54 @@ export function frames(S,spec,detail) {
         const A=Math.PI*(.04+.92*k/n),B=Math.PI*(.04+.92*(k+1)/n),xe=s*1.25,p=(t,r)=>[xe,R+Math.sin(t)*r,a+Math.cos(t)*r];
         out(S,[p(A,R+.13),p(B,R+.13),p(B,R+.19),p(A,R+.19)],M.paint,[[0,R,a]]);
       }
-      S.box(s>0?.82:-1.12,1.12,a+.5,s>0?1.12:-.82,1.36,a+.66,M.lamp,LIGHT.head);
+      const x=s*.97,z=a+.66;
+      S.box(x-.185,1.135,a+.45,x+.185,1.345,z,M.chrome);
+      S.face([[x-.172,1.15,z+.002],[x+.172,1.15,z+.002],[x+.172,1.33,z+.002],[x-.172,1.33,z+.002]],M.gloss);
+      for (const dx of [-.083,.083]) {
+        if (near) optic(S,x+dx,1.24,z+.004,.077,1,M.chrome);
+        optic(S,x+dx,1.24,z+.007,.059,1,M.lamp,LIGHT.head,near?10:6);
+      }
       S.box(s>0?.86:-1.08,1.15,a+.4,s>0?1.08:-.86,1.33,a+.5,M.chrome);
       S.box(s>0?1.05:-1.15,1.0,a+.42,s>0?1.15:-1.05,1.06,a+.52,M.amber,s>0?LIGHT.left:LIGHT.right);
+      const side=s*1.158;
+      const repeater=[[side,1.2,a+.62],[side,1.2,a+.5],[side,1.255,a+.5],[side,1.255,a+.62]];
+      S.face(s>0?repeater:repeater.reverse(),M.amber,LIGHT.marker);
     }
     if (spec.classic) S.box(-1.12,form.top(1.6)-.05,1.58,1.12,form.top(1.6)+.01,1.86,M.paint); // sun visor
-    S.box(-1.15,.42,spec.front-.3,1.15,.86,spec.front+.07,M.chrome); // bumper
-  } else S.box(-1.15,.42,spec.front-.3,1.15,.86,spec.front+.07,M.chrome);
+  }
+  // A rolled steel bumper has separate highlight and shadow edges. The
+  // flat central face is brushed, with dark tow pockets and end rubbers.
+  const nose=spec.front+.07;
+  S.box(-1.15,.42,nose-.37,1.15,.86,nose,[.28,.30,.32,0,.39,.74]);
+  if (!low) {
+    S.box(-1.151,.81,nose-.05,1.151,.855,nose+.014,M.chrome);
+    S.box(-1.11,.421,nose-.05,1.11,.469,nose+.006,M.dark);
+    plate(S,.64,nose+.014,1,near);
+    for (const s of [-1,1]) {
+      const x=.46*s,end=.99*s;
+      S.box(x-.136,.579,nose-.018,x+.136,.697,nose+.007,M.under);
+      S.box(end-.092,.493,nose-.03,end+.092,.793,nose+.024,M.rubber);
+      if (near) for (const off of [-.16,.16]) optic(S,x+off,.64,nose+.01,.019,1,M.chrome,0,6);
+    }
+  }
   rearLamps(S,1.05,.84,e+.15,detail);
-  if (near) {const z=spec.classic?1.7:.55,y=form.top(z)+(spec.classic?.02:-.02);for (let k=-2;k<=2;k++) S.box(k*.3-.04,y,z-.05,k*.3+.04,y+.06,z+.05,M.amber,LIGHT.marker);}
+  if (near && spec.classic) {
+    // Upright radiator slats and a stainless surround, just ahead of the hood skin.
+    const z=spec.front+.018;
+    S.box(-.6,.88,z-.023,.6,1.96,z-.012,M.under);
+    for (let i=-6;i<=6;i++) {
+      const x=.094*i;
+      S.box(x-.014,.87,z-.05,x+.014,1.96,z,M.alloy);
+    }
+    for (const y of [.88,1.96]) S.box(-.61,y-.03,z-.05,.61,y+.03,z+.003,M.chrome);
+  }
+  if (!low) {
+    const z=spec.classic?1.6:.55,y=form.top(z)+.015;
+    for (const x of [-.89,-.2,0,.2,.89]) {
+      if (near) S.box(x-.052,y-.025,z-.13,x+.052,y+.048,z+.045,M.dark);
+      optic(S,x,y+.018,z+.05,.034,1,M.amber,LIGHT.marker,6);
+    }
+  }
 }
 
 export function trailerBody(S,spec,detail) {
@@ -282,7 +328,18 @@ export function trailerBody(S,spec,detail) {
       S.box(s*.75-.07,.3,4.6,s*.75+.07,1,4.74,M.dark);S.box(s*.75-.14,.24,4.52,s*.75+.14,.3,4.82,M.dark);
       S.box(s*(x-.06)-.015,.35,1.6,s*(x-.06)+.015,y0,4.3,[.5,.5,.5,1,.5,.1]);
       if (near) for (let z=rear+1.2;z<front-.5;z+=1.2) S.box(s*x-(s>0?0:.008),y0+.14,z-.02,s*x+(s>0?.008:0),h-.12,z+.02,[.9,.9,.9,1,.45,.1]);
-      for (let z=rear+.1;z<front;z+=3.3) S.box(s*x-(s>0?0:.04),y0+.02,z,s*x+(s>0?.04:0),y0+.08,z+.1,z>front-1?M.amber:M.red,LIGHT.marker);
+      // Reflective tape stays dark outside a light pool. Only the clearance lights emit.
+      const stripe=(z,len,y,r,m,tag=0)=>{
+        const u=s*(x+(tag?.038:.033));
+        const corners=[[u,y-r,z+len],[u,y-r,z],[u,y+r,z],[u,y+r,z+len]];
+        S.face(s>0?corners:corners.reverse(),m,tag);
+      };
+      if (near) for (let z=rear+.12;z<front-.75;z+=1.12) {
+        stripe(z,.31,y0+.047,.026,M.red);
+        stripe(z+.31,.31,y0+.047,.026,M.white);
+      }
+      for (const z of [rear+.06,rear+.45,(front+rear)*.5,front-.2]) stripe(z,.105,y0+.085,.025,z<rear+1?M.red:M.amber,LIGHT.marker);
+      for (const z of [rear+.06,front-.18]) stripe(z,.105,h-.048,.026,z<rear+1?M.red:M.amber,LIGHT.marker);
     }
     S.box(-.012,y0+.1,rear-.02,.012,h-.1,rear,M.black);
     for (const q of [-.75,-.35,.35,.75]) S.box(q-.02,y0+.1,rear-.045,q+.02,h-.1,rear-.015,M.alloy);
@@ -291,6 +348,12 @@ export function trailerBody(S,spec,detail) {
       for (const x of [.35,.75]) S.box(s*x-.11,1.62,rear-.065,s*x+.11,1.665,rear-.044,M.dark);
     }
     S.box(-1.15,.45,rear,1.15,.56,rear+.08,M.chrome);
+    S.box(-x,h-.115,rear-.035,x,h,rear,M.alloy);
+    for (const x0 of [-x+.08,-.19,0,.19,x-.08]) optic(S,x0,h-.055,rear-.041,.039,-1,M.red,LIGHT.marker,8);
+    if (near) for (let i=0;i<8;i++) {
+      const a=-1.12+i*.28,z=rear-.005;
+      S.face([[a,.54,z],[a+.28,.54,z],[a+.28,.478,z],[a,.478,z]],i%2?M.white:M.red);
+    }
     for (const s of [1,-1]) S.box(s*.6-.04,.5,rear+.02,s*.6+.04,1,rear+.08,M.dark);
   }
   rearLamps(S,x,1.02,rear,detail);
