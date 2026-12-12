@@ -7,11 +7,11 @@ import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {createCameraRig,chaseFraction,clearFraction,trafficFraction} from '../camera.js';
 import {createCar,CAR} from '../physics/car.js';
 import {specOf} from '../physics/classes.js';
-import {DRIVEN,SPECS,TYPES,wheelsOf} from './bodies.js';
+import {buildBody,DRIVEN,SPECS,TYPES,wheelsOf} from './bodies.js';
 import {cabinOf} from './cabin.js';
 import {contactTexture} from './contact.js';
 import {createFleetModel} from './fleet-model.js';
-import {createFleet,fleetPaint} from './fleet.js';
+import {createFleet,fleetPaint,finishOf} from './fleet.js';
 import {createPlayerCar} from './player-car.js';
 
 const empty={colliders:()=>[],groundAt:()=>null};
@@ -41,12 +41,74 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
   assert.equal(ray.intersectObject(model.body,true)[0].object.name,'body Dashboard');
   assert.ok(model.body.getObjectByName('Fascia inserts').geometry.index.count<=300);
   const paint=model.body.getObjectByName('body Paint 1 Carmine').material;
+  const gloves=model.body.getObjectByName('Driving gloves');
+  assert.equal(gloves.visible,false);
+  assert.ok(gloves.geometry.index.count<=3000);
   model.setInside(true);
+  assert.equal(gloves.visible,true);
+  model.setHands(false);assert.equal(gloves.visible,false);
+  model.setHands(true);
   Object.assign(car.state,{gear:4,rpm:3200,speed:32});
   model.update(car,.016,{wear:[0,0,0,1]});assert.equal(paint.clearcoat,0);
   model.update(car,.016,{wear:[0,0,0,0]});assert.ok(paint.clearcoat>.8);
   assert.deepEqual(labels,['4','RPM','BOOST']);
+  const eye=model.cockpit.clone().add(car.state);
+  for (const steer of [-.6,0,.6]) {
+    model.update(car,.016,{steer});model.group.updateMatrixWorld(true);
+    assert.ok(gloves.parent.quaternion.angleTo(new THREE.Quaternion())<=.53);
+    for (const x of [-.10,0,.10]) {
+      const aim=new THREE.Vector3(x,.18,1.121).add(car.state);
+      ray.set(eye,aim.sub(eye).normalize());
+      assert.equal(ray.intersectObject(model.body,true)[0].object.name,'body Dashboard');
+    }
+  }
+  checkGlances(car,model);
+  model.setInside(false);assert.equal(gloves.visible,false);
+  let tyres=0;
+  model.group.traverse(o=>{
+    if (o.name!=='wheel Tiretread') return;
+    tyres++;
+    const p=o.geometry.attributes.position;
+    let r=0;
+    for (let k=0;k<p.count;k++) r=Math.max(r,Math.hypot(p.getY(k),p.getZ(k)));
+    assert.ok(Math.abs(r*o.parent.parent.scale.y-CAR.radius)<1e-5);
+  });
+  assert.equal(tyres,4);
 });
+
+function checkGlances(car,model) {
+  const vehicle=vehicleOf(car,model);
+  // Fleet bodies are instanced separately from the dashboard. Include
+  // their real near-tier triangles, especially box trucks and sleepers.
+  let outer=null;
+  if (model.entry) {
+    const shell=buildBody(car.spec.type),g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(shell.p,3));g.setIndex(shell.i);
+    outer=new THREE.Mesh(g,new THREE.MeshBasicMaterial());
+    outer.position.copy(model.entry);outer.updateMatrixWorld();
+  }
+  for (const view of ['hood','cockpit']) for (const aspect of [.48,1.6]) {
+    const camera=cameraOf(aspect),rig=createCameraRig(camera,empty);
+    rig.setView(view);rig.turn(.09,.04);
+    rig.update(2,{vehicle});
+    const before=camera.matrixWorld.clone();
+    for (const glance of [-1,1]) {
+      rig.update(1/60,{vehicle,input:{glance}});
+      assert.ok(camera.position.x*glance>car.spec.width/2);
+      for (const z of [-4,-11]) {
+        const target=new THREE.Vector3(glance*3.5,1-car.spec.cg,z).add(car.state);
+        const projected=target.clone().project(camera);
+        assert.ok(Math.abs(projected.x)<1 && Math.abs(projected.y)<1 && projected.z<1,car.spec.type);
+        const ray=new THREE.Raycaster(camera.position,target.sub(camera.position).normalize(),.22,4);
+        assert.equal(ray.intersectObject(model.group,true).length,0);
+        if (outer) assert.equal(ray.intersectObject(outer).length,0,car.spec.type);
+      }
+    }
+    rig.update(1/60,{vehicle,input:{}});
+    assert.ok(before.equals(camera.matrixWorld));
+  }
+  if (outer) {outer.geometry.dispose();outer.material.dispose();}
+}
 
 test('a garage jamb grazing the near plane shortens the chase boom',()=>{
   const a=new THREE.Vector3(0,1.6,0),b=new THREE.Vector3(0,2,-6);
@@ -111,6 +173,19 @@ test('all fleet cabs put the eye in the glass and the cluster below the road, in
     model.update(car,.016,{ground:{y:0,nx:0,ny:1,nz:0}});
     const meshes=[];scene.traverseVisible(o=>{if (o.isMesh) meshes.push(o);});
     assert.equal(meshes.length,2);
+    const wheel=meshes[1],eyeWorld=eye.clone().add(car.state);
+    model.setHands(false);
+    const bare=wheel.geometry.drawRange.count;
+    model.setHands(true);assert.ok(wheel.geometry.drawRange.count>bare);
+    for (const steer of [-spec.maxSteer,0,spec.maxSteer]) {
+      model.update(car,.016,{steer});model.group.updateMatrixWorld(true);
+      for (const x of [-.102,.102]) {
+        const aim=model.eye.clone().add(new THREE.Vector3(x,-.265,.55)).add(car.state);
+        const ray=new THREE.Raycaster(eyeWorld,aim.sub(eyeWorld).normalize(),.22,.75);
+        assert.equal(ray.intersectObject(wheel).length,0,type);
+      }
+    }
+    checkGlances(car,model);
     for (const mesh of meshes) for (const a of Object.values(mesh.geometry.attributes)) assert.ok(a.array.every(Number.isFinite),type);
     const position=meshes[0].geometry.attributes.position,before=position.array.slice();
     car.state.speed=22;car.state.rpm=3000;model.update(car,.016,{steer:.2});
@@ -150,9 +225,18 @@ test('freight finishes vary within the same instance list and service paint surv
   assert.equal(fleetPaint('sedan',paint,'motorway',.01),paint);
   assert.notEqual(fleetPaint('sedan',paint,'secondary',.01),paint);
   const parked=f.add({type:'van',paint,x:0,z:0,fixed:true});
-  parked.parked=true;assert.equal(f.take(parked).paint,parked.paint);
+  parked.parked=true;
+  const taken=f.take(parked);
+  assert.equal(taken.paint,parked.paint);assert.equal(taken.finish,parked.finish);
+  taken.who=.46;
   const camera=cameraOf();f.update(camera,1/60,0);
   assert.equal(f.tiers.trailer.near.count,queue.length);
+  const tag=f.tiers.van.near.mesh.geometry.attributes.aPaint.getW(0);
+  assert.equal(Math.floor(tag),parked.finish);
+  assert.ok(Math.abs((tag-Math.floor(tag))*2-taken.who)<.0001);
+  const mean=type=>Array.from({length:128},(_,i)=>finishOf(type,i/128)).reduce((a,b)=>a+b)/128;
+  assert.ok(mean('police')<mean('sedan') && mean('sedan')<mean('pickup'));
+  assert.ok(new Set(queue.map(c=>c.finish)).size>32);
   f.dispose();
 });
 

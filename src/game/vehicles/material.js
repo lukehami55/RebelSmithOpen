@@ -34,7 +34,7 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
   m.defines={...m.defines,...(wheel?{WHEEL:1}:{}),...(skin?{SKIN:1}:{}),...(skin && inside?{INTERIOR:1}:{})};
   const uBand={value:new THREE.Vector4(...band)};
   m.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,uniforms,{uBand,uNight:env.uNight});
+    Object.assign(shader.uniforms,uniforms,{uBand,uNight:env.uNight,uFilm:env.uWet,uShower:env.uRain,uSalt:env.uSnow});
     if (skin) {const {dispose,...own}=skin;void dispose;Object.assign(shader.uniforms,own);}
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
       attribute vec4 aColor;attribute vec3 aSurf;attribute vec4 aPaint;attribute vec4 aLights;attribute vec4 aWear;attribute vec2 aEdge;
@@ -50,21 +50,26 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       transformed=wearCrush(transformed,aEdge,aWear);
       #endif
       vDist=distance((modelMatrix*instanceMatrix)[3].xyz,uViewer);
-      vStand=step(aPaint.w,-.5)*(.6+.4*fract(-aPaint.w*7.));
+      vStand=aPaint.w<0.?aPaint.w:floor(aPaint.w)/256.;
       float kind=aSurf.z,blink=smoothstep(-.25,.25,sin(uTime*8.6));
+      // Optional work fittings share the lamp tag channel and body draw.
+      if (kind>8.5) {
+        if (fract(abs(vStand))<.55) transformed=vec3(0.);
+        kind=0.;
+      }
       float left=step(aLights.z,-.5)*step(-2.5,aLights.z)+step(1.5,aLights.z)*step(aLights.z,2.5),right=step(.5,aLights.z)*step(aLights.z,2.5);
       float flash=step(2.5,aLights.z),beat=step(.0,sin(uTime*11.)*sin(uTime*37.));
       vGlow=kind<.5?vec3(0.):kind<1.5?vec3(1.,.93,.82)*5.*aLights.x:kind<2.5?vec3(1.,.008,.006)*(.3*aLights.x+1.15*aLights.y):
         kind<3.5?vec3(1.,.3,.01)*1.7*blink*left:kind<4.5?vec3(1.,.3,.01)*1.7*blink*right:kind<5.5?vec3(1.,.97,.92)*2.2*aLights.w:
         kind<6.5?aColor.rgb*vec3(1.,.5,.3)*.9*aLights.x:kind<7.5?vec3(.02,.1,1.)*6.*flash*beat:vec3(1.,.01,.02)*5.*flash*(1.-beat);
       #ifdef SKIN
-      vSkin=aSkin;vWho=aPaint.w;vLamp=vec4(aLights.x,aLights.y,blink*left,blink*right);vReverse=aLights.w;
+      vSkin=aSkin;vWho=aPaint.w<0.?aPaint.w:fract(aPaint.w)*2.;vLamp=vec4(aLights.x,aLights.y,blink*left,blink*right);vReverse=aLights.w;
       #ifdef INTERIOR
       vFacing=mat3(modelMatrix)*mat3(instanceMatrix);vEye=(uViewer-(modelMatrix*instanceMatrix)[3].xyz)*vFacing;
       #endif
       #endif`);
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
-      uniform vec4 uBand;uniform float uNight;
+      uniform vec4 uBand;uniform float uNight,uFilm,uShower,uSalt;
       varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;varying vec4 vWear;varying vec3 vAt;varying vec2 vEdge;varying float vStand;float seasonCar=0.;
       #ifdef SKIN
       varying vec4 vLamp;varying float vReverse;varying mat3 vFacing;
@@ -77,11 +82,16 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       .replace('#include <color_fragment>',`vec3 base=vBody.rgb*vBody.rgb;
       diffuseColor.rgb=mix(base,vPaint*base,vBody.a);
       float bodyRough=vSurf.x,bodyMetal=vSurf.y;
+      float age=vStand<0.?-vStand-1.:vStand,film=max(uFilm,uShower*.7);
       #ifdef WHEEL
       // Spokes smear into a disc before they can strobe.
       float rim=1.-smoothstep(.6,.69,length(vAt.yz));
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.108,.112),rim*vWear.x);
       bodyRough=mix(bodyRough,.55,rim*vWear.x);bodyMetal*=1.-.6*rim*vWear.x;
+      float rubber=1.-rim;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.063,.053,.044),rubber*age*.32);
+      diffuseColor.rgb*=1.-.32*film*rubber;
+      bodyRough=mix(bodyRough,.41,rubber*film);
       if (vWear.w>.001) {float m=0.;wearSurface(vAt*.4,vec2(0.),vec4(0.,0.,0.,vWear.w),false,diffuseColor.rgb,bodyRough,m);}
       #else
       bool pane=vBody.a<.01 && vSurf.x<.09 && vBody.r<.2;
@@ -89,7 +99,23 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       ${SKIN_FRAGMENT}
       pane=pane || skinGlass>.5 || skinLamp>.5;
       #endif
-      seasonCar=vStand;
+      seasonCar=step(vStand,-.5)*(.6+.4*fract(-vStand*7.));
+      if (!pane && vDist<90.) {
+        // Road spray gathers on sills and rear panels. Salt dries pale,
+        // while fresh rain darkens dirt and sharpens paint reflections.
+        float closeUp=1.-smoothstep(48.,90.,vDist);
+        float line=.48+.30*age+.19*max(0.,-vEdge.x);
+        float dust=age*(1.-smoothstep(line-.34,line+.28,vAt.y));
+        if (dust>.001) {
+          float band=sin(vAt.z*6.+age*33.+vAt.x*4.)*.12;
+          dust*=closeUp*(.27+band+.13*uSalt);
+          vec3 soil=mix(vec3(.12,.089,.064),vec3(.34,.32,.28),uSalt)*(1.-.5*film);
+          diffuseColor.rgb=mix(diffuseColor.rgb,soil,dust);
+          bodyRough=mix(bodyRough,.82,dust);
+          bodyMetal*=1.-dust;
+        }
+        bodyRough=mix(bodyRough,.19,film*closeUp*.34);
+      }
       if (dot(vWear,vWear)>1e-6) wearSurface(vAt,vEdge,vWear,pane,diffuseColor.rgb,bodyRough,bodyMetal);
       #endif`)
       .replace('#include <roughnessmap_fragment>','float roughnessFactor=bodyRough;')
@@ -104,6 +130,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-4'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'');
+  m.customProgramCacheKey=()=>'game-vehicle-5'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'');
   return m;
 }

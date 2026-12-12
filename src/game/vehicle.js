@@ -1,6 +1,7 @@
 // A vehicle the player can drive: fixed-step physics with interpolation, continuous collision,
 // tyre smoke, skid marks, exhaust, nitro, sparks, damage and fire. The model is supplied.
 import {createCar,STEP,CAR} from './physics/car.js';
+import {alignHubs} from './vehicles/contact.js';
 import {collideWorld,collideVehicle} from './physics/crash.js';
 import {insideRing,discOverlap} from './physics/shapes.js';
 import {surfaceOf,weather} from './physics/surfaces.js';
@@ -25,6 +26,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
   const scratch={y:0,nx:0,ny:1,nz:0,surface:'building'};
   function ground(x,z,y) {
     const g=(world.floorAt ?? world.groundAt)(x,z,y);
+    if (g?.surface==='road' && !g.onDeck && !g.provisional && world.roadWear) g.wear=world.roadWear(x,z);
     // Stand-in terrain meets the finished road where the car leaves it, and eases to its own height.
     if (g?.provisional && lastGround!==null) {
       if (bridge===null) bridge=lastGround-g.y;
@@ -115,6 +117,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     self.cameraBodies=active?others:null;
     if (!placed && world.groundAt(s.x,s.z)) place(s.x,s.z,car.heading());
     weather.snow=env.uSnow?.value ?? 0;weather.ice=env.uIce?.value ?? 0;
+    weather.wet=env.uWet?.value ?? 0;
     const drive=wrecked?{brake:.4}:active?drowned?{...input,throttle:0,boost:false}:input:{brake:1};
     nearby=world.colliders(s.x,s.z,spec.length/2+4.8+s.speed*.12).slice();
     tops.length=0;
@@ -147,6 +150,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
       o.len=p.len+(w.len-p.len)*a;o.steer=p.steer+(w.steer-p.steer)*a;o.angle=p.angle+wrap(w.angle-p.angle)*a;
     }
     heading=Math.atan2(2*(v.qx*v.qz+v.qy*v.qw),1-2*(v.qx*v.qx+v.qy*v.qy));
+    alignHubs(v,car,lost);
     const g=world.groundAt(v.x,v.z,v.y);
     if (g?.provisional) {away+=s.speed*dt;if (bridge!==null && Math.abs(bridge)<40) g.y+=bridge*Math.max(0,1-away/140);} else {bridge=null;away=0;}
     onGround=!!g;

@@ -24,7 +24,7 @@ function out(S,points,m,inner,light=0) {
   S.face(n[0]*(c[0]-i[0])+n[1]*(c[1]-i[1])+n[2]*(c[2]-i[2])<0?points.toReversed():points,m,light);
 }
 /** A smooth pod: an ellipsoid with flattened faces. */
-function pod(S,[cx,cy,cz],[rx,ry,rz],m,{n=10,rows=5,power=.6,back=1}={}) {
+export function pod(S,[cx,cy,cz],[rx,ry,rz],m,{n=10,rows=5,power=.6,back=1}={}) {
   const start=S.count,sgn=Math.sign,pw=(v,e)=>sgn(v)*Math.pow(Math.abs(v),e),grid=[];
   for (let j=0;j<=rows;j++) {
     const v=-Math.PI/2+Math.PI*j/rows,row=[];
@@ -64,6 +64,19 @@ export function fittings(S,spec,form,detail) {
   mirrors(S,spec,form,detail);
   if (spec.lightbar) lightbar(S,spec,top,low);
   if (spec.bus) {busParts(S,spec,near);return;}
+  // Crossover chest and roof bars on a subset of working vehicles. Kept
+  // through the middle tier so they don't pop off at the first transition.
+  if (spec.bed && !low) {
+    const z=spec.bed[1]-.06,y=top(z);
+    S.box(-.78,.87,z-.47,.78,y+.09,z,M.dark,LIGHT.work);
+    S.box(-.91,y+.09,z-.49,.91,y+.14,z+.01,M.alloy,LIGHT.work);
+    if (near) for (const x of [-.48,.48]) S.box(x-.05,y-.01,z-.485,x+.05,y+.055,z-.47,M.chrome,LIGHT.work);
+  }
+  if (spec.panel && !low) for (const z of [rear+.66,.28]) {
+    const y=top(z);
+    S.box(-.89,y+.044,z-.032,.89,y+.082,z+.032,M.alloy,LIGHT.work);
+    for (const x of [-.69,.69]) S.box(x-.04,y-.076,z-.065,x+.04,y+.045,z+.065,M.black,LIGHT.work);
+  }
   if (spec.livery==='police' && !low) { // push bar
     for (const x of [-.32,.32]) S.box(x-.03,clear+.12,front-.02,x+.03,clear+.62,front+.07,M.black);
     S.box(-.5,clear+.28,front+.02,.5,clear+.34,front+.08,M.black);S.box(-.5,clear+.5,front+.02,.5,clear+.56,front+.08,M.black);

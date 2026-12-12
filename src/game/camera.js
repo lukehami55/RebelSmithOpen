@@ -44,11 +44,37 @@ export function trafficFraction(a,b,bodies,radius) {
   return free;
 }
 
+// A narrow trunk can fit between every corner ray. Intersect the lens
+// centre's path with the inflated cylinder and its height interval once.
+function postFraction(world,a,b,radius,free) {
+  if (!world.colliders) return free;
+  const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,len2=dx*dx+dz*dz;
+  const list=world.colliders((a.x+b.x)/2,(a.z+b.z)/2,Math.sqrt(len2)/2+radius);
+  for (const c of list ?? []) {
+    if (c.type!=='cylinder' || c.gone || c.open || c.kind==='car') continue;
+    const x=a.x-c.x,z=a.z-c.z,r=c.r+radius,dist=x*x+z*z-r*r;
+    let lo=0,hi=free;
+    if (len2>1e-10) {
+      const dot=x*dx+z*dz,d=dot*dot-len2*dist;
+      if (d<0) continue;
+      const root=Math.sqrt(d);
+      lo=Math.max(lo,(-dot-root)/len2);hi=Math.min(hi,(-dot+root)/len2);
+    } else if (dist>0) continue;
+    const y0=c.y0-radius-a.y,y1=c.y1+radius-a.y;
+    if (Math.abs(dy)>1e-8) {
+      lo=Math.max(lo,(dy>0?y0:y1)/dy);hi=Math.min(hi,(dy>0?y1:y0)/dy);
+    } else if (y0>0 || y1<0) continue;
+    if (lo<=hi) free=lo;
+  }
+  return free;
+}
+
 // Sample the swept near plane as well as the sight line. Keep the cheap shared
 // line test for traffic visibility, the simulator and the other camera rigs.
 const probeA=new THREE.Vector3(),probeB=new THREE.Vector3(),offset=new THREE.Vector3();
 export function chaseFraction(world,a,b,bodies,radius=.32) {
   let free=Math.min(clearFraction(world,a,b,radius,0),trafficFraction(a,b,bodies,radius));
+  free=postFraction(world,a,b,radius,free);
   const dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz) || 1;
   for (let i=0;i<4 && free>.01;i++) {
     const side=(i&1?1:-1)*radius*.88/len;
@@ -114,7 +140,9 @@ export function createCameraRig(camera,world) {
     const p=look.pitch,cp=Math.cos(p);
     want.set(pivot.x-Math.sin(yaw)*cp*dist,pivot.y+Math.sin(p)*dist+.12,pivot.z-Math.cos(yaw)*cp*dist);
     const free=chaseFraction(world,pivot,want,car.cameraBodies,clamp(camera.near*Math.hypot(camera.aspect,1)*Math.tan(fov*Math.PI/360),.29,.48));
-    boom=free<boom?free:damp(boom,free,2.6,dt);
+    // Clear obstacles immediately. Limit outward speed in metres per
+    // second too, so a bus or a zoomed-out boom cannot spring back a metre.
+    boom=free<boom?free:Math.min(boom+10*dt/dist,damp(boom,free,2.6,dt));
     pos.lerpVectors(pivot,want,boom);
     const tight=1-smoothstep(.2,.62,boom);
     target.set(s.x+Math.sin(head)*.5+Math.sin(yaw)*tight,lerp(ySmooth+.72+tall*.4,pivot.y-.08,tight),s.z+Math.cos(head)*.5+Math.cos(yaw)*tight);
@@ -123,13 +151,22 @@ export function createCameraRig(camera,world) {
     fov=damp(fov,baseFov-2+13*smoothstep(8,62,speed),3,dt);
     void input;
   }
-  function inCar(dt,car) {
+  function inCar(dt,car,glance) {
     const s=car.view,cock=driveView==='cockpit',seat=car.model.cockpit ?? car.model.eye;
     const hood=car.model.hood,point=cock?seat:hood;
     carQ.set(s.qx,s.qy,s.qz,s.qw);
     pos.set(point?.x ?? 0,point?.y ?? .44,point?.z ?? 1.22).applyQuaternion(carQ).add(s);
+    // Hold for a view down the chosen flank, even on solid-sided vans.
+    // A cut avoids panning through pillars. Keep the player's look intact
+    // and use the existing render pass, including actual moving traffic.
+    const side=Math.sign(glance || 0);
+    if (side) {
+      want.set(side*((car.spec?.width ?? 2)/2+.23),seat.y+.075,seat.z).applyQuaternion(carQ).add(s);
+      pos.lerp(want,chaseFraction(world,pos,want,car.cameraBodies,.23));
+    }
     carQ.multiply(flip);
-    q.setFromEuler(e.set(-look.pitch-(cock?.035:.06),look.orbit,0,'YXZ'));
+    if (side) q.setFromEuler(e.set(-.14,side*2.70,0,'YXZ'));
+    else q.setFromEuler(e.set(-look.pitch-(cock?.035:.06),look.orbit,0,'YXZ'));
     quat.copy(carQ).multiply(q);
     followYaw=car.heading();
     const narrow=1-smoothstep(.55,1.3,camera.aspect);
@@ -192,7 +229,7 @@ export function createCameraRig(camera,world) {
       // world point would fall a car length behind in a fraction of a second.
       if (blend<1 && followBlend) from.sub(lastDrive).add(vehicle.view);
       lastDrive.copy(vehicle.view);
-      if (driveView==='chase') chase(dt,vehicle,input); else inCar(dt,vehicle);
+      if (driveView==='chase') chase(dt,vehicle,input); else inCar(dt,vehicle,input?.glance);
     }
     else if (mode==='walk') walk(dt,walker);
     else fly(dt,drone);

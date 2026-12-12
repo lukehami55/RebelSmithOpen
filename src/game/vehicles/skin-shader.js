@@ -83,7 +83,6 @@ skinGlass=0.;skinLamp=0.;skinGlow=vec3(0.);
 if (vSkin.x>=0.) {
   // Stable per instance across all four tiers. Older paint scatters the
   // highlight and loses saturation, with a matching haze on the glass.
-  float age=fract(abs(vWho)*19.37+dot(vPaint,vec3(1.3,3.7,2.1)));
   bodyRough=mix(.245,.475,age);
   bodyMetal=mix(.26,.14,age);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.32,.314,.29),age*age*.09);
@@ -106,7 +105,7 @@ if (vSkin.x>=0.) {
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.006),groove*.94);
   bodyRough=mix(bodyRough,.8,groove);bodyMetal*=1.-groove;
   float trim=edgeOf(s0.a,px),glass=edgeOf(s0.b,px),lamp=edgeOf(s1.r,px),amber=edgeOf(s1.g,px),bright=edgeOf(s1.b,px);
-  vec3 tc=vec3(.013);float tr=.55,tm=0.;
+  vec3 tc=vec3(.013+.018*age);float tr=.48+.27*age,tm=0.;
   if (vSkin.y>.54 && vSkin.x<.49 && uGrille.w>.5) { // the grille's own bars
     float in_=step(uGrille.x,vAt.y)*step(vAt.y,uGrille.y),f=px/.052,bars=abs(fract((vAt.y-uGrille.x)/.052)-.5)*2.,k;
     if (uGrille.w<2.5 && uGrille.w>1.5) {vec2 m=vec2(vAt.x,vAt.y)/.034;m=abs(fract(vec2(m.x+m.y,m.x-m.y))-.5)*2.;k=smoothstep(.62-px*25.,.62+px*25.,max(m.x,m.y));k=mix(k,.35,clamp(px/.02,0.,1.));}

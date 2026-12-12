@@ -5,12 +5,14 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {bakedGeometry} from '../assets.js';
 import {CAR} from '../physics/car.js';
 import {ENGINE} from '../physics/engine.js';
+import {env} from '../../render/environment.js';
 import {damp,smoothstep} from '../core/math.js';
 import {burnOf,WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
 import {contactTexture} from './contact.js';
 import {colouredMesh} from './cabin.js';
 import {plate} from './parts.js';
 import {Shell,M} from './shell.js';
+import {addGrips,handTurn} from './grips.js';
 
 // The source emissive texture has a fixed digital speed of zero. Use its
 // existing trapezoidal UV island for live instruments, leaving speed and units
@@ -28,15 +30,15 @@ function instruments(material) {
     if (key===previous) return;
     previous=key;
     ctx.fillStyle='#000';ctx.fillRect(0,0,384,80);
-    ctx.textAlign='center';ctx.fillStyle='#ffce83';ctx.font='bold 54px sans-serif';
-    ctx.fillText(gear<0?'R':gear===0?'N':String(gear),192,60);
-    ctx.font='bold 16px sans-serif';
-    ctx.fillText('RPM',99,34);ctx.fillText('BOOST',285,34);
+    ctx.textAlign='center';ctx.fillStyle='#ffe5b4';ctx.font='bold 64px sans-serif';
+    ctx.fillText(gear<0?'R':gear===0?'N':String(gear),192,63);
+    ctx.font='bold 21px sans-serif';
+    ctx.fillText('RPM',99,31);ctx.fillText('BOOST',285,31);
     for (let i=0;i<14;i++) {
       ctx.fillStyle=i>=rpm?'#473628':i>=12?'#ff4732':'#ffb655';
-      ctx.fillRect(47+i*7.5,43,5,16);
+      ctx.fillRect(47+i*7.5,39,5.5,21);
       ctx.fillStyle=i>=boost?'#243943':'#79cbdc';
-      ctx.fillRect(233+i*7.5,43,5,16);
+      ctx.fillRect(233+i*7.5,39,5.5,21);
     }
     map.needsUpdate=true;
   }
@@ -90,10 +92,20 @@ export function createPlayerCar(scene,assets) {
   const body=new THREE.Group();
   group.add(body);
   const wheels=CAR.wheels.map(()=>{const pivot=new THREE.Group(),spin=new THREE.Group();pivot.add(spin);group.add(pivot);return {pivot,spin};});
-  const uWear={value:new THREE.Vector4()},coated=[],discs=[];
+  const uWear={value:new THREE.Vector4()},coated=[],discs=[],tyres=[];
   let door=null;
   const lamps={brake:[],head:[],reverse:[]},levels={brake:0,head:0,reverse:0};
   let inside=false,display=null,ready=false,steeringWheel=null,wheelAxis=null;
+  let gloves=null,hands=true,glass=null;
+  function showCabin() {
+    if (gloves) gloves.visible=inside && hands;
+    if (glass) {
+      glass.opacity=inside?.065:.32;
+      const side=inside?THREE.BackSide:THREE.FrontSide;
+      if (glass.side!==side) {glass.side=side;glass.needsUpdate=true;}
+      glass.envMapIntensity=inside?.48:1.12;
+    }
+  }
   const owned=[],eye=new THREE.Vector3(.36,.335,-.1),cockpit=eye.clone();
   const stand=new THREE.Mesh(new THREE.BoxGeometry(1.8,.6,4.3).translate(0,.1,0),new THREE.MeshStandardMaterial({color:0x6b1016,roughness:.4}));
   body.add(stand);
@@ -119,10 +131,8 @@ export function createPlayerCar(scene,assets) {
     f.normalize();
     const up=new THREE.Vector3(0,1,0),left=new THREE.Vector3().crossVectors(up,f).normalize();
     const toCar=new THREE.Matrix4().makeBasis(left,up.crossVectors(f,left),f).invert();
-    const radius=new THREE.Box3().setFromObject(nodes[0]).getSize(new THREE.Vector3()).y/2*scale;
     const mid=front.clone().add(rear).multiplyScalar(.5).applyMatrix4(toCar).multiplyScalar(scale);
     const base=new THREE.Matrix4().makeTranslation(-mid.x,-mid.y-(CAR.cg-CAR.radius),-mid.z).multiply(new THREE.Matrix4().makeScale(scale,scale,scale)).multiply(toCar);
-    void radius;
     const wheelSet=new Set();
     nodes.forEach(n=>n.traverse(o=>wheelSet.add(o)));
     const mats=new Map();
@@ -130,13 +140,16 @@ export function createPlayerCar(scene,assets) {
       if (mats.has(m)) return mats.get(m);
       let out=m;
       const n=m.name;
-      if (/^Glass/i.test(n)) out=new THREE.MeshStandardMaterial({name:'Glass',color:0x31454c,roughness:.105,metalness:0,transparent:true,opacity:.32,envMapIntensity:1.12,depthWrite:false});
+      if (/^Glass/i.test(n)) glass=out=new THREE.MeshStandardMaterial({name:'Glass',color:0x31454c,roughness:.105,metalness:0,transparent:true,opacity:.32,envMapIntensity:1.12,depthWrite:false});
       else {
         out=m.clone();
         out.transmission=0;out.iridescence=0;
-        if (n==='Dashboard') {display=instruments(out);owned.push(display.map);}
+        if (n==='Dashboard') {out.roughness=.73;out.envMapIntensity=.25;display=instruments(out);owned.push(display.map);}
+        if (n==='Interior 3 Carmine') {out.color.setHex(0x532328);out.roughness=.69;out.envMapIntensity=.58;}
+        if (n==='Interior 1') {out.color.setHex(0x1e2024);out.roughness=.55;}
         if (/^Paint/i.test(n)) {out.metalness=Math.min(out.metalness ?? .4,.36);out.envMapIntensity=1;if (out.isMeshPhysicalMaterial) {out.clearcoat=.86;out.clearcoatRoughness=.14;}}
         if (/^Rim1/i.test(n)) {out.color.setHex(0x535960);out.roughness=.28;out.metalness=.76;}
+        if (/^Tire/i.test(n)) tyres.push(out);
         if (/^Brakelight/i.test(n)) {
           out.color.setHex(0xb20711);out.roughness=.15;
           out.emissive=new THREE.Color(1,.008,.006);out.emissiveIntensity=0;out.emissiveMap=null;lamps.brake.push(out);
@@ -201,10 +214,18 @@ export function createPlayerCar(scene,assets) {
       holder.position.copy(p);eye.set(p.x,p.y+.235,p.z-.4);
       // Keep the driver's hand targets on the authored wheel. Move the
       // viewpoint independently, just under the sloping glass.
-      cockpit.set(p.x,p.y+.283,p.z-.525);
+      cockpit.set(p.x,p.y+.303,p.z-.525);
+      // The source includes the stalk in the bounds. Its rim sits 90 mm
+      // closer to the driver, canted 19 degrees above the steering axis.
+      p.z-=.09;holder.position.copy(p);
       gather(o=>steerSet.has(o),new THREE.Matrix4().makeTranslation(-p.x,-p.y,-p.z).multiply(base),holder,'steering',false);
+      const grips=new Shell();
+      addGrips(grips,.149);
+      gloves=colouredMesh(grips,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.68}));
+      gloves.name='Driving gloves';gloves.rotation.x=.33;holder.add(gloves);
+      owned.push(gloves.geometry,gloves.material);
       body.add(holder);
-      steeringWheel=holder;wheelAxis=new THREE.Vector3(0,-.42,.9).normalize();
+      steeringWheel=holder;wheelAxis=new THREE.Vector3(0,0,1).applyQuaternion(gloves.quaternion);
     }
     nodes.forEach((node,i)=>{
       const p=c[i].clone().applyMatrix4(base);
@@ -215,12 +236,20 @@ export function createPlayerCar(scene,assets) {
       const mine=o=>{for (let q=o;q;q=q.parent) if (q===node) return true;return false;},pad=o=>/BrakePad/i.test(o.name);
       gather(o=>mine(o) && !pad(o),straight,wheels[i].spin,'wheel');
       gather(o=>mine(o) && pad(o),straight,wheels[i].pivot,'caliper'); // the caliper does not turn with the wheel
+      // Axle spacing sets the overall GLB scale. Measure the straightened
+      // tread separately: its authored radius is about 8 mm too large.
+      const tread=wheels[i].spin.getObjectByName('wheel Tiretread')?.geometry.attributes.position;
+      if (tread) {
+        let r=0;
+        for (let k=0;k<tread.count;k++) r=Math.max(r,Math.hypot(tread.getY(k),tread.getZ(k)));
+        if (r>0) wheels[i].pivot.scale.set(1,CAR.radius/r,CAR.radius/r);
+      }
       wheels[i].x=p.x;
       const disc=new THREE.Mesh(new THREE.CircleGeometry(.272,28),new THREE.MeshStandardMaterial({map:BLUR(),transparent:true,opacity:0,roughness:.5,metalness:.3,depthWrite:false}));
       disc.rotation.y=p.x>0?Math.PI/2:-Math.PI/2;disc.position.x=Math.sign(p.x)*.139;disc.visible=false;disc.renderOrder=4;
       wheels[i].pivot.add(disc);discs.push(disc);owned.push(disc.geometry,disc.material);
     });
-    ready=true;
+    showCabin();ready=true;
     return true;
   });
   const Q=new THREE.Quaternion(),N=new THREE.Vector3(),UP=new THREE.Vector3(0,1,0),QY=new THREE.Quaternion();
@@ -228,12 +257,16 @@ export function createPlayerCar(scene,assets) {
   return {
     group,body,loading,contact,eye,cockpit,hood:{x:0,y:.495,z:1.07},
     get ready() {return ready;},
-    setInside(v) {inside=v;},
+    setInside(v) {if (inside!==v) {inside=v;showCabin();}},
+    setHands(v) {hands=v;showCabin();},
     hideStandIn() {},
     /** Copy the physics pose. ground: {y,nx,ny,nz} under the car. */
     update(car,dt,{lights=false,ground=null,steer=0,wear=null,doorAngle=0,night=0,lost=0}={}) {
       const s=car.state;
       if (inside) display?.read(s);
+      const wet=Math.max(env.uWet.value,env.uRain.value*.7);
+      for (const m of tyres) m.roughness=.79-.37*wet;
+      if (glass) glass.roughness=.105+.075*env.uRain.value;
       group.position.set(s.x,s.y,s.z);
       group.quaternion.set(s.qx,s.qy,s.qz,s.qw);
       s.wheels.forEach((w,i)=>{
@@ -248,7 +281,7 @@ export function createPlayerCar(scene,assets) {
       const intact=1-burnOf(wear?.[3] ?? 0);
       if (wear) {uWear.value.fromArray(wear);for (const m of coated) m.clearcoat=.86*intact;}
       if (door) door.rotation.y=-doorAngle;
-      if (steeringWheel) steeringWheel.quaternion.setFromAxisAngle(wheelAxis,-steer*3.2);
+      if (steeringWheel) steeringWheel.quaternion.setFromAxisAngle(wheelAxis,inside?handTurn(steer):-steer*3.2);
       const reversing=s.gear===-1 && s.throttle>.05;
       levels.brake=damp(levels.brake,s.brake>.08 || s.handbrake?1:0,20,dt);
       levels.head=damp(levels.head,lights?1:0,5,dt);
@@ -257,13 +290,13 @@ export function createPlayerCar(scene,assets) {
       for (const m of lamps.head) m.emissiveIntensity=(levels.head*4.5+.13)*(1+night)*intact;
       for (const m of lamps.reverse) m.emissiveIntensity=levels.reverse*2.4;
       if (ground) {
-        const lift=Math.max(0,s.y-s.wheels[0].len-ground.y);
+        const lift=Math.max(0,s.y-CAR.cg-ground.y);
         contact.visible=true;
         contact.position.set(s.x,ground.y+.02,s.z);
         N.set(ground.nx,ground.ny,ground.nz);
         Q.setFromUnitVectors(UP,N);
         contact.quaternion.copy(Q).multiply(QY.setFromAxisAngle(UP,car.heading()));
-        contact.material.opacity=.95*Math.max(0,1-Math.max(0,lift-.35)/2.2);
+        contact.material.opacity=.95*(1-smoothstep(.08,1.4,lift));
       } else contact.visible=false;
     },
     setVisible(v) {group.visible=v;contact.visible=v;},

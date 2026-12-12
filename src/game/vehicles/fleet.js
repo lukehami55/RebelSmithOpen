@@ -55,6 +55,19 @@ export function fleetPaint(type,paint,route,seed) {
   return paint;
 }
 
+// Keep age with the vehicle when drivers change or a parked car is claimed.
+// A few nearly new examples in every class, more road film on working stock.
+export function finishOf(type,seed) {
+  const work=['pickup','van','truck','semi','rig','trailer','bus'].includes(type);
+  const service=type==='ambulance' || type==='police';
+  const age=(seed*17+.31)%1;
+  return Math.floor(255*(work?Math.sqrt(age):service?age*.48:age*age));
+}
+
+// The existing fourth paint component carries the driver. Negative values
+// still mean parked. Live cars store an age byte and a fractional driver.
+const paintTag=car=>car.fixed?car.who:car.finish+car.who*.5;
+
 function geometryOf(shell,spec=null) {
   const g=new THREE.BufferGeometry(),a=shell.arrays(),edge=new Int8Array(a.position.length/3*2);
   if (spec) for (let k=0;k<edge.length/2;k++) {
@@ -169,7 +182,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
       for (let k=0;k<16;k++) M[m+k]=matrix[k];
       if (paint) {
         const o=n*4,c=car.paint,l=car.lamps;
-        P[o]=c[0];P[o+1]=c[1];P[o+2]=c[2];P[o+3]=car.who;
+        P[o]=c[0];P[o+1]=c[1];P[o+2]=c[2];P[o+3]=paintTag(car);
         L[o]=l[0];L[o+1]=l[1];L[o+2]=l[2];L[o+3]=l[3];
         R[o]=wear[0];R[o+1]=wear[1];R[o+2]=wear[2];R[o+3]=wear[3];
       }
@@ -292,7 +305,7 @@ function drawOf(list,garages) {
   }
   for (const type in by) {
     const cars=by[type],n=cars.length,b={n,m:new Float32Array(n*16),paint:new Float32Array(n*4),lights:new Float32Array(n*4),wear:new Float32Array(n*4)};
-    cars.forEach((car,k)=>{b.m.set(car.matrix,k*16);const c=car.paint;b.paint.set([c[0],c[1],c[2],car.who],k*4);b.lights.set(car.lamps,k*4);b.wear.set(car.wear,k*4);});
+    cars.forEach((car,k)=>{b.m.set(car.matrix,k*16);const c=car.paint;b.paint.set([c[0],c[1],c[2],paintTag(car)],k*4);b.lights.set(car.lamps,k*4);b.wear.set(car.wear,k*4);});
     by[type]=b;
   }
   return {by,covered,up,low,ids};
@@ -607,15 +620,16 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     M4.toArray(car.matrix);
   }
   const serial={};
-  function add({type='sedan',x=0,y=0,z=0,yaw=0,pitch=0,roll=0,paint=[.5,.5,.5],fixed=false,route=null,basePaint=null}) {
+  function add({type='sedan',x=0,y=0,z=0,yaw=0,pitch=0,roll=0,paint=[.5,.5,.5],fixed=false,route=null,basePaint=null,finish=0}) {
     if (!SPECS[type]) type='sedan';
     // Packet order can change with tile loads. Keep parked finishes tied to
     // their spot and preserve them when take() promotes one to a live car.
     if (!basePaint) {
       const seed=fixed?Math.abs(Math.sin(x*43.71+z*17.83)*8191)%1:((serial[type]=(serial[type] ?? 0)+1)*.61803398875)%1;
       paint=fleetPaint(type,paint,route,seed);
+      finish=finishOf(type,seed);
     }
-    const car={type,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,who:fixed?-1-Math.abs(Math.sin(x*12.9+z*78.2)):0,char:0,basePaint:paint};
+    const car={type,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,finish,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,who:fixed?-1-finish/256:0,char:0,basePaint:paint};
     pose(car);
     cars.add(car);
     moving.add(car);
@@ -672,17 +686,20 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   /** Wheels for one vehicle near the camera. */
   function pushWheels(car,into=null) {
     const {spec}=car,list=wheels[spec.wheel],m=car.matrix;
-    spins[0]=smoothstep(16,42,Math.abs(car.spin));spins[3]=car.wear[3];
+    spins[3]=car.wear[3];
     let all=axlesOf.get(spec);
     if (!all) axlesOf.set(spec,all=wheelsOf(spec));
     for (let k=0;k<all.length*2;k++) {
-      if (k<4 && car.lost>>k&1) continue;
+      // Both tractor rear axles ride the same suspension pair.
+      const index=k<4?k:k-2,pose=car.wheelPoses?.[index];
+      if (car.lost>>index&1) continue;
       const w=all[k>>1],x=w[0],r=w[1],a=w[2],twin=w[3],side=k%2?-1:1;
-      E.set(0,0,0);
+      const angle=pose?.angle ?? car.wheelAngle,steer=pose?.steer ?? (k<2 && !spec.trailer?car.steer:0);
+      spins[0]=smoothstep(16,42,Math.abs(pose?.spin ?? car.spin));
       // Axle along x; the right-hand wheel is turned to face out, so it spins the other way.
-      Q.setFromEuler(E.set(side>0?car.wheelAngle:-car.wheelAngle,(k<2 && !spec.trailer?car.steer:0)+(side>0?0:Math.PI),0,'YXZ'));
+      Q.setFromEuler(E.set(side>0?angle:-angle,steer+(side>0?0:Math.PI),0,'YXZ'));
       for (let d=0;d<(twin?2:1);d++) {
-        W.compose(V.set(side*(x-d*r*.64),car.hubs && k<4?car.hubs[k]:r,a),Q,S3.setScalar(r));
+        W.compose(V.set(side*(x-d*r*.64),car.hubs?.[index] ?? r,a),Q,S3.setScalar(r));
         M4.fromArray(m).multiply(W);
         if (into) into(list,M4.elements,car,spins);else list.push(M4.elements,car,spins);
       }
@@ -736,14 +753,14 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     rm=grow(rm,16);rp=grow(rp,4);rl=grow(rl,4);rw=grow(rw,4);rowCap=c;
   };
   /** One row staged: a matrix, its car's paint and lamps, a wear. */
-  const row=(m,car,w)=>{rowRoom(rk+1);rm.set(m,rk*16);const c=car.paint,o=rk*4;rp[o]=c[0];rp[o+1]=c[1];rp[o+2]=c[2];rp[o+3]=car.who;rl.set(car.lamps,o);rw.set(w,o);rk++;};
+  const row=(m,car,w)=>{rowRoom(rk+1);rm.set(m,rk*16);const c=car.paint,o=rk*4;rp[o]=c[0];rp[o+1]=c[1];rp[o+2]=c[2];rp[o+3]=paintTag(car);rl.set(car.lamps,o);rw.set(w,o);rk++;};
   const wheelRow=(list,m,car,w)=>row(m,car,w);
   /** The rows staged, as a block. */
   const cut=()=>({n:rk,m:rm.slice(0,rk*16),paint:rp.slice(0,rk*4),lights:rl.slice(0,rk*4),wear:rw.slice(0,rk*4)});
   /** A block of the cars gathered for one list: matrices, paint, lamps and wear end to end. */
   const blockOfGather=g=>{
     const n=g.n,b={n,m:new Float32Array(n*16),paint:new Float32Array(n*4),lights:new Float32Array(n*4),wear:new Float32Array(n*4)};
-    for (let k=0;k<n;k++) {const car=g.a[k];b.m.set(car.matrix,k*16);const c=car.paint;b.paint[k*4]=c[0];b.paint[k*4+1]=c[1];b.paint[k*4+2]=c[2];b.paint[k*4+3]=car.who;b.lights.set(car.lamps,k*4);b.wear.set(car.wear,k*4);}
+    for (let k=0;k<n;k++) {const car=g.a[k];b.m.set(car.matrix,k*16);const c=car.paint;b.paint[k*4]=c[0];b.paint[k*4+1]=c[1];b.paint[k*4+2]=c[2];b.paint[k*4+3]=paintTag(car);b.lights.set(car.lamps,k*4);b.wear.set(car.wear,k*4);}
     return b;
   };
   /** Is d within MOVE of a distance where what a parked car draws changes (EDGES)? */
