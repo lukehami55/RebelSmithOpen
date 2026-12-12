@@ -56,6 +56,26 @@ vec3 detail(vec2 w,float scale,float layer){
 vec3 detailSlope(vec2 w,float scale,float layer){return gNear>0.?textureGrad(detailNormal,vec3(w/scale,layer),gDx/scale,gDy/scale).xyz*2.-1.:vec3(0.,0.,1.);}
 `;
 
+// A coarser aggregate keeps some contrast in the filtered scan at wheel height.
+// The verge and the seals reuse the same three noise bands as the surface.
+const ASPHALT=/* glsl */`
+      float px=max(length(gDx),length(gDy)),fade=1.-smoothstep(44.,112.,range);
+      float wear=gNoise(n*.29+11.),grit=gNoise(n*2.7+4.)-.5;
+      float chip=0.;
+      if (px<.1) chip=(gNoise(n*11.3)-.5)*(1.-smoothstep(.035,.1,px));
+      grit*=1.-smoothstep(.12,.38,px);
+      float rim=step(0.,seasonEdge)*(1.-smoothstep(.12,.84,seasonEdge+.35*grit+.12*chip));
+      float aged=smoothstep(.32,.82,age);
+      float binder=(1.-smoothstep(.18,.29,.68*wear+.32*drift+.07*grit))*aged;
+      vec3 stone=detail(n,1.52,5.)-1.;
+      float contrast=1.6+.56*age+.32*rim-.52*binder;
+      near=flatColor*(1.+max(vec3(-.7),stone*contrast));
+      near*=1.+(.12+.06*age)*(wear-.5)+.15*grit+.12*chip;
+      // Fresher binder is cooler than the exposed, dusty stone at the edge.
+      near*=1.+fade*(rim*(.12+.23*grit+.13*chip)-vec3(.16,.145,.12)*binder);
+      slope=detailSlope(n,1.52,5.);
+      slope.xy*=.86+.56*age+.36*rim-.45*binder;`;
+
 // near: full kit finish. flatColor: the same finish averaged, used beyond its range.
 const KINDS={
   ground:{range:[70,240],body:/* glsl */`
@@ -188,24 +208,18 @@ const KINDS={
     float tone=mix(.058,.2,smoothstep(.1,.9,age))*mix(.92,1.08,drift);
     flatColor=mix(vec3(1.,.985,.955),vec3(1.,.972,.925),smoothstep(.6,.9,age))*tone;
     if (f<1.) {
-      float grit=gFbm(w*2.3),wear=gFbm(w*.31+11.);
-      near=flatColor*detail(w,1.15,5.)*mix(.92,1.08,grit)*mix(.93,1.05,wear);
-      // Abraded aggregate at the rim, interrupted by darker sealed
-      // patches on older pavement. Paint is laid separately over this.
-      float rim=step(0.,seasonEdge)*(1.-smoothstep(.12,.78,seasonEdge+(grit-.5)*.42));
-      float seal=smoothstep(.62,.72,wear*.75+drift*.25)*smoothstep(.42,.76,age);
-      float fade=1.-smoothstep(44.,112.,range);
-      near*=1.+fade*(rim*(.11+.32*(grit-.5))-(.04+.18*age)*seal);
-      slope=detailSlope(w,1.15,5.);
-      slope.xy*=.44+.23*age+.23*rim;
-      // A narrow dark join at the boundary between two age classes. Gradual
-      // transitions between roads have too little contrast to make a seam.
+      ${ASPHALT}
+      // A cut between old and reinstated pavement follows the local pair
+      // of ages. The ordinary gradual blend between streets has no join.
       if (range<92. && age>.39 && age<.76) {
         vec3 atAge=vec3((w-coverBox.xy)*coverBox.zw,2.);
-        float across=abs(textureLodOffset(cover,atAge,0.,ivec2(1,0)).g-textureLodOffset(cover,atAge,0.,ivec2(-1,0)).g);
-        float along=abs(textureLodOffset(cover,atAge,0.,ivec2(0,1)).g-textureLodOffset(cover,atAge,0.,ivec2(0,-1)).g);
-        float join=1.-smoothstep(.012,.06,abs(age-.55+.04*(grit-.5)));
-        near*=1.-.28*join*smoothstep(.16,.33,max(across,along))*fade;
+        vec2 across=vec2(textureLodOffset(cover,atAge,0.,ivec2(1,0)).g,textureLodOffset(cover,atAge,0.,ivec2(-1,0)).g);
+        vec2 along=vec2(textureLodOffset(cover,atAge,0.,ivec2(0,1)).g,textureLodOffset(cover,atAge,0.,ivec2(0,-1)).g);
+        vec2 ends=abs(across.x-across.y)>abs(along.x-along.y)?across:along;
+        float delta=abs(ends.x-ends.y);
+        float cut=abs(age-.5*(ends.x+ends.y)+delta*(.07*grit+.04*chip));
+        float join=1.-smoothstep(.015*delta,.13*delta+.001,cut);
+        near*=1.-.31*join*smoothstep(.15,.26,delta)*fade;
       }
     }
     // Fresh seals hold a smoother film. The full season pass supplies
@@ -233,10 +247,10 @@ const KINDS={
     float tone=mix(.064,.19,smoothstep(.1,.9,age))*mix(.9,1.1,drift);
     flatColor=vec3(1.,.985,.96)*tone;
     if (f<1.) {
-      near=flatColor*detail(w,1.2,5.)*mix(.93,1.05,smoothstep(.2,.8,gFbm(w*.27+3.)));
+      ${ASPHALT}
       // Where engines stood: a few soft drips, never an outline.
       if (range<75.) {
-        vec2 spot=w/2.7,id=floor(spot);
+        vec2 spot=n/2.7,id=floor(spot);
         float pick=gHash(id+41.);
         if (pick>.84) {
           vec2 at=(fract(spot)-.3-.4*vec2(gHash(id+7.),gHash(id+19.)))*2.7;
@@ -244,24 +258,32 @@ const KINDS={
           near*=1.-.17*(pick-.84)*6.2*smoothstep(.62,.05,d)*(1.-smoothstep(25.,75.,range));
         }
       }
-      slope=detailSlope(w,1.2,5.)*vec3(.55,.55,1.);
     }`},
   driveAsphalt:{range:[80,260],body:/* glsl */`
     flatColor=vec3(1.,.985,.96)*mix(.07,.1,gFbm(w*.06))*mix(.94,1.05,gFbm(w*.5));
-    if (f<1.) {near=flatColor*detail(w,1.1,5.);slope=detailSlope(w,1.1,5.)*vec3(.5,.5,1.);}`},
+    if (f<1.) {
+      near=flatColor*(1.+1.7*(detail(n,1.52,5.)-1.));
+      slope=detailSlope(n,1.52,5.);
+    }`},
   driveConcrete:{range:[80,260],body:/* glsl */`
     flatColor=vec3(1.,.98,.94)*mix(.31,.4,gFbm(w*.06))*mix(.94,1.04,gFbm(w*.5));
-    if (f<1.) {near=flatColor*mix(vec3(1.),detail(w,2.4,6.),.85);slope=detailSlope(w,2.4,6.)*vec3(.4,.4,1.);}`},
+    if (f<1.) {near=flatColor*detail(w,2.4,6.);slope=detailSlope(w,2.4,6.)*vec3(.52,.52,1.);}`},
   // Slabs of a paved yard or apron: joints every few metres, stained along the ways things are driven.
   apron:{range:[90,300],body:/* glsl */`
     float stain=gFbm(w*.021+9.);
     flatColor=vec3(1.,.982,.945)*mix(.25,.37,gFbm(w*.05+2.))*mix(.8,1.04,smoothstep(.3,.62,stain))*mix(.95,1.04,gFbm(w*.5));
     if (f<1.) {
-      near=flatColor*mix(vec3(1.),detail(w,2.4,6.),.85)*mix(.94,1.04,gFbm(w*1.9));
-      vec2 slab=abs(fract(w/6.1)-.5)*6.1,wide=max(abs(gDx)+abs(gDy),vec2(.004));
-      vec2 line=smoothstep(wide*1.2+.012,wide*.2,3.05-slab);
-      near*=1.-.34*max(line.x,line.y)*(1.-smoothstep(30.,90.,range));
-      slope=detailSlope(w,2.4,6.)*vec3(.4,.4,1.);
+      float grit=gNoise(n*1.9);
+      near=flatColor*detail(n,2.4,6.)*mix(.94,1.05,grit);
+      // Integrate the narrow saw cut over the pixel. Its stained edges
+      // stay soft without turning distant slabs into a heavy grid.
+      vec2 slab=n/6.1,dist=(.5-abs(fract(slab)-.5))*6.1;
+      vec2 wide=max(abs(gDx)+abs(gDy),vec2(.001));
+      vec2 line=clamp((.5*wide+.009-dist)/wide,vec2(0.),min(vec2(1.),.018/wide));
+      float joint=max(line.x,line.y),dirt=1.-smoothstep(.012,.11,min(dist.x,dist.y));
+      float close=1.-smoothstep(25.,75.,range);
+      near*=1.+close*(.064*(gHash(floor(slab))-.5)-.38*joint-.10*dirt*(1.-grit));
+      slope=detailSlope(n,2.4,6.)*vec3(.52,.52,1.);
     }`},
   gravelYard:{range:[70,240],body:/* glsl */`
     float worn=gFbm(w*.07+3.);
@@ -274,16 +296,28 @@ const KINDS={
   concrete:{range:[70,240],body:/* glsl */`
     float tone=mix(.36,.46,gFbm(w*.12));
     flatColor=vec3(1.,.975,.93)*tone;
+    #ifdef GROUND_CURB
+      // Curb UVs measure distance along the sweep and up its profile.
+      // Use the actual arc length even around a rolled corner.
+      float toe=1.-smoothstep(.035,.2,vUv.y);
+      float cut=abs(fract(vUv.x/3.05+.5)-.5)*3.05;
+      float width=max(.001,fwidth(vUv.x));
+      float joint=clamp((.5*width+.007-cut)/width,0.,min(1.,.014/width));
+    #endif
     if (f<1.) {
-      near=flatColor*mix(.94,1.04,gFbm(w*1.7))*mix(vec3(1.),detail(w,2.2,6.),.8);
-      slope=detailSlope(w,2.2,6.)*vec3(.4,.4,1.);
+      float grit=mix(gNoise(n*1.7),gNoise(n*6.4+9.),.32*gNear);
+      near=flatColor*mix(.91,1.08,grit)*detail(n,2.2,6.);
+      #ifdef GROUND_CURB
+        near*=1.-(toe*(.34-.22*grit)+.42*joint)*(1.-smoothstep(22.,70.,range));
+      #endif
+      slope=detailSlope(n,2.2,6.)*vec3(.52,.52,1.);
     }`},
   gutter:{range:[60,200],body:/* glsl */`
     float stain=gFbm(w*.2);
     flatColor=vec3(1.,.975,.93)*mix(.22,.33,stain);
     if (f<1.) {
       float grit=gFbm(w*2.1);
-      near=flatColor*mix(.92,1.05,grit)*mix(vec3(1.),detail(w,2.,6.),.8);
+      near=flatColor*mix(.89,1.07,grit)*detail(w,2.,6.);
       near*=1.-.23*(1.-smoothstep(.28,.43,stain*.7+grit*.3));
       slope=detailSlope(w,2.,6.)*vec3(.4,.4,1.);
     }`},
@@ -330,7 +364,7 @@ const WET=/* glsl */`
       diffuseColor.rgb*=1.-.28*smoothstep(.2,.0,abs(shoreD-1.1-(gNoise(w*.6)-.5)*1.3))*smoothstep(.42,.6,gNoise(w*2.3));
     }`;
 // Noise, grain and joints are read at n, fixed on the Earth (render/anchor.js); the cover map and tree rings stay at w.
-const anchored=t=>t.replace(/\b(gNoise|gFbm|detail|detailSlope)\(w\b/g,'$1(n').replace(/\bw\/(38|2\.7|6\.1)\./g,'n/$1.')
+const anchored=t=>t.replace(/\b(gNoise|gFbm|detail|detailSlope)\(w\b/g,'$1(n').replace('w/38.','n/38.')
   .replace('dot(w,vec2','dot(n,vec2');
 const fragment=kind=>/* glsl */`
   {
@@ -368,7 +402,10 @@ export function createGroundMaterials(textures) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
     const material=new THREE.MeshLambertMaterial();
-    if (kind==='curb') {material.polygonOffset=true;material.polygonOffsetFactor=-1;material.polygonOffsetUnits=-2;}
+    if (kind==='curb') {
+      material.defines={USE_UV:1,GROUND_CURB:1};
+      material.polygonOffset=true;material.polygonOffsetFactor=-1;material.polygonOffsetUnits=-2;
+    }
     const shader=kind==='curb' || kind==='sidewalk'?'concrete':kind==='deck'?'street':kind;
     material.onBeforeCompile=program=>{Object.assign(program.uniforms,uniforms);groundProgram(program,shader);};
     const worn=SEASON[kind];
