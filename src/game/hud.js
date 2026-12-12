@@ -6,7 +6,8 @@ import {createFullMap} from './nav/full-map.js';
 import {createMarker} from './nav/marker.js';
 import {prompt as rich,glyph} from '../ui/glyphs.js';
 import {say} from './nav/geo.js';
-import {approach,roadAt} from './nav/guidance.js';
+import {approach,roadAt,laneLabel,nextTurn} from './nav/guidance.js';
+import {garageGuide} from './nav/garage-guide.js';
 import {MPH,clamp,wrap} from './core/math.js';
 
 const el=(tag,cls,parent,html)=>{const e=document.createElement(tag);if (cls) e.className=cls;if (html!==undefined) e.innerHTML=html;parent?.append(e);return e;};
@@ -42,12 +43,13 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
   const marker=createMarker({root,camera});
   // Minimap
   const mapBox=el('div','gk-map',root),canvas=el('canvas','',mapBox),ctx=canvas.getContext('2d',{alpha:false}),mapStreet=el('span','gk-street',mapBox);
+  const laneInfo=el('span','gk-lane',mapBox);
   const modes=el('div','gk-modes',mapBox,`<span class="gk-cycle">${glyph('cycle')}</span>${[['drive','Car'],['walk','Foot'],['fly','Drone']].map(([m,t])=>`<span data-m="${m}">${glyph(m)}<b>${t}</b></span>`).join('')}`);
 
   const painter=createMapPainter({world,index});
   const view={id:'mini',x:0,z:0,scale:.9,rotation:0,anchor:.6};
-  let frame=0,streetName='',streetAt=-1e9,toastAt=0,last=null,nextStreet=0,northUp=false,box=[0,0,1],road=null,hintTime=0,capturing=false;
-  const full=createFullMap({container,painter,index,units:()=>units,onToggle(open) {root.classList.toggle('is-mapped',open);},onPoint:p=>onMap?.(p),note,
+  let frame=0,streetName='',streetAt=-1e9,toastAt=0,last=null,nextStreet=0,northUp=false,box=[0,0,1],road=null,hintTime=0,capturing=false,markHidden;
+  const full=createFullMap({container,painter,index,world,units:()=>units,onToggle(open) {if (open) capture(false);root.classList.toggle('is-mapped',open);},onPoint:p=>onMap?.(p),
     targeting:()=>last?.combat.targeting});
   const cache=new Map();
   const text=(e,v)=>{if (cache.get(e)!==v) {cache.set(e,v);e.textContent=v;}};
@@ -76,12 +78,14 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
 
   /** s: the game's state(). */
   function update(dt,s) {
+    if (s.waypoint!==last?.waypoint || s.waypoint?.hidden!==markHidden) nextStreet=0;
+    markHidden=s.waypoint?.hidden;
     last=s;
     frame++;
     const now=performance.now(),mode=s.mode,imperial=units==='imperial',speed=s.speed*(imperial?MPH:3.6);
     if (root.dataset.mode!==mode) {
       root.dataset.mode=mode;nextStreet=0;streetName='';streetAt=-1e9;
-      text(mapStreet,'');
+      road=null;text(mapStreet,'');text(laneInfo,'');
       hintTime=seen.has(mode)?0:8;
       seen.add(mode);
       html(hint,tips[mode]);
@@ -137,12 +141,20 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
     for (const m of modes.children) flag(m,'on',m.dataset.m===mode);
     if (now>nextStreet) {
       nextStreet=now+300;
-      const n=mode==='fly'?index.nearest(s.focus.x,s.focus.z,38):roadAt(index,s.focus,s.yaw);
-      road=mode==='drive'?approach(n,s.speed):null;
-      const name=n?.lane.name || (n?.lane.link?'Ramp':'');
+      const driving=mode==='drive' && s.surface!=='water' && s.surface!=='parking';
+      const garage=mode==='drive' && s.surface==='parking'?garageGuide(world,s.focus):null;
+      let n=null;
+      if (mode==='fly') n=index.nearest(s.focus.x,s.focus.z,38);
+      else if (mode==='walk' || driving) n=roadAt(index,s.focus,s.yaw);
+      road=garage || (driving?approach(n,s.speed,index,s.waypoint):null);
+      const name=garage?.label || n?.lane.name || (n?.lane.link?'Ramp':'');
       if (name!==streetName && name) {streetName=name;streetAt=now;text(street,name);}
-      if (!name && (now-streetAt>3000 || n)) streetName='';
-      text(mapStreet,road?.fork!=null?'Fork in '+say(road.fork,units):streetName);
+      if (!name && (mode==='drive' || now-streetAt>3000 || n)) streetName='';
+      const cue=garage?.action || nextTurn(road,units);
+      text(mapStreet,cue || streetName);
+      const position=garage?.label || (driving?laneLabel(n):'');
+      text(laneInfo,position);
+      flag(laneInfo,'warning',position==='Wrong way');
     }
     flag(place,'on',streetName && now-streetAt<3000);
     if (toastAt && now>toastAt) {toast.classList.remove('on');toastAt=0;}
@@ -154,7 +166,7 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
       tick.style.opacity=m.hidden?.4:1;
     }
     flag(tick,'on',!!m);
-    if (full.open) full.draw(s,now,road);
+    if (full.open) full.draw(s,now,road,[laneInfo.textContent,mapStreet.textContent].filter(Boolean).join(' · '));
     else if (frame%2===0) {
       if (!box[0]) fit();
       const [w,h,d]=box;
@@ -185,7 +197,11 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
     /** A tile came or went. */
     invalidateMap(kind,tile) {painter.invalidate();if (tile) painter.source.built(tile.key,kind==='add'?tile:null);},
     /** The streets of a place, asked for before anyone stands there. */
-    openMap(origin,at={x:0,z:0}) {painter.source.open(origin);painter.source.view('mini',{x:at.x,z:at.z,scale:(box[0] || 210)/210*(box[2] || 1),reach:240});},
+    openMap(origin,at={x:0,z:0}) {
+      if (full.open) full.set(false);
+      capture(false);road=null;streetName='';nextStreet=0;
+      painter.source.open(origin);painter.source.view('mini',{x:at.x,z:at.z,scale:(box[0] || 210)/210*(box[2] || 1),reach:240});
+    },
     map:painter,
     dispose() {watch.disconnect();root.remove();full.dispose();painter.dispose();},
   };

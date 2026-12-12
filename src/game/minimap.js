@@ -27,6 +27,22 @@ export function createMapPainter({world,index}) {
     if (!p) {p=new Path2D();lane.points.forEach(([x,,z],i)=>i?p.lineTo(x,z):p.moveTo(x,z));paths.set(lane,p);}
     return p;
   };
+  // A destination trace starts at the car and stops at the projected pin.
+  // Build it once per guidance sample for both maps, even on long lanes.
+  function routePath(road) {
+    if (paths.has(road)) return paths.get(road);
+    const p=new Path2D();
+    if (road.path) road.path.forEach(([x,z],i)=>i?p.lineTo(x,z):p.moveTo(x,z));
+    else for (const [i,lane] of road.lanes.entries()) {
+      const start=i===0?road.start:0,end=i===road.lanes.length-1?road.end:lane.length;
+      const a=index.at(lane,start,{}),b=index.at(lane,end,{});
+      p.moveTo(a.x,a.z);
+      for (let j=a.i+1;j<=b.i;j++) p.lineTo(lane.points[j][0],lane.points[j][2]);
+      p.lineTo(b.x,b.z);
+    }
+    paths.set(road,p);
+    return p;
+  }
   function lanes(ctx,view,now) {
     refresh(view.x,view.z,now);
     if (plain) {
@@ -72,13 +88,15 @@ export function createMapPainter({world,index}) {
       if (got.under && got.fade<1) stamp(got.under,1);
       stamp(got.picture,got.fade);
     }
-    if (road && view.scale>.15) {
+    const routed=road && (road.path || road.end!=null);
+    if (road && (view.scale>.15 || routed && view.scale>.05)) {
       ctx.translate(-view.x,-view.z);
       ctx.lineJoin=ctx.lineCap='round';
       for (let pass=0;pass<2;pass++) {
-        ctx.strokeStyle=pass?'#fff':C.ink;
+        ctx.strokeStyle=pass?(routed?C.neon:'#fff'):C.ink;
         ctx.lineWidth=(pass?2.5:5.5)/view.scale;
-        for (const lane of road.lanes) ctx.stroke(lanePath(lane));
+        if (routed) ctx.stroke(routePath(road));
+        else for (const lane of road.lanes) ctx.stroke(lanePath(lane));
       }
     }
     ctx.restore();

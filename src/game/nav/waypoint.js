@@ -14,6 +14,8 @@ export function createWaypoint({onArrive,onChange}={}) {
   return {
     get mark() {return mark;},
     set(p) {
+      // A pending hold belongs to the previous pin, even across a map change.
+      if (held>0) this.cancel();
       mark={lat:p.lat,lon:p.lon,name:p.name ?? '',title:p.title || (p.name ?? '').split(', ')[0] || 'Waypoint',hidden:false,x:0,z:0,y:null,distance:Infinity,since:0};
       left=false;
       place();
@@ -24,6 +26,7 @@ export function createWaypoint({onArrive,onChange}={}) {
     toggle() {if (!mark) return false;mark.hidden=!mark.hidden;changed('toggle');return true;},
     /** A new place: what is still within reach stays marked, anything else is let go. */
     open(next,at) {
+      if (held>0) this.cancel();
       origin=next;
       if (!mark) return;
       if (metres(mark,at)>KEEP || metres(mark,at)<60) {this.clear('teleport');return;}

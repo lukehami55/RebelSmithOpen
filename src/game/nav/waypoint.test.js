@@ -44,3 +44,12 @@ test('a teleport keeps what is near and drops what is far',()=>{
   w.open(computeWorldOrigin(far.lat,far.lon),far);
   assert.equal(w.mark,null);
 });
+test('a held key cannot clear or hide a replacement or reprojected waypoint',()=>{
+  const w=createWaypoint(),origin=computeWorldOrigin(here.lat,here.lon);
+  w.open(origin,here);w.set(there);
+  for (const change of [()=>w.set({...there,title:'New mark'}),()=>w.open(origin,here)]) {
+    w.press(true,.5);change();w.press(true,.2);w.press(false,.1);
+    assert.equal(w.mark.title,'New mark');
+    assert.equal(w.mark.hidden,false);
+  }
+});
