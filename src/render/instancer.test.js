@@ -10,7 +10,9 @@ test('skip dissolved cells, preserving shadows, mixed parts and rapid close appr
   const row=new Float32Array([0,0,-70,0,1,1,1,0,.5,.5,.5,0]);
   ins.add('a',['short','mixed'].map(kind=>({kind,data:row,count:1})));
   const cam=new T.PerspectiveCamera(70,1,.1,200);
-  ins.update(cam);
+  // The upload budget guarantees one kind per frame even under CPU load.
+  for (let i=0;i<2;i++) ins.update(cam);
+  assert.equal(ins.dirty.size,0);
   const mesh=ins.kinds.get('short').meshes[0];
   assert.equal(mesh.count,0);
   assert.equal(ins.kinds.get('mixed').seen.count,1);
