@@ -20,6 +20,7 @@ import {roofTint} from './roofcolour.js';
 import {coversOf} from './covers.js';
 import {partsOf,planParts,wantsParts} from './parts.js';
 import {settleFootprints} from './giveway.js';
+import {planServiceCourts} from './service-courts.js';
 import {readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
@@ -200,6 +201,7 @@ export function planBuildings(tile) {
     } else if (r.parts && ['house','mobilehome','townhouse','rowhouse','tripledecker','garage','shed','strip-garage','barn'].includes(r.kind)) r.kind='civic';
     r.raw=hashString('m'+r.b.id)%MODELS;
   }
+  planServiceCourts(records,tile,ctx);
   settleFaces(records);
   markStorage(records,tile.vectors.places ?? []);
   for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6 && !overWater(r.b,(tile.vectors.decks ?? []).filter(d=>d.outer && d.kind==='pier').map(d=>({...d,holes:d.holes ?? []})))) {r.kind='canopy';r.slips=true;}

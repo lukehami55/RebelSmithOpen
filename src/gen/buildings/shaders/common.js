@@ -60,6 +60,16 @@ float tenantLight(float tenant,bool home) {
 }
 `;
 
+// Shared by shop glazing, its threshold and the lamp in the head frame.
+// The low byte identifies the suite, the next bit marks a dining room.
+export const SHOP_LIGHT=/* glsl */`
+float shopTrade(float id) {return bHash(vec2(mod(id,256.),71.));}
+float shopLight(float id,float trade) {
+  float shift=id>=256.?tenantLight(trade,true):tenantLight(.36+.64*trade,false);
+  return mix(.07+.17*step(.74,trade),.89,shift);
+}
+`;
+
 /** layout: {vertexPars, vertexMain, pars, surface, lit} GLSL pieces. `surface` sets the g* globals. */
 export function surfaceMaterial(name,{vertexPars='',vertexMain='',pars='',surface,afterLights='',options={},uniforms={}}) {
   const m=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,...options});

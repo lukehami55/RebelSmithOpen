@@ -2,7 +2,7 @@
 // piece has dithered away). The shell's trim never discards, so it keeps early depth;
 // detail trim is the same surface with the dither.
 import {GLASS_OUTSIDE} from './opening.js';
-import {surfaceMaterial} from './common.js';
+import {surfaceMaterial,WINDOW_LIGHT,SHOP_LIGHT} from './common.js';
 
 const FADE=/* glsl */`
   {
@@ -30,7 +30,14 @@ const surface=dithered=>/* glsl */`
   float tone=1.+(bNoise(st*.7)-.5)*.05;
   gRough=.6;
   ${dithered?BALUSTERS:''}
-  if (code<.5) {gRough=.58;}
+  if (code<-.5) {
+    // Negative detail codes carry the same suite as the doorway. A
+    // head lamp and a small pool of warm light on its paved landing.
+    float id=mod(-code-1.,512.),trade=shopTrade(id);
+    bool lamp=code< -512.;
+    gEmissive=vTone*vec3(1.,.83,.59)*uNight*shopLight(id,trade)*(lamp?1.55:.145);
+    gRough=lamp?.4:.89;
+  } else if (code<.5) {gRough=.58;}
   else if (code<1.5) {gRough=.42;}
   else if (code<2.5) {gRough=.34;gMetal=.75;}
   else if (code<3.5) {
@@ -64,7 +71,7 @@ const surface=dithered=>/* glsl */`
 }
 `;
 const make=(name,dithered)=>uniforms=>surfaceMaterial(name,{uniforms,options:{polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:-5},
-  vertexPars:'attribute vec2 aTrim;\nvarying vec2 vTrim;\n',vertexMain:'vTrim=aTrim;\n',surface:surface(dithered),pars:'varying vec2 vTrim;\n'+GLASS_OUTSIDE});
+  vertexPars:'attribute vec2 aTrim;\nvarying vec2 vTrim;\n',vertexMain:'vTrim=aTrim;\n',surface:surface(dithered),pars:'varying vec2 vTrim;\n'+GLASS_OUTSIDE+WINDOW_LIGHT+SHOP_LIGHT});
 export const trimMaterial=make('trim',false);
 export const detailMaterial=make('detail',true);
 

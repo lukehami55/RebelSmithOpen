@@ -1,11 +1,11 @@
 // Street walls of shops: one bay per tenant, each with the sign its record supports and nothing where none does.
 import {wallQuad,copingEdge,ringEdges} from './flat.js';
-import {pane,OPEN} from './openings.js';
+import {walkDisplay,shadeDepth} from './promenade-kit.js';
+import {pane,OPEN,shopPane} from './openings.js';
 import {box,polygon} from './mesh.js';
 import {number} from './signs.js';
 import {FADE} from './shell.js';
 import {FINISH,rgb,scale,mix,luminance} from './style.js';
-import {shareBays} from '../brands/match.js';
 import {recipeById} from '../brands/catalogue.js';
 import {drawSign,hangingSign,raised,stripes,blade,gableEntry,readable,hex} from '../brands/pieces.js';
 import {Face,band,gable} from '../brands/fit.js';
@@ -14,20 +14,35 @@ import {joinsOn} from './skyways.js';
 import {awning} from './retail.js';
 import {mainFront,nearestDoor} from './frontage.js';
 
-/** Tenants along one wall: [{tenant, i}] for n bays. */
-export function tenantsOn(p,e,edges,n) {
-  const all=p.biz?.tenants ?? [];
-  if (!all.length) return [];
-  const walls=edges.filter(q=>(q.role==='front' || q.role==='side' && (p.lots?.[q.side] ?? 0)>.3) && q.len>4.2),mine=[];
-  for (const t of all) {
-    let best=null,least=Infinity;
-    for (const q of walls) {
-      const s=(t.x-q.b[0])*q.rx+(t.z-q.b[1])*q.rz,o=(t.x-q.b[0])*q.nx+(t.z-q.b[1])*q.nz,d=Math.abs(o)+Math.max(0,-s,s-q.len)*2+(q.role==='front'?0:3);
-      if (d<least) {least=d;best=q;}
-    }
-    if (best===e) mine.push({item:t,s:(t.x-e.b[0])*e.rx+(t.z-e.b[1])*e.rz});
+// A directory can list a whole centre. A wall sign needs a unique projection
+// into this actual unit. Neither snap outside points nor shift competing names.
+export function supportedBays(tenants,e,n) {
+  if (e.role!=='front' || !(n>0)) return [];
+  const width=e.len/n,held=new Map(),margin=Math.min(.65,width*.10);
+  for (const item of tenants) {
+    const x=item.x-e.b[0],z=item.z-e.b[1],s=x*e.rx+z*e.rz,depth=x*e.nx+z*e.nz;
+    const i=Math.floor(s/width);
+    if (!(i>=0 && i<n && depth>=-10 && depth<=3.5) || !item.text || item.place?.confidence<.65) continue;
+    if (Math.min(s-i*width,(i+1)*width-s)<margin) continue;
+    held.set(i,held.has(i)?null:{item,i,s});
   }
-  return shareBays(mine,n,e.len);
+  return [...held.values()].filter(Boolean);
+}
+
+export function tenantsOn(p,e,edges,n) {
+  const walls=edges.filter(q=>q.role==='front' && q.len>4.2);
+  const candidates=(p.biz?.tenants ?? []).filter(t=>{
+    let best=null,least=Infinity,next=Infinity;
+    for (const q of walls) {
+      const dx=t.x-q.b[0],dz=t.z-q.b[1],s=dx*q.rx+dz*q.rz;
+      if (s<0 || s>q.len) continue;
+      const d=Math.abs(dx*q.nx+dz*q.nz);
+      if (d<least) {next=least;least=d;best=q;}
+      else next=Math.min(next,d);
+    }
+    return best===e && next-least>.75;
+  });
+  return supportedBays(candidates,e,n);
 }
 
 // Keep entrance positions independent of roof equipment and sign choices.
@@ -51,10 +66,12 @@ export function stripDoor(p,paths) {
   return e?.len>4.2?nearestDoor(p,e,paths,shopBays(p,e,edges,true)):null;
 }
 
-const glazing=(sink,e,pal,seed,{s0,s1,floor,head,pier,doorLeft,sill,primary,i,s:ds,width:doorW})=>{
+const glazing=(sink,e,pal,seed,{s0,s1,floor,head,pier,doorLeft,sill,primary,i,s:ds,width:doorW,walk,food})=>{
   const g0=doorLeft?s0+pier+doorW+.2:s0+pier,g1=doorLeft?s1-pier:s1-pier-doorW-.2;
-  if (primary || i%2===0) pane(sink,e.F,ds,floor+.02,doorW,head-floor-.02,OPEN.entrance,pal.frame,seed+i*3&255,.16);
-  if (g1-g0>.6) pane(sink,e.F,(g0+g1)/2,floor+sill,g1-g0,head-floor-sill,OPEN.store,pal.frame,seed+i*7&255,.16);
+  const display=shopPane(sink,e.F,floor,seed+i*31,food);
+  if (primary || walk || i%2===0) display(ds,floor+.02,doorW,head-floor-.02,OPEN.entrance,pal.frame,seed+i*3&255,.16);
+  if (g1-g0>.6) display((g0+g1)/2,floor+sill,g1-g0,head-floor-sill,OPEN.store,pal.frame,seed+i*7&255,.16);
+  return walk && walkDisplay(sink,e,g0,g1,floor,head,(seed+i*37)&255,food,awning);
 };
 
 /** How a business letters itself on a wall of a colour: {text, ink, panel}. */
@@ -94,7 +111,7 @@ export function skirt2(high,top,floor) {
   return {rise,up:Math.min(rise*.8,1.5),run:.6+rise*.75};
 }
 /** A row of bays: piers, glazing, sign band, canopy. */
-export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,pitch}) {
+export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,pitch,walk=false}) {
   const H=top-floor,single=e.len<9,bays=shopBays(p,e,edges,primary),n=bays.length;
   const w=e.len/n,head=floor+Math.min(H-1.5,H>5.4?3.1:2.75),mid=Math.floor(n/2),held=new Map(tenantsOn(p,e,edges,n).map(q=>[q.i,q.item]));
   const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.metal,FADE.trim],face=new Face(e);
@@ -118,11 +135,20 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
       box(b,e.F,s0-.03,s1+.03,up-.22,up+.02,0,.06,pal.coping,x,'b');
     }
     const r=t?.brand?recipeById(t.brand):null,awned=r?Boolean(r.awning):random()<.4 && up-head>1.75,signY=head+(awned?.95:.28);
-    glazing(sink,e,pal,seed,{s0,s1,floor,head,...bays[i],sill:random()<.35?.55:.04,primary,i});
+    // A row can descend with the walk beneath a common parapet. Lower
+    // the complete display and hood with the door, keeping the sign band.
+    const [gx,gz]=e.at(bays[i].s,.5);
+    const base=sink.grade && /^(path|hard|sidewalk|parking|driveway)$/.test(sink.ground?.(gx,gz))?
+      Math.max(floor-3.5,Math.min(floor,sink.grade(gx,gz)+.04)):floor;
+    const lintel=Math.min(head,base+3.1);
+    const shaded=glazing(sink,e,pal,seed,{s0,s1,floor:base,head:lintel,...bays[i],sill:random()<.35?.55:.04,primary,i,walk,food:t?.food});
     if (t) putSign(sink,face,t,[band(s0+.12,s1-.12,signY,up-(raisedBay?.3:.26),{wall:colour,at:.4,margin:.1})],{h:Math.min(.62,(up-signY)*.42),hang:{s:s0+.45,y:floor+2.75,top:up-.3}});
-    else if (primary && up-signY>.9) box(sink.buf('bldgTrim','all',false),e.F,s0+w*.18,s1-w*.18,signY+.1,signY+Math.min(.7,(up-signY)*.5),0,.05,mix(colour,pal.upper,.6),[FINISH.paint,0],'b');
-    if (awned) awning(sink,e,s0+pier-.15,s1-pier+.15,head+.05,r?.awning?hex(r.awning):pal.accent);
-    else box(sink.buf('bldgTrim'),e.F,s0+pier-.2,s1-pier+.2,head+.02,head+.2,0,1.25,pal.coping,[FINISH.metal,0],'b');
+    else if (!walk && primary && up-signY>.9) box(sink.buf('bldgTrim','all',false),e.F,s0+w*.18,s1-w*.18,signY+.1,signY+Math.min(.7,(up-signY)*.5),0,.05,mix(colour,pal.upper,.6),[FINISH.paint,0],'b');
+    if (!shaded) {
+      const depth=shadeDepth(sink,p,e,s0+pier,s1-pier,awned?1.05:1.25);
+      if (awned) awning(sink,e,s0+pier-.15,s1-pier+.15,lintel+.05,r?.awning?hex(r.awning):pal.accent,.75,depth);
+      else box(sink.buf('bldgTrim'),e.F,s0+pier-.2,s1-pier+.2,lintel+.02,lintel+.2,0,depth,pal.coping,[FINISH.metal,0],'b');
+    }
     if (!single) box(sink.buf('bldgTrim','all',false),e.F,s0-.28,s0+.28,floor,up-.25,0,.12,mix(colour,pal.upper,.4),[FINISH.concrete,0],'bd');
     const [lx,lz]=e.at(s0+.3,.12);
     if (i) sink.instance('bldgWallPack',lx,head+.5,lz,Math.atan2(e.nx,e.nz));
@@ -132,6 +158,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
 /** The customers' side of a building with one business: an entrance piece, long glazing, its name. */
 export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,ground,form,high}) {
   const r=p.brand?recipeById(p.brand):null,H=top-floor,t=p.biz?.anchor ?? null,name=r?.text || t?.text || '';
+  const display=shopPane(sink,e.F,floor,seed,t?.food);
   const skirt=form==='mansard',head=floor+Math.min(skirt?H-.35:H-1.45,2.85),bandTo=pal.base?Math.min(floor+.9,head):floor;
   if (pal.base) wallQuad(sink,e,0,e.len,floor,bandTo,pal.base.code,pal.base.colour,seed,{top,floor});
   wallQuad(sink,e,0,e.len,bandTo,top,pal.code,pal.wall,seed,{top,floor});
@@ -163,8 +190,8 @@ export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,grou
       face.block(at-.5,at+.5,floor,top+2);
       regions.push(band(at+.5,Math.min(e.len-.2,at+8),low,top-crest,{wall:pal.wall,at:.5}));
     }
-    pane(sink,e.F,c,floor+.02,Math.min(2,w*.5),head-floor-.05,OPEN.entrance,pal.frame,seed+3&255,.2);
-    if (entry!=='tower' && entry!=='portal' && entry!=='gable') {box(sink.buf('bldgTrim'),e.F,c-1.8,c+1.8,head+.02,head+.2,0,1.3,pal.coping,[FINISH.metal,0],'b');face.block(c-1.8,c+1.8,head,head+.22);}
+    display(c,floor+.02,Math.min(2,w*.5),head-floor-.05,OPEN.entrance,pal.frame,seed+3&255,.2);
+    if (entry!=='tower' && entry!=='portal' && entry!=='gable') {box(sink.buf('bldgTrim'),e.F,c-1.8,c+1.8,head+.02,head+.2,0,shadeDepth(sink,p,e,c-1.8,c+1.8,1.3),pal.coping,[FINISH.metal,0],'b');face.block(c-1.8,c+1.8,head,head+.22);}
   }
   // Dining-room glazing either side of the door; a working end stays solid.
   const gap=primary && e.len>5?[c-w/2-.35,c+w/2+.35]:[e.len*.5,e.len*.5],sill=.75,runs=[[.7,gap[0]],[gap[1],e.len-.7]];
@@ -173,13 +200,13 @@ export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,grou
     if (len<1.6 || !primary && k===1 && e.len>16) continue;
     const m=Math.max(1,Math.round(len/2.6)),ww=len/m;
     for (let i=0;i<m;i++) {
-      pane(sink,e.F,a+ww*(i+.5),floor+sill,ww-.45,head-floor-sill-.05,OPEN.store,pal.frame,(seed+i*11+k*29)&255,.14);
+      display(a+ww*(i+.5),floor+sill,ww-.45,head-floor-sill-.05,OPEN.store,pal.frame,(seed+i*11+k*29)&255,.14);
       if (r?.awning && !skirt) {awning(sink,e,a+ww*i+.1,a+ww*(i+1)-.1,head+.02,hex(r.awning));face.block(a+ww*i,a+ww*(i+1),head,head+.8);}
     }
   }
   if (r?.stripes && !skirt) stripes(sink,e,0,e.len,top-.28,r.stripes,.2);
   if (p.number && primary) number(sink,face,p.number,{s:.36,y0:floor+1.6,y1:floor+2.1,h:.2,wall:pal.wall,room:.31});
-  if (name) {
+  if (primary && name) {
     const who={text:name,brand:r?.id ?? '',...(r?{}:{text:t?.text ?? name})},edge=.2;
     if (skirt) {
       const q=skirt2(high,top,floor);

@@ -63,7 +63,7 @@ export function assignPlaces(buildings,places) {
   const out=new Map(),shops=buildings.filter(b=>!HOMES.has(b.kind) && b.kind!=='tank' && b.kind!=='parking');
   const given=new Map(),fit=places.filter(p=>!unfit(p)),stations=fit.filter(isFuel);
   for (const place of fit) {
-    let best=null,least=Infinity;
+    let best=null,least=Infinity,next=Infinity;
     for (const b of buildings) {
       const [w,n,e,s]=b.box;
       if (place.x<w-34 || place.x>e+34 || place.z<n-34 || place.z>s+34) continue;
@@ -73,9 +73,14 @@ export function assignPlaces(buildings,places) {
       if (home && !within) continue;
       if (!home && b.area<28 && !isFuel(place)) continue;
       const cost=d+(b.kind==='canopy' && !isFuel(place)?9:0)+(home?1:0);
-      if (d<=(b.area>2500?34:26) && cost<least) {least=cost;best=b;}
+      if (d>(b.area>2500?34:26)) continue;
+      if (cost<least) {next=least;least=cost;best=b;}
+      else next=Math.min(next,cost);
     }
     if (!best || HOMES.has(best.kind)) continue;
+    // A parking-lot pin or a pin between two shops does not identify
+    // the wall. A matching building label is independent support.
+    if (!isFuel(place) && (least>4.5 || next-least<.75) && !(best.name && sameBusiness(best,place))) continue;
     if (!given.has(best)) given.set(best,[]);
     given.get(best).push({place,d:least});
   }

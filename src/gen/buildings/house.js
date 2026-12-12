@@ -10,6 +10,7 @@ import {frontPorch,rearDeck,steps} from './porch.js';
 import {isSlab} from './plan.js';
 import {lettering} from './signs.js';
 import {chimney,roofVents,downspouts,yardUnits} from './houseparts.js';
+import {sillAt,apron} from './threshold.js';
 import {rng} from '../../core/rng.js';
 
 
@@ -39,27 +40,28 @@ export function buildHouse(sink,p,tile,ctx) {
     if (f) {
       const F=place.face(f.line),s=along(f,G);
       let left=s-G.w/2;
-      const g=Math.max(grade(f,s-G.w/3),grade(f,s+G.w/3),grade(f,s)),y=g+.015;
-      const solidTop=Math.min(...[-.5,0,.5].map(k=>topOf(f,s+G.w*k)));
-      const h=Math.max(1.95,Math.min(2.16,solidTop-y-.3));
-      anchors.push({...G,w:G.w+.3,top:y+h+.15});
-      G.doors.forEach((w,i)=>{
+      let highest=-Infinity;
+      G.doors.forEach(w=>{
         const c=left+w/2;
+        const y=sillAt((t,o)=>grade(f,t,o),c,w)+.015;
+        const solidTop=Math.min(...[-.5,0,.5].map(k=>topOf(f,c+w*k)));
+        const h=Math.max(1.95,Math.min(2.16,solidTop-y-.3));
+        highest=Math.max(highest,y+h);
         pane(sink,F,c,y,w,h,garageStyle,style.garage,seed,.16);
         casing(sink,F,c,y,w,h,{kind:trimKind==='sill'?'none':'board',colour:trimColour,width:.12,door:true});
         // Grade-following concrete lip with a dark compression seal. Stop at
         // the jambs and only extend onto the actual driveway.
+        apron(sink,F,c,y,w,'garage');
         const [x,,z]=F(c,y,.35);
         if (tile.surfaceAt?.(x,z)==='driveway') {
           const b=sink.near('bldgTrim',FADE.fine),a=left+.03,r=left+w-.03;
-          polygon(b,[F(a,grade(f,a,.43)+.018,.43),F(r,grade(f,r,.43)+.018,.43),F(r,y,.025),F(a,y,.025)],
-            [.43,.40,.36],null,[FINISH.concrete,FADE.fine]);
           polygon(b,[F(a,y,.03),F(r,y,.03),F(r,y+.04,.03),F(a,y+.04,.03)],[.036,.033,.03],null,[FINISH.dark,FADE.fine]);
         }
         if (masonry) lintel(sink,F,c,y+h,w,style);
         left+=w+.5;
       });
-      for (const k of [-1,1]) if (random()<.75) lamp(sink,place,f,s+k*(G.w/2+.36),y+1.78);
+      anchors.push({...G,w:G.w+.3,top:highest+.15});
+      for (const k of [-1,1]) if (random()<.75) lamp(sink,place,f,s+k*(G.w/2+.36),highest-.38);
     }
   }
   for (const [di,D] of (d.doors ?? (d.door?[d.door]:[])).entries()) {
@@ -67,7 +69,11 @@ export function buildHouse(sink,p,tile,ctx) {
     if (f) {
       const F=place.face(f.line),s=along(f,D),room=Math.min(...[s-(f.spans[0]?.s0 ?? 0),9]);
       // A raised split entry still leaves its head and casing under the eave.
-      const h=2.08,y=d.storeys===1.5?Math.max(0,Math.min(.75,grade(f,s)+.35,topOf(f,s)-h-.45)):0;
+      const h=2.08,local=grade(f,s,.9),limit=topOf(f,s)-h-.28;
+      // A row can step uphill. Keep a shared datum for small changes, but
+      // let each unit meet its own walk on a steep or terraced frontage.
+      const y=d.doors?.length>1?Math.min(limit,Math.max(local+.14,Math.min(0,local+.72))):
+        d.storeys===1.5?Math.max(0,Math.min(.75,local+.35,limit-.17)):0;
       const side=random(),lite=side<.28 && D.runLen>3?OPEN.sidelite:random()<.5?OPEN.doorLite:OPEN.door,w=lite===OPEN.sidelite?1.55:.96;
       pane(sink,F,s,y,w,h,lite,style.door,seed,.1);
       // Room for the number over the head: under the soffit, and never under a porch roof.
@@ -139,7 +145,7 @@ export function buildHouse(sink,p,tile,ctx) {
   if (style.wainscot) wainscotCap(sink,place,faces,d,style,[...anchors,...windows.filter(w=>w.y<style.wainscot.height+.06 && w.floor===0).map(w=>({side:w.face.side,u:w.face.line.u+w.face.line.ru*w.s,v:w.face.line.v+w.face.line.rv*w.s,w:w.w+.22}))]);
   chimney(sink,{p,place,d,style,random,base,seed,old:p.era==='old'});
   roofVents(sink,{place,d,random,seed});
-  downspouts(sink,{place,faces,d,style,grade,random});
+  downspouts(sink,{place,faces,d,style,grade,random,anchors,windows});
   yardUnits(sink,{place,faces,d,grade,random,anchors:[...anchors,...sites],windows,tile});
   const top=Math.max(...d.solids.map(ridgeOf));
   sink.colliders.push({type:'prism',ring:reg.ring.map(q=>q.slice()),y0:site.lo-1,y1:floor+Math.max(d.eave,top*.8),kind:'building'});
@@ -193,6 +199,10 @@ function entry(o) {
   const b=sink.buf('bldgTrim'),x=[FINISH.concrete,0],c=scale(style.foundation,1.12);
   const depth=drop>.75?1.35:1.05,half=Math.max(.85,w/2+.3);
   box(b,F,s-half,s+half,g-.8,y-.03,0,depth,c,x,'bd');
+  const ring=[[s-half,0],[s+half,0],[s+half,depth],[s-half,depth]].map(([t,d])=>{
+    const [x,,z]=F(t,0,d);return [x,z];
+  });
+  sink.colliders.push({type:'prism',ring,y0:floor+g-.8,y1:floor+y-.03,kind:'porch'});
   steps(sink,{F,s,half:Math.min(half,.8),from:y-.03,to:(o2)=>grade(face,s,o2),start:depth,colour:c,rail:drop>.65});
 }
 

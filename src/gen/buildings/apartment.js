@@ -113,12 +113,21 @@ export function buildApartment(sink,p,tile,ctx) {
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:floor+top,kind:'building'});
 }
 
-function lobby({sink,r,s,grade,style,seed,pal}) {
+function lobby({sink,r,s,grade,style,seed,pal,floor}) {
   const g=grade(s,1),y=Math.max(0,g+.02),b=sink.buf('bldgTrim');
   pane(sink,r.F,s,y,2.2,2.5,OPEN.entrance,[.06,.06,.06],seed,.14);
   box(b,r.F,s-1.9,s+1.9,y+2.75,y+3.02,0,1.7,mix(pal.lower.colour,[.1,.1,.1],.5),[FINISH.metal,0],'b');
   for (const k of [-1,1]) box(b,r.F,s+k*1.65-.1,s+k*1.65+.1,grade(s+k*1.65,1.5)-.3,y+2.76,1.4,1.6,[.12,.12,.12],[FINISH.metal,0],'ud');
-  if (y-g>.1) steps(sink,{F:r.F,s,half:1.3,from:y-.02,to:t=>grade(s,t),start:.02,colour:scale(style.foundation,1.1)});
+  if (y-g>.1) {
+    // A full-depth landing closes the gap between the threshold and
+    // the first tread. Posts remain outside the walk and the guard rails.
+    const start=1.04,half=1.27,from=y-.02,colour=scale(style.foundation,1.1);
+    const low=Math.min(g,grade(s-half,start),grade(s+half,start))-.28;
+    box(b,r.F,s-half,s+half,low,from,0,start,colour,[FINISH.concrete,0],'bd');
+    const ring=[[s-half,0],[s+half,0],[s+half,start],[s-half,start]].map(([at,d])=>r.at(at,d));
+    sink.colliders.push({type:'prism',ring,y0:floor+low,y1:floor+from,kind:'porch'});
+    steps(sink,{F:r.F,s,half,from,to:t=>grade(s,t),start,colour,rail:y-g>.7});
+  }
 }
 
 function balcony({ST,sink,r,s,y,k,w,rail,wood,style,grade,top}) {

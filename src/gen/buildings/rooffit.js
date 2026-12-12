@@ -167,13 +167,22 @@ export function fitRoofs(solids,obs,finish) {
     // As far as the parent's ridge when it runs across the way in.
     const far=p.type==='gable' && (p.axis==='u')===(k===1)?(p.rect[k]+p.rect[k+2])/2:dir>0?p.rect[k+2]:p.rect[k];
     const others=current.filter((_,j)=>j!==i),at=d=>{const q=[0,0];q[k]=edge+dir*d;q[1-k]=mid;return q;},reach=(far-edge)*dir;
-    let d=0;
-    for (;d<reach;d+=.25) {const [u,v]=at(Math.min(reach,d+.25));if (heightAt(s,u,v)<=top(others,u,v)) break;}
-    d=Math.min(d,reach);
-    // Running out at the ridge, it has to arrive at it.
-    if (d<.3 || d>=reach && Math.abs(heightAt(s,...at(d))-top(others,...at(d)))>.45) return;
-    const rect=s.rect.slice();rect[k+(dir>0?2:0)]=edge+dir*d;
+    // Remove a buried hip before intersecting. Beyond that hip its
+    // extrapolated slope would meet the parent well short of the ridge.
+    if (reach<=.05 || p.rot || s.rect[1-k]<p.rect[1-k]-.1 || s.rect[3-k]>p.rect[3-k]+.1) return;
     const hip=s.type==='gable' && s.hip?s.hip.map((h,n)=>h && n!==(dir>0?1:0)):s.hip;
+    const ridge=solid({...s,hip}),gap=t=>heightAt(ridge,...at(t))-top(others,...at(t));
+    // Never use a roof extension to fill a notch of open ground.
+    if (!within(p,...at(.02),.08) || gap(0)<=.01) return;
+    let lo=0,hi=Math.min(.25,reach);
+    while (hi<reach && gap(hi)>0) {lo=hi;hi=Math.min(reach,hi+.25);}
+    if (gap(hi)>.04) return;
+    // End just under the receiving plane, not one sample before it.
+    for (let j=0;j<6;j++) {
+      const t=(lo+hi)/2;
+      if (gap(t)>0) lo=t;else hi=t;
+    }
+    const rect=s.rect.slice();rect[k+(dir>0?2:0)]=edge+dir*hi;
     const trial=current.slice();trial[i]=solid({...s,rect,hip,buried:toward});
     if (cost(trial,samples)<cost(current,samples)+.01) current=trial;
   });
@@ -182,6 +191,7 @@ export function fitRoofs(solids,obs,finish) {
   // Nothing that never shows.
   const seen=new Set(envelope(current.filter(s=>s.walls)).map(q=>current.filter(s=>s.walls)[q.solid]));
   if (current.every(s=>s.walls)) current=drop(current,seen);
+  best=cost(current,samples);
   for (const g of crossGables(current,obs)) {
     const trial=[...current,g],k=cost(trial,samples);
     if (k<best*.965 && current.length<14) {best=k;current=trial;}

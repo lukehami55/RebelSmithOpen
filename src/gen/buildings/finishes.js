@@ -24,7 +24,8 @@ export function retailPalette(group,random,adobe=false) {
   const brick=random()<(['florida','desert','california'].includes(group)?.08:.45);
   const code=brick?WALL.brick:random()<.72?WALL.eifs:WALL.block;
   const wall=brick?brickColour(random):code===WALL.eifs?(group==='desert' || group==='florida'?stuccoColour(random):commercialWall(random)):commercialWall(random);
-  const kind=random(),base=kind<.6?{code:kind<.3?WALL.stone:WALL.brick,colour:kind<.3?stoneColour(random):brickColour(random)}:null;
+  const kind=random(),base=group==='desert' && kind<.6?
+    {code:WALL.block,colour:nearest(WALLS.adobe,mix(wall,[.27,.135,.085],.54))}:kind<.6?{code:kind<.3?WALL.stone:WALL.brick,colour:kind<.3?stoneColour(random):brickColour(random)}:null;
   return {code,wall,base,accent:accentColour(random),coping:random()<.5?rgb('#4a4742'):mix(wall,rgb('#5d574e'),.6),
     frame:random()<.6?[.05,.048,.045]:[.5,.5,.49],upper:nearest(WALLS.commercial,mix(wall,[1,1,1],.22))};
 }

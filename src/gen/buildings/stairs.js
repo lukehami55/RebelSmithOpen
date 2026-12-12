@@ -13,13 +13,11 @@ export const RISE=.18,RUN=.28,MAX_RISE=.196;
  * n+1 equal rises. -> {n,rise,run,end (o of the foot),foot (grade there)}. Pure.
  */
 export function layFlight(from,to,start,run=RUN) {
-  let n=0;
-  for (let k=0;k<5;k++) {
-    const g=to(start+n*run),m=Math.max(0,Math.ceil((from-g)/MAX_RISE)-1);
-    if (m===n && k) break;
-    n=Math.min(20,m);
-  }
-  const foot=to(start+n*run),rise=Math.max(0,(from-foot)/(n+1));
+  // Sample the actual foot of every candidate. Iterating the estimated
+  // count can oscillate across an uphill break or miss a downhill step.
+  let n=0,foot=to(start);
+  while (n<20 && from-foot>(n+1)*MAX_RISE) foot=to(start+(++n)*run);
+  const rise=Math.max(0,(from-foot)/(n+1));
   return {n,rise,run,end:start+n*run,foot};
 }
 

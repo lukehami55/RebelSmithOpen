@@ -50,8 +50,8 @@ export function addPorch(plan,o,door) {
     roof=solid({...common,rect:growTo(rect,back,tall?.02:1.6),eave,slope:Math.min(.45,pitch),type:'gable',hip:main.hipped?[f===2 || f===3,f===0 || f===1]:[false,false]});
   } else if (!tall) {
     // Under a one-storey eave a porch roof runs up into the main slope.
-    eave=main.eave-.2;
-    if (kind==='gable') {eave=main.eave-.12;roof=solid({...common,rect:growTo(rect,back,2.2),eave,slope:Math.min(plan.slope*1.05,pitch),type:'gable'});}
+    eave=Math.max(2.48,main.eave-.2);
+    if (kind==='gable') {eave=Math.max(2.48,main.eave-.12);roof=solid({...common,rect:growTo(rect,back,2.2),eave,slope:Math.min(plan.slope*1.05,pitch),type:'gable'});}
     else roof=solid({...common,rect:growTo(rect,back,1.4),eave,slope:.2,type:'shed',rise:back});
   } else if (kind==='gable') roof=solid({...common,rect:growTo(rect,back,.02),eave,slope:pitch,type:'gable'});
   else if (kind==='hip' && !full) roof=solid({...common,rect:growTo(rect,back,.02),eave,slope:.32,axis:f%2?'u':'v',type:'shed',rise:back,hipEnds:true});
@@ -60,6 +60,15 @@ export function addPorch(plan,o,door) {
     // A hipped shed: the two ends slope as well.
     const s0=roof.slope,r=roof.rect,ends=f%2?[[s0,0,eave-s0*r[0]],[-s0,0,eave+s0*r[2]]]:[[0,s0,eave-s0*r[1]],[0,-s0,eave+s0*r[3]]];
     roof.planes.push(...ends);
+  }
+  if (!tall && !main.rot && main.type==='gable' && main.axis!==axis && !main.hipped) {
+    // In a low cross gable the valley runs back as far as the point
+    // where the two ridges meet. A fixed two metres can leave a step.
+    const span=rect[f%2?2:3]-rect[f%2?0:1],max=(main.rect[2+f%2]-main.rect[f%2])/2;
+    const rise=roof.type==='gable'?roof.slope*span/2:roof.slope*depth;
+    const rate=main.slope-(roof.type==='shed'?roof.slope:0);
+    const run=(roof.eave+rise-main.eave)/rate;
+    if (rate>.02 && run>.02 && run<=max) roof=solid({...roof,rect:growTo(rect,back,run)});
   }
   plan.solids.push(roof);
   plan.porch={rect,w,depth,full,eave,gable:kind==='gable' || arch,arch,roofed:true,side:f,style:arch?'arch':o.model.post,railed:full && n%2===0};

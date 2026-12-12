@@ -110,7 +110,7 @@ function outletHeight(tri,x,y,z) {
   return null;
 }
 /** Downspouts at the ends of eave walls. */
-export function downspouts(sink,{place,faces,d,style,grade,random}) {
+export function downspouts(sink,{place,faces,d,style,grade,random,anchors=[],windows=[]}) {
   edgeBoards(sink,place,faces,d,style);
   const b=sink.near('bldgTrim',FADE.fine),x=[FINISH.metal,FADE.fine],c=style.metalGutter;
   const bottoms=gutterBottom(b);
@@ -120,7 +120,12 @@ export function downspouts(sink,{place,faces,d,style,grade,random}) {
     if (s.over[face.local]<.1) continue;
     for (const q of face.spans) {
       if (!q.ground || Math.abs(q.t0-q.t1)>.05 || q.s1-q.s0<2.2 || n>=6) continue;
-      const F=place.face(face.line),end=random()<.5,at=end?q.s1-.22:q.s0+.22,over=s.over[face.local];
+      const F=place.face(face.line),end=random()<.5,over=s.over[face.local];
+      const left=q.s0+.22,right=q.s1-.22;
+      const at=(end?[right,left]:[left,right]).find(t=>
+        !windows.some(w=>w.face===face && Math.abs(w.s-t)<w.w/2+.15) &&
+        !anchors.some(a=>a.side===face.side && Math.abs((a.u-face.line.u)*face.line.ru+(a.v-face.line.v)*face.line.rv-t)<a.w/2+.13));
+      if (at==null) continue;
       const l=face.line,u=l.u+l.ru*at+l.nu*(over+.055),v=l.v+l.rv*at+l.nv*(over+.055);
       const estimate=heightAt(s,u,v)-.135,g=grade(face,at,.36);
       // Preserve the model's random stream, including the nominal six-spout limit.
@@ -176,24 +181,48 @@ function furnishYard(sink,{place,faces,d,grade,random,tile,anchors,windows=[]}) 
   const [fu,fv]=[[1,0],[0,1],[-1,0],[0,-1]][d.front],mid=d.solids[0].rect,back=(fu*(mid[0]+mid[2])+fv*(mid[1]+mid[3]))/2;
   const depth=f=>{const q=f.spans.find(v=>v.ground && v.s1-v.s0>2.5),s=(q.s0+q.s1)/2;return (f.line.u+f.line.ru*s)*fu+(f.line.v+f.line.rv*s)*fv-back+random()*3;};
   const f=sides.map(f=>[depth(f),f]).sort((a,b)=>a[0]-b[0])[0][1],q=f.spans.find(v=>v.ground && v.s1-v.s0>2.5),l=f.line;
-  const yaw=s=>{const [dx,dz]=place.frame.dir(l.nu,l.nv);return Math.atan2(dx,dz);};
+  const wall=place.face(l);
+  let condenser=null;
   if (tile.region.biome!=='northwest' || random()<.4) {
     const s=q.s0+.9+random()*Math.max(0,q.s1-q.s0-1.8);
     const clash=anchors.some(a=>a.side===f.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-s)<a.w/2+1.2) ||
       windows.some(w=>w.face===f && Math.abs(w.s-s)<w.w/2+.48 && w.y<grade(f,s,.75)+.85);
-    if (!clash) {
+    const clear=[-.42,0,.42].every(t=>{
+      const [x,,z]=wall(s+t,0,.75);
+      return !/^(driveway|sidewalk|building|road|water|pool|path|parking)$/.test(tile.surfaceAt?.(x,z));
+    });
+    if (!clash && clear) {
       const g=grade(f,s,.75),[x,z]=place.frame.world(l.u+l.ru*s+l.nu*.75,l.v+l.rv*s+l.nv*.75);
-      sink.instance('bldgCondenser',x,place.floorY+g-.02,z,yaw(),1,1,1,0,[1,1,1]);
+      const [dx,dz]=place.frame.dir(l.nu,l.nv);
+      condenser={x,z};
+      sink.instance('bldgCondenser',x,place.floorY+g-.02,z,Math.atan2(dx,dz),1,1,1,0,[1,1,1]);
       sink.colliders.push({type:'cylinder',x,z,r:.42,y0:place.floorY+g-.2,y1:place.floorY+g+.85,kind:'unit'});
     }
   }
-  const s=q.s1-.75,g=grade(f,s,.2),[x,z]=place.frame.world(l.u+l.ru*s+l.nu*.01,l.v+l.rv*s+l.nv*.01);
-  if (!anchors.some(a=>a.side===f.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-s)<a.w/2+.4)) {
-    sink.instance('bldgMeter',x,place.floorY+g+1.35,z,yaw());
-    const b=sink.near('bldgTrim',FADE.fine),F=place.face(l),tap=s-.33,y=grade(f,tap,.18)+.54;
+  // Use the blank side of a garage wing first. A service riser must
+  // miss every sash above it as well as doors and the hose connection.
+  const side=(d.front+2)%4;
+  const rank=f=>Number(f.side===side)*2+Number(f.solid!==d.garage?.solid);
+  for (const f of sides.sort((a,b)=>rank(a)-rank(b))) for (const q of f.spans) {
+    if (!q.ground || q.s1-q.s0<2.5) continue;
+    const l=f.line,F=place.face(l),span=q.s1-q.s0;
+    const sites=[.88,span-.88,span*.5,span*.33,span*.67];
+    if (random()<.5) sites.reverse();
+    const s=sites.map(k=>q.s0+k).find(t=>{
+      if (windows.some(w=>w.face===f && Math.abs(w.s-t)<w.w/2+.48)) return false;
+      if (anchors.some(a=>a.side===f.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-t)<a.w/2+.55)) return false;
+      const [x,,z]=F(t,0,.38),g=grade(f,t,.2);
+      if (Math.min(q.t0,q.t1)<g+2.47 || /^(water|building|pool|road)$/.test(tile.surfaceAt?.(x,z))) return false;
+      return !condenser || Math.hypot(condenser.x-x,condenser.z-z)>=.84;
+    });
+    if (s==null) continue;
+    const g=grade(f,s,.2),[x,,z]=F(s,0,.01),[dx,dz]=place.frame.dir(l.nu,l.nv);
+    sink.instance('bldgMeter',x,place.floorY+g+1.35,z,Math.atan2(dx,dz));
+    const b=sink.near('bldgTrim',FADE.fine),tap=s-.33,y=grade(f,tap,.18)+.54;
     const brass=[.29,.195,.079],metal=[FINISH.bare,FADE.fine];
     box(b,F,tap-.027,tap+.027,y-.022,y+.023,.012,.135,brass,metal,'b');
     box(b,F,tap-.026,tap+.026,y-.065,y-.019,.088,.137,brass,metal,'u');
     box(b,F,tap-.046,tap+.046,y+.024,y+.048,.065,.09,[.20,.055,.035],metal,'d');
+    return;
   }
 }

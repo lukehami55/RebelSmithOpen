@@ -5,6 +5,7 @@ import {FADE} from './shell.js';
 import {FINISH,scale,mix} from './style.js';
 import {bay,entryFittings} from './house-joinery.js';
 import {recordDetail} from './house-edges.js';
+import {streetSill,apron} from './threshold.js';
 import {runs} from './faces.js';
 
 export const OPEN={hung:0,pair:1,triple:2,slider:3,small:4,patio:5,door:6,doorLite:7,garage:8,garageLite:9,store:10,service:11,dock:12,
@@ -13,7 +14,7 @@ export const MUNTIN=32;
 
 // Narrow extrusions inside the opening's own limits. Keep the entire floor
 // clear, including the return of a shop next to its window or a loading bay.
-function portal(sink,F,s,y,w,h,publicDoor,colour) {
+function portal(sink,F,s,y,w,h,publicDoor,colour,suite) {
   const b=sink.near('bldgTrim',FADE.trim),metal=[FINISH.metal,FADE.trim];
   const l=s-w/2,r=s+w/2,depth=publicDoor?.125:.07,head=y+h;
   const frame=publicDoor?mix(colour,[.47,.45,.40],.45):scale(colour,.48);
@@ -23,25 +24,49 @@ function portal(sink,F,s,y,w,h,publicDoor,colour) {
   if (publicDoor) {
     const d=depth+.037;
     polygon(b,[F(l+.09,head-.068,d),F(r-.09,head-.068,d),F(r-.09,head-.032,d),F(l+.09,head-.032,d)],
-      [.72,.57,.37],null,[FINISH.lamp,FADE.trim]);
+      [.72,.57,.37],null,[suite?-513-suite.id:FINISH.lamp,FADE.trim]);
   }
 }
 
-export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014) {
+// Door, display and transom share a trading day and a floor datum. On
+// uncased commercial quads a negative aCase.y identifies the shop suite.
+export function shopPane(sink,F,floor,unit,food=false) {
+  const suite={floor,id:(unit&255)+(food?256:0)};
+  return (s,y,w,h,type,frame,seed,depth)=>pane(sink,F,s,y,w,h,type,frame,seed,depth,.014,suite);
+}
+
+export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014,suite=null) {
   const type=style%32;
   if ((type===OPEN.entrance || type===OPEN.service) && w>.75 && h>1.85) {
     // Follow modest grade changes at street doors without moving the lintel
     // or pulling raised landings down to the street.
-    if (sink.grade) {
-      const [x,base,z]=F(s,y,.26),delta=sink.grade(x,z)+.035-base;
-      if (Math.abs(delta)<.5 && h-delta>=2) {y+=delta;h-=delta;}
+    ({y,h}=streetSill(sink,F,s,y,w,h,type===OPEN.service));
+    apron(sink,F,s,y+.01,w,'walk',suite);
+    portal(sink,F,s,y,w,h,type===OPEN.entrance,colour,suite);
+  }
+  if (type===OPEN.dock && w>2 && sink.grade) {
+    const [x,base,z]=F(s,0,.25);
+    apron(sink,F,s,sink.grade(x,z)-base,w,'dock');
+  }
+  // Return faces at each division, registered to the shader's 1.45 m
+  // module. Only the close pass needs actual projecting metal.
+  if ((type===OPEN.store || type===OPEN.lobby) && h>1.2 && w>2.17) {
+    const count=Math.round(w/1.45),b=sink.near('bldgTrim',FADE.trim);
+    for (let i=1;i<count;i++) {
+      const at=s-w/2+i*w/count;
+      box(b,F,at-.029,at+.029,y+.055,y+h-.055,o-.005,o+.075,colour,[FINISH.metal,FADE.trim],'bud');
     }
-    portal(sink,F,s,y,w,h,type===OPEN.entrance,colour);
   }
   const b=sink.buf('bldgOpening','all',false),e=[w,h,style*256+seed,depth];
   const base=b.count;
   polygon(b,[F(s-w/2,y,o),F(s+w/2,y,o),F(s+w/2,y+h,o),F(s-w/2,y+h,o)],colour,(_,i)=>[[0,0],[w,0],[w,h],[0,h]][i],e);
-  if (b.count===base+4) sink.lastPane={b,base,F,s,y,w,h,o};
+  if (b.count===base+4) {
+    sink.lastPane={b,base,F,s,y,w,h,o};
+    if (suite) for (let i=base;i<base+4;i++) {
+      b.y[i*2]=y-suite.floor;
+      b.y[i*2+1]=-1-suite.id;
+    }
+  }
   if (type===OPEN.door || type===OPEN.doorLite || type===OPEN.sidelite) entryFittings(sink,F,s,y,w,type===OPEN.sidelite);
   // Where glass can break: a few positions per building are enough.
   if (sink.panes && sink.panes.length<48*3 && w*h>.5 && style%32<15) sink.panes.push(...F(s,y+h/2,0));

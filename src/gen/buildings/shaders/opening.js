@@ -1,7 +1,7 @@
 // Every window, door and shopfront is one quad. The fragment follows the view ray
 // back to a recessed plane (real reveal, sun shadow of the wall on the glass) and
 // into a room box behind it. Interior mapping after jeantimex/tokyo (MIT).
-import {surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT} from './common.js';
+import {surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,SHOP_LIGHT} from './common.js';
 
 // Directional daylight is shared by sash glass, canted returns and transoms.
 export const GLASS_OUTSIDE=/* glsl */`
@@ -24,6 +24,7 @@ varying vec2 vCase;
 float roomCoverage;
 ${SUN_LOCAL}
 ${WINDOW_LIGHT}
+${SHOP_LIGHT}
 ${GLASS_OUTSIDE}
 // Bars of half width t centred on k equal divisions of [0,1].
 float bars(float x,float n,float t,float w) {
@@ -317,6 +318,14 @@ const SURFACE=/* glsl */`
           tone=mix(tone,vec3(.036,.06,.078),lite);
         }
       }
+      // Some grade-level service bays have a folding security grille
+      // stacked against the jamb. The vehicle opening remains clear.
+      if (h>2.6 && w>2.8 && seed>.57 && closeUp>0.) {
+        float edge=min(p.x,w-p.x);
+        float gate=bBand(edge,.045,.24,px)*bBand(p.y,.04,h-.14,px);
+        float links=max(bLine((p.y+edge*2.)/.34,.095,px*5.),bLine((p.y-edge*2.)/.34,.095,px*5.));
+        tone=mix(tone,mix(vec3(.036),vec3(.36,.34,.30),links),gate*closeUp);
+      }
       rough=.5;
     } else if (style<13.5) {                                     // punched commercial window
       float n=max(1.,floor(w/1.3+.5));
@@ -365,7 +374,12 @@ const SURFACE=/* glsl */`
       if (windowStyle || entry || dark) id=seedI+style*83.;
       float r1=bHash(vec2(id,3.1)),r2b=bHash(vec2(id,7.7)),r3=bHash(vec2(id,13.3));
       bool shop=style==10. || style==14. || style==18.;
-      float roomH=max(2.5,h+.6),floorY=shop || entry || style>4.5 && style<5.5?0.:-.85;
+      bool suite=shop && vCase.y<0.;
+      float floorY=suite?-max(0.,vCase.x):shop || entry || style>4.5 && style<5.5?0.:-.85;
+      float roomH=max(suite?3.15:2.5,h+.6-floorY);
+      float unit=suite?floor(-.5-vCase.y):seedI;
+      float trade=shopTrade(unit);
+      bool cafe=suite && unit>=256.;
       vec3 lo=vec3(-.9-r1,floorY,-(shop?5.+r1:3.6+2.*r3)),hi=vec3(w+.9+r2b,floorY+roomH,0.);
       bool deep=px<.07;
       vec3 ro=vec3(p,0.),rdir=rd+vec3(1e-5);
@@ -389,23 +403,48 @@ const SURFACE=/* glsl */`
       }
       room*=.18+.82*fall;
       if (shop && deep && h>1.25) {
-        // Floor mat, lit soffit strips and a timber reception desk on a
-        // second plane. The desk slides against the far wall as one walks.
-        float aa=px*2.;
+        // Recessed wall, mid-room fixture and display at different depths.
+        // Clip each card where the ray meets a side wall or the floor first.
+        float aa=max(.006,px*1.7),detail=1.-smoothstep(.041,.07,px);
+        vec3 decor=room;
+        vec2 slope=rd.xy/(-rd.z);
         if (th==t3.y && rdir.y>0.) {
-          float light=bStripe(-hit.z*.48,.28,.39,aa)*bBand(hit.x,-.25,w+.25,aa);
-          room+=vec3(.55,.47,.35)*light;
+          float strip=bStripe(-hit.z*.48,.26,.42,aa)*bBand(hit.x,-.25,w+.25,aa);
+          decor+=vec3(.9,.79,.59)*strip;
         } else if (th==t3.y && style==14.) {
-          room*=1.-.66*bBand(hit.z,-2.,-.12,aa)*bBand(hit.x,.08,w-.08,aa);
+          decor*=1.-.66*bBand(hit.z,-2.,-.12,aa)*bBand(hit.x,.08,w-.08,aa);
+        } else if (th!=t3.y) {
+          float along=th==t3.z?hit.x:-hit.z;
+          float panel=bStripe(along*.51+.7*r2b,.06,.85,aa)*bBand(hit.y-floorY,1.18,2.41,aa);
+          decor+=panel*mix(vec3(.16,.19,.19),vec3(.31,.18,.09),trade)+.038;
         }
-        if (style!=10.) {
-          float depthDesk=2.7+r3;
-          vec2 desk=p+rd.xy/(-rd.z)*depthDesk;
-          float span=bBand(desk.x,-.8,w*.58,aa)*smoothstep(depthDesk,depthDesk+.12,-hit.z);
-          float counter=span*bBand(desk.y,.0,1.10,aa);
-          room=mix(room,vec3(.145,.075,.038),counter);
-          room+=vec3(.29,.23,.16)*span*bBand(desk.y,1.02,1.10,aa);
+        float depthDesk=1.65+1.4*r3;
+        vec2 desk=p+slope*depthDesk-vec2(0.,floorY);
+        float mask=smoothstep(depthDesk,depthDesk+.10,-hit.z);
+        if (style!=10. || cafe) {
+          float left=r1<.5?-.7:.39*w,right=r1<.5?.61*w:w+.7;
+          float span=mask*bBand(desk.x,left,right,aa);
+          float counter=bBand(desk.y,0.,1.03,aa);
+          float screen=bBand(abs(desk.x-.5*(left+right)),0.,.22,aa)*bBand(desk.y,1.03,1.36,aa);
+          decor=mix(decor,vec3(.106,.056,.032),span*max(counter,screen));
+          decor+=vec3(.32,.28,.21)*span*bBand(desk.y,.955,1.03,aa);
+          if (cafe) {
+            float x=abs(fract(desk.x*.69)-.5);
+            float shade=bBand(x,0.,.13,aa)*bBand(desk.y,2.03,2.24,aa);
+            decor+=vec3(.82,.55,.24)*mask*shade;
+          }
+        } else {
+          float cell=desk.x*.82+r1;
+          float shelf=mask*bStripe(cell,.05,.97,aa)*bBand(desk.y,.12,1.74,aa);
+          float goods=bStripe(desk.y*2.52,.08,.83,aa*2.52)*bStripe(desk.x*4.,.09,.97,aa*4.);
+          float tint=bHash(floor(vec2(desk.x*4.,desk.y*2.52))+id);
+          decor=mix(decor,vec3(.03)+goods*mix(vec3(.052,.12,.14),vec3(.34,.17,.06),tint),shelf);
+          vec2 stand=p+slope*.66-vec2(0.,floorY);
+          float base=bBand(stand.x,.14*w,.52*w,aa)*bBand(stand.y,0.,.64,aa);
+          float item=bBand(stand.x,.22*w,.39*w,aa)*bBand(stand.y,.64,.95+.43*r1,aa);
+          decor=mix(decor,mix(vec3(.25,.22,.18),vec3(.038,.04,.041),item),max(base,item)*smoothstep(.66,.79,-hit.z));
         }
+        room=mix(room,decor,detail);
       }
       if (entry) {
         // See the edge of the hall opening through the lite. A jamb behind the
@@ -459,11 +498,14 @@ const SURFACE=/* glsl */`
         gEmissive+=glass*mix(inside,radiance,fresnel);
       } else {
         vec3 behind=mix(room,cloth*.42,cover);
-        float shift=tenantLight(r3,shop);
-        float lit=style==14.?.85:mix(step(.92,r1),step(shop?.27:.62,r1),shift);
-        vec3 lamp=mix(vec3(1.,.68,.39),vec3(1.,.9,.75),r2b);
-        vec3 glow=lamp*(.055+.58*min(behind,vec3(.41))+.055*fall);
-        gEmissive+=glass*(lit*uNight*glow+(shop?(.028+behind*.29)*(1.-uNight):vec3(0.)));
+        // Lobbies keep security light. Shop doors and displays dim together,
+        // with a later close for dining and a low overnight display light.
+        float shift=tenantLight(shop?trade:r3,shop);
+        float lit=shop?shopLight(unit,trade):mix(step(.92,r1),step(.62,r1),shift);
+        if (style==18. || (style==14. && !suite)) lit=mix(.38,.93,shift);
+        vec3 lamp=mix(vec3(1.,.67,.38),vec3(1.,.92,.82),shop?trade:r2b);
+        vec3 glow=lamp*(.023+.94*min(behind,vec3(.79))+.045*fall);
+        gEmissive+=glass*(lit*uNight*glow+(shop?(.015+behind*.62)*(1.-uNight):vec3(0.)));
         diffuseColor.rgb=mix(diffuseColor.rgb,behind*vec3(.94,1.,.98),glass);
         gRough=mix(gRough,.06,step(.5,glass));
         gF0=mix(.04,.085,glass);

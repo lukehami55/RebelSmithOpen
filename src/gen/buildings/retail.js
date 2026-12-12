@@ -8,7 +8,7 @@ import {FADE} from './shell.js';
 import {WALL,FINISH,rgb,scale,mix} from './style.js';
 import {area as ringArea} from './poly.js';
 import {emitPitch,measuredPitch,raisedDecks,wallTop} from './massroof.js';
-import {shopWall,soleFront,driveWindow,putSign,skirt2,tenantsOn} from './shopfront.js';
+import {shopWall,soleFront,driveWindow,putSign,skirt2,supportedBays} from './shopfront.js';
 import {Face,band as region} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
 import {mansard,stripes} from '../brands/pieces.js';
@@ -44,7 +44,7 @@ export function buildRetail(sink,p,tile,ctx) {
     const shop=front || walk || visibleSide && e!==drive;
     if (!pitch && !skirt && !shop && kind!=='bigbox') copingEdge(sink,e,top,pal.coping);
     plinth(sink,e,tile,base,floor,kind==='bigbox'?WALL.block:pal.base?.code ?? pal.code,pal.base?.colour ?? pal.wall,seed,top);
-    if (walk) shopWall(sink,p,e,edges,{...o,primary:false});
+    if (walk) shopWall(sink,p,e,edges,{...o,primary:false,walk:true});
     else if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
     else if (shop && r?.bays && front) serviceBays(sink,p,e,{...o,r});
     else if (shop && sole) soleFront(sink,p,e,{...o,primary:front && e===main,ground:Math.min(floor,grade(e.len/2))});
@@ -87,8 +87,8 @@ export function groundAtFront(tile,edges,g) {
   return Math.max(Math.min(m,g.hi),g.hi-1.1);
 }
 
-export function awning(sink,e,s0,s1,y,colour,h=.75) {
-  const b=sink.buf('bldgTrim'),x=[FINISH.dark,0],d=1.05;
+export function awning(sink,e,s0,s1,y,colour,h=.75,d=1.05) {
+  const b=sink.buf('bldgTrim'),x=[FINISH.dark,0];
   polygon(b,[e.F(s0,y,d),e.F(s1,y,d),e.F(s1,y+h,.03),e.F(s0,y+h,.03)],colour,null,x);
   polygon(b,[e.F(s0,y-.2,d),e.F(s1,y-.2,d),e.F(s1,y,d),e.F(s0,y,d)],scale(colour,.9),null,x);
   polygon(b,[e.F(s0,y,d),e.F(s0,y+h,.03),e.F(s0,y,.03)],scale(colour,.8),null,x);
@@ -173,10 +173,9 @@ export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
     const side=new Face(e);
     side.block(a-.2,z+.2,floor,top+9);
     if (r?.stripes) side.block(0,e.len,hi-r.stripes.length*.32-.05,hi+.1);
-    (p.biz?.tenants ?? []).filter(t=>t!==p.biz.anchor).slice(0,2).forEach((t,k)=>{
-      const at=k?a-Math.min(8,a*.5):z+Math.min(8,(e.len-z)*.5);
-      if (at>3 && at<e.len-3) putSign(sink,side,t,[region(Math.max(.5,at-4),Math.min(e.len-.5,at+4),floor+(hi-floor)*.5,hi-.3,{o:.23,wall:pal.wall,s:at})],{h:.75,seed});
-    });
+    for (const {item:t,s:at} of supportedBays((p.biz?.tenants ?? []).filter(t=>t!==p.biz.anchor),e,Math.max(1,Math.floor(e.len/8))).slice(0,2)) {
+      if (at>3 && at<e.len-3 && (at<a-1 || at>z+1)) putSign(sink,side,t,[region(Math.max(.5,at-4),Math.min(e.len-.5,at+4),floor+(hi-floor)*.5,hi-.3,{o:.23,wall:pal.wall,s:at})],{h:.75,seed});
+    }
     sink.colliders.push({type:'prism',ring:[[a,0],[c-gap/2,0],[c-gap/2,d],[a,d]].map(([q,o])=>e.at(q,o)),y0:floor-1,y1:up,kind:'building'},
       {type:'prism',ring:[[c+gap/2,0],[z,0],[z,d],[c+gap/2,d]].map(([q,o])=>e.at(q,o)),y0:floor-1,y1:up,kind:'building'});
   } else if (e.role==='front' && e.len>12 && r?.stripes) stripes(sink,e,0,e.len,hi+.02,r.stripes,.32);

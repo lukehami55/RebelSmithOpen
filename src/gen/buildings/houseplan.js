@@ -223,8 +223,20 @@ export function designHouse(o) {
       storeys=pieces[0].storeys;eave=pieces[0].eave;slope=pieces[0].slope;
     }
   }
+  // A fit may split a garage from the main block or merge two wings.
+  // Keep the surveyed driveway and walk positions, but attach their roofs
+  // to the new wall that actually carries each opening.
   const main=pieces[0],symmetric=!garage && storeys>=2 && random()<.6;
   const door=chooseDoor(list,garage,{old,symmetric,random,area});
+  if (fit) {
+    for (const point of [door,garage]) if (point) {
+      const run=point.run,at=anchor(run,point.s);
+      const index=pieces.findIndex(s=>s.walls && !s.decor &&
+        within(s,at.u-at.nu*.09,at.v-at.nv*.09,.035) &&
+        !within(s,at.u+at.nu*.12,at.v+at.nv*.12));
+      if (index>=0) point.run={...run,solid:index};
+    }
+  }
   const plan={solids:pieces,eave,slope,front,storeys,axis:main.axis,hipped:main.hipped,symmetric,ov,measured:Boolean(fit),fit:fit && {before:fit.before,after:fit.after},
     garage:garage?{...anchor(garage.run,garage.s),w:garage.w,doors:garage.doors,solid:garage.run.solid,run:garage.run.len}:null,
     door:door?{...anchor(door.run,door.s),free:door.free,runLen:door.run.len,s:door.s,solid:door.run.solid}:null};

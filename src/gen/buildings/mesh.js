@@ -6,7 +6,7 @@ import {STRIDE} from '../../core/packets.js';
 export const LAYOUT={
   bldgWall:{extra:'aWall',size:2},      // metres below the roof line, code*256+seed
   bldgRoof:{extra:'aRoof',size:1},      // code*256+seed
-  bldgOpening:{extra:'aOpen',size:4,second:'aCase'},   // width, height, style*256+seed, reveal depth (m); aCase: casing colour (packed), kind*2+width
+  bldgOpening:{extra:'aOpen',size:4,second:'aCase'},   // width, height, style*256+seed, reveal depth (m); aCase: packed casing colour and kind*2+width, or sill and negative suite id for shops
   bldgFacade:{extra:'aFacade',size:4},  // floor height, building height, bay width, style*256+seed
   bldgTrim:{extra:'aTrim',size:2},      // finish code, distance at which the piece has dithered away (0 never)
   bldgDetail:{extra:'aTrim',size:2},    // the same, dithered

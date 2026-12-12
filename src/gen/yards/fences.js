@@ -94,9 +94,15 @@ export function planFences(houses,region,{evidence,skip,room=null}) {
     if (h.hasPool) p+=.6;
     if (h.rearKind==='road') p+=.25;
     if (h.rear<4) p-=.5;
+    // Long, open grounds seldom close all four sides. Shared drives
+    // serve a row as a whole. Preserve evidence of actual enclosures.
+    const open=h.rearKind==='open' && Object.values(h.sides).some(s=>s.kind==='open');
+    if (!h.hasPool && (open || h.multi) && !region.arid) p*=h.multi?.36:.55;
     h.fenced=random()<p && !h.shared;
     const pickBlock=block<.45?weighted(()=>(block*7)%1,styles):null;
     h.style=pickBlock ?? weighted(random,styles);
+    if (h.rearKind==='road' && h.style==='chain' && !h.hasPool) h.style=region.arid?'block':'wood';
+    if (open && !h.hasPool && h.rear>=12 && region.biome==='mountain') h.style='rail';
     if (h.hasPool && h.style==='chain' && random()<.6) h.style='iron';
     h.colour=FINISH[h.style][Math.floor((h.style==='block'?block*1.99:random())*FINISH[h.style].length)] ?? FINISH[h.style][0];
   }

@@ -172,12 +172,17 @@ const SURFACE=/* glsl */`
       vec2 tilt=(vec2(bHash(pane),bHash(pane+5.))-.5)*.016+(vec2(bNoise(st*.8),bNoise(st*.8+31.))-.5)*.01;
       gNm=normalize(mix(vec3(0.,0.,1.),vec3(tilt*(1.-far*.6),1.),glass));
       bool home=style<.5 || style>6.5;
-      float tenant=bHash(vec2(floor(col/(home?2.:5.))+sid,row+53.));
+      // Give adjacent rooms a suite and a common schedule. A small
+      // overnight shift stays in contiguous rooms on a few floors.
+      float suite=floor(col/(home?2.:style<1.5?3.:6.));
+      float tenant=bHash(vec2(suite+sid,row+53.));
       float shift=tenantLight(tenant,home);
-      float rate=home?.57:mix(.15,.86,step(.32,bHash(vec2(row*3.+sid,5.))));
-      float lit=mix(step(.965,r2),step(1.-rate,r2),shift)*uNight*(1.-spandrel);
+      float floorUse=bHash(vec2(row*3.+sid,5.));
+      float occupied=home?step(.39,tenant):step(.29,floorUse)*step(.12,tenant);
+      float late=home?step(.957,tenant):step(.65,floorUse)*step(.78,tenant);
+      float lit=mix(late*.68,occupied,shift)*uNight*(1.-spandrel)*mix(.66,1.,r2);
       vec3 lamp=home?mix(vec3(1.,.62,.32),vec3(1.,.85,.62),tenant):mix(vec3(1.,.84,.62),vec3(.88,.94,.92),step(.7,tenant));
-      gEmissive=glass*lit*lamp*(.19+.32*fall)*(.2+.31*r1)*(1.-.45*blindOn*step(1.-drop,wy));
+      gEmissive=glass*lit*lamp*(.065+.14*fall+inr*.45)*(1.-.45*blindOn*step(1.-drop,wy));
     }
   }
 }
