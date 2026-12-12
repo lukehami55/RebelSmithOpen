@@ -5,6 +5,15 @@ wait, from national survey data. Nothing is prepared per location.
 
 **[Play it](https://lukehami55.github.io/RebelSmithOpen/)** (Chrome or Edge, WebGL 2)
 
+## Driving and weather
+
+Start in third person. Press **V** or click the right stick to cycle through chase, hood and cockpit views.
+The view stays selected when you leave the car and climb back in. Hold **Q** or **Z** for a left or right
+shoulder check in hood or cockpit view. In drone mode the same view button toggles a clean capture.
+
+Settings includes **Driving gloves** and **Weather**. A new profile starts in clear weather. Choose Storm
+to see rain and hear the road change as it gets wet. Pavement takes time to dry after the rain stops.
+
 ## Build kits
 
 Expand a group to see what the kits build and what changes the result.
@@ -54,9 +63,8 @@ Expand a group to see what the kits build and what changes the result.
 Kits are frameworks with limits: they combine pieces by rules, so a place is recognisable without sculpting every pixel.
 Beyond the near tiles the same evidence is rebuilt with fewer pieces out to 14 km.
 
-Nothing already in view changes. Tiles arrive complete beyond the visible detail range, detail cross-fades by distance
-only, shadows are texel-stable, and quality is fixed at launch. `npm run steady` checks this by reprojecting each frame
-onto the next.
+The streaming system prioritizes nearby tiles and fades distant detail by distance. Late tiles can still change
+visible geometry or shadows. `npm run steady` checks visual stability by reprojecting each frame onto the next.
 
 ## Simulator
 
@@ -67,6 +75,12 @@ onto the next.
 `node tools/look/verify.mjs --sites culvers,lake --out work/verify` compares generated places with USDA photos from straight above,
 with openly licensed street photos from the ground, and counts rule violations (solids in lanes, seams, trees on pavement, houses
 without drives) with a close view of each. See `tools/look/verify-sites.json`.
+
+On Windows, `node tools/look/route-replay.mjs --gpu nvidia --out work/route-nvidia` measures a first visit,
+a reload, and a two-minute camera loop over downtown Minneapolis. For the integrated adapter, run again with
+`--gpu radeon --out work/route-radeon --nobuild` after the first run finishes. Check the renderer names in
+`route.json` to confirm which adapters Chrome actually used. Both visits may use the survey cache.
+The report includes the settled road radius at first control, frame times and a fixed-view resolution check.
 
 ## Run it
 
