@@ -4,6 +4,7 @@ import {MeshBuilder} from '../../core/packets.js';
 import {pointAt,project,samples,slice} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {DEPTH} from '../roads/structures.js';
+import {bearings,capClears,soffit,CAP_DEPTH,PAD_HEIGHT} from '../roads/soffit.js';
 import {behind,outward,past,planJoints,reachOf} from '../roads/joints.js';
 import {medianDecks,medianHalves} from '../roads/medians.js';
 import {insideRing} from '../../world/clearance.js';
@@ -196,8 +197,10 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
     }
     return false;
   }
+  function girderCount(edge) {return Math.max(2,Math.round(edge.half*2/2.7));}
+  function detailed(edge) {return !edge.foot && edge.half>=3.4 && edge.length>=14;}
   function girders(edge) {
-    const count=Math.max(2,Math.round(edge.half*2/2.7)),list=samples(edge.points,6),spread=edge.half-.9;
+    const count=girderCount(edge),list=samples(edge.points,6),spread=edge.half-.9;
     for (let i=1;i<list.length;i++) {
       const a=list[i-1],b=list[i],mx=(a.x+b.x)/2,mz=(a.z+b.z)/2;
       if ((edge.foot || isMinor(edge)) && (tile.surfaceAt?.(mx,mz)==='building' || roomsOf(edge).some(q=>insideRing(q.outer,mx,mz)))) continue;
@@ -205,6 +208,10 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
       solid({type:'prism',kind:'deck',material:'concrete',y0:low-(tile.spanPlan?.light(edge)?.45:DEPTH),y1:low-.22,
         ring:[[a,-r],[b,-r],[b,r],[a,r]].map(([p,o])=>[p.x-p.dz*o,p.z+p.dx*o])});
       if (!inside(mx,mz) || tile.spanPlan?.light(edge)) continue;
+      if (detailed(edge) && !tile.spanPlan?.quiet(edge,(a.s+b.s)/2)) {
+        soffit(kit.steel,a,b,ya,yb,edge.half,count,i%3===2,i%6===2);
+        continue;
+      }
       for (let k=0;k<count;k++) {
         const o=count>1?-spread+spread*2*k/(count-1):0,g=.22,t=-SLAB+.02,d=-DEPTH;
         concrete.quad(lift(a,o+g,ya+t),lift(a,o+g,ya+d),lift(b,o+g,yb+d),lift(b,o+g,yb+t));
@@ -273,7 +280,10 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
           const wet=ok.some(c=>water(c.x,c.z)<1);
           if (ok.length<offsets.length*(j?1:.99) || wet && k%2) continue;
           const score=Math.abs(shift)+j*9;
-          if (!best || score<best.score) best={p,top,feet:ok,score,straddle:j>0};
+          if (best && best.score<=score) continue;
+          const reach=j?edge.half+2:edge.half-.2;
+          if (!capClears(edge,p,reach,top,standing,structures,(x,z)=>field.base(x,z))) continue;
+          best={p,top,feet:ok,score,straddle:j>0};
         }
         if (best && best.score<=Math.abs(shift)) break;
       }
@@ -283,12 +293,13 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
     }
   }
   function cap(edge,{p,top,feet,straddle}) {
-    const reach=straddle?Math.max(...feet.map(c=>Math.abs(c.o)))+.7:edge.half-.2,t=.75,y1=top+.02,y0=top-1.1;
+    const reach=straddle?Math.max(...feet.map(c=>Math.abs(c.o)))+.7:edge.half-.2,t=.75,y1=detailed(edge)?top-PAD_HEIGHT:top+.02,y0=top-CAP_DEPTH;
     const at=(f,o,y)=>[p.x+p.dx*f-p.dz*o,y,p.z+p.dz*f+p.dx*o],taper=feet.length===1?.55:1;
     const A=at(-t,-reach,y1),B=at(t,-reach,y1),C=at(t,reach,y1),D=at(-t,reach,y1),a=at(-t,-reach*taper,y0),b=at(t,-reach*taper,y0),c=at(t,reach*taper,y0),d=at(-t,reach*taper,y0);
     concrete.quad(A,a,d,D);concrete.quad(C,c,b,B);concrete.quad(B,b,a,A);concrete.quad(D,d,c,C);concrete.quad(a,b,c,d);
-    if (straddle) concrete.quad(D,C,B,A);
-    colliders.push({type:'prism',kind:'pier',material:'concrete',y0,y1,ring:[A,B,C,D].map(v=>[v[0],v[2]])});
+    if (straddle || detailed(edge)) concrete.quad(D,C,B,A);
+    if (detailed(edge)) bearings(kit.steel,at,edge.half,girderCount(edge),top);
+    colliders.push({type:'prism',kind:'pier',material:'concrete',y0,y1:top+.02,ring:[A,B,C,D].map(v=>[v[0],v[2]])});
   }
   function column(x,z,y0,y1,r=.6) {
     const n=14;

@@ -31,9 +31,13 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
   // Tracks that all stop round one place meet a turntable or a gate: no buffers there.
   const stops=rails.tracks.flatMap(t=>[t.loose?.[0] && t.list[0],t.loose?.[1] && t.list.at(-1)].filter(Boolean));
   for (const track of rails.tracks) {
-    const {list,gauge}=track,toes=toesOf(track,rails.tracks);
-    const sunk=list.map(p=>own(p.x,p.z) || nearBounds(p,tile.bounds,4)?p.street || !p.bridge && paved(p.x,p.z):false);
-    const railY=(p,k)=>sunk[k]?Math.max(field.base(p.x,p.z)+.012,p.street?-Infinity:p.y+HEAD-.06):p.y+HEAD;
+    const {gauge}=track,{list,sunk}=crossingStations(track,tile.bounds,paved),toes=toesOf(track,rails.tracks,list);
+    const railY=(p,k,o)=>{
+      if (!sunk[k]) return p.y+HEAD;
+      const y=field.base(p.x-p.dz*o,p.z+p.dx*o);
+      // A side path may cross without having been graded up to the track.
+      return p.street?y+.012:p.cross>.5?y+.027:Math.max(y+.027,p.y+HEAD-.06);
+    };
     for (let i=1;i<list.length;i++) {
       const a=list[i-1],b=list[i],mx=(a.x+b.x)/2,mz=(a.z+b.z)/2,l=b.s-a.s;
       const buried=sunk[i-1] && sunk[i];
@@ -47,7 +51,7 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
       }
       if (own(mx,mz)) {
         for (const side of [-1,1]) {
-          const c=side*gauge/2,ya=railY(a,i-1),yb=railY(b,i),h=.036,foot=buried?.01:HEAD;
+          const c=side*gauge/2,ya=railY(a,i-1,c),yb=railY(b,i,c),h=.036,foot=buried?.01:HEAD;
           steel.quad(at(a,c-h,ya),at(a,c+h,ya),at(b,c+h,yb),at(b,c-h,yb));
           if (!buried) {
             steel.quad(at(a,c+h,ya),at(a,c+h,ya-foot),at(b,c+h,yb-foot),at(b,c+h,yb));
@@ -63,7 +67,7 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
       // Ties in panels of four.
       for (let d=TIE*PANEL*Math.ceil(a.s/(TIE*PANEL));d<b.s;d+=TIE*PANEL) {
         const t=(d-a.s)/(l || 1),x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;
-        if (!own(x,z) || a.street || paved(x,z) || paved(x+a.dx*1.4,z+a.dz*1.4) || paved(x-a.dx*1.4,z-a.dz*1.4)) continue;
+        if (!own(x,z) || a.street || !a.bridge && (paved(x,z) || paved(x+a.dx*1.4,z+a.dz*1.4) || paved(x-a.dx*1.4,z-a.dz*1.4))) continue;
         if (drawn.some(o=>x>o.box[0]-2 && x<o.box[2]+2 && z>o.box[1]-2 && z<o.box[3]+2 && project(o.points,x,z).distance<1.3)) continue;
         const y=a.y+(b.y-a.y)*t;
         const old=hashPoint(...fixedOf(x,z,tile.origin),3)%100/100;
@@ -140,10 +144,17 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
     const major=edge.rank>=4;
     for (const [s0,sign] of [[from,1],[to,-1]]) {
       if (edge.oneway && sign<0) continue;
-      const c=sign>0?list[0]:list.at(-1),back=4.2/Math.max(.45,c.sin),p=pointAt(edge.points,Math.max(0,Math.min(edge.length,s0-sign*back)));
+      const c=sign>0?list[0]:list.at(-1),u=pointAt(edge.points,s0),dot=c.dx*u.dx+c.dz*u.dz,cross=c.dz*u.dx-c.dx*u.dz;
+      const skew=Math.abs(cross)>.2?(edge.half+.9)*dot/cross:0;
+      const station=s0+sign*(skew-4.2/Math.max(.25,c.sin));
+      const p=pointAt(edge.points,Math.max(0,Math.min(edge.length,station)));
       const rx=-p.dz*sign,rz=p.dx*sign;
       let spot=null;
-      for (let o=edge.half+.9;o<edge.half+4 && !spot;o+=.3) {const x=p.x+rx*o,z=p.z+rz*o;if (!/road|parking|driveway/.test(tile.surfaceAt(x,z))) spot=[x,z];}
+      for (let o=edge.half+.9;o<edge.half+4 && !spot;o+=.3) {
+        const x=p.x+rx*o,z=p.z+rz*o;
+        if (list.some(q=>project(q.track.points,x,z).distance<3.1)) continue;
+        if ([-.32,0,.32].every(d=>/^(ground|ballast|hard|gravel|dirt)$/.test(tile.surfaceAt(x+rx*d,z+rz*d)))) spot=[x,z];
+      }
       if (!spot || !own(...spot)) continue;
       const y=tile.height(...spot),yaw=Math.atan2(-p.dx*sign,-p.dz*sign);
       add(major?'rail.gate':'rail.crossbuck',spot[0],y,spot[1],yaw,1,1,1,0,1,1,1,0);
@@ -159,9 +170,9 @@ function lone(run) {
 }
 const fall=toe=>Math.max(0,Math.min(1,(toe-1.62)/(TOE-1.62)));
 /** Per sample [left, right]: how far the shoulder reaches; beds side by side meet halfway. */
-function toesOf(track,tracks) {
+function toesOf(track,tracks,list) {
   const others=tracks.filter(o=>o!==track && o.box[0]<track.box[2]+6 && o.box[2]>track.box[0]-6 && o.box[1]<track.box[3]+6 && o.box[3]>track.box[1]-6);
-  return track.list.map(p=>{
+  return list.map(p=>{
     const out=[TOE,TOE];
     for (const o of others) {
       if (p.x<o.box[0]-6 || p.x>o.box[2]+6 || p.z<o.box[1]-6 || p.z>o.box[3]+6) continue;
@@ -174,6 +185,31 @@ function toesOf(track,tracks) {
   });
 }
 const nearBounds=(p,[w,n,e,s],pad)=>p.x>w-pad && p.x<e+pad && p.z>n-pad && p.z<s+pad;
+
+// Place the end of the panel at the paving boundary, not up to a whole
+// survey interval short of it. Insert only local stations, keeping chainage
+// (and therefore tie phase) and the shared train profile unchanged.
+function crossingStations(track,bounds,paved) {
+  const list=[],sunk=[];
+  for (const b of track.list) {
+    const a=list.at(-1),inset=nearBounds(b,bounds,9) && Boolean(b.street || !b.bridge && paved(b.x,b.z));
+    if (a && !a.bridge && !b.bridge && !a.street && !b.street && inset!==sunk.at(-1) && nearBounds(a,bounds,6) && nearBounds(b,bounds,6)) {
+      let lo=0,hi=1;
+      const at=(k,t)=>a[k]+(b[k]-a[k])*t;
+      for (let i=0;i<7;i++) {
+        const t=(lo+hi)/2;
+        if (paved(at('x',t),at('z',t))===inset) hi=t;else lo=t;
+      }
+      const t=inset?hi:lo;
+      if (t>.01 && t<.99) {
+        list.push({x:at('x',t),z:at('z',t),y:at('y',t),s:at('s',t),dx:at('dx',t),dz:at('dz',t),cross:at('cross',t)});
+        sunk.push(true);
+      }
+    }
+    list.push(b);sunk.push(inset);
+  }
+  return {list,sunk};
+}
 
 // The street through a crossing, carried on past the lot entrances that divide it and through junctions by its name. `at` is where the edge begins on it; `nodes` the nodes on it
 // with where they stand along it.

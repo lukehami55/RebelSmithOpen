@@ -3,13 +3,31 @@ import assert from 'node:assert/strict';
 import {planRails,profile,stretches} from './plan.js';
 import {generateRails,paintRailLeadIns,sharedWarning} from './index.js';
 import {buildNetwork} from '../roads/network.js';
-import {areaOf} from '../ground/clip.js';
+import {areaOf,intersect,rectRegion} from '../ground/clip.js';
 
 const box=points=>[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))];
 const rail=(id,points,extra={})=>({id,points,kind:'standard_gauge',bridge:false,level:0,box:box(points),...extra});
 const street={id:'s',points:[[100,-200],[100,400]],cls:'secondary',service:'',link:false,oneway:0,bridge:false,level:0,name:'Main',box:[100,-200,100,400]};
 const tile=(tx,rails,far=()=>50)=>({bounds:[tx*256,0,tx*256+256,256],padded:[tx*256-64,-64,tx*256+320,320],far,rawHeight:far,vectors:{rails},surfaceAt:x=>Math.abs(x-100)<6?'road':'ballast',height:()=>50});
 const lattice={bounds:[-64,-64],side:193,step:2};
+
+test('only sustained bare shoulders widen a freight bed, clear of mapped paths',()=>{
+  const t=tile(0,[rail('a',[[0,100],[252,100]])]),network=buildNetwork([]);
+  const cover=(x,z)=>areaOf(intersect(planRails(t,network).region,rectRegion([x,z,x+1,z+1])));
+  assert.ok(cover(40,102.5)>.99);
+  assert.equal(cover(40,105),0);
+  t.imagery={color:()=>[166,157,135]};
+  assert.equal(cover(40,105),0,'uniform bare ground is not a maintenance strip');
+  t.imagery={color:(x,z)=>z>100 && z<107 && x<100 || Math.abs(x-170)<3?[166,157,135]:[108,143,84]};
+  assert.ok(cover(40,105)>.99);
+  assert.equal(cover(40,94),0);
+  assert.equal(cover(170,105),0);
+  t.vectors.paths=[{points:[[0,105],[250,105]],width:2}];
+  assert.equal(cover(40,105),0);
+  t.vectors.paths=[];
+  t.vectors.rails[0].kind='light_rail';
+  assert.equal(cover(40,105),0);
+});
 
 test('paired warning bars need full-width contrast, intervening strokes and a clear street',()=>{
   const street={points:[[0,0],[100,0]],at:0,nodes:[],line:new Set()};
@@ -69,7 +87,10 @@ test('ties and ballast stop at the street; panels and gates stand there instead'
   assert.ok(ties.count>80);
   for (let k=0;k<ties.count;k++) assert.ok(Math.abs(ties.data[k*12]-100)>6);
   assert.equal(gates.count,2);
-  assert.ok(out.meshes.some(m=>m.material==='railPanel'));
+  const panel=out.meshes.find(m=>m.material==='railPanel');
+  assert.ok(Math.abs(panel.bounds[0]-94)<.05 && Math.abs(panel.bounds[3]-106)<.05);
+  const steel=out.meshes.find(m=>m.material==='railSteel');
+  assert.ok(steel.position.some((y,i)=>i%3===1 && Math.abs(y-50.027)<.001 && Math.abs(steel.position[i-1]-100)<4));
   assert.equal(stretches([{a:1},{a:0},{a:1},{a:1}],p=>p.a).length,1);
   assert.equal(typeof profile,'function');
 });

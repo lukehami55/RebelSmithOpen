@@ -30,7 +30,8 @@ export function createRailMaterials() {
       float far=smoothstep(60.,220.,length(vViewPosition));
       float grain=bNoise(w*9.)*.5+bNoise(w*3.1)*.5,broad=bNoise(w*.35+3.);
       float run=bNoise(vec2(w.x*1.3,w.y*.12))*step(f.y,.7);
-      diffuseColor.rgb*=mix(mix(.9,1.06,grain)*mix(.9,1.04,broad)*mix(1.,.86,run*run),.93,far);`),
+      float shelter=1.-.24*smoothstep(.45,.95,-vFace.y);
+      diffuseColor.rgb*=shelter*mix(mix(.9,1.06,grain)*mix(.9,1.04,broad)*mix(1.,.86,run*run),.93,far);`),
     railSteel:seasonal(new THREE.MeshStandardMaterial({color:'#6f6a64',roughness:.42,metalness:.6}),'wall'),
     // Painted or weathered members of bridges: colour per member.
     bridgeSteel:worldly(new THREE.MeshLambertMaterial({vertexColors:true}),'bridgeSteel',/* glsl */`

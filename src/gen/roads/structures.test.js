@@ -7,6 +7,33 @@ import {generateGround} from '../ground/index.js';
 import {buildSurfaceIndex,sampleSurface} from '../../world/surface-index.js';
 import {latticeSampler,TILE,HALO,DEM_STEP} from '../../data/tile-source.js';
 import {project} from '../../core/line.js';
+import {capClears,soffit} from './soffit.js';
+import {MeshBuilder} from '../../core/packets.js';
+
+test('the entire cap clears the traffic, decks and tracks between a pair of columns',()=>{
+  const edge={},p={x:0,z:0,dx:1,dz:0},lower={points:[[-20,3],[20,3]],half:2,box:[-20,3,20,3]};
+  const standing={roads:[lower],rails:[]},structures={at:()=>[]};
+  const fits=top=>capClears(edge,p,10,top,standing,structures,()=>0);
+  assert.equal(fits(6),false);
+  assert.equal(fits(6.2),true);
+  standing.roads=[];standing.rails=[lower];
+  assert.equal(fits(7.7),false);
+  assert.equal(fits(8),true);
+  structures.at=(x,z)=>[{edge:lower,d:Math.abs(z-3),y:7}];
+  assert.equal(fits(13),false);
+  assert.equal(fits(13.2),true);
+});
+
+test('ordinary girders, cross members and outlets stay in the original sloping deck envelope',()=>{
+  const mesh=new MeshBuilder('bridgeSteel',{color:true}),a={s:0,x:0,z:0,dx:1,dz:0};
+  soffit(mesh,a,{...a,x:6,s:6},10,10.3,8,6,true,true);
+  assert.ok(mesh.i.length/3<=90);
+  for (let i=0;i<mesh.p.length;i+=3) {
+    const [x,y,z]=mesh.p.slice(i,i+3),depth=10+.05*x-y;
+    assert.ok(depth<=DEPTH+1e-6 && depth>.27 && Math.abs(z)<8);
+    assert.ok(Math.hypot(...mesh.n.slice(i,i+3))>.99);
+  }
+});
 
 const box=points=>[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))];
 const road=(id,points,extra={})=>({id,points,cls:'secondary',service:'',link:false,oneway:0,bridge:false,level:0,surface:'',name:'',box:box(points),...extra});

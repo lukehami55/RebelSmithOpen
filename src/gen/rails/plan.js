@@ -141,14 +141,64 @@ export function planRails(tile,network) {
   }
   if (!tracks.length) return null;
   alignStreetLaid(tracks);
-  const strips=tracks.flatMap(t=>stretches(t.list,p=>!p.bridge && !p.street).map(r=>clip.corridor(r.map(p=>[p.x,p.z]),TOE+.35)));
-  // No ribbon of grass is left between beds that lie side by side.
   // Street-laid trams on a concrete trackway: where the street as drawn does not reach them, the flats fill in (streets keep theirs).
   const beds=tracks.filter(t=>/^(tram|light_rail)$/.test(t.kind ?? '')).flatMap(t=>stretches(t.list,p=>p.street && !p.bridge)).filter(r=>r.length>1)
     .flatMap(r=>clip.toPolygons(clip.corridor(r.map(p=>[p.x,p.z]),1.6))).map(p=>{const outer=clip.fromRing(p.outer);return {outer,holes:p.holes.map(clip.fromRing),kind:'flat',finish:'concrete',
       box:outer.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};});
-  return {tracks,bridges,beds,crossings:groupCrossings(crossings),region:clip.offset(clip.offset(clip.union(...strips),1.1),-1.1),
+  return {tracks,bridges,beds,crossings:groupCrossings(crossings),region:formation(tile,tracks),
     grade(out,lattice) {gradeTracks(out,lattice,tracks,streets);}};
+}
+
+// A maintenance strip shows as a sustained band of bare material beside the toe.
+// Vote along the line so a driveway, a tree shadow or one pale pixel cannot set its width.
+function bareShoulder(photo,p,side,rgb) {
+  let hits=0,red=0,green=0,blue=0;
+  for (const d of [3.8,4.7,5.6]) {
+    const x=p.x-p.dz*d*side,z=p.z+p.dx*d*side,c=photo.color(x,z,rgb);
+    if (!c) continue;
+    const [r,g,b]=c;
+    if (r>78 && r<228 && g-r<6 && Math.abs(r-b)<47 && (photo.ndvi?.(x,z) ?? 0)<.24) {
+      hits++;red+=r;green+=g;blue+=b;
+    }
+  }
+  if (hits<2) return false;
+  // A broad yard or bare desert on both transects is not a linear strip.
+  const x=p.x-p.dz*side*7.5,z=p.z+p.dx*side*7.5,beyond=photo.color(x,z,rgb);
+  return beyond && (Math.abs(red/hits-beyond[0])+Math.abs(green/hits-beyond[1])+Math.abs(blue/hits-beyond[2])>42 ||
+    photo.ndvi?.(x,z)>.3);
+}
+
+// The load-bearing ballast profile stays fixed. Its level shoulders belong to the
+// ground mesh, which already cuts around water, yards, buildings and paved crossings.
+function formation(tile,tracks) {
+  const core=[],shoulders=[],photo=tile.imagery,rgb=[];
+  for (const t of tracks) for (const run of stretches(t.list,p=>!p.bridge && !p.street)) {
+    const points=run.map(p=>[p.x,p.z]);
+    core.push(clip.corridor(points,TOE+.35));
+    if (/tram|light_rail|narrow/.test(t.kind)) continue;
+    shoulders.push(clip.corridor(points,TOE+.95));
+    if (!photo?.color || run.length<7) continue;
+    for (const side of [-1,1]) {
+      const seen=run.map(p=>p.cross<.5 && bareShoulder(photo,p,side,rgb)?1:0);
+      let start=null,votes=seen[0]+seen[1]+seen[2];
+      for (let i=0;i<=run.length;i++) {
+        votes+=(seen[i+3] ?? 0)-(seen[i-4] ?? 0);
+        if (i<run.length && votes>=5) {start??=i;continue;}
+        if (start===null) continue;
+        const strip=run.slice(start,i);
+        if (strip.at(-1).s-strip[0].s>=9) {
+          const line=strip.map(p=>[p.x-p.dz*side*4.55,p.z+p.dx*side*4.55]);
+          shoulders.push(clip.corridor(line,1.55,{cap:'round'}));
+        }
+        start=null;
+      }
+    }
+  }
+  const close=r=>clip.offset(clip.offset(r,1.1),-1.1),base=close(clip.union(...core));
+  if (!shoulders.length) return base;
+  const paths=(tile.vectors.paths ?? []).filter(p=>!p.bridge && p.points?.length>1 && tracks.some(t=>!p.box || overlaps(p.box,t.box,12)))
+    .map(p=>clip.corridor(p.points,Math.max(1.8,(p.width || 0)/2+.3),{cap:'round'}));
+  return clip.union(base,clip.subtract(close(clip.union(...shoulders)),...paths));
 }
 
 /** The rail bridges over a window, for the distant country. water: mapped bodies. */
