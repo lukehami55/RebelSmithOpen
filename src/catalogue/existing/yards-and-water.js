@@ -40,7 +40,15 @@ export const landscapes=[...fences,...pools,
   yard('dock','Dock or pier','Deck, side boards and piles follow the mapped or measured centreline.',['water/docks.js:100','water/docks.js:195'],[choice('style','Dock style',['plain','metal','public','ocean'],'context'),m('length','Length',5,24,14),m('width','Deck width',1.25,4,1.5),m('rise','Height above water',.42,5.4,.55,'context'),toggle('rail','Handrails',false,'context')],
     o=>{const build=new Build(),instances=[];assembleDock({...o,x:0,z:0,points:[[-o.length/2,0],[o.length/2,0]],id:'dock'},{tile:site(),plan:{level:()=>0,distance:()=>-1,bed:()=>-1.6},build,put:p=>instances.push(instance(p.kind,p)),collide:()=>{}});return {meshes:[build.packet('waterDock')],instances};}),
   yard('water','Open water','The mapped water class controls depth, bank rounding, waves and current.',['water/kinds.js:10','water/plan.js:21','water/surface.js:12'],[choice('kind','Water kind',['pond','lake','river','stream','canal','bay','ocean','basin'].map(value=>({value,label:words(value)+' ('+SHAPE[value].deep+' m deep)'})),'map'),m('width','Water width',12,40,22)],
-    o=>{const t=site(64);t.vectors.water=[{...rectangle(o.kind==='lake'?90:46,o.width),kind:o.kind}];const p=planWater(t),height=(x,z)=>p.carve(x,z,0,100);return {meshes:waterMeshes(t,p,{height,base:height,normal:(x,z,out)=>{if(out)out[1]=1;}}),instances:[]};},['Pools use a separate shell. Unnamed ponds wider than 230 m become lakes. Mapped lakes under 70 m become ponds.']),
+    o=>{
+      const t=site(64);
+      // Leave open sea beyond the preview. Closing all four sides inside
+      // the sample correctly makes the water planner infer a sheltered bay.
+      const body=o.kind==='ocean'?rectangle(1800,900,0,450-o.width):rectangle(o.kind==='lake'?90:46,o.width);
+      t.vectors.water=[{...body,kind:o.kind}];
+      const p=planWater(t),height=(x,z)=>p.carve(x,z,0,100);
+      return {meshes:waterMeshes(t,p,{height,base:height,normal:(x,z,out)=>{if(out)out[1]=1;}}),instances:[]};
+    },['Pools use a separate shell. Unnamed ponds wider than 230 m become lakes. Mapped lakes under 70 m become ponds.']),
   yard('shore','Shoreline','The water planner samples each 8 m stretch of bank, then carves its slope and lays the adjacent water bed.',['water/shore.js:11','water/plan.js:51'],[choice('edge','Bank material',Object.entries(EDGE).filter(([k])=>!/^(none|bare|wild|quay)$/.test(k)).map(([value,v])=>({value,label:words(value)+' / '+v.cover+', '+v.bare+' m bare, slope '+v.slope})),'observed')],o=>shore(o.edge),['The sample shows the bank profile. Bare, wild and quay banks come from the photograph and the pavement beside the water. Adjacent cover textures require the terrain renderer.']),
   yard('cover','Ground cover','The terrain material blends packed cover weights across a tile. The catalogue mesh packet has no terrain weight textures.',['ground/cover.js:8','ground/cover.js:222'],[choice('cover','Ground cover',COVER,'observed')]),
   yard('grass','Grass','Blades follow the camera and sample a live height and cover texture. The catalogue has a fixed sample tile.',['vegetation/grass.js:8','vegetation/grass.js:81'],[choice('quality','Grass detail',['low','balanced','high'],'manual')],null,['Near/far radii in metres: low 9/28, balanced 13/40, high 17/52. Blades per patch: 2200/1100, 3600/1800, 5200/3000.']),

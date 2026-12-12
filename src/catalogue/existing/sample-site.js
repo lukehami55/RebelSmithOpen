@@ -30,7 +30,7 @@ export function recipePreview(list,tile=site()) {
     const patches=r.kind==='golf'&&covered.length?cut(g,...covered):[g];
     for(const p of patches) {
       const geo=meshRegion(region(p),tile.bounds,8),mesh=surfacePacket(geo,'recSurface',{height:zero,normal:()=>{}});
-      if(mesh) out.meshes.push(Object.assign(mesh,surfaceAttributes(g.finish,mesh.position.length/3)));
+      if(mesh) out.meshes.push(Object.assign(mesh,surfaceAttributes(g.finish,mesh.position.length/3,0,mesh.position)));
     }
     if(r.kind==='golf') covered.push(g);
   }
