@@ -1,0 +1,69 @@
+// End-to-end simulator check with the same WebView2 messages as the launcher.
+// node tools/look/chase.mjs [--at 44.9778,-93.265 --to 44.9759,-93.261 --quality low]
+import {mkdir} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import {arg,flag,launch} from './lib.mjs';
+
+const out=arg('out','work/chase'),at=arg('at','44.9778,-93.265'),to=arg('to','44.9759,-93.261');
+await mkdir(out,{recursive:true});
+const session=await launch(),page=await session.context.newPage(),errors=[];
+page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
+page.on('console',m=>{if (m.type()==='error') console.error(m.text().slice(0,250));});
+const shoot=name=>page.screenshot({path:out+'/'+name+'.jpg',quality:88});
+const state=()=>page.evaluate(()=>window.chase.state);
+try {
+  await page.addInitScript(()=>{
+    const posts=[];
+    window.chrome=Object.assign(window.chrome ?? {},{webview:{postMessage:m=>posts.push(m),addEventListener:(type,f)=>window.send=data=>f({data})}});
+    window.posts=posts;
+  });
+  await page.goto(session.url.replace(/index\.html$/,'')+'simulator.html?mode=chase&qa&quality='+arg('quality','low'));
+  await page.waitForFunction(()=>window.chase?.setup.map);
+  await page.evaluate(([a,b])=>{
+    const [lat,lon]=a;
+    window.chase.setup.map.fly({lat,lon},15);
+    window.chase.setup.set('start',...a);
+    window.chase.setup.set('target',...b);
+  },[at,to].map(s=>s.split(',').map(Number)));
+  await page.waitForSelector('.play:enabled,.setup .bad',{timeout:60000});
+  const status=await page.locator('.setup .status').textContent();
+  console.log('route',status);
+  assert.ok(await page.locator('.play').isEnabled(),status);
+  await shoot('route');
+  await page.click('.play');
+  assert.deepEqual(await page.evaluate(()=>window.posts),[]);
+  await page.waitForFunction(()=>['playing','setup'].includes(window.chase.state),null,{timeout:260000});
+  assert.equal(await state(),'playing',await page.locator('.setup .status').textContent());
+  await page.waitForFunction(()=>window.chase.game.focus);
+  await shoot('bed');
+  await page.keyboard.press('Escape');
+  assert.equal(await state(),'paused');
+  await page.evaluate(()=>window.send({type:'shot',x:.5,y:.4,speed:11}));
+  assert.equal(await page.evaluate(()=>window.chase.game.strips.length),0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Space');
+  await page.waitForFunction(()=>window.chase.game.score>0,null,{timeout:30000});
+  await shoot('skid');
+  await page.waitForFunction(()=>window.chase.game.focus || window.chase.game.result);
+  await page.evaluate(()=>window.send(JSON.stringify({type:'shot',x:.5,y:.42,speed:11})));
+  await page.waitForFunction(()=>window.chase.game.strips.length>0);
+  await shoot('throw');
+  await page.waitForFunction(()=>window.chase.game.result,null,{timeout:240000});
+  await shoot('result');
+  const result=await page.evaluate(()=>{const {score,result,health}=window.chase.game;return {score,result,health,posts:window.posts};});
+  console.log(result);
+  assert.deepEqual(result.posts,['tracker:connect','tracker:pause','tracker:connect','tracker:pause']);
+  assert.equal(result.result,flag('lose')?'lost':'won');
+  if (flag('retry')) {
+    await page.getByRole('button',{name:'Retry route'}).click();
+    await page.waitForFunction(()=>window.chase.state==='playing',null,{timeout:260000});
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await page.evaluate(()=>[window.chase.game.score,window.chase.game.health]),[0,100]);
+  }
+  await page.getByRole('button',{name:'New route'}).click();
+  assert.equal(await state(),'setup');
+  assert.deepEqual(errors,[]);
+} finally {
+  console.log('Final state',await state().catch(()=>null),await page.locator('.arrival .status').textContent({timeout:1500}).catch(()=>null));
+  await shoot('last').catch(()=>{});await session.close();
+}

@@ -1,8 +1,8 @@
 # Simulator
 
 `simulator.html` is a second entry point for a room with a projector screen and a ball tracker. It opens on its own setup screen: find a place,
-drop a start pin and a target pin, play. It shares the world (`src/gen`, `src/world`, `src/render`) with the game but loads none of the game's
-player: there is nothing to walk, drive or fly. `index.html` is the ordinary game and is unchanged.
+drop the pins and play. It shares the world (`src/gen`, `src/world`, `src/render`) with the game. Players never need to steer or move the camera.
+`index.html` is the ordinary game and is unchanged.
 
 ## For the launcher
 
@@ -34,6 +34,7 @@ Shots go in with `CoreWebView2.PostWebMessageAsJson(json)` (`PostWebMessageAsStr
 |---|---|---|
 | (none) | One shot after another to a target | `projectile`, `quality` |
 | `destruction` | The destruction sandbox, below | `projectile` (missing means frisbee here), `quality`, `at=lat,lon` to skip its setup screen |
+| `chase` | Getaway, a truck-bed pursuit | `quality`. The launcher can use its beanbag setting. The game ignores `projectile`. |
 
 Shots and tracker messages are the same in every mode.
 
@@ -42,9 +43,20 @@ Anything that is not a valid shot is ignored. The page posts strings (`TryGetWeb
 | Message | When |
 |---|---|
 | `tracker:connect` | A round begins, or play resumes |
-| `tracker:pause` | The menu opens, the target is hit, the player returns to setup, or the page is hidden or left |
+| `tracker:pause` | The menu opens, play finishes, the chase waits for road data, the player returns to setup, or the page is hidden or left |
 
-The two always alternate. The tracker stays connected from shot to shot; a shot that arrives while a ball is moving is ignored and not counted.
+The two always alternate. The tracker stays connected from shot to shot. In the target game and Destruction a shot that arrives while a ball is moving is ignored. Getaway accepts successive throws even if an earlier strip is still in flight.
+
+## Getaway
+
+Open `simulator.html?mode=chase`. Choose Start and Finish on the map, review the green route and estimated time, then choose **Start chase**. The loading view descends into the truck bed. The driver follows the route and the camera turns toward the nearest pursuing cruiser.
+
+- **Pins.** Place them 250 m to 8 km apart. Each snaps to a drivable street within 150 m. The route must be at least 200 m long. The planner follows mapped connections and one-way directions. If it cannot find a route in the surrounding streets, move a pin. The time estimate assumes about 20 m/s. Corners, traffic and impacts can slow the truck.
+- **Throws.** Use the usual WebView2 shot message. For example, `{"type":"shot","x":0.5,"y":0.45,"speed":12}` throws toward the cruiser in view. Screen contact shifts the throw left or right and controls hang time. Speed affects range. Strips unfold after landing and never run out. For a keyboard test press **Space** once per throw. **Esc** pauses or resumes.
+- **Win.** Reach the finish with health remaining. Each ram takes 20% off the truck and knocks it off line before the driver recovers. The score counts cruisers disabled, including pileups. Retry the same drive or return to the map to change the pins.
+- **Launcher.** Configure the tracker for the physical beanbag on the simulator computer. Getaway needs the same shot fields and connect/pause messages as the other games. No new projectile model or message type is required.
+
+For a full browser check with simulated tracker messages, run `node tools/look/chase.mjs` on a machine with Chrome and internet access. It uses the same test harness as Destruction.
 
 ## How a shot is read
 

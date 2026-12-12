@@ -144,6 +144,8 @@ export function createAudio({enabled=true,master=.8}={}) {
   }
   return {
     unlock,play,update,
+    /** Continuous sounds from a mode share the same pause, limiter and volume as the engine. */
+    get bus() {return N?.game;},
     get muted() {return muted;},
     setMuted(v) {muted=v;apply();},
     toggleMute() {muted=!muted;if (!muted) unlock();apply();return muted;},

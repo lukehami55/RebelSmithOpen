@@ -1,0 +1,188 @@
+// simulator.html?mode=chase — the player rides in the bed. The driver handles the route.
+import '../sim.css';
+import {loadSettings,TIERS} from '../../settings.js';
+import {tierOf} from '../../game/settings.js';
+import {computeWorldOrigin,toGeo} from '../../data/geography.js';
+import {createMapSource} from '../../game/nav/map-source.js';
+import {createArrival} from '../../ui/arrival.js';
+import {reduced} from '../../ui/dom.js';
+import {createSetup} from '../setup.js';
+import {createLink} from '../link.js';
+import {readShot} from '../shot.js';
+import {distanceText} from '../rules.js';
+import {createHud} from './hud.js';
+import {createSound} from './sound.js';
+import {planRoute} from './route.js';
+import {createPursuit} from './pursuit.js';
+
+document.title='Getaway | RebelSmith Simulator';
+const params=new URLSearchParams(location.search),settings=loadSettings(params);
+const canvas=document.getElementById('scene'),sound=createSound({enabled:settings.sound!=='off'});
+const link=createLink(receive),arriving=createArrival({onCancel:toSetup});
+document.body.append(arriving.root);
+const setup=createSetup({ball:{name:'Getaway'},title:'Pick your route',plan,onPlay:open});
+const hud=createHud({hosted:link.hosted,onPause:pause,onResume:resume,onRetry:()=>open(pins,route),onSetup:toSetup});
+let state='setup',building,stage,arena,source,visuals,impacts,game,pins,route;
+let visit=0,last=0,start=null,placedAt=0,pose=null,glide=0,elapsed=0,thrown=false,waiting=0;
+
+async function plan({start,target,signal}) {
+  const route=await planRoute({start,target,signal,net:stage?.world.net});
+  const origin=computeWorldOrigin(start.lat,start.lon),path=[],n=Math.ceil(route.length/6);
+  for (let i=0;i<=n;i++) {
+    const {x,z}=route.at(route.length*i/n);
+    const [lat,lon]=toGeo(x,z,origin);
+    path.push([lon,lat]);
+  }
+  const seconds=Math.round(route.length/20+2);
+  const duration=seconds<60?seconds+' sec':Math.floor(seconds/60)+' min'+(seconds%60?' '+seconds%60+' sec':'');
+  return {route,path,summary:`${distanceText(route.length)} by road · About ${duration}`};
+}
+
+async function build() {
+  const [{createStage},{createArena},{createVisuals},{createImpacts}]=await Promise.all([
+    import('../stage.js'),import('../arena.js'),import('./visuals.js'),import('./impacts.js')]);
+  const made=await createStage({canvas,settings,tier:TIERS[settings.quality],base:import.meta.env.BASE_URL,
+    rest:()=>game?.truck.speed>10});
+  arena=createArena(made.world);
+  source=createMapSource(made.world);
+  visuals=createVisuals({stage:made,arena});
+  impacts=createImpacts({stage:made,arena,detail:tierOf(settings.quality).detail,visuals,sound,hud});
+  stage=made;
+}
+
+function syncTracker() {
+  const live=state==='playing' && !waiting && !document.hidden;
+  if (live) link.connect();else link.pause();
+  sound.setPaused(!live);
+}
+function become(next) {state=next;syncTracker();}
+
+async function open(chosen,path) {
+  const id=++visit;
+  pins=chosen;route=path;
+  become('building');
+  game=start=pose=null;glide=elapsed=waiting=0;thrown=false;
+  hud.hide();setup.show(false);
+  const {lat,lon,name}=chosen.start;
+  const place={lat,lon,name:name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`};
+  arriving.begin(place,{fov:stage?.camera.fov ?? settings.fov});
+  try {
+    await (building ??= build());
+    if (id!==visit) return;
+    visuals.reset();impacts.reset();
+    stage.open(place);
+    source.open(stage.origin);
+    become('loading');
+  } catch (error) {
+    building=null;
+    if (id===visit) {console.error(error);toSetup('The world could not start. Reload and try again.');}
+  }
+}
+function toSetup(message) {
+  visit++;become('setup');
+  arriving.cut();hud.hide();setup.show(true);
+  if (message) setup.say(message,true);
+}
+function pause() {
+  if (state!=='playing') return;
+  become('paused');hud.menu(game,route.length);
+}
+function resume() {
+  if (state!=='paused' || document.hidden) return;
+  become('playing');hud.hide();
+}
+function launch(shot) {
+  if (state==='playing' && !document.hidden && !waiting && game.throwStrip(shot)) thrown=true;
+}
+function receive(data) {
+  const shot=readShot(data);
+  if (shot) launch(shot);
+}
+
+for (const type of ['pointerdown','keydown']) addEventListener(type,sound.unlock,{capture:true});
+addEventListener('keydown',event=>{
+  if (/^(INPUT|TEXTAREA)$/.test(event.target.tagName)) return;
+  if (event.code==='Space' && state==='playing') {
+    event.preventDefault();
+    if (!event.repeat) launch();
+  } else if (event.code==='Escape' && !event.repeat) {
+    if (state==='paused') resume();
+    else if (state==='building' || state==='loading' || state==='arrival') toSetup();
+    else pause();
+  }
+});
+document.addEventListener('visibilitychange',()=>{if (document.hidden) pause();});
+addEventListener('pagehide',()=>{pause();link.pause();});
+canvas.addEventListener('webglcontextlost',()=>toSetup('The graphics card was reset. Reload to play again.'));
+
+function ground(x,z,y) {
+  const g=arena.view.groundAt(x,z,y===undefined?undefined:y+1);
+  return Number.isFinite(g?.y)?g.y:y ?? 0;
+}
+
+function loading(now,dt) {
+  const home=route.at(0);
+  stage.update({x:0,z:0},dt,true);
+  arena.prepare(home.x,home.z,5);
+  const p=stage.loading(now,home);
+  if (p.dead) {toSetup(p.note);return;}
+  if (p.ready && !game) {
+    if (!stage.world.tileAt(home.x,home.z)) {toSetup('The start road could not load. Try again or move the start pin.');return;}
+    game=createPursuit({route,ground,obstacle:impacts.obstacle,emit:impacts.emit});
+    const {x,y,z,yaw}=game.truck;
+    start={x,y,z,yaw:yaw+Math.PI,back:14,up:8};
+    placedAt=now;
+  }
+  arriving.progress({fraction:p.fraction,note:p.note});
+  arriving.draw(now,dt,{world:stage.world,horizon:stage.horizon,source,start,settling:Boolean(game)});
+  if (!game) return;
+  pose=arriving.pose;
+  visuals.update(dt,game,pose,0);
+  stage.draw(dt);
+  if (!arriving.ready && now-placedAt<7000) return;
+  arriving.leave();become('arrival');
+}
+
+// On a slow connection keep streaming, but never drive out onto a missing tile.
+function roadReady() {
+  for (const distance of [0,4,10]) {
+    const p=route.at(game.truck.s+distance);
+    if (!stage.world.tileAt(p.x,p.z)) return false;
+  }
+  return true;
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt=Math.min(.1,Math.max(.001,(now-last)/1000));
+  last=now;
+  if (!stage || document.hidden || !['loading','arrival','playing'].includes(state)) return;
+  stage.tick(now);
+  if (state==='loading') {loading(now,dt);return;}
+  const {truck}=game;
+  if (state==='arrival') {
+    glide=reduced()?1:Math.min(1,glide+dt/2.2);
+    visuals.update(dt,game,pose,glide);
+    if (glide===1) become('playing');
+  } else {
+    if (!roadReady()) {
+      const first=!waiting;
+      waiting+=dt;
+      if (waiting>45) {toSetup('The next stretch of road could not load. Please try the route again.');return;}
+      if (first) syncTracker();
+    } else {
+      if (waiting) {waiting=0;syncTracker();}
+      elapsed+=dt;
+      game.update(dt);
+      visuals.update(dt,game);
+      impacts.update(dt,game);
+      sound.update(dt,game,stage.camera);
+    }
+    hud.show(game,route.length,!thrown && elapsed<8,waiting>.35);
+    if (game.result) {become('finished');hud.menu(game,route.length);}
+  }
+  arena.prepare(truck.x,truck.z);
+  stage.update(truck,dt,false,{x:truck.vx,z:truck.vz});
+  stage.draw(dt);
+}
+requestAnimationFrame(frame);
+if (params.has('qa')) window.chase={setup,link,get stage(){return stage;},get game(){return game;},get state(){return state;},get route(){return route;}};
