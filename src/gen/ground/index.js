@@ -31,7 +31,7 @@ import {meshRegion,mergePackets,skirtPacket,surfacePacket} from './mesh.js';
 import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
 import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
 import {signedDistance} from './distance.js';
-import {readCover,weightMaps} from './cover.js';
+import {readCover,weightMaps,shoulders} from './cover.js';
 import {evidenceSteps} from '../vegetation/read.js';
 import {chooseDrives,chooseLots} from './finish.js';
 import {looseLots} from './lots/finish.js';
@@ -110,7 +110,7 @@ export function* groundSteps(tile) {
   for (const region of [regions.walk,regions.trail]) if (region.length) fillRegion(standing,region,2);
   const water=planWater(tile,{hard:cellAt(standing)});
   const drives=regions.drives;
-  regions.drives=chooseDrives(drives,imagery,tile.region,tile);
+  regions.drives=chooseDrives(drives,imagery,tile.region,tile,network.edges);
 
   const block=createGrid(padded,1,Uint8Array);
   const fill=(region,grid,value)=>{if (region.length) fillRegion(grid,region,value);};
@@ -166,6 +166,7 @@ export function* groundSteps(tile) {
   const curbed=createGrid(area,1,Uint8Array),plain=createGrid(area,1,Uint8Array),openings=createGrid(area,1,Uint8Array);
   fill(regions.curbed,curbed,1);
   fill(regions.road,plain,1);
+  const roadOnly=regions.road.length && regions.hard.length?distanceTo(plain,1):null;
   fill(regions.hard,plain,1);
   // Use the actual pavement exit for both the lowered kerb and the tactile pad, including flared corners.
   // A density estimate on one arm can miss a kerbed island or a concrete landing on the opposite bank.
@@ -226,6 +227,7 @@ export function* groundSteps(tile) {
     [clip.subtract(regions.street,gutter),'street',2,true],[gutter,'gutter',2,true],[regions.road,'street',2,true],
     [lotFinish.asphalt,'lot',4,true],[lotFinish.concrete,'driveConcrete',4,true],[regions.drives.asphalt,'driveAsphalt',2,false],[regions.drives.concrete,'driveConcrete',2,false],[regions.walk,'sidewalk',2,false],[regions.trail,'trail',2,false],
     ...(hard?[[hard.asphalt,'lot',4,true],[hard.concrete,'apron',4,true],[hard.gravel,'gravelYard',4,true],[hard.dirt,'dirtYard',4,true]]:[]),
+    [regions.drives.gravel,'gravelYard',2,false],
     [regions.ballast,'ballast',4,false],[regions.ground,'ground',4,false],
     [regions.islandRock ?? [],'gravelYard',2,false],[regions.islandConcrete ?? [],'concrete',2,false]];
   const triangles={};
@@ -250,7 +252,7 @@ export function* groundSteps(tile) {
   for (const g of regions.flats) {
     if (g.kind!=='flat') continue;
     const packet=surfacePacket(meshRegion(within(g.region),bounds,4),'recSurface',field);
-    if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4)));
+    if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4,packet.position)));
   }
   const panel=warningPads(meshes,ramps,vectors.paths,bounds,regions,signed,surfaceAt);
   if (panel) flats.push(panel);
@@ -296,7 +298,9 @@ export function* groundSteps(tile) {
   tile.coverAt=cellAt(read.grid);
   const age=pavementAge(tile,coverBounds,COVER_SIZE);
   const bare=bareOf(coverBounds,code,built);
-  const cover={...packCover(weightMaps(read,coverBounds,COVER_SIZE),age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
+  const maps=weightMaps(read,coverBounds,COVER_SIZE);
+  if (regions.road.length) shoulders(maps,coverBounds,tile,read,roadOnly ?? toPlain,toCurbed,clearance);
+  const cover={...packCover(maps,age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders];
   return {cover,meshes,instances:[...cars.instances,...track.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...cars.colliders],

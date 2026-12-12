@@ -89,10 +89,16 @@ const KINDS={
     vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet))*mix(.72,1.2,clump)*mix(.92,1.08,broad);
     vec3 cForest=mix(mix(pal[3],pal[2],.22)*1.2,pal[2]*.86,.12+.62*smoothstep(.4,.72,clump))*mix(.82,1.16,patchy);
     vec3 cSoil=pal[4]*mix(.82,1.14,patchy),cGravel=pal[5]*mix(.88,1.1,patchy)*mix(.95,1.05,macro),cSand=pal[6]*mix(.9,1.07,macro),cCrop=pal[7]*mix(.85,1.15,macro)*mix(vec3(1.24,1.12,1.),vec3(.76,.9,.98),wet);
+    // Light deposits on earth and worn-through pockets of stone. Reuse
+    // the same anchored fields at all distances, including the horizon.
+    float deposit=smoothstep(.32,.7,.52*macro+.31*broad+.17*patchy);
+    cSoil=mix(cSoil*.91,cGravel,.38*deposit);
+    cGravel=mix(cGravel*1.04,pal[4],.34*(1.-deposit));
     // Rows lie as the field does: its turn is kept where pavement keeps its age.
     if (B.w>.02) {
       float turn=C.g*3.2044,along=w.x*cos(turn)-w.y*sin(turn),fine=max(abs(gDx.x)+abs(gDy.x),abs(gDx.y)+abs(gDy.y));
-      cCrop=mix(cCrop,pal[4],(.5+.5*sin(along*8.27))*.55*(1.-smoothstep(.12,.34,fine)))*(1.-.16*smoothstep(.93,.99,sin(along*.5236))*(1.-smoothstep(.6,2.,fine)));
+      float tramline=mix(.035,.055,macro*.65+patchy*.35)*smoothstep(.93,.99,sin(along*.5236));
+      cCrop=mix(cCrop,pal[4],(.5+.5*sin(along*8.27))*.30*(1.-smoothstep(.12,.34,fine)))*(1.-tramline*(1.-smoothstep(.6,2.,fine)));
     }
     // Mowing leaves faint stripes; each lawn its own way.
     if (A.x>.3 && range<70.) {
@@ -166,6 +172,7 @@ const KINDS={
       grown=mix(mix(mix(grown,grit,bare),litter,needle),litter,bed);
       near=flatColor*grown;
       slope=detailSlope(w,1.55,0.)*(A.x+A.y+A.z+B.w)*green+detailSlope(w,1.9,2.)*(A.w+B.x+B.y+B.z+1.-green);
+      slope.xy*=1.+.25*B.y-.38*B.x-.45*B.z;
     }
     #if defined( SEASON_LIVE ) || defined( SEASON_LEAN )
     // Fallen leaves: thick under crowns and in woods, a few blown across open lawn.
@@ -179,8 +186,16 @@ const KINDS={
     float tone=mix(.058,.2,smoothstep(.1,.9,age))*mix(.92,1.08,drift);
     flatColor=mix(vec3(1.,.985,.955),vec3(1.,.972,.925),smoothstep(.6,.9,age))*tone;
     if (f<1.) {
-      near=flatColor*detail(w,1.15,5.)*mix(.92,1.08,gFbm(w*2.3))*mix(.93,1.05,gFbm(w*.31+11.));
-      slope=detailSlope(w,1.15,5.)*vec3(.55,.55,1.);
+      float grit=gFbm(w*2.3),wear=gFbm(w*.31+11.);
+      near=flatColor*detail(w,1.15,5.)*mix(.92,1.08,grit)*mix(.93,1.05,wear);
+      // Abraded aggregate at the rim, interrupted by darker sealed
+      // patches on older pavement. Paint is laid separately over this.
+      float rim=step(0.,seasonEdge)*(1.-smoothstep(.12,.78,seasonEdge+(grit-.5)*.42));
+      float seal=smoothstep(.62,.72,wear*.75+drift*.25);
+      float fade=1.-smoothstep(44.,112.,range);
+      near*=1.+fade*(rim*(.11+.32*(grit-.5))-(.04+.18*age)*seal);
+      slope=detailSlope(w,1.15,5.);
+      slope.xy*=.44+.23*age+.23*rim;
     }`},
   lot:{range:[90,300],body:/* glsl */`
     vec4 C=coverAt(w,2.);
@@ -235,9 +250,12 @@ const KINDS={
       slope=detailSlope(w,2.2,6.)*vec3(.4,.4,1.);
     }`},
   gutter:{range:[60,200],body:/* glsl */`
-    flatColor=vec3(1.,.975,.93)*mix(.26,.33,gFbm(w*.2));
+    float stain=gFbm(w*.2);
+    flatColor=vec3(1.,.975,.93)*mix(.22,.33,stain);
     if (f<1.) {
-      near=flatColor*mix(.92,1.05,gFbm(w*2.1))*mix(vec3(1.),detail(w,2.,6.),.8);
+      float grit=gFbm(w*2.1);
+      near=flatColor*mix(.92,1.05,grit)*mix(vec3(1.),detail(w,2.,6.),.8);
+      near*=1.-.23*(1.-smoothstep(.28,.43,stain*.7+grit*.3));
       slope=detailSlope(w,2.,6.)*vec3(.4,.4,1.);
     }`},
   ballast:{range:[60,220],body:/* glsl */`

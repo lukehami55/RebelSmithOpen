@@ -1,11 +1,12 @@
 // Chooses pavement finishes from what the imagery shows of them: the age of asphalt on an 8 m lattice,
-// asphalt or concrete for each drive. Output is a kit choice, not a colour.
-import {SCALE,intersect,subtract,toPolygons,union} from './clip.js';
-import {inside} from '../../data/geography.js';
+// asphalt, concrete or compacted stone for each drive.
+import {SCALE,corridor,intersect,subtract,toPolygons,union} from './clip.js';
+import {inside,overlaps} from '../../data/geography.js';
 import {samples} from '../../core/line.js';
 import {hashPoint} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {readEvidence} from './evidence.js';
+import {mineral} from './mineral.js';
 
 const LATTICE=8,LEVELS=[.12,.38,.64,.9];
 
@@ -58,8 +59,8 @@ function brightness(points,evidence) {
   return list[Math.floor(list.length*.55)];
 }
 
-/** Splits drives into asphalt and concrete: one choice per planned drive, or per connected piece of any other. */
-export function chooseDrives(region,imagery,area,tile=null) {
+/** One finish per planned drive, with unclassified tracks checked separately. */
+export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
   const evidence=imagery?readEvidence({imagery}):null,usual=CONCRETE.has(area.biome),concrete=[],drives=tile?.drivePlan?.drives ?? [];
   let claimed=[];
   for (const d of drives) {
@@ -82,8 +83,26 @@ export function chooseDrives(region,imagery,area,tile=null) {
     const l=evidence?brightness(points,evidence):null;
     if (l==null?usual:l>1.14) more.push(polygon.outer,...polygon.holes);
   }
-  const all=union(pale,more);
-  return {asphalt:all.length?subtract(region,all):region,concrete:all};
+  // Some unclassified map lines end out on vacant land. Keep the access,
+  // but use compacted stone when its centre and both sides read as earth.
+  // Only judge lines short enough for the 64 m halo to show both ends.
+  const loose=[];
+  if (area.arid && imagery && rest.length) for (const e of edges) {
+    if (e.cls!=='unknown' || e.bridge || e.surface || e.length>54 || !overlaps(e.box,tile.padded,4)) continue;
+    const c=[0,0,0],line=samples(e.points,3);
+    let bare=0;
+    for (const p of line) {
+      let across=0;
+      for (const d of [-e.half-1,0,e.half+1]) {
+        const x=p.x-p.dz*d,z=p.z+p.dx*d;
+        if (imagery.color(x,z,c) && mineral(...c) && (imagery.ndvi(x,z) ?? 1)<.14) across++;
+      }
+      if (across===3) bare++;
+    }
+    if (bare>=4 && bare>line.length*.6) loose.push(corridor(e.points,e.half));
+  }
+  const gravel=loose.length?intersect(rest,union(...loose)):[],all=union(pale,more);
+  return {asphalt:all.length || gravel.length?subtract(region,all,gravel):region,concrete:gravel.length?subtract(all,gravel):all,gravel};
 }
 
 export {chooseLots} from './lots/finish.js';

@@ -26,6 +26,14 @@ export function paveScore(f) {
   if (rw>.3 && shade>.25 && hall<.1) p*=.4;
   // Stone yards of dry country, patios and leaning walls.
   if (!work && arid && house>.1) p*=.4;
+  // Desert soil also scores highly as a dirt yard. Require local evidence
+  // of a yard before cutting a hard outline into continuous mineral ground.
+  // A commercial zone alone can cover many undeveloped blocks.
+  if (arid && !f[26]) {
+    const support=Math.max(hall,house,Math.min(1,town*5));
+    const mineral=ramp(f[3],.055,.105)*ramp(f[2],.035,.085);
+    p*=1-.94*mineral*(1-ramp(support,.12,work?.42:.7));
+  }
   if (!work && house>.35) p*=.75;
   // Bare earth away from what is built is a field.
   if (!arid) p*=1-.85*Math.max(dryTurf(f),ramp(f[2],.15,.2)*(1-ramp(near,.08,.28)));

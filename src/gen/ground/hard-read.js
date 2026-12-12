@@ -9,6 +9,7 @@ import {metres} from './pixels.js';
 export const NEAR=2,WIDE=8,LATTICE=8;
 const BANDS=['l','ll','veg','warm','chroma','fresh'],MASKS=['work','home','field','wood','park'];
 const ZONES={industrial:0,commercial:0,retail:0,railway:0,port:0,depot:0,garages:0,brownfield:0,construction:0,works:0,quarry:0,landfill:0,aerodrome:0,airport:0,military:0};
+export const YARD=/^(industrial|port|depot|aerodrome|airport|works|quarry|landfill)$/;
 
 /** Sums over a window of (2r+1)^2 cells. With every>1 only cells on that lattice (row and column multiples) are given. */
 export function boxSum(src,cols,rows,r,every=1) {
@@ -60,7 +61,7 @@ export function pictureFields(ground,{cols,rows,step,bounds:[w,n]}) {
   return {paved:out[0],span:out[1],pave:out[2],cast:out[3],fresh:out[4]};
 }
 
-export const FEATURES=['veg','vegWide','warm','warmWide','chroma','light','lightWide','rough','roughWide','fresh','freshWide','near','work','home','field','wood','park','arid','blind','shade','house','hall','coast','town','pave','lawn'];
+export const FEATURES=['veg','vegWide','warm','warmWide','chroma','light','lightWide','rough','roughWide','fresh','freshWide','near','work','home','field','wood','park','arid','blind','shade','house','hall','coast','town','pave','lawn','yard'];
 /**
  * grid: 1 m cells over the window, 1 where the map accounts for the ground. pavement: distance (m) to mapped pavement or buildings.
  * Returns {known Uint8 (a figure can be given), shade Uint8, at(i,out) -> features in the order of FEATURES}.
@@ -85,6 +86,8 @@ export function readHard(tile,grid,pavement,{near:NEAR_=NEAR,wide:WIDE_=WIDE,eve
   const nearN=boxSum(ok,cols,rows,NEAR_,every),wideN=boxSum(ok,cols,rows,WIDE_,every),masks=Object.fromEntries(MASKS.map(k=>[k,createGrid(grid.bounds,2,Uint8Array)]));
   const put=(list,mask)=>{for (const p of list ?? []) if (overlaps(p.box,grid.bounds)) fillPolygon(masks[mask],[p.outer,...(p.holes ?? [])],1);};
   put(vectors.zones?.filter(z=>z.kind in ZONES || /transport|military/.test(z.subtype ?? '')),'work');
+  if (region.arid) for (const p of vectors.zones ?? []) if (YARD.test(p.kind) && overlaps(p.box,grid.bounds))
+    fillPolygon(masks.work,[p.outer,...(p.holes ?? [])],2);
   put(vectors.zones?.filter(z=>z.kind==='residential'),'home');
   put(vectors.farmland,'field');put(vectors.woods,'wood');put(vectors.land,'park');
   const g=masks.work,maskAt=(m,o)=>m.data[(o/cols*step/2|0)*g.cols+((o%cols)*step/2|0)];
@@ -103,6 +106,8 @@ export function readHard(tile,grid,pavement,{near:NEAR_=NEAR,wide:WIDE_=WIDE,eve
       out[0]=a[2][i]/m;out[1]=b[2][i]/q;out[2]=a[3][i]/m;out[3]=b[3][i]/q;out[4]=a[4][i]/m;out[5]=Math.log(a[0][i]/m);out[6]=Math.log(b[0][i]/q);
       out[7]=rough(a,i,m);out[8]=rough(b,i,q);out[9]=a[5][i]/m;out[10]=b[5][i]/q;out[11]=Math.exp(-pavement[i]/12);
       for (let k=0;k<5;k++) out[12+k]=maskAt(layers[k],i);
+      out[26]=out[12]===2?1:0;
+      if (out[26]) out[12]=1; // keep the fitted model's work feature binary
       out[17]=region.arid?1:0;out[18]=infra?0:1;
       const x=w+(i%cols+.5)*step,z=n+((i/cols|0)+.5)*step;
       out[19]=dark[i]/(dark[i]+q);out[20]=Math.exp(-house(x,z)/9);out[21]=Math.exp(-hall(x,z)/22);out[22]=Math.exp(-coast(x,z)/120);out[23]=town(x,z);out[24]=fields.pave[i]*Math.exp(out[5]);out[25]=fields.fresh[i]-fields.cast[i];

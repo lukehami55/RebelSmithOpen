@@ -6,6 +6,7 @@ import {cellAt,createGrid,distanceTo,fillPolygon} from './raster.js';
 import {readEvidence,toneOf} from './evidence.js';
 import {boxSum} from './hard-read.js';
 import {metres} from './pixels.js';
+import {dryPlots} from './mineral.js';
 import {contour,regionOfMask} from './contour.js';
 import {combAt,contrastRaster,readRows} from './lots/texture.js';
 import {halves,joinRows,layStalls,settleFacing} from './lots/rows.js';
@@ -59,6 +60,8 @@ export function* pavementSteps(tile,blocked,seeds,streets=null) {
   // The flood and pad finder respect soil. Independent rows can still reclaim
   // their ground through raw and ownGround, as can an explicit mapped lot.
   excludeSoil(paved,soil,seeds.data,cols,rows);
+  const plots=tile.region?.arid?dryPlots(blocked,px,seeds.data,tile.vectors):null;
+  if (plots) for (let i=0;i<size;i++) if (plots[i] && !seeds.data[i]) paved[i]=0;
   // Close car-sized holes, then remove thin strips.
   let d=grow(paved,1);
   const closed=new Uint8Array(size),core=new Uint8Array(size),wide=new Uint8Array(size);

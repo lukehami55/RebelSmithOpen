@@ -95,8 +95,13 @@ export function readCover(tile,bounds,step,{taken,isRoad}) {
     if (fields.data[i]) {data[i]=v>.3?CLASS.crop:CLASS.soil;continue;}
     // In dry country only watered ground is lawn; a greyish green yard is stone with brush.
     if (v>(region.arid?.3:.24) && !(region.arid && (v<.4 || fresh[i]<.012))) data[i]=texture[i]>.15 && !homes.data[i] && (!yard || yard(x,z)>16)?CLASS.rough:CLASS.lawn;
-    else if (region.arid) data[i]=v>.17?CLASS.dry:warm[i]>.3?CLASS.soil:l>glow*1.25 && warm[i]>.2?CLASS.sand:CLASS.gravel;
-    else if (v>.08) data[i]=CLASS.dry;
+    else if (region.arid) {
+      // Dry washes and graded earth often show a small infrared response.
+      // Read the redder, smooth stretches as soil before admitting straw.
+      const earth=warm[i]>.165 && fresh[i]+cast[i]<-.036 && texture[i]<.12;
+      data[i]=v>.17 && !(earth && v<.32)?CLASS.dry:
+        l>glow*1.25 && warm[i]>.2?CLASS.sand:earth || warm[i]>.3?CLASS.soil:CLASS.gravel;
+      } else if (v>.08) data[i]=CLASS.dry;
     // Bare: soil is warm, stone is pale, and a dull patch is turf in poor light.
     else data[i]=warm[i]>.2 && l>70?CLASS.soil:l>glow*1.3?CLASS.gravel:CLASS.dry;
   }
@@ -307,4 +312,30 @@ export function weightMaps({grid,condition,lie,verge},bounds,size) {
     if (lie && ci>=0 && cj>=0 && ci<cols && cj<rows) turn[r*size+k]=lie[cj*cols+ci];
   }
   return {a,b,condition:v,lie:turn,size};
+}
+
+// Spread crushed stone outside an unkerbed carriageway, then a darker
+// swale. Use the finished road outline so the band follows junctions too.
+// Only the cover weights change. No new geometry or continuous ditch on
+// the height field; the actual survey determines where the low spots are.
+export function shoulders({a,b,size},[w,n],tile,{grid,verge},road,curbed,clearance) {
+  const {cols,bounds,data}=grid,offset=(n-bounds[1])*cols+w-bounds[0];
+  const arid=tile.region.arid,h=tile.rawHeight;
+  for (let r=0;r<size;r++) for (let k=0;k<size;k++) {
+    const i=offset+r*cols+k,d=road.data[i],cls=data[i];
+    if (d<=0 || d>6 || d>=curbed.data[i] || !cls || verge?.[i] || cls===CLASS.forest || cls>=CLASS.sand) continue;
+    const x=w+k+.5,z=n+r+.5;
+    // A walk, driveway, lot or other intervening surface ends the shoulder.
+    if (clearance(x,z)<=d-1) continue;
+    const o=(r*size+k)*4,y=h(x,z);
+    const fall=(h(x-3,z)+h(x+3,z)+h(x,z-3)+h(x,z+3))*.25-y;
+    const low=ramp(fall,-.06,.18),width=1.3+.65*low;
+    const stone=(1-ramp(d-.5,width-.85,width+.85))*.92;
+    const bank=ramp(d,1,3)*(1-ramp(d,3,6))*(.18+.45*low);
+    const ditch=bank*(1-stone),keep=1-stone-ditch;
+    for (let t=0;t<4;t++) {
+      a[o+t]=Math.round(a[o+t]*keep+(!arid && t===2?255*ditch:0));
+      b[o+t]=Math.round(b[o+t]*keep+255*(t===1?stone:arid && t===0?ditch:0));
+    }
+  }
 }
