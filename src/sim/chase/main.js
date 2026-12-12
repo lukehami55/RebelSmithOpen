@@ -30,6 +30,9 @@ let highlight,playback,transitionAt=0,slow=0,slowCooldown=0;
 let finalShot,corridor;
 
 async function plan({start,target,signal}) {
+  // Fetch the renderer and effects while the street worker finds the route.
+  // Creating the GPU scene still waits for the player to confirm the pins.
+  loadScene().catch(()=>{});
   const route=await planRoute({start,target,signal,net:stage?.world.net});
   const origin=computeWorldOrigin(start.lat,start.lon),path=[],n=Math.ceil(route.length/6);
   for (let i=0;i<=n;i++) {
@@ -43,11 +46,14 @@ async function plan({start,target,signal}) {
   return {route,path,summary:`${distanceText(route.length)} by road · About ${duration} · ${pressure}`};
 }
 
-async function build() {
-  const [{createStage},{createArena},{createVisuals},{createImpacts}]=await Promise.all([
+function loadScene() {
+  return Promise.all([
     import('../stage.js'),import('../arena.js'),import('./visuals.js'),import('./impacts.js')]);
+}
+async function build() {
+  const [{createStage},{createArena},{createVisuals},{createImpacts}]=await loadScene();
   const made=await createStage({canvas,settings,tier:TIERS[settings.quality],base:import.meta.env.BASE_URL,
-    rest:()=>game?.truck.speed>10});
+    initialRadius:350,rest:()=>game?.truck.speed>10});
   arena=createArena(made.world);
   source=createMapSource(made.world);
   visuals=createVisuals({stage:made,arena});

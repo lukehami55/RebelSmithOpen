@@ -44,16 +44,22 @@ function onLine(key,{x,z}) {
 }
 
 /** rest(): while true the grass rests, unseen and unread (the sandbox's long flights, whose eye crosses its blades faster than they can be followed). */
-export async function createStage({canvas,settings,tier,base,radius=0,rest=null}) {
+export async function createStage({canvas,settings,tier,base,radius=0,rest=null,initialRadius=Infinity}) {
   const view=createView(canvas,settings,tier),{renderer,scene,camera}=view,time={value:0};
-  const sky=await createSky(renderer,scene,{url:`${base}assets/sky/daylight.hdr`});
+  // Fetch independent texture sets together. The renderer is shared, but
+  // none of these loaders needs the result of either of the others.
+  const [sky,textures,prototypes]=await Promise.all([
+    createSky(renderer,scene,{url:`${base}assets/sky/daylight.hdr`}),
+    loadGroundTextures(renderer,`${base}assets/ground/`),
+    createVegetationPrototypes({renderer,quality:settings.quality,base:`${base}assets/vegetation/`}),
+  ]);
   const sun=createSun(scene,sky.light.direction,tier.shadows);
-  const ground=createGroundMaterials(await loadGroundTextures(renderer,`${base}assets/ground/`));
+  const ground=createGroundMaterials(textures);
   const reflects=settings.quality==='high';
   const materials={...createRailMaterials(),water:createWaterMaterial(time,{mirror:reflects}),...createWaterMaterials(time,{mirror:reflects}),
     ...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
   const props=createProps(),factories=pieceFactories();
-  const plants=new VegetationLod({scene,prototypes:await createVegetationPrototypes({renderer,quality:settings.quality,base:`${base}assets/vegetation/`})});
+  const plants=new VegetationLod({scene,prototypes});
   plants.setHorizon(tier.radius-150,tier.radius-10);
   plants.setFarLimit(2300,2900);
   plants.measureSky=function() {
@@ -81,6 +87,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null}
     'veg:':plants.external(),
   });
   const world=new World({scene,renderer,ground,materials,instancer,radius:radius || tier.radius});
+  const fullRadius=world.radius;
   const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
   const lamps=createLamps({scene,instancer,world,renderer});
   const grass=createGrass({quality:settings.quality,world:{
@@ -118,17 +125,23 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null}
       vx=vz=px=pz=0;
       plants.resetFelled?.();
       world.open(origin);
+      // Getaway reserves the entire road separately. Let workers start it
+      // before filling in the outer corners of the starting neighbourhood.
+      world.radius=Math.min(fullRadius,initialRadius);
       horizon.open();
     },
     /** {fraction, note, ready}: how much of the place around the origin stands. Slow services may leave gaps, but never along the line to the target. */
     loading(now,target) {
       if (!warming && now-warmedAt>=2500 && world.tiles.size>=3) {warmedAt=now;warming=view.warm().catch(error=>console.warn('compile',error)).finally(()=>{warming=null;});}
       const need=world.needed(0,0),done=[...need].filter(k=>world.tiles.has(k)).length,stuck=[...need].filter(k=>(world.failed.get(k)?.count ?? 0)>3).length;
-      const far=horizon.needed(0,0,2400),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
+      // Cover the skyline around the start and keep the old reach for long
+      // shots. Horizon continues streaming beyond this during the fade.
+      const reach=Math.min(2400,Math.max(1250,Math.hypot(target.x,target.z)+256));
+      const far=horizon.needed(0,0,reach),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
       const elapsed=(now-startedAt)/1000,dead=stuck>need.size*.6;
       const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6 && [...need].every(k=>world.tiles.has(k) || (world.failed.get(k)?.count ?? 0)>3 || !onLine(k,target));
       let ready=false;
-      if (world.tiles.size && (complete || enough) && !dead && !world.queue.length && !world.near?.wanted && !horizon.queue.length && !instancer.dirty.size) {
+      if (world.tiles.size && (complete || enough) && !dead && !world.queue.length && !world.fresh && !world.near?.wanted && !instancer.dirty.size) {
         if (!warmed) {const mine=warmed={at:now,done:false};Promise.resolve(warming).then(()=>view.warm()).catch(()=>{}).then(()=>{mine.done=true;});}
         // A driver that never reports must not keep the player waiting.
         ready=warmed.done || now-warmed.at>25000;
@@ -138,6 +151,10 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null}
     },
     /** Streams around a point that may be moving fast (a ball in the air). heading: its way over the ground, m/s, when the caller knows it better. */
     update(at,dt,quick=false,heading=null) {
+      if (!quick && world.radius!==fullRadius) {
+        world.radius=fullRadius;
+        world.planned=0;
+      }
       vx+=((at.x-px)/dt-vx)*Math.min(1,dt*2);vz+=((at.z-pz)/dt-vz)*Math.min(1,dt*2);
       px=at.x;pz=at.z;
       if (Math.hypot(vx,vz)>200) vx=vz=0;
