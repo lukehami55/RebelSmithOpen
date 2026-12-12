@@ -25,7 +25,7 @@ export function routeFrom(path) {
   }
   return {length,at(distance) {
     const s=Math.max(0,Math.min(length,distance)),p=sample(s);
-    const r=Math.min(s,length-s,4),a=r>.01?sample(s-r):p.prev,b=r>.01?sample(s+r):p.road;
+    const r=Math.min(s,length-s,5.5),a=r>.01?sample(s-r):p.prev,b=r>.01?sample(s+r):p.road;
     const dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz),{width,oneway,bridge}=p.road;
     const x=r>.01?(b.ax-a.ax)/(2*r):p.x,z=r>.01?(b.az-a.az)/(2*r):p.z;
     return {x,z,dx:l?dx/l:1,dz:l?dz/l:0,width,oneway,bridge};

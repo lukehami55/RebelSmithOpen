@@ -32,8 +32,16 @@ try {
   await shoot('route');
   await page.click('.play');
   assert.deepEqual(await page.evaluate(()=>window.posts),[]);
+  await page.waitForFunction(()=>['arrival','playing','setup'].includes(window.chase.state),null,{timeout:260000});
+  assert.notEqual(await state(),'setup',await page.locator('.setup .status').textContent());
+  const start=await page.evaluate(()=>({s:window.chase.game.truck.s,speed:window.chase.game.truck.speed,posts:window.posts,phase:window.chase.state}));
+  assert.ok(start.speed>0);
+  if (start.phase==='arrival') assert.deepEqual(start.posts,[]);
+  await page.waitForFunction(()=>window.chase.game.truck.s>10);
+  await shoot('fade');
   await page.waitForFunction(()=>['playing','setup'].includes(window.chase.state),null,{timeout:260000});
   assert.equal(await state(),'playing',await page.locator('.setup .status').textContent());
+  assert.ok(await page.evaluate(s=>window.chase.game.truck.s>s && window.chase.game.health===100,start.s));
   await page.waitForFunction(()=>window.chase.game.focus);
   await shoot('bed');
   await page.keyboard.press('Escape');

@@ -84,6 +84,7 @@ export function createArrival({onCancel,onRetry}) {
     },
     get place() {return at;},
     get pose() {return model.pose;},
+    track:model.track,
     /** The model has come down to the first view, so the world can be shown in its place. */
     get ready() {return model.there || reduced();},
     /** Clears like mist; the world stands behind. */

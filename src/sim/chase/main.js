@@ -53,7 +53,7 @@ async function build() {
 function syncTracker() {
   const live=state==='playing' && !waiting && !document.hidden;
   if (live) link.connect();else link.pause();
-  sound.setPaused(!live);
+  sound.setPaused(!live && (state!=='arrival' || document.hidden || Boolean(waiting)));
 }
 function become(next) {state=next;syncTracker();}
 
@@ -111,7 +111,7 @@ addEventListener('keydown',event=>{
     else pause();
   }
 });
-document.addEventListener('visibilitychange',()=>{if (document.hidden) pause();});
+document.addEventListener('visibilitychange',()=>{if (document.hidden) pause();syncTracker();});
 addEventListener('pagehide',()=>{pause();link.pause();});
 canvas.addEventListener('webglcontextlost',()=>toSetup('The graphics card was reset. Reload to play again.'));
 
@@ -159,24 +159,25 @@ function frame(now) {
   stage.tick(now);
   if (state==='loading') {loading(now,dt);return;}
   const {truck}=game;
-  if (state==='arrival') {
-    glide=reduced()?1:Math.min(1,glide+dt/2.2);
-    visuals.update(dt,game,pose,glide);
-    if (glide===1) become('playing');
+  if (!roadReady()) {
+    const first=!waiting;
+    waiting+=dt;
+    if (waiting>45) {toSetup('The next stretch of road could not load. Please try the route again.');return;}
+    if (first) syncTracker();
   } else {
-    if (!roadReady()) {
-      const first=!waiting;
-      waiting+=dt;
-      if (waiting>45) {toSetup('The next stretch of road could not load. Please try the route again.');return;}
-      if (first) syncTracker();
-    } else {
-      if (waiting) {waiting=0;syncTracker();}
-      elapsed+=dt;
-      game.update(dt);
-      visuals.update(dt,game);
-      impacts.update(dt,game);
-      sound.update(dt,game,stage.camera);
-    }
+    if (waiting) {waiting=0;syncTracker();}
+    // Run the same simulation and audio under the fade as during play.
+    // Only input and the HUD wait for the camera to reach the bed.
+    if (state==='arrival') glide=reduced()?1:Math.min(1,glide+dt/2.2);
+    else elapsed+=dt;
+    game.update(dt);
+    visuals.update(dt,game,pose,glide);
+    if (state==='arrival') arriving.track(stage.camera);
+    impacts.update(dt,game);
+    sound.update(dt,game,stage.camera);
+    if (state==='arrival' && glide===1) become('playing');
+  }
+  if (state==='playing' || waiting>.35) {
     hud.show(game,route.length,!thrown && elapsed<8,waiting>.35);
     if (game.result) {become('finished');hud.menu(game,route.length);}
   }

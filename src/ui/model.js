@@ -107,6 +107,12 @@ export function createModel() {
       if (descend && pose && !down) {down=true;send({type:'descend'});}
     },
     get pose() {return pose;},
+    /** Keep the fading model registered with a moving first view. */
+    track(camera) {
+      if (!canvas || !down) return;
+      const {x,y,z}=camera.position,rotation=camera.rotation;
+      send({type:'arrive',pose:{x:x-X,y,z:z-Z,yaw:rotation.y-Math.PI,pitch:rotation.x,roll:rotation.z,fov:camera.fov}});
+    },
     /** The model's camera stands where the world's first view will be. */
     get there() {return there;},
     end() {

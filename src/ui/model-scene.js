@@ -246,7 +246,8 @@ export function createModelScene(canvas,{reduced=false}={}) {
     if (descent && start) {
       descent.t=Math.min(1,descent.t+dt/DESCENT);
       const k=descent.t*descent.t*(3-2*descent.t);
-      look.set(start.pitch,start.yaw+Math.PI,0,'YXZ');q.setFromEuler(look);
+      camera.fov=start.fov ?? fov;
+      look.set(start.pitch,start.yaw+Math.PI,start.roll ?? 0,'YXZ');q.setFromEuler(look);
       camera.position.lerpVectors(descent.from,new THREE.Vector3(start.x,start.y-(base ?? 0),start.z),k);
       camera.quaternion.slerpQuaternions(descent.q,q,k);
       // Near the ground the haze draws in, as the world's own does.

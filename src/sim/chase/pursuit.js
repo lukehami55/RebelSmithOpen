@@ -9,14 +9,16 @@ const position=(p,side)=>({x:p.x-p.dz*side,z:p.z+p.dx*side});
 
 export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},random=Math.random}) {
   const cars=[],strips=[];
-  let health=100,score=0,result=null,time=0,backup=0,traffic=34,invulnerable=0;
+  let health=100,score=0,result=null,time=0,backup=0,traffic=56,invulnerable=0;
 
   function vehicle(kind,s,speed,side) {
     const p=route.at(s),{x,z}=position(p,side);
     return {kind,s,speed,cruise:speed,side,x,z,y:ground(x,z),yaw:heading(p),vx:speed*p.dx,vz:speed*p.dz,
-      age:0,roll:0,pitch:0,steer:0,slip:0,kick:0,cooldown:0,wreck:false,crashed:false};
+      age:0,roll:0,pitch:0,steer:0,slip:0,kick:0,lateral:0,cooldown:0,wreck:false,crashed:false};
   }
-  const truck=vehicle('truck',0,0,lane(route.at(0)));
+  // A rolling start at the pin. The first cruiser enters from the same pin
+  // as soon as there's room, without inventing a road behind the start.
+  const truck=vehicle('truck',0,Math.min(19,pace(0)),lane(route.at(0)));
 
   // Make room to pass even when the chase is closing fast. A narrow road
   // without a passing lane forces everyone to follow until it opens up.
@@ -24,7 +26,7 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
     for (const other of cars) {
       if (other.kind!=='civilian' || other.wreck) continue;
       const gap=other.s-car.s;
-      if (gap<-9 || gap>12+Math.max(0,car.speed-other.speed)*1.4) continue;
+      if (gap<-9 || gap>12+Math.max(0,car.speed-other.speed)*1.85) continue;
       side=Math.min(side,-1.5);
     }
     return side;
@@ -33,12 +35,15 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
   // Look far enough round a bend to brake on approach, using a shorter
   // horizon near the apex. Broad roads allow a faster getaway.
   function pace(s) {
-    let p=route.at(s),speed=clamp(13+p.width,17,28);
-    for (let d=0;d<48;d+=12) {
-      const q=route.at(s+d+12),dot=p.dx*q.dx+p.dz*q.dz;
-      const apex=clamp(22-19*(1-dot),8,22);
+    let speed=clamp(13+route.at(s).width,17,28);
+    // Overlap the windows: a bend straddling two samples must not look
+    // like two gentle turns, or the truck accelerates halfway through it.
+    let p=route.at(s-7),mid=route.at(s);
+    for (let d=0;d<=42;d+=7) {
+      const q=route.at(s+d+7),dot=p.dx*q.dx+p.dz*q.dz;
+      const apex=clamp(22-23*(1-dot),8,22);
       if (dot<.98) speed=Math.min(speed,Math.sqrt(apex*apex+17*d));
-      p=q;
+      p=mid;mid=q;
     }
     return speed;
   }
@@ -57,19 +62,26 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
     // junction doesn't snap the vehicle sideways in one frame.
     const p=route.at(car.s),bound=edge(p),ahead=edge(route.at(car.s+car.speed*.6));
     side=clamp(side,-ahead,ahead);
-    car.side=clamp(approach(car.side,side,3.8*dt)+car.kick*dt,-bound,bound);
+    // Damp the lateral velocity as well as the offset. The driver's
+    // steering eases in and out, while a ram still delivers an impulse.
+    car.lateral=damp(car.lateral,clamp((side-car.side)*4,-3.8,3.8),10,dt);
+    car.side=clamp(car.side+(car.lateral+car.kick)*dt,-bound,bound);
     car.kick=damp(car.kick,0,4,dt);
     car.slip=damp(car.slip,0,2.8,dt);
     const pos=position(p,car.side);
     car.x=pos.x;car.z=pos.z;car.y=ground(pos.x,pos.z,y);
     car.vx=(car.x-x)/dt;car.vz=(car.z-z)/dt;
-    const road=heading(p),steering=wrap(Math.atan2(car.vx,car.vz)-road);
-    car.yaw=dampAngle(yaw,road+clamp(steering,-.27,.27)+car.slip,14,dt);
+    const road=heading(p),steering=Math.atan2(-car.lateral,Math.max(6,car.speed));
+    const targetYaw=road+clamp(steering,-.23,.23)+car.slip;
+    car.yaw=dampAngle(yaw,targetYaw,9,dt);
     const turn=wrap(car.yaw-yaw)/dt;
     car.steer=damp(car.steer,clamp(turn*.22,-.48,.48),10,dt);
     car.roll=damp(car.roll,clamp(turn*.065,-.11,.11),6,dt);
-    const slope=(car.y-y)/Math.max(.02,car.speed*dt);
-    car.pitch=damp(car.pitch,clamp(-slope,-.3,.3),11,dt);
+    // Read the grade across the wheelbase instead of amplifying tiny
+    // height differences between consecutive frames.
+    const front=ground(car.x+1.4*p.dx,car.z+1.4*p.dz,car.y);
+    const rear=ground(car.x-1.4*p.dx,car.z-1.4*p.dz,car.y);
+    car.pitch=damp(car.pitch,clamp((rear-front)/2.8,-.3,.3),6,dt);
   }
 
   function police() {
@@ -78,10 +90,10 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
 
   function dispatch(units) {
     if (time<backup || units.length>=2) return;
-    const gap=units.length?56:38,s=truck.s-gap;
+    const first=backup===0,gap=first?7:units.length?56:38,s=truck.s-gap;
     if (s<0 || units.some(c=>c.s<s+7) || cars.some(c=>Math.abs(c.s-s)<7)) return;
     const side=lane(route.at(s))*(units.length?-1:1);
-    const car=vehicle('police',s,truck.speed+3,side);
+    const car=vehicle('police',s,first?4:truck.speed+3,side);
     car.flank=side<0?-1:1;
     cars.push(car);units.push(car);backup=time+2.6;
   }
@@ -132,7 +144,7 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
     car.vz=car.speed*Math.cos(car.yaw)-dir*kick*Math.sin(car.yaw);
   }
 
-  function deploy(strip,units,dt) {
+  function deploy(strip,dt) {
     strip.age+=dt;
     if (!strip.deployed) {
       const t=Math.min(1,strip.age/strip.flight),{start,end}=strip;
@@ -143,7 +155,7 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
       emit('deploy',{strip,car:truck,x:strip.x,y:strip.y,z:strip.z,speed:0});
     }
     strip.width=lerp(.38,3.1,smoothstep(0,.13,strip.age-strip.flight));
-    for (const car of units) {
+    for (const car of cars) {
       // Front or rear axle crossing a deployed strip. The interval covers
       // one movement step even for a patrol car at full speed.
       const gap=Math.abs(car.s-strip.s);
@@ -190,7 +202,7 @@ export function createPursuit({route,ground=()=>0,obstacle=()=>null,emit=()=>{},
     const units=police();
     dispatch(units);
     for (let i=0;i<units.length;i++) pursue(units[i],units[i-1],dt);
-    for (let i=strips.length-1;i>=0;i--) if (deploy(strips[i],units,dt)) strips.splice(i,1);
+    for (let i=strips.length-1;i>=0;i--) if (deploy(strips[i],dt)) strips.splice(i,1);
     if (!health) result='lost';
     else if (truck.s>=route.length) result='won';
   }

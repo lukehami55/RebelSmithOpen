@@ -1,6 +1,6 @@
 // Rear-facing view from the pickup. Fleet owns the bodies, moving wheels, lights and shadows.
 import * as THREE from 'three';
-import {clamp,damp,dampAngle,lerp,smoothstep,wrap} from '../../game/core/math.js';
+import {clamp,damp,lerp,smoothstep,wrap} from '../../game/core/math.js';
 import {randomPaint} from '../../game/vehicles/fleet.js';
 import {bedLiner,cruisers,stripModel} from './fittings.js';
 
@@ -11,7 +11,8 @@ export function createVisuals({stage,arena}) {
   const {scene,camera,fleet}=stage,fov=camera.fov;
   const bed=bedLiner(),lights=cruisers(),model=stripModel(),cars=new Map(),strips=new Map();
   const eye=new THREE.Vector3(),rotation=new THREE.Euler(0,0,0,'YXZ'),q=new THREE.Quaternion();
-  let clock=0,bump=0,lean=0,pan=0,tilt=0,bank=0,serial=0,frame=0,tracked=null;
+  let clock=0,bump=0,lean=0,heading=0,turnRate=0,tilt=0,bank=0,serial=0,frame=0,tracked=null;
+  let approachDistance=0,approachHeight=0;
 
   function add(car) {
     const pickup=car.kind==='truck',police=car.kind==='police';
@@ -20,7 +21,7 @@ export function createVisuals({stage,arena}) {
     entry.q=[0,0,0,1];
     const detail=pickup?bed:police?lights.root.clone():null;
     if (detail) scene.add(detail);
-    const record={entry,detail,speed:car.speed,seen:frame};
+    const record={entry,detail,speed:car.speed,height:car.y,seen:frame};
     cars.set(car,record);
     return record;
   }
@@ -28,7 +29,10 @@ export function createVisuals({stage,arena}) {
   function drive(car,dt) {
     const record=cars.get(car) ?? add(car),{entry,detail}=record;
     record.seen=frame;
-    const {x,y,z,yaw,pitch=0,roll=0,speed}=car;
+    const {x,z,yaw,pitch=0,roll=0,speed}=car;
+    // The body and the eye ride the same suspension. Keep it close to
+    // the measured surface on hills, even when a frame runs long.
+    const y=record.height=clamp(damp(record.height,car.y,16,dt),car.y-.12,car.y+.12);
     q.setFromEuler(rotation.set(pitch,yaw,roll));
     q.toArray(entry.q);
     entry.x=x;entry.y=y;entry.z=z;entry.yaw=yaw;
@@ -81,26 +85,39 @@ export function createVisuals({stage,arena}) {
       const x=tracked.x-truck.x,z=tracked.z-truck.z;
       side=x*c-z*s;back=-x*s-z*c;
     }
-    const aim=clamp(Math.atan2(lean-side,Math.max(.3,back-1.4)),-1.34,1.34);
+    const aim=tracked?clamp(Math.atan2(lean-side,Math.max(.3,back-1.4)),-1.34,1.34):0;
     lean=damp(lean,clamp(side*.11,-.49,.49),4.3,dt);
-    pan=dampAngle(pan,aim,6.5,dt);
+    // Track a world bearing. Damping a relative pan would pass every
+    // steering correction straight through to the player before compensating.
+    if (frame===1) {
+      heading=yaw;
+      if (from) {
+        approachDistance=(from.x-truck.x)*s+(from.z-truck.z)*c;
+        approachHeight=from.y-truck.y;
+      }
+    }
+    const error=wrap(yaw+aim-heading),rate=9,decay=Math.exp(-rate*dt);
+    const step=(turnRate-rate*error)*dt;
+    heading+=clamp(error+(step-error)*decay,-2.2*dt,2.2*dt);
+    turnRate=clamp((turnRate-rate*step)*decay,-2.2,2.2);
     // Shake dies away independently of the truck's physical recovery from a ram.
     bump*=Math.exp(-5*dt);
-    const pace=clamp(speed/26,0,1),rise=.011*pace*Math.sin(clock*14)+bump*.055*Math.sin(clock*45);
+    const pace=clamp(speed/26,0,1),rise=.005*pace*Math.sin(clock*10)+bump*.035*Math.sin(clock*34);
     eye.set(lean,2.18+rise,-1.4).applyQuaternion(bed.quaternion).add(bed.position);
     const range=Math.max(2.7,Math.hypot(side-lean,back-1.4));
     const down=tracked?Math.atan2(tracked.y+1.06-eye.y,range):truck.pitch ?? 0;
     const pitch=clamp(down*.75-.134,-.37,.08);
     tilt=frame===1?pitch:damp(tilt,pitch,6,dt);
-    bank=damp(bank,clamp((truck.roll ?? 0)*.6+lean*.04,-.09,.09),5,dt);
-    let facing=yaw+pan+bump*.024*Math.sin(clock*33),angle=tilt+rise*.24,roll=bank+bump*.035*Math.sin(clock*37);
+    bank=damp(bank,clamp((truck.roll ?? 0)*.35+lean*.024,-.06,.06),5,dt);
+    let facing=heading+bump*.014*Math.sin(clock*26),angle=tilt+rise*.2,roll=bank+bump*.022*Math.sin(clock*29);
     let lens=fov+3*pace;
     if (from && blend<1) {
-      // Approach over the cab, clearing its roof before the final descent into the bed.
+      // Carry the model's last view with the moving truck, then descend
+      // over the cab. A fixed starting point would let it drive past the eye.
       const k=smoothstep(0,1,blend),lift=smoothstep(0,.9,blend);
-      eye.x=lerp(from.x,eye.x,lift);eye.z=lerp(from.z,eye.z,lift);
-      eye.y=lerp(from.y,eye.y,k)+Math.sin(k*Math.PI)*.5;
-      facing+=wrap(from.yaw+Math.PI-facing)*(1-k);
+      eye.x=lerp(bed.position.x+s*approachDistance,eye.x,lift);
+      eye.z=lerp(bed.position.z+c*approachDistance,eye.z,lift);
+      eye.y=lerp(bed.position.y+approachHeight,eye.y,k)+Math.sin(k*Math.PI)*.5;
       angle=lerp(from.pitch,angle,k)-Math.sin(k*Math.PI)*.24;
       roll*=k;lens=lerp(fov,lens,k);
     }
@@ -134,7 +151,7 @@ export function createVisuals({stage,arena}) {
     impact(strength) {bump=Math.max(bump,clamp(strength,0,1));},
     reset() {
       frame=0;prune();
-      clock=bump=lean=pan=tilt=bank=serial=hold=0;tracked=null;
+      clock=bump=lean=heading=turnRate=tilt=bank=serial=hold=0;tracked=null;
       camera.fov=fov;camera.updateProjectionMatrix();
     },
   };

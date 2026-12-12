@@ -10,14 +10,18 @@ const chase=options=>createPursuit({route,random:()=>.45,...options});
 test('the truck passes slower traffic, takes a hit, regains its heading, and can be stopped',()=>{
   const game=chase(),{truck}=game;
   assert.equal(game.focus,null);
-  game.update(7);
+  assert.ok(truck.speed>0);
+  game.update(1);
+  assert.ok(truck.s>10 && game.focus && game.focus.s>=0);
+  game.update(4.2);
   assert.ok(game.cars.some(c=>c.kind==='civilian' && Math.abs(c.s-truck.s)<2 && c.side-truck.side>2.2));
   assert.equal(game.cars.filter(c=>c.kind==='police').length,2);
   const speed=truck.speed;
-  game.update(2.9);
+  for (let i=0;i<120 && game.health===100;i++) game.update(.05);
+  game.update(.1);
   assert.equal(game.health,80);
   assert.ok(Math.abs(truck.yaw)>.3 && truck.speed<speed);
-  game.update(1);
+  game.update(1.2);
   assert.ok(Math.abs(truck.yaw)<.1 && truck.speed>=speed-.2);
   game.update(35);
   assert.equal(game.health,0);
@@ -32,7 +36,7 @@ test('the truck passes slower traffic, takes a hit, regains its heading, and can
 test('a tracked throw flies, unfolds on the road, disables one officer and sends the wreck into scenery',()=>{
   const wall={kind:'wall'},events=[];
   const game=chase({ground:()=>6,obstacle:x=>Math.abs(x)>5?wall:null,emit:(type,e)=>events.push({type,...e})});
-  game.update(4);
+  game.update(2.4);
   const car=game.focus;
   assert.ok(game.throwStrip(readShot('{"type":"shot","x":0.5,"y":0.45,"speed":12}')));
   game.update(.25);
@@ -47,6 +51,19 @@ test('a tracked throw flies, unfolds on the road, disables one officer and sends
   assert.deepEqual(events.map(e=>e.type),['throw','deploy','spike','crash']);
   assert.equal(events.at(-1).hit,wall);
   assert.ok(events.at(-1).speed>12);
+});
+
+test('a passing civilian can hit a strip and skid without adding a cruiser to the score',()=>{
+  const hits=[],game=chase({emit:(type,e)=>{if (type==='spike') hits.push(e.car);}});
+  game.update(5.8);
+  const civilian=game.cars.find(c=>c.kind==='civilian' && c.s<game.truck.s);
+  assert.ok(civilian && !civilian.wreck);
+  game.throwStrip({x:.1});
+  game.update(1.5);
+  assert.deepEqual(hits,[civilian]);
+  assert.ok(civilian.wreck && Math.abs(civilian.yaw)>.5);
+  assert.equal(game.score,0);
+  assert.ok(!game.focus.wreck);
 });
 
 test('a wide throw can miss and there is no ammunition or reload limit',()=>{
