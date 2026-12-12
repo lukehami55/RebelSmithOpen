@@ -26,7 +26,7 @@ const setup=createSetup({ball:{name:'Getaway'},title:'Pick your route',plan,onPl
 const hud=createHud({hosted:link.hosted,onPause:pause,onResume:resume,onRetry:retry,onSetup:toSetup,onReplay:replay,onExitReplay:endReplay});
 let state='setup',building,stage,arena,source,visuals,impacts,game,pins,route;
 let visit=0,last=0,start=null,placedAt=0,pose=null,glide=0,elapsed=0,thrown=false,waiting=0;
-let highlight,playback,transitionAt=0,slow=0,slowCooldown=0;
+let highlight,playback,transitionAt=0,slow=0,slowDuration=.65,slowCooldown=0;
 let finalShot,corridor;
 
 async function plan({start,target,signal}) {
@@ -69,14 +69,16 @@ function syncTracker() {
 function become(next) {state=next;syncTracker();}
 
 function onExplosion(e) {
+  if (state==='playing' || state==='arrival') game.blast(e);
   if ((state!=='playing' && state!=='aftermath') || e.car?.kind!=='police') return;
   highlight.mark('explosion',e);
   slowWreck();
 }
-function slowWreck() {
+function slowWreck(car) {
   // Give a big wreck a beat, but never delay the player's next defence.
   if (!reduced() && !game.finale && slowCooldown<=0 && (!game.focus || game.truck.s-game.focus.s>25)) {
-    slow=.65;slowCooldown=7;
+    slowDuration=car?.halfTurns>=4?1.15:.65;
+    slow=slowDuration;slowCooldown=7;
   }
 }
 function beginRun() {
@@ -86,7 +88,7 @@ function beginRun() {
   highlight=createHighlight(spot=>stage.world.setAnchors([home,spot]));
   game=createPursuit({route,ground,obstacle:impacts.obstacle,parked:impacts.parkedContact,emit(type,e) {
     highlight.mark(type,e);
-    if (type==='roll') slowWreck();
+    if (type==='roll') slowWreck(e.car);
     impacts.emit(type,e);
   }});
 }
@@ -297,7 +299,7 @@ function frame(now) {
       if (slow>0) {
         slow=Math.max(0,slow-dt);
         if (game.focus && truck.s-game.focus.s<22) slow=0;
-        dt*=1-.55*Math.sin(Math.PI*slow/.65);
+        dt*=1-.55*Math.sin(Math.PI*slow/slowDuration);
       }
     }
     game.update(dt);

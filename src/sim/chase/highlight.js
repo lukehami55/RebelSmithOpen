@@ -2,7 +2,7 @@
 // selected incident owns its lead-in and tail even after the history rolls on.
 import {clamp,lerp,wrap} from '../../game/core/math.js';
 
-const BEFORE=1.55,AFTER=1.75;
+const BEFORE=1.55,LONG=2.45,AFTER=1.75;
 const fields=['x','y','z','s','speed','vx','vz','yaw','pitch','roll','lift','steer','age','width','wreckTime','spin'];
 function snapshot(car) {
   const {kind,variant,bodyType,wreck,crashed,exploded,parts,damaged,yielding,deployed,side}=car;
@@ -19,13 +19,14 @@ export function createHighlight(onSelect=()=>{}) {
     if (car?.kind!=='police') return;
     const rank={ram:1,spike:2,crash:3,collision:4,explosion:car.vault?8:car.tumbling?6:4,roll:car.vault?7:5}[type];
     if (!rank || recent.length<2) return;
-    const value=rank*100+Math.min(60,speed);
+    const extended=type==='explosion' && (car.halfTurns>=4 || car.chain);
+    const value=rank*100+Math.min(60,speed)+(extended?75:0)+(car.chain?90:0);
     if (chosen && chosen.value>=value) return;
     const approach=recent.findLast(frame=>frame.cars.some(c=>c.id===car && !c.wreck));
     const heading=approach?.cars.find(c=>c.id===car)?.yaw ?? recent.at(-1).truck.yaw;
     // Lock the camera side at the incident. Changing lanes in the lead-in
     // must not flip the entire view from one side of the road to the other.
-    const frames=recent.filter(frame=>frame.cars.some(c=>c.id===car));
+    const frames=recent.filter(frame=>time-frame.time<=(extended?LONG:BEFORE) && frame.cars.some(c=>c.id===car));
     if (frames.length<2) return;
     chosen={value,subject:car,heading,orbit:car.side>0?1:-1,at:time,frames,spot:{x:car.x,z:car.z}};
     onSelect(chosen.spot);
@@ -33,7 +34,7 @@ export function createHighlight(onSelect=()=>{}) {
   function record(dt,game) {
     time+=dt;
     if (!game.result && recent.length && time-recent.at(-1).time<1/30-.0001) return;
-    while (recent.length && time-recent[0].time>BEFORE) recent.shift();
+    while (recent.length && time-recent[0].time>LONG) recent.shift();
     const frame={time,health:game.health,truck:snapshot(game.truck),cars:game.cars.map(snapshot),strips:game.strips.map(snapshot)};
     recent.push(frame);
     if (chosen && time<=chosen.at+AFTER) chosen.frames.push(frame);

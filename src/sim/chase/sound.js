@@ -75,6 +75,7 @@ export function createSound({enabled=true}={}) {
       case 'spike': at('body',1.3,1.4);at('hiss',1.65,.75);break;
       case 'ram': at('crash',1.05,.85);at('thump',.85);break;
       case 'scrape': at('hard',.55,.68);at('body',.38,1.4);break;
+      case 'buffet': at('thump',Math.min(.82,speed*.12),.75);break;
       case 'collision': at('crash',1.35,.72);at('glass',1.1,1.18);at('thump',1.2,.68);break;
       case 'roll': at('body',.85,.84);at('thump',.65);break;
       case 'landing': at('crash',1.35,.76);at('thump',1.45,.74);break;

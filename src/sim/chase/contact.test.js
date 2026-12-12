@@ -76,6 +76,38 @@ test('a low-speed rub separates two patrol cars without disabling either',()=>{
   assert.equal(events.filter(e=>e.type==='collision').length,0);
 });
 
+test('a blast rolls a second cruiser once and shoves traffic without hitting other decks or the pickup',()=>{
+  const {game,police,sedan,events}=scene();
+  Object.assign(sedan,{x:-3,side:3});
+  const below={...sedan,z:6,s:6,y:-7};
+  const distant={...sedan,z:27,s:27};
+  game.cars.push(sedan,below,distant);
+  const e={car:{kind:'police'},x:0,y:0,z:6};
+  game.blast(e);game.blast(e);
+  game.update(1/60);
+  assert.ok(police.chain && police.wreck && !police.exploded);
+  assert.ok(!sedan.wreck && sedan.recovery>0 && !below.recovery && !distant.recovery);
+  assert.equal(events.filter(e=>e.type==='buffet').length,2);
+  assert.equal(game.score,1);
+  assert.equal(game.stats.hits,0);
+  assert.equal(game.stats.civilians,0);
+  assert.equal(game.health,100);
+  game.update(.25);
+  assert.ok(police.tumbling && police.lift>0);
+});
+
+test('a bold second unit commits to the open side while the lead cruiser is still attacking',()=>{
+  const {game,police}=scene();
+  game.update(2.7);
+  const s=game.truck.s-17;
+  Object.assign(police,{s,z:s,x:-1.6,side:1.6,speed:20,cooldown:0});
+  const second={...police,s:s-10,z:s-10,flanking:true,boldness:1.15,side:0,x:0};
+  game.cars.splice(0,game.cars.length,police,second);
+  game.update(.35);
+  assert.ok(second.attacking && second.passing===-1 && second.side<-.8);
+  assert.ok(!contact(police,second));
+});
+
 test('hitting a parked vehicle can launch a cruiser before it has been spiked',()=>{
   const parked={x:0,y:0,z:17.2,yaw:0,bodyType:'sedan'};
   let present=false;

@@ -127,6 +127,9 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
         visuals.impact(.46*Math.max(0,1-distance/45));
         explode(e.car,speed);
       }
+    } else if (type==='buffet') {
+      effects.tyreSmoke(x,y,z,e.car.vx,e.car.vz,.85,'road');
+      effects.sparks(x,y+.15,z,0,0,.7,9);
     } else if (type==='landing') {
       landing(e);
     } else if (type==='roll') {

@@ -112,7 +112,7 @@ export function createVisuals({stage,arena}) {
     // promptly if a second driver is already making a run at the truck.
     const gap=focus?Math.hypot(focus.x-truck.x,focus.z-truck.z):Infinity;
     const closing=Math.max(4,(focus?.speed ?? 0)-truck.speed);
-    const dwell=throwing?0:(tracked?.tumbling?2.15:1.55)*smoothstep(0,2.6,(gap-8)/closing);
+    const dwell=throwing?0:(tracked?.halfTurns>=4 && tracked.tumbling?2.6:tracked?.tumbling?2.15:1.55)*smoothstep(0,2.6,(gap-8)/closing);
     if (tracked?.wreck && cars.has(tracked) && hold<dwell) {
       hold+=dt;
     } else {tracked=focus;hold=0;}

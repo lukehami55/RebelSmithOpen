@@ -10,20 +10,23 @@ export function prepareTumble(car,variation,first) {
   if (car.kind!=='police' || car.speed<16) return;
   const energy=clamp((car.speed-16)/17,0,1);
   const tall=car.variant==='suv' || car.variant==='pickup';
-  const trip=first || variation<.27+.34*energy+(tall?.14:0);
+  const trip=first || variation<.32+.38*energy+(tall?.14:0)+(car.attacking?.12:0);
   car.tripAt=trip?.16+.14*(1-energy):Infinity;
   car.launchSpeed=4.8+energy*1.65+variation*.75;
-  car.halfTurns=energy>.75 && variation<.18?4:variation>.72?3:2;
+  const double=energy>.36 && variation<.4;
+  car.halfTurns=double?4:variation>.72?3:2;
+  if (energy>.65 && variation>=.18 && variation<.27) car.halfTurns=5;
   car.corkscrew=trip && energy>.44 && (variation<.23 || first && tall);
 }
 
 export function trip(car,emit,impact=0,vault=false) {
   if (car.tripAt===undefined || car.tumbling) return;
-  if (!vault && car.wreckTime<car.tripAt && impact<21) return;
+  if (!vault && car.wreckTime<car.tripAt && impact<(Number.isFinite(car.tripAt)?14:21)) return;
   if (car.exploded || car.speed<12) return;
   // A bumper catching another body pitches the nose down as the rear
   // comes over. Keep the original momentum and time the rotation to gravity.
   car.vault=vault && impact>=10 || car.corkscrew;
+  if (vault && impact>=13) car.halfTurns=Math.max(car.halfTurns,impact>20?5:4);
   const vy=car.vault?Math.max(7.8,car.launchSpeed+1.75):car.launchSpeed+(impact>0?.45:0);
   const angle=Math.sign(car.spin)*car.halfTurns*Math.PI;
   car.tumbling=true;
@@ -32,8 +35,11 @@ export function trip(car,emit,impact=0,vault=false) {
   car.rollRate=(angle-car.roll)*G/(2*vy);
   car.pitchRate=car.vault?(Math.PI*2-car.pitch)*G/(2*vy):Math.sign(car.spin)*.42;
   car.spin*=.55;
-  // Once the wheels are up the shell is visible for most of the first turn.
-  car.fireAt=car.wreckTime+(2*vy/G)*(car.vault?.6:.68);
+  // Leave the silhouette visible through the extra revolutions. A sideways
+  // double roll burns on landing, a twisting vault bursts on the way down.
+  const long=car.halfTurns>=4;
+  const delay=long?(car.vault?.85:Infinity):car.halfTurns===3?.82:.68;
+  car.fireAt=car.wreckTime+(2*vy/G)*delay;
   emit('roll',{car,x:car.x,y:car.y,z:car.z,speed:car.speed});
 }
 

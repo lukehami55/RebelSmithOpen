@@ -87,3 +87,23 @@ test('a finish-line roll completes without changing the result, score, or other 
   assert.equal(game.result,'won');
   assert.equal(JSON.stringify([game.truck,game.stats,game.score,game.health,other]),end);
 });
+
+test('long rolls resist early ignition even when struck again, then burn on descent or landing',()=>{
+  for (const variation of [.21,.34]) {
+    const car=wreck(34);
+    prepareTumble(car,variation,true);
+    trip(car,()=>{});
+    let at;
+    for (let i=0;i<160;i++) {
+      car.wreckTime+=1/60;
+      tumble(car,1/60,0,()=>{});
+      if (ignition(car,35,()=>0)) {
+        assert.equal(at,undefined);
+        at={roll:car.roll,landed:Boolean(car.landed)};
+      }
+    }
+    assert.ok(at.roll>Math.PI*3.5);
+    assert.equal(at.landed,variation===.34);
+    assert.ok(car.landed);
+  }
+});
