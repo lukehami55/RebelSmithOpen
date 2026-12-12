@@ -149,6 +149,7 @@ export function createCar(spec=CAR) {
       const l=Math.hypot(nx,ny,nz);nx/=l;ny/=l;nz/=l;
     }
     w.nx=nx;w.ny=ny;w.nz=nz;w.surface=hit.surface ?? 'ground';
+    w.wear=w.surface==='road' && !hit.onDeck?clamp(hit.wear || 0,0,1):0;
     const upY=Math.max(.25,a[4]),len=(ay-(top+R))/upY;
     w.px=hx;w.py=top;w.pz=hz;
     if (a[4]<.25 || len>free) {w.contact=false;w.len=approach(w.len,Math.min(free,len),.05);w.comp=0;return null;}
@@ -213,7 +214,7 @@ export function createCar(spec=CAR) {
         continue;
       }
       const surf=surfaceOf(w.surface),load=w.load;
-      let mu=spec.grip*gripOf(w.surface)*(c.front?1:s.rearGrip*1.06)*(1-.04*clamp(load/4000-1,-1,2));
+      let mu=spec.grip*gripOf(w.surface,w.wear)*(c.front?1:s.rearGrip*1.06)*(1-.04*clamp(load/4000-1,-1,2));
       const rx=w.px-s.x,ry=w.py-s.y,rz=w.pz-s.z;
       // Tyre axes on the contact plane.
       const cs=Math.cos(w.steer),sn=Math.sin(w.steer);
@@ -260,8 +261,9 @@ export function createCar(spec=CAR) {
       const raise=spec.cg*.12;
       const tx=dx*fl+lx*ft,ty=dy*fl+ly*ft,tz=dz*fl+lz*ft;
       force(tx,ty,tz,rx+a[3]*raise,ry+a[4]*raise,rz+a[5]*raise);
-      if (surf.rough) { // uneven ground shakes the strut; seeded by position so it repeats exactly
-        const bump=Math.sin(w.px*5.1+w.pz*3.7)*Math.sin(w.pz*6.3-w.px*2.2)*surf.rough*Math.min(1,Math.abs(vl)/7)*1100*K;
+      const rough=surf.rough+.09*w.wear;
+      if (rough) { // uneven ground shakes the strut; seeded by position so it repeats exactly
+        const bump=Math.sin(w.px*5.1+w.pz*3.7)*Math.sin(w.pz*6.3-w.px*2.2)*rough*Math.min(1,Math.abs(vl)/7)*1100*K;
         force(0,bump,0,rx,ry,rz);
       }
     }

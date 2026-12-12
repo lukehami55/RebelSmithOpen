@@ -4,6 +4,7 @@ import {createSolids} from './solids.js';
 import {boxOf} from '../physics/shapes.js';
 import {createWaterQuery} from '../../world/water-query.js';
 import {env} from '../../render/environment.js';
+import {roadWearAt} from '../../gen/ground/road-wear.js';
 import {iceAt} from '../../render/season.js';
 
 const BEARS=.05; // metres of ice that hold a person; a car wants .2 (core/hull.js callers read water.ice)
@@ -39,7 +40,7 @@ export function worldView(world) {
   const next=()=>ring[at=(at+1)&127];
   function fill(g) {
     const o=next();
-    o.y=g.y;o.nx=g.nx ?? 0;o.ny=g.ny ?? 1;o.nz=g.nz ?? 0;o.surface=g.surface ?? 'ground';o.provisional=Boolean(g.provisional);
+    o.y=g.y;o.nx=g.nx ?? 0;o.ny=g.ny ?? 1;o.nz=g.nz ?? 0;o.surface=g.surface ?? 'ground';o.provisional=Boolean(g.provisional);o.onDeck=!!g.onDeck;o.wear=0;
     return o;
   }
   function groundAt(x,z,y) {
@@ -51,7 +52,7 @@ export function worldView(world) {
       const h=solids.deckAt(x,z,(y ?? Infinity)+.6,deck);
       if (h!==null && (!o || h>o.y+.02 || o.y>(y ?? Infinity)+.6)) {
         o=o ?? next();
-        o.y=h;o.nx=deck.nx;o.ny=deck.ny;o.nz=deck.nz;o.surface='road';o.provisional=false;
+        o.y=h;o.nx=deck.nx;o.ny=deck.ny;o.nz=deck.nz;o.surface='road';o.provisional=false;o.onDeck=true;o.wear=0;
       }
     }
     if (o && view.rubble) rubbleOn(o,x,z);
@@ -103,6 +104,7 @@ export function worldView(world) {
   const query=world.waterAt?null:world.tileAt?createWaterQuery(world):null;
   const view={
     source:world,solids,groundAt,floorAt,rubble:null,
+    roadWear(x,z) {const cover=world.tileAt?.(x,z)?.cover;return cover?roadWearAt(cover,x,z):0;},
     /** The land as made, without what has fallen on it. */
     bareGroundAt(x,z,y) {const r=view.rubble;view.rubble=null;try {return groundAt(x,z,y);} finally {view.rubble=r;}},
     colliders,

@@ -9,9 +9,11 @@ export const SETTINGS=[
   {key:'fov',label:'Field of view',min:50,max:85,step:1},
   {key:'compass',label:'Minimap',options:[['heading','Heading up'],['north','North up']]},
   {key:'units',label:'Units',options:[['imperial','Miles'],['metric','Kilometres']]},
+  {key:'hands',label:'Driving gloves',options:[['on','On'],['off','Off']]},
+  {key:'weather',label:'Weather',options:[['clear','Clear'],['storm','Storm']]},
   {key:'sound',label:'Sound',options:[['on','On'],['off','Off']]},
 ];
-const DEFAULTS={quality:'balanced',fov:60,sound:'on',hour:10.2,compass:'heading',units:'imperial'};
+const DEFAULTS={hands:'on',weather:'clear',quality:'balanced',fov:60,sound:'on',hour:10.2,compass:'heading',units:'imperial'};
 
 // A discrete card gets the high tier unless the player has chosen.
 function guess() {
@@ -30,6 +32,8 @@ export function loadSettings(params) {
   const out={...DEFAULTS,quality:saved.quality ?? guess(),...saved};
   if (TIERS[params.get('quality')]) out.quality=params.get('quality');
   if (!TIERS[out.quality]) out.quality='balanced';
+  const weather=params.get('weather') ?? out.weather;
+  out.weather=weather==='storm'?'storm':'clear';
   return out;
 }
 export function saveSetting(key,value) {

@@ -10,7 +10,7 @@ export const handTurn=steer=>-.52*Math.tanh(steer*6);
 // Mirroring one grip keeps both wrists in the same rotating batch.
 export function addGrips(rim,radius) {
   const hand=new Shell(),cloth=[.027,.045,.067],cuff=[.014,.019,.023];
-  const hide=[.185,.088,.042],welt=[.29,.155,.074],palm=[.088,.043,.024];
+  const hide=[.026,.029,.034],welt=[.126,.045,.035],palm=[.012,.014,.017];
   const rows=[
     [.085,-.22,-.29,.072,.072,cloth],
     [.06,-.084,-.135,.059,.052,cloth],

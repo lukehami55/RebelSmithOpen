@@ -3,6 +3,7 @@
 import earcut from 'earcut';
 import {FINISH} from '../buildings/style.js';
 import {rng,hashPoint} from '../../core/rng.js';
+import {deckParking} from './occupancy.js';
 import {fixedOf} from '../../core/fixed.js';
 import {DEPTH,PITCH,SLAB,SPANDREL,flatStalls} from './plan.js';
 import {NEAR,Surface,box,column,core,entrance,face,parkCar,parkOf,rail,stallPaint} from './build.js';
@@ -70,7 +71,7 @@ export function flatShell(sink,lay,tile,colour) {
 /** Decks, paint and parked cars of a level-deck garage inside bounds, as floorsOf. */
 export function flatFloors(lay,p,tile,bounds,id) {
   const {g,f,W,floor,ring}=lay,fh=g.fh,within=(x,z)=>x>=bounds[0] && x<bounds[2] && z>=bounds[1] && z<bounds[3];
-  const decks=new Surface('apron'),paint=new Surface('paint'),random=rng(hashPoint(...fixedOf(f.cx,f.cz,tile.origin),193));
+  const decks=new Surface('apron'),paint=new Surface('paint'),occupant=deckParking(tile);
   const tris=trianglesOf(ring);
   for (let k=0;k<=g.levels;k++) for (const t of tris) decks.clipped(t.map(q=>[q[0],floor+k*fh,q[1]]),bounds);
   const instances=[],colliders=[],park=parkOf(p),sink={instance:(...q)=>instances.push(q),colliders};
@@ -78,10 +79,11 @@ export function flatFloors(lay,p,tile,bounds,id) {
   // A stall stands only where all of it is on the deck, inside the spandrels.
   const room=s=>[[-1,-1],[1,-1],[1,1],[-1,1]].every(([a,b])=>{const [x,z]=f.world(s.u+a*(PITCH/2-.1),s.v+b*(DEPTH/2-.1));return inside(ring,x,z) && inside(ring,...f.world(s.u+a*(PITCH/2+.3),s.v+b*(DEPTH/2+.3)));});
   for (let k=0;k<=g.levels;k++) for (const s of flatStalls(g,k)) {
-    const [x,,z]=W(s.u,s.v,0),full=random()<.62;
+    const [x,,z]=W(s.u,s.v,0);
     if (!within(x,z) || !room(s)) continue;
     stallPaint(paint,W,s,k*fh,0);
-    if (full) parkCar(sink,W,f,{...s,y:k*fh,lean:0,garage,under:k<g.levels},park,random);
+    const random=occupant(x,z,k,k===g.levels);
+    if (random) parkCar(sink,W,f,{...s,y:k*fh,lean:0,garage,under:k<g.levels},park,random);
   }
   const floors=decks.packet(id),out={meshes:[floors,paint.packet(id)].filter(Boolean),colliders,instances:[]};
   if (instances.length) out.instances.push({kind:'car.parked',count:instances.length,data:Float32Array.from(instances.flatMap(([,x,y,z,yaw,sx,sy,sz,v,c,e])=>[x,y,z,yaw,sx,sy,sz,v,...c,e]))});

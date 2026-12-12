@@ -5,6 +5,7 @@ import {polygon} from '../buildings/mesh.js';
 import {FINISH} from '../buildings/style.js';
 import {frame as makeFrame} from '../buildings/poly.js';
 import {rng,hashPoint} from '../../core/rng.js';
+import {deckParking} from './occupancy.js';
 import {fixedOf} from '../../core/fixed.js';
 import {DEPTH,PITCH,SLAB,SPANDREL,bayStalls,endY,groundReach,planFlat,planGarage,rampY} from './plan.js';
 import {flatFloors,flatShell} from './flat.js';
@@ -181,7 +182,7 @@ const BAYSTEP=16.8;
 export function floorsOf(lay,p,tile,bounds,id) {
   if (lay.g.flat) return flatFloors(lay,p,tile,bounds,id);
   const {g,f,W,floor}=lay,{u0,u1,v0,v1,end}=g,a=u0+end,z=u1-end,inside=(x,z2)=>x>=bounds[0] && x<bounds[2] && z2>=bounds[1] && z2<bounds[3];
-  const decks=new Surface('apron'),paint=new Surface('paint'),random=rng(hashPoint(...fixedOf(f.cx,f.cz,tile.origin),193));
+  const decks=new Surface('apron'),paint=new Surface('paint'),occupant=deckParking(tile);
   const list=lay.passages ?? [],clear=floor+CLEAR,over=(x,y,z2)=>list.length>0 && y<clear && overPassage(list,x,z2);
   for (const q of deckQuads(g)) for (const piece of cutOf(quadOf(W,q),list,clear+SLAB).pieces) decks.clipped(piece,bounds);
   const reach=groundReach(g);
@@ -191,10 +192,11 @@ export function floorsOf(lay,p,tile,bounds,id) {
   for (let k=-1;k<g.levels;k++) for (const b of g.bays.keys()) {
     if (k<0 && !(b%2)) continue;
     for (const s of bayStalls(g,b,k)) {
-      const [x,,zz]=W(s.u,s.v,0),y=k<0?0:rampY(g,b,k,s.u),lean=k<0?0:(rampY(g,b,k,s.u+1)-rampY(g,b,k,s.u-1))/2,full=random()<.62;
+      const [x,,zz]=W(s.u,s.v,0),y=k<0?0:rampY(g,b,k,s.u),lean=k<0?0:(rampY(g,b,k,s.u+1)-rampY(g,b,k,s.u-1))/2;
       if (!inside(x,zz) || over(x,floor+y,zz)) continue;
       stallPaint(paint,W,s,y,lean);
-      if (full) parkCar(sink,W,f,{...s,y,lean,garage,under:k<g.levels-1},park,random);
+      const random=occupant(x,zz,k,k===g.levels-1);
+      if (random) parkCar(sink,W,f,{...s,y,lean,garage,under:k<g.levels-1},park,random);
     }
     const bay=g.bays[b],vc=(bay.v0+bay.v1)/2,dir=b%2?-1:1;
     for (let u=a+6;u<(k<0?reach:z)-4;u+=BAYSTEP) {const [x,,zz]=W(u,vc,0);if (inside(x,zz) && !over(x,floor+(k<0?0:rampY(g,b,k,u)),zz)) arrow(paint,W,u,vc,(k<0?0:rampY(g,b,k,u))+.012,dir);}

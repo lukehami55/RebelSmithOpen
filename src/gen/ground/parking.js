@@ -36,11 +36,13 @@ export function planParking(tile,network,blocked,paved,lots={}) {
   const lamps=planLamps(plan);
   auditStalls(tile,plan.stalls);
   // Who parks here, by what the lot serves: homes, work or shops.
-  const served=(tile.buildingPlan?.buildings ?? []).filter(b=>PARK[b.kind]).map(b=>({x:(b.b.box[0]+b.b.box[2])/2,z:(b.b.box[1]+b.b.box[3])/2,park:PARK[b.kind],r:Math.max(60,Math.sqrt(b.f?.area ?? 400)*2.2)}));
+  const served=(tile.buildingPlan?.buildings ?? []).filter(b=>PARK[b.kind]).map(b=>({x:(b.b.box[0]+b.b.box[2])/2,z:(b.b.box[1]+b.b.box[3])/2,park:PARK[b.kind],kind:b.kind,r:Math.max(60,Math.sqrt(b.f?.area ?? 400)*2.2)}));
   for (const p of plan.stalls) {
     let best=null,d=Infinity;
     for (const q of served) {const e=Math.hypot(q.x-p.x,q.z-p.z)/q.r;if (e<d) {d=e;best=q;}}
     p.park=best && d<1.6?best.park:5;
+    if (best && d<1.6) p.use=best.kind;
+    if (tile.ruralPlan?.some(q=>q.ramp && Math.hypot(p.x-q.ramp.x,p.z-q.ramp.z)<85)) p.use='launch';
   }
   return {stalls:plan.stalls,islands:plan.islands,lamps,furniture:[...lotFurniture(plan),...plan.furniture],signs:plan.marks.signs,plan};
 }
@@ -55,7 +57,7 @@ function lotFurniture(plan) {
     if (p.kind==='corral') out.push({kind:'lot.corral',x:p.x,z:p.z,yaw:Math.atan2(p.fx,p.fz),variant:hashPoint(...fixedOf(p.x,p.z,plan.origin),5)%3,solid:true});
     // Kerb stops where a row noses onto a walk or another surface at its own level.
     const [hx,hz]=head(p.depth/2+.7);
-    if (!p.kind?.startsWith('h') && p.kind!=='corral' && p.kind!=='rig' && !plan.open(hx,hz) && hashPoint(...fixedOf(p.x,p.z,plan.origin).map(v=>Math.floor(v/48)),9)%3===0) {const [x,z]=head(p.depth/2-.55);out.push({kind:'lot.stop',x,z,yaw});}
+    if (!p.kind?.startsWith('h') && p.kind!=='corral' && p.kind!=='rig' && p.kind!=='tow' && !plan.open(hx,hz) && hashPoint(...fixedOf(p.x,p.z,plan.origin).map(v=>Math.floor(v/48)),9)%3===0) {const [x,z]=head(p.depth/2-.55);out.push({kind:'lot.stop',x,z,yaw});}
   }
   return out;
 }
@@ -96,8 +98,17 @@ const BODIES=[[0,30],[1,12],[2,36],[3,17],[4,5]];
 // Front and rear of each parked body from its origin (game/vehicles/specs.js: sedan/coupe, hatch, suv/minivan, pickup, van).
 const ENDS=[[2.37,-2.49],[2.1,-2.05],[2.47,-2.68],[2.78,-3.1],[2.62,-2.93]];
 /** An angled stall `long` m along the car: a body whose rear keeps inside the paint with its front bumper over the kerb (.3 m), drawn from those that fit. */
-function bodyFor(random,long) {
-  const fit=BODIES.filter(([k])=>ENDS[k][0]-ENDS[k][1]<=long+.4);
+// Mix by the destination the stall serves. Keep the same draw count and
+// fixed-world seed so a new business cannot reshuffle occupancy next door.
+const mix=(sedan,hatch,suv,pickup,van)=>[[0,sedan],[1,hatch],[2,suv],[3,pickup],[4,van]];
+const FLEETS={
+  warehouse:mix(15,6,23,32,24),launch:mix(9,4,44,38,5),
+  office:mix(42,15,32,7,4),tower:mix(43,16,31,6,4),
+  school:mix(25,9,48,10,8),bigbox:mix(23,10,42,19,6),
+  apartment:mix(34,18,34,9,5),mainstreet:mix(34,18,30,9,9),
+};
+function bodyFor(random,long,mix) {
+  const fit=mix.filter(([k])=>ENDS[k][0]-ENDS[k][1]<=long+.4);
   return weighted(random,fit.length?fit:BODIES.slice(0,2));
 }
 
@@ -176,21 +187,22 @@ export function parkCars(stalls,bounds,height,occupancy,origin=null) {
   for (const p of stalls) {
     if (p.x<bounds[0] || p.x>=bounds[2] || p.z<bounds[1] || p.z>=bounds[3]) continue;
     const random=rng(hashPoint(...fixedOf(p.x,p.z,origin),21));
-    if (p.kind==='hatch' || p.kind==='corral' || p.kind==='rig' || p.kind==='accessible' && random()>.35) continue;
+    if (p.kind==='hatch' || p.kind==='corral' || p.kind==='rig' || p.kind==='tow' || p.kind==='accessible' && random()>.35) continue;
     if (p.occupied==null || p.occupancy!=null?random()>(p.occupancy ?? occupancy):random()>(p.occupied?.96:.05)) continue;
     // Angled stalls are entered nose first, and the car keeps inside its paint (the stall is 6.1 m along the car, 2.7 m across).
     const nose=p.curb || random()<.72 || p.slant?1:-1;
     let f=p.long?0:(random()-.5)*(p.slant?.2:.5);
-    const r=(random()-.5)*(p.curb?.12:p.slant?.16:.24),body=p.long?bodyFor(random,p.long):null;
+    const mix=FLEETS[p.use] ?? BODIES;
+    const r=(random()-.5)*(p.curb?.12:p.slant?.16:.24),body=p.long?bodyFor(random,p.long,mix):null;
     // In an angled kerb stall the car is pulled up until its bumper is just over the kerb, so the tail stays inside the paint whatever its length.
     if (p.long) f=p.long/2+.3-ENDS[body][0]-random()*.15;
     const x=p.x+p.fx*f-p.fz*r,z=p.z+p.fz*f+p.fx*r,y=height(x,z);
     const slope=Math.atan2(height(x+p.fx*nose*1.35,z+p.fz*nose*1.35)-height(x-p.fx*nose*1.35,z-p.fz*nose*1.35),2.7);
     // Whose car (fleet.js HERE): the hour decides which of them are there.
-    data.push(x,y,z,Math.atan2(p.fx*nose,p.fz*nose)+(random()-.5)*.03,1,p.park ?? ('curb' in p?3:p.occupancy!=null?2:1),1,body ?? weighted(random,BODIES),...weighted(random,PAINTS),-slope);
+    data.push(x,y,z,Math.atan2(p.fx*nose,p.fz*nose)+(random()-.5)*.03,1,p.park ?? ('curb' in p?3:p.occupancy!=null?2:1),1,body ?? weighted(random,mix),...weighted(random,PAINTS),-slope);
     colliders.push({type:'prism',kind:'car',y0:y-.2,y1:y+1.5,ring:[[-2.2,-.88],[2.2,-.88],[2.2,.88],[-2.2,.88]].map(([a,b])=>[x+p.fx*a-p.fz*b,z+p.fz*a+p.fx*b])});
   }
   const rigs=parkRigs(stalls,bounds,height,origin);
   data.push(...rigs.data);colliders.push(...rigs.colliders);
-  return {instances:data.length?[{kind:'car.parked',count:data.length/12,data:new Float32Array(data)}]:[],colliders};
+  return {instances:[...(data.length?[{kind:'car.parked',count:data.length/12,data:new Float32Array(data)}]:[]),...(rigs.instances ?? [])],colliders};
 }

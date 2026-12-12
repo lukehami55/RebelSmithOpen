@@ -39,6 +39,8 @@ import {tierOf} from './settings.js';
 import {isPaved,surfaceOf} from './physics/surfaces.js';
 import {discOverlap} from './physics/shapes.js';
 import {clamp} from './core/math.js';
+import {createTrains} from './trains.js';
+import {env} from '../render/environment.js';
 import {worldView} from './core/world-view.js';
 import {prepare} from '../render/prepare.js';
 
@@ -63,7 +65,8 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const tier=tierOf(options.quality),events=emitter(),container=options.container ?? dom.parentElement ?? document.body;
   const assets=createAssets(renderer,{base:options.assetBase});
   const effects=createEffects(scene,world,{detail:tier.detail,lights:tier.lights});
-  const audio=createAudio({enabled:options.audio!==false});
+  let showHands=true,glovedModel=null;
+  const audio=createAudio({enabled:options.audio!==false,world,hour:options.hour});
   const input=createInput(dom,{onGesture:()=>audio.unlock(),onUnlock:()=>askPause(),onLost:()=>askPause('Controller disconnected')});
   const fleet=createFleet(scene,{scale:tier.fleet,cull:options.cull}),beams=createBeams(scene);
   const rig=createCameraRig(camera,world);
@@ -77,6 +80,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const walker=createWalker(world),character=createCharacter(scene,assets,{ground:(x,z,y)=>walker.standAt(x,z,y)}),drone=createDrone({scene,world,assets});
   walker.external=Boolean(swim);
   const traffic=createTraffic({world,fleet,effects,events,camera,burner,density:tier.traffic,hour:options.hour,lanes:options.lanes});
+  const trains=createTrains({scene,world:source,traffic});
   const people=createPeople({scene,world,assets,effects,events,camera,traffic,density:tier.people,hour:options.hour});
   const garage=createGarage({scene,world,assets,effects,events,fleet,traffic,burner,afloat:(x,z,r)=>actors.near(x,z,r,{without:'land'}).filter(b=>b.kind==='boat')}),boats=createBoats({scene,world,effects,events,kit:waterKit,actors,camera});
   actors.join('land',(x,z,r,push)=>{for (const b of traffic.near(x,z,r)) push(b);for (const b of garage.bodies()) if ((b.x-x)**2+(b.z-z)**2<(r+b.length/2)**2) push(b);});
@@ -132,11 +136,13 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const transit=createTransit({garage,walker,character,rig,audio,events,world});
   wireSounds({events,audio,rig,people,traffic,focus});
 
-  events.on('reset',()=>{garage.reset();boats.reset();actors.clear();swim?.reset();transit.stop();traffic.clear();people.reset();fleet.forget();effects.clear();chain.length=0;});
+  events.on('reset',()=>{garage.reset();boats.reset();actors.clear();swim?.reset();transit.stop();trains.reset();traffic.clear();people.reset();fleet.forget();effects.clear();chain.length=0;});
   // --- chain reactions ---------------------------------------------------------
   const chain=[];
   events.on('wreck',e=>chain.push({t:.06,x:e.x,y:e.y,z:e.z,spec:{radius:8.5,power:165}}));
   events.on('fuel',e=>chain.push({t:.12,x:e.x,y:e.y,z:e.z,spec:{radius:e.radius,power:e.power}}));
+  traffic.setBusBoard(e=>people.busBoard(e));
+  events.on('parkWalk',e=>people.parkWalk(e));
   events.on('driver',e=>people.eject(e.x,e.y,e.z,e.yaw,e.fromX,e.fromZ));
   events.on('pump',e=>people.pump(e));events.on('pumpboard',e=>people.pumpBoard(e));events.on('pumped',e=>people.pumped(e.key));
   events.on('collapse',e=>{
@@ -487,6 +493,10 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     setFocus();
     const v=ride(),s=v.state;
     rig.update(dt,{vehicle:v,walker,drone,input:i,shake:driving?v.shake ?? 0:0});
+    if (driving && rig.driveView==='cockpit' && v.model!==glovedModel) {
+      glovedModel=v.model;
+      glovedModel?.setHands?.(showHands);
+    }
     v.model?.setInside?.(driving && rig.driveView==='cockpit' && !rig.blending);
     // Reachable targets this frame.
     reach.length=0;
@@ -519,6 +529,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     const shown=traffic.near(focus.x,focus.z,30).slice(),mine=garage.bodies();
     shown.push(...mine);
     const onRoad=people.onRoad();
+    trains.update(dt,focus);
     traffic.update(dt,time,{own:mine.filter(b=>Math.hypot(b.x-focus.x,b.z-focus.z)<300),driving,walker:person==='foot' && !walker.state.swimming?walker.body():null,people:onRoad,hazards:burning()});
     people.update(dt,{vehicles:shown,walker:mode==='walk'?walker.body():null,playerDriving:driving,hazards:hazards,aim:mode==='walk' && c.drawn && c.aiming?{x:focus.x,z:focus.z,dx:Math.sin(rig.look.yaw),dz:Math.cos(rig.look.yaw)}:null});
     fleet.update(camera,dt,time);
@@ -574,7 +585,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const lamps=[];
   function lampList() { // who shows lights tonight
     lamps.length=0;
-    for (const v of garage.live) {const h=(v.lights || v===garage.active && mode==='drive') && !v.wrecked;if (h) lamps.push({x:v.state.x,y:v.state.y-v.spec.cg,z:v.state.z,yaw:v.heading(),front:v.spec.length/2+v.spec.zc-(v.spec.cgz ?? 0)*0,rear:-v.spec.length/2+v.spec.zc,width:v.spec.width,head:1,brake:v.state.brake>.08?1:0,lamp:Math.min(1,v.spec.height*.46)});}
+    for (const v of garage.live) {const h=(v.lights || v===garage.active && mode==='drive') && !v.wrecked;if (h) lamps.push({x:v.state.x,y:v.state.y-v.spec.cg,z:v.state.z,yaw:v.heading(),model:v.model,front:v.spec.length/2+v.spec.zc,rear:-v.spec.length/2+v.spec.zc,width:v.spec.width,head:1,brake:v.state.brake>.08?1:0,lamp:Math.min(1,v.spec.height*.46)});}
     for (const t of traffic.cars) if (t.fleet?.lights.head>0) lamps.push({x:t.x,y:t.y,z:t.z,yaw:t.yaw,front:t.spec.front,rear:t.spec.end,width:t.width,head:t.fleet.lights.head,brake:t.fleet.lights.brake,lamp:(t.spec.light[0]+t.spec.light[1])/2});
     return lamps;
   }
@@ -582,9 +593,10 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     const v=ride(),s=v.state,w=walker.state,d=drone.state,g=world.groundAt(focus.x,focus.z,focus.y);
     camera.getWorldDirection(dirV);
     return {mode,time,listener:{x:camera.position.x,y:camera.position.y,z:camera.position.z,fx:dirV.x,fz:dirV.z},speed:mode==='drive'?s.speed:mode==='walk'?w.speed:Math.hypot(d.vx,d.vy,d.vz),rpm:s.rpm,throttle:s.throttle,boosting:s.boosting,voice:v.spec.voice,dead:v.wrecked,
-      slide:v.slideAmount(),grounded:s.grounded>0,paved:isPaved(v.surface),surface:v.surface,inCar:rig.inCar,horn:i.horn,vy:mode==='walk'?w.vy:0,
+      slide:v.slideAmount(),grounded:s.grounded>0,paved:isPaved(v.surface),surface:v.surface,inCar:rig.inCar && rig.driveView==='cockpit',horn:i.horn,vy:mode==='walk'?w.vy:0,
       effort:mode==='fly'?clamp(Math.hypot(d.ax,d.az)/18+Math.abs(d.vy)/14,0,1):0,altitude:g?focus.y-g.y:0,carDistance:Math.hypot(s.x-focus.x,s.z-focus.z),droneDistance:Math.hypot(d.x-focus.x,d.y-focus.y,d.z-focus.z),droneOn:droneOut,
-      traffic:traffic.cars,wheels:s.wheels,
+      trains,traffic:traffic.cars,wheels:s.wheels,
+      rain:env.weather?.localRain ?? env.uRain?.value ?? 0,wet:env.uWet?.value ?? 0,shelter:env.weather?.shelter ?? 0,
       town:clamp(traffic.cars.length/40,0,1),green:clamp(1-(surfaceOf(g?.surface).grip-.6)*1.6,.3,1)};
   }
   function state() {
@@ -599,9 +611,10 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       combat:cs,marks,traffic:traffic.cars.length,people:people.people.length,particles:effects.particles.live,ruins:destruct.state(),waypoint:waypoint.mark,hold};
   }
   return {
-    update,spawn,travel,state,focus,fleet,events,character,assets,waterFx,traffic,people,audio,controls,walker,drone,rig,combat,effects,hud,haze,garage,boats,destruct,world,burner,waypoint,actors,swim,underwater,
+    update,spawn,travel,state,focus,fleet,events,character,assets,waterFx,trains,traffic,people,audio,controls,walker,drone,rig,combat,effects,hud,haze,garage,boats,destruct,world,burner,waypoint,actors,swim,underwater,
     /** The craft and bathers of the lake share the registry (main.js). */
     linkLife(life) {life.link(actors);boats.life=life;},
+    showHands(enabled) {showHands=enabled;glovedModel=null;},
     get vehicle() {return ride();},
     get mode() {return mode;},
     get person() {return person;},
@@ -621,7 +634,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     onShot:f=>events.on('shot',f),
     ready:Promise.all([garage.hero.model.loading,character.loading]),
     dispose() {
-      offTile?.();input.dispose();hud?.dispose();fade.remove();audio.dispose();combat.dispose();firstPerson.dispose();people.dispose();traffic.dispose();beams.dispose();fleet.dispose();boats.dispose();
+      offTile?.();input.dispose();hud?.dispose();fade.remove();audio.dispose();combat.dispose();firstPerson.dispose();people.dispose();trains.dispose();traffic.dispose();beams.dispose();fleet.dispose();boats.dispose();
       destruct.dispose();world.solids.dispose();beacon.dispose();drone.dispose();character.dispose();garage.dispose();waterFx?.dispose();underwater.dispose();beneath.dispose();gear.dispose();effects.dispose();assets.dispose();
     },
   };

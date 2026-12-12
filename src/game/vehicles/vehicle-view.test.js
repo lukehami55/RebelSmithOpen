@@ -39,6 +39,12 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
   model.group.updateMatrixWorld(true);
   const ray=new THREE.Raycaster(model.cockpit,new THREE.Vector3(-.005,.18,1.121).sub(model.cockpit).normalize());
   assert.equal(ray.intersectObject(model.body,true)[0].object.name,'body Dashboard');
+  for (const [kind,name] of [['head','Headlight'],['tail','Brakelight']]) {
+    const lens=model.body.getObjectByName('body '+name).geometry;
+    lens.computeBoundingBox();
+    const [left,right]=model.lenses[kind];
+    assert.ok(left.x<0 && right.x>0 && [left,right].every(p=>lens.boundingBox.containsPoint(p)));
+  }
   assert.ok(model.body.getObjectByName('Fascia inserts').geometry.index.count<=300);
   const paint=model.body.getObjectByName('body Paint 1 Carmine').material;
   const gloves=model.body.getObjectByName('Driving gloves');

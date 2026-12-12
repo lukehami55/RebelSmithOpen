@@ -1,5 +1,6 @@
 import {C,at,box,cyl,disc,rod,tube,slab,turned,clipped} from './props-shapes.js';
 import {post,panel,sheet} from './props-signs.js';
+import {boatTrailer} from '../gen/ground/lots/trailer.js';
 import {LOT_CELLS} from './props-atlas.js';
 export {LOT_CELLS,drawLotCells} from './props-atlas.js';
 
@@ -40,6 +41,7 @@ export function lotKinds(make) {
     'lot.accessible':make([post(1.92,true),box(.31,.46,.017,C.galv,0,1.75,.006),panel(.31,.46,LOT_CELLS.accessible,0,1.75,.016),
       turned([[.094,-.22],[.094,.82],[.088,.866],[.051,.89]],C.yellow,8).translate(0,0,-.03)],120),
     'lot.stop':make([stop,...[-.68,.68].map(x=>cyl(.019,.019,.009,C.iron,x,.145,0,6)),...[-.46,.46].map(x=>at(box(.24,.009,.057,'#d5ba71'),x,.103,.094,1.13))],95,false),
+    'lot.trailer':make(boatTrailer(),190,false),
     'lot.corral':make(corral,170),
     'lot.menu':make([box(2.62,.42,.58,C.concrete,0,-.12,-.1),...[-.95,.95].map(x=>box(.13,1.05,.14,C.dark,x,.58,-.10)),
       ...[-.88,0,.88].flatMap((x,i)=>board(.79,1.33,i===2?LOT_CELLS.special:LOT_CELLS.menu,x,1.66,.02)),

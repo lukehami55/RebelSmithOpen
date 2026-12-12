@@ -30,6 +30,8 @@ import {createRailKinds,createRailMaterials} from './gen/rails/materials.js';
 import {createVegetationPrototypes} from './gen/vegetation/prototypes.js';
 import {VegetationLod} from './gen/vegetation/lod.js';
 import {createGrass} from './gen/vegetation/grass.js';
+import {roadStart} from './game/core/road-start.js';
+import {createWeather} from './render/rain.js';
 import {env} from './render/environment.js';
 import {createLamps} from './render/lamps.js';
 import {createWaterLife} from './game/water/life.js';
@@ -70,6 +72,8 @@ const shell=createShell({
     settings[key]=value;
     saveSetting(key,value);
     view.apply(key,value);
+    if (key==='weather') weather.set(value);
+    if (key==='hands' && game) game.showHands(value!=='off');
     if (key==='fov' && game) game.rig.fov=value;
     if (key==='sound' && game) {if (game.audio.muted!==(value==='off')) game.audio.toggleMute();}
     if (key==='compass' && game) game.hud.northUp=value==='north';
@@ -198,12 +202,15 @@ world.prepares=true; // world/reveal.js leaves the linking to prepare.js
 world.onTile((kind,tile)=>grass.invalidate(tile.bounds));
 game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,hour:()=>sky.hour,lanes:qa?params.get('lanes'):null,container:document.getElementById('hud'),cull:()=>state==='play' && !glide.on && !reflects,assetBase:`${base}assets/game/`,fov:settings.fov,
   units:settings.units,onPause:pause,onMapPoint(p) {travel({...geoOf(p.x,p.z),name:p.title,title:p.title},p.action);}}});
+game.showHands(settings.hands!=='off');
 game.hud.northUp=settings.compass==='north';
 if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();
 const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
 const life=createWaterLife({scene,world,camera,assets:game.assets,fx:game.waterFx,time});
 game.linkLife(life);
 if (game.haze) game.haze.pass=view.addEffect(game.haze.effect);
+const weather=createWeather({scene,camera,world,relight:()=>setHour(sky.hour)});
+weather.set(settings.weather,true);
 const wildlife=createWildlife({scene,world,env,quality:settings.quality});
 world.plants=plants;
 game.events.on('dark',()=>lamps.refresh());
@@ -248,13 +255,9 @@ function open(next) {
 }
 
 function startPoint() {
-  let best=null;
-  for (const lane of world.network.lanes) {
-    if (lane.from || lane.minor || lane.points.length<2) continue;
-    const i=Math.floor((lane.points.length-1)/2),a=lane.points[i],b=lane.points[i+1],d=Math.hypot(a[0]-home.x,a[2]-home.z)+(lane.rank>=8?120:0);
-    if (Number.isFinite(a[1]) && (!best || d<best.d)) best={d,y:a[1],x:(a[0]+b[0])/2,z:(a[2]+b[2])/2,yaw:Math.atan2(b[0]-a[0],b[2]-a[2])};
-  }
-  return best ?? {x:home.x,z:home.z,yaw:0};
+  const tiles=[...world.tiles.values()];
+  return roadStart(world.network.lanes,home,(x,z)=>world.groundAt(x,z),
+    tiles.flatMap(t=>t.meta?.railOps?.crossings ?? []),tiles.flatMap(t=>t.meta?.crossingAxes ?? []));
 }
 
 /** Where the player will stand, as soon as the ground about the address is certain. */
@@ -306,6 +309,7 @@ function resume() {
   game.setPaused(false);
   canvas.focus({preventScroll:true});
   game.grab();
+  world.markPlayable(startedAt);
 }
 let pausedAt=0;
 function pause(why='') {
@@ -436,7 +440,9 @@ function step(now) {
     world.view=camera;
     world.quick=state==='loading';
     world.setAnchors(state==='loading' || free.on?[]:leftBehind());
+    world.stream.active=state==='play';
     world.update(at.x,at.z,vx,vz);
+    weather.update(dt);
     horizon.update(at.x,at.z,vx,vz);
     if (state==='play') tellOutage(now,at.x,at.z);
     instancer.update(camera);
@@ -479,7 +485,7 @@ ready=true;
 if (wanted) open(wanted);
 
 if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,
-  draw,setHour,env,seasonShaders:{lean:isLean,full:goFull,flip:flipForTools},prepared:prepareState,pickSeason,get seasonPending() {return seasonLoad!==null;},setSeason(p) {setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
+  draw,setHour,env,weather,seasonShaders:{lean:isLean,full:goFull,flip:flipForTools},prepared:prepareState,pickSeason,get seasonPending() {return seasonLoad!==null;},setSeason(p) {setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
   begin() {free.on=true;free.y=(world.groundAt(free.x,free.z)?.y ?? 0)+200;document.getElementById('hud').hidden=true;},
   release() {free.on=false;document.getElementById('hud').hidden=false;},
   look(from,to,h,th) {

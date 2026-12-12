@@ -3,6 +3,7 @@
 import {roadLook} from '../../core/roadlook.js';
 import {samples,slice,lengthOf,project} from '../../core/line.js';
 import {overlaps,insidePolygon,extent} from '../../data/geography.js';
+import {accessCorridor,reserveDrives} from '../roads/approaches.js';
 import {heading,isMinor} from '../roads/network.js';
 import {busBays} from '../streetscape/bays.js';
 import {transitStrips} from '../streetscape/transit.js';
@@ -105,7 +106,7 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through) {
       target.push(corridor(edge.points,edge.half,{cap:'butt'}),...[edge.a,edge.b].filter((n,k)=>!ends[k]).map(n=>circle(n.x,n.z,edge.half,32)));
       continue;
     }
-    for (const [a,b] of openRuns(edge,0,edge.length)) target.push(corridor(edge.indoor?slice(edge.points,a,b):edge.points,edge.half,{cap:target===drives || target===lots?'butt':'round'}));
+    for (const [a,b] of openRuns(edge,0,edge.length)) target.push(edge.accessShape && !edge.indoor?accessCorridor(edge):corridor(edge.indoor?slice(edge.points,a,b):edge.points,edge.half,{cap:target===drives || target===lots?'butt':'round'}));
   }
   for (const node of nodes.values()) {
     if (node.x<box[0]-20 || node.x>box[2]+20 || node.z<box[1]-20 || node.z>box[3]+20) continue;
@@ -120,8 +121,9 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through) {
     if (streets.length<3 && !(streets.length===2 && sharpTurn(streets))) continue;
     const ranks=streets.map(({edge})=>edge.rank).sort((a,b)=>b-a);
     const minor=streets.some(({edge})=>isMinor(edge));
-    const radius=streets.some(q=>q.edge.roundabout || q.edge.roundApproach)?1.55:minor?4.2:ranks[0]>=6 && ranks[2]>=5?10.5:ranks[0]>=5?8:6;
-    const reach=Math.max(...streets.map(({edge})=>edge.half))*1.6+radius*2.4;
+    const radius=streets.some(q=>q.edge.roundabout || q.edge.roundApproach)?1.55:minor?(node.accessRadius ?? 4.2):ranks[0]>=6 && ranks[2]>=5?10.5:ranks[0]>=5?8:6;
+    const widest=Math.max(...streets.map(({edge})=>edge.half));
+    const reach=node.accessRadius?widest+radius+1:widest*1.6+radius*2.4;
     const arm=({edge,out})=>corridor(out?slice(edge.points,0,reach+12):slice(edge.points,edge.length-reach-12,edge.length),edge.half,{cap:'round'});
     // Slip lanes (links) are not rounded into the corner: the fillet would pave the island between a carriageway and its slip lane.
     const kerbed=streets.filter(q=>!q.edge.link),slips=kerbed.length>=2?streets.filter(q=>q.edge.link):[];
@@ -335,6 +337,10 @@ export function* regionSteps(tile,network,frontage,site) {
   const landed=planLandings(crossings,union(streets.curbed,streets.open),islands,plan.lines,imagery);
   islands.splice(0,islands.length,...landed.islands);
   tile.landings=landed.landings;
+  // Only send the fitted axes to the main thread. Keep graph references in the worker.
+  const [x0,z0,x1,z1]=tile.bounds;
+  tile.crossingAxes=crossings.filter(({x,z})=>x>=x0 && x<x1 && z>=z0 && z<z1)
+    .map(({x,z,dx,dz,left,right,k=0})=>({x,z,dx,dz,left,right,k}));
   tile.streetIslands=islands;
   for (const island of islands) {
     if (island.paint) {
@@ -374,7 +380,7 @@ export function* regionSteps(tile,network,frontage,site) {
   const pads=polygonRegion(plan.pads.flatMap(p=>p.rings).map(outer=>({outer})));
   const verge=polygonRegion(plan.verges.map(outer=>({outer}))),pavedVerge=polygonRegion(plan.pavedVerges.map(outer=>({outer})));
   const front=union(through,pads,pavedVerge,accessWalks,...landed.walks);
-  const paved0=dropSmall(subtract(clean(fillet(union(mapped,offset(seen,.3)),1.8)),all,water,track,median.whole),2);
+  const paved0=dropSmall(subtract(clean(fillet(union(mapped,reserveDrives(offset(seen,.3),edges,padded)),1.8)),all,water,track,median.whole),2);
   // Stop a lot at the back of the verge. Only an actual aisle can carry its pavement
   // across the planting strip. A lot polygon touching the street is not a driveway.
   const buffer=verge.length?subtract(offset(verge,.18),...streets.lots):[];

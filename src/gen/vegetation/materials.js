@@ -95,7 +95,8 @@ varying vec4 vSeason;
 varying vec3 vLeafUv;
 varying vec4 vLeaf;
 varying vec3 vTone;
-varying vec3 vIrradiance;`,
+varying vec3 vIrradiance;
+${field?'varying float vFieldVisibility;':''}`,
       '#include <beginnormal_vertex>':`${PLACE}
 vec3 objectNormal=normal/max(iScale.xyz,vec3(.05));
 objectNormal.xz=vegTurn*objectNormal.xz;
@@ -103,7 +104,10 @@ objectNormal=normalize(objectNormal);`,
       '#include <begin_vertex>':`${STAND}
 vLeaf=vec4(iTint.rgb*vegCropTint,vegData.w/255.);
 vTone=vec3(vegData.y/255.,sin(dot(position,vec3(.9,1.3,1.1))/uSize.x*9.+iTint.w*40.),uDetail.x>0.?(1.-vegKeep(vegD))/(1.-uDetail.w):uDetail.w);
-vIrradiance=vegSky(objectNormal);`,
+vIrradiance=vegSky(objectNormal);
+${field?`// Height alone cannot hide a horizontal canopy seen from above.
+float rowDistance=length(uEye-transformed)/vegStretch(iScale.y);
+vFieldVisibility=1.-smoothstep(.68*uRange.z,.91*uRange.w,rowDistance);`:''}`,
       '#include <project_vertex>':HIDE,
       // A tree's shadow is cast by a card through its middle: lift its own receivers to the sunny side of that card.
       '#include <worldpos_vertex>':`#include <worldpos_vertex>
@@ -123,6 +127,7 @@ varying vec3 vLeafUv;
 varying vec4 vLeaf;
 varying vec3 vTone;
 varying vec3 vIrradiance;
+${field?'varying float vFieldVisibility;':''}
 ${SPRAY}${LEAF_COLOUR}${SEASON}${SHED}${TURN}`,
       '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>\n${LIGHT}`,
       '#include <map_fragment>':`
@@ -134,12 +139,16 @@ float vegTwigW=fwidth(vegSurface.a);
 vec2 vegOn=vLeaf.a>.5?vegShed(vegA,vegSurface.a,vegTwigW,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
 diffuseColor.a=max(vegOn.x,vegOn.y);
 if (diffuseColor.a<=0.) discard;
+${field?`// Fade coverage into the actual ground material without blending or another pass.
+float rowNoise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+if (vFieldVisibility<=rowNoise) discard;`:''}
 float vegTwig=vegOn.y/(vegOn.x+vegOn.y+1e-4);
 vegLeaf=vLeaf.a*(1.-vegTwig);
 vegAo=vTone.x;
 vegIrradiance=vIrradiance;
 diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vTone.y)*mix(vec3(1.),uGain,vLeaf.a*vTone.z);
 if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y),vec3(.13,.112,.095)*(.85+.3*vSeason.w),vegTwig);
+${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibility);':''}
 vegThrough=diffuseColor.rgb*vec3(1.35,1.28,.5)*vegLeaf*vegSurface.b;
 #ifdef SEASON_LIVE
 // Snow anywhere in sight (season-shade.js): the same for every pixel, so most of the year all of it is passed by.
@@ -165,7 +174,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-8'+(field?'-field':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-9'+(field?'-field':'');
   return material;
 }
 

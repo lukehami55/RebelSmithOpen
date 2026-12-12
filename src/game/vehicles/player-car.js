@@ -94,6 +94,19 @@ export function createPlayerCar(scene,assets) {
   const wheels=CAR.wheels.map(()=>{const pivot=new THREE.Group(),spin=new THREE.Group();pivot.add(spin);group.add(pivot);return {pivot,spin};});
   const uWear={value:new THREE.Vector4()},coated=[],discs=[],tyres=[];
   let door=null;
+  // Sample the paired lenses in body space once. A bumper proxy puts the
+  // bloom behind the actual rear strip, particularly in side views.
+  const lenses={};
+  function bindLenses(mesh,kind) {
+    const pos=mesh.geometry.attributes.position,pair=[new THREE.Vector3(),new THREE.Vector3()],counts=[0,0];
+    for (let i=0;i<pos.count;i++) {
+      const x=pos.getX(i);
+      if (Math.abs(x)<CAR.width*.19) continue;
+      const j=x>0?1:0;
+      pair[j].x+=x;pair[j].y+=pos.getY(i);pair[j].z+=pos.getZ(i);counts[j]++;
+    }
+    if (counts.every(Boolean)) lenses[kind]=pair.map((v,i)=>v.divideScalar(counts[i]));
+  }
   const lamps={brake:[],head:[],reverse:[]},levels={brake:0,head:0,reverse:0};
   let inside=false,display=null,ready=false,steeringWheel=null,wheelAxis=null;
   let gloves=null,hands=true,glass=null;
@@ -191,6 +204,8 @@ export function createPlayerCar(scene,assets) {
         mesh.castShadow=shadow && !/^Glass/.test(m.name);mesh.receiveShadow=true;
         if (/^Glass/.test(m.name)) mesh.renderOrder=5;
         owned.push(g);
+        if (into===body && lamps.brake.includes(m)) bindLenses(mesh,'tail');
+        if (into===body && lamps.head.includes(m)) bindLenses(mesh,'head');
         into.add(mesh);
       }
     };
@@ -255,7 +270,7 @@ export function createPlayerCar(scene,assets) {
   const Q=new THREE.Quaternion(),N=new THREE.Vector3(),UP=new THREE.Vector3(0,1,0),QY=new THREE.Quaternion();
 
   return {
-    group,body,loading,contact,eye,cockpit,hood:{x:0,y:.495,z:1.07},
+    group,body,loading,contact,eye,cockpit,lenses,hood:{x:0,y:.495,z:1.07},
     get ready() {return ready;},
     setInside(v) {if (inside!==v) {inside=v;showCabin();}},
     setHands(v) {hands=v;showCabin();},
