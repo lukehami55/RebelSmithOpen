@@ -51,6 +51,17 @@ export class Turns {
     this.running=null;
     this.next();
   }
+  /** A scout reply can take many turns. Keep the slot if the answer is already here. */
+  async read(job,reply,received) {
+    let ready=false;
+    const answer=Promise.resolve(reply).finally(()=>{ready=true;});
+    await Promise.resolve();
+    if (!ready) this.give(job);
+    const value=await answer;
+    received();
+    if (this.running!==job) await this.take(job);
+    return value;
+  }
   /** Between two pieces of one tile. */
   async pause(job) {
     this.running=null;

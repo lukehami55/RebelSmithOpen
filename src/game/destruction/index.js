@@ -731,7 +731,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   });
 
   // --- returning tiles --------------------------------------------------------------
-  source.onNear?.((tile,packet)=>{const list=ledger.gone(tile.key,packet);if (list.length) erase(tile,packet,list);build.nearCut(tile,packet);});
+  const offNear=source.onNear?.((tile,packet)=>{const list=ledger.gone(tile.key,packet);if (list.length) erase(tile,packet,list);build.nearCut(tile,packet);});
   function reapply(tile) {
     const g=groups.get(tile.key);
     if (g) g.visible=true;
@@ -760,9 +760,13 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     events.emit('reset',{});
   }
   let epoch=source.epoch;
-  const off=source.onTile?.((kind,tile)=>{
+  function checkVisit() {
     if (source.epoch!==epoch) {epoch=source.epoch;reset();}
-    if (kind==='add') {reapply(tile);stand();}
+  }
+  const offRestore=source.onRestore?.(tile=>{checkVisit();reapply(tile);});
+  const off=source.onTile?.((kind,tile)=>{
+    checkVisit();
+    if (kind==='add') {if (!offRestore) reapply(tile);stand();}
     else if (kind==='remove') {
       shells.forget(tile.key);
       const g=groups.get(tile.key);
@@ -858,7 +862,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     /** () -> [{id,x,y,z,size,k}]: what burns and is not ours. */
     set alight(f) {alight=f;},
     state:()=>({holes:build.holes,fires:fire.burning,gone:ledger.events,fallen:build.fallen.length,hurt:hurtCount,loose:bodies.list.length,awake:bodies.awake,vertices:wreck.vertices,heap:heap.cells}),
-    dispose() {off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
+    dispose() {offRestore?.();offNear?.();off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
   };
   return api;
 }

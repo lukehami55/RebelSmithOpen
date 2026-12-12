@@ -5,6 +5,27 @@ import {isLand,matterOf,meshMatter,pieceRule} from './matter.js';
 import {fuelOf,heatOn,kindling,strength} from './fire-rules.js';
 import {colliderKey,createLedger} from './ledger.js';
 
+test('returning to a changed tile refreshes it and the least recent tile leaves as a unit',()=>{
+  const ledger=createLedger({maxTiles:2,maxEntries:5}),a={key:'4,0'},b={key:'5,0'},c={key:'6,0'};
+  ledger.tree(a,5,3,'old');
+  ledger.building(b,'shed',{ring:[[1,2],[2,4],[3,2]]});
+  assert.equal(ledger.entries,5);
+  assert.equal(ledger.reapply(a,{}).trees[0][2],'old');
+  ledger.row(c,'cone',[1,2,3]);
+  assert.equal(ledger.reapply(b,{}),null);
+  assert.equal(ledger.tileCount,2);
+  assert.equal(ledger.entries,2);
+  const packet={material:'tin',index:[0,1,2,0,1,3],position:[0,0,0,1,0,0,1,0,1,0,0,1]};
+  for (let i=0;i<100;i++) ledger.triangles(c,packet,[0,1]);
+  assert.equal(ledger.entries,4,'repeat edits cost nothing');
+  ledger.add(c,[{},{}]);
+  assert.equal(ledger.reapply(a,{}),null);
+  assert.equal(ledger.entries,5);
+  assert.deepEqual(ledger.gone(c.key,packet),[0,1]);
+  ledger.clear();
+  assert.deepEqual([ledger.entries,ledger.tileCount,ledger.events],[0,0,0]);
+});
+
 const box=(x,z,w,d,y0,y1,more={})=>({x,z,ux:1,uz:0,hu:w/2,hv:d/2,y0,y1,reach:2.5,held:false,...more});
 
 test('a deck on four posts, a roof above it and a panel between: all stand, and fall with the posts',()=>{

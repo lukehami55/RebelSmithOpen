@@ -5,11 +5,112 @@ import {blockOf,chooseWorker,etaTo,nextSheet,restAfter,scoutSquares,setSched,wan
 import {tooLate} from '../data/hurry.js';
 import {Turns} from './turns.js';
 import {World} from './world.js';
+import {StreamStats,coverage} from './stream-stats.js';
+import {createLedger} from './ledger.js';
+import {Group} from 'three';
+import {Reveal} from './reveal.js';
+import {NearDetail} from './near.js';
+import {Stages} from './stages.js';
+import {Shelf} from './anchors.js';
 import {Horizon} from './horizon.js';
 import {Breaker,Health,NetQueue,laneOf} from '../data/net-queue.js';
 
 const still={x:128,z:128,vx:0,vz:0},east={x:128,z:128,vx:58,vz:0};
 const order=player=>wantedTiles(player,640,4).list.map(t=>t.key);
+
+test('a loop past the packet shelf restores changed objects before the first reveal',()=>{
+  const ledger=createLedger(),seen=[];
+  const w=Object.assign(Object.create(World.prototype),{
+    epoch:1,region:{},quick:true,failed:new Map(),pending:new Map(),wantedAt:new Map(),tiles:new Map(),
+    destroyed:new Set(),restorers:new Set(),listeners:new Set(),spill:new Map(),root:new Group(),
+    joints:new Map(),openLanes:new Map(),network:{byId:new Map(),walks:[],version:0},stream:new StreamStats(),
+    shelf:new Shelf({bytes:50000,count:1}),ground:{release(){}},
+    instancer:{add(key,packets,tile) {seen.push([key,packets[0].data[4],!!tile.colliders[0].gone]);},remove(){}},
+  });
+  w.reveal=new Reveal(w);w.near=new NearDetail(w);w.stages=new Stages(w);
+  const off=w.onRestore(tile=>ledger.reapply(tile,{hide:(p,i)=>p.data.fill(0,i+4,i+7)}));
+  const visit=tx=>{
+    const key=tx+',0',x=tx*256+128;
+    w.pending.set(key,{at:0,worker:-1});
+    w.install({key,epoch:1,tx,tz:0,bounds:[x-128,0,x+128,256],cover:{size:1,data:new Uint8Array(4)},meta:{},meshes:[],
+      instances:[{kind:'cone',count:1,data:Float32Array.of(x,0,80,0,1,1,1,0,0,0,0,1)}],
+      colliders:[{kind:'cone',type:'cylinder',x,z:80,y0:0,y1:1,r:.3}]});
+    w.drain(still,0);
+    return w.tiles.get(key);
+  };
+  const home=visit(0);
+  ledger.collider(home,home.colliders[0]);
+  ledger.row(home,'cone',home.instances[0].data);
+  w.drop(home.key);
+  w.drop(visit(4).key);
+  assert.ok(!w.shelf.has(home.key));
+  visit(0);
+  assert.deepEqual(seen,[['0,0',1,false],['4,0',1,false],['0,0',0,true]]);
+  off();
+  assert.equal(w.restorers.size,0);
+});
+
+test('a pending scout frees the worker, then waits its turn again without losing the result',async()=>{
+  const turns=new Turns(),a={tx:0,tz:0},b={tx:1,tz:0},reply=Promise.withResolvers();
+  await turns.take(a);
+  const other=turns.take(b),read=turns.read(a,reply.promise,()=>{});
+  await other;
+  assert.equal(turns.running,b);
+  reply.resolve(17);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(turns.running,b);
+  assert.equal(turns.ready.length,1);
+  turns.give(b);
+  assert.equal(await read,17);
+  assert.equal(turns.running,a);
+  const next=turns.take(b);
+  assert.equal(await turns.read(a,Promise.resolve(23),()=>{}),23);
+  assert.equal(turns.running,a);
+  turns.give(a);
+  await next;
+  turns.give(b);
+});
+
+test('the loading queue drains in stable priority order while play separates listeners',()=>{
+  const log=[],queue=[2,1,-1,0].map(tx=>({key:String(tx),tx,tz:0,trace:{here:[]}}));
+  const w=Object.assign(Object.create(World.prototype),{queue,tiles:new Map(),listeners:[(_,t)=>log.push('add '+t.key)],
+    install(t) {log.push(t.key);this.fresh=t;this.tiles.set(t.key,t);}});
+  w.drain(still,0);
+  assert.deepEqual(log,['0']);
+  w.drain(still,Infinity);
+  assert.deepEqual(log,['0','add 0','1','add 1','-1','add -1','2','add 2']);
+});
+
+test('first control, installed coverage, unresolved lanes and later frames are separate',()=>{
+  const stream=new StreamStats(),world=Object.assign(Object.create(World.prototype),{
+    focus:[128,128],radius:300,tiles:new Map(),network:{lanes:[{points:[[128,1,128],[178,NaN,128]]}]}});
+  world.tiles.set('0,0',{index:{},shown:true});
+  stream.start(world,100,6100);
+  for (const key of world.needed(...world.focus)) world.tiles.set(key,{index:{},shown:true});
+  world.network.lanes[0].points[1][1]=4;
+  stream.start(world,100,9000);
+  assert.deepEqual(coverage(world),{groundRadius:300,roadRadius:300});
+  stream.frame(9100,9101);stream.frame(9117,9121);
+  stream.active=false;stream.frame(9135,9138);
+  stream.active=true;stream.frame(30000,30003);
+  const r=stream.report();
+  assert.equal(r.firstControlMs,6000);
+  assert.deepEqual(r.atControl,{groundRadius:128,roadRadius:50});
+  assert.deepEqual([r.frames,r.frameP95,r.worldP95],[1,17,4]);
+});
+
+test('long frames retain bounded workload samples for the frame that actually stalled',()=>{
+  const stream=new StreamStats(),renderer={info:{programs:[],render:{calls:123,triangles:999}},domElement:{width:800,height:600}};
+  stream.firstControlMs=1;stream.startTime=100;
+  for (let k=0;k<42;k++) {
+    stream.frame(100+60*k,100+60*k+k,renderer);
+    renderer.info.programs.push({});
+  }
+  const {stalls,over50}=stream.report();
+  assert.equal(over50,41);
+  assert.equal(stalls.length,32);
+  assert.deepEqual(stalls.at(-1),{ms:2460,frameMs:60,worldMs:40,programsAdded:1,triangles:999,calls:123,pixels:480000});
+});
 
 test('standing still the nearest tiles come first and the whole disc is wanted',()=>{
   const {list,beyond}=wantedTiles(still,640,4);

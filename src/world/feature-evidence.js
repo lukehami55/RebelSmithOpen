@@ -153,7 +153,7 @@ export function hueOf(r,g,b) {
 }
 
 export function createEvidence({imagery,coarse,height,shapes,around=null}) {
-  const cache=new Map(),tone=createTone(coarse);
+  const cache=new Map(),readings=new Map(),tone=createTone(coarse);
   // Coarse colour, bilinear between 4 m pixels and across blocks.
   // Blocks by number: the tile's busiest read, which built a string for every texel. A block that is not there is asked
   // for again only once more have come; reads come in runs, so the last answer is tried first.
@@ -231,7 +231,10 @@ export function createEvidence({imagery,coarse,height,shapes,around=null}) {
       list.push({x,z,r:c[0],g:c[1],b:c[2],l:c[0]*.3+c[1]*.59+c[2]*.11,v:fine?imagery.ndvi(x,z):null});
     }
     const out=Object.assign(list,{source:fine?'fine':'coarse',known:asked?list.length/asked:0,whole:shape.whole,box:shape.box});
-    if (feature.id!=null) cache.set(key,out);
+    if (feature.id!=null) {
+      cache.set(key,out);
+      readings.set(String(feature.id),{source:out.source,coverage:Math.round(out.known*100)/100,whole:shape.whole,samples:list.length});
+    }
     return out;
   };
   const figures=list=>{
@@ -253,6 +256,7 @@ export function createEvidence({imagery,coarse,height,shapes,around=null}) {
   return {
     /** More of the mosaic, for features a kit gathered for itself. */
     hold(blocks) {for (const [k,b] of blocks) if (!coarse.has(k)) coarse.set(k,b);},
+    reading:id=>readings.get(String(id)),
     shape:shapeOf,samples,coarseColor,around,height:(x,z)=>height?.(x,z) ?? null,tone,
     /** Robust figures over a whole polygon, or null where too little of it is known. */
     polygon(feature,options={}) {

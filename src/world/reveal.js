@@ -21,6 +21,12 @@ export class Reveal {
     if (idle) this.trickle(x,z);
     const s=this.staging;
     if (s) {
+      // A turn or a leap can put an unfinished upload under the player.
+      // Restore the temporary zero draw ranges before making the tile visible.
+      if (this.world.tiles.get(s.tile.key)===s.tile && (this.world.quick || gapTo(x,z,s.tile.tx,s.tile.tz)<SOON)) {
+        this.show(s.tile);
+        return;
+      }
       this.stage(s);
       if (s.wait) return;
     }
@@ -68,6 +74,7 @@ export class Reveal {
     for (const mesh of tile.group.children) if (!mesh.userData.packet.fade) mesh.visible=true;
     this.world.instancer?.add(tile.key,tile.instances,tile);
     this.cast(tile);
+    this.world.stream?.show(this.world,tile);
     if (this.world.distant) this.world.distant.dirty=true; // the far ground gives way in the same frame
   }
   /** Stands but is not drawn: the far country takes its place again. */

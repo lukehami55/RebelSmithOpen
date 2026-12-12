@@ -5,7 +5,7 @@ import {spread,tuck} from '../core/fold.js';
 import {gapTo} from './scheduler.js';
 
 const OPEN=110,LEAVE=240,BUDGET=2.2,LATE=14;
-const boxGap=([x0,y0,z0,x1,y1,z1],{x,y,z})=>Math.hypot(Math.max(x0-x,0,x-x1),Math.max(y0-y,0,y-y1),Math.max(z0-z,0,z-z1));
+const boxGap2=([x0,y0,z0,x1,y1,z1],{x,y,z})=>Math.max(x0-x,0,x-x1)**2+Math.max(y0-y,0,y-y1)**2+Math.max(z0-z,0,z-z1)**2;
 
 export class NearDetail {
   constructor(world) {
@@ -28,12 +28,12 @@ export class NearDetail {
       if (!tile.fading.length || !tile.out && gapTo(x,z,tile.tx,tile.tz)>tile.fadeMost+OPEN+60) continue;
       tile.out=0;
       for (const e of tile.fading) {
-        const {packet}=e,end=packet.fade[1],away=boxGap(packet.bounds,eye);
+        const {packet}=e,end=packet.fade[1],away=boxGap2(packet.bounds,eye);
         if (e.mesh) {
-          e.mesh.visible=away<end;
-          if (packet.folded && away>end+LEAVE && !packet.touched) this.close(e);
+          e.mesh.visible=away<end*end;
+          if (packet.folded && away>(end+LEAVE)**2 && !packet.touched) this.close(e);
           else tile.out++;
-        } else if (packet.folded && away<end+OPEN) wanted.push({e,short:away-end});
+        } else if (packet.folded && away<(end+OPEN)**2) wanted.push({e,short:Math.sqrt(away)-end});
       }
     }
     this.wanted=0;

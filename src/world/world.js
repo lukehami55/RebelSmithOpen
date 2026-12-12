@@ -12,6 +12,9 @@ import {foldedBytes} from '../core/fold.js';
 import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,restAfter,sched,SCHED_LIST,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {roadAhead} from './road-ahead.js';
+import {StreamStats,coverage} from './stream-stats.js';
+import {syncMoorings} from '../render/water-occupancy.js';
+import {installRides} from '../gen/recreation/ride-view.js';
 
 export const TILE=256;
 const GROUND=new Set(['ground','street','deck','lot','driveAsphalt','driveConcrete','sidewalk','gutter','curb','trail','bed','concrete','ballast','apron','gravelYard','dirtYard']);
@@ -22,7 +25,7 @@ export const GROUND_KINDS=[...GROUND];
 const SURFACE={street:'road',deck:'road',gutter:'road',lot:'parking',driveAsphalt:'driveway',driveConcrete:'driveway',trail:'path',bed:'water',bedDeep:'water',poolShell:'water',waterDock:'path',curb:'sidewalk',recSurface:'sidewalk',apron:'parking',gravelYard:'gravel',dirtYard:'dirt'};
 
 // Courts, infields and turf by the pattern code their surface carries (recreation/palette.js).
-const FINISH={6:'dirt',7:'dirt',9:'sand',10:'grass',11:'grass',12:'gravel',13:'deck',15:'grass',16:'grass',17:'grass'};
+const FINISH={6:'dirt',7:'dirt',9:'sand',10:'grass',11:'grass',12:'gravel',13:'deck',15:'grass',16:'grass',17:'grass',18:'grass'};
 
 // Hit points of things that can be knocked down.
 const TOUGHNESS={'sign.stop':30,'sign.street':30,'sign.speed':30,'sign.bus':30,mailbox:25,hydrant:60,'lamp.residential':90,bin:20,bench:40};
@@ -51,7 +54,9 @@ export class World {
     this.pending=new Map();
     this.failed=new Map();
     this.listeners=new Set();
+    this.restorers=new Set();
     this.epoch=0;
+    this.stream=new StreamStats();
     this.latency=7;
     this.planned=0;
     this.root=new THREE.Group();
@@ -126,6 +131,8 @@ export class World {
   }
 
   open(origin) {
+    this.stream=new StreamStats();
+    this.road=this.heading=null;
     this.origin=origin;
     this.epoch++;
     this.planned=0;
@@ -159,9 +166,14 @@ export class World {
   /** callback(tile,packet): close detail was brought out; what is gone from it must go again. */
   onNear(callback) {this.near.hooks.add(callback);return ()=>this.near.hooks.delete(callback);}
   onTile(callback) {this.listeners.add(callback);return ()=>this.listeners.delete(callback);}
+  /** Replay session edits before any instance, ground grid or shadow can see the tile. */
+  onRestore(callback) {this.restorers.add(callback);return ()=>this.restorers.delete(callback);}
+  markPlayable(startedAt) {this.stream.start(this,startedAt);}
 
   /** Requests what the player will reach first, gives up what is no longer wanted, installs what is ready. */
   update(x,z,vx=0,vz=0) {
+    const start=performance.now();
+    syncMoorings(this);
     this.focus=[x,z];
     const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz),view:this.radius+70,road:this.ahead(x,z,vx,vz)},s=this.summoned;
     // Where the player is about to be is where work is ordered from; what stands here stays until they have gone.
@@ -174,19 +186,12 @@ export class World {
     for (const tile of this.tiles.values()) if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
     this.near.update(x,z,this.eye ?? {x,y:0,z});
     this.stages.update(this.eye ?? {x,y:0,z});
-    // Install at most one tile per frame, the one wanted soonest, and tell of it in the next.
+    // During play keep installation and listeners on separate frames.
     const idle=!this.fresh && !this.queue.length;
     if (this.rushing(x,z)) this.rush(ahead);
-    else if (this.fresh) {
-      const tile=this.fresh,began=performance.now();
-      this.fresh=null;
-      if (this.tiles.get(tile.key)===tile) for (const f of this.listeners) f('add',tile);
-      tile.trace.here.push(+(performance.now()-began).toFixed(1));
-    } else if (this.queue.length) {
-      this.queue.sort((a,b)=>etaTo(a.tx,a.tz,player)-etaTo(b.tx,b.tz,player));
-      this.install(this.queue.shift());
-    }
+    else if (!idle) this.drain(player,this.quick?6:0);
     this.reveal.update(x,z,idle);
+    this.stream.frame(start,performance.now(),this.renderer);
   }
   plan(player,here=player) {
     const {x,z}=player,{list,beyond}=wantedTiles(player,this.radius,this.latency),keep=this.radius+TILE*1.2,now=performance.now(),anchors=this.anchors;
@@ -368,10 +373,13 @@ export class World {
       const mesh=this.mesh(packet,source);
       if (mesh) group.add(mesh);
     }
+    if (data.meta?.recreation?.rides?.length) installRides(group,data.meta.recreation.rides,this.materials.recBuild);
     const tile={...data,made:data,degraded:data.degraded ?? [],packets:data.meshes,group,source,shown:false};
     tile.fading=this.near.entries(tile);
     for (const id of this.destroyed) this.raze(tile,id);
     this.tiles.set(data.key,tile);
+    syncMoorings(this,tile);
+    for (const restore of this.restorers) restore(tile);
     this.stages.installed(tile,job);
     this.spillOver(tile,true);
     this.root.add(group);
@@ -384,6 +392,7 @@ export class World {
     if (!tile.waiting && (this.quick || !this.focus || gapTo(this.focus[0],this.focus[1],tile.tx,tile.tz)<SOON)) this.reveal.show(tile);
     // Where this tile's time went: in the worker (epoch ms) and here (ms: meshes, lanes, listeners).
     tile.trace.here.push(...lap.map((t,i)=>+(t-(i?lap[i-1]:began)).toFixed(1)));
+    if (this.stream.firstControlMs!==null && this.stream.active) this.stream.installs.add(performance.now()-began);
   }
 
   mesh(packet,source) {
@@ -455,19 +464,29 @@ export class World {
     const s=this.summoned;
     return Boolean(s && !s.ready && Math.hypot(x-s.x,z-s.z)<80);
   }
-  /** Behind the cover of a leap: install and show what is at hand, as much as a frame allows. */
-  rush(player) {
-    const began=performance.now(),s=this.summoned;
+  /** Behind the loading screen a burst of small packets can fit in one frame. */
+  drain(player,budget) {
+    const began=performance.now();
     do {
       if (this.fresh) {
-        const tile=this.fresh;
+        const tile=this.fresh,at=performance.now();
         this.fresh=null;
         if (this.tiles.get(tile.key)===tile) for (const f of this.listeners) f('add',tile);
+        tile.trace.here.push(+(performance.now()-at).toFixed(1));
       } else if (this.queue.length) {
-        this.queue.sort((a,b)=>etaTo(a.tx,a.tz,player)-etaTo(b.tx,b.tz,player));
-        this.install(this.queue.shift());
+        let first=0,least=Infinity;
+        for (let i=0;i<this.queue.length;i++) {
+          const q=this.queue[i],eta=etaTo(q.tx,q.tz,player);
+          if (eta<least) {first=i;least=eta;}
+        }
+        this.install(this.queue.splice(first,1)[0]);
       } else break;
-    } while (performance.now()-began<RUSH);
+    } while (performance.now()-began<budget);
+  }
+  /** Behind the cover of a leap: install and show what is at hand, as much as a frame allows. */
+  rush(player) {
+    const s=this.summoned;
+    this.drain(player,RUSH);
     for (const tile of this.tiles.values()) if (!tile.shown && gapTo(s.x,s.z,tile.tx,tile.tz)<this.radius+70) this.reveal.show(tile);
     // Ready: nothing at hand is left to put in, and what could not be is not near.
     const near=[...this.needed(s.x,s.z)].filter(k=>{const [tx,tz]=k.split(',').map(Number);return gapTo(s.x,s.z,tx,tz)<150;});
@@ -595,6 +614,7 @@ export class World {
   destroy(id) {
     if (!id || this.destroyed.has(id)) return false;
     this.destroyed.add(id);
+    if (this.destroyed.size>8192) this.destroyed.delete(this.destroyed.values().next().value);
     let hit=false;
     for (const tile of this.tiles.values()) hit=this.raze(tile,id) || hit;
     // A felled tree may already be falling: hiding what is gone changes nothing.
@@ -705,7 +725,7 @@ export class World {
   stats() {
     const timing={};
     for (const t of this.tiles.values()) for (const [k,v] of Object.entries(t.meta.timing)) (timing[k] ??=[]).push(v);
-    return {scout:this.scoutLoad,tiles:this.tiles.size,pending:this.pending.size,failed:[...this.failed].map(([k,f])=>[k,f.message]),
+    return {stream:{...this.stream.report(),current:this.focus?coverage(this):null},scout:this.scoutLoad,tiles:this.tiles.size,pending:this.pending.size,failed:[...this.failed].map(([k,f])=>[k,f.message]),
       timing:Object.fromEntries(Object.entries(timing).map(([k,v])=>[k,typeof v[0]==='number'?Math.round(v.reduce((a,b)=>a+b,0)/v.length):v.slice(0,2)])),
       lanes:this.network.lanes.length};
   }

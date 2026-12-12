@@ -7,6 +7,7 @@ import {attachNet} from '../data/net.js';
 import {setVisit} from '../data/imagery-store.js';
 import {setTraveller} from '../data/hurry.js';
 import {Turns} from './turns.js';
+import {provenanceOf} from './provenance.js';
 import {setSched} from './scheduler.js';
 import {transferables} from '../core/packets.js';
 import {foldNear} from '../core/fold.js';
@@ -107,7 +108,13 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
       const {done,value}=steps.next(answer);
       answer=undefined;
       // A step may hand over a promise (the scout's crown reading): what it brings is passed back in.
-      if (!done && value?.then) {mark('ground');answer=await value;mark('scout');}
+      if (!done && value?.then) {
+        await rest('ground');
+        answer=await turns.read(job,value,()=>mark('scout'));
+        mark('wait');
+        spent=performance.now();
+        continue;
+      }
       await rest('ground');
       if (done) {out=value;break;}
     }
@@ -130,6 +137,12 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     const index=buildSurfaceIndex(out.meshes,tile.bounds);
     foldNear(out.meshes);
     mark('index');
+    out.meta.provenance=provenanceOf(tile);
+    // A source or content hash identifies a survey, never its capture date.
+    out.meta.surveys={lidarYear:tile.lidar?.year ?? null,photos:(tile.imageBlocks ?? []).filter(Boolean).map(b=>({
+      key:b.key,source:b.source,survey:b.survey,stamp:b.stamp,year:b.year ?? null,
+    }))};
+    mark('provenance');
     const message={type:'tile',epoch,key,tx,tz,bounds:tile.bounds,cover:out.cover,region:tile.region,
       meshes:out.meshes,instances:out.instances,colliders:out.colliders,index,
       degraded:tile.degraded,lacks:tile.lacks ?? [],trace:at,work:work(),meta:{...out.meta,timing,dem:tile.dem.source,sources:{ground:tile.dem.source,photos:tile.photos,points:tile.lidar?.project ?? 'none',lacks:[...tile.degraded,...(tile.lacks ?? [])].join('; ')},demErrors:tile.dem.errors,errors:tile.vectors.errors},

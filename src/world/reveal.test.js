@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Reveal} from './reveal.js';
+import {PerspectiveCamera} from 'three';
+import {StreamStats} from './stream-stats.js';
 
 const mesh=()=>({visible:true,frustumCulled:true,castShadow:false,userData:{packet:{}},geometry:{attributes:{position:{array:new Float32Array(300000)}},index:{array:new Uint16Array(9)},boundingSphere:{center:{x:0,y:0,z:0},radius:1},range:[0,Infinity],setDrawRange(a,b) {this.range=[a,b];}}});
 function setup(tx) {
@@ -9,6 +11,36 @@ function setup(tx) {
   return {tile,world,added,r:new Reveal(world)};
 }
 const at=(tile,gap)=>tile.tx*256-gap;
+
+test('a rapid approach preempts staging and counts only replacements in the camera frustum',()=>{
+  const {tile,world,r}=setup(0);
+  world.view=new PerspectiveCamera(65,1,1,500);
+  world.instancer.remove=()=>{};
+  world.view.position.set(128,4,270);
+  world.view.updateMatrixWorld();
+  world.stream=new StreamStats();
+  world.stream.firstControlMs=100;
+  world.stream.startTime=0;
+  for (const m of tile.group.children) {
+    m.geometry.drawRange={count:Infinity};
+    m.geometry.index.count=9;
+    m.userData.packet.bounds=[120,0,90,150,20,130];
+    m.castShadow=true;
+  }
+  r.update(-820,0,false);
+  r.update(-770,0,false);
+  assert.ok(r.staging);
+  r.update(128,270,false);
+  assert.equal(r.staging,null);
+  assert.equal(tile.shown,true);
+  const stats=world.stream.report();
+  assert.deepEqual([stats.visible,stats.near,stats.shadowChanges,stats.changes[0].triangles],[1,1,1,9]);
+  r.hide(tile);
+  world.view.rotation.y=Math.PI;
+  world.view.updateMatrixWorld();
+  r.show(tile);
+  assert.equal(world.stream.report().visible,1);
+});
 
 test('a tile ahead is sent to the card bit by bit and shown only where tiles come at rest',()=>{
   const {tile,world,added,r}=setup(10);

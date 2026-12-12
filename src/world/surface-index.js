@@ -55,5 +55,5 @@ export function sampleSurface(tile,x,z,yHint=Infinity,step=.6,skip=null) {
   let nx=hit.uy*hit.vz-hit.uz*hit.vy,ny=hit.uz*hit.vx-hit.ux*hit.vz,nz=hit.ux*hit.vy-hit.uy*hit.vx;
   if (ny<0) {nx=-nx;ny=-ny;nz=-nz;}
   const l=Math.hypot(nx,ny,nz) || 1;
-  return {y:hit.y,nx:nx/l,ny:ny/l,nz:nz/l,surface:hit.surface,hard:hit.mesh.hard===true,finish:hit.surface==='recSurface' && hit.mesh.uv?hit.mesh.uv[hit.at*2]:undefined};
+  return {y:hit.y,nx:nx/l,ny:ny/l,nz:nz/l,surface:hit.surface,onDeck:hit.mesh.material==='deck' || hit.mesh.onDeck===true,hard:hit.mesh.hard===true,finish:hit.surface==='recSurface' && hit.mesh.uv?hit.mesh.uv[hit.at*2]:undefined};
 }

@@ -37,12 +37,15 @@ export function pathOf(player) {
 /** Metres between a box and the way ahead, as far along it as `reach`. */
 export function gapToPath(box,player,reach) {
   const speed=Math.hypot(player.vx,player.vz) || 1;
+  const [w,n,e,s]=box;
   let least=Infinity;
   for (const [t,x,z] of pathOf(player)) {
     if (t*speed>reach) break;
-    least=Math.min(least,gapToBox(x,z,box));
+    const dx=Math.max(w-x,0,x-e),dz=Math.max(n-z,0,z-s);
+    least=Math.min(least,dx*dx+dz*dz);
+    if (!least) break;
   }
-  return least;
+  return Math.sqrt(least);
 }
 
 /**
