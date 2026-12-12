@@ -66,6 +66,11 @@ export function baseClaims(tile,space) {
   // Towers, masts and tanks, and the standing things planned with the lots.
   attempt(()=>{for (const q of planLandmarks(tile).values()) {const r=q.recipe;space.claim('tower',{x:q.x,z:q.z,r:r.type==='legs'?r.radius*1.15:r.shaft ?? r.radius ?? 1.5},{id:q.f.id,y0:-2,y1:r.height ?? 20});}});
   for (const c of tile.buildingPlan?.covers ?? []) for (const [x,z] of c.posts ?? []) if (within(x,z)) space.claim('building',{x,z,r:.35},{id:c.id,y1:5,owner:`b:${c.id}`});
+  // Keep the pump approaches clear even if a canopy falls just outside this tile.
+  for (const c of tile.buildingPlan?.covers ?? []) for (const i of c.islands ?? []) {
+    const reach=i.length/2+6;
+    if (within(i.x,i.z,reach+4)) space.claim('queue',box(i.x,i.z,Math.cos(i.angle),Math.sin(i.angle),reach,3.9),{id:c.id,y1:4.5,owner:`b:${c.id}`});
+  }
   for (const q of tile.parking?.lamps ?? []) if (within(q.x,q.z)) space.claim('lamp',{x:q.x,z:q.z,r:.35},{id:'lot',y1:9,owner:'lot'});
   for (const q of tile.parking?.furniture ?? []) if (within(q.x,q.z)) space.claim('lotFixture',{x:q.x,z:q.z,r:q.radius ?? .3},{id:q.kind,owner:'lot'});
   for (const q of tile.parking?.stalls ?? []) if (within(q.x,q.z)) space.claim('stall',box(q.x,q.z,q.fx,q.fz,q.depth/2-.1,q.pitch/2-.1),{id:'stall',owner:'lot',y1:2});

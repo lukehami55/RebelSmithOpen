@@ -8,6 +8,7 @@ const parse=value=>{
   try {return JSON.parse(value) ?? {};} catch {return {};}
 };
 const RULES=[
+  [/^roller_coaster$/,'attraction'],
   [/^(runway|taxiway|taxilane|apron|helipad|heliport|windsock)$/,'air'],
   [/^(airport|aerodrome|airstrip|airfield|municipal_airport|private_airport|regional_airport|international_airport|military_airport|seaplane_airport)$/,'airport'],
   [/^(substation|transformer|switchgear)$/,'substation'],

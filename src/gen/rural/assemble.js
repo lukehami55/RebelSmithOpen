@@ -81,22 +81,24 @@ function row(tile,p,space,ground,trees) {
   else p.y-=Math.abs(b-a)*.35;
   return true;
 }
-function rampSurface(tile,r) {
+export function rampSurface(tile,r) {
   const {x,z,yaw,l,w,slope,lanes}=r.ramp,g=tile.height;
   const water=tile.water?.level(x,z),level=Number.isFinite(water)?water:g(x,z);
-  // The launch is a walkable slab in the surface index. Bring its approach
-  // flush with the lot, then carry the concrete over the lot's perimeter kerb
-  // and below the waterline. The upper and lower joins taper over three metres.
+  // Match the approach to the finished lot. Widen only the top of the
+  // slab so the turn-in does not push the sides through the dock or bollards.
+  const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
+  const half=v=>w/2+Math.min(1.1,w*.16)*ease((-v/l-.53)/.13);
   const floor=(u,v)=>{
-    const [a,b]=at(x,z,yaw,u,v),dry=Math.max(0,Math.min(1,(v+.66*l)/3,(3-v)/3));
-    return Math.max(g(a,b)+.034+.23*dry,level+.09-v*slope);
+    const [a,b]=at(x,z,yaw,u,v),base=g(a,b);
+    const plane=level-v*slope,join=ease((v+.66*l)/Math.min(5,.3*l));
+    return base+.026+Math.max(0,plane-base)*join;
   };
   const mesh=new MeshBuilder('recSurface'),n=Math.ceil(l/.72),grooves=[];
   const vtx=(u,v)=>{const p=at(x,z,yaw,u,v);return [p[0],floor(u,v),p[1]];};
   for (let i=0;i<n;i++) {
     const a=-.66*l+l*i/n,b=a+l/n;
     if (!owns(tile.bounds,...at(x,z,yaw,0,(a+b)/2))) continue;
-    mesh.quad(vtx(-w/2,b),vtx(w/2,b),vtx(w/2,a),vtx(-w/2,a));
+    mesh.quad(vtx(-half(b),b),vtx(half(b),b),vtx(half(a),a),vtx(-half(a),a));
     // Narrow transverse grooves follow the ramp through the waterline.
     if (i>0) for (let lane=0;lane<lanes;lane++) {
       const u=-w/2+lane*w/lanes+.18,end=u+w/lanes-.36;
@@ -106,6 +108,11 @@ function rampSurface(tile,r) {
   }
   const packet=mesh.packet();if (!packet) return null;
   Object.assign(packet,surfaceAttributes('concrete',mesh.count));
+  // Damp concrete darkens progressively through the splash zone.
+  for (let i=0;i<mesh.count;i++) {
+    const wet=ease((level+.42-packet.position[i*3+1])/.55);
+    for (let k=i*3;k<i*3+3;k++) packet.color[k]*=1-.19*wet;
+  }
   for (const i of grooves) for (let k=i*3;k<(i+4)*3;k++) packet.color[k]*=.72;
   return packet;
 }

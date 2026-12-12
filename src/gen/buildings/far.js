@@ -155,7 +155,7 @@ function farBlock(sink,p,tile,plan) {
         }
         facadeQuad(sink,e,0,e.len,y0+podium,top,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed:p.seed},'far',body-y0-podium-crownOf(p,h,fh,ground));
       }
-      cap(sink.buf('bldgFar','far',false),ring,[],top-parapet,roof,ROOFED,true,reg.frame);
+      cap(sink.buf('bldgFar','far',false),ring,p.b.holes ?? [],top-parapet,roof,ROOFED,true,reg.frame);
       const plant=p.b.part || roofLevels(p)?.raised.length?null:penthouse(p,h);
       if (plant) {
         const r=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>reg.frame.world(plant.u+a*plant.w/2,plant.v+b*plant.d/2));
