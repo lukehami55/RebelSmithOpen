@@ -14,6 +14,7 @@ import {drawSign,hex,hangingSign} from '../brands/pieces.js';
 import {Face,band as region} from '../brands/fit.js';
 import {awning,mainFront,plinth} from './retail.js';
 import {nearestDoor} from './frontage.js';
+import {promenadeFront} from './promenade-front.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],PARAPET=.95;
 /** Shared with the far shell. */
@@ -67,9 +68,10 @@ export function buildMainstreet(sink,p,tile,ctx) {
     const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},open=e.len>1.4?neighbourClearance(ctx,p.id,...e.at(e.len/2),e.nx,e.nz,5):0;
     const street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,random,seed,grade,base,tile,open};
     plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top);
-    if (e.role==='front' && e.len>2.6 && open>1.2) {
+    const walk=!street && open>2.5 && promenadeFront(tile,e);
+    if (walk || e.role==='front' && e.len>2.6 && open>1.2) {
       const n=frontCount(p,e,e===main),w=e.len/n;
-      for (let i=0;i<n;i++) facade(sink,p,e,w*i,w*(i+1),fronts[i%fronts.length],{...o,n,i,edges,primary:e===main});
+      for (let i=0;i<n;i++) facade(sink,p,e,w*i,w*(i+1),fronts[i%fronts.length],{...o,n,i,edges,primary:e===main || walk});
     } else if (street && e.len>4 && open>2.5) corner(sink,p,e,fronts[0],o);
     else blank(sink,p,e,side,o);
   }

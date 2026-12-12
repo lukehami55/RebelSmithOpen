@@ -13,6 +13,7 @@ import {Face,band as region} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
 import {mansard,stripes} from '../brands/pieces.js';
 import {mainFront} from './frontage.js';
+import {promenadeFront} from './promenade-front.js';
 
 export function buildRetail(sink,p,tile,ctx) {
   const {random,reg,seed,kind}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),r=p.brand?recipeById(p.brand):null;
@@ -39,10 +40,12 @@ export function buildRetail(sink,p,tile,ctx) {
   for (const e of edges) {
     const grade=s=>{const [x,z]=e.at(s,.4);return tile.height(x,z);},o={floor,top,roofY,pal,random,seed,kind,pitch,grade,form,high};
     const front=e.role==='front' && e.len>4.2,visibleSide=e.role==='side' && e.len>4 && (kind==='pad' || kind==='retail') && (p.lots?.[e.side] ?? 0)>.1;
-    const shop=front || visibleSide && e!==drive;
+    const walk=!front && e!==drive && !r?.bays && promenadeFront(tile,e);
+    const shop=front || walk || visibleSide && e!==drive;
     if (!pitch && !skirt && !shop && kind!=='bigbox') copingEdge(sink,e,top,pal.coping);
     plinth(sink,e,tile,base,floor,kind==='bigbox'?WALL.block:pal.base?.code ?? pal.code,pal.base?.colour ?? pal.wall,seed,top);
-    if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
+    if (walk) shopWall(sink,p,e,edges,{...o,primary:false});
+    else if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
     else if (shop && r?.bays && front) serviceBays(sink,p,e,{...o,r});
     else if (shop && sole) soleFront(sink,p,e,{...o,primary:front && e===main,ground:Math.min(floor,grade(e.len/2))});
     else if (shop) shopWall(sink,p,e,edges,{...o,primary:front});
