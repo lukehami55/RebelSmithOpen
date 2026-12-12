@@ -3,14 +3,40 @@ import {createEffects} from '../../game/fx/effects.js';
 import {createDestruction} from '../../game/destruction/index.js';
 import {discOverlap} from '../../game/physics/shapes.js';
 import {createWrecks} from '../sandbox/wrecks.js';
+import {SPECS} from '../../game/vehicles/specs.js';
+import {PARTS} from '../../game/vehicles/wear.js';
 
-export function createImpacts({stage,arena,detail,visuals,sound,hud}) {
+// Pick once per wreck, not per rendered frame. A hard crash can bring
+// forward the burst or turn an otherwise unremarkable spin into one.
+export function ignition(car,impactSpeed=0,random=Math.random) {
+  if (car.exploded || !car.wreck) return false;
+  if (car.fireAt===undefined) {
+    const chance=car.speed>13?.56:.32;
+    car.fireAt=car.kind==='police' && random()<chance ? .42+.28*random() : Infinity;
+  }
+  const chance=car.kind==='police'?(impactSpeed>11?.83:.52):impactSpeed>12?.32:0;
+  if (car.wreckTime<car.fireAt && !(impactSpeed>0 && random()<chance)) return false;
+  car.exploded=true;
+  car.parts=PARTS.bonnet | PARTS.screen | (car.spin<0?PARTS.leftFront:PARTS.rightFront);
+  return true;
+}
+
+export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}) {
   const {scene,renderer,camera,fleet}=stage,{view}=arena;
   const effects=createEffects(scene,view,{detail}),fires=[],fuel=[];
-  const wrecks=createWrecks({view,fleet,effects,sound:(kind,gain,rate,x,y,z)=>sound.event(kind,{x,y,z})});
-  function reset() {
+  let settling=false;
+  const wrecks=createWrecks({view,fleet,effects,sound:(kind,gain,rate,x,y,z)=>{if (!settling) sound.event(kind,{x,y,z});}});
+  function clearTransient() {
+    // On warm retry let any airborne parked cars settle, keeping their
+    // damaged bodies where they land. A full world reset removes them.
+    settling=true;
+    for (let i=0;i<190 && wrecks.list.some(w=>!w.rest);i++) wrecks.update(.05);
+    settling=false;
     fires.length=fuel.length=0;
-    effects.clear();effects.skids.clear();wrecks.reset();
+    effects.clear();effects.skids.clear();
+  }
+  function reset() {
+    wrecks.reset();clearTransient();
   }
   function heard(type,e) {
     if (type==='reset') {reset();return;}
@@ -40,12 +66,29 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud}) {
     hit.collider.gone=true;
     wrecks.hit({f:found,x,z,y0:found.y,ux:Math.sin(found.yaw),uz:Math.cos(found.yaw)},dx,dz,speed,1);
   }
+  // Replays rebuild the spectacle without applying another blast to the world.
+  function replayExplosion({car}) {
+    const {x,y,z,vx,vz,parts,paint,yaw}=car,{length,width,radius}=SPECS[car.bodyType] ?? SPECS.police;
+    effects.explosion(x,y+.7,z,Math.min(5,length),{kind:'fuel',vx,vz});
+    effects.wreckage(x,y+.6,z,{vx,vz,parts,paint,length,width,radius,fx:Math.sin(yaw),fz:Math.cos(yaw)});
+    fires.push({car,t:4});
+  }
+  function explode(car,impactSpeed=0) {
+    if (!ignition(car,impactSpeed)) return;
+    const {x,y,z}=car,e={car,x,y,z,speed:impactSpeed || car.speed};
+    replayExplosion(e);
+    sound.event('explosion',e);
+    fuel.push({x,y:y+.7,z,radius:5,power:125,t:.12});
+    visuals.impact(.22);
+    onExplosion?.(e);
+  }
   function emit(type,e) {
     sound.event(type,e);
     const {x,y,z,hit,speed}=e;
     if (type==='ram') {
-      visuals.impact(.9);hud.impact();
-      effects.crash(x,y+.65,z,0,0,1,'vehicle');
+      const force=.38+.62*(e.strength ?? .8);
+      visuals.impact(force);hud.impact();
+      effects.crash(x,y+.65,z,0,0,force,'vehicle');
     } else if (type==='spike') {
       effects.sparks(x,y+.1,z,0,0,1);
     } else if (type==='crash') {
@@ -55,14 +98,7 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud}) {
       if (hit?.collider?.kind==='car') parked(hit,dx,dz,speed);
       else if (hit?.collider) destruct.damage({...at,...hit,dx,dz,speed,mass:1850,weapon:'car'});
       destruct.ram(at.x,at.y,at.z,dx,dz,speed,1850,1.35);
-      // Only a hard secondary impact can start a fire.
-      if (speed>12 && Math.random()<.32) {
-        effects.explosion(x,y+.7,z,3.7,{kind:'fuel'});
-        sound.event('explosion',e);
-        fires.push({x,y:y+.45,z,t:4});
-        fuel.push({x,y:y+.7,z,radius:5,power:125,t:.12});
-        visuals.impact(.22);
-      }
+      explode(e.car,speed);
     }
   }
   function update(dt,game) {
@@ -70,21 +106,33 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud}) {
       const e=fuel.splice(i,1)[0];
       destruct.blast(e.x,e.y,e.z,e,'fuel');
     }
+    for (const car of game.cars) if (car.wreck && !car.exploded) explode(car);
+    destruct.update(dt);wrecks.update(dt);updateReplay(dt,game);
+  }
+  function updateReplay(dt,game) {
     for (let i=fires.length-1;i>=0;i--) {
-      const f=fires[i];
+      const f=fires[i],{x,y,z,yaw,vx,vz}=f.car;
       f.t-=dt;
       if (f.t<=0) fires.splice(i,1);
-      else effects.blaze(f,{...f,k:Math.min(1,f.t)},dt);
+      else effects.blaze(f,{x,y:y+.4,z,fx:Math.sin(yaw),fz:Math.cos(yaw),vx,vz,length:3.5,width:1.55,k:Math.min(1,f.t)},dt);
+    }
+    if (game.health<29 && Math.random()<dt*12) {
+      const {x,y,z,vx,vz,yaw}=game.truck,s=Math.sin(yaw),c=Math.cos(yaw);
+      effects.smoke({x:x-2.86*s+.82*c,y:y+1.1,z:z-2.86*c-.82*s,vx:vx*.46,vy:1.2,vz:vz*.46,
+        size:.15,sizeEnd:1.2,r:.12,g:.13,b:.14,alpha:.36,life:.9,drag:1.4,lift:.4,spin:.6});
     }
     for (const car of game.cars) if (car.wreck && car.speed>2) {
       const {x,y,z,yaw,vx,vz}=car,dx=Math.sin(yaw),dz=Math.cos(yaw);
-      if (Math.random()<dt*24) effects.tyreSmoke(x,y,z,vx,vz,.9,'road');
+      const {track,axles}=SPECS[car.bodyType] ?? SPECS.police;
+      const side=(car.spin<0?1:-1)*track*.5,tx=x+dx*axles[0]+dz*side,tz=z+dz*axles[0]-dx*side;
+      if (Math.random()<dt*18) effects.sparks(tx,y+.08,tz,-vx/car.speed,-vz/car.speed,.92,4);
+      if (Math.random()<dt*24) effects.tyreSmoke(tx,y,tz,vx,vz,.9,'road');
       for (const side of [-.8,.8]) {
-        const px=x-dx+dz*side,pz=z-dz-dx*side,g=view.groundAt(px,pz,y+.6);
+        const px=x+dx*axles[1]+dz*side,pz=z+dz*axles[1]-dx*side,g=view.groundAt(px,pz,y+.6);
         if (g) effects.skids.add(side<0?car.leftTrack ??= {}:car.rightTrack ??= {},px,g.y,pz,g.nx,g.ny,g.nz,dx,dz,.2,.88);
       }
     }
-    destruct.update(dt);wrecks.update(dt);effects.update(dt,camera);
+    effects.update(dt,camera);
   }
-  return {obstacle,emit,update,reset};
+  return {obstacle,emit,update,reset,clearTransient,replayExplosion,updateReplay};
 }

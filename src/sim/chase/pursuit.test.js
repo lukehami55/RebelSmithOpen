@@ -8,22 +8,25 @@ const route={length:2000,at:s=>({x:0,z:s,dx:0,dz:1,width:9})};
 const chase=options=>createPursuit({route,random:()=>.45,...options});
 
 test('the truck passes slower traffic, takes a hit, regains its heading, and can be stopped',()=>{
-  const game=chase(),{truck}=game;
+  const impacts=[],game=chase({emit:(event,data)=>{if (event==='ram') impacts.push(data);}}),{truck}=game;
   assert.equal(game.focus,null);
   assert.ok(truck.speed>0);
   game.update(1);
   assert.ok(truck.s>10 && game.focus && game.focus.s>=0);
-  game.update(4.2);
-  assert.ok(game.cars.some(c=>c.kind==='civilian' && Math.abs(c.s-truck.s)<2 && c.side-truck.side>2.2));
+  game.update(3.7);
+  const passing=game.cars.find(c=>c.kind==='civilian' && Math.abs(c.s-truck.s)<2);
+  assert.ok(passing.yielding && passing.side-truck.side>2.2 && passing.speed<passing.cruise);
   assert.equal(game.cars.filter(c=>c.kind==='police').length,2);
   const speed=truck.speed;
   for (let i=0;i<120 && game.health===100;i++) game.update(.05);
   game.update(.1);
-  assert.equal(game.health,80);
-  assert.ok(Math.abs(truck.yaw)>.3 && truck.speed<speed);
-  game.update(1.2);
-  assert.ok(Math.abs(truck.yaw)<.1 && truck.speed>=speed-.2);
-  game.update(35);
+  assert.equal(game.health,100-impacts[0].damage);
+  assert.ok(impacts[0].strength>0 && impacts[0].strength<=1);
+  assert.ok(Math.abs(truck.yaw)>.3 && truck.speed<speed && truck.recovery>0);
+  game.update(2.5);
+  assert.ok(truck.recovery===0 && Math.abs(truck.slip)<.01 && truck.speed>=speed-.2);
+  game.update(55);
+  assert.ok(new Set(impacts.map(e=>e.damage)).size>1);
   assert.equal(game.health,0);
   assert.equal(game.result,'lost');
   const stop=game.progress;
@@ -46,16 +49,19 @@ test('a tracked throw flies, unfolds on the road, disables one officer and sends
   assert.ok(strip.deployed && strip.width>3 && strip.y<6.1);
   game.update(2);
   assert.equal(game.score,1);
+  assert.deepEqual(game.stats,{throws:1,hits:1,civilians:0,streak:1});
   assert.ok(car.wreck && car.crashed && game.focus!==car);
   assert.equal(game.strips.length,0);
-  assert.deepEqual(events.map(e=>e.type),['throw','deploy','spike','crash']);
-  assert.equal(events.at(-1).hit,wall);
-  assert.ok(events.at(-1).speed>12);
+  const action=events.filter(e=>e.type!=='horn');
+  assert.deepEqual(action.map(e=>e.type),['throw','deploy','spike','crash']);
+  assert.equal(action.at(-1).hit,wall);
+  assert.ok(action.at(-1).speed>12);
+  assert.ok(car.wreckTime>0);
 });
 
 test('a passing civilian can hit a strip and skid without adding a cruiser to the score',()=>{
   const hits=[],game=chase({emit:(type,e)=>{if (type==='spike') hits.push(e.car);}});
-  game.update(5.8);
+  game.update(5.1);
   const civilian=game.cars.find(c=>c.kind==='civilian' && c.s<game.truck.s);
   assert.ok(civilian && !civilian.wreck);
   game.throwStrip({x:.1});
@@ -63,18 +69,23 @@ test('a passing civilian can hit a strip and skid without adding a cruiser to th
   assert.deepEqual(hits,[civilian]);
   assert.ok(civilian.wreck && Math.abs(civilian.yaw)>.5);
   assert.equal(game.score,0);
+  assert.deepEqual(game.stats,{throws:1,hits:0,civilians:1,streak:0});
   assert.ok(!game.focus.wreck);
 });
 
-test('a wide throw can miss and there is no ammunition or reload limit',()=>{
+test('a wide throw can miss and the short recovery rejects duplicates without limiting ammunition',()=>{
   const game=chase();
   game.update(4);
   game.throwStrip({x:0,y:.5,speed:12});
   assert.ok(game.strips[0].end.x<game.focus.x-3);
   game.update(2);
   assert.equal(game.score,0);
-  for (let i=0;i<10;i++) assert.ok(game.throwStrip());
-  assert.ok(game.strips.length>=10);
+  for (let i=0;i<10;i++) {
+    assert.ok(game.ready && game.throwStrip());
+    assert.ok(!game.ready && !game.throwStrip());
+    game.update(.8);
+  }
+  assert.equal(game.stats.throws,11);
   game.update(10);
   assert.equal(game.strips.length,0);
 });
@@ -96,4 +107,54 @@ test('automatic aiming and driving finish a winding route with bounded traffic a
   assert.ok(game.score>0);
   assert.equal(game.result,'won');
   assert.equal(game.progress,1);
+  assert.ok(game.finale && game.intensity===1 && !game.ready);
+});
+
+test('a sprint leaves time to react after the rolling intro, but can be lost without throwing',()=>{
+  const short={...route,length:200},idle=chase({route:short}),player=chase({route:short});
+  idle.update(4);
+  assert.equal(idle.health,100);
+  idle.update(10);
+  assert.equal(idle.result,'lost');
+  player.update(2.2);
+  for (let i=0;i<900 && !player.result;i++) {
+    const gap=player.truck.s-player.focus?.s;
+    if (gap>12 && gap<20 && player.ready) player.throwStrip();
+    player.update(1/60);
+  }
+  assert.equal(player.result,'won');
+  assert.ok(player.stats.streak>=2 && player.stats.streak<=player.stats.hits);
+});
+
+test('the pursuit cycles through distinct vehicle types and builds to maximum intensity',()=>{
+  const game=chase(),types=new Set();
+  let low=1,high=0;
+  for (let i=0;i<7200 && !game.result;i++) {
+    game.update(1/60);
+    const units=game.cars.filter(c=>c.kind==='police' && !c.wreck);
+    assert.ok(units.length<=2);
+    for (const c of units) types.add(c.variant);
+    if (!game.finale) {
+      low=Math.min(low,game.intensity);
+      high=Math.max(high,game.intensity);
+    } else assert.equal(game.intensity,1);
+    const gap=game.truck.s-game.focus?.s;
+    if (gap>13 && gap<20 && game.ready) game.throwStrip();
+  }
+  assert.equal(game.result,'won');
+  assert.deepEqual(types,new Set(['patrol','suv','interceptor','pickup','unmarked']));
+  assert.ok(low>=0 && high-low>.4 && high<1);
+});
+
+test('screen placement and velocity affect the landing point independently',()=>{
+  function landing(shot) {
+    const game=chase();
+    game.update(2.4);
+    game.throwStrip(shot);
+    return game.strips[0];
+  }
+  const centre=landing({}),left=landing({x:.2}),fast=landing({speed:20}),high=landing({y:.9});
+  assert.ok(left.side>centre.side && left.s===centre.s);
+  assert.ok(fast.s<centre.s && fast.side===centre.side);
+  assert.ok(high.flight>centre.flight);
 });

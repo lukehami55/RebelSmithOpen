@@ -32,9 +32,10 @@ export function bedLiner() {
   // The bed in SPECS.pickup runs from -3.02 to -1.14, with its floor .86 above the road.
   bar(liner,0,.876,-2.06,1.71,.032,1.80);
   for (let i=-8;i<=8;i++) bar(trim,i*.095,.899,-2.055,.05,.018,1.68,.008);
-  bar(liner,0,1.082,-2.943,1.71,.445,.086,.02);
-  bar(edge,0,1.316,-2.998,1.82,.052,.176,.012);
-  bar(paint,0,1.288,-2.9,1.74,.037,.034,.006);
+  // Subdivide across the tailgate so its lip can buckle with the body.
+  part(new THREE.BoxGeometry(1.71,.445,.086,24),liner,0,1.082,-2.943);
+  part(new THREE.BoxGeometry(1.82,.052,.176,24),edge,0,1.316,-2.998);
+  part(new THREE.BoxGeometry(1.74,.037,.034,24),paint,0,1.288,-2.9);
   for (let i=-5;i<=5;i++) bar(trim,i*.14,1.08,-2.89,.083,.285,.037,.018);
   for (let i=-3;i<=3;i++) {
     bar(trim,.22*i,1.343,-2.995,.18,.006,.088,.003);
@@ -56,7 +57,35 @@ export function bedLiner() {
       part(new THREE.CylinderGeometry(.018,.018,.046,8).rotateZ(Math.PI/2),bolt,s*.767,y,z);
     }
   }
-  return finish('Ribbed bed liner',.65,.23);
+  const mesh=finish('Ribbed bed liner',.65,.23),{position,color}=mesh.geometry.attributes;
+  const clean=position.clone(),painted=color.clone(),normals=mesh.geometry.attributes.normal.clone();
+  let level=0;
+  mesh.damage=health=>{
+    const stage=health>95?0:health>68?1:health>43?2:health>23?3:4;
+    if (stage===level) return;
+    level=stage;
+    const d=level/4;
+    position.copyArray(clean.array);color.copyArray(painted.array);
+    for (let i=0;i<clean.count && d;i++) {
+      const x=clean.getX(i),y=clean.getY(i),z=clean.getZ(i);
+      if (z> -2.2) continue;
+      const crush=d*Math.min(1,(-z-2.2)/.65);
+      const ridge=Math.max(0,1-Math.abs(x+.31)/.29),dent=Math.max(0,1-Math.abs(x-.42)/.37);
+      position.setXYZ(i,x*(1-.046*crush),y+crush*(.105*ridge-.045*dent+.018*Math.sin(x*23)),
+        z+crush*(.21+.12*dent+.1*ridge+.018*Math.sin(x*30)));
+      if (y>1.26 && Math.sin(x*71+z*10)>.88-.23*d) {
+        const steel=.035+.28*d;
+        color.setXYZ(i,steel,steel,steel*1.02);
+      }
+    }
+    position.needsUpdate=color.needsUpdate=true;
+    if (stage) mesh.geometry.computeVertexNormals();
+    else {
+      mesh.geometry.attributes.normal.copyArray(normals.array);
+      mesh.geometry.attributes.normal.needsUpdate=true;
+    }
+  };
+  return mesh;
 }
 
 export function stripModel() {
@@ -76,15 +105,23 @@ export function stripModel() {
 }
 
 // Black lettering and a gold rule across the white door panels on each side.
-function policeDoors() {
-  const {bar,finish}=kit(),{list,width}=strokes('POLICE');
+function policeTrim(type,spec) {
+  const {bar,finish}=kit(),{list,width}=strokes('POLICE'),h=spec.height,w=spec.width/2;
+  const y=type==='coupe'?.57:type==='pickup'?.81:.70;
   for (const s of [-1,1]) {
+    if (type!=='police') {
+      bar(0xf1f3f4,s*(w+.004),y+.055,0,.01,.45,1.82);
+      bar(0x0c1822,s*.34,h+.024,0,.09,.082,.13);
+      bar(s>0?0x225dd4:0xe12634,s*.3,h+.087,0,.58,.088,.20,.02);
+      bar(0x1b1c21,s*.36,spec.light[0],spec.front+.03,.065,.55,.1,.018);
+    }
     for (const [ax,ay,bx,by] of list) {
-      bar(0x0b1826,s*1.004,.698+(ay+by)*.018,-.08-s*(ax+bx-width)*.045,
+      bar(0x0b1826,s*(w+.014),y+(ay+by)*.018,-.08-s*(ax+bx-width)*.045,
         .005,Math.abs(ay-by)*.036+.036,Math.abs(ax-bx)*.09+.036);
     }
-    bar(0xe5a43c,s*1.004,.617,-.085,.005,.031,1.69);
+    bar(0xe5a43c,s*(w+.014),y-.081,-.085,.005,.031,1.65);
   }
+  if (type!=='police') bar(0x13171c,0,spec.light[0]-.12,spec.front+.07,1.15,.082,.12,.015);
   return finish('Patrol markings',.52,.1);
 }
 
@@ -100,21 +137,28 @@ export function cruisers() {
   const flare=color=>new THREE.SpriteMaterial({map,color,blending:THREE.AdditiveBlending,depthWrite:false});
   const hot=flare(0xffecce),red=flare(0xff1532),blue=flare(0x187aff);
   hot.opacity=.65;
-  const root=new THREE.Group();
-  root.add(policeDoors());
-  for (const s of [-1,1]) {
-    const light=s>0?blue:red;
-    function glow(material,x,y,z,w,h) {
-      const sprite=new THREE.Sprite(material);
-      sprite.position.set(s*x,y,z);sprite.scale.set(w,h,1);
-      sprite.renderOrder=5;root.add(sprite);
+  const models=new Map();
+  function fit(type,spec) {
+    if (models.has(type)) return models.get(type).clone();
+    const root=new THREE.Group(),marked=type!=='sedan';
+    if (marked) root.add(policeTrim(type,spec));
+    for (const s of [-1,1]) {
+      const light=s>0?blue:red;
+      function glow(material,x,y,z,w,h) {
+        const sprite=new THREE.Sprite(material);
+        sprite.position.set(s*x,y,z);sprite.scale.set(w,h,1);
+        sprite.renderOrder=5;root.add(sprite);
+      }
+      const roof=marked?spec.height+.09:spec.height-.12,z=marked?.115:spec.screen[1]+.38;
+      glow(hot,spec.width*.357,(spec.light[0]+spec.light[1])*.5,spec.front-.045,1.17,.75);
+      glow(light,.34,roof,z,2.6,1.64);
+      glow(light,.34,roof,z+.01,2.75,.21);
+      glow(light,.213,spec.light[0]-.07,spec.front+.1,1.2,.7);
     }
-    glow(hot,.714,.845,2.395,1.17,.75);
-    glow(light,.36,1.851,.078,2.6,1.64);
-    glow(light,.36,1.851,.085,2.75,.21);
-    glow(light,.213,.679,2.561,1.2,.7);
+    models.set(type,root);
+    return root.clone();
   }
-  return {root,flash(time) {
+  return {fit,flash(time) {
     // Match game/vehicles/material.js, including its clock rollover.
     const t=time%1000,b=Math.sin(t*11)*Math.sin(t*37)>=0;
     red.opacity=b?.04:1;blue.opacity=b?1:.04;

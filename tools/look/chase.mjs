@@ -50,14 +50,29 @@ try {
   await page.evaluate(()=>window.send({type:'shot',x:.5,y:.4,speed:11}));
   assert.equal(await page.evaluate(()=>window.chase.game.strips.length),0);
   await page.keyboard.press('Escape');
+  await page.waitForFunction(()=>window.chase.game.focus && window.chase.game.truck.s-window.chase.game.focus.s<18);
   await page.keyboard.press('Space');
-  await page.waitForFunction(()=>window.chase.game.score>0,null,{timeout:30000});
+  assert.ok(await page.evaluate(()=>window.chase.game.stats.throws===1));
+  await page.waitForFunction(()=>{
+    const {game}=window.chase;
+    if (game.score || game.result) return true;
+    if (game.ready && game.focus && game.truck.s-game.focus.s<18)
+      window.send({type:'shot',x:.5,y:.4,speed:11});
+  },null,{timeout:40000});
+  assert.ok(await page.evaluate(()=>window.chase.game.score>0));
   await shoot('skid');
-  await page.waitForFunction(()=>window.chase.game.focus || window.chase.game.result);
+  await page.waitForFunction(()=>window.chase.game.ready && window.chase.game.focus || window.chase.game.result);
   await page.evaluate(()=>window.send(JSON.stringify({type:'shot',x:.5,y:.42,speed:11})));
   await page.waitForFunction(()=>window.chase.game.strips.length>0);
   await shoot('throw');
-  await page.waitForFunction(()=>window.chase.game.result,null,{timeout:240000});
+  if (!flag('lose')) {
+    await page.waitForFunction(()=>{
+      const {game}=window.chase;
+      if (game.result) return true;
+      if (game.ready && game.focus && game.truck.s-game.focus.s<23)
+        window.send({type:'shot',x:.5,y:.4,speed:11});
+    },null,{timeout:240000});
+  } else await page.waitForFunction(()=>window.chase.game.result,null,{timeout:240000});
   const ending=page.locator('.chase-end');
   await ending.waitFor({state:'visible'});
   await ending.evaluate(node=>Promise.all(node.getAnimations({subtree:true}).map(a=>a.finished)));
@@ -71,11 +86,24 @@ try {
   console.log(result);
   assert.deepEqual(result.posts,['tracker:connect','tracker:pause','tracker:connect','tracker:pause']);
   assert.equal(result.result,flag('lose')?'lost':'won');
+  assert.match(await ending.locator('.chase-rating strong').textContent(),/^[SABCD]$/);
+  const snapshot=await page.evaluate(()=>JSON.stringify(window.chase.game.stats));
+  console.log('highlight',await page.evaluate(()=>({value:window.chase.clip?.value,frames:window.chase.clip?.frames.length,stats:window.chase.game.stats})));
+  await page.getByRole('button',{name:'Watch replay'}).click();
+  await page.waitForFunction(()=>window.chase.state==='replay');
+  await page.waitForTimeout(2900);
+  await shoot('replay');
+  await page.waitForFunction(()=>window.chase.state==='finished');
+  assert.equal(await page.evaluate(()=>JSON.stringify(window.chase.game.stats)),snapshot);
+  assert.deepEqual(await page.evaluate(()=>window.posts),result.posts);
   if (flag('retry')) {
+    const epoch=await page.evaluate(()=>window.chase.stage.world.epoch);
     await page.getByRole('button',{name:'Retry route'}).click();
-    await page.waitForFunction(()=>window.chase.state==='playing',null,{timeout:260000});
+    await page.waitForFunction(()=>window.chase.state==='playing',null,{timeout:10000});
+    assert.equal(await page.evaluate(()=>window.chase.stage.world.epoch),epoch);
     await page.keyboard.press('Escape');
     assert.deepEqual(await page.evaluate(()=>[window.chase.game.score,window.chase.game.health]),[0,100]);
+    assert.equal(await page.evaluate(()=>window.chase.game.stats.throws),0);
   }
   await page.getByRole('button',{name:'New route'}).click();
   assert.equal(await state(),'setup');

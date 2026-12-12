@@ -14,6 +14,7 @@ import {createHud} from './hud.js';
 import {createSound} from './sound.js';
 import {planRoute} from './route.js';
 import {createPursuit} from './pursuit.js';
+import {createHighlight,createPlayback,trackHighlight} from './highlight.js';
 
 document.title='Getaway | RebelSmith Simulator';
 const params=new URLSearchParams(location.search),settings=loadSettings(params);
@@ -21,9 +22,10 @@ const canvas=document.getElementById('scene'),sound=createSound({enabled:setting
 const link=createLink(receive),arriving=createArrival({onCancel:toSetup});
 document.body.append(arriving.root);
 const setup=createSetup({ball:{name:'Getaway'},title:'Pick your route',plan,onPlay:open});
-const hud=createHud({hosted:link.hosted,onPause:pause,onResume:resume,onRetry:()=>open(pins,route),onSetup:toSetup});
+const hud=createHud({hosted:link.hosted,onPause:pause,onResume:resume,onRetry:retry,onSetup:toSetup,onReplay:replay,onExitReplay:endReplay});
 let state='setup',building,stage,arena,source,visuals,impacts,game,pins,route;
 let visit=0,last=0,start=null,placedAt=0,pose=null,glide=0,elapsed=0,thrown=false,waiting=0;
+let highlight,playback,transitionAt=0,slow=0,slowCooldown=0;
 
 async function plan({start,target,signal}) {
   const route=await planRoute({start,target,signal,net:stage?.world.net});
@@ -35,7 +37,8 @@ async function plan({start,target,signal}) {
   }
   const seconds=Math.round(route.length/20+2);
   const duration=seconds<60?seconds+' sec':Math.floor(seconds/60)+' min'+(seconds%60?' '+seconds%60+' sec':'');
-  return {route,path,summary:`${distanceText(route.length)} by road · About ${duration}`};
+  const pressure=seconds<25?'Sprint':seconds<70?'Pursuit':'Endurance';
+  return {route,path,summary:`${distanceText(route.length)} by road · About ${duration} · ${pressure}`};
 }
 
 async function build() {
@@ -46,7 +49,7 @@ async function build() {
   arena=createArena(made.world);
   source=createMapSource(made.world);
   visuals=createVisuals({stage:made,arena});
-  impacts=createImpacts({stage:made,arena,detail:tierOf(settings.quality).detail,visuals,sound,hud});
+  impacts=createImpacts({stage:made,arena,detail:tierOf(settings.quality).detail,visuals,sound,hud,onExplosion});
   stage=made;
 }
 
@@ -56,6 +59,79 @@ function syncTracker() {
   sound.setPaused(!live && (state!=='arrival' || document.hidden || Boolean(waiting)));
 }
 function become(next) {state=next;syncTracker();}
+
+function onExplosion(e) {
+  if (state!=='playing' || e.car?.kind!=='police') return;
+  highlight.mark('explosion',e);
+  // Give a big wreck a beat, but never delay the player's next defence.
+  if (!reduced() && !game.finale && slowCooldown<=0 && (!game.focus || game.truck.s-game.focus.s>25)) {
+    slow=.65;slowCooldown=7;
+  }
+}
+function beginRun() {
+  slow=slowCooldown=elapsed=waiting=0;thrown=false;
+  const home=route.at(0);
+  stage.world.setAnchors([home]);
+  highlight=createHighlight(spot=>stage.world.setAnchors([home,spot]));
+  game=createPursuit({route,ground,obstacle:impacts.obstacle,emit(type,e) {
+    highlight.mark(type,e);
+    impacts.emit(type,e);
+  }});
+}
+
+// Keep the start and the selected incident resident. A retry replaces every
+// actor and clears temporary effects without rebuilding the entire location.
+function moveTo(at,next) {
+  transitionAt=performance.now();
+  hud.hide();hud.cover();
+  become(next);
+  visuals.reset();impacts.clearTransient();
+  stage.world.summon(at.x,at.z);
+}
+function retry() {
+  if (state!=='paused' && state!=='finished') return;
+  arriving.cut();
+  moveTo(route.at(0),'restarting');
+}
+function replay() {
+  if (state!=='finished' || !highlight?.clip) return;
+  moveTo(highlight.clip.spot,'seeking');
+}
+function endReplay() {
+  if (state!=='replay' && state!=='seeking') return;
+  playback=null;
+  become('finished');hud.hide();hud.endReplay();
+}
+function transition(now,dt) {
+  const again=state==='restarting',at=again?route.at(0):highlight.clip.spot;
+  stage.update(at,dt,true,{x:0,z:0});
+  arena.prepare(at.x,at.z,5);
+  const ready=stage.world.tileAt(at.x,at.z)?.shown;
+  if (!ready || (stage.world.arriving(at.x,at.z) && now-transitionAt<350)) {
+    if (now-transitionAt>3500) {
+      if (again) open(pins,route);else endReplay();
+    }
+    return;
+  }
+  if (again) {
+    beginRun();pose=null;glide=1;
+    become('playing');
+  } else {
+    playback=createPlayback(highlight.clip);hud.replay();
+    become('replay');sound.replay();
+  }
+  hud.reveal();
+}
+function playHighlight(dt) {
+  const shot=playback.step(dt,e=>{impacts.replayExplosion(e);sound.replayBlast();});
+  trackHighlight(stage.camera,arena.view,shot);
+  visuals.update(shot.dt,shot,null,1,false);
+  impacts.updateReplay(shot.dt,shot);
+  stage.update(shot.focus,dt,false,{x:0,z:0});
+  stage.draw(shot.dt);
+  hud.scrub(shot.progress);
+  if (shot.done) endReplay();
+}
 
 async function open(chosen,path) {
   const id=++visit;
@@ -80,6 +156,7 @@ async function open(chosen,path) {
 }
 function toSetup(message) {
   visit++;become('setup');
+  highlight=playback=null;
   arriving.cut();hud.hide();setup.show(true);
   if (message) setup.say(message,true);
 }
@@ -107,7 +184,8 @@ addEventListener('keydown',event=>{
     if (!event.repeat) launch();
   } else if (event.code==='Escape' && !event.repeat) {
     if (state==='paused') resume();
-    else if (state==='building' || state==='loading' || state==='arrival') toSetup();
+    else if (state==='replay' || state==='seeking') endReplay();
+    else if (state==='building' || state==='loading' || state==='arrival' || state==='restarting') toSetup();
     else pause();
   }
 });
@@ -128,7 +206,7 @@ function loading(now,dt) {
   if (p.dead) {toSetup(p.note);return;}
   if (p.ready && !game) {
     if (!stage.world.tileAt(home.x,home.z)) {toSetup('The start road could not load. Try again or move the start pin.');return;}
-    game=createPursuit({route,ground,obstacle:impacts.obstacle,emit:impacts.emit});
+    beginRun();
     const {x,y,z,yaw}=game.truck;
     start={x,y,z,yaw:yaw+Math.PI,back:14,up:8};
     placedAt=now;
@@ -153,10 +231,15 @@ function roadReady() {
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt=Math.min(.1,Math.max(.001,(now-last)/1000));
+  let dt=Math.min(.1,Math.max(.001,(now-last)/1000));
   last=now;
-  if (!stage || document.hidden || !['loading','arrival','playing'].includes(state)) return;
+  if (!stage || document.hidden || !['loading','arrival','playing','seeking','restarting','replay'].includes(state)) return;
   stage.tick(now);
+  if (state==='seeking' || state==='restarting') {
+    transition(now,dt);
+    if (state!=='playing' && state!=='replay') return;
+  }
+  if (state==='replay') {playHighlight(dt);return;}
   if (state==='loading') {loading(now,dt);return;}
   const {truck}=game;
   if (!roadReady()) {
@@ -169,11 +252,19 @@ function frame(now) {
     // Run the same simulation and audio under the fade as during play.
     // Only input and the HUD wait for the camera to reach the bed.
     if (state==='arrival') glide=reduced()?1:Math.min(1,glide+dt/2.2);
-    else elapsed+=dt;
+    else {
+      elapsed+=dt;slowCooldown-=dt;
+      if (slow>0) {
+        slow=Math.max(0,slow-dt);
+        if (game.focus && truck.s-game.focus.s<22) slow=0;
+        dt*=1-.55*Math.sin(Math.PI*slow/.65);
+      }
+    }
     game.update(dt);
     visuals.update(dt,game,pose,glide);
     if (state==='arrival') arriving.track(stage.camera);
     impacts.update(dt,game);
+    highlight.record(dt,game);
     sound.update(dt,game,stage.camera);
     if (state==='arrival' && glide===1) become('playing');
   }
@@ -181,7 +272,7 @@ function frame(now) {
     hud.show(game,route.length,!thrown && elapsed<8,waiting>.35);
     if (game.result) {
       become('finished');
-      hud.finish(game,route.length);
+      hud.finish(game,route.length,Boolean(highlight.clip));
       sound.finish(game.result);
     }
   }
@@ -190,4 +281,4 @@ function frame(now) {
   stage.draw(dt);
 }
 requestAnimationFrame(frame);
-if (params.has('qa')) window.chase={setup,link,get stage(){return stage;},get game(){return game;},get state(){return state;},get route(){return route;}};
+if (params.has('qa')) window.chase={setup,link,get stage(){return stage;},get game(){return game;},get state(){return state;},get route(){return route;},get clip(){return highlight?.clip;}};

@@ -2,6 +2,8 @@
 // stay with their cars when the camera turns or one passes the other.
 import {createAudio} from '../../game/audio.js';
 import {clamp,damp} from '../../game/core/math.js';
+import {createSoundtrack} from './soundtrack.js';
+import {oneShot} from '../../game/audio/synth.js';
 
 function siren(bus,second) {
   const ctx=bus.context,tone=ctx.createOscillator(),sweep=ctx.createOscillator(),depth=ctx.createGain(),level=ctx.createGain(),pan=ctx.createStereoPanner();
@@ -30,14 +32,18 @@ function siren(bus,second) {
 
 export function createSound({enabled=true}={}) {
   const audio=createAudio({enabled}),voices=[];
-  let time=0,lastTruck=null,lastSpeed=0,gear=0,throttle=0;
+  let time=0,lastTruck=null,lastSpeed=0,gear=0,throttle=0,score,paused=false;
   function unlock() {
     if (!enabled) return;
     audio.unlock();
-    if (audio.bus && !voices.length) voices.push(siren(audio.bus,false),siren(audio.bus,true));
+    if (audio.bus && !voices.length) {
+      voices.push(siren(audio.bus,false),siren(audio.bus,true));
+      score=createSoundtrack(audio.bus);
+    }
   }
-  function update(dt,{truck,cars},camera) {
-    if (!audio.running) return;
+  function update(dt,game,camera) {
+    if (paused || !audio.running) return;
+    const {truck,cars}=game;
     const {speed,yaw,vx,vz}=truck,{x,y,z}=camera.position,m=camera.matrixWorld.elements;
     const listener={x,y,z,fx:-m[8],fz:-m[10]};
     if (lastTruck!==truck) {lastTruck=truck;gear=0;lastSpeed=speed;throttle=0;}
@@ -59,6 +65,7 @@ export function createSound({enabled=true}={}) {
       if (free) free.car=c;
     }
     for (const v of voices) v.update(listener,truck);
+    score.update(dt,game,listener);
   }
   function event(type,{x,y,z,speed=10,kind,k,car}={}) {
     const at=(sound,gain=1,rate=1)=>audio.play(sound,{x,y,z,gain,rate});
@@ -67,6 +74,7 @@ export function createSound({enabled=true}={}) {
       case 'deploy': at('bolt',1.2,.8);at('hard',.7);break;
       case 'spike': at('body',1.3,1.4);at('hiss',1.65,.75);break;
       case 'ram': at('crash',1.05,.85);at('thump',.85);break;
+      case 'horn': at('honk',.72,.94+speed*.008);break;
       case 'crash':
         if (car) {at('crash',1.4,.82);at('glass',.85);break;}
         at(/fence|wood|tree/.test(kind)?'wood':/wall/.test(kind)?'wall':/pole/.test(kind)?'pole':'crash',clamp(speed/16,.12,.7));
@@ -80,14 +88,30 @@ export function createSound({enabled=true}={}) {
   }
   // The engine and sirens fade out on pause. Give the title its own short
   // envelope on the same audio clock, cut on retry, route change or tab hide.
-  let cue;
+  let cue,boom;
+  function replayBlast() {
+    if (!cue || audio.muted || !audio.running) return;
+    const ctx=cue.context;
+    if (!boom) {
+      const data=oneShot('boom',ctx.sampleRate);
+      boom=ctx.createBuffer(1,data.length,ctx.sampleRate);
+      boom.copyToChannel(data,0);
+    }
+    const source=ctx.createBufferSource(),volume=ctx.createGain();
+    source.buffer=boom;source.playbackRate.value=.65;volume.gain.value=.28;
+    source.connect(volume).connect(cue);
+    source.start();
+  }
   function setPaused(value) {
     cue?.disconnect();
     cue=null;
+    paused=value;
+    if (value) score?.pause();
     audio.setPaused(value);
   }
-  function finish(result) {
+  function titleCue(result) {
     if (audio.muted || !audio.running) return;
+    cue?.disconnect();
     const ctx=audio.bus.context,now=ctx.currentTime;
     cue=ctx.createGain();
     cue.connect(ctx.destination);
@@ -102,7 +126,10 @@ export function createSound({enabled=true}={}) {
       tone.connect(env).connect(cue);
       tone.start(t);tone.stop(t+duration);
     }
-    if (result==='lost') {
+    if (result==='replay') {
+      note(0,78,390,.08,.55);
+      note(.22,145,52,.15,.7);
+    } else if (result==='lost') {
       note(.02,330,78,.07,.7);
       note(.4,112,38,.23,1.65);
       note(.4,164,73,.09,1.16);
@@ -114,5 +141,5 @@ export function createSound({enabled=true}={}) {
       note(.58,660,660,.05,1.26);
     }
   }
-  return {unlock,update,event,setPaused,finish};
+  return {unlock,update,event,setPaused,finish:titleCue,replay:()=>titleCue('replay'),replayBlast};
 }

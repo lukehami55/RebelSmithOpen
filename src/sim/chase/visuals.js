@@ -2,10 +2,12 @@
 import * as THREE from 'three';
 import {clamp,damp,lerp,smoothstep,wrap} from '../../game/core/math.js';
 import {randomPaint} from '../../game/vehicles/fleet.js';
+import {packWear} from '../../game/vehicles/wear.js';
 import {bedLiner,cruisers,stripModel} from './fittings.js';
 
 const CIVILIANS=['sedan','suv','hatch','sedan','minivan','coupe','suv'];
 const RED=[.36,.032,.012],INK=[.009,.012,.019];
+const POLICE={patrol:'police',interceptor:'coupe',unmarked:'sedan',pickup:'pickup',suv:'suv'};
 
 export function createVisuals({stage,arena}) {
   const {scene,camera,fleet}=stage,fov=camera.fov;
@@ -16,23 +18,27 @@ export function createVisuals({stage,arena}) {
 
   function add(car) {
     const pickup=car.kind==='truck',police=car.kind==='police';
-    const type=pickup?'pickup':police?'police':CIVILIANS[serial++%CIVILIANS.length];
-    const entry=fleet.add({type,paint:pickup?RED:police?INK:randomPaint(Math.random)});
+    const type=pickup?'pickup':police?(POLICE[car.variant] ?? 'police'):car.bodyType ?? CIVILIANS[serial++%CIVILIANS.length];
+    car.bodyType=type;
+    const paint=car.paint ??= pickup?RED:police?INK:randomPaint(Math.random);
+    const entry=fleet.add({type,paint,basePaint:paint});
     entry.q=[0,0,0,1];
-    const detail=pickup?bed:police?lights.root.clone():null;
+    const detail=pickup?bed:police?lights.fit(type,entry.spec):null;
     if (detail) scene.add(detail);
     const record={entry,detail,speed:car.speed,height:car.y,seen:frame};
     cars.set(car,record);
     return record;
   }
 
-  function drive(car,dt) {
+  function drive(car,dt,health=100) {
     const record=cars.get(car) ?? add(car),{entry,detail}=record;
     record.seen=frame;
     const {x,z,yaw,pitch=0,roll=0,speed}=car;
     // The body and the eye ride the same suspension. Keep it close to
     // the measured surface on hills, even when a frame runs long.
-    const y=record.height=clamp(damp(record.height,car.y,16,dt),car.y-.12,car.y+.12);
+    record.height=clamp(damp(record.height,car.y,16,dt),car.y-.12,car.y+.12);
+    // A skidding body rolls about the loaded tyres rather than its centre.
+    const y=record.height+(car.wreck?Math.abs(Math.sin(roll))*entry.spec.track*.5:0);
     q.setFromEuler(rotation.set(pitch,yaw,roll));
     q.toArray(entry.q);
     entry.x=x;entry.y=y;entry.z=z;entry.yaw=yaw;
@@ -40,14 +46,23 @@ export function createVisuals({stage,arena}) {
     entry.wheelAngle=(entry.wheelAngle+dt*entry.spin)%(Math.PI*2);
     entry.steer=car.steer ?? 0;
     const police=car.kind==='police';
-    entry.lights.head=police?1:stage.sky.night;
+    entry.lights.head=police?(car.damaged?.48:1):stage.sky.night;
     entry.lights.brake=record.speed-speed>2*dt?1:0;
-    entry.lights.turn=police?3:0;
+    entry.lights.turn=police?3:car.yielding?1:0;
     record.speed=speed;
-    if (car.crashed) fleet.wreck(entry);
+    if (car.kind==='truck') {
+      bed.damage(health);
+      if (entry.wear) entry.wear[1]=(100-health)*.009;
+    } else if (car.crashed || car.exploded) {
+      fleet.wreck(entry);
+      if (car.exploded) {
+        entry.wear[3]=packWear(.9,car.parts);
+        entry.lost=car.spin<0?1:2;
+      }
+    } else if (car.damaged && entry.wear) entry.wear[0]=.36;
     if (detail) {
       detail.position.set(x,y,z);detail.quaternion.copy(q);
-      detail.visible=!car.crashed;
+      detail.visible=!car.crashed && !car.exploded;
     }
   }
 
@@ -74,15 +89,22 @@ export function createVisuals({stage,arena}) {
   // Turn the head toward the leading cruiser, then lean on the corresponding bed rail.
   // When that driver loses control, let the eye follow the skid for a beat.
   let hold=0;
-  function watch(dt,truck,focus,from,blend) {
-    // Let a lone wreck reach the kerb, but return sooner if the next car is closing.
-    if (tracked?.wreck && cars.has(tracked) && hold<(focus?.55:1.35)) {
+  function watch(dt,truck,focus,from,blend,throwing) {
+    // Let an isolated skid play out. Use time to contact to break away
+    // promptly if a second driver is already making a run at the truck.
+    const gap=focus?Math.hypot(focus.x-truck.x,focus.z-truck.z):Infinity;
+    const closing=Math.max(4,(focus?.speed ?? 0)-truck.speed);
+    const dwell=throwing?0:1.55*smoothstep(0,2.6,(gap-8)/closing);
+    if (tracked?.wreck && cars.has(tracked) && hold<dwell) {
       hold+=dt;
     } else {tracked=focus;hold=0;}
     const {yaw,speed}=truck,s=Math.sin(yaw),c=Math.cos(yaw);
     let side=0,back=0;
     if (tracked) {
-      const x=tracked.x-truck.x,z=tracked.z-truck.z;
+      // Look slightly ahead of a lane change, without amplifying a spin.
+      const predict=tracked.wreck || throwing?0:.14;
+      const x=tracked.x-truck.x+clamp(((tracked.vx ?? 0)-(truck.vx ?? 0))*predict,-.65,.65);
+      const z=tracked.z-truck.z+clamp(((tracked.vz ?? 0)-(truck.vz ?? 0))*predict,-.65,.65);
       side=x*c-z*s;back=-x*s-z*c;
     }
     const aim=tracked?clamp(Math.atan2(lean-side,Math.max(.3,back-1.4)),-1.34,1.34):0;
@@ -96,7 +118,7 @@ export function createVisuals({stage,arena}) {
         approachHeight=from.y-truck.y;
       }
     }
-    const error=wrap(yaw+aim-heading),rate=9,decay=Math.exp(-rate*dt);
+    const error=wrap(yaw+aim-heading),rate=throwing?6:9,decay=Math.exp(-rate*dt);
     const step=(turnRate-rate*error)*dt;
     heading+=clamp(error+(step-error)*decay,-2.2*dt,2.2*dt);
     turnRate=clamp((turnRate-rate*step)*decay,-2.2,2.2);
@@ -108,7 +130,7 @@ export function createVisuals({stage,arena}) {
     const down=tracked?Math.atan2(tracked.y+1.06-eye.y,range):truck.pitch ?? 0;
     const pitch=clamp(down*.75-.134,-.37,.08);
     tilt=frame===1?pitch:damp(tilt,pitch,6,dt);
-    bank=damp(bank,clamp((truck.roll ?? 0)*.35+lean*.024,-.06,.06),5,dt);
+    bank=damp(bank,clamp((truck.roll ?? 0)*.22+lean*.016,-.04,.04),5,dt);
     let facing=heading+bump*.014*Math.sin(clock*26),angle=tilt+rise*.2,roll=bank+bump*.022*Math.sin(clock*29);
     let lens=fov+3*pace;
     if (from && blend<1) {
@@ -137,20 +159,20 @@ export function createVisuals({stage,arena}) {
   }
 
   return {
-    update(dt,{truck,cars:traffic,strips:thrown,focus},arrivalPose=null,blend=1) {
+    update(dt,{truck,cars:traffic,strips:thrown,focus,health},arrivalPose=null,blend=1,follow=true) {
       frame++;clock+=dt;
-      drive(truck,dt);
+      drive(truck,dt,health);
       for (const car of traffic) drive(car,dt);
       for (const s of thrown) strip(s);
       prune();
       const flash=lights.flash(stage.time.value);
       const distance=focus?Math.hypot(focus.x-truck.x,focus.z-truck.z):Infinity;
       bed.material.emissive.copy(flash).multiplyScalar(.055*(1-smoothstep(5,19,distance)));
-      watch(dt,truck,focus,arrivalPose,blend);
+      if (follow) watch(dt,truck,focus,arrivalPose,blend,thrown.some(s=>!s.deployed));
     },
     impact(strength) {bump=Math.max(bump,clamp(strength,0,1));},
     reset() {
-      frame=0;prune();
+      frame=0;prune();bed.damage(100);bed.material.emissive.set(0);
       clock=bump=lean=heading=turnRate=tilt=bank=serial=hold=0;tracked=null;
       camera.fov=fov;camera.updateProjectionMatrix();
     },

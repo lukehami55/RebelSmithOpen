@@ -3,6 +3,61 @@ import assert from 'node:assert/strict';
 import {PerspectiveCamera,Scene,Vector3} from 'three';
 import {SPECS} from '../../game/vehicles/specs.js';
 import {createVisuals} from './visuals.js';
+import {ignition} from './impacts.js';
+
+test('a moving police wreck can burst without a collision, once only, or be ignited earlier by a hard impact',()=>{
+  const car=()=>({kind:'police',speed:18,wreck:true,wreckTime:.1,spin:1});
+  const skid=car();
+  assert.equal(ignition(skid,0,()=>.5),false);
+  skid.wreckTime=.75;
+  assert.equal(ignition(skid,0,()=>assert.fail('must not roll the chance every frame')),true);
+  assert.ok(skid.exploded && skid.parts);
+  assert.equal(ignition(skid,19,()=>0),false);
+  const hit=car();
+  assert.equal(ignition(hit,0,()=>.95),false);
+  assert.equal(ignition(hit,14,()=>.8),true);
+  assert.equal(ignition(hit,0,()=>0),false);
+  const traffic={...car(),kind:'civilian',wreckTime:1};
+  assert.equal(ignition(traffic,0,()=>0),false);
+  assert.equal(ignition(traffic,8,()=>0),false);
+});
+
+test('police body styles, missing panels, truck damage and the independent replay camera reset cleanly',()=>{
+  const entries=new Set(),fleet={
+    add({type}) {
+      const e={type,spec:SPECS[type],wear:new Float32Array(4),wheelAngle:0,lights:{}};
+      entries.add(e);
+      return e;
+    },
+    remove:e=>entries.delete(e),
+    wreck:e=>{e.wrecked=true;},
+  };
+  const scene=new Scene(),camera=new PerspectiveCamera(60,16/9,.22,16000);
+  const stage={camera,scene,fleet,sky:{night:0},time:{value:1}};
+  const visuals=createVisuals({stage,arena:{view:{}}});
+  const truck={kind:'truck',x:0,y:0,z:0,yaw:0,speed:18};
+  const cars=['patrol','interceptor','suv','pickup','unmarked'].map((variant,i)=>
+    ({...truck,kind:'police',variant,z:-15-i*10}));
+  const game={truck,cars,focus:cars[0],strips:[],health:100};
+  visuals.update(1/60,game);
+  assert.deepEqual([...entries].map(e=>e.type),['pickup','police','coupe','suv','pickup','sedan']);
+  const bed=scene.getObjectByName('Ribbed bed liner'),attr=bed.geometry.attributes;
+  const before=attr.position.array.slice(),clean=attr.color.array.slice();
+  game.health=18;
+  Object.assign(cars[0],{wreck:true,exploded:true,parts:5,spin:-1});
+  camera.position.set(5,7,9);
+  visuals.update(1/60,game,null,1,false);
+  assert.deepEqual(camera.position.toArray(),[5,7,9]);
+  assert.notDeepEqual(attr.position.array,before);
+  assert.notDeepEqual(attr.color.array,clean);
+  const patrol=[...entries][1];
+  assert.ok(patrol.wrecked && patrol.lost && patrol.wear[3]>10);
+  visuals.reset();
+  assert.deepEqual(attr.position.array,before);
+  assert.deepEqual(attr.color.array,clean);
+  assert.equal(entries.size,0);
+  assert.equal(scene.children.length,0);
+});
 
 test('the arrival clears the cab, the view follows a flanking cruiser and reset clears the scene',()=>{
   const entries=new Set(),fleet={

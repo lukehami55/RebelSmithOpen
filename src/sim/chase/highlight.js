@@ -1,0 +1,92 @@
+// Keep a short history of moving actors, not video or the entire route. A
+// selected incident owns its lead-in and tail even after the history rolls on.
+import {clamp,lerp,wrap} from '../../game/core/math.js';
+
+const BEFORE=1.55,AFTER=1.75;
+const fields=['x','y','z','s','speed','vx','vz','yaw','pitch','roll','steer','age','width','wreckTime','spin'];
+function snapshot(car) {
+  const {kind,variant,bodyType,wreck,crashed,exploded,parts,damaged,yielding,deployed,side}=car;
+  const copy={id:car,kind,variant,bodyType,paint:car.paint,wreck,crashed,exploded,parts,damaged,yielding,deployed,side};
+  for (const field of fields) copy[field]=car[field];
+  return copy;
+}
+
+export function createHighlight(onSelect=()=>{}) {
+  let time=0,chosen=null;
+  const recent=[];
+  function mark(type,{car,speed=0}) {
+    if (car?.kind!=='police') return;
+    const rank={ram:1,spike:2,crash:3,explosion:4}[type];
+    if (!rank || recent.length<2) return;
+    const value=rank*100+Math.min(60,speed);
+    if (chosen && chosen.value>=value) return;
+    const approach=recent.findLast(frame=>frame.cars.some(c=>c.id===car && !c.wreck));
+    const heading=approach?.cars.find(c=>c.id===car)?.yaw ?? recent.at(-1).truck.yaw;
+    // Lock the camera side at the incident. Changing lanes in the lead-in
+    // must not flip the entire view from one side of the road to the other.
+    const frames=recent.filter(frame=>frame.cars.some(c=>c.id===car));
+    if (frames.length<2) return;
+    chosen={value,subject:car,heading,orbit:car.side>0?1:-1,at:time,frames,spot:{x:car.x,z:car.z}};
+    onSelect(chosen.spot);
+  }
+  function record(dt,game) {
+    time+=dt;
+    if (!game.result && recent.length && time-recent.at(-1).time<1/30-.0001) return;
+    while (recent.length && time-recent[0].time>BEFORE) recent.shift();
+    const frame={time,health:game.health,truck:snapshot(game.truck),cars:game.cars.map(snapshot),strips:game.strips.map(snapshot)};
+    recent.push(frame);
+    if (chosen && time<=chosen.at+AFTER) chosen.frames.push(frame);
+  }
+  return {mark,record,get clip(){return chosen;}};
+}
+
+// Rebuild poses in a separate set of objects. Never rewind the real game or
+// fire another physics event (which would damage scenery and alter the score).
+export function createPlayback({frames,subject,heading,orbit,at}) {
+  const actors=new Map(),duration=frames.at(-1).time-frames[0].time;
+  let index=0,position=0;
+  function pose(a,b,k) {
+    let actor=actors.get(a.id);
+    if (!actor) {actor={};actors.set(a.id,actor);}
+    Object.assign(actor,a);
+    if (b) for (const field of fields) {
+      if (a[field]==null || b[field]==null) continue;
+      actor[field]=field==='yaw'?a.yaw+k*wrap(b.yaw-a.yaw):lerp(a[field],b[field],k);
+    }
+    return actor;
+  }
+  return {
+    step(dt,explode) {
+      const previous=position,now=frames[0].time+position;
+      position=Math.min(duration,position+dt*(Math.abs(now-at)<.55?.4:.84));
+      const t=frames[0].time+position;
+      while (index+1<frames.length && frames[index+1].time<=t) index++;
+      const a=frames[index],b=frames[index+1],k=b?(t-a.time)/(b.time-a.time):0;
+      const truck=pose(a.truck,b?.truck,k);
+      const cars=a.cars.map(c=>{
+        const ignited=actors.has(c.id)?actors.get(c.id).exploded:c.exploded;
+        const car=pose(c,b?.cars.find(other=>other.id===c.id),k);
+        if (car.exploded && !ignited) explode({car});
+        return car;
+      });
+      const strips=a.strips.map(s=>pose(s,b?.strips.find(other=>other.id===s.id),k));
+      const focus=actors.get(subject) ?? truck;
+      return {truck,cars,strips,focus,health:a.health,progress:position/duration,heading,orbit,dt:position-previous,done:position>=duration};
+    },
+  };
+}
+
+// Swing from the front quarter towards the side, keeping the lens on the
+// original line of travel as the cruiser spins. Pull in ahead of obstructions.
+export function trackHighlight(camera,view,{focus,progress,heading,orbit=1}) {
+  const {x,y,z}=focus,angle=heading+orbit*(.37+progress*.97);
+  const dx=Math.sin(angle),dz=Math.cos(angle),up=.24+.26*progress;
+  const d=Math.hypot(1,up),reach=(10.8-2.1*Math.sin(progress*Math.PI))*d;
+  const hit=view.raycast(x,y+1.2,z,dx/d,up/d,dz/d,reach,{ground:false});
+  const radius=clamp((hit?.t ?? reach)-.45,3.3,reach)/d;
+  camera.position.set(x+dx*radius,y+1.2+up*radius,z+dz*radius);
+  camera.lookAt(x,y+1,z);
+  camera.fov=47+5*progress;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+}
