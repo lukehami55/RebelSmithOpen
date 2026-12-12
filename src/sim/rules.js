@@ -2,6 +2,13 @@
 export const TARGET={r:1.5,h:3};
 export const NEAREST=4,FARTHEST=8000;
 
+/** Keep the launcher connected between shots. Controls arm only after the
+ * camera has finished moving to the new lie. */
+export function roundInput(state,paused,hit,hidden) {
+  const connected=!paused && !hit && !hidden && ['ready','moving','rest','returning'].includes(state);
+  return {connected,armed:connected && state==='ready'};
+}
+
 /** Does the ball's path from a to b enter the upright cylinder of the target? Swept, so nothing is too fast to count. */
 export function targetHit(t,ax,ay,az,bx,by,bz,radius=0) {
   const r=t.r+radius,dx=bx-ax,dy=by-ay,dz=bz-az,fx=ax-t.x,fz=az-t.z,low=t.y-.6-radius,high=t.y+t.h+radius;

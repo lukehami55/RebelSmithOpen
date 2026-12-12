@@ -1,4 +1,5 @@
 import {distanceText} from './rules.js';
+import {crownOf,crownWidth} from './crowns.js';
 
 /** The grade from one pin to the other, not the tilt under the ball. */
 export function grade(rise,run) {
@@ -32,7 +33,23 @@ export function readLie(arena,s,target,yaw,radius) {
   const g=arena.view.groundAt(s.x,s.z,s.y);
   const surface=s.end==='water'?'Water':!g || g.provisional?'Unknown':s.y-radius>g.y+.5?'Elevated':arena.env.ground(s.x,s.z,s.y)?.kind.name ?? 'Unknown';
   const dy=known?rise:0,length=Math.hypot(run,dy),reach=Math.min(240,length);
-  const hit=run>.1 && arena.view.raycast(s.x,s.y-radius+1.5,s.z,Math.sin(yaw)*run/length,dy/length,Math.cos(yaw)*run/length,reach,{sheer:false});
-  const warning=hit?`${obstacleName(hit.kind)} at ${distanceText(hit.t*run/length)} · Aim with ← →`:'';
+  const dx=Math.sin(yaw),dz=Math.cos(yaw),eye=s.y-radius+1.5;
+  const hit=run>.1 && arena.view.raycast(s.x,eye,s.z,dx*run/length,dy/length,dz*run/length,reach,{sheer:false});
+  let kind=hit?.kind,at=(hit?.t ?? reach)*run/(length || 1);
+  // The solid ray sees trunks. A low branch may hide the board before
+  // the first solid hit, while a high canopy still leaves it in sight.
+  if (at>.1 && arena.view.solids?.crowns) {
+    const trees=[];
+    arena.view.solids.crowns(s.x+dx*at/2,s.z+dz*at/2,at/2,trees);
+    for (const t of trees) {
+      const u=t.x-s.x,v=t.z-s.z,along=u*dx+v*dz,across=u*dz-v*dx;
+      if (Math.abs(across)>t.r) continue;
+      const c=crownOf(t,t.gy ?? arena.view.groundAt(t.x,t.z)?.y ?? 0);
+      for (let d=Math.max(0,along-t.r);d<at && d<=along+t.r;d+=.5) {
+        if ((along-d)**2+across**2<crownWidth(c,eye+dy*d/run)**2) {kind='foliage';at=d;break;}
+      }
+    }
+  }
+  const warning=kind?`${obstacleName(kind)} at ${distanceText(at)} · Aim with ← →`:'';
   return {surface,grade:grade(rise,run),warning};
 }

@@ -108,6 +108,9 @@ test('setup estimates and the live sight line identify obstacles without changin
   const s={x:0,y:.02,z:0},t={x:0,y:1.4,z:142.6};
   assert.match(readLie(a,s,t,0,.02).warning,/Tree at/);
   for (const yaw of [-.35,.35]) assert.equal(readLie(a,s,t,yaw,.02).warning,'');
+  const canopy=h=>arena([{x:1,z:12,r:3,h,gy:0,species:'oak'}],()=>({kind:'building',t:20}));
+  assert.match(readLie(canopy(4),s,t,0,.02).warning,/Leaves at/);
+  assert.match(readLie(canopy(16),s,t,0,.02).warning,/Building at/);
 });
 
 test('only rejected shot envelopes trigger feedback, including JSON tracker messages',()=>{

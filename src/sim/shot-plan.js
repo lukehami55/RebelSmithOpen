@@ -38,6 +38,7 @@ export function createShotPlan() {
   toggle.onclick=()=>show(manual=canvas.hidden);
   return {
     node,
+    reset() {manual=null;auto=false;show(false);},
     lie(info,aside) {
       const angle=aside?` · ${(Math.abs(aside)*180/Math.PI).toFixed(1)}° ${aside>0?'right':'left'}`:'';
       line.textContent=`${info.surface} · ${info.grade}${angle}`;

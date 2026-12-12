@@ -23,6 +23,9 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
   const mapBox=el('div',{className:'map','aria-label':'Map. Click to drop the pins.'}),note=el('p',{className:'map-note'});
   const say=(text,bad=false)=>{status.textContent=text;status.className='status'+(bad?' bad':'');};
   const estimate=target && !plan?el('div',{className:'status',hidden:true}):null;
+  const practice=estimate?el('input',{type:'checkbox'}):null;
+  const practiceRow=practice?el('label',{className:'practice-line'},practice,
+    el('span',{},el('b',{textContent:'Find a clear practice line'}),el('small',{textContent:'Try a short target near the start without moving your map pins.'}))):null;
   let survey=null;
   function describe() {
     if (!survey || !map || root.hidden) return;
@@ -155,12 +158,12 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     } catch (error) {if (!mine.signal.aborted) say(error.message,true);}
     finally {if (lookup===mine) go.disabled=false;}
   };
-  play.onclick=()=>{if (!play.disabled) onPlay({start:{...pins.start},target:target?{...pins.target}:null},journey?.route);};
+  play.onclick=()=>{if (!play.disabled) onPlay({start:{...pins.start},target:target?{...pins.target}:null,...(practice?.checked?{practice:true}:{})},journey?.route);};
 
   const root=el('section',{className:'sheet setup'},
     el('div',{className:'sheet-main'},brand(),
       el('div',{},el('p',{className:'kicker',textContent:ball.name}),el('h1',{textContent:title})),
-      form,el('div',{className:'pins',role:'group','aria-label':'Pins'},...ROWS.map(([which])=>rows[which].row)),estimate?el('div',{},status,estimate):status,play),
+      form,el('div',{className:'pins',role:'group','aria-label':'Pins'},...ROWS.map(([which])=>rows[which].row)),estimate?el('div',{},status,estimate,practiceRow):status,play),
     el('div',{className:'sheet-side'},mapBox,note));
   document.body.append(root);
   import('./setup-map.js').then(m=>m.createSetupMap({container:mapBox,route:Boolean(plan),onIdle:estimate?describe:null,onPick:(lat,lon)=>set(active,lat,lon),onMove:set,onNear:()=>say(target?`Zooming in. Click again to drop the ${pinName()} pin.`:'Zooming in. Click again to drop the pin.')})).then(made=>{map=made;refresh();},
