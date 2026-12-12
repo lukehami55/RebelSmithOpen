@@ -22,7 +22,11 @@ function overhanging(tile) {
 
 export function worldView(world) {
   function colliders(x,z,r,tight) {
-    const list=world.colliders?.(x,z,r,tight) ?? [];
+    let list=world.colliders?.(x,z,r,tight) ?? [];
+    // Temporary props belong to this game session, never to a streamed tile.
+    if (view.outposts) for (const c of view.outposts) {
+      if (Math.abs(x-c.x)<r+c.r && Math.abs(z-c.z)<r+c.r) list=list.concat(c);
+    }
     if (!world.tiles || world.spill) return list; // the world's own lookup knows what overhangs
     const tx=Math.floor(x/TILE),tz=Math.floor(z/TILE);
     for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) {

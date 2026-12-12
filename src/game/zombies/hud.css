@@ -24,7 +24,16 @@
 .z-team{bottom:max(72px,7.4vw);width:clamp(175px,16vw,262px)}
 .z-team small{font-size:.84em;letter-spacing:.065em;color:var(--warm)}
 .z-vitals{display:grid;grid-template-columns:2em 1fr 3.2em;align-items:center;gap:.25em;margin-bottom:.4em}
-.z-vitals:first-child{color:var(--aqua);font-size:.88em}
+.z-vitals:first-of-type{color:var(--aqua);font-size:.88em}
+.z-team .z-armor{display:block;margin-bottom:.7em;color:var(--aqua)}
+.z-mission,.z-interact{position:absolute;text-transform:uppercase;background:#0c1115c9;letter-spacing:.06em}
+.z-mission{left:max(20px,2.3vw);top:calc(max(18px,3vh) + 7.55em);border-left:2px solid;padding:.6em 1em .6em .7em;
+  background:linear-gradient(100deg,#0a1014e8,#0f141880);min-width:13em}
+.z-mission b{font:700 1.11em/1 var(--display);white-space:pre}
+.z-mission span{display:block;font-size:.78em;color:#f1f3f2;margin-top:.4em}
+.z-mission i{position:absolute;left:0;bottom:0;height:2px;width:100%;background:currentColor;transform-origin:left}
+.z-interact{top:65%;left:50%;transform:translateX(-50%);padding:.7em 1em;white-space:pre;color:var(--warm)}
+@media(max-height:510px),(max-width:600px){.z-mission{font-size:.85em}.z-interact{top:58%}}
 .z-vitals.critical,.z-target.critical{color:#ff8c6a}
 .z-vitals div{background:#0a0b10b3;box-shadow:0 0 0 1px #1714167a;mask-image:repeating-linear-gradient(90deg,#000 0 calc(25% - 2px),transparent calc(25% - 2px) 25%)}
 .z-vitals i{display:block;height:.52em;background:currentColor;transition:width .14s}
@@ -39,6 +48,9 @@
 .z-banner b,.z-shop h2{font:italic 800 2.35em/.98 var(--display);text-transform:uppercase;letter-spacing:.025em}
 .z-banner span{font-size:.9em;color:#f7e2ca;line-height:1.4}
 .z-banner span:empty{display:none}
+.z-banner.extracted{color:#9affd9;background:linear-gradient(90deg,transparent,#05211ef2 24% 76%,transparent)}
+.z-banner.extracted:before{content:"Last Light   /   Squad bonus +1,000";font-size:.86em;text-transform:uppercase;letter-spacing:.17em}
+.z-banner.extracted span{color:#fff}
 .z-banner.countdown{top:15%;width:min(47vw,35em);background:radial-gradient(ellipse,#0d101597 15%,transparent 72%)}
 .z-banner.countdown b{font-size:2.05em}
 @media(max-width:650px){.z-banner.countdown{top:23%;width:88vw}}

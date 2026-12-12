@@ -3,6 +3,7 @@
 // tiles are drawn instead.
 import {clamp} from './core/math.js';
 import {createMapSource} from './nav/map-source.js';
+import {available,linked,SITES,distance} from './zombies/operation.js';
 
 const C={land:'#171b20',water:'#17425c',building:'#39424b',casing:'#0e1114',road:['#4d565f','#8a949e','#aeb6be','#d9dee2'],neon:'#76ff03',ink:'#0b0c0e'};
 const major=l=>l.speed>22 || /motorway|trunk/.test(l.cls ?? '')?3:/primary|secondary/.test(l.cls ?? '') || l.speed>14.5?2:/service|track|alley/.test(l.cls ?? '') || l.minor?0:1;
@@ -115,6 +116,28 @@ export function createMapPainter({world,index}) {
       ctx.fillStyle=C.ink;ctx.font=`700 9px ${FONT}`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,x,y+.5);
     };
     dot(marks.car,'#f5f7fa','C');dot(marks.drone,'#9fd8e6','D');dot(marks.person,'#d8c48a','P');
+    if (marks.squad) {
+      const {operation:op,ally,down,enemies}=marks.squad;
+      if (op) {
+        if (player && linked(op)) for (const e of enemies) {
+          if (e.fall!==null || distance(e,player)>55) continue;
+          const [x,y]=at(e.x,e.z);
+          ctx.beginPath();ctx.arc(x,y,e.brute?4.2:2.8,0,7);
+          ctx.strokeStyle='#231719';ctx.lineWidth=2;ctx.stroke();
+          ctx.fillStyle=e.brute?'#ffa542':'#ff524f';ctx.fill();
+        }
+        op.sites.forEach((site,i)=>{
+          if (!available(op,i)) return;
+          const color=i===2?'#7fffd0':'#ffd47a';
+          if (i!==1 && op.hold[i]>=SITES[i].hold) {
+            ctx.beginPath();ctx.arc(...at(site.x,site.z),SITES[i].radius*view.scale,0,7);
+            ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();
+          }
+          dot(site,color,SITES[i].code);
+        });
+      }
+      dot(ally,down?'#ff8062':'#86f0ff',down?'+':'P');
+    }
     if (waypoint) flag(ctx,w,h,at(waypoint.x,waypoint.z),player?at(player.x,player.z):[cx,cy],waypoint.hidden);
     if (marks.pin) {
       const [x,y]=at(marks.pin.x,marks.pin.z);

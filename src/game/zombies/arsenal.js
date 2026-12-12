@@ -5,7 +5,7 @@ export const GUNS=[
 ];
 
 export function survivor() {
-  return {hp:100,max:100,points:0,kills:0,rest:0,revive:0,shield:0,gun:0,levels:[1,0,0],refills:0};
+  return {hp:100,max:100,armor:0,points:0,kills:0,rest:0,revive:0,shield:0,gun:0,levels:[1,0,0],refills:0};
 }
 export function offers(p) {
   const level=p.levels[p.gun];

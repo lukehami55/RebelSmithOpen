@@ -45,8 +45,8 @@ const shell=createShell({
   controls:()=>match?[
     ['Zombies','Open or close supply shop','supply','supply'],
     ['Zombies','Buy or equip in shop','purchase','purchase'],
-    ['Zombies','Hold to revive nearby teammate','enter','enter'],
-    ['Zombies','Retry after defeat (host)','enter','enter'],
+    ['Zombies','Hold to activate a site or revive','enter','enter'],
+    ['Zombies','Restart after match (host)','enter','enter'],
     ...game.controls.filter(([group,,key])=>['Everywhere','On foot'].includes(group) && !['cycle','enter','attack'].includes(key)),
   ]:game.controls,
   onOpen:go,

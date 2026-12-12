@@ -1,4 +1,5 @@
 import {discOverlap} from '../physics/shapes.js';
+import {locateSites} from './operation.js';
 
 export function zombieTerrain(world) {
   const hit={};
@@ -47,5 +48,5 @@ export function zombieTerrain(world) {
       break;
     }
   }
-  return {visible,spawn,move};
+  return {visible,spawn,move,sites:origin=>locateSites(world,origin)};
 }

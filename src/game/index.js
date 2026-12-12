@@ -628,6 +628,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     marks.car=mode==='drive'?null:{x:s.x,z:s.z};marks.person=person==='foot' && mode!=='walk'?{x:w.x,z:w.z}:null;marks.drone=droneOut && mode!=='fly'?{x:d.x,z:d.z}:null;
     const cs=combat.state();
     if (zombies) marks.car=null;
+    marks.squad=zombies?.map ?? null;
     marks.target=cs.target;
     return {mode,paused,time,focus,yaw:activeYaw(),speed:mode==='drive'?s.speed:mode==='walk'?Math.hypot(w.vx,w.vz):Math.hypot(d.vx,d.vz),altitude:g?Math.max(0,focus.y-g.y):0,
       surface:mode==='drive'?v.surface:w.surface,firstPerson:rig.eyes,view:mode==='drive'?rig.driveView:rig.walkView,prompt,sprinting:w.sprinting,

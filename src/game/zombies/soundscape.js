@@ -1,3 +1,4 @@
+import {SITES,linked,distance} from './operation.js';
 // Short, locally synthesized cues routed through the game's master controls.
 const TAU=Math.PI*2;
 export function cue(kind,rate) {
@@ -59,10 +60,36 @@ export function createSoundscape(audio) {
     source.onended=()=>{voices.delete(source);stereo.disconnect();};
     source.start();
   }
-  function stop() {for (const s of voices) s.stop();voices.clear();}
+  let rescue=null,stage=0;
+  function rotor(bus) {
+    const ctx=bus.context,source=ctx.createBufferSource(),level=ctx.createGain(),pan=ctx.createStereoPanner();
+    const buffer=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),data=buffer.getChannelData(0);
+    let wind=0;
+    for(let i=0;i<data.length;i++) {
+      const t=i/ctx.sampleRate,blade=.5+.5*Math.sin(TAU*17*t+.12*Math.sin(TAU*4*t));
+      wind=.87*wind+.13*(Math.random()*2-1);
+      data[i]=(.14+.85*blade**4)*(.45*Math.sin(TAU*68*t)+wind)+.09*Math.sin(TAU*216*t);
+    }
+    source.buffer=buffer;source.loop=true;
+    level.gain.value=0;source.connect(level).connect(pan).connect(bus);source.start();
+    return {level,pan,stop(){source.stop();pan.disconnect();}};
+  }
+  function stop() {for (const s of voices) s.stop();voices.clear();rescue?.stop();rescue=null;}
   function update(dt,session,pose) {
     if (!dt || !audio.running || !audio.bus || audio.muted) {stop();return;}
     const {state,player,remote}=session;
+    const op=state.operation;
+    const next=op?Number(linked(op))+Number(op.depot)+Number(op.called)+Number(op.won):0;
+    if(next>stage) play('bonus',.23,0,.8+next*.12);
+    stage=next;
+    if(op?.called && !state.over) {
+      rescue ??= rotor(audio.bus);
+      const site=op.sites[2],t=1-op.flight/SITES[2].duration;
+      const p={x:site.x+Math.sin(site.yaw)*110*t*t,z:site.z+Math.cos(site.yaw)*110*t*t};
+      const now=audio.bus.context.currentTime,range=distance(p,pose);
+      rescue.level.gain.setTargetAtTime(.34/(1+range*.046),now,.15);
+      rescue.pan.pan.setTargetAtTime(((p.z-pose.z)*Math.sin(pose.yaw)-(p.x-pose.x)*Math.cos(pose.yaw))/(range+9),now,.1);
+    } else if(rescue) {rescue.stop();rescue=null;}
     if (round!==state.round) {round=state.round;play('alarm',.22,0,.93+Math.random()*.13);}
     if (state.over) return;
     state.powers.forEach((t,i)=>{

@@ -28,7 +28,7 @@ export function createLobby({onOpen,onLeave,locations,action,resetPanel}) {
     hint.hidden=!mode || connecting;
     hint.textContent=joining?'Enter the code from your host. You’ll start together at their location.':
       host?'Pick a location to get a code. The player who joins will see your chosen address.':
-      'Survive on foot. Earn points, unlock guns and upgrade between waves.';
+      'Survive endless waves or secure the relay and depot to call for extraction. Earn points for upgrades.';
     action.querySelector('span').textContent=host?'Host':mode?'Play':'Launch';
     status.textContent=message;status.hidden=!message;
     invite.hidden=!connecting || !host;

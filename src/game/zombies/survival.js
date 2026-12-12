@@ -1,4 +1,5 @@
 import {GUNS,survivor,buy} from './arsenal.js';
+import {advanceOperation,createOperation,linked} from './operation.js';
 // Only the host advances the round. Positions are supplied in player order, host first.
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 export const REVIVE_SECONDS=2.5;
@@ -15,7 +16,8 @@ export function createSurvival(count,terrain,random=Math.random) {
   const players=Array.from({length:count},survivor);
   const enemies=[];
   const drops=[],powers=POWERS.map(()=>0);
-  const state={players,enemies,drops,powers,round:1,delay:6,left:0,over:false};
+  const state={players,enemies,drops,powers,round:1,delay:6,left:0,over:false,operation:null};
+  let planned=false,surge=0;
   let serial=0,spawnIn=0,burst=0,kills=0;
 
   function supplies(dt,poses) {
@@ -88,6 +90,21 @@ export function createSurvival(count,terrain,random=Math.random) {
         }
       } else if ((p.rest+=dt)>5) p.hp=Math.min(p.max,p.hp+dt*12);
     }
+    if (!planned) {
+      const sites=terrain.sites?.(poses[0]);
+      if (sites) state.operation=createOperation(sites);
+      planned=true;
+    }
+    const op=state.operation;
+    if (op) {
+      const called=op.called;
+      advanceOperation(state,dt,poses,terrain.visible);
+      if (op.won) return;
+      if (!called && op.called) {
+        if (state.delay) {state.delay=Math.min(2,state.delay);surge=4*count;}
+        else state.left+=4*count;
+      }
+    }
     for (let i=enemies.length-1;i>=0;i--) {
       const e=enemies[i];
       if (e.burst && (e.burst.ttl-=dt)<=0) delete e.burst;
@@ -96,14 +113,16 @@ export function createSurvival(count,terrain,random=Math.random) {
     if (state.delay>0) {
       state.delay=Math.max(0,state.delay-dt);
       if (state.delay) return;
-      state.left=(6+3*(state.round-1))*count;
+      state.left=(6+3*(state.round-1))*count+surge;
+      surge=0;
     }
     const alive=poses.filter((_,i)=>players[i].hp>0);
     const active=enemies.filter(e=>e.fall===null);
     if ((spawnIn-=dt)<=0 && active.length<state.left && enemies.length<MAX_ACTIVE) {
       const target=alive[serial%alive.length];
       const at=terrain.spawn(target,poses,random);
-      spawnIn=at?Math.max(.23,1.15-.07*state.round)/count:.25;
+      const rush=op && (op.called || op.relay>0 && !linked(op));
+      spawnIn=at?Math.max(.23,1.15-.07*state.round)*(rush?.62:1)/count:.25;
       if (at) {
         const id=++serial,brute=state.round>=3 && id%8===0;
         const speed=Math.min(5,1.25+state.round*.22+random()*.55+(state.round>=2 && id%4===0?1.45:0));
@@ -127,7 +146,9 @@ export function createSurvival(count,terrain,random=Math.random) {
         if (p.hp && !p.shield && !powers[2] && distance(e,target)<(e.brute?2.15:1.8) && reach>-.05 && terrain.visible(e,target)) {
           p.shield=.4;
           p.hurtYaw=Math.atan2(e.x-target.x,e.z-target.z);
-          p.hp=Math.max(0,p.hp-(e.brute?46:26));p.rest=0;
+          const damage=e.brute?46:26,blocked=Math.min(p.armor,damage);
+          p.armor-=blocked;
+          p.hp=Math.max(0,p.hp-damage+blocked);p.rest=0;
           if (players.every(player=>!player.hp)) {state.over=true;break;}
         }
         continue;
