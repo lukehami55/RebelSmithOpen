@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mapInput,readPad,stick,controls,unlatch} from './input.js';
+import {createInput,mapInput,readPad,stick,controls,unlatch} from './input.js';
 import {familyOf,pickPad,standard} from '../ui/device.js';
 
 const raw=(keys=[],pressed=[],extra={})=>({keys:new Set(keys),pressed:new Set(pressed),look:[0,0],...extra});
@@ -11,6 +11,16 @@ test('driving keys',()=>{
   assert.deepEqual([m.throttle,m.steer,m.boost,m.handbrake],[1,1,true,true]);
   assert.equal(mapInput(raw(['ArrowDown']),'drive').throttle,-1);
   assert.equal(mapInput(raw(['KeyW','KeyS']),'drive').throttle,0);
+});
+test('shoulder checks are held, cancel in pairs and only exist when driving',()=>{
+  const q=raw(['KeyQ','KeyW','KeyD']);
+  for (const m of ['fly','walk']) assert.equal(mapInput(q,m).glance,undefined);
+  const drive=mapInput(q,'drive');
+  assert.deepEqual([drive.glance,drive.throttle,drive.steer],[1,1,1]);
+  assert.equal(mapInput(raw(['KeyZ']),'drive').glance,-1);
+  assert.equal(mapInput(raw(['KeyQ','KeyZ']),'drive').glance,0);
+  assert.equal(mapInput(raw([],['KeyQ']),'drive').glance,0);
+  assert.ok(controls.some(([group,,key])=>group==='Driving' && key==='key:Q Z'));
 });
 test('mode, view, attack and map keys are edges',()=>{
   const m=mapInput(raw([],['Digit3','KeyV','KeyF','KeyM','KeyE']),'walk');
@@ -76,4 +86,87 @@ test('pad families and the pad in use',()=>{
   const raw054c=standard({id:'054c-0ce6-Wireless Controller',index:0,mapping:'',axes:[0,0,.2,-1,-1,.4],buttons:Array.from({length:14},(_,i)=>({value:i===1?1:0}))});
   assert.equal(raw054c.buttons[0],1);
   assert.deepEqual(raw054c.axes,[0,0,.2,.4]);
+});
+
+function rig(t) {
+  const win=globalThis.window=new EventTarget(),doc=globalThis.document=new EventTarget(),dom=new EventTarget();
+  doc.documentElement={dataset:{}};
+  const controller={index:0,id:'Test',connected:true,mapping:'standard',axes:[0,0,0,0],buttons:Array(17).fill(0)};
+  const state={lost:0,pads:[controller]};
+  const input=createInput(dom,{getGamepads:()=>state.pads,onLost:()=>state.lost++});
+  const send=(to,type,p={})=>to.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),p));
+  const key=(code,repeat=false)=>send(win,'keydown',{code,repeat});
+  t.after(()=>{input.dispose();delete globalThis.window;delete globalThis.document;});
+  return {win,doc,dom,controller,input,state,send,key};
+}
+
+test('blur, tab changes and pause drop camera edges, held keys, drags and wheel deltas',t=>{
+  const {win,doc,dom,input,send,key}=rig(t);
+  for (const reason of ['blur','visibility','pause']) {
+    key('KeyZ');key('KeyV');
+    assert.equal(input.poll().view,true);
+    assert.equal(input.poll().glance,-1);
+    send(dom,'pointerdown',{button:0,pointerId:5,clientX:10,clientY:10});
+    send(dom,'wheel',{deltaY:50});
+    key('KeyV');
+    if (reason==='blur') send(win,'blur');
+    if (reason==='visibility') {doc.hidden=true;send(doc,'visibilitychange');}
+    if (reason==='pause') input.setEnabled(false);
+    key('KeyQ');key('KeyV');
+    assert.equal(input.poll().view,false);
+    send(win,'focus');doc.hidden=false;send(doc,'visibilitychange');input.setEnabled(true);
+    send(dom,'pointermove',{pointerId:5,clientX:90,clientY:60});
+    key('KeyZ',true);
+    const i=input.poll();
+    assert.deepEqual([i.view,i.glance,i.lookX,i.lookY,i.wheel],[false,0,0,0,0]);
+  }
+  input.dispose();key('KeyQ');assert.equal(input.poll().glance,0);
+});
+
+test('analog controls and camera click rearm independently after pause and same-slot reconnect',t=>{
+  const {controller:c,input,state,win,send}=rig(t);
+  const sample=()=>{const i=input.poll();return [i.steer,i.stickY,i.view,i.throttle];};
+  c.axes=[1,0,0,-1];c.buttons[11]=1;c.buttons[7]=.23;
+  assert.ok(input.poll().throttle>0);
+  input.setEnabled(false);
+  assert.deepEqual(sample(),[0,0,false,0]);
+  input.setEnabled(true);
+  assert.deepEqual(sample(),[0,0,false,0]);
+  c.axes[0]=.1;c.buttons[11]=0;c.buttons[7]=.06;
+  sample();
+  c.axes[0]=1;c.buttons[11]=1;c.buttons[7]=1;
+  assert.deepEqual(sample(),[1,0,true,0]);
+  c.connected=false;
+  send(win,'gamepaddisconnected',{gamepad:c});
+  assert.deepEqual(sample(),[0,0,false,0]);
+  assert.equal(state.lost,1);
+  c.connected=true;
+  assert.deepEqual(sample(),[0,0,false,0]);
+  c.axes.fill(0);c.buttons.fill(0);sample();
+  c.axes[3]=1;c.buttons[11]=1;c.buttons[7]=1;
+  assert.deepEqual(sample(),[0,1,true,1]);
+  state.pads=[];sample();sample();
+  assert.equal(state.lost,2);
+});
+
+test('drive, walk, drone and return consume held actions once per press across handoffs',t=>{
+  const {controller:c,input,key,dom,send}=rig(t);
+  key('KeyQ');key('Space');c.buttons[7]=1;c.buttons[11]=1;
+  assert.equal(input.poll().view,true);
+  input.setMode('walk');
+  let i=input.poll();
+  assert.deepEqual([i.view,i.fire,i.jump],[false,false,false]);
+  send(dom,'pointerdown',{button:0,pointerType:'touch',pointerId:2,clientX:10,clientY:10});
+  send(dom,'pointermove',{pointerId:2,clientX:20,clientY:20});
+  input.setMode('fly');
+  i=input.poll();
+  assert.deepEqual([i.rise,i.view,i.lookX,i.lookY],[0,false,0,0]);
+  c.buttons.fill(0);input.poll();
+  key('KeyV');assert.equal(input.poll().view,true);
+  input.setMode('drive');
+  i=input.poll();
+  assert.deepEqual([i.throttle,i.view,i.handbrake,i.glance],[0,false,false,0]);
+  c.buttons[11]=1;key('KeyQ');
+  i=input.poll();
+  assert.deepEqual([i.view,i.glance],[true,1]);
 });
