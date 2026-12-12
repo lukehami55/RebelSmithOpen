@@ -9,7 +9,7 @@ export function createDrone({scene,world,assets}) {
   const flight=createFlight(world),s=flight.state,group=new THREE.Group(),tilt=new THREE.Group();
   group.name='Drone';group.rotation.order='YXZ';
   group.add(tilt);scene.add(group);
-  let mixer=null;
+  let mixer=null,rise=0;
   const props=[];
   assets.load('drone-cesium.glb').then(gltf=>{
     if (!gltf) return;
@@ -29,7 +29,14 @@ export function createDrone({scene,world,assets}) {
   });
   return {
     ...flight,group,
-    update(dt,input,yaw,opts) {flight.update(dt,input,yaw,opts);},
+    place(...args) {rise=0;flight.place(...args);},
+    update(dt,input,yaw,opts) {
+      // Horizontal acceleration is damped in flight. Ease into climb as well,
+      // releasing faster so a tap still makes a small height correction.
+      const want=input.rise || 0;
+      rise=opts?.hover?0:damp(rise,want,want*rise>=0 && want?9:22,dt);
+      flight.update(dt,{...input,rise},yaw,opts);
+    },
     render(dt,active) {
       group.position.set(s.x,s.y,s.z);
       group.rotation.set(s.pitch,s.yaw,s.roll,'YXZ');

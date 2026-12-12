@@ -57,6 +57,7 @@ button,input,select{font:inherit;color:inherit}
 .places button:hover{color:var(--ice);border-color:var(--gunmetal)}
 .row{display:flex;flex-wrap:wrap;gap:.6rem}
 .credit{font-size:.8rem;color:#78818b}
+.launch-switch{display:none}
 
 /* Map */
 .sheet-side .map{position:absolute;inset:0}
@@ -69,9 +70,33 @@ button,input,select{font:inherit;color:inherit}
 .kicker{margin:0}
 .attribution{position:fixed;max-width:calc(100vw - 1.2rem);text-align:right;right:.6rem;bottom:.35rem;z-index:5;font-size:.68rem;color:rgb(255 255 255 / .62);text-shadow:0 1px 2px rgb(0 0 0 / .6);pointer-events:none}
 @media (max-width:900px){
-  .sheet{grid-template-columns:1fr;grid-template-rows:auto minmax(15rem,1fr);overflow-y:auto}
-  .sheet-main{overflow:visible;border-right:0;padding-bottom:1.2rem}
+  .sheet{bottom:auto;height:100dvh;container-type:size;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+  .sheet-main{gap:1.1rem;border-right:0;padding:max(1.2rem,env(safe-area-inset-top)) max(1.25rem,env(safe-area-inset-right)) max(1rem,env(safe-area-inset-bottom)) max(1.25rem,env(safe-area-inset-left))}
+  .sheet-main>*{flex-shrink:0}
+  .sheet-main .brand img{max-width:56%;height:auto}
   .sheet-main>:nth-child(2){margin-top:.4rem}
+  .launch-switch{display:flex;background:var(--graphite);border-radius:3px}
+  .launch-switch button{flex:1;min-height:44px;background:none;border:0;border-bottom:3px solid transparent;cursor:pointer;font-weight:600;color:var(--grey)}
+  .launch-switch button[aria-pressed=true]{border-color:var(--neon);color:var(--ice)}
+  .sheet:not(.pinning) .sheet-side,.sheet.pinning .sheet-main>:not(.launch-switch,.finder){display:none}
+  .sheet.pinning{grid-template-rows:auto minmax(0,1fr)}
+  .sheet.pinning .sheet-main{padding-block:max(.6rem,env(safe-area-inset-top)) .6rem;gap:.6rem}
+  @container (max-height:580px){
+    .sheet-main>:is(.brand,h1,.lead){display:none}
+    .sheet-main{padding-block:max(.6rem,env(safe-area-inset-top)) .6rem;gap:.6rem}
+  }
+  .sheet.pinning .sheet-main{max-height:60dvh}
+  .sheet-main .status:empty,.sheet.pinning .status:not(.bad){display:none}
+  .sheet-main .suggest{right:calc(-1 * var(--launch) - .35rem);max-height:clamp(5rem,100cqh - 9rem,19rem)}
+  .sheet-main .places button,.sheet-main .suggest button{min-height:44px}
+  .sheet-main .clear{width:44px;height:44px;top:2px;right:0}
+  .sheet-main .find{--launch:6.3rem;flex-wrap:nowrap;gap:.35rem}
+  .sheet-main .field{flex:1}
+  .sheet-main .field input{height:3rem;padding-left:.7rem;font-size:1rem}
+  .sheet-main .find .btn.primary{flex:none;width:var(--launch);height:3rem;padding:0;font-size:1.3rem}
+  .sheet-side .map-note{top:.6rem;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .sheet-side .map .maplibregl-ctrl-group button{width:44px;height:44px}
+  .sheet-side .map .maplibregl-ctrl-bottom-right{bottom:env(safe-area-inset-bottom);right:env(safe-area-inset-right)}
   .credit{display:none}
   .find{flex-wrap:wrap}.field{flex-basis:100%}.find .btn.primary{flex:1}
 }

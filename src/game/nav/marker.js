@@ -2,7 +2,7 @@
 // way when the place is out of sight, and a line under the compass saying what it is and how to put it away.
 import * as THREE from 'three';
 import {glyph} from '../../ui/glyphs.js';
-import {say} from './geo.js';
+import {say,compass} from './geo.js';
 import {clamp} from '../core/math.js';
 
 const el=(tag,cls,parent,html='')=>{const e=document.createElement(tag);e.className=cls;e.innerHTML=html;parent.append(e);return e;};
@@ -10,7 +10,7 @@ export function createMarker({root,camera}) {
   const tag=el('div','gk-way',root,'<svg viewBox="0 0 40 40" aria-hidden="true"><path class="arrow" d="M20 1 27 10H13z"/><path class="gem" d="M20 11 29 20 20 29 11 20z"/></svg><b></b>'),far=tag.querySelector('b'),arrow=tag.querySelector('.arrow');
   const line=el('div','gk-line',root,`<b></b><em></em><span class="tip">${glyph('mark')}<i class="w-hide">Hide</i><i class="w-show">Show waypoint</i><i class="w-clear">hold to clear</i></span><u></u>`),name=line.querySelector('b'),dist=line.querySelector('em'),bar=line.querySelector('u');
   const p=new THREE.Vector3(),dir=new THREE.Vector3();
-  let shownFar='',shownName='',tipUntil=0,key='';
+  let shownFar='',shownName='',shownDirection='',tipUntil=0,key='';
   const set=(e,c,v)=>{if (e.classList.contains(c)!==!!v) e.classList.toggle(c,!!v);};
   return {update(mark,s,units) {
     const on=Boolean(mark);
@@ -19,7 +19,10 @@ export function createMarker({root,camera}) {
     const now=performance.now(),k=mark.lat+','+mark.lon+mark.hidden;
     if (k!==key) {key=k;tipUntil=now+9000;}
     const d=say(mark.distance,units);
-    if (d!==shownFar) {shownFar=d;far.textContent=d;dist.textContent=d;}
+    if (d!==shownFar) {shownFar=d;far.textContent=d;}
+    const direction=compass(Math.atan2(mark.x-s.focus.x,s.focus.z-mark.z)*180/Math.PI);
+    const guide=s.mode==='drive'?d+' · '+direction:s.mode==='fly'?'Fly '+direction+' · '+d:(s.walker.swimming?'Swim ':'Walk ')+direction+' · '+d;
+    if (guide!==shownDirection) {shownDirection=guide;dist.textContent=guide;}
     if (mark.title!==shownName) {shownName=mark.title;name.textContent=mark.title;}
     set(line,'hidden',mark.hidden);
     set(line,'tell',now<tipUntil || s.hold>0 || mark.hidden);

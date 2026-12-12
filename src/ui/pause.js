@@ -45,7 +45,7 @@ export function createPause({settings,controls,hour,season,here,waypoint,onResum
     },
     destination() {
       chosenBox=el('section',{className:'chosen',hidden:true});
-      finder=createFinder({inline:true,near:here,player:here,onGo:p=>choice(p,true),onClear:()=>{chosenBox.hidden=true;},onChoose(p,{fly}) {map?.show(p,{fly,zoom:p.exact || !p.kind || p.kind==='house'?15.5:p.kind==='street'?14.5:11.5});choice(p);},placeholder:'Search an address or place'});
+      finder=createFinder({inline:true,near:here,player:here,onGo:p=>choice(p,true),onClear:()=>{chosenBox.hidden=true;map?.clear();},onChoose(p,{fly}) {map?.show(p,{fly,zoom:p.exact || !p.kind || p.kind==='house'?15.5:p.kind==='street'?14.5:11.5});choice(p);},placeholder:'Search an address or place'});
       return [back(),el('h1',{textContent:'Where to?'}),finder.root,chosenBox,el('p',{className:'or',textContent:'Search, or click the map.'}),foot()];
     },
     settings:()=>[back(),el('h1',{textContent:'Settings'}),el('div',{className:'settings'},...settings.map(setting)),foot()],
@@ -83,7 +83,7 @@ export function createPause({settings,controls,hour,season,here,waypoint,onResum
     import('./map.js').then(m=>m.createMap({container:mapBox,start:{...at,zoom:13},player:at,mark:waypoint.mark,onPin:(lat,lon)=>finder?.pin(lat,lon)})).then(made=>{
       if (mine!==mapJob) {made.dispose();return;}
       map=made;
-      if (finder?.chosen) map.show(finder.chosen,{fly:false});
+      if (finder?.chosen) map.show(finder.chosen,{jump:true});
     },error=>{console.warn(error);side.hidden=true;}).finally(()=>{delete mapBox.dataset.loading;});
   }
   function closeMap() {mapJob++;map?.dispose();map=null;mapBox.replaceChildren();side.hidden=true;delete mapBox.dataset.loading;}
@@ -93,7 +93,7 @@ export function createPause({settings,controls,hour,season,here,waypoint,onResum
     root.dataset.panel=name;
     column.replaceChildren(...panels[name]().filter(Boolean));
     column.scrollTop=0;
-    if (name==='destination') {openMap();finder.input.focus({preventScroll:true});}
+    if (name==='destination') {openMap();if (!matchMedia('(pointer: coarse)').matches) finder.input.focus({preventScroll:true});}
     else if (focus && column.querySelector(focus)) column.querySelector(focus).focus();
     else nav().focusFirst();
   }

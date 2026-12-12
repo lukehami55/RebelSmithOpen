@@ -20,16 +20,19 @@ export const PLACES=[
 export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,settings,controls,here,hour,season,waypoint}) {
   let mode='start',map=null,chosen=null,finder=null;
   const sheet=el('section',{className:'sheet'}),main=el('div',{className:'sheet-main scroll'}),side=el('div',{className:'sheet-side'});
-  const mapBox=el('div',{className:'map','aria-label':'Map. Click to drop a pin.'}),mapNote=el('p',{className:'map-note',textContent:'Click the map to drop a pin, then launch there.'});
+  const mapBox=el('div',{className:'map','aria-label':'Map. Pick a spot to drop a pin.'}),mapNote=el('p',{className:'map-note'});
+  const narrow=matchMedia('(max-width:900px)'),viewport=window.visualViewport;
+  const switcher=el('div',{className:'launch-switch',role:'group','aria-label':'Choose a starting point'},
+    ...['Search','Map'].map((textContent,i)=>el('button',{type:'button',textContent,onclick:()=>panel(i===1)})));
   side.append(mapBox,mapNote);
   sheet.append(main,side);
   const nav=createMenuNav({
     root:()=>mode==='pause'?pause.root:mode==='start'?sheet:mode==='loading'?arrival.root:null,
-    onBack() {if (mode==='pause') pause.back();else if (mode==='start') finder?.back();},
+    onBack() {if (mode==='pause') pause.back();else if (mode==='start' && !finder?.back() && narrow.matches) panel(false);},
     onMenu() {if (mode==='pause') onResume();},
   });
   const pause=createPause({settings,controls,hour,season,here,waypoint,onResume,onSetting,onTravel,nav:()=>nav});
-  const arrival=createArrival({onCancel() {onCancel();start();}});
+  const arrival=createArrival({onCancel() {onCancel();start();},onRetry:place=>onOpen({...place})});
   const stage=['scene','hud'].map(id=>document.getElementById(id));
   document.body.append(sheet,arrival.root,pause.root,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));
   // Behind a menu nothing can be clicked, focused or typed into.
@@ -42,13 +45,34 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
     nav.reset();
   }
 
+  // A phone keyboard can cover the lower half of the layout viewport.
+  function fit() {
+    if (mode!=='start') return;
+    if (narrow.matches && viewport) {
+      sheet.style.top=viewport.offsetTop+'px';
+      sheet.style.height=viewport.height+'px';
+    } else {sheet.style.top='';sheet.style.height='';}
+    if (!narrow.matches || sheet.classList.contains('pinning')) openMap();
+  }
+  function panel(pinning) {
+    if (pinning) finder.showMap();
+    sheet.classList.toggle('pinning',pinning);
+    switcher.children[0].setAttribute('aria-pressed',String(!pinning));
+    switcher.children[1].setAttribute('aria-pressed',String(pinning));
+    main.scrollTop=0;
+    fit();
+  }
+  narrow.addEventListener('change',fit);
+  viewport?.addEventListener('resize',fit);
+  viewport?.addEventListener('scroll',fit);
+  const zoomFor=p=>p.exact || !p.kind || p.kind==='house'?16:p.kind==='street'?15:12.5;
   function openMap() {
     if (map || mapBox.dataset.loading) {map?.resize();return;}
     mapBox.dataset.loading='1';
     import('./map.js').then(m=>m.createMap({container:mapBox,onPin:(lat,lon)=>finder?.pin(lat,lon)})).then(made=>{
       map=made;
       if (mode!=='start') closeMap();
-      else if (chosen) map.show(chosen,{fly:false});
+      else if (chosen) map.show(chosen,{jump:true,zoom:zoomFor(chosen)});
     },error=>{mapNote.textContent='The map could not load. Type an address instead.';console.warn(error);}).finally(()=>{delete mapBox.dataset.loading;});
   }
   // The map holds a graphics context of its own; give it back while playing.
@@ -59,23 +83,26 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
     arrival.cut();pause.close();
     sheet.hidden=false;
     mapNote.hidden=false;
-    if (!chosen) mapNote.textContent='Click the map to drop a pin, then launch there.';
-    finder=createFinder({action:btn('Launch',{type:'submit',className:'primary'}),near:()=>{const c=map?.centre();return c && c.zoom>5?c:null;},onGo:onOpen,
-      onClear() {chosen=null;},
+    const resetPin=()=>{chosen=null;map?.clear();mapNote.textContent='Pick a spot on the map, then launch there.';};
+    if (!chosen) resetPin();
+    finder=createFinder({action:btn('Launch',{type:'submit',className:'primary'}),placeholder:narrow.matches?'Address or place':'Address, place or lat, lon',near:()=>{const c=map?.centre();return c && c.zoom>5?c:null;},onGo:onOpen,
+      onClear:resetPin,
       onChoose(place,{fly}) {
         chosen=place;
-        map?.show(place,{fly,zoom:place.exact || !place.kind || place.kind==='house'?16:place.kind==='street'?15:12.5});
-        finder?.say(place.exact===false && place.kind && place.kind!=='house'?'Ready to launch. Drag the pin to fine-tune the spot.':'Ready to launch.');
+        map?.show(place,{fly,jump:fly && narrow.matches,zoom:zoomFor(place)});
+        if (narrow.matches) finder.input.blur();
+        finder?.say(place.exact===false && place.kind && place.kind!=='house'?'Ready to launch. Adjust the pin on the map if needed.':'Ready to launch.');
         mapNote.textContent=place.name;
       }});
     if (chosen) finder.choose(chosen,{fly:false});
+    finder.input.addEventListener('focus',()=>{if (narrow.matches) panel(false);});
     main.replaceChildren(brand(),
       el('h1',{},el('span',{textContent:'Any address.'}),el('span',{className:'neon',textContent:'Your open world.'})),
       el('p',{className:'lead',textContent:'Pick a spot anywhere in the lower 48. Its streets, homes, trees and water are rebuilt in 3D from national survey data, then you drive, walk or fly it.'}),
-      finder.root,el('p',{className:'or',textContent:'Or start from'}),el('div',{className:'places'},...PLACES.map(([name,lat,lon])=>el('button',{type:'button',textContent:name,onclick:()=>onOpen({name,lat,lon})}))),
+      switcher,finder.root,el('p',{className:'or',textContent:'Or start from'}),el('div',{className:'places'},...PLACES.map(([name,lat,lon])=>el('button',{type:'button',textContent:name,onclick:()=>onOpen({name,lat,lon})}))),
       el('p',{className:'credit',textContent:'Built live from USGS elevation and LiDAR, USDA aerial imagery and Overture / OpenStreetMap data.'}));
-    openMap();
-    if (!matchMedia('(pointer: coarse)').matches) setTimeout(()=>mode==='start' && finder.input.focus(),60);
+    panel(false);
+    if (!narrow.matches && !matchMedia('(pointer: coarse)').matches) setTimeout(()=>mode==='start' && finder.input.focus(),60);
   }
 
   const toastBox=el('div',{className:'toast',role:'status'});

@@ -52,7 +52,7 @@ export function createMapPainter({world,index}) {
    * marks {car,person,drone,target,radius,pin}; player {x,z,yaw}; waypoint {x,z,hidden}; limit: most names; north false hides the N.
    * Returns whether street pictures were there to draw.
    */
-  function draw(ctx,w,h,dpr,view,{player,marks,waypoint=null,now,north=true,limit=5,size=10,avoid=34}) {
+  function draw(ctx,w,h,dpr,view,{player,marks,waypoint=null,road=null,now,north=true,limit=5,size=10,avoid=34}) {
     ctx.setTransform(dpr,0,0,dpr,0,0);
     ctx.fillStyle=C.land;ctx.fillRect(0,0,w,h);
     const cx=w/2,cy=h*view.anchor,reach=Math.hypot(w/2,Math.max(cy,h-cy))/view.scale,cos=Math.cos(view.rotation),sin=Math.sin(view.rotation);
@@ -71,6 +71,15 @@ export function createMapPainter({world,index}) {
       ctx.imageSmoothingQuality='high';
       if (got.under && got.fade<1) stamp(got.under,1);
       stamp(got.picture,got.fade);
+    }
+    if (road && view.scale>.15) {
+      ctx.translate(-view.x,-view.z);
+      ctx.lineJoin=ctx.lineCap='round';
+      for (let pass=0;pass<2;pass++) {
+        ctx.strokeStyle=pass?'#fff':C.ink;
+        ctx.lineWidth=(pass?2.5:5.5)/view.scale;
+        for (const lane of road.lanes) ctx.stroke(lanePath(lane));
+      }
     }
     ctx.restore();
     const at=(x,z)=>{const dx=(x-view.x)*view.scale,dz=(z-view.z)*view.scale;return [cx+dx*cos-dz*sin,cy+dx*sin+dz*cos];};
@@ -116,27 +125,30 @@ export function createMapPainter({world,index}) {
   function names(ctx,w,h,p,view,at,me,limit,size,avoid) {
     boxes.length=0;
     let drawn=0;
+    const shown=new Set();
     const put=(x,y,a,half,tall)=>{
       const r=Math.abs(Math.cos(a))*half+Math.abs(Math.sin(a))*tall+3,q=Math.abs(Math.sin(a))*half+Math.abs(Math.cos(a))*tall+3;
       if (x-r<2 || x+r>w-2 || y-q<2 || y+q>h-2 || me && Math.abs(x-me[0])<r+avoid*.5 && Math.abs(y-me[1])<q+avoid*.5) return false;
+      if (view.id==='full' && (y-q<52 || x+r>w-66 && y-q<164)) return false;
       for (const b of boxes) if (Math.abs(b[0]-x)<b[2]+r && Math.abs(b[1]-y)<b[3]+q) return false;
       boxes.push([x,y,r,q]);
       return true;
     };
     ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';ctx.strokeStyle='rgba(11,12,14,.92)';
-    if (view.scale<.09) {
+    if (view.scale<.09 || view.id==='full') {
       ctx.font=`650 ${size+1.5}px ${FONT}`;ctx.fillStyle='#f5f7fa';ctx.lineWidth=3.5;
-      for (const n of p.places.slice().sort((a,b)=>'city town suburb village'.indexOf(a.c)-'city town suburb village'.indexOf(b.c))) {
+      for (const n of p.places) {
         const [x,y]=at(n.x,n.z);
-        if (drawn>limit*2) break;
-        if (n.c==='state' || !put(x,y,0,measure(ctx,n.t,size+1.5)/2,9)) continue;
-        ctx.strokeText(n.t,x,y);ctx.fillText(n.t,x,y);drawn++;
+        if (drawn>=(view.scale<.09?limit:3)) break;
+        if (shown.has(n.t) || !put(x,y,0,measure(ctx,n.t,size+1.5)/2,9)) continue;
+        ctx.fillStyle=n.c==='water'?'#b5e5ff':'#f5f7fa';
+        ctx.strokeText(n.t,x,y);ctx.fillText(n.t,x,y);shown.add(n.t);drawn++;
       }
     }
     ctx.font=`600 ${size}px ${FONT}`;ctx.lineWidth=3;
-    const shown=new Set();
     for (const n of p.names) {
       if (drawn>=limit) break;
+      if (n.k<2 && view.scale<.38 || n.k===0 && view.scale<1) continue;
       if (shown.has(n.t)) continue;
       const wide=measure(ctx,n.t,size);
       if (n.len*view.scale<wide*.85) continue;

@@ -7,11 +7,11 @@ import {attachNet,RANK as NET,tileGeo} from '../../data/net.js';
 import {MapSource} from '../../data/sources.js';
 import {INK} from './map-worker-ink.js';
 
-const TEMPLATE='https://tiles.openfreemap.org/planet',LAYERS=new Set(['water','waterway','landcover','landuse','park','building','transportation','transportation_name','place','aeroway']);
+const TEMPLATE='https://tiles.openfreemap.org/planet',LAYERS=new Set(['water','water_name','waterway','landcover','landuse','park','building','transportation','transportation_name','place','aeroway']);
 // A tile is drawn between about 350 and 700 pixels wide.
 const ZOOMS=[[.2,14],[.1,13],[.05,12],[.025,11],[.0125,10],[.006,9],[.003,8],[0,7]],KEEP=110;
 const RANK={service:0,track:0,minor:1,minor_construction:1,raceway:1,busway:1,tertiary:2,secondary:3,primary:3,trunk:4,motorway:4};
-const WIDTH=[3.5,6,7.5,8.5,11]; // metres
+const WIDTH=[2.4,4.5,6,7.5,9]; // metres
 let origin=null,epoch=0,template=null,line=false;
 // Footprints come from Overture's buildings (the open map lacks many houses), through the world's own network worker when there
 // is one, so that what the tiles of the world read is read once.
@@ -61,7 +61,12 @@ async function houses(z,x,y) {
 /** One tile as paths in metres from its own corner. */
 function build(layers,z,x,y) {
   const [x0,z0]=toWorld(latOf(y,z),x/2**z*360-180,origin),[x1,z1]=toWorld(latOf(y+1,z),(x+1)/2**z*360-180,origin);
-  const path=()=>new Path2D(),out={x0,z0,x1,z1,green:path(),park:path(),water:path(),river:path(),building:path(),runway:path(),rail:path(),foot:path(),road:Array.from({length:5},path),names:[],places:[]};
+  const path=()=>new Path2D(),out={x0,z0,x1,z1,green:path(),park:path(),water:path(),river:path(),building:path(),runway:path(),rail:path(),foot:path(),roads:[],names:[],places:[]};
+  const road=(level,k)=>{
+    let deck=out.roads.find(d=>d.level===level);
+    if (!deck) {deck={level,paths:[]};out.roads.push(deck);}
+    return deck.paths[k]??=path();
+  };
   const at=p=>{const [a,b]=toWorld(p[0],p[1],origin);return [a-x0,b-z0];};
   const ring=(p,pts)=>{pts.forEach((q,i)=>{const [a,b]=at(q);if (i) p.lineTo(a,b);else p.moveTo(a,b);});p.closePath();};
   const area=(p,f)=>{for (const g of f.geom) {ring(p,g.outer);for (const h of g.holes) ring(p,h);}};
@@ -73,14 +78,15 @@ function build(layers,z,x,y) {
   each('water',f=>{if (f.type===3) area(out.water,f);});
   each('waterway',(f,t)=>{if (f.type===2 && t.brunnel!=='tunnel') line(out.river,f);});
   each('building',f=>{if (f.type===3) area(out.building,f);});
-  each('aeroway',f=>{if (f.type===3) area(out.runway,f);else if (f.type===2) line(out.road[0],f);});
+  each('aeroway',f=>{if (f.type===3) area(out.runway,f);else if (f.type===2) line(road(0,0),f);});
   each('transportation',(f,t)=>{
     if (f.type!==2) return;
     if (t.class==='rail' || t.class==='transit') {line(out.rail,f);return;}
     const k=RANK[t.class];
     if (k===undefined) {if (/path/.test(t.class)) line(out.foot,f);return;}
     if (k===0 && /driveway|parking_aisle/.test(t.service ?? '') && z<14) return;
-    line(out.road[k],f);
+    const level=Number(t.layer) || (t.brunnel==='bridge'?1:t.brunnel==='tunnel'?-1:0);
+    line(road(level,k),f);
     // The streets as lines too, for whoever draws them otherwise (the arriving model).
     if (z===14 && !(k===0 && /driveway|parking_aisle/.test(t.service ?? ''))) for (const pts of f.geom) {
       const flat=new Float32Array(pts.length*2);
@@ -88,6 +94,7 @@ function build(layers,z,x,y) {
       (out.lines ??=[]).push({k,flat});
     }
   });
+  out.roads.sort((a,b)=>a.level-b.level);
   each('transportation_name',(f,t)=>{
     const name=t['name:en'] ?? t.name ?? t.ref,k=RANK[t.class];
     if (!name || k===undefined || f.type!==2) return;
@@ -97,12 +104,14 @@ function build(layers,z,x,y) {
       if (run) out.names.push({t:name,k,...run});
     }
   });
-  each('place',(f,t)=>{
+  const anchor=(f,t,c)=>{
     const name=t['name:en'] ?? t.name;
-    if (!name || f.type!==1) return;
-    const p=f.geom[0]?.[0]!==undefined && Array.isArray(f.geom[0])?f.geom[0]:f.geom,[a,b]=toWorld(p[0],p[1],origin);
-    if (Number.isFinite(a) && /city|town|village|suburb|state/.test(t.class)) out.places.push({t:name,c:t.class,x:a,z:b});
-  });
+    if (!name || f.type!==1 || !f.geom.length) return;
+    const [lat,lon]=f.geom[0],[a,b]=toWorld(lat,lon,origin);
+    if (Number.isFinite(a+b)) out.places.push({t:name,c,x:a,z:b});
+  };
+  each('place',(f,t)=>{if (/^(city|town|village|suburb|neighbourhood)$/.test(t.class)) anchor(f,t,t.class);});
+  each('water_name',(f,t)=>anchor(f,t,'water'));
   return out;
 }
 /** The longest stretch of a street that bends little: where its name can lie. */
@@ -184,8 +193,16 @@ function paint(v) {
   each(t=>{
     if (s>.45) {c.strokeStyle=INK.path;c.lineWidth=1.2*px;c.setLineDash([4*px,3*px]);c.stroke(t.foot);c.setLineDash([]);}
     c.strokeStyle=INK.rail;c.lineWidth=Math.max(1.6,1.2*px);c.stroke(t.rail);
-    for (let k=base;k<5;k++) {c.strokeStyle=INK.casing;c.lineWidth=Math.max(WIDTH[k],(1+k*.7)*px)+2.4*px;c.stroke(t.road[k]);}
-    for (let k=base;k<5;k++) {c.strokeStyle=INK.road[k];c.lineWidth=Math.max(WIDTH[k],(1+k*.7)*px);c.stroke(t.road[k]);}
+    // Case each deck separately, so a crossing doesn't read as a junction.
+    for (const {level,paths} of t.roads) {
+      for (let pass=0;pass<2;pass++) for (let k=base;k<5;k++) {
+        if (!paths[k]) continue;
+        c.strokeStyle=pass?INK.road[k]:INK.casing;
+        c.globalAlpha=!pass?1:level<0?.5:k>=3 && t.roads.length>1?.7:1;
+        c.lineWidth=Math.max(WIDTH[k],(.8+k*.8)*px)+(pass?0:level?3.4*px:2*px);
+        c.stroke(paths[k]);
+      }
+    }
   });
   const half=v.size/2/s,inside=p=>Math.abs(p.x-v.x)<half && Math.abs(p.z-v.z)<half;
   const names=[];
@@ -193,8 +210,10 @@ function paint(v) {
     if (names.length>=140) break;
     if (!names.some(o=>o.t===n.t && Math.hypot(o.x-n.x,o.z-n.z)*s<150)) names.push(n);
   }
+  const order='city town suburb village neighbourhood water';
+  const places=list.flatMap(t=>t.places).filter(inside).sort((a,b)=>order.indexOf(a.c)-order.indexOf(b.c));
   const bitmap=canvas.transferToImageBitmap();
-  postMessage({type:'raster',id:v.id,epoch,bitmap,x:v.x,z:v.z,scale:s,size:v.size,complete,names,places:list.flatMap(t=>t.places).filter(inside)},[bitmap]);
+  postMessage({type:'raster',id:v.id,epoch,bitmap,x:v.x,z:v.z,scale:s,size:v.size,complete,names,places},[bitmap]);
 }
 self.onmessage=({data})=>{
   if (data.type==='net') {attachNet(data.port);line=true;}

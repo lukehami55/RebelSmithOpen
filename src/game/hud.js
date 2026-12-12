@@ -6,6 +6,7 @@ import {createFullMap} from './nav/full-map.js';
 import {createMarker} from './nav/marker.js';
 import {prompt as rich,glyph} from '../ui/glyphs.js';
 import {say} from './nav/geo.js';
+import {approach,roadAt} from './nav/guidance.js';
 import {MPH,clamp,wrap} from './core/math.js';
 
 const el=(tag,cls,parent,html)=>{const e=document.createElement(tag);if (cls) e.className=cls;if (html!==undefined) e.innerHTML=html;parent?.append(e);return e;};
@@ -31,10 +32,13 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
   const ammo=el('div','gk-ammo',root),ammoNum=el('b','',ammo,'30'),ammoSide=el('span','',ammo,'/ ∞'),ammoTag=el('em','',ammo,'M4');
   // Flight
   const fly=el('div','gk-fly',root),alt=el('div','',fly),altB=el('b','',alt,'0'),altU=el('span','',alt,'ft'),fs=el('div','',fly),fsB=el('b','',fs,'0'),fsU=el('span','',fs,'mph');
+  const heading=el('strong','',fly);
   // Crosshair
   const cross=el('div','gk-cross',root,'<i></i><i></i><i></i><i></i><u></u>'),hit=el('div','gk-hit',root,'<i></i><i></i><i></i><i></i>');
   const pill=el('div','gk-pill',root),ask=el('div','gk-prompt',root);
   const place=el('div','gk-place',root),street=el('b','',place),toast=el('div','gk-toast',root);
+  const hint=el('div','gk-hint',root),seen=new Set();
+  const tips={drive:'{throttle} Accelerate · {cycle} Switch modes',walk:'{move} Walk · {boost} Sprint',fly:'{rise} Rise · {descend} Descend · {view} Clean view'};
   const marker=createMarker({root,camera});
   // Minimap
   const mapBox=el('div','gk-map',root),canvas=el('canvas','',mapBox),ctx=canvas.getContext('2d',{alpha:false}),mapStreet=el('span','gk-street',mapBox);
@@ -42,7 +46,7 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
 
   const painter=createMapPainter({world,index});
   const view={id:'mini',x:0,z:0,scale:.9,rotation:0,anchor:.6};
-  let frame=0,streetName='',streetAt=-1e9,toastAt=0,last=null,nextStreet=0,northUp=false,box=[0,0,1];
+  let frame=0,streetName='',streetAt=-1e9,toastAt=0,last=null,nextStreet=0,northUp=false,box=[0,0,1],road=null,hintTime=0,capturing=false;
   const full=createFullMap({container,painter,index,units:()=>units,onToggle(open) {root.classList.toggle('is-mapped',open);},onPoint:p=>onMap?.(p),note,
     targeting:()=>last?.combat.targeting});
   const cache=new Map();
@@ -65,13 +69,32 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
     onMap?.({...painter.unproject(e.clientX-r.left,e.clientY-r.top,r.width,r.height,view),target:true});
   });
   function note(message) {text(toast,message);toast.classList.add('on');toastAt=performance.now()+2600;}
+  function capture(on) {
+    capturing=on;
+    flag(root,'is-capturing',on);
+  }
 
   /** s: the game's state(). */
   function update(dt,s) {
     last=s;
     frame++;
     const now=performance.now(),mode=s.mode,imperial=units==='imperial',speed=s.speed*(imperial?MPH:3.6);
-    if (root.dataset.mode!==mode) root.dataset.mode=mode;
+    if (root.dataset.mode!==mode) {
+      root.dataset.mode=mode;nextStreet=0;streetName='';streetAt=-1e9;
+      text(mapStreet,'');
+      hintTime=seen.has(mode)?0:8;
+      seen.add(mode);
+      html(hint,tips[mode]);
+    }
+    if (capturing) {
+      if (mode==='fly' && !full.open && !s.combat.targeting) return;
+      capture(false);
+    }
+    if (hintTime>0 && !full.open && !s.paused && now>toastAt) {
+      hintTime-=dt;
+      if (s.speed>1 && hintTime<7 || mode==='fly' && Math.abs(s.drone.vy)>1 && hintTime<6) hintTime=0;
+    }
+    flag(hint,'on',hintTime>0 && !s.combat.targeting && !s.combat.drawn && now>toastAt);
     text(unit,imperial?'mph':'km/h');text(fsU,imperial?'mph':'km/h');text(altU,imperial?'ft':'m');
     const deg=bearing(s.yaw);
     tape.style.transform=`translateX(${-(deg+180)/720*100}%)`;
@@ -80,6 +103,7 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
       text(num,String(Math.round(speed)));
       text(gear,boat?'':s.car.gear<0?'R':s.speed<.3 && s.car.throttle<.05?'N':String(s.car.gear));
       flag(drive,'boat',boat);
+      flag(drive,'compact',s.view==='cockpit' && s.car.dashboard);
       rpmFill.style.transform=`scaleX(${clamp((s.car.rpm-600)/6500,0,1).toFixed(3)})`;
       flag(rpm,'hot',s.car.rpm>6350);
       flag(drive,'plain',!s.car.own);flag(drive,'hurt',s.car.health<30 || s.car.fire>0);
@@ -93,7 +117,9 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
       flag(ammo,'low',c.ammo<=8);flag(ammo,'reload',c.reloading);
       if (c.reloading) ammo.style.setProperty('--r',c.reload.toFixed(3));
     } else {
-      text(altB,String(Math.max(0,Math.round(s.altitude*(imperial?3.28084:1)))));text(fsB,String(Math.round(speed)));
+      text(altB,String(Math.max(0,Math.round(s.altitude*(imperial?3.28084:1)))));
+      text(fsB,String(Math.round(Math.hypot(s.speed,s.drone.vy)*(imperial?MPH:3.6))));
+      text(heading,compass(deg)+' '+String(Math.round(deg)%360).padStart(3,'0')+'°');
     }
     const c=s.combat,aimCross=mode==='walk' && c.drawn;
     flag(cross,'on',aimCross && !(s.firstPerson && c.aiming) && !c.reloading && !s.sprinting);
@@ -111,11 +137,14 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
     for (const m of modes.children) flag(m,'on',m.dataset.m===mode);
     if (now>nextStreet) {
       nextStreet=now+300;
-      const n=index.nearest(s.focus.x,s.focus.z,38),name=n?.lane.name ?? '';
-      if (name!==streetName && name) {streetName=name;streetAt=now;text(street,name);text(mapStreet,name);}
-      if (!name && now-streetAt>6000) {text(mapStreet,'');streetName='';}
+      const n=mode==='fly'?index.nearest(s.focus.x,s.focus.z,38):roadAt(index,s.focus,s.yaw);
+      road=mode==='drive'?approach(n,s.speed):null;
+      const name=n?.lane.name || (n?.lane.link?'Ramp':'');
+      if (name!==streetName && name) {streetName=name;streetAt=now;text(street,name);}
+      if (!name && (now-streetAt>3000 || n)) streetName='';
+      text(mapStreet,road?.fork!=null?'Fork in '+say(road.fork,units):streetName);
     }
-    flag(place,'on',now-streetAt<3600);
+    flag(place,'on',streetName && now-streetAt<3000);
     if (toastAt && now>toastAt) {toast.classList.remove('on');toastAt=0;}
     const m=s.waypoint;
     marker.update(m,s,units);
@@ -125,7 +154,7 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
       tick.style.opacity=m.hidden?.4:1;
     }
     flag(tick,'on',!!m);
-    if (full.open) full.draw(s,now);
+    if (full.open) full.draw(s,now,road);
     else if (frame%2===0) {
       if (!box[0]) fit();
       const [w,h,d]=box;
@@ -136,12 +165,14 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
         const want=mode==='drive'?clamp(1.2-s.speed*.019,.34,1.2):mode==='walk'?1.55:clamp(.95-s.altitude*.0022-s.speed*.006,.24,.95);
         view.scale+=(want*w/210-view.scale)*Math.min(1,dt*(Math.abs(Math.log(want*w/210/view.scale))>.9?20:2.6));
         view.anchor=northUp?.5:.62;
-        painter.draw(ctx,w,h,d,view,{player:{x:s.focus.x,z:s.focus.z,yaw:s.yaw},marks:s.marks,waypoint:m,now,limit:4,size:Math.max(9.5,w*.046)});
+        painter.draw(ctx,w,h,d,view,{player:{x:s.focus.x,z:s.focus.z,yaw:s.yaw},marks:s.marks,waypoint:m,road,now,limit:3,size:Math.max(11,w*.05)});
       }
     }
   }
   return {
     root,update,note,
+    toggleCapture() {if (last?.mode==='fly' && !last.combat.targeting && !full.open) capture(!capturing);},
+    get capturing() {return capturing;},
     setMap:v=>full.set(v,last),
     toggleMap:()=>full.set(!full.open,last),
     get mapOpen() {return full.open;},

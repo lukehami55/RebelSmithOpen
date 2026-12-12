@@ -9,9 +9,10 @@ export function createFullMap({container,painter,index,units,onToggle,onPoint,no
   const head=el('div','gk-full-head',root,`<b>Map</b><span>${glyph('pan')}Pan</span><span>${glyph('scale')}Zoom</span><span>${glyph('pin')}Pick a point</span><button type="button" class="gk-x" aria-label="Close map">${glyph('map')}Close</button>`);
   const reticle=el('div','gk-reticle',root),bar=el('div','gk-full-bar',root,`<div><b></b><span></span></div><button type="button" class="btn primary" data-do="mark"><span>Mark it ${glyph('confirm')}</span></button><button type="button" class="btn" data-do="teleport"><span>Teleport ${glyph('teleport')}</span></button>`);
   const [title,info]=bar.querySelectorAll('b,span');
+  const zooms=el('div','gk-zoom',root,'<button type="button" aria-label="Zoom in">+</button><button type="button" aria-label="Zoom out">−</button>');
   root.hidden=true;bar.hidden=true;
   const view={id:'full',x:0,z:0,scale:.6,rotation:0,anchor:.5};
-  let open=false,drag=null,pin=null,last=null,box=[0,0,1];
+  let open=false,drag=null,pin=null,last=null,keyboard=false,box=[0,0,1];
   const fit=()=>{
     const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(1.5,devicePixelRatio || 1);
     if (!w) return;
@@ -39,7 +40,7 @@ export function createFullMap({container,painter,index,units,onToggle,onPoint,no
   }
   bar.addEventListener('click',e=>{const b=e.target.closest('[data-do]');if (b) act(b.dataset.do);});
   head.querySelector('.gk-x').addEventListener('click',()=>set(false));
-  canvas.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,moved:0};try {canvas.setPointerCapture(e.pointerId);} catch {/* synthetic */}});
+  canvas.addEventListener('pointerdown',e=>{keyboard=false;drag={x:e.clientX,y:e.clientY,moved:0};try {canvas.setPointerCapture(e.pointerId);} catch {/* synthetic */}});
   canvas.addEventListener('pointermove',e=>{
     if (!drag) return;
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
@@ -58,9 +59,18 @@ export function createFullMap({container,painter,index,units,onToggle,onPoint,no
     view.x+=a.x-b.x;view.z+=a.z-b.z;
   };
   canvas.addEventListener('wheel',e=>{e.preventDefault();const r=canvas.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.0013),e.clientX-r.left,e.clientY-r.top);},{passive:false});
+  zooms.children[0].onclick=()=>zoom(1.6);
+  zooms.children[1].onclick=()=>zoom(1/1.6);
   const keys=e=>{
-    if (!open || targeting()) return;
-    if (pin && (e.code==='Enter' || e.code==='NumpadEnter') && e.target.tagName!=='BUTTON') {e.preventDefault();act('mark');}
+    if (!open || targeting() || e.ctrlKey || e.metaKey || e.altKey || container.inert) return;
+    if (/^(Arrow\w+|Key[WASD])$/.test(e.code)) keyboard=true;
+    if (e.code==='Enter' || e.code==='NumpadEnter' || e.code==='Space' && e.target.tagName==='BUTTON') {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (e.target.tagName==='BUTTON' && root.contains(e.target)) e.target.click();
+      else if (pin) act('mark');
+      else {keyboard=true;pick({x:view.x,z:view.z});}
+    }
     else if (pin && e.code==='KeyT' && !e.repeat) {e.preventDefault();act('teleport');}
     else if (/^(Equal|NumpadAdd)$/.test(e.code)) zoom(1.25);
     else if (/^(Minus|NumpadSubtract)$/.test(e.code)) zoom(.8);
@@ -70,7 +80,7 @@ export function createFullMap({container,painter,index,units,onToggle,onPoint,no
     if (v && !state) return false;
     open=v;root.hidden=!v;
     onToggle(v);
-    pin=null;bar.hidden=true;
+    pin=drag=null;bar.hidden=true;keyboard=false;
     if (v) {last=state;view.x=state.focus.x;view.z=state.focus.z;view.scale=.5;fit();}
     return v;
   }
@@ -80,22 +90,21 @@ export function createFullMap({container,painter,index,units,onToggle,onPoint,no
     /** A pad, or the walking keys, move the map. */
     steer(dt,i,pad) {
       view.x+=i.moveX*dt*620/view.scale;view.z-=i.moveY*dt*620/view.scale;
-      if (!pad) return;
-      const z=pad.rt-pad.lt;
+      const z=pad?pad.rt-pad.lt:0;
       if (Math.abs(z)>.08) zoom(Math.exp(z*dt*1.8));
-      if (pad.edge(0)) {if (pin) act('mark');else pick({x:view.x,z:view.z});}
-      else if (pad.edge(2)) {if (!pin) pick({x:view.x,z:view.z});else act('teleport');}
-      else if (pad.edge(1)) {if (pin) {pin=null;bar.hidden=true;} else set(false);}
+      if (pad?.edge(0)) {if (pin) act('mark');else pick({x:view.x,z:view.z});}
+      else if (pad?.edge(2)) {if (!pin) pick({x:view.x,z:view.z});else act('teleport');}
+      else if (pad?.edge(1)) {if (pin) {pin=null;bar.hidden=true;} else set(false);}
       // The picked point follows the cross hairs until it is used.
       else if (pin && (Math.abs(i.moveX)>.2 || Math.abs(i.moveY)>.2)) pick({x:view.x,z:view.z});
     },
-    draw(s,now) {
+    draw(s,now,road) {
       last=s;
       const [w,h,d]=box;
       if (!w) {fit();return;}
       if (pin) describe();
-      painter.draw(ctx,w,h,d,view,{player:{x:s.focus.x,z:s.focus.z,yaw:s.yaw},marks:{...s.marks,pin},waypoint:s.waypoint,now,limit:60,size:12,avoid:20});
-      reticle.hidden=document.documentElement.dataset.device!=='pad';
+      painter.draw(ctx,w,h,d,view,{player:{x:s.focus.x,z:s.focus.z,yaw:s.yaw},marks:{...s.marks,pin},waypoint:s.waypoint,road,now,limit:Math.min(42,Math.ceil(w*h/30000)),size:clamp(w*.011,13,17),avoid:24});
+      reticle.hidden=!keyboard && document.documentElement.dataset.device!=='pad';
     },
     dispose() {watch.disconnect();removeEventListener('keydown',keys);root.remove();},
   };

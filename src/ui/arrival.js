@@ -6,9 +6,9 @@ import {el,btn,brand,reduced} from './dom.js';
 import {isBare} from './finder.js';
 import {createModel} from './model.js';
 
-const STAGES=[['ground','Ground and streets'],['distance','Distant country'],['models','Vehicles']];
+const STAGES=[['ground','Ground and streets','Building'],['distance','Horizon','Drawing'],['models','Vehicles','Loading']];
 
-export function createArrival({onCancel}) {
+export function createArrival({onCancel,onRetry}) {
   const kicker=el('p',{className:'kicker'}),title=el('h1'),lead=el('p',{className:'lead'}),note=el('p',{className:'status',role:'status'});
   const fill=el('i'),count=el('b',{className:'count','aria-hidden':'true'}),stages={};
   const list=el('ul',{className:'stages','aria-label':'Stages'},...STAGES.map(([key,label])=>{
@@ -20,8 +20,9 @@ export function createArrival({onCancel}) {
   const shine=el('span',{className:'shine','aria-hidden':'true'});
   const bar=el('div',{className:'run',role:'progressbar','aria-label':'World progress','aria-valuemin':'0','aria-valuemax':'100'},fill,shine);
   const stage=el('div',{className:'arrival-stage'});
+  const retry=btn('Retry',{className:'primary small',hidden:true,onclick:()=>onRetry(at)});
   const root=el('section',{className:'arrival',hidden:true,'aria-label':'Arriving'},stage,brand(),el('div',{className:'arrival-words'},kicker,title,lead),
-    el('div',{className:'arrival-foot'},el('div',{className:'arrival-meter'},bar,count),el('div',{className:'arrival-row'},list,note,btn('Choose another place',{className:'quiet small',onclick:()=>onCancel()}))));
+    el('div',{className:'arrival-foot'},el('div',{className:'arrival-meter'},bar,count),el('div',{className:'arrival-row'},list,note,retry,btn('Choose another place',{className:'quiet small',onclick:()=>onCancel()}))));
   const model=createModel();
   let shown=0,timer=0,at=null,horizon=null,beatAt=0,beat='',sweepAt=0,sweep='';
   const set=(e,t)=>{if (e.textContent!==t) e.textContent=t;};
@@ -32,6 +33,7 @@ export function createArrival({onCancel}) {
       at=place;
       const [a,...rest]=isBare(place.name)?[place.name]:place.name.split(', ');
       shown=0;
+      retry.hidden=true;list.hidden=true;bar.setAttribute('aria-valuenow','0');
       set(kicker,'Arriving at');set(title,a);set(lead,rest.join(', '));set(note,'');set(count,'0%');
       for (const s of Object.values(stages)) {s.row.className='';set(s.value,'');}
       fill.style.transform='scaleX(0)';shine.style.setProperty('--fill','0');
@@ -46,13 +48,16 @@ export function createArrival({onCancel}) {
       fill.style.transform=`scaleX(${shown.toFixed(4)})`;shine.style.setProperty('--fill',shown.toFixed(4));
       bar.setAttribute('aria-valuenow',String(Math.round(shown*100)));
       set(count,`${Math.floor(shown*100)}%`);
-      for (const [key] of STAGES) {
+      retry.hidden=!onRetry || !p.note;
+      list.hidden=!p.ground || !retry.hidden;
+      for (const [key,,action] of STAGES) {
         const s=stages[key],q=p[key];
         if (!q) continue;
-        set(s.value,q.done?'Ready':q.text);
+        set(s.value,q.done?'Ready':q.busy?action:'Waiting');
+        if (s.row.title!==q.text) s.row.title=q.text;
         s.row.className=q.done?'done':q.busy?'busy':'';
       }
-      set(note,p.note ?? '');
+      set(note,p.note || (p.ground?.done && p.distance?.done && p.models?.done?'Preparing your first view…':''));
     },
     /** Each frame while arriving. */
     draw(now,dt,sources) {
@@ -72,7 +77,10 @@ export function createArrival({onCancel}) {
       if (sources.horizon!==horizon) {horizon=sources.horizon;horizon.onPatch=data=>model.patch(data);}
       model.feed({...sources,descend:sources.settling || shown>.94});
       // The world stands and is being shown: the bar is full.
-      if (sources.settling && shown<1) {shown=1;fill.style.transform='scaleX(1)';shine.style.setProperty('--fill','1');bar.setAttribute('aria-valuenow','100');set(count,'100%');}
+      if (sources.settling) {
+        list.hidden=retry.hidden=true;set(note,'Preparing your first view…');
+        if (shown<1) {shown=1;fill.style.transform='scaleX(1)';shine.style.setProperty('--fill','1');bar.setAttribute('aria-valuenow','100');set(count,'100%');}
+      }
     },
     get place() {return at;},
     get pose() {return model.pose;},

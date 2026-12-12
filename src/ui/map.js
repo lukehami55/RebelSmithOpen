@@ -79,9 +79,12 @@ export async function createMap({container,onPin,start=null,player=null,mark=nul
   if (mark) still(mark,'map-mark','<svg viewBox="0 0 20 20" width="20" height="20"><path d="M10 1 19 10 10 19 1 10z" fill="#76ff03" stroke="#0b0c0e" stroke-width="2"/></svg>');
   if (player) still(player,'map-you',`<svg viewBox="0 0 26 26" width="26" height="26" style="transform:rotate(${player.heading ?? 0}deg)"><path d="M13 2 22 23 13 18 4 23z" fill="#fff" stroke="#0b0c0e" stroke-width="2"/></svg>`);
   return {
-    show(place,{fly=true,zoom=15.5}={}) {
+    clear() {marker.remove();placed=false;},
+    show(place,{fly=true,jump=false,zoom=15.5}={}) {
       put(place.lat,place.lon);
-      if (fly) map.flyTo({center:[place.lon,place.lat],zoom:Math.max(map.getZoom(),zoom),speed:1.7,curve:1.4,essential:matchMedia('(prefers-reduced-motion: reduce)').matches});
+      const center=[place.lon,place.lat];
+      if (jump || fly && matchMedia('(prefers-reduced-motion: reduce)').matches) map.jumpTo({center,zoom});
+      else if (fly) map.flyTo({center,zoom:Math.max(map.getZoom(),zoom),speed:1.7,curve:1.4});
     },
     centre() {const c=map.getCenter();return {lat:c.lat,lon:c.lng,zoom:map.getZoom()};},
     resize:()=>map.resize(),
