@@ -3,10 +3,13 @@
 import {hashPoint,rng,weighted} from '../../core/rng.js';
 import {planBuilding,planIslands} from './plan-beds.js';
 import {planMedianBeds} from './plan-medians.js';
+import {FORM_SIZE} from './species.js';
 import {SHRUB} from './shrub-size.js';
 import {lattice} from './plan-trees.js';
 import {fixedOf} from '../../core/fixed.js';
 import {anchorOf} from '../../core/anchor.js';
+import {Near} from './near.js';
+import {scrubRows} from './scrub.js';
 
 export const COVER={none:0,lawn:1,rough:2,woodland:3,arid:4,crop:5,dry:6};
 
@@ -15,7 +18,8 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
   const pieces=[],{site,canopy}=observations;
   const put=(piece,x,z,o={})=>pieces.push({piece,x,z,yaw:0,sx:1,sy:1,sz:1,shade:1,...o});
   const covers=new Set((tile.buildingPlan?.covers ?? []).map(c=>c.id));
-  for (const b of tile.vectors.buildings ?? []) if (!covers.has(b.id) && !(b.minHeight>1)) planBuilding(tile,site,canopy,b,put,beds);
+  const fronts=new Map((tile.buildingPlan?.frontage ?? []).map(f=>[f.id,f]));
+  for (const b of tile.vectors.buildings ?? []) if (!covers.has(b.id) && !(b.minHeight>1)) planBuilding(tile,site,canopy,b,put,beds,fronts.get(b.id) ?? null);
   planIslands(tile,site,observations,put,beds);
   planMedianBeds(tile,observations,put,beds);
   trunkFeet(tile,observations,trees,put);
@@ -29,12 +33,12 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
 function observedShrubs(tile,{site,crowns},put) {
   const [w,n,e,s]=tile.bounds,{arid}=tile.region;
   for (const c of crowns) {
-    if (c.source!=='photo' || c.radius>=SHRUB || c.x<w || c.x>=e || c.z<n || c.z>=s) continue;
+    if ((!c.low && c.source!=='photo') || c.radius>=SHRUB || c.x<w || c.x>=e || c.z<n || c.z>=s) continue;
     const random=rng(hashPoint(...fixedOf(c.x,c.z,tile.origin),71)),at=site.settle(c.x,c.z,1.2,.6,.5);
     if (!at) continue;
-    const piece=c.low?'shrub':arid?(random()<.6?'creosote':'shrub'):random()<.2?'boxwood':'shrub',k=Math.min(1.5,c.radius)*(piece==='boxwood'?1.4:1)*(.9+.2*random());
+    const piece=arid?(c.height || random()<.8?'creosote':'bunchgrass'):c.low?'shrub':random()<.2?'boxwood':'shrub',k=Math.min(1.5,c.radius)*(piece==='boxwood'?1.4:1)*(.9+.2*random());
     const aspect=c.low?c.aspect ?? 1:1;
-    put(piece,at[0],at[1],{yaw:c.low?c.yaw ?? 0:random()*6.28,sx:k*aspect,sy:k*((c.low?.32:.85)+.3*random()),sz:k/aspect});
+    put(piece,at[0],at[1],{yaw:c.low?c.yaw ?? 0:random()*6.28,sx:k*aspect,sy:c.height?c.height/FORM_SIZE[piece][0]:k*((c.low || arid?.32:.85)+.3*random()),sz:k/aspect});
   }
 }
 
@@ -56,9 +60,19 @@ function trunkFeet(tile,{site,canopy},trees,put) {
 
 function understory(tile,{site,canopy},put) {
   if (tile.region.arid || !canopy) return;
+  const water=tile.vectors.water?.length || tile.vectors.streams?.length;
   lattice(tile.bounds,2.7,81,(x,z,random)=>{
     const k=canopy.grid.index(x,z);
-    if (k<0 || !canopy.wood[k]) return;
+    if (k<0 || site.cutAt?.(x,z)) return;
+    if (!canopy.wood[k]) {
+      // Tufts reach the unmanaged bank, never the ramp or a walking path.
+      if (water && canopy.seg.vegMean[k]>.1 && canopy.seg.rough[k]>.04 && random()<.44 &&
+          site.bankAt(x,z) && !site.cropAt(x,z) && site.free(x,z,.65,1.2)) {
+        const h=.38+random()*.58;
+        put(random()<.8?'bunchgrass':'fern',x,z,{yaw:random()*6.28,sx:h,sy:h,sz:h,shade:.78});
+      }
+      return;
+    }
     const edge=canopy.depth[k]<3.2;
     if (random()>(edge?.36:.13) || !site.free(x,z,.8,1.4)) return;
     const piece=edge?weighted(random,[['shrub',5],['sapling',2],['bunchgrass',1.4],['fern',1]]):weighted(random,[['fern',5],['sapling',2],['shrub',1.6]]);
@@ -67,16 +81,33 @@ function understory(tile,{site,canopy},put) {
   },anchorOf(tile.origin));
 }
 
-function desertFloor(tile,{site,canopy},put) {
+function desertFloor(tile,{site,canopy,crowns},put) {
   const zoned=(tile.vectors.zones ?? []).length>0;
+  if (canopy) {
+    const near=new Near(crowns),[w,n,e,s]=tile.bounds;
+    for (const {x,z} of scrubRows(canopy)) {
+      if (x<w || x>=e || z<n || z>=s || site.cropAt(x,z) || site.cutAt?.(x,z) ||
+          near.some(x,z,(c,d)=>d<c.radius+.45) || !site.free(x,z,.55,.85)) continue;
+      const random=rng(hashPoint(...fixedOf(x,z,tile.origin),94)),r=.32+.24*random();
+      put('creosote',x,z,{sx:r,sy:r*.78,sz:r,yaw:random()*6.28});
+      near.add({x,z,radius:r});
+    }
+  }
   lattice(tile.bounds,3.6,91,(x,z,random)=>{
     let p=zoned?.035:.16;
     if (canopy) {
       const k=canopy.grid.index(x,z);
       // Greener ground in the photo carries more brush; graded lots carry none.
-      if (k>=0) p*=Math.max(.15,Math.min(2.4,(canopy.seg.vegMean[k]+.03)*18));
+      if (k<0 || !canopy.layers.valid[k] || canopy.seg.mask[k] || site.cropAt(x,z)) return;
+      const green=canopy.seg.vegMean[k];
+      if (green<.015 && canopy.seg.rough[k]<.035) return;
+      // Dry washes collect plants where both the terrain and vegetation
+      // support them. The open soil either side stays substantially bare.
+      const h=tile.rawHeight;
+      const wash=h && green>.04 && (h(x-6,z)+h(x+6,z)+h(x,z-6)+h(x,z+6))*.25-h(x,z)>.21;
+      p*=Math.max(.08,Math.min(1.6,green*10))*(wash?2.8:1);
     }
-    if (random()>p || site.kindAt(x,z)!==0 || !site.free(x,z,1,1.5)) return;
+    if (random()>p || site.cutAt?.(x,z) || site.kindAt(x,z)!==0 || !site.free(x,z,1,1.5)) return;
     const piece=weighted(random,[['creosote',34],['bunchgrass',16],['rock',14],['agave',5],['barrel',5],['yucca',4],...(zoned?[]:[['saguaro',3]])]),k=.6+.7*random();
     put(piece,x,z,{yaw:random()*6.28,sx:k,sy:k*(.8+.4*random()),sz:k});
   },anchorOf(tile.origin));

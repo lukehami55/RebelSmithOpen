@@ -3,6 +3,7 @@ import {area,inside,put,rect,touches} from './layout.js';
 import {boundsOf,grow} from '../recreation/geometry.js';
 import {groundOf,readFields} from './read-field.js';
 import {planField,planPivot} from './plan-field.js';
+import {fieldSurface} from './field-surface.js';
 import {readCemetery} from './read-cemetery.js';
 import {planCemetery} from './plan-cemetery.js';
 import {readAir} from './read-air.js';
@@ -24,6 +25,7 @@ function plantedRecipes(tile,fields) {
 const burials=tile=>sitesOf(tile,'cemetery').filter(p=>p.outer && touches(p.box,tile.bounds)).flatMap(p=>readCemetery(tile,p).map(o=>planCemetery({...o,origin:tile.origin})));
 export function planRural(tile) {
   const {out:fields,pivots,lanes}=readFields(tile),recipes=[],blocked=new Set();
+  tile.fieldSurface=fieldSurface(tile,fields);
   const planted=plantedRecipes(tile,fields);
   fields.forEach((o,i)=>{
     if(planted[i].pieces.length && !blocked.has(o.shape)){

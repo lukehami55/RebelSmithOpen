@@ -2,17 +2,18 @@
 export const TILE=256;
 
 /** How many of each kind a place wants nearby. place: see survey(). Pure. */
-export function census({trees,buildings,lawn,rough,paved,water,night,day,east,arid,warm,snow=0,tempC=22},scale=1) {
+export function census({trees,buildings,lawn,rough,paved,water,night,day,east,arid,warm,snow=0,tempC=22,dawn=false},scale=1) {
   const n=v=>Math.max(0,Math.round(v*scale)),suburb=buildings>4,wild=buildings<3,park=trees>25 && buildings<14;
   const insects=Math.max(0,Math.min(1,(tempC-10)/8))*(1-snow);
+  const twilight=Math.max(0,1-Math.abs(night-.42)/.42);
   return {
     squirrel:arid?0:n(day*(trees>8?(park?6:suburb?4:3):0)),
-    rabbit:n((suburb || rough>.12)?(lawn>.12 || arid?2:0)+(night>.3?1:0):0),
-    deer:n(!arid && wild && trees>70 && rough+lawn>.1?(night>.2?2.4:1.2):0),
-    songbird:n(day*(lawn>.1 || trees>8?11:4)),
+    rabbit:n((suburb || rough>.12) && (lawn>.12 || rough>.2 || arid)?1.5+twilight*2:0),
+    deer:n(!arid && wild && trees>70 && rough+lawn>.1 && paved<.35?1.1+twilight*2.6:0),
+    songbird:n((day+(dawn?.48:.12)*twilight)*(lawn>.1 || trees>8?10:rough>.12?5:1)),
     pigeon:n(day*(paved>.34 && buildings>6?9:0)),
     gull:n(day*(water>.05 && !arid?4:0)),
-    duck:n(water>.03?5:0),
+    duck:n(water>.03?Math.min(6,2+water*12)+twilight:0),
     goose:n(day*(water>.03 && lawn>.15 && !warm?4:0)),
     butterfly:n(day*insects*(arid?3:rough>.08?10:lawn>.15?6:0)),
     firefly:east && !arid?insects*Math.min(1,(lawn+rough)*2.2):0,
@@ -26,10 +27,14 @@ export function survey(world,x,z) {
     const a=k*2.39996,r=10+58*Math.sqrt((k+.5)/40),px=x+Math.cos(a)*r,pz=z+Math.sin(a)*r,g=world.groundAt(px,pz);
     if (!g || g.provisional) continue;
     all++;
-    if (world.waterAt?.(px,pz) || g.surface==='water') {water++;continue;}
+    const wet=world.waterAt?.(px,pz);
+    if (wet || g.surface==='water') {
+      if (!wet?.pool && wet?.kind!=='pool' && (wet?.ice ?? 0)<.02 && (wet?.depth ?? 1)>.15) water++;
+      continue;
+    }
     if (g.surface!=='ground') {paved++;continue;}
     const c=world.coverAt?.(px,pz)?.class;
-    if (c===2 || c===3 || c===5) rough++;else if (c) lawn++;
+    if (c===2 || c===3 || c===5 || c===7) rough++;else if (c===1 || c===6 || c===8) lawn++;
   }
   for (const tile of tilesNear(world,x,z,80)) {
     const list=treesOf(tile);

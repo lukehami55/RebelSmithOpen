@@ -1,6 +1,9 @@
 // Shader pieces shared by every vegetation material, so all tiers are lit, tinted
 // and faded by exactly the same code.
 
+// Used to recover nominal height from the fitted atlas extents for seasonal exposure.
+export const TREE_REFERENCE=12;
+
 // Instances are read straight from InstancePacket rows (STRIDE 12).
 export const INSTANCE=`
 attribute vec4 iPlace;

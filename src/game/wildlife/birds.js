@@ -29,7 +29,14 @@ export function stepBird(b,dt,ctx) {
   if (danger || ctx.flushed.has(b.flock)) {
     if (danger && b.kind!=='goose' || ctx.flushed.has(b.flock) || danger?.loud) {flush(b,danger ?? ctx.flushed.get(b.flock),ctx);return;}
     // Geese walk off first; they fly only from something fast or loud.
-    if (danger) {b.tx=b.x+(b.x-danger.x)*1.5;b.tz=b.z+(b.z-danger.z)*1.5;b.state='walk';b.timer=2;if (danger.speed>6) {flush(b,danger,ctx);return;}}
+    if (danger) {
+      if (danger.speed>6) {flush(b,danger,ctx);return;}
+      if (b.state==='swim') {
+        b.want=Math.atan2(b.x-danger.x,b.z-danger.z);b.timer=2;b.speed=.88;
+      } else {
+        b.tx=b.x+(b.x-danger.x)*1.5;b.tz=b.z+(b.z-danger.z)*1.5;b.state='walk';b.timer=2;
+      }
+    }
   }
   b.open+=(0-b.open)*Math.min(1,dt*9);
   b.wing*=.9;b.pitch*=.9;b.roll*=.9;
@@ -45,7 +52,9 @@ export function stepBird(b,dt,ctx) {
     const ahead=world.waterAt?.(b.x+Math.sin(b.yaw)*3,b.z+Math.cos(b.yaw)*3);
     if (!swimmable(ahead)) b.want=b.yaw+2.2;
     b.yaw=turnTo(b.yaw,b.want ?? b.yaw,dt*.9);
-    b.x+=Math.sin(b.yaw)*b.speed*dt;b.z+=Math.cos(b.yaw)*b.speed*dt;
+    const x=b.x+Math.sin(b.yaw)*b.speed*dt,z=b.z+Math.cos(b.yaw)*b.speed*dt;
+    if (swimmable(world.waterAt?.(x,z))) {b.x=x;b.z=z;}
+    else {b.speed=0;b.timer=.4;}
     b.y=w.y+.035*b.size+Math.sin(time*1.3+b.phase)*.012;
     b.gait=0;
     return;
@@ -63,11 +72,18 @@ export function stepBird(b,dt,ctx) {
     else {b.yaw=turnTo(b.yaw,Math.atan2(dx,dz),dt*7);want=b.kind==='goose'?.6:b.kind==='pigeon'?.7:.9;}
   }
   b.speed+=(want-b.speed)*Math.min(1,dt*8);
-  b.x+=Math.sin(b.yaw)*b.speed*dt;b.z+=Math.cos(b.yaw)*b.speed*dt;
+  const x=b.x+Math.sin(b.yaw)*b.speed*dt,z=b.z+Math.cos(b.yaw)*b.speed*dt;
+  const g=world.groundAt(x,z,b.y+.8);
+  if (!g || g.provisional || g.surface==='road' || g.surface==='building' || Math.abs(g.y-b.y)>.65 || world.waterAt?.(x,z)) {
+    if (danger) flush(b,danger,ctx);
+    else {b.state='stand';b.speed=b.gait=0;b.timer=.65;}
+    return;
+  }
+  b.x=x;b.z=z;
   b.phase+=b.speed*(b.kind==='songbird'?24:15/b.size)*dt;
   b.gait=Math.min(.7,b.speed);
-  const g=world.groundAt(b.x,b.z,b.y+.8),hop=b.kind==='songbird'?.03*Math.abs(Math.sin(b.phase*.5))*Math.min(1,b.speed*2):0;
-  if (g) b.y=g.y+(b.kind==='goose' || b.kind==='duck'?.13:.1)*b.size+hop;
+  const hop=b.kind==='songbird'?.03*Math.abs(Math.sin(b.phase*.5))*Math.min(1,b.speed*2):0;
+  b.y=g.y+(b.kind==='goose' || b.kind==='duck'?.13:.1)*b.size+hop;
   // Pecking dips the whole bird.
   b.pitch=b.state==='stand'?Math.max(0,Math.sin(time*1.7+b.beat))**6*.75:0;
 }
@@ -135,7 +151,7 @@ export function roost(kind,world,x,z,R) {
   if (!g || g.provisional) return null;
   const w=world.waterAt?.(x,z);
   if (kind==='duck') return swimmable(w)?{x,y:w.y,z,state:'swim'}:null;
-  if (kind==='gull') return w || g.surface==='parking'?{x,y:g.y+22,z,state:'circle'}:null;
+  if (kind==='gull') return swimmable(w) || g.surface==='parking'?{x,y:g.y+22,z,state:'circle'}:null;
   if (kind==='goose') {
     if (w) return swimmable(w) && w.depth>.3?{x,y:w.y,z,state:'swim'}:null;
     return g.surface==='ground' && world.coverAt?.(x,z)?.class===1?{x,y:g.y+.2,z,state:'stand'}:null;

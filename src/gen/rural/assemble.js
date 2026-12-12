@@ -4,6 +4,7 @@ import {spaceOf} from '../../world/clearance.js';
 import {MeshBuilder} from '../../core/packets.js';
 import {assemble,surfaceAttributes} from '../recreation/assemble.js';
 import {at,owns,rect} from './layout.js';
+import {launchSlab,wearLaunch} from '../water/launch.js';
 
 const plotPoint=(p,u)=>p.kind==='rural.veteranRow'?at(p.x,p.z,p.yaw,0,u):at(p.x,p.z,p.yaw,u,0);
 const LOW=/edge(Light|Blue|Amber)|thresholdLight|tieDown|duneFence/,AFLOAT=/rubble|armour|\.cap$|jettyLight/;
@@ -98,7 +99,7 @@ export function rampSurface(tile,r) {
   for (let i=0;i<n;i++) {
     const a=-.66*l+l*i/n,b=a+l/n;
     if (!owns(tile.bounds,...at(x,z,yaw,0,(a+b)/2))) continue;
-    mesh.quad(vtx(-half(b),b),vtx(half(b),b),vtx(half(a),a),vtx(-half(a),a));
+    launchSlab(mesh,vtx,half,a,b,r.ramp);
     // Narrow transverse grooves follow the ramp through the waterline.
     if (i>0) for (let lane=0;lane<lanes;lane++) {
       const u=-w/2+lane*w/lanes+.18,end=u+w/lanes-.36;
@@ -114,6 +115,7 @@ export function rampSurface(tile,r) {
     for (let k=i*3;k<i*3+3;k++) packet.color[k]*=1-.19*wet;
   }
   for (const i of grooves) for (let k=i*3;k<(i+4)*3;k++) packet.color[k]*=.72;
+  wearLaunch(packet,r.ramp,level);
   return packet;
 }
 const AIR=/^(runway|taxiway|taxilane|helipad|apron)$/;

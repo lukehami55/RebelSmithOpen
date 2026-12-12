@@ -17,8 +17,9 @@ const PURPLE=new Set(['maple','redmaple','pear','crabapple','cherry']);
 /** [{piece:'tree', x,z,yaw,seed, species,form,finish, height,radius,scaleY,scaleXZ, source,wooded}] */
 export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near(),orphans=[];
-  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,confidence=null,aspect=1,yaw=0})=>{
+  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,confidence=null,crownBase=null,aspect=1,yaw=0})=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
+    if (source!=='mapped' && source!=='lidar' && site.cutAt?.(x,z)) return;
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
     const wide=Math.min(3.2,.9+radius*.3);
     // A tree the map places stands where it was surveyed, sight line or not: only trunks we place keep out of them.
@@ -32,6 +33,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     if (!at && (/^(mapped|row)$/.test(source) || source==='lidar' && (!(height>18) || grown) || source==='photo' && radius>=1.8) && (pit=site.pit(x,z,surveyed?Math.min(3,reach+.5):Math.min(5,Math.max(reach+.5,radius+1)),surveyed))) at=[pit.x,pit.z];
     if (!at && source==='lidar' && height>=6 && confidence>=.5 && inside(bounds,x,z)) orphans.push({x,z,radius,height});
     if (!at || !inside(bounds,at[0],at[1])) return;
+    if (!surveyed && source!=='lidar' && site.cutAt?.(...at)) return;
     const roof=site.roofAt(at[0],at[1]),open=site.openness(at[0],at[1],3);
     // Planting strips and islands hold young street trees, whatever shadow widened the crown in the photo.
     // Closed canopy well away from any house is a wood, however its crowns were cut.
@@ -70,6 +72,19 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       if (!height) {size.scaleY*=(1+k)/2;size.height*=(1+k)/2;}
     }
     const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed,crownX:x,crownZ:z};
+    // Surveyed crown bases take priority over the usual pruning of a
+    // planted tree. In competition the lower limbs die back in shade.
+    if (!CONIFERS.has(size.form) && !PALMS.has(size.form) && size.form!=='saguaro') {
+      const base=crownBase ?? (cramped || managed?Math.min(2.8,size.height*.34):
+        wooded && !wet?size.height*(.24+.16*tree.seed):0);
+      tree.limb=Math.min(size.height*.43,base);
+      // Preserve a measured outline. Otherwise the more exposed banks
+      // allow a broader spread than a narrow street planting.
+      if (aspect<=1.03 && !cramped) {
+        aspect=1.04+tree.seed*(wet?.18:wooded?.12:.08);
+        yaw=tree.yaw;
+      }
+    }
     // Once a stem moves well away from the centre its old outline no longer fits.
     if (aspect>1.03 && !CONIFERS.has(size.form) && !PALMS.has(size.form) && size.form!=='saguaro' &&
         roof>size.radius*aspect && Math.hypot(x-at[0],z-at[1])<size.radius*.35) {
@@ -90,7 +105,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const built=(tile.vectors.zones?.length ?? 0)>0 || (tile.vectors.buildings?.length ?? 0)>5;
   const halo=(x,z,r)=>x>bounds[0]-r && x<bounds[2]+r && z>bounds[1]-r && z<bounds[3]+r;
 
-  if (measured) for (const c of crowns) if (inside(bounds,c.x,c.z) && !(c.source==='photo' && c.radius<SHRUB)) {
+  if (measured) for (const c of crowns) if (!c.low && inside(bounds,c.x,c.z) && !(c.source==='photo' && c.radius<SHRUB)) {
     push(c.x,c.z,{...c,wooded:c.solitary<.3,reach:Math.max(1.2,Math.min(6,c.radius*.95))});
   }
   for (const [x,z,t] of tile.vectors.trees ?? []) {

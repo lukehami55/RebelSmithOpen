@@ -11,9 +11,14 @@ export const turnTo=(yaw,want,rate)=>{const d=wrap(want-yaw);return yaw+Math.sig
 const soft=s=>s==='ground' || s==='path' || s==='sidewalk';
 
 /** Away from a threat, bent toward open ground. Pure given `ok`. */
-export function fleeHeading(x,z,threat,ok,reach=6) {
+export function fleeHeading(x,z,threat,ok,reach=6,side=1) {
   const base=Math.atan2(x-threat.x,z-threat.z);
-  for (const d of [0,.5,-.5,1,-1,1.5,-1.5]) if (ok(x+Math.sin(base+d)*reach,z+Math.cos(base+d)*reach)) return base+d;
+  for (const d of [0,.5,-.5,1,-1,1.5,-1.5]) {
+    const heading=base+side*d,dx=Math.sin(heading),dz=Math.cos(heading);
+    let clear=true;
+    for (let t=1;t<=reach;t++) if (!ok(x+dx*t,z+dz*t)) {clear=false;break;}
+    if (clear) return heading;
+  }
   return base;
 }
 
@@ -22,16 +27,16 @@ export function makeGround(kind,x,y,z,R) {
 }
 
 export function stepGround(a,dt,ctx) {
-  const {world,R,threatNear}=ctx,spec=GROUND[a.kind],open=(x,z)=>{const g=world.groundAt(x,z,a.y+1);return Boolean(g && soft(g.surface) && !world.waterAt?.(x,z) && Math.abs(g.y-a.y)<1.6);};
+  const {world,R,threatNear}=ctx,spec=GROUND[a.kind],open=(x,z)=>{const g=world.groundAt(x,z,a.y+1);return Boolean(g && !g.provisional && soft(g.surface) && !world.waterAt?.(x,z) && Math.abs(g.y-a.y)<1.6);};
   const danger=threatNear(a.x,a.y,a.z,spec.alarm);
   a.timer-=dt;
   if (a.state==='climb' || a.state==='cling' || a.state==='descend') return onTrunk(a,dt,ctx,danger);
   if (danger && a.state!=='flee') {
     a.state='flee';a.timer=2.5+R()*2;a.avoiding=false;
     const tree=a.kind==='squirrel'?treeNear(world,a.x,a.z,16):null;
-    if (tree) {a.tree=tree;a.tx=tree.x;a.tz=tree.z;} else {
+    if (tree && reachable(a,tree,danger,open)) {a.tree=tree;a.tx=tree.x;a.tz=tree.z;} else {
       a.tree=null;
-      const h=fleeHeading(a.x,a.z,danger,open,a.kind==='deer'?12:6),far=a.kind==='deer'?46:14;
+      const h=fleeHeading(a.x,a.z,danger,open,a.kind==='deer'?12:6,R()<.5?1:-1),far=a.kind==='deer'?46:14;
       a.tx=a.x+Math.sin(h)*far;a.tz=a.z+Math.cos(h)*far;
     }
   }
@@ -82,6 +87,13 @@ export function stepGround(a,dt,ctx) {
   const bound=a.kind==='deer'?(a.speed>4?.28:0):a.speed>.3?a.kind==='rabbit'?.11:.055:0;
   a.lift=bound*Math.abs(Math.sin(a.phase*.5));
   a.pitch=bound?Math.cos(a.phase*.5)*Math.sign(Math.sin(a.phase*.5))*(a.kind==='deer'?.16:.3):a.state==='idle' && a.kind==='deer'?.34*Math.max(0,Math.sin(ctx.time*.35+a.size*40)):0;
+}
+
+function reachable(a,tree,danger,open) {
+  const dx=tree.x-a.x,dz=tree.z-a.z,n=Math.ceil(Math.hypot(dx,dz));
+  if (dx*(danger.x-a.x)+dz*(danger.z-a.z)>0) return false;
+  for (let i=1;i<n;i++) if (!open(a.x+dx*i/n,a.z+dz*i/n)) return false;
+  return true;
 }
 
 // Spiral up the far side of the trunk, wait, come down when it is quiet.

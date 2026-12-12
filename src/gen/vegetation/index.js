@@ -9,6 +9,7 @@ import {tintOf} from './finishes.js';
 import {clearCrown,decksBy,fitToDecks} from './headroom.js';
 import {spaceOf} from '../../world/clearance.js';
 import {markGround,ringOf} from './ground-marks.js';
+import {markTurf} from './turf.js';
 import {CONIFERS,FORM_SIZE,PALMS,SPECIES,seasonSeed,shrubSeed} from './species.js';
 
 export {farTrees} from './far-trees.js';
@@ -84,7 +85,7 @@ export function limbOver(t,surfaceAt) {
 
 export function generateVegetation(tile) {
   const observations=readVegetation(tile),recipe=planVegetation(tile,observations);
-  if (tile.surfaceAt) for (const t of recipe.trees) if (!PALMS.has(t.form) && t.form!=='saguaro') t.limb=limbOver(drawn(t),(x,z)=>tile.surfaceAt(x,z));
+  if (tile.surfaceAt) for (const t of recipe.trees) if (!PALMS.has(t.form) && t.form!=='saguaro') t.limb=Math.max(t.limb ?? 0,limbOver(drawn(t),(x,z)=>tile.surfaceAt(x,z)));
   const ground=drawnGround(tile),decks=decksBy(tile);
   if (decks) recipe.trees=recipe.trees.filter(t=>{t.radius=Math.max(t.radius,drawn(t).radius);return fitToDecks(t,ground(t.x,t.z),decks(t.x,t.z,t.radius+1));});
   // Everything placed asks first: a crown does not swallow a walk, a sign, a fence or a car's headroom.
@@ -97,6 +98,10 @@ export function generateVegetation(tile) {
     const shop=commercialAt(tile),{arid}=tile.region;
     const rings=recipe.trees.map(t=>ringOf(t,{managed:t.managed,commercial:shop(t.x,t.z),cramped:t.cramped,wood:t.wooded,arid,conifer:CONIFERS.has(t.form),origin:tile.origin}));
     markGround(tile,{trees:recipe.trees,beds:recipe.beds,rings},observations.site);
+    if (tile.cover.data) {
+      markTurf(tile.cover,observations.site,observations.canopy);
+      tile.fieldSurface?.mark(tile.cover);
+    }
   }
   out.meta.evidence=observations.measured?'lidar':observations.canopy?'photo':'none';
   out.meta.list=recipe.trees.map(t=>({x:t.x,z:t.z,r:t.radius,h:t.height,species:t.species,finish:t.finish,source:t.source}));

@@ -4,8 +4,8 @@
 //   wildlife.dispose();
 // Animals arrive and leave only where the camera cannot see them, or beyond the distance they can be made out.
 import * as THREE from 'three';
-import {rng} from '../../core/rng.js';
-import {census,survey} from './habitat.js';
+import {hashPoint,rng} from '../../core/rng.js';
+import {census,survey,treeNear} from './habitat.js';
 import {animalMaterial,Herd,SHAPES} from './models.js';
 import {GROUND,makeGround,stepGround} from './ground.js';
 import {BIRDS,makeBird,roost,stepBird} from './birds.js';
@@ -16,7 +16,8 @@ const FOWL=new Set(['duck','goose']);
 const FLOCK={songbird:4,pigeon:6,gull:2,duck:3,goose:4};
 
 export function createWildlife({scene,world,env,quality='balanced'}) {
-  const scale=SCALE[quality] ?? 1,material=animalMaterial(),R=rng(90210);
+  const scale=SCALE[quality] ?? 1,material=animalMaterial();
+  let R,arrival=0,visit=0;
   const herds={squirrel:new Herd(scene,SHAPES.squirrel(),material,24,'squirrel'),rabbit:new Herd(scene,SHAPES.rabbit(),material,14,'rabbit'),
     deer:new Herd(scene,SHAPES.deer(),material,8,'deer'),bird:new Herd(scene,SHAPES.bird(),material,64,'bird'),fowl:new Herd(scene,SHAPES.fowl(),material,28,'fowl'),butterfly:new Herd(scene,SHAPES.butterfly(),material,48,'butterfly')};
   const fireflies=new Fireflies(scene,170,env);
@@ -57,7 +58,7 @@ export function createWildlife({scene,world,env,quality='balanced'}) {
     region=world.region ?? world.tiles?.values?.().next?.().value?.region ?? null;
     const night=env?.uNight?.value ?? 0,lon=region?.lon ?? -90;
     want=census({...place,night,day:Math.max(0,1-night*1.4),east:lon>-101,arid:Boolean(region?.arid),warm:Boolean(region?.warm),
-      snow:env?.uSnow?.value,tempC:env?.season?.tempC},scale);
+      dawn:env?.uSun?.value?.x>0,snow:env?.uSnow?.value,tempC:env?.season?.tempC},scale);
   }
   // A spot in a ring round the eye that the camera is not looking at.
   function hidden(near,far,high) {
@@ -72,7 +73,9 @@ export function createWildlife({scene,world,env,quality='balanced'}) {
       const spot=hidden(kind==='deer'?34:15,spec.see*.72,2);
       if (!spot || spot.g.surface!=='ground' || world.waterAt?.(spot.x,spot.z)) continue;
       const cls=world.coverAt?.(spot.x,spot.z)?.class;
-      if (!cls || kind==='deer' && cls!==2 && cls!==3 && R()<.8 || kind==='rabbit' && cls===3) continue;
+      if (!cls || kind==='deer' && ![2,3,5].includes(cls) || kind==='rabbit' && cls===3) continue;
+      if (kind==='squirrel' && !treeNear(world,spot.x,spot.z,15)) continue;
+      if (threatNear(spot.x,spot.g.y,spot.z,spec.alarm)) continue;
       ground.push(makeGround(kind,spot.x,spot.g.y,spot.z,R));
     }
     for (const kind of Object.keys(BIRDS)) {
@@ -81,22 +84,25 @@ export function createWildlife({scene,world,env,quality='balanced'}) {
       const spec=BIRDS[kind],spot=hidden(16,spec.see*.7,kind==='gull'?40:4);
       if (!spot) continue;
       const first=roost(kind,world,spot.x,spot.z,R);
-      if (!first || seen(first.x,first.y,first.z,2,1e9)) continue;
+      if (!first || seen(first.x,first.y,first.z,2,1e9) || threatNear(first.x,first.y,first.z,spec.alarm)) continue;
       const flock=++flockId,n=Math.min(want[kind]-have,1+Math.floor(R()*FLOCK[kind]));
       for (let k=0;k<n;k++) {
         const r=k?roost(kind,world,first.x+(R()-.5)*4,first.z+(R()-.5)*4,R):first;
-        if (!r || seen(r.x,r.y,r.z,1.5,1e9)) continue;
+        if (!r || seen(r.x,r.y,r.z,1.5,1e9) || birds.some(b=>Math.hypot(b.x-r.x,b.z-r.z,b.y-r.y)<spec.size*.65)) continue;
         birds.push(Object.assign(makeBird(kind,r.x,r.y,r.z,r.state,R,flock),r.yaw!==undefined?{yaw:r.yaw}:{}));
       }
     }
   }
-  function leave(list,specs) {
+  function leave(list,specs,time) {
     const counts={};
     for (let i=list.length-1;i>=0;i--) {
       const a=list[i],spec=specs[a.kind],d=Math.hypot(a.x-eye.x,a.z-eye.z);
       counts[a.kind]=(counts[a.kind] ?? 0)+1;
       const unseen=!seen(a.x,a.y,a.z,1.2,spec.see);
-      if (a.gone || unseen && (d>spec.keep || counts[a.kind]>(want[a.kind] ?? 0) || a.state==='fly' && a.timer<-4)) {list[i]=list.at(-1);list.pop();}
+      if (!unseen) a.lastSeen=time;
+      // A glance away while the census changes should not erase a flock.
+      const stale=a.lastSeen==null || time-a.lastSeen>8 || time<a.lastSeen;
+      if (a.gone || unseen && (d>spec.keep || stale && counts[a.kind]>(want[a.kind] ?? 0) || a.state==='fly' && a.timer<-4)) {list[i]=list.at(-1);list.pop();}
     }
   }
 
@@ -149,7 +155,10 @@ export function createWildlife({scene,world,env,quality='balanced'}) {
       const started=performance.now();
       listen(events);
       eye.setFromMatrixPosition(camera.matrixWorld);
-      if (Math.hypot(eye.x-last.x,eye.z-last.z)>150) {ground.length=birds.length=0;surveyed=-1;camSpeed=0;}
+      if (!R || Math.hypot(eye.x-last.x,eye.z-last.z)>150) {
+        ground.length=birds.length=noises.length=0;flushed.clear();surveyed=-1;camSpeed=0;
+        R=rng(hashPoint(eye.x,eye.z,++visit+Math.floor(time)));arrival=0;
+      }
       else camSpeed+=(eye.distanceTo(last)/Math.max(.001,dt)-camSpeed)*Math.min(1,dt*4);
       last.copy(eye);
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem,camera.reversedDepth);
@@ -157,13 +166,15 @@ export function createWildlife({scene,world,env,quality='balanced'}) {
       threats=[{x:eye.x,y:eye.y-1,z:eye.z,speed:camSpeed},...(events?.threats ?? [])];
       if (surveyed<0 || time-surveyed>4 || time<surveyed || Math.hypot(eye.x-at[0],eye.z-at[1])>30) {surveyed=time;at=[eye.x,eye.z];refresh();}
       const low=eye.y-(world.groundAt(eye.x,eye.z)?.y ?? eye.y)<90;
-      if (low) arrive();
+      // Sample at irregular time intervals independent of render frame rate.
+      arrival-=dt;
+      if (low && arrival<=0) {arrive();arrival=.09+.28*R();}
       const ctx={world,R,threatNear,time,flushed};
       const step=Math.min(dt,.05);
       for (const a of ground) stepGround(a,step,ctx);
       for (const b of birds) stepBird(b,step,ctx);
       for (const [k,v] of flushed) if (time>v.t+.35 || time<v.t) flushed.delete(k);
-      leave(ground,GROUND);leave(birds,BIRDS);
+      leave(ground,GROUND,time);leave(birds,BIRDS,time);
       draw(time);
       const night=env?.uNight?.value ?? 0,dusk=Math.max(0,Math.min(1,(night-.3)/.25));
       fireflies.update(eye,time,dusk,world,want.firefly ?? 0);

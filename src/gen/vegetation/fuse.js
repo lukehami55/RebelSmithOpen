@@ -55,7 +55,7 @@ export function registration({grid,seg},crowns) {
 /** -> crowns [{x,z,radius,height,conifer,finish,solitary,source,confidence}] */
 export function fuseCrowns(tile,canopy,lidar) {
   const read=lidar.filter(c=>c.height>=1.8);
-  if (!canopy) return read.map(c=>shape({x:c.x,z:c.z,radius:c.radius,height:c.height,conifer:null,finish:'mid',solitary:1,source:'lidar',confidence:1})).filter(Boolean);
+  if (!canopy) return read.map(c=>shape({x:c.x,z:c.z,radius:c.radius,height:c.height,crownBase:c.crownBase,conifer:null,finish:'mid',solitary:1,source:'lidar',confidence:1})).filter(Boolean);
   const [sx,sz]=registration(canopy,read),crowns=[];
   for (const c of read) {
     const alive=support(canopy,c.x+sx,c.z+sz,Math.max(1.5,c.radius+.5)),slim=c.height/Math.max(.5,c.radius);
@@ -66,10 +66,13 @@ export function fuseCrowns(tile,canopy,lidar) {
     // Light masts, goals and backstops stand on turf as green as any crown: ask for something crown-like there.
     if (!near && leafy(canopy,c.x+sx,c.z+sz,Math.max(1.8,c.radius))<.12 && (slim>4 || c.height<4 || c.radius<1.7)) continue;
     crowns.push({x:c.x,z:c.z,radius:Math.max(.8,c.radius),height:c.height,conifer:lean(near?.conifer ?? null,slim),finish:near?.finish ?? 'mid',
-      solitary:near?.solitary ?? 1,source:'lidar',confidence:alive ?? .5,measured:c.radius,slim});
+      crownBase:c.crownBase,aspect:near?.aspect,yaw:near?.yaw,solitary:near?.solitary ?? 1,source:'lidar',confidence:alive ?? .5,measured:c.radius,slim});
   }
   join(canopy,crowns,sx,sz);
   const seen=grow(canopy,crowns,sx,sz);
+  // Shrubs below an open desert tree often share its green mask. A
+  // measured canopy there should not grow to include the whole island.
+  if (tile.region?.arid) for (const c of crowns) c.radius=Math.min(c.radius,c.measured*1.14+.2);
   // What the survey missed: planted since, or leafless and sparse when it flew.
   const ratio=heightRatio(crowns),trusted=seen>.55 && (tile.lidar?.year ?? 0)>=RECENT;
   const index=new Near(crowns);

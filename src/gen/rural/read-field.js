@@ -132,12 +132,14 @@ function decision(tile,p,other,fromLabels=false) {
   const direction=parseFloat(p.raw?.direction);
   if (Number.isFinite(direction)) yaw=(180-direction)*Math.PI/180;
   yaw=((Math.round(yaw*180/Math.PI)%180+180)%180)*Math.PI/180;
-  const across=crop==='farmland'?0:clamp(parseFloat(p.raw?.row_spacing) || (crop==='orchard'?measurement.across:null) || SPACING[crop],.28,12);
+  const pitch=crop==='farmland'?0:clamp(parseFloat(p.raw?.row_spacing) || (crop==='orchard'?measurement.across:null) || SPACING[crop],.28,12);
   const depth=clamp(.36+(fresh ?? .1)*1.5+(DEPTH[crop] ?? 0),.08,.95);
   // The plants are as deep a green as the ground beneath them is drawn (render/ground-materials.js).
   const tint=TINT[crop]?.map((v,k)=>v*([1.24,1.12,1][k]*(1-depth)+[.76,.9,.98][k]*depth)*(fromLabels?[.91,.74,.80][k]:1)) ?? [1,1,1];
   if (dormant && /^(soybean|cotton|vegetable|sorghum|corn)$/.test(crop)) crop='bare';
   const annual=/^(corn|sorghum|soybean|cotton|vegetable|grain)$/.test(crop);
+  // Only annual rows are also painted into the ground in whole centimetres.
+  const across=annual && pitch<=2.55?Math.round(pitch*100)/100:pitch;
   const growth=dormant && annual?.48:clamp(.86+(fresh ?? 0)*1.2,.6,1);
   const circle=fromLabels?null:p.csb?p.circle:p.kind==='farm'?pivotCircle(p.outer):null;
   decide(tile,'field',key,`${crop} ${dormant?'dormant':'green'} ${yaw.toFixed(3)} ${across.toFixed(2)} ${growth.toFixed(2)} ${tint.map(v=>v.toFixed(2)).join()} ${circle?circle.r.toFixed(0):''}`);

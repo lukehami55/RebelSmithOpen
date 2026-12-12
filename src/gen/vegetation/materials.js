@@ -8,7 +8,7 @@ export function createVegetationUniforms() {
   const sky=[[.8,.85,.9],[.8,.85,.9],[1.3,1.45,1.7],[.35,.36,.3],[.8,.85,.9],[.8,.85,.9]];
   return {uEye:{value:new THREE.Vector3()},uTime:{value:0},uWind:{value:new THREE.Vector2(.8,.45)},
     uSun:{value:new THREE.Vector3(.5,.7,.4).normalize()},uMinAmbient:{value:new THREE.Vector3(.16,.18,.2)},
-    uAutumn:env.uAutumn,uLeaf:env.uLeaf,uBloom:env.uBloom,uNight:env.uNight,uHorizon:{value:new THREE.Vector2(520,640)},uFarLimit:{value:new THREE.Vector2(2500,3000)},uSky:{value:sky.map(c=>new THREE.Vector3(...c))}};
+    uAutumn:env.uAutumn,uLeaf:env.uLeaf,uBloom:env.uBloom,uDormant:env.uDormant,uNight:env.uNight,uHorizon:{value:new THREE.Vector2(520,640)},uFarLimit:{value:new THREE.Vector2(2500,3000)},uSky:{value:sky.map(c=>new THREE.Vector3(...c))}};
 }
 
 // Leaf edges as multisample coverage. The alpha left in the canvas is harmless: black stands behind it (render/view.js).
@@ -45,11 +45,24 @@ vec2 vegF=vegFade(iPlace.xyz,iScale.y);
 float vegLeafy=step(.5,vegData.w)*step(.9,vegRoot.w);
 vSeason=vec4(vegSeason(iTint.w,uSize.x*iScale.y),iTint.w,fract(sin(dot(vegRoot.xyz,vec3(7.13,3.31,5.77)))*4375.5453));
 float vegG=vegGrown(vegF,vegD,iScale.y,iScale.w,vegLeafy);
+// The far ridges retain their full width while sinking into the painted rows.
+if (iScale.w<0. && uDetail.w==1.) vegG=vegF.x;
 // Bare, a plant keeps a third of its cards, for their twigs.
 if (vegLeafy>0. && vSeason.x<1.) vegG*=smoothstep(0.,1.,(.45+.7*vSeason.x-vSeason.w)/.15);
 vec3 transformed=vegRoot.w>.5?mix(vegRoot.xyz,position,vegG):position;
 if (vegCalm>0.) transformed=vegSway(transformed,iPlace.xyz,fract(iTint.w),vegData.z/255.,uSize.x,vegCalm);
 transformed*=iScale.xyz;
+vec3 vegCropTint=vec3(1.);
+if (iScale.w<0.) {
+  float growth=1.-smoothstep(.25,.92,uDormant);
+  float vigor=(iScale.w+2.)*growth;
+  transformed.y*=mix(.08,1.,growth)*(1.+.23*vigor);
+  if (uDetail.w==1.) transformed.y=mix(-.09,transformed.y,vegF.y);
+  // Same dry-to-green ramp as the ground, about its midtone. A unit
+  // of vigor shifts the ground condition by 70/255 before the 1.1 gain.
+  vec3 shift=vec3(.48,.22,.02)*(70./255.*1.1*vigor);
+  vegCropTint=mix(vec3(1.65,1.12,.73),vec3(1.),growth)*(1.-shift/vec3(1.,1.01,.99));
+}
 transformed.xz=vegTurn*transformed.xz;
 transformed+=iPlace.xyz;
 vLeafUv=vec3(uv,vegData.x>127.5?vegData.x-127.75:vegData.x);
@@ -76,6 +89,7 @@ ${INSTANCE}${FADE_VERTEX}${FOLD}${SWAY}${AMBIENT}${SEASON}
 attribute vec4 vegData;
 uniform vec3 uSun;
 uniform float uAnimate;
+uniform float uDormant;
 uniform float uSpread;
 varying vec4 vSeason;
 varying vec3 vLeafUv;
@@ -87,7 +101,7 @@ vec3 objectNormal=normal/max(iScale.xyz,vec3(.05));
 objectNormal.xz=vegTurn*objectNormal.xz;
 objectNormal=normalize(objectNormal);`,
       '#include <begin_vertex>':`${STAND}
-vLeaf=vec4(iTint.rgb,vegData.w/255.);
+vLeaf=vec4(iTint.rgb*vegCropTint,vegData.w/255.);
 vTone=vec3(vegData.y/255.,sin(dot(position,vec3(.9,1.3,1.1))/uSize.x*9.+iTint.w*40.),uDetail.x>0.?(1.-vegKeep(vegD))/(1.-uDetail.w):uDetail.w);
 vIrradiance=vegSky(objectNormal);`,
       '#include <project_vertex>':HIDE,
@@ -151,7 +165,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-7'+(field?'-field':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-8'+(field?'-field':'');
   return material;
 }
 
@@ -168,6 +182,7 @@ export function createFoliagePrepass({textures,uniforms,size,range,detail=new TH
 ${INSTANCE}${FADE_VERTEX}${FOLD}${SWAY}${SEASON}
 attribute vec4 vegData;
 uniform float uAnimate;
+uniform float uDormant;
 varying vec4 vSeason;
 varying float vLeafy;
 varying vec3 vLeafUv;`,

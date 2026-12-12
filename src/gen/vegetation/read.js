@@ -6,8 +6,7 @@ import {Near} from './near.js';
 import {fuseCrowns} from './fuse.js';
 import {buildSite,ROOF,WATER} from './site.js';
 import {groundToneOf} from '../../world/evidence-ground.js';
-import {project} from '../../core/line.js';
-import {SHRUB} from './shrub-size.js';
+import {readMargins} from './margins.js';
 
 export const HALO=20;
 
@@ -47,42 +46,8 @@ export function readVegetation(tile) {
     crowns.push({x:c.x,z:c.z,radius:c.radius,aspect:c.aspect,yaw:c.yaw,height:null,conifer:c.conifer,finish:c.finish,solitary:c.solitary,source:'photo',
       confidence:Math.min(1,.4+c.radius*.15)});
   }
-  if (canopy) readMargins(tile,site,canopy,crowns);
+  readMargins(tile,site,canopy,crowns);
   return {site,canopy,crowns,measured:lidar.length>0};
-}
-
-// A low, bright strip along a field, road or bank can split into dozens
-// of crowns. Test the whole neighbourhood for shadow and foliage texture.
-// Keep mapped woodland, windbreaks and surveyed stems independently.
-function readMargins(tile,site,{grid,layers,seg},crowns) {
-  const roads=(tile.vectors.roads ?? []).filter(r=>/^(motorway|trunk)$/.test(r.cls) && !r.bridge && !r.tunnel);
-  const fields=tile.ruralFarmland?.length || tile.vectors.farmland?.length;
-  const water=tile.vectors.water?.length || tile.vectors.streams?.length;
-  if (!fields && !water && !roads.length) return;
-  let keep=0;
-  for (const c of crowns) {
-    const {x,z}=c;
-    if (c.source==='photo' && !site.woodAt(x,z)) {
-      const edge=fields && (site.cropAt(x,z) || site.cropAt(x+10,z) || site.cropAt(x-10,z) || site.cropAt(x,z+10) || site.cropAt(x,z-10));
-      const verge=water && site.bankAt(x,z) || roads.some(r=>project(r.points,x,z)?.distance<32);
-      if (edge || verge) {
-        let rough=0,n=0,shade=0;
-        for (let j=-5;j<=5;j++) for (let i=-5;i<=5;i++) {
-          const k=grid.index(x+i,z+j);
-          if (k<0 || !layers.valid[k] || site.kindAt(x+i,z+j)===WATER) continue;
-          rough+=seg.rough[k];n++;
-          if (layers.luma[k]<52 || layers.nir[k]<seg.bright*.48) shade++;
-        }
-        if (n>=45 && shade<n*.02 && rough<n*(edge?.095:.078)) {
-          if (edge) continue;
-          // A shrub occupies the observed position without a trunk collider.
-          c.low=true;c.radius=Math.min(c.radius,SHRUB-.05);
-        }
-      }
-    }
-    crowns[keep++]=c;
-  }
-  crowns.length=keep;
 }
 
 /** The site raster and the canopy read from the photo, once per tile: the ground cover reads them first. */

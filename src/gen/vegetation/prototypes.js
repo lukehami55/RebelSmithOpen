@@ -2,6 +2,7 @@
 // impostor atlas. Main thread.
 import * as THREE from 'three';
 import {createVegetationTextures} from './textures.js';
+import {TREE_REFERENCE} from './glsl.js';
 import {CROP_BEDS} from './crop-forms.js';
 import {createFoliageDepth,createFoliageMaterial,createFoliagePrepass,createVegetationUniforms} from './materials.js';
 import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
@@ -18,7 +19,7 @@ export const TIERS={
   balanced:{tree:{full:17,cuts:[26,40,56],out:[72,84],impostor:[60,72]},shrub:{full:14,cuts:[24,44],out:[150,210],near:[0,0,16,27],far:[16,27,150,210]}},
   low:{tree:{full:12,cuts:[18,28,40],out:[52,61],impostor:[43,52]},shrub:{full:10,cuts:[17,32],out:[100,145],near:[0,0,11,19],far:[11,19,100,145]}},
 };
-export const REFERENCE={tree:12,shrub:2};
+export const REFERENCE={tree:TREE_REFERENCE,shrub:2};
 const THIN=1.6,LEAST={tree:.05,shrub:.16};
 /** How a model thins: distance of full detail, how fast, least share kept. A cone of boughs keeps every main bough to its hand-over. */
 const thinOf=(name,group,t)=>/^(spruce|fir|cypress)$/.test(name)?{full:t.full*1.15,thin:1,least:.3}:{full:t.full,thin:THIN,least:LEAST[group]};
@@ -81,7 +82,7 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
       // Two models, cross-faded.
       for (const which of ['near','far']) {
         const range=new THREE.Vector4(...t[which]);
-        if (crop && quality==='balanced') which==='near'?range.set(0,0,8,14):range.set(8,14,103,135);
+        if (crop && quality==='balanced') which==='near'?range.set(0,0,8,16):range.set(8,16,74,145);
         tier(which,range,toGeometry(built[which]),built[which].triangles,new THREE.Vector4(0,0,0,which==='far'?1:0),{wind:which==='near',field:crop && which==='far'});
       }
     } else {

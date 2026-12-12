@@ -46,13 +46,31 @@ function greenBeside(canopy,ax,az,tx,tz,nx,nz,l) {
   return all>4?green/all:null;
 }
 
+// Project each door, landing and walk exit onto the nearby wall. Keeping
+// the full interval open also catches recessed and angled approaches.
+function approaches(frontage) {
+  if (!frontage) return [];
+  const {door,doors,garage,garages}=frontage;
+  const out=[];
+  for (const [list,width] of [[doors?.length?doors:[door],1.3],[garages?.length?garages:[garage],3.2]]) {
+    for (const d of list) if (d) {
+      const reach=(d.stoop?.reach ?? 0)+2;
+      const x=d.walk?.x ?? d.x,z=d.walk?.z ?? d.z;
+      out.push({x:d.x,z:d.z,u:x+(d.dirX ?? 0)*(d.walk?2:reach),v:z+(d.dirZ ?? 0)*(d.walk?2:reach),
+        half:Math.max(width,d.width ?? 0,d.walk?.width ?? 0)*.5+.85});
+    }
+  }
+  return out;
+}
+
 /** One recipe per building; bounded to about 60 pieces. */
-export function planBuilding(tile,site,canopy,b,put,beds) {
+export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingPlan?.frontage?.find(f=>f.id===b.id)) {
   if (!b.outer || b.area<55 || b.area>9000 || b.part) return;
   const cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2,random=rng(hashPoint(...fixedOf(cx,cz,tile.origin),61)),book=catalogueFor(tile.region),house=b.area<420;
   const recipe=weighted(random,house?[['row',52],['beds',22],[book.hedge?'hedge':'row',14],['bare',12]]:b.area<1600?[['bare',34],['row',26],['grasses',22],[book.hedge?'hedge':'row',18]]:[['bare',55],['grasses',30],['row',15]]);
   if (recipe==='bare') return;
-  const front=towardRoad(tile,cx,cz),sign=areaOf(b.outer)>0?1:-1,main=pick(random,book.row),accent=pick(random,book.accent);
+  const access=approaches(frontage),face=frontage?.door ?? frontage?.garage;
+  const front=face?.dirX!=null?[face.dirX,face.dirZ]:towardRoad(tile,cx,cz),sign=areaOf(b.outer)>0?1:-1,main=pick(random,book.row),accent=pick(random,book.accent);
   const spacing=1.45+random()*.5,size=.8+random()*.35,depth=house?.75+.35*random():1+.5*random();
   let count=0;
   const plant=(piece,x,z,o)=>{
@@ -68,23 +86,40 @@ export function planBuilding(tile,site,canopy,b,put,beds) {
     const seen=greenBeside(canopy,ax,az,tx,tz,nx,nz,l);
     // The picture outranks the odds: bare paving along a wall carries no bed.
     if (seen!=null && seen<.15 || roll>(facing>.6?.9:facing>-.2?.32:.18)*(seen==null?1:.55+.9*seen)) continue;
-    const isFront=facing>.6,yaw=Math.atan2(-tz,tx),door=isFront && l>6?l*(.35+.3*random()):-9,at=(d,off)=>[ax+tx*d+nx*off,az+tz*d+nz*off];
+    const isFront=facing>.6,yaw=Math.atan2(-tz,tx),at=(d,off)=>[ax+tx*d+nx*off,az+tz*d+nz*off];
+    const gaps=[];
+    for (const {x,z,u,v,half} of access) {
+      const a=(x-ax)*nx+(z-az)*nz,b=(u-ax)*nx+(v-az)*nz;
+      if (Math.min(a,b)>depth+half || Math.max(a,b)<-half) continue;
+      const p=(x-ax)*tx+(z-az)*tz,q=(u-ax)*tx+(v-az)*tz;
+      gaps.push([Math.min(p,q)-half,Math.max(p,q)+half]);
+    }
+    if (!access.length && isFront && l>6) {
+      const door=l*(.35+.3*random());
+      gaps.push([door-1.5,door+1.5]);
+    }
+    const blocked=d=>gaps.some(([a,b])=>d>=a && d<=b);
     const bed=(d0,d1)=>{
       if (d1-d0<1.2) return;
       const [x0,z0]=at(d0+.3,depth*.5),[x1,z1]=at(d1-.3,depth*.5);
       beds.push({ax:x0,az:z0,bx:x1,bz:z1,r:depth*.5+.28});
     };
-    if (isFront && door>0) {bed(.2,door-1.1);bed(door+1.1,l-.2);} else bed(.3,l-.3);
+    let start=.3;
+    for (const [a,b] of gaps.sort((p,q)=>p[0]-q[0])) {
+      if (b<start || a>l-.3) continue;
+      bed(start,a);start=Math.max(start,b);
+    }
+    bed(start,l-.3);
     if (isFront && l>5 && recipe!=='hedge' && random()<.55) for (const d of [.7,l-.7]) {
       // Corner evergreens frame the facade.
+      if (blocked(d)) continue;
       const [x,z]=at(d,1),k=.26+.16*random();
       if (book.corner==='columnar') plant('cypress',x,z,{yaw:random()*6.28,sx:k*1.6,sy:k,sz:k*1.6});
       else plant(book.corner,x,z,{yaw:random()*6.28,sx:.8,sy:.8,sz:.8});
     }
     const step=recipe==='hedge'?1.1:recipe==='grasses'?1.15:spacing;
-    for (let d=recipe==='row'?1.2:1;d<l-.7;d+=step) {
-      // Leave a gap where a door and its walk usually are.
-      if (Math.abs(d-door)<1.5) continue;
+    for (let d=recipe==='row'?1.2:1;d<l-.7;d+=step*(tile.region.arid?1.06+.75*random():1)) {
+      if (blocked(d)) continue;
       if (recipe==='hedge') {
         const [x,z]=at(d,.85);
         plant('hedge',x,z,{yaw,sx:1,sy:size,sz:.9});
@@ -114,7 +149,7 @@ export function planIslands(tile,site,observations,put,beds) {
     if (finish!=='turf') beds.push({ring,inset:.12});
     if (island.planted===false || x<w || x>=e || z<n || z>=s || finish==='turf') continue;
     const fx=island.fx ?? 0,fz=island.fz ?? 1,half=(island.depth ?? 5)/2-.9,kind=lot<.55?['bunchgrass','bunchgrass',pick(random,book.row)]:[pick(random,book.row),pick(random,book.accent)];
-    for (let d=-half;d<=half;d+=.95+.3*random()) {
+    for (let d=-half;d<=half;d+=tile.region.arid?1.2+.95*random():.95+.3*random()) {
       if (random()<.22) continue;
       const px=x+fx*d+(random()-.5)*.25,pz=z+fz*d+(random()-.5)*.25;
       if (!site.free(px,pz,.65,1)) continue;

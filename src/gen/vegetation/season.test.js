@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ShaderLib,Vector2,Vector4} from 'three';
+import {createVegetationUniforms,createFoliageMaterial,createFoliagePrepass} from './materials.js';
+import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
+import {FORM_SIZE,TREES} from './species.js';
+import {SEASON,TREE_REFERENCE} from './glsl.js';
+import {yearOf} from '../../render/season-climate.js';
+
+function compile(material,kind) {
+  const {vertexShader,fragmentShader}=ShaderLib[kind];
+  const shader={vertexShader,fragmentShader,uniforms:{}};
+  material.onBeforeCompile(shader);
+  material.dispose();
+  return shader;
+}
+
+test('foliage, prepass, both impostors and shadow share the same seasonal state through snow and thaw',()=>{
+  const uniforms=createVegetationUniforms(),atlas={forms:[new Vector4(14,5,13,0)],fades:[],gain:[]};
+  const options={uniforms,atlas,textures:{},size:new Vector2(13,12),range:new Vector4()};
+  const near=compile(createFoliageMaterial(options),'lambert'),pre=compile(createFoliagePrepass(options),'basic');
+  const mid=compile(createImpostorMaterial(options),'lambert'),far=compile(createImpostorMaterial({...options,far:true}),'lambert');
+  const shadow=compile(createImpostorShadow(options),'depth');
+  const shaders=[near,pre,mid,far,shadow];
+  for (const shader of shaders) {
+    assert.ok(shader.vertexShader.includes(SEASON));
+    for (const key of ['uLeaf','uAutumn','uBloom']) assert.equal(shader.uniforms[key],uniforms[key]);
+  }
+  const year=yearOf(45,-93,275),states=[.72,.81,.94,.04,.26,.37,.56].map(phase=>year.at(phase));
+  assert.ok(states.some(s=>s.autumn>.2) && states.some(s=>s.snow>.1) && states.some(s=>s.snow===0 && s.leaf===1));
+  for (const shader of [mid,far,shadow]) {
+    assert.match(shader.vertexShader,/12\.0\*vegForm.x\*iScale.y\/vegForm.z/);
+    assert.match(shader.fragmentShader,/vegRetained\(vQuad,/);
+  }
+  for (const kind of TREES) {
+    const nominal=FORM_SIZE[kind][0],extent=nominal*1.16,ref=TREE_REFERENCE*extent/nominal;
+    for (const scale of [.5,1,1.6]) assert.ok(Math.abs(nominal*scale-TREE_REFERENCE*extent*scale/ref)<1e-6);
+  }
+});

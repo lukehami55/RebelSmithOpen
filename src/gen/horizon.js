@@ -337,6 +337,9 @@ export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
   const out=[],im=tile.imagery;
   if (!im) return out;
   const crops=tile.ruralCrops?.length?createGrid([w,n,e,s],8,Uint8Array):null;
+  const freeways=tile.vectors?.roads?.filter(r=>/^(motorway|trunk)$/.test(r.cls) && !r.bridge && !r.tunnel) ?? [];
+  const margins=freeways.length?createGrid([w,n,e,s],8,Uint8Array):null;
+  for (const r of freeways) fillPolygon(margins,corridor(r.points,50).map(fromRing),1);
   if (crops) for (const {shape,crop} of tile.ruralCrops) if (crop!=='orchard') fillPolygon(crops,[shape.outer,...(shape.holes ?? [])],1);
   const c=[0,0,0],d=[0,0,0],spacing=8.5,lum=[];
   const rough=(x,z,l)=>{let s=0;for (const [a,b] of [[4,0],[-4,0],[0,4],[0,-4]]) {im.color(x+a,z+b,d);s+=Math.abs(d[0]*.3+d[1]*.59+d[2]*.11-l);}return s/4/Math.max(40,l);};
@@ -353,6 +356,11 @@ export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
     im.color(px,pz,c);
     const l=c[0]*.3+c[1]*.59+c[2]*.11,wood=woods(px,pz);
     if (!wood && crops?.data[Math.floor((pz-n)/8)*crops.cols+Math.floor((px-w)/8)]) continue;
+    // The small, bright speckles of a cut verge or a dry wash do not
+    // regain full-size crowns as soon as the near tile leaves.
+    if (!wood && margins?.data[Math.floor((pz-n)/8)*margins.cols+Math.floor((px-w)/8)] &&
+        l>bright*.71 && rough(px,pz,l)<.14) continue;
+    if (!wood && tile.region?.arid && green<.16 && l>bright*.6) continue;
     // A wood is crowns from edge to edge, the bright ones too; unmapped it is rough where a field is smooth. Fewer, broader crowns close it.
     const closed=wood?green>-.02:green>.12 && l>bright*.5 && l<bright*1.3 && !homes(px,pz) && rough(px,pz,l)>.085;
     if (closed?(h>>>17)%100>44:green<.1 || l>bright*.86) continue;

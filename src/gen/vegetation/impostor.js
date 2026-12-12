@@ -1,7 +1,7 @@
 // Impostor materials: the distant tree quad and the tree shadow card. Both read the
 // baked atlas; one faces the viewer, the other the sun.
 import * as THREE from 'three';
-import {AMBIENT,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,TURN} from './glsl.js';
+import {AMBIENT,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,TREE_REFERENCE,TURN} from './glsl.js';
 import {AZIMUTHS,ELEVATIONS,FRAME} from './atlas.js';
 import {COVERAGE,patch} from './materials.js';
 import {HAZE_FRAGMENT_PARS,HAZE_VERTEX,HAZE_VERTEX_PARS} from '../../render/chunks.js';
@@ -16,10 +16,13 @@ vec3 vegDir=vegTo/max(vegFar,.001);
 vec3 vegRight=vec3(vegTo.z,0.,-vegTo.x)/vegPlan;
 vec3 vegUp=cross(vegDir,vegRight);
 float vegEl=clamp(atan(vegTo.y,vegPlan),0.,1.45);
-float vegWide=vegForm.y*(iScale.x+iScale.z)*.5;
-float vegHigh=cos(vegEl)*vegForm.x*.5*iScale.y+sin(vegEl)*vegWide;
-// Azimuth of the viewer in the tree's own frame.
-float vegStep=fract((atan(vegTo.z,vegTo.x)+iPlace.w)/6.2831853)*${AZ};
+// The shadow of an oval crown narrows as the light swings along it.
+float vegAzimuth=atan(vegTo.z,vegTo.x)+iPlace.w;
+vec2 vegAlong=vec2(cos(vegAzimuth),sin(vegAzimuth));
+float vegWide=vegForm.y*length(vegAlong.yx*iScale.xz);
+float vegDeep=vegForm.y*length(vegAlong*iScale.xz);
+float vegHigh=cos(vegEl)*vegForm.x*.5*iScale.y+sin(vegEl)*vegDeep;
+float vegStep=fract(vegAzimuth/6.2831853)*${AZ};
 float vegRow=0.;
 ${ELEVATIONS.slice(1).map((e,i)=>`vegRow+=clamp((vegEl-${ELEVATIONS[i].toFixed(4)})/${(e-ELEVATIONS[i]).toFixed(4)},0.,1.);`).join('\n')}
 vFrames=vec4(floor(vegStep),fract(vegStep),floor(vegRow),fract(vegRow));
@@ -43,6 +46,11 @@ float vegBlots(vec2 q,float seed) {
   return mix(mix(vegBlot(i),vegBlot(i+vec2(1.,0.)),f.x),mix(vegBlot(i+vec2(0.,1.)),vegBlot(i+1.),f.x),f.y);
 }
 float vegMelt(vec2 fade,float blot) {return smoothstep(-.12,.12,fade.x*1.24-.12-blot)*smoothstep(-.12,.12,fade.y*1.24-.12-blot);}
+float vegRetained(vec2 quad,float code,float leaf) {
+  if (leaf>=.999) return 1.;
+  float n=vegBlots(quad*1.7,fract(code)+.5);
+  return smoothstep(n-.08,n+.08,leaf*1.16-.08);
+}
 `;
 
 // Parallax: the viewer's ray through each corner of the quad, in the tree's own frame (yaw and scale undone), set against each of the four
@@ -140,7 +148,7 @@ vFade=vec3(smoothstep(vegIn.x,vegIn.y,vegD),1.-smoothstep(uHorizon.x,uHorizon.y,
 vTintSeed=iTint;
 vTurn=vec2(vegC,vegS);
 vCover=vegIn.z;
-vSeason=vec3(vegSeason(iTint.w,vegForm.x*iScale.y),iTint.w);
+vSeason=vec3(vegSeason(iTint.w,${TREE_REFERENCE}.0*vegForm.x*iScale.y/vegForm.z),iTint.w);
 vPrune=vec3(transformed.y-iPlace.y,${far?'0.':'iScale.w*step(vegEl,.8)'},max(.35,vegForm.x*iScale.y*.03)/vegWide);`,
       '#include <project_vertex>':`#include <project_vertex>
 if (vFade.x<=0. || vFade.y<=0.) gl_Position=vec4(2.,2.,2.,1.);`,
@@ -229,7 +237,7 @@ vec4 tc=vegRead(vC,vFrames.x,vFrames.z+1.,vegDx,vegDy,vw.z),td=vegRead(vD,vFrame
 vw*=vec4(ta.a,tb.a,tc.a,td.a);
 float vegLeafCover=vw.x+vw.y+vw.z+vw.w,vegKept=1.;
 #ifndef SEASON_LEAN
-if (vSeason.x<.999) {float n=vegBlots(vQuad*1.7,fract(vSeason.z)+.5);vegKept=smoothstep(n-.08,n+.08,vSeason.x*1.16-.08);}
+vegKept=vegRetained(vQuad,vSeason.z,vSeason.x);
 #endif
 float vegTwigs=vegBare*(1.-vegKept);
 float vegAlpha=max(vegLeafCover*vegKept,vegTwigs)*vCover;
@@ -239,9 +247,11 @@ float vegTexels=length(vec2(length(dFdx(vA.xy)),length(dFdy(vA.xy))))*${FRAME.to
 diffuseColor.a=mix(clamp((vegAlpha-.46)/max(fwidth(vegAlpha),.18)+.5,0.,1.),clamp((vegAlpha-.18)*1.5,0.,1.),smoothstep(.45,1.1,vegTexels));
 diffuseColor.a*=vegKeep;
 if (diffuseColor.a<=.12) discard;
-vw/=max(vegAlpha/vCover,1e-4);
+// Normalise by the samples before shedding. Dividing by the remaining
+// coverage would brighten a thinning crown and rotate its snow normals.
+vw/=max(vegLeafCover,1e-4);
 vec3 vegTexel=ta.rgb*ta.rgb*vw.x+tb.rgb*tb.rgb*vw.y+tc.rgb*tc.rgb*vw.z+td.rgb*td.rgb*vw.w;
-vec4 vegN=vegNormal/max(vegAlpha/vCover,1e-4);
+vec4 vegN=vegNormal/max(vegLeafCover,1e-4);
 // Bark is lit and coloured as the model's wood is: its texels are not green.
 float vegGreen=smoothstep(-.004,.02,vegTexel.g-vegTexel.r);
 vegLeaf=vegGreen;
@@ -303,14 +313,16 @@ uniform vec4 uForm[${count}];
 varying vec2 vQuad;
 varying vec4 vFrames;
 varying float vLayer;
-varying float vLeafOn;
+varying vec2 vLeafOn;
+varying vec3 vPrune;
 ${SEASON}`,
       '#include <begin_vertex>':`
 vec4 vegForm=uForm[int(iForm+.5)];
-vLeafOn=vegSeason(iTint.w,vegForm.x*iScale.y).x;
+vLeafOn=vec2(vegSeason(iTint.w,${TREE_REFERENCE}.0*vegForm.x*iScale.y/vegForm.z).x,iTint.w);
 vec3 vegMid=iPlace.xyz+vec3(0.,vegForm.x*.5*iScale.y,0.);
 vec3 vegTo=uSun;
-${ORIENT}`,
+${ORIENT}
+vPrune=vec3(transformed.y-iPlace.y,iScale.w*step(vegEl,.8),max(.35,vegForm.x*iScale.y*.03)/vegWide);`,
     });
     shader.fragmentShader=patch(shader.fragmentShader,{
       '#include <common>':`#include <common>
@@ -320,17 +332,24 @@ uniform sampler2DArray uAtlasBare;
 varying vec2 vQuad;
 varying vec4 vFrames;
 varying float vLayer;
-varying float vLeafOn;
+varying vec2 vLeafOn;
+varying vec3 vPrune;
+${BLOTS}
 ${CELL}`,
       '#include <map_fragment>':`
 float vegAz=floor(vFrames.x+vFrames.y+.5);
 vec3 vegP=vegCell(vegAz,vFrames.z),vegQ=vegCell(vegAz,vFrames.z+1.);
 float vegCast=mix(texture(uAtlas,vegP).a,texture(uAtlas,vegQ).a,vFrames.w);
 // A bare tree throws the thin shadow of its wood.
-if (vLeafOn<.999) vegCast=mix(mix(texture(uAtlasBare,vegP).r,texture(uAtlasBare,vegQ).r,vFrames.w),vegCast,vLeafOn);
+if (vLeafOn.x<.999) {
+  float retained=vegRetained(vQuad,vLeafOn.y,vLeafOn.x);
+  float bare=mix(texture(uAtlasBare,vegP).r,texture(uAtlasBare,vegQ).r,vFrames.w);
+  vegCast=max(bare*(1.-retained),vegCast*retained);
+}
+if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) vegCast*=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vLeafOn.y)-.5)*.8);
 if (vegCast<.4) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-2-${count}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-3-${count}`;
   return material;
 }
