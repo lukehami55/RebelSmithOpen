@@ -5,6 +5,13 @@ import {launchOf,readShot,worldVelocity} from './shot.js';
 import {createBall} from './ball.js';
 import {targetHit} from './rules.js';
 
+test('semi-rough slows a shot more than fairway without changing other mown areas',()=>{
+  const semi=groundOf('recSurface',18);
+  assert.equal(semi.name,'rough');
+  assert.ok(semi.drag>groundOf('recSurface',15).drag);
+  assert.equal(groundOf('recSurface',11).name,'court');
+});
+
 const EXAMPLE={type:'shot',x:.53,y:-.025,speed:62,motion:[.2,7,61.6],depth:3.35,height:.11,contactX:.2};
 const flat=(surface='ground',cover=1,extra={})=>({ground:()=>({y:0,nx:0,ny:1,nz:0,kind:groundOf(surface,undefined,cover)}),solid:()=>null,water:()=>null,...extra});
 function play(id,{vx=0,vy,vz},env=flat(),height=null,visit=null) {

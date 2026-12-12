@@ -35,7 +35,7 @@ const GROUND={
 };
 const NAMES={road:'hard',parking:'hard',driveway:'hard',sidewalk:'hard',curb:'hard',concrete:'hard',building:'hard',path:'hard',deck:'wood',ballast:'gravel',gravel:'gravel',sand:'sand',dirt:'dirt',grass:'turf',recSurface:'court',wall:'hard'};
 // Pattern codes of made surfaces (recreation/palette.js) that play differently from what they are underfoot.
-const FINISH={9:'sand',15:'fairway',16:'green',17:'fairway'};
+const FINISH={9:'sand',15:'fairway',16:'green',17:'fairway',18:'rough'};
 // Classes of the grass kit: 1 lawn, 2 rough, 3 woodland, 4 desert, 5 crop, 6 dry turf, 7 uncut, 8 edge, 0 bare.
 const COVER={0:'dirt',1:'turf',2:'rough',3:'woods',4:'gravel',5:'rough',6:'turf',7:'rough',8:'turf'};
 export function groundOf(surface,finish,cover) {
