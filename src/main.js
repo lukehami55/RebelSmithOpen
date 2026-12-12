@@ -230,7 +230,7 @@ function open(next) {
   placeSeason(origin.centerLat,origin.centerLon,0);
   setYear(season());
   state='loading';
-  warmed=null;arriveAt=null;glide.stop();
+  warmed=null;lastWarm=null;arriveAt=null;glide.stop();
   startedAt=performance.now();
   game.setPaused(true);
   shell.loading(next,{night:sky.night,fov:settings.fov});
@@ -347,9 +347,14 @@ canvas.addEventListener('webglcontextrestored',()=>{
 
 // --- loading -----------------------------------------------------------------
 // Shaders compile in the background while the place is built, then once more when all of it stands.
-let warming=null,warmedAt=0,warmed=null;
+let warming=null,warmedAt=0,warmed=null,lastWarm=null;
 function warm(now) {
-  if (warming || now-warmedAt<2500 || world.tiles.size<3) return;
+  if (warming || warmed || now-warmedAt<2500 || world.tiles.size<3) return;
+  // A slow final survey used to trigger repeated compiles of an unchanged
+  // scene. The final pass below still covers late models and replaced tiles.
+  const stamp=[world.tiles.size,horizon.patches.size,instancer.kinds.size,modelsReady].join('/');
+  if (stamp===lastWarm) return;
+  lastWarm=stamp;
   warmedAt=now;
   // The vehicle tiers are made with the first warm-up (not at boot, which holds up the place's opening): their programs are linked
   // while the place is made, not all at once as play begins.
@@ -369,7 +374,6 @@ function tellOutage(now,x,z) {
   }
 }
 function updateLoading(now) {
-  warm(now);
   findArrival();
   const need=world.needed(home.x,home.z),done=[...need].filter(k=>world.tiles.has(k)).length;
   const far=horizon.needed(home.x,home.z,2400),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
@@ -382,10 +386,17 @@ function updateLoading(now) {
     note:stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6;
   if (modelsReady && world.tiles.size && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !world.near.wanted && !horizon.queue.length && !instancer.dirty.size) {
-    if (!warmed) warmed={at:now,done:false,key:opened,job:Promise.resolve(warming).then(()=>view.warm()).catch(()=>{}).then(()=>{if (warmed) warmed.done=true;})};
+    if (!warmed) {
+      game.fleet.prime?.();
+      // Keep the completion tied to this visit. A location change while a
+      // driver is compiling must not release the next visit's loading screen.
+      const pass=warmed={at:now,done:false};
+      Promise.resolve(warming).then(()=>pass===warmed && view.warm())
+        .catch(error=>console.warn('compile',error)).then(()=>{pass.done=true;});
+    }
     // A driver that never reports must not keep the player waiting.
     if (warmed.done || now-warmed.at>25000) {warmed=null;play();}
-  }
+  } else warm(now);
 }
 
 // --- frame -------------------------------------------------------------------
