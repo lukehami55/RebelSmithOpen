@@ -43,7 +43,7 @@ float vegD=distance(uEye,iPlace.xyz)/vegStretch(iScale.y);
 float vegCalm=uAnimate*(1.-smoothstep(uSize.y*3.5,uSize.y*6.,vegD));
 vec2 vegF=vegFade(iPlace.xyz,iScale.y);
 float vegLeafy=step(.5,vegData.w)*step(.9,vegRoot.w);
-vSeason=vec4(vegSeason(iTint.w),iTint.w,fract(sin(dot(vegRoot.xyz,vec3(7.13,3.31,5.77)))*4375.5453));
+vSeason=vec4(vegSeason(iTint.w,uSize.x*iScale.y),iTint.w,fract(sin(dot(vegRoot.xyz,vec3(7.13,3.31,5.77)))*4375.5453));
 float vegG=vegGrown(vegF,vegD,iScale.y,iScale.w,vegLeafy);
 // Bare, a plant keeps a third of its cards, for their twigs.
 if (vegLeafy>0. && vSeason.x<1.) vegG*=smoothstep(0.,1.,(.45+.7*vSeason.x-vSeason.w)/.15);
@@ -137,6 +137,7 @@ if (rectAreaLights[6].color.x>=.5) {
   if (vegLie>0.) {
     float vegUp=(vec4(normalize(vNormal),0.)*viewMatrix).y;
     float vegHold=floor(vSeason.z)<.5?1.:mix(.25,.55,vegTwig),vegSnow=snowCover(vegLie*vegHold,snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);
+    vegSnow*=vegSnowRetention(vSeason.z,vegAo,vegUp);
     diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),vegSnow);
     vegThrough*=1.-vegSnow;
   }

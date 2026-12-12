@@ -35,7 +35,9 @@ export function planRural(tile) {
     tile.ruralFieldDecisions=fields;
     tile.ruralCrops=groundOf({out:fields,lanes});
     const ids=new Set((tile.vectors.farmland ?? []).map(p=>p.id));
-    tile.ruralFarmland=[...blocked].filter(p=>!ids.has(p.id)).concat(lanes);
+    // Cover remains a field even on bare ground or where no row centre
+    // belongs to this tile. Do not turn a crop into trees at a tile seam.
+    tile.ruralFarmland=fields.map(o=>o.shape).filter(p=>p.kind==='orchard' || !ids.has(p.id)).concat(lanes);
     (tile.kitOutlines ??= []).push(...lanes);
   }
   recipes.push(...planted,...pivots.map(p=>planPivot(p)));

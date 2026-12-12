@@ -142,6 +142,8 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   const wooded=createGrid(bounds,8,Uint8Array),homes=createGrid(bounds,8,Uint8Array);
   if (level===0) {
     for (const p of v.woods) fillPolygon(wooded,[p.outer,...p.holes],1);
+    // Keep a surveyed windbreak through a coarse crop cell in the near ring.
+    for (const row of v.treeRows ?? []) if (row.length>1) fillPolygon(wooded,corridor(row,4).map(fromRing),1);
     for (const b of v.nearBuildings) {const [x0,z0,x1,z1]=b.box;fillPolygon(homes,[[[x0-28,z0-28],[x1+28,z0-28],[x1+28,z1+28],[x0-28,z1+28]]],1);}
     for (const p of v.farmland) fillPolygon(homes,[p.outer,...p.holes],1);
   }
@@ -334,6 +336,8 @@ function blocks(buildings,heightAt,origin=null) {
 export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
   const out=[],im=tile.imagery;
   if (!im) return out;
+  const crops=tile.ruralCrops?.length?createGrid([w,n,e,s],8,Uint8Array):null;
+  if (crops) for (const {shape,crop} of tile.ruralCrops) if (crop!=='orchard') fillPolygon(crops,[shape.outer,...(shape.holes ?? [])],1);
   const c=[0,0,0],d=[0,0,0],spacing=8.5,lum=[];
   const rough=(x,z,l)=>{let s=0;for (const [a,b] of [[4,0],[-4,0],[0,4],[0,-4]]) {im.color(x+a,z+b,d);s+=Math.abs(d[0]*.3+d[1]*.59+d[2]*.11-l);}return s/4/Math.max(40,l);};
   for (let z=n+6;z<s;z+=24) for (let x=w+6;x<e;x+=24) {im.color(x,z,c);lum.push(c[0]*.3+c[1]*.59+c[2]*.11);}
@@ -348,6 +352,7 @@ export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
     const green=im.ndvi(px,pz);
     im.color(px,pz,c);
     const l=c[0]*.3+c[1]*.59+c[2]*.11,wood=woods(px,pz);
+    if (!wood && crops?.data[Math.floor((pz-n)/8)*crops.cols+Math.floor((px-w)/8)]) continue;
     // A wood is crowns from edge to edge, the bright ones too; unmapped it is rough where a field is smooth. Fewer, broader crowns close it.
     const closed=wood?green>-.02:green>.12 && l>bright*.5 && l<bright*1.3 && !homes(px,pz) && rough(px,pz,l)>.085;
     if (closed?(h>>>17)%100>44:green<.1 || l>bright*.86) continue;

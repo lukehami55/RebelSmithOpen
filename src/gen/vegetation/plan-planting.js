@@ -32,8 +32,9 @@ function observedShrubs(tile,{site,crowns},put) {
     if (c.source!=='photo' || c.radius>=SHRUB || c.x<w || c.x>=e || c.z<n || c.z>=s) continue;
     const random=rng(hashPoint(...fixedOf(c.x,c.z,tile.origin),71)),at=site.settle(c.x,c.z,1.2,.6,.5);
     if (!at) continue;
-    const piece=arid?(random()<.6?'creosote':'shrub'):random()<.2?'boxwood':'shrub',k=Math.min(1.5,c.radius)*(piece==='boxwood'?1.4:1)*(.9+.2*random());
-    put(piece,at[0],at[1],{yaw:random()*6.28,sx:k,sy:k*(.85+.3*random()),sz:k});
+    const piece=c.low?'shrub':arid?(random()<.6?'creosote':'shrub'):random()<.2?'boxwood':'shrub',k=Math.min(1.5,c.radius)*(piece==='boxwood'?1.4:1)*(.9+.2*random());
+    const aspect=c.low?c.aspect ?? 1:1;
+    put(piece,at[0],at[1],{yaw:c.low?c.yaw ?? 0:random()*6.28,sx:k*aspect,sy:k*((c.low?.32:.85)+.3*random()),sz:k/aspect});
   }
 }
 

@@ -101,9 +101,14 @@ export function fieldRuns(r,obs,tile,{crop,yaw,across,along,height,trellis,gap,o
     const common=lines.every(row=>row.length===1);
     const left=common?Math.max(...lines.map(row=>row[0][0])):Infinity;
     const right=common?Math.min(...lines.map(row=>row[0][1])):-Infinity;
+    // Stagger the joins between row bundles. Both owners compute the same
+    // cut from its lattice address, including on a clipped headland.
+    const vary=bed && !vine && obs.fromLabels;
+    const stagger=vary?(unit(i,0,61)-.5)*along:0;
+    const cut=j=>j*along+(obs.phase?.[1]??0)+stagger+(vary?(unit(i,j,62)-.5)*along*.16:0);
     for (let j=Math.floor(start/along);j<=Math.ceil(end/along);j++) {
-      const a=j*along+(obs.phase?.[1]??0),b=a+along;
-      if (a>=left && b<=right || !common && lines.every(r=>r.some(q=>q[0]<=a && q[1]>=b))) {emit(u,(a+b)/2,along,false);continue;}
+      const a=cut(j),b=cut(j+1);
+      if (a>=left && b<=right || !common && lines.every(r=>r.some(q=>q[0]<=a && q[1]>=b))) {emit(u,(a+b)/2,b-a,false);continue;}
       lines.forEach((row,k)=>{for (const [l,h] of row) {
         const from=Math.max(a,l),to=Math.min(b,h);
         if (to-from>.65) emit(u+(k-(n-1)/2)*across,(from+to)/2,to-from,true);

@@ -181,7 +181,11 @@ function paletteOf(region) {
 }
 
 /** Species for a crown. context: {conifer 0..1 likelihood, wooded, radius, slim (measured height over radius), street (planted by a street), noPalm (the map names it otherwise), random} */
-export function chooseSpecies(palette,{conifer=null,wooded=false,radius=3,slim=0,street=false,noPalm=false,random}) {
+export function chooseSpecies(palette,{conifer=null,wooded=false,wet=false,radius=3,slim=0,street=false,noPalm=false,random}) {
+  if (wet && !street && random()<.64) {
+    const riparian=palette.woods.filter(([s])=>/^(cottonwood|alder|ash|redmaple|sycamore|elm|birch)$/.test(s));
+    if (riparian.length) return weighted(random,riparian);
+  }
   // Where palms grow, a tall crown on a thin column is one; and streets, verges and medians are where they are planted most (a street
   // palm's fronds spread 6 to 9 m: its crown reads up to 4.6 m in radius).
   const palm=palette.palm*(street && palette.streetPalms?2.1:1);
@@ -218,7 +222,10 @@ export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity}={})
     h=h ?? Math.max(Math.min(lo,limit),Math.min(hi,limit,(a+b*r)*ratio*(.88+.24*random())));
     // Keep proportions near the modelled form so branches never look stretched.
     const shape=(r/R)/(h/H);
-    if (shape>1.5) h=Math.min(hi,r/R*H/1.5);
+    if (shape>1.5) {
+      if (!height) h=Math.min(hi,limit,r/R*H/1.5);
+      r=Math.min(r,h/H*R*1.5);
+    }
     // A measured crown is not widened past what the picture shows by much.
     if (shape<.62) r=Math.min(h/H*R*.62,radius*1.35);
   }

@@ -43,13 +43,15 @@ function bundle(name,h,space,rows,length,far) {
       continue;
     }
     if(far){
-      const span=step*1.01,side=width*.44;
+      // Overlap the ends and decorrelate the leaf print along adjacent
+      // ridges. Identical UV origins made the cross rows look ploughed too.
+      const span=step*1.025,side=width*(.44+random()*.045),offset=random(),repeats=span/(.76+random()*.28);
       for(const sign of [-1,1]){
         const left=z-span/2,right=z+span/2;
         const points=[[x+sign*.11*width,-.035],[x+sign*side,height*.70],[x,height*.91]];
         for(let k=0;k<2;k++){
           const layer=LAYER[(k?'cropMass_':'crop_')+name],normal=norm([sign*(k?.36:.67),k?.94:.68,0]);
-          const v=(end,top)=>{const [px,py]=points[k+top];return mesh.vertex([px,py,end?right:left],normal,end*Math.max(1,Math.round(span/.9)),top?.02:.98,layer,top||k?.98:.63,.1,1,[x,-.06,end?right:left],1);};
+          const v=(end,top)=>{const [px,py]=points[k+top];return mesh.vertex([px,py,end?right:left],normal,offset+end*repeats,top?.02:.98,layer,top||k?.98:.63,.1,1,[x,-.06,end?right:left],1);};
           const a=v(0,0),b=v(1,0),c=v(1,1),d=v(0,1);
           if(sign<0)mesh.quadIndex(a,b,c,d);else mesh.quadIndex(d,c,b,a);
         }

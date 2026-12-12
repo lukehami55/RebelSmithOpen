@@ -6,15 +6,22 @@ import {surfaceRoots} from './broadleaf.js';
 
 export function growConifer(spec) {
   const {H,R,base,whorls,perWhorl,seed,taper=1,slope=-.25,tipLift=.35}=spec,random=rng(seed),boughs=[];
+  // Unequal growth between whorls, shared by the model and its impostor.
+  const gaps=Array.from({length:whorls},()=>.52+random()*.96),total=gaps.reduce((a,b)=>a+b,0);
+  let run=0;
   for (let w=0;w<whorls;w++) {
-    const t=(w+.35*random())/whorls,y=H*(base+(1-base)*t**.94)*.985;
+    const t=(run+.25*gaps[w])/total,y=H*(base+(1-base)*t**.94)*.985;
+    run+=gaps[w];
     // Full skirt low down, then a near-straight taper; the lowest boughs are a little shorter.
     const reach=R*((1-t)**taper*(.82+.18*smooth(0,.16,t))*.98+.07),n=Math.max(3,Math.round(perWhorl*(.6+.4*(1-t))));
-    const spin=w*2.39996+random()*.6;
+    const spin=w*2.39996+random()*.95,skirt=.86+.22*random();
     for (let k=0;k<n;k++) {
-      const a=spin+k/n*Math.PI*2+(random()-.5)*.5,l=reach*(.82+.3*random());
-      const dip=slope+.75*t*t+(random()-.5)*.14;
-      boughs.push({y:y+(random()-.5)*H*(1-base)/whorls*1.5,a,l,dip,t,lift:tipLift});
+      const a=spin+k/n*Math.PI*2+(random()-.5)*.54;
+      // Short, broken boughs on the shaded side interrupt the outer cone.
+      const shelter=Math.cos(a+seed+t*3),broken=t<.72 && random()<.09-.06*shelter;
+      const l=reach*skirt*(broken?.45+.22*random():.82+.28*random()+.075*shelter);
+      const dip=slope+.77*t*t+(random()-.5)*.32;
+      boughs.push({y:y+(random()-.5)*H*(1-base)/whorls*1.25,a,l,dip,t,lift:tipLift*(.72+.72*random())});
     }
   }
   const shade=q=>{
@@ -55,8 +62,9 @@ export function coniferNear(plant) {
     const w=b.l*spec.boughWide,u=stratum(i,.37);
     // Two shallow leaves of a roof plus a hanging skirt: full from above, side and below.
     shape.at=u*.5;
-    boughCard(shape,plant,b,{layer,width:w,segments:3,roll:.5,flex:.35});
-    boughCard(shape,plant,b,{layer,width:w,segments:3,roll:-.5,flex:.35});
+    const fold=.34+random()*.42;
+    boughCard(shape,plant,b,{layer,width:w,segments:3,roll:fold,flex:.35});
+    boughCard(shape,plant,b,{layer,width:w,segments:3,roll:-fold,flex:.35});
     shape.at=.5+u*.25;
     if (b.l>spec.R*.2) boughCard(shape,plant,{...b,a:b.a+.22*(random()-.5),l:b.l*.8},{layer,width:w*.72,segments:2,roll:1.35,hang:.06,flex:.4});
     shape.at=.75+u*.25;

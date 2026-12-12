@@ -26,8 +26,14 @@ export function buildSite(tile) {
     }
   };
   const crop=new Uint8Array(grid.size);
-  for (const p of v.farmland ?? []) if (touches(p.box)) fillPolygon(grid,crop,rings(p),1);
+  // Orchards keep their observed crowns unless the rural kit found the
+  // spacing and supplied a replacement lattice in ruralFarmland.
+  for (const p of v.farmland ?? []) if (p.kind!=='orchard' && touches(p.box)) fillPolygon(grid,crop,rings(p),1);
   for (const p of tile.ruralFarmland ?? []) if (touches(p.box)) fillPolygon(grid,crop,rings(p),1);
+  // Generalised crop boundaries can swallow a copse or a windbreak.
+  // Restore the actual strip, not a broad buffer round every parcel.
+  for (const p of v.woods ?? []) if (touches(p.box)) fillPolygon(grid,crop,rings(p),2);
+  for (const line of v.treeRows ?? []) if (touches(extentOf(line))) strokeLine(grid,crop,line,3,2);
   lines(v.paths?.filter(p=>!p.bridge),p=>(p.width ?? 2)/2+.5,PAVED);
   lines(v.roads?.filter(r=>!r.bridge && !r.tunnel),r=>(r.width?r.width/2:HALF_WIDTH[r.cls] ?? 4)+.6,PAVED);
   polygons(v.parking,PAVED);
@@ -97,6 +103,8 @@ export function buildSite(tile) {
   const site={grid,kind,crop,roofDistance,
     kindAt(x,z) {const k=grid.index(x,z);return k<0?FREE:kind[k];},
     cropAt(x,z) {const k=grid.index(x,z);return k>=0 && crop[k]===1;},
+    woodAt(x,z) {return crop[grid.index(x,z)]===2;},
+    bankAt(x,z) {return COMPASS.some(([dx,dz])=>site.kindAt(x+dx*6,z+dz*6)===WATER);},
     roofAt(x,z) {const k=grid.index(x,z);return k<0?16:roofDistance[k];},
     /** Playing surfaces found after the ground was read: {outer,holes,box}. Roofs, water and rails keep their own code. */
     addPlay(list) {
@@ -169,3 +177,4 @@ export function buildSite(tile) {
     }};
   return site;
 }
+const COMPASS=Array.from({length:8},(_,i)=>[Math.cos(i*Math.PI/4),Math.sin(i*Math.PI/4)]);

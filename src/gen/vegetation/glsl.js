@@ -53,18 +53,28 @@ export const SEASON=`
 uniform float uAutumn;
 uniform float uLeaf;
 uniform float uBloom;
-vec2 vegSeason(float code) {
+vec2 vegSeason(float code,float height) {
   float c=floor(code),r=fract(code);
   if (c<.5) return vec2(1.,0.);
-  float late=c==4.?.22:c==6.?-.12:c==7.?.1:0.;
-  float turned=smoothstep(0.,1.,clamp(uAutumn*1.4-r*.4-late,0.,1.));
-  float leaf=clamp((uLeaf-r*.3+(c==4.?.08:0.))/.7,0.,1.);
+  // Exposed tall crowns turn earlier. Preserve the summer and winter
+  // endpoints across the colour, depth and shadow passes.
+  float exposure=smoothstep(6.,22.,height)-.5;
+  float late=c==4.?.19:c==6.?-.13:c==2.?-.09:c==7.?.1:c==3.?.05:0.;
+  float lag=clamp(.16+r*.28+late-exposure*.12,0.,.68);
+  float turned=smoothstep(lag*.75,.64+lag*.52,uAutumn);
+  float shed=clamp(.12+r*.22-late*.48+exposure*.09,0.,.43);
+  float leaf=clamp((uLeaf-shed)/.57,0.,1.);
   // Some oaks hold their dead leaves all winter; desert leaflets drop only half.
   if (c==4. && r>.72) leaf=max(leaf,.6*smoothstep(.6,1.,uAutumn));
   if (c==7.) leaf=max(leaf,.45);
   // Pears, cherries and crabapples flower on bare wood before they leaf.
   if (c==5. || c==6.) leaf=max(leaf,uBloom*.85);
   return vec2(leaf,turned);
+}
+// Needles stay visible beneath snowy boughs. Both levels of detail
+// carry the same baked occlusion and the world-facing normal.
+float vegSnowRetention(float code,float ao,float up) {
+  return code<1.?mix(.28,.87,smoothstep(.32,.94,ao)*smoothstep(.0,.72,up)):1.;
 }
 `;
 // Leaves dropping in patches of a few, card by card; what is left of a card is its twigs (the surface texture's alpha, paint.js).
@@ -91,7 +101,7 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy) {
   hue=mix(hue,vec3(.3,.17,.06),(1.-s.x)*.45);
   float light=dot(leafy,vec3(.2126,.7152,.0722))*3.3*(1.+patchy*.18);
   // Not all at once inside one crown: the outer, sunnier leaves first.
-  vec3 turned=mix(leafy,hue*light,clamp(s.y*1.25-.12+patchy*.12,0.,1.));
+  vec3 turned=mix(leafy,hue*light,clamp(s.y*1.25-.12+patchy*.21,0.,1.));
   turned=mix(turned*mix(vec3(1.22,1.16,.72),vec3(1.),smoothstep(.2,.9,s.x)),turned,step(.05,uAutumn));
   if ((c==5. || c==6.) && uBloom>0.) turned=mix(turned,(c==6.?vec3(.78,.46,.56):vec3(.8,.8,.74))*(.8+.4*patchy),uBloom*smoothstep(-.2,.5,patchy+.3));
   return turned;

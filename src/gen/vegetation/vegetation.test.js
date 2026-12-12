@@ -143,6 +143,38 @@ test('mapped trees are used and not doubled by the photo',()=>{
   assert.equal(near[0].source,'mapped');
 });
 
+test('a crop mask respects surveyed stems, a crossing windbreak and woodland',()=>{
+  const vectors=empty();
+  vectors.farmland=[box([0,0,256,256])];
+  vectors.woods=[box([170,30,210,140])];
+  vectors.treeRows=[[[-90,160],[350,160]]];
+  vectors.trees=[[60,50,{taxon:'Acer rubrum',height:9,radius:3}]];
+  const lidar={canopies:[{x:30,z:80,radius:3,height:2.5},{x:100,z:40,radius:4,height:13}]};
+  const t=tile({vectors,lidar}),site=buildSite(t);
+  assert.equal(site.cropAt(60,150),true);
+  assert.equal(site.cropAt(60,160),false);
+  assert.equal(site.cropAt(190,100),false);
+  const list=trunks(generateVegetation(t));
+  assert.ok(list.some(o=>o.source==='mapped' && o.species==='redmaple' && o.h===9));
+  assert.ok(list.some(o=>o.source==='lidar' && o.h===13));
+  assert.ok(!list.some(o=>o.x===30 && o.z===80));
+  assert.ok(list.filter(o=>o.source==='row').length>25);
+  const im=photo([{x:40,z:120,r:4},{x:185,z:80,r:4},{x:120,z:160,r:3}]);
+  const read=readVegetation(tile({vectors,imagery:im}));
+  const seen=(x,z)=>read.crowns.some(c=>Math.hypot(c.x-x,c.z-z)<2);
+  assert.ok(!seen(40,120) && seen(185,80) && seen(120,160));
+});
+
+test('a wide low return keeps its height and wet ground favours local riparian trees',()=>{
+  const p=paletteFor(regionAt(45,-93.4)),random=rng(71);
+  const count=wet=>Array.from({length:500},()=>chooseSpecies(p,{wet,radius:3,wooded:true,random}))
+    .filter(s=>['cottonwood','ash','elm','birch'].includes(s)).length;
+  assert.ok(count(true)>count(false)+120);
+  const c=sizeOf('spruce',4,4,random);
+  assert.equal(c.height,4);
+  assert.ok(c.scaleXZ<=c.scaleY*1.5+1e-9);
+});
+
 test('same tile, same result; neighbours share no trees',()=>{
   const crowns=[];
   for (let x=-20;x<530;x+=9) for (let z=10;z<250;z+=11) crowns.push({x,z,r:3});

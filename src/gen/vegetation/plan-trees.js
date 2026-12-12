@@ -5,6 +5,7 @@ import {fixedOf} from '../../core/fixed.js';
 import {anchorOf,toAnchor,fromAnchor} from '../../core/anchor.js';
 import {lengthOf,samples} from '../../core/line.js';
 import {Near} from './near.js';
+import {extentOf} from './raster.js';
 import {vegetated} from './read.js';
 import {SHRUB} from './shrub-size.js';
 import {chooseSpecies,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,SPECIES} from './species.js';
@@ -38,10 +39,11 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     const cramped=pit!=null || open<.45 && !wooded;
     // Someone planted and keeps this one: a street, a lot, or the ground about a house. Anything else grew by itself.
     const managed=built && !wooded && (cramped || roof<15 || /row|street|yard/.test(source));
-    // Wet ground carries willow, alder and reed, seldom spruce.
-    if (conifer!=null && marsh.some(p=>within(p,x,z))) conifer*=.35;
+    // On natural banks favour the region's water-loving broadleaves.
+    const wet=!named && !cramped && (marsh.some(p=>within(p,x,z)) || site.bankAt?.(x,z));
+    if (wet && conifer!=null) conifer*=.35;
     if (cramped && !height) {radius=Math.min(radius,source==='photo'?Math.max(2.7,radius*.86):2.7);conifer=conifer==null?.2:conifer*.6;}
-    species??=chooseSpecies(palette,{conifer,wooded,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,random});
+    species??=chooseSpecies(palette,{conifer,wooded,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,random});
     // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';
     if (finish==='blue' && !managed) finish='mid';
@@ -50,14 +52,16 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     const limit=height?Infinity:ceiling({radius,wooded,cramped,young,roof,biome:tile.region.biome});
     // Woods are of all ages; a stand of one height reads as a plantation.
     const age=height || !wooded?1:.62+.5*stand(...fixedOf(x,z,tile.origin),random);
-    const size=sizeOf(species,radius,height,random,{ratio:ratio*age,limit});
+    const rise=tile.rawHeight && !height && !managed?Math.hypot(tile.rawHeight(x+4,z)-tile.rawHeight(x-4,z),tile.rawHeight(x,z+4)-tile.rawHeight(x,z-4)):0;
+    const size=sizeOf(species,radius,height,random,{ratio:ratio*age*(1-Math.min(.2,Math.max(0,rise-1)*.06)),limit});
     // Two trunks may not share a spot after settling around an obstacle.
     if (index.some(at[0],at[1],(t,d)=>d<Math.max(.9,.28*(t.radius+size.radius)))) return;
     // A crown may brush a wall or eave, not bury it.
     const room=roof+Math.min(1.6,size.radius*.3);
     if (size.radius>room && size.height<14) {
       const k=Math.max(.62,room/size.radius);
-      size.radius*=k;size.scaleXZ*=k;size.scaleY*=(1+k)/2;size.height*=(1+k)/2;
+      size.radius*=k;size.scaleXZ*=k;
+      if (!height) {size.scaleY*=(1+k)/2;size.height*=(1+k)/2;}
     }
     // Beside a wall that stands half as tall as the tree, the crown ends at the wall.
     if (size.radius>roof+1 && walls(at[0],at[1],size.radius)>size.height*.42) {
@@ -96,7 +100,8 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       conifer:/needle/.test(t.leafType ?? '')?1:t.leafType?0:near?.conifer ?? .2,source:'mapped',reach:2.5});
   }
   for (const row of tile.vectors.treeRows ?? []) {
-    if (!row.some(([x,z])=>halo(x,z,60)) || lengthOf(row)<6) continue;
+    const [w,n,e,s]=extentOf(row);
+    if (e<bounds[0] || s<bounds[1] || w>=bounds[2] || n>=bounds[3] || lengthOf(row)<6) continue;
     const species=chooseSpecies(palette,{radius:3,conifer:null,random:rng(hashPoint(...fixedOf(row[0][0],row[0][1],tile.origin),21))});
     for (const p of samples(row,7.5)) {
       if (!inside(bounds,p.x,p.z)) continue;

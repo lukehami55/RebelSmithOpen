@@ -6,16 +6,22 @@ import {HEIGHT,ROWS} from './read-field.js';
 
 export function planField(obs,tile,options={}) {
   const {shape,box}=obs,crop=options.crop ?? obs.crop,yaw=options.yaw ?? obs.yaw;
+  const r=recipe(crop,obs.id);
+  // Unknown and fallow parcels have a ground finish only.
+  if ((crop==='bare' || crop==='farmland') && !options.crop) return r;
   const orchard=crop==='orchard',vine=crop==='vineyard',across=options.across ?? obs.across;
   const n=orchard?1:vine?4:ROWS[crop] ?? 6;
   const along=orchard?(options.along ?? obs.along):vine?(options.along ?? 12):Math.max(8,49/(across*n));
-  const r=recipe(crop,obs.id);
-  // Bare ground is drawn as ground.
-  if (crop==='bare' && !options.crop) return r;
   const gap=options.gaps ?? (orchard?.015:0),stage=options.growth ?? obs.growth;
   const fields=obs.other ?? [],v=tile.vectors;
   const obstacles=[...(v.woods ?? []),...(v.nearBuildings ?? []),...(v.water ?? []),...(v.golf ?? []),...(v.parking ?? [])].filter(p=>p.box[0]<box[2]+12 && p.box[2]>box[0]-12 && p.box[1]<box[3]+12 && p.box[3]>box[1]-12);
-  for (const road of [...(v.roads ?? []),...(v.paths ?? [])]) {
+  // Windbreaks often run down the middle of one coarse survey parcel.
+  const rows=(v.treeRows ?? []).map(points=>({points,width:4}));
+  for (const [x,z,t] of v.trees ?? []) {
+    const d=clamp(t?.radius ?? 2,1,5)*1.5;
+    if (ownsNear(box,x,z,d)) obstacles.push(area(rect(x,z,0,d,d)));
+  }
+  for (const road of [...(v.roads ?? []),...(v.paths ?? []),...rows]) {
     if (road.bridge || road.tunnel || !road.points || road.box && !touches(road.box,box,8)) continue;
     const width=clamp(parseFloat(road.width) || (/track|service/.test(road.cls)?4:6),2,18);
     for (let j=1;j<road.points.length;j++) {
@@ -38,6 +44,8 @@ export function planField(obs,tile,options={}) {
   },obs.phase ?? [0,0]);
   return r;
 }
+
+const ownsNear=([w,n,e,s],x,z,d)=>x>=w-d && x<=e+d && z>=n-d && z<=s+d;
 
 export function planPivot(o,options={}) {
   const r=recipe('pivot',o.id),height=options.height ?? 3.8;

@@ -2,6 +2,7 @@ import {cropTag} from '../../data/crop-tags.js';
 import {decide,evidenceOf} from '../../world/feature-evidence.js';
 import {sitesOf} from '../../data/sites.js';
 import {headlands} from './headlands.js';
+import {labelFields} from './label-fields.js';
 import {clamp,inside,sampleLight,subset,touches} from './layout.js';
 
 export const HEIGHT={corn:2.3,soybean:.65,grain:.8,cotton:.95,vegetable:.32,sorghum:1.65,plasticulture:.18,bare:.10,hay:.32};
@@ -96,18 +97,20 @@ function probes(p,box,count,contains=(x,z)=>inside(p,x,z)) {
   return pts;
 }
 /** What one field is, from its tag, the labels under the whole of it, and the mosaic over the whole of it: alike in every tile. */
-function decision(tile,p,other) {
-  const key=`${p.id}|${p.box.map(Math.round).join()}`,explicit=cropTag(p.tags,p.raw),labels=tile.cdl?.of(p) ?? null,tag=explicit && explicit!=='farmland'?explicit:null;
+function decision(tile,p,other,fromLabels=false) {
+  const key=`${p.id}|${p.box.map(Math.round).join()}`,explicit=cropTag(p.tags,p.raw),labels=fromLabels?null:tile.cdl?.of?.(p) ?? null,tag=explicit && explicit!=='farmland'?explicit:null;
   const woody=/^(orchard|vineyard)$/.test(p.kind)?p.kind:null;
   // Mostly something other than crops (grass, houses, water): the labels outlive a boundary drawn years before.
   if (!woody && !tag && labels && labels.share<.5) return null;
-  let crop=woody ?? tag ?? labels?.crop ?? (SPACING[p.cls]?p.cls:null);
+  let crop=woody ?? tag ?? labels?.crop ?? (fromLabels || SPACING[p.cls]?p.cls:null);
   // Nothing says what is grown: the ground is farmed, but no rows are invented for it.
   if (!crop || p.cls==='meadow' && crop!=='hay') return null;
-  const figures=evidenceOf(tile).polygon({id:`field:${key}`,outer:p.outer,holes:p.holes ?? [],box:p.box},{inset:8});
+  // The label outline is a moving window. Its local extent must never set
+  // the colour, growth or direction of rows shared with the next owner.
+  const figures=fromLabels?null:evidenceOf(tile).polygon({id:`field:${key}`,outer:p.outer,holes:p.holes ?? [],box:p.box},{inset:8});
   const fresh=figures?.fresh.p50 ?? null,dormant=fresh!==null && fresh<(crop==='vineyard' || crop==='orchard'?-.08:-.016);
-  let yaw=longEdge(p),measurement={confidence:0};
-  const samples=probes(p,commonWindow(p.box),5),light=sampleLight(tile.imagery);
+  let yaw=fromLabels?p.yaw:longEdge(p),measurement={confidence:0};
+  const samples=fromLabels?[]:probes(p,commonWindow(p.box),5),light=sampleLight(tile.imagery);
   if (samples.length && tile.imagery) {
     const trees=crop==='orchard' || crop==='vineyard';
     measurement=stripes(light,...samples[samples.length>>1],yaw,2,trees?10:5,!trees);
@@ -129,17 +132,17 @@ function decision(tile,p,other) {
   const direction=parseFloat(p.raw?.direction);
   if (Number.isFinite(direction)) yaw=(180-direction)*Math.PI/180;
   yaw=((Math.round(yaw*180/Math.PI)%180+180)%180)*Math.PI/180;
-  const across=clamp(parseFloat(p.raw?.row_spacing) || (crop==='orchard'?measurement.across:null) || SPACING[crop],.28,12);
-    const depth=clamp(.36+(fresh ?? .1)*1.5+(DEPTH[crop] ?? 0),.08,.95);
+  const across=crop==='farmland'?0:clamp(parseFloat(p.raw?.row_spacing) || (crop==='orchard'?measurement.across:null) || SPACING[crop],.28,12);
+  const depth=clamp(.36+(fresh ?? .1)*1.5+(DEPTH[crop] ?? 0),.08,.95);
   // The plants are as deep a green as the ground beneath them is drawn (render/ground-materials.js).
-  const tint=TINT[crop]?.map((v,k)=>v*([1.24,1.12,1][k]*(1-depth)+[.76,.9,.98][k]*depth)) ?? [1,1,1];
+  const tint=TINT[crop]?.map((v,k)=>v*([1.24,1.12,1][k]*(1-depth)+[.76,.9,.98][k]*depth)*(fromLabels?[.91,.74,.80][k]:1)) ?? [1,1,1];
   if (dormant && /^(soybean|cotton|vegetable|sorghum|corn)$/.test(crop)) crop='bare';
   const annual=/^(corn|sorghum|soybean|cotton|vegetable|grain)$/.test(crop);
   const growth=dormant && annual?.48:clamp(.86+(fresh ?? 0)*1.2,.6,1);
-  const circle=p.csb?p.circle:p.kind==='farm'?pivotCircle(p.outer):null;
+  const circle=fromLabels?null:p.csb?p.circle:p.kind==='farm'?pivotCircle(p.outer):null;
   decide(tile,'field',key,`${crop} ${dormant?'dormant':'green'} ${yaw.toFixed(3)} ${across.toFixed(2)} ${growth.toFixed(2)} ${tint.map(v=>v.toFixed(2)).join()} ${circle?circle.r.toFixed(0):''}`);
   return {id:p.id,key,shape:p,other,depth,box:subset(p.box,tile.bounds),crop,yaw,across,along:parseFloat(p.raw?.plant_spacing) || 5,phase:[0,0],
-    growth,tint,dormant,circle,confidence:.9};
+    growth,tint,dormant,circle,fromLabels,confidence:fromLabels?(crop==='farmland'?.55:.8):.9};
 }
 const DEPTH={soybean:.14,cotton:-.1,sorghum:-.1,vegetable:-.04};
 // Linear multipliers that bring the leaf atlas to the tone of a field seen from above.
@@ -155,7 +158,7 @@ export function readFields(tile) {
     seen.add(id);mapped.push(whole?{...p,...whole}:p);
   };
   for (const p of sitesOf(tile,'farm','orchard','vineyard')) if (p.type==='area' && !/farmyard|paddock|animal_keeping/.test(p.cls)) take(p);
-  for (const p of tile.vectors.farmland ?? []) take({...p,cls:p.kind,kind:'farm'});
+  for (const p of tile.vectors.farmland ?? []) take({...p,cls:p.kind,kind:/^(orchard|vineyard)$/.test(p.kind)?p.kind:'farm'});
   const named=mapped.filter(p=>p.kind!=='farm' || p.raw?.crop);
   // A broad polygon of farmland holds dozens of fields: those are read one by one.
   const generic=mapped.filter(p=>!named.includes(p) && p.box[2]-p.box[0]<=1024 && p.box[3]-p.box[1]<=1024);
@@ -174,5 +177,6 @@ export function readFields(tile) {
   for (const group of [named,irrigated,generic,sequence]) {
     for (const p of group.slice().sort(order)) add(p);
   }
+  for (const p of labelFields(tile,[...claimed,...named])) fields.push(decision(tile,p,[],true));
   return {out:fields,pivots,lanes};
 }

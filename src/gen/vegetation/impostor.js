@@ -140,7 +140,7 @@ vFade=vec3(smoothstep(vegIn.x,vegIn.y,vegD),1.-smoothstep(uHorizon.x,uHorizon.y,
 vTintSeed=iTint;
 vTurn=vec2(vegC,vegS);
 vCover=vegIn.z;
-vSeason=vec3(vegSeason(iTint.w),iTint.w);
+vSeason=vec3(vegSeason(iTint.w,vegForm.x*iScale.y),iTint.w);
 vPrune=vec3(transformed.y-iPlace.y,${far?'0.':'iScale.w*step(vegEl,.8)'},max(.35,vegForm.x*iScale.y*.03)/vegWide);`,
       '#include <project_vertex>':`#include <project_vertex>
 if (vFade.x<=0. || vFade.y<=0.) gl_Position=vec4(2.,2.,2.,1.);`,
@@ -272,6 +272,7 @@ if (rectAreaLights[6].color.x>=.5) {
   float vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4,vegLie=snowOpen(vegAt);
   if (vegLie>0.) {
     float vegSnow=snowCover(vegLie*(vSeason.z<1.?1.:mix(.25,.55,1.-vegLeaf)),snowField(vegAt.xz+vegAt.y*.37,vegPx),vegObject.y,.18);
+    vegSnow*=vegSnowRetention(vSeason.z,vegAo,vegObject.y);
     diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),vegSnow);
     vegThrough*=1.-vegSnow;
   }
@@ -305,8 +306,8 @@ varying float vLayer;
 varying float vLeafOn;
 ${SEASON}`,
       '#include <begin_vertex>':`
-vLeafOn=vegSeason(iTint.w).x;
 vec4 vegForm=uForm[int(iForm+.5)];
+vLeafOn=vegSeason(iTint.w,vegForm.x*iScale.y).x;
 vec3 vegMid=iPlace.xyz+vec3(0.,vegForm.x*.5*iScale.y,0.);
 vec3 vegTo=uSun;
 ${ORIENT}`,
