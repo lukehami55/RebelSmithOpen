@@ -42,7 +42,22 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
   const fx={
     particles,skids,decals,debris,glow,flames,smoke:puff,
     get eye() {return eye;},
+    footstep(w) {
+      if (!w.grounded || w.swimming || w.speed<.4) return;
+      const side=(w.steps%2 ? .11 : -.11)/w.speed,x=w.x+w.vz*side,z=w.z-w.vx*side;
+      if (w.wade>0) {
+        drops(x,w.waterY+.02,z,.1+.09*clamp(w.speed/4,0,1),-w.vx*.07,-w.vz*.07);
+        return;
+      }
+      const dust=surfaceOf(w.surface).dust,k=dust*smoothstep(1.2,5,w.speed);
+      if (dust<=.1 || k<.05) return;
+      const [a,b,c]=dustColor(w.surface);
+      puff({x,y:w.y+.05,z,vx:-w.vx*.09,vy:.25,vz:-w.vz*.09,size:.1,sizeEnd:.22+.22*k,
+        r:a,g:b,b:c,alpha:.2*k,life:.42,drag:2,spin:r(-.7,.7),wind:.2,weak:true});
+    },
     tyreSmoke(x,y,z,vxx,vzz,k,surface) {
+      // Water already gets a separate spray at the wheel contact.
+      if (surface==='water' || surface==='ice') return;
       const s=surfaceOf(surface);
       if (s.dust>.1) {
         const [a,b,c]=dustColor(surface);
@@ -210,7 +225,7 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
     /** Old name kept for small fires. */
     burn(x,y,z,size,k=1) {tongue(x+r(-.4,.4)*size,y,z+r(-.4,.4)*size,size*1.3,k,0,1.4,0,.6);if (R()<.4) puff({x,y:y+.6*size,z,vy:r(1.4,2.4),size:size*.45,sizeEnd:size*r(1.5,2.3),r:.05,g:.048,b:.046,r2:.2,g2:.2,b2:.2,alpha:.4*k,life:r(2,3.6),drag:.5,lift:.3,spin:r(-.6,.6),fadeIn:.12,weak:true});},
     splash(x,y,z,k) {drops(x,y+.05,z,k);},
-    clear() {particles.clear();debris.clear();decals.clear(()=>true);emitters.clear();flames.clear();glow.clear();},
+    clear() {particles.clear();debris.clear();skids.clear();decals.clear(()=>true);emitters.clear();flames.clear();glow.clear();},
     update(dt,camera) {
       eye.setFromMatrixPosition(camera.matrixWorld);
       for (const [key,e] of emitters) {e.idle+=dt;if (e.idle>4) emitters.delete(key);}
@@ -218,6 +233,5 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
     },
     dispose() {particles.dispose();skids.dispose();decals.dispose();debris.dispose();glow.dispose();tracers.dispose();flames.dispose();},
   };
-  void smoothstep;
   return fx;
 }

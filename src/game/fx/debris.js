@@ -55,6 +55,7 @@ export function createDebris(scene,groundAt,{detail=1,onTrail=null,onHit=null}={
   function piece(kind,o,random=Math.random) {
     const set=sets[kind] ?? sets.chunk,i=next(set),d=set.parts[i],s=o.size,sp=o.spin ?? 9;
     Object.assign(d,{on:true,rest:false,age:0,life:(o.life ?? 8)*(.8+random()*.4),trail:o.trail ?? 0,clock:0,bounce:o.bounce ?? .3,flat:kind==='panel' || kind==='shard' || kind==='plank' || kind==='slab' || kind==='casing' || kind==='mag'?1:0,kind});
+    d.settled=false;
     d.p.set(o.x,o.y,o.z);d.v.set(o.vx ?? 0,o.vy ?? 0,o.vz ?? 0);d.w.set(random()-.5,random()-.5,random()-.5).multiplyScalar(sp*2);
     if (Array.isArray(s)) d.s.set(s[0],s[1],s[2]); else d.s.setScalar(s);
     if (o.q) d.q.copy(o.q); else d.q.set(random()-.5,random()-.5,random()-.5,random()-.5).normalize();
@@ -71,7 +72,7 @@ export function createDebris(scene,groundAt,{detail=1,onTrail=null,onHit=null}={
     add(x,y,z,vx,vy,vz,size,c,life=5,random=Math.random) {
       piece(random()<.5?'chunk':'brick',{x,y,z,vx,vy,vz,size:[size*(.6+random()),size*(.4+random()*.6),size*(.5+random()*.8)],color:c,life},random);
     },
-    clear() {for (const set of Object.values(sets)) {for (const d of set.parts) d.on=false;set.top=0;set.mesh.count=0;}},
+    clear() {for (const set of Object.values(sets)) {for (const d of set.parts) d.on=false;set.head=set.top=set.mesh.count=0;set.dirty=false;}},
     /** Pieces lying round a point are kicked along (a wheel, a foot, a blast). */
     kick(x,y,z,r,vx,vz) {
       const s=Math.hypot(vx,vz);
@@ -91,9 +92,9 @@ export function createDebris(scene,groundAt,{detail=1,onTrail=null,onHit=null}={
         for (let i=0;i<set.top;i++) {
           const d=set.parts[i];
           if (!d.on) continue;
-          any=true;
           d.age+=dt;
-          if (d.age>d.life && d.rest || d.age>d.life+20) {d.on=false;sc.set(0,0,0);m.compose(d.p,d.q,sc);set.mesh.setMatrixAt(i,m);continue;}
+          if (d.age>d.life && d.rest || d.age>d.life+20) {d.on=false;sc.set(0,0,0);m.compose(d.p,d.q,sc);set.mesh.setMatrixAt(i,m);set.dirty=true;continue;}
+          any=true;
           if (d.trail>0) {
             d.trail-=dt;d.clock+=dt;
             if (d.clock>.05) {d.clock=0;onTrail?.(d);}
@@ -133,7 +134,7 @@ export function createDebris(scene,groundAt,{detail=1,onTrail=null,onHit=null}={
           d.settled=d.rest;
           set.dirty=true;
         }
-        if (!any) set.top=0;
+        if (!any) {set.head=set.top=set.mesh.count=0;set.dirty=false;continue;}
         set.mesh.count=set.top;
         if (set.dirty) {
           const a=set.mesh.instanceMatrix;

@@ -1,9 +1,10 @@
 // WebAudio: layered engine, tyres, wind, rotors, footsteps, weapons, crashes and ambience.
 // Everything is synthesised locally. Starts on the first user gesture.
 import {KINDS,engineLoop,hornLoop,oneShot,pink,rotorLoop} from './audio/synth.js';
+import {footstepKind,passingTraffic,tyreMix} from './audio/contact.js';
 import {clamp,lerp,smoothstep} from './core/math.js';
 
-const GAIN={magOut:.5,magIn:.62,tap:.4,bolt:.62,draw:.34,holster:.32,door_open:.5,glass:.6,crumble:1.25,crackle:.5,thump:.8,timber:.7,zap:.5,rustle:.4,splash:.75,gasp:.5,stroke:.4,shot:.62,dry:.4,reload:.42,rocket:.75,boom:1.15,incoming:.5,crash:.8,wood:.7,pole:.6,wall:.8,land:.75,ping:.3,thud:.3,stone:.35,hard:.34,grass:.36,gravel:.36,step_wood:.36,water:.4,door:.55,ignition:.6,body:.6,honk:.5,bump:.5,hiss:.3,tick:.3,confirm:.4,chirp1:.1,chirp2:.09,chirp3:.09};
+const GAIN={magOut:.5,magIn:.62,tap:.4,bolt:.62,draw:.34,holster:.32,door_open:.5,glass:.6,crumble:1.25,crackle:.5,thump:.8,timber:.7,zap:.5,rustle:.4,splash:.75,gasp:.5,stroke:.4,shot:.62,dry:.4,reload:.42,rocket:.75,boom:1.15,incoming:.5,crash:.8,wood:.7,pole:.6,wall:.8,land:.75,ping:.3,thud:.3,stone:.35,hard:.34,grass:.36,gravel:.36,step_wood:.36,step_dirt:.35,step_sand:.32,step_ice:.31,water:.4,door:.55,ignition:.6,body:.6,honk:.5,bump:.5,hiss:.3,tick:.3,confirm:.4,chirp1:.1,chirp2:.09,chirp3:.09};
 const VOICE={four:[1.5,.62,.8],six:[1.22,.72,.9],eight:[1,1,1],diesel:[.52,.95,.55]}; // pitch, level, brightness
 const REACH={glass:170,crumble:950,crackle:75,thump:190,timber:150,zap:90,rustle:40,splash:130,door_open:30,shot:260,boom:900,rocket:320,incoming:700,crash:190,wood:150,pole:150,wall:170,honk:130,ping:70,thud:60,stone:60,body:60};
 
@@ -11,6 +12,7 @@ export function createAudio({enabled=true,master=.8}={}) {
   let ctx=null,N=null,under=0,muted=!enabled,paused=false,level=master;
   const buffers=new Map(),listener={x:0,y:0,z:0,fx:0,fz:1},voices=new Set();
   let birdAt=2,surfaceName='road',engineOn=false,startUp=0;
+  const tyres={},passing={};
   const buffer=(key,make)=>{
     if (!buffers.has(key)) {const d=make(),b=ctx.createBuffer(1,d.length,ctx.sampleRate);b.getChannelData(0).set(d);buffers.set(key,b);}
     return buffers.get(key);
@@ -53,7 +55,7 @@ export function createAudio({enabled=true,master=.8}={}) {
     breezeF.connect(game);
     const townF=filter('lowpass',150,.5),town=loop(noise,townF);
     townF.connect(game);
-    N={muffle,out,game,eng,tone,on,off,intakeF,intakeSrc,whistleF,whistle,tyreF,roll,grit,sq1,sq2,squeal,windF,wind,nitroF,nitro,rotorF,rotor,horn,breeze,town};
+    N={muffle,out,game,eng,tone,on,off,intakeF,intakeSrc,whistleF,whistle,tyreF,roll,gritF,grit,sq1,sq2,squeal,windF,wind,nitroF,nitro,rotorF,rotor,horn,breeze,town};
     apply();
   }
   const set=(param,v,t=.06)=>param.setTargetAtTime(v,ctx.currentTime,t);
@@ -99,6 +101,11 @@ export function createAudio({enabled=true,master=.8}={}) {
     s.onended=()=>{voices.delete(s);tail.disconnect();};
     s.start(x!==null?ctx.currentTime+Math.min(.9,Math.hypot(x-listener.x,z-listener.z)/343):0);
   }
+  function footstep(w) {
+    if (!w.grounded || w.swimming) return;
+    const kind=footstepKind(w),gain=clamp(.45+w.speed*.1,.4,1.1);
+    play(kind,{gain:kind==='water'?gain*.7:gain,rate:w.steps%2 ? .97 : 1.03});
+  }
   /** state: see index.js soundState(). */
   function update(dt,st) {
     if (!ctx || !N) return;
@@ -115,10 +122,10 @@ export function createAudio({enabled=true,master=.8}={}) {
     set(N.tone.frequency,(260+revs*2300+load*900)*(st.inCar?.5:1)*bright);
     set(N.intakeSrc.g.gain,run*load*revs*.28);set(N.intakeF.frequency,260+revs*900);
     set(N.whistle.g.gain,run*load*smoothstep(.3,.9,revs)*.35);set(N.whistleF.frequency,1500+revs*3600);
-    const paved=st.paved?1:.35,contact=st.grounded?1:0;
-    set(N.roll.g.gain,drive?contact*paved*clamp(speed/38,0,1)*.36:0);set(N.tyreF.frequency,240+speed*13);
-    set(N.grit.g.gain,drive?contact*(1-paved)*clamp(speed/16,0,1)*.3:0);
-    set(N.squeal.g.gain,drive?contact*(st.paved?1:.06)*smoothstep(.22,.9,st.slide)*clamp(speed/8,0,1)*.5:0,.05);
+    tyreMix(st,tyres);
+    set(N.roll.g.gain,tyres.roll);set(N.tyreF.frequency,tyres.hz);
+    set(N.grit.g.gain,tyres.grit);set(N.gritF.frequency,tyres.cut);
+    set(N.squeal.g.gain,tyres.squeal,.05);
     set(N.sq1.frequency,820+st.slide*160+Math.sin(st.time*23)*30);set(N.sq2.frequency,1580+st.slide*240+Math.sin(st.time*17)*50);
     const windy=drive?smoothstep(10,60,speed)*.5*(st.inCar?.6:1):st.mode==='fly'?smoothstep(5,50,speed)*.42:smoothstep(3,30,Math.abs(st.vy))*.3;
     set(N.wind.g.gain,windy);set(N.windF.frequency,420+speed*26);
@@ -129,6 +136,19 @@ export function createAudio({enabled=true,master=.8}={}) {
     const calm=1-smoothstep(4,20,drive?speed:0)*.8,high=st.mode==='fly'?smoothstep(10,80,st.altitude):0;
     set(N.breeze.g.gain,(.1+.05*Math.sin(st.time*.23)+.04*Math.sin(st.time*.61)+high*.1)*calm,.5);
     set(N.town.g.gain,(.22+.3*st.town)*calm,.8);
+    if (st.traffic || N.pass) {
+      passingTraffic(st.traffic,listener,passing);
+      if (passing.gain && !N.pass && ctx.createStereoPanner) {
+        const f=filter('bandpass',780,.55);
+        N.pan=ctx.createStereoPanner();
+        f.connect(N.pan).connect(N.game);
+        N.pass=loop(buffers.get('pink'),f);
+      }
+      if (N.pass) {
+        set(N.pass.g.gain,passing.gain*inside,.09);
+        set(N.pan.pan,passing.pan,.07);
+      }
+    }
     birdAt-=dt;
     if (birdAt<0) {
       birdAt=1.4+Math.random()*5;
@@ -143,7 +163,7 @@ export function createAudio({enabled=true,master=.8}={}) {
     }
   }
   return {
-    unlock,play,update,
+    unlock,play,footstep,update,
     /** Continuous sounds from a mode share the same pause, limiter and volume as the engine. */
     get bus() {return N?.game;},
     get muted() {return muted;},
