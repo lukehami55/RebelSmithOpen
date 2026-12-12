@@ -60,6 +60,33 @@ float tenantLight(float tenant,bool home) {
 }
 `;
 
+// Projected UV overshoot as a fraction of the ray travel gives the first
+// reveal face hit, including when the ray crosses both edges at a corner.
+export const REVEAL=/* glsl */`
+void shadeReveal(inout vec3 albedo,vec2 front,vec2 back,vec2 lo,vec2 hi) {
+  vec2 over=back-clamp(back,lo,hi);
+  vec2 fraction=abs(over)/max(abs(back-front),vec2(.00001));
+  float inner=1.-clamp(max(fraction.x,fraction.y),0.,1.);
+  vec2 side=fraction.x>fraction.y?vec2(-sign(over.x),0.):vec2(0.,-sign(over.y));
+  gNm=normalize(vec3(side,.17));
+  float contact=smoothstep(.52,1.,inner);
+  albedo*=(.96+.12*side.y)*(1.-.16*contact);
+  gAO=.92-.24*inner-.12*contact;
+  gSun=1.-.36*contact;
+}
+`;
+
+// Slow changes in the finish survive after individual joints disappear.
+// Runoff gathers under the cap and rain splashes unevenly along the foot.
+export const WEATHERING=/* glsl */`
+float wallWeather(float field,float streak,float foot,float head,float px) {
+  float rain=smoothstep(.48,.91,streak)*(1.-smoothstep(.18,.65,px));
+  float splash=1.-smoothstep(.02,.43+.47*field,foot);
+  float drip=1.-smoothstep(.04,1.15+1.8*field,head);
+  return 1.014+(field-.5)*.22-rain*(.051+.105*drip)-splash*(.10+.085*rain);
+}
+`;
+
 // Shared by shop glazing, its threshold and the lamp in the head frame.
 // The low byte identifies the suite, the next bit marks a dining room.
 export const SHOP_LIGHT=/* glsl */`

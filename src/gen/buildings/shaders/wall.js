@@ -1,9 +1,10 @@
 // Claddings, all at true scale. Codes match WALL in style.js.
-import {surfaceMaterial} from './common.js';
+import {surfaceMaterial,WEATHERING} from './common.js';
 
 const PARS=/* glsl */`
 varying vec2 vUV2;
 varying vec2 vWallA;
+${WEATHERING}
 // Masonry cell: x id, returns (mortar coverage, cell id.xy, shade)
 vec4 masonry(vec2 p,vec2 size,float joint,vec2 fw) {
   float row=floor(p.y/size.y);
@@ -17,7 +18,7 @@ vec2 masonryBevel(vec2 p,vec2 size,float joint) {
   float row=floor(p.y/size.y);
   vec2 f=fract(vec2(p.x+size.x*.5*mod(row,2.),p.y)/size)*size;
   vec2 d=min(f,size-f),s=sign(f-size*.5);
-  return s*smoothstep(joint*1.1,joint*.35,d);
+  return s*(1.-smoothstep(joint*.35,joint*1.1,d));
 }
 `;
 const SURFACE=/* glsl */`
@@ -29,9 +30,9 @@ const SURFACE=/* glsl */`
   // Joints are about a centimetre: their bevels vanish before they are thinner than a pixel.
   float joint=1.-smoothstep(.003,.0095,px);
   vec3 base=vTone;
-  float large=bNoise(p*.23+seed*57.)*.6+(px<.25?bNoise(p*.9+seed*31.):.5)*.4;
+  float large=bNoise(p*vec2(.17,.11)+seed*57.)*.6+(px<.5?bNoise(p*.77+seed*31.):.5)*.4;
   float fine=px<.03?bNoise(p*38.):.5;
-  float tone=1.+(large-.5)*.08;
+  float tone=1.;
   gRough=.82;
   if (code<.5) {                                   // lap siding
     float e=seed<.45?.115:seed<.8?.15:.19;
@@ -89,7 +90,7 @@ const SURFACE=/* glsl */`
     st*=1.+((px<.04?bNoise(p*17.+m.yz*3.):.5)-.5)*.28;
     diffuseColor.rgb=mix(st,base*.5,m.x*.85);
     vec2 sf=vec2(fract(qx)*size.x,sp.y),sd=min(sf,size-sf);
-    gNm.xy=sign(sf-size*.5)*smoothstep(.022,.006,sd)*.6*joint+((px<.04?vec2(bNoise(p*14.),bNoise(p*14.+7.)):vec2(.5))-.5)*.4;
+    gNm.xy=sign(sf-size*.5)*(1.-smoothstep(.006,.022,sd))*.6*joint+((px<.04?vec2(bNoise(p*14.),bNoise(p*14.+7.)):vec2(.5))-.5)*.4;
     base=diffuseColor.rgb;
     gRough=.92;
   } else if (code<5.5) {                           // shakes
@@ -120,7 +121,8 @@ const SURFACE=/* glsl */`
     gRough=.42;
   } else if (code<8.5) {                           // tilt-up concrete
     float jx=bLine(p.x/7.6,.02/7.6,fw.x/7.6),jy=bLine(p.y/2.9+.02,.02/2.9,fw.y/2.9);
-    tone*=1.-jx*.55-jy*.2;
+    float slab=bHash(vec2(floor(p.x/7.6),seed*67.));
+    tone*=(1.-jx*.55-jy*.2)*(1.+(slab-.5)*.085);
     tone*=1.+(bNoise(p*1.3+seed*9.)-.5)*.09+(fine-.5)*.04;
     gRough=.9;
   } else if (code<9.5) {                           // painted block
@@ -145,11 +147,12 @@ const SURFACE=/* glsl */`
   }
   // Weather: rain streaks, splash above the foundation, soft shade tucked under the roof.
   float streak=bNoise(vec2(p.x*1.9,p.y*.11+seed*43.));
-  tone*=1.-smoothstep(.6,.95,streak)*.05;
-  tone*=1.-(1.-smoothstep(-.1,.55,p.y))*.07;
-  float under=exp(-vWallA.x*2.6);
-  gAO=1.-.5*under;
-  tone*=1.-.1*under;
+  float head=max(0.,vWallA.x);
+  tone*=wallWeather(large,streak,p.y,head,px);
+  float under=exp(-head*2.6);
+  gAO=1.-.46*under-.14*(1.-smoothstep(0.,.32,p.y));
+  tone*=1.-.10*under-.13*bBand(head,-.08,.055,px);
+  gRough=clamp(gRough+(large-.5)*.075,.36,1.);
   diffuseColor.rgb=base*tone;
   gNm=normalize(gNm);
 }

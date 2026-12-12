@@ -27,7 +27,8 @@ const surface=dithered=>/* glsl */`
   ${dithered?FADE:''}
   vec2 st=vec2(dot(vWPos,gT),dot(vWPos,gB));
   float px=max(fwidth(st.x),fwidth(st.y));
-  float tone=1.+(bNoise(st*.7)-.5)*.05;
+  float wear=bNoise(st*.7)-.5;
+  float tone=1.+wear*.085;
   gRough=.6;
   ${dithered?BALUSTERS:''}
   if (code<-.5) {
@@ -37,9 +38,9 @@ const surface=dithered=>/* glsl */`
     bool lamp=code< -512.;
     gEmissive=vTone*vec3(1.,.83,.59)*uNight*shopLight(id,trade)*(lamp?1.55:.145);
     gRough=lamp?.4:.89;
-  } else if (code<.5) {gRough=.58;}
-  else if (code<1.5) {gRough=.42;}
-  else if (code<2.5) {gRough=.34;gMetal=.75;}
+  } else if (code<.5) {gRough=.58+.09*wear;}
+  else if (code<1.5) {gRough=.40+.09*wear;}
+  else if (code<2.5) {gRough=.34+.14*wear;gMetal=.75;}
   else if (code<3.5) {
     tone*=1.+(bNoise(st*2.3)-.5)*.14+((px<.02?bNoise(st*31.):.5)-.5)*.14;
     gRough=.93;
@@ -67,7 +68,7 @@ const surface=dithered=>/* glsl */`
   else if (code<7.5) {gEmissive=vTone*uNight*1.5;gRough=.4;}
   else if (code>8.5) {gEmissive=vTone*uNight*.42;gRough=.4;}   // sign cabinet
   // Undersides are lit by the ground in front of them, which no probe here records.
-  diffuseColor.rgb=min(vTone*tone*mix(1.,2.6,smoothstep(-.35,-.95,gN.y)),vec3(.95));
+  diffuseColor.rgb=min(vTone*tone*mix(1.,2.18,smoothstep(.35,.95,-gN.y)),vec3(.95));
 }
 `;
 const make=(name,dithered)=>uniforms=>surfaceMaterial(name,{uniforms,options:{polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:-5},

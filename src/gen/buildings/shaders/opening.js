@@ -1,19 +1,23 @@
 // Every window, door and shopfront is one quad. The fragment follows the view ray
 // back to a recessed plane (real reveal, sun shadow of the wall on the glass) and
 // into a room box behind it. Interior mapping after jeantimex/tokyo (MIT).
-import {surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,SHOP_LIGHT} from './common.js';
+import {surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,SHOP_LIGHT,REVEAL} from './common.js';
 
 // Directional daylight is shared by sash glass, canted returns and transoms.
 export const GLASS_OUTSIDE=/* glsl */`
 vec3 glassOutside(vec3 ray,vec2 lateral,float elevation) {
   vec2 horizon=normalize(ray.xz+lateral+vec2(.00001));
-  float crown=-.03+.085*bNoise(horizon*17.)+.027*bNoise(horizon*67.);
-  float canopy=1.-smoothstep(crown-.012,crown+.012,ray.y+elevation);
+  float mass=bNoise(horizon*12.),leaf=bNoise(horizon*57.);
+  float crown=.012+.155*mass+.041*(leaf-.5);
+  float y=ray.y+elevation;
+  // A broken band at the horizon, then the sky probe's own ground
+  // (including snow) under it. Keep some reflected light in low panes.
+  float canopy=(1.-smoothstep(crown-.018,crown+.018,y))*smoothstep(-.19,-.035,y);
   vec3 radiance=vec3(.12,.18,.23)*(1.-.98*uNight);
   #ifdef ENVMAP_TYPE_CUBE_UV
   radiance=textureCubeUV(envMap,envMapRotation*ray,.10).rgb*envMapIntensity;
   #endif
-  return radiance*mix(vec3(1.),vec3(.24,.31,.26),canopy);
+  return radiance*mix(vec3(1.),vec3(.27,.32,.32)*(.65+.7*leaf),canopy);
 }
 `;
 
@@ -23,6 +27,7 @@ varying vec4 vOpen;
 varying vec2 vCase;
 float roomCoverage;
 ${SUN_LOCAL}
+${REVEAL}
 ${WINDOW_LIGHT}
 ${SHOP_LIGHT}
 ${GLASS_OUTSIDE}
@@ -65,6 +70,9 @@ const SURFACE=/* glsl */`
     float underHead=bBand(p0.y,h-.007,h+.014,px);
     float leg=min(abs(p0.x),abs(p0.x-w));
     diffuseColor.rgb=cc*cc*(.95+.08*bNoise(p0*2.))*(1.-.35*underHead-.23*bBand(leg,0.,.014,px));
+    float lip=bBand(p0.y,-.022,0.,px),drip=bBand(p0.y,-.085,-.062,px);
+    diffuseColor.rgb*=1.+.12*lip-.25*drip;
+    gNm.y=.36*lip-.18*drip;
     if (kind==0. && closeUp>0.) {
       float jamb=max(-p0.x,p0.x-w),width=vCase.y;
       float bead=bBand(jamb,width-.020,width-.013,px)*step(0.,p0.y)*step(p0.y,h);
@@ -89,15 +97,8 @@ const SURFACE=/* glsl */`
   float shade=1.;
   bool deepRoom=false,dark=false;
   if (jamb) {
-    vec2 c=clamp(p,vec2(0.),vec2(w,h)),o=p-c;
-    // How far along the reveal this is, for a soft inner shade.
-    float t=abs(o.x)>abs(o.y)?(p0.x-c.x)/(abs(rd.x)/(-rd.z)*d+1e-4):(p0.y-c.y)/(abs(rd.y)/(-rd.z)*d+1e-4);
-    vec3 side=abs(o.x)>abs(o.y)?vec3(-sign(o.x),0.,0.):vec3(0.,-sign(o.y),0.);
-    gNm=normalize(side+vec3(0.,0.,.15));
-    tone=frameTone*(side.y<-.5?.62:.9);
     gRough=.7;
-    diffuseColor.rgb=tone;
-    gAO=.75;
+    shadeReveal(diffuseColor.rgb,p0,p,vec2(0.),vec2(w,h));
   } else {
     p=clamp(p,vec2(0.),vec2(w,h));
     vec2 q=p/vec2(w,h);
@@ -283,6 +284,7 @@ const SURFACE=/* glsl */`
       rough=.45;
     } else if (style<10.5 || style>17.5) {                       // shopfront and lobby glazing
       float bay=max(1.,floor(w/1.45+.5)),x=q.x*bay;
+      paneIndex=vec2(floor(x),step(2.31,p.y)*step(2.75,h));
       float t=.03;
       f=rim(p,vec2(0.),vec2(w,h),.05,px);
       f=max(f,bLine(x,t*2./(w/bay),px/(w/bay))*step(.5,x)*step(x,bay-.5));
@@ -329,6 +331,7 @@ const SURFACE=/* glsl */`
       rough=.5;
     } else if (style<13.5) {                                     // punched commercial window
       float n=max(1.,floor(w/1.3+.5));
+      paneIndex=vec2(floor(q.x*n),step(.28,q.y)*step(1.5,h));
       f=rim(p,vec2(0.),vec2(w,h),.05,px);
       f=max(f,bars(q.x,n,.025/w,wq.x));
       if (h>1.5) f=max(f,bBand(p.y,h*.28-.022,h*.28+.022,px));
@@ -340,6 +343,7 @@ const SURFACE=/* glsl */`
       if (pair) f=max(f,bBand(centre,0.,.055,px));
       if (w>2.55) f=max(f,bBand(centre,1.02,1.11,px));
       float dh=min(h-.1,2.25);
+      paneIndex=vec2(pair?step(.5,q.x):0.,step(dh,p.y));
       f=max(f,bBand(p.y,dh,dh+.07,px));
       f=max(f,bBand(p.y,0.,.2,px));
       float pull=bBand(p.y,.79,1.38,px)*(pair?bBand(centre,.10,.145,px):bBand(p.x,w-.20,w-.15,px));
@@ -389,7 +393,8 @@ const SURFACE=/* glsl */`
       float fall=exp(hit.z*(shop?.12:.36));
       vec3 wallCol=mix(vec3(.62,.58,.5),vec3(.5,.55,.58),r2b);
       vec3 room=wallCol*.16;
-      if (!deep && !(windowStyle || entry || dark)) {room=vec3(.07);fall=.6;}
+      bool commercial=!(windowStyle || entry || dark);
+      if (!deep && commercial) fall=.6;
       else if (th==t3.y) room=rdir.y>0.?vec3(.2):mix(vec3(.16,.11,.07),vec3(.13,.125,.12),r1);
       else if (th==t3.z) {
         // A dark suggestion of furniture against the back wall.
@@ -402,6 +407,11 @@ const SURFACE=/* glsl */`
         }
       }
       room*=.18+.82*fall;
+      if (commercial) {
+        float distant=smoothstep(.042,.07,px);
+        room=mix(room,vec3(.047)+.018*r2b,distant);
+        fall=mix(fall,.6,distant);
+      }
       if (shop && deep && h>1.25) {
         // Recessed wall, mid-room fixture and display at different depths.
         // Clip each card where the ray meets a side wall or the floor first.
@@ -416,7 +426,8 @@ const SURFACE=/* glsl */`
         } else if (th!=t3.y) {
           float along=th==t3.z?hit.x:-hit.z;
           float panel=bStripe(along*.51+.7*r2b,.06,.85,aa)*bBand(hit.y-floorY,1.18,2.41,aa);
-          decor+=panel*mix(vec3(.16,.19,.19),vec3(.31,.18,.09),trade)+.038;
+          float wash=.36+.64*smoothstep(.95,2.5,hit.y-floorY);
+          decor+=panel*mix(vec3(.16,.19,.19),vec3(.31,.18,.09),trade)*wash*(.45+.55*fall)+.022;
         }
         float depthDesk=1.65+1.4*r3;
         vec2 desk=p+slope*depthDesk-vec2(0.,floorY);
@@ -479,23 +490,24 @@ const SURFACE=/* glsl */`
           cloth*=mix(vec3(1.),vec3(.8,.84,.9),step(.6,r3));
         }
       }
-      if (windowStyle || entry || dark) {
-        // Transmitted room light and the reflected environment share the glass
-        // interface. The sash receives the exterior sun and probe directly.
-        roomCoverage=glass;
-        if (glass>.999) gRough=.8;
-        vec2 tilt=vec2(bHash(paneIndex+id),bHash(paneIndex+id+37.))-.5;
-        vec2 bow=vec2(bNoise(p*1.2+id),bNoise(p*.9+id+31.))-.5;
-        vec3 normal=normalize(gN+gT*(tilt.x*.012+bow.x*.008)+gB*(tilt.y*.012+bow.y*.008));
-        float fresnel=.082+.85*pow(1.-clamp(-dot(V,normal),0.,1.),5.);
-        vec3 radiance=glassOutside(reflect(V,normal),gT.xz*(p.x-w*.5)/18.,(p.y-h*.50)/18.);
+      // One reflected probe sample. Only the frame receives the exterior
+      // diffuse light, so a sunlit wall cannot bleach out its shop displays.
+      roomCoverage=glass;
+      if (glass>.999) gRough=.8;
+      vec2 tilt=vec2(bHash(paneIndex+id),bHash(paneIndex+id+37.))-.5;
+      vec2 bow=deep?vec2(bNoise(p*1.2+id),bNoise(p*.9+id+31.))-.5:vec2(0.);
+      vec2 slopeGlass=tilt*.023+bow*.012*(1.-smoothstep(.03,.07,px));
+      vec3 paneNormal=normalize(gN+gT*slopeGlass.x+gB*slopeGlass.y);
+      float fresnel=(shop?.115:.085)+.84*pow(1.-clamp(-dot(V,paneNormal),0.,1.),5.);
+      vec3 radiance=glassOutside(reflect(V,paneNormal),gT.xz*(p.x-w*.5)/18.,(p.y-h*.50)/18.);
+      vec3 inside;
+      if (!commercial) {
         vec3 daylight=room*.58+vec3(.009,.013,.016)*(.65+.7*r2b);
-        vec3 inside=mix(daylight,cloth*.30,cover)*(1.-.98*uNight);
+        inside=mix(daylight,cloth*.30,cover)*(1.-.98*uNight);
         float shift=tenantLight(r3,true);
         float occupied=dark ? 1.-step(1.,mod(seedI,8.)) : mix(step(.95,r2b),step(.48,r2b),shift);
         vec3 warmth=mix(vec3(1.,.54,.26),vec3(1.,.82,.57),r2b);
         inside+=occupied*uNight*warmth*mix(.045+fall*.14+room*.56,cloth*.38,cover)*(dark?.48:1.);
-        gEmissive+=glass*mix(inside,radiance,fresnel);
       } else {
         vec3 behind=mix(room,cloth*.42,cover);
         // Lobbies keep security light. Shop doors and displays dim together,
@@ -505,13 +517,11 @@ const SURFACE=/* glsl */`
         if (style==18. || (style==14. && !suite)) lit=mix(.38,.93,shift);
         vec3 lamp=mix(vec3(1.,.67,.38),vec3(1.,.92,.82),shop?trade:r2b);
         vec3 glow=lamp*(.023+.94*min(behind,vec3(.79))+.045*fall);
-        gEmissive+=glass*(lit*uNight*glow+(shop?(.015+behind*.62)*(1.-uNight):vec3(0.)));
-        diffuseColor.rgb=mix(diffuseColor.rgb,behind*vec3(.94,1.,.98),glass);
-        gRough=mix(gRough,.06,step(.5,glass));
-        gF0=mix(.04,.085,glass);
-        vec2 wob=(deep?vec2(bNoise(p*1.7+id)-.5,bNoise(p*1.7+id+31.)-.5)*.012:vec2(0.))+(vec2(r1,r3)-.5)*.012;
-        gNm=normalize(mix(gNm,vec3(wob*near,1.),glass));
+        inside=lit*uNight*glow+(.014+behind*(shop?.78:.56))*(1.-uNight);
       }
+      float seal=1.-smoothstep(.045,.125+px,min(edge,p.y));
+      float recess=(.42+.58*gAO)*(1.-.22*seal)*shade;
+      gEmissive+=glass*recess*mix(inside,radiance,fresnel);
     }
   }
   }

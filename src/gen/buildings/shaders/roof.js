@@ -13,8 +13,8 @@ const SURFACE=/* glsl */`
   vec2 fw=max(fwidth(p),vec2(1e-4));
   float px=max(fw.x,fw.y);
   // Frame along the slope: gT across, gB up.
-  float large=bNoise(p*.31+seed*61.)*.55+bNoise(p*1.3+seed*17.)*.45;
-  float tone=1.+(large-.5)*.16;
+  float large=bNoise(p*(code>2.5?.098:.22)+seed*61.)*.62+bNoise(p*1.1+seed*17.)*.38;
+  float tone=1.+(large-.5)*.23;
   gRough=.92;
   if (code<.5) {                                   // laminated shingles
     float e=.143,y=p.y/e,row=floor(y),f=fract(y),w=fw.y/e,keep=1.-smoothstep(.12,.42,w);
@@ -24,14 +24,15 @@ const SURFACE=/* glsl */`
     tone*=1.+(h-.5)*.34*k;
     tone*=1.-tab*.1*k;
     // Shadow line where the course above ends, deeper under the laminated tabs.
-    tone*=1.-bStripe(y,.86,.99,w)*mix(.36,.26+.2*tab,k);
+    float lap=bStripe(y,.86,.99,w);
+    tone*=1.-lap*mix(.36,.26+.2*tab,k);
     tone*=1.-bLine(x,.035,fw.x/.17)*.12*k;
     float grit=px<.012?bHash(floor(p*260.)):.5;
     tone*=1.+(grit-.5)*.3;
-    gNm.y=-.03*keep;
+    gNm.y=(.055-.29*lap)*keep;
     // Streaks that follow the water down.
     float run=bNoise(vec2(p.x*1.1+seed*9.,p.y*.07));
-    tone*=1.-smoothstep(.55,.95,run)*.09;
+    tone*=1.-smoothstep(.49,.93,run)*(.09+.09*(1.-large));
     gRough=.95;
   } else if (code<1.5) {                           // barrel tile
     float per=.29,x=p.x/per,w=fw.x/per,keep=1.-smoothstep(.12,.42,w),f=fract(x);
@@ -52,18 +53,22 @@ const SURFACE=/* glsl */`
     tone*=1.-keep*bBand(f,.54,.62,w)*.25+rib*.04;
     gRough=.4;gMetal=.15;
   } else if (code<3.5) {                           // single-ply membrane
-    float s=bLine(p.x/3.05+seed,.05/3.05,fw.x/3.05),s2=bLine(p.y/30.+seed,.05/30.,fw.y/30.);
-    tone*=1.-max(s,s2)*.1;
+    // Overlapped rolls with staggered end welds and slight sheet variation.
+    float x=p.x/3.05+seed,roll=bHash(vec2(floor(x),seed*13.));
+    float s=bLine(x,.066/3.05,fw.x/3.05),s2=bLine(p.y/30.+roll,.08/30.,fw.y/30.);
+    float keep=1.-smoothstep(.46,1.6,fw.x);
+    tone*=(1.-max(s,s2)*.26)*(1.+(roll-.5)*.085*keep);
     float pond=smoothstep(.56,.8,bNoise(p*.16+seed*91.)),dirt=bNoise(p*.55+seed*13.);
     diffuseColor.rgb=vTone*mix(vec3(1.),vec3(.86,.83,.78),pond*.6+dirt*.18);
     tone*=1.+((px<.2?bNoise(p*4.):.5)-.5)*.05;
-    gRough=.75;
+    tone*=1.-.09*pond;
+    gRough=.81-.19*pond;
   } else {                                         // gravel on built-up roof
     float g=px<.03?bHash(floor(p*45.)):.5,g2=px<.3?bNoise(p*3.):.5;
     tone*=1.+(g-.5)*.5+(g2-.5)*.14;
     float pond=smoothstep(.55,.85,bNoise(p*.13+seed*71.));
-    tone*=1.-pond*.16;
-    gRough=.97;
+    tone*=1.-pond*(.13+.12*(1.-large));
+    gRough=.97-.13*pond;
   }
   diffuseColor.rgb=(code>.5 && code<1.5 || code>2.5 && code<3.5?diffuseColor.rgb:vTone)*tone;
   gNm=normalize(gNm);
