@@ -1,6 +1,7 @@
 // The player's body: skinned mesh, procedural motion, rifle in hand.
 import * as THREE from 'three';
 import {Poser} from './pose.js';
+import {energyCells} from '../zombies/energy.js';
 import {seatPose} from './seated.js';
 import {dryPart,waterline,wetPart} from './submerged.js';
 import {createFeet} from './feet.js';
@@ -56,6 +57,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
   const toWorld=v=>v.set(v.x*fc+v.z*fs+fx,v.y+fy,-v.x*fs+v.z*fc+fz),toModel=v=>{const dx=v.x-fx,dz=v.z-fz;return v.set(dx*fc-dz*fs,v.y-fy,dx*fs+dz*fc);};
   const st={phase:0,speed:0,face:0,lean:0,dir:0,jump:0,drawn:0,aim:0,pitch:0,recoil:0,reload:0,lastYaw:0,land:0,steps:0};
   const rifleHolder=new THREE.Group();
+  const cells=energyCells(rifleHolder);
   group.add(rifleHolder);
   rifleHolder.visible=false;
   const prev=[],tmpQ=new THREE.Quaternion(),aimQ=new THREE.Quaternion(),handQ=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ'),grip=new THREE.Vector3(),fore=new THREE.Vector3(),stock=new THREE.Vector3(),pole=new THREE.Vector3(),dir=new THREE.Vector3(),palm=new THREE.Vector3(),origin=new THREE.Vector3(),muzzle=new THREE.Vector3();
@@ -162,6 +164,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     }
     if (armed) rifleHold(st);
     rifleHolder.visible=armed && !!rifle;
+    cells.update(ghost?null:weapon);
     // A dive: its weight stays while the water takes over (the swim blends from it), else it eases back to the feet.
     st.dive=w.diving?Math.min(1,(st.dive ?? 0)+dt*3.2):sw?st.dive ?? 0:0;
     st.diveW=w.diving || sw && st.swim<.98 && st.diveW>0?1:damp(st.diveW ?? 0,0,10,dt);
@@ -259,6 +262,6 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     },
     height:()=>height,
     smoothstep,
-    dispose() {scene.remove(group);group.traverse(o=>{if (o.isMesh) {o.geometry.dispose();}});},
+    dispose() {cells.dispose();scene.remove(group);group.traverse(o=>{if (o.isMesh) {o.geometry.dispose();}});},
   };
 }

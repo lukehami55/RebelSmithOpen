@@ -22,6 +22,7 @@ import {createFleet} from './vehicles/fleet.js';
 import {createTraffic} from './traffic.js';
 import {createPeople} from './people.js';
 import {createCombat} from './combat/combat.js';
+import {createZombies} from './zombies/index.js';
 import {createFirstPerson} from './combat/first-person.js';
 import {createHud} from './hud.js';
 import {createWaypoint} from './nav/waypoint.js';
@@ -59,6 +60,7 @@ function emitter() {
 }
 
 export function createGame({scene,camera,renderer,world:source,dom,options={}}) {
+  let zombies=null;
   const world=worldView(source);
   world.water=waterKit;
   const actors=createActors(source);
@@ -75,7 +77,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   // Destruction's looks are linked in the background after arrival (render/prepare.js), not before play.
   // Destruction's looks are linked while the place is made, not in play (?looksearly=0: after arrival, in the slow lane, as before).
   const destruct=createDestruction({scene,world,effects,events,renderer,camera,detail:tier.detail,link:prepare,early:new URLSearchParams(location.search).get('looksearly')!=='0'});
-  if (source.tiles) {world.damage=destruct.damage;world.blast=destruct.blast;}
+  if (source.tiles) {world.damage=hit=>!zombies && destruct.damage(hit);world.blast=destruct.blast;}
   const waterFx=waterKit.createWaterFx?.({scene,world}) ?? null,swim=waterKit.createSwim?.(world) ?? null;
   const walker=createWalker(world),character=createCharacter(scene,assets,{ground:(x,z,y)=>walker.standAt(x,z,y)}),drone=createDrone({scene,world,assets});
   walker.external=Boolean(swim);
@@ -83,7 +85,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const trains=createTrains({scene,world:source,traffic});
   const people=createPeople({scene,world,assets,effects,events,camera,traffic,density:tier.people,hour:options.hour});
   const garage=createGarage({scene,world,assets,effects,events,fleet,traffic,burner,afloat:(x,z,r)=>actors.near(x,z,r,{without:'land'}).filter(b=>b.kind==='boat')}),boats=createBoats({scene,world,effects,events,kit:waterKit,actors,camera});
-  actors.join('land',(x,z,r,push)=>{for (const b of traffic.near(x,z,r)) push(b);for (const b of garage.bodies()) if ((b.x-x)**2+(b.z-z)**2<(r+b.length/2)**2) push(b);});
+  actors.join('land',(x,z,r,push)=>{if (zombies) return;for (const b of traffic.near(x,z,r)) push(b);for (const b of garage.bodies()) if ((b.x-x)**2+(b.z-z)**2<(r+b.length/2)**2) push(b);});
   // The player in the water is seen by hulls like any other swimmer.
   const swimmer={kind:'swimmer',player:true,x:0,y:0,z:0,yaw:0,vx:0,vz:0,wy:0,length:1.2,width:.55,height:.5,mass:78,give(dx,dz,dvx,dvz) {const w=walker.state;w.x+=dx;w.z+=dz;w.vx+=dvx;w.vz+=dvz;w.pushed=Math.max(w.pushed,Math.hypot(dvx,dvz));}};
   actors.join('player',(x,z,r,push)=>{
@@ -112,8 +114,8 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const ride=()=>boats.active ?? garage.active;
 
   const targets={
-    vehicles:()=>reach,
-    people:()=>people.people,
+    vehicles:()=>zombies?[]:reach,
+    people:()=>zombies?zombies.targets:people.people,
     damageVehicle(v,amount,h) {
       if (v.isPlayer) {
         const k=h.force ?? 0,own=v.vehicle;
@@ -126,7 +128,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       if (h.blast) traffic.free(v);
       traffic.damage(v,amount,h);
     },
-    hitPerson:(p,h)=>people.hit(p,h),
+    hitPerson:(p,h)=>zombies?zombies.hit(p):people.hit(p,h),
   };
   const combat=createCombat({scene,world,effects,events,camera,cameraRig:rig,targets});
   const hud=options.hud===false?null:createHud({container,camera,world,index:traffic.index,units:options.units,onMap:onMapClick});
@@ -296,6 +298,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     return true;
   }
   function requestMode(next) {
+    if (zombies) return false;
     if (next===mode || busy || transit.busy || !MODES.includes(next)) return false;
     if (mode==='drive' && next==='walk' && ride().state.speed>EXIT_SPEED) {hud?.note('Slow down to get out');return false;}
     if (next==='drive' && person==='foot') {
@@ -313,6 +316,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   }
   /** Get into what stands here: door, seat, engine. */
   function board(target) {
+    if (zombies) return false;
     if (transit.busy) return false;
     if (target.boat) {
       const boat=boats.board(target.boat);
@@ -333,7 +337,14 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     return true;
   }
 
-  function spawn(x,z,heading=0) {
+  function endZombies() {
+    if (!zombies) return;
+    zombies.dispose();zombies=null;
+    traffic.setEnabled(true);
+    garage.hero.model.setVisible(true);
+  }
+  function spawn(x,z,heading=0,match=null) {
+    endZombies();
     garage.reset();boats.leave();transit.stop();
     const h=garage.hero;
     h.repair();h.place(x,z,heading);
@@ -343,6 +354,17 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     input.setMode('drive');
     rig.setMode('drive',{yaw:heading,time:.01});
     traffic.reset();people.reset();
+    if (match) {
+      h.model.setVisible(false);
+      traffic.clear();traffic.setEnabled(false);
+      person='foot';
+      zombies=createZombies({room:match.room,world,container,camera,walker,combat,people,rig,audio,hud,effects,events,respawn() {
+        setWalker(x,z,match.room?.spawn?.y);
+        character.facing=heading;
+        setMode('walk',{yaw:heading,time:.01});
+        rig.snap();
+      }});
+    }
     rig.look.orbit=0;
     setFocus();spawned=true;
     for (let k=0;k<60;k++) world.solids.update(x,z);
@@ -351,6 +373,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   }
   /** Move the active body to the nearest road point. */
   function travel(x,z) {
+    if (zombies) return false;
     const n=traffic.index.nearest(x,z,120,l=>!l.isLink) ?? (mode!=='drive' && world.groundAt(x,z)?{x,z,y:world.groundAt(x,z).y,dx:0,dz:1}:null);
     if (!n) return false;
     return behindFade(()=>{
@@ -416,7 +439,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       if (i.lights) v.toggleLights?.();
       if (i.right) {if (wedged(v)) return;v.right?.();if (v.hero && !v.wrecked) v.repair();}
     } else if (mode==='walk') {
-      if (i.attack && !walker.state.swimming) {combat.carbine.toggle();destruct.warm();}
+      if (!zombies && i.attack && !walker.state.swimming) {combat.carbine.toggle();destruct.warm();}
     } else {
       if (i.attack) {combat.toggleTargeting(drone);destruct.warm();}
       if (combat.targeting) {
@@ -456,7 +479,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     if (w.pushed>3) {rig.shake(.5);audio.play('body',{gain:.7});}
     w.pushed=0;
     if (w.steps!==lastSteps) {lastSteps=w.steps;audio.footstep(w);effects.footstep(w);}
-    found=transit.busy?null:garage.near(w.x,w.y,w.z) ?? boats.near(w.x,w.y,w.z);
+    found=zombies || transit.busy?null:garage.near(w.x,w.y,w.z) ?? boats.near(w.x,w.y,w.z);
   }
   function update(dt,now=time+dt) {
     dt=clamp(dt,0,.1);
@@ -471,8 +494,9 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     world.solids.update(focus.x,focus.z);
     const mapped=hud?.mapOpen;
     handle(i,dt);
-    const idle=mapped || busy || transit.busy?{moveX:0,moveY:0}:null,driving=mode==='drive',aboard=driving && !boats.active;
-    garage.update(dt,idle?{brake:mapped?0:1}:i,aboard && !idle,focus);
+    const stopped=zombies?.update(dt,mapped?{}:i);
+    const idle=mapped || busy || transit.busy || stopped?{moveX:0,moveY:0}:null,driving=mode==='drive',aboard=driving && !boats.active;
+    if (!zombies) garage.update(dt,idle?{brake:mapped?0:1}:i,aboard && !idle,focus);
     boats.update(dt,idle?{}:i,driving && !!boats.active);
     transit.update(dt);
     found=null;
@@ -531,7 +555,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     const onRoad=people.onRoad();
     trains.update(dt,focus);
     traffic.update(dt,time,{own:mine.filter(b=>Math.hypot(b.x-focus.x,b.z-focus.z)<300),driving,walker:person==='foot' && !walker.state.swimming?walker.body():null,people:onRoad,hazards:burning()});
-    people.update(dt,{vehicles:shown,walker:mode==='walk'?walker.body():null,playerDriving:driving,hazards:hazards,aim:mode==='walk' && c.drawn && c.aiming?{x:focus.x,z:focus.z,dx:Math.sin(rig.look.yaw),dz:Math.cos(rig.look.yaw)}:null});
+    if (!zombies) people.update(dt,{vehicles:shown,walker:mode==='walk'?walker.body():null,playerDriving:driving,hazards:hazards,aim:mode==='walk' && c.drawn && c.aiming?{x:focus.x,z:focus.z,dx:Math.sin(rig.look.yaw),dz:Math.cos(rig.look.yaw)}:null});
     fleet.update(camera,dt,time);
     beams.update(lampList(),camera,world);
     effects.update(dt,camera);
@@ -603,6 +627,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     const v=ride(),s=v.state,w=walker.state,d=drone.state,g=world.groundAt(focus.x,focus.z,focus.y);
     marks.car=mode==='drive'?null:{x:s.x,z:s.z};marks.person=person==='foot' && mode!=='walk'?{x:w.x,z:w.z}:null;marks.drone=droneOut && mode!=='fly'?{x:d.x,z:d.z}:null;
     const cs=combat.state();
+    if (zombies) marks.car=null;
     marks.target=cs.target;
     return {mode,paused,time,focus,yaw:activeYaw(),speed:mode==='drive'?s.speed:mode==='walk'?Math.hypot(w.vx,w.vz):Math.hypot(d.vx,d.vz),altitude:g?Math.max(0,focus.y-g.y):0,
       surface:mode==='drive'?v.surface:w.surface,firstPerson:rig.eyes,view:mode==='drive'?rig.driveView:rig.walkView,prompt,sprinting:w.sprinting,
@@ -616,6 +641,8 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     linkLife(life) {life.link(actors);boats.life=life;},
     showHands(enabled) {showHands=enabled;glovedModel=null;},
     get vehicle() {return ride();},
+    get zombies() {return zombies;},
+    endZombies,
     get mode() {return mode;},
     get person() {return person;},
     get near() {return found;},
@@ -627,13 +654,14 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     },
     /** After a menu closes by a gesture: the mouse steers again. */
     grab() {if (!paused) input.relock();},
-    setPaused(v) {paused=!!v;waypoint.cancel();input.setEnabled(!paused);audio.setPaused(paused);events.emit('paused',{paused});},
+    setPaused(v) {paused=!!v;zombies?.pause(paused);waypoint.cancel();input.setEnabled(!paused);audio.setPaused(paused);events.emit('paused',{paused});},
     get paused() {return paused;},
     get spawned() {return spawned;},
     /** Called with {x,y,z,hit} for every shot. Returns an unsubscribe function. */
     onShot:f=>events.on('shot',f),
     ready:Promise.all([garage.hero.model.loading,character.loading]),
     dispose() {
+      endZombies();
       offTile?.();input.dispose();hud?.dispose();fade.remove();audio.dispose();combat.dispose();firstPerson.dispose();people.dispose();trains.dispose();traffic.dispose();beams.dispose();fleet.dispose();boats.dispose();
       destruct.dispose();world.solids.dispose();beacon.dispose();drone.dispose();character.dispose();garage.dispose();waterFx?.dispose();underwater.dispose();beneath.dispose();gear.dispose();effects.dispose();assets.dispose();
     },

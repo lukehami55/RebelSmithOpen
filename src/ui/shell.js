@@ -7,6 +7,7 @@ import {createPause} from './pause.js';
 import {createArrival} from './arrival.js';
 import {createMenuNav} from './menu-nav.js';
 import {brand,btn,el,reduced} from './dom.js';
+import {createLobby} from './lobby.js';
 
 export const PLACES=[
   ['Plymouth, MN',45.03628,-93.41506],['Chandler, AZ',33.3062,-111.8413],['San Francisco, CA',37.7610,-122.4350],
@@ -17,8 +18,8 @@ export const PLACES=[
  * onOpen(place) a place from the launch screen; onTravel(place,'mark'|'teleport') from the pause menu.
  * here() {lat,lon,heading,street}; hour {get,onDrag,onPreset,onDone}; season likewise; waypoint: the game's.
  */
-export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,settings,controls,here,hour,season,waypoint}) {
-  let mode='start',map=null,chosen=null,finder=null;
+export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,settings,controls,here,hour,season,waypoint,onLeave,inMatch}) {
+  let mode='start',map=null,chosen=null,finder=null,lobby=null;
   const sheet=el('section',{className:'sheet'}),main=el('div',{className:'sheet-main scroll'}),side=el('div',{className:'sheet-side'});
   const mapBox=el('div',{className:'map','aria-label':'Map. Pick a spot to drop a pin.'}),mapNote=el('p',{className:'map-note'});
   const narrow=matchMedia('(max-width:900px)'),viewport=window.visualViewport;
@@ -31,7 +32,7 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
     onBack() {if (mode==='pause') pause.back();else if (mode==='start' && !finder?.back() && narrow.matches) panel(false);},
     onMenu() {if (mode==='pause') onResume();},
   });
-  const pause=createPause({settings,controls,hour,season,here,waypoint,onResume,onSetting,onTravel,nav:()=>nav});
+  const pause=createPause({settings,controls,hour,season,here,waypoint,onResume,onSetting,onTravel,nav:()=>nav,onLeave,inMatch});
   const arrival=createArrival({onCancel() {onCancel();start();},onRetry:place=>onOpen({...place})});
   const stage=['scene','hud'].map(id=>document.getElementById(id));
   document.body.append(sheet,arrival.root,pause.root,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));
@@ -79,13 +80,16 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
   function closeMap() {map?.dispose();map=null;mapBox.replaceChildren();}
 
   function start() {
+    lobby?.stop();
     enter('start');
     arrival.cut();pause.close();
     sheet.hidden=false;
     mapNote.hidden=false;
     const resetPin=()=>{chosen=null;map?.clear();mapNote.textContent='Pick a spot on the map, then launch there.';};
     if (!chosen) resetPin();
-    finder=createFinder({action:btn('Launch',{type:'submit',className:'primary'}),placeholder:narrow.matches?'Address or place':'Address, place or lat, lon',near:()=>{const c=map?.centre();return c && c.zoom>5?c:null;},onGo:onOpen,
+    const locations=el('div',{className:'locations'}),action=btn('Launch',{type:'submit',className:'primary'});
+    lobby=createLobby({onOpen,onLeave,locations,action,resetPanel:()=>panel(false)});
+    finder=createFinder({action,placeholder:narrow.matches?'Address or place':'Address, place or lat, lon',near:()=>{const c=map?.centre();return c && c.zoom>5?c:null;},onGo:lobby.launch,
       onClear:resetPin,
       onChoose(place,{fly}) {
         chosen=place;
@@ -96,10 +100,11 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
       }});
     if (chosen) finder.choose(chosen,{fly:false});
     finder.input.addEventListener('focus',()=>{if (narrow.matches) panel(false);});
+    locations.append(switcher,finder.root,el('p',{className:'or',textContent:'Or start from'}),el('div',{className:'places'},...PLACES.map(([name,lat,lon])=>el('button',{type:'button',textContent:name,onclick:()=>lobby.launch({name,lat,lon})}))));
     main.replaceChildren(brand(),
       el('h1',{},el('span',{textContent:'Any address.'}),el('span',{className:'neon',textContent:'Your open world.'})),
       el('p',{className:'lead',textContent:'Pick a spot anywhere in the lower 48. Its streets, homes, trees and water are rebuilt in 3D from national survey data, then you drive, walk or fly it.'}),
-      switcher,finder.root,el('p',{className:'or',textContent:'Or start from'}),el('div',{className:'places'},...PLACES.map(([name,lat,lon])=>el('button',{type:'button',textContent:name,onclick:()=>onOpen({name,lat,lon})}))),
+      lobby.root,locations,
       el('p',{className:'credit',textContent:'Built live from USGS elevation and LiDAR, USDA aerial imagery and Overture / OpenStreetMap data.'}));
     panel(false);
     if (!narrow.matches && !matchMedia('(pointer: coarse)').matches) setTimeout(()=>mode==='start' && finder.input.focus(),60);

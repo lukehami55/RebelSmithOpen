@@ -530,6 +530,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   }
   return {
     people,update,knock,eject,nudge,busBoard:visits.busBoard,
+    drawSurvivors(bodies) {crowd.draw(bodies,camera);drawHoses();},
     parkWalk({x,y,z,tx,tz}) {
       const path=measure([[x,y,z],[tx,y,tz]]);
       if (path.length<.15) return;

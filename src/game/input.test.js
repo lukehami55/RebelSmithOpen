@@ -123,6 +123,20 @@ test('blur, tab changes and pause drop camera edges, held keys, drags and wheel 
   input.dispose();key('KeyQ');assert.equal(input.poll().glance,0);
 });
 
+test('a locked mouse can fire and release while aim stays held',t=>{
+  const {dom,doc,input,send}=rig(t);
+  input.setMode('walk');doc.pointerLockElement=dom;
+  send(dom,'pointerdown',{pointerType:'mouse',button:2,buttons:2});
+  send(dom,'mousedown',{button:0,buttons:3});
+  const shot=input.poll();
+  assert.ok(shot.fire && shot.firePressed && shot.aim);
+  send(dom,'mouseup',{button:0,buttons:2});
+  const aimed=input.poll();
+  assert.ok(!aimed.fire && aimed.aim);
+  send(dom,'pointerup',{pointerType:'mouse',button:2,buttons:0});
+  assert.equal(input.poll().aim,false);
+});
+
 test('analog controls and camera click rearm independently after pause and same-slot reconnect',t=>{
   const {controller:c,input,state,win,send}=rig(t);
   const sample=()=>{const i=input.poll();return [i.steer,i.stickY,i.view,i.throttle];};

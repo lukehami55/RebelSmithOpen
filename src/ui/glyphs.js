@@ -6,6 +6,7 @@ import './glyphs.css';
 
 /** action: [keyboard, pad]. A pad entry is a button name; several keys or buttons are separated by spaces. */
 export const BINDINGS={
+  supply:['B','View'],purchase:['1–6','Y'],
   enter:['E','Y'],attack:['F','LB'],reload:['R','X'],view:['V','RS'],jump:['Space','A'],crouch:['C','B'],boost:['Shift','RB'],
   fire:['LMB','RT'],aim:['RMB','LT'],throttle:['W','RT'],brake:['S','LT'],steer:['A D','LX'],move:['W A S D','L'],look:['Mouse','R'],handbrake:['Space','X'],stop:['S','A'],
   rise:['Space','RT'],descend:['C','LT'],zoom:['Wheel',''],confirm:['Enter','A'],cancel:['Esc','LB'],target:['W A S D','L'],

@@ -58,6 +58,16 @@ button,input,select{font:inherit;color:inherit}
 .row{display:flex;flex-wrap:wrap;gap:.6rem}
 .credit{font-size:.8rem;color:#78818b}
 .launch-switch{display:none}
+.locations{display:contents}
+.lobby{display:grid;gap:.6rem}
+.game-tabs,.join-room{display:flex;gap:.35rem}
+.game-tabs button,.join-room input{flex:1;min-width:0;padding:.65rem .4rem;border:1px solid var(--gunmetal);border-radius:3px;background:var(--graphite);font-weight:650;font-size:.93rem}
+.game-tabs button{cursor:pointer}
+.game-tabs button[aria-pressed=true]{background:#213318;border-color:var(--neon);color:var(--neon)}
+.game-tabs button:hover{border-color:var(--ice)}
+.mode-hint,.room-state{font-size:.9rem;color:var(--grey)}
+.join-room input{text-transform:uppercase;padding-left:1rem;letter-spacing:.12em}
+.room-code{font:italic 800 3rem/1 var(--display);letter-spacing:.1em;color:var(--neon);user-select:all}
 
 /* Map */
 .sheet-side .map{position:absolute;inset:0}
@@ -78,7 +88,7 @@ button,input,select{font:inherit;color:inherit}
   .launch-switch{display:flex;background:var(--graphite);border-radius:3px}
   .launch-switch button{flex:1;min-height:44px;background:none;border:0;border-bottom:3px solid transparent;cursor:pointer;font-weight:600;color:var(--grey)}
   .launch-switch button[aria-pressed=true]{border-color:var(--neon);color:var(--ice)}
-  .sheet:not(.pinning) .sheet-side,.sheet.pinning .sheet-main>:not(.launch-switch,.finder){display:none}
+  .sheet:not(.pinning) .sheet-side,.sheet.pinning .sheet-main>:not(.locations),.sheet.pinning .locations>:not(.launch-switch,.finder){display:none}
   .sheet.pinning{grid-template-rows:auto minmax(0,1fr)}
   .sheet.pinning .sheet-main{padding-block:max(.6rem,env(safe-area-inset-top)) .6rem;gap:.6rem}
   @container (max-height:580px){
@@ -105,3 +115,4 @@ body:not(.playing):not([data-screen=pause]) #hud{visibility:hidden}
 #hud{position:fixed;inset:0;z-index:4;pointer-events:none}
 .toast{position:fixed;left:50%;top:5.2rem;z-index:20;transform:translate(-50%,-.4rem) skewX(-14deg);padding:.45rem 1.6rem;background:rgb(11 12 14 / .86);color:var(--ice);font:italic 800 1.35rem/1.1 var(--display);text-transform:uppercase;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none}
 .toast.on{opacity:1;transform:translate(-50%,0) skewX(-14deg)}
+body[data-screen=start] .toast{z-index:35}

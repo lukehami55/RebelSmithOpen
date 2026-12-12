@@ -10,7 +10,7 @@ import {hypot3} from '../core/math.js';
 
 export const PEOPLE=['man1','man2','man3','woman1','woman2'];
 // clip: frames, seconds of natural loop (walk and run are driven by distance instead)
-export const CLIPS={idle:[32,4.6],walk:[32,1],run:[24,1],cower:[12,1.4],fall:[22,1],talk:[32,5],sit:[18,5]};
+export const CLIPS={idle:[32,4.6],walk:[32,1],run:[24,1],cower:[12,1.4],fall:[22,1],talk:[32,5],sit:[18,5],shamble:[32,1],lunge:[18,1]};
 const BANDS=[[-2,-1,15,20],[15,20,46,56],[46,56,190,220]];
 const ROWS={};
 let total=0;
@@ -51,6 +51,18 @@ function bake(bones,stride,gear,height) {
     else if (clip==='sit') {
       seatPose(poser,seat,{time:u*Math.PI*2/1.6,steer:.7*Math.sin(u*Math.PI*2)});
       poser.root.y=seat.hip[1]-poser.offset[0].y;poser.solve();
+    }
+    else if (clip==='shamble' || clip==='lunge') {
+      const sway=Math.sin(u*Math.PI*2),reach=clip==='lunge'?Math.sin(u*Math.PI):0;
+      poser.locomotion({speed:clip==='lunge'?0:1.65,phase:u,lean:.22*sway,armsFree:0});
+      poser.rot('spine',new THREE.Vector3(1,0,0),.28+.25*reach);
+      poser.rot('head',new THREE.Vector3(0,0,1),-.26+.12*sway);
+      for (const side of 'LR') {
+        const k=side==='L'?1:-1;
+        poser.arm(side,new THREE.Vector3(k*.18,.06+k*.26*sway+.48*reach,1),new THREE.Vector3(-k*.15,.45+reach*.35,1));
+        poser.curl(side,.6);
+      }
+      poser.solve();
     }
     else if (clip==='walk') poser.locomotion({speed:1.35,phase:u,sway:0});
     else if (clip==='run') poser.locomotion({speed:5,phase:u,sway:0});
@@ -136,6 +148,7 @@ export function createCrowd(scene,assets) {
             .replace('#include <begin_vertex>',`vec3 transformed=(skinM*vec4(position,1.)).xyz;
               float part=floor(aDye.y*5.+.5);
               vDye=part>1.5&&part<2.5?aHair:mix(vec3(1.),aShirt,aDye.x);
+              if(aAnim.w>0.5) vDye*=vec3(.47,1.18,.65);
               vDist=distance((modelMatrix*instanceMatrix)[3].xyz,uViewer);`);
           sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec4 uBand;varying vec3 vDye;varying float vDist;')
             .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>

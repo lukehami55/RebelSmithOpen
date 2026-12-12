@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {clamp,damp,lerp,smoothstep} from '../core/math.js';
 import {MUZZLE} from '../character/character.js';
 import {RELOAD} from './weapon.js';
+import {energyCells} from '../zombies/energy.js';
 
 const patched=new WeakSet();
 export function squeezeDepth(material) {
@@ -48,6 +49,7 @@ const HAND_E=[
 
 export function createFirstPerson(scene,assets) {
   const group=new THREE.Group(),pivot=new THREE.Group();
+  const cells=energyCells(pivot,squeezeDepth);
   group.add(pivot);group.name='First-person carbine';group.visible=false;
   scene.add(group);
   let magazine=null,leftArm=null,stock=null,bolt=null,handle=null,trigger=null,ready=false,lastRound=0;
@@ -77,6 +79,7 @@ export function createFirstPerson(scene,assets) {
   const offset=(o,x,y,z)=>{const [p]=rest.get(o);o.position.set(p.x+x,p.y+y,p.z+z);};
   /** w: weapon state; move: {speed, phase, grounded, landing, sprinting}; look: mouse motion this frame (radians). */
   function update(dt,camera,w,move,lookX=0,lookY=0,blocked=0) {
+    cells.update(w);
     st.draw=damp(st.draw,w.drawn?1:0,w.drawn?9:13,dt);
     st.ads=damp(st.ads,w.aiming?1:0,13,dt);
     st.block=damp(st.block,blocked,blocked>st.block?18:8,dt);
@@ -143,5 +146,5 @@ export function createFirstPerson(scene,assets) {
     get ads() {return st.ads;},
     muzzle(out) {return ready && group.visible?out.copy(pivot.localToWorld(muzzle.copy(MUZZLE))):null;},
     hide() {group.visible=false;},
-    dispose() {scene.remove(group);group.traverse(o=>{if (o.isMesh) {o.geometry.dispose();o.material.dispose();}});}};
+    dispose() {cells.dispose();scene.remove(group);group.traverse(o=>{if (o.isMesh) {o.geometry.dispose();o.material.dispose();}});}};
 }

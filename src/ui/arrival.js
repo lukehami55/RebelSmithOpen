@@ -48,7 +48,7 @@ export function createArrival({onCancel,onRetry}) {
       fill.style.transform=`scaleX(${shown.toFixed(4)})`;shine.style.setProperty('--fill',shown.toFixed(4));
       bar.setAttribute('aria-valuenow',String(Math.round(shown*100)));
       set(count,`${Math.floor(shown*100)}%`);
-      retry.hidden=!onRetry || !p.note;
+      retry.hidden=!onRetry || !p.note || p.waiting;
       list.hidden=!p.ground || !retry.hidden;
       for (const [key,,action] of STAGES) {
         const s=stages[key],q=p[key];

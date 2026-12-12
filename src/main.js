@@ -38,13 +38,21 @@ const canvas=document.getElementById('scene');
 const view=createView(canvas,settings,tier);
 const {renderer,scene,camera}=view,time={value:0};
 
-let origin=null,home={x:0,z:0},place=null,state='start',startedAt=0,last=0,game=null,opened=0;
+let origin=null,home={x:0,z:0},place=null,state='start',startedAt=0,last=0,game=null,opened=0,match=null;
 const geoOf=(x,z)=>{const [lat,lon]=toGeo(x,z,origin);return {lat,lon};};
 const shell=createShell({
   settings:SETTINGS.map(s=>({...s,get:()=>settings[s.key]})),
-  controls:()=>game.controls,
+  controls:()=>match?[
+    ['Zombies','Open or close supply shop','supply','supply'],
+    ['Zombies','Buy or equip in shop','purchase','purchase'],
+    ['Zombies','Hold to revive nearby teammate','enter','enter'],
+    ['Zombies','Retry after defeat (host)','enter','enter'],
+    ...game.controls.filter(([group,,key])=>['Everywhere','On foot'].includes(group) && !['cycle','enter','attack'].includes(key)),
+  ]:game.controls,
   onOpen:go,
-  onCancel() {wanted=null;if (state==='loading' || state==='settle') {state='start';game?.setPaused(true);}},
+  onCancel:cancel,
+  inMatch:()=>!!match,
+  onLeave(message) {cancel();shell.start();if (message) shell.toast(message);},
   onResume:resume,
   onTravel:travel,
   here() {
@@ -68,7 +76,20 @@ const shell=createShell({
 });
 // A place asked for before the kits have loaded waits for them behind the same screen.
 let ready=false,wanted=null;
-function go(next) {
+function cancel() {
+  wanted=null;
+  state='start';
+  game?.setPaused(true);
+  match?.room?.close();
+  if (match) {
+    game?.endZombies();
+    match=null;
+    if (document.pointerLockElement) document.exitPointerLock();
+    document.title='RebelSmith OpenWorld';
+  }
+}
+function go(next,session=match) {
+  match=session;
   if (ready) {open(next);return;}
   wanted=next;
   shell.loading(next,{night:0,fov:settings.fov});
@@ -224,6 +245,7 @@ function open(next) {
   document.title=`${next.name} | RebelSmith OpenWorld`;
   world.open(origin);
   horizon.open();
+  if (match) return;
   const url=new URL(location.href);
   url.searchParams.set('at',`${next.lat.toFixed(5)},${next.lon.toFixed(5)}`);
   if (next.name) url.searchParams.set('name',next.name);
@@ -251,11 +273,16 @@ function findArrival() {
 }
 /** The world is whole: draw it out of sight until it runs evenly, then let it show. */
 function play() {
-  const p=arriveAt ?? startPoint();
+  const room=match?.room;
+  const p=room?.spawn ?? arriveAt ?? startPoint();
+  if (room?.host) {
+    room.spawn={x:p.x,y:p.y ?? world.groundAt(p.x,p.z)?.y ?? 0,z:p.z,yaw:p.yaw};
+    room.send({type:'spawn',...room.spawn});
+  }
   // How high the place lies is known now: so is its winter.
   placeSeason(origin.centerLat,origin.centerLon,world.groundAt(p.x,p.z)?.y ?? 0);
   setYear(season());
-  game.spawn(p.x,p.z,p.yaw);
+  game.spawn(p.x,p.z,p.yaw,match);
   game.setPaused(false);
   state='settle';
   settling={frames:0,even:0,at:performance.now()};
@@ -283,6 +310,7 @@ function resume() {
   shell.play();
   if (free.on) shell.arrival.cut();
   game.setPaused(false);
+  game.zombies?.ready();
   canvas.focus({preventScroll:true});
   game.grab();
   world.markPlayable(startedAt);
@@ -299,6 +327,7 @@ function pause(why='') {
 }
 /** To a place by foot of the player ('mark') or at once ('teleport'). Ground already standing needs no loading. */
 function travel(next,how) {
+  if (match && how!=='mark') {shell.toast('Leave Zombies to change locations');return;}
   if (how==='mark') {
     game.waypoint.set(next);
     if (state==='pause') resume();
@@ -360,10 +389,11 @@ function updateLoading(now) {
   const elapsed=(now-startedAt)/1000;
   const stuck=[...need].filter(k=>(world.failed.get(k)?.count ?? 0)>3).length;
   const work=world.progress(home.x,home.z);
+  const waiting=match?.room && !match.room.host && !match.room.spawn && warmed?.done && stuck<need.size*.6;
   shell.progress({fraction:work.share*.75+(far.size?farDone/far.size:0)*.2+(modelsReady?.05:0),
     ground:{text:`${done} of ${need.size} tiles`,done:done>=need.size,busy:done<need.size},distance:{text:`${farDone} of ${far.size}`,done:farDone>=far.size,busy:farDone>0},
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
-    note:stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
+    waiting,note:waiting?'Waiting for the host’s starting point…':stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6;
   if (modelsReady && world.tiles.size && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !world.near.wanted && !horizon.queue.length && !instancer.dirty.size) {
     if (!warmed) {
@@ -375,7 +405,7 @@ function updateLoading(now) {
         .catch(error=>console.warn('compile',error)).then(()=>{pass.done=true;});
     }
     // A driver that never reports must not keep the player waiting.
-    if (warmed.done || now-warmed.at>25000) {warmed=null;play();}
+    if ((warmed.done || now-warmed.at>25000) && (!match?.room || match.room.host || match.room.spawn)) {warmed=null;play();}
   } else warm(now);
 }
 

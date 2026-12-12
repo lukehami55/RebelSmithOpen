@@ -108,6 +108,7 @@ export function mapInput(raw,mode,targeting=false) {
     jump:false,fire:false,firePressed:false,aim:false,rise:0,
     attack:p.has('KeyF') || pad.edge(4),reload:false,confirm:false,cancel:false,
     view:p.has('KeyV') || pad.edge(11),cycle:pad.edge(8),enter:p.has('KeyE') || pad.edge(3),
+    assist:k.has('KeyE') || !!pad.held[3],shop:p.has('KeyB'),purchase:[1,2,3,4,5,6].find(n=>p.has('Digit'+n)),
     mode:p.has('Digit1')?'drive':p.has('Digit2')?'walk':p.has('Digit3')?'fly':null,
     map:p.has('KeyM') || pad.edge(12),mark:k.has('KeyX') || !!pad.held[13],mute:p.has('KeyN'),help:p.has('F1'),pause:p.has('Escape') || p.has('KeyP') || pad.edge(9),
     right:false,lights:p.has('KeyL') || mode==='drive' && pad.edge(15),horn:false,gamepad:pad.active,
@@ -140,7 +141,7 @@ export function mapInput(raw,mode,targeting=false) {
 }
 
 const PLAY=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyE','KeyF','KeyV','KeyR','KeyM','KeyN','KeyX','KeyL','KeyH','KeyP',
-  'KeyQ','KeyZ','Digit1','Digit2','Digit3','Enter','NumpadEnter','Escape','F1']);
+  'KeyQ','KeyZ','KeyB','Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Enter','NumpadEnter','Escape','F1']);
 
 export function createInput(dom,{getGamepads=()=>navigator.getGamepads?.() ?? [],onGesture,onUnlock,onLost}={}) {
   const raw={keys:new Set(),pressed:new Set(),fire:false,firePressed:false,aim:false,look:[0,0],wheel:0,pad:null};
@@ -203,6 +204,17 @@ export function createInput(dom,{getGamepads=()=>navigator.getGamepads?.() ?? []
     if (drag?.id===e.pointerId) drag=null;
   };
   on(dom,'pointerup',up);on(dom,'pointercancel',up);
+  // Pointer events only report the first button down and last one up.
+  // Mouse events also report the second button while the other stays held.
+  on(dom,'mousedown',e=>{
+    if (!live() || mode!=='walk' || !locked() || (e.buttons&3)!==3) return;
+    if (e.button===0) raw.fire=raw.firePressed=true;
+    if (e.button===2) raw.aim=true;
+  });
+  on(dom,'mouseup',e=>{
+    if (e.button===0) raw.fire=false;
+    if (e.button===2) raw.aim=false;
+  });
   on(dom,'wheel',e=>{if (live()) {e.preventDefault();raw.wheel+=e.deltaY;}},{passive:false});
   function lost() {
     if (padIndex===null) return;

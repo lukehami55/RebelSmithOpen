@@ -22,7 +22,8 @@ function impactKind(hit) {
 }
 
 export function createCombat({scene,world,effects,events,camera,cameraRig,targets}) {
-  const carbine=createCarbine(),R=rng(91),beacon=createBeacon(scene,world,STRIKE.radius);
+  let carbine=createCarbine();
+  const R=rng(91),beacon=createBeacon(scene,world,STRIKE.radius);
   const POOL=10,rockets=Array.from({length:POOL},()=>({on:false,p:new THREE.Vector3(),v:new THREE.Vector3(),age:0,kind:'rocket',trail:0,target:null,share:null}));
   const geo=new THREE.CylinderGeometry(.06,.06,.75,10).rotateX(Math.PI/2);
   const nose=new THREE.ConeGeometry(.06,.2,10).rotateX(Math.PI/2).translate(0,0,.475);
@@ -230,7 +231,9 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
     if (n) rocketMesh.instanceMatrix.needsUpdate=noseMesh.instanceMatrix.needsUpdate=true;
   }
   return {
-    carbine,target,updateCarbine,fireRocket,toggleTargeting,setTarget,confirm,blast,
+    get carbine() {return carbine;},
+    equip(next) {carbine.holster();carbine=next;},
+    target,updateCarbine,fireRocket,toggleTargeting,setTarget,confirm,blast,
     /** A round already on its way (tools, chains). */
     shoot:(kind,x,y,z,vx,vy,vz)=>launch(kind,x,y,z,vx,vy,vz,{life:kind==='strike'?8:undefined,share:kind==='strike'?{done:false}:null}),
     get targeting() {return targeting;},
@@ -244,7 +247,7 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
       updateStrike(dt);updateRockets(dt);
       beacon.update(dt,time,targeting?target:strike?strike:null,!!strike);
     },
-    state:()=>({drawn:carbine.state.drawn,aiming:carbine.state.aiming,ammo:carbine.state.ammo,reserve:carbine.state.reserve,stage:carbine.state.stage,empty:carbine.state.ammo===0,magazine:CARBINE.magazine,reloading:carbine.state.reloading,reload:carbine.state.reload,spread:carbine.state.spread,
+    state:()=>({drawn:carbine.state.drawn,aiming:carbine.state.aiming,ammo:carbine.state.ammo,reserve:carbine.state.reserve,stage:carbine.state.stage,empty:carbine.state.ammo===0,magazine:carbine.spec.magazine,reloading:carbine.state.reloading,reload:carbine.state.reload,spread:carbine.state.spread,
       hit:hitMark>0,rocket:1-rocketCool/ROCKET.cooldown,strike:1-strikeCool/STRIKE.cooldown,targeting,incoming:!!strike,target:targeting || strike?(strike ?? target):null,radius:STRIKE.radius,blocked}),
     get blocked() {return blocked;},
     dispose() {beacon.dispose();scene.remove(rocketMesh,noseMesh);geo.dispose();nose.dispose();},
