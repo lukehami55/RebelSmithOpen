@@ -94,7 +94,7 @@ export function poolyards(recipes,off) {
 /** Regions from different recipes must not overlap: earlier kinds keep the ground. */
 function settle(recipes) {
   const rank={pool:0,court:1,rink:1,skate:1,lane:1,tables:1,pad:1,cage:1,lawn:1,splash:1,playground:2,diamond:3,track:4,field:5,arena:5,golf:6},kept=[];
-  const golf={bunker:0,green:1,collar:2,tee:3,'turf-green':3.4,concrete:3.5,fairway:4,cartpath:3.8,'golf-rough':5},cutOf=g=>golf[String(g.finish).split('@')[0]] ?? 0;
+  const golf={bunker:0,green:1,collar:2,tee:3,'turf-green':3.4,concrete:3.5,fairway:4,cartpath:3.8,'golf-rough':5,'golf-bank':6},cutOf=g=>golf[String(g.finish).split('@')[0]] ?? 0;
   const list=recipes.flatMap(r=>r.regions.map(g=>({r,g,box:boundsOf(g.outer)}))).sort((a,b)=>(rank[a.r.kind] ?? 9)-(rank[b.r.kind] ?? 9) || cutOf(a.g)-cutOf(b.g));
   for (const r of recipes) r.regions=[];
   for (const {r,g,box} of list) {

@@ -7,6 +7,7 @@ import {meshRegion,surfacePacket,mergePackets} from '../ground/mesh.js';
 import {buildSurfaceIndex,sampleSurface} from '../../world/surface-index.js';
 import {areaOf,boundsOf,circleRing,insideShape,region,cut} from '../recreation/geometry.js';
 import {groundOf} from '../../sim/projectiles.js';
+import {planRecreation} from '../recreation/plan.js';
 
 const dogleg=[[0,-10],[60,4],[120,-10],[120,10],[60,24],[0,10]];
 test('mower follows the dogleg, softens the outer pass and keeps the fairway lie',()=>{
@@ -63,4 +64,43 @@ test('merged tile triangles preserve distinct lies on either side of the cut',()
   assert.equal(rim.uv[0],18);
   assert.equal(grass.uv[0],11);
   assert.deepEqual(rim.color,grass.color);
+});
+
+test('the mower backs away from a break in slope but keeps a constant hillside',()=>{
+  const q={outer:[[-30,-10],[30,-10],[30,10],[-30,10]]};
+  for (const putting of [true,false]) {
+    const hill=turfOutline(q,null,putting,(x,z)=>z*.16);
+    const lip=turfOutline(q,null,putting,(x,z)=>Math.max(0,z-10)*.35);
+    assert.ok(insideShape(0,9.6,{outer:hill}));
+    assert.ok(!insideShape(0,9.6,{outer:lip}) && insideShape(0,-9.6,{outer:lip}));
+  }
+});
+
+test('pond fringe follows vegetation, leaves the shore and path open and plays as drawn across tiles',()=>{
+  const shape=outer=>({outer,holes:[],box:boundsOf(outer)});
+  const rect=(w,n,e,s)=>shape([[w,n],[e,n],[e,s],[w,s]]);
+  const pond=rect(-40,-20,40,0),fairway=rect(-32,-1,32,24),course=rect(-60,-60,60,60);
+  const golf={courses:[course],fairways:[fairway],tracks:[],bunkers:[],greens:[],tees:[],ranges:[]};
+  const paths=[{box:[18,-10,18,30],points:[[18,-10],[18,30]],width:2.4}];
+  const tile={bounds:[-64,-64,64,64],padded:[-80,-80,80,80],vectors:{water:[pond],parking:[],nearBuildings:[],roads:[],paths,pitches:[],playgrounds:[],pools:[],landmarks:[],golf:[]},
+    rawHeight:()=>1,imagery:{ndvi:x=>x<0?.5:.16,color:()=>null}};
+  const input={golf,pads:[],diamonds:[],fields:[],tracks:[],rinks:[],skates:[],pools:[],playgrounds:[]};
+  const regions=planRecreation(input,tile).recipes.flatMap(r=>r.regions);
+  assert.ok(regions.some(g=>g.finish==='golf-bank'));
+  for (const [x,z] of [[0,1],[0,-4],[18,2.5],[18,6]]) assert.ok(!regions.some(g=>insideShape(x,z,g)));
+  for (const bounds of [[-64,-64,0,64],[0,-64,64,64]]) {
+    const packets=regions.flatMap(g=>{
+      const mesh=meshRegion(region(g),bounds,4);
+      if (!mesh.i.length) return [];
+      const p=surfacePacket(mesh,'recSurface',{height:()=>1,normal:()=>{}});
+      return [Object.assign(p,surfaceAttributes(g.finish,p.position.length/3,.4,p.position))];
+    });
+    const index=buildSurfaceIndex(packets,bounds);
+    for (const x of bounds[0]?[-10,-.1]:[.1,10]) for (const z of [2,3.6,5]) {
+      const q=sampleSurface({bounds,packets,index},x,z);
+      const expected=regions.find(g=>insideShape(x,z,g)).finish==='golf-bank'?'rough':'fairway';
+      assert.equal(groundOf(q.surface,q.finish).name,expected);
+      if (Math.abs(x)>1) assert.equal(expected,z<3 || x<0 && z<4?'rough':'fairway');
+    }
+  }
 });

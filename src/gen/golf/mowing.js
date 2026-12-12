@@ -22,7 +22,7 @@ function edgeShift(im,x,z,nx,nz,putting) {
   return shift;
 }
 
-export function turfOutline(p,im,putting) {
+export function turfOutline(p,im,putting,height) {
   if (p.seen) return p.outer;
   // Chaikin on one long edge can erase a whole approach. Limit corner cuts
   // by the shorter incident edge, then sample the intervening straight.
@@ -35,7 +35,7 @@ export function turfOutline(p,im,putting) {
     return [a,b].map((o,k)=>[q[0]+(o[0]-q[0])*r/(k?lb:la),q[1]+(o[1]-q[1])*r/(k?lb:la)]);
   });
   const base=putting?soften(rounded,1):rounded;
-  if (!im || p.holes?.length) return simplify(base,.12);
+  if ((!im && !height) || p.holes?.length) return simplify(base,.12);
   const dense=base.flatMap((a,i)=>{
     const b=base[(i+1)%base.length],n=Math.ceil(dist(a,b)/(putting?2.2:5));
     return Array.from({length:n},(_,k)=>[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n]);
@@ -44,7 +44,11 @@ export function turfOutline(p,im,putting) {
   if (n<7 || n>300) return simplify(base,.12);
   const readings=dense.map(([x,z],i)=>{
     const a=dense[(i+n-1)%n],b=dense[(i+1)%n],l=dist(a,b) || 1,nx=side*(b[1]-a[1])/l,nz=side*(a[0]-b[0])/l;
-    return {nx,nz,d:edgeShift(im,x,z,nx,nz,putting)};
+    // A cross-slope break stops the mower short of the bank. A constant
+    // uphill run is still playable, even when the whole hole is steep.
+    const bend=height?Math.abs(height(x+3*nx,z+3*nz)+height(x-3*nx,z-3*nz)-2*height(x,z)):0;
+    const setback=Number.isFinite(bend)?Math.max(0,Math.min(1.4,(bend-.18)*1.8)):0;
+    return {nx,nz,d:(im?edgeShift(im,x,z,nx,nz,putting):0)-setback};
   });
   const supported=readings.map(({d},i)=>d*readings[(i+n-1)%n].d>0 || d*readings[(i+1)%n].d>0?d:0);
   const limit=Math.min(putting?1.1:2,rectFrame(base).hv*.12);

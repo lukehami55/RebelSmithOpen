@@ -4,6 +4,7 @@ import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {areaOf,centroid,cut,depthInside,grow,insideShape,lineDistance,rectFrame,ringDistance,shapes,yawX,yawZ} from '../recreation/geometry.js';
 import {fairwayFinish,turfOutline} from './mowing.js';
+import {courseBanks} from './banks.js';
 import {soften} from './outline.js';
 import {overlaps} from '../../data/geography.js';
 import {corridor} from '../ground/clip.js';
@@ -26,17 +27,26 @@ export function planGolf(obs,tile) {
     !v.roads.some(w=>!w.bridge && inBox(box(w,4),x,z) && lineDistance(x,z,w.points)<3.2+m) && !v.paths.some(w=>!w.bridge && inBox(box(w,3),x,z) && lineDistance(x,z,w.points)<1.4+m);
   const mown=[...obs.fairways,...obs.greens,...obs.tees,...obs.bunkers];
   const clearOf=(x,z,m)=>free(x,z,m) && !obs.bunkers.some(p=>inBox(box(p,m),x,z) && ringDistance(x,z,p.outer)<m);
+  const banks=courseBanks(tile,obs);
+  function leaveBanks(r,p) {
+    const edges=banks.filter(b=>overlaps(b.box,p.box,4)).map(b=>b.shape);
+    if (!edges.length) return r;
+    const trim=g=>cut(g,...edges).filter(q=>areaOf(q)>.4);
+    r.regions=r.regions.flatMap(g=>trim(g).map(q=>({...g,...q})));
+    if (r.pads) r.pads=r.pads.flatMap(pad=>trim(pad.outline).map(outline=>({...pad,outline})));
+    return r;
+  }
 
   for (const p of obs.bunkers) if (near(p)) {
     const outer=soften(p.outer,p.seen?1:2);
     out.push(base('golf',p.id,{part:'bunker',regions:[{kind:'sandtrap',outer,holes:[],finish:'bunker'}],lips:[outer],pads:[{outline:{outer,holes:[]},lift:-.42,maxSlope:.1,ease:2.2}],rakes:true,
       pieces:areaOf(p)>35?[rake(outer)]:[]}));
   }
-  for (const p of obs.greens) if (near(p)) out.push(green(p));
+  for (const p of obs.greens) if (near(p)) out.push(leaveBanks(green(p),p));
   for (const p of obs.tees) if (near(p)) out.push(...tee(p));
   for (const p of obs.fairways) if (near(p)) {
-    const outer=turfOutline(p,tile.imagery,false),shape={outer,holes:p.holes ?? []};
-    const r=base('golf',p.id,{part:'fairway',regions:[{kind:'green',...shape,finish:p.seen?'fairway@45':fairwayFinish(p.outer)}]});
+    const outer=turfOutline(p,tile.imagery,false,tile.rawHeight),shape={outer,holes:p.holes ?? []};
+    const r=base('golf',p.id,{part:'fairway',regions:[{kind:'green',...shape,finish:p.seen?'fairway@45':fairwayFinish(outer)}]});
     // A fairway read from the picture is cut off where a tile stops looking, so its stripes may not follow its outline.
     for (const s of grow(shape,1.5)) r.regions.push({kind:'green',...s,finish:'golf-rough'});
     // Recreation surfaces otherwise mask the walks cut by the ground kit.
@@ -46,7 +56,12 @@ export function planGolf(obs,tile) {
       const gaps=paths.flatMap(w=>shapes(corridor(w.points,halfOf(w),{cap:'round'})));
       if (gaps.length) r.regions=r.regions.flatMap(g=>cut(g,...gaps).map(q=>({...g,...q})));
     }
-    out.push(r);
+    out.push(leaveBanks(r,p));
+  }
+  for (const {rough,box} of banks) if (rough.length) {
+    const gaps=v.paths.filter(w=>!w.bridge && overlaps(w.box,box,5)).flatMap(w=>shapes(corridor(w.points,halfOf(w),{cap:'round'})));
+    const regions=rough.flatMap(s=>gaps.length?cut(s,...gaps):[s]).map(s=>({kind:'green',...s,finish:'golf-bank'}));
+    out.push(base('golf','bank '+box.join(','),{part:'bank',regions}));
   }
   for (const p of obs.tracks) if (near(p)) out.push(base('golf',p.id,{part:'track',regions:[{kind:'court',outer:p.outer,holes:p.holes,finish:'cartpath'}]}));
   // Driving ranges are the ranges kit's (gen/ranges), which reads the map's own; one handed in here is planned by it too.
@@ -61,7 +76,7 @@ export function planGolf(obs,tile) {
   }
   /** Collar, close-mown surface, one hole. */
   function green(p) {
-    const outer=turfOutline(p,tile.imagery,true),shape={outer,holes:p.holes ?? []},random=rng(hashPoint(...fixedOf(...centroid(outer),tile.origin),31)),f=rectFrame(outer);
+    const outer=turfOutline(p,tile.imagery,true,tile.rawHeight),shape={outer,holes:p.holes ?? []},random=rng(hashPoint(...fixedOf(...centroid(outer),tile.origin),31)),f=rectFrame(outer);
     // Prefer a shared hole number, then the nearest approach reaching the green.
     const approach=obs.fairways.filter(q=>areaOf(q)>250 && (!q.ref || !p.ref || q.ref===p.ref))
       .map(q=>({q,d:insideShape(f.x,f.z,q)?0:ringDistance(f.x,f.z,q.outer)}))
@@ -72,7 +87,8 @@ export function planGolf(obs,tile) {
     const practice=/practice|putting/i.test(p.name ?? '') || areaOf(shape)>1400 && obs.fairways.every(q=>ringDistance(f.x,f.z,q.outer)>60),holes=practice?Math.min(6,3+Math.floor(areaOf(shape)/300)):1,placed=[];
     for (let k=0;k<60 && placed.length<holes;k++) {
       const [x,z]=f.at((random()*2-1)*f.hu*.6,(random()*2-1)*f.hv*.6);
-      if (depthInside(x,z,shape)<Math.min(3.2,f.hv*.5) || placed.some(q=>far(q,[x,z])<4)) continue;
+      if (depthInside(x,z,shape)<Math.min(3.2,f.hv*.5) || placed.some(q=>far(q,[x,z])<4) ||
+          banks.some(b=>inBox(box(b,1),x,z) && depthInside(x,z,b.shape)>-1)) continue;
       placed.push([x,z]);
       r.pieces.push({kind:practice?'golf.puttFlag':'sport.flag',x,z,yaw:random()*6.28,variant:COLOURS[Math.floor(random()*3)],r:0});
       r.paint.push({shape:Array.from({length:14},(_,q)=>[x+Math.cos(q/14*6.283)*.054,z+Math.sin(q/14*6.283)*.054]),color:'hole'});

@@ -78,7 +78,7 @@ export const FINISHES={
   'turf-teal':F('#2c8a7e','turf'),'turf-red':F('#a8322a','turf'),'turf-yellow':F('#d6b22a','turf'),'turf-blue':F('#2f5fa8','turf'),'turf-white':F('#e2e2da','turf'),'turf-orange':F('#d4702a','turf'),'turf-purple':F('#6a4a9a','turf'),'turf-black':F('#1e2022','turf'),
   'track-red':F('#97503f','rubber'),'track-black':F('#3a3b3e','rubber'),'track-blue':F('#40618f','rubber'),'track-cinder':F('#8a7158','soil'),
   bunker:F('#d8c9a3','sand'),'beach-court':F('#d3bd92','sand'),
-  green:F('#93b066','putting'),collar:F('#819a52','fairway'),fairway:F('#8a9f59','fairway'),semi:F('#788a4a','mown'),'golf-rough':F('#788a4a','golfRough'),tee:F('#8aa45a','teebox'),cartpath:F('#8f8c84','asphalt'),
+  green:F('#93b066','putting'),collar:F('#819a52','fairway'),fairway:F('#8a9f59','fairway'),semi:F('#788a4a','mown'),'golf-rough':F('#788a4a','golfRough'),'golf-bank':F('#667942','golfRough'),tee:F('#8aa45a','teebox'),cartpath:F('#8f8c84','asphalt'),
   pool:F('#7fc4cf','tile'),bed:F('#4d3c2c','soil'),mulch:F('#5a3f2c','chips'),rink:F('#b3b1a8','tile'),
 };
 
