@@ -13,7 +13,8 @@ const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3
 /** Pieces that continue one another through a joint nothing else uses, as single lines. */
 function chain(pieces) {
   const ends=new Map(),key=(r,i)=>r.joints?.find(j=>j.i===i)?.key ?? `${Math.round(r.points[i][0])},${Math.round(r.points[i][1])}`;
-  const list=pieces.map(r=>({kind:r.kind,points:r.points.slice(),bridge:r.points.slice(1).map(()=>Boolean(r.bridge)),from:key(r,0),to:key(r,r.points.length-1)}));
+  const list=pieces.map(r=>({kind:r.kind,points:r.points.slice(),bridge:r.points.slice(1).map(()=>Boolean(r.bridge)),from:key(r,0),to:key(r,r.points.length-1),
+    inactive:!!(r.disused || r.construction || r.tunnel || /yard|siding|spur/.test(r.service || r.raw?.service || r.streetTags?.service || ''))}));
   for (const c of list) for (const k of [c.from,c.to]) {if (!ends.has(k)) ends.set(k,[]);ends.get(k).push(c);}
   for (const k of [...ends.keys()].sort()) {
     const at=ends.get(k);
@@ -24,7 +25,7 @@ function chain(pieces) {
     if (a.to!==k) flip(a);
     if (b.from!==k) flip(b);
     if (dist(a.points.at(-1),b.points[0])>2) continue;
-    a.points.push(...b.points.slice(1));a.bridge.push(...b.bridge);a.to=b.to;
+    a.points.push(...b.points.slice(1));a.bridge.push(...b.bridge);a.to=b.to;a.inactive||=b.inactive;
     const far=ends.get(b.to);
     for (let i=0;i<far.length;i++) if (far[i]===b) far[i]=a;
     b.dead=true;
@@ -107,6 +108,7 @@ export function planRails(tile,network) {
         if (path) for (const p of list) if (p.s>=lo && p.s<=hi) {const q=project(path.line,p.x,p.z);p.path=path;p.fix=deckAt(path,q.s);}
       }
       const track={kind:c.kind,points:run,list,loose:[a===0 && c.loose?.[0],b===line.length-1 && c.loose?.[1]],gauge:/narrow/.test(c.kind ?? '')?GAUGE.narrow:GAUGE.standard,box:run.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};
+      track.freight=!c.inactive && /^(rail|standard_gauge|railway)$/.test(c.kind);
       profile(track,far);
       // A mapped bridge that hardly leaves the ground, with no street beneath, is a filled trestle.
       for (const span of stretches(list,p=>p.bridge)) {
@@ -145,7 +147,7 @@ export function planRails(tile,network) {
   const beds=tracks.filter(t=>/^(tram|light_rail)$/.test(t.kind ?? '')).flatMap(t=>stretches(t.list,p=>p.street && !p.bridge)).filter(r=>r.length>1)
     .flatMap(r=>clip.toPolygons(clip.corridor(r.map(p=>[p.x,p.z]),1.6))).map(p=>{const outer=clip.fromRing(p.outer);return {outer,holes:p.holes.map(clip.fromRing),kind:'flat',finish:'concrete',
       box:outer.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};});
-  return {tracks,bridges,beds,crossings:groupCrossings(crossings),region:formation(tile,tracks),
+  return {tracks,bridges,beds,crossings:groupCrossings(crossings),...formation(tile,tracks),
     grade(out,lattice) {gradeTracks(out,lattice,tracks,streets);}};
 }
 
@@ -161,17 +163,23 @@ function bareShoulder(photo,p,side,rgb) {
       hits++;red+=r;green+=g;blue+=b;
     }
   }
-  if (hits<2) return false;
+  if (hits<2) return 0;
   // A broad yard or bare desert on both transects is not a linear strip.
   const x=p.x-p.dz*side*7.5,z=p.z+p.dx*side*7.5,beyond=photo.color(x,z,rgb);
-  return beyond && (Math.abs(red/hits-beyond[0])+Math.abs(green/hits-beyond[1])+Math.abs(blue/hits-beyond[2])>42 ||
-    photo.ndvi?.(x,z)>.3);
+  if (!beyond || !(Math.abs(red/hits-beyond[0])+Math.abs(green/hits-beyond[1])+Math.abs(blue/hits-beyond[2])>42 ||
+    photo.ndvi?.(x,z)>.3)) return 0;
+  // Pick up the outer ragged edge rather than extruding a constant-width strip.
+  for (const d of [6.8,6.2,5.6]) {
+    const u=p.x-p.dz*d*side,v=p.z+p.dx*d*side,c=photo.color(u,v,rgb);
+    if (c && (photo.ndvi?.(u,v) ?? 0)<.24 && Math.abs(red/hits-c[0])+Math.abs(green/hits-c[1])+Math.abs(blue/hits-c[2])<42) return d+.2;
+  }
+  return 5.3;
 }
 
 // The load-bearing ballast profile stays fixed. Its level shoulders belong to the
 // ground mesh, which already cuts around water, yards, buildings and paved crossings.
 function formation(tile,tracks) {
-  const core=[],shoulders=[],photo=tile.imagery,rgb=[];
+  const core=[],shoulders=[],access=[],photo=tile.imagery,rgb=[];
   for (const t of tracks) for (const run of stretches(t.list,p=>!p.bridge && !p.street)) {
     const points=run.map(p=>[p.x,p.z]);
     core.push(clip.corridor(points,TOE+.35));
@@ -179,7 +187,7 @@ function formation(tile,tracks) {
     shoulders.push(clip.corridor(points,TOE+.95));
     if (!photo?.color || run.length<7) continue;
     for (const side of [-1,1]) {
-      const seen=run.map(p=>p.cross<.5 && bareShoulder(photo,p,side,rgb)?1:0);
+      const widths=run.map(p=>p.cross<.5?bareShoulder(photo,p,side,rgb):0),seen=widths.map(w=>w?1:0);
       let start=null,votes=seen[0]+seen[1]+seen[2];
       for (let i=0;i<=run.length;i++) {
         votes+=(seen[i+3] ?? 0)-(seen[i-4] ?? 0);
@@ -187,18 +195,29 @@ function formation(tile,tracks) {
         if (start===null) continue;
         const strip=run.slice(start,i);
         if (strip.at(-1).s-strip[0].s>=9) {
-          const line=strip.map(p=>[p.x-p.dz*side*4.55,p.z+p.dx*side*4.55]);
-          shoulders.push(clip.corridor(line,1.55,{cap:'round'}));
+          const at=(p,d)=>[p.x-p.dz*side*d,p.z+p.dx*side*d];
+          const outer=strip.map((p,k)=>at(p,widths[start+k] || 5));
+          shoulders.push(clip.polygonRegion([{outer:[...outer,...strip.toReversed().map(p=>at(p,TOE))]}]));
+          access.push(clip.corridor(strip.map((p,k)=>at(p,3.1+(widths[start+k] || 5)*.23)),1.02,{cap:'round'}));
         }
         start=null;
       }
     }
   }
   const close=r=>clip.offset(clip.offset(r,1.1),-1.1),base=close(clip.union(...core));
-  if (!shoulders.length) return base;
+  if (!shoulders.length) return {region:base};
   const paths=(tile.vectors.paths ?? []).filter(p=>!p.bridge && p.points?.length>1 && tracks.some(t=>!p.box || overlaps(p.box,t.box,12)))
     .map(p=>clip.corridor(p.points,Math.max(1.8,(p.width || 0)/2+.3),{cap:'round'}));
-  return clip.union(base,clip.subtract(close(clip.union(...shoulders)),...paths));
+  return {region:clip.union(base,clip.subtract(close(clip.union(...shoulders)),...paths)),base,access:clip.union(...access)};
+}
+
+// Partition only the part the ground planner left to rail. Paths, lots, water and
+// buildings keep their original boundaries, with no overlay or second walk surface.
+export function railLayers(region,rails) {
+  if (!region?.length || !rails?.base) return [[region ?? [],'ballast',4,false]];
+  const bare=clip.subtract(region,rails.base),drive=clip.intersect(bare,rails.access);
+  return [[clip.intersect(region,rails.base),'ballast',4,false],
+    [clip.subtract(bare,drive),'dirtYard',4,false],[drive,'gravelYard',4,false]];
 }
 
 /** The rail bridges over a window, for the distant country. water: mapped bodies. */

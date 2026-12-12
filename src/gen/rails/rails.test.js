@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planRails,profile,stretches} from './plan.js';
+import {planRails,profile,stretches,railLayers} from './plan.js';
 import {generateRails,paintRailLeadIns,sharedWarning} from './index.js';
 import {buildNetwork} from '../roads/network.js';
 import {areaOf,intersect,rectRegion} from '../ground/clip.js';
@@ -43,6 +43,20 @@ test('paired warning bars need full-width contrast, intervening strokes and a cl
   assert.equal(sharedWarning(approach,photo(true,false)),undefined);
   street.nodes.push({s:48,node:{edges:[{edge:{half:3}}]}});
   assert.equal(sharedWarning(approach,photo(true,true)),undefined);
+});
+
+test('ballast, earth and irregular access share one footprint after a yard clips the shoulder',()=>{
+  const t=tile(0,[rail('a',[[-30,100],[310,100]])]);
+  t.imagery={color:(x,z)=>z>100 && z<(x<80?107:105.5)?[168,155,134]:[66,138,84]};
+  const plan=planRails(t,buildNetwork([])),region=intersect(plan.region,rectRegion([0,85,245,115]));
+  const parts=railLayers(region,plan),cover=(k,x,z)=>areaOf(intersect(parts[k][0],rectRegion([x,z,x+.25,z+.25])));
+  assert.deepEqual(parts.map(p=>p[1]),['ballast','dirtYard','gravelYard']);
+  assert.ok(cover(0,40,102.5)>.06 && cover(1,40,103.2)>.06 && cover(2,40,104.7)>.06);
+  assert.ok(cover(1,40,106.5)>.06 && !cover(1,105,106.5));
+  const clipped=intersect(region,rectRegion([0,90,245,104]));
+  const layers=railLayers(clipped,plan);
+  assert.ok(Math.abs(layers.reduce((s,[p])=>s+areaOf(p),0)-areaOf(clipped))<.02);
+  for (const [p] of layers) assert.equal(areaOf(intersect(p,rectRegion([0,104.1,250,115]))),0);
 });
 
 test('a level crossing is found once per street, whatever the number of tracks',()=>{

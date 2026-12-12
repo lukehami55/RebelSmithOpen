@@ -116,6 +116,14 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
         }
       }
       whole(list);
+      // Measure complete pours before tile ownership cuts the ring. A tile
+      // edge or an extra survey vertex must not restart the panel spacing.
+      const begin=Math.max(0,list.findIndex(q=>q.open));
+      let run=0;
+      for (let i=0;i<list.length;i++) {
+        const q=list[(begin+i)%list.length];
+        q.station=run;run=q.open?0:run+q.l;
+      }
       const {a:ja,b:jb}=joints.get(edge);
       list.forEach((q,i)=>{
         // Where the wall stops at an abutment it does not stop dead.
@@ -142,7 +150,7 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
       k+=m;
     }
   }
-  function parapet(edge,{p,r,nx,nz,mx,mz},before,after) {
+  function parapet(edge,{p,r,nx,nz,mx,mz,l,station},before,after) {
     const yp=structures.height(edge,...p),yr=structures.height(edge,...r);
     // A bridge with sides of its own (gen/roads/spans.js) needs only the slab's edge.
     if (tile.spanPlan?.light(edge)) {
@@ -160,6 +168,7 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
     concrete.quad(at(p,LIP,RAIL),at(r,LIP,RAIL),at(r,LIP,-DEPTH),at(p,LIP,-DEPTH));
     concrete.quad(at(p,LIP,-DEPTH),at(r,LIP,-DEPTH),at(r,-.3,-DEPTH),at(p,-.3,-DEPTH));
     concrete.quad(at(p,-.3,-DEPTH),at(r,-.3,-DEPTH),at(r,-.3,-SLAB),at(p,-.3,-SLAB));
+    if (detailed(edge)) parapetFinish(kit.steel,at,p,r,l,station,before.open,after.open);
     // Both ends are closed, and filled at the corners of the outline.
     if (before.open) concrete.quad(at(p,-.02,-.02),at(p,.04,RAIL),at(p,LIP,RAIL),at(p,LIP,-DEPTH));
     if (after.open) concrete.quad(at(r,LIP,-DEPTH),at(r,LIP,RAIL),at(r,.04,RAIL),at(r,-.02,-.02));
@@ -227,6 +236,19 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
     const wide=edge.half+LIP,inner=edge.middle && !j.blunt?reachOf(edge):wide,half=end==='a'?[inner,wide]:[wide,inner];
     const q={dx:j.dx,dz:j.dz},foot=o=>{const t=j.k*o+.3;return [j.x+j.dx*t-j.dz*o,0,j.z+j.dz*t+j.dx*o];};
     const top=Math.min(...[0,-.96*half[0],.96*half[1]].map(o=>{const v=foot(o);return structures.height(edge,v[0],v[2]);}))-.04,steps=Math.max(2,Math.round((half[0]+half[1])/2));
+    if (detailed(edge) && !tile.spanPlan?.light(edge)) {
+      // Compression seal between steel nosings. Sample the actual skew and
+      // grade, leaving both outside edges inside the travelled deck.
+      const joint=(o,t)=>{
+        const x=j.x+j.dx*(j.k*o+t)-j.dz*o,z=j.z+j.dz*(j.k*o+t)+j.dx*o;
+        return [x,structures.height(edge,x,z)+.019,z];
+      };
+      for (let k=0;k<steps;k++) {
+        const a=(2*k/steps-1)*(edge.half-.14),b=(2*(k+1)/steps-1)*(edge.half-.14);
+        for (const [t,u,color] of [[.05,.10,NOSE],[.10,.19,SEAL],[.19,.24,NOSE]])
+          kit.steel.quad(joint(a,t),joint(b,t),joint(b,u),joint(a,u),null,color);
+      }
+    }
     let lowest=top;
     for (let k=0;k<steps;k++) {
       const a=-half[0]+(half[0]+half[1])*k/steps,b=-half[0]+(half[0]+half[1])*(k+1)/steps,u=foot(a),v=foot(b);
@@ -241,6 +263,11 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
       const u=foot(side<0?-half[0]:half[1]),v=[u[0]-q.dx*3,0,u[2]-q.dz*3],yv=field.base(v[0],v[2])-.8;
       const face=[[u[0],top,u[2]],[u[0],lowest,u[2]],[v[0],Math.min(yv,top),v[2]],[v[0],top,v[2]]];
       concrete.quad(...(side<0?face:face.toReversed()));
+      if (detailed(edge)) {
+        const at=(t,h)=>[u[0]-q.dx*t-q.dz*side*.009,top-h,u[2]-q.dz*t+q.dx*side*.009];
+        const lip=[at(0,.05),at(0,.28),at(3,.28),at(3,.05)];
+        kit.steel.quad(...(side<0?lip:lip.toReversed()),null,NOSE);
+      }
     }
     const u=foot(-half[0]),v=foot(half[1]);
     if (top-lowest>1) colliders.push({type:'prism',kind:'wall',material:'concrete',y0:lowest,y1:top-.3,
@@ -308,6 +335,40 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
       concrete.quad(q(a,y0),q(a,y1),q(b,y1),q(b,y0));
     }
     colliders.push({type:'cylinder',kind:'pier',material:'concrete',x,z,r,y0,y1});
+  }
+}
+
+const NOSE=[.21,.21,.195],SEAL=[.058,.054,.049],IRON=[.115,.113,.106],AMBER=[.94,.52,.08];
+/** A recessed toe, fascia drip edge, pour breaks, delineators and scuppers.
+ * Work in the local sloping section, never projecting below the girder. */
+function parapetFinish(mesh,at,p,r,l,station,start,end) {
+  const P=(s,d,y)=>{
+    const a=at(p,d,y),b=at(r,d,y);
+    return a.map((v,k)=>v+(b[k]-v)*s/l);
+  };
+  const strip=(a,b,d,h,e,k,c)=>mesh.quad(P(a,d,h),P(b,d,h),P(b,e,k),P(a,e,k),null,c);
+  strip(0,l,-.028,.022,-.021,.123,NOSE);
+  strip(0,l,LIP+.009,-.23,LIP+.009,-.34,NOSE);
+  for (let n=Math.ceil((station-4.5)/9);n*9+4.5<station+l;n++) {
+    const s=n*9+4.5-station,a=s-.027,b=s+.027;
+    strip(a,b,-.035,0,.026,RAIL,IRON);
+    strip(a,b,.026,RAIL+.006,LIP+.014,RAIL+.006,IRON);
+    strip(a,b,LIP+.014,RAIL,LIP+.014,-DEPTH,IRON);
+    if (n%3!==1 || l<1.1) continue;
+    const drain=s<.52?s+.10:s-.47;
+    strip(drain,drain+.37,-.043,.025,-.031,.17,SEAL);
+    strip(drain,drain+.37,LIP+.018,-.015,LIP+.018,-.16,SEAL);
+    for (let i=1;i<5;i++) strip(drain+i*.07,drain+.02+i*.07,-.047,.025,-.035,.17,NOSE);
+    // A short projecting sill, with a tapered runoff stain beneath it.
+    strip(drain-.04,drain+.41,LIP+.036,-.16,LIP+.036,-.21,IRON);
+    mesh.quad(P(drain,LIP+.006,-.21),P(drain+.37,LIP+.006,-.21),
+      P(drain+.27,LIP+.006,-.85),P(drain+.06,LIP+.006,-1.1),null,[.275,.256,.218]);
+  }
+  if (start || end) {
+    const a=start?0:Math.max(0,l-.34),b=start?Math.min(.34,l):l;
+    strip(a,b,-.005,.42,.016,.72,IRON);
+    strip(a,b,-.008,.49,.003,.63,AMBER);
+    strip(a,b,.04,RAIL+.009,LIP,RAIL+.009,NOSE);
   }
 }
 

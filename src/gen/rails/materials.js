@@ -38,7 +38,7 @@ export function createRailMaterials() {
       vec3 f=abs(vFace);
       vec2 w=f.y>.7?vPlace.xz:f.x>f.z?vPlace.zy:vPlace.xy;
       diffuseColor.rgb*=mix(.82,1.1,bNoise(w*2.3))*mix(.94,1.04,bNoise(w*14.));`),
-    railPanel:worldly(new THREE.MeshLambertMaterial({color:'#6d6a66',polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4}),'railPanel',/* glsl */`
+    railPanel:worldly(new THREE.MeshLambertMaterial({color:'#aca69a',polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4}),'railPanel',/* glsl */`
       diffuseColor.rgb*=mix(.85,1.08,bNoise(vPlace.xz*5.))*mix(.9,1.05,bNoise(vPlace.xz*.8));`),
   };
 }
@@ -72,13 +72,12 @@ export function createRailKinds() {
     geometry.computeBoundingSphere();
     return {geometry,material:material(range),range,castShadow};
   };
-  const stripes=[];
-  for (let k=0;k<9;k++) stripes.push(box(.11,.5,.03,k%2?'#efeee8':'#b3161d',.32,1.6+k*.5,-.02,0,0,-.03));
+  // The game attaches the moving arm and alternating lights to this housing.
   const lamps=[-.42,.42].flatMap(x=>[move(paint(new THREE.CylinderGeometry(.21,.21,.03,18),'#111214'),x,2.35,.1,Math.PI/2),move(paint(new THREE.CylinderGeometry(.1,.1,.06,14),'#5a0f12'),x,2.35,.13,Math.PI/2)]);
   return {
     'rail.ties':make([0,1,2,3].map(k=>tie((k-1.5)*.56)),230,false),
     'rail.crossbuck':make([post(.045,3.1,'#9ba0a2'),...buck(2.75)],170),
     'rail.gate':make([post(.3,.32,'#8f8d87',0,-.05),post(.075,3.5,'#a9adad'),...buck(3.15),box(1.05,.08,.08,'#222427',0,2.35,.02),...lamps,
-      box(.34,.62,.3,'#b9bcbc',.2,1.05,0),...stripes,box(.5,.2,.04,'#efeee8',0,2.78,.07)],320),
+      box(.34,.62,.3,'#b9bcbc',.2,1.05,0),box(.5,.2,.04,'#efeee8',0,2.78,.07)],320),
   };
 }

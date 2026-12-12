@@ -12,7 +12,7 @@ import {SpanKit} from '../roads/span-kit.js';
 import {railGirders} from './girders.js';
 import {wetTest} from './water.js';
 
-export {planRails} from './plan.js';
+export {planRails,railLayers} from './plan.js';
 const TIE=.56,PANEL=4; // tie spacing, ties in one instanced panel
 const DEEP=1.5;
 
@@ -22,6 +22,7 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
   tile.industryTracks=rails.tracks;
   const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s;
   const bed=new MeshBuilder('ballast'),steel=new MeshBuilder('railSteel'),panel=new MeshBuilder('railPanel'),girder=new MeshBuilder('bridge',{castShadow:true});
+  const railOps={runs:[],crossings:[],gates:[]};
   const rows=new Map(),colliders=[],add=(kind,...v)=>{if (!rows.has(kind)) rows.set(kind,[]);rows.get(kind).push(...v);};
   const paved=(x,z)=>/road|parking|driveway|sidewalk|path/.test(tile.surfaceAt(x,z));
   const at=(p,o,y)=>[p.x-p.dz*o,y,p.z+p.dx*o];
@@ -31,6 +32,17 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
   // Tracks that all stop round one place meet a turntable or a gate: no buffers there.
   const stops=rails.tracks.flatMap(t=>[t.loose?.[0] && t.list[0],t.loose?.[1] && t.list.at(-1)].filter(Boolean));
   for (const track of rails.tracks) {
+    // Each segment has one owner. The game joins the resulting runs only
+    // while their tiles are resident, using the same grade as the rails.
+    if (track.freight) {
+      let run=null;
+      for (let i=1;i<track.list.length;i++) {
+        const a=track.list[i-1],b=track.list[i];
+        if (a.street || b.street || !own((a.x+b.x)/2,(a.z+b.z)/2)) {run=null;continue;}
+        if (!run) railOps.runs.push(run=[[a.x,a.y,a.z]]);
+        run.push([b.x,b.y,b.z]);
+      }
+    }
     const {gauge}=track,{list,sunk}=crossingStations(track,tile.bounds,paved),toes=toesOf(track,rails.tracks,list);
     const railY=(p,k,o)=>{
       if (!sunk[k]) return p.y+HEAD;
@@ -61,7 +73,13 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
         // Crossing panels where a railway is sunk in paving; a tram in paving is simply set in it.
         if (buried && !a.street && !/^(tram|light_rail)$/.test(track.kind ?? '')) for (const [o0,o1] of [[-1.5,-gauge/2-.1],[-gauge/2+.1,gauge/2-.1],[gauge/2+.1,1.5]]) {
           const lift=.022,y=(p,o)=>{const q=at(p,o,0);return field.base(q[0],q[2])+lift;};
-          panel.quad(at(a,o0,y(a,o0)),at(a,o1,y(a,o1)),at(b,o1,y(b,o1)),at(b,o0,y(b,o0)));
+          const strip=(p,q,mat)=>mat.quad(at(p,o0,y(p,o0)),at(p,o1,y(p,o1)),at(q,o1,y(q,o1)),at(q,o0,y(q,o0)));
+          // A dark compression strip between concrete units. Keep the end
+          // panel flush with paving even where the last unit is cut short.
+          if (l>.45 && sunk[i-2]) {
+            const t=.055/l,q={x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,dx:a.dx,dz:a.dz};
+            strip(a,q,steel);strip(q,b,panel);
+          } else strip(a,b,panel);
         }
       }
       // Ties in panels of four.
@@ -86,7 +104,7 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
     drawn.push(track);
   }
   for (const crossing of rails.crossings) furnish(crossing);
-  return {meshes:[...[bed,steel,panel,girder].map(m=>m.packet()),...kit.packets()].filter(Boolean),colliders:[...colliders,...kit.colliders],
+  return {railOps,meshes:[...[bed,steel,panel,girder].map(m=>m.packet()),...kit.packets()].filter(Boolean),colliders:[...colliders,...kit.colliders],
     instances:[...rows].map(([kind,d])=>({kind,count:d.length/12,data:new Float32Array(d)}))};
 
   // Where a siding stops: posts and a beam across the rails.
@@ -139,14 +157,25 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
     }
   }
   // Signals or crossbucks to the right of each approach, clear of the curb.
-  function furnish({edge,from,to,at:list}) {
+  function furnish(crossing) {
+    const {edge,from,to,at:list}=crossing;
     if (edge.cls==='track' || list[0].track.kind==='tram') return;
-    const major=edge.rank>=4;
+    const major=edge.rank>=4,first=list[0],id=Math.round(first.x*10)+','+Math.round(first.z*10);
+    const approaches=railApproaches(crossing);
+    if (own(first.x,first.z) && list.some(c=>c.track.freight)) {
+      const lines=approaches.map(({street,stop,sign,lo,hi})=>{
+        const p=pointAt(street.points,street.at+stop),r=sign*(hi+lo)/2;
+        return {x:p.x-p.dz*r,z:p.z+p.dx*r,y:field.base(p.x,p.z),dx:p.dx*sign,dz:p.dz*sign,width:(hi-lo)/2+.6,
+          span:Math.abs((sign>0?to:from)-stop)+5/Math.max(.25,Math.min(...list.map(c=>c.sin)))};
+      });
+      railOps.crossings.push({id,major,lines,points:list.map(c=>({x:c.x,z:c.z,reach:(edge.half+2)/c.sin}))});
+    }
     for (const [s0,sign] of [[from,1],[to,-1]]) {
       if (edge.oneway && sign<0) continue;
       const c=sign>0?list[0]:list.at(-1),u=pointAt(edge.points,s0),dot=c.dx*u.dx+c.dz*u.dz,cross=c.dz*u.dx-c.dx*u.dz;
       const skew=Math.abs(cross)>.2?(edge.half+.9)*dot/cross:0;
-      const station=s0+sign*(skew-4.2/Math.max(.25,c.sin));
+      const approach=approaches.find(a=>a.sign===sign);
+      const station=major && approach?approach.stop+sign*1.1:s0+sign*(skew-4.2/Math.max(.25,c.sin));
       const p=pointAt(edge.points,Math.max(0,Math.min(edge.length,station)));
       const rx=-p.dz*sign,rz=p.dx*sign;
       let spot=null;
@@ -157,6 +186,7 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
       }
       if (!spot || !own(...spot)) continue;
       const y=tile.height(...spot),yaw=Math.atan2(-p.dx*sign,-p.dz*sign);
+      if (major) railOps.gates.push({id,x:spot[0],y,z:spot[1],yaw,length:Math.min(11,Math.hypot(spot[0]-p.x,spot[1]-p.z)-(approach?.lo ?? 0)+.15)});
       add(major?'rail.gate':'rail.crossbuck',spot[0],y,spot[1],yaw,1,1,1,0,1,1,1,0);
       colliders.push({type:'cylinder',kind:'pole',material:'metal',x:spot[0],z:spot[1],r:major?.3:.08,y0:y-.2,y1:y+3.4});
     }
