@@ -24,6 +24,22 @@ import {env} from '../render/environment.js';
 const p={x:0,y:0,z:0,dx:0,dz:0,i:0},b={x:0,y:0,z:0,dx:0,dz:0,i:0},hit={depth:0,nx:0,nz:0,px:0,pz:0};
 const FAR=610,NEAR_POSE=170,SIM=740,SEEN=604,CHECK=1.2; // metres: where cars are kept, where they can be seen; seconds between looks at a lane
 
+// A patch of free asphalt can be the oncoming lane, a shoulder or the
+// unopened end of a turn pocket. Check the adjacent lane at every sample.
+const beside={};
+export function passingStrip(index,lane,at,side,width) {
+  if (lane.isLink) return false;
+  if (lane.minor) return true; // unmarked service aisles use the surface checks
+  const other=index.byId.get(side<0?lane.left:lane.right);
+  if (!other || other.isLink || (other.turns?.length && !other.turns.some(t=>t==='through' || t==='none'))) return false;
+  const x=at.x-at.dz*side,z=at.z+at.dx*side;
+  const start=lane.points[at.i],along=lane.cum[at.i]+(at.x-start[0])*at.dx+(at.z-start[2])*at.dz;
+  const s=index.project(other,x,z,other.length*along/lane.length);
+  index.at(other,s,beside);
+  return beside.dx*at.dx+beside.dz*at.dz>.9 && Math.abs(beside.y-at.y)<.6 &&
+    Math.hypot(beside.x-x,beside.z-z)+width/2<=other.width/2+.15;
+}
+
 // lanes: 'full' rebuilds the lane index whole at every change (tests, A/B); otherwise it is brought up to date by what changed.
 export function createTraffic({world,fleet,effects,events,camera,burner,density=1,hour=()=>12,lanes=null}) {
   const index=createLaneIndex({full:lanes==='full'}),cars=[],R=rng(20260),frustum=new THREE.Frustum(),pm=new THREE.Matrix4(),sphere=new THREE.Sphere(new THREE.Vector3(),4),bodies=[],loose=new Set();
@@ -405,7 +421,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   function roomBeside(car,side,reach) {
     for (let d=-car.len;d<reach;d+=2.4) {
       const lane=aheadAt(car,Math.max(-car.s,d),index,p);
-      if (!lane || lane.isLink && d>6) return false;
+      if (!lane || !passingStrip(index,lane,p,side,car.width)) return false;
       const x=p.x-p.dz*side,z=p.z+p.dx*side,g=world.groundAt(x,z,p.y+.8);
       if (!g || Math.abs(g.y-p.y)>.6 || !/^(road|parking|driveway)$/.test(g.surface ?? '')) return false;
       for (const o of obstacles) if (o!==car && Math.hypot(o.x-x,o.z-z)<(o.r ?? o.width/2+.3)+car.width/2) return false;
@@ -430,7 +446,11 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       if (car.held>2.2+car.id%3) {
         car.held=0;
         const need=car.width/2+(o.r ?? o.width/2)+.7;
-        for (const side of [-need,need]) if (roomBeside(car,side,PASS)) {car.pass=side;car.passed=0;break;}
+        for (const sign of [-1,1]) {
+          const other=index.byId.get(sign<0?car.lane.left:car.lane.right);
+          const side=sign*(other?Math.max(need,(car.lane.width+other.width)/2):need);
+          if (roomBeside(car,side,PASS)) {car.pass=side;car.passed=0;break;}
+        }
       }
     } else car.held=0;
     const was=car.off ?? 0;
