@@ -12,13 +12,15 @@ import {workHelmet,breathingMask,tornCollar,INFECTED_PARS,INFECTED_SKIN} from '.
 export const PEOPLE=['man1','man2','man3','woman1','woman2'];
 // clip: frames, seconds of natural loop (walk and run are driven by distance instead)
 export const CLIPS={idle:[32,4.6],walk:[32,1],run:[24,1],cower:[12,1.4],fall:[22,1],talk:[32,5],sit:[18,5],shamble:[32,1],lunge:[24,1],rush:[24,1],stagger:[12,1],limp:[32,1],heave:[32,1]};
+CLIPS.pitchForward=[24,1];
+const falling=clip=>clip==='fall' || clip==='pitchForward';
 const BANDS=[[-2,-1,15,20],[15,20,46,56],[46,56,190,220]];
 const ROWS={};
 let total=0;
 for (const [k,[n]] of Object.entries(CLIPS)) {ROWS[k]=total;total+=n;}
 export const clipRow=(clip,t,out=[0,0,0])=>{ // two rows and a blend for phase t 0..1 (into out: a frame's people make no arrays)
-  const n=CLIPS[clip][0],f=clip==='fall'?Math.min(.999,t)*(n-1):(t-Math.floor(t))*n,i=Math.floor(f);
-  out[0]=ROWS[clip]+i;out[1]=ROWS[clip]+(clip==='fall'?Math.min(n-1,i+1):(i+1)%n);out[2]=f-i;
+  const n=CLIPS[clip][0],once=falling(clip),f=once?Math.min(1,t)*(n-1):(t-Math.floor(t))*n,i=Math.floor(f);
+  out[0]=ROWS[clip]+i;out[1]=ROWS[clip]+(once?Math.min(n-1,i+1):(i+1)%n);out[2]=f-i;
   return out;
 };
 
@@ -31,7 +33,7 @@ export function blendClip(body,clip,phase,dt) {
     body.blend=1;
   }
   body.clip=clip;
-  const duration=clip==='stagger'?.065:clip==='fall'?.16:.125;
+  const duration=clip==='stagger'?.065:falling(clip)?.16:.125;
   const t=body.blend=Math.max(0,(body.blend || 0)-dt/duration);
   from[1]=t*t*(3-2*t);
   clipRow(clip,phase,a);
@@ -105,7 +107,7 @@ function bake(bones,stride,gear,height) {
     else if (clip==='walk') poser.locomotion({speed:1.35,phase:u,sway:0});
     else if (clip==='run') poser.locomotion({speed:5,phase:u,sway:0});
     else if (clip==='cower') poser.cower(u*seconds);
-    else poser.fall(f/(n-1));
+    else poser.fall(f/(n-1),clip==='pitchForward'?-1:1);
     for (let b=0;b<bones.length;b++) {
       m.makeRotationFromQuaternion(poser.wq[b]).setPosition(poser.wp[b]).multiply(t.makeTranslation(-poser.at[b].x,-poser.at[b].y,-poser.at[b].z));
       const e=m.elements,o=((ROWS[clip]+f)*w+b*3)*4;
@@ -123,7 +125,7 @@ function bake(bones,stride,gear,height) {
 }
 
 const HEAD=`
-attribute vec4 skinIndex;attribute vec4 skinWeight;attribute vec4 aAnim;attribute vec2 aTransition;
+attribute vec4 skinIndex;attribute vec4 skinWeight;attribute vec4 aAnim;attribute vec3 aTransition;
 uniform highp sampler2D uBones;
 mat4 boneAt(float b,float row){int x=int(b)*3,y=int(row);
   vec4 a=texelFetch(uBones,ivec2(x,y),0),c=texelFetch(uBones,ivec2(x+1,y),0),d=texelFetch(uBones,ivec2(x+2,y),0);
@@ -203,18 +205,19 @@ export function createCrowd(scene,assets) {
           Object.assign(sh.uniforms,{uBones,uViewer,uBand:band,uCrown:{value:geometry.boundingBox.max.y}});
           sh.vertexShader=sh.vertexShader.replace('#include <common>',`#include <common>\n${HEAD}\nattribute vec4 aDye;attribute vec3 aShirt;attribute vec3 aHair;uniform vec3 uViewer;varying vec3 vDye;varying float vDist;`)
             .replace('#include <beginnormal_vertex>','mat4 skinM=skinNow();vec3 objectNormal=mat3(skinM)*normal;')
-            .replace('varying vec3 vDye;', 'uniform float uCrown; varying vec4 vRot; varying vec3 vDye; varying float vFabric;')
+            .replace('varying vec3 vDye;', 'uniform float uCrown; varying vec4 vRot; varying vec3 vDye; varying float vFabric; varying float vFade;')
             .replace('#include <begin_vertex>',`vec3 transformed=(skinM*vec4(position,1.)).xyz;
               float part=floor(aDye.y*5.+.5);
               vFabric=1.-step(.5,abs(part-1.));
               vDye=part>1.5&&part<2.5?aHair:mix(vec3(1.),aShirt,aDye.x);
               vRot=vec4(position.x,position.y-uCrown,position.z,aAnim.w);
+              vFade=aTransition.z;
               vDist=distance((modelMatrix*instanceMatrix)[3].xyz,uViewer);`);
           sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec4 uBand;varying vec3 vDye;varying float vDist;')
             .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
               float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-              if(dither>=clamp((vDist-uBand.x)/(uBand.y-uBand.x),0.,1.)||dither<clamp((vDist-uBand.z)/(uBand.w-uBand.z),0.,1.))discard;`)
-            .replace('varying vec3 vDye;', 'varying vec4 vRot; varying vec3 vDye; varying float vFabric;\n'+INFECTED_PARS)
+              if(dither<vFade||dither>=clamp((vDist-uBand.x)/(uBand.y-uBand.x),0.,1.)||dither<clamp((vDist-uBand.z)/(uBand.w-uBand.z),0.,1.))discard;`)
+            .replace('varying vec3 vDye;', 'varying vec4 vRot; varying vec3 vDye; varying float vFabric; varying float vFade;\n'+INFECTED_PARS)
             .replace('#include <map_fragment>',`#include <map_fragment>
               diffuseColor.rgb*=vDye;
               float ember=0.,rotGloss=.82;
@@ -249,7 +252,7 @@ export function createCrowd(scene,assets) {
   function makeSet(g,material,cap) {
     const geometry=g;
     geometry.setAttribute('aAnim',new THREE.InstancedBufferAttribute(new Float32Array(cap*4),4));
-    geometry.setAttribute('aTransition',new THREE.InstancedBufferAttribute(new Float32Array(cap*2),2));
+    geometry.setAttribute('aTransition',new THREE.InstancedBufferAttribute(new Float32Array(cap*3),3));
     geometry.setAttribute('aShirt',new THREE.InstancedBufferAttribute(new Float32Array(cap*3),3));
     geometry.setAttribute('aHair',new THREE.InstancedBufferAttribute(new Float32Array(cap*3),3));
     const mesh=new THREE.InstancedMesh(geometry,material,cap);
@@ -263,7 +266,7 @@ export function createCrowd(scene,assets) {
     if (set.n>=set.cap) return;
     const g=set.mesh.geometry,n=set.n++;
     m.toArray(set.mesh.instanceMatrix.array,n*16);
-    g.attributes.aTransition.setXY(n,p.transition?.[0] ?? 0,p.transition?.[1] ?? 0);
+    g.attributes.aTransition.setXYZ(n,p.transition?.[0] ?? 0,p.transition?.[1] ?? 0,p.fade ?? 0);
     g.attributes.aAnim.array.set(p.anim,n*4);g.attributes.aShirt.array.set(p.shirt,n*3);g.attributes.aHair.array.set(p.hair,n*3);
   }
   return {
@@ -284,14 +287,14 @@ export function createCrowd(scene,assets) {
         m.compose(v.set(p.x,p.y+(p.state==='bus'?p.boardLift:0),p.z),q.setFromEuler(e.set(0,p.yaw,0)),sc);
         if (d<56 && p.hat) wear(hat,s.gear.hat,p);
         if (d<56 && p.pack) wear(pack,s.gear.pack,p);
-        if (d<56 && p.brute) wear(mantle,s.gear.pack,p);
-        if(d<48 && p.anim[3]>0) {
+        if (d<56 && p.brute && !(p.fade>.5)) wear(mantle,s.gear.pack,p);
+        if(d<48 && p.anim[3]>0 && !(p.fade>.5)) {
           if(p.id%4===1) wear(helmet,s.gear.hat,p);
           if(p.id%4===0) wear(mask,s.gear.hat,p);
           if(p.id%4===2) wear(collar,s.gear.pack,p);
         }
         for (let k=0;k<3;k++) if (d>BANDS[k][0] && d<BANDS[k][3]) push(s.lods[k],p);
-        push(s.caster,p);
+        if (!(p.fade>.5)) push(s.caster,p);
       }
       for (const mesh of accessories) {
         mesh.visible=mesh.count>0;
@@ -302,7 +305,7 @@ export function createCrowd(scene,assets) {
         l.mesh.count=l.n;l.mesh.visible=l.n>0;
         if (!l.n) continue;
         const at=l.mesh.geometry.attributes;
-        flag(l.mesh.instanceMatrix,16,l.n);flag(at.aAnim,4,l.n);flag(at.aTransition,2,l.n);flag(at.aShirt,3,l.n);flag(at.aHair,3,l.n);
+        flag(l.mesh.instanceMatrix,16,l.n);flag(at.aAnim,4,l.n);flag(at.aTransition,3,l.n);flag(at.aShirt,3,l.n);flag(at.aHair,3,l.n);
       }
     },
     dispose() {scene.remove(group);for (const s of sets.values()) for (const l of [...s.lods,s.caster]) {l.mesh.geometry.dispose();l.mesh.dispose();}owned.forEach(o=>o.dispose());},

@@ -127,6 +127,7 @@ export function createMapPainter({world,index}) {
           ctx.fillStyle=e.brute?'#ffa542':'#ff524f';ctx.fill();
         }
         op.sites.forEach((site,i)=>{
+          if (i===0 && linked(op)) {dot(site,'#ffa75c','R');return;}
           if (!available(op,i)) return;
           const color=i===2?'#7fffd0':'#ffd47a';
           if (i!==1 && op.hold[i]>=SITES[i].hold) {

@@ -2,11 +2,12 @@ import {createSurvival,MAX_ACTIVE,MAX_DROPS,POWERS} from './survival.js';
 import {validPosition} from '../room.js';
 import {validOperation} from './operation.js';
 import {validBays} from './evacuation.js';
+import {validRadio} from './radio.js';
 
 function validSnapshot(s) {
   return s && Array.isArray(s.players) && s.players.length===2 &&
     validOperation(s.operation) && (!s.operation || validBays(s.operation.bays)) &&
-    s.players.every(p=>p && [p.hp,p.max,p.armor,p.points,p.kills,p.revive,p.refills].every(Number.isFinite) &&
+    s.players.every(p=>p && validRadio(p) && [p.hp,p.max,p.armor,p.points,p.kills,p.revive,p.refills].every(Number.isFinite) &&
       [0,1,2].includes(p.gun) && Array.isArray(p.levels) && p.levels.length===3 && p.levels.every(Number.isInteger)) &&
     [s.round,s.delay,s.left].every(Number.isFinite) && Array.isArray(s.enemies) && s.enemies.length<=MAX_ACTIVE &&
     Array.isArray(s.powers) && s.powers.length===POWERS.length && s.powers.every(Number.isFinite) &&

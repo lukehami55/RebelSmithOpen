@@ -50,7 +50,7 @@ test('the spawn search prefers a clear approach outside both players’ view',()
 });
 
 test('survival sound cues have finite, bounded samples and decay to silence',()=>{
-  for (const kind of ['pulse','alarm','groan','snarl','strings','drum','bonus']) {
+  for (const kind of ['pulse','alarm','groan','snarl','strings','drum','bonus','clear','static','station','impact']) {
     const data=cue(kind,24000);
     assert.ok(data.some(n=>Math.abs(n)>.1));
     assert.ok(data.every(n=>Math.abs(n)<=1));
@@ -129,6 +129,22 @@ test('round quota, points and restock are applied once, even for duplicate hits'
   s.round=100;s.left=500;
   step(run,30);
   assert.equal(s.enemies.length,MAX_ACTIVE);
+});
+
+test('Red Shift spawns short runner packs and awards both survivors exactly once',()=>{
+  const run=createSurvival(2,terrain),s=run.state;
+  s.round=5;s.delay=.01;
+  step(run,1.8,[a,b]);
+  assert.equal(s.enemies.length,6);
+  step(run,2,[a,b]);
+  assert.ok(s.enemies.length>8);
+  assert.ok(s.enemies.every(e=>!e.brute && e.speed>3));
+  s.left=1;
+  const last=s.enemies[0];
+  last.hp=1;
+  run.hit(0,last.id);run.hit(0,last.id);
+  assert.equal(s.round,6);
+  assert.deepEqual(s.players.map(p=>[p.points,p.armor]),[[600,75],[500,75]]);
 });
 
 test('Arc chains, Nova has an area effect, and upgrades stay with the equipped gun',()=>{

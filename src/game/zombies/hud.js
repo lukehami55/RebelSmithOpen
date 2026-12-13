@@ -1,15 +1,18 @@
 import {Vector3} from 'three';
 import {el} from '../../ui/dom.js';
 import {GUNS,offers} from './arsenal.js';
-import {REVIVE_SECONDS,POWERS} from './survival.js';
+import {REVIVE_SECONDS,POWERS,redShift} from './survival.js';
 import {SITES,closestSite,linked,distance,USE_RANGE} from './operation.js';
 import './hud.css';
+import {ALL,PRICE,STATIONS,TUNE_TIME,nearRadio} from './radio.js';
+import {paintTally} from './tally.js';
 
 const write=(node,s)=>{if (node.textContent!==s) node.textContent=s;};
 
 export function createZombieHud(container,camera) {
   const round=el('b'),left=el('span'),points=el('strong'),kills=el('span'),tip=el('small');
-  const badge=el('section',{className:'z-score'},round,el('div',{},el('b',{textContent:'Round'}),left),
+  const tally=el('canvas');
+  const badge=el('section',{className:'z-score'},tally,el('div',{},round,left),
     el('footer',{},points,kills));
   const vitals=()=>el('div',{className:'z-vitals'},el('b'),el('div',{},el('i')),el('strong'));
   const self=vitals(),mate=vitals(),team=el('section',{className:'z-team'},mate,self,tip);
@@ -35,12 +38,42 @@ export function createZombieHud(container,camera) {
   const boosts=el('aside',{className:'z-boosts'},...powers);
   const objective=el('span',{className:'z-target'}),armor=el('small',{className:'z-armor'});
   team.prepend(armor);
+  const seals=STATIONS.map(({name,icon,color})=>{
+    const seal=el('b',{textContent:icon,title:name});
+    seal.style.color=color;
+    return seal;
+  });
+  const perks=el('aside',{className:'z-perks'},...seals);
+  team.prepend(perks);
+  let owned=0,notice=0,drawn=0;
+  const reward=el('aside',{className:'z-reward'},el('b'),el('span'));
   const heading=el('b'),task=el('span'),meter=el('i'),prompt=el('div',{className:'z-interact'});
   const mission=el('section',{className:'z-mission'},heading,task,meter);
   const root=el('div',{className:'zombies'},damage,badge,team,gain,banner,store,partner,last,pickup,boosts,mission,objective,prompt);
   container.classList.add('survival');
   container.append(root);
+  root.append(reward);
   const v=new Vector3();
+  const markers=[partner,last,objective,pickup];
+  // Reserve the map and street caption at the right edge. Stack markers
+  // below higher priority labels without triggering a DOM layout read.
+  function separateMarkers() {
+    const gap=Math.max(5,3100/window.innerHeight);
+    for(let i=0;i<markers.length;i++) {
+      const node=markers[i];
+      if (node.hidden) continue;
+      const x=parseFloat(node.style.left),y=parseFloat(node.style.top);
+      const top=x<27?31:12,bottom=x>74?69:86;
+      const free=t=>t>=top && t<=bottom && markers.every((m,j)=>j>=i || m.hidden ||
+        Math.abs(x-parseFloat(m.style.left))>Math.max(12,10500/window.innerWidth) ||
+        Math.abs(t-parseFloat(m.style.top))>=gap-.01);
+      const base=Math.max(top,Math.min(y,bottom));
+      let t=base;
+      for(let n=1;n<=8 && !free(t);n++) t=base+(n%2?1:-1)*Math.ceil(n/2)*gap;
+      if (free(t)) node.style.top=t+'%';
+      else node.hidden=true;
+    }
+  }
   function mark(node,point,label,height=2.15) {
     node.hidden=!point;
     if (!point) return;
@@ -75,7 +108,10 @@ export function createZombieHud(container,camera) {
         mark(pickup,nearest,power.name+'  ·  '+Math.round(range)+' m',.98);
       } else pickup.hidden=true;
       const d=remote?Math.hypot(pose.x-remote.x,pose.y-remote.y,pose.z-remote.z):0;
-      write(round,String(state.round).padStart(2,'0'));
+      const cleared=delay>5 && state.round>1 && !over;
+      const shown=cleared?state.round-1:state.round;
+      if (shown!==drawn) {paintTally(tally,shown);drawn=shown;}
+      write(round,(redShift(shown)?'Red Shift  ':'Round ')+shown);
       const heavy=enemies.some(e=>e.brute && e.fall===null);
       write(left,delay?'Stand by':state.left+' remaining'+(heavy?'  /  Brute':''));
       write(points,p.points+' PTS');
@@ -84,6 +120,19 @@ export function createZombieHud(container,camera) {
       mate.hidden=!other;
       if (other) stats(mate,other,'P'+(2-slot));
       const now=performance.now();
+      if (owned!==p.perks) {
+        const fresh=STATIONS.find(s=>s.bit&p.perks&~owned);
+        owned=p.perks;
+        if (fresh) {
+          reward.style.color=fresh.color;
+          write(reward.firstChild,fresh.icon+'  '+fresh.name);
+          write(reward.lastChild,fresh.effect);
+          notice=now+3600;
+        } else notice=0;
+      }
+      perks.hidden=!owned;
+      seals.forEach((node,i)=>node.hidden=!(owned&STATIONS[i].bit));
+      reward.hidden=now>notice || shop || over || !p.hp || !!p.tuning || session.frozen();
       if (state.round<lastRound || p.kills<lastKills) until=0;
       if (p.points>lastPoints) {
         award=(now<until?award:0)+p.points-lastPoints;
@@ -125,10 +174,19 @@ export function createZombieHud(container,camera) {
           write(prompt,'Hold '+help+'    /    '+spec.action+'    '+Math.floor(100*op.hold[idx]/spec.hold)+'%');
         } else if (meters>6 && p.hp && (!active || !inside)) {
           mark(objective,site,spec.code+'   '+Math.round(meters)+' m',idx===0?5:3);
-          if (!partner.hidden && Math.abs(parseFloat(partner.style.left)-parseFloat(objective.style.left))<10 &&
-              Math.abs(parseFloat(partner.style.top)-parseFloat(objective.style.top))<6)
-            objective.style.top=Math.max(11,parseFloat(objective.style.top)-6)+'%';
         }
+      }
+      const radio=nearRadio(op,pose) && !over && !shop && !session.frozen() && p.hp &&
+        !(other && !other.hp && d<3);
+      if (radio && reward.hidden && owned!==ALL) {
+        prompt.hidden=false;
+        write(prompt,p.tuning?'Dead Air   /   Tuning   '+Math.floor(100*p.tuning/TUNE_TIME)+'%':
+          p.points<PRICE?'Dead Air   /   Need '+(PRICE-p.points)+' more points':
+          p.latched?'Release '+help+'   /   Radio online':'Hold '+help+'   /   Dead Air perk   ·   '+PRICE+' pts');
+      } else if (op && linked(op) && !owned && !mission.hidden && !pose.air && p.hp &&
+                 distance(pose,op.sites[0])<=SITES[0].radius && !radio && !(other && !other.hp)) {
+        prompt.hidden=false;
+        write(prompt,'R   /   Return to the radio for a perk');
       }
       if (session.waiting()) text=other?'Waiting for teammate':'Preparing round';
       else if (session.frozen()) text='Teammate paused';
@@ -141,11 +199,17 @@ export function createZombieHud(container,camera) {
       } else if (other && !other.hp) {
         text=d<3?'Hold '+help+' to revive  ·  '+Math.floor(other.revive/REVIVE_SECONDS*100)+'%':'Teammate down  ·  '+Math.round(d)+' m';
       } else if (delay) {
-        text='Round '+state.round+' in '+Math.ceil(delay);
+        text=cleared?'Round '+shown+' cleared':'Round '+state.round+' in '+Math.ceil(delay);
         sub=state.round===1?(op?'Secure A and B to unlock extraction.':'Walk over supply cases for squad bonuses.'):state.round===3?'Brutes resist stagger. Keep moving.':'Health and ammo restored';
+        if (cleared && redShift(shown)) sub='Full armor and +500 points each';
+        else if (!cleared && redShift(shown)) {
+          text='Red Shift in '+Math.ceil(delay);
+          sub='Runner packs incoming. Survive for full armor.';
+        }
       } else if (empty) text='Out of ammo  ·  Resupply in the shop';
       store.hidden=!shop;
       banner.classList.toggle('extracted',!!op?.won);
+      banner.classList.toggle('cleared',cleared);
       banner.classList.toggle('countdown',!!delay && !session.frozen() && !over);
       banner.hidden=!text || shop;
       write(message,text);write(detail,sub);
@@ -159,6 +223,7 @@ export function createZombieHud(container,camera) {
           if (Math.abs(x-50)<(compact?39:25) && y<(compact?35:24)) marker.hidden=true;
         }
       }
+      separateMarkers();
       if (shop) {
         write(title,'Supply shop  /  '+p.points+' pts');
         write(store.lastChild,pad?'Stick to select  ·  Y to buy  ·  View to close  ·  Waves continue':'1–6 to buy or equip  ·  B to close  ·  Waves continue');

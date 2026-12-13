@@ -1,5 +1,6 @@
 import {GUNS,survivor,buy} from './arsenal.js';
 import {advanceOperation,createOperation,linked} from './operation.js';
+import {FEEDBACK,NIGHT_NURSE,IRONCLAD,addPlate,tuneRadio} from './radio.js';
 // Only the host advances the round. Positions are supplied in player order, host first.
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 export const REVIVE_SECONDS=2.5;
@@ -11,6 +12,7 @@ export const POWERS=[
   {name:'Second wind',color:0x8ce599,seconds:8},
 ];
 export const MAX_DROPS=3;
+export const redShift=round=>round%5===0;
 
 export function createSurvival(count,terrain,random=Math.random) {
   const players=Array.from({length:count},survivor);
@@ -18,7 +20,7 @@ export function createSurvival(count,terrain,random=Math.random) {
   const drops=[],powers=POWERS.map(()=>0);
   const state={players,enemies,drops,powers,round:1,delay:6,left:0,over:false,operation:null};
   let planned=false,surge=0;
-  let serial=0,spawnIn=0,burst=0,kills=0;
+  let serial=0,spawnIn=0,burst=0,kills=0,pack=0;
 
   function supplies(dt,poses) {
     for (let k=0;k<powers.length;k++) powers[k]=Math.max(0,powers[k]-dt);
@@ -37,7 +39,9 @@ export function createSurvival(count,terrain,random=Math.random) {
   function hit(slot,id) {
     const p=players[slot],enemy=enemies.find(e=>e.id===id);
     if (!p?.hp || state.over || !enemy || enemy.fall!==null) return;
-    const damage=GUNS[p.gun].damage*p.levels[p.gun]*(powers[1]?3:1);
+    if (p.perks&FEEDBACK) p.charge=(p.charge+1)%3;
+    const double=(p.perks&FEEDBACK) && !p.charge;
+    const damage=GUNS[p.gun].damage*p.levels[p.gun]*(powers[1]?3:1)*(double?2:1);
     hurt(p,enemy,damage);
     if (p.gun===0) return;
     const arc=p.gun===1;
@@ -67,10 +71,15 @@ export function createSurvival(count,terrain,random=Math.random) {
         drops.push({id:enemy.id,kind,x:enemy.x,y:enemy.y,z:enemy.z,ttl:22});
       }
       if (--state.left===0) {
+        const bonus=redShift(state.round);
         state.round++;
         state.delay=8;
         spawnIn=0;
-        for (const player of players) Object.assign(player,{hp:player.max,rest:0,revive:0,refills:player.refills+1});
+        for (const player of players) {
+          Object.assign(player,{hp:player.max,rest:0,revive:0,refills:player.refills+1});
+          if (bonus) {player.armor=75;player.points+=500;}
+          else if (player.perks&IRONCLAD) addPlate(player);
+        }
       }
     }
   }
@@ -88,7 +97,7 @@ export function createSurvival(count,terrain,random=Math.random) {
           Object.assign(p,{hp:70,rest:0,revive:0,shield:2});
           other.points+=150;
         }
-      } else if ((p.rest+=dt)>5) p.hp=Math.min(p.max,p.hp+dt*12);
+      } else if ((p.rest+=dt)>(p.perks&NIGHT_NURSE?2:5)) p.hp=Math.min(p.max,p.hp+dt*12);
     }
     if (!planned) {
       const sites=terrain.sites?.(poses[0]);
@@ -97,9 +106,10 @@ export function createSurvival(count,terrain,random=Math.random) {
     }
     const op=state.operation;
     if (op) {
-      const called=op.called;
+      const called=op.called,wasLinked=linked(op);
       advanceOperation(state,dt,poses,terrain.visible);
       if (op.won) return;
+      tuneRadio(state,poses,dt,terrain.visible,random,wasLinked);
       if (!called && op.called) {
         if (state.delay) {state.delay=Math.min(2,state.delay);surge=4*count;}
         else state.left+=4*count;
@@ -114,7 +124,7 @@ export function createSurvival(count,terrain,random=Math.random) {
       state.delay=Math.max(0,state.delay-dt);
       if (state.delay) return;
       state.left=(6+3*(state.round-1))*count+surge;
-      surge=0;
+      surge=pack=0;
     }
     const alive=poses.filter((_,i)=>players[i].hp>0);
     const active=enemies.filter(e=>e.fall===null);
@@ -124,8 +134,12 @@ export function createSurvival(count,terrain,random=Math.random) {
       const rush=op && (op.called || op.relay>0 && !linked(op));
       spawnIn=at?Math.max(.23,1.15-.07*state.round)*(rush?.62:1)/count:.25;
       if (at) {
-        const id=++serial,brute=state.round>=3 && id%8===0;
-        const speed=Math.min(5,1.25+state.round*.22+random()*.55+(state.round>=2 && id%4===0?1.45:0));
+        // Every fifth round comes in short packs of runners. Count successful
+        // spawns only, so a blocked street doesn't consume the recovery gap.
+        const rushWave=redShift(state.round);
+        if (rushWave) spawnIn=++pack%(3*count)===0?1.45:.18;
+        const id=++serial,brute=!rushWave && state.round>=3 && id%8===0;
+        const speed=Math.min(5,1.25+state.round*.22+random()*.55+(rushWave || state.round>=2 && id%4===0?1.45:0));
         enemies.push({...at,id,brute,hp:(2+Math.floor((state.round-1)/2))*(brute?4:1),fall:null,
           speed:brute?Math.min(2.6,speed*.64):speed,
           yaw:Math.atan2(target.x-at.x,target.z-at.z),phase:random(),cool:0,stuck:0,flinch:0,victim:-1});

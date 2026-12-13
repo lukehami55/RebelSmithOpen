@@ -265,7 +265,7 @@ export class Poser {
     this.get('spine').setFromAxisAngle(X,.45+Math.sin(t*9)*.012);this.get('chest').setFromAxisAngle(X,.35);this.get('neck').setFromAxisAngle(X,.3);this.get('head').setFromAxisAngle(X,.25);
     this.ground();
   }
-  /** Knocked down: 0 standing .. 1 flat on the back. */
+  /** Knocked down: 0 standing .. 1 prone (negative turn) or supine. */
   fall(k,turn=1) {
     this.reset();
     const a=smoothstep(0,.85,k),bounce=Math.sin(clamp((k-.8)/.2,0,1)*Math.PI)*.04;
@@ -279,8 +279,17 @@ export class Poser {
     this.get('spine').setFromAxisAngle(X,-.15*Math.sin(a*Math.PI));
     this.get('head').setFromAxisAngle(X,.25*Math.sin(a*Math.PI)-.1*a).multiply(q0.setFromAxisAngle(Y,.4*a));
     this.get('hips').setFromAxisAngle(X,-a*Math.PI/2*.97*turn);
+    if (turn<0) {
+      // Brace, buckle at the knees and let one shoulder hit first.
+      const fold=Math.sin(a*Math.PI);
+      this.rot('thighL',X,-.64*fold);
+      this.rot('shinL',X,.6*fold);
+      this.rot('chest',Y,.32*fold);
+      this.rot('head',Y,.87*a);
+      this.arm('L',v1.set(.54,-.64+.98*a,.45+.46*fold),v2.set(.73,-.48,.12));
+      this.arm('R',v1.set(-.32,-.7+.41*a,.3+.48*fold),v2.set(-.51,-.49,.05));
+    }
     this.ground();
-    // Lying: the back rests on the ground.
     this.root.y=lerp(this.root.y,.14-this.offset[0].y+bounce,smoothstep(.45,.95,k));
     this.root.z=-a*.35*turn;
     this.solve();

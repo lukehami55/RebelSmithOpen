@@ -1,12 +1,41 @@
 import {SITES,linked,distance} from './operation.js';
+import {redShift} from './survival.js';
 // Short, locally synthesized cues routed through the game's master controls.
 const TAU=Math.PI*2;
+// Felt hammers, slightly stretched partials and a second detuned string.
+// The radio plays a short answer to the descending round-end phrase.
+const melodies={
+  clear:[[0,146.83,.39],[.06,440,.26],[.47,349.23,.25],[.94,329.63,.28],[1.41,138.59,.42],[1.46,293.66,.26]],
+  station:[[0,293.66,.42],[.12,349.23,.42],[.24,440,.39],[.42,587.33,.37]],
+};
 export function cue(kind,rate) {
-  const samples=new Float32Array(Math.round(rate*({pulse:.45,alarm:3.1,snarl:.48,groan:1.4,bonus:1.05,drum:.83,strings:3.8}[kind])));
+  const samples=new Float32Array(Math.round(rate*({pulse:.45,alarm:3.1,snarl:.48,groan:1.4,bonus:1.05,drum:.83,strings:3.8,
+    clear:3.6,station:1.75,static:.18,impact:.39}[kind])));
   let phase=0,breath=0;
+  if (melodies[kind]) {
+    for (const [at,hz,gain] of melodies[kind]) {
+      const start=Math.round(rate*at);
+      for(let i=start;i<samples.length;i++) {
+        const t=(i-start)/rate,a=t*TAU*hz;
+        const body=.55*Math.sin(a)+.35*Math.sin(a*1.003)+.16*Math.sin(a*2.011)+.12*Math.sin(a*4.08)*Math.exp(-8*t);
+        samples[i]+=body*gain*Math.min(1,t*155,(samples.length-i)/(.36*rate))*Math.exp(-2.3*t);
+      }
+    }
+    return samples;
+  }
   for (let i=0;i<samples.length;i++) {
     const t=i/rate,u=i/samples.length;
-    if (kind==='pulse') {
+    if (kind==='static') {
+      const noise=Math.random()*2-1;
+      breath+=(noise-breath)*.32;
+      phase+=TAU*(470+790*u*u)/rate;
+      samples[i]=(.43*breath+.18*noise+.18*Math.sin(phase))*Math.sin(Math.PI*u)**.7;
+    } else if (kind==='impact') {
+      breath+=(Math.random()*2-1-breath)*.11;
+      phase+=TAU*(48+65*Math.exp(-37*t))/rate;
+      const thud=Math.sin(phase)*.64+breath;
+      samples[i]=Math.tanh(thud)*Math.exp(-12*t)*Math.min(1,t*260)*(1-u);
+    } else if (kind==='pulse') {
       const beat=t<.17?t:t-.17;
       samples[i]=Math.sin(TAU*beat*(76-68*beat))*Math.exp(-beat*25)*(t<.17?1:.61);
     } else if (kind==='bonus') {
@@ -43,6 +72,8 @@ export function createSoundscape(audio) {
   const buffers=new Map(),voices=new Set(),swings=new Set();
   let heartbeat=0,groan=0,round=0,step=-1;
   let measure=0,beat=0,drum=0,bar=0;
+  let perks=0,tick=-1,countdown=false;
+  const landed=new Set();
   const powers=[];
   function play(kind,gain,pan=0,rate=1) {
     if (voices.size>=8) return;
@@ -90,7 +121,20 @@ export function createSoundscape(audio) {
       rescue.level.gain.setTargetAtTime(.34/(1+range*.046),now,.15);
       rescue.pan.pan.setTargetAtTime(((p.z-pose.z)*Math.sin(pose.yaw)-(p.x-pose.x)*Math.cos(pose.yaw))/(range+9),now,.1);
     } else if(rescue) {rescue.stop();rescue=null;}
-    if (round!==state.round) {round=state.round;play('alarm',.22,0,.93+Math.random()*.13);}
+    if (round!==state.round) {
+      round=state.round;
+      if (round>1) play('clear',.38);
+      else {play('alarm',.22);landed.clear();}
+    }
+    if (countdown && !state.delay) {
+      play('alarm',.24,0,.88+Math.random()*.13);
+      if (redShift(round)) {play('snarl',.31,-.7,.61);play('snarl',.25,.75,.85);}
+    }
+    countdown=state.delay>0;
+    const dial=player.tuning?Math.floor(player.tuning*6):-1;
+    if (dial>=0 && dial!==tick) play('static',.18,0,.75+(.12*dial)%1);
+    if (player.perks&~perks) play('station',.38);
+    tick=dial;perks=player.perks;
     if (state.over) return;
     state.powers.forEach((t,i)=>{
       if(t>(powers[i] || 0)) play('bonus',.22,0,1+i*.11);
@@ -112,7 +156,13 @@ export function createSoundscape(audio) {
       play(kind,volume/(1+d*.18),pan*.9,e.brute?.57:.75+(e.id%7)*.06);
     }
     for (const e of state.enemies) {
-      if (e.fall!==null) continue;
+      if (e.fall!==null) {
+        if (e.fall>.49 && !landed.has(e.id)) {
+          landed.add(e.id);
+          if (distance(e,pose)<18) voice(e,'impact',.53);
+        }
+        continue;
+      }
       const d=Math.hypot(e.x-pose.x,e.z-pose.z);
       if (d<range) {range=d;closest=e;}
       if (e.victim>=0 && d<8) {
@@ -121,6 +171,7 @@ export function createSoundscape(audio) {
       }
     }
     swings.clear();for (const id of current) swings.add(id);
+    for (const id of landed) if (!state.enemies.some(e=>e.id===id)) landed.delete(id);
     if (closest && (groan-=dt)<=0) {
       voice(closest,'groan',.39);
       groan=1+Math.random()*1.2+range*.045;

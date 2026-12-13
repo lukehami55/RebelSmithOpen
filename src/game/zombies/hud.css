@@ -16,7 +16,15 @@
   background:linear-gradient(90deg,#0d0d11ac 12%,#0c0d115c 68%,transparent);
   mask-image:linear-gradient(transparent,#000 18% 82%,transparent)
 }
-.z-score>b{font:italic 800 4.6em/.86 var(--display);letter-spacing:-.035em;color:var(--rust)}
+.z-score canvas{height:4em;filter:drop-shadow(0 1px 3px #360200)}
+.z-perks{display:flex;gap:.45em;margin-bottom:.7em}
+.z-perks b{border:2px solid;border-radius:50%;width:1.4em;line-height:1.4em;font:900 1.4em/1.4 Georgia;text-align:center;
+  background:radial-gradient(#533925,#121212 76%);box-shadow:0 1px 4px #000,inset 0 0 0 2px #211d19}
+.z-reward{position:absolute;left:50%;top:65%;transform:translateX(-50%);width:min(86vw,29em);text-align:center;
+  padding:.65em 0;animation:z-tune .42s ease-out;background:linear-gradient(90deg,transparent,#110e0bf2 22% 78%,transparent)}
+.z-reward b{display:block;font:italic bold 1.7em Georgia;text-transform:uppercase;letter-spacing:.05em}
+.z-reward span{color:#fff;font-size:.95em}
+@keyframes z-tune{from{translate:0 .7em;opacity:0}to{translate:0;opacity:1}}
 .z-score div b{font:800 1.42em/1 var(--display);letter-spacing:.17em;display:block;margin-bottom:.25em}
 .z-score span{font-size:.8em;letter-spacing:.09em}
 .z-score footer{grid-column:1/-1;border-top:1px solid #fff5;padding-top:.45em;display:flex;align-items:center;gap:1em}
@@ -53,6 +61,7 @@
 .z-banner.extracted span{color:#fff}
 .z-banner.countdown{top:15%;width:min(47vw,35em);background:radial-gradient(ellipse,#0d101597 15%,transparent 72%)}
 .z-banner.countdown b{font-size:2.05em}
+.z-banner.countdown.cleared b{font:700 1.72em Georgia;letter-spacing:.07em;color:#ffdfb5;animation:z-tune .5s ease-out}
 @media(max-width:650px){.z-banner.countdown{top:23%;width:88vw}}
 @media(max-height:510px){.z-banner.countdown{top:23%}.z-banner.countdown span{display:none}}
 .z-target{transform:translate(-50%,-100%);color:var(--aqua);font-weight:750;letter-spacing:.07em;

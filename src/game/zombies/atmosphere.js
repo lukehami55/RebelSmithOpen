@@ -31,10 +31,12 @@ function contactShadows(scene,world) {
     if (!g || Math.abs(g.y-p.y)>.35 || g.surface==='water') return;
     const k=p.downed || 0,yaw=p.yaw || 0;
     normal.set(g.nx || 0,g.ny || 1,g.nz || 0).normalize();
-    transform.position.set(p.x-.31*k*Math.sin(yaw),g.y+.024,p.z-.31*k*Math.cos(yaw));
+    const shift=(p.forward?.31:-.31)*k;
+    transform.position.set(p.x+shift*Math.sin(yaw),g.y+.024,p.z+shift*Math.cos(yaw));
     transform.quaternion.setFromUnitVectors(up,normal);
     transform.rotateY(yaw);
     transform.scale.set(1.32+.25*k,1,1.04+1.86*k);
+    if (p.fade) transform.scale.multiplyScalar(1-p.fade);
     transform.updateMatrix();
     mesh.setMatrixAt(mesh.count++,transform.matrix);
   }
@@ -56,11 +58,12 @@ export function createAtmosphere(scene,world) {
   const geometry=new THREE.BufferGeometry(),coords=new Float32Array(840*3);
   for (let i=0;i<coords.length;i++) coords[i]=Math.random();
   geometry.setAttribute('position',new THREE.BufferAttribute(coords,3));
-  const clock={value:0};
+  const clock={value:0},gust={value:0};
   const material=new THREE.ShaderMaterial({
-    transparent:true,depthWrite:false,uniforms:{clock},
+    transparent:true,depthWrite:false,uniforms:{clock,gust},
     vertexShader:`
       uniform float clock;
+      uniform float gust;
       varying float alpha;
       varying float heat;
       void main(){
@@ -69,11 +72,11 @@ export function createAtmosphere(scene,world) {
         vec3 drift=vec3(.52*clock+.55*sin(clock+seed),-.27*clock+.2*sin(clock*1.8+seed),.15*clock);
         vec3 offset=mod(position*span+drift-cameraPosition,span)-.5*span;
         float d=length(offset);
-        heat=smoothstep(.82,1.,position.z);
+        heat=smoothstep(.82-.79*gust,1.-.53*gust,position.z);
         alpha=(1.-smoothstep(10.,15.,d))*smoothstep(.5,1.9,d)
           *(1.-smoothstep(4.,6.,abs(offset.y)))*(.36+.19*sin(seed+clock*2.));
         gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*offset,1.);
-        gl_PointSize=clamp((8.+10.*position.y)/max(.1,d),1.,5.);
+        gl_PointSize=clamp((8.+10.*position.y+6.*gust)/max(.1,d),1.,5.);
       }`,
     fragmentShader:`
       varying float alpha;
@@ -89,7 +92,11 @@ export function createAtmosphere(scene,world) {
   ash.frustumCulled=false;
   scene.add(ash);
   return {
-    update(dt,models,local) {clock.value+=dt;shadows.draw(models,local);},
+    update(dt,models,local,red=false) {
+      gust.value+=(Number(red)-gust.value)*(1-Math.exp(-dt*1.5));
+      clock.value+=dt*(1+gust.value*.8);
+      shadows.draw(models,local);
+    },
     dispose() {shadows.dispose();scene.remove(ash);geometry.dispose();material.dispose();},
   };
 }

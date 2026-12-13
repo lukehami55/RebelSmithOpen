@@ -6,7 +6,7 @@ import {createCarbine,CARBINE} from '../combat/weapon.js';
 import {blendClip,PEOPLE} from '../character/crowd.js';
 import {createCharacter} from '../character/character.js';
 import {Vector3} from 'three';
-import {WINDUP,RECOVERY,FLINCH} from './survival.js';
+import {WINDUP,RECOVERY,FLINCH,redShift} from './survival.js';
 import {createSoundscape} from './soundscape.js';
 import {createAtmosphere} from './atmosphere.js';
 import {createDischarges} from './discharges.js';
@@ -87,7 +87,9 @@ export function createZombies({room,world,scene,evacuation,assets,container,came
     for (const e of session.state.enemies) {
       const m=model(e.id,e,dt);
       m.id=e.id;
-      m.downed=Math.min(1,e.fall*1.7);
+      m.forward=!e.brute && (e.speed>3 || e.id%3===1);
+      m.downed=Math.min(1,e.fall*(e.brute?1.36:m.forward?1.56:1.7));
+      m.fade=Math.max(0,(e.fall-1.04)/.46);
       if (e.burst && m.burst!==e.burst.id) {
         m.burst=e.burst.id;
         discharges.trigger(e,session.state.enemies);
@@ -97,7 +99,7 @@ export function createZombies({room,world,scene,evacuation,assets,container,came
         if (e.flinch) blendClip(m,'stagger',1-e.flinch/FLINCH,dt);
         else if (e.cool>FLINCH) blendClip(m,'lunge',WINDUP+RECOVERY-e.cool,dt);
         else blendClip(m,e.brute?'heave':e.speed>3?'rush':e.id%3===1?'limp':'shamble',m.phase,dt);
-      } else blendClip(m,'fall',Math.min(1,e.fall*1.7),dt);
+      } else blendClip(m,m.forward?'pitchForward':'fall',m.downed,dt);
       bodies.push(m);live.add(e.id);
     }
     const remote=session.remote;
@@ -147,11 +149,11 @@ export function createZombies({room,world,scene,evacuation,assets,container,came
     gun.state.healthRatio=p.hp/p.max;
     if (gun!==combat.carbine) combat.equip(gun);
     if (!gun.state.drawn && !w.swimming) gun.toggle();
-    outposts.update(elapsed,session.state.operation);
+    outposts.update(elapsed,session.state.operation,Math.max(p.tuning,session.state.players[1-session.slot]?.tuning || 0));
     evacuation.update(elapsed,pose,p,session.state.operation,session.remote,session.state.players[1-session.slot]);
     ui.update(session,pose,shop,selection,i.gamepad,!gun.state.ammo && !gun.state.reserve,hud?.mapOpen);
     draw(elapsed);
-    atmosphere.update(elapsed,models,w);
+    atmosphere.update(elapsed,models,w,redShift(session.state.round) && session.state.delay<=5);
     discharges.update(elapsed);
     cases.draw(session.state.drops);
     return shop || !p.hp || session.state.over || session.frozen();

@@ -3,9 +3,9 @@ import {withinUsCoverage} from '../data/geography.js';
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const makeCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>alphabet[n%32]).join('');
 export const validCode=code=>/^[A-HJ-NP-Z2-9]{6}$/.test(code);
-// The fourth snapshot format adds host-placed evacuation vehicles and cover.
+// Version five adds per-survivor radio progress and perks.
 // Match only clients that understand the same state and enemy types.
-const prefix='rebelsmith-open-v4-';
+const prefix='rebelsmith-open-v5-';
 export const validPosition=p=>p && [p.x,p.y,p.z,p.yaw].every(n=>Number.isFinite(n) && Math.abs(n)<1e6);
 
 // Signaling only finds the other player. The address and gameplay go over their data channel.

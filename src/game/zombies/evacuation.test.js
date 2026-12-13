@@ -18,7 +18,7 @@ test('the sling deploys on final approach, holds its street height and clears on
   const original=globalThis.document;
   t.after(()=>{if(original) globalThis.document=original;else delete globalThis.document;});
   globalThis.document={createElement:()=>({getContext:()=>({
-    createRadialGradient:()=>({addColorStop(){}}),fillRect(){},
+    createRadialGradient:()=>({addColorStop(){}}),fillRect(){},fillText(){},
   })})};
   const scene=new T.Scene(),world={...flat},outposts=createOutposts(scene,world,{install(){},clear(){}});
   const op=createOperation(sites.map(p=>({...p,y:205,yaw:.85})));

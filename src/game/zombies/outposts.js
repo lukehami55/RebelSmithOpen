@@ -2,6 +2,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {SITES,linked,unlocked} from './operation.js';
+import {receiver} from './receiver.js';
 
 const dark=0x20282b,black=0x10191c,steel=0x889293,paint=0xe2dfcb,amber=0xf59429,red=0xbf3926;
 const sides=[-1,1],pi=Math.PI;
@@ -32,17 +33,12 @@ function assembly(parent) {
   return {box,tube,add,finish};
 }
 
-function relay(parent) {
+function relay(parent,glow) {
   const {box,tube,add,finish}=assembly(parent);
   box(black,0,.1,0,1.26,.28,.91,.055);
-  box(0x525b50,0,.81,0,1.08,1.25,.77,.055);
+  const radio=receiver(parent,{box,tube},glow);
   box(dark,0,1.46,0,1.21,.095,.84,.025);
   for(const s of sides) {
-    for(const t of sides) box(steel,.52*s,.83,.38*t,.049,1.2,.056);
-    box(dark,0,.93,.392*s,.87,.74,.044,.02);
-    box(0x457279,0,1.06,.423*s,.66,.31,.025);
-    for(let i=0;i<7;i++) box(i===0?amber:steel,i*.1-.3,.696,.425*s,.052,.055,.026);
-    for(let i=0;i<5;i++) box(black,.55*s,.45+i*.065,0,.04,.036,.48);
     tube(steel,.31*s,1.99,0,.036,1.18,0,s*.54);
     box(amber,.42*s,1.47,0,.12,.15,.86);
   }
@@ -56,6 +52,7 @@ function relay(parent) {
   tube(dark,0,3.7,-.57,.032,.78,-1.15);
   tube(amber,0,3.87,-.93,.085,.19,-1.15);
   finish();
+  return radio;
 }
 
 function depot(parent) {
@@ -373,7 +370,7 @@ export function createOutposts(scene,world,evacuation) {
       root.add(group);group.add(kit);
       group.position.copy(site);kit.rotation.y=site.yaw;
       const ring=perimeter(group,world,site,SITES[i].radius,i===2?0x7effcd:0xffc364);
-      if(i===0) relay(kit);
+      const radio=i===0?relay(kit,glow):null;
       if(i===1) depot(kit);
       const lights=[];
       if (i===0) lights.push(glow(kit,0,6.2,0,1.65,amber));
@@ -396,11 +393,11 @@ export function createOutposts(scene,world,evacuation) {
         for(const side of sides) glow(aircraft,side*.63,-1.27,1.53,1.2,0xffe6ba);
         glow(aircraft,0,2.51,-7.22,1,0xff4826);
       }
-      return {group,ring,lights};
+      return {group,ring,lights,radio};
     });
     world.outposts=sites.slice(0,2).map(({x,y,z},i)=>({type:'cylinder',kind:'metal',x,z,r:i?.92:.65,y0:y-.15,y1:y+(i?1.34:1.49)}));
   }
-  function update(dt,op) {
+  function update(dt,op,tuning=0) {
     if(!op) return;
     if(!stations.length) {
       build(op.sites);
@@ -415,6 +412,7 @@ export function createOutposts(scene,world,evacuation) {
       });
     }
     clock+=dt;
+    stations[0].radio.update(linked(op),tuning,clock);
     if(sootTime) sootTime.value=clock;
     const open=unlocked(op);
     stations[2].group.visible=open;
@@ -450,6 +448,7 @@ export function createOutposts(scene,world,evacuation) {
       if(o.isMesh) o.geometry.dispose();
       o.material?.dispose();
     });
+    stations[0]?.radio.dispose();
     texture?.dispose();root.clear();stations=[];aircraft=rotors=smoke=texture=sootTime=winch=dust=null;
   }
   return {update,clear};
