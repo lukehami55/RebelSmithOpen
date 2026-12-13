@@ -61,8 +61,10 @@ const delta=(a,b)=>Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]),Math.abs(a[2
 const pixels=Array.from({length:5},()=>[0,0,0]);
 function roofSample(im,p,offset,broad=false) {
   const dx=p.nx ?? Math.cos(p.yaw),dz=p.nz ?? -Math.sin(p.yaw),x=p.x+dx*offset,z=p.z+dz*offset;
-  const c=im.color(x,z,pixels[0]),a=im.color(x-dx*.82,z-dz*.82,pixels[1]),b=im.color(x+dx*.82,z+dz*.82,pixels[2]);
-  if (!a || !b || !c) return null;
+  const c=im.color(x,z,pixels[0]);
+  if (!c) return null;
+  const a=im.color(x-dx*.82,z-dz*.82,pixels[1]),b=im.color(x+dx*.82,z+dz*.82,pixels[2]);
+  if (!a || !b) return null;
   const inner=delta(a,b);if (inner>68) return null;
   const l=im.color(x-dx*2.22,z-dz*2.22,pixels[3]),r=im.color(x+dx*2.22,z+dz*2.22,pixels[4]);
   if (!l || !r) return null;
@@ -92,8 +94,15 @@ function strip(im,list,s) {
   let best=null;
   for (const offset of [0,-1.3,1.3]) {
     const hits=[];
-    for (const q of points) {const c=roofSample(im,q,offset,true);if (c) hits.push(c);}
-    if (hits.length<3) continue;
+    // A losing offset cannot change the selected colour or the confidence.
+    // Still finish every possible winner so the median uses all its hits.
+    let misses=points.length-Math.max(3,(best?.score ?? 0)+1);
+    for (const q of points) {
+      const c=roofSample(im,q,offset,true);
+      if (c) hits.push(c);
+      else if (--misses<0) break;
+    }
+    if (misses<0) continue;
     hits.sort((a,b)=>a[0]+a[1]+a[2]-b[0]-b[1]-b[2]);
     const c=hits[hits.length>>1];
     let score=0;for (const v of hits) if (delta(v,c)<54) score++;
@@ -127,6 +136,7 @@ export function readStock(tile,tracks) {
   const paths=(tile.vectors.paths ?? []).filter(q=>!q.bridge && !q.tunnel && overlaps(q.box,tile.bounds,30));
   const through=yards.filter(q=>q.outer && /run.?through|main.?line|passenger/i.test(q.name));
   const stops=sitesOf(tile,'platform').filter(q=>q.cls!=='bus_stop' && q.raw?.bus!=='yes' && q.raw?.highway!=='bus_stop');
+  const crossings=(tile.vectors.crossings ?? []).filter(q=>q.point);
   const out=[],yardTrack=yardIndex(near,tile.bounds);
   for (const track of tracks) {
     const {list}=track,slots=[],pitches=new Map();
@@ -149,19 +159,28 @@ export function readStock(tile,tracks) {
       if (p.x<tile.bounds[0]-32 || p.x>=tile.bounds[2]+32 || p.z<tile.bounds[1]-32 || p.z>=tile.bounds[3]+32 || s<11 || s>list.at(-1).s-11) continue;
       if (!yardTrack(p,yards) || through.some(q=>insideShape(p.x,p.z,q)) ||
         stops.some(q=>overlaps(q.box,[p.x,p.z,p.x,p.z],q.point?55:10))) continue;
-      const hit=strip(tile.imagery,list,s);
-      const c=hit?.c ?? tile.imagery.color(p.x,p.z);
-      if (!c) continue;
       const length=gap/Math.abs(tangent)-.24;
       const begin=s-length/2-1,end=s+length/2+1;
-      if (begin<0 || end>list.at(-1).s || list.slice(floorIndex(list,begin),floorIndex(list,end)+2).some(q=>q.cross || q.street || q.bridge)) continue;
-      const ends=[onTrack(list,begin),onTrack(list,end)].map(q=>[q.x,q.z]);
-      const footCross=paths.some(q=>{
+      if (begin<0 || end>list.at(-1).s) continue;
+      let blocked=false;
+      for(let j=floorIndex(list,begin),last=floorIndex(list,end)+1;j<=last;j++) {
+        const q=list[j];
+        if (q.cross || q.street || q.bridge) {blocked=true;break;}
+      }
+      if (blocked) continue;
+      if (crossings.length) {
+        const a=onTrack(list,begin),b=onTrack(list,end),u=[a.x,a.z],v=[b.x,b.z];
+        if (crossings.some(q=>segmentDistance(...q.point,u,v)<3)) continue;
+      }
+      const footCross=paths.length && paths.some(q=>{
         if (!overlaps(q.box,[p.x-length*.55,p.z-length*.55,p.x+length*.55,p.z+length*.55])) return false;
         for (let d=begin;d<=end;d+=1.8) {const k=onTrack(list,d);if (project(q.points,k.x,k.z).distance<2) return true;}
         return false;
       });
-      if (footCross || (tile.vectors.crossings ?? []).some(q=>q.point && segmentDistance(...q.point,...ends)<3)) continue;
+      if (footCross) continue;
+      const hit=strip(tile.imagery,list,s);
+      const c=hit?.c ?? tile.imagery.color(p.x,p.z);
+      if (!c) continue;
       slots.push({...p,colour:colourClass(c),c,length,track,score:hit?.score ?? 0,confidence:(hit?.score ?? 0)/7});
     }
     for (let i=0;i<slots.length;i++) {

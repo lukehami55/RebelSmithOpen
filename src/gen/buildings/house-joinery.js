@@ -4,7 +4,10 @@ import {FINISH,scale} from './style.js';
 import {FADE} from './shell.js';
 
 const paint=[FINISH.paint,FADE.fine],metal=[FINISH.metal,FADE.fine];
-const bronze=[.15,.105,.059],rubber=[.024,.021,.018];
+const bronze=[.15,.105,.059],rubber=[.024,.021,.018],brass=[.43,.32,.17],lock=[FINISH.bare,FADE.fine];
+// Two small castings per leaf. Reuse their unit circles across every address.
+const circle=n=>Array.from({length:n},(_,j)=>[Math.cos(j*Math.PI*2/n),Math.sin(j*Math.PI*2/n)]);
+const roses=[[1.005,.038,.016,.082,circle(6)],[1.14,.03,.025,.042,circle(5)]];
 
 // The generator has already emitted the mapped glyphs when it finishes the
 // facade. Fit that owner's text to the clear strip between door and transom.
@@ -41,20 +44,20 @@ export function entryFittings(sink,F,s,y,w,sideLight) {
   if (sink.numberDoor?.owner!==sink.owner) sink.numberDoor={F,s,y,w,h:sink.lastPane?.h ?? 2.08,owner:sink.owner};
   const b=sink.near('bldgTrim',FADE.fine),right=s+w/2;
   box(b,F,s-w/2-.014,right+.014,y-.029,y+.012,0,.11,[.28,.26,.22],metal,'bd');
-  // Same lockset centre as the house's hardware. A round rose and a projecting
-  // lever catch the light at the curb; the bevel is part of the metal geometry.
-  const latch=s+(sideLight?.02:.36),brass=[.43,.32,.17],lock=[FINISH.bare,FADE.fine];
-  for (const [height,r,front] of [[1.005,.038,.104],[1.14,.03,.051]]) {
-    const sides=height>1.1?5:7,rim=[],base=[];
-    for (let j=0;j<sides;j++) {
-      const a=j*Math.PI*2/sides,dx=Math.cos(a),dy=Math.sin(a);
-      rim.push(F(latch+dx*(r-.004),y+height+dy*(r-.004),front));
+  // Measure the lock backset from the leaf, clear of the glass and its
+  // divider. Keep the sidelight width in step with shaders/opening.js.
+  const edge=right-(sideLight?Math.min(.565,w*.365)+.04:0),latch=edge-.105;
+  for (const [height,r,outer,front,points] of roses) {
+    const sides=points.length,rim=[],base=[];
+    for (const [dx,dy] of points) {
+      rim.push(F(latch+dx*outer,y+height+dy*outer,front));
       base.push(F(latch+dx*r,y+height+dy*r,.016));
     }
     polygon(b,rim,brass,null,lock);
-    for (let j=0;j<sides;j++) polygon(b,[base[j],base[(j+1)%sides],rim[(j+1)%sides],rim[j]],brass,null,lock);
+    for (let j=0;j<sides;j++) polygon(b,[base[j],base[(j+1)%sides],rim[(j+1)%sides],rim[j]],bronze,null,lock);
   }
-  box(b,F,latch-.096,latch+.015,y+.995,y+1.015,.101,.121,brass,lock,'b');
+  polygon(b,[F(latch-.006,y+1.13,.043),F(latch+.006,y+1.13,.043),F(latch,y+1.153,.043)],rubber,null,metal);
+  box(b,F,latch-.112,latch+.015,y+.995,y+1.015,.079,.099,brass,lock,'');
   const bell=right+.049;
   box(b,F,bell-.019,bell+.019,y+1.105,y+1.195,.008,.061,bronze,metal,'b');
   polygon(b,[F(bell-.011,y+1.13,.063),F(bell+.011,y+1.13,.063),

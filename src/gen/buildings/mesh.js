@@ -14,6 +14,7 @@ export const LAYOUT={
   bldgFar:{extra:'aFar',size:4,bytes:true},   // window width, height, sill (fractions), kind
 };
 const UV=new Set(['bldgWall','bldgRoof','bldgOpening','bldgFacade','bldgSign','bldgFar']);
+const channel=v=>Math.round(Math.sqrt(Math.max(0,Math.min(1,v)))*255);
 
 class Buffer {
   constructor(material,lod,castShadow,fade=0) {
@@ -44,18 +45,43 @@ class Buffer {
     const k=this.count++,q=k*3;
     this.p[q]=x;this.p[q+1]=y;this.p[q+2]=z;
     this.n[q]=nx*32767;this.n[q+1]=ny*32767;this.n[q+2]=nz*32767;
-    for (let a=0;a<3;a++) this.c[q+a]=Math.round(Math.sqrt(Math.max(0,Math.min(1,color[a])))*255);
+    for (let a=0;a<3;a++) this.c[q+a]=channel(color[a]);
     if (this.t) {this.t[k*2]=u;this.t[k*2+1]=v;}
     if (this.x) for (let a=0;a<this.size;a++) this.x[k*this.size+a]=e?.[a] ?? 0;
     return k;
   }
-  tri(a,b,c) {
+  reserveIndices(n) {
     // A new part begins wherever the owner changes. Ranges are whole triangles.
     const id=this.sink?.owner ?? '';
     if (id!==this.owner || !this.parts.length) {this.owner=id;this.parts.push({id,start:this.indices,count:0});}
-    this.parts[this.parts.length-1].count+=3;
-    if (this.indices+3>this.icap) {const n=new Uint32Array(this.icap*=2);n.set(this.i);this.i=n;}
+    this.parts[this.parts.length-1].count+=n;
+    if (this.indices+n>this.icap) {
+      const next=new Uint32Array(this.icap=Math.max(this.icap*2,this.indices+n));next.set(this.i);this.i=next;
+    }
+  }
+  tri(a,b,c) {
+    this.reserveIndices(3);
     this.i[this.indices++]=a;this.i[this.indices++]=b;this.i[this.indices++]=c;
+  }
+  // Trim is the bulk of a neighbourhood. One paint conversion, owner lookup and
+  // capacity check per face. Keep separate normals at each crease for hard edges.
+  trimFace(pts,nx,ny,nz,color,extra) {
+    const base=this.count,end=base+pts.length;
+    while (end>this.cap) this.grow();
+    const r=channel(color[0]),g=channel(color[1]),b=channel(color[2]),finish=extra?.[0] ?? 0,fade=extra?.[1] ?? 0;
+    const {p,n,c,x}=this;
+    for (let i=0;i<pts.length;i++) {
+      const a=pts[i],j=base+i,k=j*3;
+      p[k]=a[0];p[k+1]=a[1];p[k+2]=a[2];
+      n[k]=nx*32767;n[k+1]=ny*32767;n[k+2]=nz*32767;
+      c[k]=r;c[k+1]=g;c[k+2]=b;
+      x[j*2]=finish;x[j*2+1]=fade;
+    }
+    this.count=end;
+    this.reserveIndices((pts.length-2)*3);
+    for (let i=base+1;i<end-1;i++) {
+      this.i[this.indices++]=base;this.i[this.indices++]=i;this.i[this.indices++]=i+1;
+    }
   }
   packet() {
     if (!this.indices) return null;
@@ -130,6 +156,7 @@ export function polygon(b,pts,color,uv=null,extra=null) {
   const l=Math.hypot(nx,ny,nz);
   if (!(l>1e-7)) return;
   nx/=l;ny/=l;nz/=l;
+  if (!b.hasUV && b.size===2 && !uv && typeof extra!=='function') return b.trimFace(pts,nx,ny,nz,color,extra);
   const base=b.count;
   pts.forEach((p,i)=>{
     const t=uv?uv(p,i):null;
@@ -140,26 +167,31 @@ export function polygon(b,pts,color,uv=null,extra=null) {
 
 /** Box in a face frame. F(s,y,o) -> world point; s right, o outward. Skips faces listed in `skip` (chars of "bflrud"). */
 export function box(b,F,s0,s1,y0,y1,o0,o1,color,extra=null,skip='') {
-  const q=(a,c,d,e)=>polygon(b,[a,c,d,e],color,null,extra);
-  if (!skip.includes('f')) q(F(s0,y0,o1),F(s1,y0,o1),F(s1,y1,o1),F(s0,y1,o1));
-  if (!skip.includes('b')) q(F(s1,y0,o0),F(s0,y0,o0),F(s0,y1,o0),F(s1,y1,o0));
-  if (!skip.includes('l')) q(F(s0,y0,o0),F(s0,y0,o1),F(s0,y1,o1),F(s0,y1,o0));
-  if (!skip.includes('r')) q(F(s1,y0,o1),F(s1,y0,o0),F(s1,y1,o0),F(s1,y1,o1));
-  if (!skip.includes('u')) q(F(s0,y1,o1),F(s1,y1,o1),F(s1,y1,o0),F(s0,y1,o0));
-  if (!skip.includes('d')) q(F(s0,y0,o0),F(s1,y0,o0),F(s1,y0,o1),F(s0,y0,o1));
+  // Project each corner once. Uppercase marks the four upper corners.
+  const fl=F(s0,y0,o1),fr=F(s1,y0,o1),FL=F(s0,y1,o1),FR=F(s1,y1,o1);
+  const bl=F(s0,y0,o0),br=F(s1,y0,o0),BL=F(s0,y1,o0),BR=F(s1,y1,o0);
+  if (!skip.includes('f')) polygon(b,[fl,fr,FR,FL],color,null,extra);
+  if (!skip.includes('b')) polygon(b,[br,bl,BL,BR],color,null,extra);
+  if (!skip.includes('l')) polygon(b,[bl,fl,FL,BL],color,null,extra);
+  if (!skip.includes('r')) polygon(b,[fr,br,BR,FR],color,null,extra);
+  if (!skip.includes('u')) polygon(b,[FL,FR,BR,BL],color,null,extra);
+  if (!skip.includes('d')) polygon(b,[bl,br,fr,fl],color,null,extra);
 }
 
-/** Upright cylinder, n-sided, smooth. */
+/** Upright cylinder or frustum. The seam has no UV discontinuity. */
 export function post(b,x,z,y0,y1,r0,r1,n,color,extra=null,cap=true) {
-  const base=b.count;
-  for (let i=0;i<=n;i++) {
+  const base=b.count,dy=y1-y0,dr=r0-r1,len=Math.hypot(dy,dr) || 1;
+  const radial=dr===0?1:dy/len,ny=dr/len,top=cap && r1>0?[]:null;
+  for (let i=0;i<n;i++) {
     const a=i/n*Math.PI*2,c=Math.cos(a),s=Math.sin(a);
-    b.vertex(x+c*r0,y0,z+s*r0,c,0,s,0,0,color,extra);
-    b.vertex(x+c*r1,y1,z+s*r1,c,0,s,0,0,color,extra);
+    b.vertex(x+c*r0,y0,z+s*r0,c*radial,ny,s*radial,0,0,color,extra);
+    b.vertex(x+c*r1,y1,z+s*r1,c*radial,ny,s*radial,0,0,color,extra);
+    if (top) top[i===0?0:n-i]=[x+c*r1,y1,z+s*r1];
   }
   for (let i=0;i<n;i++) {
-    const k=base+i*2;
-    b.tri(k,k+1,k+3);b.tri(k,k+3,k+2);
+    const k=base+i*2,next=i===n-1?base:k+2;
+    if (r1) b.tri(k,k+1,next+1);
+    if (r0) b.tri(k,next+1,next);
   }
-  if (cap) polygon(b,Array.from({length:n},(_,i)=>{const a=-i/n*Math.PI*2;return [x+Math.cos(a)*r1,y1,z+Math.sin(a)*r1];}),color,null,extra);
+  if (top) polygon(b,top,color,null,extra);
 }

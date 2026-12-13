@@ -3,7 +3,7 @@ import {courtyards,ringEdges,flatRoof,copingEdge,rooftopUnits} from './flat.js';
 import {emitRoof,placement,wallPolygon,FADE,cornerBoards} from './shell.js';
 import {pitchedSolids} from './massroof.js';
 import {wallFaces,runs} from './faces.js';
-import {pane,casing,OPEN,MUNTIN} from './openings.js';
+import {pane,casing,dripTrim,OPEN,MUNTIN} from './openings.js';
 import {gradeAlong,neighbourClearance} from './site.js';
 import {railing,steps} from './porch.js';
 import {box} from './mesh.js';
@@ -91,19 +91,21 @@ export function buildApartment(sink,p,tile,ctx) {
         entries++;
         lobby({sink,r,s,grade,style,storeys,seed,pal,floor});
       }
+      // All the units in one stack read the same ground sample.
+      const ground=isEntry?0:grade(s);
       for (let k=isEntry?1:0;k<storeys;k++) {
         const y=k*ST+.02,seedK=(seed+i*29+k*67)&255;
         if (Math.min(r.topAt(s-1),r.topAt(s+1))<y+2.3) continue;
         if (isEntry) {pane(sink,r.F,s,y+.75,1.2,1.4,OPEN.small,style.frame,seedK,.08);continue;}
         if (living) {
-          if (grade(s)>y+.1) continue;
+          if (ground>y+.1) continue;
           pane(sink,r.F,s,y,2.1,2.08,OPEN.patio,style.frame,seedK,.1);
           casing(sink,r.F,s,y,2.1,2.08,{kind:trim==='board'?'board':'none',colour:style.trim,door:true});
           balcony({ST,sink,r,s,y,k,w:Math.min(w*.94,3.6),storeys,rail,wood,style,grade,top:k===storeys-1});
         } else {
           const kind=(i+phase)%3===1?OPEN.pair:r.role==='side'?OPEN.slider:OPEN.hung,ww=Math.min(len-.8,kind===OPEN.pair?1.8:kind===OPEN.slider?1.5:1.05);
           const yy=y+.78;
-          if (grade(s)>yy-.25) continue;
+          if (ground>yy-.25) continue;
           pane(sink,r.F,s,yy,ww,1.36,kind+muntin,style.frame,seedK,brick || stucco?.11:.055);
           casing(sink,r.F,s,yy,ww,1.36,{kind:trim,colour:brick?[.5,.47,.42]:style.trim});
         }
@@ -116,7 +118,7 @@ export function buildApartment(sink,p,tile,ctx) {
 function lobby({sink,r,s,grade,style,seed,pal,floor}) {
   const g=grade(s,1),y=Math.max(0,g+.02),b=sink.buf('bldgTrim');
   pane(sink,r.F,s,y,2.2,2.5,OPEN.entrance,[.06,.06,.06],seed,.14);
-  box(b,r.F,s-1.9,s+1.9,y+2.75,y+3.02,0,1.7,mix(pal.lower.colour,[.1,.1,.1],.5),[FINISH.metal,0],'b');
+  dripTrim(b,r.F,s-1.9,s+1.9,y+2.75,y+3.02,1.7,.035,mix(pal.lower.colour,[.1,.1,.1],.5),[FINISH.metal,0]);
   for (const k of [-1,1]) box(b,r.F,s+k*1.65-.1,s+k*1.65+.1,grade(s+k*1.65,1.5)-.3,y+2.76,1.4,1.6,[.12,.12,.12],[FINISH.metal,0],'ud');
   if (y-g>.1) {
     // A full-depth landing closes the gap between the threshold and
@@ -139,12 +141,16 @@ function balcony({ST,sink,r,s,y,k,w,rail,wood,style,grade,top}) {
       if (wood) return posts();
       return;
     }
-  } else box(b,r.F,a,c,y-.24,y-.03,0,d,tone,[wood?FINISH.wood:FINISH.concrete,0],'b');
+  } else dripTrim(b,r.F,a,c,y-.24,y-.03,d,.012,tone,[wood?FINISH.wood:FINISH.concrete,0]);
   const R={colour:rail,finish:wood?FINISH.wood:FINISH.metal,posts:wood};
-  railing(sink,r.F,a+.05,d-.06,c-.05,d-.06,y-.03,R);
-  railing(sink,r.F,a+.05,.05,a+.05,d-.06,y-.03,R);railing(sink,r.F,c-.05,d-.06,c-.05,.05,y-.03,R);
+  // Timber guards terminate in the structural uprights. Metal railings
+  // return to the wall all the way around the slab.
+  const left=a+.08,right=c-.08,edge=d-.09,base=y-.04;
+  railing(sink,r.F,left,edge,right,edge,base,{...R,startPost:false,endPost:false});
+  railing(sink,r.F,left,0,left,edge,base,{...R,endPost:false});
+  railing(sink,r.F,right,edge,right,0,base,{...R,startPost:false});
   if (wood) posts();
-  if (top && wood) box(b,r.F,a-.1,c+.1,y+2.5,y+2.62,0,d+.1,style.trim,[FINISH.paint,0],'b');
+  if (top && wood) dripTrim(b,r.F,a-.1,c+.1,y+2.5,y+2.62,d+.1,.04,style.trim,[FINISH.paint,0]);
   function posts() {
     for (const q of [a+.08,c-.08]) box(b,r.F,q-.08,q+.08,k===0?grade(q,d-.1)-.3:y-.1,y+(top?2.5:ST-.2),d-.17,d-.01,wood?scale(tone,.85):tone,[FINISH.wood,0],'ud');
   }

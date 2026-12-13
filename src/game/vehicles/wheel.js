@@ -10,31 +10,47 @@ export function buildWheel(spec,detail='near',deep=1) {
   if (detail!=='near') { // coarse: a drum with a hub disc; low keeps only the outer face and the lower tread
     const least=detail==='least',low=detail==='low' || least,n=least?6:low?8:12,at=(x,k,r)=>[x,Math.sin((k+.5)/n*Math.PI*2)*r,Math.cos((k+.5)/n*Math.PI*2)*r],ring=(x,r)=>Array.from({length:n},(_,k)=>at(x,k,r));
     const mean=[.14,.145,.15,0,.45,.5];
-    if (low) {out(S,ring(w*.98,R*.985),M.rubber);if (deep>1) out(S,ring(-wi,R*.97),M.rubber,[-1,0,0]);} else {
-      for (let k=0;k<n;k++) out(S,[at(w,k,R*.97),at(w,k+1,R*.97),at(w*.96,k+1,rim),at(w*.96,k,rim)],M.rubber);
-      out(S,ring(-wi,R*.97),M.rubber,[-1,0,0]);
+    // Shared drum rings meet the sidewalls at the same radius. Blend the
+    // shoulder into the tread instead of lighting each strip as a flat slab.
+    const outer=ring(w,R*.985),inner=ring(-wi,R*.985);
+    if (low) out(S,outer,M.rubber);
+    if (!low || deep>1) out(S,inner,M.rubber,[-1,0,0]);
+    const base=S.count;
+    for (let k=0;k<n;k++) {
+      const [,y,z]=outer[k],ny=y/(R*.985),nz=z/(R*.985);
+      S.vertex(-wi,y,z,M.rubber,0,[0,ny,nz]);
+      S.vertex(w,y,z,M.rubber,0,[.6,.8*ny,.8*nz]);
+      if (!low) S.vertex(w*.96,rim*ny,rim*nz,M.rubber,0,[1,0,0]);
     }
-    for (let k=least?2:0;k<n;k++) { // least: only the tread the body does not cover
-      const a=(k+1)/n*Math.PI*2;
-      out(S,[at(w,k,R*.985),at(-wi,k,R*.985),at(-wi,k+1,R*.985),at(w,k+1,R*.985)],M.rubber,[0,Math.sin(a),Math.cos(a)]);
+    const stride=low?2:3;
+    for (let k=least?2:0;k<n;k++) {
+      const a=base+k*stride,b=base+(k+1)%n*stride;
+      S.quad(a,a+1,b+1,b);
+      if (!low) S.quad(a+1,a+2,b+2,b+1);
     }
     out(S,ring(w*(low?1.02:.96),rim),mean);
     return S;
   }
-  const n=22,lathe=(profile,m,crease=.3)=>{
-    const start=S.count;
-    S.grid(profile.map(([x,r])=>Array.from({length:n},(_,k)=>{const a=k/n*Math.PI*2;return [x,Math.sin(a)*r,Math.cos(a)*r];})),m,{closed:true});
-    orient(S,start);
-    S.smooth(start,S.count,crease);
-  };
-  // Tyre: inner wall, tread, outer wall, bead.
-  lathe([[-w,rim*1.02],[-w*1.04,R*.86],[-w*.82,R*.985],[0,R],[w*.82,R*.985],[w*1.04,R*.86],[w*.98,rim*1.06],[w*.86,rim]],M.rubber,.5);
-  // Rim barrel and dark disc behind the spokes.
+  // Revolve the section from the inner bead across the tread and back into
+  // the barrel. Axial/radial normals follow the section without a weld pass.
+  const n=22,circle=Array.from({length:n},(_,k)=>[Math.sin(k/n*Math.PI*2),Math.cos(k/n*Math.PI*2)]);
+  function lathe(profile) {
+    for (let j=0;j<profile.length;j++) {
+      const [x,r,nx,nr,m]=profile[j],l=Math.hypot(nx,nr),base=S.count;
+      for (const [s,c] of circle) S.vertex(x*w,s*r,c*r,m,0,[nx/l,nr*s/l,nr*c/l]);
+      if (j) for (let k=0;k<n;k++) {
+        const a=base+k,b=base+(k+1)%n;
+        S.quad(a-n,a,b,b-n);
+      }
+    }
+  }
+  const sidewall=[.024,.024,.025,0,.73,0];
+  lathe([[-1,rim*1.02,-1,-.08,M.rubber],[-1.04,R*.86,-1,.13,M.rubber],
+    [-.82,R*.985,-.28,1,M.rubber],[0,R,0,1,M.rubber],[.82,R*.985,.28,1,M.rubber],
+    [1.04,R*.86,1,.14,sidewall],[.98,rim*1.06,1,-.23,sidewall],[.86,rim,.42,-1,M.under]]);
+  // Bright machined lip, shaded inner barrel, dark disc behind the spokes.
   const [count,hubW,rimW]=STYLES[spec.wheel] ?? STYLES.five,steel=spec.wheel==='steel',metal=steel?[.3,.3,.31,0,.5,.5]:M.alloy;
-  const barrel=S.count;
-  S.grid([[w*.88,rim],[w*.8,rim*.93],[-w*.2,rim*.9]].map(([x,r])=>Array.from({length:n},(_,k)=>{const a=k/n*Math.PI*2;return [x,Math.sin(a)*r,Math.cos(a)*r];})),metal,{closed:true});
-  orient(S,barrel,true);
-  S.smooth(barrel,S.count,.2);
+  lathe([[.86,rim,1,.12,steel?metal:M.chrome],[.82,rim*.93,.68,-.74,metal],[-.2,rim*.9,.05,-1,M.dark]]);
   disc(S,-w*.1,rim*.92,14,M.dark); // brake disc and well
   if (spec.wheel==='freight') {
     // Pressed disc with ten ventilation holes, a recessed well and lug ring.
@@ -76,13 +92,3 @@ function out(S,points,m,hint=[1,0,0]) {
   S.face(n[0]*hint[0]+n[1]*hint[1]+n[2]*hint[2]<0?points.toReversed():points,m);
 }
 function disc(S,x,r,n,m) {out(S,Array.from({length:n},(_,k)=>[x,Math.sin(k/n*Math.PI*2)*r,Math.cos(k/n*Math.PI*2)*r]),m);}
-/** Wind a lathe away from (or toward) its axis. */
-function orient(S,from,inward=false) {
-  for (let t=0;t<S.i.length;t+=3) if (S.i[t]>=from) {
-    const [a,b,c]=[S.i[t]*3,S.i[t+1]*3,S.i[t+2]*3],P=S.p;
-    const ux=P[b]-P[a],uy=P[b+1]-P[a+1],uz=P[b+2]-P[a+2],vx=P[c]-P[a],vy=P[c+1]-P[a+1],vz=P[c+2]-P[a+2];
-    const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,mx=(P[a]+P[b]+P[c])/3,my=(P[a+1]+P[b+1]+P[c+1])/3,mz=(P[a+2]+P[b+2]+P[c+2])/3;
-    const r=Math.hypot(my,mz),d=(ny*my+nz*mz)/Math.max(r,1e-6)+nx*Math.sign(mx)*.5*(Math.abs(nx)>Math.hypot(ny,nz)?2:0);
-    if (inward?d>0:d<0) [S.i[t+1],S.i[t+2]]=[S.i[t+2],S.i[t+1]];
-  }
-}

@@ -6,12 +6,12 @@ import {area,clip,rectPlanes,rectPoly,subtract} from './poly.js';
 // Sides everywhere: 0 +u, 1 +v, 2 -u, 3 -v.
 export const SIDE=[[1,0],[0,1],[-1,0],[0,-1]];
 
-/**
- * solid({rect, rot (rectangle turned about the frame origin), eave, slope, axis:'u'|'v', type:'gable'|'hip'|'shed'|'flat', hip:[loEnd,hiEnd], rise:side,
- *        over:[4 overhangs by side], walls:boolean, ...})
- */
-export function solid(o) {
-  const [u0,v0,u1,v1]=o.rect,s=o.slope ?? 0,e=o.eave;
+const turnPlane=([a,b,k],c,n)=>[a*c-b*n,a*n+b*c,k];
+
+// Survey fitting tests many inclinations of the same footprint. It needs only
+// the roof planes, in the identical order and frame used by the final solid.
+export function roofPlanes(rect,e,o,rot=0,c=Math.cos(rot),n=Math.sin(rot)) {
+  const [u0,v0,u1,v1]=rect,s=o.slope ?? 0;
   const U0=[s,0,e-s*u0],U1=[-s,0,e+s*u1],V0=[0,s,e-s*v0],V1=[0,-s,e+s*v1];
   let planes;
   if (o.type==='flat') planes=[[0,0,e]];
@@ -24,13 +24,23 @@ export function solid(o) {
     if (hip[0]) planes.push(along?U0:V0);
     if (hip[1]) planes.push(along?U1:V1);
   }
+  return rot?planes.map(p=>turnPlane(p,c,n)):planes;
+}
+
+/**
+ * solid({rect, rot (rectangle turned about the frame origin), eave, slope, axis:'u'|'v', type:'gable'|'hip'|'shed'|'flat', hip:[loEnd,hiEnd], rise:side,
+ *        over:[4 overhangs by side], walls:boolean, ...})
+ */
+export function solid(o) {
+  const [u0,v0,u1,v1]=o.rect;
   const over=o.over ?? [0,0,0,0];
   const domain=[u0-over[2],v0-over[3],u1+over[0],v1+over[1]],rot=o.rot ?? 0,c=Math.cos(rot),n=Math.sin(rot);
-  const turnPlane=([a,b,k])=>rot?[a*c-b*n,a*n+b*c,k]:[a,b,k],turnPoint=([p,q])=>rot?[p*c-q*n,p*n+q*c]:[p,q];
+  const turn=p=>turnPlane(p,c,n),turnPoint=([p,q])=>rot?[p*c-q*n,p*n+q*c]:[p,q];
   const poly=rectPoly(o.rect).map(turnPoint),grown=rectPoly(domain).map(turnPoint);
+  const planes=roofPlanes(o.rect,o.eave,o,rot,c,n),wall=rectPlanes(o.rect),edge=rectPlanes(domain);
   // Half planes in the order of rectPlanes: sides 2, 0, 3, 1.
-  return {walls:true,...o,rot,cos:c,sin:n,planes:planes.map(turnPlane),over,domain,poly,grown,
-    wall:rectPlanes(o.rect).map(turnPlane),edge:rectPlanes(domain).map(turnPlane),
+  return {walls:true,...o,rot,cos:c,sin:n,planes,over,domain,poly,grown,
+    wall:rot?wall.map(turn):wall,edge:rot?edge.map(turn):edge,
     box:[Math.min(...poly.map(p=>p[0])),Math.min(...poly.map(p=>p[1])),Math.max(...poly.map(p=>p[0])),Math.max(...poly.map(p=>p[1]))]};
 }
 export const HALF_SIDE=[2,0,3,1];

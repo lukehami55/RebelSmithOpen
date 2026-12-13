@@ -59,7 +59,7 @@ export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014,suite=nul
   }
   const b=sink.buf('bldgOpening','all',false),e=[w,h,style*256+seed,depth];
   const base=b.count;
-  polygon(b,[F(s-w/2,y,o),F(s+w/2,y,o),F(s+w/2,y+h,o),F(s-w/2,y+h,o)],colour,(_,i)=>[[0,0],[w,0],[w,h],[0,h]][i],e);
+  polygon(b,[F(s-w/2,y,o),F(s+w/2,y,o),F(s+w/2,y+h,o),F(s-w/2,y+h,o)],colour,(_,i)=>[i===1 || i===2?w:0,i<2?0:h],e);
   if (b.count===base+4) {
     sink.lastPane={b,base,F,s,y,w,h,o};
     if (suite) for (let i=base;i<base+4;i++) {
@@ -77,19 +77,33 @@ function paintCasing(sink,F,s,y,w,h,{kind,colour,width,door}) {
   const q=sink.lastPane;
   if (!q || q.F!==F || q.s!==s || q.y!==y || q.w!==w || q.h!==h) return;
   const board=kind==='board',side=board?width:.06,top=board?width+.015:0,low=door?0:board?.075:.085,{b,base}=q;
-  const pts=[[-side,-low],[w+side,-low],[w+side,h+top],[-side,h+top]];
   const c=colour.map(v=>Math.round(Math.sqrt(Math.max(0,Math.min(1,v)))*255)),packed=c[0]*65536+c[1]*256+c[2];
   const offset=board && !door?.039:q.o;
-  pts.forEach(([u,v],i)=>{
+  for (let i=0;i<4;i++) {
+    const u=i===1 || i===2?w+side:-side,v=i<2?-low:h+top;
     const P=F(s-w/2+u,y+v,offset),k=(base+i)*3;
     b.p[k]=P[0];b.p[k+1]=P[1];b.p[k+2]=P[2];
     b.t[(base+i)*2]=u;b.t[(base+i)*2+1]=v;
     b.x[(base+i)*4+3]+=offset-q.o;
     b.y[(base+i)*2]=packed;b.y[(base+i)*2+1]=board?width:2+width;
-  });
+  }
   q.o=offset;
   sink.lastPane=null;
   return true;
+}
+
+// Projecting trim seen in section. The exposed top sheds rain, the lip
+// stands proud and the shaded underside returns to the wall. Five faces
+// like the old blunt box, with each corner transformed only once.
+export function dripTrim(b,F,l,r,low,high,depth,drop,colour,finish) {
+  const foot=depth-Math.min(depth*.16,(high-low)*.35);
+  const a=F(l,low,0),c=F(r,low,0),d=F(r,high,0),e=F(l,high,0);
+  const f=F(l,low,foot),g=F(r,low,foot),h=F(r,high-drop,depth),i=F(l,high-drop,depth);
+  polygon(b,[f,g,h,i],colour,null,finish);
+  polygon(b,[a,f,i,e],colour,null,finish);
+  polygon(b,[g,c,d,h],colour,null,finish);
+  polygon(b,[i,h,d,e],colour,null,finish);
+  polygon(b,[a,c,g,f],scale(colour,.56),null,finish);
 }
 
 /** Casing around an opening. kind: 'board' (siding), 'sill' (masonry), 'none'. */
@@ -116,15 +130,12 @@ export function casing(sink,F,s,y,w,h,{kind='board',colour,width=.095,proud=.034
     }
     polygon(b,[F(l-width,foot,0),F(l-width,foot,skin),F(l-width,y+h,skin),F(l-width,y+h,0)],colour,null,x);
     polygon(b,[F(r+width,foot,skin),F(r+width,foot,0),F(r+width,y+h,0),F(r+width,y+h,skin)],colour,null,x);
-    box(b,F,l-width-.015,r+width+.015,y+h,y+h+width+.015,0,proud+.049,colour,x,'b');
+    dripTrim(b,F,l-width-.015,r+width+.015,y+h,y+h+width+.015,proud+.049,.006,colour,x);
     if (!door) {
-      // Sill slopes to the projecting drip nose, directly under both legs.
-      const left=l-width-.045,right=r+width+.045,nose=proud+.095;
-      const G=(s,h,o)=>F(s,h-.015*o/nose,o);
-      box(b,G,left,right,y-.079,y-.002,0,nose,colour,x,'b');
+      dripTrim(b,F,l-width-.045,r+width+.045,y-.085,y-.002,proud+.095,.015,colour,x);
     }
   } else if (!door) {
-    box(b,F,l-.06,r+.06,y-.09,y,0,.10,colour,[FINISH.concrete,FADE.trim],'b');
+    dripTrim(b,F,l-.06,r+.06,y-.09,y,.10,.012,colour,[FINISH.concrete,FADE.trim]);
   }
   if (!door && painted) recordDetail(sink,b,index,vertex,F,s,y);
 }
@@ -191,9 +202,9 @@ export function layoutWindows(o) {
           if (w<.5) return;
           if (w<1.1 && (style===OPEN.pair || style===OPEN.triple || style===OPEN.casement)) style=OPEN.hung;
           if (here.some(b=>c+w/2+.16>b[0] && c-w/2-.16<b[1])) return;
-          const roof=Math.min(r.topAt(c-w/2-.1),r.topAt(c+w/2+.1)),bot=ground?o.groundAt(face,c):Math.max(r.botAt(c-w/2),r.botAt(c+w/2));
+          const left=r.topAt(c-w/2-.1),right=r.topAt(c+w/2+.1),roof=Math.min(left,right),bot=ground?o.groundAt(face,c):Math.max(r.botAt(c-w/2),r.botAt(c+w/2));
           // Under a level eave the soffit hangs below the roof line at the wall.
-          const level=Math.abs(r.topAt(c-w/2-.1)-r.topAt(c+w/2+.1))<.02,limit=roof-(level?.1+s.slope*s.over[face.local]+.18:.22);
+          const level=Math.abs(left-right)<.02,limit=roof-(level?.1+s.slope*s.over[face.local]+.18:.22);
           if (y1>limit) {y0=Math.min(y0,Math.max(fl.y+.45,y0-(y1-limit)));y1=limit;}
           if (y0<bot+.32) y0=bot+.32;
           for (const z of o.zones ?? []) {
@@ -244,11 +255,11 @@ function peakOf(r) {
 export function shutters(sink,F,win,colour,seed) {
   const gap=.15,w=Math.min(.46,win.w*.46,win.shutterRoom-gap);
   if (!(w>=Math.min(.29,win.w*.34))) return;
-  const b=sink.near('bldgTrim',FADE.fine),x=[FINISH.paint,FADE.fine];
+  const b=sink.near('bldgTrim',FADE.fine),x=[FINISH.paint,FADE.fine],edge=scale(colour,.70);
   for (const k of [-1,1]) {
     const s=win.s+k*(win.w/2+gap+w/2);
     pane(sink,F,s,win.y-.02,w,win.h+.05,OPEN.louver,colour,seed,0,.058);
-    box(b,F,s-w/2,s+w/2,win.y-.02,win.y+win.h+.03,0,.055,scale(colour,.80),x,'fb');
+    box(b,F,s-w/2,s+w/2,win.y-.02,win.y+win.h+.03,0,.058,edge,x,'fb');
     box(b,F,s-w/2,s+w/2,win.y+win.h*.48,win.y+win.h*.52,.057,.066,colour,x,'blru');
   }
 }

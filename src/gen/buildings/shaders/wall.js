@@ -67,7 +67,7 @@ const SURFACE=/* glsl */`
     float k1=1.-smoothstep(.008,.022,px),k2=1.-smoothstep(.004,.011,px);
     float n1=k1>0.?bNoise(p*47.):.5,n2=k2>0.?bNoise(p*104.):.5;
     tone*=1.+(large-.5)*.06+((n1-.5)*k1+(n2-.5)*k2)*.05;
-    gNm.xy=vec2(n1-bNoise(p*47.+vec2(.4,0.)),n1-bNoise(p*47.+vec2(0.,.4)))*.3*k1+vec2(n2-.5,.5-n2)*.1*k2;
+    if (k1>0.) gNm.xy=vec2(n1-bNoise(p*47.+vec2(.4,0.)),n1-bNoise(p*47.+vec2(0.,.4)))*.3*k1+vec2(n2-.5,.5-n2)*.1*k2;
     gRough=.94;
   } else if (code<3.5) {                           // board and batten
     float e=.406,x=p.x/e,w=fw.x/e,keep=1.-smoothstep(.14,.45,w),f=fract(x);
@@ -104,7 +104,7 @@ const SURFACE=/* glsl */`
     gNm.y=.1*keep;
     gRough=.85;
   } else if (code<6.5) {                           // EIFS with reveals
-    float n1=px<.04?bNoise(p*55.):.5;
+    float n1=px<.025?mix(bNoise(p*55.),.5,smoothstep(.006,.025,px)):.5;
     float ry=bLine(p.y/1.22+.06,.018/1.22,fw.y/1.22),rx=bLine(p.x/3.05,.018/3.05,fw.x/3.05);
     float r=max(ry,rx);
     tone*=(1.+(n1-.5)*.07)*(1.-r*.42);
@@ -124,7 +124,8 @@ const SURFACE=/* glsl */`
     float jx=bLine(p.x/7.6,.02/7.6,fw.x/7.6),jy=bLine(p.y/2.9+.02,.02/2.9,fw.y/2.9);
     float slab=bHash(vec2(floor(p.x/7.6),seed*67.));
     tone*=(1.-jx*.55-jy*.2)*(1.+(slab-.5)*.085);
-    tone*=1.+(bNoise(p*1.3+seed*9.)-.5)*.09+(fine-.5)*.04;
+    tone*=1.+(large-.5)*.09+(fine-.5)*.04;
+    gNm.x=sign(fract(p.x/7.6)-.5)*jx*.38*joint;
     gRough=.9;
   } else if (code<9.5) {                           // painted block
     vec2 size=vec2(.406,.203);
@@ -135,8 +136,13 @@ const SURFACE=/* glsl */`
     gNm.xy=masonryBevel(p,size,.013)*.4*joint;
     gRough=.88;
   } else if (code<10.5) {                          // cast concrete
-    tone*=1.+(bNoise(p*2.1+seed*9.)-.5)*.14+(fine-.5)*.1;
-    tone*=1.-bLine(p.x/2.44,.004,fw.x/2.44)*.2;
+    // Repeating form boards, with recessed tie holes at the corners.
+    vec2 form=vec2(2.44,1.22),q=p/form;
+    float seam=max(bLine(q.x,.004,fw.x/form.x),bLine(q.y,.006,fw.y/form.y));
+    vec2 tie=min(fract(q),1.-fract(q))*form-.18;
+    float hole=(1.-smoothstep(.009,.022+px,length(tie)))*(1.-smoothstep(.009,.045,px));
+    tone*=(1.+(large-.5)*.14+(fine-.5)*.1)*(1.-seam*.24-hole*.50);
+    gNm.xy=tie*(hole*18.);
     gRough=.93;
   } else {                                         // fibre-cement panels
     vec2 size=vec2(1.22,2.44);

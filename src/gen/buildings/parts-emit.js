@@ -60,16 +60,16 @@ export function loft(sink,s,roof,floor,cover,seed,lod='all') {
     }
     return;
   }
-  // Normals of the profile, per row.
-  const normal=prof.map(([k,y],j)=>{
-    const a=prof[Math.max(0,j-1)],c=prof[Math.min(prof.length-1,j+1)],dr=(c[0]-a[0])*R,dy=(c[1]-a[1])*s.rh,l=Math.hypot(dr,dy) || 1;
-    return [dy/l,-dr/l];
-  });
-  const base=b.count;
-  prof.forEach((q,j)=>{
+  const base=b.count,circumference=Math.max(8,Math.round(R*2.2))*.82,foot=floor+roof.eave;
+  prof.forEach(([radius,rise],j)=>{
+    // Use the actual tangent of the ellipsoid at the spring line and
+    // crown. A one-sided chord here makes a star in the reflected sky.
+    const dome=s.shape==='dome',a=prof[Math.max(0,j-1)],c=prof[Math.min(prof.length-1,j+1)];
+    const dr=(dome?-rise:c[0]-a[0])*R,dy=(dome?radius:c[1]-a[1])*s.rh,l=Math.hypot(dr,dy) || 1;
+    const nr=dy/(l*R),ny=-dr/l,above=rise*s.rh;
     for (let i=0;i<=n;i++) {
-      const p=P(i,q),ox=(ring[i%n][0]-cx)/R,oz=(ring[i%n][1]-cz)/R,[nr,ny]=normal[j];
-      b.vertex(p[0],p[1],p[2],ox*nr,Math.max(-1,Math.min(1,ny)),oz*nr,i/n*Math.max(8,Math.round(R*2.2))*.82,q[1]*s.rh,cover.colour,extra);
+      const point=ring[i%n],ox=point[0]-cx,oz=point[1]-cz;
+      b.vertex(cx+ox*radius,foot+above,cz+oz*radius,ox*nr,ny,oz*nr,i/n*circumference,above,cover.colour,extra);
     }
   });
   for (let j=1;j<prof.length;j++) for (let i=0;i<n;i++) {
@@ -82,12 +82,18 @@ export function loft(sink,s,roof,floor,cover,seed,lod='all') {
 export function ribs(sink,s,roof,floor,colour,metal) {
   const R=s.round.r,n=R>9?20:R>5.5?16:12,b=sink.buf('bldgTrim','all',false),x=[metal?FINISH.metal:FINISH.concrete,0],prof=roof.profile;
   for (let i=0;i<n;i++) {
-    const a=i/n*Math.PI*2,c=Math.cos(a),q=Math.sin(a),at=(k,side,o)=>{
-      const [r,y]=prof[k],w=(.1+.16*r)*Math.min(1,R/9)*side,d=r*R+o;
-      return [s.round.x+c*d+q*w,floor+roof.eave+s.rh*y+o*.5*y,s.round.z+q*d-c*w];
+    const a=i/n*Math.PI*2,c=Math.cos(a),q=Math.sin(a),at=(k,side)=>{
+      const [r,y]=prof[k],w=(.1+.16*r)*Math.min(1,R/9)*side,d=r*(R+.16);
+      return [s.round.x+c*d+q*w,floor+roof.eave+(s.rh+.08)*y,s.round.z+q*d-c*w];
     };
+    let left=at(0,-1),right=at(0,1);
     for (let k=1;k<prof.length;k++) {
-      polygon(b,[at(k-1,-1,.16),at(k-1,1,.16),at(k,1,.16),at(k,-1,.16)],colour,null,x);
+      if (k===prof.length-1) polygon(b,[left,right,at(k,0)],colour,null,x);
+      else {
+        const l=at(k,-1),r=at(k,1);
+        polygon(b,[left,right,r,l],colour,null,x);
+        left=l;right=r;
+      }
     }
   }
 }
@@ -112,7 +118,7 @@ export function stairs(sink,s,floor,ground,colour) {
   for (const [x,z] of s.ring) {const t=x*d[0]+z*d[1];lo=Math.min(lo,t);hi=Math.max(hi,t);}
   const yTop=floor+s.y1,mouth=s.ring.filter(([x,z])=>x*d[0]+z*d[1]>hi-.6),yLow=Math.min(floor+s.top.eave,...mouth.map(([x,z])=>ground(x+d[0]*.4,z+d[1]*.4)));
   const run=hi-lo,rise=yTop-Math.max(yLow,floor+s.top.eave-3),n=Math.max(2,Math.min(64,Math.round(rise/.168))),out=[];
-  const b=sink.buf('bldgTrim'),x=[FINISH.concrete,0];
+  const b=sink.buf('bldgTrim'),x=[FINISH.concrete,0],riser=scale(colour,.8),shadow=scale(colour,.4);
   for (let k=0;k<n;k++) {
     const t0=lo+run*k/n,t1=lo+run*(k+1)/n,y=yTop-rise*(k+1)/n+(k===0?rise/n:0);
     let poly=clip(clip(s.ring,d[0],d[1],-t0),-d[0],-d[1],t1);
@@ -123,8 +129,8 @@ export function stairs(sink,s,floor,ground,colour) {
       const side=[-d[1],d[0]],e=edge.slice().sort((p,q)=>(p[0]*side[0]+p[1]*side[1])-(q[0]*side[0]+q[1]*side[1])),a=e[0],c=e.at(-1),yn=y-rise/n;
       // Seen from below only the risers show: the shadow under each nosing keeps them apart.
       const ys=y-rise/n*.3;
-      polygon(b,[[c[0],yn,c[1]],[a[0],yn,a[1]],[a[0],ys,a[1]],[c[0],ys,c[1]]],scale(colour,.8),null,x);
-      polygon(b,[[c[0],ys,c[1]],[a[0],ys,a[1]],[a[0],y,a[1]],[c[0],y,c[1]]],scale(colour,.4),null,x);
+      polygon(b,[[c[0],yn,c[1]],[a[0],yn,a[1]],[a[0],ys,a[1]],[c[0],ys,c[1]]],riser,null,x);
+      polygon(b,[[c[0],ys,c[1]],[a[0],ys,a[1]],[a[0],y,a[1]],[c[0],y,c[1]]],shadow,null,x);
     }
     if (k%2===0) out.push({ring:clip(clip(s.ring,d[0],d[1],-t0),-d[0],-d[1],Math.min(hi,t1+run/n)),y});
   }

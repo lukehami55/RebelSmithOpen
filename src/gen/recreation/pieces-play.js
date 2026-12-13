@@ -25,21 +25,32 @@ function moulded(m,w,h,x,y,z,paint,{holes=[],r=.08,depth=.045,ry=0,frame=paint}=
   m.tube(c,.032,frame,{n:5,steps:24,closed:true});
 }
 /** Clamp collar round a post. */
-const clamp=(m,x,y,z,paint=STEEL)=>m.post(x,y-.035,z,.07,.078,paint,10);
+const clamp=(m,x,y,z,paint=STEEL)=>m.post(x,y-.035,z,.07,.078,paint,8);
 
 const pieces={...observedPlayPieces,
   // Four posts one metre tall: scaled in y to deck height + 1.1, or to the eave of a roof.
-  posts(m) {for (const x of [-HALF,HALF]) for (const z of [-HALF,HALF]) {m.post(x,0,z,.985,.0635,POST,10);m.post(x,.965,z,.02,.07,ACCENT,10);m.add(m.place(dome(.07),x,.985,z),ACCENT);}},
+  posts(m) {for (const x of [-HALF,HALF]) for (const z of [-HALF,HALF]) {
+    m.bar([x,0,z],[x,.985,z],.0635,POST,10);
+    m.bar([x,.965,z],[x,.985,z],.07,ACCENT,10);
+    m.add(m.place(dome(.07),x,.985,z),ACCENT);
+    m.bar([x,0,z],[x,.06,z],.079,DECK,9);
+  }},
   deck(m) {
     m.plate(round(1.22,1.22,.05,2),.05,0,-.03,0,DECK,{rx:-Math.PI/2});
     for (const s of [-1,1]) {m.box(1.1,.12,.05,0,-.085,s*.585,DECK);m.box(.05,.12,1.1,s*.585,-.085,0,DECK);}
     // Vent slots read as perforated, coated steel from a child's height.
-    for (let k=-4;k<=4;k++) for (const u of [-.27,.27]) m.box(.46,.004,.034,u,-.003,k*.112,{c:'#26292c',m:DARK});
+    const slots=[];
+    for (let k=-5;k<=5;k++) for (let i=0;i<5;i++) {
+      const x=(i-2)*.188+(k%2)*.026,z=k*.092;
+      slots.push([[x-.067,-.003,z+.014],[x+.067,-.003,z+.014],[x+.067,-.003,z-.014],[x-.067,-.003,z-.014]]);
+    }
+    m.faces(slots,{c:'#26292c',m:DARK});
+    for (const x of [-.5,.5]) for (const z of [-.5,.5]) m.disc(x,-.002,z,.023,STEEL,8);
     for (const x of [-HALF,HALF]) for (const z of [-HALF,HALF]) clamp(m,x,-.07,z,DECK);
   },
   rail(m) {
     m.bar([-.56,.98,0],[.56,.98,0],.03,POST,8);m.bar([-.56,.1,0],[.56,.1,0],.03,POST,8);
-    for (let k=-4;k<=4;k++) m.bar([k*.115,.1,0],[k*.115,.98,0],.0155,POST,6);
+    for (let k=-4;k<=4;k++) m.bar([k*.115,.1,0],[k*.115,.98,0],.0155,PIPE,6);
     for (const s of [-1,1]) for (const y of [.1,.98]) clamp(m,s*.6,y,0);
   },
   panel(m) {
@@ -56,6 +67,33 @@ const pieces={...observedPlayPieces,
     m.bar([-.56,.98,0],[.56,.98,0],.032,POST,8);m.bar([-.56,.1,0],[.56,.1,0],.032,POST,8);
     for (const y of [.3,.54,.78]) {m.bar([-.56,y,0],[.56,y,0],.014,STEEL,6);for (let k=0;k<6;k++) m.add(m.place(new THREE.CylinderGeometry(.075,.075,.1,10),-.44+k*.12+(k>2?.2:0),y,0,0,0,Math.PI/2),[ACCENT,SLIDE,PANEL][(k+Math.round(y*10))%3]);}
     for (const s of [-1,1]) for (const y of [.1,.98]) clamp(m,s*.6,y,0);
+  },
+  // Nine moulded tumblers on three vertical axles. Both sides carry the same game.
+  panelTicTacToe(m) {
+    for (const y of [.1,.98]) {
+      m.bar([-.56,y,0],[.56,y,0],.032,POST,8);
+      for (const s of [-1,1]) clamp(m,s*.6,y,0);
+    }
+    const ink=[];
+    for (let i=0;i<3;i++) {
+      const x=(i-1)*.326;
+      m.bar([x,.1,0],[x,.98,0],.016,STEEL,6);
+      for (let j=0;j<3;j++) {
+        const y=.54+(1-j)*.27,mark=['XO ',' OX','X O'][j][i];
+        m.plate(round(.27,.19,.045,1),.23,x,y,0,mark==='X'?SLIDE:mark==='O'?PANEL:ACCENT,{rx:-Math.PI/2});
+        for (const s of [-1,1]) {
+          const at=(u,v,d=.097)=>[x+s*u,y+v,s*d];
+          if (mark==='X') for (const a of [-1,1]) {
+            ink.push([[-.087,-.014],[.087,-.014],[.087,.014],[-.087,.014]].map(([u,v])=>at((u-a*v)*.707,(v+a*u)*.707,.098+a*.001)));
+          }
+          if (mark==='O') {
+            const p=(k,r)=>at(Math.cos(k*TAU/10)*r,Math.sin(k*TAU/10)*r);
+            for (let k=0;k<10;k++) ink.push([p(k,.074),p(k+1,.074),p(k+1,.046),p(k,.046)]);
+          }
+        }
+      }
+    }
+    m.faces(ink,{c:'#22292d',m:MATTE});
   },
   // Entry hoop either side of an opening.
   arch(m) {
@@ -121,7 +159,14 @@ const pieces={...observedPlayPieces,
     const path=[[0,H+.4,0,0],[0,H+.38,.28,.15],[0,H+.2,.62,.5],[0,.97,1.15,.62],[0,.64,1.75,.5],[0,.52,2.2,.12],[0,.52,2.55,0]];
     m.sheet(path.map(([x,y,z,t])=>ring(x,y,z,t)),.035,SLIDE);
     // Bolted flanges between sections, a flared mouth.
-    for (const i of [1,2,3,4,5]) {const [,y,z,t]=path[i];m.add(m.place(new THREE.TorusGeometry(.43,.032,6,20),0,y,z,-t),ACCENT);}
+    for (const i of [1,2,3,4,5]) {
+      const [,y,z,t]=path[i];
+      m.add(m.place(new THREE.TorusGeometry(.425,.035,5,16),0,y,z,t),ACCENT);
+      for (let k=0;k<8;k++) {
+        const a=k*TAU/8,u=.452*Math.sin(a);
+        m.add(m.place(new THREE.OctahedronGeometry(.021),.452*Math.cos(a),y+u*Math.cos(t),z+u*Math.sin(t),t),STEEL);
+      }
+    }
     m.add(m.place(new THREE.TorusGeometry(.43,.045,7,22),0,.52,2.55),SLIDE);
     moulded(m,1.08,1.0,0,.58+H-.06,-.02,PANEL,{holes:[ringOf(0,.0,.4,18)]});
     m.post(0,0,1.5,.36,.055,POST,8);m.post(0,0,2.3,.16,.05,POST,8);
@@ -241,12 +286,17 @@ const pieces={...observedPlayPieces,
   springRider(m) {
     const coil=[];
     for (let k=0;k<=30;k++) {const a=k/30*Math.PI*8;coil.push([Math.cos(a)*.12,.03+k/30*.34,Math.sin(a)*.12]);}
-    m.tube(coil,.026,{c:'#2a2c2f',m:METAL},{n:5,steps:60});
+    m.tube(coil,.026,{c:'#2a2c2f',m:METAL},{n:5,steps:52});
     m.post(0,0,0,.03,.22,STEEL,12);
     m.box(.26,.05,.72,0,.39,0,PANEL);
     const body=[[-.5,.38],[.28,.38],[.42,.5],[.55,.55],[.64,.7],[.57,.93],[.4,1.02],[.22,.9],[.1,.68],[-.2,.62],[-.38,.75],[-.57,.74],[-.53,.52]];
     for (const s of [-1,1]) m.plate(body,.05,s*.13,0,0,SLIDE,{ry:-Math.PI/2});
-    for (const s of [-1,1]) m.add(m.place(new THREE.CircleGeometry(.045,10),s*.158,.86,.5,0,s*Math.PI/2),{c:'#16181a',m:MATTE});
+    for (const s of [-1,1]) {
+      m.plate([[.26,.9],[.26,1.08],[.4,.985]],.038,s*.13,0,0,SLIDE,{ry:-Math.PI/2});
+      for (const [x,y,z,r,paint] of [[.158,.859,.46,.058,'#f7f4da'],[.162,.86,.473,.032,'#171b23'],[.158,.725,.565,.019,'#784331']]) {
+        m.add(m.place(new THREE.CircleGeometry(r,8),s*x,y,z,0,s*Math.PI/2),paint);
+      }
+    }
     m.plate(round(.3,.34,.08),.06,0,.66,-.1,ACCENT,{rx:-Math.PI/2});
     m.plate([[-.5,.5],[-.32,.5],[-.4,.72],[-.55,.7]],.2,0,.14,0,SLIDE,{ry:-Math.PI/2});
     m.bar([-.28,.84,.24],[.28,.84,.24],.024,PIPE,8,true);m.bar([-.26,.47,.14],[.26,.47,.14],.024,PIPE,8,true);
@@ -270,9 +320,26 @@ const pieces={...observedPlayPieces,
   boulder(m) {
     const g=new THREE.IcosahedronGeometry(1,2),p=g.attributes.position;
     for (let k=0;k<p.count;k++) {const x=p.getX(k),y=p.getY(k),z=p.getZ(k),d=1+.13*Math.sin(x*3.1+y*2.3)+.1*Math.sin(z*4.2-y*3.7)+.06*Math.sin(x*7.1+z*6.3);p.setXYZ(k,x*d*.95,Math.max(-.1,y*d*.72+.42),z*d*.78);}
+    // Blend the original rounded normals with the mould's facets. Each
+    // climbing hold is centred on a face of the deformed rock.
+    const radial=g.attributes.normal;
     g.deleteAttribute('normal');g.computeVertexNormals();
+    const n=g.attributes.normal,v=new THREE.Vector3(),a=new THREE.Vector3();
+    for (let k=0;k<p.count;k++) {
+      v.fromBufferAttribute(radial,k).multiplyScalar(.68).addScaledVector(a.fromBufferAttribute(n,k),.32).normalize();
+      n.setXYZ(k,v.x,v.y,v.z);
+    }
     m.add(g,{c:'#8d867a',m:STONE});
-    for (const [x,y,z] of [[.5,.55,.66],[.1,.85,.72],[-.35,.5,.74],[-.75,.75,.35],[.82,.8,.12]]) m.add(m.place(new THREE.IcosahedronGeometry(.075,0),x,y,z),ACCENT);
+    for (const target of [[.5,.55,.66],[.1,.85,.72],[-.35,.5,.74],[-.75,.75,.35],[.82,.8,.12]]) {
+      const aim=new THREE.Vector3(...target),seat=new THREE.Vector3();
+      let best=Infinity;
+      for (let k=0;k<p.count;k+=3) {
+        v.fromBufferAttribute(p,k).add(a.fromBufferAttribute(p,k+1)).add(a.fromBufferAttribute(p,k+2)).multiplyScalar(1/3);
+        const d=v.distanceToSquared(aim);
+        if (d<best) {best=d;seat.copy(v);}
+      }
+      m.add(m.place(new THREE.IcosahedronGeometry(.09,0),seat.x,seat.y,seat.z),ACCENT);
+    }
   },
   // 1 m unit, scaled to its plan size.
   sandbox(m) {
@@ -365,10 +432,16 @@ function swing(m,toddler) {
       m.bar([x+s*w,.7,sway],[x+s*w,.6,sway],.02,{c:'#17181a',m:PLASTIC},6);
     }
     if (toddler) {
-      // Full bucket: a shell with leg holes.
-      const rows=[];
-      for (const [y,r] of [[.82,.21],[.72,.215],[.6,.2],[.5,.15],[.46,.06]]) rows.push(Array.from({length:13},(_,k)=>{const a=-k/12*TAU;return [x+Math.cos(a)*r,y,sway+Math.sin(a)*r*.86];}));
-      m.sheet(rows,.03,BLACK);m.torus(x,.82,sway,.215,.026,{c:'#232528',m:PLASTIC},{n:5,m:18});
+      // A rolled top, wraparound back and a centre strap leave two open leg holes.
+      const arc=(y,r,n,start=0,turn=TAU)=>Array.from({length:n+1},(_,k)=>{
+        const a=start-k/n*turn;
+        return [x+Math.cos(a)*r,y,sway+Math.sin(a)*r*.86];
+      });
+      m.sheet([arc(.83,.21,16),arc(.81,.225,16),arc(.71,.217,16)],.018,BLACK);
+      m.sheet([arc(.72,.217,12,.45,Math.PI+.9),arc(.55,.198,12,.45,Math.PI+.9),arc(.48,.175,12,.45,Math.PI+.9)],.018,BLACK);
+      m.plate(round(.36,.30,.13,3),.035,x,.485,sway,BLACK,{rx:-Math.PI/2});
+      m.beam([x,.48,sway+.13],[x,.74,sway+.18],.06,.024,BLACK);
+      for (const s of [-1,1]) m.bar([x+s*.21,.76,sway],[x+s*.23,.76,sway],.024,STEEL,7,true);
     } else {
       const rows=[];
       for (let i=0;i<=6;i++) {const t=i/6*2-1;rows.push([[x+t*.25,.61-.11*(1-t*t),sway-.085],[x+t*.25,.6-.11*(1-t*t),sway],[x+t*.25,.61-.11*(1-t*t),sway+.085]]);}
@@ -380,8 +453,8 @@ function slide(m,x,path=[[0,H],[.22,H-.01],[.38,H-.1],[.8,.94],[1.3,.62],[1.8,.3
   // [z,y] along the chute for a 1.2 m deck: bed, cove and a rolled wall either side.
   const w=.24;
   const rows=path.map(([z,y],i)=>{const lip=i===0?.17:i===path.length-1?.1:.23;return [[x+w+.055,y+lip-.02,z],[x+w+.04,y+lip,z],[x+w+.005,y+lip*.6,z],[x+w-.06,y,z],[x-w+.06,y,z],[x-w-.005,y+lip*.6,z],[x-w-.04,y+lip,z],[x-w-.055,y+lip-.02,z]];});
-  m.sheet(rows,.035,SLIDE);
-  for (const s of [1,6]) m.tube(rows.map(r=>r[s]),.03,SLIDE,{n:6,steps:22});
+  m.sheet(rows,.035,SLIDE,{ends:true});
+  for (const s of [1,6]) m.tube(rows.map(r=>r[s]),.03,SLIDE,{n:6,steps:16});
   for (const s of [-1,1]) {m.post(x+s*.17,0,2.2,.25,.045,POST,8);m.bar([x+s*.22,path[4][1]-.02,path[4][0]],[x+s*.22,0,path[4][0]+.06],.036,POST,7);}
 }
 /** Moulded hood over a slide entry. */
@@ -392,7 +465,7 @@ function hood(m,x,w) {
 }
 function dome(r) {return new THREE.SphereGeometry(r,10,3,0,TAU,0,Math.PI/2);}
 
-const RANGE={slideBanked:220,climbRungs:180,posts:240,deck:240,rail:140,panel:180,beadPanel:170,arch:130,roofPeak:260,roofBarrel:260,roofLeaf:260,slideStraight:220,slideDouble:220,slideWave:220,slideSpiral:220,slideTube:220,stairs:180,
+const RANGE={slideBanked:220,climbRungs:180,posts:240,deck:240,rail:140,panel:180,beadPanel:170,panelTicTacToe:170,arch:130,roofPeak:260,roofBarrel:260,roofLeaf:260,slideStraight:220,slideDouble:220,slideWave:220,slideSpiral:220,slideTube:220,stairs:180,
   climbWall:190,climbNet:140,climbArch:150,podSteps:140,firePole:130,bridge:180,tunnel:200,monkeyBars:190,swingBay:220,swingToddler:220,basketSwing:200,dome:200,netTower:240,spinner:160,springRider:120,seesaw:140,
   balanceBeam:120,boulder:200,sandbox:160,playHouse:200,music:140,shadeSail:340,ruleSign:140,ramp:120,sprayArch:200,sprayPost:160,sprayFlower:200,sprayBucket:240};
 const NOSHADOW=new Set(['arch','ruleSign','ramp']);

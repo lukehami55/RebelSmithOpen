@@ -52,26 +52,44 @@ function nearestAlong(ring,p) {
 const MAPPED={swing:['swing',1],slide:['structure',2],climbingframe:['dome'],seesaw:['seesaw'],springy:['springRider']};
 
 export function planPlayground(obs) {
-  const {shape,frame,area}=obs,random=rng(hashPoint(...fixedOf(frame.x,frame.z,obs.origin),61)),scheme=schemeFor(obs.hues,random(),obs.region);
+  const {shape,frame,area}=obs,site=hashPoint(...fixedOf(frame.x,frame.z,obs.origin),61),random=rng(site),scheme=schemeFor(obs.hues,random(),obs.region);
+  // Pick one activity insert per pad to keep the existing number of instance batches.
+  const activity=site&1?'panelTicTacToe':'beadPanel';
   const access=obs.access ?? [],surfaces=[...(obs.accessZones ?? []),...obs.zones];
   const plants=obs.zones.filter(z=>!z.finish).map(z=>z.shape),slabs=surfaces.filter(z=>z.access || z.finish==='concrete').map(z=>z.shape),open=plants.length?cut(shape,...plants).filter(s=>areaOf(s)>25):[shape];
   const room=(open.length?open:[shape]).slice().sort((a,b)=>areaOf(b)-areaOf(a)),safe=room.flatMap(s=>slabs.length?cut(s,...slabs):[s]).flatMap(s=>grow(s,-.55)).filter(s=>areaOf(s)>12);
   const pieces=[],placed=[],used=safe.reduce((s,q)=>s+areaOf(q),0),warm=obs.region.arid || ['florida','california','texas','hawaii'].includes(obs.region.biome),shade=warm && random()<.6;
 
-  const fits=(body,zone)=>safe.some(s=>boxInside(body,s,.15)) && placed.every(p=>!boxesOverlap({...body,hu:body.hu+zone[0],hv:body.hv+zone[1]},{...p,hu:p.hu+.1,hv:p.hv+.1}) && !boxesOverlap({...p,hu:p.hu+p.zone[0],hv:p.hv+p.zone[1]},{...body,hu:body.hu+.1,hv:body.hv+.1}));
+  // Candidates that hit equipment need no distance checks against every edge of the pad.
+  const expanded=(b,u,v)=>({x:b.x,z:b.z,ux:b.ux,uz:b.uz,hu:b.hu+u,hv:b.hv+v});
+  const occupied=[];
+  const fits=(body,zone)=>{
+    while (occupied.length<placed.length) {
+      const p=placed[occupied.length];
+      occupied.push({body:expanded(p,.1,.1),zone:expanded(p,...p.zone)});
+    }
+    const use=expanded(body,...zone),solid=expanded(body,.1,.1);
+    for (const p of occupied) if (boxesOverlap(use,p.body) || boxesOverlap(p.zone,solid)) return false;
+    return safe.some(s=>boxInside(body,s,.15));
+  };
   const snap=(ux,uz)=>{
     // To the pad's own axes unless the blob is clearly skewed from both.
     const a=Math.atan2(uz,ux)-Math.atan2(frame.uz,frame.ux),q=Math.round(a/(Math.PI/2))*(Math.PI/2),t=Math.atan2(frame.uz,frame.ux)+(Math.abs(a-q)<.5?q:a);
     return [Math.cos(t),Math.sin(t)];
   };
-  // Candidate spots, nearest the wish first; the wish is a blob or an open part of the pad.
+  // Reuse the safe grid across retries. Only a new placement can change the nearest
+  // equipment distance. Keep the original scan order for seeded tie breaking.
+  const grid=[],[x0,z0,x1,z1]=boundsOf(shape.outer),step=Math.max(.7,Math.sqrt(area)/13);
+  for (let z=z0+.6;z<z1;z+=step) for (let x=x0+.6;x<x1;x+=step) {
+    if (safe.some(s=>insideShape(x,z,s))) grid.push({x,z,away:18,centre:Math.hypot(x-frame.x,z-frame.z)*.18});
+  }
+  let checked=0;
   const spots=wish=>{
-    const out=[],[x0,z0,x1,z1]=boundsOf(shape.outer),step=Math.max(.7,Math.sqrt(area)/13);
-    for (let z=z0+.6;z<z1;z+=step) for (let x=x0+.6;x<x1;x+=step) {
-      if (!safe.some(s=>insideShape(x,z,s))) continue;
-      const away=placed.reduce((d,p)=>Math.min(d,Math.hypot(p.x-x,p.z-z)),18);
-      out.push([x,z,wish?Math.hypot(x-wish.x,z-wish.z):-away*.55+Math.hypot(x-frame.x,z-frame.z)*.18+random()*2]);
+    if (!wish) while (checked<placed.length) {
+      const p=placed[checked++];
+      for (const q of grid) q.away=Math.min(q.away,Math.hypot(p.x-q.x,p.z-q.z));
     }
+    const out=grid.map(({x,z,away,centre})=>[x,z,wish?Math.hypot(x-wish.x,z-wish.z):-away*.55+centre+random()*2]);
     if (wish) out.push([wish.x,wish.z,-1]);
     return out.sort((a,b)=>a[2]-b[2]).slice(0,wish?60:150);
   };
@@ -95,11 +113,10 @@ export function planPlayground(obs) {
     if (kind==='structure') {
       for (let size=n,tries=0;size>=2;tries++,size-=tries%3?0:1) {
         const seed=Math.floor(random()*1e9);
-        const s=planStructure({observed:Boolean(wish?.hue),decks:size,aspect:wish?.long?Math.max(1,Math.min(3,wish.long/wish.short)):1.7,toddler,shaded:shade,random:rng(seed),limit:wish?.long && n>3?[Math.max(2.6,wish.long*.6),Math.max(2.6,wish.short*.7)]:null});
+        const s=planStructure({activity,observed:Boolean(wish?.hue),decks:size,aspect:wish?.long?Math.max(1,Math.min(3,wish.long/wish.short)):1.7,toddler,shaded:shade,random:rng(seed),limit:wish?.long && n>3?[Math.max(2.6,wish.long*.6),Math.max(2.6,wish.short*.7)]:null});
         const cu=(s.box.u0+s.box.u1)/2,cv=(s.box.v0+s.box.v1)/2,hu=(s.box.u1-s.box.u0)/2,hv=(s.box.v1-s.box.v0)/2;
         const ok=attempt((x,z,ux,uz)=>{
-          const f=makeFrame(x,z,ux,uz).shift(-cu,-cv);
-          return {body:{x,z,ux,uz,hu,hv,structure:true},zone:[1.1,1.1],pieces:()=>structurePieces(s,f,localScheme)};
+          return {body:{x,z,ux,uz,hu,hv,structure:true},zone:[1.1,1.1],pieces:()=>structurePieces(s,makeFrame(x,z,ux,uz).shift(-cu,-cv),localScheme)};
         },wish,axes,reach);
         if (ok) return true;
       }
@@ -150,9 +167,11 @@ export function planPlayground(obs) {
     if (place(slot,b,3.2)) note(slot[0]);
   }
   const crowded=()=>placed.reduce((s,p)=>s+(p.hu*2+p.zone[0])*(p.hv*2+p.zone[1]),0)>used*.62;
-  for (const slot of program(used,random)) {
-    const have=counts[slot[0]] ?? 0,want=program(used,()=>.4).filter(s=>s[0]===slot[0]).length;
-    if (have>=want || crowded() && have) continue;
+  const requested=program(used,random),wanted={};
+  for (const [kind] of requested) wanted[kind]=(wanted[kind] ?? 0)+1;
+  for (const slot of requested) {
+    const have=counts[slot[0]] ?? 0;
+    if (have>=wanted[slot[0]] || have && crowded()) continue;
     if (place(slot)) note(slot[0]);
   }
   if (shade && !obs.canopy) {

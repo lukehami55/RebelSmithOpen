@@ -43,7 +43,12 @@ export function bindPorchLamps(meshes,instances) {
     const array=new Float32Array(p.position.length);
     for (const part of parts) {
       const light=byHouse.get(part.id);
-      for (let i=part.start;i<part.start+part.count;i++) array.set(light,p.index[i]*3);
+      // Avoid TypedArray.set converting the same three-element JS array per index.
+      const [x,y,z]=light;
+      for (let i=part.start,end=i+part.count;i<end;i++) {
+        const j=p.index[i]*3;
+        array[j]=x;array[j+1]=y;array[j+2]=z;
+      }
     }
     (p.extra ??={}).aPorchBulb={array,itemSize:3};
   }

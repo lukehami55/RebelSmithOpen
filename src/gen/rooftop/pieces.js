@@ -1,4 +1,5 @@
 import {Model,METAL,PLASTIC,STONE,DARK} from '../recreation/model.js';
+import {panel as face} from '../buildings/panels.js';
 import {TABLES,tableName} from './recipe.js';
 
 const alloy={c:'#959c9c',m:METAL},frame={s:1,m:METAL},rubber={c:'#343a3c',m:DARK},white='#eceee6';
@@ -6,13 +7,17 @@ const shell={c:'#bdc8bf',m:PLASTIC},lens={c:'#c3d4d4',m:PLASTIC},curb={c:'#7f858
 function panel(m,rows,cols,blue) {
   const cell={c:blue?'#263f62':'#242e39',m:PLASTIC};
   // Plane through y=0 with unit fall. Instance vertical scale sets the actual pitch.
-  const sheet=(u0,u1,v0,v1,up,paint)=>m.sheet([v0,v1].map(z=>[u1,u0].map(x=>[x,up-z,z])),.012,paint);
-  sheet(-.5,.5,-.5,.5,0,frame);
+  m.sheet([-.5,.5].map(z=>[.5,-.5].map(x=>[x,-z,z])),.012,frame);
   for (const x of [-.46,.46]) m.beam([x,.485,-.5],[x,-.515,.5],.013,.04,alloy);
+  // Only the glass side is exposed. The continuous backing above
+  // already covers the underside of every module.
+  const glass=[],p=(x,z)=>[x,.018-z,z];
   for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
-    const u=-.5+i/cols,v=-.5+j/rows;
-    sheet(u+.012/cols,u+.985/cols,v+.017/rows,v+.975/rows,.018,cell);
+    const left=-.5+(i+.012)/cols,right=-.5+(i+.985)/cols;
+    const top=-.5+(j+.017)/rows,bottom=-.5+(j+.975)/rows;
+    glass.push([p(right,top),p(left,top),p(left,bottom),p(right,bottom)]);
   }
+  m.faces(glass,cell);
 }
 function bent(m,car) {
   // Sizes of the post and the cantilever are independent. The post is vertical.
@@ -22,16 +27,31 @@ function bent(m,car) {
   m.beam([0,.99,car?-.77:-.47],[0,.91,car?.20:.47],.55,.045,alloy);
   m.beam([0,.44,0],[0,.96,car?-.54:.39],.48,.035,alloy);
 }
+function intake(m,x,y,z,w,h,n) {
+  face(m,w,h,x,y,z,rubber);
+  for (let i=0;i<n;i++) face(m,w*.96,h*.61/n,x,y+h*((i+.5)/n-.5),z+.014,curb,{rx:-.42});
+}
 function housing(m,tower,twin=tower) {
   m.box(.94,.13,.92,0,.065,0,curb);
   m.box(1,.76,1,0,.49,0,{s:1,m:METAL});
   m.box(1.025,.065,1.025,0,.9,0,alloy);
-  for (let i=0;i<5;i++) m.box(.58,.035,.018,-.14,.3+i*.086,.502,rubber);
+  if (tower) {
+    intake(m,0,.47,.504,.9,.52,7);
+    face(m,.018,.54,0,.47,.534,alloy);
+  } else {
+    intake(m,-.15,.48,.504,.6,.51,6);
+    face(m,.258,.56,.318,.48,.505,rubber);
+    face(m,.235,.525,.318,.48,.509,alloy);
+    face(m,.023,.088,.244,.48,.514,rubber);
+  }
   for (const x of (twin?[-.24,.24]:[0])) {
     const rad=twin?.22:.34;
-    m.post(x,.925,0,.09,rad,alloy,12);
-    m.disc(x,1.017,0,rad*.85,rubber,12);
-    for (let k=0;k<3;k++) m.box(rad*1.67,.012,.034,x,1.022,0,curb,{ry:k*Math.PI/3});
+    // The lathe starts at +z and the disc at +x. A multiple of four
+    // segments aligns their corners all the way round the rolled rim.
+    m.lathe([[rad,.925],[rad,1.005],[rad*.88,1.015]],alloy,16,x);
+    m.disc(x,1.015,0,rad*.88,rubber,16);
+    m.disc(x,1.019,0,rad*.23,curb,8);
+    for (let k=0;k<4;k++) face(m,rad*1.8,.012,x,1.023,0,alloy,{rx:-Math.PI/2,rz:k*Math.PI/4});
   }
 }
 function house(m,form) {
@@ -47,7 +67,8 @@ function house(m,form) {
 }
 const builds={
   rackBent:m=>bent(m,false),carportBent:m=>bent(m,true),
-  inverter(m) {m.box(1,.12,1,0,.06,0,'#b2aba0');m.box(.82,.8,.8,0,.52,0,shell);m.box(.87,.08,.87,0,.95,0,alloy);for (let i=0;i<4;i++) m.box(.55,.033,.015,0,.42+i*.09,.405,rubber);},
+  inverter(m) {m.box(1,.12,1,0,.06,0,'#b2aba0');m.box(.82,.8,.8,0,.52,0,shell);m.box(.87,.08,.87,0,.95,0,alloy);
+    intake(m,0,.36,.405,.64,.28,5);face(m,.26,.125,0,.72,.405,rubber);face(m,.17,.053,-.015,.73,.41,lens);},
   fence(m) {for (const x of [-.49,0]) m.box(.012,1.06,.5,x,.47,0,alloy);for (const y of [.12,.51,.92]) m.box(1,.018,.16,0,y,0,alloy);
     for (let i=0;i<8;i++) {const x=-.5+i/8; m.beam([x,.12,0],[x+.125,.51,0],.003,.009,alloy);m.beam([x,.51,0],[x+.125,.12,0],.003,.009,alloy);}},
   hvac:m=>housing(m,false),hvacTwin:m=>housing(m,false,true),coolingCell:m=>housing(m,true),coolingSingle:m=>housing(m,true,false),
@@ -68,7 +89,11 @@ const builds={
   helipad(m) {m.post(0,0,0,.5,.5,'#747979',36);m.torus(0,.58,0,.431,.009,'#e3c75c',{m:36,n:3});
     for (const x of [-.095,.095]) m.box(.045,.08,.32,x,.63,0,white);m.box(.17,.08,.045,0,.63,0,white);},
   gable:m=>house(m,'gable'),gothic:m=>house(m,'gothic'),tunnel:m=>house(m,'tunnel'),
-  endDoor(m) {m.box(1,1,1,0,.5,0,rubber);for (const x of [-.24,.24]) m.box(.44,.89,.2,x,.47,.54,'#557777');m.box(.04,.14,.16,.07,.46,.69,rubber);},
+  endDoor(m) {m.box(1,1,1,0,.5,0,curb);for (const x of [-.24,.24]) {
+    face(m,.454,.946,x,.487,.521,rubber);
+    face(m,.419,.397,x,.73,.54,'#58787a');face(m,.419,.415,x,.267,.54,'#476569');
+    m.box(.019,.15,.14,x*.22,.486,.596,alloy);
+  }},
   ridgeVent(m) {m.box(1,.55,1,0,.275,0,rubber);m.box(1.14,.19,1.03,0,.8,0,alloy,{rz:.24});},
 };
 for (const [r,c] of TABLES) for (const blue of [false,true]) builds[tableName(r,c,blue)]=m=>panel(m,r,c,blue);

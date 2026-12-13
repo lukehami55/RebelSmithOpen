@@ -438,7 +438,7 @@ const SURFACE=/* glsl */`
           float wash=.36+.64*smoothstep(.95,2.5,hit.y-floorY);
           decor+=panel*mix(vec3(.16,.19,.19),vec3(.31,.18,.09),trade)*wash*(.45+.55*fall)+.022;
         }
-        float depthDesk=1.65+1.4*r3;
+        float depthDesk=style==14.?3.25:1.65+1.4*r3;
         if (style==18. || (style==14. && !suite)) {
           // A recessed timber feature wall and a suspended light over the
           // reception desk. Stop both at the first room boundary.
@@ -473,13 +473,27 @@ const SURFACE=/* glsl */`
           decor=mix(decor,vec3(.012,.021,.026),registerMask*smoothstep(.48,.55,-hit.z));
         } else if (style!=10. || cafe) {
           float left=r1<.5?-.7:.39*w,right=r1<.5?.61*w:w+.7;
+          // Keep the entry aisle clear. The service counter starts to
+          // one side, beyond the mat, even on a narrow single door.
+          if (style==14.) {
+            if (r1<.5) right=max(.0,w*.5-.65);
+            else left=min(w,w*.5+.65);
+          }
           float span=mask*bBand(desk.x,left,right,aa);
           float counter=bBand(desk.y,0.,1.03,aa);
-          float screen=bBand(abs(desk.x-.5*(left+right)),0.,.22,aa)*bBand(desk.y,1.03,1.36,aa);
-          decor=mix(decor,vec3(.106,.056,.032),span*max(counter,screen));
+          float screen=bBand(desk.x,.5*(left+right)-.22,.5*(left+right)+.22,aa)*bBand(desk.y,1.03,1.36,aa);
+          decor=mix(decor,vec3(.106,.056,.032),span*counter);
+          decor=mix(decor,vec3(.018,.025,.028),span*screen);
           decor+=vec3(.32,.28,.21)*span*bBand(desk.y,.955,1.03,aa);
           decor+=vec3(.13,.072,.032)*span*bStripe(desk.x*6.,.13,.88,aa*6.)*bBand(desk.y,.18,.89,aa);
-          if (cafe) {
+          if (cafe && style==14.) {
+            // Backlit menu panels high on the rear wall, behind the till.
+            vec2 menu=p+slope*4.45-vec2(0.,floorY);
+            float board=bBand(menu.y,1.76,2.46,aa)*bStripe(menu.x,.025,.975,aa)*smoothstep(4.45,4.6,-hit.z);
+            float row=bStripe(menu.y*10.,.23,.48,aa*10.)*bStripe(menu.x,.12,.76,aa);
+            vec3 strip=mix(vec3(.8,.31,.09),vec3(.09,.48,.45),trade);
+            decor=mix(decor,vec3(.025)+row*.34+strip*bBand(menu.y,2.32,2.46,aa),board);
+          } else if (cafe) {
             float x=abs(fract(desk.x*.6+trade*.7)-.5);
             float shade=bBand(x,0.,.16-(desk.y-2.)*.31,aa)*bBand(desk.y,2.03,2.24,aa);
             float wire=bBand(x,0.,.009,aa)*bBand(desk.y,2.24,3.35,aa);

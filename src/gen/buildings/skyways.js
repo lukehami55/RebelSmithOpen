@@ -224,21 +224,26 @@ function span(sink,F,t0,t1,W,floor,roof,long) {
   // Deck under the walk, with its soffit.
   box(T,F,t0,t1,floor-SKY.deck,floor,-W-.08,W+.08,DECK,CONCRETE,'');
   for (const side of [-1,1]) {
-    const G=(t,y,o)=>F(t0+(side>0?t:len-t),y,side*(W+o));
+    const G=(t,y,o=0)=>F(t0+(side>0?t:len-t),y,side*(W+o));
     // Spandrel, glass and fascia: the glass is a curtain wall of its own, lit inside at night.
-    box(T,G,0,len,floor,sill,-.12,0,scale(DECK,1.05),CONCRETE,'b');
+    box(T,G,0,len,floor,sill,-.12,0,scale(DECK,1.05),CONCRETE,'bd');
     const e={F:G,len};
-    facadeQuad(sink,e,0,len,sill,head+.02,{floorH:head-sill+.4,bay:1.6,style:3,colour:GLASS,seed:7,base:sill-.2});
-    box(T,G,0,len,head,fascia,-.1,.02,FRAME,METAL,'b');
-    for (let t=0;t<=len+.01;t+=Math.max(1.2,len/Math.round(len/1.6))) box(N,G,t-.035,t+.035,sill,head,0,.06,FRAME,[FINISH.metal,190],'b');
+    // Put the curtain wall's opaque lower panel behind the knee wall. The
+    // shader needs a complete storey in aFacade.y to draw any glass.
+    const base=sill-.94,storey=fascia-base,bays=Math.max(1,Math.round(len/1.6));
+    facadeQuad(sink,e,0,len,sill,head,{floorH:storey,bay:1.6,style:3,colour:GLASS,seed:7,base},'all',storey);
+    box(T,G,0,len,head,fascia,-.1,.02,FRAME,METAL,'bu');
+    for (let i=0;i<=bays;i++) {
+      const t=len*i/bays;
+      box(N,G,t-.035,t+.035,sill,head,0,.06,FRAME,[FINISH.metal,190],'bud');
+    }
     if (long) truss(sink,G,len,floor-SKY.deck,fascia);
   }
-  // Roof: a flat cap with a lip.
-  box(T,F,t0,t1,fascia,roof,-W-.12,W+.12,scale(FRAME,1.2),METAL,'d');
-  polygon(sink.buf('bldgRoof'),[F(t0,roof+.01,W+.05),F(t1,roof+.01,W+.05),F(t1,roof+.01,-W-.05),F(t0,roof+.01,-W-.05)].reverse(),rgb('#8d8b86'),null,[3*256+7]);
-  // A lit strip down the ceiling.
-  box(sink.buf('bldgTrim','all',false),F,t0+.3,t1-.3,fascia-.06,fascia-.02,-.25,.25,[.95,.93,.86],[FINISH.lamp,0],'u');
-  box(T,F,t0,t1,fascia-.02,fascia,-W,W,[.62,.62,.6],[FINISH.paint,0],'u');
+  // The facade shades its own interior and lights. Only the roof's metal
+  // soffit is exposed from below, at the edge of the overhang.
+  const lip=W+.12;
+  box(T,F,t0,t1,fascia,roof,-lip,lip,scale(FRAME,1.2),METAL,'u');
+  polygon(sink.buf('bldgRoof'),[F(t0,roof,lip),F(t1,roof,lip),F(t1,roof,-lip),F(t0,roof,-lip)],rgb('#8d8b86'),(_,i)=>[i<2?lip:-lip,i===1 || i===2?t1:t0],[3*256+7]);
 }
 /** Warren truss on the outside of a long span. */
 function truss(sink,G,len,y0,y1,o=.09) {
@@ -262,8 +267,8 @@ export function farSkyways(sink,tile,plan) {
         const p=[F(0,floor-SKY.deck,side*W),F(l,floor-SKY.deck,side*W),F(l,roof,side*W),F(0,roof,side*W)];
         polygon(b,side>0?p:p.reverse(),scale(GLASS,.9),null,[0,0,0,0]);
       }
-      polygon(b,[F(0,roof,W),F(l,roof,W),F(l,roof,-W),F(0,roof,-W)].reverse(),rgb('#8d8b86'),null,[0,0,0,2]);
-      polygon(b,[F(0,floor-SKY.deck,W),F(l,floor-SKY.deck,W),F(l,floor-SKY.deck,-W),F(0,floor-SKY.deck,-W)],DECK,null,[0,0,0,0]);
+      polygon(b,[F(0,roof,W),F(l,roof,W),F(l,roof,-W),F(0,roof,-W)],rgb('#8d8b86'),null,[0,0,0,2]);
+      polygon(b,[F(0,floor-SKY.deck,-W),F(l,floor-SKY.deck,-W),F(l,floor-SKY.deck,W),F(0,floor-SKY.deck,W)],DECK,null,[0,0,0,0]);
     }
   }
 }

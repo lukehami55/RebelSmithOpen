@@ -22,7 +22,7 @@ export function planStructure(options) {
 }
 
 /** -> {decks:[{i,j,h,roof}], bridges:[{i,j,dir,h}], edges:[{i,j,dir,piece,h}], box:{u0,v0,u1,v1}} in lattice-local metres. */
-function draw({decks:count,aspect=1.6,toddler=false,shaded=false,random,limit=null,slideLength=null,slideWidth=null,slideScheme=null,observed=false}) {
+function draw({decks:count,aspect=1.6,toddler=false,shaded=false,random,limit=null,slideLength=null,slideWidth=null,slideScheme=null,observed=false,activity='beadPanel'}) {
   const heights=toddler?[.6,.9]:[1.2,1.5],decks=[{i:0,j:0,h:heights[random()<.5?0:1]}],bridges=[],at=new Map([[key(0,0),decks[0]]]),taken=new Set();
   const span=()=>[Math.max(...decks.map(d=>d.i))-Math.min(...decks.map(d=>d.i))+1,Math.max(...decks.map(d=>d.j))-Math.min(...decks.map(d=>d.j))+1];
   for (let guard=0;decks.length<count && guard<60;guard++) {
@@ -81,7 +81,7 @@ function draw({decks:count,aspect=1.6,toddler=false,shaded=false,random,limit=nu
     if (k%2) give([ups[Math.floor(random()*ups.length)],...ups],shuffled);
     else give([downs[Math.floor(random()*downs.length)],...downs],high);
   }
-  for (const e of free) e.piece ??= random()<.3?'panel':random()<.12?'beadPanel':'rail';
+  for (const e of free) e.piece ??= random()<.3?'panel':random()<.12?activity:'rail';
   // One set carries one kind of roof.
   const roof=['roofPeak','roofPeak','roofBarrel','roofLeaf'][Math.floor(random()*4)];
   if (!shaded) decks.forEach((d,k)=>{d.roof=random()<(k===0?.85:.4)?roof:null;});

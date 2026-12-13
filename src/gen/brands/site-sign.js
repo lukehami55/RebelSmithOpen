@@ -36,7 +36,7 @@ const at=(road,ux,uz,size,back,k,dir,scale)=>{
 /**
  * One spot along a street. A pylon's faces look up and down the street, at the traffic both ways: it is moved along and back, then made
  * smaller, before it is ever turned edge-on. A monument stands low by the walk and is read from the street it fronts: at each spot it is
- * tried across the street first, then square to it, then smaller.
+ * tried facing the street first, then facing traffic, then smaller.
  */
 function* tries(road,ux,uz,form,lines,price) {
   const across=[-road.tz,road.tx],along=[road.tx,road.tz];
@@ -45,7 +45,20 @@ function* tries(road,ux,uz,form,lines,price) {
     for (const dir of [across,along]) for (const scale of dir===across?[1,.8,.64]:[.8,.64]) for (const back of BACKS) for (const k of ALONG) yield at(road,ux,uz,sizes.get(scale),back,k,dir,scale);
     return;
   }
-  for (const scale of [1,.8,.64]) for (const back of BACKS) for (const k of ALONG) for (const dir of scale>.7?[across,along]:[across]) yield at(road,ux,uz,sizes.get(scale),back,k,dir,scale);
+  // The cabinet's long axis runs parallel to the frontage on a low monument.
+  const directions=form==='monument'?[along,across]:[across,along];
+  for (const scale of [1,.8,.64]) for (const back of BACKS) for (const k of ALONG) for (const dir of directions) yield at(road,ux,uz,sizes.get(scale),back,k,dir,scale);
+}
+
+// A front door can face open ground with no mapped path. Keep the whole
+// cabinet clear of the approach, including when the shop is oblique.
+function blocksEntry(door,t) {
+  if (!door) return false;
+  const {dirX:dx,dirZ:dz}=door,x=t.x-door.x,z=t.z-door.z;
+  const forward=x*dx+z*dz;
+  if (!(forward>0 && forward<24)) return false;
+  const [u,v]=t.dir,r=t.size.hu*Math.abs(u*dz-v*dx)+t.size.hv*Math.abs(u*dx+v*dz);
+  return Math.abs(x*dz-z*dx)<r+Math.max(1.45,(door.width ?? 0)/2+.35);
 }
 
 /** Every sign of the tile. Signs of buildings next door are claimed too, so both tiles know what stands by the seam. */
@@ -61,7 +74,7 @@ export function placeSiteSigns(sink,plan,tile,ctx) {
     const l=Math.hypot(road.x-cx,road.z-cz) || 1,ux=(road.x-cx)/l,uz=(road.z-cz)/l,wanted=r?.site ?? (lines.length>2 || p.kind==='bigbox'?'pylon':'monument');
     const form=wanted==='pylon' && road.weight<.5 && lines.length<2?'monument':wanted;
     for (const t of tries(road,ux,uz,form,lines,p.biz?.fuel)) {
-      if (!space.known(t.x,t.z) || tile.surfaceAt(t.x,t.z)!=='ground') continue;
+      if (blocksEntry(p.door,t) || !space.known(t.x,t.z) || tile.surfaceAt(t.x,t.z)!=='ground') continue;
       // Only the foot need be on open ground under a raised cabinet, but nothing of it hangs over the street or a walk.
       if (space.surface('siteSign',t.shape) || space.standing('siteSign',t.shape,{gap:.5,y1:t.size.top,ignore:['tree']})) continue;
       if ([...ctx.nearBuildings(t.x,t.z,t.size.hu+6)].some(b=>t.x>b.box[0]-3-t.size.hu && t.x<b.box[2]+3+t.size.hu && t.z>b.box[1]-3-t.size.hu && t.z<b.box[3]+3+t.size.hu && b.area>30)) continue;

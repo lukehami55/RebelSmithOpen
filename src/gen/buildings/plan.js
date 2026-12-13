@@ -2,7 +2,7 @@
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
 // Recipes are plain data; hydrate() adds the frame and random stream for assembly.
 import {hashString,hashPoint,rng} from '../../core/rng.js';
-import {area as ringArea,cleanRing,inside,centroid,edgeDistance,orientedBox,frame as makeFrame} from './poly.js';
+import {area as ringArea,cleanRing,inside,centroid,edgeDistance,segmentDistance,orientedBox,frame as makeFrame} from './poly.js';
 import {regularize,extentOf} from './regularize.js';
 import {decomposeSkew} from './skew.js';
 import {classify,massing,FAMILY} from './classify.js';
@@ -328,6 +328,19 @@ function modelIndex(r,records) {
   return k;
 }
 
+// Keep the same half-metre exclusion at the eaves without finding the nearest
+// edge of the whole building for every pixel. Most lie well clear of all edges.
+function roofInterior(x,z,ring) {
+  if (!inside(x,z,ring)) return false;
+  for (let i=0;i<ring.length;i++) {
+    const a=ring[i],b=ring[(i+1)%ring.length];
+    if (x<Math.min(a[0],b[0])-.5 || x>Math.max(a[0],b[0])+.5 ||
+        z<Math.min(a[1],b[1])-.5 || z>Math.max(a[1],b[1])+.5) continue;
+    if (segmentDistance(x,z,a,b)<=.5) return false;
+  }
+  return true;
+}
+
 function planOne(r,tile,ctx,records,owned) {
   const {b,f,roads,aisles,kind,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
   const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(kind));
@@ -338,7 +351,7 @@ function planOne(r,tile,ctx,records,owned) {
   const lift=floorLift(isSlab(tile.region) && kind!=='rowhouse');
   const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),built=builtOf(f,tile.housing,ctx,shore),era=eraOf(f,built),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
   const mine=owned.has(key(b));
-  const seen=mine?roofSample(tile,reg.ring,(x,z)=>inside(x,z,reg.ring) && edgeDistance(x,z,reg.ring)>.5,b.box):null;
+  const seen=mine?roofSample(tile,reg.ring,(x,z)=>roofInterior(x,z,reg.ring),b.box):null;
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
     random,seen,obs,era,built,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
   const own=r.face?.sides[side];

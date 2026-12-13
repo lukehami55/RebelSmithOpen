@@ -4,8 +4,8 @@ import {fitDoorNumber} from './house-joinery.js';
 import earcut from 'earcut';
 import {ringEdges,flatRoof,copingEdge,roofSpots,segmentDistance} from './flat.js';
 import {placement,emitRoof,wallPolygon,FADE} from './shell.js';
-import {polygonRoof,planeAt} from './roof.js';
-import {pane,casing,OPEN,MUNTIN} from './openings.js';
+import {polygonRoof,planeAt,heightAt} from './roof.js';
+import {pane,casing,dripTrim,OPEN,MUNTIN} from './openings.js';
 import {houseFloor,gradeAlong,neighbourClearance,roomBefore} from './site.js';
 import {lamp} from './house.js';
 import {isSlab} from './plan.js';
@@ -27,13 +27,14 @@ export function edgeWindows(sink,e,o) {
   const {floor,floors,style,seed,random,topAt,grade,spacing,blocked=[],reveal,trim,trimColour,width=.95,muntin=0,kinds=[OPEN.hung],tall=1.35,skip=0}=o;
   if (e.len<1.6) return;
   const m=Math.min(.8,e.len*.16),n=Math.max(1,Math.round((e.len-2*m+.6)/spacing));
+  const grades=[];
   for (let k=0;k<floors;k++) for (let i=0;i<n;i++) {
     const s=n===1?e.len/2:m+(e.len-2*m)*(i+.5)/n,kind=kinds[(i+k*3)%kinds.length];
     if (random()<skip) continue;
     const w=Math.min(e.len-.7,kind===OPEN.pair?1.8:kind===OPEN.triple?2.3:kind===OPEN.small?.65:width),h=kind===OPEN.small?.7:tall;
     const y=floor+k*o.storey+(2.1-h),top=Math.min(topAt(s-w/2),topAt(s+w/2))-.25;
     if (blocked.some(b=>k>=b.k0 && k<=b.k1 && s+w/2+.12>b.s0 && s-w/2-.12<b.s1)) continue;
-    if (y+h>top || y<grade(s)+.3) continue;
+    if (y+h>top || y<(grades[i]??=grade(s))+.3) continue;
     pane(sink,e.F,s,y,w,h,kind+(kind===OPEN.louver?0:muntin),style.frame,(seed+i*31+k*53)&255,reveal);
     casing(sink,e.F,s,y,w,h,{kind:trim,colour:trimColour});
   }
@@ -59,7 +60,7 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
   const heightOn=e=>s=>{
     if (!roof) return floor+eaveRel;
     const [x,z]=e.at(s),[u,v]=reg.frame.local(x,z);
-    return floor+Math.min(...roof.planes.map(q=>planeAt(q,u,v)));
+    return floor+heightAt(roof,u,v);
   };
   const onEdge=e=>p.door?segmentDistance(p.door.x,p.door.z,e.a,e.b):9;
   const front=edges.filter(e=>onEdge(e)<.05 && e.len>2).sort((a,b)=>b.len-a.len)[0] ?? edges.filter(e=>e.role==='front').sort((a,b)=>b.len-a.len)[0] ?? edges.slice().sort((a,b)=>b.len-a.len)[0];
@@ -73,10 +74,13 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
     const topAt=heightOn(e),grade=ringGrade(tile,e);
     // Piecewise top along the edge.
     const cuts=[0,e.len];
-    if (roof) for (let i=0;i<roof.planes.length;i++) for (let j=i+1;j<roof.planes.length;j++) {
+    if (roof) {
       const [ax,az]=e.at(0),[bx,bz]=e.at(e.len),a=reg.frame.local(ax,az),b=reg.frame.local(bx,bz);
-      const d0=planeAt(roof.planes[i],...a)-planeAt(roof.planes[j],...a),d1=planeAt(roof.planes[i],...b)-planeAt(roof.planes[j],...b);
-      if (d0*d1<0) cuts.push(e.len*d0/(d0-d1));
+      const left=roof.planes.map(q=>planeAt(q,...a)),right=roof.planes.map(q=>planeAt(q,...b));
+      for (let i=0;i<left.length;i++) for (let j=i+1;j<left.length;j++) {
+        const d0=left[i]-left[j],d1=right[i]-right[j];
+        if (d0*d1<0) cuts.push(e.len*d0/(d0-d1));
+      }
     }
     cuts.sort((a,b)=>a-b);
     const bands=[{to:floor-.12,code:WALL.concrete,colour:style.foundation},{code,colour}];
@@ -117,19 +121,22 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
 
 export function cornice(sink,e,top,main,colour) {
   const b=sink.buf('bldgTrim','all',false),x=[FINISH.paint,0],o=main?.38:.16;
-  box(b,e.F,-(main?o*.4:0),e.len+(main?o*.4:0),top-.2,top+.015,0,o,colour,x,'b');
-  box(b,e.F,0,e.len,top-.52,top-.2,0,o*.35,scale(colour,.92),x,'b');
+  dripTrim(b,e.F,-(main?o*.4:0),e.len+(main?o*.4:0),top-.2,top+.015,o,.012,colour,x);
+  box(b,e.F,0,e.len,top-.52,top-.2,0,o*.35,scale(colour,.69),x,'bu');
   if (!main) return;
   const f=sink.near('bldgTrim',FADE.fine),n=Math.max(2,Math.round(e.len/.62));
-  for (let i=0;i<n;i++) {const s=(i+.5)*e.len/n;box(f,e.F,s-.06,s+.06,top-.45,top-.2,0,o*.85,colour,[FINISH.paint,FADE.fine],'bu');}
+  // The consoles grow outward to carry the cap and seat into the frieze.
+  const bracket=(s,h,d)=>e.F(s,h,d>0 && h<top-.3?o*.54:d);
+  for (let i=0;i<n;i++) {const s=(i+.5)*e.len/n;box(f,bracket,s-.067,s+.067,top-.45,top-.2,0,o*.8,colour,[FINISH.paint,FADE.fine],'bu');}
 }
 
 function frontDoor(o) {
   const {sink,tile,p,e,floor,storeys,storey,style,grade,seed,blocked,row,deck3,random,masonry,trimColour,colour,code}=o;
   const flip=p.seed&1,s=row?(flip?e.len-1.05:1.05):deck3?(flip?e.len-1.2:1.2):p.ringDoor?Math.max(.8,Math.min(e.len-.8,(p.ringDoor.x-e.b[0])*e.rx+(p.ringDoor.z-e.b[1])*e.rz)):e.len*(.35+.3*random()),w=.96;
   pane(sink,e.F,s,floor,w,2.1,row && random()<.4?OPEN.door:OPEN.doorLite,style.door,seed,.14);
-  if (row && e.len>3) pane(sink,e.F,s,floor+2.16,w,.4,OPEN.small,style.frame,seed,.1);
   casing(sink,e.F,s,floor,w,2.1,{kind:masonry?'none':'board',colour:style.trim,door:true,width:.12});
+  // Leave the address plate and the casing head below the transom.
+  if (row && e.len>3) pane(sink,e.F,s,floor+2.24,w,masonry?.32:.4,OPEN.small,style.frame,seed,.1);
   if (masonry) box(sink.near('bldgTrim',FADE.trim),e.F,s-.75,s+.75,floor+(row?2.62:2.16),floor+(row?2.82:2.36),0,.06,trimColour,[FINISH.concrete,FADE.trim],'b');
   blocked.push({s0:s-.75,s1:s+.75,k0:0,k1:0});
   const g=grade(s,1.2),drop=floor-g;

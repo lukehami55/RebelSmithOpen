@@ -11,6 +11,7 @@ import {pumpsOf} from '../../game/traffic/fuel.js';
 import {canopyDetails,clearApproach} from './forecourt.js';
 import {siteSign,signSize} from './pieces.js';
 import {brandFinish} from './finish.js';
+import {placeSiteSigns} from './site-sign.js';
 
 const roof=(w,d,angle=0)=>{
   const f=frame(0,0,angle),ring=rectPoly([-w/2,-d/2,w/2,d/2]).map(q=>f.world(...q));
@@ -18,6 +19,20 @@ const roof=(w,d,angle=0)=>{
     massing:{height:5.8},finish:{roof:{colour:[.6,.6,.6],code:3}}};
   brandFinish(p);return p;
 };
+
+test('a roadside cabinet leaves the shop approach open even without a mapped path',()=>{
+  for (const brand of ['tacobell','caribou','mcdonalds']) for (const a of [0,.27]) {
+    const sink=new Sink(),tile={bounds:[-70,-70,70,70],height:()=>0,surfaceAt:()=>'ground'};
+    tile.space=new Space(tile);
+    const p={id:'shop',kind:'pad',b:{},f:{area:352,len:22},center:[0,0],door:{x:0,z:-8,dirX:Math.sin(a),dirZ:-Math.cos(a)},biz:{anchor:{brand}}};
+    const ctx={roadsNear:()=>[{road:{cls:'residential'},x:0,z:-20,tx:1,tz:0,d:20,weight:1}],nearBuildings:()=>[]};
+    placeSiteSigns(sink,{buildings:[p]},tile,ctx);
+    const sign=sink.colliders.find(c=>c.kind==='sign');
+    assert.ok(sign);
+    const offsets=sign.ring.map(([x,z])=>x*p.door.dirZ-(z+8)*p.door.dirX);
+    assert.ok(Math.min(...offsets)>1.3 || Math.max(...offsets)<-1.3);
+  }
+});
 
 test('rotated short, twin and multi-row stops keep cars clear and drivers at the nozzle',()=>{
   for (const [w,d] of [[10,7],[13.8,11],[15.9,13.7],[20,15.07],[20,16],[28,9],[42,22],[65,14]]) for (const angle of [0,.31,1.93]) {

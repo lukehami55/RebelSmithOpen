@@ -27,11 +27,17 @@ test('unfolds to the same numbers',()=>{
   for (const Index of [Uint16Array,Uint32Array]) {
     const p=sample(400,{Index}),f=fold(p);
     assert.ok(f);
+    assert.ok(f.runs instanceof Uint16Array && f.loose instanceof Uint16Array);
     same({...p,...unfold(f)},p);
     const full=p.position.byteLength+p.normal.byteLength+p.color.byteLength+p.index.byteLength+p.extra.aTrim.array.byteLength;
     const held=f.corner.byteLength+f.which.byteLength+f.runs.byteLength+f.spans.byteLength+f.loose.byteLength+f.shared.reduce((n,s)=>n+s.array.byteLength,0);
     assert.ok(held<full*.45,`${held} of ${full}`);
   }
+});
+test('large folded meshes keep vertex references past 65535',()=>{
+  const p=sample(3600,{Index:Uint32Array}),f=fold(p);
+  assert.ok(f.runs.at(-1)>65535 && f.loose.some(v=>v>65535));
+  same({...p,...unfold(f)},p);
 });
 test('leaves alone what would not pay, what casts shadows and what is always drawn',()=>{
   assert.equal(fold(sample(3)),null);

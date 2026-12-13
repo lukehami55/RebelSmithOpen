@@ -2,6 +2,7 @@
 import {inside} from './poly.js';
 import {linear,nearest,ROOFS,rgb} from './palette.js';
 import {readEvidence} from '../ground/evidence.js';
+import {kth} from '../ground/kth.js';
 
 const COOL={2:['#3f5a4c','#2f6b4a','#6f8f7a'],3:['#3f5a4c','#2f7a68','#5f8a8c','#55626b','#7c9bb8','#4d6477','#5b7a94'],4:['#34599c','#4a6f9c','#55626b','#7c9bb8','#6a8fb0']};
 /** The painted metal nearest to a seen tint; a washed-out blue is still a blue. */
@@ -27,7 +28,11 @@ function castOf(tile,box) {
   }
   let out=[1,1,1];
   if (rows.length>=40) {
-    const gain=[0,1,2].map(k=>{const s=rows.map(r=>r[k]).sort((a,b)=>a-b);return 1/Math.max(.05,s[s.length>>1]);});
+    const s=new Array(rows.length);
+    const gain=[0,1,2].map(k=>{
+      for (let i=0;i<rows.length;i++) s[i]=rows[i][k];
+      return 1/Math.max(.05,kth(s,s.length>>1));
+    });
     // No town has that many roofs of one strong colour: the picture has lost a band, and says nothing of paint.
     out=Math.max(...gain)>1.3?null:gain.map(g=>Math.max(.86,Math.min(1.16,g)));
   }
@@ -43,19 +48,22 @@ export function roofTint(tile,ring,box) {
   const im=tile.imagery;
   if (!im) return null;
   // A picture's own cast is on every roof in it: pavement near by says how much.
-  const figures=im.ndvi?readEvidence(tile)?.stats((box[0]+box[2])/2,(box[1]+box[3])/2):null,cast=figures && figures.known!==false && figures.cast?figures.cast:[1,1,1],shade=castOf(tile,box);
+  const evidence=im.ndvi?readEvidence(tile):null,figures=evidence?.stats((box[0]+box[2])/2,(box[1]+box[3])/2),shade=castOf(tile,box);
   if (!shade) return null;
-  const own=shade.some(v=>v!==1);
+  const pixels=im.blockAt && evidence?.pixels;
+  const gain=shade.some(v=>v!==1) || !figures?.cast || figures.known===false?shade:figures.cast.map(Math.sqrt);
   const step=Math.max(.8,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/420)),c=[0,0,0],strong=new Map();
   let seen=0,all=0;
   for (let z=box[1]+step/2;z<box[3];z+=step) for (let x=box[0]+step/2;x<box[2];x+=step) {
     if (!inside(x,z,ring)) continue;
     all++;
-    const n=im.ndvi(x,z);
-    if (n!==null && n>.16 || !im.color(x,z,c)) continue;
+    if (pixels) {
+      if (!pixels.at(x,z) || pixels.v>.16) continue;
+      c[0]=pixels.r;c[1]=pixels.g;c[2]=pixels.b;
+    } else if (im.ndvi?.(x,z)>.16 || !im.color(x,z,c)) continue;
     seen++;
-    for (let k=0;k<3;k++) c[k]=Math.min(255,c[k]*(own?shade[k]:Math.sqrt(cast[k])));
-    const m=Math.max(...c),d=m-Math.min(...c);
+    for (let k=0;k<3;k++) c[k]=Math.min(255,c[k]*gain[k]);
+    const m=Math.max(c[0],c[1],c[2]),d=m-Math.min(c[0],c[1],c[2]);
     if (d<24 || d<m*.13) continue;
     // Hue sextants, offset so that blue, red and green each fall inside one.
     const h=(((m===c[0]?(c[1]-c[2])/d:m===c[1]?2+(c[2]-c[0])/d:4+(c[0]-c[1])/d)*60+390)%360)/60|0,q=strong.get(h) ?? [0,0,0,0];

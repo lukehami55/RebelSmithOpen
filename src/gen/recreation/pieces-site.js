@@ -58,20 +58,35 @@ const pieces={
   fountain(m) {m.box(.3,.86,.3,0,.43,0,FRAME);m.lathe([[.06,.86],[.2,.88],[.22,.95],[.18,.94],[.02,.9]],CHROME,12);m.bar([0,.92,-.1],[0,.99,-.02],.012,CHROME,5);},
   lounger(m) {
     for (const s of [-1,1]) {m.bar([s*.28,.3,-.95],[s*.28,.3,.95],.02,FRAME,6);for (const z of [-.75,.8]) m.bar([s*.28,0,z],[s*.28,.3,z],.02,FRAME,6);}
-    for (let k=0;k<9;k++) m.box(.54,.018,.12,0,.315,-.28+k*.14,{s:5,m:CLOTH});
-    for (let k=0;k<6;k++) m.box(.54,.018,.11,0,.36+k*.085,-.42-k*.09,{s:5,m:CLOTH},{rx:.75});
-    m.bar([-.28,.31,-.36],[-.28,.86,-.95],.018,FRAME,5);m.bar([.28,.31,-.36],[.28,.86,-.95],.018,FRAME,5);
+    // Sling straps sag a little between the rails. The back rests on two angled props.
+    const straps=[];
+    for (let k=0;k<15;k++) {
+      const reclined=k>=9,y=reclined?.36+(k-9)*.085:.315,z=reclined?-.42-(k-9)*.09:-.28+k*.14;
+      const at=(x,s)=>[x,y+(reclined?.036*s:0)-(x===0?.018:0),z-(reclined?.04:.059)*s];
+      for (const x of [-.28,0]) {
+        const q=[at(x,-1),at(x+.28,-1),at(x+.28,1),at(x,1)];
+        straps.push(q,q.slice().reverse());
+      }
+    }
+    m.faces(straps,{s:5,m:CLOTH});
+    for (const x of [-.28,.28]) {
+      m.bar([x,.31,-.36],[x,.86,-.95],.018,FRAME,5);
+      m.bar([x,.3,-.9],[x,.635,-.71],.014,FRAME,5);
+    }
+    m.bar([-.28,.86,-.95],[.28,.86,-.95],.018,FRAME,5);
   },
   umbrella(m) {
     m.lathe([[.0,.1],[.26,.08],[.28,0]].reverse(),CONC,12);
-    m.post(0,.05,0,2.5,.024,WHITE,7);
+    m.bar([0,.05,0],[0,2.64,0],.024,WHITE,7);
     const n=8,R=1.45;
     for (let k=0;k<n;k++) {
       const a=k/n*Math.PI*2,b=(k+1)/n*Math.PI*2,c=(a+b)/2,q=R*.955;
-      m.sheet([[[0,2.62,0],[0,2.62,0],[0,2.62,0]],[[Math.cos(b)*R*.5,2.46,Math.sin(b)*R*.5],[Math.cos(c)*q*.5,2.43,Math.sin(c)*q*.5],[Math.cos(a)*R*.5,2.46,Math.sin(a)*R*.5]],
-        [[Math.cos(b)*R,2.12,Math.sin(b)*R],[Math.cos(c)*q,2.1,Math.sin(c)*q],[Math.cos(a)*R,2.12,Math.sin(a)*R]]],.008,{s:k%2?4:6,m:CLOTH});
+      const cloth={s:k%2?4:6,m:CLOTH},edge=[[Math.cos(b)*R,2.12,Math.sin(b)*R],[Math.cos(c)*q,2.1,Math.sin(c)*q],[Math.cos(a)*R,2.12,Math.sin(a)*R]];
+      m.sheet([[[0,2.62,0],[0,2.62,0],[0,2.62,0]],[[Math.cos(b)*R*.5,2.46,Math.sin(b)*R*.5],[Math.cos(c)*q*.5,2.43,Math.sin(c)*q*.5],[Math.cos(a)*R*.5,2.46,Math.sin(a)*R*.5]],edge],.008,cloth);
+      const hem=edge.map(([x,y,z],j)=>[x,y-(j===1?.13:.085),z]);
+      m.faces([[edge[0],hem[0],hem[1],edge[1]],[edge[1],hem[1],hem[2],edge[2]]],cloth);
     }
-    m.ball(0,2.66,0,.05,WHITE,6,4);
+    m.lathe([[.065,2.61],[0,2.71]],WHITE,8);
   },
   table(m) {m.lathe([[.5,.7],[.52,.72],[.5,.74],[0,.74]],{s:5,m:PLASTIC},16);m.post(0,0,0,.7,.03,FRAME,6);m.lathe([[.3,0],[.28,.03],[0,.05]],FRAME,12);
     for (let k=0;k<4;k++) {const a=k/4*Math.PI*2+.4,x=Math.cos(a)*.85,z=Math.sin(a)*.85;m.box(.42,.03,.42,x,.43,z,{s:5,m:CLOTH},{ry:-a});

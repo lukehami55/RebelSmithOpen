@@ -63,15 +63,24 @@ export const siteModels={
   squareStack(m){for (let j=0;j<3;j++) for (let i=0;i<3-j;i++) {const x=(i-(2-j)/2)*1.04,y=.34+j*.72;m.box(1.01,.69,2.1,x,y,0,straw);for (const z of [-.67,.67]) m.box(1.02,.70,.025,x,y,z,'#867443');}},
   binFittings(m){
     // The building kit supplies the shell and collider. Only its exposed fittings are added.
-    m.post(0,1.006,0,.38,1.025,steel,24,.055);
+    m.lathe([[1.025,.999],[.078,1.354]],steel,28);
+    m.post(0,1.35,0,.04,.087,'#737d7c',8,.066);
     for (let i=1;i<9;i++) m.bar([0,i/9,0],[0,i/9+.009,0],1.006,'#939a96',28);
     for (const x of [-.055,.055]) m.bar([x,.025,1.028],[x,1.06,1.028],.007,steel,4);
     for (let j=0;j<12;j++) m.bar([-.055,.06+j*.083,1.028],[.055,.06+j*.083,1.028],.005,steel,4);
   },
   grainBin(m){
-    for (let i=0;i<6;i++) {const a=i*Math.PI/3;m.post(2.1*Math.cos(a),-.15,2.1*Math.sin(a),1.35,.13,steel,5);}
-    m.post(0,.44,0,.93,1,steel,16,2.68);m.post(0,1.36,0,4.55,2.68,steel,20);m.post(0,5.9,0,1.43,2.81,'#9b9d98',20,.21);
-    for (let i=0;i<7;i++) m.bar([0,1.54+i*.64,0],[0,1.59+i*.64,0],2.70,'#89908d',16);
+    for (let i=0;i<6;i++) {
+      const a=i*Math.PI/3,x=2.1*Math.cos(a),z=2.1*Math.sin(a);
+      m.bar([x,-.15,z],[x,1.35,z],.13,steel,5);
+    }
+    // Matching radial segments keep every hoop outside the cladding.
+    // A bottom discharge, rolled eave and capped fill hatch close both ends.
+    m.lathe([[.35,.19],[.35,.38],[2.68,1.37]],steel,20);
+    m.bar([0,1.37,0],[0,5.9,0],2.68,steel,20);
+    m.lathe([[2.68,5.9],[2.81,5.94],[.24,7.23]],'#9b9d98',20);
+    m.post(0,7.21,0,.12,.27,'#717c7e',10,.23);
+    for (let i=0;i<6;i++) m.bar([0,1.71+i*.75,0],[0,1.76+i*.75,0],2.70,'#89908d',20);
     for (const x of [-.23,.23]) m.bar([x,.28,2.73],[x,6.12,2.73],.033,steel,5);
     for (let i=0;i<14;i++) m.bar([-.23,.53+i*.37,2.73],[.23,.53+i*.37,2.73],.025,steel,4);
   },

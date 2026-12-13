@@ -9,7 +9,7 @@ import {lettering,ownName} from './signs.js';
 import {FADE} from './shell.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {raisedDecks,wallTop} from './massroof.js';
-import {tenantsOn} from './shopfront.js';
+import {tenantsOn,dripEdge} from './shopfront.js';
 import {recipeById} from '../brands/catalogue.js';
 import {drawSign,hex,hangingSign} from '../brands/pieces.js';
 import {Face,band as region} from '../brands/fit.js';
@@ -40,9 +40,13 @@ function frontCount(p,e,primary) {
 
 // Divide the street wall before laying walks. Leave a separate stair to
 // the upper flats on some fronts. Its entrance is not a shop destination.
-function shopsOf(p,e,edges,i,n) {
+function shopRow(p,e,edges,n) {
   const w=e.len/n,per=Math.max(1,Math.round(w/6.4));
-  const mine=tenantsOn(p,e,edges,n*per).filter(q=>Math.floor(q.i/per)===i).sort((a,b)=>a.i-b.i);
+  // Project the address pins onto the wall once, even on a long block.
+  const tenants=tenantsOn(p,e,edges,n*per);
+  return Array.from({length:n},(_,i)=>shopsOf(p,i,w,per,tenants.filter(q=>Math.floor(q.i/per)===i)));
+}
+function shopsOf(p,i,w,per,mine) {
   const units=w>10 || mine.length>1?per:1;
   const stair=p.massing.storeys>1 && w>5.6 && (p.seed+i)%2===0,a=w*i+(stair?1.35:0),uw=(w*(i+1)-a)/units;
   const f=p.finish.main.fronts[i],iw=uw-.84,width=Math.min(1.15,iw*.4);
@@ -59,7 +63,7 @@ export function mainstreetDoor(p,paths) {
   const edges=ringEdges(p.reg.ring,p),e=mainFront(edges);
   if (!e || e.len<=2.6) return null;
   const n=frontCount(p,e,true);
-  const doors=Array.from({length:n},(_,i)=>shopsOf(p,e,edges,i,n).shops).flat().filter(q=>q.s1-q.s0>=2.04);
+  const doors=shopRow(p,e,edges,n).flatMap(q=>q.shops).filter(q=>q.s1-q.s0>=2.04);
   return nearestDoor(p,e,paths,doors);
 }
 
@@ -75,8 +79,8 @@ export function buildMainstreet(sink,p,tile,ctx) {
     plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top);
     const walk=open>2.5 && promenadeFront(tile,e);
     if (walk || e.role==='front' && e.len>2.6 && open>1.2) {
-      const n=frontCount(p,e,e===main),w=e.len/n;
-      for (let i=0;i<n;i++) facade(sink,p,e,w*i,w*(i+1),fronts[i%fronts.length],{...o,n,i,edges,walk,primary:e===main || walk});
+      const n=frontCount(p,e,e===main),w=e.len/n,row=shopRow(p,e,edges,n);
+      for (let i=0;i<n;i++) facade(sink,p,e,w*i,w*(i+1),fronts[i%fronts.length],{...o,n,i,unit:row[i],walk,primary:e===main || walk});
     } else if (street && e.len>4 && open>2.5) corner(sink,p,e,fronts[0],o);
     else blank(sink,p,e,side,o);
   }
@@ -122,9 +126,10 @@ function corner(sink,p,e,f,o) {
   copingEdge(sink,e,top,f.trim);
   // The end that meets the front.
   const flip=[e.a,e.b].map(([x,z])=>{const [u,v]=p.reg.frame.local(x,z),q=[u,v,-u,-v][p.front];return q;}),at=flip[0]>flip[1]?e.len:0,w=Math.min(4.2,e.len*.42),c=at?e.len-.55-w/2:.55+w/2;
-  if (grade(c)<floor+.5) {
-    const sill=Math.max(floor+.5,grade(c)+.3);
-    if (head-sill>1) pane(sink,e.F,c,sill,w,head-sill,OPEN.store,dark,seed+3&255,.18);
+  const ground=grade(c);
+  if (ground<floor+.5) {
+    const sill=Math.max(floor+.5,ground+.3);
+    if (head-sill>1) shopPane(sink,e.F,floor,seed)(c,sill,w,head-sill,OPEN.store,dark,seed+3&255,.18);
     box(sink.buf('bldgTrim'),e.F,c-w/2-.15,c+w/2+.15,head+.02,head+.34,0,.14,f.shop,PAINT,'b');
   }
   const d=at?1.4:e.len-1.4,gy=grade(d);
@@ -151,7 +156,7 @@ function facade(sink,p,e,s0,s1,f,o) {
   if (y0<floor) wallQuad(sink,e,s0,s1,y0,floor,f.code,f.colour,seed,{top,floor});
   shell(sink,e,s0,s1,f,o,head+band+.25);
   // Shops: one or two to a front, each with its own door.
-  const {stair,shops}=shopsOf(p,e,o.edges,i,n);
+  const {stair,shops}=o.unit;
   if (stair) {
     pane(sink,e.F,s0+.82,y0+.03,.95,2.15,OPEN.doorLite,scale(f.shop,.85),seed+i&255,.2);
     if (head-y0>2.9) pane(sink,e.F,s0+.82,y0+2.28,.95,.45,OPEN.small,f.shop,seed,.12);
@@ -172,19 +177,24 @@ function shop(sink,p,e,s0,s1,f,{y0,floor,head,band,top,random,seed,t,name,tile,p
   if (iw<1.2) return;
   const trans=head-y0>3.15 && !adobe?.62:0,gh=head-trans-.06,bulk=adobe?.75:.52,vary=seed+Math.round(s0*7)&255;
   const display=shopPane(sink,e.F,y0,vary,t?.food),door=adobe?(...args)=>pane(sink,e.F,...args):display;
-  door(d,y0+.02,dw,Math.min(2.4,gh-y0-.02),adobe?OPEN.doorLite:OPEN.entrance,br?.panel?hex(br.panel):scale(f.shop,.9),vary,.28);
-  if (gh-y0>2.75) pane(sink,e.F,d,y0+2.46,dw,gh-y0-2.5,OPEN.small,frame,vary,.42);
+  // The entrance shader already inserts its transom at 2.25 m. Keep
+  // the light above the door in the shop instead of a separate room.
+  door(d,y0+.02,dw,Math.min(adobe?2.4:3.1,gh-y0-.02),adobe?OPEN.doorLite:OPEN.entrance,br?.panel?hex(br.panel):scale(f.shop,.9),vary,.28);
+  if (adobe && gh-y0>2.75) pane(sink,e.F,d,y0+2.46,dw,gh-y0-2.5,OPEN.small,frame,vary,.42);
   for (const [a,b] of [[in0,d-dw/2-.08],[d+dw/2+.08,in1]]) {
     if (b-a<.45) continue;
     if (adobe) {const ww=Math.min(1.7,(b-a)*.8);pane(sink,e.F,(a+b)/2,y0+bulk,ww,1.55,OPEN.punched,f.trim,vary,.3);box(sink.near('bldgTrim',FADE.trim),e.F,(a+b)/2-ww/2-.2,(a+b)/2+ww/2+.2,y0+bulk+1.56,y0+bulk+1.78,0,.05,f.trim,[FINISH.wood,FADE.trim],'b');continue;}
-    box(T,e.F,a,b,y0,y0+bulk,0,.05,scale(f.shop,1.05),PAINT,'bd');
+    // A recessed kick panel and projecting sill directly below the glass.
+    const F=e.F,y=y0+bulk,h=y-.062;
+    polygon(T,[F(a,y0,.01),F(b,y0,.01),F(b,h,.01),F(a,h,.01)],scale(f.shop,.74),null,PAINT);
+    dripEdge(T,F,a,b,y,.11,.073,.015,frame,PAINT);
     display((a+b)/2,y0+bulk+.02,b-a-.06,gh-y0-bulk-.04,OPEN.store,frame,vary+Math.round(a)&255,.2);
   }
   if (trans) display((in0+in1)/2,gh+.04,iw,trans-.06,OPEN.store,frame,vary+9&255,.12);
   // Sign band: a name where a record gives one.
   const text=t?br?.text || t.text:name,panel=br?.panel?hex(br.panel):f.shop,b0=head+.04,mid=(s0+s1)/2;
   if (!adobe && (!walk || text)) {
-    box(sink.buf('bldgTrim','all',false),e.F,s0+.16,s1-.16,b0,b0+band,0,.1,text?panel:mix(f.shop,f.colour,.35),PAINT,'b');
+    box(sink.buf('bldgTrim','all',false),e.F,s0+.16,s1-.16,b0,b0+band,0,.1,text?panel:mix(f.shop,f.colour,.35),PAINT,'bu');
     box(T,e.F,s0+.1,s1-.1,b0+band,b0+band+.14,0,.24,f.trim,PAINT,'b');
   }
   // Clear of the piers at the party lines (they stand proud of the band).
@@ -225,12 +235,13 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false}) {
   const broad=/pier|modern|plain|deco/.test(f.look) && f.wide && !side,pitch=side?3.1:broad?3.3:1.95,k=Math.max(1,Math.round((w-.9)/pitch)),step=(w-.9)/k,ww=broad?Math.min(2.5,step-.6):Math.min(1.05,step-.5);
   if (ww<.5) return;
   const N=sink.near('bldgTrim',FADE.trim),adobe=f.look==='adobe';
+  const frame=adobe?f.trim:mix(f.trim,[.3,.28,.25],luminance(f.trim)<.2?0:.15),sill={kind:'sill',colour:adobe?scale(f.colour,1.05):f.trim};
   for (let j=0;j<n;j++) for (let i=0;i<k;i++) {
     const s=s0+.45+step*(i+.5),h=Math.min(adobe?1.2:broad?1.65:1.95,fh-.75),y=from+j*fh+(fh-h)*.45;
     if (h<.7) continue;
     if (grade && grade(s)>y-.3) continue;
-    pane(sink,e.F,s,y,ww,h,broad?OPEN.triple:adobe?OPEN.casement:OPEN.hung,adobe?f.trim:mix(f.trim,[.3,.28,.25],luminance(f.trim)<.2?0:.15),(seed+i*11+j*37)&255,.16);
-    casing(sink,e.F,s,y,ww,h,{kind:'sill',colour:adobe?scale(f.colour,1.05):f.trim});
+    pane(sink,e.F,s,y,ww,h,broad?OPEN.triple:adobe?OPEN.casement:OPEN.hung,frame,(seed+i*11+j*37)&255,.16);
+    casing(sink,e.F,s,y,ww,h,sill);
     if (adobe) box(N,e.F,s-ww/2-.18,s+ww/2+.18,y+h+.02,y+h+.22,0,.04,f.trim,[FINISH.wood,FADE.trim],'b');
     else if (f.lintel==='stone') box(N,e.F,s-ww/2-.14,s+ww/2+.14,y+h+.02,y+h+.26,0,.06,f.trim,[FINISH.concrete,FADE.trim],'b');
     else if (f.lintel==='arch' && f.look==='bracket') {
@@ -256,9 +267,12 @@ function crown(sink,e,s0,s1,f,{top,up,seed}) {
   switch (f.look) {
     case 'bracket': {
       box(T,e.F,s0-.02,s1+.02,top-.42,top+.06,0,.36,f.trim,PAINT,'b');
-      box(T,e.F,s0,s1,top-.95,top-.42,0,.1,mix(f.trim,f.colour,.25),PAINT,'b');
-      const m=Math.max(2,Math.round(w/.7));
-      for (let i=0;i<=m;i++) {const s=s0+.12+(w-.24)*i/m;box(fine,e.F,s-.07,s+.07,top-.9,top-.42,0,.27,scale(f.trim,.94),[FINISH.paint,FADE.fine],'bu');}
+      box(T,e.F,s0,s1,top-.95,top-.42,0,.1,mix(f.trim,f.colour,.42),PAINT,'bu');
+      // Raking brackets flare to the cornice. The end blocks already
+      // occupy the first and last positions.
+      const m=Math.max(2,Math.round(w/.7)),tone=scale(f.trim,.94),finish=[FINISH.paint,FADE.fine];
+      const rake=(s,y,o)=>e.F(s,y,.1+o*(.065+.34*(y-top+.9)));
+      for (let i=1;i<m;i++) {const s=s0+.12+(w-.24)*i/m;box(fine,rake,s-.07,s+.07,top-.9,top-.42,0,1,tone,finish,'bu');}
       for (const s of [s0+.14,s1-.14]) box(T,e.F,s-.14,s+.14,top-1.05,top+.1,0,.42,f.trim,PAINT,'b');
       if (f.crest && w>5) {rise(mid-w*.18,mid+w*.18,.8);box(T,e.F,mid-w*.18,mid+w*.18,top+.1,top+.2,0,.1,f.trim,PAINT,'b');}
       break;

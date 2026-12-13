@@ -180,24 +180,36 @@ export function roofSample(tile,ring,insideFn,box) {
   const im=tile.imagery;
   if (!im) return null;
   // The picture's own tint and exposure: pavement in this block stands for an ordinary grey.
-  const figures=im.ndvi?readEvidence(tile)?.stats((box[0]+box[2])/2,(box[1]+box[3])/2):null,cast=figures?.known===false || !figures?.cast?[1,1,1]:figures.cast;
+  const evidence=im.ndvi?readEvidence(tile):null,figures=evidence?.stats((box[0]+box[2])/2,(box[1]+box[3])/2);
+  const cast=figures?.known===false || !figures?.cast?[1,1,1]:figures.cast.map(Math.sqrt);
+  // The block sampler reads both bands at once. Point samplers can return
+  // their own colour array and may have no infrared at this point.
+  const pixels=im.blockAt && evidence?.pixels;
   const gain=figures?.known===false || !figures?.light?.62:Math.max(.64,Math.min(.82,.158/Math.max(.05,linear(figures.light/255))));
   const step=Math.max(1.1,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/160)),found=[];
   let seen=0;
   for (let z=box[1]+step/2;z<box[3];z+=step) for (let x=box[0]+step/2;x<box[2];x+=step) {
     if (!insideFn(x,z)) continue;
     seen++;
-    const n=im.ndvi(x,z);
-    if (n!==null && n>.14) continue;
-    const c=im.color(x,z);
-    if (!c) continue;
-    if (n===null && c[1]>c[0]*1.06 && c[1]>c[2]*1.12) continue;
-    found.push([c[0],c[1],c[2],c[0]*.3+c[1]*.59+c[2]*.11]);
+    let r,g,b,n;
+    if (pixels) {
+      if (!pixels.at(x,z) || pixels.v>.14) continue;
+      ({r,g,b}=pixels);
+      n=Number.isNaN(pixels.v)?null:pixels.v;
+    } else {
+      n=im.ndvi?.(x,z) ?? null;
+      if (n>.14) continue;
+      const c=im.color(x,z);
+      if (!c) continue;
+      [r,g,b]=c;
+    }
+    if (n===null && g>r*1.06 && g>b*1.12) continue;
+    found.push([r,g,b,r*.3+g*.59+b*.11]);
   }
   if (found.length<6 || found.length<seen*.12) return null;
   found.sort((a,b)=>a[3]-b[3]);
   const band=found.slice(Math.floor(found.length*.4),Math.ceil(found.length*.8)),sum=[0,0,0];
-  for (const c of band) for (let k=0;k<3;k++) sum[k]+=linear(Math.min(255,c[k]*Math.sqrt(cast[k]))/255)/band.length;
+  for (const c of band) for (let k=0;k<3;k++) sum[k]+=linear(Math.min(255,c[k]*cast[k])/255)/band.length;
   return sum.map(v=>Math.max(.006,(v-.012)*gain));
 }
 

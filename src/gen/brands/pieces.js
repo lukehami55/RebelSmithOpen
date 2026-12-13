@@ -3,7 +3,6 @@
 import {box,polygon} from '../buildings/mesh.js';
 import {cap} from '../buildings/flat.js';
 import {lettering} from '../buildings/signs.js';
-import {layoutText} from '../buildings/glyphs.js';
 import {offset} from '../buildings/poly.js';
 import {layouts,plateOf} from './fit.js';
 import {prices} from '../buildings/fuel.js';
@@ -53,6 +52,20 @@ export function raised(sink,e,s0,s1,o) {
   box(sink.buf('bldgTrim','all',false),G,s0-.05,s1+.05,up-.24,up+.02,d,d+.06,coping,METAL,'b');
 }
 
+// The wall shader needs metres on every face. A plain box would give every
+// stone pier and panel the same (0,0) texel, exactly on a mortar joint.
+function cladPier(B,F,a,b,lo,hi,back,front,colour,code,seed) {
+  const p=F(a,lo,front),q=F(b,lo,front),r=F(b,lo,back),s=F(a,lo,back);
+  const u=F(a,hi,front),v=F(b,hi,front),w=F(b,hi,back),x=F(a,hi,back);
+  const extras=[.5,code*256+seed],d=front-back;
+  const side=(points,length,height=hi-lo)=>polygon(B,points,colour,(_,k)=>[k%3?length:0,k<2?0:height],extras);
+  side([p,q,v,u],b-a);
+  side([q,r,w,v],d);
+  side([r,s,x,w],b-a);
+  side([s,p,u,x],d);
+  side([u,v,w,x],b-a,d);
+}
+
 /** Gabled porch over the door: two slopes, a pediment and posts. */
 export function gableEntry(sink,e,s,w,o) {
   const {floor,eave,rise,depth,tint,wall,code,trim,seed,ground,roofCode=ROOF.seam,back=1.2}=o,G=e.F,h=w/2,R=sink.buf('bldgRoof'),B=sink.buf('bldgWall'),T=sink.buf('bldgTrim');
@@ -60,15 +73,26 @@ export function gableEntry(sink,e,s,w,o) {
   polygon(R,[G(s-h-over,y,depth+.3),G(s,eave+rise,depth+.3),G(s,eave+rise,-back),G(s-h-over,y,-back)],tint,(_,k)=>[k<2?0:len,k%3?run:0],x);
   polygon(R,[G(s,eave+rise,depth+.3),G(s+h+over,y,depth+.3),G(s+h+over,y,-back),G(s,eave+rise,-back)],tint,(_,k)=>[k<2?0:len,k%3?0:run],x);
   polygon(B,[G(s-h,eave-.05,depth),G(s+h,eave-.05,depth),G(s,eave+rise-.04,depth)],wall,(_,k)=>[[0,0],[w,0],[h,rise]][k],[.5,code*256+seed]);
-  polygon(B,[G(s+h,eave-.05,depth-.25),G(s-h,eave-.05,depth-.25),G(s,eave+rise-.04,depth-.25)],scale(wall,.8),null,[.5,code*256+seed]);
+  polygon(B,[G(s+h,eave-.05,depth-.25),G(s-h,eave-.05,depth-.25),G(s,eave+rise-.04,depth-.25)],scale(wall,.8),(_,k)=>[[w,0],[0,0],[h,rise]][k],[.5,code*256+seed]);
   // Rake boards and a beam.
+  const lodge=o.profile==='lodge',timber=lodge?CEDAR:trim,finish=lodge?SOFFIT:PAINT;
   for (const k of [-1,1]) polygon(T,k<0?[G(s-h-over,y-.2,depth+.3),G(s,eave+rise-.2,depth+.3),G(s,eave+rise,depth+.3),G(s-h-over,y,depth+.3)]:
-    [G(s,eave+rise-.2,depth+.3),G(s+h+over,y-.2,depth+.3),G(s+h+over,y,depth+.3),G(s,eave+rise,depth+.3)],trim,null,PAINT);
-  box(T,G,s-h,s+h,eave-.3,eave,depth-.3,depth+.04,trim,PAINT,'');
+    [G(s,eave+rise-.2,depth+.3),G(s+h+over,y-.2,depth+.3),G(s+h+over,y,depth+.3),G(s,eave+rise,depth+.3)],lodge?PINE:trim,null,PAINT);
+  box(T,G,s-h,s+h,eave-.3,eave,depth-.3,depth+.04,timber,finish,'');
   for (const k of [-1,1]) {
     const c=s+k*(h-.22);
-    box(T,G,c-.16,c+.16,ground-.3,eave-.25,depth-.32,depth,trim,PAINT,'ud');
-    box(B,G,c-.26,c+.26,ground-.3,floor+.9,depth-.42,depth+.1,o.base ?? wall,[.5,(o.baseCode ?? code)*256+seed],'d');
+    box(T,G,c-.16,c+.16,floor+.88,eave-.25,depth-.32,depth,timber,finish,'ud');
+    cladPier(B,G,c-.26,c+.26,ground-.3,floor+.9,depth-.42,depth+.1,o.base ?? wall,o.baseCode ?? code,seed);
+    // Knee braces below the sign, outside the clear opening.
+    if (lodge && h>1.75 && eave-floor>2.95) {
+      const a=c-k*.16,b=c-k*Math.min(h-1,.76),top=eave-.3;
+      const section=d=>[G(a,top-.59,d),G(b,top,d),G(b+k*.18,top,d),G(a,top-.41,d)];
+      const f=section(depth-.04),r=section(depth-.28);
+      const brace=pts=>polygon(T,k<0?pts:pts.reverse(),timber,null,finish);
+      brace([r[0],r[1],f[1],f[0]]);
+      brace([f[3],f[2],r[2],r[3]]);
+      brace(f);brace(r.reverse());
+    }
   }
   return {colliders:[-1,1].map(k=>{const [x2,z2]=e.at(s+k*(h-.22),depth-.16);return {type:'cylinder',x:x2,z:z2,r:.22,y0:ground-.4,y1:eave,kind:'post'};})};
 }
@@ -76,11 +100,60 @@ export function gableEntry(sink,e,s,w,o) {
 /** Coloured bands along the top of a wall. */
 export function stripes(sink,e,s0,s1,y,colours,h=.2) {
   const b=sink.buf('bldgTrim','all',false);
-  colours.forEach((c,i)=>box(b,e.F,s0,s1,y-(i+1)*h,y-i*h-.02,0,.05,hex(c),METAL,'bd'));
+  // Hem folded down over a narrow contrasting underside. Flush ends.
+  colours.forEach((c,i)=>{
+    const low=y-(i+1)*h+.02,high=y-i*h-.02,F=e.F,colour=hex(c),l=F(s0,low,.032),r=F(s1,low,.032);
+    polygon(b,[l,r,F(s1,high,.032),F(s0,high,.032)],colour,null,METAL);
+    polygon(b,[F(s0,low-.02,0),F(s1,low-.02,0),r,l],scale(colour,.46),null,METAL);
+  });
 }
-/** Accent slab through the parapet. */
-export function blade(sink,e,s,w,floor,up,colour,seed) {
-  box(sink.buf('bldgWall'),e.F,s-w/2,s+w/2,floor-.3,up,-.5,.42,colour,[.6,WALL.panel*256+seed],'d');
+/** Folded metal shades, within the same sign clearance and projection as the plain slab.
+ * A swept leading edge, a tapered fin or a squared valance, each with its own soffit. */
+export function entryShade(sink,e,c,head,depth,pal,profile) {
+  const T=sink.buf('bldgTrim'),F=e.F;
+  if (!profile) return box(T,F,c-1.8,c+1.8,head+.02,head+.2,0,depth,pal.coping,METAL,'b');
+  const wing=profile==='wing',fin=profile==='fin';
+  const a=Math.max(.04,c-1.8),b=Math.min(e.len-.04,c+1.8);
+  const left=fin?depth*.63:depth,right=wing?depth*.72:depth;
+  const hiL=head+(fin?.09:.2),hiR=head+(wing?.105:.2);
+  const l=F(a,head+.02,0),r=F(b,head+.02,0),u=F(a,hiL,0),v=F(b,hiR,0);
+  const p=F(a,head+.02,left),q=F(b,head+.02,right);
+  const x=F(a,hiL,left),y=F(b,hiR,right);
+  polygon(T,[p,q,y,x],pal.accent,null,PAINT);
+  polygon(T,[l,p,x,u],pal.coping,null,METAL);
+  polygon(T,[q,r,v,y],pal.coping,null,METAL);
+  polygon(T,[l,r,q,p],profile==='striped'?pal.coping:CEDAR,null,SOFFIT);
+  polygon(T,[x,y,v,u],pal.coping,null,METAL);
+}
+const CEDAR=rgb('#ab7b52'),PINE=rgb('#245567'),SOFFIT=[FINISH.wood,0];
+const RED=rgb('#ad202a'),WHITE=rgb('#f6f2eb'),SIGN=[FINISH.sign,0];
+
+/** A folded parapet blade occupies the same narrow pier as the plain slab.
+ * The slant cuts the skyline, the return carries a second material. */
+export function blade(sink,e,s,w,floor,up,colour,seed,profile) {
+  const F=e.F,a=s-w/2,b=s+w/2,lo=floor-.3;
+  if (!profile) return cladPier(sink.buf('bldgWall'),F,a,b,lo,up,-.5,.42,colour,WALL.panel,seed);
+  const T=sink.buf('bldgTrim'),fin=profile==='fin',wing=profile==='wing';
+  const x=fin?up-.68:up,y=wing?up-.18:up,d=fin?.34:.42;
+  const l=F(a,lo,d),r=F(b,lo,d),u=F(a,x,d),v=F(b,y,d);
+  const p=F(a,lo,-.5),q=F(b,lo,-.5),m=F(a,x,-.5),n=F(b,y,-.5);
+  const side=wing?RED:fin?CEDAR:colour;
+  polygon(T,[p,l,u,m],side,null,fin?SOFFIT:METAL);
+  polygon(T,[r,q,n,v],side,null,fin?SOFFIT:METAL);
+  polygon(T,[q,p,m,n],side,null,METAL);
+  polygon(T,[u,v,n,m],colour,null,METAL);
+  if (profile==='striped') {
+    for (let k=0;k<5;k++) {
+      const z=a+w*k/5,t=a+w*(k+1)/5;
+      polygon(T,[F(z,lo,d),F(t,lo,d),F(t,up,d),F(z,up,d)],k%2?WHITE:colour,null,PAINT);
+    }
+  } else {
+    // A slender lit reveal against the darker metal, not an entire glowing column.
+    const edge=wing?a+w*.25:b-w*.13,h=x+(y-x)*(edge-a)/w;
+    const bottom=F(edge,lo,d),top=F(edge,h,d);
+    polygon(T,[l,bottom,top,u],colour,null,wing?SIGN:PAINT);
+    polygon(T,[bottom,r,v,top],wing?RED:WHITE,null,wing?PAINT:SIGN);
+  }
 }
 
 /**
@@ -125,7 +198,7 @@ export function sign(sink,F,s,y,h,text,{ink,panel=null,maxW=9,o=.06,depth=.16,mi
 
 /** How wide and tall a site sign is: {w, hu, hv, foot, top} with hu, hv half extents in plan of all of it. */
 export function signSize(form,lines,fit=1,price=false) {
-  const monument=form==='monument',rows=lines.slice(1,monument?4:6).length,long=layoutText(lines[0].text).width;
+  const monument=form==='monument',rows=lines.slice(1,monument?4:6).length,long=layouts(lines[0].text)[0].wide;
   const w=(monument?Math.min(4.2,Math.max(2.4,1.1+long*.42)):Math.min(4.4,Math.max(2.7,1.2+long*.4)))*fit;
   const mainH=(monument?1.05:1.7)*(.4+.6*fit),rowH=.62,priceH=price?1.32:0;
   const base=monument?.75:form==='pole'?5.4:rows>2?3:4.3;
@@ -145,7 +218,7 @@ export function siteSign(sink,at,form,lines,{stone=rgb('#8f877a'),trim=[.05,.05,
   const y0=g+base,y1=y0+mainH+rest.length*rowH+priceH;
   const extra=[FINISH.sign,0];
   if (form==='monument') {
-    box(sink.buf('bldgWall'),F,-w/2-.25,w/2+.25,g-.4,y0,-.34,.34,stone,[.3,WALL.stone*256+seed],'d');
+    cladPier(sink.buf('bldgWall'),F,-w/2-.25,w/2+.25,g-.4,y0,-.34,.34,stone,WALL.stone,seed);
     box(T,F,-w/2-.12,w/2+.12,y0,y1+.14,-.2,.2,trim,METAL,'d');
   } else {
     const legs=w>3?[-w*.36,w*.36]:[0],t=w>3?.14:.2;

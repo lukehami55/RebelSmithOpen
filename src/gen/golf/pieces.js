@@ -5,15 +5,29 @@ import {Model,METAL,PLASTIC,WOOD,CLOTH,STONE,MATTE,FLAG} from '../recreation/mod
 const WHITE={c:'#e9e8e2',m:PLASTIC},DARK={c:'#232629',m:METAL},GALV={c:'#a5abae',m:METAL},WOODEN={c:'#6f5238',m:WOOD},GREEN={c:'#1f4a33',m:METAL},RUBBER={c:'#1a1b1d',m:MATTE},SEAT={c:'#d9d3c4',m:CLOTH},YELLOW={c:'#e8bd1a',m:PLASTIC};
 const FLIGHT=[50,75,100,125,150,175,200,250];
 
-/** Block digits from boxes, centred at (x,y) on a face at z. */
+/** Enamel lettering. Mirror the frame on the back so each face reads left to right. */
 const SEGMENTS=['abcdef','bc','abged','abgcd','fgbc','afgcd','afgedc','abc','abcdefg','abcdfg'];
-function digits(m,text,x,y,z,h,paint) {
-  const w=h*.56,t=h*.17,step=w+t*1.3;
-  [...String(text)].forEach((d,i,all)=>{
-    const cx=x+(i-(all.length-1)/2)*step;
-    const bar=(u,v,long)=>m.box(long?w:t,long?t:h/2,.012,cx+u,y+v,z,paint);
-    for (const s of SEGMENTS[Number(d)] ?? '') ({a:()=>bar(0,h/2-t/2,true),d:()=>bar(0,-h/2+t/2,true),g:()=>bar(0,0,true),b:()=>bar(w/2-t/2,h/4,false),c:()=>bar(w/2-t/2,-h/4,false),f:()=>bar(-w/2+t/2,h/4,false),e:()=>bar(-w/2+t/2,-h/4,false)})[s]();
-  });
+function distanceBoard(m,yards) {
+  const digits=String(yards),ink=[],border=[];
+  for (const side of [1,-1]) {
+    const mark=(list,x,y,w,h)=>{
+      const at=(u,v)=>[side*(x+u*w/2),1.05+y+v*h/2,side*.028];
+      list.push([at(-1,-1),at(1,-1),at(1,1),at(-1,1)]);
+    };
+    for (const sign of [-1,1]) {
+      mark(border,0,sign*.306,1.21,.018);
+      mark(border,sign*.596,0,.018,.594);
+    }
+    for (let i=0;i<digits.length;i++) {
+      const x=(i-(digits.length-1)/2)*.35;
+      for (const s of SEGMENTS[digits[i]]) {
+        if ('agd'.includes(s)) mark(ink,x,s==='g'?0:s==='a'?.2:-.2,.234,.06);
+        else mark(ink,x+('bc'.includes(s)?.099:-.099),'bf'.includes(s)?.1:-.1,.06,.136);
+      }
+    }
+  }
+  m.faces(ink,{c:'#172525',m:MATTE});
+  m.faces(border,GREEN);
 }
 
 const pieces={
@@ -35,15 +49,24 @@ const pieces={
   cart(m) {
     const BODY={c:'#d3d5cc',m:PLASTIC},roof={c:'#e4e0d2',m:PLASTIC};
     // Wheels, floor, nose, seat, roof on four posts, bags at the back. Front is +z.
-    for (const x of [-.48,.48]) for (const z of [-.78,.84]) {m.add(m.place(new THREE.CylinderGeometry(.23,.23,.18,14),x,.23,z,0,0,Math.PI/2),RUBBER);m.add(m.place(new THREE.CylinderGeometry(.12,.12,.19,10),x,.23,z,0,0,Math.PI/2),{c:'#c7c9c8',m:METAL});}
+    for (const x of [-.48,.48]) for (const z of [-.78,.84]) {
+      m.add(m.place(new THREE.CylinderGeometry(.23,.23,.18,14),x,.23,z,0,0,Math.PI/2),RUBBER);
+      const side=Math.sign(x);
+      for (const [r,offset,paint] of [[.137,.093,GALV],[.104,.096,DARK],[.061,.099,GALV]]) {
+        m.add(m.place(new THREE.CircleGeometry(r,12),x+side*offset,.23,z,0,side*Math.PI/2),paint);
+      }
+    }
     m.box(1.1,.1,2.2,0,.32,0,DARK);
     m.plate([[.55,.36],[1.2,.36],[1.22,.55],[1.05,.74],[.62,.86],[.55,.8]],1.1,0,0,0,BODY,{ry:-Math.PI/2});
     m.plate([[-1.15,.36],[-.35,.36],[-.35,.66],[-.95,.74],[-1.15,.66]],1.12,0,0,0,BODY,{ry:-Math.PI/2});
     m.box(1.04,.14,.46,0,.74,-.3,SEAT);m.box(1.04,.46,.1,0,1.04,-.58,SEAT,{rx:-.14});
     for (const s of [-1,1]) {m.bar([s*.5,.84,.7],[s*.5,1.84,.5],.02,DARK,6);m.bar([s*.5,.72,-.7],[s*.5,1.84,-.66],.02,DARK,6);m.bar([s*.5,.74,-.14],[s*.5,.92,-.12],.016,DARK,5);}
     m.plate([[-.6,0],[.6,0],[.56,.06],[-.56,.06]],1.66,0,1.83,-.08,roof,{});
-    m.plate([[-.46,.86],[.46,.86],[.46,1.8],[-.46,1.8]],.012,0,0,.6,{c:'#aebcc0',m:METAL},{rx:0});
-    m.torus(-.24,1.0,.34,.17,.018,DARK,{n:5,m:16,flat:false});m.bar([-.24,1.0,.34],[-.24,.7,.62],.018,DARK,5);
+    // Open windscreen, with a cowl sloping between the front uprights.
+    m.box(1,.15,.035,0,.91,.69,DARK,{rx:-.196});
+    m.box(1,.028,.04,0,1.77,.514,DARK);
+    m.torus(-.24,1.0,.34,.17,.018,DARK,{n:4,m:16,flat:false});m.bar([-.24,1.0,.34],[-.24,.7,.62],.018,DARK,5);
+    m.bar([-.41,1,.34],[-.07,1,.34],.014,DARK,5);
     for (const s of [-1,1]) {m.post(s*.25,.62,-.98,.78,.13,{c:s<0?'#22303f':'#6a1f22',m:CLOTH},10,.15);for (let k=0;k<3;k++) m.bar([s*.25+k*.05-.05,1.35,-.98],[s*.25+k*.07-.07,1.66,-1.0+k*.03],.014,GALV,4);m.ball(s*.25+.07,1.68,-.98,.045,DARK,6,4);}
     for (const s of [-1,1]) m.box(.12,.08,.03,s*.36,.62,1.2,{c:'#eef0ea',m:PLASTIC});
   },
@@ -70,7 +93,7 @@ const pieces={
 for (const yards of FLIGHT) pieces[`yardBoard${yards}`]=m=>{
   for (const s of [-1,1]) m.box(.07,.9,.07,s*.45,.45,0,WOODEN);
   m.box(1.3,.72,.05,0,1.05,0,WHITE);
-  for (const z of [.032,-.032]) digits(m,yards,0,1.05,z,.46,{c:'#1a1c1e',m:MATTE});
+  distanceBoard(m,yards);
 };
 const RANGE={teeMarker:80,teeSign:150,ballWasher:110,yardPost:150,rake:60,puttFlag:100,bagStand:100,cart:240,discBasket:200,discTee:150,discSign:140};
 const NOSHADOW=new Set(['teeMarker','rake','puttFlag','discTee']);

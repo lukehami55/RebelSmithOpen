@@ -4,6 +4,8 @@ import {CATALOGUE} from './catalogue.js';
 import {assignPlaces,recipeFor,shareBays} from './match.js';
 import {departmentOf,sameBusiness,signText,unfit} from './names.js';
 import {WALL} from '../buildings/style.js';
+import {Sink} from '../buildings/mesh.js';
+import {blade,entryShade,gableEntry,stripes} from './pieces.js';
 
 const place=(name,x=0,z=0,o={})=>({id:name+x,name,brand:'',category:'restaurant',kinds:['food_and_drink','restaurant'],confidence:.9,x,z,...o});
 const box=(id,kind,w,n,e,s,name='')=>({id,kind,ring:[[w,n],[e,n],[e,s],[w,s]],box:[w,n,e,s],area:(e-w)*(s-n),name});
@@ -27,6 +29,51 @@ test('a brand needs its own name, not a word of it',()=>{
   assert.equal(recipeFor(place('Shell Knob Dental',0,0,{category:'dentist',kinds:['health_care']})),null);
   assert.equal(recipeFor(place('Safeway Driving School',0,0,{brand:'Safeway Driving School',category:'driving_school',kinds:['education']})),null);
   assert.equal(recipeFor(place('Chase Field',0,0,{category:'stadium',kinds:['sports']})),null);
+});
+
+test('standalone restaurant profiles change the silhouette within the same entrance clearance',()=>{
+  const e={len:12,F:(s,y,d)=>[s,y,d],at:(s,d)=>[s,d]},pal={accent:[.8,.3,.1],coping:[.1,.1,.12]};
+  const build=name=>{
+    const r=recipeFor(place(name)),sink=new Sink();
+    blade(sink,e,3,.9,0,6,pal.accent,2,r.profile);
+    entryShade(sink,e,6,2.85,1.3,pal,r.profile);
+    stripes(sink,e,0,e.len,4.6,r.stripes);
+    const {meshes}=sink.output();
+    assert.ok(sink.counts().all<=32);
+    const p=meshes.find(m=>m.castShadow).position;
+    let left=0,right=0;
+    for (let i=0;i<p.length;i+=3) {
+      const [x,y,z]=p.subarray(i,i+3);
+      if (x<4) continue;
+      assert.ok(y>=2.85 && y<=3.06 && z>=0 && z<=1.3);
+      if (x<6) left=Math.max(left,z);
+      else right=Math.max(right,z);
+    }
+    return Math.sign(right-left);
+  };
+  assert.equal(build("McDonald's"),-1);
+  assert.equal(build('Taco Bell'),1);
+  assert.equal(build('KFC'),0);
+  const r=recipeFor(place('Caribou Coffee')),sink=new Sink();
+  const g=gableEntry(sink,e,6,5,{floor:0,ground:0,eave:3.2,rise:1.6,depth:1.7,tint:pal.coping,wall:pal.accent,
+    code:WALL.batten,trim:pal.coping,baseCode:WALL.stone,seed:3,profile:r.profile});
+  assert.equal(r.profile,'lodge');
+  assert.equal(g.colliders.length,2);
+  assert.ok(sink.counts().all<=74);
+  const wall=sink.output().meshes.find(m=>m.material==='bldgWall');
+  // Stone piers must have full-scale mapping on the sides, not constant UVs.
+  assert.ok(wall.uv.some((u,i)=>Math.floor(wall.extra.aWall.array[i+1]/256)===WALL.stone && u>.5));
+});
+
+test('new restaurant recipes are limited to appropriate footprint ranges',()=>{
+  for (const name of ['Dutch Bros Coffee',"Scooter's Coffee"]) {
+    const r=recipeFor(place(name));
+    assert.ok(r.food && r.drive && r.fit[0]<60 && r.fit[1]<400);
+  }
+  for (const name of ["Taco John's",'In-N-Out Burger']) {
+    const r=recipeFor(place(name));
+    assert.ok(r.food && r.drive && r.fit[0]>60 && r.fit[1]<1000);
+  }
 });
 
 test('names are lettered as signs carry them',()=>{

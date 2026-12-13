@@ -38,7 +38,10 @@ export function fold(packet) {
   const same=v=>{for (const {bytes,step} of list) for (let k=v*step,e=k+step;k<e;k++) if (bytes[k]!==bytes[k-step]) return false;return true;};
   const starts=[];
   for (let v=0;v<n;v++) if (!v || !same(v)) {starts.push(v);if (starts.length>n*.5) return null;}
-  const runs=Uint32Array.from(starts),shared=list.map(({name,array,size})=>{
+  // Both starts and loose indices address vertices, even when a cell has
+  // more than 65535 indices. Span lengths and the original GPU type are independent.
+  const VertexIndex=n<=65536?Uint16Array:Uint32Array;
+  const runs=VertexIndex.from(starts),shared=list.map(({name,array,size})=>{
     const out=new array.constructor(runs.length*size);
     for (let r=0;r<runs.length;r++) for (let k=0;k<size;k++) out[r*size+k]=array[runs[r]*size+k];
     return {name,size,array:out};
@@ -60,7 +63,7 @@ export function fold(packet) {
     i+=3;
   }
   close();
-  return {n,corner,which:points<65536?Uint16Array.from(which):which,runs,shared,spans:Uint32Array.from(spans),loose:Uint32Array.from(loose),
+  return {n,corner,which:points<=65536?Uint16Array.from(which):which,runs,shared,spans:Uint32Array.from(spans),loose:VertexIndex.from(loose),
     count:index.length,wide:index instanceof Uint32Array,extra:Object.fromEntries(Object.entries(packet.extra ?? {}).map(([k,a])=>[k,{itemSize:a.itemSize,normalized:a.normalized}]))};
 }
 

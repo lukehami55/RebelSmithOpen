@@ -1,5 +1,6 @@
 // Court and field equipment prototypes, true size. +z faces play (the way a hoop, goal or bench looks).
 import * as THREE from 'three';
+import {backboard} from './backboard.js';
 import {Model,METAL,PLASTIC,WOOD,CLOTH,STONE,MATTE,LAMP,FLAG} from './model.js';
 
 const FRAME={s:1,m:METAL},GALV={c:'#a5abae',m:METAL},DARK={c:'#25282b',m:METAL},WHITE={c:'#e8e8e4',m:PLASTIC},ORANGE={c:'#d2541c',m:METAL},ALU={c:'#b9bec1',m:METAL};
@@ -13,19 +14,10 @@ const pieces={
   netBand(m) {m.box(1,.065,.012,0,0,0,WHITE);},
   centreStrap(m) {m.box(.05,.9,.014,0,.45,0,WHITE);},
   hoop(m) {
-    // Gooseneck pole behind the baseline; rim centre 1.2 m in front of the board line.
-    m.tube([[0,0,-1.25],[0,2.1,-1.25],[0,2.9,-1.1],[0,3.2,-.5],[0,3.2,-.06]],.07,FRAME,{n:9,steps:18});
-    m.bar([0,2.75,-1.14],[0,3.5,-.05],.03,FRAME,6);
-    const w=.915,h=.535,y=3.425;
-    m.box(w*2,h*2,.03,0,y,0,{c:'#eceeee',m:PLASTIC});
-    const line=(x0,y0,x1,y1)=>{m.box(Math.abs(x1-x0)+.05,Math.abs(y1-y0)+.05,.034,(x0+x1)/2,y+(y0+y1)/2,0,{c:'#b0302a',m:PLASTIC});};
-    line(-w+.03,h-.03,w-.03,h-.03);line(-w+.03,-h+.03,w-.03,-h+.03);line(-w+.03,-h+.03,-w+.03,h-.03);line(w-.03,-h+.03,w-.03,h-.03);
-    line(-.3,-.36,.3,-.36);line(-.3,.1,.3,.1);line(-.3,-.36,-.3,.1);line(.3,-.36,.3,.1);
-    m.torus(0,3.05,.38,.2286,.014,ORANGE,{n:5,m:18});
-    m.box(.16,.1,.18,0,3.04,.08,ORANGE);
-    // Net: an open cone of cords.
-    for (let k=0;k<9;k++) {const a=k/9*Math.PI*2,b=(k+.5)/9*Math.PI*2,p=[Math.cos(a)*.22,3.04,.38+Math.sin(a)*.22],q=[Math.cos(b)*.15,2.82,.38+Math.sin(b)*.15],r=[Math.cos(a)*.12,2.62,.38+Math.sin(a)*.12];
-      m.bar(p,q,.006,WHITE,3).bar(q,r,.006,WHITE,3);m.bar([Math.cos((k+1)/9*Math.PI*2)*.22,3.04,.38+Math.sin((k+1)/9*Math.PI*2)*.22],q,.006,WHITE,3);}
+    m.tube([[0,0,-1.25],[0,2.1,-1.25],[0,2.9,-1.1],[0,3.2,-.5],[0,3.2,-.025]],.07,FRAME,{n:9,steps:14});
+    for (const s of [-1,1]) m.bar([0,2.75,-1.14],[s*.46,3.5,-.015],.03,FRAME,6);
+    m.box(.23,.38,.045,0,3.2,-.035,FRAME);
+    backboard(m);
   },
   soccerGoal(m) {
     const w=3.66,h=2.44,r=.06;
@@ -87,10 +79,33 @@ const pieces={
   scoreboard(m) {
     for (const x of [-2.2,2.2]) m.box(.2,4.6,.2,x,2.3,-.12,FRAME);
     m.box(5.6,2.3,.22,0,3.9,0,{s:4,m:MATTE});
-    m.box(5.2,.42,.02,0,4.72,.12,WHITE);
-    for (let r=0;r<2;r++) for (let k=0;k<8;k++) {m.box(.4,.46,.02,-1.7+k*.56,4.15-r*.62,.12,{c:'#121315',m:PLASTIC});m.box(.2,.05,.022,-1.7+k*.56,4.3-r*.62,.122,{c:'#7c2a12',m:LAMP});m.box(.2,.05,.022,-1.7+k*.56,4.0-r*.62,.122,{c:'#7c2a12',m:LAMP});for (const s of [-1,1]) m.box(.05,.3,.022,-1.7+k*.56+s*.1,4.15-r*.62,.122,{c:'#7c2a12',m:LAMP});}
-    for (let r=0;r<2;r++) m.box(.7,.3,.02,-2.35,4.15-r*.62,.12,WHITE);
-    for (let k=0;k<3;k++) m.box(.62,.3,.02,-1.4+k*1.4,3.02,.12,{c:'#c9962a',m:PLASTIC});
+    // Permanent lettering remains legible when the displays are off between games.
+    const type={G:[7,4,5,5,7],U:[5,5,5,5,7],E:[7,4,7,4,7],S:[7,4,7,1,7],T:[7,2,2,2,2],
+      H:[5,5,7,5,5],O:[7,5,5,5,7],M:[5,7,7,5,5],R:[7,5,7,6,5],
+      1:[2,6,2,2,7],2:[7,1,7,4,7],3:[7,1,7,1,7],4:[5,5,7,1,1],5:[7,4,7,1,7],
+      6:[7,4,7,5,7],7:[7,1,2,2,2],8:[7,5,7,5,7],9:[7,5,7,1,7]};
+    const ink=[],sockets=[],segments=[];
+    const rect=(x,y,w,h,z)=>[[x-w/2,y-h/2,z],[x+w/2,y-h/2,z],[x+w/2,y+h/2,z],[x-w/2,y+h/2,z]];
+    const label=(word,x,y,u)=>{
+      for (let i=0;i<word.length;i++) type[word[i]].forEach((bits,j)=>{
+        const cx=x+(i-(word.length-1)/2)*4*u,cy=y+(2-j)*u;
+        if (bits===7) ink.push(rect(cx,cy,3*u,u,.119));
+        else for (let k=0;k<3;k++) if (bits&(4>>k)) ink.push(rect(cx+(k-1)*u,cy,u,u,.119));
+      });
+    };
+    m.box(5.36,1.94,.03,0,3.9,.1,{c:'#1d3038',m:MATTE});
+    label('GUEST',-2.16,4.1,.044);label('HOME',-2.16,3.42,.044);
+    for (let k=0;k<12;k++) {
+      const x=-1.48+k*.35+(k>=9?.17:0);
+      label('123456789RHE'[k],x,4.63,.048);
+      for (const y of [4.1,3.42]) {
+        sockets.push(rect(x,y,.314,.51,.12));
+        for (const dy of [-.18,0,.18]) segments.push(rect(x,y+dy,.15,.033,.124));
+        for (const s of [-1,1]) for (const t of [-1,1]) segments.push(rect(x+s*.09,y+t*.09,.033,.134,.124));
+      }
+    }
+    m.faces(ink,WHITE).faces(sockets,{c:'#101315',m:PLASTIC}).faces(segments,{c:'#482c21',m:MATTE});
+    for (const y of [3.06,4.39,4.8]) m.box(5.32,.025,.075,0,y,.142,ALU);
   },
   umpireChair(m) {
     for (const x of [-.4,.4]) for (const z of [-.55,.45]) m.bar([x,0,z],[x*.6,1.85,z*.35],.028,GREEN,6);

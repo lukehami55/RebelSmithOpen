@@ -1,6 +1,7 @@
 // Main thread. Range and venue prototypes, true size. +z faces play (down the range, or out of a bay).
 import * as THREE from 'three';
 import {Model,METAL,PLASTIC,WOOD,CLOTH,MATTE,LAMP,STONE} from '../recreation/model.js';
+import {panel} from '../buildings/panels.js';
 
 const STEEL={c:'#8c9296',m:METAL},DARK={c:'#25282b',m:METAL},WHITE={c:'#ecebe6',m:PLASTIC},GREEN={c:'#2f5a35',m:CLOTH},RUBBER={c:'#1a1b1d',m:MATTE},WOODEN={c:'#6f5238',m:WOOD};
 const SEGMENTS=['abcdef','bc','abged','abgcd','fgbc','afgcd','afgedc','abc','abcdefg','abcdfg'];
@@ -45,10 +46,16 @@ const pieces={
   },
   // One hitting bay on one floor, 4.6 m wide: a mat and tee at the edge, the dispenser and its screen, a sofa and table behind.
   bay(m) {
-    m.box(1.6,.03,1.6,0,.015,.6,GREEN);m.post(0,.03,.6,.05,.02,RUBBER,6);
-    m.box(.55,1.1,.45,-1.5,.55,.2,{s:5,m:PLASTIC});m.box(.42,.3,.03,-1.5,1.25,.44,{c:'#2c4f6e',m:LAMP});
-    m.box(1.1,.65,.05,1.4,1.55,-.9,{c:'#33597a',m:LAMP});m.box(1.16,.7,.04,1.4,1.55,-.93,DARK);m.post(1.6,0,-.9,1.15,.03,DARK,6);
-    m.box(2.6,.42,.85,0,.21,-2.6,{s:4,m:CLOTH});m.box(2.6,.5,.2,0,.62,-2.95,{s:4,m:CLOTH});m.box(1.2,.05,.6,0,.45,-1.7,WOODEN);m.post(0,0,-1.7,.43,.05,DARK,6);
+    m.box(1.6,.03,1.6,0,.015,.6,GREEN);m.post(0,.03,.6,.05,.02,RUBBER,5);
+    m.box(.55,1.1,.45,-1.5,.55,.2,{s:5,m:PLASTIC});m.box(.47,.36,.06,-1.5,1.27,.391,DARK);
+    panel(m,.405,.282,-1.5,1.27,.426,{c:'#2c4f6e',m:LAMP});panel(m,.29,.15,-1.5,.43,.434,RUBBER);
+    // The display has a dark, solid back toward the lounge and a face
+    // toward the mat. Extend the mounting post into the bezel.
+    m.box(1.16,.7,.055,1.4,1.55,-.93,DARK);m.bar([1.4,0,-.93],[1.4,1.31,-.93],.038,DARK,6);
+    panel(m,1.074,.614,1.4,1.55,-.896,{c:'#33597a',m:LAMP});
+    panel(m,.33,.56,1.73,1.55,-.89,{c:'#183448',m:LAMP});
+    for (const y of [1.39,1.51,1.63,1.75]) panel(m,.24,.027,1.73,y,-.884,{c:'#68b9ae',m:LAMP});
+    m.box(2.6,.42,.85,0,.21,-2.6,{s:4,m:CLOTH});m.box(2.6,.5,.2,0,.62,-2.95,{s:4,m:CLOTH});m.box(1.2,.05,.6,0,.45,-1.7,WOODEN);m.bar([0,0,-1.7],[0,.43,-1.7],.05,DARK,6);
   },
   // One stall of a tee line: a mat, a rubber tee, a ball tray, a low divider to one side.
   stall(m) {

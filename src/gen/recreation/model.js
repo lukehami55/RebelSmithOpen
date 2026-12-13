@@ -30,6 +30,18 @@ export class Model {
     return geometry.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz)),new THREE.Vector3(1,1,1)));
   }
   box(w,h,d,x,y,z,paint,{rx=0,ry=0,rz=0}={}) {return this.add(this.place(new THREE.BoxGeometry(w,h,d),x,y,z,rx,ry,rz),paint);}
+  /** Printed or recessed detail. Four corners per mark, counter-clockwise from outside. */
+  faces(quads,paint) {
+    const g=new THREE.BufferGeometry(),points=[],index=[];
+    for (const quad of quads) {
+      const k=points.length/3;
+      for (const p of quad) points.push(...p);
+      index.push(k,k+1,k+2,k,k+2,k+3);
+    }
+    g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+    g.setIndex(index);
+    return this.add(g,paint);
+  }
   /** Upright cylinder from y to y+h. */
   post(x,y,z,h,r,paint,n=8,top=r) {return this.add(this.place(new THREE.CylinderGeometry(top,r,h,n),x,y+h/2,z),paint);}
   disc(x,y,z,r,paint,n=20) {return this.add(this.place(new THREE.CircleGeometry(r,n),x,y,z,-Math.PI/2),paint);}
@@ -67,8 +79,8 @@ export class Model {
     g.translate(0,0,-depth/2);
     return this.add(this.place(g,x,y,z,rx,ry),paint);
   }
-  /** Grid of points [row][column] as a sheet with thickness; both faces and the long rims. */
-  sheet(rows,thickness,paint,{inner=null}={}) {
+  /** Grid of points [row][column] with two faces. Optionally close the exposed ends. */
+  sheet(rows,thickness,paint,{inner=null,ends=false}={}) {
     const R=rows.length,C=rows[0].length;
     const at=(i,j)=>V(rows[Math.max(0,Math.min(R-1,i))][Math.max(0,Math.min(C-1,j))]);
     const normal=(i,j)=>{
@@ -78,10 +90,11 @@ export class Model {
       if (n.lengthSq()<1e-9) {const k=i<R/2?i+1:i-1;n.crossVectors(at(k,j+1).sub(at(k,j-1)),at(k+1,j).sub(at(k-1,j)));}
       return n.normalize();
     };
+    const normals=rows.map((row,i)=>row.map((_,j)=>normal(i,j)));
     const face=(flip)=>{
       const p=[],n=[],idx=[];
       for (let i=0;i<R;i++) for (let j=0;j<C;j++) {
-        const q=normal(i,j),o=at(i,j);
+        const q=normals[i][j],o=at(i,j);
         if (flip) o.addScaledVector(q,-thickness);
         p.push(o.x,o.y,o.z);
         n.push(...(flip?[-q.x,-q.y,-q.z]:[q.x,q.y,q.z]));
@@ -98,6 +111,17 @@ export class Model {
     };
     this.add(face(false),inner ?? paint);
     this.add(face(true),paint);
+    if (ends) {
+      const quads=[];
+      for (const i of [0,R-1]) {
+        const lip=rows[i].map((_,j)=>at(i,j).addScaledVector(normals[i][j],-thickness).toArray());
+        for (let j=0;j<C-1;j++) {
+          const q=[rows[i][j+1],rows[i][j],lip[j],lip[j+1]];
+          quads.push(i===0?q:q.reverse());
+        }
+      }
+      this.faces(quads,paint);
+    }
     return this;
   }
   build() {

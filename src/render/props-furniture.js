@@ -1,33 +1,43 @@
 import * as THREE from 'three';
-import {C,at,box,cyl,disc,rod,tube,turned,slab,clipped,tint} from './props-shapes.js';
+import {C,at,box,cyl,disc,inset,rod,section,tube,turned,slab,clipped,tint} from './props-shapes.js';
 import {panel} from './props-signs.js';
 
 function hydrant() {
-  const paint='#ad362b',cap='#9d392d';
-  const pieces=[turned([[.147,-.18],[.147,.054],[.113,.074],[.106,.483],[.143,.505],[.143,.538],[.109,.563],[.085,.637],[.044,.661]],paint,6,0,'top'),
-    turned([[.034,.662],[.034,.709]],C.iron,5,0,'top')];
+  const paint='#b53a2c',cap='#a33023';
+  // Iron shoe, enamel barrel, dark flange joint and bonnet. The pentagonal
+  // operating nuts have flat faces, unlike the round castings behind them.
+  function nut(r,y,h) {
+    const g=turned([[r,y],[r,y+h]],C.iron,5,0,'top');
+    g.computeVertexNormals();
+    return g;
+  }
+  const pieces=[turned([[.135,-.18],[.13,.058,'#593932'],[.107,.084,cap],[.107,.49],[.141,.505,'#6a2822'],[.141,.547],[.065,.65]],paint,8,0,'top'),
+    nut(.033,.65,.059)];
   for(const [dx,dz,r,height] of [[1,0,.058,.39],[-1,0,.058,.39],[0,1,.083,.335]]) {
-    const port=turned([[r*.84,.073],[r*1.08,.159],[r*1.08,.189]],cap,5,0,'top');
-    const nut=turned([[r*.43,.188],[r*.43,.22]],C.iron,5,0,'top');
-    for(const g of [port,nut]) pieces.push(at(g.rotateX(Math.PI/2).rotateY(Math.atan2(dx,dz)),0,height,0));
+    const port=turned(dz?[[r*.84,.058],[r*1.08,.14,'#642720'],[r*1.08,.189]]:[[r*.82,.061],[r*1.08,.189]],cap,dz?7:6,0,'top');
+    const head=nut(r*.43,.188,.032);
+    for(const g of [port,head]) pieces.push(at(g.rotateX(Math.PI/2).rotateY(Math.atan2(dx,dz)),0,height,0));
   }
   return pieces;
 }
 function bench() {
   const pieces=[];
   for(const x of [-.63,.63]) {
-    pieces.push(box(.115,.19,.53,C.dark,x,-.062,-.045),rod([x,.03,.13],[x,.44,.095],.034,C.dark,5),
-      rod([x,.035,-.24],[x,.90,-.345],.034,C.dark,5),box(.07,.055,.46,C.dark,x,.415,-.055),
-      tube([[x,.39,.13],[x,.64,.13],[x,.65,-.15],[x,.63,-.30]],.023,C.dark,4,4));
+    pieces.push(section(.115,.19,.53,C.dark,x,-.062,-.045,'rlufb'),rod([x,.03,.13],[x,.44,.095],.034,C.dark,5),
+      rod([x,.03,-.24],[x,.90,-.345],.034,C.dark,5),section(.07,.055,.46,C.dark,x,.415,-.055,'rldfb'),
+      tube([[x,.42,.13],[x,.64,.13],[x,.65,-.15],[x,.63,-.31]],.023,C.dark,4,4));
   }
-  for(const [i,z] of [-.20,-.074,.052,.178].entries()) pieces.push(box(1.65,.04,.114,i%2?'#855e40':'#98714e',0,.46,z));
-  for(const [i,y] of [.625,.76,.895].entries()) pieces.push(at(box(1.65,.111,.04,i===1?'#936949':'#866145'),0,y,-.278-(y-.62)*.16,-.16));
+  for(const [i,z] of [-.20,-.074,.052,.178].entries()) pieces.push(box(1.65,.04,.114,['#89634a','#936849','#9e7554','#936f4d'][i],0,.46,z));
+  for(const [i,y] of [.625,.76,.895].entries()) pieces.push(at(box(1.65,.111,.04,['#805a3c','#936949','#9e7856'][i]),0,y,-.278-(y-.62)*.16,-.16));
   return pieces;
 }
 function bin() {
-  const pieces=[turned([[.244,-.14],[.258,.07],[.231,.10],[.261,.86],[.285,.879],[.282,.94],[.175,.975],[.16,.95],[.145,.85]],C.dark,8,0,'top'),
-    disc(.15,'#171d1d',0,0,0,8).rotateX(-Math.PI/2).translate(0,.887,0)];
-  for(let k=0;k<8;k++){const a=k*Math.PI/4;pieces.push(box(.023,.68,.029,'#596361',Math.sin(a)*.253,.48,Math.cos(a)*.253,a));}
+  // Recessed dark liner inside a rolled rim, with open-backed vertical slats.
+  const pieces=[turned([[.244,-.14],[.258,.10],[.255,.857,'#212a2b'],[.285,.879],[.282,.94],[.175,.975,'#586565'],[.145,.85,'#151a1a']],C.dark,12,0,'top')];
+  for(let k=0;k<12;k++) {
+    const a=k*Math.PI/6;
+    pieces.push(section(.068,.777,.023,'#465556',Math.sin(a)*.257,.478,Math.cos(a)*.257,'rlf',a));
+  }
   return pieces;
 }
 // A common mailbox topology changes its crown, door and bracket for the three published slots.
@@ -56,27 +66,36 @@ function mailbox() {
 function shelter() {
   const pieces=[];
   for(const x of [-1.6,1.6]) for(const z of [-.60,.60])
-    pieces.push(box(.16,.59,.16,C.steel,x,-.255,z),box(.066,2.41,.066,C.dark,x,1.226,z));
+    pieces.push(section(.16,.59,.16,C.steel,x,-.255,z,'rlufb'),section(.066,2.41,.066,C.dark,x,1.226,z));
   // Gaskets and two ceramic safety bands remain visible edge-on to the panes.
   for(const x of [-1.59,1.59]) {
-    pieces.push(box(.021,.026,1.12,C.glass,x,2.21,0),box(.021,.035,1.12,C.glass,x,.31,0),
-      box(.016,.045,1.12,'#a2bdba',x,1.36,0),box(.012,.017,1.12,C.glass,x,1.43,0));
+    pieces.push(section(.021,.026,1.14,C.dark,x,2.21,0,'rlud'),section(.021,.035,1.14,C.dark,x,.31,0,'rlud'),
+      section(.016,.045,1.14,'#cdd8d3',x,1.36,0,'rl'),section(.012,.017,1.14,C.glass,x,1.43,0,'rl'));
   }
-  for(const y of [.31,1.36,1.43,2.21]) pieces.push(box(3.13,y===1.36?.047:.027,.017,C.glass,0,y,-.6));
+  for(const y of [.31,1.36,1.43,2.21]) {
+    const band=y===1.36 || y===1.43;
+    pieces.push(section(3.14,y===1.36?.047:.027,.017,band?'#cdd8d3':C.dark,0,y,-.6,band?'fb':'udfb'));
+  }
   pieces.push(box(.05,2.13,.05,C.dark,.51,1.25,-.60),box(.71,1.06,.09,C.steel,1.04,1.47,-.575),
-    panel(.637,.97,20,1.04,1.47,-.527));
+    panel(.637,.97,20,1.04,1.47,-.527),
+    box(.68,.081,.11,'#1e656e',1.04,2.039,-.575),
+    inset(.50,.023,'#e9e9d7',1.04,2.039,-.518));
   for(const x of [-1.02,.26]) pieces.push(box(.09,.71,.11,C.dark,x,.16,-.30),box(.1,.045,.44,C.dark,x,.44,-.30));
-  for(const z of [-.44,-.295,-.15]) pieces.push(box(2.12,.045,.125,'#a58a69',-.37,.49,z));
+  for(const [i,z] of [-.44,-.295,-.15].entries()) pieces.push(box(2.12,.045,.125,['#866246','#a5815c','#977653'][i],-.37,.49,z));
   pieces.push(box(2.12,.13,.04,'#9e8264',-.37,.79,-.50),...[-1.02,.26].map(x=>box(.048,.36,.05,C.dark,x,.63,-.512)));
   const roof=[[-.80,0],[.80,0],[.80,.073],[.46,.153],[0,.184],[-.46,.153],[-.80,.073]];
   pieces.push(at(slab(roof,3.5,'#586666'),0,2.40,0,0,Math.PI/2),
-    box(3.55,.067,.074,C.dark,0,2.426,.8),box(3.55,.067,.074,C.dark,0,2.426,-.8));
+    box(3.55,.067,.074,C.dark,0,2.426,.8),box(3.55,.067,.074,C.dark,0,2.426,-.8),
+    box(3.49,.096,.016,'#296d75',0,2.46,.842),box(1.65,.04,.15,C.dark,0,2.384,.18),
+    inset(1.56,.098,C.lens,0,0,0,0,5).rotateX(Math.PI/2).translate(0,2.362,.18));
   return pieces;
 }
 function cluster() {
   const p=[box(.44,.32,.46,C.concrete,0,-.10,0),box(.16,.78,.21,C.steel,0,.43,0),
     box(1.13,.87,.43,'#9d9d8b',0,1.17,0),box(1.19,.056,.48,'#777e71',0,1.631,0)];
-  for(const x of [-.361,0,.361]) for(const y of [.90,1.17,1.44]) p.push(box(.349,.253,.014,'#b9b9a7',x,y,.219),disc(.014,C.dark,x+.12,y,.229,5));
+  for(const x of [-.361,0,.361]) for(const y of [.90,1.17,1.44]) p.push(
+    section(.349,.253,.014,'#b9b9a7',x,y,.219,'rludf'),disc(.014,C.dark,x+.12,y,.229,5),
+    inset(.097,.028,'#ecebdd',x-.091,y+.069,.228));
   return p;
 }
 function vending() {
@@ -101,14 +120,26 @@ function meter() {
 function cabinet(w,h,d,color) {
   const p=[box(w+.14,.34,d+.15,C.concrete,0,-.09,0),box(w,h,d,color,0,h/2+.065,0),box(w+.036,.042,d+.044,color,0,h+.082,0)];
   for(const s of [-1,1]) p.push(box(w*.474,h*.90,.018,color,s*w*.243,h*.54,d/2+.01),box(.022,h*.105,.024,C.iron,s*w*.054,h*.54,d/2+.025));
-  for(let i=0;i<4;i++) p.push(box(w*.27,.015,.023,C.iron,-w*.24,h*.32+i*.037,d/2+.025));
+  for(let i=0;i<4;i++) p.push(inset(w*.27,.016,C.iron,-w*.24,h*.32+i*.037,d/2+.022),
+    inset(w*.27,.008,C.edge,-w*.24,h*.32+i*.037+.012,d/2+.022));
+  p.push(inset(.115,.082,'#dac285',w*.29,h*.81,d/2+.023),
+    inset(.088,.015,C.iron,w*.29,h*.82,d/2+.025),inset(.055,.008,C.iron,w*.29,h*.799,d/2+.025));
   return p;
 }
 function planter() {
-  const p=[turned([[.45,-.22],[.45,.06],[.54,.51],[.56,.54],[.56,.60],[.485,.60],[.484,.526]],'#a79c89',8),
-    cyl(.48,.48,.012,'#534d40',0,.522,0,8)];
-  // A few blades mark the soil line, leaving room for a separate planting instance.
-  for(let i=0;i<7;i++){const a=i*2.40;p.push(at(slab([[-.027,0],[.029,0],[.047,.15],[0,.25]],.008,'#687551'),Math.sin(a)*.20,.53,Math.cos(a)*.20,.43,a));}
+  const p=[turned([[.45,-.22],[.45,.06,'#776c5b'],[.54,.51],[.56,.54,'#817461'],[.56,.60],[.485,.60,'#beb19a'],[.484,.526,'#534d40']],'#a79c89',10,0,'top')];
+  // A low rosette keeps the centre free for a mapped tree. Back-to-back
+  // folded leaves spend their triangles on the profile instead of thickness.
+  const leaf=new THREE.BufferGeometry();
+  leaf.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,-.076,.62,.07,0,1,.21,.076,.62,.07,0,.60,.11],3));
+  leaf.setIndex([0,3,4,4,3,2,0,4,1,1,4,2,0,4,3,4,2,3,0,1,4,1,2,4]);
+  const blades=['#536949','#76884d','#657a43'].map(c=>tint(leaf,c));
+  for(const g of blades) g.computeVertexNormals();
+  for(let i=0;i<12;i++) {
+    const a=i*2.4,h=.23+(i%4)*.052,r=.16+(i%3)*.054,g=blades[i%3].clone();
+    g.scale(1,h,1);
+    p.push(at(g,Math.sin(a)*r,.521,Math.cos(a)*r,0,a));
+  }
   return p;
 }
 function grate() {

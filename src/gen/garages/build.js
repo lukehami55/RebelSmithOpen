@@ -297,8 +297,16 @@ export function entrance(sink,b,W,f,door,g,lamp,extra) {
   for (let v=v0+.28;v<v1-.51;v+=.52) face(b,[W(front,v,h),W(front,v+.19,h),W(front,v+.3,h+.16),W(front,v+.11,h+.16)],dark,paintFinish,out);
   const ug=door.u-o*2.6,F=(s,y,q)=>W(ug+s,v0+q,y);
   box(b,F,-.22,.22,0,1.28,-.36,-.035,YELLOW,paintFinish,'d');
-  box(b,F,-.17,.17,.82,1.2,-.035,-.01,dark,paintFinish,'b');
-  box(b,F,-.10,.10,1.02,1.12,-.01,0,[.55,.85,.74],lamp,'b');
+  // A bezel, LCD, ticket slot and call button, all on the aisle face.
+  const [dx,dz]=f.dir(0,1),panel=(x,y,w,h,z,c,finish=paintFinish)=>
+    face(b,[F(x,y,z),F(x+w,y,z),F(x+w,y+h,z),F(x,y+h,z)],c,finish,[dx,0,dz]);
+  panel(-.17,.81,.34,.41,-.03,dark);
+  panel(-.128,1.036,.256,.133,-.024,[.33,.72,.61],lamp);
+  panel(-.09,1.084,.137,.024,-.019,dark);
+  panel(-.13,.914,.2,.055,-.024,[.36,.37,.38]);
+  panel(-.11,.93,.16,.021,-.019,[.008,.009,.01]);
+  panel(.097,.917,.045,.045,-.024,[.63,.19,.052],lamp);
+  panel(-.16,.22,.32,.01,-.03,dark);
   sink.colliders.push({type:'prism',kind:'post',ring:[[-.22,-.36],[.22,-.36],[.22,0],[-.22,0]].map(([a,c])=>f.world(ug+a,v0+c)),y0:W(0,0,0)[1],y1:W(0,0,1.28)[1]});
   box(b,(s,yy,q)=>W(door.u-o*1.2+s,q,yy),-.25,.25,g.fh-SLAB-.3,g.fh-SLAB-.05,door.v-.8,door.v+.8,[1,.95,.85],lamp,'u');
 }

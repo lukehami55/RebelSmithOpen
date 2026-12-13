@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import {Model,METAL,PLASTIC,WOOD,CLOTH,STONE,MATTE} from '../recreation/model.js';
 import {pieceFactories} from '../recreation/pieces.js';
+import {backboard} from '../recreation/backboard.js';
 
 const CEDAR={c:'#9a7350',m:WOOD},DARKWOOD={c:'#6a4d36',m:WOOD},WHITE={c:'#e6e3dc',m:MATTE},GALV={c:'#a5abae',m:METAL},DARK={c:'#222528',m:METAL},GREY={c:'#9aa09f',m:METAL},SHINGLE={c:'#5a5652',m:STONE},
   STONY={c:'#8d867b',m:STONE},SOIL={c:'#3d2e22',m:STONE},LEAF={c:'#48683a',m:MATTE},WATER={c:'#57a9b8',m:PLASTIC},SIDING={s:5,m:MATTE},TRIM={s:1,m:MATTE};
@@ -17,9 +18,27 @@ const pieces={
     for (const s of [-1,1]) for (const z of [-1,1]) m.box(.09,h,.09,s*(w/2),.08+h/2,z*(d/2),TRIM);
     const z=d/2+.015;
     m.box(1.34,1.72,.04,0,.96,z,TRIM);
-    for (const s of [-1,1]) {m.box(.6,1.62,.05,s*.31,.95,z+.012,SIDING);m.beam([s*.06,.2,z+.045],[s*.56,1.7,z+.045],.07,.02,TRIM);m.box(.05,.12,.06,s*.06,.98,z+.04,DARK);}
-    for (let k=0;k<7;k++) for (const s of [-1,1]) m.box(.008,.012,d-.1,s*(w/2+.003),.35+k*.24,0,{c:'#4c4a46',m:MATTE});
+    const laps=[],straps=[];
+    for (const s of [-1,1]) {
+      m.box(.6,1.62,.05,s*.31,.95,z+.012,SIDING);
+      m.beam([s*.56,.2,z+.045],[s*.06,1.7,z+.045],.02,.07,TRIM);
+      m.box(.05,.12,.06,s*.06,.98,z+.04,DARK);
+      for (const y of [.32,1.58]) {
+        const face=(x,v)=>[s*x,y+v,z+.043];
+        const strap=[face(.39,-.012),face(.65,-.025),face(.65,.025),face(.39,.012)];
+        straps.push(s>0?strap:strap.reverse());
+      }
+      for (let k=0;k<7;k++) {
+        const x=s*(w/2+.003),y=.35+k*.24;
+        laps.push([[x,y,s*1.45],[x,y,-s*1.45],[x,y+.012,-s*1.45],[x,y+.012,s*1.45]]);
+      }
+      m.box(.055,.12,d+.32,s*(w/2+.14),h-.08,0,TRIM);
+      m.beam([0,t+.115,d/2+.16],[s*(w/2+.15),h-.05,d/2+.16],.05,.085,TRIM);
+    }
+    m.faces(laps,{c:'#4c4a46',m:MATTE}).faces(straps,DARK);
     m.box(.5,.42,.03,-w/2,1.3,.1,{c:'#39464c',m:PLASTIC},{ry:Math.PI/2}).box(.58,.5,.02,-w/2,1.3,.1,TRIM,{ry:Math.PI/2});
+    m.box(.025,.45,.024,-w/2-.015,1.3,.1,TRIM).box(.024,.024,.5,-w/2-.015,1.3,.1,TRIM);
+    m.box(.09,.045,.64,-w/2-.03,1.04,.1,TRIM);
   },
   trampoline(m) {
     const R=1.95,y=.88;
@@ -33,8 +52,10 @@ const pieces={
   trampolineNet:null,
   // Round above-ground pool, radius 1 in plan (scaled), 1.3 m tall.
   roundPool(m) {
-    m.lathe([[.985,0],[1,.03],[1,1.26],[1.0,1.28]],{s:5,m:METAL},32);
-    m.lathe([[1.035,1.26],[1.04,1.3],[.955,1.31],[.95,1.2]],WHITE,32);
+    m.lathe([[1,.03],[1,1.28]],{s:5,m:METAL},32);
+    m.lathe([[1.035,1.26],[1.04,1.3],[.955,1.31],[.95,1.25]],WHITE,32);
+    m.lathe([[.95,1.25],[.95,1.14]],{c:'#34759b',m:PLASTIC},32);
+    m.lathe([[1,0],[1.008,.065]],GREY,32);
     m.disc(0,1.16,0,.965,WATER,32);
     for (let k=0;k<12;k++) {const a=k/12*Math.PI*2;m.box(.035,1.28,.05,Math.cos(a)*1.012,.64,Math.sin(a)*1.012,WHITE,{ry:-a});}
   },
@@ -46,11 +67,19 @@ const pieces={
   playset(m) {
     for (const x of [-.7,.7]) for (const z of [-.7,.7]) m.box(.1,2.5,.1,x-1.3,1.25,z,CEDAR);
     for (let k=-4;k<=4;k++) m.box(1.5,.035,.15,-1.3,1.35,k*.165,CEDAR);
-    for (const z of [-.72,.72]) for (let k=0;k<6;k++) m.box(.1,.75,.025,-1.9+k*.24,1.8,z,CEDAR);
-    for (let k=0;k<6;k++) m.box(.025,.75,.1,-2.02,1.8,-.6+k*.24,CEDAR);
+    // The side ladder and the slide each need an opening between the pickets.
+    for (const z of [-.72,.72]) {
+      for (const k of z<0?[0,1,2,3,4,5]:[0,1,4,5]) m.box(.1,.75,.025,-1.9+k*.24,1.75,z,CEDAR);
+      if (z<0) m.box(1.5,.07,.07,-1.3,2.12,z,DARKWOOD);
+      else for (const s of [-1,1]) m.box(.43,.07,.07,-1.3+s*.535,2.12,z,DARKWOOD);
+    }
+    for (const s of [-1,1]) {
+      m.box(.025,.75,.18,-2.02,1.75,s*.5,CEDAR);
+      m.box(.07,.07,.4,-2.02,2.12,s*.54,DARKWOOD);
+    }
     for (const s of [-1,1]) m.sheet([[[.2,2.42,s*1.0],[-2.8+0,2.42,s*1.0]],[[.2,3.1,0],[-2.8,3.1,0]]].map(r=>s>0?r:r.slice().reverse()),.03,{s:4,m:CLOTH});
     const rows=[[1.38,.75],[1.34,.95],[1.0,1.4],[.55,2.0],[.25,2.5],[.2,2.9]].map(([y,z])=>[[-1.04,y+.14,z],[-1.06,y,z],[-1.54,y,z],[-1.56,y+.14,z]]);
-    m.sheet(rows,.018,{s:3,m:PLASTIC});
+    m.sheet(rows,.018,{s:3,m:PLASTIC},{ends:true});
     for (const s of [-1,1]) m.beam([-2.05-.65,0,s*.28],[-2.02,1.35,s*.28],.05,.09,CEDAR);
     for (let k=1;k<5;k++) m.box(.04,.05,.6,-2.7+k*.14,k*.28,0,CEDAR);
     m.beam([-.7,2.3,0],[2.6,2.3,0],.1,.16,CEDAR);
@@ -77,14 +106,26 @@ const pieces={
   acUnit(m) {
     m.box(1.0,.1,1.0,0,.02,0,{c:'#a39e94',m:STONE});
     m.box(.76,.74,.76,0,.46,0,GREY);
-    for (let k=0;k<9;k++) for (const s of [-1,1]) {m.box(.7,.012,.012,0,.18+k*.07,s*.384,DARK);m.box(.012,.012,.7,s*.384,.18+k*.07,0,DARK);}
+    const fins=[];
+    for (let k=0;k<15;k++) for (const s of [-1,1]) {
+      const y=.14+k*.043,z=s*.388,w=s*.346;
+      fins.push([[-w,y,z],[w,y,z],[w,y+.026,z],[-w,y+.026,z]],
+        [[z,y,w],[z,y,-w],[z,y+.026,-w],[z,y+.026,w]]);
+    }
+    m.faces(fins,DARK);
+    for (const s of [-1,1]) for (const t of [-1,1]) m.box(.056,.75,.056,s*.36,.465,t*.36,GREY);
+    m.box(.8,.045,.8,0,.81,0,GREY);
     m.lathe([[.34,.83],[.34,.86],[.3,.86],[.28,.84]],DARK,18);m.disc(0,.838,0,.3,{c:'#191a1b',m:MATTE},18);
-    for (let k=0;k<4;k++) m.box(.62,.01,.02,0,.865,0,DARK,{ry:k*Math.PI/4});
+    for (let k=0;k<4;k++) m.box(.62,.01,.012,0,.865,0,DARK,{ry:k*Math.PI/4});
+    m.post(0,.84,0,.035,.068,GREY,10);
+    for (let k=0;k<3;k++) {
+      const a=k*Math.PI*2/3;
+      m.box(.21,.009,.075,Math.cos(a)*.17,.847,Math.sin(a)*.17,GREY,{ry:-a+.42});
+    }
     m.bar([.3,.3,-.38],[.3,.3,-.8],.02,GALV,5);
   },
   cart(m) {
     const rows=[[.02,.21,.25],[.5,.25,.29],[.98,.29,.34]];
-    for (const [y,w,d] of rows.slice(0,0)) m.box(w,y,d,0,0,0,DARK);
     const ring=([y,w,d])=>[[w,y,d],[-w,y,d],[-w,y,-d],[w,y,-d],[w,y,d]];
     m.sheet(rows.map(ring),.015,{s:1,m:PLASTIC});
     m.box(.62,.06,.74,0,1.0,.0,{s:1,m:PLASTIC},{rx:.04});m.box(.5,.04,.06,0,1.0,-.39,{s:1,m:PLASTIC});
@@ -93,11 +134,10 @@ const pieces={
   },
   // Pole hoop at the edge of a drive: rim toward +z.
   driveHoop(m) {
-    m.post(0,0,-.45,2.6,.06,DARK,8);m.bar([0,2.55,-.45],[0,3.35,-.04],.045,DARK,7);m.bar([0,2.2,-.45],[0,2.85,-.04],.03,DARK,6);
-    m.box(1.3,.86,.03,0,3.36,0,{c:'#e4e6e6',m:PLASTIC});
-    for (const [x,y,w,h] of [[0,3.2,.6,.03],[0,3.58,.6,.03],[-.3,3.39,.03,.4],[.3,3.39,.03,.4],[0,3.78,1.3,.03],[0,2.94,1.3,.03],[-.64,3.36,.03,.86],[.64,3.36,.03,.86]]) m.box(w,h,.034,x,y,0,{s:3,m:PLASTIC});
-    m.torus(0,3.05,.38,.2286,.013,{c:'#c9521f',m:METAL},{n:5,m:16});m.box(.14,.08,.18,0,3.05,.08,{c:'#c9521f',m:METAL});
-    for (let k=0;k<8;k++) {const a=k/8*Math.PI*2,b=(k+.5)/8*Math.PI*2;m.bar([Math.cos(a)*.22,3.04,.38+Math.sin(a)*.22],[Math.cos(b)*.14,2.7,.38+Math.sin(b)*.14],.006,WHITE,3);m.bar([Math.cos(b)*.22,3.04,.38+Math.sin(b)*.22],[Math.cos(a)*.14,2.7,.38+Math.sin(a)*.14],.006,WHITE,3);}
+    m.bar([0,0,-.45],[0,2.6,-.45],.06,DARK,8);
+    m.bar([0,2.55,-.45],[0,3.35,-.014],.045,DARK,7);
+    m.bar([0,2.2,-.45],[0,3.02,-.014],.03,DARK,6);
+    backboard(m,true);
   },
   grill(m) {
     m.box(1.2,.05,.5,0,.86,0,DARK);m.box(.66,.28,.52,0,.98,0,DARK);

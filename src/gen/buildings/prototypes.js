@@ -44,6 +44,17 @@ class Kit {
 }
 const grey=v=>[v,v,v];
 
+// The guard sits just above the fan opening. Both pieces look up, even
+// on the far side of a roof where the grille lines are less than a pixel.
+function grille(k,x,y,r,bars) {
+  k.disc(x,0,y,r,16,grey(.032));
+  k.disc(x,0,y+.004,r*.24,6,grey(.18));
+  for (let i=0;i<bars;i++) {
+    const angle=i*Math.PI/bars,c=Math.cos(angle)*r,s=Math.sin(angle)*r;
+    const p=(u,v)=>[x+c*u-s*v,y+.009,s*u+c*v];
+    k.quad(p(1,.037),p(1,-.037),p(-1,-.037),p(-1,.037),grey(.31));
+  }
+}
 const condenser=()=>{
   const k=new Kit();
   k.box(-.45,.45,-.25,.06,-.45,.45,[.36,.35,.33]);
@@ -55,22 +66,23 @@ const condenser=()=>{
     k.box(-.375,.375,y,y+.03,-.375,.375,b,'ud');
   }
   k.box(-.39,.39,.8,.86,-.39,.39,b,'d');
-  k.disc(0,0,.865,.3,16,grey(.04));
-  k.disc(0,0,.87,.09,8,grey(.2));
-  for (let i=0;i<4;i++) {const a=i*.785;k.quad([Math.cos(a)*.31-Math.sin(a)*.01,.875,Math.sin(a)*.31+Math.cos(a)*.01],[Math.cos(a)*.31+Math.sin(a)*.01,.875,Math.sin(a)*.31-Math.cos(a)*.01],
-    [-Math.cos(a)*.31+Math.sin(a)*.01,.875,-Math.sin(a)*.31-Math.cos(a)*.01],[-Math.cos(a)*.31-Math.sin(a)*.01,.875,-Math.sin(a)*.31+Math.cos(a)*.01],grey(.25));}
+  grille(k,0,.865,.3,5);
   return k.build();
 };
 // Packaged rooftop unit, 1 m cube footprint scaled per instance (x length, y height, z width).
 const rtu=()=>{
   const k=new Kit(),c=[.46,.46,.43],d=[.3,.3,.29];
   k.box(-.5,.5,0,.14,-.5,.5,grey(.16),'d');
-  k.box(-.48,.48,.14,.92,-.48,.48,c,'d');
+  k.box(-.48,.48,.14,.92,-.48,.48,c,'du');
   k.box(-.5,.5,.9,1,-.5,.5,d,'d');
-  k.box(-.485,-.12,.24,.8,-.489,.489,grey(.07),'udlr');
-  k.box(.06,.07,.2,.86,-.486,.486,d,'ud');
+  k.box(-.45,-.12,.24,.8,-.486,.486,grey(.055),'udlr');
+  for (let i=0;i<5;i++) {
+    const y=.284+i*.108;
+    k.box(-.441,-.129,y,y+.042,-.492,.492,grey(.205),'udlr');
+  }
+  k.box(.06,.07,.2,.86,-.486,.486,grey(.14),'udlr');
   k.box(.46,.62,.3,.7,-.28,.28,d,'l');
-  for (const x of [-.31,.2]) {k.tube(x,0,1,1.07,.2,.2,12,d,false);k.disc(x,0,1.05,.19,12,grey(.03));}
+  for (const x of [-.255,.2]) grille(k,x,1.006,.198,3);
   return k.build();
 };
 const fan=()=>{
@@ -98,8 +110,10 @@ const lamp=()=>{
 const meter=()=>{
   const k=new Kit(),c=grey(.34);
   k.box(-.16,.16,-.3,.24,0,.12,c,'b');
-  k.tube(0,0,0,0,.1,.1,3,c,false);
-  k.box(-.1,.1,-.02,.18,.12,.19,[.5,.52,.52],'b');
+  k.box(-.11,.11,-.03,.19,.12,.18,grey(.095),'b');
+  k.box(-.094,.094,-.014,.174,.18,.186,[.58,.61,.56],'budlr');
+  k.box(-.059,.059,.071,.121,.186,.191,grey(.042),'budlr');
+  k.box(-.074,.074,-.202,-.172,.12,.126,[.57,.21,.055],'budlr');
   k.box(-.03,.03,.24,1.1,.02,.08,c,'bud');k.box(-.02,.02,-1.5,-.3,.02,.06,c,'bud');
   return k.build();
 };

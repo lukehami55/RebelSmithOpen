@@ -21,10 +21,14 @@ export function tackle(m) {
 
 export function pile(m) {
   // Y is scaled from bed to pile head. Keep piling hardware inside the dock margin.
-  m.post(0,0,0,.966,.113,timber,9,.106);
-  m.post(0,.966,0,.024,.119,rubber,14,.114);
-  m.post(0,.99,0,.01,.114,alloy,14,.037);
-  m.post(0,.908,0,.025,.116,alloy,9);
+  // Continuous shaft, darkened towards the submerged foot. Roll the
+  // retaining band and cap lip without buried discs at every joint.
+  m.lathe([[.113,0],[.106,.97]],timber,11);
+  const c=m.parts.at(-1).attributes.color;
+  for (let i=0;i<c.count;i+=2) c.setXYZ(i,c.getX(i)*.42,c.getY(i)*.5,c.getZ(i)*.45);
+  m.lathe([[.106,.908],[.116,.91],[.116,.931],[.106,.933]],alloy,11);
+  m.lathe([[.106,.966],[.119,.97],[.114,.99]],rubber,11);
+  m.lathe([[.114,.99],[.037,1],[0,1]],alloy,11);
 }
 export function buoy(m) {
   const n=28,profile=[[0,-.25],[.13,-.224],[.215,-.165],[.252,-.09],[.265,.013],

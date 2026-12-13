@@ -53,9 +53,7 @@ export function createContext(tile) {
   }
   // What pavement measures here: the low side of the streets' own index, below overhanging crowns.
   let level=null;
-  const pavedAt=(x,z)=>{
-    const im=tile.imagery;
-    if (!im?.ndvi) return false;
+  const pavementLevel=im=>{
     if (level===null) {
       const list=[];
       for (const r of v.roads) for (let i=1;i<r.points.length;i++) {
@@ -65,16 +63,22 @@ export function createContext(tile) {
       list.sort((p,q)=>p-q);
       level=list.length<30?0:list[Math.floor(list.length*.35)];
     }
-    const q=im.ndvi(x,z),c=[0,0,0];
-    if (q==null || q>level+.075 || !im.color(x,z,c)) return false;
-    return (Math.max(...c)-Math.min(...c))/Math.max(30,Math.max(...c))<.22;
+    return level;
+  };
+  const c=[0,0,0];
+  const pavedAt=(x,z)=>{
+    const im=tile.imagery;
+    if (!im?.ndvi) return false;
+    const threshold=pavementLevel(im)+.075,q=im.ndvi(x,z);
+    if (q==null || q>threshold || !im.color(x,z,c)) return false;
+    const max=Math.max(c[0],c[1],c[2]);
+    return (max-Math.min(c[0],c[1],c[2]))/Math.max(30,max)<.22;
   };
   /** Green in infrared, against what the streets here measure: true, false, or null without a picture. */
   const vegAt=(x,z)=>{
     if (!tile.imagery?.ndvi) return null;
-    pavedAt(x,z);
-    const q=tile.imagery.ndvi(x,z);
-    return q==null?null:q>level+.14;
+    const threshold=pavementLevel(tile.imagery)+.14,q=tile.imagery.ndvi(x,z);
+    return q==null?null:q>threshold;
   };
   const inParking=(x,z)=>parking.some(p=>x>p.box[0] && z>p.box[1] && x<p.box[2] && z<p.box[3] && inside(x,z,p.outer));
 
@@ -105,9 +109,15 @@ export function lotSides(ctx,f,[u0,v0,u1,v1],aisles,look=false) {
     if (!look) return 0;
     let n=0,hit=0;
     for (let i=0;i<7;i++) {
-      const t=(i+.5)/7,paved=o=>{const [x,z]=f.world(a0+(a1-a0)*t+du*o,b0+(b1-b0)*t+dv*o);return ctx.pavedAt(x,z);};
+      const t=(i+.5)/7,u=a0+(a1-a0)*t,v=b0+(b1-b0)*t;
       n++;
-      if ([8,13,18,23,28,33].filter(paved).length>=5) hit++;
+      // Five hits are enough, two misses rule out this transect.
+      let yes=0,no=0;
+      for (let o=8;o<=33;o+=5) {
+        const [x,z]=f.world(u+du*o,v+dv*o);
+        if (ctx.pavedAt(x,z)) {if (++yes===5) {hit++;break;}}
+        else if (++no===2) break;
+      }
     }
     return hit/n*.7;
   };

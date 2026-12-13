@@ -1,6 +1,6 @@
 // Strip centres, big boxes, pads. Main-street blocks are in mainstreet.js.
 import {ringEdges,wallQuad,facadeQuad,courtyards,flatRoof,copingEdge,rooftopUnits,roofBox} from './flat.js';
-import {pane,OPEN} from './openings.js';
+import {pane,OPEN,shopPane} from './openings.js';
 import {box,polygon} from './mesh.js';
 import {gradeAlong} from './site.js';
 import {ownName} from './signs.js';
@@ -46,7 +46,7 @@ export function buildRetail(sink,p,tile,ctx) {
     plinth(sink,e,tile,base,floor,kind==='bigbox'?WALL.block:pal.base?.code ?? pal.code,pal.base?.colour ?? pal.wall,seed,top);
     if (walk) shopWall(sink,p,e,edges,{...o,primary:false,walk:true});
     else if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
-    else if (shop && r?.bays && front) serviceBays(sink,p,e,{...o,r});
+    else if (shop && r?.bays && front && e.len>=7.4) serviceBays(sink,p,e,{...o,r});
     else if (shop && sole) soleFront(sink,p,e,{...o,primary:front && e===main,ground:Math.min(floor,grade(e.len/2))});
     else if (shop) shopWall(sink,p,e,edges,{...o,primary:front});
     else backWall(sink,p,e,{...o,pickup:e===drive});
@@ -117,11 +117,15 @@ export function backWall(sink,p,e,{floor,top,pal,random,seed,grade,kind,pickup})
     const colour=mix(pal.coping,pal.wall,.35),n=Math.min(16,Math.ceil(e.len/6.6));
     const sill=band>floor?band:floor+.68;
     if (band===floor) wallQuad(sink,e,.02,e.len-.02,floor,sill,pal.code,scale(pal.wall,.53),seed,{top,floor,o:.008});
-    box(b,e.F,.02,e.len-.02,sill-.04,sill+.035,0,.065,colour,metal,'b');
+    // The pickup window can start below the continuous sill on a slope.
+    const ledge=(a,z)=>{if (z-a>.04) box(b,e.F,a,z,sill-.04,sill+.035,0,.065,colour,metal,'b');};
+    if (pickup) {ledge(.02,p.driveThrough.s-1);ledge(p.driveThrough.s+1,e.len-.02);}
+    else ledge(.02,e.len-.02);
+    const pier=mix(pal.wall,colour,.42);
     for (let i=0;i<=n;i++) {
       const at=.19+i*(e.len-.38)/n;
       if (pickup && Math.abs(at-p.driveThrough.s)<1.95) continue;
-      box(b,e.F,at-.125,at+.125,floor,top-.09,0,.10,mix(pal.wall,colour,.42),[FINISH.concrete,FADE.trim],'bud');
+      box(b,e.F,at-.125,at+.125,floor,top-.09,0,.10,pier,[FINISH.concrete,FADE.trim],'bud');
       if (i>0 && i<n) {
         const [x,z]=e.at(at,.111);
         sink.instance('bldgWallPack',x,Math.min(top-.33,sill+2.16),z,Math.atan2(e.nx,e.nz));
@@ -155,16 +159,18 @@ export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
   wallQuad(sink,e,0,e.len,floor,low,pal.base?.code ?? code,pal.base?.colour ?? scale(pal.wall,.72),seed,{top,floor});
   wallQuad(sink,e,0,e.len,low,hi,code,pal.wall,seed,{top,floor});
   wallQuad(sink,e,0,e.len,hi,top,code,pal.upper,seed,{top,floor});
-  const n=Math.max(1,Math.round(e.len/9.2)),b=sink.buf('bldgTrim','all',false),x=[FINISH.concrete,0];
+  const n=Math.max(1,Math.round(e.len/9.2)),b=sink.buf('bldgTrim','all',false),x=[FINISH.concrete,0],pier=mix(pal.wall,pal.upper,.5);
+  const portal=main && e.len>14,w=portal?Math.min(e.len*.36,20):0;
+  const c=portal?Math.max(w/2+1,Math.min(e.len-w/2-1,p.door?.s ?? e.len*(.3+.4*random()))):0;
   if (e.role!=='rear') for (let i=0;i<=n;i++) {
     const s=e.len*i/n;
-    if (main && Math.abs(s-p.door?.s)<Math.min(e.len*.36*.31,4.5)+.4) continue;
-    box(b,e.F,s-.4,s+.4,floor,hi-.1,0,.16,mix(pal.wall,pal.upper,.5),x,'bd');
+    if (portal && Math.abs(s-c)<w/2+.4) continue;
+    box(b,e.F,Math.max(0,s-.4),Math.min(e.len,s+.4),floor,hi-.1,0,.16,pier,x,'bud');
   }
-  box(b,e.F,0,e.len,hi-.1,hi+.1,0,.2,pal.upper,x,'bd');
-  if (main && e.len>14) {
+  box(b,e.F,0,e.len,hi-.1,hi+.1,0,.2,pal.upper,x,'b');
+  if (portal) {
     // Entrance portal standing proud of the box.
-    const w=Math.min(e.len*.36,20),s=p.door?.s ?? e.len*(.3+.4*random()),c=Math.max(w/2+1,Math.min(e.len-w/2-1,s)),d=1.6,up=top+1.3,B=sink.buf('bldgWall');
+    const d=1.6,up=top+1.3,B=sink.buf('bldgWall');
     const G=e.F,a=c-w/2,z=c+w/2,head=floor+3.6,gap=Math.min(w*.62,9);
     const quad=(pts,u)=>polygon(B,pts,pal.accent,(_,i)=>u[i],[1,WALL.eifs*256+seed]);
     const uv=(x0,y0,x1,y1)=>[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];
@@ -182,8 +188,12 @@ export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
     polygon(sink.buf('bldgTrim'),[G(c-gap/2,head,0),G(c+gap/2,head,0),G(c+gap/2,head,d),G(c-gap/2,head,d)],pal.upper,null,[FINISH.paint,0]);
     quad([G(c-gap/2,fl,d),G(c-gap/2,fl,0),G(c-gap/2,head,0),G(c-gap/2,head,d)],uv(0,fl,d,head));
     quad([G(c+gap/2,fl,0),G(c+gap/2,fl,d),G(c+gap/2,head,d),G(c+gap/2,head,0)],uv(0,fl,d,head));
-    pane(sink,G,c,floor+.02,Math.min(4.2,gap*.5),3,OPEN.entrance,pal.frame,seed,.1);
-    for (const k of [-1,1]) pane(sink,G,c+k*(gap*.25+Math.min(4.2,gap*.5)/2+.05)-k*.0,floor+.02,Math.max(.8,gap/2-Math.min(4.2,gap*.5)/2-.3),3,OPEN.store,pal.frame,seed+9&255,.1);
+    // Keep both sidelights entirely inside the opening between the cheeks.
+    // The linear soffit light, door and glass share one shop's closing time.
+    const display=shopPane(sink,G,floor,seed),door=Math.min(4.2,gap*.5),lite=Math.min(2.12,(gap-door)*.5-.14);
+    display(c,floor+.02,door,3,OPEN.entrance,pal.frame,seed,.1);
+    for (const k of [-1,1]) display(c+k*(gap+door)*.25,floor+.15,lite,2.87,OPEN.store,pal.frame,(seed+k*9)&255,.14);
+    box(b,G,c-gap*.39,c+gap*.39,head-.018,head,.8,.96,[.82,.77,.63],[-513-(seed&255),0],'bflru');
     const name=r?.text || ownName(p);
     if (name) putSign(sink,new Face(e),{text:name,brand:r?.id ?? ''},[region(a,z,head+.1,up-.2,{o:d+.07,wall:pal.accent,at:.45,maxW:w*.88})],{h:Math.min(2.2,(up-head)*.4),seed});
     if (r?.stripes) {stripes(sink,e,0,a,hi+.02,r.stripes,.32);stripes(sink,e,z,e.len,hi+.02,r.stripes,.32);}
@@ -228,8 +238,9 @@ export function docks(sink,p,e,{floor,top,pal,random,seed,grade=()=>floor,share=
     sink.instance('bldgDockGear',x,sill,z,Math.atan2(e.nx,e.nz),1,1,1);
   }
   const s=[start+n*4.2+1.4,start-1.4].find(t=>t>.8 && t<e.len-.8 && access(sink,e,t,.65,1.6));
-  if (s!=null && grade(s)+2.8<top) {
-    const y=grade(s)+.035,[x,z]=e.at(s,.02);
+  const ground=s!=null?grade(s):Infinity;
+  if (ground+2.8<top) {
+    const y=ground+.035,[x,z]=e.at(s,.02);
     pane(sink,e.F,s,y,1,2.12,OPEN.service,scale(pal.wall,.5),seed,.05);
     sink.instance('bldgWallPack',x,y+2.53,z,Math.atan2(e.nx,e.nz));
   }

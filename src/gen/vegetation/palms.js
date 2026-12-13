@@ -96,8 +96,12 @@ export function tuft({r,h,seed,layer,cards,lean=.35,wide=1,segments=2}) {
   const shade=q=>({normal:norm([q[0]/r*.5,.9,q[2]/r*.5]),ao:.42+.58*smooth(0,.6,q[1]/h)});
   for (let k=0;k<cards;k++) {
     shape.at=stratum(k,.29);
-    const a=k*2.39996,o=r*.35*Math.sqrt(k/cards),d=norm([Math.cos(a)*lean,1,Math.sin(a)*lean]);
-    shape.card([Math.cos(a)*o,-.04,Math.sin(a)*o],d,norm([-Math.sin(a),(random()-.5)*.3,Math.cos(a)]),h*(.85+.3*random()),r*1.5*wide,LAYER[layer],shade,{segments,bend:.14,flex:.55});
+    // Young shoots stand upright inside the tuft. The older outer
+    // blades splay and arch, breaking the flat rim of the clump.
+    const a=k*2.39996,x=Math.cos(a),z=Math.sin(a),age=k/cards,o=r*.35*Math.sqrt(age);
+    const tilt=lean*(.25+1.25*age),d=norm([x*tilt,1,z*tilt]);
+    shape.card([x*o,-.04,z*o],d,norm([-z,(random()-.5)*.3,x]),h*(.93+.24*random()-.11*age),r*1.5*wide,LAYER[layer],shade,
+      {segments,bend:.035+.21*age,flex:.45+.21*age});
   }
   return shape.arrays();
 }

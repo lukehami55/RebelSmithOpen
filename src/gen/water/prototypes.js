@@ -41,25 +41,45 @@ const models={
     }
 
   },
-  reeds(m) {blades(m,34,.62,1.5,.02,'#46561f','#76803a',3);for (let k=0;k<7;k++) {const a=k*2.4,r=.12+.35*((k*37%10)/10),x=Math.cos(a)*r,z=Math.sin(a)*r;m.post(x,1.25,z,.24,.017,{c:'#573b22',m:MATTE},5);m.bar([x*.9,0,z*.9],[x,1.5,z],.006,{c:'#7d8446',m:MATTE},3);}},
+  reeds(m) {
+    blades(m,34,.62,1.5,.02,'#46561f','#76803a',3);
+    for (let k=0;k<7;k++) {
+      const a=k*2.4,r=.12+.35*((k*37%10)/10),x=Math.cos(a)*r,z=Math.sin(a)*r;
+      const h=1.28+.29*((k*5%7)/6),lean=.08+.15*(k%3),tip=t=>[x*(1+t*lean),h*t,z*(1+t*lean)];
+      m.bar(tip(0),tip(1.05),.006,{c:'#7d8446',m:MATTE},3);
+      m.bar(tip(.82),tip(1),.019,{c:k%3?'#573b22':'#815435',m:MATTE},5,true);
+    }
+  },
   cordgrass(m) {blades(m,42,.8,.95,.018,'#566326','#8e8a4a',3);},
   lily(m) {
     for (let k=0;k<9;k++) {
       const a=k*2.39996,r=.16+.2*Math.sqrt(k)*.95,R=.15+.07*((k*53%10)/10),g=new THREE.CircleGeometry(R,10,.3,Math.PI*2-.5);
+      // Float the heart on the surface and curl the two edges of the notch.
+      const p=g.attributes.position;
+      for (let j=1;j<p.count;j++) p.setZ(j,.005+.007*Math.sin(j*2.1+a)+(j===1 || j===p.count-1?.018:0));
+      g.computeVertexNormals();
       g.applyMatrix4(new THREE.Matrix4().makeRotationX(-Math.PI/2).premultiply(new THREE.Matrix4().makeRotationY(a*1.7)).premultiply(new THREE.Matrix4().makeTranslation(Math.cos(a)*r,.004*k%.015,Math.sin(a)*r)));
       m.add(g,{c:k%3?'#4d7a35':'#5f8a3e',m:MATTE});
+      const c=g.attributes.color;
+      c.setXYZ(0,c.getX(0)*.55,c.getY(0)*.67,c.getZ(0)*.55);
     }
-    for (let k=0;k<5;k++) m.ball(.2+Math.cos(k*1.257)*.05,.07,.1+Math.sin(k*1.257)*.05,.045,{c:'#efe6ea',m:MATTE},4,2,1.4);
+    for (let k=0;k<5;k++) {
+      const a=k*2*Math.PI/5;
+      const petal=new THREE.SphereGeometry(1,4,2).scale(.03,.078,.038).rotateZ(-.82).rotateY(-a);
+      m.add(petal.translate(.2+Math.cos(a)*.05,.067,.1+Math.sin(a)*.05),{c:'#efe6ea',m:MATTE});
+    }
     m.ball(.2,.08,.1,.035,{c:'#e7bd4c',m:MATTE},5,4);
   },
 };
 // Upright bent blades scattered in a clump.
 function blades(m,n,R,h,w,low,tip,segments) {
-  const p=[],c=[],idx=[],a0=new THREE.Color(low),a1=new THREE.Color(tip);
+  const p=[],c=[],idx=[],a0=new THREE.Color(low),a1=new THREE.Color(tip),straw=new THREE.Color('#b99a56'),col=new THREE.Color();
   for (let k=0;k<n;k++) {
     const a=k*2.39996,r=R*Math.sqrt((k+.5)/n),x=Math.cos(a)*r,z=Math.sin(a)*r,H=h*(.62+.38*((k*71%17)/17)),lean=.18+.3*((k*29%11)/11),t=a+k,o=p.length/3;
+    const dry=k%7===2,tipColour=dry?straw:a1;
     for (let i=0;i<=segments;i++) {
-      const u=i/segments,b=lean*u*u*H*.6,q=w*(1-u*.92),px=x+Math.cos(t)*b,pz=z+Math.sin(t)*b,col=a0.clone().lerp(a1,u);
+      const u=i/segments,b=lean*u*u*H*(dry?1.1:.6),q=w*(1-u*.92),px=x+Math.cos(t)*b,pz=z+Math.sin(t)*b;
+      col.lerpColors(a0,tipColour,u);
       p.push(px-Math.sin(t)*q,H*u,pz+Math.cos(t)*q,px+Math.sin(t)*q,H*u,pz-Math.cos(t)*q);
       c.push(col.r,col.g,col.b,col.r,col.g,col.b);
       if (i<segments) {const b0=o+i*2;idx.push(b0,b0+1,b0+2,b0+1,b0+3,b0+2);}
@@ -77,14 +97,23 @@ function blades(m,n,R,h,w,low,tip,segments) {
 const RANGE={runabout:420,pontoon:460,fishing:420,rowboat:420,jetski:420,kayak:420,canoe:420,paddleboard:420,sailboat:560,cruiser:560,pile:340,lift:300,canopy:460,raft:300,buoy:200,tackle:135,stone:150,reeds:150,cordgrass:150,lily:110};
 const BOAT=new Set(['runabout','pontoon','fishing','rowboat','jetski','kayak','canoe','paddleboard','sailboat','cruiser']);
 
+// Only the small water-exclusion outlines are retained, never the merged
+// meshes. The same hull supplies its lid without modelling it a second time.
+const wells=new Map();
+function modelOf(name) {
+  const m=new Model();
+  models[name](m);
+  if (BOAT.has(name) || name==='rowed') wells.set(name,m.lids ?? []);
+  return m;
+}
 /** Geometry of one boat or piece, for modules that move their own. */
-export function boatGeometry(name) {const m=new Model();models[name](m);return m.build();}
+export function boatGeometry(name) {return modelOf(name).build();}
 
 /** The lid over a boat's open well (null when it has none): drawn after the scene and before the water, depth only. */
 export function boatLid(name) {
-  const m=new Model();models[name](m);
-  const strips=(m.lids ?? []).filter(s=>s.length>1),p=[],ix=[];
+  const strips=wells.get(name) ?? modelOf(name).lids ?? [],p=[],ix=[];
   for (const s of strips) {
+    if (s.length<2) continue;
     const o=p.length/3;
     for (const [x,y,z] of s) p.push(-x,y,z,x,y,z);
     for (let k=0;k+1<s.length;k++) {const a=o+k*2;ix.push(a,a+2,a+1,a+1,a+2,a+3);}

@@ -21,7 +21,14 @@ export function buildBody(type,detail='near') {
     if (spec.cargo) boxBody(S,spec,detail);
     if (spec.tractor) frames(S,spec,detail);
   }
-  if (!near) for (const [x,r,z,twin] of wheelsOf(spec)) for (const sx of [1,-1]) S.append(buildWheel({...spec,radius:r},far && !spec.tractor && !spec.trailer?'least':low?'low':'far',twin?1.9:1),[sx*x,r,z],sx<0);
+  if (!near) {
+    // Every axle uses spec.radius. Make each drum depth once and mirror the indexed shell.
+    const tier=far && !spec.tractor && !spec.trailer?'least':low?'low':'far',drums=[];
+    for (const [x,r,z,twin] of wheelsOf(spec)) {
+      const wheel=drums[+twin] ??= buildWheel(spec,tier,twin?1.9:1);
+      S.append(wheel,[x,r,z]);S.append(wheel,[-x,r,z],true);
+    }
+  }
   return S;
 }
 

@@ -2,6 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildBody,SPECS,TYPES,wheelsOf} from './bodies.js';
 import {buildWheel} from './wheel.js';
+import {pod} from './parts.js';
+import {M,Shell} from './shell.js';
+
+test('mirror housings and wheels have outward winding and smooth unit normals',()=>{
+  const mirror=new Shell();
+  pod(mirror,[0,0,0],[.1,.066,.085],M.paint,{n:12,rows:6,power:.55,back:.35});
+  assert.equal(mirror.count,62); // five rings and two shared poles
+  const meshes=[mirror];
+  for (const [tier,limit] of [['near',400],['far',72],['low',32],['least',24]]) {
+    const wheel=buildWheel(SPECS.sedan,tier);
+    assert.ok(wheel.count<=limit,tier);
+    meshes.push(wheel);
+  }
+  for (const {p,n,i} of meshes) {
+    for (let k=0;k<n.length;k+=3) assert.ok(Math.abs(Math.hypot(n[k],n[k+1],n[k+2])-1)<1e-6);
+    for (let t=0;t<i.length;t+=3) {
+      const a=i[t]*3,b=i[t+1]*3,c=i[t+2]*3;
+      const u=[0,1,2].map(k=>p[b+k]-p[a+k]),v=[0,1,2].map(k=>p[c+k]-p[a+k]);
+      const normal=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+      assert.ok(normal.reduce((sum,x,k)=>sum+x*(n[a+k]+n[b+k]+n[c+k]),0)>0);
+    }
+  }
+});
 
 /** Rays at the body from all round: how many go through it without meeting a face turned toward them. */
 function leaks(s,spec,n=24) {

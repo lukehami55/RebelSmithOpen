@@ -61,6 +61,11 @@ test('open lawn and bare soil hold no crowns',()=>{
   for (const soil of [false,true]) {
     const layers=sampleImagery(photo([],{soil}),[0,0,120,120]),seg=segmentCanopy(layers);
     assert.equal(seg.mask.reduce((a,b)=>a+b,0),0);
+    const {crowns,label,depth}=splitCrowns(layers,seg.mask);
+    assert.equal(crowns.length,0);
+    assert.equal(label.length,layers.grid.size);
+    assert.equal(depth.length,layers.grid.size);
+    assert.ok(label.every(v=>v===-1) && depth.every(v=>v===0));
   }
 });
 

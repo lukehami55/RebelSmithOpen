@@ -132,20 +132,35 @@ export function arc(x,z,r,a,b,step=.9) {
 
 /** Oriented boxes {x,z,ux,uz,hu,hv}: do they overlap (separating axes)? */
 export function boxesOverlap(a,b,gap=0) {
-  const dx=b.x-a.x,dz=b.z-a.z;
-  for (const [p,q] of [[a,b],[b,a]]) for (const [ax,az,h] of [[p.ux,p.uz,p.hu],[-p.uz,p.ux,p.hv]]) {
-    const reach=Math.abs(q.ux*ax+q.uz*az)*q.hu+Math.abs(-q.uz*ax+q.ux*az)*q.hv;
-    if (Math.abs(dx*ax+dz*az)>=h+reach+gap) return false;
-  }
-  return true;
+  // The four separating axes share the same two absolute projections.
+  const dx=b.x-a.x,dz=b.z-a.z,c=Math.abs(a.ux*b.ux+a.uz*b.uz),s=Math.abs(a.ux*b.uz-a.uz*b.ux);
+  return Math.abs(dx*a.ux+dz*a.uz)<a.hu+(c*b.hu+s*b.hv)+gap &&
+    Math.abs(dz*a.ux-dx*a.uz)<a.hv+(s*b.hu+c*b.hv)+gap &&
+    Math.abs(dx*b.ux+dz*b.uz)<b.hu+(c*a.hu+s*a.hv)+gap &&
+    Math.abs(dz*b.ux-dx*b.uz)<b.hv+(s*a.hu+c*a.hv)+gap;
 }
 export const boxCorners=(b,pad=0)=>makeFrame(b.x,b.z,b.ux,b.uz).rect(-b.hu-pad,-b.hv-pad,b.hu+pad,b.hv+pad);
+function edgeNear(ring,x,z,margin) {
+  for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+    const a=ring[j],b=ring[i];
+    if (Math.min(a[0],b[0])>x+margin || Math.max(a[0],b[0])<x-margin ||
+        Math.min(a[1],b[1])>z+margin || Math.max(a[1],b[1])<z-margin) continue;
+    if (segmentDistance(x,z,a,b)<margin) return true;
+  }
+  return false;
+}
 /** Corners and edge midpoints all at least `margin` inside the shape. */
 export function boxInside(b,shape,margin=0) {
-  const f=makeFrame(b.x,b.z,b.ux,b.uz);
-  for (const u of [-1,0,1]) for (const v of [-1,0,1]) {
-    const [x,z]=f.at(u*b.hu,v*b.hv);
-    if (depthInside(x,z,shape)<margin) return false;
+  for (let i=-1;i<=1;i++) for (let j=-1;j<=1;j++) {
+    const u=i*b.hu,v=j*b.hv,x=b.x+b.ux*u-b.uz*v,z=b.z+b.uz*u+b.ux*v;
+    // Zero margin also allows points exactly on a boundary. For a positive gap
+    // only nearby edges matter, and an outside point has already failed.
+    if (margin<=0) {
+      if (depthInside(x,z,shape)<margin) return false;
+    } else {
+      if (!insideShape(x,z,shape) || edgeNear(shape.outer,x,z,margin)) return false;
+      if (shape.holes) for (const h of shape.holes) if (edgeNear(h,x,z,margin)) return false;
+    }
   }
   return true;
 }

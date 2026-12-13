@@ -31,8 +31,8 @@ const SURFACE=/* glsl */`
     float lap=bStripe(y,.86,.99,w);
     tone*=1.-lap*mix(.36,.26+.2*tab,k);
     tone*=1.-bLine(x,.035,fw.x/.17)*.12*k;
-    float grit=px<.012?bHash(floor(p*260.)):.5;
-    tone*=1.+(grit-.5)*.3;
+    float grit=px<.006?bHash(floor(p*260.)):.5;
+    tone*=1.+(grit-.5)*.3*(1.-smoothstep(.0015,.006,px));
     gNm.y=(.055-.29*lap)*keep;
     // Streaks that follow the water down.
     float run=bNoise(vec2(p.x*1.1+seed*9.,p.y*.07));
@@ -55,7 +55,9 @@ const SURFACE=/* glsl */`
     float rib=bBand(f,.46,.54,w);
     gNm.x=keep*(bBand(f,.53,.57,w)-bBand(f,.43,.47,w))*.8;
     tone*=1.-keep*bBand(f,.54,.62,w)*.25+rib*.04;
-    gRough=.4;gMetal=.15;
+    // Slight crown between folded ribs catches a broader highlight.
+    gNm.x+=keep*(fract(x+.5)-.5)*.09;
+    gRough=.4+(large-.5)*.055;gMetal=.15;
   } else if (code<3.5) {                           // single-ply membrane
     // Overlapped rolls with staggered end welds and slight sheet variation.
     float x=p.x/3.05+seed,roll=bHash(vec2(floor(x),seed*13.));

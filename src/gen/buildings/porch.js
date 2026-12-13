@@ -18,16 +18,19 @@ export function bar(b,F,s0,y0,o0,s1,y1,o1,c,x,t=.022) {
 }
 
 /** Guard rail along a straight line in face coordinates: posts, rails, balusters. */
-export function railing(sink,F,s0,o0,s1,o1,y,{colour,height=.95,finish=FINISH.paint,fade=FADE.eave,posts=true}) {
+export function railing(sink,F,s0,o0,s1,o1,y,{colour,height=.95,finish=FINISH.paint,fade=FADE.eave,posts=true,startPost=posts,endPost=posts}) {
   const b=sink.near('bldgTrim',fade),x=[finish,fade],xb=[FINISH.balusters,fade];
   const ds=s1-s0,d0=o1-o0,len=Math.hypot(ds,d0);
   if (len<.3) return;
   const us=ds/len,uo=d0/len;
   const G=(a,h,c)=>F(s0+us*a-uo*c,h,o0+uo*a+us*c);
-  box(b,G,0,len,y+height-.07,y+height,-.045,.045,colour,x,'');
-  box(b,G,0,len,y+.08,y+.14,-.025,.025,colour,x,'lr');
+  // A moulded handrail over a slimmer, darker shoe. End grain hidden
+  // inside a newel doesn't need its own cap.
+  const cap=(s,h,o)=>G(s,h,o*(h<y+height?.71:1)),shade=scale(colour,.72);
+  box(b,cap,0,len,y+height-.07,y+height,-.045,.045,colour,x,(startPost?'l':'')+(endPost?'r':''));
+  box(b,G,0,len,y+.08,y+.14,-.025,.025,shade,x,'lr');
   const n=Math.max(1,Math.round(len/1.9));
-  if (posts) for (let i=0;i<=n;i++) box(b,G,len*i/n-.05,len*i/n+.05,y-.1,y+height+.06,-.05,.05,colour,x,'d');
+  if (posts) for (let i=startPost?0:1;i<=(endPost?n:n-1);i++) box(b,G,len*i/n-.05,len*i/n+.05,y-.1,y+height+.06,-.05,.05,colour,x,'d');
   // Balusters are cut out of one panel per face in the shader.
   polygon(b,[G(0,y+.13,.016),G(len,y+.13,.016),G(len,y+height-.06,.016),G(0,y+height-.06,.016)],colour,null,xb);
   polygon(b,[G(len,y+.13,-.016),G(0,y+.13,-.016),G(0,y+height-.06,-.016),G(len,y+height-.06,-.016)],colour,null,xb);
@@ -85,8 +88,9 @@ export function frontPorch(sink,o) {
         box(buf,F,c-w/2,c+w/2,top,beam-.2,oc-w/2,oc+w/2,style.trim,[FINISH.paint,0],'ud');
         const t=sink.near('bldgTrim',FADE.trim),x=[FINISH.paint,FADE.trim];
         if (q.style==='turned') turnedColumn(t,F,c,oc,top,beam-.2,style.trim,x);
-        box(t,F,c-w/2-.03,c+w/2+.03,top,top+.16,oc-w/2-.03,oc+w/2+.03,style.trim,x,'bd');
-        box(t,F,c-w/2-.03,c+w/2+.03,beam-.3,beam-.2,oc-w/2-.03,oc+w/2+.03,style.trim,x,'');
+        box(t,F,c-w/2-.03,c+w/2+.03,top,top+.16,oc-w/2-.03,oc+w/2+.03,scale(style.trim,.82),x,'d');
+        const capital=(ds,h,dz)=>{const r=w/2+(h<beam-.25?.03:.064);return F(c+ds*r,h,oc+dz*r);};
+        box(t,capital,-1,1,beam-.3,beam-.2,-1,1,style.trim,x,'u');
       }
     }
     // Beam and ceiling.
@@ -106,9 +110,9 @@ export function frontPorch(sink,o) {
     }
     if (y-g>.55 || q.railed) {
       const R={colour:style.trim},e=oc,half=.75;
-      railing(sink,F,a+inset,e,Math.max(a+inset,stair-half),e,top,R);
-      railing(sink,F,Math.min(b-inset,stair+half),e,b-inset,e,top,R);
-      railing(sink,F,a+inset,0,a+inset,e,top,R);railing(sink,F,b-inset,e,b-inset,0,top,R);
+      railing(sink,F,a+inset,e,Math.max(a+inset,stair-half),e,top,{...R,startPost:false});
+      railing(sink,F,Math.min(b-inset,stair+half),e,b-inset,e,top,{...R,endPost:false});
+      railing(sink,F,a+inset,0,a+inset,e,top,{...R,endPost:false});railing(sink,F,b-inset,e,b-inset,0,top,{...R,startPost:false});
     }
   }
   steps(sink,{F,s:stair,matAt:s,half:Math.min(.85,(b-a)/2),from:top,to:t=>grade(face,stair,t),start:depth,colour:wooden?rgb('#9a958c'):slab,rail:y-g>.7,
@@ -131,7 +135,7 @@ function lattice(sink,F,a,b,bottom,top,depth,colour) {
 }
 // A turned sleeve between the square post's bottom block and capital.
 function turnedColumn(buf,F,c,o,lo,hi,colour,extra) {
-  const H=hi-lo,profile=[[.13,.095],[.19,.11],[.23,.097],[H*.48,.11],[H-.35,.094],[H-.28,.111],[H-.21,.095]];
+  const H=hi-lo,profile=[[.16,.095],[.19,.11],[.23,.097],[H*.48,.11],[H-.35,.094],[H-.28,.111],[H-.10,.095]];
   let prev;
   for (const [y,r] of profile) {
     const ring=[];
@@ -143,9 +147,27 @@ function turnedColumn(buf,F,c,o,lo,hi,colour,extra) {
     prev=ring;
   }
 }
+// Shallow arch under the existing lintel. The two plaster haunches
+// dissolve with the casing, leaving the continuous header in place.
+function archReturns(sink,F,left,right,head,top,depth,colour) {
+  const span=right-left,rise=Math.min(.44,span*.28,head-top-2.06);
+  if (rise<.12) return;
+  const b=sink.near('bldgTrim',FADE.trim),finish=[FINISH.concrete,FADE.trim],soffit=scale(colour,.76);
+  for (const sign of [1,-1]) {
+    const x=sign===1?left:right,mid=(left+right)/2;
+    const curve=d=>[F(x,head,d),F(x,head-rise,d),F(x+sign*span*.14,head-rise*.29,d),F(mid,head,d)];
+    const front=curve(depth),back=curve(depth-.4);
+    const face=(p,c)=>polygon(b,sign===1?p:[p[0],p[3],p[2],p[1]],c,null,finish);
+    // Triangulate from the top corner, outside the concave opening.
+    face([front[0],front[1],front[2],front[3]],colour);
+    face([back[0],back[3],back[2],back[1]],colour);
+    for (let i=1;i<3;i++) face([back[i],back[i+1],front[i+1],front[i]],soffit);
+  }
+}
+
 // Stucco portal: two thick piers, a header and the roof the plan put over it.
 function archPorch(sink,o,{a,b,depth,top}) {
-  const {p,F,style}=o,q=p.design.porch,roof=p.design.solids.find(r=>r.porch),W=sink.buf('bldgWall'),e=h=>(_,i)=>[i<2?h:0,style.code*256+p.seed];
+  const {p,F,style}=o,roof=p.design.solids.find(r=>r.porch),W=sink.buf('bldgWall'),e=h=>(_,i)=>[i<2?h:0,style.code*256+p.seed];
   const wide=Math.min(.5,(b-a)*.2),head=Math.min(roof.eave-.32,2.6);
   const quad=(pts,h=2)=>polygon(W,pts,style.wall,(_,i)=>[[0,0],[1,0],[1,h],[0,h]][i],e(h));
   for (const [c0,c1] of [[a,a+wide],[b-wide,b]]) {
@@ -166,7 +188,7 @@ function archPorch(sink,o,{a,b,depth,top}) {
     polygon(W,[F(a,roof.eave-.03,depth),F(b,roof.eave-.03,depth),F(m,roof.eave+rise-.03,depth)],style.wall,(_,i)=>[[a,0],[b,0],[m,rise]][i],[.3,style.code*256+p.seed]);
   }
   for (const c of [a+wide/2,b-wide/2]) sink.colliders.push({type:'prism',ring:[[c-wide/2,depth-.4],[c+wide/2,depth-.4],[c+wide/2,depth],[c-wide/2,depth]].map(([s,k])=>{const w=F(s,0,k);return [w[0],w[2]];}),y0:o.place.floorY-1,y1:o.place.floorY+head,kind:'post'});
-  void q;
+  archReturns(sink,F,a+wide,b-wide,head,top,depth,style.wall);
 }
 export function pier(b,F,s,o,half,y0,y1,colour,code,seed) {
   const e=(_,i)=>[i<2?y1-y0:0,code*256+seed];

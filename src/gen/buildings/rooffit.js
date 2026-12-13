@@ -1,7 +1,7 @@
 // Chooses roof pieces for a set of wings so they agree with measured planes: ridge
 // axis, gable or hip at each end, shed, pitch and eave from a small catalogue, then
 // cross gables and dormers for what is still unexplained.
-import {solid,heightAt,within,envelope,SIDE} from './roof.js';
+import {solid,roofPlanes,heightAt,within,envelope,SIDE} from './roof.js';
 import {roofSamples} from './read.js';
 
 const CAP=1.3;
@@ -69,6 +69,8 @@ export function fitRoofs(solids,obs,finish) {
     const mine=samples.filter(([u,v])=>within(s,u,v,-.05));
     if (mine.length<16) continue;
     const slopes=slopesIn(s),whole=bestPiece(s,mine,slopes,obs);
+    // Costs are nonnegative. A split must improve the whole by more than .09.
+    if (whole.cost<=.09) continue;
     let pick=null;
     for (const k of [0,1]) {
       const lo=s.rect[k]+2.6,hi=s.rect[k+2]-2.6,tried=[];
@@ -77,10 +79,12 @@ export function fitRoofs(solids,obs,finish) {
         tried.push(e);
         const ra=s.rect.slice(),rb=s.rect.slice();
         ra[k+2]=e;rb[k]=e;
-        const a=bestPiece(solid({...s,rect:ra}),mine.filter(q=>q[k]<e),slopes,obs),b=bestPiece(solid({...s,rect:rb}),mine.filter(q=>q[k]>=e),slopes,obs);
-        if (!a || !b || a.n<6 || b.n<6) continue;
+        const left=[],right=[];
+        for (const q of mine) (q[k]<e?left:right).push(q);
+        if (left.length<6 || right.length<6) continue;
+        const a=bestPiece({...s,rect:ra},left,slopes,obs),b=bestPiece({...s,rect:rb},right,slopes,obs);
         const c=(a.cost*a.n+b.cost*b.n)/(a.n+b.n);
-        if (whole && c<whole.cost*.75 && c<whole.cost-.09 && (!pick || c<pick.c)) pick={c,a,b,k};
+        if (c<whole.cost*.75 && c<whole.cost-.09 && (!pick || c<pick.c)) pick={c,a,b,k};
       }
     }
     if (!pick) continue;
@@ -89,7 +93,7 @@ export function fitRoofs(solids,obs,finish) {
     const trial=current.slice();
     // Two halves of one wall-to-wall roof at about one eave meet at the cut with no eave, gutter or hip there.
     const level=small.eave>=big.eave-.3,toSmall=pick.k?(after?1:3):(after?0:2),toBig=(toSmall+2)%4;
-    trial[i]=level?solid({...big,joins:[...(big.joins ?? []),toSmall]}):big;
+    trial[i]=solid(level?{...big,joins:[...(big.joins ?? []),toSmall]}:big);
     trial.push(solid({...small,main:false,parent:i,side:toSmall,buried:level?null:toBig,joins:level?[toBig]:[]}));
     const k=cost(trial,samples);
     if (k<best-.04) {best=k;current=trial;}
@@ -117,20 +121,29 @@ export function fitRoofs(solids,obs,finish) {
       const others=current.filter((_,j)=>j!==i),rest=samples.map(([u,v])=>top(others,u,v)),own=samples.map(([u,v])=>within(s,u,v,.02));
       let total=0;
       for (const q of samples) total+=q[3];
+      // No walls, overhangs or bounds are needed until we have a winner.
+      const h=new Array(samples.length),r=[];
+      let winner=null;
       for (const o of options) {
-        let c=solid({...s,hip:[false,false],...o,eave:0});
-        const h=samples.map(([u,v],n)=>own[n]?heightAt(c,u,v):0),r=[];
-        samples.forEach((q,n)=>{if (own[n]) r.push(q[2]-h[n]);});
+        const fee=penalty(o);
+        if (fee>=base-.004) continue;
+        const c={planes:roofPlanes(s.rect,0,o,s.rot,s.cos,s.sin)};
+        let j=0;
+        for (let n=0;n<samples.length;n++) if (own[n]) {
+          const q=samples[n];
+          h[n]=heightAt(c,q[0],q[1]);
+          r[j++]=q[2]-h[n];
+        }
         const eave=Math.max(1.9,Math.min(obs.ridge,median(r)));
         let sum=0;
-        samples.forEach((q,n)=>{
-          const t=own[n]?Math.max(rest[n],h[n]+eave):rest[n];
+        for (let n=0;n<samples.length;n++) {
+          const q=samples[n],t=own[n]?Math.max(rest[n],h[n]+eave):rest[n];
           sum+=q[3]*(t===-Infinity?CAP*.6:Math.min(CAP,Math.abs(q[2]-t)));
-        });
-        c=null;
-        const k=sum/total+penalty(o);
-        if (k<base-.004) {base=k;current=current.slice();current[i]=solid({...s,hip:[false,false],...o,eave});}
+        }
+        const k=sum/total+fee;
+        if (k<base-.004) {base=k;winner={...o,eave};}
       }
+      if (winner) current[i]=solid({...s,hip:[false,false],...winner});
     }
   };
   refine(2);
@@ -145,7 +158,7 @@ export function fitRoofs(solids,obs,finish) {
       const a=current[i],b=current[j],rect=plain(a) && plain(b)?unionOf(a.rect,b.rect):null;
       if (!rect) continue;
       const mine=samples.filter(([u,v])=>u>rect[0]-.05 && u<rect[2]+.05 && v>rect[1]-.05 && v<rect[3]+.05);
-      const one=bestPiece(solid({...a,rect,joins:[]}),mine,[...new Set([...slopesIn(a),...slopesIn(b)])],obs,a.parent>=0 && Number.isInteger(a.side)?(a.side+2)%4:null);
+      const one=bestPiece({...a,rect,joins:[]},mine,[...new Set([...slopesIn(a),...slopesIn(b)])],obs,a.parent>=0 && Number.isInteger(a.side)?(a.side+2)%4:null);
       if (!one || one.n<8) continue;
       const trial=current.filter((_,k)=>k!==j).map(s=>s.parent===j?solid({...s,parent:i}):s.parent>j?solid({...s,parent:s.parent-1}):s);
       trial[i]=solid({...one.s,main:a.main,parent:a.parent,side:a.side,buried:a.buried,storeys:Math.max(a.storeys ?? 1,b.storeys ?? 1),low:a.low && b.low});
@@ -189,7 +202,7 @@ export function fitRoofs(solids,obs,finish) {
   const order=current.map((s,i)=>i).filter(i=>current[i].walls && !current[i].decor);
   current=current.map((s,i)=>order.includes(i)?finish(solid({...s,hipped:s.type==='gable' && Boolean(s.hip?.[0] || s.hip?.[1])})):s);
   // Nothing that never shows.
-  const seen=new Set(envelope(current.filter(s=>s.walls)).map(q=>current.filter(s=>s.walls)[q.solid]));
+  const walls=current.filter(s=>s.walls),seen=new Set(envelope(walls).map(q=>walls[q.solid]));
   if (current.every(s=>s.walls)) current=drop(current,seen);
   best=cost(current,samples);
   for (const g of crossGables(current,obs)) {
@@ -241,27 +254,37 @@ function drop(solids,seen) {
 // The catalogue piece that suits one rectangle's own samples best; with `rise`, a single slope up toward that side is tried too.
 function bestPiece(s,mine,slopes,obs,rise=null) {
   if (mine.length<5) return null;
+  // Selection reorders the values. Keep a separate copy for accumulating each
+  // score in survey order, and reuse both arrays across the entire catalogue.
+  const [u0,v0,u1,v1]=s.rect,r=new Array(mine.length),scratch=new Array(mine.length);
   let best=null;
   for (const slope of slopes) for (const axis of ['u','v']) for (const hip of [[false,false],[true,true],[true,false],[false,true]]) {
     // Height over the eave is the slope times the distance to the nearest sloping side.
-    const [u0,v0,u1,v1]=s.rect,along=axis==='u',r=mine.map(([u,v,y])=>{
+    const along=axis==='u';
+    for (let i=0;i<mine.length;i++) {
+      const q=mine[i],u=q[0],v=q[1];
       let d=along?Math.min(v-v0,v1-v):Math.min(u-u0,u1-u);
       if (hip[0]) d=Math.min(d,along?u-u0:v-v0);
       if (hip[1]) d=Math.min(d,along?u1-u:v1-v);
-      return y-slope*d;
-    }),eave=Math.max(1.9,Math.min(obs.ridge,median(r.slice())));
+      r[i]=scratch[i]=q[2]-slope*d;
+    }
+    const eave=Math.max(1.9,Math.min(obs.ridge,median(scratch)));
     let sum=0;
     for (const d of r) sum+=Math.min(CAP,Math.abs(d-eave));
     if (!best || sum<best.sum-.01) best={sum,axis,hip,slope,eave};
   }
   if (rise!==null) for (const slope of slopes) {
-    const [u0,v0,u1,v1]=s.rect,r=mine.map(([u,v,y])=>y-slope*[u-u0,v-v0,u1-u,v1-v][rise]),eave=Math.max(1.9,Math.min(obs.ridge,median(r.slice())));
+    for (let i=0;i<mine.length;i++) {
+      const q=mine[i],d=rise===0?q[0]-u0:rise===1?q[1]-v0:rise===2?u1-q[0]:v1-q[1];
+      r[i]=scratch[i]=q[2]-slope*d;
+    }
+    const eave=Math.max(1.9,Math.min(obs.ridge,median(scratch)));
     let sum=0;
     for (const d of r) sum+=Math.min(CAP,Math.abs(d-eave));
     if (sum<best.sum-.01) best={sum,slope,eave,rise};
   }
   const shape=best.rise!==undefined?{type:'shed',rise:best.rise,axis:s.axis,hip:[false,false]}:{type:'gable',rise:null,axis:best.axis,hip:best.hip};
-  return {s:solid({...s,...shape,slope:best.slope,eave:best.eave}),cost:best.sum/mine.length,n:mine.length};
+  return {s:{...s,...shape,slope:best.slope,eave:best.eave},cost:best.sum/mine.length,n:mine.length};
 }
 
 // Pairs of opposing planes standing above the model become gables across a slope.

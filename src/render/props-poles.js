@@ -1,13 +1,23 @@
 import * as THREE from 'three';
-import {C,at,box,cyl,disc,rod,tube,turned,slab,clipped,tint} from './props-shapes.js';
+import {C,at,box,cyl,disc,inset,rod,tube,turned,slab,clipped,tint} from './props-shapes.js';
 import {blade,panel} from './props-signs.js';
 
 function base(radius,color,compact=false) {
+  if (!compact) {
+    // Rolled skirt over the anchor plate. The inset service door and its latch
+    // take the place of buried caps and the backs of the anchor nuts.
+    const foot=turned([[radius*1.2,-.29],[radius*1.14,.08]],C.concrete,8,0,'top');
+    const skirt=turned([[radius*.79,.126],[radius*.79,.174,C.iron],[radius*.68,.21],[radius*.66,.47],[radius*.49,.56]],color,8,0,'top');
+    const nuts=[];
+    for(const i of [-1,1]) for (const j of [-1,1]) nuts.push(turned([[.021,.128],[.021,.157]],C.iron,5,0,'top').translate(i*radius*.68,0,j*radius*.68));
+    return [foot,skirt,...nuts,box(radius*1.72,.05,radius*1.72,color,0,.103,0),
+      box(radius*.57,.19,.021,C.iron,0,.333,radius*.642),inset(radius*.49,.168,color,0,.333,radius*.642+.012),
+      inset(.025,.015,C.black,0,.393,radius*.642+.014)];
+  }
   return [cyl(radius*1.2,radius*1.14,.37,C.concrete,0,-.29,0,8),
     box(radius*1.72,.05,radius*1.72,color,0,.103,0),
-    ...[-1,1].flatMap(i=>[-1,1].map(j=>compact?
-      disc(.023,C.iron,0,0,0,6).rotateX(-Math.PI/2).translate(i*radius*.68,.13,j*radius*.68):
-      cyl(.021,.021,.035,C.iron,i*radius*.68,.125,j*radius*.68,5))),
+    ...[-1,1].flatMap(i=>[-1,1].map(j=>
+      disc(.023,C.iron,0,0,0,6).rotateX(-Math.PI/2).translate(i*radius*.68,.13,j*radius*.68))),
     turned([[radius*.72,.126],[radius*.69,.48],[radius*.49,.56]],color,8),
     box(radius*.64,.19,.022,C.steel,0,.31,radius*.66)];
 }
@@ -17,9 +27,9 @@ function serviceHead(y,z,scale) {
   return [hood,lens].map(g=>g.scale(scale,scale,scale).translate(0,y,z));
 }
 function cobra(y,z,scale=1,lit=true) {
-  const shell=turned([[.16,0],[.215,.045],[.21,.105],[.145,.17],[.05,.185]],C.steel,10).scale(.94,1,1.82);
+  const shell=turned([[.16,0],[.215,.045,C.dark],[.21,.105],[.145,.17,C.galv],[.05,.185]],C.steel,10).scale(.94,1,1.82);
   // The lens sits inside the shell's rim: wider, its edge glowed through the top of the head.
-  const lens=turned([[.065,-.075],[.135,-.048],[.152,.004]],C.lens,10,lit?5:0).scale(.94,1,1.46);
+  const lens=turned([[.065,-.075],[.135,-.048],[.152,.004,'#bfbbab']],C.lens,10,lit?5:0).scale(.94,1,1.46);
   return [shell,lens].map(g=>g.scale(scale,scale,scale).translate(0,y+.035,z));
 }
 function armLamp(y,z,led=false) {
@@ -34,10 +44,10 @@ function lantern() {
   const y=5.15;
   return [...base(.16,C.dark),cyl(.073,.046,4.42,C.dark,0,.49,0,8,0,true),
     turned([[.05,4.86],[.13,4.94],[.15,4.98]],C.dark,6),
-    cyl(.123,.19,.36,C.lens,0,y-.18,0,6,5),
+    cyl(.123,.19,.36,C.lens,0,y-.18,0,6,5,true),
     ...Array.from({length:6},(_,i)=>{const a=i*Math.PI/3,s=Math.sin(a),c=Math.cos(a);
       return rod([s*.124,4.97,c*.124],[s*.19,5.33,c*.19],.014,C.dark,4);}),
-    turned([[.219,5.328],[.228,5.356],[.083,5.495],[.035,5.51],[.016,5.56]],C.dark,6)];
+    turned([[.219,5.328],[.228,5.356,'#786649'],[.083,5.495],[.035,5.51],[.016,5.56,'#98805a']],C.dark,6)];
 }
 function lotLamp() {
   const pieces=[cyl(.31,.295,1.12,C.concrete,0,-.36,0,12),box(.28,.045,.28,C.steel,0,.783,0),

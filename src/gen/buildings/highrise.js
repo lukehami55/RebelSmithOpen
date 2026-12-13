@@ -149,16 +149,28 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
   return out;
 }
 function towerBalconies(sink,e,y0,fh,levels,s,random) {
-  const n=Math.max(1,Math.round(e.len/s.bay)),w=e.len/n,b=sink.buf('bldgTrim','all',true),near=sink.buf('bldgTrim','all',false);
+  const n=Math.max(1,Math.round(e.len/s.bay)),w=e.len/n,b=sink.buf('bldgTrim','all',true),rail=sink.buf('bldgTrim','all',false),F=e.F;
+  const pane=[.16,.19,.2],glass=[FINISH.glass,0],cap=[.08,.09,.1],metal=[FINISH.metal,0];
   const odd=Math.floor(random()*3);
+  if (levels<2) return;
   for (let i=0;i<n;i++) {
     if ((i+odd)%3) continue;
-    const c=w*(i+.5);
-    for (let k=levels>1?0:1;k<levels;k++) {
+    const c=w*(i+.5),l=c-w*.46,r=c+w*.46;
+    for (let k=0;k<levels;k++) {
       const y=y0+k*fh;
-      box(b,e.F,c-w*.46,c+w*.46,y-.16,y+.02,0,1.4,[.45,.44,.42],[FINISH.concrete,0],'b');
-      box(near,e.F,c-w*.46,c+w*.46,y+.1,y+1.05,1.34,1.38,[.16,.19,.2],[FINISH.glass,0],'');
-      for (const q of [c-w*.46,c+w*.46-.04]) box(near,e.F,q,q+.04,y+.1,y+1.05,.02,1.36,[.16,.19,.2],[FINISH.glass,0],'bf');
+      box(b,e.F,l,r,y-.16,y+.02,0,1.4,[.45,.44,.42],[FINISH.concrete,0],'b');
+      // Set the glass into the slab. Trade the buried edges for a continuous
+      // folded metal rail with a highlight across the top and both returns.
+      let bottom=F(l,y+.02,0),head=F(l,y+1.04,0),top=F(l,y+1.1,0),inside=F(l+.07,y+1.1,0);
+      for (let j=0;j<3;j++) {
+        const edge=j?r:l,depth=j===2?0:1.38;
+        const foot=F(edge,y+.02,depth),joint=F(edge,y+1.04,depth),outer=F(edge,y+1.1,depth),inner=F(edge+(j?-.07:.07),y+1.1,j===2?0:1.31);
+        polygon(rail,[bottom,foot,joint,head],pane,null,glass);
+        polygon(rail,[head,joint,foot,bottom],pane,null,glass);
+        polygon(rail,[head,joint,outer,top],cap,null,metal);
+        polygon(rail,[top,outer,inner,inside],cap,null,metal);
+        bottom=foot;head=joint;top=outer;inside=inner;
+      }
     }
   }
 }
@@ -172,7 +184,6 @@ export function buildParking(sink,p,tile) {
   const levels=Math.max(1,p.massing.storeys),seen=p.obs?.good?p.obs.ground+p.f.height-floor:0,fh=seen>2.5?seen/levels:3.2,top=floor+levels*fh+1.05,roofY=top-1.05,{colour,roof}=p.finish;
   // Open decks you can drive up, where the footprint holds a ramped garage (gen/garages).
   if (buildGarage(sink,p,tile,floor,fh,colour)) return;
-  if (Math.abs(area(ring))<220 || levels<2 && Math.abs(area(ring))<600) {levelDeck();return;}
   levelDeck();
   function levelDeck() {
     flatRoof(sink,{ring,holes:p.b.holes ?? [],y:roofY,parapet:1.05,thick:.22,code:roof.code,colour:roof.colour,coping:scale(colour,.9),seed,frame:reg.frame,inner:colour});
@@ -182,7 +193,13 @@ export function buildParking(sink,p,tile) {
       facadeQuad(sink,e,0,e.len,floor,roofY,{floorH:fh,bay:8.4,style:6+48,colour,seed});
       wallQuad(sink,e,0,e.len,roofY,top,WALL.concrete,colour,seed,{top,floor});
       const b=sink.buf('bldgTrim','all',false),n=Math.max(1,Math.round(e.len/8.4));
-      for (let i=0;i<=n;i++) box(b,e.F,e.len*i/n-.3,e.len*i/n+.3,floor-.5,top-.4,0,.14,scale(colour,1.06),[FINISH.concrete,0],'bd');
+      const pier=scale(colour,1.06);
+      for (let i=0;i<=n;i++) {
+        const s=e.len*i/n;
+        // Keep the vehicle opening free of intermediate piers.
+        if (e===front && e.len>9 && Math.abs(s-e.len/2)<3.8) continue;
+        box(b,e.F,s-.3,s+.3,floor-.5,top-.4,0,.14,pier,[FINISH.concrete,0],'bd');
+      }
       if (e===front && e.len>9) {
         pane(sink,e.F,e.len/2,floor+.02,7,2.6,OPEN.dock,[.015,.015,.015],seed,.3);
         lettering(sink,e.F,e.len/2,floor+2.75,.5,'PARKING',[.85,.84,.8],6,.2);

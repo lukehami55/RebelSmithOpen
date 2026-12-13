@@ -1,5 +1,16 @@
 // Where street furniture may stand: every piece has a footprint and asks the tile's clearance record.
 import {spaceOf} from '../../world/clearance.js';
+import {fixedOf} from '../../core/fixed.js';
+import {hashPoint} from '../../core/rng.js';
+
+// Local finishes repeat across neighbouring stops and benches. A fixed grid
+// avoids changing a block's furniture when it is loaded through another tile.
+const finishes={
+  bench:[[1,1,1],[.71,.62,.55],[1.11,1.2,1.27]],
+  bin:[[1,1,1],[.49,1.03,.73],[.48,.55,.59]],
+  planter:[[1,1,1],[1.16,.77,.61],[.71,.81,.82]],
+  bikerack:[[1,1,1],[.16,.30,.35],[.11,.39,.63]],
+};
 
 export class Rows {
   constructor() {this.kinds=new Map();}
@@ -30,7 +41,14 @@ export class Placer {
     this.own=(x,z)=>x>=w && x<e && z>=n && z<s;
   }
   /** Keeps like things apart. */
-  clear(x,z,r) {return !this.taken.some(p=>Math.hypot(p[0]-x,p[1]-z)<r);}
+  clear(x,z,r) {
+    const r2=r*r;
+    for (const p of this.taken) {
+      const dx=p[0]-x,dz=p[1]-z;
+      if (dx*dx+dz*dz<r2) return false;
+    }
+    return true;
+  }
   fits(kind,x,z,yaw=0,options={}) {
     const [cls,,tall]=footOf(kind);
     const shape=shapeOf(kind,x,z,yaw);
@@ -53,8 +71,13 @@ export class Placer {
     this.space.claim(cls,shapeOf(kind,x,z,yaw),{id:kind,y1:tall});
     this.taken.push(at);
     if (!this.own(x,z)) return false;
-    this.rows.add(kind,x,tile.height(x,z),z,yaw,options);
-    if (r) this.pole(x,z,r,h,kind);
+    const y=tile.height(x,z),palette=finishes[kind];
+    if (palette && !options?.tint) {
+      const [u,v]=fixedOf(x,z,tile.origin),index=hashPoint(Math.floor(u/240),Math.floor(v/240),53)%palette.length;
+      options={...options,tint:palette[index]};
+    }
+    this.rows.add(kind,x,y,z,yaw,options);
+    if (r) this.pole(x,z,r,h,kind,y);
     return true;
   }
   /** Records a piece drawn by the caller; true where this tile owns the spot. */
@@ -64,8 +87,7 @@ export class Placer {
     this.taken.push(at);
     return this.own(...at);
   }
-  pole(x,z,r,h,kind='pole') {
-    const y=this.tile.height(x,z);
+  pole(x,z,r,h,kind='pole',y=this.tile.height(x,z)) {
     this.colliders.push({type:'cylinder',kind,x,z,r,y0:y-.3,y1:y+h,instance:{kind}});
   }
 }

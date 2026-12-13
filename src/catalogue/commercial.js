@@ -4,7 +4,7 @@ import {site,rectangle,road} from './existing/sample-site.js';
 import {generateBuildings} from '../gen/buildings/index.js';
 import {CATALOGUE} from '../gen/brands/catalogue.js';
 
-const shopKinds=['culvers','mcdonalds','burgerking','wendys','tacobell','starbucks','caribou','perkins','pizzahut','subway','walgreens','cvs','target','walmart','homedepot','aldi','dollargeneral','autozone'].filter(id=>CATALOGUE.some(r=>r.id===id));
+const shopKinds=['culvers','mcdonalds','burgerking','wendys','tacobell','starbucks','caribou','kfc','dutchbros','scooters','tacojohns','innout','perkins','pizzahut','subway','walgreens','cvs','target','walmart','homedepot','aldi','dollargeneral','autozone'].filter(id=>CATALOGUE.some(r=>r.id===id));
 function lot(t,length,width,dz=0) {t.vectors.parking.push({...rectangle(length,width,0,dz),kind:'parking'});}
 function build(t,b) {
   t.vectors.buildings.push(...b);t.vectors.nearBuildings.push(...b);

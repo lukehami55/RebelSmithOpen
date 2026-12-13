@@ -67,7 +67,7 @@ const BLOCK=512;
  *  figures(x,z): what the country round calls lawn, crown and shade, smooth in position (world/evidence-ground.js); else this window's own. */
 export function segmentCanopy(layers,{farm=null,block=null,figures=null}={}) {
   const {grid,luma,veg,nir,valid,rgb}=layers,{width,height,size}=grid;
-  const blur=(a,r)=>boxBlur(a,width,height,r);
+  const blur=(a,r,out)=>boxBlur(a,width,height,r,out);
   const vegMean=blur(veg,1),nirMean=blur(nir,2);
   NIR_MEAN.set(layers,nirMean);
   // Vegetation floor: split this photo's own NDVI histogram, inside sane limits.
@@ -99,10 +99,12 @@ export function segmentCanopy(layers,{farm=null,block=null,figures=null}={}) {
   // What lawn looks like here: the smooth part of the vegetation.
   if (!field) soft.sort((a,b)=>a-b);
   const lawn=field?field.mean[2]:soft.length>size*.0015?clamp(soft[Math.floor(soft.length*.5)],Math.max(88,photo*.75),165):clamp(photo*.95,90,150);
-  const shade=new Float32Array(size),lawnAt=field?field.at[2]:flat_(lawn),photoAt=field?field.at[1]:flat_(photo);
+  // The three roughness sums are dead. Reuse their grids for the next
+  // three work layers; nothing in the returned segmentation aliases them.
+  const shade=n,lawnAt=field?field.at[2]:flat_(lawn),photoAt=field?field.at[1]:flat_(photo);
   for (let k=0;k<size;k++) shade[k]=valid[k] && (luma[k]<Math.min(58,photoAt[k]*.46) || nir[k]<brightAt[k]*.34)?1:0;
   // Grain at leaf scale: one hard edge (a wall's shadow on a lawn) adds little, a crown is grain all through.
-  const near=blur(luma,1),grain=new Float32Array(size);
+  const near=blur(luma,1,m),grain=q;
   for (let k=0;k<size;k++) grain[k]=Math.abs(luma[k]-near[k])/(near[k]+18);
   const speck=inPlace(grain,3),tone=blur(luma,2),wide=blur(luma,8),cast=blur(shade,7),shut=inPlace(shade,1),score=new Float32Array(size),lush=[];
   if (!field) {
@@ -126,11 +128,12 @@ export function segmentCanopy(layers,{farm=null,block=null,figures=null}={}) {
   }
   const smooth=inPlace(score,2),mask=new Uint8Array(size);
   // Trim the blur's fringe: lit lawn beside a crown, and the shadow it throws.
-  const fine=near,fineNir=blur(nir,1),fine2=new Float32Array(size);
+  // Tone, wide and cast contributed to score for the last time above.
+  const fine=near,fineNir=blur(nir,1,tone),fine2=wide;
   for (let k=0;k<size;k++) fine2[k]=luma[k]*luma[k];
   inPlace(fine2,1);
   for (let k=0;k<size;k++) fine2[k]=Math.sqrt(Math.max(0,fine2[k]-fine[k]*fine[k]))/(fine[k]+18);
-  const flat=inPlace(fine2,1),shadow=new Float32Array(size);
+  const flat=inPlace(fine2,1),shadow=cast;
   for (let k=0;k<size;k++) shadow[k]=valid[k] && nir[k]<brightAt[k]*.34?1:0;
   const rim=inPlace(shadow,2);
   for (let k=0;k<size;k++) {
@@ -197,10 +200,16 @@ function tidyMask(mask,width,height) {
  */
 export function splitCrowns(layers,mask,{minRadius=1,typical=4,bright=0}={}) {
   const {grid,luma,veg,nir,rgb}=layers,{width,height,size,step}=grid;
+  // An open field or clear lake has no peaks to find or flood.
+  if (!mask.some(Boolean)) return {crowns:[],label:new Int32Array(size).fill(-1),depth:new Float32Array(size)};
   const inside=distanceInside(mask,width,height,step,30);
-  const lit=boxBlur(NIR_MEAN.get(layers) ?? boxBlur(nir,width,height,2),width,height,2),wide=boxBlur(boxBlur(nir,width,height,8),width,height,4);
-  const relief=new Float32Array(size);
-  for (let k=0;k<size;k++) if (mask[k]) {
+  const lit=boxBlur(NIR_MEAN.get(layers) ?? boxBlur(nir,width,height,2),width,height,2),wide=boxBlur(nir,width,height,8);
+  boxBlur(wide,width,height,4,wide);
+  const relief=lit;
+  let cells=0;
+  for (let k=0;k<size;k++) {
+    if (!mask[k]) {relief[k]=0;continue;}
+    cells++;
     const contrast=clamp((lit[k]-wide[k])/Math.max(18,wide[k]*.22),-1.2,1.2);
     relief[k]=Math.min(inside[k],typical)+contrast*typical*.42;
   }
@@ -225,7 +234,9 @@ export function splitCrowns(layers,mask,{minRadius=1,typical=4,bright=0}={}) {
     }
     if (top) seeds.push(k);
   }
-  const label=new Int32Array(size).fill(-1),heap=new MaxHeap(size);
+  // A cell is labelled before enqueueing it, so even a completely wooded
+  // tile can never enqueue more entries than there are masked cells.
+  const label=new Int32Array(size).fill(-1),heap=new MaxHeap(cells);
   seeds.forEach((k,s)=>{label[k]=s;heap.push(k,relief[k]);});
   while (heap.length) {
     const k=heap.pop(),s=label[k],home=seeds[s],hx=home%width,hy=(home-hx)/width,i=k%width,j=(k-i)/width;
@@ -309,7 +320,7 @@ function absorbSlivers(label,count,width,height,minCells) {
 }
 
 class MaxHeap {
-  constructor(capacity) {this.keys=new Int32Array(capacity*2+16);this.rank=new Float32Array(capacity*2+16);this.length=0;}
+  constructor(capacity) {this.keys=new Int32Array(capacity);this.rank=new Float32Array(capacity);this.length=0;}
   push(key,rank) {
     let i=this.length++;
     const {keys,rank:r}=this;

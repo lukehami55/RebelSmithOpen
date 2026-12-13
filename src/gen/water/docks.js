@@ -57,15 +57,24 @@ export function shorePoint(plan,x,z) {
 export function seeDock(imagery,{x,z,nx,nz}) {
   if (!imagery) return null;
   // Weed mats and lily pads are bright too, but green.
-  const c=[0,0,0],lum=(px,pz)=>imagery.color(px,pz,c)?(imagery.ndvi(px,pz)>.1?0:c[0]*.3+c[1]*.59+c[2]*.11):NaN,tx=-nz,tz=nx;
+  const c=[0,0,0],tx=-nz,tz=nx;
+  // A candidate needs a core above 70 and a difference above 13.
+  // Anything at or below 57 is equally dark for either test.
+  const lum=(px,pz)=>{
+    if (!imagery.color(px,pz,c)) return NaN;
+    const l=c[0]*.3+c[1]*.59+c[2]*.11;
+    return l>57 && imagery.ndvi(px,pz)>.1?0:l;
+  };
   let best=null;
   for (let o=-13;o<=13;o++) for (const angle of [-.3,-.15,0,.15,.3]) {
     const ca=Math.cos(angle),sa=Math.sin(angle),dx=nx*ca-nz*sa,dz=nx*sa+nz*ca,bx=x+tx*o,bz=z+tz*o;
     let hits=0,length=0,light=0,miss=0,n=0;
     for (let s=2.5;s<=26 && miss<3;s+=1) {
-      const px=bx+dx*s,pz=bz+dz*s,mid=Math.max(lum(px,pz),lum(px-dz*.5,pz+dx*.5),lum(px+dz*.5,pz-dx*.5)),side=Math.max(lum(px-dz*3.6,pz+dx*3.6),lum(px+dz*3.6,pz-dx*3.6));
+      const px=bx+dx*s,pz=bz+dz*s,mid=Math.max(lum(px,pz),lum(px-dz*.5,pz+dx*.5),lum(px+dz*.5,pz-dx*.5));
       n++;
-      if (mid-side>13 && mid>70) {hits++;length=s;light+=mid;miss=0;} else miss++;
+      if (mid>70 && mid-lum(px-dz*3.6,pz+dx*3.6)>13 && mid-lum(px+dz*3.6,pz-dx*3.6)>13) {
+        hits++;length=s;light+=mid;miss=0;
+      } else miss++;
     }
     if (hits<5 || hits/n<.68) continue;
     const score=hits-Math.abs(angle)*3-Math.abs(o)*.12;
@@ -239,7 +248,10 @@ export function pierTop(tile,x,z) {
 
 export function assembleDock(dock,{tile,plan,build,put,collide}) {
   const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s,ground=(x,z)=>wet(x,z)?plan.bed(x,z,tile.height(x,z)):tile.height(x,z),wet=(x,z)=>plan.distance(x,z)<-.2;
-  const colour=dock.style==='metal'?ALUMINIUM:dock.style==='concrete'?CONCRETE:CEDAR,pattern=PATTERN.planks;
+  const metal=dock.style==='metal',concrete=dock.style==='concrete';
+  const colour=metal?ALUMINIUM:concrete?CONCRETE:CEDAR,pattern=metal?PATTERN.metal:concrete?PATTERN.stone:PATTERN.planks;
+  const fascia=metal?PATTERN.metal:concrete?PATTERN.stone:PATTERN.timber;
+  const edge=colour.map(c=>c*(metal?.75:concrete?.84:.69));
   const level=(x,z)=>{const y=plan.level(x,z);return Number.isNaN(y)?ground(x,z)-.5:y;};
   const levels=(dock.probe ?? []).map(p=>plan.level(p.x,p.z)).filter(Number.isFinite),water=levels.length?poolOf(levels):level(dock.x+(dock.home?.dx ?? 0)*4,dock.z+(dock.home?.dz ?? 0)*4);
   const top=water+dock.rise,id=dock.id;
@@ -265,15 +277,15 @@ export function assembleDock(dock,{tile,plan,build,put,collide}) {
     for (let i=1;i<list.length;i++) {
       const p=list[i-1],q=list[i],mx=(p.x+q.x)/2,mz=(p.z+q.z)/2;
       if (!own(mx,mz)) continue;
-      const y0=y[i-1],y1=y[i],l=q.s-p.s,drop=dock.style==='ocean'?.5:.26;
+      const y0=y[i-1],y1=y[i],drop=dock.style==='ocean'?.5:.26;
       build.quad(L(p,h,y0),L(q,h,y1),L(q,-h,y1),L(p,-h,y0),[[p.s,0],[q.s,0],[q.s,width],[p.s,width]],colour,pattern,620);
       for (const o of [-h,h]) {
-        const a=L(p,o,y0),b=L(q,o,y1),c=L(q,o,y1-drop),d=L(p,o,y0-drop),uv=[[0,0],[l,0],[l,drop],[0,drop]];
-        if (o>0) build.quad(d,c,b,a,uv,colour,PATTERN.timber,420);else build.quad(a,b,c,d,uv,colour,PATTERN.timber,420);
+        const a=L(p,o,y0),b=L(q,o,y1),c=L(q,o,y1-drop),d=L(p,o,y0-drop),uv=[[p.s,0],[q.s,0],[q.s,drop],[p.s,drop]];
+        if (o>0) build.quad(d,c,b,a,uv,edge,fascia,420);else build.quad(a,b,c,d,uv,edge,fascia,420);
       }
       if (close && (i===1 || i===list.length-1)) {
         const p0=i===1?p:q,v=i===1?y0:y1,a=L(p0,h,v),b=L(p0,-h,v),c=L(p0,-h,v-drop),d=L(p0,h,v-drop),uv=[[0,0],[width,0],[width,drop],[0,drop]];
-        if (i===1) build.quad(a,b,c,d,uv,colour,PATTERN.timber,420);else build.quad(b,a,d,c,uv,colour,PATTERN.timber,420);
+        if (i===1) build.quad(a,b,c,d,uv,edge,fascia,420);else build.quad(b,a,d,c,uv,edge,fascia,420);
       }
       collide({type:'prism',kind:'dock',id,material:'wood',y0:Math.min(y0,y1)-drop,y1:Math.max(y0,y1),ring:[[L(p,h,0)[0],L(p,h,0)[2]],[L(q,h,0)[0],L(q,h,0)[2]],[L(q,-h,0)[0],L(q,-h,0)[2]],[L(p,-h,0)[0],L(p,-h,0)[2]]]});
       if (dock.rail) for (const o of [-h+.08,h-.08]) {
@@ -311,7 +323,7 @@ export function assembleDock(dock,{tile,plan,build,put,collide}) {
   const ring=ringArea(dock.outer)<0?dock.outer:dock.outer.slice().reverse();
   for (const r of [ring,...(dock.holes ?? []).map(h=>ringArea(h)>0?h:h.slice().reverse())]) for (let i=0;i<r.length;i++) {
     const a=r[i],b=r[(i+1)%r.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
-    build.quad([b[0],y-.32,b[1]],[a[0],y-.32,a[1]],[a[0],y,a[1]],[b[0],y,b[1]],[[0,0],[l,0],[l,.32],[0,.32]],colour,PATTERN.timber,420);
+    build.quad([b[0],y-.32,b[1]],[a[0],y-.32,a[1]],[a[0],y,a[1]],[b[0],y,b[1]],[[0,0],[l,0],[l,.32],[0,.32]],edge,fascia,420);
     if (dock.rail && wet((a[0]+b[0])/2,(a[1]+b[1])/2) && l>.3) {
       const ux=(b[0]-a[0])/l,uz=(b[1]-a[1])/l;
       for (const v of [.55,1.05]) build.bar([a[0],y+v,a[1]],[b[0],y+v,b[1]],.035,colour,PATTERN.plain,420);

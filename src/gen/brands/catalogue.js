@@ -5,15 +5,17 @@
 //   wall   [cladding, colour]   base   [cladding, colour] lower band       trim   coping and canopies
 //   roof   'mansard' | 'hip' | 'parapet'      tint   roof or mansard colour
 //   entry  'tower' | 'portal' | 'gable' | 'awning' | 'blade' | 'plain'     accent entrance colour    stripes cornice bands
+//   profile  folded shade and fin or timber gable, used only on a standalone entrance
 //   awning colour over glazing  site   'pylon' | 'monument' | 'pole'      fuel   canopy colours {fascia, stripe}
 //   fit    footprint range (m2) the building recipe suits; outside it only the sign is used
-const R=(id,match,o)=>({id,match,...o,food:o.fit===food});
-const food=[120,900],box=[1800,40000],small=[60,1600],store=[300,4000];
+const R=(id,match,o)=>({id,match,...o,food:o.fit===food || o.fit===kiosk});
+const food=[120,900],kiosk=[35,330],box=[1800,40000],small=[60,1600],store=[300,4000];
 
 export const CATALOGUE=[
   // Burgers and chicken.
   R('culvers',/^culvers?\b/,{text:"Culver's",ink:'#f4f4ef',panel:'#1f4f9c',wall:['eifs','#d8cfbd'],base:['stone','#8f877a'],trim:'#2f5597',roof:'mansard',tint:'#34599c',entry:'gable',accent:'#2f5597',awning:'#34599c',site:'monument',fit:food,drive:true}),
-  R('mcdonalds',/^mc ?donalds?\b/,{text:"McDonald's",ink:'#f6f4ee',wall:['panel','#77726b'],base:['stone','#8a8478'],trim:'#3c3b3a',roof:'parapet',entry:'blade',accent:'#f2b51f',stripes:['#f2b51f'],site:'pylon',panel2:'#b3202a',fit:food,drive:true}),
+  R('mcdonalds',/^mc ?donalds?\b/,{text:"McDonald's",ink:'#f6f4ee',wall:['panel','#77726b'],base:['stone','#8a8478'],trim:'#3c3b3a',roof:'parapet',entry:'blade',profile:'wing',accent:'#f2b51f',stripes:['#f2b51f'],site:'pylon',panel2:'#b3202a',fit:food,drive:true}),
+  R('innout',/^in n out(?: burger\b|$)/,{text:'IN-N-OUT BURGER',ink:'#be2528',wall:['eifs','#e6e1d2'],base:['brick','#a45f48'],trim:'#b82729',roof:'hip',tint:'#9e4938',entry:'plain',accent:'#bc242a',stripes:['#ba2628'],awning:'#b82729',site:'pylon',panel2:'#f4eed9',fit:food,drive:true}),
   R('burgerking',/^burger king\b/,{text:'Burger King',ink:'#b3331f',wall:['eifs','#cdbfa6'],base:['brick','#7a4f42'],trim:'#5a3a2a',roof:'parapet',entry:'tower',accent:'#8f3a24',stripes:['#d98a2b'],site:'pylon',panel2:'#efe3cd',fit:food,drive:true}),
   R('wendys',/^wendys?\b/,{text:"Wendy's",ink:'#f4f2ec',wall:['panel','#b9b6ab'],base:['stone','#8a8478'],trim:'#3a3a3c',roof:'parapet',entry:'blade',accent:'#b4262c',site:'pylon',panel2:'#b4262c',fit:food,drive:true}),
   R('arbys',/^arbys?\b/,{text:"Arby's",ink:'#c12a2f',wall:['eifs','#d5cbb9'],base:['stone','#8f877a'],trim:'#4a3c33',roof:'parapet',entry:'tower',accent:'#b3272d',stripes:['#b3272d'],site:'pylon',panel2:'#f1ece1',fit:food,drive:true}),
@@ -25,10 +27,11 @@ export const CATALOGUE=[
   R('whitecastle',/^white castle\b/,{text:'White Castle',ink:'#f3f2ee',panel:'#24539f',wall:['panel','#b4b5b1'],trim:'#24539f',roof:'parapet',entry:'tower',accent:'#e2e0da',site:'pylon',fit:food,drive:true}),
   R('raisingcanes',/^raising canes\b/,{text:"Raising Cane's",ink:'#f3f1ec',panel:'#b3262c',wall:['brick','#7a4f42'],trim:'#b9b6ab',roof:'parapet',entry:'tower',accent:'#8f877a',site:'pylon',fit:food,drive:true}),
   R('chickfila',/^chick fil a\b/,{text:'Chick-fil-A',ink:'#c4232b',wall:['brick','#8a7562'],base:['stone','#8f877a'],trim:'#4a3c33',roof:'parapet',entry:'tower',accent:'#6c463b',awning:'#4a3c33',site:'monument',panel2:'#f1ece1',fit:food,drive:true}),
-  R('kfc',/^kfc\b|^kentucky fried/,{text:'KFC',ink:'#f3f2ee',panel:'#b3202a',wall:['eifs','#d8d0c2'],trim:'#b3202a',roof:'parapet',entry:'blade',accent:'#b3202a',stripes:['#b3202a'],site:'pylon',fit:food,drive:true}),
+  R('kfc',/^kfc\b|^kentucky fried/,{text:'KFC',ink:'#f3f2ee',panel:'#b3202a',wall:['eifs','#d8d0c2'],trim:'#b3202a',roof:'parapet',entry:'blade',profile:'striped',accent:'#b3202a',stripes:['#b3202a'],site:'pylon',fit:food,drive:true}),
   R('popeyes',/^popeyes\b/,{text:'POPEYES',ink:'#f3efe7',panel:'#d9642a',wall:['eifs','#d9c9a8'],trim:'#d9642a',roof:'parapet',entry:'tower',accent:'#b8502c',site:'pylon',fit:food,drive:true}),
   // Tacos, sandwiches, pizza, coffee.
-  R('tacobell',/^taco bell\b/,{text:'TACO BELL',ink:'#f2f0f4',wall:['eifs','#b9aa95'],base:['stone','#7d776d'],trim:'#3f3a3d',roof:'parapet',entry:'blade',accent:'#5b2a86',stripes:['#5b2a86'],site:'pylon',panel2:'#5b2a86',fit:food,drive:true}),
+  R('tacobell',/^taco bell\b/,{text:'TACO BELL',ink:'#f2f0f4',wall:['eifs','#b9aa95'],base:['stone','#7d776d'],trim:'#3f3a3d',roof:'parapet',entry:'blade',profile:'fin',accent:'#5b2a86',stripes:['#5b2a86'],site:'pylon',panel2:'#5b2a86',fit:food,drive:true}),
+  R('tacojohns',/^taco johns\b/,{text:"Taco John's",ink:'#fbf5e4',wall:['eifs','#cda478'],base:['brick','#8e5540'],trim:'#523c30',roof:'parapet',entry:'tower',accent:'#aa2923',stripes:['#cb5428'],site:'pylon',panel2:'#ab271f',fit:food,drive:true}),
   R('chipotle',/^chipotle\b/,{text:'CHIPOTLE',ink:'#f0e9de',wall:['brick','#6c463b'],trim:'#4a2f26',roof:'parapet',entry:'awning',accent:'#7a2e1f',awning:'#5c2a1f',site:'monument',fit:small}),
   R('qdoba',/^qdoba\b/,{text:'QDOBA',ink:'#f0e9de',panel:'#7a2e26',wall:['eifs','#c9c0ae'],trim:'#4a4742',roof:'parapet',entry:'awning',accent:'#7a2e26',awning:'#7a2e26',site:'monument',fit:small}),
   R('subway',/^subway\b/,{text:'SUBWAY',ink:'#f2c230',panel:'#146b3a',wall:['eifs','#cfc5b1'],trim:'#146b3a',roof:'parapet',entry:'awning',accent:'#146b3a',awning:'#146b3a',site:'pylon',fit:small}),
@@ -40,7 +43,9 @@ export const CATALOGUE=[
   R('papajohns',/^papa johns\b/,{text:"Papa Johns",ink:'#f3efe7',panel:'#1f6b3a',wall:['eifs','#cfc5b1'],trim:'#b3262c',roof:'parapet',entry:'awning',accent:'#1f6b3a',awning:'#1f6b3a',site:'pylon',fit:small}),
   R('littlecaesars',/^little caesars?\b/,{text:'Little Caesars',ink:'#e8742c',wall:['eifs','#cfc5b1'],trim:'#4a4742',roof:'parapet',entry:'plain',accent:'#d9662a',site:'pylon',fit:small}),
   R('starbucks',/^starbucks\b/,{text:'STARBUCKS',ink:'#f2f2ee',wall:['batten','#5a4f45'],base:['stone','#7d776d'],trim:'#1f1f20',roof:'parapet',entry:'tower',accent:'#1f5a44',awning:'#1f4f3c',site:'monument',panel2:'#1f5a44',fit:food,drive:true}),
-  R('caribou',/^caribou coffee\b/,{text:'Caribou Coffee',ink:'#f1ece2',wall:['batten','#5f4a3a'],base:['stone','#8f877a'],trim:'#4a3a2f',roof:'hip',tint:'#4d4640',entry:'gable',accent:'#2f6f86',awning:'#2f5f78',site:'monument',panel2:'#3a5a66',fit:food,drive:true}),
+  R('caribou',/^caribou coffee\b/,{text:'Caribou Coffee',ink:'#f1ece2',wall:['batten','#5f4a3a'],base:['stone','#8f877a'],trim:'#4a3a2f',roof:'hip',tint:'#4d4640',entry:'gable',profile:'lodge',accent:'#2f6f86',awning:'#2f5f78',site:'monument',panel2:'#3a5a66',fit:food,drive:true}),
+  R('dutchbros',/^dutch bros(?: coffee\b|$)/,{text:'DUTCH BROS',ink:'#f8f6f0',wall:['panel','#3f454b'],base:['stone','#888785'],trim:'#2d3641',roof:'parapet',entry:'blade',profile:'fin',accent:'#1683be',stripes:['#1683be'],site:'monument',panel2:'#215788',fit:kiosk,drive:true}),
+  R('scooters',/^scooters coffee\b/,{text:"Scooter's Coffee",ink:'#fcf6ea',wall:['batten','#725241'],base:['stone','#837971'],trim:'#3c3430',roof:'parapet',entry:'blade',accent:'#c72634',awning:'#c72634',site:'monument',panel2:'#b82729',fit:kiosk,drive:true}),
   R('dunkin',/^dunkin\b/,{text:"DUNKIN'",ink:'#e8742c',wall:['eifs','#d8d2c4'],base:['panel','#6a6058'],trim:'#5a4f45',roof:'parapet',entry:'blade',accent:'#d63384',stripes:['#e8742c'],awning:'#e8742c',site:'pylon',panel2:'#f3f1ec',fit:food,drive:true}),
   R('timhortons',/^tim hortons\b/,{text:'Tim Hortons',ink:'#f3f1ec',panel:'#b3202a',wall:['brick','#75564a'],trim:'#4a3c33',roof:'parapet',entry:'tower',accent:'#8f2a26',site:'pylon',fit:food,drive:true}),
   R('applebees',/^applebees\b/,{text:"Applebee's",ink:'#f3f1ec',panel:'#8f2a30',wall:['brick','#7a4f42'],base:['stone','#8f877a'],trim:'#2f5a44',roof:'parapet',entry:'tower',accent:'#8f2a30',awning:'#2f5a44',site:'pylon',fit:[300,900]}),

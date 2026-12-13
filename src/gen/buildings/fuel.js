@@ -2,7 +2,7 @@
 // Islands come from covers.js; each dispenser is a thing of its own, so it can be hit and can burn.
 import {box,post,polygon} from './mesh.js';
 import {strut} from '../landmarks/shapes.js';
-import {FINISH,rgb,scale,mix} from './style.js';
+import {FINISH,rgb,scale,mix,luminance} from './style.js';
 import {FADE} from './shell.js';
 import {lettering} from './signs.js';
 import {hashString} from '../../core/rng.js';
@@ -32,6 +32,25 @@ export function fuelSpots(i,id) {
   return out;
 }
 
+// Steel pipe with a shallow domed crown. Share each ring, including the
+// shoulder where paint rolls from the shaft onto the cap.
+const round=Array.from({length:9},(_,i)=>[Math.cos(i*2*Math.PI/9),Math.sin(i*2*Math.PI/9)]);
+function bollard(T,x,y,z) {
+  const base=T.count,n=round.length,tip=base+3*n;
+  for (const [c,s] of round) {
+    T.vertex(x+c*.085,y-.05,z+s*.085,c,0,s,0,0,YELLOW,PAINT);
+    T.vertex(x+c*.085,y+1.05,z+s*.085,c*.98,.199,s*.98,0,0,YELLOW,PAINT);
+    T.vertex(x+c*.056,y+1.094,z+s*.056,c*.55,.835,s*.55,0,0,YELLOW,PAINT);
+  }
+  T.vertex(x,y+1.11,z,0,1,0,0,0,YELLOW,PAINT);
+  for (let i=0;i<n;i++) {
+    const a=base+i*3,b=base+((i+1)%n)*3;
+    T.tri(a,a+1,b+1);T.tri(a,b+1,b);
+    T.tri(a+1,a+2,b+2);T.tri(a+1,b+2,b+1);
+    T.tri(a+2,tip,b+2);
+  }
+}
+
 /** Island, dispensers, bollards and the bin of one island. look: {stripe, fascia}. */
 export function island(sink,i,tile,look,id,seed,first=1) {
   const c=Math.cos(i.angle),s=Math.sin(i.angle),gy=tile.height(i.x,i.z),T=sink.buf('bldgTrim'),N=sink.near('bldgTrim',FADE.fine),F=(u,y,v)=>[i.x+c*u-s*v,y,i.z+s*u+c*v];
@@ -46,65 +65,116 @@ export function island(sink,i,tile,look,id,seed,first=1) {
   // Steel bollards at each end, filled and painted.
   for (const e of [-1,1]) for (const v of i.width>1?[-W*.45,W*.45]:[0]) {
     const [x,,z]=F(e*(L-.32),0,v);
-    post(T,x,z,top-.05,top+1.05,.085,.085,10,YELLOW,PAINT);
-    post(T,x,z,top+1.05,top+1.11,.085,.03,10,YELLOW,PAINT);
+    bollard(T,x,top,z);
     sink.colliders.push({type:'cylinder',x,z,r:.1,y0:gy,y1:top+1.1,kind:'post',material:'metal'});
   }
   // Bin, squeegee bucket and towels on one post.
   if (Number.isFinite(i.bin)) {
     const bu=i.bin,[bx,,bz]=F(bu,0,0);
-    post(T,bx,bz,top,top+.82,.24,.24,12,rgb('#4b4d50'),PAINT);
+    post(T,bx,bz,top,top+.82,.24,.24,12,rgb('#4b4d50'),PAINT,false);
     post(T,bx,bz,top+.82,top+.92,.25,.2,12,rgb('#3a3c3f'),PAINT);
-    box(T,F,bu-.11,bu+.11,top+.92,top+1.25,-.06,.06,STEEL,METAL,'');
-    box(N,F,bu-.16,bu+.16,top+.55,top+.78,.24,.4,rgb('#2d5fa5'),FINE_PAINT,'');
-    box(N,F,bu-.13,bu+.13,top+1.25,top+1.5,-.12,.12,SHELL,FINE_PAINT,'');
+    box(T,F,bu-.08,bu+.08,top+.92,top+1.25,-.055,.055,STEEL,METAL,'d');
+    box(N,F,bu-.16,bu+.16,top+.55,top+.78,.18,.4,rgb('#285281'),FINE_PAINT,'b');
+    const slot=(w,h0,h1,v)=>polygon(N,[F(bu-w,top+h0,v),F(bu+w,top+h0,v),F(bu+w,top+h1,v),F(bu-w,top+h1,v)],INNER,null,FINE_DARK);
+    polygon(N,[F(bu-.14,top+.784,.38),F(bu+.14,top+.784,.38),F(bu+.14,top+.784,.245),F(bu-.14,top+.784,.245)],INNER,null,FINE_DARK);
+    box(N,F,bu-.17,bu+.17,top+1.13,top+1.4,-.1,.1,BEZEL,FINE_PAINT,'');
+    slot(.136,1.18,1.23,.105);
+    polygon(N,[F(bu-.09,top+1.105,.14),F(bu+.09,top+1.12,.14),F(bu+.08,top+1.205,.11),F(bu-.08,top+1.205,.11)],SHELL,null,FINE_PAINT);
     sink.colliders.push({type:'cylinder',x:bx,z:bz,r:.28,y0:gy,y1:top+1.3,kind:'post',material:'metal'});
   }
   dispensersOf(i).forEach((u,k)=>{
     sink.own(`${id}${k}`,'metal');
-    dispenser(sink,F,u,top,band,look,seed+k,first+k);
+    dispenser(sink,F,u,top,band,look,seed+k,first+k,c,s);
     const [x,,z]=F(u,0,0);
     sink.colliders.push({type:'prism',ring:[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>{const p=F(u+a*DISPENSER.along/2,0,b*DISPENSER.across/2);return [p[0],p[2]];}),y0:top,y1:top+DISPENSER.high,kind:'pump',material:'metal',explosive:true,fuel:true,x,z});
   });
   sink.own(id.replace(/:p\d+$/,''),'metal');
 }
 
-/** One multi-product dispenser: cabinet, screens and readers each side, grade buttons, nozzles in their boots, hoses. */
-function dispenser(sink,F,u,y,band,look,seed,number) {
-  const T=sink.buf('bldgTrim'),N=sink.near('bldgTrim',FADE.fine),D=sink.near('bldgDetail',FADE.trim),a=DISPENSER.along/2,d=DISPENSER.across/2,H=DISPENSER.high;
-  const body=seed%3?SHELL:rgb('#d9d7d0'),trim=look?.fascia && Math.max(...look.fascia)<.85?look.fascia:band;
-  box(T,F,u-a-.04,u+a+.04,y,y+.12,-d-.04,d+.04,rgb('#5b5d60'),PAINT,'d');
-  // Hydraulic cabinet, electronics head, and the lit valance across the top.
-  box(T,F,u-a,u+a,y+.12,y+1.02,-d,d,scale(body,.92),PAINT,'d');
-  box(T,F,u-a+.04,u+a-.04,y+1.02,y+1.86,-d+.04,d-.04,body,PAINT,'');
-  box(T,F,u-a-.02,u+a+.02,y+1.86,y+H,-d-.02,d+.02,trim,SIGN,'');
-  box(T,F,u-a-.03,u+a+.03,y+H,y+H+.04,-d-.03,d+.03,scale(trim,.6),METAL,'d');
-  for (const q of [-1,1]) {
-    const o=q*d,G=(s,h,w)=>F(u+q*s,h,q*(d+w)),face=(s0,s1,h0,h1,w0,w1,c,x)=>box(N,G,s0,s1,y+h0,y+h1,w0,w1,c,x,'b');
-    // Screen, keypad, card slot; grade buttons under them.
-    face(-.48,-.04,1.38,1.68,-.04,.012,[.03,.035,.04],GLASS);
-    face(-.48,-.04,1.37,1.69,-.04,.006,[.14,.14,.15],FINE);
-    face(.06,.34,1.38,1.66,-.04,.035,[.12,.12,.13],FINE_DARK);
-    face(.12,.28,1.58,1.62,-.04,.045,[.02,.02,.02],FINE_DARK);
-    GRADES.slice(0,3+seed%2).forEach((g,k)=>face(-.46+k*.15,-.35+k*.15,1.2,1.3,-.04,.03,g,FINE_PAINT));
-    // Grade panel stripe and the brand's band on the lower door.
-    face(-.6,.6,.62,.7,-.04,.008,band,FINE_PAINT);
-    // Nozzles in their boots on the end posts, hoses hanging from the head in a loop.
-    const n=seed%2?2:3;
-    for (let k=0;k<n;k++) {
-      const s=.42+k*.07,top=y+1.8,boot=y+1.02;
-      box(N,G,s-.03,s+.03,boot-.12,boot+.08,-.02,.07,[.06,.06,.065],FINE_DARK,'b');
-      box(N,G,s-.025,s+.025,boot+.02,boot+.26,.05,.13,GRADES[k],FINE_PAINT,'');
-      box(N,G,s-.02,s+.02,boot+.06,boot+.1,.12,.24,STEEL,FINE,'');
-      const from=G(s-.25,top,.04),low=G(s-.2,y+.35-k*.04,.16+k*.03),mid=G(s-.08,y+.55,.2),to=G(s,boot+.24,.12);
-      strut(D,from,low,.017,HOSE,FINE_DARK);strut(D,low,mid,.017,HOSE,FINE_DARK);strut(D,mid,to,.017,HOSE,FINE_DARK);
+const BEZEL=rgb('#252a30'),INNER=rgb('#101419'),LCD=rgb('#aed4cc'),LIT=[FINISH.lamp,FADE.fine],PANEL=[FINISH.dark,FADE.trim];
+// A single blend hose per face. Precompute one continuous swept tube in pump coordinates.
+// Share four vertices at each bend, with radial normals instead of square, butt-jointed rods.
+const loop=[
+  [.665,2.005,.036],[.77,.53,.108],[.751,.398,.126],
+  [.695,.324,.14],[.615,.295,.15],[.535,.319,.157],[.479,.384,.162],
+  [.457,.495,.165],[.46,.95,.165]
+];
+const rings=loop.map(([x,y,z],i)=>{
+  const a=loop[Math.max(0,i-1)],b=loop[Math.min(loop.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy);
+  return [[dy/l,-dx/l,0],[0,0,1],[-dy/l,dx/l,0],[0,0,-1]].map(([r,s,t])=>[x+.021*r,y+.021*s,z+.021*t,r,s,t]);
+});
+function hose(N,G,c,s) {
+  for (let i=0;i<rings.length;i++) {
+    const base=N.count;
+    for (const [x,y,z,r,h,t] of rings[i]) {
+      const p=G(x,y,z);
+      N.vertex(p[0],p[1],p[2],c*r-s*t,h,s*r+c*t,0,0,INNER,FINE_DARK);
     }
-    void o;
+    if (i) for (let j=0;j<4;j++) {
+      const a=base+j,b=base+(j+1)%4;
+      N.tri(a-4,a,b);N.tri(a-4,b,b-4);
+    }
   }
-  // Pump number over the valance on each end.
+}
+
+// Extrude a convex side profile in (outward, height), counter-clockwise on the left end.
+function casing(b,F,x0,x1,section,colour,finish,stripe) {
+  const left=section.map(([v,h])=>F(x0,h,v)),right=section.map(([v,h])=>F(x1,h,v));
+  for (let i=0;i<section.length;i++) {
+    const j=(i+1)%section.length;
+    polygon(b,[left[i],right[i],right[j],left[j]],stripe && (i===2 || i===4)?stripe:colour,null,finish);
+  }
+  polygon(b,left,colour,null,finish);polygon(b,right.reverse(),colour,null,finish);
+}
+
+/** A folded cap bridges two uprights. Leave daylight between the meter and the header. */
+function dispenser(sink,F,u,y,band,look,seed,number,c,s) {
+  const T=sink.buf('bldgTrim'),N=sink.near('bldgTrim',FADE.fine),D=sink.near('bldgTrim',FADE.trim);
+  const a=DISPENSER.along/2,d=DISPENSER.across/2,H=DISPENSER.high,side=a+.09;
+  const body=seed%3?SHELL:rgb('#d9d7d0'),trim=look?.fascia ?? band,ink=luminance(trim)>.36?INNER:SHELL;
+  box(T,F,u-a,u+a,y,y+.89,-d,d,body,PAINT,'ud');
+  box(T,F,u-a,u+a,y+.89,y+1.71,-d,d,BEZEL,DARK,'d');
+  for (const q of [-1,1]) box(T,F,u+q*.55-.055,u+q*.55+.055,y+1.71,y+1.99,-.14,.14,STEEL,METAL,'ud');
+  casing(T,F,u-side,u+side,[[-.33,y+1.99],[.33,y+1.99],[.33,y+H-.045],[.285,y+H],[-.285,y+H],[-.33,y+H-.045]],trim,SIGN,band);
   for (const q of [-1,1]) {
-    const G=(s,h,w)=>F(u+q*(a+.03+w),h,-q*s);
-    lettering(sink,G,0,y+H-.3,.16,String(number),[.97,.96,.93],.3,.002,.1);
+    lettering(sink,(x,h,w)=>F(u+q*(side+w),h,-q*x),0,y+2.025,.15,String(number),ink,.4,.003,.1);
+    // Thin markings use only the visible face. Keep the panel, socket and door on the
+    // longer trim fade and the entire hose assembly together on the close fade.
+    const G=(x,h,w)=>F(u+q*x,y+h,q*(d+w));
+    const mark=(x0,x1,h0,h1,w,col,finish=FINE_PAINT)=>polygon(N,[G(x0,h0,w),G(x1,h0,w),G(x1,h1,w),G(x0,h1,w)],col,null,finish);
+    polygon(D,[G(-.59,.1,.006),G(.59,.1,.006),G(.59,.85,.006),G(-.59,.85,.006)],trim,null,[FINISH.paint,FADE.trim]);
+    box(D,G,-.57,.33,.96,1.65,0,.036,INNER,PANEL,'b');
+    box(D,G,.38,.54,1.025,1.39,0,.065,INNER,PANEL,'b');
+    mark(-a,a,0,.1,.006,BEZEL,FINE_DARK);
+    mark(-.59,.59,.64,.73,.016,band);
+    mark(-.59,.59,.595,.626,.016,look?.second ?? body);
+    for (let i=0;i<3;i++) mark(-.5,-.24,.19+i*.034,.205+i*.034,.017,BEZEL);
+    // Backlit meter, glass display with two rows of soft keys and a card reader.
+    mark(-.51,-.09,1.49,1.605,.042,LCD,LIT);
+    // Idle meter, with dark segments over the illuminated backing.
+    for (const x of [-.31,-.228,-.165]) {
+      mark(x,x+.045,1.513,1.582,.046,INNER,FINE_DARK);
+      mark(x+.009,x+.036,1.523,1.572,.05,LCD,LIT);
+    }
+    mark(-.252,-.239,1.513,1.526,.046,INNER,FINE_DARK);
+    mark(-.456,-.142,1.23,1.44,.042,STEEL,[FINISH.glass,FADE.fine]);
+    for (const x of [-.52,-.123]) for (let j=0;j<2;j++) mark(x,x+.041,1.266+j*.1,1.304+j*.1,.043,STEEL,FINE);
+    mark(-.012,.27,1.207,1.61,.042,STEEL,FINE);
+    mark(.04,.216,1.526,1.553,.047,INNER);
+    for (let i=0;i<3;i++) for (let j=0;j<3;j++) mark(.06+.052*i,.095+.052*i,1.26+.055*j,1.296+.055*j,.047,BEZEL);
+    // One row of grade keys, a colour tab above each.
+    for (let k=0;k<3;k++) {
+      const x=-.46+k*.26;
+      mark(x,x+.16,1.012,1.107,.043,YELLOW);
+      mark(x,x+.16,1.125,1.16,.043,GRADES[k]);
+    }
+    // Boot, forward-leaning grip, trigger guard and swivel at the hose end.
+    casing(N,G,.409,.511,[[.05,1.22],[.157,1.137],[.233,1.16],[.217,1.229],[.05,1.315]],band,FINE_PAINT);
+    strut(N,G(.46,1.2,.194),G(.46,.975,.165),.034,BEZEL,FINE_DARK);
+    strut(N,G(.46,1.228,.086),G(.46,1.023,.097),.012,STEEL,FINE);
+    strut(N,G(.46,1.023,.097),G(.46,1.009,.164),.012,STEEL,FINE);
+    box(N,G,.428,.492,.925,.993,.133,.197,STEEL,FINE,'ud');
+    hose(N,G,q*c,q*s);
   }
 }
 

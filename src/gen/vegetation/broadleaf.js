@@ -26,8 +26,14 @@ export function growBroadleaf(spec) {
       const size=R*clumpSize*(.78+.44*random())*(.72+.28*Math.min(1,rim/R*1.15));
       const reach=Math.max(0,Math.min(r*wobble,rim*wobble-size*.62));
       const p=[Math.cos(a)*reach,crownBottom+size*.5+t*(crownHeight-size*1.15),Math.sin(a)*reach];
+      // Only the winning candidate matters. A close neighbour rules one
+      // out immediately; compare squared separations in crown radii.
       let gap=Infinity;
-      for (const c of clumps) gap=Math.min(gap,Math.hypot(c.p[0]-p[0],(c.p[1]-p[1])*1.15,c.p[2]-p[2])/(c.size+size));
+      for (const c of clumps) {
+        const x=c.p[0]-p[0],y=(c.p[1]-p[1])*1.15,z=c.p[2]-p[2],r=c.size+size;
+        gap=Math.min(gap,(x*x+y*y+z*z)/(r*r));
+        if (gap<=score) break;
+      }
       if (!clumps.length) gap=1;
       if (gap>score) {score=gap;best={p,size,t};}
     }
@@ -43,7 +49,7 @@ export function growBroadleaf(spec) {
   const top=H*(base+(1-base)*fork),trunk=[];
   const phase=random()*6.28;
   for (let i=0;i<=6;i++) {const t=i/6;trunk.push([Math.sin(phase+t*2.4)*lean*H*t,top*t,Math.cos(phase+t*2.1)*lean*H*t]);}
-  const nodes=trunk.map((p,i)=>({p,parent:i?i-1:-1,trunk:true,load:0})).filter((n,i)=>i>=0);
+  const nodes=trunk.map((p,i)=>({p,parent:i?i-1:-1,trunk:true,load:0}));
   const limbs=[];
   for (const c of clumps.slice().sort((a,b)=>len(sub(a.p,centre))-len(sub(b.p,centre)))) {
     let best=-1,cost=Infinity;
@@ -54,8 +60,8 @@ export function growBroadleaf(spec) {
       if (k<cost) {cost=k;best=i;}
     });
     const from=nodes[best],d=sub(c.p,from.p),dir=from.parent>=0?norm(sub(from.p,nodes[from.parent].p)):[0,1,0];
-    const control=add(add(from.p,dir,len(d)*.14),norm([d[0],Math.max(d[1],0)+len(d)*.12,d[2]]),len(d)*.36);
-    const pts=bezier(from.p,control,c.p,5).map((p,i)=>i===0 || i===5?p:add(p,jitter(random,len(d)*.025)));
+    const reach=len(d),control=add(add(from.p,dir,reach*.14),norm([d[0],Math.max(d[1],0)+reach*.12,d[2]]),reach*.36);
+    const pts=bezier(from.p,control,c.p,5).map((p,i)=>i===0 || i===5?p:add(p,jitter(random,reach*.025)));
     let parent=best;
     const ids=[best];
     for (let i=1;i<pts.length;i++) {
@@ -78,15 +84,18 @@ export function growBroadleaf(spec) {
   return {spec,clumps,nodes,trunk,limbs,centre,crownBottom,crownHeight,crownShade,flat,top};
 }
 
-function shader(plant,clump,{self=.5}={}) {
+function shader(plant,clump) {
   const {flat,crownShade}=plant;
+  // The upper lobes catch the sky. Lower ones are tucked beneath the
+  // crown, with softer light wrapping around the outer sprays.
+  const lift=smooth(.12,.85,clump.t),self=.43+.16*lift,light=.89+.17*lift;
   return q=>{
     const local=sub(q,clump.p);
     local[1]/=flat;
     const l=len(local)/clump.size,{out,depth}=crownShade(q);
     const normal=norm(add([out[0]*(1-self),out[1]*(1-self)+.06,out[2]*(1-self)],norm(local),self*Math.min(1,l*1.2)));
     const inner=smooth(.15,1,depth),edge=.62+.38*smooth(.2,1.05,l),under=.84+.16*smooth(-.8,.35,local[1]/clump.size);
-    return {normal,ao:(.34+.66*inner)*edge*under};
+    return {normal,ao:(.34+.66*inner)*edge*under*light};
   };
 }
 

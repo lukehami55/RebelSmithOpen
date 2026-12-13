@@ -136,8 +136,8 @@ const SURFACE=/* glsl */`
         float e=min(p.y-lo.y,hi.y-p.y);
         if (!ribbon) e=min(e,min(p.x-lo.x,hi.x-p.x));
         frame=1.-clamp((e-.055)/max(px,1e-4)+.5,0.,1.);
-        frame=max(frame,bLine(mx,ft*2.*mullions/span.x,fw.x*mullions/span.x)*step(.4,mx)*step(mx,mullions-.4));
-        if (ribbon) frame=max(frame,bLine(mx,ft*2.*mullions/span.x,fw.x*mullions/span.x));
+        float bar=bLine(mx,ft*2.*mullions/span.x,fw.x*mullions/span.x);
+        frame=max(frame,ribbon?bar:bar*step(.4,mx)*step(mx,mullions-.4));
         if (style>4.5 && style<5.5) {float my=(p.y-lo.y)/span.y*4.;frame=max(frame,bLine(my,.1,fw.y*4./span.y));}
         if (style<.5 || style>6.5) frame=max(frame,style>7.5?0.:bBand(p.y,lo.y+span.y*.5-.025,lo.y+span.y*.5+.025,fw.y));
       }
@@ -148,7 +148,9 @@ const SURFACE=/* glsl */`
       // Room box.
       float roomW=style>1.5 && style<4.5?bay*2.:bay;
       float ux=style>1.5 && style<4.5?fract(u*.5)*2.*bay:pm.x;
-      vec3 ro=vec3(ux,pm.y,0.),rdir=rd+vec3(1e-5);
+      // A curtain wall extends above the suspended ceiling. Start just
+      // inside it so upward rays cannot hit the room *behind* the eye.
+      vec3 ro=vec3(ux,min(pm.y,floorH-.351),0.),rdir=rd+vec3(1e-5);
       vec3 b0=vec3(0.,0.,-5.5),b1=vec3(roomW,floorH-.35,0.);
       vec3 t3=(mix(b0,b1,step(vec3(0.),rdir))-ro)/rdir;
       float th=min(min(t3.x,t3.y),t3.z);
@@ -157,7 +159,12 @@ const SURFACE=/* glsl */`
       float r1=bHash(room),r2=bHash(room+7.7),r3=bHash(room+3.1);
       vec3 wc=mix(vec3(.6,.56,.48),vec3(.5,.54,.58),r1);
       vec3 inr=wc*.15;
-      if (th==t3.y) inr=rdir.y>0.?vec3(.22)*(.85+.3*step(.5,fract(hit.x*.8))):vec3(.10,.095,.09);
+      if (th==t3.y) {
+        // Recessed ceiling panels repeat into the room, visible in parallax.
+        vec2 cell=abs(fract(hit.xz*vec2(.82,.55))-.5);
+        float panel=(1.-smoothstep(.18,.23+px,max(cell.x,cell.y)))*(1.-far);
+        inr=rdir.y>0.?vec3(.182+.17*panel):vec3(.10,.095,.09);
+      }
       else if (th==t3.z) inr=mix(wc*.14,vec3(.06),step(hit.y,.8+.4*step(.5,bHash(vec2(floor(hit.x*1.3),row)))));
       inr*=.2+.8*fall;
       float blindOn=style<.5 || style>6.5?step(.45,r2):step(.62,r2);
@@ -186,8 +193,11 @@ const SURFACE=/* glsl */`
       float recess=1.-step(.01,reveal)*max(.32*lintel,.22*jambEdge);
       gAO=mix(gAO,recess,inside);
       vec2 pane=vec2(floor(mx)+col*7.,row+seed*91.);
-      vec2 tilt=(vec2(bHash(pane),bHash(pane+5.))-.5)*.026+(vec2(bNoise(st*.8),bNoise(st*.8+31.))-.5)*.012;
-      tilt+=(vec2(fract(mx),wy)-.5)*.013;
+      // A slight bow inside the glazing gasket. Reuse the weather fields
+      // already sampled on this wall in place of two more texture reads.
+      vec2 tilt=(vec2(bHash(pane),bHash(pane+5.))-.5)*.026+(vec2(large,streak)-.5)*.012;
+      vec2 bend=vec2(fract(mx),wy)-.5;
+      tilt+=bend*(.01+.06*dot(bend,bend));
       gNm=normalize(mix(vec3(0.,0.,1.),vec3(tilt*(1.-far*.6),1.),glass));
       bool home=style<.5 || style>6.5;
       // Give adjacent rooms a suite and a common schedule. A small

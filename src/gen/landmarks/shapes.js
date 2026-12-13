@@ -25,10 +25,14 @@ export function strut(b,p,q,t,colour,extra) {
   if (l<.02) return;
   const u=d.map(v=>v/l),side=Math.abs(u[1])>.9?[1,0,0]:[0,1,0];
   const a=[u[1]*side[2]-u[2]*side[1],u[2]*side[0]-u[0]*side[2],u[0]*side[1]-u[1]*side[0]],m=Math.hypot(...a),e=a.map(v=>v/m*t),f=[u[1]*e[2]-u[2]*e[1],u[2]*e[0]-u[0]*e[2],u[0]*e[1]-u[1]*e[0]];
-  const P=(o,i,j)=>[o[0]+e[0]*i+f[0]*j,o[1]+e[1]*i+f[1]*j,o[2]+e[2]*i+f[2]*j],ring=[[-1,-1],[1,-1],[1,1],[-1,1]];
+  // e cross f is the beam axis. Walk the section first, then along the
+  // beam, so light hits the exterior rather than the inside of the tube.
+  const ring=o=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>
+    [o[0]+e[0]*i+f[0]*j,o[1]+e[1]*i+f[1]*j,o[2]+e[2]*i+f[2]*j]);
+  const start=ring(p),end=ring(q);
   for (let k=0;k<4;k++) {
-    const [i,j]=ring[k],[g,h]=ring[(k+1)%4];
-    polygon(b,[P(p,g,h),P(p,i,j),P(q,i,j),P(q,g,h)],colour,null,extra);
+    const next=(k+1)%4;
+    polygon(b,[start[k],start[next],end[next],end[k]],colour,null,extra);
   }
 }
 /** Points of a half ellipse: r from 0 to R (top) or R to 0 (bottom). */

@@ -23,6 +23,7 @@ import {storageDoors} from './special.js';
 import {warehouseOffice} from './frontage.js';
 import {courtStock} from './service-courts.js';
 import {courtPrisms} from './parts-roof.js';
+import {tankStairs} from '../landmarks/tank-stairs.js';
 import {emitPitch,tintedPitch,measuredPitch,pitchedSolids,raisedDecks,wallTop} from './massroof.js';
 
 export function buildWarehouse(sink,p,tile) {
@@ -114,36 +115,49 @@ export function buildCivic(sink,p,tile,ctx) {
     plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
     wallQuad(sink,e,0,e.len,floor,top,code,colour,seed,{top,floor});
     if (!pitch) copingEdge(sink,e,top,scale(trim,.8),{h:.3,o:.05});
-    if (e.len>1) box(sink.buf('bldgTrim','all',false),e.F,0,e.len,floor+.62,floor+.78,0,.04,trim,[FINISH.concrete,0],'bd');
-    if (e.len<5) continue;
     const n=Math.max(1,Math.round(e.len/(ribbon?4.2:3.2))),w=e.len/n,mid=Math.floor(n/2);
+    const main=e===front && n>2,service=e.role==='rear' && e.len>9;
+    const door=main?w*(mid+.5):service?e.len*.12+.7:null,half=main?Math.min(w*.45,1.9):.95;
+    // Return the projecting water table at each jamb, clear of the doors.
+    if (e.len>1) {
+      const bt=sink.buf('bldgTrim','all',false),x=[FINISH.concrete,0];
+      if (door===null) box(bt,e.F,0,e.len,floor+.62,floor+.78,0,.04,trim,x,'bdlr');
+      else {
+        box(bt,e.F,0,door-half-.03,floor+.62,floor+.78,0,.04,trim,x,'bdl');
+        box(bt,e.F,door+half+.03,e.len,floor+.62,floor+.78,0,.04,trim,x,'bdr');
+      }
+    }
+    if (e.len<5) continue;
+    // Storeys share jamb positions. Sample the finished grade once for
+    // each occupied column, even on sloping school and civic sites.
+    const grades=[];
     for (let k=0;k<floors;k++) for (let i=0;i<n;i++) {
       const s=w*(i+.5);
-      if (e===front && i===mid && n>2 && k===0) {
-        pane(sink,e.F,s,floor+.02,Math.min(w*.9,3.8),Math.min(2.9,fh-.5),OPEN.entrance,[.06,.06,.06],seed,.2);
+      if (main && i===mid && k===0) {
+        const lintel=Math.min(2.9,Math.max(2.05,fh-.5)),y=floor+lintel+.15;
+        pane(sink,e.F,s,floor+.02,half*2,lintel,OPEN.entrance,[.06,.06,.06],seed,.2);
         const hw=Math.min(w*.95,4.2),bt=sink.buf('bldgTrim');
-        box(bt,e.F,s-hw,s+hw,floor+3.05,floor+3.5,0,3,trim,[FINISH.concrete,0],'b');
-        for (const q of [-1,1]) box(bt,e.F,s+q*(hw-.4)-.22,s+q*(hw-.4)+.22,floor-.6,floor+3.06,2.3,2.75,colour,[FINISH.concrete,0],'ud');
-        face.block(s-hw,s+hw,floor,floor+3.55);
-        entry={s,hw};
+        box(bt,e.F,s-hw,s+hw,y,y+.45,0,3,trim,[FINISH.concrete,0],'b');
+        for (const q of [-1,1]) box(bt,e.F,s+q*(hw-.4)-.22,s+q*(hw-.4)+.22,floor-.6,y+.01,2.3,2.75,colour,[FINISH.concrete,0],'ud');
+        face.block(s-hw,s+hw,floor,y+.5);
+        entry={s,hw,top:y+.45};
         continue;
       }
       if ((p.kind==='school' && i%5===4) || random()<.04) continue;
       const ww=ribbon?w*.78:Math.min(1.7,w*.6),y=floor+k*fh+.95,hh=Math.min(1.75,fh-1.4);
-      if (hh<.6) continue;
-      const [x,z]=e.at(s,.4);
-      if (tile.height(x,z)>y-.2) continue;
+      if (hh<.6 || service && !k && Math.abs(s-door)<half+ww/2+.12) continue;
+      if ((grades[i] ??= tile.height(...e.at(s,.4)))>y-.2) continue;
       pane(sink,e.F,s,y,ww,hh,OPEN.punched,[.1,.1,.1],(seed+i*13+k*41)&255,.15);
       if (e===front) face.block(s-ww/2-.08,s+ww/2+.08,y-.1,y+hh+.05);
       casing(sink,e.F,s,y,ww,hh,{kind:'sill',colour:trim});
     }
-    if (e.role==='rear' && e.len>9) pane(sink,e.F,e.len*.12+.7,floor+.02,1.9,2.2,OPEN.service,[.1,.1,.11],seed,.06);
+    if (service) pane(sink,e.F,door,floor+.02,1.9,2.2,OPEN.service,[.1,.1,.11],seed,.06);
   }
   // On clear wall over the way in, or standing on the edge of its canopy.
   const name=entry?ownName(p):'';
   if (name) {
-    const o={wall:colour,panel:null},q=putSign(sink,face,{text:name,brand:''},[region(entry.s-entry.hw,entry.s+entry.hw,floor+3.55,top-.35,{...o,s:entry.s,at:.1}),region(.4,front.len-.4,floor+3.55,top-.35,{...o,s:entry.s,at:.1,maxW:Math.min(front.len*.7,16)})],{h:.55,min:.34,seed});
-    if (!q) nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:floor+3.5,o:3},name,trim);
+    const o={wall:colour,panel:null},q=putSign(sink,face,{text:name,brand:''},[region(entry.s-entry.hw,entry.s+entry.hw,entry.top+.05,top-.35,{...o,s:entry.s,at:.1}),region(.4,front.len-.4,entry.top+.05,top-.35,{...o,s:entry.s,at:.1,maxW:Math.min(front.len*.7,16)})],{h:.55,min:.34,seed});
+    if (!q) nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:3},name,trim);
   }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
 }
@@ -179,20 +193,23 @@ export function buildChurch(sink,p,tile,ctx) {
   const {faces}=emitShell(sink,{place,solids,seed,base:g.lo-floor-.5,style,fascia:.24,bandsFor:()=>[{to:-.1,code:WALL.concrete,colour:style.foundation},{code,colour}]});
   for (const f of faces) {
     const F=place.face(f.line),s=solids[f.solid];
+    const entrance=f.side===p.front && f.solid===0?(f.spans[0].s0+f.spans.at(-1).s1)/2:null;
+    let entered=false;
     for (const q of f.spans) {
       if (!q.ground || q.s1-q.s0<3) continue;
       const n=Math.max(1,Math.round((q.s1-q.s0)/3.6)),gable=Math.abs(q.t0-q.t1)>1;
       for (let i=0;i<n;i++) {
         const c=q.s0+(q.s1-q.s0)*(i+.5)/n,h=Math.min(s.eave-1.9,3.4);
-        if (gable && f.side===p.front) continue;
+        if (gable && f.side===p.front || entrance!==null && Math.abs(c-entrance)<1.7) continue;
         if (h>.8) {pane(sink,F,c,1.1,.95,h,OPEN.casement+32,[.12,.1,.09],(seed+i*7)&255,.18);casing(sink,F,c,1.1,.95,h,{kind:'sill',colour:[.5,.48,.43]});}
       }
-      if (f.side===p.front && f.solid===0) {
-        const c=(f.spans[0].s0+f.spans.at(-1).s1)/2;
-        if (c>=q.s0 && c<=q.s1+.1) {
-          pane(sink,F,c,.02,2.1,2.7,OPEN.entrance,rgb('#4a2d20'),seed,.25);
-          pane(sink,F,c,3.3,1.5,2.4,OPEN.casement+32,[.12,.1,.09],seed+3&255,.2);
-        }
+      // A gable is split at the ridge. It has one doorway shared by both
+      // halves and a light above it only as tall as the wall can carry.
+      if (!entered && entrance!==null && entrance>=q.s0 && entrance<=q.s1+.1) {
+        entered=true;
+        const slope=(q.t1-q.t0)/(q.s1-q.s0),height=q.t0+(entrance-q.s0)*slope-.75*Math.abs(slope);
+        pane(sink,F,entrance,.02,2.1,2.7,OPEN.entrance,rgb('#4a2d20'),seed,.25);
+        if (height>4.05) pane(sink,F,entrance,3.3,1.5,Math.min(2.4,height-3.55),OPEN.casement+32,[.12,.1,.09],seed+3&255,.2);
       }
     }
   }
@@ -313,19 +330,36 @@ function storeOf(p,plan) {
 }
 const contrastOn=(fascia,look)=>Math.abs(Math.sqrt(luminance(fascia))-Math.sqrt(luminance(look.ink)))>.2?look.ink:look.panel ?? look.stripe;
 
+// Follow the cap's slope with the normals. Shared rings let the specular
+// highlight travel smoothly over the dome, all the way to a single apex.
+function tankCap(b,x,z,y,r,silo,colour) {
+  const n=28,rows=silo?4:1,rise=silo?.7:.18,extra=[FINISH.metal,0];
+  const base=b.count,apex=b.vertex(x,y+rise*r,z,0,1,0,0,0,colour,extra);
+  for (let j=0;j<rows;j++) {
+    const a=j*Math.PI/(2*rows),w=Math.cos(a),h=Math.sin(a);
+    const ny=silo?h:1,nr=rise*w,len=Math.hypot(ny,nr),tone=scale(colour,.84+.16*h);
+    for (let i=0;i<n;i++) {
+      const t=i*2*Math.PI/n,c=Math.cos(t),s=Math.sin(t);
+      b.vertex(x+r*w*c,y+rise*r*h,z+r*w*s,c*nr/len,ny/len,s*nr/len,0,0,tone,extra);
+    }
+  }
+  for (let j=0;j<rows;j++) for (let i=0;i<n;i++) {
+    const a=base+1+j*n+i,d=i+1===n?a+1-n:a+1;
+    if (j===rows-1) b.tri(a,apex,d);
+    else {b.tri(a,a+n,d);b.tri(d,a+n,d+n);}
+  }
+}
+
 export function buildTank(sink,p,tile) {
   const g=gradeAlong(tile,p.reg.ring),[x,z]=centroid(p.reg.ring),r=Math.sqrt(p.f.area/Math.PI),top=p.f.height || (p.f.area<90?r*4.2:r*1.3),b=sink.buf('bldgTrim'),silo=top>r*2.6,h=Math.max(2.5,Math.min(30,top)-(silo?r*.7:r*.18));
   const c=silo?(p.seed%3?rgb('#b9b6ad'):rgb('#44577a')):rgb('#c3c1b8'),x2=[silo && p.seed%3?FINISH.concrete:FINISH.metal,0];
   post(b,x,z,g.lo-.4,g.lo+h,r,r,28,c,x2,false);
+  tankCap(b,x,z,g.lo+h,r,silo,silo?rgb('#a7a9a6'):scale(c,.95));
   if (silo) {
-    // Domed cap and the hoops that hold the staves.
-    for (let k=0;k<4;k++) {const a0=k/4*1.5708,a1=(k+1)/4*1.5708;post(b,x,z,g.lo+h+Math.sin(a0)*r*.7,g.lo+h+Math.sin(a1)*r*.7,r*Math.cos(a0),Math.max(.05,r*Math.cos(a1)),28,rgb('#a7a9a6'),[FINISH.metal,0],k===3);}
-    const n=sink.near('bldgTrim',FADE.fine);
-    for (let y=1;y<h;y+=.9) post(n,x,z,g.lo+y,g.lo+y+.05,r+.02,r+.02,28,scale(c,.6),[FINISH.metal,FADE.fine],false);
+    const n=sink.near('bldgTrim',FADE.fine),hoop=scale(c,.6);
+    for (let y=1;y<h;y+=.9) post(n,x,z,g.lo+y,g.lo+y+.05,r+.02,r+.02,28,hoop,[FINISH.metal,FADE.fine],false);
   } else {
-    post(b,x,z,g.lo+h,g.lo+h+r*.18,r,r*.05,28,scale(c,.95),[FINISH.metal,0]);
-    const n=sink.near('bldgTrim',FADE.trim),stairs=Math.round(h/.25);
-    for (let k=0;k<stairs;k++) {const a=k*.25*1.1/Math.max(4,r)+p.seed,cs=Math.cos(a),sn=Math.sin(a),F=(s,y,o)=>[x+cs*(r+o)-sn*s,y,z+sn*(r+o)+cs*s];box(n,F,-.15,.15,g.lo+k*.25,g.lo+k*.25+.05,.02,.75,scale(c,.6),[FINISH.metal,FADE.trim],'b');}
+    tankStairs(sink,x,z,g.lo,r,h,p.seed,scale(c,.6));
   }
   sink.colliders.push({type:'cylinder',x,z,r,y0:g.lo-1,y1:g.lo+h,kind:'building'});
 }

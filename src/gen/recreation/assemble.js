@@ -45,7 +45,7 @@ export function assemble(recipes,tile) {
       for (const [u0,u1,y0,y1] of [[-p.hu-.07,-p.hu+.07,-.3,p.h],[p.hu-.07,p.hu+.07,-.3,p.h],[-p.hu,p.hu,p.h-.14,p.h+.06]]) colliders.push({type:'prism',kind:p.kind,id,material,ring:f.rect(u0,-.07,u1,.07),y0:ground+y0,y1:ground+y1});
       return;
     }
-    if (p.kind.startsWith('play.') && p.kind!=='play.deck' && HOLLOW.test(p.kind) || HOLLOW.test(p.kind)) return;
+    if (HOLLOW.test(p.kind)) return;
     if (p.colliderRing) {
       colliders.push({type:'prism',kind:p.kind,id,material,ring:p.colliderRing,y0:y+p.clearBelow,y1:y+p.h});
     } else if (p.box && !p.open) {
@@ -71,7 +71,10 @@ export function assemble(recipes,tile) {
     }
     for (const ring of recipe.lips ?? []) buildLip(ring,{build,tile,own});
     for (const b of recipe.borders ?? []) buildBorder(b,{build,tile});
-    for (const pool of recipe.pools ?? []) {const packet=buildPool(pool,{build,tile,level:level(pool.ring)});if (packet) {const solid=poolShell(pool,tile,level(pool.ring));meshes.push(packet,solid.mesh);colliders.push(...solid.colliders);}}
+    for (const pool of recipe.pools ?? []) {
+      const water=level(pool.ring),packet=buildPool(pool,{build,tile,level:water});
+      if (packet) {const solid=poolShell(pool,tile,water);meshes.push(packet,solid.mesh);colliders.push(...solid.colliders);}
+    }
     if (recipe.dock) buildDock(recipe.dock,{build,tile,pieces:recipe.pieces});
     // A build may hand back packets of its own (things that must not cast shadows, say).
     const extra=recipe.build?.({build,fabric,tile,own,put,meta,collide:(q,id)=>colliders.push({...q,id:`${owner}:${id}`})});

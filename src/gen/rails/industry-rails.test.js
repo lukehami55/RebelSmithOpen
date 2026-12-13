@@ -48,3 +48,23 @@ test('successive roofs form a coupled cut and the adjacent empty siding stays cl
   assert(parts.length>=3);assert(parts.every(p=>Math.abs(p.x)<.01));
   assert(parts.some((p,i)=>i>0 && Math.abs((p.s-parts[i-1].s)-(p.length+.24))<.7));
 });
+
+test('a blocked freight slot is rejected before the lateral roof probes',()=>{
+  const {tile,rail}=yard();
+  const colour=tile.imagery.color;
+  let probes=0;
+  tile.imagery.color=(x,z)=>{
+    // The pitch scan only reads the rail centre and its fixed offsets.
+    if (Math.abs(Math.abs(x)-1.3)<.001 && Math.abs(z)<8) probes++;
+    return colour(x,z);
+  };
+  tile.vectors.crossings=[{point:[0,0]}];
+  assert.deepEqual(readStock(tile,[rail]),[]);
+  assert.equal(probes,0);
+  tile.vectors.crossings=[];
+  tile.imagery.color=(x,z)=>colour(x-1.3,z);
+  const [car]=readStock(tile,[rail]);
+  assert.equal(car.score,7);
+  assert.equal(car.x,0);
+  assert.deepEqual(car.c,[164,96,84]);
+});

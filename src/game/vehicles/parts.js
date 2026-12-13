@@ -23,20 +23,26 @@ function out(S,points,m,inner,light=0) {
   const [a,b,d]=points,u=b.map((v,k)=>v-a[k]),v=d.map((q,k)=>q-a[k]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
   S.face(n[0]*(c[0]-i[0])+n[1]*(c[1]-i[1])+n[2]*(c[2]-i[2])<0?points.toReversed():points,m,light);
 }
-/** A smooth pod: an ellipsoid with flattened faces. */
+/** Superellipsoid. Use the gradient of the surface for continuous highlights even
+ * on thin handles. Both poles are single vertices, so no weld or normal pass. */
 export function pod(S,[cx,cy,cz],[rx,ry,rz],m,{n=10,rows=5,power=.6,back=1}={}) {
-  const start=S.count,sgn=Math.sign,pw=(v,e)=>sgn(v)*Math.pow(Math.abs(v),e),grid=[];
-  for (let j=0;j<=rows;j++) {
-    const v=-Math.PI/2+Math.PI*j/rows,row=[];
-    for (let i=0;i<n;i++) {const u=i/n*Math.PI*2,c=Math.cos(v);row.push([cx+pw(Math.cos(u),power)*pw(c,power)*rx,cy+pw(Math.sin(v),power)*ry,cz+pw(Math.sin(u),power)*pw(c,power)*rz*(Math.sin(u)<0?back:1)]);}
-    grid.push(row);
+  const pw=(v,e)=>Math.sign(v)*Math.abs(v)**e;
+  const bottom=S.vertex(cx,cy-ry,cz,m,0,[0,-1,0]);
+  for (let j=1;j<rows;j++) {
+    const v=-Math.PI/2+Math.PI*j/rows,r=Math.cos(v),y=Math.sin(v),base=S.count;
+    for (let i=0;i<n;i++) {
+      const u=i/n*Math.PI*2,x=r*Math.cos(u),z=r*Math.sin(u),depth=z<0?rz*back:rz;
+      const a=pw(x,2-power)/rx,b=pw(y,2-power)/ry,c=pw(z,2-power)/depth,l=Math.hypot(a,b,c);
+      S.vertex(cx+pw(x,power)*rx,cy+pw(y,power)*ry,cz+pw(z,power)*depth,m,0,[a/l,b/l,c/l]);
+    }
+    for (let i=0;i<n;i++) {
+      const a=base+i,b=base+(i+1)%n;
+      if (j===1) S.tri(bottom,a,b);
+      else S.quad(a-n,a,b,b-n);
+    }
   }
-  S.grid(grid,m,{closed:true});
-  for (let t=0;t<S.i.length;t+=3) if (S.i[t]>=start) {
-    const P=S.p,[a,b,c]=[S.i[t]*3,S.i[t+1]*3,S.i[t+2]*3],u=[0,1,2].map(k=>P[b+k]-P[a+k]),v=[0,1,2].map(k=>P[c+k]-P[a+k]),w=[0,1,2].map(k=>(P[a+k]+P[b+k]+P[c+k])/3-[cx,cy,cz][k]);
-    if ((u[1]*v[2]-u[2]*v[1])*w[0]+(u[2]*v[0]-u[0]*v[2])*w[1]+(u[0]*v[1]-u[1]*v[0])*w[2]<0) [S.i[t+1],S.i[t+2]]=[S.i[t+2],S.i[t+1]];
-  }
-  S.smooth(start,S.count,.2);
+  const top=S.vertex(cx,cy+ry,cz,m,0,[0,1,0]);
+  for (let i=0;i<n;i++) S.tri(top-n+i,top,top-n+(i+1)%n);
 }
 
 export function plate(S,y,z,dir,near=true) {
@@ -130,9 +136,14 @@ function mirrors(S,spec,form,detail) {
     pod(S,[cx,cy,z],[.1*big,.066*big*tall,.085],spec.panel || spec.cargo || spec.tractor?M.black:M.paint,{n:12,rows:6,power:.55,back:.35});
     S.box(Math.min(s*(x-.05),s*(x+.07)),cy-.05,z-.015,Math.max(s*(x-.05),s*(x+.07)),cy-.015,z+.045,M.black);
     const h=.052*big*tall,w=.08*big;
-    S.face([[cx-w,cy-h,z-.034],[cx-w,cy+h,z-.034],[cx+w,cy+h,z-.034],[cx+w,cy-h,z-.034]],M.chrome);
-    const mid=cx+s*.036*big;
-    lamp(S,mid-.045*big,cy-.012,z+.065,mid+.045*big,cy+.002,z+.087,M.lamp,s>0?LIGHT.left:LIGHT.right);
+    S.face([[-1,-.68],[-1,.68],[-.74,1],[.74,1],[1,.68],[1,-.68],[.74,-1],[-.74,-1]].map(([a,b])=>[cx+w*a,cy+h*b,z-.031]),M.chrome);
+    // A slim repeater wrapped around the outboard shoulder of the housing.
+    const strip=[[-.1,.087],[.66,.081],[.916,.063],[.985,.028]];
+    for (let k=1;k<strip.length;k++) {
+      const P=(j,h)=>[cx+s*.1*big*strip[j][0],cy+h,z+strip[j][1]];
+      const lens=[P(k-1,-.012),P(k,-.012),P(k,.002),P(k-1,.002)];
+      S.face(s>0?lens:lens.reverse(),M.lamp,s>0?LIGHT.left:LIGHT.right);
+    }
   }
 }
 

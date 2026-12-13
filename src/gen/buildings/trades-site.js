@@ -27,12 +27,15 @@ export function payLanes(sink,e,tile,{accent,id}) {
       box(T,e.F,a-.47,a+.47,y-.05,y+.17,D-.02,D+.35,rgb('#e2b628'),PAINT,'d');
       // The kiosk: a pedestal with a screen and a card slot, facing the driver's window.
       const k=D+1.6;
-      box(T,e.F,a-.28,a+.28,y+.16,y+1.62,k-.25,k+.25,rgb('#2c3136'),PAINT,'d');
-      box(T,e.F,a+.28,a+.3,y+1.0,y+1.45,k-.18,k+.18,[.04,.05,.06],[FINISH.glass,0],'');
+      box(T,e.F,a-.28,a+.28,y+.16,y+1.62,k-.25,k+.25,rgb('#2c3136'),PAINT,'ud');
+      // Inset display, receipt slot and a stainless lip on the driver side.
+      box(T,e.F,a+.28,a+.308,y+1.12,y+1.46,k-.19,k+.19,[.04,.05,.06],[FINISH.glass,0],'l');
+      box(T,e.F,a+.28,a+.29,y+1.0,y+1.035,k-.14,k+.14,[.01,.012,.013],PAINT,'lbfud');
+      box(T,e.F,a+.28,a+.33,y+.97,y+1,k-.15,k+.15,[.34,.34,.32],METAL,'l');
       box(T,e.F,a-.32,a+.32,y+1.62,y+1.78,k-.3,k+.3,accent,PAINT,'');
       for (const o of [D+.6,D+L-.6]) {
         const [x,z]=e.at(a,o);
-        post(T,x,z,y+.16,roof,.1,.1,8,rgb('#c9cbcc'),METAL);
+        post(T,x,z,y+.16,roof,.1,.1,8,rgb('#c9cbcc'),METAL,false);
         sink.colliders.push({type:'cylinder',x,z,r:.12,y0:y,y1:roof,kind:'post'});
       }
       const [x,z]=e.at(a,k);
@@ -42,14 +45,19 @@ export function payLanes(sink,e,tile,{accent,id}) {
     box(T,e.F,s0,s1,roof,roof+.35,D-.6,D+L+.6,rgb('#e6e6e4'),METAL,'');
     box(T,e.F,s0-.04,s1+.04,roof+.05,roof+.75,D+L+.6,D+L+.7,accent,PAINT,'');
     box(T,e.F,s0-.04,s1+.04,roof+.05,roof+.75,D-.7,D-.6,accent,PAINT,'');
-    box(sink.buf('bldgTrim','all',false),e.F,s0+.4,s1-.4,roof-.03,roof,D,D+L,[.95,.94,.9],LAMP,'u');
+    for (const a of islands) box(sink.buf('bldgTrim','all',false),e.F,a+.8,a+1,roof-.03,roof,D+.3,D+L-.3,[.95,.94,.9],LAMP,'bflru');
     sink.colliders.push({type:'prism',ring:ring4(e,s0,s1,D-.6,D+L+.6),y0:roof,y1:roof+.75,kind:'canopy',material:'metal'});
     // The menu board at the head of the first lane, lit, facing the cars that come in.
     const a=islands[0],m=D+L-.45;
     for (const k of [-1,1]) {const [x,z]=e.at(a+k*.5,m);post(T,x,z,y+.16,y+2.7,.05,.05,6,rgb('#3a3f44'),METAL);}
     box(T,e.F,a-.72,a+.72,y+1.15,y+2.75,m-.12,m-.02,rgb('#2c3136'),PAINT,'');
-    box(sink.buf('bldgTrim','all',false),e.F,a-.64,a+.64,y+1.22,y+2.5,m-.02,m,[.95,.93,.86],[FINISH.sign,0],'b');
-    box(T,e.F,a-.72,a+.72,y+2.5,y+2.75,m-.01,m+.01,accent,PAINT,'b');
+    const face=sink.buf('bldgTrim','all',false);
+    for (let i=0;i<3;i++) {
+      const low=y+1.22+.43*i;
+      box(face,e.F,a-.64,a+.64,low,low+.39,m-.02,m,[.95,.93,.86],[FINISH.sign,0],'blrud');
+      box(face,e.F,a-.64,a-.48,low,low+.39,m,m+.005,accent,PAINT,'blrud');
+    }
+    box(T,e.F,a-.72,a+.72,y+2.5,y+2.75,m-.02,m+.01,accent,PAINT,'bu');
     return true;
   }
   return false;
@@ -74,7 +82,7 @@ export function vacuums(sink,ring,tile,{accent,id,keep}) {
     if (!space.known(x,z) || space.blocker('stand',{x,z,r:.35},{ignore:['stall'],on:[...PAVED,'ground','sidewalk'],road:.2,y1:3.6})) continue;
     space.claim('stand',{x,z,r:.35},{id,owner:id,y1:3.6});
     const y=tile.height(x,z),top=y+3.9,c=[q.x+q.fx*(h*.2),q.z+q.fz*(h*.2)];
-    post(T,x,z,y-.1,y+1.05,.3,.28,10,accent,PAINT);
+    post(T,x,z,y-.1,y+1.05,.3,.28,10,accent,PAINT,false);
     post(T,x,z,y+1.05,y+1.12,.29,.2,10,scale(accent,.7),METAL);
     post(T,x,z,y+1.1,top,.075,.065,8,rgb('#cfd2d4'),METAL);
     // The boom arches up and over the stall in the wash's colour; two hoses hang from it.
@@ -147,16 +155,27 @@ export function dealerFront(sink,e,tile,{id,s,w}) {
 
 /** An arch round a tunnel door, standing proud of the wall: two legs and a half ring in bands of colour, up past the roof. */
 export function washArch(sink,e,{s,y,r,spring,o,colours,bar=.6,deep=.55}) {
-  const T=sink.buf('bldgTrim'),R=r+bar,n=12,F=e.F,P=(a,q,h)=>F(s+Math.cos(a)*q,spring+Math.sin(a)*q,h),two=(pts,c)=>{polygon(T,pts,c,null,PAINT);polygon(T,pts.slice().reverse(),c,null,PAINT);};
+  const T=sink.buf('bldgTrim'),R=r+bar,n=18,F=e.F;
   for (const k of [-1,1]) {
-    box(T,F,k<0?s-R:s+r,k<0?s-r:s+R,y-.1,spring,o,o+deep,colours[0],PAINT,'d');
+    box(T,F,k<0?s-R:s+r,k<0?s-r:s+R,y-.1,spring,o,o+deep,colours[0],PAINT,'ud');
     const [x,z]=e.at(s+k*(r+bar/2),o+deep/2);
     sink.colliders.push({type:'cylinder',x,z,r:Math.max(bar,deep)*.6,y0:y,y1:spring,kind:'post',material:'metal'});
   }
+  // A closed section needs just the outward faces. Reuse its four corners
+  // into the next sector and carry the broad colour bands around the bend.
+  const section=i=>{
+    const a=i*Math.PI/n,x=Math.cos(a),y=Math.sin(a);
+    return [F(s+x*R,spring+y*R,o),F(s+x*R,spring+y*R,o+deep),
+      F(s+x*r,spring+y*r,o+deep),F(s+x*r,spring+y*r,o)];
+  };
+  let a=section(0);
+  const lining=scale(colours[0],.54);
   for (let i=0;i<n;i++) {
-    const a=Math.PI*i/n,b=Math.PI*(i+1)/n,c=colours[i%colours.length];
-    for (const h of [o,o+deep]) two([P(a,R,h),P(b,R,h),P(b,r,h),P(a,r,h)],c);
-    two([P(a,R,o),P(b,R,o),P(b,R,o+deep),P(a,R,o+deep)],c);
-    two([P(a,r,o),P(b,r,o),P(b,r,o+deep),P(a,r,o+deep)],c);
+    const b=section(i+1),c=colours[Math.floor(i/3)%colours.length];
+    polygon(T,[a[0],b[0],b[1],a[1]],c,null,PAINT);
+    polygon(T,[a[1],b[1],b[2],a[2]],c,null,PAINT);
+    polygon(T,[a[2],b[2],b[3],a[3]],lining,null,PAINT);
+    polygon(T,[a[3],b[3],b[0],a[0]],c,null,PAINT);
+    a=b;
   }
 }

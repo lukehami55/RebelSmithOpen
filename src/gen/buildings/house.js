@@ -87,7 +87,6 @@ export function buildHouse(sink,p,tile,ctx) {
       }
       lamp(sink,place,f,s+w/2+.3,y+1.75);
       if (p.number && di===0) lettering(sink,F,s+w/2+.32,y+1.42,.13,p.number,luminance(style.wall)>.2?[.03,.03,.03]:[.8,.79,.75],.5,.02,.06);
-      hardware(sink,F,s+(lite===OPEN.sidelite?.02:.36),y);
       entry({porch:di===0,sink,p,place,tile,face:f,F,s,y,w,site,room,floor,style,grade,faces,reveal});
     }
   }
@@ -129,13 +128,14 @@ export function buildHouse(sink,p,tile,ctx) {
     }});
   roomRhythm(windows,{random:rng(seed*31+7),rear,old:p.era==='old',view:p.shore});
   clearOfRoofs(windows,d.solids);
-  for (const w of windows) {
+  for (let i=0;i<windows.length;i++) {
+    const w=windows[i];
     const F=place.face(w.face.line),louver=w.style===OPEN.louver;
-    pane(sink,F,w.s,w.y,w.w,w.h,louver?OPEN.louver:w.style+(w.style===OPEN.patio?0:muntin),louver?style.trim:style.frame,(seed*7+windows.indexOf(w)*37)&255,louver?.02:reveal);
+    pane(sink,F,w.s,w.y,w.w,w.h,louver?OPEN.louver:w.style+(w.style===OPEN.patio?0:muntin),louver?style.trim:style.frame,(seed*7+i*37)&255,louver?.02:reveal);
     casing(sink,F,w.s,w.y,w.w,w.h,{kind:trimKind,colour:trimColour});
     if (masonry && !louver) lintel(sink,F,w.s,w.y+w.h,w.w,style);
     if (style.shutters && w.role==='front' && (w.style===OPEN.hung || w.style===OPEN.pair) && !w.gable) {
-      const gap=windows.filter(q=>q!==w && q.face===w.face && q.floor===w.floor).every(q=>Math.abs(q.s-w.s)>(q.w+w.w)/2+.95);
+      const gap=!windows.some(q=>q!==w && q.face===w.face && q.floor===w.floor && Math.abs(q.s-w.s)<=(q.w+w.w)/2+.95);
       if (gap && w.s-w.w/2>.6) shutters(sink,F,w,style.shutters,seed);
     }
   }
@@ -183,12 +183,6 @@ export function lamp(sink,place,face,s,y) {
   const l=face.line,[x,z]=place.frame.world(l.u+l.ru*s+l.nu*.02,l.v+l.rv*s+l.nv*.02),[dx,dz]=place.frame.dir(l.nu,l.nv);
   sink.instance('bldgLamp',x,place.floorY+y,z,Math.atan2(dx,dz));
 }
-function hardware(sink,F,s,y) {
-  const b=sink.near('bldgTrim',FADE.fine),x=[FINISH.bare,60],c=[.16,.13,.09];
-  box(b,F,s-.02,s+.02,y+.9,y+1.12,.015,.05,c,x,'b');
-  box(b,F,s-.03,s+.03,y+.98,y+1.04,.05,.09,c,x,'b');
-}
-
 function entry(o) {
   const {sink,p,place,face,F,s,y,w,style,grade,floor,tile}=o,d=p.design;
   const g=grade(face,s,1.1);
@@ -284,11 +278,12 @@ function roomRhythm(windows,{random,rear,old,view=false}) {
 // sill raises the sill or leaves the window out, and a gable vent stays under its own rake. Windows are in place.
 function clearOfRoofs(windows,solids) {
   const keep=windows.filter(w=>{
-    const l=w.face.line,at=(s,o)=>[l.u+l.ru*s+l.nu*o,l.v+l.rv*s+l.nv*o];
+    const l=w.face.line;
     let front=-Infinity,rake=Infinity;
     for (const s of [w.s-w.w/2+.06,w.s,w.s+w.w/2-.06]) {
-      for (const o of [.12,.35]) front=Math.max(front,topAt(solids,...at(s,o),-1,false));
-      rake=Math.min(rake,topAt(solids,...at(s,-.06),-1,true));
+      const u=l.u+l.ru*s,v=l.v+l.rv*s;
+      for (const o of [.12,.35]) front=Math.max(front,topAt(solids,u+l.nu*o,v+l.nv*o,-1,false));
+      if (w.gable) rake=Math.min(rake,topAt(solids,u-l.nu*.06,v-l.nv*.06));
     }
     const top=w.y+w.h;
     if (w.gable && Number.isFinite(rake) && top>rake-.3) {w.y-=top-(rake-.3);if (w.y<front+.08) return false;}

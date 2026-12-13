@@ -10,6 +10,22 @@ const entablature=h=>h<4?.35:Math.max(.7,Math.min(2,h*.075));
 
 export function storeys(h,each) {return Math.max(1,Math.round(h/each));}
 
+// End the stone base at the outer jambs of an entrance group. The portal
+// covers the cut ends, so two runs still cost less than one closed box.
+function plinth(sink,v,h,depth,colour) {
+  const {e,s0,s1,y0,doors}=v;
+  let left=s1,right=s0;
+  for (const d of doors ?? []) {
+    if (d.y>=y0+h || d.y+d.h<y0 || d.s+d.w/2<=s0 || d.s-d.w/2>=s1) continue;
+    left=Math.min(left,d.s-d.w/2-.2);right=Math.max(right,d.s+d.w/2+.2);
+  }
+  if (left>=right) trim(sink,e,s0-.02,s1+.02,y0-.4,y0+h,0,depth,colour);
+  else {
+    if (left>s0) trim(sink,e,s0-.02,left,y0-.4,y0+h,0,depth,colour,{skip:'bdlr'});
+    if (right<s1) trim(sink,e,right,s1+.02,y0-.4,y0+h,0,depth,colour,{skip:'bdlr'});
+  }
+}
+
 /**
  * Classical wall of one span. v: {e,s0,s1,y0,y1,ground,crown (its top carries a cornice),floor,wall,fin,seed,doors:[{s,w,y}],budget}
  */
@@ -21,7 +37,7 @@ export function classicalWall(sink,v) {
     panel(sink,e,s0,s1,y0+fh,y0+fh,y1,y1,wall,{floor:v.floor,seed});
     if (len>.7) trim(sink,e,s0,s1,y0+fh-.18,y0+fh+.2,0,v.formal?.42:.16,stone);
   } else panel(sink,e,s0,s1,y0,y0,y1,y1,wall,{floor:v.floor,seed});
-  if (v.ground && len>.7) trim(sink,e,s0-.02,s1+.02,y0-.4,y0+.75,0,.2,scale(stone,.94));
+  if (v.ground && len>.7) plinth(sink,v,.75,.2,scale(stone,.94));
   if (v.crown && H>2.2) cornice(sink,e,s0,s1,y1,ent,stone,v.balustrade);
   if (len<1.9 || H<2.8) return;
   const bay=v.formal?4.6:H>14?4.1:3.6,n=Math.max(1,Math.round(len/bay)),w=len/n,ww=Math.min(1.7,w*.46),order=v.budget.columns>0 && len>9 && H>9 && n0>1 && w>2.6;
@@ -46,6 +62,7 @@ export function classicalWall(sink,v) {
   for (let i=0;i<=n;i++) {
     if (v.budget.columns--<=0) break;
     const s=Math.max(s0+.36,Math.min(s1-.36,s0+w*i));
+    if (v.doors?.some(q=>Math.abs(q.s-s)<q.w/2+.46 && q.y<b && q.y+q.h>a)) continue;
     trim(sink,e,s-.36,s+.36,a,b,0,.24,stone,{skip:'bd'});
     trim(sink,e,s-.46,s+.46,b-.7,b,0,.34,stone,{skip:'b'});
     trim(sink,e,s-.44,s+.44,a,a+.4,0,.32,stone,{skip:'bd'});
@@ -102,7 +119,7 @@ export function drum(sink,v) {
 export function churchWall(sink,v) {
   const {e,s0,s1,y0,y1,wall,fin,seed}=v,len=s1-s0,H=y1-y0,stone=fin.brick?fin.trim:mix(wall.colour,[.74,.72,.67],.3);
   panel(sink,e,s0,s1,y0,y0,v.t0 ?? y1,v.t1 ?? y1,wall,{floor:v.floor,seed});
-  if (v.ground && len>.7) trim(sink,e,s0-.02,s1+.02,y0-.4,y0+.8,0,.16,scale(stone,.92));
+  if (v.ground && len>.7) plinth(sink,v,.8,.16,scale(stone,.92));
   if (v.crown && H>2) trim(sink,e,s0-.15,s1+.15,y1-.4,y1+.03,0,.24,stone);
   if (len<2.2 || H<2.6) return;
   const gable=v.gable || 0;
@@ -136,6 +153,7 @@ export function churchWall(sink,v) {
     }
     if (v.ground && H>5.5 && len>6) for (let i=0;i<=n;i++) {
       const s=Math.max(s0+.4,Math.min(s1-.4,s0+w*i)),k=H*.62;
+      if (v.doors?.some(q=>Math.abs(q.s-s)<q.w/2+.45 && q.y<y0+k)) continue;
       trim(sink,e,s-.4,s+.4,y0-.4,y0+k*.55,0,.9,wall.colour,{skip:'bd',shadow:true});
       trim(sink,e,s-.35,s+.35,y0+k*.55,y0+k,0,.5,wall.colour,{skip:'bd',shadow:true});
     }

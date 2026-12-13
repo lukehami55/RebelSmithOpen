@@ -137,8 +137,18 @@ export function seat(m,x,y,z,w=.5) {
     });
     // Loft caps project onto XY. Turn the rings for triangulation, then restore Y.
     const first=m.parts.length;
-    loft(m,rings.map(row=>row.map(([x,y,z])=>[x,-z,y])),Array(8).fill(paint),paint,.9);
-    for (const g of m.parts.slice(first)) g.rotateX(-Math.PI/2);
+    // Contrasting upholstered bolsters wrap onto the back. The lower
+    // folds tuck into shadow where the two cushions meet.
+    loft(m,rings.map(row=>row.map(([x,y,z])=>[x,-z,y])),
+      [welt,welt,paint,paint,paint,welt,welt,paint],paint,.9);
+    for (let j=first;j<m.parts.length;j++) {
+      const g=m.parts[j],c=g.attributes.color;
+      if (j<first+8) for (let i=0;i<4;i++) {
+        const f=i<2?.57:.9;
+        c.setXYZ(i,c.getX(i)*f,c.getY(i)*f,c.getZ(i)*f);
+      }
+      g.rotateX(-Math.PI/2);
+    }
   }
   cushion([[-.14,w*.87,.18,-.20,.065],[-.09,w,.24,-.23,.09],[-.036,w,.24,-.23,.09],
     [0,w*.90,.21,-.21,.08]],vinyl);
@@ -163,10 +173,13 @@ export function outboard(m,x,z,y,k=1) {
   m.box(.18*k,.25*k,.21*k,x,y+.22*k,z+.2*k,alloy);
 }
 
-// A short tinted spray deflector in an open aluminium frame keeps sight lines clear.
+// The tinted spray deflector follows the rake of its frame. The upper
+// portion stays open for the driver's sight line.
 export function pane(m,a,b,c,d) {
-  const rise=(low,high)=>low.map((v,i)=>v+(high[i]-v)*.14);
+  const rise=(low,high)=>low.map((v,i)=>v+(high[i]-v)*.32);
   face(m,[a,b,rise(b,c),rise(a,d)],[0,1,2,0,2,3],glass);
+  const tone=m.parts.at(-1).attributes.color;
+  for (let j=0;j<2;j++) tone.setXYZ(j,tone.getX(j)*.47,tone.getY(j)*.55,tone.getZ(j)*.59);
   path(m,[a,d,c,b],.021,alloy,5);
   m.beam(a,b,.028,.027,rubber);
 }

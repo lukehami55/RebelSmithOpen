@@ -1,5 +1,6 @@
 // Assemble: masts, chimneys, turbines, silos, tanks, flagpoles, billboards, transmission towers.
 import {lathe,strut,dome} from './shapes.js';
+import {tankStairs} from './tank-stairs.js';
 import {box,polygon,post} from '../buildings/mesh.js';
 import {FADE} from '../buildings/shell.js';
 import {FINISH,rgb,scale} from '../buildings/style.js';
@@ -40,20 +41,28 @@ export const BUILD={
   },
   chimney(sink,r,x,z,g) {
     const b=sink.buf('bldgTrim'),c=rgb(['#9a8f84','#8a5c4c','#b3ada2'][r.seed%3]),R=r.radius;
-    lathe(b,x,z,[[R*1.25,g-.6],[R*1.1,g+r.height*.35],[R,g+r.height]],22,c,CONCRETE);
-    post(b,x,z,g+r.height-.9,g+r.height,R*1.08,R*1.08,22,scale(c,.7),CONCRETE,false);
-    post(b,x,z,g+r.height-.12,g+r.height-.1,R*.95,R*.85,18,[.02,.02,.02],CONCRETE);
+    const top=g+r.height;
+    lathe(b,x,z,[[R*1.25,g-.6],[R,g+r.height-.9]],18,c,CONCRETE);
+    lathe(b,x,z,[[R,top-.9],[R*1.08,top-.8],[R*1.08,top],[R*.85,top]],18,scale(c,.72),CONCRETE);
+    lathe(b,x,z,[[R*.85,top],[0,top-.35]],18,[.018,.017,.016],CONCRETE);
     sink.colliders.push({type:'cylinder',x,z,r:R*1.2,y0:g-.6,y1:g+r.height,kind:'building',material:'brick'});
     if (r.height>45) beacon(sink,x+R,z,g+r.height);
   },
   cooling_tower(sink,r,x,z,g) {
     const b=sink.buf('bldgTrim'),R=r.radius,H=r.height,c=rgb('#b3ada2');
+    // Fold the lip inwards. Looking down into a thin shell used to
+    // reveal the ground and any objects inside the tower.
     if (R>20) {
       const p=[];
-      for (let k=0;k<=10;k++) {const t=k/10,u=(t-.72)/.72;p.push([R*(.58+.42*u*u*(t<.72?1:.35)),g+H*t]);}
+      for (let k=0;k<=8;k++) {const t=k/8,u=(t-.72)/.72;p.push([R*(.58+.42*u*u*(t<.72?1:.35)),g+H*t]);}
       lathe(b,x,z,p,40,c,CONCRETE);
+      const [r,y]=p.at(-1);
+      lathe(b,x,z,[[r,y],[r-.36,y]],40,scale(c,.77),CONCRETE);
+      lathe(b,x,z,[[r-.36,y],[0,y-H*.25]],40,[.043,.045,.048],CONCRETE);
     } else {
-      lathe(b,x,z,[[R,g-.4],[R,g+H*.72],[R*.9,g+H*.74],[R*.55,g+H*.76],[R*.62,g+H]],24,rgb('#8f949a'),METAL);
+      lathe(b,x,z,[[R,g-.4],[R,g+H*.72],[R*.55,g+H*.76],[R*.62,g+H]],20,rgb('#8f949a'),METAL);
+      lathe(b,x,z,[[R*.62,g+H],[R*.57,g+H]],20,GALV,METAL);
+      lathe(b,x,z,[[R*.57,g+H],[0,g+H*.92]],20,[.038,.04,.043],METAL);
     }
     sink.colliders.push({type:'cylinder',x,z,r:R,y0:g-.6,y1:g+H,kind:'building',material:'concrete'});
   },
@@ -67,9 +76,9 @@ export const BUILD={
   storage_tank(sink,r,x,z,g) {
     const b=sink.buf('bldgTrim'),R=r.radius,H=r.height,c=rgb(['#d9d8d2','#e6e4de','#c3c1b8','#cfc6b3'][r.seed%4]);
     lathe(b,x,z,[[R,g-.4],[R,g+H],[R*.98,g+H+.05],[.05,g+H+R*.12]],32,c,METAL);
-    const n=sink.near('bldgTrim',FADE.trim),steps=Math.round(H/.25);
-    for (let y=2.4;y<H;y+=2.4) post(n,x,z,g+y,g+y+.05,R+.02,R+.02,32,scale(c,.8),[FINISH.metal,FADE.trim],false);
-    for (let k=0;k<steps;k++) {const a=k*.28/Math.max(4,R)+r.seed%6,cs=Math.cos(a),sn=Math.sin(a),F=(s,y,o)=>[x+cs*(R+o)-sn*s,y,z+sn*(R+o)+cs*s];box(n,F,-.15,.15,g+k*.25,g+k*.25+.05,.02,.75,scale(c,.6),[FINISH.metal,FADE.trim],'b');}
+    const n=sink.near('bldgTrim',FADE.trim),band=scale(c,.8),finish=[FINISH.metal,FADE.trim];
+    for (let y=2.4;y<H;y+=2.4) post(n,x,z,g+y,g+y+.05,R+.02,R+.02,32,band,finish,false);
+    tankStairs(sink,x,z,g,R,H,r.seed,scale(c,.6));
     sink.colliders.push({type:'cylinder',x,z,r:R,y0:g-.6,y1:g+H,kind:'building',material:'metal'});
   },
   wind_turbine(sink,r,x,z,g) {
