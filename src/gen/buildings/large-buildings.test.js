@@ -13,6 +13,7 @@ import {circleRing} from './parts-read.js';
 import {roofOf} from './parts-roof.js';
 import {seats} from './parts-stadium.js';
 import {rng} from '../../core/rng.js';
+import {clinicalBlock} from './plan.js';
 
 const rect=(w,d)=>[[-w,-d],[w,-d],[w,d],[-w,d]];
 const tile={bounds:[-256,-256,256,256],height:()=>0};
@@ -52,6 +53,26 @@ test('tower guard glass sits on the balcony and meets the metal cap on each stor
     assert.equal(glass[k+1],metal[k]);
   }
   assert.ok(sink.counts().all<=4*38);
+});
+
+test('co-located practices can share a clinic, with mixed shops and weak listings protected',()=>{
+  const record={...hall(),kind:'retail'},pin=(category,x=1,confidence=.9)=>({place:{x,z:0,confidence,category}});
+  const practice=[pin('surgery'),pin('doctors_office',-3)];
+  assert.ok(clinicalBlock(record,practice));
+  assert.ok(!clinicalBlock({...record,b:{kind:'retail'}},practice));
+  assert.ok(!clinicalBlock(record,[...practice,pin('pharmacy')]));
+  assert.ok(!clinicalBlock(record,[practice[0],pin('doctor',0,.4)]));
+  assert.ok(!clinicalBlock(record,[practice[0],pin('dentist',25)]));
+  const sink=new Sink();
+  buildCivic(sink,{...hall(),kind:'civic',clinic:true},{...tile,surfaceAt:()=> 'road'});
+  const meshes=sink.output().meshes,open=meshes.find(m=>m.material==='bldgOpening');
+  const types=Array.from({length:open.position.length/12},(_,i)=>Math.floor(open.extra.aOpen.array[i*16+2]/256)%32);
+  assert.equal(types.filter(t=>t===OPEN.entrance).length,1);
+  assert.equal(types.filter(t=>t===OPEN.lobby).length,2);
+  assert.ok(!types.includes(OPEN.store));
+  for (const m of meshes.filter(q=>q.material==='bldgTrim')) {
+    for (let i=2;i<m.position.length;i+=3) assert.ok(m.position[i]<11.2);
+  }
 });
 
 test('a civic service entrance has no crossing window and a split church gable has one door',()=>{

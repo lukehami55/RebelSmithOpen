@@ -1,7 +1,9 @@
 // Decodes map tiles into the metre-space features of one window. Nothing here
 // invents geometry: it reads, clips tile seams, joins and classifies.
-import {extent,geoBounds,insidePolygon,overlaps,reaches,toWorld} from './geography.js';
-import {selectBuildings,bindWaterTowerFootprints} from './building-footprints.js';
+import {contains,extent,geoBounds,insidePolygon,overlaps,reaches,toWorld} from './geography.js';
+import {selectBuildings,bindWaterTowerFootprints,joinPieces} from './building-footprints.js';
+import {areaOf,rectFrame} from '../gen/recreation/geometry.js';
+import {passagesOf} from '../gen/garages/passage.js';
 import {discoverLandmarks} from './landmarks.js';
 import {cropTag} from './crop-tags.js';
 import {airwayOf,wholeAirways} from './airways.js';
@@ -74,13 +76,46 @@ function workOrField(out,f,tags,read,origin,padded) {
   }
 }
 
+function readDeck(read,out,f,tags) {
+  const parking=tags.parking ?? f.tags.subtype;
+  if (parking!=='multi-storey' && parking!=='rooftop') return false;
+  const levels=Number(tags['building:levels'] ?? tags.levels ?? tags['parking:levels']);
+  read(out.garages,f,'garage',{parking,levels:Number.isInteger(levels) && levels>0?levels:0,
+    capacity:Number(tags.capacity) || 0,access:tags.access ?? ''});
+  return true;
+}
+
 /** A building standing inside a mapped parking structure is that structure. */
 function garageKinds(buildings,garages) {
   if (!garages.length) return;
   for (const b of buildings) {
-    if (/^(house|detached|apartments|residential|church|school|hospital|roof|canopy|carport)$/.test(b.kind) || b.minHeight>2) continue;
-    const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2,g=garages.find(q=>overlaps(q.box,b.box) && insidePolygon(x,z,q));
+    if (/^(house|detached|apartments|residential|church|school|hospital|roof|canopy|carport|hotel|office|retail|supermarket|mall)$/.test(b.kind) || b.minHeight>2) continue;
+    const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2,g=garages.find(q=>
+      q.parking==='multi-storey' && overlaps(q.box,b.box) && insidePolygon(x,z,q) && b.area<=q.area*1.5);
     if (g) {b.kind='parking';if (!b.levels && g.levels) b.levels=g.levels;}
+  }
+}
+
+// A mapped multi-storey structure sometimes has no separate building
+// record. Only a complete, nearly rectangular footprint can take the
+// deck kit. A rooftop amenity alone says nothing about the floors below.
+export function applyGarages(out,owned,padded) {
+  if (!out.garages.length) return;
+  out.garages=joinPieces(out.garages).filter(g=>overlaps(g.box,padded));
+  for (const g of out.garages) g.area=areaOf(g);
+  garageKinds(out.buildings,out.garages);
+  garageKinds(out.nearBuildings,out.garages);
+  for (const g of out.garages) {
+    if (g.parking!=='multi-storey' || g.id==null || g.holes.length || g.area<350 || g.area>25000 ||
+        g.outer.length>100 || g.levels===1 || out.nearBuildings.some(b=>overlaps(g.box,b.box)) ||
+        out.built.some(b=>overlaps(g.box,b.box))) continue;
+    const f=rectFrame(g.outer);
+    if (f.hu<12 || f.hv<6 || g.area<.94*4*f.hu*f.hv || passagesOf(g.outer,out.roads).length) continue;
+    const [w,n,e,s]=g.box,id='deck:'+g.id+':'+Math.round(w)+','+Math.round(n);
+    const b={...g,id,source:'parking',kind:'parking',height:0,minHeight:0,part:false,hasParts:false};
+    out.nearBuildings.push(b);
+    out.built.push({id,box:g.box,area:g.area,outer:g.outer,solid:true});
+    if (contains(owned,(w+e)/2,(n+s)/2)) {out.buildings.push(b);out.returned++;}
   }
 }
 
@@ -126,7 +161,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
       if (/^(wood|forest)$/.test(cls)) read(out.woods,f,cls,{leafType:tags.leaf_type});
       else if (cls==='wetland') read(out.wetland,f,tags.wetland ?? 'wetland');
       else if (/^(beach|sand|dune)$/.test(cls)) read(out.sand,f,cls);
-      else if (/parking/.test(cls) && tags.parking!=='underground' && tags.parking!=='multi-storey') {read(out.parking,f,'parking',{surface:tags.surface});readSite(out.parkingFar,f,'parking');}
+      else if (/parking/.test(cls) && tags.parking!=='underground' && !readDeck(readSite,out,f,tags)) {read(out.parking,f,'parking',{surface:tags.surface});readSite(out.parkingFar,f,'parking');}
       else if (/^(pitch|track)$/.test(cls)) readSite(out.pitches,f,cls,recreationTags(f.tags,tags));
       else if (cls==='playground') readSite(out.playgrounds,f,cls,recreationTags(f.tags,tags));
       else if (f.tags.subtype==='golf') readGolf(out.golf,f,cls,recreationTags(f.tags,tags));
@@ -140,12 +175,10 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
     for (const f of tile.infrastructure ?? []) {
       const tags=(f.raw ?? parse(f.tags.source_tags));
       if (f.tags.subtype==='bridge' && f.type!==1 && reaches(f,padded,origin,BRIDGE_REACH)) {readBridgeFeature(out.bridges,f,tags,origin);continue;}
-      if (f.type===3 && f.tags.class==='parking' && !['underground','multi-storey','street_side','lane'].includes(tags.parking)) {
+      if (f.type===3 && f.tags.class==='parking' && !['underground','street_side','lane'].includes(tags.parking) && !readDeck(readSite,out,f,tags)) {
         read(out.parking,f,'parking',{surface:f.tags.surface ?? tags.surface,capacity:Number(tags.capacity) || 0});
         readSite(out.parkingFar,f,'parking');
       }
-      // Parking structures: what of the buildings under them is a garage (gen/garages).
-      if (f.type===3 && f.tags.class==='parking' && /^(multi-storey|rooftop)$/.test(tags.parking ?? '')) read(out.garages,f,'garage',{levels:Number(tags['building:levels'] ?? tags.levels) || 0,capacity:Number(tags.capacity) || 0,access:tags.access ?? ''});
       workOrField(out,f,tags,read,origin,padded);
       const list=POINT_LISTS[f.tags.class];
       if (f.type!==1 || !list) continue;
@@ -168,10 +201,9 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
     if (overlaps(box,padded,BUILT_REACH)) out.built.push({id:f.tags.id ?? f.id,box,area:(box[2]-box[0])*(box[3]-box[1])*.75,outer,solid:!(f.tags.min_height>2) && !/^(roof|canopy|shelter|kiosk)$/.test(f.tags.class ?? '') && !/^(true|1)$/.test(String(f.tags.is_underground ?? '')) && (box[2]-box[0])*(box[3]-box[1])>90});
   }
   Object.assign(out,selectBuildings(layers[0],layers[3],owned,origin));
-  garageKinds(out.buildings,out.garages);
   // Footprints just outside the window still shape driveways, lots and clearances.
   out.nearBuildings=selectBuildings(layers[0],layers[3],padded,origin,{touching:true}).buildings;
-  garageKinds(out.nearBuildings,out.garages);
+  applyGarages(out,owned,padded);
   // Fences are drawn panel by panel, so every tile a fence crosses must know it.
   const around=discoverLandmarks(layers[2],[],grow(SITE_REACH),origin),wide=around.features;
   // Evidence of a road's pole line: mapped distribution lines and poles (gen/props).

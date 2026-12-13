@@ -96,6 +96,30 @@ test('LiDAR returns with nothing green beneath are not trees; green crowns it mi
   assert.ok(support(canopy,20,20,3)>.9 && support(canopy,40,12,3)<.05);
 });
 
+test('a deep branching crown survives leaf-off imagery only at a supported street tree site',()=>{
+  const canopy=photo([]),tree={x:26,z:28,height:11,radius:3,crownBase:3,density:.62,branching:true};
+  const fuse=(surface,props)=>fuseCrowns({surfaceAt:()=>surface},canopy,[{...tree,...props}]);
+  const [result]=fuse('sidewalk');
+  assert.equal(result.height,11);
+  assert.equal(result.conifer,0);
+  for (const s of ['road','parking','building','ground','court']) assert.equal(fuse(s).length,0);
+  for (const props of [{branching:false},{density:.18},{crownBase:.4},{radius:.9}]) assert.equal(fuse('sidewalk',props).length,0);
+});
+
+test('street tree sight clearances end at the intended distance on both approaches',()=>{
+  const n={x:45,z:45,edges:[]};
+  const arm=(x,z,inbound=false)=>{
+    const other={x,z},a=inbound?other:n,b=inbound?n:other;
+    n.edges.push({edge:{a,b,points:[[a.x,a.z],[b.x,b.z]],length:35,cls:'primary',half:6}});
+  };
+  arm(10,45,true);arm(80,45);arm(45,80);
+  const site=buildSite({bounds:[0,0,96,96],vectors:{},network:{nodes:new Map([['center',n]])}});
+  for (const side of [-1,1]) {
+    assert.equal(site.free(45+side*12,37,.5,1,'tree'),false);
+    assert.equal(site.free(45+side*16,37,.5,1,'tree'),true);
+  }
+});
+
 test('several measured tops in one lone crown are one tree',()=>{
   const canopy=photo([{x:30,z:30,r:5}]),crowns=fuseCrowns({lidar:{year:2022}},canopy,[{x:28.5,z:30,height:13,radius:2},{x:31.5,z:29,height:12,radius:2},{x:30,z:32,height:11,radius:2}]);
   assert.equal(crowns.length,1);

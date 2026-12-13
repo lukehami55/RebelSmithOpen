@@ -229,6 +229,21 @@ const PUBLIC=/^(public|government|civic|capitol|courthouse|townhall|museum|libra
 const MASSED=new Set(['office','hotel','midrise','tower','school','civic','bigbox','retail','strip','warehouse','apartment']);
 const SHOPS=new Set(['strip','retail','bigbox','pad']);
 const COUNTER=/restaurant|eatery|fuel|gas_station|convenience|bank|coffee|grocery|pharmacy|auto_parts/;
+const CLINIC=/^(health_care|doctors_office|medical_clinic|dentist|dental_clinic|outpatient_care_facility|specialized_medical_facility|hospital|surgery|urgent_care)$/;
+// A pharmacy in a strip centre is retail. Several independent practice
+// listings in a detached low block support a shared clinical entrance.
+export function clinicalBlock(r,tenants) {
+  if (!SHOPS.has(r.kind) || r.b.kind && !/^(commercial|building|yes)$/.test(r.b.kind) ||
+      r.f.area<300 || r.f.area>4500 || r.f.height>13 || r.f.levels>3 || r.parts || tenants.length<2) return false;
+  let count=0;
+  for (const t of tenants) {
+    const p=t.place;
+    if (t.food || t.brand || COUNTER.test(p.category) || /store|market|shop|retail/.test(p.category)) return false;
+    if (p.confidence>=.75 && (CLINIC.test(p.category) || p.kinds?.some(k=>CLINIC.test(k))) &&
+        inside(p.x,p.z,r.reg.ring)) count++;
+  }
+  return count>=2 && count*3>=tenants.length*2;
+}
 /** Business records settle what a building is where its outline cannot: one restaurant is no row of shops. */
 function trade(records,places) {
   if (!places.length) return;
@@ -251,6 +266,12 @@ function trade(records,places) {
     if (inn) {biz.anchor=inn;biz.tenants=[inn];if (r.kind!=='tower') r.kind='hotel';}
     const brand=biz.anchor?.brand?recipeById(biz.anchor.brand):null;
     if (inn) continue;
+    if (clinicalBlock(r,biz.tenants)) {
+      r.kind='civic';r.clinic=true;
+      // A practitioner with a suite here need not own the entire block.
+      if (!biz.anchor?.place?.brand) biz.anchor=null;
+      continue;
+    }
     if (r.kind==='strip' && biz.anchor && biz.tenants.length<2 && r.f.area<950) r.kind='pad';
     else if (brand?.fit && r.kind==='warehouse' && r.f.area>=brand.fit[0] && r.f.area<=brand.fit[1]) r.kind=r.f.area>2400?'bigbox':'retail';
     else if (r.kind==='warehouse' && biz.tenants.length>2 && biz.tenants.filter(t=>COUNTER.test([t.place.category,...(t.place.kinds ?? [])].join(' '))).length>1) r.kind='strip';
@@ -358,6 +379,7 @@ function planOne(r,tile,ctx,records,owned) {
   // In dry country a yard is bare too: only a row, or a wall close to the curb, is taken to stand on a walk.
   if (r.zero && own?.street && !['house','mobilehome','garage','shed','barn','tank','canopy'].includes(kind) && (!tile.region.arid || r.face.run>1 || own.street.d<13)) p.apron=[apronOf(p,side,own.street.d),...r.face.sides.flatMap((s,i)=>i!==side && s.street?.weight>.5 && s.street.d<22 && s.green<.4 && s.party<s.len*.4?[apronOf(p,i,s.street.d)]:[])];
   if (r.storage) p.storage=true;
+  if (r.clinic) p.clinic=true;
   if (r.slips) p.slips=true;
   p.corner=r.face?.sides.flatMap((s,i)=>s.street?.weight>.5 && s.street.d<24 && s.party<s.len*.4 && i!==side?[i]:[]) ?? [];
   p.biz=r.parts && PUBLIC.test(b.kind) && b.name?null:r.biz ?? null;

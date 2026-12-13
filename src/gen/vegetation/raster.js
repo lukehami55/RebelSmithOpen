@@ -131,14 +131,16 @@ export function fillPolygon(grid,data,rings,value) {
 }
 
 /** Fill every cell within `radius` of a polyline. */
-export function strokeLine(grid,data,points,radius,value) {
+export function strokeLine(grid,data,points,radius,value,flatEnd=0) {
   const {w,n,step,width,height}=grid;
   for (let k=1;k<points.length;k++) {
     const [ax,az]=points[k-1],[bx,bz]=points[k],dx=bx-ax,dz=bz-az,l2=dx*dx+dz*dz || 1e-9;
     const i0=Math.max(0,Math.floor((Math.min(ax,bx)-radius-w)/step)),i1=Math.min(width-1,Math.ceil((Math.max(ax,bx)+radius-w)/step));
     const j0=Math.max(0,Math.floor((Math.min(az,bz)-radius-n)/step)),j1=Math.min(height-1,Math.ceil((Math.max(az,bz)+radius-n)/step));
     for (let j=j0;j<=j1;j++) for (let i=i0;i<=i1;i++) {
-      const x=w+(i+.5)*step,z=n+(j+.5)*step,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/l2));
+        const x=w+(i+.5)*step,z=n+(j+.5)*step,u=((x-ax)*dx+(z-az)*dz)/l2;
+        if (flatEnd<0 && k===1 && u<0 || flatEnd>0 && k===points.length-1 && u>1) continue;
+        const t=Math.max(0,Math.min(1,u));
       if ((ax+dx*t-x)**2+(az+dz*t-z)**2<=radius*radius) data[j*width+i]=value;
     }
   }

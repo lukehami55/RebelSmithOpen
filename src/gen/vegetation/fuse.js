@@ -59,13 +59,17 @@ export function fuseCrowns(tile,canopy,lidar) {
   const [sx,sz]=registration(canopy,read),crowns=[];
   for (const c of read) {
     const alive=support(canopy,c.x+sx,c.z+sz,Math.max(1.5,c.radius+.5)),slim=c.height/Math.max(.5,c.radius);
-    // Vehicles, poles, roofs and felled trees: nothing green stands there.
-    if (alive!=null && alive<(c.height<4.5?.4:.24)) continue;
-    if (slim>5 && c.radius<1.6 && (alive ?? 0)<.6) continue;
+    // Bare branches over concrete contribute little to the aerial green
+    // fraction. Keep convincing 3D crowns over a walk for the placement
+    // check, without relaxing the photo veto on roads, lots or lawns.
+    const bare=alive!=null && alive<(c.height<4.5?.4:.24);
+    if (bare && !(c.branching && c.crownBase>=2 && c.density>=.38 &&
+        slim<5.8 && tile.surfaceAt?.(c.x,c.z)==='sidewalk')) continue;
+    if (!bare && slim>5 && c.radius<1.6 && (alive ?? 0)<.6) continue;
     const near=canopy.index.nearest(c.x+sx,c.z+sz,Math.max(3,c.radius));
     // Light masts, goals and backstops stand on turf as green as any crown: ask for something crown-like there.
-    if (!near && leafy(canopy,c.x+sx,c.z+sz,Math.max(1.8,c.radius))<.12 && (slim>4 || c.height<4 || c.radius<1.7)) continue;
-    crowns.push({x:c.x,z:c.z,radius:Math.max(.8,c.radius),height:c.height,conifer:lean(near?.conifer ?? null,slim),finish:near?.finish ?? 'mid',
+    if (!bare && !near && (slim>4 || c.height<4 || c.radius<1.7) && leafy(canopy,c.x+sx,c.z+sz,Math.max(1.8,c.radius))<.12) continue;
+    crowns.push({x:c.x,z:c.z,radius:Math.max(.8,c.radius),height:c.height,conifer:bare?0:lean(near?.conifer ?? null,slim),finish:near?.finish ?? 'mid',
       crownBase:c.crownBase,aspect:near?.aspect,yaw:near?.yaw,solitary:near?.solitary ?? 1,source:'lidar',confidence:alive ?? .5,measured:c.radius,slim});
   }
   join(canopy,crowns,sx,sz);

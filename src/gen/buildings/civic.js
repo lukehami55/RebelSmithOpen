@@ -109,7 +109,7 @@ export function buildCivic(sink,p,tile,ctx) {
     }
   }
   if (!pitch) rooftopUnits(sink,p,ring,top-.7,random,{per:240,max:20,avoid});
-  const front=mainFront(edges),ribbon=random()<.55,face=front && new Face(front);
+  const front=mainFront(edges),ribbon=random()<.55 || p.clinic,face=front && new Face(front);
   let entry=null;
   for (const e of edges) {
     plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
@@ -137,17 +137,22 @@ export function buildCivic(sink,p,tile,ctx) {
         const lintel=Math.min(2.9,Math.max(2.05,fh-.5)),y=floor+lintel+.15;
         pane(sink,e.F,s,floor+.02,half*2,lintel,OPEN.entrance,[.06,.06,.06],seed,.2);
         const hw=Math.min(w*.95,4.2),bt=sink.buf('bldgTrim');
-        box(bt,e.F,s-hw,s+hw,y,y+.45,0,3,trim,[FINISH.concrete,0],'b');
-        for (const q of [-1,1]) box(bt,e.F,s+q*(hw-.4)-.22,s+q*(hw-.4)+.22,floor-.6,y+.01,2.3,2.75,colour,[FINISH.concrete,0],'ud');
+        const tight=tile.surfaceAt && [-1,0,1].some(q=>[1.5,2.8].some(d=>
+          /^(road|building|driveway|parking|water)$/.test(tile.surfaceAt(...e.at(s+q*hw,d)))));
+        const depth=tight?1.1:3;
+        box(bt,e.F,s-hw,s+hw,y,y+.45,0,depth,trim,[FINISH.concrete,0],'b');
+        if (!tight) for (const q of [-1,1]) box(bt,e.F,s+q*(hw-.4)-.22,s+q*(hw-.4)+.22,floor-.6,y+.01,2.3,2.75,colour,[FINISH.concrete,0],'ud');
         face.block(s-hw,s+hw,floor,y+.5);
-        entry={s,hw,top:y+.45};
+        entry={s,hw,depth,top:y+.45};
         continue;
       }
       if ((p.kind==='school' && i%5===4) || random()<.04) continue;
-      const ww=ribbon?w*.78:Math.min(1.7,w*.6),y=floor+k*fh+.95,hh=Math.min(1.75,fh-1.4);
+      const lobby=p.clinic && main && k===0 && Math.abs(i-mid)===1;
+      const sill=lobby?.86:p.clinic?1.25:.95;
+      const ww=ribbon?w*.78:Math.min(1.7,w*.6),y=floor+k*fh+sill,hh=Math.min(lobby?2.05:1.75,fh-sill-.45);
       if (hh<.6 || service && !k && Math.abs(s-door)<half+ww/2+.12) continue;
       if ((grades[i] ??= tile.height(...e.at(s,.4)))>y-.2) continue;
-      pane(sink,e.F,s,y,ww,hh,OPEN.punched,[.1,.1,.1],(seed+i*13+k*41)&255,.15);
+      pane(sink,e.F,s,y,ww,hh,lobby?OPEN.lobby:OPEN.punched,[.1,.1,.1],(seed+i*13+k*41)&255,.15);
       if (e===front) face.block(s-ww/2-.08,s+ww/2+.08,y-.1,y+hh+.05);
       casing(sink,e.F,s,y,ww,hh,{kind:'sill',colour:trim});
     }
@@ -157,7 +162,7 @@ export function buildCivic(sink,p,tile,ctx) {
   const name=entry?ownName(p):'';
   if (name) {
     const o={wall:colour,panel:null},q=putSign(sink,face,{text:name,brand:''},[region(entry.s-entry.hw,entry.s+entry.hw,entry.top+.05,top-.35,{...o,s:entry.s,at:.1}),region(.4,front.len-.4,entry.top+.05,top-.35,{...o,s:entry.s,at:.1,maxW:Math.min(front.len*.7,16)})],{h:.55,min:.34,seed});
-    if (!q) nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:3},name,trim);
+    if (!q) nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:entry.depth},name,trim);
   }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
 }

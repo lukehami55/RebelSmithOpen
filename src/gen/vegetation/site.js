@@ -81,10 +81,14 @@ export function buildSite(tile,{masksOnly=false}={}) {
       const reach=Math.min(edge.length,ring?24:(mouth || signal) && !MINOR.test(edge.cls)?6:Math.max(10,edge.half+7)),pts=node===edge.a?slice(edge.points,0,reach):slice(edge.points,edge.length-reach,edge.length);
       if (pts.length<2 || !touches(extentOf(pts))) continue;
       const wide=edge.half+(ring?5.5:4.5);
-      if (!drives.length || MINOR.test(edge.cls)) {strokeLine(grid,sight,pts,wide,1);continue;}
+      // A round end cap adds the road half-width plus 4.5 m to the
+      // intended setback. On short blocks this can erase the whole row.
+      // Keep round caps at the junction, on short stubs and on circles.
+      const flatEnd=ring || reach>=edge.length?0:node===edge.a?1:-1;
+      if (!drives.length || MINOR.test(edge.cls)) {strokeLine(grid,sight,pts,wide,1,flatEnd);continue;}
       // The street either side of the mouth: a band from its middle out past the kerb, on each side a drive leaves from.
       const [ax,az]=pts[0],[bx,bz]=pts.at(-1),l=Math.hypot(bx-ax,bz-az) || 1,nx=-(bz-az)/l,nz=(bx-ax)/l;
-      for (const side of new Set(drives.map(([dx,dz])=>Math.sign(dx*nx+dz*nz) || 1))) strokeLine(grid,sight,pts.map(([x,z])=>[x+nx*side*wide/2,z+nz*side*wide/2]),wide/2,1);
+      for (const side of new Set(drives.map(([dx,dz])=>Math.sign(dx*nx+dz*nz) || 1))) strokeLine(grid,sight,pts.map(([x,z])=>[x+nx*side*wide/2,z+nz*side*wide/2]),wide/2,1,flatEnd);
     }
   }
   const open=new Uint8Array(grid.size);

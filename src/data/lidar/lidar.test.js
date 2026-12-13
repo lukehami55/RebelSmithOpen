@@ -117,6 +117,18 @@ test('separate and touching trees are found at their centres',()=>{
   });
 });
 
+test('leaf-off support requires depth, branching and multiple echoes in the measured cloud',()=>{
+  const random=rng(18),cloud=tree(random,24,24,14,4,180);
+  for (const p of cloud) p.y-=random()*3;
+  const [c]=crowns(cloud);
+  assert.equal(c.branching,true);
+  assert.ok(c.crownBase>2);
+  const [single]=crowns(cloud.map(p=>({...p,nr:1})));
+  assert.ok(!single?.branching);
+  const [flat]=crowns(cloud.map(p=>({...p,y:10})));
+  assert.ok(!flat?.branching);
+});
+
 test('sparse returns still give one crown',()=>{
   const found=crowns(tree(rng(9),30,30,15,4.5,70),none,1);
   assert.equal(found.length,1);
