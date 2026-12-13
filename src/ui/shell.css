@@ -68,6 +68,15 @@ button,input,select{font:inherit;color:inherit}
 .mode-hint,.room-state{font-size:.9rem;color:var(--grey)}
 .join-room input{text-transform:uppercase;padding-left:1rem;letter-spacing:.12em}
 .room-code{font:italic 800 3rem/1 var(--display);letter-spacing:.1em;color:var(--neon);user-select:all}
+.outbreak .game-tabs button[aria-pressed=true]{background:#341e15;color:#ffc481;border-color:#e49551}
+.outbreak .mode-hint,.outbreak .room-state{color:#e1d3bd}
+.outbreak .room-code{color:#ffca86;letter-spacing:.16em;font:700 3.1rem/1 "Last Light",var(--display)}
+.last-light{display:grid;align-content:center;height:4.6rem;padding-left:1rem;position:relative;isolation:isolate;
+  background:#100c09;border-block:1px solid #bf834663;overflow:hidden;text-transform:uppercase}
+.last-light:after{content:"";position:absolute;right:0;top:0;height:100%;aspect-ratio:2;z-index:-1;
+  background:linear-gradient(90deg,#100c09,transparent 24%),url("../game/zombies/survivors.webp") center/cover}
+.last-light strong{font:italic 800 1.86rem/1 var(--display);letter-spacing:.05em;color:#ffeac2;text-shadow:0 2px 5px black}
+.last-light small{font:700 .73rem var(--text);letter-spacing:.12em;color:#ffaf65;margin-top:.23rem;text-shadow:0 1px 3px black}
 
 /* Map */
 .sheet-side .map{position:absolute;inset:0}

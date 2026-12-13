@@ -13,7 +13,8 @@ export function createLobby({onOpen,onLeave,locations,action,resetPanel}) {
   const invite=el('strong',{className:'room-code'});
   const join=el('form',{className:'join-room',onsubmit:e=>{e.preventDefault();connect(null);}},code,btn('Join',{type:'submit',className:'primary'}));
   const cancel=btn('Cancel',{className:'quiet',onclick:()=>{stop();render();}});
-  const root=el('section',{className:'lobby'},tabs,methods,hint,join,invite,status,cancel);
+  const ident=el('div',{className:'last-light'},el('strong',{textContent:'Last Light'}),el('small'));
+  const root=el('section',{className:'lobby'},tabs,ident,methods,hint,join,invite,status,cancel);
   choices(tabs,['Free roam','Zombies'],i=>{mode=i;});
   let method=0;
   choices(methods,['Solo','Host room','Join room'],i=>{method=i;});
@@ -21,6 +22,9 @@ export function createLobby({onOpen,onLeave,locations,action,resetPanel}) {
     const joining=mode && method===2;
     host=mode && method===1;
     select(tabs,mode);select(methods,method);
+    root.classList.toggle('outbreak',!!mode);
+    ident.hidden=!mode;
+    ident.lastChild.textContent=method?'Two-player survival':'Solo survival';
     methods.hidden=!mode || connecting;
     tabs.hidden=connecting;
     locations.hidden=!!joining || connecting;
@@ -28,7 +32,7 @@ export function createLobby({onOpen,onLeave,locations,action,resetPanel}) {
     hint.hidden=!mode || connecting;
     hint.textContent=joining?'Enter the code from your host. You’ll start together at their location.':
       host?'Pick a location to get a code. The player who joins will see your chosen address.':
-      'Survive endless waves or secure the relay and depot to call for extraction. Earn points for upgrades.';
+      'Hold out for as many rounds as you can. Secure the relay and depot to call a rescue helicopter.';
     action.querySelector('span').textContent=host?'Host':mode?'Play':'Launch';
     status.textContent=message;status.hidden=!message;
     invite.hidden=!connecting || !host;

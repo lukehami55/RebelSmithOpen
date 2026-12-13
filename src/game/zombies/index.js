@@ -30,6 +30,7 @@ export function createZombies({room,world,scene,evacuation,assets,container,came
   let kick=0;
   let shop=false,selection=0,latched=false,guns=[],refills=0,health=100,targets=[];
   function reset() {
+    sound.reset();
     outposts.clear();
     shop=false;refills=0;health=100;models.clear();targets=[];
     companion?.setVisible(false);
@@ -50,7 +51,7 @@ export function createZombies({room,world,scene,evacuation,assets,container,came
     direction.copy(end).sub(origin).normalize();
     const {x,y,z}=origin;
     kick=1;
-    audio.play('shot',{x,y,z,gain:.6});
+    if(!sound.discharge(session.state.players[1-session.slot].gun,p)) audio.play('shot',{x,y,z,gain:.6});
     effects.muzzle(x,y,z,direction.x,direction.y,direction.z,1);
     effects.tracer(x,y,z,end.x,end.y,end.z);
   });
@@ -125,21 +126,21 @@ export function createZombies({room,world,scene,evacuation,assets,container,came
     const p=session.player;
     const elapsed=session.frozen()?0:dt;
     downPose(w,p.hp,elapsed);
-    sound.update(elapsed,session,pose);
-    if (p.hp+p.armor<health) {rig.shake(.32);audio.play('body',{gain:.85});}
+    sound.update(elapsed,session,pose,w.steps);
+    if (p.hp+p.armor<health) rig.shake(.32);
     health=p.hp+p.armor;
     if (session.state.over || !p.hp || session.frozen()) {
       shop=false;
       if (i.enter) session.retry();
     } else {
-      if (i.shop || i.cycle) shop=!shop;
+      if (i.shop || i.cycle) {shop=!shop;sound.play('rack',.34,0,shop?1:.81);}
       if (shop) {
         if (Math.abs(i.moveY)<.35) latched=false;
-        if (!latched && Math.abs(i.moveY)>.6) {selection=(selection+(i.moveY>0?5:1))%6;latched=true;}
+        if (!latched && Math.abs(i.moveY)>.6) {selection=(selection+(i.moveY>0?5:1))%6;latched=true;sound.play('click',.24);}
         const item=i.purchase?i.purchase-1:i.enter?selection:null;
         if (item!==null) {
           const price=offers(p)[item].price;
-          if (typeof price==='number' && price>p.points) hud?.note('Need '+(price-p.points)+' more points');
+          if (typeof price==='number' && price>p.points) {sound.play('deny',.32);hud?.note('Need '+(price-p.points)+' more points');}
           else {session.buy(item);shop=false;}
         }
       }
@@ -160,6 +161,7 @@ export function createZombies({room,world,scene,evacuation,assets,container,came
   }
   return {
     update,ready:session.ready,pause:session.pause,lamps:evacuation.lamps,
+    sounds:{shot:()=>sound.discharge(session.player.gun),foley:sound.foley},
     get state() {return session.state;},
     get map() {return {operation:session.state.operation,ally:session.remote,
       down:!session.state.players[1-session.slot]?.hp,enemies:session.state.enemies};},

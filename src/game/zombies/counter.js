@@ -1,4 +1,5 @@
 import {GUNS} from './arsenal.js';
+import {shopArt,stamp} from './insignia.js';
 
 const label=(node,text)=>{if(node.textContent!==text) node.textContent=text;};
 export function ammoStatus(w,gun) {
@@ -45,10 +46,11 @@ export function drawRounds(canvas,capacity,loaded,low) {
 
 export function createCounter(el) {
   const count=el('strong'),reserve=el('b'),name=el('span'),level=el('i');
+  const sigil=el('i',{className:'z-ink'});
   const belt=el('canvas',{width:536,height:70,'aria-hidden':'true'});
   const hint=el('small'),bar=el('i'),track=el('div',{className:'z-load'},bar);
   const root=el('section',{className:'z-ammo'},
-    el('div',{className:'z-ammo-line'},el('div',{},name,level),count,el('em'),reserve),belt,track,hint);
+    el('div',{className:'z-ammo-line'},sigil,el('div',{},name,level),count,el('em'),reserve),belt,track,hint);
   let lastAmmo=-1,lastGun=-1;
   function update(w,p,pad,hidden) {
     root.hidden=hidden || !w.drawn;
@@ -62,9 +64,11 @@ export function createCounter(el) {
       lastGun=p.gun;lastAmmo=w.ammo;
       label(count,String(w.ammo).padStart(2,'0'));
       label(name,GUNS[p.gun].name);
+      stamp(sigil,shopArt[p.gun]);
+      sigil.style.color='#'+GUNS[p.gun].color.toString(16).padStart(6,'0');
       root.classList.toggle('low',low);
     }
-    label(level,'◆◆◆◆'.slice(0,Math.max(0,p.levels[p.gun])));
+    label(level,'Tier '+['I','II','III','IV'][p.levels[p.gun]-1]);
     label(reserve,String(w.reserve));
     label(hint,w.reloading?'Reloading':empty?'Out of ammo':reload?(pad?'X':'R')+'   Reload':!w.reserve?'No reserve':'');
     track.hidden=!w.reloading;

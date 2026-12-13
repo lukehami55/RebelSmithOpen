@@ -23,6 +23,7 @@ import {createTraffic} from './traffic.js';
 import {createPeople} from './people.js';
 import {createCombat} from './combat/combat.js';
 import {createZombies} from './zombies/index.js';
+import {warmReel} from './zombies/mix.js';
 import {createEvacuation} from './zombies/evacuation.js';
 import {createFirstPerson} from './combat/first-person.js';
 import {createHud} from './hud.js';
@@ -137,7 +138,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const beacon=createBeacon(scene,world);
   const askPause=(why='')=>{if (paused || !spawned) return;events.emit('pause',{why});options.onPause?.(why);};
   const transit=createTransit({garage,walker,character,rig,audio,events,world});
-  wireSounds({events,audio,rig,people,traffic,focus});
+  wireSounds({events,audio,rig,people,traffic,focus,survival:()=>zombies?.sounds});
 
   events.on('reset',()=>{garage.reset();boats.reset();actors.clear();swim?.reset();transit.stop();trains.reset();traffic.clear();people.reset();fleet.forget();effects.clear();chain.length=0;});
   // --- chain reactions ---------------------------------------------------------
@@ -343,6 +344,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   // every lit material while both peers wait.
   let prepared=null;
   function prepareZombies() {
+    warmReel();
     if (!zombies) prepared ??= createEvacuation(scene,fleet);
   }
   function endZombies() {
@@ -633,7 +635,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       effort:mode==='fly'?clamp(Math.hypot(d.ax,d.az)/18+Math.abs(d.vy)/14,0,1):0,altitude:g?focus.y-g.y:0,carDistance:Math.hypot(s.x-focus.x,s.z-focus.z),droneDistance:Math.hypot(d.x-focus.x,d.y-focus.y,d.z-focus.z),droneOn:droneOut,
       trains,traffic:traffic.cars,wheels:s.wheels,
       rain:env.weather?.localRain ?? env.uRain?.value ?? 0,wet:env.uWet?.value ?? 0,shelter:env.weather?.shelter ?? 0,
-      town:clamp(traffic.cars.length/40,0,1),green:clamp(1-(surfaceOf(g?.surface).grip-.6)*1.6,.3,1)};
+      town:clamp(traffic.cars.length/40,0,1),green:zombies?0:clamp(1-(surfaceOf(g?.surface).grip-.6)*1.6,.3,1)};
   }
   function state() {
     const v=ride(),s=v.state,w=walker.state,d=drone.state,g=world.groundAt(focus.x,focus.z,focus.y);

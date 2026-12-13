@@ -1,3 +1,5 @@
+import {createMix} from './mix.js';
+import {CUES} from './cues.js';
 import {SITES,linked,distance} from './operation.js';
 import {redShift} from './survival.js';
 // Short, locally synthesized cues routed through the game's master controls.
@@ -74,100 +76,123 @@ export function cue(kind,rate) {
 }
 
 export function createSoundscape(audio) {
-  const buffers=new Map(),voices=new Set(),swings=new Set();
-  let heartbeat=0,groan=0,round=0,step=-1;
-  let measure=0,beat=0,drum=0,bar=0;
-  let perks=0,tick=-1,countdown=false;
-  const landed=new Set();
-  const powers=[];
-  function play(kind,gain,pan=0,rate=1) {
-    if (voices.size>=8) return;
-    const bus=audio.bus,ctx=bus.context;
-    if (!buffers.has(kind)) {
-      const data=cue(kind,ctx.sampleRate);
-      const buffer=ctx.createBuffer(1,data.length,ctx.sampleRate);
-      buffer.copyToChannel(data,0);buffers.set(kind,buffer);
-    }
-    const source=ctx.createBufferSource(),level=ctx.createGain(),stereo=ctx.createStereoPanner();
-    source.buffer=buffers.get(kind);source.playbackRate.value=rate;
-    level.gain.value=gain;stereo.pan.value=pan;
-    source.connect(level).connect(stereo).connect(bus);
-    voices.add(source);
-    source.onended=()=>{voices.delete(source);stereo.disconnect();};
-    source.start();
-  }
+  const mix=createMix(audio,cue),{play}=mix;
+  const swings=new Set(),landed=new Set(),powers=[];
+  let heartbeat=0,groan=0,round=0,step=-1,breath=0,boot=-1;
+  let measure=0,beat=0,drum=0,bar=0,seconds=0;
+  let perks=0,tick=-1,countdown=false,last=null,listener=null,introWait=0;
   let rescue=null,stage=0,crackle=0;
+  const vary=()=>.94+Math.random()*.12;
   function rotor(bus) {
     const ctx=bus.context,source=ctx.createBufferSource(),level=ctx.createGain(),pan=ctx.createStereoPanner();
-    const buffer=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),data=buffer.getChannelData(0);
-    let wind=0;
-    for(let i=0;i<data.length;i++) {
-      const t=i/ctx.sampleRate,blade=.5+.5*Math.sin(TAU*17*t+.12*Math.sin(TAU*4*t));
-      wind=.87*wind+.13*(Math.random()*2-1);
-      data[i]=(.14+.85*blade**4)*(.45*Math.sin(TAU*68*t)+wind)+.09*Math.sin(TAU*216*t);
-    }
-    source.buffer=buffer;source.loop=true;
-    level.gain.value=0;source.connect(level).connect(pan).connect(bus);source.start();
-    return {level,pan,stop(){source.stop();pan.disconnect();}};
+    source.buffer=mix.reel;
+    const [at,duration]=CUES.rotor;
+    source.loop=true;source.loopStart=at+.5;source.loopEnd=at+duration-.5;
+    level.gain.value=0;source.connect(level).connect(pan).connect(bus);source.start(0,source.loopStart);
+    return {level,pan,stop(){source.stop();source.disconnect();level.disconnect();pan.disconnect();}};
   }
-  function stop() {for (const s of voices) s.stop();voices.clear();rescue?.stop();rescue=null;}
-  function update(dt,session,pose) {
+  function stop() {mix.stop();rescue?.stop();rescue=null;}
+  function reset() {
+    stop();swings.clear();landed.clear();powers.length=0;
+    stage=crackle=round=perks=groan=measure=beat=drum=bar=seconds=heartbeat=breath=0;
+    last=listener=null;tick=step=boot=-1;countdown=false;introWait=0;
+  }
+  function spatial(kind,where,volume,rate,priority=1) {
+    if(!listener) return false;
+    const x=where.x-listener.x,z=where.z-listener.z,d=Math.max(1,Math.hypot(x,z));
+    const pan=(z*Math.sin(listener.yaw)-x*Math.cos(listener.yaw))/d;
+    const behind=(x*Math.sin(listener.yaw)+z*Math.cos(listener.yaw))/d<0;
+    return play(kind,volume*(behind?.84:1)/(1+d*.15),pan*.91,rate,priority);
+  }
+  function discharge(gun,remote) {
+    const kind=['spark','arc','nova'][gun];
+    return remote?spatial(kind,remote,.65,vary()*.94):play(kind,[.49,.53,.64][gun],.035,vary(),2);
+  }
+  function foley(stage) {
+    const kind={magOut:'rack',magIn:'seat',tap:'tick',bolt:'seat',draw:'rack',holster:'rack',lock:'click',dry:'click'}[stage];
+    return kind && play(kind,stage==='lock'?.18:.31,.12,stage==='draw'?.81:vary());
+  }
+  function update(dt,session,pose,steps) {
+    mix.warm();
     if (!dt || !audio.running || !audio.bus || audio.muted) {stop();return;}
+    listener=pose;
     const {state,player,remote}=session;
-    const op=state.operation;
-    const wreck=op?.bays?.[2];
-    if(wreck && !state.over && (crackle-=dt)<=0) {
-      const d=distance(wreck,pose);
-      if(d<25) {
-        const pan=((wreck.z-pose.z)*Math.sin(pose.yaw)-(wreck.x-pose.x)*Math.cos(pose.yaw))/(d+1);
-        play('fire',.54*(1-d/25),pan,.93+Math.random()*.12);
-        crackle=2.52;
+    const op=state.operation,other=state.players[1-session.slot];
+    const now={hp:player.hp,armor:player.armor,kills:player.kills,points:player.points,
+      mate:other?.hp,gun:player.gun,over:state.over};
+    if(last) {
+      if(state.over && !last.over) {
+        stop();play(op?.won?'escape':'lost',.53,0,1,4);
+      } else if(!state.over) {
+        if((!player.hp && last.hp) || (!now.mate && last.mate)) play('down',.46,0,1,3);
+        if((!last.hp && player.hp) || (!last.mate && now.mate)) play('revive',.36,0,1,3);
+        if(last.armor>player.armor) play('plate',.48,0,vary(),2);
+        else if(last.hp>player.hp) play('wound',.56,0,vary(),2);
+        if(now.kills>last.kills) play('kill',.35,0,vary(),2);
+        else if(now.points>last.points && now.points-last.points<=20) play('tick',.24,0,1.1*vary(),2);
+        if((now.points<last.points || now.gun!==last.gun) && player.perks===perks) play('buy',.28,0,vary(),2);
       }
     }
-    const next=op?Number(linked(op))+Number(op.depot)+Number(op.called)+Number(op.won):0;
-    if(next>stage) play('bonus',.23,0,.8+next*.12);
+    last=now;
+    if(state.over) return;
+    if(steps!==boot && boot>=0 && !pose.air && player.hp) play('boot',.13,steps%2?.13:-.13,vary(),0);
+    boot=steps;
+    const wreck=op?.bays?.[2];
+    if(wreck && (crackle-=dt)<=0 && distance(wreck,pose)<25) {
+      spatial('fire',wreck,.53,vary(),0);crackle=2.48;
+    }
+    const next=op?Number(linked(op))+Number(op.depot)+Number(op.called):0;
+    if(next>stage) play(['','relay','depot','evac'][next],.34,0,1,3);
     stage=next;
-    if(op?.called && !state.over) {
+    if(op?.called && mix.reel) {
       rescue ??= rotor(audio.bus);
       const site=op.sites[2],t=1-op.flight/SITES[2].duration;
       const p={x:site.x+Math.sin(site.yaw)*110*t*t,z:site.z+Math.cos(site.yaw)*110*t*t};
       const now=audio.bus.context.currentTime,range=distance(p,pose);
-      rescue.level.gain.setTargetAtTime(.34/(1+range*.046),now,.15);
+      rescue.level.gain.setTargetAtTime(.28/(1+range*.046),now,.15);
       rescue.pan.pan.setTargetAtTime(((p.z-pose.z)*Math.sin(pose.yaw)-(p.x-pose.x)*Math.cos(pose.yaw))/(range+9),now,.1);
     } else if(rescue) {rescue.stop();rescue=null;}
-    if (round!==state.round) {
+    // The audio context can unlock on the first playable frame. Allow the
+    // stereo reel to finish decoding before resorting to the local cue.
+    if(!round && state.round===1 && state.delay>4 && !mix.reel) introWait+=dt;
+    else introWait=0;
+    if (round!==state.round && (!introWait || introWait>=1)) {
       round=state.round;
-      if (round>1) play('clear',.38);
-      else {play('alarm',.22);landed.clear();}
+      play(round>1?'clear':'intro',.39,0,1,3);measure=4.5;
+    }
+    if(!round) return;
+    if(state.delay && seconds!==Math.ceil(state.delay)) {
+      seconds=Math.ceil(state.delay);
+      if(seconds<=3) play('click',.29,0,.8+(3-seconds)*.12);
     }
     if (countdown && !state.delay) {
-      play('alarm',.24,0,.88+Math.random()*.13);
+      play('alarm',.34,0,.94+Math.random()*.09,3);
       if (redShift(round)) {play('snarl',.31,-.7,.61);play('snarl',.25,.75,.85);}
     }
     countdown=state.delay>0;
     const dial=player.tuning?Math.floor(player.tuning*6):-1;
     if (dial>=0 && dial!==tick) play('static',.18,0,.75+(.12*dial)%1);
-    if (player.perks&~perks) play('station',.38);
+    if (player.perks&~perks) play('station',.38,0,1,3);
     tick=dial;perks=player.perks;
-    if (state.over) return;
     state.powers.forEach((t,i)=>{
-      if(t>(powers[i] || 0)) play('bonus',.22,0,1+i*.11);
+      if(t>(powers[i] || 0)) play('pickup',.29,0,.91+i*.11,3);
       powers[i]=t;
     });
+    if(player.hp>0 && player.hp<=35 && (breath-=dt)<=0) {
+      play('breath',.29,0,vary());breath=1.63;
+    }
     if (player.hp<=35 && (heartbeat-=dt)<=0) {
       play('pulse',.27);heartbeat=player.hp?.74:1.05;
     }
     if (remote && !remote.air && session.state.players[1-session.slot].hp) {
       const foot=Math.floor(remote.phase*2);
-      if (step!==foot && step>=0) audio.play('hard',{x:remote.x,y:remote.y,z:remote.z,rate:.9+Math.random()*.16,gain:.6});
+      if (step!==foot && step>=0) spatial('boot',remote,.35,vary());
       step=foot;
     }
     let closest=null,range=27;
     const current=new Set();
     function voice(e,kind,volume) {
-      const x=e.x-pose.x,z=e.z-pose.z,d=Math.max(1,Math.hypot(x,z));
-      const pan=(z*Math.sin(pose.yaw)-x*Math.cos(pose.yaw))/d;
-      play(kind,volume/(1+d*.18),pan*.9,e.brute?.57:.75+(e.id%7)*.06);
+      spatial(kind,e,volume,e.brute?.82:.81+(e.id%7)*.059);
     }
     for (const e of state.enemies) {
       if (e.fall!==null) {
@@ -187,20 +212,20 @@ export function createSoundscape(audio) {
     swings.clear();for (const id of current) swings.add(id);
     for (const id of landed) if (!state.enemies.some(e=>e.id===id)) landed.delete(id);
     if (closest && (groan-=dt)<=0) {
-      voice(closest,'groan',.39);
+      voice(closest,closest.brute?'brute':closest.id%3?'groan':'howl',.54);
       groan=1+Math.random()*1.2+range*.045;
     }
     // Keep the score sparse until the pack gets close. Breathing and the
     // critical-health heartbeat have priority over percussion.
     if ((measure-=dt)<=0) {
-      play('strings',closest?.102:.053,0,[1,.944,.75,.89][bar++%4]);
-      measure=2.84;
+      play(range<15?'pursuit':'dusk',closest?.14:.086,0,[1,.944,1,1.059][bar++%4],0);
+      measure=6.25;
     }
     if (range<13 && player.hp>35 && (drum-=dt)<=0) {
       const pressure=1-range/13;
-      play('drum',(.06+.12*pressure)*(beat%4===0?1:.64),0,beat%4===3?1.5:1);
+      play('drum',(.06+.12*pressure)*(beat%4===0?1:.64),0,beat%4===3?1.5:1,0);
       drum=(.6-.21*pressure)*[1,1,1.5,.5][beat++%4];
     }
   }
-  return {update,dispose:stop};
+  return {update,reset,play,discharge,foley,dispose(){stop();mix.dispose();}};
 }

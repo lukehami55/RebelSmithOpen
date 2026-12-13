@@ -3,9 +3,9 @@ import {distance,linked,USE_RANGE} from './operation.js';
 export const PRICE=500, TUNE_TIME=1.8;
 export const FEEDBACK=1, NIGHT_NURSE=2, IRONCLAD=4;
 export const STATIONS=[
-  {bit:FEEDBACK,name:'Feedback',effect:'Every third hit deals double damage',color:'#ffaf61',icon:'ϟ'},
-  {bit:NIGHT_NURSE,name:'Night Nurse',effect:'Regeneration starts after 2 seconds',color:'#8ae4bf',icon:'✚'},
-  {bit:IRONCLAD,name:'Ironclad',effect:'+25 armor now and each round',color:'#80cef9',icon:'⬟'},
+  {bit:FEEDBACK,name:'Feedback',effect:'Every third hit deals double damage',color:'#ffaf61'},
+  {bit:NIGHT_NURSE,name:'Night Nurse',effect:'Regeneration starts after 2 seconds',color:'#8ae4bf'},
+  {bit:IRONCLAD,name:'Ironclad',effect:'+25 armor now and each round',color:'#80cef9'},
 ];
 export const ALL=FEEDBACK|NIGHT_NURSE|IRONCLAD;
 export const nearRadio=(op,pose)=>op && linked(op) && !pose.air &&

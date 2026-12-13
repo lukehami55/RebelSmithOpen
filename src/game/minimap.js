@@ -4,6 +4,9 @@
 import {clamp} from './core/math.js';
 import {createMapSource} from './nav/map-source.js';
 import {available,linked,SITES,distance} from './zombies/operation.js';
+import {plates,siteArt} from './zombies/insignia.js';
+
+const dies=new Map();
 
 const C={land:'#171b20',water:'#17425c',building:'#39424b',casing:'#0e1114',road:['#4d565f','#8a949e','#aeb6be','#d9dee2'],neon:'#76ff03',ink:'#0b0c0e'};
 const major=l=>l.speed>22 || /motorway|trunk/.test(l.cls ?? '')?3:/primary|secondary/.test(l.cls ?? '') || l.speed>14.5?2:/service|track|alley/.test(l.cls ?? '') || l.minor?0:1;
@@ -118,6 +121,16 @@ export function createMapPainter({world,index}) {
     dot(marks.car,'#f5f7fa','C');dot(marks.drone,'#9fd8e6','D');dot(marks.person,'#d8c48a','P');
     if (marks.squad) {
       const {operation:op,ally,down,enemies}=marks.squad;
+      function stamp(p,color,kind) {
+        if(!p) return;
+        if(!dies.has(kind)) dies.set(kind,new Path2D(plates[kind]));
+        const [x,y]=at(p.x,p.z);
+        ctx.save();ctx.translate(clamp(x,12,w-12),clamp(y,12,h-12));
+        ctx.beginPath();ctx.arc(0,0,9,0,7);ctx.fillStyle='#110e09';ctx.fill();
+        ctx.strokeStyle=color;ctx.lineWidth=1.2;ctx.stroke();
+        ctx.translate(-6,-6);ctx.scale(.375,.375);ctx.fillStyle=color;
+        ctx.fill(dies.get(kind),'evenodd');ctx.restore();
+      }
       if (op) {
         if (player && linked(op)) for (const e of enemies) {
           if (e.fall!==null || distance(e,player)>55) continue;
@@ -127,17 +140,17 @@ export function createMapPainter({world,index}) {
           ctx.fillStyle=e.brute?'#ffa542':'#ff524f';ctx.fill();
         }
         op.sites.forEach((site,i)=>{
-          if (i===0 && linked(op)) {dot(site,'#ffa75c','R');return;}
+          if (i===0 && linked(op)) {stamp(site,'#ffa75c','radio');return;}
           if (!available(op,i)) return;
           const color=i===2?'#7fffd0':'#ffd47a';
           if (i!==1 && op.hold[i]>=SITES[i].hold) {
             ctx.beginPath();ctx.arc(...at(site.x,site.z),SITES[i].radius*view.scale,0,7);
             ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();
           }
-          dot(site,color,SITES[i].code);
+          stamp(site,color,siteArt[i]);
         });
       }
-      dot(ally,down?'#ff8062':'#86f0ff',down?'+':'P');
+      stamp(ally,down?'#ff8062':'#86f0ff',down?'plus':'ally');
     }
     if (waypoint) flag(ctx,w,h,at(waypoint.x,waypoint.z),player?at(player.x,player.z):[cx,cy],waypoint.hidden);
     if (marks.pin) {

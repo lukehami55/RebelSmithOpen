@@ -2,7 +2,7 @@
 import {isPaved} from './physics/surfaces.js';
 import {clamp} from './core/math.js';
 
-export function wireSounds({events,audio,rig,people,traffic,focus}) {
+export function wireSounds({events,audio,rig,people,traffic,focus,survival=()=>null}) {
   const near=e=>Math.hypot(e.x-focus.x,e.z-focus.z);
   events.on('crash',e=>{
     const kind=/tree|fence|bench|wood|play|dock/.test(e.kind)?'wood':/sign|pole|signal|hydrant|lamp/.test(e.kind)?'pole':/building|wall|pier/.test(e.kind)?'wall':'crash';
@@ -12,10 +12,14 @@ export function wireSounds({events,audio,rig,people,traffic,focus}) {
     rig.shake(clamp(e.speed/18,0,.9)*(near(e)<6?1:.1));
   });
   events.on('land',e=>{audio.play('land',{gain:clamp(e.speed/6,.25,1.2)});rig.shake(clamp(e.speed/14,0,.5));});
-  events.on('shot',e=>{audio.play('shot',{x:e.x,y:e.y,z:e.z});people.scare(e.x,e.z,60);traffic.scare(e.x,e.z,7);});
+  events.on('shot',e=>{
+    if(!survival()?.shot()) audio.play('shot',{x:e.x,y:e.y,z:e.z});
+    people.scare(e.x,e.z,60);traffic.scare(e.x,e.z,7);
+  });
   events.on('impact',e=>audio.play(e.kind==='glass'?'glass':e.kind==='vehicle' || e.kind==='metal'?'ping':e.kind==='ground' && !isPaved(e.surface) || e.kind==='person' || e.kind==='wood' || e.kind==='tree'?'thud':'stone',{gain:e.kind==='glass'?.4:1,x:e.x,y:e.y,z:e.z}));
-  events.on('dry',()=>audio.play('dry'));
+  events.on('dry',()=>survival()?.foley('dry') || audio.play('dry'));
   events.on('weapon',e=>{
+    if(survival()?.foley(e.stage)) return;
     const kind={magOut:'magOut',magIn:'magIn',tap:'tap',bolt:'bolt',draw:'draw',holster:'holster',lock:'dry'}[e.stage];
     if (kind) audio.play(kind,{gain:e.stage==='lock'?.6:1});
   });
