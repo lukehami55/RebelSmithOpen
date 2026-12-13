@@ -56,8 +56,11 @@ export function openBars(imagery,at,lo,hi) {
 // Sample only a mapped or planned crossing. Read the contrast of the paint against the same arm.
 export function readCrossing(imagery,p,half,tags={}) {
   const mapped=tags?.['crossing:markings']?.split(':')[0],rainbow=tags?.colour==='rainbow';
-  const style=rainbow?'decorative':tags?.surface==='bricks'?'brick':/^(continental|ladder|zebra|brick|decorative|lines)$/.test(mapped)?mapped:null;
+  const style=rainbow?'decorative':tags?.surface==='bricks'?'brick':/^(continental|ladder|zebra|brick|decorative|lines|surface)$/.test(mapped)?mapped:null;
   const details={rainbow,skew:tags?.['crossing:markings']==='ladder:skewed'};
+  if (tags?.['crossing:markings']==='zebra:paired') details.paired=true;
+  const colour=tags?.['crossing:markings:colour'];
+  if (colour==='white' || colour==='yellow') details.colour=colour;
   if (!imagery) return {style:style ?? 'continental',...details};
   const at=(f,r)=>imagery.color(p.x+p.dx*f-p.dz*r,p.z+p.dz*f+p.dx*r);
   const tone=(f,r)=>{const c=at(f,r);return c?lightness(c):NaN;};
@@ -90,8 +93,8 @@ export function readCrossing(imagery,p,half,tags={}) {
       if (median(peaks.map(q=>tone(d,q.r)-tone(4.8,q.r)))<10) {width=d;break;}
     }
   }
-  return {...details,style:style ?? (brick>.65?'brick':decorative?'decorative':ladder?'ladder':skew?'zebra':'continental'),
-    colour:yellow>=3 && yellow>colours.length*.65?'yellow':'white',width,pitch,confidence:gaps.length/Math.max(1,peaks.length)};
+  return {...details,style:style==='surface' && brick>.65?'brick':style ?? (brick>.65?'brick':decorative?'decorative':ladder?'ladder':skew?'zebra':'continental'),
+    colour:details.colour ?? (yellow>=3 && yellow>colours.length*.65?'yellow':'white'),width,pitch,confidence:gaps.length/Math.max(1,peaks.length)};
 }
 
 

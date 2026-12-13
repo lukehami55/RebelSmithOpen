@@ -1,6 +1,8 @@
 import {contains,insidePolygon,surfaceHeight} from './geography.js';
 
-export const playgroundEquipment=new Set(['swing','slide','climbingframe','seesaw','springy']);
+export const playgroundEquipment=new Set(['swing','slide','climbingframe','seesaw','springy',
+  'basket_swing','nest_swing','sandpit','sandbox','balancebeam','balance_beam','roundabout','spinner',
+  'playhouse','monkey_bars','climbing_net','climbing_dome','boulder','musical_instrument','spring_rider']);
 
 const areaOf=({outer})=>Math.abs(outer.reduce((sum,[x,z],i)=>{
   const [a,b]=outer[(i+1)%outer.length];
@@ -62,7 +64,8 @@ function roadOccupies(plan,roads) {
 
 export function planPlaygrounds(features,terrain,hints=null) {
   const {landmarks=[]}=features;
-  const equipment=landmarks.filter(f=>f.profile==='play-equipment');
+  // This older preview has a smaller library than the recreation kit.
+  const equipment=landmarks.filter(f=>f.profile==='play-equipment' && f.point && sizes[f.equipment]);
   const pads=landmarks.filter(f=>f.kind==='playground' && f.outer);
   if (!equipment.length && !pads.length) return [];
   const blockers=['water','buildings','parking','courts'].flatMap(key=>features[key] ?? []);

@@ -11,11 +11,11 @@ export function plain(text) {
     .replace(/[^A-Za-z0-9&'\-.+/#!@, |():]/g,'').replace(/\s+/g,' ').trim();
 }
 /** Comparable form. */
-const folded=new Map();
+const folded=new Map(),wordsByName=new Map();
 export function fold(text) {
   let f=folded.get(text);
   if (f===undefined) {
-    if (folded.size>6000) folded.clear();
+    if (folded.size>6000) {folded.clear();wordsByName.clear();}
     folded.set(text,f=comparable(text));
   }
   return f;
@@ -62,22 +62,36 @@ export function departmentOf(place,anchor) {
   return false;
 }
 
+// In dense retail blocks the same name is compared with many neighbours.
+// Tokenise each folded name once, with the same bounded lifetime as fold.
+function wordsOf(name) {
+  let words=wordsByName.get(name);
+  if (!words) {
+    words=[...new Set(name.split(' '))];
+    wordsByName.set(name,words);
+  }
+  return words;
+}
+const contained=(name,word)=>name.length>=word.length && (' '+name+' ').includes(' '+word+' ');
+
 /** The same business under two records. */
 export function sameBusiness(a,b) {
   const x=fold(a.name),y=fold(b.name);
   if (!x || !y) return false;
   if (x===y) return true;
-  if (a.brand && b.brand && fold(a.brand)===fold(b.brand)) return true;
-  for (const [p,q] of [[a,y],[b,x]]) {
-    const w=fold(p.brand || '');
-    if (w.length>3 && (' '+q+' ').includes(` ${w} `)) return true;
-  }
-  const [s,l]=x.length<y.length?[x,y]:[y,x];
-  if (s.length>5 && (' '+l+' ').includes(` ${s} `)) return true;
-  const A=new Set(x.split(' ')),B=new Set(y.split(' '));
+  const u=a.brand?fold(a.brand):'',v=b.brand?fold(b.brand):'';
+  if (a.brand && b.brand && u===v) return true;
+  if (u.length>3 && contained(y,u) || v.length>3 && contained(x,v)) return true;
+  if (x.length>5 && contained(y,x) || y.length>5 && contained(x,y)) return true;
+  const A=wordsOf(x),B=wordsOf(y);
   let both=0;
-  for (const w of A) both+=Number(B.has(w) || [...B].some(v=>w.length>4 && v.length>4 && (v.startsWith(w) || w.startsWith(v))));
-  return both>=2 && both/Math.min(A.size,B.size)>=.66;
+  for (const w of A) for (const other of B) {
+    if (w===other || w.length>4 && other.length>4 && (other.startsWith(w) || w.startsWith(other))) {
+      both++;
+      break;
+    }
+  }
+  return both>=2 && both/Math.min(A.length,B.length)>=.66;
 }
 
 /** A word for a kind of shop, when the record gives a kind but its name cannot be used. */

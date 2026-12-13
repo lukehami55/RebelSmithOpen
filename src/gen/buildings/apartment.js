@@ -2,6 +2,7 @@
 import {courtyards,ringEdges,flatRoof,copingEdge,rooftopUnits} from './flat.js';
 import {emitRoof,placement,wallPolygon,FADE,cornerBoards} from './shell.js';
 import {pitchedSolids} from './massroof.js';
+import {mappedForm} from './roof.js';
 import {wallFaces,runs} from './faces.js';
 import {pane,casing,dripTrim,OPEN,MUNTIN} from './openings.js';
 import {gradeAlong,neighbourClearance} from './site.js';
@@ -17,8 +18,10 @@ const STOREY=2.95;
 /** Solids of a pitched roof over the wings, or null for a flat one. */
 function pitched(p,eave) {
   const {reg,district,obs,finish}=p,span=Math.min(reg.box[2]-reg.box[0],reg.box[3]-reg.box[1]);
+  const form=!obs?.good && mappedForm(p.b);
   if (obs?.good) {if (obs.flat) return null;}
-  else {
+  else if (form==='flat' || form && p.b.holes?.length) return null;
+  else if (!form) {
     const flatChance={florida:.25,desert:.45,california:.45,texas:.2,south:.2,northeast:.55,northwest:.4,midwest:.42}[district.group];
     if (finish.flatChance<flatChance || p.massing.storeys>4 || span>26) return null;
   }

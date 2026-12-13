@@ -6,6 +6,40 @@ import {area,clip,rectPlanes,rectPoly,subtract} from './poly.js';
 // Sides everywhere: 0 +u, 1 +v, 2 -u, 3 -v.
 export const SIDE=[[1,0],[0,1],[-1,0],[0,-1]];
 
+// Building-level tags are separate from the records for mapped parts.
+// Match only forms the solid can actually represent.
+export function mappedForm(b) {
+  const shape=b?.roofShape;
+  if (!shape) return null;
+  if (shape==='flat') return 'flat';
+  if (/^(gable|gabled)$/.test(shape)) return 'gable';
+  if (/^(hip|hipped|side_hipped)$/.test(shape)) return 'hip';
+  if (/^(skillion|lean_to|shed)$/.test(shape)) return 'shed';
+  return null;
+}
+
+// Compass direction is the downhill bearing. Convert it into the
+// wing's frame before deciding which side rises and which edges rake.
+export function mappedProfile(b,form,frame,wing,slope,maxRise) {
+  const [u0,v0,u1,v1]=wing.rect,w=u1-u0,d=v1-v0;
+  const long=w>=d?'u':'v',cross=w>=d?'v':'u';
+  let axis=b.roofOrientation==='across'?cross:long;
+  let rise=axis==='u'?3:2;
+  if (Number.isFinite(b.roofDirection) && b.roofDirection>=0 && b.roofDirection<=360) {
+    const angle=b.roofDirection*Math.PI/180-frame.angle-(wing.rot ?? 0);
+    const du=Math.sin(angle),dv=-Math.cos(angle);
+    axis=Math.abs(du)>Math.abs(dv)?'v':'u';
+    rise=axis==='v'?(du>0?2:0):(dv>0?3:1);
+  }
+  const span=axis==='u'?d:w,hipped=form==='hip';
+  const run=form==='shed'?span:hipped?Math.min(w,d)/2:span/2;
+  const rh=b.roofHeight;
+  const stated=Number.isFinite(rh) && rh>=.3 && rh<=Math.min(12,run*1.6);
+  const grade=form==='flat'?0:stated?rh/run:Math.min(slope,maxRise/run);
+  return {axis,slope:grade,type:hipped?'gable':form,hipped,hip:[hipped,hipped],
+    rise:form==='shed'?rise:null};
+}
+
 const turnPlane=([a,b,k],c,n)=>[a*c-b*n,a*n+b*c,k];
 
 // Survey fitting tests many inclinations of the same footprint. It needs only

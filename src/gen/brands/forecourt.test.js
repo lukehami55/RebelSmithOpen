@@ -8,7 +8,7 @@ import {fuelSpots} from '../buildings/fuel.js';
 import {ringEdges} from '../buildings/flat.js';
 import {Space,meets} from '../../world/clearance.js';
 import {pumpsOf} from '../../game/traffic/fuel.js';
-import {canopyDetails,clearApproach} from './forecourt.js';
+import {canopyCeiling,canopyDetails,clearApproach} from './forecourt.js';
 import {siteSign,signSize} from './pieces.js';
 import {brandFinish} from './finish.js';
 import {placeSiteSigns} from './site-sign.js';
@@ -56,6 +56,46 @@ test('rotated short, twin and multi-row stops keep cars clear and drivers at the
   }
 });
 
+test('mapped through lanes set island pitch, heading, posts and fuel stops across detail passes',()=>{
+  for (const angle of [0,.71,1.94]) for (const wide of [false,true]) {
+    const p=wide?roof(30.78,13.65,angle):roof(15.69,15.46,angle);
+    const {frame:f}=p.reg,lines=wide?[-9.25,-.8,7.9]:[-1.2];
+    const roads=lines.flatMap(a=>[[-9,0],[0,9]].map(span=>({cls:'service',
+      points:span.map(t=>wide?f.world(a+.012*t,t):f.world(t,a+.012*t))})));
+    const height=()=>0,tile={vectors:{roads},bounds:[-50,-50,50,50],height,rawHeight:height,surfaceAt:()=>'hard'};
+    const [cover]=coversOf([p],tile);
+    assert.equal(cover.islands.length,lines.length+1);
+    assert.deepEqual(coverFrame(p).islands,cover.islands);
+    const cars=[];
+    for (const [k,i] of cover.islands.entries()) {
+      const [dx,dz]=f.localDir(Math.cos(i.angle),Math.sin(i.angle));
+      assert.ok(Math.abs(wide?dx:dz)<1e-6);
+      const across=q=>f.local(...q)[wide?0:1];
+      for (const a of lines) assert.ok(Math.abs(across(cover.posts[k])-a)>3.5);
+      for (const q of fuelSpots(i,'pump'+k)) {
+        const [ux,uz]=q.dir,car={x:q.x,z:q.z,ux,uz,hu:2.76,hv:1.1};
+        assert.ok(!cars.some(c=>meets(c,car,.15)));
+        cars.push(car);
+      }
+    }
+    const reverse=wide?roof(30.78,13.65,angle):roof(15.69,15.46,angle);
+    assert.deepEqual(coverFrame(reverse,roads.toReversed()).islands,cover.islands);
+    const sink=new Sink();
+    tile.space=new Space(tile);
+    sink.own('b:roof','metal');
+    buildCanopy(sink,p,tile,{buildings:[p]});
+    assert.equal(sink.output().fuel.length,cars.length);
+  }
+});
+
+test('an apron, a short spur, conflicting axes or an elevated road cannot redirect pumps',()=>{
+  const expected=coverFrame(roof(16,16)).islands;
+  const along={cls:'service',points:[[-10,0],[10,0]]};
+  for (const roads of [[{...along,points:[[-12,0],[1,0]]}],[{...along,points:[[-12,7],[12,7]]}],
+    [{...along,bridge:true}],[{...along,cls:'primary'}],[along,{...along,points:[[0,-10],[0,10]]}]])
+    assert.deepEqual(coverFrame(roof(16,16),roads).islands,expected);
+});
+
 test('roof laps, columns and drain pans stay inside notched roofs with a bounded near mesh',()=>{
   const p=roof(26,16);
   p.reg.ring=[[-13,-8],[13,-8],[13,8],[2,8],[2,-2],[-3,-2],[-3,8],[-13,8]];
@@ -68,6 +108,19 @@ test('roof laps, columns and drain pans stay inside notched roofs with a bounded
   for (let i=0;i<m.position.length;i+=3) {
     const [x,y,z]=m.position.slice(i,i+3);
     assert.ok(inside(x,z,p.reg.ring) && y>7.86 && y<8);
+  }
+});
+
+test('soffit joints and light frames stay within a notched station roof and preserve headroom',()=>{
+  const p=roof(26,16);
+  p.reg.ring=[[-13,-8],[13,-8],[13,8],[2,8],[2,-2],[-3,-2],[-3,8],[-13,8]];
+  const {posts,f,o}=coverFrame(p),sink=new Sink();
+  canopyCeiling(sink,p.reg.ring,f,o,5,posts);
+  const out=sink.output();
+  assert.equal(out.meshes.length,2);
+  for (const m of out.meshes) for (let i=0;i<m.position.length;i+=3) {
+    const [x,y,z]=m.position.slice(i,i+3);
+    assert.ok(inside(x,z,p.reg.ring) && y>=4.95 && y<5);
   }
 });
 

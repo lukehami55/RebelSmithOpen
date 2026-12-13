@@ -17,6 +17,22 @@ const LOOKS={
   california:[['stucco',3],['mission',2],['pier',2.4],['deco',1.4],['modern',1.4],['plain',1]],florida:[['stucco',4],['deco',2.4],['modern',1],['pier',1]],hawaii:[['front',3],['stucco',2],['modern',1]],
 };
 const BRICKY=/^(bracket|pier|plain)$/;
+
+// A measured gallery turning a corner belongs to one building. Use a
+// single cornice and finish across the leases, preserving mapped finishes
+// and the door offsets already used to lay out the walks.
+export function galleryStyle(p) {
+  const main=p.finish?.main;
+  if (!main || p.massing.storeys<2 || p.massing.storeys>5 ||
+      !p.gallery?.some(g=>g.joinA && g.depth>=2.2) || /glass|metal|steel/.test(p.b.facadeMaterial)) return;
+  const first=main.fronts[0],stated=p.b.facadeMaterial || p.b.facadeColor;
+  const code=stated?first.code:WALL.brick,colour=stated?first.colour:HISTORIC[p.seed%HISTORIC.length];
+  const trim=mix(colour,TRIMS[1],.7),shop=SHOP[p.seed%5];
+  for (const f of main.fronts) Object.assign(f,{code,colour,trim,shop,look:'bracket',lintel:'arch',
+    wide:false,crest:false,rise:0,cover:'none',deep:scale(colour,.55)});
+  main.side={code,colour};
+  p.finish.pal.code=code;p.finish.pal.wall=colour;
+}
 const tone=c=>.3*c[0]+.59*c[1]+.11*c[2],warmth=c=>c[0]/(c[2]+.01);
 const alike=(a,b)=>a.code===b.code && Math.abs(tone(a.colour)-tone(b.colour))<.12*tone(b.colour) && Math.abs(warmth(a.colour)-warmth(b.colour))<.12*warmth(b.colour);
 

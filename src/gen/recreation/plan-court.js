@@ -8,6 +8,7 @@ export const COURTS={
   tennis:{long:23.77,wide:10.97,end:5.5,side:3.2,gap:3.66,fence:3.05},
   pickleball:{long:13.41,wide:6.1,end:2.4,side:1.6,gap:1.8,fence:1.83},
   basketball:{long:25.6,wide:15.24,end:1.6,side:1.5,gap:3,fence:0},
+  futsal:{long:40,wide:20,end:2,side:1.5,gap:3,fence:0},
   volleyball:{long:18,wide:9,end:3,side:3,gap:4,fence:0},
   beachvolleyball:{long:16,wide:8,end:3,side:3,gap:4,fence:0},
   badminton:{long:13.4,wide:6.1,end:1.5,side:1.2,gap:1.8,fence:0},
@@ -76,6 +77,21 @@ export const PAINTERS={
     }
     return out;
   },
+  futsal(f) {
+    const L=f.hu,W=f.hv,r=Math.min(6,W-1.6,L*.55),circle=Math.min(3,L*.3,W*.6);
+    const out=[...box(f,-L,-W,L,W,.08),seg(f,0,-W,0,W,.08),sweep(f,0,0,circle,0,Math.PI*2,.08)];
+    for (const s of [-1,1]) {
+      // The arcs are centred on the posts, joined by a straight segment.
+      const base=s*L,front=s*(L-r),angle=s>0?Math.PI:0;
+      out.push(seg(f,front,-1.5,front,1.5,.08));
+      for (const t of [-1,1]) {
+        const end=angle-t*s*Math.PI/2;
+        out.push(sweep(f,base,t*1.5,r,Math.min(angle,end),Math.max(angle,end),.08));
+      }
+      if (L>11) out.push(seg(f,s*(L-10),-.12,s*(L-10),.12,.18));
+    }
+    return out;
+  },
   volleyball(f) {const {hu:L,hv:W}=f;return [...box(f,-L,-W,L,W),seg(f,0,-W,0,W),seg(f,-3,-W,-3,W),seg(f,3,-W,3,W)];},
   beachvolleyball(f) {return box(f,-f.hu,-f.hv,f.hu,f.hv,.06,'blue');},
   badminton(f) {const {hu:L,hv:W}=f;return [...box(f,-L,-W,L,W),seg(f,-L,0,-1.98,0),seg(f,1.98,0,L,0),seg(f,-1.98,-W,-1.98,W),seg(f,1.98,-W,1.98,W)];},
@@ -107,6 +123,11 @@ export function equip(pieces,sport,f,{scheme=8}={}) {
     const [x,z]=f.at(s*(f.hu-1.22),0);
     pieces.push({kind:'sport.hoop',x,z,yaw:yawZ(-s*f.ux,-s*f.uz),variant:scheme});
   }
+  else if (sport==='futsal') for (const s of [-1,1]) {
+    const [x,z]=f.at(s*f.hu,0),yaw=yawZ(-s*f.ux,-s*f.uz),size={x,z,yaw,sx:3/7.32,sy:2/2.44,sz:.55};
+    pieces.push({kind:'sport.soccerGoal',...size,box:[1.5,.1],h:2,hu:1.5,frame:true,open:true},
+      {kind:'sport.soccerNet',...size,variant:2,follows:true});
+  }
 }
 
 /**
@@ -118,7 +139,7 @@ export function planCourt(pad) {
   const outline={outer:pad.outline ?? boxCorners(frame),holes:[]};
   const sand=sport==='beachvolleyball' || pad.surface==='sand';
   const clay=/clay/.test(pad.surface ?? '');
-  const outer=sand?'beach-court':clay?(pad.outer?.cls==='green'?'clay-green':'clay-red'):pad.outer?courtFinish(pad.outer.cls,pad.outer.l,undefined,pad.outer.rgb):pad.surface==='asphalt'?'asphalt':'acrylic-green';
+  const outer=sand?'beach-court':clay?(pad.outer?.cls==='green'?'clay-green':'clay-red'):pad.outer?courtFinish(pad.outer.cls,pad.outer.l,undefined,pad.outer.rgb):pad.surface==='asphalt' || pad.surface==='concrete'?pad.surface:'acrylic-green';
   let inner=sand || clay?outer:pad.inner?courtFinish(pad.inner.cls,pad.inner.l,outer,pad.inner.rgb):outer;
   if (pad.plain) inner=outer;
   const pads=pad.blocked?.length?cut(outline,...pad.blocked):[outline];

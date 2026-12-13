@@ -106,6 +106,44 @@ test('a chlorophyll-positive bed, turquoise pool and adjacent apartment paving p
   const t2=tile(im);t2.buildingPlan.buildings=[other];planRooftop(t2);
   assert.equal(other.roofObjects,undefined);
 });
+test('mapped rooftop footprints keep their own angle and extent across missing photo blocks',()=>{
+  for (const im of [null,survey(()=>null)]) {
+    const p=building(50,38),t=tile(im),angle=.54,outer=rectangle(5,0,10,4,angle);
+    p.kind='warehouse';p.finish={};p.massing={height:9,storeys:1};
+    t.buildingPlan.buildings=[p];t.vectors.nearBuildings=[p.b];
+    t.vectors.sites=[{kind:'solar',type:'area',cls:'generator',outer,holes:[],box:bounds(outer)}];
+    planRooftop(t);
+    const [q]=p.roofObjects;
+    assert.equal(q.type,'solar');
+    assert.ok(Math.abs(Math.sin(q.angle-angle))<1e-8);
+    assert.ok(Math.abs(q.w*q.d-40)<1e-6);
+    const pieces=roofPieces(t,p,[{outer:p.reg.ring,holes:[],y:8,slope:0}]);
+    assert.ok(pieces.some(a=>a.table));
+  }
+});
+test('a school solar bank follows its mapped gable, leaving the ridge clear with no imagery',()=>{
+  const t=tile(),p=building(26,16),outer=rectangle(0,4,10,5);
+  Object.assign(p,{kind:'school',front:1,finish:{},massing:{height:10,storeys:2}});
+  Object.assign(p.b,{roofShape:'gabled',roofHeight:2,height:10,levels:2});
+  t.buildingPlan.buildings=[p];t.vectors.nearBuildings=[p.b];
+  t.vectors.sites=[{kind:'solar',type:'area',cls:'generator',outer,holes:[],box:bounds(outer)}];
+  planRooftop(t);
+  const pieces=roofPieces(t,p);
+  assert.ok(pieces.length);
+  for (const part of pieces) {
+    assert.ok(part.table && part.z-part.d/2>0 && part.z+part.d/2<8);
+    assert.ok(Math.abs(part.y-(.12+10-.25*part.z+.09))<.01);
+  }
+});
+test('only explicitly rooftop point features can stand on a deck without a photo',()=>{
+  for (const location of ['roof','ground',undefined]) {
+    const p=building(),t=tile();p.kind='warehouse';p.finish={};p.massing={height:9,storeys:1};
+    t.buildingPlan.buildings=[p];
+    t.vectors.sites=[{id:'pad',kind:'air',type:'point',cls:'helipad',point:[0,0],box:[0,0,0,0],raw:{location}}];
+    planRooftop(t);
+    assert.equal(p.roofObjects?.[0].type,location==='roof'?'helipad':undefined);
+  }
+});
 test('a mapped ground helipad does not produce rooftop equipment',()=>{
   const t=tile();t.vectors.sites=[{id:'pad',kind:'air',type:'point',cls:'helipad',point:[5,5],box:[5,5,5,5]}];planRooftop(t);
   assert.deepEqual(generateRooftop(t).instances,[]);

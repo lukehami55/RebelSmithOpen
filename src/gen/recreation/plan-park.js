@@ -92,7 +92,7 @@ export function planDocks(tile) {
     const width=f.width ?? (f.kind==='boardwalk'?2.2:f.kind==='pier'?2.4:1.5);
     const wet=(f.points ?? f.outer).some(([x,z])=>tile.vectors.water.some(w=>x>w.box[0]-3 && x<w.box[2]+3 && z>w.box[1]-3 && z<w.box[3]+3));
     if (!wet && f.kind!=='boardwalk') continue;
-    out.push({kind:'dock',id:String(f.id),regions:[],paint:[],pieces:[],fences:[],dock:{id:f.id,points:f.points ?? null,outer:f.outer ?? null,holes:f.holes ?? [],width,floating:Boolean(f.floating),kind:f.kind,publicWalk:f.publicWalk}});
+    out.push({kind:'dock',id:String(f.id),regions:[],paint:[],pieces:[],fences:[],dock:{id:f.id,points:f.points ?? null,outer:f.outer ?? null,holes:f.holes ?? [],width,surface:f.surface,floating:Boolean(f.floating),kind:f.kind,publicWalk:f.publicWalk}});
   }
   return out;
 }

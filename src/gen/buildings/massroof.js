@@ -1,7 +1,7 @@
 // Roof pieces for buildings other than houses, from measured planes where there are any.
 import {decompose} from './wings.js';
 import {decomposeSkew} from './skew.js';
-import {solid,ridgeOf} from './roof.js';
+import {solid,ridgeOf,mappedForm,mappedProfile} from './roof.js';
 import {fitRoofs} from './rooffit.js';
 import {inside,area,clip} from './poly.js';
 import {wallFaces} from './faces.js';
@@ -19,9 +19,17 @@ export function pitchedSolids(p,{eave,slope,hip=false,over=.45,maxWings=10,cover
   if (!reg.orthogonal) return turnedSolids(p,{eave,slope,hip,over,maxRise});
   const dec=decompose(reg.local,{maxWings});
   if (!dec || dec.coverage<cover) return null;
+  const form=!obs?.good && p.kind!=='barn' && mappedForm(p.b);
+  if (form==='flat') return null;
+  if (form) hip=form==='hip';
   const finish=s=>solid({...s,over:[over,over,over,over]}),solids=[];
   for (const w of dec.wings) {
     const r=w.rect,W=r[2]-r[0],D=r[3]-r[1],short=Math.min(W,D);
+    if (form && !solids.length) {
+      const profile=mappedProfile(p.b,form,reg.frame,w,slope,maxRise);
+      solids.push(finish({rect:r.slice(),eave,...profile,storeys:p.massing.storeys}));
+      continue;
+    }
     // Every wing shares the ridge height of the body, so roofs meet cleanly.
     const s=solids.length?Math.min(.75,(ridgeOf(solids[0])-eave)/(short/2)):Math.min(slope,maxRise/(short/2));
     solids.push(finish(solid({rect:r.slice(),eave,slope:Math.max(.06,s),axis:W>=D?'u':'v',type:'gable',hip:hip?[true,true]:[false,false],hipped:hip,storeys:p.massing.storeys})));
@@ -71,7 +79,21 @@ export const wallTop=(p,floor,least=3)=>Math.max(floor+least,p.obs && p.massing.
 /** Measured pitched roof over commercial or civic walls: {solids, eave} relative to the floor, or null. */
 export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
   const {obs}=p;
-  if (!obs?.good || obs.flat || obs.pitch<9) return null;
+  if (!obs?.good) {
+    const form=mappedForm(p.b);
+    if (!form || form==='flat' || p.b.holes?.length || p.f?.courts || !p.reg.orthogonal ||
+        p.finish?.form==='parapet' || p.finish?.form==='mansard' || p.trade) return null;
+    // The map normally reports the total height. Without it, retain the
+    // usable storeys and add the roof rather than lowering the windows.
+    const minimum=Math.max(least,(p.b.levels || 1)*2.65);
+    const height=p.b.height || p.massing.height || minimum;
+    const slope=p.kind==='warehouse'?.14:p.district?.pitch ?? .4;
+    const solids=pitchedSolids(p,{eave:0,slope,over,cover:.97,maxRise:Math.min(6,height*.62)});
+    if (!solids) return null;
+    const rise=ridgeOf(solids[0]),eave=Math.max(minimum,height-(p.b.height?rise:Math.min(.65,rise)));
+    return {solids:solids.map(s=>solid({...s,eave})),eave};
+  }
+  if (obs.flat || obs.pitch<9) return null;
   // Planes the returns call a roof, under an eave far below what the map says of the building, are not its roof (a sloped deck, a
   // setback, equipment): a five-storey block is not one storey under a gable. Spires make church heights say nothing.
   const mapped=p.b?.height>0?p.b.height:p.f?.levels>0?p.f.levels*3.4:0;

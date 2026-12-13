@@ -9,9 +9,21 @@ export class Near {
     const k=this.key(t.x,t.z),list=this.cells.get(k);
     if (list) list.push(t);else this.cells.set(k,[t]);
   }
-  some(x,z,test) {
+  // A raster queries many points in the same bucket. Collect its search
+  // neighbourhood once in the same order as some(), including ties.
+  neighbours(x,z) {
+    const k=this.key(x,z),out=[];
     for (let a=-1;a<=1;a++) for (let b=-1;b<=1;b++) {
-      for (const t of this.cells.get(this.key(x+a*8,z+b*8)) ?? []) if (test(t,Math.hypot(t.x-x,t.z-z))) return true;
+      const list=this.cells.get(k+a*100003+b);
+      if (list) for (const t of list) out.push(t);
+    }
+    return out;
+  }
+  some(x,z,test) {
+    const k=this.key(x,z);
+    for (let a=-1;a<=1;a++) for (let b=-1;b<=1;b++) {
+      const list=this.cells.get(k+a*100003+b);
+      if (list) for (const t of list) if (test(t,Math.hypot(t.x-x,t.z-z))) return true;
     }
     return false;
   }

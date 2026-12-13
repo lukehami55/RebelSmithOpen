@@ -53,6 +53,18 @@ test('a divided road junction is one junction, also where its median link is map
   assert.ok([...stopped.values()].filter(p=>Math.abs(p.node.x)<1).every(p=>p.type==='stop'));
 });
 
+test('local junctions respect direct signals and corroborated crossing lights without borrowing nearby signals',()=>{
+  const streets=[[-90,0],[90,0],[0,-90],[0,90]].map((p,i)=>road(String(i),[[0,0],p],{cls:'residential'}));
+  const crossing=(x,z)=>({point:[x,z],tags:{highway:'crossing','crossing:signals':'yes'}});
+  const at=(signals,stops=[])=>[...planControls(buildNetwork(streets),{signals,stops}).values()][0];
+  assert.equal(at([{point:[1,0],tags:{highway:'traffic_signals'}}]).signal,'mapped');
+  assert.equal(at([crossing(8,0),crossing(0,8)]).signal,'mapped');
+  assert.equal(at([crossing(8,0),crossing(-8,0)]).type,'stop');
+  assert.equal(at([crossing(8,0),crossing(8,0)]).type,'stop');
+  assert.equal(at([{point:[20,0],tags:{highway:'traffic_signals'}}]).type,'stop');
+  assert.equal(at([crossing(8,0),crossing(0,8)],[{point:[0,8],kind:'stop'}]).type,'stop');
+});
+
 test('surveyed points: signals from signal nodes and signalised crossings, not beacons; no point twice',()=>{
   assert.ok(signalPoint({highway:'traffic_signals'}));
   assert.ok(signalPoint({highway:'crossing',crossing:'traffic_signals'}));

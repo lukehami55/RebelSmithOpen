@@ -37,16 +37,22 @@ export function decksOf(p,tile) {
     const [u0,v0,u1,v1]=m.rect,along=m.axis==='u';
     // Chimney shafts lie in the middle 40% of the main ridge, slightly on its +v/+u side.
     const stack=along?rectangle((u0+u1)/2,(v0+v1)/2+.7,(u1-u0)*.4+.85,1.55):rectangle((u0+u1)/2+.7,(v0+v1)/2,1.55,(v1-v0)*.4+.85);
+    return surfacePlanes(design.solids,floor,stack);
+  }
+  // Flush modules need the actual wing planes. Other fixtures still
+  // require a flat deck, so avoid polygon clipping on those buildings.
+  function surfacePlanes(solids,floor,stack=null) {
+    if (!stack && !p.roofObjects?.some(q=>q.type==='solar' && !q.block)) return [];
     const planes=new Map();
-    for (const q of envelope(design.solids)) {
-      const s=design.solids[q.solid];if (!s.walls || s.decor || s.dormer || s.porch || s.brow) continue;
+    for (const q of envelope(solids)) {
+      const s=solids[q.solid];if (!s.walls || s.decor || s.dormer || s.porch || s.brow) continue;
       const key=[q.solid,...q.plane].join(',');
       if (!planes.has(key)) planes.set(key,{plane:q.plane,solid:q.solid,patches:[]});
       planes.get(key).patches.push({outer:q.poly,holes:[]});
     }
     return [...planes.values()].flatMap(q=>{
       const [a,b,k]=q.plane,[gx,gz]=f.dir(a,b),slope=Math.hypot(a,b);
-      const toWorld=r=>r.map(v=>f.world(...v)),voids=q.solid===0?[...holes,toWorld(stack)]:holes;
+      const toWorld=r=>r.map(v=>f.world(...v)),voids=stack && q.solid===0?[...holes,toWorld(stack)]:holes;
       const faces=q.patches.length===1?q.patches:join(q.patches);
       return faces.map(face=>({outer:toWorld(face.outer),holes:[...voids,...face.holes.map(toWorld)],
         slope,angle:slope?Math.atan2(gx,-gz):f.angle,y:floor+k,cx:f.cx,cz:f.cz,gx,gz}));
@@ -75,15 +81,19 @@ export function decksOf(p,tile) {
     const plant=!raised.length && penthouse(p,top-floor);
     if (plant) return [deck(y,ring,[...holes,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q))]),{...deck(top+plant.rise,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q)),[]),plantRoom:true}];
   } else if (p.kind==='apartment') {
-    const {solids,eave}=apartmentSolids(p);if (solids) return [];
-    y=Math.max(front+.16,g.hi-.9)+eave;
+    const floor=Math.max(front+.16,g.hi-.9),{solids,eave}=apartmentSolids(p);
+    if (solids) return surfacePlanes(solids,floor);
+    y=floor+eave;
   } else if (p.kind==='warehouse') {
     const floor=Math.max(front+.08,g.hi-.8);
-    if (!holes.length && (measuredPitch(p,floor,{over:.15,least:3}) || p.finish.metal && !p.f.courts && !p.obs?.good && p.reg.orthogonal && p.reg.local.length<=8 && p.f.wid<38)) return [];
+    const pitch=!holes.length && measuredPitch(p,floor,{over:.15,least:3});
+    if (pitch) return surfacePlanes(pitch.solids,floor);
+    if (!holes.length && p.finish.metal && !p.f.courts && !p.obs?.good && p.reg.orthogonal && p.reg.local.length<=8 && p.f.wid<38) return [];
     y=wallTop(p,floor)-.6;
   } else if (p.kind==='civic' || p.kind==='school') {
     const floor=Math.max(front+.12,g.hi-.8),top=wallTop(p,floor);
-    if (measuredPitch(p,floor) || tintedPitch(p,top-floor)) return [];
+    const pitch=measuredPitch(p,floor) ?? tintedPitch(p,top-floor);
+    if (pitch) return surfacePlanes(pitch.solids,floor);
     y=top-.7;
     if (p.kind==='school' && !p.obs?.good && Math.abs(area(ring))>1800) {
       const gym=schoolGym(p,rng((p.f.seed^0x9e3d)>>>0));
@@ -91,7 +101,9 @@ export function decksOf(p,tile) {
     }
   } else if (['strip','bigbox','retail','pad','mainstreet'].includes(p.kind)) {
     const floor=front+.06;
-    if (p.finish.form==='mansard' || p.kind!=='mainstreet' && measuredPitch(p,floor)) return [];
+    if (p.finish.form==='mansard') return [];
+    const pitch=p.kind!=='mainstreet' && measuredPitch(p,floor);
+    if (pitch) return surfacePlanes(pitch.solids,floor);
     y=p.kind==='mainstreet'?mainstreetMass(p,tile).roofY:wallTop(p,floor,3.6)-(p.kind==='bigbox'?1:.75);
   } else return [];
   const upper=p.b.part?[]:raised.filter(q=>p.obs.ground+q.y+.45>=y+1.4).map(q=>({...deck(p.obs.ground+q.y,rectangle(q.u,q.v,q.w,q.d).map(pt=>f.world(...pt)),[]),plantRoom:true}));

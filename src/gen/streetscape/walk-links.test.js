@@ -120,4 +120,7 @@ test('an unmarked service throat with blank asphalt does not acquire stray zebra
     [-20,-20,20,20],{base:()=>0,normal:()=>{}},()=>'parking',null,{color:()=>[130,130,130]});
   assert.equal(draw({}).index.length,0);
   assert.ok(draw({'crossing:markings':'zebra'}).index.length>0);
+  const bareNode=buildMarkings({edges:[edge]},new Map(),{paths:[{...path,streetTags:{crossing:'unmarked'}}],
+    crossings:[{point:[0,0],tags:{highway:'crossing'}}]},[-20,-20,20,20],{base:()=>0,normal:()=>{}},()=>'parking');
+  assert.equal(bareNode.index.length,0);
 });

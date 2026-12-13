@@ -25,6 +25,19 @@ function shape(next,size,coarse) {
 }
 const region=(next,size,coarse,most)=>Array.from({length:1+Math.floor(next()*most)},()=>shape(next,size,coarse));
 
+test('a lone bend survives crossing swaps, new minima, shared heights and horizontal steps',()=>{
+  const path=points=>points.map(([X,Y])=>({X,Y}));
+  const block=[path([[0,0],[180,0],[160,51],[190,71],[190,108],[171,108],[170,160],[0,160]])];
+  const cuts=[path([[12,8],[178,135],[153,153],[17,19]]),
+    path([[15,138],[161,9],[182,20],[41,149]]),path([[31,51],[80,51],[86,108],[27,108]])];
+  for (let n=1;n<=cuts.length;n++) {
+    const lanes=cuts.slice(0,n);
+    assert.deepEqual(plain(clip.subtract(block,lanes)),plain(wide.run(2,block,lanes)));
+    assert.deepEqual(plain(clip.intersect(block,lanes)),plain(wide.run(0,block,lanes)));
+    assert.deepEqual(trees(clip.toPolygons([...block,...lanes])),trees(wide.toPolygons([...block,...lanes])));
+  }
+});
+
 test('booleans, offsets and nesting come out as the library makes them',()=>{
   const next=random(20261203);
   for (let k=0;k<1500;k++) {

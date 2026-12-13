@@ -55,6 +55,24 @@ function fits(place,kind,area) {
 }
 const CENTRE=/\b(plaza|mall|shopping (center|centre)|town ?cent(er|re)|marketplace|square|commons|crossing|crossings|village|shoppes?|center|office park|professional (building|center)|tower|building|court)\b/i;
 
+// Dense blocks can have hundreds of businesses and outlines. Index each
+// expanded footprint in input order so equal-distance ties never change.
+function nearbyBuildings(buildings) {
+  const bins=new Map(),key=(i,j)=>i*1000003+j;
+  for (const b of buildings) {
+    const [w,n,e,s]=b.box;
+    const i0=Math.floor((w-34)/64),j0=Math.floor((n-34)/64);
+    const i1=Math.floor((e+34)/64),j1=Math.floor((s+34)/64);
+    // Avoid indexing a very large or invalid multipolygon.
+    if (!Number.isFinite(i0+j0+i1+j1) || i1-i0>32 || j1-j0>32) return null;
+    for (let i=i0;i<=i1;i++) for (let j=j0;j<=j1;j++) {
+      const id=key(i,j),list=bins.get(id);
+      if (list) list.push(b);else bins.set(id,[b]);
+    }
+  }
+  return p=>bins.get(key(Math.floor(p.x/64),Math.floor(p.z/64))) ?? [];
+}
+
 /**
  * buildings: [{id, ring, box, area, kind, center, name, front:[nx,nz] | null}]
  * -> Map id -> {anchor, tenants:[{text, brand (recipe id or ''), place, x, z, side}], centre:'', fuel:boolean}
@@ -62,9 +80,10 @@ const CENTRE=/\b(plaza|mall|shopping (center|centre)|town ?cent(er|re)|marketpla
 export function assignPlaces(buildings,places) {
   const out=new Map(),shops=buildings.filter(b=>!HOMES.has(b.kind) && b.kind!=='tank' && b.kind!=='parking');
   const given=new Map(),fit=places.filter(p=>!unfit(p)),stations=fit.filter(isFuel);
+  const nearby=fit.length>24 && fit.length*buildings.length>12500?nearbyBuildings(buildings):null;
   for (const place of fit) {
     let best=null,least=Infinity,next=Infinity;
-    for (const b of buildings) {
+    for (const b of nearby?nearby(place):buildings) {
       const [w,n,e,s]=b.box;
       if (place.x<w-34 || place.x>e+34 || place.z<n-34 || place.z>s+34) continue;
       const within=inside(place.x,place.z,b.ring),d=within?0:edgeDistance(place.x,place.z,b.ring);
@@ -91,7 +110,13 @@ export function assignPlaces(buildings,places) {
     let found=null;
     for (const place of stations) {
       const d=inside(place.x,place.z,b.ring)?0:edgeDistance(place.x,place.z,b.ring);
-      if (d<46 && (!found || rank(place,d)>rank(found.place,found.d))) found={place,d};
+      if (d>=46) continue;
+      // Directly mapped pumps carry their own identity. A neighbouring
+      // convenience chain may have a higher place confidence and its own
+      // canopy, even when the two stations share an entrance.
+      const direct=d<1 && place.confidence>=.75 && /gas_station|fueling_station|truck_stop/.test(place.category);
+      const score=rank(place,d)+(direct?.55:0)+(b.name && sameBusiness(b,place)?.5:0);
+      if (!found || score>found.score) found={place,score};
     }
     if (found) {
       // An awning or narrow link beside the same shop is not a pump roof.
@@ -155,14 +180,15 @@ export function assignPlaces(buildings,places) {
   return out;
 }
 const ROW=45;
-const between=(a,b)=>Math.hypot((a.box[0]+a.box[2]-b.box[0]-b.box[2])/2,(a.box[1]+a.box[3]-b.box[1]-b.box[3])/2);
+const close=(x,z,r)=>x*x+z*z<r*r;
+const between=(a,b)=>close(a.box[0]+a.box[2]-b.box[0]-b.box[2],a.box[1]+a.box[3]-b.box[1]-b.box[3],ROW*1.2);
 /** One business recorded at two doors of a row, or one generic word over several, is lettered once: where it is surest. */
 function onceInARow(shops,out) {
   const held=shops.flatMap(b=>b.kind==='canopy'?[]:(out.get(b.id)?.tenants ?? []).map(t=>({b,t,word:!signText(t.place) && !t.brand})));
   held.sort((p,q)=>q.t.place.confidence-p.t.place.confidence || (p.t.place.id<q.t.place.id?-1:1));
   const kept=[];
   for (const h of held) {
-    const twin=kept.find(k=>k.b!==h.b && (Math.hypot(k.t.x-h.t.x,k.t.z-h.t.z)<ROW || between(k.b,h.b)<ROW*.6) && (h.word?k.t.text===h.t.text:sameBusiness(k.t.place,h.t.place) || fold(k.t.text)===fold(h.t.text))) ?? (h.word?kept.find(k=>k.b===h.b && k.t.text===h.t.text):null);
+    const twin=kept.find(k=>k.b!==h.b && (close(k.t.x-h.t.x,k.t.z-h.t.z,ROW) || between(k.b,h.b)) && (h.word?k.t.text===h.t.text:sameBusiness(k.t.place,h.t.place) || fold(k.t.text)===fold(h.t.text))) ?? (h.word?kept.find(k=>k.b===h.b && k.t.text===h.t.text):null);
     if (!twin) {kept.push(h);continue;}
     const own=out.get(h.b.id);
     if (!own) continue;

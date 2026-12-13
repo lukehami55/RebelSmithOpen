@@ -9,6 +9,19 @@ import {asPlanned} from '../streets2/section.js';
 import {specBands} from '../streets2/lines.js';
 
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
+const metres=v=>parseFloat(v)*(/'|ft|feet/i.test(v)?.3048:1);
+
+// Plain one-way tags describe the travel side, except for contraflow.
+// A per-lane restriction names lanes from left to right in travel order.
+function kerbBus(tags,side,oneway,reverse) {
+  const dir=oneway?(reverse?'backward':'forward'):side>0?'forward':'backward';
+  const raw=tags['bus:lanes:'+dir] ?? tags['psv:lanes:'+dir] ??
+    (oneway || side>0?tags['bus:lanes'] ?? tags['psv:lanes']:null);
+  if (!raw) return false;
+  const lanes=String(raw).split('|');
+  if (oneway && side<0 && lanes.length<2) return false;
+  return lanes[oneway && side<0?0:lanes.length-1]==='designated';
+}
 
 // A track may be separated by paint, parking, grass, or another path.
 // Only place hardware that is explicitly identified and fits in the buffer.
@@ -36,10 +49,11 @@ export function readRoad(tile,edge,tags={},reverse=false) {
   if (!tile.imagery && !Object.keys(tags).length) return bands;
   let span=null;
   for (const side of [-1,1]) {
-    const key=side*(reverse?-1:1)>0?'right':'left',bike=tags['cycleway:'+key] ?? tags['cycleway:both'] ?? (side>0 || !edge.oneway?tags.cycleway:'');
-    const busTag=tags['busway:'+key] ?? (side>0?tags.busway:null);
-    const busLanes=String(tags['bus:lanes:'+(key==='right'?'forward':'backward')] ?? (side>0?tags['bus:lanes']:'') ?? '').split('|');
-    const mappedBus=/^(lane|opposite_lane|designated)$/.test(busTag) || busLanes.at(-1)==='designated';
+    const key=side*(reverse?-1:1)>0?'right':'left';
+    const bike=tags['cycleway:'+key] ?? tags['cycleway:both'] ??
+      (!edge.oneway || side===(/^opposite/.test(tags.cycleway)?-1:1)?tags.cycleway:'');
+    const busTag=tags['busway:'+key] ?? tags['busway:both'] ?? (side===(tags.busway==='opposite_lane'?-1:1)?tags.busway:null);
+    const mappedBus=/^(lane|opposite_lane|designated)$/.test(busTag) || kerbBus(tags,side,edge.oneway,reverse);
     const mappedBike=/^(lane|opposite_lane|track|opposite_track|shared_lane)$/.test(bike);
     if (edge.roundabout || edge.roundApproach || edge.freeway || edge.link || half<(bike==='shared_lane'?2.1:3.3) || edge.length<8 || !mappedBus && !mappedBike && edge.rank<5) continue;
     const [from,length]=span ??= readable(edge);
@@ -70,11 +84,13 @@ export function readRoad(tile,edge,tags={},reverse=false) {
     const kind=bus?'bus':bike==='shared_lane'?'sharrow':'bike';
     const strips=samples.map(p=>bus?p.busStripe:p.stripe).filter(Boolean),middle=key=>strips.map(o=>o[key]).sort((a,b)=>a-b)[strips.length>>1];
     const inset=strips.length>=3?Math.max(0,middle('inset')):.12;
-    const width=clamp(parseFloat(tags['cycleway:'+key+':width'] ?? tags['cycleway:both:width'] ?? tags['cycleway:width']) || (strips.length>=3?middle('width'):kind==='bus'?3:1.55),kind==='bus'?2.6:1,kind==='bus'?3.6:2.4);
+    const measured=bus?null:metres(tags['cycleway:'+key+':width'] ?? tags['cycleway:both:width'] ?? tags['cycleway:width']);
+    const width=clamp(measured || (strips.length>=3?middle('width'):kind==='bus'?3:1.55),kind==='bus'?2.6:1,kind==='bus'?3.6:2.4);
     const gap=tags['cycleway:'+key+':buffer'] ?? tags['cycleway:both:buffer'] ?? tags['cycleway:buffer'];
-    const buffer=kind==='bike'?clamp(gap==null?(bike?.includes('track')?.5:0):parseFloat(gap) || 0,0,1.6):0;
+    const buffer=kind==='bike'?clamp(gap==null?(bike?.includes('track')?.5:0):metres(gap) || 0,0,1.6):0;
     const separator=bikeDivider(tags,key,buffer);
-    const direction=edge.oneway && !String(bike ?? busTag).includes('opposite')?1:side;
+    const dir=!bus && (tags['cycleway:'+key+':oneway'] ?? tags['cycleway:both:oneway']);
+    const direction=dir==='-1'?(reverse?1:-1):edge.oneway?(String(bus?busTag:bike).includes('opposite')?-1:1):side;
     const ranges=[];
     for (const [i,p] of samples.entries()) if (repeat(p,i,bus?'busStripe':'stripe')) {
       const a=Math.max(0,p.s-length/count/2),b=Math.min(edge.length,p.s+length/count/2),last=ranges.at(-1);

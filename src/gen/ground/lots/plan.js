@@ -63,7 +63,7 @@ export function planLots(tile,network,blocked,paved,{region=null,building=null,h
   const stand=edge?(x,z)=>(paved(x,z) || edge(x,z)) && !blocked(x,z):open;
   const standAny=edge && hard?(x,z)=>(paved(x,z) || hard(x,z) || edge(x,z)) && !blocked(x,z):hard?anyPaving:stand;
   const inTraffic=travelSpace(network.edges,tile.padded);
-  const {stalls,islands:offered,rows,grids,hatches,walks,borders,aprons}=layLots(tile,{open,blocked,anyPaving,stand,standAny,region,building:building ?? blocked,evidence,service,roofed,inTraffic});
+  const {stalls,islands:offered,rows,grids,hatches,walks,borders,aprons,mapped}=layLots(tile,{open,blocked,anyPaving,stand,standAny,region,building:building ?? blocked,evidence,service,roofed,inTraffic});
   const set=new StallSet(stalls);
   // The car spacing check shrinks bays by 22 cm. A raised island must
   // respect the paint itself, including the splayed end of a radial bay.
@@ -110,7 +110,7 @@ export function planLots(tile,network,blocked,paved,{region=null,building=null,h
     furniture.push(...dressForecourt(court,open,(x,z)=>open(x,z)?'parking':blocked(x,z)?'blocked':'ground',addNose));
   }
   marks.words.push(...planFireLanes(tile,open).filter(q=>{let n=0;for (const s of set.bins.near(q.x,q.z,30)) if (!s.gone && ++n>7) return true;return false;}).filter(q=>set.free([[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>[q.x+a,q.z+b]),q.x,q.z,6)));
-  return {stalls,islands,set,open,nearEdges,marks,furniture,service,rows,grids,borders,aprons};
+  return {stalls,islands,set,open,nearEdges,marks,furniture,service,rows,grids,borders,aprons,mapped};
 }
 
 /** Lines a row may not run across: service roads, footways, and aisles that cross the rows. Streets are paving of their own (blocked). */
@@ -487,6 +487,7 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
   const clearBed=(x,z)=>!blocked(x,z) && !roofed(x,z) &&
     !lines.some(x,z,10,q=>segDistance(q,x,z)<q.half);
   const plan=lotInterfaces(tile,{stalls,islands:clear,rows,grids,hatches},{open,photo,tops,clearBed});
+  plan.mapped=mapped.filter(l=>l.accessible!=null || l.lit==='no');
   plan.islands.push(...bankCaps(plan,mapped,tile.vectors.paths ?? [],open,clearBed));
   if (circulation) {
     plan.islands=plan.islands.filter(i=>!inQueue(i.x,i.z,i.ring));
@@ -604,12 +605,49 @@ export function accessibleCount(n) {
   return 20+Math.ceil((n-1000)/100);
 }
 
+// A recorded count belongs to a single outline, even where several
+// adjacent lots serve the same block. Retain observed paint, then place
+// only the missing bays in complete rows facing nearby entrances.
+function mappedAccess(plan,doors) {
+  const lots=plan.mapped?.filter(l=>l.whole && Number.isInteger(l.accessible) && l.accessible>=0 &&
+    (!l.capacity || l.accessible<=l.capacity));
+  if (!lots?.length) return null;
+  const held=new Set(),{set}=plan;
+  for (const lot of lots) {
+    const [w,n,e,s]=lot.box,range=Math.max(e-w,s-n)*.5;
+    const stalls=range>200?set.list():set.bins.near((w+e)/2,(n+s)/2,range);
+    const own=stalls.filter(p=>!p.gone && !held.has(p) && insideAny(lot.polys,p.x,p.z));
+    for (const p of own) held.add(p);
+    let left=lot.accessible-own.filter(p=>p.kind==='accessible').length;
+    if (left<=0 || !doors.length) continue;
+    const near=doors.filter(d=>d.x>w-d.reach && d.x<e+d.reach && d.z>n-d.reach && d.z<s+d.reach);
+    const candidates=[];
+    for (const p of own) if (!p.kind && !p.angled) {
+      let dist=Infinity;
+      for (const d of near) {
+        const l=Math.hypot(p.x-d.x,p.z-d.z);
+        if (l<d.reach && l<dist) dist=l;
+      }
+      if (dist<Infinity) candidates.push({p,dist});
+    }
+    const bank=new Set(own);
+    for (const {p} of candidates.sort((a,b)=>a.dist-b.dist || a.p.x-b.p.x || a.p.z-b.p.z)) {
+      if (p.kind || left<=0) continue;
+      const next=[set.beside(p,-1),set.beside(p,1)].filter(q=>bank.has(q) && !q.kind && !q.angled);
+      if (!next.length) continue;
+      p.kind='hatch';
+      for (const q of next) {q.kind='accessible';left--;if (left===0) break;}
+    }
+  }
+  return held;
+}
+
 /**
  * Accessible stalls by the doors: as many as the lot's size asks, nearest the entrances, two to each hatched access
  * aisle, the first of every six beside an aisle wide enough for a van.
  */
 export function planAccessible(plan,doors) {
-  const {set}=plan;
+  const {set}=plan,held=mappedAccess(plan,doors);
   // Reserve a pair at the receiving walk before a neighbouring shop
   // can claim this bank. A full pitch already fits the shared access aisle.
   for (const row of plan.rows ?? []) {
@@ -620,13 +658,13 @@ export function planAccessible(plan,doors) {
     const h=choices.sort((a,b)=>dist(a)-dist(b))[0];
     if (!h || dist(h)>12) continue;
     const i=row.stalls.indexOf(h),a=row.stalls[i-1],b=row.stalls[i+1];
-    if (a.gone || b.gone || a.kind || b.kind) continue;
+    if (a.gone || b.gone || a.kind || b.kind || held?.has(h) || held?.has(a) || held?.has(b)) continue;
     h.kind='hatch';a.kind=b.kind='accessible';
   }
   for (const d of doors) {
-    if (set.list().some(p=>p.kind==='accessible' && Math.hypot(p.x-d.x,p.z-d.z)<26)) continue;
+    if (set.bins.some(d.x,d.z,26,p=>!p.gone && !held?.has(p) && p.kind==='accessible' && within(p,d.x,d.z,26))) continue;
     let lot=0,have=0;
-    for (const p of set.bins.near(d.x,d.z,d.reach*2.5)) if (!p.gone && Math.hypot(p.x-d.x,p.z-d.z)<d.reach*2.5) {lot++;if (p.kind==='accessible') have++;}
+    for (const p of set.bins.near(d.x,d.z,d.reach*2.5)) if (!p.gone && !held?.has(p) && within(p,d.x,d.z,d.reach*2.5)) {lot++;if (p.kind==='accessible') have++;}
     // One count for the lot, shared by its doors: what the doors nearby already have counts.
     // A large store may have a single inferred door midway between two
     // entrances. Distribute pairs among observed walks, on their receiving
@@ -635,12 +673,13 @@ export function planAccessible(plan,doors) {
     const want=Math.max(Math.min(d.large?12:6,accessibleCount(lot))-have,Math.min(12,walks.length*2));
     const served=new Map();
     let made=0,vans=0;
+    const nearby=want>0?set.bins.near(d.x,d.z,d.reach):[];
     while (made+1<want || made===0 && want>0) {
       let best=null;
-      for (const p of set.bins.near(d.x,d.z,d.reach)) {
-        if (p.gone || p.kind || p.angled) continue;
+      for (const p of nearby) {
+        if (p.gone || p.kind || p.angled || held?.has(p)) continue;
         const l=Math.hypot(p.x-d.x,p.z-d.z),a=set.beside(p,1),b=set.beside(p,-1);
-        if (l>=d.reach || !a || !b || a.kind || b.kind) continue;
+        if (l>=d.reach || !a || !b || a.kind || b.kind || held?.has(a) || held?.has(b)) continue;
         let score=l,walk;
         for (const w of walks) {
           const dx=p.x-w.x,dz=p.z-w.z,along=dx*w.fx+dz*w.fz-w.long/2,across=Math.abs(dx*w.fz-dz*w.fx);
@@ -656,7 +695,7 @@ export function planAccessible(plan,doors) {
       // A van needs a wider aisle: a second hatched stall beside the first pair.
       if (made>=2 && vans*6<made) {
         const h=set.beside(best.a,1)===best.p?set.beside(best.a,-1):set.beside(best.a,1);
-        if (h && !h.kind) {h.kind='hatch';vans++;}
+        if (h && !h.kind && !held?.has(h)) {h.kind='hatch';vans++;}
       }
     }
   }
@@ -689,11 +728,13 @@ export function planCorrals(plan,shop) {
  * where a car drives or stands. Of those that could, each keeps its place unless a better one is near, so every tile agrees.
  */
 export function planLamps(plan) {
+  const unlit=plan.mapped?.filter(l=>l.lit==='no') ?? [];
+  const dark=(x,z)=>unlit.some(l=>insideAny(l.polys,x,z));
   const list=[],bins=new Bins(24),add=(x,z,yaw,rank)=>{const l={x,z,yaw,key:rank+(hashPoint(...fixedOf(x,z,plan.origin),83)%1000)/1000};list.push(l);bins.add(l);};
   // An island kept for a standing tree (the lot kit's tree caps and wells) gives the trunk its room: no lamp.
-  for (const i of plan.islands) if (i.planted && !i.tree && !i.queue) add(i.x,i.z,Math.atan2(i.fx,i.fz),i.depth>8?3:2);
+  for (const i of plan.islands) if (i.planted && !i.tree && !i.queue && !dark(i.x,i.z)) add(i.x,i.z,Math.atan2(i.fx,i.fz),i.depth>8?3:2);
   for (const p of plan.stalls) {
-    if (hashPoint(...fixedOf(p.x,p.z,plan.origin),84)%3) continue;
+    if (hashPoint(...fixedOf(p.x,p.z,plan.origin),84)%3 || dark(p.x,p.z)) continue;
     // On the line between two stalls, past their noses.
     const x=p.x+p.fx*(p.depth/2+.75)+p.ux*p.pitch/2,z=p.z+p.fz*(p.depth/2+.75)+p.uz*p.pitch/2;
     if (!plan.open(x,z) && !plan.open(x+p.fx*.5,z+p.fz*.5)) add(x,z,Math.atan2(p.fx,p.fz),1);

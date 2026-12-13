@@ -129,6 +129,19 @@ test('pits close without growing the crown',()=>{
   assert.equal(filled[0],0);
 });
 
+test('pit filling keeps the upper median of positive neighbours, including at the fill threshold',()=>{
+  const offsets=[0,1,2,3,5,6,7,8];
+  for (let n=4;n<=8;n++) for (const center of [0,6.2,9]) {
+    const around=[19,2,14,10,5,7,6,10].slice(0,n);
+    const heights=new Float32Array(9);
+    around.forEach((h,k)=>heights[offsets[k]]=h);
+    heights[4]=center;
+    const want=heights.slice(),mid=around.sort((a,b)=>a-b)[n>>1];
+    if (n>=5 && heights[4]<mid*.62) want[4]=mid;
+    assert.deepEqual(fillPits(heights,3,3,1),want);
+  }
+});
+
 test('separate and touching trees are found at their centres',()=>{
   const random=rng(5);
   const found=crowns([...tree(random,15,15,14,4,300),...tree(random,22,15,12,3.5,240),...tree(random,45,40,6,2,80)]).sort((a,b)=>a.x-b.x);
@@ -232,6 +245,35 @@ test('a flat roof is flat; a missing building is reported; foliage is not truste
 test('planes are deterministic',()=>{
   const list=gable(rng(8)),run=()=>segmentPlanes(list.map(p=>p.x),list.map(p=>p.z),list.map(p=>p.y),{seed:4}).map(({a,b,c})=>[a,b,c]);
   assert.deepEqual(run(),run());
+});
+
+test('equal disconnected flat patches are separate and assigned in point order, even when coplanar',()=>{
+  const x=[],z=[],y=[];
+  for (const offset of [-8,12]) for (let i=0;i<6;i++) for (let j=0;j<6;j++) {
+    x.push(offset+i*.6);z.push(j*.6);y.push(13);
+  }
+  const planes=segmentPlanes(x,z,y,{seed:3});
+  assert.equal(planes.length,2);
+  for (const [k,p] of planes.entries()) {
+    assert.equal(p.c,13);
+    assert.deepEqual(p.members.toSorted((a,b)=>a-b),Array.from({length:36},(_,i)=>36*k+i));
+  }
+});
+
+test('a large roof samples every other hard return for its fit but keeps every return in its height cells',()=>{
+  const random=rng(27),list=[];
+  for (let i=0;i<1001;i++) {
+    const x=random()*12,z=random()*8;
+    list.push({x,z,y:104},{x,z,y:110});
+  }
+  const points=cloud(list),building={id:'large',box:[0,0,30,20],area:600};
+  for (let i=0;i<points.n;i++) points.hag[i]=points.y[i]-100;
+  const roof=measureRoof(points,[...points.x.keys()],building,100,{buildings:false});
+  assert.equal(roof.points,1001);
+  assert.equal(roof.fitted,1);
+  assert.equal(roof.ridge,4);
+  assert.equal(roof.cells.y[0],110);
+  assert.ok(Number.isNaN(roof.cells.y.at(-1)));
 });
 
 test('datum shift, feet and a foreign datum',()=>{

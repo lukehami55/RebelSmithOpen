@@ -106,6 +106,41 @@ test('a filling station names its canopy and its shop',()=>{
   assert.equal(out.get('shop').anchor.brand,out.get('roof').anchor.brand);
 });
 
+test('independently mapped stations on adjacent lots keep their own canopy brands',()=>{
+  const a=box('a','canopy',-10,-9,10,9),b=box('b','canopy',16,-9,36,9);
+  const points=[place('Shell',3,0,{category:'gas_station',confidence:.8}),
+    place('Mobil',22,1,{brand:'Mobil',category:'gas_station',confidence:.99})];
+  for (const order of [points,points.toReversed()]) {
+    const out=assignPlaces([a,b],order);
+    assert.equal(out.get('a').anchor.brand,'shell');
+    assert.equal(out.get('b').anchor.brand,'mobil');
+  }
+});
+
+test('a named canopy resolves conflicting fuel pins within the same outline',()=>{
+  const canopy=box('a','canopy',-9,-8,9,8,'Shell');
+  const shop=box('b','retail',-7,12,7,22);
+  const pins=[place('Phillips 66',0,5,{confidence:1,category:'gas_station'}),
+    place('Shell',0,1,{confidence:.92,category:'gas_station'})];
+  const matched=assignPlaces([canopy,shop],pins);
+  assert.equal(matched.get('a').anchor.brand,'shell');
+  assert.equal(matched.get('b').anchor.brand,'shell');
+  assert.equal(assignPlaces([{...canopy,name:''},shop],pins).get('a').anchor.brand,'phillips66');
+});
+
+test('dense assignment preserves building ownership and shared-name ties across cell boundaries',()=>{
+  const targets=[box('west','pad',-80,-15,-64,15),box('east','pad',-64,-15,-48,15)];
+  const pins=[place('Bakery',-70,0),place('Independent Cafe',-60,0),place('Between',-64,0)];
+  const sparse=assignPlaces(targets,pins);
+  const extra=Array.from({length:120},(_,i)=>box('far'+i,'retail',100*i,90,100*i+20,110));
+  const all=assignPlaces([...targets,...extra],[...pins,...extra.map((_,i)=>place('Shop '+i,100*i+10,100))]);
+  for (const t of targets) assert.deepEqual(all.get(t.id),sparse.get(t.id));
+  assert.equal(all.size,122);
+  assert.equal(sameBusiness(place('Broadway Outfitters'),place('Broadway Outfitters Inc')),true);
+  assert.equal(sameBusiness(place('Downtown Market'),place('Downtown Marketing')),true);
+  assert.equal(sameBusiness(place('Downtown Market'),place('Downtown Salon')),false);
+});
+
 test('a station mapped in the shop keeps the forecourt and leaves unrelated buildings alone',()=>{
   const station=place('Holiday',24,1,{category:'gas_station'}),roof=box('roof','canopy',-10,-10,10,10);
   const list=[roof,box('shop','pad',18,-8,36,8),box('school','school',-26,-10,-11,10)];

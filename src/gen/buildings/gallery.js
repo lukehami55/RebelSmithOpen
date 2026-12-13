@@ -7,6 +7,7 @@ import {inside} from './poly.js';
 import {box,polygon} from './mesh.js';
 import {FINISH,mix,scale} from './style.js';
 import {FADE} from './shell.js';
+import {galleryStyle} from './mainstreet-style.js';
 
 export function planGallery(p,tile,covers) {
   const roof=tile.lidar?.roofs?.[p.b.id];
@@ -51,7 +52,7 @@ export function planGallery(p,tile,covers) {
     covers.push({id:p.id+'/gallery/'+g.i,kind:'shelter',outer,y:g.y-.28,posts:g.posts.map(s=>e.at(s,d-.18)),islands:[]});
     (p.entryCovers??=[]).push(outer);
   }
-  if (found.length) p.gallery=found;
+  if (found.length) {p.gallery=found;galleryStyle(p);}
 }
 
 export function buildGallery(sink,e,g,tile,f) {
@@ -66,6 +67,13 @@ export function buildGallery(sink,e,g,tile,f) {
     box(T,e.F,s-.074,s+.074,h-.13,y-.27,d-.254,d-.106,iron,metal,'du');
     box(N,e.F,s-.13,s+.13,h-.08,h+.42,d-.31,d-.05,edge,close,'d');
     box(N,e.F,s-.23,s+.23,y-.5,y-.28,d-.29,d-.07,edge,close,'u');
+    // Open corner braces, two triangles a side at close range only.
+    if (g.joinA || g.joinB) for (const sign of [-1,1]) {
+      const at=(u,v)=>e.F(s+sign*u,y+v,d-.18);
+      if (s+sign*.74<a || s+sign*.74>b) continue;
+      const pts=[at(.07,-.99),at(.74,-.28),at(.58,-.28),at(.07,-.82)];
+      polygon(N,sign>0?pts:pts.reverse(),iron,null,close);
+    }
     sink.colliders.push({type:'cylinder',x,z,r:.14,y0:h-.1,y1:y-.28,kind:'post'});
   }
   // A deep continuous return supports a gallery rail. A single low

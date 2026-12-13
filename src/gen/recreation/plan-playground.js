@@ -49,7 +49,10 @@ function nearestAlong(ring,p) {
   return Math.max(.02,Math.min(.98,best[1]/total));
 }
 
-const MAPPED={swing:['swing',1],slide:['structure',2],climbingframe:['dome'],seesaw:['seesaw'],springy:['springRider']};
+const MAPPED={climbingframe:'dome',seesaw:'seesaw',springy:'springRider',spring_rider:'springRider',
+  basket_swing:'basketSwing',nest_swing:'basketSwing',sandpit:'sandbox',sandbox:'sandbox',balancebeam:'balanceBeam',
+  balance_beam:'balanceBeam',roundabout:'spinner',spinner:'spinner',playhouse:'playHouse',monkey_bars:'monkeyBars',
+  climbing_net:'netTower',climbing_dome:'dome',boulder:'boulder',musical_instrument:'music'};
 
 export function planPlayground(obs) {
   const {shape,frame,area}=obs,site=hashPoint(...fixedOf(frame.x,frame.z,obs.origin),61),random=rng(site),scheme=schemeFor(obs.hues,random(),obs.region);
@@ -84,26 +87,40 @@ export function planPlayground(obs) {
     if (safe.some(s=>insideShape(x,z,s))) grid.push({x,z,away:18,centre:Math.hypot(x-frame.x,z-frame.z)*.18});
   }
   let checked=0;
-  const spots=wish=>{
-    if (!wish) while (checked<placed.length) {
+  const spots=(wish,reach)=>{
+    if (wish) {
+      const near=[];
+      for (const {x,z} of grid) {
+        const dx=x-wish.x,dz=z-wish.z;
+        if (Math.abs(dx)>reach || Math.abs(dz)>reach) continue;
+        const d=Math.hypot(dx,dz);
+        if (d<=reach) near.push([x,z,d]);
+      }
+      return near.sort((a,b)=>a[2]-b[2]).slice(0,59);
+    }
+    while (checked<placed.length) {
       const p=placed[checked++];
       for (const q of grid) q.away=Math.min(q.away,Math.hypot(p.x-q.x,p.z-q.z));
     }
-    const out=grid.map(({x,z,away,centre})=>[x,z,wish?Math.hypot(x-wish.x,z-wish.z):-away*.55+centre+random()*2]);
-    if (wish) out.push([wish.x,wish.z,-1]);
-    return out.sort((a,b)=>a[2]-b[2]).slice(0,wish?60:150);
+    const out=grid.map(({x,z,away,centre})=>[x,z,-away*.55+centre+random()*2]);
+    return out.sort((a,b)=>a[2]-b[2]).slice(0,150);
   };
   const attempt=(make,wish,axes,reach=Infinity)=>{
-    for (const [x,z,d] of spots(wish)) {
-      if (d>reach) break;
+    const tryAt=(x,z)=>{
       for (const [ux,uz] of axes) {
         const b=make(x,z,ux,uz);
         if (fits(b.body,b.zone)) {placed.push({...b.body,zone:b.zone});const id=`set${placed.length}`;pieces.push(...b.pieces().map(p=>({...p,id})));return true;}
       }
-    }
+      return false;
+    };
+    // Site evidence is always the first candidate. Avoid sorting the
+    // entire pad for a retry when the measured position already fits.
+    if (wish && tryAt(wish.x,wish.z)) return true;
+    for (const [x,z] of spots(wish,reach)) if (tryAt(x,z)) return true;
     return false;
   };
   const axesOf=blob=>{
+    if (blob?.equipment && blob.ux!=null) return [[blob.ux,blob.uz]];
     const base=blob?.ux!==undefined?snap(blob.ux,blob.uz):[frame.ux,frame.uz];
     return [base,[-base[1],base[0]]];
   };
@@ -134,8 +151,8 @@ export function planPlayground(obs) {
       return false;
     }
     const spec=PLAY[kind],k=kind==='sandbox'?3.2:1,observed=wish?.long && /monkeyBars|dome|netTower|balanceBeam/.test(kind);
-    const longZ=spec.hv>spec.hu,sx=observed?Math.max(.78,Math.min(1.35,(longZ?wish.short:wish.long)/(spec.hu*2))):1;
-    const sz=observed?Math.max(.78,Math.min(1.35,(longZ?wish.long:wish.short)/(spec.hv*2))):1;
+    const longZ=spec.hv>spec.hu,sx=observed && (!longZ || wish.short)?Math.max(.78,Math.min(1.35,(longZ?wish.short:wish.long)/(spec.hu*2))):1;
+    const sz=observed && (longZ || wish.short)?Math.max(.78,Math.min(1.35,(longZ?wish.long:wish.short)/(spec.hv*2))):1;
     if (observed && longZ) axes.reverse();
     return attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu:spec.hu*sx,hv:spec.hv*sz},zone:spec.zone,pieces:()=>[{kind:'play.'+kind,x,z,yaw:yawX(ux,uz),variant:localScheme,sx:k*sx,sz:k*sz,box:[spec.hu*.8*sx,spec.hv*.8*sz],h:kind==='boulder'?1.1:1.4,open:!/spinner|boulder|playHouse/.test(kind),r:/springRider|seesaw/.test(kind)?.35:0}]}),wish,axes,reach);
   }
@@ -143,7 +160,23 @@ export function planPlayground(obs) {
   const counts={};
   const note=kind=>{counts[kind]=(counts[kind] ?? 0)+1;};
   const most={structure:area>520?3:area>240?2:1,swing:area>400?2:1,springRider:3,spinner:1,dome:1,basketSwing:1,boulder:2,music:1,netTower:1,playHouse:1,seesaw:2,monkeyBars:1,balanceBeam:1};
-  for (const slide of obs.slides ?? []) {
+  // A point is the chute centre, a line also tells its length and
+  // downhill direction. A nearby coloured run can supply missing data.
+  // Consume it only once, including when it is really a swing beam.
+  const slides=[];
+  for (const m of obs.mapped) {
+    if (m.equipment==='slide') {
+      const seen=(obs.slides ?? []).find(s=>Math.hypot(s.x-m.x,s.z-m.z)<2.4);
+      slides.push({x:m.x,z:m.z,ux:m.ux ?? seen?.ux ?? frame.ux,uz:m.uz ?? seen?.uz ?? frame.uz,
+        length:Math.max(1.8,Math.min(8,m.long ?? seen?.length ?? 2.5)),width:Math.max(.6,Math.min(1.7,m.short ?? seen?.width ?? .72)),hue:m.hue ?? seen?.hue});
+      continue;
+    }
+    const swing=m.equipment==='swing',kind=swing?'swing':MAPPED[m.equipment];
+    const n=swing?Math.min(4,Math.max(1,m.seats?Math.ceil(m.seats/2):Math.round((m.long ?? 3.4)/3.4))):1;
+    if (kind && place([kind,n],m,2)) note(kind);
+  }
+  for (const s of obs.slides ?? []) if (!obs.mapped.some(m=>Math.hypot(m.x-s.x,m.z-s.z)<2.4)) slides.push(s);
+  for (const slide of slides) {
     const {length,width,ux,uz,hue}=slide,height=Math.min(2.2,Math.max(.9,length*.42));
     const body={x:slide.x-ux*.85,z:slide.z-uz*.85,ux,uz,hu:length/2+1.87,hv:Math.max(.69,width/2)*(length>4.7 && width<=1.05?1.18:1)};
     if (!fits(body,[1.2,1])) continue;
@@ -156,10 +189,10 @@ export function planPlayground(obs) {
     for (const s of [-1,1]) pieces.push({kind:'play.rail',x:x-uz*s*.6,z:z+ux*s*.6,yaw:yaw+s*Math.PI/2,dy:height,id,variant});
     note('structure');
   }
-  for (const m of obs.mapped) {const slot=MAPPED[m.equipment];if (slot && place(slot,m,4)) note(slot[0]);}
   // On a small pad the structure is the playground: it goes down before anything can crowd it out.
   if (!counts.structure && area<170 && (place(['structure',3],obs.blobs[0] ?? null) || place(['structure',2]))) note('structure');
-  if (!obs.mapped.length) for (const b of obs.blobs) {
+  for (const b of obs.blobs) {
+    if (obs.mapped.length && (b.confidence<.45 || obs.mapped.some(m=>Math.hypot(m.x-b.x,m.z-b.z)<Math.max(2.4,b.long*.55)))) continue;
     const slot=slotFor(b,random);
     // Over-large dark blobs are tree shade, not equipment.
     if (b.area>area*.45 || b.dark>.85 && b.area>30) continue;

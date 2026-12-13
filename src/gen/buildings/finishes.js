@@ -200,6 +200,7 @@ export function finishOf(p) {
   }
   // How sure each choice is, for whoever needs to know: a stated colour, a seen roof, or the habits of the region.
   mappedFinishes(p,style,finish,stated);
-  const certain={wall:stated?.colour?.length?.9:stated?.clad?.6:p.seen?.35:.25,roof:p.b.roofColor?.85:p.seen?.75:.2};
+  const fallback=p.b.facadeColorSource==='OpenFreeMap' || p.b.source==='OpenFreeMap';
+  const certain={wall:stated?.colour?.length?(fallback?.55:.9):stated?.clad?.6:p.seen?.35:.25,roof:p.b.roofColor?.85:p.seen?.75:.2};
   return {style,finish,certain};
 }

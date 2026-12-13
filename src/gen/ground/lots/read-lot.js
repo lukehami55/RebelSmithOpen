@@ -115,6 +115,24 @@ export function project(pixels,theta,alpha,tol=10*DEG) {
   return out;
 }
 
+// Coarse pitch ranking only. Rotate from the nearest tabulated angle
+// (residual at most pi/1024) instead of two trig calls per pixel per pitch.
+const PHASES=1024,ANGLE=TAU/PHASES;
+const phaseSin=Float64Array.from({length:PHASES},(_,i)=>Math.sin(i*ANGLE));
+function rankPower(slabs,norm,p) {
+  let sum=0;
+  for (const {samples} of slabs) {
+    let re=0,im=0;
+    for (let i=0;i<samples.length;i+=2) {
+      const t=samples[i]/p,k=Math.floor(t/ANGLE+.5),d=t-k*ANGLE,w=samples[i+1];
+      const s=phaseSin[k&1023],c=phaseSin[(k+256)&1023],a=1-d*d*.5;
+      re+=w*(c*a-s*d);im+=w*(s*a+c*d);
+    }
+    sum+=re*re+im*im;
+  }
+  return sum/norm;
+}
+
 // Every trial pitch uses the same pixels and slab membership. Keep the first
 // appearance order of slabs and the original addition order inside each one.
 function prepareComb(list,slab) {
@@ -130,9 +148,9 @@ function prepareComb(list,slab) {
     total+=q.w;
   }
   const slabs=[...groups.values()];
-  let norm=0;
-  for (const e of slabs) norm+=e.norm;
-  return {total,power(p) {
+  let norm=0,maxCount=0;
+  for (const e of slabs) {norm+=e.norm;maxCount=Math.max(maxCount,e.samples.length/2);}
+  return {total,maxCount,rank:p=>rankPower(slabs,norm,p),power(p) {
     if (!norm) return 0;
     let power=0;
     for (const {samples} of slabs) {
@@ -154,10 +172,27 @@ export function comb(list,p,slab=SLAB) {
 
 /** The best pitch in [lo,hi] (along the row), refined: {pitch, strength (peak over the median of the range)}. */
 export function bestPitch(list,lo,hi) {
-  const coarse=[],{power}=prepareComb(list,SLAB);
-  for (let p=lo;p<=hi+1e-9;p+=.03) coarse.push([p,power(p)]);
+  const coarse=[],{power,rank,maxCount}=prepareComb(list,SLAB);
+  const fast=maxCount>1 && list.length>=64 && lo>=2 && list.every(q=>q.lean===2 || Math.abs(q.up)<300000 && q.w>0);
+  for (let p=lo;p<=hi+1e-9;p+=.03) coarse.push([p,fast?rank(p):power(p)]);
   if (!coarse.length) return null;
-  const sorted=coarse.map(q=>q[1]).sort((a,b)=>a-b),median=sorted[sorted.length>>1] || 1e-9;
+  // The second-order rotation errs by <6e-9 per component here.
+  // Cauchy bounds the squared sum / norm by the largest slab count.
+  // Resolve any close ranking with the original arithmetic, including
+  // ties at the median. Never return an approximate score or pitch.
+  const sorted=coarse.slice().sort((a,b)=>a[1]-b[1]),m=sorted.length>>1;
+  if (fast) {
+    const tol=5e-8*maxCount,near=i=>i>0 && i<sorted.length && sorted[i][1]-sorted[i-1][1]<=tol;
+    if (near(m) || near(m+1) || near(sorted.length-1)) {
+      for (const q of coarse) q[1]=power(q[0]);
+      sorted.sort((a,b)=>a[1]-b[1]);
+    } else {
+      // Only these two samples participate in the refinement and score.
+      sorted[m][1]=power(sorted[m][0]);
+      sorted.at(-1)[1]=power(sorted.at(-1)[0]);
+    }
+  }
+  const median=sorted[m][1] || 1e-9;
   let [p,best]=coarse.reduce((m,q)=>q[1]>m[1]?q:m);
   for (const step of [.01,.0033]) {
     for (const t of [p-step*2,p-step,p+step,p+step*2]) {const v=power(t);if (v>best) {best=v;p=t;}}

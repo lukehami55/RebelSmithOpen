@@ -13,7 +13,7 @@ import {putSign} from './shopfront.js';
 import {Face,band as region} from '../brands/fit.js';
 import {hex,recordSign} from '../brands/pieces.js';
 import {loadingBank,serviceBay,trailerDoors} from '../industry/loading.js';
-import {canopyDetails,clearApproach} from '../brands/forecourt.js';
+import {canopyCeiling,canopyDetails,clearApproach} from '../brands/forecourt.js';
 import {coverFrame,coverHeight,coveredAt} from './covers.js';
 import {island,fuelSpots,forecourtExtras} from './fuel.js';
 import {spaceOf,insideRing} from '../../world/clearance.js';
@@ -281,19 +281,18 @@ export function buildCanopy(sink,p,tile,plan) {
   for (const [px,pz] of posts) {
     const [u,v]=f.local(px,pz),gy=tile.height(px,pz),F=(s,y,q)=>{const [X,Z]=f.world(u+s,v+q);return [X,y,Z];};
     box(b,F,-t,t,gy-.3,y0,-t,t,fuel?rgb('#d5d3cc'):plain,x,'ud');
-    if (fuel) box(b,F,-t-.03,t+.03,gy-.1,gy+1.05,-t-.03,t+.03,scale(band,.8),x,'d');
+    if (fuel) {
+      box(b,F,-t-.03,t+.03,gy-.1,gy+1.05,-t-.03,t+.03,scale(band,.8),x,'d');
+      // Flared post collars terminate at the underside of the soffit.
+      const collar=(u,y,v)=>F(u*(1+3*(y-y0+.22)),y,v*(1+3*(y-y0+.22)));
+      box(sink.near('bldgTrim',FADE.trim),collar,-t,t,y0-.22,y0,-t,t,rgb('#aaaead'),[FINISH.metal,FADE.trim],'ud');
+    }
     sink.colliders.push({type:'cylinder',x:px,z:pz,r:t*1.4,y0:gy-.3,y1:y0,kind:'post'});
   }
   if (!fuel) return;
   // Lamps in the soffit, and the name on the long sides.
   canopyDetails(sink,ring,f,o,y1,posts);
-  const nu=Math.min(24,Math.max(2,Math.round(o.w/4.6))),nv=Math.min(10,Math.max(2,Math.round(o.d/4.6)));
-  for (let j=0;j<nv;j++) for (let i=0;i<nu;i++) {
-    const u=o.w*((i+.5)/nu-.5),v=o.d*((j+.5)/nv-.5),P=(s,q)=>{const [X,Z]=f.world(u+s,v+q);return [X,y0-.02,Z];};
-    const [cx,cz]=f.world(u,v);
-    if (!insideRing(ring,cx,cz) || posts.some(([x,z])=>Math.hypot(x-cx,z-cz)<.65)) continue;
-    polygon(thin,[P(-.3,-.3),P(.3,-.3),P(.3,.3),P(-.3,.3)],[.95,.93,.86],null,[FINISH.lamp,0]);
-  }
+  canopyCeiling(sink,ring,f,o,y0,posts);
   if (look?.text) for (const e of edges.filter(q=>q.len>6)) {
     const q=new Face(e).place(look.text,[region(.3,e.len-.3,y0+(look.second?.48:.34),y1-.02,{o:.05,margin:.05,maxW:e.len*.4})],{h:.4,min:.16}),ink=hex(contrastOn(look.fascia,look));
     if (q) {lettering(sink,e.F,q.s,q.y-q.k/2,q.k,q.lines.join(' '),ink,99,.05);recordSign(sink,e.F,q.s-q.plate.hw,q.s+q.plate.hw,q.y-q.plate.lo,q.y+q.plate.hi,.05,0,look.text);}

@@ -93,15 +93,19 @@ export function seeMarina(imagery,{x,z,nx,nz},dark) {
   let best=null;
   for (const angle of [-.5,-.25,0,.25,.5]) {
     const ca=Math.cos(angle),sa=Math.sin(angle),dx=nx*ca-nz*sa,dz=nx*sa+nz*ca,wx=-dz,wz=dx,rows=[];
-    for (let u=5;u<=68;u+=3) {
-      const row=[];
-      for (let t=-17;t<=17;t+=2) row.push(imagery.color(x+dx*u+wx*t,z+dz*u+wz*t,c) && c[0]*.3+c[1]*.59+c[2]*.11>dark+48 && !(imagery.ndvi(x+dx*u+wx*t,z+dz*u+wz*t)>.08)?1:0);
-      rows.push(row);
-    }
     for (let m=6;m<=11;m++) {
       let reach=0,fill=0,edge=0,n=0;
-      for (let k=0;k<rows.length;k++) {
-        const row=rows[k];
+      // The six possible centre lines share transects. Read only as
+      // far as the longest surviving one, often just five over open water.
+      for (let k=0,u=5;u<=68;k++,u+=3) {
+        let row=rows[k];
+        if (!row) {
+          row=rows[k]=[];
+          for (let t=-17;t<=17;t+=2) {
+            const px=x+dx*u+wx*t,pz=z+dz*u+wz*t;
+            row.push(imagery.color(px,pz,c) && c[0]*.3+c[1]*.59+c[2]*.11>dark+48 && !(imagery.ndvi(px,pz)>.08)?1:0);
+          }
+        }
         let mid=0;
         for (let q=m-3;q<=m+3;q++) mid+=row[q]/7;
         if (mid>.28) reach=k+1;
@@ -120,36 +124,57 @@ export function seeMarina(imagery,{x,z,nx,nz},dark) {
 /** Near a bridge deck. A bridge shows in the pictures as a bright band over water, like a pier. */
 export function underBridge(tile,x,z,pad=6) {
   for (const e of tile.regions?.decks ?? []) for (let i=1;i<e.points.length;i++) if (segmentDistance(x,z,e.points[i-1],e.points[i])<e.half+pad) return true;
-  for (const r of [...(tile.vectors.rails ?? []),...tile.vectors.paths]) if (r.bridge) for (let i=1;i<r.points.length;i++) if (segmentDistance(x,z,r.points[i-1],r.points[i])<pad) return true;
+  for (const list of [tile.vectors.rails,tile.vectors.paths]) for (const r of list ?? []) if (r.bridge) {
+    if (r.box && (x<r.box[0]-pad || x>r.box[2]+pad || z<r.box[1]-pad || z>r.box[3]+pad)) continue;
+    for (let i=1;i<r.points.length;i++) if (segmentDistance(x,z,r.points[i-1],r.points[i])<pad) return true;
+  }
   return false;
 }
 
 /** Docks to build in this window: [{points|outer, width, rise, style, home, fetch}]. */
 export function planDocks(tile,plan) {
-  const out=[],wet=(x,z)=>plan.distance(x,z)<0;
+  const out=[],probes=[],wet=(x,z)=>plan.distance(x,z)<0;
+  const marinas=(tile.vectors.sites ?? []).filter(s=>s.kind==='marina' && s.outer && s.cls!=='boatyard');
+  const basin=(x,z)=>marinas.some(s=>insideShape(x,z,s));
   for (const d of tile.mappedDocks ?? []) {
     const points=d.points ?? d.outer,probe=d.points?samples(d.points,2):d.outer.map(([x,z])=>({x,z})),soaked=probe.filter(p=>wet(p.x,p.z));
+    probes.push(probe);
     const ocean=soaked.some(p=>plan.kindAt(p.x,p.z)===CODE.ocean),length=d.points?lengthOf(d.points):0,[x,z]=d.outer?centroid(d.outer):points[0];
-    // Out over surf a pier stands high.
-    const span=d.outer?Math.max(...d.outer.map(p=>p[0]))-Math.min(...d.outer.map(p=>p[0]))+Math.max(...d.outer.map(p=>p[1]))-Math.min(...d.outer.map(p=>p[1])):length,high=ocean && span>70 && d.kind!=='dock';
-    out.push({id:`dock:${d.id}`,points:d.points,outer:d.outer,holes:d.holes,width:high?Math.max(4.6,d.width ?? 0):Math.max(1.1,d.width ?? 1.6),mapped:true,probe:soaked,launch:d.launch,
+    // The ocean polygon may continue into a marina. A floating or
+    // berthing pontoon is not a high fishing pier out over the surf.
+    const marina=!!marinas.length && !d.launch && !d.publicWalk && soaked.filter(p=>basin(p.x,p.z)).length>soaked.length*.5;
+    const span=d.outer?Math.max(...d.outer.map(p=>p[0]))-Math.min(...d.outer.map(p=>p[0]))+Math.max(...d.outer.map(p=>p[1]))-Math.min(...d.outer.map(p=>p[1])):length,high=ocean && !d.floating && !marina && span>70 && d.kind!=='dock';
+    // Surface and structure are independent. A concrete fishing pier can
+    // still need high piles, and a metal pontoon still floats.
+    const material=/^(metal|steel|alumini?um|metal_grid|steel_grating|grating)$/i.test(d.surface)?'metal':
+      /^(concrete(?::.*)?|cement|paving_stones|stone|asphalt)$/i.test(d.surface)?'concrete':'wood';
+    out.push({id:`dock:${d.id}`,points:d.points,outer:d.outer,holes:d.holes,width:high?Math.max(4.6,d.width ?? 0):Math.max(1.1,d.width ?? 1.6),mapped:true,probe:soaked,launch:d.launch,material,
       publicWalk:d.publicWalk && d.kind==='pier' && !d.floating && !d.launch,
-      style:high?'ocean':d.width>=2.3?'public':'plain',rise:high?4.8:d.floating?.42:d.width>=2.3?.75:.55,rail:high,lone:d.width>=2.3 && length>25,x,z,fetch:plan.fetch(x,z)});
+      style:high?'ocean':d.width>=2.3?'public':'plain',rise:high?4.8:d.floating?.42:d.width>=2.3?.75:.55,rail:high,marina,lone:!marina && !d.floating && d.kind==='pier' && d.width>=2.3 && length>25,x,z,fetch:plan.fetch(x,z)});
   }
   // The same pier is sometimes mapped twice, as an area and as a line or a second area.
   const areas=out.filter(d=>d.outer).sort((a,b)=>Math.abs(ringArea(b.outer))-Math.abs(ringArea(a.outer)));
-  const within=(d,area)=>{const list=d.points?samples(d.points,2).map(p=>[p.x,p.z]):d.outer;return list.filter(([x,z])=>insideShape(x,z,area)).length>list.length*.6;};
-  const single=out.filter(d=>(d.probe.length || d.points) && !areas.some(a=>a!==d && (!d.outer || areas.indexOf(a)<areas.indexOf(d)) && within(d,a)) && (!d.outer || d.probe.length>=d.outer.length*.4));
+  // Reuse the complete shoreline probe, including the part on dry
+  // land. Only earlier (larger) areas can subsume another area.
+  const single=out.filter((d,i)=>{
+    if (d.outer && d.probe.length<d.outer.length*.4) return false;
+    for (const a of areas) {
+      if (a===d) break;
+      let hits=0;
+      for (const p of probes[i]) if (insideShape(p.x,p.z,a) && ++hits>probes[i].length*.6) return false;
+    }
+    return true;
+  });
   // A lone public pier is for walking and fishing: it has rails, and no boats.
   for (const d of single) if (d.lone && !single.some(q=>q!==d && Math.hypot(q.x-d.x,q.z-d.z)<70)) d.rail=true;
   const lanes=launchLanes(tile),clear=d=>!lanes.length || !deckBoxes(d).some(b=>lanes.some(l=>boxesOverlap(l,b)));
-  const homes=homeDocks(tile,plan,single).filter(clear);
+  const homes=homeDocks(tile,plan,single,basin).filter(clear);
   return [...single,...homes,...marinaDocks(tile,plan,[...single,...homes]).filter(clear)];
 }
 
 // Nobody ties up in the breakers.
 const beachOrSurf=(plan,p)=>plan.surf(p.x,p.z)>.25 || plan.hasSalt && SHORE[plan.shore.at(p.x,p.z)]==='beach';
-function homeDocks(tile,plan,mapped) {
+function homeDocks(tile,plan,mapped,basin) {
   const out=[],lines=mapped.flatMap(d=>d.points?[d.points]:[[...d.outer,d.outer[0]]]);
   const clear=(x,z,r)=>!lines.some(line=>line.some((p,i)=>i && segmentDistance(x,z,line[i-1],p)<r));
   const homes=tile.vectors.nearBuildings.filter(b=>b.area>70 && b.area<900 && (b.minHeight ?? 0)<1).map(b=>({b,c:centroid(b.outer)})).sort((p,q)=>hashPoint(...fixedOf(...p.c,tile.origin),7)-hashPoint(...fixedOf(...q.c,tile.origin),7));
@@ -159,7 +184,10 @@ function homeDocks(tile,plan,mapped) {
     const p=shorePoint(plan,...c);
     if (!p) continue;
     const kind=plan.kindAt(p.x+p.nx*4,p.z+p.nz*4);
-    if (beachOrSurf(plan,p)) continue;
+    // A boathouse-sized warehouse or shop on a working quay is not
+    // evidence of a private dock. Marina rows are read separately.
+    if (beachOrSurf(plan,p) || basin(p.x+p.nx*6,p.z+p.nz*6) || SHORE[plan.shore.at(p.x,p.z)]==='quay' ||
+        /^(warehouse|industrial|retail|commercial|office|parking|school|hospital|mall|factory|hotel)$/.test(b.kind)) continue;
     if (![CODE.lake,CODE.bay,CODE.river,CODE.canal,CODE.pond].includes(kind)) continue;
     const fetch=plan.fetch(p.x+p.nx*14,p.z+p.nz*14);
     if (fetch<26 || underBridge(tile,p.x+p.nx*6,p.z+p.nz*6)) continue;
@@ -249,7 +277,8 @@ export function pierTop(tile,x,z) {
 
 export function assembleDock(dock,{tile,plan,build,put,collide}) {
   const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s,ground=(x,z)=>wet(x,z)?plan.bed(x,z,tile.height(x,z)):tile.height(x,z),wet=(x,z)=>plan.distance(x,z)<-.2;
-  const metal=dock.style==='metal',concrete=dock.style==='concrete';
+  const metal=dock.material==='metal' || dock.style==='metal',concrete=dock.material==='concrete' || dock.style==='concrete';
+  const material=metal?'metal':concrete?'concrete':'wood';
   const colour=metal?ALUMINIUM:concrete?CONCRETE:CEDAR,pattern=metal?PATTERN.metal:concrete?PATTERN.stone:PATTERN.planks;
   const fascia=metal?PATTERN.metal:concrete?PATTERN.stone:PATTERN.timber;
   const edge=colour.map(c=>c*(metal?.75:concrete?.84:.69));
@@ -300,7 +329,7 @@ export function assembleDock(dock,{tile,plan,build,put,collide}) {
         const p0=i===1?p:q,v=i===1?y0:y1,a=L(p0,h,v),b=L(p0,-h,v),c=L(p0,-h,v-drop),d=L(p0,h,v-drop),uv=[[0,0],[width,0],[width,drop],[0,drop]];
         if (i===1) build.quad(a,b,c,d,uv,edge,fascia,420);else build.quad(b,a,d,c,uv,edge,fascia,420);
       }
-      collide({type:'prism',kind:'dock',id,material:'wood',y0:Math.min(y0,y1)-drop,y1:Math.max(y0,y1),ring:[[L(p,h,0)[0],L(p,h,0)[2]],[L(q,h,0)[0],L(q,h,0)[2]],[L(q,-h,0)[0],L(q,-h,0)[2]],[L(p,-h,0)[0],L(p,-h,0)[2]]]});
+      collide({type:'prism',kind:'dock',id,material,y0:Math.min(y0,y1)-drop,y1:Math.max(y0,y1),ring:[[L(p,h,0)[0],L(p,h,0)[2]],[L(q,h,0)[0],L(q,h,0)[2]],[L(q,-h,0)[0],L(q,-h,0)[2]],[L(p,-h,0)[0],L(p,-h,0)[2]]]});
       if (dock.rail) for (const o of [-h+.08,h-.08]) {
         for (const v of [.55,1.05]) build.bar(L(p,o,y0+v),L(q,o,y1+v),.035,colour,PATTERN.plain,420);
         if (i%2===0) {const b=L(q,o,0);build.box(b[0],b[2],q.dx,q.dz,.05,.05,y1-.1,y1+1.08,colour,PATTERN.timber,{fade:420});}
@@ -329,7 +358,16 @@ export function assembleDock(dock,{tile,plan,build,put,collide}) {
   let at=dock.outer.length;
   for (const h of dock.holes ?? []) {starts.push(at);at+=h.length;}
   const tri=earcut(flat.flat(),starts),base=build.count;
-  for (const [x,z] of flat) build.vertex([x,y,z],[0,1,0],colour,x*.8+z*.6,z*.8-x*.6,pattern,620);
+  // Lay planks along the mapped deck's longest edge, as for a line
+  // pier. Keep texture coordinates local even far from the world origin.
+  let ux=1,uz=0,longest=0;
+  for (let i=0;i<dock.outer.length;i++) {
+    const a=dock.outer[i],b=dock.outer[(i+1)%dock.outer.length],dx=b[0]-a[0],dz=b[1]-a[1],l=dx*dx+dz*dz;
+    if (l>longest) {longest=l;ux=dx;uz=dz;}
+  }
+  const span=Math.sqrt(longest) || 1;
+  ux/=span;uz/=span;
+  for (const [x,z] of flat) build.vertex([x,y,z],[0,1,0],colour,(x-cx)*ux+(z-cz)*uz,(z-cz)*ux-(x-cx)*uz,pattern,620);
   for (let k=0;k<tri.length;k+=3) {
     const [a,b,c]=[flat[tri[k]],flat[tri[k+1]],flat[tri[k+2]]],cross=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
     build.i.push(base+tri[k],...(cross<0?[base+tri[k+1],base+tri[k+2]]:[base+tri[k+2],base+tri[k+1]]));
@@ -350,7 +388,7 @@ export function assembleDock(dock,{tile,plan,build,put,collide}) {
     }
   }
   // Holes would fill in a prism: only plain decks are solid from the side.
-  if (!(dock.holes ?? []).length) collide({type:'prism',kind:'dock',id,material:'wood',ring:dock.outer,y0:y-.32,y1:y});
+  if (!(dock.holes ?? []).length) collide({type:'prism',kind:'dock',id,material,ring:dock.outer,y0:y-.32,y1:y});
   return {top:y,water};
 }
 

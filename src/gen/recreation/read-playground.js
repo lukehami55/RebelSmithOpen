@@ -34,6 +34,51 @@ function finishOf(name,tone,region) {
 /** Colours that can only be paint or plastic: bark, sand and turf do not vote. */
 const LOUD=new Set(['blue','red','yellow','orange','purple','teal']);
 
+// The map can identify the material even when the photo is in shadow.
+// Keep the observed shade within that family and any secondary zones.
+function surfaceFinish(surface,fallback) {
+  if (/^(woodchips|wood_chips|bark|mulch)$/.test(surface)) return fallback.startsWith('woodchips')?fallback:'woodchips';
+  if (/^(sand|playsand)$/.test(surface)) return 'playsand';
+  if (/^(pebblestone|fine_gravel|gravel|pea_gravel)$/.test(surface)) return 'peagravel';
+  if (/^(rubber|rubber_mulch|tartan|synthetic_rubber)$/.test(surface)) return fallback.startsWith('rubber')?fallback:
+    fallback==='turf-green'?'rubber-green':/chips|sand/.test(fallback)?'rubber-tan':'rubber-black';
+  if (/^(grass|artificial_turf|artificial_grass)$/.test(surface)) return 'turf-green';
+  return fallback;
+}
+
+function equipmentOn(shape,landmarks) {
+  const out=[];
+  for (const f of landmarks) {
+    if (f.profile!=='play-equipment') continue;
+    const {equipment,orientation,seats}=f;
+    let x,z,ux,uz,long,short;
+    if (f.point) [x,z]=f.point;
+    else if (f.points) {
+      const [a,b]=f.points[0],[c,d]=f.points.at(-1);
+      long=Math.hypot(c-a,d-b);
+      if (long<.5 || long>15) continue;
+      x=(a+c)*.5;z=(b+d)*.5;ux=(c-a)/long;uz=(d-b)/long;
+    } else if (f.outer) {
+      const r=rectFrame(f.outer);
+      if (!(r.hu>=.25 && r.hu<=7.5)) continue;
+      ({x,z,ux,uz}=r);long=2*r.hu;short=2*r.hv;
+    } else continue;
+    if (!insideShape(x,z,shape) || out.some(q=>q.equipment===equipment && Math.hypot(x-q.x,z-q.z)<.6)) continue;
+    // Directions are bearings from north. The slide's chute and most
+    // long pieces run along local +z, the swing beam along local +x.
+    const bearing=Number.isFinite(orientation);
+    if (bearing) {
+      const a=orientation*Math.PI/180;
+      ux=Math.sin(a);uz=-Math.cos(a);
+    }
+    if (equipment!=='slide' && (bearing || ux!=null && /^(balance_?beam|monkey_bars|seesaw)$/.test(equipment))) [ux,uz]=[uz,-ux];
+    const color=String(f.color ?? '').toLowerCase();
+    const hue=LOUD.has(color) || color==='green'?color:/^#[\da-f]{6}$/.test(color)?colourClass(color.slice(1).match(/../g).map(v=>parseInt(v,16))):null;
+    out.push({x,z,equipment,ux,uz,long,short:short ?? f.width,seats,hue});
+  }
+  return out;
+}
+
 /** Where a path reaches the area, how far the nearest street is, and what a fence round it must not cross. */
 function approach(tile,frame,shape) {
   const v=tile.vectors,reach=Math.hypot(frame.hu,frame.hv)+30,near=w=>w.box[0]<frame.x+reach && w.box[2]>frame.x-reach && w.box[1]<frame.z+reach && w.box[3]>frame.z-reach;
@@ -54,9 +99,8 @@ function approach(tile,frame,shape) {
 /** -> {outline, frame, finish, zones:[{shape,finish}], blobs:[{x,z,ux,uz,long,short,area,dark}], hues, mapped} */
 export function readPlayground(tile,p) {
   const shape={outer:playOutline(p,tile.imagery),holes:p.holes ?? []},frame=rectFrame(shape.outer),area=areaOf(shape);
-  const mapped=tile.vectors.landmarks.filter(f=>f.profile==='play-equipment' && f.point && insideShape(...f.point,shape))
-    .map(f=>({x:f.point[0],z:f.point[1],equipment:f.equipment}));
-  const base={id:String(p.id),shape,frame,area,finish:finishOf('none',null,tile.region),zones:[],blobs:[],hues:{},mapped,region:tile.region,seen:false,canopy:tile.streetPlan?.shade.some(c=>insideShape(c.x,c.z,shape)),...approach(tile,frame,shape)};
+  const mapped=equipmentOn(shape,tile.vectors.landmarks);
+  const base={id:String(p.id),shape,frame,area,finish:surfaceFinish(p.surface,finishOf('none',null,tile.region)),zones:[],blobs:[],hues:{},mapped,region:tile.region,seen:false,canopy:tile.streetPlan?.shade.some(c=>insideShape(c.x,c.z,shape)),...approach(tile,frame,shape)};
   if (frame.hu<3 || frame.hv<2 || area<30) return null;
   const look=patch(tile,frame,frame.hu,frame.hv,STEP);
   if (!look) return base;
@@ -81,6 +125,7 @@ export function readPlayground(tile,p) {
   base.finish=mainName==='pale'?(loose(tile.region)==='playsand'?'playsand':'woodchips-pale'):finishOf(mainName,toneOf(mainName),tile.region);
   const fill=look.tone((u,v,o)=>inside[o] && (fam[o]==='pale' || fam[o]==='loose'));
   if (fill?.n>total*.45 && fill.l>167 && base.finish==='woodchips-pale') base.finish='woodchips-bleached';
+  base.finish=surfaceFinish(p.surface,base.finish);
   base.seen=true;
   // Majority filter, then large patches of a different family become their own zone.
   const smooth=majority(fam,inside,cols,rows);

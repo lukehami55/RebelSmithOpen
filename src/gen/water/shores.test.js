@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {opens,surfOf} from './exposure.js';
-import {shoreClass} from './shore.js';
+import {readShores,shoreClass} from './shore.js';
 import {farLevel,farWater} from './far.js';
 import {waterField} from './field.js';
 import {wetAt} from './around.js';
@@ -32,6 +32,23 @@ test('one mapped sea, many shores',()=>{
 test('a quay is concrete; a wall keeps one make along a reach',()=>{
   assert.equal(makeOf('quay',CODE.bay,5,5),'concrete');
   assert.equal(makeOf('wall',CODE.canal,10,10),makeOf('wall',CODE.canal,80,60));
+});
+
+test('mapped water works keep their edge across tiles, including the closing side of a polygon',()=>{
+  const bank=(padded,works)=>{
+    const tile={padded,vectors:{sand:[],wetland:[],nearBuildings:[],works},rawHeight:()=>2};
+    return readShores(tile,{distance:x=>x,kindAt:()=>'lake',level:()=>0});
+  };
+  const quay={kind:'quay',outer:[[1,-60],[14,-60],[14,60],[1,60]],box:[1,-60,14,60]};
+  for (const z of [-80,-24]) {
+    const shore=bank([-48,z,48,z+104],[quay]);
+    assert.equal(shore.name(0,0),'quay');
+    assert.equal(shore.sheer(0,0),1);
+  }
+  const wall=points=>bank([-48,-48,48,48],[{kind:'seawall',points}]);
+  assert.equal(wall([[1,-40],[1,40]]).name(0,0),'wall');
+  assert.equal(wall([[-30,0],[30,0]]).sheer(0,0),0);
+  assert.equal(wall([[12,-40],[12,40]]).sheer(0,0),0);
 });
 
 const square=(x0,z0,x1,z1)=>({kind:'ocean',id:'s',outer:[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],holes:[],box:[x0,z0,x1,z1]});

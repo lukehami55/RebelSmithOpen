@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {markGround,marksAt,ringDistance,ringOf,RING} from './ground-marks.js';
-import {fuseCrowns,support} from './fuse.js';
+import {fuseCrowns,registration,support} from './fuse.js';
 import {ceiling} from './plan-trees.js';
 import {treeId} from './index.js';
 import {treePlace} from './felling.js';
@@ -125,6 +125,30 @@ test('several measured tops in one lone crown are one tree',()=>{
   assert.equal(crowns.length,1);
   assert.equal(crowns[0].height,13);
   assert.ok(crowns[0].radius>4);
+});
+
+test('a continuous aerial crown does not combine separately mapped and surveyed trees',()=>{
+  const canopy=photo([{x:30,z:30,r:5}]),lidar=[{x:28,z:30,height:13,radius:2},{x:32,z:30,height:12,radius:2}];
+  const tile={vectors:{trees:[[28.2,30,{}],[32,30,{}]]}};
+  const crowns=fuseCrowns(tile,canopy,lidar);
+  assert.deepEqual(crowns.map(c=>[c.x,c.z,c.height]),[[28,30,13],[32,30,12]]);
+  assert.ok(crowns.every(c=>c.radius<=2.2));
+  tile.vectors.trees[1]=[28.4,30,{}];
+  assert.equal(fuseCrowns(tile,canopy,lidar).length,1);
+});
+
+test('canopy alignment keeps border taps and supports fractional grid offsets',()=>{
+  for (const step of [.5,.7]) {
+    const grid=makeGrid([-8,-8,48,48],step),mask=new Uint8Array(grid.size),tops=[];
+    for (let x=-9;x<48;x+=8) for (let z=-7;z<48;z+=9) {
+      tops.push({x,z,height:12,radius:2.5});
+      for (const [a,b] of [[0,0],[1.25,0],[-1.25,0],[0,1.25],[0,-1.25]]) {
+        const k=grid.index(x+a+2,z+b-3);
+        if (k>=0) mask[k]=1;
+      }
+    }
+    assert.deepEqual(registration({grid,seg:{mask}},tops),[2,-3]);
+  }
 });
 
 test('nothing grows on rails, under roofs on posts, or on courts',()=>{

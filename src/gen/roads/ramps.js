@@ -45,13 +45,34 @@ function cut(poly,axis,limit,sign) {
   return out;
 }
 
-function drape(mesh,{position:p,index},{x,z,tx,tz,width}) {
+// On busy sidewalks a full scan per landing repeats the same triangle
+// bounds tests dozens of times. Bin the panel centres once, then gather
+// nearby triangles in mesh order. A panel's half diagonal is under 1 m.
+function nearbyTriangles({position:p,index},panels) {
+  if (panels.length<8 || index.length<3000) return null;
+  const cell=v=>Math.floor(v/8),bins=new Map();
+  for (const {x,z,tx,tz,width} of panels) {
+    const key=cell(x+(tx*width+tz*DEPTH)/2)*65536+cell(z+(tz*width-tx*DEPTH)/2);
+    if (!bins.has(key)) bins.set(key,[]);
+  }
+  for (let i=0;i<index.length;i+=3) {
+    const a=index[i]*3,b=index[i+1]*3,c=index[i+2]*3;
+    const w=cell(Math.min(p[a],p[b],p[c])-1),e=cell(Math.max(p[a],p[b],p[c])+1);
+    const n=cell(Math.min(p[a+2],p[b+2],p[c+2])-1),s=cell(Math.max(p[a+2],p[b+2],p[c+2])+1);
+    for (let u=w;u<=e;u++) for (let v=n;v<=s;v++) bins.get(u*65536+v)?.push(i);
+  }
+  return (x,z)=>bins.get(cell(x)*65536+cell(z));
+}
+
+function drape(mesh,{position:p,index},{x,z,tx,tz,width},lookup) {
   const local=i=>{
     const dx=p[i]-x,dz=p[i+2]-z;
     return [dx*tx+dz*tz,dx*tz-dz*tx,p[i+1]];
   };
   const cx=x+(tx*width+tz*DEPTH)/2,cz=z+(tz*width-tx*DEPTH)/2;
-  for (let i=0;i<index.length;i+=3) {
+  const nearby=lookup?.(cx,cz),count=nearby?.length ?? index.length/3;
+  for (let j=0;j<count;j++) {
+    const i=nearby?nearby[j]:j*3;
     const a=index[i]*3,b=index[i+1]*3,c=index[i+2]*3;
     if (Math.min(p[a],p[b],p[c])>cx+1 || Math.max(p[a],p[b],p[c])<cx-1 ||
         Math.min(p[a+2],p[b+2],p[c+2])>cz+1 || Math.max(p[a+2],p[b+2],p[c+2])<cz-1) continue;
@@ -70,18 +91,31 @@ function drape(mesh,{position:p,index},{x,z,tx,tz,width}) {
 }
 
 /** Fit whole warning panels behind the curb, sharing the walk triangles and the tile's surface draw. */
-export function warningPads(meshes,ramps,paths,bounds,regions,curb,surfaceAt) {
+export function warningPads(meshes,ramps,paths,bounds,regions,curb,surfaceAt,crossings=[]) {
   const [w,n,e,s]=bounds,walks=meshes.filter(m=>m.material==='sidewalk');
   const near=(x,z)=>x>w-4 && x<e+4 && z>n-4 && z<s+4;
   const mapped=paths.filter(p=>p.crosswalk && !p.bridge && p.points.length>1 && (!p.box || overlaps(p.box,bounds,4)));
   if (!walks.length || !mapped.length && !ramps.some(r=>near(r.x,r.z))) return null;
   const outline=new Outline(regions.pavement),panels=[],mesh=new MeshBuilder('recSurface',{uv:true,color:true});
   const walk=signedDistance(regions.walk,[w-5,n-5,e+5,s+5],1,(x,z)=>surfaceAt(x,z)==='sidewalk'?-1:1);
-  function put(hit,fromPath=false) {
+  const tactile=crossings.filter(q=>q.point && /^(yes|no)$/.test(q.tags?.tactile_paving));
+  // A crossing node describes its own landing pair. A nearby arm on a
+  // different bearing, or across another carriageway, cannot cancel a pad.
+  function hasPad(x,z,dx,dz) {
+    let best=14,value=true;
+    for (const q of tactile) {
+      const u=q.point[0]-x,v=q.point[1]-z,d=u*dx+v*dz;
+      if (d<-.5 || d>=best || Math.abs(u*dz-v*dx)>1.8) continue;
+      best=d;value=q.tags.tactile_paving==='yes';
+    }
+    return value;
+  }
+  function put(hit,fromPath=false,dir=null) {
     if (!hit || !near(hit.x,hit.z)) return;
     const {x,z}=hit,[tx,tz]=outline.along(x,z,hit.tx,hit.tz,1.2);
     if (fromPath && (surfaceAt(x-tz*.6,z+tx*.6)!=='road' ||
         ramps.some(r=>Math.hypot(r.x-x,r.z-z)<3.5 && r.dz*tx-r.dx*tz>.7))) return;
+    if (tactile.length && !hasPad(x,z,dir?.dx ?? -tz,dir?.dz ?? tx)) return;
     // A mapped path can be offset from its painted crossing. Preserve opposite banks of a refuge.
     if (panels.some(p=>Math.hypot(p.hx-x,p.hz-z)<1.5 && p.tx*tx+p.tz*tz>.7)) return;
     const at=(u,v)=>[x+tx*u+tz*v,z+tz*u-tx*v];
@@ -99,12 +133,16 @@ export function warningPads(meshes,ramps,paths,bounds,regions,curb,surfaceAt) {
       return;
     }
   }
-  for (const {x,z,dx,dz} of ramps) if (near(x,z)) put(outline.enter([x-dx*.5,z-dz*.5],[x+dx*.5,z+dz*.5]));
+  for (const r of ramps) {
+    const {x,z,dx,dz}=r;
+    if (near(x,z)) put(outline.enter([x-dx*.5,z-dz*.5],[x+dx*.5,z+dz*.5]),false,r);
+  }
   // One mapped crossing may run round a corner or across multiple carriageways.
-  for (const {points} of mapped) for (let i=1;i<points.length;i++) {
+  for (const {points,streetTags} of mapped) if (streetTags?.tactile_paving!=='no') for (let i=1;i<points.length;i++) {
     put(outline.enter(points[i-1],points[i]),true);
     put(outline.enter(points[i],points[i-1]),true);
   }
-  for (const panel of panels) for (const walk of walks) drape(mesh,walk,panel);
+  const lookups=walks.map(w=>nearbyTriangles(w,panels));
+  for (const panel of panels) for (let i=0;i<walks.length;i++) drape(mesh,walks[i],panel,lookups[i]);
   return mesh.packet();
 }

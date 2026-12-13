@@ -3,8 +3,8 @@ import {extent,overlaps,reaches,toWorld} from './geography.js';
 
 /** Tags the recreation kit reads. `surface` keeps the source's own word. */
 export function recreationTags(tags,raw) {
-  return {sport:raw.sport ?? '',surface:raw.surface ?? tags.surface ?? '',lit:raw.lit==='yes',hoops:Number(raw.hoops) || 0,
-    equipment:raw.playground ?? '',ref:String(raw.ref ?? raw['golf:hole'] ?? ''),covered:raw.covered==='yes'};
+  return {sport:raw.sport ?? tags.sport ?? '',surface:raw.surface ?? tags.surface ?? '',lit:(raw.lit ?? tags.lit)==='yes',hoops:Number(raw.hoops ?? tags.hoops) || 0,
+    equipment:raw.playground ?? tags.playground ?? '',ref:String(raw.ref ?? raw['golf:hole'] ?? ''),covered:raw.covered==='yes'};
 }
 
 const area=ring=>{

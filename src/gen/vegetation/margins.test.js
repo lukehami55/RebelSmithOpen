@@ -11,7 +11,7 @@ import {markTurf} from './turf.js';
 import {planTrees} from './plan-trees.js';
 import {planPlanting} from './plan-planting.js';
 import {planMedianBeds} from './plan-medians.js';
-import {FORM_SIZE} from './species.js';
+import {CONIFERS,FORM_SIZE,PALMS} from './species.js';
 import {createStreetscapePrototypes} from '../streetscape/pieces.js';
 
 test('a mapped trunk keeps its species and a coincident measured crown supplies height once',()=>{
@@ -23,6 +23,33 @@ test('a mapped trunk keeps its species and a coincident measured crown supplies 
   assert.equal(trees[0].species,'sabal');
   assert.equal(trees[0].height,14.2);
   assert.equal(trees[0].x,36);
+});
+
+test('mapped leaf type and dimensions survive mixed aerial and measured coverage',()=>{
+  const {tile,site}=fixture();
+  tile.region.biome='northwest';
+  tile.vectors.trees=[[36,38,{leafType:'broadleaved'}],[48,38,{leafType:'needleleaved',height:15,radius:2}],
+    [63,38,{leafType:'palm'}],[78,38,{height:11,radius:3}]];
+  const crowns=tile.vectors.trees.map(([x,z],i)=>({x:x+1,z,radius:3.5,measured:i===1?null:3.5,
+    height:i===1?null:14,source:i===1?'photo':'lidar',conifer:i===0?1:0,solitary:.8,confidence:.95}));
+  const trees=planTrees(tile,{site,crowns,measured:true});
+  assert.deepEqual(trees.map(t=>[t.x,t.height]),[[36,14],[48,15],[63,14],[78,11]]);
+  assert.ok(!CONIFERS.has(trees[0].form));
+  assert.ok(CONIFERS.has(trees[1].form));
+  assert.ok(PALMS.has(trees[2].form));
+  const nominal=FORM_SIZE[trees[2].form][1];
+  assert.ok(trees[2].radius>nominal*1.15 && trees[2].radius<=nominal*1.25);
+  assert.equal(trees[3].radius,3);
+});
+
+test('typed woodland applies only to crowns in the mapped stand, leaving its clearing alone',()=>{
+  const {tile}=fixture();
+  const ring=(l,h)=>[[l,l],[l,h],[h,h],[h,l]];
+  tile.vectors.woods=[{outer:ring(20,80),holes:[ring(40,60)],leafType:'needleleaved'}];
+  const crowns=[32,50].map(x=>({x,z:50,radius:5,height:18,conifer:0,solitary:.1,source:'lidar'}));
+  const trees=planTrees(tile,{site:buildSite(tile),crowns,measured:true});
+  assert.ok(CONIFERS.has(trees[0].form));
+  assert.ok(!CONIFERS.has(trees[1].form));
 });
 
 function fixture() {

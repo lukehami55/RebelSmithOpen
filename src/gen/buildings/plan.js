@@ -11,7 +11,7 @@ import {districtStyle,roofSample,MODELS} from './style.js';
 import {finishOf} from './finishes.js';
 import {designHouse,designTownhouse,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
-import {SIDE} from './roof.js';
+import {mappedForm,SIDE} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
 import {assignPlaces,isFuel,recipeFor} from '../brands/match.js';
 import {fold,unfit} from '../brands/names.js';
@@ -427,6 +427,8 @@ function planOne(r,tile,ctx,records,owned) {
   p.brand=shell && brand && SHOPS.has(kind) && b.area>=brand.fit?.[0] && b.area<=brand.fit?.[1] || brand?.hotel && kind==='hotel' || brand && kind==='canopy'?brand.id:'';
   if (mine && (SHOPS.has(kind) || kind==='canopy' || b.area>260 && !RESIDENTIAL.has(kind) || seen && vivid(seen))) p.tint=roofTint(tile,reg.ring,b.box);
   p.flat=kind==='house' && (obs?.good?obs.flat && (district.group==='desert' || district.group==='california' || b.area>150 || f.dense):random()<district.flat);
+  const form=!obs?.good && mappedForm(b);
+  if (kind==='house' && form) p.flat=form==='flat';
   // A roof on posts is a fuel canopy where a station is recorded, or where nothing is recorded and it has the shape of one.
   p.fuel=kind==='canopy' && !r.slips && b.kind!=='carport' && (p.biz?.fuel || !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-f.x,q.z-f.z)<70) && b.area>110 && f.wid>8 && f.near.gap>2.5 && f.len/f.wid<4 && Boolean(f.zone.commercial || f.zone.retail || f.lot.parking>.1));
   p.shore=shore;
@@ -435,7 +437,7 @@ function planOne(r,tile,ctx,records,owned) {
   if (['house','mobilehome','rowhouse','townhouse','tripledecker'].includes(kind)) {
     const hasDetached=records.some(o=>o.kind==='garage' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<24);
     const drives=roads.filter(q=>q.road.service==='driveway' && q.d<26).map(q=>q.road);
-    const o={reg,f:reg.frame,front:side,massing:mass,district,model:p.model,style:p.style,area:b.area,random,tile,old:era==='old',hasDetached,drives,hint,obs,lift,skew,slab:isSlab(tile.region)};
+    const o={b,reg,f:reg.frame,front:side,massing:mass,district,model:p.model,style:p.style,area:b.area,random,tile,old:era==='old',hasDetached,drives,hint,obs,lift,skew,slab:isSlab(tile.region)};
     if (kind==='townhouse') p.design=designTownhouse(o);
     else if (kind==='mobilehome') {
       Object.assign(p.style,mobileStyle(p,rng((f.seed^0x51d)>>>0)));
@@ -443,9 +445,9 @@ function planOne(r,tile,ctx,records,owned) {
     } else if (kind==='rowhouse') {
       // Rows of touching houses share flat roofs and a cornice; free-standing narrow houses have gables.
       const flat=obs?.good?obs.flat:f.near.touching && random()<(district.group==='northeast'?.8:.5);
-      if (!flat) p.design=designHouse({...o,old:true,noGarage:true,massing:{...mass,mapped:0}});
+      if (form?form!=='flat':!flat) p.design=designHouse({...o,old:true,noGarage:true,massing:{...mass,mapped:0}});
     } else if (kind==='tripledecker') {
-      if (obs?.good && !obs.flat) p.design=designHouse({...o,old:true,noGarage:true,massing:{...mass,mapped:0}});
+      if (form?form!=='flat':obs?.good && !obs.flat) p.design=designHouse({...o,old:true,noGarage:true,massing:{...mass,mapped:0}});
     } else if (!p.flat) p.design=designHouse(o);
     if (kind==='house' && !p.design) ringEntry(p,random,hint);
     else if ((kind==='rowhouse' || kind==='tripledecker') && !p.design) {

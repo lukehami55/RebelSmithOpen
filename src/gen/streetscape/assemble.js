@@ -65,6 +65,17 @@ export function assembleIsland(i,tile,paint,relief,pieces) {
   // Keep the truck apron clear. Vary the radius of each clump and use the
   // darker, greener patches for the taller foliage.
   if (i.form==='roundabout') {
+    if (i.lowBed && inner.length) {
+      // Bound the entire clump inside the inscribed bed and below the signs.
+      const size=Math.min(1.45,i.lowBed*.68);
+      for (let k=0;k<4;k++) {
+        const a=k*2.4,d=k?i.lowBed*.46:0,x=i.x+d*Math.cos(a),z=i.z+d*Math.sin(a);
+        if (!inner.some(s=>insideShape(x,z,s))) continue;
+        const w=size*(k?.8:1),h=k?.75+.1*k:1.24;
+        pieces.push({kind:'street.shrub',x,z,y:base(x,z)+at(x,z),yaw:a,sx:w,sy:h,sz:w*.91,r:w*.56,h:h*.64});
+      }
+      return;
+    }
     if (!i.planting || !inner.length || f.hv-i.apron<2) return;
     const size=Math.min(2.1,(f.hv-i.apron)*.36);
     for (let k=0;k<5;k++) {

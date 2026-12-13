@@ -438,13 +438,16 @@ export function openFrontage(edges,fields=[]) {
 }
 
 // What the surveyor said of bicycles and walks, in the words the street readers know (streetscape/read-road.js).
-const SIDE_TAGS=/^(cycleway|sidewalk|busway|bus:lanes|lanes:bus|parking|shoulder)(:|$)/;
+const SIDE_TAGS=/^(cycleway|sidewalk|busway|bus:lanes|psv:lanes|lanes:bus|parking|shoulder)(:|$)/;
 function withFacts(tags,facts) {
   if (!facts) return tags;
   const out={...tags},had=k=>Object.keys(tags).some(q=>q.split(':')[0]===k.split(':')[0]);
   // Every side-tag the surveyor gave (cycleway:right:buffer, sidewalk:left, busway:right...), where the map's own tags are silent.
-  for (const [k,v] of Object.entries(facts.tags ?? {})) if (SIDE_TAGS.test(k) && !had(k)) out[k]=v;
-  if (facts.cycleway && !Object.keys(tags).some(k=>k.startsWith('cycleway'))) out.cycleway??=facts.cycleway;
+  for (const [k,v] of Object.entries(facts.tags ?? {})) if (SIDE_TAGS.test(k) && !(k in tags) &&
+    (!had(k) || /^cycleway:(?:(?:left|right|both):)?(?:buffer|width|separation|oneway)$/.test(k))) out[k]=v;
+  // The summary may simply repeat the value of cycleway:left. Expanding
+  // it to both sides reserves a second, nonexistent lane and removes parking.
+  if (facts.cycleway && !Object.keys(out).some(k=>/^cycleway(:(left|right|both))?$/.test(k))) out.cycleway=facts.cycleway;
   if (facts.sidewalk) out.sidewalk??=facts.sidewalk;
   return out;
 }

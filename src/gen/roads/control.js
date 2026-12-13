@@ -83,6 +83,29 @@ function binned(items,boxOf,cell=64) {
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1];
 const pointBox=s=>{const [x,z]=s.point ?? s;return [x,z,x,z];};
 
+// Local streets can be signalised too. The full 26 m search would borrow
+// lights from a neighbouring arterial. Require a signal at the junction
+// itself, or signalised crossings on two distinct, non-parallel arms.
+function localSignal(group,signalsAt) {
+  if (group.some(n=>n.edges.some(q=>q.edge.roundabout || taggedRound(q.edge)))) return false;
+  const dirs=[];
+  for (const n of group) for (const s of signalsAt(n.x,n.z,14)) {
+    const dx=s.point[0]-n.x,dz=s.point[1]-n.z,d=Math.hypot(dx,dz);
+    if (s.tags?.highway==='traffic_signals' && d<=3.5) return true;
+    if (d<3 || d>14 || s.tags?.highway!=='crossing' ||
+        !(s.tags.crossing==='traffic_signals' || /^(yes|separate)$/.test(s.tags['crossing:signals']))) continue;
+    for (const {edge,out} of n.edges) {
+      if (edge.rank<4 || edge.bridge) continue;
+      const dir=heading(edge,out?'a':'b');
+      if (dx*dir[0]+dz*dir[1]<d*.94 || Math.abs(dx*dir[1]-dz*dir[0])>2.5) continue;
+      if (dirs.some(q=>Math.abs(dot(q,dir))<.75)) return true;
+      dirs.push(dir);
+      break;
+    }
+  }
+  return false;
+}
+
 /** The arms of a whole junction (every node of its cluster), as signal-infer.js reads them. */
 function junctionArms(group,inner) {
   const seen=new Set(),out=[];
@@ -121,7 +144,9 @@ export function planControls(network,vectors,origin=null,imagery=null) {
     const top=Math.max(...group.flatMap(n=>n.edges.map(s=>s.edge.rank))),arms=junctionArms(group,inner);
     let out={top,arms,why:null};
     // A mapped signal where stop signs are mapped too is a flashing beacon over a stop: the signs rule (beacon all-way or two-way stop).
-    if (top>=5 && close(signalsAt,group,SIGNAL_REACH)) {if (close(stopsAt,group,SIGN_REACH)) out.beacon=true;else out.why='mapped';}
+    if (top>=5 && close(signalsAt,group,SIGNAL_REACH) || top===4 && signals.length && localSignal(group,signalsAt)) {
+      if (close(stopsAt,group,SIGN_REACH)) out.beacon=true;else out.why='mapped';
+    }
     else if (!close(stopsAt,group,SIGN_REACH) && !group.some(n=>n.edges.some(q=>q.edge.roundabout || taggedRound(q.edge)))) {
       const traffic=junctionTraffic(arms),why=signalCase(traffic);
       if (why) out={...out,why,traffic,x:group.reduce((v,n)=>v+n.x,0)/group.length,z:group.reduce((v,n)=>v+n.z,0)/group.length};
@@ -327,6 +352,7 @@ export function planCrossings(plans,imagery) {
         // A mapped crossing way ends at its kerb ramps: the paint ends there too (how far each side of the centreline, along the line).
         const way=arm.ways?.length?wayAcross(arm,arm.ways,arm.trim+25):null;
         if (way?.way) {
+          arm.crossingTags=way.way.streetTags ?? way.way.tags;
           const p=pointAt(points,s),r=[-dz,dx],along=q=>((q[0]-p.x)*r[0]+(q[1]-p.z)*r[1]);
           const proj=way.way.points.map(along).filter(v=>Number.isFinite(v));
           arm.line.ends={left:-Math.min(...proj),right:Math.max(...proj)};

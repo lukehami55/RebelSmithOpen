@@ -30,6 +30,10 @@ test('a mapped genus names the palm', () => {
   const p=paletteFor({biome:'southeast',lat:29.95,lon:-90.07});
   assert.equal(speciesOfTaxon('Washingtonia robusta',p),'fan');
   assert.equal(speciesOfTaxon('Sabal palmetto',p),'sabal');
+  assert.equal(speciesOfTaxon('Quercus Quercus rubra',p),'redoak');
+  assert.equal(speciesOfTaxon('Pinus ponderosa',p),'ponderosa');
+  assert.equal(speciesOfTaxon('Acer macrophyllum',p),'bigleaf');
+  assert.equal(speciesOfTaxon('Thuja plicata',p),'redcedar');
   assert.ok(PALMS.has(SPECIES[speciesOfTaxon('palm',p)][0]));
   assert.equal(speciesOfTaxon('Quercus virginiana',p),'liveoak');
   assert.equal(speciesOfTaxon('',p),null);

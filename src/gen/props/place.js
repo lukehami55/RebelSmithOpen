@@ -24,10 +24,10 @@ export class Rows {
 
 // Footprints: r a disc, or [half across, half along the facing]; class and height for the record.
 const FOOT={'sign.stop':['sign',.36,2.6],'sign.yield':['sign',.42,2.6],'sign.oneway':['sign',.4,2.5],'sign.street':['sign',.47,2.9],'sign.crossing':['sign',.42,2.6],'sign.speed':['sign',.32,2.6],'sign.bus':['sign',.25,2.6],'sign.route':['sign',.4,3],
-  cafe:['furniture',[1.03,.47],.9],
+  cafe:['furniture',[1.03,.47],.9],'lot.bollard':['furniture',.135,1.05],
   'signal.mast':['signal',.3,7],'utility.cabinet':['cabinet',[.6,.45],1.6],hydrant:['hydrant',.22,.9],mailbox:['mailbox',.24,1.3],'mailbox.cluster':['furniture',[.5,.4],1.6],
   'utility.transformer':['cabinet',[.77,.63],1.35],
-  'lamp.street':['lamp',.2,9],'lamp.residential':['lamp',.2,5.5],'lamp.highway':['lamp',.25,11],'lamp.flood':['lamp',.35,15],'pole.utility':['pole',.2,10.5],'pole.catenary':['lamp',.2,8.3],pylon:['tower',2,20],
+  'lamp.street':['lamp',.2,9],'lamp.residential':['lamp',.2,5.5],'lamp.highway':['lamp',.25,11.9],'lamp.flood':['lamp',.35,16],'pole.utility':['pole',.2,10.5],'pole.catenary':['lamp',.2,8.3],pylon:['tower',2,20],
   bench:['furniture',[.92,.38],1],bin:['furniture',.34,1.1],planter:['furniture',.62,1],newspaper:['furniture',[.5,.35],1.2],bikerack:['furniture',[.85,.4],1],shelter:['shelter',[1.75,.85],2.7]};
 export const footOf=kind=>FOOT[kind] ?? ['furniture',.3,1.5];
 /** The plan shape of a piece: `yaw` is its facing about +y, its local x runs across. */
@@ -70,7 +70,7 @@ export class Placer {
   place(kind,at,yaw,options,r=.09,h=3) {
     if (!at || !this.space.known(...at)) return false;
     const {tile}=this,[cls,,tall]=footOf(kind),[x,z]=at;
-    this.space.claim(cls,shapeOf(kind,x,z,yaw),{id:kind,y1:tall});
+    this.space.claim(cls,shapeOf(kind,x,z,yaw),{id:kind,y1:tall*(options?.sy ?? 1)});
     this.taken.push(at);
     if (!this.own(x,z)) return false;
     const y=tile.height(x,z),palette=finishes[kind];

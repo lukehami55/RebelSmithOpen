@@ -97,7 +97,7 @@ export function photosUnder(blocks,box) {
  * context: {roads, imagery, place (origin key), blocked(x,z) for the reading}.
  */
 export function planGrid(lot,context) {
-  const key=`${VERSION}|${context.place}|${lot.key}|${photosUnder(context.imagery?.blocks,lot.box)}|${lot.polys.length}|${lot.box.map(v=>Math.round(v*10)).join(',')}`;
+  const key=`${VERSION}|${context.place}|${lot.key}|${photosUnder(context.imagery?.blocks,lot.box)}|${lot.polys.length}|${lot.box.map(v=>Math.round(v*10)).join(',')}|${lot.whole?lot.capacity || 0:0}`;
   if (context.place && plans.has(key)) return plans.get(key);
   const plan=makeGrid(lot,context);
   if (context.place) {
@@ -150,10 +150,9 @@ function makeGrid(lot,{roads,imagery,evidence,blocked}) {
     if (found && found.power>best.power) best={theta:best.theta,alpha:a,list,...found,weight:found.power*.8,score:found.strength};
   }
   const sure=best && best.score>=SURE;
-  const theta=sure?best.theta:byAisle && byAisle.share>.55?byAisle.a:tries.length && ev && best && best.score>=1.8?best.theta:outline;
+  let theta=sure?best.theta:byAisle && byAisle.share>.55?byAisle.a:tries.length && ev && best && best.score>=1.8?best.theta:outline;
   const alpha=sure?best.alpha:Math.PI/2,sin=Math.sin(alpha);
-  const pitch=sure?best.pitch:PITCH;
-  const c=Math.cos(theta),s=Math.sin(theta);
+  let pitch=sure?best.pitch:PITCH;
   let halves=null,source='outline',phase=0,dv=DEPTH*sin+0;
   if (sure) {
     const read=bandsOf(best.list,ev.cells,theta,alpha,pitch,lot);
@@ -186,8 +185,13 @@ function makeGrid(lot,{roads,imagery,evidence,blocked}) {
   if (!halves && byAisle) {halves=fromAisles(aisles,theta,lot,dv);if (halves) source='aisles';}
   // Unmapped paving the photograph does not settle is laid along its drives (driveRuns), never packed by a guess at its outline.
   if (!halves && !lot.mapped) return null;
+  if (!halves && lot.capacity && !sure && !aisles.length && theta===outline) {
+    const fit=capacityFit(lot,theta,dv);
+    if (fit) ({halves,theta,pitch,phase}=fit);
+  }
   if (!halves) halves=fromOutline(lot,theta,dv);
   if (!halves?.length) return null;
+  const c=Math.cos(theta),s=Math.sin(theta);
   // Where the lines fall: from the photograph over every row it shows.
   if (sure) {
     const headOf=q=>{
@@ -439,6 +443,31 @@ export function fromAisles(aisles,theta,lot,dv,aisle=AISLE) {
     }
   }
   return halves;
+}
+
+// Only resolve a weak outline reading. A complete rectangular lot with
+// a credible car count can distinguish two otherwise plausible axes.
+// Centre the separators within the edges, leaving the same end margins
+// from either tile. Access lanes, obstructions and the final paving still
+// remove individual bays at placement time.
+function capacityFit(lot,outline,dv) {
+  const count=lot.capacity;
+  if (!lot.whole || !Number.isInteger(count) || count<4 || count>140 ||
+      lot.polys.length!==1 || lot.polys[0].holes?.length) return null;
+  let best=null;
+  for (const theta of [outline,wrap(outline+Math.PI/2)]) {
+    const [u0,v0,u1,v1]=spanOf(lot.polys,theta),span=u1-u0;
+    if (!(lot.area>=span*(v1-v0)*.94)) return null;
+    const halves=fromOutline(lot,theta,dv);
+    if (!halves.length) continue;
+    const n=Math.round(count/halves.length);
+    if (n<4 || Math.abs(n*halves.length-count)>Math.max(1,count*.05)) continue;
+    const pitch=(span-.5)/n;
+    if (pitch<2.5 || pitch>3.08) continue;
+    const score=Math.abs(pitch-PITCH)+(theta===outline?0:.12);
+    if (!best || score<best.score) best={score,theta,pitch,phase:u0+.25,halves};
+  }
+  return best;
 }
 
 /** An ordinary lot: a row along each long edge, double rows between, an aisle in front of every row; the slack shared at both edges. */

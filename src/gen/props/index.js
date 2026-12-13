@@ -1,14 +1,15 @@
 // Street furniture: signals, signs, lamps, hydrants, mailboxes, utility lines.
 // Mapped objects win; the rest follow ordinary local practice.
 import {samples,project,pointAt} from '../../core/line.js';
-import {Placer} from './place.js';
-import {sidewalkGroups} from './sidewalk.js';
+import {Placer,footOf} from './place.js';
+import {sidewalkGroups,rackGroup,hydrantOnWalk} from './sidewalk.js';
 import {gutterDrain} from './drain.js';
 import {roadNames} from './names.js';
 import {hashPoint,hashString,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {insideRing} from '../../world/clearance.js';
 import {overlaps} from '../../data/geography.js';
+import {spatialBins} from '../../data/spatial-bins.js';
 import {isMinor} from '../roads/network.js';
 import {signalSite,medianMarker,splitterMarker,stopSite} from './signals.js';
 import {Sink} from '../buildings/mesh.js';
@@ -33,6 +34,61 @@ export function lampFrontage(edge,p,fields,roofs,served=false) {
   if (edge.rural && edge.rank>=5 && !edge.curbed) return false;
   const point=[p.x,p.z,p.x,p.z];
   return !edge.rural && !fields.some(q=>q.box && overlaps(q.box,point,28)) || roofs.some(q=>q.box && overlaps(q.box,point,38));
+}
+
+// A mapped lamp serves a short stretch of kerb, not every street
+// in its tile. Check actual placements here and surveyed points
+// across seams, including those beyond the clearance grid's margin.
+function lighting(put) {
+  const {tile,space,own}=put,[w,n,e,s]=tile.bounds;
+  const adjacent=(tile.vectors.streetLamps ?? []).filter(([x,z])=>
+    !own(x,z) && x>w-36 && x<e+36 && z>n-36 && z<s+36);
+  return (x,z,r)=>{
+    const close=(a,b)=>(a-x)**2+(b-z)**2<r*r;
+    return space.near([x-r,z-r,x+r,z+r],c=>c.kind==='lamp' &&
+      (c.id==='lamp.street' || c.id==='lamp.residential' || c.id==='lamp.highway') &&
+      close(c.shape.x,c.shape.z)) || adjacent.some(p=>close(p[0],p[1]));
+  };
+}
+
+const FIXTURES={street_lamp:'lamp.street',bench:'bench',fire_hydrant:'hydrant',waste_basket:'bin',bus_shelter:'shelter',
+  bus_stop:'sign.bus',floodlight:'lamp.flood',bicycle_parking:'bikerack',power_tower:'pylon'};
+const NUDGES=Array.from({length:8},(_,k)=>[Math.cos(k*Math.PI/4),Math.sin(k*Math.PI/4)]);
+
+// Stay at the pin when possible. Search by distance rather than
+// accepting a 1.9 m shift before trying 60 cm in the next direction.
+function fixtureSpot(put,kind,x,z,ox,oz,yaw,y1) {
+  const options=y1?{y1}:{};
+  if (put.own(x,z) && put.fits(kind,x,z,yaw,options)) return [x,z];
+  for (const d of [.6,1.2,1.9]) for (const [dx,dz] of NUDGES) {
+    const a=x+dx*d,b=z+dz*d;
+    if (put.own(a,b) && put.fits(kind,a,b,yaw,options)) return [a,b];
+  }
+  const at=put.settle(kind,x,z,ox,oz,{yaw,max:4,...options});
+  return at && put.own(...at)?at:null;
+}
+
+// The same road boxes are consulted for every crossing, lamp, stop
+// and utility pole. Only build an index where there is enough work
+// to repay it. Ties retain the network's original traversal order.
+export function roadLookup(tile) {
+  const {network,vectors}=tile;
+  let bins;
+  if (network.edges.length>=96 && vectors.landmarks.length+(vectors.powerPoles?.length ?? 0)>=240) {
+    bins=spatialBins(tile.space.area);
+    for (const edge of network.edges) if (edge.service!=='driveway') bins.add(edge,edge.box,26);
+  }
+  return (x,z,r)=>{
+    let best=null;
+    const box=[x-r,z-r,x+r,z+r];
+    const edges=bins && r<=26 && tile.space.known(x,z)?bins.at(x,z):network.edges;
+    for (const edge of edges) {
+      if (edge.service==='driveway' || !overlaps(edge.box,box)) continue;
+      const hit=project(edge.points,x,z);
+      if (hit && hit.distance<r && (!best || hit.distance<best.distance)) best={...hit,edge};
+    }
+    return best;
+  };
 }
 
 export function generateProps(tile) {
@@ -127,15 +183,7 @@ export function generateProps(tile) {
     if (tip) say.keepRight(tip.spot,tip.yaw);
   }
   // Mapped fixtures.
-  const nearestRoad=(x,z,r)=>{
-    let best=null;
-    for (const edge of network.edges) {
-      if (edge.service==='driveway' || !overlaps(edge.box,[x-r,z-r,x+r,z+r])) continue;
-      const hit=project(edge.points,x,z);
-      if (hit.distance<r && (!best || hit.distance<best.distance)) best={...hit,edge};
-    }
-    return best;
-  };
+  const nearestRoad=roadLookup(tile);
   say.routes(edges);
   // Give-way points, and crossings of busy streets that no signal guards.
   for (const s of vectors.stops) if (s.kind==='give_way') {
@@ -194,18 +242,48 @@ export function generateProps(tile) {
     return {biome:region.biome,year,tall,alley,farm,cover:n?hit/n:0};
   };
   const mappedPoles=distributionPoles(tile,put,nearestRoad);
-  let mappedLamps=0;
+  const illuminated=lighting(put);
+  // Stop pins can share one landing. Use the pad's position for tile
+  // ownership, even when its original pin sits across the seam.
+  const busPads=new Set();
+  for (const pad of tile.walkPlan?.pads ?? []) {
+    let shelter=false,stop=false;
+    for (const p of pad.stops ?? []) if (p.kind==='bus_stop' || p.kind==='bus_shelter') {
+      busPads.add(p.x+','+p.z);
+      stop=true;
+      if (p.kind==='bus_shelter') shelter=true;
+    }
+    if (!stop) continue;
+    const {sign,side}=pad,at=pad.shelter;
+    if (shelter && at && pad.coverId==null) place('shelter',[at.x,at.z],at.yaw,{},0,1.2);
+    const road=at?null:nearestRoad(sign.x,sign.z,26);
+    const yaw=at?.yaw ?? (road?Math.atan2(road.dz*(side ?? road.side),-road.dx*(side ?? road.side)):0);
+    place('sign.bus',[sign.x,sign.z],yaw,{},.1,1.2);
+  }
   for (const f of vectors.landmarks) {
     if (!f.point) continue;
-    const [x,z]=f.point,kind={street_lamp:'lamp.street',bench:'bench',fire_hydrant:'hydrant',waste_basket:'bin',bus_shelter:'shelter',bus_stop:'sign.bus',
-      floodlight:'lamp.flood',bicycle_parking:'bikerack',power_tower:'pylon'}[f.kind];
+    const [x,z]=f.point;
+    // A surveyed post can guard the mouth of a path. Moving it
+    // onto a nearby verge would lose the opening it actually marks.
+    if (f.kind==='bollard') {
+      if (put.fits('lot.bollard',x,z) && !put.space.standing('lotFixture',{x,z,r:.15},{gap:.35})) {
+        const h=f.height>=.55 && f.height<=1.32?f.height:1.05;
+        place('lot.bollard',[x,z],0,{sy:h/1.05},.1,h);
+      }
+      continue;
+    }
+    let kind=FIXTURES[f.kind];
     if (!kind) continue;
+    if ((kind==='shelter' || kind==='sign.bus') && busPads.has(x+','+z)) continue;
     const road=nearestRoad(x,z,26);
     // A lamp mapped on a bridge stands on its deck, which is not ground here: never beneath it with its pole through the deck.
     if (kind==='lamp.street' && road?.edge.bridge && road.distance<road.edge.half+3) continue;
     const ox=road?(x-road.x)/(road.distance || 1):0,oz=road?(z-road.z)/(road.distance || 1):1;
     let yaw=road?Math.atan2(-ox,-oz):hashPoint(...fixedOf(x,z,tile.origin))%628/100;
-    if (kind==='lamp.street') mappedLamps++;
+    if (kind==='lamp.street' && f.height>=3.5 && f.height<=15) {
+      if (f.height<6.7) kind='lamp.residential';
+      else if (f.height>10.5) kind='lamp.highway';
+    }
     let throw_=0;
     // A floodlight looks at the middle of the nearest pitch, not at the road.
     if (kind==='lamp.flood') {
@@ -216,24 +294,20 @@ export function generateProps(tile) {
       }
       if (best && best.d>4) {yaw=Math.atan2(best.cx-x,best.cz-z);throw_=Math.max(18,Math.min(95,best.d));}
     }
+    // Mapped directions are clockwise from north. A bench faces
+    // along its local +z, as do the lamp arm and the shelter opening.
+    if (Number.isFinite(f.orientation) && f.orientation>=0 && f.orientation<=360 &&
+        (kind==='bench' || kind==='shelter' || kind==='lamp.street' || kind==='lamp.highway' || kind==='lamp.flood'))
+      yaw=Math.PI-f.orientation*Math.PI/180;
     // A seat faces the open, never a wall at arm's length.
     const walled=a=>[1,2,2.8].some(d=>tile.surfaceAt(x+Math.sin(a)*d,z+Math.cos(a)*d)==='building');
     if (kind==='bench' && walled(yaw)) {const other=[Math.PI,Math.PI/2,-Math.PI/2].map(d=>yaw+d).find(a=>!walled(a));if (other!==undefined) yaw=other;}
-    // A stop's shelter and sign stand on its pads (streetscape/walks.js busPads): the shelter on the shelter pad facing the street, the
-    // sign at the head of the boarding area.
-    const pad=kind==='shelter' || kind==='sign.bus'?(tile.walkPlan?.pads ?? []).find(p=>p.stops.some(s=>s.x===x && s.z===z) && (kind!=='shelter' || p.shelter)):null;
-    if (pad) {
-      const at=kind==='shelter'?pad.shelter:pad.sign;
-      // A mapped roof already supplies the shelter. The stop point still owns the sign.
-      if (kind==='shelter' && pad.coverId==null) place(kind,[at.x,at.z],at.yaw,{},0,1.2);
-      place('sign.bus',[pad.sign.x,pad.sign.z],yaw,{},.1,1.2);
-      continue;
-    }
-    // Where the map puts it, or the nearest room for it.
-    let spot=null;
-    for (const [dx,dz] of [[0,0],...Array.from({length:8},(_,k)=>[Math.cos(k*.785),Math.sin(k*.785)])]) for (const d of dx || dz?[.6,1.2,1.9]:[0]) if (!spot && put.fits(kind,x+dx*d,z+dz*d,yaw)) spot=[x+dx*d,z+dz*d];
-    spot??=put.settle(kind,x,z,ox,oz,{yaw,max:4});
-    place(kind,spot,yaw,throw_?{extra:throw_}:{},{bench:.4,shelter:0,pylon:1.5}[kind] ?? .1,kind.startsWith('lamp')?8:1.2);
+    if (kind==='bikerack' && rackGroup(put,x,z,yaw,f.capacity)) continue;
+    if (kind==='hydrant' && road && hydrantOnWalk(put,x,z,yaw)) continue;
+    const base=kind.startsWith('lamp.')?footOf(kind)[2]:null;
+    const height=base && f.height>=base*.62 && f.height<=base*1.35?f.height:base;
+    const spot=fixtureSpot(put,kind,x,z,ox,oz,yaw,height);
+    place(kind,spot,yaw,base?{sy:height/base,extra:throw_}:{},{bench:.4,shelter:0,pylon:1.5}[kind] ?? .1,height ?? 1.2);
   }
 
   // Utility poles along one side of the street, or down the alley; none where the line is buried. A line belongs to its road, not to
@@ -328,7 +402,7 @@ export function generateProps(tile) {
     const along=(every,phase,f)=>{for (let d=every*phase;d<edge.length-6;d+=every) if (d>edge.trimA+7 && d<edge.length-edge.trimB-7) f(pointAt(edge.points,d),d);};
     // Lamps: staggered on arterials, sparse on residential streets. Skip where the map already has them.
     const lit=edge.facts?.tags?.lit==='yes';
-    if ((urban || lit) && !edge.freeway && !mappedLamps) {
+    if ((urban || lit) && !edge.freeway) {
       const gap=major?44:edge.density>2.5?52:78;
       let k=0;
       along(gap,.5,(p,d)=>{
@@ -345,7 +419,7 @@ export function generateProps(tile) {
         for (const q of move?[pointAt(edge.points,d+shift),p]:[p]) {
           const rx=-q.dz*side,rz=q.dx*side;
           const spot=put.settle(kind,q.x+rx*off,q.z+rz*off,rx,rz,{max:2.6});
-          if (!spot || !clear(...spot,1.5) || q!==p && nearMast(...spot,8)) continue;
+          if (!spot || !clear(...spot,1.5) || q!==p && nearMast(...spot,8) || illuminated(...spot,Math.min(32,gap*.58))) continue;
           place(kind,spot,Math.atan2(-rx,-rz),{},.1,8);
           break;
         }
@@ -354,7 +428,7 @@ export function generateProps(tile) {
     if (edge.freeway && (urban || lit)) along(70,.4,p=>{
       if (!lampFrontage(edge,p,fields,roofs)) return;
       const rx=-p.dz,rz=p.dx,spot=put.settle('lamp.highway',p.x+rx*(edge.half+2),p.z+rz*(edge.half+2),rx,rz,{max:5,road:.8});
-      if (spot) place('lamp.highway',spot,Math.atan2(-rx,-rz),{},.14,10);
+      if (spot && !illuminated(...spot,32)) place('lamp.highway',spot,Math.atan2(-rx,-rz),{},.14,10);
     });
     if (urban && edge.curbed && !edge.link && !edge.roundabout) along(64,.38,(p,s)=>{
       if (s<edge.trimA+14 || edge.length-s<edge.trimB+14) return;
@@ -364,7 +438,9 @@ export function generateProps(tile) {
     if (urban && edge.curbed) along(118,(seed%70)/100+.15,p=>{
       const side=seed%3===0?1:-1,rx=-p.dz*side,rz=p.dx*side;
       const spot=put.settle('hydrant',p.x+rx*(edge.half+.55),p.z+rz*(edge.half+.55),rx,rz,{max:2});
-      if (spot && clear(spot[0],spot[1],2.5)) place('hydrant',spot,Math.atan2(-rx,-rz),{},.16,.8);
+      if (spot && clear(spot[0],spot[1],2.5) && !put.space.near([spot[0]-28,spot[1]-28,spot[0]+28,spot[1]+28],
+        c=>c.kind==='hydrant' && Math.hypot(c.shape.x-spot[0],c.shape.z-spot[1])<28))
+        place('hydrant',spot,Math.atan2(-rx,-rz),{},.16,.8);
     });
     // Covers in the roadway, and what stands on a downtown sidewalk.
     if (urban && !edge.freeway) along(74,(seed%53)/100+.2,p=>{

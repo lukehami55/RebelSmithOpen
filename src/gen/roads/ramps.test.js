@@ -9,12 +9,12 @@ import {buildSurfaceIndex,sampleSurface} from '../../world/surface-index.js';
 const bounds=[-8,-8,8,8],street=rectRegion([-8,-8,8,0]),sidewalk=rectRegion([-8,0,8,2]);
 const ramp={x:0,z:0,dx:.6,dz:-.8};
 
-function generate({ramps=[ramp],paths=[],walk=sidewalk,pavement=street,tile=bounds}={}) {
+function generate({ramps=[ramp],paths=[],walk=sidewalk,pavement=street,tile=bounds,crossings=[],areaBounds=bounds}={}) {
   const field={height:(x,z)=>.04*z*z+.02*x*z,normal:()=>{}};
   const slab=surfacePacket(meshRegion(intersect(walk,rectRegion(tile)),tile,2),'sidewalk',field);
-  const curb=signedDistance(pavement,bounds,4,()=>0);
+  const curb=signedDistance(pavement,areaBounds,4,()=>0);
   const surface=(x,z)=>curb(x,z)<0?'road':'sidewalk';
-  const pad=warningPads([slab],ramps,paths,tile,{pavement,walk},curb,surface);
+  const pad=warningPads([slab],ramps,paths,tile,{pavement,walk},curb,surface,crossings);
   if (!pad) return null;
   const packets=[slab],ground={bounds:tile,packets,index:buildSurfaceIndex(packets,tile)};
   const {position:p,index:ix,uv}=pad;
@@ -30,6 +30,24 @@ function generate({ramps=[ramp],paths=[],walk=sidewalk,pavement=street,tile=boun
   }
   return {area,p,uv};
 }
+
+test('tactile paving observations apply to their own approach only',()=>{
+  const q=(x,z,tactile_paving='no')=>({point:[x,z],tags:{tactile_paving}});
+  const setup={ramps:[{x:0,z:0,dx:0,dz:-1}],paths:[{crosswalk:true,points:[[0,-6],[0,1]]}]};
+  assert.equal(generate({...setup,crossings:[q(0,-4)]}),null);
+  assert.ok(generate({...setup,crossings:[q(4,-4),q(0,4)]}));
+  assert.ok(generate({...setup,crossings:[q(0,-4),q(0,-2,'yes')]}));
+  assert.equal(generate({ramps:[],paths:[{...setup.paths[0],streetTags:{tactile_paving:'no'}}]}),null);
+});
+
+test('many curb ramps over a gridded sidewalk yield the same draping as individual panels',()=>{
+  const tile=[0,-16,256,16],walk=rectRegion([0,0,256,12]),pavement=rectRegion([0,-16,256,0]);
+  const ramps=Array.from({length:12},(_,i)=>({x:i*20+8,z:0,dx:0,dz:-1}));
+  const run=ramps=>generate({tile,walk,pavement,ramps,areaBounds:tile});
+  const all=run(ramps),singles=ramps.map(q=>run([q]));
+  assert.deepEqual([...all.p],singles.flatMap(q=>[...q.p]));
+  assert.deepEqual([...all.uv],singles.flatMap(q=>[...q.uv]));
+});
 
 test('a skew crossing gets a complete curb-parallel panel draped over the ramp, once',()=>{
   const paths=[{crosswalk:true,points:[[1,1],[1,-3]]}];

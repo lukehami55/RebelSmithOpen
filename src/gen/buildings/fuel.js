@@ -95,8 +95,8 @@ const BEZEL=rgb('#252a30'),INNER=rgb('#101419'),LCD=rgb('#aed4cc'),LIT=[FINISH.l
 // A single blend hose per face. Precompute one continuous swept tube in pump coordinates.
 // Share four vertices at each bend, with radial normals instead of square, butt-jointed rods.
 const loop=[
-  [.665,2.005,.036],[.77,.53,.108],[.751,.398,.126],
-  [.695,.324,.14],[.615,.295,.15],[.535,.319,.157],[.479,.384,.162],
+  [.665,2.005,.036],[.77,.51,.11],[.747,.377,.13],
+  [.667,.305,.145],[.565,.302,.155],[.483,.377,.162],
   [.457,.495,.165],[.46,.95,.165]
 ];
 const rings=loop.map(([x,y,z],i)=>{
@@ -142,6 +142,10 @@ function dispenser(sink,F,u,y,band,look,seed,number,c,s) {
     // longer trim fade and the entire hose assembly together on the close fade.
     const G=(x,h,w)=>F(u+q*x,y+h,q*(d+w));
     const mark=(x0,x1,h0,h1,w,col,finish=FINE_PAINT)=>polygon(N,[G(x0,h0,w),G(x1,h0,w),G(x1,h1,w),G(x0,h1,w)],col,null,finish);
+    // A folded lip, service lock and joint delineate the access door.
+    mark(-.59,.59,.838,.856,.011,STEEL,FINE);
+    mark(.474,.518,.753,.799,.012,STEEL,FINE);
+    mark(.489,.503,.761,.789,.015,INNER,FINE_DARK);
     polygon(D,[G(-.59,.1,.006),G(.59,.1,.006),G(.59,.85,.006),G(-.59,.85,.006)],trim,null,[FINISH.paint,FADE.trim]);
     box(D,G,-.57,.33,.96,1.65,0,.036,INNER,PANEL,'b');
     box(D,G,.38,.54,1.025,1.39,0,.065,INNER,PANEL,'b');
@@ -162,7 +166,8 @@ function dispenser(sink,F,u,y,band,look,seed,number,c,s) {
     mark(-.012,.27,1.207,1.61,.042,STEEL,FINE);
     mark(.04,.216,1.526,1.553,.047,INNER);
     for (let i=0;i<3;i++) for (let j=0;j<3;j++) mark(.06+.052*i,.095+.052*i,1.26+.055*j,1.296+.055*j,.047,BEZEL);
-    // One row of grade keys, a colour tab above each.
+    // The keys share a recessed metal rail with individual colour tabs.
+    mark(-.474,.234,.995,1.119,.039,STEEL,FINE);
     for (let k=0;k<3;k++) {
       const x=-.46+k*.26;
       mark(x,x+.16,1.012,1.107,.043,YELLOW);

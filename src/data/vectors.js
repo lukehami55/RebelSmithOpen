@@ -160,6 +160,19 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
     const kind=marketArea(f,tags);
     if (kind) read(out.marketSites??=[],f,'market',{designation:kind});
   };
+  // The layout uses the complete parking outline while the paving pass
+  // uses only nearby pieces. Project each polygon once, preserving the
+  // same attributes in both views even across a tile boundary.
+  const parkingArea=(f,tags)=>{
+    const n=out.parkingFar.length;
+    const count=v=>/^\d+$/.test(v) && Number.isSafeInteger(+v)?+v:null;
+    readSite(out.parkingFar,f,'parking',{
+      surface:f.tags.surface || tags.surface,capacity:count(tags.capacity ?? f.tags.capacity) ?? 0,
+      accessible:count(tags['capacity:disabled']),trucks:count(tags['capacity:hgv'] ?? tags['capacity:truck']),
+      lit:tags.lit,
+    });
+    for (let i=n;i<out.parkingFar.length;i++) if (overlaps(out.parkingFar[i].box,padded)) out.parking.push(out.parkingFar[i]);
+  };
   for (const tile of layers[2]) {
     for (const f of tile.water ?? []) {
       if (f.type===3) {
@@ -181,7 +194,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
       if (/^(wood|forest)$/.test(cls)) read(out.woods,f,cls,{leafType:tags.leaf_type});
       else if (cls==='wetland') read(out.wetland,f,tags.wetland ?? 'wetland');
       else if (/^(beach|sand|dune)$/.test(cls)) read(out.sand,f,cls);
-      else if (/parking/.test(cls) && tags.parking!=='underground' && !readDeck(readSite,out,f,tags)) {read(out.parking,f,'parking',{surface:tags.surface});readSite(out.parkingFar,f,'parking');}
+      else if (/parking/.test(cls) && !['underground','street_side','lane'].includes(tags.parking) && !readDeck(readSite,out,f,tags)) parkingArea(f,tags);
       else if (/^(pitch|track)$/.test(cls)) readSite(out.pitches,f,cls,recreationTags(f.tags,tags));
       else if (cls==='playground') readSite(out.playgrounds,f,cls,recreationTags(f.tags,tags));
       else if (f.tags.subtype==='golf') readGolf(out.golf,f,cls,recreationTags(f.tags,tags));
@@ -198,8 +211,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
       if (context.markets) eventArea(f,tags);
       if (f.tags.subtype==='bridge' && f.type!==1 && reaches(f,padded,origin,BRIDGE_REACH)) {readBridgeFeature(out.bridges,f,tags,origin);continue;}
       if (f.type===3 && f.tags.class==='parking' && !['underground','street_side','lane'].includes(tags.parking) && !readDeck(readSite,out,f,tags)) {
-        read(out.parking,f,'parking',{surface:f.tags.surface ?? tags.surface,capacity:Number(tags.capacity) || 0});
-        readSite(out.parkingFar,f,'parking');
+        parkingArea(f,tags);
       }
       workOrField(out,f,tags,read,origin,padded);
       const list=POINT_LISTS[f.tags.class];
@@ -240,6 +252,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   // Road barriers mapped as lines: evidence for a freeway's median barrier (gen/roads/medians.js).
   out.guards=wide.filter(f=>/^(guard_rail|jersey_barrier|cable_barrier)$/.test(f.kind) && f.points).map(f=>({kind:f.kind,points:f.points,box:f.box ?? extent(f.points)}));
   out.floodlights=wide.filter(f=>f.kind==='floodlight' && f.point).map(f=>f.point);
+  out.streetLamps=wide.filter(f=>f.kind==='street_lamp' && f.point).map(f=>f.point);
   out.pylons=wide.filter(f=>f.point && f.kind==='transmission_tower');
   out.busStops=wide.filter(f=>f.point && /^(bus_stop|bus_shelter)$/.test(f.kind));
   // So are piers and docks, stretch by stretch.

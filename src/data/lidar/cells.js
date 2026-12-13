@@ -7,14 +7,26 @@ export function heightCells(points,list,building) {
   if (!(area>=LEAST) || list.length<60) return null;
   const [w,n,e,s]=building.box,step=Math.max(2,Math.min(4.5,Math.sqrt(area/1500))),cols=Math.max(1,Math.ceil((e-w)/step)),rows=Math.max(1,Math.ceil((s-n)/step));
   if (cols*rows>40000) return null;
-  const cells=new Map();
+  const cells=new Array(cols*rows);
   for (const i of list) {
     const k=Math.floor((points.x[i]-w)/step),j=Math.floor((points.z[i]-n)/step);
     if (k<0 || j<0 || k>=cols || j>=rows) continue;
-    const c=j*cols+k,held=cells.get(c);
-    if (held) held.push(points.y[i]);else cells.set(c,[points.y[i]]);
+    (cells[j*cols+k]??=[]).push(points.y[i]);
   }
   const y=new Float32Array(cols*rows).fill(NaN);
-  for (const [c,list2] of cells) y[c]=list2.sort((a,b)=>a-b)[Math.floor(list2.length*.6)];
+  for (let c=0;c<cells.length;c++) {
+    const heights=cells[c];
+    if (!heights) continue;
+    // Most cells have only a handful of points. Keep the sort stable
+    // but avoid an allocation and comparator calls for each small cell.
+    if (heights.length>32) heights.sort((a,b)=>a-b);
+    else for (let i=1;i<heights.length;i++) {
+      const h=heights[i];
+      let j=i;
+      while (j && heights[j-1]>h) {heights[j]=heights[j-1];j--;}
+      heights[j]=h;
+    }
+    y[c]=heights[Math.floor(heights.length*.6)];
+  }
   return {x0:w,z0:n,step,cols,rows,y};
 }

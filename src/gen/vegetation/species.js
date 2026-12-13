@@ -181,7 +181,19 @@ function paletteOf(region) {
 }
 
 /** Species for a crown. context: {conifer 0..1 likelihood, wooded, radius, slim (measured height over radius), street (planted by a street), noPalm (the map names it otherwise), random} */
-export function chooseSpecies(palette,{conifer=null,wooded=false,wet=false,radius=3,slim=0,street=false,noPalm=false,random}) {
+export function chooseSpecies(palette,{conifer=null,wooded=false,wet=false,radius=3,slim=0,street=false,noPalm=false,leafType,random}) {
+  // A recorded leaf class outranks spectral colour. A dark broadleaf
+  // street tree should not become a conifer in the shade of an office.
+  if (leafType==='palm') return speciesOfTaxon('palm',palette);
+  if (leafType==='needleleaved') return weighted(random,wooded && palette.wild || palette.conifer);
+  if (leafType==='broadleaved') {
+    if (!wooded && radius<2.2) {
+      const small=weighted(random,palette.small);
+      if (!CONIFERS.has(SPECIES[small][0]) && small!=='pinyon') return small;
+    }
+    const species=weighted(random,wooded && palette.woods || palette.broad);
+    return CONIFERS.has(SPECIES[species][0]) || species==='pinyon'?weighted(random,palette.broad):species;
+  }
   if (wet && !street && random()<.64) {
     const riparian=palette.woods.filter(([s])=>/^(cottonwood|alder|ash|redmaple|sycamore|elm|birch)$/.test(s));
     if (riparian.length) return weighted(random,riparian);
@@ -207,12 +219,18 @@ export function chooseSpecies(palette,{conifer=null,wooded=false,wet=false,radiu
 }
 
 /** Full instance sizing from species and measured radius/height. */
-export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity}={}) {
+export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity,span=null}={}) {
   const [form,,[a,b],lo,hi]=SPECIES[species],[H,R]=FORM_SIZE[form];
   let r=radius,h=height;
   if (PALMS.has(form)) {
     h=h ?? Math.min(Math.max(lo,limit),lo+(hi-lo)*random()**1.3);
     r=R*(.85+.3*random());
+    // A horizontal scale also widens the stem. Keep its collider within
+    // the 30 cm placement allowance and avoid widening low fronds over
+    // paths or traffic. Blend a little natural variation at the cap.
+    if (span>0 && (span<r || h>=(form==='fanpalm'?9:16))) {
+      r=span>R*1.25?R*1.05+r*.17:Math.max(R*.7,span);
+    }
   } else if (form==='saguaro') {
     h=h ?? lo+(hi-lo)*random()**1.6;
     r=R*(.8+.4*random());
@@ -233,14 +251,21 @@ export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity}={})
 }
 
 // Genera the map names, to the nearest form here; a palm only for palms.
-const GENERA=[[/quercus\s+virginiana|live\s*oak/i,'liveoak'],[/quercus|\boak/i,'oak'],[/platanus|sycamore|plane\s*tree/i,'sycamore'],[/\bacer\s+rubrum|red\s*maple/i,'redmaple'],[/\bacer\b|maple/i,'maple'],
+const GENERA=[
+  [/quercus\s+agrifolia|coast live oak/i,'coastoak'],[/quercus\s+rubra|red oak/i,'redoak'],[/acer\s+macrophyllum|bigleaf maple/i,'bigleaf'],
+  [/alnus|\balder\b/i,'alder'],[/populus\s+tremuloides|\baspen\b/i,'aspen'],[/liriodendron|tulip tree/i,'tulip'],[/carya|hickory/i,'hickory'],
+  [/pinus\s+ponderosa|ponderosa pine/i,'ponderosa'],[/pinus\s+resinosa|red pine/i,'redpine'],[/pinus\s+taeda|loblolly pine/i,'loblolly'],
+  [/pinus\s+elliottii|slash pine/i,'slash'],[/pinus\s+halepensis|aleppo pine/i,'aleppo'],[/picea\s+pungens|blue spruce/i,'bluespruce'],
+  [/thuja\s+plicata|western red ?cedar/i,'redcedar'],[/thuja|arborvitae/i,'arborvitae'],[/tsuga|hemlock/i,'hemlock'],
+  [/abies\s+balsamea|balsam fir/i,'balsam'],[/juniperus|juniper/i,'juniperus'],
+  [/quercus\s+virginiana|live\s*oak/i,'liveoak'],[/quercus|\boak/i,'oak'],[/platanus|sycamore|plane\s*tree/i,'sycamore'],[/\bacer\s+rubrum|red\s*maple/i,'redmaple'],[/\bacer\b|maple/i,'maple'],
   [/ulmus|zelkova|\belm/i,'elm'],[/tilia|linden|basswood/i,'linden'],[/fraxinus|\bash\b/i,'ash'],[/gleditsia|robinia|locust/i,'locust'],[/pyrus|\bpear/i,'pear'],[/magnolia/i,'magnolia'],
   [/ficus/i,'ficus'],[/lagerstroemia|crape|crepe/i,'crepe'],[/liquidambar|sweetgum/i,'sweetgum'],[/betula|birch/i,'birch'],[/populus|cottonwood|poplar/i,'cottonwood'],
   [/prunus|cherry|plum/i,'cherry'],[/malus|crab/i,'crabapple'],[/celtis|hackberry/i,'hackberry'],[/eucalyptus/i,'eucalyptus'],[/olea|olive/i,'olive'],[/jacaranda/i,'jacaranda'],
   [/pinus|\bpine/i,'whitepine'],[/picea|spruce/i,'spruce'],[/cupressus|cypress/i,'italian'],[/sequoia|redwood/i,'redwood'],[/pseudotsuga|douglas/i,'douglas']];
 const TAXA=[[/sabal|palmetto/i,'sabal'],[/washingtonia|fan palm/i,'fan'],[/phoenix|date palm/i,'date'],[/roystonea|royal palm/i,'royal'],[/cocos|coconut/i,'coconut'],
   [/syagrus|queen palm/i,'queen'],[/arecaceae|palmae|(^|[^a-z])palm/i,null]];
-/** A species from what the map says of a tree (genus, species, taxon), or null: only palms are told apart this way. */
+/** Closest available species from the tree's mapped taxon, or null. */
 export function speciesOfTaxon(taxon,palette) {
   if (!taxon) return null;
   for (const [re,species] of TAXA) if (re.test(taxon)) return species ?? (palette.palms?.[0]?.[0] ?? 'sabal');

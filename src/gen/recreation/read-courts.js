@@ -8,7 +8,7 @@ import {areaOf,boxCorners,boxesOverlap,depthInside,grow,lineDistance,rectFrame} 
 import {contrast,patch,ridge} from './evidence.js';
 import {COURTS,PAINTERS,courtFrames,courtLayouts} from './plan-court.js';
 
-const ALIAS={'beach_volleyball':'beachvolleyball',volley:'volleyball',streetball:'basketball',futsal:'basketball',netball:'basketball',padel:'tennis',paddle_tennis:'pickleball'};
+const ALIAS={'beach_volleyball':'beachvolleyball',volley:'volleyball',streetball:'basketball',netball:'basketball',padel:'tennis',paddle_tennis:'pickleball'};
 export function sportsOf(text) {
   return String(text ?? '').toLowerCase().split(/[;,/ ]+/).filter(Boolean).map(s=>ALIAS[s] ?? s);
 }
@@ -23,6 +23,7 @@ const turnBetween=(a,b)=>{
 function isBare(sport,f) {
   const c=COURTS[sport],L=f.hu*2,W=f.hv*2;
   if (sport==='basketball') return L<31;
+  if (sport==='futsal') return L<=43 && W<=25;
   return L<c.long*1.16 && W<c.wide*1.42;
 }
 
@@ -68,14 +69,17 @@ function guessSport(tile,p,f) {
 function readPad(tile,p) {
   const f=rectFrame(p.outer),tags=sportsOf(p.sport);
   let sport=tags.find(s=>COURTS[s]);
+  if (!sport && (!tags.length || tags.includes('multi') || tags.includes('team_sports')) && p.hoops>0 && f.hu<26) sport='basketball';
   if (!sport && (!tags.length || tags.includes('multi')) && f.hu<26 && !/grass/.test(p.surface)) sport=guessSport(tile,p,f);
   if (!sport || f.hu<3.2 || f.hv<2.2) return null;
+  if (sport==='futsal' && (f.hu<8 || f.hv<4.5)) return null;
   if (f.hu*2>140) return null;
   // Labels are sometimes wrong about size: a "tennis court" 14 m long is a pickleball court.
   if (sport==='tennis' && f.hu*2<17) sport='pickleball';
   if (sport==='volleyball' && (/sand/.test(p.surface) || sandy(tile,f))) sport='beachvolleyball';
   const overlay=sport==='tennis' && tags.includes('pickleball')?'pickleball':null;
-  return {id:String(p.id),p,f,sport,overlay,lit:Boolean(p.lit),surface:/sand/.test(p.surface)?'sand':/clay/.test(p.surface)?'clay':/asphalt/.test(p.surface)?'asphalt':'',bare:isBare(sport,f)};
+  const hoops=sport==='basketball' && Number.isInteger(p.hoops) && p.hoops>0 && p.hoops<=24?p.hoops:0;
+  return {id:String(p.id),p,f,sport,overlay,hoops,lit:Boolean(p.lit),surface:/sand/.test(p.surface)?'sand':/clay/.test(p.surface)?'clay':/asphalt/.test(p.surface)?'asphalt':/concrete/.test(p.surface)?'concrete':'',bare:isBare(sport,f)};
 }
 function sandy(tile,f) {
   const t=tile.imagery && patch(tile,f,f.hu*.7,f.hv*.7,.8)?.tone(()=>true);
@@ -85,13 +89,25 @@ function sandy(tile,f) {
 /** A single mapped court snapped to its true size. */
 function snapCourt(item) {
   const {f,sport}=item,c=COURTS[sport];
+  if (sport==='futsal') return {frame:f.shift(0,0,Math.min(20,f.hu-.2),Math.min(11,f.hv-.2)),sport};
   if (sport==='basketball') {
-    const half=f.hu*2<18.6 && f.hv*2>8.5,k=Math.min(1,(f.hv*2-.4)/c.wide);
-    // A near-square pad is a half court played toward one side.
-    if (half) return {frame:f.hu*2<f.hv*2*1.25?f.shift(0,0,Math.min(f.hu-.2,7.2),Math.min(f.hv-.2,7.62)):f.shift(0,0,f.hu-.2,f.hv-.2),sport,half:f.hu*2<16.5};
-    return {frame:f.shift(0,0,Math.min(f.hu-.2,14.3),Math.min(f.hv-.2,c.wide/2*Math.max(.8,k))),sport};
+    const half=item.hoops===1 || !item.hoops && f.hu*2<16.5 && f.hv*2>8.5;
+    return {frame:f.shift(0,0,Math.min(f.hu-.2,14.3),Math.min(f.hv-.2,c.wide/2)),sport,half};
   }
   return {frame:f.shift(0,0,c.long/2,c.wide/2),sport};
+}
+
+// The outline gives an axis, not which way a single hoop faces. Only
+// reverse it if the two key sides and foul stripe favour the other end.
+function hoopEnd(tile,f) {
+  if (!tile.imagery || f.hu<4 || f.hv<3.5) return f;
+  const k=Math.min(1,f.hv/7.62),key=1.83*k,u=f.hu-5.8*k;
+  function score(s) {
+    const a=f.at(s*u,-key),b=f.at(s*u,key);
+    return ridge(tile,a,b)+ridge(tile,a,f.at(s*f.hu,-key))+ridge(tile,b,f.at(s*f.hu,key));
+  }
+  const reverse=score(-1);
+  return reverse>8 && reverse>score(1)+6?f.turn(2):f;
 }
 
 function lineScore(tile,layout,frames) {
@@ -132,18 +148,22 @@ export function readCourts(tile,pitches) {
   }
   for (const item of items) {
     if (item.bare) continue;
-    const {f,sport}=item,layouts=courtLayouts(sport,f.hu,f.hv).slice(0,7);
+    const {f,sport}=item,layouts=courtLayouts(sport,f.hu,f.hv),pairs=Math.ceil(item.hoops/2);
+    // A surveyed pair count can resolve two equally plausible divisions
+    // of a large pad. Never shrink the sport to fit an impossible count.
+    const compatible=pairs?layouts.filter(l=>l.rows*l.count===pairs):[];
     let best=null;
-    for (const layout of layouts) {
+    for (const layout of (compatible.length?compatible:layouts).slice(0,7)) {
       const frames=courtFrames(f,layout),score=(tile.imagery?lineScore(tile,layout,frames):0)-layout.fit*4.5;
       if (!best || score>best.score) best={layout,frames,score};
     }
     const tight=areaOf({outer:item.p.outer,holes:[]})/(f.hu*f.hv*4)<.93;
-    pads.push({id:item.id,sport,frame:f,outline:tight?item.p.outer:null,courts:best.frames.map(frame=>({frame,sport})),surface:item.surface,overlay:item.overlay,lit:item.lit});
+    pads.push({id:item.id,sport,frame:f,outline:tight?item.p.outer:null,courts:best.frames.map((frame,i)=>({frame,sport,half:item.hoops===i*2+1})),surface:item.surface,overlay:item.overlay,lit:item.lit});
   }
   shareEdges(pads);
   const done=[];
   for (const pad of pads) {
+    for (const c of pad.courts) if (c.half) c.frame=hoopEnd(tile,c.frame);
     const inside=(u,v,m)=>pad.courts.some(c=>{const [x,z]=pad.frame.at(u,v),[a,b]=c.frame.local(x,z);return Math.abs(a)<c.frame.hu+m && Math.abs(b)<c.frame.hv+m;});
     const look=tile.imagery && patch(tile,pad.frame,pad.frame.hu,pad.frame.hv,.5);
     if (look) {

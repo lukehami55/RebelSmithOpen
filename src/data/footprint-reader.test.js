@@ -2,6 +2,30 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {footprintReader,selectBuildings} from './building-footprints.js';
 
+test('a duplicate can contribute a wall tint only to the matching volume',()=>{
+  const origin={centerLat:0,centerLon:0,mPerDegLat:1,mPerDegLon:1};
+  const item=(id,x,w,tags={})=>({type:3,id,tags,geom:[{outer:[[0,x],[0,x+w],[-10,x+w],[-10,x]],holes:[]}]});
+  const get=(fallback,tags={},parts=[])=>{
+    const a={building:[item('a',0,20,tags)],building_part:parts};
+    const q=selectBuildings([a],[{building:[fallback]}],[-5,-5,26,15],origin);
+    assert.equal(q.buildings.length,1);
+    assert.equal(q.buildings[0].source,'Overture');
+    return q.buildings[0];
+  };
+  const b=item('b',.2,20,{colour:'#d3c2b0'});
+  assert.equal(get(b).facadeColor,'#d3c2b0');
+  assert.equal(get(b,{facade_color:'#b4a995'}).facadeColor,'#b4a995');
+  const wing=item('wing',0,10,{colour:'beige',render_height:19});
+  assert.equal(get(wing).facadeColor,'');
+  const part=item('p',0,10,{height:20,building_id:'a'});
+  const block=get(wing,{has_parts:true},[part]);
+  assert.equal(block.facadeColor,'');
+  assert.equal(block.parts[0].facadeColor,'#f5f5dc');
+  assert.equal(get(item('loft',0,20,{colour:'gray',render_min_height:12})).facadeColor,'');
+  assert.equal(get(item('tall',0,20,{colour:'gray',render_height:65}),{height:12}).facadeColor,'');
+  assert.equal(get(item('bad',0,20,{colour:'not-a-color'})).facadeColor,'');
+});
+
 test('ownership and surroundings share projections but select independent building records',()=>{
   const origin={centerLat:0,centerLon:0,mPerDegLat:1,mPerDegLon:1},read=footprintReader(origin);
   const square=(x,d)=>[[-2,x],[-2,x+d],[-2-d,x+d],[-2-d,x]];

@@ -24,6 +24,25 @@ test('coarse island bends stay inside the lane boundary and keep an evidence-bas
   assert.equal(small.apronFinish,'concrete');
 });
 
+test('small traffic circles recover low foliage only with a distinct planted centre',()=>{
+  const ring={outer:circleRing(0,0,6,24),holes:[],width:5,box:[-6,-6,6,6],approaches:[{rank:4}]};
+  const sample=(ir,edge,color=[45,76,50])=>{
+    const tile={bounds:[-12,-12,12,12],height:()=>0,imagery:{
+      color:(x,z)=>Math.hypot(x,z)<2.6?color:[120,120,120],
+      ndvi:(x,z)=>Math.hypot(x,z)<2.6?ir:edge
+    }};
+    const [i]=roundaboutIslands(tile,{rings:[ring]}),pieces=[];
+    assembleIsland(i,tile,null,[],pieces);
+    return {i,pieces};
+  };
+  const {i,pieces}=sample(.57,.12);
+  assert.ok(i.lowBed>1.25 && !i.planting);
+  assert.equal(pieces.length,4);
+  assert.ok(pieces.every(p=>p.kind==='street.shrub' && p.h<.8 && Math.hypot(p.x,p.z)+p.r<i.lowBed));
+  for (const args of [[.57,.56],[.23,.01],[.56,.1,[108,149,93]],[.56,null],[.01,.01,[160,160,160]]])
+    assert.equal(sample(...args).pieces.length,0);
+});
+
 test('paired samples distinguish a dormant bed from uniform concrete and shade',()=>{
   const pale={fill:'concrete',confidence:.73},f=makeFrame(0,0,1,0,10,10);
   const finish=(level,ir,frame=f,reading=pale)=>roundFinish({imagery:{

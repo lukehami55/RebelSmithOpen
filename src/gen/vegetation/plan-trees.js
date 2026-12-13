@@ -45,7 +45,8 @@ function atRowEnd(ends,site,x,z,radius) {
 export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near(),orphans=[];
   const ends=measured && rowEnds(tile);
-  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,confidence=null,crownBase=null,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
+  const stands=tile.vectors.woods?.filter(p=>p.leafType==='broadleaved' || p.leafType==='needleleaved');
+  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
     if (source!=='mapped' && source!=='lidar' && site.cutAt?.(x,z)) return;
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
@@ -76,7 +77,9 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     const wet=!named && !cramped && (marsh.some(p=>within(p,x,z)) || site.bankAt?.(x,z));
     if (wet && conifer!=null) conifer*=.35;
     if (cramped && !height) {radius=Math.min(radius,source==='photo'?Math.max(2.7,radius*.86):2.7);conifer=conifer==null?.2:conifer*.6;}
-    species??=chooseSpecies(palette,{conifer,wooded,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,random});
+    if (!species && !leafType && stands?.length && site.woodAt?.(...at))
+      leafType=stands.find(p=>within(p,...at))?.leafType;
+    species??=chooseSpecies(palette,{conifer,wooded,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,leafType,random});
     // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';
     if (finish==='blue' && !managed) finish='mid';
@@ -86,7 +89,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     // Woods are of all ages; a stand of one height reads as a plantation.
     const age=height || !wooded?1:.62+.5*stand(...fixedOf(x,z,tile.origin),random);
     const rise=tile.rawHeight && !height && !managed?Math.hypot(tile.rawHeight(x+4,z)-tile.rawHeight(x-4,z),tile.rawHeight(x,z+4)-tile.rawHeight(x,z-4)):0;
-    const size=sizeOf(species,radius,height,random,{ratio:ratio*age*(1-Math.min(.2,Math.max(0,rise-1)*.06)),limit});
+    const size=sizeOf(species,radius,height,random,{ratio:ratio*age*(1-Math.min(.2,Math.max(0,rise-1)*.06)),limit,span});
     if (openEdge && size.radius>span+.2) {
       size.scaleXZ*=(span+.2)/size.radius;
       size.radius=span+.2;
@@ -151,7 +154,8 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const mapped=tile.vectors.trees ?? [];
   let stems=null;
   if (measured) for (const tree of mapped) {
-    if (!tree[2]?.taxon && !tile.railPlan?.treePits?.has(tree)) continue;
+    const t=tree[2];
+    if (!(t?.taxon || t?.leafType || t?.height || t?.radius || tile.railPlan?.treePits?.has(tree))) continue;
     (stems??=new Near()).add({x:tree[0],z:tree[1],tree});
   }
   const planted=new Set();
@@ -159,15 +163,13 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     // Grass running between two surveyed crowns can bridge their masks.
     // On maintained turf keep the opening recorded by the height survey.
     const radius=c.measured && site.lawnAt?.(c.x,c.z)?Math.min(c.radius,c.measured*1.18+.2):c.radius;
-    const stem=c.source==='lidar' && stems?.nearest(c.x,c.z,Math.min(2.2,radius+.75));
+    const stem=stems?.nearest(c.x,c.z,Math.min(2.2,radius+.75));
     if (stem && !planted.has(stem.tree) && inside(bounds,stem.x,stem.z)) {
       const t=stem.tree[2],species=speciesOfTaxon(t.taxon,palette),pit=site.transitPit?.(stem.tree);
-      if (species || pit) {
-        const count=trees.length;
-        push(stem.x,stem.z,{...c,species,named:!!species,radius:t.radius ?? radius,height:t.height ?? c.height,
-          source:'mapped',reach:2.5},pit);
-        if (trees.length>count) {planted.add(stem.tree);continue;}
-      }
+      const count=trees.length;
+      push(stem.x,stem.z,{...c,species,named:Boolean(t.taxon || t.leafType),leafType:t.leafType,
+        radius:t.radius ?? radius,measured:t.radius ?? c.measured,height:t.height ?? c.height,source:'mapped',reach:2.5},pit);
+      if (trees.length>count) {planted.add(stem.tree);continue;}
     }
     const pit=tile.railPlan?.treePits?.size && c.source==='lidar'?site.transitPit?.(c.x+','+c.z):null;
     push(c.x,c.z,{...c,radius,wooded:!pit && c.solitary<.3,reach:Math.max(1.2,Math.min(6,c.radius*.95)),
@@ -177,7 +179,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     const [x,z,t]=tree;
     if (planted.has(tree) || !inside(bounds,x,z) || index.some(x,z,(o,d)=>d<2.2)) continue;
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),5)),near=canopy?.index.nearest(x,z,3);
-    push(x,z,{radius:t.radius ?? near?.radius ?? 2.2+random()*1.8,height:t.height ?? null,finish:near?.finish,species:speciesOfTaxon(t.taxon,palette),named:Boolean(t.taxon || t.leafType),
+    push(x,z,{radius:t.radius ?? near?.radius ?? 2.2+random()*1.8,measured:t.radius,leafType:t.leafType,height:t.height ?? null,finish:near?.finish,species:speciesOfTaxon(t.taxon,palette),named:Boolean(t.taxon || t.leafType),
       conifer:/needle/.test(t.leafType ?? '')?1:t.leafType?0:near?.conifer ?? .2,source:'mapped',reach:2.5},site.transitPit?.(tree));
   }
   for (const row of tile.vectors.treeRows ?? []) {
@@ -259,7 +261,7 @@ function ordinary(tile,push,index) {
     const wood=v.woods?.find(p=>within(p,x,z));
     if (!wood || random()<(region.arid?.7:.1)) return;
     const leaf=wood.leafType ?? '';
-    push(x,z,{radius:2+random()*2.4,conifer:/needle/.test(leaf)?1:/broad/.test(leaf)?0:null,wooded:true,source:'woods'});
+    push(x,z,{radius:2+random()*2.4,leafType:leaf,conifer:/needle/.test(leaf)?1:/broad/.test(leaf)?0:null,wooded:true,source:'woods'});
   },anchorOf(tile.origin));
   // Yard trees: one or two per house, fewer in dry country.
   for (const b of v.buildings ?? []) {

@@ -32,6 +32,32 @@ function available(put,x,z,ux,uz,hu,hv,out) {
   return [-hu,hu].every(a=>[-hv,hv].every(b=>Math.abs(tile.height(...front(x,z,ux,uz,a,b))-h)<.065));
 }
 
+// A mapped capacity counts bicycles, not steel hoops. On a wide
+// paved apron, fit a row perpendicular to the kerb, two bikes per
+// hoop. Where the row cannot fit, retain the original single stand.
+export function rackGroup(put,x,z,yaw,capacity) {
+  if (!(capacity>2)) return false;
+  const ux=Math.cos(yaw),uz=-Math.sin(yaw),pitch=1.12,angle=yaw+Math.PI/2;
+  for (let n=Math.min(6,Math.ceil(capacity/2));n>=2;n--) {
+    const hu=n*pitch/2;
+    if (!available(put,x,z,ux,uz,hu,1,-1) && !available(put,x,z,ux,uz,hu,1,1)) continue;
+    const row=Array.from({length:n},(_,i)=>front(x,z,ux,uz,pitch*(i-(n-1)*.5),0));
+    if (!row.every(([a,b])=>put.own(a,b) && put.fits('bikerack',a,b,angle,{on:PAVED}))) continue;
+    for (const at of row) put.place('bikerack',at,angle,{},.2,1);
+    return true;
+  }
+  return false;
+}
+
+// Keep a surveyed hydrant in the furnishing strip on a paved block
+// when a continuous walk remains behind it. Inferred ones stay on turf.
+export function hydrantOnWalk(put,x,z,yaw) {
+  return put.tile.surfaceAt(x,z)==='sidewalk' &&
+    available(put,x,z,Math.cos(yaw),-Math.sin(yaw),.38,.3,-1) &&
+    put.fits('hydrant',x,z,yaw,{on:PAVED,soft:0}) &&
+    put.place('hydrant',[x,z],yaw,{},.16,.8);
+}
+
 export function sidewalkGroups(put) {
   const {tile}=put;
   let count=0;

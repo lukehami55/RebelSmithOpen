@@ -64,7 +64,10 @@ export function frontCuts(p,e,n) {
 function shopRow(p,e,edges,n) {
   const w=e.len/n,per=Math.max(1,Math.round(w/6.4));
   // Project the address pins onto the wall once, even on a long block.
-  const tenants=tenantsOn(p,e,edges,n*per),cuts=frontCuts(p,e,n);
+  // An arcade can bring the public walkway round the corner. Compare
+  // all of its exposed faces before assigning any one business pin.
+  const walls=p.gallery?edges.map(q=>p.gallery.some(g=>g.i===q.i)?{...q,role:'front'}:q):edges;
+  const tenants=tenantsOn(p,walls[e.i] ?? e,walls,n*per),cuts=frontCuts(p,e,n);
   return Array.from({length:n},(_,i)=>shopsOf(p,i,cuts[i],cuts[i+1],per,tenants.filter(q=>Math.floor(q.i/per)===i)));
 }
 function shopsOf(p,i,start,end,per,mine) {
@@ -228,13 +231,19 @@ function facade(sink,p,e,s0,s1,f,o) {
   }
   for (const q of shops) {
     if (touchesWall(p,e,q.s0+.42,q.s1-.42)) continue;
-    if (o.gallery && !q.t) {
+    if (o.gallery && !q.t && !p.biz?.tenants?.some(t=>t.food || /store|shop|boutique|market/.test(t.place?.category))) {
       const h=Math.min(3.4,o.gallery.y-y0-.65);
       pane(sink,e.F,q.s,y0+.02,q.width,h,OPEN.doorLite,f.shop,seed,.26);
       for (const [a,b] of [[q.s0+.4,q.s-q.width/2-.4],[q.s+q.width/2+.4,q.s1-.4]]) {
         const count=Math.floor((b-a)/1.9);
         for (let j=0;j<count;j++) pane(sink,e.F,a+(b-a)*(j+.5)/count,y0+.55,1.32,h-.55,OPEN.pair,f.shop,seed+j&255,.25);
       }
+    } else if (o.gallery) {
+      // Keep lights above the display under the measured soffit. A
+      // missing shop name is no reason to substitute a residential door.
+      const high=Math.min(y0+3.8,o.gallery.y-.38-band-.16);
+      shop(sink,p,e,q.s0,q.s1,f,{...o,y0,head:Math.max(y0+2.35,high),band,
+        t:q.t,d:q.s,dw:q.width,walk:true,name:''});
     } else if (!q.t && !p.biz?.tenants?.length && e.len>=22 && e.role==='front' && p.b.kind==='commercial' && !o.walk && q.s1-q.s0>3.6) {
       // A single commercial record can be a hall or showroom. Preserve
       // its actual approach and use larger glazed bays between piers.
@@ -310,18 +319,18 @@ function shop(sink,p,e,s0,s1,f,{y0,floor,head,band,top,random,seed,t,name,tile,p
 }
 
 /** Windows above the shops. */
-function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,contacts}) {
+function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,contacts,gallery}) {
   const n=storeys-1,y1=top-(f.look==='bracket'?1.25:1),H=y1-from,w=s1-s0;
   if (n<1 || H<1.9 || w<2) return;
   const fh=H/n;
   // Long or tall walls carry theirs in the shader.
   if (shaded(f,{top,storeys,contacts},from,w)) {facadeQuad(sink,e,s0+.45,s1-.45,from,y1,{floorH:fh,bay:2.3,style:(f.code===WALL.brick?16:0),colour:f.colour,seed});return;}
-  const broad=/pier|modern|plain|deco/.test(f.look) && f.wide && !side,pitch=side?3.1:broad?3.3:1.95,k=Math.max(1,Math.round((w-.9)/pitch)),step=(w-.9)/k,ww=broad?Math.min(2.5,step-.6):Math.min(1.05,step-.5);
+  const broad=/pier|modern|plain|deco/.test(f.look) && f.wide && !side,pitch=side?3.1:broad?3.3:gallery?2.65:1.95,k=Math.max(1,Math.round((w-.9)/pitch)),step=(w-.9)/k,ww=broad?Math.min(2.5,step-.6):Math.min(gallery?1.27:1.05,step-.5);
   if (ww<.5) return;
   const N=sink.near('bldgTrim',FADE.trim),adobe=f.look==='adobe';
   const frame=adobe?f.trim:mix(f.trim,[.3,.28,.25],luminance(f.trim)<.2?0:.15),sill={kind:'sill',colour:adobe?scale(f.colour,1.05):f.trim};
   for (let j=0;j<n;j++) for (let i=0;i<k;i++) {
-    const s=s0+.45+step*(i+.5),h=Math.min(adobe?1.2:broad?1.65:1.95,fh-.75),y=from+j*fh+(fh-h)*.45;
+    const s=s0+.45+step*(i+.5),h=Math.min(adobe?1.2:broad?1.65:gallery?2.48:1.95,fh-.75),y=from+j*fh+(fh-h)*.45;
     if (h<.7) continue;
     if (contacts?.some(([a,b])=>s+ww/2>a && s-ww/2<b)) continue;
     if (grade && grade(s)>y-.3) continue;
@@ -330,8 +339,14 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,cont
     if (adobe) box(N,e.F,s-ww/2-.18,s+ww/2+.18,y+h+.02,y+h+.22,0,.04,f.trim,[FINISH.wood,FADE.trim],'b');
     else if (f.lintel==='stone') box(N,e.F,s-ww/2-.14,s+ww/2+.14,y+h+.02,y+h+.26,0,.06,f.trim,[FINISH.concrete,FADE.trim],'b');
     else if (f.lintel==='arch' && f.look==='bracket') {
-      box(N,e.F,s-ww/2-.12,s+ww/2+.12,y+h+.02,y+h+.2,0,.12,f.trim,[FINISH.paint,FADE.trim],'b');
-      box(N,e.F,s-ww*.3,s+ww*.3,y+h+.2,y+h+.34,0,.14,f.trim,[FINISH.paint,FADE.trim],'b');
+      // A segmental lintel with a projecting keystone. Fewer faces
+      // than the two solid rectangular courses it replaces.
+      const half=ww/2+.12,at=(t,dy)=>e.F(s+t*half,y+h+.02+dy+.17*(1-t*t),.085);
+      for (let k=-2;k<2;k++) {
+        const a=k/2,b=a+.5;
+        polygon(N,[at(a,0),at(b,0),at(b,.15),at(a,.15)],f.trim,null,[FINISH.paint,FADE.trim]);
+      }
+      box(N,e.F,s-.105,s+.105,y+h+.13,y+h+.39,0,.12,f.trim,[FINISH.paint,FADE.trim],'b');
     }
   }
   if (!side && !adobe && n>0) box(sink.buf('bldgTrim','all',false),e.F,s0+.05,s1-.05,from-.16,from-.02,0,.07,f.trim,STONE,'bd');

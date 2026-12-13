@@ -19,7 +19,7 @@ const parse=value=>{
   try {return JSON.parse(value) ?? [];} catch {return [];}
 };
 // What the surveyor's own tags say of a street's lanes, calming and crossings.
-const STREET=/^(cycleway|busway|bus:lanes|lanes|separation|traffic_calming|junction|crossing|school_zone|rumble_strip|bus_bay|give_way)(:|$)/;
+const STREET=/^(cycleway|busway|bus:lanes|psv:lanes|lanes|separation|traffic_calming|junction|crossing|crossing_ref|tactile_paving|school_zone|rumble_strip|bus_bay|give_way)(:|$)/;
 const streetTagsOf=t=>Object.fromEntries(Object.entries(parse(t.source_tags)).filter(([key])=>STREET.test(key)));
 const list=value=>{const v=parse(value);return Array.isArray(v)?v:[];};
 

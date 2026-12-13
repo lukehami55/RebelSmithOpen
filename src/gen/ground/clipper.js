@@ -571,14 +571,22 @@ function horizontal(h) {
 }
 
 // ---- crossings within a beam ----
+// Remember a lone endpoint during the compulsory X update. Most surveyed
+// bends end just one edge at this height. -1 means none, -2 means several.
+let ending=-1;
 let nodes=0,nodeA=new Int32Array(256),nodeB=new Int32Array(256),nodeX=new Int32Array(256),nodeY=new Int32Array(256),rank=new Int32Array(256),keys=new Float64Array(256);
 function crossings(top) {
+  ending=-1;
   if (active<0) return true;
   const e0=E;
   let straight=true,last=-Infinity;
   // Where each edge leaves the beam. Nearly always they leave in the order they came.
   for (let e=active;e>=0;e=e0[e+NAEL]) {
-    const x=e0[e+TOPY]===top?e0[e+TOPX]:e0[e+BOTX]+round(D[(e>>1)+7]*(top-e0[e+BOTY]));
+    let x;
+    if (e0[e+TOPY]===top) {
+      ending=ending===-1?e:-2;
+      x=e0[e+TOPX];
+    } else x=e0[e+BOTX]+round(D[(e>>1)+7]*(top-e0[e+BOTY]));
     e0[e+CURX]=x;
     if (x<last) straight=false;
     last=x;
@@ -685,6 +693,16 @@ function meet(a,b,top) {
 // ---- top of a beam ----
 function topOfBeam(top) {
   const e0=E;
+  // Crossings only reorder the active edges. With one ordinary bend there
+  // can be no other ending neighbour to join, nor a horizontal to process.
+  // Peaks, horizontal continuations and ties retain the ordered scans below.
+  if (ending===-1) {beamY=top;return;}
+  if (ending>=0 && e0[ending+LML]>=0 && e0[e0[ending+LML]+DELTAY]!==0) {
+    beamY=top;
+    if (e0[ending+OUT]>=0) addPt(ending,e0[ending+TOPX],top);
+    advance(ending);
+    return;
+  }
   let e=active;
   while (e>=0) {
     if (e0[e+TOPY]!==top) {e=e0[e+NAEL];continue;}

@@ -35,10 +35,23 @@ function leafy({grid,seg},x,z,r) {
 export function registration({grid,seg},crowns) {
   const list=crowns.filter(c=>c.radius>1.4 && c.height>4);
   if (list.length<25) return [0,0];
+  // One-metre shifts are whole pixels on the imagery grid. Keep the
+  // five sample addresses instead of reprojecting each for every offset.
+  // Border samples can enter or leave the picture as the shift changes.
+  const stride=1/grid.step,fast=Number.isInteger(stride),inner=[],border=[];
+  const taps=[[0,0],[.5,0],[-.5,0],[0,.5],[0,-.5]];
+  for (const c of list) for (const [a,b] of taps) {
+    const x=c.x+a*c.radius,z=c.z+b*c.radius;
+    if (fast && x>=grid.w+4 && x<grid.e-4 && z>=grid.n+4 && z<grid.s-4)
+      inner.push(grid.index(x,z));
+    else border.push([x,z]);
+  }
   const score=(dx,dz)=>{
     let n=0;
-    for (const c of list) for (const [a,b] of [[0,0],[.5,0],[-.5,0],[0,.5],[0,-.5]]) {
-      const k=grid.index(c.x+dx+a*c.radius,c.z+dz+b*c.radius);
+    const delta=(dz*grid.width+dx)*stride;
+    for (let i=0;i<inner.length;i++) n+=seg.mask[inner[i]+delta];
+    for (const [x,z] of border) {
+      const k=grid.index(x+dx,z+dz);
       if (k>=0) n+=seg.mask[k];
     }
     return n;
@@ -55,7 +68,7 @@ export function registration({grid,seg},crowns) {
 /** -> crowns [{x,z,radius,height,conifer,finish,solitary,source,confidence}] */
 export function fuseCrowns(tile,canopy,lidar) {
   const read=lidar.filter(c=>c.height>=1.8);
-  if (!canopy) return read.map(c=>shape({x:c.x,z:c.z,radius:c.radius,height:c.height,crownBase:c.crownBase,conifer:null,finish:'mid',solitary:1,source:'lidar',confidence:1})).filter(Boolean);
+  if (!canopy) return read.map(c=>shape({x:c.x,z:c.z,radius:c.radius,height:c.height,crownBase:c.crownBase,conifer:null,finish:'mid',solitary:1,source:'lidar',confidence:1,measured:c.radius})).filter(Boolean);
   const [sx,sz]=registration(canopy,read),crowns=[];
   for (const c of read) {
     const alive=support(canopy,c.x+sx,c.z+sz,Math.max(1.5,c.radius+.5)),slim=c.height/Math.max(.5,c.radius);
@@ -72,7 +85,7 @@ export function fuseCrowns(tile,canopy,lidar) {
     crowns.push({x:c.x,z:c.z,radius:Math.max(.8,c.radius),height:c.height,conifer:bare?0:lean(near?.conifer ?? null,slim),finish:near?.finish ?? 'mid',
       crownBase:c.crownBase,aspect:near?.aspect,yaw:near?.yaw,solitary:near?.solitary ?? 1,source:'lidar',confidence:alive ?? .5,measured:c.radius,slim});
   }
-  const split=join(canopy,crowns,sx,sz);
+  const split=join(canopy,crowns,sx,sz,tile.vectors?.trees);
   const seen=grow(canopy,crowns,sx,sz);
   // Shrubs below an open desert tree often share its green mask. A
   // measured canopy there should not grow to include the whole island.
@@ -124,8 +137,9 @@ function opening({grid,seg,layers},a,b,sx,sz) {
 }
 
 /** Several measured tops inside one lone crown of the photo are one broad tree. */
-function join(canopy,crowns,sx,sz) {
+function join(canopy,crowns,sx,sz,trees) {
   const index=new Near(crowns),gone=new Set(),split=new Set();
+  let stems;
   for (const p of canopy.crowns) {
     if (p.solitary<.5 || p.radius<2.2) continue;
     const x=p.x-sx,z=p.z-sz,list=[];
@@ -134,7 +148,20 @@ function join(canopy,crowns,sx,sz) {
     list.sort((a,b)=>b.height-a.height);
     const [top,...rest]=list;
     if (list.length>4 || rest.some(c=>c.height<top.height*.45)) continue;
-    if (rest.some(c=>opening(canopy,top,c,sx,sz))) {
+    // Aerial leaves of adjacent street trees often touch. Two separate
+    // mapped stems corroborated by two tops must not collapse to one.
+    let separate=false;
+    if (trees?.length>1) {
+      stems??=new Near(trees.map(([x,z])=>({x,z})));
+      let first=null;
+      for (const c of list) {
+        const t=stems.nearest(c.x,c.z,Math.min(2.2,c.radius+.75));
+        if (!t) continue;
+        if (first && Math.hypot(t.x-first.x,t.z-first.z)>2.2) {separate=true;break;}
+        first??=t;
+      }
+    }
+    if (separate || rest.some(c=>opening(canopy,top,c,sx,sz))) {
       split.add(p);
       for (const c of list) c.openEdge=true;
       continue;
@@ -150,13 +177,21 @@ function join(canopy,crowns,sx,sz) {
 
 /** Widens measured crowns to the canopy the photo shows around them. Returns the share of photo canopy they cover. */
 function grow({grid,seg},crowns,sx,sz) {
-  const index=new Near(crowns),area=new Map();
+  const index=new Near(crowns),area=new Map(),cells=new Map();
   let all=0,held=0;
   for (let j=0,k=0;j<grid.height;j++) for (let i=0;i<grid.width;i++,k++) {
     if (!seg.mask[k] || (i+j)&1) continue;
     const x=grid.x(i)-sx,z=grid.z(j)-sz;
     let best=null,gap=Infinity;
-    index.some(x,z,(c,d)=>{const g=d-c.radius;if (g<gap) {gap=g;best=c;}return false;});
+    const key=index.key(x,z);
+    let list=cells.get(key);
+    if (!list) cells.set(key,list=index.neighbours(x,z));
+    for (const c of list) {
+      const dx=c.x-x,dz=c.z-z,reach=gap+c.radius;
+      if (reach<=0 || dx*dx+dz*dz>reach*reach) continue;
+      const g=Math.hypot(dx,dz)-c.radius;
+      if (g<gap) {gap=g;best=c;}
+    }
     all++;
     if (gap<=0) held++;
     if (best && gap<Math.min(2.6,.4+best.radius*.6)) area.set(best,(area.get(best) ?? 0)+.5);
@@ -179,7 +214,7 @@ function heightRatio(crowns) {
 function shape(c) {
   if (c.height && c.height>6 && c.height/c.radius>5) {
     if (c.radius<.9 && c.solitary>.6) return null;
-    c.radius=c.height/5;
+    c.radius=c.openEdge?Math.min(c.height/5,c.measured+.2):c.height/5;
   }
   return c;
 }

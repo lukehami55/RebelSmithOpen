@@ -6,6 +6,7 @@ import {ringEdges} from './flat.js';
 import {readPublicWalls,touchesWall,venueOf} from './public-wall.js';
 import {planGallery,buildGallery} from './gallery.js';
 import {Sink} from './mesh.js';
+import {WALL} from './style.js';
 
 const ring=[[0,0],[24,0],[24,16],[0,16]],building={id:'hall',box:[0,0,24,16],area:384,outer:ring};
 function block() {
@@ -44,6 +45,19 @@ test('a gallery reaches the outer corner, keeps the entrance clear and reserves 
   const {meshes,colliders}=sink.output();
   assert.ok(meshes.every(m=>m.position.every(Number.isFinite)));
   assert.deepEqual(colliders.map(c=>[c.x,c.z]),covers.flatMap(c=>c.posts));
+});
+
+test('a measured return ties shop finishes together while keeping the mapped material and entrance choices',()=>{
+  const p=block(),tile=scene();
+  p.seed=15;p.b.facadeMaterial='stone';
+  const front={look:'modern',code:WALL.stone,colour:[.52,.4,.34],door:1};
+  p.finish={main:{fronts:[front,{...front,door:2,colour:[.05,.06,.07]}]},pal:{}};
+  planGallery(p,tile,[]);
+  const {fronts,side}=p.finish.main;
+  assert.equal(fronts[0].look,'bracket');
+  assert.equal(fronts[0].colour,fronts[1].colour);
+  assert.equal(side.code,WALL.stone);
+  assert.deepEqual(fronts.map(f=>f.door),[1,2]);
 });
 
 test('a service lane, mapped walk or missing survey prevents unsafe gallery supports',()=>{

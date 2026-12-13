@@ -8,6 +8,10 @@ const metres=value=>{
 };
 const paint=value=>typeof value==='string' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(value)
   ? value.length===4?value.replace(/[\da-f]/gi,'$&$&'):value : '';
+const namedPaint=new Map(Object.entries({beige:'#f5f5dc',black:'#000000',white:'#ffffff',silver:'#c0c0c0',
+  gray:'#808080',grey:'#808080',brown:'#a52a2a',red:'#ff0000',green:'#008000',blue:'#0000ff',
+  tan:'#d2b48c',yellow:'#ffff00',orange:'#ffa500',cream:'#fffdd0',pink:'#ffc0cb'}));
+const mapTint=value=>paint(value) || namedPaint.get(typeof value==='string'?value.toLowerCase():'') || '';
 const footprintArea=ring=>Math.abs(ring.reduce((sum,[x,z],i)=>{
   const [a,b]=ring[(i+1)%ring.length];
   return sum+x*b-a*z;
@@ -147,7 +151,7 @@ function tileFootprints(tiles,layer,source,bounds,origin,read) {
         roofOrientation:t.roof_orientation,
         roofDirection:t.roof_direction==null || t.roof_direction===''?null:Number(t.roof_direction),
         minLevel:metres(t.min_floor),
-        facadeColor:paint(t.facade_color),
+        facadeColor:paint(t.facade_color) || (source==='OpenFreeMap'?mapTint(t.colour):''),
         roofColor:paint(t.roof_color),
         facadeMaterial:t.facade_material,
         roofMaterial:t.roof_material,
@@ -245,6 +249,28 @@ function passages(under,parent,low) {
   return covered+raised>parent.area*.55?[under]:[];
 }
 
+// The fallback map often depicts a coloured wing within a much larger
+// compound. A match for duplicate suppression alone is not a match for
+// paint. Require agreement in both directions and at the same elevation.
+function borrowTint(host,feature,shared) {
+  const area=netArea(feature);
+  const matches=(p,intersection)=>{
+    const other=netArea(p);
+    if (Math.min(other,area)<.86*Math.max(other,area) || Math.abs(footOf(feature)-footOf(p))>1.5) return false;
+    if (feature.height>5 && p.height>0 && Math.abs(feature.height-p.height)>Math.max(3,p.height*.16)) return false;
+    return (intersection ?? sharedArea(feature,p))>=Math.max(area,other)*.84;
+  };
+  let target=null;
+  if (matches(host,shared)) target=host;
+  else for (const p of host.parts ?? []) if (matches(p)) {
+    if (target) return;
+    target=p;
+  }
+  if (!target || target.facadeColor) return;
+  target.facadeColor=feature.facadeColor;
+  target.facadeColorSource='OpenFreeMap';
+}
+
 /** touching: every footprint that reaches into bounds, however far its centre; else those whose centre lies inside. */
 export function selectBuildings(overture,open,bounds,origin,{touching=false,read=footprintReader(origin)}={}) {
   // A building's parts are read as far as they go, wherever its tile ends.
@@ -264,7 +290,10 @@ export function selectBuildings(overture,open,bounds,origin,{touching=false,read
         // Two records of one building: its way and the relation that holds it.
         if (feature.source==='Overture' && other.id!==feature.id) return feature.area>other.area*.85 && other.area>feature.area*.85 && sharedArea(feature,other)>=Math.min(netArea(feature),netArea(other))*.93;
         const shared=sharedArea(feature,other);
-        return shared>=Math.min(netArea(feature),netArea(other))*(feature.source==='OpenFreeMap' ? .69 : .81);
+        const fallback=feature.source==='OpenFreeMap';
+        if (shared<Math.min(netArea(feature),netArea(other))*(fallback?.69:.81)) return false;
+        if (fallback && feature.facadeColor && other.source==='Overture') borrowTint(other,feature,shared);
+        return true;
       });
       if (duplicate) {merged+=Number(owned(feature));continue;}
       index.add(feature);

@@ -41,6 +41,7 @@ import {crossingOf,medianCuts} from './crossings.js';
 import {corridor,areaOf,rectRegion,intersect,subtract,polygonRegion,toPolygons} from '../ground/clip.js';
 import {planLandings} from './landings.js';
 import {readCrossing} from './read-crossing.js';
+import {buildNetwork} from '../roads/network.js';
 import {fitDiamondFixtures} from '../recreation/fixtures.js';
 import {shadowBowls} from '../recreation/read-transition.js';
 
@@ -56,6 +57,23 @@ test('a narrow green shoulder needs repeated road paint and rejects foliage and 
   assert.deepEqual(readRoad({...tile,imagery:survey(()=>[24,130,85])},edge),[]);
   const [lane]=readRoad(tile,edge,{'cycleway:left':'shared_lane'},true);
   assert.deepEqual([lane.kind,lane.side],['sharrow',1]);
+});
+
+test('one surveyed bike lane remains on one side and carries its buffer and direction',()=>{
+  const road={id:'test',cls:'secondary',points:[[-60,0],[60,0]],box:[-60,0,60,0],oneway:0,
+    facts:{cycleway:'lane',tags:{'cycleway:left':'lane','cycleway:left:width':'5 ft','cycleway:left:buffer':"2'"}}};
+  for (const streetTags of [{},{'cycleway:left':'lane'}]) {
+    const e=buildNetwork([{...road,streetTags}]).edges[0];
+    const lanes=readRoad(tile,e,e.streetTags);
+    assert.equal(lanes.length,1);
+    assert.equal(lanes[0].side,-1);
+    assert.ok(Math.abs(lanes[0].width-1.524)<.001 && Math.abs(lanes[0].buffer-.6096)<.001);
+  }
+  const e={...road,length:120,half:6,rank:5,oneway:true};
+  for (const tags of [{cycleway:'opposite_lane'},{'cycleway:left':'lane','cycleway:left:oneway':'-1'}])
+    assert.deepEqual(readRoad(tile,e,tags).map(b=>[b.kind,b.side,b.direction]),[['bike',-1,-1]]);
+  assert.deepEqual(readRoad(tile,e,{'psv:lanes':'designated|yes|yes'}).map(b=>[b.kind,b.side,b.direction]),[['bus',-1,1]]);
+  assert.equal(readRoad(tile,e,{'psv:lanes':'yes|designated|yes'}).length,0);
 });
 
 test('competition lanes survive missing stripe pixels, plain water produces no equipment',()=>{

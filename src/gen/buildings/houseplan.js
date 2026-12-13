@@ -1,6 +1,6 @@
 // Design of one house relative to its own floor (y=0): wings, roof pieces, garage
 // and entry. Needs no terrain. Measured roofs choose the pieces where they are trusted.
-import {solid,ridgeOf,SIDE,within} from './roof.js';
+import {solid,ridgeOf,SIDE,within,mappedForm,mappedProfile} from './roof.js';
 import {decompose} from './wings.js';
 import {wallFaces,runs} from './faces.js';
 import {nearestOnLine} from './poly.js';
@@ -128,13 +128,16 @@ export function designHouse(o) {
   let {storeys}=massing;
   const m=wings[0].rect,W=m[2]-m[0],D=m[3]-m[1],short=Math.min(W,D),ratio=Math.max(W,D)/short;
   const alongFront=front%2===1?'u':'v',across=alongFront==='u'?'v':'u',longAxis=W>=D?'u':'v';
-  const axis=seen?.axis ?? (ratio>1.16?longAxis:old && area<150?across:alongFront);
-  const hipped=random()<district.hip && !(storeys===1.5);
+  let axis=seen?.axis ?? (ratio>1.16?longAxis:old && area<150?across:alongFront);
+  let hipped=random()<district.hip && !(storeys===1.5);
   let slope=district.pitch*(.94+Math.round(random()*3)*.05);
   const maxRise=storeys<=1?3.1:3.5;
   slope=Math.min(slope,maxRise/(short/2));
   if (o.style.roofCode===1) slope=Math.min(slope,.42);
   if (seen && seen.pitch>7) slope=Math.max(.1,Math.min(1.5,Math.round(Math.tan(seen.pitch*Math.PI/180)*24)/24));
+  const form=!seen && mappedForm(o.b);
+  const profile=form && mappedProfile(o.b,form,o.f,wings[0],slope,maxRise);
+  if (profile) ({axis,hipped,slope}=profile);
   let eave=eaveFor(storeys);
   if (seen) eave=Math.max(2.2,seen.eave+slope*district.over*.5);
   else if (massing.mapped) {
@@ -142,7 +145,17 @@ export function designHouse(o) {
     eave+=Math.max(-.12,Math.min(.35,(massing.mapped-now)*.5));
   }
   const ov=district.over,rake=hipped?ov:Math.min(ov,.32);
-  const solids=[finish(solid({rect:m.slice(),rot:wings[0].rot,eave,slope,axis,type:'gable',hip:hipped?[true,true]:[false,false],hipped,storeys,main:true}))];
+  const solids=[finish(solid({rect:m.slice(),rot:wings[0].rot,eave,slope,axis,type:profile?.type ?? 'gable',
+    rise:profile?.rise,hip:hipped?[true,true]:[false,false],hipped,storeys,main:true}))];
+  if (profile && o.b.height>0) {
+    // A mapped total height includes the roof. Do not lower a wall
+    // through the top floor if its stated height contradicts its count.
+    const target=o.b.height-o.lift-(ridgeOf(solids[0])-eave);
+    if (target>=Math.max(2.45,eaveFor(storeys)-.45) && target<=eaveFor(storeys)+1.25) {
+      eave=target;
+      solids[0]=solid({...solids[0],eave});
+    }
+  }
   function finish(s) {
     // A ridge end that meets its other half (joins) is a plain end: no hip, no overhang.
     if (s.joins?.length && s.type==='gable' && s.hip) {
@@ -163,6 +176,10 @@ export function designHouse(o) {
   const gWing=garage?garage.run.solid:-1;
   wings.slice(1).forEach((w,i)=>{
     const k=i+1,p=w.parent>=0?solids[w.parent]:null;
+    if (form==='flat') {
+      solids.push(finish(solid({rect:w.rect.slice(),rot:w.rot,eave,slope:0,axis,type:'flat',storeys,parent:w.parent,side:w.side})));
+      return;
+    }
     if (w.rot || p?.rot) {
       const cw=w.rect[2]-w.rect[0],cd=w.rect[3]-w.rect[1],st=p?.storeys ?? storeys,span=Math.min(cw,cd);
       solids.push(finish(solid({rect:w.rect.slice(),rot:w.rot,eave:p?.eave ?? eave,slope:Math.min(slope,(ridgeOf(solids[0])-eave)/(span/2)),axis:cw>=cd?'u':'v',type:'gable',
@@ -240,7 +257,7 @@ export function designHouse(o) {
   const plan={solids:pieces,eave,slope,front,storeys,axis:main.axis,hipped:main.hipped,symmetric,ov,measured:Boolean(fit),fit:fit && {before:fit.before,after:fit.after},
     garage:garage?{...anchor(garage.run,garage.s),w:garage.w,doors:garage.doors,solid:garage.run.solid,run:garage.run.len}:null,
     door:door?{...anchor(door.run,door.s),free:door.free,runLen:door.run.len,s:door.s,solid:door.run.solid}:null};
-  if (!fit) addFrontGable(plan,o,list,garage,door);
+  if (!fit && !profile) addFrontGable(plan,o,list,garage,door);
   addPorch(plan,o,door);
   addBrow(plan,o,garage);
   return plan;
@@ -263,7 +280,7 @@ export function designTownhouse(o) {
       const gs=flip?s0+w-.45-gw/2:s0+.45+gw/2,ds=withGarage?(flip?s0+beside:s0+w-beside):s0+(flip?w-1.3:1.3);
       if (withGarage && w>gw+1.9) plan.garages.push({...anchor(run,gs),w:gw,doors:[gw],solid:run.solid,run:w});
       plan.doors.push({...anchor(run,ds),free:[s0,s0+w],runLen:2,s:ds,solid:run.solid});
-      if (!plan.measured && run.solid===0 && main.axis===alongFront && (i+k)%2===0 && plan.storeys>1) {
+      if (!plan.measured && !mappedForm(o.b) && run.solid===0 && main.axis===alongFront && (i+k)%2===0 && plan.storeys>1) {
         const gable=Math.min(w*.86,5.2),c=s0+w/2,slope=Math.min(plan.slope*1.1,plan.slope*depth*.9/(gable/2));
         const a=[run.u0+run.ru*(c-gable/2),run.v0+run.rv*(c-gable/2)],b=[run.u0+run.ru*(c+gable/2)-run.nu*depth,run.v0+run.rv*(c+gable/2)-run.nv*depth];
         const over=[.3,.3,.3,.3];

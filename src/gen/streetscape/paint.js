@@ -79,7 +79,7 @@ export function sharrowAt(e,side) {
  * junction's crosswalk runs from corner to corner). Its bars run with the traffic and its lines along it, as MUTCD 3B.18 draws them.
  * Nothing is painted where the pavement gives way to walk or grass (paint.off), nor inside a crosswalk this one yields to (paint.avoid).
  */
-export function crosswalk(paint,p,half,{style='continental',width=2.75,pitch=1.22,colour='white',rainbow=false,skew=false,tracks,contrast}={},shape={}) {
+export function crosswalk(paint,p,half,{style='continental',width=2.75,pitch=1.22,colour='white',rainbow=false,skew=false,paired=false,tracks,contrast}={},shape={}) {
   const k=shape.k ?? 0;
   let lo=-(shape.left ?? half)+.3,hi=(shape.right ?? half)-.3;
   // Local (f along the street, r across) to the leaning frame, and to the ground.
@@ -114,19 +114,28 @@ export function crosswalk(paint,p,half,{style='continental',width=2.75,pitch=1.2
   if (rainbow) {
     const colours=[[.61,.095,.09],[.76,.28,.06],[.8,.62,.09],[.12,.42,.18],[.085,.26,.53],[.37,.14,.48]];
     colours.forEach((c,i)=>panel(width*i/6,width*(i+1)/6,lo,hi,c));
+  } else if (style==='surface') {
+    // The contrasting paving itself marks the crossing. No white bars.
+    panel(0,width,lo,hi,[.34,.32,.28]);
   } else if (style==='brick' || style==='decorative') {
     panel(0,width,lo,hi,style==='brick'?[.39,.18,.115]:[.15,.28,.39]);
     for (let v=lo+.4;v<hi-.2;v+=pitch/2) poly([[.12,v-.06],[width-.12,v+.08],[width-.12,v+.18],[.12,v+.04]],[.56,.5,.39]);
   } else if (style!=='lines') {
     // Bars centred on the street's middle, as many as fit between the kerbs.
-    const n=Math.floor((hi-lo)/pitch),shift=style==='zebra' || skew?pitch*.35:0,w=pitch*.245,first=(lo+hi)/2-(n-1)/2*pitch;
+    // A paired zebra groups two straight bars per repeat, with a wider
+    // interval before the next pair. Keep the same approximate paint area.
+    if (paired) pitch*=2;
+    const n=Math.floor((hi-lo)/pitch),shift=!paired && (style==='zebra' || skew)?pitch*.35:0,w=pitch*(paired?.32:.245),first=(lo+hi)/2-(n-1)/2*pitch;
     // Continue by whole repeats up to each measured ramp. Keep all
     // original centres fixed even if only one end is visible on a tile.
     const extra=(side,last)=>shape.flare?.[side]?Math.max(0,Math.floor((shape.flare[side]-last-w-.3)/pitch)):0;
     const before=extra('left',-first),after=extra('right',first+(n-1)*pitch);
     for (let i=-before;i<n+after;i++) {
       const r=first+i*pitch;
-      poly([[0,r-w-shift/2],[width,r-w+shift/2],[width,r+w+shift/2],[0,r+w-shift/2]]);
+      if (paired) {
+        poly(rect(0,width,r-w,r-pitch*.075));
+        poly(rect(0,width,r+pitch*.075,r+w));
+      } else poly([[0,r-w-shift/2],[width,r-w+shift/2],[width,r+w+shift/2],[0,r+w-shift/2]]);
     }
   }
   if (style==='lines' || style==='ladder' || style==='brick' || style==='decorative') for (const d of [0,width]) panel(d-.1,d+.1,lo,hi);

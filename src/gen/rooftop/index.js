@@ -1,7 +1,7 @@
 import {planFlat,planGarage} from '../garages/plan.js';
 import {sitesOf} from '../../data/sites.js';
 import {hydrate} from '../buildings/plan.js';
-import {frame,centroid} from '../buildings/poly.js';
+import {frame,centroid,area,orientedBox} from '../buildings/poly.js';
 import {contains,fits,bounds,rectangle,clamp,overlapsRect,photographed} from './geometry.js';
 import {readRoofObjects,sunny} from './read.js';
 import {onRoof} from './beds.js';
@@ -40,13 +40,18 @@ function evidenceCache(tile,p) {
 }
 const usable=new Set(['warehouse','office','hotel','midrise','tower','apartment','civic','school','strip','pad','retail','bigbox','mainstreet','canopy','parking']);
 const centre=s=>s.point ?? (s.outer?centroid(s.outer):null);
-function marks(tile,p,air,solar,entry) {
-  const out=[],angle=p.reg.angle,ring=p.reg.ring,holes=p.b.holes ?? [];
-  const seen=new Set();
-  for (const site of [...air,...solar]) {
-    const at=centre(site);if (!at || !contains(ring,holes,...at)) continue;
-    const [x,z]=at,isAir=site.kind==='air';
-    if (!isAir && site.outer && p.b.area>2400 && (site.box[2]-site.box[0])*(site.box[3]-site.box[1])>850) {
+function marks(tile,p,records,entry) {
+  const out=[],ring=p.reg.ring,holes=p.b.holes ?? [];
+  let seen;
+  for (const {site,at} of records) {
+    const box=p.b.box;
+    if (box && (at[0]<box[0]-1 || at[0]>box[2]+1 || at[1]<box[1]-1 || at[1]>box[3]+1)) continue;
+    if (!contains(ring,holes,...at)) continue;
+    let [x,z]=at,angle=p.reg.angle;
+    const isAir=site.kind==='air',location=site.raw?.location;
+    if (/^(ground|surface|land|outdoor_ground|wall|facade|water|floating)$/.test(location)) continue;
+    if (!isAir && site.outer && p.b.area>2400 && Math.abs(area(site.outer))>850) {
+      seen??=new Set();
       const key=site.box.map(Math.round).join(',');
       if (!seen.has(key) && tile.imagery) {
         const id=[site.id,site.outer,site.holes].join('/');
@@ -56,10 +61,25 @@ function marks(tile,p,air,solar,entry) {
       }
       seen.add(key);continue;
     }
-    const dims=site.outer?bounds(site.outer.map(q=>frame(x,z,angle).local(...q))):null;
-    const width=dims?dims[2]-dims[0]:isAir?16:5.6,depth=dims?dims[3]-dims[1]:isAir?16:3.8;
+    // Thin photovoltaic banks are often turned relative to the building.
+    // Boxing them in the building frame filled the access aisles with
+    // modules. Keep exact surveyed rectangles even across imagery gaps.
+    let width=isAir?16:5.6,depth=isAir?16:3.8,mapped=/^(roof|rooftop)$/.test(location);
+    if (site.outer) {
+      if (site.holes?.length) continue;
+      const box=site.outer.length<=48?orientedBox(site.outer):null;
+      if (box && box.area>0 && Math.abs(area(site.outer))>=box.area*(isAir?.68:.94)) {
+        ({cx:x,cz:z,w:width,d:depth,angle}=box);
+        mapped=true;
+      } else {
+        const f=frame(x,z,angle),[u,v,a,b]=bounds(site.outer.map(q=>f.local(...q)));
+        width=a-u;depth=b-v;
+        mapped=false;
+      }
+    }
     const w=isAir?clamp(Math.min(width,depth),8,25):width,d=isAir?w:depth;
-    if (photographed(tile.imagery,{x,z,w,d,angle}) && fits(x,z,w,d,angle,ring,holes,.3)) out.push({type:isAir?'helipad':'solar',x,z,w,d,angle,confidence:1,blue:false});
+    if ((mapped || photographed(tile.imagery,{x,z,w,d,angle})) && fits(x,z,w,d,angle,ring,holes,.3))
+      out.push({type:isAir?'helipad':'solar',x,z,w,d,angle,confidence:1,blue:false,mapped});
   }
   return out;
 }
@@ -91,6 +111,7 @@ function shaded(tile,p,q) {
 export function planRooftop(tile) {
   if (tile.rooftopPlan) return tile.rooftopPlan;
   const air=sitesOf(tile,'air').filter(q=>q.cls==='helipad' || q.raw?.aeroway==='helipad'),solar=sitesOf(tile,'solar');
+  const marksOnTile=[...air,...solar].map(site=>({site,at:centre(site)})).filter(q=>q.at);
   const sites=planSites(tile),buildings=tile.buildingPlan?.buildings ?? [];
   const farms=[...sitesOf(tile,'nursery','farm').filter(q=>q.outer),...(tile.vectors.farmland ?? [])];
   for (const p of buildings) {
@@ -111,7 +132,7 @@ export function planRooftop(tile) {
     if (!p.flat && !p.design && !p.parts && !usable.has(p.kind)) continue;
     // An open garage's roof is its top deck (gen/garages): nothing stands on it.
     if (p.kind==='parking' && (planGarage(p.reg.local,{levels:p.massing?.storeys}) || planFlat(p.reg.local))) continue;
-    const entry=evidenceCache(tile,p),observed=marks(tile,p,air,solar,entry);
+    const entry=evidenceCache(tile,p),observed=marksOnTile.length?marks(tile,p,marksOnTile,entry):[];
     if (p.kind==='canopy') {
       const rows=readCanopy(tile,p,solar);
       if (rows.length) {

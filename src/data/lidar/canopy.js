@@ -1,4 +1,5 @@
 // Canopy height model and individual crowns.
+import {linearCells} from './linear.js';
 const LOW=2,HIGH=45;
 
 /** Which points are tree returns. `roofTop(index)` is a building's height above ground, NaN when unknown. */
@@ -31,28 +32,10 @@ export function dropLinear(points,picked,footprints) {
   }
   const cols=Math.floor(e-w)+1,rows=Math.floor(s-n)+1;
   if (cols*rows>4e6) return picked;
-  // Per 1 m cell: count, x, z, xx, zz, xz, h, hh. Coordinates are relative to the box, so sums stay small.
-  const FIELDS=8,sums=new Float64Array(cols*rows*FIELDS),cellOf=i=>Math.floor(points.z[i]-n)*cols+Math.floor(points.x[i]-w);
-  for (const i of picked) {
-    const c=cellOf(i)*FIELDS,x=points.x[i]-w,z=points.z[i]-n,h=points.hag[i];
-    sums[c]++;sums[c+1]+=x;sums[c+2]+=z;sums[c+3]+=x*x;sums[c+4]+=z*z;sums[c+5]+=x*z;sums[c+6]+=h;sums[c+7]+=h*h;
-  }
-  const linear=new Uint8Array(cols*rows),t=new Float64Array(FIELDS);
-  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
-    if (!sums[(j*cols+i)*FIELDS]) continue;
-    t.fill(0);
-    for (let b=Math.max(0,j-2);b<=Math.min(rows-1,j+2);b++) for (let a=Math.max(0,i-2);a<=Math.min(cols-1,i+2);a++) {
-      const c=(b*cols+a)*FIELDS;
-      if (sums[c]) for (let k=0;k<FIELDS;k++) t[k]+=sums[c+k];
-    }
-    const count=t[0];
-    if (count<5) continue;
-    const mx=t[1]/count,mz=t[2]/count,xx=t[3]/count-mx*mx,zz=t[4]/count-mz*mz,xz=t[5]/count-mx*mz;
-    const root=Math.sqrt(((xx-zz)/2)**2+xz*xz),thin=Math.sqrt(Math.max(0,(xx+zz)/2-root)),wide=Math.sqrt((xx+zz)/2+root);
-    if (thin>.42 || wide<1 || wide<2.6*thin) continue;
-    const h=t[6]/count,vary=Math.sqrt(Math.max(0,t[7]/count-h*h));
+  const linear=new Uint8Array(cols*rows),cellOf=i=>Math.floor(points.z[i]-n)*cols+Math.floor(points.x[i]-w);
+  linearCells(points,picked,w,n,cols,rows,5,(i,j,h,vary,mx,mz)=>{
     if (h>4 && vary<2.2 && h-2*vary>3 || footprints?.beside(w+mx,n+mz)>=0) linear[j*cols+i]=1;
-  }
+  });
   return picked.filter(i=>!linear[cellOf(i)]);
 }
 
@@ -96,12 +79,21 @@ export function fillPits(source,cols,rows,passes=2) {
     const next=height.slice();
     for (let j=1;j<rows-1;j++) for (let i=1;i<cols-1;i++) {
       const c=j*cols+i;
-      let n=0;
+      let n=0,peak=0;
       for (let b=-cols;b<=cols;b+=cols) for (let a=-1;a<2;a++) {
-        if ((a || b) && height[c+a+b]>0) around[n++]=height[c+a+b];
+        const h=height[c+a+b];
+        if ((a || b) && h>0) {around[n++]=h;if (h>peak) peak=h;}
       }
-      if (n<5) continue;
-      const list=around.subarray(0,n).sort(),mid=list[n>>1];
+      // Most cells cannot be pits even at the maximum neighbouring
+      // height. Sort only the remaining short lists in the scratch buffer.
+      if (n<5 || height[c]>=peak*.62) continue;
+      for (let q=1;q<n;q++) {
+        const h=around[q];
+        let k=q;
+        while (k>0 && around[k-1]>h) {around[k]=around[k-1];k--;}
+        around[k]=h;
+      }
+      const mid=around[n>>1];
       if (height[c]<mid*.62) next[c]=mid;
     }
     height=next;
@@ -187,12 +179,14 @@ export function segmentCrowns({cols,rows,cell,height}) {
     }
     if (top) {label[c]=seeds.length;seeds.push({c,i,j,h:height[c],soft:h});}
   }
-  const heap=new Heap(),saddle=new Map();
+  const heap=new Heap(),saddle=new Map(),size=new Float64Array(seeds.length).fill(1);
   for (const seed of seeds) heap.push(seed.soft,seed.c);
+  const dx=[-1,1,0,0],dz=[0,0,-1,1];
   while (heap.size) {
     const c=heap.pop(),own=label[c],seed=seeds[own],i=c%cols,j=(c-i)/cols;
     const limit=crownLimit(seed.h)/cell,floor=Math.max(LOW-.4,seed.h*.28);
-    for (const [a,b] of [[i-1,j],[i+1,j],[i,j-1],[i,j+1]]) {
+    for (let side=0;side<4;side++) {
+      const a=i+dx[side],b=j+dz[side];
       if (a<0 || b<0 || a>=cols || b>=rows) continue;
       const q=b*cols+a;
       if (label[q]>=0) {
@@ -204,13 +198,12 @@ export function segmentCrowns({cols,rows,cell,height}) {
       }
       if (height[q]<floor || soft[q]>soft[c]+.35 || (a-seed.i)**2+(b-seed.j)**2>limit*limit) continue;
       label[q]=own;
+      size[own]++;
       heap.push(soft[q],q);
     }
   }
   // Two tops with almost no dip between them are one broad crown.
   const parent=seeds.map((_,k)=>k),find=k=>{while (parent[k]!==k) k=parent[k]=parent[parent[k]];return k;};
-  const size=new Float64Array(seeds.length);
-  for (const k of label) if (k>=0) size[k]++;
   for (const [key,low] of [...saddle].sort((a,b)=>b[1]-a[1] || a[0]-b[0])) {
     let p=find(Math.floor(key/1e6)),q=find(key%1e6);
     if (p===q) continue;

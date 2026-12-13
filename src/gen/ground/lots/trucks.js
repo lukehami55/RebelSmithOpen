@@ -8,7 +8,7 @@ import {collide,comesNear,corners} from './stalls.js';
 
 // Places that serve rigs; lots named for them (rest areas map their truck lots apart, named so).
 export const RIGS=/truck.?stop|truckstop|travel.?(cent|plaza|stop)|truck_gas|service.?plaza/i;
-const NAMED=/truck|hgv|lorry|semi|rig/i;
+const NAMED=/truck|hgv|lorry|semi|\brigs?\b/i;
 const WIDE=4,LONG=22.5,SLANT=62*Math.PI/180,LANE=13,INSET=1.2,CLEAR=18,AREA=2500;
 // Across a row: the stall's reach; along it: one stall to the next.
 const DEEP=LONG*Math.sin(SLANT)+WIDE*Math.cos(SLANT),PITCH=WIDE/Math.sin(SLANT),MODULE=DEEP+LANE;
@@ -18,7 +18,8 @@ const areaOf=ring=>Math.abs(ring.reduce((s,[x,z],i)=>{const [a,b]=ring[(i+1)%rin
 /** Mapped lots laid out for rigs: named so, or beside a truck stop or travel centre, and large. */
 export function rigLots(tile) {
   const v=tile.vectors,places=(v.places ?? []).filter(q=>RIGS.test(`${q.category} ${q.name}`));
-  return (v.parking ?? []).filter(l=>overlaps(l.box,tile.padded) && (NAMED.test(l.name ?? '') ||
+  return (v.parking ?? []).filter(l=>overlaps(l.box,tile.padded) && l.trucks!==0 &&
+    (l.trucks>=4 && (l.capacity?l.trucks>=l.capacity*.65:l.trucks*260>=areaOf(l.outer)) || NAMED.test(l.name ?? '') ||
     places.some(q=>q.x>l.box[0]-250 && q.x<l.box[2]+250 && q.z>l.box[1]-250 && q.z<l.box[3]+250)) && areaOf(l.outer)>AREA);
 }
 

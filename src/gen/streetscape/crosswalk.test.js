@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cornerLean,crossingCandidate,crossingOf,tangentAt,wayAcross} from './crossings.js';
 import {crosswalk} from './paint.js';
+import {readCrossing} from './read-crossing.js';
 import {stopLine,CROSSWALK,BAR_GAP} from '../roads/control.js';
 
 // A junction at the origin: the arm runs east; its neighbours leave at the given angles (degrees clockwise from east, +z south).
@@ -58,6 +59,22 @@ test('a crosswalk is painted on the pavement only, in whole pieces',()=>{
   const lines=[];
   crosswalk({polygon(o,dx,dz,shape) {lines.push(shape);}},{x:0,z:0,dx:1,dz:0},6,{style:'lines'},{k:.5});
   assert.ok(lines.length>0 && lines.every(s=>s.every(([f,r])=>Math.abs(f-.5*r)<.2 || Math.abs(f-.5*r-2.75)<.2)));
+});
+
+test('paired zebra bars, contrast paving and surveyed paint colour survive missing imagery',()=>{
+  const paint=(markings,colour)=>{
+    const p={x:0,z:0,dx:1,dz:0},out=[];
+    const obs=readCrossing(null,p,6,{'crossing:markings':markings,'crossing:markings:colour':colour});
+    crosswalk({polygon(o,dx,dz,shape,rgb){out.push({shape,rgb});}},p,6,obs);
+    return out;
+  };
+  const bars=paint('zebra:paired','yellow');
+  assert.ok(bars.length>=4 && bars.length%2===0);
+  const r=bars.map(b=>b.shape.reduce((v,q)=>v+q[1]/4,0));
+  assert.ok(r[1]-r[0]<r[2]-r[1]);
+  assert.deepEqual(bars[0].rgb,[.87,.62,.11]);
+  const blocks=paint('surface');
+  assert.ok(blocks.length && blocks.every(b=>b.rgb[0]<.6));
 });
 
 test('a street\'s direction is read over a few metres, not one segment',()=>{

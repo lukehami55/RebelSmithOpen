@@ -48,7 +48,7 @@ function classify(tags,raw,type) {
     return null; // Road and rail alignments cannot provide a reliable bridge elevation.
   }
   const equipment=raw.playground ?? tags.playground ?? (tags.subtype==='playground'?tags.class:null);
-  if (type===1 && playgroundEquipment.has(equipment)) return [`playground_${equipment}`,'play-equipment',equipment];
+  if (playgroundEquipment.has(equipment)) return [`playground_${equipment}`,'play-equipment',equipment];
   if (type===1 && ['map','board','sign'].includes(raw.information)) return ['information_board','fixture'];
   if (type===1 && (raw.man_made==='lighting' || ['mast','tower'].includes(raw.man_made) && raw['tower:type']==='lighting')) {
     return ['floodlight','fixture'];
@@ -225,7 +225,7 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
         if (point && model?.[0]==='transmission_tower' && source==='Overture') towers.push(point);
         if (points?.length>1 && (kind==='power_line' || raw.power==='line')) lines.push({points,voltage:Number(String(raw.voltage ?? '').split(';')[0]) || 0,cables:Number(raw.cables) || 0,id});
         // A tower on a tile's edge owns footprints and crowns in the next tile: neighbours must know of it too.
-        if (point ? !contains(profile==='upright'?near:bounds,...point) : !overlaps(box,profile ? pads : bounds)) continue;
+        if (point ? !contains(profile==='upright' || profile==='play-equipment'?near:bounds,...point) : !overlaps(box,profile==='play-equipment'?near:profile ? pads : bounds)) continue;
         if (points && points.length<2 || outer && outer.length<3) continue;
         const identity=`${source}/${kind}/${id}/${box.map(n=>Math.round(n*2)).join(',')}`;
         if (dedup.has(identity)) continue;
@@ -242,7 +242,14 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
           orientation:Number(t.direction ?? raw.direction), backrest:raw.backrest!=='no',
           color:raw.colour ?? raw.color ?? '', fenceType:t.fence_type ?? raw.fence_type ?? '',
         };
-        if (equipment) feature.equipment=equipment;
+        if (equipment) {
+          feature.equipment=equipment;
+          const value=String(t.direction ?? raw.direction ?? '').trim().toUpperCase();
+          const index=['N','NE','E','SE','S','SW','W','NW'].indexOf(value);
+          feature.orientation=index>=0?index*45:value && Number(value)>=0 && Number(value)<=360?Number(value):NaN;
+          const seats=Number(raw['swing:seats'] ?? raw.seats ?? t.seats);
+          if (equipment==='swing' && Number.isInteger(seats) && seats>=1 && seats<=8) feature.seats=seats;
+        }
         if (profile==='deck') feature.floating=(t.floating ?? raw.floating)==='yes' || (t.floating ?? raw.floating)===true;
         if (profile==='deck' && /^(yes|public)$/.test(raw.access ?? t.access) && /^(yes|public)$/.test(raw.foot ?? t.foot ?? 'yes')) feature.publicWalk=true;
         if (profile==='upright') feature.tags=uprightTags(raw);

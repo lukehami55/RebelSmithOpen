@@ -59,7 +59,7 @@ function bareWidth(imagery,tone,x,z,nx,nz) {
  */
 export function shoreClass({kind,strip:s,mid=null,sand,marsh,wall,houses,steep,h,hard=0,edge=0,surf=1,fetch=400,bare=0,tall=1}) {
   const salt=kind==='ocean' || kind==='bay',live=s?s.live ?? (s.v>.2?1:0):null;
-  if (wall) return hard>.5?'quay':'wall';
+  if (wall) return wall==='quay' || hard>.5?'quay':'wall';
   if (sand) return 'beach';
   // Pavement to the edge of water a boat can use.
   if (hard>.55 && (salt && surf<.6 || kind==='river' || kind==='canal' || kind==='basin' || fetch>60 && kind==='lake')) return 'quay';
@@ -104,6 +104,35 @@ export function shoreClass({kind,strip:s,mid=null,sand,marsh,wall,houses,steep,h
   return tall<1 && h<(kind==='pond'?.45:.3)?'marsh':'wild';
 }
 
+// Water works span the padded tile and include quays with no landmark
+// record. A wall crossing the bank cannot hold up a length of the bank.
+function mappedBanks(vectors,box) {
+  const edges=[];
+  for (const features of [vectors.works,vectors.landmarks]) for (const f of features ?? []) {
+    if (!/^(quay|seawall|retaining_wall|breakwater)$/.test(f.kind) || f.box && !overlaps(f.box,box,5)) continue;
+    const line=f.points ?? f.outer;
+    if (!line?.length) continue;
+    for (let i=f.points?1:0;i<line.length;i++) {
+      const a=line[i?i-1:line.length-1],b=line[i],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz);
+      if (l<.1) continue;
+      const w=Math.min(a[0],b[0])-5,e=Math.max(a[0],b[0])+5,n=Math.min(a[1],b[1])-5,s=Math.max(a[1],b[1])+5;
+      if (e<box[0] || w>box[2] || s<box[1] || n>box[3]) continue;
+      edges.push({w,e,n,s,a,b,ux:dx/l,uz:dz/l,kind:f.kind});
+    }
+  }
+  if (!edges.length) return null;
+  return (x,z,nx,nz)=>{
+    let wall=false;
+    for (const edge of edges) {
+      if (x<edge.w || x>edge.e || z<edge.n || z>edge.s || Math.abs(nx*edge.ux+nz*edge.uz)>.65) continue;
+      if (segmentDistance(x,z,edge.a,edge.b)>=5) continue;
+      if (edge.kind==='quay') return 'quay';
+      wall=true;
+    }
+    return wall;
+  };
+}
+
 /** Cover of a bare strip by what it looks like. */
 export const bareCover=s=>!s?'gravel':s.l>150 && s.warm>.07?'sand':s.warm>.27 && s.l<140?'soil':'gravel';
 
@@ -118,7 +147,7 @@ export function readShores(tile,{distance,kindAt,hard=()=>0,surf=()=>1,fetch=()=
   const grid=(list,f)=>{const g=createGrid([w-4,n-4,e+4,s+4],4,Uint8Array);for (const p of list) if (overlaps(p.box,tile.padded,40)) fillPolygon(g,[p.outer,...p.holes],1);return (x,z)=>{for (const [i,j] of f) {const a=Math.floor((x+i-w+4)/4),b=Math.floor((z+j-n+4)/4);if (a>=0 && b>=0 && a<g.cols && b<g.rows && g.data[b*g.cols+a]) return true;}return false;};};
   const ring=r=>[[0,0],[r,0],[-r,0],[0,r],[0,-r],[r*.7,r*.7],[-r*.7,r*.7],[r*.7,-r*.7],[-r*.7,-r*.7]];
   const sand=grid(vectors.sand,ring(9)),marsh=grid(vectors.wetland,ring(8));
-  const walls=(vectors.landmarks ?? []).filter(f=>/seawall|retaining_wall|breakwater/.test(f.kind) && (f.points || f.outer));
+  const bank=mappedBanks(vectors,tile.padded);
   const homes=vectors.nearBuildings,figures=imagery?groundToneOf(imagery):null,tone={};
   // Boat ramps (the rural kit's): nothing of the bank grows or lies on one.
   const ramps=(tile.ruralPlan ?? []).flatMap(r=>r.ramp?r.flats.map(f=>f.shape):[]),launches=ramps.length?grid(ramps,ring(4)):null;
@@ -130,12 +159,14 @@ export function readShores(tile,{distance,kindAt,hard=()=>0,surf=()=>1,fetch=()=
     const nx=gx/l,nz=gz/l,px=x-nx*d,pz=z-nz*d; // on the waterline
     const ground=tile.rawHeight,h=(hashPoint(...fixedOf(px,pz,tile.origin).map(v=>Math.floor(v/34)*34),53)%1000)/1000;
     let houses=0,paved=0,k=0,first=0;
-    for (const b of homes) if (b.area>45 && b.box[0]<px+45 && b.box[2]>px-45 && b.box[1]<pz+45 && b.box[3]>pz-45) houses++;
+    for (const b of homes) if (b.area>45 && b.box[0]<px+45 && b.box[2]>px-45 && b.box[1]<pz+45 && b.box[3]>pz-45) {
+      if (++houses===2) break;
+    }
     for (const q of [1.5,3,4.5,6.5,9]) for (const t of [-4,0,4]) {k++;const p=hard(px+nx*q-nz*t,pz+nz*q+nx*t);paved+=p===1?1:0;if (q<4) first+=p?1:0;}
     if (figures) figures(px,pz,tone);
     const near=imagery?strip(imagery,tone,px,pz,nx,nz,1,6):null,bare=imagery?bareWidth(imagery,tone,px,pz,nx,nz):0,y=level(px-nx*2,pz-nz*2),o=r*cols+c;
     const facts={kind:kindAt(x-nx*(d+3),z-nz*(d+3)),strip:near,mid:imagery?strip(imagery,tone,px,pz,nx,nz,7,16):null,sand:sand(px,pz),marsh:marsh(px,pz),houses,h,
-      wall:walls.some(f=>{const line=f.points ?? f.outer;for (let i=1;i<line.length;i++) if (segmentDistance(px,pz,line[i-1],line[i])<5) return true;return false;}),
+      wall:bank?.(px,pz,nx,nz),
       hard:paved/k,edge:first/6,surf:surf(px,pz),fetch:fetch(px-nx*16,pz-nz*16),bare,tall:Number.isNaN(y)?1:ground(px+nx*8,pz+nz*8)-y,
       steep:ground(px+nx*7,pz+nz*7)-ground(px-nx,pz-nz)>2.2};
     raw[o]=S[shoreClass(facts)];

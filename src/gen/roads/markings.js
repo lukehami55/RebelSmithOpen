@@ -119,7 +119,16 @@ function edgeLines(paint,edge,s0,s1) {
 }
 
 /** A mapped crossing that says it has no paint. */
-const unmarked=tags=>tags?.['crossing:markings']==='no' || tags?.crossing==='unmarked' || tags?.crossing_ref==='none';
+const unmarked=tags=>tags?.['crossing:markings']==='no' || tags?.crossing==='unmarked' || tags?.crossing==='no' || tags?.crossing_ref==='none';
+
+// Specific crossing-node instructions supplement the footway. A bare
+// highway=crossing node must not erase an unmarked path or a mapped finish.
+function crossingTags(way,node) {
+  if (!way || !node) return node ?? way;
+  const tags={...way,...node};
+  if (unmarked(way) && !node['crossing:markings'] && node.crossing!=='marked') tags['crossing:markings']='no';
+  return tags;
+}
 
 /** A crossing tag can continue across a refuge. Only a path that actually intersects
  * the centreline can claim the whole street, or interrupt its lane markings. */
@@ -304,8 +313,9 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     for (const [arm,points] of [[armOf(edge,edge.a,'a'),edge.points],[armOf(edge,edge.b,'b'),edge.points.toReversed()]]) {
       if (!arm?.crosswalk) continue;
       // The same line the ramps stand at and medians open on (streetscape/crossings.js): corner to corner, the mapped crossing where there is one.
-      const line=crossingOf(arm,vectors.crossings ?? []),mapped=nearestCrossing(vectors,line,Math.min(6,edge.half+2)),tags=mapped?.tags ?? edge.streetTags;
-      const o=pointAt(points,Math.max(0,line.s-1.375)),look=unmarked(mapped?.tags)?null:readCrossing(imagery,{x:o.x,z:o.z,dx:line.dx,dz:line.dz},edge.half,tags);
+      const line=crossingOf(arm,vectors.crossings ?? []),mapped=nearestCrossing(vectors,line,Math.min(6,edge.half+2));
+      const tags=crossingTags(arm.crossingTags,mapped?.tags);
+      const o=pointAt(points,Math.max(0,line.s-1.375)),look=unmarked(tags)?null:readCrossing(imagery,{x:o.x,z:o.z,dx:line.dx,dz:line.dz},edge.half,tags ?? edge.streetTags);
       // As wide as the survey reads it, within the room before the stop line (control.js plans 10 ft).
       const width=Math.min(look?.width ?? 2.75,CROSSWALK),[near,far]=reachOf(line,width);
       if (look) {
@@ -328,7 +338,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
   // their own stop controls and approach cutbacks. An unmarked half stays so.
   for (const line of new Set(landings.map(l=>l.line).filter(c=>c.arms))) {
     const halves=line.arms.map(arm=>crossingsOf.get(arm.edge)?.get(arm));
-    if (!halves.every(c=>c?.look && !c.look.rainbow && /^(continental|zebra)$/.test(c.look.style))) continue;
+    if (!halves.every(c=>c?.look && !c.look.rainbow && !c.look.paired && /^(continental|zebra)$/.test(c.look.style))) continue;
     const {x,z,dx,dz,width,pitch}=line;
     paint.off=off;
     crosswalk(paint,{x:x-dx*width/2,z:z-dz*width/2,dx,dz},0,{width,pitch,colour:halves[0].look.colour},line.span ?? line);
@@ -497,7 +507,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
   // Mapped crosswalks away from planned arms: across the street they cross, kerb to kerb, its bars with its traffic, leaning along the
   // mapped path where that crosses aslant. Clipped to the pavement like every other crosswalk.
   for (const {path,l,mid,street} of loose) {
-    const tags=nearestCrossing(vectors,mid,Math.min(6,l*.55))?.tags ?? path.streetTags;
+    const tags=crossingTags(path.streetTags ?? path.tags,nearestCrossing(vectors,mid,Math.min(6,l*.55))?.tags);
     if (unmarked(tags)) continue;
     if (street) {
       const {edge,s,t,w}=street,q=pointAt(edge.points,s),wt=w[0]*t[0]+w[1]*t[1],wn=w[1]*t[0]-w[0]*t[1];

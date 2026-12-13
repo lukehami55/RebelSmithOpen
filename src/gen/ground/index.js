@@ -273,7 +273,7 @@ export function* groundSteps(tile) {
     if (packet && trackBeds && (g.finish==='concrete' || g.finish==='turf-green')) trackBeds.push(packet);
     if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4,packet.position)));
   }
-  const panel=warningPads(meshes,ramps,vectors.paths,bounds,regions,signed,surfaceAt);
+  const panel=warningPads(meshes,ramps,vectors.paths,bounds,regions,signed,surfaceAt,vectors.crossings);
   if (panel) flats.push(panel);
   if (flats.length) push(mergePackets(flats));
   if (water) meshes.push(...waterMeshes(tile,water,field));

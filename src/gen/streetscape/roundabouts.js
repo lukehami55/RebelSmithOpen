@@ -85,10 +85,29 @@ export function roundaboutIslands(tile,network) {
       r*r*Math.PI>areaOf(shape)*.82 && f.hv>f.hu*.9?r-apron:0;
     const local=ring.approaches?.length && ring.approaches.every(e=>e.rank<=4);
     const low=r-apron<3.5 || local && r-apron<6;
-    out.push({...shape,...obs,x,z,coreRadius,box:boundsOf(shape.outer),form:'roundabout',pitch:2,apronFinish:apronSurface(tile,f,apron),
+    const lowBed=low && obs.planting && obs.fill==='semi' && r-apron>=1.25 &&
+      plantedCentre(tile.imagery,x,z,r-apron,r);
+    out.push({...shape,...obs,x,z,coreRadius,...(lowBed?{lowBed:r-apron}:{}),box:boundsOf(shape.outer),form:'roundabout',pitch:2,apronFinish:apronSurface(tile,f,apron),
       planting:!!obs.planting && !low,curbForm:'mountable',apron,curb:.095,mound:obs.fill==='semi'?(low?.1:.35):0});
   }
   return out;
+}
+
+// A small traffic circle can have a low bed. Require a dark, leafy centre
+// that falls away towards the road on several sides. A broad overhanging
+// crown, a cast shadow or uniformly bright grass is insufficient.
+function plantedCentre(im,x,z,bed,rim) {
+  if (!im?.ndvi || !im.color) return false;
+  const rgb=[];
+  let supported=0;
+  for (let k=0;k<8;k++) {
+    const u=Math.cos(k*Math.PI/4),v=Math.sin(k*Math.PI/4);
+    const a=x+u*bed*.48,b=z+v*bed*.48,c=im.color(a,b,rgb);
+    if (!c || c[1]<c[0]+8 || c[1]>115) continue;
+    const ir=im.ndvi(a,b),road=im.ndvi(x+u*(rim+.9),z+v*(rim+.9));
+    if (ir>.35 && Number.isFinite(road) && ir-road>.16) supported++;
+  }
+  return supported>=5;
 }
 
 // Match coloured aggregate only where the same warm annulus stands out

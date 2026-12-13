@@ -84,7 +84,7 @@ export function roofPieces(tile,p,decks=null) {
   const pools=new Set();
   for (let q of observations.slice().sort((a,b)=>rank[a.type]-rank[b.type])) {
     if (out.length>=limit) break;
-    if (q.shape && q.type==='green' || tile.imagery && !photographed(tile.imagery,q)) continue;
+    if (q.shape && q.type==='green' || !q.mapped && tile.imagery && !photographed(tile.imagery,q)) continue;
     if (q.block) {
       const d=decks.find(d=>!d.slope && nearby(q,d,0) && onDeck(q,d,.65));
       if (d && out.length+3<=limit) {

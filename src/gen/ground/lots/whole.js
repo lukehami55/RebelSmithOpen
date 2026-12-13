@@ -20,7 +20,10 @@ const areaOfPolys=polys=>polys.reduce((s,p)=>s+areaOf(p.outer)-p.holes.reduce((h
 /** Mapped lots that reach the window, whole: [{key,id,mapped:true,polys:[{outer,holes,box}],box,area,whole}]. */
 export function mappedLots(tile) {
   const v=tile.vectors,evidence=evidenceOf(tile),byId=new Map();
+  const seen=new Set();
   for (const f of [...(v.parkingFar ?? []),...(v.parking ?? [])]) {
+    if (seen.has(f)) continue;
+    seen.add(f);
     const id=f.id ?? `@${f.box.map(Math.round).join(',')}`;
     if (!byId.has(id)) byId.set(id,[]);
     byId.get(id).push(f);
@@ -34,7 +37,9 @@ export function mappedLots(tile) {
     if (!polys.length) continue;
     const box=boxOf(polys);
     if (!overlaps(box,tile.padded)) continue;
-    out.push({key:`m:${id}`,id,mapped:true,polys,box,area:areaOfPolys(polys),whole:shape.whole!==false,surface:pieces[0].surface,name:pieces[0].name ?? '',capacity:pieces[0].capacity ?? 0});
+    out.push({key:`m:${id}`,id,mapped:true,polys,box,area:areaOfPolys(polys),whole:shape.whole!==false,
+      surface:pieces.find(p=>p.surface)?.surface,name:pieces[0].name ?? '',capacity:pieces.find(p=>p.capacity)?.capacity ?? 0,
+      accessible:pieces.find(p=>p.accessible!=null)?.accessible,lit:pieces.find(p=>p.lit)?.lit});
   }
   // The more particular first: a small lot drawn inside a larger one is its own.
   return out.sort((a,b)=>a.area-b.area || (a.key<b.key?-1:1));
