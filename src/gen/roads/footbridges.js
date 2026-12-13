@@ -24,7 +24,31 @@ export function footbridges(paths,roadEdges,box,decks=[]) {
   const used=paths.filter(p=>p.bridge && !p.skyway && !p.crosswalk && p.cls!=='steps' && overlaps(p.box,box,60));
   // A walk that ends on another one's middle (a T: a span off a long ramp) joins it there: the ramp is cut in two at that vertex.
   const ends=new Set(used.flatMap(p=>[keyOf(p.points[0]),keyOf(p.points.at(-1))]));
+  // A simplified ramp can lose the intermediate vertex at a T. Reinsert
+  // only a mapped endpoint on the same level, never an arbitrary crossing.
+  const landings=new Map();
+  for (const p of used) for (const at of [p.points[0],p.points.at(-1)]) {
+    for (const r of used) {
+      if (r===p || (p.level || 1)!==(r.level || 1) || !overlaps(r.box,[...at,...at],.35)) continue;
+      const q=project(r.points,...at);
+      if (!q || q.distance>.35 || q.s<1 || q.s>lengthOf(r.points)-1 ||
+          r.points.some(v=>Math.hypot(v[0]-at[0],v[1]-at[1])<.5)) continue;
+      if (!landings.has(r)) landings.set(r,new Map());
+      landings.get(r).set(keyOf(at),{at,s:q.s});
+    }
+  }
   const pieces=used.flatMap(p=>{
+    if (landings.has(p)) {
+      const add=[...landings.get(p).values()].sort((a,b)=>b.s-a.s),points=[p.points[0]];
+      let s=0;
+      for (let i=1;i<p.points.length;i++) {
+        const a=p.points[i-1],b=p.points[i];
+        s+=Math.hypot(b[0]-a[0],b[1]-a[1]);
+        while (add.length && add.at(-1).s<s) points.push(add.pop().at);
+        points.push(b);
+      }
+      p={...p,points};
+    }
     const cuts=p.points.map((q,i)=>i>0 && i<p.points.length-1 && ends.has(keyOf(q))?i:-1).filter(i=>i>0);
     if (!cuts.length) return [p];
     return [0,...cuts].map((from,k)=>{const pts=p.points.slice(from,(cuts[k] ?? p.points.length-1)+1);return {...p,id:k?`${p.id}~${k}`:p.id,points:pts,box:boxOf(pts),cut:true};});

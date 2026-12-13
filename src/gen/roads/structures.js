@@ -55,6 +55,13 @@ function approachLine(node,edge,out,far) {
   }
   const known=list.filter(p=>p.y!=null);
   if (!known.length) return null;
+  // Reject only an isolated return above BOTH adjacent stations. Keep
+  // the actual grade on a steep approach, and leave broad crests intact.
+  for (let i=1;i<list.length-1;i++) {
+    const a=list[i-1].y,b=list[i].y,c=list[i+1].y;
+    if (a!=null && c!=null && b!=null && b>Math.max(a,c)+.55 && Math.abs(c-a)<SPACING*.22)
+      list[i].y=(a+c)/2;
+  }
   for (const p of list) p.y??=known[0].y;
   const fit=list.filter(p=>p.s>=12);
   if (fit.length>3) {
@@ -214,8 +221,15 @@ export function planStructures(network,far,{rails=[]}={},box=null) {
           continue;
         }
         if (touching(edge,o) && (c.s<20 || c.s>edge.length-20) || c.s<5 || c.s>edge.length-5) continue;
-        let g=Infinity;
-        for (const d of [-5,0,5]) {const p=pointAt(o.points,Math.max(0,Math.min(o.length,c.t+d))),h=far(p.x,p.z);if (h!=null) g=Math.min(g,h);}
+        // Keep the low reading when a bridge return contaminates the
+        // survey. Three readings on a sustained incline instead describe
+        // a pitched road: clear its uphill edge, not its downhill edge.
+        const reach=Math.min(14,nominal(edge)/Math.max(.35,c.sin),c.t,o.length-c.t);
+        const sample=d=>{const p=pointAt(o.points,Math.max(0,Math.min(o.length,c.t+d)));return far(p.x,p.z) ?? Infinity;};
+        const r=reach>2?reach:5,a=sample(-r),b=sample(0),d=sample(r);
+        let g=Math.min(a,b,d);
+        if (reach>2 && Math.abs(a-d)>.18 && Math.abs(a-d)<=r*.24 && Math.abs(a+d-2*b)<.25 &&
+            b>=g && b<=Math.max(a,d)) g=Math.max(a,d);
         if (g<Infinity) require(profile,c.s,(o.half+1.5)/Math.max(.35,c.sin),g+(isMinor(o)?CLEAR.service:CLEAR.road)+DEPTH);
       }
     }

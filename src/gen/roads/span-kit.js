@@ -68,29 +68,36 @@ export class SpanKit {
   }
   truss(c,a,b,H) {
     const {P,sides,color,L,R}=c,n=Math.max(4,2*Math.round((b-a)/H/2)),s=k=>a+(b-a)*k/n,w=c.path.rail?.5:.42;
+    // Only typed trusses change silhouette. Reuse the same panel nodes
+    // for web, chords, bracing and collision. The lower chord stays
+    // inside the original girder depth even on a lenticular span.
+    const rise=c.plan.chord?Math.min(H*.8,(b-a)*.066):0;
+    const high=k=>H+rise*(1-((2*k-n)/(n-2))**2);
+    const sag=c.plan.chord==='lens'?Math.min(.65,Math.max(0,c.depth-.55)):0;
+    const low=k=>-.25-sag*4*(k/n)*(1-k/n);
     // Both ends of a brace terminate inside another member. Use the
     // hidden end faces' budget for knees beneath the portal beams.
     const brace=(p,q,d)=>this.beam(p,q,d,d,color,undefined,false);
     for (const o of sides) {
       for (let k=0;k<n;k++) {
-        this.beam(P(s(k),o,-.25),P(s(k+1),o,-.25),w,.55,color);
-        if (k>0 && k<n-1) this.beam(P(s(k),o,H),P(s(k+1),o,H),w,.5,color);
+        this.beam(P(s(k),o,low(k)),P(s(k+1),o,low(k+1)),w,.55,color);
+        if (k>0 && k<n-1) this.beam(P(s(k),o,high(k)),P(s(k+1),o,high(k+1)),w,.5,color);
         // Pratt: diagonals fall toward the middle.
-        if (k>0 && k<n-1) {const left=k<n/2;brace(P(s(left?k:k+1),o,H-.1),P(s(left?k+1:k),o,0),.28);}
+        if (k>0 && k<n-1) {const u=k<n/2?k:k+1,v=k<n/2?k+1:k;brace(P(s(u),o,high(u)-.1),P(s(v),o,low(v)+.15),.28);}
       }
       this.beam(P(s(0),o,-.1),P(s(1),o,H),w,.5,color);this.beam(P(s(n),o,-.1),P(s(n-1),o,H),w,.5,color);
-      for (let k=1;k<n;k++) {const p=P(s(k),o,0);this.beam([p[0],p[1]-.2,p[2]],[p[0],p[1]+H,p[2]],.32,.32,color);this.post(p,.22,p[1]-.2,p[1]+H);}
+      for (let k=1;k<n;k++) {const p=P(s(k),o,0),base=p[1]+low(k)+.05,top=p[1]+high(k);this.beam([p[0],base,p[2]],[p[0],top,p[2]],.32,.32,color);this.post(p,.22,base,top);}
     }
     // Struts and bracing overhead, a deeper portal at each end.
     for (let k=1;k<n;k++) {
-      const portal=k===1 || k===n-1;
-      this.beam(P(s(k),L,H),P(s(k),R,H),.3,portal?.7:.34,color,undefined,portal);
-      this.beam(P(s(k),L,H-1.1),P(s(k),R,H-1.1),.18,.2,color,undefined,false);
+      const portal=k===1 || k===n-1,h=high(k);
+      this.beam(P(s(k),L,h),P(s(k),R,h),.3,portal?.7:.34,color,undefined,portal);
+      this.beam(P(s(k),L,h-1.1),P(s(k),R,h-1.1),.18,.2,color,undefined,false);
       const knee=Math.min(2.5,(R-L)*.23);
-      brace(P(s(k),L,H-1.1),P(s(k),L+knee,H),.16);
-      brace(P(s(k),R,H-1.1),P(s(k),R-knee,H),.16);
-      if (k<n-1) {brace(P(s(k),L,H),P(s(k+1),R,H),.14);brace(P(s(k),R,H),P(s(k+1),L,H),.14);}
-      const p=P(s(k),0,H);
+      brace(P(s(k),L,h-1.1),P(s(k),L+knee,h),.16);
+      brace(P(s(k),R,h-1.1),P(s(k),R-knee,h),.16);
+      if (k<n-1) {brace(P(s(k),L,h),P(s(k+1),R,high(k+1)),.14);brace(P(s(k),R,h),P(s(k+1),L,high(k+1)),.14);}
+      const p=P(s(k),0,h);
       if (this.own(p[0],p[2])) {const F=c.frame(s(k));this.colliders.push({type:'prism',kind:'pier',material:'metal',y0:p[1]-.3,y1:p[1]+.3,ring:[[-.2,L],[.2,L],[.2,R],[-.2,R]].map(([f,o])=>{const q=F(f,o,0);return [q[0],q[2]];})});}
     }
   }
@@ -120,9 +127,15 @@ export class SpanKit {
     for (const o of sides) for (let k=0;k<n;k++) {
       this.beam(P(s(k),o,y(k)-.2),P(s(k+1),o,y(k+1)-.2),.8,1,color);
       this.beam(P(s(k),o,-.4),P(s(k+1),o,-.4),.6,.9,color);
-      if (k && y(k)>1.2) {this.beam(P(s(k),o,0),P(s(k),o,y(k)),.12,.12,CABLE);const p=P(s(k),o,0);this.post(p,.12,p[1],p[1]+y(k));}
+      if (k && y(k)>1.2) {this.beam(P(s(k),o,0),P(s(k),o,y(k)),.12,.12,CABLE,undefined,false);const p=P(s(k),o,0);this.post(p,.12,p[1],p[1]+y(k));}
     }
-    for (let k=1;k<n;k++) if (y(k)>6.2) this.beam(P(s(k),L,y(k)),P(s(k),R,y(k)),.5,.5,color);
+    // A through arch has a different roof line to a truss. Join only
+    // consecutive high cross ties. Hanger ends sit inside the rib and
+    // deck, so their hidden caps pay for the alternating wind braces.
+    for (let k=1;k<n;k++) if (y(k)>6.2) {
+      this.beam(P(s(k),L,y(k)),P(s(k),R,y(k)),.5,.5,color,undefined,false);
+      if (y(k+1)>6.2) this.beam(P(s(k),k%2?L:R,y(k)),P(s(k+1),k%2?R:L,y(k+1)),.18,.18,color,undefined,false);
+    }
   }
   deckArch(c,a,b) {
     const {P,depth,at,path:{pts}}=c,color=CONCRETE,m=(a+b)/2,foot=Math.min(...[a,b].map(s=>pts.reduce((u,v)=>Math.abs(v.s-s)<Math.abs(u.s-s)?v:u).ground ?? at(s).y-14)),top=at(m).y-depth-.6,rise=Math.max(5,Math.min((b-a)*.42,top-foot-.5));

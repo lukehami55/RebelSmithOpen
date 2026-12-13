@@ -34,6 +34,17 @@ export function paintWear(paint,plan,bounds,concrete=()=>false) {
 export function paintJoints(paint,drives,courts,onDrive,open) {
   paint.level='walk';
   for (const d of drives) {
+    if (d.apron && d.street>=4.4 && d.edge?.curbed && d.at?.depth) {
+      const {x,z,ux,uz,tx,tz,depth}=d.at,cross=Math.abs(tx*uz-tz*ux);
+      // Saw cuts parallel to the actual curb, clipped to driveway surface.
+      if (cross>.6) for (const a of [.18,depth-.08]) {
+        const px=x-ux*a,pz=z-uz*a,w=d.street/(2*cross)-.1;
+        let reach=0;
+        while (reach+.2<=w && onDrive(px+tx*(reach+.2),pz+tz*(reach+.2)) &&
+          onDrive(px-tx*(reach+.2),pz-tz*(reach+.2))) reach+=.2;
+        if (reach>.8) paint.polygon([px,pz],tx,tz,[[-reach,-.016],[reach,-.016],[reach,.016],[-reach,.016]],JOINT);
+      }
+    }
     if (d.finish!=='concrete') continue;
     const half=Math.max(d.house,d.street)/2+.3;
     for (const p of samples(d.points,1)) {

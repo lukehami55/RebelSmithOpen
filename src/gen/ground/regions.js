@@ -93,6 +93,17 @@ export function junctionArms(here) {
   return arms.some(({edge})=>!isMinor(edge))?arms.filter(({edge})=>edge.service!=='parking_aisle'):arms;
 }
 
+// At the ring itself the outside return needs room to sweep from the
+// approach into circulation. Leave narrow forks at the splitter nose alone.
+// Clipper samples the circular return to 2 cm; the walk uses this same cut.
+export function roundReturn(streets) {
+  const ring=streets.find(q=>q.edge.roundabout)?.edge;
+  if (!ring || streets.length!==3 || streets.filter(q=>q.edge.roundabout).length!==2) return 1.55;
+  const arm=streets.find(q=>!q.edge.roundabout).edge;
+  if (arm.link || isMinor(arm) || arm.rank<5) return 1.55;
+  return Math.max(1.55,Math.min(4.5,ring.half*1.35,arm.half*1.3,arm.length*.2));
+}
+
 function streetCorridors(edges,nodes,imagery,box,buildings,through) {
   const curbed=[],open=[],lots=[],drives=[];
   for (const edge of edges) {
@@ -121,7 +132,7 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through) {
     if (streets.length<3 && !(streets.length===2 && sharpTurn(streets))) continue;
     const ranks=streets.map(({edge})=>edge.rank).sort((a,b)=>b-a);
     const minor=streets.some(({edge})=>isMinor(edge));
-    const radius=streets.some(q=>q.edge.roundabout || q.edge.roundApproach)?1.55:minor?(node.accessRadius ?? 4.2):ranks[0]>=6 && ranks[2]>=5?10.5:ranks[0]>=5?8:6;
+    const radius=streets.some(q=>q.edge.roundabout || q.edge.roundApproach)?roundReturn(streets):minor?(node.accessRadius ?? 4.2):ranks[0]>=6 && ranks[2]>=5?10.5:ranks[0]>=5?8:6;
     const widest=Math.max(...streets.map(({edge})=>edge.half));
     const reach=node.accessRadius?widest+radius+1:widest*1.6+radius*2.4;
     const arm=({edge,out})=>corridor(out?slice(edge.points,0,reach+12):slice(edge.points,edge.length-reach-12,edge.length),edge.half,{cap:'round'});
@@ -291,6 +302,13 @@ export function* regionSteps(tile,network,frontage,site) {
     const old=islands.findIndex(i=>insidePolygon(i.x,i.z,round));
     if (old>=0) islands.splice(old,1);
     const cut=polygonRegion([round]);
+    if (round.surveyRim) {
+      // Backfill the rounded corners with pavement, so shrinking the
+      // island cannot leave triangular gaps between it and the road.
+      const rim=polygonRegion([{outer:round.surveyRim}]);
+      streets.curbed=union(streets.curbed,rim);
+      delete round.surveyRim;
+    }
     streets.curbed=subtract(streets.curbed,cut);streets.open=subtract(streets.open,cut);
     islands.push(round);
   }

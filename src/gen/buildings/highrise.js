@@ -2,6 +2,7 @@
 import {ringEdges,wallQuad,facadeQuad,flatRoof,copingEdge,roofBox,roofSpots,cap} from './flat.js';
 import {pane,shopPane,OPEN} from './openings.js';
 import {towerUse} from './finishes.js';
+import {coveredAt} from './covers.js';
 import {gradeAlong} from './site.js';
 import {buildGarage} from '../garages/build.js';
 import {box,polygon} from './mesh.js';
@@ -91,8 +92,8 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
   }
   // The number is on the edge of the entrance canopy.
   if (p.number && front && ground && podium && door) {
-    const Q=new Face(front).place(p.number,[region(door.s-door.w,door.s+door.w,door.y0,door.y1,{o:1.92,margin:.02})],{h:.2,min:.12});
-    if (Q) {lettering(sink,front.F,Q.s,Q.y-Q.k/2,Q.k,p.number,[.85,.84,.8],9,1.92,.1);recordSign(sink,front.F,Q.s-Q.plate.hw,Q.s+Q.plate.hw,Q.y-Q.plate.lo,Q.y+Q.plate.hi,1.92,0,p.number);}
+    const o=door.depth+.02,Q=new Face(front).place(p.number,[region(door.s-door.w,door.s+door.w,door.y0,door.y1,{o,margin:.02})],{h:.2,min:.12});
+    if (Q) {lettering(sink,front.F,Q.s,Q.y-Q.k/2,Q.k,p.number,[.85,.84,.8],9,o,.1);recordSign(sink,front.F,Q.s-Q.plate.hw,Q.s+Q.plate.hw,Q.y-Q.plate.lo,Q.y+Q.plate.hi,o,0,p.number);}
   }
   for (const outline of p.b.holes?.length?courtPrisms(ring,p.b.holes):[ring.map(q=>q.slice())])
     sink.colliders.push({type:'prism',ring:outline,y0:ground?g.lo-1:y0,y1:top,kind:'building'});
@@ -145,17 +146,17 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
       pane(sink,e.F,c,y0+.02,Math.min(3.6,gw),head,OPEN.entrance,s.frame,seed,.35);
       const publicEntry=use==='hotel' || use==='medical';
       const cw=Math.min(c,e.len-c,publicEntry?5.4:Math.min(3,gw*.75)),cy=y0+Math.min(3.3,head+.1);
-      const clear=publicEntry && tile.surfaceAt && [-1,0,1].every(k=>
-        !/road|building|water/.test(tile.surfaceAt(...e.at(c+k*cw,2.85))));
-      const h=publicEntry?.42:.25;
-      box(sink.buf('bldgTrim'),e.F,c-cw,c+cw,cy,cy+h,0,clear?2.85:1.9,publicEntry?scale(baseColour,.52):[.07,.07,.07],[FINISH.metal,0],'b');
-      out.door={s:c,w:cw,y0:cy,y1:cy+h};
+      const clear=d=>!tile.surfaceAt || [-1,0,1].every(k=>
+        !/road|building|water|driveway|parking/.test(tile.surfaceAt(...e.at(c+k*cw,d))));
+      const h=publicEntry?.42:.25,depth=coveredAt(p,e,c) || !clear(1.1)?.18:!clear(1.9)?1.05:publicEntry && clear(2.85)?2.85:1.9;
+      box(sink.buf('bldgTrim'),e.F,c-cw,c+cw,cy,cy+h,0,depth,publicEntry?scale(baseColour,.52):[.07,.07,.07],[FINISH.metal,0],'b');
+      out.door={s:c,w:cw,y0:cy,y1:cy+h,depth};
       out.shut.push([c-cw,c+cw,cy-.05,cy+h+.05]);
       continue;
     }
     const sill=s.residential && random()<.5?.7:.12,unit=(seed+i*11)&255;
     if (held[i]) {
-      shopPane(sink,e.F,y0,unit,held[i].food)(c,y0+.32,gw,head-.32,OPEN.store,s.frame,unit,.25);
+      shopPane(sink,e.F,y0,unit,held[i].food,held[i])(c,y0+.32,gw,head-.32,OPEN.store,s.frame,unit,.25);
       const q=putSign(sink,face,held[i],[region(c-gw/2,c+gw/2,y0+head+.03,y0+podium-.2,{o:.06,wall:baseColour,margin:.05,panel:null})],{h:.42});
       if (q) out.shut.push([q.s-q.plate.hw,q.s+q.plate.hw,q.y-q.plate.lo,q.y+q.plate.hi]);
     } else if (!(main && Math.abs(i-mid)<=1) &&
@@ -169,21 +170,25 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
 }
 function towerBalconies(sink,e,y0,fh,levels,s,random) {
   const n=Math.max(1,Math.round(e.len/s.bay)),w=e.len/n,b=sink.buf('bldgTrim','all',true),rail=sink.buf('bldgTrim','all',false),F=e.F;
-  const pane=[.16,.19,.2],glass=[FINISH.glass,0],cap=[.08,.09,.1],metal=[FINISH.metal,0];
+  const glass=[FINISH.glass,0],cap=[.08,.09,.1],metal=[FINISH.metal,0];
   const odd=Math.floor(random()*3);
   if (levels<2) return;
   for (let i=0;i<n;i++) {
     if ((i+odd)%3) continue;
-    const c=w*(i+.5),l=c-w*.46,r=c+w*.46;
+    // The stack shares a guard finish and cantilever. Shallow Juliet
+    // guards leave the door protected without another full projecting deck.
+    const stack=Math.floor((i+odd)/3),shallow=(stack+odd)%3===1;
+    const c=w*(i+.5),half=shallow?Math.min(w*.46,1.12):w*.46,l=c-half,r=c+half,reach=shallow?.38:1.4;
+    const pane=shallow?[.32,.35,.36]:stack%2?[.21,.26,.26]:[.16,.19,.2];
     for (let k=0;k<levels;k++) {
       const y=y0+k*fh;
-      box(b,e.F,l,r,y-.16,y+.02,0,1.4,[.45,.44,.42],[FINISH.concrete,0],'b');
+      box(b,e.F,l,r,y-.16,y+.02,0,reach,[.45,.44,.42],[FINISH.concrete,0],'b');
       // Set the glass into the slab. Trade the buried edges for a continuous
       // folded metal rail with a highlight across the top and both returns.
       let bottom=F(l,y+.02,0),head=F(l,y+1.04,0),top=F(l,y+1.1,0),inside=F(l+.07,y+1.1,0);
       for (let j=0;j<3;j++) {
-        const edge=j?r:l,depth=j===2?0:1.38;
-        const foot=F(edge,y+.02,depth),joint=F(edge,y+1.04,depth),outer=F(edge,y+1.1,depth),inner=F(edge+(j?-.07:.07),y+1.1,j===2?0:1.31);
+        const edge=j?r:l,depth=j===2?0:reach-.02;
+        const foot=F(edge,y+.02,depth),joint=F(edge,y+1.04,depth),outer=F(edge,y+1.1,depth),inner=F(edge+(j?-.07:.07),y+1.1,j===2?0:depth-.07);
         polygon(rail,[bottom,foot,joint,head],pane,null,glass);
         polygon(rail,[head,joint,foot,bottom],pane,null,glass);
         polygon(rail,[head,joint,outer,top],cap,null,metal);
@@ -195,7 +200,11 @@ function towerBalconies(sink,e,y0,fh,levels,s,random) {
 }
 function piers(sink,e,y0,y1,s) {
   const n=Math.max(1,Math.round(e.len/s.bay)),b=sink.buf('bldgTrim'),w=e.len/n;
-  for (let i=0;i<=n;i++) box(b,e.F,Math.max(-.02,w*i-.2),Math.min(e.len+.02,w*i+.2),y0,y1,0,.3,s.colour,[FINISH.concrete,0],'bd');
+  const span=n%3===0?3:2;
+  for (let i=0;i<=n;i++) {
+    const primary=i===n || i%span===0,half=primary?Math.min(.32,w*.15):.18;
+    box(b,e.F,Math.max(-.02,w*i-half),Math.min(e.len+.02,w*i+half),y0,y1,0,primary?.46:.14,s.colour,[FINISH.concrete,0],'bd');
+  }
 }
 
 export function buildParking(sink,p,tile) {

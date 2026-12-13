@@ -131,6 +131,7 @@ export function planDrives(tile,edges,outline=null) {
     if (at) {
       const [tx,tz]=outline.along(at.x,at.z,at.tx,at.tz),wing=hit.edge.service==='driveway' || isMinor(hit.edge)?.6:1.15;
       const apron=apronAt({x:at.x,z:at.z,ux:at.ux,uz:at.uz,tx,tz,width:throat,wing,depth:Math.min(1.9,Math.max(.6,at.run*.6))});
+      Object.assign(at,{tx,tz,depth:apron.depth});
       apronRegion=clip.polygonRegion([{outer:apron.ring}]);
       opening=clip.polygonRegion([{outer:apron.opening}]);
       mouth={x:at.x-at.ux*.6,z:at.z-at.uz*.6,dirX:at.ux,dirZ:at.uz,width:throat+1.2};

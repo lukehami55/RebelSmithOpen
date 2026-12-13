@@ -145,11 +145,35 @@ export function createVisits({world,traffic,people,make,measure,R}) {
         const space=a.use==='beach'?17:a.use==='play' || a.width?9:3;
         if (sites.some(s=>s.a.use===a.use && (s.a.x-a.x)**2+(s.a.z-a.z)**2<space*space)) continue;
         demand+=w;
-        sites.push({a,rank:(d+25)*(.65+R())/w});
+        sites.push({a,w,rank:(d+25)*(.65+R())/w});
       }
     }
     sites.sort((a,b)=>a.rank-b.rank);
     return Math.min(32,demand);
+  }
+
+  // A passing walker can take a short, checked excursion and return to
+  // exactly the same walk, heading and offset. Never divert a crossing.
+  function detour(p) {
+    if (p.onRoad || p.curb || p.joint || p.waiting || p.pace>2 || p.path.brief || p.t<p.nextVisit) return false;
+    p.nextVisit=p.t+6;
+    for (const {a,w} of sites) {
+      const x=p.x-a.x,z=p.z-a.z;
+      if (x*x+z*z>36 || w<.22 || !['bench','shop','shelter'].includes(a.use) ||
+          Math.abs(a.y-p.y)>1 || removed(a) || world.ready?.(a.x,a.z)===false) continue;
+      if (people.some(o=>o.visit?.site===a) || R()>.35*Math.min(1,w)) continue;
+      const trip=route(a,0,x*a.dz-z*a.dx<0?-1:1,4);
+      const {to}=trip,from={x:p.x,z:p.z};
+      if ((to.x-p.x)**2+(to.z-p.z)**2<.8**2 || traffic.cars?.some(c=>Math.abs(c.y-p.y)<2 && (c.x-to.x)**2+(c.z-to.z)**2<9)) continue;
+      const near=doors.filter(d=>Math.abs(d.x-a.x)<12 && Math.abs(d.z-a.z)<12);
+      if (!clearTrip(world,from,to,p.y,near)) return false;
+      const exit={path:p.path,s:p.s,dir:p.dir,side:p.side};
+      p.path=measure([[from.x,p.y,from.z],[to.x,p.y,to.z]]);
+      p.state='visit';p.s=0;p.pause=0;p.nextVisit=p.t+55;
+      p.visit={...trip,from,exit,site:a,group:[p.id],slot:0,rest:6+R()*12,wait:0,stage:'out',sat:0};
+      return true;
+    }
+    return false;
   }
 
   function populate(count,room,free) {
@@ -212,14 +236,18 @@ export function createVisits({world,traffic,people,make,measure,R}) {
     }
     return accepted;
   }
-  return {survey,populate,busBoard};
+  return {survey,populate,busBoard,detour};
 }
 
 // Approach, linger, turn, retrace. A companion keeps the same pace and pause,
 // with a few words exchanged when they meet. Queue positions clear in order.
 export function visitStep(p,dt,walker,people) {
   const v=p.visit,{site,from,to,seat}=v;
-  if (removed(site)) {p.seated=false;p.state='walk';p.visit=null;p.dir=-1;return;}
+  if (removed(site)) {
+    p.seated=false;
+    if (v.exit) v.stage='back';
+    else {p.state='walk';p.visit=null;p.dir=-1;return;}
+  }
   if (v.stage==='pause') {
     v.wait-=dt;
     p.speed=0;
@@ -248,7 +276,7 @@ export function visitStep(p,dt,walker,people) {
   if (d<.09) {
     if (back && v.exit) {
       const {path,s}=v.exit;
-      Object.assign(p,{state:'walk',path,s,dir:s<path.length*.5?1:-1,side:v.slot?.38:-.38,visit:null});
+      Object.assign(p,{state:'walk',path,s,dir:v.exit.dir ?? (s<path.length*.5?1:-1),side:v.exit.side ?? (v.slot?.38:-.38),visit:null});
       return;
     }
     p.speed=0;v.stage=back?'out':'pause';v.wait=v.rest;

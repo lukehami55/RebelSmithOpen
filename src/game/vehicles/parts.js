@@ -326,10 +326,29 @@ export function frames(S,spec,detail) {
 
 export function trailerBody(S,spec,detail) {
   const near=detail==='near',low=detail==='low',x=spec.width/2,{rear,front,height:h}=spec,y0=1.12,box=[1,1,1,1,.45,.08];
+  const start=S.count;
   S.box(-x,y0,rear,x,h,front,box);
+  // A little road grime at the skirt. Interpolate over the original faces.
+  for (let i=start;i<S.count;i++) if (S.p[3*i+1]===y0) {
+    S.c[4*i]=.83;S.c[4*i+1]=.82;S.c[4*i+2]=.8;
+  }
   freightSides(S,x,rear,front,y0,h);
   S.box(-x*.94,.94,rear+.1,x*.94,y0,front-.1,M.under);
-  for (const s of [1,-1]) S.box(s*.5-.08,.7,rear+.4,s*.5+.08,.98,spec.axles[0]+1.2,M.under);
+  for (const s of [1,-1]) {
+    // At distance, spend the hidden faces of each chassis beam on the
+    // continuous rub rail, posts and reflective patches. No new lamps.
+    S.box(s*.5-.08,.7,rear+.4,s*.5+.08,.98,spec.axles[0]+1.2,M.under,0,low?(s>0?'xyYzZ':'XyYzZ'):'');
+    if (!low) continue;
+    const strip=(a,b,lo,hi,m)=>{
+      const u=s*(x+.03),points=[[u,lo,b],[u,lo,a],[u,hi,a],[u,hi,b]];
+      S.face(s>0?points:points.reverse(),m);
+    };
+    strip(rear+.39,front-.39,y0,y0+.12,M.alloy);
+    strip(rear,rear+.39,y0,y0+.12,M.red);
+    strip(front-.39,front,y0,y0+.12,M.amber);
+    strip(rear,rear+.07,y0+.12,h,M.alloy);
+    strip(front-.07,front,y0+.12,h,M.alloy);
+  }
   if (!low) {
     // Rails, corner posts, doors, landing legs, side skirts, bumper.
     const b=.03;

@@ -13,6 +13,7 @@ import {CLEAR,cutPolygon,overPassage,passagesOf} from './passage.js';
 
 export const NEAR=170;
 const WHITE=[.86,.86,.83],YELLOW=[.85,.62,.1];
+const RECESS=[.16,.16,.155];
 const PAINTS=[[.74,.75,.76],[.012,.012,.014],[.09,.095,.1],[.34,.35,.36],[.02,.045,.14],[.24,.012,.014]];
 
 
@@ -36,6 +37,12 @@ export function layoutOf(p,tile) {
   }
   if (!best) return null;
   const {g,f}=best;
+  // A ramped deck can advertise its opening only where a street or drive
+  // actually reaches it. Closed shells and disconnected decks stay unsigned.
+  if (!g.flat && best.score<=4) {
+    const [x,z]=f.world(g.entrance.u-2,g.entrance.v);
+    g.entrance.connected=tile.surfaceAt && /^(road|driveway|parking)$/.test(tile.surfaceAt(x,z));
+  }
   // The ground floor lies at the street door, read where every tile the garage covers holds the lattice.
   const [dx,dz]=common(f.world(g.u0-2,g.entrance.v),ring),floor=(tile.rawHeight ?? tile.height)(dx,dz);
   // Streets mapped through the footprint pass under it (passage.js).
@@ -230,12 +237,12 @@ export function rail(sink,b,W,out,{ua,ub,v,o,ya,yb},colour,extra,cable) {
       // A deep edge beam, steel posts every bay third, cables between.
       face(b,[W(s0,w1,y0-.6),W(s1,w1,y1-.6),W(s1,w1,y1+.35),W(s0,w1,y0+.35)],colour,extra,O);
       face(b,[W(s0,w0,y0+.35),W(s0,w1,y0+.35),W(s1,w1,y1+.35),W(s1,w0,y1+.35)],colour,extra,[0,1,0]);
-      face(b,[W(s0,w0,y0),W(s1,w0,y1),W(s1,w0,y1+.35),W(s0,w0,y0+.35)],colour,extra,I);
+      face(b,[W(s0,w0,y0),W(s1,w0,y1),W(s1,w0,y1+.35),W(s0,w0,y0+.35)],RECESS,extra,I);
       for (let t=0;t<3;t++) {const s=s0+(s1-s0)*t/3,y=y0+(y1-y0)*t/3;box(b,(q,yy,r)=>W(s+q,w1-.1+r,yy),-.05,.05,y+.35,y+SPANDREL,-.05,.05,[.28,.29,.3],extra,'d');}
       for (const h of [.55,.7,.85,1]) face(b,[W(s0,w1-.1,y0+h),W(s1,w1-.1,y1+h),W(s1,w1-.1,y1+h+.02),W(s0,w1-.1,y0+h+.02)],[.22,.22,.23],extra,O);
     } else {
       face(b,[W(s0,w1,y0-.55),W(s1,w1,y1-.55),W(s1,w1,y1+SPANDREL),W(s0,w1,y0+SPANDREL)],colour,extra,O);
-      face(b,[W(s0,w0,y0),W(s1,w0,y1),W(s1,w0,y1+SPANDREL),W(s0,w0,y0+SPANDREL)],colour,extra,I);
+      face(b,[W(s0,w0,y0),W(s1,w0,y1),W(s1,w0,y1+SPANDREL),W(s0,w0,y0+SPANDREL)],RECESS,extra,I);
       face(b,[W(s0,w0,y0+SPANDREL),W(s0,w1,y0+SPANDREL),W(s1,w1,y1+SPANDREL),W(s1,w0,y1+SPANDREL)],colour,extra,[0,1,0]);
     }
     // Thick outward: nothing fast slips through a thin wall between two steps.
@@ -261,7 +268,7 @@ function endRail(sink,b,W,out,u,va,vb,o,y,colour,extra,cable) {
     for (let v=va+1.4;v<vb;v+=2.8) box(b,(q,yy,r)=>F(.1+q,v+r,yy),-.05,.05,y+.35,y+SPANDREL,-.05,.05,[.28,.29,.3],extra,'d');
     for (const h of [.55,.7,.85,1]) face(b,[F(.1,va,y+h),F(.1,vb,y+h),F(.1,vb,y+h+.02),F(.1,va,y+h+.02)],[.22,.22,.23],extra,O);
   } else {
-    face(b,[F(.2,va,y),F(.2,vb,y),F(.2,vb,y+SPANDREL),F(.2,va,y+SPANDREL)],colour,extra,I);
+    face(b,[F(.2,va,y),F(.2,vb,y),F(.2,vb,y+SPANDREL),F(.2,va,y+SPANDREL)],RECESS,extra,I);
     face(b,[F(0,va,y+SPANDREL),F(.2,va,y+SPANDREL),F(.2,vb,y+SPANDREL),F(0,vb,y+SPANDREL)],colour,extra,[0,1,0]);
   }
   sink.colliders.push({type:'prism',kind:'building',ring:[F(-.6,va,0),F(-.6,vb,0),F(.2,vb,0),F(.2,va,0)].map(q=>[q[0],q[2]]),y0:W(0,0,y-.4)[1],y1:W(0,0,y+SPANDREL)[1]});
@@ -294,6 +301,15 @@ export function entrance(sink,b,W,f,door,g,lamp,extra) {
   box(b,(s,yy,q)=>W(u+s,q,yy),-.08,.08,h,h+.16,v0+.2,v1-.2,YELLOW,paintFinish);
   for (const v of [v0+.4,v1-.4]) box(b,(s,yy,q)=>W(u+s,q,yy),-.012,.012,h+.16,g.fh-SLAB,v-.012,v+.012,[.2,.2,.2],extra);
   const dark=[.035,.036,.04],front=u+o*.087,out=[f.c*o,0,f.s*o];
+  if (door.connected) {
+    // Flush blue P over the entry, entirely within the shallowest beam.
+    const patch=(a,z,y,h,c,d)=>{
+      const at=(t,h)=>W(door.u+o*d,door.v+t,g.fh+h);
+      face(b,[at(a,y),at(z,y),at(z,h),at(a,h)],c,paintFinish,out);
+    };
+    patch(-.43,.43,-.55,.31,[.015,.08,.32],.03);
+    for (const [a,z,y,h] of [[-.19,-.08,-.42,.17],[-.08,.19,.065,.17],[-.08,.19,-.17,-.065],[.085,.19,-.065,.065]]) patch(a,z,y,h,WHITE,.042);
+  }
   for (let v=v0+.28;v<v1-.51;v+=.52) face(b,[W(front,v,h),W(front,v+.19,h),W(front,v+.3,h+.16),W(front,v+.11,h+.16)],dark,paintFinish,out);
   const ug=door.u-o*2.6,F=(s,y,q)=>W(ug+s,v0+q,y);
   box(b,F,-.22,.22,0,1.28,-.36,-.035,YELLOW,paintFinish,'d');

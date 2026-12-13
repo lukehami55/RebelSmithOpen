@@ -2,6 +2,7 @@
 // Mapped objects win; the rest follow ordinary local practice.
 import {samples,project,pointAt} from '../../core/line.js';
 import {Placer} from './place.js';
+import {sidewalkGroups} from './sidewalk.js';
 import {gutterDrain} from './drain.js';
 import {roadNames} from './names.js';
 import {hashPoint,hashString,rng} from '../../core/rng.js';
@@ -9,7 +10,7 @@ import {fixedOf} from '../../core/fixed.js';
 import {insideRing} from '../../world/clearance.js';
 import {overlaps} from '../../data/geography.js';
 import {isMinor} from '../roads/network.js';
-import {signalSite} from './signals.js';
+import {signalSite,medianMarker,splitterMarker,stopSite} from './signals.js';
 import {Sink} from '../buildings/mesh.js';
 import {overheadShare,tallOf} from './overhead.js';
 import {conductors,distributionPoles,poleJumpers,relayCabinet,spanClear,transformer} from './distribution.js';
@@ -20,13 +21,18 @@ import {contactLines,stationsOf as gridStations} from './contact.js';
 const ISLAND_ON=['ground','sidewalk','path','hard','gravel','dirt','court'];
 export const islandGround=(islands,x,z)=>(islands ?? []).some(i=>!i.paint && (!i.box || overlaps(i.box,[x,z,x,z],.5)) && insideRing(i.outer,x,z))?{on:ISLAND_ON}:{};
 
+// A municipal finish on the dark sleeves and galvanized shafts. The
+// controller's independently instanced heads never inherit this tint.
+const MAST_FINISH=[[1,1,1],[.78,.9,.94],[.93,.81,.66]];
+
 // A building count for the whole road can include a village well away
 // from this post. Do not extend its street lamps across open fields.
-export function lampFrontage(edge,p,fields,roofs) {
+export function lampFrontage(edge,p,fields,roofs,served=false) {
   if (edge.facts?.tags?.lit==='no') return false;
-  if (edge.curbed || edge.density>=1.5 || edge.facts?.tags?.lit==='yes' || !fields.length) return true;
+  if (served || edge.facts?.tags?.lit==='yes' || edge.curbed && !edge.rural) return true;
+  if (edge.rural && edge.rank>=5 && !edge.curbed) return false;
   const point=[p.x,p.z,p.x,p.z];
-  return !fields.some(q=>q.box && overlaps(q.box,point,28)) || roofs.some(q=>q.box && overlaps(q.box,point,38));
+  return !edge.rural && !fields.some(q=>q.box && overlaps(q.box,point,28)) || roofs.some(q=>q.box && overlaps(q.box,point,38));
 }
 
 export function generateProps(tile) {
@@ -43,7 +49,9 @@ export function generateProps(tile) {
   // Signals as US junctions carry them: for every approach a mast arm from the far-right corner (beyond the leg straight ahead, or
   // across the junction where there is none), one head over each lane and one on the pole; where that corner has no room, a pole
   // with its head on the far-left corner (a median or the far kerb).
-  const legs=new Map(),cabinets=new Set();
+  const legs=new Map(),cabinets=new Set(),masts=[];
+  const finish=MAST_FINISH[hashString(region?.biome ?? '')%MAST_FINISH.length];
+  const nearMast=(x,z,r)=>masts.some(([u,v])=>(x-u)**2+(z-v)**2<r*r);
   for (const plan of controls.values()) {
     if (!legs.has(plan.cluster)) legs.set(plan.cluster,[]);
     for (const arm of plan.arms) legs.get(plan.cluster).push({arm,node:plan.node});
@@ -58,7 +66,8 @@ export function generateProps(tile) {
     const {pole,distances,reach}=site,corner=distances.length?pole:null;
     const yaw=Math.atan2(p.dx,p.dz),key=hashString(plan.cluster+'|'+edge.id);
     const head=i=>({variant:((key>>>16)+1)*8+i,extra:key&65535});
-    const mine=place('signal.mast',pole,yaw,{variant:reach,extra:arm.phase},.16,6);
+    const mine=place('signal.mast',pole,yaw,{variant:reach,extra:arm.phase,tint:finish},.16,6);
+    if (corner) masts.push(corner);
     if (mine && corner) say.mast(plan,arm,corner,yaw,site);
     if (!cabinets.has(plan.cluster) && corner) {
       const spot=put.settle('utility.cabinet',corner[0]+rx*1.6+ex*1.2,corner[1]+rz*1.6+ez*1.2,rx,rz,{yaw,max:4});
@@ -79,14 +88,9 @@ export function generateProps(tile) {
       if (arm.inner || !arm.enters) continue;
       const points=arm.out?arm.edge.points:arm.edge.points.toReversed(),edge=arm.edge;
       const at=d=>pointAt(points,Math.min(edge.length,d));
-      // Entering traffic keeps to its right, which is the left side walking away.
-      const p=at(arm.trim+(arm.crosswalk?4.5:1.6)),side=-1;
-      const rx=-p.dz*side,rz=p.dx*side;
-      const facing=Math.atan2(p.dx,p.dz);
       if (arm.control==='stop' && !(edge.rank<=1)) {
-        // On the corner; where it has no room, a step back from it.
-        const curb=[0,1.5,3,4.5].map(b=>at(arm.trim+(arm.crosswalk?4.5:1.6)+b)).map(q=>put.settle('sign.stop',q.x+rx*(edge.half+.75),q.z+rz*(edge.half+.75),rx,rz)).find(Boolean);
-        place('sign.stop',curb,facing,{},.05,2.3);
+        const site=stopSite(arm,at,put);
+        if (site) place('sign.stop',site.spot,site.yaw,{},.05,2.3);
       }
       if (arm.control==='signal') signal(plan,arm,at);
     }
@@ -111,6 +115,17 @@ export function generateProps(tile) {
     }
   }
 
+  if (tile.medianPlan?.bodies?.length) for (const plan of controls.values()) {
+    if (plan.type!=='stop' && plan.type!=='signal') continue;
+    for (const arm of plan.arms) {
+      const tip=medianMarker(tile,arm,put);
+      if (tip) say.keepRight(tip.spot,tip.yaw);
+    }
+  }
+  for (const i of tile.streetIslands ?? []) {
+    const tip=splitterMarker(tile,i,put);
+    if (tip) say.keepRight(tip.spot,tip.yaw);
+  }
   // Mapped fixtures.
   const nearestRoad=(x,z,r)=>{
     let best=null;
@@ -312,21 +327,34 @@ export function generateProps(tile) {
     const seed=hashPoint(...fixedOf(edge.a.x,edge.a.z,tile.origin),5);
     const along=(every,phase,f)=>{for (let d=every*phase;d<edge.length-6;d+=every) if (d>edge.trimA+7 && d<edge.length-edge.trimB-7) f(pointAt(edge.points,d),d);};
     // Lamps: staggered on arterials, sparse on residential streets. Skip where the map already has them.
-    if (urban && !edge.freeway && !mappedLamps) {
+    const lit=edge.facts?.tags?.lit==='yes';
+    if ((urban || lit) && !edge.freeway && !mappedLamps) {
       const gap=major?44:edge.density>2.5?52:78;
       let k=0;
-      along(gap,.5,p=>{
+      along(gap,.5,(p,d)=>{
         const side=major && !edge.oneway?(k%2?1:-1):seed%2?1:-1;
         k++;
-        if (!lampFrontage(edge,p,fields,roofs)) return;
-        const rx=-p.dz*side,rz=p.dx*side;
-        const kind=major?'lamp.street':'lamp.residential',spot=put.settle(kind,p.x+rx*(edge.half+.75),p.z+rz*(edge.half+.75),rx,rz,{max:2.6});
-        if (spot && clear(spot[0],spot[1],1.5)) place(kind,spot,Math.atan2(-rx,-rz),{},.1,8);
+        const kind=major?'lamp.street':'lamp.residential',off=edge.half+.75;
+        const served=nearMast(p.x,p.z,28);
+        if (!lampFrontage(edge,p,fields,roofs,served)) return;
+        // Move an inferred post clear of the signal shoe without
+        // deleting its night pool. Keep the original slot if space is tight.
+        const shift=d<edge.length/2?7:-7;
+        const move=served && nearMast(p.x-p.dz*side*off,p.z+p.dx*side*off,10) &&
+          d+shift>edge.trimA+7 && d+shift<edge.length-edge.trimB-7;
+        for (const q of move?[pointAt(edge.points,d+shift),p]:[p]) {
+          const rx=-q.dz*side,rz=q.dx*side;
+          const spot=put.settle(kind,q.x+rx*off,q.z+rz*off,rx,rz,{max:2.6});
+          if (!spot || !clear(...spot,1.5) || q!==p && nearMast(...spot,8)) continue;
+          place(kind,spot,Math.atan2(-rx,-rz),{},.1,8);
+          break;
+        }
       });
     }
-    if (edge.freeway) along(70,.4,p=>{
+    if (edge.freeway && (urban || lit)) along(70,.4,p=>{
+      if (!lampFrontage(edge,p,fields,roofs)) return;
       const rx=-p.dz,rz=p.dx,spot=put.settle('lamp.highway',p.x+rx*(edge.half+2),p.z+rz*(edge.half+2),rx,rz,{max:5,road:.8});
-      if (spot && urban) place('lamp.highway',spot,Math.atan2(-rx,-rz),{},.14,10);
+      if (spot) place('lamp.highway',spot,Math.atan2(-rx,-rz),{},.14,10);
     });
     if (urban && edge.curbed && !edge.link && !edge.roundabout) along(64,.38,(p,s)=>{
       if (s<edge.trimA+14 || edge.length-s<edge.trimB+14) return;
@@ -377,6 +405,7 @@ export function generateProps(tile) {
     }
     if (d.edge.curbed && !d.edge.rural && hashPoint(...fixedOf(m.x,m.z,tile.origin),61)%6===0) transformer(put,d,side);
   }
+  sidewalkGroups(put);
   // Apartments collect their mail in one place.
   for (const f of tile.buildingPlan?.frontage ?? []) {
     if (f.kind!=='apartment' || !f.door || hashString(String(f.id))%3) continue;

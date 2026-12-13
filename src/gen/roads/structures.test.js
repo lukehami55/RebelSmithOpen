@@ -10,6 +10,24 @@ import {project} from '../../core/line.js';
 import {capClears,soffit} from './soffit.js';
 import {MeshBuilder} from '../../core/packets.js';
 import {SpanKit} from './span-kit.js';
+import {planForm} from './spans.js';
+import {laneOffsets} from './offsets.js';
+import {SPECS} from '../../game/vehicles/specs.js';
+import {terminal} from './terminals.js';
+
+test('a compatible guard joins the end treatment and its collider, stopping before paths',()=>{
+  for (const reverse of [true,false]) for (const blocked of [true,false]) {
+    const points=[[11,6.5],[35,6.5]],walls=[];
+    terminal({edge:{rank:5}},{line:[[0,0],[32,0]]},[0,6],.86,{
+      guards:[{kind:'guard_rail',points:reverse?points.toReversed():points}],
+      base:()=>0,own:()=>true,concrete:{quad(){}},kit:{beam(){}},solid:c=>walls.push(c),
+      blocked:x=>blocked && x>8,
+    });
+    const end=walls.at(-1).ring[1];
+    if (blocked) assert.ok(end[0]<=8);
+    else assert.deepEqual(end,points[0]);
+  }
+});
 
 test('the entire cap clears the traffic, decks and tracks between a pair of columns',()=>{
   const edge={},p={x:0,z:0,dx:1,dz:0},lower={points:[[-20,3],[20,3]],half:2,box:[-20,3,20,3]};
@@ -38,6 +56,41 @@ test('ordinary girders, cross members and outlets stay in the original sloping d
   }
 });
 
+test('typed trusses share their panel budget and keep both curved chords clear',()=>{
+  let count;
+  for (const structure of ['truss','parker_truss','lenticular_truss']) {
+    const kit=new SpanKit(()=>true,()=>0),length=58,path={id:'test',left:5,right:5,length,pts:[0,length].map(s=>({x:s,z:0,s,y:0,dx:1,dz:0}))};
+    kit.build(path,planForm(path,{structure}),DEPTH);
+    const [m]=kit.packets(),ys=m.position.filter((_,i)=>i%3===1);
+    count??=m.index.length;
+    assert.equal(m.index.length,count);
+    assert.equal(Math.max(...ys)>8,structure!=='truss');
+    assert.equal(Math.min(...ys)<-.8,structure==='lenticular_truss');
+    assert.ok(Math.min(...ys)>=-DEPTH);
+  }
+});
+
+test('through arch wind braces connect high ties with no added triangle or collider budget',()=>{
+  for (const length of [32,78,138]) {
+    const kit=new SpanKit(()=>true,()=>0),n=Math.max(8,Math.round(length/6)),height=k=>Math.max(7,length/5.6)*4*(k/n)*(1-k/n);
+    const stations=Array.from({length:n},(_,k)=>height(k)),ties=stations.filter(y=>y>6.2).length,hangers=stations.filter(y=>y>1.2).length*2;
+    let count=0;
+    const beam=kit.beam.bind(kit);
+    kit.beam=(a,b,w,...args)=>{
+      if (w===.18) {
+        assert.ok(Math.min(a[1],b[1])>6.2 && a[2]*b[2]<0 && b[0]>a[0]);
+        count++;
+      }
+      beam(a,b,w,...args);
+    };
+    kit.build({id:'test',left:5,right:5,length,pts:[0,length].map(s=>({x:s,z:0,s,y:0,dx:1,dz:0}))},
+      {form:'arch',spans:[[0,length]],piers:[]},1.25);
+    assert.equal(count,Math.max(0,ties-1));
+    assert.equal(kit.colliders.length,hangers);
+    assert.ok(kit.packets()[0].index.length/3<=(4*n+hangers+ties)*12);
+  }
+});
+
 test('through truss knees stay above the lower strut without exceeding the closed-member budget',()=>{
   for (const n of [4,8,14]) {
     const kit=new SpanKit(()=>true,()=>0),height=6.4,length=n*height;
@@ -62,6 +115,34 @@ const road=(id,points,extra={})=>({id,points,cls:'secondary',service:'',link:fal
 const cut=x=>100-7*Math.max(0,Math.min(1,(26-Math.abs(x-250))/12));
 const roads=[road('w',[[-260,128],[215,128]],{name:'Main'}),road('b',[[215,128],[285,128]],{name:'Main',bridge:true,level:1}),road('e',[[285,128],[800,128]],{name:'Main'}),
   road('n',[[250,-300],[250,600]],{name:'Elm',cls:'tertiary'})];
+
+test('the complete truck and trailer roofs clear a climbing underpass in every lane',()=>{
+  for (const grade of [-.08,.08]) {
+    const net=buildNetwork(roads),under=net.edges.find(e=>e.name==='Elm');
+    const far=(x,z)=>Math.abs(x-250)<14?94.9+grade*(z-128):100;
+    const s=planStructures(net,far),[deck]=s.edges,lanes=laneOffsets(under);
+    for (const dir of [1,-1]) for (const lane of dir>0?lanes.forward:lanes.backward) {
+      for (const v of [SPECS.truck,SPECS.trailer]) {
+        const [rear,front,width]=v.cargo ?? [v.rear,v.front,v.width];
+        let margin=Infinity;
+        for (let z=108;z<=148;z+=.5) for (let d=rear;d<front+.5;d+=.5) {
+          const station=z+dir*Math.min(d,front);
+          if (Math.abs(station-128)>deck.half) continue;
+          for (const o of [-width/2,0,width/2]) {
+            const x=250-dir*lane+o;
+            margin=Math.min(margin,s.height(deck,x,station)-DEPTH-far(x,station)-v.tall);
+          }
+        }
+        assert.ok(Number.isFinite(margin) && margin>.25,`roof clearance ${margin}`);
+      }
+    }
+  }
+});
+
+test('a single high survey cell cannot create a crest at either bridge approach',()=>{
+  const s=planStructures(buildNetwork(roads),x=>cut(x)+(Math.abs(Math.abs(x-250)-39)<1.2?4:0));
+  for (const {line} of s.approaches) for (const p of line) assert.ok(Math.abs(p.y-100)<.15);
+});
 function tile(tx,tz) {
   const bounds=[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE],padded=[bounds[0]-HALO,bounds[1]-HALO,bounds[2]+HALO,bounds[3]+HALO],side=(TILE+2*HALO)/DEM_STEP+1,heights=new Float32Array(side*side);
   for (let j=0;j<side;j++) for (let i=0;i<side;i++) {

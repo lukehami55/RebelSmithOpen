@@ -162,6 +162,20 @@ export function planLandings(lines,pavement,islands,walks,imagery) {
     // path or a second crossing, don't add an isolated slab on the lawn.
     if (slip && !best && !paired.has(l) && !walks.some(w=>w.crossing && project(w.points,l.x,l.z)?.distance<w.half+1.2)) continue;
     pads.push(clip.corridor([[l.x-l.ux*.3,l.z-l.uz*.3],E],WIDTH/2));
+    // If a ramp almost meets a parallel walk, close the thin wedge
+    // across its full throat. Require continuous walk beyond both sides
+    // and no intervening kerb, preserving real verges and path ends.
+    if (best && Math.abs(best.q.distance-best.w.half)<.4 &&
+        Math.abs(best.q.dx*l.ux+best.q.dz*l.uz)<.3) {
+      const {w}=best,h=WIDTH/2;
+      const lip=[-h,h].map(d=>[E[0]-d*l.uz,E[1]+d*l.ux]);
+      const join=lip.map(p=>project(w.points,...p));
+      if (join.every((v,i)=>v.distance<w.half+.55 && !outline.enter(lip[i],[v.x,v.z])) &&
+          Math.abs(join[0].s-join[1].s)>WIDTH-.35) {
+        links.push(clip.polygonRegion([{outer:[...lip,...join.reverse().map(v=>[v.x,v.z])]}]));
+        continue;
+      }
+    }
     if (!best || best.q.distance<best.w.half) continue;
     const Q=[best.q.x,best.q.z];
     links.push(clip.corridor([E,Q],.9,{cap:'round'}));

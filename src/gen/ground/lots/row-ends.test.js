@@ -186,6 +186,7 @@ test('no long bed across an open aisle, a gap in the planting, or confirmed park
   const p=lot();p.stalls[9].byCars=true;
   const protectedPlan=lotInterfaces({},p,grove);
   for (const q of [lotInterfaces({vectors:{roads:[road]}},lot(),grove),
+    lotInterfaces({vectors:{paths:[{cls:'footway',points:[[20,12],[30,12]]}]}},lot(),grove),
     lotInterfaces({},lot(),{...grove,photo:(x,z)=>z>11 && z<18?photo():grove.photo(x,z)}),
     protectedPlan]) {
     assert.ok(q.islands.every(i=>i.depth<12));

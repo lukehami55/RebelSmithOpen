@@ -1,7 +1,7 @@
 // How many vehicles there are, and where they come from: every lane the player could reach holds its share for the hour
 // (demand.js), filled when it comes within reach, fed where the network begins, nudged back toward its share now and then,
 // and only ever where nobody can see a car appear or go.
-import {capacityOf,densityOf,flowOf,pickType,weekendNow,localUse} from './demand.js';
+import {capacityOf,densityOf,flowOf,pickType,weekendNow,laneContext} from './demand.js';
 import {discOverlap} from '../physics/shapes.js';
 
 const CHECK=1.2; // seconds between looks at a lane
@@ -10,10 +10,11 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
   let pool=[],poolAt=-99,turn=0,demandKey='',weekend=weekendNow();
   function typeFor(lane) {
     if (lane.useAt!==index.rebuilt) {
-      lane.localUse=localUse(lane,world.source?.tiles?.values?.());
+      const {kind,stops}=laneContext(lane,world.source?.tiles?.values?.(),index);
+      lane.localUse=kind;lane.busStops=stops;
       lane.useAt=index.rebuilt;
     }
-    return pickType(lane,hour(),R);
+    return pickType(lane,hour(),R,weekend);
   }
   const p={x:0,y:0,z:0,dx:0,dz:0,i:0},gauss=()=>(R()+R()+R()-1.5)*1.15;
   /** Room on the lane at s for a car arriving at speed v. */

@@ -24,7 +24,9 @@ vec2 ceilingAt(sampler2D atlas,vec3 origin,vec2 point){
   float edge=max(abs(at.x-${SHELTER/2}.),abs(at.y-${SHELTER/2}.));
   if(edge>=${(SHELTER*.48).toFixed(1)}) return vec2(0.);
   vec2 s=textureLod(atlas,(at+vec2(0.,${TEXELS}.))/vec2(${TEXELS}.,${ROWS}.),0.).rg;
-  float cover=smoothstep(.15,.75,s.r)*(1.-smoothstep(${(SHELTER*.38).toFixed(1)},${(SHELTER*.48).toFixed(1)},edge));
+  // Keep the full bilinear footprint out to the first open texel. A
+  // second steep smoothstep here made the bank end in a hard line.
+  float cover=s.r*(1.-smoothstep(${(SHELTER*.38).toFixed(1)},${(SHELTER*.48).toFixed(1)},edge));
   return vec2(cover,s.g/max(s.r,.05)-512.+origin.z);
 }`;
 
@@ -150,14 +152,17 @@ export function createLightField({renderer,scene,world}) {
   mesh.frustumCulled=false;
   own.add(mesh);
   const stride=20;
-  let capacity=0,data=null,buffer=null,count=0,fixed=0,clear=true,shelter=null;
+  let capacity=0,data=null,buffer=null,count=0,fixed=0,clear=true,shelter=null,uploadFixed=true;
   function room(n) {
     if (n<=capacity) return;
     capacity=Math.max(512,n*2);
     const old=data;
     data=new Float32Array(capacity*stride);
     if (old) data.set(old);
-    buffer?.dispose?.();
+    // Three caches the maximum instance count with the geometry. A
+    // larger neighbourhood needs a new limit and a full first upload.
+    if (buffer) geometry.dispose();
+    uploadFixed=true;
     buffer=new THREE.InstancedInterleavedBuffer(data,stride,1);
     buffer.setUsage(THREE.DynamicDrawUsage);
     ['place','tone','aim','stopsA','stopsB'].forEach((name,i)=>geometry.setAttribute(name,new THREE.InterleavedBufferAttribute(buffer,4,i*4)));
@@ -180,6 +185,7 @@ export function createLightField({renderer,scene,world}) {
         if (l.suite!=null) data[count*stride-8]=l.suite;
       }
       fixed=count;
+      uploadFixed=true;
     },
     /** What draws the shelter strip: draw(renderer,x,z,y) -> whether anything shelters there (season-shelter.js). */
     set shelter(s) {shelter=s;},
@@ -207,9 +213,15 @@ export function createLightField({renderer,scene,world}) {
       }
       for (const g of env.glows) put(g.x,g.y,g.z,g.r,g.rgb,g.k,g.high ?? 2,0,0,0);
       geometry.instanceCount=count;
-      buffer.clearUpdateRanges();
-      buffer.addUpdateRange(0,count*stride);
-      buffer.needsUpdate=true;
+      // Moving beams never modify the fixed prefix. Position, time of
+      // day and dusk weight change in uniforms, not in the lamp records.
+      const first=uploadFixed?0:fixed;
+      if (count>first) {
+        buffer.clearUpdateRanges();
+        buffer.addUpdateRange(first*stride,(count-first)*stride);
+        buffer.needsUpdate=true;
+      }
+      uploadFixed=false;
       const {autoClear,toneMapping}=renderer,shadows=renderer.shadowMap.autoUpdate,alpha=renderer.getClearAlpha();
       renderer.getClearColor(saved);
       renderer.shadowMap.autoUpdate=false;

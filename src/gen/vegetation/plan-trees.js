@@ -14,17 +14,46 @@ const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
 const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
 const PURPLE=new Set(['maple','redmaple','pear','crabapple','cherry']);
 
+// Row-end beds are fitted around surveyed leafy tops by the parking
+// planner. A small offset can otherwise settle the trunk in a neighbouring
+// lawn, or fail to find the narrow strip between the parked cars.
+function rowEnds(tile) {
+  let index;
+  for (const bed of tile.parking?.islands ?? []) {
+    if (!bed.tree || !bed.planted || bed.queue || bed.fill==='concrete' || !(bed.width>=1.5 && bed.depth>=1.5)) continue;
+    index??=new Near();
+    const n=Math.ceil(bed.depth/6);
+    for (let j=0;j<n;j++) {
+      const d=bed.depth*((j+.5)/n-.5);
+      index.add({x:bed.x+bed.fx*d,z:bed.z+bed.fz*d,bed});
+    }
+  }
+  return index;
+}
+
+function atRowEnd(ends,site,x,z,radius) {
+  const bed=ends.nearest(x,z,5)?.bed;
+  if (!bed) return null;
+  const {fx,fz}=bed,limit=bed.depth*.5-.75;
+  const d=Math.max(-limit,Math.min(limit,(x-bed.x)*fx+(z-bed.z)*fz));
+  const px=bed.x+fx*d,pz=bed.z+fz*d;
+  if (Math.hypot(px-x,pz-z)>Math.min(2.6,radius+.4)) return null;
+  return site.free(px,pz,.6,1.3,'tree')?[px,pz]:null;
+}
+
 /** [{piece:'tree', x,z,yaw,seed, species,form,finish, height,radius,scaleY,scaleXZ, source,wooded}] */
 export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near(),orphans=[];
-  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,confidence=null,crownBase=null,aspect=1,yaw=0})=>{
+  const ends=measured && rowEnds(tile);
+  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,confidence=null,crownBase=null,aspect=1,yaw=0,openEdge=false,measured:span})=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
     if (source!=='mapped' && source!=='lidar' && site.cutAt?.(x,z)) return;
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
     const wide=Math.min(3.2,.9+radius*.3);
     // A tree the map places stands where it was surveyed, sight line or not: only trunks we place keep out of them.
     const surveyed=source==='mapped';
-    let at=site.settle(x,z,reach,.85,wide,'tree',surveyed) ?? site.settle(x,z,reach,.6,1.3,'tree',surveyed),pit=null;
+    const bed=ends && source==='lidar' && height>=4 && radius<=3.5 && atRowEnd(ends,site,x,z,radius);
+    let at=bed || (site.settle(x,z,reach,.85,wide,'tree',surveyed) ?? site.settle(x,z,reach,.6,1.3,'tree',surveyed)),pit=null;
     // A tree the map, the LiDAR or a clear crown in the photo shows over a paved walk stands in a pit in it; a crown that overhangs the
     // street stands on the walk beneath its edge.
     // Street trees in pits stay street-tree sized: a taller LiDAR "crown" over a walk is a wall or a sign read as one, unless the photograph
@@ -38,11 +67,11 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     // Planting strips and islands hold young street trees, whatever shadow widened the crown in the photo.
     // Closed canopy well away from any house is a wood, however its crowns were cut.
     const lawn=site.lawnAt?.(at[0],at[1]);
-    if (lawn) wooded=false;
+    if (lawn || bed) wooded=false;
     else if (roof>=15 && canopy?.wood?.[canopy.grid.index(at[0],at[1])]) wooded=true;
-    const cramped=pit!=null || open<.45 && !wooded;
+    const cramped=!!bed || pit!=null || open<.45 && !wooded;
     // Someone planted and keeps this one: a street, a lot, or the ground about a house. Anything else grew by itself.
-    const managed=lawn || built && !wooded && (cramped || roof<15 || /row|street|yard/.test(source));
+    const managed=lawn || !!bed || built && !wooded && (cramped || roof<15 || /row|street|yard/.test(source));
     // On natural banks favour the region's water-loving broadleaves.
     const wet=!named && !cramped && (marsh.some(p=>within(p,x,z)) || site.bankAt?.(x,z));
     if (wet && conifer!=null) conifer*=.35;
@@ -58,6 +87,10 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     const age=height || !wooded?1:.62+.5*stand(...fixedOf(x,z,tile.origin),random);
     const rise=tile.rawHeight && !height && !managed?Math.hypot(tile.rawHeight(x+4,z)-tile.rawHeight(x-4,z),tile.rawHeight(x,z+4)-tile.rawHeight(x,z-4)):0;
     const size=sizeOf(species,radius,height,random,{ratio:ratio*age*(1-Math.min(.2,Math.max(0,rise-1)*.06)),limit});
+    if (openEdge && size.radius>span+.2) {
+      size.scaleXZ*=(span+.2)/size.radius;
+      size.radius=span+.2;
+    }
     // Two trunks may not share a spot after settling around an obstacle.
     if (index.some(at[0],at[1],(t,d)=>d<Math.max(.9,.28*(t.radius+size.radius)))) return;
     // A crown may brush a wall or eave, not bury it.
@@ -93,7 +126,8 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       }
     }
     // Once a stem moves well away from the centre its old outline no longer fits.
-    if (aspect>1.03 && !CONIFERS.has(size.form) && !PALMS.has(size.form) && size.form!=='saguaro' &&
+    if (openEdge) tree.aspect=1;
+    else if (aspect>1.03 && !CONIFERS.has(size.form) && !PALMS.has(size.form) && size.form!=='saguaro' &&
         roof>size.radius*aspect && Math.hypot(x-at[0],z-at[1])<size.radius*.35) {
       tree.aspect=aspect;tree.yaw=yaw+(tree.yaw>Math.PI?Math.PI:0);
     }

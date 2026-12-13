@@ -15,7 +15,7 @@ const WHITE=[.86,.88,.86],BLACK=[.015,.015,.017],GREEN=[.005,.13,.065],GALV=[.42
 /** Fit the street blade between actual signal heads. The first slot is
  * preferred when it fits the full legend. Never cover a turn head. */
 function mastSlot(text,{reach,distances}) {
-  const layout=layoutText(text),wanted=Math.max(1.3,layout.width*.255+.38);
+  const layout=layoutText(text),wanted=Math.max(1.3,layout.width*.275+.38);
   if (!layout.quads.length) return null;
   let start=.24,best=null;
   for (const d of distances.toSorted((a,b)=>a-b)) {
@@ -107,14 +107,33 @@ export function roadNames(tile,sink,put) {
         const t=(center-s)/site.reach,top=t<.13?5.73+.214*t/.13:5.94+.05*t;
         box(b,F,s-.034,s+.034,5.59,top,-.025,.011,GALV,METAL,'ud');
       }
-      lettering(sink,F,0,5.195,.255,text,WHITE,width-.38,.032,.075);
+      lettering(sink,F,0,5.18,.275,text,[.98,1,.98],width-.38,.032,.075);
+    },
+    /** Keep-right panel on a confirmed raised divider. Use the existing
+     * metal buffer, with the arrow pointing right as seen from the lane. */
+    keepRight(spot,yaw) {
+      if (!put.reserve('sign.route',spot)) return;
+      const [x,z]=spot,g=ground(x,z),F=frame(x,z,Math.sin(yaw),Math.cos(yaw),g);
+      sink.own(`b:sign-divider-${Math.round(x*4)},${Math.round(z*4)}`,'metal');
+      posts(F,[0],1.96);
+      panel(F,.61,.78,1.3,WHITE);
+      const ink=points=>polygon(sink.buf('bldgTrim','all',false),points.map(([s,y])=>F(s,1.3+y,.008)),BLACK,null,SHEET);
+      ink([[-.23,.065],[-.12,.065],[-.12,.37],[-.23,.37]]);
+      ink([[-.16,.62],[-.06,.62],[-.06,.72],[-.16,.72]]);
+      ink([[-.16,.62],[.045,.415],[.145,.415],[-.06,.62]]);
+      ink([[.045,.245],[.145,.245],[.145,.415],[.045,.415]]);
+      ink([[-.055,.285],[.095,.075],[.245,.285]]);
+      put.pole(...spot,.075,2.08,'post',g);
+      sink.own('');
     },
     /** Route markers past junctions, and guide signs where ramps leave. */
     routes(edges) {
       for (const edge of edges) {
-        if (!overlaps(edge.box,tile.bounds,20) || edge.bridge) continue;
-        markers(edge);
-        if (edge.link && edge.leads) guide(edge);
+        if (edge.link) {
+          // The panel belongs to the approach tile, even if the ramp starts
+          // across its boundary or immediately climbs onto a structure.
+          if (edge.leads?.length && overlaps(edge.box,tile.bounds,135)) guide(edge);
+        } else if (!edge.bridge && overlaps(edge.box,tile.bounds,20)) markers(edge);
       }
     },
   };
@@ -143,14 +162,31 @@ export function roadNames(tile,sink,put) {
   function guide(link) {
     const lines=guideLines(link.leads),node=link.a;
     // Only where the ramp leaves another road; its later pieces say nothing more.
-    const from=node.edges.filter(q=>!q.out && !q.edge.link && !isMinor(q.edge) && q.edge.oneway).map(q=>q.edge).sort((a,b)=>b.rank-a.rank)[0];
-    if (!lines.length || !from || !from.freeway || from.length<60) return;
-    const back=Math.min(from.length-12,110),p=pointAt(from.points,from.length-back),rx=-p.dz,rz=p.dx;
-    const cap=.34,wide=Math.max(...lines.map(t=>layoutText(t).width))*cap+.7,w=Math.max(2.6,Math.min(6.4,wide)),h=lines.length*cap*1.75+.95;
-    for (const out of [2.6,3.6,4.8,6.2]) {
+    const incoming=node.edges.filter(q=>!q.out && !q.edge.link && !isMinor(q.edge) && q.edge.oneway);
+    if (!lines.length || incoming.length!==1) return;
+    const from=incoming[0].edge;
+    if (from.bridge || from.passage || from.roundabout || !(from.freeway || from.rank>=5)) return;
+    const compact=!from.freeway || from.length<60;
+    // A frontage road must actually continue past the split. Measure the
+    // ramp's side against that continuation, including left exits.
+    const end=pointAt(from.points,from.length);
+    const through=node.edges.filter(q=>q.out && !q.edge.link && !isMinor(q.edge))
+      .map(q=>pointAt(q.edge.points,Math.min(20,q.edge.length)))
+      .filter(q=>q.dx*end.dx+q.dz*end.dz>.8);
+    if (!from.freeway && through.length!==1) return;
+    const ramp=pointAt(link.points,Math.min(20,link.length)),ahead=through.length===1?through[0]:end;
+    const cross=ahead.dx*ramp.dz-ahead.dz*ramp.dx;
+    if (!from.freeway && Math.abs(cross)<.07) return;
+    const side=cross<-.04?-1:1,back=Math.min(from.length-(from.trimA ?? 0)-8,compact?55:110);
+    if (back<Math.max(23,(from.trimB ?? 0)+8)) return;
+    const p=pointAt(from.points,from.length-back),rx=-p.dz*side,rz=p.dx*side;
+    if (compact) lines.splice(2);
+    const cap=compact?.245:.34,wide=Math.max(...lines.map(t=>layoutText(t).width))*cap+.7,w=Math.max(2.6,Math.min(compact?4.2:6.4,wide)),h=lines.length*cap*1.75+.95;
+    for (const out of compact?[1.25,2.25,3.5]:[2.6,3.6,4.8,6.2]) {
       const x=p.x+rx*(from.half+out+w/2),z=p.z+rz*(from.half+out+w/2),shape={x,z,ux:rx,uz:rz,hu:w/2+.1,hv:.25};
-      if (!put.space.known(x,z) || put.space.blocker('sign',shape,{road:1,y1:2.2+h})) continue;
-      put.space.claim('sign',shape,{id:'guide',y1:2.2+h});
+      if (!put.space.known(x,z) || put.space.blocker('sign',shape,{road:1,soft:.25,y1:2.3+h})) continue;
+      if (Math.abs(ground(x+rx*w*.3,z+rz*w*.3)-ground(x-rx*w*.3,z-rz*w*.3))>.45) continue;
+      put.space.claim('sign',shape,{id:'guide',y1:2.3+h});
       if (!put.own(x,z)) return;
       const g=ground(x,z),F=frame(x,z,-p.dx,-p.dz,g),y0=2.3;
       sink.own(`b:sign-guide-${Math.round(x*4)},${Math.round(z*4)}`,'metal');
@@ -159,10 +195,11 @@ export function roadNames(tile,sink,put) {
       polygon(sink.buf('bldgTrim','all',false),[F(-w/2+.05,y0+.05,.006),F(w/2-.05,y0+.05,.006),F(w/2-.05,y0+h-.05,.006),F(-w/2+.05,y0+h-.05,.006)],GREEN,null,SHEET);
       lines.forEach((t,i)=>lettering(sink,F,0,y0+h-.28-cap-i*cap*1.75,cap,t,WHITE,w-.4,.014,.08));
       // "EXIT" and the way it goes.
-      lettering(sink,F,-.35,y0+.2,.26,'EXIT',WHITE,2,.014,.08);
+      if (from.freeway) lettering(sink,F,-.35*side,y0+.2,.26,'EXIT',WHITE,2,.014,.08);
       const a=sink.buf('bldgTrim','all',false),ax=w/2-.6;
-      polygon(a,[F(ax-.2,y0+.16,.014),F(ax-.1,y0+.1,.014),F(ax+.14,y0+.36,.014),F(ax+.04,y0+.44,.014)],WHITE,null,SHEET);
-      polygon(a,[F(ax+.28,y0+.6,.014),F(ax-.1,y0+.52,.014),F(ax+.22,y0+.2,.014)],WHITE,null,SHEET);
+      const arrow=points=>polygon(a,(side<0?points.reverse():points).map(([u,v])=>F((ax+u)*side,y0+v,.014)),WHITE,null,SHEET);
+      arrow([[-.2,.16],[-.1,.1],[.14,.36],[.04,.44]]);
+      arrow([[.28,.6],[-.1,.52],[.22,.2]]);
       for (const s of [-w*.3,w*.3]) {const q=F(s,0,-.1);sink.colliders.push({type:'cylinder',kind:'post',x:q[0],z:q[2],r:.08,y0:g-.4,y1:g+y0+h});}
       sink.own('');
       return;

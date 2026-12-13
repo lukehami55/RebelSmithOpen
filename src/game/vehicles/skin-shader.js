@@ -151,6 +151,13 @@ if (vSkin.x>=0.) {
     float nearLens=1.-smoothstep(.009,.028,px);
     float rim=smoothstep(.003-px,.013+px,s1.r);
     float guide=1.-smoothstep(.004,.013+px,abs(s1.r-.021));
+    if (uSecond.r== -3.) {
+      // Pair the hatch garnish with a horizontal guide or tightly inset
+      // perimeter. Only redistribute light inside the common signal mask.
+      float finish=fract(age*11.);
+      if (finish<.4) guide=1.-smoothstep(.008,.022+px,abs(vAt.y-uSecond.g+.045));
+      else if (finish>.72) guide=1.-smoothstep(.004,.013+px,abs(s1.r-.014));
+    }
     float flute=(1.-smoothstep(.002,.009,px))*(abs(fract(vAt.y*46.)-.5)-.25);
     lens*=mix(.87,(.42+.48*rim+.16*guide+flute),nearLens);
     rearLight=mix(1.,(.14+.49*rim+.61*guide)*(1.+flute),nearLens);
@@ -168,6 +175,10 @@ if (vSkin.x>=0.) {
     // by the normal environment and follows the same skin into the far LOD.
     float upper=clamp((vAt.y-uCabinB.z)*2.,0.,1.);
     vec3 pane=mix(vec3(.014,.024,.036),vec3(.036,.052,.054),age)+vec3(.015,.023,.031)*upper;
+    // The grazing reflection survives the cabin fade. Keep it in diffuse
+    // light, so side panes in shadows and at night still follow the scene.
+    float grazing=1.-abs(dot(normalize(vNormal),normalize(vViewPosition)));
+    pane+=vec3(.042,.061,.077)*grazing*grazing*(.4+.6*upper);
     diffuseColor.rgb=mix(diffuseColor.rgb,pane,glass);bodyRough=mix(bodyRough,.085+age*.09,glass);bodyMetal*=1.-glass;
   }
 }

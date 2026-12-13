@@ -14,7 +14,7 @@ import {Face,band as region} from '../brands/fit.js';
 import {hex,recordSign} from '../brands/pieces.js';
 import {loadingBank,serviceBay,trailerDoors} from '../industry/loading.js';
 import {canopyDetails,clearApproach} from '../brands/forecourt.js';
-import {coverFrame,headroom} from './covers.js';
+import {coverFrame,coverHeight,coveredAt} from './covers.js';
 import {island,fuelSpots,forecourtExtras} from './fuel.js';
 import {spaceOf,insideRing} from '../../world/clearance.js';
 import {area,centroid} from './poly.js';
@@ -139,9 +139,9 @@ export function buildCivic(sink,p,tile,ctx) {
         const hw=Math.min(w*.95,4.2),bt=sink.buf('bldgTrim');
         const tight=tile.surfaceAt && [-1,0,1].some(q=>[1.5,2.8].some(d=>
           /^(road|building|driveway|parking|water)$/.test(tile.surfaceAt(...e.at(s+q*hw,d)))));
-        const depth=tight?1.1:3;
+        const covered=coveredAt(p,e,s),depth=covered?.18:tight?1.1:3;
         box(bt,e.F,s-hw,s+hw,y,y+.45,0,depth,trim,[FINISH.concrete,0],'b');
-        if (!tight) for (const q of [-1,1]) box(bt,e.F,s+q*(hw-.4)-.22,s+q*(hw-.4)+.22,floor-.6,y+.01,2.3,2.75,colour,[FINISH.concrete,0],'ud');
+        if (!tight && !covered) for (const q of [-1,1]) box(bt,e.F,s+q*(hw-.4)-.22,s+q*(hw-.4)+.22,floor-.6,y+.01,2.3,2.75,colour,[FINISH.concrete,0],'ud');
         face.block(s-hw,s+hw,floor,y+.5);
         entry={s,hw,depth,top:y+.45};
         continue;
@@ -262,7 +262,7 @@ export function buildBarn(sink,p,tile) {
 /** Open roofs: fuel canopies, carports, shelters. Posts and islands come from covers.js, as the ground knows them. */
 export function buildCanopy(sink,p,tile,plan) {
   const {reg}=p,ring=reg.ring,g=gradeAlong(tile,ring),A=Math.abs(area(ring)),fuel=p.fuel,look=p.finish.fuel,kind=fuel?'fuel':A>60?'shelter':'carport';
-  const y0=g.hi+headroom(kind,p.massing.height),y1=y0+(fuel?.95:.32);
+  const y0=g.hi+coverHeight(p),y1=y0+(fuel?.95:.32);
   const plain=rgb('#8a8378'),colour=fuel?look?.fascia ?? rgb('#e4e2dc'):plain,band=fuel?look?.stripe ?? p.finish.band:plain;
   const b=sink.buf('bldgTrim'),x=[FINISH.metal,0],thin=sink.buf('bldgTrim','all',false),edges=ringEdges(ring);
   cap(sink.buf('bldgRoof'),ring,[],fuel?y1-.14:y1,p.finish.roof.colour,[p.finish.roof.code*256+p.seed],true,reg.frame);

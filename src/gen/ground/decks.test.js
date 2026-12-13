@@ -3,15 +3,22 @@ import assert from 'node:assert/strict';
 import {buildDecks} from './decks.js';
 import {DEPTH} from '../roads/structures.js';
 
-function span(bounds,skew=0) {
+function span(bounds,skew=0,base=()=>0,surfaceAt) {
   const edge={id:'span',points:[[-21,0],[21,0]],length:42,box:[-21,0,21,0],half:5,rank:6,cls:'secondary',bridge:true};
   const height=x=>8+x*.025;
   const joint=(x,dx,end)=>({edge,x,z:0,dx,dz:0,k:skew,end,loose:false});
   const joints=new Map([[edge,{a:joint(-21,1,'a'),b:joint(21,-1,'b')}]]);
   const structures={edges:[edge],height:(e,x)=>height(x),yAt:(e,s)=>height(s-21),near:()=>[],extension:()=>null};
-  const result=buildDecks({bounds,padded:[-64,-64,64,64],joints},structures,{base:()=>0});
+  const result=buildDecks({bounds,padded:[-64,-64,64,64],joints,surfaceAt},structures,{base});
   return result.meshes.find(m=>m.material==='bridgeSteel');
 }
+
+test('a bearing seat requires an exposed bank, away from roads and water',()=>{
+  const bounds=[-40,-20,40,20],bank=x=>Math.abs(x)>21?8:0;
+  const bare=span(bounds).position.length;
+  assert.ok(span(bounds,0,bank,()=>'ground').position.length>bare);
+  for (const kind of ['road','water','path']) assert.equal(span(bounds,0,bank,()=>kind).position.length,bare);
+});
 
 test('skew joint seals face up and drainage faces both ways without reducing the headroom',()=>{
   const mesh=span([-40,-20,40,20],.32);

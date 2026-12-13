@@ -101,11 +101,14 @@ export function planForm(path,seen) {
     const [a,b]=reach(150),size=clear>18?110:140,spans=spread(a,b,Math.max(40,Math.min(size,b-a)));
     return made(clear>(spans[0][1]-spans[0][0])*.24 || wide>22 && clear>10?'deckArch':'arch',a,b,spans);
   }
-  if (/truss/.test(s) || seen.kind==='cantilever') {
+  const chord=/lenticular/.test(s)?'lens':/bowstring|parker|camelback|pennsylvania/.test(s)?'bow':null;
+  if (chord || /truss/.test(s) || seen.kind==='cantilever') {
     if (path.foot) return made('pony',0,L,spread(0,L,32));
     const [a,b]=reach(300),spans=spread(a,b,seen.kind==='cantilever'?95:58);
     if (wide>21 || clear>26 && wide>15) return clear>9?made('deckTruss',a,b,spans):null;
-    return made('truss',a,b,spans);
+    const plan=made('truss',a,b,spans);
+    if (chord) plan.chord=chord;
+    return plan;
   }
   if (seen.kind==='trestle' || path.rail && !path.lifted && !/light_rail|tram|subway/.test(path.kind ?? '') && !path.over && !path.water && L>70 && wet<L*.25 && clear>3) return made('trestle',0,L,[[0,L]],[]);
   // Railways cross streets and creeks on deck girders; girderSpans gives a truss only to a span no bent can shorten.

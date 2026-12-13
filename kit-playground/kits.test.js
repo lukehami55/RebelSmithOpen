@@ -1,4 +1,15 @@
 import test from 'node:test';
+import {planMarket} from '../src/gen/recreation/plan-market.js';
+
+test('temporary market pitches require opt-in and a clear plaza, with both rows off the aisle',()=>{
+ const site={id:41,plaza:{outer:[[-13,-8],[13,-8],[13,8],[-13,8]],holes:[]},clear:q=>q.x>0};
+ assert.equal(planMarket(site),null);
+ assert.equal(planMarket({...site,active:true,clear:()=>false}),null);
+ const r=planMarket({...site,active:true});
+ assert.equal(r.pieces.length,4);
+ assert.ok(r.pieces.every(p=>p.x>0 && Math.abs(p.z)>4.4));
+ assert.equal(r.regions.length,0);
+});
 import assert from 'node:assert/strict';
 import {examples} from './kits.js';
 

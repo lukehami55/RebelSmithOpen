@@ -7,6 +7,7 @@
 //  - a yellow left edge only where a carriageway runs beside a median (its twin, a mapped median) or on a freeway and its ramps;
 //  - a slip lane (a link that is no ramp) carries a white edge on its right and nothing on its left;
 //  - a short one-way piece crossing between the carriageways of a divided street lies inside a junction and carries no lines.
+import {pointAt} from '../../core/line.js';
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 // MUTCD 3B.01 "should" volumes: urban 4,000, rural 3,000 vehicles a day. A travelled way under ~18 ft carries none.
 const URBAN_ADT=4000,RURAL_ADT=3000,NARROW=5.4,NO_PASSING=17.8; // 40 mph
@@ -35,6 +36,30 @@ export function surveyedCentre(edge) {
 /** Out of town for marking: the network's rural reading (thin frontage: a suburban collector past a park reads as thin as a farm road, so
  *  frontage alone cannot tell them apart; an urban-area boundary would). */
 export const openRoad=edge=>Boolean(edge.rural);
+// Resolve only a silent rural passing rule. Require two distinct yellow
+// peaks, with a neutral gap and neutral pavement on either side, along
+// almost the entire run. A blurry stripe or an intermittent line abstains.
+export function pairedYellow(edge,im) {
+  if (edge.oneway || edge.bridge || edge.link || edge.length<45 || edge.length>240 ||
+      edge.rank<5 || edge.centre || edge.roundabout || edge.lanes[0]!==1 || edge.lanes[1]!==1 ||
+      surveyedCentre(edge) || centreLine(edge,edge.laneWidth*2)!=='dash') return false;
+  const t=tagsOf(edge);
+  if (t.overtaking || t['overtaking:forward'] || t['overtaking:backward'] || t.lane_markings==='no') return false;
+  const rgb=[];
+  let hits=0;
+  for (let i=0;i<12;i++) {
+    const p=pointAt(edge.points,edge.length*(.12+.76*i/11));
+    const yellow=r=>{
+      r+=edge.axis ?? 0;
+      const c=im.color(p.x-p.dz*r,p.z+p.dx*r,rgb);
+      return c?Math.min(c[0]-c[2],c[1]-c[2],c[0]-85):NaN;
+    };
+    const a=yellow(-.16),b=yellow(.16);
+    if (a>19 && b>19 && Math.min(a,b)>Math.max(yellow(0),yellow(-.6),yellow(.6))+10) hits++;
+    if (i-hits>=2) return false;
+  }
+  return hits>=10;
+}
 /** Single broken (passing allowed) or double solid: overtaking tags, then lanes, then a rural road at 40 mph or more. */
 export function centreStyle(edge,lanesEachWay=1) {
   const t=tagsOf(edge),told=surveyedCentre(edge);
@@ -43,6 +68,7 @@ export function centreStyle(edge,lanesEachWay=1) {
   const ov=[t.overtaking,t['overtaking:forward'],t['overtaking:backward']];
   if (ov.includes('no') || ov.includes('caution')) return 'double';
   if (ov.includes('yes') || t.overtaking==='both') return 'dash';
+  if (edge.pairedYellow) return 'double';
   const v=edge.facts?.speed ?? hpmsOf(edge)?.speed;
   return openRoad(edge) && !(v<NO_PASSING)?'dash':'double';
 }

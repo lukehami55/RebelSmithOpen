@@ -255,7 +255,11 @@ export function surfaceMaterial() {
         } else if (code<2.5) {                            // concrete, 1.5 m joints
           vec2 q=w/1.5,f=fwidth(q);
           c*=.9+.16*broad;c*=.95+.1*rFine(w*38.,px*38.);
-          c*=1.-.35*max(rLine(q.x,.012,f.x),rLine(q.y,.012,f.y));
+          // Same anchors as the cuts. A few replaced panels stand out
+          // from the smaller variations between consecutive pours.
+          float pour=rHash(floor(q)),fade=1.-smoothstep(.16,.55,max(f.x,f.y));
+          float seam=max(rLine(q.x,.018,f.x),rLine(q.y,.018,f.y));
+          c*=1.+fade*(.069*(pour-.5)+.059*step(.946,pour)-.31*seam);
         } else if (code<3.5) {                            // pavers
           vec2 q=w/vec2(.3,.15);q.x+=.5*mod(floor(q.y),2.);
           vec2 f=fwidth(q);float fade=smoothstep(.9,.3,max(f.x,f.y));

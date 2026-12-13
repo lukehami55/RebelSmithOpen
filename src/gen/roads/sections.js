@@ -418,7 +418,17 @@ export function readBayHeads(edges,imagery,box) {
 // Distances from the stop end of the full bay. Keep each symbol on one
 // piece, even if a split falls right under an otherwise valid arrow.
 export function approachStations(run,edge,q,first,last,L,marks) {
-  if (q.side<0 && edge.leftHeads) return edge.leftHeads;
+  if (q.side<0 && edge.leftHeads) {
+    const heads=edge.leftHeads;
+    // A queue can obscure the upstream repeat. Continue the measured
+    // pitch once, only in the fully widened, surveyed turn-only lane.
+    const pitch=(heads.at(-1)-heads[0])/(heads.length-1),d=heads.at(-1)+pitch;
+    if (heads.length>=3 && heads.length<6 && pitch>=L+8 && d<=last && !edge.turns?.inferred) {
+      let cut=run.length;
+      if (!run.parts.slice(0,-1).some(p=>{cut-=p.length;return d<cut+.5 && d+L>cut-.5;})) return [...heads,d];
+    }
+    return heads;
+  }
   if (marks) return q.side<0?[2*marks[0]-marks[1],...marks]:marks;
   const busy=(run.last.facts?.hpms?.aadt ?? run.last.aadt)>=18000;
   const count=last-first>90 || busy && last-first>=40?3:last-first>=L+12?2:1;

@@ -4,7 +4,9 @@ import {makeGrid} from './raster.js';
 import {buildSite} from './site.js';
 import {readMargins} from './margins.js';
 import {scrubRows} from './scrub.js';
-import {planBuilding} from './plan-beds.js';
+import {planBuilding,planWallFeet} from './plan-beds.js';
+import {fuseCrowns} from './fuse.js';
+import {Near} from './near.js';
 import {markTurf} from './turf.js';
 import {planTrees} from './plan-trees.js';
 import {planPlanting} from './plan-planting.js';
@@ -75,6 +77,57 @@ test('trees with identical conifer forms keep the surveyed skirt or vary it with
   assert.equal(trees[0].limb,2.1);
   assert.notEqual(trees[1].limb,trees[2].limb);
   assert.ok(trees.every(t=>t.height===13 && t.limb>0 && t.limb<=.36*t.height));
+});
+
+test('a sunlit break through a windbreak keeps its two surveyed stems and no third photo tree',()=>{
+  const {tile,canopy,site}=fixture();
+  const tops=[30,36].map(x=>({x,z:40,height:11,radius:2}));
+  for (const t of tops) for (let x=-2;x<=2;x+=.5) for (let z=-2;z<=2;z+=.5) {
+    if (x*x+z*z<4) canopy.seg.mask[canopy.grid.index(t.x+x,t.z+z)]=1;
+  }
+  canopy.crowns=[{x:33,z:40,radius:5,solitary:.8}];
+  canopy.index=new Near(canopy.crowns);
+  const read=()=>fuseCrowns(tile,canopy,tops);
+  const crowns=read(),trees=planTrees(tile,{site,canopy,crowns,measured:true});
+  assert.deepEqual(trees.map(t=>t.x),[30,36]);
+  assert.ok(trees.every(t=>t.height===11 && t.radius<=2.2 && t.aspect===1));
+  for (let x=32;x<=34;x+=.5) canopy.seg.mask[canopy.grid.index(x,40)]=1;
+  assert.equal(read().length,1,'joined crown without a break');
+  assert.equal(fuseCrowns(tile,null,tops).length,2);
+});
+
+test('a small surveyed crown takes its supported bed before settling in a neighbouring lawn',()=>{
+  const {tile,site,canopy}=fixture();
+  const island={x:36,z:44,tree:true,planted:true,depth:9,width:2,fx:0,fz:1};
+  tile.parking={islands:[island]};
+  const crowns=[{x:34.4,z:42,source:'lidar',radius:1.5,height:5}];
+  const read=()=>planTrees(tile,{site,canopy,crowns,measured:true})[0];
+  const t=read();
+  assert.deepEqual([t.x,t.z,t.height,t.managed,t.cramped],[36,42,5,true,true]);
+  island.tree=false;
+  assert.equal(read().x,34.4);
+  island.tree=true;
+  site.free=x=>x!==36;
+  assert.equal(read().x,34.4);
+});
+
+test('wall drifts stay on green ground below the wall, with gaps at drives and sight lines',()=>{
+  const {tile,canopy,site}=fixture();
+  tile.walls=[{line:[25,40].map(x=>({x,z:40,nx:0,nz:1,taper:1}))}];
+  tile.surfaceAt=x=>x>28 && x<33?'driveway':'ground';
+  site.free=(x,z,m,w,what)=>x<38 && what==='tree';
+  const plants=()=>{
+    const list=[];
+    planWallFeet(tile,{site,canopy},(piece,x,z,p)=>list.push({piece,x,z,...p}));
+    return list;
+  };
+  const seen=plants();
+  assert.ok(seen.length>=3 && seen.every(p=>p.z<40 && p.x<38 && (p.x<27.3 || p.x>33.7) && p.sy<=.52));
+  canopy.seg.mask.fill(1);
+  assert.deepEqual(plants(),[]);
+  canopy.seg.mask.fill(0);
+  canopy.seg.rough.fill(.02);
+  assert.deepEqual(plants(),[]);
 });
 
 test('palm grasses need a clear planted strip beyond the crown, and never fill a grate',()=>{

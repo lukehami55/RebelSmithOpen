@@ -53,7 +53,7 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
   const concrete=new MeshBuilder('bridge',{castShadow:true}),meshes=[],colliders=[];
   const rooms_=new Map(),halves=medianHalves(tile.medians).filter(m=>!m.edge.bridge || structures.has(m.edge)),joints=tile.joints ?? planJoints(structures),regions=tile.deckRegions ?? deckRegions(structures,tile.padded,medianDecks(tile.medians),joints),rect=clip.rectRegion(bounds);
   const kit=new SpanKit(inside,(x,z)=>field.base(x,z),{...standing,built:(x,z)=>tile.surfaceAt?.(x,z)==='building'});
-  const ending={own:inside,base:(x,z)=>field.base(x,z),concrete,kit,solid,blocked:(x,z)=>/road|parking|driveway|sidewalk|path|water|building|hard|ballast/.test(tile.surfaceAt?.(x,z) ?? '')};
+  const ending={own:inside,base:(x,z)=>field.base(x,z),concrete,kit,solid,guards:tile.vectors?.guards,blocked:(x,z)=>/road|parking|driveway|sidewalk|path|water|building|hard|ballast/.test(tile.surfaceAt?.(x,z) ?? '')};
   for (const [edge,{region}] of regions) {
     if (!overlaps(edge.box,bounds,edge.half+24) || edge.foot && low(edge)) continue;
     const local=clip.intersect(indoors(edge,region),rect);
@@ -257,6 +257,27 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
       concrete.quad([u[0],top,u[2]],[v[0],top,v[2]],[v[0],yb,v[2]],[u[0],ya,u[2]]);
     }
     // Cheeks close the ends where the ground falls away beside the road.
+    // Cast a short shelf on exposed abutments only. It follows the
+    // skewed joint and sits under the girder ends. Keep the shelf within
+    // the support collider and away from crossings and open water.
+    const seat=top-DEPTH-PAD_HEIGHT;
+    const exposed=detailed(edge) && !tile.spanPlan?.light(edge) && !tile.spanPlan?.quiet(edge,end==='a'?0:edge.length) &&
+      field.base(j.x-q.dx*2,j.z-q.dz*2)>seat &&
+      field.base(j.x+q.dx*1.1,j.z+q.dz*1.1)<seat-.25 &&
+      [-half[0],0,half[1]].every(o=>{
+        const [x,,z]=foot(o),sx=x+q.dx*.64,sz=z+q.dz*.64;
+        return (standing.water?.(sx,sz) ?? Infinity)>0 && !/road|path|sidewalk|water|ballast/.test(tile.surfaceAt?.(sx,sz));
+      });
+    if (exposed) {
+      const at=(f,o,y)=>{const p=foot(o);return [p[0]+q.dx*f,y,p[2]+q.dz*f];};
+      const a=-half[0]+.12,b=half[1]-.12;
+      concrete.quad(at(0,a,seat),at(0,b,seat),at(.64,b,seat),at(.64,a,seat));
+      concrete.quad(at(.64,a,seat),at(.64,b,seat),at(.64,b,seat-.32),at(.64,a,seat-.32));
+      concrete.quad(at(.64,a,seat-.32),at(.64,b,seat-.32),at(0,b,seat-.52),at(0,a,seat-.52));
+      bearings(kit.steel,(f,o,y)=>at(.24+f,o,y),edge.half,girderCount(edge),top-DEPTH);
+      colliders.push({type:'prism',kind:'wall',material:'concrete',y0:seat-.52,y1:seat,
+        ring:[[0,a],[0,b],[.64,b],[.64,a]].map(([f,o])=>{const [x,,z]=at(f,o,0);return [x,z];})});
+    }
     for (const side of [-1,1]) {
       // Toward a joined twin there is no end to close.
       if (edge.middle && side===(end==='a'?-1:1)) continue;

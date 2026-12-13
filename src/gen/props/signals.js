@@ -5,6 +5,87 @@ import {laneOffsets} from '../roads/offsets.js';
 import {sidesAt} from '../roads/sections.js';
 import {CROSSWALK} from '../roads/control.js';
 import {crossingOf} from '../streetscape/crossings.js';
+import {insideRing} from '../../world/clearance.js';
+
+// A roundabout splitter serves both directions on the same approach.
+// Its outer end faces incoming cars. Test the finished island after cuts,
+// keeping the sign upstream of the pedestrian gap and out of the apron.
+export function splitterMarker(tile,i,put) {
+  if (i.paint || i.form!=='splitter' || !(i.curb>0)) return null;
+  let centre=null,d=44;
+  for (const q of tile.streetIslands) if (q.form==='roundabout') {
+    const r=Math.hypot(i.x-q.x,i.z-q.z);
+    if (r>5 && r<d) {centre=q;d=r;}
+  }
+  if (!centre) return null;
+  const dx=(i.x-centre.x)/d,dz=(i.z-centre.z)/d;
+  // A flush pedestrian cut divides the same splitter into two polygons.
+  // Only the piece furthest upstream owns the marker.
+  if (tile.streetIslands.some(j=>{
+    if (j===i || j.form!=='splitter' || j.paint) return false;
+    const x=j.x-i.x,z=j.z-i.z,along=x*dx+z*dz;
+    return along>1 && along<21 && Math.abs(x*dz-z*dx)<3;
+  })) return null;
+  let nose=0;
+  for (const [x,z] of i.outer) nose=Math.max(nose,(x-i.x)*dx+(z-i.z)*dz);
+  const on=(x,z)=>insideRing(i.outer,x,z) && !i.holes?.some(h=>insideRing(h,x,z));
+  if (nose<1.65) return null;
+  for (let s=nose-.8;s>=Math.max(-.4,nose-4);s-=.45) {
+    const x=i.x+s*dx,z=i.z+s*dz;
+    if (!on(x,z) || !on(x-dx,z-dz) || !on(x+dz*.53,z-dx*.53) || !on(x-dz*.53,z+dx*.53)) continue;
+    // The taper between diverging lanes can be hardstand or a narrow
+    // unpaved verge. Require traffic pavement on both flanks in that case.
+    const beyond=tile.surfaceAt(x+dx*(nose-s+1),z+dz*(nose-s+1));
+    if (beyond!=='road' && !((beyond==='hard' || beyond==='ground') && [-1,1].every(k=>
+      [3,4.5,6].some(a=>tile.surfaceAt(x+dz*k*a,z-dx*k*a)==='road')))) continue;
+    const yaw=Math.atan2(dx,dz);
+    if (put.clear(x,z,3.5) && put.fits('sign.route',x,z,yaw,{on:['court','ground','hard'],road:.12,soft:.3})) return {spot:[x,z],yaw};
+  }
+  return null;
+}
+
+// Look down the departing carriageway's left curb. Require a road-to-raised
+// transition and room for the whole panel on one continuous cut median body.
+// A gap for a pedestrian is never the start of a new traffic island.
+export function medianMarker(tile,arm,put) {
+  const {edge}=arm,bodies=tile.medianPlan?.bodies;
+  if (!bodies?.length || !arm.out || !arm.leaves || arm.inner || !edge.oneway ||
+      edge.link || edge.freeway || edge.roundabout || edge.bridge || edge.rank<4) return null;
+  const start=Math.max(0,arm.trim-3),end=Math.min(arm.trim+12,edge.length-3);
+  const on=(b,x,z)=>insideRing(b.outer,x,z) && !b.holes?.some(h=>insideRing(h,x,z));
+  for (let d=start;d<end;d+=1.25) {
+    const {x,z,dx,dz}=pointAt(edge.points,d),left=sidesAt(edge,d)[0]+1.05;
+    const u=x+dz*left,v=z-dx*left;
+    const b=bodies.find(b=>!b.paint && b.fill!=='street' && u>=b.box[0] && v>=b.box[1] && u<=b.box[2] && v<=b.box[3] && on(b,u,v));
+    if (!b || tile.surfaceAt(u-3*dx,v-3*dz)!=='road' || !on(b,u+2*dx,v+2*dz) ||
+        !on(b,u+.85*dz,v-.85*dx) || !on(b,u-.85*dz,v+.85*dx)) continue;
+    // Aim back toward the first lane beside the divider at approach
+    // distance, rather than square to the sometimes skewed curb.
+    const lateral=left+laneOffsets(edge).forward[0];
+    if (!(lateral>0)) continue;
+    const yaw=Math.atan2(-dx,-dz)+Math.min(.25,Math.atan2(lateral,25));
+    if (put.clear(u,v,3) && put.fits('sign.route',u,v,yaw,{on:['ground','court','hard'],soft:.45})) return {spot:[u,v],yaw};
+  }
+  return null;
+}
+
+// Use the local taper and the first available setback on a curved corner.
+// Face the approaching lane several car lengths back.
+export function stopSite(arm,at,put) {
+  const {edge}=arm,start=arm.trim+(arm.crosswalk?4.5:1.6);
+  const look=at(start+20),offset=laneOffsets(edge)[arm.out?'backward':'forward'].at(-1) ?? 0;
+  for (const back of [0,1.5,3,4.5]) {
+    const d=start+back,q=at(d),rx=q.dz,rz=-q.dx;
+    const out=sidesAt(edge,arm.out?d:edge.length-d)[arm.out?0:1]+.8;
+    const spot=put.settle('sign.stop',q.x+rx*out,q.z+rz*out,rx,rz);
+    if (spot) {
+      const x=look.x+look.dz*offset-spot[0],z=look.z-look.dx*offset-spot[1],along=x*q.dx+z*q.dz;
+      const turn=along>6?Math.max(-.32,Math.min(.32,Math.atan2(x*rx+z*rz,along))):0;
+      return {spot,yaw:Math.atan2(q.dx,q.dz)+turn};
+    }
+  }
+  return null;
+}
 
 function departure(legs,arm,ex,ez) {
   let best=null,score=.75;

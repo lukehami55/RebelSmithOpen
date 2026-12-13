@@ -19,6 +19,8 @@ function assemble(material) {
 test('wall, facade and opening shaders share the weather and reveal helpers before main',()=>{
   const wall=assemble(porchLit(wallMaterial({}))),facade=assemble(facadeMaterial({}));
   const opening=assemble(porchLit(openingMaterial({}))),roof=assemble(roofMaterial({}));
+  for (const shader of [wall,facade]) assert.match(shader.fragmentShader,/float bounce=shade/);
+  for (const shader of [opening,roof]) assert.doesNotMatch(shader.fragmentShader,/float bounce=shade/);
   for (const shader of [wall,facade,opening,roof]) {
     assert.equal(shader.uniforms.uBldgNoise.value,wall.uniforms.uBldgNoise.value);
     assert.doesNotMatch(shader.fragmentShader,/#include <color_fragment>|undefined/);

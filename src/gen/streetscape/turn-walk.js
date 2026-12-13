@@ -115,6 +115,17 @@ function arm(rows,sign,im) {
 // transition, and retain the exact joint where two mapped paths meet.
 function fit(w,rows,joints) {
   rows.sort((a,b)=>a.q.s-b.q.s);
+  // Several samples beyond a terminal can project to the very same
+  // endpoint, in either travel order. Keep the closest sample and the
+  // terminal's true taper weight instead of rejecting the whole fit.
+  for (let i=rows.length-1;i>0;i--) {
+    const a=rows[i-1],b=rows[i];
+    if (b.q.s-a.q.s>.001) continue;
+    const keep=a.q.distance<=b.q.distance?a:b;
+    keep.weight=Math.min(a.weight,b.weight);
+    rows.splice(i-1,2,keep);
+  }
+  if (rows.length<2) return null;
   // Never shortcut a loop or join two disjoint runs of the same path.
   for (let i=1;i<rows.length;i++) {
     if (Math.abs(rows[i].s-rows[i-1].s)!==1 || rows[i].q.s-rows[i-1].q.s>4.5) return null;
@@ -167,6 +178,20 @@ export function fitTurnWalk(l,paths,outline,im) {
     plans.push({w,points});
   }
   for (const {w,points} of plans) w.points=points;
+  // The fitted run may move a shared endpoint. Carry the unfitted fork
+  // with it, blending into its original route over the first few metres.
+  for (const w of near) if (!byPath.has(w)) {
+    const a=joints.get(w.points[0].join()),b=joints.get(w.points.at(-1).join());
+    if (!a && !b) continue;
+    const length=lengthOf(w.points),reach=Math.min(6,length*.45);
+    if (reach<.5) continue;
+    const start=a?reach:0,end=b?length-reach:length;
+    const mid=slice(w.points,start,end);
+    if (a && outline.enter(a,mid[0]) || b && outline.enter(b,mid.at(-1))) continue;
+    if (a && slice(w.points,0,start).some(p=>project([w.points[0],mid[0]],...p)?.distance>.4) ||
+        b && slice(w.points,end,length).some(p=>project([w.points.at(-1),mid.at(-1)],...p)?.distance>.4)) continue;
+    w.points=[...(a?[a]:[]),...mid,...(b?[b]:[])];
+  }
   const front=[],back=[];
   for (const {s,at,w} of rows) {
     if (s<(left.length?-7:-3) || s>(right.length?7:3)) continue;

@@ -21,7 +21,10 @@ export function paveScore(f) {
   if (v>.62 || near<FAR) return 0;
   let p=1/(1+Math.exp(-weigh(f)));
   if (wood) p*=.3;
-  if (field) p*=.5;
+  if (field) {
+    if (!work && !f[13] && house<.16 && hall<.35 && town<.10) return 0;
+    p*=.5;
+  }
   if (rw>.26 && town<.03 && hall<.2) return 0;
   if (rw>.3 && shade>.25 && hall<.1) p*=.4;
   // Stone yards of dry country, patios and leaning walls.

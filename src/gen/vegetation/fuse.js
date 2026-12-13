@@ -72,7 +72,7 @@ export function fuseCrowns(tile,canopy,lidar) {
     crowns.push({x:c.x,z:c.z,radius:Math.max(.8,c.radius),height:c.height,conifer:bare?0:lean(near?.conifer ?? null,slim),finish:near?.finish ?? 'mid',
       crownBase:c.crownBase,aspect:near?.aspect,yaw:near?.yaw,solitary:near?.solitary ?? 1,source:'lidar',confidence:alive ?? .5,measured:c.radius,slim});
   }
-  join(canopy,crowns,sx,sz);
+  const split=join(canopy,crowns,sx,sz);
   const seen=grow(canopy,crowns,sx,sz);
   // Shrubs below an open desert tree often share its green mask. A
   // measured canopy there should not grow to include the whole island.
@@ -81,6 +81,7 @@ export function fuseCrowns(tile,canopy,lidar) {
   const ratio=heightRatio(crowns),trusted=seen>.55 && (tile.lidar?.year ?? 0)>=RECENT;
   const index=new Near(crowns);
   for (const c of canopy.crowns) {
+    if (split.has(c)) continue;
     const x=c.x-sx,z=c.z-sz;
     const held=covered(index,x,z,c.radius);
     if (held>(c.radius>=2.6?.4:c.radius>=1.45?.16:.05)) continue;
@@ -108,9 +109,23 @@ function covered(index,x,z,r) {
   return hit/n;
 }
 
+// A windbreak can connect around an opening. Test the line between the
+// measured tops before replacing them with a trunk in the middle of it.
+function opening({grid,seg,layers},a,b,sx,sz) {
+  const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+  if (d<a.radius+b.radius+.7) return false;
+  let gap=0;
+  for (let q=a.radius;q<=d-b.radius;q+=.5) {
+    const k=grid.index(a.x+sx+dx*q/d,a.z+sz+dz*q/d);
+    if (k<0 || !layers.valid[k] || layers.luma[k]<46 || seg.mask[k]) gap=0;
+    else if (++gap>=3) return true;
+  }
+  return false;
+}
+
 /** Several measured tops inside one lone crown of the photo are one broad tree. */
 function join(canopy,crowns,sx,sz) {
-  const index=new Near(crowns),gone=new Set();
+  const index=new Near(crowns),gone=new Set(),split=new Set();
   for (const p of canopy.crowns) {
     if (p.solitary<.5 || p.radius<2.2) continue;
     const x=p.x-sx,z=p.z-sz,list=[];
@@ -119,12 +134,18 @@ function join(canopy,crowns,sx,sz) {
     list.sort((a,b)=>b.height-a.height);
     const [top,...rest]=list;
     if (list.length>4 || rest.some(c=>c.height<top.height*.45)) continue;
+    if (rest.some(c=>opening(canopy,top,c,sx,sz))) {
+      split.add(p);
+      for (const c of list) c.openEdge=true;
+      continue;
+    }
     let w=0,mx=0,mz=0;
     for (const c of list) {const k=c.radius*c.radius;w+=k;mx+=c.x*k;mz+=c.z*k;}
     Object.assign(top,{x:mx/w,z:mz/w,radius:Math.min(p.radius,1.6+.5*top.height),solitary:p.solitary,conifer:p.conifer,finish:p.finish});
     for (const c of rest) gone.add(c);
   }
   if (gone.size) crowns.splice(0,crowns.length,...crowns.filter(c=>!gone.has(c)));
+  return split;
 }
 
 /** Widens measured crowns to the canopy the photo shows around them. Returns the share of photo canopy they cover. */
@@ -141,7 +162,7 @@ function grow({grid,seg},crowns,sx,sz) {
     if (best && gap<Math.min(2.6,.4+best.radius*.6)) area.set(best,(area.get(best) ?? 0)+.5);
   }
   for (const [c,a] of area) {
-    const wide=Math.sqrt(a/Math.PI),most=Math.min(9,1.4+.46*c.height);
+    const wide=Math.sqrt(a/Math.PI),most=c.openEdge?c.measured+.2:Math.min(9,1.4+.46*c.height);
     if (wide>c.radius) c.radius=Math.max(c.radius,Math.min(most,wide,c.radius*1.7+.5));
     else if (wide>c.radius*.6 && c.solitary>.5) c.radius=c.radius*.6+wide*.4;
   }

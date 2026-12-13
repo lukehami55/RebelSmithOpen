@@ -6,6 +6,7 @@ import {hashPoint} from '../../core/rng.js';
 // Local finishes repeat across neighbouring stops and benches. A fixed grid
 // avoids changing a block's furniture when it is loaded through another tile.
 const finishes={
+  cafe:[[1,1,1],[.87,1.1,1.12],[1.07,.87,.72]],
   bench:[[1,1,1],[.71,.62,.55],[1.11,1.2,1.27]],
   bin:[[1,1,1],[.49,1.03,.73],[.48,.55,.59]],
   planter:[[1,1,1],[1.16,.77,.61],[.71,.81,.82]],
@@ -23,6 +24,7 @@ export class Rows {
 
 // Footprints: r a disc, or [half across, half along the facing]; class and height for the record.
 const FOOT={'sign.stop':['sign',.36,2.6],'sign.yield':['sign',.42,2.6],'sign.oneway':['sign',.4,2.5],'sign.street':['sign',.47,2.9],'sign.crossing':['sign',.42,2.6],'sign.speed':['sign',.32,2.6],'sign.bus':['sign',.25,2.6],'sign.route':['sign',.4,3],
+  cafe:['furniture',[1.03,.47],.9],
   'signal.mast':['signal',.3,7],'utility.cabinet':['cabinet',[.6,.45],1.6],hydrant:['hydrant',.22,.9],mailbox:['mailbox',.24,1.3],'mailbox.cluster':['furniture',[.5,.4],1.6],
   'utility.transformer':['cabinet',[.77,.63],1.35],
   'lamp.street':['lamp',.2,9],'lamp.residential':['lamp',.2,5.5],'lamp.highway':['lamp',.25,11],'lamp.flood':['lamp',.35,15],'pole.utility':['pole',.2,10.5],'pole.catenary':['lamp',.2,8.3],pylon:['tower',2,20],

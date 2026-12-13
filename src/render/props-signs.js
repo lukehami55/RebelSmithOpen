@@ -34,7 +34,10 @@ export function blade(w,h,y,angle=0) {
 export function signKinds(make) {
   const sign=(shape,cell,y,h,range,square=false)=>make([post(h,square),slab(shape,.012,C.galv,0,y,.005),sheet(shape,cell,0,y,.012)],range);
   return {
-    'sign.stop':sign(octagon,0,2.2,2.46,150),'sign.bus':sign(clipped(.40,.55,.026),9,2.25,2.43,130,true),
+    'sign.stop':sign(octagon,0,2.2,2.46,150),
+    // The existing post carries an eye-level case within the sign's footprint.
+    'sign.bus':make([post(2.43,true),slab(clipped(.40,.55,.026),.012,C.galv,0,2.25,.005),panel(.398,.548,9,0,2.25,.012),
+      box(.29,.49,.045,C.dark,0,1.44,.03),panel(.266,.463,20,0,1.44,.054)],130),
     'sign.speed':sign(clipped(.61,.762,.035),2,2.15,2.42,140),
     'sign.street':make([post(2.60,true),blade(1.02,.18,2.70,Math.PI/2),blade(1.02,.18,2.90),box(.03,.05,.03,C.steel,0,2.80,0)],130),
     'sign.yield':sign(yieldShape,16,2.29,2.47,150),'sign.crossing':sign(diamond,17,2.26,2.56,150),

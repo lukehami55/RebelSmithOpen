@@ -11,7 +11,7 @@ import {gradeAlong,houseFloor} from './site.js';
 import {settle} from './house.js';
 import {ringEdges,facadeQuad,cap} from './flat.js';
 import {groundAtFront} from './retail.js';
-import {mainstreetMass} from './mainstreet.js';
+import {mainstreetMass,frontCount,frontCuts} from './mainstreet.js';
 import {measuredPitch,pitchedSolids,roofLevels,wallTop} from './massroof.js';
 import {WALL,ROOF,scale,mix} from './style.js';
 import {apartmentSolids} from './apartment.js';
@@ -21,6 +21,7 @@ import {farParts} from './parts.js';
 import earcut from 'earcut';
 import {farSkyways} from './skyways.js';
 import {tradeTop} from './trades.js';
+import {headroom} from './covers.js';
 
 // What each covering averages to once its courses are below a pixel (see shaders/wall.js and roof.js).
 const MORTAR=[.36,.34,.31];
@@ -191,9 +192,9 @@ function farBlock(sink,p,tile,plan) {
     case 'mainstreet': {
       const {edges:walls,floor,top,roofY,storeys}=mainstreetMass(p,tile),{fronts,side}=finish.main,b=sink.buf('bldgFar','far',false),ring=p.b.holes?.length?reg.ring:coarse(reg.ring,.4);
       for (const e of walls) {
-        const shop=e.role==='front' && e.len>2.6,n=shop && e.len>9?Math.max(1,Math.min(fronts.length,Math.round(e.len/8.4))):1,w=e.len/n;
+        const shop=e.role==='front' && e.len>2.6,n=shop?frontCount(p,e,true):1,cuts=frontCuts(p,e,n);
         for (let i=0;i<n;i++) {
-          const f=fronts[i%fronts.length],c=farWall(shop?f.code:side.code,shop?f.colour:side.colour),s0=w*i,s1=w*(i+1),up=shop?f.rise*.8:0,head=floor+Math.min(3.35,top-floor-1.35),from=head+.95,y1=top-1;
+          const f=fronts[i%fronts.length],c=farWall(shop?f.code:side.code,shop?f.colour:side.colour),s0=cuts[i],s1=cuts[i+1],w=s1-s0,up=shop && f.look!=='bracket'?f.rise:0,head=floor+Math.min(3.35,top-floor-1.35),from=head+.95,y1=top-1;
           if (!shop) {wall(sink,(s,y)=>e.F(s,y),[[s0,base],[s1,base],[s1,top],[s0,top]],c,PLAIN,0,0);continue;}
           const bays=Math.max(1,Math.round(w/6.4)),quad=(a,z,rows,win,u)=>polygon(b,[e.F(s0,a),e.F(s1,a),e.F(s1,z),e.F(s0,z)],c,(_,k)=>[k%3?u:0,k<2?(a===base?(base-floor)/(head-floor):0):rows],win);
           quad(base,head,1,[byte(.8),byte(.74),byte(.16),4],bays);
@@ -228,8 +229,15 @@ function farBlock(sink,p,tile,plan) {
       return;
     }
     case 'canopy': {
-      const y=(p.slips?Math.max(...reg.ring.map(([x,z])=>tile.rawHeight?.(x,z) ?? g.lo)):g.hi)+(p.fuel?5:p.slips?Math.max(3.4,Math.min(5,(p.f.height || 4.4)-1))+.4:3.4);
-      block(sink,p,{base:y-(p.fuel?.95:.3),floor:y,top:y,roofY:y,roof,colour:()=>p.fuel?[.75,.74,.7]:[.25,.23,.2]});
+      if (p.fuel) {
+        // At this distance the narrow stripe and face resolve to one colour.
+        const base=g.hi+headroom('fuel',p.massing.height),top=base+.95;
+        const c=mix(finish.fuel?.fascia ?? [.75,.74,.7],finish.fuel?.stripe ?? finish.band,.32);
+        block(sink,p,{base,floor:top,top,roofY:top-.14,roof,colour:()=>c});
+        return;
+      }
+      const y=p.slips?Math.max(...reg.ring.map(([x,z])=>tile.rawHeight?.(x,z) ?? g.lo))+Math.max(3.4,Math.min(5,(p.f.height || 4.4)-1))+.4:g.hi+(p.clearHeight ?? (p.f.area>60?3.1:2.6))+.32;
+      block(sink,p,{base:y-.3,floor:y,top:y,roofY:y,roof,colour:()=>[.25,.23,.2]});
       return;
     }
     case 'tank': {

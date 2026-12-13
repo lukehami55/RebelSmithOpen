@@ -2,12 +2,32 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Scene} from 'three';
 import {createPeople} from '../people.js';
-import {clearTrip,visitors} from './visits.js';
+import {clearTrip,visitors,createVisits,visitStep} from './visits.js';
 import {serviceStop} from '../traffic/bus.js';
 import {assemble} from '../../gen/recreation/assemble.js';
 
 const flat={y:0,ny:1,surface:'path'};
 const row=(kind,x,z,yaw=0)=>({kind,count:1,data:Float32Array.of(x,0,z,yaw,1,1,1,0,1,1,1,0)});
+
+test('a passing walker can rest or browse then resume the original heading without crossing a gap',()=>{
+  for (const use of ['shop','bench','shelter']) {
+    const tile=use==='shop'?{meta:{buildings:{frontage:[{kind:'retail',door:{x:25,z:0,dirX:0,dirZ:1}}]}}}:{instances:[row(use==='bench'?'bench':'site.shelter',25,0)]};
+    const path={length:62},p={id:1,x:25,y:0,z:4,t:10,s:17,pace:1.3,speed:1,side:.1,dir:-1,path,yaw:0,state:'walk'};
+    const world={source:{tiles:new Map([['t',tile]])},groundAt:(x,z)=>z>2 && z<3?null:flat,colliders:()=>[]};
+    const v=createVisits({world,traffic:{cars:[]},people:[p],measure:()=>({length:4}),R:()=>0});
+    v.survey(0,0,17,false,{season:{tempC:21},uWet:{value:0},uSnow:{value:0}},[]);
+    assert.equal(v.detour(p),false);
+    p.t=20;world.groundAt=()=>flat;
+    assert.ok(v.detour(p),use);
+    let paused=false;
+    for (let i=0;i<600 && p.state==='visit';i++) {
+      visitStep(p,1/30,null,[p]);
+      if (p.visit?.stage==='pause' && (use!=='bench' || p.seated)) paused=true;
+    }
+    assert.ok(paused);assert.equal(p.state,'walk');assert.equal(p.path,path);
+    assert.equal(p.s,17);assert.equal(p.dir,-1);assert.equal(p.side,.1);
+  }
+});
 function visit(tile,h=17,density=1) {
   const world={source:{tiles:new Map([['t',tile]])},groundAt:()=>flat,colliders:()=>tile.colliders ?? []};
   const crowd=createPeople({scene:new Scene(),camera:{position:{x:0,y:2,z:0}},assets:{load:async()=>null},density,hour:()=>h,

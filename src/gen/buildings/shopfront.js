@@ -12,7 +12,7 @@ import {Face,band,gable} from '../brands/fit.js';
 import {hashString} from '../../core/rng.js';
 import {joinsOn} from './skyways.js';
 import {awning} from './retail.js';
-import {mainFront,nearestDoor} from './frontage.js';
+import {mainFront,nearestDoor,diningBay} from './frontage.js';
 
 // A directory can list a whole centre. A wall sign needs a unique projection
 // into this actual unit. Neither snap outside points nor shift competing names.
@@ -64,7 +64,13 @@ function shopBays(p,e,edges,primary) {
 
 export function stripDoor(p,paths) {
   const edges=ringEdges(p.reg.ring,p),e=mainFront(edges);
-  return e?.len>4.2?nearestDoor(p,e,paths,shopBays(p,e,edges,true)):null;
+  if (!(e?.len>4.2)) return null;
+  const bays=shopBays(p,e,edges,true),w=e.len/bays.length;
+  if (p.biz?.tenants?.some(t=>t.food)) for (const {i,item} of tenantsOn(p,e,edges,bays.length)) {
+    const d=bays[i];
+    diningBay(p,e,item,d.s,d.width,i*w+d.pier,(i+1)*w-d.pier);
+  }
+  return nearestDoor(p,e,paths,bays);
 }
 
 const glazing=(sink,e,pal,seed,{s0,s1,floor,head,pier,doorLeft,sill,primary,i,s:ds,width:doorW,walk,tenant,food})=>{

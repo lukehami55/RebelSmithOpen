@@ -57,14 +57,19 @@ export function towerFinish(p) {
   const mat=b.facadeMaterial ?? '';
   let clad,style;
   if (/glass/.test(mat)) style=3;
-  if (/brick/.test(mat)) clad=1;else if (/metal/.test(mat)) clad=2;else if (/stone|concrete|marble/.test(mat)) clad=3;
+  if (/brick/.test(mat)) clad=1;else if (/metal/.test(mat)) clad=2;else if (/stone|concrete|marble/.test(mat)) clad=3;else if (/plaster|stucco|adobe/.test(mat)) clad=0;
   style??=ward?0:residential?weighted(random,[[0,5],[8,2],[1,1],[4,height>45?2:.3]]):use==='hotel'?7:
     height>55?weighted(random,[[3,4],[4,3],[1,2.4],[2,1]]):height>24?weighted(random,[[1,3],[2,2],[3,1.6],[4,1.2],[5,.8]]):weighted(random,[[2,3],[1,3],[5,.5],[3,.6]]);
   if (ward && !mat && !b.facadeColor && !p.district?.adobe) clad=height<32 && p.era!=='new'?1:3;
   clad??=residential?weighted(random,[[1,4],[2,2],[3,1.4],[0,1.6]]):weighted(random,[[1,2.6],[2,2.2],[3,3],[0,.8]]);
-  const adobe=p.district?.adobe && height<24 && style!==3;
+  const adobe=(/adobe/.test(mat) || p.district?.adobe && !mat && !b.facadeColor) && height<24 && style!==3;
   if (adobe) clad=0;
-  const entries=adobe?WALLS.adobe:style===3?WALLS.glass:clad===1?[...WALLS.brick,...WALLS.brickTan]:clad===2?WALLS.panel:clad===3?[...WALLS.stone,...WALLS.concrete]:WALLS.commercial;
+  const sunny=['florida','desert','california'].includes(p.district?.group);
+  if (sunny && !mat && !b.facadeColor && height<32 && clad===1 && style!==3 && !adobe) clad=0;
+  // A glass curtain drawn over an explicitly mapped masonry finish hides
+  // the mapped material entirely. Retain broad windows between solid piers.
+  if (style===3 && mat && !/glass/.test(mat) && mappedWall(b)?.clad) style=4;
+  const entries=adobe?WALLS.adobe:style===3?WALLS.glass:clad===1?[...WALLS.brick,...WALLS.brickTan]:clad===2?WALLS.panel:clad===3?[...WALLS.stone,...WALLS.concrete]:sunny && !b.facadeColor?WALLS.stuccoLight:WALLS.commercial;
   const mapped=/^#[\da-f]{6}$/i.test(b.facadeColor ?? '')?rgb(b.facadeColor):null;
   const colour=mapped?nearest(entries,mapped):pick(random,ward && clad===1?WALLS.brick:entries);
   return {use,residential,style,clad,colour,bay:style===3?1.5:style===4?3+random()*1.5:style===2?3+random()*.8:style===5?4.4:style===7?3.9:ward?3.3:residential?3.3+random()*.5:2.8+random()*.9,

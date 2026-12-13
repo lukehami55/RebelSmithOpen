@@ -43,6 +43,16 @@ function tile(tx) {
   const bounds=[tx*256,0,tx*256+256,256],padded=bounds.map((v,i)=>i<2?v-64:v+64),hall={outer:[[220,60],[290,60],[290,88],[220,88]],holes:[],box:[220,60,290,88],area:1960};
   return {t:{bounds,padded,imagery:picture,region:{arid:false},vectors:{zones:[{kind:'industrial',subtype:'developed',outer:[[150,0],[400,0],[400,200],[150,200]],holes:[],box:[150,0,400,200]}],nearBuildings:[hall],built:[hall],water:[],farmland:[],woods:[],land:[],sand:[],wetland:[],golf:[],pitches:[],playgrounds:[]}},hall};
 }
+test('a bare crop survey and its verge do not become a gravel yard beside a road',()=>{
+  const {t}=tile(0),road=rectRegion([0,150,512,158]);
+  t.vectors.zones=[];t.vectors.nearBuildings=[];t.vectors.built=[];
+  const read=()=>readHardGround(t,{taken:[road],paved:[road]});
+  assert.ok(read()?.all.length);
+  t.cropBoundaries=[{box:[175,60,320,141],outer:[[175,60],[320,60],[320,141],[175,141]]}];
+  assert.equal(read(),null);
+  t.ruralFarmland=t.cropBoundaries;t.cropBoundaries=[];
+  assert.equal(read(),null);
+});
 test('a yard nobody mapped is found, and the tiles it crosses agree on it',()=>{
   const read=tx=>{const {t,hall}=tile(tx);return readHardGround(t,{taken:[rectRegion([0,150,512,158]),rectRegion([220,60,290,88])],paved:[rectRegion([0,150,512,158])],built:[rectRegion(hall.box)]});};
   const a=read(0),b=read(1);

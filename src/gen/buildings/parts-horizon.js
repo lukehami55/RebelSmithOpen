@@ -1,16 +1,26 @@
 // What the distant horizon shows of a building drawn as parts: its main masses as plain blocks, domes as two steps.
-import {footOf} from '../../data/building-footprints.js';
+import {footOf,LEVEL} from '../../data/building-footprints.js';
+
+// Keep level-only towers and their stepped crowns at the same scale as readParts.
+const withLevels=b=>b.height>0 || !(b.levels>0)?b:{...b,height:b.levels*LEVEL+.8};
 
 /** [{outer,area,box,height,foot,minHeight}] standing in for the building, or the building itself. */
 export function massesOf(b) {
-  const parts=(b.parts ?? []).filter(p=>p.height>6 && p.area>9 && footOf(p)<p.height-1.5);
-  if (!parts.length || b.area<260) return [b];
+  b=withLevels(b);
+  if (!b.parts?.length || b.area<260) return [b];
+  const parts=b.parts.map(withLevels).filter(p=>p.height>6 && p.area>9 && footOf(p)<p.height-1.5);
+  if (!parts.length) return [b];
   const at=[(b.box[0]+b.box[2])/2,(b.box[1]+b.box[3])/2],low=parts.filter(p=>footOf(p)<3),covered=low.reduce((s,p)=>s+p.area,0),out=[];
   const top=Math.max(...parts.map(p=>p.height)),plain=low.filter(p=>p.area>b.area*.08).map(p=>p.height).sort((m,n)=>m-n),body=plain[plain.length>>1] ?? 0;
   if (covered<b.area*.7) out.push({...b,height:b.height>2 && b.height<top*.8?b.height:body || Math.min(12,top),at});
   // Only what shows from kilometres off: the larger masses and whatever stands well above them.
+  // Retain up to two broad raised volumes even on a much wider podium.
+  // Ignore antennae and narrow service shafts in this extra allowance.
+  const small=p=>p.area<b.area*.05 && p.height<body*1.35;
+  const steps=parts.filter(p=>small(p) && footOf(p)>=3 && p.area>=45 && p.height>body+1.5)
+    .sort((a,b)=>Math.sqrt(b.area)*(b.height-body)-Math.sqrt(a.area)*(a.height-body)).slice(0,2);
   for (const p of parts) {
-    if (p.area<b.area*.05 && p.height<body*1.35) continue;
+    if (small(p) && !steps.includes(p)) continue;
     const foot=footOf(p)<3?0:footOf(p)-.5,dome=/dome|onion|cone|pyramid/.test(p.roofShape ?? ''),half=Math.min(p.box[2]-p.box[0],p.box[3]-p.box[1])/2,rise=dome?Math.min(p.roofHeight || half*.9,(p.height-foot)*.7):0;
     const block=(k,y0,y1)=>{
       const cx=(p.box[0]+p.box[2])/2,cz=(p.box[1]+p.box[3])/2;

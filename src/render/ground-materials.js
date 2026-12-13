@@ -204,7 +204,7 @@ const KINDS={
       grown=mix(mix(mix(grown,grit,bare),litter,needle),litter,bed);
       near=flatColor*grown;
       slope=detailSlope(w,1.55,0.)*(A.x+A.y+A.z+B.w)*green+detailSlope(w,1.9,2.)*(A.w+B.x+B.y+B.z+1.-green);
-      slope.xy*=1.+.25*B.y-.38*B.x-.45*B.z;
+      slope.xy*=1.+(.52-.42*deposit)*B.y-.38*B.x-.45*B.z;
     }
     #if defined( SEASON_LIVE ) || defined( SEASON_LEAN )
     // Fallen leaves: thick under crowns and in woods, a few blown across open lawn.
@@ -217,6 +217,11 @@ const KINDS={
     seasonEdge=(128.-C.b*255.)/32.;
     float tone=mix(.051,.166,smoothstep(.1,.9,age))*mix(.91,1.09,drift);
     flatColor=mix(vec3(1.,.985,.955),vec3(1.,.972,.925),smoothstep(.6,.9,age))*tone;
+    // The fast carriageway reads a little cooler than a parallel local
+    // street. Use the existing cover fetch and keep road wear independent.
+    #ifndef GROUND_DECK
+      flatColor*=1.+vec3(-.069,-.047,-.012)*smoothstep(.59,.85,C.r);
+    #endif
     if (f<1.) {
       ${ASPHALT}
       // Broken tar seals on older asphalt. Follow a contour of the slow
@@ -260,11 +265,14 @@ const KINDS={
       // Water settles in shallow depressions and next to the gutter.
       // Reuse the pavement grain and repair mask, even as the film dries.
       float gutter=1.-smoothstep(.1,1.1,abs(seasonEdge));
-      // A thin continuous reflection with stronger returns in shallow
-      // basins. A single coarse ripple is enough under the rain normals.
-      float basin=.69*drift+.31*gNoise(n*.65)+.16*gutter;
+      // Follow the same pair of outer wheel paths as snow clearance.
+      // The signed distance saturates at 4 m, so this never draws
+      // invented lanes across a wide junction. Filter before grazing.
+      float lateral=abs(seasonEdge-1.83+(drift-.5)*.14);
+      float track=(1.-smoothstep(.13,.41,abs(lateral-.78)))*(1.-smoothstep(.14,.65,max(length(gDx),length(gDy))));
+      float basin=drift+.17*gutter+.14*track;
       float pool=smoothstep(.60,.87,basin+.19*film);
-      roadSheen=film*(.48+.52*pool)*(1.-smoothstep(65.,165.,range));
+      roadSheen=film*(.52+.48*pool)*(1.-smoothstep(65.,165.,range));
       float shade=1.-.10*film-.23*roadSheen;
       #ifdef SEASON_LEAN
         shade*=1.-.38*film;
@@ -273,7 +281,7 @@ const KINDS={
       #endif
       near*=shade;
       flatColor*=shade;
-      slope.xy*=1.-film*(.55-.2*roadRain);
+      slope.xy*=1.-film*(.55+.18*track-.2*roadRain);
     }`},
   lot:{range:[90,300],body:/* glsl */`
     vec4 C=coverAt(w,2.);
@@ -321,9 +329,15 @@ const KINDS={
       slope=detailSlope(n,2.4,6.)*vec3(.52,.52,1.);
     }`},
   gravelYard:{range:[70,240],body:/* glsl */`
-    float worn=gFbm(w*.07+3.);
-    flatColor=mix(pal[5]*.86,pal[4]*1.05,.28*smoothstep(.45,.7,worn))*mix(.84,1.1,gFbm(w*.33))*mix(.94,1.06,gNoise(w*.017));
-    if (f<1.) {near=flatColor*detail(w,1.9,2.)*mix(.9,1.08,gNoise(w*4.7));slope=detailSlope(w,1.9,2.);}`},
+    // Crushed aggregate over a packed base. Patch colour and relief
+    // change together as fines fill the voids between the stones.
+    float worn=gFbm(w*.07+3.),packed=smoothstep(.31,.71,worn);
+    flatColor=mix(pal[5]*.89,pal[4]*1.1,.39*packed)*mix(.84,1.1,gNoise(w*.33))*mix(.94,1.06,gNoise(w*.017));
+    if (f<1.) {
+      float relief=1.13-.58*packed;
+      near=flatColor*mix(vec3(1.),detail(w,1.9,2.),relief);
+      slope=detailSlope(w,1.9,2.)*vec3(relief,relief,1.);
+    }`},
   dirtYard:{range:[70,240],body:/* glsl */`
     float track=gFbm(w*.09+7.);
     flatColor=mix(pal[4],pal[5]*.8,.35*smoothstep(.42,.68,track))*mix(.84,1.12,gFbm(w*.27));
@@ -423,6 +437,10 @@ const fragment=kind=>/* glsl */`
       vec4 contact=textureLod(localHeights,uv,1.15);
       vec4 area=textureLod(localHeights,uv,3.05);
       float trees=area.b*(.24+.76*localLeaves);
+      ${kind==='ground'?`
+      // A gap in the near crown admits diffuse sky even in the shade
+      // of a larger stand. Leave the trunk and mulch contacts alone.
+      trees*=1.-.53*(1.-contact.b)*(A.x+A.y)*(1.-under)*(1.-bed);`:''}
       float shade=.46*(contact.a-contact.b)+.36*(area.a-area.b)+.31*trees;
       float above=area.r*255.-(vGround.y-localBox.y)*area.a;
       diffuseColor.rgb*=1.-shade*fade*smoothstep(-.2,.8,above)*vec3(1.,.92,.79);
@@ -500,6 +518,7 @@ export function createGroundMaterials(textures) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
     const material=new THREE.MeshLambertMaterial();
+    if (kind==='deck') material.defines={GROUND_DECK:1};
     if (kind==='curb') {
       material.defines={USE_UV:1,GROUND_CURB:1};
       material.polygonOffset=true;material.polygonOffsetFactor=-1;material.polygonOffsetUnits=-2;

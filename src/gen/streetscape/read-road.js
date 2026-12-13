@@ -10,6 +10,16 @@ import {specBands} from '../streets2/lines.js';
 
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
 
+// A track may be separated by paint, parking, grass, or another path.
+// Only place hardware that is explicitly identified and fits in the buffer.
+export function bikeDivider(tags,key,buffer) {
+  const part=tags['cycleway:'+key+':separation'] ?? tags['cycleway:both:separation'] ??
+    tags['cycleway:separation'] ?? tags['separation:'+key];
+  if (buffer>=.45 && /^(kerb|curb|raised_kerb|concrete_barrier)$/.test(part)) return 'kerb';
+  if (buffer>=.3 && /^(bollards?|flex_posts?|flexible_bollards?|delineators?|posts?)$/.test(part)) return 'bollard';
+  return '';
+}
+
 /** [from, length] of the part of an edge that every tile holding its street has the photograph of. */
 function readable(edge) {
   if (!edge.reading || lengthOf(edge.reading)<239.5) return [0,edge.length];
@@ -60,9 +70,10 @@ export function readRoad(tile,edge,tags={},reverse=false) {
     const kind=bus?'bus':bike==='shared_lane'?'sharrow':'bike';
     const strips=samples.map(p=>bus?p.busStripe:p.stripe).filter(Boolean),middle=key=>strips.map(o=>o[key]).sort((a,b)=>a-b)[strips.length>>1];
     const inset=strips.length>=3?Math.max(0,middle('inset')):.12;
-    const width=clamp(parseFloat(tags['cycleway:'+key+':width'] ?? tags['cycleway:width']) || (strips.length>=3?middle('width'):kind==='bus'?3:1.55),kind==='bus'?2.6:1,kind==='bus'?3.6:2.4);
-    const buffer=clamp(parseFloat(tags['cycleway:'+key+':buffer'] ?? tags['cycleway:buffer']) || (bike?.includes('track')?.5:0),0,1.6);
-    const separator=tags['cycleway:'+key+':separation'] ?? tags['separation:'+key] ?? (bike?.includes('track')?'bollard':'');
+    const width=clamp(parseFloat(tags['cycleway:'+key+':width'] ?? tags['cycleway:both:width'] ?? tags['cycleway:width']) || (strips.length>=3?middle('width'):kind==='bus'?3:1.55),kind==='bus'?2.6:1,kind==='bus'?3.6:2.4);
+    const gap=tags['cycleway:'+key+':buffer'] ?? tags['cycleway:both:buffer'] ?? tags['cycleway:buffer'];
+    const buffer=kind==='bike'?clamp(gap==null?(bike?.includes('track')?.5:0):parseFloat(gap) || 0,0,1.6):0;
+    const separator=bikeDivider(tags,key,buffer);
     const direction=edge.oneway && !String(bike ?? busTag).includes('opposite')?1:side;
     const ranges=[];
     for (const [i,p] of samples.entries()) if (repeat(p,i,bus?'busStripe':'stripe')) {
@@ -83,7 +94,15 @@ export function fitStreetLanes(tile,network) {
   for (const e of network.edges) {
     if (e.bridge || e.indoor || !overlaps(e.box,tile.bounds,55)) continue;
     // Planned from the survey's tags (gen/streets2): bike and bus lanes are in its lane list; the photograph adds none.
-    if (asPlanned(e)) {const b=specBands(e);if (b.length) e.streetBands=b;continue;}
+    if (asPlanned(e)) {
+      const bands=specBands(e);
+      for (const b of bands) if (b.kind==='bike' && b.buffer) {
+        const key=b.side*(e.streetReverse?-1:1)>0?'right':'left';
+        b.separator=bikeDivider(e.streetTags ?? e.facts?.tags ?? {},key,b.buffer);
+      }
+      if (bands.length) e.streetBands=bands;
+      continue;
+    }
     const bands=readRoad(tile,e,e.streetTags,e.streetReverse);
     const room=[0,0];
     for (const b of inside) if (b.edge===e && !bands.some(o=>o.side===b.side && o.kind==='bike')) {

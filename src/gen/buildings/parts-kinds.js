@@ -3,7 +3,8 @@ import {pane,OPEN} from './openings.js';
 import {box,post} from './mesh.js';
 import {WALL,FINISH,rgb,mix,scale,luminance} from './style.js';
 import {grid,panel,trim} from './parts-emit.js';
-import {bigBoxWall,docks} from './retail.js';
+import {bigBoxWall} from './retail.js';
+import {loadingBank,trailerDoors} from '../industry/loading.js';
 import {ownName} from './signs.js';
 import {nameBoard} from './civic.js';
 
@@ -31,7 +32,11 @@ export function kindWall(sink,v,o) {
   const coping=()=>{if (v.crown) trim(sink,e,s0-.02,s1+.02,y1-.28,y1+.03,0,.06,scale(skin.trim,.8),{skip:'bd',finish:FINISH.metal});};
   if (use==='shed') {
     plain(y0,y1);coping();
-    if (v.ground && len>14 && (role==='rear' || role==='side' && (p.lots?.[sub.side] ?? 0)>.2)) docks(sink,p,sub,{floor:y0,top:y1,pal:p.finish.pal ?? {wall:skin.colour,frame:[.1,.1,.1]},random:p.random,seed,grade:v.grade && (t=>v.grade(t+s0)),share:.5});
+    if (v.ground && len>7 && !o.main) {
+      const measured=trailerDoors(sub,o.tile.industryPlan?.parts ?? []);
+      if (measured.length || len>14 && (role==='rear' || role==='side' && (p.lots?.[sub.side] ?? 0)>.2))
+        loadingBank(sink,p,sub,o.tile,{floor:y0,top:y1,pal:p.finish.pal ?? {wall:skin.colour},random:p.random,seed,grade:t=>v.grade(t+s0),share:.5,measured});
+    }
     return;
   }
   if (use==='mall') {

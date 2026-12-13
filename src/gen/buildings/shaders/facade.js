@@ -5,7 +5,7 @@
 // aFacade: floor height, facade height, bay width (m), style*256+seed.
 // Styles: 0 punched (residential), 1 punched pair (office), 2 ribbon, 3 curtain wall,
 // 4 vertical piers with glass, 5 loft (big industrial sash), 6 parking deck, 7 hotel with grille,
-// 8 balcony door, 9 glazed walkway. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
+// 8 balcony door, 9 glazed walkway, 10 stadium concourse. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
 import {surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,REVEAL,WEATHERING} from './common.js';
 
 const PARS=/* glsl */`
@@ -73,6 +73,7 @@ const SURFACE=/* glsl */`
   else if (style<5.5) {r=vec4(bay*.09,bay*.91,.75,floorH-.45);mullions=max(2.,floor(bay/1.1+.5));reveal=.2;}
   else if (style<6.5) {r=vec4(.16,bay-.16,1.08,floorH-.55);reveal=0.;}
   else if (style<7.5) {r=vec4(bay*.5-.85,bay*.5+.85,.62,2.2);mullions=2.;}
+  else if (style==10.) {r=vec4(.34,bay-.34,row<.5?.16:1.04,floorH-.62);reveal=0.;}
   else {r=vec4(bay*.5-.95,bay*.5+.95,.03,2.25);mullions=2.;}
   r.w=min(r.w,floorH-.12);
   float valid=step(0.,v)*step(row,rows-.5);
@@ -112,6 +113,17 @@ const SURFACE=/* glsl */`
     gF0=mix(.13,.04,frame);
     gEmissive=(1.-frame)*open*(1.-farBar*.83)*vec3(.19,.28,.32)*(1.-.88*uNight)
       +light*vec3(1.,.86,.63)*(.16+.76*uNight)+vec3(.07,.064,.05)*uNight*(1.-frame);
+  } else if (style==10.) {
+    // Recessed circulation deck. Project a second line of columns behind
+    // the outer piers, disappearing under the soffit as the viewer approaches.
+    vec2 rear=pm+rd.xy/(-rd.z)*2.6;
+    float colBack=bLine(rear.x/bay,.65/bay,fw.x/bay);
+    float voidBack=bBand(rear.y,.05,floorH-.8,fw.y)*(1.-colBack*.68);
+    float rail=bBand(pm.y,1.,1.08,fw.y)*step(.5,row);
+    float opening=inside*(1.-rail);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vTone*(.24-.18*voidBack),opening);
+    gAO=1.-opening*.48;
+    gEmissive=opening*uNight*vec3(.17,.15,.11)*(.2+.8*voidBack);
   } else if (style>5.5 && style<6.5) {
     // Open deck: spandrel walls, dark slots, cars' roofs lost in shade, columns at bay lines.
     float slot=inside;
@@ -122,7 +134,13 @@ const SURFACE=/* glsl */`
     gRough=.92;
     gEmissive=slot*uNight*vec3(.35,.33,.28)*.4;
   } else if (inside>.001) {
-    vec2 room=vec2(col+mod(sid,61.)*17.,row+mod(sid,53.)*13.);
+    bool home=style<.5 || style>6.5;
+    float suite=floor(col/(home?2.:style<1.5?3.:6.));
+    float tenant=bHash(vec2(suite+sid,row+53.));
+    // The same two-bay room must have the same blinds on both sides of
+    // its central mullion. Occupancy still follows the whole suite.
+    float roomCol=style>1.5 && style<4.5?floor(col*.5)*2.:col;
+    vec2 room=vec2(roomCol+mod(sid,61.)*17.,row+mod(sid,53.)*13.);
     float d=reveal*(1.-smoothstep(.015,.08,px));
     vec2 p=pm+rd.xy/(-rd.z)*d;
     vec2 lo=r.xz,hi=r.yw;
@@ -167,7 +185,7 @@ const SURFACE=/* glsl */`
       // A curtain wall extends above the suspended ceiling. Start just
       // inside it so upward rays cannot hit the room *behind* the eye.
       vec3 ro=vec3(ux,min(pm.y,floorH-.351),0.),rdir=rd+vec3(1e-5);
-      vec3 b0=vec3(0.,0.,-5.5),b1=vec3(roomW,floorH-.35,0.);
+      vec3 b0=vec3(0.,0.,-4.3-tenant*2.4),b1=vec3(roomW,floorH-.35,0.);
       vec3 t3=(mix(b0,b1,step(vec3(0.),rdir))-ro)/rdir;
       float th=min(min(t3.x,t3.y),t3.z);
       vec3 hit=ro+rdir*th;
@@ -202,7 +220,8 @@ const SURFACE=/* glsl */`
       gRough=mix(gRough,mix(.067+.042*r1,.17,far),glass);
       // Coated glass mirrors more of the sky than clear glass.
       float f0=style>1.5 && style<4.5?mix(.16,.34,fract(seed*9.1)):.085;
-      gF0=mix(.04,f0*(.94+.13*r2),glass);
+      // One plane of coated glass catches the sky, even across suites.
+      gF0=mix(.04,f0*(.92+.17*smoothstep(-.15,.7,V.y)),glass);
       gSun=mix(1.,gsun,inside);
       float lintel=glassSpandrel?0.:1.-smoothstep(.03,.20+reveal,hi.y-p.y);
       float jambEdge=ribbon?0.:1.-smoothstep(.035,.12+reveal,min(p.x-lo.x,hi.x-p.x));
@@ -215,11 +234,8 @@ const SURFACE=/* glsl */`
       vec2 bend=vec2(fract(mx),wy)-.5;
       tilt+=bend*(.01+.06*dot(bend,bend));
       gNm=normalize(mix(vec3(0.,0.,1.),vec3(tilt*(1.-far*.6),1.),glass));
-      bool home=style<.5 || style>6.5;
       // Give adjacent rooms a suite and a common schedule. A small
       // overnight shift stays in contiguous rooms on a few floors.
-      float suite=floor(col/(home?2.:style<1.5?3.:6.));
-      float tenant=bHash(vec2(suite+sid,row+53.));
       float shift=tenantLight(tenant,home);
       float floorUse=bHash(vec2(row*3.+sid,5.));
       float occupied=home?step(.39,tenant):step(.29,floorUse)*step(.12,tenant);

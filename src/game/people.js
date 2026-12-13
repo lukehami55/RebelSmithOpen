@@ -218,8 +218,13 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
         local??={};local[d.use]=(local[d.use] ?? 0)+1;
       }
     }
+    for (const col of world.colliders?.(x,z,45) ?? []) {
+      if (col.gone || col.kind!=='shelter' && col.kind!=='sign.bus' || Math.abs(col.y0-pt.y)>2) continue;
+      const d2=(col.x-x)**2+(col.z-z)**2;
+      if (d2<=45**2) c.stop=1;
+      if (d2<18**2) {(local??={}).stop=1;break;}
+    }
     path.frontage=local;
-    for (const col of world.colliders?.(x,z,45) ?? []) if (col.kind==='shelter' || col.kind==='sign.bus') {c.stop=1;break;}
     // A walk away from every street, with no door near, is a path in a park.
     if (!path.lane && !nearby && !traffic.index.nearest(x,z,22,l=>!l.isLink)) c.park=1;
     path.uses=c;path.usesKey=doorKey;
@@ -365,7 +370,8 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       }
       const x0=p.x,z0=p.z;
       if (p.state!=='visit') {p.seated=false;p.visit=null;p.talking=false;}
-      if (p.state!=='walk') {p.crossing=p.intent=null;p.curb=false;}
+      if (p.state!=='walk') {p.crossing=p.intent=p.waiting=null;p.curb=false;}
+      if (p.state==='walk' && visitors && i===frame%people.length) visits.detour(p);
       if (p.state==='walk') {
         const s=p.s,path=p.path,dir=p.dir;
         walk(p,dt,walker,vehicles);
@@ -473,10 +479,24 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     const dx=o.x-p.x,dz=o.z-p.z,f=Math.sin(p.yaw)*dx+Math.cos(p.yaw)*dz,r=-Math.cos(p.yaw)*dx+Math.sin(p.yaw)*dz;
     if (f>-.2 && f<2.4 && Math.abs(r)<.75 && Math.abs(o.y-p.y)<1.8) {giveSide+=(r>0?-1:1)*.75*p.dir;if (f<.7 && Math.abs(r)<.45) giveWant=Math.min(giveWant,.35);}
   }
+  // Stop a stride behind a closed crossing rather than sidestepping the
+  // waiting line into the landing. Leave the other half of the walk free.
+  function behind(p,o,dx,dz) {
+    const q=o.waiting;
+    if (!q || q.permitted || q.dx*dx+q.dz*dz<.9 || Math.abs(p.y-o.y)>1) return false;
+    const x=o.x-p.x,z=o.z-p.z,f=x*dx+z*dz;
+    if (f<=0 || f>1.16 || Math.abs(z*dx-x*dz)>.66) return false;
+    p.waiting=q;
+    return true;
+  }
   function walk(p,dt,walker,vehicles) {
     along(p.path,p.s,pt);
     const ax=p.joint?p.joint.x-p.x:pt.dx*p.dir,az=p.joint?p.joint.z-p.z:pt.dz*p.dir,n=hypot2(ax,az) || 1;
-    const wait=waitAtCurb(p,world,traffic,vehicles,dt,ax/n,az/n);
+    let wait=waitAtCurb(p,world,traffic,vehicles,dt,ax/n,az/n);
+    p.waiting=wait && !p.intent?.permitted?p.intent:null;
+    if (p.joint && !p.onRoad && !wait) for (const o of people) {
+      if (o!==p && behind(p,o,ax/n,az/n)) {wait=true;break;}
+    }
     if (wait && p.speed<.25) {
       const yaw=Math.atan2(ax,az),look=p.watch==null?Math.sin(p.t*1.8)*.6:clamp(wrap(p.watch-yaw),-1,1);
       p.yaw=dampAngle(p.yaw,yaw+look,5,dt);p.speed=0;
@@ -496,7 +516,17 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     // Give way to the player and to each other.
     giveSide=p.side;giveWant=want;
     if (walker) giveWay(p,walker);
-    for (let i=0;i<people.length;i++) {const o=people[i];if (o!==p && Math.abs(o.x-p.x)<3 && Math.abs(o.z-p.z)<3) giveWay(p,o);}
+    for (let i=0;i<people.length;i++) {
+      const o=people[i];
+      if (o===p || Math.abs(o.x-p.x)>=3 || Math.abs(o.z-p.z)>=3) continue;
+      // A walker following at the same pace has no reason to overtake.
+      // They can still pass a slower stroller or someone pausing mid-block.
+      if (o.path===p.path && o.dir===p.dir && (o.s-p.s)*p.dir>1.15 &&
+          (o.waiting || o.speed>=p.pace-.08)) continue;
+      if (!p.onRoad && !wait && o.waiting && behind(p,o,ax/n,az/n)) wait=true;
+      else giveWay(p,o);
+    }
+    if (wait && p.waiting && !p.curb) giveSide=p.off ?? p.side;
     let side=giveSide;want=giveWant;
     // Stepping aside never takes anyone off the walk onto the road: on it, back to the walk's middle.
     if (p.onRoad) {side=0;p.side=damp(p.side,0,3,dt);}

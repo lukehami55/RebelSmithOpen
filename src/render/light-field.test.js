@@ -6,6 +6,30 @@ import {createLamps} from './lamps.js';
 import {beamStops,createLightField,carried,SHELTER} from './light-field.js';
 import {createBeams} from '../game/fx/beams.js';
 
+test('diagonal forecourt pools stay under the soffit and moving lights upload only the suffix',()=>{
+  const local=[[0,0],[36,0],[36,9],[0,9]],outer=local.map(([x,z])=>[(x-z)*Math.SQRT1_2,(x+z)*Math.SQRT1_2]);
+  const cover={id:1,outer,kind:'fuel',y:5},tiles=[0,1].map(()=>({bounds:[-30,-30,40,40],meta:{buildings:{covers:[cover]}}}));
+  const world={tiles,onTile(){},groundAt:()=>({y:0})};
+  let field;
+  const renderer={shadowMap:{autoUpdate:true},getClearColor(){},setClearColor(){},getClearAlpha:()=>1,
+    setRenderTarget(){},compile(){},render(scene){field=scene.children[0];}};
+  const lamps=createLamps({scene:new THREE.Scene(),instancer:{tiles:[]},world,renderer});
+  const camera={position:new THREE.Vector3()},night=env.uNight.value;
+  try {
+    env.uNight.value=1;
+    lamps.update(camera,0);
+    assert.equal(field.geometry.instanceCount,4);
+    const {place}=field.geometry.attributes,buffer=place.data,version=buffer.version;
+    for (let i=0;i<4;i++) assert.ok(Math.abs((place.getZ(i)-place.getX(i))*Math.SQRT1_2-4.5)<.001);
+    lamps.update(camera,.016);
+    assert.equal(buffer.version,version);
+    env.glows.push({x:1,y:2,z:3,r:5,rgb:[1,1,1],k:1});
+    lamps.update(camera,.016);
+    assert.equal(field.geometry.instanceCount,5);
+    assert.deepEqual(buffer.updateRanges,[{start:4*buffer.stride,count:buffer.stride}]);
+  } finally {env.uNight.value=night;env.glows.length=0;}
+});
+
 test('road cutoffs follow the arm, with one field card per post and a filtered core per live lens',()=>{
   const scene=new THREE.Scene(),world={tiles:[],onTile(){}};
   const packet=(kind,yaw=0,scale=1)=>({kind,count:1,box:[0,0,0,0],data:new Float32Array([0,4,0,yaw,1,scale,1,0,1,1,1,0])});
@@ -31,6 +55,19 @@ test('road cutoffs follow the arm, with one field card per post and a filtered c
       assert.equal(glow.material.uniforms.pixel.value,2/height);
       assert.equal(glow.geometry.attributes.place,positions);
     }
+    let released=0;
+    glow.geometry.addEventListener('dispose',()=>released++);
+    for (let i=0;i<40;i++) posts.push(packet('lamp.lot'));
+    camera.position.x=30;
+    lamps.update(camera,.016);
+    assert.equal(released,1);
+    assert.equal(glow.geometry.instanceCount,89);
+    assert.equal(field.geometry.instanceCount,44);
+    const larger=glow.geometry.attributes.place;
+    assert.ok(larger.count>=89);
+    camera.position.x=60;
+    lamps.update(camera,.016);
+    assert.equal(glow.geometry.attributes.place,larger);
     env.uNight.value=0;
     lamps.update(camera,.016);
     assert.equal(glow.visible,false);

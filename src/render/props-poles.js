@@ -78,12 +78,19 @@ function signalMast() {
   }
   sweep.computeVertexNormals();
   const shaped=tint(sweep,C.galv,9);
+  // A high swept neck with a broad shoe and a thinner tip. Scale each
+  // cross-section about the centreline without adding rings or a draw.
+  const neck=tube([[0,5.99,0],[0,6.55,.14],[0,6.91,.76],[0,6.91,1.59]],.066,C.galv,4,5);
+  const {position,normal}=neck.attributes;
+  for (let i=0;i<position.count;i++) {
+    const taper=.029*Math.min(1,Math.max(0,position.getZ(i)/1.59));
+    position.setXYZ(i,position.getX(i)-normal.getX(i)*taper,position.getY(i)-normal.getY(i)*taper,position.getZ(i)-normal.getZ(i)*taper);
+  }
   // Lower protective sleeve, bare tapered shaft and a cast arm socket.
   // The plate now hangs in the available gap between the actual heads.
   return [...base(.29,C.dark,true),turned([[.153,.47],[.143,1.26,C.dark],[.095,6.13]],C.galv,8,0,'open'),shaped,
     cyl(.13,.128,.25,C.dark,0,5.61,0,8),
-    tube([[0,5.99,0],[0,6.42,.21],[0,6.73,.65],[0,6.85,1.34]],.045,C.galv,4,5),
-    ...serviceHead(6.79,1.38,.79),
+    neck,...serviceHead(6.82,1.68,1.1),
     box(.43,.45,.26,C.dark,.20,2.94,.13),panel(.355,.365,21,.20,2.94,.265),
     box(.43,.045,.18,C.black,.2,3.167,.31),box(.12,.23,.065,C.yellow,0,1.06,.15),
     disc(.036,C.edge,0,1.045,.185),box(.40,.83,.27,C.steel,-.12,1.8,-.16),

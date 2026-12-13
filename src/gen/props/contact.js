@@ -3,7 +3,7 @@
 // kerb lane. Wires hang from span wires between steel poles behind the kerbs, or from one pole beside an open track.
 import {lengthOf,pointAt} from '../../core/line.js';
 
-const STEP=32,CONTACT=5.6,SPAN=6.7,TOP=7.4;
+const STEP=32,CONTACT=5.6,TOP=7.4;
 const STANDS=new Set(['sidewalk','ground','path','hard','gravel','dirt','ballast']),ON=[...STANDS];
 
 /** Where a line of track crosses the world's 32 m grid lines (across its own run): the same stations from every tile. */
@@ -56,7 +56,7 @@ export function contactLines(tile,put,edges) {
   const hold=(x,z,dx,dz,inStreet,reach)=>{
     if (inStreet) {
       const l=poleAt(x,z,dx,dz,-1,reach,reach+22),r=poleAt(x,z,dx,dz,1,reach,reach+22);
-      if (l && r) {span(l,r);return true;}
+      if (l && r && l!==r) {span(l,r);return [l,r];}
       return false;
     }
     const p=poleAt(x,z,dx,dz,1,2.2,9) ?? poleAt(x,z,dx,dz,-1,2.2,9);
@@ -84,21 +84,33 @@ export function contactLines(tile,put,edges) {
   }
   // Trolleybus streets: a pair of wires over the kerb lane each way, ends carried on to the junctions.
   for (const edge of edges) {
-    const L=lengthOf(edge.points);
-    if (!edge.facts?.trolley || edge.bridge || edge.freeway || L<8) continue;
+    if (!edge.facts?.trolley || edge.bridge || edge.passage || edge.freeway) continue;
+    const L=edge.length ?? lengthOf(edge.points);
+    if (L<8) continue;
     const ways=edge.oneway?[[1,Math.max(1.6,edge.half-2.2)]]:[[1,Math.max(1.4,edge.half*.55)],[-1,Math.max(1.4,edge.half*.55)]];
     const marks=[0];
     for (let d=STEP/2;d<L-STEP/3;d+=STEP) marks.push(d);
+    // A mapped branch between two nearby junction nodes can be shorter
+    // than the normal spacing. A shared cross-span still carries both ways.
+    if (marks.length===1) marks.push(L/2);
     marks.push(L);
-    const held=marks.map(d=>{
-      if (d===0 || d===L) return false;
-      const p=pointAt(edge.points,d);
-      return hold(p.x,p.z,p.dx,p.dz,true,Math.max(1.5,edge.half*.6));
-    });
-    for (const [side,off] of ways) for (let i=1;i<marks.length;i++) {
-      if (!held[i-1] && !held[i]) continue;
-      const [a,b]=[marks[i-1],marks[i]].map(d=>{const p=pointAt(edge.points,d),x=p.x-p.dz*side*off,z=p.z+p.dx*side*off;return [x,groundY(x,z)+CONTACT,z];});
-      wire('wire.trolley',a,b);
+    const at=marks.map(d=>pointAt(edge.points,d));
+    const held=at.map((p,i)=>i>0 && i<at.length-1 && hold(p.x,p.z,p.dx,p.dz,true,Math.max(1.5,edge.half*.6)));
+    for (const [side,off] of ways) {
+      let last;
+      for (const [i,p] of at.entries()) {
+        const x=p.x-p.dz*side*off,z=p.z+p.dx*side*off,point=[x,groundY(x,z)+CONTACT,z];
+        if (last && (held[i-1] || held[i])) wire('wire.trolley',last,point);
+        last=point;
+        if (!held[i] || !own(x,z)) continue;
+        // Meet the sagging cross-span, including crossfall between poles.
+        // A borrowed pole can skew the span away from this station.
+        const [a,b]=held[i],u=b[0]-a[0],v=b[1]-a[1];
+        const t=((x-a[0])*u+(z-a[1])*v)/(u*u+v*v);
+        if (!(t>0 && t<1) || Math.hypot(x-a[0]-t*u,z-a[1]-t*v)>.08) continue;
+        const height=TOP+groundY(...a)*(1-t)+groundY(...b)*t-.88*t*(1-t)-point[1];
+        if (height>.4 && height<3) rows.add('wire.hanger',x,point[1],z,Math.atan2(p.dx,p.dz),{sy:height});
+      }
     }
   }
 }

@@ -22,7 +22,7 @@ import {regionSteps} from './regions.js';
 import {openWalks} from '../roads/walks.js';
 import {warningPads,rampOpenings,rampsOf} from '../roads/ramps.js';
 import {markDeckWalks} from '../roads/deck-walks.js';
-import {curbStalls,drivewayStalls,kerbsideClass,packStalls,planParking,paintStalls,parkCars} from './parking.js';
+import {curbAccess,curbStalls,drivewayStalls,kerbsideClass,packStalls,planParking,paintStalls,parkCars} from './parking.js';
 import {homesOf} from './drives/plan.js';
 import {buildDecks,deckRegions} from './decks.js';
 import {curbPacket,gutterRegion} from './curbs.js';
@@ -67,11 +67,15 @@ const streetEdges=(edges,[w,n,e,s])=>edges.filter(q=>{const m=q.points[q.points.
 // Whole-raster loops, out of the generator below so they run optimised from their first call (s4).
 function orInto(out,a,b) {for (let i=0;i<out.length;i++) out[i]=a[i] || b[i];}
 function nonZero(out,a) {for (let i=0;i<a.length;i++) out[i]=a[i]?1:0;}
-function bareOf(coverBounds,code,built) {
+function bareOf(coverBounds,code,built,condition,aggregate) {
   const bare=new Uint8Array(COVER_SIZE*COVER_SIZE);
   for (let r=0;r<COVER_SIZE;r++) for (let k=0;k<COVER_SIZE;k++) {
     const x=coverBounds[0]+k+.5,z=coverBounds[1]+r+.5;
-    bare[r*COVER_SIZE+k]=code(x,z) || built(x,z)?0:255;
+    const c=code(x,z),i=r*COVER_SIZE+k;
+    bare[i]=c || built(x,z)?0:255;
+    // The turf moisture byte is unused under asphalt. Keep the physical
+    // wear byte separate so aggregate colour never changes tyre grip.
+    if (c===CODE.road) condition[i]=aggregate?.data[i] || 128;
   }
   return bare;
 }
@@ -85,7 +89,8 @@ export function generateGround(tile) {
 export function* groundSteps(tile) {
   tile.vectors.roads=offTurf(tile,tile.vectors.roads);
   const {bounds,padded,vectors,imagery}=tile;
-  const network=buildNetwork(vectors.roads,imagery,vectors.built,padded,tile.origin,planner(tile));
+  const fields=[...(vectors.farmland ?? []),...(tile.cropBoundaries ?? [])];
+  const network=buildNetwork(vectors.roads,imagery,vectors.built,padded,tile.origin,planner(tile),fields);
   fitToBuildings(network,tile);
   fitKerbs(network,tile);
   fitStreetLanes(tile,network);
@@ -274,7 +279,10 @@ export function* groundSteps(tile) {
   push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water,surfaceAt));
   const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures,imagery,tile.landings);
   paintStalls(paint,parking,tile);
-  const atKerb=(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road;
+  const atKerb=curbAccess(vectors,(ox,oz,x,z)=>{
+    const behind=code(ox,oz);
+    return code(x,z)!==CODE.road || behind===CODE.driveway || behind===CODE.parking || behind===CODE.road;
+  });
   const k0=paint.index.length;
   paintKerbs(paint,network.edges,bounds,atKerb,WHITE);
   (paint.symbols ??=[]).push([k0,paint.index.length]);
@@ -297,7 +305,7 @@ export function* groundSteps(tile) {
   yield;
   const onDrive=(x,z)=>code(x,z)===CODE.driveway;
   const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
-    ...kerbStalls(network.edges,bounds,atKerb,tile.origin,(vectors.paths ?? []).filter(p=>p.crosswalk)),...curbStalls(network.edges.filter(e=>!e.kerb),bounds,(ox,oz,x,z)=>code(x,z)!==CODE.road || code(ox,oz)===CODE.driveway || code(ox,oz)===CODE.parking || code(ox,oz)===CODE.road,homesOf(tile),tile.origin)];
+    ...kerbStalls(network.edges,bounds,atKerb,tile.origin),...curbStalls(network.edges.filter(e=>!e.kerb),bounds,atKerb,homesOf(tile),tile.origin)];
   const cars=parkCars([...parking.stalls,...kerbsideClass(extra,tile).filter(kerbKept)],bounds,tile.height,.46,tile.origin);
   // Lanes are for traffic and walkers near the player: a tile built in stages makes them with its close detail (world/worker.js).
   const {lanes,links}=tile.stage===2?{lanes:[],links:[]}:laneSet(tile);
@@ -309,11 +317,12 @@ export function* groundSteps(tile) {
   const read=readCover(tile,area,1,{taken:(x,z)=>code(x,z)>0 || built(x,z)>0,isRoad:(x,z)=>code(x,z)===CODE.road});
   shoreCover(read,water,tile.origin);
   tile.coverAt=cellAt(read.grid);
-  const age=pavementAge(tile,coverBounds,COVER_SIZE);
+  const aggregate=network.edges.some(e=>e.freeway || e.cls==='trunk')?createGrid(coverBounds,1,Uint8Array):null;
+  const age=pavementAge(tile,coverBounds,COVER_SIZE,aggregate);
   repairStrips(tile,age,coverBounds,COVER_SIZE);
-  const bare=bareOf(coverBounds,code,built);
   const maps=weightMaps(read,coverBounds,COVER_SIZE,water);
   if (regions.road.length) shoulders(maps,coverBounds,tile,read,roadOnly ?? toPlain,toCurbed,clearance);
+  const bare=bareOf(coverBounds,code,built,maps.condition,aggregate);
   const cover={...packCover(maps,age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders];

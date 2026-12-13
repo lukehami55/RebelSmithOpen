@@ -75,6 +75,7 @@ export function densityOf(lane,h,weekend=false) {
 export function truckShare(lane,h) {
   const night=h<5 || h>21,s=settingOf(lane);
   if (lane.freeway || lane.cls==='motorway' || lane.cls==='trunk') return (s===0?.18:.09)*(night?2.2:1);
+  if (lane.localUse==='warehouse' && !lane.minor && /^(primary|secondary|tertiary)$/.test(lane.cls)) return night?.105:.09;
   if (/primary|secondary/.test(lane.cls)) return .045*(night?1.4:1);
   return .012;
 }
@@ -83,26 +84,69 @@ export function truckShare(lane,h) {
 const LIGHT=[['sedan',26],['suv',30],['pickup',15],['hatch',7],['minivan',6],['coupe',3],['van',5]];
 const LOCAL={
   warehouse:[14,17,32,5,3,1,28],office:[40,27,8,12,5,5,3],
+  arrivals:[43,23,4,5,17,1,7],service:[35,25,7,9,6,4,14],
   school:[22,33,9,7,21,2,6],launch:[12,38,31,5,9,1,4],
 };
+// Keep the sparse destination evidence with its tile. Most colliders are
+// irrelevant and a single tile may supply hundreds of lanes across refreshes.
+const evidence=new WeakMap();
+function destinations(tile) {
+  const frontage=tile.meta?.buildings?.frontage,old=evidence.get(tile);
+  if (old && old.frontage===frontage && old.colliders===tile.colliders && old.n===tile.colliders?.length) return old;
+  const doors=[],stops=[];
+  for (const f of frontage ?? []) {
+    const d=f.door ?? f.doors?.[0];
+    if (!d || !Number.isFinite(d.x) || !Number.isFinite(d.z)) continue;
+    if (/^(office|tower|warehouse|industrial|hotel|school)$/.test(f.kind)) doors.push([d.x,d.z,f.kind]);
+  }
+  for (const c of tile.colliders ?? []) if (c.kind==='sign.bus') stops.push(c);
+  const item={doors,stops,frontage,colliders:tile.colliders,n:tile.colliders?.length};
+  evidence.set(tile,item);
+  return item;
+}
 // Weight several neighbouring rows. A single small outlier should not
 // determine a whole block's traffic. Through freeways keep the highway mix.
 export function localUse(lane,tiles) {
-  if (lane.freeway || lane.speed>21 || lane.isLink) return null;
-  const [x,,z]=lane.points[lane.points.length>>1],weights=new Map();
+  return laneContext(lane,tiles).kind;
+}
+export function laneContext(lane,tiles,index) {
+  if (lane.freeway || lane.speed>21 || lane.isLink) return {kind:null,stops:0};
+  const a=lane.points[(lane.points.length-1)>>1],b=lane.points[lane.points.length>>1];
+  const x=(a[0]+b[0])/2,z=(a[2]+b[2])/2,weights=new Map();
   let best=0,kind=null;
-  for (const tile of tiles ?? []) for (const [px,pz,use] of tile.meta?.props?.uses ?? []) {
+  const weigh=([px,pz,use],door=false)=>{
     const d2=(px-x)**2+(pz-z)**2;
-    if (d2>90**2) continue;
-    const k=use==='tower'?'office':use;
-    const w=(weights.get(k) || 0)+1/(400+d2);
+    if (d2>(door?45**2:90**2)) return;
+    const k=use==='tower'?'office':use==='industrial'?'warehouse':use;
+    const w=(weights.get(k) || 0)+(door?2:1)/(400+d2);
     weights.set(k,w);
     if (w>best) {best=w;kind=k;}
+  };
+  const transit=index && !lane.right && !lane.minor && /^(primary|secondary|tertiary)$/.test(lane.cls);
+  const radius=transit?Math.max(90,lane.length+7):90,point={};
+  let first=Infinity,last=-Infinity;
+  for (const tile of tiles ?? []) {
+    const box=tile.bounds;
+    if (box && (box[0]>x+radius || box[2]<x-radius || box[1]>z+radius || box[3]<z-radius)) continue;
+    const {doors,stops}=destinations(tile);
+    for (const row of tile.meta?.props?.uses ?? []) weigh(row);
+    for (const row of doors) weigh(row,true);
+    if (transit) for (const c of stops) {
+      if (c.gone) continue;
+      // Same boarding side, deck and approach clearance as serviceStop.
+      const s=index.project(lane,c.x,c.z,lane.length/2);
+      if (s<12.6 || s>lane.length-2) continue;
+      index.at(lane,s,point);
+      const dx=c.x-point.x,dz=c.z-point.z,side=dz*point.dx-dx*point.dz;
+      if (side>=1.275 && dx*dx+dz*dz<=49 && Math.abs(point.y-c.y0)<=2) {
+        first=Math.min(first,s);last=Math.max(last,s);
+      }
+    }
   }
-  return kind;
+  return {kind,stops:last-first>=45?2:last>=first?1:0};
 }
 /** A kind of vehicle for a lane: heavy, bus, police, or the light mix. */
-export function pickType(lane,h,random) {
+export function pickType(lane,h,random,weekend=false) {
   const r=random();
   if (r<truckShare(lane,h)) {
     const free=lane.freeway || lane.cls==='motorway' || lane.cls==='trunk',q=random();
@@ -111,10 +155,18 @@ export function pickType(lane,h,random) {
     return free?(q<.72?tractor:'truck'):q<.3?tractor:q<.75?'truck':'van';
   }
   const s=settingOf(lane),q=random();
-  if (!lane.freeway && !lane.right && /primary|secondary|tertiary/.test(lane.cls) && s>=2 && q<.02 && h>5.5 && h<23) return 'bus';
+  if (!lane.freeway && !lane.right && !lane.minor && /^(primary|secondary|tertiary)$/.test(lane.cls) && h>5.5 && h<23) {
+    const chance=lane.busStops===2?.055:lane.busStops?.035:s>=2?.02:0;
+    if (q<chance) return 'bus';
+  }
   if (q>.993) return /primary|secondary|tertiary|motorway|trunk/.test(lane.cls)?'police':'sedan';
   if (q>.9985 && s>0) return 'ambulance';
-  const mix=LOCAL[lane.localUse];
+  let mix=LOCAL[lane.localUse];
+  if (!lane.right && !lane.freeway && lane.speed<=17) {
+    const hotel=lane.localUse==='hotel',office=lane.localUse==='office' && !weekend;
+    if (hotel && (h>=7 && h<11 || h>=15 && h<22) || office && (h>=7 && h<9.5 || h>=16 && h<19)) mix=LOCAL.arrivals;
+    else if ((hotel || office) && h>=9 && h<15) mix=LOCAL.service;
+  }
   if (mix) {
     let w=random()*100;
     for (let i=0;i<mix.length;i++) if ((w-=mix[i])<=0) return LIGHT[i][0];

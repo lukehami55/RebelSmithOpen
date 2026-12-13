@@ -415,7 +415,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       const k=cross?arm.k ?? 0:0,bar=arm.bar ?? (cross?cross.s0+CROSSWALK+1.2:arm.trim+1.3);
       if (entering.length && yieldPaint(arm) && arm.control!=='signal' && !arm.edge.roundabout && arm.edge.streetTags?.junction!=='roundabout' &&
         (arm.control==='yield' || arm.control!=='stop' && arm.edge[arm.end].edges.some(q=>q.edge.roundabout || q.edge.streetTags?.junction==='roundabout') || arm.edge.streetTags?.['give_way']==='yes')) {
-        const d=bar,shift=edge.oneway?0:flareAt(edge,away?d:edge.length-d);
+        const d=arm.yieldStation ?? bar,shift=edge.oneway?0:flareAt(edge,away?d:edge.length-d);
         yieldTeeth(paint,at(d),Math.min(...entering)-width/2-shift,Math.max(...entering)+width/2-shift);
       }
       if (entering.length && (arm.control==='signal' || arm.control==='stop' && (edge.rank>=5 || arm.barred))) {

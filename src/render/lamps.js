@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {STRIDE} from '../core/packets.js';
 import {hashPoint} from '../core/rng.js';
 import {fixedOf} from '../core/fixed.js';
+import {frame,inside,orientedBox} from '../gen/buildings/poly.js';
 import {env} from './environment.js';
 import {createLightField,FIELD} from './light-field.js';
 import {createShelter} from './season-shelter.js';
@@ -26,6 +27,29 @@ const KINDS={
   'range.flood':{lens:row([-.55,.55],19.98,1,tilted(.52)),high:20,r:58,k:1.7,c:FIELD_WHITE,throw:20/Math.tan(.52),shaft:1},
 };
 export const LAMP_KINDS=Object.keys(KINDS);
+
+// Three caps an instanced draw at the first bound attribute's capacity.
+// Reuse storage on a drive and release its cached limit only on growth,
+// so entering a large lot from an unlit road cannot truncate the row.
+function updateLenses(geometry,place,aim,tone) {
+  const count=place.length/4;
+  geometry.instanceCount=count;
+  const old=geometry.attributes.place;
+  if (!old || count>old.count) {
+    if (old) geometry.dispose();
+    const capacity=Math.max(16,Math.ceil(count*1.5));
+    const bind=(name,n)=>geometry.setAttribute(name,new THREE.InstancedBufferAttribute(new Float32Array(capacity*n),n).setUsage(THREE.DynamicDrawUsage));
+    bind('place',4);bind('aim',tone?3:4);
+    if (tone) bind('tone',3);
+  }
+  if (!count) return;
+  for (const [key,values] of [['place',place],['aim',aim],['tone',tone]]) {
+    if (!values) continue;
+    const attr=geometry.attributes[key];
+    attr.array.set(values);attr.clearUpdateRanges();attr.addUpdateRange(0,values.length);
+    attr.needsUpdate=true;
+  }
+}
 
 // Read the finished public glazing, including the exact suite identifier,
 // sill and exterior normal. Shop windows are owned by a single building
@@ -114,7 +138,22 @@ export function createLamps({scene,instancer,world,renderer}) {
   Object.assign(shafts,{frustumCulled:false,matrixAutoUpdate:false,renderOrder:4,visible:false,name:'lamp shafts'});
   scene.add(shafts);
   // What falls out of doors: shop fronts on their walk, a lamp by some house doors. Read once a tile.
-  const doors=new WeakMap();
+  const doors=new WeakMap(),soffits=new WeakMap();
+  // Lay out pools in the canopy's axes. An axis-aligned bounding box
+  // used to light empty corners and nearly double the count on a
+  // diagonal forecourt. Cache the fit with the existing tile metadata.
+  function lightsOf(c) {
+    let list=soffits.get(c);
+    if (list) return list;
+    soffits.set(c,list=[]);
+    const {cx,cz,angle,w,d}=orientedBox(c.outer),f=frame(cx,cz,angle);
+    const nx=Math.max(1,Math.round(w/9)),nz=Math.max(1,Math.round(d/9));
+    for (let j=0;j<nz;j++) for (let i=0;i<nx;i++) {
+      const [x,z]=f.world(w*((i+.5)/nx-.5),d*((j+.5)/nz-.5));
+      if (inside(x,z,c.outer)) list.push({x,y:c.y,z,r:13,high:4.6,rgb:WHITE,k:1.5});
+    }
+    return list;
+  }
   function doorsOf(tile) {
     let list=doors.get(tile);
     if (list) return list;
@@ -170,15 +209,11 @@ export function createLamps({scene,instancer,world,renderer}) {
     // Lit canopies: one light per stretch of soffit. Neighbouring tiles list the same canopy.
     const seen=new Set();
     for (const tile of world.tiles.values()) for (const c of tile.meta.buildings?.covers ?? []) {
-      const id=c.outer[0].map(Math.round).join();
-      if (c.kind!=='fuel' || seen.has(id)) continue;
+      if (c.kind!=='fuel' || !c.outer?.length) continue;
+      const id=c.id ?? c.outer[0].map(Math.round).join();
+      if (seen.has(id)) continue;
       seen.add(id);
-      let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
-      for (const [a,b] of c.outer) {x0=Math.min(x0,a);z0=Math.min(z0,b);x1=Math.max(x1,a);z1=Math.max(z1,b);}
-      const mx=(x0+x1)/2,mz=(z0+z1)/2;
-      if (!near(mx,mz)) continue;
-      const nx=Math.max(1,Math.round((x1-x0)/9)),nz=Math.max(1,Math.round((z1-z0)/9));
-      for (let j=0;j<nz;j++) for (let i=0;i<nx;i++) still.push({x:x0+(x1-x0)*(i+.5)/nx,y:c.y,z:z0+(z1-z0)*(j+.5)/nz,r:15,high:5,rgb:WHITE,k:1.5});
+      for (const light of lightsOf(c)) if (near(light.x,light.z)) still.push(light);
     }
     for (const tile of world.tiles.values()) {
       const [w,n,e,s]=tile.bounds;
@@ -186,25 +221,19 @@ export function createLamps({scene,instancer,world,renderer}) {
         for (const light of doorsOf(tile)) if (!world.destroyed?.has(light.owner)) still.push(light);
       }
     }
-    geometry.setAttribute('place',new THREE.InstancedBufferAttribute(new Float32Array(lens),4));
-    geometry.setAttribute('tone',new THREE.InstancedBufferAttribute(new Float32Array(tones),3));
-    geometry.setAttribute('aim',new THREE.InstancedBufferAttribute(new Float32Array(aims),3));
-    geometry.instanceCount=lens.length/4;
-    cone.setAttribute('place',new THREE.InstancedBufferAttribute(new Float32Array(cones.length?cones:[0,0,0,0]),4));
-    cone.setAttribute('aim',new THREE.InstancedBufferAttribute(new Float32Array(coneAims.length?coneAims:[0,-1,0,1]),4));
-    cone.instanceCount=cones.length/4;
+    updateLenses(geometry,lens,aims,tones);
+    updateLenses(cone,cones,coneAims);
     field.still(still);
   }
-  rebuild(0,0);
   return {
     update(camera,dt) {
       const on=glow.visible=env.uNight.value>.02;
       if (on) pixel.value=2/(renderer.domElement?.height || 720);
-      shafts.visible=on && cone.instanceCount>0;
       clock+=dt;
       const {x,z}=camera.position;
       if (removed!==world.destroyed?.size) {removed=world.destroyed?.size;dirty=true;}
       if (on && (!eye || clock>2.5 && dirty || Math.hypot(x-eye[0],z-eye[1])>24)) {eye=[x,z];clock=0;dirty=false;rebuild(x,z);}
+      shafts.visible=on && cone.instanceCount>0;
       field.update(camera.position);
     },
     /** Something was knocked down. */

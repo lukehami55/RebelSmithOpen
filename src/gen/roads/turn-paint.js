@@ -1,6 +1,7 @@
 import {pointAt,project} from '../../core/line.js';
 import {laneOffsets} from './offsets.js';
 import {turnOffset} from './slip-turn.js';
+import {taggedRound} from '../streetscape/roundabouts.js';
 
 // A curbed receiving road has no auxiliary lane when a one-lane slip
 // merges without adding to the lane count. Its outer edge is the kerb.
@@ -144,6 +145,8 @@ export function dividerBar(edge,line,imagery) {
 // optional paint, so a merge alone cannot establish that they exist.
 export function yieldPaint(arm) {
   const e=arm.edge;
-  return !e.link || !e[arm.end].merge || e.streetTags?.give_way==='yes' ||
-    e.facts?.tags?.['road_marking']==='give_way' || e[arm.end].edges.some(q=>q.edge.roundabout);
+  if (e.streetTags?.give_way==='yes' || e.facts?.tags?.road_marking==='give_way') return true;
+  const node=e[arm.end];
+  if (e.roundApproach) return node.edges.some(q=>q.edge.roundabout && taggedRound(q.edge));
+  return !e.link || !node.merge;
 }

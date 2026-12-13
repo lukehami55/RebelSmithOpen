@@ -116,7 +116,8 @@ export function planRails(tile,network) {
         if (high<2.2 && !(wet && span.some(p=>wet(p.x,p.z))) && !streets.some(e=>span.some(p=>p.x>e.box[0]-e.half && p.x<e.box[2]+e.half && p.z>e.box[1]-e.half && p.z<e.box[3]+e.half && project(e.points,p.x,p.z).distance<e.half+1))) for (const p of span) p.bridge=false;
       }
       for (const edge of streets) {
-        if (!overlaps(edge.box,track.box,edge.half)) continue;
+        const transit=/^(tram|light_rail)$/.test(track.kind ?? ''),margin=edge.half+(transit?9:0);
+        if (!overlaps(edge.box,track.box,margin)) continue;
         for (const m of meet(edge.points,run)) {
           const at=nearest(list,m.t);
           if (list[at].bridge || m.sin<.25) continue;
@@ -131,10 +132,13 @@ export function planRails(tile,network) {
         }
         // Tram lines run in the street itself: light rail anywhere over a street's pavement, a streetcar also where the map draws it in the kerb lane
         // a little outside the pavement this street is given (its trackway is paved: streetBeds).
-        const tram=/^(tram|light_rail)$/.test(track.kind ?? ''),reach=track.kind==='tram'?edge.half+2.5:tram?edge.half+.5:edge.half-.6,square=tram?.7:.85;
-        for (const p of list) if (!p.street && p.x>edge.box[0]-edge.half-1 && p.x<edge.box[2]+edge.half+1 && p.z>edge.box[1]-edge.half-1 && p.z<edge.box[3]+edge.half+1) {
+        const reach=track.kind==='tram'?edge.half+2.5:transit?edge.half+.5:edge.half-.6,square=transit?.7:.85;
+        for (const p of list) if ((!p.street || transit) && p.x>edge.box[0]-margin && p.x<edge.box[2]+margin && p.z>edge.box[1]-margin && p.z<edge.box[3]+margin) {
           const q=project(edge.points,p.x,p.z);
-          if (q.distance<reach && Math.abs(q.dx*p.dx+q.dz*p.dz)>square) p.street=true;
+          const dot=Math.abs(q.dx*p.dx+q.dz*p.dz);
+          if (transit && q.distance<edge.half+1.6) p.onRoad=true;
+          if (transit && dot>.93 && q.distance<margin && q.s>0 && q.s<edge.length) p.parallel=true;
+          if (q.distance<reach && dot>square) p.street=true;
         }
       }
       if (track.lifted) profile(track,far);
@@ -143,10 +147,29 @@ export function planRails(tile,network) {
   }
   if (!tracks.length) return null;
   alignStreetLaid(tracks);
+  // A grass reservation behaves like embedded rail: no full ballast
+  // mound or sleepers. Demand a continuous green transect outside every
+  // road, clear of crossings. No vegetation is inferred on shared track.
+  const transit=tracks.filter(t=>/^(tram|light_rail)$/.test(t.kind ?? ''));
+  if (tile.imagery?.ndvi) for (const t of transit) {
+    const runs=stretches(t.list,p=>p.parallel && !p.onRoad && !p.bridge && !p.cross &&
+      [-1,0,1].every(o=>tile.imagery.ndvi(p.x-p.dz*o,p.z+p.dx*o)>.2));
+    for (const r of runs) if (r.at(-1).s-r[0].s>=15) for (const p of r) p.green=p.street=true;
+  }
   // Street-laid trams on a concrete trackway: where the street as drawn does not reach them, the flats fill in (streets keep theirs).
-  const beds=tracks.filter(t=>/^(tram|light_rail)$/.test(t.kind ?? '')).flatMap(t=>stretches(t.list,p=>p.street && !p.bridge)).filter(r=>r.length>1)
-    .flatMap(r=>clip.toPolygons(clip.corridor(r.map(p=>[p.x,p.z]),1.6))).map(p=>{const outer=clip.fromRing(p.outer);return {outer,holes:p.holes.map(clip.fromRing),kind:'flat',finish:'concrete',
-      box:outer.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};});
+  const beds=[];
+  for (const t of transit) for (const r of stretches(t.list,p=>p.street && !p.bridge)) {
+    for (let i=0,j;i<r.length-1;i=j) {
+      const green=k=>r[k].green && r[k+1].green;
+      const finish=green(i)?'turf-green':'concrete';
+      for (j=i+1;j<r.length-1 && green(j)===green(i);j++);
+      for (const p of clip.toPolygons(clip.corridor(r.slice(i,j+1).map(p=>[p.x,p.z]),1.6))) {
+        const outer=clip.fromRing(p.outer);
+        beds.push({outer,holes:p.holes.map(clip.fromRing),kind:'flat',finish,
+          box:outer.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity])});
+      }
+    }
+  }
   return {tracks,bridges,beds,crossings:groupCrossings(crossings),...formation(tile,tracks),
     grade(out,lattice) {gradeTracks(out,lattice,tracks,streets);}};
 }

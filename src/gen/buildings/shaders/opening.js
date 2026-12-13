@@ -384,16 +384,22 @@ const SURFACE=/* glsl */`
       vec3 corner=floor(cq*2.+.5);
       float id=seedI+mod(corner.x*7.+corner.z*13.+corner.y*5.,977.);
       if (windowStyle || entry || dark) id=seedI+style*83.;
-      float r1=bHash(vec2(id,3.1)),r2b=bHash(vec2(id,7.7)),r3=bHash(vec2(id,13.3));
       bool pickup=style==13. && vCase.y<0.;
       bool shop=style==10. || style==14. || style==18. || pickup;
       bool suite=shop && vCase.y<0.;
       float floorY=suite?-max(0.,vCase.x):shop || entry || style>4.5 && style<5.5?0.:-.85;
       float roomH=max(suite?3.15:2.5,h+.6-floorY);
-      float unit=suite?floor(-.5-vCase.y):seedI;
+      float packedUnit=suite?floor(-.5-vCase.y):seedI;
+      float layoutId=floor(packedUnit/512.),unit=packedUnit-512.*layoutId;
+      bool reception=layoutId==1.;
       float trade=shopTrade(unit);
       bool cafe=suite && unit>=256.;
-      vec3 lo=vec3(-.9-r1,floorY,-(shop?5.+r1:3.6+2.*r3)),hi=vec3(w+.9+r2b,floorY+roomH,0.);
+      bool stocked=layoutId==2. || (layoutId==0. && !cafe && trade<.24);
+      // One back wall and shade drop across the door, sidelights and
+      // transom. Keep the pane-specific id for bow and reflected light.
+      float roomId=suite?unit:id;
+      float r1=bHash(vec2(roomId,3.1)),r2b=bHash(vec2(roomId,7.7)),r3=bHash(vec2(id,13.3));
+      vec3 lo=vec3(-.9-r1,floorY,-(shop?4.25+2.6*r1:3.6+2.*r3)),hi=vec3(w+.9+r2b,floorY+roomH,0.);
       bool deep=px<.07;
       vec3 ro=vec3(p,0.),rdir=rd+vec3(1e-5);
       vec3 t3=(mix(lo,hi,step(vec3(0.),rdir))-ro)/rdir;
@@ -409,9 +415,9 @@ const SURFACE=/* glsl */`
         // A dark suggestion of furniture against the back wall.
         float band=step(hit.y-floorY,.85+.5*step(.5,bHash(vec2(floor(hit.x*1.1),id))));
         room=mix(wallCol*.14,vec3(.07,.06,.055)*(.6+bHash(vec2(floor(hit.x*1.7),id+3.))),band);
-        if (style==10. && !cafe && trade<.62) {
-          float shelf=step(.3,fract(hit.y*2.3))*step(hit.y,1.9)*(1.-smoothstep(.02,.09,px));
-          vec2 it=vec2(floor(hit.x*5.1),floor(hit.y*2.3));
+        if (style==10. && stocked) {
+          float shelf=step(.3,fract((hit.y-floorY)*2.3))*step(hit.y-floorY,1.9)*(1.-smoothstep(.02,.09,px));
+          vec2 it=vec2(floor(hit.x*5.1),floor((hit.y-floorY)*2.3));
           room=mix(room,vec3(.06)+.1*bHash(it)+.04*vec3(bHash(it+5.),bHash(it+7.),bHash(it+9.)),shelf*.75);
         }
       }
@@ -439,7 +445,7 @@ const SURFACE=/* glsl */`
           decor+=panel*mix(vec3(.16,.19,.19),vec3(.31,.18,.09),trade)*wash*(.45+.55*fall)+.022;
         }
         float depthDesk=style==14.?3.25:1.55+1.6*trade;
-        if (style==18. || (style==14. && !suite)) {
+        if (style==18. || reception || (style==14. && !suite)) {
           // A recessed timber feature wall and a suspended light over the
           // reception desk. Stop both at the first room boundary.
           float depth=3.85;
@@ -512,7 +518,13 @@ const SURFACE=/* glsl */`
               decor=mix(decor,booth,max(back,table)*smoothstep(.79,.89,-hit.z));
             }
           }
-        } else if (trade>=.62) {
+        } else if (!stocked && layoutId==0. && trade<.58) {
+          // A quiet street-facing suite. Frost the lower glass and
+          // leave its upper light open to the full depth of the room.
+          float frosting=bBand(p.y-floorY,.28,1.23,aa);
+          float reveal=bBand(p.y-floorY,1.29,1.34,aa);
+          decor=mix(decor,vec3(.23,.25,.245),.67*frosting+.46*reveal);
+        } else if (!stocked) {
           // An open display with staggered plinths. One layout per suite.
           float x=abs(fract(desk.x*.66+trade)-.5);
           float high=step(.5,fract(desk.x*.33+trade*.5));
@@ -553,8 +565,12 @@ const SURFACE=/* glsl */`
       float cover=0.;
       vec3 cloth=mix(vec3(.62,.6,.55),vec3(.52,.5,.46),r3);
       if (style==18. && r1<.4) {
-        cover=smoothstep(-px,px,c.y-h*(.56+.31*r2b))*.75;
-        cloth*=.77+.18*bStripe(c.y/.06,.12,.84,px/.06);
+        float above=c.y-floorY;
+        cover=smoothstep(-px,px,above-(suite?1.61+.85*r2b:h*(.56+.31*r2b)))*.75;
+        cloth*=.77+.18*bStripe(above/.06,.12,.84,px/.06);
+      } else if (reception && style==18. && r1>.66) {
+        // Etched privacy film with one clear reveal above the kick plate.
+        cover=bBand(c.y-floorY,.44,1.32,px)*.68;
       }
       if (!shop && !dark && style>-.5 && (style<5.5 || style>16.5)) {
         if (r1<.42) {                                            // blinds

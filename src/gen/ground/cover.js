@@ -146,9 +146,14 @@ export function openFinish(grid,arid,q) {
     for (let z=2;z<rows-2;z++) for (let x=2;x<cols-2;x++) {
       const i=z*cols+x;
       if (!mask[i] || bare[i]<65) continue;
-      let same=0;
-      for (let j=-2;j<=2;j++) for (let k=-2;k<=2;k++) if (mask[i+j*cols+k]===mask[i]) same++;
-      if (same>=15) finish[i]=mask[i]===3?CLASS.sand:mask[i]===1?CLASS.soil:CLASS.gravel;
+      let same=0,grain=0;
+      for (let j=-2;j<=2;j++) for (let k=-2;k<=2;k++) {
+        const p=i+j*cols+k;
+        if (mask[p]===mask[i]) {same++;grain+=q.texture[p];}
+      }
+      // A mottled patch at the same brightness as smooth pale sand or
+      // compacted earth keeps a granular finish. One speck cannot turn it.
+      if (same>=15) finish[i]=grain>same*.062?CLASS.gravel:mask[i]===3?CLASS.sand:mask[i]===1?CLASS.soil:CLASS.gravel;
     }
     return finish;
   }
@@ -167,8 +172,11 @@ export function openFinish(grid,arid,q) {
       continue;
     }
     if (!foot || foot[i]>4 || q.shadow[i]===SHADE || q.lum[i]<115 || q.warm[i]<.12 || q.fresh[i]+q.cast[i]>-.025) continue;
-    if (q.veg[i]<.48 && q.condition[i]<122) finish[i]=CLASS.dry;
-    if (foot[i]<=2.5 && q.veg[i]*q.span[i]+q.paved[i]<.1 && q.warm[i]>.19) finish[i]=CLASS.soil;
+    // Let worn patches advance farther where the verge is uneven and
+    // thin. Keep both transitions on the grass side of the path.
+    const wear=Math.min(1,q.texture[i]*5+Math.max(0,.36-q.veg[i]));
+    if (foot[i]<=3+wear && q.veg[i]<.48 && q.condition[i]<122) finish[i]=CLASS.dry;
+    if (foot[i]<=1.65+wear && q.veg[i]*q.span[i]+q.paved[i]<.1 && q.warm[i]>.19) finish[i]=CLASS.soil;
   }
   return finish;
 }
@@ -412,7 +420,10 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     const o=(r*size+k)*4,y=h(x,z);
     const west=h(x-3,z),east=h(x+3,z),north=h(x,z-3),south=h(x,z+3);
     const fall=(west+east+north+south)*.25-y;
-    const low=ramp(fall,-.06,.18),width=1.3+.65*low;
+    // A low, green field margin is a swale, not a wider gravel
+    // shoulder. Keep exposed mineral cuts and access aprons intact.
+    const low=ramp(fall,-.06,.18),grassy=!wide && !arid && cls<=CLASS.rough;
+    const width=grassy?1.25-.3*low:1.3+.65*low;
     const grade=Math.hypot(west-east,north-south)/6,strip=ramp(d,1,3)*(1-ramp(d,wide?10:3,wide?14:6));
     // Expose a stony cut only on a steep mineral bank. A grassy slope
     // keeps its vegetation, even where there is a substantial drop.

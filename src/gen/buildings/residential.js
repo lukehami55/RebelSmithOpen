@@ -10,6 +10,7 @@ import {houseFloor,gradeAlong,neighbourClearance,roomBefore} from './site.js';
 import {lamp} from './house.js';
 import {isSlab} from './plan.js';
 import {steps,railing} from './porch.js';
+import {layFlight,MAX_RISE} from './stairs.js';
 import {box,polygon} from './mesh.js';
 import {offset,area} from './poly.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
@@ -112,18 +113,18 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
     edgeWindows(sink,e,{floor,floors:storeys,storey,style,seed,random,topAt,grade,spacing:row || deck3?(e===front?1.75:2.6):e===front?2.8:3.6,blocked,reveal,trim,trimColour,
       width:row?.92:1,tall:row?1.55:1.35,kinds:row?[OPEN.hung]:e===front?[OPEN.hung,OPEN.pair]:[OPEN.hung,OPEN.small,OPEN.hung],skip:e===front?0:.15,muntin:style.muntins?MUNTIN:0});
     if (mode==='flat') {
-      if (row || deck3) cornice(sink,e,floor+eaveRel,e===front,rowTrim?scale(style.trim,.8):scale(colour,.62));
+      if (row || deck3) cornice(sink,e,floor+eaveRel,e===front,rowTrim?scale(style.trim,.8):scale(colour,.62),row && !rowTrim);
       else copingEdge(sink,e,floor+eaveRel,scale(colour,.92),{h:.1,o:.02});
     }
   }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:site.lo-1,y1:floor+eaveRel+(roof?.6:0),kind:'building'});
 }
 
-export function cornice(sink,e,top,main,colour) {
-  const b=sink.buf('bldgTrim','all',false),x=[FINISH.paint,0],o=main?.38:.16;
+export function cornice(sink,e,top,main,colour,plain=false) {
+  const b=sink.buf('bldgTrim','all',false),x=[FINISH.paint,0],o=main && !plain?.38:.16;
   dripTrim(b,e.F,-(main?o*.4:0),e.len+(main?o*.4:0),top-.2,top+.015,o,.012,colour,x);
   box(b,e.F,0,e.len,top-.52,top-.2,0,o*.35,scale(colour,.69),x,'bu');
-  if (!main) return;
+  if (!main || plain) return;
   const f=sink.near('bldgTrim',FADE.fine),n=Math.max(2,Math.round(e.len/.62));
   // The consoles grow outward to carry the cap and seat into the frieze.
   const bracket=(s,h,d)=>e.F(s,h,d>0 && h<top-.3?o*.54:d);
@@ -167,14 +168,29 @@ function frontDoor(o) {
     return;
   }
   if (drop>.1) {
-    const depth=.95;
-    box(sink.buf('bldgTrim'),e.F,s-.85,s+.85,g-.6,floor-.04,0,depth,scale(style.foundation,1.1),[FINISH.concrete,0],'bd');
-    steps(sink,{F:e.F,s,half:.8,from:floor-.04,to:t=>grade(s,t),start:depth,colour:scale(style.foundation,1.1),rail:drop>.6});
+    compactStoop(sink,e,s,floor,grade,yard,scale(style.foundation,1.1),tile);
   }
   const [lx,lz]=e.at(s+.75,.02);
   sink.instance('bldgLamp',lx,floor+1.8,lz,Math.atan2(e.nx,e.nz));
   if (p.number) lettering(sink,e.F,s+.75,floor+1.42,.13,p.number,luminance(colour)>.2?[.03,.03,.03]:[.8,.79,.75],.5,.02,.06);
   fitDoorNumber(sink);
+}
+
+/** Fit a level landing and its actual downhill treads inside the setback. */
+export function compactStoop(sink,e,s,floor,grade,yard,colour,tile) {
+  const from=floor-.04,to=t=>grade(s,t),half=Math.min(.85,s-.03,e.len-s-.03);
+  if (half<.56) return;
+  for (const start of [.95,.62]) {
+    const layout=layFlight(from,to,start);
+    if (layout.end+.12>=yard || layout.rise>MAX_RISE || from-layout.foot<.06) continue;
+    const blocked=d=>[-half,0,half].some(k=>/road|curb|water|building|parking/.test(tile.surfaceAt?.(...e.at(s+k,d))));
+    if (blocked(start) || layout.n && blocked(layout.end+.08)) continue;
+    const low=Math.min(layout.foot,to(start))-.6,a=s-half,b=s+half;
+    box(sink.buf('bldgTrim'),e.F,a,b,low,from,0,start,colour,[FINISH.concrete,0],'bd');
+    sink.colliders.push({type:'prism',ring:[e.at(a,0),e.at(b,0),e.at(b,start),e.at(a,start)],y0:low,y1:from,kind:'porch'});
+    steps(sink,{F:e.F,s,half:Math.min(.8,half),from,to,start,colour,rail:layout.n>=3,layout});
+    return;
+  }
 }
 
 // Three floors of wooden porches on the street front.

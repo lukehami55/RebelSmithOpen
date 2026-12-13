@@ -21,7 +21,8 @@ function corridor(sign,hour) {
   // A lane ending before the first signal forces the lead driver to merge.
   lanes.push({...road,id:'end',points:line(0,135).map(([x,y,z])=>[x,y,z-3.6*sign]),right:'r0',next:[]});
   index.refresh({lanes});
-  const metrics={hour,sign,started:0,stops:0,blocked:0,changes:0,completed:0};
+  const metrics={hour,sign,started:0,stops:0,blocked:0,changes:0,completed:0,released:0,closePairs:0};
+  let last=-Infinity;
   const interval=Math.max(3,3600/flowOf(road,hour,false));
   let due=0;
   for (let i=0;i<20*360;i++) {
@@ -36,6 +37,11 @@ function corridor(sign,hour) {
     for (const c of cars) {
       const before=c.lane,was=c.v;
       drive(c,.05,index,t,random);
+      if (before.id==='r2' && c.lane.id==='j2') {
+        metrics.released++;
+        if (t-last<=3.5) metrics.closePairs++;
+        last=t;
+      }
       if (c.v<.2 && was>=.2) metrics.stops++;
       if (c.lane.isLink && c.v<.1) metrics.blocked++;
       if (before!==c.lane && !before.isLink && !c.lane.isLink) metrics.changes++;
@@ -51,6 +57,8 @@ test('a five-junction corridor clears both directions at three demand levels',t=
     const m=corridor(sign,hour);
     t.diagnostic(JSON.stringify(m));
     assert.equal(m.completed,m.started);
+    assert.equal(m.released,m.started);
+    if (hour===17.5) assert.ok(m.closePairs>0,'vehicles leave the centre signal in platoons');
     assert.equal(m.blocked,0);
     assert.equal(m.changes,1);
     assert.ok(m.stops>0);

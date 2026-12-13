@@ -46,7 +46,7 @@ export function signAtlas() {
   const polygon=(pts,c,stroke,w=2)=>{ctx.beginPath();pts.forEach(([x,y])=>ctx.lineTo(x,y));ctx.closePath();ctx.fillStyle=c;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=w;ctx.stroke();}};
   const text=(s,y,sz,c='#202323',max=116,x=64)=>{ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=c;ctx.font='bold '+sz+'px Arial';ctx.fillText(s,x,y,max);};
   const border=(c,w=3)=>{ctx.strokeStyle=c;ctx.lineWidth=w;ctx.strokeRect(5,5,118,118);};
-  cell(0,()=>{fill('#b41f26');polygon(clipped(.762,.762,.762/(2+Math.sqrt(2))).map(([x,y])=>[64+x*151,64-y*151]),'#bd242a','#fff6e8',3.5);text('STOP',66,46,'#fff8ed',104);});
+  cell(0,()=>{fill('#b41f26');polygon(clipped(.762,.762,.762/(2+Math.sqrt(2))).map(([x,y])=>[64+x*151,64-y*151]),'#cb2028','#fffaf0',5);text('STOP',66,50,'#fffdf5',106);});
   const speeds=[25,30,35,40,45,50,55,10,15,20,60,65,70,75,80,85];
   speeds.forEach((speed,i)=>cell(i<7?i+1:i+15,()=>{fill('#f4f3ec');border('#232629');text('SPEED',24,24);text('LIMIT',48,24);text(String(speed),91,65);}));
   cell(8,()=>{fill('#176244');border('#edf2de',3);});

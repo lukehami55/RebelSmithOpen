@@ -18,6 +18,53 @@ const areaOf=ring=>{
   return a/2;
 };
 
+// The normal of a retaining wall points uphill. Only its exposed foot
+// has room for vegetation. A mapped garden wall may have a planted strip
+// on either side. Require a continuous line of textured green ground,
+// excluding crowns, dark shadows, verges reserved for sight and paving.
+export function planWallFeet(tile,{site,canopy},put) {
+  if (!canopy || !tile.surfaceAt) return;
+  const {grid,seg,layers}=canopy,[w,n,e,s]=tile.bounds;
+  let count=0;
+  function strip(ax,az,bx,bz,nx,nz,garden) {
+    const length=Math.hypot(bx-ax,bz-az);
+    if (length<2 || count>=48 || Math.min(ax,bx)>e+2 || Math.max(ax,bx)<w-2 ||
+        Math.min(az,bz)>s+2 || Math.max(az,bz)<n-2) return;
+    const tx=(bx-ax)/length,tz=(bz-az)/length,yaw=Math.atan2(-tz,tx);
+    const steps=Math.max(1,Math.round(length/1.55));
+    for (let j=0;j<steps && count<48;j++) {
+      const d=length*(j+.5)/steps,x=ax+d*tx+nx*.92,z=az+d*tz+nz*.92;
+      if (x<w || x>=e || z<n || z>=s || site.cropAt(x,z) || tile.surfaceAt(x,z)!=='ground') continue;
+      let green=0;
+      for (let k=-1;k<=1;k++) {
+        const u=x+k*tx*.72,v=z+k*tz*.72,i=grid.index(u,v);
+        if (i<0 || !layers.valid[i] || seg.mask[i] || layers.luma[i]<.55*seg.lawn ||
+            !(seg.vegMean[i]>=seg.floor && seg.rough[i]>=.075) || tile.surfaceAt(u,v)!=='ground') break;
+        green++;
+      }
+      if (green<3 || !site.free(x,z,.75,.65,'tree')) continue;
+      const random=rng(hashPoint(...fixedOf(x,z,tile.origin),83));
+      const hedge=garden && !tile.region.arid;
+      const piece=hedge?'hedge':tile.region.arid || random()<.35?'bunchgrass':'boxwood';
+      put(piece,x,z,{yaw,sx:1.16+.12*random(),sy:(hedge?.55:.36)+.16*random(),sz:.76,shade:.9+.12*random()});
+      count++;
+    }
+  }
+  for (const {line} of tile.walls ?? []) for (let i=1;i<line.length && count<48;i++) {
+    const a=line[i-1],b=line[i];
+    if (a.taper<=0 && b.taper<=0) continue;
+    strip(a.x,a.z,b.x,b.z,-a.nx,-a.nz,false);
+  }
+  for (const f of tile.vectors.landmarks ?? []) {
+    if (f.kind!=='wall' && f.kind!=='retaining_wall' || !f.points || count>=48) continue;
+    for (let i=1;i<f.points.length;i++) {
+      const [ax,az]=f.points[i-1],[bx,bz]=f.points[i],len=Math.hypot(bx-ax,bz-az);
+      if (len<2) continue;
+      for (const side of [-1,1]) strip(ax,az,bx,bz,side*(az-bz)/len,side*(bx-ax)/len,f.kind==='wall');
+    }
+  }
+}
+
 function towardRoad(tile,x,z) {
   let best=60,at=null;
   for (const r of tile.vectors.roads ?? []) {

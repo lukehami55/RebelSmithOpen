@@ -61,6 +61,21 @@ test('a slip refuge still has a passage when the outer approach has no trail',()
 const bare={color:()=>[155,151,149],ndvi:()=>0};
 const approach=clip.rectRegion([-90,-3,90,3]);
 
+test('a close walk receives the entire ramp throat without bridging a real grass strip',()=>{
+  const crossing={...line,edge:{}};
+  const landing=z=>plan([trail([[-18,z],[18,z]])],street,crossing);
+  assert.ok(has(landing(6.15),1.32,4.65));
+  assert.ok(!has(landing(7.4),1.32,4.9));
+});
+
+test('a shared fork follows the fitted trail while retaining its far endpoint',()=>{
+  const paths=[trail([[-45,6],[0,6]]),trail([[0,6],[45,6]]),trail([[0,6],[0,28]])];
+  planLandings([line],approach,[],paths,bare);
+  assert.ok(paths[1].points[0][1]<5);
+  assert.deepEqual(paths[2].points[0],paths[1].points[0]);
+  assert.deepEqual(paths[2].points.at(-1),[0,28]);
+});
+
 test('a bare slip fits both mapped pieces to one curve and eases back to their original ends',()=>{
   const kerb=x=>3+x*x/100;
   const xs=Array.from({length:81},(_,i)=>i-40);

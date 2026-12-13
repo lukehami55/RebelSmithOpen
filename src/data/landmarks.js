@@ -244,6 +244,7 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
         };
         if (equipment) feature.equipment=equipment;
         if (profile==='deck') feature.floating=(t.floating ?? raw.floating)==='yes' || (t.floating ?? raw.floating)===true;
+        if (profile==='deck' && /^(yes|public)$/.test(raw.access ?? t.access) && /^(yes|public)$/.test(raw.foot ?? t.foot ?? 'yes')) feature.publicWalk=true;
         if (profile==='upright') feature.tags=uprightTags(raw);
         if (kind==='transmission_tower' || kind==='power_pole' || kind==='water_tower') {
           feature.structure=t.structure ?? raw.structure ?? '';

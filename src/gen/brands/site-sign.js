@@ -18,8 +18,18 @@ export function siteLines(p) {
   const biz=p.biz;
   if (!biz) return p.kind==='school' || p.kind==='civic' || p.kind==='church'?named(p):null;
   if (biz.centre) return [{text:biz.centre,ink:PALE,panel:'#3a3f46'},...biz.tenants.slice(0,4).map(line)];
+  if (p.kind==='strip' && biz.tenants?.length>1) {
+    const tenants=biz.anchor?[biz.anchor,...biz.tenants]:biz.tenants;
+    const lines=new Map();
+    for (const t of tenants) {
+      const q=line(t);
+      if (q.text) lines.set(q.text.toLowerCase(),q);
+      if (lines.size===5) break;
+    }
+    if (lines.size) return [...lines.values()];
+  }
   if (biz.anchor) return [line(biz.anchor)];
-  if (biz.tenants.length>2) return biz.tenants.slice(0,5).map(line);
+  if (biz.tenants?.length>2) return biz.tenants.slice(0,5).map(line);
   return named(p);
 }
 function named(p) {
@@ -61,6 +71,33 @@ function blocksEntry(door,t) {
   return Math.abs(x*dz-z*dx)<r+Math.max(1.45,(door.width ?? 0)/2+.35);
 }
 
+// The frontage and tenant are available on both sides of a tile boundary.
+// The owning tile alone has the actual wall mesh, so avoid testing sink.signs.
+export function closeShop(p,road,form,lines) {
+  if (form!=='monument' || !/^(retail|strip|pad)$/.test(p.kind) || p.biz?.fuel ||
+    !p.biz?.anchor?.text || p.biz.tenants?.length>1 || lines.length!==1 || !p.door ||
+    /service|repair|car_wash|fuel|bank|pharmacy/.test(p.biz.anchor.place?.category ?? '')) return false;
+  const {x,z,dirX,dirZ}=p.door,dx=road.x-x,dz=road.z-z;
+  return dx*dx+dz*dz<14*14 && dx*dirX+dz*dirZ>.8*Math.hypot(dx,dz);
+}
+
+// Prefer the frontage beside a mapped access throat for recessed shops.
+// A road on the far side of the street cannot nominate the sign position.
+function drivewayFront(road,near,ux,uz) {
+  let best=36,hit;
+  for (const q of near) {
+    const r=q.road;
+    if (r.cls!=='service' || r.bridge || r.tunnel || r.service==='alley' || r.points?.length<2) continue;
+    for (const k of [0,-1]) {
+      const [x,z]=r.points.at(k),[a,b]=r.points.at(k===0?1:-2);
+      const dx=x-road.x,dz=z-road.z,u=dx*road.tx+dz*road.tz;
+      if (Math.abs(u)>=best || Math.abs(dx*road.tz-dz*road.tx)>2 || (x-a)*ux+(z-b)*uz<2) continue;
+      best=Math.abs(u);hit={...road,x,z};
+    }
+  }
+  return hit;
+}
+
 /** Every sign of the tile. Signs of buildings next door are claimed too, so both tiles know what stands by the seam. */
 export function placeSiteSigns(sink,plan,tile,ctx) {
   const space=spaceOf(tile),[w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s,spots=[];
@@ -69,11 +106,15 @@ export function placeSiteSigns(sink,plan,tile,ctx) {
     const lines=siteLines(p);
     if (!lines) continue;
     const r=p.biz?.anchor?.brand?recipeById(p.biz.anchor.brand):null,[cx,cz]=p.center,size=Math.max(p.f.len,20)/2;
-    const road=ctx.roadsNear(cx,cz,size+85).filter(q=>q.road.cls!=='service' && q.weight>=.35 && q.d>size*.4).sort((a,b)=>a.d/a.weight-b.d/b.weight)[0];
+    const near=ctx.roadsNear(cx,cz,size+85);
+    const road=near.filter(q=>q.road.cls!=='service' && q.weight>=.35 && q.d>size*.4).sort((a,b)=>a.d/a.weight-b.d/b.weight)[0];
     if (!road) continue;
     const l=Math.hypot(road.x-cx,road.z-cz) || 1,ux=(road.x-cx)/l,uz=(road.z-cz)/l,wanted=r?.site ?? (lines.length>2 || p.kind==='bigbox'?'pylon':'monument');
     const form=wanted==='pylon' && road.weight<.5 && lines.length<2?'monument':wanted;
-    for (const t of tries(road,ux,uz,form,lines,p.biz?.fuel)) {
+    if (closeShop(p,road,form,lines)) continue;
+    const access=road.d>size+18 && (lines.length>1 || p.kind==='bigbox')?drivewayFront(road,near,ux,uz):null;
+    for (const t of tries(access ?? road,ux,uz,form,lines,p.biz?.fuel)) {
+      if (access && Math.abs((t.x-access.x)*road.tx+(t.z-access.z)*road.tz)<6+t.size.hu) continue;
       if (blocksEntry(p.door,t) || !space.known(t.x,t.z) || tile.surfaceAt(t.x,t.z)!=='ground') continue;
       // Only the foot need be on open ground under a raised cabinet, but nothing of it hangs over the street or a walk.
       if (space.surface('siteSign',t.shape) || space.standing('siteSign',t.shape,{gap:.5,y1:t.size.top,ignore:['tree']})) continue;

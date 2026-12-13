@@ -27,7 +27,7 @@ export function layFlight(from,to,start,run=RUN) {
  */
 export function flight(sink,o) {
   const {F,s,half,from,to,start,colour,rail=false,finish=FINISH.concrete,matAt=s}=o;
-  const f=layFlight(from,to,start),wood=finish===FINISH.wood;
+  const f=o.layout ?? layFlight(from,to,start),wood=finish===FINISH.wood;
   if (start>.6 && half<=1 && !wood) mat(sink,F,matAt,from,start);
   if (!f.n && from-f.foot<.06) return {end:start,bottom:from};
   (wood?timber:poured)(sink,f,o);

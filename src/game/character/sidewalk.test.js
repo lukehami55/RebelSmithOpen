@@ -63,6 +63,21 @@ test('wait at the curb for a fast car, then remain visible to traffic throughout
   crowd.dispose();
 });
 
+test('followers wait behind a closed crossing without stepping around the queue',()=>{
+  let green=false;
+  const {crowd,p}=walkAt(0,[],x=>x<5 || x>9?flat:{...flat,surface:'road'},()=>green);
+  const q=crowd.eject(-2,0,0,Math.PI/2,-5,0);
+  Object.assign(q,{path:p.path,s:0,x:0,speed:1.4,pace:1.4,dir:1,side:0,state:'walk',fear:0});
+  p.x=p.s=2;
+  for (let i=0;i<180;i++) crowd.update(1/30,{vehicles:[]});
+  assert.ok(p.curb && q.waiting && p.x-q.x>.7 && Math.abs(q.z)<.45,JSON.stringify([p.x,q.x,q.z]));
+  assert.equal(crowd.onRoad().length,0);
+  green=true;
+  for (let i=0;i<270;i++) crowd.update(1/30,{vehicles:[]});
+  assert.ok(q.x>9 && p.x>9 && !q.waiting);
+  crowd.dispose();
+});
+
 test('a short mapped path mostly on asphalt can cross a lane but cannot follow it',()=>{
   for (const across of [true,false]) {
     const world={network:{walks:[{points:[[18,0,0],[52,0,0]]}]},colliders:()=>[],

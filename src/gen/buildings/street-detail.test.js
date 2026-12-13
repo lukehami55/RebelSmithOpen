@@ -17,6 +17,17 @@ const grey=[.29,.32,.31],F=(x,y,z)=>[x,y,z];
 const e={...ringEdges([[0,0],[32,0],[32,8],[0,8]])[2],role:'front'};
 const tenant=(text,s,d=-2)=>{const [x,z]=e.at(s,d);return {text,x,z,place:{confidence:.91}};};
 
+test('interior family follows the suite through its door while all opening quads keep the same lighting key',()=>{
+  for (const [category,family] of [['book_store',2],['art_gallery',3],['medical_office',1],['unclassified',0]]) {
+    const sink=new Sink(),show=shopPane(sink,F,100,17,false,{place:{category}});
+    show(1,100.02,1.4,2.4,OPEN.entrance,grey,8,.15);
+    show(4,100.71,3.5,1.7,OPEN.store,grey,39,.15);
+    const packet=sink.buf('bldgOpening','all',false);
+    for (let i=0;i<8;i++) assert.equal(packet.y[i*2+1],-18-family*512);
+    assert.equal(sink.counts().all,4);
+  }
+});
+
 test('a sign needs an unambiguous wall and bay even on a long row',()=>{
   const items=[tenant('A',3),tenant('B',12),tenant('C',13),tenant('D',29),tenant('E',22,-16),tenant('F',8)];
   const p={biz:{tenants:items}};

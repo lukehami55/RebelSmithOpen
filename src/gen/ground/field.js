@@ -28,7 +28,15 @@ export function buildBase(dem,roadDistance,water,pads=[],grade=null) {
   const out=new Float32Array(heights.length);
   for (let j=0;j<side;j++) for (let i=0;i<side;i++) {
     const o=j*side+i,x=w+i*step,z=n+j*step,d=roadDistance(x,z);
-    const t=1-smooth(1.5,9,d);
+    let t=1-smooth(1.5,9,d);
+    // Road easing can fill a measured swale. Restore the finer survey
+    // only where the depression repeats along the bank. Keep the full
+    // spline footprint off pavement and leave raised crossings alone.
+    if (d>step*2.15+.5 && t>0 && eased[o]-fine[o]>.065 &&
+        i>=2 && j>=2 && i<side-2 && j<side-2) {
+      const low=Math.max(trough(heights,o,1,side),trough(heights,o,side,1));
+      t*=1-.9*smooth(.06,.26,low)*smooth(step*2.15+.5,step*2.15+2,d);
+    }
     let y=fine[o]*(1-t)+eased[o]*t;
     // Banks and beds: gen/water/plan.js.
     if (water) y=water.carve(x,z,y,d);
@@ -38,6 +46,17 @@ export function buildBase(dem,roadDistance,water,pads=[],grade=null) {
   // Streets meet their bridges, tracks keep their bed.
   grade?.(out,dem);
   return {...dem,heights:out};
+}
+
+// Lower of the two banks on each of three consecutive profiles. A
+// single bad return or a steady slope cannot make a drainage channel.
+function trough(y,o,across,along) {
+  let depth=Infinity;
+  for (let k=o-along;k<=o+along;k+=along) {
+    depth=Math.min(depth,Math.min(y[k-2*across],y[k+2*across])-y[k]);
+    if (depth<=.06) break;
+  }
+  return depth;
 }
 
 /** Levels the lattice under courts, play surfaces and pools. Streets keep their own grade. */

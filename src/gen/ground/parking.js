@@ -1,5 +1,5 @@
 // Lots: stalls, islands, painted marks, parked cars and the lamps that light them. Planning lives in lots/.
-import {pointAt,samples} from '../../core/line.js';
+import {pointAt,project,samples} from '../../core/line.js';
 import {insidePolygon,overlaps} from '../../data/geography.js';
 import {hashPoint,rng,weighted} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
@@ -32,21 +32,48 @@ export function planParking(tile,network,blocked,paved,lots={}) {
   planAccessible(plan,doors);
   // Nobody parks where a post of the roof over the row stands.
   const posts=(tile.buildingPlan?.covers ?? []).flatMap(c=>c.posts ?? []);
-  if (posts.length) for (const p of plan.stalls) if (p.occupied && posts.some(([x,z])=>{const dx=x-p.x,dz=z-p.z;return Math.abs(dx*p.fx+dz*p.fz)<2.75 && Math.abs(dz*p.fx-dx*p.fz)<1.2;})) p.occupied=false;
+  if (posts.length) for (const p of plan.stalls) if (posts.some(([x,z])=>{const dx=x-p.x,dz=z-p.z;return Math.abs(dx*p.fx+dz*p.fz)<2.75 && Math.abs(dz*p.fx-dx*p.fz)<1.2;})) p.occupancy=0;
   const big=(tile.buildingPlan?.buildings ?? []).filter(b=>b.kind==='bigbox'),retail=tile.vectors.zones.filter(z=>/retail/.test(z.kind));
   planCorrals(plan,(x,z)=>big.some(b=>Math.hypot((b.b.box[0]+b.b.box[2])/2-x,(b.b.box[1]+b.b.box[3])/2-z)<190) || retail.some(z0=>x>z0.box[0] && x<z0.box[2] && z>z0.box[1] && z<z0.box[3]));
   const lamps=planLamps(plan);
   auditStalls(tile,plan.stalls);
   // Who parks here, by what the lot serves: homes, work or shops.
-  const served=(tile.buildingPlan?.buildings ?? []).filter(b=>PARK[b.kind]).map(b=>({x:(b.b.box[0]+b.b.box[2])/2,z:(b.b.box[1]+b.b.box[3])/2,park:PARK[b.kind],kind:b.kind,r:Math.max(60,Math.sqrt(b.f?.area ?? 400)*2.2)}));
+  const entries=new Map((tile.buildingPlan?.frontage ?? []).filter(f=>f.door && SHOP.test(f.kind)).map(f=>[f.id,f.door]));
+  const served=(tile.buildingPlan?.buildings ?? []).filter(b=>PARK[b.kind]).map(b=>({x:(b.b.box[0]+b.b.box[2])/2,z:(b.b.box[1]+b.b.box[3])/2,park:PARK[b.kind],kind:b.kind,door:entries.get(b.id),r:Math.max(60,Math.sqrt(b.f?.area ?? 400)*2.2)}));
   const serving=parkingCatchments(served,plan.stalls.length);
   for (const p of plan.stalls) {
     const best=serving(p.x,p.z);
     p.park=best?best.park:5;
     if (best) p.use=best.kind;
+    if (best?.door && !p.kind && p.row && p.occupied==null && p.occupancy==null) p.entry=best.door;
     if (tile.ruralPlan?.some(q=>q.ramp && Math.hypot(p.x-q.ramp.x,p.z-q.ramp.z)<85)) p.use='launch';
   }
+  preferEntries(plan.stalls,tile.origin);
   return {stalls:plan.stalls,islands:plan.islands,lamps,furniture:[...lotFurniture(plan),...plan.furniture],signs:plan.marks.signs,plan};
+}
+
+// Trade a pair of unsurveyed draws within a row, keeping the number of cars
+// identical at any occupancy setting. Never borrow a bay behind the building.
+export function preferEntries(stalls,origin) {
+  const rows=new Map();
+  for (const p of stalls) {
+    const d=p.entry;
+    if (!d || p.kind || p.occupied!=null || p.occupancy!=null) continue;
+    const x=p.x-d.x,z=p.z-d.z,d2=x*x+z*z;
+    if (d2>48*48 || x*d.dirX+z*d.dirZ<1) continue;
+    const last=rows.get(p.row);
+    if (!last || last.entry!==d || (last.x-p.x)**2+(last.z-p.z)**2>15*15) {rows.set(p.row,p);continue;}
+    const diff=Math.sqrt(d2)-Math.hypot(last.x-d.x,last.z-d.z);
+    if (Math.abs(diff)<7) continue;
+    const near=diff>0?last:p,far=diff>0?p:last;
+    const draw=q=>{
+      const [a,b]=fixedOf(q.x,q.z,origin);
+      return demandRoll(rng(hashPoint(a,b,21))(),a,b,14,45);
+    };
+    const a=draw(near),b=draw(far);
+    near.lotRoll=Math.min(a,b);far.lotRoll=Math.max(a,b);
+    rows.delete(p.row);
+  }
 }
 
 // Buildings farther than 1.6 radii cannot serve a stall. Keep the original
@@ -114,7 +141,15 @@ export function lineStyle(tile) {
   };
 }
 
-const PAINTS=[[[.78,.78,.77],22],[[.02,.02,.022],20],[[.2,.205,.21],15],[[.42,.43,.44],14],[[.04,.09,.2],8],[[.25,.02,.02],7],[[.07,.09,.07],3],[[.3,.24,.16],3],[[.02,.12,.2],4]];
+// Keep the mix of neutral and coloured cars. Split high-frequency paints
+// into warm, cool and pearl finishes within the same cumulative ranges.
+const PAINTS=[
+  [[.78,.78,.77],11],[[.66,.72,.76],6],[[.75,.7,.61],5],
+  [[.02,.02,.022],11],[[.015,.024,.036],5],[[.042,.037,.033],4],
+  [[.2,.205,.21],8],[[.128,.151,.177],7],[[.42,.43,.44],8],[[.32,.35,.37],6],
+  [[.04,.09,.2],5],[[.018,.041,.083],3],[[.25,.02,.02],4],[[.152,.017,.031],3],
+  [[.07,.09,.07],3],[[.3,.24,.16],3],[[.02,.12,.2],4],
+];
 // Order is the fleet's: sedan, hatch, suv, pickup, van, truck.
 const BODIES=[[0,30],[1,12],[2,36],[3,17],[4,5]];
 // Front and rear of each parked body from its origin (game/vehicles/specs.js: sedan/coupe, hatch, suv/minivan, pickup, van).
@@ -153,6 +188,22 @@ export function drivewayStalls(drives,onDrive,origin=null) {
   return out;
 }
 
+// Use the point behind the curb to identify the correct side of the street.
+// Paint, mapped stalls and fallback cars all use the same reservations.
+export function curbAccess(vectors,blocked) {
+  const stops=(vectors.busStops ?? []).filter(s=>s.point),crossings=(vectors.paths ?? []).filter(p=>p.crosswalk && p.box);
+  if (!stops.length && !crossings.length) return blocked;
+  return (ox,oz,x,z)=>{
+    if (blocked(ox,oz,x,z)) return true;
+    const dx=ox-x,dz=oz-z,l=Math.hypot(dx,dz);
+    for (const {point:[a,b]} of stops) {
+      const u=a-ox,v=b-oz;
+      if (Math.abs(u*dz-v*dx)<12*l && Math.abs(u*dx+v*dz)<4*l) return true;
+    }
+    return crossings.some(c=>x>c.box[0]-7 && x<c.box[2]+7 && z>c.box[1]-7 && z<c.box[3]+7 && project(c.points,x,z).distance<6);
+  };
+}
+
 /**
  * Cars at the curb on residential and city streets. Where homes have drives the street is nearly empty;
  * where blocks are dense and have none it fills. homes: [{x,z,drive}] near the tile.
@@ -168,16 +219,22 @@ export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
   for (const edge of edges) {
     if (edge.service || edge.bridge || edge.freeway || !edge.curbed || !/residential|unclassified|living_street/.test(edge.cls) || edge.lanes[0]>1 || edge.half<4.2) continue;
     if (!overlaps(edge.box,bounds,4)) continue;
+    const sides=[1,-1].filter(side=>{
+      const use=edge.survey?.parking?.[side>0?1:0],outer=edge.laneSpec?.at(side>0?-1:0);
+      if (use==='no' || /^(bike|bus|buffer|shoulder)$/.test(outer?.kind)) return false;
+      return use==='parallel' || !/^(dirt|earth|sand|gravel|unpaved|ground|fine_gravel)$/.test(edge.surface ?? edge.survey?.surface);
+    });
+    if (!sides.length) continue;
     const dense=Math.max(0,Math.min(1,(edge.density-4.5)/7));
     for (const p of samples(edge.points,6.4)) {
       if (p.s<edge.trimA+9 || p.s>edge.length-edge.trimB-9) continue;
       const [n,drives]=around(p.x,p.z),rate=.012+dense*.5*(1-(n?drives/n:0))**2*(n || edge.density>7?1:.3);
-      for (const side of [1,-1]) {
+      for (const side of sides) {
         const x=p.x-p.dz*side*(edge.half-1.15),z=p.z+p.dx*side*(edge.half-1.15);
         const [a,b]=fixedOf(x,z,origin);
         if (demandRoll(hashPoint(a,b,44)/4294967296,a,b,29,64+side)>rate || blocked(x-p.dz*side*2.6,z+p.dx*side*2.6,x,z)) continue;
         const way=edge.oneway?1:side;
-        out.push({x,z,fx:p.dx*way,fz:p.dz*way,occupancy:1,curb:true});
+        out.push({x,z,ox:x-p.dz*side*2.6,oz:z+p.dx*side*2.6,fx:p.dx*way,fz:p.dz*way,occupancy:1,curb:true});
       }
     }
   }
@@ -197,7 +254,8 @@ export function kerbsideClass(stalls,tile) {
     for (const b of near) {
       const d=Math.max(b.box[0]-p.x,0,p.x-b.box[2])+Math.max(b.box[1]-p.z,0,p.z-b.box[3]);
       if (d>40) continue;
-      const w=b.area/(1+d/8);
+      const behind=(b.box[0]+b.box[2]-2*p.x)*(p.ox-p.x)+(b.box[1]+b.box[3]-2*p.z)*(p.oz-p.z)<0;
+      const w=b.area*(behind?.15:1)/(1+d/8);
       if (b.work) work+=w;else home+=w;
     }
     p.park=work>home || !home && !work && shops.some(z=>p.x>z.box[0] && p.x<z.box[2] && p.z>z.box[1] && p.z<z.box[3] && insidePolygon(p.x,p.z,z))?6:3;
@@ -219,8 +277,8 @@ export function parkCars(stalls,bounds,height,occupancy,origin=null) {
     if (p.kind==='hatch' || p.kind==='corral' || p.kind==='rig' || p.kind==='tow' || p.kind==='accessible' && random()>.35) continue;
     // Surveyed and explicitly reserved stalls keep their independent draws.
     const guess=p.occupied==null && p.occupancy==null && !p.kind;
-    const roll=guess?demandRoll(random(),a,b,14,45):random();
-    if (roll>(p.occupancy ?? (p.occupied==null?occupancy:p.occupied?.96:.05))) continue;
+    const base=random(),roll=guess?p.lotRoll ?? demandRoll(base,a,b,14,45):base;
+    if (p.occupancy===0 || roll>(p.occupancy ?? (p.occupied==null?occupancy:p.occupied?.96:.05))) continue;
     // Angled stalls are entered nose first, and the car keeps inside its paint (the stall is 6.1 m along the car, 2.7 m across).
     const nose=p.curb || random()<.72 || p.slant?1:-1;
     let f=p.long?0:(random()-.5)*(p.slant?.2:.5);

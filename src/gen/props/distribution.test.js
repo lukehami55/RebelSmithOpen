@@ -48,7 +48,7 @@ test('grates follow the gutter on both sides, skip lowered curbs and leave walks
   const faces=new Set();
   for (let i=0;i<m.position.length;i+=3) {
     const [x,y,z]=m.position.slice(i,i+3);
-    assert.ok(Math.abs(x-40)<.41 && Math.abs(z-60)>3.6 && Math.abs(z-60)<4);
+    assert.ok(x>39.59 && x<40.85 && Math.abs(z-60)>3.6 && Math.abs(z-60)<4);
     assert.ok(y>x*.03 && y<x*.03+.14 && m.normal[i+1]>0);
     if (y>x*.03+.013) {
       assert.ok(Math.abs(z-60)>3.87 && m.normal[i+2]*(z-60)<0);
@@ -56,7 +56,19 @@ test('grates follow the gutter on both sides, skip lowered curbs and leave walks
     }
   }
   assert.equal(faces.size,2);
+  assert.equal(m.position.filter((x,i)=>i%3===0 && x>40.8).length,4);
   assert.equal(put.fits('hydrant',60,65),false);
+});
+
+test('dry gutter deposits feed a sag on both sides and stop at a crest without adding faces',()=>{
+  for (const sign of [-1,1]) {
+    const {tile}=site((x,z)=>Math.abs(z-60)<4?'road':'sidewalk'),sink=new Sink();
+    tile.field={base:x=>sign*.018*Math.abs(x-40),curbStep:(x,z)=>Math.abs(z-60)>3.6?.15:0};
+    gutterDrain(tile,sink,{half:4},{x:40,z:60,dx:1,dz:0},40,1);
+    const [m]=sink.output().meshes;
+    assert.equal(m.index.length/3,16);
+    for (const side of [-1,1]) assert.equal(m.position.some((x,i)=>i%3===0 && side*(x-40)>.8),sign>0);
+  }
 });
 
 test('relay cabinets choose an open quadrant and pad transformers respect walks, corners and other equipment',()=>{

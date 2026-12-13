@@ -364,11 +364,20 @@ export function lotInterfaces(tile,plan,{open,photo,tops,clearBed=open}) {
     if (!reserved(b,hatches) && reserve({...b,long:b.width,wide:b.depth})) beds.push(b);
   }
   if (tops.length) {
+    const routes=[...(tile.vectors?.roads ?? []).filter(r=>r.cls==='service'),...(tile.vectors?.paths ?? [])]
+      .filter(r=>!r.bridge && !r.tunnel && r.points?.length>1);
     const add=b=>{
       if (!b) return;
       const q={...b,long:b.width,wide:b.depth};
-      if (!open(b.x,b.z) || (tile.vectors?.roads ?? []).some(r=>r.cls==='service' && !r.bridge && !r.tunnel &&
-        [-.4,0,.4].some(t=>comesNear(r.points,b.x+b.fx*t*b.depth,b.z+b.fz*t*b.depth,b.width/2)))) return;
+      // A tree crown can bridge a footpath in the imagery. Check the entire
+      // bed along its long axis, including the gaps between the two banks.
+      if (!open(b.x,b.z)) return;
+      const reach=(b.depth+b.width)/2+2;
+      for (const r of routes) {
+        if (r.box && (r.box[0]>b.x+reach || r.box[2]<b.x-reach || r.box[1]>b.z+reach || r.box[3]<b.z-reach)) continue;
+        const radius=b.width/2+(r.cls==='service'?1.5:.75);
+        for (let d=1-b.depth/2;d<b.depth/2;d+=2) if (comesNear(r.points,b.x+b.fx*d,b.z+b.fz*d,radius)) return;
+      }
       if (!reserved(q,hatches) && reserve(q,b.end)) {
         beds.push(b);
         return true;

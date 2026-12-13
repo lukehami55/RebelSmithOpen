@@ -100,6 +100,17 @@ float shopLight(float id,float trade) {
 }
 `;
 
+// Ground reflected daylight on the first few floors. Weight by the
+// existing probe and occlusion, taper where direct sun already reaches
+// the wall. No emissive floor in dark rooms, no extra sky lookup.
+const WALL_BOUNCE=/* glsl */`
+if (vUV2.y<13. && gRough>.45 && uNight<1.) {
+  float shade=1.-smoothstep(.01,.25,reflectedLight.directDiffuse.g);
+  float bounce=shade*(1.-uNight)*(1.-smoothstep(2.,13.,vUV2.y))*smoothstep(.45,.68,gRough);
+  reflectedLight.indirectDiffuse*=1.+bounce*vec3(.17,.105,.038);
+}
+`;
+
 /** layout: {vertexPars, vertexMain, pars, surface, lit} GLSL pieces. `surface` sets the g* globals. */
 export function surfaceMaterial(name,{vertexPars='',vertexMain='',pars='',surface,afterLights='',options={},uniforms={}}) {
   const m=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,...options});
@@ -149,6 +160,7 @@ material.specularColorBlended=mix(vec3(gF0),diffuseColor.rgb,metalnessFactor);`)
       .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
 reflectedLight.directDiffuse*=gSun;reflectedLight.directSpecular*=gSun;
 reflectedLight.indirectDiffuse*=gAO;reflectedLight.indirectSpecular*=gAO;
+${name==='wall' || name==='facade'?WALL_BOUNCE:''}
 ${afterLights}`);
   };
   seasonal(m,name==='roof' || name==='far'?'roof':/^(trim|detail|prop)/.test(name)?'thing':'wall');

@@ -67,7 +67,7 @@ vec3 wTone(vec2 t){
 const float wExtinct[10]=${list('float',EXTINCT)};
 const float wWind[10]=${list('float',WIND)};
 const float wFreeze[10]=${list('float',FREEZE_CODES)};
-float wIce=0.,wIceSnow=0.,wDrift=.5,wMargin=0.,wBed=0.;
+float wIce=0.,wIceSnow=0.,wDrift=.5,wMargin=0.,wBed=0.,wContact=0.;
 vec4 wBody,wMove;vec2 wLeaf=vec2(.5);float wSlack,wFoam,wSpread,wMat,wFine;
 // One explicit level for every lookup, so a layer that cannot be seen can be skipped outright.
 vec4 wT(vec2 uv,float scale){return textureLod(waves,uv,max(0.,wFine-log2(scale)));}
@@ -188,9 +188,17 @@ const WAVES=/* glsl */`
     if (off<16.) {
       float shallows=(1.-smoothstep(.12,1.85,wBody.x))*(1.-smoothstep(6.,16.,off));
       wBed=(vTone.w*2.-1.)*shallows;
+      // Sediment collects in the lee of a bank. Keep it off the surf
+      // and fade before its uneven edge falls below a pixel. Use an
+      // Earth-fixed field so wind and mirror motion cannot drag it.
+      if (off<2. && near>0. && beach<1.) {
+        float silt=wNoise((p*uAnchor.xy+uAnchor.zw)*.69);
+        wContact=near*(1.-beach)*(1.-smoothstep(.1,.49+1.35*silt,off))*
+          (1.-smoothstep(.2,1.2,wide))*(.48+.52*silt);
+      }
       // Ripples turn parallel to the bank and die among emergent vegetation.
       s=mix(s,grad*dot(grad,s),shallows*.39);
-      s*=1.+min(0.,wBed)*.55;
+      s*=1.+min(0.,wBed)*.55-.21*wContact;
     }
     if (beach>.02 && off>-10.) {
       float bend=wT(p/131.,131.).z;
@@ -348,6 +356,7 @@ const FINISH=/* glsl */`
     #endif
     // Reflection sits on the surface whatever shows through it.
     totalWater=(gleam+scatter*haze*(1.-fresnel))/wSlack;
+    totalWater*=1.-wContact*vec3(.22,.23,.29);
     if (wIce>0.) {
       // Black ice where it is new, grey where it is old and white where snow lies on it; it holds the sky dully.
       vec2 p=vGround.xz;

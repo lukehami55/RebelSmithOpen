@@ -15,6 +15,8 @@ import {fitDividedEntries} from './divided-entry.js';
 import {fitSlipTurns} from './slip-turn.js';
 import {fitApproaches} from './approaches.js';
 import {readBayHeads} from './sections.js';
+import {pairedYellow} from './marking-rules.js';
+import {insideRing} from '../../world/clearance.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 // Names of junctions are read on the Earth (core/fixed.js): one street has one name, and one order, from any start.
@@ -292,7 +294,7 @@ const nameAt=(road,i,origin)=>road.joints?.find(j=>j.i===i)?.key ?? (road.joints
 
 /** roads: loaded with a generous window. Returns {nodes:Map, edges:[]} */
 /** plan(road,section) -> a planned section or null (gen/streets2: the street engine's lanes). */
-export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,plan=null) {
+export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,plan=null,fields=[]) {
   let usable=dropShadows(roads).map(road=>({...road,section:null}));
   const read=readRoads(usable,box);
   if (imagery) usable=usable.filter(road=>!road.construction || !read.has(road) || pavedAlong(road,imagery));
@@ -377,6 +379,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
   restorePartingLanes(nodes);
   evenWidths(edges);
   fillDips(edges);
+  openFrontage(edges,fields);
   pockets(edges);
   pairTwins(edges);
   alignRuns(edges,imagery);
@@ -388,8 +391,50 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
   fitApproaches(edges,nodes,imagery,box);
   planTapers(nodes);
   readBayHeads(edges,imagery,box);
-  for (const edge of edges) for (const end of ['a','b']) edge[end==='a'?'trimA':'trimB']=trim(edge,end);
+  for (const edge of edges) {
+    if (imagery?.color && edge.rural && pairedYellow(edge,imagery)) edge.pairedYellow=true;
+    for (const end of ['a','b']) edge[end==='a'?'trimA':'trimB']=trim(edge,end);
+  }
   return {nodes,edges,rings};
+}
+
+// A farmstead can raise the building count on one short section. Keep
+// the open verges of the road on both sides where no walk or curb is
+// mapped. The reads are simultaneous so a change never propagates.
+export function openFrontage(edges,fields=[]) {
+  const open=[];
+  for (const e of edges) {
+    if (e.rural || (e.planned && e.length<=150) || e.oneway || e.bridge || e.link || e.roundabout || e.roundApproach ||
+        e.rank<5 || e.rank>7 || e.density>1.6 || e.centre || e.lanes[0]!==1 || e.lanes[1]!==1) continue;
+    const tags=e.streetTags ?? {};
+    if (Object.keys(tags).some(k=>/^(sidewalk|cycleway|kerb|parking)(:|$)/.test(k) && tags[k]!=='no')) continue;
+    if (e.length>150) {
+      // A single farmstead on a long link can promote the entire road
+      // to urban. Require actual crop polygons along most of the link.
+      if (!fields.length || e.length>1000) continue;
+      // A planned section may know just the travel lane count. Keep
+      // explicit kerbs, parking, medians and multimodal sections intact.
+      const h=e.facts?.hpms;
+      if (h?.shoulderType===7 || h?.parking===1 || h?.parking===2 || e.median ||
+          e.laneSpec?.some(l=>l.kind!=='lane' && l.kind!=='shoulder')) continue;
+      let hits=0;
+      for (let i=0;i<7;i++) {
+        const p=pointAt(e.points,e.length*(i+.5)/7);
+        if ([-32,32].some(r=>{
+          const x=p.x-r*p.dz,z=p.z+r*p.dx;
+          return fields.some(({box:b,outer,holes})=>b && outer && x>=b[0] && x<=b[2] && z>=b[1] && z<=b[3] &&
+            insideRing(outer,x,z) && !holes?.some(h=>insideRing(h,x,z)));
+        })) hits++;
+      }
+      if (hits>=5) open.push(e);
+      continue;
+    }
+    const ends=[e.a,e.b];
+    if (ends.some(n=>n.edges.some(q=>q.edge.service==='driveway' || q.edge.cls==='residential'))) continue;
+    if (ends.every(n=>n.edges.some(({edge:o})=>o!==e && o.rural && !o.curbed && !o.link && !o.oneway &&
+        o.cls===e.cls && o.name===e.name && straight(e,o,n)))) open.push(e);
+  }
+  for (const e of open) {e.curbed=false;e.rural=true;}
 }
 
 // What the surveyor said of bicycles and walks, in the words the street readers know (streetscape/read-road.js).

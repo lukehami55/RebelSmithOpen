@@ -38,6 +38,16 @@ export function wallShares(edge,built) {
 
 /** What a block's curbs hold: {right,left: 'along'|'slant'|null} or null; and the lanes that leaves. */
 export function kerbPlan(edge,shares) {
+  const plan=blockPlan(edge,shares);
+  if (!plan) return null;
+  const [left,right]=edge.survey?.parking ?? [];
+  if (left==='no') plan.left=null;
+  if (right==='no') plan.right=null;
+  if (plan.right==='slant' && !/diagonal|perpendicular/.test(right)) plan.right='along';
+  if (plan.left==='slant' && !/diagonal|perpendicular/.test(left)) plan.left='along';
+  return plan.left || plan.right?plan:null;
+}
+function blockPlan(edge,shares) {
   if (!CLASS.test(edge.cls) || edge.link || edge.bridge || edge.freeway || edge.divided || !edge.curbed || edge.length<34) return null;
   const [r,l]=shares,most=Math.max(r,l),least=Math.min(r,l);
   if (most<.5 || r+l<.75) return null;
@@ -208,7 +218,7 @@ export function kerbStalls(edges,bounds,blocked,origin=null,crosswalks=[]) {
   for (const edge of edges) if (edge.kerb && overlaps(edge.box,bounds,4)) for (const q of bays(edge)) {
     if (q.x<bounds[0]-3 || q.x>=bounds[2]+3 || q.z<bounds[1]-3 || q.z>=bounds[3]+3 || blocked(q.ox,q.oz,q.x,q.z) || near(q.x,q.z)) continue;
     const roll=rng(hashPoint(...fixedOf(q.x,q.z,origin),47))();
-    out.push({x:q.x,z:q.z,fx:q.fx,fz:q.fz,occupancy:1,curb:q.kind==='along',roll,slant:q.kind==='slant',...(q.long?{long:q.long}:{})});
+    out.push({x:q.x,z:q.z,fx:q.fx,fz:q.fz,ox:q.ox,oz:q.oz,occupancy:1,curb:q.kind==='along',roll,slant:q.kind==='slant',...(q.long?{long:q.long}:{})});
   }
   return out;
 }
@@ -225,12 +235,20 @@ export function slantDepth(edge,side) {
   const s=edge.laneSpec,l=s?.length?side>0?s.at(-1):s[0]:null;
   return l?.kind==='parking' && /diag|perp/.test(l.stand ?? '') && Math.abs(s.half-edge.half)<.05?Math.max(4.2,Math.min(SLANT.depth,l.to-l.from)):SLANT.depth;
 }
+// The same pitch, divider direction and depth must drive paint and vehicles.
+function bayGeometry(edge,side,kind) {
+  if (kind==='along') return {pitch:LONG,c:0,s:1,long:BAY};
+  const square=edge.survey?.parking?.[side>0?1:0]==='perpendicular' ||
+    (side>0?edge.laneSpec?.at(-1):edge.laneSpec?.[0])?.stand==='perpendicular';
+  const s=square?1:Math.sin(SLANT.angle);
+  return {pitch:square?2.7:SLANT.pitch,c:square?0:Math.cos(SLANT.angle),s,long:slantDepth(edge,side)/s};
+}
 export function bays(edge) {
   const out=[];
   for (const [kind,side] of [[edge.kerb.right,1],[edge.kerb.left,-1]]) {
-    if (!kind) continue;
+    if (!kind || edge.survey?.parking?.[side>0?1:0]==='no') continue;
     const [from,to]=runOf(edge,side>0?0:1);
-    const pitch=kind==='slant'?SLANT.pitch:LONG,n=Math.floor((to-from)/pitch),start=from+(to-from-n*pitch)/2;
+    const {pitch,c,s,long}=bayGeometry(edge,side,kind),n=Math.floor((to-from)/pitch),start=from+(to-from-n*pitch)/2;
     for (let i=0;i<n;i++) {
       const p=pointAt(edge.points,start+pitch*(i+.5)),way=edge.oneway?1:side,nx=-p.dz*side,nz=p.dx*side;
       if (kind==='along') out.push({kind,x:p.x+nx*(edge.half-1.2),z:p.z+nz*(edge.half-1.2),fx:p.dx*way,fz:p.dz*way,ox:p.x+nx*(edge.half+1.2),oz:p.z+nz*(edge.half+1.2)});
@@ -238,7 +256,7 @@ export function bays(edge) {
         // The stall's middle: its lines (paintKerbs) run back from the kerb along the car's heading, so half their length back from this
         // station's kerb point, not straight out from it (that stood each car across a line, by depth/2/tan(angle) = 1.5 m).
         // `long`: the stall's length along the car, so the car can be pulled up to the kerb (ground/parking.js parkCars).
-        const c=Math.cos(SLANT.angle),s=Math.sin(SLANT.angle),fx=p.dx*side*c+nx*s,fz=p.dz*side*c+nz*s,long=slantDepth(edge,side)/s,t=long/2,d=edge.half-.15;
+        const fx=p.dx*side*c+nx*s,fz=p.dz*side*c+nz*s,t=long/2,d=edge.half-.15;
         out.push({kind,x:p.x+nx*d-fx*t,z:p.z+nz*d-fz*t,fx,fz,long,ox:p.x+nx*(edge.half+1.2),oz:p.z+nz*(edge.half+1.2)});
       }
     }
@@ -248,15 +266,16 @@ export function bays(edge) {
 /** Stall marks: ticks along the curb, or slanted lines. */
 export function paintKerbs(paint,edges,bounds,blocked,white) {
   for (const edge of edges) {
-    if (!edge.kerb || edge.kerb.tight || edge.rank<4 && edge.kerb.right!=='slant' || !overlaps(edge.box,bounds,4)) continue;
+    if (!edge.kerb || edge.kerb.tight || !overlaps(edge.box,bounds,4)) continue;
     for (const [kind,side] of [[edge.kerb.right,1],[edge.kerb.left,-1]]) {
-      if (!kind) continue;
-      const pitch=kind==='slant'?SLANT.pitch:LONG,[from,to]=runOf(edge,side>0?0:1),n=Math.floor((to-from)/pitch),start=from+(to-from-n*pitch)/2;
+      if (!kind || edge.rank<4 && kind!=='slant' || edge.survey?.parking?.[side>0?1:0]==='no') continue;
+      const {pitch,c,s,long:l}=bayGeometry(edge,side,kind),[from,to]=runOf(edge,side>0?0:1),n=Math.floor((to-from)/pitch),start=from+(to-from-n*pitch)/2;
+      if (n<1) continue;
       for (let i=0;i<=n;i++) {
         const p=pointAt(edge.points,start+pitch*i),nx=-p.dz*side,nz=p.dx*side,x=p.x+nx*(edge.half-.6),z=p.z+nz*(edge.half-.6);
         if (blocked(p.x+nx*(edge.half+1.2),p.z+nz*(edge.half+1.2),x,z)) continue;
         // Forward towards the curb, from the stall's mouth.
-        const c=kind==='slant'?Math.cos(SLANT.angle):0,s=kind==='slant'?Math.sin(SLANT.angle):1,dx=p.dx*side*c+nx*s,dz=p.dz*side*c+nz*s,l=kind==='slant'?slantDepth(edge,side)/s:BAY,mx=p.x+nx*(edge.half-.15)-dx*l,mz=p.z+nz*(edge.half-.15)-dz*l;
+        const dx=p.dx*side*c+nx*s,dz=p.dz*side*c+nz*s,mx=p.x+nx*(edge.half-.15)-dx*l,mz=p.z+nz*(edge.half-.15)-dz*l;
         paint.polygon([mx,mz],dx,dz,[[0,-.05],[l-.1,-.05],[l-.1,.05],[0,.05]],white);
         if (kind==='along') paint.polygon([mx,mz],dx,dz,[[-.05,-.45],[.05,-.45],[.05,.45],[-.05,.45]],white);
       }

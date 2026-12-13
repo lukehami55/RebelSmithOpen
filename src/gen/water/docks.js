@@ -133,6 +133,7 @@ export function planDocks(tile,plan) {
     // Out over surf a pier stands high.
     const span=d.outer?Math.max(...d.outer.map(p=>p[0]))-Math.min(...d.outer.map(p=>p[0]))+Math.max(...d.outer.map(p=>p[1]))-Math.min(...d.outer.map(p=>p[1])):length,high=ocean && span>70 && d.kind!=='dock';
     out.push({id:`dock:${d.id}`,points:d.points,outer:d.outer,holes:d.holes,width:high?Math.max(4.6,d.width ?? 0):Math.max(1.1,d.width ?? 1.6),mapped:true,probe:soaked,launch:d.launch,
+      publicWalk:d.publicWalk && d.kind==='pier' && !d.floating && !d.launch,
       style:high?'ocean':d.width>=2.3?'public':'plain',rise:high?4.8:d.floating?.42:d.width>=2.3?.75:.55,rail:high,lone:d.width>=2.3 && length>25,x,z,fetch:plan.fetch(x,z)});
   }
   // The same pier is sometimes mapped twice, as an area and as a line or a second area.
@@ -274,6 +275,18 @@ export function assembleDock(dock,{tile,plan,build,put,collide}) {
       list.forEach((q,i)=>{y[i]=Math.max(ground(q.x,q.z)+.07,Math.min(y[i],foot+Math.abs(q.s-p.s)*.12));});
     }
     const L=(p,o,v)=>[p.x-p.dz*o,v,p.z+p.dx*o];
+    // Mark the landward threshold only. Width alone cannot establish
+    // public access. Keep the centre open and stay inside the rails.
+    if (dock.mapped && dock.publicWalk && close && width>=3.6 && list.at(-1).s>=10 && wet(list[0].x,list[0].z)!==wet(list.at(-1).x,list.at(-1).z)) {
+      const k=wet(list[0].x,list[0].z)?list.length-2:1,p=list[k],floor=y[k];
+      for (const side of [-1,1]) {
+        const [x,,z]=L(p,side*(h-.33),floor);
+        if (!own(x,z) || /road|parking|driveway|building|path|sidewalk/.test(tile.surfaceAt?.(x,z))) continue;
+        build.box(x,z,p.dx,p.dz,.09,.09,floor-.06,floor+.82,COLOURS.galv,PATTERN.metal,{fade:95});
+        build.box(x,z,p.dx,p.dz,.105,.105,floor+.82,floor+.9,CONCRETE,PATTERN.plain,{fade:95});
+        collide({type:'cylinder',kind:'pier',id,x,z,r:.11,y0:floor,y1:floor+.9,material:'metal'});
+      }
+    }
     for (let i=1;i<list.length;i++) {
       const p=list[i-1],q=list[i],mx=(p.x+q.x)/2,mz=(p.z+q.z)/2;
       if (!own(mx,mz)) continue;
@@ -297,9 +310,10 @@ export function assembleDock(dock,{tile,plan,build,put,collide}) {
       if (i%2===0 || i===list.length-1) for (const o of [-h+.1,h-.1]) {
         const x=q.x-q.dz*o,z=q.z+q.dx*o;
         // Over a beach a high deck stands on piles as well.
-        if (!wet(x,z) && y1-ground(x,z)<1.1) continue;
+        const overWater=wet(x,z);
+        if (!overWater && y1-ground(x,z)<1.1) continue;
         const foot=ground(x,z)-.3,up=dock.style==='metal'?.5:dock.style==='plain' && i%4===0?.7:0,thick=dock.style==='ocean'?2.1:dock.style==='metal'?.42:1;
-        put({kind:'water.pile',x,y:foot,z,sx:thick,sy:y1-.05-foot+up,sz:thick,tint:dock.style==='metal'?[1.9,2,2.05]:[1,1,1]});
+        put({kind:'water.pile',x,y:foot,z,sx:thick,sy:y1-.05-foot+up,sz:thick,variant:overWater?Math.min(0,foot-water):0,tint:dock.style==='metal'?[1.9,2,2.05]:[1,1,1]});
         if (dock.style==='ocean') collide({type:'cylinder',kind:'pier',x,z,r:.27,y0:foot,y1:y1-.4});
       }
     }
@@ -332,7 +346,7 @@ export function assembleDock(dock,{tile,plan,build,put,collide}) {
     }
     for (let k=0;k<l;k+=3.4) {
       const x=a[0]+(b[0]-a[0])*k/l,z=a[1]+(b[1]-a[1])*k/l;
-      if (wet(x,z)) {const foot=ground(x,z)-.3;put({kind:'water.pile',x,y:foot,z,sx:1,sy:y-.05-foot+(k%2<1?.6:0),sz:1,tint:[1,1,1]});}
+      if (wet(x,z)) {const foot=ground(x,z)-.3;put({kind:'water.pile',x,y:foot,z,sx:1,sy:y-.05-foot+(k%2<1?.6:0),sz:1,variant:Math.min(0,foot-water),tint:[1,1,1]});}
     }
   }
   // Holes would fill in a prism: only plain decks are solid from the side.

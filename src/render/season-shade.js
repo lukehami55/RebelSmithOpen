@@ -202,6 +202,11 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
       // Water collects first in the same hollows that held snow. Dirty banks turn to slush.
       float sFilm=sWet.x*(.42+.58*smoothstep(.26,.7,sField))*smoothstep(.18,.86,sN.y);
       #if SEASON < 4 || SEASON == 11
+        #if SEASON == 1
+          // A wet carriageway keeps a thin continuous film. The same
+          // troughs pool after hard rain, without blotting out the lamp.
+          sFilm=mix(sFilm,sWet.x,.35*smoothstep(.8,.98,sN.y));
+        #endif
         lampFilm=sFilm*(1.-sCover);
       #endif
       float sSlush=sWet.x*smoothstep(.04,.42,sDirt);

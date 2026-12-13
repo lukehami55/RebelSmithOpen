@@ -209,7 +209,8 @@ export function planBuildings(tile) {
   for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>700 && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside);
   trade(records,tile.vectors.places ?? []);
   const plans=records.map(r=>planOne(r,tile,ctx,records,owned)).filter(Boolean);
-  const result={buildings:plans,frontage:plans.map(frontage),byId:new Map(plans.map(p=>[p.id,p])),covers:coversOf(plans,tile)};
+  const covers=coversOf(plans,tile);
+  const result={buildings:plans,frontage:plans.map(frontage),byId:new Map(plans.map(p=>[p.id,p])),covers};
   for (const p of plans) strip(p);
   cache.set(tile,result);
   return result;

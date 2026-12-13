@@ -281,7 +281,7 @@ export function buildParts(sink,p,tile,ctx) {
     if (s.seating) {seats.wall(to,{...o,s});return;}
     if (parts.use) {
       const {e}=o,[du,dv]=p.reg.frame.localDir(e.nx,e.nz),side=Math.abs(du)>Math.abs(dv)?(du>0?0:2):dv>0?1:3,role=Math.max(Math.abs(du),Math.abs(dv))<.75?'other':side===p.front?'front':side===(p.front+2)%4?'rear':'side';
-      kindWall(to,o,{p,s,use:parts.use,skin:skinOf(p),role,sub:{...e,side,role,len:o.s1-o.s0,F:(t,y,q)=>e.F(t+o.s0,y,q),at:(t,q)=>e.at(t+o.s0,q)},body:parts.body,main:o.main});
+      kindWall(to,o,{p,s,tile,use:parts.use,skin:skinOf(p),role,sub:{...e,side,role,b:e.at(o.s0,0),a:e.at(o.s1,0),len:o.s1-o.s0,F:(t,y,q)=>e.F(t+o.s0,y,q),at:(t,q)=>e.at(t+o.s0,q)},body:parts.body,main:o.main});
       return;
     }
     if (style==='classical') {

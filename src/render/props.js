@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {withDissolve} from './instancer.js';
 import {seasonal} from './season-shade.js';
 import {env} from './environment.js';
-import {C,box,cyl,tint,merge} from './props-shapes.js';
+import {C,box,cyl,tint,merge,rod} from './props-shapes.js';
 import {signAtlas} from './props-atlas.js';
 import {signKinds} from './props-signs.js';
 import {poleKinds} from './props-poles.js';
@@ -70,9 +70,13 @@ export function createProps() {
           float lit=abs(vSheet.y-state)<.25?1.:0.;
           if (vKind.y<0. && vKind.x>.5) {
             vec2 p=vOptic/.14;
-            float shaft=max(abs(p.y)-.14,abs(p.x)-.72);
-            float head=max(abs(abs(p.y)-p.x-.70)-.20,p.x+.06);
-            lit*=1.-smoothstep(-.04,.04,min(shaft,head));
+            // Broaden the strokes as the lens approaches a few pixels.
+            // Keep the arrow inside the selected lens at every distance.
+            float pixel=clamp(fwidth(p.x),.05,.58);
+            float stroke=.16+.22*pixel;
+            float shaft=max(abs(p.y)-stroke,abs(p.x)-.77);
+            float head=max(abs(abs(p.y)-p.x-.71)-1.34*stroke,p.x+.055);
+            lit*=1.32*(1.-smoothstep(-.6*pixel,.6*pixel,min(shaft,head)));
           }
           // The dark lens reflects light under the visor. Only the
           // selected LEDs emit, with less drive after dark so the
@@ -104,19 +108,20 @@ export function createProps() {
   return {kinds:{...signKinds(make),...poleKinds(make),...furnitureKinds(make),...lotKinds(make),
     wire:make(wireGeometry(),300,false,{wire:true}),
     // Overhead contact lines (gen/props/contact.js): tram and trolleybus wires, the span wires that hold them, steel poles.
-    'wire.contact':make(wireGeometry([0],.06,.011),300,false,{wire:true}),'wire.trolley':make(wireGeometry([-.3,.3],.06,.011),300,false,{wire:true}),
+    'wire.contact':make(wireGeometry([0],.06,.011),300,false,{wire:true}),'wire.trolley':make(wireGeometry([-.3,.3],.06,.011,6),300,false,{wire:true}),
+    'wire.hanger':make([-.3,.3].map(x=>rod([x,0,0],[0,1,0],.011,C.black,3)),130,false),
     'wire.span':make(wireGeometry([0],.22,.009),300,false,{wire:true}),'pole.catenary':make(catenaryPole(),430)},clock};
 }
 function catenaryPole() {
   return [cyl(.13,.09,8.3,C.dark,0,0,0,8),cyl(.2,.2,.5,C.dark,0,0,0,8),cyl(.1,.06,.2,C.dark,0,8.3,0,6),box(.1,.1,.5,C.steel,0,7.35,.25)];
 }
 // Sagging conductors along +z, unit length: at x across, sagging by `sag` at mid-span (scaled by the span's length).
-function wireGeometry(xs=[-1.1,-.45,1.1],sag=.75,r=.014) {
+function wireGeometry(xs=[-1.1,-.45,1.1],sag=.75,r=.014,steps=8) {
   const out=[];
   for (const x of xs) {
     const pts=[];
-    for (let k=0;k<=8;k++) {const t=k/8;pts.push([x,-sag*4*t*(1-t),t]);}
-    for (let k=0;k<8;k++) {
+    for (let k=0;k<=steps;k++) {const t=k/steps;pts.push([x,-sag*4*t*(1-t),t]);}
+    for (let k=0;k<steps;k++) {
       const a=pts[k],b=pts[k+1];
       const g=new THREE.BufferGeometry();
       g.setAttribute('position',new THREE.BufferAttribute(new Float32Array([a[0],a[1]+r,a[2],a[0],a[1]-r,a[2],b[0],b[1]-r,b[2],a[0],a[1]+r,a[2],b[0],b[1]-r,b[2],b[0],b[1]+r,b[2],

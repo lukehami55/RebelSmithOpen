@@ -71,7 +71,27 @@ function shellOf(S,spec,near,low,far=false) {
       const a=keep.at(-1),b=stations[i+1],z=stations[i],t=(z-a)/(b-a);
       if (Math.abs(top(a)+(top(b)-top(a))*t-top(z))>(far?.05:.035)) keep.push(z);
     }
-    stations=[...keep,stations.at(-1)];
+    keep.push(stations.at(-1));
+    if (spec.back && !spec.livery && (spec.bed || spec.panes.length>=2)) {
+      // The one-pass tolerance can accumulate across an entire shallow roof.
+      // Spend the same number of rings on the crown and largest remaining
+      // profile errors (including the vertical break behind a pickup cab).
+      const peak=stations.reduce((a,z)=>top(z)>top(a)?z:a);
+      const shape=[stations[0],peak,stations.at(-1)];
+      while (shape.length<keep.length) {
+        let worst=-1,at=0,k=0;
+        for (let i=1;i<shape.length;i++) {
+          const a=shape[i-1],b=shape[i],h=top(a),slope=(top(b)-h)/(b-a);
+          for (const z of stations) if (z>a && z<b) {
+            const delta=Math.abs(top(z)-h-slope*(z-a));
+            if (delta>worst) {worst=delta;at=z;k=i;}
+          }
+        }
+        if (!k) break;
+        shape.splice(k,0,at);
+      }
+      stations=shape;
+    } else stations=keep;
   }
   const rows=stations.map(z=>{
     const {w}=ends(z),T=top(z),b=belt(z),y0=foot(z),h=Math.max(.02,b-y0);

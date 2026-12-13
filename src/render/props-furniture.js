@@ -20,6 +20,22 @@ function hydrant() {
   }
   return pieces;
 }
+// A single instanced two-top, with a rolled pedestal foot and two
+// opposing slat chairs. Space under the table stays open at eye level.
+function cafe() {
+  const pieces=[turned([[.25,-.085],[.25,.035],[.047,.082],[.047,.704]],C.dark,8),
+    turned([[.346,.701],[.366,.718],[.366,.753,'#c6a474'],[.349,.769]],'#816048',12,0,'top')];
+  for (const k of [-1,1]) {
+    const x=.681*k;
+    pieces.push(box(.441,.048,.442,'#a27253',x,.451,0));
+    for (const z of [-.18,.18]) {
+      pieces.push(rod([x-k*.2,-.068,z],[x-k*.15,.44,z],.019,C.dark,4),
+        rod([x+k*.132,-.068,z],[x+k*.257,.86,z],.019,C.dark,4));
+    }
+    for (const y of [.683,.798]) pieces.push(box(.041,.083,.443,'#986848',x+k*(.14+.135*y),y,0));
+  }
+  return pieces;
+}
 function bench() {
   const pieces=[];
   for(const x of [-.63,.63]) {
@@ -117,8 +133,13 @@ function meter() {
     box(.143,.064,.012,'#9baea0',0,1.447,.093),box(.078,.012,.01,C.black,0,1.333,.086),
     disc(.036,C.steel,.039,1.242,.087,8),box(.035,.012,.009,C.dark,.039,1.242,.09)];
 }
-function cabinet(w,h,d,color) {
-  const p=[box(w+.14,.34,d+.15,C.concrete,0,-.09,0),box(w,h,d,color,0,h/2+.065,0),box(w+.036,.042,d+.044,color,0,h+.082,0)];
+function cabinet(w,h,d,color,service=false) {
+  const p=[box(w+.14,.34,d+.15,C.concrete,0,-.09,0),section(w,h,d,color,0,h/2+.065,0),box(w+.036,.042,d+.044,color,0,h+.082,0)];
+  // The signal controller's disconnect and meter fit inside the same
+  // reserved 1.2 x .9 m setback, on the back corner away from the doors.
+  if (service) p.push(section(.082,1.37,.082,C.steel,.49,.55,-.15),
+    box(.18,.30,.15,C.galv,.49,1.32,-.15),disc(.063,C.dark,.49,1.37,-.073,7),
+    inset(.132,.04,C.yellow,.49,1.22,-.072));
   for(const s of [-1,1]) p.push(box(w*.474,h*.90,.018,color,s*w*.243,h*.54,d/2+.01),box(.022,h*.105,.024,C.iron,s*w*.054,h*.54,d/2+.025));
   for(let i=0;i<4;i++) p.push(inset(w*.27,.016,C.iron,-w*.24,h*.32+i*.037,d/2+.022),
     inset(w*.27,.008,C.edge,-w*.24,h*.32+i*.037+.012,d/2+.022));
@@ -157,11 +178,12 @@ export function furnitureKinds(make) {
   for(const x of [-1.59,1.59]) panes.push(at(tint(new THREE.PlaneGeometry(1.13,1.90),C.glass),x,1.26,0,0,Math.PI/2));
   const glazing=make(panes,220,false,{},true);
   return {hydrant:make(hydrant(),130),bench:make(bench(),140),bin:make(bin(),110),mailbox:make(mailbox(),110),shelter:{...frame,parts:[frame,glazing]},
+    cafe:make(cafe(),85),
     bikerack:make([tube([[-.35,-.14,0],[-.35,.53,0],[-.31,.74,0],[-.18,.81,0],[.18,.81,0],[.31,.74,0],[.35,.53,0],[.35,-.14,0]],.035,C.steel,12,6),
       ...[-.35,.35].map(x=>cyl(.092,.083,.17,C.galv,x,-.143,0,8))],90),
     'mailbox.cluster':make(cluster(),120),newspaper:make(vending(),95),'bin.cart':make(cart(),105),
     'parking.meter':make(meter(),115),planter:make(planter(),120),'tree.grate':make(grate(),80,false),
-    'utility.cabinet':make(cabinet(.73,1.23,.46,'#a7ada7'),140),'utility.transformer':make([...cabinet(1.32,.97,1.04,'#647563'),
+    'utility.cabinet':make(cabinet(.73,1.23,.46,'#a7ada7',true),140),'utility.transformer':make([...cabinet(1.32,.97,1.04,'#647563'),
       ...[-.31,-.19,-.07,.05,.17].map(z=>box(.068,.48,.043,'#586b57',.684,.41,z)),box(.11,.115,.051,C.iron,.046,.62,.554)],160),
     'utility.cover':make([cyl(.325,.325,.11,C.iron,0,-.105,0,16),cyl(.295,.291,.009,'#686960',0,.005,0,16),
       ...[-.15,-.075,0,.075,.15].map(x=>box(.016,.004,.45-Math.abs(x)*.72,C.iron,x,.016,0))],80,false)};

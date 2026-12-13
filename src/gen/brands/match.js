@@ -177,7 +177,7 @@ const renamed=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)<7 && a.category && (a.category=
 function tenant(place) {
   const recipe=recipeFor(place);
   return {text:recipe?.text || signText(place) || kindWord(place.category),brand:recipe?.id ?? '',place,x:place.x,z:place.z,
-    food:/restaurant|eatery|coffee|bakery|bar/.test([place.category,...(place.kinds ?? [])].join(' '))};
+    food:/(?:^|[_ ])(?:restaurant|eatery|coffee|coffeeshop|cafe|bakery|bar|pub|bistro|ice_cream|pizzeria|pizza|sandwich|fast_food)(?:[_ ]|$)/.test([place.category,...(place.kinds ?? [])].join(' '))};
 }
 
 /**

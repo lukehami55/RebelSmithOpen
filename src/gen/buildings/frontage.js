@@ -126,11 +126,25 @@ export function warehouseOffice(p,e,paths) {
 
 /** A footpath that ends at the shop is a better clue than the middle of its
  * frontage. Keep the whole portal, including its cheeks, on the same wall. */
+// Keep the span of an actual dining-room display beside the entrance.
+// Furniture is decided later, once paving, landings and obstacles exist.
+export function diningBay(p,e,t,door,width,a,b) {
+  if (!t?.food || !(t.place?.confidence>=.7) || p.driveThrough) return;
+  const gap=Math.max(1.22,width/2+.52);
+  const left=door-gap-a,right=b-door-gap;
+  if (Math.max(left,right)<2.5) return;
+  const s=right>=left?door+gap+1.25:door-gap-1.25;
+  const [x,z]=e.at(s,.91);
+  (p.dining ??= []).push({x,z,ux:e.rx,uz:e.rz});
+}
+
 export function shopDoor(p,paths) {
   const box=p.kind==='bigbox',e=mainFront(ringEdges(p.reg.ring,p));
   if (!e || e.len<=(box?14:5)) return null;
   const margin=box?Math.min(e.len*.18,10)+1:Math.min(e.len*.21,4)+.4;
-  return pathAt(p,e,paths,margin);
+  const door=pathAt(p,e,paths,margin);
+  if (!box) diningBay(p,e,p.biz?.anchor,door.s,Math.min(8,Math.max(4,e.len*.3)),.7,e.len-.7);
+  return door;
 }
 
 function pathAt(p,e,paths,margin) {

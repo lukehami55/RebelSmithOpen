@@ -3,7 +3,7 @@ import {heading,isJunction,isMinor,sidesOfEdge} from './network.js';
 import {hashPoint} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {junctionTraffic,roadsAt,signalCase} from './signal-infer.js';
-import {cornerLean,crossingCandidate,crossingOf,tangentAt,wayAcross} from '../streetscape/crossings.js';
+import {cornerLean,crossingCandidate,crossingOf,reachOf,tangentAt,wayAcross} from '../streetscape/crossings.js';
 import {findCrossing} from '../streetscape/read-crossing.js';
 import {pointAt} from '../../core/line.js';
 import {taggedRound} from '../streetscape/roundabouts.js';
@@ -23,9 +23,17 @@ export const CROSSWALK=3.05,BAR_GAP=1.2,BAR=.5;
 export function stopLine(arm,crossings) {
   // The mapped crossings about its junction: every later reader of this arm's crossing line asks only these.
   arm.near=crossings;
+  if (arm.yieldStation!=null) delete arm.yieldStation;
   if (arm.crosswalk) {
     const c=crossingOf(arm,crossings),k=c.k,s0=c.s-1.375;
     arm.k=k;arm.bar=Math.max(arm.trim+4.9-Math.abs(k)*arm.edge.half,s0+CROSSWALK+BAR_GAP);
+    // A mapped roundabout has a single yield at the circulating lane.
+    // The simulation keeps its conservative wait point before pedestrians.
+    // Never squeeze a row of teeth into a skewed crossing or add a second row.
+    if (arm.control==='yield' && arm.edge[arm.end]?.edges.some(q=>q.edge.roundabout && taggedRound(q.edge))) {
+      const entry=arm.trim+1.3;
+      if (entry+1.45<=c.s+reachOf(c,CROSSWALK)[0]) arm.yieldStation=entry;
+    }
   } else {arm.k=0;arm.bar=arm.trim+1.3;}
   arm.stop=arm.bar+BAR+Math.abs(arm.k)*arm.edge.half+.3;
   return arm;

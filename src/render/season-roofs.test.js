@@ -1,9 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {inset,roofsOf} from './season-roofs.js';
+import {shelteredAt} from './season-shelter.js';
 
 const square=(x,z,w,d)=>[[x,z],[x+w,z],[x+w,z+d],[x,z+d]];
 const ground=()=>({y:0});
+
+test('abutting deck strips admit no rain at internal joints or tile borders',()=>{
+  const strip=x=>({kind:'deck',material:'concrete',type:'prism',ring:square(x,-7,6,14),y0:5+x*.04,y1:6+x*.04});
+  const tiles=[-12,0].map(x=>({bounds:[x,-10,x+12,10],colliders:[strip(x),strip(x+6)]}));
+  const world={tiles,groundAt:ground};
+  for (const z of [-6.9,0,6.9]) for (const x of [-6,0,6]) for (const d of [-.4,0,.4]) {
+    assert.ok(shelteredAt(world,{x:x+d,y:1,z}));
+    assert.ok(!shelteredAt(world,{x:x+d,y:7,z}));
+  }
+  for (const z of [-7.1,7.1]) assert.ok(!shelteredAt(world,{x:0,y:1,z}));
+});
 
 test('a ring moves in evenly, either winding', () => {
   for (const ring of [square(0,0,10,6),square(0,0,10,6).reverse()]) {

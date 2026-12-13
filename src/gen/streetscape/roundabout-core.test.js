@@ -1,9 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {roundFinish,roundaboutIslands} from './roundabouts.js';
-import {makeFrame,circleRing} from '../recreation/geometry.js';
+import {makeFrame,circleRing,grow,depthInside} from '../recreation/geometry.js';
 import {assembleIsland} from './assemble.js';
 import {islandHeight} from './islands.js';
+
+test('coarse island bends stay inside the lane boundary and keep an evidence-based warm rim',()=>{
+  const ring={outer:circleRing(0,0,12,12),holes:[],width:5,box:[-12,-12,12,12]};
+  const raw=grow(ring,-2.5)[0];
+  const tile={bounds:[-24,-24,24,24],imagery:{
+    color:(x,z,out=[])=>{
+      const r=Math.hypot(x,z);
+      return Object.assign(out,r<6?[65,110,62]:r<9.6?[179,143,122]:[115,115,115]);
+    },ndvi:(x,z)=>Math.hypot(x,z)<6?.29:.02
+  }};
+  const [i]=roundaboutIslands(tile,{rings:[ring]});
+  assert.ok(i.outer.length>12 && i.outer.length<=48);
+  assert.ok(i.outer.every(p=>depthInside(...p,raw)>=-.001));
+  assert.equal(i.apronFinish,'pavers');
+  const [small]=roundaboutIslands(tile,{rings:[{...ring,outer:circleRing(0,0,7.5,12),approaches:[{rank:4}]}]});
+  assert.equal(small.planting,false);
+  assert.ok(small.mound<=.1);
+  assert.equal(small.apronFinish,'concrete');
+});
 
 test('paired samples distinguish a dormant bed from uniform concrete and shade',()=>{
   const pale={fill:'concrete',confidence:.73},f=makeFrame(0,0,1,0,10,10);

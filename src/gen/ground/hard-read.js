@@ -89,7 +89,11 @@ export function readHard(tile,grid,pavement,{near:NEAR_=NEAR,wide:WIDE_=WIDE,eve
   if (region.arid) for (const p of vectors.zones ?? []) if (YARD.test(p.kind) && overlaps(p.box,grid.bounds))
     fillPolygon(masks.work,[p.outer,...(p.holes ?? [])],2);
   put(vectors.zones?.filter(z=>z.kind==='residential'),'home');
-  put(vectors.farmland,'field');put(vectors.woods,'wood');put(vectors.land,'park');
+  put(vectors.farmland,'field');put(tile.cropBoundaries,'field');put(tile.ruralFarmland,'field');
+  put(vectors.woods,'wood');put(vectors.land,'park');
+  // Crop boundaries usually stop at the ditch, several metres short of the
+  // road. A strip of bare stubble there looks very much like a gravel lot.
+  const margin=masks.field.data.includes(1)?distanceTo(masks.field,1):null;
   const g=masks.work,maskAt=(m,o)=>m.data[(o/cols*step/2|0)*g.cols+((o%cols)*step/2|0)];
   // What stands round about: houses, halls, the sea, and how much of the country is built on.
   const coarse=(list,step=4)=>{const m=createGrid(grid.bounds,step,Uint8Array);for (const p of list) if (overlaps(p.box,grid.bounds)) fillPolygon(m,[p.outer,...(p.holes ?? [])],1);return m;};
@@ -111,6 +115,8 @@ export function readHard(tile,grid,pavement,{near:NEAR_=NEAR,wide:WIDE_=WIDE,eve
       out[17]=region.arid?1:0;out[18]=infra?0:1;
       const x=w+(i%cols+.5)*step,z=n+((i/cols|0)+.5)*step;
       out[19]=dark[i]/(dark[i]+q);out[20]=Math.exp(-house(x,z)/9);out[21]=Math.exp(-hall(x,z)/22);out[22]=Math.exp(-coast(x,z)/120);out[23]=town(x,z);out[24]=fields.pave[i]*Math.exp(out[5]);out[25]=fields.fresh[i]-fields.cast[i];
+      // A shed or barn can still have a real yard outside the field.
+      if (margin && !out[12] && !out[13] && out[20]<.16 && out[21]<.35 && out[23]<.10 && maskAt(margin,i)<=14) out[14]=1;
       return out;
     }};
 }

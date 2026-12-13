@@ -34,6 +34,9 @@ export function classify(f) {
   if (/^(roof|canopy|carport)$/.test(kind)) return 'canopy';
   if (kind==='parking') return 'parking';
   if (kind==='greenhouse' || kind==='glasshouse') return 'greenhouse';
+  // A large mapped boathouse or storage shed has a service frontage.
+  // Small outbuildings keep the simple shed kit.
+  if (area>200 && (kind==='boathouse' || kind==='shed' && zone.industrial)) return 'warehouse';
   if (GARAGE.test(kind)) return area>140?'strip-garage':'garage';
   if (SHED.test(kind)) return area>200?'retail':'shed';
   if (CHURCH.test(kind)) return area<45?'shed':'church';
@@ -127,8 +130,8 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
     return {storeys,mapped:h};
   }
   if (kind==='tripledecker') return {storeys:levels || (f.height>0 && f.height<7?2:3),mapped};
-  if (kind==='rowhouse') return {storeys:Math.min(4,levels || (f.height>3?Math.max(1,Math.min(4,Math.round(f.height/3.2))):f.rowStoreys ?? 2)),mapped};
-  if (kind==='townhouse') return {storeys:levels || (f.height>8.4?3:f.height && f.height<4.2?1:2),mapped};
+  if (kind==='rowhouse') return {storeys:Math.min(4,levels || (f.height>3?Math.max(1,Math.min(4,Math.round(f.height/3.2))):f.adjacentLevels ?? f.rowStoreys ?? 2)),mapped};
+  if (kind==='townhouse') return {storeys:levels || (!mapped && f.adjacentLevels) || (f.height>8.4?3:f.height && f.height<4.2?1:2),mapped};
   if (kind==='apartment' && seen) {
     const e=seen.good && !seen.flat && seen.ridge-seen.eave<5?seen.eave-.2:seen.flat?f.height-.6:seen.ridge-1.6;
     return {storeys:Math.max(1,Math.min(7,Math.round(e/2.95))),mapped,seen:true};
@@ -144,11 +147,13 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
   }
   if (kind==='parking') return {storeys:levels || (f.height>3?Math.max(1,Math.round(f.height/3.2)):area>2500?4:2),mapped};
   if (kind==='mainstreet') {
-    const tall=f.height || (f.typical?Math.min(12,f.typical*(.85+random()*.25)):0),s=levels || (tall?Math.max(1,Math.min(5,Math.round((tall-.6)/3.9))):f.region.arid || f.region.warm?1+Math.floor(random()*1.4):1+Math.floor(random()*1.9));
+    const tall=f.height || (f.typical?Math.min(12,f.typical*(.85+random()*.25)):0),s=levels || (!mapped && f.adjacentLevels) || (tall?Math.max(1,Math.min(5,Math.round((tall-.6)/3.9))):f.region.arid || f.region.warm?1+Math.floor(random()*1.4):1+Math.floor(random()*1.9));
     return {storeys:s,mapped,height:f.height>3 && f.height<s*5.5 && f.height>s*3?f.height:s*3.8+.9};
   }
   const base={strip:5.4,retail:5.4,bigbox:8.2,pad:4.9,warehouse:area>2500?9.5:6.2,barn:6,school:area>2500?6.2:4.8,civic:5.6,church:7,canopy:5.2}[kind] ?? 5;
-  let h=levels?Math.max(base,levels*3.9+.8):f.height;
+  // A level count describes the occupied floors, not the height of the
+  // roof. Keep good returns over a tall single-storey shop or hall.
+  let h=seen?.good && mapped>2.4?mapped:levels?Math.max(base,levels*3.9+.8):mapped;
   const top={strip:8.5,retail:10.5,bigbox:13,pad:7.2,warehouse:16,barn:11,school:15,civic:22,church:20,canopy:7.5}[kind] ?? 12;
   const low={strip:4.4,retail:4.4,bigbox:6.8,pad:4.2,warehouse:4.6,barn:4.2,school:4.2,civic:4.2,church:5,canopy:4.6}[kind] ?? 3;
   if (seen && h>2.4) return {storeys:kind==='school' || kind==='civic'?Math.max(1,Math.round((seen.flat || seen.eave<h*.55?h:seen.eave)/4.4)):1,mapped,height:Math.max(2.8,Math.min(40,h)),seen:true};

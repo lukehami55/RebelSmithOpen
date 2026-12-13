@@ -151,10 +151,14 @@ function board(sink,s,floor) {
 function wall(sink,v) {
   const {e,s0,s1,y0,y1,seed,floor}=v,len=s1-s0,H=y1-y0,c=v.wall.colour,body={colour:c,code:WALL.concrete};
   if (H<3 || !v.ground || len<1.5) {panel(sink,e,s0,s1,y0,y0,y1,y1,body,{floor,seed});return;}
-  const open=Math.min(H*.62,18),n=Math.max(1,Math.round(open/5.5));
-  grid(sink,e,s0,s1,y0,y0+open,{floorH:open/n,bay:8.4,style:6+48,colour:c,seed});
-  panel(sink,e,s0,s1,y0+open,y0+open,y1,y1,body,{floor,seed});
+  // The break below the upper rake sets the circulation level. Adjacent
+  // spans follow the same datum even around a curved bowl.
+  const stand=v.s?.seating,split=stand && split2(v.s);
+  const tier=split?stand.low+(v.s.y1-stand.low-STEP)*.4+STEP:0;
+  const open=split?Math.min(H-.9,tier,22):Math.min(H*.62,18),n=Math.max(1,Math.round(open/5.5));
   const k=Math.max(1,Math.round(len/9));
+  grid(sink,e,s0,s1,y0,y0+open,{floorH:open/n,bay:len/k,style:(stand && open>=3.3?10:6)+48,colour:c,seed});
+  panel(sink,e,s0,s1,y0+open,y0+open,y1,y1,body,{floor,seed});
   for (let i=0;i<=k;i++) {const s=s0+len*i/k;trim(sink,e,s-.4,s+.4,y0-.4,y1-.3,0,.6,mix(c,[.6,.59,.56],.3),{skip:'bd',shadow:true});}
   for (let y=y0+open+6;y<y1-3;y+=7) trim(sink,e,s0,s1,y,y+.5,0,.3,mix(c,[.5,.5,.5],.4));
   trim(sink,e,s0-.05,s1+.05,y1-1,y1+.05,0,.35,mix(c,[.7,.69,.66],.4),{finish:FINISH.concrete});

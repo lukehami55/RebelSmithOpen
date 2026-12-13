@@ -37,9 +37,12 @@ export function roofsOf(tile,ground) {
     for (const [x,z] of ring) {x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);}
     return Math.min(x1-x0,z1-z0)>=1;
   };
-  const put=(ring,under,lift)=>{
-    if (!big(ring)) return;
-    const r=shrink(ring,Math.min(2.5,Math.max(.25,lift*.18))),flat=r.flat(),tri=earcut(flat);
+  const put=(ring,under,lift,deck=false)=>{
+    if (!deck && !big(ring)) return;
+    // Deck colliders are consecutive strips of one roof. Insetting each
+    // separately opens a slot across the carriageway at every girder join.
+    // Keep their common vertices exact, including at tile boundaries.
+    const r=deck?ring:shrink(ring,Math.min(2.5,Math.max(.25,lift*.18))),flat=r.flat(),tri=earcut(flat);
     for (const i of tri) out.push(flat[i*2],under,flat[i*2+1]);
   };
   const liftOf=(ring,under)=>{
@@ -52,7 +55,7 @@ export function roofsOf(tile,ground) {
   for (const c of tile.colliders ?? []) {
     if (c.type!=='prism' || !c.ring || c.standin || c.gone || c.y1-c.y0>6 || SKIP.test(c.kind ?? '') || !big(c.ring)) continue;
     const lift=liftOf(c.ring,c.y0);
-    if (lift>=LIFT) put(c.ring,c.y0,lift);
+    if (lift>=LIFT) put(c.ring,c.y0,lift,c.kind==='deck' && (c.material==='concrete' || c.material==='metal'));
   }
   return new Float32Array(out);
 }

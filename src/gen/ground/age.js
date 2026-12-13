@@ -10,22 +10,35 @@ import {createGrid,fillPolygon} from './raster.js';
 
 const STEP=2,PAD=20,LEVELS=[.14,.38,.62,.86],HALF={motorway:9,trunk:8,primary:8,secondary:7.5,tertiary:6.5,residential:5.5,unclassified:5.5,service:4};
 const RANK=Object.fromEntries(Object.keys(HALF).map((name,i)=>[name,i]));
-const level=l=>LEVELS[Math.max(0,Math.min(3,Math.floor(Math.max(0,Math.min(.999,(l-72)/100))*4)))];
-const middle=list=>list.sort((a,b)=>a-b)[list.length>>1];
+// Only four finishes are rendered. Counting their boundaries gives the
+// same upper median as sorting every pixel, in constant space.
+const bin=l=>l<97?0:l<122?1:l<147?2:3;
+function middle(counts,n) {
+  let k=n>>1;
+  for (let i=0;i<3;i++) {
+    if (k<counts[i]) return LEVELS[i];
+    k-=counts[i];
+  }
+  return LEVELS[3];
+}
 const grey=(r,g,b)=>{const max=Math.max(r,g,b);return (max-Math.min(r,g,b))/Math.max(30,max)<.2;};
 
 function streetLevel(tile,road) {
-  const {imagery}=tile,list=[],c=[0,0,0];
-  for (const p of samples(readingStretch(road.read ?? road.points),4)) for (const o of [-1.5,0,1.5]) {
+  const {imagery}=tile,counts=[0,0,0,0],c=[0,0,0];
+  let n=0;
+  for (const p of samples(readingStretch(road.read ?? road.points),4)) for (let o=-1.5;o<=1.5;o+=1.5) {
     if (!imagery.color(p.x-p.dz*o,p.z+p.dx*o,c)) continue;
     const l=c[0]*.3+c[1]*.59+c[2]*.11;
-    if (l>55 && grey(...c)) list.push(l);
+    if (l>55 && grey(c[0],c[1],c[2])) {counts[bin(l)]++;n++;}
   }
-  return list.length>8?decide(tile,'age',`${road.id}:${Math.round(road.box[0])},${Math.round(road.box[1])}`,level(middle(list))):null;
+  if (n<=8) return null;
+  // Grip and suspension read the same age. Keep this measurement
+  // independent of any cosmetic finish on the street material.
+  return decide(tile,'age',`${road.id}:${Math.round(road.box[0])},${Math.round(road.box[1])}`,middle(counts,n));
 }
 
 /** Byte map of age over bounds at size^2. */
-export function pavementAge(tile,bounds,size) {
+export function pavementAge(tile,bounds,size,aggregate=null) {
   const out=new Uint8Array(size*size).fill(120),{imagery,vectors}=tile;
   if (!imagery) return out;
   const area=bounds.map((v,i)=>i<2?v-PAD:v+PAD),grid=createGrid(area,STEP,Float32Array),{cols,rows,data,bounds:[w,n]}=grid,ground=groundToneOf(imagery),q={};
@@ -38,15 +51,20 @@ export function pavementAge(tile,bounds,size) {
   const known=readRoads(vectors.roads,tile.padded);
   for (const road of vectors.roads.filter(r=>HALF[r.cls] && r.cls!=='service' && overlaps(r.box,area,12) && known.has(r)).sort((a,b)=>RANK[b.cls]-RANK[a.cls] || (String(a.id)<String(b.id)?-1:1))) {
     const v=streetLevel(tile,road);
-    if (v!=null) fillPolygon(grid,corridor(road.points,HALF[road.cls]+3,{cap:'butt'}).map(fromRing),v);
+    const through=aggregate && (road.cls==='motorway' || road.cls==='trunk') && !road.bridge && !road.tunnel;
+    if (v==null && !through) continue;
+    const rings=corridor(road.points,HALF[road.cls]+3,{cap:'butt'}).map(fromRing);
+    if (v!=null) fillPolygon(grid,rings,v);
+    if (through) fillPolygon(aggregate,rings,218);
   }
   const evidence=evidenceOf(tile);
   for (const lot of vectors.parking) {
     if (!overlaps(lot.box,area)) continue;
-    const list=[];
-    for (const p of evidence.samples(lot,{inset:1.5})) if (p.l>50 && grey(p.r,p.g,p.b)) list.push(p.l);
-    if (list.length<12) continue;
-    fillPolygon(grid,[lot.outer,...(lot.holes ?? [])],decide(tile,'age',`${lot.id}:${Math.round(lot.box[0])},${Math.round(lot.box[1])}`,level(middle(list))));
+    const counts=[0,0,0,0];
+    let count=0;
+    for (const p of evidence.samples(lot,{inset:1.5})) if (p.l>50 && grey(p.r,p.g,p.b)) {counts[bin(p.l)]++;count++;}
+    if (count<12) continue;
+    fillPolygon(grid,[lot.outer,...(lot.holes ?? [])],decide(tile,'age',`${lot.id}:${Math.round(lot.box[0])},${Math.round(lot.box[1])}`,middle(counts,count)));
   }
   // Two pavements meet over a few metres.
   const a=data,b=new Float32Array(a.length);

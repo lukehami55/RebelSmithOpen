@@ -11,6 +11,17 @@ const street={id:'s',points:[[100,-200],[100,400]],cls:'secondary',service:'',li
 const tile=(tx,rails,far=()=>50)=>({bounds:[tx*256,0,tx*256+256,256],padded:[tx*256-64,-64,tx*256+320,320],far,rawHeight:far,vectors:{rails},surfaceAt:x=>Math.abs(x-100)<6?'road':'ballast',height:()=>50});
 const lattice={bounds:[-64,-64],side:193,step:2};
 
+test('only a sustained green reservation outside the roadway gets a planted track bed',()=>{
+  for (const kind of ['tram','light_rail']) for (const [offset,green] of [[0,true],[4,true],[4,false]]) {
+    const net=buildNetwork([street]),x=100+(offset?net.edges[0].half+offset:0);
+    const t=tile(0,[rail('a',[[x,0],[x,240]],{kind})]);
+    t.imagery={ndvi:(x,z)=>green || z<10?.45:.05};
+    const {beds}=planRails(t,net);
+    assert.equal(beds.some(b=>b.finish==='turf-green'),offset>0 && green);
+    if (!offset) assert.ok(beds.some(b=>b.finish==='concrete'));
+  }
+});
+
 test('only sustained bare shoulders widen a freight bed, clear of mapped paths',()=>{
   const t=tile(0,[rail('a',[[0,100],[252,100]])]),network=buildNetwork([]);
   const cover=(x,z)=>areaOf(intersect(planRails(t,network).region,rectRegion([x,z,x+1,z+1])));

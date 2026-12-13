@@ -5,6 +5,18 @@ import {buildWheel} from './wheel.js';
 import {pod} from './parts.js';
 import {M,Shell} from './shell.js';
 
+test('far family cars retain their actual crowns within their original triangle counts',()=>{
+  for (const [type,limit] of Object.entries({hatch:186,suv:200,pickup:214,minivan:200,trailer:212})) {
+    const mesh=buildBody(type,'far'),spec=SPECS[type];
+    assert.equal(Math.max(...mesh.p.filter((v,i)=>i%3===1)),spec.height,type);
+    assert.ok(mesh.triangles<=limit,type);
+    if (spec.trailer) for (const side of [-1,1]) {
+      const outside=mesh.p.filter((v,i)=>i%3===0 && side*v>spec.width/2 && mesh.n[i]===side);
+      assert.ok(outside.length>=20);
+    }
+  }
+});
+
 test('mirror housings and wheels have outward winding and smooth unit normals',()=>{
   const mirror=new Shell();
   pod(mirror,[0,0,0],[.1,.066,.085],M.paint,{n:12,rows:6,power:.55,back:.35});

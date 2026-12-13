@@ -31,9 +31,12 @@ function portal(sink,F,s,y,w,h,publicDoor,colour,suite) {
 // Door, display and transom share a trading day and a floor datum. On
 // uncased commercial quads a negative aCase.y identifies the shop suite.
 const RECEPTION=/(?:^|_)(?:bank|credit_union|financial|insurance|office|agency|real_estate|medical|clinic|dental|dentist|physician|doctor|optometrist|salon|spa|lawyer|attorney|accountant|hotel|motel)(?:_|$)/;
+const STOCK=/(?:^|_)(?:grocery|supermarket|convenience|pharmacy|drugstore|book|bookstore|liquor|hardware|market)(?:_|$)/;
+const DISPLAY=/(?:^|_)(?:art|gallery|boutique|clothing|florist|jewelry|furniture|fashion|apparel|shoe|showroom)(?:_|$)/;
 export function shopPane(sink,F,floor,unit,food=false,tenant=null) {
-  const suite={floor,id:(unit&255)+(food?256:0)};
-  const reception=!food && RECEPTION.test(tenant?.place?.category);
+  const kind=tenant?.place?.category,reception=!food && RECEPTION.test(kind);
+  const layout=food || !kind?0:reception?1:STOCK.test(kind)?2:DISPLAY.test(kind)?3:0;
+  const suite={floor,id:(unit&255)+(food?256:0),layout};
   return (s,y,w,h,type,frame,seed,depth)=>pane(sink,F,s,y,w,h,reception && type===OPEN.store?OPEN.lobby:type,frame,seed,depth,.014,suite);
 }
 
@@ -66,7 +69,9 @@ export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014,suite=nul
     sink.lastPane={b,base,F,s,y,w,h,o};
     if (suite) for (let i=base;i<base+4;i++) {
       b.y[i*2]=y-suite.floor;
-      b.y[i*2+1]=-1-suite.id;
+      // Upper bits identify the interior even through a glass door.
+      // Its lamp and threshold keep their original 9-bit lighting key.
+      b.y[i*2+1]=-1-suite.id-512*(suite.layout ?? 0);
     }
   }
   if (type===OPEN.door || type===OPEN.doorLite || type===OPEN.sidelite) entryFittings(sink,F,s,y,w,type===OPEN.sidelite);

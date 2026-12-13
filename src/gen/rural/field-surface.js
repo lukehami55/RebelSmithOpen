@@ -20,11 +20,16 @@ export function fieldSurface(tile,fields) {
   const nodes=new Map(),rgb=[0,0,0],photo=tile.imagery;
   const left=Math.floor(grid.w/8),top=Math.floor(grid.n/8);
   const width=Math.ceil(grid.e/8)-left+1,height=Math.ceil(grid.s/8)-top+1;
+  // Most field tiles have one parcel. Its samples fit in a small dense
+  // array, avoiding four map lookups per cover pixel and row bundle.
+  const single=plots.length===1?new Float64Array(width*height).fill(NaN):null;
+  const rows=plots.map(f=>!f.circle && f.across>0 && f.across<=2.55?
+    [Math.round(f.yaw*180/Math.PI),Math.round(f.across*100)]:null);
   // Measure a bounded contrast, never copy photo colours. Exclude black
   // shadows, blown highlights and pixels from neighbouring parcels.
   function sample(id,i,j) {
-    const key=(id*height+j-top)*width+i-left;
-    if (nodes.has(key)) return nodes.get(key);
+    const key=((id-1)*height+j-top)*width+i-left;
+    if (!single && nodes.has(key)) return nodes.get(key);
     let sum=0,count=0;
     for (const [a,b] of [[0,0],[3,1],[-3,-1],[1,-3],[-1,3]]) {
       const x=i*8+a,z=j*8+b;
@@ -36,18 +41,31 @@ export function fieldSurface(tile,fields) {
       count++;
     }
     const value=count?sum/count:0;
-    nodes.set(key,value);
+    if (single) single[key]=value;
+    else nodes.set(key,value);
     return value;
   }
   function vigor(id,x,z,d) {
     let value=0;
     if (photo?.color) {
       const i=Math.floor(x/8),j=Math.floor(z/8),a=x/8-i,b=z/8-j;
-      value=(sample(id,i,j)*(1-a)+sample(id,i+1,j)*a)*(1-b)
-        +(sample(id,i,j+1)*(1-a)+sample(id,i+1,j+1)*a)*b;
+      if (single) {
+        const k=(j-top)*width+i-left;
+        if (Number.isNaN(single[k])) sample(id,i,j);
+        if (Number.isNaN(single[k+1])) sample(id,i+1,j);
+        if (Number.isNaN(single[k+width])) sample(id,i,j+1);
+        if (Number.isNaN(single[k+width+1])) sample(id,i+1,j+1);
+        value=(single[k]*(1-a)+single[k+1]*a)*(1-b)+(single[k+width]*(1-a)+single[k+width+1]*a)*b;
+      } else {
+        value=(sample(id,i,j)*(1-a)+sample(id,i+1,j)*a)*(1-b)
+          +(sample(id,i,j+1)*(1-a)+sample(id,i+1,j+1)*a)*b;
+      }
     }
-    // Turn strip, with a narrower compacted wheel track set back from the edge.
-    return clamp(value-.48*Math.max(0,1-d/6)-.32*Math.max(0,1-Math.abs(d-4)/1.5),-1,1);
+    // A healthier stand grows closer to its boundary. Use the same
+    // interpolated evidence for the near plants and the distant ground.
+    if (d>=8) return value;
+    const edge=d+value*1.2;
+    return clamp(value-.48*Math.max(0,1-edge/6)-.32*Math.max(0,1-Math.abs(edge-4)/1.5),-1,1);
   }
   return {
     at(x,z) {
@@ -60,14 +78,14 @@ export function fieldSurface(tile,fields) {
       for (let j=0,o=0;j<size;j++) for (let i=0;i<size;i++,o+=4) {
         const x=w+(i+.5)*cell,z=n+(j+.5)*cell,k=grid.index(x,z),id=owner[k];
         if (!id || data[plane+o+3]<100) continue;
-        const field=plots[id-1],d=distance[k],m=3*plane+o;
+        const row=rows[id-1],d=distance[k],m=3*plane+o;
         const wet=2*plane+o;
         data[wet]=clamp(Math.round(data[wet]+vigor(id,x,z,d)*70),0,255);
         // Without a trunk the two unused offset bytes hold whole degrees
         // and centimetres. Zero pitch means no known straight planting.
-        if (!data[m+2] && !field.circle && field.across>0 && field.across<=2.55) {
-          data[m]=Math.round(field.yaw*180/Math.PI);
-          data[m+1]=Math.round(field.across*100);
+        if (!data[m+2] && row) {
+          data[m]=row[0];
+          data[m+1]=row[1];
         }
       }
     },

@@ -69,6 +69,7 @@ export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
     const l=evidence?brightness(points,evidence):null,odd=hashPoint(...fixedOf(d.x,d.z,tile?.origin),17)%100<22;
     d.finish=(l==null?usual!==odd:l>(usual?1.02:1.14))?'concrete':'asphalt';
     if (d.finish==='concrete') concrete.push(d.region);
+    else if (d.apron && d.street>=4.4 && d.edge?.curbed) concrete.push(d.apron);
     claimed.push(d.region);
   }
   const pale=concrete.length?intersect(union(...concrete),region):[];

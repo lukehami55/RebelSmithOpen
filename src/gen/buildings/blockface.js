@@ -169,6 +169,7 @@ export function settleFaces(records) {
   }
   for (const [r,{v,front,zero}] of verdict) {
     const {f,face:F}=r,kind=r.kind,s=F.sides[front],floors=f.levels || (f.height?Math.round(f.height/3.7):0);
+    if (kind==='warehouse' && /^(warehouse|industrial|factory|boathouse|hangar)$/.test(f.kind) && F.trade<.5) continue;
     if (front<0 || TAGGED.test(f.kind) && !(F.run>2 && /^(house|detached)$/.test(f.kind))) continue;
     const open=s.width,tight=F.run>1 || zero && F.sides.some((q,i)=>(i+front)%2 && q.party>0);
     if (v>=2.5 && SHOPS.has(kind) && f.area>=48 && open>3.4 && zero && (tight || v>=2.8 && f.lot.parking<.2) && !(kind==='garage' && F.trade<.4)) {
@@ -186,6 +187,21 @@ export function settleFaces(records) {
     }
   }
   fillGaps(verdict);
+  // Party-wall neighbours along the same street are much stronger evidence
+  // than a neighbourhood median. Never propagate an inferred value.
+  for (const r of records) {
+    if (!['rowhouse','townhouse','mainstreet'].includes(r.kind) || r.f.height || r.f.levels || r.front==null || r.face.run<3) continue;
+    const side=r.face.sides[r.front],levels=[];
+    for (const n of r.face.chain) {
+      if (n.kind!==r.kind || n.front==null || !(n.f.levels>=1 && n.f.levels<=4) || n.f.area<r.f.area*.55 || n.f.area>r.f.area*1.8) continue;
+      const q=n.face.sides[n.front];
+      if (q.nx*side.nx+q.nz*side.nz>.9 && q.width>side.width*.6 && q.width<side.width*1.65) levels.push(n.f.levels);
+    }
+    if (levels.length<2) continue;
+    levels.sort((a,b)=>a-b);
+    const k=levels[levels.length>>1];
+    if (levels.filter(v=>v===k).length>levels.length/2) r.f.adjacentLevels=k;
+  }
 }
 /** What stands between shops, on their street and against them, is one of them. */
 function fillGaps(verdict) {

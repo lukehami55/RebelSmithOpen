@@ -7,6 +7,7 @@ import {corners} from '../src/gen/ground/lots/stalls.js';
 import {makeFrame} from '../src/gen/recreation/geometry.js';
 import {COURTS, courtFrames, planCourt} from '../src/gen/recreation/plan-court.js';
 import {planPlayground} from '../src/gen/recreation/plan-playground.js';
+import {planMarket} from '../src/gen/recreation/plan-market.js';
 import {assemble} from '../src/gen/recreation/assemble.js';
 import {poolFrom} from '../src/gen/yards/plan.js';
 import {planPool} from '../src/gen/recreation/plan-pool.js';
@@ -34,6 +35,15 @@ function fromRecipe(recipe,ground=tile()){
 }
 
 export const examples={
+ market:{name:'Plaza market',scope:'Optional event',source:src+'gen/recreation/plan-market.js',
+ guide:['Choose a clear, pedestrian-only plaza.','Fit temporary stalls along its edges.','Leave the centre open for visitors.'],
+ inputs:{length:range('Length (m)',27,10,50),depth:range('Depth (m)',16,9,24),rotation:range('Rotation (°)',0,0,90,5)},
+ run(o){
+ const f=frames(o.length,o.depth,o.rotation*Math.PI/180),plaza={outer:f.rect(-f.hu,-f.hv,f.hu,f.hv),holes:[]};
+ const out=fromRecipe(planMarket({id:'preview',active:true,plaza,clear:()=>true}));
+ out.surfaces.push(span(plaza.outer,'market.plaza',colors.walk));
+ return out;
+ }},
  buildings:{name:'Buildings',scope:'Tile generator',source:src+'gen/buildings/index.js',guide:['Footprint, mapped use and height.','Classify the building and choose how its parts join.','Generate walls, roof, openings and trim.'],
  inputs:{kind:pick('Mapped use','house',['house','apartments','retail','office','industrial','school']),width:range('Width (m)',16,10,32),depth:range('Depth (m)',11,8,25),height:range('Mapped height (m)',7,3,28),shape:pick('Footprint','Wing',['Rectangle','Wing'])},
  run(o){const {width:w,depth:d}=o,outer=o.shape==='Wing'?[[-w/2,-d/2],[w/2,-d/2],[w/2,0],[w/6,0],[w/6,d/2],[-w/2,d/2]]:rect(0,0,w,d);

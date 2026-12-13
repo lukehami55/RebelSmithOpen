@@ -137,6 +137,12 @@ export function floatMaterial(time) {
     // The cold smoked-glass swatch takes a sharp sky reflection. Keep the
     // glazing in the opaque instanced draw, alongside the frames and fittings.
     p.fragmentShader=p.fragmentShader.replace('diffuseColor.rgb=c;',`
+      if (vClass>3.2 && vClass<3.3) {
+        // The wet collar stays a few centimetres high on a tall pier.
+        float band=1.-smoothstep(.015,.17,vLocal.y+.13*(broad-.5));
+        c*=mix(vec3(1.),vec3(.41,.54,.43),band);
+        gRough=mix(gRough,.46,band);
+      }
       if (vClass>.5 && vClass<1.5 && vTone.b>1.85*vTone.r && vTone.g>1.5*vTone.r) {
         gRough=.115;gMetal=.78;c=mix(c,vec3(.31,.39,.42),.44);
       }
@@ -164,6 +170,12 @@ export function floatMaterial(time) {
         #endif`)
       .replace('#include <project_vertex>',`
         #ifdef USE_INSTANCING
+        // Pile shafts use their free palette index for the signed distance
+        // from foot to water. Keep hardware, dry posts and boats unchanged.
+        if (aVariant.x<0. && uv.y==3.) {
+          vClass=3.25;
+          vLocal.y=position.y*instanceMatrix[1].y+aVariant.x;
+        }
         if (uv.y==5.) transformed.x+=transformed.y*.23*mod(floor(aVariant.x+.5),3.);
         // Tackle has the hull's origin for ownership but stays on the dock.
         if (aVariant.y<0.) transformed.z-=aVariant.y;
