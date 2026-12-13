@@ -1,7 +1,7 @@
 // Decodes map tiles into the metre-space features of one window. Nothing here
 // invents geometry: it reads, clips tile seams, joins and classifies.
 import {contains,extent,geoBounds,insidePolygon,overlaps,reaches,toWorld} from './geography.js';
-import {selectBuildings,bindWaterTowerFootprints,joinPieces} from './building-footprints.js';
+import {selectBuildings,bindWaterTowerFootprints,joinPieces,footprintReader} from './building-footprints.js';
 import {areaOf,rectFrame} from '../gen/recreation/geometry.js';
 import {passagesOf} from '../gen/garages/passage.js';
 import {discoverLandmarks} from './landmarks.js';
@@ -217,14 +217,15 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   out.pitches.push(...openPitches(layers[3],out.pitches,grow(SITE_REACH),origin));
   // Centres and sizes over a wider reach decide how built-up a street is.
   out.built=[];
+  const footprint=footprintReader(origin);
   for (const tile of layers[0]) for (const f of tile.building ?? []) if (f.type===3 && reaches(f,padded,origin,BUILT_REACH)) for (const p of f.geom) {
-    const outer=p.outer.map(([lat,lon])=>toWorld(lat,lon,origin)),box=extent(outer);
+    const {outer,box}=footprint(p);
     // `solid`: something a street must keep clear of, however far off it stands.
     if (overlaps(box,padded,BUILT_REACH)) out.built.push({id:f.tags.id ?? f.id,box,area:(box[2]-box[0])*(box[3]-box[1])*.75,outer,solid:!(f.tags.min_height>2) && !/^(roof|canopy|shelter|kiosk)$/.test(f.tags.class ?? '') && !/^(true|1)$/.test(String(f.tags.is_underground ?? '')) && (box[2]-box[0])*(box[3]-box[1])>90});
   }
-  Object.assign(out,selectBuildings(layers[0],layers[3],owned,origin));
+  Object.assign(out,selectBuildings(layers[0],layers[3],owned,origin,{read:footprint}));
   // Footprints just outside the window still shape driveways, lots and clearances.
-  out.nearBuildings=selectBuildings(layers[0],layers[3],padded,origin,{touching:true}).buildings;
+  out.nearBuildings=selectBuildings(layers[0],layers[3],padded,origin,{touching:true,read:footprint}).buildings;
   applyGarages(out,owned,padded);
   // Fences are drawn panel by panel, so every tile a fence crosses must know it.
   const around=discoverLandmarks(layers[2],[],grow(SITE_REACH),origin),wide=around.features;

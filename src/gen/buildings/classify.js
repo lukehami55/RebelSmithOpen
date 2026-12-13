@@ -148,7 +148,11 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
   if (kind==='parking') return {storeys:levels || (f.height>3?Math.max(1,Math.round(f.height/3.2)):area>2500?4:2),mapped};
   if (kind==='mainstreet') {
     const tall=f.height || (f.typical?Math.min(12,f.typical*(.85+random()*.25)):0),s=levels || (!mapped && f.adjacentLevels) || (tall?Math.max(1,Math.min(5,Math.round((tall-.6)/3.9))):f.region.arid || f.region.warm?1+Math.floor(random()*1.4):1+Math.floor(random()*1.9));
-    return {storeys:s,mapped,height:f.height>3 && f.height<s*5.5 && f.height>s*3?f.height:s*3.8+.9};
+    // Older attached shops can have a high sales floor plus a parapet.
+    // Keep their measured cornice instead of shortening an entire block
+    // at the 5.5 m per floor cutoff.
+    const limit=levels>=2 && f.near?.touching && seen && seen.ridge>=tall*.75?s*6.2+1.5:s*5.5;
+    return {storeys:s,mapped,height:f.height>3 && f.height<limit && f.height>s*3?f.height:s*3.8+.9};
   }
   const base={strip:5.4,retail:5.4,bigbox:8.2,pad:4.9,warehouse:area>2500?9.5:6.2,barn:6,school:area>2500?6.2:4.8,civic:5.6,church:7,canopy:5.2}[kind] ?? 5;
   // A level count describes the occupied floors, not the height of the

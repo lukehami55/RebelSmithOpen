@@ -63,12 +63,64 @@ function runs(t,here,test,min) {
   return out;
 }
 
+// A row of mapped trees can identify a paved verge that the road kit
+// would otherwise fill with asphalt. Widen only an existing reservation.
+// The final surface and standing obstacles are checked again at planting.
+function plantedMargins(tile,tracks,segment,reserved,boarding,pits) {
+  const {run,line,box}=segment;
+  if (!tile.vectors.trees?.length) return;
+  const sides=[[],[]];
+  function candidate(x,z,tree) {
+    if (!overlaps(box,[x,z,x,z],6)) return;
+    const q=project(line,x,z);
+    if (!q || q.distance<3 || q.distance>5.8 || q.s<1 || q.s>run.at(-1).s-run[0].s-1) return;
+    const side=q.side,sign=side<0?'leftGap':'rightGap';
+    const p=run.reduce((a,b)=>Math.abs(b.s-run[0].s-q.s)<Math.abs(a.s-run[0].s-q.s)?b:a);
+    if (q.distance>p[sign]+.45 || p[sign]<4) return;
+    const offset=Math.min(q.distance,p[sign]-.85);
+    const px=q.x-side*q.dz*offset,pz=q.z+side*q.dx*offset;
+    if (tracks.some(t=>t!==segment.t && overlaps(t.box,[px,pz,px,pz],3.1) &&
+        project(t.points,px,pz)?.distance<3.1)) return;
+    const group=sides[side<0?0:1];
+    if (!tree && group.some(a=>Math.abs(a.s-q.s)<3)) return;
+    group.push({tree,key:tree ?? (x+','+z),s:q.s,x:px,z:pz,ux:-side*q.dz,uz:side*q.dx});
+  }
+  for (const tree of tile.vectors.trees) candidate(tree[0],tree[1],tree);
+  // Fill gaps in a surveyed row only with high, compact crowns. The
+  // vegetation pass still has to accept the LiDAR return as a tree.
+  if (sides.some(group=>group.length)) for (const c of tile.lidar?.canopies ?? [])
+    if (c.height>=6 && c.height<20 && c.radius>=1.4 && c.radius<5 &&
+        c.density>=.5 && c.crownBase>c.height*.45) candidate(c.x,c.z,null);
+  for (const [i,group] of sides.entries()) {
+    const side=i?1:-1,gap=i?'rightGap':'leftGap';
+    const pins=group.filter(a=>a.tree);
+    if (!pins.length) continue;
+    const hits=group.filter(a=>group.some(b=>Math.abs(a.s-b.s)>3 && Math.abs(a.s-b.s)<25) &&
+      (a.tree || pins.some(b=>Math.abs(a.s-b.s)<40)));
+    if (!hits.length) continue;
+    const strips=runs({...segment.t,list:run},[],p=>p[gap]>=3.8 &&
+      hits.some(h=>Math.abs(p.s-run[0].s-h.s)<13),5);
+    for (const strip of strips) {
+      const at=(p,d)=>[p.x-side*p.dz*d,p.z+side*p.dx*d];
+      const outer=[...strip.run.map(p=>at(p,1.6)),...strip.run.toReversed().map(p=>at(p,Math.min(6.9,p[gap])))];
+      const bed={outer,box:extent(outer),holes:[],kind:'flat',finish:'concrete'};
+      boarding.push(bed);
+      reserved.push(clip.polygonRegion([bed]));
+      for (const {key,tree,s,...pit} of hits) if (s>=strip.run[0].s-run[0].s && s<=strip.run.at(-1).s-run[0].s) {
+        const taxon=pins[0].tree[2]?.taxon;
+        if (!tree && taxon && pins.every(p=>p.tree[2]?.taxon===taxon)) pit.taxon=taxon;
+        pits.set(key,pit);
+      }
+    }
+  }
+}
+
 // Only between two separate carriageways, with a parallel track clear
 // of both, can inferred median asphalt give way to a transit reservation.
 // A stop on another line, a grade crossing or shared running never does it.
 export function transitReservations(tile,tracks) {
   if (!tracks.length) return {};
-  const stops=mappedStops(tile),reserved=[],openings=[],boarding=[],signs=[],paired=[],segments=[];
+  const stops=mappedStops(tile),reserved=[],openings=[],boarding=[],signs=[],paired=[],segments=[],treePits=new Map();
   for (const t of tracks) {
     if (t.inactive) continue;
     const here=stops.filter(s=>overlaps(t.box,s.box,2) && project(t.points,...s.point).distance<1.6);
@@ -90,6 +142,7 @@ export function transitReservations(tile,tracks) {
     for (const q of run) q.reserved=q.street=true;
     reserved.push(clip.corridor(line,1.6));
     if (!run.some(q=>q.green)) {
+      plantedMargins(tile,tracks,segment,reserved,boarding,treePits);
       for (const other of paired) for (const outer of betweenTracks(segment,other)) {
         reserved.push(clip.polygonRegion([{outer}]));
         boarding.push({outer,box:extent(outer),holes:[],kind:'flat',finish:'concrete'});
@@ -121,7 +174,7 @@ export function transitReservations(tile,tracks) {
     }
   }
   if (!reserved.length) return {};
-  return {reserved:clip.union(...reserved),railOpenings:clip.union(...openings),boarding,signs};
+  return {reserved:clip.union(...reserved),railOpenings:clip.union(...openings),boarding,signs,treePits};
 }
 
 // Check the finished cut. A painted bay, service driveway or footpath

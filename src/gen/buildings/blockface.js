@@ -165,6 +165,24 @@ export function shopScore(r) {
 }
 
 const SHOPS=new Set(['house','rowhouse','townhouse','tripledecker','apartment','civic','warehouse','barn','pad','retail','strip','office','mainstreet','garage','midrise']);
+// Street trees can cover the entire strip sampled for a front yard.
+// A multi-storey shop in a continuous row still needs an occupied upper
+// wall. Check this after the business lookup, which can choose a pad.
+export function keepUpperFloors(r) {
+  if (!/^(pad|strip|retail|mainstreet)$/.test(r.kind) || r.parts || r.b.part || r.wharf || r.biz?.fuel ||
+      r.f.area<65 || r.f.area>3300 || r.f.levels===1 || r.f.zone.industrial ||
+      /^(kiosk|shed|mall|supermarket|warehouse|industrial|garage|roof|canopy)$/.test(r.b.kind)) return;
+  const {f,face}=r;
+  const mapped=f.levels>=2 && f.levels<=6;
+  if (!mapped && (f.levels || !(f.height>=9 && f.height<=25) || face.run<3 ||
+      !(f.downtown || face.trade>.4 && f.zone.commercial) || f.seen?.good && !f.seen.flat)) return;
+  const i=faceFront(r),side=face.sides[i];
+  if (!side || side.width<3.4 || side.street.weight<.5 || side.street.d>32 || side.lot ||
+      face.run<2 && (!mapped || f.lot.parking>.1 || !r.zero)) return;
+  r.kind='mainstreet';
+  r.front=i;
+}
+
 /** Settles the kinds (and fronts) of rows after every building was judged alone. */
 export function settleFaces(records) {
   const verdict=new Map();

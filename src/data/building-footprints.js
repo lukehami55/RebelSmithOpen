@@ -6,7 +6,8 @@ const metres=value=>{
   const number=Number(value);
   return Number.isFinite(number) && number>0 ? number : 0;
 };
-const paint=value=>typeof value==='string' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(value) ? value : '';
+const paint=value=>typeof value==='string' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(value)
+  ? value.length===4?value.replace(/[\da-f]/gi,'$&$&'):value : '';
 const footprintArea=ring=>Math.abs(ring.reduce((sum,[x,z],i)=>{
   const [a,b]=ring[(i+1)%ring.length];
   return sum+x*b-a*z;
@@ -105,20 +106,35 @@ function footprintIndex() {
   };
 }
 
-function tileFootprints(tiles,layer,source,bounds,origin) {
+// Each tile reads the same map polygons for street clearance, building
+// ownership and the surrounding lots. Share only projected coordinates.
+// Each selection still owns its mutable tags, parts and clipping decisions.
+export function footprintReader(origin) {
+  const polygons=new Map(),project=ring=>ring.map(([lat,lon])=>toWorld(lat,lon,origin));
+  return p=>{
+    let q=polygons.get(p);
+    if (!q) {
+      const outer=project(p.outer);
+      polygons.set(p,q={outer,box:extent(outer)});
+    }
+    return q;
+  };
+}
+
+function tileFootprints(tiles,layer,source,bounds,origin,read) {
   const footprints=[];
   for (const tile of tiles) for (const f of tile[layer] ?? []) {
     if (f.type!==3) continue;
     const t=f.tags;
     if (!reaches(f,bounds,origin,35) || flag(t.is_underground) || t.location==='underground') continue;
     for (const p of f.geom) {
-      const project=ring=>ring.map(([lat,lon])=>toWorld(lat,lon,origin));
-      const outer=project(p.outer);
-      const box=extent(outer), area=footprintArea(outer);
+      const q=read(p),{outer,box}=q;
+      const area=q.area??=footprintArea(outer);
       if (outer.length<3 || !Number.isFinite(area) || area<.25 || !overlaps(box,bounds,35)) continue;
       const part=layer==='building_part';
+      q.holes??=p.holes.map(ring=>ring.map(([lat,lon])=>toWorld(lat,lon,origin)));
       footprints.push({
-        outer,holes:p.holes.map(project),box,area,source,part,
+        outer,holes:q.holes,box,area,source,part,
         id:t.id ?? f.id,
         parentId:part ? t.building_id : undefined,
         hasParts:flag(t.has_parts),
@@ -230,12 +246,12 @@ function passages(under,parent,low) {
 }
 
 /** touching: every footprint that reaches into bounds, however far its centre; else those whose centre lies inside. */
-export function selectBuildings(overture,open,bounds,origin,{touching=false}={}) {
+export function selectBuildings(overture,open,bounds,origin,{touching=false,read=footprintReader(origin)}={}) {
   // A building's parts are read as far as they go, wherever its tile ends.
   const wide=bounds.map((v,i)=>i<2?v-PART_REACH:v+PART_REACH);
-  const parts=joinPieces(tileFootprints(overture,'building_part','Overture',wide,origin));
-  const primary=attachParts(joinPieces(tileFootprints(overture,'building','Overture',wide,origin)).filter(b=>overlaps(b.box,bounds,35)),parts,bounds);
-  const fallback=tileFootprints(open,'building','OpenFreeMap',bounds,origin);
+  const parts=joinPieces(tileFootprints(overture,'building_part','Overture',wide,origin,read));
+  const primary=attachParts(joinPieces(tileFootprints(overture,'building','Overture',wide,origin,read)).filter(b=>overlaps(b.box,bounds,35)),parts,bounds);
+  const fallback=tileFootprints(open,'building','OpenFreeMap',bounds,origin,read);
   const index=footprintIndex(), selected=[];
   const owned=feature=>touching?overlaps(feature.box,bounds):contains(bounds,...centerOf(feature.box));
   let merged=0;

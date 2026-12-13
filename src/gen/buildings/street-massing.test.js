@@ -7,7 +7,7 @@ import {massesOf} from './parts-horizon.js';
 import {seats} from './parts-stadium.js';
 import {compactStoop} from './residential.js';
 import {classify,massing} from './classify.js';
-import {settleFaces} from './blockface.js';
+import {keepUpperFloors,settleFaces} from './blockface.js';
 import {towerFinish} from './finishes.js';
 import {towerBalconies,piers} from './highrise.js';
 import {kindWall} from './parts-kinds.js';
@@ -15,6 +15,26 @@ import {WALL} from './style.js';
 
 const colour=[.35,.32,.31],e=ringEdges([[0,-12],[36,-12],[36,0],[0,0]])[2];
 const depths=m=>new Set([...m.position].filter((v,i)=>i%3===2).map(t=>Math.round(t*100)));
+
+test('street trees and a ground-floor business do not flatten a mapped shop row',()=>{
+  const side={street:{d:10,score:1,weight:1},green:.9,len:6,width:6,party:0,lot:false,nx:1,nz:0};
+  const face={sides:[side],run:3,trade:1,chain:[]};
+  const f={area:190,levels:4,near:{touching:2},zone:{commercial:true},height:22.3,
+    lot:{parking:0},seen:{good:true,ridge:21},region:{}};
+  const r={f,b:{kind:'commercial'},kind:'pad',face};
+  keepUpperFloors(r);
+  assert.equal(r.kind,'mainstreet');
+  assert.equal(r.front,0);
+  const shape=massing(r.kind,f,()=>0);
+  assert.equal(shape.storeys,4);
+  assert.equal(shape.height,22.3);
+  for (const mod of [{f:{...f,levels:1}},{parts:[{}]},{face:{...face,run:1}},
+    {face:{...face,sides:[{...side,street:null}]}},{biz:{fuel:true}}]) {
+    const other={...r,kind:'pad',...mod};
+    keepUpperFloors(other);
+    assert.equal(other.kind,'pad');
+  }
+});
 
 test('a measured commercial roof wins over a typical one-floor height',()=>{
   const f={region:{},levels:1,height:8.7,seen:{good:true,flat:true}};

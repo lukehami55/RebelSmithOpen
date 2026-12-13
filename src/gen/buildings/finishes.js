@@ -4,7 +4,7 @@ import {hashPoint,hashString,rng,pick,weighted} from '../../core/rng.js';
 import {paintOf} from './roofcolour.js';
 import {mainstreetFinish} from './mainstreet-style.js';
 import {WALLS,ROOFS,ACCENT,rgb,nearest} from './palette.js';
-import {WALL,ROOF,mappedWall,mix,luminance,brickColour,stoneColour,stuccoColour,sidingColour,adobeColour,commercialWall,accentColour,houseStyle} from './style.js';
+import {WALL,ROOF,fitRoof,mappedWall,mix,luminance,brickColour,stoneColour,stuccoColour,sidingColour,adobeColour,commercialWall,accentColour,houseStyle} from './style.js';
 
 export const finishStream=p=>rng((p.f.seed^0xF1A5)>>>0);
 const FLAT=[...ROOFS.membrane,...ROOFS.gravel];
@@ -42,6 +42,17 @@ export function towerUse(p) {
   if (/^(hospital|medical|clinic)$/.test(b.kind)) return 'medical';
   if (p.kind==='hotel' || /^(hotel|motel)$/.test(b.kind) ||
       /^(hotel|motel|resort|lodging|inn)(_|$)/.test(anchor?.place?.category)) return 'hotel';
+  // A restaurant can be the highest-ranked business at a hotel address.
+  // Require a lodging record agreeing with the building name, since a
+  // booking agent or a short-term rental alone says little about a tower.
+  if (b.name && p.biz?.tenants?.some(t=>{
+    if (!(t.place?.confidence>=.8) || !/^(hotel|motel|resort|lodging|inn)(_|$)/.test(t.place.category)) return false;
+    const words=new Set(b.name.toLowerCase().match(/[\p{L}\d]+/gu));
+    const name=new Set((t.text || '').toLowerCase().match(/[\p{L}\d]+/gu));
+    let hits=0;
+    for (const w of name) if (w.length>2 && !/^(the|hotel|inn|resort|motel)$/.test(w) && words.has(w)) hits++;
+    return hits>=2;
+  })) return 'hotel';
   if (/^(apartments?|residential|dormitory|condo)/.test(b.kind)) return 'residential';
   if (/^(school|university|college|library|civic|public|government)$/.test(b.kind)) return 'public';
   if (zone?.medical && p.f.area>700 && !/^(retail|commercial|parking)$/.test(b.kind)) return 'medical';
@@ -76,19 +87,66 @@ export function towerFinish(p) {
     floorH:residential || use==='hotel'?3.1:3.75+random()*.25,frame:random()<.6?[.05,.05,.05]:[.4,.4,.4]};
 }
 
-/** -> {style (house finishes, all classes), finish (class specific), roof:{colour,code}} */
+// Resolve explicit materials after the ordinary finish draws. Changing
+// one mapped colour must not reroll the canopy, windows or adjacent shops.
+function mappedFinishes(p,style,finish,wall) {
+  const b=p.b;
+  if (b.roofMaterial || b.roofColor) {
+    const m=String(b.roofMaterial ?? '').toLowerCase();
+    const code=/metal|copper|steel|zinc|\btin\b|alumini?um/.test(m)?ROOF.seam:
+      /shingle|slate/.test(m)?ROOF.shingle:/tile|terracotta/.test(m)?ROOF.tile:
+      /gravel/.test(m)?ROOF.gravel:/membrane|rubber|bitumen|concrete/.test(m)?ROOF.membrane:null;
+    const colour=/^#[\da-f]{6}$/i.test(b.roofColor)?rgb(b.roofColor):null;
+    if (code!=null || colour) {
+      const roof=finish.roof;
+      style.roofCode=code ?? style.roofCode;
+      style.roof=fitRoof(colour ?? p.seen ?? style.roof,style.roofCode);
+      if (roof) {
+        roof.code=code ?? roof.code;
+        roof.colour=fitRoof(colour ?? p.seen ?? roof.colour,roof.code);
+      }
+      if (finish.seam) finish.seam=fitRoof(colour ?? p.seen ?? finish.seam,ROOF.seam);
+    }
+  }
+  if (!(wall || b.facadeMaterial) || p.wharf==='tickets') return;
+  if (!/^(pad|mainstreet|strip|retail|bigbox|school|civic|warehouse|barn|apartment)$/.test(p.kind)) return;
+  const mat=b.facadeMaterial ?? '';
+  const code=/metal|steel|alumini?um/.test(mat)?WALL.metal:/concrete/.test(mat)?WALL.concrete:WALL[wall?.clad];
+  if (code==null && !wall?.colour) return;
+  const target=wall?.colour ?? finish.pal?.wall ?? finish.colour ?? finish.pal?.lower?.colour;
+  const entries=code===WALL.metal?WALLS.metal:code===WALL.concrete?WALLS.concrete:
+    code===WALL.stone?WALLS.stone:code===WALL.brick?[...WALLS.brick,...WALLS.brickTan]:
+    code===WALL.stucco?WALLS.stucco:[...WALLS.commercial,...WALLS.sidingDeep];
+  const colour=nearest(entries,target);
+  const apply=f=>{f.code=code ?? f.code;f.colour=colour;};
+  if (finish.colour) apply(finish);
+  if (finish.metal!=null) finish.metal=finish.code===WALL.metal;
+  const {pal,main}=finish;
+  if (pal?.wall) {pal.code=code ?? pal.code;pal.wall=colour;}
+  if (pal?.lower) {apply(pal.lower);apply(pal.upper);}
+  if (main) {
+    apply(main.side);
+    for (const front of main.fronts) apply(front);
+  }
+}
+
+/** -> {style (house finishes, all classes), finish (class specific), certain} */
 export function finishOf(p) {
   const random=finishStream(p),g=p.district.group,kind=p.kind;
-  const style=houseStyle(p.district,p.model,random,{storeys:p.massing.storeys,roofSeen:p.seen,mapped:mappedWall(p.b),shore:p.shore,painted:p.tint?.share>.45 && p.tint.cool?paintOf(p.tint):null});
+  const stated=mappedWall(p.b);
+  // On commercial walls the shop palette below owns the cladding. A
+  // house's garage trim draw depends on its wall tone and would otherwise
+  // shift the stream before the first shopfront.
+  const mapped=/^(pad|mainstreet|strip|retail|bigbox)$/.test(kind)?null:stated;
+  const style=houseStyle(p.district,p.model,random,{storeys:p.massing.storeys,roofSeen:p.seen,mapped,shore:p.shore,painted:p.tint?.share>.45 && p.tint.cool?paintOf(p.tint):null});
   let finish={};
   switch (kind) {
     case 'strip': case 'retail': case 'bigbox': case 'pad': case 'mainstreet': {
       const pal=retailPalette(g,random,p.district.adobe);
       finish={pal,roof:flatRoof(p,random),tall:random()<.5};
       if (p.wharf==='tickets') {
-        const mapped=mappedWall(p.b);
-        pal.code=mapped?.clad?WALL[mapped.clad] ?? pal.code:WALL.lap;
-        pal.wall=mapped?.colour ?? (mapped?.clad?pal.wall:mix(pal.wall,rgb('#fbfaf1'),.84));
+        pal.code=stated?.clad?WALL[stated.clad] ?? pal.code:WALL.lap;
+        pal.wall=stated?.colour ?? (stated?.clad?pal.wall:mix(pal.wall,rgb('#fbfaf1'),.84));
         pal.coping=pal.frame=pick(random,['#264961','#355a54','#663831'].map(c=>rgb(c)));
         pal.base=null;
       }
@@ -116,7 +174,6 @@ export function finishOf(p) {
       finish={painted,code,colour:code===WALL.brick?brickColour(random):p.district.adobe?adobeColour(random):south && code===WALL.stucco?stuccoColour(random):commercialWall(random),trim:mix(stoneColour(random),[.6,.58,.53],.5),roof:flatRoof(p,random),
         church:/cathedral|basilica/.test(`${p.b.kind} ${p.b.name ?? ''}`.toLowerCase())?{code:WALL.stone,colour:pick(random,WALLS.ashlar)}:p.district.adobe?{code:WALL.stucco,colour:adobeColour(random)}:south && white<.7?{code:WALL.stucco,colour:stuccoColour(random)}:white<(p.f.area>650?.72:.45)?{code:WALL.brick,colour:brickColour(random)}:white<.86 && p.f.area<700?{code:WALL.lap,colour:WALLS.siding[0]}:{code:WALL.stone,colour:pick(random,WALLS.ashlar)}};
       // A wall colour the map states: the nearest of its material's entries, for the church as for the hall.
-      const stated=mappedWall(p.b);
       if (stated?.colour && kind==='church') {
         const code=stated.clad==='stone'?WALL.stone:stated.clad==='lap'?WALL.lap:stated.clad==='brick'?WALL.brick:null;
         const entries=code===WALL.stone?WALLS.ashlar:code===WALL.lap?WALLS.siding:code===WALL.brick?[...WALLS.brick,...WALLS.brickTan]:[...WALLS.brick,...WALLS.brickTan,...WALLS.ashlar,WALLS.siding[0]];
@@ -142,6 +199,7 @@ export function finishOf(p) {
     }
   }
   // How sure each choice is, for whoever needs to know: a stated colour, a seen roof, or the habits of the region.
-  const stated=mappedWall(p.b),certain={wall:stated?.colour?.length?.9:stated?.clad?.6:p.seen?.35:.25,roof:p.b.roofColor?.85:p.seen?.75:.2};
+  mappedFinishes(p,style,finish,stated);
+  const certain={wall:stated?.colour?.length?.9:stated?.clad?.6:p.seen?.35:.25,roof:p.b.roofColor?.85:p.seen?.75:.2};
   return {style,finish,certain};
 }

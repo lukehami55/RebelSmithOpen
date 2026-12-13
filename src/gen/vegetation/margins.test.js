@@ -14,6 +14,17 @@ import {planMedianBeds} from './plan-medians.js';
 import {FORM_SIZE} from './species.js';
 import {createStreetscapePrototypes} from '../streetscape/pieces.js';
 
+test('a mapped trunk keeps its species and a coincident measured crown supplies height once',()=>{
+  const {tile,site}=fixture();
+  tile.vectors.trees=[[36,38,{taxon:'palm'}]];
+  const crowns=[{x:37,z:38,radius:2.6,height:14.2,source:'lidar',solitary:.8,confidence:.95}];
+  const trees=planTrees(tile,{site,crowns,measured:true});
+  assert.equal(trees.length,1);
+  assert.equal(trees[0].species,'sabal');
+  assert.equal(trees[0].height,14.2);
+  assert.equal(trees[0].x,36);
+});
+
 function fixture() {
   const bounds=[0,0,96,96],grid=makeGrid(bounds,.5);
   const layer=v=>new Float32Array(grid.size).fill(v);

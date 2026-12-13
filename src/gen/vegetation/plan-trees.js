@@ -45,7 +45,7 @@ function atRowEnd(ends,site,x,z,radius) {
 export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near(),orphans=[];
   const ends=measured && rowEnds(tile);
-  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,confidence=null,crownBase=null,aspect=1,yaw=0,openEdge=false,measured:span})=>{
+  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,confidence=null,crownBase=null,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
     if (source!=='mapped' && source!=='lidar' && site.cutAt?.(x,z)) return;
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
@@ -53,7 +53,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     // A tree the map places stands where it was surveyed, sight line or not: only trunks we place keep out of them.
     const surveyed=source==='mapped';
     const bed=ends && source==='lidar' && height>=4 && radius<=3.5 && atRowEnd(ends,site,x,z,radius);
-    let at=bed || (site.settle(x,z,reach,.85,wide,'tree',surveyed) ?? site.settle(x,z,reach,.6,1.3,'tree',surveyed)),pit=null;
+    let at=pit?[pit.x,pit.z]:bed || (site.settle(x,z,reach,.85,wide,'tree',surveyed) ?? site.settle(x,z,reach,.6,1.3,'tree',surveyed));
     // A tree the map, the LiDAR or a clear crown in the photo shows over a paved walk stands in a pit in it; a crown that overhangs the
     // street stands on the walk beneath its edge.
     // Street trees in pits stay street-tree sized: a taller LiDAR "crown" over a walk is a wall or a sign read as one, unless the photograph
@@ -146,17 +146,39 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const built=(tile.vectors.zones?.length ?? 0)>0 || (tile.vectors.buildings?.length ?? 0)>5;
   const halo=(x,z,r)=>x>bounds[0]-r && x<bounds[2]+r && z>bounds[1]-r && z<bounds[3]+r;
 
+  // LiDAR measures the crown. A nearby mapped species identifies the
+  // tree and locates its trunk, even when the crown overhangs the road.
+  const mapped=tile.vectors.trees ?? [];
+  let stems=null;
+  if (measured) for (const tree of mapped) {
+    if (!tree[2]?.taxon && !tile.railPlan?.treePits?.has(tree)) continue;
+    (stems??=new Near()).add({x:tree[0],z:tree[1],tree});
+  }
+  const planted=new Set();
   if (measured) for (const c of crowns) if (!c.low && inside(bounds,c.x,c.z) && !(c.source==='photo' && c.radius<SHRUB)) {
     // Grass running between two surveyed crowns can bridge their masks.
     // On maintained turf keep the opening recorded by the height survey.
     const radius=c.measured && site.lawnAt?.(c.x,c.z)?Math.min(c.radius,c.measured*1.18+.2):c.radius;
-    push(c.x,c.z,{...c,radius,wooded:c.solitary<.3,reach:Math.max(1.2,Math.min(6,c.radius*.95))});
+    const stem=c.source==='lidar' && stems?.nearest(c.x,c.z,Math.min(2.2,radius+.75));
+    if (stem && !planted.has(stem.tree) && inside(bounds,stem.x,stem.z)) {
+      const t=stem.tree[2],species=speciesOfTaxon(t.taxon,palette),pit=site.transitPit?.(stem.tree);
+      if (species || pit) {
+        const count=trees.length;
+        push(stem.x,stem.z,{...c,species,named:!!species,radius:t.radius ?? radius,height:t.height ?? c.height,
+          source:'mapped',reach:2.5},pit);
+        if (trees.length>count) {planted.add(stem.tree);continue;}
+      }
+    }
+    const pit=tile.railPlan?.treePits?.size && c.source==='lidar'?site.transitPit?.(c.x+','+c.z):null;
+    push(c.x,c.z,{...c,radius,wooded:!pit && c.solitary<.3,reach:Math.max(1.2,Math.min(6,c.radius*.95)),
+      species:pit?.taxon?speciesOfTaxon(pit.taxon,palette):c.species},pit);
   }
-  for (const [x,z,t] of tile.vectors.trees ?? []) {
-    if (!inside(bounds,x,z) || index.some(x,z,(o,d)=>d<2.2)) continue;
+  for (const tree of mapped) {
+    const [x,z,t]=tree;
+    if (planted.has(tree) || !inside(bounds,x,z) || index.some(x,z,(o,d)=>d<2.2)) continue;
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),5)),near=canopy?.index.nearest(x,z,3);
     push(x,z,{radius:t.radius ?? near?.radius ?? 2.2+random()*1.8,height:t.height ?? null,finish:near?.finish,species:speciesOfTaxon(t.taxon,palette),named:Boolean(t.taxon || t.leafType),
-      conifer:/needle/.test(t.leafType ?? '')?1:t.leafType?0:near?.conifer ?? .2,source:'mapped',reach:2.5});
+      conifer:/needle/.test(t.leafType ?? '')?1:t.leafType?0:near?.conifer ?? .2,source:'mapped',reach:2.5},site.transitPit?.(tree));
   }
   for (const row of tile.vectors.treeRows ?? []) {
     const [w,n,e,s]=extentOf(row);

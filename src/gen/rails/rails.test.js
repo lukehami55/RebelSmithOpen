@@ -6,12 +6,36 @@ import {buildNetwork} from '../roads/network.js';
 import {areaOf,intersect,rectRegion} from '../ground/clip.js';
 import {medianBodies} from '../streetscape/medians.js';
 import {stopSigns} from './stops.js';
+import {buildSite} from '../vegetation/site.js';
 
 const box=points=>[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))];
 const rail=(id,points,extra={})=>({id,points,kind:'standard_gauge',bridge:false,level:0,box:box(points),...extra});
 const street={id:'s',points:[[100,-200],[100,400]],cls:'secondary',service:'',link:false,oneway:0,bridge:false,level:0,name:'Main',box:[100,-200,100,400]};
 const tile=(tx,rails,far=()=>50)=>({bounds:[tx*256,0,tx*256+256,256],padded:[tx*256-64,-64,tx*256+320,320],far,rawHeight:far,vectors:{rails},surfaceAt:x=>Math.abs(x-100)<6?'road':'ballast',height:()=>50});
 const lattice={bounds:[-64,-64],side:193,step:2};
+
+test('a mapped row can reclaim synthetic asphalt only inside a separate transit median',()=>{
+  const t=tile(0,[rail('rail',[[100,0],[100,250]],{kind:'tram'})]);
+  const roads=[[[89,0],[89,250]],[[111,250],[111,0]]].map((points,id)=>({...street,id,points,box:box(points),oneway:1}));
+  const net=buildNetwork(roads);
+  t.vectors.sites=[{kind:'platform',cls:'tram_stop',point:[100,127],box:[100,127,100,127]}];
+  const row=[[104,88,{}],[104,95,{}],[101,97,{}],[104,165,{}]];
+  t.vectors.trees=row;
+  t.railPlan=planRails(t,net);
+  assert.equal(t.railPlan.treePits.size,2);
+  t.surfaceAt=()=>'court';
+  assert.ok(buildSite(t).transitPit(row[0]));
+  t.surfaceAt=x=>x<104.2?'court':'road';
+  assert.equal(buildSite(t).transitPit(row[0]),null);
+  assert.equal(buildSite(t).transitPit(row[2]),null);
+  t.lidar={canopies:[{x:104,z:104,height:13,radius:3,crownBase:8,density:.7},
+    {x:104,z:112,height:13,radius:3,crownBase:1,density:.7}]};
+  const pits=planRails(t,net).treePits;
+  assert.ok(pits.has('104,104'));
+  assert.ok(!pits.has('104,112'));
+  t.vectors.sites=[];
+  assert.ok(!planRails(t,net).treePits?.size);
+});
 
 test('a tram stop inside a divided road retains its boarding strip and tracks above the kerb',()=>{
   const road=(id,x,reverse=false)=>{

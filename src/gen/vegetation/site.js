@@ -170,6 +170,19 @@ export function buildSite(tile,{masksOnly=false}={}) {
       }
       return null;
     },
+    // Only a surveyed tree on a confirmed transit verge may use the
+    // concrete strip. Never accept asphalt or a displaced crossing.
+    transitPit(tree) {
+      const pit=tile.railPlan?.treePits?.get(tree);
+      if (!pit || !surface) return null;
+      const {x,z,ux,uz}=pit;
+      if (surface(x,z)!=='court' || site.roofAt(x,z)<2.5 ||
+          tile.railPlan.signs?.some(s=>Math.hypot(x-s.x,z-s.z)<2) ||
+          space?.standing('tree',{x,z,r:.3},{gap:.45,y1:6})) return null;
+      for (const d of [-.58,.58]) for (const w of [-.58,.58])
+        if (surface(x+d*ux-w*uz,z+d*uz+w*ux)!=='court') return null;
+      return pit;
+    },
     /** Nearest free spot within `reach` metres, or null. */
     settle(x,z,reach,margin,wall,what='plant',sightless=false) {
       if (site.free(x,z,margin,wall,what,sightless)) return [x,z];

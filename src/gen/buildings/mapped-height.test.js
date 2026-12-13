@@ -1,6 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mappedOr} from './plan.js';
+import {attachedHeight,mappedOr} from './plan.js';
+
+test('a weak ridge across a party wall cannot turn a mapped shop into a tower',()=>{
+  const f={levels:4,wid:7,near:{touching:2},height:48.6,seen:{good:false,eave:6.5}};
+  assert.equal(attachedHeight(f,{}),0);
+  assert.equal(attachedHeight(f,{height:19}),19);
+  for (const mod of [{near:{touching:0}},{wid:28},{levels:0},{seen:{good:true,eave:6.5}},
+    {seen:{good:false,eave:38}}]) assert.equal(attachedHeight({...f,...mod},{}),48.6);
+});
 
 test('returns that read a storey short never lower a mapped height; a map far off is overruled',()=>{
   assert.equal(mappedOr({height:10},7.8,7.8),10);

@@ -85,6 +85,36 @@ function centres(sink,type) {
   return out;
 }
 
+test('independent shops can share a hotel podium, with doors only onto walkable ground',()=>{
+  const p=building(32.2,.61);
+  p.kind='tower';p.b.name='Grand Park Hotel';p.f.zone={};p.era='mid';
+  const e=mainFront(ringEdges(p.reg.ring,p));
+  p.biz={tenants:[{text:'Grand Park Suites',place:{category:'resort',confidence:.95}},
+    ...[2.3,29.9].map((a,i)=>{
+      const [x,z]=e.at(a,-2);
+      return {text:['Books','Stationery'][i],x,z,place:{category:'book_store',confidence:.96}};
+    })]};
+  const s=towerFinish(p);
+  assert.equal(s.use,'hotel');
+  for (const surface of ['sidewalk','road']) {
+    const sink=new Sink();
+    streetLevel({sink,p,e,y0:0,podium:5,baseCode:1,baseColour:grey,random:p.random,seed:p.seed,s,main:true,tile:{surfaceAt:()=>surface},top:18});
+    assert.equal(centres(sink,OPEN.store).length,2);
+    assert.equal(centres(sink,OPEN.entrance).length,surface==='road'?1:3);
+  }
+  const [x,z]=e.at(12,-3);
+  p.biz.tenants.push({text:'Cafe',x,z,food:true,place:{category:'cafe',confidence:.9}});
+  for (const surface of ['sidewalk','road']) {
+    const sink=new Sink();
+    streetLevel({sink,p,e,y0:0,podium:5,baseCode:1,baseColour:grey,random:p.random,seed:p.seed,s,main:false,tile:{surfaceAt:()=>surface},top:18});
+    assert.equal(centres(sink,OPEN.entrance).length,0);
+    assert.equal(centres(sink,OPEN.store).length,surface==='road'?0:7);
+    assert.equal(centres(sink,OPEN.small).length,surface==='road'?0:7);
+  }
+  p.b.name='Grand Office';
+  assert.notEqual(towerUse(p),'hotel');
+});
+
 test('a medical tower has screened rooms and keeps an independently located pharmacy',()=>{
   const p=building(32.2,.61);
   p.kind='tower';p.b.kind='hospital';p.f.zone={medical:true};p.era='mid';

@@ -23,7 +23,7 @@ import {coversOf} from './covers.js';
 import {partsOf,planParts,wantsParts} from './parts.js';
 import {settleFootprints} from './giveway.js';
 import {planServiceCourts} from './service-courts.js';
-import {readFaces,settleFaces,typicalHeights} from './blockface.js';
+import {keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
 import {massParts} from './masses.js';
@@ -174,6 +174,7 @@ export function planBuildings(tile) {
       // Storeys counted on a mast or a spire are worthless (far more than any roof here could hold); a mapped count the roof only
       // undershoots (an older or lower survey part, a parapet missed) is kept: num_floors outranks a LiDAR guess at storeys.
       if (r.f.levels && r.f.levels*3.3>r.obs.ridge*2.5+3) r.f.levels=0;
+      if (!r.parts) r.f.height=attachedHeight(r.f,b);
     }
     if (r.parts) {
       // The largest masses say how tall it is, not its spire.
@@ -212,6 +213,10 @@ export function planBuildings(tile) {
   for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>700 && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside);
   wharves(records,tile.vectors);
   trade(records,tile.vectors.places ?? []);
+  for (const r of records) {
+    const brand=r.biz?.anchor?.brand;
+    if (!brand || !recipeById(brand)?.bays) keepUpperFloors(r);
+  }
   const plans=records.map(r=>planOne(r,tile,ctx,records,owned)).filter(Boolean);
   const covers=coversOf(plans,tile);
   const result={buildings:plans,frontage:plans.map(frontage),byId:new Map(plans.map(p=>[p.id,p])),covers};
@@ -278,7 +283,14 @@ function trade(records,places) {
     // Rooms let over a row of shops do not make the row a hotel.
     const row=r.zero && r.face.run>1 && biz.tenants.length>3;
     const inn=!row && r.f.area>350 && !PUBLIC.test(r.b.kind) && ['retail','office','apartment','strip','bigbox','civic','midrise','tower','warehouse','barn','townhouse'].includes(r.kind)?biz.tenants.find(t=>recipeById(t.brand)?.hotel || /^(hotel|motel|resort|lodging|bed_and_breakfast|inn)/.test(t.place.category ?? '')):null;
-    if (inn) {biz.anchor=inn;biz.tenants=[inn];if (r.kind!=='tower') r.kind='hotel';}
+    if (inn) {
+      biz.anchor=inn;
+      // A hotel can share its podium with independently mapped shops.
+      // The street-wall projection still has to resolve each bay.
+      biz.tenants=[inn,...biz.tenants.filter(t=>t!==inn && t.place?.confidence>=.8 &&
+        (t.food || /(?:^|_)(?:store|pharmacy|shop|boutique|market|grocery|retail|cafe)(?:_|$)/.test(t.place.category)))];
+      if (r.kind!=='tower') r.kind='hotel';
+    }
     const brand=biz.anchor?.brand?recipeById(biz.anchor.brand):null;
     if (inn) continue;
     if (clinicalBlock(r,biz.tenants)) {
@@ -312,6 +324,16 @@ export function mappedOr(b,ridge,seen) {
   const mapped=b.height>0?b.height:0;
   // The eave may read a storey short; the highest returns do not: a ridge more than a quarter under the map's height means the map is high.
   return mapped && Math.max(seen,ridge)>=mapped*.75 && seen<mapped?mapped:seen;
+}
+
+// Across a party wall the return from a tall neighbour can make a
+// narrow shop read as a tower. Fall back to the explicit height or
+// floor count only when both the low eave and weak survey contradict it.
+export function attachedHeight(f,b) {
+  const {height,levels,seen}=f;
+  if (!seen.good && levels>=2 && levels<=5 && f.near.touching && f.wid<15 &&
+      height>levels*7+4 && seen.eave<levels*4) return b.height>0?b.height:0;
+  return height;
 }
 
 function markMobileHomes(records) {

@@ -8,7 +8,7 @@ import {buildGarage} from '../garages/build.js';
 import {box,polygon} from './mesh.js';
 import {FADE} from './shell.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
-import {groundAtFront,mainFront} from './retail.js';
+import {awning,groundAtFront,mainFront} from './retail.js';
 import {lettering,ownName} from './signs.js';
 import {recipeById} from '../brands/catalogue.js';
 import {raised,recordSign} from '../brands/pieces.js';
@@ -129,14 +129,27 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
   const mid=main?lobbyBay(p,e,n):Math.floor(n/2),use=s.use ?? towerUse(p),held=[];
   // A pin in a tower may be many floors up. Only a customer-facing business
   // with a unique projection onto this stretch of wall gets a storefront.
-  if (main && p.biz?.tenants?.length) {
+  let shopWing=false;
+  if ((main || e.role==='front' && use==='hotel') && p.biz?.tenants?.length) {
     const street=p.biz.tenants.filter(t=>!recipeById(t.brand)?.hotel && !/^(hotel|lodging|motel)$/.test(t.place?.category) &&
       (t.food || t.brand || /(?:^|_)(?:store|pharmacy|shop|boutique|market|grocery|retail|cafe)(?:_|$)/.test(t.place?.category)));
-    for (const {item,i} of supportedBays(street,e,n)) if (i!==mid) held[i]=item;
+    if (main) for (const {item,i} of supportedBays(street,e,n)) if (i!==mid) held[i]=item;
+    // One continuous frontage may be split between several mapped
+    // volumes. Carry display glazing along the public walk, but never
+    // repeat the entrance or assign a tenant to two walls.
+    if (use==='hotel' && e.role==='front' && street.length>=3) {
+      const pins=street.filter(t=>{
+        const x=t.x-e.b[0],z=t.z-e.b[1],a=x*e.rx+z*e.rz,d=x*e.nx+z*e.nz;
+        return t.place?.confidence>=.8 && d>=-12 && d<=3.5 && a>=-22 && a<=e.len+22;
+      });
+      shopWing=pins.some(a=>pins.some(b=>Math.abs((a.x-b.x)*e.rx+(a.z-b.z)*e.rz)>4));
+    }
   }
+  const retailRow=(shopWing || held.filter(Boolean).length>=2) && podium>=4.3 && use!=='medical' && use!=='public' && !s.residential;
   for (let i=0;i<n;i++) {
     const c=w*(i+.5),gw=w-1.1;
     if (gw<1) continue;
+    if (retailRow && i!==mid && tile.surfaceAt?.(...e.at(c,.7))==='building') continue;
     if (quiet) {
       if (i%4===1) pane(sink,e.F,c,y0+.03,Math.min(3,gw),Math.min(3.1,head),OPEN.dock,[.4,.4,.39],seed+i&255,.15);
       else if (i%4===3) pane(sink,e.F,c,y0+.03,1,2.15,OPEN.service,[.1,.1,.1],seed,.08);
@@ -155,7 +168,26 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
       continue;
     }
     const sill=s.residential && random()<.5?.7:.12,unit=(seed+i*11)&255;
-    if (held[i]) {
+    if (retailRow && (!main || Math.abs(i-mid)>1) && (held[i] || held[i-1] && held[i+1] ||
+        shopWing && tile.surfaceAt?.(...e.at(c,1.1))==='sidewalk')) {
+      const t=held[i],left=c-gw/2,right=c+gw/2,signY=y0+podium-1.02;
+      const frame=scale(baseColour,.22),tint=t?.food?[.16,.036,.022]:mix(frame,[.024,.076,.068],.66);
+      const display=shopPane(sink,e.F,y0,unit,t?.food,t);
+      const door=t && gw>2.7 && /^(sidewalk|hard|path|court)$/.test(tile.surfaceAt?.(...e.at(left+.6,.75)));
+      const start=door?left+1.23:left;
+      if (door) display(left+.55,y0+.025,1.1,2.78,OPEN.entrance,frame,unit,.24);
+      display((start+right)*.5,y0+.34,right-start,2.47,OPEN.store,frame,unit,.28);
+      const shade=!coveredAt(p,e,c) && [left,c,right].every(a=>/^(sidewalk|hard|path|court)$/.test(tile.surfaceAt?.(...e.at(a,1.4))));
+      const rise=Math.min(.98,signY-y0-3.06);
+      if (shade) awning(sink,e,left-.23,right+.23,y0+3.02,tint,rise,1.35);
+      const low=shade?y0+3.1+rise:y0+2.87,high=t?signY-.07:y0+podium-.28;
+      if (high-low>.4) pane(sink,e.F,c,low,gw,high-low,OPEN.small,frame,unit,.13);
+      if (t) {
+        box(sink.buf('bldgTrim'),e.F,left-.23,right+.23,signY,y0+podium-.19,0,.095,tint,[FINISH.paint,0],'b');
+        putSign(sink,face,t,[region(left,right,signY+.04,y0+podium-.23,{o:.12,wall:tint,margin:.04,panel:null})],{h:.45});
+      }
+      out.shut.push([left-.23,right+.23,shade?y0+2.82:low,y0+podium-.18]);
+    } else if (held[i]) {
       shopPane(sink,e.F,y0,unit,held[i].food,held[i])(c,y0+.32,gw,head-.32,OPEN.store,s.frame,unit,.25);
       const q=putSign(sink,face,held[i],[region(c-gw/2,c+gw/2,y0+head+.03,y0+podium-.2,{o:.06,wall:baseColour,margin:.05,panel:null})],{h:.42});
       if (q) out.shut.push([q.s-q.plate.hw,q.s+q.plate.hw,q.y-q.plate.lo,q.y+q.plate.hi]);
