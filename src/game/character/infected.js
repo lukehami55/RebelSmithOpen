@@ -3,7 +3,7 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 
 // Coordinates relative to the baked hat and pack anchors. Each assembly is
 // instanced across all five rigs; no separate meshes for individual fittings.
-function pieces() {
+export function pieces() {
   const parts=[];
   function add(g,tint,x,y,z,rx=0,ry=0,rz=0) {
     const shape=g.index?g.toNonIndexed():g;
@@ -168,7 +168,13 @@ export const INFECTED_SKIN=/* glsl */`
   cloth=mix(cloth,vec3(.057,.015,.009),bruise*.88);
   base=mix(skin,cloth,vFabric);
   base=mix(base,vec3(.022,.009,.006),raw);
-  if(vRot.w<0.) base=mix(base,vec3(.085,.025,.012),.48);
+  if(vRot.w<0.) {
+    float band=min(abs(p.y+.512),abs(p.y+1.41));
+    vec3 soot=mix(vec3(.028,.025,.021),vec3(.24,.078,.025),smoothstep(.32,.76,mud));
+    vec3 stripe=mix(vec3(.68,.59,.32),vec3(.25,.082,.018),smoothstep(.013,.02,band));
+    base=mix(soot,stripe,(1.-smoothstep(.037,.042,band))*smoothstep(.22,.62,stain));
+    base*=.54+.66*grain;
+  }
   float face=smoothstep(.13,.18,p.z)*(1.-smoothstep(.073,.108,abs(p.x)));
   vec2 offset=vec2(abs(p.x)-.032,p.y+.122+.09*(abs(p.x)-.032));
   float eye=length(offset*vec2(.88,1.69));
@@ -176,12 +182,14 @@ export const INFECTED_SKIN=/* glsl */`
   float mouthY=p.y+.19+.003*sin(99.*p.x)+.008*(mud-.5);
   float mouth=length(vec2(p.x,1.71*mouthY));
   float jaw=(1.-smoothstep(.029,.05,mouth))*face;
-  float teeth=smoothstep(.2,.35,fract((p.x+.1)*112.))*(1.-smoothstep(.004,.011,abs(abs(mouthY)-.012)));
+  float teeth=smoothstep(.2,.35,fract((p.x+.1)*112.))*(1.-smoothstep(.003,.009,abs(abs(mouthY)-.011)))*smoothstep(.14,.48,noise);
   float hollow=1.-smoothstep(.01,.041,length(vec2(abs(p.x)-.047,p.y+.163)));
   float cracks=smoothstep(.7,.87,noise)*smoothstep(.39,.68,grain);
-  base*=1.-face*clamp(.93*socket+.54*hollow+.41*cracks,0.,.97);
+  float brow=1.-smoothstep(.005,.017,abs(offset.y-.016-.19*offset.x));
+  float veins=(1.-smoothstep(.005,.057,abs(noise-.48)))*smoothstep(.24,.73,mud);
+  base*=1.-face*clamp(.93*socket+.54*hollow+.41*cracks+.26*brow+.49*veins,0.,.97);
   base=mix(base,vec3(.013,.004,.003)+teeth*vec3(.28,.222,.13)*(.5+noise),jaw);
-  ember=face*(1.-smoothstep(.003,.012,eye)+.074*socket);
+  ember=face*(1.-smoothstep(.003,.011,eye)+.049*socket)*(.84+.16*noise);
   diffuseColor.rgb=base;
   rotGloss=mix(.78,.39,raw+socket*.18)-.4*reflective;
 `;

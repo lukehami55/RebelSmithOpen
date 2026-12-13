@@ -41,7 +41,27 @@ export function buildKit(bones,slot) {
   // High collar, padded carrier, shoulder webbing and a stitched name panel.
   for (let i=0;i<3;i++) band(chest,i===1?web:rubber,0,1.494+i*.029,.105,.155-i*.012,.133-i*.009,.044,.05-i*.045);
   box(chest,web,0,1.302,.219,.365,.336,.101,.041,-.09);
-  box(chest,canvas,0,1.306,.255,.303,.284,.063,.028,-.09);
+  box(chest,canvas,0,1.306,.25,.295,.284,.067,.032,-.09);
+  // Webbing pulled taut over the front panel, with binding tapes,
+  // adjusters and a push-to-talk cable anchored to the left strap.
+  for(const sign of [-1,1]) {
+    const x=sign*.121;
+    box(chest,black,x,1.408,.264,.058,.164,.031,.013,-.29,0,-.16*sign);
+    box(chest,web,x,1.408,.276,.047,.178,.026,.009,-.29,0,-.16*sign);
+    for(const dx of [-.017,.017]) box(chest,canvas,x+dx,1.408,.289,.004,.173,.004,0,-.29,0,-.16*sign);
+    for(const y of [1.346,1.374]) box(chest,rubber,x+sign*.007,y,.312,.063,.012,.019,.004);
+    for(const dx of [-.026,.026]) box(chest,steel,x+sign*.007+dx,1.36,.31,.007,.032,.009,.003);
+    box(chest,web,x,1.315,.303,.054,.061,.016,.006,-.12);
+    box(chest,trim,x,1.319,.313,.031,.006,.003,0);
+  }
+  const cord=new THREE.CatmullRomCurve3([[-.15,1.42,.298],[-.206,1.387,.243],[-.177,1.502,.162],
+    [-.165,1.52,.06],[-.183,1.453,-.081]].map(p=>new THREE.Vector3(...p)));
+  part(chest,new THREE.TubeGeometry(cord,19,.006,6,false),black,0,0,0);
+  box(chest,black,-.116,1.439,.296,.066,.081,.029,.012,-.25,0,.21);
+  for(let i=-2;i<=2;i++) box(chest,0x515758,-.116-i*.002,1.437+i*.009,.312-i*.002,.046,.004,.004,0,0,0,.21);
+  box(chest,trim,-.106,1.415,.319,.014,.005,.004,0);
+  for(const y of [1.326,1.348]) for(let i=-1;i<=1;i++)
+    box(chest,web,i*.057,y,.288,.052,.014,.009,.003);
   box(chest,black,0,1.397,.283,.172,.055,.014,.006,-.09);
   // Stencilled squad numbers on the front and rear patches. Build the
   // strokes into the skinned batch so they stay sharp in both views.
@@ -83,8 +103,10 @@ export function buildKit(bones,slot) {
   box(hips,rubber,0,1.036,.268,.063,.036,.01);
   for (let i=-1;i<=1;i++) {
     const x=i*.098;
-    box(chest,web,x,1.235,.29,.095,.157,.066,.013);
-    box(chest,canvas,x,1.274,.316,.091,.077,.03,.008);
+    box(chest,web,x,1.235,.29,.096,.157,.066,.023);
+    box(chest,canvas,x,1.274,.316,.091,.077,.03,.013);
+    box(chest,rubber,x,1.191,.322,.087,.014,.009,.004);
+    box(chest,web,x,1.201,.326,.022,.057,.014,.006,.07,0,-.086*i);
     box(chest,black,x,1.245,.333,.032,.051,.013);
     box(chest,steel,x,1.239,.341,.02,.008,.004,0);
     for (const s of [-1,1]) box(chest,stitch,x+.035*s,1.281,.332,.002,.039,.002,0);
@@ -244,7 +266,7 @@ export function createFieldKit(person) {
           varying vec3 vPattern;`)
           .replace('#include <color_fragment>',`#include <color_fragment>
             vec3 p=vPattern;
-            float lens=step(.218,p.z)*step(1.65,p.y)*step(p.y,1.801);
+            float lens=step(.223,p.z)*step(1.65,p.y)*step(p.y,1.801)*step(.085,diffuseColor.b);
             float rib=sin((p.x+p.z)*1410.)*sin(p.y*1470.);
             float weave=1.-smoothstep(.001,.005,length(fwidth(p)));
             float weathering=sin(88.*p.y+sin(p.x*62.))*sin(p.x*49.+p.z*51.);
@@ -253,12 +275,23 @@ export function createFieldKit(person) {
             diffuseColor.rgb*=1.+.21*rib*weave+.17*weathering-.32*grime;
             diffuseColor.rgb+=vec3(.037,.025,.012)*grime*scuff;
             float thread=abs(sin(118.*p.y+sin(17.*p.x)));
-            diffuseColor.rgb+=.012*step(.96,thread)*smoothstep(.18,.28,abs(p.z));`)
+            diffuseColor.rgb+=.012*step(.96,thread)*smoothstep(.18,.28,abs(p.z));
+            float folds=sin(45.*p.x+32.*p.z)+sin(77.*p.y-19.*p.z);
+            float ash=smoothstep(.57,1.92,folds+.58*weathering+.27*scuff);
+            float salt=smoothstep(.86,.99,scuff)*ash;
+            float occlusion=smoothstep(1.24,1.29,p.y)*(1.-smoothstep(1.3,1.35,p.y))*step(.21,p.z);
+            diffuseColor.rgb*=1.-.29*ash-.43*occlusion;
+            diffuseColor.rgb+=vec3(.085,.063,.045)*salt;`)
           .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-            roughnessFactor=mix(roughnessFactor,.19,lens);`)
+            roughnessFactor=mix(.82-.34*ash,.15+.11*salt,lens);`)
           .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
             float lamp=step(.303,p.z)*step(1.74,p.y);
-            totalEmissiveRadiance+=diffuseColor.rgb*(lens*.18+.04+lamp*2.7);`);
+            totalEmissiveRadiance+=diffuseColor.rgb*(.04+lamp*2.7);
+            vec3 reflected=reflect(-normalize(vViewPosition),normal);
+            float glint=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+            float sky=smoothstep(-.18,.12,reflected.y);
+            totalEmissiveRadiance+=lens*(vec3(.055,.11,.16)*sky+vec3(.27,.32,.35)*glint
+              +vec3(.17,.091,.055)*exp(-abs(reflected.y-.09)*14.));`);
       };
       material.colorWrite=body.material.colorWrite;material.depthWrite=body.material.depthWrite;
       mesh=new THREE.SkinnedMesh(buildKit(person.bones,slot),material);

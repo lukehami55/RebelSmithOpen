@@ -25,12 +25,12 @@ export function createSession(room,terrain,onRestart,onFlash) {
   const slot=room && !room.host?1:0;
   const fresh=()=>createSurvival(room?2:1,terrain);
   let run=fresh(),state=run.state,remote=null,started=false,remotePaused=false,paused=false;
-  let sendIn=0,attempt=1,received=false;
+  let sendIn=0,attempt=1,received=false,sentRoute=false;
   const waiting=()=>!started || !!room && (!remote || slot===1 && !received);
   const frozen=()=>waiting() || paused || remotePaused;
   function restart() {
     run=fresh();state=run.state;
-    attempt++;remote=null;received=false;sendIn=0;
+    attempt++;remote=null;received=false;sendIn=0;sentRoute=false;
     onRestart();
   }
   if (room) room.receive=data=>{
@@ -44,7 +44,14 @@ export function createSession(room,terrain,onRestart,onFlash) {
       const bounded=(n,max)=>Number.isFinite(n)?Math.min(max,Math.max(-max,n)):0;
       remote={x,y,z,yaw,help:!!help,pitch:bounded(pitch,1.57),phase:bounded(phase,1),
         reload:bounded(reload,1),aim:!!aim,air:!!air};
-      if (slot===1 && validSnapshot(data.state)) {state=data.state;received=true;}
+      if (slot===1) {
+        const op=data.state?.operation;
+        if(op && op.sites===undefined && state.operation) {
+          const {sites,bays,posts}=state.operation;
+          data.state.operation={...op,sites,bays,posts};
+        }
+        if(validSnapshot(data.state)) {state=data.state;received=true;}
+      }
     } else if (slot===0 && !frozen()) {
       if (data.type==='hit') run.hit(1,data.id);
       if (data.type==='buy') run.buy(1,data.item);
@@ -87,7 +94,17 @@ export function createSession(room,terrain,onRestart,onFlash) {
       if (room && (sendIn-=dt)<=1e-8) {
         // Preserve fractional frames without queuing bursts after a stall.
         sendIn=sendIn<=-.05?.05:.05+sendIn;
-        room.send({type:'frame',attempt,pose,state:slot===0?state:undefined},true);
+        // The data channel is ordered and reliable. Never skip the first
+        // complete layout under backpressure. After that only the objective
+        // timers and flags change for the remainder of this attempt.
+        let snapshot=slot===0?state:undefined;
+        const route=snapshot?.operation;
+        if(route && sentRoute) {
+          const {hold,relay,depot,flight,called,won}=route;
+          snapshot={...state,operation:{hold,relay,depot,flight,called,won}};
+        }
+        room.send({type:'frame',attempt,pose,state:snapshot},!route || sentRoute);
+        if(route) sentRoute=true;
       }
     },
   };

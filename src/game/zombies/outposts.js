@@ -1,3 +1,6 @@
+import {engineFire} from './fire.js';
+import {buildCordon} from './cordon.js';
+import {streetArt} from './street-art.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -309,49 +312,9 @@ function roadside(group,world,bay,index) {
   finish();
 }
 
-// Wind-carried soot above the stranded van. One draw with depth-tested,
-// camera-facing billows. The low-frequency eddies move independently.
-function soot(group,texture) {
-  const geometry=new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1));
-  geometry.instanceCount=30;
-  geometry.setAttribute('start',new T.InstancedBufferAttribute(Float32Array.from({length:30},(_,i)=>i/30),1));
-  const time={value:0},material=new T.ShaderMaterial({
-    transparent:true,depthWrite:false,uniforms:{clock:time,mask:{value:texture}},
-    vertexShader:`
-      attribute float start;
-      uniform float clock;
-      varying vec2 tex;
-      varying float opacity;
-      void main() {
-        float t=fract(start+clock*.121),a=start*131.+clock*.48;
-        vec3 p=vec3(.28+sin(a)*(.09+t),1.04+10.*t,2.06+cos(a*.73)*(.13+t*.95));
-        vec4 center=modelMatrix*vec4(p,1.);
-        center.x+=5.3*t*t;center.z+=t*.73;
-        vec4 view=viewMatrix*center;
-        view.xy+=position.xy*(.72+5.7*t);
-        tex=uv;opacity=.37*smoothstep(0.,.12,t)*(1.-t);
-        gl_Position=projectionMatrix*view;
-      }`,
-    fragmentShader:`
-      uniform sampler2D mask;
-      varying vec2 tex;
-      varying float opacity;
-      void main() {
-        vec2 p=tex-.5;
-        float swirl=sin(19.*p.x+sin(p.y*17.))*sin(21.*p.y);
-        gl_FragColor=vec4(.047,.039,.043,texture2D(mask,tex).a*opacity*(1.+swirl*.23));
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`
-  });
-  const plumes=new T.Mesh(geometry,material);
-  plumes.frustumCulled=false;group.add(plumes);
-  return time;
-}
-
 export function createOutposts(scene,world,evacuation) {
   const root=new T.Group();
-  let stations=[],texture,aircraft,rotors,smoke,sootTime,winch,dust,clock=0;
+  let stations=[],texture,aircraft,rotors,smoke,fire,cordon,trail,winch,dust,clock=0;
   function glow(parent,x,y,z,size,color) {
     const sprite=new T.Sprite(new T.SpriteMaterial({map:texture,color,blending:T.AdditiveBlending,depthWrite:false}));
     sprite.position.set(x,y,z);sprite.scale.setScalar(size);parent.add(sprite);
@@ -402,19 +365,30 @@ export function createOutposts(scene,world,evacuation) {
     if(!stations.length) {
       build(op.sites);
       evacuation.install(op.bays,world.outposts);
+      cordon=buildCordon(root,op.posts,world.outposts,assembly,glow);
+      if(op.posts.length || op.bays.some(Boolean)) trail=streetArt(root,world,op);
       op.bays.forEach((bay,i)=>{
         if(!bay) return;
         const group=new T.Group();
         group.position.copy(bay);group.rotation.y=bay.yaw;
         root.add(group);
         roadside(group,world,bay,i);
-        if(i===2) sootTime=soot(group,texture);
+        if(i===2) {
+          const engine=new T.Group();
+          engine.position.copy(bay);
+          engine.rotation.set(bay.pitch,bay.yaw,bay.roll,'YXZ');
+          root.add(engine);
+          fire=engineFire(engine);
+          for(const s of sides) glow(engine,s*.84,1.48,2.26,3.75,0xff671d);
+        }
       });
     }
     clock+=dt;
     stations[0].radio.update(linked(op),tuning,clock);
-    if(sootTime) sootTime.value=clock;
+    if(fire) fire.clock.value=clock;
+    cordon?.update(clock);
     const open=unlocked(op);
+    trail?.update(clock,op.called?Math.max(0,1-3*(1-op.flight/SITES[2].duration)):0);
     stations[2].group.visible=open;
     stations.forEach(({ring,lights},i)=>{
       const done=i===0?linked(op):i===1?op.depot:op.won;
@@ -438,6 +412,7 @@ export function createOutposts(scene,world,evacuation) {
     aircraft.rotation.set(.09*t+.026*Math.sin(clock),yaw+pi+.54*(1-t),.043*Math.cos(clock*1.4),'YXZ');
     rotors.rotor.rotation.y=clock*26;
     rotors.fan.rotation.x=clock*37;
+    if(evacuation.lens) aircraft.localToWorld(evacuation.lens.set(0,-1.64,1.9));
     winch(aircraft,t,clock);
   }
   function clear() {
@@ -445,11 +420,14 @@ export function createOutposts(scene,world,evacuation) {
     delete world.outposts;
     scene.remove(root);
     root.traverse(o=>{
-      if(o.isMesh) o.geometry.dispose();
+      if(o.isMesh || o.isPoints) o.geometry.dispose();
       o.material?.dispose();
     });
+    fire?.dispose();
+    trail?.dispose();trail=null;
+    cordon?.dispose();cordon=null;
     stations[0]?.radio.dispose();
-    texture?.dispose();root.clear();stations=[];aircraft=rotors=smoke=texture=sootTime=winch=dust=null;
+    texture?.dispose();root.clear();stations=[];aircraft=rotors=smoke=texture=fire=winch=dust=null;
   }
   return {update,clear};
 }

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {Poser,strideOf} from './pose.js';
+import {cinderHood,cinderMantle,distressEquipment} from './cinder.js';
 import {seatPose} from './seated.js';
 import {readPerson} from './character.js';
 import {hypot3} from '../core/math.js';
@@ -159,17 +160,11 @@ export function createCrowd(scene,assets) {
   const pack=accessory([new RoundedBoxGeometry(.32,.42,.16,1,.05),
     new RoundedBoxGeometry(.255,.17,.065,1,.028).translate(0,-.09,-.09),
     ...[-1,1].map(s=>new THREE.TorusGeometry(.18,.018,4,12).scale(.8,1.24,1).rotateY(Math.PI/2).translate(s*.105,0,.15))]);
-  // Asymmetric calcified growths follow the baked chest, including the fall.
-  // The pack anchor is behind the spine, so the collar wraps toward +Z.
-  const mantle=accessory(Array.from({length:24},(_,i)=>{
-    const a=i*2.4,r=.045+.026*(1+Math.sin(i*7)),x=Math.sin(a)*.19;
-    return new THREE.DodecahedronGeometry(r).scale(1,1.15+.48*Math.cos(a),.87)
-      .rotateZ(-x*2.7).rotateY(a)
-      .translate(x,.255+.054*Math.sin(i*4)+x*.24,.219+.154*Math.cos(a));
-  }));
+  const mantle=accessory(cinderMantle()),hood=accessory(cinderHood());
   const helmet=accessory(workHelmet()),mask=accessory(breathingMask()),collar=accessory(tornCollar());
   const salvage=accessory(salvageRig());
-  const accessories=[hat,pack,mantle,helmet,mask,collar,salvage];
+  const accessories=[hat,pack,mantle,hood,helmet,mask,collar,salvage];
+  for(const mesh of [mantle,hood,helmet,mask,collar,salvage]) distressEquipment(mesh.material);
   const gearMatrix=new THREE.Matrix4(),color=new THREE.Color();
   function wear(mesh,rows,p) {
     if (mesh.count>=mesh.instanceMatrix.count) return;
@@ -181,7 +176,6 @@ export function createCrowd(scene,assets) {
     }
     mesh.setMatrixAt(mesh.count,gearMatrix.premultiply(m));
     if (mesh.geometry.attributes.color) color.setScalar(1);
-    else if (mesh===mantle) color.setHex(0x834f40);
     else color.fromArray(mesh===hat?p.shirt:p.hair).multiplyScalar(mesh===hat?.68:.13);
     mesh.setColorAt(mesh.count++,color);
   }
@@ -288,7 +282,10 @@ export function createCrowd(scene,assets) {
         m.compose(v.set(p.x,p.y+(p.state==='bus'?p.boardLift:0),p.z),q.setFromEuler(e.set(0,p.yaw,0)),sc);
         if (d<56 && p.hat) wear(hat,s.gear.hat,p);
         if (d<56 && p.pack) wear(pack,s.gear.pack,p);
-        if (d<56 && p.brute && !(p.fade>.5)) wear(mantle,s.gear.pack,p);
+        if (d<62 && p.brute && !(p.fade>.5)) {
+          wear(mantle,s.gear.pack,p);
+          wear(hood,s.gear.hat,p);
+        }
         if(d<48 && p.anim[3]>0 && !(p.fade>.5)) {
           if(p.id%4===1) wear(helmet,s.gear.hat,p);
           if(p.id%4===0) wear(mask,s.gear.hat,p);

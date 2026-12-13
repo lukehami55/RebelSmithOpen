@@ -8,6 +8,7 @@ import {SITES,closestSite,linked,distance,USE_RANGE} from './operation.js';
 import './hud.css';
 import {ALL,PRICE,STATIONS,TUNE_TIME,nearRadio} from './radio.js';
 import {brushMask,paintTally} from './tally.js';
+import {traumaLayer} from './trauma.js';
 
 const write=(node,s)=>{if (node.textContent!==s) node.textContent=s;};
 const scoreFormat=new Intl.NumberFormat('en-US');
@@ -60,7 +61,8 @@ export function createZombieHud(container,camera) {
   const reward=el('aside',{className:'z-reward'},el('b'),el('span'));
   const heading=el('b'),task=el('span'),meter=el('i'),prompt=el('div',{className:'z-interact'});
   const mission=el('section',{className:'z-mission'},heading,task,meter);
-  const root=el('div',{className:'zombies'},damage,badge,team,gain,banner,store,partner,last,pickup,boosts,mission,objective,prompt);
+  const trauma=traumaLayer();
+  const root=el('div',{className:'zombies'},trauma.layer,damage,badge,team,gain,banner,store,partner,last,pickup,boosts,mission,objective,prompt);
   container.classList.add('survival');
   root.style.setProperty('--smear',brushMask());
   container.append(root);
@@ -161,12 +163,13 @@ export function createZombieHud(container,camera) {
         gain.animate([{translate:'0 .35em',opacity:1},{opacity:1,offset:.65},{translate:'0 -.65em',opacity:0}],{duration:690});
       }
       gain.hidden=now>until || shop;
-      if (p.hp+p.armor<lastHp) {
+      const hit=p.hp+p.armor<lastHp;
+      trauma.update(p,pose.yaw,now,hit,shop || over || !p.hp);
+      if (hit) {
         damage.animate([{opacity:1},{opacity:0}],{duration:800});
       }
       damage.style.transform='rotate('+(pose.yaw-(p.hurtYaw || 0))+'rad)';
       lastPoints=p.points;lastKills=p.kills;lastHp=p.hp+p.armor;lastRound=state.round;
-      root.classList.toggle('hurt',p.hp<=35);
       write(tip,'['+(pad?'View':'B')+']   Supply shop');
       partner.classList.toggle('critical',!!other && !other.hp);
       mark(partner,d>.7 && !over && remote,'P'+(2-slot)+' · '+Math.round(d)+' m'+(other && !other.hp?'  +':''),other && !other.hp?.76:2.08);
@@ -245,6 +248,22 @@ export function createZombieHud(container,camera) {
         }
       }
       separateMarkers();
+      // Keep the route visible on the map, but clear floating labels from
+      // an approaching face. Check in screen space after label stacking.
+      if(!objective.hidden) {
+        const x=parseFloat(objective.style.left)/50-1,y=1-parseFloat(objective.style.top)/50;
+        for(const e of enemies) {
+          if(e.fall!==null || distance(e,pose)>7) continue;
+          const depth=-v.set(e.x,e.y+(e.brute?1.82:1.5),e.z).applyMatrix4(camera.matrixWorldInverse).z;
+          if(depth<.05) continue;
+          v.applyMatrix4(camera.projectionMatrix);
+          const scale=(e.brute?.6:.43)/depth;
+          if(Math.abs(v.x-x)<scale*camera.projectionMatrix.elements[0]+80/window.innerWidth &&
+             Math.abs(v.y-y)<scale*camera.projectionMatrix.elements[5]+25/window.innerHeight) {
+            objective.hidden=true;break;
+          }
+        }
+      }
       if (shop) {
         write(title,'Supply shop  /  '+p.points+' pts');
         write(store.lastChild,pad?'Stick to select  ·  Y to buy  ·  View to close  ·  Waves continue':'1–6 to buy or equip  ·  B to close  ·  Waves continue');

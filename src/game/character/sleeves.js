@@ -17,23 +17,32 @@ function cuffGeometry() {
   };
   const band=(z,r,w,c)=>add(new THREE.CylinderGeometry(r,r,w,36).rotateX(Math.PI/2).translate(0,0,z),c);
   band(0,.512,.49,0x262726);
-  for(const z of [-.24,.24]) band(z,.527,.037,0x55544a);
+  for(const z of [-.24,.24]) {
+    band(z,.527,.037,0x55544a);
+    band(z*1.12,.519,.017,0xac6935);
+  }
   for(let i=-3;i<=3;i++) band(i*.053,.518,.018,0x383d3b);
   const pad=(w,h,d,x,y,z,col,index=0)=>add(new RoundedBoxGeometry(w,h,d,1,.027).translate(x,y,z),col,index);
   pad(.59,.178,.516,0,.49,0,0x181c1c);
   pad(.534,.123,.465,0,.546,0,0x63645d);
   pad(.468,.072,.408,0,.588,0,0x252b29);
   pad(.4,.042,.317,0,.611,0,0x0b1113);
-  for (const x of [-.23,.23]) for (const z of [-.18,.18])
-    add(new THREE.CylinderGeometry(.018,.018,.026,8).translate(x,.608,z),0xa3a998);
-  for(let i=0;i<5;i++) pad(.049,.01,.132,(i-2)*.068,.635,-.04,0x21302c,i+1);
-  pad(.15,.01,.024,-.078,.635,.094,0x253a32,6);
-  pad(.055,.01,.024,.119,.635,.094,0x253a32,6);
+  for (const x of [-.23,.23]) {
+    for (const z of [-.18,.18]) {
+      add(new THREE.CylinderGeometry(.021,.021,.029,8).translate(x,.611,z),0xb89a69);
+      pad(.029,.004,.007,x,.626,z,0x312c2a);
+    }
+    for(let i=-3;i<=3;i++) pad(.045,.01,.012,x,.627,.032*i,0x727365);
+  }
+  for(let i=0;i<5;i++) pad(.053,.01,.045,(i-2)*.068,.635,-.106,0x21302c,i+1);
+  add(new THREE.PlaneGeometry(.363,.194).rotateX(-Math.PI/2).translate(0,.635,.031),0x0c1e1e,6);
+  for (const z of [-.085,.061]) pad(.072,.064,.088,-.301,.495,z,0xc07a35);
   return mergeGeometries(parts);
 }
 
 export function createSleeves(prepare) {
   const enabled={value:false},color={value:new THREE.Color()},trim={value:new THREE.Color()},vitality={value:1};
+  const clock={value:0};
   let cuff=null,support=null;
   function attach(arm) {
     const left=/left/i.test(arm.name);
@@ -74,7 +83,9 @@ export function createSleeves(prepare) {
             float worn=smoothstep(.65,1.3,sin(p.z*14.+p.x*7.)+.53*sin(p.y*26.)+.33*grain2);
             tex*=1.+fibre*.18+glove*(.38*panel-.3+.19*grain2);
             tex+=glove*(vec3(.082,.071,.052)*thread+vec3(.036,.027,.018)*worn);
-            gloveRough=mix(.89,.61+.2*worn-.15*panel,glove);
+            float damp=smoothstep(.75,1.8,f+.4*grain2);
+            tex*=1.-.22*damp;
+            gloveRough=mix(.85,.61+.2*worn-.15*panel,glove)-.24*damp;
             relief=glove*(panel*.00035+thread*.00011)+.00007*fibre;
             ${left?'tex=mix(tex,uTrim*.75,seamLine);':''}
             diffuseColor.rgb=tex;
@@ -97,16 +108,23 @@ export function createSleeves(prepare) {
     const before=m.onBeforeCompile;
     m.onBeforeCompile=(s,r)=>{
       before(s,r);
-      Object.assign(s.uniforms,{uVitals:vitality,uTrim:trim});
+      Object.assign(s.uniforms,{uVitals:vitality,uTrim:trim,uPulseClock:clock});
       s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>
-        attribute float led; varying float vLed;`).replace('#include <begin_vertex>','#include <begin_vertex>\nvLed=led;');
+        attribute float led; varying float vLed; varying vec2 vPanel;`)
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nvLed=led; vPanel=uv;');
       s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
-        varying float vLed;uniform float uVitals;uniform vec3 uTrim;`)
+        varying float vLed;varying vec2 vPanel;uniform float uVitals,uPulseClock;uniform vec3 uTrim;`)
         .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-          if(vLed>5.5)totalEmissiveRadiance+=uTrim;
-          else if(vLed>.5 && vLed<=ceil(5.*uVitals))totalEmissiveRadiance+=uVitals<.36?vec3(2.,.09,.012):vec3(.15,1.2,.74);`);
+          vec3 tint=uVitals<.36?vec3(2.,.09,.012):vec3(.15,1.2,.74);
+          if(vLed>5.5){
+            float x=fract(1.-vPanel.x+uPulseClock*(1.83-.76*uVitals));
+            vec3 peaks=max(vec3(0.),1.-abs(x-vec3(.31,.43,.58))*vec3(12.,9.,11.));
+            float pulse=.53+dot(peaks,vec3(-.17,.44,-.32))*step(.001,uVitals);
+            float line=1.-smoothstep(.041,.149,abs(vPanel.y-pulse));
+            totalEmissiveRadiance+=tint*line*(.67+.45*x)+.045*uTrim;
+          }else if(vLed>.5 && vLed<=ceil(5.*uVitals))totalEmissiveRadiance+=tint;`);
     };
-    m.customProgramCacheKey=()=>'field-monitor-v1';
+    m.customProgramCacheKey=()=>'field-monitor-v2';
     cuff=new THREE.Mesh(cuffGeometry(),m);
     cuff.name='Vital signs';cuff.frustumCulled=false;cuff.renderOrder=21;
     cuff.position.set(1.425,.58,4.065);
@@ -121,6 +139,7 @@ export function createSleeves(prepare) {
       if(enabled.value) {
         color.value.setHex(KITS[w.slot].cloth);trim.value.setHex(KITS[w.slot].trim);
         vitality.value=w.healthRatio ?? 1;
+        clock.value=w.time ?? 0;
         if (!cuff && support) makeCuff();
       }
       if(cuff) cuff.visible=enabled.value;

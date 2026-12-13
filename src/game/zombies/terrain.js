@@ -1,6 +1,7 @@
 import {discOverlap} from '../physics/shapes.js';
 import {locateSites} from './operation.js';
 import {evacuationBays} from './evacuation.js';
+import {locateCheckpoints} from './checkpoints.js';
 
 // Planted-foot travel in metres, sampled with measureStride on the five
 // people.glb skeletons at the exact speeds used to bake their clips.
@@ -69,5 +70,6 @@ export function zombieTerrain(world) {
     }
   }
   return {visible,spawn,move,sites:origin=>locateSites(world,origin),
-    bays:(origin,sites)=>evacuationBays(world,origin,sites)};
+    bays:(origin,sites)=>evacuationBays(world,origin,sites),
+    posts:(origin,sites,bays)=>locateCheckpoints(world,origin,sites,bays)};
 }

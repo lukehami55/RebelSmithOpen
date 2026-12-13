@@ -10,7 +10,7 @@ const melodies={
 };
 export function cue(kind,rate) {
   const samples=new Float32Array(Math.round(rate*({pulse:.45,alarm:3.1,snarl:.48,groan:1.4,bonus:1.05,drum:.83,strings:3.8,
-    clear:3.6,station:1.75,static:.18,impact:.39}[kind])));
+    clear:3.6,station:1.75,static:.18,impact:.39,fire:2.8}[kind])));
   let phase=0,breath=0;
   if (melodies[kind]) {
     for (const [at,hz,gain] of melodies[kind]) {
@@ -25,7 +25,12 @@ export function cue(kind,rate) {
   }
   for (let i=0;i<samples.length;i++) {
     const t=i/rate,u=i/samples.length;
-    if (kind==='static') {
+    if (kind==='fire') {
+      const grain=Math.random()*2-1;
+      breath+=.034*(grain-breath);
+      phase=Math.random()<9/rate?.83:phase*Math.exp(-125/rate);
+      samples[i]=Math.tanh(breath*1.5+grain*(.035+phase))*Math.min(1,u*60,(1-u)*60);
+    } else if (kind==='static') {
       const noise=Math.random()*2-1;
       breath+=(noise-breath)*.32;
       phase+=TAU*(470+790*u*u)/rate;
@@ -91,7 +96,7 @@ export function createSoundscape(audio) {
     source.onended=()=>{voices.delete(source);stereo.disconnect();};
     source.start();
   }
-  let rescue=null,stage=0;
+  let rescue=null,stage=0,crackle=0;
   function rotor(bus) {
     const ctx=bus.context,source=ctx.createBufferSource(),level=ctx.createGain(),pan=ctx.createStereoPanner();
     const buffer=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),data=buffer.getChannelData(0);
@@ -110,6 +115,15 @@ export function createSoundscape(audio) {
     if (!dt || !audio.running || !audio.bus || audio.muted) {stop();return;}
     const {state,player,remote}=session;
     const op=state.operation;
+    const wreck=op?.bays?.[2];
+    if(wreck && !state.over && (crackle-=dt)<=0) {
+      const d=distance(wreck,pose);
+      if(d<25) {
+        const pan=((wreck.z-pose.z)*Math.sin(pose.yaw)-(wreck.x-pose.x)*Math.cos(pose.yaw))/(d+1);
+        play('fire',.54*(1-d/25),pan,.93+Math.random()*.12);
+        crackle=2.52;
+      }
+    }
     const next=op?Number(linked(op))+Number(op.depot)+Number(op.called)+Number(op.won):0;
     if(next>stage) play('bonus',.23,0,.8+next*.12);
     stage=next;

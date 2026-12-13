@@ -101,7 +101,10 @@ export function createSurvival(count,terrain,random=Math.random) {
     }
     if (!planned) {
       const sites=terrain.sites?.(poses[0]);
-      if (sites) state.operation=createOperation(sites,terrain.bays?.(poses[0],sites));
+      if (sites) {
+        const op=state.operation=createOperation(sites,terrain.bays?.(poses[0],sites));
+        if(terrain.posts) op.posts=terrain.posts(poses[0],sites,op.bays);
+      }
       planned=true;
     }
     const op=state.operation;

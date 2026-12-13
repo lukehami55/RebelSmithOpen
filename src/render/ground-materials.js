@@ -8,6 +8,7 @@ import {uAnchor} from './anchor.js';
 import {roadLook} from '../core/roadlook.js';
 import {FIELD_SURFACE} from '../gen/rural/field-surface.js';
 import {env} from './environment.js';
+import {incident,incidentPars,incidentRoad} from './incident.js';
 import {LOCAL_SKY,localUniforms} from './local-sky.js';
 
 // Linear reflectances. parched..lush for turf; one value for the rest.
@@ -407,6 +408,8 @@ const fragment=kind=>/* glsl */`
 `;
 
 export function groundProgram(program,kind) {
+  const pavement=['street','lot','driveAsphalt','apron'].includes(kind);
+  if (pavement) Object.assign(program.uniforms,incident);
   program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGround;')
     .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvGround=(modelMatrix*vec4(transformed,1.)).xyz;');
   program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}\nvec2 groundSlope=vec2(0.);float roadSheen=0.;`)
@@ -416,7 +419,7 @@ export function groundProgram(program,kind) {
         vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
         normal=normalize(normal+(tx*groundSlope.x-tz*groundSlope.y)*.55);
       }`);
-  if (kind==='street' || kind==='lot' || kind==='driveAsphalt' || kind==='apron') program.fragmentShader=program.fragmentShader.replace('#include <opaque_fragment>',`
+  if (pavement) program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\n'+incidentPars).replace('#include <opaque_fragment>',`
     #if NUM_RECT_AREA_LIGHTS > 6
     ${kind==='street'?'':`if (roadFilm>.004) {
       float basin=gFbm((vGround.xz*uAnchor.xy+uAnchor.zw)*1.28);
@@ -458,6 +461,7 @@ export function groundProgram(program,kind) {
       outgoingLight=mix(outgoingLight,reflection,film);
     }
     #endif
+    ${incidentRoad}
     #include <opaque_fragment>`);
 
 }

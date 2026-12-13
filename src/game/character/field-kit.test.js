@@ -54,7 +54,8 @@ test('the wrist display uses current health, preserves first-person depth and hi
   cuff.material.onBeforeCompile(shader);
   assert.ok(shader.vertexShader.includes('near01'));
   assert.equal(shader.uniforms.uVitals.value,.24);
-  sleeves.update({slot:0,healthRatio:1});
+  sleeves.update({slot:0,healthRatio:1,time:3.25});
+  assert.equal(shader.uniforms.uPulseClock.value,3.25);
   assert.equal(shader.uniforms.uVitals.value,1);
   sleeves.update({});
   assert.equal(cuff.visible,false);

@@ -2,6 +2,7 @@ import * as T from 'three';
 import {SPECS} from '../vehicles/specs.js';
 import {discOverlap} from '../physics/shapes.js';
 import {SITES} from './operation.js';
+import {incident,resetIncident} from '../../render/incident.js';
 
 const types=['police','ambulance','van'];
 function offset(p,x,z) {
@@ -60,14 +61,57 @@ export function validBays(bays) {
     p && [p.x,p.y,p.z,p.yaw,p.pitch,p.roll].every(n=>Number.isFinite(n) && Math.abs(n)<1e6));
 }
 
+// A camera-facing slice through the cone. Use the real spotlight endpoints
+// for its axis, fading when the camera looks directly along the beam.
+function airliftBeam(light) {
+  const end={value:new T.Vector3()};
+  const material=new T.ShaderMaterial({
+    uniforms:{end},depthWrite:false,transparent:true,side:T.DoubleSide,blending:T.AdditiveBlending,
+    vertexShader:`
+      uniform vec3 end;
+      varying vec2 beamUv;
+      varying float strength;
+      void main() {
+        vec3 a=modelViewMatrix[3].xyz;
+        vec3 b=(viewMatrix*vec4(end,1.)).xyz;
+        vec3 axis=b-a;
+        vec3 normalToView=cross(normalize(axis),normalize(a));
+        float width=length(normalToView);
+        vec3 side=normalToView/max(.01,width);
+        float t=uv.y;
+        beamUv=vec2(2.*uv.x-1.,t);
+        vec3 p=mix(a,b,t)+side*beamUv.x*(.13+.41*length(axis)*t);
+        strength=smoothstep(.08,.55,width)*(1.-smoothstep(18.,36.,length(axis)));
+        gl_Position=projectionMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 beamUv;
+      varying float strength;
+      void main() {
+        float x=abs(beamUv.x),t=beamUv.y;
+        float haze=pow(max(0.,1.-x*x),3.)*(1.-smoothstep(.78,1.,t));
+        gl_FragColor=vec4(.56,.76,1.,strength*haze*(.34/(1.+9.*t)+.03));
+        #include <colorspace_fragment>
+      }`,
+  });
+  material.forceSinglePass=true;
+  const mesh=new T.Mesh(new T.PlaneGeometry(),material);
+  mesh.name='Airlift search beam';mesh.frustumCulled=false;mesh.visible=false;
+  mesh.onBeforeRender=()=>end.value.copy(light.target.position);
+  return mesh;
+}
+
 export function createEvacuation(scene,fleet) {
   const cars=[],lamps=[];
   const beacon=new T.PointLight(0xff3532,0,10,1.65);
+  const blaze=new T.PointLight(0xff731c,0,14,1.55);
   const spot=new T.SpotLight(0xffebcb,0,25,.47,.78,1.44);
   const search=new T.SpotLight(0xc5e4ff,0,34,.44,.69,1.36);
-  scene.add(beacon,spot,spot.target,search,search.target);
+  const beam=airliftBeam(search),lens=new T.Vector3();
+  scene.add(beacon,blaze,spot,spot.target,search,search.target,beam);
   let elapsed=0;
   function install(bays,colliders) {
+    incident.uIncident.value=1;
     bays.forEach((p,i)=>{
       if(!p) return;
       const car=fleet.add({...p,type:types[i],paint:i===2?[.15,.19,.2]:[.78,.8,.82]});
@@ -83,6 +127,10 @@ export function createEvacuation(scene,fleet) {
       });
       colliders.push({type:'prism',ring,x:p.x,z:p.z,r:spec.length*.7,y0:p.y-.15,y1:p.y+spec.tall,kind:'metal',unseen:true});
       cars.push(car);
+      if(i===2) {
+        blaze.position.set(0,1.56,2.42).applyEuler(new T.Euler(p.pitch,p.yaw,p.roll,'YXZ')).add(p);
+        incident.uBlaze.value.copy(blaze.position);
+      }
       if(car.lights.head) lamps.push({...p,spec,front:spec.front,rear:spec.end,width:spec.width,head:1,brake:.58,lamp:spec.light[0]});
     });
   }
@@ -112,9 +160,20 @@ export function createEvacuation(scene,fleet) {
       beacon.color.setHex(blue?0x418bff:0xff3826);
       beacon.intensity=12*(2*pulse-1)**2;
     } else beacon.intensity=0;
+    incident.uSignal.value.copy(beacon.position).w=beacon.intensity*.22;
+    incident.uSignalColor.value.copy(beacon.color);
+    const flicker=.91+.15*Math.sin(12.7*elapsed)+.11*Math.sin(elapsed*23.1+.36)+.13*Math.sin(4.3*elapsed);
+    blaze.intensity=op?.bays?.[2]?24*flicker:0;
+    incident.uBlaze.value.w=blaze.intensity/21;
+    if(op?.depot && op.relay>=SITES[0].duration) {
+      const x=op.sites[2];
+      incident.uFlare.value.set(x.x,x.y+.38,x.z,1.4);
+    }
+    beam.visible=!!op?.called;
     if(op?.called) {
-      const zone=op.sites[2],t=1-op.flight/SITES[2].duration,d=110*t*t;
-      search.position.set(zone.x+d*Math.sin(zone.yaw),zone.y+8.9+32*t*t,zone.z+d*Math.cos(zone.yaw));
+      const zone=op.sites[2];
+      search.position.copy(lens);
+      beam.position.copy(lens);
       search.target.position.set(zone.x+Math.sin(elapsed)*1.4,zone.y,zone.z+Math.cos(elapsed)*1.4);
       search.color.setHex(0xddf2ff);search.intensity=69;
     } else if(remote && partner?.hp) {
@@ -125,11 +184,15 @@ export function createEvacuation(scene,fleet) {
     } else search.intensity=0;
   }
   function clear() {
+    resetIncident();
+    beam.visible=false;
+    beacon.intensity=blaze.intensity=search.intensity=spot.intensity=0;
     for(const c of cars) fleet.remove(c);
     cars.length=lamps.length=0;
   }
-  return {lamps,install,update,clear,dispose(){
-    clear();scene.remove(beacon,spot,spot.target,search,search.target);
-    spot.dispose();search.dispose();beacon.dispose();
+  return {lamps,lens,install,update,clear,dispose(){
+    clear();scene.remove(beacon,blaze,spot,spot.target,search,search.target,beam);
+    beam.material.dispose();beam.geometry.dispose();
+    spot.dispose();search.dispose();beacon.dispose();blaze.dispose();
   }};
 }

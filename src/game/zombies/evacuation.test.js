@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {blendClip,clipRow} from '../character/crowd.js';
+import {cinderHood,cinderMantle} from '../character/cinder.js';
 import {breathingMask,tornCollar,workHelmet,salvageRig} from '../character/infected.js';
 import {SPECS} from '../vehicles/specs.js';
 import {discOverlap,segmentHit} from '../physics/shapes.js';
@@ -105,7 +106,7 @@ test('a stagger blends into the fall and every accessory has finite vertex color
   assert.equal(body.transition[0],row);
   blendClip(body,'fall',1,.3);
   assert.equal(body.transition[1],0);assert.equal(body.anim[3],17);
-  for(const make of [breathingMask,tornCollar,workHelmet,salvageRig]) for(const piece of make()) {
+  for(const make of [breathingMask,tornCollar,workHelmet,salvageRig,cinderHood,cinderMantle]) for(const piece of make()) {
     const {position,color}=piece.attributes;
     assert.equal(color.count,position.count);
     assert.ok(position.array.every(Number.isFinite) && color.array.every(Number.isFinite));

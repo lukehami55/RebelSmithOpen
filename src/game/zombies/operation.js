@@ -1,4 +1,5 @@
 import {discOverlap} from '../physics/shapes.js';
+import {validPosts} from './checkpoints.js';
 
 export const SITES=[
   {code:'A',name:'Signal relay',action:'Start uplink',hold:1.2,duration:12,radius:9,reward:'Unlock radar'},
@@ -69,8 +70,8 @@ export function locateSites(world,origin) {
   return sites;
 }
 
-export function createOperation(sites,bays=[null,null,null]) {
-  return {sites,bays,hold:[0,0,0],relay:0,depot:false,flight:0,called:false,won:false};
+export function createOperation(sites,bays=[null,null,null],posts=[]) {
+  return {sites,bays,posts,hold:[0,0,0],relay:0,depot:false,flight:0,called:false,won:false};
 }
 export const linked=op=>op.relay>=SITES[0].duration;
 export const unlocked=op=>linked(op) && op.depot;
@@ -117,7 +118,7 @@ export function advanceOperation(state,dt,poses,visible) {
 }
 
 export function validOperation(op) {
-  return op===null || !!op && Array.isArray(op.sites) && op.sites.length===3 &&
+  return op===null || !!op && validPosts(op.posts) && Array.isArray(op.sites) && op.sites.length===3 &&
     op.sites.every(p=>p && [p.x,p.y,p.z,p.yaw].every(n=>Number.isFinite(n) && Math.abs(n)<1e6)) &&
     Array.isArray(op.hold) && op.hold.length===3 && op.hold.every((n,i)=>Number.isFinite(n) && n>=0 && n<=SITES[i].hold) &&
     [op.relay,op.flight].every((t,i)=>Number.isFinite(t) && t>=0 && t<=SITES[2*i].duration) &&

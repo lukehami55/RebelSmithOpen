@@ -50,7 +50,7 @@ test('the spawn search prefers a clear approach outside both players’ view',()
 });
 
 test('survival sound cues have finite, bounded samples and decay to silence',()=>{
-  for (const kind of ['pulse','alarm','groan','snarl','strings','drum','bonus','clear','static','station','impact']) {
+  for (const kind of ['pulse','alarm','groan','snarl','strings','drum','bonus','clear','static','station','impact','fire']) {
     const data=cue(kind,24000);
     assert.ok(data.some(n=>Math.abs(n)>.1));
     assert.ok(data.every(n=>Math.abs(n)<=1));
