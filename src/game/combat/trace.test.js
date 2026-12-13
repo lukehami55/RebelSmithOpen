@@ -1,9 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {trace} from './trace.js';
+import {impactKind} from './combat.js';
 import {SPECS} from '../vehicles/specs.js';
 
 const world={colliders:()=>[],groundAt:()=>({y:0,nx:0,ny:1,nz:0})};
+
+test('loose debris without a tile packet produces the same impact as an intact prop',()=>{
+  const pieces={...world,pieceHit(...args) {
+    Object.assign(args.at(-1),{kind:'yardTimber',nx:1,ny:0,nz:0});
+    return .25;
+  }};
+  const hit=trace(pieces,0,1,0,4,1,0,{ground:false});
+  assert.equal(impactKind(hit),'wood');
+  assert.equal(impactKind(hit),impactKind({...hit,instance:{packet:hit.instance}}));
+  assert.equal(impactKind({kind:'metal'}),'metal');
+});
 const body=(type,x=0,z=0,yaw=0)=>{const spec=SPECS[type];return {x,y:0,z,yaw,spec,length:spec.length,width:spec.width,height:spec.height};};
 
 test('a round meets a truck box, a trailer and a tractor wherever they stand',()=>{

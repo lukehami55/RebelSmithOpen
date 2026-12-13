@@ -246,6 +246,7 @@ function open(next) {
     setHour(gold+(dusk-gold)*.76);
   }
   state='loading';
+  if (match) game.prepareZombies();
   warmed=null;lastWarm=null;arriveAt=null;glide.stop();
   startedAt=performance.now();
   game.setPaused(true);

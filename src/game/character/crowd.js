@@ -7,6 +7,7 @@ import {Poser,strideOf} from './pose.js';
 import {seatPose} from './seated.js';
 import {readPerson} from './character.js';
 import {hypot3} from '../core/math.js';
+import {workHelmet,breathingMask,tornCollar,INFECTED_PARS,INFECTED_SKIN} from './infected.js';
 
 export const PEOPLE=['man1','man2','man3','woman1','woman2'];
 // clip: frames, seconds of natural loop (walk and run are driven by distance instead)
@@ -20,6 +21,21 @@ export const clipRow=(clip,t,out=[0,0,0])=>{ // two rows and a blend for phase t
   out[0]=ROWS[clip]+i;out[1]=ROWS[clip]+(clip==='fall'?Math.min(n-1,i+1):(i+1)%n);out[2]=f-i;
   return out;
 };
+
+// On a change of action, retain the dominant pose for a short ease-out.
+// One extra bone lookup only during a blend. Gear and shadows use it too.
+export function blendClip(body,clip,phase,dt) {
+  const from=body.transition ??= [0,0],a=body.anim;
+  if (body.clip && body.clip!==clip) {
+    if (from[1]<.5) from[0]=a[a[2]<.5?0:1];
+    body.blend=1;
+  }
+  body.clip=clip;
+  const duration=clip==='stagger'?.065:clip==='fall'?.16:.125;
+  const t=body.blend=Math.max(0,(body.blend || 0)-dt/duration);
+  from[1]=t*t*(3-2*t);
+  clipRow(clip,phase,a);
+}
 
 /** How far the ground passes under a planted foot in one cycle of a clip: play it at speed/stride and nothing slides. */
 export const STRIDE={walk:strideOf(1.35),run:strideOf(5)};
@@ -107,17 +123,20 @@ function bake(bones,stride,gear,height) {
 }
 
 const HEAD=`
-attribute vec4 skinIndex;attribute vec4 skinWeight;attribute vec4 aAnim;
+attribute vec4 skinIndex;attribute vec4 skinWeight;attribute vec4 aAnim;attribute vec2 aTransition;
 uniform highp sampler2D uBones;
 mat4 boneAt(float b,float row){int x=int(b)*3,y=int(row);
   vec4 a=texelFetch(uBones,ivec2(x,y),0),c=texelFetch(uBones,ivec2(x+1,y),0),d=texelFetch(uBones,ivec2(x+2,y),0);
   return mat4(a.x,c.x,d.x,0.,a.y,c.y,d.y,0.,a.z,c.z,d.z,0.,a.w,c.w,d.w,1.);}
+mat4 poseAt(float row, vec3 w) {
+  return boneAt(skinIndex.x,row)*w.x+boneAt(skinIndex.y,row)*w.y+boneAt(skinIndex.z,row)*w.z;
+}
 mat4 skinNow(){
   vec3 w=skinWeight.xyz/max(.0001,skinWeight.x+skinWeight.y+skinWeight.z);
-  mat4 A=boneAt(skinIndex.x,aAnim.x)*w.x+boneAt(skinIndex.y,aAnim.x)*w.y+boneAt(skinIndex.z,aAnim.x)*w.z;
-  if(aAnim.z<.004)return A;
-  mat4 B=boneAt(skinIndex.x,aAnim.y)*w.x+boneAt(skinIndex.y,aAnim.y)*w.y+boneAt(skinIndex.z,aAnim.y)*w.z;
-  return A*(1.-aAnim.z)+B*aAnim.z;}
+  mat4 A=poseAt(aAnim.x,w);
+  if(aAnim.z>.004) A=A*(1.-aAnim.z)+poseAt(aAnim.y,w)*aAnim.z;
+  if(aTransition.y>.004) A=A*(1.-aTransition.y)+poseAt(aTransition.x,w)*aTransition.y;
+  return A;}
 `;
 
 export function createCrowd(scene,assets) {
@@ -128,7 +147,7 @@ export function createCrowd(scene,assets) {
   const owned=[],strides={};
   const accessory=parts=>{
     const geometry=mergeGeometries(parts.map(g=>g.index?g.toNonIndexed():g));
-    const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({roughness:.93}),96);
+    const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({roughness:.81,vertexColors:!!geometry.attributes.color}),96);
     mesh.frustumCulled=false;mesh.count=0;mesh.visible=false;mesh.castShadow=true;
     group.add(mesh);owned.push(mesh,geometry,mesh.material);
     return mesh;
@@ -146,13 +165,20 @@ export function createCrowd(scene,assets) {
       .rotateZ(-x*2.7).rotateY(a)
       .translate(x,.255+.054*Math.sin(i*4)+x*.24,.219+.154*Math.cos(a));
   }));
+  const helmet=accessory(workHelmet()),mask=accessory(breathingMask()),collar=accessory(tornCollar());
+  const accessories=[hat,pack,mantle,helmet,mask,collar];
   const gearMatrix=new THREE.Matrix4(),color=new THREE.Color();
   function wear(mesh,rows,p) {
     if (mesh.count>=mesh.instanceMatrix.count) return;
     const [a,b,k]=p.anim,from=rows[a].elements,to=rows[b].elements;
     for (let i=0;i<16;i++) gearMatrix.elements[i]=from[i]+(to[i]-from[i])*k;
+    if (p.transition?.[1]) {
+      const [row,t]=p.transition,old=rows[row].elements,v=gearMatrix.elements;
+      for(let i=0;i<16;i++) v[i]+=(old[i]-v[i])*t;
+    }
     mesh.setMatrixAt(mesh.count,gearMatrix.premultiply(m));
-    if (mesh===mantle) color.setHex(0x834f40);
+    if (mesh.geometry.attributes.color) color.setScalar(1);
+    else if (mesh===mantle) color.setHex(0x834f40);
     else color.fromArray(mesh===hat?p.shirt:p.hair).multiplyScalar(mesh===hat?.68:.13);
     mesh.setColorAt(mesh.count++,color);
   }
@@ -177,9 +203,10 @@ export function createCrowd(scene,assets) {
           Object.assign(sh.uniforms,{uBones,uViewer,uBand:band,uCrown:{value:geometry.boundingBox.max.y}});
           sh.vertexShader=sh.vertexShader.replace('#include <common>',`#include <common>\n${HEAD}\nattribute vec4 aDye;attribute vec3 aShirt;attribute vec3 aHair;uniform vec3 uViewer;varying vec3 vDye;varying float vDist;`)
             .replace('#include <beginnormal_vertex>','mat4 skinM=skinNow();vec3 objectNormal=mat3(skinM)*normal;')
-            .replace('varying vec3 vDye;', 'uniform float uCrown; varying vec4 vRot; varying vec3 vDye;')
+            .replace('varying vec3 vDye;', 'uniform float uCrown; varying vec4 vRot; varying vec3 vDye; varying float vFabric;')
             .replace('#include <begin_vertex>',`vec3 transformed=(skinM*vec4(position,1.)).xyz;
               float part=floor(aDye.y*5.+.5);
+              vFabric=1.-step(.5,abs(part-1.));
               vDye=part>1.5&&part<2.5?aHair:mix(vec3(1.),aShirt,aDye.x);
               vRot=vec4(position.x,position.y-uCrown,position.z,aAnim.w);
               vDist=distance((modelMatrix*instanceMatrix)[3].xyz,uViewer);`);
@@ -187,36 +214,15 @@ export function createCrowd(scene,assets) {
             .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
               float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
               if(dither>=clamp((vDist-uBand.x)/(uBand.y-uBand.x),0.,1.)||dither<clamp((vDist-uBand.z)/(uBand.w-uBand.z),0.,1.))discard;`)
-            .replace('varying vec3 vDye;', 'varying vec4 vRot; varying vec3 vDye;')
+            .replace('varying vec3 vDye;', 'varying vec4 vRot; varying vec3 vDye; varying float vFabric;\n'+INFECTED_PARS)
             .replace('#include <map_fragment>',`#include <map_fragment>
               diffuseColor.rgb*=vDye;
-              float ember=0.;
+              float ember=0.,rotGloss=.82;
               if(abs(vRot.w)>.5){
-                // Bind-space mottling sticks to the skin as the bones move.
-                vec3 p=vRot.xyz;
-                vec3 grain=fract(floor(p*126.)*vec3(.1031,.103,.0973));
-                grain+=dot(grain,grain.yzx+33.33);
-                float fleck=fract((grain.x+grain.y)*grain.z);
-                float stain=sin(p.y*39.+vRot.w+sin(p.x*82.))+sin(p.z*48.+p.x*27.)+fleck;
-                vec3 base=diffuseColor.rgb;
-                float grey=dot(base,vec3(.27,.63,.1));
-                base=mix(base,grey*vec3(.83,.92,.85),.69)*(.66+.35*fleck);
-                float bruise=smoothstep(1.18,2.28,stain);
-                base=mix(base,vec3(.087,.009,.004),bruise*.84);
-                float seam=abs(sin(42.*p.x+17.*p.y+sin(61.*p.y)+vRot.w));
-                base*=1.-.57*(1.-smoothstep(.018,.11,seam))*bruise;
-                if(vRot.w<0.) base=mix(base,vec3(.085,.025,.012),.57);
-                float eye=length(vec2(abs(p.x)-.032,(p.y+.122)*1.65));
-                float face=smoothstep(.065,.12,p.z);
-                float socket=1.-smoothstep(.013,.055,eye);
-                float mouth=length(vec2(p.x,1.62*(p.y+.192+.004*sin(87.*p.x))));
-                float jaw=(1.-smoothstep(.028,.05,mouth))*face;
-                float teeth=step(.62,fract((p.x+.1)*111.))*(1.-smoothstep(.013,.027,abs(p.y+.187)));
-                base*=1.-.94*face*socket;
-                base=mix(base,vec3(.012,.005,.004)+teeth*vec3(.19,.14,.09),jaw);
-                ember=face*(1.-smoothstep(.004,.012,eye)+.005*socket);
-                diffuseColor.rgb=base;
+                ${INFECTED_SKIN}
               }`)
+            .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+              if(abs(vRot.w)>.5)roughnessFactor=clamp(rotGloss,.29,.92);`)
             .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
               totalEmissiveRadiance+=(vRot.w<0.?vec3(5.,.09,.02):vec3(3.8,.66,.11))*ember;`);
         };
@@ -243,6 +249,7 @@ export function createCrowd(scene,assets) {
   function makeSet(g,material,cap) {
     const geometry=g;
     geometry.setAttribute('aAnim',new THREE.InstancedBufferAttribute(new Float32Array(cap*4),4));
+    geometry.setAttribute('aTransition',new THREE.InstancedBufferAttribute(new Float32Array(cap*2),2));
     geometry.setAttribute('aShirt',new THREE.InstancedBufferAttribute(new Float32Array(cap*3),3));
     geometry.setAttribute('aHair',new THREE.InstancedBufferAttribute(new Float32Array(cap*3),3));
     const mesh=new THREE.InstancedMesh(geometry,material,cap);
@@ -256,6 +263,7 @@ export function createCrowd(scene,assets) {
     if (set.n>=set.cap) return;
     const g=set.mesh.geometry,n=set.n++;
     m.toArray(set.mesh.instanceMatrix.array,n*16);
+    g.attributes.aTransition.setXY(n,p.transition?.[0] ?? 0,p.transition?.[1] ?? 0);
     g.attributes.aAnim.array.set(p.anim,n*4);g.attributes.aShirt.array.set(p.shirt,n*3);g.attributes.aHair.array.set(p.hair,n*3);
   }
   return {
@@ -265,7 +273,7 @@ export function createCrowd(scene,assets) {
     draw(people,camera) {
       if (!ready) return;
       uViewer.value.copy(camera.position);
-      hat.count=pack.count=mantle.count=0;
+      for(const mesh of accessories) mesh.count=0;
       for (const s of sets.values()) {for (const l of s.lods) l.n=0;s.caster.n=0;}
       for (let i=0;i<people.length;i++) {
         const p=people[i],d=hypot3(p.x-camera.position.x,p.y-camera.position.y,p.z-camera.position.z);
@@ -277,10 +285,15 @@ export function createCrowd(scene,assets) {
         if (d<56 && p.hat) wear(hat,s.gear.hat,p);
         if (d<56 && p.pack) wear(pack,s.gear.pack,p);
         if (d<56 && p.brute) wear(mantle,s.gear.pack,p);
+        if(d<48 && p.anim[3]>0) {
+          if(p.id%4===1) wear(helmet,s.gear.hat,p);
+          if(p.id%4===0) wear(mask,s.gear.hat,p);
+          if(p.id%4===2) wear(collar,s.gear.pack,p);
+        }
         for (let k=0;k<3;k++) if (d>BANDS[k][0] && d<BANDS[k][3]) push(s.lods[k],p);
         push(s.caster,p);
       }
-      for (const mesh of [hat,pack,mantle]) {
+      for (const mesh of accessories) {
         mesh.visible=mesh.count>0;
         if (mesh.visible) {flag(mesh.instanceMatrix,16,mesh.count);flag(mesh.instanceColor,3,mesh.count);}
       }
@@ -289,7 +302,7 @@ export function createCrowd(scene,assets) {
         l.mesh.count=l.n;l.mesh.visible=l.n>0;
         if (!l.n) continue;
         const at=l.mesh.geometry.attributes;
-        flag(l.mesh.instanceMatrix,16,l.n);flag(at.aAnim,4,l.n);flag(at.aShirt,3,l.n);flag(at.aHair,3,l.n);
+        flag(l.mesh.instanceMatrix,16,l.n);flag(at.aAnim,4,l.n);flag(at.aTransition,2,l.n);flag(at.aShirt,3,l.n);flag(at.aHair,3,l.n);
       }
     },
     dispose() {scene.remove(group);for (const s of sets.values()) for (const l of [...s.lods,s.caster]) {l.mesh.geometry.dispose();l.mesh.dispose();}owned.forEach(o=>o.dispose());},

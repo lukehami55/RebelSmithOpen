@@ -54,6 +54,7 @@ export function createSleeves(prepare) {
       shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
         varying vec3 vArm;uniform bool uSleeves;uniform vec3 uFabric,uTrim;`)
         .replace('#include <map_fragment>',`#include <map_fragment>
+          float gloveRough=.7,relief=0.;
           if(uSleeves){
             vec3 p=vArm;
             float grain=sin(p.z*284.)*sin((p.y+p.x)*243.);
@@ -65,9 +66,28 @@ export function createSleeves(prepare) {
             float camo=.71+.29*smoothstep(-.2,.1,f)+.3*smoothstep(.68,.85,f);
             float leather=.49+diffuseColor.r*.68+.1*sin(p.x*63.+p.y*31.);
             vec3 tex=mix(uFabric*camo,vec3(.048,.052,.049)*leather,glove);
-            tex*=1.+fibre*.18;
+            // Doubled stitching, compressed leather and worn raised panels.
+            float line=abs(sin(6.4*seam+.6*sin(3.*p.x+1.9*p.y)));
+            float panel=smoothstep(.04,.24,line);
+            float thread=(1.-smoothstep(.025,.071,abs(line-.19)))*smoothstep(-.33,.14,sin(p.y*101.+p.x*111.));
+            float grain2=fract(sin(dot(floor(p*116.),vec3(19.32,47.29,8.13)))*13917.31);
+            float worn=smoothstep(.65,1.3,sin(p.z*14.+p.x*7.)+.53*sin(p.y*26.)+.33*grain2);
+            tex*=1.+fibre*.18+glove*(.38*panel-.3+.19*grain2);
+            tex+=glove*(vec3(.082,.071,.052)*thread+vec3(.036,.027,.018)*worn);
+            gloveRough=mix(.89,.61+.2*worn-.15*panel,glove);
+            relief=glove*(panel*.00035+thread*.00011)+.00007*fibre;
             ${left?'tex=mix(tex,uTrim*.75,seamLine);':''}
             diffuseColor.rgb=tex;
+          }`)
+        .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+          if(uSleeves) roughnessFactor=gloveRough;`)
+        .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+          if(uSleeves) {
+            vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+            vec3 r1=cross(dy,normal),r2=cross(normal,dx);
+            float det=dot(dx,r1);
+            vec3 grad=dFdx(relief)*r1+dFdy(relief)*r2;
+            normal=normalize(normal-sign(det)*grad/max(abs(det),1.e-8));
           }`);
     };
     m.customProgramCacheKey=()=>left?'sleeve-left-v1':'sleeve-right-v1';

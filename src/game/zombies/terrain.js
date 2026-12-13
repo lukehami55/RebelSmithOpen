@@ -1,8 +1,16 @@
 import {discOverlap} from '../physics/shapes.js';
 import {locateSites} from './operation.js';
+import {evacuationBays} from './evacuation.js';
+
+// Planted-foot travel in metres, sampled with measureStride on the five
+// people.glb skeletons at the exact speeds used to bake their clips.
+const shamble=[1.34,1.285,1.396,1.207,1.212],rush=[2.042,1.93,2.103,1.808,1.816];
+export function infectedStride(e) {
+  return (e.speed>3?rush:shamble)[e.id%5]*(e.brute?1.22*1.22:1);
+}
 
 export function zombieTerrain(world) {
-  const hit={};
+  const hit={},detours=new WeakMap();
   function clear(x,y,z,walls) {
     return !walls.some(c=>!c.gone && !c.open && c.y1>y+.32 && c.y0<y+1.65 && discOverlap(c,x,z,.31,hit));
   }
@@ -29,24 +37,37 @@ export function zombieTerrain(world) {
     }
     return hidden || fallback;
   }
-  function move(e,others,dt) {
+  function move(e,others,dt,target) {
     let dx=Math.sin(e.yaw),dz=Math.cos(e.yaw);
+    // Close from both shoulders instead of converging on the same point.
+    // Release the offset near contact so the windup still faces the target.
+    const distance=target?Math.hypot(target.x-e.x,target.z-e.z):0;
+    const flank=((e.id%5)-2)*.17*Math.min(1,Math.max(0,(distance-2)/4));
+    dx+=Math.cos(e.yaw)*flank;dz-=Math.sin(e.yaw)*flank;
     for (const other of others) {
       if (other===e) continue;
       const x=e.x-other.x,z=e.z-other.z,d=Math.hypot(x,z);
-      if (d>0 && d<.86) {dx+=x*(.86-d)*2/d;dz+=z*(.86-d)*2/d;}
+      const space=e.brute || other.brute?1.1:.85;
+      if (d>0 && d<space) {dx+=x*(space-d)*2/d;dz+=z*(space-d)*2/d;}
     }
     const gait=1+(e.speed>3?.06:.16)*Math.sin(e.phase*2*Math.PI);
-    const a=Math.atan2(dx,dz),step=e.speed*dt*gait,walls=world.colliders(e.x,e.z,1.3);
-    const side=e.id%2?1:-1;
-    for (const turn of [0,.72,-.72,1.48,-1.48,1.95,-1.95]) {
+    const a=Math.atan2(dx,dz),step=e.speed*dt*gait,walls=world.colliders(e.x,e.z,1.8);
+    // Look far enough ahead to turn before hitting a door or a bumper.
+    // Commit to a side until past the corner. This stays off the wire.
+    const side=detours.get(e) ?? (e.id%2?1:-1);
+    const ahead=Math.max(step,Math.min(1.06,.42+e.speed*.14));
+    for (const turn of [0,.58,1.09,1.63,2.09,-.58,-1.09,-1.63,-2.09,2.59,-2.59]) {
       const yaw=a+turn*side,x=e.x+Math.sin(yaw)*step,z=e.z+Math.cos(yaw)*step;
       if (!clear(x,e.y,z,walls)) continue;
+      if (!clear(e.x+Math.sin(yaw)*ahead,e.y,e.z+Math.cos(yaw)*ahead,walls)) continue;
       const g=world.groundAt(x,z,e.y+.6);
       if (!g || g.provisional || g.surface==='water' || Math.abs(g.y-e.y)>.55) continue;
-      e.x=x;e.y=g.y;e.z=z;e.yaw=yaw;e.phase+=step/(e.brute?2.15:e.speed>3?2.65:1.65);
+      e.x=x;e.y=g.y;e.z=z;e.yaw=yaw;e.phase+=step/infectedStride(e);
+      if (turn) detours.set(e,Math.sign(turn)*side);
+      else detours.delete(e);
       break;
     }
   }
-  return {visible,spawn,move,sites:origin=>locateSites(world,origin)};
+  return {visible,spawn,move,sites:origin=>locateSites(world,origin),
+    bays:(origin,sites)=>evacuationBays(world,origin,sites)};
 }

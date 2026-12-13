@@ -11,10 +11,13 @@ import {matterOf,meshMatter} from '../../world/matter.js';
 const STUFF={wood:'wood',steel:'metal',sheet:'metal',plastic:'plastic',concrete:'concrete',stone:'concrete',brick:'brick',glass:'glass',leaf:'tree',net:'wood',cloth:'wood',rubber:'plastic'};
 const IMPACT={building:'building',tree:'tree',vehicle:'vehicle',person:'person',ground:'ground',fence:'wood',bench:'wood'};
 /** What a shot sounds and looks like on something. */
-function impactKind(hit) {
+export function impactKind(hit) {
   if (hit.kind in IMPACT && hit.kind!=='building') return IMPACT[hit.kind];
   if (hit.material==='bldgOpening') return 'glass';
-  if (hit.instance) return STUFF[matterOf(hit.instance.packet.kind,hit.collider?.material)] ?? 'metal';
+  // Detached pieces carry their kind directly. Only streamed props have
+  // a source packet, and a close hit on debris can select either one.
+  if (hit.instance) return STUFF[matterOf(hit.instance.packet?.kind ?? hit.instance.kind ?? hit.kind,hit.collider?.material)] ?? 'metal';
+  if (hit.kind==='metal') return 'metal';
   if (hit.mesh && !/^(bldg|concrete|deck)/.test(hit.mesh.material)) return STUFF[meshMatter(hit.mesh.material,hit.collider?.material)] ?? 'metal';
   if (/^(sign|pole|signal|hydrant|lamp|pylon|mailbox|bin|bikerack|post)/.test(hit.kind)) return 'metal';
   if (/^(play|sport|site|yard|dock|boat)/.test(hit.kind)) return hit.collider?.material ?? 'metal';

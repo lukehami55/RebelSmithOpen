@@ -92,7 +92,7 @@ export function createSurvival(count,terrain,random=Math.random) {
     }
     if (!planned) {
       const sites=terrain.sites?.(poses[0]);
-      if (sites) state.operation=createOperation(sites);
+      if (sites) state.operation=createOperation(sites,terrain.bays?.(poses[0],sites));
       planned=true;
     }
     const op=state.operation;
@@ -166,7 +166,7 @@ export function createSurvival(count,terrain,random=Math.random) {
         if (!e.cool) {e.cool=WINDUP+RECOVERY;e.victim=slot;}
         continue;
       }
-      terrain.move(e,active,dt);
+      terrain.move(e,active,dt,target);
       e.stuck=distance(e,target)<range-.01*dt?0:e.stuck+dt;
       // Recycle unreachable stragglers without crediting a kill or changing the quota.
       if (e.stuck>5 || range>95) enemies.splice(enemies.indexOf(e),1);

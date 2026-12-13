@@ -3,7 +3,7 @@ import {zombieTerrain} from './terrain.js';
 import {createZombieHud} from './hud.js';
 import {GUNS,offers} from './arsenal.js';
 import {createCarbine,CARBINE} from '../combat/weapon.js';
-import {clipRow,PEOPLE} from '../character/crowd.js';
+import {blendClip,PEOPLE} from '../character/crowd.js';
 import {createCharacter} from '../character/character.js';
 import {Vector3} from 'three';
 import {WINDUP,RECOVERY,FLINCH} from './survival.js';
@@ -18,14 +18,14 @@ const hair=[.32,.35,.31];
 
 const downPose=(w,hp,dt)=>w.downed=Math.min(1,Math.max(0,(w.downed || 0)+(hp?-3:1.85)*dt));
 
-export function createZombies({room,world,scene,assets,container,camera,walker,character,combat,people,rig,audio,hud,respawn,effects,events}) {
+export function createZombies({room,world,scene,evacuation,assets,container,camera,walker,character,combat,people,rig,audio,hud,respawn,effects,events}) {
   const original=combat.carbine,view=rig.walkView;
   const ui=createZombieHud(container,camera),models=new Map();
   const companion=room?createCharacter(scene,assets,{ground:(x,z,y)=>walker.standAt(x,z,y)}):null;
   const atmosphere=createAtmosphere(scene,world),sound=createSoundscape(audio);
   const discharges=createDischarges(scene,audio);
   const cases=createCases(scene);
-  const outposts=createOutposts(scene,world);
+  const outposts=createOutposts(scene,world,evacuation);
   const origin=new Vector3(),direction=new Vector3();
   let kick=0;
   let shop=false,selection=0,latched=false,guns=[],refills=0,health=100,targets=[];
@@ -73,7 +73,8 @@ export function createZombies({room,world,scene,assets,container,camera,walker,c
     const k=session.slot===0 && id?1:1-Math.exp(-22*dt);
     const dx=(pose.x-m.x)*k,dz=(pose.z-m.z)*k;
     m.x+=dx;m.y+=(pose.y-m.y)*k;m.z+=dz;
-    m.yaw+=Math.atan2(Math.sin(pose.yaw-m.yaw),Math.cos(pose.yaw-m.yaw))*k;
+    const turn=id?1-Math.exp(-(pose.brute?9:18)*dt):k;
+    m.yaw+=Math.atan2(Math.sin(pose.yaw-m.yaw),Math.cos(pose.yaw-m.yaw))*turn;
     m.vx=dt?dx/dt:0;m.vz=dt?dz/dt:0;
     m.phase+=id?(pose.phase-m.phase)*k:((pose.phase-m.phase+1.5)%1-.5)*k;
     m.phase=id?m.phase:(m.phase+1)%1;
@@ -93,10 +94,10 @@ export function createZombies({room,world,scene,assets,container,camera,walker,c
       }
       if (e.fall===null) {
         targets.push(m);
-        if (e.flinch) clipRow('stagger',1-e.flinch/FLINCH,m.anim);
-        else if (e.cool>FLINCH) clipRow('lunge',WINDUP+RECOVERY-e.cool,m.anim);
-        else clipRow(e.brute?'heave':e.speed>3?'rush':e.id%3===1?'limp':'shamble',m.phase,m.anim);
-      } else clipRow('fall',Math.min(1,e.fall*1.7),m.anim);
+        if (e.flinch) blendClip(m,'stagger',1-e.flinch/FLINCH,dt);
+        else if (e.cool>FLINCH) blendClip(m,'lunge',WINDUP+RECOVERY-e.cool,dt);
+        else blendClip(m,e.brute?'heave':e.speed>3?'rush':e.id%3===1?'limp':'shamble',m.phase,dt);
+      } else blendClip(m,'fall',Math.min(1,e.fall*1.7),dt);
       bodies.push(m);live.add(e.id);
     }
     const remote=session.remote;
@@ -147,6 +148,7 @@ export function createZombies({room,world,scene,assets,container,camera,walker,c
     if (gun!==combat.carbine) combat.equip(gun);
     if (!gun.state.drawn && !w.swimming) gun.toggle();
     outposts.update(elapsed,session.state.operation);
+    evacuation.update(elapsed,pose,p,session.state.operation,session.remote,session.state.players[1-session.slot]);
     ui.update(session,pose,shop,selection,i.gamepad,!gun.state.ammo && !gun.state.reserve,hud?.mapOpen);
     draw(elapsed);
     atmosphere.update(elapsed,models,w);
@@ -155,7 +157,7 @@ export function createZombies({room,world,scene,assets,container,camera,walker,c
     return shop || !p.hp || session.state.over || session.frozen();
   }
   return {
-    update,ready:session.ready,pause:session.pause,
+    update,ready:session.ready,pause:session.pause,lamps:evacuation.lamps,
     get state() {return session.state;},
     get map() {return {operation:session.state.operation,ally:session.remote,
       down:!session.state.players[1-session.slot]?.hp,enemies:session.state.enemies};},
@@ -164,7 +166,7 @@ export function createZombies({room,world,scene,assets,container,camera,walker,c
     dispose() {
       character.setKit(-1);companion?.dispose();delete walker.state.downed;
       sound.dispose();atmosphere.dispose();discharges.dispose();cases.dispose();
-      outposts.clear();
+      outposts.clear();evacuation.dispose();
       unsubscribe();combat.equip(original);rig.setView(view);
       people.drawSurvivors([]);ui.dispose();
       if (room) room.receive=null;

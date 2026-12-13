@@ -95,10 +95,39 @@ export function buildKit(bones,slot) {
     .scale(slot?.1:.111,slot?.119:.116,slot?.129:.134);
   part(head,dome,slot?web:canvas,0,1.723,.123,-.05);
   band(head,slot?canvas:rubber,0,1.732,.122,slot?.102:.114,slot?.134:.141,slot?.042:.025);
+  // Ear rails and the elastic strap run all the way around the shell.
+  // A low-profile lamp on the lead and raised splash goggles on the medic
+  // keep their silhouettes readable from across the street.
+  band(head,black,0,1.749,.121,.114,.143,.021);
+  for(const sign of [-1,1]) {
+    box(head,web,sign*.104,1.756,.112,.029,.034,.129,.009,0,sign*.05,-sign*.13);
+    for(const z of [.074,.109,.144]) box(head,steel,sign*.12,1.757,z,.004,.011,.012,.002);
+    box(head,black,sign*.085,1.707,.061,.035,.083,.024,.007,.31);
+  }
+  if(slot) {
+    for(const sign of [-1,1]) {
+      box(head,rubber,sign*.05,1.756,.239,.116,.073,.045,.02,-.32,sign*.36);
+      box(head,0x364c50,sign*.049,1.758,.248,.104,.059,.047,.02,-.32,sign*.36);
+    }
+    // Strapped bedroll, end caps, pull loops and two reflective cross patches.
+    part(chest,new THREE.CylinderGeometry(.077,.077,.415,20),canvas,0,1.502,-.138,0,0,Math.PI/2);
+    for(const sign of [-1,1]) {
+      part(chest,new THREE.CylinderGeometry(.081,.081,.031,20),black,sign*.134,1.502,-.138,0,0,Math.PI/2);
+      part(chest,new THREE.TorusGeometry(.058,.006,6,20),web,sign*.209,1.501,-.138,0,Math.PI/2);
+    }
+    for(const z of [-.263,.345]) for(const long of [true,false])
+      box(chest,0xe7e4cd,0,1.22,z,long?.075:.023,long?.023:.075,.005,.002);
+  }
   if (!slot) {
     box(head,rubber,0,1.769,.26,.063,.065,.022);
     box(head,steel,0,1.77,.273,.035,.037,.008);
     box(head,black,0,1.77,.278,.022,.025,.005);
+    for (const [r,z,c] of [[.024,.285,rubber],[.021,.296,steel],[.016,.302,0xf1d5ab]])
+      part(head,new THREE.CylinderGeometry(r,r,.013,18),c,0,1.773,z,Math.PI/2);
+    for(const sign of [-1,1]) {
+      box(head,web,sign*.053,1.815,.126,.018,.021,.158,.008,.04,0,-sign*.35);
+      box(head,trim,sign*.057,1.766,.009,.019,.025,.007,.003,.1,-sign*.32);
+    }
   }
   for (const s of [-1,1]) {
     box(head,rubber,s*.1,1.661,.104,.056,.107,.087,.026);
@@ -111,6 +140,10 @@ export function buildKit(bones,slot) {
       box(head,rubber,s*.09,1.684,.168,.019,.034,.096,.005,0,s*.09);
     }
   }
+  // Flexible boom mic and foam windscreen.
+  const wire=new THREE.CatmullRomCurve3([[-.134,1.657,.118],[-.124,1.618,.19],[-.078,1.602,.253],[-.041,1.6,.263]].map(p=>new THREE.Vector3(...p)));
+  part(head,new THREE.TubeGeometry(wire,10,.004,6,false),black,0,0,0);
+  box(head,rubber,-.035,1.6,.264,.035,.017,.018,.007,0,.15,.08);
   // A folded gaiter over the lower face.
   for (let i=0;i<(slot?1:3);i++) band(head,i===1?web:rubber,0,1.556+i*.033,.151,.083,.101,.045,(1-i)*.095);
   return finish();
@@ -183,17 +216,21 @@ export function createFieldKit(person) {
           varying vec3 vPattern;`)
           .replace('#include <color_fragment>',`#include <color_fragment>
             vec3 p=vPattern;
-            float lens=step(.21,p.z)*step(1.65,p.y)*step(p.y,1.71);
+            float lens=step(.218,p.z)*step(1.65,p.y)*step(p.y,1.801);
             float rib=sin((p.x+p.z)*1410.)*sin(p.y*1470.);
             float weave=1.-smoothstep(.001,.005,length(fwidth(p)));
             float weathering=sin(88.*p.y+sin(p.x*62.))*sin(p.x*49.+p.z*51.);
-            diffuseColor.rgb*=1.+.21*rib*weave+.17*weathering;
+            float scuff=fract(sin(dot(floor(p*490.),vec3(12.98,17.82,5.96)))*43758.5453);
+            float grime=smoothstep(.23,.72,weathering+.31*scuff);
+            diffuseColor.rgb*=1.+.21*rib*weave+.17*weathering-.32*grime;
+            diffuseColor.rgb+=vec3(.037,.025,.012)*grime*scuff;
             float thread=abs(sin(118.*p.y+sin(17.*p.x)));
             diffuseColor.rgb+=.012*step(.96,thread)*smoothstep(.18,.28,abs(p.z));`)
           .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
             roughnessFactor=mix(roughnessFactor,.19,lens);`)
           .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-            totalEmissiveRadiance+=diffuseColor.rgb*(lens*.26+.04);`);
+            float lamp=step(.303,p.z)*step(1.74,p.y);
+            totalEmissiveRadiance+=diffuseColor.rgb*(lens*.18+.04+lamp*2.7);`);
       };
       material.colorWrite=body.material.colorWrite;material.depthWrite=body.material.depthWrite;
       mesh=new THREE.SkinnedMesh(buildKit(person.bones,slot),material);

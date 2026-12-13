@@ -69,8 +69,8 @@ export function locateSites(world,origin) {
   return sites;
 }
 
-export function createOperation(sites) {
-  return {sites,hold:[0,0,0],relay:0,depot:false,flight:0,called:false,won:false};
+export function createOperation(sites,bays=[null,null,null]) {
+  return {sites,bays,hold:[0,0,0],relay:0,depot:false,flight:0,called:false,won:false};
 }
 export const linked=op=>op.relay>=SITES[0].duration;
 export const unlocked=op=>linked(op) && op.depot;

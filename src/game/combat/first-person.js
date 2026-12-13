@@ -12,6 +12,12 @@ export function squeezeDepth(material) {
   if (patched.has(material)) return material;
   patched.add(material);
   material.onBeforeCompile=s=>{
+    // A camera-space sleeve is sometimes centimetres from the squad's
+    // lamp. Limit that contribution without losing scene or sky lighting.
+    const lights=THREE.ShaderChunk.lights_fragment_begin.replace(
+      'getSpotLightInfo( spotLight, geometryPosition, directLight );',
+      '$&\n directLight.color = directLight.color / (1.0 + directLight.color * 1.8);');
+    s.fragmentShader=s.fragmentShader.replace('#include <lights_fragment_begin>',lights);
     s.vertexShader=s.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
     float near01=clamp(-mvPosition.z,0.,2.)*.5;
     #ifdef USE_REVERSED_DEPTH_BUFFER

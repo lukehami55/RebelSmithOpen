@@ -3,15 +3,15 @@ import {withinUsCoverage} from '../data/geography.js';
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const makeCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>alphabet[n%32]).join('');
 export const validCode=code=>/^[A-HJ-NP-Z2-9]{6}$/.test(code);
-// The third snapshot format includes squad objectives and armor.
+// The fourth snapshot format adds host-placed evacuation vehicles and cover.
 // Match only clients that understand the same state and enemy types.
-const prefix='rebelsmith-open-v3-';
+const prefix='rebelsmith-open-v4-';
 export const validPosition=p=>p && [p.x,p.y,p.z,p.yaw].every(n=>Number.isFinite(n) && Math.abs(n)<1e6);
 
 // Signaling only finds the other player. The address and gameplay go over their data channel.
 export function connectRoom(Peer,{host,code,place,onStatus,onStart,onClose}) {
   const peer=new Peer(host?prefix+code:undefined);
-  let link=null,closed=false,started=false,timer,heartbeat,last=Date.now();
+  let link=null,closed=false,started=false,playing=false,timer,heartbeat,last=Date.now();
   const room={
     code,host,spawn:null,receive:null,
     send(data,replaceable=false) {
@@ -35,10 +35,15 @@ export function connectRoom(Peer,{host,code,place,onStatus,onStart,onClose}) {
   }
   function start(next) {
     started=true;clearTimeout(timer);
-    last=Date.now();
+    let checked=last=Date.now();
     heartbeat=setInterval(()=>{
-      if (Date.now()-last>45000) fail('Lost connection to the other player.');
+      const now=Date.now();
+      // After a long main-thread stall, allow queued data-channel events
+      // to run before declaring a disconnect. World loading can take longer
+      // than a match heartbeat on a cold shader cache.
+      if (now-checked<10000 && now-last>(playing?45000:150000)) fail('Lost connection to the other player.');
       else room.send({type:'ping'},true);
+      checked=now;
     },3000);
     onStart(next,room);
   }
@@ -62,6 +67,7 @@ export function connectRoom(Peer,{host,code,place,onStatus,onStart,onClose}) {
     link.on('data',data=>{
       if (!data || closed) return;
       last=Date.now();
+      if (data.type==='frame') playing=true;
       if (!started && !host) {
         if (data.type==='full') return fail('That room already has two players.');
         if (data.type!=='welcome' || !withinUsCoverage(data.lat,data.lon) || typeof data.name!=='string') return;

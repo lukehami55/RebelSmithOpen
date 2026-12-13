@@ -23,6 +23,7 @@ import {createTraffic} from './traffic.js';
 import {createPeople} from './people.js';
 import {createCombat} from './combat/combat.js';
 import {createZombies} from './zombies/index.js';
+import {createEvacuation} from './zombies/evacuation.js';
 import {createFirstPerson} from './combat/first-person.js';
 import {createHud} from './hud.js';
 import {createWaypoint} from './nav/waypoint.js';
@@ -337,13 +338,23 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     return true;
   }
 
+  // Have the final light counts in place for the world's asynchronous
+  // shader warm-up. Changing them on the first playable frame recompiles
+  // every lit material while both peers wait.
+  let prepared=null;
+  function prepareZombies() {
+    if (!zombies) prepared ??= createEvacuation(scene,fleet);
+  }
   function endZombies() {
+    prepared?.dispose();prepared=null;
     if (!zombies) return;
     zombies.dispose();zombies=null;
     traffic.setEnabled(true);
     garage.hero.model.setVisible(true);
   }
   function spawn(x,z,heading=0,match=null) {
+    const evacuation=match?prepared:null;
+    if (match) prepared=null;
     endZombies();
     garage.reset();boats.leave();transit.stop();
     const h=garage.hero;
@@ -358,7 +369,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       h.model.setVisible(false);
       traffic.clear();traffic.setEnabled(false);
       person='foot';
-      zombies=createZombies({room:match.room,world,scene,assets,container,camera,walker,character,combat,people,rig,audio,hud,effects,events,respawn() {
+      zombies=createZombies({room:match.room,world,scene,evacuation:evacuation ?? createEvacuation(scene,fleet),assets,container,camera,walker,character,combat,people,rig,audio,hud,effects,events,respawn() {
         setWalker(x,z,match.room?.spawn?.y);
         character.facing=heading;
         setMode('walk',{yaw:heading,time:.01});
@@ -609,6 +620,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const lamps=[];
   function lampList() { // who shows lights tonight
     lamps.length=0;
+    if (zombies) lamps.push(...zombies.lamps);
     for (const v of garage.live) {const h=(v.lights || v===garage.active && mode==='drive') && !v.wrecked;if (h) lamps.push({x:v.state.x,y:v.state.y-v.spec.cg,z:v.state.z,yaw:v.heading(),model:v.model,front:v.spec.length/2+v.spec.zc,rear:-v.spec.length/2+v.spec.zc,width:v.spec.width,head:1,brake:v.state.brake>.08?1:0,lamp:Math.min(1,v.spec.height*.46)});}
     for (const t of traffic.cars) if (t.fleet?.lights.head>0) lamps.push({x:t.x,y:t.y,z:t.z,yaw:t.yaw,front:t.spec.front,rear:t.spec.end,width:t.width,head:t.fleet.lights.head,brake:t.fleet.lights.brake,lamp:(t.spec.light[0]+t.spec.light[1])/2,spec:t.spec,towing:t.trailer?.mode==='towed'});
     return lamps;
@@ -643,7 +655,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     showHands(enabled) {showHands=enabled;glovedModel=null;},
     get vehicle() {return ride();},
     get zombies() {return zombies;},
-    endZombies,
+    prepareZombies,endZombies,
     get mode() {return mode;},
     get person() {return person;},
     get near() {return found;},
