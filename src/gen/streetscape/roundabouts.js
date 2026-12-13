@@ -1,5 +1,5 @@
 import {overlaps} from '../../data/geography.js';
-import {areaOf,boundsOf,centroid,grow,rectFrame,ringArea} from '../recreation/geometry.js';
+import {areaOf,boundsOf,centroid,depthInside,grow,rectFrame,ringArea} from '../recreation/geometry.js';
 import {readIsland} from './islands.js';
 
 // Fit the cycle before ramp alignment or intersection fillets can displace its approaches.
@@ -47,12 +47,50 @@ export function roundaboutIslands(tile,network) {
     if (!overlaps(ring.box,tile.padded ?? tile.bounds,4)) continue;
     const shape=grow(ring,-ring.width/2)[0];
     if (!shape || areaOf(shape)<5) continue;
-    const [x,z]=centroid(shape.outer),f=rectFrame(shape.outer),apron=Math.min(3.2,Math.max(1.1,f.hv*.29));
-    const core=grow(shape,-apron)[0] ?? shape,obs=centreOf(readIsland(tile,core,true));
-    out.push({...shape,...obs,x,z,box:boundsOf(shape.outer),form:'roundabout',pitch:2,apronFinish:'concrete',
+    const [x,z]=centroid(shape.outer),f=rectFrame(shape.outer),width=Math.min(3.2,Math.max(1.1,f.hv*.29));
+    const core=grow(shape,-width)[0] ?? shape;
+    const {obs,apron}=roundFinish(tile,f,width,readIsland(tile,core,true));
+    // A nominally circular junction may have long chords at the approaches.
+    // Smooth only the planting bed. Its radius leaves at least the planned
+    // apron width on every side, preserving the mapped carriageway.
+    const r=depthInside(x,z,shape);
+    const coreRadius=obs.fill==='semi' && !shape.holes?.length && r>apron+2 &&
+      r*r*Math.PI>areaOf(shape)*.82 && f.hv>f.hu*.9?r-apron:0;
+    out.push({...shape,...obs,x,z,coreRadius,box:boundsOf(shape.outer),form:'roundabout',pitch:2,apronFinish:'concrete',
       curbForm:'mountable',apron,curb:.095,mound:obs.fill==='semi'?.35:0});
   }
   return out;
+}
+
+// Pale truck aprons can dominate a small dormant bed even after the nominal
+// inset. Compare paired samples along spokes so a shadow across half the
+// circle or a uniform stained slab cannot turn a plaza into a lawn.
+export function roundFinish(tile,f,width,reading) {
+  const obs=centreOf(reading),photo=tile.imagery;
+  if (!photo?.ndvi || !photo.color || f.hv<6 || f.hv<f.hu*.72 || obs.fill!=='concrete') return {obs,apron:width};
+  const inner=[],outer=[];
+  let dark=0,green=0,valid=0,lightGap=0,irGap=0;
+  for (let k=0;k<12;k++) {
+    const a=k*Math.PI/6,u=Math.cos(a)*f.hu,v=Math.sin(a)*f.hv;
+    const p=f.at(.24*u,.24*v),q=f.at(.72*u,.72*v);
+    const c=photo.color(...p,inner),rim=photo.color(...q,outer);
+    if (!c || !rim) continue;
+    const ir=photo.ndvi(...p),edge=photo.ndvi(...q);
+    if (ir==null || edge==null) continue;
+    const gap=(rim[0]+rim[1]+rim[2]-c[0]-c[1]-c[2])/3;
+    valid++;lightGap+=gap;irGap+=ir-edge;
+    if (gap>9 && ir>.02 && c[1]>=c[2]) dark++;
+    if (ir>.12 && c[1]>c[0]*.92) green++;
+  }
+  if (valid>=9) {
+    const planted=green>=valid*.33;
+    const dormant=dark>=valid*.58 && lightGap>valid*11 && irGap>valid*.008;
+    if (planted || dormant) return {
+      obs:{fill:'semi',planting:planted,confidence:Math.max(green,dark)/valid},
+      apron:planted?width:Math.max(width,Math.min(4.6,f.hv*.46))
+    };
+  }
+  return {obs,apron:width};
 }
 
 /** A roundabout's centre, as American ones are built: a planted mound inside a pale concrete truck apron. Only a clearly hard, pale

@@ -79,7 +79,7 @@ export function sharrowAt(e,side) {
  * junction's crosswalk runs from corner to corner). Its bars run with the traffic and its lines along it, as MUTCD 3B.18 draws them.
  * Nothing is painted where the pavement gives way to walk or grass (paint.off), nor inside a crosswalk this one yields to (paint.avoid).
  */
-export function crosswalk(paint,p,half,{style='continental',width=2.75,pitch=1.22,colour='white',rainbow=false,skew=false}={},shape={}) {
+export function crosswalk(paint,p,half,{style='continental',width=2.75,pitch=1.22,colour='white',rainbow=false,skew=false,tracks,contrast}={},shape={}) {
   const k=shape.k ?? 0;
   let lo=-(shape.left ?? half)+.3,hi=(shape.right ?? half)-.3;
   // Local (f along the street, r across) to the leaning frame, and to the ground.
@@ -87,10 +87,22 @@ export function crosswalk(paint,p,half,{style='continental',width=2.75,pitch=1.2
   const off=q=>paint.off?.(...world(q)),inside=q=>paint.avoid?.(...world(q));
   if (hi-lo<1) return;
   const ink=colour==='yellow'?[.87,.62,.11]:WHITE;
+  const weather=Number.isFinite(contrast)?Math.max(0,Math.min(1,(85-contrast)/70)):.45;
   // A piece is laid whole on the pavement, or not at all (corners a hair inside, so a bar meets the kerb, not the walk).
   const poly=(s,c=ink)=>{
     const m=s.reduce((a,q)=>[a[0]+q[0]/s.length,a[1]+q[1]/s.length],[0,0]),probe=s.map(q=>[q[0]+(m[0]-q[0])*.15,q[1]+(m[1]-q[1])*.15]);
     if (probe.some(q=>off(q) || inside(q))) return;
+    // The two wheel paths of each lane polish the paint. Tint the existing
+    // bars and short line cells, leaving the outline and all themed fills alone.
+    if (c===ink && tracks?.length && !rainbow && style!=='brick' && style!=='decorative') {
+      let hit=0;
+      for (const centre of tracks) {
+        const d=Math.abs(Math.abs(m[1]-centre)-.88);
+        hit=Math.max(hit,1-d/.64);
+      }
+      const keep=1-.105*weather-hit*(.09+.15*weather);
+      c=[c[0]*keep,c[1]*keep,c[2]*keep];
+    }
     paint.polygon([p.x,p.z],p.dx,p.dz,s.map(lean),c);
   };
   // Long transverse lines cross the road crown: laid in short cells that follow the grade and stop at the kerb.

@@ -20,6 +20,15 @@ import {contactLines,stationsOf as gridStations} from './contact.js';
 const ISLAND_ON=['ground','sidewalk','path','hard','gravel','dirt','court'];
 export const islandGround=(islands,x,z)=>(islands ?? []).some(i=>!i.paint && (!i.box || overlaps(i.box,[x,z,x,z],.5)) && insideRing(i.outer,x,z))?{on:ISLAND_ON}:{};
 
+// A building count for the whole road can include a village well away
+// from this post. Do not extend its street lamps across open fields.
+export function lampFrontage(edge,p,fields,roofs) {
+  if (edge.facts?.tags?.lit==='no') return false;
+  if (edge.curbed || edge.density>=1.5 || edge.facts?.tags?.lit==='yes' || !fields.length) return true;
+  const point=[p.x,p.z,p.x,p.z];
+  return !fields.some(q=>q.box && overlaps(q.box,point,28)) || roofs.some(q=>q.box && overlaps(q.box,point,38));
+}
+
 export function generateProps(tile) {
   const {bounds:[w,n,e,s],network,vectors,region}=tile,put=new Placer(tile),{rows,own}=put,names=new Sink(),say=roadNames(tile,names,put);
   const clear=(x,z,r)=>put.clear(x,z,r),place=(...a)=>put.place(...a);
@@ -50,7 +59,7 @@ export function generateProps(tile) {
     const yaw=Math.atan2(p.dx,p.dz),key=hashString(plan.cluster+'|'+edge.id);
     const head=i=>({variant:((key>>>16)+1)*8+i,extra:key&65535});
     const mine=place('signal.mast',pole,yaw,{variant:reach,extra:arm.phase},.16,6);
-    if (mine && corner) say.mast(plan,arm,corner,yaw);
+    if (mine && corner) say.mast(plan,arm,corner,yaw,site);
     if (!cabinets.has(plan.cluster) && corner) {
       const spot=put.settle('utility.cabinet',corner[0]+rx*1.6+ex*1.2,corner[1]+rz*1.6+ez*1.2,rx,rz,{yaw,max:4});
       if (spot) {place('utility.cabinet',spot,yaw,{},.45,1.5);cabinets.add(plan.cluster);}
@@ -148,6 +157,7 @@ export function generateProps(tile) {
   // What the street runs past: towers, the homes' age, an alley behind.
   const towers=roofs.filter(q=>(tallOf(q) ?? 0)>20),alleys=network.edges.filter(q=>q.service==='alley');
   const nearLine=(points,x,z,r)=>project(points,x,z).distance<r;
+  const fields=[...(vectors.farmland ?? []),...(tile.ruralFarmland ?? []),...(tile.cropBoundaries ?? [])];
   const setting=edge=>{
     const mid=pointAt(edge.points,edge.length/2),year=tile.housing?.year(mid.x,mid.z) ?? null;
     const tall=towers.filter(q=>overlaps(q.box,edge.box,40) && nearLine(edge.points,(q.box[0]+q.box[2])/2,(q.box[1]+q.box[3])/2,40+Math.max(q.box[2]-q.box[0],q.box[3]-q.box[1])/2)).length;
@@ -165,7 +175,7 @@ export function generateProps(tile) {
       if (beside.some(q=>x>q.box[0] && x<q.box[2] && z>q.box[1] && z<q.box[3] && insideRing(q.outer,x,z))) hit++;
     }
     // Fields beside it (mapped farmland, or the crop survey's whole fields, bare or sown): a country road, its farmsteads strung along it.
-    const farm=[...(vectors.farmland ?? []),...(tile.ruralFarmland ?? []),...(tile.cropBoundaries ?? [])].some(q=>q.box && overlaps(q.box,edge.box,60));
+    const farm=fields.some(q=>q.box && overlaps(q.box,edge.box,60));
     return {biome:region.biome,year,tall,alley,farm,cover:n?hit/n:0};
   };
   const mappedPoles=distributionPoles(tile,put,nearestRoad);
@@ -299,7 +309,6 @@ export function generateProps(tile) {
     utility(edge);
     if (isMinor(edge)) continue;
     const urban=edge.density>=.6,major=edge.rank>=5;
-    const list=samples(edge.points,2);
     const seed=hashPoint(...fixedOf(edge.a.x,edge.a.z,tile.origin),5);
     const along=(every,phase,f)=>{for (let d=every*phase;d<edge.length-6;d+=every) if (d>edge.trimA+7 && d<edge.length-edge.trimB-7) f(pointAt(edge.points,d),d);};
     // Lamps: staggered on arterials, sparse on residential streets. Skip where the map already has them.
@@ -309,6 +318,7 @@ export function generateProps(tile) {
       along(gap,.5,p=>{
         const side=major && !edge.oneway?(k%2?1:-1):seed%2?1:-1;
         k++;
+        if (!lampFrontage(edge,p,fields,roofs)) return;
         const rx=-p.dz*side,rz=p.dx*side;
         const kind=major?'lamp.street':'lamp.residential',spot=put.settle(kind,p.x+rx*(edge.half+.75),p.z+rz*(edge.half+.75),rx,rz,{max:2.6});
         if (spot && clear(spot[0],spot[1],1.5)) place(kind,spot,Math.atan2(-rx,-rz),{},.1,8);

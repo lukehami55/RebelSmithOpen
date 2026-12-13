@@ -21,6 +21,13 @@ export function gutterDrain(tile,sink,edge,p,s,side) {
     return [u,field.base(u,v)+h,v];
   };
   const plate=(a,b,l,r,h,color)=>polygon(mesh,[at(a,l,h),at(b,l,h),at(b,r,h),at(a,r,h)],color,null,finish);
-  plate(-.4,.4,.06,.39,.009,[.086,.08,.075]);
-  for (let i=-3;i<=3;i++) plate(i*.1-.028,i*.1+.028,.1,.35,.012,[.012,.013,.014]);
+  // From the lane the upright mouth reads long after the grate foreshortens.
+  // Spend two of the old slots on its recess and lintel. The low edge meets
+  // the grate and both faces stay within the existing gutter and curb height.
+  const iron=[.065,.060,.054],voidTone=[.005,.006,.007];
+  plate(-.4,.4,.11,.39,.009,iron);
+  for (let i=-2;i<=2;i++) plate(i*.14-.044,i*.14+.044,.16,.355,.012,voidTone);
+  const face=(w,r0,y0,r1,y1,c)=>polygon(mesh,[at(-w,r0,y0),at(-w,r1,y1),at(w,r1,y1),at(w,r0,y0)],c,null,finish);
+  face(.36,.155,.01,.097,.105,voidTone);
+  face(.4,.112,.105,.086,.134,[.15,.14,.12]);
 }

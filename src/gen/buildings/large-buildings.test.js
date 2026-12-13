@@ -33,6 +33,7 @@ test('both skyway faces carry a complete glazed storey and the roof faces up at 
   assert.equal(walls.index.length,12);
   assert.ok(walls.normal[2]*walls.normal[14]<0);
   const [floorH,height]=walls.extra.aFacade.array;
+  assert.equal(walls.extra.aFacade.array[3],9*256+42);
   assert.ok(height>=floorH && walls.uv[1]>=.93 && walls.uv[5]<floorH);
   assert.ok(cap.normal[1]>0 && Math.max(...cap.uv)-Math.min(...cap.uv)>=36);
   assert.ok(far.normal[25]>0 && far.normal[37]<0);

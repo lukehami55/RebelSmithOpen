@@ -167,6 +167,8 @@ async function position(page, camera) {
       const carGroup = playerCar?.group ?? r.scene?.getObjectByName?.('Player car');
       carGroup?.removeFromParent();
       playerCar?.contact?.removeFromParent();
+      // The seated driver has a separate scene root from the player car.
+      r.game?.character?.group?.removeFromParent();
       r.look(from, to, camera.height, camera.height);
       if (r.free) r.free.pitch = camera.pitch * Math.PI / 180;
       if (r.camera) {

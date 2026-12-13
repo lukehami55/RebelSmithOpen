@@ -1,6 +1,7 @@
 // Mid-rise, office and tower blocks with shader-drawn window grids, plus parking decks.
 import {ringEdges,wallQuad,facadeQuad,flatRoof,copingEdge,roofBox,roofSpots,cap} from './flat.js';
-import {pane,OPEN} from './openings.js';
+import {pane,shopPane,OPEN} from './openings.js';
+import {towerUse} from './finishes.js';
 import {gradeAlong} from './site.js';
 import {buildGarage} from '../garages/build.js';
 import {box,polygon} from './mesh.js';
@@ -124,8 +125,14 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
   const head=podium-.95,quiet=e.role==='rear',n=Math.max(1,Math.round(e.len/(s.residential?5.2:4.6))),w=e.len/n;
   // Street-level names only for what trades at street level.
   const out={door:null,shut:[]},face=new Face(e);
-  const mid=main?lobbyBay(p,e,n):Math.floor(n/2),street=(p.biz?.tenants ?? []).filter(t=>t.food || t.brand),shops=!s.residential && ((p.seed&3)<2 || street.length>0),held=[];
-  if (main) for (const {item,i} of supportedBays(street,e,n)) if (i!==mid) held[i]=item;
+  const mid=main?lobbyBay(p,e,n):Math.floor(n/2),use=s.use ?? towerUse(p),held=[];
+  // A pin in a tower may be many floors up. Only a customer-facing business
+  // with a unique projection onto this stretch of wall gets a storefront.
+  if (main && p.biz?.tenants?.length) {
+    const street=p.biz.tenants.filter(t=>!recipeById(t.brand)?.hotel && !/^(hotel|lodging|motel)$/.test(t.place?.category) &&
+      (t.food || t.brand || /(?:^|_)(?:store|pharmacy|shop|boutique|market|grocery|retail|cafe)(?:_|$)/.test(t.place?.category)));
+    for (const {item,i} of supportedBays(street,e,n)) if (i!==mid) held[i]=item;
+  }
   for (let i=0;i<n;i++) {
     const c=w*(i+.5),gw=w-1.1;
     if (gw<1) continue;
@@ -136,15 +143,27 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
     }
     if (main && i===mid) {
       pane(sink,e.F,c,y0+.02,Math.min(3.6,gw),head,OPEN.entrance,s.frame,seed,.35);
-      const cw=Math.min(3,gw*.75),cy=y0+Math.min(3.3,head+.1);
-      box(sink.buf('bldgTrim'),e.F,c-cw,c+cw,cy,cy+.25,0,1.9,[.07,.07,.07],[FINISH.metal,0],'b');
-      out.door={s:c,w:cw,y0:cy,y1:cy+.25};
-      out.shut.push([c-cw,c+cw,cy-.05,cy+.3]);
+      const publicEntry=use==='hotel' || use==='medical';
+      const cw=Math.min(c,e.len-c,publicEntry?5.4:Math.min(3,gw*.75)),cy=y0+Math.min(3.3,head+.1);
+      const clear=publicEntry && tile.surfaceAt && [-1,0,1].every(k=>
+        !/road|building|water/.test(tile.surfaceAt(...e.at(c+k*cw,2.85))));
+      const h=publicEntry?.42:.25;
+      box(sink.buf('bldgTrim'),e.F,c-cw,c+cw,cy,cy+h,0,clear?2.85:1.9,publicEntry?scale(baseColour,.52):[.07,.07,.07],[FINISH.metal,0],'b');
+      out.door={s:c,w:cw,y0:cy,y1:cy+h};
+      out.shut.push([c-cw,c+cw,cy-.05,cy+h+.05]);
       continue;
     }
-    const sill=s.residential && random()<.5?.7:.12;
-    pane(sink,e.F,c,y0+sill,gw,head-sill,s.residential?OPEN.lobby:shops && e.role!=='side'?OPEN.store:OPEN.lobby,s.frame,(seed+i*11)&255,.25);
-    if (main && shops && held[i]) {const q=putSign(sink,face,held[i],[region(c-gw/2,c+gw/2,y0+head+.03,y0+podium-.2,{o:.06,wall:baseColour,margin:.05,panel:null})],{h:.42});if (q) out.shut.push([q.s-q.plate.hw,q.s+q.plate.hw,q.y-q.plate.lo,q.y+q.plate.hi]);}
+    const sill=s.residential && random()<.5?.7:.12,unit=(seed+i*11)&255;
+    if (held[i]) {
+      shopPane(sink,e.F,y0,unit,held[i].food)(c,y0+.32,gw,head-.32,OPEN.store,s.frame,unit,.25);
+      const q=putSign(sink,face,held[i],[region(c-gw/2,c+gw/2,y0+head+.03,y0+podium-.2,{o:.06,wall:baseColour,margin:.05,panel:null})],{h:.42});
+      if (q) out.shut.push([q.s-q.plate.hw,q.s+q.plate.hw,q.y-q.plate.lo,q.y+q.plate.hi]);
+    } else if (!(main && Math.abs(i-mid)<=1) &&
+        (use==='medical' || use==='public' || s.residential || use==='hotel' && !main || e.role==='side' && s.style!==3)) {
+      // Screened work rooms and private bays sit on a wall, above eye-level
+      // furnishings. Keep full-height glass around the actual way in.
+      pane(sink,e.F,c,y0+.94,gw*.78,Math.min(1.86,head-1.08),OPEN.punched,s.frame,unit,.24);
+    } else pane(sink,e.F,c,y0+sill,gw,head-sill,OPEN.lobby,s.frame,unit,.25);
   }
   return out;
 }

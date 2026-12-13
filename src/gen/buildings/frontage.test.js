@@ -10,7 +10,8 @@ import {mainstreetDoor,buildMainstreet} from './mainstreet.js';
 import {mainstreetFinish} from './mainstreet-style.js';
 import {streetLevel} from './highrise.js';
 import {buildApartment} from './apartment.js';
-import {OPEN,pane} from './openings.js';
+import {OPEN,pane,shopPane} from './openings.js';
+import {towerFinish,towerUse} from './finishes.js';
 import {rng} from '../../core/rng.js';
 import {planWalks} from '../ground/drives/plan.js';
 import {Sink} from './mesh.js';
@@ -83,6 +84,35 @@ function centres(sink,type) {
   }
   return out;
 }
+
+test('a medical tower has screened rooms and keeps an independently located pharmacy',()=>{
+  const p=building(32.2,.61);
+  p.kind='tower';p.b.kind='hospital';p.f.zone={medical:true};p.era='mid';
+  const e=mainFront(ringEdges(p.reg.ring,p)),[x,z]=e.at(2.3,-2);
+  const s=towerFinish(p);
+  assert.equal(s.use,'medical');assert.equal(s.clad,1);
+  for (const retail of [false,true]) {
+    const sink=new Sink();
+    p.biz={tenants:retail?[{text:'Pharmacy',x,z,place:{category:'pharmacy',confidence:.99}}]:[]};
+    streetLevel({sink,p,e,y0:0,podium:5,baseCode:1,baseColour:grey,random:p.random,seed:p.seed,s,main:true,tile:{surfaceAt:()=> 'sidewalk'},top:18});
+    assert.equal(centres(sink,OPEN.store).length,Number(retail));
+    assert.equal(centres(sink,OPEN.entrance).length,1);
+    assert.equal(centres(sink,OPEN.lobby).length,2);
+    assert.equal(centres(sink,OPEN.punched).length,4-Number(retail));
+  }
+  p.b.kind='retail';p.f.area=1800;assert.equal(towerUse(p),'office');
+  p.biz.anchor={place:{category:'hotel'}};assert.equal(towerFinish(p).style,7);
+  p.b.facadeMaterial='glass';assert.equal(towerFinish(p).style,3);
+});
+
+test('reception windows replace displays only for supported business categories',()=>{
+  const p=building(18),e=mainFront(ringEdges(p.reg.ring,p));
+  for (const [category,type] of [['bank',OPEN.lobby],['dental_clinic',OPEN.lobby],['book_store',OPEN.store],[undefined,OPEN.store]]) {
+    const sink=new Sink();
+    shopPane(sink,e.F,0,7,false,{place:{category}})(4,.3,3,2.4,OPEN.store,grey,9,.2);
+    assert.equal(centres(sink,type).length,1);
+  }
+});
 
 test('rotated lobby, main street and strip frontage share the doorway with the walk',()=>{
   for (const kind of ['office','mainstreet','strip']) for (const [width,angle] of [[18.4,.61],[34,2.8],[53,-1.1]]) {

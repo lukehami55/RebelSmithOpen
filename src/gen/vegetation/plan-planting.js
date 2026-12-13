@@ -3,7 +3,7 @@
 import {hashPoint,rng,weighted} from '../../core/rng.js';
 import {planBuilding,planIslands} from './plan-beds.js';
 import {planMedianBeds} from './plan-medians.js';
-import {FORM_SIZE} from './species.js';
+import {FORM_SIZE,PALMS} from './species.js';
 import {SHRUB} from './shrub-size.js';
 import {lattice} from './plan-trees.js';
 import {fixedOf} from '../../core/fixed.js';
@@ -42,11 +42,40 @@ function observedShrubs(tile,{site,crowns},put) {
   }
 }
 
+// A narrow planted strip can continue beyond the fronds. Require green
+// textured ground outside the crown as well as uninterrupted clearance.
+// Never infer a bed from the palm itself or from a shadow on the walk.
+function palmGrass(tile,site,{grid,seg,layers},tree,random,put) {
+  const first=random()*Math.PI*2;
+  for (let i=0;i<8;i++) {
+    const angle=first+i*Math.PI/4,dx=Math.cos(angle),dz=Math.sin(angle);
+    let open=true;
+    for (let j=0;j<3;j++) {
+      const d=.84+j*.76,x=tree.x+dx*d,z=tree.z+dz*d,k=grid.index(x,z);
+      if (k<0 || !layers.valid[k] || seg.vegMean[k]<seg.floor || layers.luma[k]<.5*seg.lawn ||
+          j>0 && (seg.mask[k] || seg.rough[k]<.07) || tile.surfaceAt(x,z)!=='ground' || !site.free(x,z,.5,.75)) {
+        open=false;break;
+      }
+    }
+    if (!open) continue;
+    for (let j=0;j<3;j++) {
+      const d=.84+j*.76,scale=.54+.2*random();
+      put('bunchgrass',tree.x+dx*d,tree.z+dz*d,{yaw:random()*6.28,sx:scale,sy:scale*(j===1?.82:.62),sz:scale,shade:.85});
+    }
+    return true;
+  }
+  return false;
+}
+
 /** Tufts and small plants round the feet of trees nobody mows under. */
 function trunkFeet(tile,{site,canopy},trees,put) {
   if (tile.region.arid) return;
+  let strips=0;
   for (const t of trees) {
+    if (t.pit!=null) continue;
     const random=rng(hashPoint(...fixedOf(t.x,t.z,tile.origin),73)),wild=t.wooded || !t.managed;
+    if (!wild && t.cramped && PALMS.has(t.form) && canopy && tile.surfaceAt && strips<8 &&
+        palmGrass(tile,site,canopy,t,random,put)) {strips++;continue;}
     const n=wild?1+Math.floor(random()*3.4):t.managed && random()<.16?1:0,foot=.3+t.height*.016;
     for (let k=0;k<n;k++) {
       const a=random()*6.28,r=foot+.15+random()*.55,x=t.x+Math.cos(a)*r,z=t.z+Math.sin(a)*r;
@@ -74,7 +103,7 @@ function understory(tile,{site,canopy},put) {
       return;
     }
     const edge=canopy.depth[k]<3.2;
-    if (random()>(edge?.36:.13) || !site.free(x,z,.8,1.4)) return;
+    if (random()>(edge?.36:.13) || site.lawnAt?.(x,z) || !site.free(x,z,.8,1.4)) return;
     const piece=edge?weighted(random,[['shrub',5],['sapling',2],['bunchgrass',1.4],['fern',1]]):weighted(random,[['fern',5],['sapling',2],['shrub',1.6]]);
     const size=.7+.6*random();
     put(piece,x,z,{yaw:random()*6.28,sx:size,sy:size*(.8+.4*random()),sz:size,shade:edge?1:.86});
@@ -125,7 +154,8 @@ export function planCover(tile,{site,canopy}) {
     const q=canopy.grid.index(x,z);
     if (q<0) continue;
     const veg=canopy.seg.vegMean[q],rough=canopy.seg.rough[q];
-    if (canopy.wood[q]) data[k]=COVER.woodland;
+    if (site.lawnAt?.(x,z)) data[k]=COVER.lawn;
+    else if (canopy.wood[q]) data[k]=COVER.woodland;
     else if (arid) data[k]=veg>canopy.seg.floor?COVER.lawn:COVER.arid;
     // Unmown: uneven vegetation away from houses, or the margin of a wood.
     else data[k]=nearWood(canopy,q) || (!canopy.seg.mask[q] && rough>.052 && veg>canopy.seg.floor && site.roofAt(x,z)>14) || (!managed && rough>.034)?COVER.rough:COVER.lawn;

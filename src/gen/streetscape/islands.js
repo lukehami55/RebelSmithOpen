@@ -240,6 +240,11 @@ export function mappedRefuges(tile,network) {
 }
 
 export function islandHeight(i,x,z) {
+  if (i.coreRadius) {
+    const inset=i.coreRadius-Math.hypot(x-i.x,z-i.z);
+    if (inset>=0) return i.curb+i.mound*Math.min(1,inset/4);
+    return Math.min(1,Math.max(0,depthInside(x,z,i))/.65)*i.curb;
+  }
   const d=Math.max(0,depthInside(x,z,i));
   return Math.min(1,d/(i.curbForm==='mountable'?.65:.22))*i.curb+i.mound*Math.min(1,Math.max(0,(d-i.apron)/4));
 }

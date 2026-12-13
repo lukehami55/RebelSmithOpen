@@ -1,6 +1,7 @@
 import {rng,hashPoint} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {pixelReader} from '../ground/pixels.js';
+import {demandRoll} from '../ground/parking-demand.js';
 
 // The roof is usually the last level to fill. An aerial can distinguish an
 // empty concrete slab from a busy deck, but not identify a car in a fitted
@@ -36,11 +37,20 @@ export function roofDemand(reader,x,z) {
 
 // Each occupied space gets an independent sequence. Skipping a neighbouring
 // tile's cars must not advance the generator for this one.
-export function deckParking(tile) {
+export function deckParking(tile,g) {
   const im=tile.imagery,reader=im?.blocks?.size || im?.color?pixelReader(im):null;
-  return (x,z,level,top)=>{
-    const random=rng(hashPoint(...fixedOf(x,z,tile.origin),193+level));
-    const rate=top?roofDemand(reader,x,z):.62;
-    return random()<rate?random:null;
+  return (x,z,level,top,stall)=>{
+    const [a,b]=fixedOf(x,z,tile.origin),random=rng(hashPoint(a,b,193+level));
+    if (top) return random()<roofDemand(reader,x,z)?random:null;
+    // Lower levels and short walks to either lift fill first. Only infer this
+    // pattern under a deck, never overrule the survey of the exposed roof.
+    let rate=.57;
+    if (g && stall) {
+      const {u,v}=stall;
+      const walk=Math.min(u-g.u0+v-g.v0,g.flat?Infinity:g.u1-u+g.v1-v);
+      const floor=Math.max(0,level)/(g.levels-1);
+      rate=.64-.22*floor+.12*Math.max(0,1-walk/35);
+    }
+    return demandRoll(random(),a,b,15,221+level)<rate?random:null;
   };
 }

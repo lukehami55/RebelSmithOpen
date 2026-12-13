@@ -12,7 +12,7 @@ import {flatFloors,flatShell} from './flat.js';
 import {CLEAR,cutPolygon,overPassage,passagesOf} from './passage.js';
 
 export const NEAR=170;
-const WHITE=[.86,.86,.83],YELLOW=[.85,.62,.1],CAR_TYPES=[[0,30],[1,12],[2,36],[3,17],[4,5]];
+const WHITE=[.86,.86,.83],YELLOW=[.85,.62,.1];
 const PAINTS=[[.74,.75,.76],[.012,.012,.014],[.09,.095,.1],[.34,.35,.36],[.02,.045,.14],[.24,.012,.014]];
 
 
@@ -92,7 +92,7 @@ function shellOf(sink,lay,tile,colour) {
   const random=rng(hashPoint(...fixedOf(f.cx,f.cz,tile.origin),191)),cable=random()<.3,id=sink.owner;
   const shell=sink.buf('bldgTrim'),inner=sink.near('bldgTrim',NEAR),concrete=[FINISH.concrete,0],dim=[FINISH.concrete,NEAR],lamp=[FINISH.lamp,NEAR];
   // Precast panels take the finish; slabs, columns and cores are bare concrete whatever the facade.
-  const brick=colour[0]>colour[2]*1.5,tone=brick?colour:[.42,.41,.385],bare=[.3,.3,.29],under=[.2,.205,.21];
+  const brick=colour[0]>colour[2]*1.5,tone=brick?colour:[.42,.41,.385],bare=[.3,.3,.29],under=[.087,.092,.098];
   const top=g.levels*g.fh;
   const ceil=(u0,u1,v0,v1,y0,y1)=>{for (const q of cutOf([W(u0,v0,y0-SLAB),W(u0,v1,y0-SLAB),W(u1,v1,y1-SLAB),W(u1,v0,y1-SLAB)]).pieces) face(shell,q,under,concrete,DOWN,true);};
   const {u0,u1,v0,v1,end}=g,a=u0+end,z=u1-end;
@@ -182,7 +182,7 @@ const BAYSTEP=16.8;
 export function floorsOf(lay,p,tile,bounds,id) {
   if (lay.g.flat) return flatFloors(lay,p,tile,bounds,id);
   const {g,f,W,floor}=lay,{u0,u1,v0,v1,end}=g,a=u0+end,z=u1-end,inside=(x,z2)=>x>=bounds[0] && x<bounds[2] && z2>=bounds[1] && z2<bounds[3];
-  const decks=new Surface('apron'),paint=new Surface('paint'),occupant=deckParking(tile);
+  const decks=new Surface('apron'),paint=new Surface('paint'),occupant=deckParking(tile,g);
   const list=lay.passages ?? [],clear=floor+CLEAR,over=(x,y,z2)=>list.length>0 && y<clear && overPassage(list,x,z2);
   for (const q of deckQuads(g)) for (const piece of cutOf(quadOf(W,q),list,clear+SLAB).pieces) decks.clipped(piece,bounds);
   const reach=groundReach(g);
@@ -195,8 +195,8 @@ export function floorsOf(lay,p,tile,bounds,id) {
       const [x,,zz]=W(s.u,s.v,0),y=k<0?0:rampY(g,b,k,s.u),lean=k<0?0:(rampY(g,b,k,s.u+1)-rampY(g,b,k,s.u-1))/2;
       if (!inside(x,zz) || over(x,floor+y,zz)) continue;
       stallPaint(paint,W,s,y,lean);
-      const random=occupant(x,zz,k,k===g.levels-1);
-      if (random) parkCar(sink,W,f,{...s,y,lean,garage,under:k<g.levels-1},park,random);
+      const random=occupant(x,zz,k,k===g.levels-1,s);
+      if (random) parkCar(sink,W,f,{...s,y,lean,garage,spine:s.fv<0?b>0:b<g.bays.length-1,under:k<g.levels-1},park,random);
     }
     const bay=g.bays[b],vc=(bay.v0+bay.v1)/2,dir=b%2?-1:1;
     for (let u=a+6;u<(k<0?reach:z)-4;u+=BAYSTEP) {const [x,,zz]=W(u,vc,0);if (inside(x,zz) && !over(x,floor+(k<0?0:rampY(g,b,k,u)),zz)) arrow(paint,W,u,vc,(k<0?0:rampY(g,b,k,u))+.012,dir);}
@@ -324,11 +324,16 @@ function arrow(paint,W,u,v,y,dir) {
   paint.tri(P(.4,-.34),P(1.35,0),P(.4,.34),WHITE);
 }
 export function parkCar(sink,W,f,c,park,random) {
-  const [x,y,z]=W(c.u+(random()-.5)*.25,c.v+c.fv*(random()-.5)*.4,c.y),nose=random()<.75?1:-1,[dx,dz]=f.dir(0,c.fv*nose);
-  let r=random(),t=0;
-  for (const [k,w] of CAR_TYPES) {r-=w/100;t=k;if (r<0) break;}
+  // A 5.3 m bay cannot accommodate full-size pickups or panel vans. Reserve
+  // room for a possible minivan in the SUV class, away from the central rail.
+  const du=(random()-.5)*.25,jitter=random()-.5,nose=random()<.75?1:-1,r=random();
+  const t=c.spine?(r<.61?0:1):r<.37?0:r<.54?1:2;
+  const centre=t===0?.06:t===1?-.025:.105;
+  const dv=nose*centre+(c.spine?-.11:0)+jitter*(t===1?.58:t===2?.09:c.spine?.13:.33);
+  const [x,y,z]=W(c.u+du,c.v+c.fv*dv,c.y+du*c.lean),[dx,dz]=f.dir(0,c.fv*nose);
   const paintColour=PAINTS[Math.floor(random()*PAINTS.length)];
-  sink.instance('car.parked',x,y,z,Math.atan2(dx,dz),c.garage ?? 1,park,c.under?2:1,t,paintColour,0);
+  // Cars face across a ramp, so its grade is lateral in the vehicle frame.
+  sink.instance('car.parked',x,y,z,Math.atan2(dx,dz),c.garage ?? 1,park,c.under?2:1,t,paintColour,Math.atan(c.lean)*c.fv*nose);
   const [ax,az]=f.dir(1,0);
   sink.colliders.push({type:'prism',kind:'car',y0:y-.2,y1:y+1.5,ring:[[-2.2,-.88],[2.2,-.88],[2.2,.88],[-2.2,.88]].map(([a,b])=>[x+dx*a+ax*b,z+dz*a+az*b])});
 }

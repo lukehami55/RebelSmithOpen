@@ -122,7 +122,10 @@ export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingP
       if (blocked(d)) continue;
       if (recipe==='hedge') {
         const [x,z]=at(d,.85);
-        plant('hedge',x,z,{yaw,sx:1,sy:size,sz:.9});
+        // Individual bushes share a clipped top, with gradual changes in
+        // growth along the run. Keep the previous footprint at the doors.
+        const growth=Math.sin(d*.89+l);
+        plant('hedge',x,z,{yaw,sx:1,sy:size*(.98+.055*growth),sz:.88+.06*growth,shade:.96+.07*growth});
         continue;
       }
       if (random()<(recipe==='beds'?.3:.12)) continue;
@@ -161,7 +164,7 @@ export function planIslands(tile,site,observations,put,beds) {
 
 /** A lot-kit island (gen/roads/kit/lots/choose.js islandFills): its fill and shrub count were read from the photo and
  *  LiDAR. Mulch is a bed kept 0.2 m inside the outline (the curb top covers 0.17 m); rock and concrete are surfaces of
- *  their own (gen/ground/index.js); grass is the ground's turf. Its shrubs, and only those, stand evenly along the middle. */
+ *  their own (gen/ground/index.js); grass is the ground's turf. Plant the observed number in loose drifts. */
 function kitIsland(island,tile,site,put,beds,book,random) {
   const [w,n,e,s]=tile.bounds,{x,z,ring,fill}=island;
   if (fill==='mulch') beds.push({ring,inset:.2});
@@ -169,9 +172,13 @@ function kitIsland(island,tile,site,put,beds,book,random) {
   if (!count || island.tree || x<w || x>=e || z<n || z>=s) return;
   const fx=island.fx ?? 0,fz=island.fz ?? 1,half=Math.max(0,(island.depth ?? 5)/2-.9),piece=pick(random,book.row);
   for (let i=0;i<count;i++) {
-    const d=count>1?-half+2*half*i/(count-1):0,px=x+fx*d+(random()-.5)*.2,pz=z+fz*d+(random()-.5)*.2;
+    const u=count>1?i/(count-1):.5;
+    // Leave gaps between groups without pushing the ends closer to traffic.
+    const d=half*(2*u-1)+(count>3?(i%2?-1:1)*Math.min(.23,half*.28/(count-1)):0);
+    const px=x+fx*d+(random()-.5)*.2,pz=z+fz*d+(random()-.5)*.2;
     if (!site.free(px,pz,.6,1)) continue;
     const q=.6+.3*random();
-    put(random()<.75?piece:pick(random,book.accent),px,pz,{yaw:random()*6.28,sx:q,sy:q*(.8+.3*random()),sz:q});
+    const edge=Math.abs(2*u-1);
+    put(random()<.75?piece:pick(random,book.accent),px,pz,{yaw:random()*6.28,sx:q,sy:q*(.9+.2*random()-.35*edge),sz:q});
   }
 }

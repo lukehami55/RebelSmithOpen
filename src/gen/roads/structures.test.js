@@ -9,6 +9,7 @@ import {latticeSampler,TILE,HALO,DEM_STEP} from '../../data/tile-source.js';
 import {project} from '../../core/line.js';
 import {capClears,soffit} from './soffit.js';
 import {MeshBuilder} from '../../core/packets.js';
+import {SpanKit} from './span-kit.js';
 
 test('the entire cap clears the traffic, decks and tracks between a pair of columns',()=>{
   const edge={},p={x:0,z:0,dx:1,dz:0},lower={points:[[-20,3],[20,3]],half:2,box:[-20,3,20,3]};
@@ -28,10 +29,30 @@ test('ordinary girders, cross members and outlets stay in the original sloping d
   const mesh=new MeshBuilder('bridgeSteel',{color:true}),a={s:0,x:0,z:0,dx:1,dz:0};
   soffit(mesh,a,{...a,x:6,s:6},10,10.3,8,6,true,true);
   assert.ok(mesh.i.length/3<=90);
+  // First and last faces of the cross-section are oppositely wound webs.
+  assert.ok(mesh.c[0]<mesh.c[3] && mesh.c[4*12]>mesh.c[4*12+3]);
   for (let i=0;i<mesh.p.length;i+=3) {
     const [x,y,z]=mesh.p.slice(i,i+3),depth=10+.05*x-y;
     assert.ok(depth<=DEPTH+1e-6 && depth>.27 && Math.abs(z)<8);
     assert.ok(Math.hypot(...mesh.n.slice(i,i+3))>.99);
+  }
+});
+
+test('through truss knees stay above the lower strut without exceeding the closed-member budget',()=>{
+  for (const n of [4,8,14]) {
+    const kit=new SpanKit(()=>true,()=>0),height=6.4,length=n*height;
+    kit.build({id:'test',left:5,right:5,length,pts:[0,length].map(s=>({x:s,z:0,s,y:0,dx:1,dz:0}))},
+      {form:'truss',spans:[[0,length]],piers:[]},1.25);
+    const [m]=kit.packets(),members=2*(n+2*(n-2)+2+n-1)+2*(n-1)+2*(n-2);
+    assert.ok(m.index.length/3<=members*12);
+    let knees=0;
+    for (let i=0;i<m.position.length;i+=3) {
+      const [x,y,z]=m.position.subarray(i,i+3);
+      if (Math.abs(z)>5 || y<0) continue;
+      assert.ok(y>=5.19);
+      if (Math.abs(x-height)<.1 && Math.abs(z)>2 && Math.abs(z)<4 && y>6) knees++;
+    }
+    assert.ok(knees>0);
   }
 });
 

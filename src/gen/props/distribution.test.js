@@ -45,11 +45,17 @@ test('grates follow the gutter on both sides, skip lowered curbs and leave walks
   for (const side of [-1,1]) for (const x of [40,65,80]) gutterDrain(put.tile,sink,edge,{x,z:60,dx:1,dz:0},x,side);
   const [m]=sink.output().meshes;
   assert.equal(m.index.length/3,32);
+  const faces=new Set();
   for (let i=0;i<m.position.length;i+=3) {
     const [x,y,z]=m.position.slice(i,i+3);
     assert.ok(Math.abs(x-40)<.41 && Math.abs(z-60)>3.6 && Math.abs(z-60)<4);
-    assert.ok(y>x*.03 && y<x*.03+.013 && m.normal[i+1]>0);
+    assert.ok(y>x*.03 && y<x*.03+.14 && m.normal[i+1]>0);
+    if (y>x*.03+.013) {
+      assert.ok(Math.abs(z-60)>3.87 && m.normal[i+2]*(z-60)<0);
+      faces.add(Math.sign(z-60));
+    }
   }
+  assert.equal(faces.size,2);
   assert.equal(put.fits('hydrant',60,65),false);
 });
 

@@ -218,10 +218,10 @@ export function neighbours(edge,edges) {
   if (!near.length) return null;
   const lanesOf=new Map(),shared=new Map();
   for (const o of near) for (const n of [edge.a,edge.b]) if (n?.gore && (o.a===n || o.b===n)) shared.set(o,n);
-  return (x,z,dx,dz,any)=>{
+  return (x,z,dx,dz,any,joined)=>{
     let hit=false;
     for (const o of near) {
-      if (x<o.box[0]-o.half || x>o.box[2]+o.half || z<o.box[1]-o.half || z>o.box[3]+o.half || !any && senior(edge,o)<0) continue;
+      if (o===joined || x<o.box[0]-o.half || x>o.box[2]+o.half || z<o.box[1]-o.half || z>o.box[3]+o.half || !any && senior(edge,o)<0) continue;
       const q=project(o.points,x,z),band=o=>{if (!lanesOf.has(o)) {const f=laneOffsets(o),all=[...f.forward,...f.backward.map(v=>-v)];lanesOf.set(o,all.length?[Math.min(...all)-f.width/2,Math.max(...all)+f.width/2]:null);}return lanesOf.get(o);};
       // The twin carriageway beyond a median's nose, where the two pavements run into one another before a junction: an edge line lying
       // on its lanes is not painted (each carriageway's yellow keeps to the ground between the two).

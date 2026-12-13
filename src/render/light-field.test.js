@@ -6,6 +6,37 @@ import {createLamps} from './lamps.js';
 import {beamStops,createLightField,carried,SHELTER} from './light-field.js';
 import {createBeams} from '../game/fx/beams.js';
 
+test('road cutoffs follow the arm, with one field card per post and a filtered core per live lens',()=>{
+  const scene=new THREE.Scene(),world={tiles:[],onTile(){}};
+  const packet=(kind,yaw=0,scale=1)=>({kind,count:1,box:[0,0,0,0],data:new Float32Array([0,4,0,yaw,1,scale,1,0,1,1,1,0])});
+  const posts=[packet('lamp.street',Math.PI/2),packet('lamp.highway'),packet('lamp.lot'),packet('lamp.flood'),packet('lamp.street',0,0)];
+  let field;
+  const renderer={domElement:{height:540},shadowMap:{autoUpdate:true},autoClear:false,getClearColor(){},setClearColor(){},
+    getClearAlpha:()=>1,setRenderTarget(){},compile(){},clear(){},render(s){field=s.children[0];}};
+  const lamps=createLamps({scene,instancer:{tiles:[posts]},world,renderer}),glow=scene.getObjectByName('lamp glow');
+  const camera={position:new THREE.Vector3()},night=env.uNight.value;
+  try {
+    env.uNight.value=1;
+    lamps.update(camera,0);
+    assert.equal(field.geometry.instanceCount,4);
+    const {aim,place}=field.geometry.attributes;
+    assert.deepEqual(posts.slice(0,4).map((_,i)=>aim.getZ(i)),[2.25,2.25,0,2]);
+    assert.ok(Math.abs(aim.getX(0)-1)<1e-6 && Math.abs(place.getX(0)-2.2)<1e-6);
+    assert.ok(aim.getY(1)===1 && place.getZ(1)===3);
+    assert.equal(glow.geometry.instanceCount,9);
+    const positions=glow.geometry.attributes.place;
+    for (const height of [540,1080,1440]) {
+      renderer.domElement.height=height;
+      lamps.update(camera,.016);
+      assert.equal(glow.material.uniforms.pixel.value,2/height);
+      assert.equal(glow.geometry.attributes.place,positions);
+    }
+    env.uNight.value=0;
+    lamps.update(camera,.016);
+    assert.equal(glow.visible,false);
+  } finally {env.uNight.value=night;}
+});
+
 test('a shared threshold lights once, and fixed and moving lights use the same dusk weight',()=>{
   const frontage=[{kind:'tower',door:{x:0,z:2,dirX:0,dirZ:1,lift:.5}}];
   const tiles=[[-20,-20,0,20],[0,-20,20,20]].map(bounds=>({bounds,meta:{buildings:{frontage}}}));

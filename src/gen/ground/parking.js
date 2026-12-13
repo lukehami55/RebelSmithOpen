@@ -9,6 +9,7 @@ import {paintJoints,paintWear} from './lots/wear.js';
 import {auditStalls} from './lots/audit.js';
 import {parkRigs,planRigs} from './lots/trucks.js';
 import {Bins} from './lots/stalls.js';
+import {demandRoll} from './parking-demand.js';
 
 const PARK={house:2,rowhouse:2,townhouse:2,tripledecker:2,apartment:2,midrise:2,office:4,tower:4,school:4,civic:4,warehouse:4,retail:5,strip:5,bigbox:5,pad:5,mainstreet:5,hotel:5,church:5};
 const SHOP=/^(strip|retail|bigbox|pad|mainstreet|hotel|civic|church|school|office|apartment)$/;
@@ -118,6 +119,7 @@ const PAINTS=[[[.78,.78,.77],22],[[.02,.02,.022],20],[[.2,.205,.21],15],[[.42,.4
 const BODIES=[[0,30],[1,12],[2,36],[3,17],[4,5]];
 // Front and rear of each parked body from its origin (game/vehicles/specs.js: sedan/coupe, hatch, suv/minivan, pickup, van).
 const ENDS=[[2.37,-2.49],[2.1,-2.05],[2.47,-2.68],[2.78,-3.1],[2.62,-2.93]];
+const CURB_PLAY=[.11,.14,.078,.06,.06];
 /** An angled stall `long` m along the car: a body whose rear keeps inside the paint with its front bumper over the kerb (.3 m), drawn from those that fit. */
 // Mix by the destination the stall serves. Keep the same draw count and
 // fixed-world seed so a new business cannot reshuffle occupancy next door.
@@ -172,7 +174,8 @@ export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
       const [n,drives]=around(p.x,p.z),rate=.012+dense*.5*(1-(n?drives/n:0))**2*(n || edge.density>7?1:.3);
       for (const side of [1,-1]) {
         const x=p.x-p.dz*side*(edge.half-1.15),z=p.z+p.dx*side*(edge.half-1.15);
-        if (rng(hashPoint(...fixedOf(x,z,origin),44))()>rate || blocked(x-p.dz*side*2.6,z+p.dx*side*2.6,x,z)) continue;
+        const [a,b]=fixedOf(x,z,origin);
+        if (demandRoll(hashPoint(a,b,44)/4294967296,a,b,29,64+side)>rate || blocked(x-p.dz*side*2.6,z+p.dx*side*2.6,x,z)) continue;
         const way=edge.oneway?1:side;
         out.push({x,z,fx:p.dx*way,fz:p.dz*way,occupancy:1,curb:true});
       }
@@ -198,6 +201,11 @@ export function kerbsideClass(stalls,tile) {
       if (b.work) work+=w;else home+=w;
     }
     p.park=work>home || !home && !work && shops.some(z=>p.x>z.box[0] && p.x<z.box[2] && p.z>z.box[1] && p.z<z.box[3] && insidePolygon(p.x,p.z,z))?6:3;
+    if (p.roll!=null) {
+      const [x,z]=fixedOf(p.x,p.z,tile.origin);
+      const face=Math.abs(p.fx)>Math.abs(p.fz)?p.fx>0?0:1:p.fz>0?2:3;
+      p.roll=demandRoll(p.roll,x,z,p.slant?16:32,80+p.park*4+face);
+    }
   }
   return stalls;
 }
@@ -207,20 +215,33 @@ export function parkCars(stalls,bounds,height,occupancy,origin=null) {
   const data=[],colliders=[];
   for (const p of stalls) {
     if (p.x<bounds[0] || p.x>=bounds[2] || p.z<bounds[1] || p.z>=bounds[3]) continue;
-    const random=rng(hashPoint(...fixedOf(p.x,p.z,origin),21));
+    const [a,b]=fixedOf(p.x,p.z,origin),random=rng(hashPoint(a,b,21));
     if (p.kind==='hatch' || p.kind==='corral' || p.kind==='rig' || p.kind==='tow' || p.kind==='accessible' && random()>.35) continue;
-    if (p.occupied==null || p.occupancy!=null?random()>(p.occupancy ?? occupancy):random()>(p.occupied?.96:.05)) continue;
+    // Surveyed and explicitly reserved stalls keep their independent draws.
+    const guess=p.occupied==null && p.occupancy==null && !p.kind;
+    const roll=guess?demandRoll(random(),a,b,14,45):random();
+    if (roll>(p.occupancy ?? (p.occupied==null?occupancy:p.occupied?.96:.05))) continue;
     // Angled stalls are entered nose first, and the car keeps inside its paint (the stall is 6.1 m along the car, 2.7 m across).
     const nose=p.curb || random()<.72 || p.slant?1:-1;
     let f=p.long?0:(random()-.5)*(p.slant?.2:.5);
     const mix=FLEETS[p.use] ?? BODIES;
-    const r=(random()-.5)*(p.curb?.12:p.slant?.16:.24),body=p.long?bodyFor(random,p.long,mix):null;
+    let r=(random()-.5)*(p.curb?.12:p.slant?.16:.24),body=p.long?bodyFor(random,p.long,mix):null;
     // In an angled kerb stall the car is pulled up until its bumper is just over the kerb, so the tail stays inside the paint whatever its length.
     if (p.long) f=p.long/2+.3-ENDS[body][0]-random()*.15;
+    const angle=(random()-.5)*.03;
+    body??=weighted(random,mix);
+    if (p.curb && !p.long) {
+      // Centre between the bumpers, not the axles. Leave 15 cm at both ends
+      // of even a 6.4 m bay and budget for rotation in the narrower 2.3 m lane.
+      // Fleet may promote a sedan to a coupe or an SUV to a longer minivan.
+      const [front,rear]=ENDS[body],room=3.03-(front-rear)*.5;
+      f=-(front+rear)*.5+f*4*Math.min(.57,room);
+      r*=CURB_PLAY[body]/.06;
+    }
     const x=p.x+p.fx*f-p.fz*r,z=p.z+p.fz*f+p.fx*r,y=height(x,z);
     const slope=Math.atan2(height(x+p.fx*nose*1.35,z+p.fz*nose*1.35)-height(x-p.fx*nose*1.35,z-p.fz*nose*1.35),2.7);
     // Whose car (fleet.js HERE): the hour decides which of them are there.
-    data.push(x,y,z,Math.atan2(p.fx*nose,p.fz*nose)+(random()-.5)*.03,1,p.park ?? ('curb' in p?3:p.occupancy!=null?2:1),1,body ?? weighted(random,mix),...weighted(random,PAINTS),-slope);
+    data.push(x,y,z,Math.atan2(p.fx*nose,p.fz*nose)+angle,1,p.park ?? ('curb' in p?3:p.occupancy!=null?2:1),1,body,...weighted(random,PAINTS),-slope);
     colliders.push({type:'prism',kind:'car',y0:y-.2,y1:y+1.5,ring:[[-2.2,-.88],[2.2,-.88],[2.2,.88],[-2.2,.88]].map(([a,b])=>[x+p.fx*a-p.fz*b,z+p.fz*a+p.fx*b])});
   }
   const rigs=parkRigs(stalls,bounds,height,origin);

@@ -1,5 +1,6 @@
 import {Model,METAL,WOOD,CLOTH,STONE,PLASTIC} from '../recreation/model.js';
 import {shadeForms,shadeFeet,footHeight} from './forms.js';
+import {BufferGeometry,Float32BufferAttribute} from 'three';
 
 const STEEL={c:'#a6b0b2',m:METAL},DARK={c:'#41484d',m:METAL},WOODEN={c:'#95754f',m:WOOD},FABRIC={s:4,m:CLOTH},SEAT={s:3,m:METAL},SLIDE={s:3,m:PLASTIC},CONCRETE={c:'#b5b1a7',m:STONE};
 function roof(m,form) {
@@ -70,6 +71,35 @@ function flume(m,closed) {
   }
   m.sheet(rows,.055,SLIDE);
 }
+// Low overlapping sprays with a dark skirt. Keep individual shoots on
+// the exposed rim, where they break up the silhouette against the apron.
+function shrub(m) {
+  for (const [x,z,r,h,turn,tint] of [[-.11,-.08,.39,.61,0,'#647b3f'],[.22,-.04,.31,.45,2,'#70884c'],[.02,.23,.29,.36,4,'#859551']]) {
+    const points=[],indices=[],light=[];
+    const add=(x,y,z,v)=>{points.push(x,y,z);light.push(v);};
+    for (let i=0;i<6;i++) {
+      const a=i*Math.PI/3+turn,c=Math.cos(a),s=Math.sin(a),q=r*(.88+.12*Math.cos(5*a+turn)),y=h*(.62+.17*Math.sin(a*2+turn));
+      add(x+c*q,-.035,z+s*q,.32);
+      add(x+c*q*.85,y,z+s*q*.85,.77+.14*c);
+      const j=i*2,k=(j+2)%12;
+      indices.push(j,j+1,k,k,j+1,k+1,j+1,12,k+1);
+    }
+    add(x+.045,h,z-.035,1.15);
+    for (let i=0;i<4;i++) {
+      const a=i*Math.PI/2+turn,c=Math.cos(a),s=Math.sin(a),q=r*.51,y=h*(.34+.08*s),j=light.length;
+      add(x+c*q+.066*s,y,z+s*q-.066*c,.73);
+      add(x+c*q-.066*s,y,z+s*q+.066*c,.84);
+      add(x+c*r,h*(.89+.14*c),z+s*r,1.38);
+      indices.push(j,j+2,j+1);
+    }
+    const geom=new BufferGeometry();
+    geom.setAttribute('position',new Float32BufferAttribute(points,3));
+    geom.setIndex(indices);
+    m.add(geom,tint);
+    const colour=geom.attributes.color.array;
+    for (let i=0;i<colour.length;i++) colour[i]*=light[Math.floor(i/3)];
+  }
+}
 export function createStreetscapePrototypes({make}) {
   const out={},put=(name,fn,range=340)=>{const m=new Model();fn(m);out[name]=make(m.build(),range,true);};
   for (const form of shadeForms) put('shade.'+form,m=>roof(m,form),460);
@@ -104,7 +134,7 @@ export function createStreetscapePrototypes({make}) {
     for (const s of [-1,1]) {m.box(.42,.022,.035,s*.44,.011,-.14,IRON);m.box(.42,.022,.035,s*.44,.011,.14,IRON);m.box(.42,.022,.035,s*.44,.011,0,IRON);}
     m.torus(0,.012,0,.24,.025,IRON,{n:4,m:16});
   },140);
-  put('street.shrub',m=>{m.ball(0,.27,0,.5,'#586c39',8,4,.68);m.ball(.25,.26,.14,.29,'#697745',6,4);},200);
+  put('street.shrub',shrub,200);
   put('aquatic.block',m=>{m.box(.44,.48,.43,0,.24,0,STEEL);m.box(.67,.08,.72,0,.53,0,{s:3,m:PLASTIC},{rx:.1});m.bar([-.2,.38,.28],[.2,.38,.28],.024,DARK);});
   for (const closed of [true,false]) put(closed?'aquatic.tube':'aquatic.flume',m=>flume(m,closed));
   put('aquatic.tower',m=>{for (const x of [-.85,.85]) for (const z of [-.85,.85]) m.post(x,-.22,z,4.72,.075,STEEL,6);

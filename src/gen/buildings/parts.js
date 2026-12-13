@@ -302,8 +302,11 @@ export function buildParts(sink,p,tile,ctx) {
     const {e,f}=v,H=v.y1-v.y0,len=v.s1-v.s0,podium=v.ground && H>7.5 && !v.bare && !(parts.masses && v.grade((v.s0+v.s1)/2)<v.y0-3.2)?Math.min(5.2,H*.4):0;
     if (!podium) {facadeWall(to,v);return;}
     const [du,dv]=p.reg.frame.localDir(e.nx,e.nz),side=Math.abs(du)>Math.abs(dv)?(du>0?0:2):dv>0?1:3,role=Math.max(Math.abs(du),Math.abs(dv))<.75?'other':side===p.front?'front':side===(p.front+2)%4?'rear':'side';
-    const same=(p.f.seed&2)>0,code=f.style===3?WALL.concrete:[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete][f.clad],baseCode=same?code:WALL.concrete,baseColour=same && f.style!==3?f.colour:STONES[p.f.seed%STONES.length];
-    const sub={...e,role,len,F:(t,y,q)=>e.F(t+v.s0,y,q),at:(t,q)=>e.at(t+v.s0,q)};
+    const same=(p.f.seed&2)>0 || f.use==='medical' && f.clad===1;
+    const code=f.style===3?WALL.concrete:[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete][f.clad],baseCode=same?code:WALL.concrete,baseColour=same && f.style!==3?f.colour:STONES[p.f.seed%STONES.length];
+    // A tenant is projected from the start of this exposed span, not the
+    // parent wall's hidden corner behind the adjoining wing.
+    const sub={...e,role,len,b:e.at(v.s0,0),a:e.at(v.s1,0),F:(t,y,q)=>e.F(t+v.s0,y,q),at:(t,q)=>e.at(t+v.s0,q)};
     streetLevel({sink:to,p,e:sub,y0:v.y0,podium,baseCode,baseColour,random:p.random,seed,s:{...f,frame:f.frame ?? [.06,.06,.06]},main:o.main,tile,top:v.y1});
     trim(to,e,v.s0-.1,v.s1+.1,v.y0+podium-.18,v.y0+podium+.16,0,.16,mix(baseColour,[.6,.58,.54],.3));
     const up={...v,y0:v.y0+podium,ground:false};

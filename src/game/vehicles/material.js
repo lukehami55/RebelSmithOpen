@@ -19,7 +19,11 @@ export function skinUniforms(type) {
   };
   const [l0,l1]=spec.light,half=spec.width/2,deep=spec.bed || spec.cargo || spec.tractor,style={none:0,bars:1,mesh:2,chrome:3}[spec.grille] ?? 1;
   const seat=cabinOf(spec);
-  return {uSkin0:{value:sheet(0)},uSkin1:{value:sheet(1)},uReach:{value:layout.reach},uSecond:{value:new THREE.Vector3(...(SECOND[spec.livery] ?? [-1,0,0]))},
+  // Negative means civilian. The spare components identify the cargo panel
+  // or the hatch's lamp and glass datums without splitting the instance list.
+  const hatch=type==='hatch' || type==='suv' || type==='minivan';
+  const second=SECOND[spec.livery] ?? (spec.panel?[-2,0,0]:hatch?[-3,spec.tail[1],spec.back[1]]:[-1,0,0]);
+  return {uSkin0:{value:sheet(0)},uSkin1:{value:sheet(1)},uReach:{value:layout.reach},uSecond:{value:new THREE.Vector3(...second)},
     uGrille:{value:new THREE.Vector4(l0-(deep?.16:.1),l1-.01,half,spec.bus?0:style)},
     uSeat:{value:new THREE.Vector3(seat.x,seat.y,seat.z)},
     uCabinA:{value:new THREE.Vector4(half*.89,Math.max(spec.clear+.08,seat.y-1.1),seat.high+.04,seat.foot)},

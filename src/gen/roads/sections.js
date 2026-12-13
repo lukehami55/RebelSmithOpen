@@ -3,7 +3,7 @@
 // mapped segment. A piece asks only its own two neighbours, so every tile paints and drives the same street.
 import {lengthOf,pointAt,project,samples,slice} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
-import {heading,isMinor} from './network.js';
+import {heading,isMinor,partingAt} from './network.js';
 import {laneOffsets} from './offsets.js';
 import {designSpeed,sidesAt,taperLength} from './gores.js';
 import {corridor} from '../ground/clip.js';
@@ -287,18 +287,24 @@ function tyreTracks(wear,edge,lines,j,s0,s1) {
   const busy=edge.aadt>0?Math.min(1,.24+.68*Math.sqrt(edge.aadt/(lanes*5500))):Math.min(1,.12+.12*(edge.rank ?? 4));
   // Between two yellow lines is a median or a shared turn lane, not a travelled lane.
   const yellow=i=>i<lines.length && lines[i].color[2]<.4;
+  let list;
   for (let k=1;k<order.length;k++) {
     const A=offs[order[k-1][1]],B=offs[order[k][1]],gap=order[k][0]-order[k-1][0];
     // The wide shoulder beyond a merge is not a second travelled lane.
     if (edge.oneway && !edge.link && edge.lanes[0]===1 && shoulderOnly(edge) &&
         A(mid)>laneOffsets(edge).forward[0]) continue;
     if (gap<2.7 || gap>5.2 || yellow(order[k-1][1]) && yellow(order[k][1])) continue;
-    const list=samples(slice(edge.points,s0,s1),6);
+    list??=samples(slice(edge.points,s0,s1),6);
     if (list.length<2) continue;
+    // On a controlled approach, the incoming tracks persist nearly to
+    // the bar. Keep the ordinary fade on the departing side and at gaps.
+    const forward=edge.oneway || (A(mid)+B(mid))*.5>(edge.axis ?? 0);
+    const stop=forward?wear.brakeB:wear.brakeA;
     for (const side of [-1,1]) {
       const put=list.map(v=>{
         const s=s0+v.s,c=(A(s)+B(s))/2,half=(B(s)-A(s))/2,o=c+side*Math.min(GAUGE,half-.7),x=v.x-v.dz*o,z=v.z+v.dx*o;
-        const ends=Math.min(1,(s-s0)/10,(s1-s)/10),n=wNoise(x*.06,z*.06)*.65+wNoise(x*.21+17,z*.21+5)*.35;
+        const braking=stop==null?0:Math.max(0,1-Math.abs((forward?edge.length-s:s)-stop)/24);
+        const ends=Math.min(1,(s-s0)/(forward?10:10-7*braking),(s1-s)/(forward?10-7*braking:10)),n=wNoise(x*.06,z*.06)*.65+wNoise(x*.21+17,z*.21+5)*.35;
         return {x:v.x,z:v.z,dx:v.dx,dz:v.dz,o,k:Math.max(0,ends)*busy*(.4+.6*n)};
       });
       for (let i=1;i<put.length;i++) {
@@ -428,9 +434,63 @@ export function approachStations(run,edge,q,first,last,L,marks) {
   }
   return out;
 }
+// A roundabout fork may be too short to measure a divided road's
+// usual width. Both branch centrelines then start at the same map
+// point. Offset independently, the two yellow lines swap sides and the
+// white lines start inside the through lanes. Use the two-way cross-section
+// until the branches have opened, without moving the network or the kerbs.
+function splitterJoin(edge) {
+  if (!edge.oneway || edge.roundabout || edge.parting || edge.lanes[0]!==1) return null;
+  for (const out of [true,false]) {
+    const node=out?edge.a:edge.b;
+    if (node.edges.length<3 || !node.edges.some(q=>q.edge.roundApproach)) continue;
+    const split=partingAt(node);
+    if (!split || !split.twins.some(q=>q.edge===edge)) continue;
+    const twin=split.twins.find(q=>q.edge!==edge)?.edge,{edge:stem,out:reverse}=split.way;
+    if (!twin || twin.parting || twin.lanes[0]!==1 || stem.centre || stem.lanes.some(n=>n!==1)) continue;
+    const sign=reverse===out?-1:1,p=pointAt(stem.points,reverse?0:stem.length);
+    const lines=layoutOf(stem),stripe=lines.find(q=>q.group==='middle' && q.style==='solid' && sign*q.off>0);
+    if (!stripe) continue;
+    const white=lines.find(q=>q.group===(sign>0?'right':'left'));
+    // A shallow V needs a longer taper. Hand back to the usual offsets
+    // once the two pavements separate, measured across their mean heading.
+    const limit=Math.min(20,edge.length,twin.length);
+    let reach=Math.min(8,limit);
+    while (reach<limit) {
+      const a=pointAt(edge.points,out?reach:edge.length-reach),b=pointAt(twin.points,out?twin.length-reach:reach);
+      if (((a.z-b.z)*(a.dx-b.dx)-(a.x-b.x)*(a.dz-b.dz))*.5>=edge.half+twin.half) break;
+      reach=Math.min(limit,reach+4);
+    }
+    return {x:p.x,z:p.z,dx:p.dx*sign,dz:p.dz*sign,left:stripe.off*sign,right:white && white.off*sign,
+      twin,out,reach};
+  }
+  return null;
+}
+
+// Fit a cubic between the exact stripe endpoints and their tangents. Use
+// the existing strip samples so the join adds no vertices or tile seams.
+function fitSplitter(put,nose,target,p,length) {
+  const {x,z,dx,dz,out,reach}=nose,start=out?0:put.length-1,step=out?1:-1;
+  const distance=v=>out?p+v.s:length-p-v.s;
+  if (distance(put[start])>=reach) return;
+  let end=start;
+  while (put[end+step] && distance(put[end])<reach) end+=step;
+  const b=put[end],run=distance(b),ax=x-dz*target,az=z+dx*target,bx=b.x-b.dz*b.o,bz=b.z+b.dx*b.o;
+  for (let k=start;k!==end;k+=step) {
+    const v=put[k],t=distance(v)/run,u=1-t,f=ease(t),m=step*run*t*u;
+    v.x=ax+(bx-ax)*f+m*(u*dx-t*b.dx);v.z=az+(bz-az)*f+m*(u*dz-t*b.dz);
+    // Offset each side of the ribbon normal to the fitted curve.
+    const h=6*t*u*step/run,l=u*(3*u-2),r=t*(3*t-2);
+    const tx=(bx-ax)*h+l*dx+r*b.dx,tz=(bz-az)*h+l*dz+r*b.dz,size=Math.hypot(tx,tz) || 1;
+    v.dx=tx/size;v.dz=tz/size;v.o=0;
+    v.joined=nose.twin;
+  }
+}
+
 /** Paints an edge's lines between two distances. */
 export function paintLines(paint,edge,s0,s1,guide=false) {
   const j=joins(edge),lines=layoutOf(edge),end=Math.min(s1,edge.length),at0=s0<.02,at1=end>edge.length-.02;
+  const nose=!guide && splitterJoin(edge);
   if (edge.turnFit && !guide) turnGuide(paint,edge,s0,end,WHITE);
   lines.forEach((q,i)=>{
     if (edge.medianPocket && (q.side===-1 || q.group==='left' && q.color[2]<.3)) return;
@@ -543,9 +603,11 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
       if (k===list.length-1 && r>edge.length-.02 && j.b) [dx,dz]=j.b.tangent;
       return {x:v.x,z:v.z,s:v.s,dx,dz,o:off(p+v.s)};
     });
+    const fit=nose && !q.wide && q.style==='solid' && (q.group==='left' || q.group==='right') && Number.isFinite(nose[q.group]);
+    if (fit) fitSplitter(put,nose,nose[q.group],p,edge.length);
     for (let k=1;k<put.length;k++) {
       const u=put[k-1],v=put[k],mx=(u.x-u.dz*u.o+v.x-v.dz*v.o)/2,mz=(u.z+u.dx*u.o+v.z+v.dx*v.o)/2;
-      const c=paint.inside(mx,mz)?paint.covered?.(mx,mz,u.dx,u.dz,q.shared):true;
+      const c=paint.inside(mx,mz)?paint.covered?.(mx,mz,u.dx,u.dz,q.shared,fit && (u.joined || v.joined)):true;
       // Dotted: 0.9 m of paint in every 3.6 m (fixed to the edge's own length, so every tile paints the same dots), 0.2 m wide. Broken
       // between two ramps' lanes: 3.05 m in every 12.2 m.
       const at=p+(u.s+v.s)/2;

@@ -90,7 +90,8 @@ export function buildMainstreet(sink,p,tile,ctx) {
 /** Back and party walls. */
 function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open}) {
   wallQuad(sink,e,0,e.len,floor,top,side.code,side.colour,seed,{top,floor});
-  copingEdge(sink,e,top,scale(side.colour,.55));
+  const exposed=side.code===WALL.brick && storeys>1 && open>2.5 && e.len>3.5;
+  copingEdge(sink,e,top,exposed?mix(side.colour,[.46,.42,.36],.6):scale(side.colour,.55),exposed?{h:.17,o:.14}:undefined);
   if (e.len<3.5 || open<2.5) return;
   const rear=e.role==='rear',fh=(top-1.2-floor)/storeys,n=Math.max(1,Math.round(e.len/3.6));
   for (let k=rear?0:1;k<storeys;k++) for (let i=0;i<n;i++) {
@@ -103,7 +104,10 @@ function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open}) {
       sink.instance('bldgWallPack',x,y+2.6,z,Math.atan2(e.nx,e.nz));
       continue;
     }
-    if (random()<(rear?.25:.55)) continue;
+    // Masonry openings line up over one another. A staggered load-bearing
+    // wall reads as scattered holes even if the count is plausible.
+    const sample=random();
+    if (exposed?((i*3+seed)%7<(rear?2:4)):sample<(rear?.25:.55)) continue;
     pane(sink,e.F,s,floor+k*fh+.9,.95,1.6,OPEN.hung,[.2,.19,.17],(seed+i*7+k*31)&255,.12);
     casing(sink,e.F,s,floor+k*fh+.9,.95,1.6,{kind:'sill',colour:scale(side.colour,1.15)});
   }
@@ -123,7 +127,7 @@ function shell(sink,e,s0,s1,f,o,from) {
 function corner(sink,p,e,f,o) {
   const {floor,top,seed,random,grade}=o,head=floor+Math.min(3.3,top-floor-1.1),dark=scale(f.shop,.9);
   shell(sink,e,0,e.len,f,o,head+.5);
-  copingEdge(sink,e,top,f.trim);
+  copingEdge(sink,e,top,f.trim,{h:f.look==='bracket'?.4:.2,o:f.look==='bracket'?.29:.11});
   // The end that meets the front.
   const flip=[e.a,e.b].map(([x,z])=>{const [u,v]=p.reg.frame.local(x,z),q=[u,v,-u,-v][p.front];return q;}),at=flip[0]>flip[1]?e.len:0,w=Math.min(4.2,e.len*.42),c=at?e.len-.55-w/2:.55+w/2;
   const ground=grade(c);
@@ -176,7 +180,7 @@ function shop(sink,p,e,s0,s1,f,{y0,floor,head,band,top,random,seed,t,name,tile,p
   const w=s1-s0,adobe=f.look==='adobe',br=t?.brand?recipeById(t.brand):null,T=sink.buf('bldgTrim'),frame=adobe?f.trim:scale(f.shop,luminance(f.shop)>.4?.75:.9),pier=.42,in0=s0+pier,in1=s1-pier,iw=in1-in0;
   if (iw<1.2) return;
   const trans=head-y0>3.15 && !adobe?.62:0,gh=head-trans-.06,bulk=adobe?.75:.52,vary=seed+Math.round(s0*7)&255;
-  const display=shopPane(sink,e.F,y0,vary,t?.food),door=adobe?(...args)=>pane(sink,e.F,...args):display;
+  const display=shopPane(sink,e.F,y0,vary,t?.food,t),door=adobe?(...args)=>pane(sink,e.F,...args):display;
   // The entrance shader already inserts its transom at 2.25 m. Keep
   // the light above the door in the shop instead of a separate room.
   door(d,y0+.02,dw,Math.min(adobe?2.4:3.1,gh-y0-.02),adobe?OPEN.doorLite:OPEN.entrance,br?.panel?hex(br.panel):scale(f.shop,.9),vary,.28);

@@ -62,7 +62,7 @@ export function portal(sink,e,d,{p,floor,tile,skin,top,wide=5.4,deep=3.4}) {
   const [gx,gz]=e.at(d.s,1.6),y=Math.min(floor+.02,Math.max(tile.height(gx,gz)+.04,floor-9)),h=3.05,w=Math.min(wide,e.len-1),T=sink.buf('bldgTrim'),metal=[FINISH.metal,0],c=scale(skin.trim,.75);
   if (top-y<3.3) return;
   pane(sink,e.F,d.s,y,w*.52,h,OPEN.entrance,[.05,.05,.05],seedOf(d.s),.3);
-  for (const k of [-1,1]) pane(sink,e.F,d.s+k*w*.39,y,w*.24,h,OPEN.store,[.05,.05,.05],seedOf(d.s+k),.3);
+  for (const k of [-1,1]) pane(sink,e.F,d.s+k*w*.39,y,w*.24,h,p.kind==='school' || p.kind==='civic'?OPEN.lobby:OPEN.store,[.05,.05,.05],seedOf(d.s+k),.3);
   const clear=[...Array(5).keys()].every(i=>!/road|water|building/.test(tile.surfaceAt?.(...e.at(d.s+(i/4-.5)*w*1.3,deep)) ?? '')),reach=clear?deep:1.6;
   box(T,e.F,d.s-w*.66,d.s+w*.66,y+h+.15,y+h+.62,0,reach,c,metal,'b');
   if (clear) for (const k of [-1,1]) {

@@ -67,9 +67,9 @@ export function stripDoor(p,paths) {
   return e?.len>4.2?nearestDoor(p,e,paths,shopBays(p,e,edges,true)):null;
 }
 
-const glazing=(sink,e,pal,seed,{s0,s1,floor,head,pier,doorLeft,sill,primary,i,s:ds,width:doorW,walk,food})=>{
+const glazing=(sink,e,pal,seed,{s0,s1,floor,head,pier,doorLeft,sill,primary,i,s:ds,width:doorW,walk,tenant,food})=>{
   const g0=doorLeft?s0+pier+doorW+.2:s0+pier,g1=doorLeft?s1-pier:s1-pier-doorW-.2;
-  const display=shopPane(sink,e.F,floor,seed+i*31,food);
+  const display=shopPane(sink,e.F,floor,seed+i*31,food,tenant);
   if (primary || walk || i%2===0) display(ds,floor+.02,doorW,head-floor-.02,OPEN.entrance,pal.frame,seed+i*3&255,.16);
   if (g1-g0>.6) display((g0+g1)/2,floor+sill,g1-g0,head-floor-sill,OPEN.store,pal.frame,seed+i*7&255,.16);
   return walk && walkDisplay(sink,e,g0,g1,floor,head,(seed+i*37)&255,food,awning);
@@ -153,7 +153,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
     const base=sink.grade && /^(path|hard|sidewalk|parking|driveway)$/.test(sink.ground?.(gx,gz))?
       Math.max(floor-3.5,Math.min(floor,sink.grade(gx,gz)+.04)):floor;
     const lintel=Math.min(head,base+3.1);
-    const shaded=glazing(sink,e,pal,seed,{s0,s1,floor:base,head:lintel,...bays[i],sill:random()<.35?.55:.04,primary,i,walk,food:t?.food});
+    const shaded=glazing(sink,e,pal,seed,{s0,s1,floor:base,head:lintel,...bays[i],sill:random()<.35?.55:.04,primary,i,walk,tenant:t,food:t?.food});
     if (t) putSign(sink,face,t,[band(s0+.12,s1-.12,signY,up-(raisedBay?.3:.26),{wall:colour,at:.4,margin:.1})],{h:Math.min(.62,(up-signY)*.42),hang:{s:s0+.45,y:floor+2.75,top:up-.3}});
     else if (!walk && primary && up-signY>.9) {
       // A painted sign field under a folded, sloping metal cap.
@@ -184,7 +184,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
 export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,ground,form,high}) {
   const r=p.brand?recipeById(p.brand):null,H=top-floor,t=p.biz?.anchor ?? null,name=r?.text || t?.text || '';
   const food=Boolean(t?.food || r?.food);
-  const display=shopPane(sink,e.F,floor,seed,food);
+  const display=shopPane(sink,e.F,floor,seed,food,t);
   const skirt=form==='mansard',head=floor+Math.min(skirt?H-.35:H-1.45,2.85),bandTo=pal.base?Math.min(floor+.9,head):floor;
   if (pal.base) wallQuad(sink,e,0,e.len,floor,bandTo,pal.base.code,pal.base.colour,seed,{top,floor});
   wallQuad(sink,e,0,e.len,bandTo,top,pal.code,pal.wall,seed,{top,floor});

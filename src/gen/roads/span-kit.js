@@ -12,7 +12,7 @@ export class SpanKit {
   }
   packets() {return [this.steel.packet()].filter(Boolean);}
   /** A member from p to q, w across and h deep. up: a direction its top faces. */
-  beam(p,q,w,h,color,up=[0,1,0]) {
+  beam(p,q,w,h,color,up=[0,1,0],capped=true) {
     if (!this.own((p[0]+q[0])/2,(p[2]+q[2])/2)) return;
     const a=[q[0]-p[0],q[1]-p[1],q[2]-p[2]],l=Math.hypot(...a);
     if (l<.05) return;
@@ -24,7 +24,7 @@ export class SpanKit {
     t=t.map(v=>v/m*h/2);
     const c=(u,i,j)=>[u[0]+s[0]*i+t[0]*j,u[1]+s[1]*i+t[1]*j,u[2]+s[2]*i+t[2]*j],P=[c(p,-1,-1),c(p,1,-1),c(p,1,1),c(p,-1,1)],Q=[c(q,-1,-1),c(q,1,-1),c(q,1,1),c(q,-1,1)];
     for (let k=0;k<4;k++) {const n=(k+1)%4;this.steel.quad(P[k],Q[k],Q[n],P[n],null,color);}
-    this.steel.quad(P[0],P[1],P[2],P[3],null,color);this.steel.quad(Q[3],Q[2],Q[1],Q[0],null,color);
+    if (capped) {this.steel.quad(P[0],P[1],P[2],P[3],null,color);this.steel.quad(Q[3],Q[2],Q[1],Q[0],null,color);}
   }
   box(F,f0,f1,o0,o1,y0,y1,color,solid='metal') {
     const m=F((f0+f1)/2,(o0+o1)/2,0);
@@ -68,21 +68,28 @@ export class SpanKit {
   }
   truss(c,a,b,H) {
     const {P,sides,color,L,R}=c,n=Math.max(4,2*Math.round((b-a)/H/2)),s=k=>a+(b-a)*k/n,w=c.path.rail?.5:.42;
+    // Both ends of a brace terminate inside another member. Use the
+    // hidden end faces' budget for knees beneath the portal beams.
+    const brace=(p,q,d)=>this.beam(p,q,d,d,color,undefined,false);
     for (const o of sides) {
       for (let k=0;k<n;k++) {
         this.beam(P(s(k),o,-.25),P(s(k+1),o,-.25),w,.55,color);
         if (k>0 && k<n-1) this.beam(P(s(k),o,H),P(s(k+1),o,H),w,.5,color);
         // Pratt: diagonals fall toward the middle.
-        if (k>0 && k<n-1) {const left=k<n/2;this.beam(P(s(left?k:k+1),o,H-.1),P(s(left?k+1:k),o,0),.28,.28,color);}
+        if (k>0 && k<n-1) {const left=k<n/2;brace(P(s(left?k:k+1),o,H-.1),P(s(left?k+1:k),o,0),.28);}
       }
       this.beam(P(s(0),o,-.1),P(s(1),o,H),w,.5,color);this.beam(P(s(n),o,-.1),P(s(n-1),o,H),w,.5,color);
       for (let k=1;k<n;k++) {const p=P(s(k),o,0);this.beam([p[0],p[1]-.2,p[2]],[p[0],p[1]+H,p[2]],.32,.32,color);this.post(p,.22,p[1]-.2,p[1]+H);}
     }
     // Struts and bracing overhead, a deeper portal at each end.
     for (let k=1;k<n;k++) {
-      this.beam(P(s(k),L,H),P(s(k),R,H),.3,k===1 || k===n-1?.7:.34,color);
-      this.beam(P(s(k),L,H-1.1),P(s(k),R,H-1.1),.18,.2,color);
-      if (k<n-1) {this.beam(P(s(k),L,H),P(s(k+1),R,H),.14,.14,color);this.beam(P(s(k),R,H),P(s(k+1),L,H),.14,.14,color);}
+      const portal=k===1 || k===n-1;
+      this.beam(P(s(k),L,H),P(s(k),R,H),.3,portal?.7:.34,color,undefined,portal);
+      this.beam(P(s(k),L,H-1.1),P(s(k),R,H-1.1),.18,.2,color,undefined,false);
+      const knee=Math.min(2.5,(R-L)*.23);
+      brace(P(s(k),L,H-1.1),P(s(k),L+knee,H),.16);
+      brace(P(s(k),R,H-1.1),P(s(k),R-knee,H),.16);
+      if (k<n-1) {brace(P(s(k),L,H),P(s(k+1),R,H),.14);brace(P(s(k),R,H),P(s(k+1),L,H),.14);}
       const p=P(s(k),0,H);
       if (this.own(p[0],p[2])) {const F=c.frame(s(k));this.colliders.push({type:'prism',kind:'pier',material:'metal',y0:p[1]-.3,y1:p[1]+.3,ring:[[-.2,L],[.2,L],[.2,R],[-.2,R]].map(([f,o])=>{const q=F(f,o,0);return [q[0],q[2]];})});}
     }

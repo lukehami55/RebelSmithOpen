@@ -364,7 +364,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   function adopt(f) {
     if (f.owner) return f.owner;
     const spec=f.spec,len=spec.front-spec.end;
-    const car={id:++id,lane:null,mode:'parked',hp:100,spec,type:f.type,fleet:f,x:f.x,y:f.y,z:f.z,yaw:f.yaw,pitch:f.pitch || 0,roll:0,vx:0,vz:0,wy:0,vy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,rest:0,fire:burner.state(),smoke:0,len,v:0,a:0};
+    const car={id:++id,lane:null,mode:'parked',hp:100,spec,type:f.type,fleet:f,x:f.x,y:f.y,z:f.z,yaw:f.yaw,pitch:f.pitch || 0,roll:f.roll || 0,vx:0,vz:0,wy:0,vy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,rest:0,fire:burner.state(),smoke:0,len,v:0,a:0};
     car.onBump=(speed,by)=>{if (speed>.5 && car.mode==='parked') loosen(car);if (by) crush(car,by.x,by.z,speed);if (speed>7 && car.mode!=='wreck') damage(car,(speed-6)*2,{x:by?.x,y:car.y,z:by?.z});};
     f.owner=car;
     return car;

@@ -12,10 +12,14 @@ float bNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 `;
 function worldly(material,key,body) {
   seasonal(material,key==='railPanel'?'walk':'thing');
+  // Only retaining walls have a footing and cap. Ordinary decks, piers
+  // and barriers share this program and leave these distances at zero.
+  const wall=key==='bridge',vary=wall?'varying vec2 vWallEdge;':'';
+  if (wall) material.defaultAttributeValues={aWallEdge:[0,0]};
   material.onBeforeCompile=p=>{
-    p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vPlace;varying vec3 vFace;')
-      .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvPlace=(modelMatrix*vec4(transformed,1.)).xyz;vFace=objectNormal;');
-    p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\n${NOISE}`).replace('#include <color_fragment>',`#include <color_fragment>\n{${body}}`);
+    p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vPlace;varying vec3 vFace;'+vary+(wall?'attribute vec2 aWallEdge;':''))
+      .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvPlace=(modelMatrix*vec4(transformed,1.)).xyz;vFace=objectNormal;'+(wall?'vWallEdge=aWallEdge*.01;':''));
+    p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\n${NOISE}${vary}`).replace('#include <color_fragment>',`#include <color_fragment>\n{${body}}`);
   };
   material.customProgramCacheKey=()=>key;
   return material;
@@ -28,9 +32,20 @@ export function createRailMaterials() {
       vec3 f=abs(vFace);
       vec2 w=f.y>.7?vPlace.xz:f.x>f.z?vPlace.zy:vPlace.xy;
       float far=smoothstep(60.,220.,length(vViewPosition));
-      float grain=bNoise(w*9.)*.5+bNoise(w*3.1)*.5,broad=bNoise(w*.35+3.);
+      float grain=bNoise(w*3.1),broad=bNoise(w*.35+3.);
       float run=bNoise(vec2(w.x*1.3,w.y*.12))*step(f.y,.7);
       float shelter=1.-.24*smoothstep(.45,.95,-vFace.y);
+      if (vWallEdge.x+vWallEdge.y>.1) {
+        // Continuous cap, recessed drip line and damp base. Group pours
+        // on the world grid, so a new tile never resets a wall's joints.
+        float px=clamp(fwidth(w.x),.008,.35),d=vWallEdge.y;
+        vec2 seam=abs(fract(w.x/vec2(3.,12.)+.5)-.5)*vec2(3.,12.);
+        vec2 joint=(1.-smoothstep(vec2(.008),vec2(.025+px),seam))*(1.-smoothstep(.025,.2,px));
+        float cap=1.-smoothstep(.15,.22,d);
+        float lip=1.-smoothstep(.025,.09+px*.4,abs(d-.23));
+        float foot=1.-smoothstep(.58,.96,vWallEdge.x);
+        shelter*=max(.42,1.+.23*cap-.36*lip-.32*foot-(1.-cap)*dot(joint,vec2(.22,.27)));
+      } else grain=.5*(grain+bNoise(w*9.));
       diffuseColor.rgb*=shelter*mix(mix(.9,1.06,grain)*mix(.9,1.04,broad)*mix(1.,.86,run*run),.93,far);`),
     railSteel:seasonal(new THREE.MeshStandardMaterial({color:'#6f6a64',roughness:.42,metalness:.6}),'wall'),
     // Painted or weathered members of bridges: colour per member.

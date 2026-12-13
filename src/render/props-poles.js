@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import {C,at,box,cyl,disc,inset,rod,tube,turned,slab,clipped,tint} from './props-shapes.js';
-import {blade,panel} from './props-signs.js';
+import {C,at,box,cyl,disc,inset,rod,tube,turned,slab,clipped,tint,section} from './props-shapes.js';
+import {panel} from './props-signs.js';
 
 function base(radius,color,compact=false) {
   if (!compact) {
@@ -14,11 +14,11 @@ function base(radius,color,compact=false) {
       box(radius*.57,.19,.021,C.iron,0,.333,radius*.642),inset(radius*.49,.168,color,0,.333,radius*.642+.012),
       inset(.025,.015,C.black,0,.393,radius*.642+.014)];
   }
-  return [cyl(radius*1.2,radius*1.14,.37,C.concrete,0,-.29,0,8),
+  return [turned([[radius*1.2,-.29],[radius*1.14,.08]],C.concrete,8,0,'top'),
     box(radius*1.72,.05,radius*1.72,color,0,.103,0),
     ...[-1,1].flatMap(i=>[-1,1].map(j=>
       disc(.023,C.iron,0,0,0,6).rotateX(-Math.PI/2).translate(i*radius*.68,.13,j*radius*.68))),
-    turned([[radius*.72,.126],[radius*.69,.48],[radius*.49,.56]],color,8),
+    turned([[radius*.72,.126],[radius*.69,.48],[radius*.49,.56]],color,8,0,'open'),
     box(radius*.64,.19,.022,C.steel,0,.31,radius*.66)];
 }
 function serviceHead(y,z,scale) {
@@ -78,18 +78,20 @@ function signalMast() {
   }
   sweep.computeVertexNormals();
   const shaped=tint(sweep,C.galv,9);
-  return [...base(.29,C.galv,true),cyl(.153,.095,5.66,C.galv,0,.47,0,10,0,true),shaped,
-    cyl(.13,.128,.25,C.steel,0,5.61,0,8),blade(1.05,.205,4.51).translate(-.52,0,.115),
-    rod([0,5.99,0],[0,6.74,.70],.046,C.galv,6),rod([0,6.74,.70],[0,6.85,1.34],.04,C.galv,6),
+  // Lower protective sleeve, bare tapered shaft and a cast arm socket.
+  // The plate now hangs in the available gap between the actual heads.
+  return [...base(.29,C.dark,true),turned([[.153,.47],[.143,1.26,C.dark],[.095,6.13]],C.galv,8,0,'open'),shaped,
+    cyl(.13,.128,.25,C.dark,0,5.61,0,8),
+    tube([[0,5.99,0],[0,6.42,.21],[0,6.73,.65],[0,6.85,1.34]],.045,C.galv,4,5),
     ...serviceHead(6.79,1.38,.79),
     box(.43,.45,.26,C.dark,.20,2.94,.13),panel(.355,.365,21,.20,2.94,.265),
     box(.43,.045,.18,C.black,.2,3.167,.31),box(.12,.23,.065,C.yellow,0,1.06,.15),
     disc(.036,C.edge,0,1.045,.185),box(.40,.83,.27,C.steel,-.12,1.8,-.16),
-    box(.35,.74,.02,C.galv,-.12,1.8,-.306)];
+    section(.35,.74,.02,C.galv,-.12,1.8,-.306,'rludb')];
 }
 function signalHead() {
   const pieces=[slab(clipped(.635,1.345,.082),.026,'#353c3b',0,0,-.11),
-    slab(clipped(.372,1.108,.053),.245,'#67552d'),rod([0,.50,0],[0,.72,0],.047,C.steel,6),
+    slab(clipped(.372,1.108,.053),.245,'#ad7727'),rod([0,.50,0],[0,.72,0],.047,C.steel,6),
     box(.15,.07,.14,C.galv,0,.696,0)];
   for(const [y,code] of [[.35,1],[0,2],[-.35,3]]) {
     pieces.push(disc(.162,C.black,0,y,.125,12),disc(.14,'#252b2b',0,y,.135,14,code));

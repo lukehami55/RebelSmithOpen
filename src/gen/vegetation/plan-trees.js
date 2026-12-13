@@ -37,10 +37,12 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     const roof=site.roofAt(at[0],at[1]),open=site.openness(at[0],at[1],3);
     // Planting strips and islands hold young street trees, whatever shadow widened the crown in the photo.
     // Closed canopy well away from any house is a wood, however its crowns were cut.
-    if (roof>=15 && canopy?.wood?.[canopy.grid.index(at[0],at[1])]) wooded=true;
+    const lawn=site.lawnAt?.(at[0],at[1]);
+    if (lawn) wooded=false;
+    else if (roof>=15 && canopy?.wood?.[canopy.grid.index(at[0],at[1])]) wooded=true;
     const cramped=pit!=null || open<.45 && !wooded;
     // Someone planted and keeps this one: a street, a lot, or the ground about a house. Anything else grew by itself.
-    const managed=built && !wooded && (cramped || roof<15 || /row|street|yard/.test(source));
+    const managed=lawn || built && !wooded && (cramped || roof<15 || /row|street|yard/.test(source));
     // On natural banks favour the region's water-loving broadleaves.
     const wet=!named && !cramped && (marsh.some(p=>within(p,x,z)) || site.bankAt?.(x,z));
     if (wet && conifer!=null) conifer*=.35;
@@ -74,8 +76,13 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed,crownX:x,crownZ:z};
     // Surveyed crown bases take priority over the usual pruning of a
     // planted tree. In competition the lower limbs die back in shade.
-    if (!CONIFERS.has(size.form) && !PALMS.has(size.form) && size.form!=='saguaro') {
-      const base=crownBase ?? (cramped || managed?Math.min(2.8,size.height*.34):
+    if (size.form==='fir' || size.form==='spruce') {
+      // Vary the skirt between trees of one stand. The same pruning
+      // height is consumed by the near model and the billboard.
+      const base=crownBase ?? size.height*(wooded?.12+.16*tree.seed:managed?.07+.12*tree.seed:.035+.085*tree.seed);
+      tree.limb=Math.min(size.height*.36,base);
+    } else if (!CONIFERS.has(size.form) && !PALMS.has(size.form) && size.form!=='saguaro') {
+      const base=crownBase ?? (lawn?Math.min(2.4+tree.seed,size.height*.34):cramped || managed?Math.min(2.8,size.height*.34):
         wooded && !wet?size.height*(.24+.16*tree.seed):0);
       tree.limb=Math.min(size.height*.43,base);
       // Preserve a measured outline. Otherwise the more exposed banks
@@ -106,7 +113,10 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const halo=(x,z,r)=>x>bounds[0]-r && x<bounds[2]+r && z>bounds[1]-r && z<bounds[3]+r;
 
   if (measured) for (const c of crowns) if (!c.low && inside(bounds,c.x,c.z) && !(c.source==='photo' && c.radius<SHRUB)) {
-    push(c.x,c.z,{...c,wooded:c.solitary<.3,reach:Math.max(1.2,Math.min(6,c.radius*.95))});
+    // Grass running between two surveyed crowns can bridge their masks.
+    // On maintained turf keep the opening recorded by the height survey.
+    const radius=c.measured && site.lawnAt?.(c.x,c.z)?Math.min(c.radius,c.measured*1.18+.2):c.radius;
+    push(c.x,c.z,{...c,radius,wooded:c.solitary<.3,reach:Math.max(1.2,Math.min(6,c.radius*.95))});
   }
   for (const [x,z,t] of tile.vectors.trees ?? []) {
     if (!inside(bounds,x,z) || index.some(x,z,(o,d)=>d<2.2)) continue;

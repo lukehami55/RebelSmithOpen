@@ -4,9 +4,10 @@
 // low plants stand.
 import {hashPoint,pick,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
-import {anchorOf} from '../../core/anchor.js';
+import {anchorOf,toAnchor} from '../../core/anchor.js';
 import {catalogueFor} from './plan-beds.js';
 import {lattice} from './plan-trees.js';
+import {FORM_SIZE} from './species.js';
 
 const WIDE=2.4,EDGE=.7,SIGHT=16,DRIFT=5.5,LOW=new Set(['bunchgrass','flowers','boxwood','juniper','agave','barrel','rock']);
 
@@ -19,9 +20,10 @@ const edgeDistance=(ring,x,z)=>{
   let d=Infinity;
   for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
     const [ax,az]=ring[j],[bx,bz]=ring[i],ux=bx-ax,uz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*ux+(z-az)*uz)/(ux*ux+uz*uz || 1)));
-    d=Math.min(d,Math.hypot(x-ax-ux*t,z-az-uz*t));
+    const dx=x-ax-ux*t,dz=z-az-uz*t;
+    d=Math.min(d,dx*dx+dz*dz);
   }
-  return d;
+  return Math.sqrt(d);
 };
 const areaOf=ring=>{let a=0;for (let i=0,j=ring.length-1;i<ring.length;j=i++) a+=ring[j][0]*ring[i][1]-ring[i][0]*ring[j][1];return Math.abs(a/2);};
 
@@ -39,7 +41,7 @@ function roughness(canopy,ring,box) {
 }
 
 export function planMedianBeds(tile,{site,canopy},put,beds) {
-  const [w,n,e,s]=tile.bounds,book=catalogueFor(tile.region),edges=tile.network?.edges ?? [];
+  const [w,n,e,s]=tile.bounds,book=catalogueFor(tile.region),edges=tile.network?.edges ?? [],anchor=anchorOf(tile.origin);
   const nodes=tile.network?.nodes,junctions=[...(nodes?.values?.() ?? nodes ?? [])].filter(q=>q.edges?.length>=3).map(q=>[q.x,q.z]);
   for (const body of tile.medianPlan?.bodies ?? []) {
     if (body.fill!=='grass' || body.holes?.length) continue;
@@ -60,16 +62,25 @@ export function planMedianBeds(tile,{site,canopy},put,beds) {
     beds.push({ring,inset:EDGE-.15});
     let count=0;
     lattice(box,1.55,89,(x,z,r)=>{
-      if (count>=180 || !inside(ring,x,z) || edgeDistance(ring,x,z)<EDGE+.2 || r()<.18) return;
-      // Drifts: one plant to each patch of a few metres, grasses and the climate's shrubs in turn.
-      const patch=rng(hashPoint(...fixedOf(Math.floor(x/DRIFT)*DRIFT,Math.floor(z/DRIFT)*DRIFT,tile.origin),91))();
+      if (count>=180 || r()<.18 || !inside(ring,x,z)) return;
+      // Draw the plants within each patch closer together. Check the final
+      // position against the curb and obstructions, including after the shift.
+      const [u,v]=toAnchor(x,z,anchor),a=Math.floor(u/DRIFT),b=Math.floor(v/DRIFT);
+      x+=((a+.5)*DRIFT-u)*.19/anchor.sx;
+      z+=((b+.5)*DRIFT-v)*.19/anchor.sz;
+      if (!inside(ring,x,z)) return;
+      const room=edgeDistance(ring,x,z);
+      if (room<EDGE+.2) return;
+      const patch=rng(hashPoint(a,b,91))();
       let piece=patch<.4?'bunchgrass':patch<.75?main:patch<.92?accent:random()<book.flowers*4?'flowers':main;
       const low=junctions.some(([jx,jz])=>Math.hypot(jx-x,jz-z)<SIGHT);
       if (low && !LOW.has(piece)) piece='bunchgrass';
-      if (!site.free(x,z,.55,.4)) return;
-      const k=(low?.55:.75)+.3*r();
-      put(piece,x+(r()-.5)*.4,z+(r()-.5)*.4,{yaw:r()*6.28,sx:k,sy:k*(.85+.3*r()),sz:k});
+      const [height,radius]=FORM_SIZE[piece];
+      const k=Math.min((room-.15)/radius,(low?.55:.75)+.3*r());
+      if (!site.free(x,z,Math.max(.55,k*radius),.4)) return;
+      const edge=Math.min(1,(room-EDGE)/.95);
+      put(piece,x,z,{yaw:r()*6.28,sx:k,sy:Math.min(low?.62/height:Infinity,k*(.64+.36*edge+.16*r())),sz:k});
       count++;
-    },anchorOf(tile.origin));
+    },anchor);
   }
 }

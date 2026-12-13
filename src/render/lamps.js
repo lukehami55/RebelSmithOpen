@@ -9,15 +9,15 @@ import {env} from './environment.js';
 import {createLightField,FIELD} from './light-field.js';
 import {createShelter} from './season-shelter.js';
 
-const REACH=900,NEAR=FIELD/2+24,WARM=[1,.74,.45],WHITE=[.9,.95,1],SOFT=[1,.8,.56],FIELD_WHITE=[.95,.97,1];
+const REACH=900,NEAR=FIELD/2+24,WARM=[1,.74,.45],WHITE=[.9,.95,1],SOFT=[1,.8,.56],FIELD_WHITE=[.95,.97,1],ROAD=[1,.85,.65];
 // A flat lens under a head is seen from far down the street at a low angle: its cone is wide (a short aim).
 const DOWN=[0,-.35,0],tilted=a=>[0,-Math.sin(a),Math.cos(a)];
 const row=(xs,y,z,aim)=>xs.map(x=>[x,y,z,...aim]);
 // kind -> lenses [x,y,z, aim x,y,z] in the lamp's frame (aim 0,0,0: glows all round), height of the lens, pool: reach,
 // strength, colour, and for an aimed lamp how far ahead its pool lies (the fixture's own tilt from its height).
 const KINDS={
-  'lamp.street':{lens:[[0,8.71,2.2,...DOWN]],high:8.7,r:24,k:1.5,c:WARM,throw:2.6},
-  'lamp.highway':{lens:[[0,11.9,3,...DOWN]],high:11.8,r:32,k:1.5,c:WHITE,throw:3.4},
+  'lamp.street':{lens:[[0,8.71,2.2,...DOWN]],high:8.7,r:24,k:1.5,c:ROAD,throw:2.6,road:true},
+  'lamp.highway':{lens:[[0,11.9,3,...DOWN]],high:11.8,r:32,k:1.5,c:WHITE,throw:3.4,road:true},
   'lamp.residential':{lens:[[0,5.15,0,0,0,0]],high:5.1,r:15,k:1.1,c:SOFT},
   'lamp.lot':{lens:row([-.78,.78],7.79,0,DOWN),high:7.8,r:23,k:1.5,c:WHITE},
   'lamp.flood':{lens:row([-1.21,-.61,0,.61,1.21],15.8,.2,tilted(.41)),high:15.6,r:46,k:1.5,c:FIELD_WHITE,throw:15.8/Math.tan(.41),shaft:1},
@@ -62,20 +62,28 @@ export function createLamps({scene,instancer,world,renderer}) {
   const field=createLightField({renderer,scene,world});
   field.shelter=createShelter(world,renderer);
   const geometry=new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1,1));
-  // Near, the lamp's own shape shows and the halo is small; far off it is a point that never falls under a pixel and a half.
-  // An aimed lens is seen from in front and below; from behind or above the housing hides it.
-  const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,fog:false,uniforms:{uNight:env.uNight},
-    vertexShader:`attribute vec4 place;attribute vec3 tone;attribute vec3 aim;uniform float uNight;varying vec2 vUv;varying vec3 vTone;varying float vCore;
+  // Filter the luminous core in screen pixels. The physical housing and the
+  // softer halo can still grow as the camera gets closer.
+  const pixel={value:2/720};
+  const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,fog:false,uniforms:{uNight:env.uNight,pixel},
+    vertexShader:`attribute vec4 place;attribute vec3 tone;attribute vec3 aim;uniform float uNight,pixel;varying vec2 vUv;varying vec3 vTone;varying float vCore;
       void main(){
         vUv=uv*2.-1.;
         vec3 eye=cameraPosition-place.xyz;
-        float far=length(eye),s=.34+place.w*.012+far*.0032,aimed=step(.01,dot(aim,aim));
-        float cone=length(aim),facing=dot(eye/max(far,.01),aim/max(cone,1e-3)),seen=mix(1.,smoothstep(.02*cone,.35*cone,facing)*(.3+.7*smoothstep(.35*cone,.85*cone,facing)),aimed);
+        float far=length(eye),cone=length(aim),aimed=step(.1,cone);
+        float facing=dot(eye/max(far,.01),aim/max(cone,1e-3));
+        // A driver sees a thin bright edge under a flat road or lot head,
+        // even at grazing angles. Floodlight banks keep their narrower cone.
+        float seen=aimed<.5?1.:cone<.5?smoothstep(0.,.028,facing)*(.68+.32*smoothstep(.035,.27,facing)):
+          smoothstep(.02,.35,facing)*(.3+.7*smoothstep(.35,.85,facing));
         vTone=tone*uNight*seen*(1.-smoothstep(${(REACH*.7).toFixed(1)},${REACH.toFixed(1)},far))*mix(.8,1.,smoothstep(20.,120.,far))*exp(-far*.0011);
-        vCore=mix(.3,.42,smoothstep(30.,300.,far));
         if (seen<=0.) {gl_Position=vec4(2.,2.,2.,1.);return;}
         // Drawn just before the lens, not through its housing.
-        vec4 m=viewMatrix*vec4(place.xyz,1.);m.xyz*=1.-min(aimed>.5?.06:.4,(aimed>.5?.08:.35)/max(far,.5));m.xy+=position.xy*2.*s;gl_Position=projectionMatrix*m;
+        vec4 m=viewMatrix*vec4(place.xyz,1.);m.xyz*=1.-min(aimed>.5?.06:.4,(aimed>.5?.08:.35)/max(far,.5));
+        float px=max(.0001,-m.z*pixel/projectionMatrix[1][1]);
+        float s=max(.34+place.w*.012+far*.0032,2.6*px);
+        vCore=clamp(.14+.0016*far,1.65*px,5.5*px)/s;
+        m.xy+=position.xy*2.*s;gl_Position=projectionMatrix*m;
       }`,
     fragmentShader:`varying vec2 vUv;varying vec3 vTone;varying float vCore;void main(){float d=length(vUv);if (d>1.) discard;float k=1.-d;gl_FragColor=vec4(vTone*k*k*(k*.42+(1.-smoothstep(0.,vCore,d))*1.5),1.);\n#include <colorspace_fragment>\n}`});
   const glow=new THREE.Mesh(geometry,material);
@@ -152,7 +160,7 @@ export function createLamps({scene,instancer,world,renderer}) {
         const [ux,,uz]=turn(c,s,[0,0,1]);
         // A floodlight may know how far off the middle of its field is (the packet's last figure): its heads are aimed across it.
         const reach=kind.shaft && p.data[o+11]>0?p.data[o+11]:kind.throw*scale,wide=kind.shaft?Math.max(1,reach/(kind.throw*scale)):1;
-        if (near(mx,mz)) still.push({x:mx,y:my,z:mz,r:kind.r*wide,high:kind.high*scale,rgb:kind.c,k:kind.k*Math.min(1.25,wide),...(kind.throw?{ux,uz,throw:reach}:{})});
+        if (near(mx,mz)) still.push({x:mx,y:my,z:mz,r:kind.r*wide,high:kind.high*scale,rgb:kind.c,k:kind.k*Math.min(1.25,wide),...(kind.throw?{ux,uz,throw:reach,road:kind.road}:{})});
         if (kind.shaft) {
           const aim=turn(c,s,kind.lens[0].slice(3)),len=Math.hypot(kind.high*scale,kind.throw*scale)*.92;
           cones.push(mx,my,mz,len*.28);coneAims.push(...aim,len);
@@ -191,6 +199,7 @@ export function createLamps({scene,instancer,world,renderer}) {
   return {
     update(camera,dt) {
       const on=glow.visible=env.uNight.value>.02;
+      if (on) pixel.value=2/(renderer.domElement?.height || 720);
       shafts.visible=on && cone.instanceCount>0;
       clock+=dt;
       const {x,z}=camera.position;

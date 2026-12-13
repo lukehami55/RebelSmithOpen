@@ -308,7 +308,14 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       const o=pointAt(points,Math.max(0,line.s-1.375)),look=unmarked(mapped?.tags)?null:readCrossing(imagery,{x:o.x,z:o.z,dx:line.dx,dz:line.dz},edge.half,tags);
       // As wide as the survey reads it, within the room before the stop line (control.js plans 10 ft).
       const width=Math.min(look?.width ?? 2.75,CROSSWALK),[near,far]=reachOf(line,width);
-      if (look) look.width=width;
+      if (look) {
+        look.width=width;
+        if (paint.wear && edge.lanes && !edge.bridge && !edge.turnFit && !edge.roundabout) {
+          // Crossing coordinates run away from the junction at either end.
+          const {forward,backward,width:w}=laneOffsets(edge),dir=arm.out?1:-1;
+          if (w>=2.7 && w<=5.2) look.tracks=forward.map(o=>dir*o).concat(backward.map(o=>-dir*o));
+        }
+      }
       // s0: the near edge on the centreline; far: the furthest the crosswalk reaches along the street.
       const c={line,s0:line.s-width/2,look,near:line.s+near,far:line.s+far};
       crossings.set(arm,c);
@@ -376,6 +383,10 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     const inset=arm=>!arm || continuous(arm)?0:Math.max(arm.trim+(arm.crosswalk?5.2:arm.control==='none'?.4:1.9),(crossings.get(arm)?.far ?? -9)+1.2,barred(arm)?arm.stop-.3:0);
     for (const [a,b] of clear(A?inset(A):0,edge.length-(B?inset(B):0))) paintBands(paint,edge,a,b);
     if (edge.roundabout) continue;
+    if (paint.wear) {
+      paint.wear.brakeA=A && barred(A) && !continuous(A)?A.bar:null;
+      paint.wear.brakeB=B && barred(B) && !continuous(B)?B.bar:null;
+    }
     if (B && edge.turnFit) mergeGuide(paint,edge,crossings.get(B),WHITE);
     for (const [a,b] of clear(Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),edge.length-Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0))) edgeLines(paint,edge,a,b);
     for (const arm of [A,B]) {

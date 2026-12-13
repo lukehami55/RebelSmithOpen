@@ -32,7 +32,7 @@ export function flatShell(sink,lay,tile,colour) {
   const {g,f,W,floor,ring}=lay,top=g.levels*g.fh,fh=g.fh;
   const random=rng(hashPoint(...fixedOf(f.cx,f.cz,tile.origin),191)),cable=random()<.3;
   const shell=sink.buf('bldgTrim'),inner=sink.near('bldgTrim',NEAR),concrete=[FINISH.concrete,0],dim=[FINISH.concrete,NEAR],lamp=[FINISH.lamp,NEAR];
-  const brick=colour[0]>colour[2]*1.5,tone=brick?colour:[.42,.41,.385],bare=[.3,.3,.29],under=[.2,.205,.21];
+  const brick=colour[0]>colour[2]*1.5,tone=brick?colour:[.42,.41,.385],bare=[.3,.3,.29],under=[.087,.092,.098];
   const out=(du,dv)=>{const [x,z]=f.dir(du,dv);return [x,0,z];};
   for (const [a,b,c] of trianglesOf(ring)) for (let k=1;k<=g.levels;k++) face(shell,[a,b,c].map(q=>[q[0],floor+k*fh-SLAB,q[1]]),under,concrete,[0,-1,0],true);
   const [dx,dz]=f.world(g.entrance.u,g.entrance.v),half=g.entrance.width/2;
@@ -71,7 +71,7 @@ export function flatShell(sink,lay,tile,colour) {
 /** Decks, paint and parked cars of a level-deck garage inside bounds, as floorsOf. */
 export function flatFloors(lay,p,tile,bounds,id) {
   const {g,f,W,floor,ring}=lay,fh=g.fh,within=(x,z)=>x>=bounds[0] && x<bounds[2] && z>=bounds[1] && z<bounds[3];
-  const decks=new Surface('apron'),paint=new Surface('paint'),occupant=deckParking(tile);
+  const decks=new Surface('apron'),paint=new Surface('paint'),occupant=deckParking(tile,g);
   const tris=trianglesOf(ring);
   for (let k=0;k<=g.levels;k++) for (const t of tris) decks.clipped(t.map(q=>[q[0],floor+k*fh,q[1]]),bounds);
   const instances=[],colliders=[],park=parkOf(p),sink={instance:(...q)=>instances.push(q),colliders};
@@ -82,7 +82,7 @@ export function flatFloors(lay,p,tile,bounds,id) {
     const [x,,z]=W(s.u,s.v,0);
     if (!within(x,z) || !room(s)) continue;
     stallPaint(paint,W,s,k*fh,0);
-    const random=occupant(x,z,k,k===g.levels);
+    const random=occupant(x,z,k,k===g.levels,s);
     if (random) parkCar(sink,W,f,{...s,y:k*fh,lean:0,garage,under:k<g.levels},park,random);
   }
   const floors=decks.packet(id),out={meshes:[floors,paint.packet(id)].filter(Boolean),colliders,instances:[]};

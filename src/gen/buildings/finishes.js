@@ -35,24 +35,40 @@ function apartmentFinish(p,random) {
   const upper=stuccoLand?{code:WALL.stucco,colour:r<.5 || p.district.adobe?lower.colour:stuccoColour(random)}:r<.35?lower:r<.68?{code:WALL.lap,colour:sidingColour(random)}:{code:WALL.panel,colour:sidingColour(random)};
   return {lower,upper};
 }
+// Height can route a hotel, hospital or school through the tower generator.
+// Preserve the use separately so that wings and podiums agree with the main block.
+export function towerUse(p) {
+  const b=p.b ?? {},zone=p.f?.zone,anchor=p.biz?.anchor;
+  if (/^(hospital|medical|clinic)$/.test(b.kind)) return 'medical';
+  if (p.kind==='hotel' || /^(hotel|motel)$/.test(b.kind) ||
+      /^(hotel|motel|resort|lodging|inn)(_|$)/.test(anchor?.place?.category)) return 'hotel';
+  if (/^(apartments?|residential|dormitory|condo)/.test(b.kind)) return 'residential';
+  if (/^(school|university|college|library|civic|public|government)$/.test(b.kind)) return 'public';
+  if (zone?.medical && p.f.area>700 && !/^(retail|commercial|parking)$/.test(b.kind)) return 'medical';
+  if (zone?.education && p.f.area>420 && !b.kind) return 'public';
+  return 'office';
+}
+
 /** Towers and offices; all parts of one building share it. */
 export function towerFinish(p) {
   const b=p.b,random=rng(hashString(String(b.parentId ?? b.id))^0x77);
-  const residential=/apart|residen|dorm|condo/.test(b.kind) || p.f.zone.residential && (p.kind==='midrise' || p.kind==='tower'),height=p.massing.height ?? 20;
+  const use=towerUse(p),ward=use==='medical';
+  const residential=use==='residential' || use==='office' && p.f.zone?.residential && (p.kind==='midrise' || p.kind==='tower'),height=p.massing.height ?? 20;
   const mat=b.facadeMaterial ?? '';
   let clad,style;
   if (/glass/.test(mat)) style=3;
   if (/brick/.test(mat)) clad=1;else if (/metal/.test(mat)) clad=2;else if (/stone|concrete|marble/.test(mat)) clad=3;
-  style??=residential?weighted(random,[[0,5],[8,2],[1,1],[4,height>45?2:.3]]):p.kind==='hotel'?7:
+  style??=ward?0:residential?weighted(random,[[0,5],[8,2],[1,1],[4,height>45?2:.3]]):use==='hotel'?7:
     height>55?weighted(random,[[3,4],[4,3],[1,2.4],[2,1]]):height>24?weighted(random,[[1,3],[2,2],[3,1.6],[4,1.2],[5,.8]]):weighted(random,[[2,3],[1,3],[5,.5],[3,.6]]);
+  if (ward && !mat && !b.facadeColor && !p.district?.adobe) clad=height<32 && p.era!=='new'?1:3;
   clad??=residential?weighted(random,[[1,4],[2,2],[3,1.4],[0,1.6]]):weighted(random,[[1,2.6],[2,2.2],[3,3],[0,.8]]);
   const adobe=p.district?.adobe && height<24 && style!==3;
   if (adobe) clad=0;
   const entries=adobe?WALLS.adobe:style===3?WALLS.glass:clad===1?[...WALLS.brick,...WALLS.brickTan]:clad===2?WALLS.panel:clad===3?[...WALLS.stone,...WALLS.concrete]:WALLS.commercial;
   const mapped=/^#[\da-f]{6}$/i.test(b.facadeColor ?? '')?rgb(b.facadeColor):null;
-  const colour=mapped?nearest(entries,mapped):pick(random,entries);
-  return {residential,style,clad,colour,bay:style===3?1.5:style===4?3+random()*1.5:style===2?3+random()*.8:style===5?4.4:style===7?3.9:residential?3.3+random()*.5:2.8+random()*.9,
-    floorH:residential || p.kind==='hotel'?3.1:3.75+random()*.25,frame:random()<.6?[.05,.05,.05]:[.4,.4,.4]};
+  const colour=mapped?nearest(entries,mapped):pick(random,ward && clad===1?WALLS.brick:entries);
+  return {use,residential,style,clad,colour,bay:style===3?1.5:style===4?3+random()*1.5:style===2?3+random()*.8:style===5?4.4:style===7?3.9:ward?3.3:residential?3.3+random()*.5:2.8+random()*.9,
+    floorH:residential || use==='hotel'?3.1:3.75+random()*.25,frame:random()<.6?[.05,.05,.05]:[.4,.4,.4]};
 }
 
 /** -> {style (house finishes, all classes), finish (class specific), roof:{colour,code}} */
@@ -99,7 +115,7 @@ export function finishOf(p) {
     }
     case 'parking': finish={colour:random()<.25?brickColour(random):pick(random,WALLS.concrete),roof:{colour:ROOFS.gravel[0],code:ROOF.membrane}};break;
     case 'tower': case 'midrise': case 'office': case 'hotel': {
-      const t=towerFinish(p),code=[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete][t.clad],same=random()<.5;
+      const t=towerFinish(p),code=[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete][t.clad],same=random()<.5 || t.use==='medical' && t.clad===1;
       finish={...t,code,baseCode:same?code:WALL.concrete,baseColour:same?t.colour:stoneColour(random),roof:flatRoof(p,random)};
       break;
     }

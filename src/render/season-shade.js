@@ -172,6 +172,15 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
       sCover=snowCover(sLie*(1.-.36*sMelt),.5+(sField-.5)*.75+.07,sN.y,.46+.17*sMelt);
     #elif SEASON == 6
       sCover=snowCover(sLie,sField,sN.y,.4);
+      // Gravel at a plowed edge mixes into the snow. Break up the bank
+      // on the same world-space field as the paving, exposing more grit
+      // on a slope. Ground without a measured edge has seasonEdge = 99.
+      if (sCover>0. && seasonEdge<2.4) {
+        float scuff=1.-smoothstep(.08,1.45,seasonEdge+1.35*(sField-.5));
+        float bank=scuff*(1.-smoothstep(.27,.68,sField));
+        sDirt=.17*scuff+.39*bank;
+        sCover*=1.-bank*(.23+.37*(1.-smoothstep(.76,1.,sN.y)));
+      }
     #elif SEASON == 11
       // Decks, docks, platforms: trodden.
       sCover=snowCover(sLie,sField-.04,sN.y,.5);sDirt=.04;

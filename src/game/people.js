@@ -97,13 +97,20 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     }
     // What the walk is beside (school, shops, work, homes, a bus stop, a park) and the hour decide how busy it is.
     const weekend=weekendNow(),doors=doorsNear(cx,cz);
-    weighted=list;weights=list.map(([p,s])=>ON_FOOT[s]*k*p.length*footfall(usesOf(p,doors),h,weekend));
+    // Budget by neighbourhood. Bias placement toward the actual entrances
+    // at this hour without adding people to the crowd.
+    let demand=0;
+    weighted=list;weights=list.map(([p,s])=>{
+      const base=ON_FOOT[s]*k*p.length*footfall(usesOf(p,doors),h,weekend);
+      demand+=base;
+      return p.frontage?base*Math.min(1.65,.78+.22*footfall(p.frontage,h,weekend)):base;
+    });
     total=weights.reduce((a,b)=>a+b,0);
     // Only part of a path lies within reach: about half.
     visitors=visits.survey(cx,cz,h,weekend,env,weighted);
     // Reserve space inside the same crowd cap. A furnished, car-free park
     // can support its own visitors without miles of adjoining traffic lanes.
-    want=Math.max(total*.55,visitors+total*.28);
+    want=Math.max(demand*.55,visitors+demand*.28);
   }
 
   /** Share of a walk's length that lies on the road surface. */
@@ -189,22 +196,32 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     return out;
   }
   /** Doors of the buildings about the eye, with what they are for. */
-  let doorCache=[],doorKey='';
+  let doorCache=[],doorKey=0,doorTiles=[],doorCell='';
   function doorsNear(cx,cz) {
     const tiles=[...(world.source?.tiles?.values?.() ?? [])],key=tiles.length+':'+Math.round(cx/100)+','+Math.round(cz/100);
-    if (key===doorKey) return doorCache;
-    doorKey=key;doorCache=[];
+    if (key===doorCell && tiles.every((t,i)=>doorTiles[i]===t && t.footFrom===t.meta?.buildings)) return doorCache;
+    doorCell=key;doorTiles=tiles;doorKey++;doorCache=[];
     for (const t of tiles) for (const d of (t.footFrom===t.meta?.buildings && t.footDoors || (t.footFrom=t.meta?.buildings,t.footDoors=doorsOf(t)))) if (Math.abs(d.x-cx)<300 && Math.abs(d.z-cz)<300) doorCache.push(d);
     return doorCache;
   }
   /** Counts of what lies within 70 m of a walk's middle; kept on the walk. */
   function usesOf(path,doors) {
     if (path.usesKey===doorKey) return path.uses;
-    const m=path.points[path.points.length>>1],c={};
-    for (const d of doors) if (Math.abs(d.x-m[0])<70 && Math.abs(d.z-m[2])<70) c[d.use]=(c[d.use] ?? 0)+1;
-    for (const col of world.colliders?.(m[0],m[2],45) ?? []) if (col.kind==='shelter' || col.kind==='sign.bus') {c.stop=1;break;}
+    const {x,z}=along(path,path.length*.5,pt),c={};
+    let nearby=false,local=null;
+    for (const d of doors) {
+      const dx=Math.abs(d.x-x),dz=Math.abs(d.z-z);
+      if (dx>=70 || dz>=70) continue;
+      c[d.use]=(c[d.use] ?? 0)+1;
+      if (dx<45 && dz<45) nearby=true;
+      if (dx*dx+dz*dz<18*18) {
+        local??={};local[d.use]=(local[d.use] ?? 0)+1;
+      }
+    }
+    path.frontage=local;
+    for (const col of world.colliders?.(x,z,45) ?? []) if (col.kind==='shelter' || col.kind==='sign.bus') {c.stop=1;break;}
     // A walk away from every street, with no door near, is a path in a park.
-    if (!path.lane && !doors.some(d=>Math.abs(d.x-m[0])<45 && Math.abs(d.z-m[2])<45) && !traffic.index.nearest(m[0],m[2],22,l=>!l.isLink)) c.park=1;
+    if (!path.lane && !nearby && !traffic.index.nearest(x,z,22,l=>!l.isLink)) c.park=1;
     path.uses=c;path.usesKey=doorKey;
     return c;
   }

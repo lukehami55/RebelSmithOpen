@@ -61,6 +61,14 @@ const SURFACE=/* glsl */`
     gNm.xy=bev*.5*joint+vec2(0.,(fine-.5)*.12*keep);
     tone*=1.-m.x*.19*keep;
     tone*=.93+.14*large;
+    // Corbelled courses catch a line of sun below masonry parapet caps.
+    // Fade the relief before a course becomes narrower than a pixel.
+    float drop=vWallA.x;
+    if (drop<.85 && p.y>3.8) {
+      float belt=bBand(drop,.24,.39,fw.y)+bBand(drop,.53,.61,fw.y);
+      float recess=bBand(drop,.39,.49,fw.y)+bBand(drop,.61,.72,fw.y);
+      tone*=1.+(.19*belt-.30*recess)*(1.-smoothstep(.06,.19,fw.y));
+    }
     base=diffuseColor.rgb;
     gRough=.9;
   } else if (code<2.5) {                           // stucco

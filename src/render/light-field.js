@@ -79,6 +79,14 @@ void main() {
   vec2 q=position.xz*2.;
   // A beam's card runs from the bumper forward; a lamp's is centred beneath it; an aimed lamp's about where it is aimed.
   vec2 at=aim.z>1.5?aim.xy*aim.w+q*place.w:aim.z>0.?vec2(aim.y,-aim.x)*q.x*place.w*.3+aim.xy*(q.y*.5+.5)*place.w:q*place.w;
+  if (aim.z>1.5) {
+    // A street arm points *across* the road. Hold the long axis along
+    // the kerb and limit spill behind the head. Reuse the unused beam
+    // stops for the projection and falloff of each fixed lens.
+    bool road=aim.z==2.25;
+    if (road) at=vec2(aim.y,-aim.x)*q.x*place.w+aim.xy*(aim.w+q.y*place.w*.68);
+    vStopsA.xyz=vec3(road?1./.68:1.,max(place.w*(road?.40:.55),aim.w*.6),max(place.w*(road?.19:.28),aim.w*.6));
+  }
   vAt=place.xz+at;
   gl_Position=vec4((vAt-field.xy)/${FIELD.toFixed(1)}*2.-1.,0.,1.);
 }`;
@@ -94,9 +102,10 @@ void main() {
   float d=length(to),w;
   if (vAim.z>1.5) {
     // Aimed: brightest where it is pointed, long ahead, short behind, and a little spill at the foot of the pole.
-    float s=dot(-to,vAim.xy),x=dot(-to,vec2(vAim.y,-vAim.x)),t=vAim.w,q=distance(vAt,vPlace.xz+vAim.xy*t)/vPlace.w;
+    float s=dot(-to,vAim.xy),x=dot(-to,vec2(vAim.y,-vAim.x)),t=vAim.w;
+    float q=length(vec2((s-t)*vStopsA.x,x))/vPlace.w;
     if (q>=1.) discard;
-    float along=s>t?max(vPlace.w*.55,t*.6):max(vPlace.w*.28,t*.6),across=vPlace.w*.49+max(0.,s)*.3;
+    float along=s>t?vStopsA.y:vStopsA.z,across=vPlace.w*.49+max(0.,s)*.3;
     q=1.-q*q;
     vec2 delta=vec2((s-t)/along,x/across);
     w=(exp(-dot(delta,delta))+.12*exp(-d*d/(vTone.w*vTone.w*.4)))*q*q;
@@ -166,7 +175,7 @@ export function createLightField({renderer,scene,world}) {
     still(list) {
       count=0;
       for (const l of list) {
-        const style=l.suite!=null?(l.lobby?5:4):l.wall?3:l.throw?2:0;
+        const style=l.suite!=null?(l.lobby?5:4):l.wall?3:l.road?2.25:l.throw?2:0;
         put(l.x,l.y,l.z,l.r,l.rgb,l.k,l.high,l.ux ?? 0,l.uz ?? 0,style,l.throw ?? 0);
         if (l.suite!=null) data[count*stride-8]=l.suite;
       }

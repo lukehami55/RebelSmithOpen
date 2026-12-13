@@ -63,10 +63,11 @@ export function readCrossing(imagery,p,half,tags={}) {
   const tone=(f,r)=>{const c=at(f,r);return c?lightness(c):NaN;};
   const columns=[];
   for (let r=-half+.55;r<half-.55;r+=.25) {
-    const base=median([-1.7,4.8].map(f=>tone(f,r))),mid=at(1.4,r);
+    const before=at(-1.7,r),after=at(4.8,r),mid=at(1.4,r);
+    const base=median([before?lightness(before):NaN,after?lightness(after):NaN]);
     if (!mid || !Number.isFinite(base)) continue;
-    const hue=colourClass(mid),background=[at(-1.7,r),at(4.8,r)].filter(Boolean);
-    const distinct=background.length===2 && background.every(c=>colourClass(c)!==hue) && Math.max(...mid)-Math.min(...mid)>25;
+    const hue=colourClass(mid);
+    const distinct=before && after && colourClass(before)!==hue && colourClass(after)!==hue && Math.max(...mid)-Math.min(...mid)>25;
     columns.push({r,mid:lightness(mid)-base,hue,distinct,yellow:mid[0]>145 && mid[1]>mid[0]*.73 && mid[1]<mid[0]*1.1 && mid[2]<mid[1]*.7,line:Math.min(tone(.05,r),tone(2.8,r))-base});
   }
   if (columns.length<12) return {style:style ?? 'continental',...details};
@@ -80,6 +81,9 @@ export function readCrossing(imagery,p,half,tags={}) {
   const pitch=gaps.length>=3?median(gaps):1.22;
   let skew=false,width=2.75;
   if (gaps.length>=3) {
+    // Compare paint with the paving on either side in this same exposure.
+    // Aerial contrast only nudges the finish of the entire run of bars.
+    details.contrast=median(peaks.map(q=>q.mid));
     const response=d=>median(peaks.map(q=>tone(.55,q.r-d)+tone(2.2,q.r+d)));
     skew=Math.max(response(.25),response(-.25))>response(0)+15;
     for (let d=1.8;d<4.4;d+=.22) {

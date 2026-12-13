@@ -5,7 +5,7 @@
 // aFacade: floor height, facade height, bay width (m), style*256+seed.
 // Styles: 0 punched (residential), 1 punched pair (office), 2 ribbon, 3 curtain wall,
 // 4 vertical piers with glass, 5 loft (big industrial sash), 6 parking deck, 7 hotel with grille,
-// 8 balcony door. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
+// 8 balcony door, 9 glazed walkway. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
 import {surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,REVEAL,WEATHERING} from './common.js';
 
 const PARS=/* glsl */`
@@ -96,7 +96,23 @@ const SURFACE=/* glsl */`
   vec3 V=normalize(vWPos-cameraPosition);
   vec3 rd=vec3(dot(V,gT),dot(V,gB),min(dot(V,gN),-.05));
   vec3 sun=sunLocal();
-  if (style>5.5 && style<6.5) {
+  if (style==9.) {
+    // Look through a single corridor instead of projecting a separate room
+    // and blinds into every pane. Stop the sightline at the ceiling.
+    vec2 slope=rd.xy/(-rd.z);
+    vec2 rear=st+slope*(sid*.1);
+    float open=bBand(rear.y,.94,floorH-.55,fw.y);
+    float farBar=bLine(rear.x/bay,.07/bay,fw.x/bay);
+    float post=bLine(u,.07/bay,fw.x/bay);
+    float rail=bBand(v+.16*slope.y,1.12,1.19,fw.y);
+    float frame=max(post,rail);
+    float light=bBand(v+slope.y*.55,floorH-.71,floorH-.62,fw.y)*(1.-frame);
+    diffuseColor.rgb=mix(vTone*.64,vec3(.034,.039,.043),frame);
+    gRough=mix(.09,.38,frame);
+    gF0=mix(.13,.04,frame);
+    gEmissive=(1.-frame)*open*(1.-farBar*.83)*vec3(.19,.28,.32)*(1.-.88*uNight)
+      +light*vec3(1.,.86,.63)*(.16+.76*uNight)+vec3(.07,.064,.05)*uNight*(1.-frame);
+  } else if (style>5.5 && style<6.5) {
     // Open deck: spandrel walls, dark slots, cars' roofs lost in shade, columns at bay lines.
     float slot=inside;
     float back=.05+.05*bNoise(vec2(st.x*.7,row*3.));

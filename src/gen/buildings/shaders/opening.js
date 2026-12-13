@@ -409,7 +409,7 @@ const SURFACE=/* glsl */`
         // A dark suggestion of furniture against the back wall.
         float band=step(hit.y-floorY,.85+.5*step(.5,bHash(vec2(floor(hit.x*1.1),id))));
         room=mix(wallCol*.14,vec3(.07,.06,.055)*(.6+bHash(vec2(floor(hit.x*1.7),id+3.))),band);
-        if (shop && style<10.5) {
+        if (style==10. && !cafe && trade<.62) {
           float shelf=step(.3,fract(hit.y*2.3))*step(hit.y,1.9)*(1.-smoothstep(.02,.09,px));
           vec2 it=vec2(floor(hit.x*5.1),floor(hit.y*2.3));
           room=mix(room,vec3(.06)+.1*bHash(it)+.04*vec3(bHash(it+5.),bHash(it+7.),bHash(it+9.)),shelf*.75);
@@ -438,7 +438,7 @@ const SURFACE=/* glsl */`
           float wash=.36+.64*smoothstep(.95,2.5,hit.y-floorY);
           decor+=panel*mix(vec3(.16,.19,.19),vec3(.31,.18,.09),trade)*wash*(.45+.55*fall)+.022;
         }
-        float depthDesk=style==14.?3.25:1.65+1.4*r3;
+        float depthDesk=style==14.?3.25:1.55+1.6*trade;
         if (style==18. || (style==14. && !suite)) {
           // A recessed timber feature wall and a suspended light over the
           // reception desk. Stop both at the first room boundary.
@@ -512,6 +512,14 @@ const SURFACE=/* glsl */`
               decor=mix(decor,booth,max(back,table)*smoothstep(.79,.89,-hit.z));
             }
           }
+        } else if (trade>=.62) {
+          // An open display with staggered plinths. One layout per suite.
+          float x=abs(fract(desk.x*.66+trade)-.5);
+          float high=step(.5,fract(desk.x*.33+trade*.5));
+          float top=.48+.29*high;
+          float stand=bBand(x,0.,.245,aa)*bBand(desk.y,0.,top,aa);
+          float vase=bBand(x,0.,.09+.025*high,aa)*bBand(desk.y,top,top+.41,aa);
+          decor=mix(decor,mix(vec3(.28,.24,.20),vec3(.055,.092,.093),vase),mask*max(stand,vase));
         } else {
           float cell=desk.x*.82+r1;
           float shelf=mask*bStripe(cell,.05,.97,aa)*bBand(desk.y,.12,1.74,aa);
@@ -585,7 +593,7 @@ const SURFACE=/* glsl */`
         // with a later close for dining and a low overnight display light.
         float shift=tenantLight(shop?trade:r3,shop);
         float lit=shop?shopLight(unit,trade):mix(step(.92,r1),step(.62,r1),shift);
-        if (style==18. || (style==14. && !suite)) lit=mix(.38,.93,shift);
+        if (!suite && (style==18. || style==14.)) lit=mix(.38,.93,shift);
         vec3 lamp=mix(vec3(1.,.67,.38),vec3(1.,.92,.82),shop?trade:r2b);
         vec3 glow=lamp*(.023+.94*min(behind,vec3(.79))+.045*fall);
         inside=lit*uNight*glow+(.014+behind*(shop?.78:.56))*(1.-uNight);

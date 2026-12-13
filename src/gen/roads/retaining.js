@@ -185,21 +185,28 @@ export function wallStrips(walls) {
 
 /** Cast concrete (the structures' material: pour joints, stains running down) with a parapet that grows with the wall. {meshes, colliders} */
 export function buildWalls(walls,tile) {
-  const [w,n,e,s]=tile.bounds,mesh=new MeshBuilder('bridge',{castShadow:true}),colliders=[];
+  const [w,n,e,s]=tile.bounds,mesh=new MeshBuilder('bridge',{castShadow:true}),colliders=[],edges=[];
   for (const {line} of walls) for (let i=1;i<line.length;i++) {
     const a=line[i-1],b=line[i],mx=(a.x+b.x)/2,mz=(a.z+b.z)/2;
     if (mx<w || mx>=e || mz<n || mz>=s || a.taper<=0 && b.taper<=0) continue;
     const top=q=>{const rise=q.yHigh-q.yLow;return q.yLow+(rise+PARAPET*smooth(LOW,2,rise))*q.taper;},h=THICK/2;
-    const P=(q,o,y)=>[q.x+q.nx*o,y,q.z+q.nz*o];
     const ta=top(a),tb=top(b);
+    // Distances from the buried foot and from the cap, in centimetres.
+    // Interpolate along the actual slope, including at a tapered end.
+    const P=(q,o,y)=>[q.x+q.nx*o,y,q.z+q.nz*o,y-q.yLow+.4,(q===a?ta:tb)-y];
     // Each face turned the way it looks (MeshBuilder takes its normal from the corners' order).
     const quad=(pts,dir)=>{const [p0,p1,,p3]=pts,u=[p1[0]-p0[0],p1[1]-p0[1],p1[2]-p0[2]],v=[p3[0]-p0[0],p3[1]-p0[1],p3[2]-p0[2]],nx=u[1]*v[2]-u[2]*v[1],ny=u[2]*v[0]-u[0]*v[2],nz=u[0]*v[1]-u[1]*v[0];
-      if (nx*dir[0]+ny*dir[1]+nz*dir[2]<0) pts.reverse();mesh.quad(...pts);};
+      if (nx*dir[0]+ny*dir[1]+nz*dir[2]<0) pts.reverse();
+      mesh.quad(...pts);
+      for (const p of pts) edges.push(p[3],p[4]);
+    };
     const out=[-(a.nx+b.nx)/2,0,-(a.nz+b.nz)/2],back=[-out[0],0,-out[2]];
     quad([P(a,-h,a.yLow-.4),P(b,-h,b.yLow-.4),P(b,-h,tb),P(a,-h,ta)],out);
     quad([P(a,-h,ta),P(b,-h,tb),P(b,h,tb),P(a,h,ta)],[0,1,0]);
     quad([P(a,h,Math.min(ta,a.yHigh)-.3),P(b,h,Math.min(tb,b.yHigh)-.3),P(b,h,tb),P(a,h,ta)],back);
     if (Math.max(ta-a.yLow,tb-b.yLow)>.25) colliders.push({type:'prism',kind:'wall',material:'concrete',y0:Math.min(a.yLow,b.yLow)-.4,y1:Math.max(ta,tb),ring:[P(a,-h,0),P(b,-h,0),P(b,h,0),P(a,h,0)].map(p=>[p[0],p[2]])});
   }
-  return {meshes:[mesh.packet()].filter(Boolean),colliders};
+  const packet=mesh.packet();
+  if (packet) packet.extra={aWallEdge:{itemSize:2,array:Uint16Array.from(edges,v=>Math.max(0,Math.min(65535,Math.round(v*100))))}};
+  return {meshes:packet?[packet]:[],colliders};
 }

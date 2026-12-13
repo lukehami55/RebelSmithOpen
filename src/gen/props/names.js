@@ -12,6 +12,22 @@ const SHORT={North:'N',South:'S',East:'E',West:'W',Northeast:'NE',Northwest:'NW'
 export const bladeText=name=>(name ?? '').split(' ').map((w,i)=>i?SHORT[w] ?? w:w).join(' ').slice(0,22);
 const WHITE=[.86,.88,.86],BLACK=[.015,.015,.017],GREEN=[.005,.13,.065],GALV=[.42,.44,.45],METAL=[FINISH.metal,0],SHEET=[FINISH.sign,0];
 
+/** Fit the street blade between actual signal heads. The first slot is
+ * preferred when it fits the full legend. Never cover a turn head. */
+function mastSlot(text,{reach,distances}) {
+  const layout=layoutText(text),wanted=Math.max(1.3,layout.width*.255+.38);
+  if (!layout.quads.length) return null;
+  let start=.24,best=null;
+  for (const d of distances.toSorted((a,b)=>a-b)) {
+    const width=Math.min(3.25,d-.46-start,wanted);
+    if (width>=1.15 && (!best || width>best.width)) best={width,center:start+width/2};
+    if (width>=wanted) break;
+    start=d+.46;
+  }
+  if (!best || best.width-.38<layout.width*.075 || best.center+best.width/2>reach) return null;
+  return best;
+}
+
 /** {kind:'interstate'|'us'|'state'|'county', ref} of a mapped route, or null where the number would be a guess. */
 export function shieldOf({network='',ref=''}) {
   if (!/^\d{1,3}[A-Z]?$/.test(ref)) return null;
@@ -76,11 +92,22 @@ export function roadNames(tile,sink,put) {
         lettering(sink,(u,v,o=0)=>[spot[0]+nz*u+nx*o,y+v,spot[1]-nx*u+nz*o],0,h-.06,.12,bladeText(text).toUpperCase(),WHITE,.86,.0165,.045);
     },
     /** The name of the street ahead, on the plate that hangs from a signal's arm. */
-    mast(plan,arm,corner,yaw) {
+    mast(plan,arm,corner,yaw,site) {
       const name=plan.arms.filter(a=>a.edge.name && a.edge.name!==arm.edge.name && Math.abs(a.dir[0]*arm.dir[0]+a.dir[1]*arm.dir[1])<.75).map(a=>a.edge.name)[0];
       if (!name) return;
-      const fx=Math.sin(yaw),fz=Math.cos(yaw),F=frame(corner[0]-fz*.52+fx*.1285,corner[1]+fx*.52+fz*.1285,fx,fz,ground(...corner));
-      lettering(sink,F,0,4.51-.06,.125,bladeText(name),WHITE,.94,.004,.05);
+      const text=bladeText(name),slot=mastSlot(text,site);
+      if (!slot) return;
+      const {center,width}=slot,fx=Math.sin(yaw),fz=Math.cos(yaw),F=frame(corner[0]-fz*center,corner[1]+fx*center,fx,fz,ground(...corner));
+      // All hardware fits in the arm's existing vertical clearance.
+      const b=sink.buf('bldgTrim','all',false),w=width/2;
+      box(b,F,-w,w,5.08,5.59,-.034,.014,GALV,METAL,'f');
+      polygon(b,[F(-w,5.08,.014),F(w,5.08,.014),F(w,5.59,.014),F(-w,5.59,.014)],WHITE,null,SHEET);
+      polygon(b,[F(-w+.025,5.105,.019),F(w-.025,5.105,.019),F(w-.025,5.565,.019),F(-w+.025,5.565,.019)],GREEN,null,SHEET);
+      for (const s of [-w*.62,w*.62]) {
+        const t=(center-s)/site.reach,top=t<.13?5.73+.214*t/.13:5.94+.05*t;
+        box(b,F,s-.034,s+.034,5.59,top,-.025,.011,GALV,METAL,'ud');
+      }
+      lettering(sink,F,0,5.195,.255,text,WHITE,width-.38,.032,.075);
     },
     /** Route markers past junctions, and guide signs where ramps leave. */
     routes(edges) {

@@ -1,6 +1,6 @@
 import {fromRing} from '../ground/clip.js';
 import {freewayVerge} from '../roads/approaches.js';
-import {fillPolygon} from './raster.js';
+import {fillPolygon,makeGrid} from './raster.js';
 import {project} from '../../core/line.js';
 import {WATER} from './site.js';
 import {SHRUB} from './shrub-size.js';
@@ -34,7 +34,47 @@ function litStrip({grid,layers,seg},x,z,dx,dz) {
   return samples>=17 && lit>=samples*.76;
 }
 
+// A canopy spanning a lawn can have the same density as woodland. Look
+// for several gaps of lit, smooth turf around it before treating it as
+// maintained. Keep the crown survey and any mapped woodland intact.
+function lawns(tile,site,{grid,seg,layers}) {
+  const v=tile.vectors;
+  const sites=[...(v.zones ?? []).filter(p=>p.subtype==='education'),
+    ...(v.grounds ?? []).filter(p=>/^(school|schoolyard|college|university|kindergarten)$/.test(p.kind)),
+    ...(v.land ?? []).filter(p=>p.kind==='grass' || p.kind==='village_green')];
+  if (!sites.length) return;
+  // Include the cover texture's border. Four-metre cells line up on both
+  // sides of a tile seam and all samples stay inside the imagery halo.
+  const [w,n,e,s]=tile.bounds,g=makeGrid([w-8,n-8,e+8,s+8],4);
+  const mask=new Uint8Array(g.size);
+  for (const p of sites) if (p.outer) fillPolygon(g,mask,[p.outer,...(p.holes ?? [])],1);
+  if (!mask.includes(1)) return;
+  // Each lawn sample can support 16 neighbouring cells. Read each at
+  // most once, and only where a mapped parcel requires it.
+  const stride=g.width+3,read=new Uint8Array(stride*(g.height+3));
+  let found=false;
+  for (let j=0,k=0;j<g.height;j++) for (let i=0;i<g.width;i++,k++) if (mask[k]) {
+    let turf=0,known=0,quadrants=0;
+    for (let b=0;b<4;b++) for (let a=0;a<4;a++) {
+      const pos=(j+b)*stride+i+a;
+      if (!read[pos]) {
+        const q=grid.index(g.x(i+a)-6,g.z(j+b)-6);
+        read[pos]=q<0 || !layers.valid[q]?1:!seg.mask[q] && seg.vegMean[q]>=seg.floor &&
+          layers.luma[q]>=.74*seg.lawn && seg.rough[q]<=.105?3:2;
+      }
+      if (read[pos]>=2) known++;
+      if (read[pos]!==3) continue;
+      turf++;
+      quadrants|=1<<((a>>1)+(b&2));
+    }
+    if (known<12 || turf<4 || !(quadrants&(quadrants-1))) mask[k]=0;
+    else found=true;
+  }
+  if (found) site.lawnAt=(x,z)=>!!mask[g.index(x,z)] && !site.woodAt(x,z) && !site.cropAt(x,z);
+}
+
 export function readMargins(tile,site,canopy,crowns) {
+  if (canopy) lawns(tile,site,canopy);
   const roads=(tile.vectors.roads ?? []).filter(r=>/^(motorway|trunk)$/.test(r.cls) && !r.bridge && !r.tunnel);
   const fields=tile.ruralFarmland?.length || tile.vectors.farmland?.length;
   const water=tile.vectors.water?.length || tile.vectors.streams?.length;

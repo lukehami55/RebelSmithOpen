@@ -83,7 +83,7 @@ skinGlass=0.;skinLamp=0.;skinGlow=vec3(0.);
 if (vSkin.x>=0.) {
   // Stable per instance across all four tiers. Older paint scatters the
   // highlight and loses saturation, with a matching haze on the glass.
-  bodyRough=mix(.245,.475,age);
+  bodyRough=mix(.205,.485,age);
   bodyMetal=mix(.26,.14,age);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.32,.314,.29),age*age*.09);
   vec4 s0=(texture2D(uSkin0,vSkin)*255.-128.)/127.*uReach,s1=(texture2D(uSkin1,vSkin)*255.-128.)/127.*uReach;
@@ -91,6 +91,19 @@ if (vSkin.x>=0.) {
   bool ahead=vAt.z>0.;
   float marking=edgeOf(s1.a,px);
   if (uSecond.r>=0.) diffuseColor.rgb=mix(diffuseColor.rgb,uSecond,marking);
+  else if (uSecond.r== -2.) {
+    // Service blue keeps the swept stripe. Teal vans get a straight belt,
+    // silver ones blank cargo doors. Private vans can also have a solid rear.
+    bool service=vPaint.b>.4 && vPaint.r<.7;
+    if (vSkin.y<.34 && service) {
+      if (vPaint.r<.45) {
+        float band=min(.067-abs(vAt.y-.96),min(vAt.z+2.78,1.79-vAt.z));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.83,.85,.8),edgeOf(band,px));
+      } else if (vPaint.r<.62) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.025,.115,.185),marking);
+    } else if (vSkin.y>.54 && vSkin.x>.5 && vAt.y>1.2 && (service?vPaint.r>.62:fract(age*7.)<.46)) {
+      s0.ba=vec2(-uReach);
+    }
+  }
   else if (marking>0.) {
     if (vPaint.r>.81 && vPaint.g>.3 && vPaint.b<.04) {
       float tile=mod(floor(vAt.z*16.)+floor(vAt.y*16.),2.);
@@ -105,6 +118,17 @@ if (vSkin.x>=0.) {
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.006),groove*.94);
   bodyRough=mix(bodyRough,.8,groove);bodyMetal*=1.-groove;
   float trim=edgeOf(s0.a,px),glass=edgeOf(s0.b,px),lamp=edgeOf(s1.r,px),amber=edgeOf(s1.g,px),bright=edgeOf(s1.b,px);
+  if (uSecond.r== -3. && !ahead && vSkin.y>.34) {
+    // A high-sill hatch with a black tailgate garnish or a narrower chrome
+    // strip, following the tail lamps without covering either light mask.
+    float finish=fract(age*11.);
+    if (finish<.4) {
+      glass*=edgeOf(vAt.z-uSecond.b-.075,px);
+      trim=max(trim,edgeOf(min(.075-abs(vAt.y-uSecond.g+.067),uGrille.z*.78-abs(vAt.x)),px));
+    } else if (finish>.72 && lamp==0.) {
+      bright=max(bright,edgeOf(min(.018-abs(vAt.y-uSecond.g+.042),uGrille.z*.48-abs(vAt.x)),px));
+    }
+  }
   vec3 tc=vec3(.013+.018*age);float tr=.48+.27*age,tm=0.;
   if (vSkin.y>.54 && vSkin.x<.49 && uGrille.w>.5) { // the grille's own bars
     float in_=step(uGrille.x,vAt.y)*step(vAt.y,uGrille.y),f=px/.052,bars=abs(fract((vAt.y-uGrille.x)/.052)-.5)*2.,k;
@@ -140,7 +164,10 @@ if (vSkin.x>=0.) {
   skinGlow=mix(skinGlow,vec3(1.,.3,.01)*1.7*turnOn,amber*lamp);
   skinGlass=glass;skinLamp=lamp;
   if (glass>.001) {
-    vec3 pane=mix(vec3(.014,.024,.036),vec3(.036,.052,.054),age);
+    // A gentle sky tint builds towards the roof line. It is still shaded
+    // by the normal environment and follows the same skin into the far LOD.
+    float upper=clamp((vAt.y-uCabinB.z)*2.,0.,1.);
+    vec3 pane=mix(vec3(.014,.024,.036),vec3(.036,.052,.054),age)+vec3(.015,.023,.031)*upper;
     diffuseColor.rgb=mix(diffuseColor.rgb,pane,glass);bodyRough=mix(bodyRough,.085+age*.09,glass);bodyMetal*=1.-glass;
   }
 }

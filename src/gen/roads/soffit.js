@@ -18,7 +18,16 @@ export function soffit(mesh,a,b,ya,yb,half,count,brace,drain) {
     let u,v;
     for (let j=0;j<profile.length;j++) {
       const [r,h]=profile[j],p=at(a,o+r,ya-h),q=at(b,o+r,yb-h);
-      if (j) mesh.quad(u,p,q,v,null,j===1 || j===5?WEB:FLANGE);
+      if (j) {
+        const web=j===1 || j===5;
+        mesh.quad(u,p,q,v,null,web?WEB:FLANGE);
+        // The top of the web is sheltered by the slab. Its two upper
+        // vertices exchange places on the opposite side of the beam.
+        if (web && mesh.c) for (const corner of j===1?[0,3]:[1,2]) {
+          const i=(mesh.count-4+corner)*3;
+          for (let ch=0;ch<3;ch++) mesh.c[i+ch]*=.53;
+        }
+      }
       u=p;v=q;
     }
   }

@@ -30,9 +30,11 @@ function portal(sink,F,s,y,w,h,publicDoor,colour,suite) {
 
 // Door, display and transom share a trading day and a floor datum. On
 // uncased commercial quads a negative aCase.y identifies the shop suite.
-export function shopPane(sink,F,floor,unit,food=false) {
+const RECEPTION=/(?:^|_)(?:bank|credit_union|financial|insurance|office|agency|real_estate|medical|clinic|dental|dentist|physician|doctor|optometrist|salon|spa|lawyer|attorney|accountant|hotel|motel)(?:_|$)/;
+export function shopPane(sink,F,floor,unit,food=false,tenant=null) {
   const suite={floor,id:(unit&255)+(food?256:0)};
-  return (s,y,w,h,type,frame,seed,depth)=>pane(sink,F,s,y,w,h,type,frame,seed,depth,.014,suite);
+  const reception=!food && RECEPTION.test(tenant?.place?.category);
+  return (s,y,w,h,type,frame,seed,depth)=>pane(sink,F,s,y,w,h,reception && type===OPEN.store?OPEN.lobby:type,frame,seed,depth,.014,suite);
 }
 
 export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014,suite=null) {

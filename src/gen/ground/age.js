@@ -9,6 +9,7 @@ import {corridor,fromRing} from './clip.js';
 import {createGrid,fillPolygon} from './raster.js';
 
 const STEP=2,PAD=20,LEVELS=[.14,.38,.62,.86],HALF={motorway:9,trunk:8,primary:8,secondary:7.5,tertiary:6.5,residential:5.5,unclassified:5.5,service:4};
+const RANK=Object.fromEntries(Object.keys(HALF).map((name,i)=>[name,i]));
 const level=l=>LEVELS[Math.max(0,Math.min(3,Math.floor(Math.max(0,Math.min(.999,(l-72)/100))*4)))];
 const middle=list=>list.sort((a,b)=>a-b)[list.length>>1];
 const grey=(r,g,b)=>{const max=Math.max(r,g,b);return (max-Math.min(r,g,b))/Math.max(30,max)<.2;};
@@ -28,14 +29,14 @@ export function pavementAge(tile,bounds,size) {
   const out=new Uint8Array(size*size).fill(120),{imagery,vectors}=tile;
   if (!imagery) return out;
   const area=bounds.map((v,i)=>i<2?v-PAD:v+PAD),grid=createGrid(area,STEP,Float32Array),{cols,rows,data,bounds:[w,n]}=grid,ground=groundToneOf(imagery),q={};
-  const base=new Float32Array(cols*rows);
+  // Start on the background reading and overwrite it with the measured
+  // corridors and lots. This grid is also the first blur buffer.
   for (let r=0;r<rows;r+=4) for (let k=0;k<cols;k+=4) {
     const a=Math.max(.1,Math.min(.9,(ground(w+k*STEP,n+r*STEP,q).pave-72)/100));
-    for (let j=r;j<Math.min(rows,r+4);j++) for (let i=k;i<Math.min(cols,k+4);i++) base[j*cols+i]=a;
+    for (let j=r;j<Math.min(rows,r+4);j++) for (let i=k;i<Math.min(cols,k+4);i++) data[j*cols+i]=a;
   }
-  data.fill(-1);
-  const known=readRoads(vectors.roads,tile.padded),rank=r=>Object.keys(HALF).indexOf(r.cls)<0?9:Object.keys(HALF).indexOf(r.cls);
-  for (const road of [...vectors.roads].filter(r=>HALF[r.cls] && r.cls!=='service' && overlaps(r.box,area,12) && known.has(r)).sort((a,b)=>rank(b)-rank(a) || (String(a.id)<String(b.id)?-1:1))) {
+  const known=readRoads(vectors.roads,tile.padded);
+  for (const road of vectors.roads.filter(r=>HALF[r.cls] && r.cls!=='service' && overlaps(r.box,area,12) && known.has(r)).sort((a,b)=>RANK[b.cls]-RANK[a.cls] || (String(a.id)<String(b.id)?-1:1))) {
     const v=streetLevel(tile,road);
     if (v!=null) fillPolygon(grid,corridor(road.points,HALF[road.cls]+3,{cap:'butt'}).map(fromRing),v);
   }
@@ -48,7 +49,7 @@ export function pavementAge(tile,bounds,size) {
     fillPolygon(grid,[lot.outer,...(lot.holes ?? [])],decide(tile,'age',`${lot.id}:${Math.round(lot.box[0])},${Math.round(lot.box[1])}`,level(middle(list))));
   }
   // Two pavements meet over a few metres.
-  let a=Float32Array.from(data,(v,i)=>v<0?base[i]:v),b=new Float32Array(a.length);
+  const a=data,b=new Float32Array(a.length);
   for (let pass=0;pass<2;pass++) {
     for (const [src,dst,dx,dz] of [[a,b,1,0],[b,a,0,1]]) for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
       let s=0;

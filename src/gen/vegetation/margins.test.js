@@ -7,6 +7,10 @@ import {scrubRows} from './scrub.js';
 import {planBuilding} from './plan-beds.js';
 import {markTurf} from './turf.js';
 import {planTrees} from './plan-trees.js';
+import {planPlanting} from './plan-planting.js';
+import {planMedianBeds} from './plan-medians.js';
+import {FORM_SIZE} from './species.js';
+import {createStreetscapePrototypes} from '../streetscape/pieces.js';
 
 function fixture() {
   const bounds=[0,0,96,96],grid=makeGrid(bounds,.5);
@@ -38,6 +42,88 @@ test('a surveyed freeway clearing suppresses photo crowns but retains tall measu
   readMargins(tile,site,canopy,crowns);
   assert.ok(site.cutAt(26,41) && !site.cutAt(46,41));
   assert.deepEqual(crowns.map(c=>c.source),['lidar']);
+});
+
+test('open school lawns retain measured canopies without a woodland floor',()=>{
+  const {tile,canopy}=fixture(),rect=(a,b,c,d)=>[[a,b],[c,b],[c,d],[a,d]];
+  tile.vectors={grounds:[{kind:'school',outer:rect(4,4,80,90),holes:[rect(60,15,75,30)]}],
+    woods:[{outer:rect(4,50,42,90)}]};
+  const site=buildSite(tile);
+  const crowns=[{x:22,z:24,source:'lidar',height:12,radius:5,measured:3,crownBase:3.6,species:'maple',solitary:.1}];
+  for (let z=48;z<90;z++) for (let x=44;x<80;x++) canopy.seg.mask[canopy.grid.index(x,z)]=1;
+  readMargins(tile,site,canopy,crowns);
+  assert.equal(site.lawnAt(22,24),true);
+  assert.equal(site.lawnAt(22,68),false,'mapped wood');
+  assert.equal(site.lawnAt(60,66),false,'no visible lawn');
+  assert.equal(site.lawnAt(66,22),false,'parcel hole');
+  assert.equal(site.lawnAt(89,24),false,'outside parcel');
+  const obs={site,canopy,crowns,measured:true},[tree]=planTrees(tile,obs);
+  assert.ok(tree.managed && !tree.wooded && tree.radius>=3 && tree.radius<4);
+  assert.deepEqual([tree.x,tree.z,tree.height,tree.limb],[22,24,12,3.6]);
+  canopy.depth=new Float32Array(canopy.grid.size);
+  const pieces=planPlanting(tile,obs);
+  assert.ok(pieces.length>0 && pieces.every(p=>!site.lawnAt(p.x,p.z)));
+  const control=buildSite(tile);
+  readMargins(tile,control,null,crowns);
+  assert.equal(control.lawnAt,undefined);
+});
+
+test('trees with identical conifer forms keep the surveyed skirt or vary it without changing height',()=>{
+  const {tile,site}=fixture();
+  const crowns=[20,35,50].map((x,i)=>({x,z:42,source:'lidar',species:'spruce',height:13,radius:3,crownBase:i?null:2.1}));
+  const trees=planTrees(tile,{site,crowns,measured:true});
+  assert.equal(trees[0].limb,2.1);
+  assert.notEqual(trees[1].limb,trees[2].limb);
+  assert.ok(trees.every(t=>t.height===13 && t.limb>0 && t.limb<=.36*t.height));
+});
+
+test('palm grasses need a clear planted strip beyond the crown, and never fill a grate',()=>{
+  const {tile,site,canopy}=fixture();
+  canopy.wood.fill(0);
+  const palm={x:32,z:40,form:'fanpalm',height:10,cramped:true,managed:true};
+  const grasses=()=>planPlanting(tile,{site,canopy,crowns:[]},[palm]).filter(p=>p.piece==='bunchgrass');
+  tile.surfaceAt=(x,z)=>Math.abs(z-40)<1.5?'ground':'sidewalk';
+  const plants=grasses();
+  assert.equal(plants.length,3);
+  assert.ok(plants.every(p=>p.sy<.62 && tile.surfaceAt(p.x,p.z)==='ground'));
+  palm.pit=0;
+  assert.equal(grasses().length,0);
+  delete palm.pit;
+  canopy.seg.mask.fill(1);
+  assert.equal(grasses().length,0);
+  canopy.seg.mask.fill(0);
+  tile.surfaceAt=()=> 'parking';
+  assert.equal(grasses().length,0);
+});
+
+test('median drifts stay inside their curb, clear of a fixture and low by a junction',()=>{
+  const {tile,canopy}=fixture();
+  canopy.seg.rough.fill(.22);
+  tile.medianPlan={bodies:[{fill:'grass',outer:[[8,4],[16,4],[16,90],[8,90]],box:[8,4,16,90]}]};
+  tile.network={nodes:[{x:12,z:4,edges:[{},{},{}]}]};
+  const site={free:(x,z,r)=>Math.hypot(x-12,z-55)>r+2};
+  const plan=()=>{
+    const list=[];
+    planMedianBeds(tile,{site,canopy},(kind,x,z,o)=>list.push({kind,x,z,...o}),[]);
+    return list;
+  };
+  const list=plan();
+  assert.deepEqual(plan(),list);
+  assert.ok(list.length>30 && list.length<=180 && list.some(p=>p.z<14));
+  for (const {kind,x,z,sx,sy} of list) {
+    const [h,r]=FORM_SIZE[kind];
+    assert.ok(site.free(x,z,sx*r) && Math.min(x-8,16-x,z-4,90-z)>=sx*r+.14);
+    if (Math.hypot(x-12,z-4)<16) assert.ok(h*sy<=.621);
+  }
+});
+
+test('street shrub remains one compact prototype under its two-sphere mesh budget',()=>{
+  const g=createStreetscapePrototypes({make:g=>g})['street.shrub'];
+  g.computeBoundingBox();
+  assert.ok(g.index.count/3<=84 && g.attributes.position.count<=80);
+  assert.ok(g.boundingBox.min.y<0 && g.boundingBox.max.y<.68);
+  assert.ok(g.attributes.normal.array.every(Number.isFinite));
+  assert.ok(new Set(g.attributes.color.array).size>18);
 });
 
 test('small green dots must repeat in a row on desert soil',()=>{

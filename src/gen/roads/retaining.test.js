@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {gradeWalls,planWalls,withWalls} from './retaining.js';
+import {buildWalls,gradeWalls,planWalls,withWalls} from './retaining.js';
 
 const edge=(z,half=5)=>({points:[[-80,z],[80,z]],half,box:[-80,z,80,z],bridge:false,tunnel:false});
 // A frontage road at 10 m and a freeway at 15 m whose pavements are `gap` apart; the survey steps between them.
@@ -33,4 +33,28 @@ test('the field steps at the wall: level road below, upper ground above', () => 
   assert.ok(Math.abs(field.height(0,z+.4)-15)<.3,`top ${field.height(0,z+.4)}`);
   assert.ok(Math.abs(field.height(0,2)-10)<.3,'the lower road stays level to its edge');
   assert.ok(Math.abs(field.height(0,14)-15)<.3,'the upper road keeps its grade');
+});
+
+test('retaining wall finishes follow the local cap and foot continuously across tiles',()=>{
+  for (const nz of [-1,1]) {
+    const line=[-3,0,3].map((x,i)=>({x,z:0,nx:0,nz,yLow:10+.1*x,yHigh:15+.2*x,taper:i===0?.5:1}));
+    const emit=(w,e)=>buildWalls([{line}],{bounds:[w,-5,e,5]});
+    const profiles=[];
+    for (const {meshes,colliders} of [emit(-4,0),emit(0,4)]) {
+      assert.equal(meshes.length,1);
+      assert.equal(colliders.length,1);
+      const [p]=meshes,a=p.extra.aWallEdge.array;
+      assert.equal(p.index.length,18);
+      assert.equal(a.byteLength,4*p.position.length/3);
+      const seam=[];
+      for (let i=0;i<a.length/2;i++) {
+        const [x,y]=p.position.subarray(i*3,i*3+2),q=line.find(v=>v.x===x);
+        assert.ok(Math.abs(a[2*i]/100-(y-q.yLow+.4))<.0051);
+        assert.ok(Math.abs(a[2*i+1]/100-(q.yLow+(q.yHigh-q.yLow+.9)*q.taper-y))<.0051);
+        if (!x) seam.push([a[2*i],a[2*i+1]]);
+      }
+      profiles.push(seam.sort());
+    }
+    assert.deepEqual(profiles[0],profiles[1]);
+  }
 });

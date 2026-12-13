@@ -13,6 +13,18 @@ function garage(id=777) {
   cars.forEach((c,i)=>data.set(c,i*STRIDE));
   return {count:cars.length,data};
 }
+test('the fleet banks across a parking ramp but pitches along a sloping roadside',()=>{
+  const f=createFleet(new THREE.Scene()),p=garage();
+  p.count=2;
+  p.data[11]=p.data[STRIDE+11]=.04;
+  p.data[STRIDE+4]=1;
+  const [garageCar,streetCar]=f.addPacket(p);
+  assert.ok(Math.abs(garageCar.matrix[1]-Math.sin(.04))<1e-6);
+  assert.equal(garageCar.pitch,0);
+  assert.ok(Math.abs(streetCar.matrix[9]+Math.sin(.04))<1e-6);
+  assert.equal(streetCar.roll,0);
+  f.dispose();
+});
 // Covered cars drawn in the low and far bodies from an eye, with the rule and without.
 function drawn(eye,look) {
   const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());f.rule.sight=true;

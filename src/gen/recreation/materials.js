@@ -218,11 +218,18 @@ export function surfaceMaterial() {
         vec2 w=vAt.xz;
         float px=max(sqrt(length(dFdx(w))*length(dFdy(w)))*1.3,1e-4),code=floor(vKind.x+.5);
         bool profiled=vKind.x>15.05 && vKind.x<15.45;
-        float seed=profiled?0.:vKind.y;
+        float seed=profiled || code>100.?0.:vKind.y;
         float broad=rFbm(w*.13+seed),mid=rFbm(w*.9+seed);
         vec3 c=vTone;
         gRough=.9;
-        if (code<0.) {                                    // curb ramp: ten rows of flat-topped domes per 61 cm module
+        if (code>100.) {                                  // roundabout truck apron
+          vec2 q=vKind-vec2(128.,0.);
+          float radius=length(q),sector=atan(q.y,q.x)*(24./6.2831853);
+          float joint=rLine(sector,.012,min(.5,fwidth(sector)));
+          float rim=1.-smoothstep(.016,.026+fwidth(radius),radius-1.);
+          c*=1.16+.18*broad+.08*mid-.35*joint+.21*rim;
+          c*=1.-.27*rBand(radius,1.026,1.034,fwidth(radius));
+        } else if (code<0.) {                              // curb ramp: ten rows of flat-topped domes per 61 cm module
           vec2 panel=vec2(-1.-vKind.x,vKind.y),cell=panel/.061;
           vec2 d=(fract(cell)-.5)*.061,fw=fwidth(panel);
           float r=length(d),aa=max(.0005,.5*max(fw.x,fw.y)),fade=1.-smoothstep(.006,.017,aa);

@@ -1,5 +1,5 @@
 import {spaceOf} from '../../world/clearance.js';
-import {grow,cut,rectFrame,insideShape,makeFrame} from '../recreation/geometry.js';
+import {grow,cut,rectFrame,insideShape,makeFrame,circleRing} from '../recreation/geometry.js';
 import {assemble} from '../recreation/assemble.js';
 import {lengthOf,pointAt,project,walker} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
@@ -21,12 +21,22 @@ import {lightness} from '../recreation/palette.js';
 export function assembleIsland(i,tile,paint,relief,pieces) {
   const f=rectFrame(i.outer),at=(x,z)=>islandHeight(i,x,z),base=tile.field?.base ?? tile.height;
   const room=tile.regions?.flats?.find(g=>g.kind==='island' && g.finish===i.fill)?.region ?? (tile.regions?[]:null);
-  const inner=i.apron && !i.paint?grow(i,-i.apron):[],top=inner.length?inner:[i];
-  const push=(s,finish)=>{const m=reliefMesh(tile,s,finish,at,1,room,base);if (m) relief.push(m);};
+  const inner=i.coreRadius?[{outer:circleRing(i.x,i.z,i.coreRadius,48),holes:[]}]:i.apron && !i.paint?grow(i,-i.apron):[];
+  const push=(s,finish,radial=false)=>{
+    const m=reliefMesh(tile,s,finish,at,1,room,base);
+    if (!m) return;
+    // The two existing surface coordinates carry a local radius vector
+    // for radial concrete joints, continuous even across tile boundaries.
+    if (radial) for (let j=0,k=0;j<m.position.length;j+=3,k+=2) {
+      m.uv[k]=128+(m.position[j]-i.x)/i.coreRadius;
+      m.uv[k+1]=(m.position[j+2]-i.z)/i.coreRadius;
+    }
+    relief.push(m);
+  };
   // Only a roundabout's island is a piece of its own; any other is ground at kerb height (ground/regions.js).
   if (!i.paint && i.form==='roundabout') {
-    for (const s of top) push(s,i.fill);
-    if (inner.length) for (const s of cut(i,...inner)) push(s,i.apronFinish ?? 'pavers');
+    for (const s of inner.length?inner:[i]) push(s,i.fill);
+    if (inner.length) for (const s of cut(i,...inner)) push(s,i.apronFinish ?? 'pavers',i.coreRadius && i.apronFinish==='concrete');
   }
   if (i.paint) {
     const region=polygonRegion([i]);
@@ -52,9 +62,23 @@ export function assembleIsland(i,tile,paint,relief,pieces) {
       }
     }
   }
-  const count=i.form==='roundabout'?5:Math.floor(f.hu*2/3.5);
+  // Keep the truck apron clear. Vary the radius of each clump and use the
+  // darker, greener patches for the taller foliage.
+  if (i.form==='roundabout') {
+    if (!i.planting || !inner.length || f.hv-i.apron<2) return;
+    const size=Math.min(2.1,(f.hv-i.apron)*.36);
+    for (let k=0;k<5;k++) {
+      const a=k*2.4,r=.22+.15*(k%3),[x,z]=f.at((f.hu-i.apron)*r*Math.cos(a),(f.hv-i.apron)*r*Math.sin(a));
+      const c=tile.imagery?.color(x,z);
+      if (!c || lightness(c)>132 || !inner.some(s=>insideShape(x,z,s))) continue;
+      const h=.86+.19*(k%3),w=size*(.77+.11*(k%3));
+      pieces.push({kind:'street.shrub',x,z,y:base(x,z)+at(x,z),yaw:a,sx:w,sy:h,sz:w*.85,r:w*.39,h:h*.64});
+    }
+    return;
+  }
+  const count=Math.floor(f.hu*2/3.5);
   if (i.planting && f.hv>1.1) for (let k=0;k<count;k++) {
-    const p=i.form==='roundabout'?f.at(f.hu*.37*Math.cos(k*2.4),f.hv*.37*Math.sin(k*2.4)):f.at(((k+.5)/count-.5)*f.hu*1.65,0);
+    const p=f.at(((k+.5)/count-.5)*f.hu*1.65,0);
     const c=tile.imagery?.color(...p);
     if (c && lightness(c)<92 && insideShape(...p,i)) pieces.push({kind:'street.shrub',x:p[0],z:p[1],y:base(...p)+at(...p),r:.3,h:.68});
   }
@@ -164,17 +188,27 @@ export function assembleStreet(tile,plan) {
       paint.covered=neighbours(e,tile.network.edges);shoulderRumbles(paint,e);paint.covered=null;
     }
   }
-  // Tooled joints across concrete walks, along them as planned.
+  // Tooled joints across concrete walks, along them as planned. The normal
+  // off-pavement test rejects every walk, so use the walk footprint here.
+  const roadOff=paint.off;
   paint.level='walk';
-  for (const {points,half,kind} of tile.walkPlan?.lines ?? []) {
-    if (kind!=='walk') continue;
-    const l=lengthOf(points);
-    for (let s=.75;s<l;s+=1.5) {
-      const p=pointAt(points,s);
-      if (paint.inside(p.x,p.z) && tile.surfaceAt(p.x,p.z)==='sidewalk') paint.polygon([p.x,p.z],p.dx,p.dz,[[-.007,-half],[.007,-half],[.007,half],[-.007,half]],[.2,.195,.185]);
+  paint.off=null;
+  for (const {points,half,kind,crossing,path} of tile.walkPlan?.lines ?? []) {
+    if (kind!=='walk' || crossing || path?.cls==='steps') continue;
+    const l=lengthOf(points),along=walker(points),pitch=Math.max(1.5,Math.min(3,2*half));
+    for (let s=pitch*.5;s<l;s+=pitch) {
+      const p=along(s);
+      if (!paint.inside(p.x,p.z) || tile.surfaceAt(p.x,p.z)!=='sidewalk' || inLanding(p.x,p.z,half)) continue;
+      let a=half-.09,b=a;
+      while (a>.25 && tile.surfaceAt(p.x+p.dz*a,p.z-p.dx*a)!=='sidewalk') a-=.2;
+      while (b>.25 && tile.surfaceAt(p.x-p.dz*b,p.z+p.dx*b)!=='sidewalk') b-=.2;
+      // Include the softly stained shoulders of a cut so the joint
+      // survives beyond the first few panels without a black hairline.
+      if (a>.25 && b>.25) paint.polygon([p.x,p.z],p.dx,p.dz,[[-.016,-a],[.016,-a],[.016,b],[-.016,b]],[.29,.282,.269]);
     }
   }
   paint.level=null;
+  paint.off=roadOff;
   for (const strip of tile.streetTransit ?? []) paint.ribbon(strip.points,0,strip.width,[.50,.13,.09]);
   const tracks=cycleTracks(tile);paintTracks(paint,tracks,tile);
   meta.cycleTrackMarks=tracks.reduce((n,t)=>n+t.marks.length,0);

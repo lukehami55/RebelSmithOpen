@@ -146,6 +146,7 @@ const KINDS={
     float bed=0.,bare=0.,feet=0.,needle=0.,under=0.;
     if (coverMarks>0.) {
       float px=max(length(gDx),length(gDy)),edgeD=(C.b*255.-128.)/32.;
+      seasonEdge=edgeD+1.8*(1.-B.x-B.y);
       // Planting beds: mulch with a cut edge.
       float bd=coverAt(w,3.).a*3.-1.5;
       if (bd>-.6 && range<150.) bd+=(gNoise(w*3.1)-.5)*.14;
@@ -218,17 +219,34 @@ const KINDS={
     flatColor=mix(vec3(1.,.985,.955),vec3(1.,.972,.925),smoothstep(.6,.9,age))*tone;
     if (f<1.) {
       ${ASPHALT}
+      // Broken tar seals on older asphalt. Follow a contour of the slow
+      // aggregate field and interrupt it with the larger resurfacing field.
+      // Integrate the narrow bead over the pixel instead of widening it
+      // into a marking in the distance. All four noise bands already exist.
+      if (aged>.01 && range<75.) {
+        float d=abs(wear-.49+.33*(drift-.5)+.038*grit+.015*chip);
+        float width=.008+.12*px;
+        float seal=(1.-smoothstep(.0,width,d))*(.008/width);
+        near*=1.-.55*aged*seal*smoothstep(.49,.64,drift)*(1.-smoothstep(33.,75.,range));
+      }
       // A cut between old and reinstated pavement follows the local pair
       // of ages. The ordinary gradual blend between streets has no join.
       if (range<92. && age>.39 && age<.76) {
         vec3 atAge=vec3((w-coverBox.xy)*coverBox.zw,2.);
         vec2 across=vec2(textureLodOffset(cover,atAge,0.,ivec2(1,0)).g,textureLodOffset(cover,atAge,0.,ivec2(-1,0)).g);
         vec2 along=vec2(textureLodOffset(cover,atAge,0.,ivec2(0,1)).g,textureLodOffset(cover,atAge,0.,ivec2(0,-1)).g);
-        vec2 ends=abs(across.x-across.y)>abs(along.x-along.y)?across:along;
+        bool lateral=abs(across.x-across.y)>abs(along.x-along.y);
+        vec2 ends=lateral?across:along;
         float delta=abs(ends.x-ends.y);
-        float cut=abs(age-.5*(ends.x+ends.y)+delta*(.07*grit+.04*chip));
-        float join=1.-smoothstep(.015*delta,.13*delta+.001,cut);
-        near*=1.-.31*join*smoothstep(.15,.26,delta)*fade;
+        // Darker joint at the reinstatement's ends and along the strip,
+        // broken by missing sealant. Reuse the measured edge direction
+        // for filtering, so a long seam remains visible at grazing angles.
+        vec2 footprint=abs(gDx)+abs(gDy);
+        float width=max(.025,lateral?footprint.x:footprint.y);
+        float cut=abs((age-.5*(ends.x+ends.y))/max(.01,delta)+.09*(wear-.5)+.06*grit+.025*chip);
+        float bead=clamp((.5*width+.04-cut)/width,0.,min(1.,.08/width));
+        float edge=(1.-smoothstep(.025,.18,cut))*.18;
+        near*=1.-(.44*bead+edge)*smoothstep(.14,.24,delta)*smoothstep(.1,.43,wear)*fade;
       }
     }
     // Fresh seals hold a smoother film. The full season pass supplies
@@ -242,9 +260,11 @@ const KINDS={
       // Water settles in shallow depressions and next to the gutter.
       // Reuse the pavement grain and repair mask, even as the film dries.
       float gutter=1.-smoothstep(.1,1.1,abs(seasonEdge));
-      float basin=.46*drift+.54*gFbm(n*1.17)+.16*gutter;
-      float pool=smoothstep(.69,.82,basin+.19*film);
-      roadSheen=film*(.37+.63*pool)*(1.-smoothstep(65.,165.,range));
+      // A thin continuous reflection with stronger returns in shallow
+      // basins. A single coarse ripple is enough under the rain normals.
+      float basin=.69*drift+.31*gNoise(n*.65)+.16*gutter;
+      float pool=smoothstep(.60,.87,basin+.19*film);
+      roadSheen=film*(.48+.52*pool)*(1.-smoothstep(65.,165.,range));
       float shade=1.-.10*film-.23*roadSheen;
       #ifdef SEASON_LEAN
         shade*=1.-.38*film;
@@ -281,8 +301,8 @@ const KINDS={
       slope=detailSlope(n,1.52,5.);
     }`},
   driveConcrete:{range:[80,260],body:/* glsl */`
-    flatColor=vec3(1.,.98,.94)*mix(.31,.4,gFbm(w*.06))*mix(.94,1.04,gFbm(w*.5));
-    if (f<1.) {near=flatColor*detail(w,2.4,6.);slope=detailSlope(w,2.4,6.)*vec3(.52,.52,1.);}`},
+    flatColor=vec3(.97,.97,.94)*mix(.275,.37,gFbm(w*.06))*mix(.94,1.04,gFbm(w*.5));
+    if (f<1.) {near=flatColor*detail(w,2.4,6.);slope=detailSlope(w,2.4,6.)*vec3(.67,.67,1.);}`},
   // Slabs of a paved yard or apron: joints every few metres, stained along the ways things are driven.
   apron:{range:[90,300],body:/* glsl */`
     float stain=gFbm(w*.021+9.);
@@ -318,12 +338,14 @@ const KINDS={
       float cut=abs(fract(vUv.x/3.05+.5)-.5)*3.05;
       float width=max(.001,fwidth(vUv.x));
       float joint=clamp((.5*width+.007-cut)/width,0.,min(1.,.014/width));
+      float pour=gHash(vec2(floor(vUv.x/3.05),13.));
+      flatColor*=1.+(.075*(pour-.5)+.064*step(.945,pour))*(1.-smoothstep(34.,85.,range));
     #endif
     if (f<1.) {
       float grit=mix(gNoise(n*1.7),gNoise(n*6.4+9.),.32*gNear);
       near=flatColor*mix(.91,1.08,grit)*detail(n,2.2,6.);
       #ifdef GROUND_CURB
-        near*=1.-(toe*(.34-.22*grit)+.42*joint)*(1.-smoothstep(22.,70.,range));
+        near*=1.-(toe*(.40-.23*grit)+.45*joint)*(1.-smoothstep(28.,78.,range));
       #endif
       slope=detailSlope(n,2.2,6.)*vec3(.52,.52,1.);
     }`},
@@ -331,9 +353,11 @@ const KINDS={
     float stain=gFbm(w*.2);
     flatColor=vec3(1.,.975,.93)*mix(.22,.33,stain);
     if (f<1.) {
-      float grit=gFbm(w*2.1);
+      float grit=gNoise(w*2.1);
       near=flatColor*mix(.89,1.07,grit)*detail(w,2.,6.);
-      near*=1.-.23*(1.-smoothstep(.28,.43,stain*.7+grit*.3));
+      // Interrupted silt beds, distinct from wet darkening.
+      float sediment=1.-smoothstep(.28,.53,stain*.78+grit*.22);
+      near*=1.-vec3(.32,.35,.39)*sediment;
       slope=detailSlope(w,2.,6.)*vec3(.4,.4,1.);
     }`},
   ballast:{range:[60,220],body:/* glsl */`
@@ -502,8 +526,17 @@ export function createGroundMaterials(textures) {
       {
         float r=length(vViewPosition);
         vec2 n=vGround.xz*uAnchor.xy+uAnchor.zw;
-        float wear=pNoise(n*7.)*.5+pNoise(n*23.)*.3+pNoise(n*.35)*.2;
-        diffuseColor.a*=mix(.92,smoothstep(.16,.36,wear)*.9,1.-smoothstep(12.,45.,r));
+        // Subpixel flecks resolve to their mean. Keep low-frequency scuffing
+        // in sight after the grain fades and skip distant noise altogether.
+        float px=max(length(dFdx(n)),length(dFdy(n)));
+        float coverage=.92;
+        if (r<52.) {
+          float fine=px<.07?mix(pNoise(n*23.),.5,smoothstep(.018,.07,px)):.5;
+          float coarse=px<.19?mix(pNoise(n*7.),.5,smoothstep(.06,.19,px)):.5;
+          float wear=coarse*.47+fine*.23+pNoise(n*.35)*.30;
+          coverage=mix(.92,smoothstep(.16,.36,wear)*.9,1.-smoothstep(14.,52.,r));
+        }
+        diffuseColor.a*=coverage;
         diffuseColor.a*=1.-smoothstep(420.,640.,r);
         // Filled cracks and patches darken what is under them; they are not paint.
         float top=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));

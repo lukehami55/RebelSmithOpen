@@ -11,8 +11,9 @@ export function markTurf({size,data,bounds:[w,n,e]},site,canopy) {
     if (k<0 || !layers.valid[k]) continue;
     // Cut strips can have inherited the old forest-floor label before
     // the road profile was available. Return its weight to low grass.
-    if (data[o+3] && site.cutAt?.(x,z)) {
-      data[o+2]=Math.min(255,data[o+2]+data[o+3]);data[o+3]=0;
+    if (data[o+3]) {
+      const to=site.cutAt?.(x,z)?o+2:site.lawnAt?.(x,z)?o:-1;
+      if (to>=0) {data[to]=Math.min(255,data[to]+data[o+3]);data[o+3]=0;}
     }
     if (data[o]<70) continue;
     const edge=(data[c+2]-128)/32;

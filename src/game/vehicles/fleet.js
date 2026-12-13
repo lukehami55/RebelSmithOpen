@@ -1124,13 +1124,14 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const o=k*STRIDE,d=packet.data;
       if (taken.has(spot(d[o],d[o+2]))) continue;
       const h=Math.abs(Math.sin(d[o]*91.7+d[o+2]*47.3))*1e4%1,base=TYPES[Math.round(d[o+7])] ?? 'sedan',kind=base==='sedan' && h<.12?'coupe':base==='suv' && h<.18?'minivan':base;
-      const car=add({type:kind,x:d[o],y:d[o+1],z:d[o+2],yaw:d[o+3],paint:[d[o+8],d[o+9],d[o+10]],fixed:true});
-      // `extra` carries ground pitch in radians when the packet has it.
-      if (d[o+11]) {car.pitch=d[o+11];pose(car);}
+      // `extra` is grade in radians. Garage rows face across their ramp,
+      // while other stalls sample height along the length of the vehicle.
+      const deck=d[o+4]>1.5,grade=d[o+11];
+      const car=add({type:kind,x:d[o],y:d[o+1],z:d[o+2],yaw:d[o+3],pitch:deck?0:grade,roll:deck?grade:0,paint:[d[o+8],d[o+9],d[o+10]],fixed:true});
       car.parked=true;car.park=d[o+5]>1.5?Math.round(d[o+5]):1;car.chance=Math.abs(Math.sin(d[o]*12.9898+d[o+2]*78.233))*43758.5453%1;
       car.hidden=!presentAt(car,hourNow);
       car.lamps[2]=.25; // left standing: wears the season (render/season-shade.js)
-      if (d[o+4]>1.5) { // in a garage (garages/build.js): its id, and whether a deck lies over it
+      if (deck) { // in a garage (garages/build.js): its id, and whether a deck lies over it
         car.garage=d[o+4];car.under=d[o+6]>1.5;
         let b=garages.get(car.garage);
         if (!b) garages.set(car.garage,b={id:car.garage,x0:car.x,x1:car.x,z0:car.z,z1:car.z,y0:car.y,y1:car.y,n:0,v:0,cars:new Set(),grid:null});
