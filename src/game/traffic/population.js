@@ -6,7 +6,7 @@ import {discOverlap} from '../physics/shapes.js';
 
 const CHECK=1.2; // seconds between looks at a lane
 
-export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats,rigOf,make,drop,visible,SIM,SEEN}) {
+export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats,rigOf,make,drop,visible,SIM,SEEN,riding=()=>true}) {
   let pool=[],poolAt=-99,turn=0,demandKey='',weekend=weekendNow();
   function typeFor(lane) {
     if (lane.useAt!==index.rebuilt) {
@@ -14,7 +14,7 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
       lane.localUse=kind;lane.busStops=stops;
       lane.useAt=index.rebuilt;
     }
-    return pickType(lane,hour(),R,weekend);
+    return pickType(lane,hour(),R,weekend,riding());
   }
   const p={x:0,y:0,z:0,dx:0,dz:0,i:0},gauss=()=>(R()+R()+R()-1.5)*1.15;
   /** Room on the lane at s for a car arriving at speed v. */

@@ -14,6 +14,7 @@ import {recipeById} from '../brands/catalogue.js';
 import {mansard,stripes} from '../brands/pieces.js';
 import {mainFront} from './frontage.js';
 import {promenadeFront} from './promenade-front.js';
+import {wharfWall} from './waterfront.js';
 
 export function buildRetail(sink,p,tile,ctx) {
   const {random,reg,seed,kind}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),r=p.brand?recipeById(p.brand):null;
@@ -40,11 +41,16 @@ export function buildRetail(sink,p,tile,ctx) {
   for (const e of edges) {
     const grade=s=>{const [x,z]=e.at(s,.4);return tile.height(x,z);},o={floor,top,roofY,pal,random,seed,kind,pitch,grade,form,high};
     const front=e.role==='front' && e.len>4.2,visibleSide=e.role==='side' && e.len>4 && (kind==='pad' || kind==='retail') && (p.lots?.[e.side] ?? 0)>.1;
-    const walk=!front && e!==drive && !r?.bays && promenadeFront(tile,e);
-    const shop=front || walk || visibleSide && e!==drive;
+    const walk=!front && e!==drive && !r?.bays && p.wharf!=='tickets' && promenadeFront(tile,e);
+    const shop=front || walk || visibleSide && e!==drive && p.wharf!=='tickets';
     if (!pitch && !skirt && !shop && kind!=='bigbox') copingEdge(sink,e,top,pal.coping);
     plinth(sink,e,tile,base,floor,kind==='bigbox'?WALL.block:pal.base?.code ?? pal.code,pal.base?.colour ?? pal.wall,seed,top);
-    if (walk) shopWall(sink,p,e,edges,{...o,primary:false,walk:true});
+    if (p.wharf==='tickets' && !drive && top-floor>=3.1 && e.len>1) {
+      if (front && e===main) ticketCounter(sink,p,e,tile,o);
+      else ticketSideWall(sink,e,tile,o);
+    }
+    else if (p.wharf && !shop && e!==drive && kind!=='bigbox' && wharfWall(sink,p,e,tile,{floor,top,seed,colour:pal.wall,code:pal.code,cap:false})) continue;
+    else if (walk) shopWall(sink,p,e,edges,{...o,primary:false,walk:true});
     else if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
     else if (shop && r?.bays && front && e.len>=7.4) serviceBays(sink,p,e,{...o,r});
     else if (shop && sole) soleFront(sink,p,e,{...o,primary:front && e===main,ground:Math.min(floor,grade(e.len/2))});
@@ -54,6 +60,45 @@ export function buildRetail(sink,p,tile,ctx) {
   }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:skirt?deck+.8:top,kind:'building'});
   return {floor,top};
+}
+
+// Give the operator a view of the berth. Keep a solid back for storage
+// and carry the water table and eave trim around the side windows.
+function ticketSideWall(sink,e,tile,{floor,top,pal,seed}) {
+  wallQuad(sink,e,0,e.len,floor,top,pal.code,pal.wall,seed,{top,floor});
+  if (e.len<3) return;
+  const b=sink.near('bldgTrim',FADE.trim),finish=[FINISH.paint,FADE.trim];
+  for (const y of [floor+.73,top-.23])
+    box(b,e.F,0,e.len,y,y+.14,0,.055,pal.coping,finish,'blr');
+  if (e.role!=='side') return;
+  const bays=Math.min(5,Math.max(1,Math.round(e.len/3.1))),span=e.len/bays;
+  for (let i=0;i<bays;i++) {
+    const s=span*(i+.5);
+    if (tile.surfaceAt?.(...e.at(s,.48))==='building') continue;
+    pane(sink,e.F,s,floor+1.05,Math.min(1.85,span*.68),1.3,OPEN.pair,pal.frame,(seed+i)&255,.12);
+  }
+}
+
+// A staff door and high transaction sills face the queue.
+function ticketCounter(sink,p,e,tile,{floor,top,pal,seed,pitch}) {
+  const s=p.door?.s ?? e.len/2,trim=pal.coping;
+  wallQuad(sink,e,0,e.len,floor,top,pal.code,pal.wall,seed,{top,floor});
+  if (!pitch) copingEdge(sink,e,top,trim);
+  const clear=(t,d)=>!/^(road|building|water|pool)$/.test(tile.surfaceAt?.(...e.at(t,d)));
+  if (!clear(s,.65)) return;
+  pane(sink,e.F,s,floor+.025,1.1,2.16,OPEN.entrance,pal.frame,seed,.12);
+  const b=sink.near('bldgTrim',FADE.trim);
+  for (const [l,r] of [[.32,s-.78],[s+.78,e.len-.32]]) {
+    const w=Math.min(2.9,r-l),c=(l+r)*.5;
+    if (w<.76 || !clear(c,.65)) continue;
+    pane(sink,e.F,c,floor+.99,w,1.15,OPEN.lobby,pal.frame,seed,.11);
+    box(b,e.F,c-w*.5-.05,c+w*.5+.05,floor+.91,floor+.99,0,.2,trim,[FINISH.metal,FADE.trim],'b');
+  }
+  if ([.4,s,e.len-.4].every(t=>clear(t,.8))) {
+    box(b,e.F,.1,e.len-.1,floor+2.41,floor+2.56,0,.8,trim,[FINISH.metal,FADE.trim],'b');
+    box(b,e.F,s-.55,s+.55,floor+2.37,floor+2.41,.4,.55,[.92,.86,.72],[FINISH.lamp,FADE.trim],'u');
+  }
+  putSign(sink,new Face(e),p.biz?.anchor,[region(.26,e.len-.26,floor+2.6,top-.25,{wall:pal.wall})],{h:.49,seed});
 }
 /** Oil and tyre shops: a row of service doors and an office. */
 function serviceBays(sink,p,e,{floor,top,pal,seed,random,r,grade}) {

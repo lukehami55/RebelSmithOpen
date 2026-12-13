@@ -30,6 +30,12 @@ export function createGuard(index,world) {
     for (let k=0;k<a.routeN;k++) {
       const dx=a.route[k*2]-bx,dz=a.route[k*2+1]-bz,al=dx*s+dz*c,si=dx*c-dz*s;
       if (Math.abs(al)<hl && Math.abs(si)<hw) return k*3;
+      // A two-wheeler can fit between two 3 m route samples. Check the
+      // midpoint as well, keeping the correct lateral clearance beside it.
+      if (k && b.spec.motorcycle) {
+        const x=(dx+a.route[k*2-2]-bx)*.5,z=(dz+a.route[k*2-1]-bz)*.5;
+        if (Math.abs(x*s+z*c)<hl && Math.abs(x*c-z*s)<hw) return k*3-1.5;
+      }
     }
     return Infinity;
   }

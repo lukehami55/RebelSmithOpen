@@ -11,7 +11,8 @@
 //   const group=fleet.addPacket(packet)   InstancePacket kind 'car.parked' (variant = index in TYPES, tint = paint)
 //   fleet.removePacket(group)
 import * as THREE from 'three';
-import {buildBody,SPECS,TYPES,wheelsOf} from './bodies.js';
+import {buildBody,SPECS as BODY_SPECS,TYPES,wheelsOf} from './bodies.js';
+import {buildMotorcycle,motorcycle} from './motorcycle.js';
 import {contactTexture} from './contact.js';
 import {createFarLamps} from './far-lamps.js';
 import {skinUniforms,vehicleMaterial} from './material.js';
@@ -22,9 +23,14 @@ import {STRIDE} from '../../core/packets.js';
 import {clamp,damp,hypot2,hypot3,smoothstep} from '../core/math.js';
 import {cascadeVersion,cascadesNow,innermost,perCascade,sunward} from '../../render/cascades.js';
 
-export {TYPES,SPECS};
+// Traffic-only two-wheelers have no cabin, doors or four-wheel player
+// suspension. Keep parked packet indices and the garage list unchanged.
+export {TYPES};
+export const SPECS={...BODY_SPECS,motorcycle};
+const MOVING_TYPES=[...TYPES,'motorcycle'];
 // in start, in end, out start, out end (metres from the camera)
 export const BANDS={near:[-2,-1,36,46],mid:[36,46,110,135],low:[110,135,190,220],far:[190,220,520,600]};
+const TIER_NAMES=Object.keys(BANDS);
 const CONTACT=90;
 
 // Real US paint mix, linear rgb.
@@ -326,7 +332,7 @@ const M4=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(0,0,0,'Y
 
 // The footprint is flat. Use the unused Y scale for its 1-based atlas row,
 // keeping all families in the existing single draw and cached matrix stream.
-const contactRows=new Map(TYPES.map((t,i)=>[SPECS[t],i+1]));
+const contactRows=new Map(MOVING_TYPES.map((t,i)=>[SPECS[t],i+1]));
 function footprint(car) {
   const b=car.spec;
   M4.fromArray(car.contactMatrix ?? car.matrix);
@@ -369,7 +375,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const plain=Object.fromEntries(Object.entries(bands).map(([k,b])=>[k,vehicleMaterial(uniforms,b)]));
   const dressed={};
   /** A tier's material for a kind: one program, its own skin. */
-  const materialOf=(type,tier)=>skins[type]?(dressed[type+tier] ??=vehicleMaterial(uniforms,bands[tier],{skin:skins[type],inside:tier==='near'})):plain[tier];
+  const materialOf=(type,tier)=>skins[type] || type==='motorcycle'?(dressed[type+tier] ??=vehicleMaterial(uniforms,bands[tier],{skin:skins[type],inside:tier==='near',motorcycle:type==='motorcycle'})):plain[tier];
   const wheelMaterial=vehicleMaterial(uniforms,bands.near,{wheel:true});
   const proxyMaterial=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false});
   const tiers={},wheels={};
@@ -380,8 +386,8 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const PRIME=typeof location==='undefined' || new URLSearchParams(location.search).get('prime')!=='0'; // (perf audit) ?prime=0: made at the first update, as before
   function build() {
     built=true;
-    for (const type of TYPES) {
-      const g=d=>geometryOf(buildBody(type,d),SPECS[type]),proxy=b=>b.clone().scale(.95,.965,.975).translate(0,.02,0);
+    for (const type of MOVING_TYPES) {
+      const g=d=>geometryOf(type==='motorcycle'?buildMotorcycle(d):buildBody(type,d),SPECS[type]),proxy=b=>b.clone().scale(.95,.965,.975).translate(0,.02,0);
       const low=g('low'),far=g('far'),stand={paint:false,castShadow:true,receiveShadow:false,persist:true};
       const kept={persist:true};
       tiers[type]={near:instanced(group,g('near'),materialOf(type,'near'),24,kept),mid:instanced(group,g('mid'),materialOf(type,'mid'),48,kept),low:instanced(group,low,materialOf(type,'low'),64,kept),
@@ -400,11 +406,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     }
     wheelAll.push(...Object.values(wheels));
   }
-  const contactMaterial=new THREE.MeshBasicMaterial({map:contactTexture(TYPES.map(t=>SPECS[t])),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  const contactMaterial=new THREE.MeshBasicMaterial({map:contactTexture(MOVING_TYPES.map(t=>SPECS[t])),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
   contactMaterial.onBeforeCompile=s=>{ // fades with distance before its cut-off
     s.uniforms.uViewer=uniforms.uViewer;
     s.vertexShader=s.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
-      vMapUv.y=(vMapUv.y+floor(length(instanceMatrix[1].xyz)+.5)-1.)/${TYPES.length}.;`);
+      vMapUv.y=(vMapUv.y+floor(length(instanceMatrix[1].xyz)+.5)-1.)/${MOVING_TYPES.length}.;`);
     s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nuniform vec3 uViewer;varying float vDist;').replace('#include <begin_vertex>','#include <begin_vertex>\nvDist=distance((modelMatrix*instanceMatrix)[3].xyz,uViewer);');
     s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying float vDist;').replace('#include <alphamap_fragment>',`diffuseColor.a*=1.-smoothstep(${CONTACT*.55},${CONTACT-4}.,vDist);`);
   };
@@ -617,6 +623,15 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     if (car.q) Q.set(car.q[0],car.q[1],car.q[2],car.q[3]); else Q.setFromEuler(E.set(car.pitch || 0,car.yaw || 0,car.roll || 0));
     M4.compose(V.set(car.x,car.y,car.z),Q,ONE);
     M4.toArray(car.matrix);
+    if (car.spec.motorcycle) {
+      // The contact patch lies in the road plane even on a banked turn.
+      Q.setFromEuler(E.set(car.pitch,car.yaw,0));
+      M4.compose(V.set(car.x,car.y,car.z),Q,ONE).toArray(car.contactMatrix ??=new Float32Array(16));
+      const a=car.riderPose ??=new Float32Array(4);
+      a[0]=car.wheelAngle;a[1]=car.steer;
+      a[2]=car.vacant || car.wrecked?-1:1-smoothstep(.25,2.1,Math.abs(car.spin)*car.spec.radius);
+      a[3]=car.wear[3];
+    }
   }
   const serial={};
   function add({type='sedan',x=0,y=0,z=0,yaw=0,pitch=0,roll=0,paint=[.5,.5,.5],fixed=false,route=null,basePaint=null,finish=0}) {
@@ -887,12 +902,17 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const END=bands.far[3],FULL=bands.mid[3];
   /** One car at distance d from the eye. map: the innermost shadow map that reaches it. seen: may it be in the picture? */
   function show(car,d,map,seen) {
-    if (map<3 && !shaded(car)) {const t=tiers[car.type];t.cast[map][t.castN[map]++]=car;}
+    if (map<3 && !shaded(car) && !(car.spec.motorcycle && car.riderPose[2]<0)) {const t=tiers[car.type];t.cast[map][t.castN[map]++]=car;}
     if (seen) bodies(car,d);
   }
   /** What one car in the picture draws at distance d from the eye. */
   function bodies(car,d) {
     const t=tiers[car.type];
+    if (car.spec.motorcycle) {
+      for (const k of TIER_NAMES) if (d>bands[k][0] && d<bands[k][3]) t[k].push(car.matrix,car,car.riderPose);
+      if (d<CONTACT && !car.airborne) contact.push(footprint(car),car);
+      return;
+    }
     if (d<bands.near[3]) {
       if (car.door>.005) {
         const o=parts(car.type),h=o.hinge;

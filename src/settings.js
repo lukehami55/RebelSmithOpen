@@ -11,9 +11,10 @@ export const SETTINGS=[
   {key:'units',label:'Units',options:[['imperial','Miles'],['metric','Kilometres']]},
   {key:'hands',label:'Driving gloves',options:[['on','On'],['off','Off']]},
   {key:'weather',label:'Weather',options:[['clear','Clear'],['storm','Storm']]},
+  {key:'markets',label:'Plaza markets',note:'Single player · Reload to apply',options:[['off','Off'],['on','On']]},
   {key:'sound',label:'Sound',options:[['on','On'],['off','Off']]},
 ];
-const DEFAULTS={hands:'on',weather:'clear',quality:'balanced',fov:60,sound:'on',hour:10.2,compass:'heading',units:'imperial'};
+const DEFAULTS={hands:'on',weather:'clear',markets:'off',quality:'balanced',fov:60,sound:'on',hour:10.2,compass:'heading',units:'imperial'};
 
 // A discrete card gets the high tier unless the player has chosen.
 function guess() {
@@ -36,6 +37,7 @@ export function loadSettings(params) {
   if (hour?.trim() && Number.isFinite(Number(hour))) out.hour=Number(hour);
   const weather=params.get('weather') ?? out.weather;
   out.weather=weather==='storm'?'storm':'clear';
+  out.markets=(params.get('markets') ?? out.markets)==='on'?'on':'off';
   return out;
 }
 export function saveSetting(key,value) {

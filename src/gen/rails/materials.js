@@ -25,6 +25,26 @@ function worldly(material,key,body) {
   return material;
 }
 
+// One top face for the steel head, recessed flangeway and dark seal.
+// Keep the groove legible as it reduces to a pixel, without extra strips.
+function railSteel() {
+  const m=seasonal(new THREE.MeshStandardMaterial({color:'#6f6a64',roughness:.42,metalness:.6}),'wall');
+  m.defaultAttributeValues={uv:[0,0]};
+  m.onBeforeCompile=p=>{
+    p.vertexShader='varying vec2 vGroove;\n'+p.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvGroove=uv;');
+    p.fragmentShader='varying vec2 vGroove;\n'+p.fragmentShader.replace('#include <color_fragment>',/* glsl */`
+      #include <color_fragment>
+      float blur=clamp(.5*fwidth(vGroove.x),.015,.5);
+      if(vGroove.y>.5) {
+        float head=1.-smoothstep(.18-blur,.18+blur,abs(vGroove.x-.65));
+        float seal=mix(.26,.045,smoothstep(.12,.22,vGroove.x));
+        diffuseColor.rgb*=mix(seal,1.75,head);
+      }`);
+  };
+  m.customProgramCacheKey=()=>'railSteel';
+  return m;
+}
+
 export function createRailMaterials() {
   return {
     // Cast concrete: pour joints on tall faces, stains that run down from the top edge.
@@ -47,7 +67,7 @@ export function createRailMaterials() {
         shelter*=max(.42,1.+.23*cap-.36*lip-.32*foot-(1.-cap)*dot(joint,vec2(.22,.27)));
       } else grain=.5*(grain+bNoise(w*9.));
       diffuseColor.rgb*=shelter*mix(mix(.9,1.06,grain)*mix(.9,1.04,broad)*mix(1.,.86,run*run),.93,far);`),
-    railSteel:seasonal(new THREE.MeshStandardMaterial({color:'#6f6a64',roughness:.42,metalness:.6}),'wall'),
+    railSteel:railSteel(),
     // Painted or weathered members of bridges: colour per member.
     bridgeSteel:worldly(new THREE.MeshLambertMaterial({vertexColors:true}),'bridgeSteel',/* glsl */`
       vec3 f=abs(vFace);

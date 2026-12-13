@@ -22,6 +22,7 @@ import {stack} from './houseparts.js';
 import {storageDoors} from './special.js';
 import {warehouseOffice} from './frontage.js';
 import {courtStock} from './service-courts.js';
+import {wharfWall} from './waterfront.js';
 import {courtPrisms} from './parts-roof.js';
 import {tankStairs} from '../landmarks/tank-stairs.js';
 import {emitPitch,tintedPitch,measuredPitch,pitchedSolids,raisedDecks,wallTop} from './massroof.js';
@@ -57,6 +58,7 @@ export function buildWarehouse(sink,p,tile) {
     const grade=s=>{const [x,z]=e.at(s,.5);return tile.height(x,z);};
     if (p.storage) storageDoors(sink,p,e,{floor,top,grade,seed});
     else if (e===front && e.len>6) officeCorner(sink,e,{floor,top,seed,pal,p});
+    else if (p.wharf && wharfWall(sink,p,e,tile,{floor,top:pitchedRoof?top-.4:top,seed,colour,code,shell:true})) continue;
     else if (e.len>7) {
       const measured=trailerDoors(e,tile.industryPlan?.parts ?? []);
       if (measured.length || e.role==='rear' && e.len>12 || e.role==='side' && e.len>30 && e===long[0])

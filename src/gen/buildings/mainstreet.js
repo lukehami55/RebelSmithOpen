@@ -17,12 +17,16 @@ import {awning,mainFront,plinth} from './retail.js';
 import {nearestDoor,diningBay} from './frontage.js';
 import {promenadeFront} from './promenade-front.js';
 import {coveredAt} from './covers.js';
+import {buildGallery} from './gallery.js';
+import {wharfWall} from './waterfront.js';
+import {touchesWall} from './public-wall.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],PARAPET=.95;
 /** Shared with the far shell. */
 export function mainstreetMass(p,tile) {
   const ring=p.reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=sill(tile,edges,g)+.05,top=wallTop(p,floor,3.9);
-  return {ring,g,edges,floor,top,roofY:top-PARAPET,storeys:Math.max(1,Math.min(p.massing.storeys,Math.round((top-floor-1.2)/2.7)))};
+  const upper=p.gallery && !p.b.levels?1+Math.round((top-p.gallery[0].y-1)/3.8):p.massing.storeys;
+  return {ring,g,edges,floor,top,roofY:top-PARAPET,storeys:Math.max(1,Math.min(upper,p.massing.storeys,Math.round((top-floor-1.2)/2.7)))};
 }
 
 // Shops are entered from the walk, however the ground rises behind them.
@@ -77,10 +81,10 @@ function shopsOf(p,i,start,end,per,mine) {
 }
 
 export function mainstreetDoor(p,paths) {
-  const edges=ringEdges(p.reg.ring,p),e=mainFront(edges);
+  const edges=ringEdges(p.reg.ring,p),e=mainFront(edges.filter(q=>p.frontUses?.[q.i]!=='closed'));
   if (!e || e.len<=2.6) return null;
   const n=frontCount(p,e,true);
-  const doors=shopRow(p,e,edges,n).flatMap(q=>q.shops).filter(q=>q.s1-q.s0>=2.04);
+  const doors=shopRow(p,e,edges,n).flatMap(q=>q.shops).filter(q=>q.s1-q.s0>=2.04 && !touchesWall(p,e,q.s0+.42,q.s1-.42));
   for (const d of doors) diningBay(p,e,d.t,d.s,d.width,d.s0+.45,d.s1-.45);
   return nearestDoor(p,e,paths,doors);
 }
@@ -93,16 +97,52 @@ export function buildMainstreet(sink,p,tile,ctx) {
   const main=mainFront(edges);
   for (const e of edges) {
     const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},open=e.len>1.4?neighbourClearance(ctx,p.id,...e.at(e.len/2),e.nx,e.nz,5):0;
-    const street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,random,seed,grade,base,tile,open};
+    const use=p.frontUses?.[e.i],street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,random,seed,grade,base,tile,open,contacts:p.contacts?.[e.i]};
     plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top);
-    const walk=open>2.5 && promenadeFront(tile,e);
-    if (walk || e.role==='front' && e.len>2.6 && open>1.2) {
+    if (p.auditorium) {hallWall(sink,p,e,fronts[0],o);continue;}
+    if (use==='closed') {blank(sink,p,e,side,{...o,open:0});continue;}
+    const walk=open>2.5 && promenadeFront(tile,e),gallery=p.gallery?.find(q=>q.i===e.i);
+    if (gallery && open>2.5) {
+      buildGallery(sink,e,gallery,tile,fronts[0]);
+      o.gallery=gallery;
+    }
+    if (o.gallery || walk || e.role==='front' && e.len>2.6 && (open>1.2 || p.contacts?.[e.i])) {
       const n=frontCount(p,e,e===main),row=shopRow(p,e,edges,n);
-      for (let i=0;i<n;i++) facade(sink,p,e,row[i].start,row[i].end,fronts[i%fronts.length],{...o,n,i,unit:row[i],walk,primary:e===main || walk});
-    } else if (street && e.len>4 && open>2.5) corner(sink,p,e,fronts[0],o);
+      for (let i=0;i<n;i++) facade(sink,p,e,row[i].start,row[i].end,fronts[o.gallery?0:i%fronts.length],{...o,n,i,unit:row[i],walk,primary:e===main || walk});
+    } else if ((street || use==='public') && e.len>4 && open>2.5 && !p.contacts?.[e.i]) corner(sink,p,e,fronts[0],o);
+    else if (open>2.5 && wharfWall(sink,p,e,tile,{floor,top,seed,colour:side.colour,code:side.code})) continue;
     else blank(sink,p,e,side,o);
   }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
+}
+
+// A single lobby and marquee serve the volume of the auditorium. Keep
+// its dark room closed, even where a sidewalk continues along the wall.
+function hallWall(sink,p,e,f,{floor,top,grade,open,seed}) {
+  const T=sink.buf('bldgTrim'),ink=scale(f.shop,.7),header=Math.min(top-.46,floor+3.62);
+  wallQuad(sink,e,0,e.len,floor,top,f.code,f.colour,seed,{top,floor});
+  copingEdge(sink,e,top,f.trim);
+  if (open<1.25 || e.len<3 || p.frontUses?.[e.i]==='closed') return;
+  if (e.i!==p.auditorium.edge) {
+    if (e.len>8 && !touchesWall(p,e,e.len/2-1,e.len/2+1)) {
+      const s=e.len/2,y=Math.max(floor-.5,grade(s)+.04);
+      pane(sink,e.F,s,y,1.65,2.28,OPEN.service,ink,seed,.13);
+      box(T,e.F,s-1.04,s+1.04,y+2.36,y+2.49,0,.85,f.trim,PAINT,'b');
+    }
+    return;
+  }
+  const s=p.auditorium.s,w=Math.min(s-.28,e.len-s-.28,4.6),y=Math.max(floor-.48,grade(s)+.04);
+  pane(sink,e.F,s,y,2.4,2.7,OPEN.entrance,ink,seed,.19);
+  for (const dir of [-1,1]) if (w>2) pane(sink,e.F,s+dir*(w+1.28)/2,y+.3,w-1.36,2.4,OPEN.lobby,ink,seed,.19);
+  if (p.entryCovers?.length || header-y<3.1) return;
+  const depth=Math.min(open-.3,2.2);
+  box(T,e.F,s-w,s+w,header-.55,header,0,depth,ink,PAINT,'b');
+  box(T,e.F,s-w,s+w,header,header+.11,0,depth+.06,f.trim,STONE,'bd');
+  const title=ownName({b:p.b}).split(/\s+\/\s+/)[0] || p.biz?.tenants?.find(t=>/theat|cinema/.test(t.place?.category))?.text;
+  if (title) {
+    const q=new Face(e).place(title,[region(s-w+.12,s+w-.12,header-.52,header-.02,{o:depth+.018})],{h:.36,min:.13});
+    if (q) drawSign(sink,e.F,q,{ink:[.94,.88,.68]});
+  }
 }
 
 /** Back and party walls. */
@@ -114,6 +154,7 @@ function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open}) {
   const rear=e.role==='rear',fh=(top-1.2-floor)/storeys,n=Math.max(1,Math.round(e.len/3.6));
   for (let k=rear?0:1;k<storeys;k++) for (let i=0;i<n;i++) {
     const s=e.len*(i+.5)/n;
+    if (touchesWall(p,e,s-.85,s+.85)) continue;
     if (k===0) {
       if (i%3!==1) continue;
       const y=Math.max(floor-2.4,Math.min(floor+.26,grade(s)+.03));
@@ -132,7 +173,8 @@ function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open}) {
 }
 
 /** Tall or very long upper walls carry their windows in the shader: [from, to] of that band, or null. */
-function shaded(f,{top,storeys},from,w) {
+function shaded(f,{top,storeys,contacts},from,w) {
+  if (contacts?.length) return null;
   const n=storeys-1,y1=top-(f.look==='bracket'?1.25:1);
   return n>0 && y1-from>1.9 && w>2 && (n>3 || w>26)?[from,y1]:null;
 }
@@ -176,18 +218,37 @@ function facade(sink,p,e,s0,s1,f,o) {
   // when a low single-storey shop has very little parapet to spare.
   const band=Math.min(.72,(top-head)*.42,f.look==='bracket'?top-head-1:Infinity),up=f.rise+(f.crest?.5+.06*w:0);
   if (y0<floor) wallQuad(sink,e,s0,s1,y0,floor,f.code,f.colour,seed,{top,floor});
-  shell(sink,e,s0,s1,f,o,head+band+.25);
+  const from=Math.max(head+band+.25,o.gallery?.y ?? -Infinity);
+  shell(sink,e,s0,s1,f,o,from);
   // Shops: one or two to a front, each with its own door.
   const {stair,shops}=o.unit;
-  if (stair) {
+  if (stair && !touchesWall(p,e,s0+.26,s0+1.34)) {
     pane(sink,e.F,s0+.82,y0+.03,.95,2.15,OPEN.doorLite,scale(f.shop,.85),seed+i&255,.2);
     if (head-y0>2.9) pane(sink,e.F,s0+.82,y0+2.28,.95,.45,OPEN.small,f.shop,seed,.12);
   }
-  for (const q of shops) shop(sink,p,e,q.s0,q.s1,f,{...o,y0,head,band,t:q.t,d:q.s,dw:q.width,name:e.role==='front' && o.primary && shops.length*n===1 && !q.t && !p.biz?.tenants?.length?ownName(p):''});
+  for (const q of shops) {
+    if (touchesWall(p,e,q.s0+.42,q.s1-.42)) continue;
+    if (o.gallery && !q.t) {
+      const h=Math.min(3.4,o.gallery.y-y0-.65);
+      pane(sink,e.F,q.s,y0+.02,q.width,h,OPEN.doorLite,f.shop,seed,.26);
+      for (const [a,b] of [[q.s0+.4,q.s-q.width/2-.4],[q.s+q.width/2+.4,q.s1-.4]]) {
+        const count=Math.floor((b-a)/1.9);
+        for (let j=0;j<count;j++) pane(sink,e.F,a+(b-a)*(j+.5)/count,y0+.55,1.32,h-.55,OPEN.pair,f.shop,seed+j&255,.25);
+      }
+    } else if (!q.t && !p.biz?.tenants?.length && e.len>=22 && e.role==='front' && p.b.kind==='commercial' && !o.walk && q.s1-q.s0>3.6) {
+      // A single commercial record can be a hall or showroom. Preserve
+      // its actual approach and use larger glazed bays between piers.
+      const entry=p.door && Math.abs(q.s-p.door.s)<.01 && e.nx*p.door.dirX+e.nz*p.door.dirZ>.99;
+      if (entry) pane(sink,e.F,q.s,y0+.02,q.width,2.65,OPEN.entrance,f.shop,seed,.2);
+      const spans=entry?[[q.s0+.48,q.s-q.width/2-.18],[q.s+q.width/2+.18,q.s1-.48]]:[[q.s0+.55,q.s1-.55]];
+      for (const [a,b] of spans) if (b-a>.68)
+        pane(sink,e.F,(a+b)/2,y0+.77,b-a,head-y0-.98,OPEN.lobby,f.shop,seed,.23);
+    } else shop(sink,p,e,q.s0,q.s1,f,{...o,y0,head,band,t:q.t,d:q.s,dw:q.width,name:e.role==='front' && o.primary && shops.length*n===1 && !q.t && !p.biz?.tenants?.length?ownName(p):''});
+  }
   // Piers at the party lines.
   const T=sink.buf('bldgTrim','all',false);
   if (/pier|stonefront|deco|bracket/.test(f.look)) for (const s of [s0+.2,s1-.2]) box(T,e.F,s-.22,s+.22,y0,top-.75,0,f.look==='pier'?.14:.09,f.look==='deco'?mix(f.colour,f.trim,.6):scale(f.colour,f.code===WALL.brick?.93:1.04),STONE,'bd');
-  upper(sink,e,s0,s1,f,{...o,from:head+band+.25});
+  upper(sink,e,s0,s1,f,{...o,from,contacts:p.contacts?.[e.i]});
   crown(sink,e,s0,s1,f,{...o,up});
   if (adobe) vigas(sink,e,s0,s1,top-.9,f);
   if (adobe && p.massing.storeys<3 && (p.f.seed>>3)%9<5 && !coveredAt(p,e,(s0+s1)/2)) portal(sink,e,s0,s1,y0,f,o);
@@ -249,12 +310,12 @@ function shop(sink,p,e,s0,s1,f,{y0,floor,head,band,top,random,seed,t,name,tile,p
 }
 
 /** Windows above the shops. */
-function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false}) {
+function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,contacts}) {
   const n=storeys-1,y1=top-(f.look==='bracket'?1.25:1),H=y1-from,w=s1-s0;
   if (n<1 || H<1.9 || w<2) return;
   const fh=H/n;
   // Long or tall walls carry theirs in the shader.
-  if (shaded(f,{top,storeys},from,w)) {facadeQuad(sink,e,s0+.45,s1-.45,from,y1,{floorH:fh,bay:2.3,style:(f.code===WALL.brick?16:0),colour:f.colour,seed});return;}
+  if (shaded(f,{top,storeys,contacts},from,w)) {facadeQuad(sink,e,s0+.45,s1-.45,from,y1,{floorH:fh,bay:2.3,style:(f.code===WALL.brick?16:0),colour:f.colour,seed});return;}
   const broad=/pier|modern|plain|deco/.test(f.look) && f.wide && !side,pitch=side?3.1:broad?3.3:1.95,k=Math.max(1,Math.round((w-.9)/pitch)),step=(w-.9)/k,ww=broad?Math.min(2.5,step-.6):Math.min(1.05,step-.5);
   if (ww<.5) return;
   const N=sink.near('bldgTrim',FADE.trim),adobe=f.look==='adobe';
@@ -262,6 +323,7 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false}) {
   for (let j=0;j<n;j++) for (let i=0;i<k;i++) {
     const s=s0+.45+step*(i+.5),h=Math.min(adobe?1.2:broad?1.65:1.95,fh-.75),y=from+j*fh+(fh-h)*.45;
     if (h<.7) continue;
+    if (contacts?.some(([a,b])=>s+ww/2>a && s-ww/2<b)) continue;
     if (grade && grade(s)>y-.3) continue;
     pane(sink,e.F,s,y,ww,h,broad?OPEN.triple:adobe?OPEN.casement:OPEN.hung,frame,(seed+i*11+j*37)&255,.16);
     casing(sink,e.F,s,y,ww,h,sill);

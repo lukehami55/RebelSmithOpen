@@ -4,6 +4,7 @@ import {rowBays} from './rows.js';
 import {readSites} from './read-sites.js';
 import {planSlots,sitePlan,reserve} from './plan.js';
 import {readPlatforms,platformParts} from '../rails/platforms.js';
+import {stopSigns} from '../rails/stops.js';
 import {freightRecipe} from '../rails/stock.js';
 import {assembleIndustry} from './assemble.js';
 
@@ -21,5 +22,5 @@ export function planIndustry(tile) {
 export function generateIndustry(tile) {
   const plan=tile.industryPlan ?? planIndustry(tile);
   const stock=tile.industryTracks?freightRecipe(tile,tile.industryTracks):[];
-  return assembleIndustry(tile,[...plan.parts,...stock],plan.fences);
+  return assembleIndustry(tile,[...plan.parts,...stock,...stopSigns(tile,plan)],plan.fences);
 }

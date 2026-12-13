@@ -57,7 +57,15 @@ export function readFaces(records,ctx,tile) {
           if (x<q[0]-1 || z<q[1]-1 || x>q[2]+1 || z>q[3]+1) continue;
           if (edgeDistance(x,z,n.reg.ring)<1 || inside(x,z,n.reg.ring)) {shared.set(n,(shared.get(n) ?? 0)+step);met=true;break;}
         }
-        if (met) side.party+=step;
+        if (met) {
+          side.party+=step;
+          // Preserve where contact occurred. A midpoint alone misses a
+          // party wall along one end of an otherwise exposed shop row.
+          // Wall coordinates run from b back to a.
+          const spans=((r.face.contacts??={})[i]??=[]),s=l-j*step;
+          if (spans.length && spans[spans.length-1][0]-s<.01) spans[spans.length-1][0]=s-step;
+          else spans.push([s-step,s]);
+        }
       }
     }
     for (const [n,l] of shared) if (l>2.4) {r.face.links.add(n);n.face.links.add(r);}

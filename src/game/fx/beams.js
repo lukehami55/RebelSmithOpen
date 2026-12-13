@@ -37,9 +37,9 @@ export function createBeams(scene) {
         // Raising the source to roof height floods the back of the next car.
         // A towed body inherits its tractor's running-light switch. It owns the
         // rear pool at its articulated pose and has no forward emitters.
-        const trailer=v.spec?.trailer,classic=v.spec?.classic;
-        const lamp=classic?1.24:v.lamp,lensY=v.y+lamp,back=trailer?1.02:lamp;
-        const front=classic?v.spec.axles[0]+.667:v.front-.06;
+        const trailer=v.spec?.trailer,classic=v.spec?.classic,bike=v.spec?.motorcycle;
+        const lamp=classic?1.24:v.lamp,lensY=v.y+lamp,back=trailer?1.02:bike?.849:lamp;
+        const front=classic?v.spec.axles[0]+.667:bike?.774:v.front-.06;
         // The combined road pool starts beyond the nose. Otherwise the
         // recessed fender lamps cast their own pool across the bumper.
         const origin=classic?v.front+.08:v.front-.5;
@@ -47,12 +47,13 @@ export function createBeams(scene) {
         if (!v.towing && v.brake>.02) env.beams.push({x:v.x+fx*v.rear,y:v.y+back,z:v.z+fz*v.rear,ux:-fx,uz:-fz,reach:6,rgb:RED,k:.85*v.brake*near,high:back,lensY:v.y+back});
         const c=Math.cos(v.yaw),sn=Math.sin(v.yaw);
         for (const side of [1,-1]) {
-          const lx=side*(classic?.97:v.width*.36);
+          if (bike && side<0) break;
+          const lx=bike?0:side*(classic?.97:v.width*.36);
           if (!trailer && k<SPOTS) {const anchor=lens(v,'head',side),px=anchor?.x ?? v.x+c*lx+fx*front,pz=anchor?.z ?? v.z-sn*lx+fz*front,dx=camera.position.x-px,dz=camera.position.z-pz,l=Math.hypot(dx,dz) || 1,face=clamp((dx*fx+dz*fz)/l,0,1);
             if (face>.02) {spots.setMatrixAt(k,m.makeScale(.75,.75,.75).setPosition(px,anchor?.y ?? lensY,pz));aSpot.setXYZW(k,1.2,1.1,.9,night*v.head*near*face*(.12+face*face*1.1));k++;}}
-          const tx=trailer?side*(v.width*.5-.18):lx,rear=trailer?v.rear-.012:v.rear+.05;
+          const tx=trailer?side*(v.width*.5-.18):lx,rear=trailer?v.rear-.012:bike?-.884:v.rear+.05;
           if (!v.towing && k<SPOTS) {const anchor=lens(v,'tail',side),px=anchor?.x ?? v.x+c*tx+fx*rear,pz=anchor?.z ?? v.z-sn*tx+fz*rear,dx=camera.position.x-px,dz=camera.position.z-pz,l=Math.hypot(dx,dz) || 1,face=clamp(-(dx*fx+dz*fz)/l,0,1);
-            if (face>.02) {spots.setMatrixAt(k,m.makeScale(.42,.42,.42).setPosition(px,anchor?.y ?? v.y+back+(trailer?0:.1),pz));aSpot.setXYZW(k,1,.02,.012,night*near*face*face*((anchor?0:.13)+.56*v.brake));k++;}}
+            if (face>.02) {spots.setMatrixAt(k,m.makeScale(.42,.42,.42).setPosition(px,anchor?.y ?? v.y+back+(trailer || bike?0:.1),pz));aSpot.setXYZW(k,1,.02,.012,night*near*face*face*((anchor?0:.13)+.56*v.brake));k++;}}
         }
       }
       spots.count=k;spots.visible=k>0;

@@ -8,6 +8,7 @@ import {overlaps} from '../../data/geography.js';
 import {boundsOf,circleRing} from './geometry.js';
 import {readRecreation,readSteps} from './read.js';
 import {planFurniture,planRecreation} from './plan.js';
+import {marketRecipes} from './markets.js';
 import {ridingMeshes} from './skate.js';
 import {mergePackets} from '../ground/mesh.js';
 import {assemble} from './assemble.js';
@@ -50,7 +51,9 @@ export function generateRecreation(tile) {
   // Where later kits must not plant: playing surfaces, mapped or found.
   tile.playOutlines=plan.recipes.filter(r=>/field|golf|diamond|track|rink/.test(r.kind)).flatMap(r=>[...(r.kind==='field' && r.outline?[r.outline]:[]),...r.regions.map(g=>({outer:g.outer,holes:g.holes ?? []}))])
     .concat(plan.recipes.filter(r=>r.kind==='disc').flatMap(r=>r.pieces.map(p=>({outer:circleRing(p.x,p.z,p.kind==='golf.discTee'?4.4:3.8,14),holes:[]})))).map(p=>({...p,box:boundsOf(p.outer)})).concat(tile.kitOutlines ?? []);
-  const out=assemble([...near,furniture],tile);
+  const recipes=[...near,furniture];
+  if (tile.vectors.marketSites?.length) recipes.push(...marketRecipes(tile,furniture));
+  const out=assemble(recipes,tile);
   const riding=near.flatMap(r=>ridingMeshes(r,tile));
   if (riding.length) out.meshes.push(mergePackets(riding));
   out.meshes.push(...near.map(r=>r.rink && rinkSheet(r.rink,tile)).filter(Boolean));

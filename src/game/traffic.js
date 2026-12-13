@@ -150,7 +150,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       return Object.assign(car,{mode:'lot',lane:null,v:0,vx:0,vz:0});
     },
   });
-  const people_=createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats,rigOf,make,drop:retire,visible,SIM,SEEN});
+  const people_=createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats,rigOf,make,drop:retire,visible,SIM,SEEN,
+    riding:()=>env.uSnow.value<.05 && env.uRain.value<.2 && env.uWet.value<.6});
   const {clearAt}=people_;
 
   /** The point `dist` behind the front bumper along the way the car came: back over as many lanes and links as it takes (a link
@@ -171,6 +172,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     car.offX=damp(car.offX,0,1.2,dt);car.offZ=damp(car.offZ,0,1.2,dt);car.offYaw=damp(car.offYaw,0,1.5,dt);
     const x=(ax+bx)/2+car.offX,z=(az+bz)/2+car.offZ,nextYaw=yaw+car.offYaw;
     const steer=wrap(Math.atan2(fdx,fdz)-yaw);
+    const priorYaw=car.yaw;
     car.yaw=snap?nextYaw:car.yaw+wrap(nextYaw-car.yaw)*Math.min(1,dt*14);
     car.x=x;car.z=z;
     car.vx=Math.sin(car.yaw)*car.v;car.vz=Math.cos(car.yaw)*car.v;car.wy=0;
@@ -185,11 +187,21 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     car.y=snap?y:damp(car.y,y,16,dt);
     car.tilt=damp(car.tilt,clamp(-car.a*.006,-.03,.035),5,dt);
     car.pitch=-Math.atan2(y0-y1,wb)+car.tilt*-1;
-    car.roll=damp(car.roll,0,4,dt);
     const f=car.fleet;
-    f.steer=damp(f.steer,clamp(steer,-.55,.55),9,dt);
+    if (spec.motorcycle) {
+      // A bike turns about the rear contact. Curvature gives the fork
+      // angle and lateral acceleration gives the lean, including lane
+      // changes. Stop upright with both boots down, inside the lane.
+      const omega=dt>0 && !snap?wrap(car.yaw-priorYaw)/dt:0;
+      car.roll=damp(car.roll,clamp(-Math.atan(omega*car.v/9.81),-.15,.15),6,dt);
+      f.steer=damp(f.steer,clamp(Math.atan(wb*omega/Math.max(2,car.v)),-.38,.38),9,dt);
+      car.pitch=-Math.atan2(y0-y1,wb);
+    } else {
+      car.roll=damp(car.roll,0,4,dt);
+      f.steer=damp(f.steer,clamp(steer,-.55,.55),9,dt);
+    }
     f.wheelAngle=(f.wheelAngle+car.v*dt/spec.radius)%(Math.PI*2);
-    f.spin=car.v/spec.radius;f.lights.head=env.uNight.value>.35?1:0;
+    f.spin=car.v/spec.radius;f.lights.head=spec.motorcycle || env.uNight.value>.35?1:0;
     sync(car);
     if (car.trailer?.mode==='towed') tow(car,dt,snap);
   }
@@ -232,7 +244,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     for (const col of near) {
       if (col.gone || col.kind==='car' || col.y0>car.y+1.2 || col.y1<car.y+.35) continue;
       for (let k=-1;k<=1;k++) {
-        const o=k*(car.length/2-.9);
+        const o=k*(car.length/2-(car.spec.motorcycle?car.width/2:.9));
         if (!discOverlap(col,car.x+Math.sin(car.yaw)*o,car.z+Math.cos(car.yaw)*o,car.width/2,hit)) continue;
         const vn=car.vx*hit.nx+car.vz*hit.nz;
         if (vn<-3 && world.damage?.({weapon:'car',collider:col,x:hit.px,y:car.y+.6,z:hit.pz,nx:hit.nx,nz:hit.nz,amount:-vn*3*Math.min(3,car.mass/1480),speed:-vn,mass:car.mass,dx:-hit.nx,dz:-hit.nz})) {car.vx*=.9;car.vz*=.9;break;}
@@ -330,6 +342,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   function flee(car,x=car.x,z=car.z) {
     if (car.deserted || car.kept || !car.lane) return;
     car.deserted=true;
+    if (car.spec.motorcycle) car.fleet.vacant=true;
     events.emit('driver',{car,x:car.x+Math.cos(car.yaw)*(car.width/2+.5),y:car.y,z:car.z-Math.sin(car.yaw)*(car.width/2+.5),yaw:car.yaw+Math.PI/2,fromX:x,fromZ:z});
   }
   /** From parked or driving to a free body. A parked car leaves its packet. */

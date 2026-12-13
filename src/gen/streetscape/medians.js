@@ -73,7 +73,9 @@ const twinOf=(p,others)=>{
  *  left-turn lanes (HPMS TURN_LANES_L 1 multiple, 2 single). Silent: no. */
 export function leftBay(e) {
   if (!e) return false;
-  const t=e.turns?.forward ?? e.facts?.turns?.forward;
+  // Routing can infer a left arrow in an existing through lane. That
+  // does not report a separate pocket in the median (often a tram stop).
+  const t=(!e.turns?.inferred?e.turns?.forward:null) ?? e.facts?.turns?.forward;
   if (t?.some(l=>l.length && l.every(v=>/left|reverse/.test(v)))) return true;
   const h=e.facts?.hpms?.turnL;
   return h===1 || h===2;
@@ -440,7 +442,12 @@ export function medianBodies(tile,network,pavement) {
   }
   // Turn bays are street: the median's body stands beside them. A painted median is one pour with its carriageways: its strips (one per
   // piece) are grown a metre so no sliver of ground is left where two pieces' strips meet.
-  const painted=bays.filter(b=>b.painted),paved=bays.length?clip.dropSmall(clip.union(clip.polygonRegion(bays.filter(b=>!b.painted)),painted.length?clip.offset(clip.polygonRegion(painted),1,{round:true}):[]),1):[];
+  const painted=bays.filter(b=>b.painted);
+  let infill=painted.length?clip.offset(clip.polygonRegion(painted),1,{round:true}):[];
+  // A tram reservation can only reclaim synthetic infill. Keep the
+  // actual pavement, turn pockets, tapers and crossings intact.
+  if (infill.length && tile.railPlan?.reserved?.length) infill=clip.subtract(infill,tile.railPlan.reserved);
+  const paved=bays.length?clip.dropSmall(clip.union(clip.polygonRegion(bays.filter(b=>!b.painted)),infill),1):[];
   // At a staggered opening the carriageway taper can cross the nose.
   // Replace that short stretch of pavement and median together.
   const restored=clip.polygonRegion(fitted);

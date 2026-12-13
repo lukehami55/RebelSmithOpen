@@ -68,11 +68,50 @@ test('a short mapped trolley branch shares a cross-span and suspends both pairs 
   assert.equal(packets['pole.catenary'].count,2);
   assert.equal(packets['wire.trolley'].count,4);
   const {data,count}=packets['wire.hanger'];
-  assert.equal(count,2);
-  for (const i of [0,12]) {
-    assert.ok(Math.abs(data[i+1]-(data[i+2]*.05+5.6))<1e-5);
+  assert.equal(count,4);
+  for (const i of [0,12,24,36]) {
+    const lane=60+Math.sign(data[i+2]-60)*2.75;
+    assert.ok(Math.abs(Math.abs(data[i+2]-lane)-.3)<1e-5);
+    assert.ok(Math.abs(data[i+1]-(lane*.05+5.6))<1e-5);
     assert.ok(data[i+5]>1.58 && data[i+5]<1.8);
   }
+});
+
+test('short rail sections meet at a switch and use only supported overhead',()=>{
+  const put=site((x,z)=>Math.abs(z-60)<5?'road':'sidewalk'),{tile}=put;
+  const rail={points:[[38,60],[51,60]],kind:'tram'};
+  for (const overrides of [{bridge:true},{tunnel:true},{construction:true},{disused:true},{electrified:'rail'},{electrified:'no'}]) {
+    tile.vectors.rails=[{...rail,...overrides}];
+    contactLines(tile,put,[]);
+    assert.equal(put.rows.packets().length,0);
+  }
+  tile.vectors.rails=[rail,{...rail,points:[[51,60],[62,60]]}];
+  contactLines(tile,put,[]);
+  const packets=Object.fromEntries(put.rows.packets().map(q=>[q.kind,q]));
+  const spans=packets['wire.contact'];
+  assert.equal(packets['wire.hanger'].count,2);
+  assert.equal(spans.count,4);
+  for (let i=0;i<spans.count-1;i++) assert.equal(spans.data[i*12]+spans.data[i*12+6],spans.data[(i+1)*12]);
+  assert.equal(spans.data[24],51);
+  const blocked=site((x,z)=>z<55?'sidewalk':'road');
+  blocked.tile.vectors.rails=[rail];
+  contactLines(blocked.tile,blocked,[]);
+  assert.equal(blocked.rows.packets().length,0);
+});
+
+test('a verified boarding strip carries an overhead mast only behind the boarding edge and away from walks',()=>{
+  const run=(pad,paths=[])=>{
+    const put=site(()=>'court'),{tile}=put;
+    tile.vectors={rails:[{points:[[38,60],[51,60]],kind:'tram'}],paths};
+    tile.railPlan={signs:pad?[{x:47,z:64,yaw:Math.PI/2,outer:[[36,61.6],[52,61.6],[52,64.6],[36,64.6]]}]:[]};
+    contactLines(tile,put,[]);
+    return put.rows.packets().find(p=>p.kind==='pole.catenary');
+  };
+  assert.equal(run(false),undefined);
+  const p=run(true);
+  assert.equal(p.count,1);
+  assert.ok(p.data[2]>63.6 && p.data[2]<64.4);
+  assert.equal(run(true,[{box:[36,64,52,64],points:[[36,64],[52,64]]}]),undefined);
 });
 
 test('urban density alone does not extend speculative lighting across a field',()=>{

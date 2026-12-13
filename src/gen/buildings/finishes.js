@@ -85,6 +85,13 @@ export function finishOf(p) {
     case 'strip': case 'retail': case 'bigbox': case 'pad': case 'mainstreet': {
       const pal=retailPalette(g,random,p.district.adobe);
       finish={pal,roof:flatRoof(p,random),tall:random()<.5};
+      if (p.wharf==='tickets') {
+        const mapped=mappedWall(p.b);
+        pal.code=mapped?.clad?WALL[mapped.clad] ?? pal.code:WALL.lap;
+        pal.wall=mapped?.colour ?? (mapped?.clad?pal.wall:mix(pal.wall,rgb('#fbfaf1'),.84));
+        pal.coping=pal.frame=pick(random,['#264961','#355a54','#663831'].map(c=>rgb(c)));
+        pal.base=null;
+      }
       if (kind==='mainstreet') {
         const box=p.reg.box;
         finish.main=mainstreetFinish(p,random,p.front%2?box[2]-box[0]:box[3]-box[1]);

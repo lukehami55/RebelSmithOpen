@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {widthPieces,medianJoint} from './medians.js';
+import {widthPieces,medianJoint,leftBay} from './medians.js';
 import {accessApron} from './access.js';
+
+test('an inferred turn arrow cannot claim a second lane through a median',()=>{
+  const turns={forward:[['left'],['through'],['through']],inferred:true};
+  assert.equal(leftBay({turns}),false);
+  assert.equal(leftBay({turns:{...turns,inferred:false}}),true);
+  assert.equal(leftBay({turns,facts:{turns:{forward:[['left']]}}}),true);
+  assert.equal(leftBay({turns,facts:{hpms:{turnL:2}}}),true);
+});
 
 test('concrete median joints face each other on the same axis and street',()=>{
   const end=(x,z,dir)=>({name:'Main',tip:{mx:x,mz:z,nx:0,nz:dir,gap:4,x,z:z-dir*2,ox:x,oz:z+dir*2},back:{mx:x-dir*2,mz:z}});

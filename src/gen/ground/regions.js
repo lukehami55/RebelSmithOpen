@@ -410,6 +410,7 @@ export function* regionSteps(tile,network,frontage,site) {
   yield;
   const decks=edges.filter(e=>e.bridge && overlaps(e.box,padded));
   const walks=[accessWalks],trails=[],ramps=[],boards=[];
+  if (tile.railPlan?.railOpenings?.length) ramps.push(tile.railPlan.railOpenings);
   // A trailer crosses the car park perimeter here. Cut the actual kerb instead
   // of raising a second slab over it. Include the flare at the approach.
   for (const r of tile.ruralPlan ?? []) if (r.ramp) {

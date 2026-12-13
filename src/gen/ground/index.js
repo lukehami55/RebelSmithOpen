@@ -266,10 +266,11 @@ export function* groundSteps(tile) {
   }
   yield;
   // Courts, play surfaces, pool decks and patios: one mesh, a finish per region.
-  const flats=[];
+  const flats=[],trackBeds=rails?.reserved?.length?[]:null;
   for (const g of regions.flats) {
     if (g.kind!=='flat') continue;
     const packet=surfacePacket(meshRegion(within(g.region),bounds,4),'recSurface',field);
+    if (packet && trackBeds && (g.finish==='concrete' || g.finish==='turf-green')) trackBeds.push(packet);
     if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4,packet.position)));
   }
   const panel=warningPads(meshes,ramps,vectors.paths,bounds,regions,signed,surfaceAt);
@@ -299,7 +300,7 @@ export function* groundSteps(tile) {
   meshes.push(...decks.meshes);
   // A rail bridge's bents keep clear of every street beneath the whole of it, as the distant country's plan of it does (far-bridges.js).
   const railSpans=rails?.bridges ?? [],beneath=e=>overlaps(e.box,padded,e.half) || railSpans.some(b=>overlaps(e.box,b.box,e.half+8));
-  const track=generateRails(tile,rails,field,{roads:network.edges.filter(e=>!e.bridge && e.service!=='driveway' && e.cls!=='track' && beneath(e))});
+  const track=generateRails(tile,rails,field,{trackBeds,roads:network.edges.filter(e=>!e.bridge && e.service!=='driveway' && e.cls!=='track' && beneath(e))});
   const barriers=medianBarriers(tile.medians,tile,field,structures),retaining=buildWalls(walls,tile);
   meshes.push(...track.meshes,...barriers.meshes,...retaining.meshes);
   yield;

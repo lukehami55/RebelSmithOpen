@@ -7,6 +7,13 @@ import {SPECS,TYPES} from '../../game/vehicles/specs.js';
 
 const stalls=Array.from({length:512},(_,i)=>({x:i%32*3,z:Math.floor(i/32)*7,fx:0,fz:1}));
 const rows=(use,long)=>parkCars(stalls.map(p=>({...p,use,long})),[0,0,100,120],()=>0,1).instances[0].data;
+test('kerb paints vary along a run and agree across independently generated tiles',()=>{
+  const run=Array.from({length:28},(_,i)=>({curb:true,x:1,z:i*6.4,fx:0,fz:1}));
+  const draw=(a,b)=>Array.from(parkCars(run,[0,a,2,b],()=>0,1).instances[0].data);
+  const all=draw(0,200);
+  assert.deepEqual(all,[...draw(0,90),...draw(90,200)]);
+  for (let i=12;i<all.length;i+=12) assert.notDeepEqual(all.slice(i+8,i+11),all.slice(i-4,i-1));
+});
 test('land use changes the parked mix without changing who is present, paint or positions',()=>{
   const office=rows('office'),industrial=rows('warehouse'),lake=rows('launch');
   const count=(data,min)=>data.filter((v,i)=>i%12===7 && v>=min).length;

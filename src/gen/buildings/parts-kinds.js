@@ -7,6 +7,7 @@ import {bigBoxWall} from './retail.js';
 import {loadingBank,trailerDoors} from '../industry/loading.js';
 import {ownName} from './signs.js';
 import {nameBoard} from './civic.js';
+import {wharfWall} from './waterfront.js';
 
 const CLAD={[WALL.brick]:16,[WALL.panel]:32,[WALL.concrete]:48,[WALL.stone]:48};
 /** Which dress a building cut into masses wears, or '' for the office towers' own. */
@@ -32,6 +33,7 @@ export function kindWall(sink,v,o) {
   const coping=()=>{if (v.crown) trim(sink,e,s0-.02,s1+.02,y1-.28,y1+.03,0,.06,scale(skin.trim,.8),{skip:'bd',finish:FINISH.metal});};
   if (use==='shed') {
     plain(y0,y1);coping();
+    if (v.ground && !o.main && p.wharf && wharfWall(sink,p,sub,o.tile,{floor:y0,top:y1,seed,...skin,shell:true})) return;
     if (v.ground && len>7 && !o.main) {
       const measured=trailerDoors(sub,o.tile.industryPlan?.parts ?? []);
       if (measured.length || len>14 && (role==='rear' || role==='side' && (p.lots?.[sub.side] ?? 0)>.2))

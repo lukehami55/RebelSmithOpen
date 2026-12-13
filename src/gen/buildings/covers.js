@@ -6,12 +6,13 @@ import {ringEdges} from './flat.js';
 import {mainFront} from './frontage.js';
 import {towerUse} from './finishes.js';
 import {pumpLayout} from '../brands/forecourt.js';
+import {planGallery} from './gallery.js';
 
 const CLEAR={fuel:4.6,carport:2.6,shelter:3.1};
 export const headroom=(kind,h)=>kind==='fuel'?Math.min(5,Math.max(4.5,(h || 5.5)-.9)):CLEAR[kind];
 export const coverHeight=p=>p.clearHeight ?? headroom(p.fuel?'fuel':p.f.area>60?'shelter':'carport',p.massing?.height);
 
-// Only a roof already in the map can become a gallery or a porte-cochère.
+// For mapped roofs, preserve their actual outlines and clearances.
 // A row of centre posts would otherwise stand in the middle of its path.
 function accessUnder(p,plans,tile) {
   if (p.fuel || p.b.kind==='carport' || !p.b.box) return;
@@ -78,6 +79,7 @@ export function coversOf(plans,tile) {
     for (const [x,z] of p.reg.ring) hi=Math.max(hi,tile.rawHeight?.(x,z) ?? 0);
     out.push({id:p.id,outer:p.reg.ring.map(q=>q.slice()),kind,y:hi+coverHeight(p),posts,islands});
   }
+  if (tile?.lidar?.roofs) for (const p of plans) if (p.kind==='mainstreet') planGallery(p,tile,out);
   return out;
 }
 export {CLEAR};

@@ -113,6 +113,11 @@ export function planForm(path,seen) {
   if (seen.kind==='trestle' || path.rail && !path.lifted && !/light_rail|tram|subway/.test(path.kind ?? '') && !path.over && !path.water && L>70 && wet<L*.25 && clear>3) return made('trestle',0,L,[[0,L]],[]);
   // Railways cross streets and creeks on deck girders; girderSpans gives a truss only to a span no bent can shorten.
   if (path.rail) return made('girder',0,L,[[0,L]],[]);
+  // A branching elevated walk shares landings with its approaches.
+  // Continuous side trusses would close the turn into the other branch.
+  // Use the deck outline, which opens parapets at the shared landing.
+  if (path.foot && (/(beam|slab|girder)/.test(s) ||
+      path.edges?.some(({edge})=>edge.a.edges.length>2 || edge.b.edges.length>2))) return null;
   // Trails keep the light spans they were given.
   if ((path.foot || path.rank<2 && wide<5) && L>14 && wide<6.5 && !seen.covered) return made('pony',0,L,spread(0,L,30));
   return null;

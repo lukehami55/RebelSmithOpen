@@ -1,5 +1,6 @@
 // Track kit: ballast, ties and rails along a plan; level crossings; rail bridges.
 import {MeshBuilder} from '../../core/packets.js';
+import {buildSurfaceIndex,sampleSurface} from '../../world/surface-index.js';
 import {lengthOf,pointAt,project} from '../../core/line.js';
 import {isMinor} from '../roads/network.js';
 import {laneOffsets} from '../roads/offsets.js';
@@ -15,17 +16,30 @@ import {wetTest} from './water.js';
 export {planRails,railLayers} from './plan.js';
 const TIE=.56,PANEL=4; // tie spacing, ties in one instanced panel
 const DEEP=1.5;
+// Across an embedded rail, from the groove on the gauge side to the
+// outer jacket. The running head stays centred at the original gauge.
+const GROOVE=[[[1,1],[0,1],[0,1],[1,1]],[[0,1],[1,1],[1,1],[0,1]]];
 
 export function generateRails(tile,rails,field,standing={roads:[]}) {
   const none={meshes:[],instances:[],colliders:[]};
   if (!rails) return none;
   tile.industryTracks=rails.tracks;
   const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s;
-  const bed=new MeshBuilder('ballast'),steel=new MeshBuilder('railSteel'),panel=new MeshBuilder('railPanel'),girder=new MeshBuilder('bridge',{castShadow:true});
+  const embedded=rails.tracks.some(t=>/^(tram|light_rail)$/.test(t.kind));
+  const bed=new MeshBuilder('ballast'),steel=new MeshBuilder('railSteel',{uv:embedded}),panel=new MeshBuilder('railPanel'),girder=new MeshBuilder('bridge',{castShadow:true});
   const railOps={runs:[],crossings:[],gates:[]};
   const rows=new Map(),colliders=[],add=(kind,...v)=>{if (!rows.has(kind)) rows.set(kind,[]);rows.get(kind).push(...v);};
   const paved=(x,z)=>/road|parking|driveway|sidewalk|path/.test(tile.surfaceAt(x,z));
   const at=(p,o,y)=>[p.x-p.dz*o,y,p.z+p.dx*o];
+  // The finished slab interpolates between four-metre grid vertices.
+  // At lowered kerbs it can stand above the sampled height field.
+  // Bucket its triangles once, only for a tile drawing reserved rail.
+  const {trackBeds}=standing;
+  let slab;
+  const slabHeight=(x,z)=>{
+    slab??={bounds:tile.bounds,packets:trackBeds,index:buildSurfaceIndex(trackBeds,tile.bounds)};
+    return sampleSurface(slab,x,z)?.y;
+  };
   const drawn=[],kit=new SpanKit(own,(x,z)=>field.base(x,z),{...standing,built:(x,z)=>tile.surfaceAt(x,z)==='building'});
   for (const path of rails.bridges ?? []) path.plan=planForm(path,readBridge(path,tile.vectors.bridges));
   const planned=p=>p.path?.plan && p.path.plan.form!=='girder',wet=wetTest(tile.evidence?.around?.water ?? tile.vectors.water);
@@ -46,7 +60,15 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
     const {gauge}=track,{list,sunk}=crossingStations(track,tile.bounds,paved),toes=toesOf(track,rails.tracks,list);
     const railY=(p,k,o)=>{
       if (!sunk[k]) return p.y+HEAD;
-      const y=field.base(p.x-p.dz*o,p.z+p.dx*o);
+      const x=p.x-p.dz*o,z=p.z+p.dx*o;
+      // The reservation is a flat surface on the raised side of the
+      // kerb. Seat the embedded head on it, not under its concrete.
+      const fitted=p.reserved && trackBeds?.length;
+      const y=(fitted?slabHeight(x,z):null) ??
+        (p.street && tile.surfaceAt(x,z)==='court'?tile.height(x,z):field.base(x,z));
+      // Allow for crossfall across the 20 cm jacket and for the
+      // chord between adjacent stations, including the slab seam.
+      if (fitted) return y+.021;
       // A side path may cross without having been graded up to the track.
       return p.street?y+.012:p.cross>.5?y+.027:Math.max(y+.027,p.y+HEAD-.06);
     };
@@ -64,7 +86,21 @@ export function generateRails(tile,rails,field,standing={roads:[]}) {
       if (own(mx,mz)) {
         for (const side of [-1,1]) {
           const c=side*gauge/2,ya=railY(a,i-1,c),yb=railY(b,i,c),h=.036,foot=buried?.01:HEAD;
-          steel.quad(at(a,c-h,ya),at(a,c+h,ya),at(b,c+h,yb),at(b,c-h,yb));
+          if (buried && /^(tram|light_rail)$/.test(track.kind)) {
+            const lo=c-(side<0?.07:.13),hi=c+(side<0?.13:.07),uv=GROOVE[side<0?0:1];
+            // A flared boarding edge can crest between the regular
+            // three-metre stations. Split only where the head would sink.
+            if ((a.reserved || b.reserved) && l>1) {
+              const mid={x:mx,z:mz,dx:(a.dx+b.dx)/2,dz:(a.dz+b.dz)/2,street:true,reserved:true};
+              const ym=railY(mid,i,c);
+              if (ym>(ya+yb)/2+.008) {
+                steel.quad(at(a,lo,ya),at(a,hi,ya),at(mid,hi,ym),at(mid,lo,ym),uv);
+                steel.quad(at(mid,lo,ym),at(mid,hi,ym),at(b,hi,yb),at(b,lo,yb),uv);
+                continue;
+              }
+            }
+            steel.quad(at(a,lo,ya),at(a,hi,ya),at(b,hi,yb),at(b,lo,yb),uv);
+          } else steel.quad(at(a,c-h,ya),at(a,c+h,ya),at(b,c+h,yb),at(b,c-h,yb));
           if (!buried) {
             steel.quad(at(a,c+h,ya),at(a,c+h,ya-foot),at(b,c+h,yb-foot),at(b,c+h,yb));
             steel.quad(at(b,c-h,yb),at(b,c-h,yb-foot),at(a,c-h,ya-foot),at(a,c-h,ya));

@@ -301,6 +301,7 @@ export function readWays(segments,origin,bounds) {
     const rail=t.subtype==='rail';
     if (!rail && t.subtype && t.subtype!=='road') continue;
     const common={name:t['@name'] ?? '',segment:id,streetTags:streetTagsOf(t)};
+    if (rail && t.source_tags) common.electrified=parse(t.source_tags).electrified;
     // Route numbers the way carries, and where its signs say it leads.
     if (t.routes || t.destinations) Object.assign(common,{routes:list(t.routes),leads:list(t.destinations)});
     const groups=whole?[dividePieces(id,t,chains[0].points)]:chains.map(c=>{

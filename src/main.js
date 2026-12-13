@@ -67,6 +67,13 @@ const shell=createShell({
     saveSetting(key,value);
     view.apply(key,value);
     if (key==='weather') weather.set(value);
+    if (key==='markets' && params.has(key)) {
+      // A shared link sets the initial choice. Let a later menu selection
+      // survive reloading that link without changing its destination.
+      const url=new URL(location.href);
+      url.searchParams.delete(key);params.delete(key);
+      history.replaceState(null,'',url);
+    }
     if (key==='hands' && game) game.showHands(value!=='off');
     if (key==='fov' && game) game.rig.fov=value;
     if (key==='sound' && game) {if (game.audio.muted!==(value==='off')) game.audio.toggleMute();}
@@ -256,7 +263,8 @@ function open(next) {
   life.reset();
   plants.resetFelled();
   document.title=`${next.name} | RebelSmith OpenWorld`;
-  world.open(origin);
+  // Optional event colliders must never differ between peers.
+  world.open(origin,{markets:!match && settings.markets==='on'});
   horizon.open();
   if (match) return;
   const url=new URL(location.href);

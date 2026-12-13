@@ -5,6 +5,7 @@ import {overlaps} from '../../data/geography.js';
 import {crossings as meet} from '../roads/structures.js';
 import * as clip from '../ground/clip.js';
 import {overWater,wetTest} from './water.js';
+import {transitReservations} from './stops.js';
 
 export const GAUGE={standard:1.435,narrow:1.067},HEAD=.17,BED=.42,TOE=2.7;
 const STEP=3,KERNEL=26,SIGMA=10,MARGIN=110;
@@ -109,6 +110,7 @@ export function planRails(tile,network) {
       }
       const track={kind:c.kind,points:run,list,loose:[a===0 && c.loose?.[0],b===line.length-1 && c.loose?.[1]],gauge:/narrow/.test(c.kind ?? '')?GAUGE.narrow:GAUGE.standard,box:run.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity])};
       track.freight=!c.inactive && /^(rail|standard_gauge|railway)$/.test(c.kind);
+      if (c.inactive) track.inactive=true;
       profile(track,far);
       // A mapped bridge that hardly leaves the ground, with no street beneath, is a filled trestle.
       for (const span of stretches(list,p=>p.bridge)) {
@@ -116,7 +118,7 @@ export function planRails(tile,network) {
         if (high<2.2 && !(wet && span.some(p=>wet(p.x,p.z))) && !streets.some(e=>span.some(p=>p.x>e.box[0]-e.half && p.x<e.box[2]+e.half && p.z>e.box[1]-e.half && p.z<e.box[3]+e.half && project(e.points,p.x,p.z).distance<e.half+1))) for (const p of span) p.bridge=false;
       }
       for (const edge of streets) {
-        const transit=/^(tram|light_rail)$/.test(track.kind ?? ''),margin=edge.half+(transit?9:0);
+        const transit=/^(tram|light_rail)$/.test(track.kind ?? ''),margin=edge.half+(transit?14:0);
         if (!overlaps(edge.box,track.box,margin)) continue;
         for (const m of meet(edge.points,run)) {
           const at=nearest(list,m.t);
@@ -137,7 +139,16 @@ export function planRails(tile,network) {
           const q=project(edge.points,p.x,p.z);
           const dot=Math.abs(q.dx*p.dx+q.dz*p.dz);
           if (transit && q.distance<edge.half+1.6) p.onRoad=true;
-          if (transit && dot>.93 && q.distance<margin && q.s>0 && q.s<edge.length) p.parallel=true;
+          if (transit && dot>.93 && q.distance<margin && q.s>0 && q.s<edge.length) {
+            const gap=q.distance-edge.half;
+            if (gap<9) p.parallel=true;
+            if (gap>1.6 && edge.oneway && !edge.link && edge.rank>=4) {
+              const left=(q.z-p.z)*p.dx-(q.x-p.x)*p.dz<0;
+              const flow=q.dx*p.dx+q.dz*p.dz>0?1:-1;
+              if (left && !(p.leftGap<=gap)) {p.leftGap=gap;p.leftFlow=flow;}
+              if (!left && !(p.rightGap<=gap)) {p.rightGap=gap;p.rightFlow=flow;}
+            }
+          }
           if (q.distance<reach && dot>square) p.street=true;
         }
       }
@@ -157,7 +168,7 @@ export function planRails(tile,network) {
     for (const r of runs) if (r.at(-1).s-r[0].s>=15) for (const p of r) p.green=p.street=true;
   }
   // Street-laid trams on a concrete trackway: where the street as drawn does not reach them, the flats fill in (streets keep theirs).
-  const beds=[];
+  const {boarding:beds=[],...reservation}=transitReservations(tile,transit);
   for (const t of transit) for (const r of stretches(t.list,p=>p.street && !p.bridge)) {
     for (let i=0,j;i<r.length-1;i=j) {
       const green=k=>r[k].green && r[k+1].green;
@@ -170,7 +181,7 @@ export function planRails(tile,network) {
       }
     }
   }
-  return {tracks,bridges,beds,crossings:groupCrossings(crossings),...formation(tile,tracks),
+  return {tracks,bridges,beds,crossings:groupCrossings(crossings),...reservation,...formation(tile,tracks),
     grade(out,lattice) {gradeTracks(out,lattice,tracks,streets);}};
 }
 

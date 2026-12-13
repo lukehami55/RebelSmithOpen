@@ -108,9 +108,10 @@ export function createProps() {
   return {kinds:{...signKinds(make),...poleKinds(make),...furnitureKinds(make),...lotKinds(make),
     wire:make(wireGeometry(),300,false,{wire:true}),
     // Overhead contact lines (gen/props/contact.js): tram and trolleybus wires, the span wires that hold them, steel poles.
-    'wire.contact':make(wireGeometry([0],.06,.011),300,false,{wire:true}),'wire.trolley':make(wireGeometry([-.3,.3],.06,.011,6),300,false,{wire:true}),
-    'wire.hanger':make([-.3,.3].map(x=>rod([x,0,0],[0,1,0],.011,C.black,3)),130,false),
-    'wire.span':make(wireGeometry([0],.22,.009),300,false,{wire:true}),'pole.catenary':make(catenaryPole(),430)},clock};
+    // Every sag chord stays within the conductor radius of its parabola.
+    'wire.contact':make(wireGeometry([0],.06,.015,3),300,false,{wire:true}),'wire.trolley':make(wireGeometry([-.3,.3],.06,.015,4),300,false,{wire:true}),
+    'wire.hanger':make([rod([0,0,0],[0,1,0],.013,C.black,3)],130,false),
+    'wire.span':make(wireGeometry([0],.22,.012,5),300,false,{wire:true}),'pole.catenary':make(catenaryPole(),430)},clock};
 }
 function catenaryPole() {
   return [cyl(.13,.09,8.3,C.dark,0,0,0,8),cyl(.2,.2,.5,C.dark,0,0,0,8),cyl(.1,.06,.2,C.dark,0,8.3,0,6),box(.1,.1,.5,C.steel,0,7.35,.25)];

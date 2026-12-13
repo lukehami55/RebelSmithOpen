@@ -146,7 +146,7 @@ export function laneContext(lane,tiles,index) {
   return {kind,stops:last-first>=45?2:last>=first?1:0};
 }
 /** A kind of vehicle for a lane: heavy, bus, police, or the light mix. */
-export function pickType(lane,h,random,weekend=false) {
+export function pickType(lane,h,random,weekend=false,riding=true) {
   const r=random();
   if (r<truckShare(lane,h)) {
     const free=lane.freeway || lane.cls==='motorway' || lane.cls==='trunk',q=random();
@@ -161,6 +161,12 @@ export function pickType(lane,h,random,weekend=false) {
   }
   if (q>.993) return /primary|secondary|tertiary|motorway|trunk/.test(lane.cls)?'police':'sedan';
   if (q>.9985 && s>0) return 'ambulance';
+  // Substitute a small slice of the light fleet. Draw the normal body
+  // sample either way, keeping demand and the next driver's seed intact.
+  const body=random();
+  if (riding && q>=.08 && q<(weekend?.099:.091) && h>=7 && h<20 && lane.length>=36 &&
+      lane.width>=2.8 && lane.speed>=8 && lane.speed<=24 && !lane.isLink && !lane.link &&
+      !lane.minor && !lane.freeway && !lane.deadEnd && /^(primary|secondary|tertiary)$/.test(lane.cls)) return 'motorcycle';
   let mix=LOCAL[lane.localUse];
   if (!lane.right && !lane.freeway && lane.speed<=17) {
     const hotel=lane.localUse==='hotel',office=lane.localUse==='office' && !weekend;
@@ -168,10 +174,10 @@ export function pickType(lane,h,random,weekend=false) {
     else if ((hotel || office) && h>=9 && h<15) mix=LOCAL.service;
   }
   if (mix) {
-    let w=random()*100;
+    let w=body*100;
     for (let i=0;i<mix.length;i++) if ((w-=mix[i])<=0) return LIGHT[i][0];
   }
-  let w=random()*LIGHT.reduce((t,[,v],i)=>t+v*(i===2 && s===0?2:1),0);
+  let w=body*LIGHT.reduce((t,[,v],i)=>t+v*(i===2 && s===0?2:1),0);
   for (const [i,[k,v]] of LIGHT.entries()) if ((w-=v*(i===2 && s===0?2:1))<=0) return k;
   return 'sedan';
 }

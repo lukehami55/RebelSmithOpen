@@ -14,6 +14,8 @@ import {readRoof} from './read.js';
 import {SIDE} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
 import {assignPlaces,isFuel,recipeFor} from '../brands/match.js';
+import {fold,unfit} from '../brands/names.js';
+import {wharves} from './waterfront.js';
 import {recipeById} from '../brands/catalogue.js';
 import {brandFinish} from '../brands/finish.js';
 import {roofTint} from './roofcolour.js';
@@ -32,6 +34,7 @@ import {fixedOf} from '../../core/fixed.js';
 import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoor,warehouseOffice,mainFront,pickupWindow} from './frontage.js';
 import {ringEdges} from './flat.js';
 import {mainstreetDoor} from './mainstreet.js';
+import {readPublicWalls} from './public-wall.js';
 import {stripDoor} from './shopfront.js';
 
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
@@ -207,6 +210,7 @@ export function planBuildings(tile) {
   for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6 && !overWater(r.b,(tile.vectors.decks ?? []).filter(d=>d.outer && d.kind==='pier').map(d=>({...d,holes:d.holes ?? []})))) {r.kind='canopy';r.slips=true;}
   // Only what this tile draws is cut into masses.
   for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>700 && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside);
+  wharves(records,tile.vectors);
   trade(records,tile.vectors.places ?? []);
   const plans=records.map(r=>planOne(r,tile,ctx,records,owned)).filter(Boolean);
   const covers=coversOf(plans,tile);
@@ -245,11 +249,21 @@ export function clinicalBlock(r,tenants) {
   }
   return count>=2 && count*3>=tenants.length*2;
 }
+// A freestanding branch can be read as a house. Require the independent
+// footprint label and a staffed bank inside it, never just an ATM pin.
+export function namedBranch(r,places) {
+  if (r.kind!=='house' || r.b.part || !r.b.name || !/^(|building|commercial|yes)$/.test(r.b.kind ?? '') ||
+      r.f.area<80 || r.f.area>1500 || r.f.levels>3 || r.f.height>13) return false;
+  const key=fold(r.b.name);
+  return key.length>=4 && places.some(q=>/^(bank|bank_or_credit_union|credit_union)$/.test(q.category) &&
+    q.confidence>=.8 && !unfit(q) && fold(q.name)===key && inside(q.x,q.z,r.reg.ring));
+}
 /** Business records settle what a building is where its outline cannot: one restaurant is no row of shops. */
 function trade(records,places) {
   if (!places.length) return;
   // A chain's counter inside what looks like a house.
   for (const r of records) {
+    if (namedBranch(r,places)) {r.kind='pad';continue;}
     if (!['house','garage','townhouse','apartment','civic','barn','warehouse'].includes(r.kind) || r.b.part || r.f.area<60 || r.f.area>1500 || r.kind==='house' && r.f.lot.parking<.05 && !r.f.lot.aisles) continue;
     const at=places.find(p=>p.brand && p.confidence>.75 && COUNTER.test([p.category,...(p.kinds ?? [])].join(' ')) && recipeFor(p)?.fit && !/atm/.test(p.category) && inside(p.x,p.z,r.reg.ring));
     if (at) r.kind='pad';
@@ -382,6 +396,7 @@ function planOne(r,tile,ctx,records,owned) {
   if (r.storage) p.storage=true;
   if (r.clinic) p.clinic=true;
   if (r.slips) p.slips=true;
+  if (r.wharf) p.wharf=r.wharf;
   p.corner=r.face?.sides.flatMap((s,i)=>s.street?.weight>.5 && s.street.d<24 && s.party<s.len*.4 && i!==side?[i]:[]) ?? [];
   p.biz=r.parts && PUBLIC.test(b.kind) && b.name?null:r.biz ?? null;
   const brand=p.biz?.anchor?.brand?recipeById(p.biz.anchor.brand):null;
@@ -428,7 +443,10 @@ function planOne(r,tile,ctx,records,owned) {
     const paths=tile.vectors.paths ?? [];
     if (kind==='bigbox' || kind==='pad' || kind==='retail' && p.biz?.anchor && p.biz.tenants.length<2) p.door=shopDoor(p,paths) ?? p.door;
     else if (kind==='strip' || kind==='retail') p.door=stripDoor(p,paths) ?? p.door;
-    else if (kind==='mainstreet') p.door=mainstreetDoor(p,paths) ?? p.door;
+    else if (kind==='mainstreet') {
+      readPublicWalls(p,r.face,paths);
+      if (!p.auditorium) p.door=mainstreetDoor(p,paths);
+    }
     else if (kind==='apartment') p.door=apartmentDoor(p,paths) ?? p.door;
     else if (['office','tower','hotel','midrise'].includes(kind)) p.door=lobbyDoor(p,paths) ?? p.door;
     else if (kind==='warehouse' && !p.storage) {

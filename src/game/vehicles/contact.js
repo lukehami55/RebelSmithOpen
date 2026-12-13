@@ -37,6 +37,7 @@ export function contactTexture(specs) {
       const x=u*spec.width,z=centre+v*length;
       const edge=Math.hypot(Math.max(0,u-.29)/.4,Math.max(0,v-.37,-v+rearInset-.37)/.2);
       let shade=(1-smoothstep(0,1,edge))*occlusion;
+      if (spec.motorcycle) shade*=.68*(1-smoothstep(.05,.34,u));
       for (const [track,r,axle,twin] of axles) {
         const side=twin?Math.abs(x-track+r*.32)/.9:Math.abs(x-track)/.55;
         const d=(side*side+(z-axle)**2)/(r*r);

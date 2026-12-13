@@ -58,6 +58,22 @@ const POINT_LISTS={crossing:'crossings',stop:'stops',give_way:'stops',traffic_si
 // tile that owns it decides it (gen/roads/control.js reads 26 m from its nodes).
 const POINT_REACH=64;
 
+// A market is an optional use of a public square. A similarly named
+// business, pedestrian centreline or retail parcel is not a pitch.
+export function marketArea(f,raw) {
+  if (f.type!==3) return null;
+  const t=f.tags,cls=t.class;
+  const market=cls==='marketplace' || raw.amenity==='marketplace';
+  const square=cls==='plaza' || cls==='square' || raw.place==='square';
+  if (!market && !square && cls!=='pedestrian') return null;
+  if ([raw.access ?? t.access,raw.foot ?? t.foot].some(a=>a && !/^(yes|public|permissive|designated)$/.test(a)) ||
+      /^(yes|designated|delivery|permissive)$/.test(raw.motor_vehicle ?? raw.vehicle) ||
+      raw.building || raw.covered==='yes' || raw.indoor==='yes' || /^(indoor|underground|roof)$/.test(raw.location) ||
+      raw.area==='no' || raw.parking || raw.public_transport || raw.railway || raw.construction ||
+      /^(steps|service|footway|cycleway)$/.test(raw.highway)) return null;
+  return market?'marketplace':square?'square':'pedestrian';
+}
+
 // Ground that airfields pave, and what is built in and across water.
 function workOrField(out,f,tags,read,origin,padded) {
   const cls=f.tags.class ?? '';
@@ -140,6 +156,10 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   const read=polygonReader(origin,padded),grow=d=>padded.map((v,i)=>i<2?v-d:v+d),readSite=polygonReader(origin,grow(SITE_REACH)),readGolf=polygonReader(origin,grow(GOLF_REACH));
   const out={...readWays(segments,origin,padded),paved:[],airways:[],works:[],water:[],streams:[],woods:[],land:[],zones:[],parking:[],pitches:[],pools:[],
     playgrounds:[],grounds:[],parkingFar:[],garages:[],barriers:[],farmland:[],wetland:[],sand:[],golf:[],crossings:[],stops:[],signals:[],kitPoints:{crossings:[],stops:[],signals:[]},treeRows:[],bridges:[],errors};
+  const eventArea=(f,tags)=>{
+    const kind=marketArea(f,tags);
+    if (kind) read(out.marketSites??=[],f,'market',{designation:kind});
+  };
   for (const tile of layers[2]) {
     for (const f of tile.water ?? []) {
       if (f.type===3) {
@@ -170,10 +190,12 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
       else if (ZONES.has(f.tags.subtype)) read(out.zones,f,cls,{subtype:f.tags.subtype});
       // Where games are played: parks, schools, dog parks, stadiums.
       if (/^(pedestrian|plaza)$/.test(cls)) read(out.paved,f,'plaza',{surface:tags.surface});
+      if (context.markets) eventArea(f,tags);
       if (GROUNDS.test(cls)) readSite(out.grounds,f,cls,recreationTags(f.tags,tags));
     }
     for (const f of tile.infrastructure ?? []) {
       const tags=(f.raw ?? parse(f.tags.source_tags));
+      if (context.markets) eventArea(f,tags);
       if (f.tags.subtype==='bridge' && f.type!==1 && reaches(f,padded,origin,BRIDGE_REACH)) {readBridgeFeature(out.bridges,f,tags,origin);continue;}
       if (f.type===3 && f.tags.class==='parking' && !['underground','street_side','lane'].includes(tags.parking) && !readDeck(readSite,out,f,tags)) {
         read(out.parking,f,'parking',{surface:f.tags.surface ?? tags.surface,capacity:Number(tags.capacity) || 0});
@@ -206,6 +228,10 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   applyGarages(out,owned,padded);
   // Fences are drawn panel by panel, so every tile a fence crosses must know it.
   const around=discoverLandmarks(layers[2],[],grow(SITE_REACH),origin),wide=around.features;
+  if (out.marketSites?.length) {
+    // Check a neighbouring tile's fixtures before accepting a pitch at a seam.
+    out.marketFixtures=wide.filter(p=>p.point).map(p=>p.point).concat(around.trees);
+  }
   // Evidence of a road's pole line: mapped distribution lines and poles (gen/props).
   out.utilityLines=(around.utilityLines ?? []).map(points=>({points,box:extent(points)}));
   out.powerPoles=wide.filter(f=>f.point && f.kind==='power_pole').map(f=>f.point);

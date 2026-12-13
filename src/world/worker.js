@@ -56,7 +56,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     const mark=name=>{const n=performance.now();timing[name]=Math.round((timing[name] ?? 0)+n-t);t=n;};
     // Evidence that needs only streets and ground starts while pictures are still arriving.
     const started=new Map();
-    const tile=await source.load(tx,tz,origin,controller.signal,{allow,early(partial) {
+    const tile=await source.load(tx,tz,origin,controller.signal,{allow,markets:options.markets,early(partial) {
       for (const kit of kits) if (kit.early) {
         const job=Promise.resolve().then(()=>kit.early(partial,controller.signal));
         job.catch(()=>{});
@@ -246,5 +246,5 @@ self.onmessage=({data})=>{
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
   else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
-  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,canopyCheck:data.canopyCheck};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
+  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,canopyCheck:data.canopyCheck,markets:data.markets===true};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
 };

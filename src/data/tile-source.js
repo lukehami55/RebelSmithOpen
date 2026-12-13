@@ -40,9 +40,9 @@ export class TileSource {
   }
 
   /** early(partial): called once streets and ground are known, while pictures are still on the way. */
-  async load(tx,tz,origin,signal,{early=null,allow=false}={}) {
+  async load(tx,tz,origin,signal,{early=null,allow=false,markets=false}={}) {
     const bounds=tileBounds(tx,tz),padded=[bounds[0]-HALO,bounds[1]-HALO,bounds[2]+HALO,bounds[3]+HALO];
-    const context={signal,count(){},allow},began=performance.now(),took={},geo=geoBounds(bounds,origin);
+    const context={signal,count(){},allow,markets},began=performance.now(),took={},geo=geoBounds(bounds,origin);
     // Which source the tile waited for.
     const lap=(name,job)=>job.then(v=>{took[name]=Math.round(performance.now()-began);return v;});
     const side=(TILE+2*HALO)/DEM_STEP+1;

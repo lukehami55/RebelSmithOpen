@@ -4,12 +4,119 @@ import {planRails,profile,stretches,railLayers} from './plan.js';
 import {generateRails,paintRailLeadIns,sharedWarning} from './index.js';
 import {buildNetwork} from '../roads/network.js';
 import {areaOf,intersect,rectRegion} from '../ground/clip.js';
+import {medianBodies} from '../streetscape/medians.js';
+import {stopSigns} from './stops.js';
 
 const box=points=>[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))];
 const rail=(id,points,extra={})=>({id,points,kind:'standard_gauge',bridge:false,level:0,box:box(points),...extra});
 const street={id:'s',points:[[100,-200],[100,400]],cls:'secondary',service:'',link:false,oneway:0,bridge:false,level:0,name:'Main',box:[100,-200,100,400]};
 const tile=(tx,rails,far=()=>50)=>({bounds:[tx*256,0,tx*256+256,256],padded:[tx*256-64,-64,tx*256+320,320],far,rawHeight:far,vectors:{rails},surfaceAt:x=>Math.abs(x-100)<6?'road':'ballast',height:()=>50});
 const lattice={bounds:[-64,-64],side:193,step:2};
+
+test('a tram stop inside a divided road retains its boarding strip and tracks above the kerb',()=>{
+  const road=(id,x,reverse=false)=>{
+    const points=[[x,0],[x,250]];
+    if (reverse) points.reverse();
+    return {...street,id,points,box:box(points),oneway:1};
+  };
+  const t=tile(0,[rail('rail',[[100,0],[100,250]],{kind:'tram'})]);
+  const a=road('south',90),b=road('north',110,true);
+  const net=buildNetwork([a,b]);
+  const stop={kind:'platform',cls:'stop_position',raw:{railway:'tram_stop'},name:'Market',point:[100,127],box:[100,127,100,127]};
+  t.vectors.sites=[stop];t.decisions={};
+  const old=medianBodies(t,net,[]);
+  t.railPlan=planRails(t,net);
+  const m=medianBodies(t,net,[]),reserved=t.railPlan.reserved;
+  assert.ok(reserved?.length);
+  assert.ok(areaOf(intersect(reserved,old.bays))>200);
+  assert.equal(areaOf(intersect(reserved,m.bays)),0);
+  t.surfaceAt=()=>'court';t.height=()=>50.15;
+  const signs=stopSigns(t,{parts:[]});
+  assert.equal(signs.length,1);
+  const [q]=signs;
+  assert.equal(q.name,'Market');
+  assert.ok(Math.abs(q.x-100)>3 && Math.abs(q.x-100)<4.6);
+  assert.deepEqual(stopSigns(t,{parts:signs}),[]);
+  const steel=generateRails(t,t.railPlan,{base:()=>50}).meshes.find(m=>m.material==='railSteel');
+  assert.ok(steel.position.some((y,i)=>i%3===1 && Math.abs(y-50.162)<1e-4));
+  const groove=steel.uv.findIndex((u,i)=>i%2 && u===1)-1;
+  assert.ok(groove>=0);
+  const i=groove/2*3;
+  assert.ok(Math.abs(Math.abs(steel.position[i]-steel.position[i+3])-.2)<.001);
+  assert.deepEqual(Array.from(steel.uv.slice(groove,groove+4)),[1,1,0,1]);
+  // A raised point halfway between surveyed stations stays under the
+  // running head. No flat segment needs extra triangles.
+  const run=t.railPlan.tracks[0].list.filter(p=>p.reserved);
+  const z=(run[2].z+run[3].z)/2;
+  t.height=(_,v)=>50.15+.06*Math.max(0,1-Math.abs(v-z));
+  const crest=generateRails(t,t.railPlan,{base:()=>50}).meshes.find(m=>m.material==='railSteel');
+  assert.ok(crest.position.some((y,i)=>i%3===1 && Math.abs(y-50.222)<1e-4));
+  assert.equal(crest.index.length-steel.index.length,12);
+  t.surfaceAt=()=>'road';
+  assert.deepEqual(stopSigns(t,{parts:[]}),[]);
+  t.surfaceAt=()=>'court';
+  t.vectors.paths=[{points:[[90,q.z],[110,q.z]],box:[90,q.z,110,q.z]}];
+  assert.deepEqual(stopSigns(t,{parts:[]}),[]);
+  for (const roads of [[a],[a,road('same',110)],[a,b,road('mixed',100)]]) {
+    assert.equal(planRails(t,buildNetwork(roads)).reserved,undefined);
+  }
+  t.vectors.sites=[{...stop,raw:{bus:'yes'}}];
+  assert.equal(planRails(t,net).reserved,undefined);
+});
+
+test('a mapped switch within a tram reservation stays embedded, an independent track keeps its ties',()=>{
+  const tram=(id,points)=>rail(id,points,{kind:'tram'});
+  const lines=[tram('a',[[98,0],[98,250]]),tram('b',[[102,250],[102,0]]),
+    tram('switch',[[98,75],[102,109]]),tram('parallel',[[104,75],[104,109]])];
+  const t=tile(0,lines);
+  t.vectors.sites=[[98,65],[102,120]].map(([x,z])=>({kind:'platform',cls:'tram_stop',point:[x,z],box:[x,z,x,z]}));
+  const road=(id,points)=>({...street,id,points,box:box(points),oneway:1});
+  const net=buildNetwork([road('north',[[87,250],[87,0]]),road('south',[[113,0],[113,250]])]);
+  const plan=planRails(t,net),[branch,separate]=plan.tracks.slice(2);
+  assert.ok(branch.list.every(p=>p.street && p.reserved));
+  assert.ok(separate.list.every(p=>!p.reserved && !p.street));
+  t.surfaceAt=()=>'court';
+  const mesh=generateRails(t,{...plan,tracks:[branch]},{base:()=>50});
+  assert.ok(!mesh.instances.some(i=>i.kind==='rail.ties'));
+  assert.ok(!mesh.meshes.some(m=>m.material==='ballast'));
+  // A four-metre pour can bridge a lowered section of the field.
+  // Fit both grooves to the actual triangles, never the lower raster.
+  const trackBeds=[{material:'recSurface',position:new Float32Array([
+    95,50.06,70,105,50.06,70,95,50.14,110,105,50.14,110]),index:[0,1,2,2,1,3]}];
+  const fitted=generateRails(t,{...plan,tracks:[branch]},{base:()=>50},{roads:[],trackBeds});
+  const steel=fitted.meshes.find(m=>m.material==='railSteel');
+  assert.equal(steel.index.length,mesh.meshes.find(m=>m.material==='railSteel').index.length);
+  for (let k=0;k<steel.position.length;k+=3) {
+    const h=50.06+.002*(steel.position[k+2]-70);
+    assert.ok(steel.position[k+1]>h && steel.position[k+1]<h+.03);
+  }
+});
+
+test('adjacent tram reservations share a slab only on their common run and stop for a crossing',()=>{
+  const tracks=[98,102].map((x,i)=>rail(i,i?[[x,250],[x,0]]:[[x,0],[x,250]],{kind:'tram'}));
+  const t=tile(0,tracks);
+  t.vectors.sites=[98,102].map(x=>({kind:'platform',cls:'tram_stop',point:[x,90],box:[x,90,x,90]}));
+  const road=(id,points)=>({...street,id,points,box:box(points),oneway:1});
+  const net=buildNetwork([road('north',[[89,250],[89,0]]),road('south',[[111,0],[111,250]]),road('cross',[[0,126],[240,126]])]);
+  const centre=plan=>areaOf(intersect(plan.reserved,rectRegion([99.7,70,100.3,104])));
+  const paired=planRails(t,net);
+  assert.ok(centre(paired)>20);
+  assert.equal(areaOf(intersect(paired.reserved,rectRegion([97,124,103,128]))),0);
+  t.vectors.sites.pop();
+  assert.equal(centre(planRails(t,net)),0);
+});
+
+test('a crossing divides the verified grass reservation without removing any pavement over the rails',()=>{
+  const t=tile(0,[rail('rail',[[100,0],[100,250]],{kind:'light_rail'})]);
+  t.imagery={ndvi:()=>.65};
+  const road=(id,points)=>({...street,id,points,box:box(points),oneway:1});
+  const net=buildNetwork([road('north',[[90,250],[90,0]]),road('south',[[110,0],[110,250]]),road('cross',[[0,126],[240,126]])]);
+  const {reserved,beds,signs}=planRails(t,net);
+  assert.deepEqual(signs,[]);
+  assert.ok(beds.some(p=>p.finish==='turf-green'));
+  assert.ok(areaOf(intersect(reserved,rectRegion([99,45,101,85])))>75);
+  assert.equal(areaOf(intersect(reserved,rectRegion([97,120,103,132]))),0);
+});
 
 test('only a sustained green reservation outside the roadway gets a planted track bed',()=>{
   for (const kind of ['tram','light_rail']) for (const [offset,green] of [[0,true],[4,true],[4,false]]) {

@@ -14,6 +14,7 @@ import {rasterFootprints} from './footprints.js';
 import {wiresOf} from './wires.js';
 import {canopyModel,cellFor,measureCrowns,segmentCrowns,treePoints} from './canopy.js';
 import {measureRoof} from './roofs.js';
+import {ledgeGrid,ledgesOf} from './ledges.js';
 import {uprightProfile} from './profile.js';
 import {decoded} from '../decode-log.js';
 import {breathe} from '../../world/turns.js';
@@ -182,11 +183,7 @@ export class LidarSource {
     const footprints=rasterFootprints(buildings,roofBox);
     const profile=classProfile(points,footprints.at);
 
-    const members=buildings.map(()=>[]);
-    for (let i=0;i<points.n;i++) {
-      const at=footprints.at(points.x[i],points.z[i]);
-      if (at>=0) members[at].push(i);
-    }
+    const {members,ledges,vehicles,inside}=surveyCells(points,roofBox,footprints,profile,buildings,bounds);
     await rest();
     const roofs={},tops=new Float64Array(buildings.length).fill(NaN),absent=[];
     buildings.forEach((building,k)=>{
@@ -195,13 +192,15 @@ export class LidarSource {
       if (roof?.absent) absent.push(building.id);
       else if (roof) {
         tops[k]=Math.max(roof.p95,roof.ridge);
-        if (cx>=bounds[0] && cx<bounds[2] && cz>=bounds[1] && cz<bounds[3]) roofs[building.id]=roof;
+        if (cx>=bounds[0] && cx<bounds[2] && cz>=bounds[1] && cz<bounds[3]) {
+          const strips=ledgesOf(ledges,building,roof);
+          if (strips) roof.ledges=strips;
+          roofs[building.id]=roof;
+        }
       }
     });
 
     await rest();
-    let inside=0;
-    for (let i=0;i<points.n;i++) inside+=Number(points.x[i]>=bounds[0] && points.x[i]<bounds[2] && points.z[i]>=bounds[1] && points.z[i]<bounds[3]);
     const density=inside/((bounds[2]-bounds[0])*(bounds[3]-bounds[1])),cell=cellFor(density);
     const picked=treePoints(points,profile,footprints,k=>tops[k]);
     const model=canopyModel(points,picked,canopyBox,cell);
@@ -221,7 +220,6 @@ export class LidarSource {
     }
     // Overhead wires along the streets (props: where a pole line runs).
     const wires=wiresOf(points,footprints,bounds);
-    const vehicles=vehicleCells(points,roofBox,footprints,profile);
     return {project:project.name,year:project.year || null,canopies,roofs,towers,wires,vehicles,stats,...(debug?{model,points}:{})};
   }
 }
@@ -233,19 +231,27 @@ const nodeUrl=(project,key)=>`${project.url}ept-data/${key}.laz`;
  * returns (2.8-4.6 m) and returns from the ground itself, counted per cell outside buildings and, where the survey classifies
  * vegetation, outside it. Lots read parked rows from it (gen/ground/lots). {bounds, step, cols, rows, car, tall, bare}
  */
-function vehicleCells(points,box,footprints,profile) {
-  const step=1,[w,n,e,s]=box,cols=Math.ceil((e-w)/step),rows=Math.ceil((s-n)/step),car=new Uint8Array(cols*rows),tall=new Uint8Array(cols*rows),bare=new Uint8Array(cols*rows);
+// Reuse one footprint lookup per point for roof membership, the exterior
+// survey and parking evidence. Only the vehicle layers leave this worker.
+export function surveyCells(points,box,footprints,profile,buildings,bounds) {
+  const [w,n,e,s]=box,cols=Math.ceil(e-w),rows=Math.ceil(s-n);
+  const car=new Uint8Array(cols*rows),tall=new Uint8Array(cols*rows),bare=new Uint8Array(cols*rows);
+  const members=buildings.map(()=>[]),ledges=ledgeGrid(buildings,box);
+  const [left,top,right,bottom]=bounds;
+  let inside=0;
   for (let i=0;i<points.n;i++) {
-    const h=points.hag[i];
-    if (!(h<4.6) || footprints.at(points.x[i],points.z[i])>=0) continue;
-    const c=points.cls[i];
-    if (profile.vegetation && c>=3 && c<=5) continue;
-    const k=Math.floor((points.x[i]-w)/step),j=Math.floor((points.z[i]-n)/step);
+    const x=points.x[i],z=points.z[i],at=footprints.at(x,z);
+    if (x>=left && x<right && z>=top && z<bottom) inside++;
+    if (at>=0) {members[at].push(i);continue;}
+    const h=points.hag[i],c=points.cls[i];
+    if (!(h<4.6 || ledges && h<=6) || profile.vegetation && c>=3 && c<=5) continue;
+    const k=Math.floor(x-w),j=Math.floor(z-n);
     if (k<0 || j<0 || k>=cols || j>=rows) continue;
     const o=j*cols+k;
+    if (ledges && h>=3 && (c<2 || c===6)) ledges.data[o]=Math.max(ledges.data[o],Math.round(h*10));
     if (h<.35) {if (bare[o]<255) bare[o]++;}
     else if (h>=.8 && h<=2.4) {if (car[o]<255) car[o]++;}
-    else if (h>=2.8) {if (tall[o]<255) tall[o]++;}
+    else if (h>=2.8 && h<4.6) {if (tall[o]<255) tall[o]++;}
   }
-  return {bounds:box,step,cols,rows,car,tall,bare};
+  return {vehicles:{bounds:box,step:1,cols,rows,car,tall,bare},members,ledges,inside};
 }

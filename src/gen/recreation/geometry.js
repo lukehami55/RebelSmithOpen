@@ -164,6 +164,26 @@ export function boxInside(b,shape,margin=0) {
   }
   return true;
 }
+/** Strict fit including tiny holes between the probes of boxInside.
+ * The box centre is inside and no boundary segment touches the padded
+ * rectangle. Work in the frame of the box without clipping any rings. */
+export function wholeBoxInside(b,shape,margin=0) {
+  if (!insideShape(b.x,b.z,shape)) return false;
+  const w=b.hu+margin,h=b.hv+margin;
+  const touches=ring=>{
+    const a=ring[ring.length-1];
+    if (!a) return false;
+    let u=(a[0]-b.x)*b.ux+(a[1]-b.z)*b.uz,v=(a[1]-b.z)*b.ux-(a[0]-b.x)*b.uz;
+    for (const p of ring) {
+      const x=(p[0]-b.x)*b.ux+(p[1]-b.z)*b.uz,z=(p[1]-b.z)*b.ux-(p[0]-b.x)*b.uz;
+      if (!(x<-w && u<-w || x>w && u>w || z<-h && v<-h || z>h && v>h) &&
+          segmentMeetsBox(u,v,x-u,z-v,-w,-h,w,h)) return true;
+      u=x;v=z;
+    }
+    return false;
+  };
+  return !touches(shape.outer) && !shape.holes?.some(touches);
+}
 export const boundsOf=ring=>{
   const b=[Infinity,Infinity,-Infinity,-Infinity];
   for (const [x,z] of ring) {b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],z);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],z);}

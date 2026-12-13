@@ -7,6 +7,7 @@ import {canopyModel,dropLinear,fillPits,measureCrowns,segmentCrowns,treePoints} 
 import {fitPlane,measureRoof,segmentPlanes} from './roofs.js';
 import {applyDatum,classProfile} from './points.js';
 import {rasterFootprints} from './footprints.js';
+import {surveyCells} from './index.js';
 import {mercatorFrame} from './frame.js';
 import {computeWorldOrigin,toGeo} from '../geography.js';
 import {rng} from '../../core/rng.js';
@@ -21,6 +22,28 @@ function cloud(list) {
   return out;
 }
 const none=rasterFootprints([],[0,0,60,60]);
+test('shared survey pass keeps vehicle bands, roof indices, tile density and outside strips independent',()=>{
+  const box=[-1,-1,3,3],buildings=[{area:200}],data=cloud([
+    {x:0,z:0,y:4},{x:-.2,z:.1,y:.1},{x:.5,z:.5,y:1},{x:.6,z:.6,y:3.4},
+    {x:.3,z:.3,y:5.2,cls:6},{x:.2,z:.2,y:5.8,cls:5},{x:2,z:1,y:1,cls:4},
+    {x:3,z:0,y:3.5},...Array(260).fill({x:1,z:1,y:.1}),
+  ]);
+  let calls=0;
+  const footprints={at(x,z){calls++;return x===0 && z===0?0:-1;}};
+  const {vehicles,members,ledges,inside}=surveyCells(data,box,footprints,{vegetation:true},buildings,[0,0,2,2]);
+  assert.equal(calls,data.n);
+  assert.equal(inside,data.n-3);
+  assert.deepEqual(members,[[0]]);
+  assert.equal(vehicles.bare[4],1);
+  assert.equal(vehicles.bare[10],255);
+  assert.equal(vehicles.car[5],1);
+  assert.equal(vehicles.car[11],0);
+  assert.equal(vehicles.tall[5],1);
+  assert.equal(vehicles.tall[8],0);
+  assert.equal(ledges.data[5],52);
+  assert.equal(ledges.data[8],0);
+  assert.equal(surveyCells(data,box,none,{vegetation:false},[],box).ledges,null);
+});
 function tree(random,cx,cz,height,radius,count) {
   return Array.from({length:count},()=>{
     const r=radius*Math.sqrt(random()),t=random()*2*Math.PI;

@@ -150,6 +150,15 @@ const PAINTS=[
   [[.04,.09,.2],5],[[.018,.041,.083],3],[[.25,.02,.02],4],[[.152,.017,.031],3],
   [[.07,.09,.07],3],[[.3,.24,.16],3],[[.02,.12,.2],4],
 ];
+// Draw adjacent parallel bays from different parts of the same palette.
+// Use distance along the dominant world axis rather than iteration order,
+// so a missing bay or a tile boundary cannot reshuffle the row.
+function parkedPaint(p,a,b,random) {
+  if (!p.curb || p.long) return weighted(random,PAINTS);
+  const run=Math.abs(p.fx)>Math.abs(p.fz)?a:b;
+  const phase=run*.061+random()*.19+(p.fx+p.fz<0?.44:0);
+  return weighted(()=>phase-Math.floor(phase),PAINTS);
+}
 // Order is the fleet's: sedan, hatch, suv, pickup, van, truck.
 const BODIES=[[0,30],[1,12],[2,36],[3,17],[4,5]];
 // Front and rear of each parked body from its origin (game/vehicles/specs.js: sedan/coupe, hatch, suv/minivan, pickup, van).
@@ -299,7 +308,7 @@ export function parkCars(stalls,bounds,height,occupancy,origin=null) {
     const x=p.x+p.fx*f-p.fz*r,z=p.z+p.fz*f+p.fx*r,y=height(x,z);
     const slope=Math.atan2(height(x+p.fx*nose*1.35,z+p.fz*nose*1.35)-height(x-p.fx*nose*1.35,z-p.fz*nose*1.35),2.7);
     // Whose car (fleet.js HERE): the hour decides which of them are there.
-    data.push(x,y,z,Math.atan2(p.fx*nose,p.fz*nose)+angle,1,p.park ?? ('curb' in p?3:p.occupancy!=null?2:1),1,body,...weighted(random,PAINTS),-slope);
+    data.push(x,y,z,Math.atan2(p.fx*nose,p.fz*nose)+angle,1,p.park ?? ('curb' in p?3:p.occupancy!=null?2:1),1,body,...parkedPaint(p,a,b,random),-slope);
     colliders.push({type:'prism',kind:'car',y0:y-.2,y1:y+1.5,ring:[[-2.2,-.88],[2.2,-.88],[2.2,.88],[-2.2,.88]].map(([a,b])=>[x+p.fx*a-p.fz*b,z+p.fz*a+p.fx*b])});
   }
   const rigs=parkRigs(stalls,bounds,height,origin);

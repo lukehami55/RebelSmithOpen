@@ -9,6 +9,7 @@ import {SKIN_EMISSIVE,SKIN_FRAGMENT,SKIN_PARS} from './skin-shader.js';
 import {WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
 import {env} from '../../render/environment.js';
 import {seasonal} from '../../render/season-shade.js';
+import {RIDER_PARS,RIDER_POSE} from './rider-shader.js';
 
 /** A kind of vehicle's skin as two textures and the numbers its shader needs. */
 export function skinUniforms(type) {
@@ -33,7 +34,7 @@ export function skinUniforms(type) {
 const SECOND={police:[.72,.73,.74],ambulance:[.5,.03,.03],bus:[.03,.12,.32]};
 
 /** Vehicle surface material. `uniforms` {uViewer, uTime} are shared by every tier. */
-export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=false}={}) {
+export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=false,motorcycle=false}={}) {
   const m=new THREE.MeshStandardMaterial({roughness:1,metalness:1,envMapIntensity:1});
   m.defines={...m.defines,...(wheel?{WHEEL:1}:{}),...(skin?{SKIN:1}:{}),...(skin && inside?{INTERIOR:1}:{})};
   const uBand={value:new THREE.Vector4(...band)};
@@ -72,6 +73,10 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       vFacing=mat3(modelMatrix)*mat3(instanceMatrix);vEye=(uViewer-(modelMatrix*instanceMatrix)[3].xyz)*vFacing;
       #endif
       #endif`);
+    if (motorcycle) shader.vertexShader=shader.vertexShader
+      .replace('#include <common>','#include <common>\n'+RIDER_PARS)
+      .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\n'+RIDER_POSE)
+      .replace('transformed=wearCrush(transformed,aEdge,aWear);','transformed=bikePoint;vWear.xyz=vec3(0.);');
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
       uniform vec4 uBand;uniform float uNight,uFilm,uShower,uSalt;
       varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;varying vec4 vWear;varying vec3 vAt;varying vec2 vEdge;varying float vStand;float seasonCar=0.;
@@ -134,6 +139,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-5'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'');
+  m.customProgramCacheKey=()=>'game-vehicle-5'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
   return m;
 }
