@@ -7,7 +7,7 @@ import {Poser,strideOf} from './pose.js';
 import {seatPose} from './seated.js';
 import {readPerson} from './character.js';
 import {hypot3} from '../core/math.js';
-import {workHelmet,breathingMask,tornCollar,INFECTED_PARS,INFECTED_SKIN} from './infected.js';
+import {workHelmet,breathingMask,tornCollar,salvageRig,INFECTED_PARS,INFECTED_SKIN} from './infected.js';
 
 export const PEOPLE=['man1','man2','man3','woman1','woman2'];
 // clip: frames, seconds of natural loop (walk and run are driven by distance instead)
@@ -168,7 +168,8 @@ export function createCrowd(scene,assets) {
       .translate(x,.255+.054*Math.sin(i*4)+x*.24,.219+.154*Math.cos(a));
   }));
   const helmet=accessory(workHelmet()),mask=accessory(breathingMask()),collar=accessory(tornCollar());
-  const accessories=[hat,pack,mantle,helmet,mask,collar];
+  const salvage=accessory(salvageRig());
+  const accessories=[hat,pack,mantle,helmet,mask,collar,salvage];
   const gearMatrix=new THREE.Matrix4(),color=new THREE.Color();
   function wear(mesh,rows,p) {
     if (mesh.count>=mesh.instanceMatrix.count) return;
@@ -292,6 +293,7 @@ export function createCrowd(scene,assets) {
           if(p.id%4===1) wear(helmet,s.gear.hat,p);
           if(p.id%4===0) wear(mask,s.gear.hat,p);
           if(p.id%4===2) wear(collar,s.gear.pack,p);
+          if(p.id%4===3) wear(salvage,s.gear.pack,p);
         }
         for (let k=0;k<3;k++) if (d>BANDS[k][0] && d<BANDS[k][3]) push(s.lods[k],p);
         if (!(p.fade>.5)) push(s.caster,p);

@@ -47,12 +47,52 @@ export function breathingMask() {
       add(new T.CylinderGeometry(r,r,.019,18),c,x,-.057,z,Math.PI/2,s*.19);
     }
     pad(lens,x,-.043,.141,.031,.004,.003,0,0,.27);
+    // A fractured pane on one side, a deep-set amber glint behind the other.
+    if(s>0) {
+      for(const [dx,dy,angle] of [[-.008,.001,-.32],[.002,-.013,.96],[.009,.002,-.86]])
+        pad(0xb1a88a,x+dx,-.058+dy,.142,.002,.023,.002,0,.18,angle);
+    } else {
+      add(new T.SphereGeometry(.009,10,6).scale(1,.69,.5),0xff6b13,x,-.063,.141);
+    }
+    add(new T.TorusGeometry(.036,.0024,5,20),metal,x,-.057,.136,0,s*.19);
+    pad(metal,s*.09,-.083,.08,.017,.026,.033,-s*.12);
     for(const h of [-.073,-.123]) pad(rubber,s*.089,h,.034,.013,.02,.151,-s*.07);
   }
   for(let j=0;j<6;j++) add(new T.CylinderGeometry(.039,.039,.012,16),
     j%2?metal:rubber,-.021,-.135-.002*j,.151+j*.009,1.37,-.14);
   add(new T.CylinderGeometry(.034,.034,.012,18),rubber,-.022,-.147,.206,1.37,-.14);
   for(let j=-2;j<=2;j++) pad(metal,-.023,-.148+.009*j,.214+.002*j,.052-.003*j*j,.002,.002,0,-.14);
+  return parts;
+}
+
+// A lost recovery crew. Broken harness, inspection tag, rolled blanket and
+// two trailing webbing ends follow the baked chest rather than world axes.
+export function salvageRig() {
+  const {pad,add,parts}=pieces();
+  const canvas=0x463d32,edge=0x261f1b,leather=0x734330,tape=0xc2ad79,brass=0xa5814c;
+  pad(edge,0,.136,.062,.325,.38,.186,.08);
+  pad(canvas,0,.156,-.014,.293,.317,.114,.09);
+  pad(leather,.009,.119,-.074,.249,.172,.061,.12,0,-.055);
+  for(const s of [-1,1]) {
+    // The loops run over each shoulder, narrowing across the chest.
+    const strap=new T.CatmullRomCurve3([[.11,-.013,.019],[.126,.248,.052],[.132,.319,.182],
+      [.139,.296,.279],[.125,.216,.343],[.093,.105,.377],[.125,-.024,.338],[.156,-.072,.225],[.129,-.048,.069]]
+      .map(([x,y,z])=>new T.Vector3(x*s,y,z)),true);
+    for(const [dx,tint,r] of [[0,canvas,.017],[-.018,edge,.006],[.018,edge,.006]]) {
+      add(new T.TubeGeometry(strap,22,r,6,true),tint,dx,0,0);
+    }
+    pad(tape,s*.129,.225,.359,.033,.077,.009,-.3,0,-s*.28);
+    pad(brass,s*.103,.136,.388,.051,.052,.015,-.11,0,-s*.27);
+    pad(edge,s*.103,.136,.397,.031,.033,.005,-.11,0,-s*.27);
+    pad(leather,s*.12,.017,.374,.027,s>0?.18:.106,.01,.19,0,s*.2);
+    pad(edge,s*.088,.152,-.106,.023,.279,.012,.09);
+    pad(brass,s*.088,.094,-.12,.031,.032,.013);
+  }
+  add(new T.CylinderGeometry(.061,.061,.374,18),0x595238,0,.298,-.006,.11,0,1.48);
+  for(const s of [-1,1]) add(new T.CylinderGeometry(.064,.064,.025,18),edge,s*.093,.29+s*.01,-.006,.11,0,1.48);
+  pad(edge,-.063,.069,.386,.08,.103,.015,.03,0,-.23);
+  pad(0xc9bd98,-.063,.066,.396,.069,.081,.007,.03,0,-.23);
+  for(let i=0;i<3;i++) pad(canvas,-.064-i*.003,.068-i*.013,.401,.044,.004,.002,0,0,-.23);
   return parts;
 }
 
@@ -115,6 +155,14 @@ export const INFECTED_SKIN=/* glsl */`
     cloth=mix(cloth,mix(dye,vec3(.61,.62,.49),tape),vest*.94);
     reflective=tape*vest;
   }
+  if(role>2.5) {
+    float seam=abs(p.x+.007*sin(p.y*24.));
+    float placket=1.-smoothstep(.007,.016,seam);
+    float piping=1.-smoothstep(.008,.014,abs(p.y+.527+.04*p.x+.012*noise));
+    cloth=mix(cloth,vec3(.19,.078,.041)*(.55+noise),.78);
+    cloth*=1.-.62*placket;
+    cloth+=vec3(.34,.24,.13)*piping*smoothstep(.24,.54,grain);
+  }
   cloth*=.66+.22*noise+.23*grain;
   cloth*=1.-.26*pow(.5+.5*sin(88.*p.y+5.*mud+3.*sin(21.*p.x)),4.);
   cloth=mix(cloth,vec3(.057,.015,.009),bruise*.88);
@@ -129,9 +177,11 @@ export const INFECTED_SKIN=/* glsl */`
   float mouth=length(vec2(p.x,1.71*mouthY));
   float jaw=(1.-smoothstep(.029,.05,mouth))*face;
   float teeth=smoothstep(.2,.35,fract((p.x+.1)*112.))*(1.-smoothstep(.004,.011,abs(abs(mouthY)-.012)));
-  base*=1.-.93*face*socket;
+  float hollow=1.-smoothstep(.01,.041,length(vec2(abs(p.x)-.047,p.y+.163)));
+  float cracks=smoothstep(.7,.87,noise)*smoothstep(.39,.68,grain);
+  base*=1.-face*clamp(.93*socket+.54*hollow+.41*cracks,0.,.97);
   base=mix(base,vec3(.013,.004,.003)+teeth*vec3(.28,.222,.13)*(.5+noise),jaw);
-  ember=face*(1.-smoothstep(.003,.01,eye)+.032*socket);
+  ember=face*(1.-smoothstep(.003,.012,eye)+.074*socket);
   diffuseColor.rgb=base;
   rotGloss=mix(.78,.39,raw+socket*.18)-.4*reflective;
 `;

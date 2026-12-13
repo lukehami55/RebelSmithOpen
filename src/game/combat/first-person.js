@@ -5,6 +5,7 @@ import {clamp,damp,lerp,smoothstep} from '../core/math.js';
 import {MUZZLE} from '../character/character.js';
 import {RELOAD} from './weapon.js';
 import {energyCells} from '../zombies/energy.js';
+import {createPatina,spentCells} from '../zombies/patina.js';
 import {createSleeves} from '../character/sleeves.js';
 
 const patched=new WeakSet();
@@ -57,10 +58,11 @@ const HAND_E=[
 export function createFirstPerson(scene,assets) {
   const group=new THREE.Group(),pivot=new THREE.Group();
   const cells=energyCells(pivot,squeezeDepth);
+  const patina=createPatina(),spent=spentCells(group,squeezeDepth);
   const sleeves=createSleeves(squeezeDepth);
   group.add(pivot);group.name='First-person carbine';group.visible=false;
   scene.add(group);
-  let magazine=null,leftArm=null,stock=null,bolt=null,handle=null,trigger=null,ready=false,lastRound=0;
+  let magazine=null,leftArm=null,stock=null,bolt=null,handle=null,trigger=null,ready=false;
   const rest=new Map(),q=new THREE.Quaternion(),X=new THREE.Vector3(1,0,0),Z=new THREE.Vector3(0,0,1),muzzle=new THREE.Vector3();
   const st={draw:0,ads:0,kick:0,kickV:0,side:0,sideV:0,climb:0,block:0,sprint:0,swayX:0,swayY:0,tilt:0,carrier:0,pull:0,breathe:0,bobX:0,bobY:0};
   assets.load('fps-m4a1-arms.glb').then(gltf=>{
@@ -73,6 +75,7 @@ export function createFirstPerson(scene,assets) {
       o.material.envMapIntensity=.8;
       squeezeDepth(o.material);
       if (/skin/i.test(o.material.name)) sleeves.attach(o);
+      else patina.attach(o.material);
       o.castShadow=false;o.receiveShadow=false;o.frustumCulled=false;o.renderOrder=20;
       if (o.name==='Magazine') magazine=o;
       if (o.name==='Stock') stock=o;
@@ -89,6 +92,7 @@ export function createFirstPerson(scene,assets) {
   /** w: weapon state; move: {speed, phase, grounded, landing, sprinting}; look: mouse motion this frame (radians). */
   function update(dt,camera,w,move,lookX=0,lookY=0,blocked=0) {
     cells.update(w);
+    patina.update(w);
     sleeves.update(w);
     st.draw=damp(st.draw,w.drawn?1:0,w.drawn?9:13,dt);
     st.ads=damp(st.ads,w.aiming?1:0,13,dt);
@@ -150,12 +154,12 @@ export function createFirstPerson(scene,assets) {
     if (handle) offset(handle,0,0,Math.max(0,st.carrier-.6)*.006);
     if (trigger) {const [,o]=rest.get(trigger);trigger.quaternion.copy(o).multiply(q.setFromAxisAngle(X,-st.pull*.22));}
     if (stock) stock.visible=a<.4;
-    void lastRound;
+    spent.update(dt,w,pivot);
     group.updateMatrixWorld(true);
   }
   return {group,update,
     get ads() {return st.ads;},
     muzzle(out) {return ready && group.visible?out.copy(pivot.localToWorld(muzzle.copy(MUZZLE))):null;},
     hide() {group.visible=false;},
-    dispose() {cells.dispose();scene.remove(group);group.traverse(o=>{if (o.isMesh) {o.geometry.dispose();o.material.dispose();}});}};
+    dispose() {cells.dispose();spent.dispose();scene.remove(group);group.traverse(o=>{if (o.isMesh) {o.geometry.dispose();o.material.dispose();}});}};
 }

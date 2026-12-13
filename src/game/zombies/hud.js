@@ -1,27 +1,38 @@
 import {Vector3} from 'three';
 import {el} from '../../ui/dom.js';
-import {GUNS,offers} from './arsenal.js';
+import {offers} from './arsenal.js';
+import {createCounter} from './counter.js';
+import {insignia,skull} from './insignia.js';
 import {REVIVE_SECONDS,POWERS,redShift} from './survival.js';
 import {SITES,closestSite,linked,distance,USE_RANGE} from './operation.js';
 import './hud.css';
 import {ALL,PRICE,STATIONS,TUNE_TIME,nearRadio} from './radio.js';
-import {paintTally} from './tally.js';
+import {brushMask,paintTally} from './tally.js';
 
 const write=(node,s)=>{if (node.textContent!==s) node.textContent=s;};
+const scoreFormat=new Intl.NumberFormat('en-US');
 
 export function createZombieHud(container,camera) {
-  const round=el('b'),left=el('span'),points=el('strong'),kills=el('span'),tip=el('small');
+  const round=el('b'),left=el('span'),tip=el('small'),counter=createCounter(el);
   const tally=el('canvas');
-  const badge=el('section',{className:'z-score'},tally,el('div',{},round,left),
-    el('footer',{},points,kills));
-  const vitals=()=>el('div',{className:'z-vitals'},el('b'),el('div',{},el('i')),el('strong'));
+  const badge=el('section',{className:'z-score'},tally,el('div',{},round,left));
+  const vitals=()=>el('div',{className:'z-vitals'},el('span'),el('b'),el('strong'),
+    el('div',{},el('i')),el('em'),el('small',{},el('i',{innerHTML:skull}),el('b')));
   const self=vitals(),mate=vitals(),team=el('section',{className:'z-team'},mate,self,tip);
-  const damage=el('div',{className:'z-damage'}),gain=el('strong',{className:'z-gain'});
+  const damage=el('div',{className:'z-damage'}),gain=el('strong',{className:'z-gain'},el('i',{innerHTML:skull}),el('span'));
+  const finish=el('div',{className:'z-finish'},...Array.from({length:4},()=>el('i')));
   let lastPoints=0,lastKills=0,lastHp=100,lastRound=1,award=0,until=0;
-  function stats(node,p,name) {
-    write(node.firstChild,name);
-    node.children[1].firstChild.style.width=100*p.hp/p.max+'%';
-    write(node.lastChild,p.hp?String(Math.ceil(p.hp)):'Down');
+  function stats(node,p,id) {
+    const [icon,name,points,bar,hp,kills]=node.children;
+    if (!icon.firstChild) {
+      icon.innerHTML=insignia(id);
+      node.classList.toggle('medic',!!id);
+      write(name,'P'+(id+1));
+    }
+    write(points,scoreFormat.format(p.points));
+    bar.firstChild.style.width=100*p.hp/p.max+'%';
+    write(hp,p.hp?String(Math.ceil(p.hp)):'Down');
+    write(kills.lastChild,String(p.kills));
     node.classList.toggle('critical',p.hp<36);
   }
   const message=el('b'),detail=el('span'),banner=el('div',{className:'z-banner'},message,detail);
@@ -51,8 +62,9 @@ export function createZombieHud(container,camera) {
   const mission=el('section',{className:'z-mission'},heading,task,meter);
   const root=el('div',{className:'zombies'},damage,badge,team,gain,banner,store,partner,last,pickup,boosts,mission,objective,prompt);
   container.classList.add('survival');
+  root.style.setProperty('--smear',brushMask());
   container.append(root);
-  root.append(reward);
+  root.append(reward,counter.root,finish);
   const v=new Vector3();
   const markers=[partner,last,objective,pickup];
   // Reserve the map and street caption at the right edge. Stack markers
@@ -63,7 +75,8 @@ export function createZombieHud(container,camera) {
       const node=markers[i];
       if (node.hidden) continue;
       const x=parseFloat(node.style.left),y=parseFloat(node.style.top);
-      const top=x<27?31:12,bottom=x>74?69:86;
+      const top=x<27?31:x>74?Math.min(55,23000/window.innerHeight+7):12;
+      const bottom=x>74 || x<27?76:86;
       const free=t=>t>=top && t<=bottom && markers.every((m,j)=>j>=i || m.hidden ||
         Math.abs(x-parseFloat(m.style.left))>Math.max(12,10500/window.innerWidth) ||
         Math.abs(t-parseFloat(m.style.top))>=gap-.01);
@@ -85,10 +98,12 @@ export function createZombieHud(container,camera) {
     write(node,label);
   }
   return {
-    update(session,pose,shop,selection,pad,empty,mapped) {
+    update(session,pose,shop,selection,pad,weapon,mapped) {
       root.hidden=!!mapped;
       const {player:p,state,slot,remote}=session,other=state.players[1-slot];
       const {enemies,delay,over}=state;
+      const empty=!weapon.ammo && !weapon.reserve;
+      counter.update(weapon,p,pad,shop || over || !p.hp);
       powers.forEach((node,i)=>{
         const seconds=state.powers[i];
         node.hidden=!seconds || over;
@@ -114,11 +129,9 @@ export function createZombieHud(container,camera) {
       write(round,(redShift(shown)?'Red Shift  ':'Round ')+shown);
       const heavy=enemies.some(e=>e.brute && e.fall===null);
       write(left,delay?'Stand by':state.left+' remaining'+(heavy?'  /  Brute':''));
-      write(points,p.points+' PTS');
-      write(kills,p.kills+(p.kills===1?' kill':' kills'));
-      stats(self,p,other?'P'+(slot+1):'HP');
+      stats(self,p,slot);
       mate.hidden=!other;
-      if (other) stats(mate,other,'P'+(2-slot));
+      if (other) stats(mate,other,1-slot);
       const now=performance.now();
       if (owned!==p.perks) {
         const fresh=STATIONS.find(s=>s.bit&p.perks&~owned);
@@ -134,10 +147,18 @@ export function createZombieHud(container,camera) {
       seals.forEach((node,i)=>node.hidden=!(owned&STATIONS[i].bit));
       reward.hidden=now>notice || shop || over || !p.hp || !!p.tuning || session.frozen();
       if (state.round<lastRound || p.kills<lastKills) until=0;
-      if (p.points>lastPoints) {
-        award=(now<until?award:0)+p.points-lastPoints;
-        until=now+800;
-        write(gain,'+'+award+(p.kills>lastKills?'  /  Kill':''));
+      const killed=p.kills>lastKills;
+      if (killed && !shop && !over) {
+        finish.getAnimations().forEach(a=>a.cancel());
+        finish.animate([{opacity:1,scale:1.25},{opacity:1,scale:.9,offset:.3},{opacity:0,scale:1}],{duration:340});
+      }
+      if (p.points>lastPoints || killed) {
+        award=(now<until?award:0)+Math.max(0,p.points-lastPoints);
+        gain.firstChild.hidden=!killed;
+        until=now+690;
+        write(gain.lastChild,(award>0?'+'+award:'')+(p.kills-lastKills>1?'  /  '+(p.kills-lastKills)+' kills':''));
+        gain.getAnimations().forEach(a=>a.cancel());
+        gain.animate([{translate:'0 .35em',opacity:1},{opacity:1,offset:.65},{translate:'0 -.65em',opacity:0}],{duration:690});
       }
       gain.hidden=now>until || shop;
       if (p.hp+p.armor<lastHp) {
@@ -146,7 +167,7 @@ export function createZombieHud(container,camera) {
       damage.style.transform='rotate('+(pose.yaw-(p.hurtYaw || 0))+'rad)';
       lastPoints=p.points;lastKills=p.kills;lastHp=p.hp+p.armor;lastRound=state.round;
       root.classList.toggle('hurt',p.hp<=35);
-      write(tip,GUNS[p.gun].name+'  /  Lv '+p.levels[p.gun]+'    ·    '+(pad?'View':'B')+' Shop');
+      write(tip,'['+(pad?'View':'B')+']   Supply shop');
       partner.classList.toggle('critical',!!other && !other.hp);
       mark(partner,d>.7 && !over && remote,'P'+(2-slot)+' · '+Math.round(d)+' m'+(other && !other.hp?'  +':''),other && !other.hp?.76:2.08);
       mark(last,!over && state.left===1 && enemies.find(e=>e.fall===null),'Last zombie');

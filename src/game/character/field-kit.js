@@ -43,7 +43,22 @@ export function buildKit(bones,slot) {
   box(chest,web,0,1.302,.219,.365,.336,.101,.041,-.09);
   box(chest,canvas,0,1.306,.255,.303,.284,.063,.028,-.09);
   box(chest,black,0,1.397,.283,.172,.055,.014,.006,-.09);
-  for (let i=-1;i<=1;i++) box(chest,trim,i*.035,1.399,.292,.014,.033,.004,0,0,0,-.36);
+  // Stencilled squad numbers on the front and rear patches. Build the
+  // strokes into the skinned batch so they stay sharp in both views.
+  for(const front of [true,false]) {
+    const z=front?.293:-.248,y=front?1.399:1.361,k=front?1:1.38,dir=front?1:-1;
+    if(!front) box(chest,black,0,y,-.239,.166,.069,.012,.004);
+    for(const side of [-1,1]) {
+      const pattern=side<0?'abcdef':slot?'abged':'bc';
+      for(const [letter,x,h,vertical] of [['a',0,1],['g',0,0],['d',0,-1],['b',1,.5,true],
+        ['c',1,-.5,true],['e',-1,-.5,true],['f',-1,.5,true]]) {
+        if(!pattern.includes(letter)) continue;
+        box(chest,0xe6dac0,dir*k*(side*.018+x*.009),y+h*.016*k,z-.0015*h,
+          (vertical?.005:.019)*k,(vertical?.015:.004)*k,.003,0);
+      }
+      box(chest,trim,side*.061,y,z,.008,.036*k,.004,0,0,0,-.32);
+    }
+  }
   for (const sign of [-1,1]) {
     const side=sign===1?'L':'R';
     box(chest,web,sign*.137,1.46,.103,.08,.117,.277,.027,0,0,-sign*.2);
@@ -90,6 +105,15 @@ export function buildKit(bones,slot) {
   part(chest,new THREE.CylinderGeometry(.003,.007,.224,8),black,-.19,1.553,-.121,0,0,.11);
   for (let i=0;i<5;i++) box(chest,steel,-.18,1.35+.014*i,-.166,.055,.004,.003,0);
   box(chest,trim,-.18,1.426,-.166,.025,.009,.004,0);
+  // Coiled rescue line on the opposite shoulder, bound with two cuffs.
+  for(let i=0;i<5;i++) {
+    const loop=new THREE.TorusGeometry(.066+i*.004,.005,5,22).scale(.68,1.55,1);
+    part(chest,loop,slot?0xa79670:0x996234,.18+i*.006,1.31,-.128,-.16,1.41,.15);
+  }
+  for (const s of [-1,1]) {
+    box(chest,black,.192-s*.007,1.31+s*.043,-.128,.048,.026,.119,.007,-.16,.09,.15);
+    box(chest,web,.218-s*.007,1.31+s*.043,-.128,.008,.016,.071,.002,-.16,.09,.15);
+  }
   // Two silhouettes. The host wears a hard shell, the guest a knit cap.
   const dome=new THREE.SphereGeometry(1,32,14,0,Math.PI*2,0,1.68)
     .scale(slot?.1:.111,slot?.119:.116,slot?.129:.134);
@@ -176,8 +200,12 @@ export function createFieldKit(person) {
           if(uKit>=0.){
             float dye=dot(diffuseColor.rgb,vec3(.26,.59,.15));
             vec3 cloth=mix(vec3(.041,.047,.049),uCloth,smoothstep(1.,1.09,p.y));
-            float fleck=sin(64.*p.y+sin(p.x*38.))+sin(p.z*43.+p.x*23.);
-            diffuseColor.rgb=cloth*(.54+3.2*dye)*(.84+.24*smoothstep(-.1,.25,fleck));
+            vec3 tile=floor(p*102.)/102.;
+            float fleck=sin(64.*tile.y+sin(tile.x*38.))+sin(tile.z*43.+tile.x*23.);
+            float pattern=.77+.31*smoothstep(-.1,.25,fleck)+.25*smoothstep(1.,1.2,fleck);
+            float fold=sin(96.*p.y+sin(p.z*52.)+2.*sin(24.*p.x));
+            float dust=(1.-smoothstep(.18,.75,p.y+.09*fleck));
+            diffuseColor.rgb=cloth*(.54+3.2*dye)*pattern*(1.+.107*fold)+vec3(.062,.039,.018)*dust;
           }
         }else if(part<.1){
           if(uKit>=0. && abs(p.x)>.46) {

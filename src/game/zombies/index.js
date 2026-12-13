@@ -151,7 +151,7 @@ export function createZombies({room,world,scene,evacuation,assets,container,came
     if (!gun.state.drawn && !w.swimming) gun.toggle();
     outposts.update(elapsed,session.state.operation,Math.max(p.tuning,session.state.players[1-session.slot]?.tuning || 0));
     evacuation.update(elapsed,pose,p,session.state.operation,session.remote,session.state.players[1-session.slot]);
-    ui.update(session,pose,shop,selection,i.gamepad,!gun.state.ammo && !gun.state.reserve,hud?.mapOpen);
+    ui.update(session,pose,shop,selection,i.gamepad,gun.state,hud?.mapOpen);
     draw(elapsed);
     atmosphere.update(elapsed,models,w,redShift(session.state.round) && session.state.delay<=5);
     discharges.update(elapsed);
