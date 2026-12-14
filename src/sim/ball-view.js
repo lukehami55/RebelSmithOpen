@@ -112,7 +112,7 @@ export function createBallView(scene,p) {
       body.position.y+=(scale-1)*p.radius*(s.mode==='air'?0:1);
       const v=Math.hypot(s.vx,s.vy,s.vz),flat=Math.hypot(s.vx,s.vz);
       if (p.disc) {
-        spiral+=dt*(s.mode==='air'?28:s.mode==='roll'?8:0);
+        spiral+=dt*(p.flight?(s.mode==='rest'?0:-s.spin):s.mode==='air'?28:s.mode==='roll'?8:0);
         axis.set(...(s.mode==='air' && !s.bounces?plane:[s.nx,1,s.nz])).normalize();
         turn.setFromUnitVectors(up,axis);
         body.quaternion.slerp(turn,Math.min(1,dt*12));
@@ -127,11 +127,11 @@ export function createBallView(scene,p) {
         turn.setFromAxisAngle(axis,back*dt);
         body.quaternion.premultiply(turn);
       }
-      halo.visible=true;
+      halo.visible=s.end!=='basket' && !(p.flight && waiting);
       halo.position.copy(body.position);halo.quaternion.copy(camera.quaternion);
       halo.scale.setScalar(Math.max(size*scale*1.65,far*.018));
       if (landing.visible) landing.scale.setScalar(Math.max(.28,camera.position.distanceTo(landing.position)*.039));
-      ring.visible=waiting || s.mode==='rest';
+      ring.visible=s.end!=='basket' && (waiting || s.mode==='rest');
       if (ring.visible) {
         const beat=1+.12*Math.sin(performance.now()/260);
         ring.scale.setScalar(Math.max(size*2.7,.21,far*.05)*beat);

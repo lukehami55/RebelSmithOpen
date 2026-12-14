@@ -4,6 +4,7 @@
 //   env.solid(ax,ay,az,dx,dy,dz,d)  -> {t,nx,ny,nz} | null      walls, poles, roofs, cars; d unit
 //   env.water(x,z)                  -> {y,depth} | null
 //   env.leaves(x,y,z)               -> inside a tree's crown
+import {golfForces,precess,releaseDisc,skipDisc} from './disc/flight.js';
 import {rng} from '../core/rng.js';
 
 const G=9.81,AIR=1.225,STEP=1/240,SETTLE=.32,STILL=.07;
@@ -35,7 +36,8 @@ export function createBall(ball,env) {
     from.x=s.x;from.z=s.z;
     debt=0;rolling=0;tick=0;
     if (env.foliage) {jam.x=s.x;jam.y=s.y;jam.z=s.z;jam.since=jam.hits=0;}
-    if (ball.disc) {
+    if (ball.flight) releaseDisc(s,plane,ball.flight);
+    else if (ball.disc) {
       // A disc keeps the plane it left the hand in: along its line, nose a touch up.
       const flat=Math.hypot(vx,vz) || 1,nose=clamp(Math.atan2(vy,flat)+.02,-.35,.7);
       plane[0]=-Math.sin(nose)*vx/flat;plane[1]=Math.cos(nose);plane[2]=-Math.sin(nose)*vz/flat;
@@ -53,6 +55,7 @@ export function createBall(ball,env) {
     const v=Math.hypot(vx,vy,vz),q=.5*AIR*ball.area/ball.mass;
     acc[0]=0;acc[1]=-G;acc[2]=0;
     if (v<.05) return acc;
+    if (ball.flight) return golfForces(acc,plane,vx,vy,vz,v,q,ball.flight.profile);
     if (ball.disc) {
       // Fits to wind-tunnel measurements of a flying disc (Potts and Crowther 2002).
       const along=(vx*plane[0]+vy*plane[1]+vz*plane[2])/v,a=clamp(-Math.asin(clamp(along,-1,1)),-.6,.9);
@@ -159,6 +162,7 @@ export function createBall(ball,env) {
 
   function air(dt) {
     const {x,y,z}=s;
+    if (ball.flight) precess(s,plane,ball,dt);
     const a=forces(s.vx,s.vy,s.vz),mx=s.vx+a[0]*dt/2,my=s.vy+a[1]*dt/2,mz=s.vz+a[2]*dt/2,b=forces(mx,my,mz);
     s.vx+=b[0]*dt;s.vy+=b[1]*dt;s.vz+=b[2]*dt;
     s.spin*=1-.045*dt/K();
@@ -196,6 +200,7 @@ export function createBall(ball,env) {
     if (!s.bounces) s.carry=Math.hypot(s.x-from.x,s.z-from.z);
     s.bounces++;
     s.surface=g.kind.name;
+    if (ball.flight) skipDisc(s,g,plane,ball.flight.profile);
     strike(g.nx,g.ny,g.nz,g.kind.bounce,g.kind.grip,g.kind.dig);
     const vn=s.vx*g.nx+s.vy*g.ny+s.vz*g.nz;
     if (vn<SETTLE*K()) {slideOn(g,vn);s.mode='roll';}

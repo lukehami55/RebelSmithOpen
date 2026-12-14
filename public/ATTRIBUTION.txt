@@ -1,5 +1,11 @@
 RebelSmith OpenWorld: data, code and asset credits
 
+DISC GOLF (disc-courses.json)
+Course locations and routes © OpenStreetMap contributors, retrieved via QLever, University of Freiburg.
+The course database is available under ODbL 1.0. Rebuild with tools/disc-survey.mjs.
+https://www.openstreetmap.org/copyright   https://opendatacommons.org/licenses/odbl/1-0/
+State boundaries from the U.S. Census Bureau 2010 cartographic boundary files.
+
 DATA (read live in the browser)
 Overture Maps Foundation, base, buildings and transportation themes (ODbL 1.0), which include
 (c) OpenStreetMap contributors, Microsoft ML Buildings and other sources.

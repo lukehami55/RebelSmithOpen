@@ -39,6 +39,7 @@ Shots go in with `CoreWebView2.PostWebMessageAsJson(json)` (`PostWebMessageAsStr
 |---|---|---|
 | (none) | One shot after another to a target | `projectile`, `quality` |
 | `destruction` | The destruction sandbox, below | `projectile` (missing means frisbee here), `quality`, `at=lat,lon` to skip its setup screen |
+| `disc-golf` | Single-player disc golf | Uses the Frisbee tracker. Accepts `quality` and `click`. |
 | `chase` | Getaway, a truck-bed pursuit | `quality`. The launcher can use its beanbag setting. The game ignores `projectile`. |
 
 Shots and tracker messages are the same in every mode.
@@ -51,6 +52,20 @@ Anything that is not a valid shot is ignored. The page posts strings (`TryGetWeb
 | `tracker:pause` | The menu opens, play finishes, the chase waits for road data, the player returns to setup, or the page is hidden or left |
 
 The two always alternate. The tracker stays connected from shot to shot. In the target game and Destruction a shot that arrives while a ball is moving is ignored. Getaway accepts successive throws even if an earlier strip is still in flight.
+
+## Disc Golf
+
+Select **Disc golf** on the Frisbee setup screen or open `simulator.html?mode=disc-golf`. Configure the launcher for a Frisbee. Outside WebView2, mouse and keyboard controls are available automatically.
+
+1. Search by course name or state, or navigate to a park. Green dots have numbered OpenStreetMap holes. Gold dots use generated holes. Click open land at street zoom to plan a custom round. For a quick start, try Wabun Disc Golf Course in Minnesota.
+2. Preview the tee numbers, gold baskets and routes. Choose 3, 9, 18 or the available hole count, or select one hole for practice. An asterisk means the game estimated par from the route length. Start the round.
+3. Aim with the arrows. Choose a driver for distance, a midrange for control or a putter for short throws. With a tracker, throw at the screen. On desktop hold Space or the throw button for power, then release. Drag up or down while pressing the button to change launch angle.
+4. RHBH means right-hand backhand. It turns right at speed and fades left as it slows. Left-hand forehand (LHFH) has the same spin. Switch to LHBH / RHFH to reverse the curve. Hyzer tilts toward the fade, anhyzer away from it. Nose changes the pitch relative to the throw. The tracker measures motion and screen contact. The simulation estimates spin rate from release speed and lets you change it. The disc profiles are tuned approximations.
+5. Play from the lie after each throw. A suspended disc is marked on the ground. Water or a lost disc adds a penalty throw. Centre the putt in the chains. Glancing or fast impacts can bounce out. The tracker pauses for the scorecard. Choose **Next hole** to resume. Best totals for each layout are saved locally when storage is available. Esc opens the menu.
+
+The course index in `public/disc-courses.json` is built offline. Run `node tools/disc-survey.mjs` to refresh it or append `--cached` to reuse the survey inputs in `work/disc`. It associates numbered OSM paths with nearby sites, keeps a single variant per hole and stops at gaps. Course ownership, numbering and pars can be incomplete or stale. The world can shift an obstructed tee or basket slightly onto open ground. Generated rounds use mapped ground, roads, water and buildings. They can have fewer holes where space is limited.
+
+Run `node tools/look/disc-golf.mjs` in the same Chrome test environment as the other simulator checks. It verifies a generated preview and a three-hole mapped round with simulated tracker messages and short test putts.
 
 ## Getaway
 
@@ -70,7 +85,7 @@ For a full browser check with simulated tracker messages, run `node tools/look/c
   `contactX` to the side, `height` above the floor, `depth` ahead. Where those are missing too, `x` and `y` stand in on an ordinary
   room, with `y` up from the lower edge of the screen. A slow ball that met the screen at floor height rolled there.
 - The ball is already `depth` metres into its flight when it appears.
-- Spin is not measured. Golf flight assumes the backspin usual for that speed and launch and no side spin. A frisbee flies flat along its line.
+- Spin is not measured. Golf flight assumes the backspin usual for that speed and launch and no side spin. A target-practice Frisbee flies flat along its line. Disc Golf models spin, turn and fade separately.
 - The numbers are held to measurements (`node tools/look/physics-check.mjs` prints them): a tour driver (76.4 m/s, 10.4°, 2,545 rpm) carries 256 m with a 32 m apex against
   TrackMan's 258 m and 32 m, a 7-iron 159 m and 31 m against 161 m and 31 m; a frisbee at 14 m/s goes 26 m in 3.5 s (Hummel's flight model 25 m); dropped 2 m, a soccer ball
   comes back 0.61 m on grass and 1.23 m on concrete (FIFA: 0.6-1.0 m and 1.35 m), a golf ball 1.36 m on concrete; a putt at 1.83 m/s runs 3.3 m (Stimp 10.8 ft); a soccer

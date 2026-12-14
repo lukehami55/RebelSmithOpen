@@ -17,6 +17,11 @@ function draw(g,view,s,t,yaw,landing) {
       g.closePath();g.fillStyle='#59636f';g.strokeStyle='#9ba7b6';g.lineWidth=1;g.fill();g.stroke();
     }
   }
+  if (t.route?.length>2) {
+    g.beginPath();
+    for (const p of t.route) g.lineTo(...point(...p));
+    g.strokeStyle='#ffbf47';g.lineWidth=2;g.stroke();
+  }
   g.beginPath();g.moveTo(0,0);g.lineTo(0,-140);g.lineWidth=2;g.strokeStyle='#76ff03';
   g.setLineDash([5,5]);g.stroke();g.setLineDash([]);
   if (landing) circle(...point(landing.x,landing.z),4,'#ffbf47');

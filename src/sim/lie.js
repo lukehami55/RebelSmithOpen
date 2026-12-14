@@ -23,7 +23,7 @@ export function mapLie(sample) {
 }
 
 export function obstacleName(kind) {
-  return ({tree:'Tree',building:'Building',fence:'Fence',car:'Car',wall:'Wall',ground:'Terrain',vegetation:'Vegetation',foliage:'Leaves'})[kind] ?? 'Obstacle';
+  return ({chains:'Chain-out',tray:'Rim',band:'Top band',pole:'Pole',tree:'Tree',building:'Building',fence:'Fence',car:'Car',wall:'Wall',ground:'Terrain',vegetation:'Vegetation',foliage:'Leaves'})[kind] ?? 'Obstacle';
 }
 
 /** Sight at standing height. Limit the probe to the near field on cross-country routes. */

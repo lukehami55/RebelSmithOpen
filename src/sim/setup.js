@@ -9,7 +9,7 @@ const metres=(a,b)=>Math.hypot((a.lat-b.lat)*111320,(a.lon-b.lon)*111320*Math.co
 const PINS=[['start','Start','Where you hit from'],['target','Target','What you aim at']];
 
 /** target:false: one pin, the place itself. */
-export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan=null}) {
+export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan=null,disc=null}) {
   const ROWS=plan?[['start','Start','Where the truck starts'],['target','Finish','Where the chase ends']]:target?PINS:[['start','Place','Where you throw from']];
   const pinName=()=>plan && active==='target'?'finish':active;
   let routing=null,journey=null;
@@ -18,9 +18,10 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
   const status=el('p',{className:'status',role:'status'}),play=el('button',{type:'button',className:'btn primary play',disabled:true},el('span',{textContent:'Play'}));
   const input=el('input',{type:'text',id:'place',placeholder:'Golf course, stadium, park, address',autocomplete:'off',spellcheck:false,'aria-label':'Search for a place',role:'combobox','aria-expanded':'false','aria-controls':'found','aria-autocomplete':'list'});
   const list=el('ul',{className:'suggest',id:'found',role:'listbox',hidden:true}),go=el('button',{type:'submit',className:'btn'},el('span',{textContent:'Find'}));
+  if (disc) {input.placeholder='Course, park, city or coordinates';play.firstChild.textContent='Start round';}
   if (plan) {input.placeholder='Street, address or city';play.firstChild.textContent='Start chase';}
   const form=el('form',{className:'find'},el('div',{className:'field'},input,list),go);
-  const mapBox=el('div',{className:'map','aria-label':'Map. Click to drop the pins.'}),note=el('p',{className:'map-note'});
+  const mapBox=el('div',{className:'map','aria-label':disc?'Course map. Choose a course or click open land to generate holes.':'Map. Click to drop the pins.'}),note=el('p',{className:'map-note'});
   const say=(text,bad=false)=>{status.textContent=text;status.className='status'+(bad?' bad':'');};
   const estimate=target && !plan?el('div',{className:'status',hidden:true}):null;
   const practice=estimate?el('input',{type:'checkbox'}):null;
@@ -48,6 +49,7 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
 
   // --- pins ---
   function refresh() {
+    if (disc) return;
     for (const [which] of ROWS) {
       const r=rows[which],p=pins[which];
       r.row.setAttribute('aria-pressed',String(active===which));
@@ -87,6 +89,7 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     lookups[which]?.abort();
     routing?.abort();routing=journey=null;
     const mine=lookups[which]=new AbortController(),pin=pins[which]={lat,lon,name:null};
+    if (disc) {disc.pick(pin);return;}
     if (target && which==='start' && !pins.target) active='target';
     refresh();
     if (!target) say('');
@@ -110,7 +113,10 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     if (k>=0) {input.setAttribute('aria-activedescendant',`f${k}`);list.children[k].scrollIntoView({block:'nearest'});}
   };
   const choose=p=>{
-    input.value=p.name;close();
+    clearTimeout(timer);query?.abort();
+    input.value=p.name;close();if (disc) input.blur();
+    if (disc && p.routes) {disc.pick(p);return;}
+    disc?.clear();
     map?.fly(p,p.exact || !p.kind || p.kind==='house' || p.kind==='other'?16.2:p.kind==='street'?15.5:p.kind==='city' || p.kind==='locality'?13.4:14.5);
     say(target?`Click the map to drop the ${pinName()} pin.`:'Click the map to drop the pin.');
   };
@@ -127,7 +133,9 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     if (text.length<3 || /^[-\d.,\s]+$/.test(text)) {close();return;}
     timer=setTimeout(()=>{
       const mine=query=new AbortController(),c=map?.centre();
-      suggest(text,{signal:mine.signal,near:c && c.zoom>6?c:null}).then(found=>{if (!mine.signal.aborted && document.activeElement===input) show(found);},error=>{if (!mine.signal.aborted) {close();say(error.message,true);}});
+      const local=disc?.search(text) ?? [];
+      if (local.length) show(local);
+      suggest(text,{signal:mine.signal,near:c && c.zoom>6?c:null}).then(found=>{if (!mine.signal.aborted && document.activeElement===input) show([...local,...found]);},error=>{if (!local.length && !mine.signal.aborted) {close();say(error.message,true);}});
     },200);
   };
   input.onblur=()=>setTimeout(close,120);
@@ -147,6 +155,8 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     const mine=lookup=new AbortController();
     go.disabled=true;say('Looking it up');
     try {
+      const local=disc?.search(text) ?? [];
+      if (local.length) {show(local);input.focus();say('Select a course to preview the round.');return;}
       const found=(await searchAddress(text,mine.signal)).filter((m,i,all)=>withinUsCoverage(m.lat,m.lon) && all.findIndex(o=>o.name===m.name && Math.hypot(o.lat-m.lat,o.lon-m.lon)<.002)===i);
       if (mine.signal.aborted) return;
       if (found.length===1) choose(found[0]);
@@ -158,18 +168,30 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     } catch (error) {if (!mine.signal.aborted) say(error.message,true);}
     finally {if (lookup===mine) go.disabled=false;}
   };
-  play.onclick=()=>{if (!play.disabled) onPlay({start:{...pins.start},target:target?{...pins.target}:null,...(practice?.checked?{practice:true}:{})},journey?.route);};
+  play.onclick=()=>{if (disc) {disc.start(onPlay);return;}if (!play.disabled) onPlay({start:{...pins.start},target:target?{...pins.target}:null,...(practice?.checked?{practice:true}:{})},journey?.route);};
 
   const root=el('section',{className:'sheet setup'},
     el('div',{className:'sheet-main'},brand(),
       el('div',{},el('p',{className:'kicker',textContent:ball.name}),el('h1',{textContent:title})),
-      form,el('div',{className:'pins',role:'group','aria-label':'Pins'},...ROWS.map(([which])=>rows[which].row)),estimate?el('div',{},status,estimate,practiceRow):status,play),
+      form,disc?.panel ?? el('div',{className:'pins',role:'group','aria-label':'Pins'},...ROWS.map(([which])=>rows[which].row)),estimate?el('div',{},status,estimate,practiceRow):status,play),
     el('div',{className:'sheet-side'},mapBox,note));
+  if (ball.id==='frisbee') {
+    const mode=el('div',{className:'disc-tabs'});
+    for (const [key,label] of [['','Target practice'],['disc-golf','Disc golf']]) {
+      const url=new URL(location.href);
+      url.searchParams.set('projectile','frisbee');
+      if (key) url.searchParams.set('mode',key);else url.searchParams.delete('mode');
+      mode.append(el('a',{href:url.href,textContent:label,'aria-current':Boolean(key)===Boolean(disc)?'page':'false'}));
+    }
+    root.querySelector('.brand').after(mode);
+    root.classList.add('frisbee-setup');
+  }
   document.body.append(root);
-  import('./setup-map.js').then(m=>m.createSetupMap({container:mapBox,route:Boolean(plan),onIdle:estimate?describe:null,onPick:(lat,lon)=>set(active,lat,lon),onMove:set,onNear:()=>say(target?`Zooming in. Click again to drop the ${pinName()} pin.`:'Zooming in. Click again to drop the pin.')})).then(made=>{map=made;refresh();},
+  import('./setup-map.js').then(m=>m.createSetupMap({container:mapBox,route:Boolean(plan),onIdle:estimate?describe:null,onPick:(lat,lon)=>set(active,lat,lon),onMove:set,onNear:()=>say(target?`Zooming in. Click again to drop the ${pinName()} pin.`:'Zooming in. Click again to drop the pin.')})).then(made=>{map=made;disc?.init({map,say,note,play});refresh();},
     error=>{note.textContent='The map could not load. Check the connection and reload.';console.warn(error);});
   refresh();
-  if (!plan) say(target?'Find a place, then drop the start pin and the target pin.':'Find a place, then drop a pin on it.');
+  if (disc) say('Select a course or drop a pin to create a round.');
+  else if (!plan) say(target?'Find a place, then drop the start pin and the target pin.':'Find a place, then drop a pin on it.');
   return {
     show(on) {
       root.hidden=!on;

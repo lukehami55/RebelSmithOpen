@@ -2,6 +2,11 @@
 // There is no player here to walk, drive or fly: only the ball moves, and the camera goes with it.
 //   simulator.html?projectile=golf|frisbee|football|soccer
 import './sim.css';
+import './disc/style.css';
+import {golfDisc} from './disc/flight.js';
+import {basketContact} from './disc/basket.js';
+import {coursePicker} from './disc/setup.js';
+import {createBasketView,clearDecorativeGolf,enableSound,rattle} from './disc/view.js';
 import {toWorld} from '../data/geography.js';
 import {loadSettings,TIERS} from '../settings.js';
 import {projectileFrom} from './projectiles.js';
@@ -19,7 +24,8 @@ import {createArrival} from '../ui/arrival.js';
 import {reduced} from '../ui/dom.js';
 import {createMapSource} from '../game/nav/map-source.js';
 
-const params=new URLSearchParams(location.search),ball=projectileFrom(params.get('projectile')),settings=loadSettings(params),tier=TIERS[settings.quality];
+const params=new URLSearchParams(location.search),disc=params.get('mode')?.toLowerCase()==='disc-golf';
+const ball=disc?golfDisc():projectileFrom(params.get('projectile')),settings=loadSettings(params),tier=TIERS[settings.quality];
 const canvas=document.getElementById('scene');
 document.title=`${ball.name} | RebelSmith Simulator`;
 // Charged and let go by hand with ?click (a computer without the launcher's camera).
@@ -37,10 +43,13 @@ let source=null,arrivalStart=null,arrivalAt=0,practice=null;
 let shots=0,yaw=0,aside=0,start=null,next=null,flown=null,hit=false,since=0,last=0,solidBy=0,reach=0;
 const target={x:0,y:0,z:0,...TARGET},tee={x:0,z:0};
 
-const link=createLink(receive),CLICK=clicking(params);
+const link=createLink(receive),CLICK=clicking(params) || disc && !link.hosted;
+const sample=disc?{type:'shot',motion:[0,2.88,24]}:SAMPLES[ball.id];
+let course=null,scores=[];
+const discOptions=disc?{sample,onNext:nextHole}:null;
 const hud=createHud({ball,onAim:aimBy,onMenu:pause,onResume:resume,onRestart:newRound,onSetup:toSetup,
-  charge:CLICK?createCharge({sample:SAMPLES[ball.id],word:ball.ground?'shoot':'throw',onShot:receive}):null,onQuiet() {if (state==='ready') ready();}});
-const setup=createSetup({ball,onPlay:open});
+  discOptions,charge:CLICK?createCharge({sample,word:ball.ground?'shoot':'throw',onShot:receive}):null,onQuiet() {if (state==='ready') ready();}});
+const setup=createSetup(disc?{ball,onPlay:beginCourse,target:false,title:'Choose a course',disc:coursePicker()}:{ball,onPlay:open});
 const arriving=createArrival({onCancel:toSetup});
 document.body.append(arriving.root);
 
@@ -57,17 +66,43 @@ function become(name) {state=name;tell();}
 // --- a place -----------------------------------------------------------------
 async function build() {
   const [{createStage},{createArena},{createBallView},{createTargetView},{createFollow}]=await Promise.all([import('./stage.js'),import('./arena.js'),import('./ball-view.js'),import('./target-view.js'),import('./follow.js')]);
-  const made=await createStage({canvas,settings,tier,base:import.meta.env.BASE_URL,radius:Number(params.get('radius')) || 0});
+  const made=await createStage({canvas,settings,tier,base:import.meta.env.BASE_URL,radius:Number(params.get('radius')) || 0,initialRadius:disc?240:Infinity});
   arena=createArena(made.world);
   source=createMapSource(made.world);
   play=createBall(ball,createContact(ball,arena,obstacle));
   ballView=createBallView(made.scene,ball);
   ballView.show(false);
-  targetView=createTargetView(made.scene);
+  if (disc) made.world.onRestore(clearDecorativeGolf);
+  targetView=disc?createBasketView(made.scene):createTargetView(made.scene);
   follow=createFollow(made.camera,arena.view);
   // What stands at the target is known exactly once its tile is.
   made.world.onTile((kind,tile)=>{const b=tile.bounds;if (kind==='add' && target.x>=b[0] && target.x<b[2] && target.z>=b[1] && target.z<b[3]) seat();});
   stage=made;
+}
+function beginCourse(selected) {
+  enableSound();
+  course=selected;scores=[];
+  nextHole();
+}
+function nextHole() {
+  const h=course.holes[scores.length];
+  if (!h) return;
+  hud.closed();hud.play(false);hud.say('');hud.plan.reset();
+  hit=false;paused=false;
+  // Keep the same streamed world whenever the whole next fairway is resident.
+  if (stage?.origin && state!=='setup') {
+    const [x,z]=toWorld(h.start.lat,h.start.lon,stage.origin);
+    const [tx,tz]=toWorld(h.target.lat,h.target.lon,stage.origin);
+    const loaded=Array.from({length:13},(_,i)=>arena.view.groundAt(x+(tx-x)*i/12,z+(tz-z)*i/12));
+    if (loaded.every(g=>g && !g.provisional)) {
+      pins=h;
+      Object.assign(target,{x:tx,z:tz});
+      placeStart(x,z);
+      face(false);
+      return;
+    }
+  }
+  open({...h,start:{...h.start,name:course.name+' · Hole '+h.number}});
 }
 async function open(chosen) {
   pins=chosen;
@@ -88,19 +123,20 @@ async function open(chosen) {
   ballView.show(false);targetView.hide();
   solidBy=0;
   stage.open(place);
+  if (disc) stage.world.radius=Math.min(Number(params.get('radius')) || tier.radius,Math.max(240,chosen.length+35));
   source.open(stage.origin);
   [target.x,target.z]=toWorld(pins.target.lat,pins.target.lon,stage.origin);
   target.y=0;
 }
 /** The target stands on whatever is at its pin: ground, water or a roof. */
 function seat() {
-  const top=arena.topAt(target.x,target.z);
+  const top=disc?arena.view.groundAt(target.x,target.z):arena.topAt(target.x,target.z);
   if (top) target.y=top.y;
   if (state!=='loading') targetView.place(target.x,target.y,target.z);
   if (state==='ready') survey();
 }
-function placeStart() {
-  const spot=arena.openNear(0,0);
+function placeStart(x=0,z=0) {
+  const spot=disc?arena.openNear(x,z,0,8):arena.openNear(x,z);
   start={x:spot.x,y:spot.y,z:spot.z};
   if (pins.practice) {
     practice=practiceTarget(arena,start,target);
@@ -110,6 +146,17 @@ function placeStart() {
       return;
     }
     Object.assign(target,practice);
+  }
+  if (disc) {
+    // Use the mapped centre when clear, otherwise shift off an obstruction.
+    const p=arena.openNear(target.x,target.z,0,8);
+    target.x=p.x;target.z=p.z;
+    target.route=pins.path.map(([lon,lat])=>toWorld(lat,lon,stage.origin));
+    target.route[0]=[start.x,start.z];
+    target.route[target.route.length-1]=[target.x,target.z];
+    targetView.tee(start,Math.atan2(target.x-start.x,target.z-start.z),arena.view.groundAt(start.x,start.z));
+    start.y+=.07;
+    hud.disc.tee(course,scores);
   }
   seat();
   targetView.place(target.x,target.y,target.z);
@@ -125,6 +172,7 @@ function resetRound() {
   ballView.show(true);
 }
 function newRound() {
+  if (disc) {beginCourse(course);return;}
   resetRound();
   face(false);
 }
@@ -143,7 +191,7 @@ function atTee() {
   hud.play(true);
   become('ready');
   ready();
-  if (first && Math.hypot(start.x,start.z)>1.5) hud.say('You start beside the pin: something stands on it',4);
+  if (!disc && first && Math.hypot(start.x,start.z)>1.5) hud.say('You start beside the pin: something stands on it',4);
 }
 function survey() {
   const info=readLie(arena,play.state,target,yaw,ball.radius);
@@ -152,7 +200,8 @@ function survey() {
 }
 function ready() {
   survey();
-  if (CLICK) hud.say(shots?'Ready for your next shot':'Hold Space or the button. Drag up for height',0,'ready');
+  if (disc && CLICK) hud.say('Hold to throw · Drag for height',0,'ready');
+  else if (CLICK) hud.say(shots?'Ready for your next shot':'Hold Space or the button. Drag up for height',0,'ready');
   else if (link.hosted) hud.say('Ready · Waiting for tracker',0,'ready');
   else hud.say('Open in the launcher to use the tracker',0,'rejected');
 }
@@ -187,6 +236,7 @@ function receive(data) {
   ballView.trail.clear();
   ballView.trail.add(s.x,s.y,s.z);
   play.launch(worldVelocity(launch,yaw),shots);
+  if (disc) flown.rpm=Math.round(Math.abs(s.spin)*30/Math.PI);
   flown.rolling=s.mode==='roll';
   follow.chase();
   since=0;
@@ -205,10 +255,16 @@ function track(s) {
     ballView.landed(flown.landing);
   }
   reach=Math.max(reach,Math.hypot(s.x-tee.x,s.z-tee.z));
-  if (hit || !targetHit(target,s.px,s.py,s.pz,s.x,s.y,s.z,ball.width ?? ball.radius)) return false;
+  if (hit) return false;
+  if (disc) {
+    const contact=basketContact(s,target,ball,play.plane);
+    if (!contact) return false;
+    if (s.time-(flown.lastSound ?? -1)>.14) {rattle(contact.kind==='chains');flown.lastSound=s.time;}
+    if (!contact.caught) {obstacle(contact.kind,s);return false;}
+  } else if (!targetHit(target,s.px,s.py,s.pz,s.x,s.y,s.z,ball.width ?? ball.radius)) return false;
   hit=true;since=0;
   targetView.win(true);
-  hud.say('Target hit!',0,'hit');
+  hud.say(disc?'In the basket!':'Target hit!',0,'hit');
   tell();
   return false;
 }
@@ -217,15 +273,16 @@ function stopped() {
   // A roll has zero carry. A shot intercepted before landing has no ground measurement.
   const carry=flown.rolling?0:flown.landing?s.carry:null;
   Object.assign(flown,{carry,total,bounces:s.bounces,surface:s.surface,end:s.end});
-  hud.stats([['Speed',hud.speed(flown.speed)],['Launch',`${flown.angle.toFixed(1)}°`],['Carry',carry===null?'—':hud.length(carry)],['Total',hud.length(total)]]);
+  hud.stats([['Speed',hud.speed(flown.speed)],...(disc?[['Est. RPM',flown.rpm]]:[]),['Launch',`${flown.angle.toFixed(1)}°`],['Carry',carry===null?'—':hud.length(carry)],['Total',hud.length(total)]]);
   hud.plan.lie(readLie(arena,s,target,Math.atan2(target.x-s.x,target.z-s.z),ball.radius),0);
   since=0;
   become('rest');
   if (hit) return;
   if (wet || s.end==='lost') {
+    if (disc) hud.shots(++shots);
     const p=arena.openNear(play.dry.x,play.dry.z);
     next={x:p.x,y:p.y+ball.radius,z:p.z};
-    hud.say(wet?'In the water. Next shot from the edge':'Lost. Next shot from where it was last seen');
+    hud.say(disc?(wet?'Water · +1 penalty':'Lost disc · +1 penalty'):wet?'In the water. Next shot from the edge':'Lost. Next shot from where it was last seen');
   } else if (reach<.5 && flown.speed>4) {
     // Struck and gone nowhere: wedged where it lies.
     const p=arena.openNear(s.x,s.z,1.5);
@@ -237,8 +294,21 @@ function stopped() {
   }
 }
 function carryOn() {
+  if (hit && disc) {
+    scores.push(shots);
+    become('won');hud.say('');hud.disc.finish(course,scores);return;
+  }
   if (hit) {become('won');hud.say('');hud.won(shots,Math.hypot(target.x-start.x,target.z-start.z));return;}
-  const p=next ?? play.state;
+  let p=next ?? play.state;
+  if (disc) {
+    // Mark a suspended disc on the ground below. Leave space to release
+    // behind a lie that is directly underneath the catching tray.
+    const gap=Math.hypot(target.x-p.x,target.z-p.z);
+    const x=gap<.65?target.x-.65*Math.sin(yaw):p.x;
+    const z=gap<.65?target.z-.65*Math.cos(yaw):p.z;
+    const ground=arena.view.groundAt(x,z);
+    if (ground && !ground.provisional) p={x,y:ground.y+ball.radius,z};
+  }
   play.place(p.x,p.y,p.z);
   next=null;
   ballView.trail.clear();
@@ -272,7 +342,7 @@ addEventListener('pagehide',()=>{hud.keys(false);link.pause();});
 addEventListener('pageshow',event=>{if (event.persisted) tell();});
 canvas.addEventListener('webglcontextlost',()=>{toSetup();setup.say('The graphics card was reset. Reload to play again.',true);});
 addEventListener('keydown',event=>{
-  if (/^(INPUT|TEXTAREA)$/.test(event.target.tagName)) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
   if (event.code==='Escape' && !event.repeat) {
     if (state==='loading' || state==='arriving') toSetup();
     else if (paused) resume();else pause();
@@ -333,7 +403,7 @@ function frame(now) {
   stage.update(s,dt);
   const far=Math.hypot(target.x-s.x,target.z-s.z);
   hud.distance(far);
-  hud.tag(stage.camera,target.x,target.y+TARGET.h+.3,target.z,far);
+  hud.tag(stage.camera,target.x,target.y+(disc?1.85:TARGET.h+.3),target.z,far);
   hud.update(now);
   if (state!=='arriving') {
     const heading=state==='rest'?Math.atan2(target.x-s.x,target.z-s.z):yaw;
@@ -347,7 +417,8 @@ requestAnimationFrame(frame);
 // The kits load while the pins are being chosen.
 setTimeout(()=>{building ??= build();building.catch(()=>{building=null;});},1200);
 
-if (params.has('qa')) window.sim={setup,link,ball,target,receive,open,
+if (params.has('qa')) window.sim={setup,link,ball,target,receive,open,beginCourse,
+  get course() {return course;},get scores() {return scores;},
   get practice() {return practice;},
   get shotReport() {return flown;},
   makePlay(id,contact) {const p=projectileFrom(id);return createBall(p,contact?createContact(p,arena):arena.env);},

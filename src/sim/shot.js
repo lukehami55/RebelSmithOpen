@@ -1,6 +1,7 @@
 // What the tracker sends, checked and turned into a launch. Pure.
 //   {"type":"shot","x":0.53,"y":-0.025,"speed":62,"motion":[0.2,7,61.6],"depth":3.35,"height":0.11,"contactX":0.2}
 // x, y: where on the screen (0..1 across it, y up from its lower edge), metres and m/s elsewhere.
+import {screenHeight} from './disc/flight.js';
 const G=9.81,FASTEST=110,SLOWEST=.3;
 // Only where the metric contact is missing: an ordinary simulator room.
 const ROOM={depth:3.2,width:4,height:2.4,foot:.15};
@@ -32,13 +33,25 @@ export function launchOf(shot,ball) {
   if (shot.motion) {
     const [side,up,forward]=shot.motion,time=Math.min(1.5,depth/forward);
     // Thrown: the hand was wherever this flight, run backwards from the contact, began.
-    const release=ball.ground?floor:high===null?ball.release:clamp(high-up*time+G*time*time/2,.2,2.6);
+    const delta=ball.flight && high!==null?screenHeight({side,up,forward},depth,ball):null;
+    const release=ball.ground?floor:high===null?ball.release:clamp(high-(delta ?? (up*time-G*time*time/2)),.2,2.6);
     return {side,up,forward,release,time};
   }
   const release=ball.ground?floor:ball.release,rise=(high ?? release)-release,reach=Math.hypot(depth,across),v2=shot.speed**2;
   // The flatter of the two arcs through the contact. Out of reach of any arc, or still on the floor: it rolled there.
   const under=v2*v2-G*(G*reach*reach+2*rise*v2);
   const angle=ball.ground && (under<0 || rise<.08)?0:under<0?Math.PI/4:Math.atan((v2-Math.sqrt(under))/(G*reach));
+  if (ball.flight && under>=0) {
+    // Solve the low trajectory through a measured screen contact at fixed speed.
+    let lo=-.7,hi=Math.min(.86,angle+.12);
+    for (let i=0;i<14;i++) {
+      const a=(lo+hi)/2,v=Math.cos(a)*shot.speed;
+      const h=screenHeight({side:v*across/reach,up:Math.sin(a)*shot.speed,forward:v*depth/reach},depth,ball);
+      if (h===null) break;
+      if (Math.abs(h-rise)<.002) return {side:v*across/reach,up:Math.sin(a)*shot.speed,forward:v*depth/reach,release,time:reach/v};
+      if (h<rise) lo=a;else hi=a;
+    }
+  }
   const flat=Math.cos(angle)*shot.speed;
   return {side:flat*across/reach,up:Math.sin(angle)*shot.speed,forward:flat*depth/reach,release,time:Math.min(1.5,reach/flat)};
 }

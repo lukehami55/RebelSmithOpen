@@ -98,6 +98,12 @@ for (const yards of FLIGHT) pieces[`yardBoard${yards}`]=m=>{
 const RANGE={teeMarker:80,teeSign:150,ballWasher:110,yardPost:150,rake:60,puttFlag:100,bagStand:100,cart:240,discBasket:200,discTee:150,discSign:140};
 const NOSHADOW=new Set(['teeMarker','rake','puttFlag','discTee']);
 
+export function discGeometry(name) {
+  const m=new Model();
+  pieces[name](m);
+  return m.build();
+}
+
 export function golfPieces(make) {
   const out={};
   for (const [name,build] of Object.entries(pieces)) {
