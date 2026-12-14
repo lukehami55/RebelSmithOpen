@@ -13,16 +13,19 @@ try {
     page.on('pageerror',e=>errors.push(e.message));
     const hits=session.held?.hits,misses=session.held?.misses;
     const destination=mode==='chase'?arg('to','44.973,-93.255'):arg('target','44.9768,-93.263');
-    await page.goto(session.url.replace(/index\.html$/,'')+`simulator.html?qa&click&quality=${quality}&mode=${mode}`);
+    const sport=['golf','frisbee','football','soccer'].includes(mode);
+    const choice=sport?'projectile':'mode';
+    await page.goto(session.url.replace(/index\.html$/,'')+`simulator.html?qa&click&quality=${quality}&${choice}=${mode}`);
     await page.waitForFunction(()=>(window.chase || window.sim || window.sandbox)?.setup.map);
+    if (sport) assert.equal(await page.evaluate(()=>window.sim.ball.id),mode);
     await page.evaluate(({mode,start,end})=>{
       const {setup}=window.chase || window.sim || window.sandbox;
       setup.map.fly({lat:start[0],lon:start[1]},15);
       setup.set('start',...start);
       if (mode!=='destruction') setup.set('target',...end);
     },{mode,start,end:destination.split(',').map(Number)});
-    await page.waitForSelector('.play:enabled,.setup .bad',{timeout:60000});
-    assert.ok(await page.locator('.play').isEnabled(),await page.locator('.setup .status').textContent());
+    await page.waitForSelector('.play:enabled,.setup [role=status].bad',{timeout:60000});
+    assert.ok(await page.locator('.play').isEnabled(),await page.locator('.setup [role=status]').textContent());
     const timings=await page.evaluate(()=>new Promise((resolve,reject)=>{
       const sim=window.chase || window.sim || window.sandbox;
       const began=performance.now(),times={};
