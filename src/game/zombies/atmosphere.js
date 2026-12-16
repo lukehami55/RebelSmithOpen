@@ -36,7 +36,7 @@ function contactShadows(scene,world) {
     transform.quaternion.setFromUnitVectors(up,normal);
     transform.rotateY(yaw);
     transform.scale.set(1.32+.25*k,1,1.04+1.86*k);
-    if (p.fade) transform.scale.multiplyScalar(1-p.fade);
+    if (p.vanish) transform.scale.multiplyScalar(1-p.vanish);
     transform.updateMatrix();
     mesh.setMatrixAt(mesh.count++,transform.matrix);
   }
