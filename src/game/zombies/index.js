@@ -90,7 +90,7 @@ export function createZombies({room,world,scene,evacuation,assets,container,came
       m.id=e.id;
       m.forward=!e.brute && (e.speed>3 || e.id%3===1);
       m.downed=Math.min(1,e.fall*(e.brute?1.36:m.forward?1.56:1.7));
-      m.fade=Math.max(0,(e.fall-1.04)/.46);
+      m.vanish=Math.max(0,(e.fall-1.04)/.46);
       if (e.burst && m.burst!==e.burst.id) {
         m.burst=e.burst.id;
         discharges.trigger(e,session.state.enemies);
