@@ -96,14 +96,22 @@ function ownGround(points,samples,box) {
  * Rescale to metres, shift to the caller's datum when it agrees, and add `hag` (height above ground).
  * Returns {mode:'dem'|'lidar', unit, offset, mad, classified, base(x,z)}; the shift is already applied to points.y.
  */
-export function applyDatum(points,box,groundHeight,unitHint) {
+export function applyDatum(points,box,groundHeight,unitHint,verifiedMetres=false) {
   const {samples,classified}=groundSamples(points,box);
   const step=Math.max(1,Math.floor(samples.length/3000)),sparse=samples.filter((_,i)=>i%step===0);
   let unit=unitHint ?? 1,offset=0,mad=Infinity,decisive=false;
   if (groundHeight && sparse.length) {
     const foot=unitHint && unitHint!==1?unitHint:FEET;
-    const dem=sparse.map(i=>groundHeight(points.x[i],points.z[i]));
-    const residual=unit=>spread(sparse.map((i,j)=>points.y[i]*unit-dem[j]).filter(Number.isFinite));
+    // Exact zero (often flat water) and DEM voids provide no scale evidence.
+    // Keep them in the terrain itself, but out of both fits and the water test.
+    const dem=[],raw=[];
+    for (const i of sparse) {
+      const h=groundHeight(points.x[i],points.z[i]);
+      if (!Number.isFinite(h) || h===0 || h<=-500 || h>=9000 || !Number.isFinite(points.y[i])) continue;
+      dem.push(h);
+      raw.push(points.y[i]);
+    }
+    const residual=unit=>spread(raw.map((y,j)=>y*unit-dem[j]));
     const metric=residual(1),feet=residual(foot);
     // Compare both bias and scatter. The source CRS may predate conversion
     // to EPT. Only let it decide fits within the ground survey's noise.
@@ -118,6 +126,9 @@ export function applyDatum(points,box,groundHeight,unitHint) {
     decisive=unitHint===undefined?Math.abs(Math.abs(feet[0])-Math.abs(metric[0]))>1.5:
       !submerged && Math.abs(m-f)>margin;
     if (decisive) unit=f<m?foot:1;
+    // Three native spans confirm metric EPT Z. Keep the ground decision
+    // for large datum mismatches, and keep decisive about the fits alone.
+    if (verifiedMetres && unit!==1 && Math.abs(metric[0])<6) unit=1;
     [offset,mad]=unit===1?metric:feet;
   }
   if (unit!==1) for (let i=0;i<points.n;i++) points.y[i]*=unit;

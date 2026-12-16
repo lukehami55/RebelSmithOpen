@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {encodeIndex,parseYear,polygonCells} from '../../../tools/lidar/index-format.mjs';
+import {sampleSources,verifiedMetres} from '../../../tools/lidar/source-units.mjs';
 import {decodeIndex,projectsAt,verticalUnit} from './coverage.js';
 import {readFileSync} from 'node:fs';
 import {selectNodes,subtreeGuesses,walkHierarchy} from './ept.js';
@@ -74,6 +75,40 @@ test('project years',()=>{
   assert.equal(parseYear('MN_FullState'),0);
 });
 
+test('packed metre flags cross byte boundaries and default off on both legacy formats',()=>{
+  const projects=Array.from({length:10},(_,i)=>({name:String(i),year:2020,density:1,cube:[0,0,0,1],
+    span:128,step:6,rows:[],verticalCrs:6360,verifiedMetres:[0,7,9].includes(i)}));
+  const bytes=encodeIndex(projects);
+  assert.deepEqual([...bytes.slice(-2)],[129,2]);
+  assert.deepEqual(decodeIndex(bytes).projects.map(p=>p.verifiedMetres),projects.map(p=>p.verifiedMetres));
+  for (const size of [2,22]) {
+    const old=decodeIndex(bytes.slice(0,-size)).projects;
+    assert.ok(old.every(p=>p.verifiedMetres===false));
+    assert.equal(old[0].verticalCrs,size===2?6360:undefined);
+  }
+  assert.throws(()=>decodeIndex(bytes.slice(0,-1)),/truncated/);
+});
+
+test('only three distinct inserted sources with matching vertical units and spans prove conversion',async()=>{
+  const foot=verticalUnit(6360),list=Array.from({length:202},(_,i)=>({
+    path:'dir/'+i+'.laz',status:'inserted',bounds:[0,0,-2,1,1,100*foot-2]}));
+  const las={minz:3,maxz:103,comp_spatialreference:'PROJCS["XY",UNIT["metre",1]],VERT_CS["Z",UNIT["US survey foot",'+foot+']]'};
+  const files={'list.json':list,'0.json':{path:list[0].path,metadata:las},
+    '1.json':{'101.laz':{path:list[101].path,metadata:{'readers.las':las}}},
+    '201.json':{path:list[201].path,metadata:las}};
+  const read=()=>sampleSources('test',async url=>files[url.split('/').pop()]);
+  const samples=await read();
+  assert.deepEqual(samples.map(s=>s.index),[0,101,201]);
+  assert.ok(verifiedMetres(samples,foot));
+  for (const change of [{high:98},{min:103},{low:null},{compound:'PROJCS["XY",UNIT["foot",0.3048]]'},
+    {compound:'VERT_CS["Z",UNIT["metre",1]]'},{file:'0.laz'},{high:100*foot*1.0011-2}]) {
+    assert.equal(verifiedMetres([samples[0],{...samples[1],...change},samples[2]],foot),false);
+  }
+  assert.equal(verifiedMetres(samples,1),false);
+  list[101].status='failed';
+  assert.equal(verifiedMetres(await read(),foot),false);
+});
+
 test('published project years and vertical units survive metadata-only encoding',()=>{
   const bytes=readFileSync(new URL('../../../public/assets/lidar/index.bin',import.meta.url));
   const index=decodeIndex(bytes);
@@ -103,6 +138,28 @@ test('strong DEM fit beats either catalogue unit, including near sea level',()=>
   assert.equal(fit(-3,0,1).unit,1);
   assert.ok(fit(-3,-3*foot,1).unit<.31);
   assert.equal(fit(3,12,foot).unit,foot);
+});
+
+test('converted foot surveys keep metric heights at low and high elevations within datum range',()=>{
+  const fit=(y,h,verified=true,hint=verticalUnit(6360))=>{
+    const p=cloud(Array.from({length:301},(_,i)=>({x:i%10,z:i%8,y:y+(i?0:20),cls:i?2:1})));
+    const datum=applyDatum(p,[0,0,10,10],()=>h,hint,verified);
+    return {...datum,height:p.hag[0]};
+  };
+  for (const [y,h] of [[.1,.09],[2,.61],[200,200]]) assert.equal(fit(y,h).height,20);
+  assert.equal(fit(2,.61).decisive,true);
+  assert.equal(fit(2,.61,true,1).unit,1);
+  assert.equal(fit(2,.61,false).unit,verticalUnit(6360));
+  assert.equal(fit(9,3).unit,verticalUnit(6360));
+});
+
+test('zero and void DEM samples do not vote on scale or offset',()=>{
+  const values=[0,0,0,0,-9999,NaN,2.5];
+  const p=cloud(values.map((_,i)=>({x:i*8,z:0,y:2.5,cls:2})));
+  const result=applyDatum(p,[0,0,56,1],x=>values[x/8],verticalUnit(6360));
+  assert.equal(result.unit,1);
+  assert.equal(result.offset,0);
+  assert.equal(result.mad,0);
 });
 
 test('local frame matches Web Mercator',()=>{

@@ -261,13 +261,13 @@ export function createCrowd(scene,assets) {
     if (set.n>=set.cap) return;
     const g=set.mesh.geometry,n=set.n++;
     m.toArray(set.mesh.instanceMatrix.array,n*16);
-    g.attributes.aTransition.setXYZ(n,p.transition?.[0] ?? 0,p.transition?.[1] ?? 0,p.fade ?? 0);
+    g.attributes.aTransition.setXYZ(n,p.transition?.[0] ?? 0,p.transition?.[1] ?? 0,p.vanish ?? 0);
     g.attributes.aAnim.array.set(p.anim,n*4);g.attributes.aShirt.array.set(p.shirt,n*3);g.attributes.aHair.array.set(p.hair,n*3);
   }
   return {
     group,strideOf,strides,
     get ready() {return ready;},
-    /** people: [{type,x,y,z,yaw,scale,anim:[rowA,rowB,mix,0],shirt,hair}] */
+    /** people: [{type,x,y,z,yaw,scale,anim:[rowA,rowB,mix,0],shirt,hair,vanish?}] (vanish is death dissolve only, independent of clip blending) */
     draw(people,camera) {
       if (!ready) return;
       uViewer.value.copy(camera.position);
@@ -282,18 +282,18 @@ export function createCrowd(scene,assets) {
         m.compose(v.set(p.x,p.y+(p.state==='bus'?p.boardLift:0),p.z),q.setFromEuler(e.set(0,p.yaw,0)),sc);
         if (d<56 && p.hat) wear(hat,s.gear.hat,p);
         if (d<56 && p.pack) wear(pack,s.gear.pack,p);
-        if (d<62 && p.brute && !(p.fade>.5)) {
+        if (d<62 && p.brute && !(p.vanish>.5)) {
           wear(mantle,s.gear.pack,p);
           wear(hood,s.gear.hat,p);
         }
-        if(d<48 && p.anim[3]>0 && !(p.fade>.5)) {
+        if(d<48 && p.anim[3]>0 && !(p.vanish>.5)) {
           if(p.id%4===1) wear(helmet,s.gear.hat,p);
           if(p.id%4===0) wear(mask,s.gear.hat,p);
           if(p.id%4===2) wear(collar,s.gear.pack,p);
           if(p.id%4===3) wear(salvage,s.gear.pack,p);
         }
         for (let k=0;k<3;k++) if (d>BANDS[k][0] && d<BANDS[k][3]) push(s.lods[k],p);
-        if (!(p.fade>.5)) push(s.caster,p);
+        if (!(p.vanish>.5)) push(s.caster,p);
       }
       for (const mesh of accessories) {
         mesh.visible=mesh.count>0;

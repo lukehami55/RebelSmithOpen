@@ -42,6 +42,9 @@ export function decodeIndex(buffer) {
   // The builder accepts only Web Mercator (horizontal metres). Native
   // heights, unlike XY, can survive EPT reprojection in feet.
   if (at<bytes.length) for (const p of projects) p.verticalCrs=unsigned();
+  // Older indexes end before the packed bits (one per project, low bit first).
+  if (at<bytes.length && bytes.length-at<Math.ceil(count/8)) throw new Error('LiDAR index is truncated');
+  projects.forEach((p,i)=>{p.verifiedMetres=!!(bytes[at+(i>>3)] & (1<<(i&7)));});
   return {perDegree,projects};
 }
 

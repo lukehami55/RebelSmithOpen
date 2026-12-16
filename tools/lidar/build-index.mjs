@@ -1,5 +1,5 @@
 // Build the LiDAR coverage index from the public USGS 3DEP Entwine catalogue.
-// node tools/lidar/build-index.mjs [--cache DIR] [--metadata-only]
+// node tools/lidar/build-index.mjs [--cache DIR] [--metadata-only | --units-only]
 //
 // Reads the catalogue once, then each project's ept.json and root hierarchy to learn the octree cube and the
 // hierarchy step. At run time that lets the game skip the root hierarchy, which is over 1 MB for big projects.
@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {encodeIndex,parseYear,polygonCells,CELL} from './index-format.mjs';
 import {decodeIndex} from '../../src/data/lidar/coverage.js';
 import {surveyMetadata,agent} from './survey-metadata.mjs';
+import {verifySources} from './source-units.mjs';
 
 const ROOT=resolve(fileURLToPath(new URL('../../',import.meta.url)));
 const CATALOGUE='https://raw.githubusercontent.com/hobuinc/usgs-lidar/master/boundaries/resources.geojson';
@@ -18,11 +19,13 @@ const arg=(name,fallback)=>{const i=process.argv.indexOf('--'+name);return i<0?f
 const cacheDir=resolve(arg('cache',resolve(ROOT,'work/lidar-cache')));
 await mkdir(cacheDir,{recursive:true});
 const out=resolve(ROOT,'public/assets/lidar'),indexPath=resolve(out,'index.bin');
-if (process.argv.includes('--metadata-only')) {
+const unitsOnly=process.argv.includes('--units-only');
+if (unitsOnly || process.argv.includes('--metadata-only')) {
   // Keep all coverage, density, order and hierarchy data exactly as released.
   const {projects,perDegree}=decodeIndex(await readFile(indexPath));
   if (perDegree!==1/CELL) throw new Error('Unexpected coverage resolution');
-  await surveyMetadata(projects,cacheDir);
+  if (!unitsOnly) await surveyMetadata(projects,cacheDir);
+  await verifySources(projects,cacheDir);
   await writeFile(indexPath,encodeIndex(projects));
   process.exit(0);
 }
@@ -96,6 +99,7 @@ for (const feature of catalogue.features) {
 }
 const usable=projects.filter(p=>p.exact || (skip('fractional cube',p.name),false));
 await surveyMetadata(usable,cacheDir);
+await verifySources(usable,cacheDir);
 const bytes=encodeIndex(usable);
 await mkdir(out,{recursive:true});
 await writeFile(resolve(out,'index.bin'),bytes);
