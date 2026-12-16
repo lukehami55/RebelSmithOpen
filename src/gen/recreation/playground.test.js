@@ -96,6 +96,12 @@ test('map vertices, courtyard and intersecting concrete walks survive as a parti
   }
 });
 
+test('equally bright fibre can be weathered or still warm',()=>{
+  const chips={...pad(),surface:'wood_chips'};
+  assert.equal(read(chips,()=>[197,188,176]).finish,'woodchips-pale');
+  assert.equal(read(chips,()=>[207,188,157]).finish,'woodchips-blond');
+});
+
 test('the same pale RGB can be smooth sand, mottled gravel or fibre with an infrared rise',()=>{
   const survey=(v,rough)=>read(pad(),(x,z)=>{
     const d=rough && (Math.floor(x*2)+Math.floor(z*2))%2!==0?9:0;
@@ -112,7 +118,7 @@ test('aridity is a prior and a material tag still wins over a bright mineral sig
   assert.equal(dry('',.07),'playsand-ochre');
   assert.equal(dry('',.15),'woodchips');
   assert.equal(dry('pea_gravel',.07),'peagravel');
-  assert.equal(read({...pad(),surface:'wood_chips'},()=>[216,199,170]).finish,'woodchips-pale');
+  assert.equal(read({...pad(),surface:'wood_chips'},()=>[216,199,170]).finish,'woodchips-blond');
   assert.equal(read({...pad(),surface:'engineered_wood_fiber'},()=>[222,212,195]).finish,'woodchips-bleached');
 });
 

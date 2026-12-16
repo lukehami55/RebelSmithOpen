@@ -20,7 +20,10 @@ function roughness({lum,cols},fam) {
 export function woodFinish({l,ndvi,rgb:[r,,b]}) {
   // A strong warm cast and infrared rise can survive a bright exposure.
   if (ndvi>.06 && r-b>l*.25) return 'woodchips';
-  return l>203?'woodchips-bleached':l>158?'woodchips-pale':'woodchips';
+  if (l>203) return 'woodchips-bleached';
+  if (l<=158) return 'woodchips';
+  // At similar brightness, weathered fibre loses the warm cast of blond chips.
+  return r-b>l*.16?'woodchips-blond':'woodchips-pale';
 }
 
 // Faded poured rubber can break up into pale patches and either green
