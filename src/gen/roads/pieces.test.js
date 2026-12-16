@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildNetwork} from './network.js';
 import {buildLanes} from './lanes.js';
+import {discoverLandmarks} from '../../data/landmarks.js';
 import {readWays} from '../../data/roads.js';
 import {roadFinish,finishMasks,finishPacket} from './finish.js';
 import {roadside,roadsideKind,tunnelEnds} from './roadside.js';
@@ -122,16 +123,29 @@ test('one service drop to a nearby house, suppressed over a roadway or an interv
   assert.deepEqual(run(()=>'ground',[{id:2,box:[5,0,10,20],outer:[[5,0],[10,0],[10,20],[5,20]]}]),[]);
 });
 
-test('barriers select the outside of a bend, deep banks and residential freeway shoulders only',()=>{
-  assert.equal(roadsideKind(main,1,.3,0,false),null);
-  assert.equal(roadsideKind(main,-1,.3,0,false),'guard');
-  assert.equal(roadsideKind(main,1,0,3,false),'guard');
+test('only explicit noise tags and barrier classes supply acoustic panels',()=>{
+  const origin={centerLat:40,centerLon:-90,mPerDegLat:111000,mPerDegLon:85000};
+  const infrastructure=[{class:'wall'},{source_tags:{barrier:'wall',wall:'noise_barrier'}},
+    {class:'noise_barrier'},{class:'wall',wall:'retaining_wall'}].map((tags,id)=>({
+      tags,id,type:2,geom:[[[40,-90],[40,-89.9995]]]}));
+  const {features}=discoverLandmarks([{infrastructure}],[],bounds,origin);
+  assert.equal(features.filter(f=>f.kind==='noise_barrier').length,2);
+  assert.equal(features.filter(f=>f.kind==='wall').length,2);
+});
+
+test('residential land does not imply a noise wall and mapped panels follow their own line',()=>{
+  assert.equal(roadsideKind(main,1,.3,0),null);
+  assert.equal(roadsideKind(main,-1,.3,0),'guard');
+  assert.equal(roadsideKind(main,1,0,3),'guard');
   const freeway={...main,rank:9,cls:'motorway',freeway:true,oneway:true};
-  assert.equal(roadsideKind(freeway,-1,0,3,true),null);
-  assert.equal(roadsideKind(freeway,1,0,0,true),'sound');
+  assert.equal(roadsideKind(freeway,-1,0,3),null);
+  assert.equal(roadsideKind(freeway,1,0,0),null);
   const tile=base();tile.network.edges=[freeway];
   tile.vectors.zones=[{kind:'residential',outer:[[0,65],[100,65],[100,100],[0,100]],holes:[],box:[0,65,100,100]}];
+  assert.deepEqual(roadside(tile),{meshes:[],colliders:[]});
+  tile.vectors.noiseBarriers=[{points:[[5,68],[95,68]],box:[5,68,95,68]}];
   const a=roadside(tile),b=roadside(tile);
+  assert.ok(a.colliders.every(c=>c.material==='concrete' && c.ring.every(([,z])=>Math.abs(z-68)<.2)));
   assert.ok(a.colliders.length>5);assert.deepEqual(a,b);
   tile.surfaceAt=()=>'road';assert.equal(roadside(tile).colliders.length,0);
 });

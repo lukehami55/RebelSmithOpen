@@ -40,6 +40,10 @@ function metres(value,min,max) {
 }
 
 function classify(tags,raw,type) {
+  if (type===2 && (tags.class==='noise_barrier' || tags.class==='sound_barrier' ||
+      (raw.barrier ?? tags.barrier ?? tags.class)==='wall' && (raw.wall ?? tags.wall)==='noise_barrier')) {
+    return ['noise_barrier','barrier'];
+  }
   const upright=uprightKind(tags,raw,type);
   if (upright) return [upright,'upright'];
   if (type===2 && (tags.subtype==='bridge' || tags.brunnel==='bridge')) {

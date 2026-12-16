@@ -1,6 +1,6 @@
 // Roadside components share the span kit's steel packet and the ground collision pass.
 import {samples,project,dist} from '../../core/line.js';
-import {insidePolygon,overlaps} from '../../data/geography.js';
+import {overlaps} from '../../data/geography.js';
 import {SpanKit} from './span-kit.js';
 
 const CONCRETE=[.36,.346,.32],SHADE=[.018,.021,.024],GALV=[.48,.5,.51];
@@ -52,17 +52,16 @@ function bore(kit,tile,way) {
   }
 }
 
-export function roadsideKind(edge,side,turn,drop,residential) {
+export function roadsideKind(edge,side,turn,drop) {
   if (edge.bridge || edge.tunnel || edge.curbed || edge.rank<4 || edge.roundabout) return null;
   // The left of a divided highway is already owned by the median planner.
   if (edge.oneway && side<0 && edge.freeway) return null;
-  if (edge.cls==='motorway' && !edge.link && residential) return 'sound';
   if (drop>2.2 || edge.streetTags?.embankment==='yes' || edge.facts?.tags?.embankment==='yes' ||
       (edge.rank>=5 || edge.rural) && turn*side<-.16) return 'guard';
   return null;
 }
 
-function protection(kit,tile,edge,homes,obstacles) {
+function protection(kit,tile,edge,obstacles) {
   if (edge.bridge || edge.curbed || edge.rank<4 || edge.roundabout || edge.length<15 ||
       !overlaps(edge.box,tile.bounds,edge.half+14)) return;
   const path=samples(edge.points,3.81),length=edge.length;
@@ -76,38 +75,50 @@ function protection(kit,tile,edge,homes,obstacles) {
       const at=o=>[p.x-side*p.dz*(edge.half+o),p.z+side*p.dx*(edge.half+o)];
       const a=path[Math.max(0,i-2)],b=path[Math.min(path.length-1,i+2)];
       const fall=tile.rawHeight(...at(.5))-tile.rawHeight(...at(7));
-      const home=edge.cls==='motorway' && homes.some(h=>[15,27,40].some(o=>insidePolygon(...at(o),h)));
-      const kind=roadsideKind(edge,side,a.dx*b.dz-a.dz*b.dx,fall,home);
+      const kind=roadsideKind(edge,side,a.dx*b.dz-a.dz*b.dx,fall);
       if (!kind) return null;
-      const off=kind==='sound'?6:1.1,[x,z]=at(off);
+      const [x,z]=at(1.1);
       if (tile.surfaceAt(x,z)!=='ground' || tile.clearance(x,z)<.45 ||
           nearby.some(g=>project(g.points,x,z)?.distance<4) ||
           tile.structures?.at(x,z)?.some(q=>q.d<q.edge.half+2)) return null;
-      if (kind==='sound' && [2,4].some(o=>tile.surfaceAt(...at(o))!=='ground')) return null;
       return {x,z,y:tile.height(x,z),kind};
     });
-    for (let i=1;i<states.length;i++) {
-      const a=states[i-1],b=states[i];
-      if (!a || a.kind!==b?.kind || Math.abs(a.y-b.y)>1.25) continue;
-      const l=Math.hypot(b.x-a.x,b.z-a.z);
-      if (l<2 || l>6) continue;
-      const sound=a.kind==='sound',height=sound?4.2:.78;
-      if (sound && states[i-2]?.kind!==a.kind && states[i+1]?.kind!==a.kind) continue;
-      const P=(t,h)=>[a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t+h,a.z+(b.z-a.z)*t];
-      const along=(h,w,d,color)=>kit.beam(P(0,h),P(1,h),w,d,color);
-      if (sound) {
-        along(1.9,.2,4.5,CONCRETE);
-        along(4.17,.29,.12,[.49,.47,.43]);
-      } else {
-        for (const h of [.53,.69]) along(h,.095,.155,GALV);
-      }
-      for (const t of sound?[0]:[0,.5]) kit.beam(P(t,-.3),P(t,height),sound?.34:.15,sound?.34:.17,sound?[.29,.28,.26]:[.19,.14,.1]);
-      if (!kit.own((a.x+b.x)/2,(a.z+b.z)/2)) continue;
-      const dx=(b.x-a.x)/l,dz=(b.z-a.z)/l,w=sound?.17:.1;
-      const foot=(q,k)=>[q.x-dz*w*k,q.z+dx*w*k];
-      kit.colliders.push({type:'prism',kind:'wall',material:sound?'concrete':'metal',y0:Math.min(a.y,b.y)-.25,
-        y1:Math.max(a.y,b.y)+height,ring:[foot(a,-1),foot(b,-1),foot(b,1),foot(a,1)]});
+    panels(kit,states);
+  }
+}
+
+// A noise barrier supplies its own alignment. Never offset a road centreline
+// to guess where it is or duplicate it for the opposite carriageway.
+function noiseWall(kit,tile,wall) {
+  if (!overlaps(wall.box,tile.bounds,6)) return;
+  const states=samples(wall.points,3.81).map(({x,z})=>{
+    if (!overlaps([x,z,x,z],tile.bounds,6) || tile.surfaceAt(x,z)!=='ground' || tile.clearance(x,z)<.45) return null;
+    return {x,z,y:tile.height(x,z),kind:'sound'};
+  });
+  panels(kit,states);
+}
+
+function panels(kit,states) {
+  for (let i=1;i<states.length;i++) {
+    const a=states[i-1],b=states[i];
+    if (!a || a.kind!==b?.kind || Math.abs(a.y-b.y)>1.25) continue;
+    const l=Math.hypot(b.x-a.x,b.z-a.z);
+    if (l<2 || l>6) continue;
+    const sound=a.kind==='sound',height=sound?4.2:.78;
+    const P=(t,h)=>[a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t+h,a.z+(b.z-a.z)*t];
+    const along=(h,w,d,color)=>kit.beam(P(0,h),P(1,h),w,d,color);
+    if (sound) {
+      along(1.9,.2,4.5,CONCRETE);
+      along(4.17,.29,.12,[.49,.47,.43]);
+    } else {
+      for (const h of [.53,.69]) along(h,.095,.155,GALV);
     }
+    for (const t of sound?[0]:[0,.5]) kit.beam(P(t,-.3),P(t,height),sound?.34:.15,sound?.34:.17,sound?[.29,.28,.26]:[.19,.14,.1]);
+    if (!kit.own((a.x+b.x)/2,(a.z+b.z)/2)) continue;
+    const dx=(b.x-a.x)/l,dz=(b.z-a.z)/l,w=sound?.17:.1;
+    const foot=(q,k)=>[q.x-dz*w*k,q.z+dx*w*k];
+    kit.colliders.push({type:'prism',kind:'wall',material:sound?'concrete':'metal',y0:Math.min(a.y,b.y)-.25,
+      y1:Math.max(a.y,b.y)+height,ring:[foot(a,-1),foot(b,-1),foot(b,1),foot(a,1)]});
   }
 }
 
@@ -115,8 +126,8 @@ export function roadside(tile) {
   const [w,n,e,s]=tile.bounds,{vectors:v}=tile;
   const kit=new SpanKit((x,z)=>x>=w && x<e && z>=n && z<s,tile.field.base);
   for (const r of v.tunnels ?? []) if (overlaps(r.box,tile.bounds,18)) bore(kit,tile,r);
-  const homes=(v.zones ?? []).filter(z=>z.kind==='residential' || z.subtype==='residential');
-  const obstacles=[...v.guards ?? [],...v.barriers ?? []].filter(q=>q.box && q.points?.length>1);
-  for (const edge of tile.network.edges) protection(kit,tile,edge,homes,obstacles);
+  for (const wall of v.noiseBarriers ?? []) noiseWall(kit,tile,wall);
+  const obstacles=[...v.guards ?? [],...v.barriers ?? [],...v.noiseBarriers ?? []].filter(q=>q.box && q.points?.length>1);
+  for (const edge of tile.network.edges) protection(kit,tile,edge,obstacles);
   return {meshes:kit.packets(),colliders:kit.colliders};
 }
