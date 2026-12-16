@@ -1,3 +1,4 @@
+import {insideRing} from '../../world/clearance.js';
 import {pointAt,project} from '../../core/line.js';
 import {polygon} from '../buildings/mesh.js';
 import {FINISH} from '../buildings/style.js';
@@ -17,6 +18,41 @@ export function conductors(a,b) {
   };
   const runs=sockets.map(r=>[terminal(a,r),terminal(b,r)]);
   return {runs,jumpers,yaw,length:Math.hypot(dx,dz)};
+}
+
+// A service drop terminates on the nearest visible wall, just under the eave.
+// Test the full sag against other footprints, streets and bridges. The home owns
+// the drop, including when the support is on the other side of a tile boundary.
+export function serviceDrops(tile,rows,poles,roofs) {
+  if (!poles.length) return;
+  const plan=tile.buildingPlan?.byId;
+  for (const b of tile.vectors.buildings ?? []) {
+    const house=plan?.get(b.id);
+    if (!/^(house|detached|bungalow|townhouse|semidetached_house)$/.test(house?.kind ?? b.kind) || b.part || b.minHeight>1) continue;
+    const ring=house?.reg?.ring ?? b.outer;
+    if (!ring?.length) continue;
+    const wall=[...ring,ring[0]];
+    let best=null;
+    for (const [x,z] of poles) {
+      if (x<b.box[0]-32 || x>b.box[2]+32 || z<b.box[1]-32 || z>b.box[3]+32) continue;
+      const q=project(wall,x,z);
+      if (!q || q.distance<5 || q.distance>32 || q.distance>=(best?.q.distance ?? Infinity)) continue;
+      const from=tile.height(x,z)+7.15,to=tile.height(q.x,q.z)+Math.min(4.6,(b.height || 4.5)-.48);
+      if (!Number.isFinite(from+to) || Math.abs(from-to)>6) continue;
+      const nearby=roofs.filter(r=>r.id!==b.id && r.box[0]<=Math.max(q.x,x) && r.box[2]>=Math.min(q.x,x) &&
+        r.box[1]<=Math.max(q.z,z) && r.box[3]>=Math.min(q.z,z));
+      let clear=true;
+      for (let i=1,n=Math.ceil(q.distance);i<n;i++) {
+        const t=i/n,u=x+(q.x-x)*t,v=z+(q.z-z)*t,y=from+(to-from)*t-.88*t*(1-t);
+        if (tile.surfaceAt(u,v)==='road' || y-tile.height(u,v)<3.2 || nearby.some(r=>insideRing(r.outer,u,v)) ||
+            tile.structures?.at(u,v)?.some(r=>r.d<r.edge.half+1)) {clear=false;break;}
+      }
+      if (clear) best={x,z,q,from,to};
+    }
+    if (!best) continue;
+    const {x,z,q,from,to}=best;
+    rows.add('wire.span',x,from,z,Math.atan2(q.x-x,q.z-z),{sy:to-from,sz:q.distance});
+  }
 }
 
 export function poleJumpers(sink,jumpers,ya,yb) {

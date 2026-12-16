@@ -11,10 +11,10 @@ import {insideRing} from '../../world/clearance.js';
 import {overlaps} from '../../data/geography.js';
 import {spatialBins} from '../../data/spatial-bins.js';
 import {isMinor} from '../roads/network.js';
-import {signalSite,medianMarker,splitterMarker,stopSite} from './signals.js';
+import {signalSpan,walkSignals,signalSite,medianMarker,splitterMarker,stopSite} from './signals.js';
 import {Sink} from '../buildings/mesh.js';
 import {overheadShare,tallOf} from './overhead.js';
-import {conductors,distributionPoles,poleJumpers,relayCabinet,spanClear,transformer} from './distribution.js';
+import {serviceDrops,conductors,distributionPoles,poleJumpers,relayCabinet,spanClear,transformer} from './distribution.js';
 import {contactLines,stationsOf as gridStations} from './contact.js';
 
 // A mast stands on a kerbed street island as on a walk: a slip lane's refuge is often the only corner a far-side mast has (Bass
@@ -122,16 +122,22 @@ export function generateProps(tile) {
     const {pole,distances,reach}=site,corner=distances.length?pole:null;
     const yaw=Math.atan2(p.dx,p.dz),key=hashString(plan.cluster+'|'+edge.id);
     const head=i=>({variant:((key>>>16)+1)*8+i,extra:key&65535});
-    const mine=place('signal.mast',pole,yaw,{variant:reach,extra:arm.phase,tint:finish},.16,6);
+    const span=signalSpan(edge,site,rx,rz,mastFits,tile.height);
+    const mine=place(span?'signal.span':'signal.mast',pole,yaw,{variant:reach,extra:arm.phase,tint:finish},.16,span?7:6);
+    if (span) {
+      place('signal.span',span.far,yaw,{tint:finish},.16,7);
+      masts.push(span.far);
+      if (mine) rows.add('wire.span',pole[0],tile.height(...pole)+6.5,pole[1],Math.atan2(-rx,-rz),{sy:span.rise,sz:span.length});
+    }
     if (corner) masts.push(corner);
-    if (mine && corner) say.mast(plan,arm,corner,yaw,site);
+    if (mine && corner && !span) say.mast(plan,arm,corner,yaw,site);
     if (!cabinets.has(plan.cluster) && corner) {
       const spot=put.settle('utility.cabinet',corner[0]+rx*1.6+ex*1.2,corner[1]+rz*1.6+ez*1.2,rx,rz,{yaw,max:4});
       if (spot) {place('utility.cabinet',spot,yaw,{},.45,1.5);cabinets.add(plan.cluster);}
     }
     if (!mine) return;
     const g=tile.height(pole[0],pole[1]);
-    distances.forEach((d,i)=>rows.add('signal.head',pole[0]-rx*d,g+5.35,pole[1]-rz*d,yaw,head(site.indices[i])));
+    distances.forEach((d,i)=>rows.add('signal.head',pole[0]-rx*d,span?span.elevation(d)-.71:g+5.35,pole[1]-rz*d,yaw,head(site.indices[i])));
     // A head on the pole, facing the approach at eye height.
     const side=corner?-.32:.32;
     rows.add('signal.head',pole[0]+rx*side,g+3.3,pole[1]+rz*side,yaw,head(5));
@@ -171,6 +177,7 @@ export function generateProps(tile) {
     }
   }
 
+  walkSignals(tile,put,controls);
   if (tile.medianPlan?.bodies?.length) for (const plan of controls.values()) {
     if (plan.type!=='stop' && plan.type!=='signal') continue;
     for (const arm of plan.arms) {
@@ -363,7 +370,7 @@ export function generateProps(tile) {
   }
   /** Each pole strung to the nearest pole of its line ahead of it, across nodes; a pole stands only where it carries a span. */
   function stringLines() {
-    const joined=new Set();
+    const joined=new Set(),supports=new Map();
     for (const poles of lines.values()) {
       const spans=new Map();
       for (const a of poles) {
@@ -383,13 +390,23 @@ export function generateProps(tile) {
         spans.set(key,[a,b,line,ya,yb]);
       }
       const carried=new Set([...spans.values()].flatMap(([a,b])=>[a,b]));
-      for (const {spot,yaw,mapped} of carried) if (!mapped && own(...spot)) {rows.add('pole.utility',spot[0],tile.height(...spot),spot[1],yaw);put.pole(spot[0],spot[1],.15,10,'pole.utility');}
+      for (const {spot,yaw,mapped} of carried) {
+        supports.set(spot.join(),spot);
+        if (mapped || !own(...spot)) continue;
+        // Only some stations carry a transformer and a streetlight. The
+        // intermediate poles keep the identical crossarm sockets.
+        const [u,v]=fixedOf(...spot,tile.origin);
+        const kind=hashPoint(Math.round(u),Math.round(v),37)%3?'pole.line':'pole.utility';
+        rows.add(kind,spot[0],tile.height(...spot),spot[1],yaw);
+        put.pole(spot[0],spot[1],.15,10,kind);
+      }
       for (const [{spot:a},,line,ya,yb] of spans.values()) {
         if (!own(...a)) continue;
         rows.add('wire',a[0],ya,a[1],line.yaw,{sy:yb-ya,sz:line.length});
         poleJumpers(names,line.jumpers,ya,yb);
       }
     }
+    serviceDrops(tile,rows,[...supports.values()],roofs);
   }
 
   contactLines(tile,put,edges.filter(e=>overlaps(e.box,tile.bounds,40)));

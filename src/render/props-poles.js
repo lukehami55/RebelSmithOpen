@@ -112,15 +112,25 @@ function signalHead() {
   }
   return pieces;
 }
-function utility() {
+function walkSignal() {
+  return [...base(.16,C.dark,true),cyl(.074,.062,3.17,C.galv,0,0,0,7),
+    box(.49,.5,.24,C.dark,0,2.71,.15),panel(.405,.415,21,0,2.71,.277),
+    box(.48,.04,.22,C.black,0,2.97,.32),box(.12,.22,.07,C.yellow,0,1.07,.09),
+    disc(.038,C.edge,0,1.07,.13)];
+}
+function spanPole() {
+  return [...base(.28,C.dark,true),cyl(.154,.092,6.95,C.galv,0,0,0,8),
+    cyl(.13,.13,.16,C.dark,0,6.42,0,8),cyl(.12,.12,.08,C.steel,0,6.94,0,8)];
+}
+function utility(plain=false) {
   const pieces=[cyl(.174,.103,10.62,C.wood,0,-.52,0,9),box(2.52,.14,.145,'#806446',0,9.105,0),
     ...[-1,1].map(s=>rod([0,8.53,.04],[s*.83,9.10,.045],.022,C.steel,4)),
-    turned([[.194,7.47],[.222,7.50],[.216,8.17],[.237,8.2],[.225,8.24]],'#9fa69d',7,0,'top').translate(.32,0,0),
+    ...(plain?[]:[turned([[.194,7.47],[.222,7.50],[.216,8.17],[.237,8.2],[.225,8.24]],'#9fa69d',7,0,'top').translate(.32,0,0),
     box(.18,.55,.1,C.steel,.15,7.87,0),cyl(.04,.032,.16,C.iron,.32,8.23,0,6),
     rod([-.13,-.2,0],[-.13,7.52,0],.028,C.steel,5),rod([0,8.7,0],[.1,-.17,-2.03],.011,C.steel,4),
     rod([.072,2.18,-1.5],[.10,.14,-1.96],.025,'#c6a854',5),
     tube([[0,7.06,0],[-.25,7.32,0],[-.90,7.57,0],[-1.25,7.58,0]],.037,C.galv,4,5),
-    ...serviceHead(7.52,0,.64).map(g=>g.rotateY(-Math.PI/2).translate(-1.31,0,0))];
+    ...serviceHead(7.52,0,.64).map(g=>g.rotateY(-Math.PI/2).translate(-1.31,0,0))])];
   for(const x of [-1.1,-.45,.45,1.1]) pieces.push(turned([[.044,9.17],[.067,9.215],[.041,9.242],[.051,9.266],[.037,9.303]],'#8a9c90',4,0,'top').translate(x,0,0));
   return pieces;
 }
@@ -141,5 +151,6 @@ export function poleKinds(make) {
   return {'lamp.street':make(armLamp(8.75,2.2),420),'lamp.highway':make(armLamp(11.9,3,true),520),
     'lamp.residential':make(lantern(),260),'lamp.lot':make(lotLamp(),380),'lamp.flood':make(flood(),600),
     'signal.mast':make(signalMast(),420),'signal.head':make(signalHead(),420),
-    'pole.utility':make(utility(),430),pylon:make(pylon(),1200)};
+    'signal.span':make(spanPole(),420),'signal.walk':make(walkSignal(),320),
+    'pole.line':make(utility(true),430),'pole.utility':make(utility(),430),pylon:make(pylon(),1200)};
 }
