@@ -9,6 +9,7 @@ export const PROFILE={
   dome:Array.from({length:9},(_,i)=>{const a=i/8*Math.PI/2;return i===8?[0,1]:[Math.cos(a),Math.sin(a)];}),
   onion:[[.82,0],[1.02,.1],[1.1,.2],[1.04,.32],[.84,.46],[.56,.6],[.32,.72],[.16,.84],[.06,.94],[0,1]],
   cone:[[1,0],[0,1]],
+  saucer:[[1,0],[.9,.24],[.78,.47],[.65,.65],[.5,.8],[.33,.92],[.17,.98],[0,1]],
 };
 export const triangles=(ring,holes=[])=>{
   const flat=[],starts=[];

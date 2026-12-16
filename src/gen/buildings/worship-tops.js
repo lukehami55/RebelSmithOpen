@@ -46,11 +46,11 @@ export function worshipTops(sink,p,{floor,pieces},far=null) {
       if (!far) sink.colliders.push({type:'cylinder',x,z,r,y0:floor-.8,y1:h,kind:'building'});
       continue;
     }
-    const profile=PROFILE[kind],n=far?12:20,drum=r*profile[0][0];
+    const profile=PROFILE[kind],n=kind==='cone'?12:far?12:20,drum=r*profile[0][0];
     post(b,x,z,floor+q.base,h,drum,drum,n,trim,far?PLAIN:stone,false);
     post(b,x,z,h-.32,h,drum+.14,drum+.14,n,c,far?PLAIN:metal);
     const ring=Array.from({length:n},(_,i)=>[x+r*Math.cos(i*2*Math.PI/n),z+r*Math.sin(i*2*Math.PI/n)]);
-    loft(sink,{ring,shape:kind,rh:rise,round:{r}},{centre:[x,z],eave:y,profile},floor,
+    loft(sink,{ring,shape:kind,rh:rise,round:kind==='cone'?null:{r}},{centre:[x,z],eave:y,profile},floor,
       {colour:far?far.farRoof(ROOF.seam,c):c,code:ROOF.seam,metal:true},p.seed,far?'far':'all');
   }
 }

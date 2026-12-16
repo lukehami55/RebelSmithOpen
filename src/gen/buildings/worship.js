@@ -12,7 +12,9 @@ const traditions=[
   ['hindu','flat',/^(hindu|hinduism|hindu_temple|mandir)$/,/\b(mandir|hindu)\b/],
   ['sikh','flat',/^(sikh|sikhism|sikh_temple|gurdwara)$/,/\b(guru?dwara|sikh)\b/],
   ['buddhist','flat',/^(buddhism|buddhist|buddhist_temple)$/,/\b(buddhist|buddhism)\b/],
-  ['orthodox','onion',/^(?:(?:(?:eastern|russian|greek|oriental|coptic|serbian)_)?orthodox(?:_christian|_church)?|christian_orthodox)$/,/\borthodox\b/],
+  ['orthodox','cone',/^(?:oriental_orthodox|armenian(?:_apostolic|_orthodox)?|(?:coptic|ethiopian|syriac|eritrean)(?:_orthodox)?)(?:_tewahedo)?(?:_christian|_church)?$/,/\b(?:armenian (?:apostolic|orthodox)|(?:oriental|coptic|ethiopian|syriac|eritrean) orthodox)\b/],
+  ['orthodox','saucer',/^greek_orthodox(?:_christian|_church)?$/,/\bgreek orthodox\b/],
+  ['orthodox','onion',/^(?:(?:(?:eastern|russian|ukrainian|serbian|bulgarian|romanian|georgian)_)?orthodox(?:_christian|_church)?|christian_orthodox)$/,/\borthodox\b/],
   ['christian','cross',/^(christian|church|church_cathedral|cathedral|chapel|(?:roman_)?catholic|baptist|protestant|lutheran|methodist|anglican|episcopal|presbyterian|pentecostal|evangelical)(?:_church)?$/,/\b(church|cathedral|baptist|catholic|lutheran|methodist|episcopal|presbyterian|pentecostal|christian)\b/],
   // A congregation alone could belong to any of several traditions.
   ['unknown','none',/^(multi|multifaith|interfaith|none|other)$/,/\b(congregation|interfaith|multifaith)\b/],
@@ -34,16 +36,19 @@ const categories=p=>[p.category,...(p.kinds ?? [])];
 export function worshipStyle(e={}) {
   const places=e.places ?? [],religion=match([e.religion]),denom=match([e.denomination]);
   if (e.religion && !religion) return unknown;
-  if (religion && religion[0]!=='christian') return result(religion,1);
-  if (denom) return result(denom,1);
-  const form=match([e.building,e.kind,e.class,e.subtype]),place=match([...categories(e),...places.flatMap(categories)]);
+  // An Orthodox umbrella tag or place category can accompany a specific parish name.
   const name=named([e.name,...places.map(p=>p.name)].join(' | '));
-  if (!religion && form && form[0]!=='christian') return result(form,.95);
-  if (place && place[0]!=='christian' && (!religion || ['witness','lds','orthodox'].includes(place[0]))) return result(place,.85);
+  const refine=tag=>tag?.[1]==='onion' && name?.[0]==='orthodox'?name:tag;
+  if (religion?.[0]==='orthodox' && denom?.[0]==='orthodox') return result(denom,1);
+  if (religion && religion[0]!=='christian') return result(religion,1);
+  if (denom) return result(key(e.denomination)==='orthodox'?refine(denom):denom,1);
+  const form=match([e.building,e.kind,e.class,e.subtype]),place=match([...categories(e),...places.flatMap(categories)]);
+  if (!religion && form && form[0]!=='christian') return result(refine(form),.95);
+  if (place && place[0]!=='christian' && (!religion || ['witness','lds','orthodox'].includes(place[0]))) return result(refine(place),.85);
   if (name && name[0]!=='christian' && name[0]!=='unknown') return result(name,.55);
   if (religion) return result(religion,1);
-  if (form) return result(form,.95);
-  if (place) return result(place,.85);
+  if (form) return result(refine(form),.95);
+  if (place) return result(refine(place),.85);
   return name && name[0]!=='unknown'?result(name,.45):unknown;
 }
 
