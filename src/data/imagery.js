@@ -7,7 +7,7 @@ import {surveyKey} from './frame.js';
 import {sharedRead} from './requests.js';
 import {hurried} from './hurry.js';
 import {netFetch,RANK,tileGeo} from './net.js';
-import {agreedMosaic,agreedPair,agreedPhoto,currentVisit,locked} from './imagery-store.js';
+import {agreedMosaic,agreedPair,agreedPhoto,currentVisit,heldPair,locked} from './imagery-store.js';
 import {Keep} from './keep.js';
 import {decoded} from './decode-log.js';
 
@@ -362,6 +362,19 @@ export class ImagerySource {
   }
 }
 export const COARSE=1024,COARSE_STEP=4;
+
+// A cached tile must agree with the current visit, including exceptions
+// another worker has already settled and newer flights at the same URL.
+export async function samePhotos(photos,origin) {
+  const visit=currentVisit();
+  const matches=await Promise.all(photos.map(async ({key,stamp,survey})=>{
+    const [bx,bz]=key.split(',').map(Number);
+    const pair=await heldPair(pairName(bx,bz,origin,1024),visit,PREFERRED);
+    // Non-preferred surveys can match only if already settled for this visit.
+    return !!stamp && pair?.stamp===stamp && pair.rgb?.from===survey && pair.cir?.from===survey;
+  }));
+  return visit===currentVisit() && matches.every(Boolean);
+}
 
 const pairName=(bx,bz,origin,size)=>`${surveyKey(origin,bx,bz,BLOCK)},pair,${size}`;
 

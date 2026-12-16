@@ -60,6 +60,13 @@ function tileRange(bounds, zoom) {
   return result;
 }
 
+const RELEASE_URL='https://release.invalid/overture';
+const releaseStore=()=>globalThis.caches?.open('rebelsmith-release-1').catch(()=>null);
+async function heldRelease(store) {
+  const r=await store?.match(RELEASE_URL).catch(()=>null);
+  return r && Date.now()-Number(r.headers.get('x-at'))<Number(r.headers.get('x-for'))?r.text():null;
+}
+
 export class MapSource {
   constructor(count) {
     this.tiles = new Keep('map tiles',{bytes:18e6,count:64,of:tile=>tile.bytes});
@@ -69,16 +76,17 @@ export class MapSource {
     this.count=count;
   }
 
+  /** A cold miss must not wait for a catalogue request to start the other sources. */
+  async knownRelease() {
+    return this.releaseName ?? heldRelease(await releaseStore());
+  }
+
   /** The release everyone reads: asked once, agreed by all workers and kept for a week, so one place is never two worlds. */
   async release(context) {
     if (this.releaseName) return this.releaseName;
-    const url='https://release.invalid/overture',store=await globalThis.caches?.open('rebelsmith-release-1').catch(()=>null);
-    const held=async()=>{
-      const r=await store?.match(url).catch(()=>null);
-      return r && Date.now()-Number(r.headers.get('x-at'))<Number(r.headers.get('x-for'))?r.text():null;
-    };
+    const store=await releaseStore();
     const settle=async()=>{
-      const known=await held();
+      const known=await heldRelease(store);
       if (known) return known;
       let name=null;
       for (let attempt=0;attempt<2 && !name;attempt++) try {
@@ -87,7 +95,7 @@ export class MapSource {
         const version=catalog.latest ?? catalog.links?.find(link=>link.latest===true)?.href?.match(/\/(\d{4}-\d{2}-\d{2}\.\d+)\//)?.[1];
         if (/^\d{4}-\d{2}-\d{2}\.\d+$/.test(version)) name=version;
       } catch {context.signal.throwIfAborted();}
-      await store?.put(url,new Response(name ?? RELEASE,{headers:{'x-at':String(Date.now()),'x-for':String(name?7*864e5:36e5)}})).catch(()=>{});
+      await store?.put(RELEASE_URL,new Response(name ?? RELEASE,{headers:{'x-at':String(Date.now()),'x-for':String(name?7*864e5:36e5)}})).catch(()=>{});
       return name ?? RELEASE;
     };
     this.releaseName=await sharedRead(this.pending,'overture/latest',context.signal,signal=>globalThis.navigator?.locks?navigator.locks.request('overture-release',{signal},settle):settle());

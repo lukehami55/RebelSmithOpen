@@ -288,3 +288,20 @@ test('preparation, concurrent clients and crown reading share one decode per NAI
     assert.deepEqual(b[band],held[band]);
   }
 });
+
+test('cached survey stamps must agree with the current visit, even when a preferred pair exists',async()=>{
+  const {ImagerySource,samePhotos}=await import('./imagery.js');
+  const blocks=new ImagerySource();
+  await setVisit('old-backup');
+  answer=who=>({status:who==='geo'?403:200});
+  const backup=await blocks.block(24,0,origin,signal);
+  assert.ok(await samePhotos([backup],origin));
+  await setVisit('new-preferred');
+  assert.equal(await samePhotos([backup],origin),false);
+  answer=()=>({status:200});
+  const good=await blocks.block(24,0,origin,signal);
+  assert.equal(await samePhotos([backup],origin),false);
+  await setVisit('reload');
+  assert.ok(await samePhotos([good],origin));
+  assert.equal(await samePhotos([{...good,stamp:'another flight'}],origin),false);
+});

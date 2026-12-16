@@ -8,6 +8,7 @@ import {setVisit} from '../data/imagery-store.js';
 import {setTraveller} from '../data/hurry.js';
 import {scheduleEvidence} from '../data/evidence-work.js';
 import {Turns} from './turns.js';
+import {lookup,save} from './finished-tiles.js';
 import {provenanceOf} from './provenance.js';
 import {setSched} from './scheduler.js';
 import {transferables} from '../core/packets.js';
@@ -56,6 +57,16 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     let t=performance.now();
     const lag0=[lagSum,lagN];
     const mark=name=>{const n=performance.now();timing[name]=Math.round((timing[name] ?? 0)+n-t);t=n;};
+    const {db,packet}=stages?{}:await lookup(source.map,origin,key,options).catch(()=>({}));
+    controller.signal.throwIfAborted();
+    if (packet) {
+      mark('cache');
+      at.done=Math.round(performance.timeOrigin+performance.now());
+      Object.assign(packet,{epoch,trace:at,work:work()});
+      packet.meta.timing=timing;
+      postMessage(packet,transferables([packet.meshes,packet.instances,packet.index,packet.cover]));
+      return;
+    }
     // Evidence that needs only streets and ground starts while pictures are still arriving.
     const started=new Map();
     const tile=await source.load(tx,tz,origin,controller.signal,{allow,markets:options.markets,early(partial) {
@@ -159,7 +170,9 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
       while (held.size>HOLD) held.delete(held.keys().next().value);
       message.staged=true;
     }
-    postMessage(message,transferables([out.meshes,out.instances,index,out.cover]));
+    const buffers=transferables([out.meshes,out.instances,index,out.cover]);
+    save(db,source.map.releaseName,origin,options,message,buffers);
+    postMessage(message,buffers);
   } catch (error) {
     if (!controller.signal.aborted) postMessage({type:'failed',epoch,key,message:String(error.stack ?? error),work:work()});
   } finally {
@@ -255,5 +268,5 @@ self.onmessage=({data})=>{
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
   else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource,turns);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
-  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,canopyCheck:data.canopyCheck,markets:data.markets===true};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
+  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,roadlook:data.roadlook,canopyCheck:data.canopyCheck,markets:data.markets===true};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
 };
