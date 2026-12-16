@@ -70,6 +70,13 @@ button,input,select{font:inherit;color:inherit}
 .game-tabs button{cursor:pointer}
 .game-tabs button[aria-pressed=true]{background:#213318;border-color:var(--neon);color:var(--neon)}
 .game-tabs button:hover{border-color:var(--ice)}
+.kids-mode{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.5rem .8rem;border:1px solid var(--gunmetal);border-radius:3px;background:var(--graphite);text-align:left;font-weight:650;font-size:.93rem;cursor:pointer}
+.kids-mode small{display:block;color:var(--grey);font-size:.82rem;font-weight:400}
+.kids-mode b{display:flex;align-items:center;gap:.5rem}
+.kids-mode b:after{content:"";width:2.35rem;height:1.35rem;border-radius:1rem;background:radial-gradient(circle at .68rem center,var(--ice) .45rem,transparent .5rem),var(--gunmetal)}
+.kids-mode[aria-checked=true]{border-color:var(--neon);color:var(--neon);background:#213318}
+.kids-mode[aria-checked=true] b:after{background:radial-gradient(circle at calc(100% - .68rem) center,var(--black) .45rem,transparent .5rem),var(--neon)}
+.kids-mode:hover{border-color:var(--ice)}
 .mode-hint,.room-state{font-size:.9rem;color:var(--grey)}
 .join-room input{text-transform:uppercase;padding-left:1rem;letter-spacing:.12em}
 .room-code{font:italic 800 3rem/1 var(--display);letter-spacing:.1em;color:var(--neon);user-select:all}

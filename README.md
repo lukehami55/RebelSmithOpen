@@ -16,6 +16,15 @@ Hold **C** to crouch on foot, dive while swimming or descend in drone mode. Use 
 Settings includes **Driving gloves** and **Weather**. A new profile starts in clear weather. Choose Storm
 to see rain and hear the road change as it gets wet. Pavement takes time to dry after the rain stops.
 
+## Kids Mode
+
+Turn on **Kids Mode** before launching Free roam or under **Pause → Settings**. Turning it on during
+play starts a fresh drive nearby, clearing any damage. The browser remembers
+the setting. Turn it off in the same menu to restore regular play.
+
+Drive, walk, swim, board empty vehicles or fly the drone. People step aside, and collisions leave vehicles
+and scenery intact. Weapons, drone strikes and Zombies are unavailable. Simulator games are unchanged.
+
 ## Build kits
 
 Expand a group to see what the kits build and what changes the result.

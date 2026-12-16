@@ -153,7 +153,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     st.swim=damp(st.swim ?? 0,sw?1:0,sw?9:7,dt);
     if (sw) st.last=sw; else if (st.swim<.01) st.deep=0;
     st.jump=damp(st.jump,w.grounded || w.airTime<.12 || sw?0:1,w.grounded?14:9,dt);
-    st.drawn=damp(st.drawn,weapon?.drawn?1:0,9,dt);
+    st.drawn=weapon?damp(st.drawn,weapon.drawn?1:0,9,dt):0;
     st.aimBlend=damp(st.aimBlend ?? 0,weapon?.drawn && (weapon.aiming || weapon.hot)?1:0,12,dt);
     st.pitchUp=-pitch;
     st.recoil=damp(st.recoil,weapon?.recoil ?? 0,30,dt);

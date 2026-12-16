@@ -305,7 +305,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     p.prev=p.clip;p.prevPhase=p.clipPhase ?? 0;p.clip=clip;p.fade=0;
   }
   function knock(p,vx,vz,power) {
-    if (p.state==='down') return;
+    if (world.kidsMode || p.state==='down') return;
     p.state='down';p.down=true;p.fallT=0;p.timer=0;p.vx=vx;p.vz=vz;p.hp-=power;p.fear=10;
     // Fall backwards, away from the push.
     p.yaw=Math.atan2(-vx,-vz);
@@ -400,7 +400,13 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
         p.speed=damp(p.speed,1.25,5,dt);p.yaw=dampAngle(p.yaw,Math.atan2(dx,dz),8,dt);
         p.x+=Math.sin(p.yaw)*p.speed*dt;p.z+=Math.cos(p.yaw)*p.speed*dt;
       } else if (p.state==='cower') {p.speed=damp(p.speed,0,9,dt);p.fear-=dt;if (p.fear<=0) settle(p);}
-      else if (p.state==='dodge') {p.timer-=dt;moveFree(p,dt,4.8,p.dodgeYaw);if (p.timer<=0) {flee(p,p.fromX,p.fromZ,3);}}
+      else if (p.state==='dodge') {
+        p.timer-=dt;moveFree(p,dt,4.8,p.dodgeYaw);
+        if (p.timer<=0) {
+          if (world.kidsMode) settle(p);
+          else flee(p,p.fromX,p.fromZ,3);
+        }
+      }
       else if (p.state==='return') {
         along(p.path,p.s,pt);
         const dx=pt.x-p.x,dz=pt.z-p.z;
@@ -449,7 +455,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       if (p.state==='bus' && v.type==='bus' && hypot2(v.vx,v.vz)<.3) continue;
       const sp=hypot2(v.vx,v.vz),c=Math.cos(v.yaw),s=Math.sin(v.yaw),lx=dx*c-dz*s,lz=dx*s+dz*c;
       if (Math.abs(lx)<v.width/2+.28 && Math.abs(lz)<v.length/2+.25 && Math.abs(v.y-p.y)<1.5) {
-        if (sp>2.6) {
+        if (!world.kidsMode && sp>2.6) {
           knock(p,v.vx*.75+(lx>0?c:-c)*1.2,v.vz*.75,sp>13?3:1);
           if (v.isPlayer) events.emit('bump',{x:p.x,y:p.y,z:p.z,speed:sp});
         } else { // nudged aside
@@ -459,7 +465,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
         return;
       }
       // Coming this way fast?
-      if (sp>5 && p.state!=='dodge' && !(p.state==='walk' && p.curb && !p.onRoad)) {
+      if (sp>5 && p.state!=='dodge' && (!world.kidsMode || p.state==='walk') && !(p.state==='walk' && p.curb && !p.onRoad)) {
         const t=((p.x-v.x)*v.vx+(p.z-v.z)*v.vz)/(sp*sp);
         if (t>.05 && t<1.5) {
           const mx=p.x-v.x-v.vx*t,mz=p.z-v.z-v.vz*t;
@@ -547,7 +553,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     if (p.state==='down') return;
     const hard=hypot2(dvx,dvz);
     p.x+=dx;p.z+=dz;
-    if (scare || hard>2.2) {if (hard>2.6) knock(p,dvx*1.2,dvz*1.2,.4); else flee(p,p.x-dvx,p.z-dvz,4);return;}
+    if (!world.kidsMode && (scare || hard>2.2)) {if (hard>2.6) knock(p,dvx*1.2,dvz*1.2,.4); else flee(p,p.x-dvx,p.z-dvz,4);return;}
     if (p.state==='walk' && !p.joint) {
       along(p.path,p.s,pt);
       const aside=-pt.dz*dx+pt.dx*dz;

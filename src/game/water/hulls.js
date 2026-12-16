@@ -37,10 +37,10 @@ const hit={};
  * Resolve a against b (both {x,z,yaw,vx,vz,wy,length,width,mass}; wy optional). Returns the closing speed, 0 when apart.
  * Infinity mass is a thing that does not move.
  */
-export function collideHulls(a,b,bounce=.25) {
+export function collideHulls(a,b,bounce=.25,pushOther=true) {
   const h=hullOverlap(a,b,hit);
   if (!h) return 0;
-  const ia=1/a.mass,ib=b.mass===Infinity?0:1/b.mass,total=ia+ib || 1;
+  const ia=1/a.mass,ib=pushOther?1/b.mass:0,total=ia+ib || 1;
   const Ia=12/(a.mass*(a.length*a.length+a.width*a.width)),Ib=ib?12/(b.mass*(b.length*b.length+b.width*b.width)):0;
   const rx=h.px-a.x,rz=h.pz-a.z,qx=h.px-b.x,qz=h.pz-b.z,wa=a.wy ?? 0,wb=b.wy ?? 0;
   // Yaw grows from +z toward +x: a point at (rx,rz) moves by wy*(rz,-rx).

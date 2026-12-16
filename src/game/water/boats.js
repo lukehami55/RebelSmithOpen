@@ -122,11 +122,11 @@ export function createBoatPhysics(world,{kind='runabout'}={}) {
       Object.assign(body,{x:s.x,z:s.z,yaw:s.yaw,vx:s.vx,vz:s.vz,wy:s.spin});
       for (const o of others) {
         if (o.y!==undefined && (o.y>s.y+air || o.y+(o.height ?? 1.4)<s.y-.3)) continue;
-        const v=collideHulls(body,o);
+        const v=collideHulls(body,o,.25,!world.kidsMode);
         if (!v) continue;
         o.touched=true;
         if (v>s.hit) {s.hit=v;s.struck=o;}
-        if (v>.3) o.onBump?.(v,s);
+        if (v>.3 && !world.kidsMode) o.onBump?.(v,s);
       }
       s.x=body.x;s.z=body.z;s.vx=body.vx;s.vz=body.vz;s.spin=clamp(body.wy,-2.4,2.4);
     }

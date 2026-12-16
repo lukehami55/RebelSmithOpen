@@ -95,7 +95,7 @@ const pseudo={type:'cylinder',x:0,z:0,r:0,y0:0,y1:0};
  * Against another vehicle {x,y,z,yaw,vx,vz,wy,length,width,mass}: mutual impulses, both pushed apart.
  * Returns the closing speed, or 0.
  */
-export function collideVehicle(car,o,onHit) {
+export function collideVehicle(car,o,onHit,pushOther=true) {
   const s=car.state,a=car.axes,discs=car.spec.discs ?? DISCS;
   if (Math.hypot(s.x-o.x,s.z-o.z)>(o.length+(car.spec.length ?? 4.5))/2+1 || s.y+(car.spec.high ?? .85)<o.y+.1 || s.y+(car.spec.low ?? -.36)>o.y+(o.height ?? 1.5)) return 0;
   const fx=Math.sin(o.yaw),fz=Math.cos(o.yaw),n=Math.max(3,Math.round(o.length/1.4)),or=o.width/2*.96;
@@ -110,12 +110,12 @@ export function collideVehicle(car,o,onHit) {
       const rx=hit.px-s.x,rz=hit.pz-s.z,qx=hit.px-o.x,qz=hit.pz-o.z;
       const vx=s.vx+s.wy*rz-(o.vx+o.wy*qz),vz=s.vz-s.wy*rx-(o.vz-o.wy*qx),vn=vx*hit.nx+vz*hit.nz;
       if (vn<0) {
-        resolve(car,hit,rx,0,rz,vx,vz,vn,.12,.35,o.mass,o);
+        resolve(car,hit,rx,0,rz,vx,vz,vn,.12,.35,o.mass,pushOther?o:null);
         if (-vn>worst) {worst=-vn;onHit?.({speed:-vn,x:hit.px,y:s.y,z:hit.pz,nx:hit.nx,nz:hit.nz,vehicle:o});}
       }
-      const share=o.mass/(o.mass+car.spec.mass);
+      const share=pushOther?o.mass/(o.mass+car.spec.mass):1;
       s.x+=hit.nx*hit.depth*share;s.z+=hit.nz*hit.depth*share;
-      o.x-=hit.nx*hit.depth*(1-share);o.z-=hit.nz*hit.depth*(1-share);
+      if (pushOther) {o.x-=hit.nx*hit.depth*(1-share);o.z-=hit.nz*hit.depth*(1-share);}
     }
   }
   return worst;

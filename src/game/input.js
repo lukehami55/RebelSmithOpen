@@ -44,6 +44,13 @@ export const controls=[
   ['Everywhere','Pause','pause','pause'],
 ];
 
+// Filter actions after mapping so triggers still accelerate, brake and change altitude.
+const combatActions=new Set(['attack','fire','firePressed','aim','reload','confirm','cancel']);
+export const kidsControls=controls.filter(([,,key])=>!combatActions.has(key));
+export function suppressCombat(input) {
+  for (const key of combatActions) input[key]=false;
+}
+
 /** Radial dead zone that keeps direction. */
 export function stick(x=0,y=0,zone=.16) {
   x=Number.isFinite(x)?x:0;y=Number.isFinite(y)?y:0;

@@ -63,8 +63,20 @@ const shell=createShell({
   season:{get:()=>season(),onPick:pickSeason,pending:()=>seasonLoad!==null},
   waypoint:{get mark() {return game.waypoint.mark;},toggle:()=>game.waypoint.toggle(),clear:()=>game.waypoint.clear()},
   onSetting(key,value) {
+    if (key==='kidsMode' && (match || value===settings.kidsMode)) return;
     settings[key]=value;
     saveSetting(key,value);
+    if (key==='kidsMode') {
+      const enabled=value==='on';
+      game?.setKidsMode(enabled);
+      // A fresh visit also restores damaged tiles and clears fires, wrecks and debris.
+      if (enabled && state==='pause') {
+        const {x,z}=game.focus,at=geoOf(x,z);
+        const name=game.traffic.index.nearest(x,z,38)?.lane.name || `${at.lat.toFixed(4)}, ${at.lon.toFixed(4)}`;
+        open(withinUsCoverage(at.lat,at.lon)?{...at,name}:place);
+      }
+      return;
+    }
     view.apply(key,value);
     if (key==='weather') weather.set(value);
     if (key==='markets' && params.has(key)) {
@@ -106,6 +118,7 @@ function covered(next) {
   return false;
 }
 function go(next,session=match) {
+  if (session && settings.kidsMode==='on') return;
   if (!covered(next)) return;
   match=session;
   if (ready) {open(next);return;}
@@ -220,6 +233,7 @@ world.prepares=true; // world/reveal.js leaves the linking to prepare.js
 world.onTile((kind,tile)=>grass.invalidate(tile.bounds));
 game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,hour:()=>sky.hour,lanes:qa?params.get('lanes'):null,container:document.getElementById('hud'),cull:()=>state==='play' && !glide.on && !reflects,assetBase:`${base}assets/game/`,fov:settings.fov,
   units:settings.units,onPause:pause,onMapPoint(p) {travel({...geoOf(p.x,p.z),name:p.title,title:p.title},p.action);}}});
+game.setKidsMode(settings.kidsMode==='on');
 game.showHands(settings.hands!=='off');
 game.hud.northUp=settings.compass==='north';
 if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();

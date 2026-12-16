@@ -80,7 +80,7 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
       get steer() {return steer;},
       get stroke() {return pull;},
       damage(amount) {
-        if (wrecked) return;
+        if (world.kidsMode || wrecked) return;
         health-=amount/(hull.mass>1000?1.6:1);boat.wake=2;
         if (health<=0) boat.explode();
       },
@@ -127,7 +127,7 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
         if (wrecked) return;
         const vx=b.vx-b.flowX,vz=b.vz-b.flowZ,speed=Math.hypot(vx,vz);
         if (b.afloat && !b.aground && speed>.6 && state.speed>.1) events.emit('wake',{id,x:b.x,y:b.level ?? b.y,z:b.z,speed,size:size.b*.5,vx,vz,hull:name});
-        if (b.hit>1.2) {
+        if (!world.kidsMode && b.hit>1.2) {
           const kind=b.struck?.length?'vehicle':b.struck?.kind ?? (b.aground?'ground':'dock');
           if (boat.knock===undefined || boat.knock<=0) {events.emit('crash',{speed:b.hit,x:b.x,y:b.y,z:b.z,kind});boat.knock=.35;if (on) boat.shake=Math.min(1,b.hit/10);}
           if (b.hit>9) boat.damage((b.hit-8)*2.2);
@@ -221,7 +221,7 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
         if (!inside) for (let i=0,n=c.ring?.length ?? 0;i<n;i++) {const a=c.ring[i],b=c.ring[(i+1)%n],ux=b[0]-a[0],uz=b[1]-a[1],t=clamp(((x-a[0])*ux+(z-a[1])*uz)/(ux*ux+uz*uz || 1),0,1);d=Math.min(d,Math.hypot(x-a[0]-ux*t,z-a[1]-uz*t));}
         if (d<gap) {gap=d;best={boat:{collider:c,x:cx,z:cz},name:c.instance.kind.slice(5),moving:false};}
       }
-      if (life) life.each(x,z,4,b=>{const d=reachTo(b,x,z);if (d<gap && Math.abs(b.y-y)<2.6 && !frozenAt(world,b.x,b.z)) {gap=d;best={boat:{life:b},name:b.name,moving:b.speed>2.2};}});
+      if (life && !world.kidsMode) life.each(x,z,4,b=>{const d=reachTo(b,x,z);if (d<gap && Math.abs(b.y-y)<2.6 && !frozenAt(world,b.x,b.z)) {gap=d;best={boat:{life:b},name:b.name,moving:b.speed>2.2};}});
       if (best) {const t=best.boat.body ?? best.boat.life ?? best.boat;if (!clear(x,y+1.1,z,t.x,y+1.1,t.z)) return null;}
       return best;
     },

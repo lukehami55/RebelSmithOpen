@@ -88,7 +88,8 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
     const resetPin=()=>{chosen=null;map?.clear();mapNote.textContent='Pick a spot on the map, then launch there.';};
     if (!chosen) resetPin();
     const locations=el('div',{className:'locations'}),action=btn('Launch',{type:'submit',className:'primary'});
-    lobby=createLobby({onOpen,onLeave,locations,action,resetPanel:()=>panel(false)});
+    lobby=createLobby({onOpen,onLeave,locations,action,resetPanel:()=>panel(false),
+      kidsMode:settings.find(s=>s.key==='kidsMode').get()==='on',onKidsMode:on=>onSetting('kidsMode',on?'on':'off')});
     finder=createFinder({action,placeholder:narrow.matches?'Address or place':'Address, place or lat, lon',near:()=>{const c=map?.centre();return c && c.zoom>5?c:null;},onGo:lobby.launch,
       onClear:resetPin,
       onChoose(place,{fly}) {

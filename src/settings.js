@@ -5,6 +5,7 @@ export const TIERS={
   high:{shadows:'high',radius:768,ratio:1.5,post:true,antialias:false},
 };
 export const SETTINGS=[
+  {key:'kidsMode',label:'Kids Mode',note:'Start a fresh drive nearby without combat or damage.',options:[['off','Off'],['on','On']]},
   {key:'quality',label:'Quality',note:'Takes effect after a reload',options:[['low','Low'],['balanced','Balanced'],['high','High']]},
   {key:'fov',label:'Field of view',min:50,max:85,step:1},
   {key:'compass',label:'Minimap',options:[['heading','Heading up'],['north','North up']]},
@@ -38,6 +39,7 @@ export function loadSettings(params) {
   const weather=params.get('weather') ?? out.weather;
   out.weather=weather==='storm'?'storm':'clear';
   out.markets=(params.get('markets') ?? out.markets)==='on'?'on':'off';
+  out.kidsMode=out.kidsMode==='on'?'on':'off';
   return out;
 }
 export function saveSetting(key,value) {

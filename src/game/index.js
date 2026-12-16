@@ -7,7 +7,7 @@
 import {toGeo,withinLower48} from '../data/geography.js';
 import * as THREE from 'three';
 import {createAssets} from './assets.js';
-import {createInput,controls} from './input.js';
+import {createInput,controls,kidsControls,suppressCombat} from './input.js';
 import {createEffects} from './fx/effects.js';
 import {createBeams} from './fx/beams.js';
 import {createHaze} from './fx/haze.js';
@@ -80,7 +80,10 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   // Destruction's looks are linked in the background after arrival (render/prepare.js), not before play.
   // Destruction's looks are linked while the place is made, not in play (?looksearly=0: after arrival, in the slow lane, as before).
   const destruct=createDestruction({scene,world,effects,events,renderer,camera,detail:tier.detail,link:prepare,early:new URLSearchParams(location.search).get('looksearly')!=='0'});
-  if (source.tiles) {world.damage=hit=>!zombies && destruct.damage(hit);world.blast=destruct.blast;}
+  if (source.tiles) {
+    world.damage=hit=>!world.kidsMode && !zombies && destruct.damage(hit);
+    world.blast=(...args)=>!world.kidsMode && destruct.blast(...args);
+  }
   const waterFx=waterKit.createWaterFx?.({scene,world}) ?? null,swim=waterKit.createSwim?.(world) ?? null;
   const walker=createWalker(world),character=createCharacter(scene,assets,{ground:(x,z,y)=>walker.standAt(x,z,y)}),drone=createDrone({scene,world,assets});
   walker.external=Boolean(swim);
@@ -286,7 +289,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       setMode('walk',{yaw:previous==='drive'?ride().heading():character.facing,time:instant?0.01:.75});
     } else if (next==='drive') {
       garage.recall();
-      if (person==='foot') {person='car';swim?.reset();combat.carbine.holster();if (combat.carbine.resupply() && garage.active.hero) hud?.note('Ammunition restocked');audio.play('door');if (!garage.active.wrecked) audio.play('ignition',{gain:.8});}
+      if (person==='foot') {person='car';swim?.reset();combat.carbine.holster();if (!world.kidsMode && combat.carbine.resupply() && garage.active.hero) hud?.note('Ammunition restocked');audio.play('door');if (!garage.active.wrecked) audio.play('ignition',{gain:.8});}
       setMode('drive',{yaw:ride().heading(),time:instant?.01:.85});
     } else {
       const from=previous==='drive'?ride().state:walker.state,yaw=previous==='drive'?ride().heading():rig.look.yaw,d=drone.state;
@@ -333,7 +336,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     swim?.reset();
     combat.carbine.holster();
     transit.enter(v,{
-      seated() {person='car';if (combat.carbine.resupply()) hud?.note('Ammunition restocked');},
+      seated() {person='car';if (!world.kidsMode && combat.carbine.resupply()) hud?.note('Ammunition restocked');},
       look() {setMode('drive',{yaw:v.heading(),time:.85});},
       lost() {if (mode==='drive') setMode('walk',{yaw:character.facing,time:.5});},
     });
@@ -356,6 +359,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     garage.hero.model.setVisible(true);
   }
   function spawn(x,z,heading=0,match=null) {
+    if (world.kidsMode) match=null;
     const evacuation=match?prepared:null;
     if (match) prepared=null;
     endZombies();
@@ -490,7 +494,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     if (w.wade>0 && Math.hypot(w.vx,w.vz)>.6) {stroke+=dt;if (stroke>.34) {stroke=0;waterFx?.ring(w.x,w.z,.7+w.wade*.5,w.waterY);audio.play('stroke',{gain:.35+w.wade*.3});}}
     if (w.landed>2) {audio.play('land',{gain:clamp(w.landed/9,.2,.9)});rig.shake(clamp((w.landed-5)/12,0,.5));}
     w.landed=0;
-    if (w.pushed>3) {rig.shake(.5);audio.play('body',{gain:.7});}
+    if (!world.kidsMode && w.pushed>3) {rig.shake(.5);audio.play('body',{gain:.7});}
     w.pushed=0;
     if (w.steps!==lastSteps) {lastSteps=w.steps;audio.footstep(w);effects.footstep(w);}
     found=zombies || transit.busy?null:garage.near(w.x,w.y,w.z) ?? boats.near(w.x,w.y,w.z);
@@ -504,6 +508,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     }
     const i=input.poll(combat.targeting);
     if (paused) return;
+    if (world.kidsMode) suppressCombat(i);
     time=now;
     world.solids.update(focus.x,focus.z);
     const mapped=hud?.mapOpen;
@@ -518,7 +523,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     if (mode==='fly') {
       const d=drone.state,near=actors.near(d.x,d.z,14);
       drone.update(dt,idle ?? i,rig.look.yaw,{hover:combat.targeting,vehicles:near});
-      if (d.bump>1) {
+      if (d.bump>1 && !(world.kidsMode && d.bumpKind==='person')) {
         audio.play(d.bumpKind==='wire'?'zap':'bump',{gain:clamp(d.bump/10,.2,1)});
         if (d.bump>6) {effects.sparks(d.bx,d.by,d.bz,0,0,.6,d.bumpKind==='wire'?16:8);rig.shake(clamp(d.bump/40,.05,.35));}
       }
@@ -536,18 +541,20 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       glovedModel?.setHands?.(showHands);
     }
     v.model?.setInside?.(driving && rig.driveView==='cockpit' && !rig.blending);
-    // Reachable targets this frame.
-    reach.length=0;
-    for (const t of traffic.reachable(focus.x,focus.z,310)) reach.push(t);
-    for (const b of garage.bodies(aboard?garage.active:null)) reach.push(b);
-    for (const b of boats.list) if (b!==(driving?boats.active:null) && !b.wrecked && Math.hypot(b.state.x-focus.x,b.state.z-focus.z)<310) reach.push(b.body);
     const c=combat.carbine.state,aimed=mode==='walk' && c.drawn && (c.aiming || c.hot>0),eyes=rig.eyes;
-    if (mode==='walk') combat.updateCarbine(dt,idle?{}:i,walker.state,out=>eyes?firstPerson.muzzle(out):character.muzzle(out),{view:eyes?'first':'third'});
-    else c.kickImpulse=0;
-    combat.update(dt,time);
-    for (let k=chain.length-1;k>=0;k--) if ((chain[k].t-=dt)<=0) {const q=chain.splice(k,1)[0];combat.blast(q.x,q.y,q.z,q.spec,'fuel');}
-    ramAhead();
-    destruct.update(dt);
+    if (!world.kidsMode) {
+      // Reachable targets this frame.
+      reach.length=0;
+      for (const t of traffic.reachable(focus.x,focus.z,310)) reach.push(t);
+      for (const b of garage.bodies(aboard?garage.active:null)) reach.push(b);
+      for (const b of boats.list) if (b!==(driving?boats.active:null) && !b.wrecked && Math.hypot(b.state.x-focus.x,b.state.z-focus.z)<310) reach.push(b.body);
+      if (mode==='walk') combat.updateCarbine(dt,idle?{}:i,walker.state,out=>eyes?firstPerson.muzzle(out):character.muzzle(out),{view:eyes?'first':'third'});
+      else c.kickImpulse=0;
+      combat.update(dt,time);
+      for (let k=chain.length-1;k>=0;k--) if ((chain[k].t-=dt)<=0) {const q=chain.splice(k,1)[0];combat.blast(q.x,q.y,q.z,q.spec,'fuel');}
+      ramAhead();
+      destruct.update(dt);
+    }
     // Bodies on screen.
     const helm=person==='car' && boats.active && !boats.active.wrecked?boats.active:null;
     // At the wheel of a car with a cabin to see into (movement): the player sits in it.
@@ -560,10 +567,10 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       character.setGhost(driving && rig.driveView!=='chase' && !rig.blending);
     }
     if (person==='foot') {
-      character.update(dt,walker.state,{facing:rig.look.yaw,pitch:rig.look.pitch,weapon:c,strafe:aimed || eyes});
+      character.update(dt,walker.state,{facing:rig.look.yaw,pitch:rig.look.pitch,weapon:world.kidsMode?null:c,strafe:aimed || eyes});
       character.setGhost(eyes);
     }
-    if (mode==='walk' && eyes && !walker.state.swimming && !walker.state.downed) firstPerson.update(dt,camera,c,Object.assign(walker.state,{strafe:i.moveX}),lookX,lookY,combat.blocked); else firstPerson.hide();
+    if (!world.kidsMode && mode==='walk' && eyes && !walker.state.swimming && !walker.state.downed) firstPerson.update(dt,camera,c,Object.assign(walker.state,{strafe:i.moveX}),lookX,lookY,combat.blocked); else firstPerson.hide();
     const shown=traffic.near(focus.x,focus.z,30).slice(),mine=garage.bodies();
     shown.push(...mine);
     const onRoad=people.onRoad();
@@ -652,7 +659,17 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       combat:cs,marks,traffic:traffic.cars.length,people:people.people.length,particles:effects.particles.live,ruins:destruct.state(),waypoint:waypoint.mark,hold};
   }
   return {
-    update,spawn,travel,state,focus,fleet,events,character,assets,waterFx,trains,traffic,people,audio,controls,walker,drone,rig,combat,effects,hud,haze,garage,boats,destruct,world,burner,waypoint,actors,swim,underwater,
+    update,spawn,travel,state,focus,fleet,events,character,assets,waterFx,trains,traffic,people,audio,walker,drone,rig,combat,effects,hud,haze,garage,boats,destruct,world,burner,waypoint,actors,swim,underwater,
+    get controls() {return world.kidsMode?kidsControls:controls;},
+    setKidsMode(enabled) {
+      world.kidsMode=enabled;
+      if (!enabled) return;
+      combat.reset();
+      firstPerson.hide();
+      reach.length=chain.length=0;
+      busy=found=null;
+      fade.style.opacity='0';
+    },
     /** The craft and bathers of the lake share the registry (main.js). */
     linkLife(life) {life.link(actors);boats.life=life;},
     showHands(enabled) {showHands=enabled;glovedModel=null;},

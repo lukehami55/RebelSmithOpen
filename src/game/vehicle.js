@@ -59,6 +59,10 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     else wear[2]=clamp(wear[2]+Math.sign(side)*k*.8,-1,1);
   }
   function hit(h) {
+    if (world.kidsMode) {
+      shake=Math.max(shake,clamp(h.speed/60,0,.16));
+      return false;
+    }
     const kind=h.vehicle?'vehicle':h.collider?.kind ?? 'building';
     if (h.collider && h.speed>2.5) {
       const broke=world.damage?.({weapon:'car',collider:h.collider,x:h.x,y:h.y,z:h.z,nx:h.nx,nz:h.nz,amount:h.speed*(kind==='tree'?.6:3)*Math.min(3,spec.mass/CAR.mass),speed:h.speed,mass:spec.mass,dx:-h.nx,dz:-h.nz});
@@ -93,8 +97,8 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
       }
     } else collideWorld(car,nearby,hit,broken,world);
     for (const o of others) {
-      const speed=collideVehicle(car,o,hit);
-      if (speed>0) o.onBump?.(speed,s);
+      const speed=collideVehicle(car,o,hit,!world.kidsMode);
+      if (speed>0 && !world.kidsMode) o.onBump?.(speed,s);
     }
   }
   /** A wall, deck or roof crossed by the middle of the car this frame sends it back. */
@@ -172,13 +176,13 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     contactGround.y-=lift;
     shake=Math.max(0,shake-dt*3);
     fx(dt,active);
-    if (s.landed>2.2) {
+    if (!world.kidsMode && s.landed>2.2) {
       events.emit('land',{speed:s.landed,x:s.x,y:s.y,z:s.z});shake=Math.max(shake,clamp(s.landed/9,0,.8));
       if (s.landed>6) effects.sparks(s.x,s.y-.3,s.z,0,0,.8,12);
       if (s.landed>14 && !wrecked) {health=Math.max(8,health-(s.landed-12)*2);wear[0]=Math.min(1,wear[0]+.1);wear[1]=Math.min(1,wear[1]+.1);}
     }
     s.landed=0;
-    if (s.scrape>2 && s.speed>2) effects.sparks(s.scrapeX,s.scrapeY+.05,s.scrapeZ,-s.vx/s.speed,-s.vz/s.speed,.5,4);
+    if (!world.kidsMode && s.scrape>2 && s.speed>2) effects.sparks(s.scrapeX,s.scrapeY+.05,s.scrapeZ,-s.vx/s.speed,-s.vz/s.speed,.5,4);
     s.scrape=0;
   }
   const wetMemory={};
@@ -191,7 +195,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
       const k=Math.exp(-w.drag*dt),r=REF_MASS/spec.mass;
       s.vx+=((w.flowX ?? 0)-s.vx)*(1-k);s.vz+=((w.flowZ ?? 0)-s.vz)*(1-k);s.vy*=Math.exp(-dt*2.2);
       s.vy+=w.lift*dt;s.wx*=k;s.wy*=k;s.wz*=k;
-      if (!wrecked && w.depth>.9) health=Math.max(20,health-dt*3);
+      if (!world.kidsMode && !wrecked && w.depth>.9) health=Math.max(20,health-dt*3);
       if (w.entered>1.2) events.emit('splash',{x:s.x,y:w.level,z:s.z,speed:w.entered,size:spec.width*1.3*Math.min(1.4,r*1.2),vx:s.vx,vz:s.vz});
       wakeClock+=dt;
       if (s.speed>1.2 && wakeClock>.05) {wakeClock=0;events.emit('wake',{id:name,x:s.x,y:w.level,z:s.z,speed:s.speed,size:spec.width*.8,vx:s.vx,vz:s.vz});}
@@ -207,7 +211,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     // Cars wallow: buoyant until flooded, then they settle on the bed.
     flooded=Math.min(1,flooded+dt*.12*k);
     s.vy+=9.81*dt*clamp(depth/(spec.height*.75),0,1.05)*(1.05-flooded);
-    if (!wrecked && depth>1.1) health=Math.max(20,health-dt*4);
+    if (!world.kidsMode && !wrecked && depth>1.1) health=Math.max(20,health-dt*4);
     wakeClock+=dt;
     if (speed>1.5 && wakeClock>.09) {wakeClock=0;events.emit('wake',{x:s.x,y:w.y,z:s.z,speed,size:spec.width,vx:s.vx,vz:s.vz});}
   }
@@ -242,6 +246,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
       effects.nitro(x,y,z,-A[6],-A[8],s.vx,s.vy,s.vz);
     }
     // Smoke, engine fire, fuel: see vehicles/burn.js.
+    if (world.kidsMode) return;
     const ez=spec.length*.36+spec.zc;
     const boom=burner.tick(fire,dt,{hp:health,wrecked,x:s.x,y:s.y,z:s.z,ex:s.x+A[6]*ez+A[3]*.3,ey:s.y+A[7]*ez+A[4]*.3,ez:s.z+A[8]*ez+A[5]*.3,fx:A[6],fz:A[8],vx:s.vx,vz:s.vz,length:spec.length,width:spec.width,height:spec.height});
     if (boom) explode();
@@ -273,6 +278,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     /** Set the car back on its wheels where it is. */
     right() {const yaw=car.heading(),y=s.y;place(s.x,s.z,yaw,y);s.y+=.3;snapshot();},
     damage(amount,ix=0,iy=0,iz=0) {
+      if (world.kidsMode) return;
       if (!wrecked) health=Math.max(0,health-amount/toughness);
       if (ix || iy || iz) car.impulse(ix,iy,iz,s.x-ix*1e-4,s.y,s.z-iz*1e-4);
     },

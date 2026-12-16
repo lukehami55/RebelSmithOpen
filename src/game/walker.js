@@ -161,7 +161,7 @@ export function createWalker(world) {
         b.give(-hit.nx*hit.depth*(1-k)/k,-hit.nz*hit.depth*(1-k)/k,-hit.nx*rel*.4,-hit.nz*rel*.4);
       }
       push(hit,b.vx || 0,b.vz || 0);
-      if (bv>2.5) {s.pushed=Math.max(s.pushed,bv);if (s.grounded) {s.vy=Math.min(3.5,bv*.3);s.grounded=false;}}
+      if (!world.kidsMode && bv>2.5) {s.pushed=Math.max(s.pushed,bv);if (s.grounded) {s.vy=Math.min(3.5,bv*.3);s.grounded=false;}}
     }
     // Floor.
     const f=floorAt(s.x,s.z,Math.max(s.y,before),near);

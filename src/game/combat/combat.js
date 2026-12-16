@@ -235,6 +235,14 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
   }
   return {
     get carbine() {return carbine;},
+    reset() {
+      carbine=createCarbine();
+      targeting=false;strike=null;
+      rocketCool=strikeCool=hitMark=blocked=0;
+      for (const r of rockets) r.on=false;
+      rocketMesh.count=noseMesh.count=0;
+      beacon.reset();
+    },
     equip(next) {carbine.holster();carbine=next;},
     target,updateCarbine,fireRocket,toggleTargeting,setTarget,confirm,blast,
     /** A round already on its way (tools, chains). */

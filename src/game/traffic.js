@@ -213,7 +213,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
 
   /** Crush the side of a car that was struck at (x,z). */
   function crush(car,x,z,speed) {
-    if (!(speed>4)) return;
+    if (world.kidsMode || !(speed>4)) return;
     const dx=x-car.x,dz=z-car.z,s=Math.sin(car.yaw),c=Math.cos(car.yaw),along=(dx*s+dz*c)/(car.length/2),side=(dx*c-dz*s)/(car.width/2),w=car.fleet.wear,k=(speed-3)/24*.75;
     if (Math.abs(along)>Math.abs(side)) w[along>0?0:1]=Math.min(1,w[along>0?0:1]+k); else w[2]=clamp(w[2]+Math.sign(side)*k*.8,-1,1);
   }
@@ -250,7 +250,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         if (vn<-3 && world.damage?.({weapon:'car',collider:col,x:hit.px,y:car.y+.6,z:hit.pz,nx:hit.nx,nz:hit.nz,amount:-vn*3*Math.min(3,car.mass/1480),speed:-vn,mass:car.mass,dx:-hit.nx,dz:-hit.nz})) {car.vx*=.9;car.vz*=.9;break;}
         car.x+=hit.nx*hit.depth;car.z+=hit.nz*hit.depth;
         if (vn<0) {
-          if (vn<-4) {crush(car,hit.px,hit.pz,-vn);effects.crash(hit.px,car.y+.6,hit.pz,hit.nx,hit.nz,clamp(-vn/10,.2,1),col.kind);events.emit('crash',{speed:-vn,x:hit.px,y:car.y,z:hit.pz,kind:col.kind});}
+          if (!world.kidsMode && vn<-4) {crush(car,hit.px,hit.pz,-vn);effects.crash(hit.px,car.y+.6,hit.pz,hit.nx,hit.nz,clamp(-vn/10,.2,1),col.kind);events.emit('crash',{speed:-vn,x:hit.px,y:car.y,z:hit.pz,kind:col.kind});}
           car.vx-=vn*1.2*hit.nx;car.vz-=vn*1.2*hit.nz;
           car.wy+=(o*(Math.cos(car.yaw)*hit.nx-Math.sin(car.yaw)*hit.nz))*-vn*.12;
         }
@@ -283,7 +283,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         if (car.tumble) {car.roll+=car.tumble*dt;}
         if (car.y<y) {
           car.y=y;
-          if (car.vy<-5) {effects.sparks(car.x,car.y+.2,car.z,0,0,.8,14);effects.dust(car.x,car.y+.3,car.z,1.6,'ground',5);events.emit('crash',{speed:-car.vy,x:car.x,y:car.y,z:car.z,kind:'vehicle'});}
+          if (!world.kidsMode && car.vy<-5) {effects.sparks(car.x,car.y+.2,car.z,0,0,.8,14);effects.dust(car.x,car.y+.3,car.z,1.6,'ground',5);events.emit('crash',{speed:-car.vy,x:car.x,y:car.y,z:car.z,kind:'vehicle'});}
           car.vy=car.vy<-4?-car.vy*.2:0;car.air=car.vy>0?1:0;car.tumble=0;
         }
       } else if (car.y-y>.7) {car.air=1;car.vy=0;} // over an edge
@@ -321,6 +321,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     place(car,0,true);
   }
   function damage(car,amount,h={}) {
+    if (world.kidsMode) return;
     if (car.isPlayer) {car.damage(amount,h);return;}
     if (h.blast || h.force) crush(car,car.x-(h.dx ?? 0)*car.length,car.z-(h.dz ?? 0)*car.length,h.blast?Math.min(26,amount*.14):4);
     if (car.mode==='wreck') {if (h.blast) {car.rest=0;car.vx+=h.dx*h.force/car.mass;car.vz+=h.dz*h.force/car.mass;if (h.force>2500) {car.vy=h.force/car.mass*.9;car.air=1;}}return;}

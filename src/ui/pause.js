@@ -49,7 +49,7 @@ export function createPause({settings,controls,hour,season,here,waypoint,onResum
       finder=createFinder({inline:true,near:here,player:here,onGo:p=>choice(p,true),onClear:()=>{chosenBox.hidden=true;map?.clear();},onChoose(p,{fly}) {map?.show(p,{fly,zoom:p.exact || !p.kind || p.kind==='house'?15.5:p.kind==='street'?14.5:11.5});choice(p);},placeholder:'Search an address or place'});
       return [back(),el('h1',{textContent:'Where to?'}),finder.root,chosenBox,el('p',{className:'or',textContent:'Search, or click the map.'}),foot()];
     },
-    settings:()=>[back(),el('h1',{textContent:'Settings'}),el('div',{className:'settings'},...settings.map(setting)),foot()],
+    settings:()=>[back(),el('h1',{textContent:'Settings'}),el('div',{className:'settings'},...settings.filter(s=>s.key!=='kidsMode' || !inMatch?.()).map(setting)),foot()],
     controls:()=>[back(),el('h1',{textContent:'Controls'}),controlsList(controls()),foot()],
   };
   function setting(s) {

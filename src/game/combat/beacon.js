@@ -56,6 +56,7 @@ export function createBeacon(scene,world,radius) {
       column.position.set(target.x,y,target.z);
     },
     get shown() {return show;},
+    reset() {show=0;group.visible=false;},
     dispose() {scene.remove(group);g.dispose();material.dispose();column.geometry.dispose();column.material.dispose();},
   };
 }

@@ -1,7 +1,7 @@
 import {btn,el} from './dom.js';
 import {connectRoom,makeCode,validCode} from '../game/room.js';
 
-export function createLobby({onOpen,onLeave,locations,action,resetPanel}) {
+export function createLobby({onOpen,onLeave,locations,action,resetPanel,kidsMode,onKidsMode}) {
   let mode=0,host=false,room=null,connecting=false,attempt=0;
   const tabs=el('div',{className:'game-tabs',role:'group','aria-label':'Game mode'});
   const methods=el('div',{className:'game-tabs',role:'group','aria-label':'Players'});
@@ -14,7 +14,10 @@ export function createLobby({onOpen,onLeave,locations,action,resetPanel}) {
   const join=el('form',{className:'join-room',onsubmit:e=>{e.preventDefault();connect(null);}},code,btn('Join',{type:'submit',className:'primary'}));
   const cancel=btn('Cancel',{className:'quiet',onclick:()=>{stop();render();}});
   const ident=el('div',{className:'last-light'},el('strong',{textContent:'Last Light'}),el('small'));
-  const root=el('section',{className:'lobby'},tabs,ident,methods,hint,join,invite,status,cancel);
+  const kids=el('button',{type:'button',className:'kids-mode',role:'switch','aria-label':'Kids Mode','aria-describedby':'kids-note',
+    onclick() {kidsMode=!kidsMode;onKidsMode(kidsMode);render();}},
+    el('span',{},'Kids Mode',el('small',{id:'kids-note',textContent:'Explore without combat or damage'})),el('b'));
+  const root=el('section',{className:'lobby'},tabs,kids,ident,methods,hint,join,invite,status,cancel);
   choices(tabs,['Free roam','Zombies'],i=>{mode=i;});
   let method=0;
   choices(methods,['Solo','Host room','Join room'],i=>{method=i;});
@@ -26,7 +29,10 @@ export function createLobby({onOpen,onLeave,locations,action,resetPanel}) {
     ident.hidden=!mode;
     ident.lastChild.textContent=method?'Two-player survival':'Solo survival';
     methods.hidden=!mode || connecting;
-    tabs.hidden=connecting;
+    tabs.hidden=connecting || kidsMode;
+    kids.hidden=!!mode;
+    kids.setAttribute('aria-checked',String(kidsMode));
+    kids.lastChild.textContent=kidsMode?'On':'Off';
     locations.hidden=!!joining || connecting;
     join.hidden=!joining || connecting;
     hint.hidden=!mode || connecting;
