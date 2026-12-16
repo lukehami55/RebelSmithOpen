@@ -177,9 +177,7 @@ export class LidarSource {
     const roofBox=grow(bounds,ROOF_PAD),canopyBox=grow(bounds,CANOPY_PAD);
     const points=gatherPoints(decoded,frame,roofBox);
     if (points.n<60) return null;
-    // The source CRS breaks near-sea-level ties. Strong DEM evidence still
-    // wins if the data were converted after the source was catalogued.
-    const datum=applyDatum(points,roofBox,groundHeight,verticalUnit(project.verticalCrs));
+    const datum=applyDatum(points,roofBox,groundHeight,verticalUnit(project.verticalCrs),project.verifiedMetres);
     const footprints=rasterFootprints(buildings,roofBox);
     const profile=classProfile(points,footprints.at);
 
