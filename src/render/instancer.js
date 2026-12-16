@@ -82,6 +82,21 @@ function rowChanged(instancer,kind,data,o) {
   else instancer.fresh.at(kind,data[o],data[o+1],data[o+2],proto.tall*s+.5);
 }
 
+// Axis-aligned prototypes (boxes, signs, wires) need just the exact endpoints
+// of signed normalized bytes. Leave all other normals at authored precision.
+// The shader reads xyz. The fourth byte keeps each vertex word aligned.
+function clonePart(geometry) {
+  const g=geometry.clone(),a=g.attributes.normal;
+  if (a?.itemSize!==3 || !(a.array instanceof Float32Array) || a.isInterleavedBufferAttribute) return g;
+  const src=a.array;
+  for (let i=0;i<src.length;i++) if (src[i]!==0 && src[i]!==1 && src[i]!==-1) return g;
+  const packed=new Int8Array(a.count*4);
+  for (let i=0,j=0;i<src.length;i+=3,j+=4) {
+    packed[j]=src[i]*127;packed[j+1]=src[i+1]*127;packed[j+2]=src[i+2]*127;
+  }
+  return g.setAttribute('normal',new THREE.BufferAttribute(packed,4,true));
+}
+
 export class Instancer {
   /** prototypes: {[kind]: {geometry, material, range, castShadow}} */
   constructor(scene,prototypes,external={}) {
@@ -201,7 +216,7 @@ export class Instancer {
       }
       s.count=at;
       for (const mesh of pool.meshes) mesh.count=at;
-      for (const a of [s.matrix,s.color,s.variant]) {a.clearUpdateRanges();a.addUpdateRange(0,Math.max(1,at)*a.itemSize);a.needsUpdate=true;}
+      if (at) for (const a of [s.matrix,s.color,s.variant]) {a.clearUpdateRanges();a.addUpdateRange(0,at*a.itemSize);a.needsUpdate=true;}
     }
   }
   /** Was the cells' choice made for this camera as it is now? */
@@ -244,14 +259,14 @@ export class Instancer {
     const proto=this.prototypes[kind],parts=proto.parts ?? [proto];
     let pool=this.kinds.get(kind);
     if (!pool || pool.capacity<count) {
-      if (pool) for (const mesh of pool.meshes) {this.scene.remove(mesh);mesh.dispose();}
+      if (pool) for (const mesh of pool.meshes) {this.scene.remove(mesh);mesh.dispose();mesh.geometry.dispose();}
       const capacity=Math.ceil(Math.max(32,count)*1.5);
       const matrix=new THREE.InstancedBufferAttribute(new Float32Array(capacity*16),16),color=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3);
       const variant=new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);
       const seen={matrix:new THREE.InstancedBufferAttribute(new Float32Array(capacity*16),16),color:new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3),variant:new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2),count:0,shown:null,dirty:true};
       proto.tall ??= Math.max(...parts.map(p=>{p.geometry.computeBoundingSphere();return p.geometry.boundingSphere.radius+p.geometry.boundingSphere.center.length();}))*1.6;
       pool={capacity,matrix,color,variant,seen,count:0,casts:parts.some(p=>p.castShadow),triangles:parts.reduce((n,p)=>n+(p.castShadow?(p.geometry.index?.count ?? p.geometry.attributes.position.count)/3:0),0),meshes:parts.map(part=>{
-        const mesh=new THREE.InstancedMesh(part.geometry.clone(),part.material,1);
+        const mesh=new THREE.InstancedMesh(clonePart(part.geometry),part.material,1);
         // The cells in view are bound as usual; the whole pool rides along under other names, so that it is on the card for the shadow maps.
         mesh.geometry.setAttribute('aVariant',seen.variant);
         for (const [name,a] of [['wholeMatrix',matrix],['wholeColor',color],['wholeVariant',variant]]) mesh.geometry.setAttribute(name,a);
@@ -306,7 +321,7 @@ export class Instancer {
     if (this.fresh.delete(kind)) this.changed=joinChanges(this.changed,where);
     for (const mesh of pool.meshes) mesh.visible=count>0;
     // Only the rows in use travel to the card.
-    for (const a of [pool.matrix,pool.color,pool.variant]) {a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;}
+    if (count) for (const a of [pool.matrix,pool.color,pool.variant]) {a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;}
   }
   /** Remove one instance for good (a knocked-down sign). */
   hide(kind,x,z) {

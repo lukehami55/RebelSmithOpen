@@ -3,6 +3,36 @@ import assert from 'node:assert/strict';
 import {STRIDE} from '../core/packets.js';
 import {cells,Instancer,withDissolve} from './instancer.js';
 
+test('growth releases every old part and its geometry, keeping prototype buffers intact',async()=>{
+  const T=await import('three'),scene=new T.Scene(),camera=new T.PerspectiveCamera();
+  const geometry=new T.BoxGeometry(),slope=new T.BoxGeometry().rotateY(.3),material=new T.MeshBasicMaterial();
+  const ins=new Instancer(scene,{part:{parts:[{geometry,material},{geometry:slope,material}]}});
+  const add=n=>{
+    const data=new Float32Array(n*STRIDE);
+    for (let i=0;i<n;i++) data.set([0,0,-3,0,1,1,1,0,1,1,1,0],i*STRIDE);
+    ins.add('tile',[{kind:'part',data,count:n}]);
+    ins.update(camera);
+    return ins.kinds.get('part');
+  };
+  const pool=add(1),disposed=new Set();
+  for (const m of pool.meshes) for (const obj of [m,m.geometry]) obj.addEventListener('dispose',()=>disposed.add(obj));
+  geometry.addEventListener('dispose',()=>assert.fail('prototype disposed'));
+  const grown=add(pool.capacity+1);
+  assert.equal(disposed.size,4);
+  assert.deepEqual(scene.children,grown.meshes);
+  const [flat,rotated]=grown.meshes.map(m=>m.geometry.attributes.normal);
+  assert.equal(flat.itemSize,4);
+  assert.equal(flat.normalized,true);
+  assert.ok(flat.array instanceof Int8Array);
+  assert.equal(geometry.attributes.normal.itemSize,3);
+  for (let i=0;i<flat.count;i++) for (const component of ['getX','getY','getZ'])
+    assert.equal(flat[component](i),geometry.attributes.normal[component](i));
+  assert.deepEqual(rotated.array,slope.attributes.normal.array);
+  ins.remove('tile');ins.update(camera);
+  assert.ok(grown.meshes.every(m=>!m.visible));
+  assert.ok(add(1).meshes.every(m=>m.visible && m.count===1));
+});
+
 test('skip dissolved cells, preserving shadows, mixed parts and rapid close approaches',async()=>{
   const T=await import('three'),scene=new T.Scene(),geometry=new T.BoxGeometry(1,1,1);
   const faded={geometry,material:withDissolve(new T.MeshBasicMaterial(),50),castShadow:true};
