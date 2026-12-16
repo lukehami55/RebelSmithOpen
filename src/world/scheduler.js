@@ -119,7 +119,7 @@ export function scoutSquares(player,radius,rim=64) {
   for (let bz=Math.floor((z-span)/SQUARE);bz<=Math.floor((z+span)/SQUARE);bz++) for (let bx=Math.floor((x-span)/SQUARE);bx<=Math.floor((x+span)/SQUARE);bx++) {
     const b=[bx*SQUARE,bz*SQUARE,(bx+1)*SQUARE,(bz+1)*SQUARE];
     if (gapToBox(x,z,b)>radius+rim && !(reach>0 && gapToPath(b,player,reach)<300)) continue;
-    out.push({key:`${bx},${bz}`,bx,bz,eta:needOf(b,player)});
+    out.push({key:`${bx},${bz}`,bx,bz,eta:etaOf(b,player)});
   }
   return out.sort((a,b)=>a.eta-b.eta);
 }

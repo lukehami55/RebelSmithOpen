@@ -1,5 +1,6 @@
 // When waiting for the best source stops being worth it: at speed, ground that will be reached before
 // anything can be made of it is made of what is at hand.
+import {followEvidence} from './evidence-work.js';
 import {etaOf} from '../world/arrival.js';
 
 let player={x:0,z:0,vx:0,vz:0};
@@ -15,5 +16,5 @@ export function hurried(signal,bounds,options) {
   const controller=new AbortController(),began=performance.now(),timer=setInterval(()=>{
     if (tooLate(bounds,began,options)) controller.abort(new Error('too late for this ground'));
   },600);
-  return {signal:AbortSignal.any([signal,controller.signal]),get late() {return controller.signal.aborted;},done() {clearInterval(timer);}};
+  return {signal:followEvidence(AbortSignal.any([signal,controller.signal]),signal),get late() {return controller.signal.aborted;},done() {clearInterval(timer);}};
 }

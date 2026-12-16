@@ -1,3 +1,4 @@
+import {compute} from './evidence-work.js';
 import {elevationBytes} from './elevation-range.js';
 
 const endpoint='https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage';
@@ -49,7 +50,7 @@ export async function readElevationExport(boxes,coordinates,heights,side,context
       throw new Error('The elevation service did not return a LERC raster');
     }
     try {
-      return {raster:Lerc.decode(bytes),bbox};
+      return {raster:await compute(context.signal,()=>Lerc.decode(bytes)),bbox};
     } catch {
       throw new Error('The elevation service returned an unreadable LERC raster');
     }
@@ -57,7 +58,7 @@ export async function readElevationExport(boxes,coordinates,heights,side,context
   context.signal.throwIfAborted();
   for (const result of reads) {
     if (result.status==='fulfilled') {
-      filled+=fillExportWindow(result.value.raster,result.value.bbox,coordinates,heights);
+      filled+=await compute(context.signal,()=>fillExportWindow(result.value.raster,result.value.bbox,coordinates,heights));
     } else {
       errors.push(`3DEP export: ${result.reason.message}`);
     }

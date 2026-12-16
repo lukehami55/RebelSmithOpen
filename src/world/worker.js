@@ -6,6 +6,7 @@ import {attachPhotos,servePhotos,setImageryFocus} from '../data/imagery.js';
 import {attachNet} from '../data/net.js';
 import {setVisit} from '../data/imagery-store.js';
 import {setTraveller} from '../data/hurry.js';
+import {scheduleEvidence} from '../data/evidence-work.js';
 import {Turns} from './turns.js';
 import {provenanceOf} from './provenance.js';
 import {setSched} from './scheduler.js';
@@ -47,6 +48,7 @@ reset();
 
 async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
   const controller=new AbortController(),job={tx,tz,way,signal:controller.signal},timing={},at={};
+  scheduleEvidence(job.signal,turns,job);
   jobs.set(key,controller);
   const stage=name=>{at[name]=Math.round(performance.timeOrigin+performance.now());postMessage({type:'stage',epoch,key,stage:name});};
   stage('fetch');
@@ -195,12 +197,18 @@ async function horizon(job) {
   } finally {jobs.delete(id);}
 }
 // Looks ahead of the tiles: raw sources for a 512 m square, so that they are at hand when its tiles are made.
-async function scout({bx,bz,origin,epoch}) {
+async function scout({bx,bz,origin,epoch,part}) {
   const controller=new AbortController(),id=`scout ${bx},${bz}`,{signal}=controller,box=[bx*512,bz*512,(bx+1)*512,(bz+1)*512],geo=geoBounds(box,origin);
   jobs.set(id,controller);
-  source.map.ahead=true;
-  const maps=['buildings','transportation','base','open','places','addresses'].map(t=>source.map.theme(t,geo,{signal,count(){}}));
-  await Promise.allSettled([source.elevation.sheet(Math.floor(bx/2),Math.floor(bz/2),origin,signal),source.imagery.prepare(bx,bz,origin,signal),source.roadFacts.ahead(geo,signal),...maps]);
+  scheduleEvidence(signal,turns,{tx:bx*2,tz:bz*2});
+  const reads=[];
+  if (part!=='land') reads.push(source.imagery.prepare(bx,bz,origin,signal));
+  if (part!=='photos') {
+    source.map.ahead=true;
+    reads.push(source.elevation.sheet(Math.floor(bx/2),Math.floor(bz/2),origin,signal),source.roadFacts.ahead(geo,signal));
+    for (const theme of ['buildings','transportation','base','open','places','addresses']) reads.push(source.map.theme(theme,geo,{signal,count(){}}));
+  }
+  await Promise.allSettled(reads);
   jobs.delete(id);
   postMessage({type:'scouted',epoch,key:`${bx},${bz}`,work:work()});
 }
@@ -208,6 +216,7 @@ async function scout({bx,bz,origin,epoch}) {
 async function sheet({sx,sz,origin,epoch}) {
   const controller=new AbortController(),id=`sheet ${sx},${sz}`;
   jobs.set(id,controller);
+  scheduleEvidence(controller.signal,turns,{tx:sx*4,tz:sz*4});
   try {await source.elevation.sheet(sx,sz,origin,controller.signal);} catch {/* the tile that needs it asks again */}
   jobs.delete(id);
   postMessage({type:'sheeted',epoch,work:work()});
@@ -234,7 +243,7 @@ self.onmessage=({data})=>{
   else if (data.type==='horizon') horizon(data);
   else if (data.type==='scout') scout(data);
   else if (data.type==='sheet') sheet(data);
-  else if (data.type==='player') {turns.player=data.player;setTraveller(data.player);setImageryFocus(data.player.x,data.player.z);}
+  else if (data.type==='player') {turns.player=data.player;setTraveller(data.player);setImageryFocus(data.player);}
   else if (data.type==='sched') setSched(data.list);
   else if (data.type==='net') attachNet(data.port);
   else if (data.type==='photos') attachPhotos(data.port);
@@ -244,7 +253,7 @@ self.onmessage=({data})=>{
   else if (data.type==='canopyClient') serveCanopy(served('crowns',data.port),()=>source);
   else if (data.type==='detail') detail(data);
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
-  else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource);
+  else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource,turns);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
   else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,canopyCheck:data.canopyCheck,markets:data.markets===true};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
 };

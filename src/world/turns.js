@@ -8,8 +8,12 @@ const later=[];
 export function breathe() {
   if (!channel) {
     channel=new MessageChannel();
-    channel.port1.onmessage=()=>later.shift()?.();
+    channel.port1.onmessage=()=>{
+      later.shift()?.();
+      if (!later.length) channel.port1.unref?.(); // let Node tools exit once idle
+    };
   }
+  channel.port1.ref?.();
   return new Promise(r=>{later.push(r);channel.port2.postMessage(0);});
 }
 
@@ -36,12 +40,18 @@ export class Turns {
     this.next();
     return entry.mine;
   }
+  priority(job) {
+    const aside=job.way===false && !sched('side')?sideWait(Math.hypot(this.player.vx ?? 0,this.player.vz ?? 0)):0;
+    return this.order(job.tx,job.tz,this.player)+aside;
+  }
   next() {
     if (this.running || !this.ready.length) return;
     let best=0,least=Infinity;
     // As the world orders them: at speed a tile beside the way waits behind the tiles on it (job.way false).
-    const aside=sideWait(Math.hypot(this.player.vx ?? 0,this.player.vz ?? 0));
-    this.ready.forEach((e,i)=>{const t=this.order(e.job.tx,e.job.tz,this.player)-(e.job.begun?1.5:0)+(e.job.way===false && !sched('side')?aside:0);if (t<least) {least=t;best=i;}});
+    this.ready.forEach(({job},i)=>{
+      const t=(job.priority?.() ?? this.priority(job))-(job.begun?1.5:0);
+      if (t<least) {least=t;best=i;}
+    });
     const [entry]=this.ready.splice(best,1);
     entry.job.signal?.removeEventListener('abort',entry.abort);
     this.running=entry.job;
@@ -68,6 +78,8 @@ export class Turns {
   async pause(job) {
     this.running=null;
     await breathe();
+    // Cancellation during the yield must still wake work already queued.
+    if (job.signal?.aborted) this.next();
     await this.take(job);
   }
 }

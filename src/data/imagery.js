@@ -1,6 +1,7 @@
 // Aerial imagery as evidence (it is never drawn). Nearby: USDA NAIP at full
 // resolution with near infrared, from the Forest Service or The National Map. Far away, or when NAIP
 // does not answer: the cached USGS basemap.
+import {etaOf} from '../world/arrival.js';
 import {geoBounds} from './geography.js';
 import {surveyKey} from './frame.js';
 import {sharedRead} from './requests.js';
@@ -50,11 +51,10 @@ export async function flightYear(block,origin,signal) {
 
 // The network worker keeps the services' queues; this only bounds what one worker holds at once (pairs: colour and infrared).
 const LIMIT=12;
-let active=0,focus=[0,0];
+let active=0,focus={x:0,z:0};
 const waiting=[];
-/** Where the player is: the nearest block in the queue goes next. */
-export const setImageryFocus=(x,z)=>{focus=[x,z];};
-const away=([w,n,e,s])=>Math.hypot(Math.max(w-focus[0],0,focus[0]-e),Math.max(n-focus[1],0,focus[1]-s));
+/** Re-evaluate queued blocks against the latest road, heading and speed. */
+export const setImageryFocus=player=>{focus=player;};
 async function turn(signal,bounds,work) {
   if (active>=LIMIT) await new Promise((resolve,reject)=>{
     const entry={resolve,bounds};
@@ -66,7 +66,7 @@ async function turn(signal,bounds,work) {
   finally {
     active--;
     let best=-1,least=Infinity;
-    waiting.forEach((w,i)=>{const d=away(w.bounds);if (d<least) {least=d;best=i;}});
+    waiting.forEach((w,i)=>{const d=etaOf(w.bounds,focus);if (d<least) {least=d;best=i;}});
     if (best>=0) waiting.splice(best,1)[0].resolve();
   }
 }
@@ -76,9 +76,13 @@ async function ask(server,query,signal,limit) {
   const response=await netFetch(`${server.url}?${query}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:true});
   if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error(`NAIP HTTP ${response.status}`);
   const blob=await response.blob();
-  const sample=await pixels(blob,256);
-  if (bandMissing(sample)) throw new Error('NAIP band missing');
-  if (blank(sample)) throw new Error('NAIP blank image');
+  const bitmap=await createImageBitmap(blob);
+  try {
+    const sample=readPixels(bitmap,256);
+    if (bandMissing(sample)) throw new Error('NAIP band missing');
+    if (blank(sample)) throw new Error('NAIP blank image');
+    validated.set(blob,bitmap);
+  } catch (error) {bitmap.close();throw error;}
   blob.from=server.name;
   return blob;
 }
@@ -179,19 +183,25 @@ export function doubleBand(data,n) {
   }
   return out;
 }
+// Validation must use the same 256px filtering as before. Reuse its JPEG
+// decode for the full read, including a prepare() immediately before block().
+// Speculative reads and rejected pairs cannot retain unbounded GPU resources.
+const validated=new Keep('validated photos',{bytes:48e6,count:32,of:b=>b.width*b.height*4,gone:b=>b.close()});
 async function pixels(blob,size) {
-  const bitmap=await createImageBitmap(blob);
+  const held=validated.get(blob),bitmap=held ?? await createImageBitmap(blob);
+  try {return readPixels(bitmap,size);}
+  finally {if (held) validated.delete(blob);else bitmap.close();}
+}
+function readPixels(bitmap,size) {
   if (bitmap.width*2===size && bitmap.height*2===size) {
     const n=bitmap.width,canvas=new OffscreenCanvas(n,n),ctx=canvas.getContext('2d',{willReadFrequently:true});
     ctx.drawImage(bitmap,0,0);
-    bitmap.close();
     return doubleBand(lift(canvas,ctx,n),n);
   }
   const canvas=new OffscreenCanvas(size,size),ctx=canvas.getContext('2d',{willReadFrequently:true});
   ctx.imageSmoothingQuality='high';
   // At its own size it is copied, not resampled: the same bytes for a third less time (measured in a worker).
   if (bitmap.width===size && bitmap.height===size) ctx.drawImage(bitmap,0,0);else ctx.drawImage(bitmap,0,0,size,size);
-  bitmap.close();
   return lift(canvas,ctx,size);
 }
 /** A canvas's pixels; its own copy is given back at once, not whenever somebody collects it. */
@@ -259,7 +269,14 @@ export function servePhotos(port,source) {
     const controller=new AbortController(),imagery=source().imagery;
     jobs.set(data.id,controller);
     imagery.blocks.most=Math.max(imagery.blocks.most,84e6);
-    try {port.postMessage({id:data.id,block:await imagery.block(data.bx,data.bz,data.origin,controller.signal)});}
+    try {
+      const block=await imagery.block(data.bx,data.bz,data.origin,controller.signal);
+      if (!block) {port.postMessage({id:data.id,block});return;}
+      // The scout still owns the bands for crowns and other clients. Give
+      // each receiving worker one private copy and transfer ownership of it.
+      const rgb=block.rgb.slice(),cir=block.cir.slice();
+      port.postMessage({id:data.id,block:{...block,rgb,cir}},[rgb.buffer,cir.buffer]);
+    }
     catch (error) {if (!controller.signal.aborted) port.postMessage({id:data.id,error:String(error.message ?? error),late:Boolean(error.late)});}
     finally {jobs.delete(data.id);}
   };
@@ -314,6 +331,11 @@ export class ImagerySource {
       this.blocks.set(memo,result);
       return result;
     });
+  }
+
+  /** Crown requests can arrive after eviction. Never decode again for them. */
+  retained(bx,bz,origin) {
+    return this.blocks.get(`${currentVisit()}/${pairName(bx,bz,origin,1024)}`);
   }
 
   /** Degrees a block's photographs are asked for by. */

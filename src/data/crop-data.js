@@ -6,6 +6,7 @@ import * as clip from '../gen/ground/clip.js';
 import {fieldOutline} from '../gen/rural/field-outline.js';
 import {coarseBlocks} from '../world/feature-evidence.js';
 import {agreedPhoto,locked} from './imagery-store.js';
+import {compute} from './evidence-work.js';
 import {sharedRead} from './requests.js';
 import {decodeMvtTile,latLonToTileXY} from './upstream-geo.js';
 import {cdlCrop} from './crop-tags.js';
@@ -86,7 +87,7 @@ export class CropSource {
         return new Blob(t?[t.data]:[]);
       }),shared,()=>true);
       const bytes=blob?await blob.arrayBuffer():null;
-      const tile=bytes && {bytes:bytes.byteLength,features:bytes.byteLength?decodeMvtTile(bytes,Z,x,y,new Set([LAYER]))[LAYER] ?? []:[]};
+      const tile=bytes && {bytes:bytes.byteLength,features:bytes.byteLength?await compute(shared,()=>decodeMvtTile(bytes,Z,x,y,new Set([LAYER]))[LAYER] ?? []):[]};
       this.sequences.set(key,tile);
       return tile;
     }));

@@ -26,7 +26,7 @@ test('scout transfers repeatable canopy results without detaching photos or site
   const {grid,kind,crop}=early;
   let answer;
   const port={postMessage(message,transfer) {answer=structuredClone(message,{transfer});}};
-  serveCanopy(port,()=>({imagery:{block:async()=>block}}));
+  serveCanopy(port,()=>({imagery:{retained:()=>block}}));
   for (let id=1;id<=2;id++) {
     await port.onmessage({data:{id,bounds,keys:['0,0'],box:[grid.w,grid.n,grid.e,grid.s],step:grid.step,kind,crop}});
     assert.equal(answer.error,undefined);

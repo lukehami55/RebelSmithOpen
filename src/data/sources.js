@@ -1,3 +1,4 @@
+import {compute} from './evidence-work.js';
 import {PMTiles, FetchSource} from 'pmtiles';
 import {abortableDelay,sharedRead} from './requests.js';
 import {netFetch,RANK,tileGeo} from './net.js';
@@ -122,6 +123,11 @@ export class MapSource {
 
   async readTile(theme,z,x,y,context,archive) {
     let decoded = {}, weight = 0;
+    const unpack=(bytes,layers)=>compute(context.signal,()=>{
+      const t=performance.now(),features=decodeMvtTile(bytes,z,x,y,layers);
+      noteDecode('mvt',`${theme}/${z}/${x}/${y}`,performance.now()-t);
+      return features;
+    });
     if (theme === 'open') {
       if (!this.openTemplate) {
         this.openTemplate=await sharedRead(this.pending,'open template',context.signal,async signal=>{
@@ -137,11 +143,11 @@ export class MapSource {
         input = await new Response(stream).arrayBuffer();
       }
       weight = input.byteLength;
-      if (!this.ahead) {const t=performance.now();decoded = decodeMvtTile(input,z,x,y,OPEN_LAYERS);noteDecode('mvt',`open/${z}/${x}/${y}`,performance.now()-t);}
+      if (!this.ahead) decoded=await unpack(input,OPEN_LAYERS);
     } else {
       const tile = await archive.getZxy(z,x,y,context.signal);
       if (tile) weight = tile.data.byteLength;
-      if (tile && !this.ahead) {const t=performance.now();decoded = decodeMvtTile(tile.data,z,x,y,THEME_LAYERS[theme]);noteDecode('mvt',`${theme}/${z}/${x}/${y}`,performance.now()-t);}
+      if (tile && !this.ahead) decoded=await unpack(tile.data,THEME_LAYERS[theme]);
     }
     context.signal.throwIfAborted();
     // Readers know the tile by its address, which is also the name of a layer.

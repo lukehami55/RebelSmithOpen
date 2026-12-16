@@ -1,3 +1,5 @@
+import {compute,scheduleEvidence} from '../data/evidence-work.js';
+import {sharedRead} from '../data/requests.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {corridor,etaOf,reachAside} from './arrival.js';
@@ -287,7 +289,7 @@ test('a 500 mile route bounds scheduler history and reopens the starting area',(
   const w=Object.assign(Object.create(World.prototype),{
     radius:640,latency:7,anchors:[],tiles:new Map(),pending:new Map(),failed:new Map(),wantedAt:new Map(),homes:new Map(),
     workers:Array.from({length:4},()=>({postMessage(){}})),depth:3,queue:[],shelf:{take(){}},
-    scouted:new Set(),sheets:new Set(),scoutWorker:{postMessage(){}},drop(k){this.tiles.delete(k);}
+    scouted:new Set(),sheets:new Set(),scouts:[{postMessage(){}}],drop(k){this.tiles.delete(k);}
   });
   const visit=(x,vx)=>{
     const player={x,z:128,vx,vz:0};
@@ -435,4 +437,72 @@ test('standing, elevation sheets are read nearest first, each once, none past th
   assert.equal(new Set(order).size,order.length);
   assert.ok(order.length>=9 && order.length<=25);
   assert.equal(nextSheet(still,1740,asked),null);
+});
+
+test('a shared decode inherits its nearest active client and never holds a turn for I/O',async()=>{
+  const turns=new Turns(),busy={},ran=[],pending=new Map(),gate=Promise.withResolvers();
+  const client=tx=>{
+    const c=new AbortController();
+    scheduleEvidence(c.signal,turns,{tx,tz:0});
+    return c;
+  };
+  const first=client(8),next=client(0),middle=client(3);
+  const read=c=>sharedRead(pending,'map',c.signal,async signal=>{
+    await gate.promise;
+    return compute(signal,()=>ran.push('map'));
+  });
+  const a=read(first);
+  await turns.take(busy);
+  const b=compute(middle.signal,()=>ran.push('laser'));
+  gate.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(turns.ready.length,2);
+  const c=read(next);
+  first.abort();
+  await assert.rejects(a);
+  turns.give(busy);
+  await Promise.all([b,c]);
+  assert.deepEqual(ran,['map','laser']);
+  assert.equal(turns.running,null);
+});
+
+test('a cancelled or throwing evidence step leaves the next tile runnable',async()=>{
+  const turns=new Turns(),busy={},c=new AbortController();
+  scheduleEvidence(c.signal,turns,{tx:1,tz:0});
+  await turns.take(busy);
+  const queued=compute(c.signal,()=>assert.fail('cancelled work'));
+  c.abort();
+  await assert.rejects(queued);
+  turns.give(busy);
+  const live=new AbortController();
+  scheduleEvidence(live.signal,turns,{tx:2,tz:0});
+  await assert.rejects(compute(live.signal,()=>{throw Error('invalid file');}),/invalid file/);
+  assert.equal(await compute(live.signal,()=>42),42);
+  assert.equal(turns.running,null);
+});
+
+test('both scouts follow the same ETA order with one owner per source',()=>{
+  for (const player of [east,{...east,vx:-58},{...east,road:[[128,128],[128,1400]]}]) {
+    const sent=[[],[]],scouts=sent.map(log=>({postMessage:m=>log.push(m)}));
+    const w=Object.assign(Object.create(World.prototype),{radius:640,scoutAt:0,scouts,pending:new Map(),scouted:new Set(),scouting:0});
+    w.scout(player,500);
+    assert.ok(sent[0].every(m=>m.part==='photos') && sent[1].every(m=>m.part==='land'));
+    const coords=list=>list.map(({bx,bz})=>[bx,bz]);
+    assert.deepEqual(coords(sent[0]),coords(sent[1]));
+    const eta=sent[0].map(({bx,bz})=>etaOf([bx*512,bz*512,(bx+1)*512,(bz+1)*512],player));
+    assert.ok(eta.length>5);
+    assert.deepEqual(eta,[...eta].sort((a,b)=>a-b));
+  }
+});
+
+test('cancelling a paused decode wakes a tile already waiting to build',async()=>{
+  const turns=new Turns(),c=new AbortController(),decode={tx:0,tz:0,signal:c.signal},build={tx:1,tz:0};
+  await turns.take(decode);
+  const next=turns.take(build),paused=turns.pause(decode);
+  c.abort();
+  await assert.rejects(paused);
+  assert.equal(turns.running,build);
+  await next;
+  turns.give(build);
 });

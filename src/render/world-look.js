@@ -32,7 +32,7 @@ export async function loadWorld({scene,renderer,base,quality,radius,crew}) {
     ]);
     return {world,sky,textures,prototypes};
   } catch (error) {
-    for (const worker of [...world.workers,...world.distance,world.scoutWorker,world.net]) worker.terminate();
+    for (const worker of [...world.workers,...world.distance,...world.scouts,world.net]) worker.terminate();
     throw error;
   }
 }
