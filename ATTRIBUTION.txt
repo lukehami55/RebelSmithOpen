@@ -1,5 +1,12 @@
 RebelSmith OpenWorld: data, code and asset credits
 
+LOWER 48 COVERAGE (src/data/lower48.json)
+U.S. Census Bureau, 2023 Cartographic Boundary Files, states at 1:5,000,000 (public domain).
+https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_us_state_5m.zip
+Clipped to 2023 TIGER/Line state limits, U.S. Census Bureau (public domain).
+https://www2.census.gov/geo/tiger/TIGER2023/STATE/tl_2023_us_state.zip
+Dissolved, buffered and simplified by tools/lower48.py.
+
 DISC GOLF (disc-courses.json)
 Course locations and routes © OpenStreetMap contributors, retrieved via QLever, University of Freiburg.
 The course database is available under ODbL 1.0. Rebuild with tools/disc-survey.mjs.
@@ -15,11 +22,17 @@ USGS 3D Elevation Program: elevation and LiDAR point clouds (public domain). LiD
 USGS / Hobu Entwine archive on AWS Open Data.
 USDA National Agriculture Imagery Program via USGS The National Map, and the USGS Imagery basemap
 (public domain). Imagery is analysed as evidence; it is not displayed.
+USDA NASS Cropland Data Layer (public domain), served by pdi.scinet.usda.gov.
+USDA NASS Crop Sequence Boundaries (public domain), converted by Ivor Bosloper for fiboa.
+https://source.coop/fiboa/us-usda-cropland
 Terrain Tiles on AWS (Mapzen / Tilezen Joerd; sources listed at https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
 Address search and suggestions by Photon and Nominatim, (c) OpenStreetMap contributors. Launch map tiles and lettering by OpenFreeMap.
 Business names by Overture Places (CDLA-Permissive-2.0 and the sources listed there); addresses by Overture Addresses.
 
-DATA (shipped with the game: assets/roads/)
+DATA (shipped with the game)
+Building ages (assets/buildings/era.bin) use U.S. Census Bureau American Community Survey (ACS)
+2022 five-year estimates, tables B25034 and B25035, and 2020 Census block group centres of population (public domain).
+
 Road attributes (lanes, turn lanes, widths, sidewalks, bike lanes, parking, crossings, traffic islands): extracted from
 OpenStreetMap, (c) OpenStreetMap contributors, available under the Open Database License (ODbL 1.0),
 https://www.openstreetmap.org/copyright. The extracted database (assets/roads/) is itself made available under the ODbL 1.0;
@@ -29,8 +42,9 @@ FHWA Highway Performance Monitoring System 2024 (HPMS Spatial All Sections, data
 CODE
 World Explorer, Jerry Xie (MIT): vector tile decoding and the local metre projection are adapted.
 See World-Explorer-LICENSE.txt. Project PLATEAU Tokyo demo by Yong Su (MIT) informed facade and light design.
-MapLibre GL JS (BSD-3-Clause) draws the launch map. three.js, postprocessing, n8ao, clipper-lib, earcut, geotiff, pmtiles, proj4, lerc and laz-perf are bundled;
-see Third-Party-Licenses.txt.
+MapLibre GL JS (BSD-3-Clause) draws the launch map. PeerJS (MIT) connects players.
+Bundled code also includes three.js, postprocessing, n8ao, clipper-lib, earcut, geotiff, pmtiles, proj4,
+lerc and laz-perf. See Third-Party-Licenses.txt.
 osm2streets (A/B Street project, Apache-2.0, https://github.com/a-b-street/osm2streets), compiled to WebAssembly (assets/streets/), plans street lanes and junctions from OpenStreetMap tags (?streets=tags).
 
 ASSETS
@@ -39,8 +53,13 @@ Sky: Kloofendal 48d Partly Cloudy (Pure Sky), Greg Zaal and Jarod Guest / Poly H
 Ground scans: Poly Haven (grass_ground, clean_asphalt, sand_01 and others) and ambientCG (Grass004,
 Concrete034 and others), CC0.
 Vegetation, building and recreation assets: see assets/*/SOURCES.md.
-Player car: Car Concept, Eric Chadwick / Darmstadt Graphics Group GmbH, 2024, CC BY 4.0 (normalised and rigged).
-Drone: CesiumDrone, (c) 2017, 2018 Analytical Graphics, Inc., mesh and textures by Ed Mackey, CC BY 4.0.
+Player car: Car Concept, Eric Chadwick / Darmstadt Graphics Group GmbH, 2024, CC BY 4.0
+(geometry compressed, textures re-encoded, model rescaled, wheels rigged and materials adjusted).
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
+Drone: CesiumDrone, (c) 2017, 2018 Analytical Graphics, Inc., mesh and textures by Ed Mackey, CC BY 4.0
+(compressed, rescaled and rotor blur added).
+https://github.com/CesiumGS/cesium/blob/main/Apps/SampleData/models/CesiumDrone/CesiumDrone.glb
+Both models: https://creativecommons.org/licenses/by/4.0/
 Carbine and arms: M4A1 by nisu / 3DModelsCC0 and FPS arms by para (MakeHuman), CC0.
 People: built from MakeHuman CC0 assets.
 Full game asset notes and licence texts: assets/game/SOURCES.md.
