@@ -13,6 +13,7 @@ import {regionAt} from '../core/region.js';
 import {hashPoint} from '../core/rng.js';
 import {CropSource} from './crop-data.js';
 import {RoadFacts,addSurveyed} from './road-facts.js';
+import {applyTunnelFacts} from './roads.js';
 import {FeatureSource,createEvidence} from '../world/feature-evidence.js';
 import {loadExposure} from '../gen/water/exposure.js';
 import {loadStill} from '../gen/water/still.js';
@@ -82,7 +83,7 @@ export class TileSource {
     // Lanes, widths and traffic: an extra, settled once per map tile; its wait overlaps the photographs'.
     // Static files (assets/roads): the same every visit. Unread, the tile is made without them and made again later.
     let factsLost=false;
-    const facts=Promise.all([this.roadFacts.join(vectors.roads,origin,signal),this.roadFacts.points(geoBounds(padded.map((v,i)=>i<2?v-64:v+64),origin),origin,signal).then(p=>{vectors.surveyed=p;addSurveyed(vectors,p.nodes);})])
+    const facts=Promise.all([this.roadFacts.join(vectors.roads,origin,signal).then(()=>applyTunnelFacts(vectors)),this.roadFacts.points(geoBounds(padded.map((v,i)=>i<2?v-64:v+64),origin),origin,signal).then(p=>{vectors.surveyed=p;addSurveyed(vectors,p.nodes);})])
       .catch(error=>{signal.throwIfAborted();factsLost=true;return null;});
     facts.catch(()=>{}); // cancelled while the spans are read, nobody awaits it
     const exposure=loadExposure(vectors,bounds,origin,signal).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return null;});

@@ -301,6 +301,7 @@ export function readWays(segments,origin,bounds) {
     const rail=t.subtype==='rail';
     if (!rail && t.subtype && t.subtype!=='road') continue;
     const common={name:t['@name'] ?? '',segment:id,streetTags:streetTagsOf(t)};
+    const tunnelFlags=list(t.road_flags).some(r=>r.values?.includes('is_tunnel'));
     if (rail && t.source_tags) common.electrified=parse(t.source_tags).electrified;
     // Route numbers the way carries, and where its signs say it leads.
     if (t.routes || t.destinations) Object.assign(common,{routes:list(t.routes),leads:list(t.destinations)});
@@ -317,9 +318,9 @@ export function readWays(segments,origin,bounds) {
       // A short way at street level beneath a building: an arcade, a lane through a block, a porte-cochere.
       const explicit=common.streetTags.tunnel==='yes';
       // Whole-way fallback only. Linear flags take priority on a mixed segment.
-      if (explicit && !/is_tunnel/.test(JSON.stringify(t.road_flags))) item.tunnel=true;
+      if (explicit && !tunnelFlags) item.tunnel=true;
       const passage=!explicit && (item.tunnel || item.covered) && !item.bridge && item.level===0 && /^(service|residential|unclassified|living_street|tertiary)$/.test(t.class) && lengthOf(points)<90;
-      if (DRIVE.has(t.class)) roads.push({...item,...(item.tunnel?{complete:whole}:{}),passage,tunnel:item.tunnel && !passage,cls:t.class,link:sub==='link' || piece.link,service:t.class==='service'?sub:''});
+      if (DRIVE.has(t.class)) roads.push({...item,complete:whole,tunnelFlags,passage,tunnel:item.tunnel && !passage,cls:t.class,link:sub==='link' || piece.link,service:t.class==='service'?sub:''});
       else if (WALK.has(t.class)) paths.push({...item,cls:t.class==='path' && item.cycleDesignated?'cycleway':t.class,sidewalk:sub==='sidewalk',crosswalk:sub==='crosswalk' || sub==='cycle_crossing'});
     }));
   }
@@ -327,4 +328,14 @@ export function readWays(segments,origin,bounds) {
   const active=roads.filter(r=>!(r.construction && !(r.name && REBUILT.test(r.cls))) && !r.indoor);
   // Keep bores out of the surface graph, its grading, land clearance and road paint.
   return {roads:active.filter(r=>!r.tunnel),tunnels:active.filter(r=>r.tunnel),paths:paths.filter(p=>!p.tunnel),rails};
+}
+
+// Packed OSM tags arrive after readWays. An explicit bore can resolve a short
+// passage, but must never extend a linear tunnel flag over an open approach.
+export function applyTunnelFacts(vectors) {
+  vectors.roads=vectors.roads.filter(r=>{
+    if (r.facts?.tags?.tunnel!=='yes' || r.bridge || r.tunnelFlags && !r.passage) return true;
+    vectors.tunnels.push({...r,tunnel:true,passage:false});
+    return false;
+  });
 }
