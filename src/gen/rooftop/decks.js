@@ -79,6 +79,7 @@ export function decksOf(p,tile) {
     const floor=Math.max(front+.05,g.hi-1.5),min=p.b.minHeight || 0,top=Math.max(floor+min+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,seen:Boolean(p.f.seen)}},floor));
     y=top-(top-floor>30?1.2:.9);
     const plant=!raised.length && penthouse(p,top-floor);
+    if (plant?.tank) return [deck(y,ring,[...holes,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q))])];
     if (plant) return [deck(y,ring,[...holes,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q))]),{...deck(top+plant.rise,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q)),[]),plantRoom:true}];
   } else if (p.kind==='apartment') {
     const floor=Math.max(front+.16,g.hi-.9),{solids,eave}=apartmentSolids(p);

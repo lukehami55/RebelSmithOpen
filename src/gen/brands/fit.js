@@ -30,6 +30,7 @@ export function layouts(text) {
 }
 /** Plate of a layout at cap height k: half width, height below and above the middle of the letters. */
 export function plateOf(l,k,panel) {
+  if (l.mark) return {hw:(l.wide/2+.12)*k,lo:.85*k,hi:.85*k};
   const px=panel?.4:.02,py=panel?.34:.02;
   return {hw:(l.wide/2+px)*k,lo:(l.tall/2+Math.max(py,l.drop+(panel?.14:.02)))*k,hi:(l.tall/2+py)*k};
 }
@@ -51,9 +52,9 @@ export class Face {
    * regions: [{poly (counter-clockwise), o, wall, s?, at? (0 low..1 high), panel? (cabinet colour or null), h?, maxW?, margin?, weight?}]
    * -> {region, lines, k, s, y (middle of the letters), panel, plate} or null. The place is taken.
    */
-  place(text,regions,{h,maxW=Infinity,min=LEAST,panel=null}={}) {
+  place(text,regions,{h,maxW=Infinity,min=LEAST,panel=null,layout=null}={}) {
     if (!text) return null;
-    const all=layouts(text);
+    const all=layout?[layout]:layouts(text);
     let best=null;
     for (const r of regions) {
       if (!r || r.poly.length<3) continue;
@@ -72,7 +73,8 @@ export class Face {
     const ss=r.poly.map(p=>p[0]),ys=r.poly.map(p=>p[1]),s0=Math.min(...ss),s1=Math.max(...ss),y0=Math.min(...ys),y1=Math.max(...ys),m=r.margin ?? MARGIN,c=r.s ?? (s0+s1)/2,at=r.at ?? .5;
     let best=null;
     for (const l of all) {
-      const top=Math.min(want,maxW/(l.wide+(panel?.8:.04)),(s1-s0-m*2)/(l.wide+(panel?.8:.04)),(y1-y0-m*2)/(l.tall+(panel?.68:.04)));
+      const width=l.wide+(l.mark ? .24 : panel ? .8 : .04),height=l.tall+(l.mark ? .16 : panel ? .68 : .04);
+      const top=Math.min(want,maxW/width,(s1-s0-m*2)/width,(y1-y0-m*2)/height);
       for (let k=top;k>=min;k*=.92) {
         if (best && k*(l.lines.length>1?.82:1)<=best.k*(best.lines.length>1?.82:1)) break;
         const plate=plateOf(l,k,panel),spot=this.spot(r.poly,plate,m,{s0,s1,y0,y1,c,at});

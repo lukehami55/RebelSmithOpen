@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {CATALOGUE} from './catalogue.js';
+import {BRANDS,CATALOGUE,KITS} from './catalogue.js';
 import {assignPlaces,recipeFor,shareBays} from './match.js';
 import {departmentOf,sameBusiness,signText,unfit} from './names.js';
 import {WALL} from '../buildings/style.js';
@@ -20,7 +20,7 @@ test('recipes are complete and only use this kit\'s finishes',()=>{
     assert.ok(r.hotel || r.fit?.length===2,r.id);
     assert.ok(['parapet','mansard','hip'].includes(r.roof),r.id);
   }
-  assert.ok(ids.size>90);
+  assert.equal(ids.size,147);
 });
 
 test('a brand needs its own name, not a word of it',()=>{
@@ -163,4 +163,39 @@ test('tenants keep their order along a strip and share it evenly when their poin
   assert.equal(new Set(tight.map(q=>q.i)).size,3);
   for (const q of tight) assert.ok(q.i>=0 && q.i<4);
   assert.equal(tight[0].item.text,'c');
+});
+
+test('all original chain ids survive alongside the twelve fallback kits',()=>{
+  const expected=`culvers mcdonalds innout burgerking wendys arbys sonic dairyqueen jackinthebox whataburger
+    fiveguys whitecastle raisingcanes chickfila kfc popeyes tacobell tacojohns chipotle qdoba
+    subway jimmyjohns panera pizzahut dominos papamurphys papajohns littlecaesars starbucks caribou
+    dutchbros scooters dunkin timhortons applebees perkins ihop dennys olivegarden target
+    walmart costco samsclub homedepot lowes menards bestbuy kohls marshalls tjmaxx
+    rosss petsmart petco michaels hobbylobby aldi kroger publix safeway albertsons
+    cub hyvee wholefoods traderjoes lundsbyerlys meijer heb wegmans foodlion cvs
+    walgreens riteaid dollargeneral dollartree familydollar ace gamestop verizon tmobile att
+    greatclips batteriesplus holiday circlek kwiktrip caseys speedway seveneleven wawa sheetz
+    quiktrip racetrac bucees cumberland shell bp amoco exxon mobil chevron
+    texaco marathon citgo sunoco valero phillips66 conoco arco murphy sinclair
+    cenex gulf autozone oreilly advanceauto napa jiffylube valvoline discounttire firestone
+    wellsfargo chase bofa usbank pnc tdbank usps statefarm hampton holidayinn
+    marriott bestwestern laquinta motel6 super8`.split(/\s+/);
+  assert.deepEqual(BRANDS.map(r=>r.id).sort(),expected.sort());
+  assert.equal(KITS.length,12);
+});
+
+test('brand overrides name, then category, then the ordinary unbranded sign',()=>{
+  assert.equal(recipeFor(place('Starbucks',0,0,{brand:"Culver's",category:'coffee_shop'})).id,'culvers');
+  assert.equal(recipeFor(place("Culver's",0,0,{category:'fast_food'})).id,'culvers');
+  for (const r of KITS) {
+    const category=r.categories[0],a=place('Blue River LLC',0,0,{category,kinds:[]});
+    for (const pin of [a,{amenity:category},{shop:category}]) assert.equal(recipeFor(pin),r);
+    const {anchor}=assignPlaces([box('a','pad',-12,-9,12,9)],[a]).get('a');
+    assert.equal(anchor.text,'Blue River');
+    assert.equal(anchor.brand,r.id);
+  }
+  const local=place('Blue River LLC',0,0,{category:'florist',kinds:[]});
+  assert.equal(recipeFor(local),null);
+  assert.equal(assignPlaces([box('a','pad',-12,-9,12,9)],[local]).get('a').anchor.text,'Blue River');
+  assert.equal(recipeFor({name:'Bank',category:'atm',kinds:['bank']}),null);
 });

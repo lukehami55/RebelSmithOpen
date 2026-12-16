@@ -14,8 +14,9 @@ import {designHouse,designTownhouse,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
 import {mappedForm,SIDE} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
+import {commercialEvidence,roadPads,historicRows} from './commercial.js';
 import {assignPlaces,isFuel,recipeFor} from '../brands/match.js';
-import {fold,unfit} from '../brands/names.js';
+import {fold,signText,unfit} from '../brands/names.js';
 import {wharves} from './waterfront.js';
 import {recipeById} from '../brands/catalogue.js';
 import {brandFinish} from '../brands/finish.js';
@@ -31,6 +32,7 @@ import {massParts} from './masses.js';
 import {markStorage,mobileStyle,overWater} from './special.js';
 import {planSkyways} from './skyways.js';
 import {tradeOf,TRADE_KINDS,plainParts} from './trades.js';
+import {project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
 import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoor,warehouseOffice,mainFront,pickupWindow} from './frontage.js';
 import {ringEdges} from './flat.js';
@@ -194,6 +196,7 @@ export function planBuildings(tile) {
   typicalHeights(records);
   for (const r of records) {
     r.f.rowStoreys=rng(hashPoint(Math.floor(r.f.fix[0]/60),Math.floor(r.f.fix[1]/60),5))()<.3?3:2;
+    commercialEvidence(r,ctx,tile);
     r.kind=sites.has(r.b)?'church':classify(r.f);
     if (r.kind==='church') r.worship=sites.get(r.b) ?? worshipStyle(r.b);
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
@@ -210,11 +213,14 @@ export function planBuildings(tile) {
   // Only what this tile draws is cut into masses.
   for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>700 && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside);
   wharves(records,tile.vectors);
+  for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
   trade(records,tile.vectors.places ?? []);
   for (const r of records) {
     const brand=r.biz?.anchor?.brand;
     if (!brand || !recipeById(brand)?.bays) keepUpperFloors(r);
   }
+  roadPads(records);
+  historicRows(records,tile.housing);
   const plans=records.map(r=>planOne(r,tile,ctx,records,owned)).filter(Boolean);
   const covers=coversOf(plans,tile);
   const result={buildings:plans,frontage:plans.map(frontage),byId:new Map(plans.map(p=>[p.id,p])),covers};
@@ -261,16 +267,47 @@ export function namedBranch(r,places) {
   return key.length>=4 && places.some(q=>/^(bank|bank_or_credit_union|credit_union)$/.test(q.category) &&
     q.confidence>=.8 && !unfit(q) && fold(q.name)===key && inside(q.x,q.z,r.reg.ring));
 }
+// A pharmacy can also list its clinic, and a superstore its optician.
+// Require both a matching building label and an interior store listing.
+// Preserve the individual listings for the other frontage and site rules.
+function namedStore(r,biz) {
+  if (!r.b.name || !/^(retail|commercial|medical)$/.test(r.b.kind) ||
+      !/^(office|civic|bigbox|retail|pad|warehouse)$/.test(r.kind) ||
+      r.f.height>12 || r.b.levels>1 || r.zero) return;
+  const name=fold(r.b.name);
+  for (const t of biz.tenants) {
+    const p=t.place,recipe=recipeById(t.brand);
+    if (!recipe?.match?.test(name) || p.confidence<.85 || !inside(p.x,p.z,r.reg.ring) ||
+        r.f.area<recipe.fit?.[0] || r.f.area>recipe.fit?.[1]) continue;
+    if (recipe.drive && /pharmacy|drugstore/.test(p.category)) r.kind='retail';
+    else if (r.b.kind==='retail' && r.f.area>3500 && recipe.fit?.[0]>=1500) r.kind='bigbox';
+    else continue;
+    biz.anchor=t;
+    biz.storefront=true;
+    return;
+  }
+}
+// A second named building at a fuel station can be an untagged pump
+// roof. Require the *same* operator, a separate station pin, an elongated
+// unpartitioned roof and a service way across both ends of its pump row.
+export function pumpRoof({b,kind,parts,reg},{places,roads}) {
+  if (kind!=='warehouse' || parts || !b.name || b.height || b.levels || b.part ||
+      b.holes?.length || b.area<160 || b.area>1000 || !/^(commercial|)$/.test(b.kind)) return false;
+  const name=fold(b.name);
+  if (!places?.some(q=>q.category==='gas_station' && q.confidence>=.8 &&
+      fold(q.name)===name && recipeFor(q)?.fuel && !inside(q.x,q.z,reg.ring) &&
+      edgeDistance(q.x,q.z,reg.ring)<40)) return false;
+  const o=orientedBox(reg.ring);
+  if (o.w<23 || o.d<8 || o.d>18 || o.w/o.d<1.85 || b.area<o.area*.88) return false;
+  const f=makeFrame(o.cx,o.cz,o.angle);
+  return [-1,1].every(k=>roads?.some(r=>r.cls==='service' && !r.tunnel && !r.bridge &&
+    !r.service && r.points?.length>1 && project(r.points,...f.world(k*(o.w/2+4),0))?.distance<4));
+}
+
 /** Business records settle what a building is where its outline cannot: one restaurant is no row of shops. */
 function trade(records,places) {
   if (!places.length) return;
-  // A chain's counter inside what looks like a house.
-  for (const r of records) {
-    if (namedBranch(r,places)) {r.kind='pad';continue;}
-    if (!['house','garage','townhouse','apartment','civic','barn','warehouse'].includes(r.kind) || r.b.part || r.f.area<60 || r.f.area>1500 || r.kind==='house' && r.f.lot.parking<.05 && !r.f.lot.aisles) continue;
-    const at=places.find(p=>p.brand && p.confidence>.75 && COUNTER.test([p.category,...(p.kinds ?? [])].join(' ')) && recipeFor(p)?.fit && !/atm/.test(p.category) && inside(p.x,p.z,r.reg.ring));
-    if (at) r.kind='pad';
-  }
+  for (const r of records) if (namedBranch(r,places)) r.kind='pad';
   const given=assignPlaces(records.filter(r=>!r.b.part).map(r=>({id:r.b.id,ring:r.reg.ring,box:r.b.box,area:r.f.area,kind:r.kind,name:r.b.name ?? ''})),places);
   for (const r of records) {
     const biz=r.b.part?null:given.get(r.b.id);
@@ -289,15 +326,17 @@ function trade(records,places) {
         (t.food || /(?:^|_)(?:store|pharmacy|shop|boutique|market|grocery|retail|cafe)(?:_|$)/.test(t.place.category)))];
       if (r.kind!=='tower') r.kind='hotel';
     }
-    const brand=biz.anchor?.brand?recipeById(biz.anchor.brand):null;
     if (inn) continue;
+    namedStore(r,biz);
+    const brand=biz.anchor?.brand?recipeById(biz.anchor.brand):null;
     if (clinicalBlock(r,biz.tenants)) {
-      r.kind='civic';r.clinic=true;
+      r.kind='office';r.clinic=true;
       // A practitioner with a suite here need not own the entire block.
       if (!biz.anchor?.place?.brand) biz.anchor=null;
       continue;
     }
-    if (r.kind==='strip' && biz.anchor && biz.tenants.length<2 && r.f.area<950) r.kind='pad';
+    if (r.kind==='pad' && !biz.anchor && biz.tenants.length>1) r.kind='strip';
+    else if (r.kind==='strip' && biz.anchor && biz.tenants.length<2 && r.f.area<950) r.kind='pad';
     else if (brand?.fit && r.kind==='warehouse' && r.f.area>=brand.fit[0] && r.f.area<=brand.fit[1]) r.kind=r.f.area>2400?'bigbox':'retail';
     else if (r.kind==='warehouse' && biz.tenants.length>2 && biz.tenants.filter(t=>COUNTER.test([t.place.category,...(t.place.kinds ?? [])].join(' '))).length>1) r.kind='strip';
     else if (r.kind==='civic' && biz.anchor && isFuel(biz.anchor.place)) r.kind='pad';
@@ -397,6 +436,17 @@ function roofInterior(x,z,ring) {
   return true;
 }
 
+// A pressure tank needs both the age signal and a dense vertical district.
+// Geography is by regional building stock, never a city or a coordinate.
+export function eligibleWaterTank(p) {
+  const {f,b,massing}=p;
+  return /^(tower|office|midrise|hotel)$/.test(p.kind) && !b.part && !b.minHeight &&
+    massing.storeys>=6 && massing.storeys<=20 && f.area>=260 && f.area<=3500 &&
+    f.region.biome==='northeast' && f.downtown && (f.near.touching || f.near.count>=5) &&
+    (f.year?f.year<=1955:p.built?.year<=1955 && !p.built.replaced || p.era==='old' && /brick|stone/.test(b.facadeMaterial)) &&
+    !/glass|metal/.test(b.facadeMaterial) && (!p.obs?.good || p.obs.flat) && f.seed%5<2;
+}
+
 function planOne(r,tile,ctx,records,owned) {
   const {b,f,roads,aisles,kind,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
   const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(kind));
@@ -405,11 +455,12 @@ function planOne(r,tile,ctx,records,owned) {
   const obs=mainEave(streetGrade(r.obs,reg,side,tile,kind),f,kind);
   if (obs!==r.obs) f.seen={...f.seen,eave:obs.eave,ridge:obs.ridge};
   const lift=floorLift(isSlab(tile.region) && kind!=='rowhouse');
-  const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),built=builtOf(f,tile.housing,ctx,shore),era=eraOf(f,built),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
+  const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),built=f.year?{year:f.year}:builtOf(f,tile.housing,ctx,shore),era=eraOf(f,built),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
   const mine=owned.has(key(b));
   const seen=mine?roofSample(tile,reg.ring,(x,z)=>roofInterior(x,z,reg.ring),b.box):null;
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
     random,seen,obs,era,built,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
+  if (eligibleWaterTank(p) && !r.parts) p.waterTank=true;
   if (kind==='church') p.worship=r.worship;
   const own=r.face?.sides[side];
   // In dry country a yard is bare too: only a row, or a wall close to the curb, is taken to stand on a walk.
@@ -420,11 +471,19 @@ function planOne(r,tile,ctx,records,owned) {
   if (r.wharf) p.wharf=r.wharf;
   p.corner=r.face?.sides.flatMap((s,i)=>s.street?.weight>.5 && s.street.d<24 && s.party<s.len*.4 && i!==side?[i]:[]) ?? [];
   p.biz=r.parts && PUBLIC.test(b.kind) && b.name?null:r.biz ?? null;
-  const brand=p.biz?.anchor?.brand?recipeById(p.biz.anchor.brand):null;
+  // A mapped shop or amenity can supply the kit even without a named POI.
+  const mapped=f.mappedTrade && recipeById(f.business);
+  if (mapped && !p.biz && (SHOPS.has(kind) || kind==='canopy')) {
+    const place={name:b.name,category:mapped.categories[0],confidence:1,x:f.x,z:f.z};
+    const recipe=recipeFor(place);
+    const t={text:recipe.text || signText(place) || recipe.label,brand:recipe.id,place,x:f.x,z:f.z,food:recipe.food};
+    p.biz={anchor:t,tenants:[t],fuel:Boolean(recipe.fuel)};
+  }
+  const brand=recipeById(p.biz?.anchor?.brand);
   // A station's shop stands by its pumps; a counter with a drive-through is no long box.
-  const shell=!brand || (brand.fuel?f.area<700 || records.some(o=>o.kind==='canopy' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<75):!brand.drive || f.len<38);
-  p.brand=shell && brand && SHOPS.has(kind) && b.area>=brand.fit?.[0] && b.area<=brand.fit?.[1] || brand?.hotel && kind==='hotel' || brand && kind==='canopy'?brand.id:'';
-  if (mine && (SHOPS.has(kind) || kind==='canopy' || b.area>260 && !RESIDENTIAL.has(kind) || seen && vivid(seen))) p.tint=roofTint(tile,reg.ring,b.box);
+  const shell=!brand || (brand.fuel?f.area<700 || records.some(o=>o.kind==='canopy' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<75):!brand.drive || f.len<(brand.maxLength ?? 38));
+  p.brand=shell && brand && SHOPS.has(kind) && b.area>=brand.fit?.[0] && b.area<=brand.fit?.[1] || brand?.fuel && kind==='canopy' || brand?.hotel && kind==='hotel'?brand.id:'';
+  if (mine && (SHOPS.has(kind) || kind==='canopy' || b.area>260 && !RESIDENTIAL.has(kind) || seen && vivid(seen))) p.tint=roofTint(tile,reg.ring,b.box,/^(culvers|mcdonalds|pizzahut|burgerking|wendys|tacobell)$/.test(p.brand));
   p.flat=kind==='house' && (obs?.good?obs.flat && (district.group==='desert' || district.group==='california' || b.area>150 || f.dense):random()<district.flat);
   const form=!obs?.good && mappedForm(b);
   if (kind==='house' && form) p.flat=form==='flat';

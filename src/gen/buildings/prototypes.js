@@ -1,5 +1,6 @@
 // Instanced parts (main thread). Origin at the mounting point; +z is outward from the wall.
 import * as THREE from 'three';
+import {MARK_RANGE} from '../brands/emblems.js';
 
 class Kit {
   constructor() {this.p=[];this.n=[];this.c=[];this.i=[];}
@@ -152,6 +153,7 @@ const wire=sag=>{
 export function createBuildingPrototypes() {
   const one=(geometry,material,distance,castShadow)=>({lods:[{distance,parts:[{geometry,material,castShadow}]}]});
   return {
+    bldgEmblem:one(new THREE.PlaneGeometry(1,1),'bldgEmblem',MARK_RANGE,false),
     bldgCondenser:one(condenser(),'bldgPropFine',120,true),
     bldgPipe:one(pipe(),'bldgPropFine',120,false),
     bldgBoxVent:one(boxVent(),'bldgPropFine',120,false),

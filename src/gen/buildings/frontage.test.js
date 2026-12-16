@@ -233,6 +233,23 @@ test('a pickup keeps dining bays on the public end and out of a pharmacy',()=>{
   }
 });
 
+test('a pharmacy shelter reaches the mapped queue only with headroom',()=>{
+  const p=building(36,.37),e=ringEdges(p.reg.ring,p).find(e=>e.role==='rear');
+  p.brand='cvs';
+  const reach=(top,laneGap)=>{
+    const sink=new Sink(),[x,z]=e.at(0);
+    p.driveThrough={s:e.len/2,laneGap};
+    driveWindow(sink,p,e,{floor:0,top,seed:7,pal,grade:()=>0});
+    const b=sink.buf('bldgTrim');
+    let far=0;
+    for (let i=0;i<b.count;i++) far=Math.max(far,(b.p[i*3]-x)*e.nx+(b.p[i*3+2]-z)*e.nz);
+    return far;
+  };
+  assert.ok(reach(5,3)>3.8);
+  assert.ok(reach(5)<1.3);
+  assert.ok(reach(3,3)<1.3);
+});
+
 test('pickup chooses a parallel mapped queue and renders on that exact wall',()=>{
   for (const angle of [0,.48,2.6]) {
     const p=building(32,angle),sink=new Sink(),edges=ringEdges(p.reg.ring,p),rear=edges.find(e=>e.role==='rear');
@@ -241,10 +258,40 @@ test('pickup chooses a parallel mapped queue and renders on that exact wall',()=
     for (const service of ['driveway','alley','parking_aisle']) assert.equal(pickupWindow(p,[{...lane,service}],false),null);
     const at=p.driveThrough=pickupWindow(p,[lane],true);
     assert.equal(at.edge,rear.i);
+    assert.ok(at.laneGap>3.2 && at.laneGap<3.5);
+    assert.equal(pickupWindow(p,[],true).laneGap,undefined);
     assert.deepEqual(pickupWindow(p,[{...lane,service:'drive_through'}],false),at);
     assert.ok(at.s>5 && at.s<11);
     driveWindow(sink,p,rear,{floor:0,top:5,seed:7,pal,grade:()=>0});
     const [[x,z]]=centres(sink,OPEN.punched);
     assert.ok(Math.hypot(x-at.x,z-at.z)<.02);
   }
+});
+
+test('Chick-fil-A spans two parallel signed queues, never an adjacent parking aisle',()=>{
+  const p=building(32,.36),e=ringEdges(p.reg.ring,p).find(q=>q.role==='rear');
+  p.brand='chickfila';
+  const lane=d=>({cls:'service',service:'drive_through',points:[e.at(3,d),e.at(29,d)]});
+  const inner=lane(2.5),outer=lane(5.8);
+  assert.equal(pickupWindow(p,[inner,{...outer,service:'parking_aisle'}],true).outerGap,undefined);
+  assert.equal(pickupWindow(p,[inner,lane(4.1)],true).outerGap,undefined);
+  p.driveThrough=pickupWindow(p,[outer,inner],true);
+  assert.ok(Math.abs(p.driveThrough.outerGap-5.8)<.01);
+  for (const blocked of [false,true]) {
+    const sink=new Sink();
+    if (blocked) sink.ground=()=>'building';
+    driveWindow(sink,p,e,{floor:0,top:5,seed:7,pal,grade:()=>0});
+    const b=sink.buf('bldgTrim'),[x,z]=e.at(0);
+    let reach=0;
+    for (let i=0;i<b.count;i++) reach=Math.max(reach,(b.p[i*3]-x)*e.nx+(b.p[i*3+2]-z)*e.nz);
+    assert.ok(blocked?reach<4:reach>7);
+  }
+});
+
+test('a Walgreens corner vestibule still follows an explicit approach',()=>{
+  const p=building(32);p.brand='walgreens';
+  const e=mainFront(ringEdges(p.reg.ring,p));
+  const d=shopDoor(p,[]);
+  assert.ok(Math.min(d.s,e.len-d.s)<=5);
+  assert.equal(shopDoor(p,[{points:[e.at(15,5),e.at(15,.25)]}]).s,15);
 });

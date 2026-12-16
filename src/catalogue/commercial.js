@@ -4,7 +4,7 @@ import {site,rectangle,road} from './existing/sample-site.js';
 import {generateBuildings} from '../gen/buildings/index.js';
 import {CATALOGUE} from '../gen/brands/catalogue.js';
 
-const shopKinds=['culvers','mcdonalds','burgerking','wendys','tacobell','starbucks','caribou','kfc','dutchbros','scooters','tacojohns','innout','perkins','pizzahut','subway','walgreens','cvs','target','walmart','homedepot','aldi','dollargeneral','autozone'].filter(id=>CATALOGUE.some(r=>r.id===id));
+const shopKinds=CATALOGUE.filter(r=>!r.fuel && !r.hotel).map(r=>r.id);
 function lot(t,length,width,dz=0) {t.vectors.parking.push({...rectangle(length,width,0,dz),kind:'parking'});}
 function build(t,b) {
   t.vectors.buildings.push(...b);t.vectors.nearBuildings.push(...b);
@@ -21,12 +21,12 @@ export const commercial=[
     fixed:['Signs shrink, split into two lines, lose their cabinet or hang out from the wall before they are left off.'],
     draw:o=>{
       const r=CATALOGUE.find(q=>q.id===o.brand),t=site(),b={...rectangle(o.length,o.width),id:'chain',kind:'retail',height:o.height,minHeight:0,levels:0,part:false};
-      t.vectors.places=[place(r.text,0,o.width/2-1)];lot(t,o.length+20,24,o.width/2+13);
+      t.vectors.places=[place(r.text || r.label,0,o.width/2-1,r.categories?.[0] ?? 'restaurant')];lot(t,o.length+20,24,o.width/2+13);
       return build(t,[b]);
     }}),
   entry({id:'commercial.fuel',family:'Commercial',name:'Filling station forecourt',what:'Canopy with fascia and lights, kerbed islands with multi-product dispensers, bollards, bins, tank vents and fill caps, air and propane by the shop.',
     evidence:['Mapped canopy outline (roof, canopy) near a fuel place record','Canopy size sets island count and direction'],source:['src/gen/buildings/fuel.js','src/gen/buildings/covers.js'],
-    options:[range('length','Canopy length',12,50,1,30,'m','map'),range('width','Canopy depth',8,18,.5,13,'m','map'),choice('brand','Brand',['Holiday','Shell','BP','Speedway','Casey\'s','Kwik Trip','Exxon'],'map','Holiday')],
+    options:[range('length','Canopy length',12,50,1,30,'m','map'),range('width','Canopy depth',8,18,.5,13,'m','map'),choice('brand','Brand',CATALOGUE.filter(r=>r.fuel).map(r=>r.text || r.label),'map','Holiday')],
     draw:o=>{
       const t=site(),c={...rectangle(o.length,o.width,0,8),id:'canopy',kind:'roof',height:6,minHeight:0,levels:0,part:false},s={...rectangle(22,14,0,-16),id:'shop',kind:'retail',height:4.6,minHeight:0,levels:0,part:false};
       t.vectors.places=[place(o.brand,0,-12,'gas_station')];lot(t,o.length+30,o.width+24,6);

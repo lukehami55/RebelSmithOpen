@@ -11,25 +11,38 @@ import {emitPitch,measuredPitch,raisedDecks,wallTop} from './massroof.js';
 import {shopWall,soleFront,driveWindow,putSign,skirt2,supportedBays} from './shopfront.js';
 import {Face,band as region} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
+import {emblem,hasMark,marks,printMark} from '../brands/emblems.js';
 import {mansard,stripes} from '../brands/pieces.js';
 import {mainFront} from './frontage.js';
 import {promenadeFront} from './promenade-front.js';
 import {wharfWall} from './waterfront.js';
 
+// Both shells use the same eave, rise and setback. The skirt wraps a
+// recessed deck, including on sites with no measured pitched roof.
+export function retailRoof(p,floor) {
+  const form=p.brand?p.finish.form:'',full=wallTop(p,floor,3.6);
+  if (form!=='mansard') {
+    const pitch=form==='parapet' && p.obs?.flat!==false?null:measuredPitch(p,floor);
+    return {pitch,top:pitch?floor+pitch.eave:full};
+  }
+  const high=p.obs?.good?p.obs.ground+Math.max(p.obs.ridge,p.obs.p95 ?? 0)-floor:Math.max(5,full-floor);
+  const top=floor+Math.max(2.7,Math.min(3.5,p.obs?.good && p.obs.eave>2.4?p.obs.ground+p.obs.eave-floor+.15:3));
+  const {rise}=skirt2(high,top,floor),[w,n,e,s]=p.reg.box;
+  const crown=p.brand==='pizzahut' && p.reg.ring.length===4 && p.f.wid>=9 && !p.b.holes?.length && !p.obs?.good;
+  return {top,high,skirt:{y1:top+rise,over:crown?.95:.6,crown,inset:Math.min(Math.min(e-w,s-n)*.2,rise*(crown?1.22:.75))}};
+}
+
 export function buildRetail(sink,p,tile,ctx) {
   const {random,reg,seed,kind}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),r=p.brand?recipeById(p.brand):null;
-  const floor=groundAtFront(tile,edges,g)+.06,form=r?p.finish.form:'',skirt=form==='mansard';
-  const measured=skirt?null:measuredPitch(p,floor),pitch=form==='parapet' && p.obs?.flat!==false?null:measured,full=wallTop(p,floor,3.6);
-  // A skirt stands on the walls: what the survey calls the eave, or about three metres.
-  const high=p.obs?.good?p.obs.ground+Math.max(p.obs.ridge,p.obs.p95 ?? 0)-floor:Math.max(5,full-floor),eave=Math.max(2.7,Math.min(3.5,p.obs?.good && p.obs.eave>2.4?p.obs.ground+p.obs.eave-floor+.15:3));
-  const top=skirt?floor+eave:pitch?floor+pitch.eave:full,parapet=kind==='bigbox'?1:.75,roofY=top-parapet;
+  const floor=groundAtFront(tile,edges,g)+.06,form=r?p.finish.form:'';
+  const {skirt,pitch,high,top}=retailRoof(p,floor);
+  const parapet=kind==='bigbox'?1:.75,roofY=top-parapet;
   const base=g.lo-.6,{pal,roof}=p.finish,holes=p.b.holes ?? [],tint=p.finish.tint ?? pal.coping;
   let deck=roofY;
   if (skirt) {
-    const q=skirt2(high,top,floor),y1=top+q.rise,short=Math.min(reg.box[2]-reg.box[0],reg.box[3]-reg.box[1]);
-    deck=y1-.8;
-    mansard(sink,{ring,holes,y0:top,y1,roofY:deck,over:.6,inset:Math.min(short*.2,(y1-top)*.75),tint,trim:rgb('#e6e2d8'),deck:roof.colour,seed,frame:reg.frame});
-    rooftopUnits(sink,p,ring,deck,random,{per:110,max:8,avoid:[]});
+    deck=skirt.y1-.8;
+    mansard(sink,{ring,holes,y0:top,...skirt,roofY:deck,tint,trim:rgb('#e6e2d8'),deck:roof.colour,seed,frame:reg.frame});
+    if (!skirt.crown) rooftopUnits(sink,p,ring,deck,random,{per:110,max:8,avoid:[]});
   } else if (pitch) emitPitch(sink,p,floor,pitch,{style:p.finish.tint?{...p.style,roof:tint,roofCode:2}:p.style,code:pal.code,colour:pal.wall,seed});
   else {
     flatRoof(sink,{ring,holes,y:roofY,parapet,code:roof.code,colour:roof.colour,coping:pal.coping,seed,frame:reg.frame,inner:scale(pal.wall,.8)});
@@ -37,9 +50,9 @@ export function buildRetail(sink,p,tile,ctx) {
     const avoid=raisedDecks(sink,p,{y0:roofY,code:pal.code,colour:pal.wall,roof});
     rooftopUnits(sink,p,ring,roofY,random,{per:kind==='bigbox'?420:150,max:kind==='bigbox'?26:14,avoid});
   }
-  const main=mainFront(edges),sole=kind==='pad' || kind==='retail' && p.biz?.anchor && p.biz.tenants.length<2,drive=edges[p.driveThrough?.edge];
+  const main=mainFront(edges),sole=kind==='pad' || kind==='retail' && p.biz?.anchor && (p.biz.tenants.length<2 || p.biz.storefront),drive=edges[p.driveThrough?.edge];
   for (const e of edges) {
-    const grade=s=>{const [x,z]=e.at(s,.4);return tile.height(x,z);},o={floor,top,roofY,pal,random,seed,kind,pitch,grade,form,high};
+    const grade=s=>{const [x,z]=e.at(s,.4);return tile.height(x,z);},o={floor,top,roofY,pal,random,seed,kind,pitch,grade,form,high,roofSkirt:skirt};
     const front=e.role==='front' && e.len>4.2,visibleSide=e.role==='side' && e.len>4 && (kind==='pad' || kind==='retail') && (p.lots?.[e.side] ?? 0)>.1;
     const walk=!front && e!==drive && !r?.bays && p.wharf!=='tickets' && promenadeFront(tile,e);
     const shop=front || walk || visibleSide && e!==drive && p.wharf!=='tickets';
@@ -57,8 +70,29 @@ export function buildRetail(sink,p,tile,ctx) {
     else if (shop) shopWall(sink,p,e,edges,{...o,primary:front});
     else backWall(sink,p,e,{...o,pickup:e===drive});
     if (e===drive) driveWindow(sink,p,e,o);
+    // One return sign per exposed side. No branding on a neighbour's
+    // party wall, shared strip, service door or unsupported tenant bay.
+    if ((sole || kind==='bigbox') && hasMark(p.brand) && e!==main && !skirt && !pitch && !walk &&
+        e.len>=9 && e.facing>.91 && e.role==='side' &&
+        (visibleSide || e===drive || p.corner?.includes(e.side) || p.brand==='mcdonalds' ||
+          p.score?.[e.side]>.1 || kind==='bigbox' && (p.lots?.[e.side]>.1 || p.score?.[e.side]>.02)) &&
+        !edges.some(q=>q.side===e.side && (q.len>e.len || q.len===e.len && q.i<e.i))) {
+      const nearest=t=>{const [x,z]=e.at(t);return Math.hypot(x-(p.door?.x ?? p.f.x),z-(p.door?.z ?? p.f.z));};
+      const large=kind==='bigbox' && e.len>26 && top-floor>5.6;
+      const d=large?Math.min(12,e.len*.32):Math.min(3.25,e.len*.28),s=nearest(0)<nearest(e.len)?d:e.len-d;
+      const arches=p.brand==='mcdonalds';
+      const size=Math.min(large?2.1:1.85,top-floor-(arches?2.22:2.95)),y=top-size*.5+(arches?.63:-.12);
+      const width=large?(marks[p.brand][0]+2)*1.17:size;
+      if (size>.69 && (arches || !shop || !r?.awning && !r?.stripes) && (!drive || drive!==e || Math.abs(s-p.driveThrough.s)>4.9) &&
+          [s-width/2,s,s+width/2].every(t=>tile.surfaceAt?.(...e.at(t,.65))!=='building')) {
+        const panel=marks[p.brand][1];
+        box(sink.buf('bldgTrim','all',false),e.F,s-width*.5,s+width*.5,y-size*.5,y+size*.5,arches?-.14:0,.24,rgb(panel),[FINISH.sign,0],arches?'':'b');
+        if (large) printMark(sink,e.F,p.brand,s,y,.27,1.17);
+        else emblem(sink,e.F,p.brand,s,y,.27,size*.94);
+      }
+    }
   }
-  sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:skirt?deck+.8:top,kind:'building'});
+  sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:skirt?skirt.y1+(skirt.crown?.86:0):top,kind:'building'});
   return {floor,top};
 }
 
@@ -113,7 +147,7 @@ function serviceBays(sink,p,e,{floor,top,pal,seed,random,r,grade}) {
   const face=new Face(e),heads=floor+Math.min(3.1,top-floor-1.2)+.2;
   face.block(0,e.len,floor,heads);
   if (r.stripes) face.block(0,e.len,top-.25-r.stripes.length*.2,top);
-  putSign(sink,face,{text:r.text,brand:r.id},[region(.2,e.len-.2,heads,top-.26,{wall:pal.wall,s:o0+office/2,maxW:Math.max(office+1,e.len*.5)})],{h:.6,seed});
+  putSign(sink,face,{text:r.text || ownName(p),brand:r.id},[region(.2,e.len-.2,heads,top-.26,{wall:pal.wall,s:o0+office/2,maxW:Math.max(office+1,e.len*.5)})],{h:.6,seed});
 }
 /** Concrete to just above grade, then the wall's own finish up to the floor. */
 export function plinth(sink,e,tile,base,floor,code,colour,seed,top) {
@@ -205,7 +239,7 @@ export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
   wallQuad(sink,e,0,e.len,low,hi,code,pal.wall,seed,{top,floor});
   wallQuad(sink,e,0,e.len,hi,top,code,pal.upper,seed,{top,floor});
   const n=Math.max(1,Math.round(e.len/9.2)),b=sink.buf('bldgTrim','all',false),x=[FINISH.concrete,0],pier=mix(pal.wall,pal.upper,.5);
-  const portal=main && e.len>14,w=portal?Math.min(e.len*.36,20):0;
+  const portal=main && e.len>14,w=portal?Math.min(e.len*.36,r?.entryWidth ?? 20):0;
   const c=portal?Math.max(w/2+1,Math.min(e.len-w/2-1,p.door?.s ?? e.len*(.3+.4*random()))):0;
   if (e.role!=='rear') for (let i=0;i<=n;i++) {
     const s=e.len*i/n;
@@ -215,7 +249,7 @@ export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
   box(b,e.F,0,e.len,hi-.1,hi+.1,0,.2,pal.upper,x,'b');
   if (portal) {
     // Entrance portal standing proud of the box.
-    const d=1.6,up=top+1.3,B=sink.buf('bldgWall');
+    const d=1.6,up=top+(r?.entryLift ?? 1.3),B=sink.buf('bldgWall');
     const G=e.F,a=c-w/2,z=c+w/2,head=floor+3.6,gap=Math.min(w*.62,9);
     const quad=(pts,u)=>polygon(B,pts,pal.accent,(_,i)=>u[i],[1,WALL.eifs*256+seed]);
     const uv=(x0,y0,x1,y1)=>[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];

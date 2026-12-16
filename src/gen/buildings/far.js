@@ -10,14 +10,15 @@ import {wallFaces} from './faces.js';
 import {gradeAlong,houseFloor} from './site.js';
 import {settle} from './house.js';
 import {ringEdges,facadeQuad,cap} from './flat.js';
-import {groundAtFront} from './retail.js';
+import {groundAtFront,retailRoof} from './retail.js';
 import {mainstreetMass,frontCount,frontCuts} from './mainstreet.js';
 import {touchesWall} from './public-wall.js';
 import {measuredPitch,pitchedSolids,roofLevels,wallTop} from './massroof.js';
 import {WALL,ROOF,scale,mix} from './style.js';
 import {apartmentSolids} from './apartment.js';
-import {bodyLevels,penthouse,crownOf} from './highrise.js';
-import {area,offset,cleanRing,segmentDistance} from './poly.js';
+import {bodyLevels,penthouse,crownOf,drawWaterTank,podiumHeight} from './highrise.js';
+import {mansard} from '../brands/pieces.js';
+import {area,cleanRing,segmentDistance} from './poly.js';
 import {farParts} from './parts.js';
 import earcut from 'earcut';
 import {farSkyways} from './skyways.js';
@@ -157,7 +158,7 @@ function farBlock(sink,p,tile,plan) {
     case 'tower': case 'midrise': case 'office': case 'hotel': {
       const s=finish,parent=p.b.part?plan.byId.get(p.b.parentId):null,gg=parent?gradeAlong(tile,parent.reg.ring):g,floor=Math.max(p.b.part?Math.max(front,gg.hi-1.5):front+.05,gg.hi-1.5);
       const y0=floor+(p.b.minHeight || 0),top=Math.max(y0+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,height:p.massing.height ?? 12,seen:Boolean(p.f.seen)}},floor)),h=top-floor;
-      const ground=(p.b.minHeight || 0)<1.5,podium=ground && h>9?Math.min(5.2,h*.4):0,parapet=h>30?1.2:.9,body=top-parapet-.1,fs=s.style+s.clad*16;
+      const ground=(p.b.minHeight || 0)<1.5,podium=podiumHeight(h,ground,s.form),parapet=h>30?1.2:.9,body=top-parapet-.1,fs=s.style+s.clad*16;
       const levels=bodyLevels(p,body-y0-podium,podium,s.floorH,ground),fh=(body-y0-podium)/levels,ring=coarse(reg.ring,h>40?.35:.6);
       for (const e of ringEdges(ring,p)) {
         if (ground) {
@@ -169,7 +170,8 @@ function farBlock(sink,p,tile,plan) {
       }
       cap(sink.buf('bldgFar','far',false),ring,p.b.holes ?? [],top-parapet,roof,ROOFED,true,reg.frame);
       const plant=p.b.part || roofLevels(p)?.raised.length?null:penthouse(p,h);
-      if (plant) {
+      if (plant?.tank) drawWaterTank(sink,p,plant,top-parapet,true);
+      else if (plant) {
         const r=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>reg.frame.world(plant.u+a*plant.w/2,plant.v+b*plant.d/2));
         for (const e of ringEdges(r)) wall(sink,(q,y)=>e.F(q,y),[[0,top-parapet],[e.len,top-parapet],[e.len,top+plant.rise],[0,top+plant.rise]],farWall(plant.code,plant.colour),PLAIN,0,0);
         cap(sink.buf('bldgFar','far',false),r,[],top+plant.rise,scale(roof,.9),ROOFED,true,reg.frame);
@@ -218,7 +220,16 @@ function farBlock(sink,p,tile,plan) {
       const hall=kind==='church'?worshipHall(p,g):null;
       const floor=hall?hall.floor:kind==='barn'?g.hi+.05:kind==='warehouse'?Math.max(front+.08,g.hi-.8):Math.max(front+.06,g.hi-1.1);
       const code=kind==='church'?finish.church.code:finish.pal?.code ?? finish.code,colour=kind==='church'?finish.church.colour:finish.pal?.wall ?? finish.colour,c=farWall(code,colour);
-      const pitch=p.trade || kind==='warehouse' && p.b.holes?.length?null:hall?hall.pitch:kind==='barn'?steepBarn(p):measuredPitch(p,floor);
+      const shopRoof=p.brand && !p.trade && /^(pad|retail|strip|bigbox)$/.test(kind)?retailRoof(p,front+.06):null;
+      if (shopRoof?.skirt) {
+        const {top,skirt}=shopRoof,{y1}=skirt;
+        block(sink,p,{base,floor,top,colour:()=>c,eps:0});
+        mansard(sink,{ring:reg.ring,holes:p.b.holes ?? [],y0:top,...skirt,roofY:y1-.8,
+          tint:farRoof(ROOF.seam,finish.tint ?? finish.pal.coping),trim:c,deck:roof,far:true});
+        courtWalls(sink.buf('bldgFar','far',false),p.b.holes,base,y1-.8,()=>c);
+        return;
+      }
+      const pitch=shopRoof?shopRoof.pitch:p.trade || kind==='warehouse' && p.b.holes?.length?null:hall?hall.pitch:kind==='barn'?steepBarn(p):measuredPitch(p,floor);
       if (hall) {
         worshipTops(sink,p,hall,{farWall,farRoof});
         if (hall.nave) {
@@ -228,14 +239,14 @@ function farBlock(sink,p,tile,plan) {
           return;
         }
       }
-      const top=hall?floor+hall.height:p.trade?tradeTop(p,floor):pitch?floor+pitch.eave:wallTop(p,floor,kind==='warehouse'?3:3.2),shop=['strip','retail','pad'].includes(kind),parapet=kind==='bigbox'?1:kind==='warehouse'?.6:.7;
+      const top=shopRoof?shopRoof.top:hall?floor+hall.height:p.trade?tradeTop(p,floor):pitch?floor+pitch.eave:wallTop(p,floor,kind==='warehouse'?3:3.2),shop=['strip','retail','pad'].includes(kind),parapet=kind==='bigbox'?1:kind==='warehouse'?.6:.7;
       const windows=e=>shop && e.role==='front' && e.len>4?{bay:kind==='strip'?8.5:7.2,fh:Math.max(3.6,top-floor),rows:1,w:kind==='strip'?7:6,h:2.6,sill:.15,bare:true}:
         (kind==='school' || kind==='civic') && e.len>5?{bay:3.6,fh:(top-floor-.8)/Math.max(1,p.massing.storeys),rows:Math.max(1,p.massing.storeys),w:2.1,h:1.6,sill:.95,bare:true}:null;
       const covering=hall && finish.painted?farRoof(p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam,finish.painted):roof;
       block(sink,p,{base,floor,top,roofY:pitch?undefined:top-parapet,roof:covering,colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5});
       if (pitch) {
         const place=placement(reg.frame,floor),seam=kind==='barn' || kind==='warehouse';
-        roofFacets(sink,place,envelope(pitch.solids),seam?farRoof(ROOF.seam,finish.seam):hall && finish.painted?covering:farRoof(style.roofCode,style.roof));
+        roofFacets(sink,place,envelope(pitch.solids),shopRoof && finish.tint?farRoof(ROOF.seam,finish.tint):seam?farRoof(ROOF.seam,finish.seam):hall && finish.painted?covering:farRoof(style.roofCode,style.roof));
         for (const face of wallFaces(pitch.solids)) for (const q of face.spans) {
           if (!q.ground || Math.abs(q.t0-q.t1)<.05) continue;
           wall(sink,place.face(face.line),[[q.s0,pitch.eave-.02],[q.s1,pitch.eave-.02],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);

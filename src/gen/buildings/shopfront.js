@@ -6,7 +6,9 @@ import {box,polygon} from './mesh.js';
 import {number} from './signs.js';
 import {FADE} from './shell.js';
 import {FINISH,rgb,scale,mix,luminance} from './style.js';
-import {recipeById} from '../brands/catalogue.js';
+import {frontRecipe} from '../brands/generation.js';
+import {commercialType,recipeById} from '../brands/catalogue.js';
+import {hasMark,marks,markLayout,emblem} from '../brands/emblems.js';
 import {drawSign,hangingSign,raised,stripes,blade,gableEntry,entryShade,readable,hex} from '../brands/pieces.js';
 import {Face,band,gable} from '../brands/fit.js';
 import {hashString} from '../../core/rng.js';
@@ -16,20 +18,20 @@ import {mainFront,nearestDoor,diningBay} from './frontage.js';
 
 // A directory can list a whole centre. A wall sign needs a unique projection
 // into this actual unit. Neither snap outside points nor shift competing names.
-export function supportedBays(tenants,e,n) {
+export function supportedBays(tenants,e,n,bays=null) {
   if (e.role!=='front' || !(n>0)) return [];
   const width=e.len/n,held=new Map(),margin=Math.min(.65,width*.10);
   for (const item of tenants) {
     const x=item.x-e.b[0],z=item.z-e.b[1],s=x*e.rx+z*e.rz,depth=x*e.nx+z*e.nz;
-    const i=Math.floor(s/width);
+    const i=bays?bays.findIndex(b=>s>=b.s0 && s<b.s1):Math.floor(s/width);
     if (!(i>=0 && i<n && depth>=-10 && depth<=3.5) || !item.text || item.place?.confidence<.65) continue;
-    if (Math.min(s-i*width,(i+1)*width-s)<margin) continue;
+    if (Math.min(s-(bays?.[i].s0 ?? i*width),(bays?.[i].s1 ?? (i+1)*width)-s)<margin) continue;
     held.set(i,held.has(i)?null:{item,i,s});
   }
   return [...held.values()].filter(Boolean);
 }
 
-export function tenantsOn(p,e,edges,n) {
+export function tenantsOn(p,e,edges,n,bays=null) {
   if (!p.biz?.tenants?.length || e.role!=='front') return [];
   const walls=edges.filter(q=>q.role==='front' && q.len>4.2);
   const candidates=(p.biz?.tenants ?? []).filter(t=>{
@@ -43,11 +45,11 @@ export function tenantsOn(p,e,edges,n) {
     }
     return best===e && next-least>.75;
   });
-  return supportedBays(candidates,e,n);
+  return supportedBays(candidates,e,n,bays);
 }
 
 // Keep entrance positions independent of roof equipment and sign choices.
-function shopBays(p,e,edges,primary) {
+export function shopBays(p,e,edges,primary) {
   const single=e.len<9,unit=(p.kind==='strip'?7:8)*(1+(p.seed%31)/60);
   let n=single?1:Math.max(1,Math.round(e.len/unit));
   const shown=p.biz?.tenants?.length ?? 0;
@@ -55,20 +57,30 @@ function shopBays(p,e,edges,primary) {
     const front=edges.filter(q=>q.role==='front' && q.len>4.2).reduce((s,q)=>s+q.len,0);
     n=Math.max(n,Math.min(Math.floor(e.len/5),Math.ceil(shown*e.len/Math.max(1,front))));
   }
-  const w=e.len/n,pier=single?.9:.55,width=Math.min(1.9,(w-2*pier)*.4);
-  return Array.from({length:n},(_,i)=>{
-    const doorLeft=((p.seed>>2)+i)%2===0;
-    return {s:w*i+(doorLeft?pier+width/2+.1:w-pier-width/2-.1),width,doorLeft,pier};
+  const strip=primary && p.kind==='strip' && n>=3;
+  // Reserve a wide end unit nearest the mapped large tenant. The seed
+  // chooses an end only where no anchor is mapped.
+  const pin=p.biz?.tenants?.find(t=>/^(big-box|discount|grocery)$/.test(commercialType(t.place) || t.brand));
+  const along=pin?(pin.x-e.b[0])*e.rx+(pin.z-e.b[1])*e.rz:null;
+  const end=strip?((pin?along<e.len/2:p.seed&1)?0:n-1):-1;
+  const weights=Array.from({length:n},(_,i)=>!strip?1:i===end?1.85:.88+((i*7+p.seed)%5)*.06);
+  const module=e.len/weights.reduce((a,b)=>a+b,0);
+  let start=0;
+  return weights.map((weight,i)=>{
+    const s0=start,s1=i===n-1?e.len:start+weight*module;
+    start=s1;
+    const pier=single?.9:.55,width=Math.min(1.9,(s1-s0-2*pier)*.4),doorLeft=((p.seed>>2)+i)%2===0;
+    return {s0,s1,s:doorLeft?s0+pier+width/2+.1:s1-pier-width/2-.1,width,doorLeft,pier,anchor:i===end};
   });
 }
 
 export function stripDoor(p,paths) {
   const edges=ringEdges(p.reg.ring,p),e=mainFront(edges);
   if (!(e?.len>4.2)) return null;
-  const bays=shopBays(p,e,edges,true),w=e.len/bays.length;
-  if (p.biz?.tenants?.some(t=>t.food)) for (const {i,item} of tenantsOn(p,e,edges,bays.length)) {
+  const bays=shopBays(p,e,edges,true);
+  if (p.biz?.tenants?.some(t=>t.food)) for (const {i,item} of tenantsOn(p,e,edges,bays.length,bays)) {
     const d=bays[i];
-    diningBay(p,e,item,d.s,d.width,i*w+d.pier,(i+1)*w-d.pier);
+    diningBay(p,e,item,d.s,d.width,d.s0+d.pier,d.s1-d.pier);
   }
   return nearestDoor(p,e,paths,bays);
 }
@@ -96,7 +108,14 @@ export function putSign(sink,face,t,regions,{h,maxW=Infinity,min=.2,seed=0,hang=
   // Nothing is lettered where a skyway goes into the wall.
   if (sink.keepOff?.length) for (const b of joinsOn(face.e,sink.keepOff)) face.block(...b);
   const dressed=list.map(r=>({...r,panel:r.panel!==undefined?r.panel:styleOfSign(t,r.wall,seed).panel})),text=styleOfSign(t,list[0]?.wall ?? [.5,.5,.5],seed).text;
-  let q=face.place(text,dressed,{h,maxW,min});
+  let q=null;
+  if (hasMark(t.brand)) {
+    const id=t.brand,layout=markLayout(id,text,t.wordOnly);
+    const fields=dressed.map(r=>({...r,margin:Math.min(.06,r.margin ?? .06),
+      panel:(id==='culvers' || id==='target' || id==='mcdonalds') && !r.keep?null:marks[id][1]}));
+    q=face.place(text,fields,{h:Math.min(1.2,h),maxW,min,layout});
+  }
+  q??=face.place(text,dressed,{h,maxW,min});
   // Bare letters take less room than a cabinet.
   if (!q || q.k<h*.45) {
     const bare=dressed.filter(r=>r.panel && !r.keep).map(r=>({...r,panel:null}));
@@ -131,14 +150,18 @@ export function dripEdge(T,F,l,r,y,depth,below,above,colour,finish) {
 /** A row of bays: piers, glazing, sign band, canopy. */
 export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,pitch,walk=false}) {
   const H=top-floor,single=e.len<9,bays=shopBays(p,e,edges,primary),n=bays.length;
-  const w=e.len/n,head=floor+Math.min(H-1.5,H>5.4?3.1:2.75),mid=Math.floor(n/2),held=new Map(tenantsOn(p,e,edges,n).map(q=>[q.i,q.item]));
+  const continuous=kind==='strip' && primary && !walk && !pitch && n>=3,head=floor+Math.min(H-1.5,H>5.4?3.1:2.75),held=new Map(tenantsOn(p,e,edges,n,bays).map(q=>[q.i,q.item]));
   const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.metal,FADE.trim],face=new Face(e);
   // Gutters and downpipes hang below a sloped roof's eave; piers and lamps stand out from the wall.
-  for (let i=0;i<n && !single;i++) {face.block(w*i-.3,w*i+.3,floor,top+2);if (i) face.block(w*i+.12,w*i+.5,head+.25,head+.8);}
+  for (let i=0;i<n && !single;i++) {const a=bays[i].s0;face.block(a-.3,a+.3,floor,top+2);if (i) face.block(a+.12,a+.5,head+.25,head+.8);}
   if (!single) face.block(e.len-.3,e.len+.3,floor,top+2);
+  if (continuous) {
+    const depth=Math.min(...bays.map(({s0,s1})=>shadeDepth(sink,p,e,s0,s1,1.65)));
+    box(sink.buf('bldgTrim'),e.F,.08,e.len-.08,head+.02,head+.23,0,depth,pal.coping,[FINISH.metal,0],'b');
+  }
   if (p.number && primary && e.len>5) number(sink,face,p.number,{s:1.1,y0:head+.22,y1:top-.3,h:.32,wall:pal.wall});
   for (let i=0;i<n;i++) {
-    const s0=w*i,s1=w*(i+1),{pier}=bays[i],t=held.get(i) ?? null,raisedBay=!pitch && primary && n>2 && (i===mid || i%4===1) && kind==='strip';
+    const {s0,s1,pier,anchor}=bays[i],w=s1-s0,t=held.get(i) ?? null,raisedBay=continuous && anchor;
     const colour=raisedBay?pal.upper:i%3===1 && kind==='strip'?mix(pal.wall,pal.upper,.5):pal.wall,up=raisedBay?top+.9:top;
     const bandTo=pal.base?floor+.95:floor;
     if (pal.base) wallQuad(sink,e,s0,s1,floor,bandTo,pal.base.code,pal.base.colour,seed,{top:up,floor});
@@ -152,7 +175,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
       polygon(sink.buf('bldgTrim'),[e.F(s0,up,0),e.F(s1,up,0),e.F(s1,up,-.5),e.F(s0,up,-.5)],pal.coping,null,[FINISH.metal,0]);
       box(b,e.F,s0-.03,s1+.03,up-.22,up+.02,0,.06,pal.coping,x,'b');
     }
-    const r=t?.brand?recipeById(t.brand):null,awned=r?Boolean(r.awning):random()<.4 && up-head>1.75,signY=head+(awned?.95:.28);
+    const r=t?.brand?recipeById(t.brand):null,awned=!continuous && (r?Boolean(r.awning) && (!hasMark(r.id) || up-head>2.27):random()<.4 && up-head>1.75),signY=head+(awned?.95:.28);
     // A row can descend with the walk beneath a common parapet. Lower
     // the complete display and hood with the door, keeping the sign band.
     const [gx,gz]=e.at(bays[i].s,.5);
@@ -160,7 +183,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
       Math.max(floor-3.5,Math.min(floor,sink.grade(gx,gz)+.04)):floor;
     const lintel=Math.min(head,base+3.1);
     const shaded=glazing(sink,e,pal,seed,{s0,s1,floor:base,head:lintel,...bays[i],sill:random()<.35?.55:.04,primary,i,walk,tenant:t,food:t?.food});
-    if (t) putSign(sink,face,t,[band(s0+.12,s1-.12,signY,up-(raisedBay?.3:.26),{wall:colour,at:.4,margin:.1})],{h:Math.min(.62,(up-signY)*.42),hang:{s:s0+.45,y:floor+2.75,top:up-.3}});
+    if (t) putSign(sink,face,t,[band(s0+.12,s1-.12,signY,up-(raisedBay?.3:.26),{wall:colour,at:.4,margin:.1})],{h:Math.min(.62,(up-signY)*(hasMark(t.brand)?.55:.42)),hang:{s:s0+.45,y:floor+2.75,top:up-.3}});
     else if (!walk && primary && up-signY>.9) {
       // A painted sign field under a folded, sloping metal cap.
       const T=sink.buf('bldgTrim','all',false),l=s0+w*.18,r=s1-w*.18,y=signY+Math.min(.7,(up-signY)*.5);
@@ -168,7 +191,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
       polygon(T,[F(l,signY+.1,.012),F(r,signY+.1,.012),F(r,y,.012),F(l,y,.012)],mix(colour,pal.upper,.6),null,[FINISH.paint,0]);
       dripEdge(T,F,l,r,y,.09,0,.04,pal.coping,[FINISH.metal,0]);
     }
-    if (!shaded) {
+    if (!shaded && !continuous) {
       const depth=shadeDepth(sink,p,e,s0+pier,s1-pier,awned?1.05:1.25);
       if (awned) awning(sink,e,s0+pier-.15,s1-pier+.15,lintel+.05,r?.awning?hex(r.awning):pal.accent,.75,depth);
       else {
@@ -187,31 +210,57 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
 }
 
 /** The customers' side of a building with one business: an entrance piece, long glazing, its name. */
-export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,ground,form,high}) {
-  const r=p.brand?recipeById(p.brand):null,H=top-floor,t=p.biz?.anchor ?? null,name=r?.text || t?.text || '';
+export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,ground,form,high,roofSkirt}) {
+  const r=frontRecipe(p),H=top-floor,t=p.biz?.anchor ?? null,name=r?.text || t?.text || '';
   const food=Boolean(t?.food || r?.food);
   const display=shopPane(sink,e.F,floor,seed,food,t);
-  const skirt=form==='mansard',head=floor+Math.min(skirt?H-.35:H-1.45,2.85),bandTo=pal.base?Math.min(floor+.9,head):floor;
+  // A raised cabinet can bridge the shallow painted bands. Keep a
+  // dedicated band above the glazing even on a low single-storey pad.
+  const cabinet=hasMark(r?.id) && r.stripes && form!=='mansard' && !pitch;
+  const wing=r?.profile==='wing' && form!=='mansard' && !pitch;
+  const skirt=form==='mansard',head=floor+Math.min(skirt?H-.35:cabinet?Math.max(2.24,H-1.84):H-1.45,2.85),bandTo=pal.base?Math.min(floor+.9,head):floor;
   if (pal.base) wallQuad(sink,e,0,e.len,floor,bandTo,pal.base.code,pal.base.colour,seed,{top,floor});
   wallQuad(sink,e,0,e.len,bandTo,top,pal.code,pal.wall,seed,{top,floor});
   if (!pitch && !skirt) copingEdge(sink,e,top,pal.coping);
   // A tower or a blade stands up through a parapet; under a sloped roof's eave only a gable or a plain canopy fits.
   const wanted=primary && !skirt || primary && r?.entry==='gable'?r?.entry ?? (H>4.4?'tower':'plain'):'plain',entry=pitch && wanted!=='gable'?'plain':wanted;
-  const w=Math.min(e.len*.42,entry==='gable'?8:5.6,Math.max(3.4,e.len*.3)),s=primary && p.door?.s!=null?p.door.s:e.len<9?e.len/2:e.len*(.34+.32*random());
-  const c=Math.max(w/2+.4,Math.min(e.len-w/2-.4,s)),text=skirt?Math.min(1,(floor+high-top)*.4):Math.min(.85,H*.16);
-  const face=new Face(e),regions=[],low=head+.24,eave=skirt?floor+Math.min(3.1,H):Math.min(top-.2,floor+3.2),crest=r?.stripes && !skirt?r.stripes.length*.2+.3:.26;
-  if (!skirt && r?.stripes) face.block(0,e.len,top-.3-r.stripes.length*.2,top);
+  const s=primary && p.door?.s!=null?p.door.s:e.len<9?e.len/2:e.len*(.34+.32*random());
+  // Centre the wider signed pediment on the actual threshold, retaining
+  // the same end margins on an off-centre approach or a cut ground span.
+  const gabled=entry==='gable' && hasMark(r?.id);
+  const w=gabled?Math.min(r.entryWidth,e.len*.58,2*Math.min(s,e.len-s)-.8):
+    Math.min(e.len*.42,r?.entryWidth ?? (entry==='gable'?8:5.6),Math.max(3.4,e.len*(r?.entryWidth?.38:.3)));
+  const c=Math.max(w/2+.4,Math.min(e.len-w/2-.4,s)),text=skirt?Math.min(1,(floor+high-top)*.4):Math.min(r?.signHeight ?? .85,H*(r?.signHeight?.19:.16));
+  // Narrow fascia on low walls leaves a readable sign band.
+  const stripeH=Math.min(r?.stripeHeight ?? .2,H<4.6?.12:.2);
+  const face=new Face(e),regions=[],low=head+.24,eave=skirt?floor+Math.min(3.1,H):Math.min(top-.2,floor+3.2),crest=cabinet?.15:r?.stripes && !skirt?r.stripes.length*stripeH+.3:.26;
+  if (!skirt && !cabinet && r?.stripes) face.block(0,e.len,top-.3-r.stripes.length*stripeH,top);
   if (pitch) face.block(0,e.len,top-.3,top+1);
-  let tall=text;
+  let tall=text,wordOnly=false;
   if (primary && e.len>5) {
     if (entry==='tower' || entry==='portal') {
-      const up=top+Math.min(1.5,H*.28);
+      const up=top+Math.min(r?.entryLift ?? 1.5,H*.31);
+      if (r?.id==='walgreens') {
+        // Deep pharmacy vestibule with splayed brick returns, transom
+        // and wrapping cap. Leave the central doorway on its planned axis.
+        const T=sink.buf('bldgTrim'),a=c-w/2,b=c+w/2,metal=[FINISH.metal,0];
+        for (const side of [-1,1]) {
+          const x=c+side*w/2,run=Math.min(.8,w*.13);
+          const G=(s,y,d)=>e.F(x+s,y,d+.56-side*s*.8);
+          box(T,G,side>0?-run:.02,side>0?-.02:run,ground-.2,up-.2,0,.11,pal.accent,metal);
+          box(T,e.F,x-.1,x+.1,ground-.2,up-.2,.49,.79,pal.coping,metal);
+        }
+        box(T,e.F,a-.15,b+.15,up-.26,up+.02,-.2,1.39,pal.coping,metal);
+        box(T,e.F,a+.15,b-.15,head-.02,head+.11,.48,1.44,pal.coping,metal);
+        box(T,e.F,c-w*.26,c+w*.26,head-.38,head-.05,.53,.65,pal.frame,[FINISH.glass,0]);
+      }
       raised(sink,e,c-w/2,c+w/2,{y0:ground-.4,top,up,d:.55,code:pal.code,colour:pal.accent,coping:pal.coping,seed,open:{s:c,w:Math.min(3,w*.7),y:head}});
       tall=Math.min(text*1.1,(up-head)*.36);
       face.block(c-w/2-.06,c+w/2+.06,floor,top+3);
-      regions.push({...band(c-w/2,c+w/2,head+.1,up-.3,{o:.6,wall:pal.accent,at:.45}),own:true});
+      const inset=r?.id==='walgreens'?.9:0;
+      regions.push({...band(c-w/2+inset,c+w/2-inset,head+.1,up-.3,{o:.6,wall:pal.accent,at:.45}),own:true});
     } else if (entry==='gable') {
-      const slope=pitch?.solids?.[0]?.slope ?? 0,rise=Math.max(1.2,Math.min(3,w*.36,skirt?floor+high-eave+.2:9,pitch?top-eave+1.4*slope-.15:9)),g=gableEntry(sink,e,c,w,{floor,eave,rise,depth:1.7,tint:p.finish.tint ?? pal.coping,wall:pal.upper,code:pal.code,trim:rgb('#e6e2d8'),seed,ground,base:pal.base?.colour,baseCode:pal.base?.code,back:skirt?2.2:1.4,profile:r?.profile});
+      const slope=pitch?.solids?.[0]?.slope ?? 0,rise=Math.max(1.2,Math.min(3,w*(r?.entryRise ?? .36),skirt?floor+high-eave+.2:9,pitch?top-eave+1.4*slope-.15:9)),g=gableEntry(sink,e,c,w,{floor,eave,rise,depth:1.7,tint:p.finish.tint ?? pal.coping,wall:pal.upper,code:pal.code,trim:rgb('#e6e2d8'),seed,ground,base:pal.base?.colour,baseCode:pal.base?.code,back:skirt?2.2:1.4,profile:r?.profile});
       sink.colliders.push(...g.colliders);
       // Finish the sheltered return. Sidelights flank the public threshold,
       // leaving the posts, accessible approach and clear door width intact.
@@ -234,8 +283,16 @@ export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,grou
     } else if (entry==='blade') {
       const at=Math.max(.47,c-w/2-.4),width=Math.min(.9,2*(c-w*.25-at-.065));
       blade(sink,e,at,width,floor,top+1.1,pal.accent,seed,r?.profile);
+      if (wing && at>=1.03 && e.len-at>1.03) {
+        wordOnly=true;
+        // The tower carries its own large arches above the line of glass.
+        const size=Math.min(1.94,top-head+.68);
+        box(sink.buf('bldgTrim'),e.F,at-size/2,at+size/2,top+.95-size,top+.95,.32,.53,hex('#c51823'),[FINISH.paint,0]);
+        emblem(sink,e.F,r.id,at,top+.95-size/2,.555,size*.87);
+        face.block(at-size/2,at+size/2,top+.95-size,top+1);
+      }
       face.block(at-.5,at+.5,floor,top+2);
-      regions.push(band(at+.5,Math.min(e.len-.2,at+8),low,top-crest,{wall:pal.wall,at:.5}));
+      regions.push(band(at+(wing?1.14:.5),Math.min(e.len-.2,at+10),low,top-crest,{wall:pal.wall,at:.5}));
     }
     display(c,floor+.02,Math.min(2,w*.5),head-floor-.05,OPEN.entrance,pal.frame,seed+3&255,.2);
     if (entry!=='tower' && entry!=='portal' && entry!=='gable') {entryShade(sink,e,c,head,shadeDepth(sink,p,e,c-1.8,c+1.8,1.3),pal,r?.profile);face.block(c-1.8,c+1.8,head,head+.22);}
@@ -246,20 +303,27 @@ export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,grou
     const len=b-a;
     if (len<1.6 || !primary && k===1 && e.len>16) continue;
     const m=Math.max(1,Math.round(len/2.6)),ww=len/m;
+    if (r?.visor && !skirt && !pitch) {
+      const depth=shadeDepth(sink,p,e,a,b,1.12);
+      box(sink.buf('bldgTrim'),e.F,a,b,head+.02,head+.22,0,depth,hex(r.visor),[FINISH.metal,0],'b');
+      face.block(a,b,head,head+.24);
+    }
     for (let i=0;i<m;i++) {
       display(a+ww*(i+.5),floor+sill,ww-.45,head-floor-sill-.05,OPEN.store,pal.frame,(seed+i*11+k*29)&255,.14);
       if (r?.awning && !skirt) {awning(sink,e,a+ww*i+.1,a+ww*(i+1)-.1,head+.02,hex(r.awning));face.block(a+ww*i,a+ww*(i+1),head,head+.8);}
     }
   }
-  if (r?.stripes && !skirt) stripes(sink,e,0,e.len,top-.28,r.stripes,.2);
+  if (r?.stripes && !skirt && !wing) stripes(sink,e,0,e.len,top-.28,r.stripes,stripeH);
   if (p.number && primary) number(sink,face,p.number,{s:.36,y0:floor+1.6,y1:floor+2.1,h:.2,wall:pal.wall,room:.31});
   if (primary && name) {
-    const who={text:name,brand:r?.id ?? '',...(r?{}:{text:t?.text ?? name})},edge=.2;
+    const who={text:name,wordOnly,brand:r?.id ?? t?.brand ?? ''},edge=.2;
     if (skirt) {
       const q=skirt2(high,top,floor);
-      regions.push({...band(edge+1.2,e.len-edge-1.2,top+.04,top+q.up,{o:.62,wall:p.finish.tint ?? pal.coping,at:0,margin:.06,h:text*(primary?1:.85)}),panel:r?.panel ?? r?.panel2 ?? '#2a2a2c',keep:true,back:y=>(y-top)/q.rise*q.run+.02});
+      if (roofSkirt) q.run=roofSkirt.over+roofSkirt.inset;
+      regions.push({...band(edge+1.2,e.len-edge-1.2,top+.04,top+q.up,{o:(roofSkirt?.over ?? .6)+.02,wall:p.finish.tint ?? pal.coping,at:0,margin:.06,h:text*(primary?1:.85)}),panel:r?.panel ?? r?.panel2 ?? '#2a2a2c',keep:true,back:y=>(y-top)/q.rise*q.run+.02});
     }
-    if (!skirt) for (const [a,b] of entry==='plain' || !primary?[[edge,e.len-edge]]:[[c+w/2+.1,e.len-edge],[edge,c-w/2-.1]]) regions.push(band(a,b,low,top-crest,{wall:pal.wall,at:.5,maxW:(b-a)*.8}));
+    if (cabinet && !wing) regions.push(band(edge,e.len-edge,low,top-.15,{o:.1,wall:pal.wall,s:c,margin:.045}));
+    if (!skirt) for (const [a,b] of entry==='plain' || !primary?[[edge,e.len-edge]]:[[c+w/2+.1,e.len-edge],[edge,c-w/2-.1]]) regions.push(band(a,b,low,top-crest,{wall:pal.wall,at:.5,margin:.085,maxW:(b-a)*.8}));
     // A region that stands off the wall is its own face.
     const proud=regions.filter(q=>q?.own),flush=regions.filter(q=>q && !q.own);
     const on=proud.length?putSign(sink,new Face(e),who,proud,{h:tall,seed,min:.3}):null;
@@ -273,8 +337,13 @@ export function driveWindow(sink,p,e,{floor,top,pal,seed,grade}) {
   const ground=grade(s);
   if (top-ground<2.25) return;
   const y=Math.min(top-1.54,ground+1.02);
-  const canopy=Math.min(top-.215,ground+2.84),head=Math.min(y+1.35,canopy-.12);
-  const metal=[FINISH.metal,0],frame=mix(pal.frame,rgb('#17212a'),.52),accent=p.finish.tint ?? pal.accent;
+  // A projecting pharmacy or collection canopy needs a mapped lane,
+  // clear headroom and space on both sides of the window. Inferred
+  // pickup windows keep the small weather hood.
+  const {pickup,laneCover}=frontRecipe(p) ?? {},gap=p.driveThrough.laneGap;
+  const cover=laneCover && gap>=1.75 && gap<=3.8 && top-ground>3.65 && Math.min(s,e.len-s)>laneCover/2+.2;
+  const canopy=Math.min(top-.215,ground+(cover?3.36:2.84)),head=Math.min(y+1.35,canopy-.12);
+  const metal=[FINISH.metal,0],frame=mix(pal.frame,rgb('#17212a'),.52),accent=pickup?hex(pickup):p.finish.tint ?? pal.accent;
   shopPane(sink,F,floor,seed,food)(s,y,1.7,head-y,OPEN.punched,frame,seed+5&255,.08);
   // Sliding sash, worktop and drip edge. A low eave gets a close hood
   // instead of a canopy hanging out into the queue at vehicle height.
@@ -286,9 +355,22 @@ export function driveWindow(sink,p,e,{floor,top,pal,seed,grade}) {
   // Two staggered tracks and a stainless pull on the sliding panel.
   for (const x of [-.36,.36]) trim(x-.024,x+.024,y,head,x<0?.056:.085,frame,'bud');
   box(T,F,s+.345,s+.375,y+.28,y+.55,.084,.13,[.48,.5,.51],metal,'b');
-  const projection=canopy-ground>=2.52?1.23:.32;
-  trim(-1.63,1.63,canopy,canopy+.16,projection,accent,'bu');
-  trim(-1.66,1.66,canopy+.145,canopy+.19,projection+.035,pal.coping);
+  const outer=cover && p.driveThrough.outerGap,half=cover?laneCover/2:1.63;
+  const double=outer && [s-half,s,s+half].every(at=>[gap,outer,outer+1.35].every(d=>
+    !/^(building|water|pool)$/.test(sink.ground?.(...e.at(at,d)))));
+  const projection=double?outer+1.35:cover?Math.min(4.25,gap+.95):canopy-ground>=2.52?1.23:.32;
+  if (double) {
+    // One cantilever over both paths with separate red lane headers
+    // and soffit lights. No support posts in vehicle swept paths.
+    for (const d of [gap,outer]) {
+      box(T,F,s-half,s+half,canopy-.045,canopy,d-.12,d+.12,[.86,.79,.61],[-513-unit,0]);
+      for (const at of [s-half,s+half])
+        box(T,F,at-.05,at+.05,canopy-.09,canopy+.18,d-1.24,d+1.24,hex('#c8102e'),metal);
+    }
+    box(T,F,s-half,s+half,canopy-.08,canopy+.15,projection-.06,projection+.09,hex('#c8102e'),metal);
+  }
+  trim(-half,half,canopy,canopy+.16,projection,accent,'bu');
+  trim(-half-.03,half+.03,canopy+.145,canopy+.19,projection+.035,pal.coping);
   box(T,F,s-.78,s+.78,canopy-.018,canopy,.15,Math.min(projection-.025,.45),[.86,.79,.61],[-513-unit,0],'bflru');
   // Keep any dining windows on the entrance end of a food outlet. Reuse
   // the blind wall's module, leaving a solid bay beside the kitchen.

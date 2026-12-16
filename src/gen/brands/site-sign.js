@@ -10,14 +10,15 @@ import {prices} from '../buildings/fuel.js';
 const INK='#1f2022',PALE='#e9e6de';
 const line=t=>{
   const r=t.brand?recipeById(t.brand):null;
-  return r?{text:r.text || t.text,ink:r.ink,panel:r.panel ?? r.panel2 ?? '#33363a'}:{text:t.text,ink:INK,panel:PALE};
+  return r?{brand:r.id,text:r.text || t.text,ink:r.ink,panel:r.panel ?? r.panel2 ?? '#33363a'}:{text:t.text,ink:INK,panel:PALE};
 };
 
 /** What the sign says: lines, the top one largest; or null. */
 export function siteLines(p) {
   const biz=p.biz;
   if (!biz) return p.kind==='school' || p.kind==='civic' || p.kind==='church'?named(p):null;
-  if (biz.centre) return [{text:biz.centre,ink:PALE,panel:'#3a3f46'},...biz.tenants.slice(0,4).map(line)];
+  const labelled=(biz.tenants ?? []).filter(t=>t.text || t.brand);
+  if (biz.centre) return [{text:biz.centre,ink:PALE,panel:'#3a3f46'},...labelled.slice(0,4).map(line)];
   if (p.kind==='strip' && biz.tenants?.length>1) {
     const tenants=biz.anchor?[biz.anchor,...biz.tenants]:biz.tenants;
     const lines=new Map();
@@ -28,8 +29,8 @@ export function siteLines(p) {
     }
     if (lines.size) return [...lines.values()];
   }
-  if (biz.anchor) return [line(biz.anchor)];
-  if (biz.tenants?.length>2) return biz.tenants.slice(0,5).map(line);
+  if (biz.anchor?.text || biz.anchor?.brand) return [line(biz.anchor)];
+  if (labelled.length>2) return labelled.slice(0,5).map(line);
   return named(p);
 }
 function named(p) {

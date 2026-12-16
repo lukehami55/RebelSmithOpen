@@ -1,6 +1,7 @@
 // Main-thread materials, keyed by packet material name.
 // uNight (0 day .. 1 night) is the world's own unless one is given.
 import * as THREE from 'three';
+import {emblemMaterial} from '../brands/emblem-atlas.js';
 import {wallMaterial} from './shaders/wall.js';
 import {roofMaterial} from './shaders/roof.js';
 import {openingMaterial} from './shaders/opening.js';
@@ -49,7 +50,7 @@ function signMaterial(uniforms) {
 export function createBuildingMaterials({uniforms={}}={}) {
   const u={uNight:uniforms.uNight ?? env.uNight,uHour:uniforms.uHour ?? env.uHour,uAnchor};
   return {bldgWall:porchLit(wallMaterial(u)),bldgRoof:roofMaterial(u),bldgOpening:porchLit(openingMaterial(u)),bldgFacade:facadeMaterial(u),
-    bldgTrim:porchLit(trimMaterial(u)),bldgDetail:porchLit(detailMaterial(u)),bldgSign:signMaterial(u),bldgFar:farMaterial(u),
+    bldgTrim:porchLit(trimMaterial(u)),bldgDetail:porchLit(detailMaterial(u)),bldgSign:signMaterial(u),bldgEmblem:emblemMaterial(u),bldgFar:farMaterial(u),
     bldgPropFine:propMaterial('fine',u,120),bldgPropLarge:propMaterial('large',u,520)};
 }
 export const createBuildingsMaterials=createBuildingMaterials;

@@ -1,6 +1,6 @@
 // Which business stands in which building, from place points. Pure and deterministic: every tile that can see a
 // building and its surroundings comes to the same answer.
-import {CATALOGUE} from './catalogue.js';
+import {BRANDS,commercialType,recipeById} from './catalogue.js';
 import {departmentOf,fold,kindWord,sameBusiness,signText,unfit} from './names.js';
 import {edgeDistance,inside,orientedBox} from '../buildings/poly.js';
 
@@ -14,11 +14,12 @@ function findRecipe(place) {
   for (const text of [place.brand,place.name]) {
     const t=fold(text);
     if (!t) continue;
-    const r=CATALOGUE.find(q=>q.match.test(t));
+    const r=BRANDS.find(q=>q.match.test(t));
     // A name alone must be in the right line of work: "Shell Knob Dental" is no filling station.
+    if (r?.id==='caseys' && /bar|pub|cater/.test(place.category)) continue;
     if (r && (text===place.brand || suits(r,place) && t.split(' ').length<6)) return r;
   }
-  return null;
+  return recipeById(commercialType(place));
 }
 const LINES={food:/restaurant|eatery|food|coffee|cafe|bakery|ice_cream|sandwich|burger|pizza|donut|chicken|drive|bar/,fuel:/fuel|gas|convenience|car_wash|truck_stop|service_station|store/,
   shop:/shop|store|retail|grocery|supermarket|pharmacy|market|warehouse|depot|department|hardware|electronics|vehicle|auto|tire|oil|beauty|hair|salon|insurance|mobile/,
@@ -27,6 +28,8 @@ function suits(r,place) {
   const kinds=[place.category,...(place.kinds ?? [])].join(' ');
   if (!kinds.trim()) return true;
   if (r.hotel) return LINES.stay.test(kinds);
+  // A convenience store may be indexed under its pizza counter.
+  if (r.id==='caseys' && /pizza_restaurant|pizza_delivery_service/.test(kinds)) return true;
   if (r.fuel) return LINES.fuel.test(kinds) || LINES.shop.test(kinds);
   if (r.id==='usps') return LINES.post.test(kinds);
   if (/wellsfargo|chase|bofa|usbank|pnc|tdbank/.test(r.id)) return LINES.money.test(kinds);
@@ -39,7 +42,7 @@ const SHARED=new Set(['strip','mainstreet','office','tower','midrise']);
 /** How well a line of work suits a kind of building, 0..1. */
 function fits(place,kind,area) {
   const k=[place.category,...(place.kinds ?? [])].join(' ');
-  if (kind==='bigbox' && /mobile_phone|cellular|wireless/.test(k+' '+place.name.toLowerCase())) return 0;
+  if (kind==='bigbox' && /mobile_phone|cellular|wireless/.test(k+' '+(place.name ?? '').toLowerCase())) return 0;
   if (kind==='bigbox') return /department_store|superstore|supermarket|grocery|warehouse_store|home_improvement|hardware_home|furniture|discount|electronics|sporting|wholesale|building_supply|pet_store/.test(k)?1:/restaurant|salon|clinic|eye|optom|pharmacy|coffee|eatery|jewelry/.test(k)?0:.4;
   if (kind==='pad') return /restaurant|eatery|coffee|bank|fuel|gas|convenience|oil|car_wash|pharmacy|tire/.test(k)?1:/flooring|contractor|consult|real_estate|legal|account/.test(k)?.15:.5;
   if (kind==='retail') return /store|shop|restaurant|clinic|veterinar|convenience|bank|auto/.test(k)?.8:.4;
@@ -115,7 +118,7 @@ export function assignPlaces(buildings,places) {
       // convenience chain may have a higher place confidence and its own
       // canopy, even when the two stations share an entrance.
       const direct=d<1 && place.confidence>=.75 && /gas_station|fueling_station|truck_stop/.test(place.category);
-      const score=rank(place,d)+(direct?.55:0)+(b.name && sameBusiness(b,place)?.5:0);
+      const score=rank(place,d)+(direct?.55:0)+(b.name && (sameBusiness(b,place) || recipeFor(place)?.match?.test(fold(b.name)))?.85:0);
       if (!found || score>found.score) found={place,score};
     }
     if (found) {
@@ -128,7 +131,7 @@ export function assignPlaces(buildings,places) {
     const list=(given.get(b) ?? []).slice(),mapped=fold(b.name);
     const score=({place,d})=>{
       const name=fold(place.name),match=mapped && (name===mapped || (' '+name+' ').includes(` ${mapped} `) || (' '+mapped+' ').includes(` ${name} `))?.7:0;
-      return place.confidence+(place.brand?.35:0)+(recipeFor(place)?.25:0)+match+fits(place,b.kind,b.area)*.45-Math.min(.4,d*.016);
+      return place.confidence+(place.brand?.35:0)+(recipeFor(place)?.match?.25:0)+match+fits(place,b.kind,b.area)*.45-Math.min(.4,d*.016);
     };
     const ranked=list.map(c=>({...c,score:score(c)})).sort((p,q)=>q.score-p.score || (p.place.id<q.place.id?-1:1)).slice(0,60),kept=[];
     for (const c of ranked) {
@@ -146,7 +149,13 @@ export function assignPlaces(buildings,places) {
       else if (kept.length) out.set(b.id,{anchor:null,tenants:[],centre:'',fuel:false});
       continue;
     }
-    const shared=SHARED.has(b.kind) || b.kind==='retail' && kept.length>1 && b.area>380;
+    // A long, unlabelled pad can hold two shops. Only split when
+    // separate, high-confidence interior listings support both units.
+    const pair=b.kind==='pad' && !mapped && b.area>380 && kept.length>1 &&
+      kept.slice(0,2).every(c=>!c.d && c.place.confidence>=.9 && !isFuel(c.place)) &&
+      Math.hypot(kept[0].place.x-kept[1].place.x,kept[0].place.z-kept[1].place.z)>11 &&
+      orientedBox(b.ring).w>30;
+    const shared=pair || SHARED.has(b.kind) || b.kind==='retail' && kept.length>1 && b.area>380;
     const tenants=kept.map(c=>tenant(c.place)).filter(t=>t.text);
     if (!tenants.length && !centre) continue;
     let anchor=null;
@@ -166,7 +175,7 @@ export function assignPlaces(buildings,places) {
       if (!match && (biz || b.kind==='civic')) continue;
       const [w,n,e,s]=canopy.box;
       if (b.box[0]>e+46 || b.box[2]<w-46 || b.box[1]>s+46 || b.box[3]<n-46) continue;
-      const agrees=b.name && (sameBusiness(b,place) || brand && fold(b.name)===fold(brand.text));
+      const agrees=b.name && (sameBusiness(b,place) || brand?.text && fold(b.name)===fold(brand.text));
       if (!match && b.name && !agrees) continue;
       const d=Math.min(...b.ring.map(q=>edgeDistance(...q,canopy.ring)),...canopy.ring.map(q=>edgeDistance(...q,b.ring)));
       if (match && d<46 && (!known || d<known.d)) known={biz,d};
@@ -184,7 +193,7 @@ const close=(x,z,r)=>x*x+z*z<r*r;
 const between=(a,b)=>close(a.box[0]+a.box[2]-b.box[0]-b.box[2],a.box[1]+a.box[3]-b.box[1]-b.box[3],ROW*1.2);
 /** One business recorded at two doors of a row, or one generic word over several, is lettered once: where it is surest. */
 function onceInARow(shops,out) {
-  const held=shops.flatMap(b=>b.kind==='canopy'?[]:(out.get(b.id)?.tenants ?? []).map(t=>({b,t,word:!signText(t.place) && !t.brand})));
+  const held=shops.flatMap(b=>b.kind==='canopy'?[]:(out.get(b.id)?.tenants ?? []).map(t=>({b,t,word:!signText(t.place) && !recipeById(t.brand)?.match})));
   held.sort((p,q)=>q.t.place.confidence-p.t.place.confidence || (p.t.place.id<q.t.place.id?-1:1));
   const kept=[];
   for (const h of held) {
@@ -202,7 +211,7 @@ const rank=(p,d)=>p.confidence+(p.brand?.1:0)+(recipeFor(p)?.fuel?.3:0)-d*.008;
 const renamed=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)<7 && a.category && (a.category===b.category || isFuel(a) && isFuel(b) && a.confidence-b.confidence>.04);
 function tenant(place) {
   const recipe=recipeFor(place);
-  return {text:recipe?.text || signText(place) || kindWord(place.category),brand:recipe?.id ?? '',place,x:place.x,z:place.z,
+  return {text:recipe?.text || signText(place) || recipe?.label || kindWord(place.category),brand:recipe?.id ?? '',place,x:place.x,z:place.z,
     food:/(?:^|[_ ])(?:restaurant|eatery|coffee|coffeeshop|cafe|bakery|bar|pub|bistro|ice_cream|pizzeria|pizza|sandwich|fast_food)(?:[_ ]|$)/.test([place.category,...(place.kinds ?? [])].join(' '))};
 }
 

@@ -1,6 +1,7 @@
 // Block faces: buildings that stand wall to wall along a street are one row, and what the row is (shops, homes) is
 // judged together: shared walls, what trades there, what lies between the wall and the street, how built-up the lots are.
 import {edgeDistance,inside,segmentDistance} from './poly.js';
+import {commercialType} from '../brands/catalogue.js';
 import {unfit} from '../brands/names.js';
 
 const REACH=45,CELL=32;
@@ -76,9 +77,19 @@ export function readFaces(records,ctx,tile) {
     if (!w) continue;
     let best=null,least=12;
     for (const r of near([p.x,p.z,p.x,p.z],14)) {
-      if (r.b.part || r.f.area<40 || gap([p.x,p.z,p.x,p.z],r.b.box)>least) continue;
+      if (r.b.part || r.f.area<24 || gap([p.x,p.z,p.x,p.z],r.b.box)>least) continue;
       const d=inside(p.x,p.z,r.reg.ring)?0:edgeDistance(p.x,p.z,r.reg.ring)+.4;
       if (d<least) {least=d;best=r;}
+    }
+    // Only an interior pin supports changing a building's use. Keep the
+    // most confident category, with a stable id tie-break for equal scores.
+    if (best && least===0 && p.confidence>=.78 && commercialType(p) &&
+        !best.b.holes?.some(h=>inside(p.x,p.z,h))) {
+      const other=best.face.pin;
+      if (!other || p.confidence>other.confidence || p.confidence===other.confidence && p.id<other.id) {
+        best.face.pin=p;
+        best.f.business=commercialType(p);
+      }
     }
     if (best) best.face.trade+=w*(least<.1?1:least<6?.75:.45);
   }

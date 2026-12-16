@@ -54,7 +54,7 @@ export function pickupWindow(p,roads,branded) {
     if (!queue && (!branded || r.service && r.service!=='service' || r.name)) continue;
     if (r.box && p.b?.box && (r.box[0]>p.b.box[2]+7 || r.box[2]<p.b.box[0]-7 || r.box[1]>p.b.box[3]+7 || r.box[3]<p.b.box[1]-7)) continue;
     for (const e of edges) {
-      let support=0,weight=0,centre=0;
+      let support=0,weight=0,centre=0,distance=0;
       for (let i=1;i<r.points.length;i++) {
         const [x,z]=r.points[i-1],[u,v]=r.points[i],dx=u-x,dz=v-z;
         const ds=dx*e.rx+dz*e.rz,dn=dx*e.nx+dz*e.nz;
@@ -65,17 +65,44 @@ export function pickupWindow(p,roads,branded) {
         const gap=(x-e.b[0])*e.nx+(z-e.b[1])*e.nz+dn*(s-a)/ds;
         if (gap<1.35 || gap>(queue?6.4:5.1)) continue;
         const w=(hi-lo)/(1+Math.abs(gap-2.5)+Math.abs(dn/ds)*4);
-        support+=hi-lo;weight+=w;centre+=s*w;
+        support+=hi-lo;weight+=w;centre+=s*w;distance+=gap*w;
       }
       if (support<(queue?3:6)) continue;
       const s=Math.max(1.75,Math.min(e.len-1.75,centre/weight)),score=weight+(queue?20:0);
-      if ((!best || score>best.score) && ![1,2.5,4].some(d=>inside(...e.at(s,d),p.reg.ring))) best={score,window:at(e,s)};
+      if ((!best || score>best.score) && ![1,2.5,4].some(d=>inside(...e.at(s,d),p.reg.ring))) best={score,window:{...at(e,s),laneGap:distance/weight}};
     }
   }
-  if (best) return best.window;
+  if (best) {
+    const w=best.window;
+    if (p.brand==='chickfila' && w.laneGap>=1.75 && w.laneGap<=3.8) {
+      const e=edges.find(q=>q.i===w.edge);
+      w.outerGap=secondLane(e,w,roads,p.reg.ring);
+    }
+    return w;
+  }
   if (!branded) return null;
   const side=edges.filter(e=>e.role==='side').sort((a,b)=>(p.lots?.[a.side] ?? 0)-(p.lots?.[b.side] ?? 0) || b.len-a.len)[0];
   return side?at(side,side.len/2):null;
+}
+
+// A second mapped queue must run parallel over the whole pickup bay.
+// A single wide road, a crossing aisle and a bend are not double lanes.
+function secondLane(e,w,roads,ring) {
+  let outer=Infinity;
+  for (const r of roads) {
+    if (r.cls!=='service' || r.bridge || r.tunnel || !/^drive[-_ ]?thr(ough|u)$/.test(r.service ?? '')) continue;
+    for (let i=1;i<r.points?.length;i++) {
+      const [x,z]=r.points[i-1],[a,b]=r.points[i],dx=a-x,dz=b-z;
+      const ds=dx*e.rx+dz*e.rz,dn=dx*e.nx+dz*e.nz;
+      if (Math.abs(ds)<7 || Math.abs(dn)>.15*Math.abs(ds)) continue;
+      const s=(x-w.x)*e.rx+(z-w.z)*e.rz;
+      if (Math.min(s,s+ds)>-3.5 || Math.max(s,s+ds)<3.5) continue;
+      const gap=(x-w.x)*e.nx+(z-w.z)*e.nz-s*dn/ds;
+      if (gap-w.laneGap<2.75 || gap-w.laneGap>4.1 || gap>=outer) continue;
+      if (![w.s-3.8,w.s,w.s+3.8].some(t=>[gap-1.5,gap,gap+1.4].some(d=>inside(...e.at(t,d),ring)))) outer=gap;
+    }
+  }
+  return Number.isFinite(outer)?outer:undefined;
 }
 
 // The sign, the lobby and the end of the walk share one complete ground-floor bay.
@@ -142,7 +169,16 @@ export function shopDoor(p,paths) {
   const box=p.kind==='bigbox',e=mainFront(ringEdges(p.reg.ring,p));
   if (!e || e.len<=(box?14:5)) return null;
   const margin=box?Math.min(e.len*.18,10)+1:Math.min(e.len*.21,4)+.4;
-  const door=pathAt(p,e,paths,margin);
+  let door=pathAt(p,e,paths,margin);
+  if (!door.path && p.brand==='walgreens' && e.len>=15) {
+    // Set the tower at the open corner, favouring a second street or
+    // parking over a party wall. A mapped entrance walk wins.
+    const edges=ringEdges(p.reg.ring,p),n=edges.length;
+    const exposure=q=>q.len<4 || q.role==='front'?-1:(p.corner?.includes(q.side)?2:0)+(p.lots?.[q.side] ?? 0);
+    const a=exposure(edges[(e.i+1)%n]),b=exposure(edges[(e.i+n-1)%n]);
+    const offset=Math.min(4.9,e.len*.19+.4);
+    if (Math.max(a,b)>=0) door=anchor(e,a>b?offset:e.len-offset);
+  }
   if (!box) diningBay(p,e,p.biz?.anchor,door.s,Math.min(8,Math.max(4,e.len*.3)),.7,e.len-.7);
   return door;
 }
