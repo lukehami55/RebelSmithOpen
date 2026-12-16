@@ -57,7 +57,10 @@ export function roadsideKind(edge,side,turn,drop) {
   if (edge.bridge || edge.tunnel || edge.curbed || edge.rank<4 || edge.roundabout) return null;
   // The left of a divided highway is already owned by the median planner.
   if (edge.oneway && side<0 && edge.freeway) return null;
-  if (drop>2.2 || edge.streetTags?.embankment==='yes' || edge.facts?.tags?.embankment==='yes' ||
+  // The tag describes earthworks, not a rail. Only relax the drop threshold
+  // on major routes, on the falling side. A panel needs both adjacent probes.
+  const bank=edge.streetTags?.embankment==='yes' || edge.facts?.tags?.embankment==='yes';
+  if (drop>2.2 || bank && edge.rank>=7 && drop>=1.5 ||
       (edge.rank>=5 || edge.rural) && turn*side<-.16) return 'guard';
   return null;
 }

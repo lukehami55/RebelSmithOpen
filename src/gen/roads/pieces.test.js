@@ -127,6 +127,21 @@ test('one service drop to a nearby house, suppressed over a roadway or an interv
   assert.deepEqual(run(()=>'ground',[{id:2,box:[5,0,10,20],outer:[[5,0],[10,0],[10,20],[5,20]]}]),[]);
 });
 
+test('a tagged bank needs a sustained shoulder drop and a major road to lower the rail threshold',()=>{
+  const bank={...main,facts:{tags:{embankment:'yes'}}},trunk={...bank,rank:8,cls:'trunk'};
+  assert.equal(roadsideKind(bank,1,0,1.8),null);
+  assert.equal(roadsideKind(bank,1,0,2.3),'guard');
+  assert.equal(roadsideKind(trunk,1,0,1.4),null);
+  assert.equal(roadsideKind(trunk,1,0,1.6),'guard');
+  const tile=base();
+  tile.network.edges=[trunk];
+  tile.rawHeight=(x,z)=>z>60 && Math.abs(x-50)<1?8:10;
+  assert.equal(roadside(tile).colliders.length,0);
+  tile.rawHeight=(x,z)=>z>60?8:10;
+  const rails=roadside(tile).colliders;
+  assert.ok(rails.length>5 && rails.every(q=>q.ring.every(([,z])=>z>50)));
+});
+
 test('only explicit noise tags and barrier classes supply acoustic panels',()=>{
   const origin={centerLat:40,centerLon:-90,mPerDegLat:111000,mPerDegLon:85000};
   const infrastructure=[{class:'wall'},{source_tags:{barrier:'wall',wall:'noise_barrier'}},
