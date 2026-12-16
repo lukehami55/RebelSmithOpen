@@ -25,10 +25,28 @@ export const SCHEMES=[
   // Range targets (the rim is the last slot)
   ['#e8e6e0','#565b61','#e8e6e0','#e8e6e0','#e8e6e0','#eae8e2'],   // 18 white
   ['#565b61','#565b61','#6b3fa0','#6b3fa0','#565b61','#6b3fa0'],   // 19 purple
+  ['#363635','#52493f','#744c32','#684832','#bca179','#4c6143'],   // 20 timber
+  ['#292a28','#4a4846','#313333','#242525','#927d60','#768070'],   // 21 charcoal
+  ['#504452','#47484b','#bc6889','#d782a6','#90779a','#ede1dc'],   // 22 rose
+  ['#1e4937','#4a4846','#215540','#284b38','#978461','#d0be95'],   // 23 spruce
 ];
 /** Schemes a play set may wear. */
-export const PLAY_SCHEMES=[0,1,2,3,4,5,6,7,12,13,14,15,16,17];
+export const PLAY_SCHEMES=[0,1,2,3,4,5,6,7,12,13,14,15,16,17,20,21,22,23];
 export const SCHEME={black:8,green:9,brown:10,steel:11};
+
+// Equipment-specific classes: don't change what a dark court, tree or roof means.
+export function playColour(rgb) {
+  const [r,g,b]=rgb,l=lightness(rgb),chroma=Math.max(r,g,b)-Math.min(r,g,b);
+  if (chroma<12) return l<83?'black':null;
+  const h=hueOf(r,g,b);
+  if (h>=310 && h<354 && r>b && b>g+7 && l>72) return 'pink';
+  if (h>=12 && h<50 && l<123 && r-b>=17) return 'brown';
+  if (h>=73 && h<166 && g>r+5 && g>b+4) return 'green';
+  const cls=colourClass(rgb);
+  return /^(red|blue|yellow|orange|purple|teal)$/.test(cls)?cls:null;
+}
+
+export const playSlots=SCHEMES.map(s=>s.map(hex=>playColour(hex.slice(1).match(/../g).map(x=>parseInt(x,16)))));
 
 /** Hue class of an sRGB colour (0..255). Survey imagery is hazy, so thresholds sit low. */
 export function colourClass([r,g,b]) {
@@ -50,7 +68,7 @@ export function hueOf(r,g,b) {
   const h=max===r?((g-b)/d)%6:max===g?(b-r)/d+2:(r-g)/d+4;
   return (h*60+360)%360;
 }
-export const lightness=c=>c[0]*.21+c[1]*.72+c[2]*.07;
+export function lightness(c) {return c[0]*.21+c[1]*.72+c[2]*.07;}
 
 // --- Ground finishes -------------------------------------------------------
 // code picks a pattern in the surface material; rgb is linear reflectance.

@@ -18,7 +18,7 @@ export function instance(kind,p={}) {
     scale:[p.sx ?? 1,p.sy ?? 1,p.sz ?? 1],variant:p.variant ?? 0,extra:p.extra ?? 0,tint:p.tint ?? [1,1,1]};
 }
 const schemes=['Primary','Woodland','Teal and lime','Purple and teal','Green and gold','Red and navy','Sky blue','Desert',
-  'Black','Park green','Brown','Galvanised','Bronze','Lime and red','Ivory','Navy and gold','Graphite','Silver'];
+  'Black','Park green','Brown','Galvanised','Bronze','Lime and red','Ivory','Navy and gold','Graphite','Silver','White target','Purple target','Timber','Charcoal','Rose','Spruce'];
 const slots=['posts','deck','slide','roof','panel','accent'];
 export function scheme(slot,planned=[],set='seeded',label='Equipment colours') {
   const all=[...new Set([...planned,...schemes.map((_,i)=>i)])];
