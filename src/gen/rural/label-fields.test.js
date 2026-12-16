@@ -43,18 +43,18 @@ test('the photo fallback needs broad agreement and invents no crop variety',()=>
   assert.equal(readFields({...t,vectors:{golf:[{}]}}).out.length,0);
 });
 
-test('orchard labels and isolated votes do not extend annual fields into clearings',()=>{
-  for (const code of [()=>75,()=>69,(x,z)=>Math.abs(x)<10 && z<15?1:121]) {
-    assert.equal(readFields({...farm(),cdl:{code}}).out.length,0);
+test('isolated votes do not extend planted fields into clearings',()=>{
+  for (const value of [75,69,1]) {
+    assert.equal(readFields({...farm(),cdl:{code:(x,z)=>Math.abs(x)<10 && z<15?value:121}}).out.length,0);
   }
 });
 
-test('an orchard without measured spacing keeps observed crowns where survey labels disagree',()=>{
+test('a mapped orchard with agreeing survey labels uses nominal spacing without photos',()=>{
   const t=farm(),orchard={...area(boxRing([-300,-64,300,300])),id:9,kind:'orchard'};
   t.vectors.farmland=[orchard];
   t.cdl.of=()=>({crop:'orchard',share:.78});
   t.imagery=null;
-  assert.equal(readFields(t).out.length,0);
+  assert.ok(planField(readFields(t).out[0],t).pieces.length>100);
   assert.equal(buildSite(t).cropAt(40,60),false);
   assert.equal(buildSite({...t,ruralFarmland:[orchard]}).cropAt(40,60),true);
 });
@@ -73,4 +73,41 @@ test('near and distant crops both leave the wood, surveyed trees and windbreaks 
   const isWood=(x,z)=>inside(wood,x,z);
   const trees=canopyPoints({...t,ruralCrops},bounds,none,none,none,isWood,none);
   assert.ok(trees.length>20 && trees.every(p=>isWood(p.x,p.z)));
+});
+
+test('CDL woody blocks use rotated image rows, clear headlands and agree across tiles',()=>{
+  const yaw=Math.PI/6;
+  const imagery={color(x,z) {
+    const l=115+34*Math.cos((x*Math.cos(yaw)-z*Math.sin(yaw))*Math.PI/2);
+    return [l,l+10,l];
+  }};
+  for (const [code,name] of [[68,'apple'],[69,'grape'],[72,'citrus'],[75,'almond'],[76,'walnut'],[204,'pistachio'],[212,'citrus']]) {
+    const rows=box=>{
+      const t={...farm(box),imagery,cdl:{code:(x,z)=>x>=-192 && x<192 && z>=16 && z<240?code:0}};
+      const list=readFields(t).out;
+      assert.equal(list.length,1);
+      const [o]=list;
+      assert.equal(o.block.name,name);
+      assert.ok(Math.abs(o.yaw-yaw)<.01);
+      const pieces=planField(o,t).pieces;
+      assert.ok(pieces.every(p=>p.z>=19.4 && p.z<=236.6 && Math.abs(p.x)<188.6));
+      assert.ok(pieces.length>120);
+      return pieces.map(p=>[p.kind,p.x.toFixed(5),p.z.toFixed(5),p.sz.toFixed(5)].join(','));
+    };
+    const parts=[...rows([-256,0,0,256]),...rows([0,0,256,256])].sort();
+    assert.equal(parts.length,new Set(parts).size);
+    assert.deepEqual(parts,rows(bounds).sort());
+  }
+});
+
+test('orchard and trellis pieces leave parcel holes, roadways and cross alleys open',()=>{
+  for (const code of [69,75]) {
+    const plot={...area(boxRing([-96,-32,96,240]),[boxRing([16,30,42,70])]),id:1,kind:'farm',cls:code===69?'vineyard':'orchard',csb:true,code};
+    const t={bounds,vectors:{roads:[{points:[[-60,-10],[-60,240]],width:6}]},cropBoundaries:[plot]};
+    const [o]=readFields(t).out;
+    const rows=planField(o,t).pieces;
+    assert.ok(rows.length>200);
+    assert.ok(rows.every(p=>Math.abs(p.x+60)>=3 && Math.abs(p.z-90)>=2.49 && (p.x<16 || p.x>42 || p.z<30 || p.z>70)));
+    assert.ok(rows.some(p=>code===69?p.trellisRows===4:p.kind==='veg:ornamental'));
+  }
 });

@@ -2,7 +2,8 @@ import {cropForms} from './crop-forms.js';
 const cropBeds=cropForms();
 // What grows where. Every species is one prototype form plus a leaf tint and an
 // allometry (height from crown radius). Forms are built in forms.js.
-import {weighted} from '../../core/rng.js';
+import {localRegion} from '../../core/region.js';
+import {hashPoint,weighted} from '../../core/rng.js';
 
 // Nominal size of each prototype: total height and crown radius in metres.
 export const BASE_FORM_SIZE={
@@ -13,16 +14,16 @@ export const BASE_FORM_SIZE={
   boxwood:[1,.6],shrub:[1.7,1],juniper:[.6,1.1],hedge:[1.2,.62],bunchgrass:[1,.55],flowers:[.45,.4],fern:[.7,.6],sapling:[3.4,1.1],
   agave:[.8,.8],mulch:[.1,1],creosote:[1.5,1],barrel:[.6,.3],rock:[.6,.7],yucca:[1.6,.7],
 };
-export const FORM_SIZE={...BASE_FORM_SIZE,...Object.fromEntries(Object.entries(cropBeds).map(([k,v])=>[k,v.size]))};
+export const FORM_SIZE={...BASE_FORM_SIZE,joshua:[4.6,1.7],...Object.fromEntries(Object.entries(cropBeds).map(([k,v])=>[k,v.size]))};
 // Order is part of the far-tree packet format: append only.
 export const TREES=['maple','oak','elm','linden','birch','cottonwood','ornamental','liveoak','eucalyptus','mesquite','spruce','pine','fir',
   'cypress','fanpalm','featherpalm','saguaro'];
-export const SHRUBS=['boxwood','shrub','juniper','hedge','bunchgrass','flowers','fern','sapling','agave','creosote','barrel','rock','yucca','mulch',...Object.keys(cropBeds)];
+export const SHRUBS=['boxwood','shrub','juniper','hedge','bunchgrass','flowers','fern','sapling','agave','creosote','barrel','rock','yucca','mulch','joshua',...Object.keys(cropBeds)];
 export const PALMS=new Set(['fanpalm','featherpalm']);
 export const CONIFERS=new Set(['spruce','pine','fir','cypress']);
 
 // name: [form, tint (linear multiplier on the form's own leaf colour), height = a + b*radius, min, max]
-export const SPECIES={
+export const BASE_SPECIES={
   maple:['maple',[1,1,1],[3.6,1.9],4,23],
   redmaple:['maple',[1.02,.94,.82],[3.6,1.95],4,21],
   crimson:['maple',[.82,.27,1.05],[3.2,1.8],4,15],
@@ -87,6 +88,13 @@ export const SPECIES={
   coconut:['featherpalm',[1.08,1.05,.8],[0,0],7,15],
   saguaro:['saguaro',[1,1,1],[4,0],2.5,9],
 };
+// Keep the historic catalogue fixed as regional variants are added.
+export const SPECIES={...BASE_SPECIES,
+  engelmann:['spruce',[.9,1.04,1.16],[1.8,3.2],2,27],
+  subalpineFir:['fir',[.86,1,.96],[2.2,3.8],2,28],
+  limber:['pine',[.98,1.03,.91],[1.6,2.3],2,19],
+  krummholz:['spruce',[.86,.96,.84],[.55,.74],.8,3.8],
+};
 
 // How each turns in autumn (glsl.js SEASON): 0 evergreen; 1 sugar maple, orange to red; 2 red maple, scarlet; 3 gold (ash, birch, poplar, linden, elm,
 // locust); 4 oak, russet and late, some held all winter; 5 deep red to purple (sweetgum, pear, dogwood-like); 6 small ornamentals, early orange; 7 desert
@@ -97,6 +105,29 @@ export const FALL={maple:1,bigleaf:3,redmaple:2,crimson:5,ash:3,linden:3,pear:5,
 export const seasonSeed=(species,seed)=>(FALL[species] ?? 0)+Math.min(.999,Math.max(0,seed));
 const SHRUB_FALL={shrub:6,sapling:3,fern:3,flowers:3,bunchgrass:3,creosote:0};
 export const shrubSeed=(piece,seed)=>(SHRUB_FALL[piece] ?? 0)+Math.min(.999,Math.max(0,seed));
+
+// Only inferred trees thin out in the last 140 vertical metres.
+export function treeHabitat(tile,x,z,y,source) {
+  const r=localRegion(tile,x,z,y);
+  if (source==='mapped' || source==='lidar') return r;
+  if (r.epa!=null && r.treeline-r.elevation<=140*hashPoint(r.lon*10000,r.lat*10000,219)/4294967296) return null;
+  return r;
+}
+
+export function alpineSpecies(region,height,random) {
+  if (region.band!=='alpine' && region.band!=='subalpine') return null;
+  if (height>0?height<=3.8:region.band==='alpine') return 'krummholz';
+  const p=random();
+  if (region.lon>-100) return p<.6?'balsam':'spruce';
+  return p<.45?'engelmann':p<.8?'subalpineFir':'limber';
+}
+
+export function allowedTree(species,r) {
+  if (!species || r.epa==null) return true;
+  if (species==='saguaro') return r.epa===81 && r.elevation<1250;
+  if (PALMS.has(SPECIES[species]?.[0])) return r.palms && (!['coconut','royal'].includes(species) || r.epa===76);
+  return true;
+}
 
 const W=(...list)=>list;
 // broad / conifer / small: yard & street mixes; woods: forest mixes; palm: share of small round crowns that are palms.
@@ -161,9 +192,18 @@ export function palmClimate({biome,lat,lon}) {
   if (lon<-98) return biome==='texas'?ramp(28.8,26.6):0;
   return lon>-82?ramp(33.4,30.4):ramp(31,29.4);
 }
+const MOJAVE={...PALETTE.highdesert,woods:W(['mesquite',48],['cottonwood',32],['juniperus',20]),
+  wild:W(['juniperus',70],['pinyon',30]),small:W(['mesquite',6],['olive',4],['juniperus',3]),
+  palms:W(['fan',80],['date',20]),palm:.16,conifers:.08};
+const BLUE_RIDGE={...PALETTE.northeast,woods:W(['oak',24],['redoak',18],['hickory',14],['tulip',18],['redmaple',16],['birch',10]),
+  wild:W(['hemlock',34],['whitepine',50],['spruce',16]),conifers:.26};
+const NORTH_WOODS={...north,woods:W(['aspen',40],['birch',30],['maple',20],['alder',10]),conifers:.55};
+const SUBALPINE={...PALETTE.mountain,broad:W(['aspen',7],['birch',3]),woods:W(['aspen',7],['birch',3]),
+  small:W(['spruce',8],['aspen',2]),wild:W(['spruce',60],['balsam',40]),conifer:W(['spruce',60],['balsam',40]),conifers:.92};
 const COAST_PALMS=W(['sabal',50],['fan',32],['date',18]);
 export function paletteFor(region) {
   const p=paletteOf(region),mild=palmClimate(region);
+  if (region.epa!=null && !region.palms) return {...p,palms:null,palm:0,streetPalms:false,excludePalms:true};
   // Streets are lined with palms where they are the street tree: the mild Gulf and Atlantic coasts, Florida, the low desert, Hawaii.
   const streetPalms=mild>0 || ['florida','desert','hawaii'].includes(region.biome);
   // The cool-summer coast of northern California plants few (lat beyond 35.5: San Francisco, the Bay).
@@ -171,6 +211,17 @@ export function paletteFor(region) {
   return {...p,...(mild>0?{palms:p.palms ?? COAST_PALMS,palm:Math.max(p.palm,.05+.18*mild)}:{}),...(cool?{palm:Math.min(p.palm,.05)}:{}),streetPalms};
 }
 function paletteOf(region) {
+  const code=region.paletteCode ?? region.epa;
+  if (region.band==='subalpine' || region.band==='alpine') return SUBALPINE;
+  if (region.band==='montane') {
+    if (region.lon>-100) return region.lat>41?NORTH_WOODS:BLUE_RIDGE;
+    return region.biome==='northwest'?PALETTE.northwest:PALETTE.mountain;
+  }
+  if (code===14) return MOJAVE;
+  if (code===24) return {...MOJAVE,palm:0,palms:null};
+  if (code===49 || code===50 || code===82) return NORTH_WOODS;
+  if ([62,66,67,68,69].includes(code)) return BLUE_RIDGE;
+  if (code===34) return GULF;
   const p=PALETTE[region.biome] ?? PALETTE.midwest;
   // The humid Gulf plain is not the dry hill country: live oaks and water oaks under pines, no cedar brakes or cypress columns.
   if (region.biome==='texas' && region.lon>-97.6 && region.lat<31.4) return GULF;
@@ -184,7 +235,7 @@ function paletteOf(region) {
 export function chooseSpecies(palette,{conifer=null,wooded=false,wet=false,radius=3,slim=0,street=false,noPalm=false,leafType,random}) {
   // A recorded leaf class outranks spectral colour. A dark broadleaf
   // street tree should not become a conifer in the shade of an office.
-  if (leafType==='palm') return speciesOfTaxon('palm',palette);
+  if (leafType==='palm' && !palette.excludePalms) return speciesOfTaxon('palm',palette);
   if (leafType==='needleleaved') return weighted(random,wooded && palette.wild || palette.conifer);
   if (leafType==='broadleaved') {
     if (!wooded && radius<2.2) {
@@ -240,7 +291,10 @@ export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity,span
     h=h ?? Math.max(Math.min(lo,limit),Math.min(hi,limit,(a+b*r)*ratio*(.88+.24*random())));
     // Keep proportions near the modelled form so branches never look stretched.
     const shape=(r/R)/(h/H);
-    if (shape>1.5) {
+    if (species==='krummholz') {
+      // A wind-pruned skirt spreads sideways, even on short measured stems.
+      r=Math.min(radius,h*1.12);
+    } else if (shape>1.5) {
       if (!height) h=Math.min(hi,limit,r/R*H/1.5);
       r=Math.min(r,h/H*R*1.5);
     }
@@ -268,7 +322,7 @@ const TAXA=[[/sabal|palmetto/i,'sabal'],[/washingtonia|fan palm/i,'fan'],[/phoen
 /** Closest available species from the tree's mapped taxon, or null. */
 export function speciesOfTaxon(taxon,palette) {
   if (!taxon) return null;
-  for (const [re,species] of TAXA) if (re.test(taxon)) return species ?? (palette.palms?.[0]?.[0] ?? 'sabal');
+  for (const [re,species] of TAXA) if (re.test(taxon)) return palette.excludePalms?null:species ?? (palette.palms?.[0]?.[0] ?? 'sabal');
   for (const [re,species] of GENERA) if (re.test(taxon)) return species;
   return null;
 }

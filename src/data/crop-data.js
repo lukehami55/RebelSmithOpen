@@ -20,18 +20,27 @@ const BLOCK=2048,STEP=16,PATIENCE=2500,REST=60000,LONGEST=4096,REACH=140;
 export function majority(shape,code) {
   const [w,n,e,s]=shape.box,grid=makeGrid([Math.floor(w/STEP)*STEP,Math.floor(n/STEP)*STEP,Math.ceil(e/STEP)*STEP,Math.ceil(s/STEP)*STEP],STEP);
   if (!grid.size || grid.size>65536) return null;
-  const mask=new Uint8Array(grid.size),votes=new Map();
-  let total=0,planted=0;
+  const mask=new Uint8Array(grid.size),votes=new Map(),orchards=new Map();
+  let total=0,planted=0,pasture=0;
   fillPolygon(grid,mask,[shape.outer,...(shape.holes ?? [])],1);
   for (let k=0;k<mask.length;k++) if (mask[k]) {
     const c=code(grid.x(k%grid.width),grid.z(Math.floor(k/grid.width)));
     if (c<0) return null;
     total++;
     const crop=cdlCrop(c);
+    if (crop==='pasture') {pasture++;continue;}
+    if (crop==='orchard') orchards.set(c,(orchards.get(c) ?? 0)+1);
     if (crop) {planted++;votes.set(crop,(votes.get(crop) ?? 0)+1);}
   }
   if (!total) return null;
-  return {crop:[...votes].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null,share:planted/total};
+  // CDL 176 also covers native prairie. Only use it as a finish for an
+  // existing field lacking a positive crop identification.
+  if (!planted && pasture) return {crop:'pasture',share:pasture/total};
+  const crop=[...votes].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+  const result={crop,share:planted/total};
+  if (crop==='orchard' || crop==='vineyard') result.woodyShare=votes.get(crop)/total;
+  if (crop==='orchard') result.orchardCode=[...orchards].sort((a,b)=>b[1]-a[1] || a[0]-b[0])[0][0];
+  return result;
 }
 
 /** A deadline that counts from when a request was really sent: standing in line is not the service's fault. After one that failed the service is not waited for again for a while. */
@@ -64,14 +73,19 @@ export class CropSource {
     return sharedRead(this.pending,key,signal,shared=>locked(`cdl:${key}`,shared,async()=>{
       const w=i*BLOCK-BLOCK/2,n=j*BLOCK-BLOCK/2,geo=geoBounds([w,n,w+BLOCK,n+BLOCK],origin),size=BLOCK/STEP;
       const query=new URLSearchParams({bbox:geo.join(','),bboxSR:'4326',imageSR:'4326',size:`${size},${size}`,adjustAspectRatio:'false',format:'tiff',pixelType:'U8',interpolation:'RSP_NearestNeighbor',f:'image'});
-      const blob=await agreedPhoto(`cdl,${key}`,()=>patient('cdl',PATIENCE,shared,async(until,sent)=>{
-        const r=await netFetch(`${CDL}?${query}`,{signal:until,geo,rank:RANK.points,limit:PATIENCE,keep:true,elsewhere:true,sent});
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const body=await r.arrayBuffer();
-        await readLabels(body,size);
-        return new Blob([body]);
+      // A successful TIFF can be an entirely empty mosaic tile. A 2023
+      // national survey covers gaps in newer releases. Only retry empty
+      // blocks, inside the original deadline and the same visit lock.
+      const blob=await agreedPhoto(`cdl-cells,${key}`,()=>patient('cdl',PATIENCE,shared,async(until,sent)=>{
+        const load=async suffix=>{
+          const r=await netFetch(`${CDL}?${query}${suffix}`,{signal:until,geo,rank:RANK.points,limit:PATIENCE,keep:true,elsewhere:true,sent});
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return readLabels(await r.arrayBuffer(),size);
+        };
+        const labels=await readSurvey(load);
+        return labels?new Blob([labels]):null;
       }),shared,()=>true);
-      const data=blob?await readLabels(await blob.arrayBuffer(),size).catch(()=>null):null;
+      const data=blob?new Uint8Array(await blob.arrayBuffer()):null;
       this.labels.set(key,data);
       return data;
     }));
@@ -154,13 +168,20 @@ export class CropSource {
       seen.add(id);
       for (const p of f.geom) {
         const ring=r=>r.map(([lat,lon])=>toWorld(lat,lon,origin)),outer=ring(p.outer);
-        const shape=fieldOutline({id:`csb-${id}`,kind:'farm',cls:crop,csb:true,outer,holes:p.holes.map(ring),box:extent(outer)},12);
+        const shape=fieldOutline({id:`csb-${id}`,kind:'farm',cls:crop,code:Number(f.tags['crop:code']),csb:true,outer,holes:p.holes.map(ring),box:extent(outer)},12);
         if (shape) {out.push({...shape,surveyRing:outer});break;}
       }
     }
     return out.sort((a,b)=>a.id<b.id?-1:1);
   }
 }
+export async function readSurvey(load) {
+  const labels=await load('');
+  if (labels.some(Boolean)) return labels;
+  const older=await load('&time='+Date.UTC(2023,0,1));
+  return older.some(Boolean)?older:null;
+}
+
 async function readLabels(body,size) {
   const {fromArrayBuffer}=await import('geotiff'),img=await (await fromArrayBuffer(body)).getImage();
   if (img.getSamplesPerPixel()!==1 || img.getWidth()!==size || img.getHeight()!==size) throw new Error('not a label picture');

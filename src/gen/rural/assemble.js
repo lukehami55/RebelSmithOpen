@@ -70,6 +70,9 @@ function row(tile,p,space,ground,trees) {
   if (space.standing('crop',boxOf(p))) return false;
   for (const t of trees.near(p.x,p.z,12)) {
     const dx=t.x-p.x,dz=t.z-p.z,c=Math.cos(p.yaw),s=Math.sin(p.yaw);
+    // Low returns inside woody blocks are the planting itself. The
+    // vegetation pass also excludes these returns below 3.2 metres.
+    if ((p.trellisRows || p.kind.startsWith('veg:vineyard') || !p.foot) && t.height<3.2) continue;
     if (Math.hypot(Math.max(0,Math.abs(dx*c-dz*s)-w/2),Math.max(0,Math.abs(dx*s+dz*c)-l/2))<t.radius*.75) return false;
   }
   if (!p.foot) return true;

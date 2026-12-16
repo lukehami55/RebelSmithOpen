@@ -3,12 +3,13 @@
 // so neither survey cells nor tile edges become planting boundaries.
 import {cdlCrop} from '../../data/crop-tags.js';
 import {fromRing,polygonRegion,rectRegion,subtract,toPolygons,union} from '../ground/clip.js';
+import {rowAxis,variety} from './row-block.js';
 import {area,touches} from './layout.js';
 
 const STEP=16;
-const annual=code=>{
+const planted=code=>{
   const crop=cdlCrop(code);
-  return crop && !/^(orchard|vineyard|bare)$/.test(crop)?crop:null;
+  return crop && !/^(bare|pasture)$/.test(crop)?crop:null;
 };
 
 // Sample disjoint patches. A dark tree has shade and high contrast within
@@ -47,21 +48,23 @@ export function labelFields(tile,claimed) {
     const left=Math.floor((x+128)/256)*256-128,top=Math.floor((z+128)/256)*256-128;
     const key=left+','+top+':'+crop;
     if (bearings.has(key)) return bearings.get(key);
+    const woody=crop==='orchard' || crop==='vineyard',centres=[];
     let vote=0;
     for (let b=top+16;b<top+256;b+=32) for (let a=left+16;a<left+256;a+=32) {
-      if (crop!=='farmland' && annual(code(a,b))!==crop) continue;
+      if (crop!=='farmland' && planted(code(a,b))!==crop) continue;
+      if (woody) {centres.push([a,b]);continue;}
       const p=patch(imagery,a,b,crop==='farmland');
       if (crop!=='farmland' || p.green) vote+=p.axis;
     }
-    const yaw=vote<-.8?Math.PI/2:0;
+    const yaw=woody?rowAxis(imagery,centres,0):vote<-.8?Math.PI/2:0;
     bearings.set(key,yaw);
     return yaw;
   }
   for (let z=n+8;z<s;z+=STEP) for (let x=w+8;x<e;x+=STEP) {
-    const label=code?.(x,z) ?? -1,crop=label<0 && photograph?'farmland':annual(label);
+    const label=code?.(x,z) ?? -1,crop=label<0 && photograph?'farmland':planted(label);
     if (!crop) {cells.push(null);continue;}
     const p=crop==='farmland'?patch(imagery,x,z):null;
-    cells.push({crop,...p});
+    cells.push({crop,label,...p});
   }
   for (let j=2;j<rows-2;j++) for (let i=2;i<cols-2;i++) {
     const cell=cells[j*cols+i];
@@ -79,8 +82,21 @@ export function labelFields(tile,claimed) {
     }
     if (count<5) continue;
     if (crop==='farmland' && (!cell.green || open<10 || Math.max(across,along)<4 || Math.max(across,along)<2*Math.min(across,along))) continue;
-    const x=w+i*STEP,z=n+j*STEP,yaw=bearing(x,z,crop),key=crop+':'+yaw;
-    if (!groups.has(key)) groups.set(key,{crop,yaw,runs:[]});
+    // Use neighbourhood agreement for cultivar as well as crop. Do not
+    // let one mislabelled tree cut a new boundary across the orchard.
+    let cultivar;
+    if (crop==='orchard') {
+      const votes=new Map();
+      for (let b=-1;b<=1;b++) for (let a=-1;a<=1;a++) {
+        const p=cells[(j+b)*cols+i+a];
+        if (p?.crop!==crop) continue;
+        const name=variety(p.label);
+        votes.set(name,(votes.get(name) ?? 0)+1);
+      }
+      cultivar=[...votes].sort((a,b)=>b[1]-a[1])[0][0];
+    }
+    const x=w+i*STEP,z=n+j*STEP,yaw=bearing(x,z,crop),key=crop+':'+yaw+':'+cultivar;
+    if (!groups.has(key)) groups.set(key,{crop,yaw,variety:cultivar,runs:[]});
     const runs=groups.get(key).runs,last=runs.at(-1);
     if (last && last[1]===z && last[2]===x) last[2]+=STEP;
     else runs.push([x,z,x+STEP,z+STEP]);
@@ -89,12 +105,12 @@ export function labelFields(tile,claimed) {
   const keep=[...claimed,...(v.woods ?? []),...(v.water ?? []),...(v.wetland ?? []),...(v.golf ?? []),
     ...(v.parking ?? []),...(v.pitches ?? []),...(v.nearBuildings ?? [])].filter(p=>p.outer && touches(p.box,bounds,STEP));
   const cut=polygonRegion(keep),plots=[];
-  for (const {crop,yaw,runs} of groups.values()) {
+  for (const {crop,yaw,runs,variety} of groups.values()) {
     const joined=union(...runs.map(rectRegion));
     for (const poly of toPolygons(cut.length?subtract(joined,cut):joined)) {
       const shape=area(fromRing(poly.outer),poly.holes.map(fromRing));
       if (!touches(shape.box,bounds) || shape.box[2]-shape.box[0]<8 || shape.box[3]-shape.box[1]<8) continue;
-      plots.push({...shape,id:`labels-${crop}-${shape.box.join(',')}`,kind:'farm',cls:crop,yaw});
+      plots.push({...shape,id:`labels-${crop}-${shape.box.join(',')}`,kind:'farm',cls:crop,yaw,variety});
     }
   }
   return plots;

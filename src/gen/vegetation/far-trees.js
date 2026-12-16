@@ -4,7 +4,7 @@ import {STRIDE} from '../../core/packets.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {finishOf,tintOf,toneOf} from './finishes.js';
-import {chooseSpecies,paletteFor,seasonSeed,sizeOf,SPECIES,TREES} from './species.js';
+import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,paletteFor,seasonSeed,sizeOf,SPECIES,TREES} from './species.js';
 
 export const FAR_KIND='veg:far';
 
@@ -13,14 +13,19 @@ export const FAR_KIND='veg:far';
  * region: tile.region. Returns [InstancePacket] with one packet; variant carries the form index.
  */
 export function farTrees(canopyPoints,region,origin=null) {
-  const palette=paletteFor(region),data=new Float32Array(canopyPoints.length*STRIDE);
-  canopyPoints.forEach((p,i)=>{
+  const tile={region,origin},data=new Float32Array(canopyPoints.length*STRIDE);
+  let count=0;
+  for (const p of canopyPoints) {
+    const habitat=treeHabitat(tile,p.x,p.z,p.y,p.source ?? (p.height>0?'lidar':null));
+    if (!habitat) continue;
+    const palette=paletteFor(habitat);
     const [fx,fz]=fixedOf(p.x,p.z,origin),random=rng(hashPoint(fx,fz,11)),radius=p.radius ?? 2.4+random()*2.2;
-    const species=p.species ?? chooseSpecies(palette,{conifer:p.conifer ?? null,wooded:p.wooded ?? true,radius,random});
+    const surveyed=p.source==='mapped' || p.source==='lidar' || p.height>0;
+    const species=(surveyed?alpineSpecies(habitat,p.height,random):null) ?? (allowedTree(p.species,habitat)?p.species:null) ?? chooseSpecies(palette,{conifer:p.conifer ?? null,wooded:p.wooded ?? true,radius,random});
     const size=sizeOf(species,radius,p.height ?? null,random),[r,g,b]=tintOf(SPECIES[species],p.finish ?? 'mid',rng(hashPoint(fx,fz,17)));
-    data.set([p.x,(p.y ?? 0)-.06,p.z,random()*Math.PI*2,size.scaleXZ,size.scaleY,size.scaleXZ,TREES.indexOf(size.form),r,g,b,seasonSeed(species,random())],i*STRIDE);
-  });
-  return canopyPoints.length?[{kind:FAR_KIND,count:canopyPoints.length,data}]:[];
+    data.set([p.x,(p.y ?? 0)-.06,p.z,random()*Math.PI*2,size.scaleXZ,size.scaleY,size.scaleXZ,TREES.indexOf(size.form),r,g,b,seasonSeed(species,random())],count++*STRIDE);
+  }
+  return count?[{kind:FAR_KIND,count,data:data.subarray(0,count*STRIDE)}]:[];
 }
 
 export {finishOf,toneOf};

@@ -6,7 +6,7 @@ import {scaleOf} from './calibration.js';
 import {smooth} from './shape.js';
 import {broadleafNear,growBroadleaf} from './broadleaf.js';
 import {columnar,coniferNear,growConifer} from './conifer.js';
-import {bush,fanPalm,featherPalm,lump,rosette,saguaro,tuft} from './palms.js';
+import {bush,fanPalm,featherPalm,lump,rosette,joshua,saguaro,tuft} from './palms.js';
 
 // Crown envelopes: radius fraction at height fraction t of the crown.
 const round=t=>Math.sin(Math.PI*(.08+.84*t**.9))**.55;
@@ -59,6 +59,7 @@ const BUILD={
   fanpalm(H,R) {
     return {near:fanPalm({H,R,crownY:H*.88,trunk:.19,fronds:54,seed:181,fill:[]},2)};
   },
+  joshua:(H,R)=>lumps(joshua(H,R,8,28),joshua(H,R,4,10)),
   saguaro(H,R) {
     return {near:saguaro({H,R,seed:191,fill:[]},2)};
   },

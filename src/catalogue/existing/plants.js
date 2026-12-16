@@ -1,5 +1,5 @@
 import {entry,choice,range,words} from './descriptor.js';
-import {BASE_FORM_SIZE,SPECIES} from '../../gen/vegetation/species.js';
+import {BASE_FORM_SIZE,BASE_SPECIES as SPECIES} from '../../gen/vegetation/species.js';
 import {FINISHES,tintOf} from '../../gen/vegetation/finishes.js';
 
 const names={liveoak:'Live oak',fanpalm:'Fan palm',featherpalm:'Feather palm',bunchgrass:'Bunchgrass',redmaple:'Red maple',bluespruce:'Blue spruce',whitepine:'White pine',redpine:'Red pine',paloverde:'Palo verde'};

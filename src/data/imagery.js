@@ -307,10 +307,11 @@ export class ImagerySource {
         if (!colour) return null;
         infrared=null;
       }
+      const masked=source!=='basemap' && maskNAIP(colour,infrared);
       infrared??=pseudoInfrared(colour);
       // survey: which photograph this block is (a server's survey, or the mosaic). Whatever is read from it is keyed by it.
       const survey=source==='basemap'?'basemap':rgb.from;
-      const result={key,bounds,size,rgb:colour,cir:infrared,source,survey,stamp,from:[rgb?.from,cir?.from].join('+'),degraded:!rgb || !cir,took:{got:Math.round(t1-t0),decoded:Math.round(performance.now()-t1)}};
+      const result={key,bounds,size,rgb:colour,cir:infrared,masked,source,survey,stamp,from:[rgb?.from,cir?.from].join('+'),degraded:!rgb || !cir,took:{got:Math.round(t1-t0),decoded:Math.round(performance.now()-t1)}};
       this.blocks.set(memo,result);
       return result;
     });
@@ -354,10 +355,35 @@ export function pseudoInfrared(rgb) {
   return out;
 }
 
+// NAIP JPEG export has no alpha at coverage boundaries. Use the unused
+// colour alpha as the shared validity mask for RGB and infrared. The three
+// channels must agree, so dark water in the infrared band alone is valid.
+export function maskNAIP(rgb,cir=null) {
+  let masked=false;
+  for (let i=0;i<rgb.length;i+=4) {
+    if (fill(rgb,i) || cir && fill(cir,i)) {
+      rgb[i+3]=0;masked=true;
+    }
+  }
+  return masked;
+}
+function fill(bytes,i) {
+  return !bytes[i+3] || bytes[i]<=3 && bytes[i+1]<=3 && bytes[i+2]<=3 ||
+    bytes[i]>=252 && bytes[i+1]>=252 && bytes[i+2]>=252;
+}
+
+// Only taps with nonzero weight contribute. Reject mixed samples before
+// interpolation can turn a black or white border into plausible grey dirt.
+export function missingTap(rgb,o,q,a,b) {
+  return !rgb[o+3] || a>0 && !rgb[o+7] || b>0 && (!rgb[q+3] || a>0 && !rgb[q+7]);
+}
+
 /** Bilinear sampler over the loaded blocks. color(x,z) -> [r,g,b] 0..255 sRGB or null; ndvi(x,z) -> -1..1 or null. */
 export function imagerySampler(blocks) {
   const usable=blocks.filter(Boolean);
   if (!usable.length) return null;
+  for (const block of usable) if (block.masked==null && block.source?.startsWith('naip'))
+    block.masked=maskNAIP(block.rgb,block.cir);
   const byKey=new Map(usable.map(b=>[b.key,b]));
   // Reads come in runs: the block of the last one nearly always holds the next.
   let bx=NaN,bz=NaN,block=null,west=0,north=0,ku=0,kv=0,size=0;
@@ -375,6 +401,7 @@ export function imagerySampler(blocks) {
     const data=block && block[band];
     if (!data) return null;
     const u=(x-west)*ku-.5,v=(z-north)*kv-.5,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=(j*size+i)*4,q=o+size*4,c=1-a,d=1-b;
+    if (block.masked && missingTap(block.rgb,o,q,a,b)) return null;
     out[0]=(data[o]*c+data[o+4]*a)*d+(data[q]*c+data[q+4]*a)*b;
     out[1]=(data[o+1]*c+data[o+5]*a)*d+(data[q+1]*c+data[q+5]*a)*b;
     out[2]=(data[o+2]*c+data[o+6]*a)*d+(data[q+2]*c+data[q+6]*a)*b;

@@ -1,6 +1,7 @@
 // Plan: planting beds. A building front gets one recipe (row, hedge, beds, grasses or
 // bare) and a mulched strip under it; parking islands get mulch, stone or turf with a
 // short planting along the middle. Pieces come from one catalogue per climate.
+import {localRegion} from '../../core/region.js';
 import {hashPoint,pick,rng,weighted} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 
@@ -44,8 +45,8 @@ export function planWallFeet(tile,{site,canopy},put) {
       }
       if (green<3 || !site.free(x,z,.75,.65,'tree')) continue;
       const random=rng(hashPoint(...fixedOf(x,z,tile.origin),83));
-      const hedge=garden && !tile.region.arid;
-      const piece=hedge?'hedge':tile.region.arid || random()<.35?'bunchgrass':'boxwood';
+      const {arid}=localRegion(tile,x,z),hedge=garden && !arid;
+      const piece=hedge?'hedge':arid || random()<.35?'bunchgrass':'boxwood';
       put(piece,x,z,{yaw,sx:1.16+.12*random(),sy:(hedge?.55:.36)+.16*random(),sz:.76,shade:.9+.12*random()});
       count++;
     }
@@ -113,7 +114,7 @@ function approaches(frontage) {
 /** One recipe per building; bounded to about 60 pieces. */
 export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingPlan?.frontage?.find(f=>f.id===b.id)) {
   if (!b.outer || b.area<55 || b.area>9000 || b.part) return;
-  const cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2,random=rng(hashPoint(...fixedOf(cx,cz,tile.origin),61)),book=catalogueFor(tile.region),house=b.area<420;
+  const cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2,random=rng(hashPoint(...fixedOf(cx,cz,tile.origin),61)),book=catalogueFor(localRegion(tile,cx,cz)),house=b.area<420;
   const recipe=weighted(random,house?[['row',52],['beds',22],[book.hedge?'hedge':'row',14],['bare',12]]:b.area<1600?[['bare',34],['row',26],['grasses',22],[book.hedge?'hedge':'row',18]]:[['bare',55],['grasses',30],['row',15]]);
   if (recipe==='bare') return;
   const access=approaches(frontage),face=frontage?.door ?? frontage?.garage;
@@ -165,7 +166,7 @@ export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingP
       else plant(book.corner,x,z,{yaw:random()*6.28,sx:.8,sy:.8,sz:.8});
     }
     const step=recipe==='hedge'?1.1:recipe==='grasses'?1.15:spacing;
-    for (let d=recipe==='row'?1.2:1;d<l-.7;d+=step*(tile.region.arid?1.06+.75*random():1)) {
+    for (let d=recipe==='row'?1.2:1;d<l-.7;d+=step*(book===CATALOGUE.arid?1.06+.75*random():1)) {
       if (blocked(d)) continue;
       if (recipe==='hedge') {
         const [x,z]=at(d,.85);
@@ -186,20 +187,20 @@ export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingP
 
 /** Islands in lots: what they are dressed with, and what stands along their middle. */
 export function planIslands(tile,site,observations,put,beds) {
-  const [w,n,e,s]=tile.bounds,book=catalogueFor(tile.region),{canopy}=observations;
+  const [w,n,e,s]=tile.bounds,{canopy}=observations;
   for (const island of tile.parking?.islands ?? []) {
-    const {x,z,ring}=island;
+    const {x,z,ring}=island,region=localRegion(tile,x,z),book=catalogueFor(region);
     if (!ring || x<w-6 || x>=e+6 || z<n-6 || z>=s+6) continue;
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),67));
     // One landlord, one finish: islands within a block agree.
     const lot=rng(hashPoint(...fixedOf(x,z,tile.origin).map(v=>Math.floor(v/160)*160),68))(),k=canopy?.grid.index(x,z) ?? -1;
     const green=k>=0 && canopy.seg.vegMean[k]>canopy.seg.floor;
     if (island.fill) {kitIsland(island,tile,site,put,beds,book,random);continue;}
-    const finish=tile.region.arid || lot<.2?'rock':green && lot>.62?'turf':'mulch';
+    const finish=region.arid || lot<.2?'rock':green && lot>.62?'turf':'mulch';
     if (finish!=='turf') beds.push({ring,inset:.12});
     if (island.planted===false || x<w || x>=e || z<n || z>=s || finish==='turf') continue;
     const fx=island.fx ?? 0,fz=island.fz ?? 1,half=(island.depth ?? 5)/2-.9,kind=lot<.55?['bunchgrass','bunchgrass',pick(random,book.row)]:[pick(random,book.row),pick(random,book.accent)];
-    for (let d=-half;d<=half;d+=tile.region.arid?1.2+.95*random():.95+.3*random()) {
+    for (let d=-half;d<=half;d+=region.arid?1.2+.95*random():.95+.3*random()) {
       if (random()<.22) continue;
       const px=x+fx*d+(random()-.5)*.25,pz=z+fz*d+(random()-.5)*.25;
       if (!site.free(px,pz,.65,1)) continue;

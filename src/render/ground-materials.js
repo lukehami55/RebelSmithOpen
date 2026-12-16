@@ -1,6 +1,7 @@
 // Ground and pavement kit materials. Every colour is a palette entry; a cover
 // map says which kit applies where (see gen/ground/cover.js). Detail scans fade
 // to each material's own mean with distance, so nothing shifts on approach.
+import {groundMix} from '../core/region.js';
 import * as THREE from 'three';
 import {marksAt} from '../gen/vegetation/ground-marks.js';
 import {seasonal} from './season-shade.js';
@@ -652,7 +653,14 @@ export function createGroundMaterials(textures) {
       if (cls===1 && edge<.3) cls=8;
       return {tint,class:cls};
     },
-    setRegion(biome) {const p=paletteFor(biome);NAMES.forEach((n,i)=>shared.pal.value[i].set(...p[n]));},
+    setRegion(region) {
+      // One continuous palette for the visit, independent of tile arrival order.
+      const weights=typeof region==='string'?{[region]:1}:groundMix(region);
+      NAMES.forEach((n,i)=>{
+        const v=shared.pal.value[i].setScalar(0);
+        for (const [name,w] of Object.entries(weights)) v.addScaledVector(new THREE.Vector3(...paletteFor(name)[n]),w);
+      });
+    },
     get(kind,source) {
       const fixed=FIXED.has(kind) || kind==='curb',key=`${kind}|${fixed?'':source?.key ?? 'none'}`;
       if (!cache.has(key)) cache.set(key,build(kind,fixed?null:source));

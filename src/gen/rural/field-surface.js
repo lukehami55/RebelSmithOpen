@@ -4,7 +4,7 @@ import {clamp,inside} from './layout.js';
 // Annual crops. The sampler follows the parcel, including its holes, outside the
 // current tile. Never use a tile average or a clipped tile edge as a headland.
 export function fieldSurface(tile,fields) {
-  const plots=fields.filter(o=>!o.dormant && /^(corn|soybean|cotton|sorghum|vegetable|grain|farmland)$/.test(o.crop));
+  const plots=fields.filter(o=>!o.dormant && /^(corn|soybean|cotton|sorghum|vegetable|grain|rice|sugarcane|farmland)$/.test(o.crop));
   if (!plots.length) return null;
   const grid=makeGrid(tile.bounds.map((v,i)=>v+(i<2?-16:16)),1);
   const owner=new Uint16Array(grid.size),edge=new Uint8Array(grid.size);

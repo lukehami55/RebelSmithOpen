@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {computeWorldOrigin} from './geography.js';
-import {CropSource,majority} from './crop-data.js';
+import {CropSource,majority,readSurvey} from './crop-data.js';
 import {abortableDelay} from './requests.js';
 
 const field={outer:[[0,0],[640,0],[640,320],[0,320]],holes:[],box:[0,0,640,320]};
@@ -46,4 +46,16 @@ test('a service that does not answer leaves fields unknown and never holds a til
     assert.deepEqual(out.boundaries,[]);
     assert.equal(out.cdl.of(field),null);
   } finally {globalThis.fetch=fetch;}
+});
+
+test('only wholly empty CDL blocks need the earlier national survey',async()=>{
+  const requests=[];
+  const old=Uint8Array.of(75,75,69,75),empty=new Uint8Array(4);
+  const retry=await readSurvey(async suffix=>{requests.push(suffix);return suffix?old:empty;});
+  assert.equal(retry,old);
+  assert.deepEqual(requests,['','&time=1672531200000']);
+  const partial=Uint8Array.of(0,0,111,0);
+  assert.equal(await readSurvey(async suffix=>{assert.equal(suffix,'');return partial;}),partial);
+  assert.equal(await readSurvey(async()=>empty),null);
+  assert.deepEqual(majority(field,x=>x<480?75:69),{crop:'orchard',orchardCode:75,share:1,woodyShare:.75});
 });

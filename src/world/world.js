@@ -1,3 +1,4 @@
+import {regionAt} from '../core/region.js';
 // Streams tiles around the player, installs their packets and answers physics
 // and navigation queries. Tiles arrive complete, beyond the visible limit.
 import {roadLookParam} from '../core/roadlook.js';
@@ -379,7 +380,10 @@ export class World {
       (this.arrivals ??=[]).push(Math.round(gapTo(this.focus[0],this.focus[1],data.tx,data.tz)));
       if (this.arrivals.length>4096) this.arrivals.splice(0,1024);
     }
-    if (!this.region) {this.region=data.region;this.ground.setRegion(data.region.biome);}
+    if (!this.region) {
+      this.region=data.region;
+      this.ground.setRegion(data.region.epa?regionAt(this.origin.centerLat,this.origin.centerLon):data.region.biome);
+    }
     const source={key:data.key,bounds:data.cover.bounds,cover:coverTexture(data.cover.data,data.cover.size)},group=new THREE.Group();
     group.matrixAutoUpdate=false;
     group.visible=false;

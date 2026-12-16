@@ -45,7 +45,10 @@ export function fieldRuns(r,obs,tile,{crop,yaw,across,along,height,trellis,gap,o
   const window=boxRing(obs.box).map(uv);
   const lo=Math.min(...window.map(q=>q[0]))-across*n/2,hi=Math.max(...window.map(q=>q[0]))+across*n/2;
   const start=Math.min(...window.map(q=>q[1]))-along,end=Math.max(...window.map(q=>q[1]))+along;
-  const bed=CROP_BEDS[crop],tint=obs.tint??[1,1,1];
+  // Reuse narrow grain blades and tall stalks with the crop-specific
+  // height, pitch and leaf tint. Both headlands and bundles use that form.
+  const form=crop==='rice'?'grain':crop==='sugarcane'?'sorghum':crop;
+  const bed=CROP_BEDS[form],tint=obs.tint??[1,1,1];
   const scale=bed?[across/bed[1],height/bed[0],1/bedLength(crop,bed[1],bed[2])]:null;
   function place(x,z,turn,len,single) {
     if (!owns(obs.box,x,z) || gap && unitAt(tile?.origin,x,z,11)<gap) return;
@@ -55,7 +58,7 @@ export function fieldRuns(r,obs,tile,{crop,yaw,across,along,height,trellis,gap,o
       // Negative variants are annuals. Keep the observation separate from
       // the permanent tint so it can fade away at harvest.
       const variant=vine || crop==='hay'?0:vigor-2;
-      r.pieces.push({kind:'veg:'+crop+(single?'End':''),x,z,yaw:turn,sx:scale[0],sy:scale[1],sz:len*scale[2],
+      r.pieces.push({kind:'veg:'+form+(single?'End':''),x,z,yaw:turn,sx:scale[0],sy:scale[1],sz:len*scale[2],
         open:true,margin:.15,foot,h:height,tint,variant,extra:unitAt(tile?.origin,x,z,9)});
     }
     if (!bed || vine) {
