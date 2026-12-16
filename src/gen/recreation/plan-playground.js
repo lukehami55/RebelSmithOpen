@@ -60,7 +60,11 @@ export function planPlayground(obs) {
   const access=obs.access ?? [],surfaces=[...(obs.accessZones ?? []),...obs.zones];
   const slabs=surfaces.filter(z=>z.access || z.finish==='concrete').map(z=>z.shape);
   const safe=(slabs.length?cut(shape,...slabs):[shape]).flatMap(s=>grow(s,-.55)).filter(s=>areaOf(s)>12);
-  const pieces=[],placed=[],used=safe.reduce((s,q)=>s+areaOf(q),0),warm=obs.region.arid || ['florida','california','texas','hawaii'].includes(obs.region.biome),shade=warm && random()<.6;
+  const pieces=[],placed=[],used=safe.reduce((s,q)=>s+areaOf(q),0);
+  // Dry uplands need not be hot. Reserve the shade draw for warm climates
+  // so an aridity change alone cannot reshuffle a cool site's equipment.
+  const warm=obs.region.arid && obs.region.warm || ['desert','florida','california','texas'].includes(obs.region.biome);
+  const shade=warm && random()<.6;
 
   // Candidates that hit equipment need no distance checks against every edge of the pad.
   const expanded=(b,u,v)=>({x:b.x,z:b.z,ux:b.ux,uz:b.uz,hu:b.hu+u,hv:b.hv+v});

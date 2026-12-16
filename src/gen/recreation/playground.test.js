@@ -18,6 +18,12 @@ const pad=(w=40,h=24)=>({id:1,outer:frame.rect(-w/2,-h/2,w/2,h/2),holes:[]});
 const read=(p,colour,paths=[],region={},ndvi=()=>0)=>readPlayground({region,vectors:{landmarks:[],paths},
   imagery:colour?{ndvi,color(x,z,out) {const c=colour(x,z);for (let i=0;i<3;i++) out[i]=c[i];return out;}}:null},p);
 
+test('a cool dry upland keeps the same equipment layout as a cool mountain pad',()=>{
+  const site=read(pad(),null,[],{biome:'mountain',arid:false,warm:false});
+  const upland={...site,region:{biome:'highdesert',arid:true,warm:false}};
+  assert.deepEqual(planPlayground(upland).pieces,planPlayground(site).pieces);
+});
+
 test('the area budget counts independent groups, with one composite and one edge beam',()=>{
   const sizes=[80,200,500,950,1800].map(a=>program(a));
   assert.ok(sizes.every((p,i)=>!i || p.groups>sizes[i-1].groups && p.decks>=sizes[i-1].decks));
