@@ -131,6 +131,44 @@ function targets(incoming,turns,receiving) {
   });
 }
 
+// A short collector span fits a taut messenger and leaves clearance beneath every head.
+// Preserve the mast solution if the opposite foot cannot be planted on this cross-section.
+export function signalSpan(edge,site,rx,rz,fits,height) {
+  if (!site.distances.length || edge.oneway || edge.bridge || edge.link ||
+      !/^(secondary|tertiary|unclassified)$/.test(edge.cls)) return null;
+  const [x,z]=site.pole,y=height(x,z);
+  for (let length=Math.max(8,site.reach+1.4);length<=25;length+=.5) {
+    const far=[x-rx*length,z-rz*length];
+    if (!fits(...far)) continue;
+    const rise=height(...far)-y;
+    if (Math.abs(rise)>.8) return null;
+    const elevation=d=>{
+      const u=d/length;
+      return y+6.5+rise*u-.88*u*(1-u);
+    };
+    if (site.distances.some(d=>elevation(d)-height(x-rx*d,z-rz*d)<5.98)) return null;
+    return {far,length,rise,elevation};
+  }
+  return null;
+}
+
+// A pedestrian head looks back along its own crossing. Stand beside the
+// tactile pad, outside the reserved path, even when two ramps share a corner.
+export function walkSignals(tile,put,controls) {
+  const armed=new Set();
+  for (const plan of controls.values()) if (plan.type==='signal') for (const arm of plan.arms) armed.add(arm);
+  for (const {line,x,z,ux,uz} of tile.landings ?? []) {
+    if (!line || !(line.arms ?? [line.arm]).some(a=>armed.has(a) || a?.control==='signal')) continue;
+    const yaw=Math.atan2(-ux,-uz);
+    for (const side of [1,-1]) {
+      const p=put.settle('signal.walk',x+ux*.85-uz*side*1.73,z+uz*.85+ux*side*1.73,ux,uz,{yaw,max:1.2});
+      if (!p || !put.clear(...p,1)) continue;
+      put.place('signal.walk',p,yaw,{},.085,3.2);
+      break;
+    }
+  }
+}
+
 export function signalSite(plan,arm,legs,p,fits) {
   const ex=-p.dx,ez=-p.dz,rx=p.dz,rz=-p.dx,dir=arm.out?'backward':'forward';
   const lanes=laneOffsets(arm.edge)[dir],turns=arm.edge.turns?.[dir];

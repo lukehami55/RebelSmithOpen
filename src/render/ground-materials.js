@@ -419,6 +419,31 @@ const WET=/* glsl */`
 // Noise, grain and joints are read at n, fixed on the Earth (render/anchor.js); the cover map and tree rings stay at w.
 const anchored=t=>t.replace(/\b(gNoise|gFbm|detail|detailSlope)\(w\b/g,'$1(n').replace('w/38.','n/38.')
   .replace('dot(w,vec2','dot(n,vec2');
+// Concrete contraction joints, running bond and aggregate. Keep joints fixed in the world
+// and attenuate subpixel courses before they shimmer. uv.x is constant on each piece.
+const ROAD_FINISH=/* glsl */`
+    if (vFinish>.5 && vFinish<5.5) {
+      bool loose=vFinish<2.5,slab=vFinish<3.5,brick=vFinish>4.5;
+      vec3 tone=loose?(vFinish<1.5?vec3(.246,.224,.19):vec3(.217,.14,.083)):
+        slab?vec3(.32,.306,.28):brick?vec3(.235,.088,.051):vec3(.216,.20,.177);
+      flatColor=tone*(.88+.24*gFbm(n*.18));
+      near=flatColor;
+      if (f<1.) {
+        float px=max(length(gDx),length(gDy));
+        float grain=gNoise(n*22.)-.5;
+        near*=1.+grain*(loose?.72:.20)*(1.-smoothstep(.025,.16,px));
+        if (!loose) {
+          vec2 cell=slab?vec2(3.66,4.57):brick?vec2(.204,.102):vec2(.30,.15);
+          vec2 q=n/cell;
+          if (!slab) q.x+=.5*mod(floor(q.y),2.);
+          vec2 d=(.5-abs(fract(q)-.5))*cell;
+          float r=slab?.009:.004,aa=max(.001,px*.55);
+          float joint=1.-smoothstep(max(0.,r-aa),r+aa,min(d.x,d.y));
+          float fade=1.-smoothstep(.22,.86,px/min(cell.x,cell.y));
+          near*=1.+((gHash(floor(q))-.5)*(slab?.07:.23)-.55*joint*min(1.,r/aa))*fade;
+        }
+      }
+    }`;
 const fragment=kind=>/* glsl */`
   {
     vec2 w=vGround.xz,n=w*uAnchor.xy+uAnchor.zw;
@@ -426,6 +451,7 @@ const fragment=kind=>/* glsl */`
     gDx=dFdx(w);gDy=dFdy(w);gNear=1.-smoothstep(14.,60.,range);
     vec3 near=vec3(.2),flatColor=vec3(.2),slope=vec3(0.,0.,1.);
     ${anchored(KINDS[kind].body)}
+    ${kind==='street' || kind==='lot'?ROAD_FINISH:''}
     diffuseColor.rgb*=f<1.?mix(near,flatColor,f):flatColor;
     ${kind==='concrete' || kind==='lot' || kind==='apron'?CONTACT:''}
     ${kind==='ground' || kind==='bed'?anchored(WET):''}
@@ -461,6 +487,11 @@ export function groundProgram(program,kind) {
         vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
         normal=normalize(normal+(tx*groundSlope.x-tz*groundSlope.y)*.55);
       }`);
+  if (kind==='street' || kind==='lot') {
+    program.vertexShader=program.vertexShader.replace('varying vec3 vGround;','varying vec3 vGround; varying float vFinish;')
+      .replace('vGround=(modelMatrix','vFinish=uv.x; vGround=(modelMatrix');
+    program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\nvarying float vFinish;');
+  }
   if (pavement) program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\n'+incidentPars).replace('#include <opaque_fragment>',`
     #if NUM_RECT_AREA_LIGHTS > 6
     ${kind==='street'?'':`if (roadFilm>.004) {

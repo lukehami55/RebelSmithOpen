@@ -11,7 +11,7 @@ import {netFetch,RANK,tileGeo} from './net.js';
 import {lengthOf,pointAt} from '../core/line.js';
 
 // A new build is a new folder: what net.js keeps of a folder is kept for good.
-const VERSION='osm-261203',TROLLEY='trolley-261205.json',Z=12,SZ=7,SIDE=1<<(Z-SZ);
+const VERSION='osm-261203-detail-261215',TROLLEY='trolley-261205.json',Z=12,SZ=7,SIDE=1<<(Z-SZ);
 let assets=null;
 /** The app's assets/ directory, as the workers are told it (world/kits.js). */
 export const roadFactsAssets=base=>{assets=base;};

@@ -116,6 +116,20 @@ function minimumRadius(points) {
   return radius;
 }
 
+// A loop is entered on the right and left across the stem. Follow the
+// circulating lane all the way around, never the normal short dead-end U.
+function aroundIsland({x,z,radius,island},a,b) {
+  const r=(radius+island)/2,angle=p=>Math.atan2(p[1]-z,p[0]-x);
+  const start=angle(a),sweep=(start-angle(b)+2*Math.PI)%(2*Math.PI);
+  const steps=Math.max(24,Math.ceil(r*sweep/1.45)),points=[a];
+  for (let i=1;i<steps;i++) {
+    const theta=start-sweep*i/steps;
+    points.push([x+r*Math.cos(theta),z+r*Math.sin(theta)]);
+  }
+  points.push(b);
+  return {points};
+}
+
 export function buildLanes(network,controls,bounds,ground={}) {
   const {structures}=ground,onDeck=edge=>edge.bridge && structures?.has(edge)?edge:null,deckOf=new Map();
   const lanes=[],links=[],short=[];
@@ -147,7 +161,7 @@ export function buildLanes(network,controls,bounds,ground={}) {
       const fork=to.gore && !edge.link && to.edges.some(q=>q.out && q.edge.turnFit && !q.edge.pocket);
       const t1=approach || fork?Math.max(trim,Math.min(approach?30:14,edge.length*.42)):trim;
       // A lane turns back within the pavement of a dead end, not beyond it.
-      const turn=n=>n.edges.length===1?Math.min(edge.cls==='residential'?2.5:4.2,edge.length*.3):0;
+      const turn=n=>n.loop?Math.min(edge.length-1,dist([n.x,n.z],[n.loop.x,n.loop.z])+(n.loop.radius+n.loop.island)/2):n.edges.length===1?Math.min(edge.cls==='residential'?2.5:4.2,edge.length*.3):0;
       // What runs on inside a building carries no lane there: a lane ends at the wall and another may start beyond it.
       const openSlip=edge.turnFit && !edge.pocket && from.gore;
       const s0=Math.max(t0,turn(from),openSlip?Math.min(14,edge.length*.25):0),s1=edge.length-Math.max(t1,turn(to)),open=openRuns(dir==='f' || !edge.indoor?edge:{indoor:edge.indoor.map(([a,b])=>[edge.length-b,edge.length-a]).reverse()},s0,s1);
@@ -229,7 +243,7 @@ export function buildLanes(network,controls,bounds,ground={}) {
         if (turn==='s' && a.count>group.length && !a.minor && aside(pickOne)>a.width*.7) continue;
         const s=pickOne.b.points[0],gap=Math.hypot(s[0]-end[0],s[1]-end[1]);
         const corner=(turn==='l' || turn==='r') && !(a.minor && pickOne.b.minor) && !a.level && !pickOne.b.level;
-        const arc=corner && !(a.link || pickOne.b.link) &&
+        const arc=turn==='u' && node.loop?aroundIsland(node.loop,end,s):corner && !(a.link || pickOne.b.link) &&
           turnArc(end,s,dx,dz,pickOne.ex,pickOne.ez);
         const points=arc?.points ?? [],k=turn==='u'?Math.max(4,gap):gap*.42;
         const steps=turn==='u' && a.edge!==pickOne.b.edge?18:corner?Math.max(16,Math.ceil(gap/.8)):Math.max(2,Math.ceil(gap/1.8));

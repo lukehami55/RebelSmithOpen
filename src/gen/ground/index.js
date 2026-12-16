@@ -5,10 +5,12 @@ import {buildNetwork} from '../roads/network.js';
 import {planner} from '../streets2/block.js';
 import {planControls} from '../roads/control.js';
 import {fitToBuildings} from '../roads/indoors.js';
+import {finishMasks,finishPacket} from '../roads/finish.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
 import {footbridges} from '../roads/footbridges.js';
+import {roadside} from '../roads/roadside.js';
 import {medianBarriers} from '../roads/barriers.js';
 import {medianDecks,planMedians} from '../roads/medians.js';
 import {buildWalls,gradeWalls,planWalls,wallStrips,withWalls} from '../roads/retaining.js';
@@ -20,7 +22,7 @@ import {samples} from '../../core/line.js';
 import * as clip from './clip.js';
 import {regionSteps} from './regions.js';
 import {openWalks} from '../roads/walks.js';
-import {warningPads,rampOpenings,rampsOf} from '../roads/ramps.js';
+import {crossingRamps,warningPads,rampOpenings,rampsOf} from '../roads/ramps.js';
 import {markDeckWalks} from '../roads/deck-walks.js';
 import {curbAccess,curbStalls,drivewayStalls,kerbsideClass,packStalls,planParking,paintStalls,parkCars} from './parking.js';
 import {homesOf} from './drives/plan.js';
@@ -185,7 +187,7 @@ export function* groundSteps(tile) {
   fill(regions.hard,plain,1);
   // Use the actual pavement exit for both the lowered kerb and the tactile pad, including flared corners.
   // A density estimate on one arm can miss a kerbed island or a concrete landing on the opposite bank.
-  const ramps=tile.landings?tile.landings.map(l=>({x:l.x,z:l.z,dx:-l.ux,dz:-l.uz})):rampsOf(controls,vectors.crossings ?? []);
+  const ramps=tile.landings?crossingRamps(tile.landings,vectors.paths,regions.pavement,area):rampsOf(controls,vectors.crossings ?? []);
   regions.openings=clip.union(regions.openings,...rampOpenings(ramps,area));
   fill(regions.openings,openings,1);
   const toCurbed=distanceTo(curbed,1),toPlain=distanceTo(plain,1),either=createGrid(area,1,Uint8Array);
@@ -248,14 +250,14 @@ export function* groundSteps(tile) {
     [regions.drives.gravel,'gravelYard',2,false],
     ...railLayers(regions.ballast,rails),[regions.ground,'ground',4,false],
     [regions.islandRock ?? [],'gravelYard',2,false],[regions.islandConcrete ?? [],'concrete',2,false]];
-  const triangles={};
+  const finishes=finishMasks(network.edges,bounds),triangles={};
   for (const [region,material,cell,level] of layers) {
     const local=within(region);
     if (!local.length) continue;
     // Cut along the outline of decks, where the ground bends: flush outside it, falling away beneath.
     for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {
       if (!part.length) continue;
-      const packet=surfacePacket(meshRegion(part,bounds,cell),material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):null});
+      const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>surfacePacket(meshRegion(piece,bounds,cell),material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):null}));
       if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
       push(packet);
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
@@ -302,7 +304,9 @@ export function* groundSteps(tile) {
   const railSpans=rails?.bridges ?? [],beneath=e=>overlaps(e.box,padded,e.half) || railSpans.some(b=>overlaps(e.box,b.box,e.half+8));
   const track=generateRails(tile,rails,field,{trackBeds,roads:network.edges.filter(e=>!e.bridge && e.service!=='driveway' && e.cls!=='track' && beneath(e))});
   const barriers=medianBarriers(tile.medians,tile,field,structures),retaining=buildWalls(walls,tile);
-  meshes.push(...track.meshes,...barriers.meshes,...retaining.meshes);
+  const sides=roadside(tile);
+  barriers.colliders.push(...sides.colliders);
+  meshes.push(...track.meshes,...barriers.meshes,...retaining.meshes,...sides.meshes);
   yield;
   const onDrive=(x,z)=>code(x,z)===CODE.driveway;
   const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),

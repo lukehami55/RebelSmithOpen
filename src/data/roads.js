@@ -5,7 +5,7 @@
 import {extent,overlaps,toWorld} from './geography.js';
 import {dist,lengthOf,pointAt,project,slice} from '../core/line.js';
 import {hashString} from '../core/rng.js';
-import {bears} from '../gen/roads/structures.js';
+import {bears,crossings} from '../gen/roads/structures.js';
 
 const DRIVE=new Set(['motorway','trunk','primary','secondary','tertiary','residential','unclassified','living_street','service','unknown','track']);
 const REBUILT=/^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)$/;
@@ -19,7 +19,7 @@ const parse=value=>{
   try {return JSON.parse(value) ?? [];} catch {return [];}
 };
 // What the surveyor's own tags say of a street's lanes, calming and crossings.
-const STREET=/^(cycleway|busway|bus:lanes|psv:lanes|lanes|separation|traffic_calming|junction|crossing|crossing_ref|tactile_paving|school_zone|rumble_strip|bus_bay|give_way)(:|$)/;
+const STREET=/^(surface|embankment|tunnel|cycleway|busway|bus:lanes|psv:lanes|lanes|separation|traffic_calming|junction|crossing|crossing_ref|tactile_paving|school_zone|rumble_strip|bus_bay|give_way)(:|$)/;
 const streetTagsOf=t=>Object.fromEntries(Object.entries(parse(t.source_tags)).filter(([key])=>STREET.test(key)));
 const list=value=>{const v=parse(value);return Array.isArray(v)?v:[];};
 
@@ -301,6 +301,7 @@ export function readWays(segments,origin,bounds) {
     const rail=t.subtype==='rail';
     if (!rail && t.subtype && t.subtype!=='road') continue;
     const common={name:t['@name'] ?? '',segment:id,streetTags:streetTagsOf(t)};
+    const tunnelFlags=list(t.road_flags).some(r=>r.values?.includes('is_tunnel'));
     if (rail && t.source_tags) common.electrified=parse(t.source_tags).electrified;
     // Route numbers the way carries, and where its signs say it leads.
     if (t.routes || t.destinations) Object.assign(common,{routes:list(t.routes),leads:list(t.destinations)});
@@ -315,11 +316,43 @@ export function readWays(segments,origin,bounds) {
       const item={...common,...kept,id:located || whole && pieces.length>1?`${id}@${piece.from.toFixed(6)}`:part || k?`${id}#${part}.${k}`:id,points,joints,box:pbox,read:readFrom(pieces,k)};
       if (rail) {if (!item.tunnel && !item.disused && !/subway|monorail|funicular/.test(t.class ?? '')) rails.push({...item,kind:t.class});return;}
       // A short way at street level beneath a building: an arcade, a lane through a block, a porte-cochere.
-      const passage=(item.tunnel || item.covered) && !item.bridge && item.level===0 && /^(service|residential|unclassified|living_street|tertiary)$/.test(t.class) && lengthOf(points)<90;
-      if (DRIVE.has(t.class)) roads.push({...item,passage,tunnel:item.tunnel && !passage,cls:t.class,link:sub==='link' || piece.link,service:t.class==='service'?sub:''});
+      const explicit=common.streetTags.tunnel==='yes';
+      // Whole-way fallback only. Linear flags take priority on a mixed segment.
+      if (explicit && !tunnelFlags) item.tunnel=true;
+      const passage=!explicit && (item.tunnel || item.covered) && !item.bridge && item.level===0 && /^(service|residential|unclassified|living_street|tertiary)$/.test(t.class) && lengthOf(points)<90;
+      if (DRIVE.has(t.class)) roads.push({...item,complete:whole,tunnelFlags,passage,tunnel:item.tunnel && !passage,cls:t.class,link:sub==='link' || piece.link,service:t.class==='service'?sub:''});
       else if (WALK.has(t.class)) paths.push({...item,cls:t.class==='path' && item.cycleDesignated?'cycleway':t.class,sidewalk:sub==='sidewalk',crosswalk:sub==='crosswalk' || sub==='cycle_crossing'});
     }));
   }
   // A named street being rebuilt is still the street: whether it lies there yet is seen in the picture (gen/roads/network.js).
-  return {roads:roads.filter(r=>!(r.construction && !(r.name && REBUILT.test(r.cls))) && !r.tunnel && !r.indoor),paths:paths.filter(p=>!p.tunnel),rails};
+  const active=roads.filter(r=>!(r.construction && !(r.name && REBUILT.test(r.cls))) && !r.indoor);
+  for (const r of active.filter(r=>r.tunnel && underDeck(r,active,rails))) {
+    r.tunnel=false;
+    r.passage=true;
+  }
+  // Keep bores out of the surface graph, its grading, land clearance and road paint.
+  return {roads:active.filter(r=>!r.tunnel),tunnels:active.filter(r=>r.tunnel),paths:paths.filter(p=>!p.tunnel),rails};
+}
+
+// A short underpass can be tagged both as a tunnel below and as a bridge above.
+// Keep its lanes on the ground so the existing deck planner grades the crossing.
+// Require daylight approaches at both ends so a short part of a long bore stays underground.
+function underDeck(r,roads,rails) {
+  const length=lengthOf(r.points);
+  if (length>32 || !r.complete) return false;
+  const across=b=>b.bridge && b.level>=r.level && overlaps(b.box,r.box,1) &&
+    crossings(r.points,b.points).some(({s,sin})=>sin>.45 && s>1 && s<length-1);
+  if (!rails.some(across) && !roads.some(across)) return false;
+  return [r.points[0],r.points.at(-1)].every(p=>roads.some(q=>q!==r && !q.tunnel && !q.bridge &&
+    (dist(p,q.points[0])<1.5 || dist(p,q.points.at(-1))<1.5)));
+}
+
+// Packed OSM tags arrive after readWays. An explicit bore can resolve a short
+// passage, but must never extend a linear tunnel flag over an open approach.
+export function applyTunnelFacts(vectors) {
+  vectors.roads=vectors.roads.filter(r=>{
+    if (r.facts?.tags?.tunnel!=='yes' || r.bridge || r.tunnelFlags && !r.passage || underDeck(r,vectors.roads,vectors.rails)) return true;
+    vectors.tunnels.push({...r,tunnel:true,passage:false});
+    return false;
+  });
 }

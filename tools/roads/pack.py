@@ -23,8 +23,8 @@ Z, SZ = 12, 7
 csv.field_size_limit(2**31 - 1)
 SIDE = 1 << (Z - SZ)
 NODE_HIGHWAY = {'crossing', 'traffic_signals', 'stop', 'give_way', 'mini_roundabout', 'turning_circle', 'turning_loop', 'traffic_calming'}
-# Carried by Overture already (speed_limits, road_surface, flags, level): used here to match, not shipped.
-DROP = {'highway', 'surface', 'maxspeed', 'bridge', 'layer', 'tactile_paving', 'button_operated', 'traffic_signals:sound', 'traffic_signals:vibration'}
+# Carried by Overture already (speed_limits, flags, level): used here to match, not shipped.
+DROP = {'highway', 'maxspeed', 'bridge', 'layer', 'button_operated', 'traffic_signals:sound', 'traffic_signals:vibration'}
 HPMS_FIELDS = ['f', 'ft', 'L', 'dl', 'lw', 'mt', 'mw', 'st', 'sr', 'sl', 'tl', 'tr', 'pk', 'a', 'df', 'sp', 'ac', 'bs']
 CSV_FIELDS = ['f_system', 'facility_type', 'through_lanes', 'dir_through_lanes', 'lane_width', 'median_type', 'median_width', 'shoulder_type',
               'shoulder_width_r', 'shoulder_width_l', 'turn_lanes_l', 'turn_lanes_r', 'peak_parking', 'aadt', 'dir_factor', 'speed_limit',
@@ -104,6 +104,10 @@ def project(tr, lonlat):
 
 
 def main():
+    if sys.argv[1] == '--merge-details':
+        import runpy
+        runpy.run_path(os.path.join(os.path.dirname(__file__), 'road_details.py'))['merge'](*sys.argv[2:])
+        return
     osm_path, hpms_dir, out = sys.argv[1:4]
     opt = {sys.argv[i]: sys.argv[i + 1] for i in range(4, len(sys.argv) - 1, 2)}
     bbox = [float(v) for v in opt['--bbox'].split(',')] if '--bbox' in opt else None
@@ -117,7 +121,10 @@ def main():
     print('ways', nw, 'vertices', len(lonlat), f'{time.time() - t0:.0f} s', flush=True)
 
     # ---- the inventory, matched by geometry -------------------------------------------------------------------------------
-    profiles, ha, hb, hsec = load_hpms(hpms_dir, bbox)
+    details = hpms_dir == '--details-only'
+    if details:
+        tags = [{k: v for k, v in t.items() if k in ('surface', 'embankment', 'tunnel', 'diameter', 'tactile_paving', 'highway')} for t in tags]
+    profiles, ha, hb, hsec = ([], [], [], []) if details else load_hpms(hpms_dir, bbox)
     hpms_of_way = [None] * nw
     if len(ha):
         HA, HB = project(tr, ha), project(tr, hb)
@@ -221,7 +228,7 @@ def main():
                 c = np.vstack([c, extra])
         pts.append(c)
         owner.append(np.full(len(c), wi))
-    pts, owner = np.vstack(pts), np.concatenate(owner)
+    pts, owner = (np.vstack(pts), np.concatenate(owner)) if pts else (np.empty((0, 2)), np.empty(0, dtype=np.int64))
     keys = set()
     m = 30 / 111000
     for dx, dy in ((-m, -m), (-m, m), (m, -m), (m, m), (0, 0)):
@@ -237,10 +244,12 @@ def main():
     if len(nll):
         x, y = mercator(nll[:, 0], nll[:, 1], Z)
         for i in range(len(n_id)):
+            if details and not ('tactile_paving' in tags[n_prof[i]] or tags[n_prof[i]].get('highway') in ('turning_circle', 'turning_loop')):
+                continue
             buckets[(int(x[i]), int(y[i]))]['n'].append(i)
     i_id, i_prof, i_off, i_xy = (np.frombuffer(a, dtype=t) for a, t in zip(d['islands'], ('i8', 'i4', 'i8', 'i4')))
     ill = i_xy.reshape(-1, 2) / 1e7
-    for ii in range(len(i_id)):
+    for ii in range(0 if details else len(i_id)):
         c = ill[i_off[ii]:i_off[ii + 1]]
         if len(c) == 0:
             continue
@@ -305,7 +314,7 @@ def main():
         with open(os.path.join(out, name), 'wb') as f:
             f.write(head + data)
         names.append(f'{sx}-{sy}'); sizes.append(len(head) + len(data))
-    manifest = {'format': 'RFX1', 'zoom': Z, 'shardZoom': SZ, 'osm': opt.get('--osm-date', ''), 'hpms': 2024, 'hpmsFields': HPMS_FIELDS,
+    manifest = {'format': 'RFX1', 'zoom': Z, 'shardZoom': SZ, 'osm': opt.get('--osm-date', ''), 'hpms': None if details else 2024, 'hpmsFields': HPMS_FIELDS,
                 'shards': names, 'bytes': sum(sizes), 'largest': max(sizes) if sizes else 0, **stats}
     with open(os.path.join(out, 'manifest.json'), 'w') as f:
         json.dump(manifest, f, separators=(',', ':'))

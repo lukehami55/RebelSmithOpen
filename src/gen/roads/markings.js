@@ -1,4 +1,5 @@
 // Painted lines, bars and arrows, draped a hair above the pavement.
+import {roadFinish} from './finish.js';
 import {lengthOf,offsetLine,pointAt,project,samples,slice} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {isMinor} from './network.js';
@@ -295,7 +296,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     if (!street && off(mid.x,mid.z)) continue;
     loose.push({path,l,mid,street});
   }
-  const painted=(edge,margin=2)=>!(isMinor(edge) && !edge.roundApproach && !edge.leg || edge.bridge && !structures?.has(edge) || edge.unpaved || !overlaps(edge.box,bounds,edge.half+margin));
+  const painted=(edge,margin=2)=>!(isMinor(edge) && !edge.roundApproach && !edge.leg || edge.bridge && !structures?.has(edge) || edge.unpaved || [1,2].includes(roadFinish(edge)) || !overlaps(edge.box,bounds,edge.half+margin));
   const armOf=(edge,node,end)=>controls.get(node.key)?.arms.find(a=>a.edge===edge && a.end===end);
   // Where each arm's crosswalk lies (metres from the junction along the arm, the survey's crossing where mapped), first for every street:
   // a crosswalk an arm paints past its own short piece lies on the next piece of the street too.
