@@ -25,6 +25,7 @@ import {kindWall,lookOf,portal,skinOf,useOf} from './parts-kinds.js';
 import {storeysBelow} from './ground-storeys.js';
 import {formalApproach,portico,porticoWall} from './parts-portico.js';
 import {civicWing,wingOrder} from './civic-wing.js';
+import {cross} from './worship-tops.js';
 import {formalGrounds} from './formal-grounds.js';
 
 const STONES=WALLS.stone.map(c=>mix(c,[.72,.69,.62],.35)),BRICKS=[...WALLS.brick,...WALLS.brickTan],SILVER=rgb('#c9cac6');
@@ -63,7 +64,7 @@ export function planParts(p,read,tile,mine) {
     else if (s.y0<1 && s.area<5 && H>2.6 && s.span<2.3 && s.length<2.6) s.column=true;
     if (s.shape==='skillion' && s.y0<.5 && s.rh>H*.35 && s.y1<9.5 && s.y1<read.body*.6 && s.area>2 && s.rh/Math.max(.5,wedgeRun(s))>.2 && s.rh/Math.max(.5,wedgeRun(s))<2.2 && style!=='stadium') s.steps=true;
   }
-  if (style==='church') naves(solids,b);
+  if (style==='church' && ['cross','spire'].includes(p.worship?.top)) naves(solids,b);
   if (style==='classical') approach(solids,read,b);
   for (const s of solids) {
     // A compact, raised crown over a tall office block has room for
@@ -347,6 +348,12 @@ function deckFinish(s,parts) {
     code:warm || fin.painted?ROOF.seam:parts.style==='tower' || parts.style==='plain'?ROOF.gravel:ROOF.membrane};
 }
 
+function towerCross(sink,p,s,floor,far) {
+  if (p.worship?.top!=='cross' || s.shape!=='pyramidal' || s.rh<=6) return;
+  const [x,z]=centroid(s.ring);
+  cross(sink,(u,h,o)=>[x+u,h,z+o],floor+s.y1,far);
+}
+
 function roofs(sink,p,list,walls,floor,frame,tile) {
   const {parts,seed}=p,plant=[];
   list.forEach((s,i)=>{
@@ -358,12 +365,7 @@ function roofs(sink,p,list,walls,floor,frame,tile) {
       if (parts.style!=='tower' && !list.some(q=>q!==s && q.y0>s.y1-3 && within(q,...s.top.centre))) finial(sink,...s.top.centre,floor+s.y1-.2,floor+s.y1+Math.max(1.2,Math.min(4,s.span*.18)),Math.max(.09,s.span*.012),s.roofF.colour);
     } else if (s.top.kind!=='flat') {
       facets(sink,s.top,floor,s.roofF,seed,frame);
-      if (parts.style==='church' && s.shape==='pyramidal' && s.rh>6) {
-        const [x,z]=centroid(s.ring),y=floor+s.y1;
-        finial(sink,x,z,y-.3,y+2.6,.1,[.5,.45,.3]);
-        const F=(u,h,o)=>[x+u,h,z+o];
-        box(sink.buf('bldgTrim','all',false),F,-.6,.6,y+1.5,y+1.65,-.06,.06,[.5,.45,.3],[FINISH.metal,0],'');
-      }
+      towerCross(sink,p,s,floor,false);
     } else {
       const rim=deckRim(s,parts.style);
       const deck=deckFinish(s,parts),y=floor+s.y1-rim;
@@ -505,6 +507,7 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
   list.forEach((s,i)=>{
     if (s.column || s.finial) return;
     if (s.seating) {seats.bowl(sink,s,floor,0,'far',tile);return;}
+    towerCross(sink,p,s,floor,true);
     const roof=s.roofF?farRoof(s.roofF.code,s.roofF.colour):null;
     if (s.top.kind==='loft') loft(sink,s,s.top,floor,{...s.roofF,colour:roof},0,'far');
     else if (s.top.kind!=='flat') for (const q of s.top.pieces()) polygon(b,q.poly.map(([x,z])=>[x,floor+q.at(x,z),z]).reverse(),s.steps?farWall(WALL.concrete,s.wallF.colour):roof,null,ROOFED);

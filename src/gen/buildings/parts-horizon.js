@@ -1,4 +1,6 @@
 // What the distant horizon shows of a building drawn as parts: its main masses as plain blocks, domes as two steps.
+import {topPieces} from './worship-plan.js';
+import {PROFILE} from './parts-roof.js';
 import {footOf,LEVEL} from '../../data/building-footprints.js';
 
 // Keep level-only towers and their stepped crowns at the same scale as readParts.
@@ -30,4 +32,23 @@ export function massesOf(b) {
     if (rise>1.5) {block(.78,p.height-rise,p.height-rise*.45);block(.42,p.height-rise*.45,p.height);}
   }
   return out.length?out:[b];
+}
+
+// Flat-shaded horizon blocks only resolve the drum, crown and tower. A crossbar
+// is subpixel here. The slots and dimensions still come from the same footprint.
+export function horizonTops(face,b,top,floor,deck,rise) {
+  for (const q of topPieces(top,b,deck+rise)) {
+    const {x,z,r,kind,y}=q,spire=kind==='cross' || kind==='spire',n=spire?4:8;
+    const profile=spire || kind==='minaret'?PROFILE.cone:PROFILE[kind].filter((p,i)=>i%2===0 || !p[0]);
+    const ring=(k,h)=>Array.from({length:n},(_,i)=>[x+r*k*Math.cos(i*2*Math.PI/n),floor+h,z+r*k*Math.sin(i*2*Math.PI/n)]);
+    let base=ring(profile[0][0],kind==='minaret'?-1:deck-.8);
+    for (const [radius,h] of profile) {
+      const next=ring(radius,y+h*q.rise),colour=h===0?[.7,.68,.62]:kind==='onion'?[.19,.35,.26]:[.09,.10,.11];
+      for (let i=0;i<n;i++) {
+        const j=(i+1)%n;
+        face(radius?[base[j],base[i],next[i],next[j]]:[base[j],base[i],next[i]],colour);
+      }
+      base=next;
+    }
+  }
 }

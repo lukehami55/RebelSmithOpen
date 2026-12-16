@@ -2,7 +2,7 @@
 import {ringEdges,wallQuad,facadeQuad,courtyards,flatRoof,copingEdge,rooftopUnits,roofBox,cap} from './flat.js';
 import {pane,casing,OPEN} from './openings.js';
 import {emitShell,placement,FADE} from './shell.js';
-import {solid,ridgeOf} from './roof.js';
+import {solid} from './roof.js';
 import {decompose} from './wings.js';
 import {gradeAlong} from './site.js';
 import {box,polygon,post} from './mesh.js';
@@ -18,7 +18,8 @@ import {coverFrame,coverHeight,coveredAt} from './covers.js';
 import {island,fuelSpots,forecourtExtras} from './fuel.js';
 import {spaceOf,insideRing} from '../../world/clearance.js';
 import {area,centroid} from './poly.js';
-import {stack} from './houseparts.js';
+import {worshipHall} from './worship-plan.js';
+import {worshipTops} from './worship-tops.js';
 import {storageDoors} from './special.js';
 import {warehouseOffice} from './frontage.js';
 import {courtStock} from './service-courts.js';
@@ -93,9 +94,9 @@ export function schoolGym(p,random) {
 }
 
 /** Schools and civic blocks: brick, ribbon or punched windows, a taller gym or hall, marked entry. */
-export function buildCivic(sink,p,tile,ctx) {
-  const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=Math.max(groundAtFront(tile,edges,g)+.12,g.hi-.8);
-  const full=wallTop(p,floor),pitch=measuredPitch(p,floor) ?? tintedPitch(p,full-floor),top=pitch?floor+pitch.eave:full,h=top-floor,A=Math.abs(area(ring)),{code,colour,trim,painted}=p.finish,roof=painted?{colour:painted,code:p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam}:p.finish.roof;
+export function buildCivic(sink,p,tile,ctx,hall=null) {
+  const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=hall?.floor ?? Math.max(groundAtFront(tile,edges,g)+.12,g.hi-.8);
+  const full=wallTop(p,floor),pitch=hall?hall.pitch:measuredPitch(p,floor) ?? tintedPitch(p,full-floor),top=pitch?floor+pitch.eave:full,h=top-floor,A=Math.abs(area(ring)),{code,colour,trim,painted}=p.finish,roof=painted?{colour:painted,code:p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam}:p.finish.roof;
   const floors=Math.max(1,Math.min(p.massing.storeys,Math.round(h/3.2))),fh=(h-(pitch?.3:1))/floors;
   if (pitch) emitPitch(sink,p,floor,pitch,{style:painted?{...p.style,roof:painted,roofCode:ROOF.seam}:p.style,code,colour,seed});
   else flatRoof(sink,{ring,holes:b.holes ?? [],y:top-.7,parapet:.7,code:roof.code,colour:roof.colour,coping:scale(trim,.75),seed,frame:reg.frame,inner:scale(colour,.8)});
@@ -110,6 +111,7 @@ export function buildCivic(sink,p,tile,ctx) {
       avoid.push([u,v,Math.hypot(w,d)/2+1]);
     }
   }
+  if (hall) for (const q of hall.pieces) avoid.push([...reg.frame.local(q.x,q.z),q.r+1]);
   if (!pitch) rooftopUnits(sink,p,ring,top-.7,random,{per:240,max:20,avoid});
   const front=mainFront(edges),ribbon=random()<.55 || p.clinic,face=front && new Face(front);
   let entry=null;
@@ -184,19 +186,11 @@ export function nameBoard(sink,e,{s,w,y,o},text,colour,most=.5) {
 }
 
 export function buildChurch(sink,p,tile,ctx) {
-  const {reg,random,seed}=p;
-  const dec=reg.orthogonal?decompose(reg.local):null;
-  if (!dec || dec.coverage<.9 || p.f.area>2200) return buildCivic(sink,p,tile,ctx);
-  const g=gradeAlong(tile,reg.ring),floor=Math.max(g.mean+.3,g.hi-.5),place=placement(reg.frame,floor);
-  const {code,colour}=p.finish.church;
+  const {reg,seed}=p,g=gradeAlong(tile,reg.ring),hall=worshipHall(p,g),{floor,height:eave}=hall;
+  worshipTops(sink,p,hall);
+  if (!hall.nave) return buildCivic(sink,{...p,finish:{...p.finish,...p.finish.church}},tile,ctx,hall);
+  const {code,colour}=p.finish.church,solids=hall.pitch.solids,place=placement(reg.frame,floor);
   const style={...p.style,wall:colour,code,trim:rgb('#e6e2d8')};
-  const eave=Math.max(4.2,Math.min(8,p.massing.height*.62));
-  const seen=measuredPitch(p,floor,{over:.4,least:3}),solids=seen?.solids.slice() ?? [];
-  if (!seen) dec.wings.forEach((w,i)=>{
-    const r=w.rect,u=r[2]-r[0],v=r[3]-r[1],short=Math.min(u,v),main=i===0;
-    const slope=Math.min(.95,(main?7:4.2)/(short/2));
-    solids.push(solid({rect:r.slice(),eave:main?eave:Math.max(3,eave*.66),slope,axis:u>=v?'u':'v',type:'gable',over:[.35,.45,.35,.45],storeys:main?2:1}));
-  });
   const {faces}=emitShell(sink,{place,solids,seed,base:g.lo-floor-.5,style,fascia:.24,bandsFor:()=>[{to:-.1,code:WALL.concrete,colour:style.foundation},{code,colour}]});
   for (const f of faces) {
     const F=place.face(f.line),s=solids[f.solid];
@@ -220,22 +214,7 @@ export function buildChurch(sink,p,tile,ctx) {
       }
     }
   }
-  steeple(sink,{p,place,solids,random,seed,colour,code,style,base:g.lo-floor-.5});
   sink.colliders.push({type:'prism',ring:reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:floor+eave,kind:'building'});
-}
-function steeple(sink,{p,place,solids,random,seed,colour,code,style}) {
-  const m=solids[0],[u0,v0,u1,v1]=m.rect,along=m.axis==='u',endHi=p.front===0 || p.front===1,t=1.5;
-  const u=along?(endHi?u1-2.2:u0+2.2):(u0+u1)/2,v=along?(v0+v1)/2:(endHi?v1-2.2:v0+2.2),ridge=ridgeOf(m),y1=ridge+3.2;
-  stack(sink,place,u,v,t,t,m.eave-.5,y1,[WALL.stone,WALL.stucco].includes(code) || p.f.area>900?colour:code===WALL.lap?colour:style.trim,[WALL.stone,WALL.stucco].includes(code) || p.f.area>900?code:WALL.lap,seed);
-  const r=sink.buf('bldgRoof'),tip=[u,v,y1+6+random()*3],o=t+.18,x=[ROOF.shingle*256+seed],P=(a,b,y)=>place.at(a,b,y);
-  const ring=[[u-o,v-o],[u+o,v-o],[u+o,v+o],[u-o,v+o]];
-  for (let i=0;i<4;i++) {
-    const a=ring[i],b=ring[(i+1)%4];
-    polygon(r,[P(b[0],b[1],y1-.1),P(a[0],a[1],y1-.1),P(tip[0],tip[1],tip[2])],style.roof,(_,k)=>[k*1.5,k===2?7:0],x);
-  }
-  const bT=sink.buf('bldgTrim'),F=(s,y,o2)=>place.at(u+s,v+o2,y),c=rgb('#d8d4c8');
-  box(bT,F,-.05,.05,tip[2]-.3,tip[2]+1.7,-.05,.05,c,[FINISH.metal,0],'d');
-  box(bT,F,-.5,.5,tip[2]+.9,tip[2]+1,-.05,.05,c,[FINISH.metal,0],'');
 }
 
 export function buildBarn(sink,p,tile) {

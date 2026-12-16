@@ -34,6 +34,8 @@ const models=[
 ];
 function sample(k,tag,length,width,levels,seed,settings) {
   const t=site(),b={...rectangle(length,width),id:'sample'+seed,kind:tag,levels,height:0,minHeight:0,part:false};
+  if(k==='church' && settings.worship)b.kind=settings.worship;
+  if(k==='church' && ['lds','orthodox'].includes(b.kind)){b.denomination=b.kind;b.kind='church';}
   if(settings.region)t.region.biome=settings.region;
   if(settings.clad)b.facadeMaterial=settings.clad;
   if(settings.wall && settings.wall!=='auto')b.facadeColor=settings.wall;
@@ -66,6 +68,7 @@ export {models,sample};
 export const buildings=models.map(([k,name,tag,length,width,lo,hi,floors,what])=>{
   const [l0,l1,w0,w1]=SPAN[k] ?? [length-2,length+2,width-1,width+1],options=[range('length','Footprint length',l0,l1,.25,length,'m','map'),range('width','Footprint width',w0,w1,.25,width,'m','map')];
   const domestic=['house','rowhouse','townhouse','tripledecker'].includes(k);
+  if(k==='church') options.push(choice('worship','Worship evidence',['church','lds','mosque','orthodox','synagogue','religious'],'map'));
   if(domestic) options.push(choice('clad','Wall material',['siding','brick','stucco','stone','block'],'map'),choice('region','Regional house style',k==='tripledecker'?['midwest','northwest','texas','florida']:['midwest','northeast','south','northwest','texas','florida','desert','california'],'region'));
   // The palettes the planner snaps a mapped or observed colour to.
   const swatch=(list,pick)=>[{value:'auto',label:'Chosen by the game',hexes:['#cfcabd','#8b7b6b','#4f5a60']},...pick.map(([k,i,label])=>({value:paletteHex(list[k][i%list[k].length]),label}))].filter((c,n,all)=>all.findIndex(q=>q.value===c.value)===n);

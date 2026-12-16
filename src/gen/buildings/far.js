@@ -22,6 +22,8 @@ import {farParts} from './parts.js';
 import earcut from 'earcut';
 import {farSkyways} from './skyways.js';
 import {tradeTop} from './trades.js';
+import {worshipHall} from './worship-plan.js';
+import {worshipTops} from './worship-tops.js';
 import {headroom} from './covers.js';
 
 // What each covering averages to once its courses are below a pixel (see shaders/wall.js and roof.js).
@@ -213,21 +215,32 @@ function farBlock(sink,p,tile,plan) {
       return;
     }
     case 'strip': case 'retail': case 'pad': case 'bigbox': case 'warehouse': case 'school': case 'civic': case 'church': case 'barn': {
-      const floor=kind==='barn'?g.hi+.05:kind==='church'?Math.max(g.mean+.3,g.hi-.5):kind==='warehouse'?Math.max(front+.08,g.hi-.8):Math.max(front+.06,g.hi-1.1);
+      const hall=kind==='church'?worshipHall(p,g):null;
+      const floor=hall?hall.floor:kind==='barn'?g.hi+.05:kind==='warehouse'?Math.max(front+.08,g.hi-.8):Math.max(front+.06,g.hi-1.1);
       const code=kind==='church'?finish.church.code:finish.pal?.code ?? finish.code,colour=kind==='church'?finish.church.colour:finish.pal?.wall ?? finish.colour,c=farWall(code,colour);
-      const pitch=p.trade || kind==='warehouse' && p.b.holes?.length?null:kind==='church'?measuredPitch(p,floor,{over:.4,least:3}) ?? steep(p,kind):kind==='barn'?steep(p,kind):measuredPitch(p,floor);
-      const top=p.trade?tradeTop(p,floor):pitch?floor+pitch.eave:wallTop(p,floor,kind==='warehouse'?3:3.2),shop=['strip','retail','pad'].includes(kind),parapet=kind==='bigbox'?1:kind==='warehouse'?.6:.7;
+      const pitch=p.trade || kind==='warehouse' && p.b.holes?.length?null:hall?hall.pitch:kind==='barn'?steepBarn(p):measuredPitch(p,floor);
+      if (hall) {
+        worshipTops(sink,p,hall,{farWall,farRoof});
+        if (hall.nave) {
+          const place=placement(reg.frame,floor);
+          shell(sink,{place,solids:pitch.solids,base:base-floor,fh:3,floors:()=>0,role:()=>'side',colour:()=>c,spacing:()=>3,window:()=>0});
+          roofFacets(sink,place,envelope(pitch.solids),farRoof(style.roofCode,style.roof));
+          return;
+        }
+      }
+      const top=hall?floor+hall.height:p.trade?tradeTop(p,floor):pitch?floor+pitch.eave:wallTop(p,floor,kind==='warehouse'?3:3.2),shop=['strip','retail','pad'].includes(kind),parapet=kind==='bigbox'?1:kind==='warehouse'?.6:.7;
       const windows=e=>shop && e.role==='front' && e.len>4?{bay:kind==='strip'?8.5:7.2,fh:Math.max(3.6,top-floor),rows:1,w:kind==='strip'?7:6,h:2.6,sill:.15,bare:true}:
         (kind==='school' || kind==='civic') && e.len>5?{bay:3.6,fh:(top-floor-.8)/Math.max(1,p.massing.storeys),rows:Math.max(1,p.massing.storeys),w:2.1,h:1.6,sill:.95,bare:true}:null;
-      block(sink,p,{base,floor,top,roofY:pitch?undefined:top-parapet,roof,colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5});
+      const covering=hall && finish.painted?farRoof(p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam,finish.painted):roof;
+      block(sink,p,{base,floor,top,roofY:pitch?undefined:top-parapet,roof:covering,colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5});
       if (pitch) {
         const place=placement(reg.frame,floor),seam=kind==='barn' || kind==='warehouse';
-        roofFacets(sink,place,envelope(pitch.solids),seam?farRoof(ROOF.seam,finish.seam):farRoof(style.roofCode,style.roof));
+        roofFacets(sink,place,envelope(pitch.solids),seam?farRoof(ROOF.seam,finish.seam):hall && finish.painted?covering:farRoof(style.roofCode,style.roof));
         for (const face of wallFaces(pitch.solids)) for (const q of face.spans) {
           if (!q.ground || Math.abs(q.t0-q.t1)<.05) continue;
           wall(sink,place.face(face.line),[[q.s0,pitch.eave-.02],[q.s1,pitch.eave-.02],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);
         }
-      } else decks(sink,p,{y0:top-parapet,colour:c,roof});
+      } else decks(sink,p,{y0:top-parapet,colour:c,roof:covering});
       return;
     }
     case 'canopy': {
@@ -271,9 +284,9 @@ function farBlock(sink,p,tile,plan) {
     }
   }
 }
-function steep(p,kind) {
-  const eave=kind==='church'?Math.max(4.2,Math.min(8,p.massing.height*.62)):Math.max(3.6,p.massing.height*.68);
-  const solids=pitchedSolids(p,{eave,slope:kind==='church'?.85:.42,over:.35,cover:.9,maxRise:kind==='church'?7:5});
+function steepBarn(p) {
+  const eave=Math.max(3.6,p.massing.height*.68);
+  const solids=pitchedSolids(p,{eave,slope:.42,over:.35,cover:.9,maxRise:5});
   return solids && {solids,eave:Math.min(...solids.map(s=>s.eave))};
 }
 
