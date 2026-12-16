@@ -239,9 +239,9 @@ const WAVES=/* glsl */`
     normal=normalize(up-tx*s.x-tz*s.y+flat_*wSpread*.8*graze*graze);
     if (!gl_FrontFacing) normal=-normal;
     float body=wBody.x;
-    // Keep the surveyed tint through tile handover. At the outer overlap both
-    // sheets resolve to the same class colour, including rivers and the sea.
-    vec3 broadTone=wTone(mix(vTone.xy,wDistant[code],smoothstep(1100.,2450.,range)))*mix(.86,1.12,gust);
+    // Beyond the close shore both sheets use the same class tone. Even if
+    // a patch is late the adjoining outer water has the same colour.
+    vec3 broadTone=wTone(mix(vTone.xy,wDistant[code],smoothstep(200.,350.,range)))*mix(.86,1.12,gust);
     #ifndef FAR_WATER
       vec3 tone=wTone(vTone.xy);
       // Shallow water over sand is paler; stirred-up water off a beach is greener.
