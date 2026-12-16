@@ -2,12 +2,36 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cdlCrop,cropTag} from './crop-tags.js';
 import {majority} from './crop-data.js';
+import {cropForms} from '../gen/vegetation/crop-forms.js';
 import {planField} from '../gen/rural/plan-field.js';
 import {fieldFinish,CLASS} from '../gen/ground/cover.js';
 import {SPACING} from '../gen/rural/read-field.js';
 import {imagerySampler} from './imagery.js';
 import {pixelReader} from '../gen/ground/pixels.js';
 import {sampleImagery} from '../gen/vegetation/canopy.js';
+
+test('woody rows expose soil or straw without annual crop stripes',()=>{
+  for (const crop of ['orchard','vineyard']) {
+    assert.equal(fieldFinish({crop},{arid:true}).cls,CLASS.soil);
+    assert.equal(fieldFinish({crop},{biome:'california'}).cls,CLASS.soil);
+    assert.equal(fieldFinish({crop,dormant:true}).cls,CLASS.soil);
+    const humid=fieldFinish({crop},{arid:false});
+    assert.equal(humid.cls,CLASS.dry);
+    assert.equal(humid.lie,255);
+  }
+  assert.equal(fieldFinish({crop:'corn'}).cls,CLASS.crop);
+});
+
+test('the fuller vine canopy stays within its row and the original card budget',()=>{
+  const {near,far}=cropForms().vineyardEnd.build();
+  for (const mesh of [near,far]) {
+    const x=mesh.position.filter((_,i)=>i%3===0);
+    assert.ok(Math.max(...x)-Math.min(...x)>1);
+    assert.ok(Math.max(...x.map(Math.abs))<1.5);
+  }
+  assert.equal(near.index.length/3,64);
+  assert.equal(far.index.length/3,16);
+});
 
 const field={outer:[[0,0],[96,0],[96,96],[0,96]],box:[0,0,96,96],holes:[]};
 test('CDL and named crops choose specific field kits and keep non-crops out',()=>{

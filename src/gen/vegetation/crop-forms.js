@@ -24,9 +24,10 @@ function bundle(name,h,space,rows,length,far) {
   const mesh=new Shape(),random=rng(731+name.length),layer=LAYER['crop_'+name];
   const stalk=name==='corn'||name==='sorghum';
   const fullRows=CROP_BEDS[name][2];
-  const count=far?Math.max(1,Math.round(8/fullRows)):(stalk?26:name==='vegetable'?24:Math.max(8,Math.round(78/fullRows)));
+  // Wider, overlapping vine sprays fill the trellis with fewer cards per bay.
+  const count=far?Math.max(1,Math.round(8/fullRows)):name==='vineyard'?16:(stalk?26:name==='vegetable'?24:Math.max(8,Math.round(78/fullRows)));
   const step=length/count,tall=name==='corn'||name==='sorghum',vine=name==='vineyard';
-  const width=vine?.78:name==='hay'?1.4:space*(tall?1.25:1.03);
+  const width=vine?1.22:name==='hay'?1.4:space*(tall?1.25:1.03);
   for (let i=0;i<rows;i++) for (let j=0;j<count;j++) {
     const x=(i-(rows-1)/2)*space,z=-length/2+(j+.5)*step;
     const drift=(random()-.5)*width*.18,height=h*(.88+.12*random());
@@ -82,7 +83,7 @@ function bundle(name,h,space,rows,length,far) {
       // Stagger crowns and tip their faces across each other. From overhead
       // the plant has depth, and from inside the row there are gaps at its feet.
       const theta=sign*(.46+random()*.50),dx=Math.sin(theta),dz=Math.cos(theta),depth=width*.57;
-      const y0=vine?h*.30:-.04,span=Math.max(width*.93,step*1.28);
+      const y0=vine?h*.24:-.04,span=Math.max(width*.93,step*1.28);
       const x0=x+drift-sign*depth*.14,x1=x+drift+sign*depth,z1=z+(random()-.5)*step*.32;
       const normal=norm([sign*.57,.85,-dx*.3]);
       const v=(side,top)=>mesh.vertex([(top?x1:x0)+side*span*dx,top?height:y0,(top?z1:z)+side*span*dz],normal,

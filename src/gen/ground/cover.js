@@ -332,15 +332,25 @@ function box(src,cols,rows,r) {
 
 // Where no imagery answered, maps still say something.
 /** Finish of one planted field: class, how deep its green, and how its rows lie (0..250 for half a turn; 255: farmed, nobody knows with what). */
-export function fieldFinish({crop,dormant,yaw=0,depth=.6}) {
+export function fieldFinish({crop,dormant,yaw=0,depth=.6},region={}) {
   if (crop==='pasture') return {cls:CLASS.rough,depth:Math.round(255*depth),lie:255};
-  const cls=crop==='bare' || crop==='vineyard' && dormant?CLASS.soil:crop==='grain' || crop==='hay' || dormant?CLASS.dry:CLASS.crop;
+  // The canopy is instanced separately. Dry climates and dormant blocks
+  // expose the soil, while wetter alleys keep a straw-coloured sward.
+  if (crop==='vineyard' || crop==='orchard') {
+    const bare=dormant || region.arid || region.biome==='california';
+    return {cls:bare?CLASS.soil:CLASS.dry,depth:bare?140:40,lie:255};
+  }
+  const cls=crop==='bare'?CLASS.soil:crop==='grain' || crop==='hay' || dormant?CLASS.dry:CLASS.crop;
   return {cls,depth:Math.round(255*(cls===CLASS.crop?depth:cls===CLASS.dry?.2:.55)),lie:Math.round((yaw/Math.PI%1+1)%1*250)};
 }
 function plantedFields(tile,fields) {
   const list=[null,null];
   for (const o of tile.ruralCrops ?? []) {
-    const f=fieldFinish(o);
+    // Use the whole parcel, not the generating tile, to choose the climate.
+    const box=o.shape.box;
+    const region=box && (o.crop==='vineyard' || o.crop==='orchard')?
+      localRegion(tile,(box[0]+box[2])/2,(box[1]+box[3])/2,0):tile.region;
+    const f=fieldFinish(o,region);
     let code=list.findIndex(q=>q && q.cls===f.cls && q.depth===f.depth && q.lie===f.lie);
     if (code<0) {if (list.length>250) continue;code=list.push(f)-1;}
     fillPolygon(fields,[o.shape.outer,...(o.shape.holes ?? [])],code);
