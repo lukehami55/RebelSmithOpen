@@ -7,6 +7,7 @@
 import {toGeo,withinLower48} from '../data/geography.js';
 import * as THREE from 'three';
 import {createAssets} from './assets.js';
+import {createRecovery} from './core/recovery.js';
 import {createInput,controls} from './input.js';
 import {createEffects} from './fx/effects.js';
 import {createBeams} from './fx/beams.js';
@@ -356,6 +357,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     garage.hero.model.setVisible(true);
   }
   function spawn(x,z,heading=0,match=null) {
+    recovery.reset();tried.t=-9;
     const evacuation=match?prepared:null;
     if (match) prepared=null;
     endZombies();
@@ -411,6 +413,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     focus.x=s.x;focus.y=s.y;focus.z=s.z;
   }
 
+  const recovery=createRecovery();
   const tried={t:-9,x:0,z:0};
   /** Righted twice in one place: it is stuck there, and goes back to the road. */
   function wedged(v) {
@@ -451,7 +454,16 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       const v=ride();
       if (i.attack) {if (v.hero && !v.wrecked) {destruct.warm();combat.fireRocket(v);} else hud?.note('Only your own car carries the launcher');}
       if (i.lights) v.toggleLights?.();
-      if (i.right) {if (wedged(v)) return;v.right?.();if (v.hero && !v.wrecked) v.repair();}
+      recovery.update(v,dt);
+      if (i.right && !busy) {
+        const reason=recovery.request(v);
+        if (reason) hud?.note(reason);
+        else {
+          if (wedged(v)) return;
+          v.right?.();
+          if (v.hero && !v.wrecked) v.repair();
+        }
+      }
     } else if (mode==='walk') {
       if (!zombies && i.attack && !walker.state.swimming) {combat.carbine.toggle();destruct.warm();}
     } else {
@@ -535,7 +547,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       glovedModel=v.model;
       glovedModel?.setHands?.(showHands);
     }
-    v.model?.setInside?.(driving && rig.driveView==='cockpit' && !rig.blending);
+    v.model?.setInside?.(rig.inCar && rig.driveView==='cockpit' && !rig.blending);
     // Reachable targets this frame.
     reach.length=0;
     for (const t of traffic.reachable(focus.x,focus.z,310)) reach.push(t);
@@ -553,11 +565,11 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     // At the wheel of a car with a cabin to see into (movement): the player sits in it.
     const cabin=person==='car' && !helm && !garage.active?.wrecked && typeof garage.active?.model?.hideStandIn==='function'?garage.active:null;
     character.setVisible(person==='foot' || Boolean(helm) || Boolean(cabin));
-    if (cabin) {character.drive(cabin.model,{steer:-(cabin.state.steer ?? 0),time});character.setGhost(driving && rig.driveView!=='chase' && !rig.blending);}
+    if (cabin) {character.drive(cabin.model,{steer:-(cabin.state.steer ?? 0),time});character.setGhost(rig.inCar && !rig.blending);}
     gear.update(helm,helm?.stroke ?? 0);
     if (helm) {
       character.sit(helm.seat,helm.state,{phase:helm.stroke,steer:-helm.steer,lean:clamp(helm.state.speed*.012,0,.2),time});
-      character.setGhost(driving && rig.driveView!=='chase' && !rig.blending);
+      character.setGhost(rig.inCar && !rig.blending);
     }
     if (person==='foot') {
       character.update(dt,walker.state,{facing:rig.look.yaw,pitch:rig.look.pitch,weapon:c,strafe:aimed || eyes});

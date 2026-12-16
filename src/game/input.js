@@ -14,7 +14,8 @@ export const controls=[
   ['Driving','Hold to look left or right in hood or cockpit view','key:Q Z',''],
   ['Driving','Headlights','lights','lights'],
   ['Driving','Horn','horn','horn'],
-  ['Driving','Right and repair the car','right',''],
+  ['Driving','Hold to look back','lookBack','lookBack'],
+  ['Driving','Right and repair when slow, stuck or overturned','right','right'],
   ['On foot','Walk','move','move'],
   ['On foot','Sprint','boost','boost'],
   ['On foot','Jump','jump','jump'],
@@ -99,7 +100,7 @@ export function mapInput(raw,mode,targeting=false) {
   const down=(...codes)=>codes.some(c=>k.has(c));
   const x=clamp((down('KeyD','ArrowRight')?1:0)-(down('KeyA','ArrowLeft')?1:0)+pad.lx,-1,1);
   const y=clamp((down('KeyW','ArrowUp')?1:0)-(down('KeyS','ArrowDown')?1:0)-pad.ly,-1,1);
-  const shift=down('ShiftLeft','ShiftRight') || pad.held[5] || pad.held[10];
+  const shift=down('ShiftLeft','ShiftRight') || pad.held[5] || mode!=='drive' && pad.held[10];
   const keyY=(down('KeyW','ArrowUp')?1:0)-(down('KeyS','ArrowDown')?1:0);
   const out={
     moveX:x,moveY:y,
@@ -119,7 +120,8 @@ export function mapInput(raw,mode,targeting=false) {
     out.steer=x;
     out.brake=pad.held[0]?1:0;
     out.handbrake=down('Space') || !!pad.held[2];
-    out.right=p.has('KeyR');
+    out.right=p.has('KeyR') || pad.edge(1);
+    out.lookBack=down('KeyC') || !!pad.held[10];
     out.horn=down('KeyH') || !!pad.held[14];
   } else if (mode==='walk') {
     out.jump=p.has('Space') || pad.edge(0);
