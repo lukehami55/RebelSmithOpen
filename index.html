@@ -11,6 +11,9 @@
 <body>
   <canvas id="scene" tabindex="0" aria-label="World view"></canvas>
   <div id="hud"></div>
-  <script type="module" src="/src/main.js"></script>
+  <script type="module">
+    import {supported} from '/src/ui/startup.js';
+    if (supported({driving:true})) import('/src/main.js');
+  </script>
 </body>
 </html>

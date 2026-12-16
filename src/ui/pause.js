@@ -23,6 +23,7 @@ export function createPause({settings,controls,hour,season,here,waypoint,onResum
   const root=el('section',{className:'pause',hidden:true,role:'dialog','aria-modal':'true','aria-label':'Paused'},column,side);
   let panel='home',time=null,year=null,finder=null,map=null,mapJob=0,place=null,why='',chosenBox=null;
 
+  const units=()=>settings.find(s=>s.key==='units')?.get();
   const foot=()=>html('p',{className:'hints'},`<span>${glyph('nav')}Move</span><span>${glyph('select')}Select</span><span>${glyph('back')}${panel==='home'?'Resume':'Back'}</span>`);
   const back=()=>btn('Back',{className:'quiet back',onclick:()=>show('home')});
 
@@ -38,7 +39,7 @@ export function createPause({settings,controls,hour,season,here,waypoint,onResum
       return [brand(true),
         el('header',{},el('p',{className:'kicker',textContent:why || 'Paused'}),el('h1',{textContent:at.street || title}),el('p',{className:'lead',textContent:at.street?place.name:rest.join(', ')})),
         el('div',{className:'stack'},btn('Resume',{className:'primary wide',onclick:onResume,'data-first':''},glyph('resume')),inMatch?.()?btn('Leave Zombies',{className:'wide',onclick:()=>onLeave()}):btn('Choose a destination',{className:'wide',onclick:()=>show('destination')})),
-        m?el('section',{className:'way'},el('div',{},el('h2',{textContent:'Waypoint'}),el('b',{textContent:m.title}),away(at,m)),
+        m?el('section',{className:'way'},el('div',{},el('h2',{textContent:'Waypoint'}),el('b',{textContent:m.title}),away(at,m,units())),
           el('div',{className:'row'},btn(m.hidden?'Show':'Hide',{className:'small',onclick() {waypoint.toggle();show('home','[data-way]');},'data-way':''}),btn('Clear',{className:'small quiet',onclick() {waypoint.clear();show('home');}}))):null,
         time.root,year?.root,
         el('div',{className:'more'},el('button',{type:'button',className:'text',textContent:'Settings',onclick:()=>show('settings')}),el('button',{type:'button',className:'text',textContent:'Controls',onclick:()=>show('controls')}),full),
@@ -46,7 +47,7 @@ export function createPause({settings,controls,hour,season,here,waypoint,onResum
     },
     destination() {
       chosenBox=el('section',{className:'chosen',hidden:true});
-      finder=createFinder({inline:true,near:here,player:here,onGo:p=>choice(p,true),onClear:()=>{chosenBox.hidden=true;map?.clear();},onChoose(p,{fly}) {map?.show(p,{fly,zoom:p.exact || !p.kind || p.kind==='house'?15.5:p.kind==='street'?14.5:11.5});choice(p);},placeholder:'Search an address or place'});
+      finder=createFinder({inline:true,units:units(),near:here,player:here,onGo:p=>choice(p,true),onClear:()=>{chosenBox.hidden=true;map?.clear();},onChoose(p,{fly}) {map?.show(p,{fly,zoom:p.exact || !p.kind || p.kind==='house'?15.5:p.kind==='street'?14.5:11.5});choice(p);},placeholder:'Search an address or place'});
       return [back(),el('h1',{textContent:'Where to?'}),finder.root,chosenBox,el('p',{className:'or',textContent:'Search, or click the map.'}),foot()];
     },
     settings:()=>[back(),el('h1',{textContent:'Settings'}),el('div',{className:'settings'},...settings.map(setting)),foot()],
@@ -70,7 +71,7 @@ export function createPause({settings,controls,hour,season,here,waypoint,onResum
   function choice(p,focus=false) {
     const at=here(),d=metres(at,p);
     chosenBox.hidden=false;
-    chosenBox.replaceChildren(el('b',{textContent:p.title || p.name}),el('small',{textContent:p.detail ?? ''}),el('p',{className:'from',textContent:`${say(d)} ${compass(bearingTo(at,p))} of you`}),
+    chosenBox.replaceChildren(el('b',{textContent:p.title || p.name}),el('small',{textContent:p.detail ?? ''}),el('p',{className:'from',textContent:`${say(d,units())} ${compass(bearingTo(at,p))} of you`}),
       el('div',{className:'two'},btn('Mark it and travel',{className:'primary',onclick:()=>onTravel(p,'mark'),'data-first':''}),btn('Teleport there',{className:'line',onclick:()=>onTravel(p,'teleport')})));
     if (focus) chosenBox.querySelector('button').focus();
     else if (document.documentElement.dataset.device==='pad') chosenBox.querySelector('button').focus();

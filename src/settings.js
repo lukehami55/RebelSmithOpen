@@ -8,7 +8,7 @@ export const SETTINGS=[
   {key:'quality',label:'Quality',note:'Takes effect after a reload',options:[['low','Low'],['balanced','Balanced'],['high','High']]},
   {key:'fov',label:'Field of view',min:50,max:85,step:1},
   {key:'compass',label:'Minimap',options:[['heading','Heading up'],['north','North up']]},
-  {key:'units',label:'Units',options:[['imperial','Miles'],['metric','Kilometres']]},
+  {key:'units',label:'Units',options:[['imperial','Imperial'],['metric','Metric']]},
   {key:'hands',label:'Driving gloves',options:[['on','On'],['off','Off']]},
   {key:'weather',label:'Weather',options:[['clear','Clear'],['storm','Storm']]},
   {key:'markets',label:'Plaza markets',note:'Single player · Reload to apply',options:[['off','Off'],['on','On']]},
@@ -17,22 +17,28 @@ export const SETTINGS=[
 const DEFAULTS={hands:'on',weather:'clear',markets:'off',quality:'balanced',fov:60,sound:'on',hour:10.2,compass:'heading',units:'imperial'};
 
 // A discrete card gets the high tier unless the player has chosen.
-function guess() {
+let detected;
+export function graphicsTier() {
+  if (detected!==undefined) return detected;
+  detected=null;
   try {
     const gl=document.createElement('canvas').getContext('webgl2'),ext=gl?.getExtension('WEBGL_debug_renderer_info');
+    if (!gl) return null;
+    detected=DEFAULTS.quality;
     const name=ext?String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)):'';
     gl?.getExtension('WEBGL_lose_context')?.loseContext();
-    if (/RTX|GTX 1[06-9]|Radeon RX|Apple M[1-9] (Pro|Max|Ultra)|Arc A/.test(name)) return 'high';
+    if (/RTX|GTX 1[06-9]|Radeon RX|Apple M[1-9] (Pro|Max|Ultra)|Arc A/.test(name)) detected='high';
   } catch {/* keep the default */}
-  return DEFAULTS.quality;
+  return detected;
 }
 
 export function loadSettings(params) {
   let saved={};
   try {saved=JSON.parse(localStorage.getItem('rebelsmith-openworld') ?? '{}');} catch {/* private window */}
-  const out={...DEFAULTS,quality:saved.quality ?? guess(),...saved};
+  const out={...DEFAULTS,quality:saved.quality ?? graphicsTier() ?? DEFAULTS.quality,...saved};
   if (TIERS[params.get('quality')]) out.quality=params.get('quality');
   if (!TIERS[out.quality]) out.quality='balanced';
+  if (out.units!=='metric') out.units='imperial';
   const hour=params.get('hour');
   if (hour?.trim() && Number.isFinite(Number(hour))) out.hour=Number(hour);
   const weather=params.get('weather') ?? out.weather;

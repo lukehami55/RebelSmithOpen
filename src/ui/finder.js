@@ -10,11 +10,11 @@ import {createKeyboard} from './osk.js';
 const ARROW='<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 .8 10.6 11 6 8.6 1.4 11z"/></svg>';
 export const isBare=name=>/^[-\d., ]+$/.test(name);
 /** Distance and direction from a place to another, as a small node. */
-export function away(from,to) {
+export function away(from,to,units) {
   if (!from) return null;
   const deg=bearingTo(from,to),m=metres(from,to);
   const n=html('span',{className:'away'},`${ARROW}<b></b> ${compass(deg)}`);
-  n.querySelector('b').textContent=say(m);
+  n.querySelector('b').textContent=say(m,units);
   n.querySelector('svg').style.transform=`rotate(${deg.toFixed(0)}deg)`;
   return n;
 }
@@ -23,7 +23,7 @@ export function away(from,to) {
  * near(): {lat,lon} that suggestions lean to, or null. player(): where distances are measured from, or null.
  * onChoose(place,{fly}) a place was picked; onClear() it was let go; onGo(place) Enter on a picked place.
  */
-export function createFinder({near,player=()=>null,onChoose,onClear,onGo,action=null,inline=false,placeholder='Address, place or lat, lon'}) {
+export function createFinder({near,units,player=()=>null,onChoose,onClear,onGo,action=null,inline=false,placeholder='Address, place or lat, lon'}) {
   const input=el('input',{type:'text',className:'find-input',placeholder,autocomplete:'off',spellcheck:false,enterKeyHint:'search','aria-label':'U.S. address',role:'combobox','aria-expanded':'false','aria-controls':'suggestions','aria-autocomplete':'list','data-osk':''});
   const clear=el('button',{type:'button',className:'clear',textContent:'×','aria-label':'Clear',hidden:true});
   const list=el('ul',{className:`suggest${inline?' inline scroll':''}`,id:'suggestions',role:'listbox',hidden:true}),status=el('p',{className:'status',role:'status'});
@@ -55,7 +55,7 @@ export function createFinder({near,player=()=>null,onChoose,onClear,onGo,action=
     items=found;
     const from=player();
     list.replaceChildren(...found.map((p,i)=>el('li',{id:`s${i}`,role:'option','aria-selected':'false',onmousedown:e=>e.preventDefault(),onmouseenter:()=>mark(i)},
-      el('button',{type:'button',tabIndex:inline?0:-1,onclick:()=>choose(p)},el('span',{className:'words'},el('b',{textContent:p.title || p.name}),el('small',{textContent:resultDetail(p,notice)})),away(from,p)))));
+      el('button',{type:'button',tabIndex:inline?0:-1,onclick:()=>choose(p)},el('span',{className:'words'},el('b',{textContent:p.title || p.name}),el('small',{textContent:resultDetail(p,notice)})),away(from,p,units)))));
     list.hidden=!found.length;
     input.setAttribute('aria-expanded',String(found.length>0));
     at=-1;
