@@ -106,4 +106,15 @@ Node 22.12 or later. The build in `dist/` is a static site.
 | `src/game` | vehicle, walking, drone, traffic, people, combat, HUD, audio |
 | `tools/look` | repeatable captures, play-throughs, frame cost, steadiness |
 
-The rules every part follows are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Credits: [ATTRIBUTION](public/ATTRIBUTION.txt).
+The rules every part follows are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Licence
+
+Copyright (c) 2026 Luke Hamilton. All rights reserved.
+
+RebelSmith OpenWorld is [proprietary](LICENSE). Viewing this public repository grants no licence.
+Copying, modifying, distributing or selling the software requires express written permission from Luke Hamilton.
+
+Third-party components retain their own licences. See [ATTRIBUTION.txt](public/ATTRIBUTION.txt) and
+[Third-Party-Licenses.txt](public/Third-Party-Licenses.txt). The vector tile decoding and local metre
+projection adapted from Jerry Xie's World Explorer remain under its [MIT licence](public/World-Explorer-LICENSE.txt).

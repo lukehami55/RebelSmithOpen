@@ -4,6 +4,7 @@ import {outsideMessage} from '../data/lower48.js';
 import {addressAt,search,suggest,coverageNotice,resultDetail} from '../ui/places.js';
 import {FARTHEST,NEAREST,distanceText} from './rules.js';
 import {brand,el} from './dom.js';
+import {creditsLink} from '../ui/dom.js';
 import {grade} from './lie.js';
 
 const metres=(a,b)=>Math.hypot((a.lat-b.lat)*111320,(a.lon-b.lon)*111320*Math.cos(a.lat*Math.PI/180));
@@ -181,7 +182,7 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
   const root=el('section',{className:'sheet setup'},
     el('div',{className:'sheet-main'},brand(),
       el('div',{},el('p',{className:'kicker',textContent:ball.name}),el('h1',{textContent:title})),
-      form,disc?.panel ?? el('div',{className:'pins',role:'group','aria-label':'Pins'},...ROWS.map(([which])=>rows[which].row)),estimate?el('div',{},status,estimate,practiceRow):status,play),
+      form,disc?.panel ?? el('div',{className:'pins',role:'group','aria-label':'Pins'},...ROWS.map(([which])=>rows[which].row)),estimate?el('div',{},status,estimate,practiceRow):status,play,creditsLink()),
     el('div',{className:'sheet-side'},mapBox,note));
   if (ball.id==='frisbee') {
     const mode=el('div',{className:'disc-tabs'});

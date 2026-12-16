@@ -2,7 +2,7 @@
 import {createFinder,away} from './finder.js';
 import {createSeasonControl,createTimeControl} from './time-control.js';
 import {controlsList} from './controls-list.js';
-import {brand,btn,el,html} from './dom.js';
+import {brand,btn,creditsLink,el,html} from './dom.js';
 import {glyph} from './glyphs.js';
 import {say,compass,metres,bearingTo} from '../game/nav/geo.js';
 
@@ -41,7 +41,8 @@ export function createPause({settings,controls,hour,season,here,waypoint,onResum
         m?el('section',{className:'way'},el('div',{},el('h2',{textContent:'Waypoint'}),el('b',{textContent:m.title}),away(at,m)),
           el('div',{className:'row'},btn(m.hidden?'Show':'Hide',{className:'small',onclick() {waypoint.toggle();show('home','[data-way]');},'data-way':''}),btn('Clear',{className:'small quiet',onclick() {waypoint.clear();show('home');}}))):null,
         time.root,year?.root,
-        el('div',{className:'more'},el('button',{type:'button',className:'text',textContent:'Settings',onclick:()=>show('settings')}),el('button',{type:'button',className:'text',textContent:'Controls',onclick:()=>show('controls')}),full),note,foot()];
+        el('div',{className:'more'},el('button',{type:'button',className:'text',textContent:'Settings',onclick:()=>show('settings')}),el('button',{type:'button',className:'text',textContent:'Controls',onclick:()=>show('controls')}),full),
+        note,creditsLink(),foot()];
     },
     destination() {
       chosenBox=el('section',{className:'chosen',hidden:true});

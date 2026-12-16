@@ -60,6 +60,8 @@ button,input,select{font:inherit;color:inherit}
 .places button:hover{color:var(--ice);border-color:var(--gunmetal)}
 .row{display:flex;flex-wrap:wrap;gap:.6rem}
 .credit{font-size:.8rem;color:#78818b}
+.credits-link{align-self:flex-start;font-size:.85rem;color:#c8ced5;white-space:nowrap;text-underline-offset:.18em}
+.credits-link:hover{color:var(--neon)}
 .launch-switch{display:none}
 .locations{display:contents}
 .lobby{display:grid;gap:.6rem}
@@ -119,7 +121,7 @@ button,input,select{font:inherit;color:inherit}
   .sheet-side .map-note{top:.6rem;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   .sheet-side .map .maplibregl-ctrl-group button{width:44px;height:44px}
   .sheet-side .map .maplibregl-ctrl-bottom-right{bottom:env(safe-area-inset-bottom);right:env(safe-area-inset-right)}
-  .credit{display:none}
+  .credit span{display:none}
   .find{flex-wrap:wrap}.field{flex-basis:100%}.find .btn.primary{flex:1}
 }
 @media (prefers-reduced-motion:reduce){.pin.drop svg{animation:none}}

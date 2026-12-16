@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {discHud} from './disc/hud.js';
 import {feet} from './disc/course.js';
 import {brand,el} from './dom.js';
+import {creditsLink} from '../ui/dom.js';
 import {distanceText} from './rules.js';
 import {createShotPlan} from './shot-plan.js';
 
@@ -26,7 +27,7 @@ export function createHud({ball,onAim,onMenu,onResume,onRestart,onSetup,charge=n
 
   const button=(text,f,primary=false)=>el('button',{type:'button',className:primary?'btn primary':'btn',onclick:f},el('span',{textContent:text}));
   const kicker=el('p',{className:'kicker'}),heading=el('h1'),line=el('p',{className:'lead'}),resume=button('Resume',onResume,true),again=button('Play again',onRestart),elsewhere=button('New location',onSetup);
-  const card=el('section',{className:'sheet over',hidden:true,role:'dialog','aria-modal':'true'},el('div',{className:'card'},brand(),kicker,heading,line,el('div',{className:'row'},resume,again,elsewhere)));
+  const card=el('section',{className:'sheet over',hidden:true,role:'dialog','aria-modal':'true'},el('div',{className:'card'},brand(),kicker,heading,line,el('div',{className:'row'},resume,again,elsewhere),creditsLink()));
   document.body.append(root,card,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));
 
   const disc=discOptions?discHud({root,flight:ball.flight,onSetup,onRestart,...discOptions}):null;

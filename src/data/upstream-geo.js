@@ -1,4 +1,4 @@
-// Adapted from World Explorer src/global_tiles.js (MIT, see LICENSE).
+// Adapted from Jerry Xie's World Explorer src/global_tiles.js (MIT, see public/World-Explorer-LICENSE.txt).
 import {Layer, tagsOf, textOf} from './mvt-tags.js';
 
 export function computeWorldOrigin(lat, lon, displayName = "Coordinates", streetName = "") {

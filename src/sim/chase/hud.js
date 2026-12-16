@@ -1,5 +1,6 @@
 import './hud.css';
 import {brand,el} from '../dom.js';
+import {creditsLink} from '../../ui/dom.js';
 import {distanceText} from '../rules.js';
 import {recap} from './recap.js';
 
@@ -21,7 +22,7 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
   const newRoute=()=>button('New route',()=>onSetup());
   const modal=el('section',{className:'sheet over',hidden:true,role:'dialog','aria-modal':'true','aria-labelledby':'chase-title'},
     el('div',{className:'card'},brand(),el('p',{className:'kicker',textContent:'Getaway'}),el('h1',{id:'chase-title',textContent:'Chase paused'}),line,
-      el('div',{className:'row'},resume,button('Retry route',onRetry),newRoute())));
+      el('div',{className:'row'},resume,button('Retry route',onRetry),newRoute()),creditsLink()));
 
   const title=el('h1',{id:'chase-verdict'}),distance=el('b'),count=el('b'),condition=el('b');
   const stat=(value,label)=>el('div',{},value,el('span',{textContent:label}));
