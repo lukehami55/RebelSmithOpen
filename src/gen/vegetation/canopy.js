@@ -1,5 +1,6 @@
 // Finds tree crowns in aerial imagery. Trees are vegetation that is darker and
 // rougher than mown grass and throws shadow; lawn and crops are smooth.
+import {missingTap} from '../../data/imagery.js';
 import {boxBlur,distanceInside,makeGrid,otsu} from './raster.js';
 
 const STEP=.5;
@@ -49,6 +50,7 @@ function sampleBlocks(blocks,grid,out) {
       }
       if (!held) continue;
       const u=(x-west)*ku-.5,v=(z-north)*kv-.5,ii=Math.floor(u),jj=Math.floor(v),a=u-ii,b=v-jj,o=(jj*size+ii)*4,q=o+size*4,c=1-a,d=1-b;
+      if (held.masked && missingTap(rgb,o,q,a,b)) continue;
       const r=(rgb[o]*c+rgb[o+4]*a)*d+(rgb[q]*c+rgb[q+4]*a)*b,g=(rgb[o+1]*c+rgb[o+5]*a)*d+(rgb[q+1]*c+rgb[q+5]*a)*b,bl=(rgb[o+2]*c+rgb[o+6]*a)*d+(rgb[q+2]*c+rgb[q+6]*a)*b;
       const sum=r+g+bl+1;
       valid[k]=1;

@@ -5,9 +5,9 @@ import {headlands} from './headlands.js';
 import {labelFields} from './label-fields.js';
 import {clamp,inside,sampleLight,subset,touches} from './layout.js';
 
-export const HEIGHT={corn:2.3,soybean:.65,grain:.8,cotton:.95,vegetable:.32,sorghum:1.65,plasticulture:.18,bare:.10,hay:.32};
-export const ROWS={grain:8,hay:3,bare:6};
-export const SPACING={corn:.78,soybean:.64,grain:.38,cotton:.95,vegetable:.8,sorghum:.76,plasticulture:1.55,bare:.66,hay:4.8,orchard:6.5,vineyard:2.9};
+export const HEIGHT={rice:.92,sugarcane:3.2,corn:2.3,soybean:.65,grain:.8,cotton:.95,vegetable:.32,sorghum:1.65,plasticulture:.18,bare:.10,hay:.32};
+export const ROWS={rice:8,grain:8,hay:3,bare:6};
+export const SPACING={rice:.30,sugarcane:1.5,pasture:0,corn:.78,soybean:.64,grain:.38,cotton:.95,vegetable:.8,sorghum:.76,plasticulture:1.55,bare:.66,hay:4.8,orchard:6.5,vineyard:2.9};
 
 // A structure tensor votes on the stripe normal. Two separated transects must repeat before
 // overriding the nominal row width. This rejects a lone shadow, headland or road edge.
@@ -104,7 +104,7 @@ function decision(tile,p,other,fromLabels=false) {
   if (!woody && !tag && labels && labels.share<.5) return null;
   let crop=woody ?? tag ?? labels?.crop ?? (fromLabels || SPACING[p.cls]?p.cls:null);
   // Nothing says what is grown: the ground is farmed, but no rows are invented for it.
-  if (!crop || p.cls==='meadow' && crop!=='hay') return null;
+  if (!crop || p.cls==='meadow' && crop!=='hay' && crop!=='pasture') return null;
   // The label outline is a moving window. Its local extent must never set
   // the colour, growth or direction of rows shared with the next owner.
   const figures=fromLabels?null:evidenceOf(tile).polygon({id:`field:${key}`,outer:p.outer,holes:p.holes ?? [],box:p.box},{inset:8});
@@ -132,12 +132,12 @@ function decision(tile,p,other,fromLabels=false) {
   const direction=parseFloat(p.raw?.direction);
   if (Number.isFinite(direction)) yaw=(180-direction)*Math.PI/180;
   yaw=((Math.round(yaw*180/Math.PI)%180+180)%180)*Math.PI/180;
-  const pitch=crop==='farmland'?0:clamp(parseFloat(p.raw?.row_spacing) || (crop==='orchard'?measurement.across:null) || SPACING[crop],.28,12);
+  const pitch=crop==='farmland' || crop==='pasture'?0:clamp(parseFloat(p.raw?.row_spacing) || (crop==='orchard'?measurement.across:null) || SPACING[crop],.28,12);
   const depth=clamp(.36+(fresh ?? .1)*1.5+(DEPTH[crop] ?? 0),.08,.95);
   // The plants are as deep a green as the ground beneath them is drawn (render/ground-materials.js).
   const tint=TINT[crop]?.map((v,k)=>v*([1.24,1.12,1][k]*(1-depth)+[.76,.9,.98][k]*depth)*(fromLabels?[.91,.74,.80][k]:1)) ?? [1,1,1];
-  if (dormant && /^(soybean|cotton|vegetable|sorghum|corn)$/.test(crop)) crop='bare';
-  const annual=/^(corn|sorghum|soybean|cotton|vegetable|grain)$/.test(crop);
+  if (dormant && /^(soybean|cotton|vegetable|sorghum|corn|rice|sugarcane)$/.test(crop)) crop='bare';
+  const annual=/^(corn|sorghum|soybean|cotton|vegetable|grain|rice|sugarcane)$/.test(crop);
   // Only annual rows are also painted into the ground in whole centimetres.
   const across=annual && pitch<=2.55?Math.round(pitch*100)/100:pitch;
   const growth=dormant && annual?.48:clamp(.86+(fresh ?? 0)*1.2,.6,1);
@@ -148,7 +148,7 @@ function decision(tile,p,other,fromLabels=false) {
 }
 const DEPTH={soybean:.14,cotton:-.1,sorghum:-.1,vegetable:-.04};
 // Linear multipliers that bring the leaf atlas to the tone of a field seen from above.
-const TINT={corn:[.62,.74,.6],soybean:[.5,.56,.5],vegetable:[.6,.62,.56],vineyard:[.8,.8,.75],grain:[.65,.6,.7],hay:[.8,.8,.8],sorghum:[.8,.62,.7],cotton:[.85,.72,.8]};
+const TINT={rice:[.55,.82,.54],sugarcane:[.54,.83,.58],corn:[.62,.74,.6],soybean:[.5,.56,.5],vegetable:[.6,.62,.56],vineyard:[.8,.8,.75],grain:[.65,.6,.7],hay:[.8,.8,.8],sorghum:[.8,.62,.7],cotton:[.85,.72,.8]};
 
 /** Ground under fields and the avenues between them, as cover.js reads it: what lies over comes last. */
 export const groundOf=({out,lanes})=>[...out.slice().reverse(),...lanes.map(shape=>({crop:shape.bare?'bare':'vegetable',shape,box:shape.box}))];

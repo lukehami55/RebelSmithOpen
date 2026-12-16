@@ -21,16 +21,20 @@ export function majority(shape,code) {
   const [w,n,e,s]=shape.box,grid=makeGrid([Math.floor(w/STEP)*STEP,Math.floor(n/STEP)*STEP,Math.ceil(e/STEP)*STEP,Math.ceil(s/STEP)*STEP],STEP);
   if (!grid.size || grid.size>65536) return null;
   const mask=new Uint8Array(grid.size),votes=new Map();
-  let total=0,planted=0;
+  let total=0,planted=0,pasture=0;
   fillPolygon(grid,mask,[shape.outer,...(shape.holes ?? [])],1);
   for (let k=0;k<mask.length;k++) if (mask[k]) {
     const c=code(grid.x(k%grid.width),grid.z(Math.floor(k/grid.width)));
     if (c<0) return null;
     total++;
     const crop=cdlCrop(c);
+    if (crop==='pasture') {pasture++;continue;}
     if (crop) {planted++;votes.set(crop,(votes.get(crop) ?? 0)+1);}
   }
   if (!total) return null;
+  // CDL 176 also covers native prairie. Only use it as a finish for an
+  // existing field lacking a positive crop identification.
+  if (!planted && pasture) return {crop:'pasture',share:pasture/total};
   return {crop:[...votes].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null,share:planted/total};
 }
 

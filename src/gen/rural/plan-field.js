@@ -1,6 +1,6 @@
 import {fieldRuns} from './field-runs.js';
 import {hashString} from '../../core/rng.js';
-import {FORM_SIZE} from '../vegetation/species.js';
+import {FORM_SIZE,treeHabitat} from '../vegetation/species.js';
 import {area,at,clamp,inside,lattice,put,recipe,rect,touches,unit,unitAt} from './layout.js';
 import {HEIGHT,ROWS} from './read-field.js';
 
@@ -8,7 +8,7 @@ export function planField(obs,tile,options={}) {
   const {shape,box}=obs,crop=options.crop ?? obs.crop,yaw=options.yaw ?? obs.yaw;
   const r=recipe(crop,obs.id);
   // Unknown and fallow parcels have a ground finish only.
-  if ((crop==='bare' || crop==='farmland') && !options.crop) return r;
+  if ((crop==='bare' || crop==='farmland' || crop==='pasture') && !options.crop) return r;
   const orchard=crop==='orchard',vine=crop==='vineyard',across=options.across ?? obs.across;
   const n=orchard?1:vine?4:ROWS[crop] ?? 6;
   const along=orchard?(options.along ?? obs.along):vine?(options.along ?? 12):Math.max(8,49/(across*n));
@@ -37,7 +37,7 @@ export function planField(obs,tile,options={}) {
   }
   const fits=(x,z)=>inside(shape,x,z) && !obstacles.some(p=>inside(p,x,z)) && !fields.some(p=>inside(p,x,z));
   lattice(box,yaw,across*n,along,(x,z)=>{
-    if (unitAt(tile?.origin,x,z,11)<gap || !fits(x,z)) return;
+    if (unitAt(tile?.origin,x,z,11)<gap || !fits(x,z) || tile.region && !treeHabitat(tile,x,z)) return;
     const form=options.form ?? (/pear|pistachio/.test(shape.raw?.trees ?? '')?'linden':'ornamental');
     const h=options.height ?? obs.height ?? clamp(4.1*stage,2,5),rad=Math.min(across,along)*.40*(.9+unitAt(tile?.origin,x,z,1)*.13);
     put(r,'veg:'+form,x,z,unitAt(tile?.origin,x,z,3)*6.28,{sx:rad/FORM_SIZE[form][1],sz:rad/FORM_SIZE[form][1],sy:h/FORM_SIZE[form][0],r:.15,h,tint:[.9,1,.81],margin:rad*.65});

@@ -1,5 +1,6 @@
 // Pictures read in bulk. The same numbers imagerySampler gives, both bands in one look, with no closure per point: kits read
 // hundreds of thousands of points a tile. Anything that only looks like an imagery sampler (tests, the far mosaic) is asked point by point.
+import {missingTap} from '../../data/imagery.js';
 const BLOCK=512,readers=new WeakMap();
 
 /**
@@ -34,13 +35,14 @@ class BlockReader {
     if (!block) return;
     const [w,n,e,s]=block.bounds;
     this.size=block.size;this.west=w;this.north=n;this.ku=block.size/(e-w);this.kv=block.size/(s-n);
-    this.rgb=block.rgb;this.cir=block.cir;
+    this.masked=block.masked;this.rgb=block.rgb;this.cir=block.cir;
   }
   at(x,z) {
     const cx=Math.floor(x/BLOCK),cz=Math.floor(z/BLOCK);
     if (cx!==this.bx || cz!==this.bz) this.find(cx,cz);
     if (!this.held) {this.v=this.nir=NaN;return false;}
     const rgb=this.rgb,cir=this.cir,size=this.size,u=(x-this.west)*this.ku-.5,v=(z-this.north)*this.kv-.5,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=(j*size+i)*4,q=o+size*4,c=1-a,d=1-b;
+    if (this.masked && missingTap(rgb,o,q,a,b)) {this.v=this.nir=NaN;return false;}
     this.r=(rgb[o]*c+rgb[o+4]*a)*d+(rgb[q]*c+rgb[q+4]*a)*b;
     this.g=(rgb[o+1]*c+rgb[o+5]*a)*d+(rgb[q+1]*c+rgb[q+5]*a)*b;
     this.b=(rgb[o+2]*c+rgb[o+6]*a)*d+(rgb[q+2]*c+rgb[q+6]*a)*b;
@@ -53,6 +55,7 @@ class BlockReader {
     if (cx!==this.bx || cz!==this.bz) this.find(cx,cz);
     if (!this.held) return false;
     const rgb=this.rgb,size=this.size,u=(x-this.west)*this.ku-.5,v=(z-this.north)*this.kv-.5,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=(j*size+i)*4,q=o+size*4,c=1-a,d=1-b;
+    if (this.masked && missingTap(rgb,o,q,a,b)) {this.v=this.nir=NaN;return false;}
     this.r=(rgb[o]*c+rgb[o+4]*a)*d+(rgb[q]*c+rgb[q+4]*a)*b;
     this.g=(rgb[o+1]*c+rgb[o+5]*a)*d+(rgb[q+1]*c+rgb[q+5]*a)*b;
     this.b=(rgb[o+2]*c+rgb[o+6]*a)*d+(rgb[q+2]*c+rgb[q+6]*a)*b;

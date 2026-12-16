@@ -8,7 +8,7 @@ import {area,touches} from './layout.js';
 const STEP=16;
 const annual=code=>{
   const crop=cdlCrop(code);
-  return crop && !/^(orchard|vineyard|bare)$/.test(crop)?crop:null;
+  return crop && !/^(orchard|vineyard|bare|pasture)$/.test(crop)?crop:null;
 };
 
 // Sample disjoint patches. A dark tree has shade and high contrast within
