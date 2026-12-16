@@ -1,3 +1,5 @@
+import {numberParam} from '../src/core/query.js';
+import {benchPoint} from './query.js';
 // Buildings kit on real tiles under the game's own sky, sun cascades, probe and ground.
 // ?at=lat,lon&r=1 (tile radius)&lidar=0&lod=all|far&night=0..1&quality=balanced&frontage
 // Scripts drive it through window.bench.
@@ -16,17 +18,17 @@ import {createBuildingMaterials} from '../src/gen/buildings/materials.js';
 import {uprights,landmarkEvidence} from '../src/gen/landmarks/index.js';
 import {createBuildingPrototypes} from '../src/gen/buildings/prototypes.js';
 
-const q=new URLSearchParams(location.search),at=(q.get('at') ?? '45.0369,-93.4172').split(',').map(Number),R=Number(q.get('r') ?? 1);
+const q=new URLSearchParams(location.search),at=benchPoint(q,[45.0369,-93.4172]),R=Math.floor(numberParam(q,'r',1,0,2));
 const hud=document.getElementById('hud'),quality=q.get('quality') ?? 'balanced';
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(1);renderer.setSize(innerWidth,innerHeight);
 renderer.outputColorSpace=THREE.SRGBColorSpace;
-renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=Number(q.get('exposure') ?? .78);
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=numberParam(q,'exposure',.78,0,8);
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
 document.body.append(renderer.domElement);
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,.25,14000);
 scene.fog=new THREE.FogExp2('#ffffff',.00024);
-const night=Number(q.get('night') ?? 0),uniforms={uNight:{value:night}};
+const night=numberParam(q,'night',0,0,1),uniforms={uNight:{value:night}};
 const sky=await createSky(renderer,scene,{url:'/assets/sky/daylight.hdr'});
 scene.environmentIntensity=.8*(1-night*.95);
 sky.probe.intensity=.7*(1-night*.94);

@@ -9,6 +9,7 @@ import {coursePicker} from './disc/setup.js';
 import {createBasketView,clearDecorativeGolf,enableSound,rattle} from './disc/view.js';
 import {toWorld} from '../data/geography.js';
 import {loadSettings,TIERS} from '../settings.js';
+import {radiusParam} from '../core/query.js';
 import {projectileFrom} from './projectiles.js';
 import {launchOf,readShot,worldVelocity} from './shot.js';
 import {createBall} from './ball.js';
@@ -66,7 +67,7 @@ function become(name) {state=name;tell();}
 // --- a place -----------------------------------------------------------------
 async function build() {
   const [{createStage},{createArena},{createBallView},{createTargetView},{createFollow}]=await Promise.all([import('./stage.js'),import('./arena.js'),import('./ball-view.js'),import('./target-view.js'),import('./follow.js')]);
-  const made=await createStage({canvas,settings,tier,base:import.meta.env.BASE_URL,radius:Number(params.get('radius')) || 0,initialRadius:disc?240:Infinity});
+  const made=await createStage({canvas,settings,tier,base:import.meta.env.BASE_URL,radius:radiusParam(params,tier.radius),initialRadius:disc?240:Infinity});
   arena=createArena(made.world);
   source=createMapSource(made.world);
   play=createBall(ball,createContact(ball,arena,obstacle));
@@ -123,7 +124,7 @@ async function open(chosen) {
   ballView.show(false);targetView.hide();
   solidBy=0;
   stage.open(place);
-  if (disc) stage.world.radius=Math.min(Number(params.get('radius')) || tier.radius,Math.max(240,chosen.length+35));
+  if (disc) stage.world.radius=Math.min(radiusParam(params,tier.radius),Math.max(240,chosen.length+35));
   source.open(stage.origin);
   [target.x,target.z]=toWorld(pins.target.lat,pins.target.lon,stage.origin);
   target.y=0;

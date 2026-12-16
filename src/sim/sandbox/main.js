@@ -4,6 +4,7 @@
 import '../sim.css';
 import {PerspectiveCamera} from 'three';
 import {loadSettings,TIERS} from '../../settings.js';
+import {radiusParam} from '../../core/query.js';
 import {tierOf} from '../../game/settings.js';
 import {PROJECTILES,groundOf,projectileFrom} from '../projectiles.js';
 import {launchOf,readShot,worldVelocity} from '../shot.js';
@@ -76,7 +77,7 @@ function become(name) {state=name;tell();}
 async function build() {
   const [{createStage},{createArena},{createDestruction},{createEffects},{createField},{createWrecks},{createDiscView},{createCamera},{createSound},{rehearse},{createMinimap},{createFullMap},{createBeacon}]=await Promise.all([import('../stage.js'),import('../arena.js'),
     import('../../game/destruction/index.js'),import('../../game/fx/effects.js'),import('./field.js'),import('./wrecks.js'),import('./disc-view.js'),import('./camera.js'),import('./sound.js'),import('./rehearse.js'),import('./minimap.js'),import('./fullmap.js'),import('../../game/nav/beacon.js')]);
-  const made=await createStage({canvas,settings,tier,base:import.meta.env.BASE_URL,radius:Number(params.get('radius')) || 0,rest:restGrass}),detail=tierOf(settings.quality).detail;
+  const made=await createStage({canvas,settings,tier,base:import.meta.env.BASE_URL,radius:radiusParam(params,tier.radius),rest:restGrass}),detail=tierOf(settings.quality).detail;
   arena=createArena(made.world);
   const {view}=arena;
   whole(view);
@@ -687,7 +688,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 // The kits load while the place is being chosen.
 setTimeout(()=>{building ??= build();building.catch(()=>{building=null;});},1200);
-const at=params.get('at')?.split(',').map(Number);
+const at=params.get('at')?.split(',',3).map(Number);
 if (at?.length===2 && withinLower48(...at)) open({start:{lat:at[0],lon:at[1],name:null}});
 else if (at) setup.say('This link is outside the lower 48. Pick another location.',true);
 
