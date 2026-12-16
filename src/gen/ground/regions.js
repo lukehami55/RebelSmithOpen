@@ -1,6 +1,7 @@
 // Partitions the window into non-overlapping ground regions. Order of ownership:
 // water, streets, through walks, lots, driveways, other walks, courts, then open ground.
 import {roadLook} from '../../core/roadlook.js';
+import {metres} from '../../data/road-facts.js';
 import {samples,slice,lengthOf,project} from '../../core/line.js';
 import {overlaps,insidePolygon,extent} from '../../data/geography.js';
 import {accessCorridor,reserveDrives} from '../roads/approaches.js';
@@ -104,7 +105,28 @@ export function roundReturn(streets) {
   return Math.max(1.55,Math.min(4.5,ring.half*1.35,arm.half*1.3,arm.length*.2));
 }
 
-function streetCorridors(edges,nodes,imagery,box,buildings,through) {
+// The pin locates a standard bulb. A loop retains a central island and a 5.5 m circulating lane.
+// An explicitly drawn loop already has its own corridor.
+export function turnaround(node,edge,pins,buildings) {
+  if (edge.bridge || edge.link || edge.service==='driveway' || edge.service==='parking_aisle' ||
+      !/^(residential|living_street|service|unclassified|tertiary|track)$/.test(edge.cls)) return null;
+  let pin=null,near=5;
+  for (const p of pins) {
+    const d=Math.hypot(node.x-p.x,node.z-p.z);
+    if (d<near) {near=d;pin=p;}
+  }
+  if (!pin) return null;
+  const {x,z,tags}=pin,loop=tags.highway==='turning_loop';
+  const normal=isMinor(edge)?8:edge.cls==='living_street'?9.5:edge.cls==='tertiary'?15:12.8;
+  const wanted=metres(tags.diameter)/2 || (loop?Math.max(11,normal):normal);
+  const radius=Math.min(19,wanted,wallGap(buildings,x,z,22)-1.5);
+  if (radius<Math.max(edge.half+1.2,5)) return null;
+  // A very short stub cannot fit a lane approach to an island.
+  return {x,z,radius,island:loop && radius>=7.5 && edge.length>radius+near+3?radius-5.5:0};
+}
+
+function streetCorridors(edges,nodes,imagery,box,buildings,through,survey) {
+  const pins=(survey?.nodes ?? []).filter(p=>/^turning_(circle|loop)$/.test(p.tags.highway)),centres=[];
   const curbed=[],open=[],lots=[],drives=[];
   for (const edge of edges) {
     if (!overlaps(edge.box,box,20) || edge.bridge) continue;
@@ -123,7 +145,19 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through) {
     if (node.x<box[0]-20 || node.x>box[2]+20 || node.z<box[1]-20 || node.z>box[3]+20) continue;
     const here=node.edges.filter(({edge})=>!edge.bridge);
     if (node.edges.length===1 && here.length===1) {
-      const shape=bulb(node,here[0].edge,imagery,buildings);
+      const edge=here[0].edge,end=turnaround(node,edge,pins,buildings);
+      if (end) {
+        const {x,z,radius,island}=end,reach=Math.min(edge.length,radius+12);
+        const stem=edge.a===node?slice(edge.points,0,reach):slice(edge.points,edge.length-reach,edge.length);
+        const shape=fillet(union(circle(x,z,radius,48),corridor(stem,edge.half)),Math.min(5,radius*.35));
+        (isMinor(edge)?lots:edge.curbed?curbed:open).push(shape);
+        if (island) {
+          centres.push(circle(x,z,island,36));
+          node.loop=end;
+        }
+        continue;
+      }
+      const shape=bulb(node,edge,imagery,buildings);
       if (shape) (here[0].edge.curbed?curbed:open).push(fillet(union(shape,corridor(here[0].edge.points,here[0].edge.half)),6));
       continue;
     }
@@ -148,7 +182,7 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through) {
     target.push(entrance && through.length?subtract(joined,through):joined);
   }
   for (const {edge,ring} of tapers(nodes)) if (!edge.bridge && overlaps(edge.box,box,20)) (edge.curbed?curbed:open).push(polygonRegion([{outer:ring}]));
-  return {curbed:union(...curbed),open:union(...open),lots,drives};
+  return {curbed:union(...curbed),open:union(...open),lots,drives,centres};
 }
 function sharpTurn([a,b]) {
   const u=heading(a.edge,a.out?'a':'b'),v=heading(b.edge,b.out?'a':'b');
@@ -203,7 +237,7 @@ export function* regionSteps(tile,network,frontage,site) {
   const window=rectRegion(padded);
   const plan=planWalks(tile,network);
   const through=union(...plan.lines.filter(l=>l.beside || l.crossing).map(l=>corridor(l.points,l.half,{cap:'round'})));
-  const streets=streetCorridors(edges,nodes,imagery,padded,vectors.nearBuildings ?? [],through);
+  const streets=streetCorridors(edges,nodes,imagery,padded,vectors.nearBuildings ?? [],through,vectors.surveyed);
   // The street engine's junction outlines (gen/streets2, when it plans the streets) close what lies between the arms' corners.
   const held=engineJunctions(tile,edges,padded);
   if (held.length) for (const curbed of [true,false]) {
@@ -345,6 +379,12 @@ export function* regionSteps(tile,network,frontage,site) {
     streets.open=subtract(streets.open,accessBeds);
     islands.push(...accessIslands);
   }
+  if (streets.centres.length) {
+    const core=union(...streets.centres);
+    streets.curbed=subtract(streets.curbed,core);
+    streets.open=subtract(streets.open,core);
+    streets.lots=streets.lots.map(lot=>subtract(lot,core));
+  }
   const kerbs=turnKerbs(edges,controls,padded);
   if (kerbs.length) {
     streets.curbed=union(streets.curbed,intersect(kerbs,streets.open));
@@ -402,7 +442,7 @@ export function* regionSteps(tile,network,frontage,site) {
   // Stop a lot at the back of the verge. Only an actual aisle can carry its pavement
   // across the planting strip. A lot polygon touching the street is not a driveway.
   const buffer=verge.length?subtract(offset(verge,.18),...streets.lots):[];
-  const lots=front.length || accessBeds.length?dropSmall(subtract(paved0,front,buffer,accessBeds),2):paved0;
+  const lots=front.length || accessBeds.length || streets.centres.length?dropSmall(subtract(paved0,front,buffer,accessBeds,...streets.centres),2):paved0;
   const own=garageDrives(tile,edges,union(all,lots));
   const drives0=dropSmall(subtract(intersect(union(...streets.drives,...own),window),
     all,lots,water,accessBeds,offset(footprints,-.15)),2),drives=front.length?dropSmall(subtract(drives0,front),2):drives0;

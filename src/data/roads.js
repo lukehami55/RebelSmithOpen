@@ -19,7 +19,7 @@ const parse=value=>{
   try {return JSON.parse(value) ?? [];} catch {return [];}
 };
 // What the surveyor's own tags say of a street's lanes, calming and crossings.
-const STREET=/^(cycleway|busway|bus:lanes|psv:lanes|lanes|separation|traffic_calming|junction|crossing|crossing_ref|tactile_paving|school_zone|rumble_strip|bus_bay|give_way)(:|$)/;
+const STREET=/^(surface|embankment|tunnel|cycleway|busway|bus:lanes|psv:lanes|lanes|separation|traffic_calming|junction|crossing|crossing_ref|tactile_paving|school_zone|rumble_strip|bus_bay|give_way)(:|$)/;
 const streetTagsOf=t=>Object.fromEntries(Object.entries(parse(t.source_tags)).filter(([key])=>STREET.test(key)));
 const list=value=>{const v=parse(value);return Array.isArray(v)?v:[];};
 
@@ -315,11 +315,16 @@ export function readWays(segments,origin,bounds) {
       const item={...common,...kept,id:located || whole && pieces.length>1?`${id}@${piece.from.toFixed(6)}`:part || k?`${id}#${part}.${k}`:id,points,joints,box:pbox,read:readFrom(pieces,k)};
       if (rail) {if (!item.tunnel && !item.disused && !/subway|monorail|funicular/.test(t.class ?? '')) rails.push({...item,kind:t.class});return;}
       // A short way at street level beneath a building: an arcade, a lane through a block, a porte-cochere.
-      const passage=(item.tunnel || item.covered) && !item.bridge && item.level===0 && /^(service|residential|unclassified|living_street|tertiary)$/.test(t.class) && lengthOf(points)<90;
-      if (DRIVE.has(t.class)) roads.push({...item,passage,tunnel:item.tunnel && !passage,cls:t.class,link:sub==='link' || piece.link,service:t.class==='service'?sub:''});
+      const explicit=common.streetTags.tunnel==='yes';
+      // Whole-way fallback only. Linear flags take priority on a mixed segment.
+      if (explicit && !/is_tunnel/.test(JSON.stringify(t.road_flags))) item.tunnel=true;
+      const passage=!explicit && (item.tunnel || item.covered) && !item.bridge && item.level===0 && /^(service|residential|unclassified|living_street|tertiary)$/.test(t.class) && lengthOf(points)<90;
+      if (DRIVE.has(t.class)) roads.push({...item,...(item.tunnel?{complete:whole}:{}),passage,tunnel:item.tunnel && !passage,cls:t.class,link:sub==='link' || piece.link,service:t.class==='service'?sub:''});
       else if (WALK.has(t.class)) paths.push({...item,cls:t.class==='path' && item.cycleDesignated?'cycleway':t.class,sidewalk:sub==='sidewalk',crosswalk:sub==='crosswalk' || sub==='cycle_crossing'});
     }));
   }
   // A named street being rebuilt is still the street: whether it lies there yet is seen in the picture (gen/roads/network.js).
-  return {roads:roads.filter(r=>!(r.construction && !(r.name && REBUILT.test(r.cls))) && !r.tunnel && !r.indoor),paths:paths.filter(p=>!p.tunnel),rails};
+  const active=roads.filter(r=>!(r.construction && !(r.name && REBUILT.test(r.cls))) && !r.indoor);
+  // Keep bores out of the surface graph, its grading, land clearance and road paint.
+  return {roads:active.filter(r=>!r.tunnel),tunnels:active.filter(r=>r.tunnel),paths:paths.filter(p=>!p.tunnel),rails};
 }

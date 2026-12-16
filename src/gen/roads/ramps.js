@@ -4,7 +4,7 @@ import {overlaps} from '../../data/geography.js';
 import {Outline} from '../ground/drives/apron.js';
 import {signedDistance} from '../ground/distance.js';
 import {crossingOf} from '../streetscape/crossings.js';
-import {circle,intersect,toRing} from '../ground/clip.js';
+import {polygonRegion,circle,intersect,toRing} from '../ground/clip.js';
 
 const DEPTH=.61,PAD=[.86,.64,.18];
 
@@ -27,7 +27,40 @@ export function rampsOf(controls,crossings=[]) {
 }
 // Centre the flush opening on the actual kerb. Offsetting a disk up the
 // ramp narrowed its usable throat, especially where the curb bends away.
-export const rampOpenings=(ramps,[w,n,e,s])=>ramps.filter(r=>r.x>w-4 && r.x<e+4 && r.z>n-4 && r.z<s+4).map(r=>circle(r.x,r.z,1.65,16));
+export function rampOpenings(ramps,[w,n,e,s]) {
+  return ramps.filter(r=>r.x>w-4 && r.x<e+4 && r.z>n-4 && r.z<s+4).map(r=>{
+    if (!r.axis) return circle(r.x,r.z,1.65,16);
+    const [tx,tz]=r.axis;
+    // Flush throat behind a 1.83 m pad, 1.9 m run and flared sides.
+    const at=(u,v)=>[r.x+u*tx+v*tz,r.z+u*tz-v*tx];
+    return polygonRegion([{outer:[at(-1.55,-.85),at(1.55,-.85),at(1.55,.35),
+      at(.95,1.9),at(-.95,1.9),at(-1.55,.35)]}]);
+  });
+}
+
+// A mapped crossing can lack a control arm (mid-block, or the second leg on a
+// tight corner). Use the actual entries for both the depressed curb and the pad.
+export function crossingRamps(landings,paths,pavement,bounds) {
+  const out=landings.map(({x,z,ux,uz,hit})=>({x,z,dx:-ux,dz:-uz,hit}));
+  const mapped=paths.filter(p=>p.crosswalk && !p.bridge && (!p.box || overlaps(p.box,bounds,4)));
+  if (!out.length && !mapped.length) return out;
+  const outline=new Outline(pavement);
+  for (const {points,streetTags} of mapped) for (let i=1;i<points.length;i++) {
+    for (const [a,b] of [[points[i-1],points[i]],[points[i],points[i-1]]]) {
+      const hit=outline.enter(a,b);
+      if (!hit) continue;
+      const {x,z,tx,tz}=hit;
+      const same=out.find(r=>Math.hypot(r.x-x,r.z-z)<2 && r.dz*tx-r.dx*tz>.7);
+      if (same) {if (streetTags?.tactile_paving==='no') same.noPad=true;continue;}
+      out.push({x,z,dx:-tz,dz:tx,hit,noPad:streetTags?.tactile_paving==='no'});
+    }
+  }
+  for (const r of out) {
+    const h=r.hit;
+    if (h) r.axis=outline.along(r.x,r.z,h.tx,h.tz,1.2);
+  }
+  return out;
+}
 
 // Clip a sidewalk triangle in panel coordinates, interpolating height at every cut.
 // The walk is triangulated on a 2 m grid. Re-sampling the continuous curb slope
@@ -135,7 +168,7 @@ export function warningPads(meshes,ramps,paths,bounds,regions,curb,surfaceAt,cro
   }
   for (const r of ramps) {
     const {x,z,dx,dz}=r;
-    if (near(x,z)) put(outline.enter([x-dx*.5,z-dz*.5],[x+dx*.5,z+dz*.5]),false,r);
+    if (!r.noPad && near(x,z)) put(r.hit ?? outline.enter([x-dx*.5,z-dz*.5],[x+dx*.5,z+dz*.5]),false,r);
   }
   // One mapped crossing may run round a corner or across multiple carriageways.
   for (const {points,streetTags} of mapped) if (streetTags?.tactile_paving!=='no') for (let i=1;i<points.length;i++) {

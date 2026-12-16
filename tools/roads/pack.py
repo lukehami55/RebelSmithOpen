@@ -23,8 +23,8 @@ Z, SZ = 12, 7
 csv.field_size_limit(2**31 - 1)
 SIDE = 1 << (Z - SZ)
 NODE_HIGHWAY = {'crossing', 'traffic_signals', 'stop', 'give_way', 'mini_roundabout', 'turning_circle', 'turning_loop', 'traffic_calming'}
-# Carried by Overture already (speed_limits, road_surface, flags, level): used here to match, not shipped.
-DROP = {'highway', 'surface', 'maxspeed', 'bridge', 'layer', 'tactile_paving', 'button_operated', 'traffic_signals:sound', 'traffic_signals:vibration'}
+# Carried by Overture already (speed_limits, flags, level): used here to match, not shipped.
+DROP = {'highway', 'maxspeed', 'bridge', 'layer', 'tactile_paving', 'button_operated', 'traffic_signals:sound', 'traffic_signals:vibration'}
 HPMS_FIELDS = ['f', 'ft', 'L', 'dl', 'lw', 'mt', 'mw', 'st', 'sr', 'sl', 'tl', 'tr', 'pk', 'a', 'df', 'sp', 'ac', 'bs']
 CSV_FIELDS = ['f_system', 'facility_type', 'through_lanes', 'dir_through_lanes', 'lane_width', 'median_type', 'median_width', 'shoulder_type',
               'shoulder_width_r', 'shoulder_width_l', 'turn_lanes_l', 'turn_lanes_r', 'peak_parking', 'aadt', 'dir_factor', 'speed_limit',
