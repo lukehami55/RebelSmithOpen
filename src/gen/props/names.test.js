@@ -6,10 +6,10 @@ import {lampFrontage} from './index.js';
 import {poleKinds} from '../../render/props-poles.js';
 import {merge} from '../../render/props-shapes.js';
 
-function onMast(name,distances,yaw=0) {
+function onMast(name,distances,yaw=0,span=null) {
   const arm={dir:[0,1],edge:{name:'State Street'}},across={dir:[1,0],edge:{name}};
   const sink=new Sink();
-  roadNames({height:()=>0},sink).mast({arms:[arm,across]},arm,[0,0],yaw,{distances,reach:Math.max(...distances)+.4});
+  roadNames({height:()=>0},sink).mast({arms:[arm,across]},arm,[0,0],yaw,{distances,reach:Math.max(...distances)+.4},span);
   return sink.output().meshes;
 }
 
@@ -30,6 +30,18 @@ test('mast legends fit real openings between heads and stay above the travel lan
   for (const [name,distances] of [['',[4]],['State Street',[4]],['Oak Road',[.75,1.7]]]) {
     assert.equal(onMast(name,distances).length,0);
   }
+});
+
+test('a wire span retains the street legend with both hangers reaching the cable',()=>{
+  const span={elevation:d=>6.5-.88*(d/12)*(1-d/12)};
+  const meshes=onMast('Main Street',[8.2,1.1,4.7],0,span);
+  assert.ok(meshes.some(m=>m.material==='bldgSign'));
+  const {position:p}=meshes.find(m=>m.material==='bldgTrim'),tips=new Set();
+  for (let i=0;i<p.length;i+=3) if (p[i+1]>6) {
+    assert.ok(Math.abs(p[i+1]-span.elevation(-p[i]))<.004);
+    tips.add(p[i+1]);
+  }
+  assert.equal(tips.size,2);
 });
 
 test('inferred street lamps stop at an open field while served frontages keep them',()=>{

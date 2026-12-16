@@ -130,7 +130,7 @@ export function generateProps(tile) {
       if (mine) rows.add('wire.span',pole[0],tile.height(...pole)+6.5,pole[1],Math.atan2(-rx,-rz),{sy:span.rise,sz:span.length});
     }
     if (corner) masts.push(corner);
-    if (mine && corner && !span) say.mast(plan,arm,corner,yaw,site);
+    if (mine && corner) say.mast(plan,arm,corner,yaw,site,span);
     if (!cabinets.has(plan.cluster) && corner) {
       const spot=put.settle('utility.cabinet',corner[0]+rx*1.6+ex*1.2,corner[1]+rz*1.6+ez*1.2,rx,rz,{yaw,max:4});
       if (spot) {place('utility.cabinet',spot,yaw,{},.45,1.5);cabinets.add(plan.cluster);}

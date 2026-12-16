@@ -92,7 +92,7 @@ export function roadNames(tile,sink,put) {
         lettering(sink,(u,v,o=0)=>[spot[0]+nz*u+nx*o,y+v,spot[1]-nx*u+nz*o],0,h-.06,.12,bladeText(text).toUpperCase(),WHITE,.86,.0165,.045);
     },
     /** The name of the street ahead, on the plate that hangs from a signal's arm. */
-    mast(plan,arm,corner,yaw,site) {
+    mast(plan,arm,corner,yaw,site,span=null) {
       const name=plan.arms.filter(a=>a.edge.name && a.edge.name!==arm.edge.name && Math.abs(a.dir[0]*arm.dir[0]+a.dir[1]*arm.dir[1])<.75).map(a=>a.edge.name)[0];
       if (!name) return;
       const text=bladeText(name),slot=mastSlot(text,site);
@@ -104,7 +104,9 @@ export function roadNames(tile,sink,put) {
       polygon(b,[F(-w,5.08,.014),F(w,5.08,.014),F(w,5.59,.014),F(-w,5.59,.014)],WHITE,null,SHEET);
       polygon(b,[F(-w+.025,5.105,.019),F(w-.025,5.105,.019),F(w-.025,5.565,.019),F(-w+.025,5.565,.019)],GREEN,null,SHEET);
       for (const s of [-w*.62,w*.62]) {
-        const t=(center-s)/site.reach,top=t<.13?5.73+.214*t/.13:5.94+.05*t;
+        // Keep the legend level. The two hangers reach the cable independently.
+        const t=(center-s)/site.reach,top=span?span.elevation(center-s)-ground(...corner):
+          t<.13?5.73+.214*t/.13:5.94+.05*t;
         box(b,F,s-.034,s+.034,5.59,top,-.025,.011,GALV,METAL,'ud');
       }
       lettering(sink,F,0,5.18,.275,text,[.98,1,.98],width-.38,.032,.075);
