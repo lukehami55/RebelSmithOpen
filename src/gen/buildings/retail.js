@@ -16,19 +16,30 @@ import {mainFront} from './frontage.js';
 import {promenadeFront} from './promenade-front.js';
 import {wharfWall} from './waterfront.js';
 
+// Both shells use the same eave, rise and setback. The skirt wraps a
+// recessed deck, including on sites with no measured pitched roof.
+export function retailRoof(p,floor) {
+  const form=p.brand?p.finish.form:'',full=wallTop(p,floor,3.6);
+  if (form!=='mansard') {
+    const pitch=form==='parapet' && p.obs?.flat!==false?null:measuredPitch(p,floor);
+    return {pitch,top:pitch?floor+pitch.eave:full};
+  }
+  const high=p.obs?.good?p.obs.ground+Math.max(p.obs.ridge,p.obs.p95 ?? 0)-floor:Math.max(5,full-floor);
+  const top=floor+Math.max(2.7,Math.min(3.5,p.obs?.good && p.obs.eave>2.4?p.obs.ground+p.obs.eave-floor+.15:3));
+  const {rise}=skirt2(high,top,floor),[w,n,e,s]=p.reg.box;
+  return {top,high,skirt:{y1:top+rise,over:.6,inset:Math.min(Math.min(e-w,s-n)*.2,rise*.75)}};
+}
+
 export function buildRetail(sink,p,tile,ctx) {
   const {random,reg,seed,kind}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),r=p.brand?recipeById(p.brand):null;
-  const floor=groundAtFront(tile,edges,g)+.06,form=r?p.finish.form:'',skirt=form==='mansard';
-  const measured=skirt?null:measuredPitch(p,floor),pitch=form==='parapet' && p.obs?.flat!==false?null:measured,full=wallTop(p,floor,3.6);
-  // A skirt stands on the walls: what the survey calls the eave, or about three metres.
-  const high=p.obs?.good?p.obs.ground+Math.max(p.obs.ridge,p.obs.p95 ?? 0)-floor:Math.max(5,full-floor),eave=Math.max(2.7,Math.min(3.5,p.obs?.good && p.obs.eave>2.4?p.obs.ground+p.obs.eave-floor+.15:3));
-  const top=skirt?floor+eave:pitch?floor+pitch.eave:full,parapet=kind==='bigbox'?1:.75,roofY=top-parapet;
+  const floor=groundAtFront(tile,edges,g)+.06,form=r?p.finish.form:'';
+  const {skirt,pitch,high,top}=retailRoof(p,floor);
+  const parapet=kind==='bigbox'?1:.75,roofY=top-parapet;
   const base=g.lo-.6,{pal,roof}=p.finish,holes=p.b.holes ?? [],tint=p.finish.tint ?? pal.coping;
   let deck=roofY;
   if (skirt) {
-    const q=skirt2(high,top,floor),y1=top+q.rise,short=Math.min(reg.box[2]-reg.box[0],reg.box[3]-reg.box[1]);
-    deck=y1-.8;
-    mansard(sink,{ring,holes,y0:top,y1,roofY:deck,over:.6,inset:Math.min(short*.2,(y1-top)*.75),tint,trim:rgb('#e6e2d8'),deck:roof.colour,seed,frame:reg.frame});
+    deck=skirt.y1-.8;
+    mansard(sink,{ring,holes,y0:top,...skirt,roofY:deck,tint,trim:rgb('#e6e2d8'),deck:roof.colour,seed,frame:reg.frame});
     rooftopUnits(sink,p,ring,deck,random,{per:110,max:8,avoid:[]});
   } else if (pitch) emitPitch(sink,p,floor,pitch,{style:p.finish.tint?{...p.style,roof:tint,roofCode:2}:p.style,code:pal.code,colour:pal.wall,seed});
   else {
@@ -37,7 +48,7 @@ export function buildRetail(sink,p,tile,ctx) {
     const avoid=raisedDecks(sink,p,{y0:roofY,code:pal.code,colour:pal.wall,roof});
     rooftopUnits(sink,p,ring,roofY,random,{per:kind==='bigbox'?420:150,max:kind==='bigbox'?26:14,avoid});
   }
-  const main=mainFront(edges),sole=kind==='pad' || kind==='retail' && p.biz?.anchor && p.biz.tenants.length<2,drive=edges[p.driveThrough?.edge];
+  const main=mainFront(edges),sole=kind==='pad' || kind==='retail' && p.biz?.anchor && (p.biz.tenants.length<2 || p.biz.storefront),drive=edges[p.driveThrough?.edge];
   for (const e of edges) {
     const grade=s=>{const [x,z]=e.at(s,.4);return tile.height(x,z);},o={floor,top,roofY,pal,random,seed,kind,pitch,grade,form,high};
     const front=e.role==='front' && e.len>4.2,visibleSide=e.role==='side' && e.len>4 && (kind==='pad' || kind==='retail') && (p.lots?.[e.side] ?? 0)>.1;
@@ -205,7 +216,7 @@ export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
   wallQuad(sink,e,0,e.len,low,hi,code,pal.wall,seed,{top,floor});
   wallQuad(sink,e,0,e.len,hi,top,code,pal.upper,seed,{top,floor});
   const n=Math.max(1,Math.round(e.len/9.2)),b=sink.buf('bldgTrim','all',false),x=[FINISH.concrete,0],pier=mix(pal.wall,pal.upper,.5);
-  const portal=main && e.len>14,w=portal?Math.min(e.len*.36,20):0;
+  const portal=main && e.len>14,w=portal?Math.min(e.len*.36,r?.entryWidth ?? 20):0;
   const c=portal?Math.max(w/2+1,Math.min(e.len-w/2-1,p.door?.s ?? e.len*(.3+.4*random()))):0;
   if (e.role!=='rear') for (let i=0;i<=n;i++) {
     const s=e.len*i/n;
@@ -215,7 +226,7 @@ export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
   box(b,e.F,0,e.len,hi-.1,hi+.1,0,.2,pal.upper,x,'b');
   if (portal) {
     // Entrance portal standing proud of the box.
-    const d=1.6,up=top+1.3,B=sink.buf('bldgWall');
+    const d=1.6,up=top+(r?.entryLift ?? 1.3),B=sink.buf('bldgWall');
     const G=e.F,a=c-w/2,z=c+w/2,head=floor+3.6,gap=Math.min(w*.62,9);
     const quad=(pts,u)=>polygon(B,pts,pal.accent,(_,i)=>u[i],[1,WALL.eifs*256+seed]);
     const uv=(x0,y0,x1,y1)=>[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];

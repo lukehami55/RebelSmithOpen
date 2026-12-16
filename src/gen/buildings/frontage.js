@@ -54,7 +54,7 @@ export function pickupWindow(p,roads,branded) {
     if (!queue && (!branded || r.service && r.service!=='service' || r.name)) continue;
     if (r.box && p.b?.box && (r.box[0]>p.b.box[2]+7 || r.box[2]<p.b.box[0]-7 || r.box[1]>p.b.box[3]+7 || r.box[3]<p.b.box[1]-7)) continue;
     for (const e of edges) {
-      let support=0,weight=0,centre=0;
+      let support=0,weight=0,centre=0,distance=0;
       for (let i=1;i<r.points.length;i++) {
         const [x,z]=r.points[i-1],[u,v]=r.points[i],dx=u-x,dz=v-z;
         const ds=dx*e.rx+dz*e.rz,dn=dx*e.nx+dz*e.nz;
@@ -65,11 +65,11 @@ export function pickupWindow(p,roads,branded) {
         const gap=(x-e.b[0])*e.nx+(z-e.b[1])*e.nz+dn*(s-a)/ds;
         if (gap<1.35 || gap>(queue?6.4:5.1)) continue;
         const w=(hi-lo)/(1+Math.abs(gap-2.5)+Math.abs(dn/ds)*4);
-        support+=hi-lo;weight+=w;centre+=s*w;
+        support+=hi-lo;weight+=w;centre+=s*w;distance+=gap*w;
       }
       if (support<(queue?3:6)) continue;
       const s=Math.max(1.75,Math.min(e.len-1.75,centre/weight)),score=weight+(queue?20:0);
-      if ((!best || score>best.score) && ![1,2.5,4].some(d=>inside(...e.at(s,d),p.reg.ring))) best={score,window:at(e,s)};
+      if ((!best || score>best.score) && ![1,2.5,4].some(d=>inside(...e.at(s,d),p.reg.ring))) best={score,window:{...at(e,s),laneGap:distance/weight}};
     }
   }
   if (best) return best.window;

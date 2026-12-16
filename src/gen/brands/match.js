@@ -16,6 +16,7 @@ function findRecipe(place) {
     if (!t) continue;
     const r=BRANDS.find(q=>q.match.test(t));
     // A name alone must be in the right line of work: "Shell Knob Dental" is no filling station.
+    if (r?.id==='caseys' && /bar|pub|cater/.test(place.category)) continue;
     if (r && (text===place.brand || suits(r,place) && t.split(' ').length<6)) return r;
   }
   return recipeById(commercialType(place));
@@ -27,6 +28,8 @@ function suits(r,place) {
   const kinds=[place.category,...(place.kinds ?? [])].join(' ');
   if (!kinds.trim()) return true;
   if (r.hotel) return LINES.stay.test(kinds);
+  // A convenience store may be indexed under its pizza counter.
+  if (r.id==='caseys' && /pizza_restaurant|pizza_delivery_service/.test(kinds)) return true;
   if (r.fuel) return LINES.fuel.test(kinds) || LINES.shop.test(kinds);
   if (r.id==='usps') return LINES.post.test(kinds);
   if (/wellsfargo|chase|bofa|usbank|pnc|tdbank/.test(r.id)) return LINES.money.test(kinds);
@@ -115,7 +118,7 @@ export function assignPlaces(buildings,places) {
       // convenience chain may have a higher place confidence and its own
       // canopy, even when the two stations share an entrance.
       const direct=d<1 && place.confidence>=.75 && /gas_station|fueling_station|truck_stop/.test(place.category);
-      const score=rank(place,d)+(direct?.55:0)+(b.name && sameBusiness(b,place)?.5:0);
+      const score=rank(place,d)+(direct?.55:0)+(b.name && (sameBusiness(b,place) || recipeFor(place)?.match?.test(fold(b.name)))?.85:0);
       if (!found || score>found.score) found={place,score};
     }
     if (found) {
@@ -146,7 +149,13 @@ export function assignPlaces(buildings,places) {
       else if (kept.length) out.set(b.id,{anchor:null,tenants:[],centre:'',fuel:false});
       continue;
     }
-    const shared=SHARED.has(b.kind) || b.kind==='retail' && kept.length>1 && b.area>380;
+    // A long, unlabelled pad can hold two shops. Only split when
+    // separate, high-confidence interior listings support both units.
+    const pair=b.kind==='pad' && !mapped && b.area>380 && kept.length>1 &&
+      kept.slice(0,2).every(c=>!c.d && c.place.confidence>=.9 && !isFuel(c.place)) &&
+      Math.hypot(kept[0].place.x-kept[1].place.x,kept[0].place.z-kept[1].place.z)>11 &&
+      orientedBox(b.ring).w>30;
+    const shared=pair || SHARED.has(b.kind) || b.kind==='retail' && kept.length>1 && b.area>380;
     const tenants=kept.map(c=>tenant(c.place)).filter(t=>t.text);
     if (!tenants.length && !centre) continue;
     let anchor=null;

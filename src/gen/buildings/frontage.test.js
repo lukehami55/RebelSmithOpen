@@ -233,6 +233,23 @@ test('a pickup keeps dining bays on the public end and out of a pharmacy',()=>{
   }
 });
 
+test('a pharmacy shelter reaches the mapped queue only with headroom',()=>{
+  const p=building(36,.37),e=ringEdges(p.reg.ring,p).find(e=>e.role==='rear');
+  p.brand='cvs';
+  const reach=(top,laneGap)=>{
+    const sink=new Sink(),[x,z]=e.at(0);
+    p.driveThrough={s:e.len/2,laneGap};
+    driveWindow(sink,p,e,{floor:0,top,seed:7,pal,grade:()=>0});
+    const b=sink.buf('bldgTrim');
+    let far=0;
+    for (let i=0;i<b.count;i++) far=Math.max(far,(b.p[i*3]-x)*e.nx+(b.p[i*3+2]-z)*e.nz);
+    return far;
+  };
+  assert.ok(reach(5,3)>3.8);
+  assert.ok(reach(5)<1.3);
+  assert.ok(reach(3,3)<1.3);
+});
+
 test('pickup chooses a parallel mapped queue and renders on that exact wall',()=>{
   for (const angle of [0,.48,2.6]) {
     const p=building(32,angle),sink=new Sink(),edges=ringEdges(p.reg.ring,p),rear=edges.find(e=>e.role==='rear');
@@ -241,6 +258,8 @@ test('pickup chooses a parallel mapped queue and renders on that exact wall',()=
     for (const service of ['driveway','alley','parking_aisle']) assert.equal(pickupWindow(p,[{...lane,service}],false),null);
     const at=p.driveThrough=pickupWindow(p,[lane],true);
     assert.equal(at.edge,rear.i);
+    assert.ok(at.laneGap>3.2 && at.laneGap<3.5);
+    assert.equal(pickupWindow(p,[],true).laneGap,undefined);
     assert.deepEqual(pickupWindow(p,[{...lane,service:'drive_through'}],false),at);
     assert.ok(at.s>5 && at.s<11);
     driveWindow(sink,p,rear,{floor:0,top:5,seed:7,pal,grade:()=>0});

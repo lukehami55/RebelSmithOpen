@@ -10,7 +10,7 @@ import {wallFaces} from './faces.js';
 import {gradeAlong,houseFloor} from './site.js';
 import {settle} from './house.js';
 import {ringEdges,facadeQuad,cap} from './flat.js';
-import {groundAtFront} from './retail.js';
+import {groundAtFront,retailRoof} from './retail.js';
 import {mainstreetMass,frontCount,frontCuts} from './mainstreet.js';
 import {touchesWall} from './public-wall.js';
 import {measuredPitch,pitchedSolids,roofLevels,wallTop} from './massroof.js';
@@ -219,7 +219,23 @@ function farBlock(sink,p,tile,plan) {
       const hall=kind==='church'?worshipHall(p,g):null;
       const floor=hall?hall.floor:kind==='barn'?g.hi+.05:kind==='warehouse'?Math.max(front+.08,g.hi-.8):Math.max(front+.06,g.hi-1.1);
       const code=kind==='church'?finish.church.code:finish.pal?.code ?? finish.code,colour=kind==='church'?finish.church.colour:finish.pal?.wall ?? finish.colour,c=farWall(code,colour);
-      const pitch=p.trade || kind==='warehouse' && p.b.holes?.length?null:hall?hall.pitch:kind==='barn'?steepBarn(p):measuredPitch(p,floor);
+      const shopRoof=p.brand && !p.trade && /^(pad|retail|strip|bigbox)$/.test(kind)?retailRoof(p,front+.06):null;
+      if (shopRoof?.skirt) {
+        const {top,skirt:{over,inset,y1}}=shopRoof,outer=offset(reg.ring,over),inner=offset(reg.ring,-inset);
+        const b=sink.buf('bldgFar','far',false),tint=farRoof(ROOF.seam,finish.tint ?? finish.pal.coping);
+        block(sink,p,{base,floor,top,colour:()=>c,eps:0});
+        for (let i=0;i<outer.length;i++) {
+          const j=(i+1)%outer.length,a=outer[i],z=outer[j],u=inner[i],v=inner[j];
+          polygon(b,[[z[0],top,z[1]],[a[0],top,a[1]],[u[0],y1,u[1]],[v[0],y1,v[1]]],tint,null,ROOFED);
+          polygon(b,[[u[0],y1-.8,u[1]],[v[0],y1-.8,v[1]],[v[0],y1,v[1]],[u[0],y1,u[1]]],roof,null,PLAIN);
+          const l=reg.ring[i],r=reg.ring[j];
+          polygon(b,[[a[0],top,a[1]],[z[0],top,z[1]],[r[0],top,r[1]],[l[0],top,l[1]]],c,null,PLAIN);
+        }
+        cap(b,inner,p.b.holes ?? [],y1-.8,roof,ROOFED,true,reg.frame);
+        courtWalls(b,p.b.holes,base,y1-.8,()=>c);
+        return;
+      }
+      const pitch=shopRoof?shopRoof.pitch:p.trade || kind==='warehouse' && p.b.holes?.length?null:hall?hall.pitch:kind==='barn'?steepBarn(p):measuredPitch(p,floor);
       if (hall) {
         worshipTops(sink,p,hall,{farWall,farRoof});
         if (hall.nave) {
@@ -229,14 +245,14 @@ function farBlock(sink,p,tile,plan) {
           return;
         }
       }
-      const top=hall?floor+hall.height:p.trade?tradeTop(p,floor):pitch?floor+pitch.eave:wallTop(p,floor,kind==='warehouse'?3:3.2),shop=['strip','retail','pad'].includes(kind),parapet=kind==='bigbox'?1:kind==='warehouse'?.6:.7;
+      const top=shopRoof?shopRoof.top:hall?floor+hall.height:p.trade?tradeTop(p,floor):pitch?floor+pitch.eave:wallTop(p,floor,kind==='warehouse'?3:3.2),shop=['strip','retail','pad'].includes(kind),parapet=kind==='bigbox'?1:kind==='warehouse'?.6:.7;
       const windows=e=>shop && e.role==='front' && e.len>4?{bay:kind==='strip'?8.5:7.2,fh:Math.max(3.6,top-floor),rows:1,w:kind==='strip'?7:6,h:2.6,sill:.15,bare:true}:
         (kind==='school' || kind==='civic') && e.len>5?{bay:3.6,fh:(top-floor-.8)/Math.max(1,p.massing.storeys),rows:Math.max(1,p.massing.storeys),w:2.1,h:1.6,sill:.95,bare:true}:null;
       const covering=hall && finish.painted?farRoof(p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam,finish.painted):roof;
       block(sink,p,{base,floor,top,roofY:pitch?undefined:top-parapet,roof:covering,colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5});
       if (pitch) {
         const place=placement(reg.frame,floor),seam=kind==='barn' || kind==='warehouse';
-        roofFacets(sink,place,envelope(pitch.solids),seam?farRoof(ROOF.seam,finish.seam):hall && finish.painted?covering:farRoof(style.roofCode,style.roof));
+        roofFacets(sink,place,envelope(pitch.solids),shopRoof && finish.tint?farRoof(ROOF.seam,finish.tint):seam?farRoof(ROOF.seam,finish.seam):hall && finish.painted?covering:farRoof(style.roofCode,style.roof));
         for (const face of wallFaces(pitch.solids)) for (const q of face.spans) {
           if (!q.ground || Math.abs(q.t0-q.t1)<.05) continue;
           wall(sink,place.face(face.line),[[q.s0,pitch.eave-.02],[q.s1,pitch.eave-.02],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);

@@ -265,6 +265,26 @@ export function namedBranch(r,places) {
   return key.length>=4 && places.some(q=>/^(bank|bank_or_credit_union|credit_union)$/.test(q.category) &&
     q.confidence>=.8 && !unfit(q) && fold(q.name)===key && inside(q.x,q.z,r.reg.ring));
 }
+// A pharmacy can also list its clinic, and a superstore its optician.
+// Require both a matching building label and an interior store listing.
+// Preserve the individual listings for the other frontage and site rules.
+function namedStore(r,biz) {
+  if (!r.b.name || !/^(retail|commercial|medical)$/.test(r.b.kind) ||
+      !/^(office|civic|bigbox|retail|pad|warehouse)$/.test(r.kind) ||
+      r.f.height>12 || r.b.levels>1 || r.zero) return;
+  const name=fold(r.b.name);
+  for (const t of biz.tenants) {
+    const p=t.place,recipe=recipeById(t.brand);
+    if (!recipe?.match?.test(name) || p.confidence<.85 || !inside(p.x,p.z,r.reg.ring) ||
+        r.f.area<recipe.fit?.[0] || r.f.area>recipe.fit?.[1]) continue;
+    if (recipe.drive && /pharmacy|drugstore/.test(p.category)) r.kind='retail';
+    else if (r.b.kind==='retail' && r.f.area>3500 && recipe.fit?.[0]>=1500) r.kind='bigbox';
+    else continue;
+    biz.anchor=t;
+    biz.storefront=true;
+    return;
+  }
+}
 /** Business records settle what a building is where its outline cannot: one restaurant is no row of shops. */
 function trade(records,places) {
   if (!places.length) return;
@@ -287,15 +307,17 @@ function trade(records,places) {
         (t.food || /(?:^|_)(?:store|pharmacy|shop|boutique|market|grocery|retail|cafe)(?:_|$)/.test(t.place.category)))];
       if (r.kind!=='tower') r.kind='hotel';
     }
-    const brand=biz.anchor?.brand?recipeById(biz.anchor.brand):null;
     if (inn) continue;
+    namedStore(r,biz);
+    const brand=biz.anchor?.brand?recipeById(biz.anchor.brand):null;
     if (clinicalBlock(r,biz.tenants)) {
       r.kind='office';r.clinic=true;
       // A practitioner with a suite here need not own the entire block.
       if (!biz.anchor?.place?.brand) biz.anchor=null;
       continue;
     }
-    if (r.kind==='strip' && biz.anchor && biz.tenants.length<2 && r.f.area<950) r.kind='pad';
+    if (r.kind==='pad' && !biz.anchor && biz.tenants.length>1) r.kind='strip';
+    else if (r.kind==='strip' && biz.anchor && biz.tenants.length<2 && r.f.area<950) r.kind='pad';
     else if (brand?.fit && r.kind==='warehouse' && r.f.area>=brand.fit[0] && r.f.area<=brand.fit[1]) r.kind=r.f.area>2400?'bigbox':'retail';
     else if (r.kind==='warehouse' && biz.tenants.length>2 && biz.tenants.filter(t=>COUNTER.test([t.place.category,...(t.place.kinds ?? [])].join(' '))).length>1) r.kind='strip';
     else if (r.kind==='civic' && biz.anchor && isFuel(biz.anchor.place)) r.kind='pad';
@@ -440,9 +462,9 @@ function planOne(r,tile,ctx,records,owned) {
   }
   const brand=recipeById(p.biz?.anchor?.brand);
   // A station's shop stands by its pumps; a counter with a drive-through is no long box.
-  const shell=!brand || (brand.fuel?f.area<700 || records.some(o=>o.kind==='canopy' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<75):!brand.drive || f.len<38);
-  p.brand=shell && brand && SHOPS.has(kind) && b.area>=brand.fit?.[0] && b.area<=brand.fit?.[1] || brand?.fuel && kind==='canopy'?brand.id:'';
-  if (mine && (SHOPS.has(kind) || kind==='canopy' || b.area>260 && !RESIDENTIAL.has(kind) || seen && vivid(seen))) p.tint=roofTint(tile,reg.ring,b.box);
+  const shell=!brand || (brand.fuel?f.area<700 || records.some(o=>o.kind==='canopy' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<75):!brand.drive || f.len<(brand.maxLength ?? 38));
+  p.brand=shell && brand && SHOPS.has(kind) && b.area>=brand.fit?.[0] && b.area<=brand.fit?.[1] || brand?.fuel && kind==='canopy' || brand?.hotel && kind==='hotel'?brand.id:'';
+  if (mine && (SHOPS.has(kind) || kind==='canopy' || b.area>260 && !RESIDENTIAL.has(kind) || seen && vivid(seen))) p.tint=roofTint(tile,reg.ring,b.box,/^(culvers|mcdonalds|pizzahut|burgerking|wendys|tacobell)$/.test(p.brand));
   p.flat=kind==='house' && (obs?.good?obs.flat && (district.group==='desert' || district.group==='california' || b.area>150 || f.dense):random()<district.flat);
   const form=!obs?.good && mappedForm(b);
   if (kind==='house' && form) p.flat=form==='flat';

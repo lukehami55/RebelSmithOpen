@@ -17,6 +17,7 @@ import {polygon,post} from './mesh.js';
 import {FADE} from './shell.js';
 import {lettering,ownName} from './signs.js';
 import {nameBoard} from './civic.js';
+import {soleFront} from './shopfront.js';
 import {towerFinish} from './finishes.js';
 import {roofSample,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
 import {WALLS} from './palette.js';
@@ -52,6 +53,12 @@ export function wantsParts(read,b,kind) {
 /** Recipe of one building. p: the plan's record with reg, b, obs, kind, f. */
 export function planParts(p,read,tile,mine) {
   const b=p.b,use=read.masses?useOf(p):'',style=read.masses?(use?'plain':'tower'):partStyle(p,read,read.form),fin=read.masses?massFinish(p,partFinish(p,read,style,p.seen)):partFinish(p,read,style,p.seen),solids=read.solids.map(s=>({...s}));
+  // Keep mapped wings and roof steps. An unpainted single-tenant shop
+  // still wears the same cladding as its one-piece counterpart.
+  if (style==='plain' && p.brand && p.finish.pal && !b.facadeMaterial && !b.facadeColor) {
+    fin.wall={code:p.finish.pal.code,colour:p.finish.pal.wall};
+    fin.trim=p.finish.pal.coping;
+  }
   const alone=s=>!solids.some(q=>q!==s && q.y0>=s.y1-1.5 && q.area>.3 && inside(...centroid(q.ring),s.ring));
   for (const s of solids) {
     const H=s.y1-s.y0;
@@ -75,6 +82,8 @@ export function planParts(p,read,tile,mine) {
     // Twins are roofed alike.
     const twin=shaped && solids.find(q=>q!==s && q.roofF && q.shape===s.shape && Math.abs(q.area-s.area)<s.area*.15 && Math.abs(q.y1-s.y1)<1.5 && q.roof===s.roof);
     s.roofF=twin?twin.roofF:shaped?roofFinish(s,fin,mine?roofSample(tile,s.ring,(x,z)=>inside(x,z,s.ring) && !solids.some(q=>q!==s && q.y0>s.y0+1 && inside(x,z,q.ring)),s.box):null):null;
+    if (shaped && style==='plain' && p.brand && p.finish.tint && !s.roof && !s.roofMat)
+      s.roofF={colour:p.finish.tint,code:ROOF.seam,metal:true};
     if (!shaped && s.roof) s.deckColour=roofFinish(s,fin).colour;
   }
   if (style==='stadium') stadiumParts(solids,p,tile,read);
@@ -219,6 +228,13 @@ export function buildParts(sink,p,tile,ctx) {
     const [du,dv]=p.reg.frame.localDir(w.edge.nx,w.edge.nz),f=[du,dv,-du,-dv][p.front],score=f>.75?Math.min(40,q.s1-q.s0):0;
     if (score>(mainSpan?.score ?? 4)) mainSpan={q,score};
   }
+  // Reserve one complete exposed ground-level span for the storefront.
+  // Passages have already been cut out of these ground spans. Leave
+  // elevated spans, stairs and partial-height openings alone.
+  const front=mainSpan?.q,shop=style==='plain' && !parts.masses && p.brand && /^(pad|retail)$/.test(p.kind) &&
+    (p.biz?.tenants?.length===1 || p.biz?.storefront) && front && mainSpan.score>6 && Math.abs(front.b0)<.12 && Math.abs(front.b1)<.12 &&
+    Math.min(front.t0,front.t1)>3.7 && !list.some(s=>s.steps);
+  if (shop) doors.clear();
   if (style==='classical') for (const s of list) {
     const H=Math.max(...walls.filter(w=>list[w.solid]===s).flatMap(w=>w.spans.map(q=>q.t0-Math.max(q.b0,0))),0);
     if (s.round && s.round.r>2.6 && H>3.2 && s.y1-s.rh>parts.body && !s.finial && !s.column) drums.add(s);
@@ -279,6 +295,13 @@ export function buildParts(sink,p,tile,ctx) {
     drum(sink,{c:s.round,y0:floor+y0,y1:floor+s.top.eave,floor,wall:{...s.wallF,code:STONE},fin,seed,sides:s.ring.length,edges:ringEdges(s.ring)});
   }
   function dress(to,o,s) {
+    if (shop && o.main) {
+      const {e,s0,s1}=o,sub={...e,len:s1-s0,b:e.at(s0),a:e.at(s1),F:(t,y,d)=>e.F(t+s0,y,d),at:(t,d)=>e.at(t+s0,d)};
+      const door={s:sub.len/2};
+      soleFront(to,{...p,door},sub,{floor,top:o.y1,pal:p.finish.pal,random:p.random,seed,primary:true,
+        pitch:s.top.kind==='flat'?null:{},ground:Math.min(floor,o.grade((s0+s1)/2)),form:'',high:o.y1-floor});
+      return;
+    }
     if (s.seating) {seats.wall(to,{...o,s});return;}
     if (parts.use) {
       const {e}=o,[du,dv]=p.reg.frame.localDir(e.nx,e.nz),side=Math.abs(du)>Math.abs(dv)?(du>0?0:2):dv>0?1:3,role=Math.max(Math.abs(du),Math.abs(dv))<.75?'other':side===p.front?'front':side===(p.front+2)%4?'rear':'side';
