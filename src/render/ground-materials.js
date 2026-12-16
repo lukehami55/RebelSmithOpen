@@ -2,6 +2,7 @@
 // map says which kit applies where (see gen/ground/cover.js). Detail scans fade
 // to each material's own mean with distance, so nothing shifts on approach.
 import * as THREE from 'three';
+import {SCREEN_DOOR} from '../world/horizon-fade.js';
 import {marksAt} from '../gen/vegetation/ground-marks.js';
 import {seasonal} from './season-shade.js';
 import {uAnchor} from './anchor.js';
@@ -524,7 +525,16 @@ export function createGroundMaterials(textures) {
       material.polygonOffset=true;material.polygonOffsetFactor=-1;material.polygonOffsetUnits=-2;
     }
     const shader=kind==='curb' || kind==='sidewalk'?'concrete':kind==='deck'?'street':kind;
-    material.onBeforeCompile=program=>{Object.assign(program.uniforms,uniforms);groundProgram(program,shader);};
+    material.onBeforeCompile=program=>{
+      Object.assign(program.uniforms,uniforms);
+      groundProgram(program,shader);
+      if (kind==='ground') {
+        program.uniforms.tileShare=source?.landShare ?? {value:1};
+        program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\nuniform float tileShare;')
+          .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
+            if (tileShare<1. && ${SCREEN_DOOR}>=tileShare) discard;`);
+      }
+    };
     const worn=SEASON[kind];
     if (worn) seasonal(material,worn);
     material.customProgramCacheKey=()=>`ground:${shader}`;

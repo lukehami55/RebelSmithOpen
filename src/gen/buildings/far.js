@@ -291,19 +291,20 @@ function steepBarn(p) {
 }
 
 /** Distant shells of the tile's own buildings. `tile` needs vectors, region and height (or rawHeight). */
-export function generateFarBuildings(input) {
+export function generateFarBuildings(input,owner=null) {
   const tile=input.height?input:{...input,height:input.rawHeight,buildingPlan:input.buildingPlan};
   const plan=input.buildingPlan ?? planBuildings(input),sink=new Sink(),classes={},errors=[];
   for (const recipe of plan.buildings) {
     if (!recipe.owned || recipe.kind==='shed' && recipe.f.area<14) continue;
     const before=sink.counts().far,p=hydrate(recipe);
+    if (owner) sink.own(owner(p.f.x,p.f.z));
     try {
       if (p.parts) farParts(sink,p,tile,{farWall,farRoof});else if (p.design) farHouse(sink,p,tile);else farBlock(sink,p,tile,plan);
     } catch (error) {errors.push(`far ${p.id} ${p.kind}: ${error.stack ?? error}`);}
     const c=classes[p.kind] ??= {count:0,far:0};
     c.count++;c.far+=sink.counts().far-before;
   }
-  try {farSkyways(sink,tile,plan);} catch (error) {errors.push(`far skyways: ${error.stack ?? error}`);}
+  try {farSkyways(sink,tile,plan,owner);} catch (error) {errors.push(`far skyways: ${error.stack ?? error}`);}
   const {meshes}=sink.output();
   return {meshes,instances:[],colliders:[],meta:{classes,errors}};
 }

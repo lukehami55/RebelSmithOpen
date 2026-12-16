@@ -6,6 +6,8 @@ import {uAnchor} from './anchor.js';
 import * as THREE from 'three';
 import {FREEZE_CODES} from './season.js';
 import {env} from './environment.js';
+import {KINDS} from '../gen/water/kinds.js';
+import {FALLBACK} from '../gen/water/tone.js';
 
 const SIZE=256;
 // Tiling field of wind waves: slope x, slope z, height. Mipmaps average it to calm.
@@ -48,6 +50,7 @@ const EXTINCT=[1,1.6,1.1,1.5,1.,1.3,.8,.45,.2,1.1];
 const WIND=[.8,.36,.8,.5,.4,.42,.95,1.25,.22,.25];
 
 const PARS=/* glsl */`
+const vec2 wDistant[10]=vec2[10](${KINDS.map(k=>'vec2('+(FALLBACK[k] ?? FALLBACK.lake).map(v=>v.toFixed(3)).join(',')+')').join(',')});
 varying vec3 vGround;
 #ifndef FAR_WATER
 varying vec4 vBody,vMotion,vRimA,vRimB;
@@ -236,6 +239,9 @@ const WAVES=/* glsl */`
     normal=normalize(up-tx*s.x-tz*s.y+flat_*wSpread*.8*graze*graze);
     if (!gl_FrontFacing) normal=-normal;
     float body=wBody.x;
+    // Keep the surveyed tint through tile handover. At the outer overlap both
+    // sheets resolve to the same class colour, including rivers and the sea.
+    vec3 broadTone=wTone(mix(vTone.xy,wDistant[code],smoothstep(1100.,2450.,range)))*mix(.86,1.12,gust);
     #ifndef FAR_WATER
       vec3 tone=wTone(vTone.xy);
       // Shallow water over sand is paler; stirred-up water off a beach is greener.
@@ -249,10 +255,9 @@ const WAVES=/* glsl */`
       if (code==7) tone=mix(tone,vec3(.032,.105,.094),(1.-smoothstep(4.,60.,off))*.62);
       tone*=mix(.86,1.12,gust);
       if (wMat>0.) tone=mix(tone,mix(mix(vec3(.07,.112,.028),vec3(.128,.172,.045),smoothstep(.3,.7,wLeaf.x)),vec3(.145,.145,.06),smoothstep(.5,.72,wLeaf.y)*.55),wMat);
-      diffuseColor.rgb=mix(tone,vec3(.74,.77,.78),wFoam);
+      diffuseColor.rgb=mix(mix(tone,vec3(.74,.77,.78),wFoam),broadTone,smoothstep(350.,510.,range));
     #else
-      // Far out the sky is nearly all that is seen of it: every water takes one colour before the outer ring, which knows none, begins.
-      diffuseColor.rgb=mix(wTone(mix(vTone.xy,vec2(.5,.2),smoothstep(700.,2700.,range)))*mix(.86,1.12,gust),vec3(.098,.145,.04),vTone.z*.5);
+      diffuseColor.rgb=broadTone;
     #endif
   }
 `;

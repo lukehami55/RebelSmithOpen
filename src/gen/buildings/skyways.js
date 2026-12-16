@@ -253,11 +253,12 @@ function truss(sink,G,len,y0,y1,o=.09) {
 }
 
 /** The same box, from afar. */
-export function farSkyways(sink,tile,plan) {
+export function farSkyways(sink,tile,plan,owner=null) {
   const [w,n,e,s]=tile.bounds,b=sink.buf('bldgFar','far',false),height=tile.height ?? tile.rawHeight;
   for (const k of planSkyways(tile)) {
     const [mx,mz]=midpoint(k.points,lengthOf(k.points));
     if (mx<w || mx>=e || mz<n || mz>=s) continue;
+    if (owner) sink.own(owner(mx,mz));
     const {points,floor,roof}=placeSkyway(k,{...tile,height},plan),W=k.width/2;
     for (let i=1;i<points.length;i++) {
       const a=points[i-1],c=points[i],l=Math.hypot(c[0]-a[0],c[1]-a[1]);

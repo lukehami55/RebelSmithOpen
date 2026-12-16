@@ -1,7 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canopyPoints} from './horizon.js';
-import {computeWorldOrigin} from '../data/geography.js';
+import {canopyPoints,forestRelief} from './horizon.js';
+import {computeWorldOrigin,geoBounds,toGeo} from '../data/geography.js';
+import {createGrid} from './ground/raster.js';
+import {cityMasses,heightOf} from './buildings/city-masses.js';
+import {CLASS} from './ground/cover.js';
+
+test('forest relief agrees across shared sides and corners, including a water cut',()=>{
+  const box=(a,b)=>({outer:[[a,a],[b,a],[b,b],[a,b]],box:[a,a,b,b],holes:[]});
+  const v={woods:[box(-5000,5000)],water:[box(-50,50)]};
+  for (const x of [-4096,0]) for (const z of [-4096,0]) {
+    const grid=createGrid([x,z,x+4096,z+4096],16,Uint8Array),taken={data:grid.data.slice()};
+    grid.data.fill(CLASS.forest);
+    const relief=forestRelief(grid,taken,v);
+    assert.equal(relief(0,0),0);
+    assert.equal(relief(x+64,0),9);
+    assert.equal(relief(0,z+64),9);
+    assert.equal(relief(x+4096,z+4096),x===-4096 && z===-4096?0:9);
+  }
+});
+
+test('outer city reads grouped footprints once, honours height then levels then land use',async()=>{
+  assert.equal(heightOf({render_height:78,levels:2},'retail'),78);
+  assert.equal(heightOf({'building:levels':6},'residential'),21);
+  assert.equal(heightOf({},'industrial'),10);
+  const o=computeWorldOrigin(44.976,-93.271),bounds=[0,0,256,256];
+  const rect=x=>({outer:[[x,5],[x+20,5],[x+20,35],[x,35]].map(p=>toGeo(...p,o)),holes:[]});
+  const get=async(theme,z,x,y)=>({address:[z,x,y],building:[
+    {type:3,tags:{render_height:60},geom:[rect(15),rect(80),rect(260)]},
+    {type:3,tags:{render_height:90,hide_3d:true},geom:[rect(130)]}
+  ]});
+  const sites=await cityMasses({tile:get},geoBounds(bounds,o),bounds,o,{});
+  assert.equal(sites.length,2);
+  assert.ok(sites.every(b=>b.height===60));
+});
 
 test('far crowns are read from a patch that has its picture (it threw for every one)',()=>{
   // A green, rough picture: grass with darker crowns on a 6 m checker.

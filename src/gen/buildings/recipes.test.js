@@ -26,6 +26,20 @@ function tile(buildings,{lat=45,lon=-93,lidar=null,slope=.03}={}) {
 const L=[[0,0],[16,0],[16,9],[10,9],[10,14],[0,14]];
 const street=()=>Array.from({length:12},(_,i)=>B('h'+i,turn(L,(i%3)*.02,8+(i%6)*38,i<6?14:84),{height:4+i%3}));
 
+test('a horizon shell crossing a tile line belongs wholly to its footprint centre',()=>{
+  const t=tile([B('either',turn(L,0,250,15)),B('west',turn(L,0,30,15))]);
+  t.bounds=[0,0,1024,1024];
+  const out=generateFarBuildings(t,(x,z)=>`${Math.floor(x/256)},${Math.floor(z/256)}`);
+  assert.deepEqual(out.meta.errors,[]);
+  assert.ok(out.meshes.length);
+  for (const m of out.meshes) {
+    assert.equal(m.parts.reduce((n,p)=>n+p.count,0),m.index.length);
+    assert.deepEqual(new Set(m.parts.map(p=>p.id)),new Set(['0,0','1,0']));
+    const east=m.parts.find(p=>p.id==='1,0');
+    assert.ok(m.index.slice(east.start,east.start+east.count).some(i=>m.position[i*3]<256));
+  }
+});
+
 // Planes as the LiDAR stage reports them, cut from known solids.
 function scan(solids,f,ground) {
   const planes=[];

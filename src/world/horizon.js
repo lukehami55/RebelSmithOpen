@@ -5,23 +5,17 @@ import {PATCH} from '../gen/horizon.js';
 import {coverTexture,shedTexture} from '../render/textures.js';
 import {seasonal} from '../render/season-shade.js';
 import {env} from '../render/environment.js';
+import {BUILDING_HASH,WINDOW_LIGHT} from '../gen/buildings/shaders/common.js';
 import {groundProgram} from '../render/ground-materials.js';
 import {TILE} from './world.js';
 import {etaOf,gapToBox} from './arrival.js';
 import {installingKeys,restAfter} from './scheduler.js';
 
-const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000];
+import {CELLS,END,START,HIDE,fadeBuildings,ownerCode,tileShare} from './horizon-fade.js';
+
+const RINGS=[END,14000],HOME=[2400,6000];
 // (perf audit) ?celled=0: every far triangle drawn and the hidden ones thrown away in the shader, as before.
 const CELLED=typeof location==='undefined' || new URLSearchParams(location.search).get('celled')!=='0';
-const HIDE=level=>`
-  {
-    vec2 q=(vFar.xz-coverOrigin)/${TILE*CELLS}.;
-    if (all(greaterThan(q,vec2(0.))) && all(lessThan(q,vec2(1.)))) {
-      vec4 done=texture2D(finished,(floor(q*${CELLS}.)+.5)/${CELLS}.);
-      if (done.r>.5${level===1?' || done.g>.5':''}) discard;
-    }
-  }`;
-
 // After dark: windows on the distant blocks and lamplight along the distant streets. Both settle to their mean before a cell
 // falls under a pixel, so nothing sparkles.
 const FAR_WINDOWS=/* glsl */`
@@ -29,10 +23,16 @@ const FAR_WINDOWS=/* glsl */`
     vec3 gx=dFdx(vFar),gy=dFdy(vFar),n=normalize(cross(gx,gy));
     if (abs(n.y)<.3) {
       vec2 at=vec2(dot(vFar.xz,normalize(vec2(-n.z,n.x))),vFar.y)/vec2(3.4,3.1),id=floor(at),f=fract(at),px=fwidth(at);
-      float h=fract(sin(dot(id,vec2(127.1,311.7))+dot(floor(vFar.xz*.02),vec2(74.7,19.3)))*43758.5453);
-      float pane=step(.76,h)*step(.22,f.x)*step(f.x,.72)*step(.3,f.y)*step(f.y,.8);
-      float lit=mix(pane,.06,smoothstep(.4,1.1,max(px.x,px.y)));
-      totalEmissiveRadiance+=mix(vec3(1.,.7,.38),vec3(.9,.92,.9),step(.93,h))*lit*.34*uNight;
+      vec2 room=floor(id*vec2(.33,1.))+floor(vFar.xz*.02);
+      float pane=step(.22,f.x)*step(f.x,.72)*step(.3,f.y)*step(f.y,.8);
+      vec3 lit=suiteLight(bHash(room),bHash(vec2(room.y,5.)),false);
+      // Average the office schedule over four tenant groups below one pixel.
+      vec3 mean=vec3(0.);
+      for (int i=0;i<4;i++) {
+        float tenant=(float(i)+.5)*.25;
+        mean+=suiteLight(tenant,.9,false)*mix(.35,.71,tenantLight(tenant,false))*.25;
+      }
+      totalEmissiveRadiance+=mix(lit*pane,mean*.25,smoothstep(.4,1.1,max(px.x,px.y)))*.18*uNight;
     }
   }`;
 const FAR_LAMPS=/* glsl */`
@@ -56,13 +56,12 @@ export class Horizon {
     this.root=new THREE.Group();
     this.root.matrixAutoUpdate=false;
     scene.add(this.root);
-    // r: finished 256 m tile; g: finished 1024 m patch (hides the far ring beneath)
+    // R: finished ground, G: patch arrival, B: finished building share, A: outer ground available.
     this.cover=new Uint8Array(CELLS*CELLS*4);
     this.coverTexture=new THREE.DataTexture(this.cover,CELLS,CELLS,THREE.RGBAFormat);
     this.coverTexture.magFilter=this.coverTexture.minFilter=THREE.NearestFilter;
-    this.uniforms={finished:{value:this.coverTexture},coverOrigin:{value:new THREE.Vector2()}};
-    this.none=new THREE.DataTexture(new Uint8Array(4),1,1,THREE.RGBAFormat);
-    this.none.needsUpdate=true;
+    this.uniforms={finished:{value:this.coverTexture},coverOrigin:{value:new THREE.Vector2()},horizonEye:{value:new THREE.Vector2()}};
+    for (const [name,m] of Object.entries(world.materials)) if (name.startsWith('bldg') && !name.startsWith('bldgProp')) fadeBuildings(m,this.uniforms);
     this.origin=[0,0];
     this.shared=[0,1].map(level=>({ribbon:this.plain(level,'shade'),block:this.plain(level,'color'),bridge:this.plain(level,'color',true),water:this.still(level)}));
     world.onTile(()=>{this.dirty=true;});
@@ -76,27 +75,29 @@ export class Horizon {
     this.failedAt.clear();
     this.queue.length=0;
   }
-  hide(program,level) {
+  hide(program,level,whole=false,land=false) {
     Object.assign(program.uniforms,this.uniforms);
     program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vFar;')
       .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvFar=(modelMatrix*vec4(transformed,1.)).xyz;');
-    program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vFar;uniform sampler2D finished;uniform vec2 coverOrigin;')
-      .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>${HIDE(level)}`);
+    program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vFar;uniform sampler2D finished;uniform vec2 coverOrigin,horizonEye;')
+      .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>${HIDE(level,whole,land)}`);
   }
   /** whole: hidden tile by tile by its index alone, never cut at their line, and dark after dark. */
   plain(level,attribute,whole=false) {
     const material=new THREE.MeshLambertMaterial({vertexColors:attribute==='color',side:attribute==='shade'?THREE.DoubleSide:THREE.FrontSide,polygonOffset:attribute==='shade',polygonOffsetFactor:-1,polygonOffsetUnits:-2});
     material.onBeforeCompile=p=>{
-      this.hide(p,level);
+      this.hide(p,level,whole);
       p.uniforms.uNight=whole?{value:0}:env.uNight;
-      if (whole) p.uniforms.finished={value:this.none};
-      p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\n${attribute==='shade'?FAR_LAMPS:FAR_WINDOWS}`);
+      p.uniforms.uHour=env.uHour;
+      p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>
+        uniform float uNight;
+        ${attribute==='shade'?'':BUILDING_HASH+WINDOW_LIGHT}`).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\n${attribute==='shade'?FAR_LAMPS:FAR_WINDOWS}`);
       if (attribute!=='shade') return;
       p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 shade;varying vec3 vShade;').replace('#include <begin_vertex>','#include <begin_vertex>\nvShade=shade;');
       p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vShade;').replace('#include <map_fragment>','diffuseColor.rgb=vShade;');
     };
     seasonal(material,attribute==='shade'?'road':whole?'thing':'roof');
-    material.customProgramCacheKey=()=>`far:${attribute}:${level}`;
+    material.customProgramCacheKey=()=>`far:${attribute}:${level}:${whole}`;
     return material;
   }
   still(level) {
@@ -108,7 +109,7 @@ export class Horizon {
   terrain(level,texture,[w,n,e,s]) {
     const material=new THREE.MeshLambertMaterial();
     const own={...this.ground.uniforms,cover:{value:texture},coverBox:{value:new THREE.Vector4(w,n,1/(e-w),1/(s-n))}};
-    material.onBeforeCompile=p=>{Object.assign(p.uniforms,own);groundProgram(p,'ground');this.hide(p,level);};
+    material.onBeforeCompile=p=>{Object.assign(p.uniforms,own);groundProgram(p,'ground');this.hide(p,level,false,true);};
     // The far country turns white with the near: same cover, same noise (render/season-shade.js).
     seasonal(material,'land');
     material.customProgramCacheKey=()=>`far:ground:${level}`;
@@ -181,21 +182,56 @@ export class Horizon {
     }
     if (this.queue.length) this.install(this.queue.shift());
     const ox=Math.floor(x/TILE)-CELLS/2,oz=Math.floor(z/TILE)-CELLS/2;
+    this.uniforms?.horizonEye.value.set(x,z);
+    let changed=false;
+    for (const p of this.patches.values()) if (!p.level && !p.rest && p.bounds) {
+      const far=this.patches.get(`1:${Math.floor(p.px/4)},${Math.floor(p.pz/4)}`);
+      const ready=far && !far.rest;
+      // When the outer ground is late, keep the horizon intact until it can take over.
+      const arriving=ready && !this.world.quick?Math.min(1,(now-p.born)/400):1;
+      const share=Math.max(1,Math.round(255*arriving)),[w,n,e,s]=p.bounds;
+      const closed=share===255 && Math.hypot(Math.max(x-w,e-x),Math.max(z-n,s-z))<=START;
+      if (share!==p.share) {p.share=share;changed=true;}
+      if (closed!==p.closed) {p.closed=closed;this.dirty=true;}
+    }
+    for (const t of this.world.tiles?.values() ?? []) {
+      const patch=this.patches.get(`0:${Math.floor(t.tx/4)},${Math.floor(t.tz/4)}`);
+      const gap=gapToBox(x,z,t.bounds);
+      const blend=patch && !patch.rest && !this.world.quick;
+      if (!t.shown) t.firstShown=null;
+      else t.firstShown??=blend?now:-Infinity;
+      const share=!t.shown?0:!blend?255:Math.round(255*Math.min(tileShare(gap,this.world.radius),(now-t.firstShown)/350));
+      if (t.share!==share) {
+        if ((t.share===255)!==(share===255)) this.dirty=true;
+        t.share=share;changed=true;
+        if (t.source?.landShare) t.source.landShare.value=share/255;
+      }
+    }
     if (this.dirty || ox!==this.origin[0] || oz!==this.origin[1]) this.paintCover(ox,oz);
+    else if (changed) this.paintCover(ox,oz,true);
   }
-  paintCover(ox,oz) {
+  paintCover(ox,oz,maskOnly=false) {
     this.dirty=false;
     this.origin=[ox,oz];
     this.cover.fill(0);
-    const mark=(c,r,k)=>{if (c>=0 && r>=0 && c<CELLS && r<CELLS) this.cover[(r*CELLS+c)*4+k]=255;};
-    for (const t of this.world.tiles.values()) if (t.shown) mark(t.tx-ox,t.tz-oz,0);
-    for (const p of this.patches.values()) if (p.level===0 && !p.rest) for (let j=0;j<4;j++) for (let i=0;i<4;i++) mark(p.px*4+i-ox,p.pz*4+j-oz,1);
+    const mark=(c,r,k,v=255)=>{if (c>=0 && r>=0 && c<CELLS && r<CELLS) this.cover[(r*CELLS+c)*4+k]=v;};
+    for (const t of this.world.tiles.values()) if (t.shown) {mark(t.tx-ox,t.tz-oz,0);mark(t.tx-ox,t.tz-oz,2,t.share);}
+    for (const p of this.patches.values()) if (!p.rest && !p.level) {
+      const outer=this.patches.get(`1:${Math.floor(p.px/4)},${Math.floor(p.pz/4)}`);
+      for (let j=0;j<4;j++) for (let i=0;i<4;i++) {
+        const c=p.px*4+i-ox,r=p.pz*4+j-oz;
+        mark(c,r,1,p.share);
+        if (outer && !outer.rest) mark(c,r,3);
+      }
+    }
     this.coverTexture.needsUpdate=true;
+    this.uniforms.coverOrigin.value.set(ox*TILE,oz*TILE);
+    if (maskOnly) return;
     // A near-ring cell hides under a shown tile, a far-ring cell under a near-ring patch (as HIDE draws them).
-    const hidden=key=>{if (key[1]===':') {const q=this.patches.get(key);return Boolean(q && !q.rest);}return Boolean(this.world.tiles.get(key)?.shown);};
+    const hidden=key=>{if (key[1]===':') {const q=this.patches.get(key);return Boolean(q?.closed && !q.rest);}return Boolean(this.world.tiles.get(key)?.shown);};
     for (const p of this.patches.values()) if (!p.rest) for (const part of p.parts) {
       if (part.cells) {
-        const open=this.uncelled?part.cells:part.cells.filter(c=>!hidden(c.key)),shown=open.map(c=>c.key).join(' ');
+        const open=this.uncelled?part.cells:part.cells.filter(c=>part.land?this.world.tiles.get(c.key)?.share!==255:!hidden(c.key)),shown=open.map(c=>c.key).join(' ');
         if (shown===part.shown) continue;
         part.shown=shown;
         const g=part.mesh.geometry;
@@ -205,17 +241,19 @@ export class Horizon {
         part.mesh.visible=g.groups.length>0;
         continue;
       }
-      const open=part.ranges.filter(r=>!this.world.tiles.get(r.key)?.shown),shown=open.map(r=>r.key).join(' ');
+      const open=part.ranges.filter(r=>part.source?this.world.tiles.get(r.key)?.share!==255:!hidden(r.key)),shown=open.map(r=>r.key).join(' ');
       if (shown===part.shown) continue;
       part.shown=shown;
       part.mesh.visible=open.length>0;
       const index=part.mesh.geometry.index;
       let at=0;
-      for (const r of open) for (let k=0;k<r.count;k++) index.array[at++]=r.start+k;
+      for (const r of open) {
+        if (part.source) {index.array.set(part.source.subarray(r.start,r.start+r.count),at);at+=r.count;}
+        else for (let k=0;k<r.count;k++) index.array[at++]=r.start+k;
+      }
       part.mesh.geometry.setDrawRange(0,at);
       index.needsUpdate=true;
     }
-    this.uniforms.coverOrigin.value.set(ox*TILE,oz*TILE);
   }
   install(data) {
     if (data.epoch!==this.world.epoch) return;
@@ -225,7 +263,8 @@ export class Horizon {
     this.failedAt.delete(data.key);
     // Whoever wants the patch as it came (the arriving model) has it before the card takes its arrays.
     this.onPatch?.(data.patch);
-    const {level,terrain,ribbons,water,blocks,bridges=[],cover,bounds,trees}=data.patch,group=new THREE.Group(),shared=this.shared[level];
+    const {level,terrain,ribbons,water,blocks,shells,bridges=[],cover,bounds,trees}=data.patch,group=new THREE.Group(),shared=this.shared[level];
+    if (data.patch.shellError) this.lastShellError=data.patch.shellError;
     group.matrixAutoUpdate=false;
     const add=(part,material,attributes={})=>{
       if (!part.index.length) return null;
@@ -249,8 +288,8 @@ export class Horizon {
     const sheet=add(water,shared.water,{aTone:[water.tone,4]});
     // Buildings share one mesh per 512 m; its index leaves out tiles that are finished.
     const groups=new Map();
-    for (const [material,pieces] of [[shared.block,blocks],[shared.bridge,bridges]]) for (const b of pieces) {
-      const k=`${Math.floor(b.tx/2)},${Math.floor(b.tz/2)}`+(material===shared.bridge?' span':'');
+    for (const [material,pieces] of [[shared.block,shells?[]:blocks],[shared.bridge,bridges]]) for (const b of pieces) {
+      const k=level?'city':`${Math.floor(b.tx/2)},${Math.floor(b.tz/2)}`+(material===shared.bridge?' span':'');
       if (!groups.has(k)) groups.set(k,{material,list:[]});
       groups.get(k).list.push(b);
     }
@@ -260,7 +299,7 @@ export class Horizon {
       for (const b of list) {
         const n=b.position.length/3;
         position.set(b.position,at*3);normal.set(b.normal,at*4);color.set(b.color,at*4);
-        ranges.push({key:`${b.tx},${b.tz}`,start:at,count:n});
+        ranges.push({key:level?`0:${Math.floor(b.tx/4)},${Math.floor(b.tz/4)}`:`${b.tx},${b.tz}`,start:at,count:n});
         at+=n;
       }
       const g=new THREE.BufferGeometry();
@@ -274,16 +313,31 @@ export class Horizon {
       group.add(mesh);
       return {mesh,ranges,shown:null};
     });
+    for (const packet of shells ?? []) {
+      const mesh=this.world.mesh(packet),g=mesh.geometry,source=packet.index;
+      const owner=new Int16Array(packet.position.length/3);
+      const ranges=packet.parts.map(({id,start,count})=>{
+        const code=-ownerCode(...id.split(',').map(Number));
+        for (let i=start;i<start+count;i++) owner[source[i]]=code;
+        return {key:id,start,count};
+      });
+      g.setAttribute('aOwner',new THREE.BufferAttribute(owner,1));
+      g.setIndex(null);
+      shed(g).setIndex(new THREE.BufferAttribute(source.slice(),1));
+      mesh.userData.packet=null;
+      group.add(mesh);
+      parts.push({mesh,ranges,source,shown:null});
+    }
     // Ground, streets and water by the cell that hides them (gen/horizon.js byCell): only the open cells are drawn (paintCover).
     for (const [part,mesh] of [[terrain,ground],[ribbons,lanes],[water,sheet]]) if (mesh && part?.cells?.length && CELLED) {
       mesh.material=[mesh.material];
       mesh.geometry.addGroup(0,part.index.length,0); // all of it, as before, until paintCover has looked
       const cells=[];
       for (let k=0;k<part.cells.length;k+=4) cells.push({key:level?`0:${part.cells[k]},${part.cells[k+1]}`:`${part.cells[k]},${part.cells[k+1]}`,start:part.cells[k+2],count:part.cells[k+3]});
-      parts.push({mesh,cells,mixed:part.mixed,shown:null});
+      parts.push({mesh,cells,land:!level && part===terrain,mixed:part.mixed,shown:null});
     }
     const [px,pz]=data.key.split(':')[1].split(',').map(Number);
-    this.patches.set(data.key,{key:data.key,level,px,pz,group,texture,own,bounds,parts,solids:new Map(level?[]:blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}])),ground:{heights:heightsOf(terrain.position,[73,65][level]),side:[73,65][level]}});
+    this.patches.set(data.key,{key:data.key,level,px,pz,group,texture,own,bounds,parts,born:performance.now(),solids:new Map(level?[]:blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}])),ground:{heights:heightsOf(terrain.position,[73,65][level]),side:[73,65][level]}});
     if (trees?.length) this.trees?.addTile(data.key,trees);
     this.root.add(group);
     this.dirty=true;

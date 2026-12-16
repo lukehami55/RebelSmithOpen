@@ -7,6 +7,7 @@ import {sampleSurface} from './surface-index.js';
 import {createWaterQuery} from './water-query.js';
 import {NearDetail} from './near.js';
 import {Stages,STAGED} from './stages.js';
+import {ownerCode} from './horizon-fade.js';
 import {Reveal,SOON} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
 import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,rememberRecent,restAfter,sched,SCHED_LIST,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
@@ -400,7 +401,7 @@ export class World {
       if (this.arrivals.length>4096) this.arrivals.splice(0,1024);
     }
     if (!this.region) {this.region=data.region;this.ground.setRegion(data.region.biome);}
-    const source={key:data.key,bounds:data.cover.bounds,cover:coverTexture(data.cover.data,data.cover.size)},group=new THREE.Group();
+    const source={key:data.key,bounds:data.cover.bounds,cover:coverTexture(data.cover.data,data.cover.size),landShare:{value:1}},group=new THREE.Group();
     group.matrixAutoUpdate=false;
     group.visible=false;
     for (const packet of data.meshes) {
@@ -447,6 +448,10 @@ export class World {
     const [x0,y0,z0,x1,y1,z1]=packet.bounds;
     g.boundingBox=new THREE.Box3(new THREE.Vector3(x0,y0,z0),new THREE.Vector3(x1,y1,z1));
     g.boundingSphere=g.boundingBox.getBoundingSphere(new THREE.Sphere());
+    if (this.distant && source?.key && packet.material.startsWith('bldg')) {
+      const [tx,tz]=source.key.split(',').map(Number);
+      g.setAttribute('aOwner',new THREE.BufferAttribute(new Int16Array(packet.position.length/3).fill(ownerCode(tx,tz)),1));
+    }
     const mesh=new THREE.Mesh(g,material);
     mesh.castShadow=Boolean(packet.castShadow);
     mesh.receiveShadow=packet.receiveShadow!==false;

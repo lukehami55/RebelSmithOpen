@@ -3,6 +3,8 @@
 // blocks with palette finishes, and canopy points for far trees.
 // Near ring patches are 1024 m; the far ring is 4096 m of terrain and massing.
 import {groundOf,readFields} from './rural/read-field.js';
+import {generateFarBuildings} from './buildings/far.js';
+import {cityMasses} from './buildings/city-masses.js';
 import {garageTop} from './garages/plan.js';
 import {worshipSites} from './buildings/worship.js';
 import {horizonTops,massesOf} from './buildings/parts-horizon.js';
@@ -83,17 +85,21 @@ async function spansOver(vectors,bounds,origin,signal,source=null) {
   return {found,far:over(await terrariumHeights(coords,14,signal))};
 }
 
-// The far ring needs only water and tall buildings.
+// The outer ring reads the same water classes; never collapse a river or an ocean into a pond.
 async function far(source,geo,bounds,origin,context) {
-  const [base]=await Promise.allSettled([source.map.theme('base',geo,context)]);
+  const halo=geoBounds(bounds.map((v,i)=>v+(i<2?-8:8)),origin);
+  const [base,city]=await Promise.allSettled([source.map.theme('base',halo,context),cityMasses(source.map,geo,bounds,origin,context)]);
+  context.signal.throwIfAborted();
   if (base.status!=='fulfilled' && !context.allow) throw base.reason;
-  const empty={water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
+  if (city.status==='rejected' && !context.allow) throw city.reason;
+  const empty={water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:city.value ?? []};
   if (base.status!=='fulfilled') return empty;
-  for (const tile of base.value.tiles) for (const [list,target] of [[tile.water,'water'],[tile.land,'woods']]) for (const f of list ?? []) {
+  for (const tile of base.value.tiles) for (const [list,target] of [[tile.water,'water'],[tile.land,'woods'],[tile.land_use,'woods']]) for (const f of list ?? []) {
     if (f.type!==3 || target==='woods' && !/^(wood|forest)$/.test(f.tags.class)) continue;
+    if (target==='water' && /wetland|swimming_pool/.test(f.tags.class)) continue;
     for (const p of f.geom) {
       const outer=p.outer.map(([a,b])=>toWorld(a,b,origin)),box=extent(outer);
-      if (overlaps(box,bounds)) empty[target].push({outer,holes:p.holes.map(h=>h.map(([a,b])=>toWorld(a,b,origin))),box,kind:target});
+      if (overlaps(box,bounds,8)) empty[target].push({outer,holes:p.holes.map(h=>h.map(([a,b])=>toWorld(a,b,origin))),box,kind:f.tags.class});
     }
   }
   return empty;
@@ -150,7 +156,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   }
   const crowns=level===0?canopyPoints(tile,bounds,at(taken),at(road),heightAt,at(wooded),at(homes)):null;
   // Forest reads as massing in the far ring.
-  const relief=level===1?(x,z)=>{const i=Math.floor((x-w)/STEP[1]),j=Math.floor((z-nz)/STEP[1]),q=cover.grid.data[j*cover.grid.cols+i];return q===CLASS.forest && !taken.data[j*cover.grid.cols+i]?9:0;}:()=>0;
+  const relief=level===1?forestRelief(cover.grid,taken,v):()=>0;
   const lots=createGrid(bounds,STEP[level],Uint8Array);
   for (const p of v.parking) fillPolygon(lots,[p.outer,...p.holes],1);
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
@@ -159,8 +165,20 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   // Triangles in order of the cell that hides them (a near tile for the near ring, a near-ring patch for the far one): the page draws only
   // the cells still open, not fragments the shader would throw away (world/horizon.js).
   const cell=level?PATCH[0]:TILE;
-  return {level,bounds,bridges:spans?.parts ?? [],cover:packCover(maps),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
-    water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin,v.places),trees:crowns?farTrees(crowns,region,origin):[]};
+  // Keep the inexpensive prisms for provisional physics and the arrival model.
+  // Plan once over the whole patch, tagging index ranges by their owning tile
+  // (a tower straddling the boundary must never be cut along it).
+  const masses=blocks(v.buildings,heightAt,origin,v.places);
+  let shells=null,shellError;
+  if (!level && vectors && v.buildings.length) {
+    try {
+      const out=generateFarBuildings({vectors:v,origin,region,bounds,rawHeight:heightAt},(x,z)=>`${Math.floor(x/TILE)},${Math.floor(z/TILE)}`);
+      shellError=out.meta.errors[0];
+      if (!shellError) shells=out.meshes;
+    } catch (error) {shellError=String(error);}
+  }
+  return {level,bounds,shells,shellError,bridges:spans?.parts ?? [],cover:packCover(maps),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
+    water:byCell(wet.sheet,cell),blocks:masses,trees:crowns?farTrees(crowns,region,origin):[]};
 }
 
 const TILE=256;
@@ -197,11 +215,22 @@ export function packCover({a,b,condition,lie=null,size},age=null,open=null,shore
   return {data:out,size};
 }
 
+// At a shared vertex both patches consult the same world cell, including on
+// their east and south sides where indexing the local grid would wrap a row.
+export function forestRelief(grid,taken,v) {
+  const [w,n,e,s]=grid.bounds,woods=wetAt(v.woods),water=wetAt(v.water);
+  return (x,z)=>{
+    if (x===w || z===n || x===e || z===s) return woods(x,z) && !water(x,z)?9:0;
+    const i=Math.floor((z-n)/grid.step)*grid.cols+Math.floor((x-w)/grid.step);
+    return grid.data[i]===CLASS.forest && !taken.data[i]?9:0;
+  };
+}
+
 function terrain(level,bounds,heightAt,relief,sink) {
   const cells=CELLS[level],side=cells+1,size=PATCH[level],[w,n]=bounds,position=[],index=[],normal=[],e=size/cells;
   for (let r=0;r<side;r++) for (let c=0;c<side;c++) {
-    const x=w+size*c/cells,z=n+size*r/cells,edge=r===0 || c===0 || r===cells || c===cells;
-    position.push(x,sink(x,z,heightAt(x,z)+(edge?0:relief(x,z)),e*1.05),z);
+    const x=w+size*c/cells,z=n+size*r/cells;
+    position.push(x,sink(x,z,heightAt(x,z)+relief(x,z),e*1.05),z);
   }
   for (let r=0;r<cells;r++) for (let c=0;c<cells;c++) {const a=r*side+c,b=a+1,d=a+side,e=d+1;if ((r+c)%2) index.push(a,d,b,b,d,e);else index.push(a,d,e,a,e,b);}
   // Slopes of the ground alone: a skirt folded into them would darken every patch's edge.
