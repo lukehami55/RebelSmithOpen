@@ -2,6 +2,33 @@ import {aheadAt} from './path.js';
 import {lateral} from './driver.js';
 
 const p={};
+
+// Check both the current footprint and a cut-in during the next 1.5 seconds.
+// Project the player's oriented box onto each segment of the planned turn.
+export function playerObstacle(car,body,index,reach) {
+  const sin=Math.sin(body.yaw),cos=Math.cos(body.yaw);
+  const offset=lateral(car)+(car.off || 0);
+  for (let d=0;d<=reach;d+=2) {
+    if (!aheadAt(car,d,index,p)) break;
+    if (Math.abs(p.y-body.y)>2.5) continue;
+    const parallel=Math.abs(sin*p.dx+cos*p.dz),cross=Math.abs(cos*p.dx-sin*p.dz);
+    const margin=(car.width+body.width*parallel+body.length*cross)/2+.3;
+    const depth=(body.length*parallel+body.width*cross)/2;
+    const x=body.x-p.x,z=body.z-p.z,side=z*p.dx-x*p.dz-offset;
+    const along=x*p.dx+z*p.dz,v=body.vx*p.dx+body.vz*p.dz;
+    let t=0;
+    if (Math.abs(side)>margin) {
+      const across=body.vz*p.dx-body.vx*p.dz;
+      if (side*across>=0) continue;
+      t=(Math.abs(side)-margin)/Math.abs(across);
+      if (t>1.5 || t>(d+depth)/Math.max(car.v,2)+.25) continue;
+    }
+    const centre=along+t*v;
+    if (Math.abs(centre)>depth+1.05 || d+centre+depth<0) continue;
+    return {gap:Math.max(.05,d+centre-depth),v:Math.max(0,v),what:body};
+  }
+  return null;
+}
 // Sweep the walking segment against each short piece of the *turning*
 // vehicle path. A permitted person at the curb can be stationary. Their
 // first few steps still count, even before velocity samples are available.

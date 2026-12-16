@@ -6,6 +6,23 @@ import {familyOf,pickPad,standard} from '../ui/device.js';
 const raw=(keys=[],pressed=[],extra={})=>({keys:new Set(keys),pressed:new Set(pressed),look:[0,0],...extra});
 const pad=(buttons={},axes=[0,0,0,0],previous=[])=>readPad({buttons:Array.from({length:17},(_,i)=>({value:buttons[i] ?? 0})),axes},previous);
 
+test('repair is an edge, rear view is held and both are driving only',()=>{
+  const sample=pad({1:1,10:1});
+  for (const a of [raw(['KeyC'],['KeyR']),raw([],[],{pad:sample})]) {
+    const d=mapInput(a,'drive');
+    assert.ok(d.right && d.lookBack && !d.boost && !d.handbrake && !d.view);
+    for (const mode of ['walk','fly']) {
+      const m=mapInput(a,mode);
+      assert.ok(!m.right && !m.lookBack);
+    }
+  }
+  const held=mapInput(raw([],[],{pad:pad({1:1,10:1},undefined,sample.held)}),'drive');
+  assert.ok(!held.right && held.lookBack);
+  assert.ok(mapInput(raw([],[],{pad:sample}),'walk').crouch);
+  assert.ok(mapInput(raw([],[],{pad:pad({5:1})}),'drive').boost);
+  assert.ok(mapInput(raw([],['KeyR']),'walk').reload);
+});
+
 test('driving keys',()=>{
   const m=mapInput(raw(['KeyW','KeyD','ShiftLeft','Space']),'drive');
   assert.deepEqual([m.throttle,m.steer,m.boost,m.handbrake],[1,1,true,true]);

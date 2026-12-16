@@ -86,7 +86,7 @@ export function chaseFraction(world,a,b,bodies,radius=.32) {
 
 export function createCameraRig(camera,world) {
   const look={yaw:0,pitch:.18,orbit:0};
-  let flyReach=null,cabinZoom=0,followBlend=false;
+  let orbitHold=0,lookingBack=false,flyReach=null,cabinZoom=0,followBlend=false;
   const lastDrive=new THREE.Vector3();
   const pos=new THREE.Vector3(),quat=new THREE.Quaternion(),from=new THREE.Vector3(),fromQ=new THREE.Quaternion(),target=new THREE.Vector3(),pivot=new THREE.Vector3(),want=new THREE.Vector3(),m=new THREE.Matrix4(),up=new THREE.Vector3(0,1,0),q=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ'),carQ=new THREE.Quaternion();
   let mode='drive',driveView='chase',walkView='third',followYaw=0,boom=1,zoom=1,fov=60,fromFov=60,blend=1,blendTime=.8,droneZoom=1,aim=0,shakeT=0,bob=0,swimK=0,baseFov=60,ySmooth=null,close=false,recoil=0,lastAccel=0,dist=6,kick=0,flip=new THREE.Quaternion().setFromAxisAngle(up,Math.PI);
@@ -97,6 +97,7 @@ export function createCameraRig(camera,world) {
   }
   function setMode(next,{yaw=null,time=.8}={}) {
     if (next!==mode) startBlend(time);
+    orbitHold=0;lookingBack=false;
     mode=next;
     if (yaw!==null) {look.yaw=yaw;followYaw=yaw;look.orbit=0;}
     look.pitch=next==='drive'?(driveView==='chase'?.2:0):next==='fly'?.28:.06;
@@ -112,6 +113,7 @@ export function createCameraRig(camera,world) {
   function turn(dx,dy) {
     if (mode==='drive') {
       const first=driveView!=='chase';
+      if (!first && (dx || dy)) orbitHold=1.25;
       look.orbit=first?clamp(look.orbit-dx,-2.4,2.4):wrap(look.orbit-dx);
       look.pitch=clamp(look.pitch+dy,first?-.5:-.12,first?.6:1.25);
     } else {
@@ -121,13 +123,20 @@ export function createCameraRig(camera,world) {
   }
   const orient=(yaw,pitch,roll=0)=>quat.setFromEuler(e.set(-pitch,yaw+Math.PI,roll,'YXZ'));
 
-  function chase(dt,car,input) {
+  function chase(dt,car) {
     const s=car.view,speed=s.speed;
     const head=car.heading(),moving=smoothstep(3,12,speed)*(s.forward>0?1:0);
     // Follow where the car is going more than where it points, so drifts read well.
     const travel=Math.atan2(s.vx,s.vz),slip=clamp(wrap(travel-head),-.9,.9)*moving*.55;
     followYaw=dampAngle(followYaw,head+slip,lerp(3.4,6.2,smoothstep(0,25,speed)),dt);
-    const yaw=followYaw+look.orbit;
+    if (!lookingBack) {
+      orbitHold=Math.max(0,orbitHold-dt);
+      if (!orbitHold) {
+        look.orbit=damp(look.orbit,0,4,dt);
+        look.pitch=damp(look.pitch,.2,4,dt);
+      }
+    }
+    const yaw=lookingBack?head+Math.PI:followYaw+look.orbit;
     const acc=clamp((s.accel[0]*Math.sin(head)+s.accel[2]*Math.cos(head)),-14,14);
     lastAccel=damp(lastAccel,acc,4,dt);
     const big=(car.spec?.length ?? 4.5)/4.5;
@@ -137,7 +146,7 @@ export function createCameraRig(camera,world) {
     const tall=Math.max(0,(car.spec?.height ?? 1.4)-1.5);
     const height=Math.max(1+tall*.55,(car.spec?.height ?? 1.4)-(car.spec?.cg ?? .52)+.16);
     pivot.set(s.x,Math.max(ySmooth+height,s.y+height-.08),s.z);
-    const p=look.pitch,cp=Math.cos(p);
+    const p=lookingBack?.2:look.pitch,cp=Math.cos(p);
     want.set(pivot.x-Math.sin(yaw)*cp*dist,pivot.y+Math.sin(p)*dist+.12,pivot.z-Math.cos(yaw)*cp*dist);
     const free=chaseFraction(world,pivot,want,car.cameraBodies,clamp(camera.near*Math.hypot(camera.aspect,1)*Math.tan(fov*Math.PI/360),.29,.48));
     // Clear obstacles immediately. Limit outward speed in metres per
@@ -149,7 +158,6 @@ export function createCameraRig(camera,world) {
     m.lookAt(pos,target,up);
     quat.setFromRotationMatrix(m);
     fov=damp(fov,baseFov-2+13*smoothstep(8,62,speed),3,dt);
-    void input;
   }
   function inCar(dt,car,glance) {
     const s=car.view,cock=driveView==='cockpit',seat=car.model.cockpit ?? car.model.eye;
@@ -229,7 +237,8 @@ export function createCameraRig(camera,world) {
       // world point would fall a car length behind in a fraction of a second.
       if (blend<1 && followBlend) from.sub(lastDrive).add(vehicle.view);
       lastDrive.copy(vehicle.view);
-      if (driveView==='chase') chase(dt,vehicle,input); else inCar(dt,vehicle,input?.glance);
+      lookingBack=!!input?.lookBack;
+      if (driveView==='chase' || lookingBack) chase(dt,vehicle); else inCar(dt,vehicle,input?.glance);
     }
     else if (mode==='walk') walk(dt,walker);
     else fly(dt,drone);
@@ -248,7 +257,7 @@ export function createCameraRig(camera,world) {
       const t=blend*blend*blend*(blend*(blend*6-15)+10);
       camera.position.lerpVectors(from,pos,t);
       if (mode==='drive') {
-        if (driveView!=='chase') pivot.copy(pos);
+        if (driveView!=='chase' && !lookingBack) pivot.copy(pos);
         const free=chaseFraction(world,pivot,camera.position,vehicle.cameraBodies);
         if (free<1) camera.position.lerp(pivot,1-free);
       }
@@ -267,7 +276,7 @@ export function createCameraRig(camera,world) {
     setView(v) {if (DRIVE_VIEWS.includes(v)) {driveView=v;look.orbit=0;look.pitch=v==='chase'?.2:0;} else if (v==='first' || v==='third') walkView=v;},
     /** Seeing from the walker's eyes, by choice or because the boom is squeezed. */
     get eyes() {return mode==='walk' && blend>.55 && close;},
-    get inCar() {return mode==='drive' && driveView!=='chase';},
+    get inCar() {return mode==='drive' && driveView!=='chase' && !lookingBack;},
     get aimAmount() {return aim;},
     zoomBy(f) {
       if (mode==='fly') droneZoom=clamp(droneZoom*f,.6,5);

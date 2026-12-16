@@ -6,6 +6,9 @@ import {approachState} from './signals.js';
 import {following} from './path.js';
 import {railStop} from '../trains/traffic.js';
 
+// Visibility and traction affect cruising speed even where a bend sets the limit.
+export const trafficPace=(rain,night,snow)=>(1-.18*rain)*(1-.1*night)*(1-.16*snow);
+
 const ROAD={a:1.7,b:2.2,T:1.3,s0:2.1},CITY={a:2.2,b:2.4,T:1.0,s0:1.8}; // town drivers close up and pull away briskly at lights
 const p={x:0,y:0,z:0,dx:0,dz:0,i:0};
 
@@ -205,6 +208,7 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
     }
     d+=at.length-entry;entry=at.entry ?? 0;at=following(car,at);
   }
+  v0*=car.pace ?? 1;
   const lead=leaderOf(car);
   let a=idm(car.v,v0,lead.gap,lead.v,DRIVER),why=lead.gap<60?'lead':'',by=lead.who;
   // Let through a knot (traffic.js unknot): who it was held by does not hold it for a while.
@@ -217,9 +221,9 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
   // Junction line.
   car.waiting=false;
   if (stop<Math.max(26,car.v*car.v/3.4+8)) least(idm(car.v,v0,Math.max(.05,stop+1.4),0,{...DRIVER,s0:1.5}),'approach');
-  // A walker may appear inside comfortable braking distance. Never move
+  // A walker or player car can appear inside braking distance. Never move
   // the front bumper through them in a coarse simulation step.
-  let barrier=obstacle?.what?.walks?car.s+Math.max(0,obstacle.gap-.4):Infinity;
+  let barrier=obstacle?.what?.walks || obstacle?.what?.isPlayer?car.s+Math.max(0,obstacle.gap-.4):Infinity;
   if (car.stop) {
     const d=car.stop.gap;
     least(idm(car.v,v0,Math.max(.05,d+1.4),0,{...DRIVER,s0:1.5}),'bus');

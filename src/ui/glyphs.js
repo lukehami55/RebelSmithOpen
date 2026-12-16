@@ -11,7 +11,7 @@ export const BINDINGS={
   enter:['E','Y'],attack:['F','LB'],reload:['R','X'],view:['V','RS'],jump:['Space','A'],crouch:[downKey,'B'],boost:['Shift','RB'],
   fire:['LMB','RT'],aim:['RMB','LT'],throttle:['W','RT'],brake:['S','LT'],steer:['A D','LX'],move:['W A S D','L'],look:['Mouse','R'],handbrake:['Space','X'],stop:['S','A'],
   rise:['Space','RT'],descend:[downKey,'LT'],zoom:['Wheel',''],confirm:['Enter','A'],cancel:['Esc','LB'],target:['W A S D','L'],
-  drive:['1',''],walk:['2',''],fly:['3',''],cycle:['1 2 3','View'],map:['M','Up'],mark:['X','Down'],lights:['L','Right'],horn:['H','Left'],right:['R','X'],
+  drive:['1',''],walk:['2',''],fly:['3',''],cycle:['1 2 3','View'],map:['M','Up'],mark:['X','Down'],lights:['L','Right'],horn:['H','Left'],right:['R','B'],lookBack:['C','LS'],
   hour:['T',''],season:['Y',''],mute:['N',''],help:['F1',''],pause:['Esc','Menu'],
   select:['Enter','A'],back:['Esc','B'],nav:['↑ ↓','Dpad'],resume:['Esc','Menu'],teleport:['T','X'],pan:['Drag','L'],scale:['Wheel','LT RT'],pin:['Click','A'],delete:['Backspace','X'],
 };

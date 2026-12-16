@@ -259,13 +259,16 @@ function leftBehind() {
 let modelsReady=false;
 game.ready.then(()=>{modelsReady=true;},error=>{console.error(error);modelsReady=true;});
 
-function open(next) {
+let arrivalMode='drive';
+function open(next,mode='drive') {
   if (!covered(next)) return;
+  arrivalMode=mode;
   place=next;
   opened++;
   // The frame is fixed on the Earth (data/frame.js): the address is home, not (0,0).
   ({origin,home}=frameOf(next.lat,next.lon));
   free.x=home.x;free.z=home.z;
+  px=home.x;pz=home.z;vx=vz=0;
   setAnchor(origin);
   view.air(regionAt(origin.centerLat,origin.centerLon));
   placeSeason(origin.centerLat,origin.centerLon,0);
@@ -291,10 +294,14 @@ function open(next) {
   // Optional event colliders must never differ between peers.
   world.open(origin,{markets:!match && settings.markets==='on'});
   horizon.open();
-  if (match) return;
+  if (!match) rememberDestination(next);
+}
+
+function rememberDestination(next) {
   const url=new URL(location.href);
   url.searchParams.set('at',`${next.lat.toFixed(5)},${next.lon.toFixed(5)}`);
   if (next.name) url.searchParams.set('name',next.name);
+  else url.searchParams.delete('name');
   history.replaceState(null,'',url);
 }
 
@@ -328,7 +335,7 @@ function play() {
   // How high the place lies is known now: so is its winter.
   placeSeason(origin.centerLat,origin.centerLon,world.groundAt(p.x,p.z)?.y ?? 0);
   setYear(season());
-  game.spawn(p.x,p.z,p.yaw,match);
+  game.spawn(p.x,p.z,p.yaw,match,arrivalMode);
   game.setPaused(false);
   state='settle';
   settling={frames:0,even:0,at:performance.now()};
@@ -381,12 +388,15 @@ function travel(next,how) {
     if (state==='pause') resume();
     return;
   }
+  next={...next,name:next.name || next.title || [next.lat,next.lon].map(v=>v.toFixed(4)).join(', ')};
   const [x,z]=toWorld(next.lat,next.lon,origin);
   if (world.tileAt(x,z) && Math.hypot(x-game.focus.x,z-game.focus.z)<1400) {
     if (state==='pause') resume();
-    if (game.travel(x,z)) return;
+    if (game.travel(x,z)) {rememberDestination(next);place=next;return;}
   }
-  open({...next,name:next.name || `${next.lat.toFixed(4)}, ${next.lon.toFixed(4)}`});
+  // Reuse the renderer, game and workers. World.open drops old tiles and
+  // advances the epoch so replies from the previous origin cannot install.
+  open(next,game.mode);
 }
 const typing=t=>/^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName) && t.type!=='range';
 addEventListener('keydown',event=>{

@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
+import {mapScale} from './nav/geo.js';
 import {PerspectiveCamera} from 'three';
 import {createLaneIndex} from './traffic/lanes.js';
 
 // Exercise the real HUD, map and input-facing methods without a renderer.
 // Record canvas line segments, not screenshots or browser layout.
-async function fixture(t) {
+async function fixture(t,storage) {
   const css=registerHooks({load(url,context,next) {
     return url.endsWith('.css')?{format:'module',source:'',shortCircuit:true}:next(url,context);
   }});
@@ -35,6 +36,7 @@ async function fixture(t) {
   const globals={document:{createElement:()=>new Element(),documentElement:new Element()},Path2D:Path,devicePixelRatio:1,innerWidth:390,innerHeight:844,
     ResizeObserver:class {observe() {} disconnect() {}},
     addEventListener:win.addEventListener.bind(win),removeEventListener:win.removeEventListener.bind(win)};
+  if (storage) globals.localStorage=storage;
   let hud;
   t.after(()=>hud?.dispose());
   for (const [key,value] of Object.entries(globals)) {
@@ -52,6 +54,27 @@ async function fixture(t) {
   const update=mode=>hud.update(.016,{...state,mode});
   return {hud,state,routes,update,find:cls=>elements.find(e=>e.className===cls)};
 }
+
+test('a minimap bar shows its true length in both systems at every zoom',()=>{
+  for (const units of ['metric','imperial']) for (const w of [110,148,250,400]) for (const zoom of [.24,.34,.95,1.2,1.55]) {
+    const scale=w/210*zoom,bar=mapScale(scale,w,units),[value,label]=bar.label.split(' ');
+    assert.equal(label,units==='metric'?'m':'ft');
+    assert.ok(Math.abs(value*(label==='m'?1:.3048)*scale-bar.width)<=.501);
+    assert.ok(bar.width<=w*.42+.5 && bar.width>w*.15);
+  }
+});
+
+test('saved hints skip repeat play and newly seen controls survive a reload',async t=>{
+  const data=new Map([['rebelsmith-controls-v1','["drive"]']]);
+  const {hud,update,find}=await fixture(t,{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)});
+  update('drive');update('drive');
+  assert.ok(!find('gk-hint').classList.contains('on'));
+  assert.match(find('gk-scale').textContent,/ ft$/);
+  hud.units='metric';update('walk');update('walk');
+  assert.match(find('gk-scale').textContent,/ m$/);
+  assert.ok(find('gk-hint').classList.contains('on'));
+  assert.deepEqual(JSON.parse(data.get('rebelsmith-controls-v1')),['drive','walk']);
+});
 
 test('clean drone capture cannot conceal the map or survive a return to play or a new world',async t=>{
   const {hud,update,find}=await fixture(t);

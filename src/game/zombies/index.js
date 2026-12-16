@@ -20,7 +20,7 @@ const downPose=(w,hp,dt)=>w.downed=Math.min(1,Math.max(0,(w.downed || 0)+(hp?-3:
 
 export function createZombies({room,world,scene,evacuation,assets,container,camera,walker,character,combat,people,rig,audio,hud,respawn,effects,events}) {
   const original=combat.carbine,view=rig.walkView;
-  const ui=createZombieHud(container,camera),models=new Map();
+  const ui=createZombieHud(container,camera,()=>hud?.units),models=new Map();
   const companion=room?createCharacter(scene,assets,{ground:(x,z,y)=>walker.standAt(x,z,y)}):null;
   const atmosphere=createAtmosphere(scene,world),sound=createSoundscape(audio);
   const discharges=createDischarges(scene,audio);

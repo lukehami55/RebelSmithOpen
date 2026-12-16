@@ -5,7 +5,7 @@ import {createMapPainter} from './minimap.js';
 import {createFullMap} from './nav/full-map.js';
 import {createMarker} from './nav/marker.js';
 import {prompt as rich,glyph} from '../ui/glyphs.js';
-import {say} from './nav/geo.js';
+import {mapScale,say} from './nav/geo.js';
 import {approach,roadAt,laneLabel,nextTurn} from './nav/guidance.js';
 import {garageGuide} from './nav/garage-guide.js';
 import {MPH,clamp,wrap} from './core/math.js';
@@ -39,11 +39,15 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
   const pill=el('div','gk-pill',root),ask=el('div','gk-prompt',root);
   const place=el('div','gk-place',root),street=el('b','',place),toast=el('div','gk-toast',root);
   const hint=el('div','gk-hint',root),seen=new Set();
+  const hintKey='rebelsmith-controls-v1';
+  try {
+    for (const mode of JSON.parse(localStorage.getItem(hintKey) || '[]')) seen.add(mode);
+  } catch { /* Storage unavailable. Remember hints for this session. */ }
   const tips={drive:'{throttle} Accelerate · {view} Camera · {cycle} Switch modes',walk:'{move} Walk · {boost} Sprint',fly:'{rise} Rise · {descend} Descend · {view} Clean view'};
   const marker=createMarker({root,camera});
   // Minimap
   const mapBox=el('div','gk-map',root),canvas=el('canvas','',mapBox),ctx=canvas.getContext('2d',{alpha:false}),mapStreet=el('span','gk-street',mapBox);
-  const laneInfo=el('span','gk-lane',mapBox);
+  const laneInfo=el('span','gk-lane',mapBox),scale=el('span','gk-scale',mapBox);
   const modes=el('div','gk-modes',mapBox,`<span class="gk-cycle">${glyph('cycle')}</span>${[['drive','Car'],['walk','Foot'],['fly','Drone']].map(([m,t])=>`<span data-m="${m}">${glyph(m)}<b>${t}</b></span>`).join('')}`);
 
   const painter=createMapPainter({world,index});
@@ -87,18 +91,22 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
       root.dataset.mode=mode;nextStreet=0;streetName='';streetAt=-1e9;
       road=null;text(mapStreet,'');text(laneInfo,'');
       hintTime=seen.has(mode)?0:8;
-      seen.add(mode);
       html(hint,tips[mode]);
     }
     if (capturing) {
       if (mode==='fly' && !full.open && !s.combat.targeting) return;
       capture(false);
     }
-    if (hintTime>0 && !full.open && !s.paused && now>toastAt) {
+    const showHint=!full.open && !s.paused && !container.inert && !container.hidden && !s.combat.targeting && !s.combat.drawn && now>toastAt;
+    if (hintTime>0 && showHint) {
+      if (!seen.has(mode)) {
+        seen.add(mode);
+        try {localStorage.setItem(hintKey,JSON.stringify([...seen]));} catch { /* Private window. */ }
+      }
       hintTime-=dt;
       if (s.speed>1 && hintTime<7 || mode==='fly' && Math.abs(s.drone.vy)>1 && hintTime<6) hintTime=0;
     }
-    flag(hint,'on',hintTime>0 && !s.combat.targeting && !s.combat.drawn && now>toastAt);
+    flag(hint,'on',hintTime>0 && showHint);
     text(unit,imperial?'mph':'km/h');text(fsU,imperial?'mph':'km/h');text(altU,imperial?'ft':'m');
     const deg=bearing(s.yaw);
     tape.style.transform=`translateX(${-(deg+180)/720*100}%)`;
@@ -177,6 +185,9 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
         const want=mode==='drive'?clamp(1.2-s.speed*.019,.34,1.2):mode==='walk'?1.55:clamp(.95-s.altitude*.0022-s.speed*.006,.24,.95);
         view.scale+=(want*w/210-view.scale)*Math.min(1,dt*(Math.abs(Math.log(want*w/210/view.scale))>.9?20:2.6));
         view.anchor=northUp?.5:.62;
+        const bar=mapScale(view.scale,w,units);
+        text(scale,bar.label);
+        scale.style.width=bar.width+'px';
         painter.draw(ctx,w,h,d,view,{player:{x:s.focus.x,z:s.focus.z,yaw:s.yaw},marks:s.marks,waypoint:m,road,now,limit:3,size:Math.max(11,w*.05)});
       }
     }
@@ -191,7 +202,7 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
     steerMap:(dt,i,pad)=>full.steer(dt,i,pad),
     set northUp(v) {northUp=v;},
     setVisible(v) {root.hidden=!v;},
-    set units(v) {units=v;},
+    set units(v) {units=v;nextStreet=0;},
     get units() {return units;},
     say:m=>say(m,units),
     /** A tile came or went. */

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import {createLaneIndex} from './traffic/lanes.js';
 import {aheadAt,axleAt} from './traffic/path.js';
-import {drive,indexCars,lateral,lateralAt,chooseNext,leaderOf} from './traffic/driver.js';
+import {trafficPace,drive,indexCars,lateral,lateralAt,chooseNext,leaderOf} from './traffic/driver.js';
 import {randomPaint,SPECS} from './vehicles/fleet.js';
 import {pickType} from './traffic/demand.js';
 import {createPopulation} from './traffic/population.js';
@@ -12,7 +12,7 @@ import {createGuard} from './traffic/guard.js';
 import {serviceStop} from './traffic/bus.js';
 import {createSignals} from './traffic/signals.js';
 import {updateLamps} from './traffic/lamps.js';
-import {walkGap} from './traffic/negotiation.js';
+import {walkGap,playerObstacle} from './traffic/negotiation.js';
 import {createErrands} from './traffic/errands.js';
 import {heal} from './traffic/heal.js';
 import {rng} from '../core/rng.js';
@@ -45,7 +45,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   const index=createLaneIndex({full:lanes==='full'}),cars=[],R=rng(20260),frustum=new THREE.Frustum(),pm=new THREE.Matrix4(),sphere=new THREE.Sphere(new THREE.Vector3(),4),bodies=[],loose=new Set();
   let id=0,seeded=false,horn=0,alarm=0,alarmX=0,alarmZ=0,frame=0,enabled=true;
   const cap=()=>Math.round(280*density),stats={spawned:0,dropped:0,seeded:0,visibleBirths:0,visibleDrops:0,returned:0};
-  let elapsed=0,filling=false,updating=false;
+  let pace=1,elapsed=0,filling=false,updating=false;
   const signals=createSignals(index);
   let busBoard=null;
 
@@ -75,7 +75,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     const fast=lane.speed>20,style=heavy?Math.min(1,27/lane.speed)*(.94+R()*.06):fast?1.0+gauss()*.06:lane.speed>13?.97+gauss()*.07:.9+gauss()*.07;
     const car={id:++id,lane,prev:lane.prevLanes[0] ?? null,next:null,s,v:0,a:0,len,spec,type,style:clamp(style,.75,1.2),heavy,stopped:0,wait:0,think:R()*2,turn:0,latT:0,latTime:1,latFrom:0,mode:'drive',hp:100,
       x:0,y:0,z:0,yaw:0,pitch:0,roll:0,vx:0,vz:0,wy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,stuck:0,rest:0,fire:burner.state(),offX:0,offZ:0,offYaw:0,tilt:0,blocked:0,hornT:0,smoke:0,lag:0,trip:0};
-    car.v=Math.min(index.limitAt(lane,s),lane.speed*car.style)*(lane.control==='signal'?.6:.9);
+    car.v=pace*Math.min(index.limitAt(lane,s),lane.speed*car.style)*(lane.control==='signal'?.6:.9);
     car.next=chooseNext(car,R);
     // Leave braking distance when seeded just before a stop or a tight turn.
     if (lane.stopAt>0 && lane.control==='stop') car.v=Math.min(car.v,Math.sqrt(4*Math.max(0,lane.stopAt-s)));
@@ -451,7 +451,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   }
   function passing(car,obstacle,dt) {
     // Round what is stranded (a wreck, a loose car, a hazard), never round traffic that is only waiting its turn.
-    const o=obstacle?.what,still=o && obstacle.gap<9 && Math.hypot(o.vx || 0,o.vz || 0)<.4 && !o.walks && o.mode!=='drive' && o.mode!=='towed';
+    const o=obstacle?.what,still=o && obstacle.gap<9 && Math.hypot(o.vx || 0,o.vz || 0)<.4 && !o.walks && !o.isPlayer && o.mode!=='drive' && o.mode!=='towed';
     if (car.pass) {
       car.passed=(car.passed ?? 0)+car.v*dt;
       if (car.passed>PASS || car.lane.isLink) {car.pass=0;car.passed=0;}
@@ -485,6 +485,13 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     for (const o of obstacles) {
       if (o===car || Math.abs(o.y-car.y)>2.5) continue;
       const dx=o.x-car.x,dz=o.z-car.z;
+      if (o.isPlayer) {
+        const scan=Math.min(105,reach+car.v*car.v/16);
+        if (dx*dx+dz*dz>(scan+10+Math.min(60,o.speed*1.5))**2) continue;
+        const player=playerObstacle(car,o,index,scan);
+        if (player && (!best || player.gap<best.gap)) best=player;
+        continue;
+      }
       if (dx*dx+dz*dz>(reach+9)**2) continue;
       if (o.walks) {
         const gap=walkGap(car,o,index,reach);
@@ -534,6 +541,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     pm.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(pm);
     const cx=camera.position.x,cz=camera.position.z;
+    pace=trafficPace(env.uRain.value,env.uNight.value,env.uSnow.value);
     const h=hour();
     if (people_.hourChanged(h)) {
       // Parked cars of the hour: who is home, who is at work. Their bodies come and go with them.
@@ -585,7 +593,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         // the previous frames at the new speed made a braking car jump back.
         const step=car.lag;car.lag=0;
         const near=d<150,obstacle=car.route?obstacleFor(car,near):null;
-        let haste=(car.haste ?? 1)*(1-.16*(env.uSnow?.value ?? 0)); // slower on snow
+        car.pace=pace;
+        let haste=car.haste ?? 1;
         if (alarm>0 && Math.hypot(car.x-alarmX,car.z-alarmZ)<70) haste=1.5;
         if (!car.next && !car.lane.nextLanes.length) {const e=car.lane.points.at(-1);car.sink=Math.hypot(e[0]-cx,e[2]-cz)>SEEN-30 || edgeOf(car.lane) && (frame+car.id)%8===0 && !visible(e[0],e[1],e[2]) || car.sink && car.lane===car.sinkLane;car.sinkLane=car.lane;}
         passing(car,obstacle,dt);
