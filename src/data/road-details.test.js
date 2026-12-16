@@ -39,3 +39,17 @@ test('a mapped bridge is never turned into a tunnel by the way join',async()=>{
   assert.equal(roads.length,1);
   assert.equal(tunnels.length,0);
 });
+
+test('a short tunnel beneath a mapped rail deck stays open between daylight approaches',()=>{
+  const make=(id,points,tags)=>[id,{id,whole:true,kept:true,chains:[{points}],tags}];
+  const road=make('road',[[-40,0],[40,0]],{class:'primary',road_flags:[{between:[.375,.625],values:['is_tunnel']}]});
+  const read=points=>readWays(new Map([road,make('rail',points,{subtype:'rail',class:'standard_gauge',rail_flags:[{values:['is_bridge']}]})]),origin,[-50,-50,50,50]);
+  const v=read([[0,-8],[0,8]]);
+  assert.equal(v.tunnels.length,0);
+  assert.equal(v.roads.length,3);
+  assert.equal(v.roads[1].passage,true);
+  v.roads[1].facts={tags:{tunnel:'yes'}};
+  applyTunnelFacts(v);
+  assert.equal(v.tunnels.length,0);
+  assert.equal(read([[-10,1],[10,1]]).tunnels.length,1);
+});

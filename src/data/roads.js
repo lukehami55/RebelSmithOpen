@@ -5,7 +5,7 @@
 import {extent,overlaps,toWorld} from './geography.js';
 import {dist,lengthOf,pointAt,project,slice} from '../core/line.js';
 import {hashString} from '../core/rng.js';
-import {bears} from '../gen/roads/structures.js';
+import {bears,crossings} from '../gen/roads/structures.js';
 
 const DRIVE=new Set(['motorway','trunk','primary','secondary','tertiary','residential','unclassified','living_street','service','unknown','track']);
 const REBUILT=/^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)$/;
@@ -326,15 +326,32 @@ export function readWays(segments,origin,bounds) {
   }
   // A named street being rebuilt is still the street: whether it lies there yet is seen in the picture (gen/roads/network.js).
   const active=roads.filter(r=>!(r.construction && !(r.name && REBUILT.test(r.cls))) && !r.indoor);
+  for (const r of active.filter(r=>r.tunnel && underDeck(r,active,rails))) {
+    r.tunnel=false;
+    r.passage=true;
+  }
   // Keep bores out of the surface graph, its grading, land clearance and road paint.
   return {roads:active.filter(r=>!r.tunnel),tunnels:active.filter(r=>r.tunnel),paths:paths.filter(p=>!p.tunnel),rails};
+}
+
+// A short underpass can be tagged both as a tunnel below and as a bridge above.
+// Keep its lanes on the ground so the existing deck planner grades the crossing.
+// Require daylight approaches at both ends so a short part of a long bore stays underground.
+function underDeck(r,roads,rails) {
+  const length=lengthOf(r.points);
+  if (length>32 || !r.complete) return false;
+  const across=b=>b.bridge && b.level>=r.level && overlaps(b.box,r.box,1) &&
+    crossings(r.points,b.points).some(({s,sin})=>sin>.45 && s>1 && s<length-1);
+  if (!rails.some(across) && !roads.some(across)) return false;
+  return [r.points[0],r.points.at(-1)].every(p=>roads.some(q=>q!==r && !q.tunnel && !q.bridge &&
+    (dist(p,q.points[0])<1.5 || dist(p,q.points.at(-1))<1.5)));
 }
 
 // Packed OSM tags arrive after readWays. An explicit bore can resolve a short
 // passage, but must never extend a linear tunnel flag over an open approach.
 export function applyTunnelFacts(vectors) {
   vectors.roads=vectors.roads.filter(r=>{
-    if (r.facts?.tags?.tunnel!=='yes' || r.bridge || r.tunnelFlags && !r.passage) return true;
+    if (r.facts?.tags?.tunnel!=='yes' || r.bridge || r.tunnelFlags && !r.passage || underDeck(r,vectors.roads,vectors.rails)) return true;
     vectors.tunnels.push({...r,tunnel:true,passage:false});
     return false;
   });
