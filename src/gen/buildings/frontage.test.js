@@ -267,3 +267,31 @@ test('pickup chooses a parallel mapped queue and renders on that exact wall',()=
     assert.ok(Math.hypot(x-at.x,z-at.z)<.02);
   }
 });
+
+test('Chick-fil-A spans two parallel signed queues, never an adjacent parking aisle',()=>{
+  const p=building(32,.36),e=ringEdges(p.reg.ring,p).find(q=>q.role==='rear');
+  p.brand='chickfila';
+  const lane=d=>({cls:'service',service:'drive_through',points:[e.at(3,d),e.at(29,d)]});
+  const inner=lane(2.5),outer=lane(5.8);
+  assert.equal(pickupWindow(p,[inner,{...outer,service:'parking_aisle'}],true).outerGap,undefined);
+  assert.equal(pickupWindow(p,[inner,lane(4.1)],true).outerGap,undefined);
+  p.driveThrough=pickupWindow(p,[outer,inner],true);
+  assert.ok(Math.abs(p.driveThrough.outerGap-5.8)<.01);
+  for (const blocked of [false,true]) {
+    const sink=new Sink();
+    if (blocked) sink.ground=()=>'building';
+    driveWindow(sink,p,e,{floor:0,top:5,seed:7,pal,grade:()=>0});
+    const b=sink.buf('bldgTrim'),[x,z]=e.at(0);
+    let reach=0;
+    for (let i=0;i<b.count;i++) reach=Math.max(reach,(b.p[i*3]-x)*e.nx+(b.p[i*3+2]-z)*e.nz);
+    assert.ok(blocked?reach<4:reach>7);
+  }
+});
+
+test('a Walgreens corner vestibule still follows an explicit approach',()=>{
+  const p=building(32);p.brand='walgreens';
+  const e=mainFront(ringEdges(p.reg.ring,p));
+  const d=shopDoor(p,[]);
+  assert.ok(Math.min(d.s,e.len-d.s)<=5);
+  assert.equal(shopDoor(p,[{points:[e.at(15,5),e.at(15,.25)]}]).s,15);
+});

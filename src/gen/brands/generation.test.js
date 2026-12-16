@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {recipeById} from './catalogue.js';
 import {brandFinish} from './finish.js';
@@ -119,4 +119,32 @@ test('both building shells carry the same mansard crest',()=>{
   // above the skirt and is detail on the near shell.
   const crest=m=>Math.max(...m.position.filter((_,i)=>i%3===1 && Math.abs(m.position[i-1])>8));
   assert.ok(Math.abs(crest(roof)-crest(shell))<.01);
+});
+
+test('a narrow red apron survives a dominant cool shadow only on compact older pizza pads',()=>{
+  const {outer,box}=rectangle(24,14);
+  const tint=roofTint({imagery:{color(x,z,c) {
+    c.splice(0,3,...(z>4.8 && Math.abs(x)<8?[163,136,138]:[93,112,139]));
+    return true;
+  }}},outer,box,true);
+  assert.equal(tint.redSkirt,true);
+  assert.notEqual(tint.hue,0);
+  assert.equal(finish('pizzahut',{area:205,tint}).finish.generation,'classic');
+  for (const o of [{year:2019},{len:49},{obs:{good:true,flat:true,planes:[]}},{b:{roofShape:'flat'}}])
+    assert.equal(finish('pizzahut',{area:205,tint,...o}).finish.form,'parapet');
+});
+
+test('a blue seam roof wraps a passage with a common near and far crest',()=>{
+  const t=store("Culver's",'fast_food',28,18),b=t.vectors.buildings[0];
+  b.height=6.5;
+  b.passages=[rectangle(5,26,-7,0)];
+  t.imagery={color(x,z,c=[]){c.splice(0,3,90,133,196);return c;}};
+  t.buildingPlan=planBuildings(t);
+  const p=t.buildingPlan.byId.get('shop'),over=p.parts.solids.find(s=>s.over);
+  assert.ok(over.skirt && over.y0>=4.5);
+  for (const [out,material] of [[generateBuildings(t),'bldgRoof'],[generateFarBuildings(t),'bldgFar']]) {
+    assert.deepEqual(out.meta.errors,[]);
+    const m=out.meshes.find(m=>m.material===material);
+    assert.ok(Math.abs(Math.max(...m.position.filter((_,i)=>i%3===1))-6.54)<.02);
+  }
 });
