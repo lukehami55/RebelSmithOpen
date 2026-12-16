@@ -16,7 +16,7 @@ import {touchesWall} from './public-wall.js';
 import {measuredPitch,pitchedSolids,roofLevels,wallTop} from './massroof.js';
 import {WALL,ROOF,scale,mix} from './style.js';
 import {apartmentSolids} from './apartment.js';
-import {bodyLevels,penthouse,crownOf} from './highrise.js';
+import {bodyLevels,penthouse,crownOf,drawWaterTank,podiumHeight} from './highrise.js';
 import {area,offset,cleanRing,segmentDistance} from './poly.js';
 import {farParts} from './parts.js';
 import earcut from 'earcut';
@@ -157,7 +157,7 @@ function farBlock(sink,p,tile,plan) {
     case 'tower': case 'midrise': case 'office': case 'hotel': {
       const s=finish,parent=p.b.part?plan.byId.get(p.b.parentId):null,gg=parent?gradeAlong(tile,parent.reg.ring):g,floor=Math.max(p.b.part?Math.max(front,gg.hi-1.5):front+.05,gg.hi-1.5);
       const y0=floor+(p.b.minHeight || 0),top=Math.max(y0+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,height:p.massing.height ?? 12,seen:Boolean(p.f.seen)}},floor)),h=top-floor;
-      const ground=(p.b.minHeight || 0)<1.5,podium=ground && h>9?Math.min(5.2,h*.4):0,parapet=h>30?1.2:.9,body=top-parapet-.1,fs=s.style+s.clad*16;
+      const ground=(p.b.minHeight || 0)<1.5,podium=podiumHeight(h,ground,s.form),parapet=h>30?1.2:.9,body=top-parapet-.1,fs=s.style+s.clad*16;
       const levels=bodyLevels(p,body-y0-podium,podium,s.floorH,ground),fh=(body-y0-podium)/levels,ring=coarse(reg.ring,h>40?.35:.6);
       for (const e of ringEdges(ring,p)) {
         if (ground) {
@@ -169,7 +169,8 @@ function farBlock(sink,p,tile,plan) {
       }
       cap(sink.buf('bldgFar','far',false),ring,p.b.holes ?? [],top-parapet,roof,ROOFED,true,reg.frame);
       const plant=p.b.part || roofLevels(p)?.raised.length?null:penthouse(p,h);
-      if (plant) {
+      if (plant?.tank) drawWaterTank(sink,p,plant,top-parapet,true);
+      else if (plant) {
         const r=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>reg.frame.world(plant.u+a*plant.w/2,plant.v+b*plant.d/2));
         for (const e of ringEdges(r)) wall(sink,(q,y)=>e.F(q,y),[[0,top-parapet],[e.len,top-parapet],[e.len,top+plant.rise],[0,top+plant.rise]],farWall(plant.code,plant.colour),PLAIN,0,0);
         cap(sink.buf('bldgFar','far',false),r,[],top+plant.rise,scale(roof,.9),ROOFED,true,reg.frame);

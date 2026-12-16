@@ -39,7 +39,7 @@ function apartmentFinish(p,random) {
 // Preserve the use separately so that wings and podiums agree with the main block.
 export function towerUse(p) {
   const b=p.b ?? {},zone=p.f?.zone,anchor=p.biz?.anchor;
-  if (/^(hospital|medical|clinic)$/.test(b.kind)) return 'medical';
+  if (/^(hospital|medical|clinic|medical_office)$/.test(b.kind) || p.kind==='office' && (p.clinic || p.f.business==='medical')) return 'medical';
   if (p.kind==='hotel' || /^(hotel|motel)$/.test(b.kind) ||
       /^(hotel|motel|resort|lodging|inn)(_|$)/.test(anchor?.place?.category)) return 'hotel';
   // A restaurant can be the highest-ranked business at a hotel address.
@@ -48,7 +48,7 @@ export function towerUse(p) {
   if (b.name && p.biz?.tenants?.some(t=>{
     if (!(t.place?.confidence>=.8) || !/^(hotel|motel|resort|lodging|inn)(_|$)/.test(t.place.category)) return false;
     const words=new Set(b.name.toLowerCase().match(/[\p{L}\d]+/gu));
-    const name=new Set((t.text || '').toLowerCase().match(/[\p{L}\d]+/gu));
+    const name=new Set((t.place.name || t.text || '').toLowerCase().match(/[\p{L}\d]+/gu));
     let hits=0;
     for (const w of name) if (w.length>2 && !/^(the|hotel|inn|resort|motel)$/.test(w) && words.has(w)) hits++;
     return hits>=2;
@@ -60,6 +60,22 @@ export function towerUse(p) {
   return 'office';
 }
 
+// Styles 0, 2, 3 and 4 use the existing punched, ribbon, curtain and
+// recessed glazing grids. Concrete fins are solid geometry on style 4.
+export function officeForm(p,height) {
+  const {f,b}=p,mat=b.facadeMaterial ?? '';
+  const year=f.year || (!p.built?.replaced && p.built?.year);
+  const broad=f.area>=750 && f.wid>=19;
+  if (/glass/.test(mat)) return 'curtain';
+  if (/brick|stone|marble/.test(mat) || (year?year<1946:p.era==='old')) return 'punched';
+  if (height>=15 && broad && (year?year>=1955 && year<=1982:p.era==='mid') &&
+      (!mat || /concrete/.test(mat))) return 'brutalist';
+  if (height<=21 && !f.downtown && (f.lot?.parking>.06 || f.lot?.aisles || f.lot?.apron>=10)) return 'suburban';
+  if (/concrete/.test(mat)) return 'punched';
+  if (height>=50 || height>=25 && (year>=1980 || !year && p.era==='new') && broad) return 'curtain';
+  return 'punched';
+}
+
 /** Towers and offices; all parts of one building share it. */
 export function towerFinish(p) {
   const b=p.b,random=rng(hashString(String(b.parentId ?? b.id))^0x77);
@@ -69,6 +85,11 @@ export function towerFinish(p) {
   let clad,style;
   if (/glass/.test(mat)) style=3;
   if (/brick/.test(mat)) clad=1;else if (/metal/.test(mat)) clad=2;else if (/stone|concrete|marble/.test(mat)) clad=3;else if (/plaster|stucco|adobe/.test(mat)) clad=0;
+  const form=ward?'medical':use==='office' && !residential?officeForm(p,height):null;
+  if (form==='brutalist') {style=4;clad=3;}
+  if (form==='suburban') {style=2;clad??=height<12?1:2;}
+  if (form==='punched') {style=0;clad??=p.era==='old'?1:3;}
+  if (form==='curtain') style=3;
   style??=ward?0:residential?weighted(random,[[0,5],[8,2],[1,1],[4,height>45?2:.3]]):use==='hotel'?7:
     height>55?weighted(random,[[3,4],[4,3],[1,2.4],[2,1]]):height>24?weighted(random,[[1,3],[2,2],[3,1.6],[4,1.2],[5,.8]]):weighted(random,[[2,3],[1,3],[5,.5],[3,.6]]);
   if (ward && !mat && !b.facadeColor && !p.district?.adobe) clad=height<32 && p.era!=='new'?1:3;
@@ -83,7 +104,7 @@ export function towerFinish(p) {
   const entries=adobe?WALLS.adobe:style===3?WALLS.glass:clad===1?[...WALLS.brick,...WALLS.brickTan]:clad===2?WALLS.panel:clad===3?[...WALLS.stone,...WALLS.concrete]:sunny && !b.facadeColor?WALLS.stuccoLight:WALLS.commercial;
   const mapped=/^#[\da-f]{6}$/i.test(b.facadeColor ?? '')?rgb(b.facadeColor):null;
   const colour=mapped?nearest(entries,mapped):pick(random,ward && clad===1?WALLS.brick:entries);
-  return {use,residential,style,clad,colour,bay:style===3?1.5:style===4?3+random()*1.5:style===2?3+random()*.8:style===5?4.4:style===7?3.9:ward?3.3:residential?3.3+random()*.5:2.8+random()*.9,
+  return {use,form,residential,style,clad,colour,bay:form==='brutalist'?3.1:style===3?1.5:style===4?3+random()*1.5:style===2?3+random()*.8:style===5?4.4:style===7?3.9:ward?3.3:residential?3.3+random()*.5:2.8+random()*.9,
     floorH:residential || use==='hotel'?3.1:3.75+random()*.25,frame:random()<.6?[.05,.05,.05]:[.4,.4,.4]};
 }
 

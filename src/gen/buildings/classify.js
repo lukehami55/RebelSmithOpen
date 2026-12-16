@@ -1,4 +1,5 @@
 // What a footprint is. Pure: takes a feature record built in plan.js, so it can be tested alone.
+import {smallCommercial} from './commercial.js';
 import {WORSHIP} from './worship.js';
 const HOUSE=/^(house|detached|bungalow|cabin|farm|residential_house|villa|static_caravan|ger|stilt_house)$/;
 const ROW=/^(semidetached_house|terrace|terraced|semi|duplex|townhouse)$/;
@@ -38,6 +39,7 @@ export function classify(f) {
   // Small outbuildings keep the simple shed kit.
   if (area>200 && (kind==='boathouse' || kind==='shed' && zone.industrial)) return 'warehouse';
   if (GARAGE.test(kind)) return area>140?'strip-garage':'garage';
+  if (kind==='kiosk' && f.business && area>=24) return 'pad';
   if (SHED.test(kind)) return area>200?'retail':'shed';
   if (WORSHIP.test(kind)) return area<45?'shed':'church';
   if (SCHOOL.test(kind)) return floors>5?'office':'school';
@@ -45,6 +47,7 @@ export function classify(f) {
   if (INDUSTRIAL.test(kind)) return /barn|farm|cowshed|agri/.test(kind)?'barn':'warehouse';
   if (APARTMENT.test(kind)) return floors>=8?'tower':floors>=5?'midrise':f.area<170 && f.dense?'tripledecker':'apartment';
   if (kind==='hotel' || kind==='motel') return floors>=12?'tower':'hotel';
+  if (kind==='clinic' || kind==='medical_office') return 'office';
   if (kind==='office') return floors>=12?'tower':'office';
   if (ROW.test(kind)) return len>26 && near.touching===0?'townhouse':'rowhouse';
   if (HOUSE.test(kind)) return f.mobile?'mobilehome':near.touching>=1 && wid<8.5 && area<190?'rowhouse':'house';
@@ -52,6 +55,8 @@ export function classify(f) {
 
   if (area<11) return 'shed';
   if (floors>=12 || f.height>=38) return 'tower';
+  const shop=smallCommercial(f);
+  if (shop) return shop;
   if (RETAIL.test(kind)) return retail(f,ratio);
   if (COMMERCIAL.test(kind)) return floors>=3?'office':retail(f,ratio);
   if (zone.religious && area>240 && homely!==true) return 'church';
@@ -147,6 +152,7 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
   }
   if (kind==='parking') return {storeys:levels || (f.height>3?Math.max(1,Math.round(f.height/3.2)):area>2500?4:2),mapped};
   if (kind==='mainstreet') {
+    if (f.cornice) return {...f.cornice,mapped};
     const tall=f.height || (f.typical?Math.min(12,f.typical*(.85+random()*.25)):0),s=levels || (!mapped && f.adjacentLevels) || (tall?Math.max(1,Math.min(5,Math.round((tall-.6)/3.9))):f.region.arid || f.region.warm?1+Math.floor(random()*1.4):1+Math.floor(random()*1.9));
     // Older attached shops can have a high sales floor plus a parapet.
     // Keep their measured cornice instead of shortening an entire block

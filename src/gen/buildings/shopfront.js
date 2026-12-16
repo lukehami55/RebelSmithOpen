@@ -16,20 +16,20 @@ import {mainFront,nearestDoor,diningBay} from './frontage.js';
 
 // A directory can list a whole centre. A wall sign needs a unique projection
 // into this actual unit. Neither snap outside points nor shift competing names.
-export function supportedBays(tenants,e,n) {
+export function supportedBays(tenants,e,n,bays=null) {
   if (e.role!=='front' || !(n>0)) return [];
   const width=e.len/n,held=new Map(),margin=Math.min(.65,width*.10);
   for (const item of tenants) {
     const x=item.x-e.b[0],z=item.z-e.b[1],s=x*e.rx+z*e.rz,depth=x*e.nx+z*e.nz;
-    const i=Math.floor(s/width);
+    const i=bays?bays.findIndex(b=>s>=b.s0 && s<b.s1):Math.floor(s/width);
     if (!(i>=0 && i<n && depth>=-10 && depth<=3.5) || !item.text || item.place?.confidence<.65) continue;
-    if (Math.min(s-i*width,(i+1)*width-s)<margin) continue;
+    if (Math.min(s-(bays?.[i].s0 ?? i*width),(bays?.[i].s1 ?? (i+1)*width)-s)<margin) continue;
     held.set(i,held.has(i)?null:{item,i,s});
   }
   return [...held.values()].filter(Boolean);
 }
 
-export function tenantsOn(p,e,edges,n) {
+export function tenantsOn(p,e,edges,n,bays=null) {
   if (!p.biz?.tenants?.length || e.role!=='front') return [];
   const walls=edges.filter(q=>q.role==='front' && q.len>4.2);
   const candidates=(p.biz?.tenants ?? []).filter(t=>{
@@ -43,11 +43,11 @@ export function tenantsOn(p,e,edges,n) {
     }
     return best===e && next-least>.75;
   });
-  return supportedBays(candidates,e,n);
+  return supportedBays(candidates,e,n,bays);
 }
 
 // Keep entrance positions independent of roof equipment and sign choices.
-function shopBays(p,e,edges,primary) {
+export function shopBays(p,e,edges,primary) {
   const single=e.len<9,unit=(p.kind==='strip'?7:8)*(1+(p.seed%31)/60);
   let n=single?1:Math.max(1,Math.round(e.len/unit));
   const shown=p.biz?.tenants?.length ?? 0;
@@ -55,20 +55,30 @@ function shopBays(p,e,edges,primary) {
     const front=edges.filter(q=>q.role==='front' && q.len>4.2).reduce((s,q)=>s+q.len,0);
     n=Math.max(n,Math.min(Math.floor(e.len/5),Math.ceil(shown*e.len/Math.max(1,front))));
   }
-  const w=e.len/n,pier=single?.9:.55,width=Math.min(1.9,(w-2*pier)*.4);
-  return Array.from({length:n},(_,i)=>{
-    const doorLeft=((p.seed>>2)+i)%2===0;
-    return {s:w*i+(doorLeft?pier+width/2+.1:w-pier-width/2-.1),width,doorLeft,pier};
+  const strip=primary && p.kind==='strip' && n>=3;
+  // Reserve a wide end unit nearest the mapped large tenant. The seed
+  // chooses an end only where no anchor is mapped.
+  const pin=p.biz?.tenants?.find(t=>/^(big-box|discount|grocery)$/.test(t.brand));
+  const along=pin?(pin.x-e.b[0])*e.rx+(pin.z-e.b[1])*e.rz:null;
+  const end=strip?((pin?along<e.len/2:p.seed&1)?0:n-1):-1;
+  const weights=Array.from({length:n},(_,i)=>!strip?1:i===end?1.85:.88+((i*7+p.seed)%5)*.06);
+  const module=e.len/weights.reduce((a,b)=>a+b,0);
+  let start=0;
+  return weights.map((weight,i)=>{
+    const s0=start,s1=i===n-1?e.len:start+weight*module;
+    start=s1;
+    const pier=single?.9:.55,width=Math.min(1.9,(s1-s0-2*pier)*.4),doorLeft=((p.seed>>2)+i)%2===0;
+    return {s0,s1,s:doorLeft?s0+pier+width/2+.1:s1-pier-width/2-.1,width,doorLeft,pier,anchor:i===end};
   });
 }
 
 export function stripDoor(p,paths) {
   const edges=ringEdges(p.reg.ring,p),e=mainFront(edges);
   if (!(e?.len>4.2)) return null;
-  const bays=shopBays(p,e,edges,true),w=e.len/bays.length;
-  if (p.biz?.tenants?.some(t=>t.food)) for (const {i,item} of tenantsOn(p,e,edges,bays.length)) {
+  const bays=shopBays(p,e,edges,true);
+  if (p.biz?.tenants?.some(t=>t.food)) for (const {i,item} of tenantsOn(p,e,edges,bays.length,bays)) {
     const d=bays[i];
-    diningBay(p,e,item,d.s,d.width,i*w+d.pier,(i+1)*w-d.pier);
+    diningBay(p,e,item,d.s,d.width,d.s0+d.pier,d.s1-d.pier);
   }
   return nearestDoor(p,e,paths,bays);
 }
@@ -131,14 +141,18 @@ export function dripEdge(T,F,l,r,y,depth,below,above,colour,finish) {
 /** A row of bays: piers, glazing, sign band, canopy. */
 export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,pitch,walk=false}) {
   const H=top-floor,single=e.len<9,bays=shopBays(p,e,edges,primary),n=bays.length;
-  const w=e.len/n,head=floor+Math.min(H-1.5,H>5.4?3.1:2.75),mid=Math.floor(n/2),held=new Map(tenantsOn(p,e,edges,n).map(q=>[q.i,q.item]));
+  const continuous=kind==='strip' && primary && !walk && !pitch && n>=3,head=floor+Math.min(H-1.5,H>5.4?3.1:2.75),held=new Map(tenantsOn(p,e,edges,n,bays).map(q=>[q.i,q.item]));
   const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.metal,FADE.trim],face=new Face(e);
   // Gutters and downpipes hang below a sloped roof's eave; piers and lamps stand out from the wall.
-  for (let i=0;i<n && !single;i++) {face.block(w*i-.3,w*i+.3,floor,top+2);if (i) face.block(w*i+.12,w*i+.5,head+.25,head+.8);}
+  for (let i=0;i<n && !single;i++) {const a=bays[i].s0;face.block(a-.3,a+.3,floor,top+2);if (i) face.block(a+.12,a+.5,head+.25,head+.8);}
   if (!single) face.block(e.len-.3,e.len+.3,floor,top+2);
+  if (continuous) {
+    const depth=Math.min(...bays.map(({s0,s1})=>shadeDepth(sink,p,e,s0,s1,1.65)));
+    box(sink.buf('bldgTrim'),e.F,.08,e.len-.08,head+.02,head+.23,0,depth,pal.coping,[FINISH.metal,0],'b');
+  }
   if (p.number && primary && e.len>5) number(sink,face,p.number,{s:1.1,y0:head+.22,y1:top-.3,h:.32,wall:pal.wall});
   for (let i=0;i<n;i++) {
-    const s0=w*i,s1=w*(i+1),{pier}=bays[i],t=held.get(i) ?? null,raisedBay=!pitch && primary && n>2 && (i===mid || i%4===1) && kind==='strip';
+    const {s0,s1,pier,anchor}=bays[i],w=s1-s0,t=held.get(i) ?? null,raisedBay=continuous && anchor;
     const colour=raisedBay?pal.upper:i%3===1 && kind==='strip'?mix(pal.wall,pal.upper,.5):pal.wall,up=raisedBay?top+.9:top;
     const bandTo=pal.base?floor+.95:floor;
     if (pal.base) wallQuad(sink,e,s0,s1,floor,bandTo,pal.base.code,pal.base.colour,seed,{top:up,floor});
@@ -152,7 +166,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
       polygon(sink.buf('bldgTrim'),[e.F(s0,up,0),e.F(s1,up,0),e.F(s1,up,-.5),e.F(s0,up,-.5)],pal.coping,null,[FINISH.metal,0]);
       box(b,e.F,s0-.03,s1+.03,up-.22,up+.02,0,.06,pal.coping,x,'b');
     }
-    const r=t?.brand?recipeById(t.brand):null,awned=r?Boolean(r.awning):random()<.4 && up-head>1.75,signY=head+(awned?.95:.28);
+    const r=t?.brand?recipeById(t.brand):null,awned=!continuous && (r?Boolean(r.awning):random()<.4 && up-head>1.75),signY=head+(awned?.95:.28);
     // A row can descend with the walk beneath a common parapet. Lower
     // the complete display and hood with the door, keeping the sign band.
     const [gx,gz]=e.at(bays[i].s,.5);
@@ -168,7 +182,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
       polygon(T,[F(l,signY+.1,.012),F(r,signY+.1,.012),F(r,y,.012),F(l,y,.012)],mix(colour,pal.upper,.6),null,[FINISH.paint,0]);
       dripEdge(T,F,l,r,y,.09,0,.04,pal.coping,[FINISH.metal,0]);
     }
-    if (!shaded) {
+    if (!shaded && !continuous) {
       const depth=shadeDepth(sink,p,e,s0+pier,s1-pier,awned?1.05:1.25);
       if (awned) awning(sink,e,s0+pier-.15,s1-pier+.15,lintel+.05,r?.awning?hex(r.awning):pal.accent,.75,depth);
       else {

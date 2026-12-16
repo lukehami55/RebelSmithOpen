@@ -166,7 +166,9 @@ function tileFootprints(tiles,layer,source,bounds,origin,read) {
         levels:metres(t.num_floors),
         kind:t.class || t.subtype || '',
         ...(t.subtype && t.class && t.subtype!==t.class?{subtype:t.subtype}:{}),
-        ...(t.religion || t.denomination || t.amenity==='place_of_worship' || t.building && t.building!=='yes'?
+        ...(t.shop?{shop:t.shop}:{}),
+        ...(t.start_date || t.year_built?{start_date:t.start_date || t.year_built}:{}),
+        ...(t.religion || t.denomination || t.amenity || t.building && t.building!=='yes'?
           {religion:t.religion,denomination:t.denomination,amenity:t.amenity,building:t.building}:{}),
         roofShape:t.roof_shape,
         roofHeight:metres(t.roof_height),
@@ -315,8 +317,8 @@ export function selectBuildings(overture,open,bounds,origin,{touching=false,read
         const fallback=feature.source==='OpenFreeMap';
         if (shared<Math.min(netArea(feature),netArea(other))*(fallback?.69:.81)) return false;
         if (fallback && other.source==='Overture' && shared>=.85*Math.max(netArea(feature),netArea(other)) &&
-            (feature.religion || feature.denomination || feature.amenity==='place_of_worship' || feature.building)) {
-          for (const field of ['religion','denomination','amenity','building']) if (feature[field]) other[field]??=feature[field];
+            (feature.religion || feature.denomination || feature.amenity || feature.shop || feature.start_date || feature.building)) {
+          for (const field of ['religion','denomination','amenity','building','shop','start_date']) if (feature[field]) other[field]??=feature[field];
         }
         if (fallback && feature.facadeColor && other.source==='Overture') borrowTint(other,feature,shared);
         return true;

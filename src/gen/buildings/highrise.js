@@ -5,7 +5,7 @@ import {towerUse} from './finishes.js';
 import {coveredAt} from './covers.js';
 import {gradeAlong} from './site.js';
 import {buildGarage} from '../garages/build.js';
-import {box,polygon} from './mesh.js';
+import {box,polygon,post} from './mesh.js';
 import {FADE} from './shell.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {awning,groundAtFront,mainFront} from './retail.js';
@@ -34,12 +34,20 @@ export function bodyLevels(p,span,podium,floorH,ground) {
   return ground && planned>=1 && fh>=2.3 && fh<=5.5?planned:Math.max(1,Math.round(span/floorH));
 }
 
+export function podiumHeight(height,ground,form) {
+  if (!ground) return 0;
+  if (height>9) return Math.min(5.2,height*.4);
+  if ((form==='suburban' || form==='medical') && height>=7.5) return 3.7;
+  return 0;
+}
+
 export function buildHighrise(sink,p,tile,plan,ctx) {
   const {reg,seed}=p,ring=reg.ring,s=p.finish,{random}=p,g=baseGround(p,tile,plan),edges=ringEdges(ring,p);
   const floor=Math.max(groundAtFront(tile,edges,g)+.05,g.hi-1.5),min=p.b.minHeight || 0,y0=floor+min;
   const top=Math.max(y0+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,height:p.massing.height ?? 12,seen:Boolean(p.f.seen)}},floor)),height=top-floor,parapet=height>30?1.2:.9,roofY=top-parapet;
   const A=Math.abs(area(ring)),fs=s.style+s.clad*16;
-  const ground=min<1.5,podium=ground && height>9?Math.min(5.2,height*.4):0,code=s.code;
+  const ground=min<1.5,lowOffice=s.form==='suburban' || s.form==='medical';
+  const podium=podiumHeight(height,ground,s.form),code=s.code;
   const bodyTop=roofY-.1,levels=bodyLevels(p,bodyTop-y0-podium,podium,s.floorH,ground),fh=(bodyTop-y0-podium)/levels;
   const {baseCode,baseColour}=s,roof=s.roof.colour;
   flatRoof(sink,{ring,holes:p.b.holes ?? [],y:roofY,parapet,code:s.roof.code,colour:roof,coping:scale(s.colour,.55),seed,frame:reg.frame,inner:scale(s.colour,.75),thick:Math.min(.35,Math.sqrt(A)*.04)});
@@ -50,7 +58,9 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
     const cut=crown;
     if (ground) wallQuad(sink,e,0,e.len,g.lo-.6,y0,WALL.concrete,rgb('#8a867f'),seed,{top,floor:y0});
     if (podium) {const r=streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main:e===front,tile,top});if (e===front && r) {door=r.door;shut.push(...r.shut);}}
-    facadeQuad(sink,e,0,e.len,y0+podium,bodyTop-cut,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed});
+    if (ground && lowOffice && !podium && e===front && bodyTop-y0>=3.15) {
+      streetLevel({sink,p,e,y0,podium:bodyTop-y0,baseCode,baseColour,random,seed,s,main:true,tile,top});
+    } else facadeQuad(sink,e,0,e.len,y0+podium,bodyTop-cut,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed});
     wallQuad(sink,e,0,e.len,bodyTop-cut,top,s.style===3?WALL.panel:code,s.style===3?scale(s.colour,.6):s.colour,seed,{top,floor:y0});
     copingEdge(sink,e,top,scale(s.colour,.5),{h:.28,o:.05});
     if (podium) {
@@ -68,7 +78,8 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
   const first=sink.colliders.length;
   const avoid=p.b.part?[]:raisedDecks(sink,p,{y0:roofY,code,colour:s.colour,roof:s.roof,facade:{floorH:s.floorH,bay:s.bay,style:fs}});
   const plant=avoid.length?null:penthouse(p,height);
-  if (plant) {
+  if (plant?.tank) drawWaterTank(sink,p,plant,roofY);
+  else if (plant) {
     roofBox(sink,p,plant.u,plant.v,plant.w,plant.d,roofY,top+plant.rise,plant.code,plant.colour,scale(roof,.9),ROOF.gravel,seed);
   }
   const blocks=plant?[rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>reg.frame.world(...q))]:sink.colliders.slice(first).map(q=>q.ring);
@@ -113,8 +124,28 @@ export function penthouse(p,height) {
   const {reg}=p,ring=reg.ring,c=centroid(ring);
   if (Math.abs(area(ring))<260 || height<16 || !inside(...c,ring)) return null;
   const [u,v]=reg.frame.local(...c),w=Math.min((reg.box[2]-reg.box[0])*.4,20),d=Math.min((reg.box[3]-reg.box[1])*.4,14);
+  if (p.waterTank && fits(...c,5,5,reg.frame.angle,ring,p.b?.holes,1))
+    return {u,v,w:5,d:5,rise:6,tank:true};
   if (!fits(...c,w,d,reg.frame.angle,ring,p.b?.holes,.75)) return null;
   return {u,v,w,d,rise:2.2+Math.min(3,height*.03),code:(p.seed&1)?WALL.metal:WALL.panel,colour:mix(p.finish.colour,[.4,.4,.4],.5)};
+}
+
+// The deck planner reserves the same square as the near and far shells.
+// Stave barrel with compression hoops, four steel legs and a conical cap.
+export function drawWaterTank(sink,p,plant,y,far=false) {
+  const [x,z]=p.reg.frame.world(plant.u,plant.v);
+  const mesh=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim');
+  const plain=[0,0,0,0],metal=far?plain:[FINISH.metal,0],wood=far?plain:[FINISH.wood,0];
+  const iron=[.09,.095,.096],base=y+1.65,top=y+5.75;
+  for (const dx of [-1,1]) for (const dz of [-1,1])
+    post(mesh,x+dx,z+dz,y,base,.12,.12,4,iron,metal,false);
+  post(mesh,x,z,base-.18,base,1.92,1.92,12,iron,metal,false);
+  post(mesh,x,z,base,top,1.82,1.82,12,[.27,.175,.105],wood,false);
+  post(mesh,x,z,top,top+.96,2.02,0,12,iron,metal,false);
+  if (!far) {
+    for (const h of [.22,1.27,2.52,3.91]) post(mesh,x,z,base+h,base+h+.07,1.85,1.85,12,iron,metal,false);
+    sink.colliders.push({type:'prism',ring:rectangle(x,z,3.6,3.6),y0:base-.18,y1:top+.96,kind:'building'});
+  }
 }
 
 // Lobby, shopfronts and service doors at the sidewalk.
