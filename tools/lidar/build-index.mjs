@@ -1,5 +1,5 @@
 // Build the LiDAR coverage index from the public USGS 3DEP Entwine catalogue.
-// node tools/lidar/build-index.mjs [--cache DIR]
+// node tools/lidar/build-index.mjs [--cache DIR] [--metadata-only]
 //
 // Reads the catalogue once, then each project's ept.json and root hierarchy to learn the octree cube and the
 // hierarchy step. At run time that lets the game skip the root hierarchy, which is over 1 MB for big projects.
@@ -7,6 +7,8 @@ import {mkdir,readFile,writeFile,copyFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {encodeIndex,parseYear,polygonCells,CELL} from './index-format.mjs';
+import {decodeIndex} from '../../src/data/lidar/coverage.js';
+import {surveyMetadata,agent} from './survey-metadata.mjs';
 
 const ROOT=resolve(fileURLToPath(new URL('../../',import.meta.url)));
 const CATALOGUE='https://raw.githubusercontent.com/hobuinc/usgs-lidar/master/boundaries/resources.geojson';
@@ -15,11 +17,20 @@ const MIN_DENSITY=.45;
 const arg=(name,fallback)=>{const i=process.argv.indexOf('--'+name);return i<0?fallback:process.argv[i+1];};
 const cacheDir=resolve(arg('cache',resolve(ROOT,'work/lidar-cache')));
 await mkdir(cacheDir,{recursive:true});
+const out=resolve(ROOT,'public/assets/lidar'),indexPath=resolve(out,'index.bin');
+if (process.argv.includes('--metadata-only')) {
+  // Keep all coverage, density, order and hierarchy data exactly as released.
+  const {projects,perDegree}=decodeIndex(await readFile(indexPath));
+  if (perDegree!==1/CELL) throw new Error('Unexpected coverage resolution');
+  await surveyMetadata(projects,cacheDir);
+  await writeFile(indexPath,encodeIndex(projects));
+  process.exit(0);
+}
 
 async function text(url) {
   for (let attempt=0;;attempt++) {
     try {
-      const response=await fetch(url,{signal:AbortSignal.timeout(90000)});
+      const response=await fetch(url,{headers:{'User-Agent':agent},signal:AbortSignal.timeout(90000)});
       if (response.status>=500) throw new Error(`HTTP ${response.status}`);
       return response.ok?await response.text():null;
     } catch (error) {
@@ -56,7 +67,7 @@ async function probe(url) {
 const catalogue=JSON.parse(await cached('resources.geojson',()=>text(CATALOGUE)));
 const probes=JSON.parse(await cached('probes.json',async()=>{
   const queue=catalogue.features.map(f=>f.properties),out={};
-  await Promise.all(Array.from({length:32},async()=>{
+  await Promise.all(Array.from({length:4},async()=>{
     while (queue.length) {
       const {name,url}=queue.pop();
       out[name]=await probe(url);
@@ -84,8 +95,8 @@ for (const feature of catalogue.features) {
     exact:p.bounds.slice(0,4).every(Number.isInteger),span:p.span,step:p.step,rows});
 }
 const usable=projects.filter(p=>p.exact || (skip('fractional cube',p.name),false));
+await surveyMetadata(usable,cacheDir);
 const bytes=encodeIndex(usable);
-const out=resolve(ROOT,'public/assets/lidar');
 await mkdir(out,{recursive:true});
 await writeFile(resolve(out,'index.bin'),bytes);
 // The decoder ships beside the index so the worker loads it without a bundler-specific URL import.

@@ -142,10 +142,46 @@ test('recipes are plain data, and finishes do not depend on evidence that may be
   });
 });
 
-test('absent buildings are dropped',()=>{
+test('a newer laser survey removes an older mapped footprint without imagery',()=>{
   const t=tile(street());
-  t.lidar={canopies:[],roofs:{},stats:{absentBuildings:['h3']}};
+  t.vectors.buildings[3].sourceYear=2015;
+  t.lidar={year:2018,canopies:[],roofs:{},stats:{absentBuildings:['h3']}};
   assert.ok(!planBuildings(t).byId.has('h3'));
+});
+
+function absentHouse(year,photo,ndvi,colour) {
+  const houses=street(),b=houses[3];
+  b.kind='house';b.height=.25;
+  const t=tile(houses);
+  t.lidar={year,canopies:[],roofs:{h3:scan([solid({rect:b.box,eave:18,slope:0,axis:'u',type:'flat'})],frame(0,0,0),100)},stats:{absentBuildings:['h3']}};
+  if (photo) t.imagery={year:photo,ndvi:()=>ndvi,color:(x,z,out=[])=>Object.assign(out,colour)};
+  return t;
+}
+
+test('a roof in newer imagery restores an unnamed house with normal kit massing',()=>{
+  const t=absentHouse(2017,2022,-.1,[117,115,110]),p=planBuildings(t).byId.get('h3');
+  assert.equal(p.kind,'house');
+  assert.equal(p.obs,null);
+  assert.ok(p.massing.storeys>=1 && p.massing.storeys<=2);
+  const ref=tile(street());
+  Object.assign(ref.vectors.buildings[3],{kind:'house',height:0});
+  assert.deepEqual(p.massing,planBuildings(ref).byId.get('h3').massing);
+});
+
+test('old laser absence plus grass or bare soil removes a mapped house',()=>{
+  for (const [v,rgb] of [[.46,[60,126,72]],[.03,[176,142,101]]])
+    assert.ok(!planBuildings(absentHouse(2017,2022,v,rgb)).byId.has('h3'));
+});
+
+test('a newer laser absence supersedes a roof in an older photograph',()=>{
+  assert.ok(!planBuildings(absentHouse(2023,2022,-.1,[117,115,110])).byId.has('h3'));
+});
+
+test('missing dates and missing photographs are not demolition evidence',()=>{
+  assert.ok(planBuildings(absentHouse(2017)).byId.has('h3'));
+  const t=absentHouse(2022,2022,-.1,[117,115,110]);
+  t.vectors.buildings[3].sourceYear=2017;
+  assert.ok(planBuildings(t).byId.has('h3'));
 });
 
 test('next-door houses never share a model',()=>{

@@ -37,6 +37,7 @@ import {ringEdges} from './flat.js';
 import {mainstreetDoor} from './mainstreet.js';
 import {readPublicWalls} from './public-wall.js';
 import {stripDoor} from './shopfront.js';
+import {confirmedGone} from './absence.js';
 
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
@@ -55,19 +56,6 @@ const measure=b=>{
   const o=orientedBox(b.outer);
   return {len:o.w,wid:o.d,fill:b.area/Math.max(1,o.w*o.d)};
 };
-
-// The survey can be older than the building. What the map names or measures, and the picture shows as no green, stands.
-function standing(b,ctx) {
-  if (!(b.name || b.height>0 || b.levels || /school|hospital|retail|commercial|apartments|industrial|university/.test(b.kind)) || b.area<250) return false;
-  let n=0,g=0;
-  for (let j=0;j<7;j++) for (let i=0;i<7;i++) {
-    const x=b.box[0]+(b.box[2]-b.box[0])*(i+.5)/7,z=b.box[1]+(b.box[3]-b.box[1])*(j+.5)/7;
-    if (!inside(x,z,b.outer)) continue;
-    const q=ctx.vegAt(x,z);
-    if (q!==null) {n++;g+=Number(q);}
-  }
-  return n>8 && g<n*.12;
-}
 
 function features(b,ctx,shape,tile) {
   const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2,m=shape.get(b);
@@ -142,7 +130,11 @@ export function planBuildings(tile) {
   if (tile.buildingPlan) return tile.buildingPlan;
   if (cache.has(tile)) return cache.get(tile);
   planSkyways(tile);
-  const gone=settleFootprints(tile),ctx=createContext(tile),owned=new Set(tile.vectors.buildings.map(key)),absent=new Set(tile.lidar?.stats?.absentBuildings ?? []);
+  const absent=new Set(tile.lidar?.stats?.absentBuildings ?? []),removed=new Set();
+  // Read the mapped outline before street clearance can trim it.
+  if (absent.size) for (const b of tile.vectors.nearBuildings ?? tile.vectors.buildings)
+    if (absent.has(b.id) && !b.parts && confirmedGone(b,tile)) removed.add(b);
+  const gone=settleFootprints(tile),ctx=createContext(tile),owned=new Set(tile.vectors.buildings.map(key));
   planLandmarks(tile);
   // Stands, and buildings that start above the ground, are drawn by the parts kit whether or not anyone drew them as parts.
   for (const list of [tile.vectors.buildings,tile.vectors.nearBuildings ?? []]) for (const b of list) if (b.minHeight>2.2 && !/^(roof|canopy|carport)$/.test(b.kind) && b.height>b.minHeight+1 && !b.parts) b.parts=[{...b,part:true,parentId:b.id}];
@@ -155,14 +147,17 @@ export function planBuildings(tile) {
   const records=[];
   for (const b of list) {
     // Gone since it was mapped.
-    if (gone.has(b) || b.towerReplacement || b.area<5.5 || b.outer.length<3 || absent.has(b.id) && !b.parts && !standing(b,ctx) || tile.uprightBuildings?.has(b.id)) continue;
+    if (gone.has(b) || b.towerReplacement || b.area<5.5 || b.outer.length<3 || removed.has(b) && !b.parts || tile.uprightBuildings?.has(b.id)) continue;
     const r=features(b,ctx,shape,tile);
+    // Overture heights can themselves be derived from the old USGS cloud.
+    const stale=absent.has(b.id) && !b.parts;
+    if (stale) r.f.height=0;
     r.b=b;r.f.downtown=downtown;
     r.reg=regularize(b.outer);
     if (r.reg.ring.length<3 || Math.abs(ringArea(r.reg.ring))<4) continue;
     if (!r.reg.orthogonal && b.area>70 && b.area<1400) skewed(r);
     r.reg.box=extentOf(r.reg.local);
-    r.obs=readRoof(tile.lidar?.roofs?.[b.id],r.reg.frame,b.area);
+    r.obs=stale?null:readRoof(tile.lidar?.roofs?.[b.id],r.reg.frame,b.area);
     // A mast says nothing about the stands: the survey does.
     if (/^(stadium|grandstand)$/.test(b.kind) && b.parts?.length===1 && r.obs?.cells) {
       const ys=[...r.obs.cells.y].filter(v=>v===v).sort((m,n)=>m-n),top=ys[Math.floor(ys.length*.95)]-r.obs.ground;

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {encodeIndex,parseYear,polygonCells} from '../../../tools/lidar/index-format.mjs';
-import {decodeIndex,projectsAt} from './coverage.js';
+import {decodeIndex,projectsAt,verticalUnit} from './coverage.js';
+import {readFileSync} from 'node:fs';
 import {selectNodes,subtreeGuesses,walkHierarchy} from './ept.js';
 import {canopyModel,dropLinear,fillPits,measureCrowns,segmentCrowns,treePoints} from './canopy.js';
 import {fitPlane,measureRoof,segmentPlanes} from './roofs.js';
@@ -71,6 +72,23 @@ test('project years',()=>{
   assert.equal(parseYear('USGS_LPC_MN_Phase4_Metro_F_2011_LAS_2016'),2011);
   assert.equal(parseYear('MN_CentralMissRiver_4_B22'),2022);
   assert.equal(parseYear('MN_FullState'),0);
+});
+
+test('published project years and vertical units survive metadata-only encoding',()=>{
+  const bytes=readFileSync(new URL('../../../public/assets/lidar/index.bin',import.meta.url));
+  const index=decodeIndex(bytes);
+  assert.ok(index.projects.every(p=>p.year>=1900 && p.year<2100));
+  assert.ok(index.projects.some(p=>p.verticalCrs===6360));
+  assert.deepEqual(encodeIndex(index.projects),new Uint8Array(bytes));
+});
+
+test('source units resolve ambiguous sea-level ground, but not a strong contradiction',()=>{
+  const make=y=>cloud(Array.from({length:301},(_,i)=>({x:i%10,z:i%8,y:y+(i?0:20),cls:i?2:1})));
+  const box=[0,0,10,10],p=make(1),foot=verticalUnit(6360);
+  assert.equal(applyDatum(p,box,()=>.3048,foot).unit,foot);
+  assert.ok(Math.abs(p.hag[0]-6.096)<.001);
+  assert.equal(applyDatum(make(100),box,()=>100,foot).unit,1);
+  assert.equal(verticalUnit(0),undefined);
 });
 
 test('local frame matches Web Mercator',()=>{

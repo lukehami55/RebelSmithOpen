@@ -20,6 +20,22 @@ const footprintArea=ring=>Math.abs(ring.reduce((sum,[x,z],i)=>{
 const netArea=f=>Math.max(.25,f.area-(f.holes ?? []).reduce((s,h)=>s+footprintArea(h),0));
 const centerOf=([w,n,e,s])=>[(w+e)*.5,(n+s)*.5];
 
+// A dataset version dates the release, and a height or name edit needn't touch the outline.
+export function footprintYear(sources) {
+  if (typeof sources==='string') {
+    if (!sources.includes('update_time')) return null;
+    try {sources=JSON.parse(sources);} catch {return null;}
+  }
+  if (!Array.isArray(sources)) return null;
+  let year=0;
+  for (const s of sources) {
+    if (s?.property && s.property!=='/geometry') continue;
+    const date=/^((?:19|20)\d\d)-\d\d-\d\d/.exec(s?.update_time);
+    if (date) year=Math.max(year,Number(date[1]));
+  }
+  return year || null;
+}
+
 // The same two outlines are compared for every tile they reach.
 const compared=new Map();
 function sharedArea(a,b) {
@@ -137,8 +153,11 @@ function tileFootprints(tiles,layer,source,bounds,origin,read) {
       if (outer.length<3 || !Number.isFinite(area) || area<.25 || !overlaps(box,bounds,35)) continue;
       const part=layer==='building_part';
       q.holes??=p.holes.map(ring=>ring.map(([lat,lon])=>toWorld(lat,lon,origin)));
+      // Projected rings are shared between the owned and halo selections.
+      if (q.sourceYear===undefined) q.sourceYear=footprintYear(t.sources);
       footprints.push({
         outer,holes:q.holes,box,area,source,part,
+        sourceYear:q.sourceYear,
         id:t.id ?? f.id,
         parentId:part ? t.building_id : undefined,
         hasParts:flag(t.has_parts),

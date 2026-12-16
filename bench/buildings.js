@@ -6,6 +6,7 @@ import {settle} from '../src/gen/buildings/house.js';
 import {hydrate,isSlab} from '../src/gen/buildings/plan.js';
 import {TileSource,computeWorldOrigin} from '../src/data/tile-source.js';
 import {LidarSource} from '../src/data/lidar/index.js';
+import {dateAbsences} from '../src/data/building-dates.js';
 import {createSky} from '../src/render/sky.js';
 import {env} from '../src/render/environment.js';
 import {createSun} from '../src/render/sun.js';
@@ -100,6 +101,7 @@ async function one([tx,tz]) {
     const tile=await source.load(tx,tz,origin,AbortSignal.timeout(60000));
     tile.lidar=null;
     if (q.get('lidar')!=='0') tile.lidar=await lidar.load(tile.bounds,origin,{signal:AbortSignal.timeout(40000),buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),groundHeight:tile.rawHeight}).catch(e=>{stats.errors.push('lidar '+e.message);return null;});
+    await dateAbsences(tile,AbortSignal.timeout(20000));
     stats.lidar+=tile.lidar?Object.values(tile.lidar.roofs).filter(r=>r.confidence>.45).length:0;
     await landmarkEvidence(tile,AbortSignal.timeout(20000)).catch(()=>{});
     tile.buildingPlan=time('plan',()=>kit.planBuildings(tile));

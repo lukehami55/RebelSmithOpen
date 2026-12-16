@@ -102,8 +102,9 @@ export function applyDatum(points,box,groundHeight,unitHint) {
   const residual=unit=>spread(sparse.map(i=>points.y[i]*unit-groundHeight(points.x[i],points.z[i])).filter(Number.isFinite));
   let unit=unitHint ?? 1,offset=0,mad=Infinity,decisive=false;
   if (groundHeight && sparse.length) {
-    const metric=residual(1),feet=residual(FEET);
-    const better=Math.abs(feet[0])+feet[1]<Math.abs(metric[0])+metric[1]?FEET:1;
+    const foot=unitHint && unitHint!==1?unitHint:FEET;
+    const metric=residual(1),feet=residual(foot);
+    const better=Math.abs(feet[0])+feet[1]<Math.abs(metric[0])+metric[1]?foot:1;
     const gap=Math.abs(Math.abs(feet[0])-Math.abs(metric[0]));
     decisive=gap>4;
     if (unitHint===undefined || decisive) unit=gap>1.5?better:unit;

@@ -4,7 +4,7 @@
 //   const result=await lidar.load(bounds,origin,{signal,buildings,groundHeight,maxBytes});
 //   result: null where no project covers the tile, otherwise {project,year,canopies,roofs,stats}
 import {sharedRead} from '../requests.js';
-import {decodeIndex,projectsAt} from './coverage.js';
+import {decodeIndex,projectsAt,verticalUnit} from './coverage.js';
 import {mercatorFrame,grow} from './frame.js';
 import {geoBounds} from '../geography.js';
 import {HierarchyCache,readOptional,selectNodes,walkHierarchy} from './ept.js';
@@ -177,9 +177,9 @@ export class LidarSource {
     const roofBox=grow(bounds,ROOF_PAD),canopyBox=grow(bounds,CANOPY_PAD);
     const points=gatherPoints(decoded,frame,roofBox);
     if (points.n<60) return null;
-    // The unit from this tile's own points (applyDatum); where they cannot tell, metres. Never one learned from earlier tiles: a tile's
-    // bytes must not depend on visit order or on which thread read the survey first.
-    const datum=applyDatum(points,roofBox,groundHeight);
+    // The source CRS breaks near-sea-level ties. Strong DEM evidence still
+    // wins if the data were converted after the source was catalogued.
+    const datum=applyDatum(points,roofBox,groundHeight,verticalUnit(project.verticalCrs));
     const footprints=rasterFootprints(buildings,roofBox);
     const profile=classProfile(points,footprints.at);
 
