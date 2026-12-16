@@ -39,8 +39,13 @@ export function decodeIndex(buffer) {
     }
     projects.push({name,url:BUCKET+name+'/',year,density,cube,span,step,rows,box:[west,south,east,north]});
   }
+  // The builder accepts only Web Mercator (horizontal metres). Native
+  // heights, unlike XY, can survive EPT reprojection in feet.
+  if (at<bytes.length) for (const p of projects) p.verticalCrs=unsigned();
   return {perDegree,projects};
 }
+
+export const verticalUnit=crs=>({5703:1,6360:1200/3937,8228:.3048})[crs];
 
 function covers(project,column,row) {
   const [west,south,east,north]=project.box;

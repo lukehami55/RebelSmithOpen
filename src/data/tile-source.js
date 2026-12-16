@@ -68,7 +68,8 @@ export class TileSource {
       lap('maps',loadVectors(this.map,bounds,padded,origin,geoBounds(padded,origin),context)),
       lap('elevation',this.elevation.window(padded,origin,side,signal,allow)),
     ]);
-    for (const {box:[w,n,e,s]} of vectors.buildings) for (let bz=Math.floor(n/BLOCK);bz<=Math.floor(s/BLOCK);bz++) for (let bx=Math.floor(w/BLOCK);bx<=Math.floor(e/BLOCK);bx++) want(bx,bz);
+    // A roof crossing an edge must be read whole by either side, including the neighbour's part.
+    for (const {box:[w,n,e,s]} of vectors.nearBuildings) for (let bz=Math.floor(n/BLOCK);bz<=Math.floor(s/BLOCK);bz++) for (let bx=Math.floor(w/BLOCK);bx<=Math.floor(e/BLOCK);bx++) want(bx,bz);
     // A lot is planned whole from the photograph over all of it (gen/ground/lots/grid.js): every tile it reaches holds that photograph.
     // So is a parking aisle or drive whose rows are read whole along it.
     // Parking aisles side by side are read as one lot, which may reach further than the window.

@@ -2,6 +2,7 @@
 // before the ground exists, and generate packets after it.
 import {LidarSource} from '../data/lidar/index.js';
 import {loadLidar} from '../data/lidar/remote.js';
+import {dateAbsences} from '../data/building-dates.js';
 import {planBuildings,generateBuildings} from '../gen/buildings/index.js';
 import {housingAssets} from '../data/housing.js';
 import {roadFactsAssets} from '../data/road-facts.js';
@@ -30,7 +31,10 @@ const list=[
     reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);},
     early:(tile,signal)=>loadLidar(lidar,tile.bounds,tile.origin,{signal:AbortSignal.any([signal,AbortSignal.timeout(45000)]),
       buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),groundHeight:tile.rawHeight,lattice:tile.lattice}),
-    async evidence(tile,signal,started) {tile.lidar=await (started ?? this.early(tile,signal));}},
+    async evidence(tile,signal,started) {
+      tile.lidar=await (started ?? this.early(tile,signal));
+      await dateAbsences(tile,signal);
+    }},
   // Where drives arrive, read from the picture before any garage is planned.
   {name:'drives',plan(tile) {tile.driveHints=driveHints(tile);}},
   {name:'buildings',early:landmarkEarly,evidence:landmarkEvidence,plan(tile) {tile.buildingPlan=planBuildings(tile);},generate:generateBuildings},

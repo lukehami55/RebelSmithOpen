@@ -33,6 +33,28 @@ const {frameOf,surveyKey}=await import('./frame.js');
 const {heldPair,setVisit,currentVisit}=await import('./imagery-store.js');
 const {origin}=frameOf(45.0315,-93.4482);
 const signal=new AbortController().signal;
+
+test('flight years settle by photo stamp across workers and mixed years stay unknown',async t=>{
+  const {dateAbsences}=await import('./building-dates.js');
+  const blocks=[0,1].map(i=>({bounds:[i*512,0,(i+1)*512,512],survey:'GeoPlatformNAIP',source:'naip',stamp:'flight-'+i}));
+  const b={id:'one',box:[510,0,530,30]};
+  const make=()=>({imagery:{blockAt:i=>blocks[i]},origin,vectors:{buildings:[b]},lidar:{year:2023,stats:{absentBuildings:['one']}}});
+  let requests=0;
+  t.mock.method(globalThis,'fetch',async url=>{
+    const q=new URL(url);
+    assert.equal(q.searchParams.get('spatialRel'),'esriSpatialRelIntersects');
+    const first=JSON.parse(q.searchParams.get('geometry')).xmin===origin.centerLon;
+    requests++;
+    return Response.json({features:(first?[2022]:[2021,2022]).map(year=>({attributes:{year}}))});
+  });
+  const a=make(),other=make();
+  await Promise.all([dateAbsences(a,signal),dateAbsences(other,signal)]);
+  assert.equal(requests,2);
+  for (const tile of [a,other]) {
+    assert.equal(tile.imagery.yearOf([500,0,505,30]),2022);
+    assert.equal(tile.imagery.yearOf(b.box),null);
+  }
+});
 let n=0;
 // A fresh copy of the worker module over the shared store.
 const worker=async ()=>new (await import(`./imagery.js?worker-${++n}`)).ImagerySource();

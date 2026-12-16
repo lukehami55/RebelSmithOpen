@@ -75,9 +75,10 @@ export function encodeIndex(projects) {
     cube.forEach(signed);
     unsigned(span);
     unsigned(step);
-    unsigned(rows.length);
+    unsigned(rows instanceof Map?rows.size:rows.length);
     let previousRow=0,previousColumn=0;
-    for (const {row,runs} of rows) {
+    for (const item of rows) {
+      const {row,runs}=rows instanceof Map?{row:item[0],runs:intervals(item[1])}:item;
       signed(row-previousRow);
       previousRow=row;
       unsigned(runs.length);
@@ -88,5 +89,13 @@ export function encodeIndex(projects) {
       }
     }
   }
+  // Optional trailer, so a cached reader and a new index (or vice versa) still work.
+  for (const project of projects) unsigned(project.verticalCrs ?? 0);
   return Uint8Array.from(out);
+}
+
+function intervals(flat) {
+  const runs=[];
+  for (let i=0;i<flat.length;i+=2) runs.push([flat[i],flat[i+1]]);
+  return runs;
 }

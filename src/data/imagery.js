@@ -6,7 +6,7 @@ import {surveyKey} from './frame.js';
 import {sharedRead} from './requests.js';
 import {hurried} from './hurry.js';
 import {netFetch,RANK,tileGeo} from './net.js';
-import {agreedMosaic,agreedPair,currentVisit} from './imagery-store.js';
+import {agreedMosaic,agreedPair,agreedPhoto,currentVisit,locked} from './imagery-store.js';
 import {Keep} from './keep.js';
 import {decoded} from './decode-log.js';
 
@@ -26,6 +26,27 @@ const SERVERS=[
 export const PREFERRED=SERVERS[0].name;
 const TILES='https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile';
 export const BLOCK=512, BLOCK_PAD=16;
+
+// JPEG export has no acquisition date. A mixed mosaic, overview, or incomplete
+// catalogue answer cannot reliably date the picture.
+export async function flightYear(block,origin,signal) {
+  const server=SERVERS.find(s=>s.name===block.survey);
+  if (!server) return null;
+  const name='flight,'+block.survey+','+block.stamp;
+  const blob=await locked(name,signal,()=>agreedPhoto(name,async()=>{
+    const geo=geoBounds(block.bounds,origin),[xmin,ymin,xmax,ymax]=geo;
+    const geometry=JSON.stringify({xmin,ymin,xmax,ymax,spatialReference:{wkid:4326}});
+    const query=new URLSearchParams({f:'json',where:'Category=1',geometry,geometryType:'esriGeometryEnvelope',
+      inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'Year',returnGeometry:false});
+    const response=await netFetch(server.url.replace(/exportImage$/,'query?')+query,{signal,geo,rank:RANK.photo,limit:3500,elsewhere:true});
+    if (!response.ok) return null;
+    const data=await response.json(),rows=data.features;
+    if (!rows?.length || data.exceededTransferLimit) return null;
+    const dates=rows.map(({attributes:a})=>Number(a.year ?? a.Year));
+    return dates.every(y=>y===dates[0] && y>=1990 && y<2100)?new Blob([String(dates[0])]):null;
+  },signal,()=>true));
+  return blob?Number(await blob.text()):null;
+}
 
 // The network worker keeps the services' queues; this only bounds what one worker holds at once (pairs: colour and infrared).
 const LIMIT=12;
