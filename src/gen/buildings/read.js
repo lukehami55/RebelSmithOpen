@@ -19,7 +19,7 @@ export function readRoof(roof,frame,footArea) {
     const t=Math.abs(((roof.axis-frame.angle)%Math.PI+Math.PI)%Math.PI);
     axis=Math.min(t,Math.PI-t)<Math.PI/4?'u':'v';
   }
-  return {ground:roof.ground,eave:roof.eave,ridge:Math.max(roof.ridge,roof.eave),p95:roof.p95,flat:roof.flat,pitch:roof.pitch,axis,
+  return {ground:roof.ground,eave:roof.eave,ridge:Math.max(roof.ridge,roof.eave),p95:roof.p95,flat:roof.flat,pitch:roof.pitch,axis,peaks:roof.peaks,
     confidence:roof.confidence,good:roof.confidence>=TRUST,tree:roof.treeCover ?? 0,planes,cells:roof.cells ?? null,levels:roof.flat && roof.confidence>=TRUST?readLevels(planes,footArea):null};
 }
 

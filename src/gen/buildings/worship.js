@@ -49,11 +49,15 @@ export function worshipStyle(e={}) {
 
 const mapped=b=>WORSHIP.test(b.kind) || WORSHIP.test(b.building) || WORSHIP.test(b.subtype) || b.amenity==='place_of_worship';
 const generic=b=>!b.kind || /^(yes|building|other|unknown)$/.test(b.kind);
+export const towerPart=p=>/^(tower|minaret|steeple|bell_tower)$/.test(p.kind) ||
+  /^(pyramidal|cone|conical|spire)$/.test(p.roofShape) && p.height>10;
+export const spireEvidence=(b,roof)=>!!(roof?.peaks?.length || b.parts?.some(towerPart) ||
+  /^(pyramidal|cone|conical|spire)$/.test(b.roofShape));
 const venue=p=>categories(p).some(s=>/(^|_)place_of_worship$|^(church|church_cathedral|mosque|synagogue|buddhist_temple|hindu_temple|sikh_temple|gurdwara)$/.test(s));
 
 /** One pin can belong to only one hall. A displaced pin can refine an existing
  * worship footprint within 8 m, never convert a neighbouring home or shop. */
-export function worshipSites(buildings,places=[]) {
+export function worshipSites(buildings,places=[],roofs) {
   const sites=new Map(),pins=new Map();
   for (const b of buildings) {
     if (b.part || b.area<45) continue;
@@ -75,6 +79,12 @@ export function worshipSites(buildings,places=[]) {
     if (!gap && worship && generic(best) && best.area>=80 && best.area<6000 && !(best.levels>3 || best.height>18) && !pins.has(best)) pins.set(best,[]);
     if (pins.has(best)) pins.get(best).push(p);
   }
-  for (const [b,list] of pins) sites.set(b,worshipStyle({...b,places:list}));
+  for (const [b,list] of pins) {
+    const style=worshipStyle({...b,places:list});
+    // A venue can occupy an ordinary house. Keep its normal kit and yard
+    // unless the structure also supports the proposed steeple.
+    if (!mapped(b) && (style.top==='cross' || style.top==='spire') && !spireEvidence(b,roofs?.[b.id])) continue;
+    sites.set(b,style);
+  }
   return sites;
 }

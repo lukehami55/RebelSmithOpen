@@ -91,6 +91,20 @@ test('source units resolve ambiguous sea-level ground, but not a strong contradi
   assert.equal(verticalUnit(0),undefined);
 });
 
+test('strong DEM fit beats either catalogue unit, including near sea level',()=>{
+  const box=[0,0,10,10],foot=verticalUnit(6360);
+  const fit=(y,dem,hint)=>applyDatum(cloud(Array.from({length:300},(_,i)=>({x:i%10,z:i%8,y,cls:2}))),box,()=>dem,hint);
+  assert.equal(fit(2.604,2.6,foot).unit,1);
+  assert.ok(Math.abs(fit(.6,.6*foot,1).unit-foot)<1e-6);
+  assert.equal(fit(.1,.095,foot).unit,foot);
+  assert.equal(fit(.1,.095,undefined).unit,1);
+  assert.equal(fit(.6,.6*foot,undefined).unit,1);
+  assert.equal(fit(-.8,0,1).unit,1);
+  assert.equal(fit(-3,0,1).unit,1);
+  assert.ok(fit(-3,-3*foot,1).unit<.31);
+  assert.equal(fit(3,12,foot).unit,foot);
+});
+
 test('local frame matches Web Mercator',()=>{
   const origin=computeWorldOrigin(45,-93),frame=mercatorFrame([256,-512,512,-256],origin);
   const [lat,lon]=toGeo(300,-300,origin),R=6378137;
@@ -230,6 +244,12 @@ function gable(random,{count=240,ground=100,noise=.04}={}) {
   });
 }
 const house={outer:[[0,0],[12,0],[12,8],[0,8]],holes:[],box:[0,0,12,8],area:96,id:'h'};
+test('edge returns and one patch of ground cannot establish a missing roof',()=>{
+  const edge=Array.from({length:260},(_,i)=>({x:i%12,z:i%2?7.9:.1,y:100}));
+  assert.equal(measured([...edge,{x:3,z:3,y:100},{x:3.2,z:3,y:100}]),null);
+  assert.deepEqual(measured([...edge,...[3,6,9].map(x=>({x,z:4,y:100}))]),{absent:true});
+});
+
 function measured(list,ground=100) {
   const points=cloud(list);
   for (let i=0;i<points.n;i++) points.hag[i]=points.y[i]-ground;
@@ -249,6 +269,12 @@ test('a gable gives two planes, its ridge axis and heights',()=>{
     assert.ok(p.polygon.length>=4);
   }
   assert.ok(roof.confidence>.7);
+});
+
+test('tower peaks require neighbouring hard returns and stay distinct',()=>{
+  const flat=gable(rng(1),{count:500}),tip=x=>[0,.2,.3,.4].map(d=>({x:x+d,z:4,y:130-d}));
+  assert.deepEqual(measured([...flat,...tip(1),...tip(11)]).peaks,[{x:1,z:4,y:130},{x:11,z:4,y:130}]);
+  assert.equal(measured([...flat,tip(1)[0]]).peaks?.length,0);
 });
 
 test('a flat roof is flat; a missing building is reported; foliage is not trusted',()=>{

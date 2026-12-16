@@ -174,6 +174,42 @@ function ascending(list) {
 }
 const quantile=(sorted,q)=>sorted[Math.min(sorted.length-1,Math.floor(sorted.length*q))];
 
+// A scan can miss a reflective roof entirely and still catch hundreds of
+// low returns along one wall. Look for ground across the interior too.
+function sampledInterior(points,list,[w,n,e,s]) {
+  let seen=0,count=0;
+  for (const i of list) {
+    if (points.hag[i]>1.8) continue;
+    const x=Math.floor(5*(points.x[i]-w)/(e-w)),z=Math.floor(5*(points.z[i]-n)/(s-n));
+    if (!(x>=1 && x<=3 && z>=1 && z<=3)) continue;
+    const bit=1<<(z*5+x);
+    if (seen&bit) continue;
+    seen|=bit;
+    if (++count===3) return true;
+  }
+  return false;
+}
+
+// A slender tower can disappear from both the fitted planes and the
+// percentile grid. Keep up to two distinct, supported hard-return peaks.
+function towerPeaks(points,hard,minimum) {
+  const {x,z,y}=points,peaks=[];
+  for (let k=0;k<2;k++) {
+    let best=-1;
+    for (const i of hard) {
+      if (y[i]<minimum || best>=0 && y[i]<=y[best]) continue;
+      if (k && Math.hypot(x[i]-peaks[0].x,z[i]-peaks[0].z)<9) continue;
+      best=i;
+    }
+    if (best<0) break;
+    let support=0;
+    for (const i of hard) if (y[i]>=Math.max(minimum,y[best]-6) && Math.hypot(x[i]-x[best],z[i]-z[best])<3 && ++support>=3) break;
+    if (support<3) break;
+    peaks.push({x:x[best],z:z[best],y:y[best]});
+  }
+  return peaks;
+}
+
 /**
  * `list` are indices of points standing in the footprint. Heights are metres above `ground`, plus absolute *Y.
  * confidence runs 0..1; under about .45 the footprint was too sparse or tree covered to trust its planes.
@@ -181,7 +217,8 @@ const quantile=(sorted,q)=>sorted[Math.min(sorted.length-1,Math.floor(sorted.len
 export function measureRoof(points,list,building,ground,profile) {
   const raised=list.filter(i=>points.hag[i]>1.8 && points.hag[i]<320);
   const footprint=building.area ?? ringArea(building.outer);
-  if (list.length>=12 && raised.length<list.length*.25) return {absent:true};
+  if (list.length>=12 && raised.length<list.length*.25)
+    return sampledInterior(points,list,building.box)?{absent:true}:null;
   if (raised.length<10) return null;
   const roofClass=raised.filter(i=>points.cls[i]===6);
   const classed=profile.buildings && roofClass.length>=Math.max(10,raised.length*.3);
@@ -221,7 +258,9 @@ export function measureRoof(points,list,building,ground,profile) {
   const coverage=Math.min(1,used*Math.min(3,perPoint)/Math.max(12,footprint*.8));
   const enough=Math.min(1,used/40);
   const confidence=Math.max(0,Math.min(1,(.25+.75*fitted)*(1-.75*Math.max(0,multi-.1))*(.4+.6*enough)*(classed?1:.9)*coverage));
+  const minimum=Math.max(ground+11,ridgeY+5);
   return {ground,eave:eaveY-ground,ridge:ridgeY-ground,p95:quantile(all,.95)-ground,eaveY,ridgeY,
+    ...(all.at(-1)>=minimum?{peaks:towerPeaks(points,hard,minimum)}:{}),
     shape:flat?'flat':'pitched',flat,axis:flat?null:ridgeAxis(pitched),pitch:pitched[0]?.pitch ?? described[0]?.pitch ?? 0,
     planes:described,cells:heightCells(points,hard,building),confidence,points:used,treeCover:multi,fitted};
 }

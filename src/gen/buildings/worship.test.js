@@ -102,7 +102,7 @@ function checkTip(out,expected) {
 }
 for (const [e,top] of [
   [{kind:'mosque'},'dome'],[{kind:'synagogue'},'flat'],[{},'none'],
-  [{religion:'christian'},'cross'],[{kind:'church',denomination:'lds'},'spire'],
+  [{religion:'christian',roofShape:'pyramidal'},'cross'],[{kind:'church',denomination:'lds',roofShape:'spire'},'spire'],
   [{kind:'church',name:'Kingdom Hall'},'flat'],[{name:'Orthodox Church'},'onion'],
 ]) test('near, far and horizon tops for '+JSON.stringify(e),()=>{
   const t=fixture(e),p=t.buildingPlan.buildings[0];
@@ -121,6 +121,41 @@ test('a large mosque has at most two side towers with snapped dimensions',()=>{
   assert.deepEqual(pieces.map(p=>p.kind),['dome','minaret','minaret']);
   assert.ok(pieces.every(p=>p.r<=10 && Number.isInteger(p.r*4) && Number.isInteger(p.rise*2)));
   assert.equal(checkTip(generateBuildings(t),false),checkTip(generateFarBuildings(t),false));
+});
+
+test('a church pin alone leaves the ordinary roof and yard intact',()=>{
+  const t=site(),b={...rectangle(16,8),kind:'',height:5.8,roofShape:'gabled'};
+  t.vectors.buildings=t.vectors.nearBuildings=[b];
+  t.vectors.places=[{category:'church',x:0,z:0}];
+  const p=planBuildings(t).buildings[0];
+  assert.notEqual(p.kind,'church');
+  assert.equal(p.apron,undefined);
+  assert.deepEqual(topPieces('cross',b,6),[]);
+  assert.equal(worshipSites([b],t.vectors.places,{sample:{peaks:[{x:6,z:0,y:22}]}}).get(b).top,'cross');
+});
+
+test('both shells put the steeple at the measured end of the hall',()=>{
+  const t=fixture({kind:'church'},36,16),p=t.buildingPlan.buildings[0];
+  p.obs={ground:0,peaks:[{x:-16,z:1,y:39}]};
+  const [q]=worshipHall(hydrate(p),{mean:0,hi:0}).pieces;
+  assert.deepEqual([q.x,q.z],[-16,1]);
+  for (const out of [generateBuildings(t),generateFarBuildings(t)]) {
+    assert.ok(Math.abs(checkTip(out,true)-39)<.01);
+    const vertices=out.meshes.flatMap(m=>Array.from(m.position));
+    const i=vertices.findIndex((y,i)=>i%3===1 && Math.abs(y-39)<.01);
+    assert.ok(Math.hypot(vertices[i-1]+16,vertices[i+1]-1)<.1);
+  }
+});
+
+test('minarets use distinct survey peaks, mapped towers or the entrance wall',()=>{
+  const t=fixture({kind:'mosque'},80,50),p=hydrate(t.buildingPlan.buildings[0]);
+  const seats=()=>worshipHall(p,{mean:0,hi:0}).pieces.slice(1).map(q=>[q.x,q.z]);
+  p.front=0;
+  assert.deepEqual(seats().map(([x,z])=>[Math.round(x),Math.round(z)]),[[40,-18],[40,18]]);
+  p.b.parts=[-21,21].map(x=>({...rectangle(3,3,x,22),kind:'minaret',height:30}));
+  assert.deepEqual(seats(),[[-21,22],[21,22]]);
+  p.obs={ground:0,peaks:[{x:-24,z:23,y:33},{x:23,z:24,y:32}]};
+  assert.deepEqual(seats(),[[-24,23],[23,24]]);
 });
 
 test('a measured upper deck carries the complete drum on both tiers',()=>{
