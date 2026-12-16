@@ -1,6 +1,7 @@
 import {cropTag} from '../../data/crop-tags.js';
 import {decide,evidenceOf} from '../../world/feature-evidence.js';
 import {sitesOf} from '../../data/sites.js';
+import {rowAxis,rowBlock} from './row-block.js';
 import {headlands} from './headlands.js';
 import {labelFields} from './label-fields.js';
 import {clamp,inside,sampleLight,subset,touches} from './layout.js';
@@ -108,7 +109,8 @@ function decision(tile,p,other,fromLabels=false) {
   // The label outline is a moving window. Its local extent must never set
   // the colour, growth or direction of rows shared with the next owner.
   const figures=fromLabels?null:evidenceOf(tile).polygon({id:`field:${key}`,outer:p.outer,holes:p.holes ?? [],box:p.box},{inset:8});
-  const fresh=figures?.fresh.p50 ?? null,dormant=fresh!==null && fresh<(crop==='vineyard' || crop==='orchard'?-.08:-.016);
+  const fresh=figures?.fresh.p50 ?? null;
+  let dormant=fresh!==null && fresh<(crop==='vineyard' || crop==='orchard'?-.08:-.016);
   let yaw=fromLabels?p.yaw:longEdge(p),measurement={confidence:0};
   const samples=fromLabels?[]:probes(p,commonWindow(p.box),5),light=sampleLight(tile.imagery);
   if (samples.length && tile.imagery) {
@@ -120,19 +122,30 @@ function decision(tile,p,other,fromLabels=false) {
       if (Math.abs(Math.sin(measurement.yaw-yaw))>.25 && (measurement.across || measurement.confidence>.70)) yaw=measurement.yaw;
     }
   }
-  // Trees in rows are planted only where the picture shows rows both ways, or the survey crowns where every tile of the field sees them.
-  if (crop==='orchard' && !(measurement.across && measurement.along)) {
+  // A land-use outline can outlive an orchard conversion. Require a
+  // substantial majority over the *whole* parcel before changing kits.
+  if (woody && !tag && labels?.woodyShare>=.6 && labels.crop!==woody) crop=labels.crop;
+  // A mapped orchard alone may be obsolete. Repeated CDL votes, a crop
+  // sequence polygon or periodic texture also identify a block without
+  // requiring gaps between touching crowns along the row.
+  if (crop==='orchard' && !fromLabels && !p.csb && !tag && labels?.crop!=='orchard' && !measurement.across) {
     const [w,n,e,z]=p.box.map((v,k)=>k<2?(Math.ceil(p.box[k+2]/256)-1)*256-50:(Math.floor(p.box[k-2]/256)+1)*256+50);
     const crowns=(x,z)=>(tile.lidar?.canopies ?? []).filter(t=>t.height>=2 && t.height<=9 && Math.abs(t.x-x)<14 && Math.abs(t.z-z)<14).length;
     if (!samples.some(([x,y])=>x>=w && x<e && y>=n && y<z && crowns(x,y)>=4)) {
-      if (!labels?.crop || labels.crop==='orchard') return null;
+      if (!labels?.crop) return null;
       crop=labels.crop;
     }
+  }
+  const block=crop==='orchard' || crop==='vineyard'?rowBlock(crop,p,labels?.orchardCode ?? p.code):null;
+  if (block && !fromLabels) {
+    yaw=rowAxis(tile.imagery,samples,yaw);
+    // The median of bright alleys can be brown even in a leafy vineyard.
+    if (figures?.fresh.p90>.015 || measurement.across) dormant=false;
   }
   const direction=parseFloat(p.raw?.direction);
   if (Number.isFinite(direction)) yaw=(180-direction)*Math.PI/180;
   yaw=((Math.round(yaw*180/Math.PI)%180+180)%180)*Math.PI/180;
-  const pitch=crop==='farmland' || crop==='pasture'?0:clamp(parseFloat(p.raw?.row_spacing) || (crop==='orchard'?measurement.across:null) || SPACING[crop],.28,12);
+  const pitch=crop==='farmland' || crop==='pasture'?0:clamp(parseFloat(p.raw?.row_spacing) || (crop==='orchard' && measurement.across>=3.5?measurement.across:null) || block?.across || SPACING[crop],.28,12);
   const depth=clamp(.36+(fresh ?? .1)*1.5+(DEPTH[crop] ?? 0),.08,.95);
   // The plants are as deep a green as the ground beneath them is drawn (render/ground-materials.js).
   const tint=TINT[crop]?.map((v,k)=>v*([1.24,1.12,1][k]*(1-depth)+[.76,.9,.98][k]*depth)*(fromLabels?[.91,.74,.80][k]:1)) ?? [1,1,1];
@@ -141,9 +154,9 @@ function decision(tile,p,other,fromLabels=false) {
   // Only annual rows are also painted into the ground in whole centimetres.
   const across=annual && pitch<=2.55?Math.round(pitch*100)/100:pitch;
   const growth=dormant && annual?.48:clamp(.86+(fresh ?? 0)*1.2,.6,1);
-  const circle=fromLabels?null:p.csb?p.circle:p.kind==='farm'?pivotCircle(p.outer):null;
+  const circle=fromLabels || block?null:p.csb?p.circle:p.kind==='farm'?pivotCircle(p.outer):null;
   decide(tile,'field',key,`${crop} ${dormant?'dormant':'green'} ${yaw.toFixed(3)} ${across.toFixed(2)} ${growth.toFixed(2)} ${tint.map(v=>v.toFixed(2)).join()} ${circle?circle.r.toFixed(0):''}`);
-  return {id:p.id,key,shape:p,other,depth,box:subset(p.box,tile.bounds),crop,yaw,across,along:parseFloat(p.raw?.plant_spacing) || 5,phase:[0,0],
+  return {id:p.id,key,shape:p,other,depth,box:subset(p.box,tile.bounds),crop,yaw,across,block,along:parseFloat(p.raw?.plant_spacing) || block?.along || 5,phase:[0,0],
     growth,tint,dormant,circle,fromLabels,confidence:fromLabels?(crop==='farmland'?.55:.8):.9};
 }
 const DEPTH={soybean:.14,cotton:-.1,sorghum:-.1,vegetable:-.04};

@@ -334,7 +334,7 @@ function box(src,cols,rows,r) {
 /** Finish of one planted field: class, how deep its green, and how its rows lie (0..250 for half a turn; 255: farmed, nobody knows with what). */
 export function fieldFinish({crop,dormant,yaw=0,depth=.6}) {
   if (crop==='pasture') return {cls:CLASS.rough,depth:Math.round(255*depth),lie:255};
-  const cls=crop==='bare' || crop==='vineyard' && dormant?CLASS.soil:crop==='grain' || crop==='hay' || dormant?CLASS.dry:crop==='orchard'?CLASS.lawn:CLASS.crop;
+  const cls=crop==='bare' || crop==='vineyard' && dormant?CLASS.soil:crop==='grain' || crop==='hay' || dormant?CLASS.dry:CLASS.crop;
   return {cls,depth:Math.round(255*(cls===CLASS.crop?depth:cls===CLASS.dry?.2:.55)),lie:Math.round((yaw/Math.PI%1+1)%1*250)};
 }
 function plantedFields(tile,fields) {
