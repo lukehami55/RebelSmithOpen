@@ -1,6 +1,7 @@
 // Search for a place: suggestions as one types, nearest first; the same box on the launch screen and in the pause menu.
 import {withinUsCoverage} from '../data/geography.js';
-import {addressAt,lastPlace,search,suggest} from './places.js';
+import {outsideMessage} from '../data/lower48.js';
+import {addressAt,lastPlace,search,suggest,coverageNotice,resultDetail} from './places.js';
 import {warmPlaces} from './place-local.js';
 import {bearingTo,compass,metres,say} from '../game/nav/geo.js';
 import {el,html} from './dom.js';
@@ -49,11 +50,12 @@ export function createFinder({near,player=()=>null,onChoose,onClear,onGo,action=
     if (!quiet) say1('');
     onChoose(place,{fly});
   }
-  function show(found) {
+  function show(found,notice=list.dataset.notice) {
+    list.dataset.notice=notice || '';
     items=found;
     const from=player();
     list.replaceChildren(...found.map((p,i)=>el('li',{id:`s${i}`,role:'option','aria-selected':'false',onmousedown:e=>e.preventDefault(),onmouseenter:()=>mark(i)},
-      el('button',{type:'button',tabIndex:inline?0:-1,onclick:()=>choose(p)},el('span',{className:'words'},el('b',{textContent:p.title || p.name}),el('small',{textContent:p.detail ?? ''})),away(from,p)))));
+      el('button',{type:'button',tabIndex:inline?0:-1,onclick:()=>choose(p)},el('span',{className:'words'},el('b',{textContent:p.title || p.name}),el('small',{textContent:resultDetail(p,notice)})),away(from,p)))));
     list.hidden=!found.length;
     input.setAttribute('aria-expanded',String(found.length>0));
     at=-1;
@@ -63,12 +65,13 @@ export function createFinder({near,player=()=>null,onChoose,onClear,onGo,action=
     query?.abort();
     if (q.length<3 || /^[-\d.,\s]+$/.test(q)) {close();return;}
     const mine=query=new AbortController(),toward=lean();
-    const take=found=>{
+    const take=({items:found,outside})=>{
       if (mine.signal.aborted || chosen || input.value.trim()!==q) return;
       // A wider answer never moves what is already being picked from.
       if (at>=0 || list.contains(document.activeElement)) return;
-      if (found.map(p=>p.name).join()!==items.map(p=>p.name).join() || list.hidden) show(found);
-      if (!found.length) say1('No match yet. Press Enter to look it up.');else say1('');
+      const notice=coverageNotice(outside);
+      if (list.dataset.notice!==notice || found.map(p=>p.name).join()!==items.map(p=>p.name).join() || list.hidden) show(found,notice);
+      if (notice) say1(notice,true);else if (!found.length) say1('No match yet. Press Enter to look it up.');else say1('');
     };
     suggest(q,{signal:mine.signal,near:toward,onMore:take}).then(take,error=>{if (!mine.signal.aborted) {close();say1(`${error.message} Press Enter to look it up.`,true);}});
   }
@@ -100,14 +103,20 @@ export function createFinder({near,player=()=>null,onChoose,onClear,onGo,action=
     const mine=job=new AbortController();
     say1('Looking it up');
     try {
-      const matches=await search(text,{signal:mine.signal,near:lean()});
+      const {items:matches,outside,confirm}=await search(text,{signal:mine.signal,near:lean()});
       if (mine.signal.aborted) return;
+      if (outside) {
+        say1(coverageNotice(outside),true);
+        input.focus();
+        show(matches,coverageNotice(outside));
+        return;
+      }
       if (!matches.length) {say1('Nothing found in the lower 48 states. Add the city and state, or drop a pin.',true);return;}
       const best=matches[0],plain=isBare(best.name);
-      if (plain || matches.length===1 && !best.approximate) {choose(best);if (plain || !inline) onGo(best);return;}
+      if (!confirm && (plain || matches.length===1 && !best.approximate)) {choose(best);if (plain || !inline) onGo(best);return;}
       say1(best.approximate?'No exact match. Pick the nearest one.':'Pick one.');
       input.focus();
-      show(matches);
+      show(matches,'');
     } catch (error) {if (!mine.signal.aborted) say1(error.message,true);}
   }
   return {
@@ -128,7 +137,7 @@ export function createFinder({near,player=()=>null,onChoose,onClear,onGo,action=
     /** A pin on the map: the spot at once, its address when known. */
     async pin(lat,lon) {
       stop();close();items=[];
-      if (!withinUsCoverage(lat,lon)) {onClear?.();chosen=null;input.value='';clear.hidden=true;say1('That spot is outside the lower 48 states.',true);return;}
+      if (!withinUsCoverage(lat,lon)) {onClear?.();chosen=null;say1(outsideMessage,true);return;}
       const name=`${lat.toFixed(5)}, ${lon.toFixed(5)}`;
       choose({lat,lon,name,title:name,detail:''},{fly:false,quiet:true});
       const mine=pinning=new AbortController();

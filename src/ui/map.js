@@ -3,6 +3,7 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {Protocol} from 'pmtiles';
 import {MapSource,RELEASE} from '../data/sources.js';
+import {mapBounds,lower48Polygons} from '../data/lower48.js';
 import {INK} from '../game/nav/map-worker-ink.js';
 
 const C={black:'#0b0c0e',graphite:'#1f2328',gunmetal:'#3a4047',grey:'#a0a7b0',ice:'#f5f7fa',neon:'#76ff03'};
@@ -12,9 +13,21 @@ const label=(id,layer,filter,size,color,min,max=24,font='Noto Sans Regular')=>({
   layout:{'text-field':['coalesce',['get','name:en'],['get','name']],'text-font':[font],'text-size':size,'text-max-width':8},paint:{'text-color':color,'text-halo-color':C.black,'text-halo-width':1.4}});
 const cls=(...v)=>['in',['get','class'],['literal',v]];
 
+export const mapLimits={maxBounds:mapBounds,minZoom:3.2};
+
+// A world polygon with the mainland and islands cut out. Inlets enclosed by
+// the coastal margin are separate pieces of the shaded area.
+function outside() {
+  const world=[[-180,-85],[180,-85],[180,85],[-180,85],[-180,-85]];
+  const land=lower48Polygons();
+  return {type:'geojson',tolerance:.2,maxzoom:14,data:{type:'MultiPolygon',
+    coordinates:[[world,...land.map(p=>p[0])],...land.flatMap(p=>p.slice(1).map(h=>[h]))]}};
+}
+const shade=(id,opacity)=>({id,type:'fill',source:'outside',paint:{'fill-color':INK.mask,'fill-opacity':opacity}});
+
 export function style(release=RELEASE) {
   return {version:8,glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-    sources:{open:{type:'vector',url:'https://tiles.openfreemap.org/planet'},houses:{type:'vector',url:`pmtiles://https://tiles.overturemaps.org/${release}/buildings.pmtiles`,minzoom:14,maxzoom:14}},
+    sources:{outside:outside(),open:{type:'vector',url:'https://tiles.openfreemap.org/planet'},houses:{type:'vector',url:`pmtiles://https://tiles.overturemaps.org/${release}/buildings.pmtiles`,minzoom:14,maxzoom:14}},
     layers:[
       {id:'ground',type:'background',paint:{'background-color':INK.land}},
       {id:'green',type:'fill',source:'open','source-layer':'landcover',filter:cls('wood','grass'),paint:{'fill-color':INK.green}},
@@ -35,11 +48,15 @@ export function style(release=RELEASE) {
       line('primary','transportation',cls('primary','trunk'),INK.road[3],[5,.4,14,4,18,20],5),
       line('motorway','transportation',cls('motorway'),INK.road[4],[4,.4,8,1.4,14,5,18,22],4),
       line('state','boundary',['all',['==',['get','admin_level'],4],['!=',['get','maritime'],1]],C.gunmetal,[3,.6,8,1.4],2,{'line-dasharray':[4,3]}),
-      line('country','boundary',['all',['==',['get','admin_level'],2],['!=',['get','maritime'],1]],C.grey,[2,.8,8,2],1),
+      // Split the 70% shade around the labels. OpenFreeMap doesn't tag every
+      // label with a country, and this dims foreign names without a spatial join.
+      shade('outside-land',.4),
+      {id:'coverage',type:'line',source:'outside',layout:{'line-join':'round'},paint:{'line-color':INK.border,'line-width':['interpolate',['linear'],['zoom'],3,1.8,10,3]}},
       {...label('street','transportation_name',cls('minor','tertiary','secondary','primary','trunk','motorway'),11,C.grey,13),layout:{'text-field':['coalesce',['get','name:en'],['get','name']],'text-font':['Noto Sans Regular'],'text-size':11,'symbol-placement':'line'}},
       label('stateName','place',cls('state'),['interpolate',['linear'],['zoom'],3,10,6,15],'#77808a',3,7),
       label('town','place',cls('town','village','suburb'),['interpolate',['linear'],['zoom'],8,10,14,14],C.grey,8),
       label('city','place',cls('city'),['interpolate',['linear'],['zoom'],4,11,10,18],C.ice,4,15,'Noto Sans Bold'),
+      shade('outside-names',.5),
     ]};
 }
 
@@ -56,7 +73,7 @@ const PIN=`<svg viewBox="0 0 44 56" width="44" height="56" aria-hidden="true"><p
 export async function createMap({container,onPin,start=null,player=null,mark=null}) {
   const gl=await mapLibre();
   const release=await new MapSource(()=>{}).release({signal:AbortSignal.timeout(4000),count() {}}).catch(()=>RELEASE);
-  const map=new gl.Map({container,style:style(release),center:start?[start.lon,start.lat]:[-96.2,38.4],zoom:start?start.zoom ?? 14:3.85,minZoom:2.6,maxZoom:18.5,maxPitch:0,dragRotate:false,pitchWithRotate:false,
+  const map=new gl.Map({container,style:style(release),center:start?[start.lon,start.lat]:[-96.2,38.4],zoom:start?start.zoom ?? 14:3.55,...mapLimits,maxZoom:18.5,maxPitch:0,dragRotate:false,pitchWithRotate:false,
     renderWorldCopies:false,attributionControl:{compact:true,customAttribution:'© OpenStreetMap contributors · OpenFreeMap'},fadeDuration:120});
   map.touchZoomRotate.disableRotation();
   map.addControl(new gl.NavigationControl({showCompass:false}),'bottom-right');

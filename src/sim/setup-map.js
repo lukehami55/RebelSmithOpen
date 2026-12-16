@@ -1,6 +1,7 @@
 // The setup map: two pins, where the player starts and what they aim at.
 import 'maplibre-gl/dist/maplibre-gl.css';
-import {mapLibre,style} from '../ui/map.js';
+import {withinLower48} from '../data/lower48.js';
+import {mapLibre,style,mapLimits} from '../ui/map.js';
 import {mapLie} from './lie.js';
 
 const CLOSE=13; // closer than this a click means a spot, not a region
@@ -10,7 +11,7 @@ const TARGET='<svg viewBox="0 0 44 56" width="44" height="56" aria-hidden="true"
 /** {container, onPick(lat,lon) a spot was clicked, onMove(which,lat,lon) a pin was dragged, onNear() clicked too far out} */
 export async function createSetupMap({container,onPick,onMove,onNear,route=false,onIdle}) {
   const gl=await mapLibre();
-  const map=new gl.Map({container,style:style(),center:[-96.2,38.4],zoom:3.85,minZoom:2.6,maxZoom:19.5,maxPitch:0,dragRotate:false,pitchWithRotate:false,
+  const map=new gl.Map({container,style:style(),center:[-96.2,38.4],zoom:3.55,...mapLimits,maxZoom:19.5,maxPitch:0,dragRotate:false,pitchWithRotate:false,
     renderWorldCopies:false,attributionControl:{compact:true,customAttribution:'© OpenStreetMap contributors · OpenFreeMap'},fadeDuration:120});
   map.touchZoomRotate.disableRotation();
   if (onIdle) map.on('idle',onIdle);
@@ -54,6 +55,7 @@ export async function createSetupMap({container,onPick,onMove,onNear,route=false
       const f=map.queryRenderedFeatures(event.point,{layers:['courses']})[0];
       if (f) {pickCourse(courses[f.properties.index]);return;}
     }
+    if (!withinLower48(event.lngLat.lat,event.lngLat.lng)) {onPick(event.lngLat.lat,event.lngLat.lng);return;}
     if (map.getZoom()<CLOSE) {onNear();map.flyTo({center:event.lngLat,zoom:Math.max(CLOSE+2,map.getZoom()+3),speed:1.8});return;}
     onPick(event.lngLat.lat,event.lngLat.lng);
   });

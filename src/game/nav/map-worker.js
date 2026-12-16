@@ -2,7 +2,8 @@
 // answers each view with one north-up picture and the names that fit on it. It needs no finished
 // world tile, so the map stands from the first second and at any speed.
 import {decodeMvtTile} from '../../data/upstream-geo.js';
-import {toGeo,toWorld} from '../../data/geography.js';
+import {paintCoverage} from './coverage.js';
+import {toGeo,toWorld,withinLower48} from '../../data/geography.js';
 import {attachNet,RANK as NET,tileGeo} from '../../data/net.js';
 import {MapSource} from '../../data/sources.js';
 import {INK} from './map-worker-ink.js';
@@ -101,14 +102,14 @@ function build(layers,z,x,y) {
     for (const pts of f.geom) {
       const q=pts.map(p=>toWorld(p[0],p[1],origin));
       const run=straightest(q);
-      if (run) out.names.push({t:name,k,...run});
+      if (run && withinLower48(...toGeo(run.x,run.z,origin))) out.names.push({t:name,k,...run});
     }
   });
   const anchor=(f,t,c)=>{
     const name=t['name:en'] ?? t.name;
     if (!name || f.type!==1 || !f.geom.length) return;
     const [lat,lon]=f.geom[0],[a,b]=toWorld(lat,lon,origin);
-    if (Number.isFinite(a+b)) out.places.push({t:name,c,x:a,z:b});
+    if (withinLower48(lat,lon)) out.places.push({t:name,c,x:a,z:b});
   };
   each('place',(f,t)=>{if (/^(city|town|village|suburb|neighbourhood)$/.test(t.class)) anchor(f,t,t.class);});
   each('water_name',(f,t)=>anchor(f,t,'water'));
@@ -204,6 +205,10 @@ function paint(v) {
       }
     }
   });
+  c.save();
+  c.setTransform(s,0,0,s,v.size/2-v.x*s,v.size/2-v.z*s);
+  paintCoverage(c,origin,s);
+  c.restore();
   const half=v.size/2/s,inside=p=>Math.abs(p.x-v.x)<half && Math.abs(p.z-v.z)<half;
   const names=[];
   for (const n of list.flatMap(t=>t.names).filter(n=>inside(n) && n.len*s>26).sort((a,b)=>b.k-a.k || b.len-a.len)) {
