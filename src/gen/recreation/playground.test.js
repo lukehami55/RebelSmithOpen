@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import {makeFrame,insideShape,wholeBoxInside,areaOf,meet} from './geometry.js';
 import {readPlayground,schemeFor} from './read-playground.js';
 import {planPlayground,program} from './plan-playground.js';
-import {playSlots} from './palette.js';
+import {FINISHES,playSlots} from './palette.js';
+
+test('weathered wood keeps the chip texture with a muted brown between fresh and bleached fibre',()=>{
+  const fresh=FINISHES.woodchips,aged=FINISHES['woodchips-pale'],light=FINISHES['woodchips-bleached'];
+  assert.equal(aged.code,fresh.code);
+  const [r,g,b]=aged.rgb;
+  assert.ok(r>g && g>b && r/b<1.6);
+  assert.ok(fresh.rgb[1]<g && g<light.rgb[1]);
+});
 
 const frame=makeFrame(0,0,1,0);
 const pad=(w=40,h=24)=>({id:1,outer:frame.rect(-w/2,-h/2,w/2,h/2),holes:[]});
